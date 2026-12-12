@@ -757,21 +757,36 @@ pub async fn mcp_energy_rent(
     provider_id: String,
     capacity: u64,
     duration: u64,
+    substation_id: Option<String>,
 ) -> Result<Value, String> {
     crate::mcp::tools::board_pages::require_trusted(&window)?;
-    mcp_energy_rent_impl(app, provider_id, capacity, duration).await
+    mcp_energy_rent_impl(app, provider_id, capacity, duration, substation_id).await
 }
 
-pub async fn mcp_energy_rent_impl(app: tauri::AppHandle, provider_id: String, capacity: u64, duration: u64) -> Result<Value, String> {
+/// Where rented power lands: the station asked for, else the one the player
+/// is on. `Err` names a landing that is not a substation. Pure.
+pub fn landing_of(asked: Option<&str>, joined: Option<String>) -> Result<String, String> {
+    match asked.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(s) if is_substation(s) => Ok(s.to_string()),
+        Some(s) => Err(format!("'{s}' is not a substation id (they look like 4-12)")),
+        None => joined.ok_or_else(|| "you are not connected to a substation, so rented power would have nowhere to land".to_string()),
+    }
+}
+
+/// `substation_id` = where the rented power lands; absent, the substation the
+/// player is on. Connecting an allocation needs no permission from the
+/// destination, so any live substation is a legal landing.
+pub async fn mcp_energy_rent_impl(app: tauri::AppHandle, provider_id: String, capacity: u64, duration: u64, substation_id: Option<String>) -> Result<Value, String> {
     let (pid, _, _) = primary()?;
     let client = CosmosClient::new();
-    let my_sub = client
-        .query_entity("player", &pid)
-        .await
-        .ok()
-        .map(|p| substation_of(&p))
-        .filter(|s| is_substation(s))
-        .ok_or("you are not connected to a substation, so rented power would have nowhere to land")?;
+    let joined = match substation_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(_) => None,
+        None => client.query_entity("player", &pid).await.ok().map(|p| substation_of(&p)).filter(|s| is_substation(s)),
+    };
+    let my_sub = landing_of(substation_id.as_deref(), joined)?;
+    if substation_id.is_some() {
+        client.query_entity("substation", &my_sub).await.map_err(|e| format!("substation {my_sub}: {e}"))?;
+    }
     let agreement_of = |a: &Value| {
         a.get("owner").and_then(|v| v.as_str()) == Some(pid.as_str())
             && a.get("providerId").and_then(|v| v.as_str()) == Some(provider_id.as_str())
@@ -822,9 +837,20 @@ pub async fn mcp_energy_sell(
     power_mw: f64,
     rate: u64,
     max_days: f64,
+    access: Option<String>,
 ) -> Result<Value, String> {
     crate::mcp::tools::board_pages::require_trusted(&window)?;
-    mcp_energy_sell_impl(app, power_mw, rate, max_days).await
+    mcp_energy_sell_impl(app, power_mw, rate, max_days, access).await
+}
+
+/// Who a NEW offer sells to: anyone (the default) or the seller's guild only.
+/// Pure.
+pub fn access_policy(access: Option<&str>) -> Result<&'static str, String> {
+    match access.map(str::trim).filter(|s| !s.is_empty()) {
+        None | Some("open") | Some("openMarket") => Ok("openMarket"),
+        Some("guild") | Some("guildMarket") => Ok("guildMarket"),
+        Some(other) => Err(format!("'{other}' is not a market a new offer can open on (open or guild)")),
+    }
 }
 
 pub fn provider_terms(power_mw: f64, max_days: f64) -> (u64, u64, u64, u64) {
@@ -835,10 +861,11 @@ pub fn provider_terms(power_mw: f64, max_days: f64) -> (u64, u64, u64, u64) {
     (cap_min, cap_max, per_day.min(dur_max), dur_max)
 }
 
-pub async fn mcp_energy_sell_impl(app: tauri::AppHandle, power_mw: f64, rate: u64, max_days: f64) -> Result<Value, String> {
+pub async fn mcp_energy_sell_impl(app: tauri::AppHandle, power_mw: f64, rate: u64, max_days: f64, access: Option<String>) -> Result<Value, String> {
     if !power_mw.is_finite() || power_mw < MW_PER_KW {
         return Err("sell at least 1KW".into());
     }
+    let policy = access_policy(access.as_deref())?;
     if rate == 0 {
         return Err("the price must be at least 1 ualpha per mW per block".into());
     }
@@ -893,7 +920,7 @@ pub async fn mcp_energy_sell_impl(app: tauri::AppHandle, power_mw: f64, rate: u6
     .and_then(id_of)
     .ok_or("the substation was signed but has not appeared yet — try Sell again in a minute")?;
 
-    // 3. The provider: open market, no penalties, a day up to `max_days`.
+    // 3. The provider: the market asked for, no penalties, a day up to `max_days`.
     let (cap_min, cap_max, dur_min, dur_max) = provider_terms(power_mw, max_days);
     crate::mcp::tx_retry::sign_with_retry(
         &app,
@@ -902,7 +929,7 @@ pub async fn mcp_energy_sell_impl(app: tauri::AppHandle, power_mw: f64, rate: u6
         json!({
             "substationId": substation,
             "rate": { "denom": "ualpha", "amount": rate.to_string() },
-            "accessPolicy": "openMarket",
+            "accessPolicy": policy,
             "providerCancellationPenalty": "0",
             "consumerCancellationPenalty": "0",
             "capacityMinimum": cap_min.to_string(),
@@ -919,7 +946,7 @@ pub async fn mcp_energy_sell_impl(app: tauri::AppHandle, power_mw: f64, rate: u6
             .sev(crate::mcp::feed::Severity::Notice),
     );
     invalidate();
-    Ok(json!({ "ok": true, "allocation_id": allocation, "substation_id": substation }))
+    Ok(json!({ "ok": true, "allocation_id": allocation, "substation_id": substation, "access": policy }))
 }
 
 /// The card's switch: Infuse's (Keep me powered is its room rule).
@@ -934,6 +961,25 @@ pub fn mcp_energy_keep(window: tauri::WebviewWindow, enabled: bool) -> Result<Va
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rented_power_lands_where_asked_else_where_the_player_is() {
+        assert_eq!(landing_of(Some("4-19"), None).unwrap(), "4-19");
+        assert_eq!(landing_of(Some(" 4-19 "), Some("4-1".into())).unwrap(), "4-19");
+        assert_eq!(landing_of(None, Some("4-1".into())).unwrap(), "4-1");
+        assert_eq!(landing_of(Some(""), Some("4-1".into())).unwrap(), "4-1");
+        assert!(landing_of(Some("1-19"), Some("4-1".into())).is_err());
+        assert!(landing_of(None, None).unwrap_err().contains("nowhere to land"));
+    }
+
+    #[test]
+    fn a_new_offer_opens_to_anyone_or_to_the_guild_only() {
+        assert_eq!(access_policy(None).unwrap(), "openMarket");
+        assert_eq!(access_policy(Some("open")).unwrap(), "openMarket");
+        assert_eq!(access_policy(Some("guild")).unwrap(), "guildMarket");
+        assert_eq!(access_policy(Some("guildMarket")).unwrap(), "guildMarket");
+        assert!(access_policy(Some("closed")).is_err());
+    }
 
     #[test]
     fn slow_energy_reads_follow_the_account_and_ignore_superseded_results() {

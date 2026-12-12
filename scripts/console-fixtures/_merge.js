@@ -12,9 +12,9 @@
  */
 (function () {
   'use strict';
-  const ROOM_FILE = { armada: 'armada', spectator: 'armada', energy: 'energy', guild: 'guild', cluster: 'work', work: 'work', lab: 'intel', intel: 'intel',
+  const ROOM_FILE = { armada: 'armada', spectator: 'armada', energy: ['energy', 'assets'], assets: ['assets', 'energy'], guild: 'guild', cluster: 'work', work: 'work', lab: 'intel', intel: 'intel',
     settings: 'system', system: 'system', comms: 'messages', messages: 'messages', map: 'map', sim: ['sim', 'shared'] };
-  const ORDER = ['armada', 'energy', 'guild', 'messages', 'work', 'intel', 'system', 'map', 'sim', 'shared', 'base'];
+  const ORDER = ['armada', 'energy', 'assets', 'guild', 'messages', 'work', 'intel', 'system', 'map', 'sim', 'shared', 'base'];
   const ALWAYS = { mcp_needs_you: 'shared', matrix_unread: 'messages' };
   const defs = {}, target = window.__FIX__;
   let file = 'base', loading = false;

@@ -12,12 +12,19 @@
       { key: 'raid_on_us', label: 'Raid on us', group: 'Raids', enabled: true }, { key: 'rally', label: 'Guild rally', group: 'Raids', enabled: true },
       { key: 'comms_dm', label: 'Direct messages', group: 'Comms', enabled: true }, { key: 'comms_mention', label: 'Mentions', group: 'Comms', enabled: false },
       { key: 'load', label: 'Power overload', group: 'Power', enabled: false } ] },
-    policies: { auto_rebuild_losses: { enabled: true, config: {} }, watchdog_remediate: { enabled: false, config: { max: 3 } } },
+    /* mcp_config_bundle.policies as a live account has them (2026-12-11): two are an Order's own switch. */
+    policies: { agent_ui: { config: {}, enabled: true }, auto_counterattack: { config: {}, enabled: false }, auto_rebuild_losses: { enabled: true, config: {} }, auto_refine: { config: {}, enabled: false },
+      auto_retreat_if_cmd_below: { config: { hp: 4 }, enabled: true }, power_alert: { config: { threshold_pct: 80 }, enabled: true }, watchdog_remediate: { enabled: false, config: { max: 3 } } },
     routes: { rows: [
       { row: 'raid_on_us', label: 'Raid on us', group: 'Raids', opens: 'Raid view', dests: { os: { on: true, allowed: true, locked: false }, alert: { on: true, allowed: true, locked: true }, feed: { on: true, allowed: true, locked: true }, hud: { on: true, allowed: true, locked: false } }, cue: 'alert.alarm', mute_until_ms: null },
       { row: 'power_used', label: 'Power used ≥ 90%', group: 'Power and guild', opens: 'Energy · Power', dests: { os: { on: false, allowed: true, locked: false }, alert: { on: true, allowed: true, locked: false }, feed: { on: true, allowed: true, locked: true }, hud: { on: false, allowed: false, locked: false } }, cue: null, mute_until_ms: null },
     ], cues: [{ id: 'alert.alarm', label: 'Alarm' }, { id: 'alert.low', label: 'Low' }], permission: true },
-    prices: [{ item: 'ore', name: 'Ore', alpha: 1, source: 'Chain', at_ms: 1 }, { item: 'struct:3', name: 'Starfighter', alpha: null, at_ms: null, gap: 'Not valued' }, { item: 'struct:4', name: 'Tank', alpha: 12.5, at_ms: 5, source: 'Set by you' }],
+    /* mcp_board_prices as it answers: the chain prices ore; every struct and charge carries the same `gap` sentence until a price is set. */
+    prices: [{ alpha: 1.0, at_ms: 1, item: 'ore', name: 'Ore', source: 'chain · one refine turns 1 ore into 1 α' },
+      { alpha: null, at_ms: null, gap: 'no chain price: a build costs charge, power and a proof, no α', item: 'struct:3', name: 'Starfighter', source: null, type_id: 3 },
+      { alpha: 12.5, at_ms: 5, item: 'struct:4', name: 'Tank', source: 'Set by you', type_id: 4 },
+      { alpha: null, at_ms: null, gap: 'no chain price: a build costs charge, power and a proof, no α', item: 'struct:14', name: 'Ore Extractor', source: null, type_id: 14 },
+      { alpha: null, at_ms: null, gap: 'no α price: charge refills one a block', item: 'charge', name: 'Charge', source: null }],
     layouts: { revision: 7, startup_layout: 'War', current_label: 'console-1', layouts: [
       { name: 'War', windows: [{ label: 'console-1', route: 'armada/raids', x: 0, y: 0, width: 1400, height: 900, maximized: false }, { label: 'console-2', route: 'comms', x: 1400, y: 0, width: 600, height: 900, maximized: false }] },
       { name: 'Quiet', windows: [{ label: 'console-1', route: 'energy', x: 0, y: 0, width: 1400, height: 900, maximized: false }] } ],

@@ -12,16 +12,16 @@ const rowOf = (w, re) => [...ws(w).querySelectorAll('tbody tr')].find(tr => re.t
 let w = await start('#sim');
 await settle(w, 80);
 let t = text(w);
-check('the room has one tab; doctrine is not offered without a backend', [...w.document.querySelectorAll('.sui-screen-nav-item')].map(a => a.textContent).join() === 'CHALLENGES');
-check('open challenges come from the conversations', /OPEN 3/.test(t) && /FINISHED 2/.test(t) && /KESTREL/.test(t) && /TERN/.test(t) && /YOU → OPS/.test(t), t);
-check('a live invite for you can be accepted', /KESTRELASHFALL8 V 8LIVE · 6SACCEPT/.test(txt(rowOf(w, /ASHFALL/))), txt(rowOf(w, /ASHFALL/)));
-check('a challenge you have not run can be played', /TERNMIRROR6 V 6DIFFICULTPLAY/.test(txt(rowOf(w, /MIRROR/))), txt(rowOf(w, /MIRROR/)));
-check('one you sent shows when', /MARROW6 V 6DIFFICULTSENT 2H AGO/.test(txt(rowOf(w, /MARROW/))), txt(rowOf(w, /MARROW/)));
+check('the area has the two tabs its menu line promises; doctrine is not offered without a backend', [...w.document.querySelectorAll('.sui-screen-nav-item')].map(a => a.textContent).join() === 'CHALLENGES,RECORD');
+check('open challenges come from the conversations', /OPEN 3/.test(t) && /FINISHED 2/.test(t) && /KESTREL/.test(t) && /TERN/.test(t) && /YOU →OPS/.test(t) && !/STALE/.test(t), t);
+check('a live invite for you can be accepted', /KESTRELASHFALL8 V 8LIVE · 6 S1 MINACCEPT/.test(txt(rowOf(w, /ASHFALL/))), txt(rowOf(w, /ASHFALL/)));
+check('a challenge you have not run can be played', /TERNMIRROR6 V 6DIFFICULT1 HPLAY/.test(txt(rowOf(w, /MIRROR/))), txt(rowOf(w, /MIRROR/)));
+check('one you sent shows its age, written the one way', /MARROW6 V 6DIFFICULT2 HSENT/.test(txt(rowOf(w, /MARROW/))), txt(rowOf(w, /MARROW/)));
 check('the battles are found with one search, and no conversation is opened to find them', calls(w, 'matrix_search').length === 1 && calls(w, 'matrix_timeline').length === 0
   && JSON.stringify(calls(w, 'matrix_search')[0].args) === JSON.stringify({ guildId: '0-1', roomId: null, query: 'structs.app', nextBatch: null, expectedActor: '@you:oh.test' }), JSON.stringify(calls(w, 'matrix_search')));
 check('only the listed battles have their thread read, once each', calls(w, 'matrix_sim_thread').map(c => c.args.eventId).sort().join() === '$ended,$live,$marrow,$mirror,$wren', calls(w, 'matrix_sim_thread').map(c => c.args.eventId).join());
-check('your record counts your best result per battle', /YOUR RECORD1WON2LOST/.test(t) && /BATTLES3/.test(t), t);
-check('it says how much was read', /CONVERSATIONS2/.test(t), t);
+check('a whole reading says nothing about where it was read from', !/READ FROM/.test(t) && !/CONVERSATIONS/.test(t) && /READ AGAIN/.test(t), t);
+check('the list takes the width of the area', !ws(w).querySelector('.sx-grid') && [...ws(w).querySelectorAll('thead th')].map(h => h.textContent).join() === 'WITH,BATTLE,FLEETS,RULES,AGE,STATE,');
 
 {
   const reads = () => w.__CALLS__.filter(c => /^matrix_(search|sim_thread|timeline|rooms)$/.test(c.command)).length, n = reads();
@@ -51,7 +51,7 @@ await go(w, '#sim/challenges/finished'); await settle(w, 80);
   check('READ AGAIN searches again', calls(w, 'matrix_search').length === 4);
 }
 t = text(w);
-check('finished: won, and a live battle you lost', /SABLEWREN4 V 4DIFFICULTWON/.test(t) && /KESTRELDROSS8 V 8LIVE · 6SLOST/.test(t) && !/MIRROR/.test(t), t);
+check('finished: won, and a live battle you lost', /SABLEWREN4 V 4DIFFICULT24 HWON/.test(t) && /KESTRELDROSS8 V 8LIVE · 6 S1 DLOST/.test(t) && !/MIRROR/.test(t), t);
 
 // one battle opened
 rowOf(w, /WREN/).click(); await settle(w, 100);
@@ -91,7 +91,9 @@ check('signed out of messages: says so, and battles can still be started', /MESS
 
 w = await start('#sim', { matrix_timeline: a => ({ room: {}, messages: [], seen: null }) });
 await settle(w, 60);
-check('no challenges anywhere', /NO OPEN CHALLENGES/.test(text(w)) && /NO BATTLES PLAYED/.test(text(w)) && /OPEN 0/.test(text(w)), text(w));
+check('no challenges anywhere', /NO OPEN CHALLENGES/.test(text(w)) && /OPEN 0/.test(text(w)), text(w));
+await go(w, '#sim/record'); await settle(w, 80);
+check('and no record', /NO BATTLES PLAYED/.test(text(w)), text(w));
 
 w = await start('#sim', { matrix_status: () => { throw new Error('Comms unavailable'); } });
 await settle(w, 60);
@@ -99,7 +101,7 @@ check('a failed read is shown with a retry', /COMMS UNAVAILABLE/.test(text(w)) &
 
 w = await start('#sim', { matrix_search: () => { throw new Error('search is off on this server'); } });
 await settle(w, 80);
-check('a server that cannot search: the conversations are read instead, machine and match rooms left out', calls(w, 'matrix_timeline').map(c => c.args.roomId).sort().join() === '!dm-tern:oh.test,!ops:oh.test' && /OPEN 3/.test(text(w)) && /FINISHED 2/.test(text(w)) && /CONVERSATIONS2/.test(text(w)), text(w));
+check('a server that cannot search: the conversations are read instead, machine and match rooms left out', calls(w, 'matrix_timeline').map(c => c.args.roomId).sort().join() === '!dm-tern:oh.test,!ops:oh.test' && /OPEN 3/.test(text(w)) && /FINISHED 2/.test(text(w)), text(w));
 
 w = await start('#sim', { matrix_search: a => ({ actor: a.expectedActor, query: a.query, next_batch: null, hits: [{ room_id: '!work:oh.test', room_name: 'Work bus', message: { event_id: '$x', sender: '@bot:oh.test', sender_name: 'Bot', body: 'https://structs.app/sim/BX', kind: 'text', self: false, ts: Date.now(), sim: { v: 1, kind: 'challenge', battle: 'BX', name: 'Machine', difficulty: 'easy', block_ms: 2000, units: [1, 1] } } }] }) });
 await settle(w, 80);
@@ -107,7 +109,7 @@ check('a battle found in a machine room is not listed', /NO OPEN CHALLENGES/.tes
 
 w = await start('#sim', { matrix_search: () => { throw new Error('search is off on this server'); }, matrix_timeline: a => { if (a.roomId === '!ops:oh.test') throw new Error('room gone'); return { room: {}, messages: [], seen: null }; }, simulator_open: () => { throw new Error('window could not open'); } });
 await settle(w, 60);
-check('a conversation that cannot be read is counted, not hidden', /CONVERSATIONS1/.test(text(w)) && /NOT READ1/.test(text(w)), text(w));
+check('a conversation that cannot be read is counted, not hidden', /1 CONVERSATION NOT READ/.test(text(w)), text(w));
 await press(w, ws(w), 'NEW BATTLE');
 check('a simulator that will not open says why', /WINDOW COULD NOT OPEN/.test(text(w)), text(w));
 
@@ -115,4 +117,56 @@ w = await start('#sim', { sim_challenge_open: () => { throw new Error('simulator
 await settle(w, 80);
 await press(w, rowOf(w, /MIRROR/), 'PLAY');
 check('a refused play is shown', /SIMULATOR BUSY/.test(text(w)), text(w));
+
+// W-11 · X-19: stale challenges, the opponent's dossier, the record
+{
+  const HS = 'oh.test', day = 86400000, NOW = Date.now(), ME = '@you:oh.test';
+  const sim = (name, more) => Object.assign({ v: 1, kind: 'challenge', battle: 'B' + name, name, difficulty: 'difficult', block_ms: 6000, units: [9, 9], link: 'https://structs.app/sim/B' + name }, more);
+  const m = (id, sender, name, self, ago, s, pid) => ({ event_id: id, sender, sender_name: name, player_id: pid, body: name + ' — ' + s.link, kind: 'text', self, admin: false, ts: NOW - ago, sim: s });
+  const B = {
+    '$old': { room: '!dm-reactin:oh.test', m: m('$old', ME, 'You', true, 64 * day, sim('Spearpoint')), ladder: [] },
+    '$oldin': { room: '!ops:oh.test', m: m('$oldin', '@1-88:' + HS, 'Kestrel', false, 30 * day, sim('Relic'), '1-88'), ladder: [] },
+    '$fresh': { room: '!ops:oh.test', m: m('$fresh', ME, 'You', true, 2 * day, sim('Lantern')), ladder: [] },
+    '$answered': { room: '!dm-reactin:oh.test', m: m('$answered', ME, 'You', true, 40 * day, sim('Gauntlet')), ladder: [{ rank: 1, sender: '@1-195:' + HS, name: 'Reactin', player_id: '1-195', ts: NOW - 39 * day, event_id: '$ra', outcome: { verdict: 'Victory', time: '01:10', lost: 2, fielded: 9 } }] },
+    '$won': { room: '!ops:oh.test', m: m('$won', '@1-88:' + HS, 'Kestrel', false, 3 * day, sim('Harrow'), '1-88'), ladder: [{ rank: 1, sender: ME, name: 'You', player_id: '1-194', ts: NOW - 2 * day, event_id: '$rw', outcome: { verdict: 'Victory', time: '00:32', lost: 0, fielded: 9 } }] },
+  };
+  const fix = {
+    matrix_rooms: a => ({ guild_id: a.guildId, rooms: [{ room_id: '!dm-reactin:oh.test', name: 'Reactin', joined: true, encrypted: false, superseded: false, system: false, sim_match: false, player_id: '1-195', section: 'direct' }, { room_id: '!ops:oh.test', name: 'Ops', joined: true, encrypted: false, superseded: false, system: false, sim_match: false, player_id: null, section: 'local' }] }),
+    matrix_search: a => ({ actor: a.expectedActor, query: a.query, next_batch: null, hits: Object.values(B).map(b => ({ room_id: b.room, room_name: '', message: JSON.parse(JSON.stringify(b.m)) })) }),
+    matrix_sim_thread: a => { const b = B[a.eventId]; return JSON.parse(JSON.stringify({ guild_id: a.guildId, room_id: a.roomId, room_name: b.room === '!ops:oh.test' ? 'Ops' : 'Reactin', event_id: a.eventId, me: ME, author: { sender: b.m.sender, name: b.m.sender_name, player_id: b.m.player_id || null, self: b.m.self }, ts: b.m.ts, frame: b.m.sim, ladder: b.ladder, reply_count: 0, replies: [], live: null })); },
+  };
+  w = await start('#sim', fix); await settle(w, 100);
+  t = text(w);
+  const chips = () => [...ws(w).querySelectorAll('.sx-chip')].map(c => c.textContent).join('|');
+  check('a challenge with no answer after a week is STALE, not OPEN', chips() === 'OPEN 1|STALE 2|FINISHED 2' && /LANTERN/.test(t) && !/SPEARPOINT/.test(t) && !/RELIC/.test(t), chips() + ' ' + t);
+  await go(w, '#sim/challenges/stale'); await settle(w, 80);
+  t = text(w);
+  check('stale ones are still listed, with their age and why', /YOU →REACTINSPEARPOINT9 V 9DIFFICULT64 DNO ANSWER/.test(t) && /KESTRELRELIC9 V 9DIFFICULT30 DNOT PLAYED/.test(t), t);
+  const seen = []; w.Shell.dossier = id => seen.push(id);
+  rowOf(w, /SPEARPOINT/).querySelector('a[data-dossier]').click(); await settle(w, 40);
+  rowOf(w, /RELIC/).querySelector('a[data-dossier]').click(); await settle(w, 40);
+  check('people rows: a challenge from a known player ends with their message door', !!rowOf(w, /SPEARPOINT/).querySelector('td.sx-door a.door[aria-label^="Message "]') && !!rowOf(w, /RELIC/).querySelector('td.sx-door a.door[aria-label^="Message "]'));
+  check('the opponent’s name opens their dossier (and not the battle)', seen.join() === '1-195,1-88' && w.location.hash === '#sim/challenges/stale', seen.join() + ' ' + w.location.hash);
+  rowOf(w, /RELIC/).click(); await settle(w, 100);
+  check('a stale one can still be opened and played', /^#sim\/challenges\/battle\//.test(w.location.hash) && [...ws(w).querySelectorAll('a')].some(a => a.textContent.trim() === 'PLAY'));
+  await go(w, '#sim/challenges/finished'); await settle(w, 80);
+  t = text(w);
+  check('one you sent that was answered is finished, with their result', /YOU →REACTINGAUNTLET9 V 9DIFFICULT40 DREACTIN · VICTORY/.test(t) && /KESTRELHARROW9 V 9DIFFICULT3 DWON/.test(t), t);
+  rowOf(w, /GAUNTLET/).click(); await settle(w, 100);
+  check('a finished battle opens with its runs', /BEST RUNS · 1/.test(text(w)) && /REACTINVICTORY01:102 OF 9/.test(text(w)), text(w));
+  ws(w).querySelector('tbody a[data-dossier]').click(); await settle(w, 40);
+  check('a name on the ladder opens a dossier too', seen.at(-1) === '1-195');
+  const reads = calls(w, 'matrix_search').length;
+  await go(w, '#sim/record'); await settle(w, 100);
+  t = text(w);
+  check('RECORD is its own tab, read from what Challenges already read', [...w.document.querySelectorAll('.sui-screen-nav-item')].find(a => a.getAttribute('aria-current') === 'page').textContent === 'RECORD' && calls(w, 'matrix_search').length === reads);
+  check('the record: the tally, and each battle with its result', /WON1/.test(t) && /LOST0/.test(t) && /BATTLES1/.test(t) && /HARROWKESTREL9 V 9WON00:320 OF 92 D/.test(t), t);
+  ws(w).querySelector('tbody tr').click(); await settle(w, 100);
+  check('a record row opens its battle', /battle\/0-1\/.*%24won$/.test(w.location.hash), w.location.hash);
+}
+{
+  w = await start('#sim/record'); await settle(w, 100);
+  t = text(w);
+  check('the record counts your best result per battle', /WON1/.test(t) && /LOST2/.test(t) && /DRAWN0/.test(t) && /BATTLES3/.test(t) && /WRENSABLE4 V 4WON2:411 OF 4/.test(t) && /DROSSKESTREL8 V 8LOST/.test(t) && /OSSUARY/.test(t), t);
+}
 done();

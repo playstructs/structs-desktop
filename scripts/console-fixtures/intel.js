@@ -149,7 +149,7 @@
       part('relay2', 'Relay 2', 'relays', 'degraded', 'Degraded', ['stalled', 'reads on relay 1'], { since_ms: now - 6 * 60000 }), part('sensor', 'Sensor feed', 'relays', 'ok', 'OK', ['last frame 0s ago']),
       part('snapshot', 'Snapshot', 'relays', 'ok', 'OK', ['40s old']), part('comms', 'Comms', 'uplink', 'ok', 'OK', ['connected'])] },
     signing_bridge: { down: false, consecutive_timeouts: 0, silent_ms: 2000, ever_responded: true, client_saturated: false, consecutive_client_failures: 0, sign_mode: 'native', native_signer: { fallbacks_to_webview: 0 } },
-    chain: { live_head: 2612440, lcd_head: 2612438, lag: 2, stalled: false },
+    chain: { live_head: 2612440, lcd_head: 2612438, lag: 2, lag_live_head: 2612440, state: 'ok', stalled: false, unanswered: false, read_ms: now - 20000, behind_after: 20, stalled_after: 60 },
     grass: { mode: 'native', connected: true, authoritative: true, url: 'wss://grass.structs.test', last_msg_age_s: 0, msgs_total: 918233, msgs_last_minute: 412, reconnects: 1, slow_consumer_drops: 0, webview_suppressed: 3021, last_error: null },
     guild_auth: { logins_ok: 3, logins_failed: 0, last_login_age_s: 600, last_error: null, key_ready: true },
     sync_age_ms: 4100, sync_interval_ms: 5000, sync_stalled: false, loops_overdue: [], loops_wedged: [], loops_failing: [], uptime_s: 86400, telemetry_dropped: 0,
@@ -181,6 +181,17 @@
     frame(4000, 'sent', 'structs.inventory.ualpha.0-3.1-88.structs1k2', { action: 'sent', denom: 'ualpha', owner_type: 'player', owner_id: '1-88', player_id: '1-88', direction: 'debit', amount: 100, amount_p: 100000000, block_height: 2612440 }),
     frame(2000, 'raid_status', 'structs.planet.2-8812.1-88', { planet_id: '2-8812', player_id: '1-88', status: 'initiated', fleet_id: '9-880', block_height: 2612440, seq: 21, time: 't' }),
   ];
+  /* The frames a live account sends most (2026-12-11): a player's grid attributes, an Alpha send with its other side, a settled act. */
+  const liveFrames = [
+    frame(60000, 'lastAction', 'structs.grid.player.1-3477.1-3477', { attribute_type: 'lastAction', object_id: '1-3477', object_type: 'player', player_id: '1-3477', updated_at: 't', value: 4124901, value_old: 4124818, value_old_p: 4124818, value_p: 4124901 }),
+    frame(59000, 'structsLoad', 'structs.grid.player.1-3477.1-3477', { attribute_type: 'structsLoad', object_id: '1-3477', object_type: 'player', player_id: '1-3477', updated_at: 't', value: 4610, value_old: 3860, value_old_p: 3860000, value_p: 4610000 }),
+    frame(58000, 'received', 'structs.inventory.ualpha.0-1.1-194.structs1xyf5r4evxttxftjdse68kx0uqd44lmntyerrss', { action: 'received', address: 'structs1xyf5r4evxttxftjdse68kx0uqd44lmntyerrss', amount: 1, amount_p: 1000000, amount_p_exact: '1000000', block_height: 4124901, block_height_exact: '4124901', chain_id: 'structstestnet-111',
+      counterparty: 'structs164q7xxmqanludl2mvjjuknq9z266xfcw7a927c', counterparty_guild_id: '0-1', counterparty_owner_id: '1-1063', counterparty_owner_type: 'player', counterparty_player_id: '1-1063', denom: 'ualpha', direction: 'credit', event_index: 41, guild_id: '0-1', id: 2969963, id_exact: '2969963', is_vault: false, msg_index: 0, owner_id: '1-194', owner_type: 'player', player_id: '1-194', tx_index: 3 }),
+    frame(57000, 'tx_settled', '/structs.structs.MsgVaultSend structs1zyzvvy9kqqnm2sxch6fedq7tpzjcp6zgdax79v', { action: '/structs.structs.MsgVaultSend', async: true, code: 0, error: null, height: 4124901, native: true, rawLog: '', signer: 'structs1zyzvvy9kqqnm2sxch6fedq7tpzjcp6zgdax79v', status: 'succeeded', transactionHash: '988497D64C2AD7833F95D54454C416543B47E97D4B32D71013A0D0ECFAE834CF' }),
+    frame(56000, 'struct_block_build_start', 'structs.planet.2-111246.1-3419', { block: 4124899, block_height: 4124899, planet_id: '2-111246', player_id: '1-3419', seq: 22, struct_id: '5-941348', time: 't' }),
+  ];
+  const lookups = { players: { '1-3477': 'Hugh-Fenwick', '1-1063': 'Sally-Patel', '1-194': 'Marklifer' }, structs: { '5-941348': 'High Altitude Interceptor' }, guilds: { '0-1': 'Orbital Hydro' },
+    addresses: { structs1zyzvvy9kqqnm2sxch6fedq7tpzjcp6zgdax79v: 'Greg-Eastwood (1-1535)' }, denoms: { ualpha: { base_name: 'μg Alpha', chain: 'ualpha', display_name: 'Alpha', exponent: 6 }, 'uguild.0-1': { base_name: 'eep', display_name: 'bleep', exponent: 6, guild_id: '0-1' } }, struct_types: { 1: 'Command Ship' } };
 
   /* Watches: the fixed routing table. */
   const dests = (alert, os) => ({ os: { on: os, allowed: true, locked: false }, alert: { on: alert, allowed: true, locked: false }, needs: { on: true, allowed: true, locked: false }, feed: { on: true, allowed: true, locked: true }, hud: { on: false, allowed: false, locked: false } });
@@ -195,21 +206,38 @@
   const lines = [
     { id: 'fl-1', t_ms: now - 4 * 60000, block: 2612400, span: { from_ms: now - 30 * 60000, to_ms: now - 4 * 60000 }, actor: 'THEM', subject: { kind: 'player', id: '1-88', label: 'Kestrel' }, refs: [{ kind: 'planet', id: '2-8812' }], words: 'Kestrel raided 2-8812 · 5-44 · HP 6 → 4 · 0 ore taken', door: { label: 'Map', kind: 'map', id: '2-8812' }, pinned: true, severity: 'important', route: 'raid_on_us', fold_key: 'raid:2-8812',
       lines: [{ id: 'fl-1a', t_ms: now - 4 * 60000, actor: 'REGISTRY', subject: { kind: 'raid', id: '2-8812' }, words: 'Raid 2-8812 · attacker left', severity: 'info' }] },
-    { id: 'fl-2', t_ms: now - 12 * 60000, actor: 'ORDER', order: 'Harvest', subject: { kind: 'order', id: 'Harvest', label: 'Harvest' }, words: 'refined 44 Alpha on Ashfall', door: { label: 'Order', kind: 'order', id: 'Harvest' }, tally: { signed: 3, refused: 0 } },
+    { id: 'fl-2', t_ms: now - 12 * 60000, actor: 'ORDER', order: 'Harvest', subject: { kind: 'order', id: 'Harvest', label: 'Harvest' }, words: 'refined 44α on Ashfall', door: { label: 'Order', kind: 'order', id: 'Harvest' }, tally: { signed: 3, refused: 0 } },
     { id: 'fl-3', t_ms: now - 30 * 60000, actor: 'YOU', subject: { kind: 'system', id: 'signing', label: 'Signing' }, words: 'refine refused · insufficient charge', severity: 'notice', more: { code: 5, words: 'insufficient charge' } },
     { id: 'fl-4', t_ms: now - 50 * 60000, actor: 'GUILD', subject: { kind: 'player', id: '1-1075' }, words: '1-1075 asked to join', route: 'join_request' },
     { id: 'fl-5', t_ms: now - 26 * H, actor: 'AGENT', subject: { kind: 'player', id: '1-2207', label: 'Kestrin' }, words: 'set Kestrin · 1-2207 to Rival', severity: 'notice' },
     { id: 'fl-6', t_ms: now - 27 * H, actor: 'ORDER', order: 'Build', words: 'quiet routing line', quiet: true },
   ];
+  /* A day on a live account (2026-12-11): a sweep every ten minutes, the web board switched on and off by whatever
+     reads it, the same alert printed twice in a second, one Order an agent switched off (with its way back), one raid. */
+  const sweep = (i, a, n) => ({ id: 'sw-' + i, t_ms: now - (3 + i * 10) * 60000, actor: 'ORDER', order: 'Sweep', refs: [{ id: '1-194', kind: 'player' }], severity: 'notice', subject: { id: 'Sweep', kind: 'order', label: 'Sweep' }, door: { id: 'Sweep', kind: 'order', label: 'Order' }, words: 'swept ' + a + 'α from 25 player(s) to you · ' + n + ' still over threshold' });
+  const board = (i, on) => ({ id: 'wb-' + i, t_ms: now - (5 + i * 9) * 60000, actor: 'AGENT', severity: 'notice', subject: { id: 'access', kind: 'system', label: 'Access' }, door: { id: 'system/access', kind: 'section', label: 'Access' }, words: 'turned the web dashboard ' + (on ? 'on' : 'off') });
+  const alert = (id, ago) => ({ id, t_ms: now - ago, actor: 'REGISTRY', severity: 'notice', subject: { id: '1-194', kind: 'player' }, door: { id: 'system/power', kind: 'section', label: 'Power' }, words: 'alert · Power utilization crossed 80% — now at 84% (141.01MW/166.95MW)' });
+  const busy = [
+    ...Array.from({ length: 45 }, (_, i) => sweep(i, i % 2 ? 26 : 25, 587 - i * 5)),
+    ...Array.from({ length: 6 }, (_, i) => board(i, i % 2 === 0)),
+    alert('al-1', 61 * 60000), alert('al-2', 61 * 60000 + 400), alert('al-3', 3 * H),
+    { id: 'ag-1', t_ms: now - 40 * 60000, actor: 'AGENT', subject: { id: 'harvest', kind: 'order', label: 'Harvest' }, words: 'switched Order Harvest off', inverse: { act: 'orders_revert', args: { rev: 3 }, label: 'Undo' }, more: { rev: 3 } },
+    { id: 'gd-1', t_ms: now - 44 * 60000, actor: 'YOU', subject: { kind: 'struct', id: '5-44', label: 'Tank' }, words: 'set guard · Tank 5-44 guards 5-31', inverse: { label: 'Undo (Clear guard)', act: 'defense_clear', args: { player: '1-194', defender_id: '5-44' }, charge: 1, until_block: 2612470 } },
+    { id: 'dc-1', t_ms: now - 70 * 60000, actor: 'ORDER', order: 'Damage control', severity: 'important', words: 'clock stalled · no sync for 45 s' },
+    { id: 'rd-1', t_ms: now - 9 * H, actor: 'ORDER', order: 'Raid', subject: { kind: 'raid', id: '2-8840' }, refs: [{ kind: 'planet', id: '2-8840' }], words: 'raid on 2-8840 landed · 273 ore taken', route: 'raid_outcome', fold_key: 'raid:2-8840' },
+  ].sort((a, b) => b.t_ms - a.t_ms);
   function feedLines(a) {
     if (a.scope && !/^(me|armada|galaxy|guild:0-\d+)$/.test(a.scope)) return { lines: [], error: "unknown scope '" + a.scope + "' (me, armada, guild:<id>, galaxy)" };
     let out = copy(lines);
     if (a.actor) { const m = /^ORDER (.+)$/i.exec(a.actor); out = out.filter(l => (m ? l.actor === 'ORDER' && (l.order || '').toLowerCase() === m[1].toLowerCase() : l.actor === a.actor)); }
     if (a.subject) out = out.filter(l => (l.subject && l.subject.id === a.subject.id) || (l.refs || []).some(r => r.id === a.subject.id));
     if (a.until_ms) out = out.filter(l => l.t_ms <= a.until_ms);
+    if (a.since_ms) out = out.filter(l => l.t_ms >= a.since_ms);
     if (a.scope === 'armada') out = out.filter(l => l.actor !== 'GUILD');
     return { lines: out, left_at_ms: now - 2 * H, scope: a.scope };
   }
+  /* The live-shaped samples, for a suite to hand to a boot. */
+  window.__INTEL__ = { busy, liveFrames, lookups };
   const HASH = 'A1B2C3D4'.repeat(8);
   const tx = { queue: null, queue_error: null, history_error: null, order_scope: null, history: [
     { ts_ms: now - 60000, context: 'auto_harvest:1-4127', action: '/structs.structs.MsgStructOreMinerComplete', order: { id: 'harvest', name: 'Harvest' }, player_id: '1-4127', attempt: 1, outcome: 'success', tx_hash: HASH, code: null, raw_error: null, translated: null, duration_ms: 812, accepted_at_ms: null, record_id: '9001' },
@@ -270,6 +298,8 @@
     mcp_notify_routes: () => copy(routes),
     mcp_notify_route_set: a => { const r = routes.rows.find(x => x.row === a.row); if (!r) throw new Error("unknown notification row '" + a.row + "'"); if (r.dests[a.dest].locked) throw new Error(r.label + ' · Alert is always on'); r.dests[a.dest].on = !!a.on; return copy(routes); },
     mcp_feed_lines: feedLines,
+    mcp_orders_revert: a => ({ rev: 9, order_id: 'harvest', changes: [], reverted: a.rev }),
+    mcp_struct_act: a => 'sent ' + a.action,
     mcp_tx_snapshot: tx,
     terminal_tx_receipt: a => ({ hash: a.tx_hash.toUpperCase(), height: '2612431', gas_used: '84210', fees: [], code: 0, codespace: '', error: null, messages: [{ type: '/structs.structs.MsgStructOreMinerComplete', identity: { label: 'Creator', address: 'structs1abc', player_id: '1-4127', name: 'Vanta-017' } }] }),
     viz_timeline: a => { if (a.planet && a.planet !== '2-8840') return { planet: a.planet, scope: 'armada', window: '7d', source: 'record', frames: 0, lanes: [], fleet: [], proof: [], ends: [], odds: null }; return copy(timeline); },

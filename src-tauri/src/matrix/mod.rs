@@ -482,7 +482,13 @@ pub async fn matrix_rooms(guild_id: String) -> Result<Value, String> {
         eprintln!("[Comms] {} room directory: {}", guild_id, e);
     }
     let rally_room = client::guild_room(&guild_id).filter(|room| room.joined).map(|room| room.room_id);
-    Ok(json!({ "guild_id": guild_id, "rooms": client::rooms_of(&guild_id), "rally_room_id": rally_room }))
+    // room_id → when it last heard anything, and when a person last spoke:
+    // what the window opens on, and why it is never a room of machine lines.
+    let activity: serde_json::Map<String, Value> = client::activity_of(&guild_id)
+        .into_iter()
+        .map(|(room, (last, talk))| (room, json!({ "last_ts": last, "last_talk_ts": talk })))
+        .collect();
+    Ok(json!({ "guild_id": guild_id, "rooms": client::rooms_of(&guild_id), "rally_room_id": rally_room, "activity": activity }))
 }
 
 /// The homeserver's channel directory — everything public, not just what you
@@ -809,6 +815,17 @@ pub async fn matrix_people(guild_id: String, query: Option<String>) -> Result<Va
         .unwrap_or_default();
     let q = query.unwrap_or_default().trim().to_lowercase();
 
+    // Who is around right now, and who is a replicant: both decide the order.
+    // The replicant map is empty until the universe has been read; then the
+    // flag is left off rather than answered "no" for everyone.
+    let present: std::collections::HashSet<String> = client::presence_by_player(&guild_id)
+        .as_object()
+        .map(|m| m.iter().filter(|(_, p)| p.get("state").and_then(|s| s.as_str()).is_some_and(|s| s != "offline")).map(|(pid, _)| pid.clone()).collect())
+        .unwrap_or_default();
+    let universe = crate::mcp::onboarding_players::snapshot();
+    let replicants_known = !universe.replicants.is_empty();
+    let my_guild = guild_id.split('#').next().unwrap_or("").to_string();
+
     let mut rows: Vec<Value> = directory::all()
         .into_iter()
         .filter(|(pid, ident)| {
@@ -819,26 +836,46 @@ pub async fn matrix_people(guild_id: String, query: Option<String>) -> Result<Va
                     || ident.username.to_lowercase().contains(&q))
         })
         .map(|(pid, ident)| {
-            json!({
+            let mut row = json!({
                 "player_id": pid,
                 "username": ident.username,
                 "tag": ident.tag,
                 "guild_id": ident.guild_id,
                 "pfp_attrs": ident.pfp_attrs,
-            })
+            });
+            if replicants_known {
+                row["replicant"] = json!(universe.is_replicant(&pid));
+            }
+            row
         })
         .collect();
-    // Named players first — an unnamed row is just an id and helps nobody
-    // scanning the list.
-    rows.sort_by(|a, b| {
-        let an = a.get("username").and_then(|v| v.as_str()).unwrap_or("");
-        let bn = b.get("username").and_then(|v| v.as_str()).unwrap_or("");
-        an.is_empty()
-            .cmp(&bn.is_empty())
-            .then(an.to_lowercase().cmp(&bn.to_lowercase()))
-    });
+    let total = rows.len();
+    let replicants = rows.iter().filter(|r| r.get("replicant").and_then(|v| v.as_bool()) == Some(true)).count();
+    rows.sort_by_cached_key(|r| people_rank(r, &my_guild, &present));
     rows.truncate(200);
-    Ok(json!({ "people": rows }))
+    let mut out = json!({ "people": rows, "total": total });
+    if replicants_known {
+        out["replicants"] = json!(replicants);
+    }
+    Ok(out)
+}
+
+/// Where a directory row sorts: people who are here now, then guild-mates,
+/// then everyone else, replicants after every person, an unnamed row (just an
+/// id) last in its group, and by name inside that. The list is cut at 200, so
+/// the order decides who is listed at all.
+fn people_rank(row: &Value, my_guild: &str, present: &std::collections::HashSet<String>) -> (bool, bool, bool, bool, String, u64) {
+    let s = |k: &str| row.get(k).and_then(|v| v.as_str()).unwrap_or("");
+    let name = s("username");
+    let index = s("player_id").rsplit('-').next().and_then(|n| n.parse::<u64>().ok()).unwrap_or(u64::MAX);
+    (
+        row.get("replicant").and_then(|v| v.as_bool()) == Some(true),
+        !present.contains(s("player_id")),
+        my_guild.is_empty() || s("guild_id") != my_guild,
+        name.is_empty(),
+        name.to_lowercase(),
+        index,
+    )
 }
 
 /// Report that the player is typing (or has stopped).
@@ -3128,6 +3165,24 @@ pub fn boot(app: tauri::AppHandle) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn people_list_people_here_then_guild_mates_and_replicants_last() {
+        use serde_json::json;
+        let row = |id: &str, name: &str, guild: &str, replicant: bool| json!({ "player_id": id, "username": name, "guild_id": guild, "replicant": replicant });
+        let present: std::collections::HashSet<String> = ["1-900".to_string()].into();
+        let mut rows = vec![
+            row("1-406", "Abstrct", "0-5", false),
+            row("1-13524", "ABYSSAL-0257", "0-1", true),
+            row("1-61", "JPEG", "0-1", false),
+            row("1-900", "Zed", "0-5", false),
+            row("1-7", "", "0-1", false),
+            row("1-195", "Reactin", "0-1", false),
+        ];
+        rows.sort_by_cached_key(|r| super::people_rank(r, "0-1", &present));
+        let order: Vec<&str> = rows.iter().map(|r| r["player_id"].as_str().unwrap()).collect();
+        assert_eq!(order, ["1-900", "1-61", "1-195", "1-7", "1-406", "1-13524"]);
+    }
+
     #[test]
     fn object_room_review_matches_both_the_host_alias_and_room() {
         let mut review = super::ObjectRoomReview {

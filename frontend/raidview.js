@@ -2127,6 +2127,11 @@
     var a = el('a', 'sui-panel-btn ' + (live ? (live.active ? live.active : 'sui-mod-default') : 'sui-mod-disabled'));
     a.href = 'javascript: void(0)';
     a.title = title;
+    // The tile is an icon: its name is also its accessible name, and the
+    // Console's Map room lists the selected struct's acts by this name.
+    a.setAttribute('role', 'button');
+    a.setAttribute('aria-label', title);
+    if (!live) a.setAttribute('aria-disabled', 'true');
     Object.keys(data || {}).forEach(function (k) { a.setAttribute(k, data[k]); });
     a.appendChild(el('i', 'sui-icon-md ' + iconClass));
     // Named by its action whether or not it is live — the game's buttons
@@ -2256,6 +2261,9 @@
       var a = el('a', 'rv-switch');
       a.href = 'javascript: void(0)';
       a.title = off ? 'Activate' : 'Deactivate';
+      a.setAttribute('role', 'button');
+      a.setAttribute('aria-label', a.title);
+      a.setAttribute('data-struct', s.id);
       a.setAttribute('data-action', off ? 'activate' : 'deactivate');
       a.appendChild(img);
       a.addEventListener('click', function (ev) {

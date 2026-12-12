@@ -24,19 +24,24 @@
 
   /* The rail, as the rooms register themselves (sx-menu.test.mjs holds the two together). */
   const ROOMS = [
-    { id: 'armada', label: 'ARMADA', about: 'Orders, roster, replicate, behaviours, raids', subs: [['orders', 'ORDERS'], ['roster', 'ROSTER'], ['replicate', 'REPLICATE'], ['behaviours', 'BEHAVIOURS'], ['raids', 'RAIDS']] },
-    { id: 'energy', label: 'ENERGY', about: 'Power, grid, market, offers, vault', subs: [['power', 'POWER'], ['grid', 'GRID'], ['market', 'MARKET'], ['offers', 'OFFERS'], ['vault', 'VAULT']] },
-    { id: 'guild', label: 'GUILD', about: 'Rally, war plan, members, token, diplomacy', subs: [['command', 'COMMAND'], ['members', 'MEMBERS'], ['token', 'TOKEN'], ['diplomacy', 'DIPLOMACY'], ['inbox', 'INBOX']] },
-    { id: 'cluster', label: 'WORK', about: 'Proofs, the Cluster, the hash engine', subs: [['queue', 'QUEUE'], ['cluster', 'CLUSTER'], ['engine', 'ENGINE']] },
-    { id: 'lab', label: 'INTEL', about: 'stats, telemetry, grass, history, record', subs: [['stats', 'STATS'], ['telemetry', 'TELEMETRY'], ['grass', 'GRASS'], ['history', 'HISTORY'], ['record', 'RECORD']] },
-    { id: 'sim', label: 'SIM', about: 'challenges, your record', subs: [['challenges', 'CHALLENGES']] },
-    { id: 'settings', label: 'SYSTEM', about: 'Status, settings, sound, accounts', subs: [['status', 'STATUS'], ['settings', 'SETTINGS'], ['sound', 'SOUND'], ['accounts', 'ACCOUNTS']] },
+    { id: 'armada', label: 'ARMADA', subs: [['orders', 'ORDERS'], ['roster', 'ROSTER'], ['replicate', 'REPLICATE'], ['behaviours', 'BEHAVIOURS'], ['raids', 'RAIDS']] },
+    { id: 'energy', label: 'ENERGY', subs: [['power', 'POWER'], ['grid', 'GRID'], ['market', 'MARKET'], ['offers', 'OFFERS']] },
+    { id: 'assets', label: 'ASSETS', subs: [['holdings', 'HOLDINGS'], ['ore', 'ORE'], ['send', 'SEND'], ['sweep', 'SWEEP'], ['history', 'HISTORY']] },
+    { id: 'guild', label: 'GUILD', subs: [['command', 'COMMAND'], ['members', 'MEMBERS'], ['token', 'TOKEN'], ['diplomacy', 'DIPLOMACY'], ['inbox', 'INBOX']] },
+    { id: 'cluster', label: 'WORK', subs: [['queue', 'QUEUE'], ['cluster', 'CLUSTER'], ['engine', 'ENGINE']] },
+    { id: 'lab', label: 'INTEL', subs: [['stats', 'STATS'], ['telemetry', 'TELEMETRY'], ['grass', 'GRASS'], ['history', 'HISTORY'], ['record', 'RECORD']] },
+    { id: 'sim', label: 'SIM', subs: [['challenges', 'CHALLENGES'], ['record', 'RECORD']] },
+    { id: 'settings', label: 'SYSTEM', subs: [['status', 'STATUS'], ['settings', 'SETTINGS'], ['sound', 'SOUND'], ['accounts', 'ACCOUNTS']] },
   ];
   const MESSAGES = [['inbox', 'INBOX'], ['people', 'PEOPLE'], ['search', 'SEARCH'], ['identity', 'IDENTITY']];
 
   const said = v => (typeof v === 'string' && v.trim() ? v.trim() : '');
   const title = label => label[0] + label.slice(1).toLowerCase();
+  /* What an area holds is said from the screens it really has, never from a description that can go stale. */
+  const holds = room => (room.subs || []).map(x => title(x[1])).join(', ');
   const enc = encodeURIComponent;
+  /* Messages ▸ Identity ▸ HIDE NAMES, read where both windows can. */
+  const hideNames = () => { try { return localStorage.getItem('structs.console.hide-names') === '1'; } catch (e) { return false; } };
   const isId = (v, kind) => new RegExp('^' + (kind == null ? '\\d{1,2}' : kind) + '-\\d{1,9}$').test(String(v || ''));
 
   /* Where a needs-you row is fixed. One table for the panel (needs.js) and the menu. */
@@ -58,19 +63,52 @@
   /* What an id names, and what can be done with it. Each verb is a route. */
   const KIND = {
     0: ['Guild', id => [['Members', 'guild/members/' + id], ['Diplomacy', 'guild/diplomacy/' + id]]],
-    1: ['Player', id => [['Message', 'comms/dm/' + id, 'talk'], ['Service record', 'lab/record/' + id]]],
-    2: ['Planet', id => [['Watch on the map', 'map/' + id], ['Open its room', 'comms/object/' + id, 'talk'], ['Raid history', 'lab/history/raid/' + id]]],
+    1: ['Player', id => [['Message', 'comms/dm/' + id, 'talk'], ['Send', 'assets/send/to/' + id], ['Service record', 'lab/record/' + id]]],
+    2: ['Planet', id => [['Watch on the map', 'map/' + id], ['Messages', 'comms/object/' + id, 'talk'], ['Raid history', 'lab/history/raid/' + id]]],
     3: ['Reactor', () => []],
     4: ['Substation', id => [['Open on the grid', 'energy/grid/' + id]]],
     5: ['Struct', () => []],
     6: ['Allocation', () => []],
-    9: ['Fleet', id => [['Watch on the map', 'map/' + id], ['Open its room', 'comms/object/' + id, 'talk']]],
+    9: ['Fleet', id => [['Watch on the map', 'map/' + id], ['Messages', 'comms/object/' + id, 'talk']]],
     10: ['Provider', id => [['Open the offer', 'energy/market/' + id]]],
     11: ['Agreement', id => [['Open the agreement', 'energy/offers/' + id]]],
   };
   const dossier = id => 'lab/lookup/object/' + id;
 
   const STAND_DOWN = { name: 'Stand down', desc: 'Armada ▸ Orders', route: 'armada/orders/standdown' };
+  /* The verbs. Each opens the screen where the act is previewed and signed (its ticket); the menu itself signs
+     nothing. `keys` are the other words a player types for it. `needs: true` opens the needs-you panel where
+     the host has one (HOLD ALL ORDERS lives there). `area` leaves a verb out when that area is absent. */
+  const VERBS = [
+    { name: 'Stand down', desc: 'Armada ▸ Orders · what stops, before it stops', route: 'armada/orders/standdown', keys: 'stop halt cease all orders' },
+    { name: 'Hold all Orders', desc: 'Needs you ▸ Hold all Orders', route: 'armada/orders', needs: true, keys: 'hold pause stop freeze' },
+    { name: 'Guard', desc: 'Armada ▸ Orders ▸ Defend', route: 'armada/orders/defend', keys: 'defend defence defense protect planet fleet guards' },
+    { name: 'Raid targets', desc: 'Armada ▸ Orders ▸ Targets', route: 'armada/orders/targets', keys: 'targets picks war plan' },
+    { name: 'Protect a player', desc: 'Armada ▸ Orders ▸ Targets · never raided', route: 'armada/orders/targets', keys: 'protect never safe list spare' },
+    { name: 'Raid', desc: 'Armada ▸ Raids', route: 'armada/raids', keys: 'attack siege strike target' },
+    { name: 'Sweep', desc: 'Assets ▸ Sweep', route: 'assets/sweep', area: 'assets', keys: 'collect gather alpha replicants' },
+    { name: 'Send', desc: 'Assets ▸ Send', route: 'assets/send', area: 'assets', keys: 'alpha token give' },
+    { name: 'Holdings', desc: 'Assets', route: 'assets', area: 'assets', keys: 'alpha ore tokens balance vault what i hold' },
+    { name: 'Replicate', desc: 'Armada ▸ Replicate', route: 'armada/replicate', keys: 'replicant new create grow' },
+    { name: 'Contribute', desc: 'Work ▸ Cluster', route: 'cluster/cluster', keys: 'cluster in sync hash share work' },
+    { name: 'Rent power', desc: 'Energy ▸ Market', route: 'energy/market', keys: 'rent buy capacity offer' },
+    { name: 'What changed in the last hour', desc: 'Intel ▸ History', route: 'lab/history/hour', keys: 'changed recent hour news happened since' },
+    { name: 'Text size', desc: 'System ▸ Settings', route: 'settings/settings/text', keys: 'font larger smaller bigger projector zoom' },
+    { name: 'Rally the guild', desc: 'Guild ▸ Command', route: 'guild/command', keys: 'rally call help defend' },
+  ];
+  /* The last few picks, newest first, kept where both windows read them. */
+  const RECENT_KEY = 'structs.menu.recent';
+  function recents() {
+    try {
+      const v = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]');
+      return (Array.isArray(v) ? v : []).filter(p => p && said(p.name) && said(p.route)).slice(0, 5);
+    } catch (e) { return []; }
+  }
+  function remember(row) {
+    if (!row || !said(row.route) || row.act || row.group === 'NEEDS YOU') return;
+    const next = [{ name: String(row.name), desc: String(row.desc || ''), route: row.route, via: row.via || undefined }].concat(recents().filter(p => p.route !== row.route)).slice(0, 5);
+    try { localStorage.setItem(RECENT_KEY, JSON.stringify(next)); } catch (e) { /* private mode */ }
+  }
   /* Pinned rows are kept where both windows can read them. */
   const PIN_KEY = 'structs.menu.pinned';
   function pins() {
@@ -98,28 +136,46 @@
   function rows(q, env, data) {
     env = env || {}; data = data || {};
     const out = [], typed = String(q || '').trim(), n = typed.toLowerCase();
-    const rooms = (env.rooms && env.rooms()) || ROOMS;
+    /* The areas this window has. The window over the game cannot ask: it lists every area the app ships. */
+    const rooms = (env.rooms && env.rooms()) || ROOMS, has = id => rooms.some(r => r.id === id);
     const push = (group, name, desc, route, more) => out.push(Object.assign({ group, name, desc: desc || '', route }, more));
     const hit = text => text.toLowerCase().includes(n);
 
     if (!n) {
+      /* What needs you is named for what it is. Here it opens the panel; over the game each need is its own row. */
       const needs = needRows(data.needs), count = data.needs && typeof data.needs.count === 'number' ? data.needs.count : needs.length;
       if (env.needs) {
         const first = needs[0] && said(needs[0].title);
-        push('NEXT', 'Now', count ? count + ' needs you' + (first ? ' · ' + first : '') : 'Nothing needs you', null, { act: 'needs', key: '↵' });
+        push('NEEDS YOU', count ? count + (count === 1 ? ' thing needs you' : ' things need you') : 'Nothing needs you', first || '', null, { act: 'needs', key: '↵', tone: count ? 'text-warning' : null });
       } else if (!needs.length) {
-        push('NEXT', 'Now', data.needs ? 'Nothing needs you' : '', 'armada', { key: '↵' });
+        push('NEEDS YOU', 'Nothing needs you', '', 'armada', { key: '↵' });
       } else {
-        for (const r of needs.slice(0, 4)) push('NEXT', said(r.title) || 'Needs you', said(r.reason) || said(r.detail), needRoute(r), { tone: 'text-warning' });
+        for (const r of needs.slice(0, 4)) push('NEEDS YOU', said(r.title) || 'Needs you', said(r.reason) || said(r.detail), needRoute(r), { tone: 'text-warning' });
       }
       /* Stand down is always at hand; the player's own pins follow it. */
       [STAND_DOWN].concat(pins().filter(p => p.route !== STAND_DOWN.route)).forEach((p, i) => push('PINNED', p.name, p.desc, p.route, { tone: 'text-warning', key: '⌥' + (i + 1) }));
+      for (const p of recents()) if (has(p.route.split('/')[0]) || ['comms', 'map', 'lab'].includes(p.route.split('/')[0])) push('RECENT', p.name, p.desc, p.route, { via: p.via });
     }
 
     for (const room of rooms) {
       const name = 'Open ' + title(room.label), subs = room.subs || [];
-      if (!n || hit(name)) push('ROOMS', name, room.about || subs.map(s => title(s[1])).join(', '), room.id);
-      if (n) for (const [sid, label] of subs) if (hit(label) || hit(name + ' ' + label)) push('ROOMS', name + ' ▸ ' + title(label), '', room.id + '/' + sid);
+      if (!n || hit(name)) push('OPEN', name, holds(room), room.id);
+      if (n) for (const [sid, label] of subs) if (hit(label) || hit(name + ' ' + label)) push('OPEN', name + ' ▸ ' + title(label), '', room.id + '/' + sid);
+    }
+
+    /* Verbs: found by their name or by any of the words a player would use for them. */
+    if (n) {
+      for (const v of VERBS) {
+        if (v.area && !has(v.area)) continue;
+        /* The name by any part of it; the other words by how they begin (every word typed begins one of them). */
+        const vocab = (v.name + ' ' + v.keys).toLowerCase().split(' ');
+        if (!(hit(v.name) || n.split(/\s+/).every(part => vocab.some(word => word.startsWith(part))))) continue;
+        if (out.some(r => r.route === v.route && !(v.needs && env.needs))) continue;   /* the screen itself is already a row */
+        push('ACTS', v.name, v.desc, v.route, v.needs && env.needs ? { act: 'needs' } : null);
+      }
+      if (env.text && (hit('text size') || hit('larger') || hit('smaller') || hit('font') || hit('zoom') || hit('projector'))) {
+        for (const size of env.text.sizes) push('ACTS', 'Text size: ' + (size === 'xlarge' ? 'Projector' : title(size)), env.text.now() === size ? 'Now' : '', null, { act: 'text', size });
+      }
     }
 
     if (!n || hit('open messages')) push('MESSAGES', 'Open Messages', data.unread ? data.unread + ' unread' : '', 'comms');
@@ -135,19 +191,33 @@
     const id = /^(\d{1,2})-(\d{1,9})$/.exec(typed);
     if (id && KIND[id[1]]) {
       const [kind, verbs] = KIND[id[1]];
-      /* The object goes first: it is what was asked for. */
-      const head = [{ group: 'OBJECTS', name: typed, desc: kind, route: dossier(typed), key: 'Dossier' }];
-      verbs(typed).forEach(([name, route, via], i) => head.push({ group: 'OBJECTS', name, desc: '', route, via, indent: true, key: '⌥' + (i + 1) }));
+      /* The object goes first: it is what was asked for, by name once its card has been read, with its kind and guild. */
+      const card = data.object && data.object.id === typed ? data.object : null, o = card && card.owner && typeof card.owner === 'object' ? card.owner : null;
+      /* While names are hidden a player is its id alone, and an object's owner is not named. */
+      if (hideNames() && card) { if (kind === 'Player') card.title = ''; if (o) o.name = ''; }
+      const called = said(card && card.title), named = called && !called.includes(typed) ? called + ' ' + typed : called || typed;
+      /* A player's card carries the guild tag in its second line: "[OH] PID #1-61". */
+      const tag = said(card && card.tag) || (o && said(o.tag)) || (/^\[([^\]]{1,12})\]/.exec(said(card && card.subtitle)) || [])[1] || '';
+      const whose = [kind, kind !== 'Guild' && kind !== 'Player' && o && said(o.name) ? o.name : '', tag].filter(Boolean).join(' · ');
+      const head = [{ group: 'OBJECTS', name: named, desc: whose, route: dossier(typed), key: 'Dossier' }];
+      verbs(typed).filter(v => has(v[1].split('/')[0]) || ['comms', 'map', 'lab'].includes(v[1].split('/')[0])).forEach(([name, route, via], i) => head.push({ group: 'OBJECTS', name, desc: '', route, via, indent: true, key: '⌥' + (i + 1) }));
       out.unshift(...head);
     }
 
+    /* Guilds this app knows, by name or tag. */
+    if (n.length >= 2 && !id) {
+      for (const g of (data.guilds || []).filter(g => g && isId(g.guild_id, 0) && (said(g.name).toLowerCase().includes(n) || said(g.guild_tag).toLowerCase() === n)).slice(0, 3)) {
+        push('GUILDS', g.name + ' ' + g.guild_id, ['Guild', said(g.guild_tag)].filter(Boolean).join(' · '), dossier(g.guild_id), { key: 'Dossier' });
+      }
+    }
     const people = data.people || [];
     people.slice(0, 6).forEach((p, i) => {
       const pid = said(p.player_id) || said(p.id);
       if (!isId(pid, 1)) return;
-      push('PEOPLE', (said(p.username) || said(p.name) || pid) + ' ' + pid, said(p.guild_name) || said(p.guild_id) || '', dossier(pid), { key: 'Dossier' });
+      push('PEOPLE', hideNames() ? pid : (said(p.username) || said(p.name) || pid) + ' ' + pid, ['Player', said(p.guild_name) || said(p.tag) || said(p.guild_id)].filter(Boolean).join(' · '), dossier(pid), { key: 'Dossier' });
       if (i) return;
       push('PEOPLE', 'Message', '', 'comms/dm/' + pid, { via: 'talk', indent: true });
+      if (has('assets')) push('PEOPLE', 'Send', '', 'assets/send/to/' + pid, { indent: true });
       if (isId(p.planet_id, 2)) push('PEOPLE', 'Watch ' + p.planet_id + ' on the map', '', 'map/' + p.planet_id, { indent: true });
     });
     return out;
@@ -156,11 +226,15 @@
   /* Draws the field and the list into `fit` and drives them. Returns {reset, focus}. */
   function mount(fit, env) {
     env = env || {};
-    const data = { needs: env.needsData || null, unread: (env.counts && env.counts().unread) || 0, planet: null, raids: [], people: [] };
+    const data = { needs: env.needsData || null, unread: (env.counts && env.counts().unread) || 0, planet: null, raids: [], people: [], guilds: [], object: null, searching: false };
     fit.style.gap = '1px';
-    const field = K.input('Command', 'Open a room · Find a player · Inspect an object', '', () => { sel = 0; paint(); });
-    field.field.className = 'sui-text-tiny';
-    const list = K.col(); list.style.gap = '1px'; list.setAttribute('role', 'listbox');
+    const uid = 'sx-menu-' + (++mounts);
+    const field = K.input('Menu: open a screen, find a player or a guild, inspect an id, or name an act', 'Open · Find a player or guild · Type an id · Name an act', '', () => { sel = 0; paint(); });
+    /* The row face is the Console's own label face, in capitals: the reading face's small w reads as a u at this size. */
+    field.field.className = 'sui-text-label';
+    field.field.setAttribute('role', 'combobox'); field.field.setAttribute('aria-expanded', 'true'); field.field.setAttribute('aria-autocomplete', 'list');
+    field.field.setAttribute('aria-controls', uid); field.field.setAttribute('autocomplete', 'off'); field.field.setAttribute('spellcheck', 'false');
+    const list = K.col(); list.style.gap = '1px'; list.id = uid; list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', 'Results');
     let sel = 0, shown = [], seq = 0, alive = true;
     const live = () => alive && fit.isConnected;
 
@@ -170,23 +244,29 @@
       list.replaceChildren();
       let group = '';
       shown.forEach((r, i) => {
-        if (r.group !== group) { group = r.group; const g = K.L(group, 'hint'); g.style.padding = '3px var(--spacing-sm) 0'; list.append(g); }
+        /* A group's name is read as part of each of its rows; the heading itself is for the eye. */
+        if (r.group !== group) { group = r.group; const g = K.L(group, 'hint'); g.style.padding = '3px var(--spacing-sm) 0'; g.setAttribute('role', 'presentation'); g.setAttribute('aria-hidden', 'true'); list.append(g); }
         const row = K.el('div', 'sx-menu-row' + (i === sel ? ' sx-on' : '') + (r.indent ? ' sx-in' : ''));
+        row.id = uid + '-' + i;
         row.setAttribute('role', 'option'); row.setAttribute('aria-selected', i === sel ? 'true' : 'false');
+        row.setAttribute('aria-label', [title(r.group) + ': ' + r.name, r.desc, r.key && r.key !== '↵' ? r.key.replace('⌥', 'Option ') : ''].filter(Boolean).join(', '));
         if (r.route) row.dataset.route = r.route;
-        const name = K.el('span', 'sui-text-tiny sx-name', r.name);
+        const name = K.el('span', 'sui-text-label sx-name', r.name);
         if (r.tone) name.style.color = 'var(--' + r.tone + ')';
-        row.append(name, K.sp(), K.el('span', 'sui-text-tiny el', r.desc || ''));
-        if (r.key) row.append(K.el('span', 'sui-text-tiny sx-key', r.key));
+        row.append(name, K.sp(), K.el('span', 'sui-text-label sui-text-hint el', r.desc || ''));
+        if (r.key) row.append(K.el('span', 'sui-text-label sx-key', r.key));
         row.addEventListener('click', () => run(i));
         list.append(row);
       });
-      if (!shown.length) list.append(K.empty('NOTHING BY THAT NAME'));
+      if (!shown.length) { const none = data.searching ? K.loading('SEARCHING', { quiet: true }) : K.empty('NOTHING BY THAT NAME'); none.setAttribute('role', 'status'); list.append(none); }
       const on = list.querySelector('.sx-on');
+      if (on) field.field.setAttribute('aria-activedescendant', on.id); else field.field.removeAttribute('aria-activedescendant');
       if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest' });
     }
     function run(i) {
       const r = shown[i]; if (!r) return;
+      if (r.act === 'text' && env.text) { env.text.set(r.size); return paint(); }
+      remember(r);
       if (env.close) env.close();
       if (r.act === 'needs' && env.needs) return env.needs();
       if (r.via === 'talk' && env.talk) return env.talk(r.route.split('/').pop());
@@ -198,21 +278,38 @@
       if (S.unread) part(() => S.unread(), v => { data.unread = Number(v && v.count) || 0; });
       if (S.rosterNow) part(() => S.rosterNow(), v => { const me = ((v && v.rows) || []).find(r => r && r.role === 'primary'); data.planet = me && isId(me.planet_id, 2) ? me.planet_id : null; });
       part(() => raidsOnUs(), v => { data.raids = v; });
+      if (S.guildConnections) part(() => S.guildConnections(), v => { data.guilds = Array.isArray(v) ? v : []; });
     }
-    /* People: a name is looked up once the player pauses typing. */
+    /* People: a name is looked up once the player pauses typing — the chain's player search and, where this
+       window may read it, the directory the Messages picker uses, as one list. An id's own card is read the same way. */
+    const DEBOUNCE = 180;
     field.field.addEventListener('input', () => {
       const q = field.field.value.trim(), mine = ++seq;
-      data.people = [];
+      data.people = []; data.searching = false;
+      if (data.object && data.object.id !== q) data.object = null;
+      if (/^\d{1,2}-\d{1,9}$/.test(q)) {
+        if (!S.objectSummaries) return;
+        setTimeout(async () => {
+          if (mine !== seq || !live()) return;
+          try { const r = await S.objectSummaries([q]), card = ((r && r.refs) || []).find(c => c && c.id === q); if (mine === seq && live() && card) { data.object = card; paint(); } }
+          catch (e) { /* the id still opens its dossier */ }
+        }, DEBOUNCE);
+        return;
+      }
       if (q.length < 2 || /^\d/.test(q)) return;
+      data.searching = true; paint();
       setTimeout(async () => {
         if (mine !== seq || !live()) return;
-        try {
-          const r = await S.playerSearch(q), found = Array.isArray(r) ? r : (r && (r.results || r.rows || r.players)) || [];
-          if (mine !== seq || !live()) return;
-          data.people = found;
-          paint();
-        } catch (e) { /* a failed search shows nothing */ }
-      }, 140);
+        const listOf = r => (Array.isArray(r) ? r : (r && (r.results || r.rows || r.players || r.people)) || []);
+        /* The Messages directory is read only where the host says this window may (the Console; not the window over the game). */
+        const guild = async () => { if (!env.directory) return []; const me = S.accountContext ? await S.accountContext() : null; return me && me.guild_id && S.people ? listOf(await S.people(me.guild_id, q)) : []; };
+        const [chain, book] = await Promise.all([Promise.resolve().then(() => S.playerSearch(q)).then(listOf).catch(() => []), Promise.resolve().then(guild).catch(() => [])]);
+        if (mine !== seq || !live()) return;
+        const seen = new Set();
+        data.people = chain.concat(book).filter(p => { const pid = p && (p.player_id || p.id); if (!pid || seen.has(pid)) return false; seen.add(pid); return true; });
+        data.searching = false;
+        paint();
+      }, DEBOUNCE);
     });
     field.field.addEventListener('keydown', e => {
       if (e.key === 'ArrowDown') { sel = Math.min(shown.length - 1, sel + 1); paint(); e.preventDefault(); }
@@ -231,11 +328,12 @@
       field: field.field,
       focus() { field.field.focus(); },
       /* The window over the game is shown again: an empty field, fresh readings. */
-      reset() { seq++; sel = 0; field.field.value = ''; data.people = []; paint(); read(); field.field.focus(); },
+      reset() { seq++; sel = 0; field.field.value = ''; data.people = []; data.object = null; data.searching = false; paint(); read(); field.field.focus(); },
       stop() { alive = false; },
     };
   }
 
+  let mounts = 0;
   /* Live raids on the player's own planets, kept for half a minute: the read is many pages. */
   let raidCache = null;
   async function raidsOnUs() {
@@ -246,5 +344,5 @@
     return found;
   }
 
-  window.ConsoleMenu = { ROOMS, rows, mount, needRoute, pins, pin, unpin, forget() { raidCache = null; } };
+  window.ConsoleMenu = { ROOMS, VERBS, rows, mount, needRoute, pins, pin, unpin, recents, forget() { raidCache = null; } };
 })();

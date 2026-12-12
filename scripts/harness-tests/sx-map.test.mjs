@@ -19,17 +19,37 @@ check('the room frames the real Map Viewer, embedded, with its corner HUD off', 
 check('the frame and the feed share one console label', /^board:console-map[a-z0-9]{12}$/.test(watchLabel(w)) && src.searchParams.get('label') === watchLabel(w) && calls(w, 'mcp_raid_view_watch')[0].args.planetId === '2-223');
 check('the planet is read once for the panels', calls(w, 'mcp_raid_state').length === 1 && calls(w, 'mcp_raid_state')[0].args.planetId === '2-223');
 check('a planet of yours reads as yours, with its ore and shield', /PLANET 2-223 YOURS/.test(side(w, 'Planet')) && /SHIELD SECURE ORE 412/.test(side(w, 'Planet')), side(w, 'Planet'));
-check('every planetary struct is listed with its state, under the game\'s short class name where it has one', /STRUCTS · 5/.test(side(w, 'Planet')) && /ORB SHIELD ONLINE/.test(side(w, 'Planet')) && /PDC DEFENDING/.test(side(w, 'Planet')) && /ORE REFINERY OFFLINE/.test(side(w, 'Planet')) && /ORE BUNKER BUILDING/.test(side(w, 'Planet')), side(w, 'Planet'));
+check('every planetary struct is listed with its state, under its full name and its id', /STRUCTS · 5/.test(side(w, 'Planet')) && /ORB SHIELD ONLINE/.test(side(w, 'Planet')) && /DEF CANNON DEFENDING/.test(side(w, 'Planet')) && /REFINERY OFFLINE/.test(side(w, 'Planet')) && /BUNKER BUILDING/.test(side(w, 'Planet')) && !/PDC|ORB\. SHI/.test(all(w))
+  && w.document.querySelector('#workspace [data-struct="5-28"] .sui-text-label').title === 'PLANETARY DEFENSE CANNON 5-28' && !w.document.querySelector('#workspace [data-struct] .el'), side(w, 'Planet'));
+check('struct names come from the kit\'s one table: whole, or a fixed short form', w.Kit.structName('Planetary Defense Cannon') === 'PLANETARY DEFENSE CANNON' && w.Kit.structName('Planetary Defense Cannon', true) === 'DEF CANNON' && w.Kit.structName('orbital_shield_generator', true) === 'ORB SHIELD' && w.Kit.structName('Some New Hull', true) === 'SOME NEW HULL' && Object.values(w.Kit.STRUCT_SHORT).every(v => v.length <= 12));
+check('the last raid on your planet is a headline: both sides, the result, the cause, what was taken', /LAST RAID · 3 D AGO KESTREL RAIDED YOU RESULT RAIDER WON SHIELD BROKEN, ORE TAKEN ORE TAKEN 173 AFTER ACTION/.test(side(w, 'Planet')), side(w, 'Planet'));
 check('the fleet parked at home is not counted as a planetary struct', !/COMMAND SHIP/.test(side(w, 'Planet')));
 check('open slots are counted from the planet', /OPEN SLOTS 11/.test(side(w, 'Planet')));
-check('nothing is selected until the player picks', /SELECT A STRUCT/.test(side(w, 'Selection')));
+check('until a struct is picked the right panel is the planet: owner, what stands in each ambit, its doors', !/SELECT A STRUCT/.test(all(w)) && /^PLANET LOG PLANET 2-223 OWNER YOU/.test(side(w, 'Selection')) && /OWNER POWER 8M\/8M/.test(side(w, 'Selection')) && /SPACE 1 OF 4 · 3 OPEN/.test(side(w, 'Selection')) && /LAND 3 OF 4 · 1 OPEN/.test(side(w, 'Selection')) && /ONLINE 3 OF 5/.test(side(w, 'Selection')) && /BUILDING 1/.test(side(w, 'Selection')) && /FLEETS HERE 1 · 1 STRUCTS/.test(side(w, 'Selection')), side(w, 'Selection'));
+check('the planet\'s chat is MESSAGES, never "its room"', /THIS PLANET MESSAGES POWER DOSSIER/.test(side(w, 'Selection')) && !/ITS ROOM/.test(all(w)));
+check('your fleet is here: no move is offered', !/MOVE FLEET HERE/.test(all(w)));
 
 from(w, { type: 'rv-select', struct: '5-29', tile: null }); await settle(w);
-check('a struct picked on the map reaches the panel', /ORE EXTRACTOR 5-29/.test(side(w, 'Selection')) && /HEALTH 3 OF 3/.test(side(w, 'Selection')) && /DRAWS 500 W/.test(side(w, 'Selection')) && /DEFENDED BY PDC/.test(side(w, 'Selection')), side(w, 'Selection'));
+check('a struct picked on the map reaches the panel', /ORE EXTRACTOR 5-29/.test(side(w, 'Selection')) && /HEALTH 3 OF 3/.test(side(w, 'Selection')) && /DRAWS 500 W/.test(side(w, 'Selection')) && /DEFENDED BY DEF CANNON/.test(side(w, 'Selection')) && /^STRUCT LOG/.test(side(w, 'Selection')), side(w, 'Selection'));
+{
+  // The map's own action bar for the selected struct (icon tiles named by tooltip) is listed here BY NAME.
+  const doc = frameOf(w).contentDocument, bar = doc.createElement('div');
+  const tile = (action, title, live) => { const a = doc.createElement(live ? 'a' : 'span'); a.setAttribute('data-action', action); a.setAttribute('data-struct', '5-29'); a.title = title; if (!live) a.className = 'sui-panel-btn sui-mod-disabled'; bar.append(a); return a; };
+  let pressed = 0;
+  tile('deactivate', 'Deactivate', true).addEventListener('click', () => { pressed++; });
+  tile('move', 'Move', false);
+  (doc.body || doc.documentElement || doc).append(bar);
+  from(w, { type: 'rv-select', struct: '5-29', tile: null }); await settle(w, 120);
+  const acts = [...w.document.querySelectorAll('#workspace [aria-label="Selection"] .sx-chips > *')].map(n => n.textContent.trim());
+  check('the struct\'s acts are named in the panel, the unavailable ones too', acts.join(' | ') === 'ACTS | DEACTIVATE | MOVE', acts.join(' | '));
+  [...w.document.querySelectorAll('#workspace [aria-label="Selection"] .sx-chips a')].find(a => a.textContent.trim() === 'DEACTIVATE').click();
+  check('pressing one presses the map\'s own tile (the act stays the map\'s)', pressed === 1 && !w.document.querySelector('.sx-float'));
+  bar.remove();
+}
 check('…and is marked in the list', w.document.querySelector('#workspace [data-struct="5-29"]').getAttribute('aria-pressed') === 'true');
 from(w, { type: 'rv-select', struct: '5-29' }, w); await settle(w);
 from(w, { type: 'rv-select', struct: '<img src=x>' }); await settle(w);
-check('a selection that is not a struct id clears the panel and never becomes markup', /SELECT A STRUCT/.test(side(w, 'Selection')) && !w.document.querySelector('#workspace img[src="x"]'));
+check('a selection that is not a struct id goes back to the planet and never becomes markup', /^PLANET LOG PLANET 2-223 OWNER/.test(side(w, 'Selection')) && !w.document.querySelector('#workspace img[src="x"]'));
 let shown = null; f.contentWindow.RaidView = { showStruct: id => { shown = id; } };
 w.document.querySelector('#workspace [data-struct="5-30"]').click(); await settle(w);
 check('a struct picked in the list is selected on the map', shown === '5-30' && /ORE REFINERY 5-30/.test(side(w, 'Selection')) && /STATE OFFLINE/.test(side(w, 'Selection')) && /HEALTH 1 OF 3/.test(side(w, 'Selection')));
@@ -67,7 +87,9 @@ w.__EMIT__('raid-detached::' + label, { reason: 'No live location.' }); await se
 check('a lost feed is said', /NO LIVE LOCATION/.test(side(w, 'Planet')));
 
 click(w, 'LOG'); await settle(w);
-check('the log is read when it is opened, newest first', calls(w, 'mcp_raid_log').length === 1 && calls(w, 'mcp_raid_log')[0].args.planetId === '2-223' && /11:06 · Starfighter hit Planetary Defense Cannon for 2.*11:02 · Fleet 9-88 arrived/.test(side(w, 'Selection')), side(w, 'Selection'));
+check('the log is read when it is opened, newest first', calls(w, 'mcp_raid_log').length === 1 && calls(w, 'mcp_raid_log')[0].args.planetId === '2-223' && /11:06 · Kestrel: Starfighter → Planetary Defense Cannon \(smart\), 2 dmg.*11:02 · Kestrel's fleet arrived/.test(side(w, 'Selection')), side(w, 'Selection'));
+check('the log is written in words with names: no struct ids, no "now defends"', /11:04 · You: DEF CANNON guards EXTRACTOR/.test(side(w, 'Selection')) && /11:03 · Raid by Kestrel on You: raid under way/.test(side(w, 'Selection')) && /09:10 · Raid by Kestrel on You: raider won · shield broken, ore taken · 173 ore taken/.test(side(w, 'Selection')) && !/now defends|5-28|5-801|raidSuccessful|onStation/.test(side(w, 'Selection')), side(w, 'Selection'));
+check('log lines are sentences in the reading face', [...w.document.querySelectorAll('#workspace [aria-label="Selection"] .sx-read')].length >= 5);
 w.__EMIT__('raid-log::' + label, { rows: [{ time: '11:09', date: '2026-12-11', category: 'shield_change', kind: 'defense', detail: '<b>Shield</b> fell to 40' }] }); await settle(w);
 check('a live row lands on top, as text', /11:09 · <b>Shield<\/b> fell to 40.*11:06/.test(side(w, 'Selection')) && !w.document.querySelector('#workspace b'));
 
@@ -82,9 +104,18 @@ check('…and nothing is read for a map that is closed', calls(w, 'mcp_raid_stat
 w = await boot({ hash: '#map/2-8812', rooms: ['map'], fixtures: ['map'] });
 check('a raid on someone else\'s planet is watched', /PLANET 2-8812 TERN 1-61 WATCHING LIVE/.test(side(w, 'Planet')), side(w, 'Planet'));
 check('the planet: shield state, ore at risk, structs standing', /SHIELD BREACHED/.test(side(w, 'Planet')) && /ORE AT RISK 418/.test(side(w, 'Planet')) && /STRUCTS 2/.test(side(w, 'Planet')));
-check('the raid: who, its state, the proof and the time left by the game\'s own estimate', /RAID BY KESTREL STATE ONGOING PROOF \d+% TIME LEFT \d+(:\d\d|H \d+M)/.test(side(w, 'Planet')), side(w, 'Planet'));
+check('the raid: both sides by name, its state, the proof, what the proof needs and the time left', /RAID KESTREL RAIDS TERN STATE ONGOING PROOF \d+% PROOF NEEDS \d+ ZEROS · RANGE 28,000 TIME LEFT (\d+:\d\d|\d+ (H|D))/.test(side(w, 'Planet')), side(w, 'Planet'));
+check('a place you are not at offers to bring your fleet', /THIS PLANET MESSAGES DOSSIER MOVE FLEET HERE/.test(side(w, 'Selection')) && !/POWER/.test(side(w, 'Selection')), side(w, 'Selection'));
+{
+  click(w, 'MOVE FLEET HERE'); await settle(w, 80);
+  const t = w.document.querySelector('.sx-float');
+  check('moving the fleet is a ticket: which fleet, from where, to where', !!t && /MOVE THE FLEET/.test(t.textContent) && /FLEET 9-194/.test(words(w, t)) && /FROM 2-223/.test(words(w, t)) && /TO 2-8812/.test(words(w, t)) && calls(w, 'terminal_fleet_move').length === 0, t && words(w, t));
+  click(w, 'MOVE'); await settle(w, 80);
+  check('…signed once, for the primary\'s fleet and that planet, after reading its place again', calls(w, 'terminal_fleet_move').length === 1 && JSON.stringify(calls(w, 'terminal_fleet_move')[0].args) === '{"player":"1-194","destination":"2-8812"}' && calls(w, 'terminal_fleet_where').length >= 3 && /FLEET 9-194 IS MOVING TO 2-8812/.test(w.document.querySelector('.sx-float').textContent), w.document.querySelector('.sx-float').textContent);
+  click(w, 'DONE'); await settle(w, 80);
+}
 check('both sides with their standing', /TERN 2 OF 3 DEFENDING/.test(side(w, 'Planet')) && /KESTREL 2 OF 2 RAIDING/.test(side(w, 'Planet')), side(w, 'Planet'));
-check('the board is listed for picking', /ON THE PLANET · 3/.test(side(w, 'Selection')) && /ORE EXTRACTOR LOST/.test(side(w, 'Selection')) && /RAIDING FLEET · 2/.test(side(w, 'Selection')));
+check('the board is listed for picking', /ON THE PLANET · 3/.test(side(w, 'Selection')) && /EXTRACTOR LOST/.test(side(w, 'Selection')) && /RAIDING FLEET · 2/.test(side(w, 'Selection')) && /^PLANET LOG PLANET 2-8812 OWNER TERN 1-61/.test(side(w, 'Selection')) && /DESTROYED 1/.test(side(w, 'Selection')), side(w, 'Selection'));
 check('no recall is offered on a raid that is not yours', !/RECALL/.test(all(w)));
 from(w, { type: 'rv-select', struct: '5-801' }); await settle(w);
 check('a raider\'s struct shows whose it is and what it reaches', /STARFIGHTER 5-801/.test(side(w, 'Selection')) && /OWNER KESTREL/.test(side(w, 'Selection')) && /REACHES SPACE · AIR/.test(side(w, 'Selection')), side(w, 'Selection'));
@@ -92,14 +123,26 @@ const t0 = side(w, 'Planet').match(/PROOF (\d+)%/)[1];
 w.__EMIT__('raid-block::' + watchLabel(w), { height: 2612440 + 4000 }); await settle(w);
 check('the proof moves with the block', Number(side(w, 'Planet').match(/PROOF (\d+)%/)[1]) > Number(t0));
 
+/* ── A raid on your own planet: the clock is yours to answer in ───────── */
+{
+  const mine = (await boot({ hash: '#map/2-223', rooms: ['map'], fixtures: ['map'] })).__FIX__.mcp_raid_state({ planetId: '2-223' });
+  Object.assign(mine.snapshot, { raid_status: 'shieldsVulnerable', owner_defenses_secure: false, raider_id: '1-88', raider_name: 'Kestrel', raiding_fleet: '9-88', block_start_raid: 2612400, planetary_shield: 325, simraid: { block_secs: 5.28 } });
+  const wr = await boot({ hash: '#map/2-223', rooms: ['map'], fixtures: ['map'], fix: { mcp_raid_state: mine } });
+  const t = side(wr, 'Planet');
+  check('a raid on you: who raids whom, what the proof needs, and the time you have to respond', /RAID ON YOU KESTREL RAIDS YOU STATE SHIELDS VULNERABLE PROOF \d+% PROOF NEEDS \d+ ZEROS? · RANGE 325 RESPOND WITHIN \d+:\d\d DEFEND RALLY THE GUILD/.test(t) && !/LAST RAID/.test(t), t);
+  check('…in the chain\'s own seconds a block, under the heading before the planet\'s readings', t.indexOf('RAID ON YOU') < t.indexOf('SHIELD BREACHED'));
+  click(wr, 'DEFEND'); await settle(wr, 60);
+  check('DEFEND leads to the Defend order', wr.location.hash === '#armada/orders/defend');
+}
+
 /* ── Your fleet on a raid ────────────────────────────────────────────── */
 w = await boot({ hash: '#map/9-271', rooms: ['map'], fixtures: ['map'] });
 src = new URL(frameOf(w).src);
 check('a fleet is followed by its own id', src.searchParams.get('fleet') === '9-271' && !src.searchParams.has('planet') && calls(w, 'mcp_raid_view_watch')[0].args.fleetId === '9-271' && calls(w, 'mcp_raid_state')[0].args.fleetId === '9-271');
 check('your replicant\'s raid is your fleet on a raid', /PLANET 2-4410 CINDER 1-300 RAIDING FLEET 9-271/.test(side(w, 'Planet')), side(w, 'Planet'));
 check('the target planet and its Command Ship', /SHIELD BREACHED/.test(side(w, 'Planet')) && /ORE 640/.test(side(w, 'Planet')) && /CMD SHIP AWAY/.test(side(w, 'Planet')));
-check('the proof reads as yours', /RAID PROOF BY DUSK HERON STATE ONGOING PROOF \d+% READY IN/.test(side(w, 'Planet')), side(w, 'Planet'));
-check('your fleet, struct by struct', /DUSK HERON.*3 OF 3 IN THE FLEET/.test(side(w, 'Selection')) && /YOUR FLEET · 3/.test(side(w, 'Selection')) && /BATTLESHIP 3\/3/.test(side(w, 'Selection')) && /TANK 1\/3/.test(side(w, 'Selection')), side(w, 'Selection'));
+check('the proof reads as yours', /RAID PROOF DUSK HERON RAIDS CINDER STATE ONGOING PROOF \d+% PROOF NEEDS \d+ ZEROS · RANGE 28,000 READY IN/.test(side(w, 'Planet')), side(w, 'Planet'));
+check('your fleet, struct by struct', /DUSK HERON.*3 OF 3 IN THE FLEET/.test(side(w, 'Selection')) && /YOUR FLEET · 3/.test(side(w, 'Selection')) && /BATTLESHIP 3\/3/.test(side(w, 'Selection')) && /TANK 1\/3/.test(side(w, 'Selection')) && /MESSAGES DOSSIER$/.test(side(w, 'Selection')) && !/MOVE FLEET/.test(side(w, 'Selection')), side(w, 'Selection'));
 from(w, { type: 'rv-select', struct: '5-900' }); await settle(w);
 check('an enemy struct picked on the map is the target', /PLANETARY DEFENSE CANNON 5-900/.test(side(w, 'Planet')) && /WILL COUNTER YES/.test(side(w, 'Planet')) && /BLOCKED BY TANK/.test(side(w, 'Planet')), side(w, 'Planet'));
 from(w, { type: 'rv-select', struct: '5-911' }); await settle(w);
@@ -124,7 +167,8 @@ check('a refusal at signing stays on the ticket', /FLEET IS LOCKED THIS BLOCK/.t
 
 /* ── A quiet planet, a fleet between planets, failures ───────────────── */
 w = await boot({ hash: '#map/2-500/log', rooms: ['map'], fixtures: ['map'] });
-check('a planet that is not yours and not raided is a visit, with no raid section', /PLANET 2-500 TERN 1-61 VISITING/.test(side(w, 'Planet')) && !/LIVE|RAID BY/.test(side(w, 'Planet')), side(w, 'Planet'));
+check('a planet that is not yours and not raided is a visit, with no live raid', /PLANET 2-500 TERN 1-61 VISITING/.test(side(w, 'Planet')) && !/LIVE|RAIDS TERN/.test(side(w, 'Planet')), side(w, 'Planet'));
+check('…and the raid that ended there names both sides, who won and why', /LAST RAID · 2 H AGO KESTREL RAIDED TERN RESULT DEFENDER WON RAIDING FLEET DEFEATED AFTER ACTION/.test(side(w, 'Planet')), side(w, 'Planet'));
 check('the route can open on the log, and an empty log says so', /NO ACTIVITY YET/.test(side(w, 'Selection')));
 
 w = await boot({ hash: '#map/2-500/struct/5-510', rooms: ['map'], fixtures: ['map'] });

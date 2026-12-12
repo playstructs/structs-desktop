@@ -18,7 +18,7 @@ use serde_json::{json, Value};
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 pub const CONSOLE_LABEL: &str = "console";
-pub const CONSOLE_WORKSPACES: &[&str] = &["armada","energy","guild","comms","lab","cluster","spectator","settings"];
+pub const CONSOLE_WORKSPACES: &[&str] = &["armada","energy","assets","guild","comms","lab","cluster","spectator","settings"];
 /// Rooms the Console no longer has. A route into one, a window of one
 /// remembered from an older version, or a saved layout that placed one opens
 /// the Console at its default room instead.
@@ -248,8 +248,8 @@ fn desktop_route(route: &str) -> bool {
             ["roster"] | ["roster", "retune"] | ["replicate"] | ["replicate", "ceiling"] | ["behaviours"] | ["raids"]
             | ["orders", "revisions" | "standdown" | "targets" | "doctrine"] | ["orders", "doctrine", "versions"] => true,
             ["orders", "revisions", order] => super::order_book::def(order).is_some(),
-            ["roster", player] => id(player, "1"),
-            ["behaviours", behaviour] => name(behaviour),
+            ["roster", player] | ["roster", "retune", player] => id(player, "1"),
+            ["behaviours", behaviour] | ["behaviours", behaviour, "copy"] => name(behaviour),
             ["raids", "planet", planet] | ["raid", planet] => id(planet, "2"),
             ["raids", "fleet", fleet] => id(fleet, "9"),
             ["raid", planet, raider] => id(planet, "2") && id(raider, "1"),
@@ -267,25 +267,36 @@ fn desktop_route(route: &str) -> bool {
             ["offers", offer] => id(offer, "10") || id(offer, "11"),
             _ => false,
         },
+        // Assets (console/room-assets.js): holdings · ore · send[/to/<id>][/from/<id>][/asset/<denom>]
+        // · sweep · history[/1-N][/p/<page>]. Words, ids and coin denoms only
+        // (letters, digits, `-`, `_`, `.`; never a segment of dots alone).
+        ["assets", rest @ ..] => rest.len() <= 8 && rest.iter().all(|part| !part.is_empty() && part.len() <= 64
+            && part.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.')) && part.bytes().any(|b| b != b'.')),
         ["guild", sub @ ("command" | "members" | "token" | "diplomacy" | "inbox"), rest @ ..] => {
             let (scoped, rest) = match rest { [guild, rest @ ..] if id(guild, "0") => (true, rest), rest => (false, rest) };
             match (*sub, rest) {
                 (_, []) => true,
-                ("command", ["rally" | "plan" | "priority" | "found"] | ["plan", "publish"]) => true,
+                ("command", ["rally" | "plan" | "priority" | "found" | "founders" | "settings"] | ["plan", "publish"]
+                    | ["settings", "identity" | "joining" | "money" | "grants" | "owner"]) => true,
+                // `guild/command/settings/0-N[/<panel>]` names the guild after the screen.
+                ("command", ["settings", guild]) | ("command", ["settings", guild, "identity" | "joining" | "money" | "grants" | "owner"]) if !scoped => id(guild, "0"),
+                ("command", ["founders", player]) => id(player, "1"),
                 ("command", ["rally", "for", player]) => id(player, "1"),
                 ("command", ["rally" | "plan", post]) => event(post),
                 ("command", ["plan", post, "reader", player]) => event(post) && id(player, "1"),
                 ("members", ["raid-unread" | "admit" | "ranks" | "rank"]) => true,
                 ("members", ["station", station]) => id(station, "4"),
                 ("members", ["player" | "admit", player]) => id(player, "1"),
-                ("token", ["send" | "bank"]) => true,
+                ("token", ["send" | "bank" | "buy"]) => true,
                 ("diplomacy", ["targets"]) => scoped,
                 _ => false,
             }
         }
         ["comms", "inbox" | "people" | "search" | "identity"] | ["comms", "inbox", "new" | "rooms"] | ["comms", "identity", "connection"] => true,
-        ["comms", "object", subject] => object(subject),
-        ["comms", "dm", player] => id(player, "1"),
+        ["comms", "object", subject] | ["comms", "about", subject] => object(subject),
+        ["comms", "about", subject, owner] => object(subject) && id(owner, "1"),
+        ["comms", "dm", player] | ["comms", "people", player] => id(player, "1"),
+        ["comms", "search", query] => text(query, 128),
         ["comms", rest @ ..] => {
             let rest = match rest { ["inbox", rest @ ..] => rest, rest => rest };
             match rest {
@@ -299,7 +310,7 @@ fn desktop_route(route: &str) -> bool {
             ["stats" | "telemetry" | "grass" | "history" | "record"]
             | ["stats", "galaxy" | "economy" | "engine" | "best" | "charts" | "contest"]
             | ["telemetry", "join" | "learn" | "stay" | "leaving" | "data"] | ["telemetry", "data", "history"]
-            | ["grass", "watches"] | ["history", "me" | "armada" | "guild" | "acts" | "raid"] | ["record", "hulls"] => true,
+            | ["grass", "watches"] | ["history", "me" | "armada" | "guild" | "acts" | "raid" | "hour"] | ["record", "hulls"] => true,
             ["stats", "charts", "saved", chart] => text(chart, 480),
             ["stats", "charts", "providers", list] => {
                 let ids: Vec<&str> = list.split("%2C").collect();
@@ -317,12 +328,13 @@ fn desktop_route(route: &str) -> bool {
         },
         ["settings", rest @ ..] => match rest {
             ["status" | "settings" | "sound" | "accounts"] | ["status", "signing" | "agents" | "updates"]
-            | ["settings", "routes" | "engine" | "prices" | "windows" | "automation" | "strip" | "menubar"] => true,
+            | ["settings", "routes" | "engine" | "prices" | "windows" | "automation" | "strip" | "menubar" | "text"]
+            | ["settings", "text", "small" | "medium" | "large" | "xlarge"] => true,
             ["sound", "cue", cue] => decoded_console_segment(cue, 96).is_some_and(|bytes| bytes.iter().all(|b|
                 b.is_ascii_lowercase() || b.is_ascii_digit() || b"._:-".contains(b))),
             _ => false,
         },
-        ["sim"] | ["sim", "challenges"] | ["sim", "challenges", "finished" | "new"] => true,
+        ["sim"] | ["sim", "challenges" | "record"] | ["sim", "challenges", "finished" | "stale" | "new"] => true,
         ["sim", "challenges", "new", player] => text(player, 128),
         ["sim", "challenges", "battle", key, chat, post] => account(key) && room(chat) && event(post),
         ["map"] | ["map", "sim"] => true,
@@ -699,16 +711,27 @@ const SHOW_SCRIPT: &str = "try { if (window.MenuOverlay) window.MenuOverlay.show
 /// The page the overlay window loads: the menu alone.
 pub const OVERLAY_PAGE: &str = "console/menu.html";
 
-/// The menu is drawn at 380×420 layout px. The game doubles its own drawing
-/// on a desktop-sized window (1152 wide or 1024 tall), and the menu follows
-/// it: the page doubles itself once its window is 600 wide.
-pub fn overlay_size(main: (f64, f64)) -> (f64, f64) {
-    let (w, h): (f64, f64) = if main.0 >= 1152.0 || main.1 >= 1024.0 { (760.0, 840.0) } else { (380.0, 420.0) };
-    (w.min(main.0 - 32.0).max(320.0), h.min(main.1 - 64.0).max(240.0))
+/// The menu is drawn at 380×420 layout px and doubles itself once its
+/// window is 600 wide. Its size is decided by the DISPLAY the game is on (a
+/// desktop-sized one, 1152 wide or 1024 tall, gets the doubled menu), never
+/// by how big the game's window happens to be at that moment: the menu is
+/// one size on one display, every time it opens.
+pub fn overlay_size(display: (f64, f64)) -> (f64, f64) {
+    let (w, h): (f64, f64) = if display.0 >= 1152.0 || display.1 >= 1024.0 { (760.0, 840.0) } else { (380.0, 420.0) };
+    (w.min(display.0 - 32.0).max(320.0), h.min(display.1 - 64.0).max(240.0))
 }
 
-/// Where the overlay sits: centred on the main window, near its top — the
-/// place the menu floats in a Console room.
+/// Where a menu of `size` sits: centred on the game window, near its top,
+/// and kept whole inside the display's work area (`area`: x, y, w, h).
+pub fn overlay_place(size: (f64, f64), game: (f64, f64, f64, f64), area: (f64, f64, f64, f64)) -> (f64, f64) {
+    let (w, h) = size;
+    let x = game.0 + (game.2 - w) / 2.0;
+    let y = game.1 + (game.3 * 0.08).min((game.3 - h).max(0.0));
+    (x.min(area.0 + area.2 - w).max(area.0), y.min(area.1 + area.3 - h).max(area.1))
+}
+
+/// The overlay's size and place, in logical points: by the display the game
+/// window is on; a display that cannot be read falls back to the game window.
 fn overlay_frame(app: &tauri::AppHandle) -> (f64, f64, Option<(f64, f64)>) {
     let Some(main) = app.get_webview_window("main") else { return (760.0, 840.0, None) };
     let (Ok(scale), Ok(pos), Ok(size)) = (main.scale_factor(), main.outer_position(), main.outer_size()) else {
@@ -716,8 +739,16 @@ fn overlay_frame(app: &tauri::AppHandle) -> (f64, f64, Option<(f64, f64)>) {
     };
     let p = pos.to_logical::<f64>(scale);
     let s = size.to_logical::<f64>(scale);
-    let (w, h) = overlay_size((s.width, s.height));
-    (w, h, Some((p.x + (s.width - w) / 2.0, p.y + (s.height * 0.08).min((s.height - h).max(0.0)))))
+    let game = (p.x, p.y, s.width, s.height);
+    let area = main.current_monitor().ok().flatten().map(|m| {
+        let a = m.work_area();
+        let at = a.position.to_logical::<f64>(m.scale_factor());
+        let sz = a.size.to_logical::<f64>(m.scale_factor());
+        (at.x, at.y, sz.width, sz.height)
+    }).filter(|a| a.2 > 0.0 && a.3 > 0.0).unwrap_or(game);
+    let (w, h) = overlay_size((area.2, area.3));
+    let (x, y) = overlay_place((w, h), game, area);
+    (w, h, Some((x, y)))
 }
 
 /// Does closing the overlay hand the keyboard back to the game? Only when
@@ -877,6 +908,15 @@ mod tests {
             "energy/grid/4-17/cap", "energy/grid/allocate", "energy/grid/allocate/4-17", "energy/grid/guild", "energy/grid/guild/0-12", "energy/vault/to/1-61",
             "energy/market", "energy/market/10-8", "energy/market/shortfall", "energy/offers", "energy/offers/new", "energy/offers/10-8",
             "energy/offers/11-84", "energy/vault"]);
+        // Holdings and Send live in Assets; the older Vault addresses still open (the page moves them).
+        accepts(&["comms/about/4-1", "comms/about/10-3/1-61", "messages/about/5-812"]);
+        refuses(&["comms/about/4-1/0-5", "comms/about/4-1/1-61/extra"]);
+        accepts(&["assets", "assets/holdings", "assets/ore", "assets/send", "assets/send/to/1-61", "assets/send/from/1-271", "assets/send/asset/ualpha",
+            "assets/send/to/1-61/from/0-5/asset/uguild.0-5", "assets/sweep", "assets/history", "assets/history/1-271", "assets/history/1-271/p/3"]);
+        refuses(&["assets/", "assets/send/to/1-61/from/0-5/asset/x/y/z/w", "assets/send/%41", "assets/a b", "assets/send/to/1-61?x=1", "assetsx",
+            "assets/..", "assets/send/../x", "assets/send/asset/."]);
+        assert_eq!(console_root("assets/send/to/1-61"), "assets");
+        assert!(is_console_label("console-assets"));
         refuses(&["energy/power/infuse/2.5", "energy/power/infuse/-1", "energy/power/infuse/1234567890123456", "energy/power/defuse",
             "energy/power/defuse/4-2", "energy/power/move/3-2/0-61", "energy/power/move/3-2/1-61/extra", "energy/grid/3-17",
             "energy/grid/4-17/other", "energy/grid/allocate/0-17", "energy/grid/guild/4-12", "energy/market/11-8", "energy/offers/4-8",
@@ -950,17 +990,17 @@ mod tests {
     fn the_menu_bar_builder_and_the_menu_bars_doors_are_console_routes() {
         accepts(&["settings/settings/menubar", "system/settings/menubar"]);
         refuses(&["settings/settings/menubar/extra", "settings/menubar", "settings/settings/menu-bar"]);
-        accepts(&["armada", "energy", "guild", "cluster", "lab", "sim", "settings", "comms", "map/2-223",
+        accepts(&["armada", "energy", "assets", "guild", "cluster", "lab", "sim", "settings", "comms", "map/2-223",
             "energy/power", "energy/vault", "armada/replicate", "cluster/cluster", "cluster/queue", "cluster/engine", "armada/orders",
             "armada/raids", "lab/history/armada", "settings/status"]);
     }
 
     #[test]
     fn sim_and_map_routes_open_exact_battles_and_places() {
-        accepts(&["sim", "sim/challenges", "sim/challenges/finished", "sim/challenges/new", "sim/challenges/new/1-61",
+        accepts(&["sim", "sim/challenges", "sim/record", "sim/challenges/finished", "sim/challenges/stale", "sim/challenges/new", "sim/challenges/new/1-61",
             "sim/challenges/new/Night%20Guard", "sim/challenges/battle/0-1%231-8/!ops%3As/%24battle%2Fa", "map", "map/sim",
             "map/2-8812", "map/9-17", "map/2-8812/log", "map/9-17/struct/5-9021"]);
-        refuses(&["sim/record", "sim/challenges/new/%00", "sim/challenges/new/a/b", "sim/challenges/battle/0-1/!ops%3As",
+        refuses(&["sim/records", "sim/record/1-61", "sim/challenges/new/%00", "sim/challenges/new/a/b", "sim/challenges/battle/0-1/!ops%3As",
             "sim/challenges/battle/1-1/!ops%3As/%24a", "sim/challenges/battle/0-1/!ops%3As/a", "sim/challenges/battle/0-1/!ops%3As/%24a/extra",
             "map/1-61", "map/5-9021", "map/2-", "map/2-8812/guards", "map/2-8812/struct/2-1", "map/2-8812/struct/5-1/extra", "map/sim/extra"]);
     }
@@ -1090,11 +1130,19 @@ mod tests {
     }
 
     #[test]
-    fn the_menu_window_follows_the_games_scale_and_fits_inside_it() {
+    fn the_menu_window_is_one_size_on_one_display_and_stays_inside_it() {
         assert_eq!(overlay_size((1680.0, 1050.0)), (760.0, 840.0));
         assert_eq!(overlay_size((1000.0, 700.0)), (380.0, 420.0));
-        // A tall narrow game window: doubled, and no wider than the game.
+        // A tall narrow display: doubled, and no wider than it.
         assert_eq!(overlay_size((700.0, 1100.0)), (668.0, 840.0));
+        // A 1440×900 laptop (menu bar and Dock taken): the same size whatever the game window is.
+        assert_eq!(overlay_size((1440.0, 815.0)), (760.0, 751.0));
+        let area = (0.0, 25.0, 1440.0, 815.0);
+        // Centred on the game, near its top…
+        assert_eq!(overlay_place((760.0, 751.0), (0.0, 25.0, 1440.0, 815.0), area), (340.0, 89.0));
+        // …and a small game window in a corner does not push it off the display.
+        assert_eq!(overlay_place((760.0, 751.0), (1000.0, 500.0, 400.0, 300.0), area), (680.0, 89.0));
+        assert_eq!(overlay_place((760.0, 751.0), (-200.0, 25.0, 400.0, 300.0), area), (0.0, 25.0));
         assert_eq!(overlay_size((300.0, 200.0)), (320.0, 240.0));
         assert_eq!(OVERLAY_PAGE, "console/menu.html");
     }
@@ -1108,7 +1156,7 @@ mod tests {
             "guild", "guild/command", "guild/members", "guild/token", "guild/diplomacy", "guild/inbox",
             "cluster", "cluster/queue", "cluster/cluster", "cluster/engine",
             "lab", "lab/stats", "lab/telemetry", "lab/grass", "lab/history", "lab/record",
-            "sim", "sim/challenges",
+            "sim", "sim/challenges", "sim/record",
             "settings", "settings/status", "settings/settings", "settings/sound", "settings/accounts",
             "comms", "comms/inbox", "comms/people", "comms/search", "comms/identity", "comms/inbox/new",
             "map/2-223", "map/9-88",
@@ -1116,7 +1164,32 @@ mod tests {
             "lab/lookup/object/5-812", "lab/lookup/object/6-4", "lab/lookup/object/9-88", "lab/lookup/object/10-3", "lab/lookup/object/11-9",
             "guild/members/0-12", "guild/diplomacy/0-12", "comms/dm/1-61", "lab/record/1-61", "comms/object/2-223", "comms/object/9-88",
             "lab/history/raid/2-223", "energy/grid/4-17", "energy/market/10-3", "energy/offers/11-9",
-            "armada/orders/defend", "settings/status/agents", "armada/orders/standdown", "armada/orders/targets", "armada/orders/harvest"]);
+            "armada/orders/defend", "settings/status/agents", "armada/orders/standdown", "armada/orders/targets", "armada/orders/harvest",
+            "assets", "assets/holdings", "assets/ore", "assets/send", "assets/sweep", "assets/history", "assets/send/to/1-61", "lab/history/hour", "settings/settings/text"]);
+        accepts(&["settings/settings/text/xlarge", "settings/settings/text/small"]);
+        refuses(&["settings/settings/text/huge", "settings/settings/text/large/x"]);
+    }
+
+    /// The screens the fix round added (console/room-*.js), by the shape each room links to.
+    #[test]
+    fn the_added_console_screens_are_routes() {
+        accepts(&["armada/roster/retune", "armada/roster/retune/1-9002", "armada/behaviours/lean_factory", "armada/behaviours/lean_factory/copy",
+            "armada/raids/planet/2-223", "armada/raids/fleet/9-88",
+            "assets/send/to/0-12", "assets/send/from/1-9002", "assets/send/from/0-12/asset/uguild.0-12", "assets/send/asset/ualpha",
+            "assets/history/1-9002", "assets/history/p/3", "assets/history/1-9002/p/2",
+            "guild/command/settings", "guild/command/settings/joining", "guild/command/0-12/settings", "guild/command/0-12/settings/money",
+            "guild/command/settings/0-12", "guild/command/settings/0-12/grants", "guild/command/founders", "guild/command/founders/1-4002",
+            "guild/command/0-12/founders/1-4002", "guild/token/buy", "guild/token/0-12/buy", "guild/token/bank",
+            "sim/record", "sim/challenges/stale", "sim/challenges/finished",
+            "comms/about/4-1", "comms/about/10-88/1-61", "comms/people/1-61", "comms/search/dockside", "comms/search/north%20ring",
+            "lab/history/hour", "lab/history/acts", "lab/history/me", "lab/telemetry/leaving", "lab/telemetry/data/history",
+            "settings/settings/text/medium", "settings/settings/text/large",
+            "energy/offers/10-3", "energy/offers/11-9", "energy/offers/new", "energy/grid/4-1/cap", "energy/grid/allocate/4-1", "energy/grid/guild/0-12",
+            "map/2-223/log", "map/9-88/struct/5-812", "map/sim"]);
+        refuses(&["armada/roster/retune/2-9002", "armada/behaviours/lean_factory/edit", "armada/behaviours/a%20b/copy",
+            "guild/command/settings/everything", "guild/command/settings/0-12/everything", "guild/command/0-12/settings/0-13",
+            "guild/command/founders/0-12", "guild/token/sell", "comms/people/1-61/x", "comms/search/%00",
+            "assets/send/to/..", "sim/record/1-61", "sim/challenges/old"]);
     }
 
     #[test]

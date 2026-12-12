@@ -19,9 +19,10 @@ const note = () => routes().filter(Boolean).forEach(r => all.add(r));
 // ── Just opened ──────────────────────────────────────────────────────────────
 check('NEXT: what needs you, each with its reason', desc('Raid on 2-223') === 'Kestrel · shield 62%' && desc('North Ring is dark') === '3 members offline');
 check('…leading where it is fixed: the map for a raid, the station for a dark one', row('Raid on 2-223').dataset.route === 'map/2-223' && row('North Ring is dark').dataset.route === 'energy/grid/4-17');
-check('ROOMS: the seven rooms in rail order, each with what is in it', m.names().filter(n => /^Open (Armada|Energy|Guild|Work|Intel|Decks|Sim|System)$/.test(n)).join(' ') === 'Open Armada Open Energy Open Guild Open Work Open Intel Open Sim Open System'
-  && desc('Open Energy') === 'Power, grid, market, offers, vault');
-check('…by the route roots the app opens', ['armada', 'energy', 'guild', 'cluster', 'lab', 'sim', 'settings'].every(r => routes().includes(r)));
+check('OPEN: the areas in rail order, each with the screens it really has', m.names().filter(n => /^Open (Armada|Energy|Assets|Guild|Work|Intel|Decks|Sim|System)$/.test(n)).join(' ') === 'Open Armada Open Energy Open Assets Open Guild Open Work Open Intel Open Sim Open System'
+  && desc('Open Energy') === 'Power, Grid, Market, Offers' && desc('Open Assets') === 'Holdings, Ore, Send, Sweep, History');
+check('no row promises a screen that does not exist: what an area holds is its own tabs', desc('Open Sim') === 'Challenges, Record' && M.ROOMS.every(r => !('about' in r)));
+check('…by the route roots the app opens', ['armada', 'energy', 'assets', 'guild', 'cluster', 'lab', 'sim', 'settings'].every(r => routes().includes(r)));
 check('Decks is gone from the menu: no row names it or opens it', !m.names().some(n => /\bdecks?\b/i.test(n)) && !routes().some(r => /^#?decks(\/|$)/.test(r)));
 check('MESSAGES: the room with its unread count, and a new message', desc('Open Messages') === '3 unread' && row('Message a player').dataset.route === 'comms/inbox/new');
 check('MAPS: your planet, the raid on you, the Simulator', row('Open 2-223').dataset.route === 'map/2-223' && desc('Open 2-223') === 'Your planet' && desc('Watch 2-223') === 'Raided · Kestrel' && row('Open the Simulator').dataset.route === 'sim');
@@ -32,14 +33,14 @@ note();
 // ── Nothing needs you ────────────────────────────────────────────────────────
 {
   const calm = await overlay({ fix: { mcp_needs_you: { count: 0, rows: [], status: [] }, mcp_raids: { raids: [] }, mcp_roster: { rows: [] }, matrix_unread: { count: 0 } } });
-  check('with nothing waiting NEXT says so, and the parts that are absent are left out', calm.names()[0] === 'Now' && calm.rows()[0].children[2].textContent === 'Nothing needs you'
+  check('with nothing waiting the first row says so, and the parts that are absent are left out', calm.names()[0] === 'Nothing needs you' && calm.groups()[0] === 'NEEDS YOU'
     && !calm.names().some(n => /^(Watch|Open 2-)/.test(n)) && calm.rows().find(r => r.textContent.startsWith('Open Messages')).children[2].textContent === '');
   const dead = await overlay({ fix: { mcp_needs_you: () => { throw new Error('x'); }, mcp_raids: () => { throw new Error('x'); }, mcp_roster: () => { throw new Error('x'); }, matrix_unread: () => { throw new Error('x'); } } });
   check('a read that fails leaves its rows out; the rooms are still there', dead.names().includes('Open Armada') && dead.names().includes('Open the Simulator') && !/x/.test(dead.rows()[0].children[2].textContent));
 }
 
 // ── Pinned ───────────────────────────────────────────────────────────────────
-check('PINNED always holds Stand down, first', m.groups().join(' ') === 'NEXT PINNED ROOMS MESSAGES MAPS' && row('Stand down').dataset.route === 'armada/orders/standdown' && row('Stand down').lastChild.textContent === '⌥1');
+check('PINNED always holds Stand down, first', m.groups().join(' ') === 'NEEDS YOU PINNED OPEN MESSAGES MAPS' && row('Stand down').dataset.route === 'armada/orders/standdown' && row('Stand down').lastChild.textContent === '⌥1');
 M.pin('Hold Harvest', '150 replicants', '#armada/orders/harvest'); M.pin('Raid targets', '', 'armada/orders/targets');
 await m.type('');
 check('…then the rows the player kept, by ⌥ number', row('Hold Harvest').dataset.route === 'armada/orders/harvest' && row('Hold Harvest').lastChild.textContent === '⌥2' && row('Raid targets').lastChild.textContent === '⌥3');
@@ -73,22 +74,24 @@ check('nothing by that name says so', m.rows().length === 0 && /NOTHING BY THAT 
 
 // ── Typing an id: the object first, with its verbs by kind ───────────────────
 const KINDS = {
-  '2-8812': ['Planet', ['Watch on the map|map/2-8812', 'Open its room|comms/object/2-8812', 'Raid history|lab/history/raid/2-8812']],
-  '1-3021': ['Player', ['Message|comms/dm/1-3021', 'Service record|lab/record/1-3021']],
+  '2-8812': ['Planet', ['Watch on the map|map/2-8812', 'Messages|comms/object/2-8812', 'Raid history|lab/history/raid/2-8812']],
+  '1-3021': ['Player', ['Message|comms/dm/1-3021', 'Send|assets/send/to/1-3021', 'Service record|lab/record/1-3021']],
   '0-12': ['Guild', ['Members|guild/members/0-12', 'Diplomacy|guild/diplomacy/0-12']],
   '4-17': ['Substation', ['Open on the grid|energy/grid/4-17']],
   '5-812': ['Struct', []],
-  '9-88': ['Fleet', ['Watch on the map|map/9-88', 'Open its room|comms/object/9-88']],
+  '9-88': ['Fleet', ['Watch on the map|map/9-88', 'Messages|comms/object/9-88']],
   '3-2': ['Reactor', []],
   '10-3': ['Provider', ['Open the offer|energy/market/10-3']],
   '11-9': ['Agreement', ['Open the agreement|energy/offers/11-9']],
 };
+// An object row is named once its card is read: name, then kind and guild.
+const NAMED = { '2-8812': ['Planet 2-8812', 'Planet · Asher · TW'], '0-12': ['Tidewright 0-12', 'Guild · TW'], '1-3021': ['Asher 1-3021', 'Player · TW'] };
 for (const [id, [kind, verbs]] of Object.entries(KINDS)) {
   await m.type(id);
   const rows = m.rows().filter(r => r.previousElementSibling && true).slice(0, 1 + verbs.length);
   const head = m.rows()[0];
   const got = m.rows().slice(1, 1 + verbs.length).map(r => r.querySelector('.sx-name').textContent + '|' + r.dataset.route);
-  check(id + ': ' + kind + ' first, opening its dossier' + (verbs.length ? ', then ' + verbs.length + ' verb(s)' : ''), head.querySelector('.sx-name').textContent === id && head.children[2].textContent === kind
+  check(id + ': ' + kind + ' first, opening its dossier' + (verbs.length ? ', then ' + verbs.length + ' verb(s)' : ''), head.querySelector('.sx-name').textContent === (NAMED[id] || [id])[0] && head.children[2].textContent === (NAMED[id] || [0, kind])[1]
     && head.dataset.route === 'lab/lookup/object/' + id && JSON.stringify(got) === JSON.stringify(verbs) && m.rows().slice(1, 1 + verbs.length).every(r => r.classList.contains('sx-in')), JSON.stringify(got));
   note();
 }
@@ -113,9 +116,46 @@ check('an id is matched whole: 1-195 never offers 1-1950', routes()[0] === 'lab/
 m.reset();
 await m.type('ash');
 check('a name is looked up once, after a pause', m.calls('mcp_player_search').length === 1 && m.calls('mcp_player_search')[0].args.query === 'ash');
-check('PEOPLE: name and id, guild at the right, opening the dossier', row('Asher 1-3021')?.dataset.route === 'lab/lookup/object/1-3021' && desc('Asher 1-3021') === 'Tidewright');
+check('PEOPLE: name and id, guild at the right, opening the dossier', row('Asher 1-3021')?.dataset.route === 'lab/lookup/object/1-3021' && desc('Asher 1-3021') === 'Player · Tidewright');
 const first = m.rows().findIndex(r => r.querySelector('.sx-name').textContent === 'Asher 1-3021');
-check('…the first person with what you can do: message, the planet on the map', m.rows()[first + 1].dataset.route === 'comms/dm/1-3021' && m.rows()[first + 2].dataset.route === 'map/2-8812' && m.rows()[first + 1].classList.contains('sx-in'));
+check('…the first person with what you can do: message, the planet on the map', m.rows()[first + 1].dataset.route === 'comms/dm/1-3021' && m.rows()[first + 2].dataset.route === 'assets/send/to/1-3021' && m.rows()[first + 3].dataset.route === 'map/2-8812' && m.rows()[first + 1].classList.contains('sx-in'));
+note();
+// ── Verbs, guilds by name, recents, the listbox ──────────────────────────────
+{
+  const want = { 'stand': ['Stand down', 'armada/orders/standdown'], 'hold all': ['Hold all Orders', 'armada/orders'], 'guard': ['Guard', 'armada/orders/defend'], 'protect': ['Protect a player', 'armada/orders/targets'],
+    'contribute': ['Contribute', 'cluster/cluster'], 'replic': ['Open Armada ▸ Replicate', 'armada/replicate'], 'sweep': ['Open Assets ▸ Sweep', 'assets/sweep'], 'send': ['Open Assets ▸ Send', 'assets/send'], 'holdings': ['Open Assets ▸ Holdings', 'assets/holdings'], 'raid': ['Open Armada ▸ Raids', 'armada/raids'], 'targets': ['Raid targets', 'armada/orders/targets'], 'rent': ['Rent power', 'energy/market'], 'changed': ['What changed in the last hour', 'lab/history/hour'], 'projector': ['Text size', 'settings/settings/text'] };
+  for (const [q, [name, route]] of Object.entries(want)) {
+    await m.type(q);
+    check('typing "' + q + '" finds ' + name, row(name)?.dataset.route === route, m.names().join(' | '));
+    note();
+  }
+  await m.type('stand');
+  check('a verb says where it opens, and is the first row', m.names()[0] === 'Stand down' && /Armada ▸ Orders/.test(desc('Stand down')) && m.groups()[0] === 'ACTS');
+  await m.type('ener');
+  check('an area\'s name still opens the area first', m.names()[0] === 'Open Energy');
+  m.reset(); await m.type('guard'); await m.key({ key: 'Enter' });
+  check('a verb opens its screen; the menu signs nothing', JSON.stringify(m.calls('open_console_window')[0]?.args) === '{"route":"armada/orders/defend"}' && w.__CALLS__.every(c => ['open_console_window', 'mcp_palette_overlay', 'mcp_player_search', 'matrix_refs'].includes(c.command)), w.__CALLS__.map(c => c.command).join(' '));
+  await m.type('tidew');
+  check('a guild is found by its name, with its kind and tag', row('Tidewright 0-12')?.dataset.route === 'lab/lookup/object/0-12' && desc('Tidewright 0-12') === 'Guild · TW', m.names().join(' | '));
+  note();
+  await m.type('');
+  check('RECENT: the last picks, newest first, under the pins', m.groups().join(' ') === 'NEEDS YOU PINNED RECENT OPEN MESSAGES MAPS' && m.names()[m.names().indexOf('Stand down') + 1] === 'Guard' && M.recents()[0].route === 'armada/orders/defend', m.groups().join(' ') + ' / ' + m.names().slice(0, 6).join(' | '));
+  note();
+  const f = m.field(), box = d.querySelector('[role=listbox]');
+  check('the field is a combobox that names the selected row', f.getAttribute('role') === 'combobox' && f.getAttribute('aria-controls') === box.id && f.getAttribute('aria-activedescendant') === m.rows().find(r => r.classList.contains('sx-on')).id);
+  check('every row has a name of its own, with its group; group headings are not controls', m.rows().every(r => /^[A-Z][a-z ]+: \S/.test(r.getAttribute('aria-label')) && r.id) && [...box.children].filter(n => !n.classList.contains('sx-menu-row')).every(n => n.getAttribute('aria-hidden') === 'true'), m.rows()[0].getAttribute('aria-label'));
+  check('rows are drawn in the label face (capitals), not the reading face', m.rows().every(r => r.querySelector('.sx-name').classList.contains('sui-text-label')) && !d.querySelector('.sx-menu-row .sui-text-tiny') && f.classList.contains('sui-text-label'));
+  w.localStorage.setItem('structs.console.hide-names', '1');
+  await m.type('ash');
+  check('with names hidden a found player is an id, not a name', m.names().includes('1-3021') && !m.names().some(n => /Asher/.test(n)), m.names().join(' | '));
+  await m.type('2-8812');
+  check('…and an object\'s owner is not named', m.rows()[0].children[2].textContent === 'Planet · TW', m.rows()[0].children[2].textContent);
+  w.localStorage.removeItem('structs.console.hide-names');
+  w.localStorage.removeItem('structs.menu.recent');
+  const busy = await overlay({ fix: { mcp_player_search: () => new Promise(() => {}) } });
+  await busy.type('marklifer');
+  check('while a name is being looked up it says so, not "nothing by that name"', /SEARCHING/.test(busy.d.querySelector('[role=listbox]').textContent) && !/NOTHING BY THAT NAME/.test(busy.d.querySelector('[role=listbox]').textContent));
+}
 note();
 m.reset(); await m.type('a');
 check('one letter is not looked up', m.calls('mcp_player_search').length === 0);
@@ -145,5 +185,5 @@ check('…a rally on a planet is the map; a row with its own route keeps it; an 
   const missing = [...all].filter(r => !known.has(shape(r)));
   check('every route the menu produced is in Rust\'s test of accepted routes (' + all.size + ' routes)', !!body && all.size > 60 && missing.length === 0, missing.join(' '));
 }
-check('the menu itself asked for nothing that signs or writes', [...new Set(w.__CALLS__.map(c => c.command))].every(c => ['mcp_needs_you', 'mcp_roster', 'mcp_raids', 'matrix_unread', 'mcp_player_search', 'open_console_window', 'mcp_palette_overlay'].includes(c)), [...new Set(w.__CALLS__.map(c => c.command))].join(' '));
+check('the menu itself asked for nothing that signs or writes', [...new Set(w.__CALLS__.map(c => c.command))].every(c => ['mcp_needs_you', 'mcp_roster', 'mcp_raids', 'matrix_unread', 'mcp_player_search', 'matrix_refs', 'get_guild_configs', 'open_console_window', 'mcp_palette_overlay'].includes(c)), [...new Set(w.__CALLS__.map(c => c.command))].join(' '));
 done();

@@ -1,0 +1,109 @@
+/* Sample data for Assets (holdings, ore, send, sweep, history), in the shapes the desktop app returns.
+ * Amounts are base units: Alpha in ualpha, guild tokens in their own micro-unit (exponent 6). */
+(function () {
+  'use strict';
+  const ME = '1-194', HEIGHT = 4124901;
+  const signer = { label: 'You', id: ME, index: 0, kind: 'primary', right: null, via: 'owner', words: 'You · 1-194', held: true };
+  const founder = (id, name, index) => ({ held: true, id, index, kind: 'founder', label: name, right: 'Treasury', via: 'guild_owner', words: name + ' · ' + id + ' · your founder account · Treasury' });
+  const denoms = {
+    ualpha: { base_name: 'μg Alpha', chain: 'ualpha', display_name: 'Alpha', exponent: 6, guild_id: '', guild_name: 'chain', guild_tag: '' },
+    'uguild.0-1': { base_name: 'eep', chain: 'uguild.0-1', display_name: 'bleep', exponent: 6, guild_id: '0-1', guild_name: 'Orbital Hydro', guild_tag: 'OH' },
+    'uguild.0-10': { base_name: 'ucarrot', chain: 'uguild.0-10', display_name: 'carrot', exponent: 6, guild_id: '0-10', guild_name: 'Redacted Club', guild_tag: 'RC' },
+    'uguild.0-11': { base_name: 'uscowl', chain: 'uguild.0-11', display_name: 'scowl', exponent: 6, guild_id: '0-11', guild_name: 'Bad Kids', guild_tag: 'BAD' },
+  };
+  const asset = (denom, exact, more) => ({ amount: Number(exact), amount_exact: exact, base_name: denoms[denom].base_name, denom, display_name: denoms[denom].display_name, exponent: 6, guild_id: denoms[denom].guild_id, guild_tag: denoms[denom].guild_tag, sendable: true, ...more });
+  const ore = amount => ({ amount, base_name: 'g', denom: 'ore', display_name: 'Ore', exponent: 0, note: 'not transferable — ore only moves by refining it into Alpha, or by being seized in battle', sendable: false });
+  const inventories = {
+    [ME]: { player: { player_id: ME, index: null, name: 'Marklifer', address: 'structs12wll0unjn6rzmjchnqy8e07txfeaf4w8y3x6ne', vault_address: 'structs1vault194', pfp_attrs: null },
+      assets: [asset('ualpha', '240402039988'), asset('uguild.0-1', '535160'), asset('ualpha', '612000000', { sendable: false, retained: true }), ore(0)] },
+    '1-271': { player: { player_id: '1-271', index: 1, name: 'Beverly-Mwangi', address: 'structs1xyf5r4evxttxftjdse68kx0uqd44lmntyerrss', vault_address: 'structs1vault271', pfp_attrs: null },
+      assets: [asset('ualpha', '40500000000'), ore(149)] },
+  };
+  const row = (id, index, name, role, alpha, oreHeld, ground, more) => ({ alpha_ualpha: alpha, capacity: 0, chain_name: name, charge: 53580, err: null, fetched_at_ms: Date.now() - 31000, fleet_id: '9-' + id.slice(2), index, last_action_block: 4071319, load: 0,
+    mine_eta_s: 0, name, ore: oreHeld, pfp_attrs: null, planet_id: '2-' + (109000 + Number(id.slice(2))), planet_ore: ground, player_id: id, refine_eta_s: null, role, structs_load: 5965000, ...more });
+  const roster = { current_block: HEIGHT, native_stream_current: true, perception: null, perception_refreshing: false, read_at_ms: Date.now() - 1000, refreshed_at_ms: Date.now() - 31000, refreshing: false, rows: [
+    row(ME, null, 'Marklifer', 'primary', 240402039988, 0, 0, { planet_id: '2-223', capacity: 166940967950, load: 141001002000, structs_load: 6530000 }),
+    row('1-271', 1, 'Beverly-Mwangi', 'bait', 40500000000, 149, 3), row('1-275', 5, 'Maureen-Walker', 'bait', 0, 334, 1, { refine_eta_s: 540 }),
+    row('1-1535', 40, 'Greg-Eastwood', 'productive', 1250000, 0, 12), row('1-579', 291, 'Wilbur-Howard', 'founder', 0, 0, 0, { planet_id: null }),
+  ] };
+  const stores = { guilds: [
+    { assets: [{ amount: '1000000', denom: 'uguild.0-10', display_name: 'carrot', exponent: 6, sendable: true }], guild_id: '0-10', name: 'Redacted Club', owner: '1-579', owner_name: 'Wilbur-Howard', role: 'owner', signs_as: founder('1-579', 'Wilbur-Howard', 291), token_denom: 'uguild.0-10', vault_tokens: '1000000', vault_ualpha: 0 },
+    { assets: [{ amount: '1000000', denom: 'uguild.0-11', display_name: 'scowl', exponent: 6, sendable: true }], guild_id: '0-11', name: 'Bad Kids', owner: '1-14664', owner_name: 'Denise-Lindqvist', role: 'owner', signs_as: founder('1-14664', 'Denise-Lindqvist', 2057), token_denom: 'uguild.0-11', vault_tokens: '1000000', vault_ualpha: 2500000 },
+    { assets: [{ amount: '8400000000', denom: 'uguild.0-5', display_name: 'snack', exponent: 6, sendable: true }], guild_id: '0-5', name: 'SN Corp', owner: '1-471', owner_name: 'beezhan', role: 'officer', signs_as: { held: false, id: '1-471', label: 'beezhan', words: 'beezhan · 1-471' }, token_denom: 'uguild.0-5', vault_tokens: '8400000000', vault_ualpha: 0 },
+  ] };
+  const banks = { at_ms: Date.now() - 1000, banks: [
+    { collateral: 20990008, collateral_exact: '20990008', denom: 'uguild.0-1', guild_id: '0-1', logo: null, name: 'Orbital Hydro', ratio: 0.000018892868715788535, supply: 1111001633249, supply_exact: '1111001633249', tag: null },
+    { collateral: 1000000, collateral_exact: '1000000', denom: 'uguild.0-10', guild_id: '0-10', logo: null, name: 'Redacted Club', ratio: 1, supply: 1000000, supply_exact: '1000000', tag: null },
+    { collateral: 1000000, collateral_exact: '1000000', denom: 'uguild.0-11', guild_id: '0-11', logo: null, name: 'Bad Kids', ratio: 1, supply: 1000000, supply_exact: '1000000', tag: null },
+  ] };
+  const loops = { sweep: { enabled: true, interval_secs: 600, min_send_alpha: 1, keep_reserve_alpha: 0, min_charge: 8, max_sends_per_scan: 25, include_bait: true, dry_run: false } };
+  const sweepEntries = [{ player_id: '1-271', index: 1, name: 'Beverly-Mwangi', amount_ualpha: '40500000000', alpha_before: 40500 }, { player_id: '1-1535', index: 40, name: 'Greg-Eastwood', amount_ualpha: '1250000', alpha_before: 1.25 }];
+  const balances = { [ME + '|ualpha']: 240402039988, [ME + '|uguild.0-1']: 535160, '1-271|ualpha': 40500000000, '0-10|uguild.0-10': 1000000, '0-11|uguild.0-11': 1000000, '0-11|ualpha': 2500000 };
+  const names = { '1-1204': 'Sable', '1-271': 'Beverly-Mwangi', '1-2395': 'Vernon-Fenwick', '1-88': 'Tidewright' };
+  const words = (denom, base) => (denom === 'ualpha' ? base / 1e6 + 'α' : base / 1e6 + ' ' + ((denoms[denom] || {}).display_name || denom));
+  const preview = a => {
+    const r = a.args.to[0], treasury = a.act === 'guild_send', holder = treasury ? a.args.guild : a.args.from || ME, bal = balances[holder + '|' + a.args.denom] || 0, name = names[r.player] || r.player;
+    const as = treasury ? stores.guilds.find(g => g.guild_id === holder).signs_as : holder === ME ? signer : { label: names[holder], id: holder, index: 1, kind: 'replicant', right: null, via: 'owner', words: names[holder] + ' · ' + holder + ' · your replicant', held: true };
+    const out = { act: a.act, plan: { label: 'Send ' + words(a.args.denom, r.amount) + ' · ' + name + (treasury ? ' · from ' + holder + ' treasury' : ''), key: 'cmd-enter' },
+      effect: [{ label: treasury ? holder + ' treasury' : holder === ME ? 'You' : 'Balance', value: words(a.args.denom, bal) + ' → ' + words(a.args.denom, bal - r.amount) }, { label: name, value: '+' + words(a.args.denom, r.amount) }],
+      signs: [{ msg: 'send', count: 1 }], signs_words: 'send 1 · 1 signature', signatures: 1, steps: [{ msg: 'send', done: false, signs_as: as }], built_at_block: HEIGHT, signs_as: as, signs_as_list: [as], signers: { ['send@' + as.id]: as }, balance: bal };
+    if (r.amount > bal) out.refusal = { words: 'Send not sent · ' + words(a.args.denom, r.amount) + ' of ' + words(a.args.denom, bal) + ' held', code: 'balance' };
+    if (r.player === holder) out.refusal = { words: "Send to " + name + " not sent · destination is the sender's own vault", code: 'send_refused' };
+    return out;
+  };
+  const hit = (id, name, guild, guildName) => ({ kind: 'player', id, name, guild_id: guild, guild_name: guildName, pfp: null, vault: 'structs1vault' + id.slice(2), address: null, via: 'name', to: id });
+  const lookup = a => {
+    const q = String(a.query || '').trim();
+    if (/^sable$/i.test(q) || q === '1-1204') return { query: q, hits: [hit('1-1204', 'Sable', '0-7', 'VitalityDAO')] };
+    if (/^v/i.test(q)) return { query: q, hits: [hit('1-2395', 'Vernon-Fenwick', '0-1', 'Orbital Hydro'), hit('1-9001', 'Vesk', '0-9', 'Mad Scientists')] };
+    if (/^structs1/.test(q)) return { query: q, hits: [{ kind: 'address', id: null, name: null, vault: null, address: q, via: 'address', to: q }] };
+    return { query: q, hits: [], why: 'nobody named ' + q };
+  };
+  const ledger = (id, action, direction, denom, amountP, counterparty, block, time) => ({ action, address: 'structs1vault194', amount: String(Math.floor(amountP / 1e6)), amount_base: amountP, amount_p: String(amountP), block_height: String(block), chain_id: 'structstestnet-111',
+    counterparty, denom, direction, event_index: 41, id: String(id), msg_index: -1, precise: true, time, tx_index: 28 });
+  const pages = { 1: [
+    ledger(2970011, 'received', 'credit', 'ualpha', 1000000, 'structs1xyf5r4evxttxftjdse68kx0uqd44lmntyerrss', 4124901, '2026-12-12 04:41:19.79489+00'),
+    ledger(2970010, 'received', 'credit', 'ualpha', 1250000, 'structs1007saejnvq3w8pxqqdq3d5un289chqe000hwvt', 4124901, '2026-12-12 04:41:19.79489+00'),
+    ledger(2969000, 'sent', 'debit', 'ualpha', 12500000, 'structs1tqm9l057me9pzcxfdw67raxfx8pfpn4fd4cut6', 4120000, '2026-12-11 21:10:02.1+00'),
+    ledger(2968000, 'received', 'credit', 'uguild.0-1', 535160, 'structs1outsideoutsideoutsideoutsideoutside00', 4110000, '2026-12-11 06:00:00+00'),
+    ledger(2967000, 'infused', 'debit', 'ualpha', 2319001349, null, 4100000, '2026-12-10 15:00:00+00'),
+    ledger(2966000, 'minted', 'credit', 'uguild.0-1', 1000000, null, 4090000, '2026-12-10 00:00:00+00'),
+    { ...ledger(2965000, 'refined', 'credit', 'ualpha', 3000000, null, 4080000, '2026-12-09 09:00:00+00'), amount_p: undefined, precise: false },
+  ], 2: [ledger(2000001, 'genesis', 'credit', 'ualpha', 5000000, null, 12, '2026-06-01 00:00:00+00')] };
+
+  Object.assign(window.__FIX__, {
+    mcp_inventory: a => { const inv = inventories[a.player || ME]; if (!inv) throw 'no vault known for ' + a.player; return { ...JSON.parse(JSON.stringify(inv)), bank_error: null, denoms, team: { players: roster.rows.length, alpha_ualpha: 281153289988, ore: 483 }, sendable_denoms: ['ualpha', 'uguild.0-1', 'uguild.0-10', 'uguild.0-11'], roster_refreshed_at_ms: roster.refreshed_at_ms }; },
+    mcp_alpha_stores: stores,
+    terminal_guild_banks: banks,
+    mcp_roster: roster,
+    mcp_profiles_get: { profiles: [{ id: 'productive' }], assignments: [] },
+    mcp_armada_structs: { at_block: HEIGHT, page: 1, page_size: 1, pages: 56880, rows: [{ id: '5-2358', owner: ME, owner_name: 'Marklifer', type: 'Frigate', state: 'online' }], sort: 'hp_share', total: 56880 },
+    terminal_substations: { ok: true, owner: ME, guild_id: '0-1', substations: [{ id: '4-15', owner: ME, guild_owned: false, capacity_mw: 1000, load_mw: 0, usable_mw: 900, share_mw: 900, connection_count: 0, connection_max_mw: 0, can_update: true, standing: 'you own it', dark: 0 },
+      { id: '4-1', owner: '1-1', guild_owned: false, capacity_mw: 41614860000, load_mw: 0, usable_mw: 37453374000, share_mw: 7375615, connection_count: 5078, connection_max_mw: 0, can_update: false, standing: null, dark: 0, joined: 3025 }] },
+    terminal_providers: { ok: true, owner: ME, height: HEIGHT, providers: [{ id: '10-5', owner: ME, access: 'openMarket', substation_id: '4-15', rate: { amount: '1', denom: 'ualpha' }, capacity_min: 1000, capacity_max: 1000, duration_min: 10, duration_max: 10, earnings: [], collateral: [], agreements: [], sold_mw: 0 }] },
+    mcp_allocations: { player_id: ME, mw_per_kw: 1000000, budget: { capacity_mw: 166940967950, load_mw: 141001002000, structs_load_mw: 6530000, capacity_secondary_mw: 0, allocatable_mw: 25939965950, available_mw: 25933435950, online: true },
+      allocations: [{ id: '6-61', controller: ME, source_object_id: ME, destination_id: '4-9', type: 'dynamic', locked: false, power_mw: 100000000000 }, { id: '6-53', controller: ME, source_object_id: ME, destination_id: '4-1', type: 'dynamic', locked: false, power_mw: 40100000000 }],
+      substations: [{ id: '4-1', name: '', capacity_mw: 41614860000, load_mw: 0, connection_count: 5078, connection_capacity_mw: 7375615, connection_max_mw: 0 }] },
+    terminal_agreements: { player: ME, height: HEIGHT, bought: [], sold: [], purchases_complete: true, sales_complete: true, spend_per_block: 6000000, income_per_block: 4000000, first_expiry_block: null },
+    terminal_rental_history: { player: ME, height: String(HEIGHT), rentals: [{ id: '11-62', provider: '10-1', allocation: '6-62', capacity: '1000', start: '2527865', end: '2527965' }] },
+    mcp_collect_retained_preview: { ok: true, problems: [], player: { player_id: ME, index: null, name: 'Marklifer', address: 'structs12wll0unjn6rzmjchnqy8e07txfeaf4w8y3x6ne' }, vault_address: 'structs1vault194', coins: [{ denom: 'ualpha', amount: '612000000' }] },
+    mcp_collect_retained: { ok: true, moved: [{ denom: 'ualpha', amount: '612000000' }], tx: '(pending)' },
+    mcp_config_bundle: { loops, order_limits: [] },
+    mcp_config_set: a => { Object.assign(loops[a.payload.loop], a.payload.config); return { ok: true, loops: JSON.parse(JSON.stringify(loops)) }; },
+    mcp_orders_status: { orders: [{ id: 'sweep', name: 'Sweep', group: 'economy', room: 'industry', scope: 'armada', state: 'running', budget: { used: 2, limit: 25, unit: 'sends/h' }, set_by: { actor: 'YOU', at_ms: 0 }, spends_charge: true, on: true }], counts: {}, rooms: {}, signing: {}, held: [] },
+    mcp_mass_action: a => (a.request.mode === 'dry_run'
+      ? { mode: 'dry_run', respect_behaviour: false, total_alpha: 40501.25, to_owner_id: ME, roster_age_ms: 31000, note: "sending resets each sender's charge", entries: sweepEntries, skipped: [{ player_id: '1-275', name: 'Maureen-Walker', reason: 'nothing over the line' }] }
+      : { mode: 'execute', job_id: 'sweep-1797050000000', accepted: a.request.plan.length, skipped_stale: 0, skipped_players: [] }),
+    mcp_latest_sweep: null,
+    mcp_feed_lines: a => (a.actor === 'ORDER Sweep'
+      ? { lines: [{ actor: 'ORDER', door: { id: 'Sweep', kind: 'order', label: 'Order' }, id: 'fl-1', order: 'Sweep', refs: [{ id: ME, kind: 'player' }], severity: 'notice', subject: { id: 'Sweep', kind: 'order', label: 'Sweep' }, t_ms: Date.now() - 600000, words: 'swept 25α from 25 player(s) to you · 499 still over threshold' }] }
+      : { lines: [{ actor: 'YOU', id: 'fl-9', severity: 'notice', subject: { id: '1-88', kind: 'player', label: 'Tidewright' }, refs: [{ id: '1-88', kind: 'player', label: 'Tidewright' }], t_ms: Date.now() - 7200000, words: 'sent 12.5α to Tidewright' },
+        { actor: 'ORDER', id: 'fl-1', order: 'Sweep', refs: [{ id: ME, kind: 'player' }], severity: 'notice', subject: { id: 'Sweep', kind: 'order', label: 'Sweep' }, t_ms: Date.now() - 600000, words: 'swept 25α from 25 player(s) to you · 499 still over threshold' }] }),
+    mcp_ticket_preview: preview,
+    mcp_ticket_sign: a => ({ ok: true, key: a.act + '-1', result: { words: 'Sent to ' + (names[a.args.to[0].player] || a.args.to[0].player), block: HEIGHT, signed_at_block: HEIGHT }, steps: [{ msg: 'send', done: true }], line: {} }),
+    mcp_send_lookup: lookup,
+    terminal_guild_members: a => ({ count: 3, dated: 3, guild_id: a.guildId, height: HEIGHT, members: [{ player_id: ME, name: 'Marklifer', rank: 5, online: true, tag: 'OH' }, { player_id: '1-2395', name: 'Vernon-Fenwick', rank: 101, online: true, tag: 'OH', substation_id: '4-1' }, { player_id: '1-1135', name: 'Gary-Carter', rank: 101, online: true, tag: 'OH', substation_id: '4-1' }] }),
+    mcp_inventory_history: a => { const who = inventories[a.player || ME] || inventories[ME], page = a.page || 1; return { player: { player_id: who.player.player_id, name: who.player.name, address: who.player.address }, rows: JSON.parse(JSON.stringify(pages[page] || [])), page, has_more: page === 1,
+      addresses: { structs1xyf5r4evxttxftjdse68kx0uqd44lmntyerrss: 'Beverly-Mwangi (1-271)', structs1007saejnvq3w8pxqqdq3d5un289chqe000hwvt: 'Greg-Eastwood (1-1535)' }, denoms }; },
+  });
+})();

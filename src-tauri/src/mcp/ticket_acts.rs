@@ -2595,7 +2595,7 @@ async fn run_step(app: &tauri::AppHandle, client: &CosmosClient, ctx: &mut Ctx, 
         }
         Op::Rent { provider, mw, blocks } => {
             only_you(&sg, "rent")?;
-            let v = crate::mcp::energy_card::mcp_energy_rent_impl(app.clone(), provider.clone(), *mw, *blocks).await?;
+            let v = crate::mcp::energy_card::mcp_energy_rent_impl(app.clone(), provider.clone(), *mw, *blocks, None).await?;
             ctx.rent = Some(v);
         }
         Op::RentConnect => {

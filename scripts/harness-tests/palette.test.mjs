@@ -19,10 +19,10 @@ import { overlay, read, settle, check, done } from './_menu.mjs';
   check('one panel is drawn, a dialog named Menu, with no rail and no room', d.querySelectorAll('.sui-panel').length === 1 && d.querySelector('.sui-panel').getAttribute('role') === 'dialog'
     && d.querySelector('.sui-panel').getAttribute('aria-label') === 'Menu' && !d.getElementById('sx-rail') && !d.getElementById('workspace'));
   check('the ground around it is clear', /html\.sx-menu-only, html\.sx-menu-only body \{ background: transparent; \}/.test(read('frontend/console/kit.css')) && d.documentElement.classList.contains('sx-menu-only'));
-  check('the field has the keyboard', d.activeElement === m.field() && m.field().getAttribute('aria-label') === 'Command');
-  check('it opens on next, pinned, the rooms, messages and maps', m.groups().join(' ') === 'NEXT PINNED ROOMS MESSAGES MAPS', m.groups().join(' '));
+  check('the field has the keyboard', d.activeElement === m.field() && /^Menu: /.test(m.field().getAttribute('aria-label')));
+  check('it opens on next, pinned, the rooms, messages and maps', m.groups().join(' ') === 'NEEDS YOU PINNED OPEN MESSAGES MAPS', m.groups().join(' '));
   check('each need is its own row, where the Console would open a panel', m.names().slice(0, 2).join(' | ') === 'Raid on 2-223 | North Ring is dark');
-  check('it reads; it asks for nothing that signs', [...new Set(w.__CALLS__.map(c => c.command))].sort().join(' ') === 'matrix_unread mcp_needs_you mcp_raids mcp_roster', [...new Set(w.__CALLS__.map(c => c.command))].join(' '));
+  check('it reads; it asks for nothing that signs', [...new Set(w.__CALLS__.map(c => c.command))].sort().join(' ') === 'get_guild_configs matrix_unread mcp_needs_you mcp_raids mcp_roster', [...new Set(w.__CALLS__.map(c => c.command))].join(' '));
   check('…and the roster is read as held, with no sweep started', JSON.stringify(m.calls('mcp_roster')[0].args) === '{}');
   check('nothing is listening for app events', Object.keys(w.__LISTENERS__).length === 0);
 
@@ -65,7 +65,7 @@ import { overlay, read, settle, check, done } from './_menu.mjs';
   m.reset();
   w.eval(show[1].replace(/\\"/g, '"'));
   await settle(w, 80);
-  check('shown again it is empty, at the top, with fresh readings', m.field().value === '' && d.activeElement === m.field() && m.groups()[0] === 'NEXT' && m.calls('mcp_needs_you').length === 1 && !m.names().some(n => /Asher/.test(n)));
+  check('shown again it is empty, at the top, with fresh readings', m.field().value === '' && d.activeElement === m.field() && m.groups()[0] === 'NEEDS YOU' && m.calls('mcp_needs_you').length === 1 && !m.names().some(n => /Asher/.test(n)));
 
   // Strangers' names are text.
   await m.type('xx');

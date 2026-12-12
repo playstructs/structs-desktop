@@ -18,7 +18,10 @@
   const K = window.Kit, S = window.ConsoleServices;
   const rooms = new Map();
   /* The rail, in order. `id` is the route root; the rest is the name drawn. */
-  const RAIL = [['armada', 'ARMADA'], ['energy', 'ENERGY'], ['guild', 'GUILD'], ['cluster', 'WORK'], ['lab', 'INTEL'], ['sim', 'SIM'], ['settings', 'SYSTEM']];
+  const RAIL = [['armada', 'ARMADA'], ['energy', 'ENERGY'], ['assets', 'ASSETS'], ['guild', 'GUILD'], ['cluster', 'WORK'], ['lab', 'INTEL'], ['sim', 'SIM'], ['settings', 'SYSTEM']];
+  /* An area drawn on the rail only once its file has registered it. */
+  const OPTIONAL = new Set(['assets']);
+  const railNow = () => RAIL.filter(r => !OPTIONAL.has(r[0]) || rooms.has(r[0]));
   /* Roots that are not on the rail but still route (messages is the icon). */
   const ALIAS = { spectator: ['armada', 'raids'], work: ['cluster'], intel: ['lab'], system: ['settings'], messages: ['comms'] };
   const state = { gen: 0, cleanup: [], room: '', sub: '', counts: { needs: 0, unread: 0 }, dock: null, floats: new Set() };
@@ -61,13 +64,14 @@
 
     rail = panel('sx-rail');
     const rs = screen(true), rb = K.el('div', 'sui-page-body-screen sx-body'), list = K.el('nav', 'sx-rail-list');
-    list.setAttribute('aria-label', 'Rooms');
+    list.setAttribute('aria-label', 'Console');
     /* Top of the rail: who is playing. Filled in once the account is read; the rail keeps its shape meanwhile. */
     const who = K.el('div', 'sx-who'); who.id = 'sx-who';
     who.append(K.pp(null, 56));
     list.append(who);
-    for (const [id, label] of RAIL) {
+    for (const [id, label] of railNow()) {
       const a = K.el('a', 'sx-rail-item'); a.href = '#' + id; a.dataset.room = id;
+      a.setAttribute('aria-label', label[0] + label.slice(1).toLowerCase()); a.title = a.getAttribute('aria-label');
       a.append(RAIL_ICON[id] ? K.ic(RAIL_ICON[id]) : K.el('span'), K.L(label));
       list.append(a);
     }
@@ -80,6 +84,12 @@
     main = framed('sx-main');
     main.fit.id = 'workspace';
     main.fit.setAttribute('role', 'main');
+    /* The tabs of the area on screen are a second navigation; the three icons beside them are a toolbar. */
+    main.items.setAttribute('role', 'navigation');
+    main.right.setAttribute('role', 'toolbar'); main.right.setAttribute('aria-label', 'Window');
+    /* One polite live region for the whole window: Shell.say(text). */
+    live = K.el('div', 'sx-live'); live.id = 'sx-live';
+    live.setAttribute('role', 'status'); live.setAttribute('aria-live', 'polite'); live.setAttribute('aria-atomic', 'true');
     const alerts = navIcon('sx-alerts', 'Needs you', () => Shell.needs());
     alerts.id = 'sx-alerts';
     const msgs = navIcon('sx-messages', 'Messages', () => Shell.messages());
@@ -89,8 +99,49 @@
     main.right.append(alerts, msgs, close);
 
     frame.append(rail, main.panel);
-    root.append(frame, over);
+    root.append(frame, over, live);
     paintCounts();
+    watchFocus();
+  }
+  /* What changed, said once to a screen reader: a route that loaded, an act that was signed or refused, a wait.
+     The same words within three seconds are said once. */
+  let live = null, saidLast = '', saidAt = 0;
+  function say(text) {
+    text = String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
+    if (!live || !text) return;
+    const now = Date.now();
+    if (text === saidLast && now - saidAt < 3000) return;
+    saidLast = text; saidAt = now;
+    live.textContent = '';
+    setTimeout(() => { if (saidLast === text) live.textContent = text; }, 30);
+  }
+  /* Focus never falls to the page: when the control that had it is redrawn (a route, a row choice, a filter),
+     it goes to the same control in the new drawing, or else to the screen's heading. */
+  const keyOf = n => !n || n.nodeType !== 1 ? '' : [n.tagName, n.getAttribute('role') || '', (n.getAttribute('aria-label') || n.getAttribute('placeholder') || n.textContent || '').replace(/[\d\s.,·:%]+/g, ' ').trim().slice(0, 60)].join('|');
+  let lastFocus = null;
+  function refocus() {
+    const host = main && main.fit, d = document;
+    if (!host || !lastFocus || state.floats.size) return;
+    if (d.activeElement && d.activeElement !== d.body && d.activeElement.isConnected) return;
+    const want = lastFocus.key;
+    let next = null;
+    if (want) for (const n of host.querySelectorAll('a[href], button, input, select, textarea, [tabindex]')) { if (keyOf(n) === want && !n.hasAttribute('aria-disabled') && !n.disabled) { next = n; break; } }
+    next = next || host.querySelector('h2[tabindex]') || host.querySelector('h1[tabindex]');
+    if (next && next.focus) { try { next.focus({ preventScroll: true }); } catch (e) { next.focus(); } }
+  }
+  function watchFocus() {
+    document.addEventListener('focusin', e => {
+      const n = e.target;
+      if (n && main.fit.contains(n) && !/^H[12]$/.test(n.tagName)) lastFocus = { key: keyOf(n), at: Date.now() };
+      else if (n && !main.fit.contains(n)) lastFocus = null;
+    });
+    if (typeof MutationObserver !== 'function') return;
+    let queued = false;
+    new MutationObserver(() => {
+      if (queued || !lastFocus) return;
+      queued = true;
+      setTimeout(() => { queued = false; refocus(); }, 0);
+    }).observe(main.fit, { childList: true, subtree: true });
   }
   function closeWindow() {
     try { const w = window.__TAURI__ && window.__TAURI__.window; if (w && w.getCurrentWindow) return void Promise.resolve(w.getCurrentWindow().close()).catch(() => window.close()); } catch (e) { /* fall through */ }
@@ -110,7 +161,7 @@
   /* The portrait and guild mark at the top of the rail. Each part is optional: no portrait attributes gives the
      member glyph, no guild logo gives no badge. A guild's logo is only ever drawn from the app's own data URL. */
   /* How big the Console draws. Kept on this machine; applied before the first paint. */
-  const TEXT_KEY = 'structs.console.text', TEXT_SIZES = ['small', 'medium', 'large'];
+  const TEXT_KEY = 'structs.console.text', TEXT_SIZES = ['small', 'medium', 'large', 'xlarge'];
   function textSize(next) {
     let v = 'medium';
     try { if (next && TEXT_SIZES.includes(next)) localStorage.setItem(TEXT_KEY, next); v = localStorage.getItem(TEXT_KEY) || 'medium'; } catch (e) { v = next || 'medium'; }
@@ -120,7 +171,22 @@
     return v;
   }
   textSize();
-  const RAIL_ICON = { armada: 'fleet-tile', energy: 'transfers', guild: 'guild', cluster: 'refine', lab: 'detected', sim: 'raid', settings: 'computer' };
+  const PREF = 'structs.console.pref.';
+  function pref(key, value) {
+    key = String(key || '').replace(/[^a-z0-9-]/gi, '');
+    if (!key) return null;
+    const attr = 'pref' + key.split('-').map(p => p ? p[0].toUpperCase() + p.slice(1) : '').join('');
+    if (arguments.length > 1) {
+      try { if (value == null || value === false) localStorage.removeItem(PREF + key); else localStorage.setItem(PREF + key, JSON.stringify(value)); } catch (e) { /* kept for this window only */ }
+      if (value == null || value === false) delete document.documentElement.dataset[attr]; else document.documentElement.dataset[attr] = String(value);
+      try { window.dispatchEvent(new CustomEvent('sx-pref', { detail: { key, value: value == null ? null : value } })); } catch (e) { /* no listeners */ }
+      return value == null ? null : value;
+    }
+    try { const raw = localStorage.getItem(PREF + key); return raw == null ? null : JSON.parse(raw); } catch (e) { return document.documentElement.dataset[attr] || null; }
+  }
+  /* Every stored choice is on <html> before the first paint. */
+  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(PREF)) pref(k.slice(PREF.length), JSON.parse(localStorage.getItem(k))); } } catch (e) { /* none stored */ }
+  const RAIL_ICON = { assets: 'send-alpha', armada: 'fleet-tile', energy: 'transfers', guild: 'guild', cluster: 'refine', lab: 'detected', sim: 'raid', settings: 'computer' };
   /* A player's own picture, when they set one: fetched by the app (never by the page) and only ever drawn
      from the data URL it hands back. Anything else leaves the generated portrait in place. */
   async function ownPicture(url, face, portrait) {
@@ -138,13 +204,15 @@
     let me;
     try { me = await S.accountContext(); } catch (e) { return; }
     if (!me || !me.player_id) return;
-    state.whoDone = true;
+    state.whoDone = true; state.me = me.player_id;
     let attrs = null, guild = null, picture = null;
     try { const p = await S.playerProfile(me.player_id); const pl = p && ((p.entity && p.entity.Player) || p.player || p); attrs = (pl && (pl.pfpClientRenderAttributes || pl.pfp_attrs)) || null; picture = pl && pl.pfp; } catch (e) { /* glyph */ }
     try { if (me.guild_id) guild = await S.guildMark(me.guild_id); } catch (e) { /* no badge */ }
-    const face = K.el('a', 'sx-who-face'); face.href = '#'; face.setAttribute('aria-label', 'You: ' + (me.name || me.player_id));
-    face.addEventListener('click', e => { e.preventDefault(); Shell.dossier(me.player_id); });
-    const portrait = K.pp(attrs, 56); face.append(portrait); ownPicture(picture, face, portrait);
+    /* Two links side by side in one box: the portrait (your dossier) and, on its corner, the guild's mark. */
+    const face = K.el('div', 'sx-who-face'), you = K.el('a', 'sx-who-you');
+    you.href = '#'; you.setAttribute('role', 'button'); you.setAttribute('aria-label', 'You: ' + (me.name || me.player_id));
+    you.addEventListener('click', e => { e.preventDefault(); Shell.dossier(me.player_id); });
+    const portrait = K.pp(attrs, 56); you.append(portrait); face.append(you); ownPicture(picture, face, portrait);
     if (guild && typeof guild.image === 'string' && guild.image.startsWith('data:image/')) {
       const g = K.el('a', 'sx-who-guild'); g.href = '#guild'; g.setAttribute('aria-label', 'Guild: ' + (guild.name || me.guild_id));
       const img = document.createElement('img'); img.alt = ''; img.src = guild.image;
@@ -183,6 +251,13 @@
     let parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
     if (!parts.length) parts = [localStorage.getItem('structs.console.last-room') || 'armada'];
     if (ALIAS[parts[0]]) parts = ALIAS[parts[0]].concat(parts.slice(1));
+    /* Holdings and Send moved out of Energy: the old address opens the same screen in Assets. */
+    if (parts[0] === 'energy' && parts[1] === 'vault' && rooms.has('assets')) {
+      parts = parts[2] === 'to' && parts[3] ? ['assets', 'send', 'to', parts[3]] : ['assets'];
+      try { history.replaceState(history.state, '', '#' + parts.map(encodeURIComponent).join('/')); } catch (e) { /* the route still draws */ }
+    }
+    /* …and until the Assets area is in this build, its address opens the Vault tab that still holds them. */
+    if (parts[0] === 'assets' && !rooms.has('assets') && rooms.has('energy')) parts = parts[1] === 'send' && parts[2] === 'to' && parts[3] ? ['energy', 'vault', 'to', parts[3]] : ['energy', 'vault'];
     if (!rooms.has(parts[0])) {
       /* A root that is no room (a route kept from a room that has since left) opens the default room, and the
          address says so: the app reads this window's route back when it saves a layout. */
@@ -213,11 +288,18 @@
     }));
     const on = main.items.querySelector('[aria-current="page"]');
     if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    document.title = 'Structs · ' + def.title;
+    main.items.setAttribute('aria-label', def.title);
+    const subLabel = (subs.find(x => x[0] === sub) || [])[1] || '', subTitle = subLabel ? subLabel[0] + subLabel.slice(1).toLowerCase() : '';
+    document.title = 'Structs · ' + def.title + (subTitle ? ' · ' + subTitle : '');
     const host = main.fit;
     host.classList.remove('sx-full');
-    host.replaceChildren(K.el('h1', 'sx-sr', def.title));
+    /* The area is the H1; the sub-screen on show is the H2 under it; a section's tag is a heading under that. */
+    const h1 = K.el('h1', 'sx-sr', def.title); h1.tabIndex = -1;
+    host.replaceChildren(h1);
+    if (subTitle) { const h2 = K.el('h2', 'sx-sr', subTitle); h2.tabIndex = -1; host.append(h2); }
     main.body.scrollTop = 0;
+    const where = def.title + (subTitle ? ', ' + subTitle : '');
+    if (where !== state.where) { state.where = where; say(where); }
     paintCounts();
     const ctx = {
       host, sub, rest, K, S,
@@ -227,7 +309,7 @@
       refresh: route,
       /* Draw a read: shows "reading", then the result of draw(data), or the failure with a retry. */
       async load(read, draw, what) {
-        const slot = K.col(K.loading(what)); slot.classList.add('sx-gap');
+        const slot = K.col(K.loading(what, { retry: route })); slot.classList.add('sx-gap');
         host.append(slot);
         try {
           const data = await read();
@@ -249,12 +331,23 @@
   function float(opts) {
     const f = framed(''), wrap = f.panel;
     wrap.classList.add('sx-float');
+    wrap.removeAttribute('id');
+    /* A float is a dialog: named, focus moves into it and goes back to what opened it when it closes. */
+    wrap.setAttribute('role', 'dialog'); wrap.tabIndex = -1;
+    if (opts.label) wrap.setAttribute('aria-label', opts.label);
+    if (opts.scrim) wrap.setAttribute('aria-modal', 'true');
     f.items.parentElement.parentElement.remove(); /* no nav strip on a float */
-    const rootW = $('sx-root').clientWidth, rootH = $('sx-root').clientHeight;
-    const w = Math.min(opts.w || 300, rootW - 8), h = Math.min(opts.h || 300, rootH - 8);
+    /* (A page that has not been laid out yet measures 0: the design size stands in.) */
+    const rootW = $('sx-root').clientWidth || 840, rootH = $('sx-root').clientHeight || 525;
+    /* A float given a top keeps it: it is made shorter, never moved up over the window's own icons. */
+    const top = opts.y == null ? null : Math.max(4, opts.y);
+    const w = Math.min(opts.w || 300, rootW - 8), h = Math.min(opts.h || 300, rootH - 8 - (top && rootH > top + 120 ? top - 4 : 0));
     wrap.style.width = w + 'px'; wrap.style.height = h + 'px';
-    wrap.style.left = Math.max(4, Math.min(opts.x == null ? (rootW - w) / 2 : opts.x < 0 ? rootW + opts.x - w : opts.x, rootW - w - 4)) + 'px';
-    wrap.style.top = Math.max(4, Math.min(opts.y == null ? (rootH - h) / 2 : opts.y, rootH - h - 4)) + 'px';
+    /* x < 0 is measured from the far edge; a right-to-left window mirrors both. */
+    let x = opts.x;
+    try { if (x != null && getComputedStyle($('sx-root')).direction === 'rtl') x = x < 0 ? -x : -(x || 4); } catch (e) { /* left to right */ }
+    wrap.style.left = Math.max(4, Math.min(x == null ? (rootW - w) / 2 : x < 0 ? rootW + x - w : x, rootW - w - 4)) + 'px';
+    wrap.style.top = Math.max(4, Math.min(top == null ? (rootH - h) / 2 : top, rootH - h - 4)) + 'px';
     let scrim = null;
     if (opts.scrim) { scrim = K.el('div', 'sx-scrim'); scrim.addEventListener('click', () => handle.close()); over.append(scrim); }
     over.append(wrap);
@@ -278,6 +371,8 @@
     };
     state.floats.add(handle);
     opts.render(f.fit, handle.close);
+    if (!wrap.contains(document.activeElement)) { try { wrap.focus({ preventScroll: true }); } catch (e) { wrap.focus(); } }
+    if (opts.label) say(opts.label);
     return handle;
   }
 
@@ -288,12 +383,16 @@
     const show = i => {
       d.items.replaceChildren(...tabs.map((t, j) => {
         const a = K.el('a', 'sui-screen-nav-item' + (i === j ? ' sui-mod-active' : ''), t.label);
-        a.href = '#'; a.addEventListener('click', e => { e.preventDefault(); show(j); });
+        a.href = '#'; a.title = String(t.label || '');
+        a.setAttribute('role', 'tab'); a.setAttribute('aria-selected', String(i === j));
+        a.addEventListener('click', e => { e.preventDefault(); show(j); });
         return a;
       }));
       d.fit.replaceChildren();
       tabs[i].render(d.fit);
     };
+    d.panel.setAttribute('role', 'complementary'); d.panel.setAttribute('aria-label', 'Messages beside the screen');
+    d.items.setAttribute('role', 'tablist');
     if (onExpand) { const x = navIcon('', 'Open in the full window', onExpand); x.append(K.el('i', 'sui-icon-md icon-link-out')); d.right.append(x); }
     const c = navIcon('', 'Close messages', undock); c.append(K.el('i', 'sui-icon-md icon-close')); d.right.append(c);
     frame.append(d.panel);
@@ -303,9 +402,15 @@
     paintCounts();
     return d;
   }
-  function undock() { if (state.dock) { state.dock.panel.remove(); state.dock = null; fitDock(); paintCounts(); } }
-  /* A room needs ROOM_MIN layout px beside the rail and the dock; in a narrower window the dock lies over the room instead. */
-  const ROOM_MIN = 400;
+  function undock() {
+    if (!state.dock) return;
+    const had = state.dock.panel.contains(document.activeElement);
+    state.dock.panel.remove(); state.dock = null; fitDock(); paintCounts();
+    if (had) { const m = $('sx-messages'); if (m) m.focus(); }
+  }
+  /* A screen is drawn for ROOM_MIN layout px: with less than that left beside the rail and the dock, the dock
+     lies over the screen instead of squeezing it (a table's last column, a title, a pager stay whole). */
+  const ROOM_MIN = 560;
   function fitDock() {
     if (!frame) return;
     const on = main && main.items.querySelector('[aria-current="page"]');
@@ -318,11 +423,28 @@
      Nothing is sent until the player presses the verb; a refusal stays on the
      ticket in its own words. `refused` is a preview the backend already turned
      down: its words are shown and there is no verb to press. Resolves true when signed. */
+  /* A ticket row: the label keeps to its words, the value takes the rest and wraps onto as many lines as it needs. */
+  function ticketRow(row) {
+    row.classList.add('sx-ticket-row');
+    const v = row.lastChild;
+    if (v && v.classList) v.classList.add('sx-ticket-value');
+    return row;
+  }
+  /* About 30 label characters fit beside a ticket's label; each further 30 is another line. */
+  function ticketHeight(opts) {
+    const per = Math.max(18, Math.round(30 * ((opts.w || 300) / 300)));
+    const lines = (opts.rows || []).filter(Boolean).reduce((n, r) => n + Math.max(1, Math.ceil(String(r[1] && r[1].nodeType ? r[1].textContent : r[1] == null ? '' : r[1]).length / per)), 0);
+    const note = opts.note ? 14 + Math.ceil(String(opts.note).length / 52) * 12 : 0, refused = opts.refused ? 34 + Math.ceil(String((opts.refused && opts.refused.message) || opts.refused).length / 40) * 8 : 0;
+    return Math.max(150, 132 + lines * 18 + note + refused);
+  }
   function ticket(opts) {
     return new Promise(resolve => {
       let done = false;
       float({
-        w: 300, h: Math.min(360, 150 + (opts.rows || []).length * 18 + (opts.note ? 30 : 0) + (opts.refused ? 34 : 0)), scrim: true,
+        /* Tall enough for its rows as they wrap (a value is never cut); past the window's height the rows scroll
+           and the verb stays in view. opts.w widens a ticket whose values are long. */
+        w: opts.w || 300, h: ticketHeight(opts), scrim: true,
+        label: String(opts.title || 'Confirm'),
         onClose: () => resolve(done),
         render(fit, close) {
           const status = K.col();
@@ -333,16 +455,21 @@
               const r = await opts.sign();
               done = true;
               status.replaceChildren(K.alert(K.up((r && (r.message || r.summary)) || 'SENT'), 'default', 'success'));
+              say(String(opts.title || '') + ': ' + ((r && (r.message || r.summary)) || 'sent'));
               go.replaceWith(K.btn('DONE', 'secondary', close));
             } catch (e) {
               status.replaceChildren(K.failed(e));
+              say(String(opts.title || '') + ' refused: ' + String((e && e.message) || e));
               K.disable(go, false);
             }
           });
-          const card = K.sec(K.up(opts.title), ...(opts.rows || []).filter(Boolean).map(r => K.kv(K.up(r[0]), r[1] && r[1].nodeType ? r[1] : K.up(r[1]), r[2])), opts.note ? K.T(opts.note) : null);
+          const card = K.sec(K.up(opts.title), ...(opts.rows || []).filter(Boolean).map(r => ticketRow(K.kv(K.up(r[0]), r[1] && r[1].nodeType ? r[1] : K.up(r[1]), r[2]))), opts.note ? K.P(opts.note) : null);
+          card.classList.add('sx-ticket-rows');
+          fit.parentElement.classList.add('sx-ticket');
           if (opts.refused) {
             const shut = K.btn('CLOSE', 'secondary', close);
             status.append(K.alert(opts.refused === true ? 'REFUSED' : K.up(String((opts.refused && opts.refused.message) || opts.refused)), 'destructive'));
+            say(String(opts.title || '') + ' refused' + (opts.refused === true ? '' : ': ' + String((opts.refused && opts.refused.message) || opts.refused)));
             fit.append(card, status, K.sp(), K.row(K.sp(), shut));
             shut.focus();
             return;
@@ -358,9 +485,9 @@
   function needs() {
     const a = $('sx-alerts');
     if (a.classList.contains('sx-on')) return closeFloats();
-    a.classList.add('sx-on');
+    a.classList.add('sx-on'); a.setAttribute('aria-expanded', 'true');
     float({
-      x: -4, y: 40, w: 316, h: 380, outside: true, anchor: a, onClose: () => a.classList.remove('sx-on'),
+      x: -4, y: 40, w: 316, h: 380, outside: true, anchor: a, label: 'Needs you', onClose: () => { a.classList.remove('sx-on'); a.setAttribute('aria-expanded', 'false'); },
       render(fit) {
         const draw = Shell.needsView || (f => f.append(K.L('NEEDS YOU · ' + state.counts.needs, 'warning'), K.empty(state.counts.needs ? 'OPEN A ROOM TO SEE IT' : 'NOTHING NEEDS YOU')));
         draw(fit, state.needsData);
@@ -388,6 +515,14 @@
       else if (/^(2|9)-\d{1,9}$/.test(id)) o = { objectId: id };
       else if (/^1-\d{1,9}$/.test(String(owner || ''))) o = { playerId: String(owner) };
     }
+    /* Any other object (a guild, a substation, a struct, an offer, an agreement, a reactor) opens where it is
+       talked about, with the object attached and its owner as the one to talk to. */
+    const about = typeof target === 'string' && /^(?:0|3|4|5|10|11)-\d{1,9}$/.test(target) ? target : '';
+    if (about && typeof Shell.messagesDock === 'function') {
+      const from = /^1-\d{1,9}$/.test(String(owner || '')) ? String(owner) : '';
+      if (state.room === 'comms') return Shell.go('#comms/about/' + encodeURIComponent(about) + (from ? '/' + encodeURIComponent(from) : ''));
+      return Shell.messagesDock({ about, playerId: from || undefined });
+    }
     if (typeof Shell.messagesDock !== 'function') return Shell.go('#comms');
     if (state.room === 'comms') return Shell.go(!o ? '#comms' : o.playerId ? '#comms/dm/' + encodeURIComponent(o.playerId) : o.objectId ? '#comms/object/' + encodeURIComponent(o.objectId) : '#comms');
     return Shell.messagesDock(o || undefined);
@@ -402,14 +537,17 @@
     state.menuOpen = true;
     let mounted = null;
     float({
-      y: 4, w: 380, h: 420, scrim: true, onClose: () => { state.menuOpen = false; if (mounted) mounted.stop(); },
+      y: 4, w: 380, h: 420, scrim: true, label: 'Menu', onClose: () => { state.menuOpen = false; if (mounted) mounted.stop(); },
       render(fit, close) {
         mounted = window.ConsoleMenu.mount(fit, {
           close,
           go: r => Shell.go('#' + r),
           needs,
+          directory: true,
           talk: id => Shell.talk(id),
-          rooms: () => RAIL.map(([id, label]) => { const def = rooms.get(id); return def ? { id, label, about: def.about, subs: def.subs || [] } : null; }).filter(Boolean),
+          rooms: () => railNow().map(([id, label]) => { const def = rooms.get(id); return def ? { id, label, about: def.about, subs: def.subs || [] } : null; }).filter(Boolean),
+          /* What only this window can do from the menu: the text size. */
+          text: { now: () => textSize(), sizes: TEXT_SIZES, set: v => { textSize(v); say('Text size ' + v); } },
           counts: () => state.counts,
           needsData: state.needsData,
         });
@@ -425,6 +563,19 @@
     pin(name, desc, route) { return window.ConsoleMenu.pin(name, desc, route); },
     refreshCounts,
     textSize, textSizes: TEXT_SIZES,
+    say,
+    /* Whether other people's names are hidden (Messages ▸ Identity sets it; that area replaces this reader when it loads). */
+    hideNames() { try { return localStorage.getItem('structs.console.hide-names') === '1'; } catch (e) { return false; } },
+    /* A person's name as it may be shown: the name, or their id alone while names are hidden. Your own is always shown
+       (the shell knows your player; an area passes own = true for your replicants). */
+    named(name, id, own) { return !own && id && id !== state.me && Shell.hideNames() ? String(id) : String(name || id || ''); },
+    /* A choice kept on this machine for the whole Console: Shell.pref('hide-names') reads it, Shell.pref('hide-names', true)
+       sets it. It is mirrored on <html data-pref-hide-names="…"> for CSS, and `sx-pref` is fired on the window ({detail: {key, value}}). */
+    pref,
+    /* The area ids on the rail now, in order (an area whose file is absent is left out). */
+    areas: () => railNow().map(r => r[0]),
+    /* Is this area (or the map, or messages) loaded in this window? Shell.has('assets') */
+    has: id => rooms.has(String(id)),
     /* Supplied by rooms once they load. */
     dossier(id) { Shell.go('#lab/lookup/object/' + encodeURIComponent(id)); },
     map(target) { return rooms.has('map') ? Shell.go('#map/' + encodeURIComponent(String(target))) : S.openMap(String(target)); },
@@ -449,12 +600,26 @@
     window.addEventListener('hashchange', route);
     window.addEventListener('resize', fitDock);
     document.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); menu(); } });
+    /* Escape puts the dock away when nothing floats over the window (a float takes its own Escape first). */
+    document.addEventListener('keydown', e => {
+      if (e.key !== 'Escape' || e.defaultPrevented || !state.dock || state.floats.size) return;
+      /* …when the keys are inside the dock, or no field elsewhere has them (Escape in a screen's own field is that field's). */
+      const at = document.activeElement, inside = !!at && state.dock.panel.contains(at);
+      if (!inside && at && /^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName) && String(at.value || '') !== '') return;
+      e.preventDefault(); undock();
+    });
+    /* The native menu bar: View ▸ Text Size. */
+    window.ConsoleTextSize = v => { textSize(v); say('Text size ' + v); };
     route();
     refreshCounts();
     const t = setInterval(refreshCounts, 30000);
     window.addEventListener('focus', refreshCounts);
     window.addEventListener('beforeunload', () => clearInterval(t));
   }
+  /* The kit says what it waits on through the window's live region, and a wait with no retry of its own is
+     offered this one: the screen drawn again (inside a float there is none: the float closes and reopens). */
+  K.say = say;
+  K.stuck = node => (node && node.closest && node.closest('.sx-float') ? null : () => route());
   /* Rooms are script tags after this one, so wait for the document even when it has already parsed this far. */
   if (document.readyState === 'complete') setTimeout(boot, 0);
   else window.addEventListener('load', boot);

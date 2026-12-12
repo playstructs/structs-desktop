@@ -126,7 +126,7 @@ pub const ACTIONS: &[&str] = &[
     "name", "rank_sale", "convert_in_fee", "convert_out_fee", "request", "request_revoke",
     "accept_invite", "decline_invite", "join",
     "primary_reactor", "owner", "pfp", "rank_permission", "rank_permission_revoke",
-    "join_proxy",
+    "join_proxy", "grant", "revoke",
 ];
 
 // ── Join by proxy ──────────────────────────────────────────────────────────
@@ -378,6 +378,20 @@ pub fn plan(guild_id: &str, me: &str, action: &str, args: &Value) -> Result<Plan
                ADMIN, ADMIN, Some(who.clone()),
                if grant { format!("Make {who} an admin of {g}") } else { format!("Take admin on {g} away from {who}") })
         }
+        // Any of the 25 bits on the guild, to one player. The chain asks the
+        // granter for Admin AND for the bits being handed over
+        // (`msg_server_permission_grant_on_object.go`: PermissionAdministrationCheck
+        // then PermissionCheck(permissions)); taking them back asks the same.
+        "grant" | "revoke" => {
+            let who = player_arg(args)?;
+            let perms = bits_arg(args, "permissions")?;
+            let grant = action == "grant";
+            mk(action, Side::Guild,
+               if grant { "/structs.structs.MsgPermissionGrantOnObject" } else { "/structs.structs.MsgPermissionRevokeOnObject" },
+               json!({ "objectId": g, "playerId": who, "permissions": perms.to_string() }),
+               ADMIN | perms, ADMIN | perms, Some(who.clone()),
+               if grant { format!("{who} may {} on {g}", bits::describe(perms)) } else { format!("{who} may no longer {} on {g}", bits::describe(perms)) })
+        }
         "entry_rank" => {
             let rank = arg_u64(args, "rank")?;
             if rank == 0 {
@@ -564,6 +578,207 @@ pub fn plan(guild_id: &str, me: &str, action: &str, args: &Value) -> Result<Plan
     Ok(p)
 }
 
+// ── Who may pull which lever ───────────────────────────────────────────────
+
+/// What the chain holds about the signer's standing on a guild.
+#[derive(Clone, Debug, Default)]
+pub struct Standing {
+    pub owner: bool,
+    pub member: bool,
+    /// The `{guild}@{player}` record.
+    pub direct: u64,
+    /// Bits the player's rank gives on the guild.
+    pub ranked: u64,
+    /// The signing key's own bits; `None` when the address record was not read.
+    pub key: Option<u64>,
+    /// `joinInfusionMinimumBypassByRequest` / `…ByInvite`: closed, permissioned or member.
+    pub by_request: String,
+    pub by_invite: String,
+}
+
+/// Pure: whether the chain would let this standing sign `action`, and when
+/// not, the state word a control shows in place of the act. Follows
+/// `guild_cache.go` at f6dc004: PermissionCheck = the key holds the bit AND
+/// the player is owner, holds it directly, or (never for Admin) by rank;
+/// invite and approve switch on the guild's join level first.
+pub fn lever(action: &str, s: &Standing) -> (bool, Option<String>) {
+    use bits::*;
+    let no = |w: String| (false, Some(w));
+    let key_has = |need: u64| s.key.map(|k| k & need == need).unwrap_or(true);
+    let stands = |need: u64| s.owner || s.direct & need == need || (need & ADMIN == 0 && s.ranked & need == need);
+    let check = |need: u64| -> (bool, Option<String>) {
+        if !stands(need) {
+            let missing = match need & !(s.direct | if need & ADMIN == 0 { s.ranked } else { 0 }) { 0 => need, m => m };
+            return (false, Some(format!("needs {}", describe(missing))));
+        }
+        if !key_has(need) {
+            return (false, Some(format!("key lacks {}", describe(need & !s.key.unwrap_or(0)))));
+        }
+        (true, None)
+    };
+    let by_level = |level: &str, closed: &str| -> (bool, Option<String>) {
+        match level {
+            "permissioned" => check(GUILD_MEMBERSHIP),
+            "member" if !(s.owner || s.member) => (false, Some("members only".into())),
+            "member" if !key_has(GUILD_MEMBERSHIP) => (false, Some("key lacks membership".into())),
+            "member" => (true, None),
+            _ => (false, Some(closed.to_string())),
+        }
+    };
+    match action {
+        "invite" | "invite_revoke" => by_level(&s.by_invite, "invites closed"),
+        "approve" | "deny" => by_level(&s.by_request, "requests closed"),
+        "kick" | "join_proxy" => check(GUILD_MEMBERSHIP),
+        "owner" if !s.owner => no("owner only".into()),
+        "owner" => (true, None),
+        "set_rank" | "grant_admin" | "revoke_admin" | "entry_rank" | "rank_sale" | "convert_in_fee" | "convert_out_fee"
+        | "primary_reactor" | "rank_permission" | "rank_permission_revoke" | "grant" | "revoke" => check(ADMIN),
+        "entry_substation" => match check(GUILD_SUBSTATION_UPDATE) {
+            (true, _) if !key_has(SUBSTATION_CONNECTION) => no("key lacks substation connection".into()),
+            other => other,
+        },
+        "join_minimum" | "bypass_request" | "bypass_invite" => check(GUILD_JOIN_CONSTRAINTS_UPDATE),
+        "endpoint" => check(GUILD_ENDPOINT_UPDATE),
+        "name" | "pfp" => check(UPDATE),
+        _ => (true, None),
+    }
+}
+
+/// Every guild-side action with [`lever`]'s answer, for the settings page.
+pub fn levers(s: &Standing) -> Value {
+    let mut out = serde_json::Map::new();
+    for a in ACTIONS {
+        if matches!(*a, "request" | "request_revoke" | "accept_invite" | "decline_invite" | "join") {
+            continue;
+        }
+        let (ok, why) = lever(a, s);
+        out.insert((*a).to_string(), json!({ "ok": ok, "why": why }));
+    }
+    Value::Object(out)
+}
+
+// ── The guild bank's arithmetic ────────────────────────────────────────────
+//
+// `guild_cache.go` BankRedeem and BankConvert at f6dc004, integer for
+// integer: multiply, then floor-divide; the fee is `rate × amount` rounded UP
+// (LegacyDec MulInt then Ceil), so every rounding favours the pool.
+
+pub mod bank {
+    use serde_json::{json, Value};
+
+    const ONE: u128 = 1_000_000_000_000_000_000;
+
+    /// A fee as the LCD writes it ("0.050000000000000000") times 10^18.
+    pub fn rate_e18(s: &str) -> Result<u128, String> {
+        super::legacy_dec_wire(s)?.parse::<u128>().map_err(|_| format!("'{s}' is not a fee"))
+    }
+
+    /// ceil(rate × amount).
+    pub fn fee(rate_e18: u128, amount: u128) -> Result<u128, String> {
+        let p = rate_e18.checked_mul(amount).ok_or("amount is out of range")?;
+        Ok(p / ONE + u128::from(p % ONE != 0))
+    }
+
+    /// Redeem `tokens`: (gross, fee, net) in ualpha.
+    pub fn redeem(tokens: u128, collateral: u128, supply: u128, out_rate_e18: u128) -> Result<(u128, u128, u128), String> {
+        if collateral == 0 || supply == 0 {
+            return Err("this bank has no ratio yet".into());
+        }
+        let gross = tokens.checked_mul(collateral).ok_or("amount is out of range")? / supply;
+        if gross > u128::from(u64::MAX) {
+            return Err("amount is out of range".into());
+        }
+        let f = fee(out_rate_e18, gross)?;
+        Ok((gross, f, gross - f))
+    }
+
+    /// Convert `ualpha` in: (fee, net ualpha, tokens out).
+    pub fn convert(ualpha: u128, collateral: u128, supply: u128, in_rate_e18: u128) -> Result<(u128, u128, u128), String> {
+        if collateral == 0 || supply == 0 {
+            return Err("this bank has no ratio yet".into());
+        }
+        let f = fee(in_rate_e18, ualpha)?;
+        let net = ualpha - f;
+        let tokens = net.checked_mul(supply).ok_or("amount is out of range")? / collateral;
+        Ok((f, net, tokens))
+    }
+
+    fn pool(rows: &[Value], guild: &str) -> Result<(u128, u128), String> {
+        let exact = |v: Option<&Value>| -> Option<u128> {
+            match v? {
+                Value::String(s) => s.trim().parse().ok(),
+                Value::Number(n) => n.as_u64().map(u128::from),
+                _ => None,
+            }
+        };
+        let r = rows.iter().find(|r| r.get("guild_id").and_then(|g| g.as_str()) == Some(guild)).ok_or_else(|| format!("{guild} has no bank"))?;
+        match (exact(r.get("collateral")), exact(r.get("supply"))) {
+            (Some(c), Some(s)) => Ok((c, s)),
+            _ => Err(format!("{guild}'s bank figures were not returned")),
+        }
+    }
+
+    async fn rates(client: &crate::mcp::cosmos_client::CosmosClient, guild: &str) -> Result<(u128, u128, String, String), String> {
+        let g = client.query_entity("guild", guild).await.map_err(|e| format!("guild {guild}: {e}"))?;
+        let s = |k: &str| g.pointer(&format!("/Guild/{k}")).and_then(|v| v.as_str()).filter(|v| !v.is_empty()).unwrap_or("0").to_string();
+        let (i, o) = (s("bankConvertInFee"), s("bankConvertOutFee"));
+        Ok((rate_e18(&i)?, rate_e18(&o)?, i, o))
+    }
+
+    /// What the bank would pay right now, fee and all. `act`: `redeem`
+    /// (tokens of `guild` → Alpha), `convert` (ualpha → tokens of `guild`) or
+    /// `convert_token` (`amount` of `from`'s token → tokens of `guild`).
+    /// Every figure is a base-unit string. The pool is the guild API's
+    /// reading, so the chain's own floor (the minimum the ticket signs) is
+    /// what binds.
+    pub async fn quote(guild: &str, act: &str, amount: u64, from: Option<&str>) -> Result<Value, String> {
+        if !guild.starts_with("0-") || crate::mcp::send_guard::validate_owner_id("guild", guild).is_err() {
+            return Err(format!("'{guild}' is not a guild id"));
+        }
+        if amount == 0 {
+            return Err("an amount is required".into());
+        }
+        let client = crate::mcp::cosmos_client::CosmosClient::new();
+        let raw = client.guild.guild_bank().await?;
+        let rows = raw.as_array().ok_or("Guild bank response is not a list")?;
+        let amount = u128::from(amount);
+        let t = |n: u128| n.to_string();
+        match act {
+            "redeem" => {
+                let (c, s) = pool(rows, guild)?;
+                let (_, out, _, out_text) = rates(&client, guild).await?;
+                let (gross, f, net) = redeem(amount, c, s, out)?;
+                Ok(json!({ "ok": true, "act": act, "guild_id": guild, "amount": t(amount), "collateral": t(c), "supply": t(s),
+                           "fee_rate": out_text, "gross": t(gross), "fee": t(f), "net": t(net) }))
+            }
+            "convert" => {
+                let (c, s) = pool(rows, guild)?;
+                let (inr, _, in_text, _) = rates(&client, guild).await?;
+                let (f, net, tokens) = convert(amount, c, s, inr)?;
+                Ok(json!({ "ok": true, "act": act, "guild_id": guild, "amount": t(amount), "collateral": t(c), "supply": t(s),
+                           "fee_rate": in_text, "fee": t(f), "net_alpha": t(net), "tokens_out": t(tokens) }))
+            }
+            "convert_token" => {
+                let from = from.map(str::trim).filter(|f| f.starts_with("0-")).ok_or("name the guild whose token goes in")?;
+                if from == guild {
+                    return Err("both tokens belong to the same guild".into());
+                }
+                let (fc, fs) = pool(rows, from)?;
+                let (_, out, _, out_text) = rates(&client, from).await?;
+                let (gross, out_fee, bridge) = redeem(amount, fc, fs, out)?;
+                let (c, s) = pool(rows, guild)?;
+                let (inr, _, in_text, _) = rates(&client, guild).await?;
+                let (in_fee, net, tokens) = convert(bridge, c, s, inr)?;
+                Ok(json!({ "ok": true, "act": act, "guild_id": guild, "from_guild_id": from, "amount": t(amount),
+                           "out": { "fee_rate": out_text, "gross": t(gross), "fee": t(out_fee), "net": t(bridge) },
+                           "in": { "fee_rate": in_text, "fee": t(in_fee), "net_alpha": t(net) },
+                           "tokens_out": t(tokens) }))
+            }
+            other => Err(format!("unknown bank act '{other}' (redeem, convert, convert_token)")),
+        }
+    }
+}
+
 // ── Chain reads ─────────────────────────────────────────────────────────────
 
 /// Every row of a list endpoint, following `next_key` (v0.22 pages hold 1000).
@@ -727,6 +942,39 @@ pub async fn overview_as(signer: &Signer, guild_id: Option<String>) -> Result<Va
         None => (None, Vec::new()),
     };
 
+    // The chain stores no name for most guilds: the directory (the guild's
+    // own guild.json) does.
+    let chain_name = g.get("name").and_then(|n| n.as_str()).map(str::trim).filter(|n| !n.is_empty()).map(String::from);
+    let name = chain_name.or_else(|| {
+        crate::mcp::game_stats::guild_directory()
+            .get(&guild_id)
+            .and_then(|row| row.get("name").and_then(|n| n.as_str()).map(str::trim).filter(|n| !n.is_empty()).map(String::from))
+    });
+    let policy = crate::mcp::guild_membership::Policy::from_guild(&g);
+    let standing = Standing {
+        owner: is_owner,
+        member,
+        direct: my_direct,
+        ranked: my_ranked,
+        key: key_bits,
+        by_request: policy.request.clone(),
+        by_invite: policy.invite.clone(),
+    };
+    // Names for the players this answer lists, where the snapshot has them.
+    let names: serde_json::Map<String, Value> = crate::mcp::perception::with_snapshot(|s| {
+        grants
+            .iter()
+            .map(|(w, _)| w.clone())
+            .chain(officers.iter().map(|(_, id)| id.clone()))
+            .chain(std::iter::once(owner.clone()))
+            .filter_map(|id| {
+                let n = s.player_row(&id)?.get("name")?.as_str()?.trim().to_string();
+                (!n.is_empty()).then(|| (id, json!(n)))
+            })
+            .collect()
+    })
+    .unwrap_or_default();
+
     let admins: Vec<Value> = grants
         .iter()
         .map(|(who, b)| json!({ "player_id": who, "bits": b.to_string(), "labels": bits::labels(*b), "admin": b & bits::ADMIN != 0, "owner": *who == owner }))
@@ -743,7 +991,11 @@ pub async fn overview_as(signer: &Signer, guild_id: Option<String>) -> Result<Va
     Ok(json!({
         "ok": true,
         "guild_id": guild_id,
-        "name": g.get("name"),
+        "name": name,
+        "chain_name": g.get("name"),
+        "signed_as": signer.describe(),
+        "levers": levers(&standing),
+        "names": names,
         "owner": owner,
         "endpoint": g.get("endpoint"),
         "pfp": g.get("pfp"),
@@ -1213,6 +1465,68 @@ pub(crate) mod tests {
         let p = plan("0-1", "1-9", "kick", &json!({ "player": "1-2" })).unwrap();
         assert!(standing_gap(&p, &r(false, 0, bits::GUILD_MEMBERSHIP)).is_none());
         assert!(standing_gap(&p, &r(false, 0, 0)).is_some());
+    }
+
+    #[test]
+    fn levers_follow_the_chains_gates() {
+        let base = Standing { member: true, key: Some(crate::mcp::delegation::PERM_ALL), by_request: "permissioned".into(), by_invite: "closed".into(), ..Default::default() };
+        // A plain member: nothing.
+        assert_eq!(lever("kick", &base), (false, Some("needs membership".into())));
+        assert_eq!(lever("invite", &base), (false, Some("invites closed".into())));
+        assert_eq!(lever("approve", &base), (false, Some("needs membership".into())));
+        assert_eq!(lever("name", &base), (false, Some("needs update".into())));
+        assert_eq!(lever("owner", &base), (false, Some("owner only".into())));
+        // Membership by rank admits, kicks; it never gives admin.
+        let ranked = Standing { ranked: bits::GUILD_MEMBERSHIP | bits::ADMIN, ..base.clone() };
+        assert!(lever("approve", &ranked).0 && lever("kick", &ranked).0);
+        assert_eq!(lever("set_rank", &ranked), (false, Some("needs admin".into())));
+        // A direct admin grant runs the admin levers, not the ones on other bits.
+        let admin = Standing { direct: bits::ADMIN, ..base.clone() };
+        for a in ["set_rank", "entry_rank", "rank_sale", "convert_in_fee", "convert_out_fee", "primary_reactor", "grant", "rank_permission"] {
+            assert!(lever(a, &admin).0, "{a}");
+        }
+        assert_eq!(lever("join_minimum", &admin), (false, Some("needs join rules".into())));
+        // The owner holds every bit; the key still has to.
+        let owner = Standing { owner: true, ..base.clone() };
+        assert!(ACTIONS.iter().filter(|a| !matches!(**a, "invite" | "invite_revoke")).all(|a| lever(a, &owner).0));
+        let scoped = Standing { owner: true, key: Some(bits::PLAY), ..base.clone() };
+        assert_eq!(lever("name", &scoped), (false, Some("key lacks update".into())));
+        // Join level member: any member with the key bit, no grant asked.
+        let open = Standing { by_invite: "member".into(), by_request: "member".into(), ..base.clone() };
+        assert!(lever("invite", &open).0 && lever("approve", &open).0);
+        assert_eq!(lever("invite", &Standing { member: false, ..open.clone() }), (false, Some("members only".into())));
+        assert!(!lever("kick", &open).0, "kick always asks for the grant");
+        let l = levers(&owner);
+        assert_eq!(l["name"]["ok"], true);
+        assert!(l.get("join").is_none(), "the player's own side is not a lever");
+    }
+
+    #[test]
+    fn grant_and_revoke_ask_for_admin_and_the_bits() {
+        let p = plan("0-1", "1-9", "grant", &json!({ "player": "1-42", "permissions": "membership,token_mint" })).unwrap();
+        assert_eq!(p.type_url, "/structs.structs.MsgPermissionGrantOnObject");
+        assert_eq!(p.payload, json!({ "objectId": "0-1", "playerId": "1-42", "permissions": (bits::GUILD_MEMBERSHIP | bits::GUILD_TOKEN_MINT).to_string() }));
+        assert_eq!(p.key_bits, bits::ADMIN | bits::GUILD_MEMBERSHIP | bits::GUILD_TOKEN_MINT);
+        let p = plan("0-1", "1-9", "revoke", &json!({ "player": "1-42", "permissions": 512 })).unwrap();
+        assert_eq!(p.type_url, "/structs.structs.MsgPermissionRevokeOnObject");
+        assert!(plan("0-1", "1-9", "grant", &json!({ "player": "1-42" })).is_err());
+    }
+
+    #[test]
+    fn the_bank_rounds_as_the_chain_does() {
+        use bank::*;
+        // Orbital Hydro, 2026-12-11: 20,990,008 ualpha behind 1,111,001,633,249 tokens, no fee.
+        assert_eq!(redeem(1_000_000_000, 20_990_008, 1_111_001_633_249, 0).unwrap(), (18_892, 0, 18_892));
+        // A 5% out-fee: ceil(0.05 × 18,892) = 945.
+        let five = rate_e18("0.050000000000000000").unwrap();
+        assert_eq!(redeem(1_000_000_000, 20_990_008, 1_111_001_633_249, five).unwrap(), (18_892, 945, 17_947));
+        // The fee rounds up even on one unit.
+        assert_eq!(fee(five, 1).unwrap(), 1);
+        assert_eq!(fee(five, 0).unwrap(), 0);
+        // Convert in: fee off the Alpha first, then floor(net × supply / collateral).
+        assert_eq!(convert(1_000_000, 20_990_008, 1_111_001_633_249, five).unwrap(), (50_000, 950_000, 50_283_523_073));
+        assert!(redeem(1, 0, 5, 0).is_err() && convert(1, 5, 0, 0).is_err(), "no ratio");
+        assert!(redeem(u64::MAX as u128, u128::MAX, 1, 0).is_err(), "overflow is refused, never wrapped");
     }
 
     #[test]

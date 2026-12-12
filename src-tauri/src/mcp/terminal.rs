@@ -68,6 +68,12 @@ async fn market_records(kind: &str, field: &str) -> Result<Vec<Value>, String> {
     client.lcd_rows(&format!("/structs/{kind}"), field).await
 }
 
+/// A coin's display name from the denom registry (`Alpha`, `bleep`); `None`
+/// for a denom the registry does not know.
+fn coin_name(denom: &str) -> Option<String> {
+    crate::guild_config::denom_registry().get(denom).map(|i| i.display_name.clone()).filter(|n| !n.trim().is_empty())
+}
+
 /// Every provider on the chain as the provider card draws it, cached for a
 /// minute. Read from the LCD's provider store in pages, through the same
 /// `provider_card` Comms uses for a provider it names, so the market board
@@ -122,6 +128,11 @@ pub async fn terminal_market() -> Result<Value, String> {
             pr.insert("rate_ualpha_per_mw_block".into(), json!(q.map(|x| x.0)));
             pr.insert("alpha_per_kw_day".into(), json!(q.map(|x| x.1)));
             pr.insert("fx_source".into(), json!(if denom == "ualpha" { "alpha" } else if q.is_some() { "guild bank" } else { "unpriced" }));
+            // The rate is base units per mW per block, which is WHOLE coins per
+            // KW per block: name that coin (`bleep`, not its micro-unit `eep`).
+            if let Some(name) = coin_name(&denom) {
+                pr.insert("denom_display".into(), json!(name));
+            }
         }
     }
     let priced = |v: &Value| v.get("provider").and_then(|p| p.get("alpha_per_kw_day")).and_then(|x| x.as_f64());
@@ -930,14 +941,16 @@ pub async fn terminal_found_guild(
 // The signers re-run the preview server-side before signing.
 
 /// A guild's settings, grants, pending invites/requests and your standing.
+/// `signer` names a founder this app holds (its label or player id); absent,
+/// the primary. The same three commands then read and sign as that founder.
 #[tauri::command]
-pub async fn terminal_guild_admin_overview(guild_id: Option<String>) -> Result<Value, String> {
-    crate::mcp::guild_admin::overview(guild_id).await
+pub async fn terminal_guild_admin_overview(guild_id: Option<String>, signer: Option<String>) -> Result<Value, String> {
+    crate::mcp::guild_admin::overview_as(&crate::mcp::founders::resolve(signer.as_deref())?, guild_id).await
 }
 
 #[tauri::command]
-pub async fn terminal_guild_admin_preview(guild_id: Option<String>, action: String, args: Value) -> Result<Value, String> {
-    crate::mcp::guild_admin::preview(guild_id, &action, &args).await
+pub async fn terminal_guild_admin_preview(guild_id: Option<String>, action: String, args: Value, signer: Option<String>) -> Result<Value, String> {
+    crate::mcp::guild_admin::preview_as(&crate::mcp::founders::resolve(signer.as_deref())?, guild_id, &action, &args).await
 }
 
 #[tauri::command]
@@ -947,9 +960,84 @@ pub async fn terminal_guild_admin(
     guild_id: Option<String>,
     action: String,
     args: Value,
+    signer: Option<String>,
 ) -> Result<Value, String> {
     crate::mcp::tools::board_pages::require_trusted(&window)?;
-    crate::mcp::guild_admin::execute(&app, guild_id, &action, &args).await
+    crate::mcp::guild_admin::execute_as(&app, &crate::mcp::founders::resolve(signer.as_deref())?, guild_id, &action, &args).await
+}
+
+/// What the guild bank would pay for `amount` right now: gross, fee and net
+/// (`act`: redeem, convert, convert_token; `from_guild_id` for the last).
+#[tauri::command]
+pub async fn terminal_guild_bank_quote(guild_id: String, act: String, amount: u64, from_guild_id: Option<String>) -> Result<Value, String> {
+    crate::mcp::guild_admin::bank::quote(guild_id.trim(), &act, amount, from_guild_id.as_deref()).await
+}
+
+/// Pure: the Convert message `res` signs: (HD index, type url, payload).
+/// With `from_denom` it is the token-to-token message, `amount` in that token.
+pub fn convert_plan(res: &crate::mcp::signer::Resolution, guild_id: &str, amount: u64, min_amount_token: u64, from_denom: Option<&str>) -> Result<(u32, &'static str, Value), String> {
+    let s = res.signer().ok_or_else(|| format!("Convert not sent · {}", res.needs_words().unwrap_or_default()))?;
+    if s.held.address.is_empty() {
+        return Err("Convert not sent · the signer's address is not known yet".into());
+    }
+    Ok(match from_denom {
+        Some(denom) => (
+            s.index(),
+            "/structs.structs.MsgGuildBankConvertToken",
+            json!({ "creator": s.held.address, "guildId": guild_id, "amountToken": { "denom": denom, "amount": amount.to_string() }, "minAmountToken": min_amount_token.to_string() }),
+        ),
+        None => (
+            s.index(),
+            "/structs.structs.MsgGuildBankConvert",
+            json!({ "creator": s.held.address, "guildId": guild_id, "amountAlpha": amount.to_string(), "minAmountToken": min_amount_token.to_string() }),
+        ),
+    })
+}
+
+/// Buy `guild_id`'s token at the bank: with Alpha (`amount` in ualpha), or
+/// with another guild's token (`from_denom`, `amount` in that token). The
+/// chain refuses a zero `min_amount_token`: it is the floor on what comes out.
+/// `player` is the holder (a held identity); default the primary.
+#[tauri::command]
+pub async fn terminal_guild_bank_convert(
+    app: tauri::AppHandle,
+    guild_id: String,
+    amount: u64,
+    min_amount_token: u64,
+    from_denom: Option<String>,
+    player: Option<String>,
+) -> Result<Value, String> {
+    let guild = guild_id.trim().to_string();
+    if !guild.starts_with("0-") {
+        return Err(format!("{guild} is not a guild id"));
+    }
+    if amount == 0 {
+        return Err("an amount is required".into());
+    }
+    if min_amount_token == 0 {
+        return Err("a minimum of tokens out is required".into());
+    }
+    let from = from_denom.map(|d| d.trim().to_string()).filter(|d| !d.is_empty());
+    if let Some(d) = &from {
+        if !d.starts_with("uguild.0-") {
+            return Err(format!("{d} is not a guild token"));
+        }
+        if d.trim_start_matches("uguild.") == guild {
+            return Err("both tokens belong to the same guild".into());
+        }
+    }
+    let holder = player
+        .map(|p| p.trim().to_string())
+        .filter(|p| !p.is_empty() && p != "primary")
+        .or_else(|| crate::game_state::GAME_STATE.read().ok().and_then(|gs| gs.player_id.clone()))
+        .ok_or("not signed in to the game")?;
+    // The chain's only gate is the holder's own token-transfer right, as for redeem.
+    let res = crate::mcp::signer::signer_for("redeem", &holder).await?;
+    let (index, type_url, payload) = convert_plan(&res, &guild, amount, min_amount_token, from.as_deref())?;
+    let tx = crate::mcp::tx_retry::sign_with_retry(&app, index, type_url, payload, "terminal guild bank convert").await?;
+    Ok(json!({ "ok": true, "guild_id": guild, "amount": amount, "min_amount_token": min_amount_token, "from_denom": from,
+               "signs_as": res.json(),
+               "tx": tx.get("transactionHash").and_then(|h| h.as_str()).unwrap_or("(pending)") }))
 }
 
 // ── Founding a guild: the staged plan (mcp/guild_founding.rs) ──────────────
@@ -1615,7 +1703,7 @@ fn first_planet_available(player: &str, entity: &Value) -> Result<(), String> {
     match record.get("planetId") {
         None => Ok(()), // Protobuf omits default strings.
         Some(Value::String(id)) if id.is_empty() => Ok(()),
-        Some(Value::String(id)) => Err(format!("This Replicant already has planet {id}.")),
+        Some(Value::String(id)) => Err(format!("This player already has planet {id}.")),
         _ => Err("Planet status unavailable.".into()),
     }
 }
@@ -1625,6 +1713,26 @@ pub(crate) async fn terminal_player_explore_impl(
     player: String,
 ) -> Result<String, String> {
     use crate::mcp::virtual_players::{VPlayerRole, REGISTRY};
+    /* The active account's own player explores through its own signer (the same act the game signs); the
+     * same check stands first: a player that already has a planet is refused before anything is signed. */
+    let active = || crate::game_state::GAME_STATE.read().ok()
+        .and_then(|g| g.player_id.clone()).filter(|id| !id.is_empty());
+    if active().as_deref() == Some(player.as_str()) {
+        let entity = crate::mcp::cosmos_client::CosmosClient::new().query_entity("player", &player).await?;
+        first_planet_available(&player, &entity)?;
+        if active().as_deref() != Some(player.as_str()) {
+            return Err("Active account changed. Open the player again.".into());
+        }
+        let args = json!({ "action_type": "planet_explore", "player_id": player });
+        let resp = crate::mcp::tx_retry::submit_once(app, "planet_explore", args, "console:planet_explore").await?;
+        if !resp.success {
+            return Err(resp.error.unwrap_or_else(|| "Explore refused.".to_string()));
+        }
+        return Ok(match resp.tx_hash.filter(|h| !h.is_empty()) {
+            Some(hash) => format!("Explore submitted for {player} · tx {hash}"),
+            None => format!("Explore submitted for {player}"),
+        });
+    }
     let signer = || -> Result<(String, u32), String> {
         let owner = crate::game_state::GAME_STATE.read().ok()
             .and_then(|g| g.player_id.clone()).filter(|id| !id.is_empty())
@@ -2213,5 +2321,12 @@ mod tests {
             "structs1abc",
         );
         assert!(redeem.is_ok(), "{redeem:?}");
+        // Buying in: the two convert messages, with the fields the chain names.
+        for (url, payload) in [
+            ("/structs.structs.MsgGuildBankConvert", json!({ "creator": "structs1abc", "guildId": "0-1", "amountAlpha": "1000000", "minAmountToken": "1" })),
+            ("/structs.structs.MsgGuildBankConvertToken", json!({ "creator": "structs1abc", "guildId": "0-1", "amountToken": { "denom": "uguild.0-5", "amount": "5" }, "minAmountToken": "1" })),
+        ] {
+            crate::mcp::guild_admin::tests::assert_encodes(url, &payload);
+        }
     }
 }

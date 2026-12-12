@@ -1202,13 +1202,13 @@ async fn scan(
                 Some((gate_name, n)) => run.blocked(format!(
                     "{scanned} scored, none dispatchable — {n} stopped at '{gate_name}'{}",
                     if passed_gates_but_low_score > 0 {
-                        format!(", {passed_gates_but_low_score} passed the gates but scored under min_score {}", cfg.min_score)
+                        format!(", {passed_gates_but_low_score} passed the gates but scored under the minimum score {}", cfg.min_score)
                     } else {
                         String::new()
                     }
                 )),
                 None => run.blocked(format!(
-                    "{scanned} scored and all passed the gates, but none reached min_score {}",
+                    "{scanned} scored and all passed the gates, but none reached the minimum score {}",
                     cfg.min_score
                 )),
             }

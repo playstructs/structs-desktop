@@ -5,13 +5,36 @@ const extra = ['frontend/console/dossier.js', 'frontend/console/needs.js'];
 const start = (fix, fixtures = ['shared']) => boot({ hash: '#sim', rooms: ['sim'], fixtures, extra, fix });
 const floats = w => [...w.document.querySelectorAll('.sx-float')];
 const txt = n => (n ? n.textContent.replace(/\s+/g, ' ').trim() : '');
-const press = async (w, root, label) => { const a = [...root.querySelectorAll('a')].find(x => x.textContent.trim() === label); if (!a) throw Error('no action ' + label + ' in: ' + txt(root)); a.click(); await settle(w, 60); };
+// An act by its words, or a need by the verb its row carries (the whole row is the link).
+const press = async (w, root, label) => { const a = [...root.querySelectorAll('a')].find(x => x.textContent.trim() === label) || [...root.querySelectorAll('a.sx-row')].find(x => x.dataset.verb === label); if (!a) throw Error('no action ' + label + ' in: ' + txt(root)); a.click(); await settle(w, 60); };
 const openIt = async w => { w.document.getElementById('sx-alerts').click(); await settle(w, 100); return floats(w)[0]; };
 
 let w = await start();
 check('the triangle counts the real rows', w.document.getElementById('sx-alerts').textContent.trim() === '3');
 let p = await openIt(w), t = txt(p);
-check('each need: a title, one line of detail, one act', /NEEDS YOU · 3/.test(t) && /RAID ON US · 2-223KESTREL AT 2-223 · SHIELD 40MAP/.test(t) && /SUBSTATION · 4-7SHARE 1\.5KW · MIRA \+ 2 REPLICANTS DARKFEED/.test(t) && /MIRA · 1-55ASKS TO JOIN ORBITAL HYDROREVIEW/.test(t), t);
+check('each need: a title, one line of detail, one act', /NEEDS YOU · 3/.test(t) && /RAID ON US · 2-223KESTREL AT 2-223 · SHIELD 40URGENTMAP2 MIN/.test(t) && /SUBSTATION · 4-7MIRA \+ 2 REPLICANTS HAVE NO POWER · STATION 4-7 · SHARE 1\.5KWFEED/.test(t) && /MIRA · 1-55ASKS TO JOIN ORBITAL HYDROREVIEW/.test(t), t);
+{
+  const rows = [...p.querySelectorAll('a.sx-row')], raid = rows[0], dark = rows[1];
+  check('the row itself is the link: one control, named in full', rows.length === 4 && raid.getAttribute('role') === 'button' && !raid.querySelector('a') && /^Urgent, Raid on us · 2-223, Kestrel at 2-223 · shield 40, waiting 2 MIN, MAP$/.test(raid.getAttribute('aria-label')), raid.getAttribute('aria-label'));
+  check('severity is marked: urgent rows are set off from the rest', raid.classList.contains('sx-bad') && /URGENT/.test(raid.textContent) && dark.classList.contains('sx-warn') && !/URGENT/.test(dark.textContent));
+  check('a row with no start time shows no age', !/MIN|\d S\b/.test(dark.textContent), dark.textContent);
+  const one = { key: 'dark:4-1', kind: 'dark', room: 'industry', subject: { kind: 'substation', id: '4-1' }, title: 'Substation · 4-1', reason: 'share 7.38KW · 1-4384 dark', plan: { label: 'Feed 4-1', act: 'feed', args: { substation_id: '4-1' }, key: 'open' } };
+  const w1 = await start({ mcp_needs_you: { count: 1, rows: [one], status: [] } }), p1 = await openIt(w1);
+  check('a dark station says who has no power, and where', /1-4384 HAS NO POWER · STATION 4-1 · SHARE 7\.38KW/.test(txt(p1)), txt(p1));
+  const d = floats(w1)[0];
+  check('the panel is a named dialog and takes the focus', d.getAttribute('role') === 'dialog' && d.getAttribute('aria-label') === 'Needs you' && d.contains(w1.document.activeElement), String(w1.document.activeElement && w1.document.activeElement.tagName));
+  check('…and it is announced', w1.document.getElementById('sx-live').getAttribute('aria-live') === 'polite' && /\S/.test(w1.document.getElementById('sx-live').textContent), w1.document.getElementById('sx-live').textContent);
+  const hold = [...p.querySelectorAll('a')].find(a => a.textContent.trim() === 'HOLD ALL ORDERS'), all = [...p.querySelectorAll('a')].find(a => a.textContent.trim() === 'ALL EVENTS');
+  check('HOLD ALL ORDERS stands apart from ALL EVENTS', !!hold && !!all && hold.parentElement !== all.parentElement && hold.parentElement.classList.contains('sx-set-apart') && hold.classList.contains('sui-screen-btn') && /3 ORDERS ACTING/.test(hold.parentElement.textContent), hold && hold.parentElement.textContent);
+}
+{
+  /* People rows + M-22: a need that names a person ends with that person's doors, and hides the name on request. */
+  const rows = [...p.querySelectorAll('a.sx-row')], join = rows.find(r => /MIRA/.test(r.textContent)), doors = join.parentElement.querySelector('.sx-doors');
+  check('people rows: a need naming a player ends with their message door, outside the row link', !!doors && !join.contains(doors) && doors.querySelector('a.door').getAttribute('aria-label') === 'Message Mira' && !doors.querySelector('.sx-planet-door'), doors && doors.textContent);
+  const wh = await start(); wh.Shell.hideNames = () => true;
+  const ph = await openIt(wh), th = txt(ph);
+  check('M-22: with names hidden the need shows the id, not the name', /1-55ASKS TO JOIN ORBITAL HYDROREVIEW/.test(th) && !/MIRA · 1-55/.test(th) && ph.querySelector('.sx-doors a.door').getAttribute('aria-label') === 'Message 1-55', th);
+}
 check('a status line is listed under the needs, not counted', /POWER92% USED · 1\.5KW FREEPOWER/.test(t), t);
 check('running: orders, proofs, raids', /ORDERS2 · 2 HELD · 1 BLOCKED/.test(t) && /PROOFS6 · 545 WAITING/.test(t) && /RAIDS1 OUT · 1 ON US/.test(t), t);
 check('just now: the three newest lines, as sentences', /· Guild rally answered for Ashfall · 14 in/.test(p.textContent) && /· Raid raid proof at 64%/.test(p.textContent) && /· You raised the Harvest limit/.test(p.textContent) && !/mined 2-223/.test(p.textContent), p.textContent);

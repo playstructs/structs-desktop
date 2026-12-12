@@ -290,9 +290,13 @@ const chat = ['chat.js', 'chat-refs.js', 'chat-complete.js', 'chat-reactions.js'
     /open_console_workspace\(app, format!\("energy\/vault\/to\/\{player_id\}"\)\)/.test(open.slice(0, 1600)));
   check('…a route Rust accepts for a player id only',
     /\["vault", "to", player\] => id\(player, "1"\)/.test(cw));
+  // (2026-12: Send moved from Energy's Vault to Assets. Energy forwards the old route for a player id only,
+  //  and Assets ▸ Send takes the recipient from its route as an id and nothing else.)
+  const assets = readFileSync(root + '/frontend/console/room-assets.js', 'utf8');
   check('…which the vault reads as the recipient, by id alone',
-    /let to = ctx\.rest\[0\] === 'to' && isId\(ctx\.rest\[1\], 1\) \? ctx\.rest\[1\] : ''/.test(energy));
-  check('…and nothing parks a transfer for another window to claim', !/pending_transfer|takePending/.test(mod + energy));
+    /if \(a === 'vault'\) return b === 'to' && isId\(c, 1\) \? 'send\/to\/' \+ c :/.test(energy) &&
+    /to: isId\(arg\('to'\), 1\) \|\| isId\(arg\('to'\), 0\) \? arg\('to'\) : null/.test(assets));
+  check('…and nothing parks a transfer for another window to claim', !/pending_transfer|takePending/.test(mod + energy + assets));
 
   // 5. And it does not invoke the executing command at all. Comments are
   //    stripped first: this file NAMES that command in prose explaining why it

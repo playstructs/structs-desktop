@@ -96,9 +96,16 @@
       if (a.fleetId) return { snapshot: null, reason: 'fleet is not at a planet right now' };
       if (a.planetId === '2-9999') return { generation: 1, snapshot: { planet_id: '2-9999', planet_observed: false, warning: 'planet unavailable: object not found' }, catalog: [] };
       return { generation: 4, catalog: [], snapshot: { planet_id: a.planetId, planet_observed: true, local_owners: {}, owner: '1-88', planetary_shield: 80, block_start_raid: 2612000, raid_status: 'ongoing', raiding_fleet: '9-194',
-        fleets: ['9-194'], slots: { space: 4, air: 4, land: 4, water: 4 }, structs: [{ id: '5-3185', destroyed: false }, { id: '5-3186', destroyed: false }, { id: '5-3187', destroyed: true }], stored_ore: 4096,
+        fleets: ['9-194'], slots: { space: 4, air: 4, land: 4, water: 4 }, structs: [{ id: '5-3185', category: 'planet', destroyed: false }, { id: '5-3186', category: 'planet', destroyed: false }, { id: '5-3187', category: 'planet', destroyed: true },
+          { id: '5-9001', category: 'fleet', owner: '1-194', destroyed: false }, { id: '5-9002', category: 'fleet', owner: '1-194', destroyed: false }, { id: '5-9003', category: 'fleet', owner: '1-194', destroyed: false }], stored_ore: 4096,
         owner_name: 'Kestrel', owner_pfp: PFP, owner_overloaded: false, owner_defenses_secure: false, raider_id: '1-194', raider_name: 'You', height: 2612440, fetched_at_ms: NOW, warning: null } };
     },
+    /* A planet's activity, as raid_view.rs words it: two raids ended here, between routine rows. */
+    mcp_raid_log: a => (a.planetId === '2-9999' ? (() => { throw new Error('log unavailable'); })() : { planet_id: a.planetId, partial: false, players: { '1-194': { name: 'You', pfp: PFP, tag: 'OH' }, '1-1204': { name: 'Sable', pfp: null, tag: 'TW' } }, rows: [
+      { actor: '1-88', target: null, block: null, category: 'struct_block_build_start', date: '2026-12-09', time: '21:58:43', kind: 'economy', detail: '5-3186 build started' },
+      { actor: '1-1204', target: null, block: null, category: 'raid_status', date: '2026-12-08', time: '14:45:02', kind: 'combat', detail: 'raid raidSuccessful by fleet 9-1204 — seized 173 ore' },
+      { actor: '1-194', target: null, block: null, category: 'raid_status', date: '2026-12-02', time: '09:10:00', kind: 'combat', detail: 'raid attackerDefeated by fleet 9-194' },
+    ] }),
     terminal_guild_admin_overview: a => {
       const id = a.guildId || '0-1';
       if (!cards[id]) throw new Error(id + ' is not a guild id');
@@ -107,6 +114,7 @@
     mcp_diplomacy: a => ({ window: a.window || '14d', now_ms: NOW, lists: lists(), guilds: [{ guild_id: a.guild, totals: { raids_by: { landed: 4, defeated: 1, left: 0, voided: 0, total: 5 }, raids_on: { landed: 3, repelled: 6, left: 0, voided: 0, total: 9 }, ore_taken_g: 1912, ore_lost_g: 212, hulls_killed: 9, hulls_lost: 4 }, marks: [] }] }),
     mcp_object_records: a => ({ source: 'Configured chain LCD', records: (a.ids || []).map(id => id === '11-3'
       ? { id, path: '/structs/agreement/11-3', record: { Agreement: { id: '11-3', providerId: '10-3', owner: '1-194', capacity: '500000', endBlock: '2613040' } }, height: 2612440, server_time: null }
+      : id === '4-9' ? { id, path: '/structs/substation/4-9', record: { Substation: { id: '4-9', owner: '1-88' }, gridAttributes: { connectionCapacity: '2740615', capacity: '9000000' } }, height: 2612440, server_time: null }
       : id === '3-12' ? { id, path: '/structs/reactor/3-12', record: { Reactor: { id: '3-12', owner: '1-5', guildId: '0-1' }, gridAttributes: { power: '40000000000' } }, height: 2612440, server_time: null }
         : { id, path: '/structs/x/' + id, error: 'API returned 500: object not found', absent: true }) }),
     sim_address_open: () => null,

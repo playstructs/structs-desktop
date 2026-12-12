@@ -184,6 +184,8 @@ pub struct Inputs {
     // Relay 1: the node we transact through
     pub node_lag: Option<u64>,
     pub node_stalled: bool,
+    /// The node's head could not be read several times in a row.
+    pub node_unanswered: bool,
     // Relay 2: the guild server
     pub reads_on_node: bool,
     pub relay2_failover_recent: bool,
@@ -271,12 +273,19 @@ pub fn parts_of(i: &Inputs) -> Vec<Part> {
     };
     out.push(Part::new("clock", "Clock", "relays", clock_state, clock).at(Some(i.now_ms)));
 
-    // Relay 1: every write goes to this node; nothing carries it when it
-    // falls behind, so behind is Stopped.
+    // Relay 1: every write goes to this node and nothing carries it. The
+    // lag itself is judged here, not only the flag the minute poll settles:
+    // past `LAG_BLOCKS` writes land late (Degraded), past `STALL_BLOCKS`
+    // they do not land (Stopped). A node that stopped answering its head
+    // is Degraded: there is no lag to read and no proof writes fail.
+    use crate::mcp::chain_health::{LAG_BLOCKS, STALL_BLOCKS};
+    let behind = |l: u64| plural(l, "block behind", "blocks behind");
     let r1 = match i.node_lag {
-        Some(l) if i.node_stalled => Part::new("relay1", "Relay 1", "relays", Stopped, vec!["stalled".into(), plural(l, "block behind", "blocks behind")]),
-        Some(l) => Part::new("relay1", "Relay 1", "relays", Ok, vec![plural(l, "block behind", "blocks behind")]),
+        Some(l) if i.node_stalled || l > STALL_BLOCKS => Part::new("relay1", "Relay 1", "relays", Stopped, vec!["stalled".into(), behind(l)]),
+        Some(l) if l > LAG_BLOCKS => Part::new("relay1", "Relay 1", "relays", Degraded, vec!["behind".into(), behind(l)]),
+        Some(l) => Part::new("relay1", "Relay 1", "relays", Ok, vec![behind(l)]),
         None if i.node_stalled => Part::new("relay1", "Relay 1", "relays", Stopped, vec!["stalled".into()]),
+        None if i.node_unanswered && i.past_grace => Part::new("relay1", "Relay 1", "relays", Degraded, vec!["not answering".into()]),
         None => Part::new("relay1", "Relay 1", "relays", Ok, vec!["no head read".into()]),
     };
     out.push(r1);
@@ -358,7 +367,9 @@ pub fn parts_of(i: &Inputs) -> Vec<Part> {
     out.push(work);
 
     if let Some((in_sync, pherals)) = i.cluster {
-        let words = if in_sync { vec!["in sync".into(), plural(pherals as u64, "pheral", "pherals")] } else { vec!["me".into()] };
+        // The Work room's words for the same state: IN SYNC with N in the
+        // Cluster, or ALONE. ("Pheral" is this code's word, never a screen's.)
+        let words = if in_sync { vec!["in sync".into(), format!("{} in the cluster", crate::mcp::ticket::fmt_block(pherals as u64))] } else { vec!["alone".into()] };
         out.push(Part::new("cluster", "Cluster", "work", Ok, words));
     }
 
@@ -512,6 +523,7 @@ fn read_inputs() -> Inputs {
         sync_age_ms: w.sync_age_ms,
         node_lag: chain["lag"].as_u64(),
         node_stalled: chain["stalled"].as_bool().unwrap_or(false),
+        node_unanswered: chain["unanswered"].as_bool().unwrap_or(false),
         reads_on_node: verify["source"].as_str() == Some("lcd"),
         relay2_failover_recent,
         guild_login_failing: login_failing,
@@ -574,9 +586,12 @@ pub fn health_json() -> Value {
     h
 }
 
-/// Re-read what only an await can read: the game window's queue (every
-/// 15 s) and the update check (every 30 min, in the background).
+/// Re-read what only an await can read: the node's head (once a minute, in
+/// the background: Relay 1's lag and verdict are this loop's to keep, not a
+/// work pass's), the game window's queue (every 15 s) and the update check
+/// (every 30 min, in the background).
 async fn refresh(app: &tauri::AppHandle) {
+    crate::mcp::chain_health::poll_in_background(app);
     let now = now_millis();
     let stale = now - lock(&WEBVIEW_QUEUED).1 > QUEUE_EVERY_MS;
     if stale {
@@ -787,6 +802,27 @@ mod tests {
         i.node_stalled = true;
         let p = judge(&i, "relay1");
         assert_eq!((p.state, p.words.clone()), (Verdict::Stopped, vec!["stalled".to_string(), "448 blocks behind".into()]));
+        // Behind, but under the stall line: writes land late. The lag alone
+        // says so; no flag has to have been settled by anything.
+        let mut i = base();
+        i.node_lag = Some(21);
+        let p = judge(&i, "relay1");
+        assert_eq!((p.state, p.words.clone()), (Verdict::Degraded, vec!["behind".to_string(), "21 blocks behind".into()]));
+        i.node_lag = Some(20);
+        assert_eq!(judge(&i, "relay1").state, Verdict::Ok);
+        // Past the stall line with the flag not yet settled: still Stopped.
+        i.node_lag = Some(236);
+        i.node_stalled = false;
+        let p = judge(&i, "relay1");
+        assert_eq!((p.state, p.words.clone()), (Verdict::Stopped, vec!["stalled".to_string(), "236 blocks behind".into()]));
+        // The node does not answer its head: Degraded once launch is behind us.
+        let mut i = base();
+        i.node_lag = None;
+        i.node_unanswered = true;
+        assert_eq!(judge(&i, "relay1").words, vec!["not answering"]);
+        assert_eq!(judge(&i, "relay1").state, Verdict::Degraded);
+        i.past_grace = false;
+        assert_eq!(judge(&i, "relay1").state, Verdict::Ok);
         // A stalled sync tick starves every loop — but only once it has ever run.
         let mut i = base();
         i.sync_stalled = true;
@@ -818,12 +854,44 @@ mod tests {
         assert_eq!(judge(&i, "signer").state, Verdict::Degraded);
         assert_eq!(judge(&base(), "signer").words, vec!["3 queued"]);
         // Words Y1 draws.
-        assert_eq!(judge(&base(), "cluster").words, vec!["in sync", "14 pherals"]);
+        assert_eq!(judge(&base(), "cluster").words, vec!["in sync", "14 in the cluster"]);
+        let mut i = base();
+        i.cluster = Some((false, 14));
+        assert_eq!(judge(&i, "cluster").words, vec!["alone"]);
+        assert!(!parts_of(&base()).iter().any(|p| p.words.iter().any(|w| w.contains("pheral"))), "an internal word never reaches a screen");
         assert_eq!(judge(&base(), "comms").words, vec!["connected"]);
         assert_eq!(judge(&base(), "link").words, vec!["answered 1 s ago"]);
         assert_eq!(judge(&base(), "relay1").words, vec!["0 blocks behind"]);
         assert_eq!(judge(&base(), "build").words, vec!["current"]);
         assert_eq!(judge(&base(), "agent").at_ms, Some(999_000_000.0));
+    }
+
+    /// 2026-12-11: "12 OF 12 OK" beside "Relay 1 · 183 blocks behind". A
+    /// lagging node is never counted among the OK parts, the verdict names
+    /// it, and the row's figure is the one `mcp_health` carries.
+    #[test]
+    fn a_node_hundreds_of_blocks_behind_is_never_twelve_of_twelve() {
+        let mut i = canon();
+        i.relay2_failover_recent = false;
+        i.node_lag = Some(183);
+        let s = verdict_of(parts_of(&i), 0.0);
+        assert_eq!(s.verdict, Verdict::Stopped);
+        assert_eq!(s.ok_of, "11 of 12 OK");
+        assert_eq!(s.line, "System stopped \u{b7} relay 1");
+        i.node_lag = Some(45);
+        let s = verdict_of(parts_of(&i), 0.0);
+        assert_eq!(s.verdict, Verdict::Degraded);
+        assert_eq!(s.line, "System degraded \u{b7} relay 1");
+        assert_eq!(s.ok_of, "11 of 12 OK");
+    }
+
+    /// The node is read on the status loop's own tick, not only by a work
+    /// pass that may not run for minutes.
+    #[test]
+    fn the_status_loop_reads_the_node_itself() {
+        let src = include_str!("status.rs");
+        let refresh = src.split("async fn refresh").nth(1).unwrap_or("");
+        assert!(refresh.split("\n}\n").next().unwrap_or("").contains("chain_health::poll_in_background"));
     }
 
     #[test]

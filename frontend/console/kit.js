@@ -30,6 +30,8 @@
   const L = (text, t) => el('span', 'sui-text-label' + tone(t), text);
   const T = (text, t) => el('span', 'sui-text-tiny sx-body-text' + tone(t), text);
   const D = (text, t) => el('span', 'sui-text-display' + tone(t), text);
+  /* A sentence to read (a reason, a refusal in full, a message): SUI's reading face, in its own case, wrapping. */
+  const P = (text, t) => el('span', 'sui-text-tiny sx-body-text sx-read' + tone(t), text);
   /* A value with its unit: U('9.2', 'KW'). Returns a fragment-like span. */
   function U(value, unit) {
     const s = el('span', null, value);
@@ -63,10 +65,14 @@
     if (typeof act === 'string') a.href = act;
     else {
       a.href = '#';
+      /* An anchor that acts (it goes nowhere) is a button to a keyboard and a screen reader. */
+      if (!a.hasAttribute('role')) a.setAttribute('role', 'button');
       a.addEventListener('click', e => { e.preventDefault(); if (!a.hasAttribute('aria-disabled') && act) act(e); });
     }
     return a;
   }
+  /* An accessible name for a control whose face is an icon, a figure or a short verb: name(K.link('FEED', act), 'Feed station 4-1'). */
+  function name(node, label) { if (node && label) node.setAttribute('aria-label', String(label)); return node; }
   function disable(a, on) {
     if (on) { a.setAttribute('aria-disabled', 'true'); a.classList.add('sui-mod-disabled'); }
     else { a.removeAttribute('aria-disabled'); a.classList.remove('sui-mod-disabled'); }
@@ -101,7 +107,7 @@
   }
   function back(text, act) {
     const a = wire(el('a', 'sui-nav-btn'), act);
-    a.style.paddingLeft = '0';
+    a.style.paddingInlineStart = '0';
     a.append(ic('chevron-left'), document.createTextNode(text));
     return a;
   }
@@ -109,6 +115,10 @@
   /* Arrangement. */
   const row = (...kids) => add(el('div', 'ln'), kids);
   const tight = (...kids) => add(el('div', 'ln sx-tight'), kids);
+  /* A line of readings that goes onto a second line when the room is narrow, instead of running off the edge. */
+  const flow = (...kids) => add(el('div', 'ln sx-tight sx-wrap'), kids);
+  /* A reading read whole: it wraps to as many lines as it needs (a number is never cut), in a row or a table cell. */
+  function whole(text, t) { const l = L(text == null || text === '' ? '—' : text, t); l.classList.add('sx-whole'); return l; }
   const col = (...kids) => add(el('div', 'col'), kids);
   const stack = (...kids) => add(el('div', 'col sx-gap'), kids);
   const bx = (...kids) => add(el('div', 'bx'), kids);
@@ -116,6 +126,8 @@
   function grid(cols, ...kids) {
     const g = add(el('div', 'sx-grid'), kids);
     g.style.gridTemplateColumns = typeof cols === 'number' ? 'repeat(' + cols + ', minmax(0, 1fr))' : cols;
+    /* kit.css folds a grid to fewer columns when the room is narrower than its columns need. */
+    g.dataset.cols = typeof cols === 'number' ? String(cols) : 'own';
     return g;
   }
   /* A room that fills the panel: a column each side that scrolls on its own, `mid` between them.
@@ -127,15 +139,19 @@
     host.append(g);
     return g;
   }
+  /* A section's tag is a heading under the area (H1) and its sub-screen (H2). heading(node, 2) sets another level. */
+  function heading(node, level) { node.setAttribute('role', 'heading'); node.setAttribute('aria-level', String(level || 3)); return node; }
   /* A titled card: the SUI section tag over a data card body. */
   function sec(title, ...kids) {
     const s = el('div', 'sx-sec');
-    s.append(el('span', 'sui-section-tag', title), add(el('div', 'sui-data-card-body'), kids));
+    s.append(heading(el('span', 'sui-section-tag', title)), add(el('div', 'sui-data-card-body'), kids));
     return s;
   }
   function kv(k, v, t) {
     const r = tight(L(k, 'hint'), sp());
     r.firstChild.classList.add('el');
+    /* The label gives way when the row is narrow; its words stay on its title. */
+    r.firstChild.title = String(k == null ? '' : k);
     r.append(v && v.nodeType ? (bare(v) ? LN(v, t) : v) : L(v == null ? '—' : v, t));
     return r;
   }
@@ -177,6 +193,7 @@
   /* The five-chunk charge battery. */
   function bat(n) {
     const b = el('span', 'sui-battery');
+    b.setAttribute('role', 'img');
     b.setAttribute('aria-label', 'Charge ' + n + ' of 5');
     for (let i = 0; i < 5; i++) b.append(el('span', 'sui-battery-chunk' + (i < n ? ' sui-mod-filled' : '')));
     return b;
@@ -215,6 +232,28 @@
     if (count) a.append(B(count, mod || 'default'));
     return a;
   }
+  /* The planet icon at a row's end: the map of that person's planet. Absent (null) when no planet id is known.
+     planetDoor('2-223') · planetDoor('2-223', 'Map of Kestrel\'s planet 2-223') · planetDoor('2-223', null, act) */
+  function planetDoor(planetId, label, act) {
+    const id = String(planetId == null ? '' : planetId).trim();
+    if (!/^2-\d{1,9}$/.test(id)) return null;
+    const a = wire(el('a', 'door sx-planet-door'), act || (() => { const r = window.Shell && window.Shell.map ? window.Shell.map(id) : null; if (r && r.catch) r.catch(e => { if (window.Kit.say) window.Kit.say('Map of ' + id + ': ' + String((e && e.message) || e)); }); }));
+    a.setAttribute('aria-label', label || 'Map of ' + id); a.title = a.getAttribute('aria-label');
+    a.dataset.planet = id;
+    a.append(ic('planet'));
+    return a;
+  }
+  /* The doors at the end of a row that is a PERSON, the same everywhere: the map of their planet (absent when no
+     planet id is known; the first to go when the table is narrow) and their messages.
+     personDoors('1-61', '2-223', 'Tern') → [planet door | null, message door]; use it as K.table's opts.doors. */
+  function personDoors(id, planetId, name, said) {
+    const pid = String(id == null ? '' : id).trim();
+    if (!/^1-\d{1,9}$/.test(pid)) return [planetDoor(planetId)];
+    /* `said` is the name as the caller already shows it (Messages' stand-in while names are hidden). */
+    const shown = said || (window.Shell && window.Shell.named ? window.Shell.named(name, pid) : name || pid);
+    return [planetDoor(planetId, 'Map of ' + shown + '\u2019s planet ' + String(planetId == null ? '' : planetId).trim()),
+      door('', null, () => (window.Shell && window.Shell.talk ? window.Shell.talk(pid) : null), 'Message ' + shown)];
+  }
   function dot(state) {
     const d = el('span', 'dot' + (state === 'here' ? ' sx-here' : state === 'away' ? ' sx-away' : ''));
     d.setAttribute('aria-label', state || 'off');
@@ -233,7 +272,7 @@
       if (w) th.style.width = w + '%';
       head.append(th);
     }
-    if (opts.doors) { const th = el('th'); th.scope = 'col'; th.setAttribute('aria-label', 'Messages'); th.style.width = '1%'; th.style.padding = '0'; head.append(th); }
+    if (opts.doors) { const th = el('th'); th.scope = 'col'; th.setAttribute('aria-label', 'Map and messages'); th.style.width = '1%'; th.style.padding = '0'; head.append(th); }
     const body = el('tbody');
     rows.forEach((r, i) => {
       const tr = el('tr', opts.on === i ? 'sx-on' : null);
@@ -243,17 +282,43 @@
         add(cell, [c == null ? '—' : c]);
         tr.append(cell);
       });
-      if (opts.doors) { const td = el('td', 'sx-door'); const d = opts.doors(r, i); if (d) td.append(d); tr.append(td); }
+      /* opts.doors(row, i) → one door, or several ([K.planetDoor(planet), K.door(…)]; nulls are skipped). They stay on
+         one line; when the table is narrow the planet door is the first to go (kit.css). */
+      if (opts.doors) { const td = el('td', 'sx-door'), line = el('span', 'sx-doors'); add(line, [opts.doors(r, i)]); if (line.childNodes.length) td.append(line); tr.append(td); }
       if (opts.onRow) {
+        /* A row that acts is a button named by what it holds (opts.rowName(row, i) → words, for a better name). */
         tr.tabIndex = 0;
+        tr.setAttribute('role', 'button');
+        const said = opts.rowName ? opts.rowName(r, i) : '';
+        tr.setAttribute('aria-label', String(said || [...tr.cells].map(c => c.textContent.trim()).filter(Boolean).join(', ')));
+        if (opts.on === i) tr.setAttribute('aria-current', 'true');
         tr.addEventListener('click', e => { if (!e.target.closest('a,button,input,label')) opts.onRow(i); });
-        tr.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target === tr) opts.onRow(i); });
+        tr.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === tr) { e.preventDefault(); opts.onRow(i); } });
       }
       body.append(tr);
     });
     t.append(add(el('thead'), [head]), body);
     const wrap = el('div', 'sx-scroll-x');
     wrap.append(t);
+    if (opts.label) t.setAttribute('aria-label', opts.label);
+    return more(wrap);
+  }
+
+  /* A strip that scrolls sideways inside itself says so: an edge is marked while there is more that way. */
+  function more(wrap) {
+    const mark = () => {
+      /* A table too wide for its room first gives up the map doors at its rows' ends (kit.css .sx-no-planet); it keeps
+         them off until it is drawn again, so the two states never chase each other. */
+      if (wrap.scrollWidth - wrap.clientWidth > 1 && !wrap.classList.contains('sx-no-planet') && wrap.querySelector('.sx-planet-door')) wrap.classList.add('sx-no-planet');
+      const max = wrap.scrollWidth - wrap.clientWidth, at = Math.abs(wrap.scrollLeft);
+      wrap.classList.toggle('sx-more-end', max > 1 && at < max - 1);
+      wrap.classList.toggle('sx-more-start', max > 1 && at > 1);
+      if (max > 1) { wrap.tabIndex = 0; wrap.setAttribute('role', 'group'); if (!wrap.hasAttribute('aria-label')) wrap.setAttribute('aria-label', 'Table, scrolls sideways'); }
+      else if (wrap.getAttribute('role') === 'group') { wrap.removeAttribute('tabindex'); wrap.removeAttribute('role'); }
+    };
+    wrap.addEventListener('scroll', mark, { passive: true });
+    if (typeof ResizeObserver === 'function') { try { new ResizeObserver(mark).observe(wrap); } catch (e) { /* the strip still scrolls */ } }
+    else setTimeout(mark, 0);
     return wrap;
   }
 
@@ -358,7 +423,26 @@
   }
 
   /* States every room needs: waiting, nothing here, could not read. */
-  const loading = what => tight(ic('in-progress', 'sm', 'text-hint'), L(what || 'READING', 'hint'));
+  /* Waiting. It is said once to a screen reader, and a wait that is still a wait after STUCK_MS offers RETRY:
+     loading('READING THE GRID', { retry: fn }) names what to run again; without one the shell's own retry
+     (Kit.stuck, the screen drawn again) is offered, so no screen spins for ever. opts.quiet: no announcement. */
+  const STUCK_MS = 20000;
+  function loading(what, opts) {
+    opts = opts || {};
+    const words = what || 'READING', n = tight(ic('in-progress', 'sm', 'text-hint'), L(words, 'hint'));
+    n.classList.add('sx-loading');
+    n.setAttribute('role', 'status');
+    setTimeout(() => { if (n.isConnected && !opts.quiet && window.Kit.say) window.Kit.say(words); }, 0);
+    setTimeout(() => {
+      if (!n.isConnected) return;
+      const retry = opts.retry || (window.Kit.stuck && window.Kit.stuck(n));
+      n.classList.add('sx-stuck');
+      n.lastChild.textContent = up(words) + ' · STILL WAITING';
+      if (retry) n.append(sp(), link('RETRY', retry));
+      if (window.Kit.say) window.Kit.say(words + ' is taking long.' + (retry ? ' Retry is available.' : ''));
+    }, opts.after || STUCK_MS);
+    return n;
+  }
   const empty = text => tight(L(text, 'hint'));
   /* failed(e, retry, true) is the narrow form: the retry sits under the words (a card, a side column, the dock). */
   function failed(error, retry, narrow) {
@@ -369,7 +453,7 @@
   /* A card: the section tag, tools and a state word over a body of a fixed height.
      Returns the node with its parts (.tag .tools .state .body); node.tone('warning' | 'destructive' | '') frames it. */
   function card(title, height) {
-    const tag = el('span', 'sui-section-tag', title), tools = tight(), state = L('', 'hint'), head = tight(tag, sp(), tools, state);
+    const tag = heading(el('span', 'sui-section-tag', title)), tools = tight(), state = L('', 'hint'), head = tight(tag, sp(), tools, state);
     const body = el('div', 'sui-data-card-body sx-card-body'), node = col(head, body);
     node.classList.add('sx-flush', 'sx-card');
     if (height) body.style.height = height + 'px';
@@ -399,20 +483,80 @@
   function ago(ms) {
     if (!ms) return '—';
     const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
-    if (s < 60) return s + 'S';
-    if (s < 3600) return Math.round(s / 60) + 'M';
-    if (s < 86400) return Math.round(s / 3600) + 'H';
-    return Math.round(s / 86400) + 'D';
+    return span(s);
+  }
+  /* ONE way to write a length of time, everywhere: 45 S · 9 MIN · 3 H · 64 D. (A bare M is millions, never minutes.) */
+  function span(seconds) {
+    const s = Math.max(0, Math.round(Number(seconds) || 0));
+    if (s < 60) return s + ' S';
+    if (s < 3600) return Math.round(s / 60) + ' MIN';
+    if (s < 86400) return Math.round(s / 3600) + ' H';
+    return Math.round(s / 86400) + ' D';
+  }
+  /* ONE way to write Alpha, everywhere: the figure, then the α mark, which never takes the label's capitals
+     (a capital Α is a different letter to a reader, a search and a screen reader). v is in Alpha, not μAlpha.
+     opts.exact keeps every digit; otherwise large figures shorten as K.num does. */
+  function alpha(v, t, opts) {
+    const n = Number(v), ok = v != null && v !== '' && Number.isFinite(n);
+    const words = !ok ? '—' : opts && opts.exact ? n.toLocaleString('en-US', { maximumFractionDigits: 6 }) : Math.abs(n) < 1000 && n % 1 ? n.toLocaleString('en-US', { maximumFractionDigits: 3 }) : num(n);
+    const out = el('span', 'sui-text-label sx-alpha' + (t ? ' sui-text-' + t : ''), words);
+    if (ok) { const m = el('span', 'sx-a', '\u03b1'); m.setAttribute('aria-hidden', 'true'); out.append(m); out.setAttribute('aria-label', words + ' Alpha'); out.setAttribute('role', 'text'); }
+    return out;
+  }
+  /* A figure the backend already wrote with its mark ("3.51Kα"): the same node K.alpha makes, so the mark keeps its case.
+     Text with no mark is returned as a plain label. */
+  function alphaText(text, t) {
+    const raw = String(text == null ? '' : text).trim(), m = /^(.*?)\s*[\u03b1\u0391]$/.exec(raw);
+    if (!m) return L(raw || '—', t);
+    const out = el('span', 'sui-text-label sx-alpha' + (t ? ' sui-text-' + t : ''), m[1]);
+    const mark = el('span', 'sx-a', '\u03b1'); mark.setAttribute('aria-hidden', 'true');
+    out.append(mark); out.setAttribute('aria-label', m[1] + ' Alpha'); out.setAttribute('role', 'text');
+    return out;
   }
   function clock(seconds) {
     const s = Math.max(0, Math.round(Number(seconds) || 0));
     return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
   }
+  /* ONE table of struct names, for every screen that lists structs (the map, Armada ▸ Behaviours, a dossier).
+     The full name is the chain's own (type_name / class_name), in capitals; the short form is fixed here, never
+     cut by the layout: structName('Planetary Defense Cannon') → 'PLANETARY DEFENSE CANNON',
+     structName('Planetary Defense Cannon', true) → 'DEF CANNON'. An unknown name is returned whole. */
+  const STRUCT_SHORT = {
+    'command ship': 'CMD SHIP', 'battleship': 'BATTLESHIP', 'starfighter': 'STARFIGHTER', 'frigate': 'FRIGATE', 'pursuit fighter': 'PURSUIT FTR',
+    'stealth bomber': 'STEALTH BMR', 'high altitude interceptor': 'INTERCEPTOR', 'mobile artillery': 'ARTILLERY', 'tank': 'TANK', 'sam launcher': 'SAM',
+    'cruiser': 'CRUISER', 'destroyer': 'DESTROYER', 'submersible': 'SUB', 'ore extractor': 'EXTRACTOR', 'ore refinery': 'REFINERY',
+    'orbital shield generator': 'ORB SHIELD', 'jamming satellite': 'JAMMER', 'ore bunker': 'BUNKER', 'planetary defense cannon': 'DEF CANNON',
+    'field generator': 'FIELD GEN', 'continental power plant': 'POWER PLANT', 'world engine': 'WORLD ENGINE',
+  };
+  function structName(name, short) {
+    const full = String(name == null ? '' : name).replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!full) return '—';
+    return short ? STRUCT_SHORT[full.toLowerCase()] || up(full) : up(full);
+  }
+  /* How a raid ended, in words: {result, cause, won} where won is 'raider', 'defender' or ''. */
+  const RAID_END = {
+    raidSuccessful: { result: 'RAIDER WON', cause: 'SHIELD BROKEN, ORE TAKEN', won: 'raider' },
+    attackerDefeated: { result: 'DEFENDER WON', cause: 'RAIDING FLEET DEFEATED', won: 'defender' },
+    attackerRetreated: { result: 'RAIDER WITHDREW', cause: 'FLEET RECALLED', won: 'defender' },
+    demilitarized: { result: 'RAID VOID', cause: 'DEFENDER LEFT THE PLANET', won: '' },
+    initiated: { result: 'RAID BEGUN', cause: '', won: '' }, ongoing: { result: 'RAID UNDER WAY', cause: '', won: '' },
+    shieldsVulnerable: { result: 'RAID UNDER WAY', cause: 'SHIELD OPEN', won: '' },
+  };
+  const raidEnd = status => RAID_END[status] || { result: up(String(status || '—').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ')), cause: '', won: '' };
   /* Labels are caps, but α (Alpha) and μ (micro) are symbols, not letters: they keep their case. */
   const up = s => String(s == null ? '' : s).toUpperCase().replace(/\u0391/g, '\u03b1').replace(/\u039c/g, '\u03bc');
   /* replaceChildren that flattens and drops empty children (the native one prints "null"). */
   function put(node, ...kids) { node.replaceChildren(); return add(node, kids); }
 
-  window.Kit = { el, add, L, T, D, U, LN, sp, B, ic, sic, btn, disable, chip, chips, link, back, row, tight, col, stack, bx, bxrow, grid, cols3, sec, kv, stat, bar, bat, charge, pp, ibox, door, dot,
-    table, chk, radios, input, entry, field, step, card, alert, stepline, bars, loading, empty, failed, num, watts, ago, clock, up, put };
+  /* Space presses an anchor that is a button, as it does a real one (Enter is the browser's own). */
+  document.addEventListener('keydown', e => {
+    if (e.key !== ' ' && e.key !== 'Spacebar') return;
+    const a = e.target && e.target.closest && e.target.closest('a[role="button"], a[role="tab"], a[role="option"]');
+    if (!a || a !== e.target) return;
+    e.preventDefault();
+    a.click();
+  });
+
+  window.Kit = { el, add, name, heading, more, structName, STRUCT_SHORT, raidEnd, alphaText, P, L, T, D, U, LN, sp, B, ic, sic, btn, disable, chip, chips, link, back, row, tight, flow, whole, col, stack, bx, bxrow, grid, cols3, sec, kv, stat, bar, bat, charge, pp, ibox, door, planetDoor, personDoors, dot,
+    table, chk, radios, input, entry, field, step, card, alert, stepline, bars, loading, empty, failed, num, watts, ago, span, alpha, clock, up, put };
 })();

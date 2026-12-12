@@ -856,6 +856,9 @@ pub fn waits_of(id: &str, reason: &str) -> Option<String> {
             Some(if under > 0.0 { format!("{} under reserve", a(under)) } else { "at reserve".into() })
         }
         // auto_sweep: `no player is holding {min} Alpha or more with {c}+ charge`
+        // auto_sweep at launch: `roster balances are from before launch — waiting for the first live roster sweep`
+        // clears itself on the next roster read: a wait, never a block.
+        "sweep" if reason.starts_with("roster balances are from before launch") => Some("the first live roster sweep".into()),
         "sweep" => Some(format!("no replicant holds {}", a(first(reason.strip_prefix("no player is holding ")?)?))),
         // delegation: `every virtual player already grants {primary} full control` is done, not blocked.
         "delegation" => reason.starts_with("every virtual player already grants").then(|| "every replicant grants control".to_string()),
@@ -995,7 +998,8 @@ fn scopes() -> HashMap<&'static str, String> {
         // infuses everything above the reserve.
         ("infuse", if infuse.target_builds > 0 { format!("you \u{b7} {}", plural(infuse.target_builds as usize, "build", "builds")) } else { "you".into() }),
         ("sweep", format!("{} → you", plural(sweepers, "replicant", "replicants"))),
-        ("replicate", format!("{all} of {} ceiling", rep.ceiling)),
+        // A ceiling of 0 is no ceiling (auto_replicate::room_for), never "of 0".
+        ("replicate", if rep.ceiling == 0 { format!("{all} \u{b7} no ceiling") } else { format!("{all} of {} ceiling", rep.ceiling) }),
         ("cluster_work", format!("difficulty ≤ {}", crew_work::get().difficulty_threshold)),
         ("cluster_sign", "cluster proofs".into()),
         ("delegation", reps.clone()),
@@ -1336,6 +1340,8 @@ mod tests {
         assert_eq!(waits_of("infuse", "nothing to infuse: balance 4820000000 ualpha \u{2264} 4862 g reserve (4862000000 ualpha)").as_deref(), Some("42\u{3b1} under reserve"));
         assert_eq!(waits_of("infuse", "nothing to infuse: balance 5 ualpha \u{2264} 5 g reserve (5 ualpha)").as_deref(), Some("at reserve"));
         assert_eq!(waits_of("sweep", "no player is holding 5 Alpha or more with 8+ charge").as_deref(), Some("no replicant holds 5\u{3b1}"));
+        assert_eq!(waits_of("sweep", "roster balances are from before launch \u{2014} waiting for the first live roster sweep").as_deref(), Some("the first live roster sweep"), "a state that clears itself waits");
+        assert_eq!(waits_of("sweep", "bank send refused"), None);
         assert_eq!(waits_of("infuse", "no reactor would raise power"), None, "a real block stays a block");
         assert_eq!(waits_of("replicate", "nothing to infuse: balance 1 ualpha"), None, "only Infuse, Sweep and Delegation wait");
         assert_eq!(waits_of("delegation", "every virtual player already grants 1-194 full control").as_deref(), Some("every replicant grants control"), "done is not blocked");

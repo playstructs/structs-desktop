@@ -706,6 +706,16 @@ pub fn is_sendable(denom: &str) -> bool {
     SENDABLE_DENOMS.contains(&denom) || is_guild_denom(denom)
 }
 
+/// Every denom of `known` that [`is_sendable`] allows, Alpha first, each once.
+pub fn sendable_list<'a>(known: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    let mut out: Vec<String> = SENDABLE_DENOMS.iter().map(|d| d.to_string()).collect();
+    let mut rest: Vec<String> = known.into_iter().filter(|d| is_sendable(d) && !SENDABLE_DENOMS.contains(d)).map(String::from).collect();
+    rest.sort();
+    rest.dedup();
+    out.extend(rest);
+    out
+}
+
 fn matches_primary_reference(requested: &str, id: &str, address: &str) -> bool {
     matches!(requested, "" | "primary" | "0") || requested == id || requested == address
 }
@@ -882,7 +892,9 @@ pub async fn mcp_inventory(player: Option<String>) -> Result<Value, String> {
         "assets": assets,
         "bank_error": bank_err,
         "team": { "players": rows.len(), "alpha_ualpha": team_alpha, "ore": team_ore },
-        "sendable_denoms": SENDABLE_DENOMS,
+        // One rule ([`is_sendable`]) for the list and for every asset row: Alpha
+        // and any guild token. The list names the ones this holder could send.
+        "sendable_denoms": sendable_list(registry.keys().map(String::as_str).chain(balances.iter().filter_map(|c| c.get("denom").and_then(|d| d.as_str())))),
         "denoms": registry,
         "roster_refreshed_at_ms": roster_cache::refreshed_at_ms(),
     }))
@@ -2973,6 +2985,13 @@ mod inventory_tests {
     /// sends originating from real player addresses. This test used to assert
     /// the opposite and is deliberately inverted rather than deleted — the
     /// policy changed on evidence, and that is worth being able to read.
+    #[test]
+    fn the_sendable_list_and_the_asset_rows_follow_one_rule() {
+        let list = super::sendable_list(["uguild.0-1", "ore", "ualpha", "uguild.0-1", "ualpha.infused", "uguild.0-10"]);
+        assert_eq!(list, ["ualpha", "uguild.0-1", "uguild.0-10"]);
+        assert!(list.iter().all(|d| super::is_sendable(d)));
+    }
+
     #[test]
     fn guild_tokens_are_sendable_now() {
         assert!(is_sendable("uguild.0-5"));

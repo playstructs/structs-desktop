@@ -6,30 +6,58 @@
  * terminal_guild_banks / _bank_history / _bank_redeem (mcp/terminal.rs), mcp_alpha_stores (mcp/industry.rs),
  * mcp_ticket_preview / _sign (mcp/ticket_acts.rs), mcp_signer_for / mcp_held_guilds (mcp/signer.rs),
  * mcp_inventory (tools/board_pages.rs), mcp_send_lookup (mcp/recipient.rs), mcp_diplomacy (mcp/diplomacy.rs),
- * mcp_war_targets (mcp/war.rs), mcp_config_set combat_lists (mcp/combat_lists.rs). */
+ * mcp_war_targets (mcp/war.rs), mcp_config_set combat_lists (mcp/combat_lists.rs), terminal_guild_bank_quote / _convert
+ * (mcp/guild_admin.rs `bank`, mcp/terminal.rs), mcp_founders / mcp_founder_label (mcp/founders.rs).
+ * As on the live chain, a guild's own record carries no name (`chain_name` ""): the name is the directory's, and the
+ * overview answers it in `name`. A founder account of yours (Ashfall Ops 1-5124) owns North Ring 0-16; another
+ * (Paul-Sanders 1-14674) owns 우주상사 0-22, whose name the pixel face cannot draw. */
 (function () {
   'use strict';
   const now = Date.now(), ROOM = '!oh:structs.test', USER = '@you:structs.test', ME = '1-194', G = '0-1';
   const copy = v => JSON.parse(JSON.stringify(v));
   const signer = { label: 'You', id: ME, index: 0, kind: 'primary', right: 'Mint, Treasury', via: 'rank', words: 'You · 1-194 · Treasury · Orbital Hydro rank 3' };
 
+  /* guild_admin.rs `levers`: every guild-side action, whether the chain lets the signer pull it, and the state word when not. */
+  const LEVERS = ['invite', 'invite_revoke', 'approve', 'deny', 'kick', 'set_rank', 'grant_admin', 'revoke_admin', 'entry_rank', 'entry_substation', 'join_minimum', 'bypass_request', 'bypass_invite', 'endpoint',
+    'name', 'rank_sale', 'convert_in_fee', 'convert_out_fee', 'primary_reactor', 'owner', 'pfp', 'rank_permission', 'rank_permission_revoke', 'join_proxy', 'grant', 'revoke'];
+  const levers = shut => Object.fromEntries(LEVERS.map(a => [a, Object.prototype.hasOwnProperty.call(shut, a) ? { ok: false, why: shut[a] } : shut['*'] ? { ok: false, why: shut['*'] } : { ok: true, why: null }]));
+  const FOUNDER = { label: 'Ashfall Ops', id: '1-5124', index: 3015, kind: 'founder', right: 'Admit', via: 'guild_owner', words: 'Ashfall Ops · 1-5124 · your founder account · Admit' };
+  const FOUNDER2 = { label: 'Paul-Sanders', id: '1-14674', index: 3009, kind: 'founder', right: 'Admit', via: 'guild_owner', words: 'Paul-Sanders · 1-14674 · your founder account · Admit' };
   const guilds = {
     '0-1': {
-      ok: true, guild_id: G, name: 'Orbital Hydro', owner: '1-12', endpoint: 'https://oh.structs.test/guild.json', pfp: '',
+      ok: true, guild_id: G, name: 'Orbital Hydro', chain_name: '', owner: '1-12',
+      signed_as: { as: 'primary', player_id: ME, address: 'structs1you', founder: false },
+      /* You hold admin and membership directly: the admin levers and the door are yours, the rest are not. */
+      levers: levers({ name: 'needs update', pfp: 'needs update', endpoint: 'needs endpoint', join_minimum: 'needs join rules', bypass_request: 'needs join rules', bypass_invite: 'needs join rules', entry_substation: 'needs entry substation', owner: 'owner only' }),
+      names: { '1-12': 'Sable', '1-61': 'Tern', [ME]: 'You' }, endpoint: 'https://oh.structs.test/guild.json', pfp: '',
       entry_rank: 101, entry_substation_id: '4-9', primary_reactor_id: '3-1', join_minimum: '18446744073709551615',
-      bypass_by_request: 'permissioned', bypass_by_invite: 'permissioned', convert_in_fee: '0.000000000000000000', convert_out_fee: '0.000000000000000000',
+      bypass_by_request: 'permissioned', bypass_by_invite: 'permissioned', convert_in_fee: '0.010000000000000000', convert_out_fee: '0.050000000000000000',
       rank_sale: { base_price: '25000000', step_increase: '1000000', minimum_rank: '50', join_enabled: false },
       member_count: 5078,
       officers: [{ player_id: '1-12', rank: 1 }, { player_id: '1-61', rank: 3 }, { player_id: ME, rank: 3 }],
-      grants: [{ player_id: '1-12', bits: '262656', labels: ['membership', 'provider open'], admin: false, owner: true }, { player_id: '1-61', bits: '2', labels: ['admin'], admin: true, owner: false }, { player_id: ME, bits: '2', labels: ['admin'], admin: true, owner: false }],
+      grants: [{ player_id: '1-12', bits: '262656', labels: ['membership', 'provider open'], admin: false, owner: true }, { player_id: '1-61', bits: '2', labels: ['admin'], admin: true, owner: false }, { player_id: ME, bits: '514', labels: ['admin', 'membership'], admin: true, owner: false }],
       rank_grants: [{ rank: 3, bits: '16777216', labels: ['names and pictures'], stale_admin: false }],
       permission_coverage: { direct: true, rank: true, applications: true, direct_error: null, rank_error: null, applications_error: null },
       pending: [{ guild_id: G, player_id: '1-5102', kind: 'request', status: null, proposer: '1-5102', substation_id: '', mine: false }],
-      me: { player_id: ME, member: true, rank: 3, owner: false, direct_bits: ['admin'], rank_bits: ['names and pictures'], admin: true, key_bits: ['play', 'admin'] },
+      me: { player_id: ME, member: true, rank: 3, owner: false, direct_bits: ['admin', 'membership'], rank_bits: ['names and pictures'], admin: true, key_bits: ['play', 'admin', 'membership'] },
+    },
+    /* North Ring, read as its founder: the owner, every lever open but the invites the guild has closed. */
+    '0-16': {
+      ok: true, guild_id: '0-16', name: 'North Ring', chain_name: 'North Ring', owner: '1-5124', endpoint: 'https://northring.structs.test/guild.json', pfp: '', entry_rank: 101, entry_substation_id: '4-160', primary_reactor_id: '3-1',
+      signed_as: { as: 'ashfall-ops', player_id: '1-5124', address: 'structs1ashfall', founder: true },
+      levers: levers({ invite: 'invites closed', invite_revoke: 'invites closed' }), names: { '1-5124': 'Ashfall Ops' },
+      join_minimum: '5000000', bypass_by_request: 'member', bypass_by_invite: 'closed', convert_in_fee: '0.000000000000000000', convert_out_fee: '0.000000000000000000',
+      rank_sale: { base_price: '0', step_increase: '0', minimum_rank: '0', join_enabled: false }, member_count: 4, officers: [{ player_id: '1-5124', rank: 1 }],
+      grants: [{ player_id: '1-5124', bits: '17166862', labels: ['admin', 'update', 'delete', 'membership', 'token burn', 'token mint', 'endpoint', 'join rules', 'entry substation', 'provider open', 'names and pictures'], admin: true, owner: true },
+        { player_id: '1-5130', bits: '512', labels: ['membership'], admin: false, owner: false }],
+      rank_grants: [{ rank: 5, bits: '8192', labels: ['token mint'], stale_admin: false }],
+      permission_coverage: { direct: true, rank: true, applications: true, direct_error: null, rank_error: null, applications_error: null }, pending: [],
+      me: { player_id: '1-5124', member: true, rank: 1, owner: true, direct_bits: ['admin', 'update', 'membership'], rank_bits: [], admin: true, key_bits: ['play', 'admin', 'update', 'membership'] },
     },
     '0-7': {
-      ok: true, guild_id: '0-7', name: 'Tidewright', owner: '1-700', endpoint: '', pfp: '', entry_rank: 101, entry_substation_id: '4-70', primary_reactor_id: '3-2',
-      join_minimum: '0', bypass_by_request: 'member', bypass_by_invite: 'permissioned', convert_in_fee: '0.000000000000000000', convert_out_fee: '0.000000000000000000',
+      ok: true, guild_id: '0-7', name: 'Tidewright', chain_name: '', owner: '1-700', levers: levers({ '*': 'not a member' }), names: { '1-700': 'Mole' },
+      signed_as: { as: 'primary', player_id: ME, address: 'structs1you', founder: false }, endpoint: '', pfp: '', entry_rank: 101, entry_substation_id: '4-70', primary_reactor_id: '3-2',
+      join_minimum: '0', bypass_by_request: 'member', bypass_by_invite: 'permissioned', convert_in_fee: '0.000000000000000000', convert_out_fee: '0.020000000000000000',
       rank_sale: { base_price: '0', step_increase: '0', minimum_rank: '0', join_enabled: false }, member_count: 1204, officers: [{ player_id: '1-700', rank: 1 }], grants: [], rank_grants: [],
       permission_coverage: { direct: true, rank: true, applications: true, direct_error: null, rank_error: null, applications_error: null }, pending: [],
       me: { player_id: ME, member: false, rank: null, owner: false, direct_bits: [], rank_bits: [], admin: false, key_bits: ['play'] },
@@ -136,17 +164,26 @@
 
   const SUMMARY = { approve: 'Admit {p} to 0-1, connected to {s}', deny: 'Deny {p}\'s request to join 0-1', invite: 'Invite {p} to 0-1, connected to {s}', invite_revoke: 'Withdraw the invitation to {p}', kick: 'Remove {p} from 0-1',
     set_rank: 'Set {p} to rank {r} in 0-1', grant_admin: 'Grant admin on 0-1 to {p}', revoke_admin: 'Revoke admin on 0-1 from {p}', entry_rank: 'Set the entry rank of 0-1 to {r}',
+    name: 'Rename {g} to {v}', pfp: 'Set {g}\'s picture', endpoint: '{g}\'s endpoint becomes {v}', join_minimum: 'Joining {g} directly needs {v} infused', bypass_request: 'Who may waive the stake minimum by request: {v}',
+    bypass_invite: 'Who may waive the stake minimum by invite: {v}', entry_substation: 'New members of {g} connect to {v}', convert_in_fee: '{g}\'s fee for converting into its token: {v}', convert_out_fee: '{g}\'s fee for converting out of its token: {v}',
+    rank_sale: '{g} sells ranks down to {v}', primary_reactor: '{g}\'s primary reactor becomes {v}', owner: 'Hand {g} to {p}: they own it, its vault and everything it owns; you keep only what they grant back',
+    grant: '{p} may {v} on {g}', revoke: '{p} may no longer {v} on {g}', rank_permission: 'Members of {g} at rank {r} or better may {v} on {g}', rank_permission_revoke: 'No rank in {g} confers {v} on {g} any more',
     accept_invite: 'Accept the invitation to {g}', decline_invite: 'Decline the invitation to {g}', request_revoke: 'Withdraw your request to join {g}', request: 'Ask to join {g}', join: 'Join {g}' };
   function preview(a) {
     const args = a.args || {}, own = ['accept_invite', 'decline_invite', 'request_revoke', 'request', 'join'].includes(a.action);
     if (!SUMMARY[a.action]) throw 'unknown guild action \'' + a.action + '\'';
     const station = args.substation || '4-9';
-    const out = { ok: true, problems: [], warnings: [], signed_as: { as: 'primary', player_id: ME, address: 'structs1you', founder: false }, guild_id: a.guildId, action: a.action,
-      summary: SUMMARY[a.action].replace('{p}', args.player).replace('{s}', station).replace('{r}', args.rank).replace('{g}', a.guildId), target: own || a.action === 'entry_rank' ? null : args.player,
+    const value = args.name || args.endpoint || args.level || args.fee || args.reactor || (args.permissions || []).join(' + ') || (a.action === 'entry_substation' ? args.substation : a.action === 'join_minimum' ? args.amount : a.action === 'rank_sale' ? args.minimum_rank : '');
+    /* `signer` names a founder this app holds: the act is then read and signed as that account. */
+    const as = a.signer === '1-5124' ? { as: 'ashfall-ops', player_id: '1-5124', address: 'structs1ashfall', founder: true } : a.signer ? null : { as: 'primary', player_id: ME, address: 'structs1you', founder: false };
+    if (!as) throw 'no founder labelled \'' + a.signer + '\'';
+    const out = { ok: true, problems: [], warnings: [], signed_as: as, guild_id: a.guildId, action: a.action,
+      summary: SUMMARY[a.action].replace('{p}', args.player).replace('{s}', station).replace('{r}', args.rank).replace(/\{g\}/g, a.guildId).replace('{v}', value), target: own || !args.player ? null : args.player,
       message: 'MsgGuild', payload: own ? { guildId: a.guildId, playerId: ME } : { guildId: a.guildId, playerId: args.player }, impact: null };
     if (a.action === 'approve' || a.action === 'invite') out.impact = { substation: station, connections: 3104, share_now_mw: 5000, share_after_mw: 4998, admitting: 1 };
     if (a.action === 'accept_invite') out.impact = (inbox.invites.find(i => i.guild_id === a.guildId) || {}).impact || null;
     if (a.action === 'kick' && args.player === '1-12') { out.ok = false; out.problems = ['1-12 owns 0-1; an owner cannot be removed']; }
+    if (a.action === 'owner' && !as.founder) { out.ok = false; out.problems = ['only ' + a.guildId + '\'s owner can hand it over']; }
     if (a.action === 'accept_invite' && a.guildId === '0-9') out.warnings = ['you would be short of power on 4-90'];
     return out;
   }
@@ -204,7 +241,20 @@
     mcp_roster: { rows: [{ player_id: ME, role: 'primary', name: 'You' }], read_at_ms: now, refreshed_at_ms: now, refreshing: false },
     mcp_profiles_get: { profiles: [], assignments: [] },
     terminal_guild_admin_overview: a => { const g = guilds[a.guildId || G]; if (!g) throw 'guild ' + a.guildId + ' not found'; return copy(g); },
-    terminal_guild_members: a => { if (a.guildId !== G) return { guild_id: a.guildId, height: 2612440, count: 1, dated: 1, members: [{ player_id: '1-700', name: 'Mole', tag: 'TW', pfp: null, last_action_block: 2612400, quiet_blocks: 40 }] }; return { guild_id: G, height: 2612440, count: members.length, dated: members.length - 1, members: copy(members) }; },
+    /* The bank's own quote (guild_admin.rs `bank::quote`): whole numbers, the fee rounded up. */
+    terminal_guild_bank_quote: a => {
+      const banks = window.__FIX__.terminal_guild_banks.banks, pool = id => { const b = banks.find(x => x.guild_id === id); if (!b || !b.collateral_exact || b.collateral_exact === '0') throw id + ' has no bank'; return [BigInt(b.collateral_exact), BigInt(b.supply_exact)]; };
+      const rate = t => BigInt(t.replace('.', '')), fee = (r, n) => { const p = r * n, one = 10n ** 18n; return p / one + (p % one ? 1n : 0n); }, n = BigInt(a.amount), t = String;
+      const g = guilds[a.guildId];
+      if (a.act === 'redeem') { const [c, s] = pool(a.guildId), gross = n * c / s, f = fee(rate(g.convert_out_fee), gross); return { ok: true, act: a.act, guild_id: a.guildId, amount: t(n), collateral: t(c), supply: t(s), fee_rate: g.convert_out_fee, gross: t(gross), fee: t(f), net: t(gross - f) }; }
+      if (a.act === 'convert') { const [c, s] = pool(a.guildId), f = fee(rate(g.convert_in_fee), n), net = n - f; return { ok: true, act: a.act, guild_id: a.guildId, amount: t(n), collateral: t(c), supply: t(s), fee_rate: g.convert_in_fee, fee: t(f), net_alpha: t(net), tokens_out: t(net * s / c) }; }
+      if (a.act === 'convert_token') { const from = guilds[a.fromGuildId], [fc, fs] = pool(a.fromGuildId), gross = n * fc / fs, of = fee(rate(from.convert_out_fee), gross), bridge = gross - of, [c, s] = pool(a.guildId), f = fee(rate(g.convert_in_fee), bridge), net = bridge - f;
+        return { ok: true, act: a.act, guild_id: a.guildId, from_guild_id: a.fromGuildId, amount: t(n), out: { fee_rate: from.convert_out_fee, gross: t(gross), fee: t(of), net: t(bridge) }, in: { fee_rate: g.convert_in_fee, fee: t(f), net_alpha: t(net) }, tokens_out: t(net * s / c) }; }
+      throw 'unknown bank act \'' + a.act + '\'';
+    },
+    terminal_guild_bank_convert: a => ({ ok: true, guild_id: a.guildId, amount: a.amount, min_amount_token: a.minAmountToken, from_denom: a.fromDenom || null, signs_as: signer, tx: 'C0FFEE0011223344' }),
+    terminal_guild_members: a => { if (a.guildId === '0-16') return { guild_id: a.guildId, height: 2612440, count: 2, dated: 2, members: [m('1-5124', 'Ashfall Ops', 1, 90000, 3, { substation_id: '4-160' }), m('1-5130', 'Quill', 101, 4000, 55, { substation_id: '4-160' })] };
+      if (a.guildId !== G) return { guild_id: a.guildId, height: 2612440, count: 1, dated: 1, members: [{ player_id: '1-700', name: 'Mole', tag: 'TW', pfp: null, last_action_block: 2612400, quiet_blocks: 40 }] }; return { guild_id: G, height: 2612440, count: members.length, dated: members.length - 1, members: copy(members) }; },
     terminal_guild_membership: a => Object.assign(copy(membership), { guild_id: a.guildId }),
     terminal_guild_inbox: inbox,
     terminal_guild_door: a => (a.guildId === G
@@ -219,8 +269,12 @@
     terminal_rank_purchase: a => ({ ok: true, quote: {}, max_price: a.maxPrice, tx: '(pending)' }),
     terminal_tearsheet: a => ({ kind: 'guild', id: a.id, height: 2612440, board: { guild_id: a.id, name: a.id === '0-7' ? 'Tidewright' : 'Guild', logo: null, members: 1204, alpha: 40000000000, planets_complete: 311 }, members_in_snapshot: 1204, guild: {}, power: {}, planets: {} }),
     desktop_guild_mark: null,
-    mcp_held_guilds: { guilds: [{ guild_id: '0-16', name: 'North Ring', signs_as: Object.assign({}, signer, { kind: 'founder', via: 'guild_owner' }) }] },
-    terminal_substations: { owner: ME, substations: [{ id: '4-8', owner: G, name: 'OH Elites', capacity_mw: 9000000, share_mw: 500000, connection_count: 18, dark: 0 }, { id: '4-9', owner: G, name: 'OH Entry', capacity_mw: 15000000, share_mw: 5000, connection_count: 3104, dark: 2 }, { id: '4-300', owner: ME, name: '', capacity_mw: 100000, share_mw: 100000, connection_count: 1, dark: 0 }] },
+    mcp_held_guilds: { guilds: [{ guild_id: '0-16', name: 'North Ring', signs_as: FOUNDER }, { guild_id: '0-22', name: '우주상사', signs_as: FOUNDER2 }] },
+    mcp_founders: { ok: true, unlabelled: 1, founders: [
+      { label: 'ashfall-ops', player_id: '1-5124', name: 'Ashfall Ops', index: 3015, address: 'structs1ashfall0000000000000000000000000000', guild_id: '0-16', guild_name: 'North Ring', founding: null },
+      { label: null, player_id: '1-14674', name: 'Paul-Sanders', index: 3009, address: 'structs1paul00000000000000000000000000000000', guild_id: '0-22', guild_name: '', founding: null }] },
+    mcp_founder_label: a => { if (!/^[a-z0-9-]{2,32}$/.test(a.label)) throw 'a label is 2 to 32 letters, digits or dashes'; return { ok: true, founder: { as: a.label, player_id: a.founder, address: 'structs1x', founder: true } }; },
+    terminal_substations: { owner: ME, substations: [{ id: '4-160', owner: '0-16', name: 'NR Entry', capacity_mw: 400000, share_mw: 100000, connection_count: 4, dark: 0 }, { id: '4-8', owner: G, name: 'OH Elites', capacity_mw: 9000000, share_mw: 500000, connection_count: 18, dark: 0 }, { id: '4-9', owner: G, name: 'OH Entry', capacity_mw: 15000000, share_mw: 5000, connection_count: 3104, dark: 2 }, { id: '4-300', owner: ME, name: '', capacity_mw: 100000, share_mw: 100000, connection_count: 1, dark: 0 }] },
 
     mcp_guild_command: a => { if (a.guild && a.guild !== G) throw 'Guild command reads the guild you serve in'; const c = copy(command); if (a.rallyEvent === '$r0') c.rally_outcome = copy(payoff); return c; },
     mcp_rally_answer: a => ({ ok: true, guild: G, event_id: a.eventId, answer: a.answer }),
@@ -242,7 +296,9 @@
     terminal_found_plan_abandon: () => { founding.state = null; founding.running = false; return { ok: true }; },
 
     terminal_guild_banks: { at_ms: now, height: 2612440, banks: [bank, { guild_id: '0-7', name: 'Tidewright', tag: 'TIDE', logo: null, denom: 'uguild.0-7', collateral: 1000000000, collateral_exact: '1000000000', supply: 40000000000, supply_exact: '40000000000', ratio: 0.025 },
-      { guild_id: '0-12', name: 'Cinder Works', tag: 'CW', logo: null, denom: 'uguild.0-12', collateral: null, collateral_exact: null, supply: null, supply_exact: null, ratio: null }, { guild_id: '0-9', name: 'Dockside', tag: 'DOCK', logo: null, denom: 'uguild.0-9', collateral: 0, collateral_exact: '0', supply: 0, supply_exact: '0', ratio: null }],
+      { guild_id: '0-12', name: 'Cinder Works', tag: 'CW', logo: null, denom: 'uguild.0-12', collateral: null, collateral_exact: null, supply: null, supply_exact: null, ratio: null }, { guild_id: '0-9', name: 'Dockside', tag: 'DOCK', logo: null, denom: 'uguild.0-9', collateral: 0, collateral_exact: '0', supply: 0, supply_exact: '0', ratio: null },
+      { guild_id: '0-16', name: 'North Ring', tag: 'NR', logo: null, denom: 'uguild.0-16', collateral: 1000000, collateral_exact: '1000000', supply: 1000000, supply_exact: '1000000', ratio: 1 },
+      { guild_id: '0-22', name: '우주상사', tag: null, logo: null, denom: 'uguild.0-22', collateral: 1000000, collateral_exact: '1000000', supply: 1000000, supply_exact: '1000000', ratio: 1 }],
       history: { '0-1': [60, 62, 61, 64, 66, 65, 68, 70, 72, 71, 75, 78, 80, 82].map((v, i) => ({ ts_ms: now - (14 - i) * 2 * 86400000, height: 2600000 + i * 800, ratio: 0.068, collateral: v * 100000000, supply: 120000000000, vault_ualpha: 2400000000, members: 5078 })) } },
     terminal_guild_bank_history: a => ({ guild_id: a.guildId, denom: 'uguild.' + a.guildId, current_supply: 120000000000, current_supply_exact: '120000000000', series: a.guildId !== G ? [] : [
       { bucket: '2026-12-09T09:00:00Z', minted: 0, burned: -120000000, infused: 0, supply: 115000000000, minted_exact: '0', burned_exact: '-120000000', infused_exact: '0', supply_exact: '115000000000' },
@@ -254,6 +310,7 @@
     mcp_inventory: a => ({ player: { player_id: a.player, index: null, name: 'You', address: 'structs1you', vault_address: 'structs1vault', pfp_attrs: null }, assets: [
       { denom: 'ualpha', amount: 2418000000, amount_exact: '2418000000', sendable: true, base_name: 'μg Alpha', display_name: 'Alpha', exponent: 6, guild_id: '', guild_tag: '' },
       { denom: 'uguild.0-1', amount: 4200000000, amount_exact: '4200000000', sendable: true, base_name: 'uhydro', display_name: 'Hydro', exponent: 6, guild_id: G, guild_tag: 'OH' },
+      { denom: 'uguild.0-7', amount: 900000000, amount_exact: '900000000', sendable: true, base_name: 'utide', display_name: 'Tide', exponent: 6, guild_id: '0-7', guild_tag: 'TW' },
       { denom: 'ore', amount: 310, sendable: false, display_name: 'Ore', base_name: 'g', exponent: 0, note: 'not transferable' }], bank_error: null, sendable_denoms: ['ualpha', 'uguild.0-1'] }),
     terminal_guild_bank_redeem: a => ({ ok: true, denom: a.denom, amount: a.amount, min_amount_alpha: a.minAmountAlpha, signs_as: signer, tx: 'FEEDBEEF00112233' }),
     mcp_send_lookup: a => (/^ter/i.test(a.query)

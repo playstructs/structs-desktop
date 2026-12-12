@@ -1211,6 +1211,7 @@ async fn board_invoke(
                 s("providerId").unwrap_or_default(),
                 body.get("capacity").and_then(|v| v.as_u64()).unwrap_or(0),
                 body.get("duration").and_then(|v| v.as_u64()).unwrap_or(0),
+                s("substationId"),
             )
             .await,
         ),
@@ -1220,6 +1221,7 @@ async fn board_invoke(
                 body.get("powerMw").and_then(|v| v.as_f64()).unwrap_or(0.0),
                 body.get("rate").and_then(|v| v.as_u64()).unwrap_or(0),
                 body.get("maxDays").and_then(|v| v.as_f64()).unwrap_or(7.0),
+                s("access"),
             )
             .await,
         ),
@@ -1336,7 +1338,27 @@ async fn board_invoke(
             (Some(r), Some(e), Some(sub)) => from_result(crate::mcp::guild_economy::found_guild(&st.app, &r, &e, &sub).await),
             _ => err_json("reactorId + endpoint + entrySubstationId required".into()),
         },
-        "terminal_guild_admin_overview" => from_result(crate::mcp::guild_admin::overview(s("guildId")).await),
+        "terminal_guild_admin_overview" => match crate::mcp::founders::resolve(s("signer").as_deref()) {
+            Ok(signer) => from_result(crate::mcp::guild_admin::overview_as(&signer, s("guildId")).await),
+            Err(e) => err_json(e),
+        },
+        "terminal_guild_bank_quote" => match (s("guildId"), s("act"), body.get("amount").and_then(|v| v.as_u64())) {
+            (Some(g), Some(act), Some(amount)) => from_result(crate::mcp::guild_admin::bank::quote(g.trim(), &act, amount, s("fromGuildId").as_deref()).await),
+            _ => err_json("guildId + act + amount required".into()),
+        },
+        "terminal_guild_bank_convert" => match (
+            s("guildId"),
+            body.get("amount").and_then(|v| v.as_u64()),
+            body.get("minAmountToken").and_then(|v| v.as_u64()),
+        ) {
+            (Some(g), Some(a), Some(m)) => from_result(crate::mcp::terminal::terminal_guild_bank_convert(st.app.clone(), g, a, m, s("fromDenom"), s("player")).await),
+            _ => err_json("guildId + amount + minAmountToken required".into()),
+        },
+        "mcp_founders" => from_result(crate::mcp::founders::list().await),
+        "mcp_founder_label" => match (s("founder"), s("label")) {
+            (Some(founder), Some(label)) => from_result(crate::mcp::founders::op(&json!({ "op": "label", "founder": founder, "label": label })).await),
+            _ => err_json("founder + label required".into()),
+        },
         "terminal_guild_membership" => from_result(crate::mcp::guild_membership::board(s("guildId")).await),
         "terminal_found_plan_preview" => from_result(crate::mcp::guild_founding::preview(serde_json::from_value(body.get("choices").cloned().unwrap_or(Value::Null)).unwrap_or_default()).await),
         "terminal_found_plan_get" => from_result(crate::mcp::guild_founding::get()),
@@ -1353,11 +1375,17 @@ async fn board_invoke(
         },
         "terminal_guild_inbox" => from_result(crate::mcp::guild_membership::inbox().await),
         "terminal_guild_admin_preview" => match s("action") {
-            Some(a) => from_result(crate::mcp::guild_admin::preview(s("guildId"), &a, body.get("args").unwrap_or(&Value::Null)).await),
+            Some(a) => match crate::mcp::founders::resolve(s("signer").as_deref()) {
+                Ok(signer) => from_result(crate::mcp::guild_admin::preview_as(&signer, s("guildId"), &a, body.get("args").unwrap_or(&Value::Null)).await),
+                Err(e) => err_json(e),
+            },
             None => err_json("action required".into()),
         },
         "terminal_guild_admin" => match s("action") {
-            Some(a) => from_result(crate::mcp::guild_admin::execute(&st.app, s("guildId"), &a, body.get("args").unwrap_or(&Value::Null)).await),
+            Some(a) => match crate::mcp::founders::resolve(s("signer").as_deref()) {
+                Ok(signer) => from_result(crate::mcp::guild_admin::execute_as(&st.app, &signer, s("guildId"), &a, body.get("args").unwrap_or(&Value::Null)).await),
+                Err(e) => err_json(e),
+            },
             None => err_json("action required".into()),
         },
         "terminal_providers" => from_result(crate::mcp::providers::list().await),
@@ -1368,6 +1396,10 @@ async fn board_invoke(
         "terminal_extend_agreement" => match (serde_json::from_value(body["reviewed"].clone()), s("endBlock")) {
             (Ok(reviewed), Some(end)) => from_result(crate::mcp::agreement_extension::extend(&st.app, reviewed, end).await),
             _ => err_json("Reviewed agreement and end block required".into()),
+        },
+        "terminal_change_agreement" => match (serde_json::from_value(body["reviewed"].clone()), s("action")) {
+            (Ok(reviewed), Some(action)) => from_result(crate::mcp::agreement_extension::change(&st.app, reviewed, action, s("value")).await),
+            _ => err_json("Reviewed agreement and action required".into()),
         },
         "terminal_provider_preview" => match (s("providerId"), s("action")) {
             (Some(p), Some(a)) => from_result(crate::mcp::providers::preview(&p, &a, body.get("args").unwrap_or(&Value::Null)).await),
@@ -1875,6 +1907,7 @@ mod route_tests {
         "crew_help_guild", "crew_help_player",
         "mcp_status", "mcp_tray_catalogue", "remote_image",
         "mcp_signer_for", "mcp_held_guilds", "mcp_ui_prefs", "mcp_ui_prefs_set",
+        "terminal_guild_bank_quote", "terminal_guild_bank_convert", "mcp_founders", "mcp_founder_label",
         "viz_day", "viz_flow", "viz_pulse", "viz_wall", "viz_timeline", "viz_record", "viz_health",
         "mcp_protect", "mcp_protect_set",
         "mcp_contest",

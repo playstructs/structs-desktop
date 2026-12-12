@@ -9,7 +9,7 @@
  * specificity (0,1,1); both are undone here once, for the whole window. */
 
 html, body { height: 100%; margin: 0; overflow: hidden; }
-body { text-align: left; }
+body { text-align: start; }
 
 /* The game draws at 1x and doubles on a desktop-sized window. Same rule here,
    on our own root so the game's menu ids are not borrowed. */
@@ -18,10 +18,15 @@ body { text-align: left; }
 html { --sx-tier: 1; --sx-size: 0.75; --sx-scale: calc(var(--sx-tier) * var(--sx-size)); }
 html[data-text="large"] { --sx-size: 1; }
 html[data-text="small"] { --sx-size: 0.5; }
-@media (min-width: 1152px), (min-height: 1024px) { html { --sx-tier: 2; } }
+/* For a projector or a stream: a quarter over the game's own doubling (2.5× on a 1080p window). */
+html[data-text="xlarge"] { --sx-size: 1.25; }
+@media (min-width: 1152px), (min-height: 1024px) and (min-width: 1000px) { html { --sx-tier: 2; } }
 @media (min-width: 2304px), (min-height: 2048px) { html { --sx-tier: 4; } }
+/* A 1080p-and-up window (1800×1000 to the next tier): Medium draws at seven eighths, so the layout uses the
+   height it has instead of leaving the lower half of the window empty. Large and Small are as everywhere. */
+@media (min-width: 1800px) and (min-height: 1000px) and (max-width: 2303px) and (max-height: 2047px) { html:not([data-text="large"]):not([data-text="small"]):not([data-text="xlarge"]) { --sx-size: 0.875; } }
 /* Below the doubling tier the layout is already at the game's 1x: never draw smaller than that. */
-@media not ((min-width: 1152px) or (min-height: 1024px)) { html { --sx-size: 1 !important; } }
+@media not ((min-width: 1152px) or ((min-height: 1024px) and (min-width: 1000px))) { html { --sx-size: 1 !important; } }
 #sx-root { position: absolute; left: 0; top: 0; transform-origin: 0 0; transform: scale(var(--sx-scale)); width: calc(100vw / var(--sx-scale)); height: calc(100vh / var(--sx-scale)); }
 html.sx-menu-only { --sx-size: 1; }
 
@@ -29,7 +34,12 @@ html.sx-menu-only { --sx-size: 1; }
    the face and colour SUI gives them, so they are left out of this reset. */
 #sx-root a:not([class*="sui-"]), #sx-root a:not([class*="sui-"]):link, #sx-root a:not([class*="sui-"]):visited { color: inherit; font: inherit; text-decoration: none; }
 #sx-root button.sx-plain { all: unset; cursor: pointer; display: inline-flex; align-items: center; }
-#sx-root :focus-visible { outline: 1px solid var(--accent-primary); outline-offset: 1px; }
+/* Focus: two pixels in the lightest accent, off the control so it reads on every surface. Inside a strip that
+   clips (a table row, a rail item, a menu row, a tab) it is drawn inward instead. */
+#sx-root :focus-visible { outline: 2px solid var(--accent-primary-active); outline-offset: 2px; }
+#sx-root .t tr:focus-visible, #sx-root .sx-rail-item:focus-visible, #sx-root .sx-menu-row:focus-visible, #sx-root .sui-screen-nav-item:focus-visible,
+#sx-root .bx:focus-visible, #sx-root .ln:focus-visible, #sx-root .sx-scroll-x:focus-visible, #sx-root input:focus-visible, #sx-root .sx-nav-icon:focus-visible { outline-offset: -2px; }
+#sx-root h1:focus, #sx-root .sx-float:focus { outline: 0; }
 #sx-root [hidden] { display: none !important; }
 
 /* ── Frame ─────────────────────────────────────────────────────────────── */
@@ -43,27 +53,30 @@ html.sx-menu-only { --sx-size: 1; }
 #sx-main .sui-screen-nav-items, #sx-dock .sui-screen-nav-items { flex: 1 1 0; min-width: 0; overflow-x: auto; scrollbar-width: none; gap: 2px; }
 #sx-main .sui-screen-nav-items::-webkit-scrollbar, #sx-dock .sui-screen-nav-items::-webkit-scrollbar { display: none; }
 #sx-main .sui-screen-nav-items { justify-content: flex-start; }
-#sx-main .sui-screen-nav-item:first-child { margin-left: auto; }
-#sx-main .sui-screen-nav-item:last-child { margin-right: auto; }
+#sx-main .sui-screen-nav-item:first-child { margin-inline-start: auto; }
+#sx-main .sui-screen-nav-item:last-child { margin-inline-end: auto; }
 #sx-main .sui-screen-nav-item, #sx-dock .sui-screen-nav-item { flex: none; }
 #sx-main .sui-screen-nav-right, #sx-dock .sui-screen-nav-right { flex: none; }
-#sx-root .sx-nav-icon { padding-left: var(--spacing-xs); padding-right: var(--spacing-xs); }
+#sx-root .sx-nav-icon { padding-inline: var(--spacing-xs); }
 /* A window too narrow for a room and the dock side by side: the dock lies over the room, under the icons. */
-#sx-frame.sx-narrow #sx-dock { position: absolute; right: 0; top: 34px; bottom: 0; z-index: 3; max-width: calc(100% - 8px); }
+#sx-frame.sx-narrow #sx-dock { position: absolute; inset-inline-end: 0; top: 34px; bottom: 0; z-index: 3; max-width: calc(100% - 8px); }
+/* The dock's tabs are names other people chose: each keeps to its own width and ends in an ellipsis. */
+#sx-dock .sui-screen-nav-item { max-width: 132px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sx-body { height: 100%; overflow: hidden auto; }
 .sx-fit { box-sizing: border-box; min-height: 100%; padding: var(--spacing-md) var(--spacing-lg); display: flex; flex-direction: column; gap: var(--spacing-md); }
 #sx-dock .sx-fit, .sx-float .sx-fit { padding: var(--spacing-md); }
 .sx-rail-list { height: 100%; box-sizing: border-box; padding: var(--spacing-sm); display: flex; flex-direction: column; gap: var(--spacing-xs); }
 .sx-who { display: flex; flex-direction: column; gap: var(--spacing-sm); padding: var(--spacing-xs) var(--spacing-xs) var(--spacing-md); margin-bottom: var(--spacing-sm); border-bottom: 1px solid var(--border-subtle); min-width: 0; }
 .sx-who-face { position: relative; display: block; width: 40px; height: 40px; }
-.sx-who-guild { position: absolute; right: -10px; bottom: -6px; width: 20px; height: 20px; outline: 1px solid var(--border); background: var(--surface-default); }
+.sx-who-guild { position: absolute; inset-inline-end: -10px; bottom: -6px; width: 20px; height: 20px; outline: 1px solid var(--border); background: var(--surface-default); }
 .sx-who-guild img { display: block; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
 /* The Structs mark: its own art when all is well; the same shape filled with the destructive token when not. */
 .sx-mark { display: block; flex: none; width: 32px; height: 31px; margin: var(--spacing-xs); background: url("../img/sui/logo/logo-structs.gif") center / contain no-repeat; image-rendering: pixelated; }
 .sx-mark.sx-bad { background: var(--accent-destructive); -webkit-mask: url("../img/sui/logo/logo-structs.gif") center / contain no-repeat; mask: url("../img/sui/logo/logo-structs.gif") center / contain no-repeat; }
 .sx-rail-item { display: flex; align-items: center; min-height: 22px; padding: 0 var(--spacing-xs); }
 .sx-rail-item[aria-current="page"] { background: var(--surface-player-highlight); }
-.sx-rail-item[aria-current="page"] .sui-text-label { color: var(--accent-primary); }
+/* The active label is read on the highlight surface: the light accent holds 4.5:1 there, the plain one does not. */
+.sx-rail-item[aria-current="page"] .sui-text-label { color: var(--accent-primary-active); }
 .sx-nav-icon { gap: 2px; }
 .sx-nav-icon.sx-on { background: var(--surface-player-highlight); }
 .sx-alerts { color: var(--text-warning); }
@@ -82,7 +95,9 @@ html.sx-menu-only { --sx-size: 1; }
 .sx-sec > .sui-data-card-body > .bx, .sx-card-body > .bx, .col > .bx.sx-row { align-self: stretch; }
 .bx.sx-row > a:first-child, .bx.sx-row > .sui-text-label:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .bx.sx-stat { gap: 0; }
-.bx.sx-stat > .sui-text-display { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+/* A number is never cut: a reading too wide for its box breaks onto a second line (between figure and unit first). */
+.bx.sx-stat > .sui-text-display { display: block; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.bx.sx-stat > .sui-text-display > span, .sui-unit { white-space: nowrap; }
 .sx-grid > .bx.sx-stat { align-self: stretch; }
 /* A link in a row sits on the label's line, not the body's. */
 .ln > a, .col > a, .t a, .sui-data-card-body > a { line-height: 16px; }
@@ -111,13 +126,18 @@ html.sx-menu-only { --sx-size: 1; }
 
 /* Tables: real tables, SUI label type, hairlines from the tokens. */
 .t { width: 100%; border-collapse: separate; border-spacing: 0; }
-.t th, .t td { height: 20px; padding: 0 var(--spacing-sm); text-align: left; white-space: nowrap; border-bottom: 1px solid var(--border-subtle); font-weight: inherit; }
+.t th, .t td { height: 20px; padding: 0 var(--spacing-sm); text-align: start; white-space: nowrap; border-bottom: 1px solid var(--border-subtle); font-weight: inherit; }
 .t thead th { border-bottom-color: var(--border); color: var(--text-hint); }
 .t tbody tr:last-child td, .t tbody tr:last-child th { border-bottom: 0; }
 .t tbody tr.sx-on > * { background: var(--surface-player-highlight); }
 .t tbody tr[tabindex] { cursor: pointer; }
+.t tbody tr[tabindex]:hover > * { background: var(--surface-default); }
+.t tbody tr.sx-on[tabindex]:hover > * { background: var(--surface-player-highlight); }
 .t td.sx-door { padding: 0 0 0 var(--spacing-xs); width: 1%; }
-.sx-scroll-x { overflow-x: auto; align-self: stretch; }
+.sx-scroll-x { overflow-x: auto; align-self: stretch; scrollbar-width: thin; scrollbar-color: var(--border) transparent; box-sizing: border-box; border-inline: 2px solid transparent; margin-inline: -2px; }
+/* More of the table lies that way. */
+.sx-scroll-x.sx-more-end { border-inline-end-color: var(--accent-secondary); }
+.sx-scroll-x.sx-more-start { border-inline-start-color: var(--accent-secondary); }
 
 /* The message icon, presence, reactions, dividers. */
 .door { display: inline-flex; align-items: center; gap: 2px; flex: none; color: var(--text-hint); cursor: pointer; }
@@ -170,7 +190,7 @@ html.sx-menu-only { --sx-size: 1; }
 .sx-menu-row.sx-on { background: var(--surface-player-highlight); }
 .sx-menu-row > .sx-name { color: var(--accent-primary); flex: none; }
 .sx-menu-row > .sx-key { color: var(--text-hint); flex: none; }
-.sx-menu-row.sx-in { padding-left: 14px; }
+.sx-menu-row.sx-in { padding-inline-start: 14px; }
 .sx-menu-row.sx-in > .sx-name { color: var(--text-body); }
 
 /* The menu alone (menu.html), in the borderless window over the game: one panel, clear ground. */
@@ -187,23 +207,76 @@ html.sx-menu-only .sx-menu-panel .sx-fit { padding: var(--spacing-md); }
 .bx.sx-row { gap: var(--spacing-sm); }
 .bx.sx-row > .sui-badge { padding: 0 var(--spacing-sm); }
 .ln:has(> .sx-chip) { flex-wrap: wrap; row-gap: var(--spacing-xs); }
-.sx-who-guildname { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; text-align: left; }
+.sx-who-guildname { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; text-align: start; }
 
 /* The rail (2026-12-11): who is playing on top, a room per row with its icon, the Structs mark below. */
 .sx-rail-list { padding: var(--spacing-md) var(--spacing-sm); gap: 2px; }
 .sx-who { align-items: center; gap: var(--spacing-sm); padding: var(--spacing-xs) 0 var(--spacing-md); margin-bottom: var(--spacing-md); }
 .sx-who-face { width: 56px; height: 56px; outline: 1px solid var(--border); }
-.sx-who-face > .pp { display: block; }
+.sx-who-face > .pp, .sx-who-you > .pp { display: block; }
+.sx-who-you { display: block; width: 100%; height: 100%; }
 .sx-who-pic { display: block; width: 56px; height: 56px; object-fit: cover; image-rendering: pixelated; }
-.sx-who-guild { right: -8px; bottom: -8px; width: 22px; height: 22px; }
+.sx-who-guild { inset-inline-end: -8px; bottom: -8px; width: 22px; height: 22px; }
 .sx-who > .col { align-items: center; align-self: stretch; min-width: 0; }
 .sx-who > .col > * { max-width: 100%; text-align: center; }
-.sx-rail-item { gap: var(--spacing-md); min-height: 26px; padding: 0 var(--spacing-sm); border-left: 2px solid transparent; }
+.sx-rail-item { gap: var(--spacing-md); min-height: 26px; padding: 0 var(--spacing-sm); border-inline-start: 2px solid transparent; }
 .sx-rail-item > .sui-icon { flex: none; color: var(--text-hint); }
 .sx-rail-item:hover { background: var(--surface-default); }
 .sx-rail-item:hover > .sui-icon, .sx-rail-item[aria-current="page"] > .sui-icon { color: var(--accent-primary); }
-.sx-rail-item[aria-current="page"] { border-left-color: var(--accent-primary); }
+.sx-rail-item[aria-current="page"] { border-inline-start-color: var(--accent-primary); }
 .sx-mark { align-self: center; margin: var(--spacing-md) 0 var(--spacing-xs); }
+
+/* ── Review fixes (2026-12-11): reading text, waits, narrow rooms, floats ─────────────────────────────── */
+/* A sentence to read wraps and keeps its own case, in SUI's reading face (K.P, K.T). */
+.sx-read { display: block; align-self: stretch; min-width: 0; overflow-wrap: anywhere; text-transform: none; }
+.sx-loading.sx-stuck > .sui-icon { color: var(--text-warning) !important; }
+/* A reading's value never gives way: the label beside it does (it ends in an ellipsis). */
+.ln > .sx-alpha, .ln > .sui-text-label > .sui-unit { flex: none; }
+/* The window is the measure for the rail: under 620 layout px it is its icons alone (each link keeps its name). */
+#sx-root { container: sx-win / inline-size; }
+@container sx-win (max-width: 620px) {
+  #sx-rail { width: 44px; }
+  #sx-rail .sx-rail-item > .sui-text-label, #sx-rail .sx-who > .col { display: none; }
+  #sx-rail .sx-rail-item { justify-content: center; padding: 0; }
+  #sx-rail .sx-who-face, #sx-rail .sx-who-face > .pp, #sx-rail .sx-who-pic { width: 28px !important; height: 28px !important; }
+  #sx-rail .sx-who-guild { display: none; }
+  #sx-rail .sx-mark { width: 24px; height: 23px; }
+}
+/* The room is the measure: a grid folds to fewer columns when the room is narrower than its columns need,
+   and to one below that. (K.grid records its column count; a grid with its own template folds to one.) */
+#workspace { container: sx-room / inline-size; }
+@container sx-room (max-width: 520px) {
+  .sx-grid[data-cols="4"], .sx-grid[data-cols="5"], .sx-grid[data-cols="6"], .sx-grid[data-cols="7"], .sx-grid[data-cols="8"] { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  .sx-grid[data-cols="3"] > .sx-sec, .sx-grid[data-cols="3"] > .sx-card { grid-column: 1 / -1; }
+}
+@container sx-room (max-width: 440px) {
+  .sx-grid[data-cols="own"], .sx-grid[data-cols="2"]:has(> .sx-sec, > .sx-card, > .col, > .sx-scroll-x), .sx-grid[data-cols="3"]:has(> .sx-sec, > .sx-card, > .col, > .sx-scroll-x) { grid-template-columns: minmax(0, 1fr) !important; }
+  .sx-cols3 { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, auto) minmax(200px, 1fr) minmax(0, auto); overflow: hidden auto; }
+  .sx-cols3 > .sx-side { overflow: visible; }
+  .sx-cols3 > .sx-mid { border-inline: 0; border-block: 1px solid var(--border); min-height: 240px; }
+}
+/* Floats: a dialog over the room. The needs-you and dossier panels sit under the window's own icons. */
+.sx-float > .sui-panel-chunk { min-width: 0; min-height: 0; }
+.sx-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* The ticket: a value is read whole (it wraps beside its label), and a ticket taller than the window scrolls
+   its rows while the verb stays at the foot. */
+.sx-ticket-row { align-items: flex-start; white-space: normal; min-height: 16px; height: auto; }
+.sx-ticket-row > .sui-text-label:first-child { flex: 0 1 auto; max-width: 45%; }
+.sx-ticket-row > .sp { flex: 1 0 var(--spacing-md); }
+.sx-ticket-row > .sx-ticket-value { flex: 0 1 auto; min-width: 0; white-space: normal; overflow-wrap: anywhere; text-align: end; }
+.sx-ticket > .sx-fit { height: 100%; min-height: 0; }
+.sx-ticket > .sx-fit > .sx-ticket-rows { flex: 0 1 auto; min-height: 48px; overflow: hidden auto; }
+.sx-ticket > .sx-fit > .ln, .sx-ticket > .sx-fit > .col { flex: none; }
+/* The doors at a row's end sit on one line, each the same size; the table is their measure, and under 360
+   layout px the planet door goes first (the row never wraps). */
+.sx-doors { display: inline-flex; align-items: center; gap: var(--spacing-sm); white-space: nowrap; }
+.sx-doors > .door { min-width: 16px; min-height: 16px; justify-content: center; }
+.sx-scroll-x { container: sx-table / inline-size; }
+@container sx-table (max-width: 360px) { .sx-doors > .sx-planet-door { display: none; } }
+/* A row that is itself the way in (needs-you, the menu, a dossier act). */
+a.bx.sx-row { cursor: pointer; }
+a.bx.sx-row:hover { background: var(--surface-default); }
+.sx-set-apart { margin-top: var(--spacing-md); padding-top: var(--spacing-md); border-top: 1px solid var(--border-subtle); }
 
 /* Armada (2026-12-11): a roster row is one table line (the SUI checkbox at half size, an 18px portrait, the callsign);
    an Order's blocked reason is read whole. */
@@ -220,9 +293,77 @@ html.sx-menu-only .sx-menu-panel .sx-fit { padding: var(--spacing-md); }
    so the row of actions marked sx-end sits on the bottom edge; a record row's time, one width down the list. */
 .sx-fit > .col.sx-fill-col { flex: 1 0 auto; }
 .sx-fill-col > .sx-end { margin-top: auto; }
-.ln > .sx-when { flex: none; width: 22px; }
+/* Wide enough for the longest age the kit writes ("15 MIN", "64 D"). */
+.ln > .sx-when { flex: none; width: 46px; }
 /* Readings side by side in a box: the grid takes the box's width (a SUI card body starts its children at the left) and its rows sit close. */
 .sx-grid.sx-kvs { align-self: stretch; row-gap: var(--spacing-xs); }
 /* A table row's words in full, under the table: they wrap, and the line keeps its height when empty. */
 .sx-says { display: flex; flex-wrap: wrap; align-self: stretch; align-items: center; column-gap: var(--spacing-md); min-height: 16px; padding: 0 var(--spacing-sm); }
 .sx-says > .sui-text-label { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
+
+/* Alpha's mark keeps its own case inside capitalised labels. */
+.sx-alpha { white-space: nowrap; }
+.sx-a { text-transform: none; margin-left: 1px; }
+
+/* Armada (fix list, 2026-12-11). A reading read whole: it wraps instead of being cut, in a row, a table cell or a
+   ticket; its label keeps its own width. The roster: headings that sort, a totals line, a pager that stays in view. */
+.ar-val { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
+.ln > .sp + .ar-val { text-align: right; }
+.ln:has(> .ar-val) { align-items: flex-start; }
+.ln:has(> .ar-val) > .el { flex: none; max-width: 55%; }
+.t td:has(> .ar-val), .t th:has(> .ar-val) { white-space: normal; height: auto; padding-top: 2px; padding-bottom: 2px; }
+.ar-hp { width: 40px; flex: none; }
+.ar-roster .t th, .ar-roster .t td { padding: 0 3px; }
+.ar-roster th.ar-sort { cursor: pointer; }
+.ar-roster th.ar-sort > .sui-icon { vertical-align: middle; }
+.ar-roster tfoot > tr > * { border-top: 1px solid var(--border); border-bottom: 0; }
+.ar-foot { position: sticky; bottom: 0; z-index: 1; }
+.ar-foot > .ln { flex-wrap: wrap; row-gap: var(--spacing-xs); }
+
+/* Guild (2026-12-12). A guild's name the pixel face cannot draw (Hangul, kana, Cyrillic) is set in the reading face,
+   in its own letters, on one line beside the pixel labels. */
+/* (SUI's faces hold no glyphs for those scripts, so the system's draw them: at the reading face's 8px they cannot be read.) */
+.gd-name { white-space: nowrap; text-transform: none; color: inherit; font-size: 12px; line-height: 16px; }
+.gd-name.sui-text-accent { color: var(--accent-secondary); }
+.gd-name.sui-text-primary { color: var(--accent-primary); }
+/* Guild's two- and three-column screens give up their fixed side columns before the room is too narrow for them. */
+@container sx-room (max-width: 580px) {
+  .sx-grid.gd-command { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important; }
+  .sx-grid.gd-command > :nth-child(3) { grid-column: 1 / -1; }
+  .sx-grid.gd-two { grid-template-columns: minmax(0, 1fr) 176px !important; }
+  .sx-grid.gd-one { grid-template-columns: 156px minmax(0, 1fr) !important; }
+  .sx-grid.gd-grants { grid-template-columns: minmax(0, 1fr) !important; }
+}
+@container sx-room (max-width: 440px) {
+  .sx-grid.gd-command, .sx-grid.gd-two, .sx-grid.gd-one { grid-template-columns: minmax(0, 1fr) !important; }
+  .sx-grid.gd-command > :nth-child(3) { grid-column: auto; }
+}
+/* The member's name gives way; rank, spare power and the block count never do. */
+.gd-members .t th[scope="row"] { max-width: 0; width: 46%; }
+.gd-members .t th[scope="row"] > .ln { min-width: 0; max-width: 100%; }
+
+/* Integration pass (2026-12-12): nothing runs off the edge of a narrow room.
+   A reading read whole (K.whole): it wraps, in a row or in a table cell; a number is never cut. */
+.sx-whole { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
+.t td:has(> .sx-whole), .t th:has(> .sx-whole) { white-space: normal; height: auto; padding-top: 2px; padding-bottom: 2px; }
+/* A line of readings that wraps (K.flow). */
+.ln.sx-wrap { flex-wrap: wrap; row-gap: var(--spacing-xs); }
+/* A line that holds buttons or links goes onto a second line before any of them leaves the room
+   (a line whose label gives way with an ellipsis keeps to one line, and so does a line in a table). */
+.ln:has(> .sui-screen-btn), .ln:has(> a):not(:has(> .el)) { flex-wrap: wrap; row-gap: var(--spacing-xs); }
+.t .ln.ln.ln { flex-wrap: nowrap; }
+/* A link alone on its line wraps inside its box. */
+.ln > a:only-child { min-width: 0; }
+.ln > a:only-child > .sui-text-label { white-space: normal; overflow-wrap: anywhere; }
+/* System: a way-in row whose state does not fit beside its name puts the state on a line of its own, whole. */
+.bx.sx-row.sx-door-row { flex-wrap: wrap; height: auto; row-gap: 0; padding-top: 2px; padding-bottom: 2px; }
+.bx.sx-row.sx-door-row > .sui-text-label:not(:first-child) { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
+/* A table wider than its room gives up the map doors first (K.table marks it). */
+.sx-no-planet .sx-planet-door { display: none; }
+/* The doors keep to the row's end: a row with one door lines up with the rows that have two. */
+.t td.sx-door { text-align: end; }
+/* …and its chevron keeps to the row's end, whatever wraps beside it. */
+.bx.sx-row.sx-door-row { position: relative; }
+a.bx.sx-row.sx-door-row { padding-inline-end: 18px; }
+.bx.sx-row.sx-door-row > .sui-icon.icon-chevron-right { position: absolute; inset-inline-end: 2px; top: 50%; transform: translateY(-50%); }
+[dir="rtl"] .bx.sx-row.sx-door-row > .sui-icon.icon-chevron-right { transform: translateY(-50%) scaleX(-1); }

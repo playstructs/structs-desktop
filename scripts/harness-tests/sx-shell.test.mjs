@@ -18,7 +18,7 @@ check('an unknown route falls back to Armada', d.querySelector('.sx-rail-item[ar
 
 w.Shell.menu(); await settle(w);
 const rows = [...d.querySelectorAll('.sx-menu-row')].map(r => r.textContent);
-check('the menu opens with next and the rooms', rows[0].startsWith('Now') && rows.some(r => r.startsWith('Open Energy')), rows.join(' | '));
+check('the menu opens with what needs you and the areas', rows[0].startsWith('1 thing needs you') && rows.some(r => r.startsWith('Open Energy')), rows.join(' | '));
 const field = d.querySelector('.sx-float input');
 field.value = 'ene'; field.dispatchEvent(new w.Event('input', { bubbles: true })); await settle(w);
 check('typing narrows the menu', [...d.querySelectorAll('.sx-menu-row')].every(r => /Energy/.test(r.textContent)));
@@ -56,7 +56,8 @@ w.Shell.messagesDock = o => docked.push(o);
 w.Shell.talk('1-61'); w.Shell.talk('2-8812'); w.Shell.talk('9-271'); w.Shell.objectRoom('2-223');
 w.Shell.talk('4-12', '1-77'); w.Shell.talk('10-31'); w.Shell.talk('1-1950'); w.Shell.talk({ roomId: '!r:oh', guildId: '0-1' }); w.Shell.talk();
 check('a player row opens a direct conversation, a planet or fleet row its room', JSON.stringify(docked.slice(0, 4)) === '[{"playerId":"1-61"},{"objectId":"2-8812"},{"objectId":"9-271"},{"objectId":"2-223"}]', JSON.stringify(docked));
-check('an object with no room of its own opens with its owner, else the inbox', JSON.stringify(docked[4]) === '{"playerId":"1-77"}' && docked[5] === undefined);
+check('an object with no messages of its own opens where it is talked about, with its owner when one is known', JSON.stringify(docked[4]) === '{"about":"4-12","playerId":"1-77"}' && JSON.stringify(docked[5]) === '{"about":"10-31"}', JSON.stringify(docked.slice(4, 6)));
+check('Shell.has says which areas this window loaded', w.Shell.has('armada') && !w.Shell.has('assets') && !w.Shell.has('decks'));
 check('an id is matched whole, a known room is passed through, nothing opens the inbox', docked[6].playerId === '1-1950' && docked[7].roomId === '!r:oh' && docked[7].guildId === '0-1' && docked[8] === undefined);
 check('with no Map room loaded, the map door opens the map window', (await Promise.resolve(w.Shell.map('2-223')).catch(() => {}), w.__CALLS__.at(-1).command === 'mcp_raid_view_open' && w.__CALLS__.at(-1).args.planetId === '2-223'));
 
@@ -72,12 +73,12 @@ check('the narrow failed state puts the retry under the words', K.failed(new Err
 check('a field that fills its row, and the compact number field', K.entry('Name', 'NAME', '').classList.contains('sx-fill') && K.field('Blocks', 100, () => {}, 1, 500).field.value === '100');
 
 // The merged browser page: every room's sample data at once, the room on screen answers.
-const ALL = ['armada', 'energy', 'guild', 'intel', 'map', 'messages', 'shared', 'system', 'work'];
-const m = await boot({ hash: '#armada/orders/defend', rooms: ['armada', 'energy', 'guild', 'work', 'intel', 'sim', 'system', 'messages', 'map'], extra: ['frontend/console/dossier.js', 'frontend/console/needs.js'], fixtures: ALL, merged: true });
+const ALL = ['armada', 'assets', 'energy', 'guild', 'intel', 'map', 'messages', 'shared', 'system', 'work'];
+const m = await boot({ hash: '#armada/orders/defend', rooms: ['armada', 'energy', 'assets', 'guild', 'work', 'intel', 'sim', 'system', 'messages', 'map'], extra: ['frontend/console/dossier.js', 'frontend/console/needs.js'], fixtures: ALL, merged: true });
 await settle(m, 120);
 const room = () => m.document.getElementById('workspace').textContent;
 check('merged: Armada reads its own orders', /DEFEND/.test(room()) && !/NO SUCH ORDER/.test(room()) && m.__WHO__('mcp_orders_status') === 'armada');
-for (const [hash, file, want] of [['#energy/vault', 'energy', /SWEEP NOW/], ['#settings/status/agents', 'system', /AGENT ACCESS/], ['#cluster/engine', 'work', /PROOFS AT ONCE/], ['#guild/members', 'guild', /MEMBER/], ['#lab/record', 'intel', /RAIDS WON/], ['#comms', 'messages', /./], ['#map/2-223', 'map', /PLANET 2-223/], ['#sim', 'shared', /./]]) {
+for (const [hash, file, want] of [['#energy/power', 'energy', /HEADROOM/], ['#assets/sweep', 'assets', /SWEEP/], ['#settings/status/agents', 'system', /AGENT ACCESS/], ['#cluster/engine', 'work', /PROOFS AT ONCE/], ['#guild/members', 'guild', /MEMBER/], ['#lab/record', 'intel', /RAIDS WON/], ['#comms', 'messages', /./], ['#map/2-223', 'map', /PLANET 2-223/], ['#sim', 'shared', /./]]) {
   await go(m, hash); await settle(m, 150);
   check('merged: ' + hash + ' is answered by its own sample data', m.__WHO__('mcp_roster') === (file === 'intel' || file === 'map' ? 'armada' : file) && want.test(room()) && !/NO SAMPLE DATA|UNAVAILABLE/.test(room()), m.__WHO__('mcp_roster') + ' ' + room().slice(0, 160));
 }
@@ -120,6 +121,8 @@ check('merged: a command no room on screen answers still has an owner', (await g
   check('the Console draws at medium by default', h.dataset.text === 'medium' && w5.Shell.textSize() === 'medium');
   check('a chosen size is applied and kept', w5.Shell.textSize('small') === 'small' && h.dataset.text === 'small' && w5.localStorage.getItem('structs.console.text') === 'small');
   check('an unknown size is refused', w5.Shell.textSize('huge') === 'small');
+  check('a projector size is offered after Large', w5.Shell.textSizes.join(' ') === 'small medium large xlarge' && w5.Shell.textSize('xlarge') === 'xlarge' && h.dataset.text === 'xlarge'
+    && /html\[data-text="xlarge"\] \{ --sx-size: 1\.25; \}/.test((await import('node:fs')).readFileSync(new URL('../../frontend/console/kit.css', import.meta.url), 'utf8')));
 }
 
 // Decks is gone: a route kept from before it left opens the default room, never a blank screen.
@@ -133,5 +136,134 @@ check('merged: a command no room on screen answers still has an owner', (await g
   await go(w7, '#decks/library');
   check('…and from inside the Console too', w7.document.querySelector('.sx-rail-item[aria-current="page"]').textContent === 'ARMADA' && w7.localStorage.getItem('structs.console.last-room') === 'armada');
   check('no script, room or menu row for Decks is left', !w7.document.querySelector('script[src*="room-decks"]') && !w7.ConsoleMenu.ROOMS.some(r => r.id === 'decks') && !w7.Shell.setSubs);
+}
+
+// ── Review fixes (2026-12-12): landmarks, headings, the live region, focus, floats, the dock, Assets ──
+{
+  const a = await boot({ hash: '#armada/roster', rooms: ['armada', 'energy', 'assets', 'system'], fixtures: ['armada'], extra: ['frontend/console/dossier.js', 'frontend/console/needs.js'] }), da = a.document, K = a.Kit;
+  await settle(a, 120);
+  check('landmarks: the rail and the tabs are navigation, the screen is main', da.querySelector('nav.sx-rail-list').getAttribute('aria-label') === 'Console' && da.querySelector('#sx-main .sui-screen-nav-items').getAttribute('role') === 'navigation'
+    && da.querySelector('#sx-main .sui-screen-nav-items').getAttribute('aria-label') === 'Armada' && da.getElementById('workspace').getAttribute('role') === 'main');
+  check('a sub-screen has its own heading under the area\'s', da.querySelector('#workspace h1').textContent === 'Armada' && da.querySelector('#workspace h2').textContent === 'Roster' && /Structs · Armada · Roster/.test(da.title));
+  check('a section\'s tag is a heading under those', K.sec('POWER').firstChild.getAttribute('role') === 'heading' && K.sec('POWER').firstChild.getAttribute('aria-level') === '3' && K.card('X').tag.getAttribute('role') === 'heading');
+  const live = da.getElementById('sx-live');
+  check('one polite live region says where a route landed', live.getAttribute('aria-live') === 'polite' && live.getAttribute('role') === 'status' && da.querySelectorAll('[aria-live]').length === 1 && /Armada, Roster|Reading/i.test(live.textContent), live.textContent);
+  a.Shell.say('Rental landed'); await settle(a, 60);
+  check('Shell.say puts words in it', live.textContent === 'Rental landed');
+  check('Assets is on the rail after Energy, with a name and an icon', [...da.querySelectorAll('.sx-rail-item')].map(x => x.dataset.room).join(' ') === 'armada energy assets guild cluster lab sim settings' && da.querySelector('.sx-rail-item[data-room="assets"]').getAttribute('aria-label') === 'Assets' && !!da.querySelector('.sx-rail-item[data-room="assets"] .icon-send-alpha'));
+  await go(a, '#energy/vault/to/1-61');
+  check('the old Vault address opens Send in Assets, carrying who to', a.location.hash === '#assets/send/to/1-61' && da.querySelector('.sx-rail-item[aria-current="page"]').dataset.room === 'assets', a.location.hash);
+  await go(a, '#energy/vault');
+  check('…and the bare one opens Assets', a.location.hash === '#assets');
+
+  // the rail's who: two links side by side, never one inside the other
+  const who = da.getElementById('sx-who');
+  check('the guild link is not inside the portrait link', !who.querySelector('a a') && (!who.querySelector('.sx-who-guild') || who.querySelector('.sx-who-guild').parentElement.tagName === 'DIV') && /^You: /.test(who.querySelector('.sx-who-you').getAttribute('aria-label')));
+
+  // kit semantics
+  const t = K.table([['NAME', 50], ['STATE', 50]], [['Vanta-021', 'DARK']], { onRow() {} }).querySelector('tbody tr');
+  check('a table row that acts is a named button', t.getAttribute('role') === 'button' && t.getAttribute('aria-label') === 'Vanta-021, DARK' && t.tabIndex === 0);
+  let rowHit = 0; const t2 = K.table([['A', 100]], [['x']], { onRow() { rowHit++; }, rowName: () => 'Open x' }).querySelector('tbody tr');
+  da.getElementById('workspace').append(t2.closest('.sx-scroll-x'));
+  t2.dispatchEvent(new a.KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }));
+  check('…Space presses it, and it takes a better name', rowHit === 1 && t2.getAttribute('aria-label') === 'Open x');
+  {
+    let mapped = null; const was = a.Shell.map; a.Shell.map = id => { mapped = id; };
+    const pd = K.planetDoor('2-223');
+    check('K.planetDoor: the planet icon, named, the same door class as the message door', pd.classList.contains('door') && !!pd.querySelector('.icon-planet') && pd.getAttribute('aria-label') === 'Map of 2-223' && pd.getAttribute('role') === 'button' && K.planetDoor('2-9', 'Map of Kestrel 2-9').getAttribute('aria-label') === 'Map of Kestrel 2-9');
+    pd.click();
+    check('…it opens the map of that planet', mapped === '2-223');
+    check('…and is absent when no planet is known', K.planetDoor(null) === null && K.planetDoor('') === null && K.planetDoor('1-61') === null);
+    const tb = K.table([['WHO', 100]], [['Kestrel'], ['Mira']], { onRow() {}, doors: (r, i) => [K.planetDoor(i ? null : '2-223'), K.door('', null, () => {}, 'Message ' + r[0])] });
+    const cells = [...tb.querySelectorAll('td.sx-door')];
+    check('a table row can end in more than one door, on one line; a missing one leaves no gap', cells[0].querySelectorAll('.sx-doors > a').length === 2 && cells[0].querySelector('.sx-doors > a').classList.contains('sx-planet-door') && cells[1].querySelectorAll('.sx-doors > a').length === 1
+      && K.table([['A', 100]], [['x']], { doors: () => K.door('', null, () => {}) }).querySelectorAll('td.sx-door a').length === 1 && /@container sx-table \(max-width: 360px\) \{ \.sx-doors > \.sx-planet-door \{ display: none; \} \}/.test((await import('node:fs')).readFileSync(new URL('../../frontend/console/kit.css', import.meta.url), 'utf8')));
+    a.Shell.map = was;
+  }
+  check('a link that acts is a button; a link that goes somewhere is a link', K.link('FEED', () => {}).getAttribute('role') === 'button' && !K.link('GRID', '#energy/grid').hasAttribute('role'));
+  check('the charge battery is an image with a name', K.bat(3).getAttribute('role') === 'img' && K.bat(3).getAttribute('aria-label') === 'Charge 3 of 5');
+  check('a grid remembers its columns for the narrow-room rules', K.grid(4).dataset.cols === '4' && K.grid('1fr 224px').dataset.cols === 'own');
+  check('a sentence to read is in the reading face, in its own case', K.P('Rent 500 W from Sable').className.includes('sui-text-tiny') && K.P('x').classList.contains('sx-read'));
+  const css = (await import('node:fs')).readFileSync(new URL('../../frontend/console/kit.css', import.meta.url), 'utf8');
+  check('numbers are never cut: a stat wraps, it has no ellipsis', /\.bx\.sx-stat > \.sui-text-display \{[^}]*overflow-wrap: anywhere/.test(css) && !/\.bx\.sx-stat > \.sui-text-display \{[^}]*ellipsis/.test(css));
+  check('the focus ring is two pixels, off the control', /#sx-root :focus-visible \{ outline: 2px solid var\(--accent-primary-active\); outline-offset: 2px; \}/.test(css));
+  check('the active rail label uses the light accent (4.5:1 on the highlight)', /\.sx-rail-item\[aria-current="page"\] \.sui-text-label \{ color: var\(--accent-primary-active\); \}/.test(css));
+  check('layout is written for either direction', !/(^|[;{\s])(padding-left|padding-right|margin-left|border-left-color|text-align: left)\b/m.test(css.split('/* Armada (2026-12-11)')[0].replace(/\.sx-cols3[^\n]*/g, '')), (css.split('/* Armada (2026-12-11)')[0].match(/[^\n]*(padding-left|margin-left|text-align: left)[^\n]*/) || [''])[0].slice(0, 120));
+  check('a 1080p window draws Medium larger, and a narrow room folds its grids', /min-width: 1800px\) and \(min-height: 1000px\)[^{]*\{ html:not\(\[data-text="large"\]\):not\(\[data-text="small"\]\):not\(\[data-text="xlarge"\]\) \{ --sx-size: 0\.875; \}/.test(css) && /@container sx-room \(max-width: 520px\)/.test(css));
+
+  // a wait that does not end offers a way on
+  const slow = K.loading('READING THE GRID', { after: 40 });
+  da.getElementById('workspace').append(slow); await settle(a, 120);
+  check('a wait that is still a wait says so and offers RETRY', /READING THE GRID · STILL WAITING/.test(slow.textContent) && /RETRY/.test(slow.textContent) && slow.getAttribute('role') === 'status', slow.textContent);
+  let again = 0; const own = K.loading('READING', { after: 30, retry: () => { again++; } });
+  da.getElementById('workspace').append(own); await settle(a, 80);
+  [...own.querySelectorAll('a')].find(x => x.textContent === 'RETRY').click();
+  check('…the caller\'s own retry when it gave one', again === 1);
+
+  // focus follows the redraw
+  await go(a, '#armada/roster'); await settle(a, 120);
+  const chip = [...da.querySelectorAll('#workspace a')].find(x => x.getAttribute('role') === 'button' || x.getAttribute('href'));
+  chip.focus();
+  await go(a, '#armada/orders'); await settle(a, 120);
+  check('after a route change focus is on the new screen\'s heading, not on the page', da.activeElement !== da.body && (da.activeElement.tagName === 'H2' || da.getElementById('workspace').contains(da.activeElement)), da.activeElement.tagName);
+  const b1 = K.btn('ALL 12', 'secondary', () => {}); da.getElementById('workspace').append(b1); b1.focus();
+  b1.replaceWith(K.btn('ALL 14', 'secondary', () => {})); await settle(a, 40);
+  check('a control that is redrawn keeps the focus (matched by its words, figures aside)', da.activeElement.textContent === 'ALL 14', da.activeElement.tagName + ' ' + da.activeElement.textContent);
+
+  // the ticket
+  const long = 'DECOY 324 → 325 · PRODUCTIVE 2700 → 2699 · RAIDER 14 → 14 · LEAN FACTORY 0 → 1 · VULTURE 0 → 0';
+  let signed = 0;
+  const done1 = a.Shell.ticket({ title: 'Retune', rows: [['changes', long], ['charged acts from', 'the next round onward for every replicant in the selection'], null, ['cost', K.alpha(2.5)]], verb: 'RETUNE', sign: async () => { signed++; return { message: 'Retuned' }; } });
+  await settle(a, 40);
+  const tk = da.querySelector('.sx-float');
+  const val = [...tk.querySelectorAll('.sx-ticket-value')];
+  check('a ticket is a named modal dialog with the focus on its verb', tk.getAttribute('role') === 'dialog' && tk.getAttribute('aria-modal') === 'true' && tk.getAttribute('aria-label') === 'Retune' && da.activeElement.textContent === 'RETUNE');
+  check('a ticket\'s values are whole: they wrap, nothing is cut', val.length === 3 && val[0].textContent === long.toUpperCase().replace('Α', 'α') && tk.querySelectorAll('.sx-ticket-row').length === 3 && /\.sx-ticket-row > \.sx-ticket-value \{[^}]*white-space: normal[^}]*overflow-wrap: anywhere/.test(css) && !tk.querySelector('.sx-ticket-row .el:last-child'), val[0] && val[0].textContent);
+  check('…it is as tall as its wrapped rows need, and scrolls its rows past the window', parseFloat(tk.style.height) > 150 + 3 * 18 && /\.sx-ticket > \.sx-fit > \.sx-ticket-rows \{[^}]*overflow: hidden auto/.test(css), tk.style.height);
+  [...tk.querySelectorAll('a')].find(x => x.textContent === 'RETUNE').click(); await settle(a, 80);
+  check('a signed act is said', signed === 1 && /Retune: Retuned/.test(live.textContent), live.textContent);
+  [...da.querySelectorAll('.sx-float a')].find(x => x.textContent === 'DONE').click(); await done1;
+  const refused = a.Shell.ticket({ title: 'Send', rows: [['to', '1-61']], verb: 'SEND', sign: async () => { throw new Error('insufficient funds'); } });
+  await settle(a, 40);
+  [...da.querySelectorAll('.sx-float a')].find(x => x.textContent === 'SEND').click(); await settle(a, 80);
+  check('a refused act is said too, in the backend\'s words', /Send refused: insufficient funds/.test(live.textContent), live.textContent);
+  da.dispatchEvent(new a.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await refused;
+
+  // the dock
+  a.Shell.dock([{ label: 'ORBITAL HYDRO', render: f => f.append(K.L('x')) }, { label: 'INBOX', render() {} }], 0);
+  const dock = da.getElementById('sx-dock');
+  check('the dock is a named region with tabs', dock.getAttribute('role') === 'complementary' && dock.querySelectorAll('[role=tab]').length === 2 && dock.querySelector('[role=tab]').getAttribute('aria-selected') === 'true' && dock.querySelector('[role=tab]').title === 'ORBITAL HYDRO');
+  da.dispatchEvent(new a.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await settle(a, 30);
+  check('Escape closes the dock', !da.getElementById('sx-dock'));
+  check('the dock lies over a screen it would squeeze under 560 px, and its tab names cannot overlap', /const ROOM_MIN = 560;/.test((await import('node:fs')).readFileSync(new URL('../../frontend/console/shell.js', import.meta.url), 'utf8')) && /#sx-dock \.sui-screen-nav-item \{ max-width: 132px; overflow: hidden; text-overflow: ellipsis/.test(css));
+
+  // "Messages about <object>": the shell's own talk, with no room's wrapper
+  {
+    let asked = null; a.Shell.messagesDock = o => { asked = o; };
+    a.Shell.talk('4-7', '1-194');
+    check('talk on a substation opens where it is talked about, its owner as the one to talk to', JSON.stringify(asked) === '{"about":"4-7","playerId":"1-194"}', JSON.stringify(asked));
+    a.Shell.talk('10-3'); check('…an owner is optional', JSON.stringify(asked) === '{"about":"10-3"}', JSON.stringify(asked));
+    a.Shell.talk('1-88'); check('…a player is still a direct conversation, a planet its own', JSON.stringify(asked) === '{"playerId":"1-88"}');
+    a.Shell.talk('2-223'); check('…and a planet its own messages', JSON.stringify(asked) === '{"objectId":"2-223"}');
+    delete a.Shell.messagesDock;
+    // Escape and the dock: a field elsewhere keeps its own Escape
+    a.Shell.dock([{ label: 'INBOX', render() {} }], 0);
+    const field = K.input('Find', '', 'vanta').field; da.getElementById('workspace').append(field); field.focus();
+    da.dispatchEvent(new a.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await settle(a, 20);
+    check('Escape in a screen\'s own field that holds text leaves the dock open', !!da.getElementById('sx-dock'));
+    field.value = '';
+    da.dispatchEvent(new a.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await settle(a, 20);
+    check('…an empty field has nothing to cancel: the dock closes', !da.getElementById('sx-dock'));
+    field.blur(); field.remove(); a.Shell.undock();
+    check('names can be hidden for the whole Console: your own stays', a.Shell.hideNames() === false && a.Shell.named('Kestrel', '1-88') === 'Kestrel' && (a.localStorage.setItem('structs.console.hide-names', '1'), a.Shell.named('Kestrel', '1-88') === '1-88' && a.Shell.named('You', '1-194', true) === 'You'));
+    a.localStorage.removeItem('structs.console.hide-names');
+  }
+
+  // a choice kept for the whole Console
+  check('Shell.pref keeps a choice and mirrors it on the page', a.Shell.pref('hide-names') === null && a.Shell.pref('hide-names', true) === true && a.Shell.pref('hide-names') === true && da.documentElement.dataset.prefHideNames === 'true'
+    && a.Shell.pref('hide-names', false) === false && a.Shell.pref('hide-names') === null && !('prefHideNames' in da.documentElement.dataset));
+  a.ConsoleTextSize('large');
+  check('the native View ▸ Text Size reaches the page', da.documentElement.dataset.text === 'large' && a.Shell.textSize() === 'large');
+  a.Shell.textSize('medium');
 }
 done();

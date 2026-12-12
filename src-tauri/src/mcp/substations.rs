@@ -149,6 +149,35 @@ fn connected_players(substation_id: &str) -> Option<Vec<Connected>> {
     })
 }
 
+/// What the connected players take THROUGH a station: for each, the part of its
+/// draw its own capacity does not cover, never more than the share the station
+/// pays it. This is a station's real load: an uncapped station hands every
+/// connection the same share whether or not anyone uses it. Pure.
+pub fn drawn_through(players: &[Connected], share: u64) -> u64 {
+    players.iter().map(|(_, own, draw)| draw.saturating_sub(*own).min(share)).fold(0u64, u64::saturating_add)
+}
+
+/// The stations the players we hold keys for are connected to, with how many
+/// of them sit on each (local snapshot). Empty while the snapshot is not ready.
+fn held_stations() -> Vec<(String, usize)> {
+    let held: Vec<String> = crate::mcp::signer::held().into_iter().map(|h| h.player_id).collect();
+    crate::mcp::perception::with_snapshot(|s| {
+        let mut out: Vec<(String, usize)> = Vec::new();
+        for pid in &held {
+            let Some(sub) = s.players.get(pid).and_then(|row| row.get("substationId").or_else(|| row.get("substation_id"))).and_then(|v| v.as_str()) else { continue };
+            if !sub.starts_with("4-") {
+                continue;
+            }
+            match out.iter_mut().find(|(id, _)| id == sub) {
+                Some(hit) => hit.1 += 1,
+                None => out.push((sub.to_string(), 1)),
+            }
+        }
+        out
+    })
+    .unwrap_or_default()
+}
+
 /// Apply the existing share preview to the connections present in this snapshot.
 fn power_impact(players: &mut [Connected], current_share: u64, new_share: u64) -> Value {
     players.sort_unstable_by(|a, b| a.0.cmp(&b.0));
@@ -244,12 +273,21 @@ async fn standing(client: &CosmosClient, me: &str, substation_id: &str, owner: &
 /// The substations the primary may run: its own, its guild's, and any it
 /// holds a direct grant on — each with its share, cap and whether you can
 /// change it.
+///
+/// The Console's read also lists the stations its held players are CONNECTED
+/// to (the guild's entry station is usually owned by another player), marked
+/// `joined` with how many of ours sit there: read-only rows, so an officer
+/// sees every station that matters with one load figure.
 pub async fn list() -> Result<Value, String> {
-    list_as(&Signer::primary()?).await
+    list_rows(&Signer::primary()?, true).await
 }
 
 /// [`list`] for any signer — a founder sees its guild's substations.
 pub async fn list_as(signer: &Signer) -> Result<Value, String> {
+    list_rows(signer, false).await
+}
+
+async fn list_rows(signer: &Signer, with_joined: bool) -> Result<Value, String> {
     let me = signer.player_id.clone();
     let client = CosmosClient::new();
     let (guild, my_rank) = my_guild(&client, &me).await;
@@ -273,11 +311,19 @@ pub async fn list_as(signer: &Signer) -> Result<Value, String> {
             ids.push(g);
         }
     }
+    let administered = ids.len();
+    let joined = if with_joined { held_stations() } else { Vec::new() };
+    for (id, _) in &joined {
+        if !ids.contains(id) {
+            ids.push(id.clone());
+        }
+    }
     let mut out = Vec::new();
-    for id in ids {
+    for (at, id) in ids.into_iter().enumerate() {
         let Ok(v) = client.query_entity("substation", &id).await else { continue };
         let st = Station::of(&v);
-        let why = standing(&client, &me, &id, &st.owner, &guild, my_rank).await;
+        // A station that is only joined is not ours to run: no standing to read.
+        let why = if at < administered { standing(&client, &me, &id, &st.owner, &guild, my_rank).await } else { None };
         // Follow-up: the chain name, and who on it is dark (power rule, snapshot).
         let name = v.pointer("/Substation/name").and_then(|n| n.as_str()).map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
         let dark = dark_on(&id, st.share as f64);
@@ -301,6 +347,16 @@ pub async fn list_as(signer: &Signer) -> Result<Value, String> {
         let row = out.last_mut().expect("just pushed");
         if let Some(n) = name {
             row["name"] = json!(n);
+        }
+        // What the station can hand out at all (the keeper's 90%), and what its
+        // connections take through it: LOAD is drawn ÷ usable_total.
+        row["usable_total_mw"] = json!(crate::mcp::guild_power::substation_usable(st.capacity, 0.0));
+        if let Some(players) = connected_players(&id).filter(|p| !p.is_empty() || st.count == 0) {
+            row["drawn_mw"] = json!(drawn_through(&players, st.share));
+            row["members_read"] = json!(players.len());
+        }
+        if let Some((_, n)) = joined.iter().find(|(j, _)| *j == id) {
+            row["joined"] = json!(n);
         }
         if let Some((count, need)) = dark {
             row["dark"] = json!(count);
@@ -527,6 +583,16 @@ pub async fn execute_as(app: &tauri::AppHandle, signer: &Signer, substation_id: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_station_s_load_is_what_its_connections_take_through_it() {
+        // (id, own capacity, draw): one covered by its own power, one that takes
+        // part of the share, one that would take more than the share pays.
+        let players: Vec<Connected> = vec![("1-1".into(), 166_000, 141_000), ("1-2".into(), 1_000, 5_000), ("1-3".into(), 0, 9_000)];
+        assert_eq!(drawn_through(&players, 7_000), 0 + 4_000 + 7_000);
+        assert_eq!(drawn_through(&players, 0), 0);
+        assert_eq!(drawn_through(&[], 7_000), 0);
+    }
 
     #[test]
     fn contribution_quotes_include_loss_load_rounding_and_cap() {

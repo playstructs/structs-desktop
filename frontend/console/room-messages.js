@@ -9,6 +9,8 @@
  *   Shell.messagesDock({objectId: '2-8812'})   that planet's conversation
  *   Shell.messagesDock({playerId: '1-61'})     a direct conversation
  *   Shell.messagesDock({roomId, guildId})      a room
+ *   Shell.messagesDock({about: '4-1', playerId?})   where that object is talked about, with it attached
+ *   Shell.hideNames()                          whether names are hidden (Messages ▸ Identity ▸ HIDE NAMES)
  */
 (function () {
   'use strict';
@@ -25,7 +27,9 @@
     rally: ['raid', 'RALLY', 'destructive', 'accent-destructive', 'sx-bad'],
   };
   const KIND_OF = { 0: 'guild', 1: 'player', 2: 'planet', 3: 'reactor', 4: 'substation', 5: 'struct', 9: 'fleet', 10: 'provider', 11: 'agreement' };
-  const COMMANDS = [['/dm', 'PLAYER'], ['/join', 'ROOM'], ['/ping', 'KIND ID'], ['/pin', 'LAST MESSAGE'], ['/mute', ''], ['/as', 'IDENTITY'], ['/whois', 'ID'], ['/leave', ''], ['/help', '']];
+  const COMMANDS = [['/dm', 'PLAYER'], ['/join', 'ROOM'], ['/ref', 'NAME OR ID'], ['/ping', 'KIND'], ['/pin', 'LAST MESSAGE'], ['/mute', ''], ['/as', 'IDENTITY'], ['/whois', 'ID'], ['/leave', ''], ['/help', '']];
+  const ANY_ID = /^(?:10|11|[0-59])-\d{1,9}$/, PLAYER_ID = /^1-\d{1,9}$/;
+  const RECENT_KEY = 'structs.console.recent-refs', HIDE_KEY = 'structs.console.hide-names';
 
   const css = (n, s) => { Object.assign(n.style, s); return n; };
   /* replaceChildren that skips what is absent, as the kit's builders do. */
@@ -35,6 +39,9 @@
   const inp = (...a) => { const f = K.input(...a); f.style.minWidth = '0'; f.field.style.minWidth = '0'; f.field.style.width = '100%'; return f; };
   const isLine = m => !!m && (m.local === 'note' || m.kind === 'event' || m.kind === 'guild_plan' || m.gone || (m.kind === 'notice' && m.body === 'message removed') || !!(m.work && m.work.kind !== 'offer'));
   const say = e => String((e && e.message) || e || 'Unavailable');
+  const STALE_MS = 20000;
+  /* A table's rows, named for a screen reader (the kit makes them reachable and Enter opens them). */
+  function label(table, names) { [...table.querySelectorAll('tbody tr')].forEach((tr, n) => { if (names[n]) tr.setAttribute('aria-label', K.up(names[n])); }); return table; }
   const enc = encodeURIComponent;
   const pad = n => String(n).padStart(2, '0');
   const MONTHS = 'JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC'.split(' ');
@@ -42,8 +49,18 @@
   function dayOf(ts) {
     const d = new Date(ts), n = new Date(), day = x => Math.floor(new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime() / 86400000);
     const gap = day(n) - day(d);
-    return gap <= 0 ? 'TODAY' : gap === 1 ? 'YESTERDAY' : MONTHS[d.getMonth()] + ' ' + d.getDate();
+    return gap <= 0 ? 'TODAY' : gap === 1 ? 'YESTERDAY' : MONTHS[d.getMonth()] + ' ' + d.getDate() + (d.getFullYear() === n.getFullYear() ? '' : ' ' + d.getFullYear());
   }
+  /* A battle link is carried for the app, not for the reader: the card under the message is the link. */
+  const clean = body => String(body == null ? '' : body).replace(/\s*[—–-]?\s*https?:\/\/structs\.app\/\S+/g, '').trim();
+  /* Alpha is written one way (K.alpha). A reading that arrives as words ("240.43Kα") is read back to its figure. */
+  function alphaOf(value) {
+    const m = /^\s*(-?[\d,]*\.?\d+)\s*([KMB]?)\s*(?:α|Α|ALPHA)?\s*$/i.exec(String(value == null ? '' : value));
+    if (!m) return null;
+    const n = Number(m[1].replace(/,/g, '')) * ({ K: 1e3, M: 1e6, B: 1e9 }[m[2].toUpperCase()] || 1);
+    return Number.isFinite(n) ? n : null;
+  }
+  const reading = r => { const a = /^alpha$/i.test(r.label || '') ? alphaOf(r.value) : null; return K.kv(K.up(r.label), a == null ? K.up(r.value) : K.alpha(a)); };
   const when = ts => (dayOf(ts) === 'TODAY' ? hhmm(ts) : dayOf(ts));
   /* Exact game ids in a sentence: never a prefix, never part of a longer id. */
   function idsIn(text) {
@@ -57,15 +74,65 @@
      data: kept as given, keyed by player id, and only ever handed to K.pp. */
   const faces = new Map();
   const pidOf = userId => { const m = /^@(1-\d{1,9}):/.exec(String(userId || '')); return m ? m[1] : null; };
-  function learn(pid, attrs) { if (/^1-\d{1,9}$/.test(pid || '') && attrs && (typeof attrs === 'string' || typeof attrs === 'object')) faces.set(pid, attrs); }
-  const learnAll = list => { for (const x of list || []) if (x) learn(x.player_id || pidOf(x.user_id || x.sender), x.pfp_attrs); };
-  const pp = (pid, own, size) => K.pp(own || (pid && faces.get(pid)) || null, size);
+  function learn(pid, attrs) { if (PLAYER_ID.test(pid || '') && attrs && (typeof attrs === 'string' || typeof attrs === 'object')) faces.set(pid, attrs); }
+  /* Hide names (a stream, a class): other people's names, portraits and room names are drawn as stand-ins
+     that stay the same while the window is open. One switch (Messages ▸ Identity), kept on this machine, off
+     unless switched on. What people WRITE is not touched. */
+  const hide = { on: false, people: new Map(), rooms: new Map(), byName: new Map() };
+  try { hide.on = localStorage.getItem(HIDE_KEY) === '1'; } catch (e) { /* private mode */ }
+  const learnAll = list => { for (const x of list || []) { if (!x) continue; const pid = x.player_id || pidOf(x.user_id || x.sender), n = x.sender_name || x.username || x.name; learn(pid, x.pfp_attrs); if (pid && n && !x.room_id) hide.byName.set(String(n).toLowerCase(), pid); } };
+  const mineId = () => { const s = speaker(); return s.id || (hub.me && hub.me.player_id) || ''; };
+  const masked = pid => hide.on && pid !== mineId();
+  /* A person's name as it is drawn. */
+  function nameOf(name, pid, self) {
+    if (!hide.on || self || (pid && pid === mineId()) || (name && (name === hub.selfName || name === 'YOU'))) return name || pid || '—';
+    const key = pid || hide.byName.get(String(name || '').toLowerCase()) || 'n:' + String(name || '').toLowerCase();
+    if (key === mineId()) return name || pid;
+    if (!hide.people.has(key)) hide.people.set(key, 'PLAYER ' + (hide.people.size + 1));
+    return hide.people.get(key);
+  }
+  const idText = pid => (masked(pid) ? '' : pid || '');
+  const pp = (pid, own, size) => K.pp(masked(pid) ? null : own || (pid && faces.get(pid)) || null, size);
+  /* A name that opens that player's dossier. */
+  function who(name, pid, t, self) {
+    const text = K.up(nameOf(name, pid, self));
+    if (!PLAYER_ID.test(pid || '')) return el1(text, t);
+    const a = K.el('a', 'el'); a.href = '#'; a.title = text; a.dataset.dossier = pid; a.setAttribute('aria-label', 'Dossier: ' + text);
+    put(a, K.L(text, t));
+    a.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); Shell.dossier(pid); });
+    return a;
+  }
+  function face(pid, own, size, name) {
+    const p = pp(pid, own, size);
+    if (!PLAYER_ID.test(pid || '')) return p;
+    const a = K.el('a'); a.href = '#'; a.dataset.dossier = pid; a.style.flex = 'none'; a.setAttribute('aria-label', 'Dossier: ' + K.up(nameOf(name, pid)));
+    put(a, p);
+    a.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); Shell.dossier(pid); });
+    return a;
+  }
+  /* What an object is called in a row: a player by name, anything else by its title. */
+  const refTitle = (card, id) => (!card ? id : card.kind === 'player' ? nameOf(card.title, card.id) : card.title || id);
+  function recent(add) {
+    let list = [];
+    try { const v = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'); if (Array.isArray(v)) list = v.filter(x => typeof x === 'string' && ANY_ID.test(x)); } catch (e) { /* none kept */ }
+    if (add && ANY_ID.test(add)) { list = [add].concat(list.filter(x => x !== add)).slice(0, 8); try { localStorage.setItem(RECENT_KEY, JSON.stringify(list)); } catch (e) { /* private mode */ } }
+    return list;
+  }
+  /* Rows standing in for what is being read. */
+  function skeleton(n, tall) {
+    const c = css(K.col(), { gap: tall ? 'var(--spacing-md)' : '3px', alignSelf: 'stretch' });
+    c.dataset.skeleton = '1'; c.setAttribute('aria-busy', 'true'); c.setAttribute('aria-label', 'Reading');
+    for (let i = 0; i < n; i++) put(c, css(K.el('div', 'bx sx-quiet'), { height: tall ? '26px' : '12px', padding: '0', opacity: String(0.7 - i * (0.5 / n)), width: tall ? (86 - (i % 3) * 18) + '%' : '100%' }));
+    return c;
+  }
   const flush = (...kids) => { const c = K.col(...kids); c.classList.add('sx-flush'); return c; };
   const line = (...kids) => css(K.tight(...kids), { minHeight: '14px', gap: 'var(--spacing-sm)' });
-  const el1 = (text, t) => { const l = K.L(text, t); l.classList.add('el'); return l; };
+  const el1 = (text, t) => { const l = K.L(text, t); l.classList.add('el'); l.title = String(text == null ? '' : text); return l; };
   function divider(text, t) { const d = K.el('div', 'dv'); put(d, K.L(text, t || 'hint')); if (t === 'warning') d.style.color = 'var(--text-warning)'; return d; }
   /* People coming and going: one quiet line for a run of the same thing, each person named. */
-  const whoOf = m => (m.self ? 'YOU' : m.sender_name || pidOf(m.sender) || m.sender || '—');
+  const whoOf = m => (m.self ? 'YOU' : nameOf(m.sender_name || pidOf(m.sender) || m.sender || '—', m.player_id || pidOf(m.sender)));
+  /* Machine lines: a proof found or sent. A run of them is one quiet line. */
+  const machine = m => !!(m && m.work && m.work.kind !== 'offer');
   function membershipLine(run) {
     const names = [...new Set(run.map(whoOf))], body = run[0].body || '';
     const text = names.length === 1 ? names[0] + ' ' + body + ' · ' + hhmm(run[run.length - 1].ts)
@@ -94,14 +161,19 @@
   }
 
   /* ── The hub: who we speak as, the conversations, the live events ───────── */
-  const hub = { status: null, net: null, key: null, rooms: [], presence: {}, known: false, sharing: null, health: { ok: true }, steps: null, typing: {},
-    handlers: new Set(), viewing: new Map(), browsed: new Map(), refs: new Map(), sent: [], me: null, stops: null, selfName: '' };
+  const hub = { status: null, net: null, key: null, rooms: [], rally: null, activity: {}, at: 0, presence: {}, known: false, sharing: null, health: { ok: true }, steps: null, typing: {},
+    handlers: new Set(), viewing: new Map(), browsed: new Map(), refs: new Map(), sent: [], me: null, stops: null, selfName: '', draft: null };
   try { hub.key = localStorage.getItem('structs.console.speak-as') || null; } catch (e) { /* private mode */ }
   const listed = r => r && !r.system && !r.sim_match && !r.superseded;
   const unreadTotal = () => hub.rooms.filter(r => listed(r) && r.joined).reduce((n, r) => n + (Number(r.unread) || 0), 0);
   const objectOf = room => { const m = /^#(?:planet|fleet)-(\d{1,2}-\d{1,9}):/.exec((room && room.canonical_alias) || ''); return m ? m[1] : null; };
   function roomName(room) {
     if (!room) return '—';
+    if (hide.on) {
+      if (room.section === 'direct') return K.up(nameOf(room.name, room.player_id));
+      if (!hide.rooms.has(room.room_id)) hide.rooms.set(room.room_id, 'ROOM ' + (hide.rooms.size + 1));
+      return hide.rooms.get(room.room_id);
+    }
     const n = K.up(room.name || room.canonical_alias || room.room_id);
     return room.section === 'direct' || objectOf(room) || n.startsWith('#') ? n : '#' + n;
   }
@@ -115,13 +187,25 @@
     return { id, name: name && name !== id ? name : '' };
   }
   const presenceOf = pid => { const p = pid && hub.presence[pid]; return !p ? null : p.state === 'online' ? 'here' : p.state === 'unavailable' ? 'away' : 'off'; };
+  /* When a person last spoke in a room (the app reads it from what sync holds); 0 when it has not said. */
+  const talkAt = r => { const a = r && hub.activity[r.room_id]; return (a && Number(a.last_talk_ts)) || 0; };
+  /* The conversation Messages opens on: one that named you, one with unread, the one a person spoke in last,
+     the guild's own room, then the pinned order. Never a room only machines write in while people talk elsewhere. */
+  function opening() {
+    const rank = r => (r.home_rank == null ? 99 : r.home_rank);
+    return hub.rooms.filter(r => listed(r) && r.joined).sort((a, b) => ((b.mention ? 1 : 0) - (a.mention ? 1 : 0)) || ((b.unread > 0 ? 1 : 0) - (a.unread > 0 ? 1 : 0)) || (talkAt(b) - talkAt(a))
+      || ((b.room_id === hub.rally ? 1 : 0) - (a.room_id === hub.rally ? 1 : 0)) || (rank(a) - rank(b)))[0] || null;
+  }
+  const tell = (name, p) => { for (const h of [...hub.handlers]) { try { h(name, p || {}); } catch (e) { /* one view must not stop the others */ } } };
+  Shell.hideNames = () => hide.on;
+  function setHide(on) { hide.on = !!on; try { localStorage.setItem(HIDE_KEY, hide.on ? '1' : '0'); } catch (e) { /* private mode */ } tell('hub::hide'); }
 
   let recount = 0;
   function countSoon() { clearTimeout(recount); recount = setTimeout(() => { Shell.state.counts.unread = hub.net && hub.net.logged_in ? unreadTotal() : Shell.state.counts.unread; Shell.refreshCounts(); }, 400); }
   function dispatch(name, p) {
     p = p || {};
     const mine = !p.guild_id || p.guild_id === hub.key;
-    if (name === 'matrix::rooms' && mine && Array.isArray(p.rooms)) { hub.rooms = p.rooms; learnAll(p.rooms); countSoon(); }
+    if (name === 'matrix::rooms' && mine && Array.isArray(p.rooms)) { hub.rooms = p.rooms; if (p.activity && typeof p.activity === 'object') hub.activity = p.activity; learnAll(p.rooms); countSoon(); }
     if (name === 'matrix::sync_health' && mine) hub.health = { ok: p.ok !== false, reason: p.reason || '', at: Date.now() };
     if (name === 'matrix::typing' && mine) hub.typing[p.room_id] = Array.isArray(p.names) ? p.names : [];
     if (name === 'matrix::status' && Array.isArray(p.steps)) hub.steps = { steps: p.steps, connecting: !!p.connecting, error: p.error || null, as_player: p.as_player || null };
@@ -129,8 +213,13 @@
       const id = p.identities[hub.key];
       if (id.phase && id.phase !== hub.net.state) { hub.net.state = id.phase; hub.net.reason = id.reason || null; hub.net.logged_in = ['idle', 'live', 'stalled'].includes(id.phase) && !!hub.net.user_id; name = 'hub::account'; }
     }
-    if (name === 'matrix::timeline' && mine) { learnAll(p.messages); maybePreview(p); }
-    for (const h of [...hub.handlers]) { try { h(name, p); } catch (e) { /* one view must not stop the others */ } }
+    if (name === 'matrix::timeline' && mine) {
+      learnAll(p.messages); maybePreview(p);
+      /* What was just said moves the room up the order, before the next list arrives. */
+      const said = (p.messages || []).filter(m => m && !machine(m) && ['text', 'emote'].includes(m.kind)).reduce((t, m) => Math.max(t, Number(m.ts) || 0), 0);
+      if (said && p.room_id) { const a = hub.activity[p.room_id] || (hub.activity[p.room_id] = {}); a.last_talk_ts = Math.max(Number(a.last_talk_ts) || 0, said); }
+    }
+    tell(name, p);
   }
   function listen() {
     if (hub.stops) return;
@@ -145,18 +234,28 @@
     hub.handlers.add(h);
     return () => hub.handlers.delete(h);
   }
+  /* The account and its conversations are asked for together; who is around follows on its own and repaints.
+     What was read last stays on screen until the new reading lands. */
   async function load(key) {
     listen();
-    const status = await S.commsStatus(key || hub.key || undefined);
+    const want = key || hub.key || undefined;
+    const early = want ? S.commsRooms(want).catch(() => null) : null, mine = hub.me ? null : S.accountContext().catch(() => null);
+    const status = await S.commsStatus(want);
     const nets = (status && status.networks) || [];
-    const net = nets.find(n => n.guild_id === (key || hub.key)) || nets.find(n => n.guild_id === status.selected) || nets[0] || null;
-    hub.status = status; hub.net = net; hub.key = net ? net.guild_id : null; hub.rooms = []; hub.loaded = false;
-    if (!hub.me) { try { hub.me = await S.accountContext(); } catch (e) { hub.me = null; } }
+    const net = nets.find(n => n.guild_id === want) || nets.find(n => n.guild_id === status.selected) || nets[0] || null;
+    if (!net || net.guild_id !== hub.key || !net.logged_in) { hub.rooms = []; hub.activity = {}; hub.rally = null; hub.loaded = false; }
+    hub.status = status; hub.net = net; hub.key = net ? net.guild_id : null;
+    /* Remembered, so the next cold read can ask for the account and its conversations at once. */
+    if (hub.key) { try { localStorage.setItem('structs.console.speak-as', hub.key); } catch (e) { /* private mode */ } }
+    if (mine) hub.me = await mine;
     if (net && net.logged_in) {
-      const r = await S.commsRooms(hub.key);
-      hub.rooms = (r && r.rooms) || []; hub.loaded = true; learnAll(hub.rooms);
+      const r = (early && want === hub.key && await early) || await S.commsRooms(hub.key);
+      hub.rooms = (r && r.rooms) || []; hub.rally = (r && r.rally_room_id) || null; hub.activity = (r && r.activity && typeof r.activity === 'object' && r.activity) || {};
+      hub.loaded = true; hub.at = Date.now(); learnAll(hub.rooms);
       speaker();
-      try { const p = await S.commsPresence(hub.key); hub.presence = (p && p.presence) || {}; hub.known = !!(p && p.known); hub.sharing = p ? !!p.sharing : null; } catch (e) { hub.presence = {}; hub.known = false; }
+      const who = hub.key;
+      S.commsPresence(who).then(p => { if (hub.key !== who) return; hub.presence = (p && p.presence) || {}; hub.known = !!(p && p.known); hub.sharing = p ? !!p.sharing : null; tell('hub::presence'); })
+        .catch(() => { if (hub.key === who) { hub.presence = {}; hub.known = false; tell('hub::presence'); } });
     }
     return hub;
   }
@@ -193,16 +292,18 @@
     const box = K.el('div', 'bx sx-row sx-quiet');
     css(box, { padding: '3px var(--spacing-sm)' });
     const bad = card.kind === 'planet' && card.raided;
-    const sub = card.kind === 'planet' ? (bad ? 'RAIDED · SHIELD ' + K.num(card.shield) : card.subtitle)
+    /* A card's own sub-line names its owner: with names hidden it says what the thing is instead. */
+    const plain = hide.on && (card.kind === 'player' ? masked(card.id) : !!card.owner) ? K.up(card.kind) : card.subtitle;
+    const sub = card.kind === 'planet' ? (bad ? 'RAIDED · SHIELD ' + K.num(card.shield) : plain)
       : card.kind === 'fleet' ? (card.away ? 'AWAY' : 'ON STATION') + (card.location ? ' · ' + card.location : '')
-      : card.kind === 'struct' ? (card.destroyed ? 'DESTROYED' : card.subtitle) : card.subtitle;
-    const names = css(flush(el1(K.up(card.title || card.id)), el1(K.up(sub || card.id), bad || card.destroyed ? 'destructive' : 'hint')), { flex: '1' });
+      : card.kind === 'struct' ? (card.destroyed ? 'DESTROYED' : plain) : plain;
+    const names = css(flush(el1(K.up(refTitle(card, card.id))), el1(K.up(sub || idText(card.id) || card.kind), bad || card.destroyed ? 'destructive' : 'hint')), { flex: '1' });
     const icon = card.kind === 'player' ? pp(card.id, card.pfp_attrs, 22) : K.ibox(String(card.icon || 'icon-unknown').replace(/^icon-/, ''), bad ? 'accent-destructive' : null);
     const more = K.col(); more.hidden = true;
     const caret = iconBtn('menu', 'More for ' + card.id, () => {
       more.hidden = !more.hidden;
       if (more.hidden || more.childNodes.length) return;
-      for (const r of card.rows || []) put(more, K.kv(K.up(r.label), K.up(r.value)));
+      for (const r of card.rows || []) put(more, reading(r));
       put(more, line(K.L('READ ' + K.ago(readAt) + ' AGO', 'hint'), K.sp(), K.link('COPY ID', () => { try { navigator.clipboard.writeText(card.id); } catch (e) { /* no clipboard */ } })), menuRows(acts.more));
       css(more, { border: '1px solid var(--border-subtle)', borderTop: '0', padding: 'var(--spacing-xs) var(--spacing-sm)' });
     });
@@ -210,17 +311,137 @@
     put(wrap, box, more);
     return wrap;
   }
+  /* The line: a face, one field, SEND. The face is who you speak as (press it to switch). "#" in the field,
+     or /ref, opens the picker that attaches an object without its id being typed; what is attached rides
+     above the line and travels in the message, where it unfurls as a row like any object named in one.
+     c: {ph, small, off, commands, complete(), onSend(text), onEscape(), onSpeakAs(key), nav(hash), named()} */
   function composer(c) {
-    const field = inp('Message', c.ph || 'MESSAGE, OR /HELP', '');
+    const field = inp('Message', c.ph || 'MESSAGE · # ATTACH · /HELP', '');
     css(field, { flex: '1 1 0', width: '0' });
-    const i = field.field, hint = K.col(), chip = K.col();
+    const i = field.field, hint = K.col(), chip = K.col(), tray = K.col(), pick = K.col(), refs = [];
     hint.hidden = true; css(hint, { gap: '0', border: '1px solid var(--border)', alignSelf: 'stretch' });
-    let recall = -1;
-    const submit = () => { const v = i.value.trim(); if (!v || c.off) return; i.value = ''; recall = -1; hints(); c.onSend(v); };
+    pick.hidden = true; css(pick, { alignSelf: 'stretch', maxHeight: '190px', overflowY: 'auto' });
+    let recall = -1, pseq = 0, first = null, byToken = false;
+    const closePick = () => { pseq++; pick.hidden = true; pick.replaceChildren(); delete pick.dataset.open; first = null; byToken = false; };
+    function paintTray() {
+      tray.replaceChildren();
+      if (!refs.length) return;
+      put(tray, css(K.tight(K.L('ATTACHED', 'hint'), ...refs.map(id => {
+        const card = (hub.refs.get(id) || {}).card;
+        const b = css(K.tight(el1(K.up(refTitle(card, id))), iconBtn('close', 'Remove ' + id, () => { refs.splice(refs.indexOf(id), 1); paintTray(); })), { gap: '2px', minWidth: '0', minHeight: '14px', padding: '0 var(--spacing-xs)', border: '1px solid var(--border-subtle)' });
+        b.dataset.attached = id;
+        return b;
+      })), { gap: 'var(--spacing-sm)', flexWrap: 'wrap', padding: '0 var(--spacing-sm)' }));
+    }
+    /* A message unfurls three objects at most, so three is what a line carries. */
+    function attach(id) {
+      if (!ANY_ID.test(id || '') || refs.includes(id) || refs.length >= 3 || c.off) return false;
+      refs.push(id); recent(id); paintTray();
+      refsFor([id]).then(n => { if (n) paintTray(); });
+      return true;
+    }
+    function choose(id) {
+      if (byToken) i.value = i.value.replace(/(^|\s)#[^\s#]*$/, '$1');
+      closePick(); attach(id); i.focus();
+    }
+    /* The picker: yours and recent before anything is typed; then people by name (with their planet and
+       fleet), guilds by name, your structs by type, or the object an id names. */
+    async function picker(q, token) {
+      const mine = ++pseq, me = mineId(), guild = hub.key, out = css(K.col(), { alignSelf: 'stretch' }), live = () => mine === pseq && pick.isConnected;
+      q = String(q || '').trim(); byToken = !!token; first = null;
+      pick.hidden = false; pick.dataset.open = 'attach';
+      const sec = K.sec('ATTACH', out); css(sec, { flex: 'none' });
+      fill(pick, sec);
+      const row = (id, group) => {
+        const card = (hub.refs.get(id) || {}).card;
+        if (!card || refs.includes(id)) return null;
+        const a = K.el('a', 'ln'); a.href = '#'; a.dataset.pick = id; a.setAttribute('aria-label', 'Attach ' + K.up(card.kind) + ' ' + K.up(refTitle(card, id)));
+        css(a, { minHeight: '18px', gap: 'var(--spacing-sm)', padding: '0 var(--spacing-xs)', alignSelf: 'stretch' });
+        /* The kind and the id are said once: a title that already carries them ("PLANET 2-223") is enough. */
+        const title = K.up(refTitle(card, id)), kind = K.up(card.kind), tail = group || idText(id) || '';
+        put(a, card.kind === 'player' ? pp(id, card.pfp_attrs, 14) : K.ic(String(card.icon || 'icon-unknown').replace(/^icon-/, ''), 'sm', 'accent-secondary'), el1(title), title.startsWith(kind) ? null : K.L(kind, 'hint'), K.sp(), tail && !title.includes(tail) ? K.L(tail, 'hint') : null);
+        a.addEventListener('click', e => { e.preventDefault(); choose(id); });
+        if (!first) first = id;
+        return a;
+      };
+      const group = (label, ids, tag) => { const rows = ids.map(id => row(id, tag)).filter(Boolean); if (rows.length) put(out, K.L(label, 'hint'), ...rows.slice(0, 6)); return rows.length; };
+      const soft = p => Promise.resolve().then(p).catch(() => null);
+      put(out, K.loading('READING'));
+      try {
+        if (!q) {
+          const [energy, subs] = await Promise.all([soft(() => S.energy()), soft(() => S.energySubstations()), refsFor([me, hub.me && hub.me.guild_id].filter(Boolean))]);
+          if (!live()) return;
+          const my = (hub.refs.get(me) || {}).card || {};
+          const stations = [energy && energy.substation && energy.substation.id].concat(((subs && subs.substations) || []).filter(s => s.owner === me).map(s => s.id)).filter((id, n, all) => ANY_ID.test(id || '') && all.indexOf(id) === n).slice(0, 4);
+          const mineIds = [my.planet_id, my.fleet_id, ...stations, hub.me && hub.me.guild_id, me].filter(id => ANY_ID.test(id || ''));
+          const seen = [...new Set((c.named ? c.named() : []).concat(recent()))].filter(id => !mineIds.includes(id)).slice(0, 6);
+          await refsFor(mineIds.concat(seen));
+          if (!live()) return;
+          out.replaceChildren();
+          if (!(group('MINE', mineIds) + group('RECENT', seen))) put(out, K.empty('NOTHING TO ATTACH'));
+        } else if (/^\d{1,2}-\d{1,9}$/.test(q)) {
+          await refsFor([q]);
+          if (!live()) return;
+          out.replaceChildren();
+          if (!group('OBJECT', [q])) put(out, K.empty('NOTHING BY THAT ID'));
+        } else {
+          const low = q.toLowerCase();
+          const [people, servers, hulls] = await Promise.all([soft(() => S.people(guild, q)), soft(() => S.commsServers()), me ? soft(() => S.hullReadiness([me], 'all', 0)) : null]);
+          if (!live()) return;
+          const hits = ((people && people.people) || []).slice(0, 4).map(p => p.player_id), guilds = ((servers && servers.servers) || []).filter(s => String(s.name || '').toLowerCase().includes(low) || String(s.tag || '').toLowerCase().includes(low)).map(s => s.guild_id).slice(0, 3);
+          const structs = ((hulls && hulls.rows) || []).filter(r => String(r.type || '').toLowerCase().includes(low)).map(r => r.id).slice(0, 4);
+          learnAll(people && people.people);
+          await refsFor(hits.concat(guilds, structs));
+          if (!live()) return;
+          const theirs = hits.flatMap(id => { const card = (hub.refs.get(id) || {}).card || {}; return [card.planet_id, card.fleet_id].filter(x => ANY_ID.test(x || '')).map(x => [x, id]); });
+          await refsFor(theirs.map(x => x[0]));
+          if (!live()) return;
+          out.replaceChildren();
+          let n = group('PEOPLE', hits);
+          const rows = theirs.map(([id, owner]) => row(id, K.up(nameOf(((hub.refs.get(owner) || {}).card || {}).title, owner)))).filter(Boolean);
+          if (rows.length) { put(out, K.L('THEIRS', 'hint'), ...rows.slice(0, 6)); n += rows.length; }
+          n += group('GUILDS', guilds) + group('YOUR STRUCTS', structs);
+          if (!n) put(out, K.empty('NOTHING BY THAT NAME'));
+        }
+      } catch (e) { if (live()) fill(out, K.failed(e, null, true)); }
+    }
+    /* Who you speak as: every identity that can send, from the face. */
+    async function speakMenu() {
+      if (pick.dataset.open === 'as') return closePick();
+      const mine = ++pseq;
+      pick.hidden = false; pick.dataset.open = 'as'; first = null; byToken = false;
+      const out = css(K.col(), { alignSelf: 'stretch' }), sec = K.sec('SPEAK AS', out); css(sec, { flex: 'none' });
+      fill(pick, sec); put(out, K.loading('READING'));
+      try {
+        const d = await identities();
+        if (mine !== pseq) return;
+        const me = (hub.me && hub.me.player_id) || '', rows = d.rows.filter(r => r.send || r.key === hub.key);
+        fill(out, ...rows.map(r => {
+          const on = r.key === hub.key, b = css(K.tight(pp(r.pid || me, null, 16), el1(r.pid ? K.up(r.name) : 'YOU', on ? 'primary' : null), r.pid ? K.L('REPLICANT', 'hint') : null, K.sp(),
+            on ? K.B('SPEAKING', 'solid') : K.link('SPEAK AS', () => { closePick(); if (c.onSpeakAs) c.onSpeakAs(r.key); })), { minHeight: '18px', gap: 'var(--spacing-sm)', alignSelf: 'stretch' });
+          b.dataset.speak = r.key;
+          return b;
+        }), K.tight(K.sp(), K.link('IDENTITY', () => (c.nav || Shell.go)('#comms/identity'))));
+      } catch (e) { if (mine === pseq) fill(out, K.failed(e, null, true)); }
+    }
+    const submit = () => {
+      const v = i.value.trim();
+      if (c.off || (!v && !refs.length)) return;
+      const cmd = /^\/(?:ref|attach)(?:\s+(.*))?$/i.exec(v);
+      if (cmd) { i.value = ''; hints(); return void picker(cmd[1] || '', false); }
+      i.value = ''; recall = -1; hints(); closePick();
+      if (v[0] === '/') return void c.onSend(v);
+      /* What is attached travels as the ids a message already unfurls. */
+      const named = idsIn(v), body = [v].concat(refs.filter(id => !named.includes(id))).filter(Boolean).join(' ');
+      refs.length = 0; paintTray();
+      c.onSend(body);
+    };
     function hints() {
       const v = i.value;
       hint.replaceChildren();
       hint.hidden = !(c.commands && /^\/\S*$/.test(v));
+      const tok = v[0] === '/' || c.off || c.attach === false ? null : /(?:^|\s)#([^\s#]*)$/.exec(v);
+      if (tok) picker(tok[1], true); else if (byToken) closePick();
       if (hint.hidden) return;
       for (const [cmd, arg] of c.commands.filter(x => x[0].startsWith(v.toLowerCase()))) {
         const r = css(K.tight(K.L(K.up(cmd)), K.sp(), K.L(arg, 'hint')), { minHeight: '18px', padding: '0 var(--spacing-sm)' });
@@ -230,7 +451,7 @@
     }
     i.addEventListener('input', hints);
     i.addEventListener('keydown', e => {
-      if (e.key === 'Enter') { e.preventDefault(); submit(); }
+      if (e.key === 'Enter') { e.preventDefault(); if (pick.dataset.open === 'attach' && byToken) { if (first) choose(first); } else submit(); }
       else if (e.key === 'Tab' && i.value) {
         const v = i.value, cut = v.lastIndexOf(' ') + 1, token = v.slice(cut).toLowerCase();
         if (!token) return;
@@ -240,17 +461,24 @@
         if (hit) { i.value = v.slice(0, cut) + hit + ' '; hints(); }
       } else if (e.key === 'ArrowUp' && hub.sent.length && (recall >= 0 || !i.value)) { e.preventDefault(); recall = Math.min(hub.sent.length - 1, recall + 1); i.value = hub.sent[hub.sent.length - 1 - recall]; }
       else if (e.key === 'ArrowDown' && recall >= 0) { e.preventDefault(); recall--; i.value = recall < 0 ? '' : hub.sent[hub.sent.length - 1 - recall]; }
-      else if (e.key === 'Escape' && c.onEscape && c.onEscape()) e.stopPropagation();
+      else if (e.key === 'Escape') {
+        if (!pick.hidden) { if (byToken) i.value = i.value.replace(/(^|\s)#[^\s#]*$/, '$1'); closePick(); e.stopPropagation(); e.preventDefault(); }
+        else if (c.onEscape && c.onEscape()) { e.stopPropagation(); e.preventDefault(); }
+      }
     });
     const send = K.btn('SEND', 'primary', submit);
     const bar = K.el('div', 'bx sx-row'); css(bar, { gap: 'var(--spacing-sm)', padding: c.small ? 'var(--spacing-xs)' : 'var(--spacing-sm)' });
-    const who = speaker();
-    put(bar, pp(who.id, null, c.small ? 20 : 28), field, send);
+    const who = speaker(), said = K.up(who.name || who.id || 'YOU');
+    const me = K.el('a'); me.href = '#'; me.style.flex = 'none'; me.dataset.speaker = who.id || ''; me.title = 'SPEAKING AS ' + said;
+    me.setAttribute('role', 'button'); me.setAttribute('aria-haspopup', 'true'); me.setAttribute('aria-label', 'Speaking as ' + said + '. Switch who you speak as');
+    put(me, pp(who.id, null, c.small ? 20 : 28));
+    me.addEventListener('click', e => { e.preventDefault(); if (c.onSpeakAs) speakMenu(); else (c.nav || Shell.go)('#comms/identity'); });
+    put(bar, me, field, send);
     const as = c.small || !who.id ? null : line(K.L('SPEAKING AS', 'hint'), el1(K.up(who.name || who.id), 'accent'), who.name ? K.L(who.id, 'hint') : null);
     if (as) as.dataset.speaking = who.id;
-    const node = css(K.col(hint, chip, as, bar), { gap: '2px', alignSelf: 'stretch', flex: 'none' });
+    const node = css(K.col(pick, hint, chip, tray, as, bar), { gap: '2px', alignSelf: 'stretch', flex: 'none' });
     if (c.off) { i.disabled = true; K.disable(send, true); }
-    return { node, field: i, setChip(kind, who, text, clear) {
+    return { node, field: i, attach, attached: () => refs.slice(), pick: q => picker(q, false), setChip(kind, who, text, clear) {
       chip.replaceChildren();
       if (!kind) return;
       const t = K.el('span', 'sui-text-tiny el', text); css(t, { color: 'var(--text-hint)', flex: '1' });
@@ -264,7 +492,7 @@
     const t = o.target, compact = !!o.compact, net = hub.net, guild = hub.key, actor = net.user_id;
     let room = t.room || null, msgs = [], state = 'reading', failure = '', reply = null, editing = null, seen = null, newAt = null, dead = false,
       hasOlder = true, cursor = null, olderBusy = false, opened = null, picking = null, pinging = null, lseq = 0, marked = '', at = o.at || null;
-    const notes = [];
+    const notes = [], unfolded = new Set();
     const alive = () => !dead && o.alive();
     const joined = () => !!(room && room.joined);
     const nav = o.nav || (h => Shell.go(h));
@@ -272,12 +500,14 @@
     const top = K.col(), list = css(K.col(), { flex: '1', minHeight: '0', overflowY: 'auto', overflowX: 'hidden', gap: 'var(--spacing-sm)' }), under = K.col();
     list.setAttribute('role', 'log'); list.setAttribute('aria-label', 'Messages');
     const comp = composer({
-      small: compact, ph: o.thread ? 'REPLY' : compact ? 'MESSAGE' : 'MESSAGE, OR /HELP', off: !!t.unavailable,
-      commands: o.thread ? null : COMMANDS, onSend: submit,
+      small: compact, ph: o.thread ? 'REPLY' : compact ? 'MESSAGE' : 'MESSAGE · # ATTACH · /HELP', off: !!t.unavailable,
+      commands: o.thread ? null : COMMANDS, onSend: submit, onSpeakAs: o.onSpeakAs, nav,
       complete: () => [...new Set(msgs.map(m => m.sender_name).filter(Boolean).concat(msgs.flatMap(m => idsIn(m.body))))],
+      named: () => [...new Set(msgs.slice(-40).flatMap(m => idsIn(m.body)).reverse())],
       onEscape: () => { if (reply || editing) { reply = editing = null; comp.setChip(); return true; } return false; },
     });
     put(box, top, list, under, comp.node);
+    for (const id of o.draft || []) comp.attach(id);
     if (room) hub.viewing.set(box, room.room_id);
 
     function note(text) { notes.push({ local: 'note', event_id: '~n' + (++lseq), body: text, ts: Date.now() }); draw(); }
@@ -288,9 +518,9 @@
       const bad = card.kind === 'planet' && card.raided;
       const b = K.el('div', 'bx' + (bad ? ' sx-bad' : '')); css(b, { padding: 'var(--spacing-sm)' });
       b.dataset.subject = id;
-      const owner = card.owner && (card.owner.name || card.owner.id);
+      const owner = card.owner && card.owner.id;
       put(b, css(K.tight(K.ibox(String(card.icon || 'icon-planet').replace(/^icon-/, ''), bad ? 'accent-destructive' : null),
-        css(flush(el1(K.up(card.title)), line(el1(K.up(owner || card.subtitle || ''), 'hint'), K.sp(), bad ? K.B('RAIDED', 'destructive') : null)), { flex: '1' })), { minHeight: '22px' }));
+        css(flush(el1(K.up(card.title)), line(owner ? who(card.owner.name || owner, owner, 'hint') : el1(K.up(hide.on ? '' : card.subtitle || ''), 'hint'), K.sp(), bad ? K.B('RAIDED', 'destructive') : null)), { flex: '1' })), { minHeight: '22px' }));
       if (card.kind === 'planet' && Number.isFinite(Number(card.shield))) put(b, K.bar(Math.min(100, Number(card.shield)), 'struct-health-bar-health'), line(K.L('SHIELD ' + K.num(card.shield), 'hint'), K.L('ORE ' + K.up(card.ore_text || '—'), 'hint'), K.sp(), K.link('WATCH', () => Shell.map(card.id))));
       if (card.kind === 'fleet') put(b, line(K.L(card.away ? 'AWAY' : 'ON STATION', 'hint'), K.L(K.up(card.location || ''), 'hint'), K.sp(), K.link('VIEW', () => Shell.map(card.id))));
       put(top, b);
@@ -311,7 +541,7 @@
       put(b, css(K.tight(K.ic(def[0], 'sm', def[3]), K.L(def[1], def[2]), K.sp(), verb), { minHeight: '18px' }));
       if (sid) put(b, line(el1(K.up(card ? card.title : sid), 'hint'), card && card.raided ? K.L('RAIDED', 'destructive') : null, K.sp(), p.kind === 'rally' && p.asks && p.asks.length ? K.L(K.up(p.asks.join(' · ')), 'hint') : null));
       for (const r of p.refs || []) { const c = hub.refs.get(r.id); put(b, line(K.L(K.up(r.kind), 'hint'), el1(K.up(c && c.card ? c.card.title : r.id)), K.sp(), K.link('OPEN', () => Shell.dossier(r.id)))); }
-      for (const r of p.comparison || []) put(b, K.kv(K.up(r.player_id + (r.order_name ? ' · ' + r.order_name : '')), K.up(r.outcome || '—')));
+      for (const r of p.comparison || []) put(b, K.kv(K.up((idText(r.player_id) || nameOf('', r.player_id)) + (r.order_name ? ' · ' + r.order_name : '')), K.up(r.outcome || '—')));
       if (p.note) put(b, K.T(p.note));
       return b;
     }
@@ -349,7 +579,7 @@
           const view = await S.simulation(guild, room.room_id, m.thread_root || m.event_id);
           if (!alive()) return;
           const roles = window.ConsoleSimulationRoles(view), best = (view.ladder || [])[0];
-          fill(acts, view.live && view.live.state ? K.kv('MATCH', K.up(view.live.state)) : null, best ? K.kv('BEST', K.up((best.name || best.sender) + ' · ' + ((best.outcome && best.outcome.time) || '—'))) : null,
+          fill(acts, view.live && view.live.state ? K.kv('MATCH', K.up(view.live.state)) : null, best ? K.kv('BEST', K.up(nameOf(best.name || best.sender, best.player_id || pidOf(best.sender), best.sender === view.me) + ' · ' + ((best.outcome && best.outcome.time) || '—'))) : null,
             roles.length ? K.tight(K.sp(), ...roles.map(role => { const a = K.btn(labels[role], 'primary', async () => {
               K.disable(a, true);
               try { await S.openSimulation(view, role, alive); if (alive()) put(acts, line(K.ic('success', 'sm', 'accent-primary'), K.L('SIMULATOR OPENED', 'primary'))); }
@@ -365,27 +595,82 @@
         K.tight(K.sp(), open), acts);
       return b;
     }
+    /* A power offer named in a message. Its maths is the Market's: capacity is asked in watts and held in
+       whole milliwatts, the cost is rate × milliwatts × blocks, exact (a large rent passes 2^53), and the
+       power lands on a substation the player picks. window.EnergyMath (the Energy area) does the sum and
+       says where power can land; where that file is not loaded the same sum is done here and the choice is
+       the station the player is joined to and the ones they own. The rent itself is the Market's own act. */
     function dealCard(card) {
       const p = card.provider || {}, b = K.el('div', 'bx'); css(b, { marginTop: '2px', alignSelf: 'stretch' });
       b.dataset.card = 'deal';
-      const cap = inp('Capacity in milliwatts', '', p.capacity_min || ''), dur = inp('Blocks', '', p.duration_min || '');
-      css(cap, { width: '84px' }); css(dur, { width: '84px' });
-      const reading = K.col(), cost = () => (Number(p.rate_amount) || 0) * (Math.round(Number(cap.field.value)) || 0) * (Math.round(Number(dur.field.value)) || 0);
-      const paint = () => fill(reading, K.kv('YOU PAY', cost() > 0 && p.rate_amount != null ? K.num(cost()) + ' ' + K.up(p.denom_label || '') : '—', 'primary'));
-      cap.field.addEventListener('input', paint); dur.field.addEventListener('input', paint); paint();
-      const owner = card.owner && (card.owner.name || card.owner.id);
-      put(b, css(K.tight(K.ic('unpowered', 'sm', 'accent-secondary'), K.L('POWER OFFER'), owner ? el1(K.up(owner), 'hint') : null, K.sp(), K.B(p.open ? 'OPEN' : 'CLOSED', p.open ? 'default' : 'warning')), { minHeight: '18px' }));
-      for (const r of card.rows || []) put(b, K.kv(K.up(r.label), K.up(r.value)));
-      if (p.open && p.rate_amount != null) {
-        const watts = K.L(''), showW = () => fill(watts, K.watts(Number(cap.field.value) || 0));
-        cap.field.addEventListener('input', showW); showW();
-        put(b, K.tight(K.L('CAPACITY', 'hint'), K.sp(), watts, cap), K.tight(K.L('BLOCKS', 'hint'), K.sp(), dur), reading,
-          K.tight(K.link('MARKET', () => nav('#energy')), K.sp(), K.btn('RENT', 'primary', () => {
-            const capacity = Math.round(Number(cap.field.value)) || 0, duration = Math.round(Number(dur.field.value)) || 0;
-            Shell.ticket({ title: 'Rent power', verb: 'RENT', rows: [['provider', card.id], ['from', owner || '—'], ['capacity', K.watts(capacity)], ['blocks', K.num(duration)], ['signs', K.num(cost()) + ' ' + (p.denom_label || ''), 'primary']],
-              sign: () => S.openAgreement(card.id, capacity, duration) });
-          })));
+      const int = v => (Number.isSafeInteger(v) && v >= 0 ? v : null), terms = ['rate_amount', 'capacity_min', 'capacity_max', 'duration_min', 'duration_max'];
+      const sound = terms.every(k => int(p[k]) != null) && !!p.rate_denom && p.capacity_min <= p.capacity_max && p.duration_min <= p.duration_max;
+      const open = card.policy ? card.policy === 'openMarket' && p.open !== false : !!p.open;
+      const state = open ? ['OPEN', 'default'] : card.policy === 'guildMarket' ? ['GUILD ONLY', 'warning'] : ['CLOSED', 'warning'];
+      const micro = /^u/.test(p.rate_denom || '');
+      const coin = (cost, tone) => {
+        if (cost == null) return K.L('—');
+        if (p.rate_denom === 'ualpha') return K.alpha(Number(cost / 1000000n) + Number(cost % 1000000n) / 1e6, tone, { exact: cost <= BigInt(Number.MAX_SAFE_INTEGER) });
+        const whole = micro ? cost / 1000000n : cost, part = micro ? String(cost % 1000000n).padStart(6, '0').replace(/0+$/, '') : '';
+        return K.L(whole.toLocaleString('en-US') + (part ? '.' + part : '') + ' ' + K.up(p.denom_label || p.rate_denom || ''), tone);
+      };
+      const owner = card.owner && card.owner.id;
+      put(b, css(K.tight(K.ic('unpowered', 'sm', 'accent-secondary'), K.L('POWER OFFER'), owner ? who(card.owner.name || owner, owner, 'hint') : null, K.sp(), K.B(state[0], state[1])), { minHeight: '18px' }));
+      if (!sound || !open) {
+        for (const r of card.rows || []) put(b, reading(r));
+        put(b, K.tight(K.link('MARKET', () => nav('#energy/market/' + enc(card.id))), K.sp(), K.link('AGREEMENTS', () => nav('#energy/offers'))));
+        return b;
       }
+      let watts = Math.ceil(p.capacity_min / 1000), dur = p.duration_min, land = null, ground = null;
+      const facts = K.col(), where = K.col(), status = K.col();
+      const cap = inp('Capacity in watts', '', String(watts), v => { watts = Math.round(Number(v)); paint(); }), blk = inp('Blocks', '', String(dur), v => { dur = Math.round(Number(v)); paint(); });
+      css(cap, { width: '84px' }); css(blk, { width: '84px' });
+      const mw = () => (Number.isSafeInteger(watts) && watts > 0 ? watts * 1000 : null);
+      const fits = () => mw() != null && Number.isSafeInteger(mw()) && mw() >= p.capacity_min && mw() <= p.capacity_max && Number.isSafeInteger(dur) && dur >= p.duration_min && dur <= p.duration_max;
+      const EM = window.EnergyMath;
+      const cost = () => (!fits() ? null : EM && typeof EM.cost === 'function' ? BigInt(EM.cost(mw(), dur, p.rate_amount)) : BigInt(p.rate_amount) * BigInt(mw()) * BigInt(dur));
+      const go = K.btn('RENT', 'primary', () => {
+        const capacity = mw(), duration = dur, total = cost(), onto = land, me = ground && ground.e && ground.e.player_id;
+        if (total == null || !onto || !me) return;
+        const secs = Number(ground.e.block_secs) || 0;
+        Shell.ticket({ title: 'Rent power', verb: 'RENT',
+          rows: [['PROVIDER', card.id], owner ? ['FROM', K.up(nameOf(card.owner.name || owner, owner))] : null, ['POWER', K.watts(capacity)], ['BLOCKS', duration.toLocaleString('en-US')], secs ? ['LASTS', K.span(duration * secs)] : null, ['LANDS ON', onto], ['TOTAL', coin(total), 'primary']],
+          sign: async () => { const r = await S.rentEnergy(Object.assign({ player: me, substation: onto, provider: card.id, capacity, duration, terms: Object.fromEntries(terms.concat('rate_denom').map(k => [k, p[k]])) }, onto === ground.joined ? {} : { landing: onto }), alive); return { message: r.note || 'RENTED' + (r.agreement_id ? ' · ' + r.agreement_id : '') }; },
+        }).then(done => { if (done && alive()) fill(status, line(K.ic('success', 'sm', 'accent-primary'), K.L('RENTED · LANDS ON ' + onto, 'primary'), K.sp(), K.link('AGREEMENTS', () => nav('#energy/offers')))); });
+      });
+      function paint() {
+        const total = cost(), short = total != null && p.rate_denom === 'ualpha' && ground && ground.e && Number.isFinite(Number(ground.e.wallet_g)) && Number(total) > Number(ground.e.wallet_g) * 1e6;
+        fill(facts,
+          K.kv('POWER', K.up(K.watts(p.capacity_min).textContent + '–' + K.watts(p.capacity_max).textContent), mw() == null || mw() < p.capacity_min || mw() > p.capacity_max ? 'destructive' : 'hint'),
+          K.kv('BLOCKS', p.duration_min.toLocaleString('en-US') + '–' + p.duration_max.toLocaleString('en-US'), !Number.isSafeInteger(dur) || dur < p.duration_min || dur > p.duration_max ? 'destructive' : 'hint'),
+          K.kv('RATE · KW · BLOCK', p.rate_denom === 'ualpha' ? K.alpha(p.rate_amount) : p.rate_amount + ' ' + K.up(p.denom_label || p.rate_denom)),
+          K.kv('YOU SEND', coin(total, 'primary')),
+          short ? K.kv('YOU HAVE', K.alpha(Number(ground.e.wallet_g), 'destructive')) : null);
+        K.disable(go, total == null || !land);
+      }
+      /* Where it lands: read once per card, joined first. */
+      function paintWhere() {
+        if (!ground) return void fill(where, K.kv('LANDS ON', K.L('READING', 'hint')));
+        if (ground.failed) return void fill(where, K.failed(ground.failed, () => { ground = null; paintWhere(); readGround(); }, true));
+        const joined = ground.joined, all = ground.all;
+        if (!all.includes(land)) land = all[0] || null;
+        if (!all.length) fill(where, K.kv('LANDS ON', 'NOT CONNECTED', 'destructive'));
+        else if (all.length === 1) fill(where, K.kv('LANDS ON', K.link(all[0], () => nav('#energy/grid/' + all[0]), 'primary')));
+        else { const pick = K.chips(...all.slice(0, 6).map(id => K.chip(id + (id === joined ? ' · JOINED' : ''), id === land, () => { land = id; paintWhere(); paint(); }))); pick.dataset.landing = '1'; fill(where, K.L('LANDS ON', 'hint'), pick); }
+        paint();
+      }
+      function readGround() {
+        const stations = EM && typeof EM.landing === 'function' ? EM.landing().then(rows => rows.map(s => s.id)) : S.energySubstations().catch(() => null).then(subs => ((subs && subs.substations) || []).filter(s => !s.closing).map(s => ({ id: s.id, owner: s.owner })));
+        Promise.all([S.energy(), stations]).then(([e, rows]) => {
+          if (!alive()) return;
+          const joined = (e.substation && e.substation.id) || null, more = rows.map(s => (typeof s === 'string' ? s : s.owner === e.player_id ? s.id : null));
+          ground = { e, joined, all: [joined].concat(more).filter((id, n, list) => /^4-\d{1,9}$/.test(id || '') && list.indexOf(id) === n) };
+          paintWhere();
+        }).catch(e => { if (!alive()) return; ground = { failed: say(e) }; paintWhere(); });
+      }
+      put(b, K.tight(K.L('CAPACITY · W', 'hint'), K.sp(), cap), K.tight(K.L('BLOCKS', 'hint'), K.sp(), blk), facts, where,
+        K.tight(K.link('MARKET', () => nav('#energy/market/' + enc(card.id))), K.link('AGREEMENTS', () => nav('#energy/offers')), K.sp(), go), status);
+      paint(); paintWhere(); readGround();
       return b;
     }
     function refActs(card) {
@@ -393,7 +678,7 @@
       let verb = ['OPEN', () => Shell.dossier(id)];
       if (card.kind === 'planet' || card.kind === 'fleet') {
         verb = [card.kind === 'planet' ? 'WATCH' : 'VIEW', () => Shell.map(id)];
-        more.unshift(['WATCH LIVE', () => Shell.map(id)], ['OPEN ITS ROOM', () => nav('#comms/object/' + enc(id))]);
+        more.unshift(['WATCH LIVE', () => Shell.map(id)], ['MESSAGES', () => nav('#comms/object/' + enc(id))]);
       } else if (card.kind === 'player') {
         verb = ['MESSAGE', () => nav('#comms/dm/' + enc(id))];
         if (card.planet_id) more.unshift(['WATCH PLANET', () => Shell.map(card.planet_id)]);
@@ -430,13 +715,13 @@
     }
     function actions(m) {
       const own = m.self, items = [];
-      if (joined()) items.push(K.link('REPLY', () => { reply = m; editing = null; opened = null; comp.setChip('REPLY TO', m.sender_name, m.body, () => { reply = null; comp.setChip(); }); draw(); comp.field.focus(); }));
+      if (joined()) items.push(K.link('REPLY', () => { reply = m; editing = null; opened = null; comp.setChip('REPLY TO', whoOf(m), clean(m.body), () => { reply = null; comp.setChip(); }); draw(); comp.field.focus(); }));
       if (joined() && !o.thread && o.onThread) items.push(K.link('THREAD', () => { opened = null; o.onThread(m); }));
       if (joined() && !(m.reactions || []).length) items.push(K.link('REACT', () => { picking = m.event_id; opened = null; draw(); }));
       if (room && room.can_pin_messages === true) { const on = (room.pinned || []).includes(m.event_id); items.push(K.link(on ? 'UNPIN' : 'PIN', () => moderate(m, on ? 'unpin' : 'pin'))); }
       if (own && ['text', 'emote'].includes(m.kind)) items.push(K.link('EDIT', () => { editing = m; reply = null; opened = null; comp.field.value = m.body; comp.setChip('EDITING', m.sender_name, m.body, () => { editing = null; comp.field.value = ''; comp.setChip(); }); draw(); comp.field.focus(); }));
       if (own || (room && room.can_redact_others === true)) items.push(K.link('DELETE', () => {
-        Shell.ticket({ title: 'Delete message', verb: 'DELETE', tone: 'destructive', rows: [['from', m.sender_name], ['sent', when(m.ts)], ['in', roomName(room)]], note: String(m.body).slice(0, 120),
+        Shell.ticket({ title: 'Delete message', verb: 'DELETE', tone: 'destructive', rows: [['from', whoOf(m)], ['sent', when(m.ts)], ['in', roomName(room)]], note: String(m.body).slice(0, 120),
           sign: () => S.commsModerate({ action: 'remove', guildId: guild, roomId: room.room_id, userId: actor, eventId: m.event_id, sender: m.sender, current: alive }) }).then(ok => { if (ok && alive()) { m.kind = 'notice'; m.body = 'message removed'; m.gone = true; draw(); } });
       }, 'destructive'));
       return line(...items);
@@ -457,7 +742,7 @@
           const r = await S.commsMedia(guild, m.mxc, 320);
           if (!alive()) return;
           if (!r || !/^data:image\/(png|jpeg|gif|webp);base64,/.test(r.data_url || '')) throw Error('Image unavailable.');
-          const img = K.el('img'); img.alt = 'Image from ' + (m.sender_name || 'a player'); img.src = r.data_url;
+          const img = K.el('img'); img.alt = 'Image from ' + (whoOf(m) || 'a player'); img.src = r.data_url;
           css(img, { maxWidth: '100%', maxHeight: '160px', alignSelf: 'flex-start', outline: '1px solid var(--border)' });
           fill(slot, img);
         } catch (e) { if (alive()) fill(slot, K.failed(e)); }
@@ -471,7 +756,7 @@
       if (m.reply_to && (m.reply_sender || m.reply_excerpt)) {
         const q = K.el('div', 'el'); css(q, { borderLeft: '2px solid var(--border)', paddingLeft: 'var(--spacing-sm)' });
         const tx = K.el('span', 'sui-text-tiny', ' ' + (m.reply_excerpt || '')); tx.style.color = 'var(--text-hint)';
-        put(q, K.L(K.up(m.reply_sender || ''), 'hint'), tx); out.push(q);
+        put(q, K.L(K.up(m.reply_sender ? nameOf(m.reply_sender) : ''), 'hint'), tx); out.push(q);
       }
       if (m.mxc) out.push(media(m));
       if (m.ping) wide.push(pingCard(m));
@@ -500,30 +785,43 @@
         return b;
       }
       if (m.kind === 'guild_plan') return eventLine('guild', m.body + ' · ' + (m.sender_name || ''));
-      if (m.work && m.work.kind !== 'offer') return eventLine(m.work.kind === 'done' ? 'success' : 'computer', (m.work.kind === 'done' ? 'PROOF SENT BY ' + (m.work.helper || m.sender_name) : 'PROOF FOUND BY ' + m.sender_name) + ' · ' + m.work.task + ' ' + m.work.object + ' · ' + hhmm(m.ts), m.work.kind === 'done' ? 'primary' : 'hint');
+      if (machine(m)) return eventLine(m.work.kind === 'done' ? 'success' : 'computer', (m.work.kind === 'done' ? 'PROOF SENT BY ' + (PLAYER_ID.test(m.work.helper || '') ? idText(m.work.helper) || nameOf('', m.work.helper) : whoOf(m)) : 'PROOF FOUND BY ' + whoOf(m)) + ' · ' + m.work.task + ' ' + m.work.object + ' · ' + hhmm(m.ts), m.work.kind === 'done' ? 'primary' : 'hint');
       if (m.kind === 'event' || m.gone || (m.kind === 'notice' && m.body === 'message removed')) return eventLine(m.kind === 'event' ? 'info' : 'close', m.kind === 'event' ? m.body + ' · ' + hhmm(m.ts) : 'MESSAGE REMOVED · ' + hhmm(m.ts));
-      const wide = [], body = m.kind === 'emote' ? '* ' + m.sender_name + ' ' + m.body : m.body;
-      const text = m.ping ? null : K.T(body || '');
+      /* A battle message is its card: the words around its link say what the card says. */
+      const wide = [], said = m.sim ? '' : clean(m.body), body = m.kind === 'emote' ? '* ' + whoOf(m) + ' ' + said : said;
+      const text = m.ping || (m.sim && room) ? null : K.T(body || '');
       if (text && m.kind === 'notice') text.style.color = 'var(--text-hint)';
       const ex = extras(m, wide);
       const run = prev && !isLine(prev) && prev.sender === m.sender && Math.abs(m.ts - prev.ts) < 300000 && dayOf(prev.ts) === dayOf(m.ts);
       const node = css(K.col(), { gap: '2px', alignSelf: 'stretch' });
       node.dataset.event = m.event_id;
       if (m.event_id === at) css(node, { background: 'var(--surface-player-highlight)', padding: 'var(--spacing-xs) 0' });
-      const menu = !m.local && String(m.event_id).startsWith('$') && room ? iconBtn('menu', 'Actions for the message from ' + m.sender_name, () => { opened = opened === m.event_id ? null : m.event_id; draw(); }) : null;
-      const face = compact ? 20 : 24;
+      const menu = !m.local && String(m.event_id).startsWith('$') && room ? iconBtn('menu', 'Actions for the message from ' + whoOf(m), () => { opened = opened === m.event_id ? null : m.event_id; draw(); }) : null;
+      const size = compact ? 20 : 24, pid = m.player_id || pidOf(m.sender);
       if (run) {
-        const c = css(K.col(css(K.el('div'), { display: 'flex', gap: 'var(--spacing-sm)', alignItems: 'flex-start' }), ...ex), { paddingLeft: (face + 8) + 'px', gap: '2px', alignSelf: 'stretch' });
+        const c = css(K.col(css(K.el('div'), { display: 'flex', gap: 'var(--spacing-sm)', alignItems: 'flex-start' }), ...ex), { paddingLeft: (size + 8) + 'px', gap: '2px', alignSelf: 'stretch' });
         put(c.firstChild, css(K.col(text), { flex: '1' }), menu || '');
         put(node, c, ...wide);
       } else {
-        const head = line(el1(K.up(m.self && !m.sender_name ? 'YOU' : m.sender_name || m.sender), m.self ? 'accent' : 'primary'), m.self ? (m.sender_name && m.sender_name !== 'YOU' ? K.L('YOU', 'hint') : null) : m.sender_tag ? K.L(K.up(m.sender_tag), 'hint') : null, m.admin ? K.L('ADMIN', 'hint') : null,
+        /* Your own messages say YOU, once; anyone else's name and portrait open their dossier. */
+        const head = line(m.self ? el1('YOU', 'accent') : who(m.sender_name || m.sender, pid, 'primary'), !m.self && m.sender_tag && !hide.on ? K.L(K.up(m.sender_tag), 'hint') : null, m.admin ? K.L('ADMIN', 'hint') : null,
           K.sp(), m.mentions_me ? K.L('NAMED YOU', 'warning') : null, m.edited ? K.L('EDITED', 'hint') : null, K.L(hhmm(m.ts), 'hint'), menu);
         const r = css(K.el('div'), { display: 'flex', gap: 'var(--spacing-md)', alignItems: 'flex-start', alignSelf: 'stretch' });
-        put(r, pp(m.player_id || pidOf(m.sender), m.pfp_attrs, face), css(K.col(head, text, ...ex), { flex: '1', gap: '2px' }));
+        put(r, m.self ? pp(pid, m.pfp_attrs, size) : face(pid, m.pfp_attrs, size, m.sender_name), css(K.col(head, text, ...ex), { flex: '1', gap: '2px', minWidth: '0' }));
         put(node, r, ...wide);
       }
       return node;
+    }
+    /* A run of machine lines is one quiet line with its count; pressing it shows each. */
+    function machineFold(run) {
+      const key = run[0].event_id, open = unfolded.has(key), names = [...new Set(run.map(whoOf))], tasks = [...new Set(run.map(m => m.work.task))];
+      const a = K.el('a', 'ln'); a.href = '#'; a.dataset.fold = String(run.length); a.dataset.event = key; a.dataset.kind = 'event';
+      a.setAttribute('role', 'button'); a.setAttribute('aria-expanded', String(open)); a.setAttribute('aria-label', run.length + ' proofs, ' + (open ? 'hide' : 'show'));
+      css(a, { minHeight: '14px', gap: 'var(--spacing-sm)' });
+      put(a, K.ic('computer', 'sm', 'text-hint'), el1(K.up(run.length + ' PROOFS · ' + names.slice(0, 2).join(', ') + (names.length > 2 ? ' +' + (names.length - 2) : '') + ' · ' + tasks.slice(0, 2).join(', ') + ' · ' + hhmm(run[0].ts) + '–' + hhmm(run[run.length - 1].ts)).slice(0, 90), 'hint'), K.sp(), K.ic(open ? 'caret-up' : 'caret-down', 'sm', 'text-hint'));
+      a.addEventListener('click', e => { e.preventDefault(); if (open) unfolded.delete(key); else unfolded.add(key); draw(); });
+      if (!open) return [a];
+      return [a].concat(run.map(m => { const n = drawOne(m, null); n.style.paddingLeft = 'var(--spacing-lg)'; return n; }));
     }
     function shown() {
       /* Thread replies are counted on their root in the room, and drawn in the thread. */
@@ -539,7 +837,7 @@
       if (!alive()) return;
       const stick = list.scrollHeight - list.scrollTop - list.clientHeight < 24;
       list.replaceChildren();
-      if (state === 'reading') put(list, K.loading('READING'));
+      if (state === 'reading') put(list, skeleton(compact ? 4 : 6, true));
       else if (state === 'failed') put(list, K.failed(failure, loadTimeline));
       else {
         const all = shown();
@@ -560,15 +858,20 @@
             for (let j = i + 1; j < all.length; j++) { const x = all[j]; if (x.kind !== 'event' || x.gone || x.body !== m.body || dayOf(x.ts) !== d || x.event_id === newAt) break; run.push(x); }
             for (const x of run.slice(1)) skip.add(x);
             put(list, membershipLine(run));
+          } else if (machine(m)) {
+            const i = all.indexOf(m), run = [m];
+            for (let j = i + 1; j < all.length; j++) { const x = all[j]; if (!machine(x) || dayOf(x.ts) !== d || x.event_id === newAt) break; run.push(x); }
+            for (const x of run.slice(1)) skip.add(x);
+            put(list, run.length > 1 ? machineFold(run) : drawOne(m, prev));
           } else put(list, drawOne(m, prev));
           prev = m;
         }
         const last = msgs.filter(m => m.self && !m.local).pop();
-        if (seen && last && seen.event_id === last.event_id && seen.names && seen.names.length) put(list, el1('SEEN BY ' + K.up(seen.names.slice(0, 3).join(', ')) + (seen.names.length > 3 ? ' +' + (seen.names.length - 3) : ''), 'hint'));
+        if (seen && last && seen.event_id === last.event_id && seen.names && seen.names.length) put(list, el1('SEEN BY ' + K.up(seen.names.slice(0, 3).map(n => nameOf(n)).join(', ')) + (seen.names.length > 3 ? ' +' + (seen.names.length - 3) : ''), 'hint'));
       }
       const typing = room && hub.typing[room.room_id];
       under.replaceChildren();
-      if (typing && typing.length) put(under, el1(K.up(typing.slice(0, 2).join(', ')) + (typing.length > 1 ? ' ARE WRITING' : ' IS WRITING'), 'hint'));
+      if (typing && typing.length) put(under, el1(K.up(typing.slice(0, 2).map(n => nameOf(n)).join(', ')) + (typing.length > 1 ? ' ARE WRITING' : ' IS WRITING'), 'hint'));
       if (stick) list.scrollTop = list.scrollHeight;
     }
 
@@ -577,7 +880,9 @@
       const old = box.querySelector('[data-ping-form]'); if (old) old.remove();
       if (!pinging) return;
       const kinds = ['raid_warning', 'need_power', 'cluster_call', 'target', 'status'];
-      const about = inp('About', 'ID', pinging.id || objectOf(room) || '', v => { pinging.id = v.trim(); }), noteF = inp('Note', 'NOTE', pinging.note || '', v => { pinging.note = v; });
+      /* What the ping is about: the object attached to the line, else this room's own, else one typed. */
+      if (!pinging.id) pinging.id = comp.attached()[0] || objectOf(room) || '';
+      const about = inp('About', 'ID', pinging.id || '', v => { pinging.id = v.trim(); }), noteF = inp('Note', 'NOTE', pinging.note || '', v => { pinging.note = v; });
       pinging.id = about.field.value; css(noteF, { flex: '1' }); css(about, { width: '90px' });
       const status = K.col(), picks = css(K.tight(), { gap: 'var(--spacing-sm)' });
       for (const k of kinds) {
@@ -680,7 +985,7 @@
       }
       const echo = { local: 'echo', event_id: '~' + (++lseq), body: text, ts: Date.now(), self: true, sender: actor, sender_name: hub.selfName || speaker().name || 'YOU', player_id: speaker().id || undefined, kind: 'text', state: 'sending',
         reply: reply ? { event_id: reply.event_id, sender: reply.sender, body: reply.body } : null };
-      if (reply) { echo.reply_to = reply.event_id; echo.reply_sender = reply.sender_name; echo.reply_excerpt = String(reply.body).slice(0, 80); }
+      if (reply) { echo.reply_to = reply.event_id; echo.reply_sender = reply.sender_name; echo.reply_excerpt = clean(reply.body).slice(0, 80); }
       reply = null; comp.setChip(); newAt = null;
       msgs.push(echo);
       deliver(echo);
@@ -707,7 +1012,9 @@
         } else if (c === '/ping') {
           if (!joined()) throw Error('Join the room before pinging it.');
           const k = (rest[0] || '').toLowerCase(), kind = { raid: 'raid_warning', power: 'need_power', cluster: 'cluster_call', target: 'target', status: 'status' }[k] || 'raid_warning';
-          pinging = { kind, id: rest[1] || '', note: rest.slice(2).join(' ') }; drawPing();
+          /* /ping raid 2-8812 a note · /ping raid a note (about what is attached, else this room's object). */
+          const typed = ANY_ID.test(rest[1] || '');
+          pinging = { kind, id: typed ? rest[1] : '', note: rest.slice(typed ? 2 : 1).join(' ') }; drawPing();
         } else if (c === '/pin') {
           const last = msgs.filter(m => !m.local && !m.gone && String(m.event_id).startsWith('$')).pop();
           if (!last) throw Error('Nothing to pin.');
@@ -730,6 +1037,7 @@
 
     const stop = watch((name, p) => {
       if (name === 'matrix::rooms') { const live = room && hub.rooms.find(r => r.room_id === room.room_id); if (live) { room = live; if (o.onRoom) o.onRoom(room, 'rooms'); } return; }
+      if (name === 'hub::hide') return void draw();
       if (!room || p.room_id !== room.room_id || (p.guild_id && p.guild_id !== guild)) return;
       if (name === 'matrix::timeline' && !at && state === 'ok') {
         let fresh = false;
@@ -751,7 +1059,25 @@
     subject();
     if (room && (joined() || at || o.thread)) loadTimeline(); else { state = 'ok'; draw(); unfurl(); }
     return { node: box, focus: () => comp.field.focus(), ping: () => { if (joined()) { pinging = pinging ? null : { kind: 'raid_warning', id: objectOf(room) || '' }; drawPing(); } }, room: () => room,
-      destroy() { dead = true; stop(); hub.viewing.delete(box); } };
+      attach: id => comp.attach(id), destroy() { dead = true; stop(); hub.viewing.delete(box); } };
+  }
+
+  /* "Messages about <object>": where that is talked about, and the object itself ready on the line.
+     A planet or a fleet has a room of its own and a player a direct conversation; anything else opens with
+     its owner (the one the caller names, else the one its card names), or failing that in the guild's own
+     room, with the object attached. → what resolve() takes, plus {draft: [id]}. */
+  async function about(opts) {
+    const id = String(opts.about || '');
+    if (!ANY_ID.test(id)) throw Error('Invalid object ID.');
+    if (/^(2|9)-/.test(id)) return { objectId: id };
+    if (PLAYER_ID.test(id)) return { playerId: id };
+    await refsFor([id]);
+    const card = (hub.refs.get(id) || {}).card, me = mineId();
+    const owner = [opts.playerId, card && card.owner && card.owner.id].find(p => PLAYER_ID.test(p || '') && p !== me);
+    if (owner) return { playerId: owner, draft: [id] };
+    const home = hub.rooms.find(r => r.room_id === hub.rally && r.joined) || hub.rooms.filter(r => listed(r) && r.joined && r.section === 'local' && !objectOf(r)).sort((a, b) => (a.home_rank == null ? 99 : a.home_rank) - (b.home_rank == null ? 99 : b.home_rank))[0];
+    if (!home) throw Error('No conversation to open about ' + id + '.');
+    return { roomId: home.room_id, draft: [id] };
   }
 
   /* Where a conversation is found, and how sending joins or makes it. */
@@ -814,14 +1140,16 @@
     const rows = css(K.col(), { gap: '1px' });
     let apart = new Map();
     function conv(room) {
-      const on = o.active && o.active() === room.room_id;
+      const on = o.active && o.active() === room.room_id, unread = Number(room.unread) || 0;
       const a = K.el('a', 'col'); a.href = '#'; a.dataset.room = room.room_id;
+      a.setAttribute('aria-label', [roomName(room), room.invited && !room.joined ? 'invited' : '', room.mention ? 'named you' : '', unread ? unread + ' unread' : '', room.muted ? 'muted' : ''].filter(Boolean).join(', '));
+      a.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); o.onPick(room); } });
       css(a, { padding: '1px var(--spacing-sm)', gap: '0', background: on ? 'var(--surface-player-highlight)' : '' });
       if (on) a.setAttribute('aria-current', 'true');
       const name = el1(roomName(room), on ? 'primary' : room.muted ? 'hint' : null); css(name, { flex: '1' });
       const twin = apart.get(room.room_id);
       const n = Number(room.unread) || 0;
-      const badge = room.invited && !room.joined ? K.L(K.up(room.invited_by || ''), 'hint') : room.mention ? K.B('@' + (n || 1), 'warning') : n ? K.B(n > 99 ? '99+' : String(n)) : room.muted ? K.L('MUTED', 'hint') : null;
+      const badge = room.invited && !room.joined ? K.L(K.up(room.invited_by ? nameOf(room.invited_by) : ''), 'hint') : room.mention ? K.B('@' + (n || 1), 'warning') : n ? K.B(n > 99 ? '99+' : String(n)) : room.muted ? K.L('MUTED', 'hint') : null;
       const st = room.section === 'direct' && hub.known ? presenceOf(room.player_id) : null;
       if (twin) a.dataset.apart = twin;
       put(a, css(K.tight(st ? K.dot(st) : null, name, twin ? K.L(twin, 'hint') : null, badge), { gap: 'var(--spacing-sm)' }));
@@ -834,13 +1162,15 @@
       const all = hub.rooms.filter(r => listed(r) && (r.joined || r.invited) && (!filter || roomName(r).toLowerCase().includes(filter)));
       const group = (label, list, t) => { if (!list.length) return; put(rows, css(K.L(label, t || 'hint'), { marginTop: rows.childNodes.length ? '3px' : '0' }), ...list.map(conv)); };
       const invited = all.filter(r => r.invited && !r.joined), rest = all.filter(r => r.joined);
-      const pinned = rest.filter(r => r.home_rank != null).sort((a, b) => a.home_rank - b.home_rank), free = rest.filter(r => r.home_rank == null);
+      /* Inside a group: what named you, what is unread, then where a person spoke last. The order it arrived in breaks ties. */
+      const pinned = rest.filter(r => r.home_rank != null).sort((a, b) => a.home_rank - b.home_rank),
+        free = rest.filter(r => r.home_rank == null).map((r, n) => [r, n]).sort((a, b) => ((b[0].mention ? 1 : 0) - (a[0].mention ? 1 : 0)) || ((b[0].unread > 0 ? 1 : 0) - (a[0].unread > 0 ? 1 : 0)) || (talkAt(b[0]) - talkAt(a[0])) || (a[1] - b[1])).map(x => x[0]);
       group('INVITED · ' + invited.length, invited, 'warning');
       group('PINNED', pinned);
       group('DIRECT', free.filter(r => r.section === 'direct'));
       group('LOCAL NET', free.filter(r => r.section === 'local'));
       group('GALAXY NET', free.filter(r => r.section !== 'direct' && r.section !== 'local'));
-      if (!rows.childNodes.length) put(rows, K.empty(filter ? 'NOTHING MATCHES' : 'NO CONVERSATIONS YET'));
+      if (!rows.childNodes.length) put(rows, !hub.loaded && !filter ? skeleton(9) : K.empty(filter ? 'NOTHING MATCHES' : 'NO CONVERSATIONS YET'));
     }
     put(node, css(K.tight(find, iconBtn('add', 'New message', o.onNew, 'md')), { gap: 'var(--spacing-sm)', flex: 'none' }), rows, K.sp(), css(K.tight(K.link('BROWSE', o.onBrowse), K.sp(), o.compact ? K.btn('NEW', 'primary', o.onNew) : null), { flex: 'none' }));
     paint();
@@ -878,35 +1208,38 @@
   /* ── The dock ───────────────────────────────────────────────────────────── */
   Shell.messagesDock = function (opts) {
     opts = opts || {};
-    const st = { expand: '#comms' }, tabs = [], targeted = !!(opts.objectId || opts.playerId || opts.roomId);
+    const st = { expand: '#comms' }, tabs = [], targeted = !!(opts.objectId || opts.playerId || opts.roomId || opts.about);
     let dock = null;
     const redock = o => Shell.messagesDock(o);
+    /* The dock's tab holds about ten letters beside INBOX and its two icons: a longer name is cut with its mark. */
+    const short = s => (s.length > 11 ? s.slice(0, 10) + '…' : s);
     function shell(fit, body) {
       const wrap = css(K.col(), { alignSelf: 'stretch', gap: 'var(--spacing-sm)' });
       put(fit, wrap);
       const stopFit = fitHeight(wrap, fit.parentElement, 12), alive = () => wrap.isConnected;
-      put(wrap, K.loading('READING'));
-      (async () => {
-        try {
-          if (opts.guildId && opts.guildId !== hub.key && /^0-\d{1,9}(#1-\d{1,9})?$/.test(opts.guildId)) speakAs(opts.guildId);
-          await load();
-          if (!alive()) return void stopFit();
-          wrap.replaceChildren();
-          if (gate(wrap, () => redock(opts))) return;
-          await body(wrap, alive);
-        } catch (e) { if (alive()) fill(wrap, K.failed(e, () => redock(opts))); }
-      })();
+      const draw = async () => {
+        if (!alive()) return void stopFit();
+        wrap.replaceChildren();
+        if (gate(wrap, () => redock(opts))) return;
+        await body(wrap, alive);
+      };
+      const fail = e => { if (alive()) fill(wrap, K.failed(e, () => redock(opts), true)); };
+      if (opts.guildId && opts.guildId !== hub.key && /^0-\d{1,9}(#1-\d{1,9})?$/.test(opts.guildId)) { speakAs(opts.guildId); hub.loaded = false; }
+      /* What was read last is drawn at once; a list older than a few seconds is read again behind it. */
+      if (hub.loaded && hub.net && hub.net.logged_in) { draw().catch(fail); if (Date.now() - hub.at > STALE_MS) load().then(() => tell('hub::rooms')).catch(() => {}); return; }
+      put(wrap, skeleton(9));
+      load().then(draw).catch(fail);
     }
-    if (targeted) tabs.push({ label: K.up(opts.label || opts.objectId || opts.playerId || 'ROOM').slice(0, 14), render: fit => shell(fit, async (wrap, alive) => {
-      const target = await resolve(opts);
+    if (targeted) tabs.push({ label: short(K.up(opts.label || (hide.on ? 'ROOM' : opts.objectId || opts.playerId || opts.about || 'ROOM'))), render: fit => shell(fit, async (wrap, alive) => {
+      const found = opts.about ? await about(opts) : opts, target = await resolve(found);
       if (!alive()) return;
-      const name = target.room ? roomName(target.room) : K.up(target.name);
-      tabs[0].label = name.slice(0, 14);
-      if (dock && dock.items.firstChild) dock.items.firstChild.textContent = tabs[0].label;
+      const name = target.room ? roomName(target.room) : K.up(target.playerId ? nameOf(target.name, target.playerId) : target.name);
+      tabs[0].label = short(name);
+      if (dock && dock.items.firstChild) { dock.items.firstChild.textContent = tabs[0].label; dock.items.firstChild.title = name; }
       st.expand = target.room ? roomHash(target.room) : target.playerId ? '#comms/dm/' + enc(target.playerId) : '#comms/object/' + enc(target.objectId);
       const nav = h => { Shell.undock(); Shell.go(h); };
       let view = null;
-      const main = () => { if (view) view.destroy(); view = conversation({ target, compact: true, alive, nav, onThread: thread }); fill(wrap, stalled() || '', view.node); };
+      const main = () => { if (view) view.destroy(); view = conversation({ target, compact: true, alive, nav, onThread: thread, draft: found.draft, onSpeakAs: key => { speakAs(key); hub.loaded = false; redock(); } }); fill(wrap, stalled() || '', view.node); };
       const thread = root => {
         if (view) view.destroy();
         const r = view.room();
@@ -919,11 +1252,13 @@
       const box = inbox({ compact: true, onPick: room => redock({ roomId: room.room_id }), onNew: () => { Shell.undock(); Shell.go('#comms/inbox/new'); }, onBrowse: () => { Shell.undock(); Shell.go('#comms/inbox/rooms'); } });
       css(box.node, { flex: '1' });
       put(wrap, stalled() || '', box.node);
-      watch(name => { if (name === 'matrix::rooms' || name === 'hub::read') box.paint(); }, alive);
+      watch(name => { if (['matrix::rooms', 'hub::read', 'hub::rooms', 'hub::presence', 'hub::hide'].includes(name)) box.paint(); }, alive);
     }) });
     dock = Shell.dock(tabs, 0, () => { const h = st.expand; Shell.undock(); Shell.go(h); });
     return dock;
   };
+  /* ("Messages about <object>" from any area is the shell's own Shell.talk(id, owner): it opens this dock with
+     {about, playerId}, or the route #comms/about/<id>[/<owner>] when Messages is the area on screen. Esc on the dock is the shell's too.) */
 
   /* A message arrives while you are elsewhere: a preview you can answer from. */
   let preview = null;
@@ -941,9 +1276,9 @@
         try { await S.commsSend({ guildId: guild, roomId: room.room_id, userId: net.user_id, body: text }); close(); }
         catch (e) { fill(status, K.failed(e)); comp.field.value = text; }
       } });
-      const head = line(el1(K.up(m.sender_name), 'primary'), m.sender_tag ? K.L(K.up(m.sender_tag), 'hint') : null, K.sp(), el1(roomName(room), 'hint'));
+      const head = line(el1(K.up(whoOf(m)), 'primary'), m.sender_tag && !hide.on ? K.L(K.up(m.sender_tag), 'hint') : null, K.sp(), el1(roomName(room), 'hint'));
       const r = css(K.el('div'), { display: 'flex', gap: 'var(--spacing-md)', alignItems: 'flex-start', alignSelf: 'stretch' });
-      put(r, pp(m.player_id || pidOf(m.sender), m.pfp_attrs, 20), css(K.col(head, K.T(String(m.body).slice(0, 200))), { flex: '1', gap: '2px' }));
+      put(r, pp(m.player_id || pidOf(m.sender), m.pfp_attrs, 20), css(K.col(head, K.T((m.sim ? 'BATTLE · ' + (m.sim.name || '') : clean(m.body)).slice(0, 200))), { flex: '1', gap: '2px' }));
       put(fit, r, K.sp(), status, comp.node, line(K.link('OPEN', () => { close(); Shell.messagesDock({ roomId: room.room_id }); }), K.link('LATER', close), K.sp(),
         K.link('MUTE', async () => { try { await S.commsMute({ network: net, roomId: room.room_id, before: false, muted: true }); close(); } catch (e) { fill(status, K.failed(e)); } })));
     } });
@@ -951,18 +1286,18 @@
 
   /* ── The window ─────────────────────────────────────────────────────────── */
   function header(ctx, room, target, acts) {
-    const sub = !room ? '' : room.section === 'direct' ? (room.player_id || '') : objectOf(room) ? (objectOf(room)[0] === '2' ? 'PLANET' : 'FLEET') : room.members ? K.num(room.members) : '';
-    return css(K.tight(el1(room ? roomName(room) : K.up(target.name)), sub ? K.L(sub, 'hint') : null, room && room.muted ? K.L('MUTED', 'hint') : null, room && room.encrypted ? K.L('SEALED', 'warning') : null, K.sp(), ...acts), { flex: 'none' });
+    const sub = !room ? '' : room.section === 'direct' ? idText(room.player_id) : objectOf(room) ? (objectOf(room)[0] === '2' ? 'PLANET' : 'FLEET') : room.members ? K.num(room.members) : '';
+    return css(K.tight(el1(room ? roomName(room) : K.up(target.playerId ? nameOf(target.name, target.playerId) : target.name)), sub ? K.L(sub, 'hint') : null, room && room.encrypted ? K.L('SEALED', 'warning') : null, K.sp(), ...acts), { flex: 'none', gap: 'var(--spacing-sm)' });
   }
   function sideColumn(ctx, side, room, target, view) {
     side.replaceChildren();
     const guild = hub.key;
     if (target.playerId || (room && room.section === 'direct' && room.player_id)) {
       const pid = target.playerId || room.player_id, ref = hub.refs.get(pid), card = ref && ref.card;
-      const name = (card && card.title) || (room && room.name) || pid;
-      const s = K.sec(K.up(name), css(K.tight(pp(pid, (card && card.pfp_attrs) || (room && room.pfp_attrs), 24), flush(el1(K.up(name)), el1(K.up((card && card.subtitle) || pid), 'hint'))), { minHeight: '30px' }));
-      for (const r of (card && card.rows) || []) put(s.lastChild, K.kv(K.up(r.label), K.up(r.value)));
-      if (hub.known) put(s.lastChild, K.kv('SEEN', { here: 'NOW', away: 'AWAY', off: 'OFF' }[presenceOf(pid)] || '—'));
+      const name = nameOf((card && card.title) || (room && room.name) || pid, pid);
+      const s = K.sec(K.up(name), css(K.tight(face(pid, (card && card.pfp_attrs) || (room && room.pfp_attrs), 24, name), flush(who(name, pid), K.L(idText(pid), 'hint'))), { minHeight: '30px' }));
+      for (const r of (card && card.rows) || []) put(s.lastChild, reading(r));
+      if (hub.known && presenceOf(pid)) put(s.lastChild, K.kv('SEEN', seenText(pid)));
       put(side, s, K.sec('MORE', K.tight(K.link('CHALLENGE', () => S.challengePlayer(pid).catch(e => put(side, K.failed(e))))), K.tight(K.link('DOSSIER', () => Shell.dossier(pid)))));
       if (!card) refsFor([pid]).then(n => { if (n && ctx.alive()) sideColumn(ctx, side, room, target, view); });
       return;
@@ -981,19 +1316,27 @@
       const all = (r && r.members) || [], on = all.filter(m => m.presence && m.presence.state !== 'offline');
       learnAll(all);
       here.firstChild.textContent = hub.known ? 'HERE · ' + K.num(on.length) : 'PEOPLE · ' + K.num(all.length);
-      fill(here.lastChild, ...(hub.known ? on : all).slice(0, 6).map(m => css(K.tight(pp(m.player_id || pidOf(m.user_id), m.pfp_attrs, 16), hub.known ? K.dot(m.presence.state === 'online' ? 'here' : 'away') : null, el1(K.up(m.name), m.is_self ? 'accent' : null), K.sp(), K.L(m.is_self ? 'YOU' : K.up(m.tag || ''), 'hint')), { minHeight: '18px' })),
+      fill(here.lastChild, ...(hub.known ? on : all).slice(0, 6).map(m => { const pid = m.player_id || pidOf(m.user_id); return css(K.tight(m.is_self ? pp(pid, m.pfp_attrs, 16) : face(pid, m.pfp_attrs, 16, m.name), hub.known ? K.dot(m.presence.state === 'online' ? 'here' : 'away') : null, m.is_self ? el1(K.up(m.name), 'accent') : who(m.name, pid), K.sp(), K.L(m.is_self ? 'YOU' : hide.on ? '' : K.up(m.tag || ''), 'hint')), { minHeight: '18px' }); }),
         (hub.known ? on : all).length ? null : K.empty('NOBODY HERE NOW'), K.tight(K.link('ALL ' + K.num(all.length), () => Shell.go(roomHash(room, 'manage')))));
     }).catch(e => { if (ctx.alive() && here.isConnected) fill(here.lastChild, K.failed(e)); });
     if ((room.pinned || []).length) memo.pins.then(r => {
       if (!ctx.alive() || !pins.isConnected) return;
       const list = (r && r.messages) || [];
       let i = list.length - 1;
-      const paint = () => { const m = list[i]; fill(pins.lastChild, ...(m ? [K.T(String(m.body).slice(0, 160)), line(el1(K.up(m.sender_name), 'hint'), K.sp(), list.length > 1 ? K.link((i + 1) + ' / ' + list.length, () => { i = (i + list.length - 1) % list.length; paint(); }) : null, K.link('GO', () => Shell.go(roomHash(room, 'event/' + enc(m.event_id)))))] : [K.empty('NOTHING PINNED')])); };
+      const paint = () => { const m = list[i]; fill(pins.lastChild, ...(m ? [K.T(clean(m.body).slice(0, 160)), line(el1(K.up(whoOf(m)), 'hint'), K.sp(), list.length > 1 ? K.link((i + 1) + ' / ' + list.length, () => { i = (i + list.length - 1) % list.length; paint(); }) : null, K.link('GO', () => Shell.go(roomHash(room, 'event/' + enc(m.event_id)))))] : [K.empty('NOTHING PINNED')])); };
       paint();
     }).catch(e => { if (ctx.alive() && pins.isConnected) fill(pins.lastChild, K.failed(e)); });
     const named = new Map();
     for (const n of view.node.querySelectorAll('[data-ref]')) named.set(n.dataset.ref, (named.get(n.dataset.ref) || 0) + 1);
-    if (named.size) put(side, K.sec('NAMED HERE', ...[...named].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id, n]) => K.kv(K.up(((hub.refs.get(id) || {}).card || {}).title || id), String(n)))));
+    if (named.size) put(side, K.sec('NAMED HERE', ...[...named].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id, n]) => K.kv(K.up(refTitle((hub.refs.get(id) || {}).card, id)), String(n)))));
+  }
+  /* When a person was last seen, from what the chat service has said of them: NOW, AWAY, or how long ago. */
+  function seenText(pid) {
+    const p = pid && hub.presence[pid], s = presenceOf(pid);
+    if (!s) return '—';
+    if (s === 'here') return 'NOW';
+    const ago = p && Number.isFinite(Number(p.last_active_ago)) ? K.span(Number(p.last_active_ago) / 1000) : '';
+    return s === 'away' ? 'AWAY' + (ago ? ' · ' + ago : '') : ago || 'OFF';
   }
 
   function windowView(ctx, opts, tail) {
@@ -1006,18 +1349,20 @@
     put(frame, box.node, mid);
     put(ctx.host, frame);
     ctx.cleanup(watch((name, p) => {
-      if (name === 'matrix::rooms' || name === 'hub::read') box.paint();
-      if (name === 'hub::account') ctx.refresh();
+      if (['matrix::rooms', 'hub::read', 'hub::rooms', 'hub::presence'].includes(name)) box.paint();
+      if (name === 'hub::account' || name === 'hub::hide') ctx.refresh();
       if (name === 'matrix::sync_health') { const old = mid.querySelector('[data-stalled]'), now = stalled(); if (old) old.remove(); if (now) mid.prepend(K.row(now, K.sp(), K.btn('RECONNECT', 'secondary', () => ctx.go('#comms/identity/connection')))); }
     }, ctx.alive));
     ctx.cleanup(() => { if (view) view.destroy(); if (threadView) threadView.destroy(); });
     if (!opts) {
-      const pick = hub.rooms.filter(r => listed(r) && r.joined).sort((a, b) => (b.mention - a.mention) || ((b.unread > 0) - (a.unread > 0)) || ((a.home_rank == null ? 99 : a.home_rank) - (b.home_rank == null ? 99 : b.home_rank)))[0];
+      const pick = opening();
       if (!pick) { put(mid, K.empty('NO CONVERSATIONS YET'), K.tight(K.link('BROWSE', () => ctx.go('#comms/inbox/rooms')), K.link('NEW MESSAGE', () => ctx.go('#comms/inbox/new')))); return; }
       opts = { roomId: pick.room_id };
     }
-    put(mid, K.loading('READING'));
-    resolve(opts).then(target => {
+    /* The list stays; only the conversation waits. */
+    put(mid, skeleton(6, true));
+    let draft = null;
+    (opts.about ? about(opts) : Promise.resolve(opts)).then(found => { draft = found.draft || null; return resolve(found); }).then(target => {
       if (!ctx.alive()) return;
       current = target.room; box.paint();
       const room = target.room, head = K.col(); css(head, { flex: 'none' });
@@ -1030,7 +1375,8 @@
       };
       const setSide = v => { wide = v; if (v && !side.isConnected) put(frame, side); layout(); };
       if (window.ResizeObserver) { const ro = new ResizeObserver(layout); ro.observe(frame); ctx.cleanup(() => ro.disconnect()); }
-      const paintHead = r => fill(head, header(ctx, r, target, r && r.joined ? [K.link('PING', () => view.ping()), r.invited ? null : K.link(r.muted ? 'UNMUTE' : 'MUTE', async () => {
+      /* PING is a button (it opens the form; nothing is sent until its own PING), MUTED a switch that shows its state. */
+      const paintHead = r => fill(head, header(ctx, r, target, r && r.joined ? [K.btn('PING', 'secondary', () => view.ping()), r.invited ? null : K.chip('MUTED', !!r.muted, async () => {
         try { const x = await S.commsMute({ network: hub.net, roomId: r.room_id, before: !!r.muted, muted: !r.muted }); r.muted = x.muted; paintHead(r); box.paint(); } catch (e) { put(head, K.failed(e)); }
       }), iconBtn('menu', 'Run this room', () => ctx.go(roomHash(r, 'manage')))] : []));
       const closeThread = () => { if (threadView) { threadView.destroy(); threadView = null; } setSide('172px'); sideColumn(ctx, side, view.room(), target, view); css(side, { borderLeft: '', paddingLeft: '' }); };
@@ -1041,7 +1387,8 @@
         setSide('226px'); css(side, { borderLeft: '1px solid var(--border-subtle)', paddingLeft: 'var(--spacing-md)' });
         fill(side, css(K.tight(K.L('THREAD'), K.sp(), iconBtn('close', 'Close the thread', closeThread)), { flex: 'none' }), threadView.node);
       };
-      view = conversation({ target, alive: ctx.alive, at: tail && tail[0] === 'event' ? tail[1] : null, onThread: openThread,
+      view = conversation({ target, alive: ctx.alive, at: tail && tail[0] === 'event' ? tail[1] : null, onThread: openThread, draft,
+        onSpeakAs: key => { speakAs(key); hub.loaded = false; ctx.go('#comms/' + enc(key)); },
         onRoom: (r, why) => { if (why === 'joined') { current = r; box.paint(); } paintHead(r); if (!threadView && why !== 'rooms') sideColumn(ctx, side, r, target, view); } });
       paintHead(room);
       const warn = stalled();
@@ -1061,7 +1408,7 @@
       catch (e) { if (ctx.alive()) { fill(status, K.failed(e)); K.disable(b, false); } }
     };
     const join = K.btn('JOIN', 'primary', () => act('join', join)()), no = K.link('DECLINE', () => act('decline', no)(), 'destructive');
-    const s = K.sec('INVITED', el1(roomName(room)), el1('FROM ' + K.up(room.invited_by || '—') + (room.members ? ' · ' + K.num(room.members) + ' HERE' : ''), 'hint'), K.tight(no, K.sp(), join), status);
+    const s = K.sec('INVITED', el1(roomName(room)), el1('FROM ' + K.up(room.invited_by ? nameOf(room.invited_by) : '—') + (room.members ? ' · ' + K.num(room.members) + ' HERE' : ''), 'hint'), K.tight(no, K.sp(), join), status);
     css(s, { flex: 'none' });
     return s;
   }
@@ -1069,9 +1416,12 @@
   /* Running a room: who is here, what they may do, and your own settings for it. */
   function manageView(ctx, room) {
     const guild = hub.key, net = hub.net, status = K.col();
-    put(ctx.host, K.row(K.back(roomName(room), roomHash(room)), K.L(room.my_power >= 100 ? 'YOUR ROOM' : 'ROOM'), K.sp(), K.B(K.num(room.members) + ' PEOPLE')));
+    /* The count is the list's own: the room's summary can say 0 for a room that has people in it. */
+    const people = K.col();
+    put(ctx.host, K.row(K.back(roomName(room), roomHash(room)), K.L(room.my_power >= 100 ? 'YOUR ROOM' : 'ROOM'), K.sp(), people));
     let sel = null;
     ctx.load(async () => { const [m, roles] = await Promise.all([S.commsMembers(guild, room.room_id), S.commsRoles(guild, room.room_id)]); learnAll(m && m.members); return { members: (m && m.members) || [], roles }; }, d => {
+      fill(people, K.B(K.num(d.members.length) + (d.members.length === 1 ? ' PERSON' : ' PEOPLE')));
       const levels = (d.roles && d.roles.levels) || {}, users = levels.users || {}, base = Number(levels.users_default) || 0;
       const power = m => (users[m.user_id] != null ? Number(users[m.user_id]) : base), role = m => (power(m) >= 100 ? 'OWNER' : power(m) >= 50 ? 'MODERATOR' : 'MEMBER');
       const mine = Number(room.my_power) || 0, canKick = mine >= (levels.kick != null ? Number(levels.kick) : 50), canInvite = mine >= (levels.invite != null ? Number(levels.invite) : 0), canRole = mine >= 100;
@@ -1079,25 +1429,26 @@
       const act = (label, fn, t) => K.link(label, fn, t);
       function paint() {
         const m = sel != null ? d.members[sel] : null;
-        const tbl = K.table([['WHO', 40], ['ROLE', 28], ['STATE', 32]], d.members.map(x => [K.up(x.name) + (x.player_id ? ' ' + x.player_id : ''), x.is_self ? 'YOU · ' + role(x) : role(x), !x.presence ? '—' : x.presence.state === 'online' ? K.B('HERE') : x.presence.state === 'unavailable' ? K.B('AWAY', 'warning') : K.L(x.presence.last_active_ago != null ? K.ago(Date.now() - x.presence.last_active_ago) : 'OFF', 'hint')]), { on: sel, onRow: i => { sel = i; paint(); } });
-        fill(acts, m && !m.is_self ? K.tight(el1(K.up(m.name), 'primary'), K.sp(),
+        const tbl = K.table([['WHO', 40], ['ROLE', 28], ['STATE', 32]], d.members.map(x => [x.is_self ? K.up(x.name) : css(K.tight(who(x.name, x.player_id), K.L(idText(x.player_id), 'hint')), { gap: 'var(--spacing-sm)' }), x.is_self ? 'YOU · ' + role(x) : role(x), !x.presence ? '—' : x.presence.state === 'online' ? K.B('HERE') : x.presence.state === 'unavailable' ? K.B('AWAY', 'warning') : K.L(x.presence.last_active_ago != null ? K.ago(Date.now() - x.presence.last_active_ago) : 'OFF', 'hint')]), { on: sel, onRow: i => { sel = i; paint(); } });
+        label(tbl, d.members.map(x => (x.is_self ? 'You' : nameOf(x.name, x.player_id)) + ', ' + role(x).toLowerCase()));
+        fill(acts, m && !m.is_self ? K.tight(who(m.name, m.player_id, 'primary'), K.sp(),
           m.player_id ? act('MESSAGE', () => ctx.go('#comms/dm/' + enc(m.player_id))) : null,
           canRole && power(m) < 50 ? act('PROMOTE', () => setRole(m, 50)) : null, canRole && power(m) >= 50 && power(m) < 100 ? act('DEMOTE', () => setRole(m, 0)) : null,
           canKick && power(m) < mine ? act('REMOVE', () => member(m, 'kick'), 'destructive') : null, canKick && power(m) < mine ? act('BAN', () => member(m, 'ban'), 'destructive') : null) : K.empty(d.members.length ? 'PICK A MEMBER' : 'NOBODY HERE'));
         fill(left, tbl, acts, status);
       }
-      const setRole = (m, level) => Shell.ticket({ title: level ? 'Promote' : 'Demote', verb: level ? 'PROMOTE' : 'DEMOTE', rows: [['who', m.name], ['room', roomName(room)], ['becomes', level ? 'MODERATOR' : 'MEMBER', 'primary']],
+      const setRole = (m, level) => Shell.ticket({ title: level ? 'Promote' : 'Demote', verb: level ? 'PROMOTE' : 'DEMOTE', rows: [['who', nameOf(m.name, m.player_id)], ['room', roomName(room)], ['becomes', level ? 'MODERATOR' : 'MEMBER', 'primary']],
         sign: () => S.commsRoleSet({ guildId: guild, roomId: room.room_id, userId: m.user_id, level, snapshot: { levels: d.roles.levels, actor: d.roles.actor } }) }).then(ok => ok && ctx.alive() && ctx.refresh());
-      const member = (m, action) => Shell.ticket({ title: action === 'kick' ? 'Remove from room' : 'Ban from room', verb: action === 'kick' ? 'REMOVE' : 'BAN', tone: 'destructive', rows: [['who', m.name], ['room', roomName(room)]],
+      const member = (m, action) => Shell.ticket({ title: action === 'kick' ? 'Remove from room' : 'Ban from room', verb: action === 'kick' ? 'REMOVE' : 'BAN', tone: 'destructive', rows: [['who', nameOf(m.name, m.player_id)], ['room', roomName(room)]],
         sign: () => S.commsMembership({ guildId: guild, roomId: room.room_id, userId: m.user_id, action, actor: net.user_id }) }).then(ok => ok && ctx.alive() && ctx.refresh());
       paint();
-      const who = inp('Invite a player', 'PLAYER ID', ''), invStatus = K.col();
+      const whom = inp('Invite a player', 'PLAYER ID', ''), invStatus = K.col();
       const invite = K.btn('INVITE', 'secondary', async () => {
-        const pid = who.field.value.trim();
+        const pid = whom.field.value.trim();
         if (!/^1-\d{1,9}$/.test(pid)) return void fill(invStatus, K.failed('Use an id like 1-61'));
         const server = String(net.user_id || '').split(':').slice(1).join(':');
         K.disable(invite, true); fill(invStatus, K.loading('INVITING'));
-        try { await S.commsMembership({ guildId: guild, roomId: room.room_id, userId: '@' + pid + ':' + server, action: 'invite', actor: net.user_id }); if (ctx.alive()) { fill(invStatus, line(K.ic('success', 'sm', 'accent-primary'), K.L('INVITED ' + pid, 'primary'))); who.field.value = ''; } }
+        try { await S.commsMembership({ guildId: guild, roomId: room.room_id, userId: '@' + pid + ':' + server, action: 'invite', actor: net.user_id }); if (ctx.alive()) { fill(invStatus, line(K.ic('success', 'sm', 'accent-primary'), K.L('INVITED ' + pid, 'primary'))); whom.field.value = ''; } }
         catch (e) { if (ctx.alive()) fill(invStatus, K.failed(e)); }
         K.disable(invite, false);
       });
@@ -1106,8 +1457,10 @@
         K.chk('MUTED', !!room.muted, async on => { try { const r = await S.commsMute({ network: net, roomId: room.room_id, before: !on, muted: on }); room.muted = r.muted; } catch (e) { put(yours, K.failed(e)); } paintYours(); }),
         K.chk('PINNED TO THE TOP', room.home_rank != null, async on => { try { const r = await S.commsRoomPin({ network: net, roomId: room.room_id, action: 'pin', pinned: on }); hub.rooms = r.rooms; room = hub.rooms.find(x => x.room_id === room.room_id) || room; } catch (e) { put(yours, K.failed(e)); } paintYours(); }));
       paintYours();
-      const right = K.stack(canInvite ? K.sec('INVITE', who, K.tight(K.sp(), invite), invStatus) : null, K.sec('FOR YOU', yours),
-        K.tight(K.link('LEAVE THE ROOM', () => Shell.ticket({ title: 'Leave room', verb: 'LEAVE', tone: 'destructive', rows: [['room', roomName(room)]], sign: () => S.leaveRoom(guild, room.room_id, net.user_id) }).then(ok => ok && ctx.alive() && ctx.go('#comms')), 'destructive')));
+      /* Leaving is not a setting: it sits apart from MUTED and PINNED, as a button, behind its ticket. */
+      const leave = K.row(K.sp(), K.btn('LEAVE THE ROOM', 'destructive', () => Shell.ticket({ title: 'Leave room', verb: 'LEAVE', tone: 'destructive', rows: [['room', roomName(room)], ['people', K.num(d.members.length)]], sign: () => S.leaveRoom(guild, room.room_id, net.user_id) }).then(ok => ok && ctx.alive() && ctx.go('#comms'))));
+      leave.classList.add('sx-set-apart'); leave.dataset.leave = '1';
+      const right = K.stack(canInvite ? K.sec('INVITE', whom, K.tight(K.sp(), invite), invStatus) : null, K.sec('FOR YOU', yours), leave);
       return K.grid('minmax(0, 1fr) 210px', left, right);
     }, 'READING THE ROOM');
   }
@@ -1125,17 +1478,17 @@
       if (!people.length) return void put(results, K.empty('NOBODY BY THAT NAME'));
       for (const p of people.slice(0, 9)) {
         const added = to.some(x => x.player_id === p.player_id), st = hub.known ? presenceOf(p.player_id) : null;
-        const b = K.bxrow(pp(p.player_id, p.pfp_attrs, 16), st ? K.dot(st) : null, el1(K.up(p.username || p.player_id) + ' ' + p.player_id, null), K.L(K.up(p.tag || ''), 'hint'), K.sp(), added ? K.B('ADDED', 'solid') : K.link('ADD', () => { to.push(p); paintResults(); paintRight(); }));
+        const b = K.bxrow(face(p.player_id, p.pfp_attrs, 16, p.username), st ? K.dot(st) : null, who(p.username || p.player_id, p.player_id), K.L(idText(p.player_id), 'hint'), K.L(hide.on ? '' : K.up(p.tag || ''), 'hint'), K.sp(), added ? K.B('ADDED', 'solid') : K.link('ADD', () => { to.push(p); paintResults(); paintRight(); }));
         if (added) b.classList.add('sx-on');
         put(results, b);
       }
     }
     function search(q) {
       const mine = ++seq;
-      paintResults(K.loading('READING'));
+      paintResults(skeleton(6));
       setTimeout(async () => {
         if (mine !== seq || !ctx.alive()) return;
-        try { const r = await S.people(guild, q); if (mine !== seq || !ctx.alive()) return; people = (r && r.people) || []; learnAll(people); paintResults(); }
+        try { const r = await S.people(guild, q); if (mine !== seq || !ctx.alive()) return; people = ((r && r.people) || []).filter(p => q || p.replicant !== true); learnAll(people); paintResults(); }
         catch (e) { if (mine === seq && ctx.alive()) paintResults(K.failed(e)); }
       }, q ? 140 : 0);
     }
@@ -1154,7 +1507,7 @@
         } catch (e) { if (ctx.alive()) { fill(status, K.failed(e)); K.disable(send, false); } }
       });
       first.field.addEventListener('keydown', e => { if (e.key === 'Enter') send.click(); });
-      fill(right, K.sec('TO · ' + to.length, ...(to.length ? to.map(p => css(K.tight(pp(p.player_id, p.pfp_attrs, 16), el1(K.up(p.username || p.player_id)), K.sp(), iconBtn('close', 'Remove ' + (p.username || p.player_id), () => { to.splice(to.indexOf(p), 1); paintResults(); paintRight(); })), { minHeight: '20px' })) : [K.empty('NOBODY YET')])),
+      fill(right, K.sec('TO · ' + to.length, ...(to.length ? to.map(p => css(K.tight(pp(p.player_id, p.pfp_attrs, 16), el1(K.up(nameOf(p.username || p.player_id, p.player_id))), K.sp(), iconBtn('close', 'Remove ' + nameOf(p.username || p.player_id, p.player_id), () => { to.splice(to.indexOf(p), 1); paintResults(); paintRight(); })), { minHeight: '20px' })) : [K.empty('NOBODY YET')])),
         to.length ? K.sec(to.length > 1 ? 'GROUP' : 'DIRECT', to.length > 1 ? name : null, first, K.tight(K.sp(), send), status) : null);
     }
     put(ctx.host, K.grid('minmax(0, 1fr) 210px', K.col(find, results), right));
@@ -1167,15 +1520,15 @@
     const guild = hub.key;
     put(ctx.host, K.row(K.back('INBOX', '#comms'), K.L('ROOMS')));
     let server = null, query = '', servers = [], seq = 0, page = null, since = null;
-    const chips = css(K.tight(), { gap: 'var(--spacing-xs)', flexWrap: 'wrap', whiteSpace: 'normal' }), out = K.col(); out.classList.add('sx-gap');
+    const chips = K.chips(), out = K.col(); out.classList.add('sx-gap');
     const find = inp('Find a room', 'FIND A ROOM', '', v => { query = v.trim(); since = null; read(140); });
     css(find, { flex: '1' });
     function paintChips() {
-      fill(chips, ...servers.map(s => { const on = (s.mine && !server) || server === s.server, b = K.B(s.mine ? 'LOCAL' : K.up(s.tag || s.name).slice(0, 10), on ? 'solid' : 'default'); b.setAttribute('role', 'button'); b.tabIndex = 0; b.style.cursor = 'pointer'; b.addEventListener('click', () => { server = s.mine ? null : s.server; since = null; paintChips(); read(0); }); return b; }));
+      fill(chips, ...servers.map(s => K.chip(s.mine ? 'LOCAL' : K.up(s.tag || s.name).slice(0, 10), (s.mine && !server) || server === s.server, () => { server = s.mine ? null : s.server; since = null; paintChips(); read(0); })));
     }
     function read(wait) {
       const mine = ++seq;
-      fill(out, K.loading('READING'));
+      fill(out, skeleton(8));
       setTimeout(async () => {
         if (mine !== seq || !ctx.alive()) return;
         try {
@@ -1185,8 +1538,8 @@
           if (page && page.directory_available === false) return void fill(out, K.empty('THIS SERVER LISTS NO ROOMS'));
           if (!rooms.length) return void fill(out, K.empty(query ? 'NO ROOM BY THAT NAME' : 'NO ROOMS LISTED'));
           for (const r of rooms) hub.browsed.set(r.room_id, r);
-          fill(out, K.table([['ROOM', 44], ['NET', 16], ['PEOPLE', 16], ['YOU', 24]], rooms.map(r => { const live = hub.rooms.find(x => x.room_id === r.room_id) || r; return [roomName(r), server ? 'GALAXY' : 'LOCAL', K.num(r.members), live.joined ? K.B(live.muted ? 'MUTED' : 'JOINED') : live.invited ? K.B('INVITED', 'warning') : K.L('OPEN', 'accent')]; }),
-            { onRow: i => ctx.go(roomHash(rooms[i])) }), K.tight(K.L(K.num(rooms.length) + ' LISTED', 'hint'), K.sp(), page.next_batch ? K.link('MORE', () => { since = page.next_batch; read(0); }) : null));
+          fill(out, label(K.table([['ROOM', 44], ['NET', 16], ['PEOPLE', 16], ['YOU', 24]], rooms.map(r => { const live = hub.rooms.find(x => x.room_id === r.room_id) || r; return [roomName(r), server ? 'GALAXY' : 'LOCAL', K.num(r.members), live.joined ? K.B(live.muted ? 'MUTED' : 'JOINED') : live.invited ? K.B('INVITED', 'warning') : K.L('OPEN', 'accent')]; }),
+            { onRow: i => ctx.go(roomHash(rooms[i])) }), rooms.map(r => roomName(r) + ', ' + K.num(r.members) + ' people')), K.tight(K.L(K.num(rooms.length) + ' LISTED', 'hint'), K.sp(), page.next_batch ? K.link('MORE', () => { since = page.next_batch; read(0); }) : null));
         } catch (e) { if (mine === seq && ctx.alive()) fill(out, K.failed(e, () => read(0))); }
       }, wait);
     }
@@ -1198,31 +1551,46 @@
   }
 
   /* ── People ─────────────────────────────────────────────────────────────── */
+  /* The directory: who is here now first, then guild-mates, then everyone else; replicants are not listed
+     until asked for. The app sends the first 200 of its own ordering and says how many there are in all. */
   function peopleView(ctx) {
     const guild = hub.key, PAGE = 12;
-    let query = '', only = 'all', people = [], sel = ctx.rest[0] || null, from = 0, seq = 0;
-    const out = K.col(), right = K.col(), chips = css(K.tight(), { gap: 'var(--spacing-xs)' }); out.classList.add('sx-gap'); right.classList.add('sx-gap');
+    let query = '', only = 'all', bots = false, people = [], total = null, sel = ctx.rest[0] || null, from = 0, seq = 0, carded = false;
+    const out = K.col(), right = K.col(), chips = K.chips(); out.classList.add('sx-gap'); right.classList.add('sx-gap');
     const find = inp('Find a player', 'NAME OR ID', '', v => { query = v.trim(); from = 0; read(140); });
     css(find, { flex: '1' });
-    const shown = () => people.filter(p => only === 'all' || (only === 'guild' ? p.guild_id === (hub.me && hub.me.guild_id) : presenceOf(p.player_id) === 'here'));
+    const mine = () => (hub.me && hub.me.guild_id) || String(guild || '').split('#')[0];
+    const rank = p => [p.replicant === true ? 1 : 0, presenceOf(p.player_id) === 'here' ? 0 : presenceOf(p.player_id) === 'away' ? 1 : 2, p.guild_id === mine() ? 0 : 1, p.username ? 0 : 1];
+    const ordered = list => list.map((p, n) => [p, n, rank(p)]).sort((a, b) => { for (let k = 0; k < 4; k++) if (a[2][k] !== b[2][k]) return a[2][k] - b[2][k]; return a[1] - b[1]; }).map(x => x[0]);
+    const known = () => people.some(p => typeof p.replicant === 'boolean');
+    const shown = () => ordered(people.filter(p => (bots || p.replicant !== true || !!query) && (only === 'all' || (only === 'guild' ? p.guild_id === mine() : presenceOf(p.player_id) === 'here'))));
     function paintChips() {
-      fill(chips, ...[['guild', 'GUILD'], ['all', 'ALL']].concat(hub.known ? [['here', 'HERE NOW']] : []).map(([id, label]) => { const b = K.B(label, only === id ? 'solid' : 'default'); b.setAttribute('role', 'button'); b.tabIndex = 0; b.style.cursor = 'pointer'; b.addEventListener('click', () => { only = id; from = 0; paintChips(); paint(); }); return b; }));
+      fill(chips, ...[['guild', 'GUILD'], ['all', 'ALL']].concat(hub.known ? [['here', 'HERE NOW']] : []).map(([id, label]) => K.chip(label, only === id, () => { only = id; from = 0; paintChips(); paint(); })),
+        known() ? K.chip('REPLICANTS', bots, () => { bots = !bots; from = 0; paintChips(); paint(); }) : null);
     }
     function paint() {
       const list = shown(), rows = list.slice(from, from + PAGE);
-      if (!list.length) return void fill(out, K.empty(query ? 'NOBODY BY THAT NAME' : 'NOBODY HERE'));
-      const seenOf = p => { const s = hub.known ? presenceOf(p.player_id) : null; return s === 'here' ? K.B('NOW') : s === 'away' ? K.B('AWAY', 'warning') : K.L('—', 'hint'); };
-      fill(out, K.table([['PLAYER', 46], ['GUILD', 32], ['SEEN', 22]], rows.map(p => [css(K.tight(pp(p.player_id, p.pfp_attrs, 16), el1(K.up(p.username || p.player_id)), K.L(p.player_id, 'hint')), { gap: 'var(--spacing-sm)', minHeight: '18px' }), K.up(p.tag || p.guild_id || '—'), seenOf(p)]),
-        { on: rows.findIndex(p => p.player_id === sel), onRow: i => { sel = rows[i].player_id; paint(); card(); } }),
-        K.tight(K.L((from + 1) + '–' + (from + rows.length) + ' OF ' + K.num(list.length), 'hint'), K.sp(), from > 0 ? K.link('BACK', () => { from -= PAGE; paint(); }) : null, from + PAGE < list.length ? K.link('NEXT', () => { from += PAGE; paint(); }) : null));
+      if (!list.length) return void fill(out, K.empty(query ? 'NOBODY BY THAT NAME' : only === 'here' ? 'NOBODY HERE NOW' : 'NOBODY LISTED'));
+      /* SEEN is drawn only when the chat service has said something of someone on the list. */
+      const seen = hub.known && list.some(p => presenceOf(p.player_id));
+      const seenOf = p => { const s = presenceOf(p.player_id); return s === 'here' ? K.B('NOW') : s === 'away' ? K.B('AWAY', 'warning') : s ? K.L(seenText(p.player_id), 'hint') : K.L('—', 'hint'); };
+      const tbl = K.table([['PLAYER', seen ? 50 : 62], ['GUILD', seen ? 28 : 38]].concat(seen ? [['SEEN', 22]] : []), rows.map(p => [css(K.tight(face(p.player_id, p.pfp_attrs, 16, p.username), who(p.username || p.player_id, p.player_id), K.L(idText(p.player_id), 'hint'), p.replicant === true ? K.L('REPLICANT', 'hint') : null), { gap: 'var(--spacing-sm)', minHeight: '18px' }), K.up(p.tag || p.guild_id || '—')].concat(seen ? [seenOf(p)] : [])),
+        /* A row is a person: pressing it opens their dossier (MESSAGE and CHALLENGE are there); the row ends with the
+           map of their planet, when a card already read names one, and the message door. */
+        { on: rows.findIndex(p => p.player_id === sel), onRow: i => Shell.dossier(rows[i].player_id),
+          doors: (r, i) => K.personDoors(rows[i].player_id, ((hub.refs.get(rows[i].player_id) || {}).card || {}).planet_id, rows[i].username, nameOf(rows[i].username || rows[i].player_id, rows[i].player_id)) });
+      label(tbl, rows.map(p => nameOf(p.username || p.player_id, p.player_id) + ', ' + (p.tag || p.guild_id || '')));
+      /* The count is the app's when it gives one; a full page of 200 without one is said as that. */
+      const of = !query && only === 'all' && Number.isFinite(total) && total > people.length ? K.num(list.length) + ' LISTED OF ' + K.num(total) : K.num(list.length) + (people.length >= 200 && !Number.isFinite(total) ? '+' : '');
+      fill(out, tbl, K.tight(K.L((from + 1) + '–' + (from + rows.length) + ' OF ' + of, 'hint'), K.sp(), from > 0 ? K.link('BACK', () => { from -= PAGE; paint(); }) : null, from + PAGE < list.length ? K.link('NEXT', () => { from += PAGE; paint(); }) : null));
     }
     function read(wait) {
-      const mine = ++seq;
-      fill(out, K.loading('READING'));
+      const mineSeq = ++seq;
+      fill(out, skeleton(PAGE));
       setTimeout(async () => {
-        if (mine !== seq || !ctx.alive()) return;
-        try { const r = await S.people(guild, query); if (mine !== seq || !ctx.alive()) return; people = (r && r.people) || []; learnAll(people); paint(); }
-        catch (e) { if (mine === seq && ctx.alive()) fill(out, K.failed(e, () => read(0))); }
+        if (mineSeq !== seq || !ctx.alive()) return;
+        try { const r = await S.people(guild, query); if (mineSeq !== seq || !ctx.alive()) return; people = (r && r.people) || []; total = r && Number.isFinite(Number(r.total)) ? Number(r.total) : null; learnAll(people); paintChips(); paint(); if (sel && !carded) { carded = true; card(); } }
+        catch (e) { if (mineSeq === seq && ctx.alive()) fill(out, K.failed(e, () => read(0))); }
       }, wait);
     }
     function you() {
@@ -1233,21 +1601,37 @@
       return hub.sharing == null ? null : s;
     }
     async function card() {
-      if (!sel) return void fill(right, K.sec('PLAYER', K.empty('PICK A PLAYER')), you());
-      const p = people.find(x => x.player_id === sel) || { player_id: sel }, mine = sel;
-      fill(right, K.sec(K.up(p.username || sel) + ' ' + sel, K.loading('READING')), you());
+      if (!sel) return void fill(right, you());
+      const p = people.find(x => x.player_id === sel) || { player_id: sel }, wanted = sel;
+      fill(right, K.sec(K.up(nameOf(p.username || sel, sel)), K.loading('READING')), you());
       await refsFor([sel]);
-      if (!ctx.alive() || sel !== mine) return;
-      const c = (hub.refs.get(sel) || {}).card, status = K.col();
-      fill(right, K.sec(K.up((c && c.title) || p.username || sel), css(K.tight(pp(sel, (c && c.pfp_attrs) || p.pfp_attrs, 32), flush(el1(K.up(p.username || (c && c.title) || sel)), el1(K.up((c && c.subtitle) || p.tag || sel), 'hint'))), { minHeight: '36px' }),
-        ...((c && c.rows) || []).map(r => K.kv(K.up(r.label), K.up(r.value))), K.btn('MESSAGE', 'primary', () => ctx.go('#comms/dm/' + enc(sel))), status),
+      if (!ctx.alive() || sel !== wanted) return;
+      const c = (hub.refs.get(sel) || {}).card, status = K.col(), name = nameOf(p.username || (c && c.title) || sel, sel);
+      /* The id is written whole on its own line: a number is never cut. */
+      fill(right, K.sec(K.up(name), css(K.tight(face(sel, (c && c.pfp_attrs) || p.pfp_attrs, 32, name), flush(who(name, sel), css(K.tight(K.L(idText(sel), 'hint'), p.tag && !hide.on ? K.L(K.up(p.tag), 'hint') : null), { gap: 'var(--spacing-sm)', minHeight: '12px' }))), { minHeight: '36px' }),
+        ...((c && c.rows) || []).map(reading), hub.known && presenceOf(sel) ? K.kv('SEEN', seenText(sel)) : null, K.btn('MESSAGE', 'primary', () => ctx.go('#comms/dm/' + enc(sel))), status),
         K.sec('MORE', K.tight(K.link('CHALLENGE', async () => { try { await S.challengePlayer(sel); } catch (e) { fill(status, K.failed(e)); } })), K.tight(K.link('DOSSIER', () => Shell.dossier(sel))), c && c.planet_id ? K.tight(K.link('WATCH PLANET', () => Shell.map(c.planet_id))) : null), you());
     }
     put(ctx.host, K.grid('minmax(0, 1fr) 210px', K.stack(K.tight(find, chips), out), right));
+    ctx.cleanup(watch(name => { if (name === 'hub::presence') { paintChips(); if (people.length) paint(); card(); } }, ctx.alive));
     paintChips(); card(); read(0);
   }
 
   /* ── Search ─────────────────────────────────────────────────────────────── */
+  /* A hit's words with the term marked: text nodes and a SUI tone, never markup. */
+  function marked(text, term) {
+    const s = K.el('span', 'sui-text-tiny sx-body-text'), low = text.toLowerCase(), t = String(term || '').toLowerCase();
+    let at = 0;
+    while (t && at < text.length) {
+      const i = low.indexOf(t, at);
+      if (i < 0) break;
+      s.append(text.slice(at, i));
+      const m = K.el('mark', 'sui-text-warning', text.slice(i, i + t.length)); css(m, { background: 'none', color: 'var(--text-warning)' });
+      s.append(m); at = i + t.length;
+    }
+    s.append(text.slice(at));
+    return s;
+  }
   function searchView(ctx) {
     const guild = hub.key, actor = hub.net.user_id;
     let hits = [], next = null, busy = false, query = ctx.rest[0] || '';
@@ -1255,23 +1639,28 @@
     const find = inp('Search messages', 'SEARCH', query);
     css(find, { flex: '1' });
     find.field.addEventListener('keydown', e => { if (e.key === 'Enter') { query = find.field.value.trim(); hits = []; next = null; run(); } });
+    /* The room as it is named everywhere else (and hidden with the names). */
+    const where = h => { const r = hub.rooms.find(x => x.room_id === h.room_id); return r ? roomName(r) : hide.on ? 'ROOM' : K.up(h.room_name || ''); };
     function paint(fail) {
       out.replaceChildren();
       if (!query) return void put(out, K.empty('TYPE A WORD AND PRESS ENTER'));
       for (const h of hits) {
         const m = h.message, a = K.el('a', 'col'); a.href = '#comms/' + enc(guild) + '/' + enc(h.room_id) + '/event/' + enc(m.event_id);
         css(a, { paddingBottom: 'var(--spacing-sm)', borderBottom: '1px solid var(--border-subtle)' });
-        put(a, K.tight(el1(K.up(m.self ? 'YOU' : m.sender_name), 'primary'), el1(K.up(h.room_name), 'hint'), K.sp(), K.L(when(m.ts), 'hint')), K.T(String(m.body).slice(0, 240)));
+        /* A battle message is found by its link; what is shown is the battle, not the address. */
+        const words = m.sim ? ['BATTLE', m.sim.name, m.sim.difficulty, Array.isArray(m.sim.units) ? m.sim.units.join(' V ') : ''].filter(Boolean).join(' · ') : clean(m.body);
+        a.setAttribute('aria-label', K.up(whoOf(m)) + ' in ' + where(h) + ', ' + when(m.ts));
+        put(a, K.tight(el1(K.up(whoOf(m)), 'primary'), el1(where(h), 'hint'), K.sp(), K.L(when(m.ts), 'hint')), marked(words.slice(0, 240), query));
         put(out, a);
       }
-      if (busy) put(out, K.loading('SEARCHING'));
+      if (busy) put(out, hits.length ? K.loading('SEARCHING') : skeleton(5, true));
       else if (fail) put(out, K.failed(fail, run));
       else if (!hits.length) put(out, K.empty('NOTHING FOUND'));
       else put(out, K.tight(K.L(K.num(hits.length) + ' FOUND', 'hint'), K.sp(), next ? K.link('MORE', run) : null));
-      const where = new Map(); for (const h of hits) where.set(h.room_name, (where.get(h.room_name) || 0) + 1);
+      const rooms = new Map(); for (const h of hits) rooms.set(where(h), (rooms.get(where(h)) || 0) + 1);
       const ids = idsIn(query).filter(id => (hub.refs.get(id) || {}).card);
-      fill(right, ...ids.slice(0, 1).map(id => { const c = hub.refs.get(id).card; return K.sec('OBJECTS', css(K.tight(K.ibox(String(c.icon || '').replace(/^icon-/, '') || 'unknown'), flush(el1(K.up(c.title)), el1(K.up(c.subtitle || ''), 'hint'))), { minHeight: '26px' }), /^(2|9)-/.test(id) ? K.tight(K.link('OPEN ITS ROOM', () => ctx.go('#comms/object/' + enc(id)))) : null, K.tight(K.link('DOSSIER', () => Shell.dossier(id)))); }),
-        where.size ? K.sec('WHERE', ...[...where].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([n, c]) => K.kv(K.up(n), String(c)))) : null);
+      fill(right, ...ids.slice(0, 1).map(id => { const c = hub.refs.get(id).card; return K.sec('OBJECTS', css(K.tight(K.ibox(String(c.icon || '').replace(/^icon-/, '') || 'unknown'), flush(el1(K.up(refTitle(c, id))), el1(K.up(hide.on ? c.kind : c.subtitle || ''), 'hint'))), { minHeight: '26px' }), /^(2|9)-/.test(id) ? K.tight(K.link('MESSAGES', () => ctx.go('#comms/object/' + enc(id)))) : null, K.tight(K.link('DOSSIER', () => Shell.dossier(id)))); }),
+        rooms.size ? K.sec('WHERE', ...[...rooms].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([n, c]) => K.kv(K.up(n), String(c)))) : null);
     }
     async function run() {
       if (!query || busy) return;
@@ -1281,6 +1670,7 @@
         const [p] = await Promise.all([S.commsSearch(guild, null, query, next, actor), refsFor(idsIn(query))]);
         if (!ctx.alive()) return;
         hits = hits.concat((p && p.hits) || []); next = (p && p.next_batch) || null;
+        learnAll(hits.map(h => h.message));
       } catch (e) { if (!ctx.alive()) return; fail = e; }
       busy = false; paint(fail);
     }
@@ -1308,8 +1698,10 @@
         const on = r.key === hub.key, ph = phaseOf(r.phase, !!r.user || r.send);
         const b = K.el('div', 'bx sx-row' + (on ? ' sx-on' : '')); css(b, { padding: 'var(--spacing-sm) var(--spacing-md)' });
         b.dataset.identity = r.key;
-        put(b, pp(r.pid || me, null, 28), css(flush(el1(r.pid ? K.up(r.name) : K.up(myName || me) + ' · YOU', on ? 'primary' : null), el1(r.pid ? r.pid + ' · REPLICANT' : (myName ? me + ' · ' : '') + K.up(net.guild_name || ''), 'hint')), { flex: '1' }), K.B(ph[0], ph[1]),
-          on ? K.L('SPEAKING', 'hint') : r.send ? K.link('SPEAK AS', () => { speakAs(r.key); ctx.refresh(); }) : r.pid ? K.link('OPEN', () => openOwn(r.pid)) : K.link('CONNECTION', () => ctx.go('#comms/identity/connection')));
+        /* One status per row: the one you speak as says SPEAKING while it can; otherwise the row says what state it is in. */
+        put(b, pp(r.pid || me, null, 28), css(flush(el1(r.pid ? K.up(r.name) : K.up(myName || me) + ' · YOU', on ? 'primary' : null), el1(r.pid ? r.pid + ' · REPLICANT' : (myName ? me + ' · ' : '') + K.up(net.guild_name || ''), 'hint')), { flex: '1' }),
+          on && r.send ? K.B('SPEAKING', 'solid') : K.B(ph[0], ph[1]),
+          on ? null : r.send ? K.link('SPEAK AS', () => { speakAs(r.key); hub.loaded = false; ctx.refresh(); }) : r.pid ? K.link('OPEN', () => openOwn(r.pid)) : K.link('CONNECTION', () => ctx.go('#comms/identity/connection')));
         return b;
       };
       const openOwn = async pid => { fill(status, K.loading('OPENING')); try { await S.openReplicantChat(pid); if (ctx.alive()) status.replaceChildren(); } catch (e) { if (ctx.alive()) fill(status, K.failed(e)); } };
@@ -1320,6 +1712,8 @@
       const ph = phaseOf(net.state, !!net.user_id);
       const muted = hub.rooms.filter(r => r.muted && r.joined && listed(r));
       const right = K.stack(K.sec(net.as_player ? K.up(speaker().name || net.as_player) : K.up(myName || me) + ' · YOU', K.kv('STATE', ph[0], ph[1] === 'default' ? 'primary' : ph[1]), K.kv('TAG', K.up(net.tag || '—')), K.kv('HOME', K.up(net.guild_name || '—')), K.kv('ROOMS', K.num(hub.rooms.filter(r => r.joined && listed(r)).length)), K.tight(K.link('CONNECTION', () => ctx.go('#comms/identity/connection')))),
+        /* Hide names: one switch for Messages and the dock, kept on this machine. */
+        K.sec('SHOWN', K.chk('HIDE NAMES', hide.on, on => { setHide(on); if (ctx.alive()) ctx.refresh(); })),
         K.sec('MUTED', ...(muted.length ? muted.slice(0, 6).map(r => css(K.tight(el1(roomName(r)), K.sp(), K.link('UNMUTE', async () => { try { await S.commsMute({ network: net, roomId: r.room_id, before: true, muted: false }); r.muted = false; } catch (e) { fill(status, K.failed(e)); } if (ctx.alive()) ctx.refresh(); })), { minHeight: '16px' })) : [K.empty('NOTHING MUTED')])));
       return K.grid('minmax(0, 1fr) 200px', left, right);
     }, 'READING IDENTITIES');
@@ -1358,10 +1752,14 @@
     subs: [['inbox', 'INBOX'], ['people', 'PEOPLE'], ['search', 'SEARCH'], ['identity', 'IDENTITY']],
     render(ctx) {
       const rest = ctx.rest, wantKey = ctx.sub === 'inbox' && /^0-\d{1,9}(#1-\d{1,9})?$/.test(rest[0] || '') ? rest[0] : null;
-      if (wantKey && wantKey !== hub.key) speakAs(wantKey);
-      const slot = K.col(K.loading('READING MESSAGES')); slot.classList.add('sx-gap');
-      put(ctx.host, slot);
-      load().then(() => {
+      if (wantKey && wantKey !== hub.key) { speakAs(wantKey); hub.loaded = false; }
+      /* While the account is read for the first time the screen keeps its shape: the list and the conversation
+         as rows, never a bare line. Afterwards what was read last is drawn at once (a room switch never blanks
+         the list) and a list older than a few seconds is read again behind it. */
+      const inboxLike = ctx.sub === 'inbox' && !['new', 'rooms'].includes(rest[0]);
+      const slot = inboxLike ? K.grid('150px minmax(0, 1fr)', skeleton(12), skeleton(6, true)) : K.col(skeleton(8)); slot.classList.add('sx-gap');
+      slot.dataset.reading = '1';
+      const draw = () => {
         if (!ctx.alive()) return;
         slot.remove();
         if (wantKey && hub.key !== wantKey) return void put(ctx.host, K.failed('No chat account for ' + wantKey, () => ctx.go('#comms')));
@@ -1374,13 +1772,22 @@
         if (rest[0] === 'rooms') return browseView(ctx);
         if (rest[0] === 'object' && rest[1]) return windowView(ctx, { objectId: rest[1] });
         if (rest[0] === 'dm' && rest[1]) return windowView(ctx, { playerId: rest[1] });
+        if (rest[0] === 'about' && rest[1]) return windowView(ctx, { about: rest[1], playerId: rest[2] });
         if (wantKey && rest[1]) {
           const room = hub.rooms.find(r => r.room_id === rest[1]) || hub.browsed.get(rest[1]);
           if (rest[2] === 'manage' && room && room.joined) return manageView(ctx, room);
           return windowView(ctx, { roomId: rest[1] }, rest.slice(2));
         }
         windowView(ctx, null);
-      }).catch(e => { if (ctx.alive()) fill(slot, K.failed(e, ctx.refresh)); });
+      };
+      const fail = e => { if (ctx.alive()) { if (!slot.isConnected) put(ctx.host, slot); slot.style.display = 'block'; fill(slot, K.failed(e, ctx.refresh)); } };
+      if (hub.loaded && hub.net && hub.net.logged_in) {
+        try { draw(); } catch (e) { fail(e); }
+        if (Date.now() - hub.at > STALE_MS) load().then(() => { if (!ctx.alive()) return; if (!hub.net || !hub.net.logged_in) ctx.refresh(); else tell('hub::rooms'); }).catch(() => {});
+        return;
+      }
+      put(ctx.host, slot);
+      load().then(draw).catch(fail);
     },
   });
 })();

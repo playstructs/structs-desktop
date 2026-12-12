@@ -16,9 +16,9 @@ let p = floats(w)[0], t = txt(p);
 check('Shell.dossier opens a floating panel, not a route', !!p && w.location.hash === '#sim');
 check('a player: name, id, guild and rank', /KESTREL 1-88/.test(t) && /CINDER WORKS · RANK 2/.test(t), t);
 check('a player: standing badges from the lists and presence', /AT WAR/.test(t) && /RIVAL/.test(t) && /HERE NOW/.test(t) && !/NEVER RAIDED/.test(t), t);
-check('a player: what is between you, from the rival record', /BETWEEN YOU/.test(t) && /HIT YOU3 TIMES/.test(t) && /ORE TAKEN FROM YOU212/.test(t) && /LAST2H AGO/.test(t), t);
+check('a player: what is between you, from the rival record', /BETWEEN YOU/.test(t) && /HIT YOU3 TIMES/.test(t) && /ORE TAKEN FROM YOU212/.test(t) && /LAST2 H AGO/.test(t), t);
 check('a player: planet and fleet as rows with their state', /PLANET 2-4410SHIELD 80 · ORE 4,096MAP/.test(t) && /FLEET 9-88AWAY · 2-8812 · 6 STRUCTSMAP/.test(t), t);
-check('a player: held and record readings', /ORE4,096/.test(t) && /ALPHA250/.test(t) && /STRUCTS9/.test(t) && /RAIDS WON12 OF 19/.test(t) && /KILLS41/.test(t), t);
+check('a player: held and record readings', /ORE4,096/.test(t) && /ALPHA250α/.test(p.textContent) && /STRUCTS9/.test(t) && /RAIDS WON12 OF 19/.test(t) && /KILLS41/.test(t), t);
 check('a player: the act list', ['MESSAGE', 'CHALLENGE TO A BATTLE', 'SEND', 'TAKE OFF THE WAR PLAN', 'NEVER RAID THEM', 'MUTE THE RIVALRY'].every(l => t.includes(l)), t);
 check('nothing is written before an act is pressed', calls(w, 'mcp_config_set').length === 0 && calls(w, 'sim_address_open').length === 0);
 
@@ -42,8 +42,53 @@ check('muting a rivalry sends the grudge mute', JSON.stringify(last(w, 'mcp_conf
 await press(w, floats(w).at(-1), 'DONE');
 check('the muted rivalry is shown and can be unmuted', /RIVAL · MUTED/.test(txt(floats(w)[0])) && /UNMUTE THE RIVALRY/.test(txt(floats(w)[0])));
 
+{
+  const d = floats(w)[0], x = d.querySelector('[aria-label="Close the dossier"]');
+  check('the dossier is a named dialog, under the window\'s own icons, and takes the focus', d.getAttribute('role') === 'dialog' && d.getAttribute('aria-label') === 'Dossier 1-88' && parseFloat(d.style.top) >= 40 && d.contains(w.document.activeElement), d.style.top);
+  check('its title is a heading and no gap is left before the acts', !!d.querySelector('[role="heading"][aria-level="2"]') && !d.querySelector('.sx-fit > .sp'));
+  check('the line under a planet or fleet is read whole', [...d.querySelectorAll('.bx.sx-row .sui-text-hint')].every(n => n.style.whiteSpace === 'normal'));
+  x.focus();
+  x.dispatchEvent(new w.KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true })); await settle(w, 40);
+  check('Space presses an anchor that is a button', floats(w).length === 0);
+  w.Dossier.open('1-88'); await settle(w, 80);
+}
 await press(w, floats(w)[0], 'SEND');
-check('SEND goes to the vault and the dossier closes with the room change', w.location.hash === '#energy/vault' && !floats(w).length);
+check('SEND carries the recipient and the dossier closes with the route change', w.location.hash === '#energy/vault/to/1-88' && !floats(w).length, w.location.hash);
+{
+  // with the Assets area present, Send lands there
+  const w2 = await start();
+  w2.Shell.areas = () => ['armada', 'energy', 'assets'];
+  w2.Dossier.open('1-88'); await settle(w2, 80);
+  await press(w2, floats(w2)[0], 'SEND');
+  check('…and in Assets once that area exists', w2.location.hash === '#assets/send/to/1-88', w2.location.hash);
+}
+
+// D-06: power is the chain's online rule, with the SUBSTATION's share (a player's own row never carries it)
+{
+  const wp = await start();
+  const cmd = 'mcp_player_profile', real = wp.__FIX__[cmd];
+  const withGrid = (g, station) => a => { const r = JSON.parse(JSON.stringify(real(a))); if (a.player === '1-88') { r.entity.gridAttributes = Object.assign({ ore: '4096' }, g); r.entity.Player.substationId = station; } return r; };
+  const badges = async (g, station) => { wp.__FIX__[cmd] = withGrid(g, station); wp.Dossier.open('1-88'); await settle(wp, 80); return txt(floats(wp)[0]); };
+  let b = await badges({ capacity: '0', connectionCapacity: '0', load: '0', structsLoad: '2000000' }, '4-9');
+  check('a replicant drawing on its substation\'s share is POWERED (never "offline" from its own empty row)', /POWERED/.test(b) && !/OFFLINE|SHORT OF POWER/.test(b) && calls(wp, 'mcp_object_records').some(c => (c.args.ids || []).includes('4-9')), b.slice(0, 120));
+  b = await badges({ capacity: '0', load: '0', structsLoad: '4635000' }, '4-9');
+  check('…SHORT OF POWER when the draw is above capacity plus share', /SHORT OF POWER/.test(b) && !/POWERED/.test(b), b.slice(0, 120));
+  b = await badges({ capacity: '0', load: '0', structsLoad: '4635000' }, '4-404');
+  check('…and NOT READ when the substation cannot be read: no guess', /NOT READ/.test(b) && !/POWERED|SHORT OF POWER|OFFLINE/.test(b), b.slice(0, 120));
+}
+
+// HIDE NAMES (Messages ▸ Identity): other people are their ids; you are still you
+{
+  const wh = await start();
+  wh.localStorage.setItem('structs.console.hide-names', '1');
+  wh.Dossier.open('1-88'); await settle(wh, 80);
+  check('with names hidden a player\'s dossier shows the id, not the name', /PLAYER 1-88/.test(txt(floats(wh)[0])) && !/KESTREL/.test(txt(floats(wh)[0])), txt(floats(wh)[0]).slice(0, 80));
+  wh.Dossier.open('2-4410'); await settle(wh, 80);
+  check('…a planet\'s owner and its raiders too', /OWNER1-88/.test(txt(floats(wh)[0])) && !/KESTREL|SABLE/.test(txt(floats(wh)[0])), txt(floats(wh)[0]));
+  wh.Dossier.open('1-194'); await settle(wh, 80);
+  check('…your own name stays', /YOU 1-194/.test(txt(floats(wh)[0])));
+  wh.localStorage.removeItem('structs.console.hide-names');
+}
 
 // a refusal stays on the ticket in the backend's words
 w = await start({ mcp_config_set: () => { throw new Error('Player protection changed. Refresh target lists.'); } });
@@ -81,7 +126,8 @@ check('not an id', /NOT AN OBJECT ID/.test(txt(floats(w)[0])));
 // ── A planet ──
 w.Dossier.open('2-4410'); await settle(w, 80);
 p = floats(w)[0]; t = txt(p);
-check('a planet: owner, shield, ore, structs, raid state', /PLANET 2-4410/.test(t) && /OWNERKESTREL 1-88/.test(t) && /SHIELD80/.test(t) && /ORE4,096/.test(t) && /STRUCTS2 OF 16/.test(t) && /UNDER RAID/.test(t) && /STATEONGOING/.test(t) && /BYYOU 1-194/.test(t), t);
+check('a planet: owner, shield, ore, structs, raid state', /PLANET 2-4410/.test(t) && /OWNERKESTREL 1-88/.test(t) && /SHIELD80/.test(t) && /ORE4,096/.test(t) && /STRUCTS2 OF 16/.test(t) && /FLEETS HERE1 · 3 STRUCTS/.test(t) && /UNDER RAID/.test(t) && /STATEONGOING/.test(t) && /BYYOU 1-194/.test(t), t);
+check('a planet: the raids on it, newest first, with who and what was taken', /RAIDS HERE · 2/.test(t) && /12-08RAIDER WON · 173 ORESABLE/.test(t) && /12-02DEFENDER WONYOU/.test(t) && /AFTER ACTION/.test(t), t);
 await press(w, p, 'TEST A RAID IN THE SIMULATOR');
 check('a planet can be taken to the simulator', calls(w, 'simulator_open').length === 1 && /2-4410/.test(w.localStorage.getItem('structs.sim.raid') || ''));
 await press(w, p, 'KESTREL 1-88');
@@ -97,6 +143,7 @@ await press(w, p, 'DIPLOMACY');
 check('a guild leads to diplomacy', w.location.hash === '#guild/diplomacy/0-9');
 w.Dossier.open('0-1'); await settle(w, 80);
 t = txt(floats(w)[0]);
+check('a guild\'s Alpha keeps its mark in lower case', /ALPHA1\.2Mα/.test(floats(w)[0].textContent) && !!floats(w)[0].querySelector('.sx-alpha .sx-a'), floats(w)[0].textContent);
 check('your own guild', /ORBITAL HYDRO 0-1/.test(t) && /YOURS/.test(t) && /MEMBERS5,078/.test(t) && !/BETWEEN YOU/.test(t) && /COMMAND/.test(t), t);
 
 // ── The other kinds ──

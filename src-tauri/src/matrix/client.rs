@@ -3539,6 +3539,36 @@ pub fn rooms_of(guild_id: &str) -> Vec<Room> {
     rooms
 }
 
+/// When each room last heard anything, and when a PERSON last spoke in it.
+///
+/// room_id → (last_ts, last_talk_ts), from the timelines sync already holds.
+/// Machine lines (a found or sent proof) and membership changes are not
+/// talk: a room that only carries those is quiet, however recent they are,
+/// and the window must not open on it as if somebody were waiting.
+pub fn activity_of(guild_id: &str) -> HashMap<String, (u64, u64)> {
+    let map = STATE.read().unwrap();
+    let Some(gs) = map.get(guild_id) else {
+        return HashMap::new();
+    };
+    gs.timelines
+        .iter()
+        .map(|(room, messages)| (room.clone(), last_heard(messages)))
+        .filter(|(_, (any, _))| *any > 0)
+        .collect()
+}
+
+/// (newest message of any kind, newest message a person wrote).
+fn last_heard(messages: &[Message]) -> (u64, u64) {
+    let any = messages.iter().map(|m| m.ts).max().unwrap_or(0);
+    let talk = messages
+        .iter()
+        .filter(|m| m.work.is_none() && matches!(m.kind, "text" | "emote"))
+        .map(|m| m.ts)
+        .max()
+        .unwrap_or(0);
+    (any, talk)
+}
+
 // ── P6-C: pings (matrix/ping.rs) ───────────────────────────────────────────
 
 /// A message whose body is written for people and whose `key` carries a frame
@@ -6860,6 +6890,25 @@ mod tests {
     /// it. Overwriting the cache with the page threw away anything that
     /// landed in that window — the message was on screen (it had been pushed
     /// live) but gone from the cache, so re-opening the room lost it.
+    /// A room that only carries proofs is quiet: the newest line of talk is
+    /// what says somebody is there.
+    #[test]
+    fn machine_lines_are_not_talk() {
+        let msg = |ts: u64, kind: &'static str, work: bool| Message {
+            event_id: format!("${ts}"),
+            thread_root: None, work: work.then(|| json!({ "kind": "found" })), sim: None, ping: None, guild_plan: None, edited: false,
+            reactions: Vec::new(), reply_to: None, reply_sender: None,
+            reply_excerpt: None,
+            sender: "@1-61:h".into(), sender_name: "JPEG".into(), sender_tag: None,
+            pfp_attrs: None, player_id: None,
+            body: String::new(), kind, is_self: false, admin: false,
+            ts, mentions_me: false, mxc: None, width: None, height: None,
+        };
+        assert_eq!(last_heard(&[]), (0, 0));
+        assert_eq!(last_heard(&[msg(10, "text", false), msg(40, "text", true), msg(50, "event", false)]), (50, 10));
+        assert_eq!(last_heard(&[msg(7, "text", true)]), (7, 0));
+    }
+
     #[test]
     fn a_backfill_keeps_what_arrived_during_it() {
         let msg = |id: &str, body: &str| Message {

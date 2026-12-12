@@ -55,9 +55,9 @@
   function answer(row) {
     const a = asking(row), choices = Array.isArray(a.choices) && a.choices.length ? a.choices : [{ label: 'OK', value: 'ok' }];
     Shell.float({
-      w: 300, h: 260, scrim: true,
+      w: 300, h: 260, scrim: true, label: said(a.title) || said(row.title) || 'A question for you',
       render(fit, close) {
-        const status = K.col(), body = K.T(said(a.message) || said(row.reason)); body.classList.add('sx-body-text');
+        const status = K.col(), body = K.P(said(a.message) || said(row.reason));
         const send = async (value, cancelled, btn) => {
           if (btn) K.disable(btn, true);
           status.replaceChildren(K.loading('SENDING'));
@@ -70,12 +70,52 @@
       },
     });
   }
-  function item(icon, color, title, sub, verb, act, onFail) {
-    const text = K.col(el(title), sub ? el(sub, 'hint') : null);
+  /* One need: the whole row is the way in. Its mark and edge say how bad, the line under the title says why
+     in plain words, and at the right how long it has waited and what pressing it does. */
+  const URGENT = new Set(['accent-destructive']);
+  function item(icon, color, title, sub, verb, act, onFail, since) {
+    const why = sub ? K.L(K.up(sub), 'hint') : null;
+    if (why) { why.style.whiteSpace = 'normal'; why.style.overflowWrap = 'anywhere'; }
+    const head = K.L(K.up(title)); head.style.whiteSpace = 'normal'; head.style.overflowWrap = 'anywhere';
+    const text = K.col(head, why);
     text.style.flex = '1'; text.style.minWidth = '0'; text.style.gap = '0';
-    const r = K.bxrow(K.ibox(icon, color), text, K.link(verb, () => Promise.resolve().then(act).catch(e => { if (onFail) onFail(e); })));
-    r.style.minHeight = '30px';
+    const age = Number(since) > 0 ? K.L(K.ago(Number(since)), 'hint') : null;
+    const side = K.col(K.L(verb, 'accent'), age); side.style.flex = 'none'; side.style.gap = '0'; side.style.alignItems = 'flex-end';
+    const r = K.el('a', 'bx sx-row ' + (URGENT.has(color) ? 'sx-bad' : 'sx-warn'));
+    r.href = '#'; r.setAttribute('role', 'button'); r.dataset.verb = verb;
+    r.setAttribute('aria-label', [URGENT.has(color) ? 'Urgent' : '', title, sub, age ? 'waiting ' + age.textContent : '', verb].filter(Boolean).join(', '));
+    K.add(r, [K.ibox(icon, color), text, URGENT.has(color) ? K.B('URGENT', 'destructive') : null, side]);
+    r.addEventListener('click', e => { e.preventDefault(); Promise.resolve().then(act).catch(err => { if (onFail) onFail(err); }); });
+    r.style.minHeight = '30px'; r.style.height = 'auto'; r.style.padding = '2px var(--spacing-sm)';
     return r;
+  }
+  /* Why, in the player's words. The backend now says it plainly ("1-4384 has no power · station 4-1 · share 7.38KW");
+     an older answer ("share 7.38KW · 1-4384 dark") is put the same way here. */
+  function reasonOf(row) {
+    const raw = said(row.reason) || said(row.detail);
+    if (row.kind !== 'dark') return raw;
+    const station = said(row.plan && row.plan.args && row.plan.args.substation_id) || said(row.subject && row.subject.id);
+    const m = /^share\s+(\S+)\s+·\s+(.+?)\s+dark$/i.exec(raw);
+    if (!m) return raw;
+    const many = /[,+]|\b\d+ replicants\b|\bmore\b/i.test(m[2]);
+    return m[2] + (many ? ' HAVE NO POWER' : ' HAS NO POWER') + (station ? ' · STATION ' + station : '') + ' · SHARE ' + m[1];
+  }
+  /* The person a need names (its subject is a player), if any. */
+  function personOf(r) {
+    if (r && r.subject && r.subject.kind === 'player' && /^1-\d{1,9}$/.test(String(r.subject.id || ''))) return r.subject;
+    /* One player asking to join: named in the plan and in the title ("Mira · 1-55"). */
+    const ids = r && r.kind === 'join' && r.plan && r.plan.args && Array.isArray(r.plan.args.player_ids) ? r.plan.args.player_ids : [];
+    if (ids.length !== 1 || !/^1-\d{1,9}$/.test(String(ids[0]))) return null;
+    const t = said(r.title), cut = t.lastIndexOf(' · ' + ids[0]);
+    return { kind: 'player', id: String(ids[0]), label: cut > 0 ? t.slice(0, cut) : '' };
+  }
+  /* A need's words as they may be shown: while names are hidden, another player's name gives way to their id
+     (your own players, on a power row, keep theirs). */
+  function shown(text, r) {
+    const who = personOf(r), name = who && said(who.label);
+    if (!text || !name || r.kind === 'power' || !(Shell && Shell.hideNames && Shell.hideNames())) return text;
+    const as = Shell.named(name, who.id);
+    return String(text).split(name).join(as).split(as + ' · ' + as).join(as);
   }
   const rowsOf = d => (Array.isArray(d) ? d : (d && (d.rows || d.items)) || []).filter(r => r && typeof r === 'object');
   const stamp = ms => { const d = new Date(ms); return Number.isFinite(ms) && ms > 0 ? String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') : '—'; };
@@ -85,9 +125,14 @@
   }
 
   function view(fit, given) {
-    const head = K.L('NEEDS YOU', 'warning'), list = K.stack(), running = K.col(), recent = K.col(), status = K.col(), hold = K.el('span');
+    const head = K.heading(K.L('NEEDS YOU', 'warning'), 2), list = K.stack(), running = K.col(), recent = K.col(), status = K.col(), hold = K.row();
     list.style.gap = 'var(--spacing-xs)';
-    fit.append(head, list, running, recent, status, K.sp(), K.row(K.link('ALL EVENTS', () => Shell.go('#lab/history')), K.sp(), hold));
+    /* ALL EVENTS reads on with what just happened; HOLD ALL ORDERS is the one act here that stops things, and
+       stands alone under a rule at the foot. */
+    const events = () => K.link('ALL EVENTS', () => Shell.go('#lab/history'));
+    recent.append(K.tight(K.L('JUST NOW', 'hint'), K.sp(), events()));
+    hold.classList.add('sx-set-apart'); hold.hidden = true;
+    fit.append(head, list, running, recent, status, K.sp(), hold);
     const alive = () => fit.isConnected;
     let guildRaids = 0, unlisten = null, token = 0;
     const fail = e => { if (alive()) status.replaceChildren(K.failed(e)); };
@@ -97,7 +142,15 @@
       const n = typeof (data && data.count) === 'number' ? data.count : rows.length;
       head.textContent = 'NEEDS YOU · ' + n;
       guildRaids = rows.filter(r => r.kind === 'rally').length;
-      const out = rows.map(r => { const [icon, color, verb, act] = rowAct(r); return item(icon, color, r.title || r.kind || 'NEEDS YOU', r.reason || r.detail || '', verb, act, fail); });
+      const out = rows.map(r => {
+        const [icon, color, verb, act] = rowAct(r), who = personOf(r);
+        const row = item(icon, color, shown(r.title || r.kind || 'NEEDS YOU', r), shown(reasonOf(r), r), verb, act, fail, r.since_ms);
+        if (!who) return row;
+        /* A need that names a person: the row is still the way in, and it ends with that person's doors. */
+        const doors = K.add(K.el('span', 'sx-doors'), [K.personDoors(who.id, r.planet_id || (r.plan && r.plan.args && r.plan.args.planet_id), who.label)]);
+        row.style.flex = '1'; row.style.minWidth = '0';
+        return K.tight(row, doors);
+      });
       for (const s of lines) {
         const hash = doorHash(s && s.door);
         const act = s && s.door && s.door.kind === 'map' ? () => toMap(s.door.id) : () => Shell.go(hash || ROOM[s.room] || '#armada');
@@ -136,7 +189,8 @@
         live = orders.filter(o => o && o.id && o.state !== 'holding');
         line.orders = K.kv('ORDERS', K.num(c.running) + (c.holding ? ' · ' + K.num(c.holding) + ' HELD' : '') + (c.blocked ? ' · ' + K.num(c.blocked) + ' BLOCKED' : ''), c.blocked ? 'warning' : null);
       } catch (e) { if (!alive()) return; line.orders = null; live = []; }
-      hold.replaceChildren(...(live.length ? [K.link('HOLD ALL ORDERS', holdAll, 'destructive')] : []));
+      hold.replaceChildren(...(live.length ? [K.L(K.num(live.length) + (live.length === 1 ? ' ORDER ACTING' : ' ORDERS ACTING'), 'hint'), K.sp(), K.btn('HOLD ALL ORDERS', 'destructive', holdAll)] : []));
+      hold.hidden = !live.length;
       drawRunning();
     }
     async function readProofs() {
@@ -164,8 +218,8 @@
         const d = await S.recentActivity(12);
         if (!alive()) return;
         const lines = (Array.isArray(d && d.lines) ? d.lines : []).filter(l => l && said(l.words)).sort((a, b) => (Number(b.t_ms) || 0) - (Number(a.t_ms) || 0)).slice(0, 3);
-        recent.replaceChildren(...(lines.length ? [K.L('JUST NOW', 'hint'), ...lines.map(l => K.T(sentence(l)))] : []));
-      } catch (e) { if (!alive()) return; recent.replaceChildren(); }
+        recent.replaceChildren(K.tight(K.L('JUST NOW', 'hint'), K.sp(), events()), ...lines.map(l => K.T(sentence(l))));
+      } catch (e) { if (!alive()) return; recent.replaceChildren(K.tight(K.sp(), events())); }
     }
 
     /* Hold every Order that is not already holding: one ticket, one hold each, in turn. */

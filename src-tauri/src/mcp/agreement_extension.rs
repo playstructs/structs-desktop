@@ -177,6 +177,75 @@ pub async fn extend(
     )
 }
 
+/// Close a rented agreement early, or change how much power it carries. Pure:
+/// the message and payload for the terms the player reviewed.
+///
+/// The chain (agreement_cache.go): a capacity change keeps what was paid and
+/// re-bases the term on this block at `remaining × capacity ÷ new capacity`;
+/// a close settles at the consumer penalty and returns the rest.
+fn change_plan(reviewed: &Terms, current: &Terms, action: &str, value: Option<&str>) -> Result<(&'static str, Value), String> {
+    if reviewed != current {
+        return Err("Agreement or price changed. Review the current terms.".into());
+    }
+    let capacity = current.capacity.parse::<u64>().map_err(|_| "Current capacity unavailable")?;
+    let target = || value.and_then(|v| v.trim().parse::<u64>().ok()).filter(|v| *v > 0).ok_or("Enter the new power in whole milliwatts");
+    match action {
+        "close" => Ok(("/structs.structs.MsgAgreementClose", json!({ "agreementId": current.agreement }))),
+        "capacity" => {
+            let to = target()?;
+            if to > capacity {
+                Ok(("/structs.structs.MsgAgreementCapacityIncrease", json!({ "agreementId": current.agreement, "capacityIncrease": (to - capacity).to_string() })))
+            } else if to < capacity {
+                Ok(("/structs.structs.MsgAgreementCapacityDecrease", json!({ "agreementId": current.agreement, "capacityDecrease": (capacity - to).to_string() })))
+            } else {
+                Err("That is the power it already carries".into())
+            }
+        }
+        other => Err(format!("unknown agreement change '{other}' (close or capacity)")),
+    }
+}
+
+/// Close, shrink or grow an agreement the player rents, on the reviewed terms.
+/// `value` is the new capacity in mW for `capacity`. Answers like
+/// [`extend`]: `{state: submitted|refused|unconfirmed, …}`.
+pub async fn change(app: &tauri::AppHandle, reviewed: Terms, action: String, value: Option<String>) -> Result<Value, String> {
+    let prepare = async {
+        let current = terminal_agreement_terms(reviewed.agreement.clone()).await?;
+        let (type_url, payload) = change_plan(&reviewed, &current, &action, value.as_deref())?;
+        let owner = signer::held()
+            .into_iter()
+            .find(|h| h.player_id == current.owner)
+            .ok_or("The agreement owner is unavailable on this device")?;
+        Ok::<_, String>((type_url, payload, owner.index))
+    }
+    .await;
+    let (type_url, payload, index) = match prepare {
+        Ok(plan) => plan,
+        Err(reason) => return Ok(json!({"state":"refused","reason":reason})),
+    };
+    let context = if action == "close" { "energy:agreement:close" } else { "energy:agreement:capacity" };
+    Ok(match tx_retry::sign_once_coded(app, index, type_url, payload, context).await {
+        Ok(result) => {
+            super::energy_card::invalidate();
+            json!({"state":"submitted","action":action,"tx":result.get("transactionHash").or_else(||result.get("txhash"))})
+        }
+        Err((reason, Some(_))) => json!({"state":"refused","reason":reason}),
+        Err((reason, None)) => json!({"state":"unconfirmed","reason":reason}),
+    })
+}
+
+#[tauri::command]
+pub async fn terminal_change_agreement(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    reviewed: Terms,
+    action: String,
+    value: Option<String>,
+) -> Result<Value, String> {
+    super::tools::board_pages::require_trusted(&window)?;
+    change(&app, reviewed, action, value).await
+}
+
 #[tauri::command]
 pub async fn terminal_extend_agreement(
     app: tauri::AppHandle,
@@ -191,6 +260,27 @@ pub async fn terminal_extend_agreement(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn an_agreement_closes_shrinks_or_grows_on_the_reviewed_terms() {
+        let a = json!({"id":"11-8","providerId":"10-2","owner":"1-9","capacity":"4000","endBlock":"900"});
+        let mut p = json!({"id":"10-2","rate":{"amount":"30","denom":"ualpha"}});
+        let q = terms_from("11-8", &a, &p).unwrap();
+        let (url, args) = change_plan(&q, &q, "close", None).unwrap();
+        assert_eq!((url, &args), ("/structs.structs.MsgAgreementClose", &json!({"agreementId":"11-8"})));
+        let (url, grow) = change_plan(&q, &q, "capacity", Some("6500")).unwrap();
+        assert_eq!((url, &grow), ("/structs.structs.MsgAgreementCapacityIncrease", &json!({"agreementId":"11-8","capacityIncrease":"2500"})));
+        let (shrink_url, shrink) = change_plan(&q, &q, "capacity", Some("1000")).unwrap();
+        assert_eq!((shrink_url, &shrink), ("/structs.structs.MsgAgreementCapacityDecrease", &json!({"agreementId":"11-8","capacityDecrease":"3000"})));
+        for (u, v) in [(url, &grow), (shrink_url, &shrink), ("/structs.structs.MsgAgreementClose", &args)] {
+            assert!(super::super::chain_codec::encode(u, v, "structs1review").is_ok(), "{u}");
+        }
+        for bad in [Some("4000"), Some("0"), Some("1.5"), None] {
+            assert!(change_plan(&q, &q, "capacity", bad).is_err());
+        }
+        assert!(change_plan(&q, &q, "transfer", None).is_err());
+        p["rate"]["amount"] = json!("31");
+        assert!(change_plan(&q, &terms_from("11-8", &a, &p).unwrap(), "close", None).is_err());
+    }
     #[test]
     fn extension_uses_the_reviewed_owner_rate_and_exact_end_block() {
         let a = json!({"id":"11-8","providerId":"10-2","owner":"1-9","capacity":"4000","endBlock":"9007199254740993"});

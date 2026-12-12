@@ -17,6 +17,24 @@ async function press(w, t, root) { const a = byText(root || ws(w), t); if (!a) t
 const sign = (w, verb) => press(w, verb, float(w));
 const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command]; return typeof f === 'function' ? f(args) : JSON.parse(JSON.stringify(f)); };
 
+/* ── L-10: an empty queue is not an empty page ──────────────────────────── */
+{
+  const base = (await open('#cluster/engine')).__FIX__, work = await fixture({ __FIX__: base }, 'mcp_work');
+  const w = await open('#cluster/queue', { mcp_work: Object.assign({}, work, { tasks: [], counts: { running: 0, waiting: 0, completed: 0 } }) });
+  const t = text(w);
+  check('L-10: with nothing queued, the page says what the engine did in the last day', /NO PROOFS QUEUED/.test(t) && /ENGINE · 24 HOURS/.test(t) && /SOLVED AN HOUR\s*2/.test(t) && /MEDIAN SOLVE\s*1 MIN/.test(t) && /AT\s*7 ZEROS/.test(t) && /RATE\s*2\.1 MH\/S/.test(t) && /GPU\s*38\s*CPU\s*3/.test(t), t);
+  check('L-10: …by engine, with the way to the engine', byText(ws(w), 'ENGINE').getAttribute('href') === '#cluster/engine');
+  const last = [...ws(w).querySelectorAll('.sx-sec')].find(x => x.firstChild.textContent === 'LAST DONE');
+  check('L-10: …and the last things done, each when, what, which object and who', !!last && last.querySelectorAll('.sx-when').length === 6 && /RECEIVED\s*5-914580\s*FROM\s*TERN/.test(last.textContent) && /LAST PASS\s*\d+ (S|MIN) AGO/.test(last.textContent), last && last.textContent);
+  check('L-10: no stray count is drawn beside the filters when the list is empty', !/ALL\s*0\s*NO PROOFS/.test(t) && ![...ws(w).querySelector('.sx-chips').children].some(x => x.textContent === '0'));
+  const quiet = await open('#cluster/queue', { mcp_work: Object.assign({}, work, { tasks: [], counts: { running: 0, waiting: 0, completed: 0 }, pow_stats: [] }), crew_links: Object.assign(await fixture({ __FIX__: base }, 'crew_links'), { feed: [], last_pass: null }) });
+  check('L-10: an engine that solved nothing and a session with nothing done say so in a few words', /ENGINE · 24 HOURS\s*NO SOLVES RECORDED/.test(text(quiet)) && /LAST DONE\s*NOTHING THIS SESSION/.test(text(quiet)), text(quiet));
+  const busy = await open('#cluster/queue');
+  check('L-10: with proofs queued the page is the queue, as before', !/ENGINE · 24 HOURS/.test(text(busy)) && !/LAST DONE/.test(text(busy)));
+  const odd = await open('#cluster/queue/finished', { crew_links: Object.assign(await fixture({ __FIX__: base }, 'crew_links'), { feed: [{ kind: 'note', text: 'a pheral left the cluster', at_ms: Date.now() - 5000 }] }) });
+  check('T-04: the code\'s word for a Cluster member never reaches the record', /a Cluster member left the Cluster/i.test(text(odd)) && !/PHERAL/i.test(text(odd)) && !!odd.document.querySelector('#workspace .sx-read'), text(odd));
+}
+
 /* ── Routes ─────────────────────────────────────────────────────────────── */
 {
   const w = await open('#cluster');
@@ -45,7 +63,7 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
   const t = text(w);
   check('the queue counts come from the backend', /RUNNING\s*3\s*PROOFS/.test(t) && /WAITING\s*2/.test(t) && /SOLVED\s*41\s*24 HOURS/.test(t) && /FOR OTHERS\s*92/.test(t), t.slice(0, 120));
   const rows = [...ws(w).querySelectorAll('tbody tr')];
-  check('active proofs are listed with stage, zeros and time left', rows.length === 5 && /RAID 2-8812.*HASHING.*9.*3H 10M/.test(rows[1].textContent) && /REFINE 5-32.*WAITING/.test(rows[3].textContent), rows.map(r => r.textContent).join(' | '));
+  check('active proofs are listed with stage, zeros and time left', rows.length === 5 && /RAID 2-8812.*HASHING.*9.*3 H$/.test(rows[1].textContent) && /12 MIN$/.test(rows[0].textContent) && /REFINE 5-32.*WAITING/.test(rows[3].textContent), rows.map(r => r.textContent).join(' | '));
   check('a proof for a Cluster player names them, the rest are OWN', /MINE 5-44\s*TERN/.test(rows[2].textContent) && /MINE 5-31\s*OWN/.test(rows[0].textContent));
   check('only the shared proof carries the message icon', !!rows[2].querySelector('a.door') && !rows[0].querySelector('a.door'));
   rows[2].querySelector('a.door').click(); await settle(w);
@@ -69,6 +87,7 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
     mcp_config_bundle: { hash: { enabled: false, engine_pref: 'auto', effective_engine: 'gpu', gpu_available: true, difficulty_start: 8, max_concurrent: 4, auto_tune: true } } });
   const t = text(w);
   check('an empty queue says so', /NO PROOFS QUEUED/.test(t));
+  check('L-10: a solve record that could not be read is said in the backend words, not left blank', /ENGINE · 24 HOURS\s*TELEMETRY LOCKED/.test(t), t);
   check('an unread solve count is a dash, not zero', /SOLVED\s*—/.test(t));
   check('paused hashing is shown with a way back', /HASHING PAUSED/.test(t) && !!byText(ws(w), 'RESUME') && !byText(ws(w), 'PAUSE HASHING'));
   await press(w, 'RESUME');
@@ -116,11 +135,11 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
 {
   const w = await open('#cluster/queue/finished');
   const t = text(w);
-  check('finished shows held proofs and the solve record', /MINE 5-29\s*MARROW\s*7 ZEROS/.test(t) && /GPU\s*38\s*1:12\s*6:50\s*7\s*2\.1 MH\/S/.test(t), t);
+  check('finished shows held proofs and the solve record', /MINE 5-29\s*MARROW\s*7 ZEROS/.test(t) && /GPU\s*38\s*1 MIN\s*7 MIN\s*7\s*2\.1 MH\/S/.test(t), t);
   check('a percentile the backend withheld is a dash', /CPU\s*3\s*640 MS\s*—/.test(t));
   check('the Cluster counts are the backend readings', /CLUSTER SENT\s*31/.test(t) && /REFUSED\s*2/.test(t));
   const rec = [...ws(w).querySelectorAll('.sx-sec')].find(s => /CLUSTER · LATELY/.test(s.firstChild.textContent)), lines = [...rec.lastChild.children].map(r => r.textContent.replace(/\s+/g, ' '));
-  check('the record is rows of when, what, which object and who', lines.length === 6 && /^\d+S ?RECEIVED ?5-914580 ?FROM ?TERN$/.test(lines[0]) && /SOLVED ?5-51 ?FOR ?TERN$/.test(lines[1]) && /SENT ?5-31 ?TO ?CLUSTER$/.test(lines[2]) && /USED ?5-77 ?BY ?TERN$/.test(lines[4]) && /OWED ?5-12 ?TO ?ILEX ?2 ALPHA$/.test(lines[5]), lines.join(' | '));
+  check('the record is rows of when, what, which object and who', lines.length === 6 && /^\d+ S ?RECEIVED ?5-914580 ?FROM ?TERN$/.test(lines[0]) && /SOLVED ?5-51 ?FOR ?TERN$/.test(lines[1]) && /SENT ?5-31 ?TO ?CLUSTER$/.test(lines[2]) && /USED ?5-77 ?BY ?TERN$/.test(lines[4]) && /OWED ?5-12 ?TO ?ILEX ?2α$/.test(lines[5]), lines.join(' | '));
   check('a refusal keeps the chain reason', /REFUSED ?5-12 ?FROM ?ILEX ?STRUCT IS OFFLINE$/.test(lines[3]) && !!rec.querySelector('.sui-badge.sui-mod-destructive'), lines[3]);
   check('no record row shows the backend sentence or a transaction hash', !/spent|contribution|8A909CFD|pheral/i.test(rec.textContent), rec.textContent);
   rec.querySelectorAll('a')[0].click(); await settle(w);
@@ -132,8 +151,8 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
   const w = await open('#cluster/cluster');
   const t = text(w);
   check('everyone this machine works with is listed', /TERN\s*1 NOW\s*57\s*88\s*HASHING/.test(t) && /MARROW\s*—\s*35/.test(t) && /ILEX\s*—\s*—\s*212/.test(t), t);
-  check('session readings and Orders come from the backend', /FOR OTHERS\s*92/.test(t) && /FOR YOU\s*31/.test(t) && /HASHING\s*\d/.test(t) && /LAST PASS\s*\d+[SM]/.test(t) && /REFUSED\s*2/.test(t) && /WORK ORDER\s*RUNNING/.test(t) && /SIGN ORDER\s*HOLDING/.test(t));
-  check('what is owed is summed from unsettled credits', /OWED\s*2 ALPHA/.test(t));
+  check('session readings and Orders come from the backend', /FOR OTHERS\s*92/.test(t) && /FOR YOU\s*31/.test(t) && /HASHING\s*\d/.test(t) && /LAST PASS\s*\d+ (S|MIN)/.test(t) && /REFUSED\s*2/.test(t) && /WORK ORDER\s*RUNNING/.test(t) && /SIGN ORDER\s*HOLDING/.test(t));
+  check('what is owed is summed from unsettled credits', /OWED\s*2α/.test(t));
   {
     const box = [...ws(w).querySelectorAll('.sx-sec')].find(s => s.firstChild.textContent === 'THIS SESSION'), readings = box.querySelectorAll('.sx-kvs > .ln'), rows = [...box.lastChild.children].slice(1);
     check('the session box is five readings, not a grid of counters', readings.length === 5 && !/MH\/S|READY|STARTED|FREE/.test(box.textContent), box.textContent);
@@ -176,7 +195,7 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
   check('a blocked work Order reads as behind, with its reason', /BEHIND THE CLUSTER · NOT ENOUGH POWER TO HASH/.test(text(w)) && /WORK ORDER\s*BLOCKED BY POWER/.test(text(w)));
   const alone = JSON.parse(JSON.stringify(links)); alone.helping = false; alone.cluster.proofs = []; alone.cluster.pherals_for_you = [];
   w = await open('#cluster/cluster', { crew_links: alone, crew_work_config: { config: { enabled: false, interval_secs: 120, difficulty_threshold: 8, max_slots: 4, dry_run: false, bus: '', prefer_paying: true, cap_pct: 50 }, tally: { helped: [] } } });
-  check('not contributing reads as alone, with nobody listed', /ALONE\s*WITH ORBITAL HYDRO/.test(text(w)) && /NOBODY IN SYNC YET/.test(text(w)));
+  check('not contributing reads as alone, with nobody listed', /ALONE\s*NOT CONTRIBUTING TO ORBITAL HYDRO/.test(text(w)) && /NOBODY IN SYNC YET/.test(text(w)));
   await press(w, 'CONTRIBUTE'); await sign(w, 'CONTRIBUTE');
   check('contribute turns contributing on through the ticket', calls(w, 'crew_work_set').length === 1 && calls(w, 'crew_work_set')[0].args.config.enabled === true);
 
@@ -186,7 +205,7 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
   w = await open('#cluster/cluster', { crew_links: odd });
   {
     const box = [...ws(w).querySelectorAll('.sx-sec')].find(s => s.firstChild.textContent === 'THIS SESSION'), rows = [...box.lastChild.children].slice(1).map(r => r.textContent);
-    check('a sentence the room does not know is shown as it came, without its hash', /POSTED ?EVENT 44$/.test(rows[0]), rows[0]);
+    check('a sentence the room does not know is shown as it came, without its hash', /POSTED ?EVENT 44$/i.test(rows[0]), rows[0]);
     check('a proof from nobody named has a dash for who', /RECEIVED ?5-9 ?FROM ?—$/.test(rows[1]) && !/pheral/i.test(rows[1]), rows[1]);
     check('a player without a known name is shown by id, whole', /RECEIVED ?5-1950 ?FROM ?1-195$/.test(rows[2]), rows[2]);
     const crew = [...ws(w).querySelectorAll('.sx-sec')].find(s => /^CLUSTER · /.test(s.firstChild.textContent));
@@ -252,7 +271,7 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
 /* ── Contributions ──────────────────────────────────────────────────────── */
 {
   const w = await open('#cluster/cluster/links');
-  check('contributions are listed with their bounty', /ORBITAL HYDRO\s*0-1\s*ON\s*250 UALPHA/.test(text(w)) && /TERN\s*1-61\s*ON\s*—/.test(text(w)), text(w));
+  check('contributions are listed with their bounty', /ORBITAL HYDRO\s*0-1\s*ON\s*0\.00025α/.test(text(w)) && /TERN\s*1-61\s*ON\s*—/.test(text(w)), text(w));
   await press(w, 'STOP');
   check('stopping says what it closes', /STOP CONTRIBUTING/.test(float(w).textContent) && /CLOSES\s*0-1/.test(float(w).textContent) && calls(w, 'crew_stop').length === 0, float(w).textContent);
   await sign(w, 'STOP');
@@ -282,12 +301,12 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
 {
   const w = await open('#cluster/cluster/bounty');
   const t = text(w);
-  check('bounty shows what is owed and to whom', /OWED · 2/.test(t) && /1-61\s*MINE\s*5-31\s*1\.75 ALPHA\s*1\.75 ALPHA/.test(t) && /1-322\s*MINE\s*5-32\s*0\.5 ALPHA\s*0\.25 ALPHA/.test(t), t);
+  check('bounty shows what is owed and to whom', /OWED · 2/.test(t) && /1-61\s*MINE\s*5-31\s*1\.75α\s*1\.75α/.test(t) && /1-322\s*MINE\s*5-32\s*0\.5α\s*0\.25α/.test(t), t);
   check('a settled credit is not owed', !/5-12/.test(t));
-  check('bounties offered in the Cluster are listed', /MARROW\s*0\.0004 ALPHA\s*2 ALPHA/.test(t));
-  check('the terms are the contribution\'s own', ws(w).querySelector('input[aria-label="PER DIFFICULTY"]').value === '250' && /TERMS · UALPHA/.test(t));
+  check('bounties offered in the Cluster are listed', /MARROW\s*0\.0004α\s*2α/.test(t));
+  check('the terms are the contribution\'s own', ws(w).querySelector('input[aria-label="PER DIFFICULTY"]').value === '250' && /TERMS · MICRO ALPHA/.test(t));
   await press(w, 'SETTLE 2');
-  check('settling shows who is sent what before anything moves', /1-61\s*1\.75 ALPHA/.test(float(w).textContent) && /1-322\s*0\.25 ALPHA/.test(float(w).textContent) && calls(w, 'crew_settle').length === 0, float(w).textContent);
+  check('settling shows who is sent what before anything moves', /1-61\s*1\.75α/.test(float(w).textContent) && /1-322\s*0\.25α/.test(float(w).textContent) && calls(w, 'crew_settle').length === 0, float(w).textContent);
   await sign(w, 'SEND');
   check('settle names the contribution', calls(w, 'crew_settle').length === 1 && calls(w, 'crew_settle')[0].args.roomId === ROOM && /2 SENT/.test(float(w).textContent));
   await press(w, 'DONE', float(w));
@@ -320,7 +339,7 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
   const w = await open('#cluster/engine');
   const t = text(w);
   check('the engine shows the device and what it is doing', /APPLE M2 MAX\s*METAL\s*RUNNING/.test(t) && /RATE\s*2\.5 MH\/S/.test(t) && /RUNNING\s*3 OF 4/.test(t) && /WAITING\s*2/.test(t) && /NEXT PROOF ON\s*GPU/.test(t), t);
-  check('the solve record is per engine', /GPU\s*38\s*1:12\s*7\s*2\.4 MH\/S/.test(t) && /CPU\s*3\s*640 MS\s*6\s*—/.test(t));
+  check('the solve record is per engine', /GPU\s*38\s*1 MIN\s*7\s*2\.4 MH\/S/.test(t) && /CPU\s*3\s*640 MS\s*6\s*—/.test(t));
   check('the settings are the saved ones', ws(w).querySelector('input[aria-label="PROOFS AT ONCE"]').value === '4' && ws(w).querySelector('input[type="radio"]:checked + span + label').textContent === 'AUTO');
   const save = byText(ws(w), 'SAVE');
   check('engine save is off until something changes', save.hasAttribute('aria-disabled'));

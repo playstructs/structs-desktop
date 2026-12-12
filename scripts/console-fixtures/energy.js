@@ -14,7 +14,7 @@
     build_mw: 500000, unit: 'struct', unit_mw: 500000, replicants: 3, room: 1, spare_mw: 900000, wallet_g: 2418, address: 'structs1you', player_id: ME,
     reactor: { id: '3-12', commission: 0.04, ready: true, fuel_ualpha: 5e12, infused_ualpha: 50000000 },
     substation: { id: '4-12', connections: 4 },
-    destinations: [{ key: 'mine', id: '4-12', connections: 4, sharing: { allocation_id: '6-3', power_mw: 2000000 } }, { key: 'guild', id: '4-3', connections: 4852 }],
+    destinations: [{ key: 'mine', id: '4-12', connections: 4, sharing: { allocation_id: '6-3', power_mw: 1500000 } }, { key: 'guild', id: '4-3', connections: 4852 }],
     rented_total_mw: 2000000, rentals: [rented],
     selling: { provider_id: '10-31', substation_id: '4-12', offered_mw: 5000000, sold_mw: 2000000, agreements: 1, income_g_day: 212 },
     offers: [], block_secs: 5.3, online_plan: { infuse_g: 0, pause: [] },
@@ -31,15 +31,25 @@
   const wall = {
     scope: 'armada', scope_word: 'Armada', group_by: 'substation', height: HEIGHT, age_ms: 12000, legend: [], cells,
     groups: [{ key: '4-12', count: 3, dark: 0, stored_ore_g: 4 }, { key: '4-3', count: 1, dark: 1, stored_ore_g: null }],
-    substations: [{ id: '4-12', members_in_scope: 3, dark: 0, largest_need_mw: null, capacity_mw: 10000000, load_mw: 5500000, connections: 4, share_mw: 1500000 },
-      { id: '4-3', members_in_scope: 1, dark: 1, largest_need_mw: 295000, capacity_mw: 25000000, load_mw: 24260000, connections: 4852, share_mw: 5000 }],
+    substations: [{ id: '4-12', members_in_scope: 3, dark: 0, largest_need_mw: null, capacity_mw: 10000000, load_mw: 2000000, connections: 4, share_mw: 1500000 },
+      { id: '4-3', members_in_scope: 1, dark: 1, largest_need_mw: 295000, capacity_mw: 27000000, load_mw: 0, connections: 4852, share_mw: 5000 }],
     operator: ME, unread_players: [],
   };
 
+  /* A station hands out 90% of what comes in (usable_total_mw), less what it allocates on (load_mw); drawn_mw is what its
+     connections take through it. 4-12 is named by its owner; 4-3 (the guild's entry station) has no name, like most. */
   const substations = { ok: true, owner: ME, guild_id: '0-1', substations: [
-    { id: '4-12', name: 'North Ring', owner: ME, guild_owned: false, closing: false, connection_count: 4, capacity_mw: 10000000, load_mw: 5500000, usable_mw: 4500000, share_mw: 1500000, uncapped_share_mw: 2500000, connection_max_mw: 1500000, connection_max_exact_mw: '1500000', capped: true, can_update: true, standing: 'you own it', dark: 0 },
-    { id: '4-3', name: 'OH Entry', owner: '0-1', guild_owned: true, closing: false, connection_count: 4852, capacity_mw: 25000000, load_mw: 24260000, usable_mw: 740000, share_mw: 5000, uncapped_share_mw: 5152, connection_max_mw: 5000, connection_max_exact_mw: '5000', capped: true, can_update: false, standing: null, dark: 1, dark_need_mw: 295000 },
+    { id: '4-12', name: 'North Ring', owner: ME, guild_owned: false, closing: false, connection_count: 4, capacity_mw: 10000000, load_mw: 2000000, usable_mw: 7000000, usable_total_mw: 9000000, share_mw: 1500000, uncapped_share_mw: 1750000, connection_max_mw: 1500000, connection_max_exact_mw: '1500000', capped: true, can_update: true, standing: 'you own it', dark: 0, drawn_mw: 3900000, members_read: 4, joined: 3 },
+    { id: '4-3', owner: '0-1', guild_owned: true, closing: false, connection_count: 4852, capacity_mw: 27000000, load_mw: 0, usable_mw: 24300000, usable_total_mw: 24300000, share_mw: 5000, uncapped_share_mw: 5008, connection_max_mw: 5000, connection_max_exact_mw: '5000', capped: true, can_update: false, standing: null, dark: 1, dark_need_mw: 295000, drawn_mw: 23800000, members_read: 4852, joined: 1 },
   ] };
+  /* Every allocation the player controls (their sum is the player's load_mw), and every substation on the chain. */
+  const allocations = { player_id: ME, mw_per_kw: 1000000, budget: { capacity_mw: 8000000, load_mw: 2000000, structs_load_mw: 7200000, capacity_secondary_mw: 2000000, allocatable_mw: 800000, available_mw: 800000, online: true },
+    allocations: [{ id: '6-3', controller: ME, creator: 'structs1you', source_object_id: ME, destination_id: '4-12', type: 'dynamic', locked: false, power_mw: 1500000 },
+      { id: '6-9', controller: ME, creator: 'structs1you', source_object_id: ME, destination_id: '4-9', type: 'dynamic', locked: false, power_mw: 500000 }],
+    substations: [{ id: '4-12', name: 'North Ring', capacity_mw: 10000000, load_mw: 2000000, connection_count: 4, connection_capacity_mw: 1500000, connection_max_mw: 1500000 },
+      { id: '4-3', name: '', capacity_mw: 27000000, load_mw: 0, connection_count: 4852, connection_capacity_mw: 5000, connection_max_mw: 5000 },
+      { id: '4-9', name: '', capacity_mw: 600000, load_mw: 0, connection_count: 2, connection_capacity_mw: 270000, connection_max_mw: 0 },
+      { id: '4-40', name: 'Far Dock', capacity_mw: 90000000, load_mw: 0, connection_count: 0, connection_capacity_mw: 81000000, connection_max_mw: 0 }] };
   function capPreview(a) {
     const value = Number(a.args.value);
     return { ok: true, signed_as: signedAs, problems: [], warnings: value && value < 1400000 ? ['1 connected player(s) lose power at ' + value / 1e6 + 'KW per player'] : [],
@@ -56,10 +66,13 @@
     { id: '10-7', kind: 'provider', icon: 'icon-transfers', title: 'Provider 10-7', subtitle: 'From [TDW] Tidewright', rows: [], actions: [], owner: { id: '1-88', name: 'Tidewright', tag: 'TDW', pfp_attrs: null }, policy: 'openMarket',
       provider: { rate_amount: 1, rate_denom: 'ualpha', denom_label: 'ualpha', capacity_min: 100000, capacity_max: 4000000, capacity_min_text: '100 W', capacity_max_text: '4 kW', duration_min: 100, duration_max: 5000, duration_min_text: '9m', duration_max_text: '7h', open: true, rate_ualpha_per_mw_block: 1, alpha_per_kw_day: 16302, fx_source: 'alpha' } },
     { id: '10-9', kind: 'provider', icon: 'icon-transfers', title: 'Provider 10-9', subtitle: 'From Cinder Works', rows: [], actions: [], owner: { id: '1-902', name: 'Cinder Works', tag: null, pfp_attrs: null }, policy: 'openMarket',
-      provider: { rate_amount: 2, rate_denom: 'uguild.0-7', denom_label: 'Tide', capacity_min: 1000000, capacity_max: 12500000, capacity_min_text: '1 kW', capacity_max_text: '12.5 kW', duration_min: 100, duration_max: 20000, duration_min_text: '9m', duration_max_text: '1d', open: true, rate_ualpha_per_mw_block: 2.4, alpha_per_kw_day: 39125, fx_source: 'guild bank' } },
+      provider: { rate_amount: 2, rate_denom: 'uguild.0-7', denom_label: 'ide', capacity_min: 1000000, capacity_max: 12500000, capacity_min_text: '1 kW', capacity_max_text: '12.5 kW', duration_min: 100, duration_max: 20000, duration_min_text: '9m', duration_max_text: '1d', open: true, rate_ualpha_per_mw_block: 2.4, alpha_per_kw_day: 39125, fx_source: 'guild bank', denom_display: 'tide' } },
+    /* An unnamed seller: the chain has no name for the player, only the guild tag and the id. */
+    { id: '10-14', kind: 'provider', icon: 'icon-transfers', title: 'Provider 10-14', subtitle: 'From 1-170', rows: [], actions: [], owner: { id: '1-170', name: null, tag: 'OH', pfp_attrs: null }, policy: 'openMarket',
+      provider: { rate_amount: 1, rate_denom: 'uguild.0-1', denom_label: 'eep', capacity_min: 1000, capacity_max: 1000000000, capacity_min_text: '1W', capacity_max_text: '1MW', duration_min: 100, duration_max: 1000000, duration_min_text: '9m', duration_max_text: '61d', open: true, rate_ualpha_per_mw_block: 0.0000189, alpha_per_kw_day: 0.3091560335310851, fx_source: 'guild bank', denom_display: 'bleep' } },
     { id: '10-11', kind: 'provider', icon: 'icon-transfers', title: 'Provider 10-11', subtitle: 'From Sable Grid', rows: [], actions: [], owner: { id: '1-1204', name: 'Sable Grid', tag: null, pfp_attrs: null }, policy: 'guildMarket',
       provider: { rate_amount: 3, rate_denom: 'ualpha', denom_label: 'ualpha', capacity_min: 50000, capacity_max: 400000, capacity_min_text: '50 W', capacity_max_text: '400 W', duration_min: 50, duration_max: 500, duration_min_text: '4m', duration_max_text: '44m', open: false, rate_ualpha_per_mw_block: 3, alpha_per_kw_day: null, fx_source: 'alpha' } },
-  ], best_alpha_per_kw_day: 16302, median_alpha_per_kw_day: 39125, priced: 3, unpriced: 1, open_capacity_mw: 21500000 };
+  ], best_alpha_per_kw_day: 0.3091560335310851, median_alpha_per_kw_day: 16302, priced: 4, unpriced: 1, open_capacity_mw: 1021500000 };
 
   const provider = { id: '10-31', owner: ME, guild_owned: false, substation_id: '4-12', substation_closing: false, rate: { denom: 'ualpha', amount: '2' }, access: 'openMarket',
     capacity_min: 1000000, capacity_max: 5000000, duration_min: 100, duration_max: 5000, provider_penalty: '0', consumer_penalty: '0', earnings: [{ denom: 'ualpha', amount: '1840000000' }], collateral: [],
@@ -122,11 +135,13 @@
     mcp_infusion_restart: { ok: true, tx: 'A1B5' },
 
     terminal_substations: substations,
+    mcp_allocations: allocations,
+    terminal_change_agreement: a => ({ state: 'submitted', action: a.action, tx: 'C0FFEE' }),
     terminal_substation_preview: capPreview,
     terminal_substation_action: a => ({ ok: true, summary: capPreview(a).summary, preview: capPreview(a), tx: 'ABCDEF' }),
     terminal_contribution_sources: { operator: ME, players: [{ id: ME, name: 'You' }, { id: '1-271', name: 'Vanta-018' }] },
     terminal_contribution_source: a => ({ player_id: a.player, name: a.player === ME ? 'You' : 'Vanta-018', own_mw: 8000000, load_mw: 2000000, headroom_mw: 800000, incoming_mw: 1500000, substation: { id: '4-12' },
-      destinations: [{ key: 'mine', id: '4-12', connections: 4, sharing: a.player === ME ? { allocation_id: '6-3', power_mw: 2000000 } : null }] }),
+      destinations: [{ key: 'mine', id: '4-12', connections: 4, sharing: a.player === ME ? { allocation_id: '6-3', power_mw: 1500000 } : null }] }),
     terminal_contribution_estimate: a => ({ additional_mw: null, station: a.substationId, connections: '4', cap_mw: '1500000', current_mw: '1500000', projected_mw: String(1500000 + Math.round(a.changeMw / 4)), height: HEIGHT }),
     terminal_contribute_power: a => (a.plan.additional ? { ok: true, allocation_id: '6-3', power_mw: (a.plan.sharing ? a.plan.sharing.power_mw : 0) + a.plan.additional, substation_id: a.plan.destination } : { ok: true, stopped: '6-3' }),
 

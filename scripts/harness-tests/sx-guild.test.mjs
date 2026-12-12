@@ -18,7 +18,13 @@ let w = await open('#guild');
 let t = text(w);
 check('command: the five sub-tabs, command open', [...w.document.querySelectorAll('.sui-screen-nav-item')].map(a => a.textContent).join(' ') === 'COMMAND MEMBERS TOKEN DIPLOMACY INBOX' && tab(w) === 'COMMAND');
 check('command: the guild, its size, your rank and how to join', /ORBITAL HYDRO 0-1/.test(t) && /MEMBERS5,078/.test(t) && /YOUR RANKRANK 3/.test(t) && /JOININGAPPLICATION/.test(t), t.slice(0, 300));
-check('command: your guilds lists the one you serve and the one you own', /ORBITAL HYDRO\s*SERVE/.test(t) && /NORTH RING\s*OWN/.test(t) && /FOUND A GUILD/.test(t));
+check('command: your guilds lists the one you serve and the ones your founders own', /ORBITAL HYDRO\s*SERVE/.test(t) && /NORTH RING\s*OWN/.test(t) && /FOUND A GUILD/.test(t) && !!by(w, '#workspace a', 'FOUNDERS'));
+/* D-17: the chain holds no name for the guild; the header is still name first, id once. */
+check('command: the guild is named, never its id twice (D-17)', !/0-1\s*0-1/.test(t) && w.document.querySelector('#workspace .sui-section-tag').textContent === 'ORBITAL HYDRO 0-1');
+{
+  const own = [...w.document.querySelectorAll('#workspace .bx.sx-row')].find(n => /우주상사/.test(n.textContent)), name = own && own.querySelector('.gd-name');
+  check('command: a name the pixel face cannot draw is set in the reading face, in its own letters (D-17)', !!name && name.textContent === '우주상사' && name.classList.contains('sui-text-tiny') && !name.classList.contains('sui-text-label') && own.querySelector('a').getAttribute('href') === '#guild/0-22');
+}
 check('command: the open rally with who is raided, by whom, and how many answered', /RALLY · 2-8812/.test(t) && /MEMBERMARROW/.test(t) && /RAIDED BY1-2788/.test(t) && /ANSWERED\s*14/.test(t));
 check('command: members under attack, the one with no rally offers one', /UNDER ATTACK · 2/.test(t) && /WREN\s*POST RALLY/.test(t) && /2-1560\s*GRELL/.test(t));
 check('command: the war plan, who set it and what is still to adopt', /WAR PLAN · V3/.test(t) && /SET BYSABLE/.test(t) && /ADOPTED17/.test(t) && /ADOPT 2/.test(t) && /leave players under 1,000 ore/.test(t));
@@ -35,10 +41,12 @@ check('command: after a write the room reads again', calls(w, 'mcp_guild_command
 w = await open('#guild', { mcp_guild_command: () => { throw 'your guild is not read yet'; } });
 check('command: a failed read shows the backend\'s words and a retry', /YOUR GUILD IS NOT READ YET/.test(text(w)) && !!by(w, '#workspace a', 'TRY AGAIN'));
 w = await open('#guild', { terminal_guild_admin_overview: () => { throw 'you are not in a guild — name one'; } });
-check('command: with no guild, the ways in', /YOU SERVE IN NO GUILD/.test(text(w)) && /YOUR INVITATIONS/.test(text(w)) && /FOUND A GUILD/.test(text(w)));
+check('command: with no guild, the ways in', /NO GUILD/.test(text(w)) && /YOUR INVITATIONS/.test(text(w)) && /FOUND A GUILD/.test(text(w)));
 w = await open('#guild', { mcp_guild_command: a => ({ guild: '0-1', tip: 1, draft: [], me: { player: '1-194', rank: 3, rights: { rally: true, direct: false, publish: false, set_ladder: false } }, ladder: { set_ladder: 1, rally: 5, direct: 3, publish: 3 }, owner: '1-12', rallies: [], rally_room_id: '!r', rally_user_id: '@u', priority: null, plans: [], log: [] }),
   terminal_guild_members: a => ({ guild_id: a.guildId, height: 1, members: [] }) });
-check('command: empty states for raids, plan and priority', /NO RAIDS ON MEMBERS/.test(text(w)) && /NO WAR PLAN/.test(text(w)) && /NOTHING SET FIRST/.test(text(w)) && !/RALLY ·/.test(text(w)));
+/* W-13: a state in one word, not a sentence about what is missing. */
+check('command: with nothing set, each panel shows its state (W-13)', /UNDER ATTACK · 0\s*ALL CLEAR/.test(text(w)) && /WAR PLAN\s*NOT PUBLISHED/.test(text(w)) && /CLUSTER PRIORITY\s*NOT SET/.test(text(w)) && !/NO RAIDS ON MEMBERS|NO WAR PLAN|NOTHING SET FIRST/.test(text(w)) && !/RALLY ·/.test(text(w))
+  && [...w.document.querySelectorAll('#workspace .sui-badge')].map(b => b.textContent).join('|').includes('ALL CLEAR'), text(w));
 
 /* ── A rally, opened; the old deep link ──────────────────────────────── */
 w = await open('#guild/0-1/defence/rally/' + encodeURIComponent('$r1'));
@@ -56,7 +64,7 @@ t = text(w);
 check('rally: a closed rally shows its outcome and what happened', /CLOSED/.test(t) && /RESULTREPELLED/.test(t) && /ORE KEPT640/.test(t) && /GRELL'S BATTLESHIP HIT/.test(t) && !/CLAIM TARGET/.test(t));
 check('rally: the raid activity is read for the rally\'s planet and window', last(w, 'mcp_rally_activity').args.planetId === '2-322');
 w = await open('#guild/command/rally/' + encodeURIComponent('$gone'));
-check('rally: one that is not in history says so', /RALLY NOT IN RECENT GUILD HISTORY/.test(text(w)));
+check('rally: one that is not in history says so', /RALLY NOT FOUND/.test(text(w)));
 
 /* ── Post a rally ────────────────────────────────────────────────────── */
 w = await open('#guild/command/rally/for/1-1560');
@@ -119,7 +127,7 @@ check('priority: a refusal is shown in the backend\'s words', /GUILD PRIORITIES 
 
 /* ── Found a guild ───────────────────────────────────────────────────── */
 w = await open('#guild/command/found');
-check('found: starts with nothing to sign', /FOUND A GUILD/.test(text(w)) && /NAME THE GUILD/.test(text(w)) && by(w, '#workspace a', 'FOUND').hasAttribute('aria-disabled') && /YOU SERVE IN ORBITAL HYDRO/.test(text(w)));
+check('found: starts with nothing to sign', /FOUND A GUILD/.test(text(w)) && /NAME THE GUILD/.test(text(w)) && by(w, '#workspace a', 'FOUND').hasAttribute('aria-disabled') && /YOU SERVE IN\s*ORBITAL HYDRO\s*0-1/.test(text(w)));
 await type(w, 'Guild name', 'Dockside Union', 260); await radio(w, 'INVITE ONLY'); await settle(w, 260);
 t = text(w);
 check('found: the plan is the backend\'s: acts, cost, power', /ACTS5/.test(t) && /COST21\.12α/.test(t) && /POWER HELD1\.0KW/.test(t) && /EACH OF 5180W/.test(t) && /NO GUILD SERVER NAMED/.test(t), t);
@@ -151,11 +159,13 @@ check('visitor: the request is signed for that guild', a.guildId === '0-7' && a.
 /* ── Members ─────────────────────────────────────────────────────────── */
 w = await open('#guild/members');
 t = text(w);
-check('members: the roster with rank, headroom and when last seen', /SABLE 1-12/.test(t) && /500W/.test(t) && /YOU 1-194/.test(t) && /1–10 OF 12/.test(t) && /ALL 12/.test(t) && /OFFICERS 6/.test(t) && /NO POWER 1/.test(t) && /RAIDED 2/.test(t), t.slice(0, 400));
-check('members: each row carries the message icon', w.document.querySelectorAll('#workspace td.sx-door a.door').length === 10);
+check('members: the roster with rank, headroom and when last seen', /SABLE 1-12/.test(t) && /500W/.test(t) && /YOU 1-194/.test(t) && /1–12 OF 12/.test(t) && /ALL 12/.test(t) && /OFFICERS 6/.test(t) && /NO POWER 1/.test(t) && /RAIDED 2/.test(t), t.slice(0, 400));
+check('members: each row carries the message icon', w.document.querySelectorAll('#workspace td.sx-door a.door:not(.sx-planet-door)').length === 12);
+check('people rows: a member whose planet is known also carries the map door, before the message icon', (n => n > 0 && n <= 12)(w.document.querySelectorAll('#workspace td.sx-door a.sx-planet-door').length) && [...w.document.querySelectorAll('#workspace td.sx-door .sx-doors')].every(d => d.lastChild.matches('a.door:not(.sx-planet-door)')), w.document.querySelectorAll('#workspace td.sx-door a.sx-planet-door').length);
 check('members: who is waiting, who is invited, and the rank rules', /WAITING · 2/.test(t) && /OSPREY 1-5102/.test(t) && /INVITED · 1/.test(t) && /REED 1-6001/.test(t) && /RALLYRANK 1–5/.test(t) && /ENTRY RANK101/.test(t) && !/null|undefined/.test(t));
-await press(w, 'NEXT');
-check('members: the next page, and an unread member draws dashes', /11–12 OF 12/.test(text(w)) && /PELL 1-5300———/.test(text(w)), text(w).slice(0, 300));
+check('members: an unread member draws dashes', /PELL 1-5300———/.test(text(w)), text(w).slice(0, 300));
+/* T-07/T-09: how long a member has been quiet is a count of blocks, in full: no "BL", no "31K". */
+check('members: quiet is blocks in full (T-07)', /BRINE 1-3310101-3W34,000/.test(t) && /HALCYON 1-4551015W150,000/.test(t) && !/\d+K? BL\b/.test(t) && /SABLE 1-121500WNOW/.test(t));
 await type(w, 'Find a member', '1-3310');
 check('members: finding by id matches the exact id only', /BRINE 1-3310/.test(text(w)) && /1–1 OF 1/.test(text(w)) && /-3W/.test(text(w)));
 await type(w, 'Find a member', '');
@@ -164,25 +174,33 @@ check('members: the attacked filter', /1–2 OF 2/.test(text(w)) && /MARROW 1-90
 {
   /* The roster arrives whole (5,078 rows in one read on the live guild): FIND runs over all of it, not the ten on screen. */
   const big = { guild_id: '0-1', height: 4117004, count: 5078, dated: 5078, members: Array.from({ length: 5078 }, (_, i) => ({ player_id: '1-' + (2000 + i), name: i === 4321 ? 'Reginald-Bennett-Longname' : 'Member-' + i, tag: 'OH', pfp: null, rank: 101, headroom_mw: 2660615, online: true, planet_id: '2-' + (9000 + i), fleet_id: '9-' + (2000 + i), substation_id: '4-1', last_action_block: 4092835, quiet_blocks: i === 4321 ? 4117003 : 24169 })) };
-  const wb = await open('#guild/members', { terminal_guild_members: big });
+  let wb = await open('#guild/members', { terminal_guild_members: big });
   const heads = [...wb.document.querySelectorAll('#workspace table.t thead th')].map(h => h.textContent).filter(Boolean);
-  check('members: the table is member, rank, spare power and seen', heads.join('|') === 'MEMBER|RANK|SPARE|SEEN' && /1–10 OF 5,078/.test(text(wb)), heads.join('|'));
+  check('members: the table is member, rank, spare power and quiet blocks', heads.join('|') === 'MEMBER|RANK|SPARE|QUIET BLOCKS' && /1–15 OF 5,078/.test(text(wb)) && /PAGE 1 OF 339/.test(text(wb)), heads.join('|'));
+  /* W-17: the page is as long as the window is tall. The room's body is measured; a row is 21 layout px. */
+  const tall = h => Object.defineProperty(wb.document.querySelector('#workspace .sx-grid').closest('.sx-body') || wb.document.getElementById('workspace'), 'clientHeight', { configurable: true, get: () => h });
+  tall(600); wb.dispatchEvent(new wb.Event('resize')); await settle(wb, 160);
+  check('members: a tall window lists more rows (W-17)', wb.document.querySelectorAll('#workspace tbody tr').length === 24 && /1–24 OF 5,078/.test(text(wb)) && /PAGE 1 OF 212/.test(text(wb)), text(wb).slice(0, 200));
+  tall(300); wb.dispatchEvent(new wb.Event('resize')); await settle(wb, 160);
+  check('members: a short window lists fewer, never under six (W-17)', wb.document.querySelectorAll('#workspace tbody tr').length === 9 && /1–9 OF 5,078/.test(text(wb)), text(wb).slice(0, 200));
+  await press(wb, 'NEXT');
+  check('members: the next page follows the page size', /10–18 OF 5,078/.test(text(wb)) && /PAGE 2 OF 565/.test(text(wb)));
+  wb = await open('#guild/members', { terminal_guild_members: big });
   const n = wb.__CALLS__.length;
   await type(wb, 'Find a member', 'longname');
   const rows = [...wb.document.querySelectorAll('#workspace tbody tr')];
   check('members: FIND reaches a member far past the first page', rows.length === 1 && /REGINALD-BENNETT-LONGNAME 1-6321/.test(rows[0].textContent) && /1–1 OF 1/.test(text(wb)) && /ALL 1OFFICERS/.test(text(wb)), text(wb).slice(0, 200));
   check('members: FIND filters what was read, it asks the backend nothing', wb.__CALLS__.length === n);
   const name = rows[0].querySelector('th .sui-text-label'), seen = rows[0].lastChild.previousSibling;
-  check('members: a long name gives way with an ellipsis and keeps its full words', name.classList.contains('el') && name.style.maxWidth === '216px' && name.title === 'Reginald-Bennett-Longname 1-6321');
-  // SEEN holds at most seven characters ("4117K BL"): thousands of blocks are shortened, never the column cut.
-  check('members: SEEN is short enough for its column at any age', seen.textContent === '4117K BL' && seen.textContent.length <= 8 && !seen.querySelector('.el'), seen.textContent);
+  check('members: a long name gives way with an ellipsis and keeps its full words', name.classList.contains('el') && name.title === 'Reginald-Bennett-Longname 1-6321');
+  check('members: a number is never cut or shortened: four million blocks are written out', seen.textContent === '4,117,003' && !seen.querySelector('.el'), seen.textContent);
   await type(wb, 'Find a member', '9-6321');
   check('members: FIND by fleet id is exact across the whole roster', wb.document.querySelectorAll('#workspace tbody tr').length === 1 && /1-6321/.test(text(wb)));
   await type(wb, 'Find a member', 'member-50');
-  check('members: a broad FIND pages through every match', /1–10 OF 89/.test(text(wb)), text(wb).slice(0, 120));
+  check('members: a broad FIND pages through every match', /1–15 OF 89/.test(text(wb)), text(wb).slice(0, 120));
 }
 let went = []; w.Shell.go = h => went.push(h);
-w.document.querySelector('#workspace td.sx-door a.door').click();
+w.document.querySelector('#workspace td.sx-door a.door:not(.sx-planet-door)').click();
 check('members: the message icon opens messages', went.join() === '#comms');
 w.document.querySelector('#workspace tbody tr').click();
 check('members: a row opens the member', went[1] === '#guild/members/player/1-907');
@@ -193,7 +211,7 @@ check('members: declining a request signs the denial', a.action === 'deny' && a.
 w = await open('#guild/members', { terminal_guild_members: () => { throw 'roster unavailable: guild API 503'; } });
 check('members: a failed roster read is shown with a retry', /ROSTER UNAVAILABLE: GUILD API 503/.test(text(w)) && !!by(w, '#workspace a', 'TRY AGAIN'));
 w = await open('#guild/members', { terminal_guild_members: a => ({ guild_id: a.guildId, height: 1, members: [] }), terminal_guild_membership: a => ({ guild_id: a.guildId, application_coverage: { complete: true }, requests: [], invites: [] }) });
-check('members: empty roster and empty queue', /NO MEMBERS RETURNED/.test(text(w)) && /NO ONE IS WAITING/.test(text(w)));
+check('members: empty roster and empty queue', /NO MEMBERS/.test(text(w)) && /NO ONE WAITING/.test(text(w)));
 w = await open('#guild/0-1/members/station/4-8');
 check('members: the old station link lists that station\'s members', tab(w) === 'MEMBERS' && /AT STATION 4-8/.test(text(w)) && /ALL 2/.test(text(w)));
 w = await open('#guild/0-1/members/raid-unread');
@@ -203,6 +221,14 @@ check('members: the old no-reading link lists members with no raid reading', /NO
 w = await open('#guild/0-1/members/player/1-907');
 t = text(w);
 check('member: the old deep link opens the member with power, home and the raid', tab(w) === 'MEMBERS' && /MARROW/.test(t) && /RANK50/.test(t) && /STATEPOWERED/.test(t) && /UNDER ATTACK/.test(t) && /RAIDED BYKESTREL 1-2788/.test(t) && /PLANET2-8812/.test(t));
+/* D-06: one word for a member's power, from one reading: the badge, the STATE row and the list's NO POWER filter agree. */
+check('member: the power badge and the power state are the same word (D-06)', [...w.document.querySelectorAll('#workspace .sui-badge')].some(b => b.textContent === 'POWERED') && /QUIET140BLOCKS/.test(t) && !/LAST ACT|READ AT/.test(t));
+{
+  const wd = await open('#guild/members/player/1-3310');
+  check('member: a member short of power says so in the badge and the state alike (D-06)', [...wd.document.querySelectorAll('#workspace .sui-badge')].some(b => b.textContent === 'SHORT OF POWER') && /STATESHORT OF POWER/.test(text(wd)) && !/NO POWER|OFFLINE/.test(text(wd)));
+  const wu = await open('#guild/members/player/1-5300');
+  check('member: a member with no power reading says not read, and wears no power badge', /STATENOT READ/.test(text(wu)) && ![...wu.document.querySelectorAll('#workspace .sui-badge')].some(b => /POWER/.test(b.textContent)));
+}
 went = []; const realMap = w.Shell.map; w.Shell.map = id => went.push(id);
 w.document.querySelector('#workspace a[aria-label="Open 2-8812 on the map"]').click();
 check('member: a planet opens on the map', went.join() === '2-8812');
@@ -228,7 +254,8 @@ check('member: a player who is not in the guild says so', /NOT IN THIS GUILD/.te
 /* ── Admit ───────────────────────────────────────────────────────────── */
 w = await open('#guild/members/admit');
 t = text(w);
-check('admit: who asked, when, and what they draw', /ADMIT 2/.test(t) && /OSPREY 1-5102/.test(t) && /2H AGO/.test(t) && /5W/.test(t) && /FLINT 1-5140/.test(t));
+check('admit: who asked, when, and what they draw', /ADMIT 2/.test(t) && /OSPREY 1-5102/.test(t) && /2 H AGO/.test(t) && /5W/.test(t) && /FLINT 1-5140/.test(t));
+check('admit: the chain\'s own gate is on the screen: who admits, who invites, the stake', /BY REQUESTBY GRANT/.test(t) && /BY INVITEBY GRANT/.test(t) && /STAKE TO JOINNEVER/.test(t));
 check('admit: where they can connect', /ENTRY · 4-9/.test(t) && /OH ELITES 4-8/.test(t) && !/4-300/.test(t) && /EACH NOW5W/.test(t));
 await radio(w, 'OH ELITES 4-8');
 await press(w, 'ADMIT');
@@ -247,7 +274,13 @@ check('admit: a failed queue read is shown', /NO GUILD LOGIN/.test(text(w)));
 /* ── Ranks, buying a rank ────────────────────────────────────────────── */
 w = await open('#guild/administrators');
 t = text(w);
-check('ranks: the old administrators link opens ranks: who may do what, officers, admins', tab(w) === 'MEMBERS' && /POST A RALLYRANK 1–5/.test(t) && /PUBLISH A PLANRANK 1–3/.test(t) && /OFFICERS · 3/.test(t) && /1-12\s*OWNER/.test(t) && /1-61\s*ADMIN/.test(t));
+check('ranks: the old administrators link opens ranks: who may do what, officers, admins', tab(w) === 'MEMBERS' && /POST A RALLYRANK 1–5/.test(t) && /PUBLISH A PLANRANK 1–3/.test(t) && /OFFICERS · 3/.test(t) && /SABLE 1-12\s*OWNER/.test(t) && /TERN 1-61\s*ADMIN/.test(t));
+/* T-07: officers and admins by name, the id after it. */
+check('ranks: officers and admins are named, not bare ids', /SABLE 1-121/.test(t) && /TERN 1-613/.test(t) && /LAST SET BYSABLE 1-12/.test(t) && !/(^|[^A-Z] )1-61\s*(3|ADMIN)/.test(t), t);
+{
+  const wr = await open('#guild/members/ranks', { terminal_guild_members: () => { throw 'roster unavailable'; }, terminal_guild_admin_overview: a => { const g = w0.__FIX__.terminal_guild_admin_overview(a); delete g.names; return g; } });
+  check('ranks: with no names to be had the screen still opens, on ids', /OFFICERS · 3/.test(text(wr)) && /1-12\s*OWNER/.test(text(wr)) && !/ROSTER UNAVAILABLE/.test(text(wr)));
+}
 check('ranks: only the owner edits the thresholds', !by(w, '#workspace a', 'SAVE') && /SET THESEOWNER ONLY/.test(t));
 w = await open('#guild/permissions', { mcp_guild_command: () => { const c = w0.__FIX__.mcp_guild_command({}); c.owner = '1-194'; c.me.rights.set_ladder = true; return c; } });
 w.document.querySelector('#workspace input[aria-label^="POST A RALLY"]').value = '7'; w.document.querySelector('#workspace input[aria-label^="POST A RALLY"]').dispatchEvent(new w.Event('change')); await settle(w);
@@ -265,8 +298,11 @@ check('buy rank: the purchase is capped at the quoted price', a.guildId === '0-1
 /* ── Token ───────────────────────────────────────────────────────────── */
 w = await open('#guild/0-1/treasury');
 t = text(w);
-check('token: the old treasury link opens the token tab with supply, bank and treasury', tab(w) === 'TOKEN' && /SUPPLY120,000HYDRO/.test(t) && /IN THE BANK8\.2KαALPHA/.test(t) && /EACH TOKEN0\.068/.test(t) && /TREASURY2\.4Kα64,000 HYDRO/.test(t), t.slice(0, 300));
-check('token: minted and burned by hour, newest first', /2026-12-10 11H5,000/.test(t) && /−120/.test(t) && t.indexOf('2026-12-10') < t.indexOf('2026-12-09'));
+check('token: the old treasury link opens the token tab with supply, bank and treasury', tab(w) === 'TOKEN' && /SUPPLY120,000HYDRO/.test(t) && /IN THE BANK8,200α/.test(t) && /EACH HYDRO0\.068α/.test(t) && /TREASURY2,400α64,000 HYDRO/.test(t), t.slice(0, 300));
+/* T-01: Alpha is the figure and the small α, never a capital Α and never the unit twice. */
+check('token: Alpha is written one way (T-01)', !/\u0391/.test(t) && !/α\s*ALPHA/.test(t) && [...w.document.querySelectorAll('#workspace .sx-a')].every(n => n.textContent === 'α' && n.getAttribute('aria-hidden') === 'true') && w.document.querySelectorAll('#workspace .sx-a').length >= 3);
+check('token: minted and burned by hour, newest first', /2026-12-10 11:005,000/.test(t) && /−120/.test(t) && t.indexOf('2026-12-10') < t.indexOf('2026-12-09'));
+check('token: the bank\'s fees and the ways in and out', /FEE IN1%/.test(t) && /FEE OUT5%/.test(t) && by(w, '#workspace a', 'BUY').getAttribute('href') === '#guild/token/0-1/buy' && !!by(w, '#workspace a', 'REDEEM'));
 await type(w, 'Alpha from the treasury', '100'); await type(w, 'Tokens to make', '5000');
 await press(w, 'MINT');
 a = last(w, 'mcp_ticket_preview').args;
@@ -279,13 +315,13 @@ check('token: mint signs as the previewed signer', a.act === 'mint' && a.args.ex
   const live = JSON.parse(JSON.stringify(w.__FIX__.terminal_guild_banks));
   Object.assign(live.banks[0], { collateral: 20990008, collateral_exact: '20990008', supply: 1111001633249, supply_exact: '1111001633249', ratio: 0.000018892868715788535 });
   let wt = await open('#guild/token', { terminal_guild_banks: live });
-  check('token: a tiny rate is read as tokens to one Alpha', /PER ALPHA52,930HYDRO/.test(text(wt)) && !/E-5|EACH TOKEN|0\.0000/.test(text(wt)), text(wt).slice(0, 200));
+  check('token: a tiny rate is read as tokens to one Alpha', /ONE ALPHA BUYS52,930HYDRO/.test(text(wt)) && !/E-5|EACH HYDRO|0\.0000/.test(text(wt)), text(wt).slice(0, 200));
   Object.assign(live.banks[0], { collateral: 1000100, collateral_exact: '1000100', supply: 3000000000000, supply_exact: '3000000000000', ratio: 3.3336666666666665e-7 });
   wt = await open('#guild/token', { terminal_guild_banks: live });
-  check('token: millions of tokens to one Alpha are shortened', /PER ALPHA3\.0MHYDRO/.test(text(wt)), text(wt).slice(0, 200));
+  check('token: millions of tokens to one Alpha are shortened', /ONE ALPHA BUYS3\.0MHYDRO/.test(text(wt)), text(wt).slice(0, 200));
   Object.assign(live.banks[0], { collateral: 1000000, collateral_exact: '1000000', supply: 1000000, supply_exact: '1000000', ratio: 1 });
   wt = await open('#guild/token', { terminal_guild_banks: live });
-  check('token: a rate of a hundredth or more stays Alpha per token', /EACH TOKEN1ALPHA/.test(text(wt)) && !/PER ALPHA/.test(text(wt)), text(wt).slice(0, 200));
+  check('token: a rate of a hundredth or more stays Alpha per token', /EACH HYDRO1α/.test(text(wt)) && !/ONE ALPHA BUYS/.test(text(wt)), text(wt).slice(0, 200));
 }
 w = await open('#guild/token');
 await type(w, 'Alpha from the treasury', '9000'); await type(w, 'Tokens to make', '1');
@@ -302,8 +338,8 @@ w = await open('#guild/token/send');
 await type(w, 'Send to', 'tern', 260);
 check('send: the lookup finds the player', last(w, 'mcp_send_lookup').args.query === 'tern' && /TERN1-61 · ORBITAL HYDRO/.test(text(w)) && by(w, '#workspace a', 'SEND').hasAttribute('aria-disabled'));
 await press(w, 'PICK'); await radio(w, 'HYDRO'); await type(w, 'Amount', '500');
-check('send: the button names what is sent', !!by(w, '#workspace a', 'SEND 500 HYDRO') && /TREASURY HOLDS64,000/.test(text(w)));
-await press(w, 'SEND 500 HYDRO');
+check('send: what is sent is on the screen before the button is pressed', /SENDS500 HYDRO/.test(text(w)) && /TREASURY HOLDS64,000/.test(text(w)) && !by(w, '#workspace a', 'SEND').hasAttribute('aria-disabled'));
+await press(w, 'SEND');
 a = last(w, 'mcp_ticket_preview').args;
 check('send: previewed from the treasury to the picked player', a.act === 'guild_send' && a.args.guild === '0-1' && a.args.denom === 'uguild.0-1' && a.args.to[0].to === '1-61' && a.args.to[0].amount === 500000000 && /CANNOT BE UNDONE/.test(float(w)));
 await sign(w, 'SEND');
@@ -314,12 +350,24 @@ check('send: nobody found says why', /NO PLAYER OR GUILD IS NAMED ZZZ/.test(text
 
 w = await open('#guild/token/bank');
 t = text(w);
-check('bank: what you hold, what you have, and the bank over time', /YOU HOLD4,200/.test(t) && /YOU HAVE2\.42Kα/.test(t) && /YOU · 2\.42Kα/.test(t) && /THEN6Kα/.test(t) && /NOW8\.2Kα/.test(t) && !!w.document.querySelector('#workspace svg.sx-chart'));
+check('bank: what you hold, what you have, and the bank over time', /YOU HOLD4,200/.test(t) && /YOU HAVE2,418α/.test(t) && /YOU2,418α/.test(t) && /NORTH RING—/.test(t) && /THEN6,000α/.test(t) && /NOW8,200α/.test(t) && !!w.document.querySelector('#workspace svg.sx-chart'), t);
 await type(w, 'Tokens to redeem', '1000'); await type(w, 'Least Alpha you accept', '60');
-check('bank: about what a redemption returns', /ABOUT68α/.test(text(w)));
-await press(w, 'REDEEM'); await sign(w, 'REDEEM');
+/* D-12: the chain pays floor(tokens × collateral ÷ supply) less ceil(fee × that). 1,000 Hydro of 120,000 against
+   8,200 Alpha is 68.333333; the 5% fee out is 3.416667 (rounded up); the player gets 64.916666, not "about 68". */
+check('bank: a redemption shows its share, the fee out and what you get (D-12)', /SHARE OF THE BANK68\.333333α/.test(text(w)) && /FEE OUT · 5%3\.416667α/.test(text(w)) && /YOU GET64\.916666α/.test(text(w)) && !/ABOUT/.test(text(w)), text(w));
+await press(w, 'REDEEM');
+check('bank: the ticket carries the bank\'s own figures, fee and floor', last(w, 'terminal_guild_bank_quote').args.act === 'redeem' && last(w, 'terminal_guild_bank_quote').args.amount === 1000000000 && /FEE OUT · 5%\s*3\.416667α/.test(float(w)) && /YOU GET\s*64\.916666α/.test(float(w)) && /AT LEAST\s*60α/.test(float(w)) && !/ABOVE THE ESTIMATE/.test(float(w)) && !calls(w, 'terminal_guild_bank_redeem').length, float(w));
+await sign(w, 'REDEEM');
 a = last(w, 'terminal_guild_bank_redeem').args;
 check('bank: redeeming signs the tokens and the least Alpha', a.denom === 'uguild.0-1' && a.amount === 1000000000 && a.minAmountAlpha === 60000000 && a.player === '1-194' && /REDEEMED · FEEDBEEF0011/.test(float(w)));
+w = await open('#guild/token/bank');
+await type(w, 'Tokens to redeem', '1000'); await type(w, 'Least Alpha you accept', '68');
+await press(w, 'REDEEM');
+check('bank: a floor the fee puts out of reach is marked before it is signed (D-12)', /FLOOR\s*ABOVE THE ESTIMATE/.test(float(w)));
+w = await open('#guild/token/bank', { terminal_guild_bank_quote: () => { throw 'unknown command'; } });
+await type(w, 'Tokens to redeem', '1000'); await type(w, 'Least Alpha you accept', '60');
+await press(w, 'REDEEM');
+check('bank: with no quote from the backend the ticket still shows the fee, by the same rule', /FEE OUT · 5%\s*3\.416667α/.test(float(w)) && /YOU GET\s*64\.916666α/.test(float(w)));
 w = await open('#guild/token/bank');
 await type(w, 'Tokens to redeem', '9000'); await type(w, 'Least Alpha you accept', '60');
 await press(w, 'REDEEM'); await sign(w, 'REDEEM');
@@ -333,8 +381,11 @@ check('bank: funding signs the Alpha from the picked purse', a.act === 'fund' &&
 /* ── Diplomacy ───────────────────────────────────────────────────────── */
 w = await open('#guild/diplomacy');
 t = text(w);
-check('diplomacy: every guild that crossed yours, with stance and ore both ways', /ALL 4/.test(t) && /RIVALS 1/.test(t) && /ALLIES 1/.test(t) && /CINDER WORKSRIVAL2,4101,912/.test(t) && /TIDEWRIGHTALLY——/.test(t) && /DOCKSIDENEUTRAL377640/.test(t), t);
+check('diplomacy: every guild that crossed yours, with stance and ore both ways', /ALL 4/.test(t) && /RIVALS 1/.test(t) && /ALLIES 1/.test(t) && /CINDER WORKS0-12RIVAL2,4101,912/.test(t) && /TIDEWRIGHT0-7ALLY——/.test(t) && /DOCKSIDE0-9NEUTRAL377640/.test(t), t);
 check('diplomacy: a guild with no record shows dashes', /0-20NEUTRAL——/.test(t));
+/* W-06: nothing opened is not an instruction over an empty box: it is where you stand with all of them. */
+check('diplomacy: with no guild opened the panel is your stances and the fourteen days (W-06)', !/PICK A GUILD|ROWS OPEN/.test(t) && /YOUR STANCESRIVALS1ALLIES1PARTNERS0NEUTRAL2/.test(t) && /14 D · 2 GUILDSOUR RAIDS41THEIR RAIDS43ORE WE TOOK2,552ORE THEY TOOK2,787/.test(t), t);
+check('diplomacy: a guild a founder of yours holds is not listed to take a stance on', !/NORTH RING/.test(t) && !/우주상사/.test(t));
 await press(w, 'RIVALS 1');
 check('diplomacy: the stance filter', w.document.querySelectorAll('#workspace tbody tr').length === 1);
 w = await open('#guild/0-12/diplomacy');
@@ -352,7 +403,7 @@ w = await open('#guild/diplomacy', { mcp_diplomacy: () => { throw 'window must b
 check('diplomacy: a failed read is shown', /WINDOW MUST BE 7D, 14D OR 30D/.test(text(w)));
 w = await open('#guild/0-12/targets');
 t = text(w);
-check('targets: the old link lists the guild\'s targets with ore, reach and state', tab(w) === 'DIPLOMACY' && /TARGETS · 0-12/.test(t) && /TARGETS27/.test(t) && /KESTREL 1-27882-5851/.test(t) && /9123/.test(t) && /3 \/ 16/.test(t) && /PICKED/.test(t) && /ORE 310 · MIN 1,000/.test(t) && /PAGE 1 OF 2/.test(t));
+check('targets: the old link lists the guild\'s targets with ore, reach and state', tab(w) === 'DIPLOMACY' && /TARGETS\s*CINDER WORKS\s*0-12/.test(t) && /TARGETS27/.test(t) && /KESTREL 1-27882-5851/.test(t) && /9123/.test(t) && /3 \/ 16/.test(t) && /PICKED/.test(t) && /ORE 310 · MIN 1,000/.test(t) && /PAGE 1 OF 2/.test(t));
 check('targets: read for that guild', last(w, 'mcp_war_targets').args.filter.guild === '0-12' && last(w, 'mcp_war_targets').args.sort === 'ore');
 await press(w, 'NEXT');
 check('targets: the next page is read', last(w, 'mcp_war_targets').args.page === 1);
@@ -362,36 +413,210 @@ check('targets: sorting reads again from the first page', last(w, 'mcp_war_targe
 /* ── Inbox ───────────────────────────────────────────────────────────── */
 w = await open('#guild/inbox');
 t = text(w);
-check('inbox: invitations and your own requests', tab(w) === 'INBOX' && /TIDEWRIGHT1-700250WINVITED/.test(t) && /DOCKSIDE1-156050WINVITED/.test(t) && /CINDER WORKSYOU100WASKED 2D AGO/.test(t), t.slice(0, 300));
-check('inbox: what joining changes', /IF YOU JOIN TIDEWRIGHT/.test(t) && /166W → 250W/.test(t) && /YOU LEAVEORBITAL HYDRO/.test(t) && /POWERED AFTERYES/.test(t) && /STATION4-70/.test(t));
+check('inbox: invitations and your own requests', tab(w) === 'INBOX' && /TIDEWRIGHT0-71-700250WINVITED/.test(t) && /DOCKSIDE0-91-156050WINVITED/.test(t) && /CINDER WORKS0-12YOU100WASKED 2 D AGO/.test(t), t.slice(0, 300));
+check('inbox: what joining changes', /IF YOU JOINGUILDTIDEWRIGHT0-7/.test(t) && /166W → 250W/.test(t) && /YOU LEAVEORBITAL HYDRO0-1/.test(t) && /POWERED AFTERYES/.test(t) && /STATION4-70/.test(t));
 check('inbox: you now, and the guild that asked', /YOU NOWGUILDORBITAL HYDRORANK3/.test(t) && /TIDEWRIGHT 0-7MEMBERS1,204/.test(t) && /DECIDED0-3DENIED/.test(t));
-await press(w, 'JOIN TIDEWRIGHT');
+await press(w, 'JOIN');
 check('inbox: joining shows the backend preview and your power after', /ACCEPT THE INVITATION TO 0-7/i.test(float(w)) && /166W → 250W/.test(float(w)) && !calls(w, 'terminal_guild_admin').length);
 await sign(w, 'JOIN');
 a = last(w, 'terminal_guild_admin').args;
 check('inbox: the acceptance is signed for that guild', a.guildId === '0-7' && a.action === 'accept_invite');
 w = await open('#guild/inbox/0-9');
-check('inbox: an invitation that leaves you short says by how much', /IF YOU JOIN DOCKSIDE/.test(text(w)) && /SHORT BY91W/.test(text(w)));
+check('inbox: an invitation that leaves you short says by how much', /IF YOU JOINGUILDDOCKSIDE0-9/.test(text(w)) && /SHORT BY91W/.test(text(w)));
 await press(w, 'DECLINE'); await sign(w, 'DECLINE');
 check('inbox: declining is signed', last(w, 'terminal_guild_admin').args.action === 'decline_invite' && last(w, 'terminal_guild_admin').args.guildId === '0-9');
 w = await open('#guild/inbox/0-12');
-check('inbox: your own request can only be withdrawn', /YOU ASKED CINDER WORKS/.test(text(w)) && !by(w, '#workspace a', 'DECLINE'));
+check('inbox: your own request can only be withdrawn', /YOU ASKEDGUILDCINDER WORKS0-12/.test(text(w)) && !by(w, '#workspace a', 'DECLINE'));
 await press(w, 'WITHDRAW'); await sign(w, 'WITHDRAW');
 check('inbox: withdrawing is signed', last(w, 'terminal_guild_admin').args.action === 'request_revoke');
 w = await open('#guild/inbox', { terminal_guild_inbox: { player_id: '1-194', guild_id: '', invites: [], requests: [], application_coverage: { complete: true }, history: [] } });
-check('inbox: nothing waiting', /NO INVITATIONS OR REQUESTS/.test(text(w)) && /GUILDNONE/.test(text(w)));
+check('inbox: nothing waiting', /NO INVITATIONS/.test(text(w)) && /GUILD—/.test(text(w)));
 went = []; w.Shell.go = h => went.push(h);
 await type(w, 'Guild to ask', '0-7'); await press(w, 'ASK ANOTHER GUILD');
 check('inbox: asking another guild opens that guild', went.join() === '#guild/0-7');
 w = await open('#guild/inbox', { terminal_guild_inbox: () => { throw 'primary identity not synced yet'; } });
 check('inbox: a failed read is shown', /PRIMARY IDENTITY NOT SYNCED YET/.test(text(w)));
 
+/* ── Buying the guild's token (M-05) ─────────────────────────────────── */
+w = await open('#guild/token/buy');
+t = text(w);
+check('buy: pay with Alpha or with another guild\'s token you hold', /BUY HYDRO/.test(t) && /PAY WITHALPHATIDE/.test(t) && /YOU HOLD2,418α/.test(t) && /FEE IN · 1%—/.test(t));
+await type(w, 'Amount to pay', '100');
+/* BankConvert: fee = ceil(1% × 100 Alpha) = 1; 99 Alpha buys floor(99 × 120,000 ÷ 8,200) = 1,448.780487 Hydro. */
+check('buy: the fee in comes off first, then the bank\'s rate', /FEE IN · 1%1α/.test(text(w)) && /BUYS WITH99α/.test(text(w)) && /YOU GET1,448\.78 HYDRO/.test(text(w)), text(w));
+await press(w, 'BUY');
+check('buy: a floor is asked for before anything is read', /ENTER AN AMOUNT/.test(text(w)) && !calls(w, 'terminal_guild_bank_quote').length);
+await type(w, 'Least tokens you accept', '1400');
+await press(w, 'BUY');
+a = last(w, 'terminal_guild_bank_quote').args;
+check('buy: the ticket is the bank\'s own quote: pays, fee, gets, floor', a.act === 'convert' && a.guildId === '0-1' && a.amount === 100000000 && /BUY HYDRO/.test(float(w)) && /PAYS\s*100α/.test(float(w)) && /FEE IN · 1%\s*1α/.test(float(w)) && /YOU GET\s*1,448\.78 HYDRO/.test(float(w)) && /AT LEAST\s*1,400 HYDRO/.test(float(w)) && /CANNOT BE UNDONE/.test(float(w)) && !calls(w, 'terminal_guild_bank_convert').length, float(w));
+await sign(w, 'BUY');
+a = last(w, 'terminal_guild_bank_convert').args;
+check('buy: Alpha in is signed with the guild, the Alpha and the least tokens', a.guildId === '0-1' && a.amount === 100000000 && a.minAmountToken === 1400000000 && a.fromDenom === undefined && a.player === '1-194' && /BOUGHT · C0FFEE001122/.test(float(w)));
+w = await open('#guild/token/buy');
+await radio(w, 'TIDE'); await type(w, 'Amount to pay', '100', 120);
+/* Token to token: Tidewright redeems 100 Tide (2.5 Alpha, its 2% fee out = 0.05), Hydro's 1% fee in on the 2.45 left
+   (0.0245), and 2.4255 Alpha buys 35.495121 Hydro. */
+t = text(w);
+check('buy: another guild\'s token is redeemed at its bank, then converted at this one', /YOU HOLD900 TIDE/.test(t) && /ITS BANK PAYS2\.5α/.test(t) && /ITS FEE OUT · 2%0\.05α/.test(t) && /FEE IN · 1%0\.0245α/.test(t) && /BUYS WITH2\.4255α/.test(t) && /YOU GET35\.495 HYDRO/.test(t), t);
+await type(w, 'Least tokens you accept', '35'); await press(w, 'BUY');
+a = last(w, 'terminal_guild_bank_quote').args;
+check('buy: the token-to-token quote names both guilds', a.act === 'convert_token' && a.guildId === '0-1' && a.fromGuildId === '0-7' && /PAYS\s*100 TIDE/.test(float(w)) && /ITS FEE OUT\s*0\.05α/.test(float(w)) && /YOU GET\s*35\.495 HYDRO/.test(float(w)));
+await sign(w, 'BUY');
+a = last(w, 'terminal_guild_bank_convert').args;
+check('buy: token in is signed with the token that pays', a.fromDenom === 'uguild.0-7' && a.amount === 100000000 && a.minAmountToken === 35000000 && a.guildId === '0-1');
+w = await open('#guild/token/buy');
+await type(w, 'Amount to pay', '9000'); await type(w, 'Least tokens you accept', '1'); await press(w, 'BUY'); await sign(w, 'BUY');
+check('buy: more than you hold is refused before it is sent', /BALANCE IS UNAVAILABLE OR TOO LOW/.test(float(w)) && !calls(w, 'terminal_guild_bank_convert').length);
+w = await open('#guild/token/buy');
+await type(w, 'Amount to pay', '100'); await type(w, 'Least tokens you accept', '2000'); await press(w, 'BUY');
+check('buy: a floor above what the bank gives is marked', /FLOOR\s*ABOVE THE ESTIMATE/.test(float(w)));
+w = await open('#guild/token/0-9/buy', { terminal_guild_admin_overview: a => Object.assign(w0.__FIX__.terminal_guild_admin_overview({ guildId: '0-7' }), { guild_id: a.guildId, name: 'Dockside' }) });
+check('buy: a bank with nothing in it has no rate, and says so', /THIS BANK HAS NO RATE YET/.test(text(w)));
+
+/* ── The owner's levers (M-04) ───────────────────────────────────────── */
+w = await open('#guild/command/settings');
+t = text(w);
+check('settings: opens on identity, with the guild named and your standing', /SETTINGSORBITAL HYDRO0-1ADMIN/.test(t) && /IDENTITYJOININGMONEYGRANTSOWNER/.test(t) && /NAMEON CHAIN—/.test(t) && /GUILD FILENOWhttps:\/\/oh\.structs\.test\/guild\.json/.test(t));
+/* You hold admin and membership, not Update: the chain would refuse a rename, so the control is shut and says why. */
+{
+  const sets = [...w.document.querySelectorAll('#workspace a.sui-screen-btn')].filter(b => b.textContent === 'SET');
+  check('settings: a lever you may not pull is shut, with the state word', sets.length === 3 && sets.every(b => b.hasAttribute('aria-disabled')) && /SETNEEDS UPDATE/.test(t) && /SETNEEDS ENDPOINT/.test(t));
+  sets[0].click(); await settle(w, 60);
+  check('settings: a shut lever asks the backend nothing', !calls(w, 'terminal_guild_admin_preview').length && !float(w));
+}
+await go(w, '#guild/command/settings/money');
+t = text(w);
+check('settings: money shows the fees, the rank sale and the reactor as they stand', /BANK FEESFEE IN1%/.test(t) && /FEE OUT5%/.test(t) && /RANK SALENOWRANK 50 AND WORSEBASE25STEP1/.test(t) && /PRIMARY REACTORNOW3-1/.test(t));
+await type(w, 'Fee out, per cent', '2.5');
+[...w.document.querySelectorAll('#workspace a.sui-screen-btn')].filter(b => b.textContent === 'SET')[1].click(); await settle(w, 80);
+a = last(w, 'terminal_guild_admin_preview').args;
+check('settings: a fee is previewed as the fraction the chain keeps, and shown before and after', a.action === 'convert_out_fee' && a.args.fee === '0.025' && a.guildId === '0-1' && /FEE OUT\s*5% → 2\.5%/.test(float(w)) && /GUILD\s*ORBITAL HYDRO\s*0-1/.test(float(w)) && /AS\s*1-194/.test(float(w)) && !calls(w, 'terminal_guild_admin').length, float(w));
+await sign(w, 'SET');
+a = last(w, 'terminal_guild_admin').args;
+check('settings: the fee is signed', a.action === 'convert_out_fee' && a.args.fee === '0.025' && /SENT · A1B2C3D4E5F6/.test(float(w)));
+w = await open('#guild/command/settings/money');
+await type(w, 'Fee in, per cent', '250');
+[...w.document.querySelectorAll('#workspace a.sui-screen-btn')].filter(b => b.textContent === 'SET')[0].click(); await settle(w, 60);
+check('settings: a fee over 100% never reaches the backend', /A FEE IS AT MOST 100%/.test(text(w)) && !calls(w, 'terminal_guild_admin_preview').length);
+await type(w, 'Base price in tokens', '30'); w.document.querySelector('#workspace input[aria-label="Best rank sold, 0 for none"]').value = '40'; w.document.querySelector('#workspace input[aria-label="Best rank sold, 0 for none"]').dispatchEvent(new w.Event('change')); await settle(w);
+[...w.document.querySelectorAll('#workspace a.sui-screen-btn')].filter(b => b.textContent === 'SET')[2].click(); await settle(w, 80);
+a = last(w, 'terminal_guild_admin_preview').args;
+check('settings: the rank sale is previewed whole: base, step, best rank, who may buy in', a.action === 'rank_sale' && a.args.base === 30000000 && a.args.step === 1000000 && a.args.minimum_rank === 40 && a.args.join_enabled === false && /BEST RANK SOLD\s*40/.test(float(w)));
+await go(w, '#guild/command/settings/joining');
+t = text(w);
+check('settings: joining shows the stake, the two levels and where new members land, each shut with its word', /STAKE TO JOINNOWNEVER/.test(t) && /WHO ADMITS · REQUESTSCLOSEDBY GRANTANY MEMBER/.test(t) && /NEEDS JOIN RULES/.test(t) && /NEEDS ENTRY SUBSTATION/.test(t) && /OH ELITES 4-8/.test(t)
+  && w.document.querySelector('#workspace input[name=gs-req]:checked').nextElementSibling.nextElementSibling.textContent === 'BY GRANT');
+{
+  const rank = [...w.document.querySelectorAll('#workspace a.sui-screen-btn')].filter(b => b.textContent === 'SET' && !b.hasAttribute('aria-disabled'));
+  check('settings: entry rank is an admin lever, and yours', rank.length === 1);
+}
+await go(w, '#guild/command/settings/owner');
+t = text(w);
+check('settings: the owner, your standing, and a handover only the owner may sign', /STANDINGADMIN/.test(t) && /KEY3 OF 25/.test(t) && /OWNERNOWSABLE 1-12/.test(t) && /HAND OVEROWNER ONLY/.test(t) && by(w, '#workspace a', 'HAND OVER').hasAttribute('aria-disabled'));
+/* An older backend sends no levers: owner or admin stands in, and the preview has the last word. */
+w = await open('#guild/command/settings', { terminal_guild_admin_overview: a => { const g = w0.__FIX__.terminal_guild_admin_overview(a); delete g.levers; return g; } });
+await type(w, 'New guild name', 'Hydro Works');
+[...w.document.querySelectorAll('#workspace a.sui-screen-btn')].filter(b => b.textContent === 'SET')[0].click(); await settle(w, 80);
+check('settings: with no lever answer the act goes to the backend\'s preview', last(w, 'terminal_guild_admin_preview').args.action === 'name' && last(w, 'terminal_guild_admin_preview').args.args.name === 'Hydro Works' && /NAME\s*— → HYDRO WORKS/.test(float(w)));
+w = await open('#guild/command/settings', { terminal_guild_admin_overview: a => { const g = w0.__FIX__.terminal_guild_admin_overview(a); delete g.levers; g.me.admin = false; return g; } });
+check('settings: and a member who is neither owner nor admin sees every lever shut', [...w.document.querySelectorAll('#workspace a.sui-screen-btn')].filter(b => b.textContent === 'SET').every(b => b.hasAttribute('aria-disabled')) && /NEEDS A GRANT/.test(text(w)));
+
+/* ── A guild a founder of yours holds: read and signed as that founder (M-04, M-09) ── */
+w = await open('#guild/0-16');
+t = text(w);
+check('held guild: it opens as yours, with the founder that signs for it and the doors to run it', /NORTH RING0-16OWN/.test(t) && !/VISITOR/.test(t) && /RUN ASFOUNDERASHFALL OPS 1-5124/.test(t) && by(w, '#workspace a', 'SETTINGS').getAttribute('href') === '#guild/command/settings/0-16' && by(w, '#workspace a', 'HOLDINGS').getAttribute('href') === '#assets/holdings' && !calls(w, 'mcp_guild_command').length);
+check('held guild: it is read as the founder', last(w, 'terminal_guild_admin_overview').args.signer === '1-5124' && last(w, 'terminal_guild_admin_overview').args.guildId === '0-16');
+w = await open('#guild/command/settings/0-16');
+t = text(w);
+check('held guild: every lever the founder holds is open', /SETTINGSNORTH RING0-16OWN/.test(t) && /ON CHAINNORTH RING/.test(t) && [...w.document.querySelectorAll('#workspace a.sui-screen-btn')].filter(b => b.textContent === 'SET').every(b => !b.hasAttribute('aria-disabled')) && !/NEEDS/.test(t));
+await type(w, 'New guild name', 'North Ring Works');
+[...w.document.querySelectorAll('#workspace a.sui-screen-btn')].filter(b => b.textContent === 'SET')[0].click(); await settle(w, 80);
+a = last(w, 'terminal_guild_admin_preview').args;
+check('held guild: a rename is previewed as the founder, and the ticket says who signs', a.action === 'name' && a.args.name === 'North Ring Works' && a.signer === '1-5124' && a.guildId === '0-16' && /AS\s*ASHFALL-OPS 1-5124/.test(float(w)) && /NAME\s*NORTH RING → NORTH RING WORKS/.test(float(w)), float(w));
+await sign(w, 'SET');
+a = last(w, 'terminal_guild_admin').args;
+check('held guild: and signed as the founder', a.action === 'name' && a.signer === '1-5124' && a.guildId === '0-16' && /SENT · A1B2C3D4E5F6/.test(float(w)));
+await finish(w);
+await go(w, '#guild/command/settings/0-16/joining');
+t = text(w);
+check('held guild: joining as it stands: a stake, members admit, invites closed', /STAKE TO JOINNOW5α/.test(t) && w.document.querySelector('#workspace input[name=gs-req]:checked').nextElementSibling.nextElementSibling.textContent === 'ANY MEMBER' && w.document.querySelector('#workspace input[name=gs-inv]:checked').nextElementSibling.nextElementSibling.textContent === 'CLOSED');
+await type(w, 'Alpha infused to join', '12.5');
+[...w.document.querySelectorAll('#workspace a.sui-screen-btn')].filter(b => b.textContent === 'SET')[0].click(); await settle(w, 80);
+a = last(w, 'terminal_guild_admin_preview').args;
+check('held guild: the stake to join is previewed in base units', a.action === 'join_minimum' && a.args.amount === 12500000 && /STAKE TO JOIN\s*12\.5α/.test(float(w)));
+w = await open('#guild/command/settings/0-16/joining');
+await radio(w, 'BY GRANT');
+[...w.document.querySelectorAll('#workspace a.sui-screen-btn')].filter(b => b.textContent === 'SET')[3].click(); await settle(w, 80);
+a = last(w, 'terminal_guild_admin_preview').args;
+check('held guild: who admits requests is one of the chain\'s three levels', a.action === 'bypass_request' && a.args.level === 'permissioned' && /BY REQUEST\s*ANY MEMBER → BY GRANT/.test(float(w)));
+w = await open('#guild/command/settings/0-16/grants');
+t = text(w);
+check('held guild: who holds what on the guild, by player and by rank', /HELD BY PLAYERS · 2/.test(t) && /ASHFALL OPS 1-5124OWNER/.test(t) && /QUILL 1-5130MEMBERSHIP/.test(t) && /HELD BY RANK · 1RANK 1–5TOKEN MINT/.test(t));
+await type(w, 'Player', '1-5130');
+[...w.document.querySelectorAll('#workspace label')].find(l => l.textContent === 'TOKEN MINT').previousElementSibling.previousElementSibling.click(); await settle(w);
+await press(w, 'GRANT');
+a = last(w, 'terminal_guild_admin_preview').args;
+check('held guild: a grant names the player and the permissions', a.action === 'grant' && a.args.player === '1-5130' && a.args.permissions.join() === 'token mint' && /PERMISSIONS\s*TOKEN MINT/.test(float(w)) && /PLAYER\s*1-5130/.test(float(w)));
+w = await open('#guild/command/settings/0-16/grants');
+await radio(w, 'TO A RANK AND BETTER');
+[...w.document.querySelectorAll('#workspace label')].find(l => l.textContent === 'ADMIN').previousElementSibling.previousElementSibling.click(); await settle(w);
+await press(w, 'GRANT');
+check('held guild: admin is never granted to a rank', /ADMIN IS GRANTED TO A PLAYER, NEVER TO A RANK/.test(text(w)) && !calls(w, 'terminal_guild_admin_preview').length);
+[...w.document.querySelectorAll('#workspace label')].find(l => l.textContent === 'ADMIN').previousElementSibling.previousElementSibling.click();
+[...w.document.querySelectorAll('#workspace label')].find(l => l.textContent === 'MEMBERSHIP').previousElementSibling.previousElementSibling.click(); await settle(w);
+await press(w, 'GRANT');
+a = last(w, 'terminal_guild_admin_preview').args;
+check('held guild: a rank grant names the rank and the permissions', a.action === 'rank_permission' && a.args.rank === 101 && a.args.permissions.join() === 'membership' && /TO\s*RANK 1–101/.test(float(w)));
+w = await open('#guild/command/settings/0-16/grants');
+await press(w, 'TAKE BACK');
+a = last(w, 'terminal_guild_admin_preview').args;
+check('held guild: a rank grant is taken back from the list', a.action === 'rank_permission_revoke' && a.args.permissions.join() === 'token mint' && /FROM\s*EVERY RANK/.test(float(w)));
+w = await open('#guild/command/settings/0-16/owner');
+await type(w, 'New owner', '1-5130'); await press(w, 'HAND OVER');
+a = last(w, 'terminal_guild_admin_preview').args;
+check('held guild: handing the guild over shows who, what goes with it, and that it cannot be undone', a.action === 'owner' && a.args.player === '1-5130' && /OWNER\s*ASHFALL OPS 1-5124 → QUILL 1-5130/.test(float(w)) && /TREASURY · STATIONS · GRANTS/.test(float(w)) && /CANNOT BE UNDONE/.test(float(w)) && !!by(w, '.sx-float a', 'HAND OVER'));
+w = await open('#guild/members/0-16');
+t = text(w);
+check('held guild: its members are listed under its name, and its invites are shut by the guild\'s own level', /NORTH RING0-16OWN/.test(t) && /ASHFALL OPS 1-5124/.test(t) && /QUILL 1-5130/.test(t) && /INVITEINVITES CLOSED/.test(t) && /YOUR RANKOWNER/.test(t), t);
+w = await open('#guild/members/0-16/player/1-5130');
+await press(w, 'REMOVE');
+a = last(w, 'terminal_guild_admin_preview').args;
+check('held guild: removing a member is previewed as the founder', a.action === 'kick' && a.signer === '1-5124' && a.guildId === '0-16');
+
+/* ── Founder accounts (M-09) ─────────────────────────────────────────── */
+w = await open('#guild/command/founders');
+t = text(w);
+check('founders: every founder account, the label it signs as and the guild it holds', /FOUNDERS2/.test(t) && /ASHFALL OPSASHFALL-OPSNORTH RING0-16/.test(t) && /PAUL-SANDERSNO LABEL우주상사0-22/.test(t));
+check('founders: what the picked founder signs for, each a door', /SIGNS FORGUILDNORTH RING/.test(t) && [...w.document.querySelectorAll('#workspace a')].filter(n => n.textContent === 'OPEN').map(n => n.getAttribute('href')).join() === '#guild/command/settings/0-16,#guild/members/0-16,#guild/token/0-16' && by(w, '#workspace a', 'NR ENTRY 4-160').getAttribute('href') === '#energy/station/4-160/guild/0-16');
+check('founders: holdings are on Assets, not repeated here', by(w, '#workspace a', 'HOLDINGS').getAttribute('href') === '#assets/holdings' && !/TREASURY\s*\d|α/.test(t));
+went = []; w.Shell.go = h => went.push(h);
+w.document.querySelectorAll('#workspace tbody tr')[1].click();
+check('founders: a row opens that founder', went.join() === '#guild/command/founders/1-14674');
+w = await open('#guild/command/founders/1-14674');
+t = text(w);
+check('founders: an unlabelled founder says so', /PAUL-SANDERS 1-14674SIGNS ASNO LABEL/.test(t) && /KEY3009/.test(t));
+await type(w, 'Label', 'uju'); await press(w, 'SET LABEL');
+check('founders: a label goes through a ticket', /LABEL FOUNDER/.test(float(w)) && /SIGNS AS\s*— → UJU/.test(float(w)) && /KEPT\s*ON THIS DEVICE/.test(float(w)) && !calls(w, 'mcp_founder_label').length);
+await sign(w, 'SET');
+a = last(w, 'mcp_founder_label').args;
+check('founders: the label is saved for that founder', a.founder === '1-14674' && a.label === 'uju' && /LABELLED · UJU/.test(float(w)));
+w = await open('#guild/command/founders/1-14674', { mcp_founder_label: () => { throw '\'uju\' already names founder 1-5124'; } });
+await type(w, 'Label', 'uju'); await press(w, 'SET LABEL'); await sign(w, 'SET');
+check('founders: a refused label stays on the ticket in the backend\'s words', /'UJU' ALREADY NAMES FOUNDER 1-5124/.test(float(w)));
+/* An older backend has no founder list: the guilds your founders hold still name them. */
+w = await open('#guild/command/founders', { mcp_founders: () => { throw 'unknown command'; } });
+t = text(w);
+check('founders: with no founder list, the held guilds still name each founder', /ASHFALL OPS—NORTH RING0-16/.test(t) && /PAUL-SANDERS—우주상사0-22/.test(t) && !by(w, '#workspace a', 'SET LABEL'), t);
+w = await open('#guild/command/founders', { mcp_founders: { ok: true, founders: [], unlabelled: 0 }, mcp_held_guilds: { guilds: [] } });
+check('founders: none held', /NO FOUNDERS/.test(text(w)) && /FOUND A GUILD/.test(text(w)));
+
 /* ── The old routes ──────────────────────────────────────────────────── */
 const R = w.ConsoleGuildRoute, r = h => { const x = R(h.split('/').slice(1).map(decodeURIComponent)); return [x.sub, x.gid || '', x.rest.join('/')].join('|'); };
 check('routes: every old link lands on a tab', [
   ['#guild/0-3', 'command|0-3|'], ['#guild/0-3/defence', 'command|0-3|'], ['#guild/0-3/defence/rally/$e', 'command|0-3|rally/$e'], ['#guild/0-3/defence/plan/$e/reader/1-9', 'command|0-3|plan/$e/reader/1-9'],
   ['#guild/0-3/members', 'members|0-3|'], ['#guild/0-3/members/player/1-9', 'members|0-3|player/1-9'], ['#guild/0-3/treasury', 'token|0-3|'], ['#guild/inbox', 'inbox||'],
-  ['#guild/administrators', 'members||ranks'], ['#guild/permissions', 'members||ranks'], ['#guild/settings', 'command||'], ['#guild/diplomacy', 'diplomacy||'], ['#guild/targets', 'diplomacy||targets'],
+  ['#guild/administrators', 'members||ranks'], ['#guild/permissions', 'members||ranks'], ['#guild/settings', 'command||settings'], ['#guild/0-3/settings', 'command|0-3|settings'], ['#guild/command/settings/0-3/money', 'command|0-3|settings/money'], ['#guild/founders', 'command||founders'], ['#guild/diplomacy', 'diplomacy||'], ['#guild/targets', 'diplomacy||targets'],
   ['#guild/members', 'members||'], ['#guild/treasury', 'token||'], ['#guild/defence', 'command||'], ['#guild/services', 'command||'], ['#guild', 'command||'],
 ].every(([h, want]) => r(h) === want));
 w = await open('#guild/members');
@@ -401,9 +626,15 @@ check('routes: conversations opens messages', went.includes('#comms'));
 w = await open('#guild');
 const leaks = [];
 for (const h of ['#guild', '#guild/command/rally', '#guild/command/rally/%24r1', '#guild/command/rally/%24r0', '#guild/command/plan', '#guild/command/plan/publish', '#guild/command/priority', '#guild/command/found', '#guild/0-7', '#guild/members', '#guild/members/player/1-907', '#guild/members/player/1-5300',
-  '#guild/members/admit', '#guild/members/ranks', '#guild/members/rank', '#guild/token', '#guild/token/send', '#guild/token/bank', '#guild/diplomacy', '#guild/diplomacy/0-12', '#guild/diplomacy/0-12/targets', '#guild/inbox', '#guild/inbox/0-12']) {
+  '#guild/members/admit', '#guild/members/ranks', '#guild/members/rank', '#guild/token', '#guild/token/send', '#guild/token/bank', '#guild/diplomacy', '#guild/diplomacy/0-12', '#guild/diplomacy/0-12/targets', '#guild/inbox', '#guild/inbox/0-12',
+  '#guild/token/buy', '#guild/command/settings', '#guild/command/settings/joining', '#guild/command/settings/money', '#guild/command/settings/grants', '#guild/command/settings/owner', '#guild/command/settings/0-16/grants',
+  '#guild/command/founders', '#guild/command/founders/1-14674', '#guild/0-16', '#guild/members/0-16', '#guild/token/0-16']) {
   await go(w, h);
   if (/null|undefined|NaN|\[object/.test(text(w)) || w.document.querySelector('#workspace [innerHTML]')) leaks.push(h);
+}
+{
+  const h = await open('#guild/members'); h.Shell.hideNames = () => true; await go(h, '#guild/command'); await go(h, '#guild/members');
+  check('M-22: with names hidden a member is their id alone; you keep your name', !/SABLE/.test(text(h)) && /1-12/.test(text(h)) && /YOU 1-194/.test(text(h)), text(h).slice(0, 400));
 }
 check('every screen: no absent reading is printed as null, undefined or NaN', !leaks.length, leaks.join(' '));
 done();

@@ -19,6 +19,13 @@ export const SAMPLE = {
   mcp_player_search: a => ({ results: !/ash|xx/i.test(a.query) ? [] : [
     { player_id: '1-3021', username: 'Asher', guild_id: '0-7', guild_name: 'Tidewright', planet_id: '2-8812', fleet_id: '9-3021' },
     { player_id: '1-88', username: '<img src=x onerror=alert(1)>', guild_id: '0-9', planet_id: null }] }),
+  // An object's card (matrix_refs): what an id is called, its kind's owner and guild tag.
+  matrix_refs: a => ({ refs: (a.ids || []).map(id => ({
+    '2-8812': { id, kind: 'planet', title: 'Planet 2-8812', owner: { id: '1-3021', name: 'Asher', tag: 'TW' } },
+    '0-12': { id, kind: 'guild', title: 'Tidewright', tag: 'TW', owner: { id: '1-3021', name: 'Asher', tag: 'TW' } },
+    '1-3021': { id, kind: 'player', title: 'Asher', owner: { id: '1-3021', name: 'Asher', tag: 'TW' } },
+  })[id]).filter(Boolean) }),
+  get_guild_configs: [{ guild_id: '0-12', name: 'Tidewright', guild_tag: 'TW', is_active: false }, { guild_id: '0-1', name: 'Orbital Hydro', guild_tag: 'OH', is_active: true }],
   open_console_window: { ok: true },
   mcp_palette_overlay: a => ({ open: !!a.open }),
 };
@@ -39,7 +46,7 @@ export async function overlay({ fix = {} } = {}) {
     rows: () => [...d.querySelectorAll('.sx-menu-row')],
     names: () => [...d.querySelectorAll('.sx-menu-row .sx-name')].map(n => n.textContent),
     groups: () => [...d.querySelectorAll('[role=listbox] > .sui-text-label')].map(n => n.textContent),
-    async type(q) { field().value = q; field().dispatchEvent(new w.Event('input', { bubbles: true })); await settle(w, 220); },
+    async type(q) { field().value = q; field().dispatchEvent(new w.Event('input', { bubbles: true })); await settle(w, 280); },
     async key(init, type = 'keydown') { field().dispatchEvent(new w.KeyboardEvent(type, Object.assign({ bubbles: true, cancelable: true }, init))); await settle(w); },
     calls: cmd => w.__CALLS__.filter(c => c.command === cmd),
     reset() { w.__CALLS__.length = 0; },

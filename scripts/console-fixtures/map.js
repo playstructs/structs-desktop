@@ -90,11 +90,23 @@
       planet_id: args.planetId, partial: false,
       players: { '1-88': { name: 'Kestrel', pfp: null, tag: 'KST' }, '1-61': { name: 'Tern', pfp: null, tag: 'OH' } },
       rows: args.planetId === '2-500' ? [] : [
-        { time: '11:06', date: '2026-12-11', category: 'struct_attack', kind: 'combat', detail: 'Starfighter hit Planetary Defense Cannon for 2', actor: '1-88', target: '1-61', block: 2612431 },
-        { time: '11:03', date: '2026-12-11', category: 'raid_status', kind: 'combat', detail: 'Raid ongoing', actor: '1-88', target: null, block: 2612405 },
-        { time: '11:02', date: '2026-12-11', category: 'fleet_arrive', kind: 'movement', detail: 'Fleet 9-88 arrived', actor: '1-88', target: null, block: 2612400 },
+        /* As raid_view.rs words each category (describe_activity / describe_attack). */
+        { time: '11:06:10', date: '2026-12-11', category: 'struct_attack', kind: 'combat', detail: 'Starfighter 5-801 → Planetary Defense Cannon 5-700 (smart), 2 dmg', actor: '1-88', target: '1-61', block: 2612431 },
+        { time: '11:04:40', date: '2026-12-11', category: 'struct_defense_add', kind: 'defense', detail: '5-28 now defends 5-29', actor: '1-194', target: null, block: 2612410 },
+        { time: '11:03:02', date: '2026-12-11', category: 'raid_status', kind: 'combat', detail: 'raid ongoing by fleet 9-88', actor: '1-88', target: null, block: 2612405 },
+        { time: '11:02:51', date: '2026-12-11', category: 'fleet_arrive', kind: 'movement', detail: 'fleet 9-88 arrived (onStation)', actor: '1-88', target: null, block: 2612400 },
+        { time: '09:10:00', date: '2026-12-10', category: 'raid_status', kind: 'combat', detail: 'raid raidSuccessful by fleet 9-88 — seized 173 ore', actor: '1-88', target: null, block: 2600000 },
       ],
     }),
+    /* The raids the app knows of (mcp_raids): one ended on your planet, one on the quiet planet. */
+    mcp_raids: { fetched_at_ms: Date.now(), height: 2612440, live: 0, finished: 2, ours: 1, raids: [
+      { attacker: '1-88', defender: '1-194', fleet_id: '9-88', live: false, our_side: 'defender', planet_id: '2-223', seized_ore: 173, stale: false, status: 'raidSuccessful', updated_ms: Date.now() - 3 * 86400000 },
+      { attacker: '1-88', defender: '1-61', fleet_id: '9-88', live: false, our_side: null, planet_id: '2-500', seized_ore: 0, stale: false, status: 'attackerDefeated', updated_ms: Date.now() - 7200000 },
+    ] },
+    matrix_refs: a => ({ refs: (a.ids || []).filter(id => id === '1-88' || id === '1-61').map(id => ({ id, kind: 'player', icon: 'icon-member', title: id === '1-88' ? 'Kestrel' : 'Tern', subtitle: '[KST] PID #' + id, rows: [], actions: [] })) }),
+    /* Where a fleet is (terminal_fleet_where) and the signed move (terminal_fleet_move → a line of prose). */
+    terminal_fleet_where: a => ({ player: a.player, is_primary: a.player === '1-194', locally_held: true, fleet_id: '9-' + a.player.slice(2), at: a.player === '1-194' ? '2-223' : '2-271', height: 2612440, home: a.player === '1-194' ? '2-223' : '2-271', away: false }),
+    terminal_fleet_move: a => 'Fleet 9-' + a.player.slice(2) + ' is moving to ' + a.destination + '\ntx ABCDEF',
     mcp_raid_view_watch: args => ({ ok: true, label: args.label, target: args.fleetId ? { kind: 'fleet', fleet_id: args.fleetId } : { kind: 'planet', planet_id: args.planetId } }),
     mcp_raid_view_unwatch: { ok: true },
     mcp_raid_view_open: args => ({ ok: true, label: 'raid-' + (args.planetId || args.fleetId) }),

@@ -91,6 +91,8 @@ fn main() {
         .menu(menu::build)
         .on_menu_event(|app, event| {
             use tauri::Manager;
+            // Window ▸ Console / areas / Simulator, Structs ▸ Settings…, View ▸ Text Size (menu.rs).
+            if menu::handle(app, event.id().as_ref()) { return; }
             if event.id() == menu::CONSOLE_MENU_ID {
                 if let Err(error) = mcp::command_windows::open_console_window(app.clone(), None) {
                     eprintln!("[Structs Menu] Console launch failed: {error}");
@@ -194,6 +196,7 @@ fn main() {
             mcp::energy_card::mcp_energy_keep,
             mcp::agreement_extension::terminal_agreement_terms,
             mcp::agreement_extension::terminal_extend_agreement,
+            mcp::agreement_extension::terminal_change_agreement,
             mcp::energy_card::mcp_energy_rent,
             mcp::energy_card::mcp_energy_sell,
             mcp::terminal::terminal_ore_radar,
@@ -206,6 +209,10 @@ fn main() {
             mcp::terminal::terminal_guild_banks,
             mcp::terminal::terminal_guild_bank_history,
             mcp::terminal::terminal_guild_bank_redeem,
+            mcp::terminal::terminal_guild_bank_quote,
+            mcp::terminal::terminal_guild_bank_convert,
+            mcp::founders::mcp_founders,
+            mcp::founders::mcp_founder_label,
             mcp::terminal::terminal_rank_quote,
             mcp::terminal::terminal_rank_purchase,
             mcp::terminal::terminal_found_guild_preview,

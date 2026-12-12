@@ -9,10 +9,12 @@
   const room = (id, name, section, more) => Object.assign({ room_id: '!' + id + ':' + HS, name, members: 2, joined: true, invited: false, encrypted: false, muted: false, superseded: false, my_power: 0,
     can_redact_others: false, can_pin_messages: false, default_pin: false, system: false, sim_match: false, pinned: [], unread: 0, mention: false, created_ts: now - 40 * 24 * 60 * min, section, icon: section === 'direct' ? 'icon-member' : 'icon-info' }, more || {});
   const R = {
-    guild: room('guild', 'Orbital Hydro', 'local', { canonical_alias: '#orbital-hydro:' + HS, topic: 'Guild channel', members: 5078, unread: 2, home_rank: 0, default_pin: true, icon: 'icon-guild', pinned: ['$g1'], can_pin_messages: true }),
+    guild: room('guild', 'Orbital Hydro', 'local', { canonical_alias: '#orbital-hydro:' + HS, topic: 'Guild channel', members: 5078, unread: 2, home_rank: 1, default_pin: true, icon: 'icon-guild', pinned: ['$g1'], can_pin_messages: true }),
+    /* The Structs-wide channel: pinned first, and nothing in it but proofs for weeks (the room summary counts nobody). */
+    proofs: room('proofs', 'SN Corp', 'galaxy', { canonical_alias: '#sn-corp:matrix.sn.test', members: 0, home_rank: 0, default_pin: true }),
     cluster: room('cluster', 'Cluster', 'local', { canonical_alias: '#cluster:' + HS, members: 38, unread: 6 }),
     ash: room('ash', 'Ashfall 2-8812', 'local', { canonical_alias: '#planet-2-8812:' + HS, members: 31, icon: 'icon-planet' }),
-    wing: room('wing', 'Water Wing', 'local', { members: 4, my_power: 100, can_redact_others: true, can_pin_messages: true }),
+    wing: room('wing', 'Water Wing', 'local', { members: 0, my_power: 100, can_redact_others: true, can_pin_messages: true }),
     tern: room('tern', 'Tern', 'direct', { unread: 1, mention: true, player_id: '1-61', pfp_attrs: PFP }),
     sable: room('sable', 'Sable', 'direct', { player_id: '1-1204' }),
     trade: room('trade', 'Trade', 'galaxy', { canonical_alias: '#trade:matrix.sn.test', members: 3208, muted: true }),
@@ -43,26 +45,50 @@
       msg('c2', ILEX, 'RAID 9-194 proof', 3, { work: { kind: 'done', task: 'RAID', object: '9-194', block_start: 2611000, target: '2-8812', difficulty: 28000, tx: 'AB'.repeat(32), helper: '1-322' } }),
     ],
     [R.ash.room_id]: [msg('a1', TERN, 'Two of their starfighters just left.', 5)],
+    [R.proofs.room_id]: [
+      msg('p0', TERN, 'Anyone running the late shift?', 70 * 24 * 60),
+      msg('p1', ILEX, 'MINE 5-12 proof', 9, { work: { kind: 'found', task: 'MINE', object: '5-12', block_start: 2611000, difficulty: 28000 } }),
+      msg('p2', ILEX, 'MINE 5-12 proof', 8, { work: { kind: 'found', task: 'MINE', object: '5-12', block_start: 2611100, difficulty: 28000 } }),
+      msg('p3', TERN, 'REFINE 5-13 proof', 7, { work: { kind: 'done', task: 'REFINE', object: '5-13', block_start: 2611200, difficulty: 28000, tx: 'CD'.repeat(32), helper: '1-61' } }),
+      msg('p4', ILEX, 'MINE 5-12 proof', 6, { work: { kind: 'found', task: 'MINE', object: '5-12', block_start: 2611300, difficulty: 28000 } }),
+    ],
     [R.wing.room_id]: [
       msg('wj1', ILEX, 'joined', 50, { kind: 'event' }), msg('wj2', SABLE, 'joined', 49, { kind: 'event' }), msg('wj3', WREN, 'joined', 48, { kind: 'event' }),
       msg('wl1', SABLE, 'left', 30, { kind: 'event' }),
       msg('w1', ILEX, 'Selling ore, message me.', 4),
       msg('wj4', TERN, 'joined', 3, { kind: 'event' })],
     [R.tern.room_id]: [
-      msg('d1', TERN, 'Mirror match while we wait?', 7, { sim: { v: 1, kind: 'challenge', battle: 'mirror-1', name: 'Mirror match', difficulty: 'hard', block_ms: 6000, units: [9, 9], link: 'https://structs.app/sim/mirror-1' } }),
+      msg('d1', TERN, 'Mirror match · Hard · 9 v 9 — https://structs.app/sim/mirror-1', 7, { sim: { v: 1, kind: 'challenge', battle: 'mirror-1', name: 'Mirror match', difficulty: 'hard', block_ms: 6000, units: [9, 9], link: 'https://structs.app/sim/mirror-1' } }),
       msg('d2', TERN, 'Can you cover Dockside?', 1, { mentions_me: true }),
     ],
-    [R.sable.room_id]: [msg('s1', SABLE, 'I can cover North Ring until tonight. Take 10-88.', 11)],
+    [R.sable.room_id]: [msg('s1', SABLE, 'I can cover North Ring until tonight. Take 10-88.', 11), msg('s2', SABLE, 'Or the big one, 10-90. Guild only: 10-91.', 10)],
     [R.trade.room_id]: [],
   };
   const REFS = {
     '2-8812': { id: '2-8812', kind: 'planet', icon: 'icon-planet', title: 'Ashfall 2-8812', subtitle: 'Owned by [CW] Kestrel', rows: [{ label: 'Shield', value: '62' }, { label: 'Ore', value: '418g' }, { label: 'Structs', value: '9/16' }, { label: 'Status', value: 'underRaid' }],
       owner: { id: '1-88', name: 'Kestrel', tag: 'CW', pfp_attrs: null }, shield: 62, ore_text: '418g', structs_text: '9 / 16', raided: true, planet_id: '2-8812', actions: [{ key: 'watch_planet', label: 'Watch', icon: 'icon-planet' }] },
-    '1-61': { id: '1-61', kind: 'player', icon: 'icon-member', title: 'Tern', subtitle: '[OH] Orbital Hydro', pfp_attrs: PFP, rows: [{ label: 'Alpha', value: '1,204' }, { label: 'Energy', value: '9.2 kW' }], charge: 40, planet_id: '2-61', fleet_id: '9-61', actions: [{ key: 'message', label: 'Message', icon: 'icon-member' }] },
+    '1-61': { id: '1-61', kind: 'player', icon: 'icon-member', title: 'Tern', subtitle: '[OH] PID #1-61', pfp_attrs: PFP, rows: [{ label: 'Alpha', value: '1.2K\u03b1' }, { label: 'Energy', value: '9.2KW/2.88KW' }], charge: 40, planet_id: '2-61', fleet_id: '9-61', actions: [{ key: 'message', label: 'Message', icon: 'icon-member' }] },
     '1-322': { id: '1-322', kind: 'player', icon: 'icon-member', title: 'Ilex', subtitle: '[OH] Orbital Hydro', pfp_attrs: PFP, rows: [{ label: 'Alpha', value: '88' }, { label: 'Energy', value: '1.1 kW' }], charge: 3, planet_id: '2-322', fleet_id: '', actions: [] },
     '4-4': { id: '4-4', kind: 'substation', icon: 'icon-beacon', title: 'North Ring', subtitle: 'Power distribution', rows: [{ label: 'Capacity', value: '9.6 kW' }, { label: 'Load', value: '9.2 kW' }, { label: 'Connections', value: '41' }], capacity_mw: 9600000, load_mw: 9200000, capacity_text: '9.6 kW', load_text: '9.2 kW', connections: 41 },
-    '10-88': { id: '10-88', kind: 'provider', icon: 'icon-transfers', title: 'Provider 10-88', subtitle: 'Energy provider', rows: [{ label: 'Rate', value: '1 ualpha per mW per block' }, { label: 'Capacity', value: '100 W – 500 W' }, { label: 'Duration', value: '100 – 1,000 blocks' }, { label: 'Market', value: 'Open' }],
-      owner: { id: '1-1204', name: 'Sable', tag: 'TW', pfp_attrs: null }, policy: 'open', provider: { rate_amount: 1, rate_denom: 'ualpha', denom_label: 'ualpha', capacity_min: 100000, capacity_max: 500000, capacity_min_text: '100 W', capacity_max_text: '500 W', duration_min: 100, duration_max: 1000, duration_min_text: '100', duration_max_text: '1,000', open: true }, actions: [{ key: 'agreement', label: 'Rent', icon: 'icon-transfers' }] },
+    /* Offers as the app names them: capacity in milliwatts, the rate in base units per milliwatt per block. */
+    '10-88': { id: '10-88', kind: 'provider', icon: 'icon-transfers', title: 'Provider 10-88', subtitle: 'From 1-1204', rows: [{ label: 'Rate', value: '1 ualpha / mW / block' }, { label: 'Capacity', value: '100W – 500W' }, { label: 'Duration', value: '100 – 1,000 blocks' }, { label: 'Market', value: 'openMarket' }],
+      owner: { id: '1-1204', name: 'Sable', tag: 'TW', pfp_attrs: null }, policy: 'openMarket', provider: { rate_amount: 1, rate_denom: 'ualpha', denom_label: 'ualpha', capacity_min: 100000, capacity_max: 500000, capacity_min_text: '100W', capacity_max_text: '500W', duration_min: 100, duration_max: 1000, duration_min_text: '9m', duration_max_text: '1h', open: true }, actions: [{ key: 'agreement', label: 'Rent capacity', icon: 'icon-transfers' }] },
+    /* A large offer in a guild token: rate × milliwatts × blocks passes 2^53. */
+    '10-90': { id: '10-90', kind: 'provider', icon: 'icon-transfers', title: 'Provider 10-90', subtitle: 'From 1-61', rows: [{ label: 'Rate', value: '7 eep / mW / block' }],
+      owner: { id: '1-61', name: 'Tern', tag: 'OH', pfp_attrs: PFP }, policy: 'openMarket', provider: { rate_amount: 7, rate_denom: 'uguild.0-1', denom_label: 'eep', capacity_min: 1000, capacity_max: 9000000000000, duration_min: 100, duration_max: 1000000, open: true }, actions: [] },
+    '10-91': { id: '10-91', kind: 'provider', icon: 'icon-transfers', title: 'Provider 10-91', subtitle: 'From 1-322', rows: [{ label: 'Rate', value: '2 ualpha / mW / block' }, { label: 'Market', value: 'guildMarket' }],
+      owner: { id: '1-322', name: 'Ilex', tag: 'OH', pfp_attrs: null }, policy: 'guildMarket', provider: { rate_amount: 2, rate_denom: 'ualpha', denom_label: 'ualpha', capacity_min: 1000, capacity_max: 5000, duration_min: 100, duration_max: 1000, open: false }, actions: [] },
+    '1-194': { id: '1-194', kind: 'player', icon: 'icon-member', title: 'Marrow', subtitle: '[OH] PID #1-194', pfp_attrs: face(4), rows: [{ label: 'Alpha', value: '240.43K\u03b1' }], planet_id: '2-223', fleet_id: '9-194', actions: [] },
+    '2-223': { id: '2-223', kind: 'planet', icon: 'icon-planet', title: 'Planet 2-223', subtitle: 'Owned by [OH] Marrow', rows: [], owner: { id: '1-194', name: 'Marrow', tag: 'OH', pfp_attrs: null }, shield: 100, ore_text: '0g', raided: false, planet_id: '2-223', actions: [] },
+    '9-194': { id: '9-194', kind: 'fleet', icon: 'icon-fleet-tile', title: 'Fleet 9-194', subtitle: 'Of [OH] Marrow', rows: [], owner: { id: '1-194', name: 'Marrow', tag: 'OH', pfp_attrs: null }, away: false, location: '2-223', fleet_id: '9-194', actions: [] },
+    '2-61': { id: '2-61', kind: 'planet', icon: 'icon-planet', title: 'Planet 2-61', subtitle: 'Owned by [OH] Tern', rows: [], owner: { id: '1-61', name: 'Tern', tag: 'OH', pfp_attrs: PFP }, shield: 80, ore_text: '12g', raided: false, planet_id: '2-61', actions: [] },
+    '9-61': { id: '9-61', kind: 'fleet', icon: 'icon-fleet-tile', title: 'Fleet 9-61', subtitle: 'Of [OH] Tern', rows: [], owner: { id: '1-61', name: 'Tern', tag: 'OH', pfp_attrs: PFP }, away: true, location: '2-8812', fleet_id: '9-61', actions: [] },
+    '4-1': { id: '4-1', kind: 'substation', icon: 'icon-beacon', title: 'Substation 4-1', subtitle: 'Power distribution', rows: [{ label: 'Capacity', value: '167.9MW' }], capacity_mw: 167900000000, load_mw: 141000000000, connections: 5078 },
+    '4-15': { id: '4-15', kind: 'substation', icon: 'icon-beacon', title: 'Substation 4-15', subtitle: 'Power distribution', rows: [{ label: 'Capacity', value: '0.9W' }], capacity_mw: 900, load_mw: 0, connections: 0 },
+    '0-1': { id: '0-1', kind: 'guild', icon: 'icon-guild', title: 'Orbital Hydro', subtitle: '[OH] 0-1', tag: 'OH', comms: true, owner: { id: '1-1', name: null, tag: 'OH', pfp_attrs: null }, rows: [{ label: 'Owner', value: '1-1' }], actions: [] },
+    '0-7': { id: '0-7', kind: 'guild', icon: 'icon-guild', title: 'SN Corp', subtitle: '[SN.C] 0-7', tag: 'SN.C', comms: true, owner: { id: '1-11', name: 'Abstrct', tag: 'SN.C', pfp_attrs: null }, rows: [], actions: [] },
+    '5-2358': { id: '5-2358', kind: 'struct', icon: 'icon-fleet-tile', title: 'Frigate', subtitle: 'Of [OH] Marrow', rows: [], owner: { id: '1-194', name: 'Marrow', tag: 'OH', pfp_attrs: null }, planet_id: '2-223', destroyed: false, actions: [] },
+    '5-2071': { id: '5-2071', kind: 'struct', icon: 'icon-fleet-tile', title: 'Pursuit Fighter', subtitle: 'Of [OH] Marrow', rows: [], owner: { id: '1-194', name: 'Marrow', tag: 'OH', pfp_attrs: null }, planet_id: '2-223', destroyed: false, actions: [] },
   };
   const member = (who, self, state) => ({ user_id: '@' + who.id + ':' + HS, name: who.name, player_id: who.id, tag: who.tag, pfp_attrs: who.pfp || null, is_self: !!self, presence: state ? { state, last_active_ago: 12 * min } : null });
   let sent = 0;
@@ -76,7 +102,9 @@
       '0-1#1-271': { key: '0-1#1-271', phase: 'live', since_ms: now - 41 * min, as_player: '1-271', user_id: '@1-271:' + HS, capabilities: { read: true, send: true, rooms_on: HS, speaking_as: '1-271' } },
       '0-1#1-272': { key: '0-1#1-272', phase: 'signed_out', since_ms: now - 5 * min, as_player: '1-272', capabilities: { read: false, send: false } } }, unread: { count: 9, mention: true }, seq: 7 },
     mcp_roster: { rows: [{ player_id: '1-194', role: 'primary', name: 'Marrow' }, { player_id: '1-271', role: 'raider', name: 'Vanta-017' }, { player_id: '1-272', role: 'productive', name: 'Vanta-044' }], read_at_ms: now },
-    matrix_rooms: a => clone({ guild_id: a.guildId, rooms: a.guildId === '0-1' ? Object.values(R) : [R.cluster], rally_room_id: R.guild.room_id }),
+    /* activity: when each room last heard anything, and when a person last spoke in it. */
+    matrix_rooms: a => clone({ guild_id: a.guildId, rooms: a.guildId === '0-1' ? Object.values(R) : [R.cluster], rally_room_id: R.guild.room_id,
+      activity: { [R.guild.room_id]: { last_ts: now - 2 * min, last_talk_ts: now - 2 * min }, [R.proofs.room_id]: { last_ts: now - 6 * min, last_talk_ts: now - 70 * 24 * 60 * min }, [R.sable.room_id]: { last_ts: now - 10 * min, last_talk_ts: now - 10 * min }, [R.ash.room_id]: { last_ts: now - 5 * min, last_talk_ts: now - 5 * min } } }),
     matrix_presence: { sharing: true, status: 'On station', known: true, presence: { '1-61': { state: 'online', currently_active: true }, '1-322': { state: 'unavailable', last_active_ago: 12 * min }, '1-1204': { state: 'offline' } } },
     matrix_timeline: a => clone({ room: Object.values(R).find(r => r.room_id === a.roomId) || null, messages: T[a.roomId] || [], seen: a.roomId === R.guild.room_id ? { event_id: '$g3', names: ['Ilex', 'Tern'] } : null }),
     matrix_backfill: a => ({ room_id: a.roomId, actor: a.expectedActor, messages: [msg('old1', TERN, 'From before.', 3 * 24 * 60)], more: false, next: null }),
@@ -102,8 +130,11 @@
     matrix_room_role_set: a => ({ ok: true, event_id: '$role', user_id: a.userId, room_id: a.roomId }),
     matrix_pinned: a => ({ room_id: a.roomId, messages: [T[R.guild.room_id][1]] }),
     matrix_search: a => ({ actor: a.expectedActor, query: a.query, next_batch: a.nextBatch ? null : 'page2', hits: [{ room_id: R.guild.room_id, room_name: 'Orbital Hydro', message: T[R.guild.room_id][1] }, { room_id: R.tern.room_id, room_name: 'Tern', message: T[R.tern.room_id][1] }] }),
-    matrix_people: a => ({ people: [{ player_id: '1-61', username: 'Tern', tag: 'OH', guild_id: '0-1', pfp_attrs: PFP }, { player_id: '1-322', username: 'Ilex', tag: 'OH', guild_id: '0-1', pfp_attrs: ILEX.pfp }, { player_id: '1-1204', username: 'Sable', tag: 'TW', guild_id: '0-7', pfp_attrs: null }, { player_id: '1-9914', username: 'Tern', tag: 'CW', guild_id: '0-9', pfp_attrs: null }]
-      .filter(p => !a.query || p.username.toLowerCase().includes(a.query.toLowerCase()) || p.player_id.includes(a.query)) }),
+    /* The directory as the app orders it: here now, guild-mates, everyone else, replicants last; 200 of `total`. */
+    matrix_people: a => { const all = [{ player_id: '1-61', username: 'Tern', tag: 'OH', guild_id: '0-1', pfp_attrs: PFP, replicant: false }, { player_id: '1-322', username: 'Ilex', tag: 'OH', guild_id: '0-1', pfp_attrs: ILEX.pfp, replicant: false }, { player_id: '1-1204', username: 'Sable', tag: 'TW', guild_id: '0-7', pfp_attrs: null, replicant: false }, { player_id: '1-9914', username: 'Tern', tag: 'CW', guild_id: '0-9', pfp_attrs: null, replicant: false },
+      { player_id: '1-13524', username: 'ABYSSAL-0257', tag: 'OH', guild_id: '0-1', pfp_attrs: null, replicant: true }]
+      .filter(p => !a.query || p.username.toLowerCase().includes(a.query.toLowerCase()) || p.player_id.includes(a.query));
+      return { people: all, total: a.query ? all.length : 15300, replicants: all.filter(p => p.replicant).length }; },
     matrix_status_sharing: a => ({ enabled: a.enabled, status: a.enabled ? 'On station' : null }),
     matrix_servers: { servers: [{ guild_id: '0-1', name: 'Orbital Hydro', tag: 'OH', server: HS, mine: true }, { guild_id: '0-7', name: 'SN Corp', tag: 'SN.C', server: 'matrix.sn.test', mine: false }] },
     matrix_browse: a => clone({ guild_id: a.guildId, server: a.server, next_batch: null, directory_available: true, rooms: [R.guild, R.cluster, room('recruits', 'Recruits', 'local', { joined: false, canonical_alias: '#recruits:' + HS, members: 940 })].filter(r => !a.query || r.name.toLowerCase().includes(a.query.toLowerCase())) }),
@@ -118,6 +149,12 @@
     sim_challenge_open: null,
     sim_address_open: null,
     matrix_agreement_open: a => ({ tx: 'ABC123', message: 'Agreement opened' }),
+    /* What a rent from a message reads and signs (the Energy area's own commands). */
+    terminal_energy: { player_id: '1-194', substation: { id: '4-1', connections: 5078 }, wallet_g: 5, block_secs: 5.3, headroom_mw: 25940811565, rentals: [], rented_mw: 0 },
+    terminal_substations: { ok: true, owner: '1-194', guild_id: '0-1', substations: [{ id: '4-15', owner: '1-194', closing: false, guild_owned: false, capacity_mw: 1000, connection_count: 0 }, { id: '4-16', owner: '1-194', closing: true, guild_owned: false, capacity_mw: 1000, connection_count: 0 }, { id: '4-9', owner: '0-1', closing: false, guild_owned: true, capacity_mw: 9000000, connection_count: 18 }] },
+    terminal_market: { at_ms: now, height: 2612000, providers: [REFS['10-88'], REFS['10-90'], REFS['10-91']] },
+    mcp_energy_rent: a => ({ ok: true, agreement_id: '11-7', allocation_id: '6-9', substation_id: a.substationId || '4-1', connected: true }),
+    mcp_armada_structs: a => ({ page: 0, page_size: 25, pages: 1, total: 2, rows: [{ id: '5-2071', owner: '1-194', owner_name: 'Marrow', type: 'Pursuit Fighter', ambit: 'air', state: 'online', planet: '2-223' }, { id: '5-2358', owner: '1-194', owner_name: 'Marrow', type: 'Frigate', ambit: 'space', state: 'online', planet: '2-223' }] }),
     matrix_media: a => ({ data_url: 'data:image/png;base64,iVBORw0KGgo=', mime: 'image/png' }),
     matrix_connect: { ok: true, steps: [] },
     matrix_disconnect: { ok: true },

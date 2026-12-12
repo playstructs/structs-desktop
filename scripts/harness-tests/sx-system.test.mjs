@@ -12,6 +12,7 @@ const active = w => w.document.querySelector('.sui-screen-nav-item.sui-mod-activ
 const set = v => ({ domain: v[0], payload: v[1] });
 const last = (w, cmd) => calls(w, cmd).at(-1)?.args;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const NOW = () => Date.now();
 
 // ── Status ────────────────────────────────────────────────────────────────
 let w = await boot({ ...opts, hash: '#settings' });
@@ -21,6 +22,18 @@ check('a degraded verdict is said once at the top', ws(w).querySelector('.sui-me
 check('every part is listed with its state and what it says', ws(w).querySelectorAll('tbody tr').length === 10 && /RELAY 2DEGRADEDSTALLED · READS ON RELAY 1\d\d:\d\d/.test(text(w)) && /9 OF 10 OK/.test(text(w)));
 check('status reads the queue, the guild and the agent', /WAITING2/.test(text(w)) && /REFUSED · LAST 31/.test(text(w)) && /GUILDORBITAL HYDRO/.test(text(w)) && /BUILD0\.1\.524UPDATE READY/.test(text(w)));
 check('status does not check the release server on its own', calls(w, 'check_for_update').length === 0);
+{
+  /* D-07 + X-03 + T-04: the verdict the backend sends for a node behind the chain (status.rs), drawn as it is. */
+  const h = JSON.parse(JSON.stringify(w.__FIX__.mcp_health)), v = h.verdict;
+  v.parts = v.parts.map(p => (p.key === 'relay1' ? { ...p, state: 'degraded', word: 'Degraded', words: ['behind', '45 blocks behind'], since_ms: NOW() - 60e3 } : p.key === 'relay2' ? { ...p, state: 'ok', word: 'OK', words: ['20 reads this minute'], since_ms: undefined } : p));
+  v.parts.splice(v.parts.findIndex(p => p.key === 'work') + 1, 0, { key: 'cluster', name: 'Cluster', group: 'work', state: 'ok', word: 'OK', words: ['in sync', '2 in the cluster'] });
+  Object.assign(v, { verdict: 'degraded', word: 'Degraded', words: 'relay 1', line: 'System degraded \u00b7 relay 1', ok: 10, of: 11, ok_of: '10 of 11 OK' });
+  h.chain = { live_head: 2612440, lcd_head: 2612395, lag: 45, lag_live_head: 2612440, state: 'behind', stalled: false, unanswered: false };
+  const lag = await boot({ ...opts, hash: '#settings/status', fix: { mcp_health: h } });
+  await settle(lag, 100);
+  check('D-07: a node behind the chain is never among the OK parts: the verdict names it', ws(lag).querySelector('.sui-message-inline-alert')?.textContent === 'SYSTEM DEGRADED · RELAY 1' && /10 OF 11 OK/.test(text(lag)) && /RELAY 1DEGRADEDBEHIND · 45 BLOCKS BEHIND/.test(text(lag)) && ws(lag).querySelector('.sx-says').textContent === 'RELAY 1DEGRADEDBEHIND · 45 BLOCKS BEHIND', text(lag));
+  check('T-04: the Cluster part says the Work room\'s words', /CLUSTEROKIN SYNC · 2 IN THE CLUSTER/.test(text(lag)) && !/PHERAL/i.test(text(lag)), text(lag));
+}
 {
   const rows = [...ws(w).querySelectorAll('tbody tr')], says = ws(w).querySelector('.sx-says'), over = (tr, type) => tr.dispatchEvent(new w.MouseEvent(type, { bubbles: type !== 'mouseenter' && type !== 'mouseleave' }));
   check('the build part is named BUILD', rows.at(-1).firstChild.textContent === 'BUILD' && !/COMMAND BUILD/.test(text(w)), rows.at(-1).textContent);
@@ -43,7 +56,7 @@ check('status does not check the release server on its own', calls(w, 'check_for
   check('a backend that still says Command build is read as BUILD', !/COMMAND BUILD/.test(text(old)) && [...ws(old).querySelectorAll('tbody tr')].at(-1).firstChild.textContent === 'BUILD');
   const r1 = ws(old).querySelectorAll('tbody tr')[1];
   r1.dispatchEvent(new old.MouseEvent('mouseenter'));
-  check('a long reading is whole under the table and the verdict is the backend’s own', ws(old).querySelector('.sx-says').textContent === 'RELAY 1OK323 BLOCKS BEHIND' && r1.querySelector('.el').style.maxWidth === '130px');
+  check('a long reading is whole under the table and the verdict is the backend’s own', ws(old).querySelector('.sx-says').textContent === 'RELAY 1OK323 BLOCKS BEHIND' && !!r1.querySelector('td .sx-whole') && !r1.querySelector('td .el'));
 }
 w = await boot({ ...opts, hash: '#settings/status', fix: { mcp_health: () => { throw new Error('Watchdog unavailable'); } } });
 await settle(w, 80);
@@ -106,29 +119,51 @@ await settle(w, 100);
 check('a failed update check shows the backend words', /GITHUB RELEASES API RETURNED 403/.test(text(w)));
 
 // ── Settings ──────────────────────────────────────────────────────────────
+const doorOf = (w, label) => ws(w).querySelector('[data-door="' + label + '"]');
 w = await boot({ ...opts, hash: '#settings/settings' });
 await settle(w, 150);
-check('settings reads sound, engine, alerts and the desktop switches', /MUSIC40/.test(text(w)) && /EFFECTS80/.test(text(w)) && /RUNS ONGPU/.test(text(w)) && /AT ONCE12/.test(text(w)) && box(w, 'PROTECT MY OWN').checked && !box(w, 'WEB BOARD').checked && box(w, 'AGENT ACCESS').checked);
+check('settings reads sound, engine, alerts and the desktop switches', /MUSIC40/.test(text(w)) && /EFFECTS80/.test(text(w)) && /RUNS ONGPU/.test(text(w)) && /AT ONCE12/.test(text(w)) && !box(w, 'WEB BOARD').checked && box(w, 'AGENT ACCESS').checked);
 check('an alert group that is partly on is shown as mixed', box(w, 'COMMS').indeterminate === true && box(w, 'RAIDS').checked && !box(w, 'POWER').checked);
-check('the strip over the game is off until the player turns it on', /STRIPOFF/.test(text(w)));
-box(w, 'PROTECT MY OWN').click(); await settle(w, 100);
-check('protect my own saves on change and is read again', same(last(w, 'mcp_protect_set'), { protect_own: false }) && !box(w, 'PROTECT MY OWN').checked && calls(w, 'mcp_protect').length >= 3);
+check('W-19: protect my own is a reading and the way to where it is set, not a second switch', doorOf(w, 'PROTECT MY OWN').textContent === 'PROTECT MY OWNON' && doorOf(w, 'PROTECT MY OWN').getAttribute('href') === '#armada/orders/doctrine' && ![...ws(w).querySelectorAll('label')].some(l => l.textContent === 'PROTECT MY OWN') && calls(w, 'mcp_protect_set').length === 0);
+{
+  const more = [...ws(w).querySelectorAll('.sx-sec')].find(x => x.firstChild.textContent === 'MORE'), rows = [...more.querySelectorAll('[data-door]')];
+  check('W-05: MORE is a list of the sub-screens, each a row with its state now', rows.map(r => r.textContent).join('|') === 'TELL ME ABOUT2 EVENTS|STRIPOFF · 0 READINGS|MENU BAR3 READINGS|WINDOWS2 LAYOUTS|PRICES2 ITEMS PRICED|SWITCHES3 OF 5 ON', rows.map(r => r.textContent).join('|'));
+  check('W-05: every row opens its screen: no dead link, no bare underlined words', rows.every(r => r.tagName === 'A' && /^#settings\/settings\/(routes|strip|menubar|windows|prices|automation)$/.test(r.getAttribute('href')) && r.classList.contains('bx') && !!r.querySelector('.icon-chevron-right')) && !more.querySelector('a:not(.bx)'));
+  for (const r of rows) { await go(w, r.getAttribute('href')); await settle(w, 80); check('W-05: ' + r.dataset.door + ' opens a screen with a way back', !!find(w, 'SETTINGS') || /STRIP OVER THE GAME/.test(text(w)), text(w).slice(0, 80)); }
+  await go(w, '#settings/settings'); await settle(w, 120);
+}
+{
+  /* A-07 + M-23: the text size is a radio group, reachable by a route the menu can name. */
+  const group = ws(w).querySelector('[role="radiogroup"][aria-label="Text size"]'), radios = [...group.querySelectorAll('input[type="radio"]')];
+  check('A-07: the text size is a real radio group with the chosen size checked', radios.length === w.Shell.textSizes.length && radios.filter(r => r.checked).length === 1 && group.querySelector('input:checked + .sui-radio-display + label').textContent === 'MEDIUM' && new Set(radios.map(r => r.name)).size === 1 && !group.querySelector('a'), group.textContent);
+  [...group.querySelectorAll('label')].find(l => l.textContent === 'LARGE').click(); await settle(w, 120);
+  const again = ws(w).querySelector('[role="radiogroup"][aria-label="Text size"]');
+  check('A-07: choosing a size applies it and the group says so', w.document.documentElement.dataset.text === 'large' && w.localStorage.getItem('structs.console.text') === 'large' && again.querySelector('input:checked + .sui-radio-display + label').textContent === 'LARGE' && again.dataset.textSize === 'large');
+  await go(w, '#settings/status'); await go(w, '#settings/settings/text/small'); await settle(w, 120);
+  check('M-23: #settings/settings/text/<size> applies that size and lands on Settings', w.document.documentElement.dataset.text === 'small' && w.location.hash === '#settings/settings' && !!ws(w).querySelector('[role="radiogroup"][aria-label="Text size"] input:checked'));
+  await go(w, '#settings/status'); await go(w, '#settings/settings/text/enormous'); await settle(w, 120);
+  check('M-23: a size the shell does not have changes nothing', w.document.documentElement.dataset.text === 'small' && w.location.hash === '#settings/settings');
+  w.Shell.textSizes.push('cinema');
+  await go(w, '#settings/status'); await go(w, '#settings/settings/text'); await settle(w, 120);
+  check('M-23: a size the shell adds is offered without a change here', [...ws(w).querySelectorAll('[role="radiogroup"] label')].map(l => l.textContent).join('|') === 'SMALL|MEDIUM|LARGE|PROJECTOR|CINEMA');
+  w.Shell.textSizes.pop(); w.Shell.textSize('medium');
+}
 box(w, 'COMMS').click(); await settle(w, 100);
 check('an alert group saves as a group', same(last(w, 'mcp_config_set'), set(['notify', { group: 'Comms', on: true }])) && box(w, 'COMMS').checked && !box(w, 'COMMS').indeterminate);
 box(w, 'DESKTOP ALERTS').click(); await settle(w, 100);
 check('the master alert switch saves alone', same(last(w, 'mcp_config_set'), set(['notify', { enabled: false }])));
-w.__FIX__.mcp_protect_set = () => { throw new Error('Doctrine store is busy'); };
-box(w, 'PROTECT MY OWN').click(); await settle(w, 100);
-check('a refused setting goes back and says why', !box(w, 'PROTECT MY OWN').checked && /DOCTRINE STORE IS BUSY/.test(text(w)));
+w.__FIX__.mcp_config_set = () => { throw new Error('Config store is busy'); };
+box(w, 'DESKTOP ALERTS').click(); await settle(w, 100);
+check('a refused setting goes back and says why', !box(w, 'DESKTOP ALERTS').checked && /CONFIG STORE IS BUSY/.test(text(w)));
 {
   /* The web board's own refusal of get_mcp_config (web_board.rs WEB_REFUSED), word for word. */
   const refusal = () => { throw new Error('Agent access is shown in the Structs desktop app: its settings hold the agent token.'); };
   let wb = await boot({ ...opts, hash: '#settings/settings', fix: { get_mcp_config: refusal } });
   await settle(wb, 100);
   const desk = [...ws(wb).querySelectorAll('.sx-sec')].find(x => x.firstChild.textContent === 'DESKTOP'), row = desk.querySelector('[data-elsewhere]');
-  check('in a browser, agent access is one quiet row that says where it lives', !!row && row.textContent === 'AGENT ACCESSIN THE DESKTOP APP' && row.lastChild.classList.contains('sui-text-hint'), desk.textContent);
+  check('in a browser, agent access is one quiet row that says where it lives', !!row && row.textContent === 'AGENT ACCESSIN THE DESKTOP APP' && row.lastChild.classList.contains('sui-text-hint') && !row.querySelector('a'), desk.textContent);
   check('that row is no error and has no retry', !desk.querySelector('.sui-message-inline-alert') && !find(wb, 'TRY AGAIN', desk) && !/HOLD THE AGENT|TOKEN/.test(desk.textContent), desk.textContent);
-  check('the other desktop switches are still there', !!box(wb, 'WEB BOARD', desk) && !!box(wb, 'PROTECT MY OWN', desk));
+  check('the other desktop switches are still there', !!box(wb, 'WEB BOARD', desk) && !!desk.querySelector('[data-door="PROTECT MY OWN"]'));
   await go(wb, '#settings/status/agents');
   check('the agent screen says the same, quietly', !!ws(wb).querySelector('[data-elsewhere]') && /AGENT ACCESSIN THE DESKTOP APP/.test(text(wb)) && !/HOLD THE AGENT/.test(text(wb)), text(wb).slice(0, 200));
   wb = await boot({ ...opts, hash: '#settings/settings', fix: { get_mcp_config: () => { throw new Error('Config store is locked'); } } });
@@ -143,14 +178,60 @@ check('a refused setting goes back and says why', !box(w, 'PROTECT MY OWN').chec
 }
 w = await boot({ ...opts, hash: '#settings/settings', fix: { mcp_config_bundle: () => { throw new Error('Config unavailable'); } } });
 await settle(w, 150);
-check('one failed section does not blank the others', /CONFIG UNAVAILABLE/.test(text(w)) && /MUSIC40/.test(text(w)) && !!box(w, 'PROTECT MY OWN'));
+check('one failed section does not blank the others', /CONFIG UNAVAILABLE/.test(text(w)) && /MUSIC40/.test(text(w)) && !!doorOf(w, 'PROTECT MY OWN'));
+check('W-05: a state that could not be read says so and its row still opens the screen', doorOf(w, 'SWITCHES').textContent === 'SWITCHESNOT READ' && doorOf(w, 'SWITCHES').getAttribute('href') === '#settings/settings/automation' && doorOf(w, 'PRICES').textContent === 'PRICES2 ITEMS PRICED');
+{
+  /* X-11: seen from a browser, what lives in the desktop window is one quiet row: no sentence, no retry, no dead link. */
+  const layouts = () => { throw new Error('Desktop layouts are available in the Structs desktop app.'); };
+  const wb = await boot({ ...opts, hash: '#settings/settings', fix: { console_layouts_read: layouts } });
+  await settle(wb, 150);
+  const row = doorOf(wb, 'WINDOWS');
+  check('X-11: on Settings, Windows says where it lives and is no link', row.textContent === 'WINDOWSIN THE DESKTOP APP' && !row.hasAttribute('href') && !row.querySelector('.icon-chevron-right'));
+  await go(wb, '#settings/settings/windows'); await settle(wb, 100);
+  check('X-11: the Windows screen is one quiet state row, no sentence and no TRY AGAIN', /WINDOW LAYOUTSIN THE DESKTOP APP/.test(text(wb)) && !find(wb, 'TRY AGAIN') && !ws(wb).querySelector('.sui-message-inline-alert') && !/ARE AVAILABLE/.test(text(wb)), text(wb));
+  wb.__TAURI_INTERNALS__ = {};
+  await go(wb, '#settings/status'); await go(wb, '#settings/settings/windows'); await settle(wb, 100);
+  check('X-11: in the native window the same words are a real error with its retry', /DESKTOP LAYOUTS ARE AVAILABLE/.test(text(wb)) && !!find(wb, 'TRY AGAIN'));
+}
+{
+  /* X-12: no read spins for ever. A read that never answers settles as a failure with a retry; one that the
+     desktop window keeps is a quiet row. */
+  const never = () => new Promise(() => {});
+  for (const [hash, cmd, waiting] of [['#settings/status/updates', 'check_for_update', 'CHECKING FOR AN UPDATE'], ['#settings/status/signing', 'mcp_tx_snapshot', 'READING THE QUEUE'], ['#settings/status', 'mcp_health', 'READING STATUS']]) {
+    let hang = true;
+    const base = (await boot({ ...opts, hash: '#settings/accounts' })).__FIX__[cmd];
+    const st = await boot({ ...opts, hash: '#settings/accounts', fix: { [cmd]: a => (hang ? never() : typeof base === 'function' ? base(a) : JSON.parse(JSON.stringify(base))) } });
+    st.__SX_PATIENCE__ = 0.01;
+    await go(st, hash);
+    const first = text(st);
+    await settle(st, 320);
+    check('X-12: ' + hash + ' that never answers stops reading and offers a retry', first.includes(waiting) && !text(st).includes(waiting) && /THE APP DID NOT ANSWER IN/.test(text(st)) && !!find(st, 'TRY AGAIN'), text(st));
+    hang = false;
+    click(st, 'TRY AGAIN'); await settle(st, 150);
+    check('X-12: …and the retry reads it', !/DID NOT ANSWER/.test(text(st)) && !text(st).includes(waiting), text(st).slice(0, 160));
+  }
+  const ag = await boot({ ...opts, hash: '#settings/accounts', fix: { mcp_agent_tasks: never, mcp_feed_lines: never, get_mcp_config: never, mcp_config_bundle: never } });
+  ag.__SX_PATIENCE__ = 0.01;
+  await go(ag, '#settings/status/agents'); await settle(ag, 320);
+  check('X-12: agent access with four reads that never answer is four failures with a retry each, not four spinners', !/READING (TASKS|ACTIVITY|ACCESS|WEB BOARD)/.test(text(ag)) && (text(ag).match(/DID NOT ANSWER/g) || []).length === 4 && [...ws(ag).querySelectorAll('a')].filter(a => a.textContent === 'TRY AGAIN').length === 4, text(ag));
+  const refused = await boot({ ...opts, hash: '#settings/status/updates', fix: { check_for_update: () => { throw new Error('Updates install in the Structs desktop app.'); } } });
+  await settle(refused, 100);
+  check('X-12: a read the desktop window keeps is a quiet row, not an error', /UPDATESIN THE DESKTOP APP/.test(text(refused)) && !find(refused, 'TRY AGAIN') && !ws(refused).querySelector('.sui-message-inline-alert'), text(refused));
+  const opt = await boot({ ...opts, hash: '#settings/accounts', fix: { updater_supported: never, mcp_work: never } });
+  opt.__SX_PATIENCE__ = 0.01;
+  await go(opt, '#settings/status/updates'); await settle(opt, 320);
+  check('X-12: the update screen does not wait on the reads it can do without', /INSTALLED0\.1\.524/.test(text(opt)) && /READY0\.1\.525/.test(text(opt)) && !/CHECKING/.test(text(opt)), text(opt));
+}
+w = await boot({ ...opts, hash: '#settings/settings' });
 for (const [old, tab] of [['interface', 'SETTINGS'], ['layouts', 'SETTINGS'], ['prices', 'SETTINGS'], ['desktop-alerts', 'SETTINGS'], ['automation', 'SETTINGS']]) { await go(w, '#settings/' + old); check('old route #settings/' + old + ' still lands', active(w) === tab); }
 
 // routes
 w = await boot({ ...opts, hash: '#settings/desktop-alerts' });
 await settle(w, 150);
-check('event routes list each event and where it is told', /RAID ON USALWAYSALWAYSONONALARM/.test(text(w)) && /POWER USED ≥ 90%ONALWAYS—OFFOFF/.test(text(w)), text(w));
-check('events that always get through are named', /ALWAYS GET THROUGHRAID ON USYES/.test(text(w)));
+check('event routes list each event and where it is told', /RAID ON USALWAYSALWAYSONONALARM/.test(text(w)) && /POWER USED ≥ 90%ONALWAYS—OFF—/.test(text(w)), text(w));
+check('events that always get through are named, on one line over the table', /2 EVENTSALWAYS GET THROUGH · RAID ON US/.test(text(w)), text(w));
+check('X-20: the table is the last thing on the screen: nothing under it for a small window to cut', ws(w).lastElementChild.lastElementChild.classList.contains('sx-scroll-x') && !/TELL ME ABOUT.*TELL ME ABOUT/.test(text(w)) && ws(w).querySelectorAll('.sx-sec').length === 0, text(w));
+check('a switch that is off is quiet, one that is on is solid: off is not drawn as a warning', !ws(w).querySelector('tbody .sui-mod-warning') && [...ws(w).querySelectorAll('tbody [role="switch"]')].every(a => a.getAttribute('aria-checked') === String(a.textContent === 'ON')));
 click(w, 'Power used ≥ 90% · os · off'); await settle(w, 120);
 check('a route saves the one edit with its before and after', same(last(w, 'mcp_notify_route_edit'), { row: 'power_used', edits: { os: { before: false, after: true } } }) && !!find(w, 'Power used ≥ 90% · os · on'));
 w.__FIX__.mcp_notify_route_edit = () => { throw new Error('Rule changed elsewhere'); };
@@ -176,16 +257,21 @@ check('a bundle that could not be saved says why', /DISK IS FULL/.test(text(w)))
 // prices
 w = await boot({ ...opts, hash: '#settings/prices' });
 await settle(w, 120);
-check('prices list every item and mark the missing ones', /ORE1CHAIN/.test(text(w)) && /STARFIGHTER—NOT VALUED/.test(text(w)) && /TANK12\.5SET BY YOU/.test(text(w)));
-ws(w).querySelectorAll('tbody tr')[0].click(); await settle(w);
-check('a price the game sets cannot be edited', /SET BY THE GAME/.test(text(w)) && !ws(w).querySelector('input'));
-ws(w).querySelectorAll('tbody tr')[1].click(); await settle(w);
+const pr = () => [...ws(w).querySelectorAll('tbody tr')].map(r => r.textContent);
+check('X-10: priced items are rows; the unpriced are one row that counts them', pr().join('|') === 'ORE1αCHAIN|TANK12.5αSET BY YOU|NO α PRICE3 ITEMSSHOW', pr().join('|'));
+check('X-10: the backend\'s sentence is printed nowhere', !/NO CHAIN PRICE|A BUILD COSTS|ONE REFINE TURNS|REFILLS/.test(text(w)), text(w));
+check('X-10: a price is opened at once: there is no empty CHOOSE AN ITEM', !/CHOOSE AN ITEM/.test(text(w)) && /OREPRICE1αFROMCHAINSET BYTHE GAME/.test(text(w)) && !ws(w).querySelector('input'), text(w));
+check('T-01: every price carries the Alpha mark, which keeps its case', [...ws(w).querySelectorAll('.sx-alpha')].length >= 3 && [...ws(w).querySelectorAll('.sx-a')].every(a => a.textContent === 'α'));
+ws(w).querySelector('tr[data-fold]').click(); await settle(w);
+check('X-10: the fold opens to the items with no price', pr().join('|') === 'ORE1αCHAIN|TANK12.5αSET BY YOU|NO α PRICE3 ITEMSHIDE|STARFIGHTER—SET ONE|ORE EXTRACTOR—SET ONE|CHARGE—' && ws(w).querySelector('tr[data-fold]').getAttribute('aria-expanded') === 'true', pr().join('|'));
+ws(w).querySelectorAll('tbody tr')[3].click(); await settle(w);
 const price = ws(w).querySelector('input[aria-label="Alpha for Starfighter"]');
+check('an item with no price says so as a state', /STARFIGHTERNOWNO PRICE/.test(text(w)));
 price.value = '-2'; click(w, 'SAVE'); await settle(w, 80);
 check('a negative price never reaches the backend', /ENTER ZERO ALPHA OR MORE/.test(text(w)) && calls(w, 'mcp_board_prices_set').length === 0);
 price.value = '125.5'; click(w, 'SAVE'); await settle(w, 150);
-check('a price saves for its item and is read again', same(last(w, 'mcp_board_prices_set'), { item: 'struct:3', alpha: 125.5 }) && /STARFIGHTER125\.5SET BY YOU/.test(text(w)));
-ws(w).querySelectorAll('tbody tr')[2].click(); await settle(w); click(w, 'CLEAR'); await settle(w, 150);
+check('a price saves for its item and is read again', same(last(w, 'mcp_board_prices_set'), { item: 'struct:3', alpha: 125.5 }) && /STARFIGHTER125\.5αSET BY YOU/.test(text(w)) && /NO α PRICE2 ITEMS/.test(text(w)), text(w));
+[...ws(w).querySelectorAll('tbody tr')].find(r => /^TANK/.test(r.textContent)).click(); await settle(w); click(w, 'CLEAR'); await settle(w, 150);
 check('clear sends no price, not zero', same(last(w, 'mcp_board_prices_set'), { item: 'struct:4', alpha: null }));
 
 // windows
@@ -201,12 +287,24 @@ check('removing a layout is a ticket', /REMOVE A LAYOUT/.test(float(w).textConte
 await sign(w, 'REMOVE');
 check('remove names the layout', last(w, 'console_layout_save').remove === true && !!last(w, 'console_layout_save').layout.name);
 
-// automation
+// automation: the switches no Order owns
 w = await boot({ ...opts, hash: '#settings/automation' });
-await settle(w, 120);
-check('automation lists each switch', box(w, 'AUTO REBUILD LOSSES').checked && !box(w, 'WATCHDOG REMEDIATE').checked);
-box(w, 'WATCHDOG REMEDIATE').click(); await settle(w, 150);
-check('a switch saves by name', same(last(w, 'mcp_config_set'), set(['policy', { name: 'watchdog_remediate', enabled: true }])) && box(w, 'WATCHDOG REMEDIATE').checked);
+await settle(w, 150);
+const sws = () => [...ws(w).querySelectorAll('[data-switch]')];
+check('W-19: the switches an Order owns are not here: they are that Order\'s', sws().map(r => r.dataset.switch).join() === 'agent_ui,auto_counterattack,power_alert,auto_refine,auto_retreat_if_cmd_below' && !ws(w).querySelector('input[type="checkbox"]'), sws().map(r => r.dataset.switch).join());
+check('W-19: each is named in plain words with its state and its setting', /AGENT PANELSONSWITCH OFF/.test(text(w)) && /COUNTERATTACKOFFSWITCH ON/.test(text(w)) && /POWER ALERTAT % 80ONSWITCH OFF/.test(text(w)) && /RETREAT A HURT COMMAND SHIPUNDER HP 4ON/.test(text(w)) && /SWITCHES · 3 OF 5 ON/.test(text(w)) && !/AUTO_|WATCHDOG|REBUILD LOSSES.*SWITCH/.test(text(w)), text(w));
+check('W-19: the Orders that own the other two are linked, with their state', doorOf(w, 'REBUILD LOSSES').getAttribute('href') === '#armada/orders/rebuild_losses' && doorOf(w, 'REBUILD LOSSES').textContent === 'REBUILD LOSSESRUNNING' && doorOf(w, 'DAMAGE CONTROL').getAttribute('href') === '#armada/orders/damage_control' && doorOf(w, 'PROTECT MY OWN').getAttribute('href') === '#armada/orders/doctrine' && doorOf(w, 'ALL ORDERS').getAttribute('href') === '#armada/orders');
+find(w, 'SWITCH ON', sws().find(r => r.dataset.switch === 'auto_counterattack')).click(); await settle(w);
+check('W-19: a switch is changed through a ticket that says what it becomes', /SWITCH ONSWITCHCOUNTERATTACKNOWOFFBECOMESON/.test(float(w).textContent) && calls(w, 'mcp_config_set').length === 0, float(w).textContent);
+await sign(w, 'SWITCH ON');
+check('W-19: the verb saves that switch by name', same(last(w, 'mcp_config_set'), set(['policy', { name: 'auto_counterattack', enabled: true }])));
+click(w, 'DONE', float(w)); await settle(w, 150);
+check('W-19: …and the switches are read again', /COUNTERATTACKONSWITCH OFF/.test(text(w)) && /SWITCHES · 4 OF 5 ON/.test(text(w)), text(w));
+find(w, 'SWITCH OFF', sws().find(r => r.dataset.switch === 'power_alert')).click(); await settle(w);
+check('W-19: the ticket carries the switch\'s setting', /POWER ALERT/.test(float(w).textContent) && /AT %80/.test(float(w).textContent) && /BECOMESOFF/.test(float(w).textContent), float(w).textContent);
+w.__FIX__.mcp_config_set = () => { throw new Error('Policy store is locked'); };
+await sign(w, 'SWITCH OFF');
+check('W-19: a refused switch stays on the ticket in the backend words', /POLICY STORE IS LOCKED/.test(float(w).textContent));
 
 // ── The strip over the game ───────────────────────────────────────────────
 w = await boot({ ...opts, hash: '#settings/settings/strip' });
@@ -255,7 +353,7 @@ check('starting over clears the strip and turns it off', same(w.HudStrip.read(),
 // ── The menu-bar menu ─────────────────────────────────────────────────────
 w = await boot({ ...opts, hash: '#settings/settings' });
 await settle(w, 150);
-check('settings links the menu-bar builder beside the strip', find(w, 'BUILD THE MENU BAR')?.getAttribute('href') === '#settings/settings/menubar' && !!find(w, 'BUILD THE STRIP'));
+check('settings links the menu-bar builder beside the strip', doorOf(w, 'MENU BAR')?.getAttribute('href') === '#settings/settings/menubar' && doorOf(w, 'STRIP')?.getAttribute('href') === '#settings/settings/strip');
 w = await boot({ ...opts, hash: '#settings/settings/menubar' });
 await settle(w, 80);
 const trayRows = () => [...ws(w).querySelectorAll('[data-reading]')].map(n => n.dataset.reading);
@@ -308,14 +406,24 @@ check('the menu-bar builder writes no markup from strings', !/innerHTML|insertAd
 // ── Sound ─────────────────────────────────────────────────────────────────
 w = await boot({ ...opts, hash: '#settings/sound' });
 await settle(w, 120);
-check('sound lists the cues that have a file, with volume and state', ws(w).querySelectorAll('tbody tr').length === 3 && /KLAXON\.WAV/.test(text(w)) && /CLICK\.WAV.*OFF/.test(text(w)) && /LOST\.MP3/.test(text(w)) && /3 OF \d+ SOUNDS/.test(text(w)));
+const chipOn = () => ws(w).querySelector('.sx-chip[aria-pressed="true"]').textContent;
+check('L-08: sound opens on every sound, with the filter on screen saying how many each keeps', /^ALL · \d+$/.test(chipOn()) && Number(chipOn().slice(6)) > 100 && !!find(w, 'WITH A FILE OR A SETTING · 3') && ws(w).querySelectorAll('tbody tr').length === 10 && new RegExp('1–10 OF ' + chipOn().slice(6)).test(text(w)) && /PAGE 1 OF \d+/.test(text(w)), text(w).slice(0, 200));
+click(w, 'WITH A FILE OR A SETTING · 3'); await settle(w);
+check('sound lists the cues that have a file, with volume and state', chipOn() === 'WITH A FILE OR A SETTING · 3' && ws(w).querySelectorAll('tbody tr').length === 3 && /KLAXON\.WAV/.test(text(w)) && /CLICK\.WAV.*OFF/.test(text(w)) && /LOST\.MP3/.test(text(w)) && /1–3 OF 3/.test(text(w)));
 check('the mix is read', /MASTER100/.test(text(w)) && /MUSIC40/.test(text(w)) && /EFFECTS80/.test(text(w)) && !box(w, 'MUTE').checked);
 click(w, 'MUSIC up'); await settle(w, 120);
 check('a volume saves as a fraction and is read again', same(last(w, 'sound_config_set'), { patch: { music_volume: 0.5 } }) && /MUSIC50/.test(text(w)));
 box(w, 'MUTE').click(); await settle(w, 120);
 check('mute saves on change', same(last(w, 'sound_config_set'), { patch: { muted: true } }) && box(w, 'MUTE').checked);
-click(w, 'ALL SOUNDS'); await settle(w);
+click(w, [...ws(w).querySelectorAll('.sx-chip')].find(c => /^ALL · /.test(c.textContent)).textContent); await settle(w);
 check('all sounds shows the whole catalogue in pages', /PAGE 1 OF \d+/.test(text(w)) && ws(w).querySelectorAll('tbody tr').length === 10);
+{
+  const long = await boot({ ...opts, hash: '#settings/sound', fix: { sound_config_get: { version: 1, master_volume: 1, music_volume: 0.7, sfx_volume: 1, muted: false, trace: false, mounts: { 'music.ambient': { files: [] }, 'ui.stage.arm.attack_primary_weapon': { files: [{ mtime_ms: 1, name: 'structs - planet vulnerable - 20260623.mp3', ok: true, size: 66256 }] } } } } });
+  await settle(long, 120);
+  click(long, 'WITH A FILE OR A SETTING · 2'); await settle(long);
+  const name = [...ws(long).querySelectorAll('tbody .sui-text-label')].find(x => /PLANET VULNERABLE/.test(x.textContent));
+  check('L-08: a file name is read whole: it wraps, it is not cut to its first word', name.textContent === 'STRUCTS - PLANET VULNERABLE - 20260623.MP3' && name.style.whiteSpace === 'normal' && !name.classList.contains('el') && !name.style.maxWidth);
+}
 ws(w).querySelectorAll('tbody tr')[0].click(); await settle(w, 120);
 check('a cue opens on its own route', /^#settings\/sound\/cue\//.test(w.location.hash) && active(w) === 'SOUND');
 await go(w, '#settings/sound/cue/ui.press'); await settle(w, 80);
@@ -330,7 +438,8 @@ await sign(w, 'RESET');
 check('reset names the cue', same(last(w, 'sound_mount_delete'), { id: 'ui.press' }));
 w = await boot({ ...opts, hash: '#settings/sound', fix: { sound_config_get: { version: 1, master_volume: 1, music_volume: 1, sfx_volume: 1, muted: false, mounts: {} } } });
 await settle(w, 100);
-check('with no sounds set the list says so', /NO SOUNDS SET YET/.test(text(w)));
+click(w, 'WITH A FILE OR A SETTING · 0'); await settle(w);
+check('with no sounds set the list says so', /NO SOUND HAS A FILE YET/.test(text(w)));
 
 // ── Accounts ──────────────────────────────────────────────────────────────
 w = await boot({ ...opts, hash: '#settings/accounts' });

@@ -24,7 +24,9 @@
   const quiet = p => Promise.resolve().then(p).catch(() => null);
   const times = n => K.num(n) + (n === 1 ? ' TIME' : ' TIMES');
   const el = (text, t) => { const l = K.L(K.up(text), t); l.classList.add('el'); return l; };
-  const alpha = ualpha => { const n = num(ualpha); return n == null ? '—' : K.num(n / 1e6); };
+  const alpha = ualpha => { const n = num(ualpha); return n == null ? K.L('—') : K.alpha(n / 1e6); };
+  /* Where Send lives: the Assets area once it is there, the old Vault tab until then. Either way it carries who to. */
+  const sendTo = id => ((Shell.has && Shell.has('assets')) || (Shell.areas && Shell.areas().includes('assets')) ? '#assets/send/to/' : '#energy/vault/to/') + encodeURIComponent(id);
 
   /* A portrait from pfp attributes (StructsPfp draws the layers); the member glyph without them. */
   function face(attrs, size) {
@@ -41,10 +43,14 @@
   }
   /* One object as a row: its mark, a name, one line under it, one act. */
   function ref(icon, name, sub, verb, act, subTone, onFail) {
-    const text = K.col(el(name), sub ? el(sub, subTone || 'hint') : null);
+    /* The line under the name is read whole: it wraps, it is never cut. */
+    const under = sub ? K.L(K.up(sub), subTone || 'hint') : null;
+    if (under) { under.style.whiteSpace = 'normal'; under.style.overflowWrap = 'anywhere'; }
+    const text = K.col(el(name), under);
     text.style.flex = '1'; text.style.minWidth = '0'; text.style.gap = '0';
     const r = K.bxrow(icon && icon.nodeType ? icon : K.ibox(icon, 'accent-secondary'), text, verb ? K.link(verb, () => Promise.resolve().then(act).catch(e => { if (onFail) onFail(e); })) : null);
-    r.classList.add('sx-quiet');
+    r.classList.add('sx-quiet'); r.style.height = 'auto'; r.style.padding = '2px var(--spacing-sm)';
+    if (verb && r.lastChild.setAttribute) r.lastChild.setAttribute('aria-label', K.up(verb) + ' ' + name);
     return r;
   }
   /* The act list at the foot. items: [label, act(row), tone]; a null item is skipped. */
@@ -73,8 +79,11 @@
   /* The shell owns both doors: the Map room and the conversation beside the room. */
   const toMap = async id => Shell.map(id);
   const message = (id, owner) => Shell.talk(id, owner);
+  /* Other people's names give way to their ids while names are hidden (Messages ▸ Identity ▸ HIDE NAMES). */
+  const hidden = () => !!(Shell.hideNames && Shell.hideNames());
   const ownerRow = (label, id, name) => {
     if (!id) return K.kv(label, '—');
+    if (hidden()) name = '';
     const a = K.link(K.up((name ? name + ' ' : '') + id), () => Dossier.open(id));
     return K.kv(label, a);
   };
@@ -86,25 +95,26 @@
     if (open) open.close();
     const mine = ++seq;
     const handle = Shell.float({
-      x: -4, y: 30, w: 300, h: 470,
+      /* Under the window's own icons (needs-you, messages, close), never over them. */
+      x: -4, y: 40, w: 300, h: 470, label: 'Dossier ' + id,
       onClose: () => { if (open === handle) open = null; },
       render(fit, close) {
-        fit.setAttribute('role', 'complementary');
-        fit.setAttribute('aria-label', 'Dossier ' + id);
         const alive = () => mine === seq && fit.isConnected;
         const x = K.el('a'); x.href = '#'; x.setAttribute('role', 'button'); x.setAttribute('aria-label', 'Close the dossier');
         x.append(K.ic('close', 'sm', 'accent-secondary'));
         x.addEventListener('click', e => { e.preventDefault(); close(); });
-        const mark = K.el('span'), title = K.col(el(kind ? kind + ' ' + id : id), el(kind ? '' : 'UNKNOWN', 'hint'));
+        const mark = K.el('span'), title = K.col(K.heading(el(kind ? kind + ' ' + id : id), 2), el(kind ? '' : 'UNKNOWN', 'hint'));
         title.style.flex = '1'; title.style.minWidth = '0'; title.style.gap = '0';
         mark.append(kind === 'player' ? K.pp(null, 36) : K.ibox(ICON[kind] || 'unknown', 'accent-secondary', 36));
         const head = K.row(mark, title, x); head.style.minHeight = '40px';
         const badges = K.row(); badges.style.minHeight = '16px'; badges.hidden = true;
         const body = K.stack(), status = K.col(), acts = K.col();
-        fit.append(head, badges, body, status, K.sp(), acts);
+        /* The acts follow what is read: no gap is left between them. */
+        fit.append(head, badges, body, status, acts);
+        x.focus();
         const ui = {
           id, kind, alive, close, body, status,
-          name(text, sub) { title.replaceChildren(el(text), el(sub || '', 'hint')); },
+          name(text, sub) { const under = K.L(K.up(sub || ''), 'hint'); under.style.whiteSpace = 'normal'; title.replaceChildren(K.heading(el(text), 2), under); },
           mark(node) { mark.replaceChildren(node); },
           badges(list) { badges.replaceChildren(...list.filter(Boolean)); badges.hidden = !badges.childNodes.length; },
           acts(items) { acts.replaceChildren(menu(items, status)); },
@@ -140,9 +150,12 @@
     const guildName = said(profile.guild && profile.guild.name) || guildId;
     const planetId = isId(p.planetId, '2') ? p.planetId : '', fleetId = isId(p.fleetId, '9') ? p.fleetId : '';
     const self = !!me && me.player_id === id;
-    const [cards, presence] = await Promise.all([
+    const stationId = isId(p.substationId, '4') ? p.substationId : '';
+    const [cards, presence, station] = await Promise.all([
       planetId || fleetId ? quiet(() => S.objectSummaries([planetId, fleetId].filter(Boolean))) : null,
       me && me.guild_id && !self ? quiet(() => S.commsPresence(me.guild_id)) : null,
+      /* The share a player draws on is its SUBSTATION's reading (connectionCapacity); a player's own row never carries it. */
+      stationId ? quiet(() => S.objectRecords([stationId])) : null,
     ]);
     if (!ui.alive()) return;
     const card = oid => ((cards && cards.refs) || []).find(c => c && c.id === oid) || null;
@@ -153,10 +166,17 @@
     const rank = num(p.guildRank);
 
     ui.mark(face(p.pfpClientRenderAttributes, 36));
+    if (hidden() && !self) p.name = '';
     ui.name((said(p.name) || 'PLAYER') + ' ' + id, [guildName, rank != null && guildId ? 'RANK ' + rank : ''].filter(Boolean).join(' · ') || 'NO GUILD');
     const here = presence && presence.presence && presence.presence[id];
-    const load = num(grid.load), sload = num(grid.structsLoad), cap = num(grid.capacity), ccap = num(grid.connectionCapacity);
-    const dark = load != null && cap != null && (load + (sload || 0)) > (cap + (ccap || 0));
+    /* The chain's online rule: own capacity + the connected substation's share − load − structs' load ≥ 0.
+       With a substation that could not be read the answer is not known: it is said so, never guessed. */
+    const load = num(grid.load) || 0, sload = num(grid.structsLoad) || 0, cap = num(grid.capacity) || 0;
+    const srec = station && Array.isArray(station.records) ? station.records.find(r => r && r.id === stationId) : null;
+    const share = srec && srec.record && !srec.error ? num((srec.record.gridAttributes || {}).connectionCapacity) : null;
+    const gridRead = Object.keys(grid).length > 0;
+    const headroom = !gridRead ? null : stationId ? (share == null ? null : cap + share - load - sload) : cap - load - sload;
+    const power = headroom == null ? (gridRead && load + sload === 0 ? null : 'unread') : headroom >= 0 ? 'on' : 'short';
     ui.badges([
       self ? K.B('YOU', 'solid') : null,
       !self && detail && detail.index != null ? K.B('YOUR REPLICANT', 'solid') : null,
@@ -165,7 +185,7 @@
       grudge && !grudge.expired ? K.B(grudge.muted ? 'RIVAL · MUTED' : 'RIVAL', 'warning') : null,
       isProtected ? K.B('NEVER RAIDED') : null,
       here && here.state === 'online' ? K.B('HERE NOW') : null,
-      dark ? K.B('OFFLINE', 'warning') : null,
+      power === 'on' ? K.B('POWERED') : power === 'short' ? K.B('SHORT OF POWER', 'warning') : power === 'unread' ? K.B('NOT READ') : null,
     ]);
 
     const parts = [];
@@ -190,7 +210,7 @@
     }
     const held = K.grid(3,
       K.col(K.L('ORE', 'hint'), K.L(num(grid.ore) == null ? '—' : K.num(grid.ore))),
-      K.col(K.L('ALPHA', 'hint'), K.L(alpha(profile.entity.playerInventory && profile.entity.playerInventory.rocks && profile.entity.playerInventory.rocks.amount))),
+      K.col(K.L('ALPHA', 'hint'), alpha(profile.entity.playerInventory && profile.entity.playerInventory.rocks && profile.entity.playerInventory.rocks.amount)),
       K.col(K.L('STRUCTS', 'hint'), K.L(detail && num(detail.struct_count) != null ? K.num(detail.struct_count) : '—')));
     const s = K.sec('OWNS', ...owns, owns.length ? null : K.empty('NO PLANET OR FLEET'), held);
     parts.push(s);
@@ -213,7 +233,7 @@
     ] : [
       ['MESSAGE', () => message(id)],
       ['CHALLENGE TO A BATTLE', () => S.challengePlayer(id)],
-      ['SEND', () => Shell.go('#energy/vault')],
+      ['SEND', () => Shell.go(sendTo(id))],
       guildId ? ['GUILD ' + K.up(guildName), () => Dossier.open(guildId)] : null,
       !lists ? null : grudge
         ? ['TAKE OFF THE WAR PLAN', async () => signed(await Shell.ticket({ title: 'TAKE OFF THE WAR PLAN', rows: [['PLAYER', (said(p.name) || '') + ' ' + id], ['HIT YOU', times(grudge.attacks || 0)]], verb: 'REMOVE', tone: 'destructive', sign: () => S.changeRival(grudge, 'remove', current).then(() => ({ message: 'REMOVED' })) }))]
@@ -237,6 +257,7 @@
     const s = state && state.snapshot;
     if (!s) throw Error((state && state.reason) || 'Planet reading unavailable.');
     const owner = isId(s.owner, '1') ? s.owner : '';
+    if (hidden()) { s.owner_name = ''; s.raider_name = ''; }
     ui.name('PLANET ' + id, owner ? (said(s.owner_name) || 'OWNER') + ' ' + owner : 'UNCLAIMED');
     const raid = said(s.raid_status), live = ['initiated', 'ongoing', 'shieldsVulnerable'].includes(raid);
     ui.badges([
@@ -244,14 +265,16 @@
       s.owner_defenses_secure === false ? K.B('OPEN', 'warning') : s.owner_defenses_secure === true ? K.B('SECURE') : null,
       s.owner_overloaded ? K.B('OWNER OFFLINE', 'warning') : null,
     ]);
-    const structs = Array.isArray(s.structs) ? s.structs.filter(x => x && !x.destroyed) : null;
+    /* The planet's own structs fill its slots; a fleet standing here is counted apart. */
+    const standing = Array.isArray(s.structs) ? s.structs.filter(x => x && !x.destroyed) : null;
+    const structs = standing ? standing.filter(x => x.category !== 'fleet') : null, visiting = standing ? standing.filter(x => x.category === 'fleet') : [];
     const slots = s.slots ? ['space', 'air', 'land', 'water'].reduce((n, a) => n + (num(s.slots[a]) || 0), 0) : null;
     const parts = [K.sec('PLANET',
       ownerRow('OWNER', owner, said(s.owner_name)),
       K.kv('SHIELD', num(s.planetary_shield) == null ? '—' : K.num(s.planetary_shield)),
       K.kv('ORE', num(s.stored_ore) == null ? '—' : K.num(s.stored_ore)),
       K.kv('STRUCTS', structs ? K.num(structs.length) + (slots ? ' OF ' + K.num(slots) : '') : '—'),
-      K.kv('FLEETS HERE', Array.isArray(s.fleets) ? K.num(s.fleets.length) : '—'))];
+      K.kv('FLEETS HERE', Array.isArray(s.fleets) ? K.num(s.fleets.length) + (visiting.length ? ' · ' + K.num(visiting.length) + ' STRUCTS' : '') : '—'))];
     if (raid) {
       parts.push(K.sec('RAID',
         K.kv('STATE', K.up(raid.replace(/([a-z])([A-Z])/g, '$1 $2')), live ? 'destructive' : null),
@@ -259,7 +282,26 @@
         isId(s.raiding_fleet, '9') ? K.kv('FLEET', K.link(s.raiding_fleet, () => Dossier.open(s.raiding_fleet))) : null));
     }
     if (said(s.warning)) parts.push(K.alert(K.up(s.warning).slice(0, 80), 'warning'));
+    /* Raids on this planet, newest first, from its own activity. A read that fails leaves the section out. */
+    const history = K.col();
+    parts.push(history);
     ui.body.replaceChildren(...parts);
+    quiet(() => S.raidLog(id)).then(log => {
+      if (!ui.alive() || !log || !Array.isArray(log.rows)) return;
+      /* Only raids that ended: a raid's opening and its "under way" rows are the same raid as its end. */
+      const people = log.players || {}, ends = log.rows.filter(r => r && r.category === 'raid_status' && /^raid (raidSuccessful|attackerDefeated|attackerRetreated|demilitarized)\b/.test(String(r.detail || '')));
+      if (!ends.length) return;
+      const lines = ends.slice(0, 4).map(r => {
+        const status = (/^raid (\w+)/.exec(String(r.detail || '')) || [])[1] || '', end = K.raidEnd(status), ore = (/seized ([\d.,]+) ore/.exec(String(r.detail || '')) || [])[1];
+        const by = isId(r.actor, '1') ? (!hidden() && said(people[r.actor] && people[r.actor].name)) || r.actor : '';
+        const what = K.L(end.result + (ore ? ' · ' + ore + ' ORE' : ''), end.won === 'raider' ? 'destructive' : null); what.style.whiteSpace = 'normal';
+        const line = K.tight(K.L(K.up(String(r.date || '').slice(5) || '—'), 'hint'), what, K.sp(),
+          by ? K.link(K.up(by), () => Dossier.open(r.actor)) : null);
+        line.firstChild.style.flex = 'none';
+        return line;
+      });
+      history.replaceChildren(K.sec('RAIDS HERE · ' + ends.length + (log.partial ? '+' : ''), ...lines, K.tight(K.link('AFTER ACTION', () => Shell.go('#lab/history/raid/' + encodeURIComponent(id))))));
+    });
     ui.acts([
       ['MAP', () => toMap(id)],
       owner ? ['OWNER', () => Dossier.open(owner)] : null,
@@ -291,7 +333,7 @@
     const parts = [K.sec('GUILD',
       K.kv('MEMBERS', over && num(over.member_count) != null ? K.num(over.member_count) : said(stats.members_text) || '—'),
       K.kv('PLANETS', said(stats.planets_text) || '—'),
-      K.kv('ALPHA', said(stats.alpha_text) || '—'),
+      K.kv('ALPHA', said(stats.alpha_text) ? K.alphaText(stats.alpha_text) : '—'),
       said(stats.capacity_text) ? K.kv('POWER', K.up(stats.capacity_text)) : null,
       ownerRow('OWNER', isId(owner, '1') ? owner : '', said(card && card.owner && card.owner.name)),
       over && Array.isArray(over.officers) ? K.kv('OFFICERS', K.num(over.officers.length)) : null)];
@@ -367,7 +409,7 @@
       const planetId = isId(c.planet_id, '2') ? c.planet_id : '', fleetId = isId(c.planet_id, '9') ? c.planet_id : '';
       badges.push(c.destroyed ? K.B('DESTROYED', 'destructive') : c.online ? K.B('ONLINE') : c.built ? K.B('OFFLINE', 'warning') : K.B('BUILDING', 'warning'));
       if (said(c.work_task)) badges.push(K.B(K.up(c.work_task), 'solid'));
-      rows.push(K.kv('TYPE', K.up(c.type_name || '—')), K.kv('AMBIT', K.up(c.ambit || '—')), K.kv('HEALTH', num(c.health) == null ? '—' : K.num(c.health)));
+      rows.push(K.kv('TYPE', K.structName(c.type_name)), K.kv('AMBIT', K.up(c.ambit || '—')), K.kv('HEALTH', num(c.health) == null ? '—' : K.num(c.health)));
       if (said(c.work_text)) rows.push(K.kv('WORK', K.up(c.work_text)));
       if (planetId || fleetId) { rows.push(K.kv('AT', K.link(planetId || fleetId, () => Dossier.open(planetId || fleetId)))); acts.push(['MAP', () => toMap(planetId || fleetId)]); }
     } else if (kind === 'fleet') {
@@ -392,7 +434,7 @@
       for (const r of Array.isArray(c.rows) ? c.rows.slice(0, 6) : []) if (r && said(r.label)) rows.push(K.kv(K.up(r.label), K.up(r.value)));
     }
     if (ownerId) { rows.unshift(ownerRow('OWNER', ownerId, said(o && o.name))); acts.push(['OWNER', () => Dossier.open(ownerId)]); }
-    if (o && said(o.pfp_attrs)) ui.mark(face(o.pfp_attrs, 36));
+    if (o && said(o.pfp_attrs) && !hidden()) ui.mark(face(o.pfp_attrs, 36));
     ui.badges(badges);
     ui.body.replaceChildren(K.sec(K.up(kind), ...rows, rows.length ? null : K.empty('NO READINGS')));
     ui.acts(acts);

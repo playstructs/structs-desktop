@@ -440,8 +440,9 @@
       if(!Array.isArray(roster?.rows))throw Error('Owned roster unavailable.');
       const primary=roster.rows.find(row=>row.role==='primary')?.player_id;
       const row=roster.rows.find(row=>row.player_id===player);
-      return !!primary && player!==primary && Number.isInteger(row?.index) && row.index>0 &&
-        ['bait','productive','raider'].includes(row.role) && !row.err && !row.planet_id;
+      if(!primary || !row || row.err || row.planet_id)return false;
+      /* Your own player explores through its own signer; a replicant through its held key. */
+      return player===primary || (Number.isInteger(row.index) && row.index>0 && ['bait','productive','raider'].includes(row.role));
     },
     explorePlayer:player=>read('terminal_player_explore',{player}),
     fleetPosition:player=>{if(!/^1-\d{1,9}$/.test(player))return Promise.reject(Error('An exact player ID is required.'));return read('terminal_fleet_where',{player});},
@@ -864,7 +865,7 @@
         if((fresh.selling?.provider_id||null)!==plan.provider||(fresh.selling?.substation_id||null)!==plan.substation||(fresh.selling?.offered_mw??null)!==plan.offered)throw Error('Selling setup changed. Review again.');
         if(!current())throw Error('Selling review closed.');
       }catch(error){error.beforeSubmission=true;throw error;}
-      const result=await read('mcp_energy_sell',{powerMw:plan.powerMw,rate:plan.rate,maxDays:plan.maxDays});
+      const result=await read('mcp_energy_sell',{powerMw:plan.powerMw,rate:plan.rate,maxDays:plan.maxDays,...(plan.access?{access:plan.access}:{})});
       if(result?.ok!==true)throw Error('Native selling acknowledgement unavailable.');return result;
     },
     contributionEstimate:(substationId,changeMw,targetShareMw)=>read('terminal_contribution_estimate',{substationId,changeMw,targetShareMw}),
@@ -909,6 +910,23 @@
       if(result?.state==='refused')throw Object.assign(Error(result.reason),{refused:true});
       return result;
     },
+    /* Close a rented agreement, or change the power it carries (value = the new capacity in mW), on reviewed terms. */
+    async changeAgreement(reviewed,action,value,current){
+      try{
+        const account=await this.accountContext();
+        if(account?.player_id!==reviewed.owner||!current())throw Error('Account or agreement view changed.');
+        if(!['close','capacity'].includes(action)||(action==='capacity'&&!/^[1-9]\d{0,18}$/.test(String(value))))throw Error('Invalid agreement change.');
+      }catch(error){throw Object.assign(Error(String(error.message||error)),{beforeSigning:true});}
+      const result=await read('terminal_change_agreement',{reviewed,action,...(action==='capacity'?{value:String(value)}:{})});
+      if(result?.state==='refused')throw Object.assign(Error(result.reason),{refused:true});
+      return result;
+    },
+    /* How many structs the held players own (the armada's struct list, one row asked for). */
+    armadaStructCount:()=>read('mcp_armada_structs',{page:1,page_size:1}),
+    /* Every allocation the player controls, and every substation on the chain (capacity, load, connections, cap). */
+    allocations:()=>read('mcp_allocations'),
+    /* One page (100 rows, newest first) of a held player's durable record of coins in and out. */
+    inventoryHistory:(player,page)=>read('mcp_inventory_history',{...(player?{player}:{}),page:page||1}),
     rentalHistory:player=>read('terminal_rental_history',{player}),
     energyAgreements: (player,refresh=false) => read('terminal_agreements',{player,refresh}),
     async connectEnergyAllocation(plan,current){
@@ -925,14 +943,14 @@
     async rentEnergy(plan,current=()=>true){
       try{
         const energy=await this.energy();
-        if(energy?.player_id!==plan.player || energy.substation?.id!==plan.substation)throw Error('Account or destination changed. Reopen the rental review.');
+        if(energy?.player_id!==plan.player || (energy.substation?.id!==plan.substation && !(plan.landing&&plan.landing===plan.substation&&/^4-\d{1,9}$/.test(plan.landing))))throw Error('Account or destination changed. Reopen the rental review.');
         const market=await this.energyMarket(),offer=market?.providers?.find(p=>p.id===plan.provider);
         if(!offer || offer.policy!=='openMarket' || ['rate_amount','rate_denom','capacity_min','capacity_max','duration_min','duration_max'].some(k=>offer.provider?.[k]!==plan.terms[k]))throw Error('Published terms changed. Review the current offer.');
         if(!current())throw Error('Rental review closed.');
       }catch(error){
         const refusal=new Error(String(error.message||error));refusal.beforeSubmission=true;throw refusal;
       }
-      return read('mcp_energy_rent',{providerId:plan.provider,capacity:plan.capacity,duration:plan.duration});
+      return read('mcp_energy_rent',{providerId:plan.provider,capacity:plan.capacity,duration:plan.duration,...(plan.landing?{substationId:plan.landing}:{})});
     },
     playerSearch: query => read('mcp_player_search',{query}),
     async saveTargetRule({kind,id,expected,next},current){
@@ -1187,7 +1205,7 @@
       return read('matrix_rally_post',{guild_id:plan.guildId,planet:plan.planet,member:plan.member,attacker:plan.attacker||null,fleet:plan.fleet||null,home:plan.home||null,asks:plan.asks,direct:plan.direct,words:plan.note});
     },
     rallyTally: (eventId, scope) => read('mcp_rally_tally',{eventId,...scope}),
-    guildOverview: (guildId=null) => {if(guildId!==null&&!/^0-\d{1,9}$/.test(guildId))return Promise.reject(Error('An exact guild ID is required.'));return read('terminal_guild_admin_overview',guildId?{guildId}:{});},
+    guildOverview: (guildId=null,signer=null) => {if(guildId!==null&&!/^0-\d{1,9}$/.test(guildId))return Promise.reject(Error('An exact guild ID is required.'));return read('terminal_guild_admin_overview',{...(guildId?{guildId}:{}),...(signer?{signer}:{})});},
     guildMembers: guildId => read('terminal_guild_members',{guildId}),
     guildRankQuote: (guildId,targetRank) => read('terminal_rank_quote',{guildId,targetRank}),
     async guildRankPurchase(plan,current=()=>true){
@@ -1203,7 +1221,20 @@
     guildInbox: () => read('terminal_guild_inbox'),
     guildEntry: guildId => read('terminal_guild_door',{guildId}),
     guildMembership: guildId => read('terminal_guild_membership',{guildId}),
-    guildPreview: (guildId,action,args) => read('terminal_guild_admin_preview',{guildId,action,args}),
+    guildPreview: (guildId,action,args,signer=null) => read('terminal_guild_admin_preview',{guildId,action,args,...(signer?{signer}:{})}),
+    /* The guild bank: what an amount pays right now (gross, fee, net), and buying a guild's token with Alpha or another guild's token. */
+    guildBankQuote: (guildId,act,amount,fromGuildId=null) => read('terminal_guild_bank_quote',{guildId,act,amount,...(fromGuildId?{fromGuildId}:{})}),
+    async convertTokens(plan,current=()=>true){
+      try{if(!/^0-\d{1,9}$/.test(plan.guildId)||(plan.fromDenom!=null&&!/^uguild\.0-\d{1,9}$/.test(plan.fromDenom))||![plan.amount,plan.minimum].every(n=>Number.isSafeInteger(n)&&n>0))throw Error('Enter valid amounts.');
+       const account=await this.accountContext();if(!plan.operator||account?.player_id!==plan.operator)throw Error('Account changed. Review the conversion again.');
+       const denom=plan.fromDenom||'ualpha',inventory=await this.transferInventory(plan.operator),coin=inventory?.assets?.find(a=>a.denom===denom&&!a.retained),held=coin&&(coin.amount_exact??coin.amount);
+       if(!coin||!(typeof held==='string'?/^\d+$/.test(held):Number.isSafeInteger(held)&&held>=0)||BigInt(held)<BigInt(plan.amount))throw Error('Balance is unavailable or too low.');if(!current())throw Error('Conversion closed.');
+      }catch(error){error.beforeSubmission=true;throw error;}
+      return read('terminal_guild_bank_convert',{guildId:plan.guildId,amount:plan.amount,minAmountToken:plan.minimum,...(plan.fromDenom?{fromDenom:plan.fromDenom}:{}),player:plan.operator});
+    },
+    /* Founder accounts this app holds, and the label each is known by. */
+    founders: () => read('mcp_founders'),
+    founderLabel: (founder,label) => read('mcp_founder_label',{founder,label}),
     async guildApply(plan,current=()=>true){
       try{
         const roster=await read('mcp_roster',{refreshIfOlderMs:0});
@@ -1212,13 +1243,13 @@
           const members=await this.guildMembers(plan.guildId),member=members?.members?.find(m=>m.player_id===plan.args.player);
           if(members?.guild_id!==plan.guildId||!member||(member.rank??null)!==(plan.before?.rank??null))throw Error('Member rank changed or is unavailable. Refresh Guild.');
         }
-        const fresh=await this.guildPreview(plan.guildId,plan.action,plan.args);
+        const fresh=await this.guildPreview(plan.guildId,plan.action,plan.args,plan.signer||null);
         if(fresh?.ok!==true||['guild_id','action','target','signed_as','payload','warnings','impact'].some(k=>JSON.stringify(fresh[k])!==JSON.stringify(plan.preview[k])))throw Object.assign(Error('Action preview changed. Review it again.'),{previewChanged:true});
         if(!current())throw Error('Guild action closed.');
       }catch(cause){
         throw Object.assign(new Error(String(cause?.message||cause)),{beforeSubmission:true,previewChanged:cause?.previewChanged===true});
       }
-      const result=await read('terminal_guild_admin',{guildId:plan.guildId,action:plan.action,args:plan.args});
+      const result=await read('terminal_guild_admin',{guildId:plan.guildId,action:plan.action,args:plan.args,...(plan.signer?{signer:plan.signer}:{})});
       if(result?.ok!==true)throw Error('Guild action acknowledgement unavailable.');return result;
     },
     production: (fresh=true) => read('mcp_roster',{refreshIfOlderMs:fresh?0:120000}),
@@ -1340,6 +1371,16 @@
     influenceHunt: (contest, rival) => read('terminal_influence_hunt', { contest, rival }),
     grassRecent: (limit = 300) => read('mcp_grass_recent', { limit }),
     feed: args => read('mcp_feed_lines', args || {}),
+    /* A history line's own way back (its `inverse`): an Order revision, a hold or resume, or one struct act. */
+    undoAct(inverse) {
+      const act = inverse && inverse.act, args = (inverse && inverse.args) || {};
+      if (act === 'orders_revert') return read('mcp_orders_revert', { rev: args.rev });
+      if (act === 'orders_redo') return read('mcp_orders_redo', { rev: args.rev });
+      if (act === 'orders_resume') return read('mcp_orders_resume', { ids: args.ids });
+      if (act === 'orders_hold') return read('mcp_orders_hold', { scope: args.scope });
+      if (typeof act !== 'string' || !act || typeof args.player !== 'string') throw new Error('This act has no way back here.');
+      return read('mcp_struct_act', { player: args.player, action: act, args });
+    },
     timeline: args => read('viz_timeline', args || {}),
     harm: (window = '30d') => read('mcp_harm', { window }),
     notifyRouteSet: (row, dest, on) => read('mcp_notify_route_set', { row, dest, on })

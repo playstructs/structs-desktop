@@ -1,9 +1,81 @@
 use tauri::menu::{AboutMetadataBuilder, Menu, MenuBuilder, MenuItemBuilder, SubmenuBuilder};
-use tauri::{AppHandle, Runtime};
+use tauri::{AppHandle, Manager, Runtime};
 
 /// Menu actions handled in main.rs `on_menu_event`.
 pub const CONSOLE_MENU_ID: &str = "open_console";
 pub const TUTORIAL_MENU_ID: &str = "launch_tutorial";
+
+/// Structs ▸ Settings… (⌘,): the Console at System ▸ Settings.
+pub const SETTINGS_MENU_ID: &str = "open_settings";
+pub const SETTINGS_ROUTE: &str = "settings/settings";
+/// Window ▸ Simulator.
+pub const SIMULATOR_MENU_ID: &str = "open_simulator";
+/// Window ▸ <area>: `console_area:<route>`.
+pub const AREA_MENU_PREFIX: &str = "console_area:";
+/// View ▸ Text Size ▸ <size>: `text_size:<size>`.
+pub const TEXT_MENU_PREFIX: &str = "text_size:";
+/// The sizes the Console draws at (`TEXT_SIZES` in console/shell.js).
+pub const TEXT_SIZES: &[(&str, &str)] = &[("small", "Small"), ("medium", "Medium"), ("large", "Large"), ("xlarge", "Projector")];
+/// The Console's areas as the Window menu lists them: the rail (mcp/tray.rs
+/// `ROOMS`), then Messages.
+pub fn window_areas() -> Vec<(&'static str, &'static str)> {
+    crate::mcp::tray::ROOMS.iter().copied().chain([("comms", "Messages")]).collect()
+}
+
+/// What a menu item's id asks for. Pure, so the table is tested without a window.
+#[derive(Debug, PartialEq)]
+pub enum MenuPick {
+    Console(Option<String>),
+    Simulator,
+    TextSize(&'static str),
+}
+
+pub fn pick(id: &str) -> Option<MenuPick> {
+    if id == CONSOLE_MENU_ID { return Some(MenuPick::Console(None)); }
+    if id == SETTINGS_MENU_ID { return Some(MenuPick::Console(Some(SETTINGS_ROUTE.into()))); }
+    if id == SIMULATOR_MENU_ID { return Some(MenuPick::Simulator); }
+    if let Some(route) = id.strip_prefix(AREA_MENU_PREFIX) {
+        return window_areas().iter().any(|(r, _)| *r == route).then(|| MenuPick::Console(Some(route.to_string())));
+    }
+    if let Some(size) = id.strip_prefix(TEXT_MENU_PREFIX) {
+        return TEXT_SIZES.iter().find(|(s, _)| *s == size).map(|(s, _)| MenuPick::TextSize(s));
+    }
+    None
+}
+
+/// The script a Console window runs for View ▸ Text Size (`window.ConsoleTextSize` in console/shell.js).
+pub fn text_size_script(size: &str) -> String {
+    format!("try {{ if (window.ConsoleTextSize) window.ConsoleTextSize('{size}'); }} catch (e) {{}}")
+}
+
+/// Run a menu item that belongs to the Console (Window ▸ …, Structs ▸
+/// Settings…, View ▸ Text Size). Returns whether the id was one of these.
+pub fn handle(app: &AppHandle, id: &str) -> bool {
+    let Some(pick) = pick(id) else { return false };
+    match pick {
+        MenuPick::Console(route) => {
+            if let Err(error) = crate::mcp::command_windows::open_console_window(app.clone(), route) {
+                eprintln!("[Structs Menu] Console launch failed: {error}");
+            }
+        }
+        MenuPick::Simulator => {
+            if let Err(error) = crate::simulator::simulator_open(app.clone()) {
+                eprintln!("[Structs Menu] Simulator launch failed: {error}");
+            }
+        }
+        MenuPick::TextSize(size) => {
+            // The size is kept by the page (one store for every Console window); a closed Console is opened first.
+            if !crate::mcp::command_windows::console_is_open(app) {
+                let _ = crate::mcp::command_windows::open_console_window(app.clone(), None);
+            }
+            let script = text_size_script(size);
+            for (label, window) in app.webview_windows() {
+                if crate::mcp::command_windows::is_console_label(&label) { let _ = window.eval(&script); }
+            }
+        }
+    }
+    true
+}
 
 const ABOUT_COMMENTS: &str = "In the distant future the species of the galaxy are embroiled in a race for Alpha Matter, the rare and dangerous substance that fuels galactic civilization. Players take command of Structs, a race of sentient machines, and must forge alliances, conquer enemies and expand their influence to control Alpha Matter and the fate of the galaxy.\n\nStructs is a decentralized game in the Cosmos ecosystem, operated and governed by our community of players — ensuring Structs remains online as long as there are players to play it.";
 
@@ -18,12 +90,28 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .comments(Some(ABOUT_COMMENTS))
         .build();
 
-    let console_item = MenuItemBuilder::with_id(CONSOLE_MENU_ID, "Command Console").build(app)?;
+    let console_item = MenuItemBuilder::with_id(CONSOLE_MENU_ID, "Console").build(app)?;
+    let settings_item = MenuItemBuilder::with_id(SETTINGS_MENU_ID, "Settings…").accelerator("CmdOrCtrl+,").build(app)?;
+    let simulator_item = MenuItemBuilder::with_id(SIMULATOR_MENU_ID, "Simulator").build(app)?;
+    // View ▸ Text Size: where a presenter looks for it.
+    let mut text_menu = SubmenuBuilder::new(app, "Text Size");
+    for (size, label) in TEXT_SIZES {
+        text_menu = text_menu.item(&MenuItemBuilder::with_id(format!("{TEXT_MENU_PREFIX}{size}"), *label).build(app)?);
+    }
+    let text_menu = text_menu.build()?;
+    // Window ▸ one item per area of the Console, in rail order. No key of
+    // their own: the game window has the keyboard, and ⌘K is the fast way.
+    let mut area_items = Vec::new();
+    for (route, label) in window_areas() {
+        area_items.push(MenuItemBuilder::with_id(format!("{AREA_MENU_PREFIX}{route}"), label).build(app)?);
+    }
 
     #[cfg(target_os = "macos")]
     {
         let app_menu = SubmenuBuilder::new(app, "Structs")
             .about(Some(about))
+            .separator()
+            .item(&settings_item)
             .separator()
             .services()
             .separator()
@@ -44,10 +132,18 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             .select_all()
             .build()?;
 
-        let view_menu = SubmenuBuilder::new(app, "View").item(&console_item).separator().fullscreen().build()?;
+        let view_menu = SubmenuBuilder::new(app, "View").item(&text_menu).separator().fullscreen().build()?;
 
-        let window_menu = SubmenuBuilder::new(app, "Window")
+        // After the Console is closed, this is the way back to it: the
+        // Console itself, each of its areas, and the Simulator.
+        let mut window_menu = SubmenuBuilder::new(app, "Window")
             .minimize()
+            .separator()
+            .item(&console_item);
+        for item in &area_items { window_menu = window_menu.item(item); }
+        let window_menu = window_menu
+            .separator()
+            .item(&simulator_item)
             .separator()
             .close_window()
             .build()?;
@@ -76,7 +172,43 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             .separator()
             .about(Some(about))
             .build()?;
-        let view_menu = SubmenuBuilder::new(app, "View").item(&console_item).build()?;
+        let mut view_menu = SubmenuBuilder::new(app, "View").item(&console_item);
+        for item in &area_items { view_menu = view_menu.item(item); }
+        let view_menu = view_menu.separator().item(&simulator_item).separator().item(&text_menu).separator().item(&settings_item).build()?;
         MenuBuilder::new(app).items(&[&view_menu, &help_menu]).build()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_window_menu_lists_the_console_its_areas_and_the_simulator() {
+        let areas = window_areas();
+        assert_eq!(areas.iter().map(|(_, label)| *label).collect::<Vec<_>>(), ["Armada", "Energy", "Assets", "Guild", "Work", "Intel", "Sim", "System", "Messages"]);
+        for (route, _) in &areas {
+            assert!(crate::mcp::command_windows::console_route(route).is_ok(), "{route}");
+            assert_eq!(pick(&format!("{AREA_MENU_PREFIX}{route}")), Some(MenuPick::Console(Some((*route).to_string()))));
+        }
+        assert_eq!(pick(CONSOLE_MENU_ID), Some(MenuPick::Console(None)));
+        assert_eq!(pick(SIMULATOR_MENU_ID), Some(MenuPick::Simulator));
+        // Not an area: nothing opens.
+        assert_eq!(pick("console_area:decks"), None);
+        assert_eq!(pick("console_area:armada/../x"), None);
+        assert_eq!(pick(TUTORIAL_MENU_ID), None);
+    }
+
+    #[test]
+    fn settings_opens_system_settings_and_text_size_reaches_the_page() {
+        assert_eq!(pick(SETTINGS_MENU_ID), Some(MenuPick::Console(Some("settings/settings".into()))));
+        assert!(crate::mcp::command_windows::console_route(SETTINGS_ROUTE).is_ok());
+        for (size, _) in TEXT_SIZES { assert_eq!(pick(&format!("{TEXT_MENU_PREFIX}{size}")), Some(MenuPick::TextSize(size))); }
+        assert_eq!(pick("text_size:huge"), None);
+        assert_eq!(pick("text_size:large'); alert(1); ('"), None);
+        assert_eq!(text_size_script("large"), "try { if (window.ConsoleTextSize) window.ConsoleTextSize('large'); } catch (e) {}");
+        // The page's own list of sizes and the menu's are one.
+        let shell = include_str!("../../frontend/console/shell.js");
+        assert!(shell.contains("TEXT_SIZES = ['small', 'medium', 'large', 'xlarge']") && shell.contains("window.ConsoleTextSize"));
     }
 }

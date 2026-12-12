@@ -200,6 +200,26 @@ fn hull_page(rows: Vec<StructRowView>, owners: &HashSet<&str>, condition: &str, 
     Ok(result)
 }
 
+/// The roster's struct columns: one row per owner that has structs,
+/// `{owner, structs, damaged, destroyed, hp, hp_max}`. `hp` and `hp_max`
+/// sum the standing structs whose health was read, so an owner with none
+/// read has `hp_max` 0 (absent, not zero health). Pure.
+pub fn owner_totals(rows: &[StructRowView]) -> Value {
+    let mut by: BTreeMap<&str, [u64; 5]> = BTreeMap::new();
+    for r in rows {
+        let t = by.entry(r.owner.as_str()).or_default();
+        t[0] += 1;
+        if r.state == "destroyed" {
+            t[2] += 1;
+        } else if r.state != "building" && r.hp_observed && r.hp_max > 0 && r.hp <= r.hp_max {
+            if r.hp < r.hp_max { t[1] += 1; }
+            t[3] += r.hp;
+            t[4] += r.hp_max;
+        }
+    }
+    json!(by.into_iter().map(|(owner, t)| json!({ "owner": owner, "structs": t[0], "damaged": t[1], "destroyed": t[2], "hp": t[3], "hp_max": t[4] })).collect::<Vec<_>>())
+}
+
 /// The charge one shot of the type's primary weapon costs (DESIGN §2: "a
 /// struct's cost is per shot", `3 per shot`); `None` when the type has no
 /// weapon. Pure.
@@ -306,6 +326,11 @@ pub async fn mcp_armada_structs(sort: Option<String>, filter: Option<Value>, pag
             }
         }
         let (rows, at) = armada_rows(scope.as_ref());
+        // `view: "owners"`: the roster's per-owner totals instead of a page of structs.
+        if group.is_some_and(|g| g["view"].as_str() == Some("owners")) {
+            if at == 0 { return Err("No observed Armada block is available.".into()); }
+            return Ok(json!({ "owners": owner_totals(&rows), "at_block": at }));
+        }
         let mut v = if let (Some(group), Some(scope)) = (group, scope) {
             if at == 0 { return Err("No observed Armada block is available.".into()); }
             hull_page(rows, &scope, group["condition"].as_str().unwrap_or("damaged"), group.get("columns"), sort.as_deref(), page, page_size)?
@@ -575,6 +600,19 @@ mod tests {
             charge: 3,
             per_shot: Some(2),
         }
+    }
+
+    #[test]
+    fn owner_totals_count_structs_damage_and_losses_and_sum_only_read_health() {
+        let mut unread = row("5-2", 0, 4, "1-2", "online");
+        unread.hp_observed = false;
+        let rows = vec![row("5-1", 1, 4, "1-2", "offline"), unread, row("5-3", 0, 4, "1-2", "destroyed"),
+            row("5-4", 0, 4, "1-2", "building"), row("5-5", 4, 4, "1-1", "online"), row("5-6", 4, 4, "1-2", "online")];
+        assert_eq!(owner_totals(&rows), json!([
+            {"owner":"1-1","structs":1,"damaged":0,"destroyed":0,"hp":4,"hp_max":4},
+            {"owner":"1-2","structs":5,"damaged":1,"destroyed":1,"hp":5,"hp_max":8},
+        ]));
+        assert_eq!(owner_totals(&[]), json!([]));
     }
 
     #[test]

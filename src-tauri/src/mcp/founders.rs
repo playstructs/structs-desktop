@@ -207,6 +207,20 @@ pub async fn list() -> Result<Value, String> {
     }))
 }
 
+/// The founders this app holds: label, player, the guild each owns.
+#[tauri::command]
+pub async fn mcp_founders() -> Result<Value, String> {
+    list().await
+}
+
+/// Label the founder `founder` names (its player id or current label).
+/// Local to this app: nothing is signed.
+#[tauri::command]
+pub async fn mcp_founder_label(window: tauri::WebviewWindow, founder: String, label: String) -> Result<Value, String> {
+    crate::mcp::tools::board_pages::require_trusted(&window)?;
+    op(&json!({ "op": "label", "founder": founder, "label": label })).await
+}
+
 /// One founder's whole context: who it is, its guild, the guild's treasury
 /// and substations, and its founding plan.
 pub async fn show(key: &str) -> Result<Value, String> {

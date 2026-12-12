@@ -667,7 +667,13 @@ pub fn dark_rows(subs: &[DarkSub]) -> Vec<NeedRow> {
                 room: NeedKind::Dark.room(),
                 subject: Ref::new("substation", &s.id, Some(title.clone())),
                 title,
-                reason: format!("share {} · {people} dark", kw(s.share_mw)),
+                // Plain words: who has no power, at which station, on what share
+                // (the front end showed "share 7.38KW · 1-4384 dark", which
+                // named neither whose share nor what 1-4384 was).
+                reason: {
+                    let many = s.dark_named.len() + s.dark_replicants as usize > 1;
+                    format!("{people} {} no power · station {} · share {}", if many { "have" } else { "has" }, s.id, kw(s.share_mw))
+                },
                 plan: Plan {
                     label,
                     act: "feed".into(),
@@ -1633,7 +1639,7 @@ mod tests {
         };
         let r = &dark_rows(&[s.clone()])[0];
         assert_eq!(r.title, "Substation · 4-7");
-        assert_eq!(r.reason, "share 1.5KW · Fenwick, Orrin + 4 replicants dark");
+        assert_eq!(r.reason, "Fenwick, Orrin + 4 replicants have no power · station 4-7 · share 1.5KW");
         // Unsized: no figure of its own (the Ticket it opens sizes the Feed, and
         // the live row's "+14697.7 kW" contradicted that Ticket's "+24,436 kW").
         assert_eq!((r.plan.label.as_str(), r.plan.key), ("Feed 4-7", "open"));
