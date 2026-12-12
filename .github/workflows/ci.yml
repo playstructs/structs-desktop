@@ -12,6 +12,7 @@ jobs:
   check:
     strategy:
       fail-fast: false
+      # Keep this matrix identical to the warm-ci job in warm-cache.yml.
       matrix:
         include:
           - platform: macos-latest
@@ -24,11 +25,36 @@ jobs:
     runs-on: ${{ matrix.platform }}
     name: Check ${{ matrix.name }}
 
+    # No incremental state or debug info: neither helps a one-shot CI build, and
+    # both bloat the cache. These are part of the cache key, so the warm-ci job
+    # in warm-cache.yml sets the same values.
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           submodules: recursive
+
+      # Must stay identical to the Dev Drive step in release.yml (see there).
+      - name: Set up Dev Drive
+        if: runner.os == 'Windows'
+        uses: samypr100/setup-dev-drive@v4
+        with:
+          drive-size: 20GB
+          drive-format: ReFS
+          drive-type: Dynamic
+          mount-path: ${{ github.workspace }}/../devdrive
+          workspace-copy: true
+          trusted-dev-drive: true
+          env-mapping: |
+            CARGO_HOME,{{ DEV_DRIVE }}/.cargo
+
+      - name: Locate project
+        shell: bash
+        run: echo "PROJECT_DIR=${DEV_DRIVE_WORKSPACE:-$GITHUB_WORKSPACE}" >> "$GITHUB_ENV"
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -37,6 +63,16 @@ jobs:
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
+
+      # Restore the dependencies the warm-ci job saved on main. PR runs don't
+      # save: a PR's cache is only readable by that PR, and saving one per PR
+      # would push the release caches out of the repo's 10 GB quota.
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ${{ env.PROJECT_DIR }}/src-tauri -> target
+          shared-key: ci
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install Linux dependencies
         if: matrix.platform == 'ubuntu-22.04'
@@ -53,13 +89,17 @@ jobs:
             libjavascriptcoregtk-4.1-dev
 
       - name: Install npm dependencies
+        working-directory: ${{ env.PROJECT_DIR }}
         run: npm ci
 
       - name: Build frontend
+        working-directory: ${{ env.PROJECT_DIR }}
         run: npm run sync
 
       - name: Check Rust compilation
-        run: cd src-tauri && cargo check
+        working-directory: ${{ env.PROJECT_DIR }}/src-tauri
+        run: cargo check
 
       - name: Run Rust tests
-        run: cd src-tauri && cargo test
+        working-directory: ${{ env.PROJECT_DIR }}/src-tauri
+        run: cargo test

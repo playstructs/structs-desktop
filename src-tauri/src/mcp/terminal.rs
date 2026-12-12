@@ -492,6 +492,8 @@ pub async fn terminal_guild_banks() -> Result<Value, String> {
                 "tag": row.and_then(|g| g.get("tag")).cloned().unwrap_or(Value::Null),
                 "logo": row.and_then(|g| g.get("logo")).cloned().unwrap_or(Value::Null),
                 "denom": r.get("denom").cloned().unwrap_or(Value::Null),
+                // The token's own name from the denom registry (`bleep`): the guild's tag is not it.
+                "token_name": r.get("denom").and_then(|d| d.as_str()).and_then(coin_name),
                 "collateral": parse_num(r.get("collateral")),
                 "collateral_exact": exact_bank_amount(r.get("collateral")),
                 "supply": parse_num(r.get("supply")),

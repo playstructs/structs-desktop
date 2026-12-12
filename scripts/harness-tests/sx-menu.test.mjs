@@ -37,9 +37,9 @@ const key = async init => { field().dispatchEvent(new w.KeyboardEvent('keydown',
 
 await open();
 check('⌘K opens the menu in a float over the room', !!d.querySelector('.sx-float') && !!d.querySelector('.sx-scrim') && d.activeElement === field());
-check('the first row is what needs you, by name: it opens the panel', names()[0] === '2 things need you' && rows()[0].children[2].textContent === 'Raid on 2-223' && !names().includes('Now'), rows()[0].textContent);
+check('the first row is what needs you, by name: it opens the panel', names()[0] === '2 things need you' && rows()[0].children[2].textContent === 'Raid on Oymop Major' && !names().includes('Now'), rows()[0].textContent);
 check('the menu is a named dialog', d.querySelector('.sx-float').getAttribute('role') === 'dialog' && d.querySelector('.sx-float').getAttribute('aria-label') === 'Menu');
-check('the rest is the same list as over the game', ['Open Armada', 'Open Messages', 'Message a player', 'Open 2-223', 'Watch 2-223', 'Open the Simulator'].every(n => names().includes(n)), names().join(' | '));
+check('the rest is the same list as over the game', ['Open Armada', 'Open Messages', 'Message a player', 'Open Oymop Major', 'Watch Oymop Major', 'Open the Simulator'].every(n => names().includes(n)), names().join(' | '));
 await open();
 check('⌘K while it is open does not stack a second one', d.querySelectorAll('.sx-float').length === 1);
 await key({ key: 'Enter' });
@@ -91,6 +91,44 @@ check('leaving the room closes it', !d.querySelector('.sx-float'));
   release(SAMPLE.mcp_raids); await settle(w);
   check('a read that lands after the menu closed draws nothing', !d.querySelector('.sx-float') && !d.querySelector('.sx-menu-row'));
   w.__FIX__.mcp_raids = SAMPLE.mcp_raids;
+}
+
+// ── Review round 2 (2026-12-12) ──
+// M7: a row is pinned and unpinned from the menu itself
+await go(w, '#armada');
+await open(); await type('grid');
+{
+  const row = () => rows().find(r => r.querySelector('.sx-name').textContent === 'Open Energy ▸ Grid');
+  check('M7: a row that is a place carries PIN', !!row() && row().querySelector('.sx-pin').textContent === 'PIN' && row().querySelector('.sx-pin').getAttribute('aria-label') === 'Pin Open Energy ▸ Grid');
+  await key({ key: 'p', code: 'KeyP', altKey: true });
+  check('M7: ⌥P pins the selected row; the menu stays open', M.pins().some(p => p.route === 'energy/grid') && !!d.querySelector('.sx-float input') && row().querySelector('.sx-pin').textContent === 'UNPIN');
+  await type('');
+  check('M7: …and it stands under PINNED, with its ⌥ number, where it can be let go', names().includes('Open Energy ▸ Grid') && rows().find(r => r.querySelector('.sx-name').textContent === 'Open Energy ▸ Grid').querySelector('.sx-key').textContent === '⌥2' && rows().find(r => r.querySelector('.sx-name').textContent === 'Open Energy ▸ Grid').querySelector('.sx-pin').textContent === 'UNPIN');
+  rows().find(r => r.querySelector('.sx-name').textContent === 'Open Energy ▸ Grid').querySelector('.sx-pin').click(); await settle(w, 30);
+  check('M7: UNPIN on the row lets it go; Stand down is always there and has no pin control', !M.pins().some(p => p.route === 'energy/grid') && !names().includes('Open Energy ▸ Grid') && !rows().find(r => r.querySelector('.sx-name').textContent === 'Stand down').querySelector('.sx-pin'));
+  check('M7: the foot of the menu names the keys', /↵ OPEN/.test(d.querySelector('.sx-menu-keys').textContent) && /⌥P (PIN|UNPIN)/.test(d.querySelector('.sx-menu-keys').textContent) && /ESC CLOSE/.test(d.querySelector('.sx-menu-keys').textContent));
+}
+// M8: the acts a player types
+{
+  const find = async q => { await type(q); return rows().map(r => [r.querySelector('.sx-name').textContent, r.dataset.route || '']); };
+  const has = (list, name, route) => list.some(([n, r]) => n === name && r === route);
+  const recall = await find('recall'), explore = await find('explore'), move = await find('move'), infuse = await find('infuse'), mint = await find('mint'), buy = await find('buy tok');
+  check('M8: recall and explore are found and lead to the roster, where each replicant carries them', has(recall, 'Recall a fleet', 'armada/roster') && has(explore, 'Explore', 'armada/roster'), JSON.stringify([recall, explore]));
+  check('M8: move opens the map of your planet, where the fleet is moved', has(move, 'Move the fleet', 'map/2-223'), JSON.stringify(move));
+  check('M8: infuse opens the infuse form', has(infuse, 'Infuse', 'energy/power/infuse'), JSON.stringify(infuse));
+  check('M8: mint and buy tokens open the guild token\'s Buy', has(mint, 'Buy guild tokens', 'guild/token/buy') && has(buy, 'Buy guild tokens', 'guild/token/buy'), JSON.stringify([mint, buy]));
+}
+// L6: wide enough for its placeholder and descriptions
+check('L6: the menu in the Console is 600 layout px wide (the window allowing)', parseFloat(d.querySelector('.sx-float').style.width) === 600 && /y: 4, w: 600/.test(read('frontend/console/shell.js')), d.querySelector('.sx-float').style.width);
+// T3: a found player's guild is its name
+{
+  w.__FIX__.get_guild_configs = [{ guild_id: '0-8', name: 'Rekt Gang', guild_tag: 'REKT' }];
+  w.__FIX__.mcp_player_search = () => ({ results: [{ player_id: '1-303', username: 'Trendy', guild_id: '0-8' }, { player_id: '1-304', username: 'Trellis', guild_id: '0-77' }] });
+  d.querySelector('.sx-scrim').click(); await settle(w);
+  await open(); await type('tre'); await settle(w, 400);
+  const descOf = n => { const r = rows().find(x => x.querySelector('.sx-name').textContent === n); return r ? r.children[2].textContent : null; };
+  check('T3: a found player\'s guild is named, never a bare id when a name is known', descOf('Trendy 1-303') === 'Player · Rekt Gang' && descOf('Trellis 1-304') === 'Player · 0-77', descOf('Trendy 1-303') + ' | ' + descOf('Trellis 1-304'));
+  d.querySelector('.sx-scrim').click(); await settle(w);
 }
 
 check('the Console loads the menu before the shell', /<script src="menu\.js"><\/script><script src="shell\.js">/.test(read('frontend/console/index.html')));

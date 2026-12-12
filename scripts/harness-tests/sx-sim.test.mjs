@@ -69,14 +69,28 @@ check('a battle that is gone says so, with a retry', /THAT CHALLENGE IS GONE/.te
 // challenge a player
 await go(w, '#sim'); await settle(w, 60);
 await press(w, ws(w), 'CHALLENGE');
-check('CHALLENGE opens the player picker', w.location.hash === '#sim/challenges/new' && /NAME OR PLAYER ID/.test(text(w)), text(w));
+await settle(w, 200);
+check('CHALLENGE opens the player picker', w.location.hash === '#sim/challenges/new' && ws(w).querySelector('input').placeholder === 'NAME OR PLAYER ID', text(w));
+/* W12 (review 2): the picker opened blank, its hint printed twice. With nothing typed it lists who your last battles were with. */
+{
+  const rec = ws(w).querySelector('[data-recents]');
+  check('the picker opens on your recent opponents, one click each (W12)', !!rec && rec.dataset.recents === '1' && /RECENT OPPONENTIDLAST BATTLEAGE/.test(txt(rec)) && /TERN1-77MIRROR1 HCHALLENGE/.test(txt(rec)), txt(ws(w)));
+  check('the hint is printed once, in the field (W12)', (text(w).match(/NAME OR PLAYER ID/g) || []).length === 0);
+  const n = calls(w, 'matrix_search').length;
+  await press(w, rec, 'CHALLENGE');
+  check('a recent opponent is challenged in one click (W12)', calls(w, 'sim_address_open').at(-1)?.args.playerId === '1-77' && /SIMULATOR OPENED FOR 1-77/.test(text(w)));
+  check('the recents come from the reading the list already made', calls(w, 'matrix_search').length === n);
+}
 const field = ws(w).querySelector('input');
 field.value = 'tern'; field.dispatchEvent(new w.Event('input', { bubbles: true })); await settle(w, 300);
-check('a name is searched', calls(w, 'mcp_player_search').at(-1)?.args.query === 'tern' && /TERN1-770-1CHALLENGE/.test(text(w)), text(w));
+/* T3: the GUILD column was a raw id ("0-8"); it is the guild's name, the id on its title. */
+check('a name is searched, and the guild is named (T3)', calls(w, 'mcp_player_search').at(-1)?.args.query === 'tern' && /TERN1-77ORBITAL HYDROCHALLENGE/.test(text(w)) && [...ws(w).querySelectorAll('td .el')].some(n => n.title === 'Orbital Hydro 0-1'), text(w));
 await press(w, ws(w), 'CHALLENGE');
 check('the simulator opens addressed to that player', calls(w, 'sim_address_open').at(-1)?.args.playerId === '1-77' && /SIMULATOR OPENED FOR 1-77/.test(text(w)), text(w));
 field.value = 'zzz'; field.dispatchEvent(new w.Event('input', { bubbles: true })); await settle(w, 300);
 check('nobody found', /NO PLAYER FOUND/.test(text(w)));
+field.value = 'kes'; field.dispatchEvent(new w.Event('input', { bubbles: true })); await settle(w, 300);
+check('a guild the directory does not list stays its id (T3)', /KESTREL1-880-9CHALLENGE/.test(text(w)) && /SABLE1-1204TIDEWRIGHTCHALLENGE/.test(text(w)), text(w));
 
 // refusals and other states
 w = await start('#sim/challenges/new/kes', { sim_address_open: () => { throw new Error('that is not a player'); } });
@@ -168,5 +182,52 @@ check('a refused play is shown', /SIMULATOR BUSY/.test(text(w)), text(w));
   w = await start('#sim/record'); await settle(w, 100);
   t = text(w);
   check('the record counts your best result per battle', /WON1/.test(t) && /LOST2/.test(t) && /DRAWN0/.test(t) && /BATTLES3/.test(t) && /WRENSABLE4 V 4WON2:411 OF 4/.test(t) && /DROSSKESTREL8 V 8LOST/.test(t) && /OSSUARY/.test(t), t);
+}
+
+/* ── Review 2: D13 · W12 ─────────────────────────────────────────────────── */
+{
+  /* D13: "7 finished challenges, 4 battles on record". FINISHED is every challenge that is over (won, lost, ended
+     between others, expired, cancelled, answered); RECORD is the battles you have a result in. Both are right, and
+     each now says which it is. */
+  let v = await start('#sim/challenges/finished'); await settle(v, 120);
+  const split = ws(v).querySelector('[data-split]'), tv = text(v);
+  const finished = Number((/FINISHED (\d+)/.exec(tv) || [])[1]);
+  check('finished says how many of its battles carry your result (D13)', !!split && split.dataset.split === '2/' + finished && /YOUR RESULT 2/.test(txt(split)) && /NO RESULT OF YOURS 0/.test(txt(split)) && [...split.querySelectorAll('a')].some(a => a.getAttribute('href') === '#sim/record'), tv);
+  await go(v, '#sim/record'); await settle(v, 120);
+  const rv = text(v), battles = Number((/BATTLES\s*(\d+)/.exec(rv) || [])[1]);
+  check('the record says its count is battles with your result (D13)', /BATTLES\s*\d+\s*WITH YOUR RESULT/.test(rv) && battles >= 2, rv);
+  check('LOST is the result; ships that went down are SHIPS LOST (D13)', [...ws(v).querySelectorAll('thead th')].map(h => h.textContent).filter(Boolean).join() === 'BATTLE,AGAINST,FLEETS,RESULT,TIME,SHIPS LOST,WHEN');
+  /* A finished list with battles that are not yours: an invite that ended between two other players. */
+  v = await start('#sim/challenges/finished', { matrix_sim_thread: a => { const t = w.__FIX__.matrix_sim_thread(a); if (a.eventId === '$ended') { t.live.guest = '@sable:oh.test'; t.live.guest_name = 'Sable'; } return t; } });
+  await settle(v, 120);
+  check('a battle that ended between others is finished, and not counted as yours (D13)', /YOUR RESULT 1/.test(text(v)) && /NO RESULT OF YOURS 1/.test(text(v)), text(v));
+
+  /* W12: "TEST IN SIM" on a raid's after-action page landed on the challenge list with nothing carried over. */
+  v = await start('#sim/raid/2-8812/1-4219'); await settle(v, 120);
+  let note = JSON.parse(v.localStorage.getItem('structs.sim.raid') || 'null');
+  check('a raid link opens the simulator on that raid: planet and raider handed over (W12)', calls(v, 'simulator_open').length === 1 && note && note.planet === '2-8812' && note.raider === '1-4219' && Math.abs(note.at_ms - Date.now()) < 5000 && /TEST A RAID/.test(text(v)) && /PLANET2-8812/.test(text(v)) && /RAIDER1-4219/.test(text(v)) && /SIMULATOR OPENED ON 2-8812/.test(text(v)), text(v));
+  await go(v, '#sim/record'); await go(v, '#sim/raid/2-8812/1-4219'); await settle(v, 80);
+  check('coming back to it does not open the simulator again; the button does (W12)', calls(v, 'simulator_open').length === 1);
+  await press(v, ws(v), 'OPEN IN THE SIMULATOR');
+  check('…and OPEN IN THE SIMULATOR hands the raid over again', calls(v, 'simulator_open').length === 2);
+  v = await start('#sim/raid/2-8812'); await settle(v, 80);
+  note = JSON.parse(v.localStorage.getItem('structs.sim.raid'));
+  check('with no raider named the simulator picks the lead (W12)', note.planet === '2-8812' && !('raider' in note) && /RAIDERYOUR PICK/.test(text(v)));
+  check('PLANETS: an unnamed planet is its id', /PLANET2-8812RAIDER/.test(text(v)), text(v));
+  v = await start('#sim/raid/2-223'); await settle(v, 120);
+  {
+    const pl = v.document.querySelector('#workspace .sx-place[data-planet="2-223"]');
+    check('PLANETS: the raid test names its planet, the id beside it; the simulator is still handed the id', !!pl && pl.textContent === 'OYMOP MAJOR2-223' && pl.title === 'Oymop Major · 2-223' && JSON.parse(v.localStorage.getItem('structs.sim.raid')).planet === '2-223' && /SIMULATOR OPENED ON OYMOP MAJOR/.test(text(v)), text(v));
+  }
+  v = await start('#sim/raid/9-1'); await settle(v, 60);
+  check('a raid link that names no planet opens nothing', /NO SUCH PLANET/.test(text(v)) && !calls(v, 'simulator_open').length && !v.localStorage.getItem('structs.sim.raid'));
+  v = await start('#sim/raid/2-8812', { simulator_open: () => { throw 'the simulator window could not be opened'; } }); await settle(v, 80);
+  check('a simulator that will not open says so and leaves no note behind', /THE SIMULATOR WINDOW COULD NOT BE OPENED/.test(text(v)) && !v.localStorage.getItem('structs.sim.raid'));
+  /* The after-action page's own link is plain "#sim": the raid it was showing is carried over from it. */
+  v = await start('#sim/record'); await settle(v, 60);
+  await go(v, '#lab/history/raid/2-5851'); await go(v, '#sim'); await settle(v, 120);
+  check('TEST IN SIM from a raid\'s after-action page carries the raid over (W12)', v.location.hash === '#sim/raid/2-5851' && calls(v, 'simulator_open').length === 1 && JSON.parse(v.localStorage.getItem('structs.sim.raid')).planet === '2-5851', v.location.hash);
+  await go(v, '#sim'); await settle(v, 120);
+  check('opening Sim itself afterwards is the challenge list', v.location.hash === '#sim' && /OPEN \d/.test(text(v)), v.location.hash + ' ' + text(v).slice(0, 80));
 }
 done();

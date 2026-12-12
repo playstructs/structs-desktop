@@ -367,6 +367,32 @@ pub fn fold_attack(rec: &mut Record, me: &str, d: &Value, on_my_planet: bool) {
         }
     }
 
+    /* My own attacker can die in its own volley: to the target's counter, a
+     * defender's counter, or the planet's cannon (the game plays the attacker's
+     * destruction for each: StructListener). The shot loop above counts only
+     * TARGETS, so a hull lost this way was missing from `structs_lost` and from
+     * its row's LOST. Once per volley: one attacker fires it. */
+    if attacker_is_me {
+        let n = |k: &str| numeric_f64(d.get(k));
+        let by_counter = shots.iter().any(|shot| {
+            truthy(shot.get("targetCounterDestroyedAttacker"))
+                || shot
+                    .get("eventAttackDefenderCounterDetail")
+                    .and_then(|x| x.as_array())
+                    .into_iter()
+                    .flatten()
+                    .any(|c| truthy(c.get("counterDestroyedAttacker")))
+        });
+        let at_zero = matches!((n("attackerHealthBefore"), n("attackerHealthAfter")), (Some(a), Some(b)) if a > 0.0 && b == 0.0);
+        if by_counter || truthy(d.get("planetaryDefenseCannonDamageDestroyedAttacker")) || at_zero {
+            rec.bump("structs_lost", 1.0);
+            rec.bump("structs_lost_attacking", 1.0);
+            if !a_type.is_empty() {
+                add(&mut rec.hull(&a_type).lost, 1.0);
+            }
+        }
+    }
+
     /* Planetary defence cannons belong to whoever owns the PLANET, and the row
      * names no planet owner at all — only `planet_activity.planet_id`. So the
      * caller, which knows our planets, decides; reading it off the shots would
@@ -1090,6 +1116,41 @@ mod tests {
         let mut r2 = Record::default();
         fold_attack(&mut r2, "1-194", &clean, false);
         assert!(!r2.counters.contains_key("armour_piercer"), "AP against no armour is not the feat");
+    }
+
+    /// REVIEW_2 fix-first 1: an attacker destroyed by return fire is a struct
+    /// its owner lost, counted once a volley whichever way it died.
+    #[test]
+    fn my_attacker_killed_by_return_fire_is_a_struct_i_lost() {
+        let lost = |edit: &dyn Fn(&mut Value)| {
+            let mut d = volley();
+            edit(&mut d);
+            let mut r = Record::default();
+            fold_attack(&mut r, "1-194", &d, false);
+            (r.counters.get("structs_lost").copied().unwrap_or(0.0), r.hulls.get(d["attackerStructType"].as_str().unwrap()).and_then(|h| h.lost))
+        };
+        assert_eq!(lost(&|_| {}), (0.0, None), "a volley that came home");
+        assert_eq!(lost(&|d| d["eventAttackShotDetail"][0]["targetCounterDestroyedAttacker"] = json!(true)), (1.0, Some(1.0)));
+        assert_eq!(lost(&|d| d["eventAttackShotDetail"][0]["eventAttackDefenderCounterDetail"] = json!([{ "counterDamage": "2", "counterDestroyedAttacker": true }])), (1.0, Some(1.0)));
+        assert_eq!(lost(&|d| d["planetaryDefenseCannonDamageDestroyedAttacker"] = json!(true)), (1.0, Some(1.0)));
+        // Every way at once is still one hull.
+        assert_eq!(
+            lost(&|d| {
+                d["planetaryDefenseCannonDamageDestroyedAttacker"] = json!(true);
+                d["attackerHealthBefore"] = json!("3");
+                d["attackerHealthAfter"] = json!("0");
+                for s in d["eventAttackShotDetail"].as_array_mut().unwrap() {
+                    s["targetCounterDestroyedAttacker"] = json!(true);
+                }
+            }),
+            (1.0, Some(1.0))
+        );
+        // The defender does not lose the attacker's hull.
+        let mut d = volley();
+        d["eventAttackShotDetail"][0]["targetCounterDestroyedAttacker"] = json!(true);
+        let mut r = Record::default();
+        fold_attack(&mut r, "1-248", &d, false);
+        assert_eq!(r.counters.get("structs_lost_attacking"), None);
     }
 
     #[test]

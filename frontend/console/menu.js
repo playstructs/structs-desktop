@@ -55,7 +55,15 @@
     if (said(row && row.route)) return row.route.replace(/^#/, '');
     if (row.kind === 'raid_on_us' && plan.act === 'map' && isId(args.planet_id, 2)) return 'map/' + args.planet_id;
     if (row.kind === 'rally' && plan.act === 'map' && isId(args.planet, 2)) return 'map/' + args.planet;
-    if (row.kind === 'dark' && isId(args.substation_id, 4)) return 'energy/grid/' + args.substation_id;
+    if (row.kind === 'dark') {
+      /* A player with no power is opened where that player IS: your replicant on the roster, anyone else among the
+         guild's members (several: the members on that station). A row that carries a sized Feed, or names no one,
+         opens the station. */
+      const dark = (Array.isArray(args.dark) ? args.dark : []).filter(d => d && isId(d.id, 1)), sized = Array.isArray(args.sources) && args.sources.length > 0;
+      if (dark.length === 1 && !sized) return dark[0].ours ? 'armada/roster/' + dark[0].id : 'guild/members/player/' + dark[0].id;
+      if (dark.length > 1 && !sized && dark.some(d => !d.ours) && isId(args.substation_id, 4)) return 'guild/members/station/' + args.substation_id;
+      if (isId(args.substation_id, 4)) return 'energy/grid/' + args.substation_id;
+    }
     return NEED[row.kind] || NEED_ROOM[row.room] || 'armada';
   }
   const needRows = d => (Array.isArray(d) ? d : (d && (d.rows || d.items || d.needs)) || []).filter(r => r && typeof r === 'object');
@@ -95,6 +103,12 @@
     { name: 'What changed in the last hour', desc: 'Intel ▸ History', route: 'lab/history/hour', keys: 'changed recent hour news happened since' },
     { name: 'Text size', desc: 'System ▸ Settings', route: 'settings/settings/text', keys: 'font larger smaller bigger projector zoom' },
     { name: 'Rally the guild', desc: 'Guild ▸ Command', route: 'guild/command', keys: 'rally call help defend' },
+    /* Acts that live on a row of a screen: the screen that holds the row (the map of your planet where it is known). */
+    { name: 'Recall a fleet', desc: 'Armada ▸ Roster ▸ a replicant', route: 'armada/roster', keys: 'recall return home call off withdraw retreat', own: true },
+    { name: 'Explore', desc: 'Armada ▸ Roster ▸ a replicant', route: 'armada/roster', keys: 'explore new planet depart leave', own: true },
+    { name: 'Move the fleet', desc: 'Map ▸ Move fleet', route: 'armada/roster', planet: true, keys: 'move fleet travel go destination', own: true },
+    { name: 'Infuse', desc: 'Energy ▸ Power ▸ Infuse', route: 'energy/power/infuse', keys: 'infuse reactor stake fuel alpha power' },
+    { name: 'Buy guild tokens', desc: 'Guild ▸ Token ▸ Buy', route: 'guild/token/buy', keys: 'mint buy tokens token bank redeem' },
   ];
   /* The last few picks, newest first, kept where both windows read them. */
   const RECENT_KEY = 'structs.menu.recent';
@@ -145,15 +159,15 @@
       /* What needs you is named for what it is. Here it opens the panel; over the game each need is its own row. */
       const needs = needRows(data.needs), count = data.needs && typeof data.needs.count === 'number' ? data.needs.count : needs.length;
       if (env.needs) {
-        const first = needs[0] && said(needs[0].title);
+        const first = needs[0] && K.places.words(said(needs[0].title));
         push('NEEDS YOU', count ? count + (count === 1 ? ' thing needs you' : ' things need you') : 'Nothing needs you', first || '', null, { act: 'needs', key: '↵', tone: count ? 'text-warning' : null });
       } else if (!needs.length) {
         push('NEEDS YOU', 'Nothing needs you', '', 'armada', { key: '↵' });
       } else {
-        for (const r of needs.slice(0, 4)) push('NEEDS YOU', said(r.title) || 'Needs you', said(r.reason) || said(r.detail), needRoute(r), { tone: 'text-warning' });
+        for (const r of needs.slice(0, 4)) push('NEEDS YOU', K.places.words(said(r.title)) || 'Needs you', K.places.words(said(r.reason) || said(r.detail)), needRoute(r), { tone: 'text-warning' });
       }
       /* Stand down is always at hand; the player's own pins follow it. */
-      [STAND_DOWN].concat(pins().filter(p => p.route !== STAND_DOWN.route)).forEach((p, i) => push('PINNED', p.name, p.desc, p.route, { tone: 'text-warning', key: '⌥' + (i + 1) }));
+      [STAND_DOWN].concat(pins().filter(p => p.route !== STAND_DOWN.route)).forEach((p, i) => push('PINNED', p.name, p.desc, p.route, { tone: 'text-warning', key: '⌥' + (i + 1), fixed: !i }));
       for (const p of recents()) if (has(p.route.split('/')[0]) || ['comms', 'map', 'lab'].includes(p.route.split('/')[0])) push('RECENT', p.name, p.desc, p.route, { via: p.via });
     }
 
@@ -170,8 +184,10 @@
         /* The name by any part of it; the other words by how they begin (every word typed begins one of them). */
         const vocab = (v.name + ' ' + v.keys).toLowerCase().split(' ');
         if (!(hit(v.name) || n.split(/\s+/).every(part => vocab.some(word => word.startsWith(part))))) continue;
-        if (out.some(r => r.route === v.route && !(v.needs && env.needs))) continue;   /* the screen itself is already a row */
-        push('ACTS', v.name, v.desc, v.route, v.needs && env.needs ? { act: 'needs' } : null);
+        /* The fleet is moved from the map of the place it stands: your planet's, once it has been read. */
+        const route = v.planet && isId(data.planet, 2) ? 'map/' + data.planet : v.route;
+        if (!v.own && out.some(r => r.route === route && !(v.needs && env.needs))) continue;   /* the screen itself is already a row */
+        push('ACTS', v.name, v.desc, route, v.needs && env.needs ? { act: 'needs' } : null);
       }
       if (env.text && (hit('text size') || hit('larger') || hit('smaller') || hit('font') || hit('zoom') || hit('projector'))) {
         for (const size of env.text.sizes) push('ACTS', 'Text size: ' + (size === 'xlarge' ? 'Projector' : title(size)), env.text.now() === size ? 'Now' : '', null, { act: 'text', size });
@@ -182,9 +198,11 @@
     if (!n || hit('message a player')) push('MESSAGES', 'Message a player', 'Name or id', 'comms/inbox/new');
     if (n) for (const [sid, label] of MESSAGES) if (hit(label) || hit('messages ' + label)) push('MESSAGES', 'Open Messages ▸ ' + title(label), '', 'comms/' + sid);
 
-    if (!n || hit('map') || hit('planet') || hit('raid')) {
-      if (isId(data.planet, 2)) push('MAPS', 'Open ' + data.planet, 'Your planet', 'map/' + data.planet);
-      for (const r of (data.raids || []).slice(0, 4)) push('MAPS', 'Watch ' + r.planet_id, 'Raided' + (said(r.attacker) ? ' · ' + r.attacker : ''), 'map/' + r.planet_id, { tone: 'accent-destructive' });
+    /* A planet is said by its name (kit.js K.places), its id after it in the quiet words; an unnamed planet is its id. Your own is found by its name too. */
+    const pn = id => K.placeText(id, null), pid = id => (K.places.name(id) ? ' · ' + id : '');
+    if (!n || hit('map') || hit('planet') || hit('raid') || (isId(data.planet, 2) && K.places.name(data.planet) && hit(K.places.name(data.planet)))) {
+      if (isId(data.planet, 2)) push('MAPS', 'Open ' + pn(data.planet), 'Your planet' + pid(data.planet), 'map/' + data.planet);
+      for (const r of (data.raids || []).slice(0, 4)) push('MAPS', 'Watch ' + K.placeText(r.planet_id, r.planet_name), 'Raided' + (said(r.attacker) ? ' · ' + r.attacker : '') + pid(r.planet_id), 'map/' + r.planet_id, { tone: 'accent-destructive' });
     }
     if (!n || hit('open the simulator') || hit('sim')) push('MAPS', 'Open the Simulator', '', 'sim');
 
@@ -195,7 +213,9 @@
       const card = data.object && data.object.id === typed ? data.object : null, o = card && card.owner && typeof card.owner === 'object' ? card.owner : null;
       /* While names are hidden a player is its id alone, and an object's owner is not named. */
       if (hideNames() && card) { if (kind === 'Player') card.title = ''; if (o) o.name = ''; }
-      const called = said(card && card.title), named = called && !called.includes(typed) ? called + ' ' + typed : called || typed;
+      /* A planet by its name: the card's own, else the one this window already knows. */
+      const placed = kind === 'Planet' ? K.placeText(typed, card && card.planet_name) : typed;
+      const called = placed !== typed ? placed : said(card && card.title), named = called && !called.includes(typed) ? called + ' ' + typed : called || typed;
       /* A player's card carries the guild tag in its second line: "[OH] PID #1-61". */
       const tag = said(card && card.tag) || (o && said(o.tag)) || (/^\[([^\]]{1,12})\]/.exec(said(card && card.subtitle)) || [])[1] || '';
       const whose = [kind, kind !== 'Guild' && kind !== 'Player' && o && said(o.name) ? o.name : '', tag].filter(Boolean).join(' · ');
@@ -210,15 +230,25 @@
         push('GUILDS', g.name + ' ' + g.guild_id, ['Guild', said(g.guild_tag)].filter(Boolean).join(' · '), dossier(g.guild_id), { key: 'Dossier' });
       }
     }
+    /* Planets found by their name (mcp_planet_names): the planet, whose it is, and the way to its map. */
+    if (n.length >= 2 && !id) {
+      (data.planets || []).filter(p => p && isId(p.planet_id, 2) && said(p.planet_name)).slice(0, 4).forEach((p, i) => {
+        const owner = hideNames() ? '' : said(p.owner_name) || said(p.owner);
+        push('PLANETS', p.planet_name + ' ' + p.planet_id, ['Planet', owner].filter(Boolean).join(' · '), dossier(p.planet_id), { key: 'Dossier' });
+        if (!i) push('PLANETS', 'Watch on the map', '', 'map/' + p.planet_id, { indent: true });
+      });
+    }
     const people = data.people || [];
     people.slice(0, 6).forEach((p, i) => {
       const pid = said(p.player_id) || said(p.id);
       if (!isId(pid, 1)) return;
-      push('PEOPLE', hideNames() ? pid : (said(p.username) || said(p.name) || pid) + ' ' + pid, ['Player', said(p.guild_name) || said(p.tag) || said(p.guild_id)].filter(Boolean).join(' · '), dossier(pid), { key: 'Dossier' });
+      /* The guild by its name (the one the app knows it by), never a bare id when a name is known. */
+      const gid = said(p.guild_id), known = gid && (data.guilds || []).find(g => g && g.guild_id === gid);
+      push('PEOPLE', hideNames() ? pid : (said(p.username) || said(p.name) || pid) + ' ' + pid, ['Player', said(p.guild_name) || said(known && known.name) || said(p.tag) || said(known && known.guild_tag) || gid].filter(Boolean).join(' · '), dossier(pid), { key: 'Dossier' });
       if (i) return;
       push('PEOPLE', 'Message', '', 'comms/dm/' + pid, { via: 'talk', indent: true });
       if (has('assets')) push('PEOPLE', 'Send', '', 'assets/send/to/' + pid, { indent: true });
-      if (isId(p.planet_id, 2)) push('PEOPLE', 'Watch ' + p.planet_id + ' on the map', '', 'map/' + p.planet_id, { indent: true });
+      if (isId(p.planet_id, 2)) push('PEOPLE', 'Watch ' + K.placeText(p.planet_id, p.planet_name) + ' on the map', K.places.name(p.planet_id) || said(p.planet_name) ? p.planet_id : '', 'map/' + p.planet_id, { indent: true });
     });
     return out;
   }
@@ -226,7 +256,7 @@
   /* Draws the field and the list into `fit` and drives them. Returns {reset, focus}. */
   function mount(fit, env) {
     env = env || {};
-    const data = { needs: env.needsData || null, unread: (env.counts && env.counts().unread) || 0, planet: null, raids: [], people: [], guilds: [], object: null, searching: false };
+    const data = { needs: env.needsData || null, unread: (env.counts && env.counts().unread) || 0, planet: null, raids: [], people: [], planets: [], guilds: [], object: null, searching: false };
     fit.style.gap = '1px';
     const uid = 'sx-menu-' + (++mounts);
     const field = K.input('Menu: open a screen, find a player or a guild, inspect an id, or name an act', 'Open · Find a player or guild · Type an id · Name an act', '', () => { sel = 0; paint(); });
@@ -235,6 +265,7 @@
     field.field.setAttribute('role', 'combobox'); field.field.setAttribute('aria-expanded', 'true'); field.field.setAttribute('aria-autocomplete', 'list');
     field.field.setAttribute('aria-controls', uid); field.field.setAttribute('autocomplete', 'off'); field.field.setAttribute('spellcheck', 'false');
     const list = K.col(); list.style.gap = '1px'; list.id = uid; list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', 'Results');
+    const keys = K.el('div', 'sx-menu-keys'); keys.setAttribute('aria-hidden', 'true');
     let sel = 0, shown = [], seq = 0, alive = true;
     const live = () => alive && fit.isConnected;
 
@@ -255,13 +286,33 @@
         if (r.tone) name.style.color = 'var(--' + r.tone + ')';
         row.append(name, K.sp(), K.el('span', 'sui-text-label sui-text-hint el', r.desc || ''));
         if (r.key) row.append(K.el('span', 'sui-text-label sx-key', r.key));
+        /* Any row that is a place can be kept at the top, and let go again, from the row itself. */
+        if (canPin(r)) {
+          const kept = isPinned(r), p = K.el('span', 'sui-text-label sx-pin', kept ? 'UNPIN' : 'PIN');
+          p.setAttribute('role', 'button'); p.setAttribute('aria-label', (kept ? 'Unpin ' : 'Pin ') + r.name);
+          p.addEventListener('click', e => { e.stopPropagation(); togglePin(i); });
+          row.append(p);
+        }
         row.addEventListener('click', () => run(i));
         list.append(row);
       });
+      keys.replaceChildren(K.L('↵ OPEN', 'hint'), K.L('⌥P ' + (shown[sel] && canPin(shown[sel]) && isPinned(shown[sel]) ? 'UNPIN' : 'PIN'), shown[sel] && canPin(shown[sel]) ? 'accent' : 'hint'), K.sp(), K.L('ESC CLOSE', 'hint'));
       if (!shown.length) { const none = data.searching ? K.loading('SEARCHING', { quiet: true }) : K.empty('NOTHING BY THAT NAME'); none.setAttribute('role', 'status'); list.append(none); }
       const on = list.querySelector('.sx-on');
       if (on) field.field.setAttribute('aria-activedescendant', on.id); else field.field.removeAttribute('aria-activedescendant');
       if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest' });
+    }
+    /* A row can be pinned when it is a route of its own (not the needs-you panel, a setting, or Stand down, which is always there). */
+    const canPin = r => !!(r && said(r.route) && !r.act && !r.fixed && r.group !== 'NEEDS YOU');
+    const isPinned = r => pins().some(p => p.route === r.route);
+    function togglePin(i) {
+      const r = shown[i]; if (!canPin(r)) return;
+      const kept = isPinned(r);
+      if (kept) unpin(r.route); else pin(r.name, r.desc, r.route);
+      if (K.say) K.say((kept ? 'Unpinned ' : 'Pinned ') + r.name);
+      const at = r.route; paint();
+      const j = shown.findIndex(x => x.route === at && (x.group === 'PINNED') === !kept); if (j >= 0) { sel = j; paint(); }
+      field.field.focus();
     }
     function run(i) {
       const r = shown[i]; if (!r) return;
@@ -285,7 +336,7 @@
     const DEBOUNCE = 180;
     field.field.addEventListener('input', () => {
       const q = field.field.value.trim(), mine = ++seq;
-      data.people = []; data.searching = false;
+      data.people = []; data.planets = []; data.searching = false;
       if (data.object && data.object.id !== q) data.object = null;
       if (/^\d{1,2}-\d{1,9}$/.test(q)) {
         if (!S.objectSummaries) return;
@@ -303,10 +354,13 @@
         const listOf = r => (Array.isArray(r) ? r : (r && (r.results || r.rows || r.players || r.people)) || []);
         /* The Messages directory is read only where the host says this window may (the Console; not the window over the game). */
         const guild = async () => { if (!env.directory) return []; const me = S.accountContext ? await S.accountContext() : null; return me && me.guild_id && S.people ? listOf(await S.people(me.guild_id, q)) : []; };
-        const [chain, book] = await Promise.all([Promise.resolve().then(() => S.playerSearch(q)).then(listOf).catch(() => []), Promise.resolve().then(guild).catch(() => [])]);
+        /* Planets by name ride the same pause: a local read, left out where the host has none. */
+        const planets = S.planetSearch ? Promise.resolve().then(() => S.planetSearch(q)).then(r => (r && Array.isArray(r.found) ? r.found : [])).catch(() => []) : Promise.resolve([]);
+        const [chain, book, found] = await Promise.all([Promise.resolve().then(() => S.playerSearch(q)).then(listOf).catch(() => []), Promise.resolve().then(guild).catch(() => []), planets]);
         if (mine !== seq || !live()) return;
         const seen = new Set();
         data.people = chain.concat(book).filter(p => { const pid = p && (p.player_id || p.id); if (!pid || seen.has(pid)) return false; seen.add(pid); return true; });
+        data.planets = found;
         data.searching = false;
         paint();
       }, DEBOUNCE);
@@ -315,12 +369,16 @@
       if (e.key === 'ArrowDown') { sel = Math.min(shown.length - 1, sel + 1); paint(); e.preventDefault(); }
       else if (e.key === 'ArrowUp') { sel = Math.max(0, sel - 1); paint(); e.preventDefault(); }
       else if (e.key === 'Enter') { run(sel); e.preventDefault(); }
+      else if (e.altKey && e.code === 'KeyP') { togglePin(sel); e.preventDefault(); }
       else if (e.altKey && /^Digit[1-9]$/.test(e.code || '')) {
         const i = shown.findIndex(r => r.key === '⌥' + e.code.slice(5));
         if (i >= 0) { run(i); e.preventDefault(); }
       }
     });
-    fit.append(field, list);
+    /* The list scrolls inside the panel; the field above it and the keys under it stay in view. */
+    fit.style.height = '100%'; fit.style.minHeight = '0';
+    list.style.flex = '1 1 auto'; list.style.minHeight = '0'; list.style.overflow = 'hidden auto';
+    fit.append(field, list, keys);
     paint();
     read();
     field.field.focus();
@@ -328,7 +386,7 @@
       field: field.field,
       focus() { field.field.focus(); },
       /* The window over the game is shown again: an empty field, fresh readings. */
-      reset() { seq++; sel = 0; field.field.value = ''; data.people = []; data.object = null; data.searching = false; paint(); read(); field.field.focus(); },
+      reset() { seq++; sel = 0; field.field.value = ''; data.people = []; data.planets = []; data.object = null; data.searching = false; paint(); read(); field.field.focus(); },
       stop() { alive = false; },
     };
   }

@@ -206,7 +206,24 @@ pub fn need_route(kind: &str, room: &str, act: &str, args: &Value) -> String {
         if let Some(p) = is_id(args.get("planet"), "2") { return format!("map/{p}"); }
     }
     if kind == "dark" {
-        if let Some(s) = is_id(args.get("substation_id"), "4") { return format!("energy/grid/{s}"); }
+        // A player with no power opens where that player IS (console/menu.js
+        // needRoute): our replicant on the roster, anyone else among the
+        // guild's members; several, the members on that station. A row that
+        // carries a sized Feed, or names no one, opens the station.
+        let station = is_id(args.get("substation_id"), "4");
+        let dark: Vec<(String, bool)> = args.get("dark").and_then(|d| d.as_array()).map(|a| {
+            a.iter().filter_map(|d| Some((is_id(d.get("id"), "1")?, d.get("ours").and_then(|o| o.as_bool()).unwrap_or(false)))).collect()
+        }).unwrap_or_default();
+        let sized = args.get("sources").and_then(|s| s.as_array()).is_some_and(|s| !s.is_empty());
+        if !sized {
+            if let [(id, ours)] = dark.as_slice() {
+                return if *ours { format!("armada/roster/{id}") } else { format!("guild/members/player/{id}") };
+            }
+            if dark.len() > 1 && dark.iter().any(|(_, ours)| !ours) {
+                if let Some(s) = &station { return format!("guild/members/station/{s}"); }
+            }
+        }
+        if let Some(s) = station { return format!("energy/grid/{s}"); }
     }
     let pick = |table: &[(&str, &'static str)], key: &str| table.iter().find(|(k, _)| *k == key).map(|(_, r)| *r);
     pick(NEED, kind).or_else(|| pick(NEED_ROOM, room)).unwrap_or("armada").to_string()
@@ -380,6 +397,11 @@ pub fn plan(state: &Value, settings: &TraySettings, pet: Option<&str>) -> Vec<It
         out.extend(rows.into_iter().map(Item::Row));
     };
 
+    // A planet is said by its name where `planet_names` knows one, else by its id.
+    let no_names = Value::Null;
+    let names = state.get("planet_names").unwrap_or(&no_names);
+    let place = |text: &str| crate::mcp::planet_names::in_words_from(text, names);
+
     // Trouble, then what waits for the player and where each is fixed.
     let mut head = Vec::new();
     if let Some(t) = state.get("trouble").and_then(|v| v.as_str()).filter(|t| !t.is_empty()) {
@@ -390,7 +412,7 @@ pub fn plan(state: &Value, settings: &TraySettings, pet: Option<&str>) -> Vec<It
         for (i, need) in state.get("need_rows").and_then(|v| v.as_array()).into_iter().flatten().take(MAX_NEEDS).enumerate() {
             let (Some(title), Some(route)) = (need.get("title").and_then(|v| v.as_str()), need.get("route").and_then(|v| v.as_str())) else { continue };
             if title.trim().is_empty() || crate::mcp::command_windows::console_route(route).is_err() { continue; }
-            head.push(go(&format!("need{i}"), route, line(title)));
+            head.push(go(&format!("need{i}"), route, line(&place(title))));
         }
     }
     section(&mut out, head);
@@ -409,10 +431,10 @@ pub fn plan(state: &Value, settings: &TraySettings, pet: Option<&str>) -> Vec<It
         let mut maps = Vec::new();
         let home = is_id(state.get("planet"), "2");
         if let Some(p) = &home {
-            maps.push(go("planet", &format!("map/{p}"), format!("Your planet {p}")));
+            maps.push(go("planet", &format!("map/{p}"), line(&place(&format!("Your planet {p}")))));
         }
         for p in state.get("raids").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|p| is_id(Some(p), "2")).take(MAX_RAIDS) {
-            maps.push(go(&format!("raid{p}"), &format!("map/{p}"), format!("Raid on {p}")));
+            maps.push(go(&format!("raid{p}"), &format!("map/{p}"), line(&place(&format!("Raid on {p}")))));
         }
         section(&mut out, maps);
     }
@@ -485,6 +507,18 @@ mod tests {
         // A file from before a field existed reads as the default for it.
         let old: TraySettings = serde_json::from_value(json!({ "items": ["block"] })).unwrap();
         assert_eq!(old, TraySettings { items: vec!["block".into()], ..TraySettings::default() });
+    }
+
+    #[test]
+    fn a_planet_is_named_in_the_menu_where_its_name_is_known() {
+        let mut st = busy();
+        st["planet_names"] = json!({ "2-8812": "Oymop Major" });
+        let t = texts(&plan(&st, &TraySettings::default(), None));
+        assert!(t.contains(&"Raid on Oymop Major".to_string()), "{t:?}");
+        assert!(!t.iter().any(|x| x.contains("2-8812")), "{t:?}");
+        assert!(t.contains(&"Your planet 2-223".to_string()), "an unnamed planet keeps its id: {t:?}");
+        let picks: Vec<String> = rows(&plan(&st, &TraySettings::default(), None)).iter().map(|r| r.id.clone()).collect();
+        assert!(picks.iter().any(|p| p.ends_with("map/2-8812")), "the route keeps the id: {picks:?}");
     }
 
     #[test]
@@ -609,6 +643,13 @@ mod tests {
         assert_eq!(need_route("raid_on_us", "military", "map", &json!({ "planet_id": "2-9" })), "map/2-9");
         assert_eq!(need_route("rally", "military", "map", &json!({ "planet": "2-9" })), "map/2-9");
         assert_eq!(need_route("dark", "industry", "feed", &json!({ "substation_id": "4-17" })), "energy/grid/4-17");
+        // A player with no power is opened where that player is (the same rule as needRoute in menu.js).
+        assert_eq!(need_route("dark", "industry", "feed", &json!({ "substation_id": "4-1", "dark": [{ "id": "1-4384", "ours": false }] })), "guild/members/player/1-4384");
+        assert_eq!(need_route("dark", "industry", "feed", &json!({ "substation_id": "4-1", "dark": [{ "id": "1-271", "ours": true }] })), "armada/roster/1-271");
+        assert_eq!(need_route("dark", "industry", "feed", &json!({ "substation_id": "4-1", "dark": [{ "id": "1-4384", "ours": false }, { "id": "1-9", "ours": false }] })), "guild/members/station/4-1");
+        assert_eq!(need_route("dark", "industry", "feed", &json!({ "substation_id": "4-1", "dark": [{ "id": "1-271", "ours": true }, { "id": "1-272", "ours": true }] })), "energy/grid/4-1");
+        assert_eq!(need_route("dark", "industry", "feed", &json!({ "substation_id": "4-1", "dark": [{ "id": "1-271", "ours": true }], "sources": [{ "from": "1-194", "kw": 2 }] })), "energy/grid/4-1");
+        assert!(MENU_JS.contains("'guild/members/player/' + dark[0].id") && MENU_JS.contains("'guild/members/station/' + args.substation_id") && MENU_JS.contains("'armada/roster/' + dark[0].id"));
         assert_eq!(need_route("raid_on_us", "military", "map", &json!({ "planet_id": "1-9" })), "armada/raids", "an id of another kind is not a planet");
         assert_eq!(need_route("raid_on_us", "military", "shoot", &json!({ "planet_id": "2-9" })), "armada/raids");
         // Every kind Rust can raise has its screen, by the name it is serialized under.

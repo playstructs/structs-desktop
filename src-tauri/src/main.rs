@@ -468,6 +468,7 @@ fn main() {
             mcp::war::mcp_board_prices,
             mcp::war::mcp_board_prices_set,
             mcp::war::mcp_war_targets,
+            mcp::planet_names::mcp_planet_names,
             game_state::get_sync_interval,
             game_state::notify_hash_complete,
             game_state::conn_log,

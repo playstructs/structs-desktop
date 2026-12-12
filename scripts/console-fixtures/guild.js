@@ -188,7 +188,8 @@
     return out;
   }
 
-  const bank = { guild_id: G, name: 'Orbital Hydro', tag: 'HYDRO', logo: null, denom: 'uguild.0-1', collateral: 8200000000, collateral_exact: '8200000000', supply: 120000000000, supply_exact: '120000000000', ratio: 0.068 };
+  /* terminal_guild_banks: `tag` is the GUILD's tag (the directory's), `token_name` the token's own name from the denom registry. */
+  const bank = { guild_id: G, name: 'Orbital Hydro', tag: 'OH', token_name: 'Hydro', logo: null, denom: 'uguild.0-1', collateral: 8200000000, collateral_exact: '8200000000', supply: 120000000000, supply_exact: '120000000000', ratio: 0.068 };
   const store = { guild_id: G, name: 'Orbital Hydro', owner: '1-12', owner_name: 'Sable', role: 'member', rank: 3, vault_ualpha: 2400000000, vault_tokens: '64000000000', token_denom: 'uguild.0-1', signs_as: Object.assign({ held: true }, signer),
     assets: [{ denom: 'ualpha', amount: '2400000000', sendable: true, display_name: 'Alpha', exponent: 6 }, { denom: 'uguild.0-1', amount: '64000000000', sendable: true, display_name: 'Hydro', exponent: 6 }] };
   function ticket(a) {
@@ -274,7 +275,7 @@
       { label: 'ashfall-ops', player_id: '1-5124', name: 'Ashfall Ops', index: 3015, address: 'structs1ashfall0000000000000000000000000000', guild_id: '0-16', guild_name: 'North Ring', founding: null },
       { label: null, player_id: '1-14674', name: 'Paul-Sanders', index: 3009, address: 'structs1paul00000000000000000000000000000000', guild_id: '0-22', guild_name: '', founding: null }] },
     mcp_founder_label: a => { if (!/^[a-z0-9-]{2,32}$/.test(a.label)) throw 'a label is 2 to 32 letters, digits or dashes'; return { ok: true, founder: { as: a.label, player_id: a.founder, address: 'structs1x', founder: true } }; },
-    terminal_substations: { owner: ME, substations: [{ id: '4-160', owner: '0-16', name: 'NR Entry', capacity_mw: 400000, share_mw: 100000, connection_count: 4, dark: 0 }, { id: '4-8', owner: G, name: 'OH Elites', capacity_mw: 9000000, share_mw: 500000, connection_count: 18, dark: 0 }, { id: '4-9', owner: G, name: 'OH Entry', capacity_mw: 15000000, share_mw: 5000, connection_count: 3104, dark: 2 }, { id: '4-300', owner: ME, name: '', capacity_mw: 100000, share_mw: 100000, connection_count: 1, dark: 0 }] },
+    terminal_substations: { owner: ME, substations: [{ id: '4-160', owner: '0-16', name: 'NR Entry', capacity_mw: 400000, share_mw: 100000, connection_count: 4, dark: 0 }, { id: '4-8', owner: G, name: 'OH Elites', capacity_mw: 9000000, share_mw: 500000, connection_count: 18, dark: 0 }, { id: '4-9', owner: G, name: 'OH Entry', capacity_mw: 15000000, share_mw: 5000, connection_count: 3104, dark: 1 }, { id: '4-300', owner: ME, name: '', capacity_mw: 100000, share_mw: 100000, connection_count: 1, dark: 0 }] },
 
     mcp_guild_command: a => { if (a.guild && a.guild !== G) throw 'Guild command reads the guild you serve in'; const c = copy(command); if (a.rallyEvent === '$r0') c.rally_outcome = copy(payoff); return c; },
     mcp_rally_answer: a => ({ ok: true, guild: G, event_id: a.eventId, answer: a.answer }),

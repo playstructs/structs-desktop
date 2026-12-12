@@ -78,7 +78,7 @@ const m = await boot({ hash: '#armada/orders/defend', rooms: ['armada', 'energy'
 await settle(m, 120);
 const room = () => m.document.getElementById('workspace').textContent;
 check('merged: Armada reads its own orders', /DEFEND/.test(room()) && !/NO SUCH ORDER/.test(room()) && m.__WHO__('mcp_orders_status') === 'armada');
-for (const [hash, file, want] of [['#energy/power', 'energy', /HEADROOM/], ['#assets/sweep', 'assets', /SWEEP/], ['#settings/status/agents', 'system', /AGENT ACCESS/], ['#cluster/engine', 'work', /PROOFS AT ONCE/], ['#guild/members', 'guild', /MEMBER/], ['#lab/record', 'intel', /RAIDS WON/], ['#comms', 'messages', /./], ['#map/2-223', 'map', /PLANET 2-223/], ['#sim', 'shared', /./]]) {
+for (const [hash, file, want] of [['#energy/power', 'energy', /HEADROOM/], ['#assets/sweep', 'assets', /SWEEP/], ['#settings/status/agents', 'system', /AGENT ACCESS/], ['#cluster/engine', 'work', /PROOFS AT ONCE/], ['#guild/members', 'guild', /MEMBER/], ['#lab/record', 'intel', /RAIDS WON/], ['#comms', 'messages', /./], ['#map/2-223', 'map', /OYMOP MAJOR · 2-223/], ['#sim', 'shared', /./]]) {
   await go(m, hash); await settle(m, 150);
   check('merged: ' + hash + ' is answered by its own sample data', m.__WHO__('mcp_roster') === (file === 'intel' || file === 'map' ? 'armada' : file) && want.test(room()) && !/NO SAMPLE DATA|UNAVAILABLE/.test(room()), m.__WHO__('mcp_roster') + ' ' + room().slice(0, 160));
 }
@@ -162,7 +162,7 @@ check('merged: a command no room on screen answers still has an owner', (await g
 
   // kit semantics
   const t = K.table([['NAME', 50], ['STATE', 50]], [['Vanta-021', 'DARK']], { onRow() {} }).querySelector('tbody tr');
-  check('a table row that acts is a named button', t.getAttribute('role') === 'button' && t.getAttribute('aria-label') === 'Vanta-021, DARK' && t.tabIndex === 0);
+  check('a table row that acts is a named button', t.getAttribute('role') === 'button' && t.getAttribute('aria-label') === 'Vanta-021, STATE DARK' && t.tabIndex === 0);
   let rowHit = 0; const t2 = K.table([['A', 100]], [['x']], { onRow() { rowHit++; }, rowName: () => 'Open x' }).querySelector('tbody tr');
   da.getElementById('workspace').append(t2.closest('.sx-scroll-x'));
   t2.dispatchEvent(new a.KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }));
@@ -170,7 +170,23 @@ check('merged: a command no room on screen answers still has an owner', (await g
   {
     let mapped = null; const was = a.Shell.map; a.Shell.map = id => { mapped = id; };
     const pd = K.planetDoor('2-223');
-    check('K.planetDoor: the planet icon, named, the same door class as the message door', pd.classList.contains('door') && !!pd.querySelector('.icon-planet') && pd.getAttribute('aria-label') === 'Map of 2-223' && pd.getAttribute('role') === 'button' && K.planetDoor('2-9', 'Map of Kestrel 2-9').getAttribute('aria-label') === 'Map of Kestrel 2-9');
+    check('K.planetDoor: the planet icon, named, the same door class as the message door', pd.classList.contains('door') && !!pd.querySelector('.icon-planet') && (K.places.set('2-223', 'Oymop Major'), K.planetDoor('2-223').getAttribute('aria-label') === 'Map of Oymop Major · 2-223') && K.planetDoor('2-9001').getAttribute('aria-label') === 'Map of 2-9001' && K.planetDoor('2-223', 'Map of Kestrel’s planet 2-223').title === 'Map of Kestrel’s planet Oymop Major · 2-223' && pd.getAttribute('role') === 'button' && K.planetDoor('2-9', 'Map of Kestrel 2-9').getAttribute('aria-label') === 'Map of Kestrel 2-9');
+    // K.place: a planet by its name. The name is the text; the id is beside it only where the caller has room, else on the title and in the accessible name.
+    {
+      const P = K.places; P.set('2-4410', 'Brell IV');
+      const tight = K.place('2-4410'), roomy = K.place('2-4410', null, { room: true }), plain = K.place('2-4410', null, { link: false }), bare = K.place('2-9001'), given = K.place('2-77', 'Given By The Row');
+      check('K.place: the name is the text, the id on the title and in the accessible name, and it opens the map', tight.textContent === 'BRELL IV' && tight.title === 'Brell IV · 2-4410' && tight.getAttribute('aria-label') === 'Map of Brell IV, planet 2-4410' && tight.getAttribute('role') === 'button' && tight.dataset.planet === '2-4410', tight.outerHTML);
+      check('K.place: with room the id sits beside the name in the hint tone', roomy.textContent === 'BRELL IV2-4410' && roomy.querySelector('.sx-place-id').classList.contains('sui-text-hint'));
+      check('K.place: plain text when it is not a link; a name the row gives is used', plain.tagName === 'SPAN' && plain.getAttribute('aria-label') === 'Brell IV, planet 2-4410' && given.textContent === 'GIVEN BY THE ROW');
+      check('K.place: an unnamed planet is its id, as before; a thing that is not a planet is said as it is', bare.textContent === '2-9001' && bare.getAttribute('aria-label') === 'Map of 2-9001' && K.place('9-88').textContent === '9-88' && K.place('').textContent === '—');
+      check('K.placeText / Shell.placeName: the name; with room the name and the id; the id alone when unnamed', K.placeText('2-4410') === 'Brell IV' && a.Shell.placeName('2-4410', null, true) === 'Brell IV · 2-4410' && K.placeText('2-9001', null, true) === '2-9001' && K.placeText('2-9001', 'Row Name') === 'Row Name');
+      check('K.places.words: a whole planet id in a line is said by name; a longer id, another kind and an unnamed planet are left alone', P.words('Raid on us · 2-4410, 2-44101 12-4410 2-9001 1-4410 (2-4410)') === 'Raid on us · Brell IV, 2-44101 12-4410 2-9001 1-4410 (Brell IV)' && P.tip('Raid on 2-4410 and 2-9001') === 'Brell IV · 2-4410');
+      const left = P.learn({ rows: [{ planet_id: '2-600', planet_name: 'Said Beside' }, { planet_id: '2-601' }, { Player: { planetId: '2-602', planetName: 'Camel Case' } }], names: { '2-603': { name: 'From Names', owner: '1-5' } }, words: 'Raid on 2-604 by 1-88', planet_id: '2-600' });
+      check('K.places.learn: names said beside an id are kept (planet_name, planetName, a names map); the ids it does not know are returned to ask for', P.name('2-600') === 'Said Beside' && P.name('2-602') === 'Camel Case' && P.name('2-603') === 'From Names' && left.sort().join() === '2-601,2-604', left.join());
+      check('K.places: a name is never made up — an empty name, the id itself or another id is no name', (P.set('2-700', ''), P.set('2-701', '2-701'), P.set('2-702', ' 2-9 '), P.name('2-700') + P.name('2-701') + P.name('2-702')) === '' && K.placeText('2-701') === '2-701');
+      const late = K.place('2-17'); const before = late.textContent; await new Promise(r => a.setTimeout(r, 40));
+      check('K.place: drawn before its name is known, it asks once (mcp_planet_names) and fills itself in', before === '2-17' && late.textContent === 'PROXIMA THRUN' && late.title === 'Proxima Thrun · 2-17' && a.__CALLS__.some(c => c.command === 'mcp_planet_names' && c.args.ids.includes('2-17')), before + ' → ' + late.textContent);
+    }
     pd.click();
     check('…it opens the map of that planet', mapped === '2-223');
     check('…and is absent when no planet is known', K.planetDoor(null) === null && K.planetDoor('') === null && K.planetDoor('1-61') === null);
@@ -217,7 +233,8 @@ check('merged: a command no room on screen answers still has an owner', (await g
   await settle(a, 40);
   const tk = da.querySelector('.sx-float');
   const val = [...tk.querySelectorAll('.sx-ticket-value')];
-  check('a ticket is a named modal dialog with the focus on its verb', tk.getAttribute('role') === 'dialog' && tk.getAttribute('aria-modal') === 'true' && tk.getAttribute('aria-label') === 'Retune' && da.activeElement.textContent === 'RETUNE');
+  check('F4: a ticket is a named modal dialog and the keys start on CANCEL, never on the verb that signs', tk.getAttribute('role') === 'dialog' && tk.getAttribute('aria-modal') === 'true' && tk.getAttribute('aria-label') === 'Retune' && da.activeElement.textContent === 'CANCEL', da.activeElement.textContent);
+  check('F6 / W-10: a ticket\'s label is read whole too (it wraps, no ellipsis class)', [...tk.querySelectorAll('.sx-ticket-row')].every(r => r.firstChild.classList.contains('sx-ticket-label') && !r.firstChild.classList.contains('el')) && /\.sx-ticket-row > \.sx-ticket-label \{[^}]*white-space: normal[^}]*overflow-wrap: break-word[^}]*text-overflow: clip[^}]*flex: 0 0 auto/.test(css));
   check('a ticket\'s values are whole: they wrap, nothing is cut', val.length === 3 && val[0].textContent === long.toUpperCase().replace('Α', 'α') && tk.querySelectorAll('.sx-ticket-row').length === 3 && /\.sx-ticket-row > \.sx-ticket-value \{[^}]*white-space: normal[^}]*overflow-wrap: anywhere/.test(css) && !tk.querySelector('.sx-ticket-row .el:last-child'), val[0] && val[0].textContent);
   check('…it is as tall as its wrapped rows need, and scrolls its rows past the window', parseFloat(tk.style.height) > 150 + 3 * 18 && /\.sx-ticket > \.sx-fit > \.sx-ticket-rows \{[^}]*overflow: hidden auto/.test(css), tk.style.height);
   [...tk.querySelectorAll('a')].find(x => x.textContent === 'RETUNE').click(); await settle(a, 80);
@@ -235,7 +252,7 @@ check('merged: a command no room on screen answers still has an owner', (await g
   check('the dock is a named region with tabs', dock.getAttribute('role') === 'complementary' && dock.querySelectorAll('[role=tab]').length === 2 && dock.querySelector('[role=tab]').getAttribute('aria-selected') === 'true' && dock.querySelector('[role=tab]').title === 'ORBITAL HYDRO');
   da.dispatchEvent(new a.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await settle(a, 30);
   check('Escape closes the dock', !da.getElementById('sx-dock'));
-  check('the dock lies over a screen it would squeeze under 560 px, and its tab names cannot overlap', /const ROOM_MIN = 560;/.test((await import('node:fs')).readFileSync(new URL('../../frontend/console/shell.js', import.meta.url), 'utf8')) && /#sx-dock \.sui-screen-nav-item \{ max-width: 132px; overflow: hidden; text-overflow: ellipsis/.test(css));
+  check('W11: the screen narrows beside the dock down to 420 px; under that the dock lies over it, below the window\'s own strip', /top: var\(--sx-dock-top, 34px\)/.test(css) && /setProperty\('--sx-dock-top'/.test((await import('node:fs')).readFileSync(new URL('../../frontend/console/shell.js', import.meta.url), 'utf8')) && /const ROOM_MIN = 420;/.test((await import('node:fs')).readFileSync(new URL('../../frontend/console/shell.js', import.meta.url), 'utf8')) && /#sx-dock \.sui-screen-nav-item \{ max-width: 132px; overflow: hidden; text-overflow: ellipsis/.test(css));
 
   // "Messages about <object>": the shell's own talk, with no room's wrapper
   {
@@ -265,5 +282,64 @@ check('merged: a command no room on screen answers still has an owner', (await g
   a.ConsoleTextSize('large');
   check('the native View ▸ Text Size reaches the page', da.documentElement.dataset.text === 'large' && a.Shell.textSize() === 'large');
   a.Shell.textSize('medium');
+
+  // ── Review round 2 (2026-12-12) ──
+  // T-01: the α mark never takes a label's capitals, wherever the text came from
+  const ws2 = da.getElementById('workspace');
+  const raw = K.L('IT CAN TAKE 9.08Kα MORE, NOT 181.29KΑ'); ws2.append(raw);
+  const late = K.L('x'); ws2.append(late); late.textContent = 'swept 4α from 4 players';
+  const alert2 = K.failed(new Error('reactor 3-1 is at its stake cap: it can take 9.08Kα more')); ws2.append(alert2);
+  await settle(a, 30);
+  const marks = n => [...n.querySelectorAll('.sx-a')].map(x => x.textContent).join('');
+  check('T-01: a lower-case α inside a capitalised label is kept in its own span (CSS would draw it Α)', marks(raw) === 'αα' && raw.textContent === 'IT CAN TAKE 9.08Kα MORE, NOT 181.29Kα' && /\.sx-a \{ text-transform: none/.test(css), raw.textContent);
+  check('T-01: …also when the text is set after the node was built, and in a refusal', marks(late) === 'α' && late.textContent === 'swept 4α from 4 players' && marks(alert2) === 'α');
+  check('T-01: K.alpha keeps one mark, and a name in Greek capitals is left alone', K.alpha(5).querySelectorAll('.sx-a').length === 1 && (() => { const n = K.L('ΑΘΗΝΑ'); ws2.append(n); K.keepMarks(n); return n.textContent === 'ΑΘΗΝΑ' && !n.querySelector('.sx-a'); })());
+  check('D16: an Alpha amount that rounds to nothing is 0, never -0', K.alpha(-0.0000001).textContent === '0α' && K.alpha(-0).textContent === '0α' && K.alpha(-0.0004).textContent === '0α' && K.alpha(-2.5).textContent === '-2.5α' && K.num(-0.2) === '0' && K.alphaText('-0α').textContent === '0α');
+  // L12 / A2: health says its state by colour and always carries its number
+  const full = K.health(3, 3), hurt = K.health(2, 3), bad = K.health(1, 3), none = K.health(null, 3);
+  const fill = n => n.querySelector('.sui-progress-bar-fill').style.backgroundColor;
+  check('L12: a health bar is coloured by state: whole, damaged, critical', fill(full) === 'var(--accent-primary)' && fill(hurt) === 'var(--text-warning)' && fill(bad) === 'var(--accent-destructive)' && full.dataset.state === 'full' && hurt.dataset.state === 'damaged' && bad.dataset.state === 'critical');
+  check('A2: …and always has its number beside it and in its name', /3 OF 3$/.test(full.textContent) && /2 OF 3$/.test(hurt.textContent) && hurt.querySelector('[role=img]').getAttribute('aria-label') === 'Health 2 of 3, damaged' && none.textContent === '—');
+  check('L12: a bar drawn with the health token takes the same colours without the room changing', fill(K.bar(100, 'struct-health-bar-health').parentElement || (() => { const w = K.el('div'); w.append(K.bar(100, 'struct-health-bar-health')); return w; })()) === 'var(--accent-primary)' && (() => { const w = K.el('div'); w.append(K.bar(50, 'struct-health-bar-health')); return fill(w); })() === 'var(--text-warning)');
+  // A1: a table row's cells carry their column names; a checkbox is not nested in a button
+  const tbl = K.table([['NAME', 40], ['ORE', 30], ['STRUCTS', 30]], [['Beverly', '149', '25'], [K.chk('Pick', false), '7', null]], { onRow() {} });
+  const [r1, r2] = tbl.querySelectorAll('tbody tr');
+  check('A1: a row is named with its column names', r1.getAttribute('aria-label') === 'Beverly, ORE 149, STRUCTS 25' && r1.cells[1].dataset.col === 'ORE' && r1.cells[2].dataset.col === 'STRUCTS');
+  check('A1: a row that holds a checkbox is not a button around it', r1.getAttribute('role') === 'button' && !r2.hasAttribute('role') && r2.tabIndex === 0 && !!r2.querySelector('input[type=checkbox]'));
+  check('T1: a bare watt pair gets its unit', K.wattsPair('141M/166M') === '141 MW / 166 MW' && K.wattsPair('7k/10k') === '7 KW / 10 KW' && K.wattsPair('900/2K') === '900 W / 2 KW' && K.wattsPair(null) === '—');
+
+  // W13: a tab switch keeps the screen before, dimmed, while the next one reads
+  {
+    const b = await boot({ hash: '#armada/roster', rooms: ['armada'], fixtures: ['armada'] }), db = b.document;
+    let release = null;
+    b.Shell.register('one', { label: 'ONE', subs: [['a', 'A'], ['b', 'B']], render(ctx) {
+      if (ctx.sub === 'a') { ctx.host.append(b.Kit.sec('FIRST', b.Kit.L('FIRST SCREEN'))); return; }
+      ctx.load(() => new Promise(r => { release = r; }), () => b.Kit.L('SECOND SCREEN'), 'READING B');
+    } });
+    await go(b, '#one/a'); await settle(b, 40);
+    check('W13: a screen that draws at once is shown at once, with nothing kept over it', /FIRST SCREEN/.test(text(b)) && !db.querySelector('.sx-prev') && !db.getElementById('workspace').classList.contains('sx-wait'));
+    await go(b, '#one/b'); await settle(b, 40);
+    const layer = db.querySelector('.sx-prev');
+    check('W13: while the next tab reads, the one before stays on show, dimmed and inert', !!layer && /FIRST SCREEN/.test(layer.textContent) && layer.getAttribute('aria-hidden') === 'true' && layer.hasAttribute('inert') && db.getElementById('workspace').classList.contains('sx-wait') && /READING B/.test(text(b)) && !/FIRST SCREEN/.test(text(b)));
+    check('W13: …the kept screen is outside the screen being drawn, and says it is reading', !db.getElementById('workspace').contains(layer) && /READING/.test(layer.querySelector('.sx-prev-note').textContent) && /\.sx-fit\.sx-wait \{ visibility: hidden; \}/.test(css));
+    release({}); await settle(b, 40);
+    check('W13: when the read lands the new screen takes over', !db.querySelector('.sx-prev') && !db.getElementById('workspace').classList.contains('sx-wait') && /SECOND SCREEN/.test(text(b)));
+    // W11: the full Messages page puts the dock away
+    b.Shell.register('comms', { label: 'MESSAGES', subs: [], render(ctx) { ctx.host.append(b.Kit.L('THE PAGE')); } });
+    b.Shell.dock([{ label: 'PLANET 2-223', render() {} }], 0);
+    await go(b, '#one/a'); await settle(b, 30);
+    check('W11: the dock stays beside any other screen', !!db.getElementById('sx-dock'));
+    await go(b, '#comms'); await settle(b, 30);
+    check('W11: …and closes itself when the full Messages page opens', !db.getElementById('sx-dock') && /THE PAGE/.test(text(b)));
+    // A3: a float whose opener is gone hands the keys to the screen, never to the page
+    await go(b, '#one/a'); await settle(b, 30);
+    db.body.focus(); if (db.activeElement && db.activeElement.blur) db.activeElement.blur();
+    const f = b.Shell.float({ w: 200, h: 120, label: 'Dossier 2-223', render(fit) { fit.append(b.Kit.L('x')); } });
+    await settle(b, 20);
+    f.close(); await settle(b, 30);
+    check('A3: closing a float opened with nothing focused lands on the screen\'s heading, not the page', db.activeElement !== db.body && /^H[12]$/.test(db.activeElement.tagName), db.activeElement.tagName);
+    // W14: a float with more below says so
+    check('W14: a float marks its lower edge while there is more below', /\.sx-float\.sx-more-down::after/.test(css) && /classList\.toggle\('sx-more-down'/.test((await import('node:fs')).readFileSync(new URL('../../frontend/console/shell.js', import.meta.url), 'utf8')));
+  }
 }
 done();

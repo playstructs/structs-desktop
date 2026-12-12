@@ -11,6 +11,7 @@
 (function () {
   'use strict';
   window.__FIX__ = window.__FIX__ || {};
+  window.__PLANET_NAMES__ = { '2-223': 'Oymop Major', '2-4410': 'Brell IV', '2-17': 'Proxima Thrun', '2-501': 'New Calder', '2-5512': 'Vossa Prime', '2-611': 'Ketch Minor', '2-3309': 'Anwyl Beta', '2-5851': 'Tessaly Gamma', '2-322': 'Ardent Minor', '2-8840': 'Korrin II', '2-61': 'Nega Halvor', '2-95905': 'Wyndle Prime', '2-500': 'Chastra' };
   window.__CALLS__ = [];
   window.__LISTENERS__ = {};
   window.__EMIT__ = (event, payload) => (window.__LISTENERS__[event] || []).forEach(f => f({ event, payload }));
@@ -34,5 +35,13 @@
     /* Real shapes: see src-tauri needs-you rows and mcp_health's chain part. */
     mcp_needs_you: { count: 1, rows: [{ key: 'raid-no-cmd', kind: 'order_blocked', room: 'armada', subject: 'raid', title: 'Raid has no Command Ship', reason: '16 raiders', plan: null, since_ms: 1797000000000, scope: 'armada' }], status: [] },
     mcp_health: { chain: { live_head: 2612440 } },
+    /* Planet names as the chain has them (the perception snapshot's planet rows). 2-8812 and 2-9001 have none. */
+    mcp_planet_names: args => {
+      const book = window.__PLANET_NAMES__, names = {};
+      for (const id of (args && args.ids) || []) if (book[id]) names[id] = book[id];
+      const q = String((args && args.query) || '').trim().toLowerCase();
+      const found = q.length < 2 ? [] : Object.keys(book).filter(id => book[id].toLowerCase().includes(q)).slice(0, 8).map(id => ({ planet_id: id, planet_name: book[id], owner: id === '2-4410' ? '1-88' : undefined, owner_name: id === '2-4410' ? 'Kestrel' : undefined }));
+      return { names, found };
+    },
   });
 })();

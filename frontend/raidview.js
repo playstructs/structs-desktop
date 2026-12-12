@@ -3373,7 +3373,18 @@
     chargeOfPlayer: function (pid, fallback) { return chargeOfPlayer(pid, fallback); },
     chargeSince: function (last) { return chargeSince(last); },
   });
-  var renderHeader = hud.renderHeader, renderSide = hud.renderSide, paintPfp = hud.paintPfp;
+  /* The corner HUD's power reading carries its unit ("5 KW / 7 KW", not "5k/7k"). The map window shows that HUD
+   * in FULL MAP; the Simulator has no power reading. */
+  function wattsPair(text) {
+    var m = /^\s*([\d.,]+)\s*([KMG]?)W?\s*\/\s*([\d.,]+)\s*([KMG]?)W?\s*$/i.exec(String(text == null ? '' : text));
+    return m ? m[1] + ' ' + m[2].toUpperCase() + 'W / ' + m[3] + ' ' + m[4].toUpperCase() + 'W' : String(text == null ? '' : text).toUpperCase();
+  }
+  var renderHeader = function () {
+    hud.renderHeader();
+    var snap = state.snapshot, energy = document.getElementById('rv-energy');
+    if (energy && snap && !snap.sim && params.sim !== '1' && snap.owner_energy) energy.textContent = wattsPair(snap.owner_energy);
+  };
+  var renderSide = hud.renderSide, paintPfp = hud.paintPfp;
   var paintBattery = hud.paintBattery, whoLine = hud.whoLine, chargeLevel = hud.chargeLevel;
   var fmtAge = hud.fmtAge, humanStatus = hud.humanStatus, fmtNum = hud.fmtNum, setText = hud.setText;
 
@@ -3531,31 +3542,9 @@
   var logState = log.logState, applyLog = log.applyLog, refreshLog = log.refreshLog;
   var renderLog = log.renderLog, renderLogError = log.renderLogError, LOG_LIMIT = log.LOG_LIMIT;
 
-  /* Comms on demand (redesign D): the toggle in the bar under the board opens
-   * the rail; the choice is remembered. Its badge mirrors the rail's count. A
-   * failure's ticker line is dismissed by a click. */
+  /* The bar under the board holds the ticker: a failure's line is dismissed by a click. (The rail beside the
+   * board shows only where it is given a room of its own: the Simulator's talk, `data-sim-talk`.) */
   function wireFoot() {
-    var root = document.documentElement;
-    var b = document.getElementById('rv-chat-open');
-    var KEY = 'structs.raidview.comms';
-    function setOpen(open, save) {
-      root.toggleAttribute('data-comms-open', open);
-      if (b) b.setAttribute('aria-expanded', open ? 'true' : 'false');
-      if (save) { try { localStorage.setItem(KEY, open ? '1' : '0'); } catch (e) { /* private window */ } }
-    }
-    var saved = null;
-    try { saved = localStorage.getItem(KEY); } catch (e) { saved = null; }
-    setOpen(saved === '1', false);
-    if (b) b.addEventListener('click', function (e) { e.preventDefault(); setOpen(!root.hasAttribute('data-comms-open'), true); });
-    var src = document.getElementById('rv-chat-count'), badge = document.getElementById('rv-chat-badge');
-    function sync() {
-      if (!badge) return;
-      var t = src ? src.textContent.trim() : '';
-      badge.textContent = t;
-      badge.classList.toggle('hidden', !t);
-    }
-    if (src && window.MutationObserver) new MutationObserver(sync).observe(src, { childList: true, characterData: true, subtree: true });
-    sync();
     var n = document.getElementById('rv-note');
     if (n) n.addEventListener('click', function () { if (n.classList.contains('stays')) note(null); });
   }
@@ -3564,8 +3553,13 @@
     // The zoom toggle shares this bar; wire it here so both controls in the
     // strip are set up in one place.
     observeBoardViewport();
-    wireChat();
-    wireComposer();
+    /* Framed by the map window or the Console's map screen (`embed=1`), the rail is never drawn: the window that
+     * frames this page reads and writes the place's Messages itself, so nothing is read for a rail nobody sees.
+     * The Simulator's rail (its own room) is wired as before. */
+    if (params.embed !== '1' || params.sim === '1') {
+      wireChat();
+      wireComposer();
+    }
     var fit = document.getElementById('rv-fit-toggle');
     if (fit) {
       syncFitToggle();
@@ -4153,31 +4147,14 @@
     }
     var stage = document.getElementById('rv-stage');
     if (stage) stage.classList.toggle('paused', on);
-    var btn = document.getElementById('rv-pause');
-    if (btn) btn.setAttribute('aria-pressed', on ? 'true' : 'false');
     if (!on && queue.length && !playing) playNext();
   }
-  /* The bar over the scene: `32 in the room` · Pause. Not in a Terminal card
-   * or the Simulator (each has its own frame and controls). */
+  /* The stage is a `.v-live` scene: `setPaused` holds every moving part on it (GIFs rest, CSS motion pauses,
+   * lotties freeze, beats wait). The control is the window's: the map window's title strip offers PAUSE while a
+   * raid or a replay plays (`RaidView.setPaused`). */
   function initScene() {
-    var left = document.getElementById('rv-left');
     var stage = document.getElementById('rv-stage');
-    if (!left || !stage || document.getElementById('rv-scene-bar')) return;
-    if (params.embed === '1' || params.sim === '1') return;
-    var bar = el('div', 'rv-scene-bar');
-    bar.id = 'rv-scene-bar';
-    var n = el('span', 'rv-room-n sui-text-label hidden');
-    n.id = 'rv-room-n';
-    bar.appendChild(n);
-    var b = el('button', 'sui-screen-btn sui-mod-secondary rv-pause', 'Pause');
-    b.id = 'rv-pause';
-    b.type = 'button';
-    bar.appendChild(b);
-    left.insertBefore(bar, left.firstChild);
-    if (window.GifOnce) window.GifOnce.pause(stage, b);
-    else stage.classList.add('v-live');
-    // GifOnce toggles the class and aria-pressed; this holds the rest.
-    b.addEventListener('click', function () { setPaused(stage.classList.contains('paused')); });
+    if (stage) stage.classList.add('v-live');
   }
   function crowdPlanet() {
     if (TARGET && TARGET.kind === 'planet') return TARGET.id;
@@ -4196,9 +4173,6 @@
   }
   function renderCrowd() {
     var room = scene.room;
-    var n = document.getElementById('rv-room-n');
-    var words = window.RaidCrowd && room ? window.RaidCrowd.inRoomWords(room) : null;
-    if (n) { n.textContent = words || ''; n.classList.toggle('hidden', !words); }
     var chat = document.getElementById('rv-chat');
     var old = document.getElementById('rv-crowd');
     var focused = old && old.contains(document.activeElement) ? document.activeElement : null;
@@ -4406,7 +4380,9 @@
         fleetLocationObserved = true;
         setCrowdLocation(p.planet_id);
       }
-      note('Fleet ' + p.fleet_id + (p.planet_id ? ' arrived at planet ' + p.planet_id : ' left orbit'),
+      /* The planet by its name where the Console's kit knows one ("arrived at Oymop Major · 2-223"), else "planet 2-223". */
+      var arrivedAt = p.planet_id && window.Kit && window.Kit.placeText ? window.Kit.placeText(p.planet_id, p.planet_name, true) : '';
+      note('Fleet ' + p.fleet_id + (p.planet_id ? ' arrived at ' + (arrivedAt && arrivedAt !== p.planet_id ? arrivedAt : 'planet ' + p.planet_id) : ' left orbit'),
         'sui-mod-primary');
     });
     window.StructsEvents.listen(scoped('raid-detached'), function (e) {
@@ -4493,6 +4469,7 @@
     COL: COL,
     domId: domId,
     _state: state,
+    setPaused: setPaused,
     // The comms rail's room state — which of "a room of its own" and "a
     // search across every room" this panel is doing, and the two predicates
     // that everything else keys off.

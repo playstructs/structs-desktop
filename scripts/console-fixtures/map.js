@@ -72,7 +72,11 @@
   });
   const quiet = base({ planet_id: '2-500', owner: '1-61', owner_name: 'Tern', stored_ore: 12, owner_charge: 1,
     structs: [unit('5-510', 14, 'Ore Extractor', 'planet', '1-61', 'land', 0, 3, 3)] });
-  const PLANETS = { '2-223': own, '2-8812': watched, '2-4410': raided, '2-500': quiet };
+  /* A planet that has been mined out: the observation still reads "vulnerable" (its owner's fleet is not there);
+     only its own record says it is complete (as the live 2-95905 did). */
+  const spent = base({ planet_id: '2-95905', owner: '1-61', owner_name: 'Tern', stored_ore: 0, owner_charge: 1, owner_defenses_secure: false, owner_energy: '7k/10k', structs: [] });
+  const PLANETS = { '2-223': own, '2-8812': watched, '2-4410': raided, '2-500': quiet, '2-95905': spent };
+  const RAIDERS = { '1-271': true };
   const FLEETS = { '9-271': '2-4410', '9-194': '2-223' };
   const copy = v => JSON.parse(JSON.stringify(v));
   const earlier = window.__FIX__.mcp_ticket_preview, earlierSign = window.__FIX__.mcp_ticket_sign;
@@ -111,13 +115,27 @@
     mcp_raid_view_unwatch: { ok: true },
     mcp_raid_view_open: args => ({ ok: true, label: 'raid-' + (args.planetId || args.fleetId) }),
     simulator_open: null,
+    /* The planet's own record (mcp_object_records): its status is "active" until it is mined out ("complete"). */
+    mcp_object_records: a => ({ source: 'Configured chain LCD', records: (a.ids || []).map(id => (PLANETS[id]
+      ? { id, path: '/structs/planet/' + id, record: { Planet: { id, owner: PLANETS[id].owner, status: id === '2-95905' ? 'complete' : 'active' } }, height: 2612440, server_time: null }
+      : { id, path: '/structs/planet/' + id, error: 'API returned 500: object not found', absent: true })) }),
     mcp_ticket_preview(args) {
+      /* A raid, as war.rs plans it: a replicant that may raid gets the plan; anyone else is refused in words. */
+      if (args.act === 'raid') {
+        const { planet, raider } = args.args, fleet = '9-' + String(raider).slice(2);
+        if (!RAIDERS[raider]) return { act: 'raid', planet, raider, fleet, plan: { label: 'Raid ' + planet, key: 'cmd-enter' }, effect: [], signs: [], signs_words: 'none', signatures: 0, steps: [], gaps: [], refusal: { words: 'Raid ' + planet + ' not sent · ' + raider + ' is not a raider', code: 'not_raider' } };
+        return { act: 'raid', planet, raider, fleet, plan: { label: 'Raid ' + planet + ' · Dusk Heron', key: 'cmd-enter' }, gaps: [], window: { kind: 'away', open: true, words: 'open · fleet away' },
+          effect: [{ label: 'Lead', value: 'Dusk Heron · online · charge 5 of 5' }, { label: 'Window', value: 'open · fleet away' }, { label: 'Proof', value: '1.2 MH/s · shield 28000' },
+            { label: 'Home', value: '2-271 open while ' + fleet + ' is away · 40 ore at risk' }, { label: 'Prize', value: '12 ore if it lands' }],
+          signs: [['move', 1], ['raid proof', 1]], signs_words: '1 move · 1 raid proof', signatures: 2, steps: [{ msg: 'move', done: false }, { msg: 'raid proof', done: false }] };
+      }
       if (args.act !== 'raid_call_off') return pass(earlier, args, 'mcp_ticket_preview');
       if (args.args.fleet !== '9-271') return { act: 'raid_call_off', refusal: { words: 'This fleet is not on a raid.' } };
       return { act: 'raid_call_off', fleet: '9-271', planet: '2-4410', effect: [{ label: 'Returns to', value: '2-271', warn: false }, { label: 'Raid', value: 'Abandoned', warn: true }],
         signs: ['fleet-move'], signs_words: '1 signature', signatures: 1, built_at_block: 2612440 };
     },
     mcp_ticket_sign(args) {
+      if (args.act === 'raid') return { ok: true, key: 'op-raid-1', result: { words: 'Sent Raid ' + args.args.planet + ' · Dusk Heron', block: 2612441 }, fleets: ['9-271'], steps: [{ msg: 'move', done: true }, { msg: 'raid proof', done: false }] };
       if (args.act !== 'raid_call_off') return pass(earlierSign, args, 'mcp_ticket_sign');
       return { ok: true, key: 'op-recall-1', result: { words: 'Fleet 9-271 is returning home.' } };
     },

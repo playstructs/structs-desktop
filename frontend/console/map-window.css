@@ -1,0 +1,78 @@
+/* Structs Desktop — the map window (map-window.html): arrangement only.
+ *
+ * The window is the Console's map screen standing alone, so everything drawn
+ * in it is SUI and the kit (kit.css). This file lays out its own pieces: the
+ * title strip, a panel each side of the framed map, the Messages section, the
+ * battle-log drawer, FULL MAP and the narrow layout. Tokens only. */
+
+#mw { position: absolute; inset: var(--spacing-xs); display: flex; }
+#mw > .sui-panel-chunk { min-width: 0; min-height: 0; }
+#mw .mw-screen { position: relative; display: flex; flex-direction: column; flex-grow: 1; min-width: 0; min-height: 0; }
+
+/* The title strip: the place and its state lead, the window's controls end it. It wraps before it cuts a control. */
+.mw-strip { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-xs) var(--spacing-md); min-height: 28px; padding: var(--spacing-xs) var(--spacing-md); border-bottom: 1px solid var(--border); }
+.mw-strip > .ln { align-self: center; min-height: 22px; }
+.mw-strip > .sp { align-self: center; }
+.mw-lead { flex: 0 1 auto; min-width: 0; }
+.mw-lead > [role="heading"] { flex: 0 1 auto; }
+.mw-owner { flex: 0 1 auto; min-width: 0; gap: var(--spacing-sm); }
+.mw-owner > a { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mw-state { flex: none; }
+.mw-tools { flex: none; gap: var(--spacing-md); margin-inline-start: auto; }
+.mw-tools.ln { flex-wrap: nowrap; }
+.mw-mail { min-width: 16px; min-height: 16px; justify-content: center; }
+.mw-mail.sx-on { color: var(--accent-primary-active); }
+.mw-door-status:empty, #rv-warning-origin.hidden, #rv-warning-status.hidden { display: none; }
+/* PANELS: the two side panels, as two checkboxes under the strip's end. */
+.mw-menu { position: absolute; top: 30px; inset-inline-end: var(--spacing-md); z-index: 6; background: var(--page-background); }
+
+/* A window too narrow for the left panel says it in one line under the strip. */
+.mw-line { flex: none; padding: 0 var(--spacing-md); border-bottom: 1px solid var(--border-subtle); overflow: hidden; }
+.mw-line-row { gap: var(--spacing-lg); min-height: 20px; overflow: hidden; }
+.mw-pair { flex: none; align-self: center; gap: var(--spacing-xs); }
+
+/* A panel each side, the real map between them. */
+.mw-body { position: relative; flex: 1; min-height: 0; display: flex; align-items: stretch; }
+/* A window with no place to show says so where the map would be. */
+.mw-body > .ln { align-self: flex-start; padding: var(--spacing-md); }
+.mw-side { flex: none; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--spacing-md); min-width: 0; min-height: 0; overflow: hidden auto; }
+.mw-left { width: clamp(160px, 25%, 272px); padding: var(--spacing-md); }
+.mw-mid { position: relative; flex: 1; min-width: 0; min-height: 0; border-inline: 1px solid var(--border); }
+.mw-mid > iframe { position: absolute; left: 0; top: 0; width: 100%; height: 100%; border: 0; }
+#mw[data-left="false"] .mw-mid { border-inline-start: 0; }
+#mw[data-right="false"] .mw-mid, #mw.mw-narrow .mw-mid { border-inline-end: 0; }
+/* In a side panel a reading that does not fit beside its label goes under it, whole; a struct's row stays one line. */
+.mw-side .ln:has(> .sp) { flex-wrap: wrap; row-gap: 0; }
+.mw-side .ln.mp-unit, .mw-side .ln.mw-msg, .mw-side .ln.mw-compose, .mw-side .ln.mw-head { flex-wrap: nowrap; }
+/* A reading too long for the panel's width goes onto more lines between its words, at the panel's end. */
+.mw-side .ln:not(.mp-unit):has(> .sp) > .sp + .sui-text-label { white-space: normal; text-align: end; }
+.mw-side .ln:has(> .sp) > .sp + * { margin-inline-start: auto; }
+/* A side (portrait, name, standing): the name keeps room for itself; the standing goes under it when it must. */
+.mw-side .ln:has(> .pp) > .pp + .col { flex: 0 1 auto; min-width: 48px; }
+.mw-card { cursor: pointer; }
+/* A section's tag is read whole in a narrow panel: it goes onto a second line before it is cut. */
+.mw-side .sx-sec > .sui-section-tag { max-width: 100%; box-sizing: border-box; height: auto; white-space: normal; }
+
+/* The right panel is never wider than a quarter of the window: the selection or a raid's facts, then Messages. */
+.mw-right { width: min(272px, 25%); gap: 0; overflow: hidden; }
+.mw-facts { flex: 0 1 auto; max-height: 60%; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--spacing-md); min-height: 0; padding: var(--spacing-md); overflow: hidden auto; }
+.mw-facts:has(+ .mw-msgs[hidden]) { flex: 1; max-height: none; }
+.mw-msgs { flex: 1; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--spacing-sm); min-height: 0; padding: var(--spacing-md); }
+.mw-facts:not([hidden]) + .mw-msgs { border-top: 1px solid var(--border); }
+.mw-msg-list { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--spacing-sm); overflow: hidden auto; }
+.mw-msg { flex: none; align-items: flex-start; gap: var(--spacing-sm); white-space: normal; }
+.mw-head { flex: none; gap: var(--spacing-sm); }
+.mw-head > [role="heading"] { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mw-shut { flex: none; min-width: 16px; min-height: 16px; justify-content: center; }
+.mw-msg > .col { flex: 1; min-width: 0; }
+.mw-msg .sx-read { overflow-wrap: anywhere; }
+.mw-compose { flex: none; gap: var(--spacing-sm); }
+.mw-face { flex: none; display: block; }
+/* Narrow: the right panel lies over the map, at the same quarter. */
+.mw-right.mw-drawer { position: absolute; inset-block: 0; inset-inline-end: 0; z-index: 3; background: var(--page-background); border-inline-start: 1px solid var(--border); }
+
+/* The battle log: a drawer over the map's foot. */
+.mw-log { position: absolute; inset-inline: 0; bottom: 0; z-index: 2; box-sizing: border-box; max-height: 45%; display: flex; flex-direction: column; gap: var(--spacing-xs); padding: var(--spacing-md); overflow: hidden auto; background: var(--page-background); border-top: 1px solid var(--border); }
+
+/* FULL MAP: the map takes the window, with the game's own corner HUD. */
+#mw.mw-full .mw-mid { border-inline: 0; }

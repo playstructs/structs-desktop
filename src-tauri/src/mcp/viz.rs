@@ -1317,6 +1317,13 @@ pub fn timeline(frames: &[Frame], ctx: &Ctx, scope: &Scope, planet: &str, now_ms
     let (mut open_at, mut proof_at): (Option<(f64, Option<u64>)>, Option<(f64, Option<u64>)>) = (None, None);
     let ours = |p: &str| scope.has(ctx, p, None);
     let num = |v: Option<&Value>| crate::mcp::types::numeric_u64(v);
+    let yes = |v: Option<&Value>| matches!(v, Some(Value::Bool(true))) || v.and_then(|x| x.as_str()) == Some("true");
+    // Where the newest raid begins: each raider's arrival and each `initiated`,
+    // each end with its fleet, and each volley's attacker, in the frames' order.
+    let mut arrivals: Vec<(f64, Option<u64>, String)> = Vec::new();
+    let mut initiated: Vec<(f64, Option<u64>, Option<String>)> = Vec::new();
+    let mut end_marks: Vec<(f64, Option<String>)> = Vec::new();
+    let mut volleys: Vec<(f64, String)> = Vec::new();
     for f in frames {
         let d = &f.detail;
         let block = num(d.get("block_height"));
@@ -1324,7 +1331,15 @@ pub fn timeline(frames: &[Frame], ctx: &Ctx, scope: &Scope, planet: &str, now_ms
         match f.category.as_str() {
             "struct_attack" => {
                 let attacker = sv("attackerPlayerId").unwrap_or_default();
-                for shot in d.get("eventAttackShotDetail").and_then(|x| x.as_array()).into_iter().flatten() {
+                volleys.push((f.ts_ms, attacker.clone()));
+                let shots: Vec<&Value> = d.get("eventAttackShotDetail").and_then(|x| x.as_array()).into_iter().flatten().collect();
+                // The attacker can die in its own volley: to the planet's cannon, or to any
+                // return fire that leaves it at zero. Those are stated on the volley, not
+                // on a shot, and are written on the volley's last shot.
+                let volley_kill = yes(d.get("planetaryDefenseCannonDamageDestroyedAttacker"))
+                    || matches!((num(d.get("attackerHealthBefore")), num(d.get("attackerHealthAfter"))), (Some(a), Some(0)) if a > 0);
+                let mut attacker_dead = false;
+                for (i, shot) in shots.iter().enumerate() {
                     let s2 = |k: &str| shot.get(k).and_then(|v| v.as_str()).map(String::from);
                     let ambit = s2("targetStructOperatingAmbit").unwrap_or_default().to_ascii_lowercase();
                     let lane = AMBITS.iter().find(|a| **a == ambit).copied().unwrap_or("land");
@@ -1333,6 +1348,10 @@ pub fn timeline(frames: &[Frame], ctx: &Ctx, scope: &Scope, planet: &str, now_ms
                         Some(Value::String(x)) => x == "true",
                         _ => false,
                     };
+                    let by_shot = b("targetCounterDestroyedAttacker")
+                        || shot.get("eventAttackDefenderCounterDetail").and_then(|x| x.as_array()).into_iter().flatten().any(|c| yes(c.get("counterDestroyedAttacker")));
+                    let dead = !attacker_dead && (by_shot || (volley_kill && i + 1 == shots.len()));
+                    attacker_dead |= dead;
                     lanes.get_mut(lane).unwrap().push(json!({
                         "t_ms": f.ts_ms, "block": block,
                         "side": if ours(&attacker) { "us" } else { "them" },
@@ -1341,15 +1360,31 @@ pub fn timeline(frames: &[Frame], ctx: &Ctx, scope: &Scope, planet: &str, now_ms
                         "hp_before": num(shot.get("targetHealthBefore")), "hp_after": num(shot.get("targetHealthAfter")),
                         "destroyed": b("targetDestroyed"), "countered": b("targetCountered"),
                         "evaded": b("evaded"), "blocked": b("blocked"),
+                        // The attacker destroyed by the answer to this shot (the target's own
+                        // counter, a defender's counter), once per volley.
+                        "attacker_destroyed": dead,
+                        // The struct that stepped in front of this shot, and whether it died there.
+                        "blocker_struct": s2("blockedByStructId"), "blocker_type": s2("blockedByStructType"),
+                        "blocker_destroyed": b("blockerDestroyed"),
                     }));
                 }
             }
-            "fleet_arrive" | "fleet_depart" => fleet.push(json!({
+            "fleet_arrive" | "fleet_depart" => {
+                if f.category == "fleet_arrive" {
+                    if let Some(fl) = sv("fleet_id") {
+                        arrivals.push((f.ts_ms, block, fl));
+                    }
+                }
+                fleet.push(json!({
                 "t_ms": f.ts_ms, "block": block, "kind": if f.category == "fleet_arrive" { "arrived" } else { "left" },
                 "fleet": sv("fleet_id"), "owner": sv("fleet_id").and_then(|fl| (ctx.lk.fleet_owner)(&fl)),
-            })),
+                }))
+            }
             "raid_status" => {
                 let status = sv("status").unwrap_or_default();
+                if status == "initiated" {
+                    initiated.push((f.ts_ms, block, sv("fleet_id")));
+                }
                 if status == "shieldsVulnerable" && open_at.is_none() {
                     open_at = Some((f.ts_ms, block));
                 }
@@ -1361,10 +1396,11 @@ pub fn timeline(frames: &[Frame], ctx: &Ctx, scope: &Scope, planet: &str, now_ms
                         proof.push(json!({ "from_ms": a, "from_block": ab, "to_ms": f.ts_ms, "to_block": block }));
                     }
                     let raider = sv("fleet_id").and_then(|fl| (ctx.lk.fleet_owner)(&fl));
+                    end_marks.push((f.ts_ms, sv("fleet_id")));
                     ends.push(json!({
                         "t_ms": f.ts_ms, "block": block, "status": status,
                         "outcome": by.trim_start_matches("raids_by_"),
-                        "raider": raider, "defender": sv("player_id"),
+                        "fleet": sv("fleet_id"), "raider": raider, "defender": sv("player_id"),
                         "side": if raider.as_deref().is_some_and(ours) { "us" } else if sv("player_id").as_deref().is_some_and(ours) { "them" } else { "neither" },
                         "seized_ore_g": d.get("seized_ore").and_then(|v| v.as_f64().or_else(|| v.as_str().and_then(|x| x.parse().ok()))),
                     }));
@@ -1388,14 +1424,123 @@ pub fn timeline(frames: &[Frame], ctx: &Ctx, scope: &Scope, planet: &str, now_ms
     if let Some((a, ab)) = proof_at {
         proof.push(json!({ "from_ms": a, "from_block": ab, "to_ms": now_ms, "to_block": Value::Null, "live": true }));
     }
+    let raid = newest_raid(ctx, scope, &arrivals, &initiated, &end_marks, &volleys, ends.last());
     json!({
         "planet": planet, "scope": scope.key(),
+        "raid": raid,
         "lanes": AMBITS.iter().map(|a| json!({ "ambit": a, "marks": lanes[a] })).collect::<Vec<_>>(),
         "fleet": fleet, "window": window, "proof": proof, "ends": ends,
         // The race readout is the Raid view's simulation; this record holds no odds.
         "odds": Value::Null,
         "frames": frames.len(),
     })
+}
+
+/// The newest raid in the frames: whose fleet, who defended, and when it ran.
+///
+/// A planet's frames hold every fleet that came and went in the window: the
+/// owner's own fleet coming home, and earlier raids. A raid begins when the
+/// RAIDING fleet arrives (the chain writes `raid_status: initiated` for that
+/// fleet at its arrival), so `from_ms` is that fleet's last arrival after the
+/// raid before it ended; with no arrival in the record, its `initiated`; with
+/// neither, its first volley. `after_ms` is the end of the raid before this
+/// one: nothing at or before it belongs to this raid. `Null` when the frames
+/// name no raid.
+fn newest_raid(
+    ctx: &Ctx,
+    scope: &Scope,
+    arrivals: &[(f64, Option<u64>, String)],
+    initiated: &[(f64, Option<u64>, Option<String>)],
+    end_marks: &[(f64, Option<String>)],
+    volleys: &[(f64, String)],
+    last_end: Option<&Value>,
+) -> Value {
+    // A raid still running: an `initiated` after the last end.
+    let last_end_ts = end_marks.last().map(|e| e.0);
+    let live = initiated.last().filter(|i| last_end_ts.is_none_or(|e| i.0 > e));
+    let (to_ms, after_ms, fleet, end) = match (live, end_marks.last()) {
+        (Some(i), _) => (None, last_end_ts, i.2.clone(), None),
+        (None, Some((ts, fl))) => {
+            let before = end_marks.len().checked_sub(2).map(|i| end_marks[i].0);
+            let fl = fl.clone().or_else(|| initiated.iter().rev().find(|i| i.0 <= *ts && before.is_none_or(|b| i.0 > b)).and_then(|i| i.2.clone()));
+            (Some(*ts), before, fl, last_end)
+        }
+        (None, None) => return Value::Null,
+    };
+    let inside = |ts: f64| after_ms.is_none_or(|a| ts > a) && to_ms.is_none_or(|t| ts <= t);
+    let raider = fleet.as_deref().and_then(|fl| (ctx.lk.fleet_owner)(fl)).or_else(|| end.and_then(|e| e["raider"].as_str().map(String::from)));
+    let arrived = fleet.as_deref().and_then(|fl| arrivals.iter().rev().find(|a| a.2 == fl && inside(a.0)));
+    let began = initiated.iter().rev().find(|i| inside(i.0) && (fleet.is_none() || i.2.is_none() || i.2 == fleet));
+    let first_shot = raider.as_deref().and_then(|r| volleys.iter().find(|v| v.1 == r && inside(v.0)));
+    let (from_ms, from_block, from) = match (arrived, began, first_shot) {
+        (Some(a), _, _) => (Some(a.0), a.1, "arrival"),
+        (None, Some(i), _) => (Some(i.0), i.1, "initiated"),
+        (None, None, Some(v)) => (Some(v.0), None, "first_shot"),
+        _ => (None, None, "unknown"),
+    };
+    let defender = end.and_then(|e| e["defender"].as_str().map(String::from));
+    json!({
+        "fleet": fleet, "raider": raider, "defender": defender,
+        "raider_guild": raider.as_deref().and_then(|p| (ctx.lk.guild_of)(p)),
+        "defender_guild": defender.as_deref().and_then(|p| (ctx.lk.guild_of)(p)),
+        "side": if raider.as_deref().is_some_and(|p| scope.has(ctx, p, None)) { "us" } else if defender.as_deref().is_some_and(|p| scope.has(ctx, p, None)) { "them" } else { "neither" },
+        "from_ms": from_ms, "from_block": from_block, "from": from,
+        "to_ms": to_ms, "after_ms": after_ms, "live": to_ms.is_none(),
+        "took_ms": match (from_ms, to_ms) { (Some(a), Some(b)) if b >= a => Some(b - a), _ => None },
+    })
+}
+
+/// The names behind a timeline's ids, from what this install already knows
+/// (the primary, the replicants' callsigns, the snapshot's usernames, the
+/// guild list): `{players: {id: name}, guilds: {id: name}}` and the planet's
+/// owner. An id with no known name is left out: the screen shows the id.
+pub(crate) fn name_timeline(mut v: Value) -> Value {
+    let mut players: BTreeMap<String, String> = BTreeMap::new();
+    let mut guilds: BTreeMap<String, String> = BTreeMap::new();
+    let mut ids: Vec<String> = Vec::new();
+    let planet = v["planet"].as_str().unwrap_or_default().to_string();
+    let owner = crate::mcp::perception::with_snapshot(|s| {
+        s.planet_row(&planet).and_then(|r| r.get("owner")).and_then(|o| o.as_str()).filter(|o| !o.is_empty()).map(String::from)
+    })
+    .flatten();
+    ids.extend(owner.clone());
+    for k in ["raider", "defender"] {
+        ids.extend(v["raid"][k].as_str().map(String::from));
+    }
+    for e in v["ends"].as_array().into_iter().flatten() {
+        for k in ["raider", "defender"] {
+            ids.extend(e[k].as_str().map(String::from));
+        }
+    }
+    for f in v["fleet"].as_array().into_iter().flatten() {
+        ids.extend(f["owner"].as_str().map(String::from));
+    }
+    for l in v["lanes"].as_array().into_iter().flatten() {
+        for m in l["marks"].as_array().into_iter().flatten() {
+            for k in ["attacker", "target"] {
+                ids.extend(m[k].as_str().map(String::from));
+            }
+        }
+    }
+    ids.sort();
+    ids.dedup();
+    let lk = Lookups::live();
+    for id in ids.iter().filter(|i| !i.is_empty()) {
+        let n = crate::mcp::feed::name_of(id);
+        if !n.is_empty() && n != *id {
+            players.insert(id.clone(), n);
+        }
+        if let Some(g) = (lk.guild_of)(id) {
+            if let Some(n) = guild_word(&g).or_else(|| crate::guild_directory::guild_name(&g)) {
+                guilds.insert(g, n);
+            }
+        }
+    }
+    let owner_guild = owner.as_deref().and_then(|o| (lk.guild_of)(o));
+    v["planet_owner"] = json!(owner);
+    v["planet_owner_guild"] = json!(owner_guild);
+    v["names"] = json!({ "players": players, "guilds": guilds });
+    v
 }
 
 fn planet_frames(conn: &Connection, planet: &str, from_ms: f64, to_ms: f64) -> Result<Vec<Frame>, String> {
@@ -1726,7 +1871,7 @@ pub async fn viz_timeline(window: Option<String>, scope: Option<String>, planet:
                 return Ok(json!({ "planet": Value::Null, "scope": sc.key(), "window": [], "window_word": w.word(), "frames": 0 }));
             };
             let frames = planet_frames(c, &p, from, now)?;
-            Ok(stamp_timeline(timeline(&frames, &ctx, &sc, &p, now), w.word(), "record"))
+            Ok(name_timeline(stamp_timeline(timeline(&frames, &ctx, &sc, &p, now), w.word(), "record")))
         })
     })
     .await?;
@@ -1765,7 +1910,7 @@ pub async fn viz_timeline(window: Option<String>, scope: Option<String>, planet:
     let sc = Scope::parse(scope.as_deref())?;
     let v = tokio::task::spawn_blocking(move || {
         let ctx = Ctx::live(now);
-        stamp_timeline(timeline(&frames, &ctx, &sc, &p, now), w.word(), "indexer")
+        name_timeline(stamp_timeline(timeline(&frames, &ctx, &sc, &p, now), w.word(), "indexer"))
     })
     .await
     .map_err(|e| e.to_string())?;

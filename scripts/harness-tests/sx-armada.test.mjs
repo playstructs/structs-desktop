@@ -39,8 +39,17 @@ const box = (w, label) => all(w, 'label', ws(w)).find(l => l.textContent === lab
 /* ── Orders ───────────────────────────────────────────────────────────── */
 let w = await open('#armada');
 check('the sub-tabs are the five of the design', all(w, '.sui-screen-nav-item').map(a => a.textContent).join(' ') === 'ORDERS ROSTER REPLICATE BEHAVIOURS RAIDS');
-check('orders are grouped by room with their counts', /INDUSTRY5 · 2/.test(text(w)) && /MILITARY4 · 0 · 1|MILITARY4 · 1/.test(text(w)) && /SYSTEM2/.test(text(w)), text(w).slice(0, 200));
-check('each state is drawn: running, holding, off, blocked', /INFUSEHOLDING/.test(text(w)) && /CO-SIGNOFF/.test(text(w)) && /RAIDBLOCKED/.test(text(w)) && /HARVESTRUNNING/.test(text(w)));
+check('T4: orders are grouped by room, every count named by its state (the first is RUNNING, as needs-you says it)', /INDUSTRY5 RUNNING · 1 HELD · 1 OFF/.test(text(w)) && /MILITARY4 RUNNING · 1 BLOCKED/.test(text(w)) && /SYSTEM2 RUNNINGDELEGATION/.test(text(w)), text(w).slice(0, 200));
+check('W2, D-03: each state is drawn by its one word: running, held (a hold), off (the switch), blocked', /INFUSEHELD/.test(text(w)) && /CO-SIGNOFF/.test(text(w)) && /RAIDBLOCKED/.test(text(w)) && /HARVESTRUNNING/.test(text(w)) && !/HOLDING/.test(text(w)));
+{ /* W2: the words needs-you reads are the room's own, exported; the order book's counts agree with them. */
+  const A = w.ConsoleArmada, st = w.__FIX__.mcp_orders_status();
+  check('W2: the shell hands needs-you the same function', w.Shell.orderState === A.orderState && w.Shell.orderWords === A.orderWords);
+  check('W2: the room exports the state word, the tally and the one line of counts', A.orderState(st.orders.find(o => o.id === 'infuse'))[0] === 'HELD' && A.orderState(st.orders.find(o => o.id === 'cluster_sign'))[0] === 'OFF'
+    && JSON.stringify(A.orderTally(st.orders)) === '{"running":11,"waiting":0,"held":1,"off":1,"blocked":1}' && A.orderWords(st.orders) === '11 RUNNING · 1 HELD · 1 OFF · 1 BLOCKED', A.orderWords(st.orders));
+  check('W2: the order book counts held and off apart, and they are the tally\'s', st.counts.held === A.orderTally(st.orders).held && st.counts.off === A.orderTally(st.orders).off && st.counts.holding === st.counts.held + st.counts.off && st.orders.every(o => (o.word || '').toUpperCase() === (A.orderState(o)[0] === 'WAITING' ? 'BLOCKED' : A.orderState(o)[0])), JSON.stringify(st.counts));
+  /* The live account in the review: four Orders with their switch off and no hold, one blocked. */
+  const live = ['harvest', 'infuse', 'replicate', 'patrol'].map(id => ({ id, state: 'holding', on: false })).concat([{ id: 'raid', state: 'blocked', blocked_detail: '400 targets · 354 too little ore · 46 under score 35' }], Array.from({ length: 9 }, (_, i) => ({ id: 'o' + i, state: 'running', on: true })));
+  check('W2: four switched-off Orders are 4 OFF, never 4 HELD', A.orderWords(live) === '9 RUNNING · 4 OFF · 1 BLOCKED', A.orderWords(live)); }
 check('the selected order shows its real readings', /COVERS8 REPLICANTS/.test(text(w)) && /LIMIT40 ACTS\/H/.test(text(w)) && /THIS HOUR31 ACTS/.test(text(w)));
 /* D-03: one state word per order. The row, the card under it and the opened order all say the same word. */
 { const card = n => ws(w).querySelector('[data-card=' + n + ']');
@@ -50,7 +59,7 @@ check('the selected order shows its real readings', /COVERS8 REPLICANTS/.test(te
     check('D-03 ' + id + ': the card says the row\'s state word, once, and no ON/OFF of its own', cardWords.length === 1 && cardWords[0] === rowWord && !/\bON\b/.test(card(id).textContent.replace(/ ON 2-\d+/, '')), rowWord + ' / ' + card(id).textContent);
   }
   all(w, '[data-order=harvest]')[0].click(); await settle(w); }
-check('a blocked order says why, whole, in plain words (D-19: no identifier, no quotes)', text(w).includes('RAID · 400 SCORED, NONE DISPATCHABLE · 353 STOPPED AT ORE, 47 PASSED THE GATES BUT SCORED UNDER MINIMUM SCORE 35') && !/MIN_SCORE|_/.test(text(w)) && !!ws(w).querySelector('.sui-message-inline-alert.ar-wrap.sui-mod-destructive'));
+check('T10, D-19: a blocked Raid says why, whole, in targets and causes (no engine words, no identifier, no quotes)', text(w).includes('RAID · 400 TARGETS · 353 TOO LITTLE ORE · 47 UNDER SCORE 35') && !/MIN_SCORE|_|DISPATCHABLE|GATES|SCORED/.test(text(w)) && !!ws(w).querySelector('.sui-message-inline-alert.ar-wrap.sui-mod-destructive'));
 check('W-03: each button says how many orders it stops', !!ctl(w, 'STAND DOWN · STOPS 6') && !!ctl(w, 'HOLD ALL · STOPS 12'), text(w).slice(-200));
 { /* The ambient preview: pointing at a button marks the rows it would stop; leaving puts their state back. */
   const b = ctl(w, 'STAND DOWN · STOPS 6'), words = () => all(w, '[data-order] .sui-badge').map(x => x.textContent);
@@ -60,7 +69,7 @@ check('W-03: each button says how many orders it stops', !!ctl(w, 'STAND DOWN ·
   b.dispatchEvent(new w.Event('mouseleave'));
   check('W-03: and the states come back', words().join() === before.join());
   const h = ctl(w, 'HOLD ALL · STOPS 12'); h.dispatchEvent(new w.Event('focus'));
-  check('W-03: hold all previews every order that is on', words().filter(x => x === 'STOPS').length === 12 && all(w, '[data-order=infuse] .sui-badge')[0].textContent === 'HOLDING');
+  check('W-03: hold all previews every order that is on', words().filter(x => x === 'STOPS').length === 12 && all(w, '[data-order=infuse] .sui-badge')[0].textContent === 'HELD');
   h.dispatchEvent(new w.Event('blur')); }
 check('long order names fit their rows; the full name is kept for the opened order', all(w, '[data-order=damage_control]')[0].firstChild.textContent === 'DAMAGE CTRL' && all(w, '[data-order=rebuild_losses]')[0].firstChild.textContent === 'REBUILD'
   && all(w, '[data-order=rebuild_losses]')[0].getAttribute('aria-label') === 'Rebuild losses, RUNNING' && all(w, '[data-order]').every(r => r.firstChild.textContent.length <= 11));
@@ -74,13 +83,13 @@ check('hold opens a ticket and sends nothing yet', /HOLD HARVEST/.test(ftext(w))
 let said = await sign(w, 'HOLD');
 check('hold signs once for that order', calls(w, 'mcp_orders_hold').length === 1 && JSON.stringify(last(w, 'mcp_orders_hold').args) === '{"scope":{"ids":["harvest"]}}', JSON.stringify(last(w, 'mcp_orders_hold')));
 check('the ticket reports what was dropped', /HELD · 2 QUEUED ACTS DROPPED/.test(said), said);
-check('after the hold the room re-reads and shows it', /HARVESTHOLDING/.test(text(w)) && !!ctl(w, 'RESUME HARVEST'));
+check('after the hold the room re-reads and shows it', /HARVESTHELD/.test(text(w)) && !!ctl(w, 'RESUME HARVEST'));
 await press(w, 'RESUME HARVEST'); await sign(w, 'RESUME');
 check('resume names the order', JSON.stringify(last(w, 'mcp_orders_resume').args) === '{"ids":["harvest"]}' && /HARVESTRUNNING/.test(text(w)));
 await press(w, 'HOLD ALL · STOPS 12');
 check('M-17: the hold-all ticket names every order it stops and the queued acts it drops', /STOPS12 ORDERS/.test(ftext(w)) && /HARVESTHOLDS · 8 REPLICANTS/.test(ftext(w)) && /RAIDHOLDS · 4 RAIDERS · AUTO/.test(ftext(w)) && /QUEUED ACTS DROPPED3/.test(ftext(w)), ftext(w));
 await sign(w, 'HOLD ALL');
-check('hold all goes through the ticket with scope all', last(w, 'mcp_orders_hold').args.scope === 'all' && !/RUNNING/.test(text(w).split('HARVESTCOVERS')[0]) && ctl(w, 'HOLD ALL · STOPS 0').hasAttribute('aria-disabled'), text(w).slice(0, 300));
+check('hold all goes through the ticket with scope all', last(w, 'mcp_orders_hold').args.scope === 'all' && !/[1-9]\d* RUNNING|[A-Z]RUNNING/.test(text(w).split('HARVESTCOVERS')[0]) && /INDUSTRY0 RUNNING · 7 HELD/.test(text(w)) && ctl(w, 'HOLD ALL · STOPS 0').hasAttribute('aria-disabled'), text(w).slice(0, 300));
 await press(w, 'RESUME ALL'); await sign(w, 'RESUME ALL');
 check('resume all resumes every held order', JSON.stringify(last(w, 'mcp_orders_resume').args) === '{}' && /INFUSERUNNING/.test(text(w)));
 w.__EMIT__('orders-changed', { reason: 'config' }); await settle(w, 60);
@@ -137,20 +146,30 @@ check('an unknown order says so', /NO SUCH ORDER/.test(text(w)));
 w = await open('#armada/orders/raid');
 check('raid opened: blocked, with what it runs under', /RAIDBLOCKED/.test(text(w)) && /TARGETS2 PICKED/.test(text(w)) && /POSTUREOPPORTUNIST/.test(text(w)) && /PROTECT MY OWNON/.test(text(w)) && /LIMIT20 ACTS\/H/.test(text(w)), text(w));
 check('raiders without a Command Ship are counted, with the way to rebuild', /NO CMD SHIP2 · REBUILD/.test(text(w)) && last(w, 'mcp_armada_structs').args.filter.hull_group.view === 'command_ships');
-check('W-12: the last raid we finished names who it was against and opens in Raids', /LAST RAIDPLANET2-8840AGAINST1-4409RESULTWONORE912/.test(text(w)) && ctl(w, 'RAIDS').getAttribute('href') === '#armada/raids/planet/2-8840', text(w));
+check('W-12: the last raid we finished names who it was against and opens in Raids', /LAST RAIDPLANETKORRIN II2-8840BYVANTA-002AGAINSTCINDER YARDGUILDCWRESULTWONORE TAKEN912/.test(text(w)) && ctl(w, 'CINDER YARD').title === 'CINDER YARD · 1-4409' && ctl(w, 'RAIDS').getAttribute('href') === '#armada/raids/planet/2-8840', text(w));
 check('raid links to targets and doctrine', ctl(w, 'TARGETS').getAttribute('href') === '#armada/orders/targets' && ctl(w, 'DOCTRINE').getAttribute('href') === '#armada/orders/doctrine');
 
+{
+  /* The Sweep order's own SWEEP NOW keeps the rule of Assets ▸ Sweep: shut with nothing over the line, and says so. */
+  const dry = await open('#armada/orders/sweep', { mcp_mass_action: a => ({ mode: a.request.mode, entries: [], skipped: [{ player_id: '1-9021', name: 'Vanta-021', reason: 'low charge' }], total_alpha: 0, to_owner_id: '1-194', roster_age_ms: 4200 }) });
+  check('sweep order: with nothing over the line SWEEP NOW is shut and says NOTHING TO SWEEP', !ctl(dry, 'SWEEP NOW') && ctl(dry, 'NOTHING TO SWEEP')?.getAttribute('aria-disabled') === 'true' && calls(dry, 'mcp_mass_action').every(c => c.args.request.mode === 'dry_run'), text(dry).slice(0, 200));
+  ctl(dry, 'NOTHING TO SWEEP').click(); await settle(dry, 60);
+  check('sweep order: the shut button opens no ticket', !float(dry));
+  const unread = await open('#armada/orders/sweep', { mcp_mass_action: () => { throw new Error('roster not read yet'); } });
+  check('sweep order: a plan that could not be read leaves SWEEP NOW shut', ctl(unread, 'SWEEP NOW')?.getAttribute('aria-disabled') === 'true');
+}
 w = await open('#armada/sweep');
 check('the old sweep route opens the Sweep order', /ORDERSSWEEPRUNNING/.test(text(w)));
+check('sweep order: with a plan over the line SWEEP NOW is open', !ctl(w, 'SWEEP NOW').hasAttribute('aria-disabled'));
 await press(w, 'SWEEP NOW');
 check('sweep reads a plan first and signs nothing', last(w, 'mcp_mass_action').args.request.mode === 'dry_run' && /FROM2 REPLICANTS/.test(ftext(w)) && /SKIPPED1/.test(ftext(w)), ftext(w));
 check('the plan keeps what settings say', JSON.stringify(last(w, 'mcp_mass_action').args.request.args) === '{"keep_reserve":2,"min_send":5,"min_charge":8,"include_bait":false}');
 said = await sign(w, 'SWEEP NOW');
-const ex = last(w, 'mcp_mass_action').args.request;
+const ex = calls(w, 'mcp_mass_action').map(c => c.args.request).filter(r => r.mode === 'execute').at(-1) || {};
 check('the ticket signs exactly the plan it showed', ex.mode === 'execute' && ex.plan.length === 2 && ex.plan[0].player_id === '1-9001' && /SWEEP ACCEPTED · 2 SENDS/.test(said), said);
 
 w = await open('#armada/orders/standdown');
-check('stand down lists what stops and what keeps its state', /STOPS · 6BUILDSTOPS/.test(text(w)) && /KEEPS ITS STATE · 8HARVESTSTAYSINFUSEHOLDING/.test(text(w)));
+check('stand down lists what stops and what keeps its state', /STOPS · 6BUILDSTOPS/.test(text(w)) && /KEEPS ITS STATE · 8HARVESTSTAYSINFUSEHELD/.test(text(w)));
 await press(w, 'STAND DOWN'); said = await sign(w, 'STAND DOWN');
 check('stand down signs the stand_down scope through the ticket', last(w, 'mcp_orders_hold').args.scope === 'stand_down' && /6 STOOD DOWN/.test(said));
 check('afterwards nothing is left to stop', /STOPS · 0NOTHING TO STOP/.test(text(w)) && ctl(w, 'STAND DOWN').hasAttribute('aria-disabled'));
@@ -171,39 +190,63 @@ w = await open('#armada/orders/revisions', { mcp_orders_history: { revisions: []
 check('no revisions: the empty state', /NO REVISIONS YET/.test(text(w)));
 
 w = await open('#armada/orders/targets');
-check('targets: Raid\'s picks with ore, score, shield, window and reach', /2-8840CINDER YARD0-1291281400OPEN4 OF 4PICKED/.test(text(w)) && /PICKED 2OPEN 2ALL 3/.test(text(w)) && calls(w, 'mcp_war_targets')[0].args.filter === 'picked');
+check('targets: Raid\'s picks with ore, score, shield, window and reach', /KORRIN IICINDER YARDCINDER WORKS91281400OPEN4 OF 4PICKED/.test(text(w)) && /PICKED 2OPEN 2ALL 3/.test(text(w)) && calls(w, 'mcp_war_targets')[0].args.filter === 'picked');
 check('M-14: the scan\'s own gates are on the screen', /MINIMUM SCORE 40MINIMUM ORE 100SCANNED 2 MIN AGO/.test(text(w)), text(w));
-check('M-14: no net column when the scan carries no net figure', !/NET/.test(text(w).split('PLANETOWNER')[1].split('2-8840')[0]));
-check('M-14: raid best names the scan\'s first pick', !!ctl(w, 'RAID BEST · 2-8840') && JSON.stringify(last(w, 'mcp_war_targets').args) === '{"filter":"picked","page":0,"page_size":1,"sort":"net"}', JSON.stringify(last(w, 'mcp_war_targets').args));
-await press(w, 'RAID BEST · 2-8840');
-check('M-14: raid best is previewed and waits on the ticket', JSON.stringify(last(w, 'mcp_ticket_preview').args) === '{"act":"raid","args":{"planet":"2-8840","raider":"1-9001"}}' && /RAID 2-8840/.test(ftext(w)) && /ORE THERE912/.test(ftext(w)) && !calls(w, 'mcp_ticket_sign').length, ftext(w));
+check('M-14: no net column when the scan carries no net figure', !/NET/.test(text(w).split('PLANETOWNER')[1].split('KORRIN II')[0]));
+check('M1: a target\'s guild is its name, the id on its title; no agent note is on the page', ctl(w, 'CINDER WORKS').title === 'CINDER WORKS · 0-12' && !/0-12/.test(text(w)) && !/SIMRAID|PASS THEM BACK/.test(text(w)) && calls(w, 'matrix_refs').every(c => c.args.ids.length <= 8), text(w));
+check('F7: the selected row is Raid\'s best pick, so there is one lit RAID button and no second act for the same planet', !ctl(w, 'RAID BEST · KORRIN II') && ctl(w, 'RAID KORRIN II').classList.contains('sui-mod-primary') && calls(w, 'mcp_war_targets').some(c => JSON.stringify(c.args) === '{"filter":"picked","page":0,"page_size":1,"sort":"net"}'));
+all(w, 'tbody tr', ws(w))[1].click(); await settle(w);
+check('M-14, F7: on another row, raid best names the scan\'s first pick beside it; a picked row stays the lit one', !!ctl(w, 'RAID BEST · KORRIN II') && ctl(w, 'RAID BEST · KORRIN II').classList.contains('sui-mod-secondary') && ctl(w, 'RAID 2-8851').classList.contains('sui-mod-primary'));
+await press(w, 'RAID BEST · KORRIN II');
+check('M-14: raid best is previewed and waits on the ticket', JSON.stringify(last(w, 'mcp_ticket_preview').args) === '{"act":"raid","args":{"planet":"2-8840","raider":"1-9001"}}' && /RAID KORRIN II/.test(ftext(w)) && /TARGETKORRIN II · 2-8840/.test(ftext(w)) && /ORE THERE912/.test(ftext(w)) && !calls(w, 'mcp_ticket_sign').length, ftext(w));
+check('M1: the raid ticket names the owner and the guild, ids kept beside the names; a picked target carries no warning', /OWNERCINDER YARD · 1-4409GUILDCINDER WORKS · 0-12/.test(ftext(w)) && !/RAID ORDER/.test(ftext(w)), ftext(w));
 await press(w, 'CANCEL', float(w));
+all(w, 'tbody tr', ws(w))[0].click(); await settle(w);
 check('a target row ends with its doors: the map of that planet and the message icon', all(w, 'td.sx-door .door:not(.sx-planet-door)', ws(w)).length === 2 && all(w, 'td.sx-door .sx-planet-door', ws(w)).length === 2 && all(w, 'td.sx-door .sx-doors', ws(w)).every(d => d.firstChild.classList.contains('sx-planet-door')));
-await press(w, '2-8840');
+await press(w, 'KORRIN II');
 check('a planet opens its map', JSON.stringify(last(w, 'mcp_raid_view_open').args) === '{"planetId":"2-8840"}');
 await press(w, 'CINDER YARD');
 check('an owner opens the dossier', w.location.hash === '#lab/lookup/object/1-4409');
 await go(w, '#armada/orders/targets');
-await press(w, 'RAID 2-8840');
+await press(w, 'RAID KORRIN II');
 check('a raid is previewed for the lead replicant before anything is signed', JSON.stringify(last(w, 'mcp_ticket_preview').args) === '{"act":"raid","args":{"planet":"2-8840","raider":"1-9001"}}' && calls(w, 'mcp_ticket_sign').length === 0 && /SHIELD400 · READY IN 6 MIN/.test(ftext(w)), ftext(w));
-said = await sign(w, 'RAID 2-8840');
-check('the ticket signs that raid', JSON.stringify(last(w, 'mcp_ticket_sign').args) === '{"act":"raid","args":{"planet":"2-8840","raider":"1-9001"}}' && /RAID ON 2-8840 SENT/.test(said), said);
+said = await sign(w, 'RAID KORRIN II');
+check('the ticket signs that raid', JSON.stringify(last(w, 'mcp_ticket_sign').args) === '{"act":"raid","args":{"planet":"2-8840","raider":"1-9001"}}' && /RAID ON KORRIN II SENT/.test(said), said);
 await press(w, 'ALL 3');
 all(w, 'tbody tr', ws(w))[2].click(); await settle(w);
 check('M-14: a target that is not picked says why in its row, never SKIP', /SCORE 31 UNDER 40/.test(all(w, 'tbody tr', ws(w))[2].textContent) && !/SKIP/.test(text(w)), text(w));
+check('F7: a row Raid did not pick is not the lit act: its RAID is the quiet button and the best pick is the lit one', ctl(w, 'RAID 2-7102').classList.contains('sui-mod-secondary') && ctl(w, 'RAID BEST · KORRIN II').classList.contains('sui-mod-primary'));
 await press(w, 'RAID 2-7102');
 check('a refused raid is shown and never reaches the ticket', /RAID 2-7102 NOT SENT · NO RAIDER REACHES WATER/.test(text(w)) && !float(w) && calls(w, 'mcp_ticket_sign').length === 1);
 w = await open('#armada/raid/2-5555/1-9003/0');
 check('the old raid-review route lands on targets with that planet and lead', /2-5555/.test(text(w)) && /NOT SCANNED/.test(text(w)) && !!ctl(w, 'RAID 2-5555') && all(w, 'input[aria-label="Lead replicant"]')[0].value === '1-9003');
 w = await open('#armada/orders/targets', { mcp_war_targets: { rows: [], total: 0, counts: { raidable: 0, picked: 0, window_open: 0 }, gaps: [{ key: 'targets', why: 'Raid has not scored a scan yet' }] } });
 check('no targets: the scan\'s own reason', /RAID HAS NOT SCORED A SCAN YET/.test(text(w)));
-{ /* The running app's scan: 400 scored, none picked, every row under the minimum score. Rows that carry a net figure get the column. */
-  const row = (planet, score, x) => Object.assign({ defenders: 10, gate: { blocked_by: 'score ' + Math.round(score) + ' · min 35', picked: false }, guild: '0-5', name: '1-2897', planet, player: '1-2897', reach: { ambit: 'land', of: 28, raiders: 28 }, score, shield: 275, standing: null, stored_ore: 132, window: { kind: 'siege', open: false, words: 'shut · siege' } }, x);
-  const scan = rows => a => ({ at_block: 4124762, counts: { picked: 0, raidable: 400, rivals: 59, window_open: 60 }, gaps: [], min_ore: 2, min_score: 35, page: 0, page_size: a.page_size, pages: 134, rows: a.filter === 'picked' ? [] : rows, scanned_at_ms: Date.now() - 60000, sort: a.sort, total: a.filter === 'picked' ? 0 : 400 });
-  const n = await open('#armada/orders/targets', { mcp_war_targets: scan([row('2-111136', 30.4), row('2-111218', 30.3)]) });
+{ /* The running app's scan (war.rs mcp_war_targets): 400 targets, none picked, 60 windows open. The Console passes no
+     simulations, so the answer always carries the note meant for a caller that does (gaps: odds). */
+  const NOTE = 'lands first n of 20, Expected ore, Loss and Net come from SimRaid runs (pass them back as sims)';
+  const row = (planet, score, x) => Object.assign({ defenders: 10, gate: { blocked_by: 'score ' + Math.round(score) + ' · min 35', picked: false }, guild: '0-5', name: '1-2897', planet, player: '1-2897', reach: { ambit: 'land', of: 28, raiders: 28 }, score, shield: 275, standing: null, stored_ore: 132, window: { kind: 'siege', open: false, words: 'shut · siege' }, sim_seed: planet + '@0' }, x);
+  const scan = (rows, counts) => a => ({ at_block: 4124762, counts: counts || { picked: 0, raidable: 400, rivals: 59, window_open: 60 }, gaps: [{ key: 'odds', why: NOTE }], min_ore: 2, min_score: 35, page: 0, page_size: a.page_size, pages: 134, protected_not_listed: 0, rivals_first: true, sim_seed_rule: '‹planet›@‹block_start_raid›',
+    rows: a.filter === 'picked' ? [] : a.filter === 'open' ? rows.filter(r => r.window.open) : rows, scanned_at_ms: Date.now() - 60000, sort: a.sort, total: a.filter === 'picked' ? 0 : a.filter === 'open' ? 60 : 400 });
+  const open1 = { kind: 'destroyed', open: true, words: 'Command Ship destroyed' };
+  /* Fix-first 10: 2-95412 belongs to a member of the player's own guild (0-1); the chain lets it be raided, the lists decide. */
+  const live = [row('2-95412', 12, { window: open1, stored_ore: 1, guild: '0-1', name: 'Bolo', player: '1-4384', gate: { blocked_by: 'ore 1 · min 2', picked: false } }), row('2-111136', 30.4, { window: open1 }), row('2-111218', 30.3)];
+  const n = await open('#armada/orders/targets', { mcp_war_targets: scan(live) });
+  check('fix-first 7: with nothing picked the screen opens on the open windows, says NONE PICKED, and prints no note for agents', /NONE PICKEDMINIMUM SCORE 35/.test(text(n)) && all(n, 'tbody tr', ws(n)).length === 2 && !/SIMRAID|PASS THEM BACK|SIMS\)/.test(text(n))
+    && JSON.stringify(calls(n, 'mcp_war_targets').slice(0, 2).map(c => c.args.filter)) === '["picked","open"]', text(n));
+  check('fix-first 7: the lit filter is the one shown', all(n, '.sx-chip[aria-current=true]', ws(n)).map(c => c.textContent).join() === 'OPEN 60');
+  check('fix-first 10: a member of your own guild is marked YOUR GUILD in the colour of what is yours, the guild\'s name and id on its title', all(n, 'tbody tr', ws(n))[0].dataset.own === '1' && ctl(n, 'YOUR GUILD').title === 'ORBITAL HYDRO · 0-1' && !!ctl(n, 'YOUR GUILD').querySelector('.sui-text-primary') && !ctl(n, 'YOUR GUILD').querySelector('.sui-text-destructive, .sui-text-warning') && !all(n, 'tbody tr', ws(n))[1].dataset.own, all(n, 'tbody tr', ws(n))[0].innerHTML.slice(0, 600));
+  check('F7: the selected row is under the minimum ore: its RAID is the quiet button, and there is no RAID BEST with nothing picked', /ORE 1 · MIN 2/.test(all(n, 'tbody tr', ws(n))[0].textContent) && ctl(n, 'RAID 2-95412').classList.contains('sui-mod-secondary') && !all(n, 'a, button', ws(n)).some(b => /RAID BEST/.test(b.textContent)) && !ws(n).querySelector('.sui-screen-btn.sui-mod-primary'), text(n));
+  await press(n, 'RAID 2-95412');
+  check('F7, fix-first 10: the ticket for that row says Raid did not pick it and why, and that it is your guild', /RAID ORDERNOT PICKED · ORE 1 · MIN 2/.test(ftext(n)) && /GUILDYOUR GUILD · ORBITAL HYDRO/.test(ftext(n)) && /OWNERBOLO · 1-4384/.test(ftext(n)), ftext(n));
+  await press(n, 'CANCEL', float(n));
+  await press(n, 'PICKED 0');
+  check('fix-first 7: PICKED, when pressed, is a clear state and still no agent note', /NONE PICKED/.test(text(n)) && !all(n, 'tbody tr', ws(n)).length && !/SIMRAID|PASS THEM BACK/.test(text(n)) && last(n, 'mcp_war_targets').args.filter !== 'open', text(n));
   await press(n, 'ALL 400');
-  check('M-14: on live data every row says its own gate (score 30 · min 35), the minimum is lit, and raid best is off with nothing picked', /SCORE 30 · MIN 35/.test(all(n, 'tbody tr', ws(n))[0].textContent) && !/SKIP/.test(text(n)) && /MINIMUM SCORE 35/.test(text(n)) && ctl(n, 'RAID BEST · NONE PICKED').hasAttribute('aria-disabled')
+  check('M-14: on live data every row says its own gate (score 30 · min 35), the minimum is lit', /SCORE 30 · MIN 35/.test(all(n, 'tbody tr', ws(n))[1].textContent) && !/SKIP/.test(text(n)) && /MINIMUM SCORE 35/.test(text(n))
     && all(n, '.sui-text-warning', ws(n)).some(l => l.textContent === 'MINIMUM SCORE 35'), text(n));
+  const none = await open('#armada/orders/targets', { mcp_war_targets: scan([], { picked: 0, raidable: 0, rivals: 0, window_open: 0 }) });
+  check('fix-first 7: a scan with no targets at all says NONE PICKED, never the note', /NONE PICKED/.test(text(none)) && !/SIMRAID/.test(text(none)) && calls(none, 'mcp_war_targets').filter(c => c.args.page_size === 10).length === 1, text(none));
   const m = await open('#armada/orders/targets', { mcp_war_targets: scan([row('2-111136', 30.4, { net_alpha: 2220, expected_ore: 2340 }), row('2-111218', 30.3)]) });
   await press(m, 'ALL 400');
   check('M-14: a net figure the scan carries is its own column in Alpha', /SCORENETSHIELD/.test(text(m)) && /2,220α/.test(all(m, 'tbody tr', ws(m))[0].textContent) && all(m, 'tbody tr', ws(m))[1].querySelectorAll('td')[4].textContent === '—', text(m)); }
@@ -229,8 +272,9 @@ check('restoring a version goes through the ticket', JSON.stringify(last(w, 'mcp
 /* ── Roster ───────────────────────────────────────────────────────────── */
 w = await open('#armada/roster');
 check('D-05, T-06: the roster counts each behaviour by its own name (DECOY) and who is in trouble, in its own words', /ALL 14PRODUCTIVE 8RAIDER 4DECOY 2IN TROUBLE 5/.test(text(w)) && !/NEEDS YOU|BAIT/.test(text(w)), text(w).slice(0, 200));
-check('M-16: a row is the real reading: behaviour, planet, alpha, ore, structs, health, power, state', /VANTA-018PRODUCTIVE2-90186α3611WMINING/.test(text(w)) && /VANTA-021PRODUCTIVE2-9021——0—UNREAD/.test(text(w)) && /VANTA-003RAIDER2-90034\.5α3711 LOST5WIDLE/.test(text(w)), text(w));
-check('M-16: health is a bar from the replicant\'s own structs; one with none read is a dash', all(w, 'tbody tr', ws(w))[5].querySelector('.ar-hp .sui-progress-bar').getAttribute('aria-label') === '67%' && all(w, 'tbody tr', ws(w))[5].querySelector('.ar-hp').title === '2 OF 3 · 1 DAMAGED'
+check('M-16: a row is the real reading: behaviour, planet, alpha, ore, structs, health, power, state', /VANTA-018PRODUCTIVE2-90186α3613 OF 31WMINING/.test(text(w)) && /VANTA-021PRODUCTIVE2-9021——0—UNREAD/.test(text(w)) && /VANTA-003RAIDER2-90034\.5α3711 LOST5WIDLE/.test(text(w)), text(w));
+check('M-16: health is a bar from the replicant\'s own structs; one with none read is a dash', all(w, 'tbody tr', ws(w))[5].querySelector('.sx-health .sui-progress-bar').getAttribute('aria-label') === 'Health 2 of 3, damaged' && all(w, 'tbody tr', ws(w))[5].querySelector('.sx-health').title === 'DAMAGED · 1 DAMAGED'
+  && all(w, 'tbody tr', ws(w))[5].querySelector('.sx-health').textContent === '2 OF 3' && !ws(w).querySelector('.ar-hp')
   && JSON.stringify(last(w, 'mcp_armada_structs').args.filter.hull_group).includes('"view":"owners"') && last(w, 'mcp_armada_structs').args.filter.hull_group.owners.length === 14);
 check('M-16: the totals of everything that matches sit under the rows', /TOTAL · 14108\.1α48273 HURT27W/.test(ws(w).querySelector('tfoot').textContent), ws(w).querySelector('tfoot').textContent);
 check('T-01: every Alpha amount is the kit\'s one form', all(w, 'tbody tr', ws(w))[0].querySelectorAll('.sx-alpha').length === 1 && all(w, '.sx-alpha', ws(w)).every(n => /^[\d.,KMB]+α$/.test(n.textContent) || n.textContent === '—') && !/Α|ALPHA\d|\dALPHA/.test(text(w).replace('PLANETALPHAORE', '')));
@@ -320,9 +364,9 @@ await go(w, '#armada/roster');
 check('W-01: opening a replicant selected nothing: the two ticks are still two, and it is not one of them', !!ctl(w, '2 SELECTED · CLEAR') && !!ctl(w, 'SET BEHAVIOUR · 2') && !all(w, 'input[data-id="1-9017"]')[0].checked && all(w, 'tbody input:checked', ws(w)).length === 2, text(w).slice(-200));
 
 w = await open('#armada/roster/1-9017');
-check('one replicant: who, where, power, alpha', /ROSTERVANTA-017/.test(text(w)) && /PLANET2-9017FLEET9-9017DRAW5WOF6W/.test(text(w)) && /ALPHA5\.9α/.test(text(w)), text(w));
-check('its structs with ambit and state', /COMMAND SHIPSPACEDESTROYED/.test(text(w)) && /TANKLANDOFFLINE/.test(text(w)) && JSON.stringify(last(w, 'mcp_armada_structs').args.filter.hull_group.owners) === '["1-9017"]');
-check('L-07: its last acts are in the Console\'s voice: capitals, its callsign, DECOY, no quotes or arrows', /COMMAND SHIP DESTROYED BY KESTREL\./.test(text(w)) && /RAIDER VANTA-017 DISPATCHED TO 2-8840 \(1-4409\) · 273 ORE, STOPPED AT ORE TO DECOY/.test(text(w)) && !/→|'|\bBAIT\b/.test(text(w).split('LAST ACTS')[1]) && last(w, 'mcp_feed_lines').args.subject.id === '1-9017', text(w).split('LAST ACTS')[1]);
+check('one replicant: who, where, power, alpha', /ROSTERVANTA-017/.test(text(w)) && /PLANETILMAR REACH2-9017FLEET9-9017DRAW5WOWN6WSTATION4-7SHARE5\.0KWOWN \+ SHARE5\.0KW/.test(text(w)) && /ALPHA5\.9α/.test(text(w)), text(w));
+check('its structs with ambit and state', /COMMAND SHIPSPACE0 OF 6DESTROYED/.test(text(w)) && /TANKLAND3 OF 4OFFLINE/.test(text(w)) && [...ws(w).querySelectorAll('td .sx-health')].map(h => h.dataset.state).join() === 'destroyed,damaged,full,damaged' && JSON.stringify(last(w, 'mcp_armada_structs').args.filter.hull_group.owners) === '["1-9017"]');
+check('L-07: its last acts are in the Console\'s voice: capitals, its callsign, DECOY, no quotes or arrows', /COMMAND SHIP DESTROYED BY KESTREL\./.test(text(w)) && /RAIDER VANTA-017 DISPATCHED TO KORRIN II \(1-4409\) · 273 ORE, STOPPED AT ORE TO DECOY/.test(text(w)) && [...w.document.querySelectorAll('#workspace [title]')].some(n => n.title === 'Korrin II · 2-8840') && !/→|'|\bBAIT\b/.test(text(w).split('LAST ACTS')[1]) && last(w, 'mcp_feed_lines').args.subject.id === '1-9017', text(w).split('LAST ACTS')[1]);
 check('previous and next walk the roster', ctl(w, 'PREVIOUS').getAttribute('href') === '#armada/roster/1-9003' && ctl(w, 'NEXT').getAttribute('href') === '#armada/roster/1-9018');
 await press(w, 'RECALL FLEET');
 check('a fleet already home is not moved', /FLEET IS HOME · 2-9017/.test(text(w)) && !float(w));
@@ -345,6 +389,19 @@ await go(w, '#armada/roster/1-9021');
 check('an unread replicant shows the read failure and no invented numbers', /NOT READ · PLAYER 1-9021: READ TIMED OUT/.test(text(w)) && /DRAW—/.test(text(w)) && /VANTA-021UNREAD/.test(text(w)) && !/NEEDS YOU/.test(text(w)));
 await go(w, '#armada/roster/1-9003');
 check('D-04: a station whose share was not read is named, with a dash for the share', /DRAW5WSTATION4-9SHARE—/.test(text(w)), text(w));
+{
+  /* §9 D-04 on the live shape: 1.9KW of its own and a 7.4KW share, drawing 7.9KW: online, and read against both. */
+  const rows = w.__FIX__.mcp_roster().rows.map(r => (r.player_id === '1-9017' ? { ...r, capacity: 1900000, load: 0, structs_load: 7900000 } : r));
+  const roster = w.__FIX__.mcp_roster();
+  const own = await open('#armada/roster/1-9017', { mcp_roster: () => ({ ...roster, rows }) });
+  const capRead = calls(own, 'mcp_player_detail').length;
+  const row = k => all(own, '.ln', ws(own)).find(n => n.firstChild && n.firstChild.textContent === k);
+  check('§9 D-04: a replicant with capacity of its own reads its draw against own + share, never "OF" its own alone', capRead > 0 && /DRAW7\.9KWOWN1\.9KWSTATION4-7SHARE5\.0KWOWN \+ SHARE6\.9KW/.test(text(own)) && !/DRAW7\.9KWOF/.test(text(own)), text(own));
+  check('§9 D-04: a draw over own + share is flagged on both readings', row('DRAW').lastChild.classList.contains('sui-text-warning') && row('OWN + SHARE').lastChild.classList.contains('sui-text-warning'), row('DRAW').outerHTML);
+  const ok = await open('#armada/roster/1-9017');
+  const okRow = all(ok, '.ln', ws(ok)).find(n => n.firstChild && n.firstChild.textContent === 'DRAW');
+  check('§9 D-04: a draw within own + share is not flagged', !!okRow && !okRow.querySelector('.sui-text-warning'), okRow && okRow.outerHTML);
+}
 await go(w, '#armada/roster/1-7777');
 check('a stranger is not a replicant', /NOT ONE OF YOUR REPLICANTS/.test(text(w)));
 await go(w, '#armada/roster/1-194/raider/charge');
@@ -363,19 +420,24 @@ check('a hostile callsign stays text', !ws(w).querySelector('img') && !w.__pwn &
 
 /* ── Replicate ────────────────────────────────────────────────────────── */
 w = await open('#armada/replicate');
-check('replicate: replicants, ceiling, room and what binds it', /REPLICANTS14CEILING20THIS ROUND2 MOREBOUND BY POWERPOWER EACH5\.0KW/.test(text(w)), text(w));
-check('M-18: the gates are state: by itself, the queue, the ceiling, power, hashing', /REPLICATINGBY ITSELFONQUEUED3CEILING14 OF 20POWER FOR2 MOREHASHING2 OF 4 BUSY/.test(text(w)) && ws(w).querySelector('[data-state]').dataset.state === 'open', text(w));
+check('replicate: replicants against the ceiling, this round and what binds it, the station\'s power limit, power each', /REPLICANTS14OF 20 CEILINGTHIS ROUND2 MOREBOUND BY POWERPOWER FOR2 MOREON STATION 4-7POWER EACH5\.0KWFLOOR 4\.0KW/.test(text(w)), text(w));
+check('M-18: the gates are state: by itself, the queue, hashing (the ceiling and power are the tiles over them)', /REPLICATINGBY ITSELFONQUEUED3HASHING2 OF 4 BUSY/.test(text(w)) && ws(w).querySelector('[data-state]').dataset.state === 'open', text(w));
+{ /* W9: every figure is on the screen once. (The button's own words name the limit it is bound by.) */
+  const page = text(w).replace(/REPLICATE \d+ · [A-Z ]+ \d+$/, ''), times = k => page.split(k).length - 1;
+  check('W9: by itself, queued, power for, power each, the floor and the ceiling are each printed once', ['BY ITSELF', 'QUEUED', 'POWER FOR', 'POWER EACH', 'FLOOR', 'OF 20 CEILING', 'EACH AFTER QUEUE'].every(k => times(k) === 1) && !/EACH NOW/.test(page), ['BY ITSELF', 'QUEUED', 'POWER FOR', 'POWER EACH', 'FLOOR', 'CEILING'].map(k => k + ' ' + times(k)).join(' · '));
+  check('W9: with a ceiling the button changes it; D8: the power limit names the station it is read from', !!ctl(w, 'CHANGE CEILING') && !ctl(w, 'RAISE CEILING') && /POWER FOR2 MOREON STATION 4-7/.test(text(w)) && !/ROOM/.test(text(w))); }
 check('D-20: the button carries the limit that binds this round', !!ctl(w, 'REPLICATE 2 · POWER FOR 2'));
 { /* The running app's answer: a round takes five, the substation has power for thousands. */
   const real = await open('#armada/replicate', { terminal_replication: () => ({ births_24h: 0, config: { ceiling: 0, dry_run: false, enabled: false, interval_secs: 300, max_per_round: 5, min_share_mw: 4000000, weights: {} }, enabled: false,
     energy: { after_queue_mw: null, connection_capacity_mw: 7375615, connection_count: 5078, connection_max_mw: 0, min_share_mw: 4000000, queue: 0, substation_id: '4-1', supportable_more: 4285 },
     held: { n: 0, reason: null }, incubating: [], last_request: null, max_per_round: 5, next_round_ms: null, order_held: false, queue: 0, replicants: 3038, room: 1, room_now: 5, room_reason: null, running: false, snapshots: [{ id: 'productive', n: 2671, weight: 60 }] }) });
-  check('the round limit and the power limit are named apart', /THIS ROUND5 MOREROUND LIMIT/.test(text(real)) && /POWER FOR4,285 MORE/.test(text(real)) && !/ROOM NOW|ROOM FOR/.test(text(real)), text(real));
+  check('the round limit and the power limit are named apart; D8: the power limit is the station\'s', /THIS ROUND5 MOREROUND LIMIT/.test(text(real)) && /POWER FOR4,285MORE · ON STATION 4-1/.test(text(real)) && !/ROOM/.test(text(real)), text(real));
   check('D-20: with power for thousands, the round is what binds, and the button says so', !!ctl(real, 'REPLICATE 5 · THIS ROUND 5'), text(real).slice(-120));
-  check('D-09: no ceiling is NONE, in the tile and in the gate', /CEILINGNONE/.test(text(real)) && /CEILINGNONEPOWER FOR4,285 MORE/.test(text(real)) && !/OF 0/.test(text(real)));
-  const gate = k => all(real, '[data-state] .col', ws(real)).find(c => c.firstChild.textContent === k).lastChild;
-  check('M-18: nothing is being born and the screen says why, as state: by itself OFF with nothing queued; the ceiling, power and hashing are not the cause', ws(real).querySelector('[data-state]').dataset.state === 'stopped' && /NOT REPLICATINGBY ITSELFOFFQUEUED0CEILINGNONEPOWER FOR4,285 MOREHASHING/.test(text(real))
-    && gate('BY ITSELF').classList.contains('sui-text-warning') && gate('QUEUED').classList.contains('sui-text-warning') && !gate('CEILING').classList.contains('sui-text-warning') && !gate('POWER FOR').classList.contains('sui-text-warning'), text(real));
+  check('D-09, W9: no ceiling is said once (NO CEILING), and the button sets one: there is nothing to raise', /REPLICANTS3,038NO CEILING/.test(text(real)) && !/OF 0|CEILINGNONE|RAISE CEILING/.test(text(real)) && text(real).split('CEILING').length - 1 === 2 && ctl(real, 'SET CEILING').getAttribute('href') === '#armada/replicate/ceiling', text(real));
+  const gate = k => all(real, '[data-state] .col', ws(real)).find(c => c.firstChild.textContent === k).lastChild, tile = k => all(real, '[data-limits] .sx-stat', ws(real)).find(c => c.firstChild.textContent === k);
+  check('M-18: nothing is being born and the screen says why, as state: by itself OFF with nothing queued; the ceiling, power and hashing are not the cause', ws(real).querySelector('[data-state]').dataset.state === 'stopped' && ws(real).querySelector('[data-state]').dataset.why === 'BY ITSELF,QUEUED' && /NOT REPLICATINGBY ITSELFOFFQUEUED0HASHING/.test(text(real))
+    && gate('BY ITSELF').classList.contains('sui-text-warning') && gate('QUEUED').classList.contains('sui-text-warning') && !tile('REPLICANTS').querySelector('.sui-text-warning') && !tile('POWER FOR').querySelector('.sui-text-warning'), text(real));
+  check('M12: Replicate that is off (not held) has its own switch here, and no RESUME', !!ctl(real, 'TURN ON') && ctl(real, 'TURN ON').classList.contains('sui-mod-primary') && !ctl(real, 'RESUME'));
   check('D-08: one behaviour holding everything stands at quota', /PRODUCTIVE2,671 · 100%100%AT QUOTA/.test(text(real)), text(real));
 }
 { /* D-08 on the live mix: weights 25 / 60 / 15 / 1 / 1. */
@@ -387,12 +449,13 @@ check('D-20: the button carries the limit that binds this round', !!ctl(w, 'REPL
   check('D-08: shares are whole percents that sum to 100', rows.reduce((n, r) => n + parseInt(r[2], 10), 0) === 100 && rows.map(r => r[2]).join() === '24%,59%,15%,1%,1%', rows.map(r => r[2]).join());
   check('D-08: PRODUCTIVE at 88% of the roster against a 59% share is OVER, not at quota', rows[1].join('|') === 'PRODUCTIVE|2,671 · 88%|59%|OVER 892' && rows[0].join('|') === 'DECOY|324 · 11%|24%|UNDER 417' && rows[2][3] === 'UNDER 417' && !rows.some(r => r[3] === 'AT QUOTA'), JSON.stringify(rows));
   check('T-06: a behaviour is called by its profile\'s own name, or its id when the profile is not there', rows[0][0] === 'DECOY' && rows[3][0] === 'CARRION', rows.map(r => r[0]).join());
-  check('M-18: every gate that stops births is lit: the ceiling, power, hashing', /NOT REPLICATING/.test(text(mix)) && ['CEILING', 'POWER FOR', 'HASHING'].every(k => all(mix, '[data-state] .col', ws(mix)).find(c => c.firstChild.textContent === k).lastChild.classList.contains('sui-text-warning'))
-    && /CEILING3,038 OF 3,038POWER FOR0 MOREHASHINGFULL/.test(text(mix)) && !!ctl(mix, 'REPLICATE 1 · CEILING 0'), text(mix));
+  check('M-18: every gate that stops births is lit: the ceiling, power, hashing', /NOT REPLICATING/.test(text(mix)) && mix.document.querySelector('[data-state]').dataset.why === 'CEILING,POWER FOR,HASHING' && all(mix, '[data-state] .col', ws(mix)).find(c => c.firstChild.textContent === 'HASHING').lastChild.classList.contains('sui-text-warning')
+    && ['REPLICANTS', 'POWER FOR'].every(k => all(mix, '[data-limits] .sx-stat', ws(mix)).find(c => c.firstChild.textContent === k).querySelector('.sui-text-warning'))
+    && /REPLICANTS3,038OF 3,038 CEILING/.test(text(mix)) && /POWER FOR0 MOREON STATION 4-1/.test(text(mix)) && /HASHINGFULL/.test(text(mix)) && !!ctl(mix, 'REPLICATE 1 · CEILING 0'), text(mix));
 }
 check('quotas by behaviour: now, its part of the roster, its share, where it stands', /PRODUCTIVE8 · 57%60%AT QUOTA/.test(text(w)) && /DECOY2 · 14%10%OVER 1/.test(text(w)) && /NIGHT RAIDER0 · 0%OFF—/.test(text(w)), text(w));
-check('who is incubating, the queue and what waits (T-03: one way to write time)', /IN PROGRESS · 1VANTA-183 · RAIDER2 MIN/.test(text(w)) && /QUEUED3WAITING2 · POWER/.test(text(w)) && /NEXT ROUND42 S/.test(text(w)) && /BORN · 24 H6/.test(text(w)) && !/0:42|24H/.test(text(w)), text(w));
-check('power each now and after the queue', /EACH NOW5\.0KWAFTER QUEUE4\.2KWFLOOR4\.0KWPOWER FOR2 MORE/.test(text(w)));
+check('who is incubating, the queue and what waits (T-03: one way to write time)', /IN PROGRESS · 1VANTA-183 · RAIDER2 MIN/.test(text(w)) && /QUEUED3/.test(text(w)) && /WAITING2 · POWER/.test(text(w)) && /NEXT ROUND42 S/.test(text(w)) && /BORN · 24 H6/.test(text(w)) && !/0:42|24H/.test(text(w)), text(w));
+check('power each now, its floor, and each after the queue', /POWER EACH5\.0KWFLOOR 4\.0KW/.test(text(w)) && /EACH AFTER QUEUE4\.2KW/.test(text(w)));
 await press(w, 'REPLICATE 2 · POWER FOR 2');
 check('replicate waits on the ticket', /BIRTHS2/.test(ftext(w)) && !calls(w, 'mcp_queue_replication').length);
 check('M-17: the ticket prices the births in power; no reading prices them in Alpha', /POWER FOR2QUEUED3POWER EACH5\.0KWEACH AFTER QUEUE4\.2KWPOWER FOR2 MOREALPHA—/.test(ftext(w)), ftext(w));
@@ -407,8 +470,21 @@ setStep(w, 'How many to replicate', 7);
 check('the count is the player\'s', !!ctl(w, 'REPLICATE 7 · POWER FOR 2'));
 await press(w, 'REPLICATE 7 · POWER FOR 2'); await press(w, 'REPLICATE 7', float(w));
 check('a refusal stays on the ticket in the backend\'s words', /THE REPLICATE ORDER IS HELD\. RESUME IT BEFORE ADDING BIRTHS\./.test(ftext(w)) && !ctl(w, 'DONE', float(w)));
+{ /* M12: the switch. Replicate off with no hold on it (the review's account) is turned on here, through the ticket. */
+  const r = await open('#armada/replicate');
+  r.__ARMADA__.replication.config.enabled = false; r.__ARMADA__.replication.enabled = false;
+  Object.assign(r.__ARMADA__.orders.find(o => o.id === 'replicate'), { on: false, state: 'holding' });
+  await go(r, '#armada/roster'); await go(r, '#armada/replicate');
+  check('M12: off, the screen says so and offers TURN ON beside the ceiling', /BY ITSELFOFF/.test(text(r)) && !!ctl(r, 'TURN ON') && !ctl(r, 'HOLD') && !ctl(r, 'RESUME'), text(r).slice(-200));
+  await press(r, 'TURN ON');
+  check('M12: the ticket says what turns on and under which limits; nothing is written yet', /TURN REPLICATE ON/.test(ftext(r)) && /BY ITSELFOFF → ON/.test(ftext(r)) && /CEILING20/.test(ftext(r)) && /EACH ROUNDUP TO 5/.test(ftext(r)) && /A ROUND EVERY5 MIN/.test(ftext(r)) && /POWER FOR2 MORE · STATION 4-7/.test(ftext(r)) && !calls(r, 'mcp_config_set').length, ftext(r));
+  const said2 = await sign(r, 'TURN ON'), set = last(r, 'mcp_config_set').args;
+  check('M12: signing writes the loop\'s whole config with the switch alone changed', set.domain === 'loop' && set.payload.loop === 'replicate' && JSON.stringify(set.payload.config) === '{"ceiling":20,"max_per_round":5,"interval_secs":300,"min_share_mw":4000000,"enabled":true,"dry_run":false,"weights":{}}' && /REPLICATE BY ITSELF ON/.test(said2), JSON.stringify(set));
+  check('M12: and the screen re-reads it on, with the way to turn it off', /BY ITSELFON/.test(text(r)) && !!ctl(r, 'TURN OFF') && ctl(r, 'TURN OFF').classList.contains('sui-mod-secondary'), text(r).slice(-200));
+  await press(r, 'HOLD'); await sign(r, 'HOLD');
+  check('M12: a held Replicate is resumed, not switched', !ctl(r, 'TURN ON') && !ctl(r, 'TURN OFF') && !!ctl(r, 'RESUME')); }
 w = await open('#armada/replication/queue');
-check('the old replication route is the same screen', /REPLICANTS14CEILING20/.test(text(w)) && w.document.querySelector('.sui-screen-nav-item.sui-mod-active').textContent === 'REPLICATE');
+check('the old replication route is the same screen', /REPLICANTS14OF 20 CEILING/.test(text(w)) && w.document.querySelector('.sui-screen-nav-item.sui-mod-active').textContent === 'REPLICATE');
 w = await open('#armada/replicate', { terminal_replication: () => { throw new Error('Device unavailable'); } });
 check('replication unread: failure with retry', /DEVICE UNAVAILABLE/.test(text(w)) && !!ctl(w, 'TRY AGAIN'));
 
@@ -478,22 +554,39 @@ check('a refused behaviour save stays on the ticket', /PROFILE WEIGHT: DISK FULL
 
 /* ── Raids ────────────────────────────────────────────────────────────── */
 w = await open('#armada/raids');
-check('raids on us and by us, strangers left out', /ON US · 12-2231-88/.test(text(w).replace('PLANETRAIDERSHIELDSINCESTATE', '')) && /BY US · 1/.test(text(w)) && !/2-3000/.test(text(w)), text(w));
+check('M1: raids on us and by us, strangers left out; the raider is named, with their guild\'s tag, the id on the title', /ON US · 1OYMOP MAJORKESTRELKST/.test(text(w).replace('PLANETRAIDERSHIELDSINCESTATE', '')) && ctl(w, 'KESTREL').title === 'KESTREL · 1-88' && /BY US · 1/.test(text(w)) && !/2-3000/.test(text(w)), text(w));
 check('our raid names its replicant and whether the proof is being worked', /2-8851VANTA-002WORKING/.test(text(w)));
-check('the day\'s tally is counted from finished raids', /24 HOURS · WHOLE ARMADAWON1LOST1ORE TAKEN912ORE LOST212/.test(text(w)));
-check('the selected raid is read from the planet', /PLANET2-223OWNERYOUBY1-88STATEONGOINGSHIELD620ORE120DEFENDERS2ATTACKERS1/.test(text(w)) && JSON.stringify(last(w, 'mcp_raid_state').args) === '{"planetId":"2-223"}');
+check('the day\'s tally is counted from finished raids', /24 HOURS · YOU AND YOUR REPLICANTSWON1LOST1ORE TAKEN912ORE LOST212/.test(text(w)));
+// Planets by name (owner 2026-12-12): the NAME is the text, the id stays on the title and the accessible name (beside it where there is room); an unnamed planet is its id.
+{
+  const pl = [...w.document.querySelectorAll('.sx-place[data-planet="2-223"]')], row = pl.find(n => n.closest('td, th')), kv = pl.find(n => !n.closest('td, th'));
+  check('PLANETS: a raid row says the planet by its name, the id on its title and in its accessible name; it still opens the map', !!row && row.textContent === 'OYMOP MAJOR' && row.title === 'Oymop Major · 2-223' && row.getAttribute('aria-label') === 'Map of Oymop Major, planet 2-223', row && row.outerHTML);
+  check('PLANETS: with room (the selected raid\'s card) the id sits beside the name in the hint tone', !!kv && kv.textContent === 'OYMOP MAJOR2-223' && !!kv.querySelector('.sx-place-id.sui-text-hint') && /OYMOP MAJOR · 2-223/.test(text(w)), kv && kv.outerHTML);
+  const bare = w.document.querySelector('.sx-place[data-planet="2-8851"]');
+  check('PLANETS: a planet with no name is its id, as before', !!bare && bare.textContent === '2-8851' && bare.getAttribute('aria-label') === 'Map of 2-8851' && bare.dataset.named === '', bare && bare.outerHTML);
+  check('PLANETS: the names were read once, in one batch, from mcp_planet_names', calls(w, 'mcp_planet_names').length >= 1 && calls(w, 'mcp_planet_names').every(c => Array.isArray(c.args.ids) && c.args.ids.every(i => /^2-\d+$/.test(i))), JSON.stringify(calls(w, 'mcp_planet_names').map(c => c.args)).slice(0, 300));
+}
+check('the selected raid is read from the planet', /PLANETOYMOP MAJOR2-223OWNERYOUBYKESTRELKSTSTATEONGOINGSHIELD620ORE120DEFENDERS2ATTACKERS1/.test(text(w)) && JSON.stringify(last(w, 'mcp_raid_state').args) === '{"planetId":"2-223"}');
 check('raid rows carry the map door and the message icon', all(w, 'td.sx-door .door:not(.sx-planet-door)', ws(w)).length >= 2 && all(w, 'td.sx-door .sx-planet-door', ws(w)).length >= 2);
 { /* W-12, M-13: our finished raids, newest first, each with who it was against and its planet's map. */
   const fin = all(w, '.sx-sec', ws(w)).find(n => /^FINISHED/.test(n.firstChild.textContent)), rows = all(w, 'tbody tr', fin).map(tr => all(w, 'th, td', tr).map(c => c.textContent));
-  check('W-12: finished raids are listed with result, planet, opponent and ore', /^FINISHED · 3/.test(fin.textContent) && rows.map(r => r.slice(1, 5).join('|')).join(' / ') === 'WON|2-8840|1-4409|912 / LOST|2-7102|1-5120|0 / RAIDED|2-9019|1-88|212' && all(w, 'td.sx-door .sx-planet-door', fin).length === 3 && all(w, 'td.sx-door [aria-label^="Message "]', fin).length === 3, JSON.stringify(rows));
+  check('W-12, M1: finished raids are listed with result, planet, which of ours, the opponent by name with their guild, and the ore taken', /^FINISHED · 3/.test(fin.textContent) && rows.map(r => r.slice(1, 6).join('|')).join(' / ') === 'WON|KORRIN II|VANTA-002|CINDER YARDCW|912 / LOST|2-7102|VANTA-001|DOCKSIDE|0 / RAIDED|2-9019|VANTA-019|KESTRELKST|212' && !/1-4409|1-5120|1-88\b/.test(fin.textContent) && all(w, 'td.sx-door .sx-planet-door', fin).length === 3 && all(w, 'td.sx-door [aria-label^="Message "]', fin).length === 3, JSON.stringify(rows));
+  check('D3: the finished count says whose raids it counts, among how many the reading names, and since when', /FINISHED · 3YOU AND YOUR REPLICANTS · AMONG THE GALAXY\'S NEWEST 6 RAIDS · SINCE [A-Z]{3} \d+ENDED/.test(fin.textContent), fin.textContent.slice(0, 160));
+  check('T6: ore taken in a raid is ORE TAKEN, the one phrase', all(w, 'th', fin).some(h => h.textContent === 'ORE TAKEN') && !/ORE TOOK|ORE WE TOOK/.test(text(w)));
+  check('L2: every finished row carries its date, today\'s too', rows.every(r => /^[A-Z]{3} \d{1,2} \d\d:\d\d$/.test(r[0])), rows.map(r => r[0]).join());
+  check('M-13: a live raid\'s card opens with who raids whom', ws(w).querySelector('[data-headline]').textContent === 'KESTREL RAIDS YOU');
   all(w, 'tbody tr', fin)[0].click(); await settle(w);
-  check('W-12: a finished raid opens with its own record and the door to its map and History', /2-8840RESULTWONAGAINST1-4409ORE TAKEN912ENDED/.test(text(w)) && !!ctl(w, 'OPEN THE MAP') && !ctl(w, 'CALL OFF') && ctl(w, 'HISTORY').getAttribute('href') === '#lab/history', text(w));
+  check('M-13: a finished raid is headed by who raided whom and how it ended', ws(w).querySelector('[data-headline]').textContent === 'VANTA-002 RAIDED CINDER YARD · RAIDER WON');
+  check('W-12: a finished raid opens with its own record and the door to its map and History', /RESULTWONRAIDERVANTA-002AGAINSTCINDER YARDCWORE TAKEN912ENDED/.test(text(w)) && !!ctl(w, 'OPEN THE MAP') && !ctl(w, 'CALL OFF') && ctl(w, 'HISTORY').getAttribute('href') === '#lab/history', text(w));
   await press(w, 'OPEN THE MAP');
   check('W-12: its map is the planet\'s', JSON.stringify(last(w, 'mcp_raid_view_open').args) === '{"planetId":"2-8840"}');
-  await press(w, '1-4409');
+  await press(w, 'CINDER YARD', ws(w).querySelector('[data-headline]').parentElement);
   check('W-12: the opponent opens their dossier', w.location.hash === '#lab/lookup/object/1-4409');
   await go(w, '#armada/raids/planet/2-8840');
-  check('W-12: the raid order\'s last-raid door lands on that finished raid', /2-8840RESULTWON/.test(text(w)));
+  check('W-12: the raid order\'s last-raid door lands on that finished raid', /RAIDER WONRESULTWON/.test(text(w)));
+  { /* A raid on us that took nothing: DEFENDED, never the Orders' word HELD. An opponent the cards do not know stays an id. */
+    const d = await open('#armada/raids', { mcp_raids: { raids: [{ planet_id: '2-9019', fleet_id: '9-77', status: 'attackerDefeated', updated_ms: Date.now() - 7200e3, seized_ore: 0, defender: '1-9019', attacker: '1-7777', our_side: 'defender', live: false, stale: false }], unidentified: 0 } });
+    check('M1: a raid we held off reads DEFENDED; an unknown raider stays an id that opens their dossier', /DEFENDED2-9019VANTA-0191-77770/.test(text(d)) && !/\bHELD\b/.test(text(d)), text(d)); }
   await go(w, '#armada/raids'); }
 await press(w, 'WATCH ON THE MAP');
 check('watch opens the map on that planet', JSON.stringify(last(w, 'mcp_raid_view_open').args) === '{"planetId":"2-223"}');
@@ -514,12 +607,74 @@ check('raids the answer left unnamed days ago are not a line here', w.__ARMADA__
 w = await open('#armada/raids', { mcp_raids: { raids: [{ planet_id: '2-6100', fleet_id: '9-6100', status: 'attackerDefeated', updated_ms: Date.now() - 3600e3, seized_ore: 0, defender: null, attacker: null, our_side: 'none', live: false, stale: false }], unidentified: 1 } });
 check('one that ended inside the day is counted beside the tally, with the way to History', /ORE LOST01 NOT READHISTORY/.test(text(w)) && ctl(w, 'HISTORY').getAttribute('href') === '#lab/history', text(w));
 w = await open('#armada/raids', { mcp_raids: { raids: [], unidentified: 0 } });
-check('W-12: no raids is one line with the way to targets, not three empty boxes', /NO ONE IS RAIDING US · NO RAID OUTTARGETS24 HOURS · WHOLE ARMADAWON0LOST0ORE TAKEN0ORE LOST0$/.test(text(w)) && !/NOTHING TO WATCH|ON US|BY US|FINISHED/.test(text(w)) && all(w, '.sx-sec', ws(w)).length === 1 && ctl(w, 'TARGETS').getAttribute('href') === '#armada/orders/targets', text(w));
+check('W-12: no raids is one line with the way to targets, not three empty boxes', /NO ONE IS RAIDING US · NO RAID OUTTARGETS24 HOURS · YOU AND YOUR REPLICANTSWON0LOST0ORE TAKEN0ORE LOST0$/.test(text(w)) && !/NOTHING TO WATCH|ON US|BY US|FINISHED/.test(text(w)) && all(w, '.sx-sec', ws(w)).length === 1 && ctl(w, 'TARGETS').getAttribute('href') === '#armada/orders/targets', text(w));
 w = await open('#armada/raids', { mcp_raids: () => { throw new Error('raid activity unavailable: guild API 502'); } });
 check('raids unread: failure with retry', /RAID ACTIVITY UNAVAILABLE: GUILD API 502/.test(text(w)) && !!ctl(w, 'TRY AGAIN'));
 w = await open('#armada/raids', { mcp_raid_view_open: () => { throw new Error("'2-223' is not a planet id"); } });
 await press(w, 'WATCH ON THE MAP');
 check('a map that will not open says why', /'2-223' IS NOT A PLANET ID/.test(text(w)));
+
+/* ── Round 2 (REVIEW_2.md) ────────────────────────────────────────────── */
+{ /* M6: Defend says whether the player's own Command Ship is covered. It is through PROTECT MY OWN alone (auto_defend.rs). */
+  const d = await open('#armada/orders/defend');
+  const card = () => d.document.querySelector('[data-card=defend-own]').textContent;
+  check('M6: Defend running with Protect on covers your Command Ship; planet structs are not Defend\'s', /YOURSPROTECT MY OWNONCOMMAND SHIPCOVEREDPLANET STRUCTSNOT COVEREDPLANETOYMOP MAJOR2-223DOCTRINE/.test(card()) && ctl(d, 'DOCTRINE', d.document.querySelector('[data-card=defend-own]')).getAttribute('href') === '#armada/orders/doctrine', card());
+  d.__ARMADA__.protect = false;
+  await go(d, '#armada/orders'); await go(d, '#armada/orders/defend');
+  check('M6: with Protect off the Command Ship is NOT COVERED, in the warning tone', /PROTECT MY OWNOFFCOMMAND SHIPNOT COVERED/.test(card()) && !/COMMAND SHIPCOVERED/.test(card()) && !!d.document.querySelector('[data-card=defend-own] .sui-text-warning'), card());
+  d.__ARMADA__.protect = true; Object.assign(d.__ARMADA__.orders.find(o => o.id === 'defend'), { state: 'holding', on: false, hold: { at_ms: Date.now(), by: 'YOU', scope: 'ids', was_on: true } });
+  await go(d, '#armada/orders'); await go(d, '#armada/orders/defend');
+  check('M6: a held Defend covers nothing, and says which state stops it', /PROTECT MY OWNONCOMMAND SHIPNOT COVERED · DEFEND HELD/.test(card()), card()); }
+{ /* Fix-first 8: a replicant with more structs than one page of the answer (armada.rs page_of, 25 a page). */
+  const r = await open('#armada/roster');
+  r.__ARMADA__.manyStructs = Array.from({ length: 28 }, (_, i) => (i % 3 ? 'Starfighter' : 'Interceptor'));
+  await go(r, '#armada/roster/1-9001');
+  const rows = () => all(r, 'tbody tr', ws(r)).filter(tr => tr.cells.length === 4 && /ONLINE|OFFLINE|DESTROYED/.test(tr.textContent));
+  check('fix-first 8: the first page shows every struct the answer sent, and says how many there are', rows().length === 25 && /1–25 OF 28/.test(text(r)) && !!ctl(r, 'NEXT', ws(r).querySelector('.sx-grid').lastChild) && last(r, 'mcp_armada_structs').args.page === 0, text(r).slice(0, 300));
+  const pagerNext = all(r, 'a', ws(r)).filter(x => x.textContent === 'NEXT').pop();
+  pagerNext.click(); await settle(r, 60);
+  check('fix-first 8: NEXT reads the rest: all 28 can be seen', rows().length === 3 && /26–28 OF 28/.test(text(r)) && last(r, 'mcp_armada_structs').args.page === 1 && w.location.hash !== '#armada/roster/1-9002' && r.location.hash === '#armada/roster/1-9001' && all(r, 'a', ws(r)).some(x => x.textContent === 'PREVIOUS'), text(r));
+  await go(r, '#armada/roster/1-9017');
+  check('fix-first 8: a replicant whose structs fit one page has no pager', !/\d–\d+ OF 4|PREVIOUS|NEXT/.test(text(r).split('LAST ACTS')[0].split('COMMAND SHIP')[1] || ''), text(r)); }
+{ /* M13: IN TROUBLE says why on every row. */
+  const r = await open('#armada/roster');
+  await press(r, 'IN TROUBLE 5');
+  const heads = all(r, 'thead th', ws(r)).map(h => h.textContent), why = Object.fromEntries(all(r, 'tbody tr', ws(r)).map(tr => [tr.cells[0].textContent, tr.cells[heads.indexOf('WHY')].textContent]));
+  check('M13: the last column is WHY, and each troubled replicant says its own', heads.includes('WHY') && !heads.includes('STATE') && why['VANTA-021'] === 'NOT READ' && why['VANTA-003'] === '1 LOST' && why['VANTA-017'] === '1 LOST · 2 DAMAGED' && why['VANTA-019'] === '1 DAMAGED' && why['VANTA-045'] === 'NO PLANET' && !/MINING|REFINING|IDLE/.test(Object.values(why).join()), JSON.stringify(why));
+  await press(r, 'ALL 14');
+  check('M13: out of that filter the column is STATE again', all(r, 'thead th', ws(r)).some(h => h.textContent === 'STATE') && !all(r, 'thead th', ws(r)).some(h => h.textContent === 'WHY')); }
+{ /* L3: a window too narrow for every column. The table says which left and gives them back on request. */
+  const r = await open('#armada/roster');
+  const P = r.HTMLElement.prototype;
+  Object.defineProperty(P, 'scrollWidth', { configurable: true, get() { return this.classList.contains('ar-roster') ? (this.classList.contains('ar-all') ? 880 : 600 + 60 * this.querySelectorAll('thead th').length) : 0; } });
+  Object.defineProperty(P, 'clientWidth', { configurable: true, get() { return this.classList.contains('ar-roster') ? 1000 : 0; } });
+  r.dispatchEvent(new r.Event('resize')); await settle(r, 120);
+  const heads = () => all(r, 'thead th', ws(r)).map(h => h.textContent).filter(Boolean);
+  check('L3: columns that leave a narrow window are named, never dropped silently', heads().join() === 'CALLSIGN,BEHAVIOUR,ALPHA,STRUCTS,STATE' && ws(r).querySelector('[data-cols=hidden]').textContent === 'NOT SHOWN · PLANET · POWER · CHARGE · ORESHOW ALL COLUMNS', heads().join() + ' / ' + (ws(r).querySelector('[data-cols]') || {}).textContent);
+  await press(r, 'SHOW ALL COLUMNS');
+  await settle(r, 120);
+  check('L3: SHOW ALL COLUMNS brings back PLANET, ORE, POWER and CHARGE; the table then scrolls sideways', heads().join() === 'CALLSIGN,BEHAVIOUR,PLANET,ALPHA,ORE,STRUCTS,POWER,CHARGE,STATE' && ws(r).querySelector('.ar-roster').classList.contains('ar-all') && ws(r).querySelector('.ar-roster').classList.contains('sx-scroll-x') && ws(r).querySelector('[data-cols=all]').textContent === 'ALL COLUMNSFIT THE WINDOW', heads().join());
+  {
+    const cells = [...ws(r).querySelectorAll('.ar-roster td[data-col="PLANET"]')], named = cells.map(c => c.querySelector('.sx-place')).find(n => n && n.dataset.planet === '2-9017'), bare = cells.map(c => c.querySelector('.sx-place')).find(n => n && n.dataset.named === '');
+    check('PLANETS: the roster\'s PLANET column says the name alone (the column is tight), the id on its title; an unnamed planet is its id', !!named && named.textContent === 'ILMAR REACH' && named.title === 'Ilmar Reach · 2-9017' && !named.querySelector('.sx-place-id') && !!bare && /^2-\d+$/.test(bare.textContent), named ? named.outerHTML : cells.slice(0, 3).map(c => c.textContent).join('|'));
+  }
+  check('L3: the stylesheet gives that table a width it can be read at', /\.ar-roster\.ar-all \.t \{ min-width: \d+px; \}/.test((await import('node:fs')).readFileSync('frontend/console/kit.css', 'utf8')));
+  await press(r, 'FIT THE WINDOW'); await settle(r, 120);
+  check('L3: FIT THE WINDOW goes back to what fits', heads().length === 5 && !!ws(r).querySelector('[data-cols=hidden]'));
+  delete P.scrollWidth; delete P.clientWidth; }
+{ /* W10, L13: Behaviours. */
+  const b = await open('#armada/behaviours/raider');
+  const acts = ws(b).querySelector('[data-acts=behaviour]'), grid = ws(b).querySelector('.sx-grid');
+  check('W10: SAVE sits over the behaviour, before its builds, so it is in view at any height', !!acts && !!(acts.compareDocumentPosition(grid) & 4) && all(b, 'a', acts).some(x => /^SAVE/.test(x.textContent)) && all(b, 'a', acts).some(x => x.textContent === 'REVERT'), ws(b).textContent.slice(0, 200));
+  const v = ws(b).querySelector('[data-reading=variation]');
+  check('L13: the variation line carries the profile\'s word for it; the field under it is the value, and the bar\'s two ends are written (0, the most)', v.textContent === 'VARIATIONLOOSE' && v.nextElementSibling.querySelector('input').getAttribute('aria-label') === 'Variation' && v.nextElementSibling.querySelector('input').value === '1.5'
+    && all(b, '[data-scale]', ws(b)).map(x => x.textContent).join() === '0MOST 5,0MOST 100' && !!v.parentElement.querySelector('.sui-progress-bar'), v.parentElement.textContent);
+  check('L13: no word stands alone at the foot of the card', !all(b, '.sx-sec', ws(b)).pop().lastElementChild.matches('.sui-text-label, .ar-val') || !/^(LOOSE|EXACT|STEADY)$/.test(all(b, '.sx-sec', ws(b)).pop().lastElementChild.textContent)); }
+{ /* D14: one source for which behaviour a replicant counts under: the roster's, exported for Power. */
+  const r = await open('#armada/roster'), A = r.ConsoleArmada, arm = await r.ConsoleServices.armada();
+  r.__ARMADA__.assigned['1-9018'] = 'night-raider';
+  const again = await r.ConsoleServices.armada();
+  check('D14: a replicant assigned a profile of its own counts under that profile, not under its role', A.behaviourOf(arm.rows.find(x => x.player_id === '1-9018')) === 'productive' && A.behaviourOf(again.rows.find(x => x.player_id === '1-9018')) === 'night-raider' && again.rows.filter(x => A.behaviourOf(x) === 'productive').length === 7 && A.behaviourLabel(again.profiles, 'bait') === 'DECOY'); }
 
 /* The rules: no markup from strings, no vendor words, the owner's vocabulary. */
 import { readFileSync } from 'node:fs';

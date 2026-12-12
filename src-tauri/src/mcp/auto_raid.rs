@@ -746,6 +746,39 @@ pub fn gate_with(c: &Candidate, cfg: &AutoRaidConfig, cooldown_remaining_mins: f
     None
 }
 
+/// What stopped the most targets, as a player reads it. `gate` is the first
+/// word of a [`gate`] reason (`ore 0 < min_ore 15` → `ore`). Pure.
+pub fn gate_cause(gate: &str) -> String {
+    match gate.trim_end_matches(':') {
+        "ore" => "too little ore".into(),
+        "resting" => "resting".into(),
+        "vetoed" => "protected".into(),
+        "fleet" | "our" => "already being raided".into(),
+        "shields" => "shields up".into(),
+        "target" => "on cooldown".into(),
+        "raid" => "raid history unread".into(),
+        "no" => "no planet".into(),
+        "nothing" | "hunting" => "nothing standing to kill".into(),
+        other => other.to_string(),
+    }
+}
+
+/// Raid's line when a scan sends nothing, in targets and causes:
+/// `400 targets · 354 too little ore · 46 under score 35`. `top` is the
+/// gate that stopped the most and how many; `low_score` passed every gate
+/// and scored under `min_score`. Pure.
+pub fn funnel_words(scanned: usize, top: Option<(&str, usize)>, low_score: usize, min_score: f64) -> String {
+    let targets = if scanned == 1 { "1 target".to_string() } else { format!("{scanned} targets") };
+    let mut parts = vec![targets];
+    if let Some((gate, n)) = top {
+        parts.push(format!("{n} {}", gate_cause(gate)));
+    }
+    if low_score > 0 {
+        parts.push(format!("{low_score} under score {min_score}"));
+    }
+    parts.join(" \u{b7} ")
+}
+
 // ── r24 D2: which doctrine rule a gate is ───────────────────────────────────
 
 /// The rule a [`gate`] reason belongs to (Raider · 1, 2, 3, 7 …). Pure;
@@ -1181,7 +1214,7 @@ async fn scan(
     }
     let Some(target) = best else {
         if scanned == 0 {
-            run.blocked("no candidate planets in range this scan");
+            run.blocked("no targets in range this scan");
         } else {
             // Name the gate that actually stopped the most targets — "25
             // blocked" is not actionable, "all 25 hold less than min_ore 15" is.
@@ -1198,20 +1231,7 @@ async fn scan(
                 }
             }
             let top = tally.iter().max_by_key(|(_, n)| **n).map(|(k, n)| (*k, *n));
-            match top {
-                Some((gate_name, n)) => run.blocked(format!(
-                    "{scanned} scored, none dispatchable — {n} stopped at '{gate_name}'{}",
-                    if passed_gates_but_low_score > 0 {
-                        format!(", {passed_gates_but_low_score} passed the gates but scored under the minimum score {}", cfg.min_score)
-                    } else {
-                        String::new()
-                    }
-                )),
-                None => run.blocked(format!(
-                    "{scanned} scored and all passed the gates, but none reached the minimum score {}",
-                    cfg.min_score
-                )),
-            }
+            run.blocked(funnel_words(scanned, top, passed_gates_but_low_score, cfg.min_score));
         }
         return;
     };
@@ -3578,6 +3598,37 @@ pub async fn expedition_outcome(ex: &Expedition) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// T10: the line a blocked Raid shows is in targets and causes, never
+    /// the engine's words.
+    #[test]
+    fn a_scan_that_sends_nothing_says_so_in_targets_and_causes() {
+        let w = funnel_words(400, Some(("ore", 354)), 46, 35.0);
+        assert_eq!(w, "400 targets \u{b7} 354 too little ore \u{b7} 46 under score 35");
+        for engine in ["dispatchable", "gates", "scored", "stopped at", "min_score", "'"] {
+            assert!(!w.contains(engine), "{engine} in {w}");
+        }
+        assert_eq!(funnel_words(12, None, 12, 40.0), "12 targets \u{b7} 12 under score 40");
+        assert_eq!(funnel_words(1, Some(("shields", 1)), 0, 40.0), "1 target \u{b7} 1 shields up");
+        assert_eq!(funnel_words(9, Some(("hunting:", 9)), 0, 40.0), "9 targets \u{b7} 9 nothing standing to kill");
+        // Every reason `gate` gives maps to a cause by its first word.
+        for (reason, cause) in [
+            ("ore 0 < min_ore 15", "too little ore"),
+            ("resting: raided 2h ago", "resting"),
+            ("vetoed (own team, allied guild, or protected)", "protected"),
+            ("fleet 9-1 already raiding", "already being raided"),
+            ("our own raid is under way", "already being raided"),
+            ("shields up", "shields up"),
+            ("target cooldown 12 min", "on cooldown"),
+            ("raid history unavailable", "raid history unread"),
+            ("no planet", "no planet"),
+            ("nothing standing to kill", "nothing standing to kill"),
+        ] {
+            assert_eq!(gate_cause(reason.split_whitespace().next().unwrap()), cause, "{reason}");
+        }
+        // The order book files the line under one word.
+        assert_eq!(crate::mcp::order_book::blocked_word(&w), "targets");
+    }
 
     /// r24 B7: a guild Rival goes FIRST on Patrol's hunt list; the rest keep
     /// their order; whole ids only; leaving Rival takes it off.

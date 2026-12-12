@@ -31,8 +31,8 @@
       gridAttributes: {}, playerInventory: {} },
   };
   const cards = {
-    '2-4410': { id: '2-4410', kind: 'planet', icon: 'icon-planet', title: 'Planet 2-4410', subtitle: 'Kestrel', owner: { id: '1-88', name: 'Kestrel', tag: 'CW', pfp_attrs: PFP }, shield: 80, ore_text: '4,096', structs_text: '9 / 16', raided: false, planet_id: '2-4410', rows: [{ label: 'Shield', value: '80' }], actions: [] },
-    '9-88': { id: '9-88', kind: 'fleet', icon: 'icon-fleet', title: 'Fleet 9-88', subtitle: 'Kestrel', owner: { id: '1-88', name: 'Kestrel', tag: 'CW', pfp_attrs: PFP }, away: true, location: '2-8812', structs_text: '6', fleet_id: '9-88', rows: [], actions: [] },
+    '2-4410': { id: '2-4410', kind: 'planet', icon: 'icon-planet', title: 'Planet 2-4410', subtitle: 'Kestrel', owner: { id: '1-88', name: 'Kestrel', tag: 'CW', pfp_attrs: PFP }, shield: 80, ore_text: '4.1Kg', structs_text: '9 / 16', raided: false, planet_id: '2-4410', rows: [{ label: 'Shield', value: '80' }], actions: [] },
+    '9-88': { id: '9-88', kind: 'fleet', icon: 'icon-fleet', title: 'Fleet 9-88', subtitle: 'Kestrel', owner: { id: '1-88', name: 'Kestrel', tag: 'CW', pfp_attrs: PFP }, away: true, location: '2-8812', structs_text: '6 / 16', fleet_id: '9-88', rows: [], actions: [] },
     '0-9': { id: '0-9', kind: 'guild', icon: 'icon-guild', title: 'Cinder Works', subtitle: 'Guild 0-9', tag: 'CW', logo: null, stats: { members_text: '1,204', alpha_text: '88.1K α', capacity_text: '14.7MW', planets_text: '611' }, owner: { id: '1-61', name: 'JPEG', tag: 'CW', pfp_attrs: null }, comms: true, site: null, rows: [], actions: [] },
     '0-1': { id: '0-1', kind: 'guild', icon: 'icon-guild', title: 'Orbital Hydro', subtitle: 'Guild 0-1', tag: 'OH', logo: null, stats: { members_text: '5,078', alpha_text: '1.2M α', capacity_text: '40MW', planets_text: '2,300' }, owner: { id: '1-5', name: 'Vesk', tag: 'OH', pfp_attrs: null }, comms: true, site: null, rows: [], actions: [] },
     '4-7': { id: '4-7', kind: 'substation', icon: 'icon-energy', title: 'Substation 4-7', subtitle: 'North Ring', owner: { id: '1-194', name: 'You', tag: 'OH', pfp_attrs: null }, capacity_mw: 9200000, load_mw: 8464000, capacity_text: '9.2KW', load_text: '8.5KW', connections: 41, rows: [], actions: [] },
@@ -126,6 +126,8 @@
       status: [{ key: 'power:1-194', room: 'industry', subject: { kind: 'player', id: '1-194' }, title: 'Power', words: '92% used · 1.5KW free', door: { label: 'Power', kind: 'section', id: 'power' } }],
       scope: 'armada', in_scope: ['raid-on-us:2-223', 'dark:4-7', 'join:0-1'], scopes: { me: 2, armada: 3, galaxy: 3, guilds: { '0-1': 1 } } }),
     mcp_orders_status: orders,
+    /* The guilds this app knows by name (get_guild_configs). */
+    get_guild_configs: [{ guild_id: '0-1', name: 'Orbital Hydro', guild_tag: 'OH', guild_api: 'https://guild.test/api', is_active: true }, { guild_id: '0-9', name: 'Cinder Works', guild_tag: 'CW', guild_api: 'https://cinder.test/api', is_active: false }],
     mcp_roster: () => ({ rows: [{ player_id: '1-194', role: 'primary' }, { player_id: '1-271', role: 'productive' }], refreshed_at_ms: NOW }),
     mcp_orders_hold: a => {
       const ids = (a.scope && a.scope.ids) || [];

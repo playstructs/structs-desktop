@@ -4,7 +4,11 @@
   async function read(command, args) {
     const bridge = window.__TAURI__ && window.__TAURI__.core;
     if (!bridge) throw new Error('Desktop connection unavailable.');
-    return bridge.invoke(command, args || {});
+    const value = await bridge.invoke(command, args || {});
+    /* Planets are shown by name: the names an answer says are kept, and the planet ids it shows that are not yet
+       known here are resolved in one local read (mcp_planet_names) before the screen draws (kit.js K.places). */
+    const places = command === 'mcp_planet_names' ? null : window.Kit && window.Kit.places;
+    return places ? places.after(value) : value;
   }
   function observedRaid(value){
     const snapshot=value?.snapshot;
@@ -638,6 +642,20 @@
       if(result?.ok!==true||Object.keys(limits).some(key=>result.limits?.[key]!==limits[key])){
         throw Error('Save unconfirmed. Read current limits before trying again.');
       }
+    },
+    /* Replicate's own switch (Armada ▸ Replicate): the loop's whole config as it stands, with `enabled` alone changed.
+       Refused while the Order is held (a hold is resumed, not switched) or when the switch is not where the screen read it. */
+    async setReplicateSwitch(operator,expected,on,current){
+      if(typeof expected!=='boolean'||typeof on!=='boolean'||expected===on)throw Error('Read Replicate before switching it.');
+      const account=await this.accountContext();if(!operator||account?.player_id!==operator)throw Error('Account changed. Reopen Replicate.');
+      const [bundle,state]=await Promise.all([read('mcp_config_bundle'),read('mcp_orders_status')]);
+      const fresh=bundle?.loops?.replicate;if(!fresh||typeof fresh.enabled!=='boolean')throw Error('Replicate settings unavailable.');
+      if(fresh.enabled!==expected)throw Error('Replicate changed. Read it again before switching.');
+      const order=state?.orders?.find(o=>o.id==='replicate');if(!order)throw Error('Order unavailable.');if(order.hold)throw Error('Resume the held Order before switching it.');
+      if(!current())throw Error('Replicate closed.');
+      const result=await read('mcp_config_set',{domain:'loop',payload:{loop:'replicate',config:{...fresh,enabled:on}}});if(result?.ok!==true)throw Error('Switch was not confirmed. Read Replicate before trying again.');
+      const observed=(await read('mcp_config_bundle'))?.loops?.replicate;if(observed?.enabled!==on)throw Error('Switch acknowledged, but Replicate still reads '+(observed?.enabled?'on':'off')+'. Read it again.');
+      return observed;
     },
     async changeOrder(plan) {
       if(orderMutation)throw new Error('Another Order change is still pending.');
@@ -1383,6 +1401,10 @@
     },
     timeline: args => read('viz_timeline', args || {}),
     harm: (window = '30d') => read('mcp_harm', { window }),
-    notifyRouteSet: (row, dest, on) => read('mcp_notify_route_set', { row, dest, on })
+    notifyRouteSet: (row, dest, on) => read('mcp_notify_route_set', { row, dest, on }),
+    /* Planet names for the ids a screen shows: {names: {'2-223': 'Oymop Major'}} (an unnamed planet is left out). */
+    planetNames: ids => read('mcp_planet_names', { ids }),
+    /* Planets whose name contains the words typed: {found: [{planet_id, planet_name, owner, owner_name}]}. */
+    planetSearch: query => read('mcp_planet_names', { query })
   };
 })();

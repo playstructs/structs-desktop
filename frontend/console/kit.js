@@ -171,16 +171,33 @@
     return b;
   }
 
+  /* A health or integrity bar says its state by colour: whole, damaged, nearly gone (a third or less). */
+  const HEALTH = 'struct-health-bar-health';
+  const healthTone = p => (p >= 100 ? 'accent-primary' : p * 3 <= 100 ? 'accent-destructive' : 'text-warning');
   function bar(pct, color) {
     const b = el('div', 'sui-progress-bar'), f = el('div', 'sui-progress-bar-fill');
     const p = Math.max(0, Math.min(100, Number(pct) || 0));
     b.style.alignSelf = 'stretch';
     f.style.width = p + '%';
+    if (color === HEALTH) { color = healthTone(p); b.dataset.state = p >= 100 ? 'full' : p * 3 <= 100 ? 'critical' : 'damaged'; }
     if (color) f.style.backgroundColor = 'var(--' + color + ')';
     b.setAttribute('role', 'img');
     b.setAttribute('aria-label', Math.round(p) + '%');
     b.append(f);
     return b;
+  }
+  /* Health with its number, always: health(2, 3) → the bar coloured by state and "2 OF 3" beside it (never colour
+     and length alone). An unread health is a dash. opts.width sets the bar's width in px (default 40). */
+  function health(now, max, opts) {
+    const a = Number(now), m = Number(max);
+    if (now == null || now === '' || !Number.isFinite(a) || !(m > 0)) { const none = tight(L('—', 'hint')); none.classList.add('sx-health'); return none; }
+    const p = Math.max(0, Math.min(100, a / m * 100)), b = bar(p, HEALTH), w = el('span', 'sx-health-bar');
+    w.style.width = ((opts && opts.width) || 40) + 'px'; w.append(b);
+    const word = a <= 0 ? 'DESTROYED' : a >= m ? 'FULL' : p * 3 <= 100 ? 'CRITICAL' : 'DAMAGED';
+    b.setAttribute('aria-label', 'Health ' + a + ' of ' + m + ', ' + word.toLowerCase());
+    const out = tight(w, L(a + ' OF ' + m, a >= m ? null : p * 3 <= 100 ? 'destructive' : 'warning'));
+    out.classList.add('sx-health'); out.dataset.state = word.toLowerCase(); out.title = word;
+    return out;
   }
   /* Charge → how many of the battery's five chunks are lit (the game's thresholds). */
   function charge(c) {
@@ -238,7 +255,9 @@
     const id = String(planetId == null ? '' : planetId).trim();
     if (!/^2-\d{1,9}$/.test(id)) return null;
     const a = wire(el('a', 'door sx-planet-door'), act || (() => { const r = window.Shell && window.Shell.map ? window.Shell.map(id) : null; if (r && r.catch) r.catch(e => { if (window.Kit.say) window.Kit.say('Map of ' + id + ': ' + String((e && e.message) || e)); }); }));
-    a.setAttribute('aria-label', label || 'Map of ' + id); a.title = a.getAttribute('aria-label');
+    /* The planet by its name where it has one ("Map of Oymop Major · 2-223"); a caller's own label says the id, and gains the name. */
+    const say = () => { const n = places.name(id), text = label ? (n && label.includes(id) && !label.includes(n) ? label.replace(id, n + ' \u00b7 ' + id) : label) : 'Map of ' + (n ? n + ' \u00b7 ' + id : id); a.setAttribute('aria-label', text); a.title = text; return !!n; };
+    if (!say()) placeLate(id, say);
     a.dataset.planet = id;
     a.append(ic('planet'));
     return a;
@@ -279,6 +298,8 @@
       r.forEach((c, j) => {
         const cell = el(j ? 'td' : 'th', 'sui-text-label');
         if (!j) cell.scope = 'row';
+        /* A cell carries its column's name for assistive tech (and for a layout that stacks its cells). */
+        if (cols[j] && cols[j][0]) cell.dataset.col = String(cols[j][0]);
         add(cell, [c == null ? '—' : c]);
         tr.append(cell);
       });
@@ -288,9 +309,12 @@
       if (opts.onRow) {
         /* A row that acts is a button named by what it holds (opts.rowName(row, i) → words, for a better name). */
         tr.tabIndex = 0;
-        tr.setAttribute('role', 'button');
+        /* …unless it holds a control of its own (a selection checkbox): a button is never nested in a button, so the
+           row stays a table row that can be pressed, and its checkbox is its own control. */
+        if (!tr.querySelector('input, select, textarea')) tr.setAttribute('role', 'button');
         const said = opts.rowName ? opts.rowName(r, i) : '';
-        tr.setAttribute('aria-label', String(said || [...tr.cells].map(c => c.textContent.trim()).filter(Boolean).join(', ')));
+        /* Each value is said with its column's name ("ORE 149, STRUCTS 25"); the row header leads, unnamed. */
+        tr.setAttribute('aria-label', String(said || [...tr.cells].map((c, j) => { const v = (c.getAttribute('aria-label') || c.textContent).trim(), col = j && cols[j] ? String(cols[j][0] || '').trim() : ''; return v && v !== '—' ? (col ? col + ' ' : '') + v : ''; }).filter(Boolean).join(', ')));
         if (opts.on === i) tr.setAttribute('aria-current', 'true');
         tr.addEventListener('click', e => { if (!e.target.closest('a,button,input,label')) opts.onRow(i); });
         tr.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === tr) { e.preventDefault(); opts.onRow(i); } });
@@ -469,7 +493,14 @@
     if (a >= 1e9) return (n / 1e9).toFixed(1) + 'B';
     if (a >= 1e6) return (n / 1e6).toFixed(1) + 'M';
     if (a >= 1e5) return Math.round(n / 1e3) + 'K';
-    return Math.round(n).toLocaleString('en-US');
+    return (Math.round(n) || 0).toLocaleString('en-US');
+  }
+  /* A pair of readings with their unit on each: pairW('141M/166M') → "141 MW / 166 MW" (the game's own HUD writes
+     watts as a bare "141M/166M"). Text that is not such a pair is returned as it came, in capitals. */
+  function wattsPair(text) {
+    const m = /^\s*([\d.,]+)\s*([KMG]?)W?\s*\/\s*([\d.,]+)\s*([KMG]?)W?\s*$/i.exec(String(text == null ? '' : text));
+    if (!m) return up(text == null || text === '' ? '—' : text);
+    return m[1] + ' ' + m[2].toUpperCase() + 'W / ' + m[3] + ' ' + m[4].toUpperCase() + 'W';
   }
   /* Power arrives in milliwatts. watts(1500) → node "1.5W"; use with U-style unit. */
   function watts(mw) {
@@ -498,7 +529,8 @@
      opts.exact keeps every digit; otherwise large figures shorten as K.num does. */
   function alpha(v, t, opts) {
     const n = Number(v), ok = v != null && v !== '' && Number.isFinite(n);
-    const words = !ok ? '—' : opts && opts.exact ? n.toLocaleString('en-US', { maximumFractionDigits: 6 }) : Math.abs(n) < 1000 && n % 1 ? n.toLocaleString('en-US', { maximumFractionDigits: 3 }) : num(n);
+    /* (A figure that rounds to nothing is 0, never "-0".) */
+    const words = (!ok ? '—' : opts && opts.exact ? n.toLocaleString('en-US', { maximumFractionDigits: 6 }) : Math.abs(n) < 1000 && n % 1 ? n.toLocaleString('en-US', { maximumFractionDigits: 3 }) : num(n)).replace(/^[-\u2212](0(?:\.0+)?)$/, '$1');
     const out = el('span', 'sui-text-label sx-alpha' + (t ? ' sui-text-' + t : ''), words);
     if (ok) { const m = el('span', 'sx-a', '\u03b1'); m.setAttribute('aria-hidden', 'true'); out.append(m); out.setAttribute('aria-label', words + ' Alpha'); out.setAttribute('role', 'text'); }
     return out;
@@ -508,7 +540,7 @@
   function alphaText(text, t) {
     const raw = String(text == null ? '' : text).trim(), m = /^(.*?)\s*[\u03b1\u0391]$/.exec(raw);
     if (!m) return L(raw || '—', t);
-    const out = el('span', 'sui-text-label sx-alpha' + (t ? ' sui-text-' + t : ''), m[1]);
+    const out = el('span', 'sui-text-label sx-alpha' + (t ? ' sui-text-' + t : ''), m[1].replace(/^[-\u2212](0(?:\.0+)?)$/, '$1'));
     const mark = el('span', 'sx-a', '\u03b1'); mark.setAttribute('aria-hidden', 'true');
     out.append(mark); out.setAttribute('aria-label', m[1] + ' Alpha'); out.setAttribute('role', 'text');
     return out;
@@ -548,6 +580,39 @@
   /* replaceChildren that flattens and drops empty children (the native one prints "null"). */
   function put(node, ...kids) { node.replaceChildren(); return add(node, kids); }
 
+  /* α and μ never take a label's capitals. The label face is capitalised by CSS, so a lower-case α in ANY text
+     (a backend refusal, a figure a room wrote by hand, textContent set after the node was built) would be drawn
+     as a capital Α. Every such mark, wherever it lands in this window, is put in its own span that keeps its case. */
+  const MARKS = /[\u03b1\u03bc\u0391]/;
+  function keepMarks(root) {
+    if (!root || (root.nodeType !== 1 && root.nodeType !== 3)) return;
+    if (root.nodeType === 1 && !MARKS.test(root.textContent)) return;
+    const texts = [];
+    if (root.nodeType === 3) texts.push(root);
+    else { const w = document.createTreeWalker(root, 4); let n; while ((n = w.nextNode())) texts.push(n); }
+    for (const t of texts) {
+      const p = t.parentNode;
+      if (!p || p.nodeType !== 1 || !MARKS.test(t.nodeValue) || p.classList.contains('sx-a') || /^(SCRIPT|STYLE|TEXTAREA|INPUT|TITLE|OPTION)$/.test(p.tagName) || p.isContentEditable) continue;
+      /* A capital Α straight after a figure or its K/M/B is the mark, upper-cased somewhere on the way here. */
+      const parts = t.nodeValue.replace(/([\d.,KMB])\u0391/g, '$1\u03b1').split(/([\u03b1\u03bc])/), frag = document.createDocumentFragment();
+      if (parts.length < 2) continue;
+      for (const part of parts) { if (part === '\u03b1' || part === '\u03bc') frag.append(el('span', 'sx-a', part)); else if (part) frag.append(document.createTextNode(part)); }
+      p.replaceChild(frag, t);
+    }
+  }
+  if (typeof MutationObserver === 'function') {
+    const watch = () => {
+      keepMarks(document.body);
+      new MutationObserver(list => {
+        for (const m of list) {
+          if (m.type === 'characterData') keepMarks(m.target);
+          else for (const n of m.addedNodes) keepMarks(n);
+        }
+      }).observe(document.body, { childList: true, subtree: true, characterData: true });
+    };
+    if (document.body) watch(); else document.addEventListener('DOMContentLoaded', watch);
+  }
+
   /* Space presses an anchor that is a button, as it does a real one (Enter is the browser's own). */
   document.addEventListener('keydown', e => {
     if (e.key !== ' ' && e.key !== 'Spacebar') return;
@@ -557,6 +622,149 @@
     a.click();
   });
 
-  window.Kit = { el, add, name, heading, more, structName, STRUCT_SHORT, raidEnd, alphaText, P, L, T, D, U, LN, sp, B, ic, sic, btn, disable, chip, chips, link, back, row, tight, flow, whole, col, stack, bx, bxrow, grid, cols3, sec, kv, stat, bar, bat, charge, pp, ibox, door, planetDoor, personDoors, dot,
+  /* ── Planets by name ──────────────────────────────────────────────────
+     A planet has an on-chain name ("Oymop Major"). Every screen says the NAME; the id sits beside it in the hint
+     tone where there is room, otherwise on `title` and in the accessible name. A planet with no name is its id,
+     as before: a name is never made up.
+
+       K.place('2-223')                      the name (or the id) as a link to the map of that planet
+       K.place('2-223', row.planet_name)     with a name the answer already gave
+       K.place(id, name, { room: true })     "OYMOP MAJOR 2-223" (the id in the hint tone)
+       K.place(id, name, { link: false })    plain text · { link: act | '#hash', says: 'Raids on ' } another act · { tone } · { cut: 22 } · { raw: true } its own case
+       K.placeText(id, name?, room?)         the same as a string, for a sentence or a cell: "Oymop Major" · "Oymop Major · 2-223"
+       K.places.words('Raid on us · 2-223')  a line the backend wrote, each whole planet id said by name
+       K.places.name(id) · K.places.set(id, name) · K.places.learn(answer) · K.places.need(ids)
+
+     Names arrive three ways: beside an id in an answer (`planet_name`, `planetName`, a `names` map), from
+     services.js (every answer it reads is looked through, and ids it does not know are resolved in ONE read of
+     mcp_planet_names before the screen draws), and late: a K.place drawn before its name is known asks for it and
+     fills itself in. */
+  const PLANET_ID = /^2-\d{1,9}$/, PLACE_TTL = 10 * 60 * 1000;
+  const placeNames = new Map(), placePending = new Map(), placeAsk = new Set();
+  let placeTimer = null;
+  const placeClean = (name, id) => { const n = typeof name === 'string' ? name.trim() : ''; return n && n !== id && !PLANET_ID.test(n) ? n : ''; };
+  const PLACE_KEYS = [['planet_id', 'planet_name'], ['planetId', 'planetName'], ['planet', 'planet_name'], ['target_planet', 'target_planet_name'], ['home_planet', 'home_planet_name']];
+  const places = {
+    is: id => PLANET_ID.test(String(id == null ? '' : id)),
+    /* The planet's name, or '' when it has none (or none is known yet). */
+    name(id) { const e = placeNames.get(String(id)); return e ? e.name : ''; },
+    known(id) { const e = placeNames.get(String(id)); return !!e && Date.now() - e.at < PLACE_TTL; },
+    /* A name is kept; '' records that the planet was asked about and has none. */
+    set(id, name) {
+      id = String(id == null ? '' : id);
+      if (!PLANET_ID.test(id)) return;
+      const n = placeClean(name, id), was = placeNames.get(id);
+      placeNames.set(id, { name: n, at: Date.now() });
+      if (n && (!was || was.name !== n)) for (const fill of placePending.get(id) || []) { try { fill(); } catch (e) { /* a node that has gone */ } }
+      if (n || this.known(id)) placePending.delete(id);
+    },
+    /* Looks through an answer: keeps every name it says beside a planet id and returns the planet ids it shows
+       whose names are not known here. */
+    learn(v) {
+      const ask = new Set();
+      let budget = 400000;
+      const see = id => { if (!this.known(id)) ask.add(id); };
+      const walk = (x, key) => {
+        if (--budget < 0 || x == null) return;
+        if (typeof x === 'string') {
+          if (x.length <= 11) { if (PLANET_ID.test(x)) see(x); }
+          /* A line of words that says a planet ("Raid on us · 2-223"). */
+          else if (x.length <= 600 && x.includes('2-')) for (const id of this.idsIn(x)) see(id);
+          return;
+        }
+        if (typeof x !== 'object') return;
+        if (Array.isArray(x)) { for (const y of x) walk(y, key); return; }
+        for (const [ik, nk] of PLACE_KEYS) if (typeof x[ik] === 'string' && PLANET_ID.test(x[ik]) && placeClean(x[nk], x[ik])) this.set(x[ik], x[nk]);
+        if (typeof x.id === 'string' && PLANET_ID.test(x.id) && x.kind === 'planet' && placeClean(x.planet_name, x.id)) this.set(x.id, x.planet_name);
+        for (const k in x) {
+          const y = x[k];
+          /* {names: {'2-223': {name: 'Oymop Major', owner: …}}} and {names: {'2-223': 'Oymop Major'}}. */
+          if (PLANET_ID.test(k)) { if (key === 'names' || key === 'planet_names') { const n = y && typeof y === 'object' ? y.name : y; if (placeClean(n, k)) this.set(k, n); } see(k); }
+          walk(y, k);
+        }
+      };
+      walk(v, '');
+      for (const id of [...ask]) if (this.known(id)) ask.delete(id);
+      return [...ask];
+    },
+    /* Who answers for names here: ids → Promise<{names: {id: name}}>. services.js is the default. */
+    resolver: null,
+    off: false,
+    /* Resolves once the names of these ids are known (or known to be absent). Never rejects. */
+    async need(ids) {
+      const want = [...new Set((ids || []).map(String).filter(id => PLANET_ID.test(id) && !this.known(id)))];
+      /* services.js where the window has it; a window with the kit alone (the Simulator) asks the app directly. */
+      const core = window.__TAURI__ && window.__TAURI__.core;
+      const ask = this.resolver || (window.ConsoleServices && window.ConsoleServices.planetNames ? i => window.ConsoleServices.planetNames(i) : core && core.invoke ? i => core.invoke('mcp_planet_names', { ids: i }) : null);
+      if (!want.length || !ask || this.off) return;
+      for (let i = 0; i < want.length; i += 2000) {
+        const part = want.slice(i, i + 2000);
+        try {
+          const r = await ask(part), names = (r && r.names) || {};
+          for (const id of part) this.set(id, names[id] || '');
+        } catch (e) {
+          /* A host with no such read is not asked again; the ids stay on screen. */
+          if (/unknown command|not found|No sample data/i.test(String((e && e.message) || e))) this.off = true;
+          return;
+        }
+      }
+    },
+    /* services.js hands every answer through here before a screen sees it. */
+    async after(v) { try { const ids = this.learn(v); if (ids.length) await this.need(ids); } catch (e) { /* the ids stay */ } return v; },
+    /* "Oymop Major", else the id. */
+    label(id, name) { id = String(id == null ? '' : id); return placeClean(name, id) || this.name(id) || id; },
+    /* A line someone else wrote: each whole planet id that has a name is said by it. */
+    words(text) {
+      return String(text == null ? '' : text).replace(/(^|[^\w.-])(2-\d{1,9})(?![\w-])/g, (m, pre, id) => pre + (this.name(id) || id));
+    },
+    /* For the `title` of a line whose ids were said by name: "Oymop Major · 2-223" for each ('' when none was). */
+    tip(text) { return this.idsIn(text).filter(id => this.name(id)).map(id => this.name(id) + ' · ' + id).join(', '); },
+    /* Puts a backend line on a node by name: the text, and the ids it replaced on the node's title. */
+    say(node, text, upper) { const w = this.words(text), tip = this.tip(text); node.textContent = upper ? up(w) : w; if (tip) node.title = tip; return node; },
+    /* The planet ids a line says, once each. */
+    idsIn(text) { const out = []; String(text == null ? '' : text).replace(/(^|[^\w.-])(2-\d{1,9})(?![\w-])/g, (m, pre, id) => { if (!out.includes(id)) out.push(id); return m; }); return out; },
+  };
+  function placeLate(id, fill) {
+    if (places.known(id)) return;
+    if (!placePending.has(id)) placePending.set(id, new Set());
+    placePending.get(id).add(fill);
+    placeAsk.add(id);
+    if (placeTimer) return;
+    placeTimer = setTimeout(() => { placeTimer = null; const ids = [...placeAsk]; placeAsk.clear(); places.need(ids).then(() => { for (const i of ids) if (places.known(i)) placePending.delete(i); }); }, 0);
+  }
+  /* "Oymop Major" · with room "Oymop Major · 2-223" · unnamed "2-223". */
+  function placeText(id, name, room) {
+    id = String(id == null ? '' : id).trim();
+    if (name && typeof name === 'object') { room = name.room; name = name.name; }
+    const n = placeClean(name, id) || places.name(id);
+    return n ? (room ? n + ' · ' + id : n) : id;
+  }
+  function place(planetId, name, opts) {
+    if (name && typeof name === 'object' && !opts) { opts = name; name = null; }
+    opts = opts || {};
+    const id = String(planetId == null ? '' : planetId).trim();
+    if (!PLANET_ID.test(id)) return L(id || '—', opts.tone);
+    const act = opts.link === false ? null : opts.link && opts.link !== true ? opts.link
+      : () => { const r = window.Shell && window.Shell.map ? window.Shell.map(id) : null; if (r && r.catch) r.catch(e => { if (window.Kit.say) window.Kit.say('Map of ' + placeText(id) + ': ' + String((e && e.message) || e)); }); };
+    const node = act ? wire(el('a', 'sx-place'), act) : el('span', 'sx-place');
+    node.dataset.planet = id;
+    const tone = opts.tone || (act ? 'accent' : null);
+    const draw = () => {
+      const n = placeClean(name, id) || places.name(id);
+      const said = n ? (opts.raw ? n : up(n)) : id, shown = opts.cut && said.length > opts.cut ? said.slice(0, opts.cut - 1) + '…' : said;
+      node.replaceChildren(L(shown, tone));
+      if (n && opts.room) { const i = L(id, 'hint'); i.classList.add('sx-place-id'); node.append(i); }
+      node.dataset.named = n ? '1' : '';
+      /* A linked place is the map of it unless the caller says what else it opens ({says: 'Raids on '}). */
+      const lead = act ? (opts.says == null ? 'Map of ' : opts.says) : '';
+      if (n) { node.title = n + ' · ' + id; node.setAttribute('aria-label', lead + n + ', planet ' + id); }
+      else if (act) { node.title = lead + id; node.setAttribute('aria-label', lead + id); }
+      return !!n;
+    };
+    if (!draw()) placeLate(id, draw);
+    return node;
+  }
+
+  window.Kit = { el, add, name, heading, more, health, wattsPair, keepMarks, structName, STRUCT_SHORT, raidEnd, alphaText, P, L, T, D, U, LN, sp, B, ic, sic, btn, disable, chip, chips, link, back, row, tight, flow, whole, col, stack, bx, bxrow, grid, cols3, sec, kv, stat, bar, bat, charge, pp, ibox, door, planetDoor, personDoors, place, placeText, places, dot,
     table, chk, radios, input, entry, field, step, card, alert, stepline, bars, loading, empty, failed, num, watts, ago, span, alpha, clock, up, put };
 })();

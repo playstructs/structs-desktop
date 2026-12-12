@@ -5,6 +5,8 @@
  * reach the world through window.__ARMADA__. */
 (function () {
   'use strict';
+  /* A replicant's planet with a name of its own (the chain's planet row), beside the shared ones in _base.js. The rest of the roster's planets have none. */
+  Object.assign(window.__PLANET_NAMES__ || (window.__PLANET_NAMES__ = {}), { '2-9017': 'Ilmar Reach' });
   const NOW = Date.now(), min = n => NOW - n * 60000, clone = v => JSON.parse(JSON.stringify(v));
   const YOU = '1-194';
   function order(id, name, room, x) {
@@ -31,7 +33,7 @@
       order('cluster_sign', 'Co-sign', 'industry', { state: 'holding', on: false, budget: { used: 0, limit: 30, unit: 'signs/h' } }),
       order('defend', 'Defend', 'military', { scope: '14 replicants', spends_charge: true, budget: { used: 0, limit: 20, unit: 'guards/h' } }),
       order('response', 'Response', 'military', { scope: '2-223 · auto', autonomy: 'auto', spends_charge: true, budget: { used: 0, limit: 12, unit: 'shots/h' } }),
-      order('raid', 'Raid', 'military', { state: 'blocked', blocked_by: 'raiders', blocked_detail: "400 scored, none dispatchable — 353 stopped at 'ore', 47 passed the gates but scored under min_score 35", scope: '4 raiders · auto', autonomy: 'auto', spends_charge: true, budget: { used: 0, limit: 20, unit: 'acts/h' }, last_act: { t_ms: min(131), words: 'Vanta-002 left 2-8840' } }),
+      order('raid', 'Raid', 'military', { state: 'blocked', blocked_by: 'targets', blocked_detail: '400 targets · 353 too little ore · 47 under score 35', scope: '4 raiders · auto', autonomy: 'auto', spends_charge: true, budget: { used: 0, limit: 20, unit: 'acts/h' }, last_act: { t_ms: min(131), words: 'Vanta-002 left 2-8840' } }),
       order('patrol', 'Patrol', 'military', { spends_charge: true, budget: { used: 0, limit: 10, unit: 'raids/h' } }),
       order('rebuild_losses', 'Rebuild losses', 'military', { scope: 'Command Ships', spends_charge: true, budget: { used: 1, limit: 6, unit: 'builds/h' } }),
       order('delegation', 'Delegation', 'system', { scope: 'You + 14', budget: { used: 0, limit: 12, unit: 'grants/h' } }),
@@ -103,9 +105,10 @@
   const behaviourOf = r => W.assigned[r.player_id] || r.role;
   const orderRow = id => W.orders.find(o => o.id === id);
   function status() {
-    const counts = { running: 0, holding: 0, blocked: 0 };
-    for (const o of W.orders) counts[o.state]++;
-    return { orders: clone(W.orders), counts, rooms: {}, held: W.orders.filter(o => o.hold).map(o => o.id), signing: { queued: 3, gate_queued: 3, paused: false },
+    const counts = { running: 0, holding: 0, blocked: 0, held: 0, off: 0 };
+    const word = o => (o.state === 'holding' ? (o.hold ? 'held' : 'off') : o.state);
+    for (const o of W.orders) { counts[o.state]++; if (o.state === 'holding') counts[word(o)]++; }
+    return { orders: clone(W.orders).map(o => Object.assign(o, { word: word(o) })), counts, rooms: {}, held: W.orders.filter(o => o.hold).map(o => o.id), signing: { queued: 3, gate_queued: 3, paused: false },
       last_hour: { from_ms: min(60), to_ms: NOW, rows: [{ id: 'harvest', name: 'Harvest', signed: 31, refused: 1, won: { words: '4 mines · 2 refines', alpha: 410 }, cost: { tx: 32 } }], total: { signed: 31, refused: 1 } } };
   }
   function hold(ids) {
@@ -152,7 +155,7 @@
         targets: ['fleet', 'planet'], ambits: ['space', 'air', 'land', 'water'], slots_per_ambit: 4, schema: 2,
         catalog: [['Command Ship', 50000], ['Starfighter', 60000], ['Interceptor', 60000], ['Tank', 75000], ['Ore Extractor', 500000], ['Ore Refinery', 500000], ['Submersible', 125000]].map(([name, draw]) => ({ name, draw, max_health: 3, ambits: ['space'], target: 'fleet', one_per_player: false })) };
     },
-    mcp_config_bundle: () => ({ policies: {}, loops: clone(W.loops), raid_postures: clone(W.postures), order_limits: clone(W.limits), doctrine: { posture: W.loops.raid.posture, pinned_target: null, autonomy: W.loops.raid.autonomy } }),
+    mcp_config_bundle: () => ({ policies: {}, loops: Object.assign(clone(W.loops), { replicate: clone(W.replication.config) }), raid_postures: clone(W.postures), order_limits: clone(W.limits), doctrine: { posture: W.loops.raid.posture, pinned_target: null, autonomy: W.loops.raid.autonomy } }),
     mcp_config_set: a => {
       const p = a.payload || {};
       if (a.domain === 'order_limit') {
@@ -162,6 +165,12 @@
         row.limit = p.limit;
         const o = orderRow(p.order); if (o) o.budget.limit = p.limit;
         return { ok: true, order: p.order, limit: p.limit };
+      }
+      if (a.domain === 'loop' && p.loop === 'replicate') {
+        if (p.config.enabled !== W.replication.config.enabled && orderRow('replicate').hold) throw new Error('Resume the held Replicate Order before changing its enabled setting.');
+        W.replication.config = clone(p.config); W.replication.enabled = p.config.enabled;
+        const o = orderRow('replicate'); o.on = p.config.enabled; o.state = p.config.enabled ? 'running' : 'holding';
+        return { ok: true, summary: 'auto_replicate → ' + (p.config.enabled ? 'ON' : 'off') };
       }
       if (a.domain === 'loop') { W.loops[p.loop] = clone(p.config); return { ok: true }; }
       if (a.domain === 'replication_limits') {
@@ -248,7 +257,9 @@
       const g = a.filter && a.filter.hull_group, owners = (g && g.owners) || [];
       const all = [struct('5-21', 'Command Ship', 'space', 0, 6, 'destroyed', '1-9017'), struct('5-12', 'Starfighter', 'space', 2, 3, 'online', '1-9017'), struct('5-8', 'Interceptor', 'air', 3, 3, 'online', '1-9017'),
         struct('5-15', 'Tank', 'land', 3, 4, 'offline', '1-9017'), struct('5-30', 'Command Ship', 'space', 0, 6, 'destroyed', '1-9003'),
-        struct('5-40', 'Ore Extractor', 'land', 3, 3, 'online', '1-9018'), struct('5-41', 'Planetary Defense Cannon', 'water', 2, 3, 'online', '1-9019')];
+        struct('5-40', 'Ore Extractor', 'land', 3, 3, 'online', '1-9018'), struct('5-41', 'Planetary Defense Cannon', 'water', 2, 3, 'online', '1-9019')]
+        /* A replicant with more structs than one page of the answer holds (the reviewer's 1-271 had 25). */
+        .concat((W.manyStructs || []).map((t, i) => struct('5-' + (500 + i), t, i % 2 ? 'air' : 'space', i === 27 ? 1 : 3, 3, 'online', '1-9001')));
       /* view "owners": the roster's per-replicant totals (armada.rs owner_totals). */
       if (g.view === 'owners') {
         if (W.noOwnerTotals) return { rows: [], total: 0, page: 0, page_size: 1, pages: 1, sort: 'hp_share', at_block: 2612440 };
@@ -266,7 +277,8 @@
       const bucket = s => (s.state === 'destroyed' ? 'destroyed' : s.hp < s.hp_max ? 'damaged' : 'full');
       for (const s of rows) conditions[bucket(s)]++;
       if (g.condition !== 'all') rows = rows.filter(s => bucket(s) === g.condition);
-      return { rows, total: rows.length, page: 0, page_size: 25, pages: 1, sort: a.sort || 'hp_share', at_block: 2612440, conditions };
+      const size = Math.max(1, Math.min(500, a.page_size || 100)), pages = Math.max(1, Math.ceil(rows.length / size)), page = Math.min(a.page || 0, pages - 1);
+      return { rows: rows.slice(page * size, page * size + size), total: rows.length, page, page_size: size, pages, sort: a.sort || 'hp_share', at_block: 2612440, conditions };
     },
     mcp_mass_action: a => {
       const r = a.request;
@@ -307,6 +319,14 @@
       if (!row) throw new Error(a.player + ': not in the snapshot');
       const f = W.fleets[a.player] || { at: row.planet_id, home: row.planet_id };
       return { player: a.player, is_primary: row.role === 'primary', locally_held: true, fleet_id: row.fleet_id, at: f.at, height: 2612440, home: f.home, away: false };
+    },
+    /* matrix_refs: at most eight ids a call; a player's card is titled by its name with its guild's tag in the
+       subtitle, a guild's by its name; an id the directory does not know has no card. */
+    matrix_refs: a => {
+      if ((a.ids || []).length > 8) throw new Error('matrix_refs takes at most 8 ids');
+      const P = { '1-4409': ['Cinder Yard', 'CW'], '1-4410': ['Cinder Deep', 'CW'], '1-88': ['Kestrel', 'KST'], '1-5120': ['Dockside', ''] }, G = { '0-12': ['Cinder Works', 'CW'], '0-7': ['Tidewater', 'TW'], '0-1': ['Orbital Hydro', 'OH'] };
+      return { refs: (a.ids || []).map(id => (P[id] ? { id, kind: 'player', icon: 'icon-member', title: P[id][0], subtitle: (P[id][1] ? '[' + P[id][1] + '] ' : '') + 'PID #' + id, rows: [], actions: [] }
+        : G[id] ? { id, kind: 'guild', icon: 'icon-guild', title: G[id][0], subtitle: '[' + G[id][1] + '] ' + id, rows: [], actions: [] } : null)).filter(Boolean) };
     },
     terminal_player_explore: a => 'Explore submitted for ' + a.player + ' · tx ABCDEF',
     terminal_fleet_move: a => { W.fleets[a.player] = { at: a.destination, home: a.destination }; return { ok: true, words: 'Fleet moved to ' + a.destination }; },

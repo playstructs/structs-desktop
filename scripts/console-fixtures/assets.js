@@ -41,6 +41,9 @@
   const balances = { [ME + '|ualpha']: 240402039988, [ME + '|uguild.0-1']: 535160, '1-271|ualpha': 40500000000, '0-10|uguild.0-10': 1000000, '0-11|uguild.0-11': 1000000, '0-11|ualpha': 2500000 };
   const names = { '1-1204': 'Sable', '1-271': 'Beverly-Mwangi', '1-2395': 'Vernon-Fenwick', '1-88': 'Tidewright' };
   const words = (denom, base) => (denom === 'ualpha' ? base / 1e6 + 'α' : base / 1e6 + ' ' + ((denoms[denom] || {}).display_name || denom));
+  const infusion = (type, id, label, pid, name, fuel, cap, commission, ratio, reversible, more) => ({ key: id + '|' + pid, destination_type: type, destination_id: id, destination_label: label, guild_id: type === 'reactor' ? '0-1' : '', validator: type === 'reactor' ? 'structsvaloper1' + id : '',
+    moniker: '', validator_jailed: false, validator_status: type === 'reactor' ? 'BOND_STATUS_BONDED' : '', player_id: pid, player_name: name, hd_index: 0, address: 'structs1' + pid, vault_held: true, fuel_ualpha: fuel, power_mw: cap, capacity_mw: cap, commission, commission_mw: 0, ratio,
+    defusing_ualpha: 0, dead: false, generator_disabled: false, reversible, destroyed: false, holder_grid: { capacity_mw: 166940967950, load_mw: 141001002000, structs_load_mw: 6530000, capacity_secondary_mw: 0, allocatable_mw: 25939965950 }, ...more });
   const preview = a => {
     const r = a.args.to[0], treasury = a.act === 'guild_send', holder = treasury ? a.args.guild : a.args.from || ME, bal = balances[holder + '|' + a.args.denom] || 0, name = names[r.player] || r.player;
     const as = treasury ? stores.guilds.find(g => g.guild_id === holder).signs_as : holder === ME ? signer : { label: names[holder], id: holder, index: 1, kind: 'replicant', right: null, via: 'owner', words: names[holder] + ' · ' + holder + ' · your replicant', held: true };
@@ -48,6 +51,7 @@
       effect: [{ label: treasury ? holder + ' treasury' : holder === ME ? 'You' : 'Balance', value: words(a.args.denom, bal) + ' → ' + words(a.args.denom, bal - r.amount) }, { label: name, value: '+' + words(a.args.denom, r.amount) }],
       signs: [{ msg: 'send', count: 1 }], signs_words: 'send 1 · 1 signature', signatures: 1, steps: [{ msg: 'send', done: false, signs_as: as }], built_at_block: HEIGHT, signs_as: as, signs_as_list: [as], signers: { ['send@' + as.id]: as }, balance: bal };
     if (r.amount > bal) out.refusal = { words: 'Send not sent · ' + words(a.args.denom, r.amount) + ' of ' + words(a.args.denom, bal) + ' held', code: 'balance' };
+    if (/^structs1/.test(r.player) && /^uguild\./.test(a.args.denom)) out.refusal = { words: 'Send to ' + r.player + ' not sent · ' + denoms[a.args.denom].display_name + ' is a guild token: the chain pays it only to a player, a guild or a vault, and ' + r.player + ' is none of those (recipient_not_eligible)', code: 'send_refused' };
     if (r.player === holder) out.refusal = { words: "Send to " + name + " not sent · destination is the sender's own vault", code: 'send_refused' };
     return out;
   };
@@ -59,12 +63,19 @@
     if (/^structs1/.test(q)) return { query: q, hits: [{ kind: 'address', id: null, name: null, vault: null, address: q, via: 'address', to: q }] };
     return { query: q, hits: [], why: 'nobody named ' + q };
   };
-  const ledger = (id, action, direction, denom, amountP, counterparty, block, time) => ({ action, address: 'structs1vault194', amount: String(Math.floor(amountP / 1e6)), amount_base: amountP, amount_p: String(amountP), block_height: String(block), chain_id: 'structstestnet-111',
+  /* Since v0.22 coins live in VAULTS: a ledger row's own address is the player's vault, and a sweep's counterparty is
+     the replicant's vault (derived from its id), never its signing address. These are the chain's real derivations. */
+  const VAULT = { '1-194': 'structs1xyf5r4evxttxftjdse68kx0uqd44lmntyerrss', '1-271': 'structs1h9xvpwzagtl5862zrth2z374fkrp4ewlhr6jge', '1-1535': 'structs1l60tm7esk7n0ak8hwzmdc94g8zsr0v2pa7nq02', '1-682': 'structs1tqm9l057me9pzcxfdw67raxfx8pfpn4fd4cut6' };
+  /* The names the backend sends with the ledger: each held player's signing address and, with it, its vault. */
+  const signing = { structs1q70442w2czp880wwaf93r2g3nhwxrfvc4ql585: 'Beverly-Mwangi (1-271)', structs1007saejnvq3w8pxqqdq3d5un289chqe000hwvt: 'Greg-Eastwood (1-1535)' };
+  const ledgerNames = { ...signing, [VAULT['1-271']]: 'Beverly-Mwangi (1-271)', [VAULT['1-1535']]: 'Greg-Eastwood (1-1535)' };
+  window.__ASSETS_SIGNING_ONLY__ = signing;
+  const ledger = (id, action, direction, denom, amountP, counterparty, block, time) => ({ action, address: VAULT['1-194'], amount: String(Math.floor(amountP / 1e6)), amount_base: amountP, amount_p: String(amountP), block_height: String(block), chain_id: 'structstestnet-111',
     counterparty, denom, direction, event_index: 41, id: String(id), msg_index: -1, precise: true, time, tx_index: 28 });
   const pages = { 1: [
-    ledger(2970011, 'received', 'credit', 'ualpha', 1000000, 'structs1xyf5r4evxttxftjdse68kx0uqd44lmntyerrss', 4124901, '2026-12-12 04:41:19.79489+00'),
-    ledger(2970010, 'received', 'credit', 'ualpha', 1250000, 'structs1007saejnvq3w8pxqqdq3d5un289chqe000hwvt', 4124901, '2026-12-12 04:41:19.79489+00'),
-    ledger(2969000, 'sent', 'debit', 'ualpha', 12500000, 'structs1tqm9l057me9pzcxfdw67raxfx8pfpn4fd4cut6', 4120000, '2026-12-11 21:10:02.1+00'),
+    ledger(2970011, 'received', 'credit', 'ualpha', 1000000, VAULT['1-271'], 4124901, '2026-12-12 04:41:19.79489+00'),
+    ledger(2970010, 'received', 'credit', 'ualpha', 1250000, VAULT['1-1535'], 4124901, '2026-12-12 04:41:19.79489+00'),
+    ledger(2969000, 'sent', 'debit', 'ualpha', 12500000, VAULT['1-682'], 4120000, '2026-12-11 21:10:02.1+00'),
     ledger(2968000, 'received', 'credit', 'uguild.0-1', 535160, 'structs1outsideoutsideoutsideoutsideoutside00', 4110000, '2026-12-11 06:00:00+00'),
     ledger(2967000, 'infused', 'debit', 'ualpha', 2319001349, null, 4100000, '2026-12-10 15:00:00+00'),
     ledger(2966000, 'minted', 'credit', 'uguild.0-1', 1000000, null, 4090000, '2026-12-10 00:00:00+00'),
@@ -85,6 +96,7 @@
       allocations: [{ id: '6-61', controller: ME, source_object_id: ME, destination_id: '4-9', type: 'dynamic', locked: false, power_mw: 100000000000 }, { id: '6-53', controller: ME, source_object_id: ME, destination_id: '4-1', type: 'dynamic', locked: false, power_mw: 40100000000 }],
       substations: [{ id: '4-1', name: '', capacity_mw: 41614860000, load_mw: 0, connection_count: 5078, connection_capacity_mw: 7375615, connection_max_mw: 0 }] },
     terminal_agreements: { player: ME, height: HEIGHT, bought: [], sold: [], purchases_complete: true, sales_complete: true, spend_per_block: 6000000, income_per_block: 4000000, first_expiry_block: null },
+    /* (With nothing rented the live backend answers -0.0 for both: see the D16 check.) */
     terminal_rental_history: { player: ME, height: String(HEIGHT), rentals: [{ id: '11-62', provider: '10-1', allocation: '6-62', capacity: '1000', start: '2527865', end: '2527965' }] },
     mcp_collect_retained_preview: { ok: true, problems: [], player: { player_id: ME, index: null, name: 'Marklifer', address: 'structs12wll0unjn6rzmjchnqy8e07txfeaf4w8y3x6ne' }, vault_address: 'structs1vault194', coins: [{ denom: 'ualpha', amount: '612000000' }] },
     mcp_collect_retained: { ok: true, moved: [{ denom: 'ualpha', amount: '612000000' }], tx: '(pending)' },
@@ -104,6 +116,15 @@
     mcp_send_lookup: lookup,
     terminal_guild_members: a => ({ count: 3, dated: 3, guild_id: a.guildId, height: HEIGHT, members: [{ player_id: ME, name: 'Marklifer', rank: 5, online: true, tag: 'OH' }, { player_id: '1-2395', name: 'Vernon-Fenwick', rank: 101, online: true, tag: 'OH', substation_id: '4-1' }, { player_id: '1-1135', name: 'Gary-Carter', rank: 101, online: true, tag: 'OH', substation_id: '4-1' }] }),
     mcp_inventory_history: a => { const who = inventories[a.player || ME] || inventories[ME], page = a.page || 1; return { player: { player_id: who.player.player_id, name: who.player.name, address: who.player.address }, rows: JSON.parse(JSON.stringify(pages[page] || [])), page, has_more: page === 1,
-      addresses: { structs1xyf5r4evxttxftjdse68kx0uqd44lmntyerrss: 'Beverly-Mwangi (1-271)', structs1007saejnvq3w8pxqqdq3d5un289chqe000hwvt: 'Greg-Eastwood (1-1535)' }, denoms }; },
+      addresses: ledgerNames, denoms }; },
+    /* What is infused, as the live account holds it: nearly all of it in a generator struct on the home planet (it never
+       comes back), the rest in two reactors; one defusion on its way back; a replicant's own infusion. */
+    mcp_infusions: { player_id: ME, address: 'structs12wll0unjn6rzmjchnqy8e07txfeaf4w8y3x6ne', guild_id: '0-1',
+      infusions: [infusion('struct', '5-2300', '5-2300 · Field Generator', ME, 'Marklifer', 81813000000, 163626000000, 0, 2, false),
+        infusion('reactor', '3-1', '3-1 · Hydro One', ME, 'Marklifer', 2319001349, 2226241295, 0.04, 1, true),
+        infusion('reactor', '3-3', '3-3 · Slow Loris', ME, 'Marklifer', 1002000000, 961920000, 0.04, 1, true, { defusing_ualpha: 500000000 }),
+        infusion('reactor', '3-1', '3-1 · Hydro One', '1-271', 'Beverly-Mwangi', 25000000, 24000000, 0.04, 1, true)],
+      pending: [{ address: 'structs12wll0unjn6rzmjchnqy8e07txfeaf4w8y3x6ne', player_id: ME, player_name: 'Marklifer', hd_index: 0, validator: 'structsvaloper1ccc', reactor_id: '3-3', moniker: 'Slow Loris', amount_ualpha: 500000000, creation_height: '4100000', completion_time: '2026-12-16T10:00:00Z', eta_secs: 338400 }],
+      migrations: [], reactors: [], candidates: [], totals: { fuel_ualpha: 85159001349, capacity_mw: 166838161295, commission_mw: 0, defusing_ualpha: 500000000, dead_fuel_ualpha: 0, holders: 2 }, unbonding_secs: 345600, max_entries: 7, auto_infuse: { enabled: false, keep_grams: 60000, interval_secs: 360 }, ualpha_per_gram: 1000000 },
   });
 })();

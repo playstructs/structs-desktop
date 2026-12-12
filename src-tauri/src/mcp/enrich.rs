@@ -129,11 +129,25 @@ pub fn addresses_map() -> HashMap<String, String> {
     if let Ok(gs) = crate::game_state::GAME_STATE.read() {
         if let Some(addr) = gs.wallet_address.clone() {
             if !addr.is_empty() {
-                out.insert(addr, "primary".to_string());
+                out.insert(addr, primary_label(gs.player_name.as_deref(), gs.player_id.as_deref()));
             }
         }
     }
     out
+}
+
+/// The primary's own address, labelled the way every other address of ours is
+/// (`Name (1-194)`), not with the app's word for the account ("primary"): the
+/// stream printed that word as if it were somebody's name.
+fn primary_label(name: Option<&str>, id: Option<&str>) -> String {
+    let name = name.map(str::trim).filter(|n| !n.is_empty());
+    let id = id.map(str::trim).filter(|i| !i.is_empty());
+    match (name, id) {
+        (Some(n), Some(i)) => format!("{n} ({i})"),
+        (Some(n), None) => n.to_string(),
+        (None, Some(i)) => i.to_string(),
+        (None, None) => "You".to_string(),
+    }
 }
 
 /// guild_id -> name from the persisted guild configs (discovery-fresh).
@@ -293,6 +307,15 @@ pub fn note_event(app: &tauri::AppHandle, event: &GameEvent) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// FIX_LIST T-05, again in REVIEW_2 §9: the stream showed "PRIMARY" as a name.
+    #[test]
+    fn the_primary_s_address_is_labelled_like_any_other_of_ours() {
+        assert_eq!(primary_label(Some("Marklifer"), Some("1-194")), "Marklifer (1-194)");
+        assert_eq!(primary_label(Some("  "), Some("1-194")), "1-194");
+        assert_eq!(primary_label(None, None), "You");
+        assert_ne!(primary_label(None, None).to_lowercase(), "primary");
+    }
 
     fn ev(subject: &str, detail: Value) -> GameEvent {
         GameEvent {

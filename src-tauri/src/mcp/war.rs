@@ -616,7 +616,7 @@ pub fn mcp_war_targets(sort: Option<String>, filter: Option<Value>, page: Option
         gaps.push(gap("reach", "the galaxy snapshot is not loaded yet"));
     }
     let funnel = auto_raid::last_funnel();
-    Ok(json!({
+    let mut out = json!({
         "rows": rows,
         "total": total,
         "page": page,
@@ -632,7 +632,9 @@ pub fn mcp_war_targets(sort: Option<String>, filter: Option<Value>, page: Option
         "scanned_at_ms": funnel.get("at_ms").cloned().unwrap_or(Value::Null),
         "sim_seed_rule": "‹planet›@‹block_start_raid›",
         "gaps": gaps,
-    }))
+    });
+    crate::mcp::planet_names::annotate(&mut out); // `planet_name` beside each target's `planet_id`
+    Ok(out)
 }
 
 // ── The Raid Ticket (pure plan) ──────────────────────────────────────────────

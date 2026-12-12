@@ -1,26 +1,20 @@
-/* The map window's own bars (the bar over the scene, the bar under it, the battle log, the room rail, the crowd):
- * SUI as written in raidview.html, drawn at the size the Console draws. The map and its HUD keep the game's own
- * integer scaling; these bars sit outside the map, so they take the Console's three-quarter step instead of 1x,
- * where the pixel text would be too small to read on a desktop window. Tokens only; no faces or colours here. */
-.spectator-console :is(#rv-log, #rv-chat, #rv-foot, #rv-crowd, .rv-scene-bar) { text-align: left; }
+/* The Map Viewer's own bars when the page is NOT framed with `embed=1`: today that is the Simulator's popped-out
+ * battle (simulator.js frames raidview.html with `sim=1` alone), which keeps the bar under the scene, the battle log
+ * and the talk rail. They sit outside the map, so they take the Console's three-quarter step instead of 1x, where
+ * the pixel text would be too small to read. A planet's or fleet's own window is console/map-window.html, which
+ * frames this page with `embed=1&hud=0` and draws everything around the map itself. Tokens only. */
+.spectator-console :is(#rv-log, #rv-chat, #rv-foot, #rv-crowd) { text-align: left; }
 @media only screen and (min-width: 1152px), only screen and (min-height: 1024px) {
-  .spectator-console:not([data-embed]) :is(#rv-log, #rv-chat, #rv-foot, #rv-crowd, .rv-scene-bar) { zoom: 1.5; }
+  .spectator-console:not([data-embed]) :is(#rv-log, #rv-chat, #rv-foot, #rv-crowd) { zoom: 1.5; }
   /* The rail's width is written for 1x: keep it the same share of the window once it is drawn larger. */
   .spectator-console:not([data-embed]) #rv-chat { flex: none; width: clamp(220px, 22vw, 300px); min-width: 0; overflow: hidden; }
 }
 @media only screen and (min-width: 2304px), only screen and (min-height: 2048px) {
-  .spectator-console:not([data-embed]) :is(#rv-log, #rv-chat, #rv-foot, #rv-crowd, .rv-scene-bar) { zoom: 3; }
+  .spectator-console:not([data-embed]) :is(#rv-log, #rv-chat, #rv-foot, #rv-crowd) { zoom: 3; }
   .spectator-console:not([data-embed]) #rv-chat { flex: none; width: clamp(140px, 11vw, 190px); min-width: 0; overflow: hidden; }
 }
-.spectator-console .rv-scene-bar { background: var(--surface-neutral-body); border-bottom: 1px solid var(--border-subtle); }
 .spectator-console #rv-log-head .rv-log-toggle, .spectator-console .rv-log-chip, .spectator-console #rv-chat .rv-chat-room { font: inherit; }
 .spectator-console .rv-beat { display: grid; grid-template-columns: 3ch minmax(0, 1fr) auto; align-items: baseline; column-gap: var(--spacing-md); }
 .spectator-console .rv-beat :is(.b, .n) { font-variant-numeric: tabular-nums; text-align: right; }
 .spectator-console #rv-crowd { padding: 0 var(--spacing-lg); max-height: 35%; overflow: auto; overscroll-behavior: contain; }
 .spectator-console #rv-crowd summary { position: sticky; top: 0; padding: var(--spacing-sm) 0; background: var(--page-background); cursor: pointer; }
-/* A narrow window stacks the room under the map. */
-@media (max-width: 900px) {
-  html.spectator-console[data-comms-open]:not([data-only]):not([data-embed]) body { flex-direction: column; overflow-y: auto; }
-  html.spectator-console[data-comms-open]:not([data-only]):not([data-embed]) #rv-left { flex: none; width: 100%; height: 80vh; min-height: 560px; }
-  html.spectator-console[data-comms-open]:not([data-only]):not([data-embed]) #rv-chat { flex: none; width: 100%; height: 70vh; min-height: 420px; border-left: 0; border-top: 1px solid var(--border-subtle); }
-}

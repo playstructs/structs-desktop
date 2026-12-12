@@ -53,8 +53,9 @@ function boot(state, target) {
   const state = { snapshot: snap, lastEventMs: 0 };
   const { hud, d, chat, calls, SR } = boot(state, { kind: 'planet', id: '2-1' });
   hud.renderHeader();
-  assert.equal(d.getElementById('rv-where').textContent, 'PLANET 2-1');
-  assert.equal(d.getElementById('rv-live').textContent, 'live');
+  // Where this is and how fresh the feed is are the framing window's to say (console/map-window.js): the HUD writes neither.
+  assert.equal(d.getElementById('rv-where').textContent, '');
+  assert.equal(d.getElementById('rv-live').textContent, '');
   // No ship on station + a raid running = breached, with the game's countdown.
   const countdown = SR.formatDuration(Math.max(SR.totalBlocksNeeded(40) - 10, 0) * 6000);
   assert.equal(d.getElementById('rv-shield').textContent, countdown, 'breached: the countdown from the raid start');
@@ -86,12 +87,6 @@ function boot(state, target) {
   assert.ok(!d.getElementById('rv-hud-br').classList.contains('hidden'));
   assert.ok(/Phoniffer \(1-248\)/.test(d.getElementById('rv-atk-portrait').getAttribute('data-sui-tooltip')));
 
-  snap.fetched_at_ms = Date.now() - 60000; hud.renderHeader();
-  assert.ok(/ago$/.test(d.getElementById('rv-live').textContent) && d.getElementById('rv-live').className.includes('stale'));
-  snap.fetched_at_ms = Date.now() - 300000; hud.renderHeader();
-  assert.ok(d.getElementById('rv-live').className.includes('dead'));
-  state.lastEventMs = Date.now(); hud.renderHeader();
-  assert.equal(d.getElementById('rv-live').textContent, 'live', 'freshness is the NEWEST of the two signals');
 }
 
 // 3b. The readout matches the game's own code, not just our port of it: the
@@ -139,11 +134,10 @@ function boot(state, target) {
 {
   const { hud, d } = boot({ snapshot: null }, { kind: 'fleet', id: '9-4' });
   hud.renderHeader();
-  assert.equal(d.getElementById('rv-where').textContent, 'FLEET 9-4 · IN TRANSIT');
-  assert.equal(d.getElementById('rv-live').textContent, 'connecting');
+  assert.equal(d.getElementById('rv-where').textContent, '', 'no snapshot: nothing is drawn, and nothing throws');
   const { hud: h2, d: d2 } = boot({ snapshot: { planet_id: '2-9' } }, { kind: 'fleet', id: '9-4' });
   h2.renderHeader();
-  assert.equal(d2.getElementById('rv-where').textContent, 'FLEET 9-4 · AT PLANET 2-9');
+  assert.equal(d2.getElementById('rv-where').textContent, '');
 }
 
 console.log('raid-hud: all checks passed');

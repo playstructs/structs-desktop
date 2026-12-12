@@ -17,8 +17,9 @@ check('Shell.dossier opens a floating panel, not a route', !!p && w.location.has
 check('a player: name, id, guild and rank', /KESTREL 1-88/.test(t) && /CINDER WORKS · RANK 2/.test(t), t);
 check('a player: standing badges from the lists and presence', /AT WAR/.test(t) && /RIVAL/.test(t) && /HERE NOW/.test(t) && !/NEVER RAIDED/.test(t), t);
 check('a player: what is between you, from the rival record', /BETWEEN YOU/.test(t) && /HIT YOU3 TIMES/.test(t) && /ORE TAKEN FROM YOU212/.test(t) && /LAST2 H AGO/.test(t), t);
-check('a player: planet and fleet as rows with their state', /PLANET 2-4410SHIELD 80 · ORE 4,096MAP/.test(t) && /FLEET 9-88AWAY · 2-8812 · 6 STRUCTSMAP/.test(t), t);
-check('a player: held and record readings', /ORE4,096/.test(t) && /ALPHA250α/.test(p.textContent) && /STRUCTS9/.test(t) && /RAIDS WON12 OF 19/.test(t) && /KILLS41/.test(t), t);
+check('a player: planet and fleet as rows with their state', /BRELL IV · 2-4410SHIELD 80 · ORE 4\.1KMAP/.test(t) && /FLEET 9-88AWAY · 2-8812 · 6 OF 16 SLOTSMAP/.test(t), t);
+check('PLANETS: a player\'s planet is said by its name with its id; a fleet away at an unnamed planet says that planet\'s id', /BRELL IV · 2-4410/.test(t) && /AWAY · 2-8812/.test(t) && !/PLANET 2-4410/.test(t), t);
+check('a player: held and record readings', /ORE4,096/.test(t) && /ALPHA250α/.test(p.textContent) && /ALL STRUCTS9/.test(t) && /RAIDS WON12 OF 19/.test(t) && /KILLS41/.test(t), t);
 check('a player: the act list', ['MESSAGE', 'CHALLENGE TO A BATTLE', 'SEND', 'TAKE OFF THE WAR PLAN', 'NEVER RAID THEM', 'MUTE THE RIVALRY'].every(l => t.includes(l)), t);
 check('nothing is written before an act is pressed', calls(w, 'mcp_config_set').length === 0 && calls(w, 'sim_address_open').length === 0);
 
@@ -126,7 +127,7 @@ check('not an id', /NOT AN OBJECT ID/.test(txt(floats(w)[0])));
 // ── A planet ──
 w.Dossier.open('2-4410'); await settle(w, 80);
 p = floats(w)[0]; t = txt(p);
-check('a planet: owner, shield, ore, structs, raid state', /PLANET 2-4410/.test(t) && /OWNERKESTREL 1-88/.test(t) && /SHIELD80/.test(t) && /ORE4,096/.test(t) && /STRUCTS2 OF 16/.test(t) && /FLEETS HERE1 · 3 STRUCTS/.test(t) && /UNDER RAID/.test(t) && /STATEONGOING/.test(t) && /BYYOU 1-194/.test(t), t);
+check('a planet: owner, shield, ore, structs, raid state; its name leads, its id beside it', /^BRELL IV · 2-4410KESTREL 1-88/.test(t) && /OWNERKESTREL 1-88/.test(t) && /SHIELD80/.test(t) && /ORE4,096/.test(t) && /PLANET STRUCTS2 OF 16 SLOTS/.test(t) && /FLEETS HERE1 · 3 IN SLOTS/.test(t) && /UNDER RAID/.test(t) && /STATEONGOING/.test(t) && /BYYOU 1-194/.test(t), t);
 check('a planet: the raids on it, newest first, with who and what was taken', /RAIDS HERE · 2/.test(t) && /12-08RAIDER WON · 173 ORESABLE/.test(t) && /12-02DEFENDER WONYOU/.test(t) && /AFTER ACTION/.test(t), t);
 await press(w, p, 'TEST A RAID IN THE SIMULATOR');
 check('a planet can be taken to the simulator', calls(w, 'simulator_open').length === 1 && /2-4410/.test(w.localStorage.getItem('structs.sim.raid') || ''));
@@ -152,10 +153,10 @@ t = txt(floats(w)[0]);
 check('a substation: power in watts, load, connections', /SUBSTATION 4-7/.test(t) && /POWER9\.2KW/.test(t) && /IN USE8\.5KW/.test(t) && /CONNECTIONS41/.test(t) && /OWNERYOU 1-194/.test(t), t);
 w.Dossier.open('5-3185'); await settle(w, 80);
 t = txt(floats(w)[0]);
-check('a struct: type, ambit, health, where it is', /COMMAND SHIP 5-3185/.test(t) && /ONLINE/.test(t) && /AMBITSPACE/.test(t) && /HEALTH4/.test(t) && /AT2-4410/.test(t), t);
+check('a struct: type, ambit, health, where it is', /COMMAND SHIP 5-3185/.test(t) && /ONLINE/.test(t) && /AMBITSPACE/.test(t) && /HEALTH4/.test(t) && /ATBRELL IV2-4410/.test(t), t);
 w.Dossier.open('9-88'); await settle(w, 80);
 t = txt(floats(w)[0]);
-check('a fleet: away, where, structs', /FLEET 9-88/.test(t) && /AWAY/.test(t) && /AT2-8812/.test(t) && /STRUCTS6/.test(t), t);
+check('a fleet: away, where, structs', /FLEET 9-88/.test(t) && /AWAY/.test(t) && /AT2-8812/.test(t) && /STRUCTS6 \/ 16/.test(t), t);
 await press(w, floats(w)[0], 'MAP');
 check('a fleet opens on the map by fleet id', last(w, 'mcp_raid_view_open')?.args.fleetId === '9-88');
 w.Dossier.open('10-3'); await settle(w, 80);
@@ -167,7 +168,30 @@ check('an agreement: provider, power, blocks left', /AGREEMENT 11-3/.test(t) && 
 w.Dossier.open('3-12'); await settle(w, 80);
 t = txt(floats(w)[0]);
 check('a reactor: owner and power', /REACTOR 3-12/.test(t) && /OWNER1-5/.test(t) && /POWER40\.0MW/.test(t), t);
+check('T3: a reactor names its guild, the id beside the name', /GUILDORBITAL HYDRO 0-1/.test(t), t);
 w.Dossier.open('5-1'); await settle(w, 80);
 check('an object the chain does not have', /NOT ON THE CHAIN/.test(txt(floats(w)[0])), txt(floats(w)[0]));
 check('one dossier at a time', floats(w).length === 1);
+
+// ── Review round 2 (2026-12-12) ──
+w.Dossier.open('1-88'); await settle(w, 120);
+p = floats(w)[0]; t = txt(p);
+check('M11: an enemy\'s dossier has the raids between you: each way, ore, the last one and its way in', /RAIDS BETWEEN YOU · 2/.test(t) && /BY YOU1 TIME · 0 WON · 0 ORE/.test(t) && /ON YOU1 TIME · 0 WON · 0 ORE/.test(t) && /LAST.*UNDER WAY/.test(t) && /AFTER ACTION/.test(t), t);
+check('T1: ore is a plain count (the card\'s "4.1Kg" loses its gram mark)', /SHIELD 80 · ORE 4\.1K(?!G)/.test(t) && !/ORE [\d.,KMT]+G\b/.test(t), t);
+check('D11: a fleet\'s count is its slots, said so; the player\'s total is every struct', /FLEET 9-88AWAY · 2-8812 · 6 OF 16 SLOTS/.test(t) && /ALL STRUCTS9/.test(t), t);
+check('W14: the state chips wrap; none is cut at the edge', p.querySelector('.ds-badges').classList.contains('sx-chips') && /\.ln\.sx-chips \{[^}]*flex-wrap: wrap/.test((await import('node:fs')).readFileSync(new URL('../../frontend/console/kit.css', import.meta.url), 'utf8')));
+check('W14: the panel is as tall as the window allows, and marks its foot while there is more below', parseFloat(p.style.height) > 470 || parseFloat(p.style.height) >= 470, p.style.height);
+check('T2: HIT · 30D reads as days', /HIT · 30 DAYS95/.test(t), t);
+{
+  const quietRaids = await boot({ hash: '#sim', rooms: ['sim'], fixtures: ['shared'], extra: ['frontend/console/dossier.js', 'frontend/console/needs.js'], fix: { mcp_raids: () => { throw new Error('raid activity unavailable'); } } });
+  quietRaids.Dossier.open('1-88'); await settle(quietRaids, 120);
+  check('M11: with the raids unread the section is left out and the rest stands', !/RAIDS BETWEEN YOU/.test(txt(floats(quietRaids)[0])) && /BETWEEN YOU/.test(txt(floats(quietRaids)[0])) && /RECORD/.test(txt(floats(quietRaids)[0])));
+  // A3: Esc on a dossier with no opener left hands the keys to the screen
+  quietRaids.document.body.focus();
+  quietRaids.Dossier.open('2-4410'); await settle(quietRaids, 80);
+  quietRaids.document.dispatchEvent(new quietRaids.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await settle(quietRaids, 40);
+  check('A3: Esc on a dossier opened with nothing focused lands on the screen, not the page', !floats(quietRaids).length && quietRaids.document.activeElement !== quietRaids.document.body, quietRaids.document.activeElement.tagName);
+}
+w.Dossier.open('1-194'); await settle(w, 120);
+check('T3: your own dossier names your guild in its act row, not a bare id', /GUILD ORBITAL HYDRO/.test(txt(floats(w)[0])) && !/GUILD 0-1/.test(txt(floats(w)[0])), txt(floats(w)[0]));
 done();

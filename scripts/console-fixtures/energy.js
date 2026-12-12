@@ -71,8 +71,9 @@
     { id: '10-14', kind: 'provider', icon: 'icon-transfers', title: 'Provider 10-14', subtitle: 'From 1-170', rows: [], actions: [], owner: { id: '1-170', name: null, tag: 'OH', pfp_attrs: null }, policy: 'openMarket',
       provider: { rate_amount: 1, rate_denom: 'uguild.0-1', denom_label: 'eep', capacity_min: 1000, capacity_max: 1000000000, capacity_min_text: '1W', capacity_max_text: '1MW', duration_min: 100, duration_max: 1000000, duration_min_text: '9m', duration_max_text: '61d', open: true, rate_ualpha_per_mw_block: 0.0000189, alpha_per_kw_day: 0.3091560335310851, fx_source: 'guild bank', denom_display: 'bleep' } },
     { id: '10-11', kind: 'provider', icon: 'icon-transfers', title: 'Provider 10-11', subtitle: 'From Sable Grid', rows: [], actions: [], owner: { id: '1-1204', name: 'Sable Grid', tag: null, pfp_attrs: null }, policy: 'guildMarket',
-      provider: { rate_amount: 3, rate_denom: 'ualpha', denom_label: 'ualpha', capacity_min: 50000, capacity_max: 400000, capacity_min_text: '50 W', capacity_max_text: '400 W', duration_min: 50, duration_max: 500, duration_min_text: '4m', duration_max_text: '44m', open: false, rate_ualpha_per_mw_block: 3, alpha_per_kw_day: null, fx_source: 'alpha' } },
-  ], best_alpha_per_kw_day: 0.3091560335310851, median_alpha_per_kw_day: 16302, priced: 4, unpriced: 1, open_capacity_mw: 1021500000 };
+      provider: { rate_amount: 1, rate_denom: 'uguild.0-5', denom_label: 'ack', denom_display: 'snack', capacity_min: 50000, capacity_max: 400000, capacity_min_text: '50 W', capacity_max_text: '400 W', duration_min: 50, duration_max: 500, duration_min_text: '4m', duration_max_text: '44m', open: false, rate_ualpha_per_mw_block: 3.3e-7, alpha_per_kw_day: 0.005455090909090909, fx_source: 'guild bank' } },
+  /* The backend's own summary is over EVERY offer on the chain: its lowest is the guild-only one, its median the player's own. */
+  ], best_alpha_per_kw_day: 0.005455090909090909, median_alpha_per_kw_day: 8151, priced: 5, unpriced: 0, open_capacity_mw: 1021500000 };
 
   const provider = { id: '10-31', owner: ME, guild_owned: false, substation_id: '4-12', substation_closing: false, rate: { denom: 'ualpha', amount: '2' }, access: 'openMarket',
     capacity_min: 1000000, capacity_max: 5000000, duration_min: 100, duration_max: 5000, provider_penalty: '0', consumer_penalty: '0', earnings: [{ denom: 'ualpha', amount: '1840000000' }], collateral: [],
@@ -119,14 +120,18 @@
 
     mcp_infusions: { player_id: ME, address: 'structs1you', guild_id: '0-1',
       infusions: [{ key: '3-12|structs1you', destination_type: 'reactor', destination_id: '3-12', destination_label: '3-12 · Aaa', guild_id: '0-1', validator: 'structsvaloper1aaa', moniker: 'Aaa', validator_jailed: false, validator_status: 'BOND_STATUS_BONDED',
-        player_id: ME, player_name: 'You', hd_index: 0, address: 'structs1you', vault_held: false, fuel_ualpha: 50000000, power_mw: 8400000, capacity_mw: 8000000, commission: 0.04, commission_mw: 400000, ratio: 1, defusing_ualpha: 0, dead: false, generator_disabled: false, reversible: true, destroyed: false,
+        player_id: ME, player_name: 'You', hd_index: 0, address: 'structs1you', vault_held: false, fuel_ualpha: 50000000, power_mw: 1250000, capacity_mw: 1200000, commission: 0.04, commission_mw: 50000, ratio: 1, defusing_ualpha: 0, dead: false, generator_disabled: false, reversible: true, destroyed: false,
+        holder_grid: { capacity_mw: 10000000, load_mw: 2000000, structs_load_mw: 7200000, capacity_secondary_mw: 0, allocatable_mw: 800000 } },
+      /* A generator: a struct on the home planet. Its Alpha never comes back, and it has no validator. */
+      { key: '5-2300|structs1you', destination_type: 'struct', destination_id: '5-2300', destination_label: '5-2300 · Field Generator', guild_id: '', validator: '', moniker: '', validator_jailed: false, validator_status: '',
+        player_id: ME, player_name: 'You', hd_index: 0, address: 'structs1you', vault_held: false, fuel_ualpha: 3350000000, power_mw: 6700000, capacity_mw: 6700000, commission: 0, commission_mw: 0, ratio: 2, defusing_ualpha: 0, dead: false, generator_disabled: false, reversible: false, destroyed: false,
         holder_grid: { capacity_mw: 10000000, load_mw: 2000000, structs_load_mw: 7200000, capacity_secondary_mw: 0, allocatable_mw: 800000 } }],
       pending: [{ address: 'structs1you', player_id: ME, player_name: 'You', hd_index: 0, validator: 'structsvaloper1aaa', reactor_id: '3-12', moniker: 'Aaa', amount_ualpha: 2000000, creation_height: '3894025', completion_time: '2026-12-15T10:00:00Z', eta_secs: 338400 }],
       migrations: [],
       reactors: [{ id: '3-12', validator: 'structsvaloper1aaa', guild_id: '0-1', is_our_guild: true, commission: 0.04, moniker: 'Aaa', jailed: false, status: 'BOND_STATUS_BONDED', stake_commission: 0.05, our_fuel_ualpha: 50000000, infusers: 7, net_mw_per_gram: 2000 },
         { id: '3-40', validator: 'structsvaloper1bbb', guild_id: '0-1', is_our_guild: true, commission: 0.1, moniker: 'Bbb', jailed: true, status: 'BOND_STATUS_UNBONDED', stake_commission: 0.1, our_fuel_ualpha: 0, infusers: 2, net_mw_per_gram: null }],
       candidates: [{ player_id: ME, name: 'You', address: 'structs1you', hd_index: 0, alpha_ualpha: 2418000000, capacity_mw: 10000000, load_mw: 9200000 }],
-      totals: { fuel_ualpha: 50000000, capacity_mw: 8000000, commission_mw: 400000, defusing_ualpha: 2000000, dead_fuel_ualpha: 0, holders: 1 }, unbonding_secs: 345600, max_entries: 7, auto_infuse: { enabled: true, keep_grams: 500, interval_secs: 600 }, ualpha_per_gram: 1000000 },
+      totals: { fuel_ualpha: 3400000000, capacity_mw: 7900000, commission_mw: 50000, defusing_ualpha: 2000000, dead_fuel_ualpha: 0, holders: 1 }, unbonding_secs: 345600, max_entries: 7, auto_infuse: { enabled: true, keep_grams: 500, interval_secs: 600 }, ualpha_per_gram: 1000000 },
     mcp_infusion_preview: infusePreview,
     mcp_infusion_infuse: a => ({ ok: true, tx: '(pending)', preview: infusePreview({ op: 'infuse', destinationId: a.reactorId, amountUalpha: a.amountUalpha }) }),
     mcp_infusion_defuse: { ok: true, tx: 'A1B2' },
@@ -158,7 +163,7 @@
 
     mcp_inventory: { player: { player_id: ME, index: null, name: 'You', address: 'structs1you', vault_address: 'structs1vault194', pfp_attrs: null },
       assets: [{ denom: 'ualpha', amount: 2418000000, amount_exact: '2418000000', sendable: true, base_name: null, display_name: null, exponent: 0, guild_id: null, guild_tag: null },
-        { denom: 'uguild.0-1', amount: 4200000000, amount_exact: '4200000000', sendable: true, base_name: 'tick', display_name: 'Hydro', exponent: 6, guild_id: '0-1', guild_tag: 'OH' },
+        { denom: 'uguild.0-1', amount: 535160, amount_exact: '535160', sendable: true, base_name: 'eep', display_name: 'bleep', exponent: 6, guild_id: '0-1', guild_tag: 'OH' },
         { denom: 'ualpha', amount: 612000000, amount_exact: '612000000', sendable: false, retained: true, base_name: null, display_name: null, exponent: 0, guild_id: null, guild_tag: null },
         { denom: 'ore', amount: 12, sendable: false, display_name: 'Ore', base_name: 'g', exponent: 0, note: 'not transferable' }],
       bank_error: null, team: { players: 3, alpha_ualpha: 44618000000, ore: 40 }, sendable_denoms: ['ualpha'], denoms: {}, roster_refreshed_at_ms: 1796820000000 },

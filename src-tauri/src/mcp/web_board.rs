@@ -1519,6 +1519,8 @@ async fn board_invoke(
             Some(item) => from_result(crate::mcp::war::board_prices_set_impl(item, num("alpha"))),
             None => err_json("item required".into()),
         },
+        // Planet names for the ids a screen shows, and planets found by name (the snapshot; no chain read).
+        "mcp_planet_names" => from_result(crate::mcp::planet_names::mcp_planet_names(strings("ids"), s("query")).await),
         "mcp_war_targets" => from_result(crate::mcp::war::mcp_war_targets(
             s("sort"),
             opt("filter"),
@@ -1895,6 +1897,7 @@ mod route_tests {
         "mcp_armada_structs", "mcp_behaviour_preview",
         "mcp_ticket_preview", "mcp_ticket_sign",
         "mcp_board_prices", "mcp_war_targets", "list_hash_tasks", "stop_hash_task",
+        "mcp_planet_names",
         "mcp_replicate_status",
         "matrix_ping_rooms", "matrix_ping_post", "matrix_thread_ping_post", "matrix_ping_redact", "matrix_acting_as",
         "mcp_notify_routes", "check_for_update", "updater_supported", "events_listening",

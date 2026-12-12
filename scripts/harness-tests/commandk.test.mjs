@@ -17,15 +17,15 @@ const all = new Set();
 const note = () => routes().filter(Boolean).forEach(r => all.add(r));
 
 // ── Just opened ──────────────────────────────────────────────────────────────
-check('NEXT: what needs you, each with its reason', desc('Raid on 2-223') === 'Kestrel · shield 62%' && desc('North Ring is dark') === '3 members offline');
-check('…leading where it is fixed: the map for a raid, the station for a dark one', row('Raid on 2-223').dataset.route === 'map/2-223' && row('North Ring is dark').dataset.route === 'energy/grid/4-17');
+check('NEXT: what needs you, each with its reason', desc('Raid on Oymop Major') === 'Kestrel · shield 62%' && desc('North Ring is dark') === '3 members offline');
+check('…leading where it is fixed: the map for a raid, the station for a dark one', row('Raid on Oymop Major').dataset.route === 'map/2-223' && row('North Ring is dark').dataset.route === 'energy/grid/4-17');
 check('OPEN: the areas in rail order, each with the screens it really has', m.names().filter(n => /^Open (Armada|Energy|Assets|Guild|Work|Intel|Decks|Sim|System)$/.test(n)).join(' ') === 'Open Armada Open Energy Open Assets Open Guild Open Work Open Intel Open Sim Open System'
   && desc('Open Energy') === 'Power, Grid, Market, Offers' && desc('Open Assets') === 'Holdings, Ore, Send, Sweep, History');
 check('no row promises a screen that does not exist: what an area holds is its own tabs', desc('Open Sim') === 'Challenges, Record' && M.ROOMS.every(r => !('about' in r)));
 check('…by the route roots the app opens', ['armada', 'energy', 'assets', 'guild', 'cluster', 'lab', 'sim', 'settings'].every(r => routes().includes(r)));
 check('Decks is gone from the menu: no row names it or opens it', !m.names().some(n => /\bdecks?\b/i.test(n)) && !routes().some(r => /^#?decks(\/|$)/.test(r)));
 check('MESSAGES: the room with its unread count, and a new message', desc('Open Messages') === '3 unread' && row('Message a player').dataset.route === 'comms/inbox/new');
-check('MAPS: your planet, the raid on you, the Simulator', row('Open 2-223').dataset.route === 'map/2-223' && desc('Open 2-223') === 'Your planet' && desc('Watch 2-223') === 'Raided · Kestrel' && row('Open the Simulator').dataset.route === 'sim');
+check('MAPS: your planet, the raid on you, the Simulator', row('Open Oymop Major').dataset.route === 'map/2-223' && desc('Open Oymop Major') === 'Your planet · 2-223' && desc('Watch Oymop Major') === 'Raided · Kestrel · 2-223' && row('Open the Simulator').dataset.route === 'sim');
 check('…only live raids on you: not yours on others, not finished ones', !row('Watch 2-4410') && !row('Watch 2-500'));
 check('the first row is selected', m.rows()[0].classList.contains('sx-on') && m.rows()[0].getAttribute('aria-selected') === 'true' && m.rows().filter(r => r.classList.contains('sx-on')).length === 1);
 note();
@@ -43,7 +43,7 @@ note();
 check('PINNED always holds Stand down, first', m.groups().join(' ') === 'NEEDS YOU PINNED OPEN MESSAGES MAPS' && row('Stand down').dataset.route === 'armada/orders/standdown' && row('Stand down').lastChild.textContent === '⌥1');
 M.pin('Hold Harvest', '150 replicants', '#armada/orders/harvest'); M.pin('Raid targets', '', 'armada/orders/targets');
 await m.type('');
-check('…then the rows the player kept, by ⌥ number', row('Hold Harvest').dataset.route === 'armada/orders/harvest' && row('Hold Harvest').lastChild.textContent === '⌥2' && row('Raid targets').lastChild.textContent === '⌥3');
+check('…then the rows the player kept, by ⌥ number', row('Hold Harvest').dataset.route === 'armada/orders/harvest' && row('Hold Harvest').querySelector('.sx-key').textContent === '⌥2' && row('Raid targets').querySelector('.sx-key').textContent === '⌥3');
 check('…kept where the Console and the game window both read them', JSON.parse(w.localStorage.getItem('structs.menu.pinned')).length === 2);
 m.reset(); await m.key({ key: '3', code: 'Digit3', altKey: true });
 check('⌥3 runs the third pin', m.calls('open_console_window')[0]?.args.route === 'armada/orders/targets');
@@ -120,6 +120,30 @@ check('PEOPLE: name and id, guild at the right, opening the dossier', row('Asher
 const first = m.rows().findIndex(r => r.querySelector('.sx-name').textContent === 'Asher 1-3021');
 check('…the first person with what you can do: message, the planet on the map', m.rows()[first + 1].dataset.route === 'comms/dm/1-3021' && m.rows()[first + 2].dataset.route === 'assets/send/to/1-3021' && m.rows()[first + 3].dataset.route === 'map/2-8812' && m.rows()[first + 1].classList.contains('sx-in'));
 note();
+
+// ── Typing a name: planets (owner 2026-12-12: a planet is said, and found, by its name) ─────────────────────────
+m.reset();
+await m.type('oymop');
+check('PLANETS: a planet is found by its name, in one local read', m.calls('mcp_planet_names').some(c => c.args.query === 'oymop') && row('Oymop Major 2-223')?.dataset.route === 'lab/lookup/object/2-223' && desc('Oymop Major 2-223') === 'Planet');
+{
+  const i = m.rows().findIndex(r => r.querySelector('.sx-name').textContent === 'Oymop Major 2-223');
+  check('PLANETS: …with the way to its map under it', m.rows()[i + 1].dataset.route === 'map/2-223' && m.rows()[i + 1].classList.contains('sx-in') && m.rows()[i + 1].querySelector('.sx-name').textContent === 'Watch on the map');
+  check('PLANETS: your own planet\'s map answers to its name too', row('Open Oymop Major')?.dataset.route === 'map/2-223');
+}
+note();
+m.reset();
+await m.type('brell');
+check('PLANETS: another player\'s planet says whose it is', row('Brell IV 2-4410')?.dataset.route === 'lab/lookup/object/2-4410' && desc('Brell IV 2-4410') === 'Planet · Kestrel');
+note();
+m.reset();
+await m.type('2-4410');
+check('PLANETS: a planet id typed is answered by the planet\'s name with its id', m.rows()[0].querySelector('.sx-name').textContent === 'Brell IV 2-4410' && m.rows()[0].dataset.route === 'lab/lookup/object/2-4410', m.rows()[0].textContent);
+m.reset();
+await m.type('2-8812');
+check('PLANETS: a planet with no name is still PLANET and its id', m.rows()[0].querySelector('.sx-name').textContent === 'Planet 2-8812', m.rows()[0].textContent);
+m.reset();
+await m.type('zzzz');
+check('PLANETS: no planet by that name, no PLANETS group', !m.groups().includes('PLANETS'));
 // ── Verbs, guilds by name, recents, the listbox ──────────────────────────────
 {
   const want = { 'stand': ['Stand down', 'armada/orders/standdown'], 'hold all': ['Hold all Orders', 'armada/orders'], 'guard': ['Guard', 'armada/orders/defend'], 'protect': ['Protect a player', 'armada/orders/targets'],
@@ -134,7 +158,7 @@ note();
   await m.type('ener');
   check('an area\'s name still opens the area first', m.names()[0] === 'Open Energy');
   m.reset(); await m.type('guard'); await m.key({ key: 'Enter' });
-  check('a verb opens its screen; the menu signs nothing', JSON.stringify(m.calls('open_console_window')[0]?.args) === '{"route":"armada/orders/defend"}' && w.__CALLS__.every(c => ['open_console_window', 'mcp_palette_overlay', 'mcp_player_search', 'matrix_refs'].includes(c.command)), w.__CALLS__.map(c => c.command).join(' '));
+  check('a verb opens its screen; the menu signs nothing', JSON.stringify(m.calls('open_console_window')[0]?.args) === '{"route":"armada/orders/defend"}' && w.__CALLS__.every(c => ['open_console_window', 'mcp_palette_overlay', 'mcp_player_search', 'mcp_planet_names', 'matrix_refs'].includes(c.command)), w.__CALLS__.map(c => c.command).join(' '));
   await m.type('tidew');
   check('a guild is found by its name, with its kind and tag', row('Tidewright 0-12')?.dataset.route === 'lab/lookup/object/0-12' && desc('Tidewright 0-12') === 'Guild · TW', m.names().join(' | '));
   note();
@@ -185,5 +209,5 @@ check('…a rally on a planet is the map; a row with its own route keeps it; an 
   const missing = [...all].filter(r => !known.has(shape(r)));
   check('every route the menu produced is in Rust\'s test of accepted routes (' + all.size + ' routes)', !!body && all.size > 60 && missing.length === 0, missing.join(' '));
 }
-check('the menu itself asked for nothing that signs or writes', [...new Set(w.__CALLS__.map(c => c.command))].every(c => ['mcp_needs_you', 'mcp_roster', 'mcp_raids', 'matrix_unread', 'mcp_player_search', 'matrix_refs', 'get_guild_configs', 'open_console_window', 'mcp_palette_overlay'].includes(c)), [...new Set(w.__CALLS__.map(c => c.command))].join(' '));
+check('the menu itself asked for nothing that signs or writes', [...new Set(w.__CALLS__.map(c => c.command))].every(c => ['mcp_needs_you', 'mcp_roster', 'mcp_raids', 'matrix_unread', 'mcp_player_search', 'mcp_planet_names', 'matrix_refs', 'get_guild_configs', 'open_console_window', 'mcp_palette_overlay'].includes(c)), [...new Set(w.__CALLS__.map(c => c.command))].join(' '));
 done();

@@ -193,18 +193,14 @@ check('pipRequestHide forgets the struct immediately (no stale re-show)', RV._pi
   const d = w.document;
   const panel = d.getElementById('rv-chat');
   check('the raid window has a comms panel', !!panel);
-  // ON DEMAND (redesign D, proposals/planet-map.md). The old collapsed state
-  // was a tall empty column holding a "show" link; closed, the rail now takes
-  // no room at all, and its toggle lives in the bar under the board.
+  // The page is only ever framed now. A planet's Messages are the map window's own panel
+  // (console/map-window.js, sx-mapwindow.test.mjs); this rail shows only where it is the whole
+  // document (`only=comms`) or the Simulator gives it a room (`data-sim-talk`).
   check('…which is not a collapsed column', !panel.classList.contains('rv-collapsed') && d.getElementById('rv-chat-toggle') === null);
-  const open = d.getElementById('rv-chat-open');
-  check('…opened from the bar under the board', !!open && d.getElementById('rv-foot').contains(open) && open.getAttribute('aria-controls') === 'rv-chat');
-  const closedRule = [...d.styleSheets].some((sh) => [...sh.cssRules].some((r) => r.selectorText && /:not\(\[data-comms-open\]\)/.test(r.selectorText) && /#rv-chat\b/.test(r.selectorText) && r.style.getPropertyValue('display') === 'none'));
-  check('…closed by default: a rule hides it until opened', closedRule && !d.documentElement.hasAttribute('data-comms-open') && open.getAttribute('aria-expanded') === 'false');
-  open.click();
-  check('…a click opens it and says so', d.documentElement.hasAttribute('data-comms-open') && open.getAttribute('aria-expanded') === 'true');
-  open.click();
-  check('…and closes it again', !d.documentElement.hasAttribute('data-comms-open'));
+  const closedRule = [...d.styleSheets].some((sh) => [...sh.cssRules].some((r) => r.selectorText && /^html:not\(\[data-only\]\):not\(\[data-sim-talk\]\) #rv-chat$/.test(r.selectorText) && r.style.getPropertyValue('display') === 'none'));
+  check('…hidden unless it is given a room of its own', closedRule && !d.documentElement.hasAttribute('data-sim-talk'));
+  check('…and the page has no bar of its own to open it, name the place or lead back to a warning',
+    !d.getElementById('rv-chat-open') && !d.getElementById('rv-where-chip') && !d.getElementById('rv-warning-origin') && !d.getElementById('rv-scene-bar') && !d.getElementById('rv-pause'));
 
   await new Promise((r) => setTimeout(r, 120));
   const call = w.__HARNESS_CALLS__.filter((c) => c.cmd === 'matrix_object_chatter').pop();
@@ -1216,7 +1212,7 @@ check('pipRequestHide forgets the struct immediately (no stale re-show)', RV._pi
   const gone = (el) => el !== null && hidesElement(el);
   check('the Map room\'s frame marks itself and stands its corner HUD down',
     doc.documentElement.getAttribute('data-hud') === 'off' && doc.documentElement.hasAttribute('data-embed')
-      && gone(doc.getElementById('rv-hud-tl')) && gone(doc.getElementById('rv-hud-tr')) && gone(doc.getElementById('rv-where-chip'))
+      && gone(doc.getElementById('rv-hud-tl')) && gone(doc.getElementById('rv-hud-tr'))
       && gone(doc.getElementById('rv-log')) && gone(doc.getElementById('rv-chat')));
   check('…keeping the board and both action bars',
     !hidesElement(doc.getElementById('rv-stage')) && !hidesElement(doc.getElementById('rv-hud-bl'))
@@ -1922,23 +1918,23 @@ async function boot6c(qs, reduce) {
 {
   console.log('\n— r24 6C: Pause stops scene motion');
   const d = w.document;
-  const btn = d.getElementById('rv-pause');
+  // The control is the framing window's (the map window's title strip, sx-mapwindow.test.mjs): it calls RaidView.setPaused.
   const stage = d.getElementById('rv-stage');
-  check('the scene has a Pause toggle (WCAG 2.2.2), unpressed', !!btn && btn.getAttribute('aria-pressed') === 'false' && stage.classList.contains('v-live'));
+  check('the scene can be held (WCAG 2.2.2): a live stage, not paused, with the pause its window calls', typeof RV.setPaused === 'function' && !RV._scene.paused && stage.classList.contains('v-live') && !stage.classList.contains('paused'));
   const L = w.lottie || (w.lottie = {});
   let frozen = 0, thawed = 0;
   L.freeze = () => { frozen++; };
   L.unfreeze = () => { thawed++; };
-  btn.click();
+  RV.setPaused(true);
   check('pressed: the stage holds (GIFs rest, CSS motion paused) and every lottie freezes',
-    btn.getAttribute('aria-pressed') === 'true' && stage.classList.contains('paused') && RV._scene.paused && frozen === 1);
+    stage.classList.contains('paused') && RV._scene.paused && frozen === 1);
   const q = RV._queue();
   const before = q.length;
   let ended = 0;
   RV._enqueue({ structId: '5-none', names: [], onEnd: () => { ended++; } });
   check('…a beat that arrives while paused waits in the queue, unplayed', q.length === before + 1 && ended === 0 && !RV._playing());
-  btn.click();
-  check('Resume: lottie thaws and the held beat plays', btn.getAttribute('aria-pressed') === 'false' && !stage.classList.contains('paused')
+  RV.setPaused(false);
+  check('Resume: lottie thaws and the held beat plays', !RV._scene.paused && !stage.classList.contains('paused')
     && thawed === 1 && ended === 1 && q.length === before);
   // A GIF on a paused stage shows its still (the kit's rule, in this window's CSS).
   const css = [...d.querySelectorAll('style')].map((x) => x.textContent).join('\n');
@@ -1970,7 +1966,6 @@ async function boot6c(qs, reduce) {
   RV._state.height = 4200710;
   await RV._refreshCrowd(true);
   const crowd = await until(() => d.getElementById('rv-crowd'));
-  check('the room count is its joined players', (d.getElementById('rv-room-n') || {}).textContent === '3 in the room');
   const word = crowd && crowd.querySelector('.rv-beat .w');
   check('a hostile player name in a beat renders as text', !!word && /^<img src=x onerror=/.test(word.textContent) && !crowd.querySelector('img') && w.__PWN__ === undefined, crowd && crowd.outerHTML.slice(0, 600));
   check('…and a hostile reaction key too', !d.getElementById('pwnkey') && [...crowd.querySelectorAll('.rv-chip .k')].some((k) => k.textContent === '<b id="pwnkey">x</b>'));
@@ -2000,7 +1995,6 @@ async function boot6c(qs, reduce) {
   check('…after a redraw too', !PRIVATE.test(said()) && !!box.querySelector('.rv-clock'), said());
   await ws.RaidView._refreshCrowd(true);
   const crowd = await until(() => d.getElementById('rv-crowd'));
-  check('32 in the room (the planet room\'s joined players)', d.getElementById('rv-room-n').textContent === '32 in the room');
   const beats = crowd ? [...crowd.querySelectorAll('.rv-beat')].map((li) => li.querySelector('.b').textContent + ':' + (li.querySelector('.n') || {}).textContent) : [];
   check('reactions per beat, none past the current block', beats.join(' ') === '354:0 356:2 361:3 362:4 375:6 376:23', beats.join(' '));
   check('…the kill\'s reactions as keys with their meaning as their name',
@@ -2013,6 +2007,17 @@ async function boot6c(qs, reduce) {
   const odds = await until(() => { const b = wc.document.getElementById('rv-race'); return b && b.querySelector('.odds'); });
   check('…the commander, on the same raid, still reads the odds', !!odds && /lands first in \d+ of 20/.test(odds.textContent), odds && odds.textContent);
   wc.close();
+}
+
+{
+  console.log('\n— the corner HUD (the map window shows it in FULL MAP)');
+  const d = w.document, st = RV._state, was = st.snapshot;
+  RV._applySnapshot({ generation: st.generation, snapshot: Object.assign({}, was, { owner_energy: '7k/10k', fetched_at_ms: Date.now() + 1000 }) });
+  check('power on the chip has its unit', d.getElementById('rv-energy').textContent === '7 KW / 10 KW', d.getElementById('rv-energy').textContent);
+  const html = readFileSync(resolve(repo, 'frontend', 'raidview.html'), 'utf8');
+  check('framed, the bar under the board takes room only while it holds a notice', /html\[data-embed\] #rv-foot \{ padding: 0; border-top-width: 0; \}/.test(html));
+  check('no number chip is styled over a unit', !/\.rv-ord/.test(html));
+  RV._applySnapshot({ generation: st.generation, snapshot: Object.assign({}, was, { fetched_at_ms: Date.now() + 2000 }) });
 }
 
 console.log(failures ? failures + ' failure(s)' : 'all checks passed');
@@ -2053,3 +2058,4 @@ process.exit(failures ? 1 : 0);
   check('a press over a tile does not start a native drag', drag.defaultPrevented);
   pd('pointerup', 200, 200, { on: d });
 }
+

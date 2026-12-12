@@ -70,7 +70,8 @@ pub fn handle(app: &AppHandle, id: &str) -> bool {
             }
             let script = text_size_script(size);
             for (label, window) in app.webview_windows() {
-                if crate::mcp::command_windows::is_console_label(&label) { let _ = window.eval(&script); }
+                // A map window is drawn with the Console's kit and follows the same size (console/map-window.js).
+                if crate::mcp::command_windows::is_console_label(&label) || label.starts_with(crate::mcp::raid_view::LABEL_PREFIX) { let _ = window.eval(&script); }
             }
         }
     }
@@ -147,6 +148,14 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             .separator()
             .close_window()
             .build()?;
+        // …and every window that is open now (a popped-out Map, a Messages
+        // window, the Console, the game), by its title: macOS keeps that list
+        // itself, at the foot of the application's Window menu, once the menu
+        // is named as such. The static items above only OPEN things; without
+        // this an open Map or Messages window could not be found from here.
+        if let Err(error) = window_menu.set_as_windows_menu_for_nsapp() {
+            eprintln!("[Structs Menu] Window list unavailable: {error}");
+        }
 
         // The webapp offers Combat Training on its own terms, once per install
         // (TutorialMode.offerIfUndecided). Anyone who answered it — skipped it,
@@ -207,6 +216,8 @@ mod tests {
         assert_eq!(pick("text_size:huge"), None);
         assert_eq!(pick("text_size:large'); alert(1); ('"), None);
         assert_eq!(text_size_script("large"), "try { if (window.ConsoleTextSize) window.ConsoleTextSize('large'); } catch (e) {}");
+        // The Window menu is the application's windows menu: macOS lists every open window (Map, Messages) in it.
+        assert!(include_str!("menu.rs").contains("window_menu.set_as_windows_menu_for_nsapp()"));
         // The page's own list of sizes and the menu's are one.
         let shell = include_str!("../../frontend/console/shell.js");
         assert!(shell.contains("TEXT_SIZES = ['small', 'medium', 'large', 'xlarge']") && shell.contains("window.ConsoleTextSize"));

@@ -644,6 +644,22 @@ pub fn lever(action: &str, s: &Standing) -> (bool, Option<String>) {
     }
 }
 
+/// Pure: the name a guild is shown by. The directory's wins; the chain's
+/// stands in for a guild the directory does not list.
+pub fn shown_name(listed: Option<String>, chain: Option<String>) -> Option<String> {
+    listed.filter(|n| !n.trim().is_empty()).or(chain)
+}
+
+/// Pure: id → name for the ids `lookup` knows a name for. A lookup that
+/// answers the id back (or nothing) knows none, and the id is left out.
+pub fn listed_names(ids: impl Iterator<Item = String>, lookup: impl Fn(&str) -> String) -> serde_json::Map<String, Value> {
+    ids.filter_map(|id| {
+        let n = lookup(&id).trim().to_string();
+        (!n.is_empty() && n != id).then(|| (id, json!(n)))
+    })
+    .collect()
+}
+
 /// Every guild-side action with [`lever`]'s answer, for the settings page.
 pub fn levers(s: &Standing) -> Value {
     let mut out = serde_json::Map::new();
@@ -944,12 +960,15 @@ pub async fn overview_as(signer: &Signer, guild_id: Option<String>) -> Result<Va
 
     // The chain stores no name for most guilds: the directory (the guild's
     // own guild.json) does.
+    // One name per guild on every screen (review 2, D12): the directory's (the
+    // guild's published guild.json, what Assets and every card show) when it
+    // lists the guild, the chain's own otherwise. `chain_name` below stays
+    // the chain's, for Rename.
     let chain_name = g.get("name").and_then(|n| n.as_str()).map(str::trim).filter(|n| !n.is_empty()).map(String::from);
-    let name = chain_name.or_else(|| {
-        crate::mcp::game_stats::guild_directory()
-            .get(&guild_id)
-            .and_then(|row| row.get("name").and_then(|n| n.as_str()).map(str::trim).filter(|n| !n.is_empty()).map(String::from))
-    });
+    let listed = crate::mcp::game_stats::guild_directory()
+        .get(&guild_id)
+        .and_then(|row| row.get("name").and_then(|n| n.as_str()).map(str::trim).filter(|n| !n.is_empty()).map(String::from));
+    let name = shown_name(listed, chain_name);
     let policy = crate::mcp::guild_membership::Policy::from_guild(&g);
     let standing = Standing {
         owner: is_owner,
@@ -960,20 +979,15 @@ pub async fn overview_as(signer: &Signer, guild_id: Option<String>) -> Result<Va
         by_request: policy.request.clone(),
         by_invite: policy.invite.clone(),
     };
-    // Names for the players this answer lists, where the snapshot has them.
-    let names: serde_json::Map<String, Value> = crate::mcp::perception::with_snapshot(|s| {
-        grants
-            .iter()
-            .map(|(w, _)| w.clone())
-            .chain(officers.iter().map(|(_, id)| id.clone()))
-            .chain(std::iter::once(owner.clone()))
-            .filter_map(|id| {
-                let n = s.player_row(&id)?.get("name")?.as_str()?.trim().to_string();
-                (!n.is_empty()).then(|| (id, json!(n)))
-            })
-            .collect()
-    })
-    .unwrap_or_default();
+    // Names for the players this answer lists. A snapshot player row carries
+    // its name as `username` (`name` only on the older shape): reading `name`
+    // alone left every grant holder a bare id (review 2, W8). `feed::name_of`
+    // is the lookup the feed and the signer already use (your own accounts,
+    // then the snapshot) and answers the id itself when nothing knows a name.
+    let names = listed_names(
+        grants.iter().map(|(w, _)| w.clone()).chain(officers.iter().map(|(_, id)| id.clone())).chain(std::iter::once(owner.clone())),
+        crate::mcp::feed::name_of,
+    );
 
     let admins: Vec<Value> = grants
         .iter()
@@ -1465,6 +1479,21 @@ pub(crate) mod tests {
         let p = plan("0-1", "1-9", "kick", &json!({ "player": "1-2" })).unwrap();
         assert!(standing_gap(&p, &r(false, 0, bits::GUILD_MEMBERSHIP)).is_none());
         assert!(standing_gap(&p, &r(false, 0, 0)).is_some());
+    }
+
+    #[test]
+    fn a_guild_is_shown_by_its_directory_name_and_holders_by_name() {
+        // D12: Founders read the chain's short name while Assets read the directory's.
+        assert_eq!(shown_name(Some("Celestine Sloth Society".into()), Some("Celestine Sloths".into())).as_deref(), Some("Celestine Sloth Society"));
+        assert_eq!(shown_name(None, Some("Celestine Sloths".into())).as_deref(), Some("Celestine Sloths"));
+        assert_eq!(shown_name(Some("  ".into()), None), None);
+        // W8: a holder the lookup names is named; one it answers by id is left to the id.
+        let names = listed_names(["1-1", "1-4384", "1-9"].into_iter().map(String::from), |id| match id {
+            "1-1" => "Abstract".into(),
+            "1-4384" => " Bolo ".into(),
+            other => other.to_string(),
+        });
+        assert_eq!(Value::Object(names), json!({ "1-1": "Abstract", "1-4384": "Bolo" }));
     }
 
     #[test]

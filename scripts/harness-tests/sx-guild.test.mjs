@@ -17,10 +17,27 @@ const since = w => { const n = w.__CALLS__.length; return command => w.__CALLS__
 let w = await open('#guild');
 let t = text(w);
 check('command: the five sub-tabs, command open', [...w.document.querySelectorAll('.sui-screen-nav-item')].map(a => a.textContent).join(' ') === 'COMMAND MEMBERS TOKEN DIPLOMACY INBOX' && tab(w) === 'COMMAND');
-check('command: the guild, its size, your rank and how to join', /ORBITAL HYDRO 0-1/.test(t) && /MEMBERS5,078/.test(t) && /YOUR RANKRANK 3/.test(t) && /JOININGAPPLICATION/.test(t), t.slice(0, 300));
+check('command: the guild, its size, your rank and how to join', /ORBITAL HYDRO0-1RANK 35,078 MEMBERS/.test(t) && /MEMBERS5,078/.test(t) && /YOUR RANKRANK 3/.test(t) && /JOININGAPPLICATION/.test(t), t.slice(0, 300));
 check('command: your guilds lists the one you serve and the ones your founders own', /ORBITAL HYDRO\s*SERVE/.test(t) && /NORTH RING\s*OWN/.test(t) && /FOUND A GUILD/.test(t) && !!by(w, '#workspace a', 'FOUNDERS'));
 /* D-17: the chain holds no name for the guild; the header is still name first, id once. */
-check('command: the guild is named, never its id twice (D-17)', !/0-1\s*0-1/.test(t) && w.document.querySelector('#workspace .sui-section-tag').textContent === 'ORBITAL HYDRO 0-1');
+check('command: the guild is named, never its id twice (D-17)', !/0-1\s*0-1/.test(t) && w.document.querySelector('#workspace [data-guild-head="0-1"] [data-guild-name]').textContent === 'ORBITAL HYDRO');
+/* ── Review 2 on Command: L9 W5 D3 T12 ── */
+{
+  const name = w.document.querySelector('#workspace [data-guild-name="0-1"]'), head = name.parentElement;
+  /* L9: the name was a 196px card's title ("ORBITAL HYD…"). It now heads the window, in a row of its own, and is never elided. */
+  check('command: your own guild\'s name heads the window, whole (L9)', !name.classList.contains('el') && head.dataset.guildHead === '0-1' && !head.closest('.sx-sec') && !head.closest('.sx-grid') && name.title === 'Orbital Hydro 0-1');
+  const war = [...w.document.querySelectorAll('#workspace .sx-sec')].find(n => /^WAR · /.test(n.textContent)), wt = war ? war.textContent.replace(/\s+/g, ' ') : '';
+  /* W5: the guild's war story is on Command: stance, raids both ways, the ore tally, the last raid, the guilds fought. */
+  check('command: the war is on Command: stances, raids and ore both ways (W5)', !!war && /RIVALS 1ALLIES 1PARTNERS 0DIPLOMACY/.test(wt) && /OUR RAIDS41/.test(wt) && /THEIR RAIDS43/.test(wt) && /ORE TAKEN2,552/.test(wt) && /ORE LOST2,787/.test(wt) && !/ORE WE TOOK|ORE THEY TOOK|ORE TOOK/.test(wt), wt);
+  check('command: the last raid, who it was with and its after-action (W5)', /LAST RAID2 MIN AGOON US BYCINDER WORKS/.test(wt) && by(w, '#workspace a', 'AFTER ACTION').getAttribute('href') === '#lab/history/raid/2-8812', wt);
+  check('command: the guilds fought, rivals first, each a door to its diplomacy (W5)', /AGAINSTSTANCEORE LOSTORE TAKENCINDER WORKS0-12RIVAL2,4101,912DOCKSIDE0-9NEUTRAL377640/.test(wt) && war.querySelectorAll('tbody tr').length === 2, wt);
+  /* D3: mcp_diplomacy counts every member of your guilds (diplomacy.rs), so the panel says whose raids these are. */
+  check('command: the raid counts say their scope (D3)', /^WAR · WHOLE GUILD · 14 D/.test(wt));
+  /* L10: a neutral guild is drawn plain; only a rival is an alarm. */
+  check('command: a neutral guild is not warning-coloured (L10)', [...war.querySelectorAll('.sui-badge')].filter(b => b.textContent === 'NEUTRAL').every(b => !b.classList.contains('sui-mod-warning')) && [...war.querySelectorAll('.sui-badge')].some(b => b.textContent === 'RIVAL' && b.classList.contains('sui-mod-destructive')));
+  /* T12: OPEN is a state here (a rally's badge); no link or button on Command is called OPEN. */
+  check('command: OPEN is a state, never a link (T12)', ![...w.document.querySelectorAll('#workspace a')].some(a => a.textContent.trim() === 'OPEN') && !!by(w, '#workspace a', 'SEE RALLY') && /TARGETUNCLAIMED/.test(t));
+}
 {
   const own = [...w.document.querySelectorAll('#workspace .bx.sx-row')].find(n => /우주상사/.test(n.textContent)), name = own && own.querySelector('.gd-name');
   check('command: a name the pixel face cannot draw is set in the reading face, in its own letters (D-17)', !!name && name.textContent === '우주상사' && name.classList.contains('sui-text-tiny') && !name.classList.contains('sui-text-label') && own.querySelector('a').getAttribute('href') === '#guild/0-22');
@@ -52,7 +69,8 @@ check('command: with nothing set, each panel shows its state (W-13)', /UNDER ATT
 w = await open('#guild/0-1/defence/rally/' + encodeURIComponent('$r1'));
 t = text(w);
 check('rally: the old deep link opens the rally on the command tab', tab(w) === 'COMMAND' && /RALLY · 2-8812/.test(t) && /OPEN/.test(t));
-check('rally: the raid, the asks, the note and who answered', /THEIR HOME2-5851/.test(t) && /RAID HOME/.test(t) && /Kestrel is on Ashfall/.test(t) && /ANSWERS · 14/.test(t) && /CONTRIBUTING9ILEX, SABLE, TERN/.test(t));
+check('PLANETS: a rally names the raider\'s home planet, the id beside it and on its title; the raided planet has no name and is its id', /THEIR HOMETESSALY GAMMA2-5851/.test(t) && /PLANET2-8812/.test(t) && /TARGET · TESSALY GAMMA · 2-5851/.test(t) && (pl => !!pl && pl.title === 'Tessaly Gamma · 2-5851' && pl.getAttribute('aria-label') === 'Dossier of Tessaly Gamma, planet 2-5851')(w.document.querySelector('#workspace .sx-place[data-planet="2-5851"]')) && !!w.document.querySelector('#workspace a[aria-label="Open Tessaly Gamma · 2-5851 on the map"]'), t);
+check('rally: the raid, the asks, the note and who answered', /THEIR HOMETESSALY GAMMA2-5851/.test(t) && /RAID HOME/.test(t) && /Kestrel is on Ashfall/.test(t) && /ANSWERS · 14/.test(t) && /CONTRIBUTING9ILEX, SABLE, TERN/.test(t));
 check('rally: reads the guild command for that rally', last(w, 'mcp_guild_command').args.rallyEvent === '$r1');
 await press(w, 'CLAIM TARGET'); await sign(w, 'CLAIM');
 check('rally: claiming the target signs the claim', last(w, 'mcp_rally_claim').args.eventId === '$r1' && last(w, 'mcp_rally_claim').args.release === false && /TARGET CLAIMED/.test(float(w)));
@@ -165,7 +183,8 @@ check('people rows: a member whose planet is known also carries the map door, be
 check('members: who is waiting, who is invited, and the rank rules', /WAITING · 2/.test(t) && /OSPREY 1-5102/.test(t) && /INVITED · 1/.test(t) && /REED 1-6001/.test(t) && /RALLYRANK 1–5/.test(t) && /ENTRY RANK101/.test(t) && !/null|undefined/.test(t));
 check('members: an unread member draws dashes', /PELL 1-5300———/.test(text(w)), text(w).slice(0, 300));
 /* T-07/T-09: how long a member has been quiet is a count of blocks, in full: no "BL", no "31K". */
-check('members: quiet is blocks in full (T-07)', /BRINE 1-3310101-3W34,000/.test(t) && /HALCYON 1-4551015W150,000/.test(t) && !/\d+K? BL\b/.test(t) && /SABLE 1-121500WNOW/.test(t));
+/* §9 T-09: "QUIET BLOCKS 63,457" read as a count. The roster carries no block time, so it is a span of blocks under QUIET FOR. */
+check('members: quiet is a span of blocks in full (T-07, T-09)', /BRINE 1-3310101-3W34,000 BLOCKS/.test(t) && /HALCYON 1-4551015W150,000 BLOCKS/.test(t) && !/\d+K? BL\b/.test(t) && /SABLE 1-121500WNOW/.test(t) && !/QUIET BLOCKS/.test(t) && /QUIET FOR/.test(t));
 await type(w, 'Find a member', '1-3310');
 check('members: finding by id matches the exact id only', /BRINE 1-3310/.test(text(w)) && /1–1 OF 1/.test(text(w)) && /-3W/.test(text(w)));
 await type(w, 'Find a member', '');
@@ -176,7 +195,7 @@ check('members: the attacked filter', /1–2 OF 2/.test(text(w)) && /MARROW 1-90
   const big = { guild_id: '0-1', height: 4117004, count: 5078, dated: 5078, members: Array.from({ length: 5078 }, (_, i) => ({ player_id: '1-' + (2000 + i), name: i === 4321 ? 'Reginald-Bennett-Longname' : 'Member-' + i, tag: 'OH', pfp: null, rank: 101, headroom_mw: 2660615, online: true, planet_id: '2-' + (9000 + i), fleet_id: '9-' + (2000 + i), substation_id: '4-1', last_action_block: 4092835, quiet_blocks: i === 4321 ? 4117003 : 24169 })) };
   let wb = await open('#guild/members', { terminal_guild_members: big });
   const heads = [...wb.document.querySelectorAll('#workspace table.t thead th')].map(h => h.textContent).filter(Boolean);
-  check('members: the table is member, rank, spare power and quiet blocks', heads.join('|') === 'MEMBER|RANK|SPARE|QUIET BLOCKS' && /1–15 OF 5,078/.test(text(wb)) && /PAGE 1 OF 339/.test(text(wb)), heads.join('|'));
+  check('members: the table is member, rank, spare power and quiet blocks', heads.join('|') === 'MEMBER|RANK|SPARE|QUIET FOR' && /1–15 OF 5,078/.test(text(wb)) && /PAGE 1 OF 339/.test(text(wb)), heads.join('|'));
   /* W-17: the page is as long as the window is tall. The room's body is measured; a row is 21 layout px. */
   const tall = h => Object.defineProperty(wb.document.querySelector('#workspace .sx-grid').closest('.sx-body') || wb.document.getElementById('workspace'), 'clientHeight', { configurable: true, get: () => h });
   tall(600); wb.dispatchEvent(new wb.Event('resize')); await settle(wb, 160);
@@ -193,7 +212,7 @@ check('members: the attacked filter', /1–2 OF 2/.test(text(w)) && /MARROW 1-90
   check('members: FIND filters what was read, it asks the backend nothing', wb.__CALLS__.length === n);
   const name = rows[0].querySelector('th .sui-text-label'), seen = rows[0].lastChild.previousSibling;
   check('members: a long name gives way with an ellipsis and keeps its full words', name.classList.contains('el') && name.title === 'Reginald-Bennett-Longname 1-6321');
-  check('members: a number is never cut or shortened: four million blocks are written out', seen.textContent === '4,117,003' && !seen.querySelector('.el'), seen.textContent);
+  check('members: a number is never cut or shortened: four million blocks are written out', seen.textContent === '4,117,003 BLOCKS' && !seen.querySelector('.el'), seen.textContent);
   await type(wb, 'Find a member', '9-6321');
   check('members: FIND by fleet id is exact across the whole roster', wb.document.querySelectorAll('#workspace tbody tr').length === 1 && /1-6321/.test(text(wb)));
   await type(wb, 'Find a member', 'member-50');
@@ -222,7 +241,7 @@ w = await open('#guild/0-1/members/player/1-907');
 t = text(w);
 check('member: the old deep link opens the member with power, home and the raid', tab(w) === 'MEMBERS' && /MARROW/.test(t) && /RANK50/.test(t) && /STATEPOWERED/.test(t) && /UNDER ATTACK/.test(t) && /RAIDED BYKESTREL 1-2788/.test(t) && /PLANET2-8812/.test(t));
 /* D-06: one word for a member's power, from one reading: the badge, the STATE row and the list's NO POWER filter agree. */
-check('member: the power badge and the power state are the same word (D-06)', [...w.document.querySelectorAll('#workspace .sui-badge')].some(b => b.textContent === 'POWERED') && /QUIET140BLOCKS/.test(t) && !/LAST ACT|READ AT/.test(t));
+check('member: the power badge and the power state are the same word (D-06)', [...w.document.querySelectorAll('#workspace .sui-badge')].some(b => b.textContent === 'POWERED') && /QUIET FOR140BLOCKS/.test(t) && !/LAST ACT|READ AT/.test(t));
 {
   const wd = await open('#guild/members/player/1-3310');
   check('member: a member short of power says so in the badge and the state alike (D-06)', [...wd.document.querySelectorAll('#workspace .sui-badge')].some(b => b.textContent === 'SHORT OF POWER') && /STATESHORT OF POWER/.test(text(wd)) && !/NO POWER|OFFLINE/.test(text(wd)));
@@ -303,7 +322,7 @@ check('token: the old treasury link opens the token tab with supply, bank and tr
 check('token: Alpha is written one way (T-01)', !/\u0391/.test(t) && !/α\s*ALPHA/.test(t) && [...w.document.querySelectorAll('#workspace .sx-a')].every(n => n.textContent === 'α' && n.getAttribute('aria-hidden') === 'true') && w.document.querySelectorAll('#workspace .sx-a').length >= 3);
 check('token: minted and burned by hour, newest first', /2026-12-10 11:005,000/.test(t) && /−120/.test(t) && t.indexOf('2026-12-10') < t.indexOf('2026-12-09'));
 check('token: the bank\'s fees and the ways in and out', /FEE IN1%/.test(t) && /FEE OUT5%/.test(t) && by(w, '#workspace a', 'BUY').getAttribute('href') === '#guild/token/0-1/buy' && !!by(w, '#workspace a', 'REDEEM'));
-await type(w, 'Alpha from the treasury', '100'); await type(w, 'Tokens to make', '5000');
+await type(w, 'Alpha from the treasury', '100'); await type(w, 'HYDRO to make', '5000');
 await press(w, 'MINT');
 a = last(w, 'mcp_ticket_preview').args;
 check('token: mint asks the backend for a preview in base units', a.act === 'mint' && a.args.guild === '0-1' && a.args.ualpha === 100000000 && a.args.amount_token === 5000000000 && /120,000 → 125,000/.test(float(w)) && /0\.068 → 0\.066/.test(float(w)) && !calls(w, 'mcp_ticket_sign').length);
@@ -324,7 +343,7 @@ check('token: mint signs as the previewed signer', a.act === 'mint' && a.args.ex
   check('token: a rate of a hundredth or more stays Alpha per token', /EACH HYDRO1α/.test(text(wt)) && !/ONE ALPHA BUYS/.test(text(wt)), text(wt).slice(0, 200));
 }
 w = await open('#guild/token');
-await type(w, 'Alpha from the treasury', '9000'); await type(w, 'Tokens to make', '1');
+await type(w, 'Alpha from the treasury', '9000'); await type(w, 'HYDRO to make', '1');
 await press(w, 'MINT');
 check('token: a refused mint shows the refusal on the ticket', /MINT NOT SENT · 9000α OF 2\.4Kα/.test(float(w)));
 check('token: and has nothing to press', !by(w, '.sx-float a', 'MINT') && !calls(w, 'mcp_ticket_sign').length);
@@ -350,8 +369,13 @@ check('send: nobody found says why', /NO PLAYER OR GUILD IS NAMED ZZZ/.test(text
 
 w = await open('#guild/token/bank');
 t = text(w);
-check('bank: what you hold, what you have, and the bank over time', /YOU HOLD4,200/.test(t) && /YOU HAVE2,418α/.test(t) && /YOU2,418α/.test(t) && /NORTH RING—/.test(t) && /THEN6,000α/.test(t) && /NOW8,200α/.test(t) && !!w.document.querySelector('#workspace svg.sx-chart'), t);
-await type(w, 'Tokens to redeem', '1000'); await type(w, 'Least Alpha you accept', '60');
+check('bank: what you hold, what you have, and the bank over time', /YOU HOLD4,200 HYDRO/.test(t) && /YOU HAVE2,418α/.test(t) && /YOU2,418α/.test(t) && /NORTH RING—/.test(t) && /THEN6,000α/.test(t) && /NOW8,200α/.test(t) && !!w.document.querySelector('#workspace svg.sx-chart'), t);
+await type(w, 'HYDRO to redeem', '1000');
+/* F2: the redemption's floor opens on what the bank pays (minAmountAlpha must be above 0 on the chain). */
+check('bank: the least Alpha you accept opens on the quote (F2)', w.document.querySelector('#workspace input[aria-label="Least Alpha you accept"]').value === '64.916666');
+await type(w, 'Least Alpha you accept', ''); await press(w, 'REDEEM');
+check('bank: an empty floor is refused by its own name (F2)', /ENTER LEAST ALPHA YOU ACCEPT/.test(text(w)) && !calls(w, 'terminal_guild_bank_quote').length, text(w));
+await type(w, 'Least Alpha you accept', '60');
 /* D-12: the chain pays floor(tokens × collateral ÷ supply) less ceil(fee × that). 1,000 Hydro of 120,000 against
    8,200 Alpha is 68.333333; the 5% fee out is 3.416667 (rounded up); the player gets 64.916666, not "about 68". */
 check('bank: a redemption shows its share, the fee out and what you get (D-12)', /SHARE OF THE BANK68\.333333α/.test(text(w)) && /FEE OUT · 5%3\.416667α/.test(text(w)) && /YOU GET64\.916666α/.test(text(w)) && !/ABOUT/.test(text(w)), text(w));
@@ -361,15 +385,15 @@ await sign(w, 'REDEEM');
 a = last(w, 'terminal_guild_bank_redeem').args;
 check('bank: redeeming signs the tokens and the least Alpha', a.denom === 'uguild.0-1' && a.amount === 1000000000 && a.minAmountAlpha === 60000000 && a.player === '1-194' && /REDEEMED · FEEDBEEF0011/.test(float(w)));
 w = await open('#guild/token/bank');
-await type(w, 'Tokens to redeem', '1000'); await type(w, 'Least Alpha you accept', '68');
+await type(w, 'HYDRO to redeem', '1000'); await type(w, 'Least Alpha you accept', '68');
 await press(w, 'REDEEM');
 check('bank: a floor the fee puts out of reach is marked before it is signed (D-12)', /FLOOR\s*ABOVE THE ESTIMATE/.test(float(w)));
 w = await open('#guild/token/bank', { terminal_guild_bank_quote: () => { throw 'unknown command'; } });
-await type(w, 'Tokens to redeem', '1000'); await type(w, 'Least Alpha you accept', '60');
+await type(w, 'HYDRO to redeem', '1000'); await type(w, 'Least Alpha you accept', '60');
 await press(w, 'REDEEM');
 check('bank: with no quote from the backend the ticket still shows the fee, by the same rule', /FEE OUT · 5%\s*3\.416667α/.test(float(w)) && /YOU GET\s*64\.916666α/.test(float(w)));
 w = await open('#guild/token/bank');
-await type(w, 'Tokens to redeem', '9000'); await type(w, 'Least Alpha you accept', '60');
+await type(w, 'HYDRO to redeem', '9000'); await type(w, 'Least Alpha you accept', '60');
 await press(w, 'REDEEM'); await sign(w, 'REDEEM');
 check('bank: redeeming more than you hold is refused before it is sent', /TOKEN BALANCE IS UNAVAILABLE OR TOO LOW/.test(float(w)) && !calls(w, 'terminal_guild_bank_redeem').length);
 w = await open('#guild/token/bank');
@@ -384,7 +408,9 @@ t = text(w);
 check('diplomacy: every guild that crossed yours, with stance and ore both ways', /ALL 4/.test(t) && /RIVALS 1/.test(t) && /ALLIES 1/.test(t) && /CINDER WORKS0-12RIVAL2,4101,912/.test(t) && /TIDEWRIGHT0-7ALLY——/.test(t) && /DOCKSIDE0-9NEUTRAL377640/.test(t), t);
 check('diplomacy: a guild with no record shows dashes', /0-20NEUTRAL——/.test(t));
 /* W-06: nothing opened is not an instruction over an empty box: it is where you stand with all of them. */
-check('diplomacy: with no guild opened the panel is your stances and the fourteen days (W-06)', !/PICK A GUILD|ROWS OPEN/.test(t) && /YOUR STANCESRIVALS1ALLIES1PARTNERS0NEUTRAL2/.test(t) && /14 D · 2 GUILDSOUR RAIDS41THEIR RAIDS43ORE WE TOOK2,552ORE THEY TOOK2,787/.test(t), t);
+check('diplomacy: with no guild opened the panel is your stances and the fourteen days (W-06)', !/PICK A GUILD|ROWS OPEN/.test(t) && /YOUR STANCESRIVALS1ALLIES1PARTNERS0NEUTRAL2/.test(t) && /WHOLE GUILD · 14 DOUR SIDEORBITAL HYDROAGAINST2 GUILDSOUR RAIDS41THEIR RAIDS43ORE TAKEN2,552ORE LOST2,787/.test(t) && !/ORE TOOK|ORE WE TOOK|ORE THEY TOOK/.test(t), t);
+/* L10: eight NEUTRAL rows read as eight alarms; neutral is the plain badge now. */
+check('diplomacy: NEUTRAL rows are not warning-coloured (L10)', [...w.document.querySelectorAll('#workspace tbody .sui-badge')].filter(b => b.textContent === 'NEUTRAL').length === 2 && ![...w.document.querySelectorAll('#workspace tbody .sui-badge')].some(b => b.textContent === 'NEUTRAL' && b.classList.contains('sui-mod-warning')));
 check('diplomacy: a guild a founder of yours holds is not listed to take a stance on', !/NORTH RING/.test(t) && !/우주상사/.test(t));
 await press(w, 'RIVALS 1');
 check('diplomacy: the stance filter', w.document.querySelectorAll('#workspace tbody tr').length === 1);
@@ -403,7 +429,7 @@ w = await open('#guild/diplomacy', { mcp_diplomacy: () => { throw 'window must b
 check('diplomacy: a failed read is shown', /WINDOW MUST BE 7D, 14D OR 30D/.test(text(w)));
 w = await open('#guild/0-12/targets');
 t = text(w);
-check('targets: the old link lists the guild\'s targets with ore, reach and state', tab(w) === 'DIPLOMACY' && /TARGETS\s*CINDER WORKS\s*0-12/.test(t) && /TARGETS27/.test(t) && /KESTREL 1-27882-5851/.test(t) && /9123/.test(t) && /3 \/ 16/.test(t) && /PICKED/.test(t) && /ORE 310 · MIN 1,000/.test(t) && /PAGE 1 OF 2/.test(t));
+check('targets: the old link lists the guild\'s targets with ore, reach and state', tab(w) === 'DIPLOMACY' && /TARGETS\s*CINDER WORKS\s*0-12/.test(t) && /TARGETS27/.test(t) && /KESTREL 1-2788TESSALY GAMMA2-5851/.test(t) && /9123/.test(t) && /3 \/ 16/.test(t) && /PICKED/.test(t) && /ORE 310 · MIN 1,000/.test(t) && /PAGE 1 OF 2/.test(t));
 check('targets: read for that guild', last(w, 'mcp_war_targets').args.filter.guild === '0-12' && last(w, 'mcp_war_targets').args.sort === 'ore');
 await press(w, 'NEXT');
 check('targets: the next page is read', last(w, 'mcp_war_targets').args.page === 1);
@@ -444,9 +470,25 @@ check('buy: pay with Alpha or with another guild\'s token you hold', /BUY HYDRO/
 await type(w, 'Amount to pay', '100');
 /* BankConvert: fee = ceil(1% × 100 Alpha) = 1; 99 Alpha buys floor(99 × 120,000 ÷ 8,200) = 1,448.780487 Hydro. */
 check('buy: the fee in comes off first, then the bank\'s rate', /FEE IN · 1%1α/.test(text(w)) && /BUYS WITH99α/.test(text(w)) && /YOU GET1,448\.78 HYDRO/.test(text(w)), text(w));
+/* F2 (review 2): the chain refuses a buy whose least-you-accept is 0 (msg_server_guild_bank_convert.go: minAmountToken
+   must_be_positive). The field opens on the quote; emptied, the refusal names that field, not "amount". */
+const leastBuy = () => w.document.querySelector('#workspace input[aria-label="Least HYDRO you accept"]');
+check('buy: the least you accept opens on the quote (F2)', leastBuy().value === '1448.780487', leastBuy().value);
+await type(w, 'Amount to pay', '200');
+check('buy: and follows the quote until the player types in it (F2)', leastBuy().value === '2897.560975', leastBuy().value);
+await type(w, 'Least HYDRO you accept', '');
 await press(w, 'BUY');
-check('buy: a floor is asked for before anything is read', /ENTER AN AMOUNT/.test(text(w)) && !calls(w, 'terminal_guild_bank_quote').length);
-await type(w, 'Least tokens you accept', '1400');
+check('buy: an empty floor is refused by its own name, before anything is read (F2)', /ENTER LEAST HYDRO YOU ACCEPT/.test(text(w)) && !/ENTER AN AMOUNT/.test(text(w)) && !calls(w, 'terminal_guild_bank_quote').length, text(w));
+await type(w, 'Least HYDRO you accept', '0');
+await press(w, 'BUY');
+check('buy: a floor of 0 is refused the way the chain would (F2)', /LEAST HYDRO YOU ACCEPT MUST BE ABOVE 0/.test(text(w)) && !calls(w, 'terminal_guild_bank_quote').length, text(w));
+await type(w, 'Amount to pay', '100');
+check('buy: a floor the player typed is left alone when the amount changes (F2)', leastBuy().value === '0');
+await type(w, 'Amount to pay', '');
+await type(w, 'Least HYDRO you accept', '5'); await press(w, 'BUY');
+check('buy: an empty amount is refused as the amount (F2)', /ENTER AMOUNT TO PAY/.test(text(w)), text(w));
+await type(w, 'Amount to pay', '100');
+await type(w, 'Least HYDRO you accept', '1400');
 await press(w, 'BUY');
 a = last(w, 'terminal_guild_bank_quote').args;
 check('buy: the ticket is the bank\'s own quote: pays, fee, gets, floor', a.act === 'convert' && a.guildId === '0-1' && a.amount === 100000000 && /BUY HYDRO/.test(float(w)) && /PAYS\s*100α/.test(float(w)) && /FEE IN · 1%\s*1α/.test(float(w)) && /YOU GET\s*1,448\.78 HYDRO/.test(float(w)) && /AT LEAST\s*1,400 HYDRO/.test(float(w)) && /CANNOT BE UNDONE/.test(float(w)) && !calls(w, 'terminal_guild_bank_convert').length, float(w));
@@ -459,17 +501,17 @@ await radio(w, 'TIDE'); await type(w, 'Amount to pay', '100', 120);
    (0.0245), and 2.4255 Alpha buys 35.495121 Hydro. */
 t = text(w);
 check('buy: another guild\'s token is redeemed at its bank, then converted at this one', /YOU HOLD900 TIDE/.test(t) && /ITS BANK PAYS2\.5α/.test(t) && /ITS FEE OUT · 2%0\.05α/.test(t) && /FEE IN · 1%0\.0245α/.test(t) && /BUYS WITH2\.4255α/.test(t) && /YOU GET35\.495 HYDRO/.test(t), t);
-await type(w, 'Least tokens you accept', '35'); await press(w, 'BUY');
+await type(w, 'Least HYDRO you accept', '35'); await press(w, 'BUY');
 a = last(w, 'terminal_guild_bank_quote').args;
 check('buy: the token-to-token quote names both guilds', a.act === 'convert_token' && a.guildId === '0-1' && a.fromGuildId === '0-7' && /PAYS\s*100 TIDE/.test(float(w)) && /ITS FEE OUT\s*0\.05α/.test(float(w)) && /YOU GET\s*35\.495 HYDRO/.test(float(w)));
 await sign(w, 'BUY');
 a = last(w, 'terminal_guild_bank_convert').args;
 check('buy: token in is signed with the token that pays', a.fromDenom === 'uguild.0-7' && a.amount === 100000000 && a.minAmountToken === 35000000 && a.guildId === '0-1');
 w = await open('#guild/token/buy');
-await type(w, 'Amount to pay', '9000'); await type(w, 'Least tokens you accept', '1'); await press(w, 'BUY'); await sign(w, 'BUY');
+await type(w, 'Amount to pay', '9000'); await type(w, 'Least HYDRO you accept', '1'); await press(w, 'BUY'); await sign(w, 'BUY');
 check('buy: more than you hold is refused before it is sent', /BALANCE IS UNAVAILABLE OR TOO LOW/.test(float(w)) && !calls(w, 'terminal_guild_bank_convert').length);
 w = await open('#guild/token/buy');
-await type(w, 'Amount to pay', '100'); await type(w, 'Least tokens you accept', '2000'); await press(w, 'BUY');
+await type(w, 'Amount to pay', '100'); await type(w, 'Least HYDRO you accept', '2000'); await press(w, 'BUY');
 check('buy: a floor above what the bank gives is marked', /FLOOR\s*ABOVE THE ESTIMATE/.test(float(w)));
 w = await open('#guild/token/0-9/buy', { terminal_guild_admin_overview: a => Object.assign(w0.__FIX__.terminal_guild_admin_overview({ guildId: '0-7' }), { guild_id: a.guildId, name: 'Dockside' }) });
 check('buy: a bank with nothing in it has no rate, and says so', /THIS BANK HAS NO RATE YET/.test(text(w)));
@@ -478,10 +520,17 @@ check('buy: a bank with nothing in it has no rate, and says so', /THIS BANK HAS 
 w = await open('#guild/command/settings');
 t = text(w);
 check('settings: opens on identity, with the guild named and your standing', /SETTINGSORBITAL HYDRO0-1ADMIN/.test(t) && /IDENTITYJOININGMONEYGRANTSOWNER/.test(t) && /NAMEON CHAIN—/.test(t) && /GUILD FILENOWhttps:\/\/oh\.structs\.test\/guild\.json/.test(t));
+/* T13 (review 2): the guild file's address was set in the label face, which draws capitals: a path could not be read back. */
+{
+  const ad = [...w.document.querySelectorAll('#workspace [data-address]')].find(n => /guild\.json/.test(n.textContent));
+  check('settings: an address keeps its own case and is shown whole (T13)', !!ad && ad.textContent === 'https://oh.structs.test/guild.json' && !ad.classList.contains('sui-text-label') && !ad.classList.contains('el') && ad.style.textTransform === 'none' && ad.style.overflowWrap === 'anywhere');
+}
 /* You hold admin and membership, not Update: the chain would refuse a rename, so the control is shut and says why. */
 {
   const sets = [...w.document.querySelectorAll('#workspace a.sui-screen-btn')].filter(b => b.textContent === 'SET');
-  check('settings: a lever you may not pull is shut, with the state word', sets.length === 3 && sets.every(b => b.hasAttribute('aria-disabled')) && /SETNEEDS UPDATE/.test(t) && /SETNEEDS ENDPOINT/.test(t));
+  check('settings: a lever you may not pull is shut, with the state word', sets.length === 3 && sets.every(b => b.hasAttribute('aria-disabled')) && /SETNOT YOUR PERMISSION · EDIT GUILD/.test(t) && /SETNOT YOUR PERMISSION · GUILD FILE/.test(t));
+  /* W6: "NEEDS UPDATE" / "NEEDS ENDPOINT" are the chain's permission names and read as a software update. */
+  check('settings: a shut lever never reads as a software update (W6)', !/NEEDS UPDATE|NEEDS ENDPOINT/.test(t) && sets.every(b => /^NOT YOUR PERMISSION · /.test(b.title)));
   sets[0].click(); await settle(w, 60);
   check('settings: a shut lever asks the backend nothing', !calls(w, 'terminal_guild_admin_preview').length && !float(w));
 }
@@ -505,7 +554,7 @@ a = last(w, 'terminal_guild_admin_preview').args;
 check('settings: the rank sale is previewed whole: base, step, best rank, who may buy in', a.action === 'rank_sale' && a.args.base === 30000000 && a.args.step === 1000000 && a.args.minimum_rank === 40 && a.args.join_enabled === false && /BEST RANK SOLD\s*40/.test(float(w)));
 await go(w, '#guild/command/settings/joining');
 t = text(w);
-check('settings: joining shows the stake, the two levels and where new members land, each shut with its word', /STAKE TO JOINNOWNEVER/.test(t) && /WHO ADMITS · REQUESTSCLOSEDBY GRANTANY MEMBER/.test(t) && /NEEDS JOIN RULES/.test(t) && /NEEDS ENTRY SUBSTATION/.test(t) && /OH ELITES 4-8/.test(t)
+check('settings: joining shows the stake, the two levels and where new members land, each shut with its word', /STAKE TO JOINNOWNEVER/.test(t) && /WHO ADMITS · REQUESTSCLOSEDBY GRANTANY MEMBER/.test(t) && /NOT YOUR PERMISSION · JOIN RULES/.test(t) && /NOT YOUR PERMISSION · ENTRY STATION/.test(t) && !/NEEDS JOIN RULES|NEEDS ENTRY/.test(t) && /OH ELITES 4-8/.test(t)
   && w.document.querySelector('#workspace input[name=gs-req]:checked').nextElementSibling.nextElementSibling.textContent === 'BY GRANT');
 {
   const rank = [...w.document.querySelectorAll('#workspace a.sui-screen-btn')].filter(b => b.textContent === 'SET' && !b.hasAttribute('aria-disabled'));
@@ -553,6 +602,18 @@ check('held guild: who admits requests is one of the chain\'s three levels', a.a
 w = await open('#guild/command/settings/0-16/grants');
 t = text(w);
 check('held guild: who holds what on the guild, by player and by rank', /HELD BY PLAYERS · 2/.test(t) && /ASHFALL OPS 1-5124OWNER/.test(t) && /QUILL 1-5130MEMBERSHIP/.test(t) && /HELD BY RANK · 1RANK 1–5TOKEN MINT/.test(t));
+{
+  /* W8: the owner holds eleven permissions. The list is whole and wraps; it is not one line cut with an ellipsis. */
+  const own = w.document.querySelector('#workspace [data-holder="1-5124"] [data-holds]');
+  check('grants: a long permission list wraps, none of it cut (W8)', own.dataset.holds === '10' && !own.classList.contains('el') && own.style.whiteSpace === 'normal' && /UPDATE|EDIT GUILD/.test(own.textContent) && /NAMES$/.test(own.textContent), own.textContent);
+  /* W8: fourteen holders, named. The overview's `names` now carries every holder the app knows a name for
+     (guild_admin.rs read `name`; a snapshot row keeps it as `username`), and the roster names the rest. */
+  const many = Array.from({ length: 14 }, (_, i) => ({ player_id: '1-' + (9000 + i), bits: '512', labels: ['membership', 'token mint', 'token burn', 'endpoint', 'join rules', 'entry substation'], admin: false, owner: false }));
+  const wg = await open('#guild/command/settings/grants', { terminal_guild_admin_overview: a => { const g = w0.__FIX__.terminal_guild_admin_overview(a); g.grants = many; g.names = Object.fromEntries(many.slice(0, 13).map((x, i) => [x.player_id, 'Holder-' + i])); return g; } });
+  const rows = [...wg.document.querySelectorAll('#workspace [data-holder]')];
+  check('grants: every holder is listed, by name with the id beside it (W8)', rows.length === 14 && rows.slice(0, 13).every((r, i) => r.querySelector('a').textContent === 'HOLDER-' + i + ' 1-' + (9000 + i)) && !/MORE/.test(text(wg)), rows.map(r => r.querySelector('a').textContent).join('|'));
+  check('grants: a holder nobody has a name for stays reachable by id (W8)', rows[13].querySelector('a').textContent === '1-9013');
+}
 await type(w, 'Player', '1-5130');
 [...w.document.querySelectorAll('#workspace label')].find(l => l.textContent === 'TOKEN MINT').previousElementSibling.previousElementSibling.click(); await settle(w);
 await press(w, 'GRANT');
@@ -623,6 +684,62 @@ w = await open('#guild/members');
 went = []; w.Shell.go = h => went.push(h);
 w.location.hash = '#guild/conversations'; await settle(w, 80);
 check('routes: conversations opens messages', went.includes('#comms'));
+/* ── Review 2: T7 T8 D12 D7 W5 ───────────────────────────────────────── */
+{
+  /* T7: a plain member reads no treasury, and the guild's tag is OH: the screens said "TOKENS" for a token named
+     bleep. The bank row now carries the token's own name (terminal_guild_banks `token_name`, the denom registry's). */
+  const member = { mcp_alpha_stores: { guilds: [] },
+    terminal_guild_banks: (b => Object.assign({}, b, { banks: b.banks.map(x => (x.guild_id === '0-1' ? Object.assign({}, x, { tag: 'OH', token_name: 'bleep' }) : x)) }))(w0.__FIX__.terminal_guild_banks),
+    mcp_inventory: a => { const v = w0.__FIX__.mcp_inventory(a); v.assets = v.assets.map(x => (x.denom === 'uguild.0-1' ? Object.assign({}, x, { amount: 535160, amount_exact: '535160', display_name: 'bleep' }) : x)); return v; } };
+  let wt = await open('#guild/token/buy', member), tt = text(wt);
+  check('buy: the token is called by its own name, never TOKENS (T7)', /BUY BLEEP/.test(tt) && /SUPPLY120,000BLEEP/.test(tt) && /LEAST BLEEP YOU ACCEPT/.test(tt) && !/TOKENS/.test(tt) && !/\bOH\b/.test(tt), tt);
+  check('buy: what you hold is written in full, as Assets writes it (T7)', /YOU HOLD0\.53516 BLEEP/.test(tt), tt);
+  wt = await open('#guild/token/bank', member); tt = text(wt);
+  check('bank: redeem names the token too (T7)', /REDEEM · BLEEP/.test(tt) && /YOU HOLD0\.53516 BLEEP/.test(tt) && !/TOKENS/.test(tt) && !!wt.document.querySelector('#workspace input[aria-label="BLEEP to redeem"]'), tt);
+  wt = await open('#guild/token', member); tt = text(wt);
+  check('token: and the tab itself, for a member who reads no treasury (T7)', /SUPPLY120,000BLEEP/.test(tt) && /BLEEP TO MAKE/.test(tt) && !/TOKENS/.test(tt), tt);
+  /* A bank the registry has no name for still reads TOKENS: a name is never made up. */
+  wt = await open('#guild/token/buy', Object.assign({}, member, { terminal_guild_banks: (b => Object.assign({}, b, { banks: b.banks.map(x => Object.assign({}, x, { token_name: null })) }))(w0.__FIX__.terminal_guild_banks), mcp_inventory: a => { const v = w0.__FIX__.mcp_inventory(a); v.assets = v.assets.filter(x => x.denom !== 'uguild.0-1'); return v; } }));
+  check('buy: a token nothing names stays TOKENS', /BUY TOKENS/.test(text(wt)));
+
+  /* T8: signer.rs answers "needs 1-1 (Treasury on 0-1)" when no held account can sign. Said as who signs. */
+  const none = name => ({ mcp_alpha_stores: { guilds: [Object.assign({}, w0.__FIX__.mcp_alpha_stores.guilds[0], { signs_as: null, none_held: { none_held: true, object: '0-1', who_can: '1-12', who_name: name, right: 'Treasury', words: 'needs ' + name + ' (Treasury on 0-1)' } })] } });
+  wt = await open('#guild/token', none('1-12')); tt = text(wt);
+  check('token: who signs for the treasury is said in words, by name (T8)', /ONLY SABLE 1-12 SIGNS FOR THIS TREASURY/.test(tt) && !/NEEDS 1-12|TREASURY ON 0-1/.test(tt) && wt.document.querySelector('#workspace [data-signer="1-12"]').title === 'needs 1-12 (Treasury on 0-1)', tt);
+  wt = await open('#guild/token/send', none('Sable'));
+  check('send: the same words where the treasury is not yours to sign (T8)', /ONLY SABLE 1-12 SIGNS FOR THIS TREASURY/.test(text(wt)) && !/NEEDS SABLE/.test(text(wt)));
+
+  /* D12: the chain calls 0-16 "North Ring Co"; its published record, which Assets and every card read, says
+     "North Ring Collective". Founders, Command and Settings showed the first. One name everywhere: the directory's. */
+  const two = { mcp_founders: (f => Object.assign({}, f, { founders: f.founders.map(x => (x.guild_id === '0-16' ? Object.assign({}, x, { guild_name: 'North Ring Co' }) : x)) }))(w0.__FIX__.mcp_founders),
+    mcp_held_guilds: { guilds: w0.__FIX__.mcp_held_guilds.guilds.map(h => (h.guild_id === '0-16' ? Object.assign({}, h, { name: 'North Ring Co' }) : h)) },
+    terminal_guild_banks: (b => Object.assign({}, b, { banks: b.banks.map(x => (x.guild_id === '0-16' ? Object.assign({}, x, { name: 'North Ring Collective' }) : x)) }))(w0.__FIX__.terminal_guild_banks),
+    terminal_guild_admin_overview: a => { const g = w0.__FIX__.terminal_guild_admin_overview(a); if (g.guild_id === '0-16') { g.name = 'North Ring Co'; g.chain_name = 'North Ring Co'; } return g; } };
+  wt = await open('#guild/command/founders', two);
+  check('founders: a guild goes by the name its record publishes (D12)', /NORTH RING COLLECTIVE/.test(text(wt)) && !/NORTH RING CO(?!L)/.test(text(wt)), text(wt));
+  await go(wt, '#guild'); await go(wt, '#guild/command/founders');
+  check('founders: and keeps it after other screens have read the chain\'s name (D12)', /NORTH RING COLLECTIVE/.test(text(wt)) && !/NORTH RING CO(?!L)/.test(text(wt)));
+  wt = await open('#guild', two);
+  check('command: your guilds list uses the same name (D12)', /NORTH RING COLLECTIVE\s*OWN/.test(text(wt)) && !/NORTH RING CO(?!L)/.test(text(wt)), text(wt));
+  wt = await open('#guild/command/settings/0-16', two);
+  check('settings: so does a held guild\'s settings, with the chain\'s own name where it is renamed (D12)', /SETTINGSNORTH RING COLLECTIVE0-16/.test(text(wt)) && /ON CHAINNORTH RING CO(?!L)/.test(text(wt)), text(wt));
+
+  /* D7: Members said NO POWER 2 while the grid said "1 OFF" on one station: the roster counts the whole guild, the
+     grid one station. Without power, each row says where, and the tally under it is the grid's count, station by station. */
+  wt = await open('#guild/members', { terminal_guild_members: a => { const r = w0.__FIX__.terminal_guild_members(a); const d = r.members.find(m => m.player_id === '1-4127'); Object.assign(d, { online: false, headroom_mw: -2900, substation_id: '4-8' }); return r; } });
+  [...wt.document.querySelectorAll('#workspace a')].find(n => /^NO POWER 2$/.test(n.textContent.trim())).click(); await settle(wt, 60);
+  tt = text(wt);
+  const heads = [...wt.document.querySelectorAll('#workspace thead th')].map(n => n.textContent.trim()).filter(Boolean);
+  check('members: without power, each member\'s station is shown (D7)', heads.join('|') === 'MEMBER|RANK|SPARE|STATION' && /BRINE 1-3310101-3W4-9/.test(tt) && /DROSS 1-4127101-2\.9W4-8/.test(tt), heads.join('|') + ' ' + tt.slice(0, 300));
+  const tally = wt.document.querySelector('#workspace [data-dark="by-station"]');
+  check('members: and the count is squared with the grid, station by station (D7)', !!tally && /BY STATION/.test(tally.textContent) && /4-9 · 1/.test(tally.textContent) && /4-8 · 1 \(GRID 0\)/.test(tally.textContent) && !/4-9 · 1 \(GRID/.test(tally.textContent)
+    && [...tally.querySelectorAll('a')].map(a => a.getAttribute('href')).sort().join() === '#guild/members/station/4-8,#guild/members/station/4-9', tally && tally.textContent);
+  check('members: the grid\'s own read is the one asked (D7)', calls(wt, 'terminal_substations').length >= 1);
+
+  /* W5: an inbox with nothing in it is one line with its state, not an empty box. */
+  wt = await open('#guild/inbox', { terminal_guild_inbox: Object.assign({}, w0.__FIX__.terminal_guild_inbox, { invites: [], requests: [] }) });
+  check('inbox: nothing waiting is a compact state (W5)', /WAITING · 0\s*NO INVITATIONS/.test(text(wt)) && !wt.document.querySelector('#workspace .sx-empty') && [...wt.document.querySelectorAll('#workspace .sui-badge')].some(b => b.textContent === 'NO INVITATIONS'), text(wt));
+}
 w = await open('#guild');
 const leaks = [];
 for (const h of ['#guild', '#guild/command/rally', '#guild/command/rally/%24r1', '#guild/command/rally/%24r0', '#guild/command/plan', '#guild/command/plan/publish', '#guild/command/priority', '#guild/command/found', '#guild/0-7', '#guild/members', '#guild/members/player/1-907', '#guild/members/player/1-5300',

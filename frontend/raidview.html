@@ -129,21 +129,6 @@
       }
     }
 
-    /* Where you are + how fresh the feed is. The game needs neither (a player
-       knows where they are, and their own client is the feed). */
-    /* Typography comes from the Design System's named text styles, applied as
-       the shipped classes (`sui-text-label` = ExtremeHazard 8px, uppercase) —
-       not re-declared here with magic numbers that would drift from it. */
-    /* In the bar under the board (redesign D), not over it: centred over
-       the board it sat on the top band and ran under a folded strip. */
-    #rv-where-chip {
-      flex: none; display: flex; align-items: center; gap: var(--spacing-md); white-space: nowrap;
-      padding: var(--spacing-xs) var(--spacing-md); border: 1px solid var(--border-subtle);
-      color: var(--text-player-primary);
-    }
-    .rv-live-dot { color: var(--text-hint); }
-    .rv-live-dot.stale { color: var(--text-warning); }
-    .rv-live-dot.dead { color: var(--text-enemy-primary); }
 
     /* Tile selection. The ring art is the game's own (img/focus/*), and the
        INFO it opens is the point: a spectator cannot act on a struct, but
@@ -745,7 +730,7 @@
        side, so no shield/ore panel, and the "feed" is local, so no freshness
        dot. The Comms rail shows only when the simulator gives it a room — a
        live battle's, or a challenge's thread (raidview-comms.js). */
-    html[data-sim]:not([data-sim-talk]) #rv-chat, html[data-sim] #rv-where-chip { display: none; }
+    html[data-sim]:not([data-sim-talk]) #rv-chat { display: none; }
     html:not([data-sim]) #rv-sim-clock, html[data-sim] #rv-energy-res { display: none; }
     /* P3 (Map Viewer standing): in the simulator the two status bars carry
        each side's structs standing, the way the game's planet card counts a
@@ -784,14 +769,15 @@
     html[data-only="comms"] #rv-chat { display: flex; flex: 1 1 auto; width: 100%; border-left: 0; }
     html[data-only="comms"] #rv-left { display: none; }
     html[data-embed] #rv-left { height: 100%; }
-    /* `embed=1&hud=0`: framed by the Console's Map room, whose two panels
-       carry the planet's readings. The corner status bars and the where-chip
-       stand down; the bar under the board gives up its band and takes room
+    /* `embed=1&hud=0`: framed by the Console's map screen or the map window
+       (console/room-map.js, console/map-window.js), whose panels carry the
+       planet's readings: the corner status bars stand down. The map window's
+       FULL MAP takes `data-hud` away again and the corners come back. Framed
+       either way, the bar under the board gives up its band and takes room
        only while it holds a notice. */
-    html[data-hud="off"] #rv-hud-tl, html[data-hud="off"] #rv-hud-tr,
-    html[data-hud="off"] #rv-where-chip { display: none; }
-    html[data-hud="off"] #rv-foot { padding: 0; border-top-width: 0; }
-    html[data-hud="off"] #rv-note.on { padding: var(--spacing-sm) var(--spacing-lg); }
+    html[data-hud="off"] #rv-hud-tl, html[data-hud="off"] #rv-hud-tr { display: none; }
+    html[data-embed] #rv-foot { padding: 0; border-top-width: 0; }
+    html[data-embed] #rv-note.on { padding: var(--spacing-sm) var(--spacing-lg); }
     /* The simulator window (`sim=1` with `hud=0`): its panels carry both
        players' portraits and charge, so each bottom bar keeps only its action
        chunk, and stands down altogether while it has none to show. */
@@ -867,39 +853,26 @@
     #rv-move .lev .sui-screen-btn.sui-mod-disabled { cursor: default; box-shadow: inset 0 0 0 calc(var(--spacing-xs) / 2) var(--accent-disabled); }
     #rv-move .nw { white-space: nowrap; }
     html[data-embed] #rv-move, html[data-sim] #rv-move { display: none; }
-    /* Comms on demand: closed it takes no room at all (the old collapsed
-       state was a tall empty column holding a link — that is what made
-       "always open" the rule before). Open, it is the same rail. */
-    html:not([data-comms-open]):not([data-only]):not([data-sim-talk]) #rv-chat { display: none; }
-    #rv-chat-open { flex: none; }
-    html[data-embed] #rv-chat-open, html[data-sim]:not([data-sim-talk]) #rv-chat-open, html[data-sim-talk] #rv-chat-open { display: none; }
-    html[data-comms-open] #rv-chat-open { box-shadow: inset 0 0 0 calc(var(--spacing-xs) / 2) var(--accent-primary); }
+    /* The rail shows only where it is the whole document (`only=comms`) or
+       the Simulator gives it a room (`data-sim-talk`). A planet's Messages
+       are the map window's own panel (console/map-window.js). */
+    html:not([data-only]):not([data-sim-talk]) #rv-chat { display: none; }
     .rv-sr { position: absolute; width: calc(var(--spacing-xs) / 2); height: calc(var(--spacing-xs) / 2); overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     /* A folded band: one dark strip of its structs as text with HP. Its words
        are drawn 1:1 whatever the board's zoom (raidview-map.js sets the zoom). */
     #rv-map .rv-fold { position: relative; z-index: 40; background: var(--border-neutral-dark); text-align: left; }
-    #rv-map .rv-fold-in, #rv-map .rv-ord, #rv-map .rv-more { zoom: var(--rv-unzoom); }
+    #rv-map .rv-fold-in, #rv-map .rv-more { zoom: var(--rv-unzoom); }
     #rv-map .rv-fold-in { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--spacing-xs) var(--spacing-sm);
       padding: var(--spacing-sm) var(--spacing-lg); color: var(--text-body);
       position: sticky; left: 0; box-sizing: border-box; max-width: var(--rv-fold-w); }
     #rv-map .rv-fold-lbl { color: var(--text-hint); margin-right: var(--spacing-md); }
     #rv-map .rv-fold-cell { cursor: pointer; white-space: nowrap; }
     #rv-map .rv-fold-cell.them { color: var(--text-enemy-highlight); }
-    /* Ordinal chip under the sprite (slot + 1; the id on hover); the
-       lever's shooter is filled. Un-mirrored on the raider's side. */
-    #rv-map .rv-ord { position: absolute; left: 50%; bottom: var(--spacing-xxxl); transform: translateX(-50%); z-index: 530;
-      padding: 0 var(--spacing-sm); background: var(--border-neutral-dark); color: var(--text-body);
-      box-shadow: inset 0 0 0 calc(var(--spacing-xs) / 2) var(--accent-primary); }
-    #rv-map .them > .rv-ord { box-shadow: inset 0 0 0 calc(var(--spacing-xs) / 2) var(--text-enemy-primary); }
-    #rv-map.ntr .rv-ord { box-shadow: inset 0 0 0 calc(var(--spacing-xs) / 2) var(--border); }
-    #rv-map .rv-ord.shoot { background: var(--accent-primary); color: var(--text-player-inverted); }
-    #rv-map .rv-mount.rv-flip .rv-ord { transform: translateX(-50%) scaleX(-1); }
     /* `+N`: the structs the board has no tile for; open, they follow the band in flow. */
     #rv-map .rv-more { position: absolute; top: var(--spacing-sm); right: var(--spacing-sm); z-index: 540;
       padding: 0 var(--spacing-sm); cursor: pointer; background: var(--border-neutral-dark); color: var(--text-body);
       box-shadow: inset 0 0 0 calc(var(--spacing-xs) / 2) var(--border); }
     #rv-map .rv-more.sel { box-shadow: inset 0 0 0 var(--spacing-xs) var(--accent-primary); }
-    #rv-map .rv-more > .rv-ord { position: static; transform: none; margin-left: var(--spacing-xs); }
     #rv-map .rv-more-row { display: flex; }
     #rv-map .rv-more-slot { position: relative; flex: none; width: var(--tile-width); height: var(--tile-height); cursor: pointer;
       background-repeat: no-repeat; background-position: center; image-rendering: pixelated;
@@ -927,11 +900,6 @@
     .rv-marker.v-gif { position: absolute; }
     .rv-pending .v-gif { max-width: 100%; max-height: 100%; }
     .rv-target-selected.v-gif > * { width: 100%; height: 100%; }
-    /* The bar over the scene: `32 in the room` · Pause (S2:2). */
-    .rv-scene-bar { flex: 0 0 auto; display: flex; align-items: center; justify-content: flex-end; gap: var(--spacing-md);
-      padding: var(--spacing-xs) var(--spacing-md); }
-    html[data-only] .rv-scene-bar { display: none; }
-    .rv-pause[aria-pressed="true"] { box-shadow: inset 0 0 0 calc(var(--spacing-xs) / 2) var(--accent-primary); }
     #rv-race .rv-clock { margin: 0; text-align: left; }
     /* The crowd (S2:3): reactions per block, the beats, the latest beat's keys. */
     #rv-crowd { flex: 0 0 auto; padding: var(--spacing-sm) var(--spacing-md); text-align: left;
@@ -1098,19 +1066,15 @@
   </div><!-- /#rv-stage -->
 
   <!-- Map redesign D (proposals/planet-map.md): the bar under the board.
-       Your move (raidview-map.js fills #rv-move), the last thing that
-       happened in player words (#rv-note), where this is and how fresh the
-       feed is, and Comms on demand. Nothing of ours covers the board. -->
+       Your move (raidview-map.js fills #rv-move) and the last thing that
+       happened in player words (#rv-note). Nothing of ours covers the board.
+       This page is only ever framed: the map window (console/map-window.html)
+       and the Console's map screen hold it with `embed=1`, the Simulator with
+       `sim=1`. Where this is, how it stands and the way to its Messages are
+       drawn by the window that frames it. -->
   <div id="rv-foot">
     <section id="rv-move" class="race-move hidden" role="group" aria-label="Your move"></section>
     <div id="rv-note" role="status"></div>
-    <div id="rv-where-chip" class="sui-text-label">
-      <span id="rv-where">—</span>
-      <span id="rv-live" class="rv-live-dot" title="feed">connecting</span>
-    </div>
-    <button type="button" id="rv-warning-origin" class="sui-screen-btn hidden">Back to raid warning</button>
-    <span id="rv-warning-status" class="sui-text-warning hidden" role="status"></span>
-    <a href="javascript: void(0)" id="rv-chat-open" class="sui-screen-btn sui-mod-secondary" aria-expanded="false" aria-controls="rv-chat">Comms <span id="rv-chat-badge" class="sui-badge sui-mod-solid hidden"></span></a>
   </div>
 
   <!-- Battle log. The one place the spectator is DELIBERATELY richer than
@@ -1154,7 +1118,7 @@
            the map beside this panel already says which planet it is, in the
            banner across the top of it, so the rail was saying it twice. -->
       <a class="sui-nav-btn" id="rv-chat-title-btn">
-        <span class="rv-chat-title">Comms</span>
+        <span class="rv-chat-title">Messages</span>
       </a>
       <span id="rv-chat-count" class="rv-log-count"></span>
     </div>
@@ -1208,7 +1172,6 @@
   <script src="gifonce.js"></script>
   <script src="raidview-crowd.js"></script>
   <script src="console/map-action.js"></script>
-  <script src="raidview-origin.js"></script>
   <script src="raidview.js"></script>
 </body>
 </html>

@@ -98,3 +98,11 @@ body[data-popped] #sim-popbar { display: flex; }
 #message { position: absolute; left: 50%; bottom: var(--spacing-lg); transform: translateX(-50%); z-index: 9; max-width: calc(100% - var(--spacing-xl) * 2); }
 #message:empty { display: none; }
 #message > .sui-message-inline-alert { background: var(--surface-default); }
+
+/* Review 2 (X2). A struct's name in the slot picker is read whole; the battle's link is shown whole; the debrief's
+   two tally columns line up under their headings. */
+#slot-types > .bx.sx-row { height: auto; white-space: normal; align-items: center; }
+#sx-root #slot-types > .bx.sx-row > .sim-name { flex: 1 1 0; min-width: 0; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+#slot-types > .bx.sx-row > .sp { flex: 0 0 0; }
+.sim-link { display: block; align-self: stretch; overflow-wrap: anywhere; word-break: break-all; white-space: normal; user-select: text; -webkit-user-select: text; cursor: text; text-transform: none; }
+.sim-tally { flex: none; width: 9ch; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

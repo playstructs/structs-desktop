@@ -21,8 +21,8 @@ import { overlay, read, settle, check, done } from './_menu.mjs';
   check('the ground around it is clear', /html\.sx-menu-only, html\.sx-menu-only body \{ background: transparent; \}/.test(read('frontend/console/kit.css')) && d.documentElement.classList.contains('sx-menu-only'));
   check('the field has the keyboard', d.activeElement === m.field() && /^Menu: /.test(m.field().getAttribute('aria-label')));
   check('it opens on next, pinned, the rooms, messages and maps', m.groups().join(' ') === 'NEEDS YOU PINNED OPEN MESSAGES MAPS', m.groups().join(' '));
-  check('each need is its own row, where the Console would open a panel', m.names().slice(0, 2).join(' | ') === 'Raid on 2-223 | North Ring is dark');
-  check('it reads; it asks for nothing that signs', [...new Set(w.__CALLS__.map(c => c.command))].sort().join(' ') === 'get_guild_configs matrix_unread mcp_needs_you mcp_raids mcp_roster', [...new Set(w.__CALLS__.map(c => c.command))].join(' '));
+  check('each need is its own row, where the Console would open a panel', m.names().slice(0, 2).join(' | ') === 'Raid on Oymop Major | North Ring is dark');
+  check('it reads; it asks for nothing that signs', [...new Set(w.__CALLS__.map(c => c.command))].sort().join(' ') === 'get_guild_configs matrix_unread mcp_needs_you mcp_planet_names mcp_raids mcp_roster', [...new Set(w.__CALLS__.map(c => c.command))].join(' '));
   check('…and the roster is read as held, with no sweep started', JSON.stringify(m.calls('mcp_roster')[0].args) === '{}');
   check('nothing is listening for app events', Object.keys(w.__LISTENERS__).length === 0);
 

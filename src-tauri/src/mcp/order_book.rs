@@ -777,6 +777,8 @@ pub struct OrderRow {
     pub scope: String,
     /// `running` · `holding` · `blocked` (lower case, always).
     pub state: &'static str,
+    /// [`state_word`]: `running` · `held` · `off` · `blocked`.
+    pub word: &'static str,
     /// One lower-case word after `blocked by` (`power`, `raids`, `Raid`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub blocked_by: Option<String>,
@@ -822,6 +824,9 @@ pub fn blocked_word(reason: &str) -> String {
     let has = |ws: &[&str]| ws.iter().any(|w| l.contains(w));
     if has(&["raids in flight", "in flight", "concurrent", "raid slot"]) {
         "raids".into()
+    } else if has(&[" targets \u{b7} ", "no targets in range"]) {
+        // Raid's scan found nothing to send at (`auto_raid::funnel_words`).
+        "targets".into()
     } else if has(&["power", "energy", "capacity", "headroom", "dark", "offline"]) {
         "power".into()
     } else if has(&["charge"]) {
@@ -885,6 +890,11 @@ pub fn row_of(d: &'static OrderDef, i: &RowInputs) -> OrderRow {
         room: d.room.as_str(),
         scope: i.scope.clone(),
         state,
+        word: match state {
+            "holding" if i.hold.is_some() => "held",
+            "holding" => "off",
+            other => other,
+        },
         blocked_detail: blocked_by.as_ref().and(i.blocked.clone()),
         blocked_by,
         waits,
@@ -898,19 +908,31 @@ pub fn row_of(d: &'static OrderDef, i: &RowInputs) -> OrderRow {
     }
 }
 
-/// `{running, holding, blocked}`. Pure.
-pub fn counts(rows: &[OrderRow]) -> Value {
-    let n = |s: &str| rows.iter().filter(|r| r.state == s).count();
-    json!({ "running": n("running"), "holding": n("holding"), "blocked": n("blocked") })
+/// The one state word a row is shown under: `running` · `held` · `off` ·
+/// `blocked`. `holding` (the row's `state`) is two things to a player: an
+/// Order with a hold on it (`held`: it resumes) and one whose switch is off
+/// (`off`). Every surface that names or counts a state uses this word, so
+/// the Orders screen and Needs you never disagree. Pure.
+pub fn state_word(r: &OrderRow) -> &'static str {
+    r.word
 }
 
-/// One room's counts, `{running, holding, blocked}`, plus `blocked_by` when
+/// `{running, holding, blocked, held, off}`: `holding` is `held + off`
+/// ([`state_word`]). Pure.
+pub fn counts(rows: &[OrderRow]) -> Value {
+    let n = |s: &str| rows.iter().filter(|r| r.state == s).count();
+    let w = |s: &str| rows.iter().filter(|r| state_word(r) == s).count();
+    json!({ "running": n("running"), "holding": n("holding"), "blocked": n("blocked"), "held": w("held"), "off": w("off") })
+}
+
+/// One room's counts, `{running, holding, blocked, held, off}`, plus `blocked_by` when
 /// every blocked Order there names the same cause (the strip's `1 blocked
 /// by power`). Pure.
 pub fn counts_of(rows: &[OrderRow], room: Room) -> Value {
     let mine: Vec<&OrderRow> = rows.iter().filter(|r| r.room == room.as_str()).collect();
     let n = |s: &str| mine.iter().filter(|r| r.state == s).count();
-    let mut v = json!({ "running": n("running"), "holding": n("holding"), "blocked": n("blocked") });
+    let w = |s: &str| mine.iter().filter(|r| state_word(r) == s).count();
+    let mut v = json!({ "running": n("running"), "holding": n("holding"), "blocked": n("blocked"), "held": w("held"), "off": w("off") });
     let causes: std::collections::BTreeSet<&str> = mine.iter().filter(|r| r.state == "blocked").filter_map(|r| r.blocked_by.as_deref()).collect();
     let causes: Vec<&str> = causes.into_iter().collect();
     if n("blocked") > 0 && causes.len() == 1 && mine.iter().filter(|r| r.state == "blocked").all(|r| r.blocked_by.is_some()) {
@@ -1371,9 +1393,9 @@ mod tests {
     #[test]
     fn counts_per_room_and_the_strip_words_on_the_canon_fixture() {
         let rows = canon_rows();
-        assert_eq!(counts_of(&rows, Room::Industry), json!({"running": 6, "holding": 0, "blocked": 1, "blocked_by": "power"}));
-        assert_eq!(counts_of(&rows, Room::Military), json!({"running": 4, "holding": 1, "blocked": 0}));
-        assert_eq!(counts_of(&rows, Room::System), json!({"running": 2, "holding": 0, "blocked": 0}));
+        assert_eq!(counts_of(&rows, Room::Industry), json!({"running": 6, "holding": 0, "blocked": 1, "held": 0, "off": 0, "blocked_by": "power"}));
+        assert_eq!(counts_of(&rows, Room::Military), json!({"running": 4, "holding": 1, "blocked": 0, "held": 1, "off": 0}));
+        assert_eq!(counts_of(&rows, Room::System), json!({"running": 2, "holding": 0, "blocked": 0, "held": 0, "off": 0}));
         assert_eq!(strip_words(&rows), "Industry 6 running \u{b7} 1 blocked by power \u{b7} Military 4 running \u{b7} 1 holding");
         let rc = room_counts(&rows);
         assert_eq!(rc.as_object().unwrap().keys().collect::<Vec<_>>(), ["industry", "military", "system"]);
@@ -1530,11 +1552,18 @@ mod tests {
         let r = row_of(d, &i);
         assert_eq!((r.state, r.blocked_by.as_deref()), ("holding", None));
         assert!(r.hold.is_some());
+        assert_eq!(r.word, "held", "a hold is HELD: it resumes");
         let off = RowInputs { on: false, ..Default::default() };
         assert_eq!(row_of(d, &off).state, "holding", "a switched-off Order counts as holding");
+        assert_eq!(row_of(d, &off).word, "off", "a switch that is off is OFF, never HELD (W2)");
+        assert_eq!(serde_json::to_value(row_of(d, &off)).unwrap()["word"], "off");
+        assert_eq!(row_of(d, &RowInputs { on: true, ..Default::default() }).word, "running");
+        // The scan's own line (auto_raid::funnel_words) is filed under one word.
+        assert_eq!(blocked_word("400 targets \u{b7} 354 too little ore \u{b7} 46 under score 35"), "targets");
+        assert_eq!(blocked_word("no targets in range this scan"), "targets");
         assert_eq!(blocked_word("at the cap: 3 raids in flight, max 2"), "raids");
         let rows = vec![row_of(d, &RowInputs { on: true, ..Default::default() }), row_of(d, &off)];
-        assert_eq!(counts(&rows), json!({"running": 1, "holding": 1, "blocked": 0}));
+        assert_eq!(counts(&rows), json!({"running": 1, "holding": 1, "blocked": 0, "held": 0, "off": 1}));
     }
 
     #[test]

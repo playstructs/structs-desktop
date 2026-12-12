@@ -30,7 +30,7 @@
   const count = v => (fin(v) ? Number(v).toLocaleString('en-US') : '—');
   const mhs = v => (fin(v) ? Number(v).toFixed(1) + ' MH/S' : '—');
   /* An amount of an asset, as a node: Alpha (which arrives in μAlpha) by K.alpha, any other by its name. */
-  const denomName = d => (d === 'ualpha' ? 'MICRO ALPHA' : K.up(d || ''));
+  const denomName = d => (d === 'ualpha' ? 'MICRO ALPHA' : K.up(String(d || '').replace(/^uguild\./, 'guild token ')));
   function amt(v, denom, t) {
     if (!fin(v)) return K.L('—', t);
     const x = Number(v);
@@ -68,6 +68,21 @@
   /* A text field that takes the room left in its row instead of its own width. */
   const entry = K.entry;
   const object = id => (OBJ.test(id || '') ? K.link(id, () => Shell.dossier(id)) : K.L(id || '—'));
+  /* A guild by its name where this install knows one (your own guild, the guilds it is connected to), the id on the
+     title; a guild with no known name is its id. Read once; what was drawn before the names arrived is filled in. */
+  const GUILDS = new Map();
+  let guildsAsked = false;
+  function learnGuilds() {
+    if (guildsAsked) return;
+    guildsAsked = true;
+    const take = (id, name) => { if (/^0-\d{1,9}$/.test(String(id || '')) && typeof name === 'string' && name.trim() && name.trim() !== id) GUILDS.set(id, name.trim()); };
+    const fill = () => { for (const n of document.querySelectorAll('[data-guild-said]')) { const id = n.dataset.guildSaid, name = GUILDS.get(id); if (name) { (n.firstElementChild || n).textContent = (n.dataset.guildLead || '') + K.up(name); n.title = name + ' · ' + id; } } };
+    Promise.resolve().then(() => (S.accountContext ? S.accountContext() : null)).then(a => { if (a) take(a.guild_id, a.guild_name); fill(); }).catch(() => {});
+    Promise.resolve().then(() => (S.guildConnections ? S.guildConnections() : [])).then(l => { for (const g of Array.isArray(l) ? l : []) take(g.guild_id, g.name || g.guild_tag); fill(); }).catch(() => {});
+  }
+  const guildSaid = (id, room) => { learnGuilds(); const n = GUILDS.get(id); return n ? (room ? n + ' · ' + id : n) : id || ''; };
+  function guildMark(node, id, lead) { learnGuilds(); node.dataset.guildSaid = id; if (lead) node.dataset.guildLead = lead; const n = GUILDS.get(id); if (n) { (node.firstElementChild || node).textContent = (lead || '') + K.up(n); node.title = n + ' · ' + id; } return node; }
+  const guildObj = id => (OBJ.test(id || '') ? guildMark(object(id), id) : object(id));
   const head = (label, hash, title, ...more) => K.row(K.back(label, hash), K.L(K.up(title)), ...more);
   const hash = (...parts) => '#cluster/' + parts.map(encodeURIComponent).join('/');
   const messages = () => K.door('', null, () => Shell.talk(), 'Cluster messages');
@@ -133,7 +148,10 @@
       try {
         const data = await read();
         if (!ctx.alive()) return;
-        slot.replaceChildren(); K.add(slot, [draw(data)]); drawn = true;
+        slot.replaceChildren(); K.add(slot, [draw(data)]);
+        /* The window's live region said what was being read; once it is on screen it says so, once (A4). */
+        if (!drawn && K.say) K.say(String(what || 'READING').replace(/^READING\s*/i, '') + ' READ');
+        drawn = true;
       } catch (e) {
         if (ctx.alive() && !drawn) slot.replaceChildren(K.failed(e, ctx.refresh));
       } finally { busy = false; }
@@ -183,7 +201,10 @@
     live(ctx, readQueue, ({ data, shared, cluster }) => {
       const cfg = data.hash_config || {}, total = solved24(data);
       const stats = K.grid(4, K.stat('RUNNING', count(data.counts.running), 'PROOFS'), K.stat('WAITING', count(data.counts.waiting)),
-        K.stat('SOLVED', total == null ? '—' : count(total), '24 HOURS', 'primary'), K.stat('FOR OTHERS', cluster ? count(cluster.helped) : '—', 'THIS SESSION'));
+        /* Two counts with different reaches, each named (D14): what THIS device's engine solved in a day (its solve
+           record), and what this session did for others in the Cluster. What the Cluster sent for you is on the
+           Cluster tab, under the same session. */
+        K.stat('SOLVED HERE', total == null ? '—' : count(total), '24 HOURS · THIS DEVICE', 'primary'), K.stat('SOLVED FOR OTHERS', cluster ? count(cluster.helped) : '—', 'THIS SESSION'));
       const scopes = [['active', 'ACTIVE'], ['waiting', 'WAITING'], ['all', 'ALL']];
       const list = data.tasks.filter(t => ui.scope === 'all' || (ui.scope === 'waiting' ? ['waiting', 'starting'].includes(t.status) : active(t)));
       const shown = list.slice(0, ui.rows);
@@ -254,8 +275,8 @@
     live(ctx, readQueue, ({ data, shared, cluster }) => {
       const done = data.tasks.filter(t => t.status === 'completed'), bus = (cluster && cluster.bus) || null, total = solved24(data);
       const box = (name, v, mod) => K.bxrow(K.L(name), K.sp(), K.B(v, mod));
-      const flow = K.grid(4, box('SOLVED 24 H', total == null ? '—' : count(total)), box('HELD', count(data.counts.completed)),
-        box('CLUSTER SENT', bus ? count(bus.accepted_total) : '—', 'solid'), box('REFUSED', bus ? count((Number(bus.refused_ceiling) || 0) + (Number(bus.refused_other) || 0)) : '—', bus && (bus.refused_ceiling || bus.refused_other) ? 'destructive' : 'default'));
+      const flow = K.grid(4, box('SOLVED HERE · 24 H', total == null ? '—' : count(total)), box('HELD', count(data.counts.completed)),
+        box('SENT FOR YOU · SESSION', bus ? count(bus.accepted_total) : '—', 'solid'), box('REFUSED', bus ? count((Number(bus.refused_ceiling) || 0) + (Number(bus.refused_other) || 0)) : '—', bus && (bus.refused_ceiling || bus.refused_other) ? 'destructive' : 'default'));
       const out = [head('QUEUE', hash('queue'), 'FINISHED'), flow];
       out.push(K.sec('SOLVED · HELD HERE', done.length
         ? K.table([['TASK', 34], ['FOR', 26], ['SOLVED AT', 20], ['RESULT', 20]], done.map(t => [taskName(t), taskFor(t, shared), fin(t.result_difficulty) ? count(t.result_difficulty) + ' ZEROS' : '—', K.B('SOLVED', 'solid')]),
@@ -303,7 +324,7 @@
     live(ctx, readCluster, ({ data, config, signing, ledger }) => {
       dirty = false;
       const c = data.cluster || {}, bus = data.bus || {}, cfg = val(config) && val(config).config, sign = val(signing) && val(signing).config;
-      const name = (c.cluster && c.cluster.name) || data.guild_id || '';
+      const name = (c.cluster && c.cluster.name) || guildSaid(data.guild_id) || '';
       const behind = bus.node_stalled === true || (c.work && c.work.state === 'blocked');
       const state = data.helping !== true ? ['ALONE', null] : behind ? ['BEHIND', 'warning'] : ['IN SYNC', 'primary'];
       const out = [];
@@ -359,7 +380,7 @@
 
       /* This session: what this machine did for others, what others did for it, and the last three records. */
       const pass = data.last_pass, refused = (Number(bus.refused_ceiling) || 0) + (Number(bus.refused_other) || 0), names = namesIn(data);
-      const session = K.sec('THIS SESSION', readings(3, K.kv('FOR OTHERS', count(data.helped), 'primary'), K.kv('FOR YOU', count(bus.accepted_total), 'primary'),
+      const session = K.sec('THIS SESSION', readings(3, K.kv('SOLVED FOR OTHERS', count(data.helped), 'primary'), K.kv('SENT FOR YOU', count(bus.accepted_total), 'primary'),
         K.kv('HASHING', count(data.taking)), K.kv('LAST PASS', pass ? K.ago(pass.at_ms) : '—'), refused ? K.kv('REFUSED', count(refused), 'warning') : null),
         ...(data.feed || []).slice(0, 3).map(f => recordRow(f, names)));
 
@@ -402,8 +423,8 @@
       });
       for (const crew of crews) {
         if (crew.guild_rank_open == null || !crew.guild_id) continue;
-        rows.push([object(crew.guild_id), 'RANK ' + crew.guild_rank_open + ' AND UP', '—', '—',
-          K.link('CLOSE', () => act('guild_close', crew.guild_id, 'Close to guild', 'CLOSE', [['guild', crew.guild_id], ['may send your proofs', 'NO', 'destructive']], 'destructive'), 'destructive')]);
+        rows.push([guildObj(crew.guild_id), 'RANK ' + crew.guild_rank_open + ' AND UP', '—', '—',
+          K.link('CLOSE', () => act('guild_close', crew.guild_id, 'Close to guild', 'CLOSE', [['guild', guildSaid(crew.guild_id, true)], ['may send your proofs', 'NO', 'destructive']], 'destructive'), 'destructive')]);
       }
       const note = K.col();
       const field = entry('Player id', '1-…', '');
@@ -418,8 +439,8 @@
       if (data.guild_id) {
         let every = true, rank = 1;
         const open = K.btn('OPEN', 'secondary', () => act('guild_open', data.guild_id, 'Open to guild', 'OPEN',
-          [['guild', data.guild_id], ['ranks', every ? 'EVERY RANK' : 'RANK ' + rank + ' AND UP'], ['may send your proofs', 'YES', 'primary']], 'primary', { rank: every ? null : rank }));
-        give.lastChild.append(K.tight(K.L('TO GUILD ' + data.guild_id, 'hint'), K.chk('EVERY RANK', true, v => { every = v; }), K.step(1, 'Rank', v => { rank = v; }, 1, 99), K.sp(), open));
+          [['guild', guildSaid(data.guild_id, true)], ['ranks', every ? 'EVERY RANK' : 'RANK ' + rank + ' AND UP'], ['may send your proofs', 'YES', 'primary']], 'primary', { rank: every ? null : rank }));
+        give.lastChild.append(K.tight(guildMark(K.L('TO GUILD ' + data.guild_id, 'hint'), data.guild_id, 'TO GUILD '), K.chk('EVERY RANK', true, v => { every = v; }), K.step(1, 'Rank', v => { rank = v; }, 1, 99), K.sp(), open));
       }
       const theirs = (data.links || []).filter(l => l.kind === 'player' && l.i_can_help_them && l.i_can_help_them !== 'denied');
       const t2 = K.sec('YOU MAY SEND FOR', theirs.length
@@ -445,7 +466,7 @@
         const before = crews.find(x => x.room_id === link.crew_id);
         if (!before) return void ctx.refresh();
         const rows = [['contribution', link.name || link.subject || link.kind]];
-        if (before.guild_rank_open != null && before.guild_id) rows.push(['closes', before.guild_id, 'destructive']);
+        if (before.guild_rank_open != null && before.guild_id) rows.push(['closes', guildSaid(before.guild_id, true), 'destructive']);
         if ((before.granted || []).length) rows.push(['revokes', before.granted.length + ' PLAYERS', 'destructive']);
         signed(ctx, { title: 'Stop contributing', verb: 'STOP', tone: 'destructive', rows, sign: async () => { await S.stopClusterContribution(me, before, () => true); return { message: 'Contribution stopped' }; } });
       };
@@ -466,7 +487,7 @@
         if (!PLAYER.test(id) || id === me) return void note.replaceChildren(K.alert('ENTER ANOTHER PLAYER ID · 1-…', 'warning'));
         note.replaceChildren(); start('player', id);
       })), note);
-      if (data.guild_id) add.lastChild.append(K.tight(K.L('TO YOUR GUILD', 'hint'), object(data.guild_id), K.sp(), K.btn('CONTRIBUTE', 'secondary', () => start('guild', data.guild_id))));
+      if (data.guild_id) add.lastChild.append(K.tight(K.L('TO YOUR GUILD', 'hint'), guildObj(data.guild_id), K.sp(), K.btn('CONTRIBUTE', 'secondary', () => start('guild', data.guild_id))));
       return [head('CLUSTER', hash('cluster'), 'CONTRIBUTIONS'), table, add];
     }, 'READING CONTRIBUTIONS');
   }

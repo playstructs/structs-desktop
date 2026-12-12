@@ -20,7 +20,7 @@ await settle(w, 100);
 check('system opens on status with its four sub-tabs', active(w) === 'STATUS' && [...w.document.querySelectorAll('.sui-screen-nav-item')].map(a => a.textContent).join('|') === 'STATUS|SETTINGS|SOUND|ACCOUNTS');
 check('a degraded verdict is said once at the top', ws(w).querySelector('.sui-message-inline-alert')?.textContent === 'SYSTEM DEGRADED · RELAY 2');
 check('every part is listed with its state and what it says', ws(w).querySelectorAll('tbody tr').length === 10 && /RELAY 2DEGRADEDSTALLED · READS ON RELAY 1\d\d:\d\d/.test(text(w)) && /9 OF 10 OK/.test(text(w)));
-check('status reads the queue, the guild and the agent', /WAITING2/.test(text(w)) && /REFUSED · LAST 31/.test(text(w)) && /GUILDORBITAL HYDRO/.test(text(w)) && /BUILD0\.1\.524UPDATE READY/.test(text(w)));
+check('status reads the queue, the guild and the agent', /WAITING2/.test(text(w)) && /REFUSED · LAST 41/.test(text(w)) && /GUILDORBITAL HYDRO/.test(text(w)) && /BUILD0\.1\.524UPDATE READY/.test(text(w)));
 check('status does not check the release server on its own', calls(w, 'check_for_update').length === 0);
 {
   /* D-07 + X-03 + T-04: the verdict the backend sends for a node behind the chain (status.rs), drawn as it is. */
@@ -65,11 +65,20 @@ check('a failed status read shows the backend words and a retry', /WATCHDOG UNAV
 // ── Signing ───────────────────────────────────────────────────────────────
 w = await boot({ ...opts, hash: '#settings/status/signing' });
 await settle(w, 100);
-check('signing counts what waits and what was refused', /WAITING2/.test(text(w)) && /SENDING1/.test(text(w)) && /ACCEPTED1OF LAST 3/.test(text(w)) && /REFUSED1/.test(text(w)));
-check('signing lists the queue then the results with the reason', /STRUCT MINEYOUSENDING/.test(text(w)) && /STRUCT BUILD INITIATEYOUWAITING3 BLOCKS/.test(text(w)) && /STRUCT BUILD INITIATE1-271REFUSEDINSUFFICIENT CHARGE/.test(text(w)) && /PLAYER SENDSWEEPSKIPPEDBELOW THRESHOLD/.test(text(w)));
+check('signing counts what waits and what was refused', /WAITING2/.test(text(w)) && /SENDING1/.test(text(w)) && /ACCEPTED2OF LAST 4/.test(text(w)) && /REFUSED1/.test(text(w)));
+check('signing lists the queue then the results with the reason', /STRUCT MINEYOUSENDINGNOW/.test(text(w)) && /STRUCT BUILD INITIATEYOUWAITINGIN 3 BLOCKS/.test(text(w)) && /STRUCT BUILD INITIATE1-271REFUSED2 MIN AGOINSUFFICIENT CHARGE/.test(text(w)) && /PLAYER SENDSWEEPSKIPPED3 MIN AGOBELOW THRESHOLD/.test(text(w)), text(w));
+{
+  /* REVIEW_2 T14 (W2-09): FOR is whose act it is; WHEN is an age and WHY a reason, never one column for both. */
+  const rows = [...ws(w).querySelectorAll('tbody tr')].map(r => [...r.children].map(c => c.textContent)), heads = [...ws(w).querySelectorAll('thead th')].map(c => c.textContent);
+  const cluster = rows.find(r => /REFINERY COMPLETE/.test(r[0])), mine = rows.find(r => r[0] === 'STRUCT MINE' && r[2] === 'ACCEPTED');
+  check('T14: a Cluster act filed under a struct names the owner first and the struct second', cluster && cluster[1] === 'VANTA-031REFINERY 5-932934' && mine && mine[1] === 'VANTA-031', JSON.stringify([cluster, mine]));
+  check('T14: a player nothing is known about stays an id', rows.some(r => r[1] === '1-271'));
+  check('the columns are ACT, FOR, STATE, WHEN, WHY; WHEN holds only ages and WHY only reasons', heads.join('|') === 'ACT|FOR|STATE|WHEN|WHY' && rows.every(r => /^(NOW|IN \d+ BLOCKS|QUEUED|\d+ (S|MIN|H|D) AGO|—)$/.test(r[3])) && rows.every(r => !/AGO$/.test(r[4])), JSON.stringify(rows.map(r => r[3] + '/' + r[4])));
+  check('an act is read whole', [...ws(w).querySelectorAll('tbody tr')].every(r => r.children[0].querySelector('.sx-whole')));
+}
 click(w, 'MOVE UP'); await settle(w);
 check('nothing moves until a waiting act is chosen', calls(w, 'mcp_tx_mutate').length === 0);
-ws(w).querySelectorAll('tbody tr')[2].click(); await settle(w);
+[...ws(w).querySelectorAll('tbody tr')].find(r => /WAITING/.test(r.textContent) && r !== [...ws(w).querySelectorAll('tbody tr')].filter(x => /WAITING/.test(x.textContent))[0]).click(); await settle(w);
 click(w, 'MOVE UP'); await settle(w, 120);
 check('move up names the act', same(last(w, 'mcp_tx_mutate'), { op: 'move_up', id: 't3' }) && /PLAYER SENDYOUWAITING.*STRUCT BUILD INITIATEYOUWAITING/.test(text(w)));
 ws(w).querySelectorAll('tbody tr')[1].click(); await settle(w);
@@ -91,6 +100,13 @@ w = await boot({ ...opts, hash: '#settings/access' });
 await settle(w, 120);
 check('the old access route opens agent access', active(w) === 'STATUS' && /AGENT ACCESS/.test(text(w)));
 check('agent tasks and what they did are listed', /RAID 2-8840STRIKEWORKING/.test(text(w)) && /RENT 0\.5 KWACTIONFAILED/.test(text(w)) && /rented 0\.5 kW from Tidewright/.test(text(w)) && calls(w, 'mcp_feed_lines')[0].args.actor === 'AGENT');
+{
+  /* REVIEW_2 T2 (W2-23): what an agent did, as it reads on a live account. */
+  const did = [...ws(w).querySelectorAll('.sx-sec')].find(x => /^WHAT THEY DID/.test(x.textContent)), lines = [...did.querySelectorAll('.ln')].map(x => x.textContent);
+  check('T2: the same act back to back is one line with its count, in the one name the Console uses', lines.filter(x => /web board/i.test(x)).length === 1 && /turned the web board on×3$/i.test(lines.find(x => /web board/i.test(x))) && !/dashboard/i.test(did.textContent), lines.join(' | '));
+  check('T2: a line from another day carries its date; today\'s carry the time alone', /^[A-Z]{3} \d+ \d\d:\d\d/.test(lines[lines.length - 1]) && /^\d\d:\d\d/.test(lines[0]), lines.join(' | '));
+  check('T2: an open plural is closed by its number, and the line is the label face, whole', /launched 1 of 1 player$/i.test(lines[lines.length - 1]) && [...did.querySelectorAll('.ln > .sx-whole')].length === lines.length && !did.querySelector('.sx-body-text'), lines.join(' | '));
+}
 check('agent access is one switch with no approval step', box(w, 'ON').checked === true && !/APPROV/i.test(text(w)));
 box(w, 'ON').click(); await settle(w, 100);
 check('the switch saves on change and is read again', same(last(w, 'set_mcp_enabled'), { enabled: false }) && box(w, 'ON').checked === false && calls(w, 'get_mcp_config').length === 2);
@@ -127,8 +143,15 @@ check('an alert group that is partly on is shown as mixed', box(w, 'COMMS').inde
 check('W-19: protect my own is a reading and the way to where it is set, not a second switch', doorOf(w, 'PROTECT MY OWN').textContent === 'PROTECT MY OWNON' && doorOf(w, 'PROTECT MY OWN').getAttribute('href') === '#armada/orders/doctrine' && ![...ws(w).querySelectorAll('label')].some(l => l.textContent === 'PROTECT MY OWN') && calls(w, 'mcp_protect_set').length === 0);
 {
   const more = [...ws(w).querySelectorAll('.sx-sec')].find(x => x.firstChild.textContent === 'MORE'), rows = [...more.querySelectorAll('[data-door]')];
-  check('W-05: MORE is a list of the sub-screens, each a row with its state now', rows.map(r => r.textContent).join('|') === 'TELL ME ABOUT2 EVENTS|STRIPOFF · 0 READINGS|MENU BAR3 READINGS|WINDOWS2 LAYOUTS|PRICES2 ITEMS PRICED|SWITCHES3 OF 5 ON', rows.map(r => r.textContent).join('|'));
-  check('W-05: every row opens its screen: no dead link, no bare underlined words', rows.every(r => r.tagName === 'A' && /^#settings\/settings\/(routes|strip|menubar|windows|prices|automation)$/.test(r.getAttribute('href')) && r.classList.contains('bx') && !!r.querySelector('.icon-chevron-right')) && !more.querySelector('a:not(.bx)'));
+  check('W-05: MORE is a list of the sub-screens, each a row with its state now', rows.map(r => r.textContent).join('|') === 'STRIPOFF · 0 READINGS|MENU BAR3 READINGS|WINDOWS2 LAYOUTS|PRICES2 ITEMS PRICED|SWITCHES3 OF 5 ON', rows.map(r => r.textContent).join('|'));
+  check('W-05: every row opens its screen: no dead link, no bare underlined words', rows.every(r => r.tagName === 'A' && /^#settings\/settings\/(strip|menubar|windows|prices|automation)$/.test(r.getAttribute('href')) && r.classList.contains('bx') && !!r.querySelector('.icon-chevron-right')) && !more.querySelector('a:not(.bx)'));
+  {
+    /* REVIEW_2 L14. */
+    const t = text(w), tell = [...ws(w).querySelectorAll('.sx-sec')].find(x => x.firstChild.textContent === 'TELL ME ABOUT'), every = tell.querySelector('[data-door="EVERY EVENT"]');
+    check('L14: TELL ME ABOUT is on the screen once', (t.match(/TELL ME ABOUT/g) || []).length === 1, t);
+    check('L14: its way in to every event is one row that says how many', every && every.textContent === 'EVERY EVENT2 EVENTS' && every.getAttribute('href') === '#settings/settings/routes' && tell.querySelectorAll('a[href="#settings/settings/routes"]').length === 1, every && every.textContent);
+    check('L14: no ACCOUNTS button repeats the tab; backing up the identity is still one press away', ![...ws(w).querySelectorAll('.sui-screen-btn, button')].some(b => b.textContent.trim() === 'ACCOUNTS') && [...ws(w).querySelectorAll('a, button')].filter(b => b.textContent.trim() === 'BACK UP IDENTITY').length === 1 && [...w.document.querySelectorAll('.sui-screen-nav-item')].some(a => a.textContent === 'ACCOUNTS'));
+  }
   for (const r of rows) { await go(w, r.getAttribute('href')); await settle(w, 80); check('W-05: ' + r.dataset.door + ' opens a screen with a way back', !!find(w, 'SETTINGS') || /STRIP OVER THE GAME/.test(text(w)), text(w).slice(0, 80)); }
   await go(w, '#settings/settings'); await settle(w, 120);
 }
@@ -248,7 +271,8 @@ for (const old of ['#settings/engine', '#settings/settings/engine']) { await go(
 w = await boot({ ...opts, hash: '#settings/status' });
 await settle(w, 120);
 click(w, 'SAVE A LOG BUNDLE'); await settle(w, 60);
-check('saving a log bundle says where it went', calls(w, 'export_log_bundle').length === 1 && /SAVED · 23\.4 MB/.test(text(w)) && /STRUCTS-2026-12-11-LOG\.ZIP/.test(text(w)));
+check('saving a log bundle says where it went', calls(w, 'export_log_bundle').length === 1 && /SAVED · 23\.4 MB/.test(text(w)) && /structs-2026-12-11-log\.zip/i.test(text(w)));
+check('T13: the path is written in its own case, whole', (x => x && !x.classList.contains('el') && x.classList.contains('sx-read') && !/STRUCTS-2026/.test(x.textContent))(ws(w).querySelector('[data-as-written]')), (ws(w).querySelector('[data-as-written]') || {}).textContent);
 w = await boot({ ...opts, hash: '#settings/status', fix: { export_log_bundle: () => { throw new Error('disk is full'); } } });
 await settle(w, 120);
 click(w, 'SAVE A LOG BUNDLE'); await settle(w, 60);
@@ -445,6 +469,17 @@ check('with no sounds set the list says so', /NO SOUND HAS A FILE YET/.test(text
 w = await boot({ ...opts, hash: '#settings/accounts' });
 await settle(w, 150);
 check('accounts shows who is playing, the replicants and the guild connections', /YOU 1-194ORBITAL HYDROPLAYING/.test(text(w)) && /2 REPLICANTS/.test(text(w)) && /GUILD CONNECTIONS · 2/.test(text(w)) && /ORBITAL HYDRO · OHIN USE/.test(text(w)) && /NORTH RING · NR0-7/.test(text(w)));
+{
+  /* T3: an account answer with no guild name (the live shape) still names the guild; the id stays on the title. */
+  const acct = { ...w.__FIX__.desktop_account_context, guild_name: null };
+  const byConn = await boot({ ...opts, hash: '#settings/accounts', fix: { desktop_account_context: acct } }); await settle(byConn, 60);
+  const lbl = [...byConn.document.querySelectorAll('#workspace .sui-text-label')].find(n => n.title === '0-1');
+  check('T3 accounts: the guild is named from the saved connection when the account has no name for it', /YOU 1-194ORBITAL HYDROPLAYING/.test(text(byConn)) && !!lbl && lbl.textContent === 'ORBITAL HYDRO', text(byConn).slice(0, 200));
+  const byCard = await boot({ ...opts, hash: '#settings/status', fix: { desktop_account_context: { ...acct, guild_id: '0-44' }, matrix_refs: a => ({ refs: a.ids.map(id => ({ id, kind: 'guild', title: 'Cinder Works', subtitle: '[CW]' })) }) } }); await settle(byCard, 60);
+  check('T3 status: a guild with no saved connection is named from its card', /GUILDCINDER WORKS/.test(text(byCard)) && JSON.stringify(calls(byCard, 'matrix_refs')[0].args) === '{"ids":["0-44"]}' && !/GUILD0-44/.test(text(byCard)), text(byCard).slice(0, 300));
+  const none = await boot({ ...opts, hash: '#settings/status', fix: { desktop_account_context: { ...acct, guild_id: '0-44' }, matrix_refs: () => ({ refs: [] }) } }); await settle(none, 60);
+  check('T3 status: a guild nothing names shows its id', /GUILD0-44/.test(text(none)));
+}
 check('the address is shortened, never the key', /STRUCTS1…LLET/.test(text(w)));
 click(w, 'BACK UP NOW'); await settle(w);
 check('identity backup is a ticket with a clear verb', /BACK UP IDENTITY/.test(float(w).textContent) && !!find(w, 'SAVE KEY FILE', float(w)) && calls(w, 'desktop_account_export').length === 0);

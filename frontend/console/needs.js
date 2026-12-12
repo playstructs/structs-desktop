@@ -47,6 +47,8 @@
     const open = route.startsWith('map/') ? () => toMap(route.slice(4)) : () => Shell.go('#' + route);
     if (said(row.route)) return ['attention', 'text-warning', 'FIX', open];
     if (row.kind === 'agent' && asking(row)) return [k[0], k[1], k[2], () => answer(row)];
+    /* FEED is said only where the row opens the station that is fed; a row that opens the player says OPEN. */
+    if (row.kind === 'dark' && !route.startsWith('energy/')) return [k[0], k[1], 'OPEN', open];
     if (k) return [k[0], k[1], route.startsWith('map/') ? 'MAP' : k[2], open];
     return ['attention', 'text-warning', 'OPEN', open];
   }
@@ -74,6 +76,9 @@
      in plain words, and at the right how long it has waited and what pressing it does. */
   const URGENT = new Set(['accent-destructive']);
   function item(icon, color, title, sub, verb, act, onFail, since) {
+    /* A planet the backend's words name by id is said by its name; the id stays on the row's title and in its accessible name. */
+    const tip = K.places.tip([title, sub].filter(Boolean).join(' '));
+    title = K.places.words(title); sub = sub ? K.places.words(sub) : sub;
     const why = sub ? K.L(K.up(sub), 'hint') : null;
     if (why) { why.style.whiteSpace = 'normal'; why.style.overflowWrap = 'anywhere'; }
     const head = K.L(K.up(title)); head.style.whiteSpace = 'normal'; head.style.overflowWrap = 'anywhere';
@@ -83,7 +88,8 @@
     const side = K.col(K.L(verb, 'accent'), age); side.style.flex = 'none'; side.style.gap = '0'; side.style.alignItems = 'flex-end';
     const r = K.el('a', 'bx sx-row ' + (URGENT.has(color) ? 'sx-bad' : 'sx-warn'));
     r.href = '#'; r.setAttribute('role', 'button'); r.dataset.verb = verb;
-    r.setAttribute('aria-label', [URGENT.has(color) ? 'Urgent' : '', title, sub, age ? 'waiting ' + age.textContent : '', verb].filter(Boolean).join(', '));
+    r.setAttribute('aria-label', [URGENT.has(color) ? 'Urgent' : '', title, sub, tip, age ? 'waiting ' + age.textContent : '', verb].filter(Boolean).join(', '));
+    if (tip) r.title = tip;
     K.add(r, [K.ibox(icon, color), text, URGENT.has(color) ? K.B('URGENT', 'destructive') : null, side]);
     r.addEventListener('click', e => { e.preventDefault(); Promise.resolve().then(act).catch(err => { if (onFail) onFail(err); }); });
     r.style.minHeight = '30px'; r.style.height = 'auto'; r.style.padding = '2px var(--spacing-sm)';
@@ -100,8 +106,41 @@
     const many = /[,+]|\b\d+ replicants\b|\bmore\b/i.test(m[2]);
     return m[2] + (many ? ' HAVE NO POWER' : ' HAS NO POWER') + (station ? ' · STATION ' + station : '') + ' · SHARE ' + m[1];
   }
+  /* A player with no power, by NAME. The row carries who is dark (plan.args.dark: [{id, name?, ours}]); a name the
+     row does not carry is looked up once through the cards the dossier and the map use, and kept. The id stays
+     beside the name. */
+  const NAMES = new Map();
+  const darkOf = r => (r && r.kind === 'dark' && r.plan && r.plan.args && Array.isArray(r.plan.args.dark) ? r.plan.args.dark.filter(d => d && /^1-\d{1,9}$/.test(String(d.id || ''))) : []);
+  const darkName = d => said(d.name) || NAMES.get(d.id) || '';
+  function darkTitle(r) {
+    const list = darkOf(r);
+    if (!list.length) return null;
+    const first = list[0], name = darkName(first), who = first.ours || !name ? name : Shell.named(name, first.id);
+    return (who && who !== first.id ? who + ' ' : list.length === 1 && !first.ours ? 'PLAYER ' : '') + first.id + (list.length > 1 ? ' + ' + (list.length - 1) + ' MORE' : '');
+  }
+  /* What is wrong, as state: NO POWER · NEEDS 7.9KW · SHARE 7.4KW FROM STATION 4-1 (the share is what that
+     station gives each player on it). */
+  function darkState(r) {
+    const a = r.plan.args, station = said(a.substation_id), share = Number(a.share_mw), need = Number(a.need_share_mw);
+    const w = v => K.watts(v).textContent;
+    return ['NO POWER', need > 0 && share >= 0 && need > share ? 'NEEDS ' + w(need) : '', Number.isFinite(share) && station ? 'SHARE ' + w(share) + ' FROM STATION ' + station : station ? 'STATION ' + station : ''].filter(Boolean).join(' · ');
+  }
+  async function learnNames(rows, redraw) {
+    const want = [...new Set(rows.flatMap(darkOf).filter(d => !darkName(d)).map(d => d.id))].slice(0, 12);
+    if (!want.length || !S.objectSummaries) return;
+    try {
+      const cards = await S.objectSummaries(want);
+      let got = 0;
+      for (const c of (cards && cards.refs) || []) if (c && want.includes(c.id) && said(c.title) && !said(c.title).includes(c.id) && !/^player\b/i.test(said(c.title))) { NAMES.set(c.id, said(c.title)); got++; }
+      for (const id of want) if (!NAMES.has(id)) NAMES.set(id, '');   /* asked once */
+      if (got) redraw();
+    } catch (e) { /* the id stands in */ }
+  }
   /* The person a need names (its subject is a player), if any. */
   function personOf(r) {
+    /* One player with no power: the need is about that player. */
+    const dark = darkOf(r);
+    if (dark.length === 1) return { kind: 'player', id: dark[0].id, label: darkName(dark[0]) };
     if (r && r.subject && r.subject.kind === 'player' && /^1-\d{1,9}$/.test(String(r.subject.id || ''))) return r.subject;
     /* One player asking to join: named in the plan and in the title ("Mira · 1-55"). */
     const ids = r && r.kind === 'join' && r.plan && r.plan.args && Array.isArray(r.plan.args.player_ids) ? r.plan.args.player_ids : [];
@@ -116,6 +155,14 @@
     if (!text || !name || r.kind === 'power' || !(Shell && Shell.hideNames && Shell.hideNames())) return text;
     const as = Shell.named(name, who.id);
     return String(text).split(name).join(as).split(as + ' · ' + as).join(as);
+  }
+  /* An Order's one state word. Armada owns the rule (it exports it as Shell.orderState once its file has loaded);
+     the same rule stands here for a window that has not loaded Armada: a hold on it is HELD, its switch off is OFF. */
+  function orderWord(o) {
+    try { const f = Shell && Shell.orderState; if (typeof f === 'function') { const w = f(o); return K.up(Array.isArray(w) ? w[0] : w); } } catch (e) { /* the local rule */ }
+    if (o.state === 'blocked') return /\bwaiting for\b/i.test(o.blocked_detail || '') ? 'WAITING' : 'BLOCKED';
+    if (o.state === 'holding') return o.hold ? 'HELD' : 'OFF';
+    return 'RUNNING';
   }
   const rowsOf = d => (Array.isArray(d) ? d : (d && (d.rows || d.items)) || []).filter(r => r && typeof r === 'object');
   const stamp = ms => { const d = new Date(ms); return Number.isFinite(ms) && ms > 0 ? String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') : '—'; };
@@ -137,14 +184,16 @@
     let guildRaids = 0, unlisten = null, token = 0;
     const fail = e => { if (alive()) status.replaceChildren(K.failed(e)); };
 
-    function drawNeeds(data) {
+    function drawNeeds(data, again) {
       const rows = rowsOf(data), lines = Array.isArray(data && data.status) ? data.status : [];
+      if (!again) learnNames(rows, () => { if (alive()) drawNeeds(data, true); });
       const n = typeof (data && data.count) === 'number' ? data.count : rows.length;
       head.textContent = 'NEEDS YOU · ' + n;
       guildRaids = rows.filter(r => r.kind === 'rally').length;
       const out = rows.map(r => {
         const [icon, color, verb, act] = rowAct(r), who = personOf(r);
-        const row = item(icon, color, shown(r.title || r.kind || 'NEEDS YOU', r), shown(reasonOf(r), r), verb, act, fail, r.since_ms);
+        const dark = darkTitle(r);
+        const row = dark ? item(icon, color, dark, darkState(r), verb, act, fail, r.since_ms) : item(icon, color, shown(r.title || r.kind || 'NEEDS YOU', r), shown(reasonOf(r), r), verb, act, fail, r.since_ms);
         if (!who) return row;
         /* A need that names a person: the row is still the way in, and it ends with that person's doors. */
         const doors = K.add(K.el('span', 'sx-doors'), [K.personDoors(who.id, r.planet_id || (r.plan && r.plan.args && r.plan.args.planet_id), who.label)]);
@@ -184,12 +233,18 @@
         const d = await S.orders();
         if (!alive()) return;
         const orders = Array.isArray(d && d.orders) ? d.orders : [];
-        const count = s => orders.filter(o => o.state === s).length;
-        const c = d && d.counts && typeof d.counts.running === 'number' ? d.counts : { running: count('running'), holding: count('holding'), blocked: count('blocked') };
+        /* ONE word per Order, the same word Armada ▸ Orders shows on its row; every figure says what it counts. */
+        const t = { RUNNING: 0, WAITING: 0, HELD: 0, OFF: 0, BLOCKED: 0 };
+        for (const o of orders) if (o && o.id) { const w = orderWord(o); t[w] = (t[w] || 0) + 1; }
         live = orders.filter(o => o && o.id && o.state !== 'holding');
-        line.orders = K.kv('ORDERS', K.num(c.running) + (c.holding ? ' · ' + K.num(c.holding) + ' HELD' : '') + (c.blocked ? ' · ' + K.num(c.blocked) + ' BLOCKED' : ''), c.blocked ? 'warning' : null);
+        const words = orders.length ? [K.num(t.RUNNING + t.WAITING) + ' RUNNING', ...Object.keys(t).filter(k => k !== 'RUNNING' && k !== 'WAITING' && t[k]).map(k => K.num(t[k]) + ' ' + k)].join(' · ')
+          : (() => { const c = (d && d.counts) || {}; return typeof c.running === 'number' ? K.num(c.running) + ' RUNNING' + (c.holding ? ' · ' + K.num(c.holding) + ' NOT RUNNING' : '') + (c.blocked ? ' · ' + K.num(c.blocked) + ' BLOCKED' : '') : '—'; })();
+        line.orders = K.kv('ORDERS', words, t.BLOCKED ? 'warning' : null);
+        /* The label keeps its word; the tally beside it wraps. */
+        line.orders.lastChild.classList.add('sx-whole'); line.orders.firstChild.classList.remove('el'); line.orders.firstChild.style.flex = 'none'; line.orders.style.alignItems = 'flex-start';
       } catch (e) { if (!alive()) return; line.orders = null; live = []; }
-      hold.replaceChildren(...(live.length ? [K.L(K.num(live.length) + (live.length === 1 ? ' ORDER ACTING' : ' ORDERS ACTING'), 'hint'), K.sp(), K.btn('HOLD ALL ORDERS', 'destructive', holdAll)] : []));
+      /* The same words as the button on Armada ▸ Orders: what it does and how many it stops. */
+      hold.replaceChildren(...(live.length ? [K.sp(), K.btn('HOLD ALL · STOPS ' + K.num(live.length), 'destructive', holdAll)] : []));
       hold.hidden = !live.length;
       drawRunning();
     }
@@ -199,7 +254,7 @@
         if (!alive()) return;
         const tasks = Array.isArray(d && d.tasks) ? d.tasks : [];
         const c = d && d.counts && typeof d.counts.running === 'number' ? d.counts : { running: tasks.filter(t => t.status === 'running').length, waiting: tasks.filter(t => ['waiting', 'starting'].includes(t.status)).length };
-        line.proofs = K.kv('PROOFS', K.num(c.running) + ' · ' + K.num(c.waiting) + ' WAITING');
+        line.proofs = K.kv('PROOFS', K.num(c.running) + ' RUNNING · ' + K.num(c.waiting) + ' WAITING');
       } catch (e) { if (!alive()) return; line.proofs = null; }
       drawRunning();
     }
@@ -218,7 +273,7 @@
         const d = await S.recentActivity(12);
         if (!alive()) return;
         const lines = (Array.isArray(d && d.lines) ? d.lines : []).filter(l => l && said(l.words)).sort((a, b) => (Number(b.t_ms) || 0) - (Number(a.t_ms) || 0)).slice(0, 3);
-        recent.replaceChildren(K.tight(K.L('JUST NOW', 'hint'), K.sp(), events()), ...lines.map(l => K.T(sentence(l))));
+        recent.replaceChildren(K.tight(K.L('JUST NOW', 'hint'), K.sp(), events()), ...lines.map(l => K.places.say(K.T(''), sentence(l))));
       } catch (e) { if (!alive()) return; recent.replaceChildren(K.tight(K.sp(), events())); }
     }
 

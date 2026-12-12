@@ -84,6 +84,35 @@ fn row(label: &str, value: impl Into<String>) -> Value {
     json!({ "label": label, "value": value.into() })
 }
 
+/// A station's per-connection share from the perception snapshot; `None`
+/// while the snapshot has not read that station.
+fn station_share(station: &str) -> Option<f64> {
+    crate::mcp::perception::with_snapshot(|s| {
+        let i = crate::mcp::perception::GRID_ATTRS.iter().position(|k| *k == "connectionCapacity")?;
+        s.grid.get(station).map(|g| g[i] as f64)
+    })
+    .flatten()
+}
+
+/// Pure: a player card's Energy row, `draw/limit`, where the limit is the
+/// player's own capacity plus the station's share. A draw over that limit is
+/// the chain's offline condition and carries `state` ("short of power"); with
+/// the share unread the limit is not known, so it is not printed and nothing
+/// is called short.
+fn energy_row(load_mw: f64, own_mw: f64, share_mw: Option<f64>) -> Value {
+    match share_mw {
+        Some(share) => {
+            let limit = own_mw + share;
+            let mut r = row("Energy", format!("{}/{}", format_power(load_mw), format_power(limit)));
+            if load_mw > limit {
+                r["state"] = json!("short of power");
+            }
+            r
+        }
+        None => row("Energy", format!("{}/—", format_power(load_mw))),
+    }
+}
+
 /// A player's name from the galaxy directory, falling back to the id — never
 /// a bare address, which tells a reader nothing.
 fn player_label(player_id: &str) -> String {
@@ -181,7 +210,22 @@ fn player_card(id: &str, v: &Value) -> Value {
     let ident = super::directory::get(id);
     let tag = ident.as_ref().map(|i| i.tag.clone()).unwrap_or_default();
     let load = num(grid.get("load")) + num(grid.get("structsLoad"));
-    let capacity = num(grid.get("capacity")) + num(grid.get("connectionCapacity"));
+    // What the player can power is their own capacity PLUS their station's
+    // per-connection share (`player_cache.go`: online while load + structsLoad
+    // <= capacity + capacitySecondary). The share lives on the STATION's
+    // grid, not the player's, so a card built from the player alone printed a
+    // draw over its limit for players who were in fact online ("7.5KW/5.76KW").
+    let own = num(grid.get("capacity"));
+    let station = text(p.get("substationId"));
+    let share = if station.is_empty() {
+        Some(0.0)
+    } else if num(grid.get("connectionCapacity")) > 0.0 {
+        // An entity that already carries a share (some reads fold it in) keeps it;
+        // a 0 there is the player's own grid having none, not a station giving none.
+        Some(num(grid.get("connectionCapacity")))
+    } else {
+        station_share(&station)
+    };
     // The player card draws the game's battery from RAW charge — blocks
     // since the last charged action, the same figure the roster carries.
     let current_block = crate::game_state::GAME_STATE
@@ -220,7 +264,7 @@ fn player_card(id: &str, v: &Value) -> Value {
         // how rich they are, and whether they are holding their power.
         "rows": [
             row("Alpha", alpha.map(format_alpha).unwrap_or_else(|| "—".into())),
-            row("Energy", format!("{}/{}", format_power(load), format_power(capacity))),
+            energy_row(load, own, share),
         ],
         "actions": actions,
         "charge": if current_block > 0 { json!(charge) } else { Value::Null },
@@ -247,6 +291,8 @@ fn planet_card(id: &str, v: &Value) -> Value {
     let owner = text(p.get("owner"));
     let shield = num(attrs.get("planetaryShield"));
     let name = text(p.get("name"));
+    // The planet's own name, said apart from the title so a screen can tell a name from "Planet <id>".
+    let planet_name = crate::mcp::planet_names::name_in(p);
     let title = if name.is_empty() { format!("Planet {}", id) } else { name };
     let status = text(p.get("status"));
     json!({
@@ -267,6 +313,7 @@ fn planet_card(id: &str, v: &Value) -> Value {
         "structs_text": format!("{} / {}", filled, total),
         "raided": status == "raided" || status == "underRaid",
         "planet_id": id,
+        "planet_name": planet_name,
     })
 }
 
@@ -803,6 +850,24 @@ mod tests {
         }
         let v = json!({ "playerInventory": { "rocks": { "amount": "0" } } });
         assert_eq!(player_card("1-61", &v)["rows"][0]["value"], format_alpha(0.0));
+    }
+
+    #[test]
+    fn a_player_cards_energy_is_draw_over_own_capacity_plus_the_stations_share() {
+        // Review 2, L5: 7.5 kW drawn against 5.76 kW own capacity read as over the limit; with the
+        // station's 6.88 kW share the player is online, and the row says so by carrying no state.
+        let r = energy_row(7_500_000.0, 5_760_000.0, Some(6_877_090.0));
+        assert_eq!(r["value"], format!("{}/{}", format_power(7_500_000.0), format_power(12_637_090.0)));
+        assert!(r.get("state").is_none());
+        // Over own + share: the chain's offline condition.
+        let r = energy_row(7_500_000.0, 5_760_000.0, Some(1_000_000.0));
+        assert_eq!(r["state"], "short of power");
+        // On no station the limit is the player's own.
+        assert_eq!(energy_row(1.0, 0.0, Some(0.0))["state"], "short of power");
+        // A share nobody read: no limit is printed and nothing is called short.
+        let r = energy_row(7_500_000.0, 5_760_000.0, None);
+        assert_eq!(r["value"], format!("{}/—", format_power(7_500_000.0)));
+        assert!(r.get("state").is_none());
     }
 
     #[test]

@@ -36,10 +36,14 @@
   const fill = (n, ...kids) => { n.replaceChildren(); return K.add(n, kids); };
   const put = (n, ...kids) => K.add(n, kids);
   /* SUI gives a text field a 256px floor at a specificity the kit's reset cannot reach. */
-  const inp = (...a) => { const f = K.input(...a); f.style.minWidth = '0'; f.field.style.minWidth = '0'; f.field.style.width = '100%'; return f; };
+  /* A field that takes the width its row gives it. SUI pads a focused input by 24px on the left; sized by its
+     content box that padding ran the input out from under its own label, beneath SEND and the EVERYWHERE chip (L7). */
+  const inp = (...a) => { const f = K.input(...a); f.style.minWidth = '0'; f.style.overflow = 'hidden'; f.field.style.minWidth = '0'; f.field.style.width = '100%'; f.field.style.boxSizing = 'border-box'; return f; };
   const isLine = m => !!m && (m.local === 'note' || m.kind === 'event' || m.kind === 'guild_plan' || m.gone || (m.kind === 'notice' && m.body === 'message removed') || !!(m.work && m.work.kind !== 'offer'));
   const say = e => String((e && e.message) || e || 'Unavailable');
   const STALE_MS = 20000;
+  /* Sim's own rule (room-sim.js): a battle nobody answered in a week is stale; a live invite's lobby waits 15 minutes. */
+  const SIM_STALE_MS = 7 * 86400000, SIM_FRESH_MS = 900000;
   /* A table's rows, named for a screen reader (the kit makes them reachable and Enter opens them). */
   function label(table, names) { [...table.querySelectorAll('tbody tr')].forEach((tr, n) => { if (names[n]) tr.setAttribute('aria-label', K.up(names[n])); }); return table; }
   const enc = encodeURIComponent;
@@ -60,7 +64,17 @@
     const n = Number(m[1].replace(/,/g, '')) * ({ K: 1e3, M: 1e6, B: 1e9 }[m[2].toUpperCase()] || 1);
     return Number.isFinite(n) ? n : null;
   }
-  const reading = r => { const a = /^alpha$/i.test(r.label || '') ? alphaOf(r.value) : null; return K.kv(K.up(r.label), a == null ? K.up(r.value) : K.alpha(a)); };
+  /* One fact on a card. The label is never the part that gives way (L5: "ENERGY" was cut to "E…" so its value
+     could fit): where the two do not fit on a line the value drops under it. A row the backend marks with a
+     state (a draw over what the player can power) is drawn in that tone, with the state word beside it. */
+  const reading = r => {
+    const a = /^alpha$/i.test(r.label || '') ? alphaOf(r.value) : null, tone = r.state ? (r.tone === 'warning' ? 'warning' : 'destructive') : null;
+    const row = K.tight(K.L(K.up(r.label), 'hint'), K.sp(), a == null ? K.L(K.up(r.value), tone) : K.alpha(a));
+    row.firstChild.style.flex = 'none'; row.lastChild.style.marginLeft = 'auto'; row.style.flexWrap = 'wrap'; row.style.columnGap = 'var(--spacing-sm)'; row.dataset.fact = String(r.label || '').toLowerCase();
+    if (!r.state) return row;
+    row.dataset.state = String(r.state);
+    return [row, K.tight(K.sp(), K.B(K.up(r.state), tone))];
+  };
   const when = ts => (dayOf(ts) === 'TODAY' ? hhmm(ts) : dayOf(ts));
   /* Exact game ids in a sentence: never a prefix, never part of a longer id. */
   function idsIn(text) {
@@ -111,7 +125,10 @@
     return a;
   }
   /* What an object is called in a row: a player by name, anything else by its title. */
-  const refTitle = (card, id) => (!card ? id : card.kind === 'player' ? nameOf(card.title, card.id) : card.title || id);
+  /* A planet by its name (the card's own, else the one K.places knows); "Planet 2-8812" when it has none. */
+  const planetSaid = (id, given) => { const n = K.placeText(id, given); return n !== id ? n : ''; };
+  const objectName = id => (id[0] === '2' ? planetSaid(id) || 'Planet ' + id : 'Fleet ' + id);
+  const refTitle = (card, id) => (!card ? (K.places.is(id) && planetSaid(id)) || id : card.kind === 'player' ? nameOf(card.title, card.id) : (card.kind === 'planet' && planetSaid(card.id || id, card.planet_name)) || card.title || id);
   function recent(add) {
     let list = [];
     try { const v = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'); if (Array.isArray(v)) list = v.filter(x => typeof x === 'string' && ANY_ID.test(x)); } catch (e) { /* none kept */ }
@@ -174,8 +191,24 @@
       if (!hide.rooms.has(room.room_id)) hide.rooms.set(room.room_id, 'ROOM ' + (hide.rooms.size + 1));
       return hide.rooms.get(room.room_id);
     }
-    const n = K.up(room.name || room.canonical_alias || room.room_id);
+    const n = K.up(named(room) || room.canonical_alias || unnamed(room));
     return room.section === 'direct' || objectOf(room) || n.startsWith('#') ? n : '#' + n;
+  }
+  /* A room's own name. The chat layer answers "Untitled room" for one with no name, no address and nobody else
+     in it to be named after (matrix/client.rs): that is no name at all, and several of them read alike (W4). */
+  function named(room) {
+    const n = String((room && room.name) || '').trim(), m = /^planet (2-\d{1,9})$/i.exec(n);
+    /* A planet's room is named after the planet's id ("Planet 2-8812"): it is said by the planet's name where it has one. */
+    if (m && planetSaid(m[1])) return planetSaid(m[1]);
+    return n && !/^untitled room$/i.test(n) ? n : '';
+  }
+  /* What an unnamed room is called instead: the object it is about, who asked you in, or how many are in it. */
+  function unnamed(room) {
+    const obj = objectOf(room);
+    if (obj) return K.up(objectName(obj));
+    if (room.invited_by) return 'ROOM FROM ' + nameOf(room.invited_by);
+    const n = Number(room.members) || 0;
+    return n > 1 ? 'ROOM OF ' + K.num(n) : 'EMPTY ROOM';
   }
   const roomHash = (room, tail) => '#comms/' + enc(hub.key) + '/' + enc(room.room_id) + (tail ? '/' + tail : '');
   /* Who the chat account speaks as: the player id, and the name the chat service knows them by. */
@@ -295,9 +328,11 @@
     /* A card's own sub-line names its owner: with names hidden it says what the thing is instead. */
     const plain = hide.on && (card.kind === 'player' ? masked(card.id) : !!card.owner) ? K.up(card.kind) : card.subtitle;
     const sub = card.kind === 'planet' ? (bad ? 'RAIDED · SHIELD ' + K.num(card.shield) : plain)
-      : card.kind === 'fleet' ? (card.away ? 'AWAY' : 'ON STATION') + (card.location ? ' · ' + card.location : '')
+      : card.kind === 'fleet' ? (card.away ? 'AWAY' : 'ON STATION') + (card.location ? ' · ' + K.placeText(card.location) : '')
       : card.kind === 'struct' ? (card.destroyed ? 'DESTROYED' : plain) : plain;
     const names = css(flush(el1(K.up(refTitle(card, card.id))), el1(K.up(sub || idText(card.id) || card.kind), bad || card.destroyed ? 'destructive' : 'hint')), { flex: '1' });
+    /* A planet said by name keeps its id on the row's title. */
+    if (card.kind === 'planet' && planetSaid(card.id, card.planet_name)) names.title = K.placeText(card.id, card.planet_name, true);
     const icon = card.kind === 'player' ? pp(card.id, card.pfp_attrs, 22) : K.ibox(String(card.icon || 'icon-unknown').replace(/^icon-/, ''), bad ? 'accent-destructive' : null);
     const more = K.col(); more.hidden = true;
     const caret = iconBtn('menu', 'More for ' + card.id, () => {
@@ -520,9 +555,9 @@
       b.dataset.subject = id;
       const owner = card.owner && card.owner.id;
       put(b, css(K.tight(K.ibox(String(card.icon || 'icon-planet').replace(/^icon-/, ''), bad ? 'accent-destructive' : null),
-        css(flush(el1(K.up(card.title)), line(owner ? who(card.owner.name || owner, owner, 'hint') : el1(K.up(hide.on ? '' : card.subtitle || ''), 'hint'), K.sp(), bad ? K.B('RAIDED', 'destructive') : null)), { flex: '1' })), { minHeight: '22px' }));
+        css(flush((n => { if (card.kind === 'planet' && planetSaid(id, card.planet_name)) n.title = K.placeText(id, card.planet_name, true); return n; })(el1(K.up(refTitle(card, id)))), line(owner ? who(card.owner.name || owner, owner, 'hint') : el1(K.up(hide.on ? '' : card.subtitle || ''), 'hint'), K.sp(), bad ? K.B('RAIDED', 'destructive') : null)), { flex: '1' })), { minHeight: '22px' }));
       if (card.kind === 'planet' && Number.isFinite(Number(card.shield))) put(b, K.bar(Math.min(100, Number(card.shield)), 'struct-health-bar-health'), line(K.L('SHIELD ' + K.num(card.shield), 'hint'), K.L('ORE ' + K.up(card.ore_text || '—'), 'hint'), K.sp(), K.link('WATCH', () => Shell.map(card.id))));
-      if (card.kind === 'fleet') put(b, line(K.L(card.away ? 'AWAY' : 'ON STATION', 'hint'), K.L(K.up(card.location || ''), 'hint'), K.sp(), K.link('VIEW', () => Shell.map(card.id))));
+      if (card.kind === 'fleet') put(b, line(K.L(card.away ? 'AWAY' : 'ON STATION', 'hint'), K.L(K.up(K.placeText(card.location || '')), 'hint'), K.sp(), K.link('VIEW', () => Shell.map(card.id))));
       put(top, b);
     }
 
@@ -588,7 +623,13 @@
           open.remove();
         } catch (e) { if (!alive()) return; fill(acts, K.failed(e)); K.disable(open, false); }
       });
-      put(b, css(K.tight(K.ic('smart-weapon', 'sm', 'accent-secondary'), el1(K.up(f.name || 'BATTLE')), K.sp(), K.B(f.kind === 'invite' ? 'LIVE' : 'SIMULATION', 'warning')), { minHeight: '18px' }),
+      /* The badge is the battle's state as Sim lists it, not its kind (W3): a live invite is LIVE only while its
+         lobby can still be open, a challenge nobody answered in a week is STALE, and neither then leads with OPEN. */
+      const age = Date.now() - Number(m.ts), old = f.kind !== 'result' && Number.isFinite(age) && age > SIM_STALE_MS;
+      const badge = f.kind === 'result' ? K.B('RESULT') : old ? K.B('STALE') : f.kind === 'invite' ? (age <= SIM_FRESH_MS ? K.B('LIVE', 'warning') : K.B('INVITE')) : K.B('SIMULATION', 'warning');
+      b.dataset.sim = f.kind === 'result' ? 'result' : old ? 'stale' : f.kind === 'invite' ? (age <= SIM_FRESH_MS ? 'live' : 'invite') : 'challenge';
+      if (old) { open.textContent = 'SEE BATTLE'; open.classList.remove('sui-mod-primary'); open.classList.add('sui-mod-secondary'); }
+      put(b, css(K.tight(K.ic('smart-weapon', 'sm', 'accent-secondary'), el1(K.up(f.name || 'BATTLE')), K.sp(), old ? K.L(K.ago(Number(m.ts)) + ' OLD', 'hint') : null, badge), { minHeight: '18px' }),
         K.kv(f.kind === 'result' ? 'RESULT' : f.kind === 'invite' ? 'INVITE' : 'CHALLENGE', K.up(f.difficulty || '—')),
         Array.isArray(f.units) ? K.kv('UNITS', f.units.join(' V ')) : null,
         out ? K.kv(K.up(out.verdict || 'RESULT'), K.up((out.time || '—') + ' · LOST ' + K.num(out.lost)), out.winner === 'player' ? 'primary' : 'destructive') : null,
@@ -1105,12 +1146,12 @@
     if (!/^(2|9)-\d{1,9}$/.test(id || '')) throw Error('Only planets and fleets have a room.');
     const review = await S.commsObjectRoom(hub.key, id, net.user_id);
     if (!review || review.connected !== true) throw Error('Comms is not connected.');
-    let room = review.room_id ? (hub.rooms.find(r => r.room_id === review.room_id) || { room_id: review.room_id, name: (id[0] === '2' ? 'Planet ' : 'Fleet ') + id, canonical_alias: review.alias, joined: !!review.joined, section: 'local', unread: 0, pinned: [] }) : null;
+    let room = review.room_id ? (hub.rooms.find(r => r.room_id === review.room_id) || { room_id: review.room_id, name: objectName(id), canonical_alias: review.alias, joined: !!review.joined, section: 'local', unread: 0, pinned: [] }) : null;
     if (room && review.joined) room.joined = true;
-    return { room, objectId: id, name: (id[0] === '2' ? 'PLANET ' : 'FLEET ') + id, unavailable: !review.alias && !review.room_id, ensure: async () => {
+    return { room, objectId: id, name: K.up(objectName(id)), unavailable: !review.alias && !review.room_id, ensure: async () => {
       if (room && room.joined) return room;
       const r = await S.openObjectConversation({ network: net, id, room: review }, () => true);
-      room = hub.rooms.find(x => x.room_id === r.room_id) || Object.assign(room || { name: (id[0] === '2' ? 'Planet ' : 'Fleet ') + id, canonical_alias: review.alias, section: 'local', unread: 0, pinned: [] }, { room_id: r.room_id, joined: true });
+      room = hub.rooms.find(x => x.room_id === r.room_id) || Object.assign(room || { name: objectName(id), canonical_alias: review.alias, section: 'local', unread: 0, pinned: [] }, { room_id: r.room_id, joined: true });
       return room;
     } };
   }
@@ -1122,7 +1163,11 @@
     for (const r of rooms) { const n = roomName(r); groups.set(n, (groups.get(n) || []).concat(r)); }
     const made = r => { const d = new Date(Number(r.created_ts)); return Number(r.created_ts) > 0 ? MONTHS[d.getMonth()] + ' ' + d.getDate() : ''; };
     const tail = r => K.up(String(r.room_id || '').split(':')[0].replace(/[^A-Za-z0-9]/g, '').slice(-4));
-    const ways = [r => (r.section === 'direct' && r.player_id) || '', made, r => (made(r) ? made(r) + ' ' + hhmm(Number(r.created_ts)) : ''), tail];
+    /* Where a room lives (the guild's own chat service or another's), then how many are in it: what tells two
+       "#SN CORP" apart is which service each is on, before the day it was made (W4). */
+    const host = r => { const m = /:([^:]+)$/.exec(String(r.canonical_alias || r.room_id || '')); return m ? K.up(m[1].replace(/^matrix\./, '')) : ''; };
+    const size = r => (r.section !== 'direct' && Number(r.members) > 0 ? K.num(Number(r.members)) + (Number(r.members) === 1 ? ' MEMBER' : ' MEMBERS') : '');
+    const ways = [r => (r.section === 'direct' && r.player_id) || '', host, size, made, r => (made(r) ? made(r) + ' ' + hhmm(Number(r.created_ts)) : ''), tail];
     for (const g of groups.values()) {
       if (g.length < 2) continue;
       const way = ways.find(w => { const v = g.map(w); return v.every(Boolean) && new Set(v).size === v.length; }) || tail;
@@ -1230,7 +1275,7 @@
       put(wrap, skeleton(9));
       load().then(draw).catch(fail);
     }
-    if (targeted) tabs.push({ label: short(K.up(opts.label || (hide.on ? 'ROOM' : opts.objectId || opts.playerId || opts.about || 'ROOM'))), render: fit => shell(fit, async (wrap, alive) => {
+    if (targeted) tabs.push({ label: short(K.up(opts.label || (hide.on ? 'ROOM' : (opts.objectId && K.placeText(opts.objectId)) || opts.playerId || opts.about || 'ROOM'))), render: fit => shell(fit, async (wrap, alive) => {
       const found = opts.about ? await about(opts) : opts, target = await resolve(found);
       if (!alive()) return;
       const name = target.room ? roomName(target.room) : K.up(target.playerId ? nameOf(target.name, target.playerId) : target.name);
@@ -1643,7 +1688,8 @@
     const where = h => { const r = hub.rooms.find(x => x.room_id === h.room_id); return r ? roomName(r) : hide.on ? 'ROOM' : K.up(h.room_name || ''); };
     function paint(fail) {
       out.replaceChildren();
-      if (!query) return void put(out, K.empty('TYPE A WORD AND PRESS ENTER'));
+      /* Nothing searched yet: the field says what it is; no sentence tells the player how to use it (T9). */
+      if (!query) return;
       for (const h of hits) {
         const m = h.message, a = K.el('a', 'col'); a.href = '#comms/' + enc(guild) + '/' + enc(h.room_id) + '/event/' + enc(m.event_id);
         css(a, { paddingBottom: 'var(--spacing-sm)', borderBottom: '1px solid var(--border-subtle)' });

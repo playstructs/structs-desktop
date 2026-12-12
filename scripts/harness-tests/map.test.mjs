@@ -134,11 +134,7 @@ function apply(w, snap) {
   check('a folded row reports the same streamed health in text and its accessible name',
     foldCells[0].textContent.includes('HP 4 of 6') && foldCells[0].getAttribute('aria-label').includes('HP 4 of 6'));
   foldedHP(6);
-  const chips = Array.from(map.querySelectorAll('.rv-ord')).map((c) => c.textContent + '@' + c.title).sort();
-  check('ordinal chips are slot + 1 with the id on hover', chips.join(' ') === '1@5-40211 2@5-40212 3@5-40213', chips.join(' '));
-  check('…a Command Ship is never numbered', !slot('5-33138').querySelector('.rv-ord') && !slot('5-40210').querySelector('.rv-ord'));
-  check('one mark for the lever\'s shooter: its chip filled', map.querySelectorAll('.rv-ord.shoot').length === 1
-    && slot('5-40212').querySelector('.rv-ord.shoot'));
+  check('no number is drawn over a struct', map.querySelectorAll('.rv-ord').length === 0);
   const stops = map.querySelectorAll('[role=gridcell][tabindex="0"]');
   check('one tab stop on the grid', stops.length === 1, String(stops.length));
   const first = stops[0];
@@ -299,8 +295,8 @@ function apply(w, snap) {
   const opened = d.querySelector('#rv-map .rv-more');
   check('…the open cell reads ▴ and is expanded', text(opened) === '▴' && opened.getAttribute('aria-expanded') === 'true'
     && /^Hide 2: Starfighter 5, Starfighter 6$/.test(opened.getAttribute('aria-label')));
-  check('…each hidden slot keeps pips, sprite and chip', row && row.querySelectorAll('.rv-seg').length === 6 && row.querySelectorAll('img').length === 2
-    && Array.from(row.querySelectorAll('.rv-ord')).map((c) => c.textContent).join(',') === '5,6');
+  check('…each hidden slot keeps pips and sprite, with no number', row && row.querySelectorAll('.rv-seg').length === 6 && row.querySelectorAll('img').length === 2
+    && !row.querySelector('.rv-ord'));
   d.activeElement.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   check('Esc collapses it, focus back on +N', !d.querySelector('#rv-map .rv-more-row') && d.activeElement.classList.contains('rv-more'));
 }

@@ -12,10 +12,10 @@ const openIt = async w => { w.document.getElementById('sx-alerts').click(); awai
 let w = await start();
 check('the triangle counts the real rows', w.document.getElementById('sx-alerts').textContent.trim() === '3');
 let p = await openIt(w), t = txt(p);
-check('each need: a title, one line of detail, one act', /NEEDS YOU · 3/.test(t) && /RAID ON US · 2-223KESTREL AT 2-223 · SHIELD 40URGENTMAP2 MIN/.test(t) && /SUBSTATION · 4-7MIRA \+ 2 REPLICANTS HAVE NO POWER · STATION 4-7 · SHARE 1\.5KWFEED/.test(t) && /MIRA · 1-55ASKS TO JOIN ORBITAL HYDROREVIEW/.test(t), t);
+check('each need: a title, one line of detail, one act', /NEEDS YOU · 3/.test(t) && /RAID ON US · OYMOP MAJORKESTREL AT OYMOP MAJOR · SHIELD 40URGENTMAP2 MIN/.test(t) && /SUBSTATION · 4-7MIRA \+ 2 REPLICANTS HAVE NO POWER · STATION 4-7 · SHARE 1\.5KWFEED/.test(t) && /MIRA · 1-55ASKS TO JOIN ORBITAL HYDROREVIEW/.test(t), t);
 {
   const rows = [...p.querySelectorAll('a.sx-row')], raid = rows[0], dark = rows[1];
-  check('the row itself is the link: one control, named in full', rows.length === 4 && raid.getAttribute('role') === 'button' && !raid.querySelector('a') && /^Urgent, Raid on us · 2-223, Kestrel at 2-223 · shield 40, waiting 2 MIN, MAP$/.test(raid.getAttribute('aria-label')), raid.getAttribute('aria-label'));
+  check('the row itself is the link: one control, named in full', rows.length === 4 && raid.getAttribute('role') === 'button' && !raid.querySelector('a') && /^Urgent, Raid on us · Oymop Major, Kestrel at Oymop Major · shield 40, Oymop Major · 2-223, waiting 2 MIN, MAP$/.test(raid.getAttribute('aria-label')) && raid.title === 'Oymop Major · 2-223', raid.getAttribute('aria-label'));
   check('severity is marked: urgent rows are set off from the rest', raid.classList.contains('sx-bad') && /URGENT/.test(raid.textContent) && dark.classList.contains('sx-warn') && !/URGENT/.test(dark.textContent));
   check('a row with no start time shows no age', !/MIN|\d S\b/.test(dark.textContent), dark.textContent);
   const one = { key: 'dark:4-1', kind: 'dark', room: 'industry', subject: { kind: 'substation', id: '4-1' }, title: 'Substation · 4-1', reason: 'share 7.38KW · 1-4384 dark', plan: { label: 'Feed 4-1', act: 'feed', args: { substation_id: '4-1' }, key: 'open' } };
@@ -24,8 +24,8 @@ check('each need: a title, one line of detail, one act', /NEEDS YOU · 3/.test(t
   const d = floats(w1)[0];
   check('the panel is a named dialog and takes the focus', d.getAttribute('role') === 'dialog' && d.getAttribute('aria-label') === 'Needs you' && d.contains(w1.document.activeElement), String(w1.document.activeElement && w1.document.activeElement.tagName));
   check('…and it is announced', w1.document.getElementById('sx-live').getAttribute('aria-live') === 'polite' && /\S/.test(w1.document.getElementById('sx-live').textContent), w1.document.getElementById('sx-live').textContent);
-  const hold = [...p.querySelectorAll('a')].find(a => a.textContent.trim() === 'HOLD ALL ORDERS'), all = [...p.querySelectorAll('a')].find(a => a.textContent.trim() === 'ALL EVENTS');
-  check('HOLD ALL ORDERS stands apart from ALL EVENTS', !!hold && !!all && hold.parentElement !== all.parentElement && hold.parentElement.classList.contains('sx-set-apart') && hold.classList.contains('sui-screen-btn') && /3 ORDERS ACTING/.test(hold.parentElement.textContent), hold && hold.parentElement.textContent);
+  const hold = [...p.querySelectorAll('a')].find(a => a.textContent.trim() === 'HOLD ALL · STOPS 3'), all = [...p.querySelectorAll('a')].find(a => a.textContent.trim() === 'ALL EVENTS');
+  check('HOLD ALL ORDERS stands apart from ALL EVENTS', !!hold && !!all && hold.parentElement !== all.parentElement && hold.parentElement.classList.contains('sx-set-apart') && hold.classList.contains('sui-screen-btn') && !/ACTING/.test(hold.parentElement.textContent), hold && hold.parentElement.textContent);
 }
 {
   /* People rows + M-22: a need that names a person ends with that person's doors, and hides the name on request. */
@@ -36,7 +36,7 @@ check('each need: a title, one line of detail, one act', /NEEDS YOU · 3/.test(t
   check('M-22: with names hidden the need shows the id, not the name', /1-55ASKS TO JOIN ORBITAL HYDROREVIEW/.test(th) && !/MIRA · 1-55/.test(th) && ph.querySelector('.sx-doors a.door').getAttribute('aria-label') === 'Message 1-55', th);
 }
 check('a status line is listed under the needs, not counted', /POWER92% USED · 1\.5KW FREEPOWER/.test(t), t);
-check('running: orders, proofs, raids', /ORDERS2 · 2 HELD · 1 BLOCKED/.test(t) && /PROOFS6 · 545 WAITING/.test(t) && /RAIDS1 OUT · 1 ON US/.test(t), t);
+check('running: orders, proofs, raids', /ORDERS2 RUNNING · 1 HELD · 1 OFF · 1 BLOCKED/.test(t) && /PROOFS6 RUNNING · 545 WAITING/.test(t) && /RAIDS1 OUT · 1 ON US/.test(t), t);
 check('just now: the three newest lines, as sentences', /· Guild rally answered for Ashfall · 14 in/.test(p.textContent) && /· Raid raid proof at 64%/.test(p.textContent) && /· You raised the Harvest limit/.test(p.textContent) && !/mined 2-223/.test(p.textContent), p.textContent);
 check('it re-reads the needs on open', calls(w, 'mcp_needs_you').length >= 2);
 check('the feed is asked for the latest lines overall', calls(w, 'mcp_feed_lines').at(-1).args.limit === 12 && !calls(w, 'mcp_feed_lines').at(-1).args.subject);
@@ -57,7 +57,7 @@ check('ALL EVENTS goes to history', w.location.hash === '#lab/history');
 
 // hold all orders
 p = await openIt(w);
-await press(w, p, 'HOLD ALL ORDERS');
+await press(w, p, 'HOLD ALL · STOPS 3');
 let ticket = floats(w).at(-1);
 check('holding everything is a ticket that names the orders', /HOLD ALL ORDERS/.test(txt(ticket)) && /ORDERS3/.test(txt(ticket)) && /HARVEST/.test(txt(ticket)) && /BUILD/.test(txt(ticket)) && /RAID/.test(txt(ticket)) && !/SWEEP|PATROL/.test(txt(ticket)) && calls(w, 'mcp_orders_hold').length === 0, txt(ticket));
 await press(w, ticket, 'HOLD ALL'); await settle(w, 120);
@@ -65,19 +65,19 @@ check('each running order is held in turn', calls(w, 'mcp_orders_hold').map(c =>
 check('the ticket says what landed', /3 ORDERS HELD/.test(txt(floats(w).at(-1))), txt(floats(w).at(-1)));
 await press(w, floats(w).at(-1), 'DONE'); await settle(w, 80);
 t = txt(floats(w)[0]);
-check('running is read again after the hold; nothing is left to hold', /ORDERS0 · 5 HELD/.test(t) && !/HOLD ALL ORDERS/.test(t), t);
+check('running is read again after the hold; nothing is left to hold', /ORDERS0 RUNNING · 4 HELD · 1 OFF/.test(t) && !/HOLD ALL ·/.test(t), t);
 
 // a refusal part way
 w = await start({ mcp_orders_hold: a => { if (a.scope.ids[0] === 'build') throw new Error('signer paused'); return { held: a.scope.ids, newly: a.scope.ids }; } });
 p = await openIt(w);
-await press(w, p, 'HOLD ALL ORDERS');
+await press(w, p, 'HOLD ALL · STOPS 3');
 await press(w, floats(w).at(-1), 'HOLD ALL'); await settle(w, 120);
 check('a refusal is shown with what was already held', /1 HELD, THEN: SIGNER PAUSED/.test(txt(floats(w).at(-1))), txt(floats(w).at(-1)));
 
 // each running read is optional
 w = await start({ mcp_orders_status: () => { throw new Error('down'); }, mcp_raids: () => { throw new Error('raid activity unavailable'); }, mcp_feed_lines: () => { throw new Error('down'); } });
 p = await openIt(w); t = txt(p);
-check('a failed read hides its own line only', /PROOFS6 · 545 WAITING/.test(t) && !/ORDERS/.test(t) && !/RAIDS/.test(t) && !/JUST NOW/.test(t) && !/HOLD ALL ORDERS/.test(t) && /NEEDS YOU · 3/.test(t), t);
+check('a failed read hides its own line only', /PROOFS6 RUNNING · 545 WAITING/.test(t) && !/ORDERS/.test(t) && !/RAIDS/.test(t) && !/JUST NOW/.test(t) && !/HOLD ALL ·/.test(t) && /NEEDS YOU · 3/.test(t), t);
 
 // nothing, and a failure
 w = await start({ mcp_needs_you: { count: 0, rows: [], status: [], scope: 'armada', in_scope: [], scopes: {} } });
@@ -144,5 +144,43 @@ check('route followed', w.location.hash === '#armada/orders/raid');
   check('the same question repeated does not close or stack it', floats(w).length === 1);
   w.__EMIT__('mcp_ui_directive', { directive_id: 'd-2', mode: 'notify', component: { kind: 'toast', title: 'done' } }); await settle(w, 120);
   check('a notice is a feed line, not a panel', floats(w).length === 1);
+}
+
+// ── Review round 2 (2026-12-12): W1 / X-05, W2, M2, T4 ──
+{
+  /* The real answer: the snapshot knows no name for a player outside the roster, so the row carries the id alone
+     (plan.args.dark), its first sighting, and the station's share. The name comes from the cards the dossier uses. */
+  const NOW = Date.now();
+  const bolo = { key: 'dark:4-1', kind: 'dark', room: 'industry', subject: { kind: 'substation', id: '4-1', label: 'Substation · 4-1' }, title: 'Substation · 4-1', reason: '1-4384 has no power · station 4-1 · share 7.38KW', since_ms: NOW - 9 * 60000,
+    plan: { label: 'Feed 4-1', act: 'feed', args: { substation_id: '4-1', need_share_mw: 7900000, add_mw: 2640040000, share_mw: 7380000, dark: [{ id: '1-4384', ours: false }] }, key: 'open' } };
+  const cardOf = a => ({ refs: (a.ids || []).filter(id => id === '1-4384').map(id => ({ id, kind: 'player', title: 'BOLO', subtitle: '[OH] PID #1-4384' })) });
+  const economy = { key: 'economy:harvest', room: 'industry', subject: { kind: 'player', id: '1-194' }, title: 'Harvest off', words: '66,152 ore unrefined · 2,472 players · Replicate off', door: { label: 'Harvest', kind: 'section', id: 'armada/orders/harvest' } };
+  let w2 = await start({ mcp_needs_you: { count: 1, rows: [bolo], status: [economy] }, matrix_refs: cardOf });
+  let p2 = await openIt(w2); await settle(w2, 80);
+  let t2 = txt(p2), row = p2.querySelector('a.sx-row');
+  check('W1: a player with no power is named, the id beside the name', /BOLO 1-4384/.test(t2) && !/SUBSTATION · 4-1/.test(t2), t2);
+  check('W1: what is wrong is state, and SHARE says whose: the station\'s, with what is needed', /NO POWER · NEEDS 7\.9KW · SHARE 7\.4KW FROM STATION 4-1/.test(t2), t2);
+  check('W1: the row shows how long it has waited', /9 MIN/.test(row.textContent) && /waiting 9 MIN/.test(row.getAttribute('aria-label')), row.getAttribute('aria-label'));
+  check('W1: the row ends with that player\'s doors', p2.querySelector('.sx-doors a.door').getAttribute('aria-label') === 'Message BOLO');
+  check('W1: someone else\'s player is OPENed, not FED from here', row.dataset.verb === 'OPEN');
+  await press(w2, p2, 'OPEN');
+  check('W1: the row lands where that player is: the guild\'s members, on that player', w2.location.hash === '#guild/members/player/1-4384', w2.location.hash);
+  const N = w2.ConsoleMenu.needRoute;
+  const withDark = dark => ({ kind: 'dark', room: 'industry', plan: { act: 'feed', args: { substation_id: '4-1', dark } } });
+  check('W1: your own replicant opens on the roster; several players on the station\'s members; a sized Feed on the station', N(withDark([{ id: '1-271', ours: true }])) === 'armada/roster/1-271'
+    && N(withDark([{ id: '1-4384', ours: false }, { id: '1-9', ours: false }])) === 'guild/members/station/4-1' && N(withDark([{ id: '1-271', ours: true }, { id: '1-272', ours: true }])) === 'energy/grid/4-1'
+    && N({ kind: 'dark', plan: { args: { substation_id: '4-1', dark: [{ id: '1-271', ours: true }], sources: [{ from: '1-194', kw: 2 }] } } }) === 'energy/grid/4-1' && N({ kind: 'dark', plan: { args: { substation_id: '4-7' } } }) === 'energy/grid/4-7');
+  w2 = await start({ mcp_needs_you: { count: 1, rows: [bolo], status: [economy] }, matrix_refs: () => { throw new Error('down'); } });
+  p2 = await openIt(w2); await settle(w2, 80);
+  check('W1: with no name to be had the id is said to be a player', /PLAYER 1-4384NO POWER/.test(txt(p2)), txt(p2));
+  check('M2: ore held while Harvest is off is raised under the needs, with its stake', /HARVEST OFF66,152 ORE UNREFINED · 2,472 PLAYERS · REPLICATE OFFHARVEST/.test(txt(p2)), txt(p2));
+  await press(w2, p2, 'HARVEST');
+  check('M2: …and leads to the Harvest order', w2.location.hash === '#armada/orders/harvest', w2.location.hash);
+  /* W2: the word for an Order's state is Armada's when Armada has exported one. */
+  const w3 = await start();
+  w3.Shell.orderState = o => [o.state === 'holding' ? 'PARKED' : o.state === 'blocked' ? 'BLOCKED' : 'RUNNING', 'default'];
+  const p3 = await openIt(w3); await settle(w3, 60);
+  check('W2: the panel uses the state word Armada exports (Shell.orderState) when there is one', /ORDERS2 RUNNING · 1 BLOCKED · 2 PARKED/.test(txt(p3)), txt(p3));
+  check('T4: no figure stands without what it counts', !/ORDERS\d+ · /.test(txt(p3)) && !/PROOFS\d+ · /.test(txt(p3)));
 }
 done();

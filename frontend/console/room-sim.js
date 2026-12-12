@@ -17,6 +17,8 @@
  *   #sim/record                           what you won and lost, battle by battle
  *   #sim/challenges/battle/<guild>/<room>/<event>   one battle: runs, talk, play
  *   #sim/challenges/new[/<name or id>]    pick a player to challenge
+ *   #sim/raid/<planet>[/<raider>]         test a raid on that planet: the simulator's own raid mode
+ *                                         (frontend/simulator-raid.js: `structs.sim.raid` = {planet, raider?, at_ms})
  */
 (function () {
   'use strict';
@@ -153,6 +155,11 @@
     for (const x of data.results) take(x.sim.battle, { name: said(x.sim.name) || 'BATTLE', against: said(x.sim.difficulty) ? 'THE COMPUTER' : '', pid: null, verdict: verdictOf(x.sim.outcome), outcome: x.sim.outcome, ts: Number(x.ts) || 0, hash: null, rules: rules(x.sim), fleet: fleet(x.sim) });
     return [...best.values()].sort((a, b) => b.ts - a.ts);
   }
+  /* Whether a listed battle carries a result of this player's: a run of theirs, or a live battle they sat in that named a winner. */
+  function resulted(r) {
+    const v = r.view, live = v && v.live;
+    return !!mineOn(v) || !!(live && live.state === 'ended' && said(live.winner) && ((v.author && v.author.self) || live.guest === v.me));
+  }
   function record(data) {
     const all = played(data), n = w => all.filter(x => x.verdict === w).length;
     return { won: n('won'), lost: n('lost'), draw: n('draw'), played: all.length, rows: all };
@@ -208,6 +215,11 @@
       const all = data.rows.map(r => { const [g, cell] = stateOf(r, act); return { r, g, cell }; });
       const shown = all.filter(x => x.g === group), n = g => all.filter(x => x.g === g).length;
       tabs(n('open'), n('stale'), n('done'));
+      /* FINISHED is every challenge that is over; RECORD is only the battles you have a result in. The two are
+         different lists (D13: 7 finished, 4 on record), so the finished list says how many of its rows are yours. */
+      const done = all.filter(x => x.g === 'done'), yours = done.filter(x => resulted(x.r)).length;
+      const split = group === 'done' && done.length ? K.row(K.L('YOUR RESULT ' + yours, 'hint'), K.L('NO RESULT OF YOURS ' + (done.length - yours), 'hint'), K.sp(), K.link('RECORD', '#sim/record')) : null;
+      if (split) split.dataset.split = yours + '/' + done.length;
       /* Who it is with: the sender, or for one you sent, who it went to. Either opens their dossier. */
       const from = r => (r.message.self ? K.row(K.L('YOU →', 'hint'), person(said(r.room.name) || 'A CONVERSATION', /^1-\d{1,9}$/.test(r.room.player_id || '') ? r.room.player_id : null)) : person(said(r.message.sender_name) || said(r.message.sender) || '—', playerOf(r.message, r.view)));
       const table = shown.length
@@ -218,7 +230,7 @@
         : K.empty(group === 'done' ? 'NO FINISHED BATTLES' : group === 'stale' ? 'NOTHING STALE' : 'NO OPEN CHALLENGES');
       if (shown.length) [...table.querySelectorAll('tbody tr')].forEach((tr, i) => tr.setAttribute('aria-label', K.up((said(shown[i].r.sim.name) || 'Battle') + ', ' + (shown[i].r.message.self ? 'sent to ' + (said(shown[i].r.room.name) || 'a conversation') : 'from ' + (said(shown[i].r.message.sender_name) || 'a player')))));
       /* A reading that missed conversations says so; a whole one says nothing about itself. */
-      return [data.unread ? K.alert(K.num(data.unread) + (data.unread === 1 ? ' CONVERSATION' : ' CONVERSATIONS') + ' NOT READ', 'warning') : null, table];
+      return [data.unread ? K.alert(K.num(data.unread) + (data.unread === 1 ? ' CONVERSATION' : ' CONVERSATIONS') + ' NOT READ', 'warning') : null, split, table];
     }, 'READING CHALLENGES');
   }
 
@@ -230,11 +242,12 @@
       const rec = record(data);
       if (!rec.played) return [K.empty('NO BATTLES PLAYED'), K.row(K.link('CHALLENGES', '#sim/challenges'))];
       const tone = { won: 'primary', lost: 'destructive', draw: null }, word = { won: 'WON', lost: 'LOST', draw: 'DRAW' };
-      const table = K.table([['BATTLE', 22], ['AGAINST', 22], ['FLEETS', 10], ['RESULT', 12], ['TIME', 10], ['LOST', 12], ['WHEN', 12]], rec.rows.map(x => {
+      /* LOST is the result; the ships that went down are SHIPS LOST. */
+      const table = K.table([['BATTLE', 22], ['AGAINST', 22], ['FLEETS', 10], ['RESULT', 12], ['TIME', 10], ['SHIPS LOST', 12], ['WHEN', 12]], rec.rows.map(x => {
         const o = x.outcome || {};
         return [el(x.name), x.against ? person(x.against, /^1-\d{1,9}$/.test(x.pid || '') ? x.pid : null) : '—', x.fleet, K.L(word[x.verdict], tone[x.verdict]), said(o.time) || '—', o.lost == null ? '—' : o.lost + (o.fielded == null ? '' : ' OF ' + o.fielded), x.ts ? K.ago(x.ts) : '—'];
       }), { onRow: i => { if (rec.rows[i].hash) Shell.go(rec.rows[i].hash); }, doors: (r, i) => (/^1-\d{1,9}$/.test(rec.rows[i].pid || '') ? K.personDoors(rec.rows[i].pid, null, rec.rows[i].against) : null) });
-      return [K.grid(4, K.stat('WON', K.num(rec.won), null, 'primary'), K.stat('LOST', K.num(rec.lost)), K.stat('DRAWN', K.num(rec.draw)), K.stat('BATTLES', K.num(rec.played))), table,
+      return [K.grid(4, K.stat('WON', K.num(rec.won), null, 'primary'), K.stat('LOST', K.num(rec.lost)), K.stat('DRAWN', K.num(rec.draw)), K.stat('BATTLES', K.num(rec.played), 'WITH YOUR RESULT')), table,
         data.unread ? K.alert(K.num(data.unread) + (data.unread === 1 ? ' CONVERSATION' : ' CONVERSATIONS') + ' NOT READ', 'warning') : null];
     }, 'READING YOUR RECORD');
   }
@@ -270,7 +283,7 @@
         return b;
       });
       const runs = ladder.length
-        ? K.table([['#', 8], ['PLAYER', 34], ['RESULT', 22], ['TIME', 16], ['LOST', 20]], ladder.map(r => {
+        ? K.table([['#', 8], ['PLAYER', 34], ['RESULT', 22], ['TIME', 16], ['SHIPS LOST', 20]], ladder.map(r => {
           const o = r.outcome || {}, w = verdictOf(o);
           return [String(r.rank == null ? '—' : r.rank), r.sender === view.me ? el(said(r.name) || 'YOU', 'primary') : person(said(r.name) || said(r.sender) || '—', pid(r)),
             K.L(K.up(said(o.verdict) || '—'), w === 'won' ? 'primary' : w === 'lost' ? 'destructive' : null), said(o.time) || '—',
@@ -317,20 +330,52 @@
       catch (e) { if (ctx.alive()) status.replaceChildren(K.failed(e)); }
       K.disable(link, false);
     }
+    /* Guild ids to names, from the directory the guild cards read (T3): the id stays on the title. */
+    const guilds = new Map();
+    quiet(() => S.guildBanks()).then(b => { for (const x of (b && b.banks) || []) if (x && said(x.guild_id) && said(x.name)) guilds.set(x.guild_id, x.name); if (ctx.alive() && shownRows) paintRows(shownRows); });
+    const guild = id => { if (!said(id)) return '—'; const n = el(guilds.get(id) || id); n.title = guilds.has(id) ? guilds.get(id) + ' ' + id : id; return n; };
+    let shownRows = null;
+    function paintRows(rows) {
+      shownRows = rows;
+      list.replaceChildren(K.table([['PLAYER', 40], ['ID', 20], ['GUILD', 18], ['', 22]], rows.map(p => {
+        const go = K.link('CHALLENGE', () => challenge(p.player_id, go), 'primary');
+        return [el(said(p.username) || p.player_id), K.link(p.player_id, () => Shell.dossier(p.player_id)), guild(p.guild_id), go];
+      }), { onRow: i => Shell.dossier(rows[i].player_id), doors: (r, i) => K.personDoors(rows[i].player_id, rows[i].planet_id, said(rows[i].username)) }));
+    }
+    /* With nothing typed: the players your last battles were with, newest first, one click each (W12). */
+    async function recents() {
+      const mine = seq;
+      shownRows = null;
+      list.replaceChildren(K.loading('READING YOUR BATTLES'));
+      const data = await quiet(() => scan(S));
+      if (mine !== seq || !ctx.alive()) return;
+      const seen = new Map();
+      for (const r of (data && data.rows) || []) {
+        /* In a direct conversation the other party is the room's own player, whoever sent the message. */
+        const self = !!r.message.self, id = self ? r.room.player_id : playerOf(r.message, r.view) || r.room.player_id;
+        if (!/^1-\d{1,9}$/.test(id || '') || seen.has(id)) continue;
+        seen.set(id, { id, name: self ? said(r.room.name) : said(r.message.sender_name) || said(r.view && r.view.author && r.view.author.name), ts: Number(r.message.ts) || 0, battle: said(r.sim.name) || 'BATTLE' });
+      }
+      const rows = [...seen.values()].slice(0, 8);
+      if (!rows.length) { list.replaceChildren(K.empty('NO RECENT OPPONENTS')); return; }
+      const table = K.table([['RECENT OPPONENT', 34], ['ID', 16], ['LAST BATTLE', 22], ['AGE', 10], ['', 18]], rows.map(p => {
+        const go = K.link('CHALLENGE', () => challenge(p.id, go), 'primary');
+        return [person(p.name || p.id, p.id), p.id, el(p.battle), p.ts ? K.ago(p.ts) : '—', go];
+      }), { onRow: i => Shell.dossier(rows[i].id), doors: (r, i) => K.personDoors(rows[i].id, null, rows[i].name) });
+      table.dataset.recents = String(rows.length);
+      list.replaceChildren(table);
+    }
     async function search(q) {
       const mine = ++seq;
       q = q.trim();
-      if (q.length < 2) { list.replaceChildren(K.empty('NAME OR PLAYER ID')); return; }
+      if (q.length < 2) { recents(); return; }
       list.replaceChildren(K.loading('SEARCHING'));
       try {
         const answer = await S.playerSearch(q);
         if (mine !== seq || !ctx.alive()) return;
         const rows = (Array.isArray(answer && answer.results) ? answer.results : []).filter(p => p && /^1-\d{1,9}$/.test(p.player_id || '')).slice(0, 12);
         if (!rows.length) { list.replaceChildren(K.empty('NO PLAYER FOUND')); return; }
-        list.replaceChildren(K.table([['PLAYER', 40], ['ID', 20], ['GUILD', 18], ['', 22]], rows.map(p => {
-          const go = K.link('CHALLENGE', () => challenge(p.player_id, go), 'primary');
-          return [el(said(p.username) || p.player_id), K.link(p.player_id, () => Shell.dossier(p.player_id)), said(p.guild_id) || '—', go];
-        }), { onRow: i => Shell.dossier(rows[i].player_id), doors: (r, i) => K.personDoors(rows[i].player_id, rows[i].planet_id, said(rows[i].username)) }));
+        paintRows(rows);
       } catch (e) {
         if (mine !== seq || !ctx.alive()) return;
         list.replaceChildren(K.failed(e, () => search(q)));
@@ -342,6 +387,45 @@
     field.field.focus();
   }
 
+  /* Test a raid in the simulator (W12): the raid's planet, and its raider when the link names one, are handed
+     to the simulator's raid mode exactly as Armada's own "simulate" does (services.analyzeRaid writes the same
+     `structs.sim.raid` note and opens the window; simulator-raid.js reads it). */
+  const PLANET = /^2-\d{1,9}$/, PLAYER = /^1-\d{1,9}$/;
+  let handed = '';
+  async function handRaid(S, planet, raider) {
+    const key = 'structs.sim.raid', note = JSON.stringify(Object.assign({ planet }, raider ? { raider } : {}, { at_ms: Date.now() }));
+    localStorage.setItem(key, note);
+    try { await S.openSimulator(); } catch (e) { if (localStorage.getItem(key) === note) localStorage.removeItem(key); throw e; }
+  }
+  function raidTest(ctx) {
+    const { host, S } = ctx, planet = ctx.rest[1], raider = PLAYER.test(ctx.rest[2] || '') ? ctx.rest[2] : null;
+    const top = K.row(K.back('CHALLENGES', '#sim/challenges'), K.L('TEST A RAID'), K.sp(), K.B('SIMULATION', 'warning'));
+    if (!PLANET.test(planet || '')) { host.append(top, K.empty('NO SUCH PLANET')); return; }
+    const status = K.col();
+    const open = async () => {
+      K.disable(go, true); status.replaceChildren(K.loading('OPENING THE SIMULATOR'));
+      try { await handRaid(S, planet, raider); if (ctx.alive()) status.replaceChildren(K.alert('SIMULATOR OPENED ON ' + K.up(K.placeText(planet)), 'default', 'success')); }
+      catch (e) { if (ctx.alive()) status.replaceChildren(K.failed(e)); }
+      K.disable(go, false);
+    };
+    const go = K.btn('OPEN IN THE SIMULATOR', 'primary', open);
+    host.append(top, K.grid('minmax(0, 1fr) 210px', K.sec('RAID',
+      K.kv('PLANET', K.place(planet, null, { link: () => Shell.dossier(planet), says: 'Dossier of ', room: true })), K.kv('RAIDER', raider ? K.link(raider, () => Shell.dossier(raider)) : 'YOUR PICK'), K.kv('PLAYED IN', 'THE SIMULATOR', 'primary'), status, K.row(K.sp(), go)),
+      K.sec('DO', K.link('WATCH ON THE MAP', () => Shell.map(planet)), K.link('AFTER ACTION', '#lab/history/raid/' + planet))));
+    /* Arriving from a raid opens the simulator on it once; coming back to this screen does not open it again. */
+    const mark = planet + ' ' + (raider || '');
+    if (handed !== mark) { handed = mark; open(); }
+  }
+  /* The screen this one was reached from: this listener is added as the file loads, so it runs before Shell's
+     own (added when the Console boots) draws the new screen. A raid's after-action page links here as plain
+     "#sim": the raid it was showing is carried over from that. */
+  let cameFrom = '';
+  window.addEventListener('hashchange', e => { try { cameFrom = new URL(e.oldURL).hash; } catch (x) { cameFrom = ''; } });
+  function raidBehind() {
+    const m = /^#\/?lab\/history\/raid\/(2-\d{1,9})(?:\/|$)/.exec(cameFrom || '');
+    return m ? m[1] : null;
+  }
+
   Shell.register('sim', {
     about: 'challenges, your record',
     subs: [['challenges', 'CHALLENGES'], ['record', 'RECORD']],
@@ -349,6 +433,9 @@
       if (ctx.sub === 'record') return recordView(ctx);
       if (ctx.rest[0] === 'battle') return battle(ctx);
       if (ctx.rest[0] === 'new') return pick(ctx);
+      if (ctx.rest[0] === 'raid') return raidTest(ctx);
+      /* "TEST IN SIM" on a raid's after-action page: carry that raid over. */
+      if (!ctx.rest.length && location.hash.replace(/^#\/?/, '') === 'sim') { const p = raidBehind(); if (p) { cameFrom = ''; Shell.go('#sim/raid/' + p); return; } }
       return challenges(ctx);
     },
   });

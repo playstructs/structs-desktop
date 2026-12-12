@@ -19,6 +19,8 @@
   const soft = p => Promise.resolve(p).catch(e => ({ unread: e }));
   const say = e => String((e && e.message) || e || 'Unavailable');
   const flush = sec => { sec.classList.add('sx-flush'); return sec; };
+  /* A row of tiles inside a box takes the box's whole width. */
+  const wide = g => { g.style.alignSelf = 'stretch'; return g; };
 
   /* ── Amounts ──────────────────────────────────────────────────────────── */
   /* Base units as a figure, every digit kept: units('535160', 6) → '0.53516'. */
@@ -42,9 +44,20 @@
   const expOf = a => (a.denom === 'ualpha' ? 6 : Number.isInteger(a.exponent) ? a.exponent : /^u/.test(a.denom || '') ? 6 : 0);
   const tokenOf = denom => { const g = /^uguild\.(0-\d{1,9})$/.exec(denom || ''); return g ? 'TOKEN ' + g[1] : K.up(denom || '—'); };
   const nameOf = a => (a.denom === 'ualpha' ? 'ALPHA' : K.up(a.display_name || a.guild_tag || tokenOf(a.denom)));
+  /* Alpha (in Alpha), exact, through K.alpha. */
+  const alpha = (v, tone) => K.alpha(v, tone, { exact: true });
+  /* The same figure for a stat's display face: no label face of its own. */
+  const face = node => { node.className = node.classList.contains('sx-alpha') ? 'sx-alpha' : ''; return node; };
+  /* Alpha on a tile's display face: every digit while it fits the face (12 characters), else the short figure with
+     the exact one on its title. The rows under a tile always carry the exact amounts. */
+  function tile(v) {
+    const exact = alpha(v), fits = exact.firstChild.textContent.length <= 12, node = face(fits ? exact : K.alpha(v));
+    if (!fits) node.title = exact.firstChild.textContent + ' Alpha';
+    return node;
+  }
   /* An amount with its unit beside it: Alpha through K.alpha, a token with its name. */
   function amount(base, a, tone) {
-    if (a.denom === 'ualpha') return known(base) ? K.alpha(Number(base) / 1e6, tone, { exact: true }) : K.L('—');
+    if (a.denom === 'ualpha') return known(base) ? alpha(Number(base) / 1e6, tone) : K.L('—');
     const u = units(base, expOf(a));
     return K.L(u === '—' ? u : u + ' ' + nameOf(a), tone);
   }
@@ -53,7 +66,7 @@
     if (denom === 'ualpha' || !known(base) || !banks || banks.unread) return '—';
     const bank = (banks.banks || []).find(b => b.denom === denom);
     if (!bank || !known(bank.ratio)) return '—';
-    return K.alpha(Math.round(Number(base) * Number(bank.ratio)) / 1e6, 'hint', { exact: true });
+    return alpha(Math.round(Number(base) * Number(bank.ratio)) / 1e6, 'hint');
   }
 
   /* ── Pieces ───────────────────────────────────────────────────────────── */
@@ -91,12 +104,33 @@
   function holdings(ctx) {
     ctx.load(async () => {
       const acct = await S.accountContext(), me = acct.player_id;
-      const [inv, stores, banks, roster, subs, offers, allocs, ags, structs] = await Promise.all([S.transferInventory(me), soft(S.transferStores()), soft(S.guildBanks()), soft(S.rosterNow()),
-        soft(S.energySubstations()), soft(S.energyProviders()), soft(S.allocations()), soft(S.energyAgreements(me)), soft(S.armadaStructCount())]);
-      return { acct, me, inv, stores, banks, roster, subs, offers, allocs, ags, structs };
+      const [inv, stores, banks, roster, subs, offers, allocs, ags, structs, inf] = await Promise.all([S.transferInventory(me), soft(S.transferStores()), soft(S.guildBanks()), soft(S.rosterNow()),
+        soft(S.energySubstations()), soft(S.energyProviders()), soft(S.allocations()), soft(S.energyAgreements(me)), soft(S.armadaStructCount()), soft(S.infusions())]);
+      return { acct, me, inv, stores, banks, roster, subs, offers, allocs, ags, structs, inf };
     }, d => drawHoldings(ctx, d), 'READING HOLDINGS');
   }
-  function drawHoldings(ctx, { acct, me, inv, stores, banks, roster, subs, offers, allocs, ags, structs }) {
+  /* Alpha that is infused, and Alpha on its way back: held, but not in any vault. One row per infusion of the
+     player's own; the replicants' are one row. A generator's Alpha does not come back; a reactor's can be taken back. */
+  function infusedSec(me, inv, inf) {
+    if (!inf) return null;
+    if (inf.unread) return K.sec('INFUSED', K.failed(say(inf.unread)));
+    const all = Array.isArray(inf.infusions) ? inf.infusions.filter(h => Number(h.fuel_ualpha) > 0) : [], pending = Array.isArray(inf.pending) ? inf.pending : [];
+    if (!all.length && !pending.length) return null;
+    const own = all.filter(h => h.player_id === me).sort((a, b) => Number(b.fuel_ualpha) - Number(a.fuel_ualpha)), others = all.filter(h => h.player_id !== me);
+    const state = h => (h.destroyed ? K.B('DESTROYED', 'destructive') : h.dead || h.ratio === 0 ? K.B('DEAD', 'destructive') : h.validator_jailed ? K.B('JAILED', 'warning') : K.B('ACTIVE'));
+    const rows = own.map(h => [act(K.up((h.destination_type === 'reactor' ? 'REACTOR ' : '') + (h.destination_label || h.destination_id)), () => Shell.dossier(h.destination_id)), alpha(Number(h.fuel_ualpha) / 1e6), K.LN(K.watts(h.capacity_mw)), state(h),
+      h.reversible ? K.link('TAKE BACK', '#energy/power/defuse/' + h.destination_id + '/' + h.player_id) : K.L('STAYS', 'hint')]);
+    if (others.length) rows.push([K.L('REPLICANTS · ' + K.num(new Set(others.map(h => h.player_id)).size)), alpha(sum(others, 'fuel_ualpha') / 1e6), K.LN(K.watts(sum(others, 'capacity_mw'))), K.L(K.num(others.length) + (others.length === 1 ? ' INFUSION' : ' INFUSIONS'), 'hint'), '—']);
+    const infused = sum(all, 'fuel_ualpha'), back = sum(pending, 'amount_ualpha'), soonest = pending.reduce((m, p) => (known(p.eta_secs) && (m == null || p.eta_secs < m) ? Number(p.eta_secs) : m), null);
+    const liquid = (inv.assets || []).find(a => a.denom === 'ualpha' && !a.retained), ownInfused = sum(own, 'fuel_ualpha');
+    const sec = flush(K.sec('INFUSED · ' + all.length,
+      wide(K.grid(3, K.stat('INFUSED', tile(infused / 1e6), null, 'primary'), K.stat('COMING BACK', tile(back / 1e6), pending.length ? pending.length + (soonest != null ? ' · FIRST IN ' + K.span(soonest) : '') : null),
+        K.stat('HELD AND INFUSED', liquid ? tile((Number(liquid.amount) + ownInfused) / 1e6) : '—', 'YOURS'))),
+      rows.length ? K.table([['INTO', 34], ['ALPHA', 22], ['POWER', 14], ['STATE', 14], ['COMES BACK', 16]], rows) : null,
+      K.tight(K.sp(), K.link('INFUSE', '#energy/power/infuse'))));
+    return sec;
+  }
+  function drawHoldings(ctx, { acct, me, inv, stores, banks, roster, subs, offers, allocs, ags, structs, inf }) {
     const assets = Array.isArray(inv.assets) ? inv.assets : [], status = K.col();
     function collect() {
       status.replaceChildren(K.loading('CHECKING'));
@@ -120,11 +154,11 @@
     if (reps) {
       const top = reps.filter(r => Number(r.alpha_ualpha) > 0).sort((a, b) => b.alpha_ualpha - a.alpha_ualpha).slice(0, 8);
       out.push(flush(K.sec('REPLICANTS · ' + K.num(reps.length),
-        K.grid(3, K.kv('ALPHA', K.alpha(sum(reps, 'alpha_ualpha') / 1e6, 'primary', { exact: true })), K.kv('ORE', K.link(sum(reps, 'ore').toLocaleString('en-US'), '#assets/ore')), K.kv('HOLD ALPHA', K.num(reps.filter(r => Number(r.alpha_ualpha) > 0).length))),
-        top.length ? K.table([['MOST ALPHA', 40], ['ALPHA', 26], ['ORE', 14], ['', 20]], top.map(r => [who(r.player_id, r.name), K.alpha(r.alpha_ualpha / 1e6, null, { exact: true }), Number(r.ore || 0).toLocaleString('en-US'),
+        /* Three tiles: a label over its own figure, a box each, so no value sits against the next label. */
+        wide(K.grid(3, K.stat('ALPHA', tile(sum(reps, 'alpha_ualpha') / 1e6), null, 'primary'), K.stat('ORE', sum(reps, 'ore').toLocaleString('en-US')), K.stat('HOLDERS', K.num(reps.filter(r => Number(r.alpha_ualpha) > 0).length), 'WITH ALPHA'))),
+        top.length ? K.table([['MOST ALPHA', 40], ['ALPHA', 26], ['ORE', 14], ['', 20]], top.map(r => [who(r.player_id, r.name), alpha(r.alpha_ualpha / 1e6), Number(r.ore || 0).toLocaleString('en-US'),
           K.link('SEND FROM', '#assets/send/from/' + r.player_id)]), peopleRows(top)) : K.empty('NO ALPHA ON REPLICANTS'),
-        K.tight(stamp(roster.refreshed_at_ms), K.sp(), K.link('SWEEP', '#assets/sweep')))));
-      out[out.length - 1].querySelector('.sx-grid').classList.add('sx-kvs');
+        K.tight(stamp(roster.refreshed_at_ms), K.sp(), K.link('ORE', '#assets/ore'), K.link('SWEEP', '#assets/sweep')))));
     } else if (roster && roster.unread) out.push(K.sec('REPLICANTS', K.failed(say(roster.unread))));
 
     const guilds = stores.unread ? null : (stores.guilds || []).filter(g => (g.assets || []).length || Number(g.vault_ualpha) > 0);
@@ -139,6 +173,8 @@
       }
       out.push(flush(K.sec('TREASURIES · ' + guilds.length, K.table([['GUILD', 26], ['HOLDS', 26], ['IN ALPHA', 14], ['SIGNS', 22], ['', 12]], rows))));
     } else if (stores.unread) out.push(K.sec('TREASURIES', K.failed(say(stores.unread))));
+
+    out.push(infusedSec(me, inv, inf));
 
     /* The things that are not coins: how many, where each is run, and whether the chain lets one change hands. */
     const count = (r, list) => (r && !r.unread && Array.isArray(r[list]) ? r[list] : null);
@@ -167,12 +203,35 @@
       return { me, inv, roster };
     }, ({ me, inv, roster }) => {
       const reps = mine(roster, me) || [], own = inv.unread ? null : (inv.assets || []).find(a => a.denom === 'ore');
-      const holders = reps.filter(r => Number(r.ore) > 0 || Number(r.planet_ore) > 0).sort((a, b) => (b.ore || 0) - (a.ore || 0) || (b.planet_ore || 0) - (a.planet_ore || 0));
       const fig = v => Number(v || 0).toLocaleString('en-US');
-      return [K.grid(3, K.stat('YOUR ORE', own ? fig(own.amount) : '—', 'REFINE TO MOVE'), K.stat('ON REPLICANTS', fig(sum(reps, 'ore')), reps.filter(r => Number(r.ore) > 0).length + ' HOLD ORE', 'primary'),
-        K.stat('IN THE GROUND', fig(sum(reps, 'planet_ore')), 'THEIR PLANETS')),
-      flush(K.sec('ORE · ' + holders.length, holders.length ? K.table([['REPLICANT', 32], ['ORE', 16], ['IN THE GROUND', 20], ['REFINES IN', 16], ['MOVES', 16]], holders.slice(0, 12).map(r => [who(r.player_id, r.name), K.L(fig(r.ore), Number(r.ore) > 0 ? 'primary' : null), fig(r.planet_ore),
-        Number(r.refine_eta_s) > 0 ? K.span(r.refine_eta_s) : '—', K.L('REFINE TO MOVE', 'hint')]), peopleRows(holders.slice(0, 12))) : K.empty('NO ORE HELD'), holders.length > 12 ? K.L('12 OF ' + K.num(holders.length), 'hint') : null)),
+      /* One count per meaning, and the list is headed by the count it shows: who HOLDS ore (the tile's figure), who
+         has ore still in the ground, or both. */
+      const holds = reps.filter(r => Number(r.ore) > 0), ground = reps.filter(r => Number(r.planet_ore) > 0), either = reps.filter(r => Number(r.ore) > 0 || Number(r.planet_ore) > 0);
+      const SETS = { holds: ['HOLD ORE', holds], ground: ['IN THE GROUND', ground], either: ['EITHER', either] };
+      const SORTS = { ore: ['MOST ORE', (a, b) => (b.ore || 0) - (a.ore || 0) || (b.planet_ore || 0) - (a.planet_ore || 0)], ground: ['MOST IN THE GROUND', (a, b) => (b.planet_ore || 0) - (a.planet_ore || 0) || (b.ore || 0) - (a.ore || 0)],
+        soon: ['REFINES SOONEST', (a, b) => (Number(a.refine_eta_s) > 0 ? a.refine_eta_s : Infinity) - (Number(b.refine_eta_s) > 0 ? b.refine_eta_s : Infinity) || (b.ore || 0) - (a.ore || 0)],
+        name: ['NAME', (a, b) => String(a.name || a.player_id).localeCompare(String(b.name || b.player_id))] };
+      const PER = 25;
+      let set = holds.length || !ground.length ? 'holds' : 'ground', sort = 'ore', q = '', page = 0;
+      const list = K.col(); list.classList.add('sx-gap'); list.style.minWidth = '0'; list.style.alignSelf = 'stretch';
+      const head = K.L('', 'hint');
+      function paint() {
+        const rows = SETS[set][1].filter(r => !q || String(r.name || '').toLowerCase().includes(q) || r.player_id === q).sort(SORTS[sort][1]);
+        const pages = Math.max(1, Math.ceil(rows.length / PER));
+        page = Math.min(page, pages - 1);
+        const shown = rows.slice(page * PER, page * PER + PER);
+        head.textContent = SETS[set][0] + ' · ' + K.num(rows.length) + (q ? ' OF ' + K.num(SETS[set][1].length) : '');
+        K.put(list, shown.length ? K.table([['REPLICANT', 32], ['ORE', 16], ['IN THE GROUND', 20], ['REFINES IN', 16], ['MOVES', 16]], shown.map(r => [who(r.player_id, r.name), K.L(fig(r.ore), Number(r.ore) > 0 ? 'primary' : null), fig(r.planet_ore),
+          Number(r.refine_eta_s) > 0 ? K.span(r.refine_eta_s) : '—', K.L('REFINE TO MOVE', 'hint')]), peopleRows(shown)) : K.empty(q ? 'NO REPLICANT' : 'NO ORE HELD'),
+        rows.length > PER ? K.row(K.L(K.num(page * PER + 1) + '–' + K.num(page * PER + shown.length) + ' OF ' + K.num(rows.length), 'hint'), K.sp(),
+          page > 0 ? K.link('PREVIOUS', () => { page--; paint(); }) : null, page < pages - 1 ? K.link('NEXT', () => { page++; paint(); }) : null) : null);
+      }
+      paint();
+      const sec = flush(K.sec('ORE', K.row(head, K.sp(), K.entry('Find a replicant', 'NAME OR ID', '', v => { q = v.trim().toLowerCase(); page = 0; paint(); })),
+        K.chips(K.L('SHOW', 'hint'), ...pick(Object.entries(SETS).map(([id, [label, rows]]) => [id, label + ' · ' + K.num(rows.length)]), set, v => { set = v; page = 0; paint(); }).childNodes),
+        K.chips(K.L('ORDER', 'hint'), ...pick(Object.entries(SORTS).map(([id, [label]]) => [id, label]), sort, v => { sort = v; page = 0; paint(); }).childNodes), list));
+      return [K.grid(3, K.stat('YOUR ORE', own ? fig(own.amount) : '—', 'REFINE TO MOVE'), K.stat('ON REPLICANTS', fig(sum(reps, 'ore')), K.num(holds.length) + ' HOLD ORE', 'primary'),
+        K.stat('IN THE GROUND', fig(sum(reps, 'planet_ore')), K.num(ground.length) + ' PLANETS')), sec,
       K.row(stamp(roster.refreshed_at_ms), K.sp(), K.btn('HARVEST ORDER', 'secondary', '#armada/orders/harvest'), K.btn('SWEEP ALPHA', 'primary', '#assets/sweep'))];
     }, 'READING ORE');
   }
@@ -198,25 +257,26 @@
       S.saveOrderSettings('sweep', me, settings, { ...settings, enabled: on }, ctx.alive).then(() => { if (ctx.alive()) ctx.refresh(); }, e => { if (!ctx.alive()) return; box.disabled = false; box.checked = !on; status.replaceChildren(K.failed(e)); });
     });
     if (settings.unread) auto.querySelector('input').disabled = true;
-    const go = K.btn('SWEEP NOW', 'primary', () => sign(ctx, {
+    /* With nothing over the line the act is shut, and its face says so: a shut button that still read SWEEP NOW looked live. */
+    const go = K.btn(!dry.unread && !entries.length ? 'NOTHING TO SWEEP' : 'SWEEP NOW', 'primary', () => sign(ctx, {
       title: 'Sweep', verb: 'SWEEP',
-      rows: [['READY', K.alpha(dry.total_alpha, 'primary', { exact: true })], ['FROM', entries.length + ' REPLICANTS'], ['KEEPS BACK', K.tight(K.alpha(args.keep_reserve), K.L('EACH', 'hint'))], ['TO', 'YOU ' + me], ['SENDER CHARGE', 'RESETS', 'warning']],
+      rows: [['READY', alpha(dry.total_alpha, 'primary')], ['FROM', entries.length + ' REPLICANTS'], ['KEEPS BACK', K.tight(K.alpha(args.keep_reserve), K.L('EACH', 'hint'))], ['TO', 'YOU ' + me], ['THEIR CHARGE', 'BACK TO 0']],
       sign: async () => { const r = await S.sweepNow(null, args, entries); return { message: 'SWEEPING ' + (r.accepted == null ? entries.length : r.accepted) + (r.skipped_stale ? ' · ' + r.skipped_stale + ' STALE' : '') }; },
     }), !entries.length);
-    const ready = K.sec('READY', dry.unread ? K.failed(say(dry.unread)) : [K.kv('ALPHA', K.alpha(dry.total_alpha, entries.length ? 'primary' : null, { exact: true })), K.kv('FROM', entries.length + ' OF ' + (entries.length + skipped.length)),
+    const ready = K.sec('READY', dry.unread ? K.failed(say(dry.unread)) : [K.kv('ALPHA', alpha(dry.total_alpha, entries.length ? 'primary' : null)), K.kv('FROM', entries.length + ' OF ' + (entries.length + skipped.length)),
       K.kv('KEEPS BACK', K.tight(K.alpha(args.keep_reserve), K.L('EACH', 'hint'))), K.kv('SMALLEST SEND', K.alpha(args.min_send)), known(dry.roster_age_ms) ? K.kv('BALANCES READ', K.span(dry.roster_age_ms / 1000) + ' AGO') : null],
     auto, status, K.row(K.link('SWEEP ORDER', '#armada/orders/sweep'), K.sp(), go));
     const biggest = entries.slice().sort((a, b) => Number(b.amount_ualpha) - Number(a.amount_ualpha)).slice(0, 8);
-    const from = flush(K.sec('FROM · ' + entries.length, biggest.length ? K.table([['REPLICANT', 50], ['SENDS', 50]], biggest.map(e => [who(e.player_id, e.name), K.alpha(Number(e.amount_ualpha) / 1e6, null, { exact: true })]), peopleRows(biggest)) : K.empty('NOTHING OVER THE LINE'),
+    const from = flush(K.sec('FROM · ' + entries.length, biggest.length ? K.table([['REPLICANT', 50], ['SENDS', 50]], biggest.map(e => [who(e.player_id, e.name), alpha(Number(e.amount_ualpha) / 1e6)]), peopleRows(biggest)) : K.empty('NOTHING OVER THE LINE'),
       entries.length > 8 ? K.L('8 OF ' + K.num(entries.length), 'hint') : null));
     const past = lines.unread ? null : (lines.lines || []).filter(l => /swept/i.test(l.words || '')).slice(0, 6);
     return [K.grid(2, ready, from), lastSweep(latest),
-      flush(K.sec('SWEPT BY THE ORDER', past && past.length ? past.map(l => K.tight(K.L(K.ago(l.t_ms) + ' AGO', 'hint'), K.T(l.words))) : lines.unread ? K.failed(say(lines.unread)) : K.empty('NO SWEEPS RECORDED')))];
+      flush(K.sec('SWEPT BY THE ORDER', past && past.length ? past.map(l => K.tight(K.L(K.ago(l.t_ms) + ' AGO', 'hint'), K.places.say(K.T(''), l.words))) : lines.unread ? K.failed(say(lines.unread)) : K.empty('NO SWEEPS RECORDED')))];
   }
   function lastSweep(latest) {
     if (!latest || latest.unread) return latest && latest.unread ? K.sec('LAST SWEEP BY HAND', K.failed(say(latest.unread))) : null;
     const failed = latest.failed_players || [];
-    return flush(K.sec('LAST SWEEP BY HAND', K.kv('WHEN', K.ago(latest.started_ms) + ' AGO'), K.kv('SWEPT', K.alpha(latest.swept_alpha, 'primary', { exact: true })), K.kv('SENT', latest.ok + ' OF ' + latest.total, latest.finished ? null : 'warning'),
+    return flush(K.sec('LAST SWEEP BY HAND', K.kv('WHEN', K.ago(latest.started_ms) + ' AGO'), K.kv('SWEPT', alpha(latest.swept_alpha, 'primary')), K.kv('SENT', latest.ok + ' OF ' + latest.total, latest.finished ? null : 'warning'),
       failed.length ? K.table([['FAILED', 36], ['WHY', 64]], failed.slice(0, 5).map(f => [who(f.player_id, f.name), K.T(f.reason || f.stage || '—')])) : null));
   }
 
@@ -245,6 +305,8 @@
     go.style.alignSelf = 'stretch';
     const amt = K.entry('Amount', 'AMOUNT', '', v => { text = v; changed(); });
     const asset = () => (from.assets || []).find(a => a.denom === denom) || null;
+    /* A send spends the sender's charge: whose it is, and where it ends. */
+    const chargeOf = () => (from.kind === 'you' ? 'YOUR CHARGE' : 'ITS CHARGE');
 
     /* The preview follows the form: the last answer wins. */
     let seq = 0, timer = null;
@@ -258,7 +320,7 @@
       status.replaceChildren();
       const left = a && base != null ? (big(a.amount) || 0n) - base : null;
       K.put(facts, a ? K.kv('HELD', amount(a.amount, a)) : null, left != null ? K.kv('AFTER', amount(left.toString(), a, left < 0n ? 'destructive' : 'primary')) : null,
-        a && from.kind !== 'treasury' ? K.kv('SENDER CHARGE', 'RESETS', 'warning') : null);
+        a && from.kind !== 'treasury' ? K.kv(chargeOf(), 'BACK TO 0') : null);
       K.put(go, 'SEND');
       if (a && base != null && to) K.put(go, 'SEND ', bare(amount(base.toString(), a)), ' TO ' + K.up(to.name || to.id || 'ADDRESS'));
       if (!a || base == null || !to || left < 0n) { if (left != null && left < 0n) status.replaceChildren(K.alert('MORE THAN IS HELD')); return; }
@@ -284,7 +346,7 @@
       sign(ctx, {
         title: (p.plan && p.plan.label) || 'Send', verb: 'SEND',
         rows: [['TO', named(to.id, to.name) === '—' ? K.up(to.address || to.to) : named(to.id, to.name), 'primary'], to.guild_name ? ['GUILD', to.guild_name] : null, to.address || to.vault ? ['ADDRESS', clipMid(to.address || to.vault)] : null,
-          ['FROM', from.label], ['AMOUNT', amount(base.toString(), a, 'primary')], ['LEAVES', amount(left.toString(), a)], from.kind !== 'treasury' ? ['SENDER CHARGE', 'RESETS', 'warning'] : null,
+          ['FROM', from.label], ['AMOUNT', amount(base.toString(), a, 'primary')], ['LEAVES', amount(left.toString(), a)], from.kind !== 'treasury' ? [chargeOf(), 'BACK TO 0'] : null,
           ['SIGNS', p.signs_words || '—'], ['SIGNS AS', (p.signs_as && p.signs_as.words) || from.label]].filter(Boolean),
         sign: async () => { const r = await S.sendTransfer({ act: mk.act, args: mk.args, preview: p, operator: me }, ctx.alive); if (!r || r.ok !== true) throw Error((r && r.refusal && r.refusal.words) || 'Not confirmed.'); return { message: (r.result && r.result.words) || 'SENT' }; },
       });
@@ -319,7 +381,7 @@
       if (fromTab === 'replicant') {
         const list = K.col(), show = q => {
           const hits = reps.filter(r => !q || (r.name || '').toLowerCase().includes(q) || r.player_id === q).sort((a, b) => (b.alpha_ualpha || 0) - (a.alpha_ualpha || 0)).slice(0, 6);
-          K.put(list, hits.length ? hits.map(r => K.tight(act(named(r.player_id, r.name), () => setFrom(repHolder(r)), from.id === r.player_id ? 'primary' : 'accent'), K.sp(), K.alpha((r.alpha_ualpha || 0) / 1e6, 'hint', { exact: true }))) : K.empty('NO REPLICANT'));
+          K.put(list, hits.length ? hits.map(r => K.tight(act(named(r.player_id, r.name), () => setFrom(repHolder(r)), from.id === r.player_id ? 'primary' : 'accent'), K.sp(), alpha((r.alpha_ualpha || 0) / 1e6, 'hint'))) : K.empty('NO REPLICANT'));
         };
         show('');
         return void K.put(fromBody, head, K.entry('Find a replicant', 'NAME OR ID', '', v => show(v.trim().toLowerCase())), list);
@@ -460,7 +522,7 @@
       paint();
       const out = [K.row(K.L('RECORD OF', 'hint'), who(h.player && h.player.player_id, h.player && h.player.name, 'primary'), K.sp(), player ? K.link('YOURS', '#assets/history') : null), body];
       if (!player) {
-        const perBlock = v => (known(v) ? K.tight(K.alpha(Number(v) / 1e6, null, { exact: true }), K.L('A BLOCK', 'hint')) : K.L('—'));
+        const perBlock = v => (known(v) ? K.tight(alpha(Number(v) / 1e6), K.L('A BLOCK', 'hint')) : K.L('—'));
         out.push(K.sec('RENT', ags && !ags.unread ? [K.kv('PAYING', perBlock(ags.spend_per_block)), K.kv('EARNING', perBlock(ags.income_per_block))] : K.failed(say(ags && ags.unread)),
           K.kv('ENDED RENTALS', ended && !ended.unread ? K.link(String((ended.rentals || []).length), '#energy/offers') : '—')));
       }

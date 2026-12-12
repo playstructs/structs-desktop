@@ -242,6 +242,12 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   await go(w, '#comms/object/2-8812');
   check('an object’s conversation names its subject first', /ASHFALL 2-8812/.test(d.querySelector('[data-subject="2-8812"]').textContent) && /RAIDED/.test(d.querySelector('[data-subject="2-8812"]').textContent) && /SHIELD 62/.test(text(w)) && /Two of their starfighters just left\./.test(text(w)));
 
+  // Planets by name: a planet's conversation and its card lead with the planet's NAME; the id stays on the title. An unnamed planet says PLANET and its id.
+  await go(w, '#comms/object/2-223');
+  {
+    const subj = d.querySelector('[data-subject="2-223"]'), head = subj && [...subj.querySelectorAll('[title]')].find(n => n.title === 'Oymop Major · 2-223');
+    check('PLANETS: a planet’s conversation names the planet by its name, the id on the title', !!subj && /^OYMOP MAJOR/.test(subj.textContent) && !!head && head.textContent === 'OYMOP MAJOR' && !/PLANET 2-223/.test(text(w)), subj ? subj.textContent : text(w));
+  }
   await go(w, '#comms/object/2-999');
   check('opening an object with no room makes nothing', !calls(w, 'matrix_object_room_create').length && /NO MESSAGES YET/.test(text(w)));
   await say(w, line(w), 'Anyone home?');
@@ -328,7 +334,8 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   check('message opens that player', w.location.hash === '#comms/dm/1-1204' && /Take 10-88/.test(text(w)));
 
   await go(w, '#comms/search');
-  check('search waits for a word', /TYPE A WORD AND PRESS ENTER/.test(text(w)) && !calls(w, 'matrix_search').length);
+  /* T9 (review 2): no tutorial sentence under the field. */
+  check('search waits for a word, and says nothing about how to type one (T9)', !/TYPE A WORD|PRESS ENTER/.test(text(w)) && w.document.querySelector('#workspace input[aria-label="Search messages"]').placeholder === 'SEARCH' && !calls(w, 'matrix_search').length);
   const sf = d.querySelector('input[aria-label="Search messages"]');
   sf.value = 'dockside'; key(w, sf, 'Enter'); await settle(w, 100);
   const sq = last(w, 'matrix_search').args;
@@ -635,7 +642,7 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   type(w, line(w), 'Look at this #'); await settle(w, 120);
   check('# on the line opens the picker on what is yours, without an id typed', picker() && /MINE/.test(picker().textContent) && picks().slice(0, 6).join() === '2-223,9-194,4-1,4-15,0-1,1-194', picker() && picker().textContent);
   check('and what was named here lately', /RECENT/.test(picker().textContent) && picks().includes('2-8812'));
-  check('every row says what it is', /PLANET 2-223FLEET 9-194/.test(picker().textContent) && /ORBITAL HYDROGUILD0-1/.test(picker().textContent) && picker().querySelector('[data-pick="4-15"]').getAttribute('aria-label') === 'Attach SUBSTATION SUBSTATION 4-15');
+  check('every row says what it is: a planet by its name, then its kind and its id', /OYMOP MAJORPLANET2-223FLEET 9-194/.test(picker().textContent) && picker().querySelector('[data-pick="2-223"]').getAttribute('aria-label') === 'Attach PLANET OYMOP MAJOR' && /ORBITAL HYDROGUILD0-1/.test(picker().textContent) && picker().querySelector('[data-pick="4-15"]').getAttribute('aria-label') === 'Attach SUBSTATION SUBSTATION 4-15');
   await click(w, picker().querySelector('[data-pick="4-15"]'), 60);
   check('picking attaches it above the line and clears the mark', !picker() && line(w).value === 'Look at this ' && d.querySelector('#workspace [data-attached="4-15"]').textContent === 'SUBSTATION 4-15' && sends() === n0);
   type(w, line(w), 'Look at this #ter'); await settle(w, 150);
@@ -725,5 +732,55 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   sw2.checked = false; sw2.dispatchEvent(new w.Event('change', { bubbles: true })); await settle(w, 100);
   await go(w, room('guild')); await settle(w, 120);
   check('switching it off brings the names back', /TERNOH/.test(text(w)) && /#ORBITAL HYDRO/.test(text(w)));
+}
+
+/* ── Review 2: W3 (§9 W-11) · W4 · L5 · L7 ───────────────────────────────── */
+{
+  const M = (await open({ hash: '#comms' })).__MSG__, R = M.R, T = M.T, day = 86400000, now = Date.now();
+  const sim = (id, kind, ageMs) => ({ event_id: '$' + id, sender: '@1-61:' + HS, sender_name: 'Tern', body: 'Battle — https://structs.app/sim/' + id, kind: 'text', self: false, ts: now - ageMs, player_id: '1-61',
+    sim: Object.assign({ v: 1, kind, battle: id, name: 'Spearpoint', units: [9, 9], link: 'https://structs.app/sim/' + id }, kind === 'invite' ? { block_ms: 6000 } : { difficulty: 'hard', block_ms: 6000 }) });
+  /* W3: invites from Oct 8 and 9 still wore LIVE and OPEN two months on. Last round's rule lived in Sim's list only;
+     the card in the conversation chose its badge from the message's kind and never looked at its age. */
+  const msgs = [sim('old-invite', 'invite', 65 * day), sim('old-challenge', 'challenge', 64 * day), sim('week-invite', 'invite', 2 * day), sim('new-invite', 'invite', 5 * 60000), sim('new-challenge', 'challenge', 3600000)];
+  let w = await open({ hash: room('tern'), fix: { matrix_timeline: a => JSON.parse(JSON.stringify({ room: Object.values(R).find(r => r.room_id === a.roomId) || null, messages: a.roomId === R.tern.room_id ? msgs : T[a.roomId] || [], seen: null })) } }), d = w.document;
+  const card = id => d.querySelector('[data-event="$' + id + '"] [data-card="sim"]'), badges = id => [...card(id).querySelectorAll('.sui-badge')].map(b => b.textContent).join('|');
+  check('a two-month-old invite is STALE, not LIVE (W3)', card('old-invite').dataset.sim === 'stale' && badges('old-invite') === 'STALE' && !/LIVE/.test(card('old-invite').textContent) && /65 D OLD/.test(card('old-invite').textContent), card('old-invite').textContent);
+  check('and so is a challenge nobody answered in a week (W3)', card('old-challenge').dataset.sim === 'stale' && badges('old-challenge') === 'STALE');
+  check('a stale battle does not lead with OPEN: it can still be seen (W3)', !act(card('old-invite'), 'OPEN') && act(card('old-invite'), 'SEE BATTLE').classList.contains('sui-mod-secondary') && !act(card('old-challenge'), 'OPEN'));
+  check('an invite past its lobby but inside the week is an invite, not LIVE (W3)', badges('week-invite') === 'INVITE' && !card('week-invite').querySelector('.sui-badge.sui-mod-warning'));
+  check('LIVE is only an invite whose lobby can still be open (W3)', badges('new-invite') === 'LIVE' && !!act(card('new-invite'), 'OPEN'));
+  check('a fresh challenge keeps its card (W3)', badges('new-challenge') === 'SIMULATION' && !!act(card('new-challenge'), 'OPEN'));
+  await click(w, act(card('old-invite'), 'SEE BATTLE'));
+  check('a stale battle still opens its thread', last(w, 'matrix_sim_thread').args.eventId === '$old-invite');
+
+  /* W4: four "#UNTITLED ROOM", two "#SN CORP". matrix/client.rs answers "Untitled room" for a room with no name,
+     address or other member to name it after; a second SN Corp lives on another guild's chat service. */
+  const blank = (id, more) => Object.assign({}, R.wing, { room_id: rid(id), name: 'Untitled room', canonical_alias: undefined, members: 0, my_power: 0 }, more);
+  const rooms = Object.values(R).concat([blank('u1', { members: 3 }), blank('u2', { members: 1, created_ts: R.wing.created_ts - 9 * day }), blank('u3', { members: 1, created_ts: R.wing.created_ts - 20 * day }), blank('u4', { members: 12 }),
+    Object.assign({}, R.proofs, { room_id: '!proofs2:matrix.rekt.test', canonical_alias: '#sn-corp:matrix.rekt.test', home_rank: null, default_pin: false })]);
+  w = await open({ hash: '#comms', fix: { matrix_rooms: a => JSON.parse(JSON.stringify({ guild_id: a.guildId, rooms, rally_room_id: null })) } }); d = w.document;
+  const row = id => d.querySelector('[data-room="' + id + '"]'), name = id => row(id).querySelector('.el').textContent;
+  check('no conversation is listed as UNTITLED ROOM (W4)', !/UNTITLED/.test(text(w)), text(w).slice(0, 400));
+  check('an unnamed room is named by who is in it (W4)', name(rid('u1')) === '#ROOM OF 3' && name(rid('u4')) === '#ROOM OF 12' && name(rid('u2')) === '#EMPTY ROOM');
+  check('two that still read alike are told apart (W4)', !!row(rid('u2')).dataset.apart && !!row(rid('u3')).dataset.apart && row(rid('u2')).dataset.apart !== row(rid('u3')).dataset.apart && !row(rid('u1')).dataset.apart);
+  check('two rooms of one name are told apart by the chat service each is on (W4)', row(rid('proofs')).dataset.apart === 'SN.TEST' && row('!proofs2:matrix.rekt.test').dataset.apart === 'REKT.TEST', row(rid('proofs')).dataset.apart + ' / ' + row('!proofs2:matrix.rekt.test').dataset.apart);
+  w = await open({ hash: '#comms', fix: { matrix_rooms: a => JSON.parse(JSON.stringify({ guild_id: a.guildId, rooms: Object.values(R).concat([blank('u5', { joined: false, invited: true, invited_by: 'Tern' })]), rally_room_id: null })) } });
+  check('an unnamed room you were asked into is named for who asked (W4)', w.document.querySelector('[data-room="' + rid('u5') + '"] .el').textContent === '#ROOM FROM TERN');
+
+  /* L5: the person card cut ENERGY to "E…" to fit "7.5KW/5.76KW", and a draw over the limit had no state. */
+  w = await open({ hash: room('tern') }); await settle(w, 120); d = w.document;
+  const fact = d.querySelector('#workspace [data-fact="energy"]');
+  check('a card\'s label is never the part that gives way (L5)', !!fact && fact.firstChild.textContent === 'ENERGY' && !fact.firstChild.classList.contains('el') && /^(none|0 0 auto)$/.test(fact.firstChild.style.flex) && fact.style.flexWrap === 'wrap', fact && fact.outerHTML);
+  check('a draw over what the player can power carries its state (L5)', fact.dataset.state === 'short of power' && fact.lastChild.classList.contains('sui-text-destructive') && fact.nextElementSibling.querySelector('.sui-badge').textContent === 'SHORT OF POWER', fact.parentElement.textContent);
+  const alphaFact = d.querySelector('#workspace [data-fact="alpha"]');
+  check('a row with no state is drawn plain (L5)', !!alphaFact && !alphaFact.dataset.state && !alphaFact.nextElementSibling.querySelector('.sui-badge'));
+
+  /* L7: SUI pads a focused input 24px on the left. Sized by its content box, the composer's input ran that far under
+     SEND, and the search field under the EVERYWHERE chip. Layout is not drawn here: the sizing that caused it is checked. */
+  const box = i => i.style.boxSizing === 'border-box' && i.style.width === '100%' && i.parentElement.style.overflow === 'hidden' && /^0(px)?$/.test(i.parentElement.style.minWidth);
+  check('the composer\'s input is sized inside its own box, beside SEND (L7)', box(line(w)) && line(w).parentElement.nextElementSibling.textContent === 'SEND');
+  await go(w, '#comms/search');
+  const sf = w.document.querySelector('#workspace input[aria-label="Search messages"]');
+  check('the search field is sized inside its own box, beside EVERYWHERE (L7)', box(sf) && sf.parentElement.nextElementSibling.textContent === 'EVERYWHERE');
 }
 done();

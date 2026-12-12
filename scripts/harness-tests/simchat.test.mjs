@@ -314,6 +314,12 @@ async function win(s) {
   check('an empty tile is a slot too: what can be deployed there', /AIR · SLOT 4/.test(text($('slot-head'))) && /EMPTY/.test(text($('slot-head')))
     && [...$('slot-types').querySelectorAll('.bx')].length >= 3 && !$('slot-remove'));
   const before = n('player');
+  /* Review 2, X2: "MOBILE ARTILLE…". A struct's name in the picker is never elided: it wraps. */
+  {
+    const names = [...$('slot-types').querySelectorAll('.bx > .sui-text-label:first-child')];
+    check('a struct\'s name in the picker is whole: it wraps, never an ellipsis (X2)', names.length >= 3 && names.every(n => n.classList.contains('sim-name') && !n.classList.contains('el') && n.title && n.textContent === n.textContent.replace(/…/g, ''))
+      && /\.sim-name \{[^}]*white-space: normal[^}]*text-overflow: clip/.test(readFileSync(new URL('../../frontend/simulator.css', import.meta.url), 'utf8')), names.map(n => n.className).join('|'));
+  }
   click(s.link('ADD', $('slot-types')));
   check('…Add deploys it: on the draft, on the map, and in the panel', n('player') === before + 1 && sw.Simulator.getLayout().some((u) => u.id === 'player-air-3')
     && /PICKED/.test(text($('slot-types'))) && !!$('slot-remove')
@@ -369,7 +375,7 @@ async function win(s) {
 
   // Share: copy, post, paste.
   click($('share'));
-  check('Share is one dialog: this battle\'s link, and a battle to paste', $('sim-dialog').getAttribute('role') === 'dialog' && /structs\.app\/sim\//.test($('sim-dialog').querySelector('input').value)
+  check('Share is one dialog: this battle\'s link, and a battle to paste', $('sim-dialog').getAttribute('role') === 'dialog' && /^structs\.app\/sim\/[A-Za-z0-9_-]+$/.test(text($('share-link'))) && $('share-link').tagName !== 'INPUT' && $('share-link').classList.contains('sim-link') && text($('post-to')) === 'POST TO MESSAGES'
     && !!$('export') && !!$('post-to') && !!$('layout-code') && !!$('code-load'));
   click($('export'));
   await tick(20);
@@ -504,7 +510,12 @@ async function win(s) {
     && /ATTACKS/.test(s.left()) && /DEFENDER BLOCKS/.test(s.left()) && /SURVIVORS · 9/.test(text($('db-you'))) && /COMPUTER · 9 LEFT/.test(text($('db-them'))), s.left());
   check('…Rematch and Edit stay in view under them', $('db-rematch').closest('#sim-left-foot') && $('db-edit').closest('#sim-left-foot'));
   check('right: turning points, share, what next', /TURNING POINTS/.test(s.right()) && /NEW ENCOUNTER/.test(s.right()) && /SWAP SIDES/.test(s.right()) && /TRY EASY/.test(s.right()) && !!$('show-log'));
-  const linkBox = $('db-link').value;
+  /* Review 2, X2: the link was a one-line field that showed only its start; it is text that wraps, whole. */
+  const linkBox = $('db-link').textContent;
+  check('…the share link is shown whole, not in a field that cuts it (X2)', $('db-link').tagName !== 'INPUT' && $('db-link').classList.contains('sim-link') && !$('db-link').classList.contains('el'));
+  check('…POST says where it posts (X2)', text($('db-post-to')) === 'POST TO MESSAGES');
+  check('…the tally\'s two columns are headed: yours, theirs (X2)', text($('tally-heads')) === 'YOUCOMPUTER' && [...$('tally-heads').querySelectorAll('.sim-tally')].length === 2
+    && [...$('tally-heads').parentNode.querySelectorAll('.ln')].slice(1).every(r => r.querySelectorAll('.sim-tally').length === 2), text($('tally-heads')));
   check('…the share is the battle and how it went: structs.app/sim/<battle>/<result>', /^structs\.app\/sim\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(linkBox), linkBox);
   click($('db-copy'));
   await tick(20);

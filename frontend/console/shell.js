@@ -272,6 +272,8 @@
     state.gen++;
     for (const f of state.cleanup.splice(0)) { try { f(); } catch (e) { /* a failed cleanup must not stop the route */ } }
     closeFloats();
+    /* The full Messages page takes over from the dock: one conversation, one composer. */
+    if (parts[0] === 'comms' && state.dock) undock();
     const gen = state.gen, subs = def.subs || [];
     let sub = parts[1], rest = parts.slice(2);
     if (!subs.some(s => s[0] === sub)) { rest = parts.slice(1); sub = subs.length ? subs[0][0] : ''; if (def.owns && def.owns(parts[1])) { sub = def.owns(parts[1]); } }
@@ -295,6 +297,7 @@
     host.classList.remove('sx-full');
     /* The area is the H1; the sub-screen on show is the H2 under it; a section's tag is a heading under that. */
     const h1 = K.el('h1', 'sx-sr', def.title); h1.tabIndex = -1;
+    keepPrevious(host, parts[0]);
     host.replaceChildren(h1);
     if (subTitle) { const h2 = K.el('h2', 'sx-sr', subTitle); h2.tabIndex = -1; host.append(h2); }
     main.body.scrollTop = 0;
@@ -323,6 +326,46 @@
       },
     };
     try { def.render(ctx); } catch (e) { host.append(K.failed(e, route)); }
+    watchPrevious(host);
+  }
+
+  /* A screen that is being read keeps what was there before, dimmed, until the new one has something to show:
+     a tab switch (or a re-read after an act) never blanks to a lone "READING". The old drawing is moved, inert,
+     to a layer over the screen; the new one is laid out beneath it, unseen, and shown the moment it holds no
+     wait of its own (or after PREV_MS, whatever it holds). Rooms know nothing of it. */
+  const PREV_MS = 6000;
+  let prev = null;
+  function dropPrevious() {
+    if (!prev) return;
+    const p = prev; prev = null;
+    clearTimeout(p.timer); if (p.watch) p.watch.disconnect();
+    p.layer.remove();
+    main.fit.classList.remove('sx-wait');
+    main.body.removeAttribute('aria-busy');
+    refocus();
+  }
+  function keepPrevious(host, room) {
+    /* A wait already on show stays: its layer is the last screen that was read whole. */
+    if (prev) { clearTimeout(prev.timer); if (prev.watch) prev.watch.disconnect(); prev.timer = 0; prev.watch = null; return; }
+    const kids = [...host.children].filter(n => !/^H[12]$/.test(n.tagName));
+    /* Nothing worth keeping: a first screen, a screen that was itself only waiting or failed, a framed map. */
+    if (!kids.length || room === 'map' || host.classList.contains('sx-full') || host.querySelector('iframe') || host.querySelector(':scope > .sx-loading, :scope > .col > .sx-loading:only-child')) return;
+    const layer = K.el('div', 'sx-fit sx-prev');
+    layer.setAttribute('aria-hidden', 'true'); layer.inert = true; layer.setAttribute('inert', '');
+    const note = K.tight(K.ic('in-progress', 'sm', 'text-hint'), K.L('READING', 'hint')); note.classList.add('sx-prev-note');
+    const old = K.el('div', 'sx-prev-old'); old.append(...kids);
+    layer.append(note, old);
+    main.body.append(layer);
+    prev = { layer, timer: 0, watch: null };
+  }
+  function watchPrevious(host) {
+    if (!prev) return;
+    host.classList.add('sx-wait');
+    main.body.setAttribute('aria-busy', 'true');
+    const gen = state.gen, ready = () => { if (gen === state.gen && prev && !host.querySelector('.sx-loading')) dropPrevious(); };
+    prev.timer = setTimeout(() => { if (gen === state.gen) dropPrevious(); }, PREV_MS);
+    if (typeof MutationObserver === 'function') { prev.watch = new MutationObserver(ready); prev.watch.observe(host, { childList: true, subtree: true }); }
+    setTimeout(ready, 0);
   }
 
   /* ── Floating panels, the dock ───────────────────────────────────────── */
@@ -357,7 +400,7 @@
        the control that opened it (opts.anchor) is left to that control's own toggle. */
     const onOut = e => { if (!wrap.contains(e.target) && !(opts.anchor && opts.anchor.contains(e.target))) handle.close(); };
     if (opts.outside) document.addEventListener('mousedown', onOut, true);
-    const before = document.activeElement;
+    const before = document.activeElement, beforeKey = main && before && main.fit.contains(before) ? keyOf(before) : '';
     const handle = {
       fit: f.fit, panel: wrap,
       close() {
@@ -366,11 +409,27 @@
         document.removeEventListener('mousedown', onOut, true);
         wrap.remove(); if (scrim) scrim.remove();
         if (opts.onClose) opts.onClose();
-        if (before && before.focus && document.contains(before)) before.focus();
+        if (before && before.focus && before !== document.body && document.contains(before)) return void before.focus();
+        /* What opened it is gone (the menu that led here closed, the screen was drawn again): the keys go to the same
+           control in the new drawing, else to the screen's heading; never to the page. */
+        setTimeout(() => {
+          const d = document, at = d.activeElement;
+          if (state.floats.size || !main || (at && at !== d.body && at.isConnected)) return;
+          let next = null;
+          if (beforeKey) for (const n of main.fit.querySelectorAll('a[href], button, input, select, textarea, [tabindex]')) { if (keyOf(n) === beforeKey && !n.hasAttribute('aria-disabled') && !n.disabled) { next = n; break; } }
+          next = next || main.fit.querySelector('h2[tabindex]') || main.fit.querySelector('h1[tabindex]');
+          if (next && next.focus) { try { next.focus({ preventScroll: true }); } catch (e) { next.focus(); } }
+        }, 0);
       },
     };
     state.floats.add(handle);
+    /* A float whose content runs past its foot says so: its lower edge is marked while there is more below. */
+    const cue = () => { const b = f.body; if (b.isConnected) wrap.classList.toggle('sx-more-down', b.scrollHeight - b.clientHeight - b.scrollTop > 2); };
+    f.body.addEventListener('scroll', cue, { passive: true });
+    if (typeof ResizeObserver === 'function') { try { const ro = new ResizeObserver(cue); ro.observe(f.body); ro.observe(f.fit); } catch (e) { /* it still scrolls */ } }
+    if (typeof MutationObserver === 'function') new MutationObserver(cue).observe(f.fit, { childList: true, subtree: true });
     opts.render(f.fit, handle.close);
+    setTimeout(cue, 0);
     if (!wrap.contains(document.activeElement)) { try { wrap.focus({ preventScroll: true }); } catch (e) { wrap.focus(); } }
     if (opts.label) say(opts.label);
     return handle;
@@ -410,12 +469,18 @@
   }
   /* A screen is drawn for ROOM_MIN layout px: with less than that left beside the rail and the dock, the dock
      lies over the screen instead of squeezing it (a table's last column, a title, a pager stay whole). */
-  const ROOM_MIN = 560;
+  const ROOM_MIN = 420;
   function fitDock() {
     if (!frame) return;
     const on = main && main.items.querySelector('[aria-current="page"]');
     if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     frame.classList.toggle('sx-narrow', !!state.dock && frame.clientWidth > 0 && frame.clientWidth - rail.offsetWidth - state.dock.panel.offsetWidth - 8 < ROOM_MIN);
+    /* Lying over the screen it starts under the window's own strip (needs-you, messages, close), measured, never over it. */
+    try {
+      const strip = main.items.parentElement, a = frame.getBoundingClientRect(), b = strip.getBoundingClientRect(), k = frame.offsetWidth ? a.width / frame.offsetWidth : 1;
+      const top = b.height > 0 && k > 0 ? Math.round((b.bottom - a.top) / k) : 0;
+      if (top > 0) frame.style.setProperty('--sx-dock-top', top + 'px'); else frame.style.removeProperty('--sx-dock-top');
+    } catch (e) { /* the stylesheet's own figure stands */ }
   }
 
   /* ── The ticket: every act that signs goes through one panel ────────────
@@ -426,6 +491,8 @@
   /* A ticket row: the label keeps to its words, the value takes the rest and wraps onto as many lines as it needs. */
   function ticketRow(row) {
     row.classList.add('sx-ticket-row');
+    /* The label is read whole as well: it wraps, it is never cut to "L…". */
+    if (row.firstChild && row.firstChild.classList) { row.firstChild.classList.remove('el'); row.firstChild.classList.add('sx-ticket-label'); }
     const v = row.lastChild;
     if (v && v.classList) v.classList.add('sx-ticket-value');
     return row;
@@ -433,7 +500,8 @@
   /* About 30 label characters fit beside a ticket's label; each further 30 is another line. */
   function ticketHeight(opts) {
     const per = Math.max(18, Math.round(30 * ((opts.w || 300) / 300)));
-    const lines = (opts.rows || []).filter(Boolean).reduce((n, r) => n + Math.max(1, Math.ceil(String(r[1] && r[1].nodeType ? r[1].textContent : r[1] == null ? '' : r[1]).length / per)), 0);
+    /* A row is as tall as the taller of its two sides: the value beside its label, or the label wrapped in its 45%. */
+    const lines = (opts.rows || []).filter(Boolean).reduce((n, r) => { const k = String(r[0] == null ? '' : r[0]).length, v = String(r[1] && r[1].nodeType ? r[1].textContent : r[1] == null ? '' : r[1]).length; return n + Math.max(1, Math.ceil(v / Math.max(8, per - Math.min(k, 13))), Math.ceil(k / 13)); }, 0);
     const note = opts.note ? 14 + Math.ceil(String(opts.note).length / 52) * 12 : 0, refused = opts.refused ? 34 + Math.ceil(String((opts.refused && opts.refused.message) || opts.refused).length / 40) * 8 : 0;
     return Math.max(150, 132 + lines * 18 + note + refused);
   }
@@ -454,8 +522,10 @@
             try {
               const r = await opts.sign();
               done = true;
-              status.replaceChildren(K.alert(K.up((r && (r.message || r.summary)) || 'SENT'), 'default', 'success'));
-              say(String(opts.title || '') + ': ' + ((r && (r.message || r.summary)) || 'sent'));
+              /* What the backend says it did, a planet in its words said by name (K.places.words). */
+              const told = K.places.words((r && (r.message || r.summary)) || 'sent');
+              status.replaceChildren(K.alert(K.up(told), 'default', 'success'));
+              say(String(opts.title || '') + ': ' + told);
               go.replaceWith(K.btn('DONE', 'secondary', close));
             } catch (e) {
               status.replaceChildren(K.failed(e));
@@ -474,8 +544,12 @@
             shut.focus();
             return;
           }
-          fit.append(card, status, K.sp(), K.row(K.link('CANCEL', close), K.sp(), go));
-          go.focus();
+          const cancel = K.link('CANCEL', close);
+          fit.append(card, status, K.sp(), K.row(cancel, K.sp(), go));
+          /* The keys never start on the act that signs: they start in the ticket's first field, else on CANCEL
+             (Enter there puts the ticket away; the verb is a deliberate Tab on). */
+          const first = card.querySelector('input:not([type="hidden"]), select, textarea');
+          (first || cancel).focus();
         },
       });
     });
@@ -537,7 +611,8 @@
     state.menuOpen = true;
     let mounted = null;
     float({
-      y: 4, w: 380, h: 420, scrim: true, label: 'Menu', onClose: () => { state.menuOpen = false; if (mounted) mounted.stop(); },
+      /* Wide enough for the placeholder and a row's description in full. */
+      y: 4, w: 600, h: 440, scrim: true, label: 'Menu', onClose: () => { state.menuOpen = false; if (mounted) mounted.stop(); },
       render(fit, close) {
         mounted = window.ConsoleMenu.mount(fit, {
           close,
@@ -569,6 +644,9 @@
     /* A person's name as it may be shown: the name, or their id alone while names are hidden. Your own is always shown
        (the shell knows your player; an area passes own = true for your replicants). */
     named(name, id, own) { return !own && id && id !== state.me && Shell.hideNames() ? String(id) : String(name || id || ''); },
+    /* A planet's name as it is shown: "Oymop Major", or its id when it has no name (kit.js K.places). With room,
+       "Oymop Major · 2-223". Shell.placeName(id) · Shell.placeName(id, row.planet_name, true) */
+    placeName(id, name, room) { return K.placeText(id, name, room); },
     /* A choice kept on this machine for the whole Console: Shell.pref('hide-names') reads it, Shell.pref('hide-names', true)
        sets it. It is mirrored on <html data-pref-hide-names="…"> for CSS, and `sx-pref` is fired on the window ({detail: {key, value}}). */
     pref,

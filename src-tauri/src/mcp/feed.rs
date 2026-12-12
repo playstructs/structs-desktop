@@ -2097,7 +2097,12 @@ pub fn mcp_feed_lines(
         lines.truncate(want);
     }
     let lines = routed_lines(lines);   // P6-S: each line's `quiet` (B14:3 Feed column)
-    let mut out = json!({ "lines": lines });
+    // Who and whose, for every id the lines show (M1): the words keep the ids.
+    let mut ids = Vec::new();
+    line_ids(&lines, &mut ids);
+    ids.truncate(600);
+    let names = names_for(&ids);
+    let mut out = json!({ "lines": lines, "names": names });
     if let Some(at) = left_at() {
         out["left_at_ms"] = json!(at);
     }
@@ -2105,6 +2110,170 @@ pub fn mcp_feed_lines(
         out["scope"] = json!(sc.key());
     }
     out
+}
+
+// ── Names for the ids a screen shows (REVIEW_2 M1, T14) ──────────────────────
+
+/// Who answers for an id, for [`names_from`]: a player's name, the owner of a
+/// planet, fleet or struct, a player's guild, a guild's name. Closures, so a
+/// test gives its own.
+pub struct NameLookups<'a> {
+    pub player_name: &'a dyn Fn(&str) -> Option<String>,
+    pub owner_of: &'a dyn Fn(&str) -> Option<String>,
+    pub guild_of: &'a dyn Fn(&str) -> Option<String>,
+    pub guild_name: &'a dyn Fn(&str) -> Option<String>,
+}
+
+/// Every whole chain id in `text` (`1-88`, `2-4410`), in order, once each.
+/// A longer id is never read as a shorter one: `1-1950` does not yield `1-195`.
+pub fn ids_in(text: &str) -> Vec<String> {
+    let b = text.as_bytes();
+    let mut out: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i].is_ascii_digit() && (i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'-' || b[i - 1] == b'.')) {
+            let mut j = i;
+            while j < b.len() && b[j].is_ascii_digit() {
+                j += 1;
+            }
+            if j - i <= 2 && j < b.len() && b[j] == b'-' {
+                let mut k = j + 1;
+                while k < b.len() && b[k].is_ascii_digit() {
+                    k += 1;
+                }
+                let ends = k == b.len() || !(b[k].is_ascii_alphanumeric() || b[k] == b'-');
+                if k > j + 1 && k - (j + 1) <= 9 && ends {
+                    let id = text[i..k].to_string();
+                    if !out.contains(&id) {
+                        out.push(id);
+                    }
+                }
+                i = k.max(i + 1);
+                continue;
+            }
+            i = j.max(i + 1);
+            continue;
+        }
+        i += 1;
+    }
+    out
+}
+
+/// Pure: what is known about each id, keyed by id. A player: `name`, `guild`,
+/// `guild_name`. A planet, fleet or struct: `owner`, `owner_name`, and the
+/// owner's `guild`, `guild_name`. A guild: `name`. A field that is not known is
+/// left out, and an id about which nothing is known is left out: the screen
+/// then shows the id.
+pub fn names_from(ids: &[String], lk: &NameLookups) -> Value {
+    let mut out = serde_json::Map::new();
+    for id in ids {
+        let mut m = serde_json::Map::new();
+        let kind = id.split('-').next().unwrap_or("");
+        let named = |p: &str| (lk.player_name)(p).filter(|n| !n.trim().is_empty() && n != p);
+        let mut guild_of_player = |m: &mut serde_json::Map<String, Value>, p: &str| {
+            if let Some(g) = (lk.guild_of)(p) {
+                if let Some(n) = (lk.guild_name)(&g) {
+                    m.insert("guild_name".into(), json!(n));
+                }
+                m.insert("guild".into(), json!(g));
+            }
+        };
+        match kind {
+            "1" => {
+                if let Some(n) = named(id) {
+                    m.insert("name".into(), json!(n));
+                }
+                guild_of_player(&mut m, id);
+            }
+            "0" => {
+                if let Some(n) = (lk.guild_name)(id) {
+                    m.insert("name".into(), json!(n));
+                }
+            }
+            "2" | "5" | "9" => {
+                if let Some(o) = (lk.owner_of)(id) {
+                    if let Some(n) = named(&o) {
+                        m.insert("owner_name".into(), json!(n));
+                    }
+                    guild_of_player(&mut m, &o);
+                    m.insert("owner".into(), json!(o));
+                }
+            }
+            _ => {}
+        }
+        if !m.is_empty() {
+            out.insert(id.clone(), Value::Object(m));
+        }
+    }
+    Value::Object(out)
+}
+
+/// [`names_from`] over what this install knows now: the primary, the
+/// replicants' callsigns, the snapshot, the guild list. Never reads the network.
+pub fn names_for(ids: &[String]) -> Value {
+    fn player_name(p: &str) -> Option<String> {
+        Some(name_of(p))
+    }
+    fn owner_of(id: &str) -> Option<String> {
+        crate::mcp::perception::with_snapshot(|s| match id.split('-').next() {
+            Some("2") => s.planet_row(id).and_then(|r| r.get("owner")).and_then(|o| o.as_str()).map(String::from),
+            Some("9") => s.fleet_row(id).and_then(|r| r.get("owner")).and_then(|o| o.as_str()).map(String::from),
+            Some("5") => s.struct_row(id).map(|r| r.owner.clone()),
+            _ => None,
+        })
+        .flatten()
+        .filter(|o| !o.is_empty())
+    }
+    fn guild_of(p: &str) -> Option<String> {
+        (crate::mcp::rollup::Lookups::live().guild_of)(p)
+    }
+    fn guild_name(g: &str) -> Option<String> {
+        let listed = crate::mcp::game_stats::snapshot()
+            .get("guilds")
+            .and_then(|l| l.as_array())
+            .and_then(|l| l.iter().find(|x| x.get("guild_id").and_then(|v| v.as_str()) == Some(g)))
+            .and_then(|x| x.get("name"))
+            .and_then(|n| n.as_str())
+            .filter(|n| !n.is_empty())
+            .map(String::from);
+        listed.or_else(|| crate::guild_directory::guild_name(g))
+    }
+    let mut out = names_from(ids, &NameLookups { player_name: &player_name, owner_of: &owner_of, guild_of: &guild_of, guild_name: &guild_name });
+    // A struct also says what it is (`Starfighter`), where the catalogue knows.
+    for id in ids.iter().filter(|i| i.starts_with("5-")) {
+        if let (Some(ty), _, _) = struct_facts(id) {
+            out[id.as_str()]["type"] = json!(ty);
+        }
+    }
+    // A planet also says its own name ("Oymop Major"), when it has one.
+    for id in ids.iter().filter(|i| i.starts_with("2-")) {
+        if let Some(n) = crate::mcp::planet_names::name_of(id) {
+            out[id.as_str()]["name"] = json!(n);
+        }
+    }
+    out
+}
+
+/// The ids a set of lines shows: each line's subject, refs, door and words,
+/// and its fold's lines.
+fn line_ids(lines: &[FeedLine], out: &mut Vec<String>) {
+    for l in lines {
+        let mut push = |id: &str| {
+            for x in ids_in(id) {
+                if !out.contains(&x) {
+                    out.push(x);
+                }
+            }
+        };
+        if let Some(s) = &l.subject {
+            push(&s.id);
+        }
+        for r in &l.refs {
+            push(&r.id);
+        }
+        push(&l.words);
+        line_ids(&l.lines, out);
+    }
 }
 
 fn request_records(lines: &[FeedLine], player: &str, request: &str, out: &mut Vec<FeedLine>) {
@@ -2153,6 +2322,29 @@ pub fn mcp_feed_open(id: String) -> Result<FeedLine, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// REVIEW_2 M1/T14: ids are read whole, and each kind says who is behind it.
+    #[test]
+    fn the_ids_a_line_shows_are_named_whole() {
+        assert_eq!(ids_in("Kestrin raided 2-4410 · 5-44 · HP 6 → 4"), vec!["2-4410", "5-44"]);
+        assert_eq!(ids_in("raid on 2-8840 landed · 273 ore taken"), vec!["2-8840"]);
+        assert_eq!(ids_in("1-1950 and 1-195, then 1-195 again"), vec!["1-1950", "1-195"]);
+        assert!(ids_in("v0.3-3 · 12:44–13:07 · 2026-12-11 · 0.5-1KW").is_empty(), "dates, versions and ranges are not ids");
+        let lk = NameLookups {
+            player_name: &|p| match p { "1-303" => Some("Trendy".into()), "1-9" => Some("1-9".into()), _ => None },
+            owner_of: &|id| match id { "2-111085" | "9-303" => Some("1-303".into()), "5-932934" => Some("1-9".into()), _ => None },
+            guild_of: &|p| (p == "1-303").then(|| "0-20".to_string()),
+            guild_name: &|g| (g == "0-20").then(|| "SN Corp".to_string()),
+        };
+        let ids: Vec<String> = ["1-303", "2-111085", "9-303", "5-932934", "0-20", "2-1", "4-7"].iter().map(|s| s.to_string()).collect();
+        let n = names_from(&ids, &lk);
+        assert_eq!(n["1-303"], json!({ "name": "Trendy", "guild": "0-20", "guild_name": "SN Corp" }));
+        assert_eq!(n["2-111085"], json!({ "owner": "1-303", "owner_name": "Trendy", "guild": "0-20", "guild_name": "SN Corp" }));
+        assert_eq!(n["9-303"]["owner_name"], "Trendy");
+        assert_eq!(n["5-932934"], json!({ "owner": "1-9" }), "a name that is only the id is no name");
+        assert_eq!(n["0-20"], json!({ "name": "SN Corp" }));
+        assert!(n.get("2-1").is_none() && n.get("4-7").is_none(), "nothing known: left out");
+    }
 
     #[test]
     fn assignment_trace_searches_old_and_nested_records_for_the_exact_player() {

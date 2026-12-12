@@ -403,7 +403,7 @@ pub async fn mcp_raids() -> Result<Value, String> {
     let live = raids.iter().filter(|r| r.live).count();
     let ours = raids.iter().filter(|r| r.is_ours()).count();
     let finished = raids.iter().filter(|r| r.is_terminal()).count();
-    Ok(serde_json::json!({
+    let mut out = serde_json::json!({
         "raids": raids,
         "live": live,
         "ours": ours,
@@ -419,7 +419,9 @@ pub async fn mcp_raids() -> Result<Value, String> {
         "height": crate::game_state::GAME_STATE.read().map(|g| g.current_block_height).unwrap_or(0),
         "stale_after_ms": STALE_AFTER_MS,
         "fetched_at_ms": now_ms,
-    }))
+    });
+    crate::mcp::planet_names::annotate(&mut out); // `planet_name` beside each raid's `planet_id`
+    Ok(out)
 }
 
 // ── Spectator window ────────────────────────────────────────────────────────
@@ -434,6 +436,14 @@ pub enum Target {
     Fleet { fleet_id: String },
 }
 
+/// The map window's title for a planet: its name then its id, or the id alone.
+pub fn planet_title(planet_id: &str, name: Option<&str>) -> String {
+    match name.map(str::trim).filter(|n| !n.is_empty()) {
+        Some(n) => format!("Map · {n} · {planet_id}"),
+        None => format!("Map · Planet {planet_id}"),
+    }
+}
+
 impl Target {
     /// The id the window is labelled and keyed by.
     pub fn key(&self) -> &str {
@@ -445,11 +455,12 @@ impl Target {
     // P5-M: the window is the Map (DESIGN §5e: `Map · Planet ‹id›`).
     pub fn title(&self) -> String {
         match self {
-            Target::Planet { planet_id } => format!("Map · Planet {}", planet_id),
+            // The planet by its name where it has one ("Map · Oymop Major · 2-223"), else by its id.
+            Target::Planet { planet_id } => planet_title(planet_id, crate::mcp::planet_names::name_of(planet_id).as_deref()),
             Target::Fleet { fleet_id } => format!("Map · Fleet {}", fleet_id),
         }
     }
-    /// Query string handed to `raidview.html`. The window reads its own target
+    /// Query string handed to the map window's page. The window reads its own target
     /// from here rather than being told over an event, so a reload keeps
     /// showing the same place.
     pub fn query(&self) -> String {
@@ -1090,6 +1101,27 @@ fn describe_activity(category: &str, d: &Value) -> String {
     }
 }
 
+/// The page a map window loads: the Console's map screen standing alone
+/// (`frontend/console/map-window.html`), which frames the Map Viewer
+/// (`raidview.html?embed=1&hud=0`) between its own panels. Every opener —
+/// the Console's pop-out, a deep link, a notification, a chat reference —
+/// reaches a map window through `open_map_window`, so this is the one place
+/// the page is named.
+pub const WINDOW_PAGE: &str = "console/map-window.html";
+
+/// The URL of a map window on `target`.
+///
+/// `label` rides along so the page can subscribe to its own namespaced event
+/// names (`raid-*::<label>` — see spectator::emit) without having to replicate
+/// label_for's sanitisation in JS.
+fn window_url(target: &Target, label: &str, struct_id: Option<&str>, warning_route: Option<&str>) -> String {
+    let fragment = struct_id.map(|id| format!("#struct={id}")).unwrap_or_default();
+    // Validated routes contain only canonical URI segments and slashes. Escape
+    // embedded percent signs once more to put the route inside a query value.
+    let origin = warning_route.map(|r| format!("&warning={}", r.replace('%', "%25"))).unwrap_or_default();
+    format!("{WINDOW_PAGE}?{}&label={}{}{}", target.query(), label, origin, fragment)
+}
+
 /// Idempotent per location: a second request for a location already on screen
 /// raises that window instead of stacking a duplicate.
 pub fn open_window(
@@ -1133,14 +1165,7 @@ fn open_map_window(
         return Ok(w);
     }
 
-    // `label` rides along so the renderer can subscribe to its own namespaced
-    // event names (`raid-*::<label>` — see spectator::emit) without having to
-    // replicate label_for's sanitisation in JS.
-    let fragment = struct_id.map(|id| format!("#struct={id}")).unwrap_or_default();
-    // Validated routes contain only canonical URI segments and slashes. Escape
-    // embedded percent signs once more to put the route inside a query value.
-    let origin = warning_route.map(|r| format!("&warning={}", r.replace('%', "%25"))).unwrap_or_default();
-    let url = format!("raidview.html?{}&label={}{}{}", target.query(), label, origin, fragment);
+    let url = window_url(target, &label, struct_id, warning_route);
     let window = WebviewWindowBuilder::new(app, &label, WebviewUrl::App(url.into()))
         .title(target.title())
         // The map is wider than it is tall — six columns of 128px tiles plus
@@ -1800,6 +1825,60 @@ mod tests {
             parse_target(None, Some("9-61")).unwrap(),
         ] {
             assert!(label_for(t.key()).starts_with("raid-"));
+        }
+    }
+
+    // ── The map window's page ──────────────────────────────────────────────
+
+    #[test]
+    fn a_map_window_opens_the_console_kit_page_never_the_bare_map_viewer() {
+        let planet = parse_target(Some("2-1595"), None).unwrap();
+        assert_eq!(window_url(&planet, &label_for(planet.key()), None, None), "console/map-window.html?planet=2-1595&label=raid-2-1595");
+        let fleet = parse_target(None, Some("9-61")).unwrap();
+        assert_eq!(
+            window_url(&fleet, &label_for(fleet.key()), Some("5-812"), None),
+            "console/map-window.html?fleet=9-61&label=raid-9-61#struct=5-812"
+        );
+        // A raid warning's route rides in the query, its percent signs escaped once more.
+        assert_eq!(
+            window_url(&planet, "raid-2-1595", None, Some("comms/0-1/!r%3As/event/%24e/warning/%40a%3As")),
+            "console/map-window.html?planet=2-1595&label=raid-2-1595&warning=comms/0-1/!r%253As/event/%2524e/warning/%2540a%253As"
+        );
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../frontend");
+        let page = std::fs::read_to_string(dir.join(WINDOW_PAGE)).expect("the map window's page ships");
+        for needed in ["kit.css", "map-window.css", "kit.js", "map-window.js", "room-map.js", "../raidview-origin.js"] {
+            assert!(page.contains(needed), "{WINDOW_PAGE} loads {needed}");
+        }
+        // The Map Viewer page is only ever framed (`embed=1`): nothing in the app opens it bare.
+        let own = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/mcp/raid_view.rs")).unwrap();
+        assert!(!own.contains(&["WebviewUrl::App(\"raid", "view.html"].concat()));
+        let frame = std::fs::read_to_string(dir.join("console/room-map.js")).unwrap();
+        assert!(frame.contains("'&embed=1&hud=0'"), "the map window frames the Map Viewer embedded");
+    }
+
+    /// The map window signs nothing and holds no Console screen: its doors
+    /// open the Console. Each one must be a route the Console accepts.
+    #[test]
+    fn every_door_out_of_a_map_window_is_a_console_route() {
+        use crate::mcp::command_windows::console_route;
+        for route in [
+            "map/2-1595", "map/9-61", "map/2-1595/struct/5-812", "lab/lookup/object/2-1595", "lab/lookup/object/1-61",
+            "lab/lookup/object/5-812", "lab/lookup/object/9-61", "lab/history/raid/2-1595", "armada/orders/defend",
+            "guild/command/rally", "energy", "cluster/cluster", "comms", "comms/object/2-1595", "comms/object/9-61",
+        ] {
+            assert!(console_route(route).is_ok(), "{route}");
+        }
+    }
+
+    /// The window shows other players' words, so it stays where it was: it
+    /// may not sign or change settings, whatever page it now loads.
+    #[test]
+    fn a_map_window_is_still_untrusted() {
+        use crate::mcp::tools::board_pages::is_untrusted_label;
+        for t in [parse_target(Some("2-1595"), None).unwrap(), parse_target(None, Some("9-61")).unwrap()] {
+            let label = label_for(t.key());
+            assert!(is_untrusted_label(&label), "{label}");
+            assert!(!crate::mcp::web_board::is_board_window(&label), "{label} hears no Console event");
         }
     }
 

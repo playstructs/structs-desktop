@@ -81,7 +81,9 @@
         { key: 'work', name: 'Work', group: 'work', state: 'ok', word: 'OK', words: ['gpu', '412 MH/s'] },
         { key: 'agent', name: 'Agent', group: 'uplink', state: 'ok', word: 'OK', words: ['last call'], at_ms: NOW - 120e3 },
         { key: 'build', name: 'Build', group: 'uplink', state: 'ok', word: 'OK', words: ['0.1.524', 'update ready'] } ] } },
-    mcp_tx_snapshot: () => ({ queue: clone(Y.queue), queue_error: null, history: [
+    /* `names` (feed.rs names_for): who is behind each row's id. A Cluster act is filed under the struct it signs for. */
+    mcp_tx_snapshot: () => ({ queue: clone(Y.queue), queue_error: null, names: { '1-287': { name: 'Vanta-031', guild: '0-1', guild_name: 'Orbital Hydro' }, '5-932934': { owner: '1-287', owner_name: 'Vanta-031', type: 'Ore Refinery' } }, history: [
+      { outcome: 'success', action: '/structs.structs.MsgStructOreRefineryComplete', player_id: '5-932934', context: 'crew:5-932934', ts_ms: NOW - 30000 },
       { outcome: 'success', action: '/structs.structs.MsgStructMine', player_id: '1-287', tx_hash: 'ABCDEF0123456789', ts_ms: NOW - 60000 },
       { outcome: 'failed', action: '/structs.structs.MsgStructBuildInitiate', player_id: '1-271', translated: 'insufficient charge', ts_ms: NOW - 120000 },
       { outcome: 'skipped', action: '/structs.structs.MsgPlayerSend', context: 'sweep', translated: 'below threshold', ts_ms: NOW - 180000 } ], history_error: null, order_scope: null }),
@@ -89,7 +91,10 @@
     mcp_agent_tasks: { total: 2, tasks: [
       { id: 'task-1', summary: 'Raid 2-8840', tool: 'structs_strike', status: 'working', tool_error: false, reason: null, progress: 'hashing', created_at: new Date(NOW - 600e3).toISOString(), updated_at: new Date(NOW - 30e3).toISOString(), objects: ['2-8840'], has_sequence_report: false },
       { id: 'task-2', summary: 'Rent 0.5 kW', tool: 'structs_action', status: 'failed', tool_error: false, reason: 'insufficient alpha', created_at: new Date(NOW - 3600e3).toISOString(), updated_at: new Date(NOW - 3500e3).toISOString(), objects: [], has_sequence_report: false } ] },
-    mcp_feed_lines: { lines: [{ id: 'a1', t_ms: NOW - 300e3, actor: 'AGENT', words: 'rented 0.5 kW from Tidewright', severity: 'notice' }, { id: 'a2', t_ms: NOW - 900e3, actor: 'AGENT', words: 'set Harvest to 40 acts an hour' }] },
+    /* As on a live account (2026-12-12): the web board switched on by whatever reads it, again and again, across midnight. */
+    mcp_feed_lines: { lines: [{ id: 'a1', t_ms: NOW - 300e3, actor: 'AGENT', words: 'rented 0.5 kW from Tidewright', severity: 'notice' }, { id: 'a2', t_ms: NOW - 900e3, actor: 'AGENT', words: 'set Harvest to 40 acts an hour' },
+      { id: 'a3', t_ms: NOW - 1000e3, actor: 'AGENT', words: 'turned the web dashboard on' }, { id: 'a4', t_ms: NOW - 1100e3, actor: 'AGENT', words: 'turned the web dashboard on' }, { id: 'a5', t_ms: NOW - 1200e3, actor: 'AGENT', words: 'turned the web dashboard on' },
+      { id: 'a6', t_ms: NOW - 30 * 3600e3, actor: 'AGENT', words: 'launched 1 of 1 player(s)' }] },
     get_mcp_config: () => clone(Y.mcp),
     set_mcp_enabled: a => { Y.mcp.enabled = a.enabled; return clone(Y.mcp); },
     mcp_config_bundle: bundle,

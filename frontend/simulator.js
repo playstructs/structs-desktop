@@ -510,7 +510,8 @@
     }
     weapons(t).forEach(ws => {
       const name = t[ws === 'secondaryWeapon' ? 'secondary_weapon_label' : 'primary_weapon_label'] || String(Chain.weaponField(t, ws, '')).replace(/([a-z])([A-Z])/g, '$1 $2');
-      const label = K.L(up(name), 'hint'); label.classList.add('el');
+      /* A weapon's name is read whole ("CHIMERA MISSILES"): it wraps beside its damage, never an ellipsis. */
+      const label = K.L(up(name), 'hint'); label.classList.add('sim-wrap'); label.style.flex = '1 1 0'; label.title = name; label.dataset.weapon = '1';
       rows.push(K.tight(label, K.sp(), K.L((Chain.weaponField(t, ws, 'Damage') || 0) + ' DMG'), K.bat(K.charge(Chain.weaponField(t, ws, 'Charge') || 0))));
     });
     const reach = typeReach(t, ambit);
@@ -537,7 +538,8 @@
     } else if (!lock) {
       const list = K.col(Object.keys(TYPES).map(Number).filter(id => id !== COMMAND_ID && fits(TYPES[id], selection.ambit)).map(id => {
         const on = !!u && u.type === id;
-        const name = K.L(typeName(id), on ? 'primary' : ''); name.classList.add('el'); name.title = TYPES[id].type;
+        /* A struct's name is read whole: a long one ("MOBILE ARTILLERY") takes a second line, never an ellipsis. */
+        const name = K.L(typeName(id), on ? 'primary' : ''); name.classList.add('sim-name'); name.title = TYPES[id].type;
         const b = K.bxrow(name, K.sp(), sics(typeReach(TYPES[id], selection.ambit)), on ? K.L('PICKED', 'primary') : K.link('ADD', () => place(id)));
         b.dataset.type = String(id);
         if (on) b.classList.add('sx-on');
@@ -668,7 +670,7 @@
     document.title = 'Structs · ' + cap(m.text.toLowerCase());
     if (screen === 'raid') {
       K.put(left.items, K.el('span', 'sui-screen-nav-item sui-mod-active', 'RAID'));
-      K.put(right.items, K.el('span', 'sui-screen-nav-item sui-mod-active', up(raid.title)));
+      K.put(right.items, (n => { if (K.places && K.places.name(raid.planet)) n.title = K.placeText(raid.planet, null, true); return n; })(K.el('span', 'sui-screen-nav-item sui-mod-active', up(K.places && K.places.name(raid.planet) ? K.placeText(raid.planet) : raid.title))));
       return;
     }
     const at = STEPS.indexOf(screen);
@@ -1118,8 +1120,11 @@
       const tallies = K.grid(2, K.stat('YOU LOST', String(lost(YOU.id)), 'OF ' + of(YOU.id), lost(YOU.id) ? 'warning' : 'primary'),
         K.stat('THEY LOST', String(lost(CPU.id)), 'OF ' + of(CPU.id), 'primary'), K.stat('DAMAGE', String(you.damage || 0)), K.stat('TAKEN', String(cpu.damage || 0)));
       tallies.classList.add('sx-close'); tallies.id = 'tallies';
-      const row = (label, key) => K.tight(K.L(label, 'hint'), K.sp(), K.L(String(you[key] || 0)), K.L(String(cpu[key] || 0), 'destructive'));
-      const out = [tallies, K.sec('TALLY', row('ATTACKS', 'attacks'), row('SHOTS EVADED', 'evaded'), row('DEFENDER BLOCKS', 'blocked'), row('COUNTER DAMAGE', 'countered'))];
+      /* Two figures a row: whose each is stands over its column. */
+      const cell = (text, tone) => { const n = K.L(text, tone); n.classList.add('sim-tally'); return n; };
+      const row = (label, key) => K.tight(K.L(label, 'hint'), K.sp(), cell(String(you[key] || 0)), cell(String(cpu[key] || 0), 'destructive'));
+      const heads = K.tight(K.sp(), cell('YOU', 'hint'), cell(up(debrief.them), 'hint')); heads.id = 'tally-heads'; heads.lastChild.title = up(debrief.them);
+      const out = [tallies, K.sec('TALLY', heads, row('ATTACKS', 'attacks'), row('SHOTS EVADED', 'evaded'), row('DEFENDER BLOCKS', 'blocked'), row('COUNTER DAMAGE', 'countered'))];
       let top = null;
       const by = s.byStruct || {};
       Object.keys(by).forEach(id => {
@@ -1150,9 +1155,7 @@
       out.push(tag(K.sec('TURNING POINTS · ' + points.length, points.length ? points.map(p => K.T(p)) : K.empty('NO STRUCTS DESTROYED')), 'moments'));
       let link = '';
       try { link = SimCode.link(shareConfig(x.config)) + (x.result ? '/' + x.result : ''); } catch (e) { link = ''; }
-      const field = K.entry('Battle link', '', link.replace(/^https?:\/\//, ''));
-      field.field.readOnly = true; field.field.id = 'db-link';
-      out.push(K.sec('SHARE', field, K.tight(tag(K.link('COPY LINK', () => copyFor(x.config, x.result, x.line)), 'db-copy'), K.sp(), tag(K.link('POST', shareResult), 'db-post-to'))));
+      out.push(K.sec('SHARE', linkText(link, 'db-link'), K.tight(tag(K.link('COPY LINK', () => copyFor(x.config, x.result, x.line)), 'db-copy'), K.sp(), tag(K.link('POST TO MESSAGES', shareResult), 'db-post-to'))));
       const next = [];
       if (stepTo && !liveRole && !fixedRun) next.push(tag(K.link(debrief.easier ? 'TRY ' + up(stepTo) : 'TRY ' + up(stepTo), () => { const c = clone(initial); c.difficulty = stepTo; start(c); }), 'db-harder'));
       if (!liveRole && !fixedRun) next.push(tag(K.link('SWAP SIDES', () => start(swappedConfig(initial))), 'db-swap'));
@@ -1231,20 +1234,26 @@
     try { copyText((line ? line + ' — ' : '') + battleLink(config) + (result ? '/' + result : ''), 'Result copied', 'Share result'); }
     catch (e) { message('This battle cannot be shared: ' + e.message); }
   }
+  /* A battle's link, whole: it wraps onto as many lines as it needs and can be selected, in its own case (a
+   * one-line field showed only its start). */
+  function linkText(link, id) {
+    const n = K.T(String(link || '').replace(/^https?:\/\//, '') || '—');
+    n.classList.add('sim-link'); n.id = id; n.setAttribute('aria-label', 'Battle link');
+    return n;
+  }
   /* Share, from setup: the battle's link to copy, a room to post it to, and
    * a link to paste in its place. */
   function openShare() {
     openDialog('Share', (fit, close) => {
       let link = '';
       try { link = battleLink(currentConfig()); } catch (e) { link = ''; }
-      const out = K.entry('Battle link', '', link.replace(/^https?:\/\//, ''));
-      out.field.readOnly = true;
+      const out = linkText(link, 'share-link');
       const code = K.entry('Paste a battle', 'STRUCTS.APP/SIM/…', '');
       code.field.id = 'layout-code'; code.field.autocomplete = 'off'; code.field.spellcheck = false;
       const load = () => { try { applyConfig(parsePasted(code.field.value.trim())); close(); message('Battle loaded'); } catch (e) { message(e.message); } };
       code.field.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); load(); } });
       K.add(fit, [K.sec('THIS BATTLE', out, K.tight(tag(K.link('COPY LINK', () => { close(); copyLink(currentConfig()); }), 'export'), K.sp(),
-        tag(K.link('POST', () => { close(); social.openPost(currentConfig(), null); }), 'post-to'))),
+        tag(K.link('POST TO MESSAGES', () => { close(); social.openPost(currentConfig(), null); }), 'post-to'))),
       K.sec('PASTE A BATTLE', code, K.tight(K.sp(), tag(K.btn('LOAD BATTLE', 'primary', load), 'code-load'))),
       K.sec('SAVED SETUP', K.tight(tag(K.link('SAVE', () => {
         try { window.localStorage.setItem(DRAFT_KEY, SimCode.encode(shareConfig(currentConfig()))); message('Setup saved on this device'); }
@@ -1363,6 +1372,8 @@
     stopBattle(); dropBoard();
     if (raidHost) { raidHost.destroy(); raidHost = null; }
     raid = { planet: String(o.planet), title: 'PLANET ' + o.planet };
+    /* The planet by its name once it is known (kit.js K.places): the nav item is drawn again when it arrives. */
+    if (K.places && !K.places.known(raid.planet)) { const asked = raid.planet; K.places.need([asked]).then(() => { if (raid && raid.planet === asked && K.places.name(asked)) renderNav(); }); }
     screen = 'raid'; document.body.dataset.screen = 'raid';
     [left.fit, rightTop, over].forEach(repaint);
     keep(rightFoot, []); layLeft([]);

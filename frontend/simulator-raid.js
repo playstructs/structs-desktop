@@ -127,6 +127,19 @@
       return out;
     }, []);
   }
+  /* The planet by its name (kit.js K.places: the reading's own, else the one asked for), its id beside it; PLANET and the id when it has none. */
+  var placeAsked = null;
+  function placeSaid(s) {
+    var P = K.places, n = P ? K.placeText(V.planet, s && s.planet_name) : V.planet;
+    if (P && n === V.planet && !P.known(V.planet) && placeAsked !== V.planet) { placeAsked = V.planet; P.need([V.planet]).then(function () { if (P.name(V.planet)) draw(); }); }
+    return n !== V.planet ? n : 'Planet ' + V.planet;
+  }
+  function placeHead(s) {
+    var n = placeSaid(s), named = n !== 'Planet ' + V.planet, l = K.L(up(n));
+    if (!named) return l;
+    l.title = n + ' · ' + V.planet;
+    return K.tight(l, K.L(V.planet, 'hint'));
+  }
   function draw() {
     var u = shell();
     if (!u) return;
@@ -134,9 +147,9 @@
     if (mapFor !== s) { mapFor = s; u.map(s); }
     var back = K.link('BATTLE SETUP', function () { ui = null; u.leave(); });
     back.id = 'raid-back';
-    var head = K.tight(K.ibox('planet', 'accent-destructive'), K.col(K.L('PLANET ' + V.planet), K.L(s ? up(str(s.owner_name || s.owner)) + SEP + str(s.owner) : 'NOT READ', s ? 'hint' : 'destructive')));
+    var head = K.tight(K.ibox('planet', 'accent-destructive'), K.col(placeHead(s), K.L(s ? up(str(s.owner_name || s.owner)) + SEP + str(s.owner) : 'NOT READ', s ? 'hint' : 'destructive')));
     head.id = 'raid-head';
-    if (!s) { K.put(u.left, head); K.put(u.foot, K.tight(back)); K.put(u.right, K.empty('PLANET ' + V.planet + ' NOT READ')); return; }
+    if (!s) { K.put(u.left, head); K.put(u.foot, K.tight(back)); K.put(u.right, K.empty(up(placeSaid(null)) + ' NOT READ')); return; }
     var defs = (s.structs || []).filter(function (x) { return x.side !== 'attacker' && x.defending && !x.destroyed; }).length;
     var ownCh = num(s.owner_last_action) != null && num(s.height) ? level(s.height - s.owner_last_action) : null;
     var planet = K.sec('PLANET',

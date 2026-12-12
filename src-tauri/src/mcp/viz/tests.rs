@@ -625,3 +625,102 @@ fn guild_power_uses_membership_in_the_observed_snapshot() {
     assert!(result["cells"][0]["ready"].is_null());
     assert_eq!(result["substations"][0]["members_in_scope"], 1);
 }
+
+/// REVIEW_2 fix-first 1 and 2, shaped like the raid on 2-111085: the owner's
+/// own fleet came home the day before, our fleet arrived at 01:03 and left at
+/// 01:55, and our attackers died to return fire.
+#[test]
+fn a_raid_runs_from_the_raiders_arrival_and_counts_attackers_killed_by_return_fire() {
+    let c = db();
+    let p = "2-111085";
+    let f = |ts: f64, cat: &str, d: Value| put(&c, ts, cat, &format!("structs.planet.{p}.1-9000"), d);
+    // The defender's own fleet, home the morning before: not this raid.
+    f(at(0, 10, 38), "fleet_arrive", json!({ "fleet_id": "9-9000", "planet_id": p }));
+    // An earlier raid on the same planet, by somebody else, ended.
+    f(at(0, 12, 0), "raid_status", json!({ "status": "initiated", "planet_id": p, "player_id": "1-9000", "fleet_id": "9-7000" }));
+    f(at(0, 12, 5), "struct_attack", json!({ "attackerPlayerId": "1-7000", "attackerStructId": "5-70", "eventAttackShotDetail": [
+        { "targetPlayerId": "1-9000", "targetStructId": "5-90", "targetStructOperatingAmbit": "land", "targetDestroyed": true }] }));
+    f(at(0, 12, 30), "raid_status", json!({ "status": "attackerRetreated", "planet_id": p, "player_id": "1-9000", "fleet_id": "9-7000" }));
+    // Ours.
+    f(at(1, 1, 3), "fleet_arrive", json!({ "fleet_id": "9-301", "planet_id": p, "block_height": 500 }));
+    f(at(1, 1, 3), "raid_status", json!({ "status": "initiated", "planet_id": p, "player_id": "1-9000", "fleet_id": "9-301", "block_height": 500 }));
+    // The target's own counter kills our attacker.
+    f(at(1, 1, 10), "struct_attack", json!({ "attackerPlayerId": raider(0), "attackerStructId": "5-1", "attackerStructType": "Starfighter",
+        "attackerHealthBefore": "2", "attackerHealthAfter": "0", "eventAttackShotDetail": [
+        { "targetPlayerId": "1-9000", "targetStructId": "5-90", "targetStructType": "Command Ship", "targetStructOperatingAmbit": "space",
+          "targetHealthBefore": "6", "targetHealthAfter": "4", "targetCountered": true, "targetCounterDestroyedAttacker": true }] }));
+    // A defender's counter kills the next one; its shot destroys the blocker that stepped in.
+    f(at(1, 1, 20), "struct_attack", json!({ "attackerPlayerId": raider(0), "attackerStructId": "5-2", "attackerStructType": "Starfighter", "eventAttackShotDetail": [
+        { "targetPlayerId": "1-9000", "targetStructId": "5-90", "targetStructType": "Command Ship", "targetStructOperatingAmbit": "space", "blocked": true,
+          "blockedByStructId": "5-939896", "blockedByStructType": "Frigate", "blockerDestroyed": true,
+          "eventAttackDefenderCounterDetail": [{ "counterByStructId": "5-91", "counterDamage": "2", "counterDestroyedAttacker": true }] }] }));
+    // The planet's cannon kills the third, after it destroyed a target.
+    f(at(1, 1, 30), "struct_attack", json!({ "attackerPlayerId": raider(0), "attackerStructId": "5-3", "attackerStructType": "Tank",
+        "planetaryDefenseCannonDamageDestroyedAttacker": true, "eventAttackShotDetail": [
+        { "targetPlayerId": "1-9000", "targetStructId": "5-92", "targetStructType": "Tank", "targetStructOperatingAmbit": "land", "targetDestroyed": true },
+        { "targetPlayerId": "1-9000", "targetStructId": "5-93", "targetStructType": "Tank", "targetStructOperatingAmbit": "land" }] }));
+    // One that lived.
+    f(at(1, 1, 40), "struct_attack", json!({ "attackerPlayerId": raider(0), "attackerStructId": "5-4", "attackerStructType": "Tank",
+        "attackerHealthBefore": 3, "attackerHealthAfter": 2, "eventAttackShotDetail": [
+        { "targetPlayerId": "1-9000", "targetStructId": "5-93", "targetStructType": "Tank", "targetStructOperatingAmbit": "land" }] }));
+    f(at(1, 1, 55), "fleet_depart", json!({ "fleet_id": "9-301", "planet_id": p }));
+    f(at(1, 1, 55), "raid_status", json!({ "status": "attackerRetreated", "planet_id": p, "player_id": "1-9000", "fleet_id": "9-301" }));
+    let frames = planet_frames(&c, p, NOW - 7.0 * 86_400_000.0, NOW).unwrap();
+    let v = timeline(&frames, &ctx(), &Scope::Armada, p, NOW);
+
+    // Fix-first 2: the clock starts at OUR fleet's arrival, 52 minutes before the end.
+    let raid = &v["raid"];
+    assert_eq!(raid["fleet"], "9-301");
+    assert_eq!(raid["raider"], raider(0));
+    assert_eq!(raid["defender"], "1-9000");
+    assert_eq!(raid["side"], "us");
+    assert_eq!(raid["from"], "arrival");
+    assert_eq!(raid["from_ms"], at(1, 1, 3));
+    assert_eq!(raid["to_ms"], at(1, 1, 55));
+    assert_eq!(raid["took_ms"], 52.0 * 60_000.0);
+    assert_eq!(raid["after_ms"], at(0, 12, 30), "the raid before this one ends where this one may begin");
+    assert_eq!(raid["raider_guild"], "0-1");
+    assert_eq!(raid["defender_guild"], "0-2");
+
+    // Fix-first 1: three attackers died to return fire, each once; the blocker died too.
+    let marks: Vec<&Value> = v["lanes"].as_array().unwrap().iter().flat_map(|l| l["marks"].as_array().unwrap().iter()).collect();
+    let ours_dead: Vec<&str> = marks.iter().filter(|m| m["side"] == "us" && m["attacker_destroyed"] == true).map(|m| m["attacker_struct"].as_str().unwrap()).collect();
+    assert_eq!(ours_dead.len(), 3, "{ours_dead:?}");
+    for id in ["5-1", "5-2", "5-3"] {
+        assert!(ours_dead.contains(&id), "{id} died to return fire");
+    }
+    assert!(!ours_dead.contains(&"5-4"), "hit, not destroyed");
+    let blocker = marks.iter().find(|m| m["blocker_destroyed"] == true).unwrap();
+    assert_eq!(blocker["blocker_struct"], "5-939896");
+    assert_eq!(blocker["blocker_type"], "Frigate");
+    // The cannon's kill is written once, on the volley's last shot.
+    let cannon: Vec<&&Value> = marks.iter().filter(|m| m["attacker_struct"] == "5-3").collect();
+    assert_eq!(cannon.len(), 2);
+    assert_eq!(cannon.iter().filter(|m| m["attacker_destroyed"] == true).count(), 1);
+}
+
+#[test]
+fn a_raid_with_no_arrival_in_the_record_starts_at_its_initiated_and_a_live_one_has_no_end() {
+    let c = db();
+    let p = "2-4410";
+    let f = |ts: f64, cat: &str, d: Value| put(&c, ts, cat, &format!("structs.planet.{p}.1-9000"), d);
+    f(at(1, 2, 0), "raid_status", json!({ "status": "initiated", "planet_id": p, "player_id": "1-9000", "fleet_id": "9-301" }));
+    f(at(1, 2, 9), "raid_status", json!({ "status": "raidSuccessful", "planet_id": p, "player_id": "1-9000", "fleet_id": "9-301", "seized_ore": 12 }));
+    let frames = planet_frames(&c, p, NOW - 86_400_000.0, NOW).unwrap();
+    let v = timeline(&frames, &ctx(), &Scope::Armada, p, NOW);
+    assert_eq!(v["raid"]["from"], "initiated");
+    assert_eq!(v["raid"]["took_ms"], 9.0 * 60_000.0);
+    assert_eq!(v["raid"]["live"], false);
+    // A second raid begins and has not ended.
+    f(at(1, 3, 0), "raid_status", json!({ "status": "initiated", "planet_id": p, "player_id": "1-9000", "fleet_id": "9-302" }));
+    let frames = planet_frames(&c, p, NOW - 86_400_000.0, NOW).unwrap();
+    let v = timeline(&frames, &ctx(), &Scope::Armada, p, NOW);
+    assert_eq!(v["raid"]["fleet"], "9-302");
+    assert_eq!(v["raid"]["live"], true);
+    assert!(v["raid"]["to_ms"].is_null());
+    assert!(v["raid"]["took_ms"].is_null());
+    assert_eq!(v["raid"]["after_ms"], at(1, 2, 9));
+    // No raid in the frames: no raid named.
+    let none = timeline(&[], &ctx(), &Scope::Armada, p, NOW);
+    assert!(none["raid"].is_null());
+}

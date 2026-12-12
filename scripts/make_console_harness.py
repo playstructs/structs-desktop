@@ -38,5 +38,12 @@ for f in fixtures:
 # The menu alone (console/menu.html), as the window over the game loads it: /_harness_console_menu.html
 menu = re.sub(r'(src|href)="([^"#:]+)"', rebase, open(os.path.join(FE, "console", "menu.html")).read())
 open(os.path.join(FE, "_harness_console_menu.html"), "w").write(menu.replace('<script src="console/services.js">', tag("_base.js") + tag("menu.js") + '<script src="console/services.js">', 1))
+# The map window alone (console/map-window.html), as a `raid-*` window loads it:
+# /_harness_map_window.html?planet=2-223 (quiet) · ?planet=2-8812 (raid live, messages) · ?planet=2-95905 (mined out) · ?fleet=9-271
+for src in ["_mapwindow.js"]:
+    shutil.copy(os.path.join(ROOT, "scripts", "console-fixtures", src), os.path.join(FE, "_fixtures_console_" + src.lstrip("_")))
+win = re.sub(r'(src|href)="([^"#:]+)"', rebase, open(os.path.join(FE, "console", "map-window.html")).read())
+open(os.path.join(FE, "_harness_map_window.html"), "w").write(win.replace('<script src="board-shim.js">', tag("_base.js") + tag("map.js") + tag("_mapwindow.js") + '<script src="board-shim.js">', 1))
+print("wrote frontend/_harness_map_window.html (the map window alone)")
 print("wrote frontend/_harness_console.html and one page per fixture:", ", ".join(f[:-3] for f in fixtures))
 print("wrote frontend/_harness_console_menu.html (the menu alone)")

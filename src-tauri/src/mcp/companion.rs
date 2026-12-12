@@ -596,6 +596,13 @@ pub fn tray_state(app: &tauri::AppHandle) -> Value {
     v["ore"] = json!(ore);
     v["planet"] = json!(planet);
     v["block"] = json!(block);
+    // The names of the planets the menu says (home, raids, the needs' words): the snapshot, no chain read.
+    let mut places: Vec<String> = planet.iter().cloned().collect();
+    places.extend(raids.as_array().into_iter().flatten().filter_map(|p| p.as_str().map(String::from)));
+    for t in need_rows.as_array().into_iter().flatten().filter_map(|r| r.get("title").and_then(|t| t.as_str())) {
+        places.extend(crate::mcp::planet_names::ids_in(t));
+    }
+    v["planet_names"] = crate::mcp::planet_names::names_from(&places, &crate::mcp::planet_names::name_of);
     v["need_rows"] = need_rows;
     v["raids"] = raids;
     v["headroom_mw"] = json!(crate::mcp::energy_card::last_headroom_mw(POWER_MAX_AGE_MS));

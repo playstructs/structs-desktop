@@ -102,6 +102,8 @@
   const words = e => K.up(String((e && e.message) || e || 'Unavailable')).slice(0, 80);
   const oops = (e, retry) => K.failed(e, retry, true);
   const hhmm = ms => { if (!Number.isFinite(Number(ms)) || !Number(ms)) return '—'; const d = new Date(Number(ms)); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  /* A time with its date when it is not today: a list that crosses midnight says which day each row is. */
+  const stamp = ms => { if (!Number.isFinite(Number(ms)) || !Number(ms)) return '—'; const d = new Date(Number(ms)); return (d.toDateString() === new Date().toDateString() ? '' : K.up(d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })) + ' ') + hhmm(ms); };
   const head = (backText, backTo, title, ...rest) => K.row(K.back(backText, backTo), K.L(title), K.sp(), ...rest);
   const flush = s => { s.classList.add('sx-flush'); return s; };
   /* A label that gives way with an ellipsis inside a table cell. */
@@ -219,7 +221,7 @@
       if (!v || !Array.isArray(v.parts)) throw Error('Status readings unavailable');
       const sick = v.parts.filter(p => p.state !== 'ok'), build = v.parts.find(p => p.key === 'build');
       /* SAYS is read whole in its column (it wraps); the row under the pointer, or the one picked, is said again under the table. */
-      const says = p => K.up((p.words || []).join(' · ')) || '—';
+      const says = p => K.up(K.places.words((p.words || []).join(' · '))) || '—';
       const detail = K.el('div', 'sx-says');
       let picked = ui.part ? v.parts.findIndex(p => p.key === ui.part) : -1;
       const show = i => {
@@ -238,13 +240,13 @@
         return [d.queue == null ? K.kv('WAITING', '—') : K.kv('WAITING', String((q.action_queue || []).length + (q.immediate_queue || []).length)),
           K.kv('REFUSED · LAST ' + hist.length, String(hist.filter(x => x.outcome === 'failed').length), hist.some(x => x.outcome === 'failed') ? 'warning' : '')];
       });
-      const guild = part(ctx, () => ctx.S.accountContext(), a => K.kv('GUILD', K.up(a.guild_name || a.guild_id || '—')));
+      const guild = part(ctx, () => ctx.S.accountContext(), a => K.kv('GUILD', guildLabel(ctx, a)));
       const logs = K.col();
       let saving = false;
       async function saveLogs() {
         if (saving) return;
         saving = true; fill(logs, K.loading('SAVING'));
-        try { const r = await ctx.S.exportLogBundle(); if (ctx.alive()) fill(logs, K.alert('SAVED' + (r && Number.isFinite(Number(r.mb)) ? ' · ' + r.mb + ' MB' : ''), 'default', 'success'), r && r.path ? clip(K.up(r.path), 196, 'hint') : null); }
+        try { const r = await ctx.S.exportLogBundle(); if (ctx.alive()) fill(logs, K.alert('SAVED' + (r && Number.isFinite(Number(r.mb)) ? ' · ' + r.mb + ' MB' : ''), 'default', 'success'), r && r.path ? (a => { a.dataset.asWritten = '1'; return a; })(K.P(String(r.path), 'hint')) : null); }
         catch (e) { if (ctx.alive()) fill(logs, oops(e)); }
         saving = false;
       }
@@ -266,9 +268,21 @@
       const q = d.queue || {}, waiting = [...(q.immediate_queue || []), ...(q.action_queue || [])], hist = Array.isArray(d.history) ? d.history : [];
       const short = a => K.up(String(a || '—').replace(/^\/structs\.structs\.Msg/, '').replace(/([a-z])([A-Z])/g, '$1 $2'));
       const rows = [], ids = [];
-      if (q.in_flight && q.in_flight.id) { rows.push([short(q.in_flight.type_short), 'YOU', K.B('SENDING'), K.L('', 'hint')]); ids.push(null); }
-      for (const t of waiting) { const eta = q.etas && q.etas[t.id]; rows.push([short(t.type_short), 'YOU', K.B('WAITING', 'warning'), K.L(eta && Number.isFinite(eta.blocksRemaining) ? eta.blocksRemaining + ' BLOCKS' : t.attempts ? 'TRY ' + (t.attempts + 1) : 'QUEUE', 'hint')]); ids.push(t.id); }
-      for (const x of hist) { rows.push([short(x.action), K.up(x.player_id || x.context || '—'), x.outcome === 'success' ? K.B('ACCEPTED', 'solid') : x.outcome === 'failed' ? K.B('REFUSED', 'destructive') : K.B(K.up(x.outcome || '—'), 'warning'), K.L(K.up(x.translated || (x.ts_ms ? K.ago(x.ts_ms) + ' AGO' : '—')), 'hint')]); ids.push(null); }
+      /* FOR is whose act it is, by name (the backend sends `names` with the rows): a Cluster act is filed under the
+         struct it signs for, so that row names the struct's owner first and the struct second. WHEN is an age and
+         WHY a refusal's reason: one column never holds both. */
+      const names = d.names || {};
+      const whoFor = id => {
+        if (!/^\d{1,2}-\d{1,9}$/.test(String(id || ''))) return K.whole(K.up(id || '—'));
+        const n = names[id] || {}, kind = String(id).split('-')[0];
+        const a = K.link(kind === '1' ? K.up(Shell.named(n.name || id, id)) : n.owner ? K.up(Shell.named(n.owner_name || n.owner, n.owner)) : String(id), () => Shell.dossier(kind === '1' ? id : n.owner || id));
+        a.title = String(id); a.classList.add('sx-whole');
+        return kind === '1' || !n.owner ? a : K.col(a, K.whole((n.type ? K.structName(n.type, true) + ' ' : '') + id, 'hint'));
+      };
+      const why = x => (x.translated ? K.whole(K.up(x.translated), 'hint') : '');
+      if (q.in_flight && q.in_flight.id) { rows.push([K.whole(short(q.in_flight.type_short)), 'YOU', K.B('SENDING'), K.L('NOW', 'hint'), '']); ids.push(null); }
+      for (const t of waiting) { const eta = q.etas && q.etas[t.id]; rows.push([K.whole(short(t.type_short)), 'YOU', K.B('WAITING', 'warning'), K.L(eta && Number.isFinite(eta.blocksRemaining) ? 'IN ' + eta.blocksRemaining + ' BLOCKS' : 'QUEUED', 'hint'), t.attempts ? K.L('TRY ' + (t.attempts + 1), 'hint') : '']); ids.push(t.id); }
+      for (const x of hist) { rows.push([K.whole(short(x.action)), whoFor(x.player_id || x.context), x.outcome === 'success' ? K.B('ACCEPTED', 'solid') : x.outcome === 'failed' ? K.B('REFUSED', 'destructive') : K.B(K.up(String(x.outcome || '—').replace(/_/g, ' ')), 'warning'), K.L(x.ts_ms ? K.ago(x.ts_ms) + ' AGO' : '—', 'hint'), why(x)]); ids.push(null); }
       let on = -1;
       const tools = K.row(), note = K.col(), body = K.col();
       const mutate = async (op, id) => {
@@ -284,7 +298,7 @@
         }, id ? 'accent' : 'hint');
         const cancel = K.link('CANCEL', () => { if (id) Shell.ticket({ title: 'Cancel a queued act', tone: 'destructive', verb: 'CANCEL IT', rows: [['act', rows[on][0]], ['id', id]], sign: () => mutate('cancel', id) }).then(done => { if (done && ctx.alive()) ctx.refresh(); }); }, id ? 'destructive' : 'hint');
         fill(tools, K.L(rows.length ? '1–' + rows.length + ' · ' + waiting.length + ' WAITING' : '', 'hint'), K.sp(), up, cancel);
-        fill(body, rows.length ? K.table([['ACT', 34], ['FOR', 20], ['STATE', 20], ['WHY', 26]], rows, { on, onRow: i => { on = ids[i] ? i : -1; draw(); } }) : K.empty('NOTHING SIGNED YET'));
+        fill(body, rows.length ? K.table([['ACT', 28], ['FOR', 20], ['STATE', 18], ['WHEN', 14], ['WHY', 20]], rows, { on, onRow: i => { on = ids[i] ? i : -1; draw(); } }) : K.empty('NOTHING SIGNED YET'));
       }
       draw();
       return [d.queue_error ? K.alert(words(d.queue_error), 'warning') : null, d.history_error ? K.alert(words(d.history_error), 'warning') : null,
@@ -308,7 +322,12 @@
     const did = part(ctx, () => ctx.S.agentActivity(), d => {
       const lines = d && Array.isArray(d.lines) ? d.lines : null;
       if (!lines) throw Error((d && d.error) || 'Agent activity unavailable');
-      return K.sec('WHAT THEY DID', ...(lines.length ? lines.slice(0, 8).map(l => K.T(hhmm(l.t_ms) + ' · ' + String(l.words || '').slice(0, 140))) : [K.empty('NOTHING YET')]));
+      /* Newest first. The same act back to back (the web board switched on, and on, and on) is one line with its
+         count; each line carries its date when it is not today, and is read whole in the label face. */
+      const say = w => String(w || '').replace(/\bweb dashboard\b/gi, 'web board').replace(/(\d[\d,]*) ((?:[A-Za-z]+ ){0,2}?)([A-Za-z]+)\((s|es)\)/g, (m, n, mid, word, tail) => n + ' ' + mid + word + (Number(n.replace(/,/g, '')) === 1 ? '' : tail)).replace(/\((s|es)\)/g, '$1');
+      const folded = [];
+      for (const l of lines) { const w = say(l.words), last = folded[folded.length - 1]; if (last && last.words === w) { last.n++; continue; } folded.push({ t_ms: l.t_ms, words: w, n: 1 }); }
+      return K.sec('WHAT THEY DID', ...(folded.length ? folded.slice(0, 8).map(l => { const row = K.tight(K.L(stamp(l.t_ms), 'hint'), K.whole(K.places.words(l.words)), l.n > 1 ? K.B('×' + l.n) : null); row.style.alignItems = 'flex-start'; row.firstChild.style.flex = 'none'; row.title = l.words; return row; }) : [K.empty('NOTHING YET')]));
     }, 'READING ACTIVITY', () => K.sec('WHAT THEY DID', inDesktopApp()));
     const access = part(ctx, () => Promise.all([ctx.S.agentAccess(), soft(ctx.S.networkHealth(), null)]), ([c, h], again) => {
       if (!c || typeof c.enabled !== 'boolean') throw Error('Agent access setting unavailable');
@@ -359,8 +378,13 @@
         s.input.indeterminate = some && !all;
         return s;
       });
+      /* TELL ME ABOUT is on this screen once (L14): this section, whose last row is the way in to every event and
+         says how many there are. */
+      const every = door('EVERY EVENT', '#settings/settings/routes', 'READING');
+      Promise.resolve().then(() => within(Promise.resolve().then(() => ctx.S.notificationRoutes()))).then(r => { if (ctx.alive()) every.says(((r && r.rows) || []).length + ' ' + (((r && r.rows) || []).length === 1 ? 'EVENT' : 'EVENTS')); },
+        e => { if (!ctx.alive()) return; if (elsewhere(e)) { every.says('IN THE DESKTOP APP'); every.shut(); } else { every.says('NOT READ', 'warning'); every.title = String((e && e.message) || e); } });
       return flush(K.sec('TELL ME ABOUT', sw(ctx, 'DESKTOP ALERTS', d.enabled, v => ctx.S.saveDesktopAlerts(d, { enabled: v }, ctx.alive), again),
-        d.permission === false ? K.tight(K.L('NOT ALLOWED BY THE SYSTEM', 'warning')) : null, ...rows, K.tight(K.link('EVERY EVENT', '#settings/settings/routes'))));
+        d.permission === false ? K.tight(K.L('NOT ALLOWED BY THE SYSTEM', 'warning')) : null, ...rows, every));
     }, 'READING ALERTS');
   }
   /* Protect my own is set with the doctrine (Armada ▸ Orders ▸ Doctrine, through its ticket): here it is a
@@ -386,7 +410,6 @@
   function more(ctx) {
     const strip = HudStrip.read(), n = (v, one, many) => v + ' ' + (v === 1 ? one : many);
     const rows = [
-      ['TELL ME ABOUT', '#settings/settings/routes', () => ctx.S.notificationRoutes().then(d => n((d.rows || []).length, 'EVENT', 'EVENTS'))],
       ['STRIP', '#settings/settings/strip', () => (strip.on ? 'ON · ' : 'OFF · ') + n(strip.items.length, 'READING', 'READINGS'), strip.on ? 'primary' : ''],
       ['MENU BAR', '#settings/settings/menubar', () => ctx.S.traySettings().then(t => n(t.items.length, 'READING', 'READINGS'))],
       ['WINDOWS', '#settings/settings/windows', () => ctx.S.desktopLayouts().then(d => n((d.layouts || []).length, 'LAYOUT', 'LAYOUTS'))],
@@ -414,7 +437,8 @@
       return sw(ctx, 'AGENT ACCESS', c.enabled, async v => { const r = await ctx.S.saveAgentAccess(v); if (!r || r.enabled !== v) throw Error('The change was not confirmed'); }, again);
     }, 'READING AGENT ACCESS', () => inDesktopApp('AGENT ACCESS'));
     ctx.host.append(K.grid(3, K.stack(sound, engine, textSize(ctx)), alertsSection(ctx), K.stack(flush(K.sec('DESKTOP', protectState(ctx), board, agent, K.tight(K.link('AGENT ACCESS AND TASKS', '#settings/status/agents')))), more(ctx))),
-      K.row(K.sp(), K.btn('BACK UP IDENTITY', 'secondary', '#settings/accounts'), K.btn('ACCOUNTS', 'secondary', '#settings/accounts')));
+      /* ACCOUNTS is the tab beside this one: it is not said again here as a button (L14). */
+      K.row(K.sp(), K.btn('BACK UP IDENTITY', 'secondary', '#settings/accounts')));
   }
 
   /* Where each event is told. */
@@ -713,13 +737,28 @@
     }, 'READING SOUND');
   }
 
+  /* The player's guild by name (T3): the account's own name for it, else the saved guild connection's, else the guild's
+     card (`matrix_refs`, the cards the dossier reads); asked once a session; the bare id only while no name is known.
+     The id stays on the title. */
+  const GUILD_NAMES = new Map();
+  function guildLabel(ctx, a, none, tone) {
+    const id = a && a.guild_id, label = K.L(K.up((a && a.guild_name) || id || none || '—'), tone);
+    if (id) label.title = id;
+    if (!id || (a && a.guild_name)) return label;
+    const saved = () => Promise.resolve().then(() => ctx.S.guildConnections()).then(list => { const g = (Array.isArray(list) ? list : []).find(x => x && x.guild_id === id); return (g && (g.name || g.guild_tag)) || ''; }, () => '');
+    const card = () => (ctx.S.objectSummaries ? Promise.resolve().then(() => ctx.S.objectSummaries([id])).then(v => { const c = ((v && v.refs) || []).find(x => x && x.id === id), n = c && typeof c.title === 'string' ? c.title.trim() : ''; return n && n !== id ? n : ''; }, () => '') : Promise.resolve(''));
+    if (!GUILD_NAMES.has(id)) GUILD_NAMES.set(id, saved().then(n => n || card()).then(n => { if (!n) GUILD_NAMES.delete(id); return n; }));
+    GUILD_NAMES.get(id).then(name => { if (name && ctx.alive()) label.textContent = K.up(name); });
+    return label;
+  }
+
   /* ══ ACCOUNTS ═══════════════════════════════════════════════════════════ */
   function accounts(ctx) {
     load(ctx, () => ctx.S.accountContext(), a => {
       if (!a || !a.player_id) return [K.empty('NO PLAYER SIGNED IN'), K.tight(K.link('OPEN THE GAME ACCOUNT', () => ctx.S.openAccount('account')))];
       const note = K.col();
       const open = section => async () => { fill(note, K.loading('OPENING')); try { await ctx.S.openAccount(section); if (ctx.alive()) fill(note, K.L('OPENED IN THE GAME WINDOW', 'primary')); } catch (e) { if (ctx.alive()) fill(note, K.alert(words(e), 'destructive')); } };
-      const me = K.bxrow(K.pp(null, 32), K.col(K.L(K.up(a.name || 'PLAYER') + ' ' + a.player_id), K.L(K.up(a.guild_name || a.guild_id || 'NO GUILD'), 'hint')), K.sp(), K.B('PLAYING', 'solid'));
+      const me = K.bxrow(K.pp(null, 32), K.col(K.L(K.up(a.name || 'PLAYER') + ' ' + a.player_id), guildLabel(ctx, a, 'NO GUILD', 'hint')), K.sp(), K.B('PLAYING', 'solid'));
       me.classList.add('sx-on'); me.style.minHeight = '40px';
       const reps = part(ctx, () => ctx.S.production(false), r => {
         const rows = r && Array.isArray(r.rows) ? r.rows.filter(x => x.role !== 'primary') : null;
@@ -730,7 +769,13 @@
       }, 'READING REPLICANTS');
       const guilds = part(ctx, () => ctx.S.guildConnections(), list => {
         if (!Array.isArray(list)) throw Error('Guild connections unavailable');
-        return K.sec('GUILD CONNECTIONS · ' + list.length, ...(list.length ? list.map(g => K.kv(K.up(g.name || g.guild_id) + (g.guild_tag ? ' · ' + K.up(g.guild_tag) : ''), g.is_active ? 'IN USE' : g.guild_id, g.is_active ? 'primary' : '')) : [K.empty('NONE SAVED')]));
+        return K.sec('GUILD CONNECTIONS · ' + list.length, ...(list.length ? list.map(g => {
+          /* The row is the guild by name; its id is said once, on the right (IN USE for the one in use), and stays on the title. */
+          const row = K.kv(K.up(g.name || g.guild_tag || g.guild_id), g.is_active ? 'IN USE' : g.name || g.guild_tag ? g.guild_id : '—', g.is_active ? 'primary' : '');
+          if (g.name && g.guild_tag) row.firstChild.textContent += ' · ' + K.up(g.guild_tag);
+          row.title = g.guild_id || '';
+          return row;
+        }) : [K.empty('NONE SAVED')]));
       }, 'READING GUILDS');
       const backup = K.btn('BACK UP NOW', 'primary', () => Shell.ticket({ title: 'Back up identity', verb: 'SAVE KEY FILE', rows: [['player', (a.name || '') + ' ' + a.player_id], ['saved to', 'DOWNLOADS'], ['holds', 'YOUR RECOVERY KEY', 'warning']],
         sign: async () => { await ctx.S.exportAccountKey(a.player_id); return { message: 'Saved to Downloads' }; } }));

@@ -145,7 +145,9 @@ pub async fn mcp_roster(app: tauri::AppHandle, refresh_if_older_ms: Option<f64>)
     if let Some(max_age) = refresh_if_older_ms {
         roster_cache::trigger_sweep(app, max_age);
     }
-    roster_cache::snapshot_json()
+    let mut out = roster_cache::snapshot_json();
+    crate::mcp::planet_names::annotate(&mut out); // `planet_name` beside each row's `planet_id`
+    out
 }
 
 /// Manual roster refresh (Fleet page button). Returns whether a sweep started.
@@ -304,14 +306,23 @@ fn hit(
     planet: Option<&str>,
     fleet: Option<&str>,
 ) -> Value {
-    json!({
+    let mut v = json!({
         "player_id": id,
         "username": name,
         "guild_id": guild,
         "pfp": pfp,
         "planet_id": planet,
         "fleet_id": fleet,
-    })
+    });
+    // The names a row is read by, where this install knows them (the
+    // snapshot, the guild directory): never a chain read, never made up.
+    if let Some(n) = planet.and_then(crate::mcp::planet_names::name_of) {
+        v["planet_name"] = json!(n);
+    }
+    if let Some(n) = guild.and_then(crate::guild_directory::guild_name).filter(|n| !n.trim().is_empty()) {
+        v["guild_name"] = json!(n);
+    }
+    v
 }
 
 /// Find a player by id, name or address.
@@ -702,6 +713,43 @@ fn is_guild_denom(denom: &str) -> bool {
         .is_some_and(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_digit() || c == '-'))
 }
 
+/// The chain's rule for where a guild token may land (structsd v0.23.0
+/// `GuildBankDenomSendRestriction`, keeper/guild_bank_restriction.go, wired in
+/// app.go as a bank send restriction): only a registered player address, a
+/// vault, the module account or a provider pool. Anything else is refused on
+/// chain as `recipient_not_eligible`, so the preview refuses it first, in
+/// those words. `pays_owner` = the destination resolved to a player or guild
+/// (paid into its vault); `known_vault` = the address is the vault of an owner
+/// this app knows. Alpha is not restricted. Pure.
+pub fn guild_token_refusal(denom: &str, to: &str, pays_owner: bool, known_vault: bool) -> Option<String> {
+    if !is_guild_denom(denom) || pays_owner || known_vault {
+        return None;
+    }
+    let name = crate::guild_config::denom_registry().get(denom).map(|d| d.display_name.clone()).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| denom.to_string());
+    Some(format!(
+        "{name} is a guild token: the chain pays it only to a player, a guild or a vault, and {to} is none of those (recipient_not_eligible)"
+    ))
+}
+
+/// Every address the ledger can name: each held player's signing address (the
+/// `addresses_map` labels, `Name (1-N)`), and its VAULT. Since v0.22 balances
+/// live in vaults, so a sweep arrives FROM a replicant's vault: without these
+/// the ledger's counterparties are 3,000 strangers. Pure.
+pub fn with_vault_names(mut names: std::collections::HashMap<String, String>) -> std::collections::HashMap<String, String> {
+    let vaults: Vec<(String, String)> = names
+        .values()
+        .filter_map(|label| {
+            let id = label.rsplit_once(" (")?.1.strip_suffix(')')?;
+            crate::mcp::send_guard::validate_owner_id("player", id).ok()?;
+            Some((crate::mcp::recipient::vault_address(id)?, label.clone()))
+        })
+        .collect();
+    for (vault, label) in vaults {
+        names.entry(vault).or_insert(label);
+    }
+    names
+}
+
 pub fn is_sendable(denom: &str) -> bool {
     SENDABLE_DENOMS.contains(&denom) || is_guild_denom(denom)
 }
@@ -1047,7 +1095,7 @@ pub async fn mcp_inventory_history(player: Option<String>, page: Option<u32>) ->
         "rows": rows,
         "page": page_data.page,
         "has_more": page_data.has_more,
-        "addresses": crate::mcp::enrich::addresses_map(),
+        "addresses": with_vault_names(crate::mcp::enrich::addresses_map()),
         "denoms": registry,
     }))
 }
@@ -1094,6 +1142,20 @@ pub async fn mcp_transfer_preview(
     if let Some(Destination::Owner(owner)) = &dest {
         if *owner == player_id {
             problems.push("destination is the sender's own vault".into());
+        }
+    }
+    // A guild token only lands where the chain lets it (`guild_token_refusal`).
+    if let Some(Destination::External(addr)) = &dest {
+        if is_guild_denom(&denom) {
+            let mut owners: Vec<String> = crate::matrix::directory::all().into_iter().map(|(id, _)| id).collect();
+            owners.extend(crate::mcp::roster_cache::all_rows().into_iter().map(|r| r.player_id));
+            if let Ok(gs) = crate::guild_directory::guild_listings().await {
+                owners.extend(gs.into_iter().map(|g| g.id));
+            }
+            let known_vault = crate::mcp::recipient::vault_owner(addr, owners.iter().map(String::as_str)).is_some();
+            if let Some(why) = guild_token_refusal(&denom, addr, false, known_vault) {
+                problems.push(why);
+            }
         }
     }
 
@@ -2887,7 +2949,17 @@ pub async fn mcp_tx_snapshot(app: tauri::AppHandle, history_only: Option<bool>, 
         Ok(Err(e)) => (json!([]), json!(e)),
         Err(e) => (json!([]), json!(format!("history query panicked: {e}"))),
     };
+    // Whose act each row is (T14): a Cluster act is filed under the struct it
+    // signs for, so the row's id may be a struct, a fleet or a planet.
+    let mut ids: Vec<String> = Vec::new();
+    for id in history.as_array().into_iter().flatten().filter_map(|h| h.get("player_id").and_then(|v| v.as_str())) {
+        if crate::mcp::types::ObjectId::parse(id).is_ok() && !ids.iter().any(|x| x == id) {
+            ids.push(id.to_string());
+        }
+    }
+    let names = crate::mcp::feed::names_for(&ids);
     json!({
+        "names": names,
         "queue": queue,
         "queue_error": queue_error,
         "history": history,
@@ -3152,6 +3224,31 @@ mod sendable_tests {
         assert!(!is_sendable("ualpha.defusing"));
         // Ore is not a bank asset at all.
         assert!(!is_sendable("ore"));
+    }
+
+    #[test]
+    fn a_guild_token_is_refused_to_an_outside_address_as_the_chain_refuses_it() {
+        // structsd v0.23.0 keeper/guild_bank_restriction.go: player address, vault, module, provider pool; else recipient_not_eligible.
+        let outside = "structs1outsideoutsideoutsideoutsideoutside00";
+        let why = guild_token_refusal("uguild.0-1", outside, false, false).expect("refused");
+        assert!(why.contains("recipient_not_eligible") && why.contains(outside) && why.contains("guild token"), "{why}");
+        assert!(guild_token_refusal("uguild.0-1", "1-88", true, false).is_none(), "a player or guild is paid into its vault");
+        assert!(guild_token_refusal("uguild.0-1", outside, false, true).is_none(), "a known vault is a vault");
+        assert!(guild_token_refusal("ualpha", outside, false, false).is_none(), "Alpha goes anywhere");
+        assert!(guild_token_refusal("uguild.0-1.infused", outside, false, false).is_none(), "not a guild token at all (refused as unsendable elsewhere)");
+    }
+
+    #[test]
+    fn the_ledger_names_a_replicant_by_its_vault_too() {
+        // Pinned against the live ledger (2026-12-12): a sweep's counterparty is the replicant's vault.
+        let mut names = std::collections::HashMap::new();
+        names.insert("structs1signingkeyof682".to_string(), "Lorraine-Kendrick (1-682)".to_string());
+        names.insert("structs1primary".to_string(), "primary".to_string());
+        names.insert("structs1noid".to_string(), "Unsynced".to_string());
+        let out = with_vault_names(names);
+        assert_eq!(out.get("structs1tqm9l057me9pzcxfdw67raxfx8pfpn4fd4cut6").map(String::as_str), Some("Lorraine-Kendrick (1-682)"));
+        assert_eq!(out.get("structs1signingkeyof682").map(String::as_str), Some("Lorraine-Kendrick (1-682)"));
+        assert_eq!(out.len(), 4, "a label with no player id adds no vault");
     }
 
     #[test]

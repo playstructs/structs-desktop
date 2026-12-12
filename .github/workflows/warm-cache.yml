@@ -1,0 +1,213 @@
+name: Warm Rust cache
+
+# Release builds run on tag refs, and GitHub only lets a tag run restore caches
+# saved on its own ref or on the default branch — never one saved by an earlier
+# tag. So the compiled-dependency cache the Release workflow restores has to be
+# saved here, on main, by a build that matches the release build exactly (same
+# runner, target and tauri CLI invocation, so the same cargo features and env).
+#
+# The warm-ci job does the same for the PR CI workflow (ci.yml), whose debug
+# check/test build needs its own cache.
+#
+# Runs when the dependency set or a workflow that shares these caches changes,
+# weekly (picks up new stable Rust and keeps the entries from expiring after 7
+# unused days), and on demand. Release and CI runs only restore; they never save.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src-tauri/Cargo.lock'
+      - 'src-tauri/Cargo.toml'
+      - 'src-tauri/build.rs'
+      - '.github/workflows/warm-cache.yml'
+      - '.github/workflows/release.yml'
+      - '.github/workflows/ci.yml'
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: warm-cache
+  cancel-in-progress: true
+
+jobs:
+  warm:
+    strategy:
+      fail-fast: false
+      # Keep this matrix identical to the Release workflow's build matrix.
+      matrix:
+        include:
+          - platform: macos-latest
+            target: aarch64-apple-darwin
+            name: macOS (Apple Silicon)
+          - platform: macos-latest
+            target: x86_64-apple-darwin
+            name: macOS (Intel)
+          - platform: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            name: Linux (x64)
+          - platform: windows-latest
+            target: x86_64-pc-windows-msvc
+            name: Windows (x64)
+
+    runs-on: ${{ matrix.platform }}
+    name: Warm ${{ matrix.name }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      # Must stay identical to the Dev Drive step in release.yml (see there).
+      - name: Set up Dev Drive
+        if: runner.os == 'Windows'
+        uses: samypr100/setup-dev-drive@v4
+        with:
+          drive-size: 20GB
+          drive-format: ReFS
+          drive-type: Dynamic
+          mount-path: ${{ github.workspace }}/../devdrive
+          workspace-copy: true
+          trusted-dev-drive: true
+          env-mapping: |
+            CARGO_HOME,{{ DEV_DRIVE }}/.cargo
+
+      - name: Locate project
+        shell: bash
+        run: echo "PROJECT_DIR=${DEV_DRIVE_WORKSPACE:-$GITHUB_WORKSPACE}" >> "$GITHUB_ENV"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ${{ env.PROJECT_DIR }}/src-tauri -> target
+          # Must match the key in release.yml. The runner OS/arch is added by
+          # the action; the target is needed because both macOS legs share a runner.
+          shared-key: release-${{ matrix.target }}
+
+      - name: Install Linux dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libssl-dev \
+            libgtk-3-dev \
+            libsoup-3.0-dev \
+            libjavascriptcoregtk-4.1-dev
+
+      - name: Install npm dependencies
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: npm ci
+
+      - name: Build frontend
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: npm run sync
+
+      # Same compile as tauri-action's `tauri build --target …`, minus bundling,
+      # signing and notarization, which the cache does not need.
+      - name: Compile release build
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: npx --yes @tauri-apps/cli@2 build --target ${{ matrix.target }} --no-bundle
+
+  warm-ci:
+    strategy:
+      fail-fast: false
+      # Keep this matrix, the env and the build steps identical to ci.yml.
+      matrix:
+        include:
+          - platform: macos-latest
+            name: macOS
+          - platform: ubuntu-22.04
+            name: Linux
+          - platform: windows-latest
+            name: Windows
+
+    runs-on: ${{ matrix.platform }}
+    name: Warm CI ${{ matrix.name }}
+
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      # Must stay identical to the Dev Drive step in release.yml (see there).
+      - name: Set up Dev Drive
+        if: runner.os == 'Windows'
+        uses: samypr100/setup-dev-drive@v4
+        with:
+          drive-size: 20GB
+          drive-format: ReFS
+          drive-type: Dynamic
+          mount-path: ${{ github.workspace }}/../devdrive
+          workspace-copy: true
+          trusted-dev-drive: true
+          env-mapping: |
+            CARGO_HOME,{{ DEV_DRIVE }}/.cargo
+
+      - name: Locate project
+        shell: bash
+        run: echo "PROJECT_DIR=${DEV_DRIVE_WORKSPACE:-$GITHUB_WORKSPACE}" >> "$GITHUB_ENV"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ${{ env.PROJECT_DIR }}/src-tauri -> target
+          # Must match the key in ci.yml.
+          shared-key: ci
+
+      - name: Install Linux dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libssl-dev \
+            libgtk-3-dev \
+            libsoup-3.0-dev \
+            libjavascriptcoregtk-4.1-dev
+
+      - name: Install npm dependencies
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: npm ci
+
+      - name: Build frontend
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: npm run sync
+
+      # Compile what ci.yml's check and test steps compile, without running tests.
+      - name: Compile check and test builds
+        working-directory: ${{ env.PROJECT_DIR }}/src-tauri
+        shell: bash
+        run: |
+          cargo check
+          cargo test --no-run

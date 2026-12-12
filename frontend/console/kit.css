@@ -59,7 +59,7 @@ html.sx-menu-only { --sx-size: 1; }
 #sx-main .sui-screen-nav-right, #sx-dock .sui-screen-nav-right { flex: none; }
 #sx-root .sx-nav-icon { padding-inline: var(--spacing-xs); }
 /* A window too narrow for a room and the dock side by side: the dock lies over the room, under the icons. */
-#sx-frame.sx-narrow #sx-dock { position: absolute; inset-inline-end: 0; top: 34px; bottom: 0; z-index: 3; max-width: calc(100% - 8px); }
+#sx-frame.sx-narrow #sx-dock { position: absolute; inset-inline-end: 0; top: var(--sx-dock-top, 34px); bottom: 0; z-index: 3; max-width: calc(100% - 8px); }
 /* The dock's tabs are names other people chose: each keeps to its own width and ends in an ellipsis. */
 #sx-dock .sui-screen-nav-item { max-width: 132px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sx-body { height: 100%; overflow: hidden auto; }
@@ -367,3 +367,66 @@ a.bx.sx-row:hover { background: var(--surface-default); }
 a.bx.sx-row.sx-door-row { padding-inline-end: 18px; }
 .bx.sx-row.sx-door-row > .sui-icon.icon-chevron-right { position: absolute; inset-inline-end: 2px; top: 50%; transform: translateY(-50%); }
 [dir="rtl"] .bx.sx-row.sx-door-row > .sui-icon.icon-chevron-right { transform: translateY(-50%) scaleX(-1); }
+
+/* ── Review round 2 (2026-12-12), shell and kit ───────────────────────────────────────────────────────── */
+/* The screen before, while the next one is read: dimmed, inert, over the screen (shell.js keepPrevious). A read
+   that answers at once never shows it dimmed. */
+.sx-body { position: relative; }
+.sx-fit.sx-wait { visibility: hidden; }
+.sx-prev { position: absolute; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; visibility: visible; }
+.sx-prev > .sx-prev-old { display: flex; flex-direction: column; gap: var(--spacing-md); min-height: 0; opacity: 0.4; animation: sx-prev-dim 0.25s steps(2, end); }
+.sx-prev > .sx-prev-note { position: absolute; inset-inline-end: var(--spacing-md); top: var(--spacing-xs); z-index: 1; align-self: auto; opacity: 0; animation: sx-prev-note 0.01s linear 0.25s forwards; }
+@keyframes sx-prev-dim { from { opacity: 1; } to { opacity: 0.4; } }
+@keyframes sx-prev-note { to { opacity: 1; } }
+/* A ticket's label is read whole beside its value. */
+/* (It breaks between its words, never inside one, and never gives way to its value.) */
+.sx-ticket-row > .sx-ticket-label { white-space: normal; overflow-wrap: break-word; overflow: visible; text-overflow: clip; flex: 0 0 auto; max-width: 45%; min-width: 0; }
+/* Health: the bar and its number on one line. */
+.sx-health { gap: var(--spacing-sm); min-height: 16px; align-self: auto; }
+.sx-health > .sx-health-bar { flex: none; display: flex; }
+.sx-health-bar > .sui-progress-bar { flex: 1 1 auto; }
+.sx-health > .sui-text-label { flex: none; }
+/* The menu's rows: the description is read whole when there is room, and a pinned row can be let go. */
+.sx-menu-row > .sx-pin { flex: none; color: var(--accent-secondary); visibility: hidden; cursor: pointer; }
+.sx-menu-row.sx-on > .sx-pin, .sx-menu-row:hover > .sx-pin { visibility: visible; }
+.sx-menu-keys { display: flex; gap: var(--spacing-md); padding: 2px var(--spacing-sm) 0; border-top: 1px solid var(--border-subtle); white-space: nowrap; }
+/* The map (2026-12-12). Its side columns never clip a state: a row's ambit mark and state keep their size, the
+   name between them gives way. The LAST RAID card keeps its place while it is read. */
+.mp-unit > .sui-icon, .mp-unit > .sui-badge, .mp-unit > .sui-text-label:last-child { flex: none; }
+.mp-unit > .el { min-width: 24px; }
+.mp-last > .sui-data-card-body { min-height: 86px; box-sizing: border-box; }
+.mp-back { align-self: flex-start; min-height: 16px; }
+/* The room's width is the measure. Three columns need two 272 px sides and a map worth looking at: under 760
+   layout px (a 1280-wide window, a tablet, 200% text) the map takes the full width on top at a useful height and
+   the two columns sit side by side under it, each half the room wide, so no state is clipped. */
+@container sx-room (max-width: 760px) {
+  .sx-cols3 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(220px, 50%) minmax(0, 1fr); overflow: hidden; }
+  .sx-cols3 > .sx-mid { grid-column: 1 / -1; grid-row: 1; border-inline: 0; border-bottom: 1px solid var(--border); min-height: 0; }
+  .sx-cols3 > .sx-side { grid-row: 2; overflow: hidden auto; }
+  .sx-cols3 > .sx-side + .sx-mid + .sx-side { border-inline-start: 1px solid var(--border); }
+}
+@container sx-room (max-width: 360px) {
+  .sx-cols3 { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(240px, auto) auto auto; overflow: hidden auto; }
+  .sx-cols3 > .sx-side { grid-row: auto; overflow: visible; }
+}
+
+/* Armada, round 2 (2026-12-12): the roster with every column (SHOW ALL COLUMNS) keeps a width it can be read at and
+   scrolls sideways in its own box. */
+.ar-roster.ar-all .t { min-width: 880px; }
+/* A float with more below its foot: the lower edge is marked, as a table's side is (K.more). */
+.sx-float.sx-more-down::after { content: ""; position: absolute; inset-inline: 2px; bottom: 0; height: 2px; background: var(--accent-secondary); z-index: 2; pointer-events: none; }
+.sx-float.sx-more-down::before { content: ""; position: absolute; inset-inline-end: 8px; bottom: 4px; z-index: 2; border-inline: 4px solid transparent; border-top: 5px solid var(--accent-secondary); pointer-events: none; }
+.ds-badges { align-self: stretch; }
+/* In a side column a reading that does not fit beside its label goes under it, whole (a label is not cut to make
+   room for its value); a struct's row stays one line. */
+.sx-cols3 > .sx-side .ln:has(> .sp) { flex-wrap: wrap; row-gap: 0; }
+.sx-cols3 > .sx-side .ln.mp-unit, .sx-cols3 > .sx-side .ln:has(> .pp) { flex-wrap: nowrap; }
+/* Beside a reading that wraps (K.whole) the label keeps its words: it is the value that goes onto more lines. */
+.ln:has(> .sx-whole) { align-items: flex-start; }
+.ln:has(> .sx-whole) > .el:first-child { flex: none; max-width: 50%; overflow: visible; text-overflow: clip; white-space: normal; }
+.ln > .sp + .sx-whole { text-align: end; }
+
+/* A planet by its name (K.place): the name, then its id in the hint tone where the caller has room for it. */
+.sx-place { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; max-width: 100%; }
+.sx-place > .sui-text-label:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sx-place > .sx-place-id { flex: none; }

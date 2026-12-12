@@ -174,6 +174,15 @@ async fn owned_guilds(client: &CosmosClient, owners: &[String]) -> Vec<(String, 
         .collect()
 }
 
+/// The name a founder's guild is shown by: the one every other screen uses
+/// (`guild_admin::shown_name`: the directory's, else the chain's `chain`).
+fn guild_name(guild_id: &str, chain: &str) -> Option<String> {
+    let listed = crate::mcp::game_stats::guild_directory()
+        .get(guild_id)
+        .and_then(|row| row.get("name").and_then(|n| n.as_str()).map(|n| n.trim().to_string()));
+    crate::mcp::guild_admin::shown_name(listed, Some(chain.trim().to_string()).filter(|n| !n.is_empty()))
+}
+
 fn row_json(v: &VirtualPlayer, guild: Option<&(String, String, String)>) -> Value {
     let plan = v.label.as_deref().and_then(crate::mcp::guild_founding::plan_summary);
     json!({
@@ -183,7 +192,7 @@ fn row_json(v: &VirtualPlayer, guild: Option<&(String, String, String)>) -> Valu
         "index": v.index,
         "address": v.address,
         "guild_id": guild.map(|g| g.0.clone()),
-        "guild_name": guild.map(|g| g.1.clone()),
+        "guild_name": guild.and_then(|g| guild_name(&g.0, &g.1)),
         "founding": plan,
     })
 }
@@ -240,7 +249,7 @@ pub async fn show(key: &str) -> Result<Value, String> {
     match guild {
         Some((gid, name, _)) => {
             out["guild_id"] = json!(gid);
-            out["guild_name"] = json!(name);
+            out["guild_name"] = json!(guild_name(&gid, &name).unwrap_or(name));
             out["guild"] = crate::mcp::guild_admin::overview_as(&signer, Some(gid.clone())).await.unwrap_or_else(|e| json!({ "error": e }));
             out["treasury"] = crate::mcp::guild_treasury::status(&signer, Some(gid)).await.unwrap_or_else(|e| json!({ "error": e }));
         }

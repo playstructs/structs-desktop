@@ -300,17 +300,6 @@
     }).filter(function (b) { return b.cells.length; });
   }
 
-  function chipFor(s, sn) {
-    var R = window.StructsRef;
-    var n = R ? R.ordinal(s, sn.structs || []) : null;
-    var shooter = lever && lever.shooter === s.id;
-    if (n == null && !shooter) return null;
-    var chip = el('span', 'rv-ord tag ord' + (shooter ? ' shoot' : ''), n == null ? '⌘↵' : String(n));
-    chip.title = s.id;
-    chip.setAttribute('aria-hidden', 'true');
-    return chip;
-  }
-
   function moreGroups(sn) {
     var groups = {};
     (sn.structs || []).forEach(function (s) {
@@ -338,8 +327,6 @@
     c.appendChild(hud);
     var art = window.StructsRef ? window.StructsRef.art(s) : null;
     if (art) { var img = el('img', 'rv-more-art'); img.src = art; img.alt = ''; c.appendChild(img); }
-    var chip = chipFor(s, sn);
-    if (chip) c.appendChild(chip);
     c.addEventListener('click', function () { selectSid(s.id); });
     return c;
   }
@@ -363,8 +350,8 @@
       row.setAttribute('role', 'row');
       row.setAttribute('aria-label', NAME[row.getAttribute('data-ambit')] || '');
     });
-    // Old chips and +N go; the board rebuilt or the shooter moved.
-    Array.prototype.forEach.call(map.querySelectorAll('.rv-ord, .rv-more, .rv-more-row'), function (n) { n.remove(); });
+    // Old +N cells go; the board rebuilt.
+    Array.prototype.forEach.call(map.querySelectorAll('.rv-more, .rv-more-row'), function (n) { n.remove(); });
 
     (sn.structs || []).forEach(function (s) {
       var wrap = doc.getElementById(ctx.domId('slot', s.id));
@@ -374,8 +361,6 @@
       wrap.setAttribute('aria-label', slotName(s, sn));
       wrap.classList.add('slot');
       wrap.classList.toggle('them', seat !== 'spectator' && !controlled(s.owner));
-      var chip = chipFor(s, sn);
-      if (chip) wrap.appendChild(chip);
     });
     Array.prototype.forEach.call(map.querySelectorAll('.rv-fold-cell'), function (c) {
       var s = (sn.structs || []).filter(function (x) { return x.id === c.getAttribute('data-sid'); })[0];
@@ -474,9 +459,6 @@
       }
       b.classList.toggle('sel', !!held);
       b.setAttribute('aria-selected', held ? 'true' : 'false');
-      var old = b.querySelector('.rv-ord');
-      if (old) old.remove();
-      if (held) { var chip = chipFor(held, sn); if (chip) b.appendChild(chip); }
     });
     // The roving tab stop: the cell keyboard focus last held, else the
     // selection, else the first cell in drawn order.

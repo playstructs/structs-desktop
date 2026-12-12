@@ -32,29 +32,9 @@
      * spectator), bottom-left = defender, bottom-right = raider. */
     function renderHeader() {
       var snap = state().snapshot;
-      var where = snap && snap.sim ? 'BLOCK ' + (state().height || snap.height) : target()
-        ? (target().kind === 'fleet'
-            ? 'FLEET ' + target().id + (snap ? ' · AT PLANET ' + snap.planet_id : ' · IN TRANSIT')
-            : 'PLANET ' + target().id)
-        : '—';
-      setText('rv-where', where);
-
-      // Freshness is the NEWEST of the two signals, not whichever exists.
-      // Taking lastEventMs first meant a planet that had one stream event and
-      // then went quiet reported "4m ago" forever while 20-second snapshots kept
-      // arriving — the feed was healthy and the HUD said it was dead.
-      // A missing stamp is 0, and `Date.now() - 0` renders the whole Unix epoch
-      // as an age ("17854432765s ago"), so treat that as unknown instead.
-      var stamp = Math.max(state().lastEventMs || 0, (snap && snap.fetched_at_ms) || 0);
-      var age = stamp > 0 ? Date.now() - stamp : null;
-      var live = document.getElementById('rv-live');
-      if (live) {
-        live.textContent = !snap ? 'connecting'
-          : age == null ? 'live'
-          : age < 30000 ? 'live' : fmtAge(age);
-        live.className = 'rv-live-dot'
-          + (age == null || age < 30000 ? '' : (age < 120000 ? ' stale' : ' dead'));
-      }
+      // Where this is and how the place stands are the framing window's to
+      // say (the map window's title strip, the Console's map screen): this
+      // page draws the game's own HUD corners and nothing about itself.
       if (!snap) return;
 
       // Shield: the game's ShieldStatusComponent, as its raid-target HUD

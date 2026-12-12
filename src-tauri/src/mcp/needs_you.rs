@@ -570,6 +570,11 @@ pub struct DarkSub {
     /// How many of the dark are OURS: the primary or a registered virtual
     /// player (the replicants are counted here too, the primary only here).
     pub dark_ours: usize,
+    /// Every dark player on it: (id, the name the app knows or empty, ours).
+    /// The row carries them so a window can name each by the name ITS
+    /// lookups know (the snapshot holds no usernames for players outside the
+    /// roster, which is why the row once read "1-4384 has no power").
+    pub dark: Vec<(String, String, bool)>,
     /// Follow-up: the sized Feed (DESIGN §3a), when one was read for this
     /// substation as it is now AND `feed_signs_in_place` allows it:
     /// (plan words, args, substation name).
@@ -644,7 +649,21 @@ pub fn dark_rows(subs: &[DarkSub]) -> Vec<NeedRow> {
                 Some(n) => format!("{n} · {}", s.id),
                 None => format!("Substation · {}", s.id),
             };
-            let mut args = json!({ "substation_id": s.id, "need_share_mw": s.need_mw, "add_mw": gap });
+            let mut args = json!({ "substation_id": s.id, "need_share_mw": s.need_mw, "add_mw": gap, "share_mw": s.share_mw });
+            if !s.dark.is_empty() {
+                args["dark"] = Value::Array(
+                    s.dark
+                        .iter()
+                        .map(|(id, name, ours)| {
+                            let mut d = json!({ "id": id, "ours": ours });
+                            if !name.is_empty() && name != id {
+                                d["name"] = json!(name);
+                            }
+                            d
+                        })
+                        .collect(),
+                );
+            }
             let (label, key) = match &s.sized {
                 Some((plan, sized, _)) => {
                     for k in ["sources", "births"] {
@@ -881,13 +900,16 @@ fn dark_subs() -> Vec<DarkSub> {
                 if ours {
                     d.dark_ours += 1;
                 }
+                let name = name_of(&pid);
+                d.dark.push((pid.clone(), if name == pid { String::new() } else { name.clone() }, ours));
                 if ours && crate::mcp::virtual_players::role_of(&pid).is_some() {
                     d.dark_replicants += 1;
                 } else {
-                    d.dark_named.push(name_of(&pid));
+                    d.dark_named.push(name);
                 }
             }
             d.dark_named.sort();
+            d.dark.sort();
             d.sized = sized_for(&d)   // Follow-up
                 .filter(|z| feed_signs_in_place(d.dark_ours, sized_from_mw(&z.1, &primary), primary_free_mw));
             d
@@ -1059,7 +1081,9 @@ pub fn compute() -> Vec<NeedRow> {
     rows.extend(unguarded_rows(&cmd_ships()));
     rows.extend(raid_advise_rows(&live_raids(now)));
     rows.extend(agent_rows(&crate::mcp::ui_bridge::open_asks()));
-    rows.extend(dark_rows(&dark_subs()));
+    let mut dark = dark_rows(&dark_subs());
+    stamp_since(&mut dark, now);
+    rows.extend(dark);
     if let Ok(s) = SLOW.lock() {
         rows.extend(join_rows(&s.joins));
     }
@@ -1069,9 +1093,86 @@ pub fn compute() -> Vec<NeedRow> {
     rows
 }
 
-/// The uncounted status lines under the lists (today: Power's trouble).
+/// When each dark row was first seen by this run of the app (the chain keeps
+/// no "went dark at"): a row keeps its first sighting while it stays, and a
+/// key that is gone is forgotten. Rows that carry their own age keep it.
+static DARK_SINCE: LazyLock<Mutex<HashMap<String, f64>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn stamp_since(rows: &mut [NeedRow], now: f64) {
+    if let Ok(mut seen) = DARK_SINCE.lock() {
+        since_from(&mut seen, rows, now);
+    }
+}
+
+/// [`stamp_since`] over a given memory. Pure.
+pub fn since_from(seen: &mut HashMap<String, f64>, rows: &mut [NeedRow], now: f64) {
+    seen.retain(|k, _| rows.iter().any(|r| &r.key == k));
+    for r in rows.iter_mut().filter(|r| r.since_ms.is_none()) {
+        r.since_ms = Some(*seen.entry(r.key.clone()).or_insert(now));
+    }
+}
+
+/// The team's unrefined ore and whether Harvest is refining it. Ore on a
+/// planet is what a raid seizes (Alpha cannot be taken), so ore that sits
+/// while Harvest does not run is the stake of a stopped economy.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Economy {
+    /// `off` (its switch), `held` (a hold on it), or empty while it runs.
+    pub harvest: &'static str,
+    pub replicate_off: bool,
+    pub ore: f64,
+    pub holders: usize,
+    pub player: String,
+    pub name: String,
+}
+
+/// `Harvest off · 66,152 ore unrefined · 2,472 players` while Harvest is
+/// off or held and ore is held; nothing otherwise. A status line, never a
+/// counted row: the switch may be off on purpose. Pure.
+pub fn economy_status(e: &Economy) -> Option<StatusLine> {
+    if e.harvest.is_empty() || e.ore < 1.0 || e.player.is_empty() {
+        return None;
+    }
+    let mut words = format!("{} ore unrefined · {} player{}", crate::mcp::war::whole(e.ore), crate::mcp::war::whole(e.holders as f64), if e.holders == 1 { "" } else { "s" });
+    if e.replicate_off {
+        words.push_str(" · Replicate off");
+    }
+    Some(StatusLine {
+        key: "economy:harvest".into(),
+        room: Room::Industry,
+        subject: Ref::new("player", &e.player, Some(e.name.clone())),
+        title: format!("Harvest {}", e.harvest),
+        words,
+        door: crate::mcp::feed::Door::section("armada/orders/harvest", "Harvest"),
+    })
+}
+
+fn economy() -> Option<Economy> {
+    let primary = crate::game_state::GAME_STATE.read().ok().and_then(|g| g.player_id.clone())?;
+    let harvest = if crate::mcp::order_book::is_held("harvest") {
+        "held"
+    } else if !crate::mcp::auto_harvest::get().enabled {
+        "off"
+    } else {
+        return None;
+    };
+    let mut team: Vec<String> = crate::mcp::virtual_players::REGISTRY
+        .read()
+        .map(|r| r.players.iter().filter_map(|p| p.player_id.clone()).collect())
+        .unwrap_or_default();
+    team.push(primary.clone());
+    team.sort();
+    team.dedup();
+    let (ore, holders) = crate::mcp::perception::with_snapshot(|s| {
+        team.iter().filter_map(|p| s.grid_attr(p, "ore")).filter(|o| *o > 0).fold((0.0, 0usize), |(sum, n), o| (sum + o as f64, n + 1))
+    })?;
+    Some(Economy { harvest, replicate_off: !crate::mcp::auto_replicate::get().enabled, ore, holders, name: name_of(&primary), player: primary })
+}
+
+/// The uncounted status lines under the lists: Power's trouble, and ore
+/// held while Harvest is off.
 pub fn status() -> Vec<StatusLine> {
-    power().as_ref().and_then(power_status).into_iter().collect()
+    power().as_ref().and_then(power_status).into_iter().chain(economy().as_ref().and_then(economy_status)).collect()
 }
 
 static LAST: LazyLock<Mutex<Vec<String>>> = LazyLock::new(|| Mutex::new(Vec::new()));
@@ -1320,7 +1421,9 @@ pub fn mcp_needs_you(scope: Option<String>) -> Value {
     let ctx = crate::mcp::viz::Ctx::live(now_millis());
     let subs = sub_guilds_live(&ctx.team);
     let tags: Vec<RowScope> = rows.iter().map(|r| row_scope(r, ctx.primary.as_deref(), &ctx.team, &subs)).collect();
-    scoped_reply(&rows, &tags, &sc, &status())
+    let mut out = scoped_reply(&rows, &tags, &sc, &status());
+    crate::mcp::planet_names::annotate(&mut out); // `planet_name` beside each `planet_id` a plan carries
+    out
 }
 
 // ── Tests ────────────────────────────────────────────────────────────────────
@@ -1465,7 +1568,7 @@ mod tests {
     #[test]
     fn canon_rows_count_four_by_room() {
         let mut rows = unguarded_rows(&[cmd()]);
-        rows.extend(dark_rows(&[DarkSub { id: "4-7".into(), share_mw: 1_500_000.0, dark_named: vec!["Fenwick".into(), "Orrin".into()], dark_replicants: 4, need_mw: 2_000_000.0, connections: 24, dark_ours: 4, sized: None }]));
+        rows.extend(dark_rows(&[DarkSub { id: "4-7".into(), share_mw: 1_500_000.0, dark_named: vec!["Fenwick".into(), "Orrin".into()], dark_replicants: 4, need_mw: 2_000_000.0, connections: 24, dark_ours: 4, dark: Vec::new(), sized: None }]));
         rows.extend(join_rows(&[
             GuildAsks { guild: "0-1".into(), guild_name: "Orbital Hydro".into(), held_by: "1-195".into(), substation: "4-9".into(), asks: vec![("1-3402".into(), "Saltglass".into(), Some(6.0))] },
             GuildAsks { guild: "0-18".into(), guild_name: "Ashfall".into(), held_by: "1-5124".into(), substation: "4-31".into(), asks: vec![("1-6011".into(), "Wren".into(), Some(5.0))] },
@@ -1479,7 +1582,7 @@ mod tests {
 
     fn canon_rows() -> Vec<NeedRow> {
         let mut rows = unguarded_rows(&[cmd()]);
-        rows.extend(dark_rows(&[DarkSub { id: "4-7".into(), share_mw: 1_500_000.0, dark_named: vec!["Fenwick".into(), "Orrin".into()], dark_replicants: 4, need_mw: 2_000_000.0, connections: 24, dark_ours: 4, sized: None }]));
+        rows.extend(dark_rows(&[DarkSub { id: "4-7".into(), share_mw: 1_500_000.0, dark_named: vec!["Fenwick".into(), "Orrin".into()], dark_replicants: 4, need_mw: 2_000_000.0, connections: 24, dark_ours: 4, dark: Vec::new(), sized: None }]));
         rows.extend(join_rows(&[
             GuildAsks { guild: "0-1".into(), guild_name: "Orbital Hydro".into(), held_by: "1-195".into(), substation: "4-9".into(), asks: vec![("1-3402".into(), "Saltglass".into(), Some(6.0))] },
             GuildAsks { guild: "0-18".into(), guild_name: "Ashfall".into(), held_by: "1-5124".into(), substation: "4-31".into(), asks: vec![("1-6011".into(), "Wren".into(), Some(5.0))] },
@@ -1635,6 +1738,7 @@ mod tests {
             need_mw: 1_800_000.0,
             connections: 24,
             dark_ours: 4,
+            dark: Vec::new(),
             sized: None,
         };
         let r = &dark_rows(&[s.clone()])[0];
@@ -1753,4 +1857,34 @@ mod tests {
         assert_eq!(kept[0].kind, NeedKind::Unguarded);
         assert_eq!(routed_rows(rows, |_| true).len(), 2);
     }
+    #[test]
+    fn a_dark_row_carries_who_is_dark_and_keeps_its_first_sighting() {
+        let sub = DarkSub { id: "4-1".into(), share_mw: 7_380_000.0, need_mw: 7_900_000.0, connections: 5077, dark_named: vec!["1-4384".into()],
+            dark: vec![("1-4384".into(), String::new(), false), ("1-271".into(), "Dusk Heron".into(), true)], ..Default::default() };
+        let mut rows = dark_rows(&[sub]);
+        let args = &rows[0].plan.args;
+        assert_eq!(args["dark"], json!([{ "id": "1-4384", "ours": false }, { "id": "1-271", "ours": true, "name": "Dusk Heron" }]), "an id that has no name carries none");
+        assert_eq!(args["share_mw"], json!(7_380_000.0));
+        let mut seen = HashMap::new();
+        since_from(&mut seen, &mut rows, 100.0);
+        assert_eq!(rows[0].since_ms, Some(100.0));
+        let mut again = dark_rows(&[DarkSub { id: "4-1".into(), dark_named: vec!["1-4384".into()], ..Default::default() }]);
+        since_from(&mut seen, &mut again, 900.0);
+        assert_eq!(again[0].since_ms, Some(100.0), "the first sighting stands while the row stays");
+        since_from(&mut seen, &mut [], 950.0);
+        assert!(seen.is_empty(), "a row that is gone is forgotten");
+    }
+
+    #[test]
+    fn ore_held_while_harvest_is_off_is_a_status_line_never_a_row() {
+        let e = Economy { harvest: "off", replicate_off: true, ore: 66_152.0, holders: 2_472, player: "1-194".into(), name: "Marklifer".into() };
+        let line = economy_status(&e).unwrap();
+        assert_eq!(line.title, "Harvest off");
+        assert_eq!(line.words, "66,152 ore unrefined · 2,472 players · Replicate off");
+        assert_eq!((line.door.kind.as_str(), line.door.id.as_str()), ("section", "armada/orders/harvest"));
+        assert_eq!(economy_status(&Economy { harvest: "", ..e.clone() }), None, "Harvest running: nothing to say");
+        assert_eq!(economy_status(&Economy { ore: 0.0, ..e.clone() }), None, "no ore held: nothing at stake");
+        assert_eq!(economy_status(&Economy { harvest: "held", replicate_off: false, holders: 1, ore: 5.0, ..e }).unwrap().words, "5 ore unrefined · 1 player");
+    }
+
 }
