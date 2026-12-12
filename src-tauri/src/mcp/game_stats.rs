@@ -395,6 +395,13 @@ fn display_alpha_to_ualpha(grams: f64) -> f64 {
 /// this sits on the same hot path as the telemetry write and must never block
 /// or touch the network.
 pub fn note_event(app: &tauri::AppHandle, event: &GameEvent) {
+    // The sweep loop has to exist for a reader to be served. A native Console
+    // starts it when it asks for the snapshot, but a browser tab on the web
+    // board asks through a route that has no door: with the web page as the
+    // only reader the loop never started and the page showed the figures
+    // restored from disk, hours old. Starting it here costs nothing: the loop
+    // sleeps until `watched` says someone is reading.
+    ensure_running(app);
     if event.category == "block" {
         let height = event
             .detail
@@ -730,7 +737,7 @@ pub fn guild_summary(guild_id: &str) -> Option<Value> {
             "logo": g.get("logo").cloned().unwrap_or(Value::Null),
             "members": num(g.get("members")),
             "alpha": num(g.get("alpha")),
-            "planets_complete": num(g.get("planets_complete")),
+            "planets_complete": opt_num(g.get("planets_complete")),
             "capacity": capacity,
         }))
     })
@@ -787,7 +794,7 @@ async fn fast_sweep(client: &CosmosClient) -> Result<(), String> {
         // slow tier's cache; power figures come from the heavy tier's grid
         // rollup (deliberately NOT `/guild/{id}/power/stats`, whose columns
         // inherit view.player's unit-mixing floor bug).
-        let planets_complete = with_cache(|c| c.planet_counts.get(&gid).copied()).unwrap_or(0);
+        let planets_complete = with_cache(|c| guild_planets(&c.planet_counts, &c.guilds, &gid));
         let alpha_ualpha = display_alpha_to_ualpha(num(row.get("alpha")));
         total_alpha += alpha_ualpha;
         player_count += num(row.get("members"));
@@ -1062,20 +1069,22 @@ async fn slow_sweep(client: &CosmosClient) -> Result<(), String> {
         with_cache(|c| c.guilds.iter().map(|g| text(g.get("guild_id"))).collect());
     let mut planet_counts: HashMap<String, u64> = HashMap::new();
     {
-        let mut set: tokio::task::JoinSet<(String, u64)> = tokio::task::JoinSet::new();
+        let mut set: tokio::task::JoinSet<(String, Option<u64>)> = tokio::task::JoinSet::new();
         for gid in guild_ids.iter().filter(|g| !g.is_empty()).cloned() {
             let c = client.clone();
             set.spawn(async move {
-                let v = c
+                // A count that did not arrive is absent, not zero.
+                let n = c
                     .guild
                     .guild_planet_complete_count(&gid)
                     .await
-                    .unwrap_or(Value::Null);
-                (gid, num(v.get("count")) as u64)
+                    .ok()
+                    .and_then(|v| v.get("count").filter(|n| !n.is_null()).map(|n| num(Some(n)) as u64));
+                (gid, n)
             });
         }
         while let Some(res) = set.join_next().await {
-            if let Ok((gid, n)) = res {
+            if let Ok((gid, Some(n))) = res {
                 planet_counts.insert(gid, n);
             }
         }
@@ -1089,7 +1098,10 @@ async fn slow_sweep(client: &CosmosClient) -> Result<(), String> {
         if alpha_fallback {
             c.pid_by_addr = pid_by_addr;
         }
-        c.planet_counts = planet_counts;
+        // The guild rows were written by the fast tier, which on a first cycle
+        // runs beside this one and finds no counts yet: write them in now.
+        stamp_guild_planets(&mut c.guilds, &planet_counts);
+        c.planet_counts.extend(planet_counts);
         c.truncated |= truncated;
         if !c.totals.is_object() {
             c.totals = json!({});
@@ -1727,6 +1739,31 @@ async fn run_tier(
     }
 }
 
+/// A guild row's planets figure: this session's count, else the figure the
+/// row already carries (restored from disk, or an earlier sweep), else null.
+/// Never a zero nobody counted.
+fn guild_planets(counts: &HashMap<String, u64>, rows: &[Value], gid: &str) -> Value {
+    if let Some(n) = counts.get(gid) {
+        return json!(n);
+    }
+    rows.iter()
+        .find(|g| g.get("guild_id").and_then(|v| v.as_str()) == Some(gid))
+        .and_then(|g| g.get("planets_complete"))
+        .filter(|v| v.as_u64().is_some())
+        .cloned()
+        .unwrap_or(Value::Null)
+}
+
+/// Write fresh per-guild planet counts into the guild rows already cached.
+fn stamp_guild_planets(rows: &mut [Value], counts: &HashMap<String, u64>) {
+    for g in rows.iter_mut() {
+        let n = g.get("guild_id").and_then(|v| v.as_str()).and_then(|gid| counts.get(gid)).copied();
+        if let (Some(n), Some(m)) = (n, g.as_object_mut()) {
+            m.insert("planets_complete".into(), json!(n));
+        }
+    }
+}
+
 /// Start the background sweep loop (idempotent). Runs sweeps only while the
 /// gamestats window exists; otherwise idles cheaply.
 ///
@@ -1853,6 +1890,27 @@ mod tests {
         for label in ["main", "chat", "console-unknown", "raid-2-1", "gamestats", "terminal", "board"] {
             assert!(!is_reader(label, true), "{label}");
         }
+    }
+
+    #[test]
+    fn a_guild_planets_figure_is_counted_kept_or_absent_never_a_made_up_zero() {
+        let mut rows = vec![
+            json!({ "guild_id": "0-1", "planets_complete": 40 }),
+            json!({ "guild_id": "0-19", "planets_complete": Value::Null }),
+        ];
+        let mut counts: HashMap<String, u64> = HashMap::new();
+        // No count this session: the row's own figure stands; an unknown one is null.
+        assert_eq!(guild_planets(&counts, &rows, "0-1"), json!(40));
+        assert_eq!(guild_planets(&counts, &rows, "0-19"), Value::Null);
+        assert_eq!(guild_planets(&counts, &rows, "0-2"), Value::Null);
+        // The slow tier's counts land in rows the fast tier already wrote.
+        counts.insert("0-19".into(), 7);
+        counts.insert("0-1".into(), 0);
+        stamp_guild_planets(&mut rows, &counts);
+        assert_eq!(rows[0]["planets_complete"], json!(0));
+        assert_eq!(rows[1]["planets_complete"], json!(7));
+        // Ids are matched whole: 0-1 is not 0-19.
+        assert_eq!(guild_planets(&counts, &rows, "0-1"), json!(0));
     }
 
     #[test]

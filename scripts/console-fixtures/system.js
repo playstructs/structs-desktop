@@ -73,7 +73,7 @@
         { key: 'link', name: 'Signer link', group: 'work', state: 'ok', word: 'OK', words: ['answered 2 s ago'] },
         { key: 'work', name: 'Work', group: 'work', state: 'ok', word: 'OK', words: ['gpu', '412 MH/s'] },
         { key: 'agent', name: 'Agent', group: 'uplink', state: 'ok', word: 'OK', words: ['last call'], at_ms: NOW - 120e3 },
-        { key: 'build', name: 'Command build', group: 'uplink', state: 'ok', word: 'OK', words: ['0.1.524', 'update ready'] } ] } },
+        { key: 'build', name: 'Build', group: 'uplink', state: 'ok', word: 'OK', words: ['0.1.524', 'update ready'] } ] } },
     mcp_tx_snapshot: () => ({ queue: clone(Y.queue), queue_error: null, history: [
       { outcome: 'success', action: '/structs.structs.MsgStructMine', player_id: '1-287', tx_hash: 'ABCDEF0123456789', ts_ms: NOW - 60000 },
       { outcome: 'failed', action: '/structs.structs.MsgStructBuildInitiate', player_id: '1-271', translated: 'insufficient charge', ts_ms: NOW - 120000 },

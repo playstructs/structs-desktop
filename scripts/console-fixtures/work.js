@@ -35,7 +35,11 @@
       { crew_id: ROOM, kind: 'guild', subject: '0-1', pay_enabled: true, rate: 250, denom: 'ualpha', name: 'Orbital Hydro', working: true, open_to_guild: 3, they_can_help_me: null, i_can_help_them: null },
       { crew_id: ROOM2, kind: 'player', subject: '1-61', pay_enabled: false, rate: 0, denom: 'ualpha', name: 'Tern', working: true, open_to_guild: null, they_can_help_me: 'granted', i_can_help_them: 'granted' },
     ],
-    feed: [{ kind: 'finished', text: 'finished mine 5-51 for 1-61', at_ms: now - 60000 }, { kind: 'posted', text: 'sent 5-31 to the cluster (cycle 2611000)', at_ms: now - 240000 }, { kind: 'refused', text: 'chain refused 5-12', at_ms: now - 900000 }],
+    /* The record as the backend writes it (crew_work.rs note_event): a sentence per event, no fields beside it. */
+    feed: [{ kind: 'accepted', text: "spent 1-61's contribution for 5-914580: 8A909CFDA55E595227A55D1EA1D904B7B5CA53F94056DD2D8F396DE2E313F664", at_ms: now - 30000 },
+      { kind: 'finished', text: 'finished mine 5-51 for 1-61', at_ms: now - 60000 }, { kind: 'posted', text: 'sent 5-31 to the cluster (cycle 2611000)', at_ms: now - 240000 },
+      { kind: 'refused', text: "chain refused 1-322's proof for 5-12: struct is offline", at_ms: now - 900000 }, { kind: 'finished', text: '1-61 spent our contribution for 5-77', at_ms: now - 1200000 },
+      { kind: 'credit', text: '1-322 owed 2000000 ualpha for 5-12', at_ms: now - 1500000 }],
     bus: { signed_this_hour: 12, ceiling: 120, accepted_total: 31, refused_ceiling: 0, refused_other: 2, last_frame_ms: now - 45000, node_lag: 0, node_stalled: false },
     rates: [{ payer: '1-907', name: 'Marrow', denom: 'ualpha', rate: 400, per_helper_cap: 2000000, min_payout: 0 }],
     pherals: [{ player: '1-61', name: 'Tern', sent: 88, spent: 80, last_ms: now - 45000 }, { player: '1-322', name: 'Ilex', sent: 212, spent: 190, last_ms: now - 4000000 }],

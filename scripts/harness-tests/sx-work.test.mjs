@@ -20,13 +20,23 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
 /* ── Routes ─────────────────────────────────────────────────────────────── */
 {
   const w = await open('#cluster');
-  check('#cluster alone opens the Cluster tab', tab(w) === 'CLUSTER' && /IN SYNC\s*WITH ORBITAL HYDRO/.test(text(w)), text(w).slice(0, 80));
+  check('#cluster alone opens the first tab, the queue', tab(w) === 'QUEUE' && /RUNNING\s*3\s*PROOFS/.test(text(w)), tab(w) + ' ' + text(w).slice(0, 80));
+  check('the first tab is the one the tabs list first', w.document.querySelector('.sui-screen-nav-item').textContent === tab(w));
+  w.document.querySelector('.sx-rail-item[data-room="cluster"]').click(); await settle(w, 80);
+  check('the rail opens Work on its first tab', tab(w) === 'QUEUE', w.location.hash);
+  await go(w, '#work');
+  check('the new name alone opens the first tab too', tab(w) === 'QUEUE', w.location.hash);
+  await go(w, '#cluster/cluster');
+  check('#cluster/cluster is the Cluster', tab(w) === 'CLUSTER' && /IN SYNC\s*WITH ORBITAL HYDRO/.test(text(w)), text(w).slice(0, 80));
   check('the rail calls the room WORK', w.document.querySelector('.sx-rail-item[aria-current="page"]').textContent === 'WORK');
   check('the three tabs are in the design order', [...w.document.querySelectorAll('.sui-screen-nav-item')].map(a => a.textContent).join(' ') === 'QUEUE CLUSTER ENGINE');
   await go(w, '#work/queue');
   check('the new name routes to the queue', tab(w) === 'QUEUE' && /RUNNING\s*3/.test(text(w)));
   await go(w, '#cluster/grants');
   check('an opened Cluster screen named without its tab still opens', tab(w) === 'CLUSTER' && /WHO SENDS FOR WHOM/.test(text(w)));
+  for (const [h, want] of [['#cluster/links', /CONTRIBUTIONS/], ['#cluster/bounty', /BOUNTY/], ['#cluster/share', /YOUR SHARE/]]) { await go(w, h); check(h + ' is a Cluster screen', tab(w) === 'CLUSTER' && want.test(text(w)), tab(w)); }
+  await go(w, '#cluster/nowhere');
+  check('a part that names no screen opens the first tab', tab(w) === 'QUEUE', tab(w));
 }
 
 /* ── Queue ──────────────────────────────────────────────────────────────── */
@@ -108,20 +118,34 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
   const t = text(w);
   check('finished shows held proofs and the solve record', /MINE 5-29\s*MARROW\s*7 ZEROS/.test(t) && /GPU\s*38\s*1:12\s*6:50\s*7\s*2\.1 MH\/S/.test(t), t);
   check('a percentile the backend withheld is a dash', /CPU\s*3\s*640 MS\s*—/.test(t));
-  check('the Cluster record is shown in its own words', /CLUSTER SENT\s*31/.test(t) && /REFUSED\s*2/.test(t) && /chain refused 5-12/.test(t));
+  check('the Cluster counts are the backend readings', /CLUSTER SENT\s*31/.test(t) && /REFUSED\s*2/.test(t));
+  const rec = [...ws(w).querySelectorAll('.sx-sec')].find(s => /CLUSTER · LATELY/.test(s.firstChild.textContent)), lines = [...rec.lastChild.children].map(r => r.textContent.replace(/\s+/g, ' '));
+  check('the record is rows of when, what, which object and who', lines.length === 6 && /^\d+S ?RECEIVED ?5-914580 ?FROM ?TERN$/.test(lines[0]) && /SOLVED ?5-51 ?FOR ?TERN$/.test(lines[1]) && /SENT ?5-31 ?TO ?CLUSTER$/.test(lines[2]) && /USED ?5-77 ?BY ?TERN$/.test(lines[4]) && /OWED ?5-12 ?TO ?ILEX ?2 ALPHA$/.test(lines[5]), lines.join(' | '));
+  check('a refusal keeps the chain reason', /REFUSED ?5-12 ?FROM ?ILEX ?STRUCT IS OFFLINE$/.test(lines[3]) && !!rec.querySelector('.sui-badge.sui-mod-destructive'), lines[3]);
+  check('no record row shows the backend sentence or a transaction hash', !/spent|contribution|8A909CFD|pheral/i.test(rec.textContent), rec.textContent);
+  rec.querySelectorAll('a')[0].click(); await settle(w);
+  check('a record object opens its dossier', /5-914580/.test(w.location.hash), w.location.hash);
 }
 
 /* ── The Cluster ────────────────────────────────────────────────────────── */
 {
-  const w = await open('#cluster');
+  const w = await open('#cluster/cluster');
   const t = text(w);
   check('everyone this machine works with is listed', /TERN\s*1 NOW\s*57\s*88\s*HASHING/.test(t) && /MARROW\s*—\s*35/.test(t) && /ILEX\s*—\s*—\s*212/.test(t), t);
-  check('session readings and Orders come from the backend', /FOR OTHERS\s*92/.test(t) && /OWN\s*1\.6 MH\/S/.test(t) && /WORK ORDER\s*RUNNING/.test(t) && /SIGN ORDER\s*HOLDING/.test(t));
+  check('session readings and Orders come from the backend', /FOR OTHERS\s*92/.test(t) && /FOR YOU\s*31/.test(t) && /HASHING\s*\d/.test(t) && /LAST PASS\s*\d+[SM]/.test(t) && /REFUSED\s*2/.test(t) && /WORK ORDER\s*RUNNING/.test(t) && /SIGN ORDER\s*HOLDING/.test(t));
   check('what is owed is summed from unsettled credits', /OWED\s*2 ALPHA/.test(t));
+  {
+    const box = [...ws(w).querySelectorAll('.sx-sec')].find(s => s.firstChild.textContent === 'THIS SESSION'), readings = box.querySelectorAll('.sx-kvs > .ln'), rows = [...box.lastChild.children].slice(1);
+    check('the session box is five readings, not a grid of counters', readings.length === 5 && !/MH\/S|READY|STARTED|FREE/.test(box.textContent), box.textContent);
+    check('the session shows the last three records as rows', rows.length === 3 && /RECEIVED ?5-914580 ?FROM ?TERN/.test(rows[0].textContent) && !/spent|contribution/i.test(box.textContent), rows.map(r => r.textContent).join(' | '));
+    const foot = [...ws(w).querySelectorAll('.ln')].find(r => byText(r, 'WORK ALONE'));
+    check('the actions are the last row of the room and held to its bottom edge', foot.classList.contains('sx-end') && foot.parentElement.classList.contains('sx-fill-col') && !foot.nextElementSibling && !!byText(foot, 'CONTRIBUTE') && !!byText(foot, 'BOUNTY'));
+    check('bounty is one line of three readings', ws(w).querySelectorAll('.sx-sec')[3].firstChild.textContent === 'BOUNTY' && ws(w).querySelectorAll('.sx-sec')[3].querySelectorAll('.sx-kvs > .ln').length === 3);
+  }
   byText(ws(w), 'TERN').click(); await settle(w);
   check('a player name opens their dossier', w.location.hash === '#lab/lookup/object/1-61', w.location.hash);
 
-  await go(w, '#cluster');
+  await go(w, '#cluster/cluster');
   const save = byText(ws(w), 'SAVE');
   check('save is off until something changes', save.hasAttribute('aria-disabled'));
   ws(w).querySelector('button[aria-label="More"]').click(); await settle(w);
@@ -137,7 +161,7 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
   check('working alone turns contributing off', calls(w, 'crew_work_set').length === 2 && calls(w, 'crew_work_set')[1].args.config.enabled === false);
 }
 {
-  const w = await open('#cluster', { crew_work_set: refuse('window is not trusted') });
+  const w = await open('#cluster/cluster', { crew_work_set: refuse('window is not trusted') });
   ws(w).querySelector('input[type="checkbox"]').click(); await settle(w);
   await press(w, 'SAVE');
   check('a refused save is shown in the backend words', /WINDOW IS NOT TRUSTED/.test(text(w)), text(w).slice(0, 300));
@@ -145,24 +169,37 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
 {
   const links = await (async () => { const w = await open('#cluster/queue'); return fixture(w, 'crew_links'); })();
   const stalled = JSON.parse(JSON.stringify(links)); stalled.bus.node_stalled = true; stalled.bus.node_lag = 14;
-  let w = await open('#cluster', { crew_links: stalled });
+  let w = await open('#cluster/cluster', { crew_links: stalled });
   check('a stalled node reads as behind the Cluster', /BEHIND THE CLUSTER · NODE 14 BLOCKS BEHIND/.test(text(w)) && /BEHIND\s*WITH ORBITAL HYDRO/.test(text(w)) && !!byText(ws(w), 'REJOIN'), text(w).slice(0, 160));
   const blocked = JSON.parse(JSON.stringify(links)); blocked.cluster.work = { state: 'blocked', blocked_by: 'power', blocked_detail: 'not enough power to hash' };
-  w = await open('#cluster', { crew_links: blocked });
+  w = await open('#cluster/cluster', { crew_links: blocked });
   check('a blocked work Order reads as behind, with its reason', /BEHIND THE CLUSTER · NOT ENOUGH POWER TO HASH/.test(text(w)) && /WORK ORDER\s*BLOCKED BY POWER/.test(text(w)));
   const alone = JSON.parse(JSON.stringify(links)); alone.helping = false; alone.cluster.proofs = []; alone.cluster.pherals_for_you = [];
-  w = await open('#cluster', { crew_links: alone, crew_work_config: { config: { enabled: false, interval_secs: 120, difficulty_threshold: 8, max_slots: 4, dry_run: false, bus: '', prefer_paying: true, cap_pct: 50 }, tally: { helped: [] } } });
+  w = await open('#cluster/cluster', { crew_links: alone, crew_work_config: { config: { enabled: false, interval_secs: 120, difficulty_threshold: 8, max_slots: 4, dry_run: false, bus: '', prefer_paying: true, cap_pct: 50 }, tally: { helped: [] } } });
   check('not contributing reads as alone, with nobody listed', /ALONE\s*WITH ORBITAL HYDRO/.test(text(w)) && /NOBODY IN SYNC YET/.test(text(w)));
   await press(w, 'CONTRIBUTE'); await sign(w, 'CONTRIBUTE');
   check('contribute turns contributing on through the ticket', calls(w, 'crew_work_set').length === 1 && calls(w, 'crew_work_set')[0].args.config.enabled === true);
 
+  const odd = JSON.parse(JSON.stringify(links));
+  odd.feed = [{ kind: 'posted', text: 'event 44: 8A909CFDA55E595227A55D1EA1D904B7', at_ms: Date.now() - 5000 }, { kind: 'accepted', text: "spent a pheral's contribution for 5-9: AAAAAAAAAAAAAAAAAAAAAAAA", at_ms: Date.now() - 9000 }, { kind: 'accepted', text: "spent 1-195's contribution for 5-1950: BBBBBBBBBBBBBBBBBBBBBBBB", at_ms: Date.now() - 9000 }];
+  odd.cluster.pherals_for_you = Array.from({ length: 9 }, (_, i) => ({ player: '1-' + (500 + i), name: 'P' + i, sent: i, spent: 0, last_ms: Date.now() - 1000, hashing: false }));
+  w = await open('#cluster/cluster', { crew_links: odd });
+  {
+    const box = [...ws(w).querySelectorAll('.sx-sec')].find(s => s.firstChild.textContent === 'THIS SESSION'), rows = [...box.lastChild.children].slice(1).map(r => r.textContent);
+    check('a sentence the room does not know is shown as it came, without its hash', /POSTED ?EVENT 44$/.test(rows[0]), rows[0]);
+    check('a proof from nobody named has a dash for who', /RECEIVED ?5-9 ?FROM ?—$/.test(rows[1]) && !/pheral/i.test(rows[1]), rows[1]);
+    check('a player without a known name is shown by id, whole', /RECEIVED ?5-1950 ?FROM ?1-195$/.test(rows[2]), rows[2]);
+    const crew = [...ws(w).querySelectorAll('.sx-sec')].find(s => /^CLUSTER · /.test(s.firstChild.textContent));
+    check('a long Cluster list shows five and offers the rest', crew.querySelectorAll('tbody tr').length === 5 && !!byText(crew, 'ALL ' + crew.firstChild.textContent.split('· ')[1]), crew.firstChild.textContent);
+  }
+
   const hostile = JSON.parse(JSON.stringify(links)); hostile.cluster.pherals_for_you[0].name = '<img src=x onerror=1>'; hostile.cluster.proofs[0].for.name = '<img src=x onerror=1>';
-  w = await open('#cluster', { crew_links: hostile });
+  w = await open('#cluster/cluster', { crew_links: hostile });
   check('a name written by a stranger never becomes markup', !ws(w).querySelector('img') && /<IMG SRC=X/.test(text(w)));
 
-  w = await open('#cluster', { crew_links: refuse('game state unavailable') });
+  w = await open('#cluster/cluster', { crew_links: refuse('game state unavailable') });
   check('a failed Cluster read shows the backend words and a retry', /GAME STATE UNAVAILABLE/.test(text(w)) && !!byText(ws(w), 'TRY AGAIN'));
-  w = await open('#cluster', { crew_work_config: refuse('config locked'), crew_ledger: refuse('ledger unavailable') });
+  w = await open('#cluster/cluster', { crew_work_config: refuse('config locked'), crew_ledger: refuse('ledger unavailable') });
   check('the Cluster still draws when its settings cannot be read', /CONFIG LOCKED/.test(text(w)) && /TERN/.test(text(w)) && /OWED\s*—/.test(text(w)) && !byText(ws(w), 'WORK ALONE'), text(w).slice(0, 200));
 }
 {

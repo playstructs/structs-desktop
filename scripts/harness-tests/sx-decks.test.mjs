@@ -22,7 +22,7 @@ check('power card reads milliwatts as kW and warns when tight', /9\.2KW/.test(ca
 check('orders card puts blocked and held first, with the running count', /RAIDBLOCKED/.test(card(w, 'orders-1').textContent) && /INFUSEHOLDING/.test(card(w, 'orders-1').textContent) && /12 RUNNING/.test(card(w, 'orders-1').textContent));
 check('proofs card reads the queue and the hash rate', /2RUNNING/.test(card(w, 'proofs-1').textContent) && /WAITING5/.test(card(w, 'proofs-1').textContent) && /412 MH\/S/.test(card(w, 'proofs-1').textContent) && /MINE62%/.test(card(w, 'proofs-1').textContent));
 check('needs-you card lists what waits', /RAID HAS NO COMMAND SHIP/.test(card(w, 'needs-1').textContent) && /^NEEDS YOU/.test(card(w, 'needs-1').textContent));
-check('a card kind with no reading says so and offers its room', /NO READING/.test(card(w, 'banks-1').textContent) && card(w, 'banks-1').querySelector('a[href="#guild/token"]') && /OFF$/.test(card(w, 'banks-1').firstChild.textContent));
+check('a saved card with no reading here is a way into its room, never a dead card', !/NO READING/.test(card(w, 'banks-1').textContent) && card(w, 'banks-1').querySelector('a[href="#guild/token"]')?.textContent === 'OPEN GUILD BANKS' && /LINK$/.test(card(w, 'banks-1').firstChild.textContent));
 check('a card shows its age', /NOW$/.test(card(w, 'power-1').firstChild.textContent));
 check('the footer counts the cards', /6 CARDS · SAVED/.test(text(w)));
 check('each source is read once for the deck', calls(w, 'terminal_energy').length === 1 && calls(w, 'mcp_raids').length === 1);
@@ -68,6 +68,40 @@ check('empty: the card says so in a few words', /NO ORDERS YET/.test(card(w, 'or
 w.__FIX__.terminal_energy = { supply_mw: 10000000, draw_mw: 4000000, headroom_mw: 6000000 };
 click(w, 'READ AGAIN', card(w, 'power-1')); await settle(w, 80);
 check('read again recovers the card', /4\.0KW/.test(card(w, 'power-1').textContent) && !/GUILD SERVICE DOWN/.test(card(w, 'power-1').textContent));
+
+// ── The card types the owner's saved decks hold (real shapes: people, feed, stats by section, a player, a retired type) ──
+{
+  let owner = { version: 9, title: 'Night watch', cards: [
+    { id: 'people-1', type: 'people', params: {}, w: 1 }, { id: 'feed-1', type: 'feed', params: { span: '24' }, w: 2 }, { id: 'stats-1', type: 'stats', params: { section: 'universe' }, w: 2 },
+    { id: 'stats-2', type: 'stats', params: { section: 'trends' }, w: 1 }, { id: 'stats-3', type: 'stats', params: { section: 'players' }, w: 1 }, { id: 'stats-4', type: 'stats', params: { section: 'raids' }, w: 1 },
+    { id: 'stats-5', type: 'stats', params: { section: 'guilds' }, w: 1 }, { id: 'player-1', type: 'player', params: { id: '1-61' }, w: 1 }, { id: 'record-1', type: 'record', params: { id: '1-195' }, w: 1 },
+    { id: 'fuel-1', type: 'fuel', params: {}, w: 1 }, { id: 'help-1', type: 'help', params: {}, w: 1 },
+  ] };
+  const layout = { terminal_layout_get: a => JSON.parse(JSON.stringify(owner)), terminal_layout_set: a => { owner = JSON.parse(JSON.stringify(a.layout)); return JSON.parse(JSON.stringify(owner)); } };
+  w = await boot({ ...opts, hash: '#decks/night-watch', fix: layout });
+  await settle(w, 150);
+  const t = id => card(w, id).textContent, badge = id => card(w, id).firstChild.textContent;
+  check('no saved card is dead: none says NO READING or OFF', ![...w.document.querySelectorAll('[data-card]')].some(n => /NO READING/.test(n.textContent) || /OFF$/.test(n.firstChild.textContent)), [...w.document.querySelectorAll('[data-card]')].map(n => n.firstChild.textContent).join('|'));
+  check('people card reads who is playing now from game stats', /^PEOPLE/.test(t('people-1')) && /2HERE THIS HOUR/.test(t('people-1')) && /MARROW4M/.test(t('people-1')) && /1-6134M/.test(t('people-1')) && /TODAY33/.test(t('people-1')) && /NOW$/.test(badge('people-1')), t('people-1'));
+  check('feed card reads the activity feed, newest first, with its time', /^FEED/.test(t('feed-1')) && /SWEPT 50α FROM 25 PLAYER\(S\) TO YOU/.test(t('feed-1')) && /TURNED THE WEB DASHBOARD ON/.test(t('feed-1')) && /\d\d:\d\d/.test(t('feed-1')) && card(w, 'feed-1').querySelector('a[href="#lab/history"]'), t('feed-1'));
+  check('the feed card asks for a short feed', calls(w, 'mcp_feed_lines').length === 1 && calls(w, 'mcp_feed_lines')[0].args.limit === 12);
+  check('stats card draws its saved section: galaxy', /^GALAXY/.test(t('stats-1')) && /PLAYERS15,295/.test(t('stats-1')) && /GUILDS20/.test(t('stats-1')) && /PLANETS111K/.test(t('stats-1')) && /STRUCTS344K/.test(t('stats-1')), t('stats-1'));
+  check('stats card: trends draws the block series', /^TRENDS/.test(t('stats-2')) && /12ACTS \/ BLOCK/.test(t('stats-2')) && !!card(w, 'stats-2').querySelector('svg, canvas, .sx-stepline, [role=img]'), t('stats-2'));
+  check('stats card: players, raids, guilds', /2HERE THIS HOUR/.test(t('stats-3')) && /NEW · 7 DAYS9/.test(t('stats-3')) && /0LIVE RAIDS/.test(t('stats-4')) && /LOST TODAY1,521/.test(t('stats-4')) && /SN CORP9,919/.test(t('stats-5')), t('stats-3') + t('stats-4') + t('stats-5'));
+  check('people and stats share one read of the snapshot', calls(w, 'mcp_game_stats_snapshot').length === 1);
+  check('a saved player card opens that player; a record card opens that record', /1-61/.test(t('player-1')) && /LINK$/.test(badge('player-1')) && card(w, 'record-1').querySelector('a[href="#lab/record/1-195"]')?.textContent === 'OPEN RECORD' && card(w, 'fuel-1').querySelector('a[href="#energy"]')?.textContent === 'OPEN POWER');
+  check('a retired card type says so and can be removed', /RETIRED$/.test(badge('help-1')) && /HELP/.test(t('help-1')) && [...card(w, 'help-1').querySelectorAll('a')].some(a => a.textContent === 'REMOVE'));
+  click(w, 'REMOVE', card(w, 'help-1')); await settle(w);
+  check('removing goes through a ticket naming the card and the deck', /REMOVE CARD/.test(float(w).textContent) && /HELP/.test(float(w).textContent) && /NIGHT WATCH/.test(float(w).textContent) && calls(w, 'terminal_layout_set').length === 0);
+  await sign(w, 'REMOVE');
+  const saved = calls(w, 'terminal_layout_set').at(-1);
+  check('the removal saves the deck without that card and nothing else changed', saved && saved.args.workspace === 'night-watch' && saved.args.layout.cards.length === 10 && !saved.args.layout.cards.some(c => c.id === 'help-1') && saved.args.layout.cards[0].id === 'people-1');
+  click(w, 'DONE', float(w)); await settle(w, 150);
+  check('after the removal the deck is read again', !card(w, 'help-1') && !!card(w, 'people-1') && /10 CARDS · SAVED/.test(text(w)));
+  w = await boot({ ...opts, hash: '#decks/night-watch', fix: { ...layout, mcp_game_stats_snapshot: { totals: {}, series: [], guilds: [] }, mcp_feed_lines: () => { throw new Error('Feed store locked'); } } });
+  await settle(w, 150);
+  check('stats not read yet and a failed feed say so', /NOT READ YET/.test(card(w, 'stats-1').textContent) && /NOT READ YET/.test(card(w, 'people-1').textContent) && /FEED STORE LOCKED/.test(card(w, 'feed-1').textContent) && /READ AGAIN/.test(card(w, 'feed-1').textContent));
+}
 
 // ── Tabs inside a deck, chart, targets, cluster ───────────────────────────
 w = await boot({ ...opts, hash: '#decks/economy' });
@@ -128,10 +162,10 @@ check('a refused code is shown in the backend words', /THIS CODE WAS REVOKED/.te
 // ── Library ───────────────────────────────────────────────────────────────
 w = await boot({ ...opts, hash: '#decks/library' });
 await settle(w, 150);
-check('the library lists the card kinds by category', /ALL12/.test(text(w)) && /MILITARY2/.test(text(w)) && /12 OF 12/.test(text(w)) && /LIVE RAID/.test(text(w)));
+check('the library lists the card kinds by category', /ALL15/.test(text(w)) && /MILITARY2/.test(text(w)) && /15 OF 15/.test(text(w)) && /LIVE RAID/.test(text(w)));
 check('the library lists every saved deck', /MY DECKS · 3/.test(text(w)) && /TERN WATCH/.test(text(w)));
 type(w, w.document.querySelector('input[aria-label="Find a card"]'), 'chart'); await settle(w);
-check('find narrows the cards', /1 OF 12/.test(text(w)) && /EDITOR/.test(text(w)));
+check('find narrows the cards', /1 OF 15/.test(text(w)) && /EDITOR/.test(text(w)));
 click(w, 'Pin CHART to Night watch'); await settle(w, 250);
 check('pin adds the card to the deck and opens it', calls(w, 'terminal_layout_set').at(-1).args.layout.cards.at(-1).type === 'chart' && w.location.hash === '#decks/night-watch');
 check('a chart with no series says so', /NO SERIES SET/.test([...w.document.querySelectorAll('[data-card]')].at(-1).textContent));

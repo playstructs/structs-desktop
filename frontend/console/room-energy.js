@@ -175,7 +175,7 @@
       K.kv('COMMISSION', e.reactor ? pct(e.reactor.commission) : '—'),
       K.kv('BY ITSELF', auto.enabled ? 'ON' : 'OFF', auto.enabled ? 'primary' : null),
       K.kv('KEEP BACK', known(auto.keep_grams) ? dec(auto.keep_grams) : '—'),
-      known(e.room) ? K.kv('ROOM FOR', e.room + ' ' + K.up(e.unit || 'struct') + (e.room === 1 ? '' : 'S'), e.room < 1 ? 'warning' : null) : null);
+      known(e.room) ? K.kv('ROOM', K.num(e.room) + ' ' + K.up(e.unit || 'struct') + (e.room === 1 ? '' : 'S'), e.room < 1 ? 'warning' : null) : null);
     let right = infuseSec;
     if (short || dark.length) {
       const fix = [];
@@ -190,7 +190,8 @@
           dark.length > 8 ? K.L((dark.length - 8) + ' MORE', 'hint') : null))));
       }
     }
-    out.push(K.grid('minmax(0, 1fr) 216px', left, right));
+    /* 224: the widest reading in the box is ROOM · "5,440 REPLICANTS", 20 characters and the gap. */
+    out.push(K.grid('minmax(0, 1fr) 224px', left, right));
 
     const order = !orders.unread && Array.isArray(orders.orders) ? orders.orders.find(o => o.id === 'infuse') : null;
     const foot = K.row(soonest ? K.L('RENTAL ENDS IN ' + span(soonest.blocks_remaining * (e.block_secs || 0)), 'warning') : null, K.sp());
@@ -499,6 +500,8 @@
   const rentable = p => p && p.policy === 'openMarket' && p.provider && Number.isSafeInteger(p.provider.rate_amount) && p.provider.rate_amount >= 0 && !!p.provider.rate_denom &&
     ['capacity_min', 'capacity_max', 'duration_min', 'duration_max'].every(k => Number.isSafeInteger(p.provider[k])) && p.provider.capacity_min <= p.provider.capacity_max && p.provider.duration_min <= p.provider.duration_max;
   const ownerName = p => K.up((p.owner && (p.owner.name || p.owner.id)) || p.id);
+  /* Alpha per KW per day runs from thousandths to tens of thousands: two figures under one, whole numbers above. */
+  const perDay = v => (!known(v) ? '—' : Number(v) > 0 && Number(v) < 1 ? String(Number(Number(v).toPrecision(2))) : dec(Number(v)));
   function market(ctx, rest) {
     ctx.load(async () => {
       const e = await S.energy();
@@ -509,23 +512,32 @@
       const need = known(e.headroom_mw) && e.headroom_mw < 0 ? -e.headroom_mw : 0;
       let sort = 'cheap', chosen = isId(rest[0], 10) ? rest[0] : null, refusal = null;
       const body = K.col(); body.classList.add('sx-gap');
+      /* What can be rented leads; offers closed to this player follow; the player's own come last, marked, and
+         open under OFFERS: nobody rents from themselves. */
+      const yours = p => !!(p.owner && p.owner.id && p.owner.id === e.player_id);
+      const rank = p => (yours(p) ? 2 : rentable(p) ? 0 : 1);
       const sorted = () => {
         const rows = all.slice();
         if (sort === 'long') rows.sort((a, b) => (b.provider.duration_max || 0) - (a.provider.duration_max || 0));
         if (sort === 'big') rows.sort((a, b) => (b.provider.capacity_max || 0) - (a.provider.capacity_max || 0));
-        return rows;
+        return rows.map((p, i) => [p, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]);
       };
       function paint() {
-        const rows = sorted(), sel = rows.find(p => p.id === chosen) || rows.find(rentable) || rows[0] || null;
-        const table = rows.length ? K.table([['PROVIDER', 30], ['KW·BLK', 20], ['UP TO', 14], ['TERM', 18], ['KW·DAY', 18]], rows.slice(0, 40).map(p => {
-          const t = p.provider || {};
-          return [K.L(ownerName(p).slice(0, 14), sel && p.id === sel.id ? 'primary' : null), known(t.rate_amount) ? t.rate_amount + ' ' + denomName(t.rate_denom, t.denom_label) : '—', W(t.capacity_max), K.up((t.duration_min_text || '—') + '–' + (t.duration_max_text || '—')),
-            known(t.alpha_per_kw_day) ? K.num(t.alpha_per_kw_day) : p.policy === 'openMarket' ? '—' : K.L(p.policy === 'guildMarket' ? 'GUILD' : 'CLOSED', 'hint')];
-        }), { on: sel ? rows.indexOf(sel) : -1, onRow: i => { chosen = rows[i].id; refusal = null; paint(); }, doors: (r, i) => door(rows[i].id, rows[i].owner && rows[i].owner.id) }) : K.empty('NO OFFERS');
+        const rows = sorted().slice(0, 40), theirs = rows.filter(p => !yours(p));
+        const sel = theirs.find(p => p.id === chosen) || theirs.find(rentable) || theirs[0] || null;
+        const table = rows.length ? K.table([['PROVIDER', 30], ['RATE', 20], ['UP TO', 14], ['TERM', 18], ['PER DAY', 18]], rows.map(p => {
+          const t = p.provider || {}, own = yours(p), tone = own || !rentable(p) ? 'hint' : null;
+          const name = own ? K.tight(K.L('YOURS', 'hint'), K.link(p.id, '#energy/offers/' + p.id)) : K.L(ownerName(p).slice(0, 14), sel && p.id === sel.id ? 'primary' : tone);
+          return [name, K.L(known(t.rate_amount) ? t.rate_amount + ' ' + denomName(t.rate_denom, t.denom_label) : '—', tone), W(t.capacity_max, tone), K.L(K.up((t.duration_min_text || '—') + '–' + (t.duration_max_text || '—')), tone),
+            known(t.alpha_per_kw_day) ? K.L(perDay(t.alpha_per_kw_day), tone) : p.policy === 'openMarket' ? '—' : K.L(p.policy === 'guildMarket' ? 'GUILD' : 'CLOSED', 'hint')];
+        }), { on: sel ? rows.indexOf(sel) : -1, onRow: i => { if (yours(rows[i])) return Shell.go('#energy/offers/' + rows[i].id); chosen = rows[i].id; refusal = null; paint(); }, doors: (r, i) => door(rows[i].id, rows[i].owner && rows[i].owner.id) }) : K.empty('NO OFFERS');
         const bought = ag.unread ? null : ag.bought || [];
         const rent = bought && bought.length ? K.table([['FROM', 34], ['POWER', 20], ['LEFT', 22], ['STATE', 24]], bought.map(a => [who(a.counterparty), W(a.capacity), K.L(blocks(a.blocks_remaining), a.active && a.blocks_remaining * (e.block_secs || 0) < 3600 ? 'warning' : null), agreementState(a, ag.height, e.block_secs)]),
           { onRow: i => Shell.go('#energy/offers/' + bought[i].id) }) : unreadNote(ag, 'NOTHING RENTED');
-        const left = K.stack(K.row(pick([['cheap', 'CHEAPEST'], ['long', 'LONG TERM'], ['big', 'BIGGEST']], sort, v => { sort = v; paint(); }), K.sp(), K.L(Math.min(40, rows.length) + ' OF ' + rows.length, 'hint')), table, flush(K.sec('YOU RENT', rent)));
+        /* YOU RENT is a box the width of the table above it: flush only when it holds a table of its own. */
+        const renting = K.sec('YOU RENT', rent);
+        if (bought && bought.length) flush(renting);
+        const left = K.stack(K.row(pick([['cheap', 'CHEAPEST'], ['long', 'LONG TERM'], ['big', 'BIGGEST']], sort, v => { sort = v; paint(); }), K.sp(), K.L(theirs.length + ' OF ' + all.filter(p => !yours(p)).length, 'hint')), table, renting);
         body.replaceChildren(need ? K.alert('SHORT BY ' + ws(need), 'warning') : '', K.grid('minmax(0, 1fr) 224px', left, sel ? quote(sel) : K.sec('QUOTE', K.empty('NO OFFERS'))));
       }
       function quote(p) {
@@ -540,9 +552,9 @@
           facts.replaceChildren(K.kv('TO', mine ? K.link(mine, '#energy/grid/' + mine, 'primary') : K.L('NOT CONNECTED', 'destructive')),
             K.kv('POWER', K.up(ws(t.capacity_min) + '–' + ws(t.capacity_max)), watts * 1000 < t.capacity_min || watts * 1000 > t.capacity_max ? 'destructive' : 'hint'),
             K.kv('BLOCKS', blocks(t.duration_min) + '–' + blocks(t.duration_max), dur < t.duration_min || dur > t.duration_max ? 'destructive' : 'hint'),
-            K.kv('PER KW · BLOCK', known(t.rate_amount) ? t.rate_amount + ' ' + denomName(t.rate_denom, t.denom_label) : '—'), K.kv('LASTS', span(dur * (e.block_secs || 0))), K.kv('YOUR SHARE', good ? W(Math.floor(watts * 1000 / conns)) : '—'),
+            K.kv('PER KW · BLOCK', known(t.rate_amount) ? t.rate_amount + ' ' + denomName(t.rate_denom, t.denom_label) : '—'), K.kv('ALPHA · KW · DAY', perDay(t.alpha_per_kw_day)), K.kv('LASTS', span(dur * (e.block_secs || 0))), K.kv('YOUR SHARE', good ? W(Math.floor(watts * 1000 / conns)) : '—'),
             K.kv('TOTAL', good ? coin(cost.toString(), t.rate_denom, t.denom_label) : '—', 'primary'),
-            t.rate_denom === 'ualpha' ? K.kv('YOU HAVE', known(e.wallet_g) ? dec(e.wallet_g) + ' ALPHA' : '—', shortOf ? 'destructive' : null) : null);
+            ...(t.rate_denom === 'ualpha' ? [K.kv('YOU HAVE', known(e.wallet_g) ? dec(e.wallet_g) + ' ALPHA' : '—', shortOf ? 'destructive' : null)] : []));
           go.textContent = 'RENT ' + ws(watts * 1000);
           K.disable(go, !good || !mine);
         }
@@ -653,7 +665,7 @@
         return K.col(K.L(label, 'hint'), K.tight(field(label, v, n => { v = Math.round(n); }), K.link('SET', () => run(key, { value: v * unit }))));
       };
       return [head('OFFERS', '#energy/offers', 'OFFER ' + id, K.B(p.substation_closing ? 'CLOSING' : a[0], p.substation_closing ? 'destructive' : a[1]), p.guild_owned ? K.B('GUILD') : null, K.sp(), door(id)),
-        K.grid(G4, K.stat('SOLD', P(p.sold_mw), 'OF ' + ws(p.capacity_max)), K.stat('RATE', known(rate.amount) ? String(rate.amount) : '—', denomName(rate.denom) + ' KW·BLK'),
+        K.grid(G4, K.stat('SOLD', P(p.sold_mw), 'OF ' + ws(p.capacity_max)), K.stat('RATE', known(rate.amount) ? String(rate.amount) : '—', denomName(rate.denom) + ' KW·BLOCK'),
           coinStat('EARNED', p.earnings), K.stat('AGREEMENTS', p.agreements ? String(ags.length) : '—')),
         K.grid(G2, K.sec('POWER · WATTS', limit('SMALLEST', 'capacity_min', p.capacity_min, 1000), limit('LARGEST', 'capacity_max', p.capacity_max, 1000)),
           K.sec('TERM · BLOCKS', limit('SHORTEST', 'duration_min', p.duration_min, 1), limit('LONGEST', 'duration_max', p.duration_max, 1))),

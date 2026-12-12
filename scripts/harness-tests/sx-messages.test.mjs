@@ -266,8 +266,8 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
 /* ── People, search, new message, rooms ──────────────────────────────────── */
 {
   const w = await open({ hash: '#comms/people' }), d = w.document;
-  check('people lists players with their guild and presence', /TERN 1-61/.test(text(w)) && /SABLE 1-1204/.test(text(w)) && /NOW/.test(text(w)) && /AWAY/.test(text(w)) && /1–4 OF 4/.test(text(w)), text(w).slice(0, 300));
-  check('a lookalike keeps its own id', /TERN 1-9914/.test(text(w)));
+  check('people lists players with their guild and presence', /TERN1-61OHNOW/.test(text(w)) && /SABLE1-1204TW/.test(text(w)) && /NOW/.test(text(w)) && /AWAY/.test(text(w)) && /1–4 OF 4/.test(text(w)), text(w).slice(0, 300));
+  check('a lookalike keeps its own id', /TERN1-9914CW/.test(text(w)));
   type(w, d.querySelector('input[aria-label="Find a player"]'), 'sab'); await settle(w, 250);
   check('finding narrows the list from the directory', last(w, 'matrix_people').args.query === 'sab' && /1–1 OF 1/.test(text(w)));
   await click(w, d.querySelector('#workspace tbody tr'), 100);
@@ -349,7 +349,7 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
 {
   const w = await open({ hash: '#comms/identity' }), d = w.document;
   const t = text(w);
-  check('identities list you and your replicants with their state', /1-194 · YOU/.test(t) && /VANTA-017/.test(t) && /1-271 · REPLICANT/.test(t) && /VANTA-044/.test(t) && /SIGNED OUT/.test(t) && /2 OF 3 SIGNED IN/.test(t), t);
+  check('identities list you by name, and your replicants with their state', /MARROW · YOU1-194 · ORBITAL HYDRO/.test(t) && /VANTA-017/.test(t) && /1-271 · REPLICANT/.test(t) && /VANTA-044/.test(t) && /SIGNED OUT/.test(t) && /2 OF 3 SIGNED IN/.test(t), t);
   check('the one speaking is marked', /SPEAKING/.test(d.querySelector('[data-identity="0-1"]').textContent) && !!act(d.querySelector('[data-identity="0-1#1-271"]'), 'SPEAK AS'));
   check('muted rooms are listed with a way out', /MUTED/.test(t) && /#TRADE/.test(t) && /UNMUTE/.test(t));
   await click(w, act(d.querySelector('[data-identity="0-1#1-271"]'), 'SPEAK AS'), 120);
@@ -399,5 +399,54 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   check('an empty room says so', /NO MESSAGES YET/.test(text(w5)));
   const w6 = await open({ hash: '#comms', fix: { matrix_status: () => ({ networks: [], selected: null, as_player: null, profile: null, resources: null, error: null }) } });
   check('a guild without chat says so', /NO CHAT SERVICE FOR THIS GUILD/.test(text(w6)));
+}
+/* ── Seen on a real account: portraits, reads, membership lines, names ───── */
+{
+  const PFP = ['frontend/pfp.js'], heads = n => [...n.querySelectorAll('.pp img')].map(i => (/pfp_head_(\d+)/.exec(i.getAttribute('src')) || [])[1]).filter(Boolean).join();
+  const reads = (w, cmd) => calls(w, cmd).length;
+  let w = await open({ hash: '#comms', extra: PFP }), d = w.document;
+  check('opening Messages reads ONE timeline: the conversation on screen', reads(w, 'matrix_timeline') === 1 && calls(w, 'matrix_timeline')[0].args.roomId === rid('tern') && reads(w, 'matrix_sim_thread') === 0 && reads(w, 'matrix_rooms') === 1 && reads(w, 'matrix_members') === 0,
+    JSON.stringify(w.__CALLS__.filter(c => /^matrix_/.test(c.command)).map(c => c.command)));
+  check('the line says who you speak as by name, the id after it', d.querySelector('[data-speaking="1-194"]').textContent === 'SPEAKING ASMARROW1-194', d.querySelector('[data-speaking]').textContent);
+  check('the line carries your own portrait', heads(line(w).closest('.bx')) === '4', line(w).closest('.bx').innerHTML.slice(0, 300));
+
+  await go(w, room('guild')); await settle(w, 120);
+  check('another conversation is read when it is opened, once', reads(w, 'matrix_timeline') === 2 && calls(w, 'matrix_timeline')[1].args.roomId === rid('guild'));
+  check('its people and its pins are read once, however often the column redraws', reads(w, 'matrix_members') === 1 && reads(w, 'matrix_pinned') === 1, reads(w, 'matrix_members') + ' ' + reads(w, 'matrix_pinned'));
+  check('a message carries its sender’s portrait', heads(d.querySelector('[data-event="$g2"]')) === '3' && heads(d.querySelector('[data-event="$g1"]')) === '1' && heads(d.querySelector('[data-event="$g3"]')) === '4');
+  const here = [...d.querySelectorAll('#workspace .sx-sec')].find(x => /^HERE/.test(x.textContent));
+  check('the people here are drawn with their portraits', heads(here) === '4,1,3' && /MARROW/.test(here.textContent), heads(here) + ' ' + here.textContent);
+
+  await go(w, room('wing')); await settle(w, 120);
+  const lines = [...d.querySelectorAll('#workspace [data-kind="event"]')].map(x => x.textContent);
+  check('people who joined one after another are one line, each named', lines[0] === '3 JOINED · ILEX, SABLE, WREN' && d.querySelector('[data-event="$wj1"]').dataset.count === '3' && !d.querySelector('[data-event="$wj2"]'), lines.join(' | '));
+  check('one person coming or going is named', /^SABLE LEFT · \d\d:\d\d$/.test(lines[1]) && /^TERN JOINED · \d\d:\d\d$/.test(lines[2]), lines.join(' | '));
+  check('no membership line is left without a name', !lines.some(x => /^(JOINED|LEFT)\b/.test(x)), lines.join(' | '));
+  w.__EMIT__('matrix::timeline', { guild_id: '0-1', room_id: rid('wing'), messages: [{ event_id: '$wj5', sender: '@1-322:' + HS, sender_name: 'Ilex', player_id: '1-322', body: 'joined', kind: 'event', self: false, ts: Date.now() }] });
+  await settle(w, 60);
+  check('one who joins live extends the line', [...d.querySelectorAll('#workspace [data-kind="event"]')].pop().textContent === '2 JOINED · TERN, ILEX');
+
+  await go(w, '#comms/people'); await settle(w, 250);
+  const rows = [...d.querySelectorAll('#workspace tbody tr')];
+  check('people are listed with their portraits; one without a portrait keeps the glyph', heads(rows[0]) === '1' && heads(rows[1]) === '3' && !rows[2].querySelector('.pp img') && !!rows[2].querySelector('.pp .icon-member'), rows.map(r => heads(r)).join('|'));
+
+  /* a portrait known from elsewhere stands in when the message carries none; a stranger's attributes are only ever drawn by the kit */
+  const T = w.__MSG__.T, bare = (id, who, pid, more) => Object.assign({ event_id: id, sender: '@' + pid + ':' + HS, sender_name: who, player_id: pid, body: 'hello', kind: 'text', self: false, admin: false, ts: Date.now() - 60000 }, more);
+  w = await open({ hash: room('tern'), extra: PFP, fix: { matrix_timeline: a => ({ room: null, seen: null, messages: [bare('$n1', 'Tern', '1-61'), bare('$n2', 'Mallory', '1-9', { pfp_attrs: '{"head":"../../evil","body":"<img src=x onerror=alert(1)>"}', ts: Date.now() - 30000 })] }) } });
+  d = w.document;
+  check('a sender whose message carries no portrait is drawn from what the conversation list knows', heads(d.querySelector('[data-event="$n1"]')) === '1', d.querySelector('[data-event="$n1"]').innerHTML.slice(0, 200));
+  const bad = d.querySelector('[data-event="$n2"] .pp');
+  check('portrait attributes are never a path or markup', ![...bad.querySelectorAll('img')].some(i => /evil|onerror/.test(i.getAttribute('src'))) && !/evil|onerror/.test(bad.innerHTML), bad.innerHTML);
+
+  /* two conversations that read the same */
+  const R = w.__MSG__.R, day = 86400000;
+  const twin = Object.assign({}, R.sable, { room_id: rid('sable2'), encrypted: true, created_ts: R.sable.created_ts - 18 * day });
+  const other = Object.assign({}, R.sable, { room_id: rid('sable3'), name: 'Tern', player_id: '1-9914' });
+  w = await open({ hash: '#comms', fix: { matrix_rooms: a => ({ guild_id: a.guildId, rooms: Object.values(R).concat([twin, other]).map(r => JSON.parse(JSON.stringify(r))), rally_room_id: null }) } });
+  d = w.document;
+  const hint = n => d.querySelector('[data-room="' + rid(n) + '"]').dataset.apart || '';
+  check('two conversations with one player are told apart by when they were made', /^[A-Z]{3} \d{1,2}$/.test(hint('sable')) && /^[A-Z]{3} \d{1,2}$/.test(hint('sable2')) && hint('sable') !== hint('sable2') && d.querySelector('[data-room="' + rid('sable2') + '"]').textContent === 'SABLE' + hint('sable2'), hint('sable') + ' / ' + hint('sable2'));
+  check('two players with one name are told apart by id', hint('tern') === '1-61' && hint('sable3') === '1-9914');
+  check('a conversation with a name of its own carries no hint', !d.querySelector('[data-room="' + rid('cluster') + '"]').dataset.apart);
 }
 done();

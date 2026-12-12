@@ -446,7 +446,7 @@
             K.kv('CMD SHIP', command ? (command.destroyed ? 'DESTROYED' : (command.health == null ? '—' : command.health) + ' OF ' + (command.max_health || '—')) : 'AWAY', 'primary')),
           raid ? raidSec(s, 'RAID PROOF') : null,
           target ? structSec(s, target) : null,
-          status, K.sp(), K.row(recallBtn, K.sp(), K.btn('CLUSTER', 'secondary', '#cluster')));
+          status, K.sp(), K.row(recallBtn, K.sp(), K.btn('CLUSTER', 'secondary', '#cluster/cluster')));
         R.push(tabs('FLEET'));
         if (st.tab === 'log') R.push(logView());
         else R.push(who(pid === st.me ? 'YOU' : nameOf(pid), pid === s.raider_id ? s.raider_pfp : null, pid === s.raider_id ? s.raider_charge : null, standing(ours), 'IN THE FLEET', 'primary'),

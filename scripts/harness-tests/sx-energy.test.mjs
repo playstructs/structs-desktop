@@ -27,6 +27,13 @@ check('power: load is grouped by behaviour', /2 PRODUCTIVE2\.6KWONLINE/.test(t) 
 check('power: a dark player raises the offline view', /POWER DROPPED · 1 OFFLINE/.test(t) && /OFFLINE NOW/.test(t) && /VANTA-021 1-273/.test(t) && /ASK THE GUILD/.test(t));
 check('power: the rental end is counted in time', /RENTAL ENDS IN 35 MIN/.test(t), t);
 check('power: infuse readings', /ALPHA READY2,418/.test(t) && /COMMISSION4%/.test(t) && /KEEP BACK500/.test(t));
+{
+  const big = await open('#energy/power', { terminal_energy: { ...w.__FIX__.terminal_energy, room: 5440, unit: 'replicant' } });
+  const row = [...big.document.querySelectorAll('#workspace .ln')].find(r => r.firstChild && r.firstChild.textContent === 'ROOM');
+  // 20 characters at 9.3px and the row's gap fit the 224px box (208 inside); the old "ROOM FOR 5440 REPLICANTS" was 23.
+  check('power: the room reading fits its box', !!row && row.lastChild.textContent === '5,440 REPLICANTS' && (row.firstChild.textContent + row.lastChild.textContent).length <= 20 && /224px/.test(row.closest('.sx-grid').style.gridTemplateColumns), row && row.textContent);
+  check('power: room for one is singular', /ROOM1 STRUCT(?!S)/.test(t), t);
+}
 find(w.document, '#workspace a', 'VANTA-021 1-273').click();
 check('a player row opens the dossier', w.location.hash === '#lab/lookup/object/1-273', w.location.hash);
 w = await open('#energy/power', { viz_wall: a => { const v = w.__FIX__.viz_wall(a); return { ...v, cells: v.cells.map(c => ({ ...c, dark: false })) }; } });
@@ -149,7 +156,29 @@ t = text(w);
 check('market: offers with rate, size, term and day price', /TIDEWRIGHT1 ALPHA4\.0KW9M–7H16,302/.test(t) && /CINDER WORKS2 TIDE12\.5KW9M–1D39,125/.test(t) && /SABLE GRID3 ALPHA400W4M–44MGUILD/.test(t), t);
 check('market: what you rent', /YOU RENT/.test(t) && /1-882\.0KW400ENDING/.test(t), t);
 check('market: the quote starts at the provider minimum and totals in its denom', /QUOTE · TIDEWRIGHT/.test(t) && /TOTAL10 ALPHA/.test(t) && /YOUR SHARE25W/.test(t) && /TO4-12/.test(t), t);
-check('market: providers carry the message icon', w.document.querySelectorAll('#workspace td.sx-door a.door').length === 3);
+check('market: providers carry the message icon', w.document.querySelectorAll('#workspace td.sx-door a.door').length === 4);
+{
+  const heads = [...w.document.querySelectorAll('#workspace table.t')[0].querySelectorAll('thead th')].map(h => h.textContent).filter(Boolean);
+  check('market: the rate columns are named plainly', heads.join('|') === 'PROVIDER|RATE|UP TO|TERM|PER DAY' && !/KW·BLK|KW·DAY/.test(text(w)), heads.join('|'));
+  const rows = [...w.document.querySelectorAll('#workspace table.t')[0].querySelectorAll('tbody tr')], names = rows.map(r => r.firstChild.textContent);
+  check('market: what can be rented leads, closed offers follow, your own come last', names.join('|') === 'TIDEWRIGHT|CINDER WORKS|SABLE GRID|YOURS10-31', names.join('|'));
+  const own = rows[3];
+  check('market: your own offer is marked YOURS in the hint tone', own.querySelector('.sui-text-hint').textContent === 'YOURS' && [...own.querySelectorAll('td .sui-text-label')].every(l => l.classList.contains('sui-text-hint') || l.closest('a')), own.textContent);
+  check('market: your own offer is never the quote', /QUOTE · TIDEWRIGHT/.test(text(w)) && !own.classList.contains('sx-on') && /3 OF 3/.test(text(w)), text(w).slice(0, 200));
+  check('market: YOU RENT is a box of the table’s own column', (() => { const s = [...w.document.querySelectorAll('#workspace .sx-sec')].find(x => x.firstChild.textContent === 'YOU RENT'); return s.parentElement === w.document.querySelectorAll('#workspace table.t')[0].parentElement.parentElement; })());
+  check('market: the quote names the day price', /ALPHA · KW · DAY16,302/.test(text(w)), text(w));
+  own.click(); await settle(w, 80);
+  check('market: your own offer opens under OFFERS, not as a quote', w.location.hash === '#energy/offers/10-31' && calls(w, 'mcp_energy_rent').length === 0, w.location.hash);
+  const cheap = JSON.parse(JSON.stringify(w.__FIX__.terminal_market));
+  cheap.providers[1].provider.alpha_per_kw_day = 0.005455090909090909; cheap.providers[2].provider.alpha_per_kw_day = 0.3091560335310851;
+  const w2 = await open('#energy/market/10-31', { terminal_market: cheap });
+  check('market: a day price under one Alpha is not rounded to nothing', /TIDEWRIGHT1 ALPHA4\.0KW9M–7H0\.0055/.test(text(w2)) && /CINDER WORKS2 TIDE12\.5KW9M–1D0\.31/.test(text(w2)), text(w2).slice(0, 300));
+  check('market: a route naming your own offer still quotes someone else', /QUOTE · TIDEWRIGHT/.test(text(w2)));
+  const w3 = await open('#energy/market', { terminal_market: { providers: cheap.providers.slice(0, 1) }, terminal_agreements: { player: '1-194', height: 1, bought: [], sold: [] } });
+  check('market: with only your own offers there is nothing to quote', /QUOTENO OFFERS/.test(text(w3)) && /YOURS10-31/.test(text(w3)) && /0 OF 0/.test(text(w3)) && !/RENT \d/.test(text(w3)), text(w3));
+  check('market: an empty YOU RENT is a padded box, a full one holds its table edge to edge', !w3.document.querySelector('#workspace .sx-sec.sx-flush') && !![...w.document.querySelectorAll('#workspace .sx-sec.sx-flush')].length);
+  w = await open('#energy/market');
+}
 await type(w, 'Capacity in watts', 1000); await type(w, 'Duration in blocks', 100);
 check('market: capacity × blocks × rate', /TOTAL100 ALPHA/.test(text(w)) && /YOUR SHARE250W/.test(text(w)) && !!btn(w, 'RENT 1.0KW'), text(w));
 await press(w, 'RENT 1.0KW');
@@ -186,7 +215,7 @@ check('offers: empty and unread states each in their place', /NOTHING OFFERED/.t
 
 w = await open('#energy/offers/10-31');
 t = text(w);
-check('an offer: terms and its agreements', /OFFER 10-31OPEN/.test(t) && /RATE2ALPHA KW·BLK/.test(t) && /1-772\.0KW10,0004,060,000/.test(t), t);
+check('an offer: terms and its agreements', /OFFER 10-31OPEN/.test(t) && /RATE2ALPHA KW·BLOCK/.test(t) && /1-772\.0KW10,0004,060,000/.test(t), t);
 w.document.querySelector('#workspace input[type=radio]:not(:checked)').click(); await settle(w, 80);
 check('an offer: who can rent is previewed then signed', last(w, 'terminal_provider_preview').action === 'access' && /OFFER 10-31/.test(ftext(w)));
 await signT(w, 'SET');

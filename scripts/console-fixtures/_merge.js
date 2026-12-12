@@ -13,8 +13,8 @@
 (function () {
   'use strict';
   const ROOM_FILE = { armada: 'armada', spectator: 'armada', energy: 'energy', guild: 'guild', cluster: 'work', work: 'work', lab: 'intel', intel: 'intel',
-    decks: 'decks', settings: 'system', system: 'system', comms: 'messages', messages: 'messages', map: 'map', sim: 'shared' };
-  const ORDER = ['armada', 'energy', 'guild', 'messages', 'work', 'intel', 'system', 'decks', 'map', 'shared', 'base'];
+    decks: 'decks', settings: 'system', system: 'system', comms: 'messages', messages: 'messages', map: 'map', sim: ['sim', 'shared'] };
+  const ORDER = ['armada', 'energy', 'guild', 'messages', 'work', 'intel', 'system', 'decks', 'map', 'sim', 'shared', 'base'];
   const ALWAYS = { mcp_needs_you: 'shared', matrix_unread: 'messages' };
   const defs = {}, target = window.__FIX__;
   let file = 'base', loading = false;
@@ -24,7 +24,7 @@
   const root = () => (location.hash.replace(/^#\/?/, '').split('/')[0] || 'armada');
   function pick(command, not) {
     const d = defs[command], mine = ROOM_FILE[root()];
-    for (const f of [ALWAYS[command], mine].concat(ORDER)) if (f && f !== not && Object.prototype.hasOwnProperty.call(d, f)) return d[f];
+    for (const f of [ALWAYS[command]].concat(mine, ORDER)) if (f && f !== not && Object.prototype.hasOwnProperty.call(d, f)) return d[f];
   }
   window.__FIX__ = new Proxy(target, {
     set(t, k, v) { (defs[k] = defs[k] || {})[file] = v; t[k] = v; return true; },

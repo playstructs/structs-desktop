@@ -79,6 +79,16 @@
       { player_id: '1-248', name: 'Phoniffer', planet_id: '2-223', guild_id: '0-1', blocked_by: 'protected', stored_ore: 30, planetary_shield: 400, raid_minutes: 9, defenders_on_cmd: 5, score: 12 },
     ] },
     terminal_chart_series: a => ({ start_ms: NOW - a.windowS * 1000, step_ms: 86400e3, series: a.series.map(s => ({ ...s, unit: 'ore', values: [3100, 3600, 3000, 3800, 4100, 3700, 4212], samples: 7 })) }),
+    /* Game stats as the engine holds them (a guild planets figure never counted is null); the activity feed. */
+    mcp_game_stats_snapshot: { auth_ok: true, block_height: 4118465, fast_updated_ms: NOW - 20000, heavy_updated_ms: NOW - 120000, slow_updated_ms: NOW - 600000, sweeping: false, truncated: false,
+      totals: { players: 15295, players_known: 15308, guilds: 20, planets_total: 111180, structs_total: 344074, fleets_total: 13600, fleets_away_now: 8, fleets_on_station: 13592, raids_active: 0, destroyed_24h: 1521, live_1h: 2, live_24h: 33, new_players_7d: 9,
+        live_players: [{ player_id: '1-3436', username: 'Marrow', ago_blocks: 40, charge: 40, guild_name: 'Orbital Hydro', tag: 'OH' }, { player_id: '1-61', username: null, ago_blocks: 386, charge: 386 }] },
+      guilds: [{ guild_id: '0-5', name: 'SN Corp', members: 9919, alpha: 8405000000, planets_complete: null }, { guild_id: '0-1', name: 'Orbital Hydro', members: 3120, alpha: 322787041347, planets_complete: 590 }],
+      series: [3, 5, 4, 9, 7, 12].map((n, i) => ({ height: 4118460 + i, chain_tx: n, raids: 0, transfers: 1 })) },
+    mcp_feed_lines: { left_at_ms: NOW - 3600e3, lines: [
+      { id: 'fl-2', t_ms: NOW - 60e3, actor: 'ORDER', order: 'Sweep', severity: 'notice', subject: { id: 'Sweep', kind: 'order', label: 'Sweep' }, door: { id: 'Sweep', kind: 'order', label: 'Order' }, words: 'swept 50α from 25 player(s) to you · 850 still over threshold' },
+      { id: 'fl-1', t_ms: NOW - 600e3, actor: 'AGENT', severity: 'warning', subject: { id: 'access', kind: 'system', label: 'Access' }, door: { id: 'system/access', kind: 'section', label: 'Access' }, words: 'turned the web dashboard on' },
+    ] },
     mcp_needs_you: { count: 2, rows: [
       { key: 'unguarded:5-9021', kind: 'unguarded', room: 'military', subject: { kind: 'struct', id: '5-9021' }, title: 'Raid has no Command Ship', reason: '16 raiders', since_ms: NOW - 60e3 },
       { key: 'dark:4-7', kind: 'dark', room: 'industry', subject: { kind: 'substation', id: '4-7' }, title: 'North Ring is over its cap', reason: '0.2 KW over', since_ms: NOW - 600e3 },

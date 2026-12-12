@@ -6,8 +6,10 @@
  *
  * Challenges live in Messages: a battle is a message that carries a battle
  * code (a challenge to beat, or a live invite), and its thread holds the runs.
- * So the list is read from the conversations this player is in, and each row's
- * state from its thread (`matrix_sim_thread`).
+ * Every such message carries its link, so ONE search of the chat account finds
+ * them all; a room's timeline is only read when the server cannot search. Each
+ * listed battle's state comes from its thread (`matrix_sim_thread`), read a few
+ * at a time and kept for the session while it cannot change.
  *
  *   #sim/challenges                       the open ones
  *   #sim/challenges/finished              the ones with a result
@@ -17,10 +19,12 @@
 (function () {
   'use strict';
   const K = window.Kit, Shell = window.Shell;
-  const ROOMS_READ = 16, ROWS_READ = 24, FRESH_MS = 900000;
+  /* SITE is the host every battle link is written on (src-tauri/src/matrix/sim.rs). */
+  const SITE = 'structs.app', PAGES = 2, ROOMS_READ = 16, ROWS_READ = 24, AT_ONCE = 4, HOLD_MS = 30000, FRESH_MS = 900000;
   const said = v => (typeof v === 'string' && v.trim() ? v.trim() : '');
   const quiet = p => Promise.resolve().then(p).catch(() => null);
   const el = (text, t) => { const l = K.L(K.up(text), t); l.classList.add('el'); return l; };
+  async function each(list, fn) { for (let i = 0; i < list.length; i += AT_ONCE) await Promise.all(list.slice(i, i + AT_ONCE).map(fn)); }
 
   /* What this player may do with a battle message (services.openSimulation checks it again before opening). */
   const roles = view => window.ConsoleSimulationRoles(view);
@@ -30,33 +34,77 @@
   const mineOn = view => (view && Array.isArray(view.ladder) ? view.ladder.find(r => r && r.sender === view.me) || null : null);
   const verdictOf = o => { const v = said(o && o.verdict); return v === 'Victory' ? 'won' : v === 'Draw' ? 'draw' : v ? 'lost' : null; };
 
+  /* What was read last, for this session: the list for a short while, a thread until it can change. */
+  const memo = { who: '', at: 0, data: null, threads: new Map(), heard: false };
+  const forget = () => { memo.at = 0; memo.data = null; for (const [k, t] of memo.threads) if (!t.settled) memo.threads.delete(k); };
+  function hear() {
+    if (memo.heard) return;
+    const ev = window.__TAURI__ && window.__TAURI__.event;
+    if (!ev || !ev.listen) return;
+    memo.heard = true;
+    /* A battle message arriving anywhere makes the list stale. */
+    ev.listen('matrix::timeline', e => { const p = (e && e.payload) || {}; if ((p.messages || []).some(m => m && m.sim)) forget(); });
+  }
+  const settled = view => !!view && !!view.frame && view.frame.kind === 'invite' && ['ended', 'cancelled'].includes(said(view.live && view.live.state));
+  async function thread(S, r) {
+    const key = [r.net.guild_id, r.room.room_id, r.message.event_id].join(' '), had = memo.threads.get(key);
+    if (had && (had.settled || Date.now() - had.at < HOLD_MS)) return had.view;
+    const view = await quiet(() => S.simulation(r.net.guild_id, r.room.room_id, r.message.event_id));
+    if (view) memo.threads.set(key, { view, at: Date.now(), settled: settled(view) }); else memo.threads.delete(key);
+    return view;
+  }
+  /* The battle messages of one chat account: [{room, message}], or null when the server cannot search. */
+  async function searched(S, net, rooms) {
+    const byId = new Map(rooms.map(r => [r.room_id, r])), out = [];
+    let next = null;
+    for (let page = 0; page < PAGES; page++) {
+      const p = await S.commsSearch(net.guild_id, null, SITE, next, net.user_id);
+      if (!p || !Array.isArray(p.hits)) throw Error('Search unavailable.');
+      for (const h of p.hits) { const room = h && byId.get(h.room_id); if (room && h.message) out.push({ room, message: h.message }); }
+      next = said(p.next_batch);
+      if (!next) break;
+    }
+    return out;
+  }
+
   /* Read the battles out of this player's conversations. */
   async function scan(S) {
+    hear();
     const status = await S.commsStatus();
     const nets = (Array.isArray(status && status.networks) ? status.networks : []).filter(n => n && n.logged_in && said(n.guild_id));
     if (!nets.length) return { signedIn: false, rows: [], read: 0, unread: 0, results: [] };
+    const who = nets.map(n => n.guild_id + ' ' + n.user_id).join('|');
+    if (who !== memo.who) { memo.who = who; memo.threads.clear(); forget(); }
+    if (memo.data && Date.now() - memo.at < HOLD_MS) return memo.data;
     const found = [], results = [];
     let read = 0, unread = 0;
+    const take = (net, room, m) => {
+      if (!m || !m.sim || !said(m.sim.battle) || !said(m.event_id)) return;
+      if (m.sim.kind === 'result') { if (m.self && m.sim.outcome) results.push(m.sim); return; }
+      if (m.sim.kind === 'challenge' || m.sim.kind === 'invite') found.push({ net, room, message: m, sim: m.sim, view: null });
+    };
     for (const net of nets) {
       const dir = await quiet(() => S.commsRooms(net.guild_id));
       if (!dir || !Array.isArray(dir.rooms)) { unread++; continue; }
-      const rooms = dir.rooms.filter(r => r && r.joined && !r.system && !r.sim_match && !r.encrypted && !r.superseded)
-        .sort((a, b) => (b.player_id ? 1 : 0) - (a.player_id ? 1 : 0)).slice(0, ROOMS_READ);
-      const lines = await Promise.all(rooms.map(r => quiet(() => S.commsTimeline(net.guild_id, r.room_id))));
-      lines.forEach((t, i) => {
+      const rooms = dir.rooms.filter(r => r && r.joined && !r.system && !r.sim_match && !r.encrypted && !r.superseded);
+      const hits = await quiet(() => searched(S, net, rooms));
+      if (hits) { read += rooms.length; for (const h of hits) take(net, h.room, h.message); continue; }
+      /* No search on this server: read the conversations themselves, people first, a few at a time. */
+      const some = rooms.sort((a, b) => (b.player_id ? 1 : 0) - (a.player_id ? 1 : 0)).slice(0, ROOMS_READ);
+      await each(some, async room => {
+        const t = await quiet(() => S.commsTimeline(net.guild_id, room.room_id));
         if (!t || !Array.isArray(t.messages)) { unread++; return; }
         read++;
-        for (const m of t.messages) {
-          if (!m || !m.sim || !said(m.sim.battle) || !said(m.event_id)) continue;
-          if (m.sim.kind === 'result') { if (m.self && m.sim.outcome) results.push(m.sim); continue; }
-          if (m.sim.kind === 'challenge' || m.sim.kind === 'invite') found.push({ net, room: rooms[i], message: m, sim: m.sim, view: null });
-        }
+        for (const m of t.messages) take(net, room, m);
       });
     }
     found.sort((a, b) => (Number(b.message.ts) || 0) - (Number(a.message.ts) || 0));
     const rows = found.slice(0, ROWS_READ);
-    await Promise.all(rows.map(async r => { r.view = await quiet(() => S.simulation(r.net.guild_id, r.room.room_id, r.message.event_id)); }));
-    return { signedIn: true, rows, read, unread, results };
+    await each(rows, async r => { r.view = await thread(S, r); });
+    const data = { signedIn: true, rows, read, unread, results };
+    /* Only a complete reading is kept. */
+    if (!unread && rows.every(r => r.view)) { memo.data = data; memo.at = Date.now(); }
+    return data;
   }
   /* A row's state: [finished?, cell]. */
   function stateOf(r, act) {
@@ -119,12 +167,13 @@
           rows: [['FROM', said(r.view.author && r.view.author.name) || '—'], ['FLEETS', fleet(r.sim)], ['RULES', rules(r.sim)], ['PLAYED IN', 'THE SIMULATOR', 'primary']],
           verb: 'JOIN', sign: () => open().then(() => ({ message: 'SIMULATOR OPENED' })),
         });
+        forget();
         if (ok && ctx.alive()) ctx.refresh();
         return;
       }
       status.replaceChildren(K.loading('OPENING THE SIMULATOR'));
-      try { await open(); if (ctx.alive()) status.replaceChildren(); }
-      catch (e) { if (ctx.alive()) status.replaceChildren(K.failed(e, ctx.refresh)); }
+      try { await open(); forget(); if (ctx.alive()) status.replaceChildren(); }
+      catch (e) { forget(); if (ctx.alive()) status.replaceChildren(K.failed(e, ctx.refresh)); }
     }
 
     ctx.load(() => scan(S), data => {
@@ -134,7 +183,7 @@
       filters.replaceChildren(tab('OPEN ' + open, '#sim/challenges', !finished), tab('FINISHED ' + (all.length - open), '#sim/challenges/finished', finished));
       const who = r => (r.message.self ? 'YOU → ' + (said(r.room.name) || 'ROOM') : said(r.message.sender_name) || said(r.message.sender) || '—');
       const table = shown.length
-        ? K.table([['FROM', 30], ['BATTLE', 20], ['FLEET', 12], ['RULES', 16], ['STATE', 22]],
+        ? K.table([['FROM', 24], ['BATTLE', 18], ['FLEET', 10], ['RULES', 14], ['STATE', 34]],
           shown.map(x => [el(who(x.r), x.r.message.self ? 'hint' : null), el(said(x.r.sim.name) || 'BATTLE'), fleet(x.r.sim), rules(x.r.sim), x.cell]),
           { onRow: i => Shell.go(battleHash(shown[i].r)) })
         : K.empty(finished ? 'NO FINISHED BATTLES' : 'NO OPEN CHALLENGES');
@@ -142,7 +191,7 @@
       const tally = K.row(K.D(K.num(rec.won)), K.L('WON', 'hint'), K.D(K.num(rec.lost)), K.L('LOST', 'hint'));
       const right = K.stack(
         K.sec('YOUR RECORD', rec.played ? tally : K.empty('NO BATTLES PLAYED'), rec.draw ? K.kv('DRAWN', K.num(rec.draw)) : null, rec.played ? K.kv('BATTLES', K.num(rec.played)) : null),
-        K.sec('READ FROM', K.kv('CONVERSATIONS', K.num(data.read)), data.unread ? K.kv('NOT READ', K.num(data.unread), 'warning') : null, K.link('MESSAGES', '#comms')));
+        K.sec('READ FROM', K.kv('CONVERSATIONS', K.num(data.read)), data.unread ? K.kv('NOT READ', K.num(data.unread), 'warning') : null, K.row(K.link('MESSAGES', '#comms'), K.sp(), K.link('READ AGAIN', () => { forget(); ctx.refresh(); }))));
       return K.grid('minmax(0, 1fr) 200px', table, right);
     }, 'READING CHALLENGES');
   }
@@ -166,10 +215,11 @@
           const open = () => S.openSimulation(view, role, ctx.alive);
           if (role === 'guest') {
             const ok = await Shell.ticket({ title: 'JOIN THE BATTLE', rows: [['FROM', said(view.author && view.author.name) || '—'], ['FLEETS', fleet(f)], ['RULES', rules(f)], ['PLAYED IN', 'THE SIMULATOR', 'primary']], verb: 'JOIN', sign: () => open().then(() => ({ message: 'SIMULATOR OPENED' })) });
+            forget();
             if (ok && ctx.alive()) ctx.refresh();
             return;
           }
-          K.disable(b, true);
+          K.disable(b, true); forget();
           try { await open(); } catch (e) { if (ctx.alive()) status.replaceChildren(K.failed(e, ctx.refresh)); }
           K.disable(b, false);
         });

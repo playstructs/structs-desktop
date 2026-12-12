@@ -2,7 +2,7 @@
 import { boot, text, calls, go, settle, check, done } from './_sx.mjs';
 
 const extra = ['frontend/console/dossier.js', 'frontend/console/needs.js'];
-const start = (hash, fix) => boot({ hash, rooms: ['sim'], fixtures: ['shared'], extra, fix });
+const start = (hash, fix) => boot({ hash, rooms: ['sim'], fixtures: ['shared', 'sim'], extra, fix });
 const floats = w => [...w.document.querySelectorAll('.sx-float')];
 const txt = n => (n ? n.textContent.replace(/\s+/g, ' ').trim() : '');
 const ws = w => w.document.getElementById('workspace');
@@ -17,10 +17,22 @@ check('open challenges come from the conversations', /OPEN 3/.test(t) && /FINISH
 check('a live invite for you can be accepted', /KESTRELASHFALL8 V 8LIVE · 6SACCEPT/.test(txt(rowOf(w, /ASHFALL/))), txt(rowOf(w, /ASHFALL/)));
 check('a challenge you have not run can be played', /TERNMIRROR6 V 6DIFFICULTPLAY/.test(txt(rowOf(w, /MIRROR/))), txt(rowOf(w, /MIRROR/)));
 check('one you sent shows when', /MARROW6 V 6DIFFICULTSENT 2H AGO/.test(txt(rowOf(w, /MARROW/))), txt(rowOf(w, /MARROW/)));
-check('machine rooms and match rooms are not read', calls(w, 'matrix_timeline').map(c => c.args.roomId).sort().join() === '!dm-tern:oh.test,!ops:oh.test');
+check('the battles are found with one search, and no conversation is opened to find them', calls(w, 'matrix_search').length === 1 && calls(w, 'matrix_timeline').length === 0
+  && JSON.stringify(calls(w, 'matrix_search')[0].args) === JSON.stringify({ guildId: '0-1', roomId: null, query: 'structs.app', nextBatch: null, expectedActor: '@you:oh.test' }), JSON.stringify(calls(w, 'matrix_search')));
+check('only the listed battles have their thread read, once each', calls(w, 'matrix_sim_thread').map(c => c.args.eventId).sort().join() === '$ended,$live,$marrow,$mirror,$wren', calls(w, 'matrix_sim_thread').map(c => c.args.eventId).join());
 check('your record counts your best result per battle', /YOUR RECORD1WON2LOST/.test(t) && /BATTLES3/.test(t), t);
 check('it says how much was read', /CONVERSATIONS2/.test(t), t);
 
+{
+  const reads = () => w.__CALLS__.filter(c => /^matrix_(search|sim_thread|timeline|rooms)$/.test(c.command)).length, n = reads();
+  await go(w, '#sim/challenges/finished'); await settle(w, 80);
+  await go(w, '#sim'); await settle(w, 80);
+  check('changing the filter reads nothing again', reads() === n && /OPEN 3/.test(text(w)), String(reads() - n));
+  w.__EMIT__('matrix::timeline', { guild_id: '0-1', room_id: '!ops:oh.test', messages: [{ event_id: '$new', sim: { kind: 'challenge', battle: 'BNew' } }] });
+  await go(w, '#sim/challenges/finished'); await settle(w, 80);
+  check('a battle message arriving makes the list read again', calls(w, 'matrix_search').length === 2);
+  await go(w, '#sim'); await settle(w, 80);
+}
 await press(w, ws(w), 'NEW BATTLE');
 check('NEW BATTLE opens the simulator', calls(w, 'simulator_open').length === 1);
 await press(w, rowOf(w, /MIRROR/), 'PLAY');
@@ -32,6 +44,12 @@ const j = calls(w, 'sim_live_join_open').at(-1)?.args;
 check('joining seats you as the guest in its match', j && j.role === 'guest' && j.matchRoom === '!m1:oh.test' && j.blockMs === 6000 && j.host === '@kestrel:oh.test' && j.eventId === '$live', JSON.stringify(j));
 
 await go(w, '#sim/challenges/finished'); await settle(w, 80);
+{
+  const th = calls(w, 'matrix_sim_thread').map(c => c.args.eventId);
+  check('after an act the list is read again; a live battle that ended is not', calls(w, 'matrix_search').length === 3 && calls(w, 'matrix_timeline').length === 0 && th.filter(e => e === '$ended').length === 1, th.join());
+  await press(w, ws(w), 'READ AGAIN');
+  check('READ AGAIN searches again', calls(w, 'matrix_search').length === 4);
+}
 t = text(w);
 check('finished: won, and a live battle you lost', /SABLEWREN4 V 4DIFFICULTWON/.test(t) && /KESTRELDROSS8 V 8LIVE · 6SLOST/.test(t) && !/MIRROR/.test(t), t);
 
@@ -79,7 +97,15 @@ w = await start('#sim', { matrix_status: () => { throw new Error('Comms unavaila
 await settle(w, 60);
 check('a failed read is shown with a retry', /COMMS UNAVAILABLE/.test(text(w)) && /TRY AGAIN/.test(text(w)), text(w));
 
-w = await start('#sim', { matrix_timeline: a => { if (a.roomId === '!ops:oh.test') throw new Error('room gone'); return { room: {}, messages: [], seen: null }; }, simulator_open: () => { throw new Error('window could not open'); } });
+w = await start('#sim', { matrix_search: () => { throw new Error('search is off on this server'); } });
+await settle(w, 80);
+check('a server that cannot search: the conversations are read instead, machine and match rooms left out', calls(w, 'matrix_timeline').map(c => c.args.roomId).sort().join() === '!dm-tern:oh.test,!ops:oh.test' && /OPEN 3/.test(text(w)) && /FINISHED 2/.test(text(w)) && /CONVERSATIONS2/.test(text(w)), text(w));
+
+w = await start('#sim', { matrix_search: a => ({ actor: a.expectedActor, query: a.query, next_batch: null, hits: [{ room_id: '!work:oh.test', room_name: 'Work bus', message: { event_id: '$x', sender: '@bot:oh.test', sender_name: 'Bot', body: 'https://structs.app/sim/BX', kind: 'text', self: false, ts: Date.now(), sim: { v: 1, kind: 'challenge', battle: 'BX', name: 'Machine', difficulty: 'easy', block_ms: 2000, units: [1, 1] } } }] }) });
+await settle(w, 80);
+check('a battle found in a machine room is not listed', /NO OPEN CHALLENGES/.test(text(w)) && !/MACHINE/.test(text(w)) && calls(w, 'matrix_sim_thread').length === 0, text(w));
+
+w = await start('#sim', { matrix_search: () => { throw new Error('search is off on this server'); }, matrix_timeline: a => { if (a.roomId === '!ops:oh.test') throw new Error('room gone'); return { room: {}, messages: [], seen: null }; }, simulator_open: () => { throw new Error('window could not open'); } });
 await settle(w, 60);
 check('a conversation that cannot be read is counted, not hidden', /CONVERSATIONS1/.test(text(w)) && /NOT READ1/.test(text(w)), text(w));
 await press(w, ws(w), 'NEW BATTLE');

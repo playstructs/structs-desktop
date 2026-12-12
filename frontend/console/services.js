@@ -141,6 +141,7 @@
     restoreDesktopWindow:(name,expectedRevision,label,preview)=>read('console_layout_restore',{name,expectedRevision,label,preview}),
     openWorkspaceWindow:route=>read('open_console_workspace',{route}),
     guildMark:guildId=>read('desktop_guild_mark',{guildId}),
+    remoteImage:url=>read('remote_image',{url}),
     guildConnections:()=>read('get_guild_configs'),
     async changeGuildConnection(before,after,current){
       if(!current())throw Error('Connection editor closed.');

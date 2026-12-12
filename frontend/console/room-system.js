@@ -106,13 +106,20 @@
   /* A label that gives way with an ellipsis inside a table cell. */
   const clip = (text, px, tone) => { const l = K.L(text, tone); l.classList.add('el'); l.style.display = 'block'; l.style.maxWidth = px + 'px'; return l; };
   /* One section's own read: reading, the result, or the failure with a retry for that section only. */
-  function part(ctx, read, draw, what) {
+  /* The web board refuses the few reads that belong to the native window (web_board.rs WEB_REFUSED), each in a
+     sentence ending "… in the Structs desktop app". Seen from a browser that is not a failure and has no retry:
+     the section says where the thing lives. In the native window the same words would be a real error. */
+  const elsewhere = e => !window.__TAURI_INTERNALS__ && /\bin the (structs )?desktop app\b/i.test(String((e && e.message) || e || ''));
+  /* The quiet row: what it is, and under it where it lives (the two do not fit one line of a third-width box). */
+  const inDesktopApp = label => { const r = K.col(label ? K.L(label) : null, K.L('IN THE DESKTOP APP', 'hint')); r.classList.add('sx-flush'); r.dataset.elsewhere = '1'; return r; };
+  /* `away(e)` draws a refusal that `elsewhere` recognises; without it, or for any other failure, the error and its retry. */
+  function part(ctx, read, draw, what, away) {
     const slot = K.col();
     slot.classList.add('sx-gap');
     const run = async () => {
       fill(slot, K.loading(what || 'READING'));
       try { const d = await read(); if (!ctx.alive()) return; fill(slot, draw(d, run)); }
-      catch (e) { if (ctx.alive()) fill(slot, oops(e, run)); }
+      catch (e) { if (ctx.alive()) fill(slot, away && elsewhere(e) ? away(e) : oops(e, run)); }
     };
     slot.reload = run;
     run();
@@ -162,13 +169,30 @@
   }
 
   /* ══ STATUS ═════════════════════════════════════════════════════════════ */
+  /* A part is named by the backend (status.rs). A build that still says "Command build" is read as BUILD: this
+     window is the Console. */
+  const partName = p => (p.key === 'build' ? 'BUILD' : K.up(p.name));
+  const ui = { part: null };
   function status(ctx) {
     ctx.load(() => ctx.S.networkHealth(), h => {
       const v = h && h.verdict;
       if (!v || !Array.isArray(v.parts)) throw Error('Status readings unavailable');
       const sick = v.parts.filter(p => p.state !== 'ok'), build = v.parts.find(p => p.key === 'build');
-      const table = K.table([['PART', 30], ['STATE', 22], ['SAYS', 36], ['AT', 12]],
-        v.parts.map(p => [K.up(p.name), K.B(K.up(p.word || p.state), mod(p.state)), clip(K.up((p.words || []).join(' · ')) || '—', 130), K.L(hhmm(p.since_ms || p.at_ms), p.since_ms ? 'warning' : 'hint')]));
+      /* SAYS is cut to its column; the row under the pointer, or the one picked, says it in full under the table. */
+      const says = p => K.up((p.words || []).join(' · ')) || '—';
+      const detail = K.el('div', 'sx-says');
+      let picked = ui.part ? v.parts.findIndex(p => p.key === ui.part) : -1;
+      const show = i => {
+        const p = v.parts[i >= 0 ? i : picked >= 0 ? picked : v.parts.findIndex(x => x.state !== 'ok')];
+        fill(detail, p ? [K.L(partName(p), 'hint'), K.L(K.up(p.word || p.state), p.state === 'ok' ? null : p.state === 'stopped' ? 'destructive' : 'warning'), K.L(says(p))] : null);
+      };
+      const table = K.table([['PART', 24], ['STATE', 14], ['SAYS', 50], ['AT', 12]],
+        v.parts.map(p => [partName(p), K.B(K.up(p.word || p.state), mod(p.state)), clip(says(p), 130), K.L(hhmm(p.since_ms || p.at_ms), p.since_ms ? 'warning' : 'hint')]),
+        { on: picked, onRow: i => { picked = picked === i ? -1 : i; ui.part = picked < 0 ? null : v.parts[picked].key; trs.forEach((tr, j) => tr.classList.toggle('sx-on', j === picked)); show(i); } });
+      const trs = [...table.querySelectorAll('tbody tr')];
+      trs.forEach((tr, i) => { tr.addEventListener('mouseenter', () => show(i)); tr.addEventListener('focus', () => show(i)); });
+      table.addEventListener('mouseleave', () => show(-1));
+      show(-1);
       const signing = part(ctx, () => ctx.S.transactionSnapshot(), d => {
         const q = d.queue || {}, hist = Array.isArray(d.history) ? d.history : [];
         return [d.queue == null ? K.kv('WAITING', '—') : K.kv('WAITING', String((q.action_queue || []).length + (q.immediate_queue || []).length)),
@@ -190,7 +214,7 @@
         K.sec('SERVICES', guild, K.kv('AGENT LAST CALL', hhmm(h.agent && h.agent.last_call_ms)), K.tight(K.link('AGENT ACCESS', '#settings/status/agents')), K.tight(K.link('CHANGE GUILD', '#settings/accounts'))),
         K.sec('HELP', K.tight(K.link('TEST CONNECTIONS', ctx.refresh)), K.tight(K.link('SAVE A LOG BUNDLE', saveLogs)), K.tight(K.link('NETWORK', '#lab/network')), logs));
       return [sick.length ? K.alert(K.up(v.line || v.word), sick.some(p => p.state === 'stopped') ? 'destructive' : 'warning') : null,
-        K.grid('minmax(0, 1fr) 216px', K.col(K.tight(K.L(K.up(v.ok_of || ''), sick.length ? 'warning' : 'primary'), K.sp(), K.L('READ ' + hhmm(v.at_ms), 'hint')), table), right)];
+        K.grid('minmax(0, 1fr) 216px', K.col(K.tight(K.L(K.up(v.ok_of || ''), sick.length ? 'warning' : 'primary'), K.sp(), K.L('READ ' + hhmm(v.at_ms), 'hint')), table, detail), right)];
     }, 'READING STATUS');
   }
 
@@ -250,7 +274,7 @@
       if (!c || typeof c.enabled !== 'boolean') throw Error('Agent access setting unavailable');
       return K.sec('AGENT ACCESS', sw(ctx, 'ON', c.enabled, async v => { const r = await ctx.S.saveAgentAccess(v); if (!r || r.enabled !== v) throw Error('The change was not confirmed'); }, again),
         K.kv('ADDRESS', 'THIS DEVICE'), K.kv('PORT', c.port ? String(c.port) : '—'), K.kv('LAST CALL', hhmm(h && h.agent && h.agent.last_call_ms)));
-    }, 'READING ACCESS');
+    }, 'READING ACCESS', () => K.sec('AGENT ACCESS', inDesktopApp()));
     const board = part(ctx, () => ctx.S.webAccess(), (b, again) => {
       const copied = K.col();
       return K.sec('WEB BOARD', sw(ctx, 'ON', b.enabled, v => ctx.S.saveWebAccess(b, v, ctx.alive), again), K.kv('AT', (b.bind || '—') + (b.port ? ':' + b.port : '')),
@@ -291,7 +315,7 @@
       const groups = [...new Set((d.channels || []).map(c => c.group))];
       const rows = groups.map(g => {
         const mine = d.channels.filter(c => c.group === g), all = mine.every(c => c.enabled), some = mine.some(c => c.enabled);
-        const s = sw(ctx, K.up(g), all, v => ctx.S.saveDesktopAlerts(d, { group: g, on: v }, ctx.alive), again);
+        const s = sw(ctx, K.up(/^ledger$/i.test(g) ? 'Alpha' : g), all, v => ctx.S.saveDesktopAlerts(d, { group: g, on: v }, ctx.alive), again);
         s.input.indeterminate = some && !all;
         return s;
       });
@@ -317,7 +341,7 @@
     const agent = part(ctx, () => ctx.S.agentAccess(), (c, again) => {
       if (!c || typeof c.enabled !== 'boolean') throw Error('Agent access setting unavailable');
       return sw(ctx, 'AGENT ACCESS', c.enabled, async v => { const r = await ctx.S.saveAgentAccess(v); if (!r || r.enabled !== v) throw Error('The change was not confirmed'); }, again);
-    }, 'READING AGENT ACCESS');
+    }, 'READING AGENT ACCESS', () => inDesktopApp('AGENT ACCESS'));
     const strip = HudStrip.read();
     const more = K.sec('MORE', K.kv('STRIP', strip.on ? 'ON' : 'OFF', strip.on ? 'primary' : ''), K.tight(K.link('BUILD THE STRIP', '#settings/settings/strip')), K.tight(K.link('BUILD THE MENU BAR', '#settings/settings/menubar')), K.tight(K.link('WINDOWS', '#settings/settings/windows')),
       K.tight(K.link('PRICES', '#settings/settings/prices')), K.tight(K.link('AUTOMATION', '#settings/settings/automation')));

@@ -543,6 +543,7 @@ async fn board_invoke(
             None => err_json("label required".into()),
         },
         "desktop_guild_mark" => from_result(crate::mcp::command_windows::guild_mark(s("guildId")).await),
+        "remote_image" => match s("url") { Some(url) => from_result(crate::remote_image::remote_image(url).await), None => err_json("url required".into()) },
         "desktop_account_context" => from_result(crate::mcp::command_windows::account_context()),
         "mcp_ui_response" => {
             match serde_json::from_value::<crate::mcp::ui_bridge::UiResponse>(
@@ -1938,7 +1939,7 @@ mod route_tests {
         "mcp_board_prices_set", "mcp_notify_route_edit", "mcp_notify_route_set", "mcp_seat_hold",
         "crew_grant", "crew_revoke", "crew_open_guild", "crew_close_guild",
         "crew_help_guild", "crew_help_player",
-        "mcp_status", "mcp_tray_catalogue",
+        "mcp_status", "mcp_tray_catalogue", "remote_image",
         "mcp_signer_for", "mcp_held_guilds", "mcp_ui_prefs", "mcp_ui_prefs_set",
         "viz_day", "viz_flow", "viz_pulse", "viz_wall", "viz_timeline", "viz_record", "viz_health",
         "mcp_protect", "mcp_protect_set",

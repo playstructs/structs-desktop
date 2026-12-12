@@ -21,6 +21,30 @@ check('a degraded verdict is said once at the top', ws(w).querySelector('.sui-me
 check('every part is listed with its state and what it says', ws(w).querySelectorAll('tbody tr').length === 10 && /RELAY 2DEGRADEDSTALLED · READS ON RELAY 1\d\d:\d\d/.test(text(w)) && /9 OF 10 OK/.test(text(w)));
 check('status reads the queue, the guild and the agent', /WAITING2/.test(text(w)) && /REFUSED · LAST 31/.test(text(w)) && /GUILDORBITAL HYDRO/.test(text(w)) && /BUILD0\.1\.524UPDATE READY/.test(text(w)));
 check('status does not check the release server on its own', calls(w, 'check_for_update').length === 0);
+{
+  const rows = [...ws(w).querySelectorAll('tbody tr')], says = ws(w).querySelector('.sx-says'), over = (tr, type) => tr.dispatchEvent(new w.MouseEvent(type, { bubbles: type !== 'mouseenter' && type !== 'mouseleave' }));
+  check('the build part is named BUILD', rows.at(-1).firstChild.textContent === 'BUILD' && !/COMMAND BUILD/.test(text(w)), rows.at(-1).textContent);
+  check('with nothing picked, the line under the table says the sick part in full', says.textContent === 'RELAY 2DEGRADEDSTALLED · READS ON RELAY 1', says.textContent);
+  over(rows[7], 'mouseenter');
+  check('the row under the pointer is said in full under the table', says.textContent === 'WORKOKGPU · 412 MH/S', says.textContent);
+  over(ws(w).querySelector('table.t').parentElement, 'mouseleave');
+  check('leaving the table goes back to the sick part', /^RELAY 2/.test(says.textContent));
+  rows[1].click();
+  check('a picked row is marked and stays said when the pointer leaves', rows[1].classList.contains('sx-on') && says.textContent === 'RELAY 1OK0 BLOCKS BEHIND');
+  over(rows[4], 'mouseenter'); over(ws(w).querySelector('table.t').parentElement, 'mouseleave');
+  check('the picked row comes back after a hover elsewhere', says.textContent === 'RELAY 1OK0 BLOCKS BEHIND', says.textContent);
+  rows[1].click();
+  check('picking it again lets go', !rows[1].classList.contains('sx-on'));
+  const health = JSON.parse(JSON.stringify(w.__FIX__.mcp_health));
+  health.verdict.parts.find(p => p.key === 'build').name = 'Command build';
+  health.verdict.parts.find(p => p.key === 'relay1').words = ['323 blocks behind'];
+  const old = await boot({ ...opts, hash: '#settings/status', fix: { mcp_health: health } });
+  await settle(old, 100);
+  check('a backend that still says Command build is read as BUILD', !/COMMAND BUILD/.test(text(old)) && [...ws(old).querySelectorAll('tbody tr')].at(-1).firstChild.textContent === 'BUILD');
+  const r1 = ws(old).querySelectorAll('tbody tr')[1];
+  r1.dispatchEvent(new old.MouseEvent('mouseenter'));
+  check('a long reading is whole under the table and the verdict is the backend’s own', ws(old).querySelector('.sx-says').textContent === 'RELAY 1OK323 BLOCKS BEHIND' && r1.querySelector('.el').style.maxWidth === '130px');
+}
 w = await boot({ ...opts, hash: '#settings/status', fix: { mcp_health: () => { throw new Error('Watchdog unavailable'); } } });
 await settle(w, 80);
 check('a failed status read shows the backend words and a retry', /WATCHDOG UNAVAILABLE/.test(text(w)) && !!find(w, 'TRY AGAIN'));
@@ -96,6 +120,27 @@ check('the master alert switch saves alone', same(last(w, 'mcp_config_set'), set
 w.__FIX__.mcp_protect_set = () => { throw new Error('Doctrine store is busy'); };
 box(w, 'PROTECT MY OWN').click(); await settle(w, 100);
 check('a refused setting goes back and says why', !box(w, 'PROTECT MY OWN').checked && /DOCTRINE STORE IS BUSY/.test(text(w)));
+{
+  /* The web board's own refusal of get_mcp_config (web_board.rs WEB_REFUSED), word for word. */
+  const refusal = () => { throw new Error('Agent access is shown in the Structs desktop app: its settings hold the agent token.'); };
+  let wb = await boot({ ...opts, hash: '#settings/settings', fix: { get_mcp_config: refusal } });
+  await settle(wb, 100);
+  const desk = [...ws(wb).querySelectorAll('.sx-sec')].find(x => x.firstChild.textContent === 'DESKTOP'), row = desk.querySelector('[data-elsewhere]');
+  check('in a browser, agent access is one quiet row that says where it lives', !!row && row.textContent === 'AGENT ACCESSIN THE DESKTOP APP' && row.lastChild.classList.contains('sui-text-hint'), desk.textContent);
+  check('that row is no error and has no retry', !desk.querySelector('.sui-message-inline-alert') && !find(wb, 'TRY AGAIN', desk) && !/HOLD THE AGENT|TOKEN/.test(desk.textContent), desk.textContent);
+  check('the other desktop switches are still there', !!box(wb, 'WEB BOARD', desk) && !!box(wb, 'PROTECT MY OWN', desk));
+  await go(wb, '#settings/status/agents');
+  check('the agent screen says the same, quietly', !!ws(wb).querySelector('[data-elsewhere]') && /AGENT ACCESSIN THE DESKTOP APP/.test(text(wb)) && !/HOLD THE AGENT/.test(text(wb)), text(wb).slice(0, 200));
+  wb = await boot({ ...opts, hash: '#settings/settings', fix: { get_mcp_config: () => { throw new Error('Config store is locked'); } } });
+  await settle(wb, 100);
+  const desk2 = [...ws(wb).querySelectorAll('.sx-sec')].find(x => x.firstChild.textContent === 'DESKTOP');
+  check('a real failure is still an error in the backend words with a retry', /CONFIG STORE IS LOCKED/.test(desk2.textContent) && !!find(wb, 'TRY AGAIN', desk2) && !desk2.querySelector('[data-elsewhere]'));
+  wb = await boot({ ...opts, hash: '#settings/settings', fix: { get_mcp_config: refusal } });
+  wb.__TAURI_INTERNALS__ = {};
+  await go(wb, '#settings/status'); await go(wb, '#settings/settings');
+  const desk3 = [...ws(wb).querySelectorAll('.sx-sec')].find(x => x.firstChild.textContent === 'DESKTOP');
+  check('in the native window the same words are a real error', /AGENT ACCESS IS SHOWN/.test(desk3.textContent) && !!find(wb, 'TRY AGAIN', desk3) && !desk3.querySelector('[data-elsewhere]'), desk3.textContent);
+}
 w = await boot({ ...opts, hash: '#settings/settings', fix: { mcp_config_bundle: () => { throw new Error('Config unavailable'); } } });
 await settle(w, 150);
 check('one failed section does not blank the others', /CONFIG UNAVAILABLE/.test(text(w)) && /MUSIC40/.test(text(w)) && !!box(w, 'PROTECT MY OWN'));

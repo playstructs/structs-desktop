@@ -33,6 +33,12 @@
   const big = v => (fin(v) ? K.num(v) : '—');
   const short = v => (fin(v) && Math.abs(Number(v)) >= 10000 && Math.abs(Number(v)) < 1e5 ? (Number(v) / 1e3).toFixed(1) + 'K' : big(v));
   const alpha = u => (fin(u) ? K.num(Number(u) / 1e6) : '—');
+  /* A power reading (milliwatts) as a short number and its unit, for a tile that shows the unit under the number. */
+  function power(mw) {
+    if (!fin(mw)) return ['—', ''];
+    const w = Number(mw) / 1000, a = Math.abs(w), one = v => (Math.abs(v) >= 100 ? String(Math.round(v)) : v.toFixed(1));
+    return a >= 1e9 ? [one(w / 1e9), 'GW'] : a >= 1e6 ? [one(w / 1e6), 'MW'] : a >= 1e3 ? [one(w / 1e3), 'KW'] : [one(w).replace(/\.0$/, ''), 'W'];
+  }
   const share = (a, b) => (fin(a) && fin(b) && Number(b) > 0 ? Math.round(Number(a) / Number(b) * 100) : null);
   const pctOf = (a, b) => { const p = share(a, b); return p == null ? '—' : p + '%'; };
   const rate = r => (fin(r) ? Math.round(Number(r) * 100) + '%' : '—');
@@ -134,6 +140,8 @@
 
   /* ── STATS ───────────────────────────────────────────────────────────── */
   const STAT_VIEWS = [['overview', 'OVERVIEW'], ['galaxy', 'GALAXY'], ['economy', 'ECONOMY'], ['engine', 'OUR ENGINE'], ['best', 'BEST']];
+  /* The engine reads its slowest tier every 30 minutes while this screen is open: older than that is not being read. */
+  const STALE_MS = 45 * 60000;
   let contestSeen = { at: 0, value: null };
   function contestFlag() {
     if (Date.now() - contestSeen.at < 30000) return Promise.resolve(contestSeen.value);
@@ -147,6 +155,7 @@
     const p = pane(ctx, () => S.gameStats(), s => {
       const read = Math.max(Number(s.fast_updated_ms) || 0, Number(s.heavy_updated_ms) || 0, Number(s.slow_updated_ms) || 0);
       age.textContent = s.sweeping ? 'READING' : read ? 'READ ' + K.ago(read) : 'NOT READ';
+      age.className = 'sui-text-label sui-text-' + (!s.sweeping && read && Date.now() - read > STALE_MS ? 'warning' : 'hint');
       return [s.auth_ok === false ? K.alert('GAME STATS NEED YOUR GAME SESSION', 'warning') : null, STAT_DRAW[view](s, ctx), K.tight(K.sp(), age)];
     }, 'READING GAME STATS');
     const soon = throttle(ctx, 1000, () => p.paint());
@@ -172,14 +181,17 @@
   }
   const STAT_DRAW = {
     overview(s) {
-      const t = s.totals || {}, hours = (s.liveness || []).map(r => r && r.live_1h);
+      const t = s.totals || {}, live = s.liveness || [], hours = live.map(r => r && r.live_1h), days = live.map(r => r && r.live_24h), h = 54;
       return [K.grid(3,
-        card('ACTS PER BLOCK', int(last(ring(s, 'chain_tx'))), 'NOW', plot(ring(s, 'chain_tx'), 'line', 44, null, 'Chain acts per block')),
-        card('PLAYERS ACTIVE', int(t.live_24h), 'TODAY', plot(hours.slice(-24), 'bars', 44, null, 'Players active per hour')),
-        card('RAIDS', int(t.raids_active), 'LIVE', plot(ring(s, 'raids'), 'bars', 44, 'accent-destructive', 'Live raids')),
-        card('ALPHA SENDS / BLOCK', int(last(ring(s, 'transfers'))), 'NOW', plot(ring(s, 'transfers'), 'line', 44, 'accent-secondary', 'Alpha sends per block')),
-        card('STRUCTS', big(t.structs_total), 'NOW', plot(ring(s, 'structs'), 'line', 44, null, 'Structs in the galaxy')),
-        card('POWER DRAWN', K.watts(t.structs_draw), 'GALAXY', plot(week(s, 'structs_load').length > 1 ? week(s, 'structs_load') : ring(s, 'draw'), 'line', 44, null, 'Power drawn by structs'))),
+        card('ACTS PER BLOCK', int(last(ring(s, 'chain_tx'))), 'NOW', plot(ring(s, 'chain_tx'), 'line', h, null, 'Chain acts per block')),
+        card('PLAYERS ACTIVE', int(t.live_24h), 'TODAY', plot(hours.slice(-24), 'bars', h, null, 'Players active per hour')),
+        card('RAIDS', int(t.raids_active), 'LIVE', plot(ring(s, 'raids'), 'bars', h, 'accent-destructive', 'Live raids')),
+        card('ALPHA SENDS / BLOCK', int(last(ring(s, 'transfers'))), 'NOW', plot(ring(s, 'transfers'), 'line', h, 'accent-secondary', 'Alpha sends per block')),
+        card('STRUCTS', short(t.structs_total), 'NOW', plot(ring(s, 'structs'), 'line', h, null, 'Structs in the galaxy')),
+        card('POWER DRAWN', K.watts(t.structs_draw), 'GALAXY', plot(week(s, 'structs_load').length > 1 ? week(s, 'structs_load') : ring(s, 'draw'), 'line', h, null, 'Power drawn by structs')),
+        card('PLAYERS ACTIVE · 7 DAYS', int(last(days)), 'A DAY', plot(days, 'line', h, null, 'Players active a day over 7 days')),
+        card('STORED ORE · 7 DAYS', short(last(week(s, 'ore'))), 'AT RISK', plot(week(s, 'ore'), 'line', h, 'text-warning', 'Stored ore over 7 days')),
+        card('COMBAT / BLOCK', int(last(ring(s, 'combat'))), 'NOW', plot(ring(s, 'combat'), 'bars', h, 'accent-destructive', 'Combat per block'))),
       K.tight(K.L('HERE THIS HOUR', 'hint'), K.L(int(t.live_1h), 'primary'), K.L('TODAY', 'hint'), K.L(int(t.live_24h)), K.L('KNOWN', 'hint'), K.L(int(t.players_known)), K.L('LOST TODAY', 'hint'), K.L(int(t.destroyed_24h), 'destructive'), K.sp(), K.L('BLOCK ' + int(s.block_height), 'hint'))];
     },
     galaxy(s) {
@@ -195,16 +207,17 @@
         K.tight(K.L('HERE THIS HOUR', 'hint'), K.L(int(t.live_1h), 'primary'), K.L('TODAY', 'hint'), K.L(int(t.live_24h)), K.L('NEW · 7 DAYS', 'hint'), K.L(int(t.new_players_7d)), K.sp(), K.link('CHART ANY OF THESE', '#lab/stats/charts'))];
     },
     economy(s) {
-      const t = s.totals || {}, withOre = t.planets_with_ore, dry = t.planets_exhausted;
-      const eco = K.stack(
-        tightGrid(4, K.stat('ORE IN GROUND', big(t.ground_ore)), K.stat('STORED ORE', short(t.stored_ore), 'AT RISK', 'warning'), K.stat('ALPHA INFUSED', alpha(t.total_alpha)), K.stat('GRID', K.watts(t.player_capacity), fin(t.structs_draw) ? 'DRAWN ' + K.watts(t.structs_draw).textContent : '')),
-        K.grid(2, card('STORED ORE · 7 DAYS', big(last(week(s, 'ore'))), '', plot(week(s, 'ore'), 'line', 44, 'text-warning', 'Stored ore over 7 days')),
-          card('STRUCTS DRAW · 7 DAYS', K.watts(last(week(s, 'structs_load'))), '', plot(week(s, 'structs_load'), 'line', 44, null, 'Power drawn by structs over 7 days'))));
+      const t = s.totals || {}, withOre = t.planets_with_ore, dry = t.planets_exhausted, grid = power(t.player_capacity), drawn = power(t.structs_draw);
+      /* Four tiles across the whole room, each a short number with its unit on the line under it. */
+      const tiles = tightGrid(4, K.stat('ORE IN GROUND', short(t.ground_ore), 'ORE'), K.stat('STORED ORE', short(t.stored_ore), 'ORE · AT RISK', 'warning'), K.stat('ALPHA INFUSED', fin(t.total_alpha) ? short(Number(t.total_alpha) / 1e6) : '—', 'ALPHA'),
+        K.stat('GRID', grid[0], [grid[1], drawn[1] ? 'DRAWN ' + drawn[0] + drawn[1] : ''].filter(Boolean).join(' · ')));
+      const eco = K.grid(2, card('STORED ORE · 7 DAYS', short(last(week(s, 'ore'))), '', plot(week(s, 'ore'), 'line', 44, 'text-warning', 'Stored ore over 7 days')),
+        card('STRUCTS DRAW · 7 DAYS', K.watts(last(week(s, 'structs_load'))), '', plot(week(s, 'structs_load'), 'line', 44, null, 'Power drawn by structs over 7 days')));
       const side = K.stack(
         K.sec('RAID PRESSURE', K.kv('LIVE NOW', int(t.raids_active), Number(t.raids_active) > 0 ? 'destructive' : ''), K.kv('FLEETS AWAY', int(t.fleets_away_now)), K.kv('ON STATION', int(t.fleets_on_station)),
           plot(ring(s, 'raid_starts'), 'bars', 36, 'accent-destructive', 'Raids armed per block'), K.link('ALL LIVE RAIDS', '#armada/raids')),
         K.sec('ORE', K.kv('WITH ORE', int(withOre)), fin(withOre) && fin(dry) ? K.kv('PLANETS', int(Number(withOre) + Number(dry))) : null, K.kv('RIGS MINING', int(t.rigs_mining)), K.kv('RIGS REFINING', int(t.rigs_refining))));
-      return K.grid('minmax(0, 1fr) 200px', eco, side);
+      return [tiles, K.grid('minmax(0, 1fr) 200px', eco, side)];
     },
     engine(s) {
       const t = s.totals || {}, cap = last(ring(s, 'gate_cap')), flight = last(ring(s, 'gate_in_flight')), levels = Array.isArray(t.charge_levels) ? t.charge_levels : null;
@@ -226,9 +239,13 @@
       const players = ((s.players_top && s.players_top[metric]) || []).slice(0, 12);
       const show = v => (metric === 'alpha' ? alpha(v) : metric === 'ore' ? big(v) : K.watts(v));
       const mine = (id, text) => (id && id === me.player_id || id && id === me.guild_id ? el(text, 'primary') : el(text));
+      /* A guild's finished planets are counted by the slow tier. Until one guild has a count, every row carries the
+         engine's placeholder: the column is left out rather than drawn as a row of zeros. */
+      const counted = guilds.some(g => fin(g.planets_complete) && Number(g.planets_complete) > 0);
+      const cols = [['GUILD', counted ? 30 : 38], ['MEMBERS', counted ? 16 : 20], counted ? ['PLANETS DONE', 18] : null, ['CAPACITY', counted ? 16 : 20], ['ALPHA INFUSED', counted ? 20 : 22]].filter(Boolean);
       return [
-        K.sec('BEST GUILDS', guilds.length ? K.table([['GUILD', 30], ['MEMBERS', 16], ['PLANETS', 16], ['CAPACITY', 18], ['ALPHA INFUSED', 20]],
-          guilds.map(g => [mine(g.guild_id, K.up(g.name || g.guild_id)), int(g.members), int(g.planets_complete), energy.has(g.guild_id) ? K.watts(energy.get(g.guild_id).capacity) : '—', alpha(g.alpha)]),
+        K.sec('BEST GUILDS', guilds.length ? K.table(cols,
+          guilds.map(g => [mine(g.guild_id, K.up(g.name || g.guild_id)), int(g.members), counted ? int(g.planets_complete) : null, energy.has(g.guild_id) ? K.watts(energy.get(g.guild_id).capacity) : '—', alpha(g.alpha)].filter(c => c !== null)),
           { onRow: i => Shell.dossier(guilds[i].guild_id) }) : K.empty('NO GUILDS READ YET')),
         K.sec('BEST PLAYERS', players.length ? K.table([['', 8], ['PLAYER', 36], ['GUILD', 32], [metric === 'alpha' ? 'ALPHA' : metric === 'ore' ? 'ORE' : 'POWER', 24]],
           players.map(r => ['#' + int(r.rank), mine(r.player_id, K.up(r.username || '') + ' ' + r.player_id), el(K.up(r.guild_name || '—')), show(r.value)]),
@@ -749,21 +766,54 @@
     if (r[0] === 'lookup') return lookup(ctx, r.slice(1));
     const hulls = r[0] === 'hulls', named = hulls ? r[1] : r[0];
     if (named && !PLAYER.test(named)) return void ctx.host.append(K.failed(named + ' is not a player id'), K.link('YOUR RECORD', '#lab/record'));
-    pane(ctx, async () => {
+    if (hulls) return void pane(ctx, async () => {
       const me = await acct(), id = named || (me && me.player_id);
       if (!id) throw new Error('No player selected.');
-      const own = !!(me && me.player_id === id);
-      const [ach, profile, snap, harm] = await Promise.allSettled([S.playerAchievements(id), S.playerProfile(id), S.gameStats(), own && !hulls ? S.harm('30d') : Promise.resolve(null)]);
-      if (ach.status !== 'fulfilled') throw ach.reason;
-      if (!val(ach) || val(ach).player_id !== id || !Array.isArray(val(ach).hulls)) throw new Error('Service record unavailable.');
-      return { id, own, ach: val(ach), profile: val(profile), snap: val(snap), harm: val(harm) };
-    }, (d, p) => (hulls ? drawHulls(d, p) : drawRecord(ctx, d)), 'READING THE RECORD');
+      return { id, own: !!(me && me.player_id === id), ach: achievements(id, await S.playerAchievements(id)) };
+    }, (d, p) => drawHulls(d, p), 'READING THE RECORD');
+    /* Four reads of very different speed. Each part is drawn when its own read lands: who it is first, then the
+       tallies, the ranks and the head to head, each with its own reading or failure. `undefined` = still reading. */
+    const d = { id: named || null, own: false, ach: undefined, profile: undefined, snap: undefined, harm: undefined, err: {} };
+    const slot = K.stack(K.loading('READING THE RECORD')), find = K.input('Find a player', 'NAME OR 1-194', ''), found = K.col();
+    ctx.host.append(slot);
+    find.field.addEventListener('keydown', async e => {
+      if (e.key !== 'Enter') return;
+      const q = find.field.value.trim();
+      if (!q) return;
+      if (PLAYER.test(q)) return Shell.go('#lab/record/' + q);
+      found.replaceChildren(K.loading('LOOKING'));
+      try { const res = await S.playerSearch(q); if (!ctx.alive()) return; const list = ((res && res.results) || []).slice(0, 6); found.replaceChildren(...(list.length ? list.map(pl => K.tight(K.link(K.up(pl.username || pl.player_id), '#lab/record/' + pl.player_id), K.sp(), K.L(pl.player_id, 'hint'))) : [K.empty('NO PLAYER FOUND')])); }
+      catch (err) { if (ctx.alive()) found.replaceChildren(K.failed(why(err))); }
+    });
+    const paint = () => {
+      if (!ctx.alive()) return;
+      const held = slot.contains(document.activeElement) && document.activeElement === find.field;
+      try { const out = drawRecord(d, { find, found, again }); slot.replaceChildren(); K.add(slot, [out]); } catch (e) { slot.replaceChildren(K.failed(e)); }
+      if (held) find.field.focus();
+    };
+    const part = (key, read) => { d[key] = undefined; delete d.err[key]; return Promise.resolve().then(read).then(v => { d[key] = v == null ? null : v; }, e => { d[key] = null; d.err[key] = why(e); }).then(paint); };
+    const READS = { ach: () => S.playerAchievements(d.id).then(a => achievements(d.id, a)), profile: () => S.playerProfile(d.id), snap: () => S.gameStats(), harm: () => S.harm('30d') };
+    function again(key) { part(key, READS[key]); paint(); }
+    acct().then(me => {
+      if (!ctx.alive()) return;
+      d.id = named || (me && me.player_id) || null;
+      if (!d.id) return void slot.replaceChildren(K.failed('No player selected.'));
+      d.own = !!(me && me.player_id === d.id);
+      for (const key of d.own ? ['ach', 'profile', 'snap', 'harm'] : ['ach', 'profile', 'snap']) part(key, READS[key]);
+      paint();
+    });
   }
-  function drawRecord(ctx, d) {
-    const a = d.ach, c = key => counter(a, key), who = (d.profile && d.profile.entity && d.profile.entity.Player) || {}, guild = d.profile && d.profile.guild;
+  function achievements(id, a) {
+    if (!a || a.player_id !== id || !Array.isArray(a.hulls)) throw new Error('Service record unavailable.');
+    return a;
+  }
+  function drawRecord(d, ui2) {
+    const a = d.ach || {}, c = key => counter(a, key), who = (d.profile && d.profile.entity && d.profile.entity.Player) || {}, guild = d.profile && d.profile.guild;
     const n = key => (c(key) == null ? '—' : key.startsWith('ore_') ? big(c(key)) : key.startsWith('alpha_') ? alpha(c(key)) : int(c(key)));
     const sub = (label, key) => (c(key) == null ? '' : label + ' ' + n(key));
     const tops = (d.snap && d.snap.players_top) || {}, rank = key => { const row = (tops[key] || []).find(x => x.player_id === d.id); return row ? '#' + int(row.rank) : '—'; };
+    /* One part of the record: still reading, failed in the backend's words, or drawn. */
+    const partOf = (key, what, draw) => (d[key] === undefined ? K.loading(what) : d.err[key] ? K.failed(d.err[key], () => ui2.again(key), true) : draw());
     const awards = AWARDS.map(([key, name, icon, ladder]) => { const v = c(key), rungs = LADDER[ladder], tier = v == null ? 0 : rungs.filter(x => v >= x).length; return { key, name, icon, v, tier, next: rungs[tier] || null, feat: ladder === 'feat' }; });
     const earned = awards.filter(x => x.tier > 0);
     const award = x => {
@@ -774,28 +824,21 @@
     };
     const against = ((d.harm && d.harm.guilds) || []).map(g => ({ g, by: Number(g.raids_by && g.raids_by.landed) || 0, on: Number(g.raids_on && g.raids_on.landed) || 0 })).filter(x => x.by + x.on > 0).sort((x, y) => (y.by + y.on) - (x.by + x.on)).slice(0, 5);
     const unread = Object.keys(a.unavailable || {});
-    const find = K.input('Find a player', 'NAME OR 1-194', ''), found = K.col();
-    find.field.addEventListener('keydown', async e => {
-      if (e.key !== 'Enter') return;
-      const q = find.field.value.trim();
-      if (!q) return;
-      if (PLAYER.test(q)) return Shell.go('#lab/record/' + q);
-      found.replaceChildren(K.loading('LOOKING'));
-      try { const res = await S.playerSearch(q); if (!ctx.alive()) return; const list = ((res && res.results) || []).slice(0, 6); found.replaceChildren(...(list.length ? list.map(pl => K.tight(K.link(K.up(pl.username || pl.player_id), '#lab/record/' + pl.player_id), K.sp(), K.L(pl.player_id, 'hint'))) : [K.empty('NO PLAYER FOUND')])); }
-      catch (err) { if (ctx.alive()) found.replaceChildren(K.failed(why(err))); }
-    });
-    const left = K.col(
-      K.row(K.pp(who.pfpClientRenderAttributes || null, 32), K.col(K.L((d.own ? 'YOU' : K.up(who.name || '')) + ' ' + d.id), el(K.up((guild && (guild.name || guild.tag)) || who.guildId || 'NO GUILD'), 'hint')), K.sp(), rank('alpha') !== '—' ? K.B(rank('alpha') + ' ALPHA', 'solid') : null, d.own ? null : K.link('YOUR RECORD', '#lab/record')),
+    const name = d.own ? 'YOU' : K.up(who.name || '');
+    const tallies = [].concat(partOf('ach', 'READING THE TALLIES', () => [
       tightGrid(3, K.stat('RAIDS WON', n('raids_won'), sub('OF', 'raids_launched')), K.stat('ORE TAKEN', n('ore_seized'), sub('LOST', 'ore_forfeited')), K.stat('DESTROYED', n('kills'), sub('LOST', 'structs_lost')),
         K.stat('ORE MINED', n('ore_mined'), sub('REFINED', 'alpha_refined')), K.stat('DAMAGE DEALT', n('damage_dealt'), sub('TAKEN', 'damage_taken')), K.stat('REPELLED', n('raids_repelled'), sub('BUILT', 'structs_built'), 'primary')),
-      K.L('AWARDS · ' + earned.length + ' OF ' + awards.length, 'hint'), ...earned.concat(awards.filter(x => !x.tier)).map(award));
+      K.L('AWARDS · ' + earned.length + ' OF ' + awards.length, 'hint'), ...earned.concat(awards.filter(x => !x.tier)).map(award)]));
+    const left = K.col(
+      K.row(K.pp(who.pfpClientRenderAttributes || null, 32), K.col(K.L((name ? name + ' ' : '') + d.id), d.profile === undefined ? K.loading('READING') : el(K.up((guild && (guild.name || guild.tag)) || who.guildId || 'NO GUILD'), 'hint')), K.sp(), rank('alpha') !== '—' ? K.B(rank('alpha') + ' ALPHA', 'solid') : null, d.own ? null : K.link('YOUR RECORD', '#lab/record')),
+      ...tallies);
     left.firstChild.classList.add('sx-flush');
     const right = K.stack(
-      d.own ? K.sec('AGAINST · 30 DAYS', against.length ? against.map(x => K.kv(K.up(x.g.name || x.g.guild_id).slice(0, 16), x.by + ' – ' + x.on, x.by > x.on ? 'primary' : x.by < x.on ? 'destructive' : '')) : K.empty(d.harm ? 'NO RAIDS EITHER WAY' : 'NOT READ')) : null,
-      K.sec('WHERE ' + (d.own ? 'YOU RANK' : 'THEY RANK'), K.kv('ALPHA', rank('alpha')), K.kv('ORE', rank('ore')), K.kv('POWER', rank('structs_load'))),
-      K.sec('RECORD', K.kv('COMBAT', a.coverage && a.coverage.combat === 'full' ? 'RECORDED' : 'NOT RECORDED', a.coverage && a.coverage.combat === 'full' ? 'primary' : 'warning'), ...unread.map(k => K.kv(k === 'ledger' ? 'ALPHA' : words(k), 'NOT READ', 'warning')), K.kv('BLOCK', int(a.height))),
+      d.own ? K.sec('AGAINST · 30 DAYS', partOf('harm', 'READING', () => (against.length ? against.map(x => K.kv(K.up(x.g.name || x.g.guild_id).slice(0, 16), x.by + ' – ' + x.on, x.by > x.on ? 'primary' : x.by < x.on ? 'destructive' : '')) : K.empty(d.harm ? 'NO RAIDS EITHER WAY' : 'NOT READ')))) : null,
+      K.sec('WHERE ' + (d.own ? 'YOU RANK' : 'THEY RANK'), partOf('snap', 'READING', () => [K.kv('ALPHA', rank('alpha')), K.kv('ORE', rank('ore')), K.kv('POWER', rank('structs_load'))])),
+      d.ach ? K.sec('RECORD', K.kv('COMBAT', a.coverage && a.coverage.combat === 'full' ? 'RECORDED' : 'NOT RECORDED', a.coverage && a.coverage.combat === 'full' ? 'primary' : 'warning'), ...unread.map(k => K.kv(k === 'ledger' ? 'ALPHA' : words(k), 'NOT READ', 'warning')), K.kv('BLOCK', int(a.height))) : null,
       K.col(K.link('HULL TALLY', '#lab/record/hulls' + (d.own ? '' : '/' + d.id)), K.link('HISTORY', '#lab/operations/player/' + d.id), K.link('DOSSIER', () => Shell.dossier(d.id))),
-      K.sec('SEE ANOTHER PLAYER', find, found));
+      K.sec('SEE ANOTHER PLAYER', ui2.find, ui2.found));
     return K.grid('minmax(0, 1fr) 200px', left, right);
   }
   function drawHulls(d, p) {

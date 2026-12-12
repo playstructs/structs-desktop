@@ -30,6 +30,8 @@
     return fin(a.amount);
   }
   const fill = K.put;
+  const count = v => (fin(v) == null ? '—' : K.num(v));
+  const STAT_SECTIONS = { trends: 'TRENDS', universe: 'GALAXY', players: 'PLAYERS', raids: 'RAIDS', guilds: 'GUILDS' };
   const iconLink = (icon, label, fn) => { const a = K.link('', fn); a.replaceChildren(K.ic(icon)); a.setAttribute('aria-label', label); return a; };
 
   /* ── The card kinds ───────────────────────────────────────────────────────
@@ -205,6 +207,52 @@
         return { kids: [K.kv('BEST · KW DAY', fin(d.best_alpha_per_kw_day) == null ? '—' : K.num(d.best_alpha_per_kw_day), 'primary'), K.kv('MEDIAN', fin(d.median_alpha_per_kw_day) == null ? '—' : K.num(d.median_alpha_per_kw_day)),
           K.kv('OFFERS', String(d.providers.length)), K.kv('OPEN', K.watts(d.open_capacity_mw))], action: ['MARKET', '#energy/market'] };
       } },
+    { id: 'people', label: 'PEOPLE', cat: 'SYSTEM', scope: 'PLAYING NOW', types: ['people'], key: () => 'stats',
+      read: (c, env) => env.S.gameStats(),
+      draw(d) {
+        const t = d && d.totals;
+        if (!t || typeof t !== 'object') throw Error('Game stats unavailable');
+        const live = Array.isArray(t.live_players) ? t.live_players : [];
+        if (fin(t.live_1h) == null && fin(t.live_24h) == null && !live.length) return { empty: 'NOT READ YET', action: ['STATS', '#lab/stats'] };
+        const since = b => (fin(b) == null ? '—' : b * 5.3 < 90 ? 'NOW' : b * 5.3 < 5400 ? Math.round(b * 5.3 / 60) + 'M' : Math.round(b * 5.3 / 3600) + 'H');
+        return { kids: [K.row(K.D(count(t.live_1h), 'primary'), K.L('HERE THIS HOUR', 'hint')),
+          ...live.slice(0, 3).map(p => { const r = K.kv(K.up(p.username || p.player_id || '—').slice(0, 16), since(p.ago_blocks)); if (/^1-\d{1,9}$/.test(p.player_id || '')) { r.tabIndex = 0; r.setAttribute('role', 'button'); r.addEventListener('click', () => Shell.dossier(p.player_id)); } return r; }),
+          K.kv('TODAY', count(t.live_24h))], action: ['STATS', '#lab/stats'] };
+      } },
+    { id: 'feed', label: 'FEED', cat: 'SYSTEM', scope: 'WHAT HAPPENED', types: ['feed'], key: () => 'feed',
+      read: (c, env) => env.S.recentActivity(12),
+      draw(d) {
+        const lines = Array.isArray(d && d.lines) ? d.lines : null;
+        if (!lines) throw Error('Activity unavailable');
+        if (!lines.length) return { empty: 'NOTHING YET', action: ['HISTORY', '#lab/history'] };
+        const bad = lines.slice(0, 5).some(l => l.severity === 'critical');
+        return { kids: lines.slice(0, 5).map(l => { const w = K.L(K.up(l.words || '—'), l.severity === 'critical' ? 'destructive' : l.severity === 'warning' ? 'warning' : ''); w.classList.add('el'); w.style.flex = '1'; return K.tight(K.L(fin(l.t_ms) == null ? '—' : hhmm(l.t_ms), 'hint'), w); }),
+          tone: bad ? 'destructive' : '', action: ['HISTORY', '#lab/history'] };
+      } },
+    { id: 'stats', label: 'STATS', cat: 'CHARTS', scope: 'THE GALAXY', types: ['stats'], key: () => 'stats',
+      title: c => STAT_SECTIONS[(c.params && c.params.section) || ''] || 'GALAXY',
+      read: (c, env) => env.S.gameStats(),
+      draw(d, card) {
+        const t = d && d.totals;
+        if (!t || typeof t !== 'object') throw Error('Game stats unavailable');
+        if (!Object.keys(t).length) return { empty: 'NOT READ YET', action: ['STATS', '#lab/stats'] };
+        const section = (card.params && card.params.section) || 'universe';
+        if (section === 'trends') {
+          const vals = (Array.isArray(d.series) ? d.series : []).map(p => fin(p && p.chain_tx)).filter(v => v != null);
+          return { kids: [K.row(K.D(vals.length ? count(vals[vals.length - 1]) : '—'), K.L('ACTS / BLOCK', 'hint')), vals.length > 1 ? K.stepline(vals.slice(-100), 44, '', 'Chain acts per block') : null, K.kv('BLOCK', count(d.block_height))], action: ['STATS', '#lab/stats'] };
+        }
+        if (section === 'players') return { kids: [K.row(K.D(count(t.live_1h), 'primary'), K.L('HERE THIS HOUR', 'hint')), K.kv('TODAY', count(t.live_24h)), K.kv('NEW · 7 DAYS', count(t.new_players_7d)), K.kv('KNOWN', count(t.players_known))], action: ['STATS', '#lab/stats'] };
+        if (section === 'raids') {
+          const live = fin(t.raids_active);
+          return { kids: [K.row(K.D(count(live), live ? 'destructive' : ''), K.L('LIVE RAIDS', 'hint')), K.kv('FLEETS AWAY', count(t.fleets_away_now)), K.kv('ON STATION', count(t.fleets_on_station)), K.kv('LOST TODAY', count(t.destroyed_24h))], action: ['RAIDS', '#armada/raids'] };
+        }
+        if (section === 'guilds') {
+          const rows = Array.isArray(d.guilds) ? d.guilds.slice(0, 5) : [];
+          if (!rows.length) return { empty: 'NO GUILDS READ YET', action: ['BEST', '#lab/stats/best'] };
+          return { kids: rows.map(g => K.kv(K.up(g.name || g.guild_id || '—').slice(0, 14), fin(g.members) == null ? '—' : K.num(g.members))), action: ['BEST', '#lab/stats/best'] };
+        }
+        return { kids: [K.kv('PLAYERS', count(t.players)), K.kv('GUILDS', count(t.guilds)), K.kv('PLANETS', count(t.planets_total)), K.kv('STRUCTS', count(t.structs_total)), K.kv('FLEETS', count(t.fleets_total))], action: ['GALAXY', '#lab/stats/galaxy'] };
+      } },
   ];
   /* Saved card types this window has no reading for: their name and the room that holds them. */
   const OTHER = { banks: ['GUILD BANKS', '#guild/token'], gt: ['GUILD TOKEN', '#guild/token'], guild: ['GUILD', '#guild'], members: ['MEMBERS', '#guild/members'], guildmember: ['MEMBERS', '#guild/members'],
@@ -212,9 +260,23 @@
     halt: ['POWER MARGINS', '#energy/grid'], substation: ['GRID', '#energy/grid'], substations: ['GRID', '#energy/grid'], provider: ['OFFERS', '#energy/offers'], providers: ['OFFERS', '#energy/offers'], book: ['AGREEMENTS', '#energy/market'],
     vetoes: ['PROTECTED', '#guild/diplomacy'], grudges: ['RIVALS', '#guild/diplomacy'], posture: ['WAR ORDERS', '#armada/orders'], incidents: ['INCIDENTS', '#armada/raids'], crewpay: ['BOUNTIES', '#cluster/cluster'],
     results: ['RESULTS', '#settings/status/signing'], sounds: ['SOUND', '#settings/sound'], deliver: ['SEND', '#energy/vault'], record: ['RECORD', '#lab/record'], tally: ['RECORD', '#lab/record'], player: ['PLAYER', '#lab/lookup'],
-    inspector: ['OBJECT', '#lab/lookup'], watchlist: ['OBJECTS', '#lab/lookup'], planet: ['PLANET', '#armada/raids'], map: ['MAP', '#armada/raids'], log: ['ACTIVITY', '#armada/raids'], fleet: ['FLEET', '#armada/roster'], build: ['BUILD', '#armada/orders'], page: ['SETTINGS', '#armada/behaviours'] };
+    inspector: ['OBJECT', '#lab/lookup'], watchlist: ['OBJECTS', '#lab/lookup'], planet: ['PLANET', '#armada/raids'], map: ['MAP', '#armada/raids'], log: ['ACTIVITY', '#armada/raids'], fleet: ['FLEET', '#armada/roster'], build: ['BUILD', '#armada/orders'], page: ['SETTINGS', '#armada/behaviours'],
+    brownout: ['POWER MARGINS', '#energy/grid'], fuel: ['POWER', '#energy'], allocations: ['GRID', '#energy/grid'], grid: ['GRID', '#energy/grid'], ore: ['ARMADA', '#armada/roster'], sheet: ['GUILD', '#guild'], found: ['GUILD', '#guild'],
+    onboarding: ['TELEMETRY', '#lab/telemetry'], contest: ['STATS', '#lab/stats'], standings: ['STATS', '#lab/stats'] };
+  /* Where a saved card without a reading leads: its own subject when it names one, else its room. */
+  const SUBJECT = /^\d{1,2}-\d{1,9}$/;
+  function doorOf(card) {
+    const other = Object.prototype.hasOwnProperty.call(OTHER, card.type) ? OTHER[card.type] : null;
+    if (!other) return null;
+    const id = card.params && SUBJECT.test(String(card.params.id || '')) ? String(card.params.id) : '';
+    if (id && (card.type === 'record' || card.type === 'tally') && /^1-/.test(id)) return { name: other[0], id, to: '#lab/record/' + id };
+    if (id && (card.type === 'planet' || card.type === 'map')) return { name: other[0], id, to: () => Shell.map(id) };
+    if (id && (card.type === 'player' || card.type === 'guild' || card.type === 'sheet')) return { name: other[0], id, to: () => Shell.dossier(id) };
+    if (id && card.type === 'inspector') return { name: other[0], id, to: '#lab/lookup/object/' + id };
+    return { name: other[0], id: '', to: other[1] };
+  }
   const kindOf = card => KINDS.find(k => k.types.includes(card.type) && (!k.match || k.match(card))) || null;
-  const cardTitle = card => K.up(card.title || (kindOf(card) || {}).label || (OTHER[card.type] || [card.type])[0]);
+  const cardTitle = card => { const k = kindOf(card); return K.up(card.title || (k && k.title && k.title(card)) || (k || {}).label || (doorOf(card) || { name: card.type }).name); };
 
   /* ── One card: frame, age, states ─────────────────────────────────────── */
   function mountCard(card, env, opts) {
@@ -227,6 +289,7 @@
     function tick() {
       if (opts.age) return;
       if (state === 'loading') { age.textContent = 'LOADING'; return; }
+      if (state === 'door' || state === 'retired') { age.textContent = state === 'door' ? 'LINK' : 'RETIRED'; return; }
       if (state === 'none' || state === 'down') { age.textContent = 'OFF'; return; }
       const ms = Date.now() - good;
       age.textContent = ms < 2000 ? 'NOW' : K.ago(good);
@@ -242,9 +305,11 @@
     async function refresh() {
       if (busy) return;
       if (!kind || (env.seat && !kind.seat)) {
-        state = 'none';
-        const other = OTHER[card.type];
-        fill(body, K.sp(), center(K.L(env.seat ? 'NOT SHARED' : 'NO READING', 'hint')), other && !env.seat ? center(K.link('OPEN ' + other[0], other[1])) : null, K.sp());
+        /* No reading here: a shared seat says so; a known card is a way into its subject or room; a retired one can go. */
+        const door = doorOf(card);
+        if (env.seat) { state = 'none'; fill(body, K.sp(), center(K.L('NOT SHARED', 'hint')), K.sp()); }
+        else if (door) { state = 'door'; fill(body, K.sp(), door.id ? center(K.L(door.id, 'primary')) : null, center(K.link('OPEN ' + door.name, door.to)), K.sp()); }
+        else { state = 'retired'; paint('warning'); fill(body, K.sp(), center(K.L(K.up(card.type || 'CARD'), 'hint')), opts.remove ? center(K.link('REMOVE', opts.remove, 'destructive')) : null, K.sp()); }
         tick(); return;
       }
       busy = true;
@@ -352,7 +417,7 @@
       if (!list.length) { fill(gridHost, K.empty('NO CARDS YET'), seat ? null : K.tight(K.link('ADD CARD', '#decks/library'))); drawFoot(); return; }
       env.turn();
       const g = K.grid(3, ...list.map(c => {
-        const m = mountCard(c, env);
+        const m = mountCard(c, env, { remove: seat || draft ? null : () => removeCard(c) });
         if (draft) {
           const all = draft.cards, at = () => all.indexOf(c);
           const swap = d => { const i = at(), peers = cardsNow(), j = all.indexOf(peers[peers.indexOf(c) + d]); if (j < 0) return; all[i] = all[j]; all[j] = c; drawGrid(); };
@@ -377,6 +442,11 @@
       }
       foot.replaceChildren(K.L(n + ' CARDS · SAVED', 'hint'), K.sp(), K.link('ADD CARD', () => field.field.focus()), K.link('ARRANGE', () => { draft = { cards: deck.cards.slice() }; drawGrid(); }),
         K.link('SHARE DECK', '#decks/' + encodeURIComponent(name) + '/share'), K.link('POP OUT', popOut));
+    }
+    function removeCard(c) {
+      return Shell.ticket({ title: 'Remove card', tone: 'destructive', verb: 'REMOVE', rows: [['card', cardTitle(c)], ['deck', titleOf(name)]],
+        sign: async () => { await ctx.S.saveDeck(name, deck, { ...deck, cards: deck.cards.filter(x => x.id !== c.id) }); indexCache = null; return { message: 'Removed' }; },
+      }).then(done => { if (done && ctx.alive()) ctx.refresh(); });
     }
     async function popOut() {
       status.replaceChildren();

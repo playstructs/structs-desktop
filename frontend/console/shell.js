@@ -64,10 +64,11 @@
     list.setAttribute('aria-label', 'Rooms');
     /* Top of the rail: who is playing. Filled in once the account is read; the rail keeps its shape meanwhile. */
     const who = K.el('div', 'sx-who'); who.id = 'sx-who';
-    who.append(K.pp(null, 40));
+    who.append(K.pp(null, 56));
     list.append(who);
     for (const [id, label] of RAIL) {
-      const a = K.el('a', 'sx-rail-item'); a.href = '#' + id; a.dataset.room = id; a.append(K.L(label));
+      const a = K.el('a', 'sx-rail-item'); a.href = '#' + id; a.dataset.room = id;
+      a.append(RAIL_ICON[id] ? K.ic(RAIL_ICON[id]) : K.el('span'), K.L(label));
       list.append(a);
     }
     /* Bottom of the rail: the Structs mark. It turns red when the app reports a problem, and leads to Status. */
@@ -108,24 +109,37 @@
   }
   /* The portrait and guild mark at the top of the rail. Each part is optional: no portrait attributes gives the
      member glyph, no guild logo gives no badge. A guild's logo is only ever drawn from the app's own data URL. */
+  const RAIL_ICON = { armada: 'fleet-tile', energy: 'transfers', guild: 'guild', cluster: 'refine', lab: 'detected', decks: 'menu', sim: 'raid', settings: 'computer' };
+  /* A player's own picture, when they set one: fetched by the app (never by the page) and only ever drawn
+     from the data URL it hands back. Anything else leaves the generated portrait in place. */
+  async function ownPicture(url, face, portrait) {
+    if (typeof url !== 'string' || !/^https:\/\//i.test(url.trim()) || !S.remoteImage) return;
+    try {
+      const r = await S.remoteImage(url.trim()), src = r && r.data_url;
+      if (typeof src !== 'string' || !src.startsWith('data:image/')) return;
+      const img = document.createElement('img'); img.alt = ''; img.className = 'sx-who-pic';
+      img.onerror = () => img.replaceWith(portrait);
+      img.src = src; portrait.replaceWith(img);
+    } catch (e) { /* the generated portrait stays */ }
+  }
   async function paintWho() {
     const host = $('sx-who'); if (!host) return;
     let me;
     try { me = await S.accountContext(); } catch (e) { return; }
     if (!me || !me.player_id) return;
     state.whoDone = true;
-    let attrs = null, guild = null;
-    try { const p = await S.playerProfile(me.player_id); attrs = p && (p.pfpClientRenderAttributes || p.pfp_attrs || (p.player && p.player.pfpClientRenderAttributes)) || null; } catch (e) { /* glyph */ }
+    let attrs = null, guild = null, picture = null;
+    try { const p = await S.playerProfile(me.player_id); const pl = p && ((p.entity && p.entity.Player) || p.player || p); attrs = (pl && (pl.pfpClientRenderAttributes || pl.pfp_attrs)) || null; picture = pl && pl.pfp; } catch (e) { /* glyph */ }
     try { if (me.guild_id) guild = await S.guildMark(me.guild_id); } catch (e) { /* no badge */ }
     const face = K.el('a', 'sx-who-face'); face.href = '#'; face.setAttribute('aria-label', 'You: ' + (me.name || me.player_id));
     face.addEventListener('click', e => { e.preventDefault(); Shell.dossier(me.player_id); });
-    face.append(K.pp(attrs, 40));
+    const portrait = K.pp(attrs, 56); face.append(portrait); ownPicture(picture, face, portrait);
     if (guild && typeof guild.image === 'string' && guild.image.startsWith('data:image/')) {
       const g = K.el('a', 'sx-who-guild'); g.href = '#guild'; g.setAttribute('aria-label', 'Guild: ' + (guild.name || me.guild_id));
       const img = document.createElement('img'); img.alt = ''; img.src = guild.image;
       g.append(img); face.append(g);
     }
-    const text = K.col(K.el('span', 'sui-text-label el', K.up(me.name || me.player_id)), K.el('span', 'sui-text-label sui-text-hint el', K.up((guild && guild.name) || me.guild_id || '')));
+    const text = K.col(K.el('span', 'sui-text-label el', K.up(me.name || me.player_id)), K.el('span', 'sui-text-label sui-text-hint sx-who-guildname', K.up((guild && guild.name) || me.guild_id || '')));
     text.classList.add('sx-flush');
     host.replaceChildren(face, text);
   }
@@ -229,12 +243,17 @@
     over.append(wrap);
     const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); handle.close(); } };
     document.addEventListener('keydown', onKey, true);
+    /* opts.outside: a press anywhere else closes it. The press still reaches what was under it; a press on
+       the control that opened it (opts.anchor) is left to that control's own toggle. */
+    const onOut = e => { if (!wrap.contains(e.target) && !(opts.anchor && opts.anchor.contains(e.target))) handle.close(); };
+    if (opts.outside) document.addEventListener('mousedown', onOut, true);
     const before = document.activeElement;
     const handle = {
       fit: f.fit, panel: wrap,
       close() {
         if (!state.floats.delete(handle)) return;
         document.removeEventListener('keydown', onKey, true);
+        document.removeEventListener('mousedown', onOut, true);
         wrap.remove(); if (scrim) scrim.remove();
         if (opts.onClose) opts.onClose();
         if (before && before.focus && document.contains(before)) before.focus();
@@ -324,7 +343,7 @@
     if (a.classList.contains('sx-on')) return closeFloats();
     a.classList.add('sx-on');
     float({
-      x: -4, y: 40, w: 316, h: 380, onClose: () => a.classList.remove('sx-on'),
+      x: -4, y: 40, w: 316, h: 380, outside: true, anchor: a, onClose: () => a.classList.remove('sx-on'),
       render(fit) {
         const draw = Shell.needsView || (f => f.append(K.L('NEEDS YOU · ' + state.counts.needs, 'warning'), K.empty(state.counts.needs ? 'OPEN A ROOM TO SEE IT' : 'NOTHING NEEDS YOU')));
         draw(fit, state.needsData);

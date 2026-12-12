@@ -3,11 +3,11 @@
 (function () {
   'use strict';
   const HS = 'matrix.oh.test', ME = '@1-194:' + HS, now = Date.now(), min = 60000;
-  const PFP = JSON.stringify({ background: 1, arms: 1, body: 1, neck: 1, head: 1 });
+  const face = head => JSON.stringify({ background: 1, arms: 1, body: 1, neck: 1, head }), PFP = face(1);
   const net = (key, asPlayer, on) => ({ guild_id: key, as_player: asPlayer, guild_name: 'Orbital Hydro', tag: 'OH', homeserver: 'https://' + HS, active: true, logged_in: on,
     user_id: on ? '@' + (asPlayer || '1-194') + ':' + HS : null, state: on ? 'live' : 'idle', since_ms: now - 58 * min, reason: null, step: null, next_try_ms: null });
   const room = (id, name, section, more) => Object.assign({ room_id: '!' + id + ':' + HS, name, members: 2, joined: true, invited: false, encrypted: false, muted: false, superseded: false, my_power: 0,
-    can_redact_others: false, can_pin_messages: false, default_pin: false, system: false, sim_match: false, pinned: [], unread: 0, mention: false, section, icon: section === 'direct' ? 'icon-member' : 'icon-info' }, more || {});
+    can_redact_others: false, can_pin_messages: false, default_pin: false, system: false, sim_match: false, pinned: [], unread: 0, mention: false, created_ts: now - 40 * 24 * 60 * min, section, icon: section === 'direct' ? 'icon-member' : 'icon-info' }, more || {});
   const R = {
     guild: room('guild', 'Orbital Hydro', 'local', { canonical_alias: '#orbital-hydro:' + HS, topic: 'Guild channel', members: 5078, unread: 2, home_rank: 0, default_pin: true, icon: 'icon-guild', pinned: ['$g1'], can_pin_messages: true }),
     cluster: room('cluster', 'Cluster', 'local', { canonical_alias: '#cluster:' + HS, members: 38, unread: 6 }),
@@ -19,8 +19,10 @@
     war: room('war', 'War Room', 'invite', { joined: false, invited: true, invited_by: 'Tern', members: 31 }),
     bus: room('bus', 'Work bus', 'local', { system: true, unread: 400 }),
   };
-  const msg = (id, who, body, ago, more) => Object.assign({ event_id: '$' + id, sender: '@' + who.id + ':' + HS, sender_name: who.name, sender_tag: who.tag, body, kind: 'text', self: who.id === '1-194', admin: false, ts: now - ago * min, player_id: who.id, pfp_attrs: PFP }, more || {});
-  const TERN = { id: '1-61', name: 'Tern', tag: 'OH' }, ILEX = { id: '1-322', name: 'Ilex', tag: 'OH' }, YOU = { id: '1-194', name: 'Marrow', tag: 'OH' }, SABLE = { id: '1-1204', name: 'Sable', tag: 'TW' };
+  const msg = (id, who, body, ago, more) => Object.assign({ event_id: '$' + id, sender: '@' + who.id + ':' + HS, sender_name: who.name, sender_tag: who.tag, body, kind: 'text', self: who.id === '1-194', admin: false, ts: now - ago * min, player_id: who.id }, who.pfp ? { pfp_attrs: who.pfp } : {}, more || {});
+  /* A player with no portrait of their own carries none anywhere (Sable). */
+  const TERN = { id: '1-61', name: 'Tern', tag: 'OH', pfp: PFP }, ILEX = { id: '1-322', name: 'Ilex', tag: 'OH', pfp: face(3) }, YOU = { id: '1-194', name: 'Marrow', tag: 'OH', pfp: face(4) }, SABLE = { id: '1-1204', name: 'Sable', tag: 'TW', pfp: null };
+  const WREN = { id: '1-405', name: 'Wren', tag: 'OH', pfp: null };
   const T = {
     [R.guild.room_id]: [
       msg('g0', TERN, 'Old news from yesterday.', 26 * 60),
@@ -41,7 +43,11 @@
       msg('c2', ILEX, 'RAID 9-194 proof', 3, { work: { kind: 'done', task: 'RAID', object: '9-194', block_start: 2611000, target: '2-8812', difficulty: 28000, tx: 'AB'.repeat(32), helper: '1-322' } }),
     ],
     [R.ash.room_id]: [msg('a1', TERN, 'Two of their starfighters just left.', 5)],
-    [R.wing.room_id]: [msg('w1', ILEX, 'Selling ore, message me.', 4)],
+    [R.wing.room_id]: [
+      msg('wj1', ILEX, 'joined', 50, { kind: 'event' }), msg('wj2', SABLE, 'joined', 49, { kind: 'event' }), msg('wj3', WREN, 'joined', 48, { kind: 'event' }),
+      msg('wl1', SABLE, 'left', 30, { kind: 'event' }),
+      msg('w1', ILEX, 'Selling ore, message me.', 4),
+      msg('wj4', TERN, 'joined', 3, { kind: 'event' })],
     [R.tern.room_id]: [
       msg('d1', TERN, 'Mirror match while we wait?', 7, { sim: { v: 1, kind: 'challenge', battle: 'mirror-1', name: 'Mirror match', difficulty: 'hard', block_ms: 6000, units: [9, 9], link: 'https://structs.app/sim/mirror-1' } }),
       msg('d2', TERN, 'Can you cover Dockside?', 1, { mentions_me: true }),
@@ -58,13 +64,14 @@
     '10-88': { id: '10-88', kind: 'provider', icon: 'icon-transfers', title: 'Provider 10-88', subtitle: 'Energy provider', rows: [{ label: 'Rate', value: '1 ualpha per mW per block' }, { label: 'Capacity', value: '100 W – 500 W' }, { label: 'Duration', value: '100 – 1,000 blocks' }, { label: 'Market', value: 'Open' }],
       owner: { id: '1-1204', name: 'Sable', tag: 'TW', pfp_attrs: null }, policy: 'open', provider: { rate_amount: 1, rate_denom: 'ualpha', denom_label: 'ualpha', capacity_min: 100000, capacity_max: 500000, capacity_min_text: '100 W', capacity_max_text: '500 W', duration_min: 100, duration_max: 1000, duration_min_text: '100', duration_max_text: '1,000', open: true }, actions: [{ key: 'agreement', label: 'Rent', icon: 'icon-transfers' }] },
   };
-  const member = (who, self, state) => ({ user_id: '@' + who.id + ':' + HS, name: who.name, player_id: who.id, tag: who.tag, pfp_attrs: PFP, is_self: !!self, presence: state ? { state, last_active_ago: 12 * min } : null });
+  const member = (who, self, state) => ({ user_id: '@' + who.id + ':' + HS, name: who.name, player_id: who.id, tag: who.tag, pfp_attrs: who.pfp || null, is_self: !!self, presence: state ? { state, last_active_ago: 12 * min } : null });
   let sent = 0;
   const clone = v => JSON.parse(JSON.stringify(v));
   window.__MSG__ = { HS, ME, R, T, REFS };
   Object.assign(window.__FIX__, {
     matrix_unread: () => ({ count: Object.values(R).filter(r => r.joined && !r.system).reduce((n, r) => n + r.unread, 0), mention: true }),
-    matrix_status: a => ({ networks: [a.asPlayer ? net('0-1#' + a.asPlayer, a.asPlayer, a.asPlayer === '1-271') : net('0-1', null, true)], selected: a.asPlayer ? '0-1#' + a.asPlayer : '0-1', as_player: a.asPlayer || null, profile: { displayname: 'Marrow' }, resources: null, error: null }),
+    matrix_status: a => ({ networks: [a.asPlayer ? net('0-1#' + a.asPlayer, a.asPlayer, a.asPlayer === '1-271') : net('0-1', null, true)], selected: a.asPlayer ? '0-1#' + a.asPlayer : '0-1', as_player: a.asPlayer || null, profile: a.asPlayer ? { user_id: '@' + a.asPlayer + ':' + HS, display_name: 'Vanta-017', pfp_attrs: null, tag: 'OH', avatar_published: false } : { user_id: ME, display_name: 'Marrow', pfp_attrs: YOU.pfp, tag: 'OH', avatar_published: true }, resources: null, error: null }),
+    desktop_account_context: { player_id: '1-194', name: 'Marrow', guild_id: '0-1', guild_name: 'Orbital Hydro', planet_id: '2-223' },
     matrix_state: { identities: { '0-1': { key: '0-1', phase: 'live', since_ms: now - 58 * min, as_player: null, user_id: ME, capabilities: { read: true, send: true, rooms_on: HS, speaking_as: '1-194' } },
       '0-1#1-271': { key: '0-1#1-271', phase: 'live', since_ms: now - 41 * min, as_player: '1-271', user_id: '@1-271:' + HS, capabilities: { read: true, send: true, rooms_on: HS, speaking_as: '1-271' } },
       '0-1#1-272': { key: '0-1#1-272', phase: 'signed_out', since_ms: now - 5 * min, as_player: '1-272', capabilities: { read: false, send: false } } }, unread: { count: 9, mention: true }, seq: 7 },
@@ -95,7 +102,7 @@
     matrix_room_role_set: a => ({ ok: true, event_id: '$role', user_id: a.userId, room_id: a.roomId }),
     matrix_pinned: a => ({ room_id: a.roomId, messages: [T[R.guild.room_id][1]] }),
     matrix_search: a => ({ actor: a.expectedActor, query: a.query, next_batch: a.nextBatch ? null : 'page2', hits: [{ room_id: R.guild.room_id, room_name: 'Orbital Hydro', message: T[R.guild.room_id][1] }, { room_id: R.tern.room_id, room_name: 'Tern', message: T[R.tern.room_id][1] }] }),
-    matrix_people: a => ({ people: [{ player_id: '1-61', username: 'Tern', tag: 'OH', guild_id: '0-1', pfp_attrs: PFP }, { player_id: '1-322', username: 'Ilex', tag: 'OH', guild_id: '0-1', pfp_attrs: PFP }, { player_id: '1-1204', username: 'Sable', tag: 'TW', guild_id: '0-7', pfp_attrs: null }, { player_id: '1-9914', username: 'Tern', tag: 'CW', guild_id: '0-9', pfp_attrs: null }]
+    matrix_people: a => ({ people: [{ player_id: '1-61', username: 'Tern', tag: 'OH', guild_id: '0-1', pfp_attrs: PFP }, { player_id: '1-322', username: 'Ilex', tag: 'OH', guild_id: '0-1', pfp_attrs: ILEX.pfp }, { player_id: '1-1204', username: 'Sable', tag: 'TW', guild_id: '0-7', pfp_attrs: null }, { player_id: '1-9914', username: 'Tern', tag: 'CW', guild_id: '0-9', pfp_attrs: null }]
       .filter(p => !a.query || p.username.toLowerCase().includes(a.query.toLowerCase()) || p.player_id.includes(a.query)) }),
     matrix_status_sharing: a => ({ enabled: a.enabled, status: a.enabled ? 'On station' : null }),
     matrix_servers: { servers: [{ guild_id: '0-1', name: 'Orbital Hydro', tag: 'OH', server: HS, mine: true }, { guild_id: '0-7', name: 'SN Corp', tag: 'SN.C', server: 'matrix.sn.test', mine: false }] },

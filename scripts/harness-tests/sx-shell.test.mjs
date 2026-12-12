@@ -99,4 +99,18 @@ check('merged: a command no room on screen answers still has an owner', (await g
   const w3 = await boot({ hash: '#armada', rooms: ['armada'], fix: { desktop_guild_mark: { guild_id: '0-1', name: 'x', image: 'https://evil.test/a.png' } } });
   check('a remote logo address is never drawn', !w3.document.querySelector('#sx-who .sx-who-guild'));
 }
+
+// Needs you closes on a press anywhere else, and stays for a press inside it.
+{
+  const w4 = await boot({ hash: '#armada', rooms: ['armada'] }), d4 = w4.document;
+  const press = el => el.dispatchEvent(new w4.MouseEvent('mousedown', { bubbles: true }));
+  w4.Shell.needs();
+  const f = d4.querySelector('.sx-float');
+  press(f.querySelector('.sui-text-label') || f);
+  check('a press inside needs-you keeps it open', !!d4.querySelector('.sx-float'));
+  press(d4.getElementById('sx-rail'));
+  check('a press anywhere else closes needs-you', !d4.querySelector('.sx-float') && !d4.getElementById('sx-alerts').classList.contains('sx-on'));
+  w4.Shell.needs(); press(d4.getElementById('sx-alerts')); 
+  check('a press on the triangle is left to its own toggle', !!d4.querySelector('.sx-float'));
+}
 done();

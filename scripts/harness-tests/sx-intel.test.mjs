@@ -19,15 +19,32 @@ check('overview reads the snapshot once', calls(w, 'mcp_game_stats_snapshot').le
 check('overview shows the galaxy readings', /ACTS PER BLOCK12NOW/.test(text(w)) && /PLAYERS ACTIVE456TODAY/.test(text(w)) && /RAIDS7LIVE/.test(text(w)) && /LOST TODAY1,912/.test(text(w)), text(w));
 check('power is drawn in watts from milliwatts', /POWER DRAWN33\.0KW/.test(text(w)), text(w));
 check('a contest chip shows while a contest runs', /BESTBLITZ/.test(text(w)));
+check('the overview fills the room: nine charts, the week ones from the snapshot', d.querySelectorAll('#workspace .sx-sec').length === 9 && /PLAYERS ACTIVE · 7 DAYS469A DAY/.test(text(w)) && /STORED ORE · 7 DAYS87\.9KAT RISK/.test(text(w)) && /COMBAT \/ BLOCK3NOW/.test(text(w)), text(w));
+check('a fresh reading says when, quietly', /READ \d+S$/.test(text(w).replace(/BLOCK [\d,]+/, '').trim()) || /READ \d+S/.test(text(w)));
 w.__EMIT__('game-stats-update', { tier: 'block', height: 2612441, point: Object.assign({}, w.__FIX__.mcp_game_stats_snapshot.series[0], { height: 2612441, chain_tx: 31 }) });
 await settle(w, 1200);
 check('a new block moves the reading without a re-read', /ACTS PER BLOCK31NOW/.test(text(w)) && /BLOCK 2,612,441/.test(text(w)) && calls(w, 'mcp_game_stats_snapshot').length === 1, text(w));
+{
+  const old = Date.now() - 6 * 3600e3, stale = await open('#lab/stats', { mcp_game_stats_snapshot: Object.assign({}, w.__FIX__.mcp_game_stats_snapshot, { fast_updated_ms: old, heavy_updated_ms: old, slow_updated_ms: old }) });
+  const tag = [...stale.document.querySelectorAll('#workspace .sui-text-label')].find(x => /^READ /.test(x.textContent));
+  check('a reading hours old is marked, not passed off as current', tag && tag.textContent === 'READ 6H' && tag.classList.contains('sui-text-warning'), tag && tag.className);
+  const before = calls(stale, 'mcp_game_stats_snapshot').length;
+  await settle(stale, 20500);
+  check('the screen asks again every 20 seconds, which keeps it counted as a reader', calls(stale, 'mcp_game_stats_snapshot').length === before + 1);
+}
 
 await go(w, '#lab/stats/galaxy');
 check('galaxy counts', /PLAYERS5,078/.test(text(w)) && /GUILDS41/.test(text(w)) && /FLEETS3,790212 AWAY/.test(text(w)) && /DESTROYED1,912TODAY/.test(text(w)), text(w));
 check('ours against the chain', /OURS \/ BLOCK325%/.test(text(w)), text(w));
 await go(w, '#lab/stats/economy');
-check('economy readings', /ORE IN GROUND1\.2M/.test(text(w)) && /STORED ORE88.0KAT RISK/.test(text(w)) && /ALPHA INFUSED4\.1M/.test(text(w)) && /GRID41\.0KWDRAWN 33\.0KW/.test(text(w)), text(w));
+check('economy readings: a short number with its unit on the line under it', /ORE IN GROUND1\.2MORE/.test(text(w)) && /STORED ORE88\.0KORE · AT RISK/.test(text(w)) && /ALPHA INFUSED4\.1MALPHA/.test(text(w)) && /GRID41\.0KW · DRAWN 33\.0KW/.test(text(w)), text(w));
+{
+  const tiles = [...d.querySelectorAll('.sx-stat')].map(b => b.querySelector('.sui-text-display').textContent);
+  check('the economy tiles sit four across the whole room, outside the side column', tiles.length === 4 && d.querySelector('.sx-stat').parentElement.parentElement.querySelectorAll('.sx-sec').length > 2 && !d.querySelector('.sx-stat').closest('.sx-grid').parentElement.closest('.sx-grid'));
+  const real = await open('#lab/stats/economy', { mcp_game_stats_snapshot: Object.assign({}, w.__FIX__.mcp_game_stats_snapshot, { totals: Object.assign({}, w.__FIX__.mcp_game_stats_snapshot.totals, { ground_ore: 17219, stored_ore: 90554, total_alpha: 22664000000, player_capacity: 187465397017, structs_draw: 40150375000 }) }) });
+  const shown = [...real.document.querySelectorAll('.sx-stat')].map(b => b.querySelector('.sui-text-display').textContent);
+  check('live-sized figures stay within six characters so no tile clips', shown.join('|') === '17.2K|90.6K|22.7K|187' && /GRID187MW · DRAWN 40\.2MW/.test(text(real)) && !real.document.querySelector('.sx-stat-long'), shown.join('|'));
+}
 check('ore and raid pressure', /WITH ORE4,100PLANETS6,120/.test(text(w)) && /FLEETS AWAY212/.test(text(w)));
 check('live raids are listed, finished ones are not', /RAIDS NOW · 1/.test(text(w)) && /2-88121-881-194INITIATED/.test(text(w)) && !/2-4410/.test(text(w)), text(w));
 await click(w, '2-88121-881-194INITIATED');
@@ -35,7 +52,16 @@ check('a raid row opens its map', calls(w, 'mcp_raid_view_open').some(c => c.arg
 await go(w, '#lab/stats/engine');
 check('engine stages', /QUEUED14TO SIGN/.test(text(w)) && /IN FLIGHT5OF 16/.test(text(w)) && /WAITING31PROOFS/.test(text(w)) && /SIGNING5 OF 16/.test(text(w)), text(w));
 await go(w, '#lab/stats/best');
-check('best guilds join their capacity by exact id', /CINDER WORKS21264012\.5KW1\.4M/.test(text(w)), text(w));
+check('best guilds join their capacity by exact id', /PLANETS DONE/.test(text(w)) && /CINDER WORKS21264012\.5KW1\.4M/.test(text(w)), text(w));
+{
+  const snap = JSON.parse(JSON.stringify(w.__FIX__.mcp_game_stats_snapshot));
+  snap.guilds.forEach(g => { g.planets_complete = 0; });
+  let b = await open('#lab/stats/best', { mcp_game_stats_snapshot: snap });
+  check('planets nobody counted are not drawn as a column of zeros', !/PLANETS DONE/.test(text(b)) && /CINDER WORKS21212\.5KW1\.4M/.test(text(b)), text(b));
+  snap.guilds[0].planets_complete = null; snap.guilds[1].planets_complete = 590; snap.guilds[2].planets_complete = 0;
+  b = await open('#lab/stats/best', { mcp_game_stats_snapshot: snap });
+  check('one uncounted guild is a dash beside counted ones, a counted zero stays zero', /CINDER WORKS212—12\.5KW/.test(text(b)) && /ORBITAL HYDRO188590/.test(text(b)) && /TIDEWRIGHT600/.test(text(b)), text(b));
+}
 check('best players by alpha, own row marked', /#1KESTREL 1-88CINDER WORKS912K/.test(text(w)) && [...d.querySelectorAll('.sui-text-primary')].some(x => /YOU 1-194/.test(x.textContent)), text(w));
 await click(w, 'BY ORE');
 check('the ladder re-sorts by ore', /#1TERN 1-61ORBITAL HYDRO5,200/.test(text(w)), text(w));
@@ -238,6 +264,25 @@ w = await open('#lab/history/raid/2-8840', { viz_timeline: refuse("unknown windo
 check('an after-action refusal is shown', /UNKNOWN WINDOW/.test(text(w)));
 
 /* ── Record ── */
+{
+  const late = (ms, v) => () => new Promise(r => setTimeout(() => r(typeof v === 'function' ? v() : JSON.parse(JSON.stringify(v))), ms));
+  const base = (await open('#lab/stats')).__FIX__;
+  const slow = await open('#lab/record', { terminal_achievements: late(400, () => base.terminal_achievements({ player: '1-194' })), mcp_harm: late(800, base.mcp_harm), mcp_game_stats_snapshot: late(150, base.mcp_game_stats_snapshot) });
+  await settle(slow, 60);
+  check('who it is shows before the slow reads land', /YOU 1-194ORBITAL HYDRO/.test(text(slow)) && /READING THE TALLIES/.test(text(slow)) && !/RAIDS WON/.test(text(slow)) && /SEE ANOTHER PLAYER/.test(text(slow)), text(slow));
+  const typed = slow.document.querySelector('input[aria-label="Find a player"]'); typed.value = 'te';
+  await settle(slow, 180);
+  check('ranks land on their own while the tallies still read', /ALPHA#3/.test(text(slow)) && /READING THE TALLIES/.test(text(slow)), text(slow));
+  await settle(slow, 300);
+  check('tallies land while the head to head still reads', /RAIDS WON12OF 19/.test(text(slow)) && /AGAINST · 30 DAYSREADING/.test(text(slow)), text(slow));
+  await settle(slow, 450);
+  check('the last part lands and what was typed is kept', /CINDER WORKS9 – 4/.test(text(slow)) && slow.document.querySelector('input[aria-label="Find a player"]').value === 'te', text(slow));
+  const part = await open('#lab/record', { mcp_harm: refuse('War record store is locked') });
+  check('one failed part says why and the rest still draws', /WAR RECORD STORE IS LOCKED/.test(text(part)) && /RAIDS WON12OF 19/.test(text(part)) && /ALPHA#3/.test(text(part)), text(part));
+  part.__FIX__.mcp_harm = base.mcp_harm;
+  await click(part, 'TRY AGAIN');
+  check('a failed part is retried alone', /CINDER WORKS9 – 4/.test(text(part)) && calls(part, 'mcp_harm').length === 2 && calls(part, 'terminal_achievements').length === 1, text(part));
+}
 w = await open('#lab/record');
 check('the record is mine by default', calls(w, 'terminal_achievements')[0].args.player === '1-194' && /YOU 1-194ORBITAL HYDRO/.test(text(w)));
 check('tallies', /RAIDS WON12OF 19/.test(text(w)) && /ORE TAKEN4,120LOST 212/.test(text(w)) && /ORE TAKEN4,120LOST 212DESTROYED41LOST 29/.test(text(w)) && /ORE MINED1\.2MREFINED 900/.test(text(w)), text(w));

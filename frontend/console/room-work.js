@@ -1,11 +1,12 @@
 /* Structs Desktop — Work: the proof queue, the Cluster, the hash engine.
  *
  * Routes (the root is `cluster`, the rail calls it WORK):
- *   #cluster                         the Cluster (other windows open #cluster meaning this)
+ *   #cluster                         the first tab, the proof queue (what the rail's WORK opens)
  *   #cluster/queue                   proof queue
+ *   #cluster/cluster                 the Cluster
  *   #cluster/queue/task/<id>         one proof, opened
  *   #cluster/queue/finished          solved proofs and the solve record
- *   #cluster/cluster/grants          who may send proofs for whom
+ *   #cluster/cluster/grants          who may send proofs for whom (also #cluster/grants, links, bounty, share)
  *   #cluster/cluster/links[/<room>]  contributions, and what one would take now
  *   #cluster/cluster/bounty[/<room>] bounty terms, what is owed, settle
  *   #cluster/engine                  hash engine
@@ -19,6 +20,8 @@
   const K = window.Kit, Shell = window.Shell, S = window.ConsoleServices;
   const OBJ = /^\d{1,2}-\d{1,9}$/, PLAYER = /^1-\d{1,9}$/;
   const ui = { scope: 'active', rows: 40, everyone: false };
+  /* Cluster members listed before ALL: five rows leave the room's actions in view at the smallest window. */
+  const CREW_ROWS = 5;
 
   /* ── Small pieces ────────────────────────────────────────────────────── */
   const val = r => (r && r.status === 'fulfilled' ? r.value : null);
@@ -59,11 +62,51 @@
   const ORDER = o => (!o ? ['—'] : o.state === 'blocked' ? ['BLOCKED' + (o.blocked_by ? ' BY ' + K.up(o.blocked_by) : ''), 'warning'] : [K.up(o.state || '—'), o.state === 'running' ? 'primary' : 'hint']);
   const AUTH = { owner: 'OWNER', granted: 'GRANTED', guild_rank: 'GUILD RANK', denied: 'NO' };
 
+  /* Readings side by side across a box's whole width, their rows close. */
+  const readings = (n, ...kids) => { const g = K.grid(n, ...kids); g.classList.add('sx-kvs'); return g; };
+
+  /* The Cluster's record arrives as {at_ms, kind, text}: a sentence the backend wrote for its own log, with no
+     fields beside it. These are every sentence it writes; each is read back into what happened, to which object,
+     and who the other player was. One that matches none is shown as it came, without its transaction hash. */
+  const WHO = "(1-\\d{1,9}|a pheral)", THING = '(\\d{1,2}-\\d{1,9})';
+  const SAID = [
+    [new RegExp('^spent ' + WHO + "'s contribution for " + THING + '(?::|$)'), m => ['RECEIVED', 'default', m[2], 'FROM', m[1]]],
+    [new RegExp('^chain refused ' + WHO + "'s proof for " + THING + '(?::\\s*(.*))?$'), m => ['REFUSED', 'destructive', m[2], 'FROM', m[1], m[3]]],
+    [new RegExp('^finished (\\S+) ' + THING + ' for ' + WHO + '$'), m => ['SOLVED', 'solid', m[2], 'FOR', m[3]]],
+    [new RegExp('^' + WHO + ' spent our contribution for ' + THING + '$'), m => ['USED', 'solid', m[2], 'BY', m[1]]],
+    [new RegExp('^sent ' + THING + ' to the cluster\\b'), m => ['SENT', 'default', m[1], 'TO', null]],
+    [new RegExp('^' + WHO + ' owed (?:(\\S+) (\\S+) )?for ' + THING), m => ['OWED', 'warning', m[4], 'TO', m[1], fin(m[2]) ? amt(m[2], m[3]) : null]],
+  ];
+  function said(f) {
+    const text = String((f && f.text) || '');
+    for (const [re, read] of SAID) {
+      const m = re.exec(text);
+      if (m) { const [what, mod, thing, lead, who, more] = read(m); return { what, mod, thing, lead, who: PLAYER.test(who || '') ? who : null, more: more || '' }; }
+    }
+    return null;
+  }
+  /* One record row: when · what · which object · for whom. */
+  function recordRow(f, names) {
+    const when = K.L(K.ago(f.at_ms), 'hint'), r = said(f);
+    when.classList.add('sx-when');
+    if (!r) return K.tight(when, K.B(K.up(f.kind || 'NOTE'), f.kind === 'refused' ? 'destructive' : 'default'), K.el('span', 'sui-text-label sui-text-hint el', K.up(String((f && f.text) || '').replace(/:\s*[0-9A-Fa-f]{16,}\S*\s*$/, ''))));
+    const row = K.tight(when, K.B(r.what, r.mod), object(r.thing), K.L(r.lead, 'hint'), r.who ? person(r.who, names && names.get(r.who)) : K.L(r.lead === 'TO' && r.what === 'SENT' ? 'CLUSTER' : '—', 'hint'));
+    if (r.more) { const more = K.L(K.up(r.more).slice(0, 80), r.mod === 'destructive' ? 'warning' : 'hint'); more.classList.add('el'); more.title = r.more; row.append(more); }
+    return row;
+  }
+  function namesIn(c) {
+    const m = new Map();
+    for (const p of [...((c && c.pherals) || []), ...((c && c.cluster && c.cluster.pherals_for_you) || [])]) if (p && p.player && p.name) m.set(p.player, p.name);
+    for (const p of (c && c.cluster && c.cluster.proofs) || []) if (p.for && p.for.player && p.for.name) m.set(p.for.player, p.for.name);
+    return m;
+  }
+
   /* A read that keeps itself current. `hold()` true skips a re-read (a draft
      is open, or a ticket is on screen); a failed re-read keeps the last good
      reading on screen rather than blanking it. */
-  async function live(ctx, read, draw, what, ms, hold) {
+  async function live(ctx, read, draw, what, ms, hold, fill) {
     const slot = K.stack(K.loading(what));
+    if (fill) slot.classList.add('sx-fill-col');
     ctx.host.append(slot);
     let drawn = false, busy = false;
     const once = async () => {
@@ -198,7 +241,7 @@
           : K.table([['ENGINE', 18], ['SOLVES', 16], ['MEDIAN', 18], ['9 IN 10', 18], ['ZEROS', 12], ['RATE', 18]],
             [...stats].sort((a, b) => b.solves - a.solves).map(s => [K.up(s.engine || '—'), count(s.solves), dur(s.median_duration_ms), dur(s.p90_duration_ms), count(s.median_difficulty), fin(s.est_hashrate_hps) ? (s.est_hashrate_hps / 1e6).toFixed(1) + ' MH/S' : '—']))));
       const feed = (cluster && cluster.feed) || [];
-      if (feed.length) out.push(K.sec('CLUSTER · LATELY', ...feed.slice(0, 8).map(f => K.tight(K.L(K.ago(f.at_ms), 'hint'), K.B(K.up(f.kind || ''), f.kind === 'refused' ? 'destructive' : 'default'), K.el('span', 'sui-text-tiny sx-body-text el', f.text || '')))));
+      if (feed.length) { const names = namesIn(cluster); out.push(K.sec('CLUSTER · LATELY', ...feed.slice(0, 8).map(f => recordRow(f, names)))); }
       return out;
     }, 'READING PROOFS', 15000);
   }
@@ -270,11 +313,9 @@
       }
 
       const led = val(ledger), totals = led ? owedTotals(led.credits) : null;
-      const money = K.sec('BOUNTY', K.kv('OFFERED', count((data.links || []).filter(l => l.pay_enabled).length)), K.kv('IN THE CLUSTER', count((data.rates || []).length)));
-      if (!led) money.lastChild.append(K.kv('OWED', '—'));
-      else if (!totals.length) money.lastChild.append(K.kv('OWED', '0'));
-      else for (const [denom, v] of totals) money.lastChild.append(K.kv('OWED', amt(v, denom), 'warning'));
-      money.lastChild.append(K.tight(K.link('BOUNTY', hash('cluster', 'bounty'))));
+      /* Bounty in one line: the terms and what is owed are a screen of their own (the foot's BOUNTY). */
+      const owed = !led ? K.kv('OWED', '—') : !totals.length ? K.kv('OWED', '0') : K.kv('OWED', amt(totals[0][1], totals[0][0]) + (totals.length > 1 ? ' +' + (totals.length - 1) : ''), 'warning');
+      const money = K.sec('BOUNTY', readings(3, K.kv('OFFERED', count((data.links || []).filter(l => l.pay_enabled).length)), K.kv('IN CLUSTER', count((data.rates || []).length)), owed));
 
       /* Everyone this machine works with: what we hash for them, what they sent us. */
       const people = new Map();
@@ -282,32 +323,33 @@
       for (const p of c.proofs || []) if (p.for && p.for.player) { const x = P(p.for.player, p.for.name); x.shared = true; if (p.state !== 'finished') x.now++; }
       for (const h of (val(config) && val(config).tally && val(config).tally.helped) || []) if (h.player_id) P(h.player_id).done = h.proofs;
       for (const p of c.pherals_for_you || []) if (p.player) { const x = P(p.player, p.name); x.sent = p.sent; x.last = p.last_ms; x.hashing = p.hashing === true; }
-      const everyone = [...people.values()], rows = ui.everyone ? everyone : everyone.slice(0, 7);
+      const everyone = [...people.values()], rows = ui.everyone ? everyone : everyone.slice(0, CREW_ROWS);
       const crew = K.sec('CLUSTER · ' + everyone.length, everyone.length
         ? K.table([['WHO', 32], ['YOU HASH', 18], ['DONE', 14], ['SENT YOU', 16], ['LAST', 20]],
           rows.map(p => [person(p.id, p.name), p.now ? p.now + ' NOW' : '—', p.done == null ? '—' : count(p.done), p.sent == null ? '—' : count(p.sent), p.hashing ? K.L('HASHING', 'primary') : K.L(p.last ? K.ago(p.last) : '—', 'hint')]),
           { doors: (x, i) => (rows[i].shared ? messages() : null) })
         : K.empty('NOBODY IN SYNC YET'));
-      if (everyone.length > 7) crew.lastChild.append(K.tight(K.link(ui.everyone ? 'FEWER' : 'ALL ' + everyone.length, () => { ui.everyone = !ui.everyone; ctx.refresh(); })));
+      if (everyone.length > CREW_ROWS) crew.lastChild.append(K.tight(K.link(ui.everyone ? 'FEWER' : 'ALL ' + everyone.length, () => { ui.everyone = !ui.everyone; ctx.refresh(); })));
 
-      const pass = data.last_pass;
-      const session = K.sec('THIS SESSION', K.grid(2, K.kv('FOR OTHERS', count(data.helped), 'primary'), K.kv('SENT TO CLUSTER', count(data.reported)),
-        K.kv('HASHING NOW', count(data.taking)), K.kv('LAST PASS', pass ? K.ago(pass.at_ms) : '—'),
-        K.kv('OWN', mhs(c.own_mhs)), K.kv('READY', pass ? count(pass.ripe) : '—'),
-        K.kv('CLUSTER', mhs(c.cluster_mhs)), K.kv('STARTED', pass ? count(pass.started) + ' · ' + count(pass.free) + ' FREE' : '—')),
-        ...(data.feed || []).slice(0, 3).map(f => K.tight(K.L(K.ago(f.at_ms), 'hint'), K.el('span', 'sui-text-tiny sx-body-text el', f.text || ''))));
+      /* This session: what this machine did for others, what others did for it, and the last three records. */
+      const pass = data.last_pass, refused = (Number(bus.refused_ceiling) || 0) + (Number(bus.refused_other) || 0), names = namesIn(data);
+      const session = K.sec('THIS SESSION', readings(3, K.kv('FOR OTHERS', count(data.helped), 'primary'), K.kv('FOR YOU', count(bus.accepted_total), 'primary'),
+        K.kv('HASHING', count(data.taking)), K.kv('LAST PASS', pass ? K.ago(pass.at_ms) : '—'), refused ? K.kv('REFUSED', count(refused), 'warning') : null),
+        ...(data.feed || []).slice(0, 3).map(f => recordRow(f, names)));
 
       const banner = K.col(K.D(state[0], state[1]), K.L(name ? 'WITH ' + K.up(name) : '—', 'hint'));
       banner.classList.add('sx-flush');
-      out.push(K.grid('244px minmax(0, 1fr)', K.stack(banner, share, money), K.stack(crew, session)));
-      const foot = K.row(K.link('WHO SENDS FOR WHOM', hash('cluster', 'grants')), K.link('CONTRIBUTIONS · ' + (data.links || []).length, hash('cluster', 'links')), K.sp());
+      out.push(K.grid('244px minmax(0, 1fr)', K.stack(banner, share), K.stack(crew, session, money)));
+      /* The actions stay on the room's bottom edge: the screen above is sized to leave them in view. */
+      const foot = K.row(K.link('WHO SENDS FOR WHOM', hash('cluster', 'grants')), K.link('CONTRIBUTIONS · ' + (data.links || []).length, hash('cluster', 'links')), K.link('BOUNTY', hash('cluster', 'bounty')), K.sp());
+      foot.classList.add('sx-end');
       if (cfg && typeof cfg.enabled === 'boolean') {
         foot.append(K.disable(K.btn('WORK ALONE', 'secondary', () => contributeTicket(ctx, data.player_id, cfg, false, name)), !cfg.enabled),
           K.disable(K.btn(behind ? 'REJOIN' : 'CONTRIBUTE', 'secondary', () => contributeTicket(ctx, data.player_id, cfg, true, name)), cfg.enabled));
       }
       out.push(foot);
       return out;
-    }, 'READING THE CLUSTER', 10000, () => dirty);
+    }, 'READING THE CLUSTER', 10000, () => dirty, true);
     return undefined;
   }
 
@@ -544,11 +586,13 @@
     }, 'READING ENGINE', 5000, () => dirty);
   }
 
+  const CLUSTER_SCREENS = ['grants', 'links', 'bounty', 'share'];
   Shell.register('cluster', {
     title: 'Work', about: 'Proofs, the Cluster, the hash engine',
     subs: [['queue', 'QUEUE'], ['cluster', 'CLUSTER'], ['engine', 'ENGINE']],
-    /* #cluster alone, and any opened Cluster screen named without its tab, is the Cluster. */
-    owns: () => 'cluster',
+    /* #cluster alone opens the first tab, as every room does (the rail's WORK lands on the queue). An opened
+       Cluster screen named without its tab is still the Cluster; a link that means the Cluster says #cluster/cluster. */
+    owns: part => (CLUSTER_SCREENS.includes(part) ? 'cluster' : null),
     render(ctx) { (ctx.sub === 'queue' ? queue : ctx.sub === 'engine' ? engine : cluster)(ctx); },
   });
 })();

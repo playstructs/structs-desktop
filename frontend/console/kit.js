@@ -146,8 +146,11 @@
       const m = /^(\S{1,8})\s+(.+)$/.exec(value);
       if (m) { value = m[1]; sub = m[2] + (sub ? ' · ' + sub : ''); }
     }
+    if (typeof value === 'string' && value.length > 7 && /^-?[\d,]+(\.\d+)?$/.test(value) && Math.abs(Number(value.replace(/,/g, ''))) >= 1e5) value = num(Number(value.replace(/,/g, '')));
+    if (typeof value === 'string' && /^0\.0{3,}\d+$/.test(value)) value = Number(value).toExponential(1).toUpperCase();
     const b = bx(L(label, 'hint'), value && value.nodeType ? add(D('', t), [value]) : D(value, t));
     b.classList.add('sx-stat');
+    if (typeof value === 'string' && value.length > 7) b.classList.add('sx-stat-long');
     if (sub) b.append(L(sub, 'hint'));
     return b;
   }

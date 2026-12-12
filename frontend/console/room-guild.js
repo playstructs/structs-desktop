@@ -98,7 +98,7 @@
   const chip = K.chip, input = K.entry;
   const stretch = b => { b.style.alignSelf = 'stretch'; b.style.textAlign = 'center'; return b; };
   const since = text => { const t = typeof text === 'string' ? Date.parse(text) : NaN; return Number.isFinite(t) ? K.ago(t) + ' AGO' : '—'; };
-  const quiet = n => (n == null ? '—' : n <= 10 ? 'NOW' : K.num(n) + ' BL');
+  const quiet = n => (n == null ? '—' : n <= 10 ? 'NOW' : (n >= 1000 ? Math.round(n / 1000) + 'K' : n) + ' BL');
   const span = n => (n === 1 ? 'RANK 1' : 'RANK 1–' + n);
   function powerShift(a, b) {
     const s = K.el('span', 'sui-text-label');
@@ -648,6 +648,14 @@
     }, d => (v === 'player' ? memberOne(ctx, R, d) : v === 'admit' ? admit(ctx, R, d) : v === 'ranks' ? ranks(ctx, R, d) : v === 'rank' ? buyRank(ctx, R, d) : memberList(ctx, R, d)), 'READING MEMBERS');
   }
 
+  /* A member's name gives way with an ellipsis so RANK, HEADROOM, SEEN and the message icon stay inside the table:
+     the longest names (twenty letters and an id) are wider than the column (216 layout px; 170 beside a RAID
+     badge). The power column is headed SPARE, as in Energy, which leaves the name 27 px more than HEADROOM did. */
+  function memberName(m, tone) {
+    const l = K.L(label(m.player_id, m.name), tone);
+    l.classList.add('el'); l.style.maxWidth = (m.under_attack ? 170 : 216) + 'px'; l.title = (m.name ? m.name + ' ' : '') + m.player_id;
+    return l;
+  }
   function memberList(ctx, R, d) {
     const g = d.g, station = R.rest[0] === 'station' && STN.test(R.rest[1] || '') ? R.rest[1] : null, unread = R.rest[0] === 'raid-unread';
     const key = g.guild_id + '/' + (station || (unread ? 'unread' : ''));
@@ -657,7 +665,7 @@
     const entryRank = Number(g.entry_rank);
     const FILTERS = [['all', 'ALL', () => true], ['officers', 'OFFICERS', m => Number.isFinite(entryRank) && m.rank != null && m.rank < entryRank], ['dark', 'NO POWER', m => m.online === false], ['attack', 'RAIDED', m => !!m.under_attack]];
     const chips = K.tight(), body = K.col(), foot = K.tight(), bar = K.tight();
-    const find = input('Find a member', 'FIND', st.q, q => { st.q = q; st.page = 0; draw(); }); find.style.flex = 'none'; find.style.width = '64px'; chips.style.alignSelf = 'auto'; chips.style.gap = 'var(--spacing-xs)'; bar.style.gap = 'var(--spacing-xs)'; bar.style.flexWrap = 'wrap'; bar.append(chips, K.sp(), find);
+    const find = input('Find a member', 'FIND', st.q, q => { st.q = q; st.page = 0; draw(); }); find.style.flex = 'none'; find.style.width = '120px'; chips.style.alignSelf = 'auto'; chips.style.gap = 'var(--spacing-xs)'; bar.style.gap = 'var(--spacing-xs)'; bar.style.flexWrap = 'wrap'; bar.append(chips, K.sp(), find);
     function draw() {
       const term = st.q.trim().toLowerCase();
       const pool = all.filter(m => !term || (/^[1249]-\d+$/.test(term) ? [m.player_id, m.planet_id, m.fleet_id, m.substation_id].includes(term) : [m.name, m.player_id, m.planet_id, m.fleet_id, m.substation_id].join(' ').toLowerCase().includes(term)));
@@ -665,8 +673,8 @@
       const rows = pool.filter(FILTERS.find(f => f[0] === st.f)[2]);
       st.page = Math.min(st.page, Math.max(0, Math.ceil(rows.length / 10) - 1));
       const shown = rows.slice(st.page * 10, st.page * 10 + 10);
-      put(body, shown.length ? K.table([['MEMBER', 40], ['RANK', 12], ['HEADROOM', 24], ['SEEN', 24]], shown.map(m => [
-        K.add(K.el('span', 'ln sx-tight'), [K.L(label(m.player_id, m.name), m.player_id === meOf(g) ? 'primary' : null), m.under_attack ? K.B('RAID', 'destructive') : null]),
+      put(body, shown.length ? K.table([['MEMBER', 56], ['RANK', 12], ['SPARE', 16], ['SEEN', 16]], shown.map(m => [
+        K.add(K.el('span', 'ln sx-tight'), [memberName(m, m.player_id === meOf(g) ? 'primary' : null), m.under_attack ? K.B('RAID', 'destructive') : null]),
         m.rank == null ? '—' : String(m.rank),
         m.headroom_mw == null ? (m.online === false ? K.L('SHORT', 'destructive') : '—') : K.add(K.L('', m.headroom_mw < 0 ? 'destructive' : null), [K.watts(m.headroom_mw)]),
         quiet(m.quiet_blocks),
@@ -836,9 +844,18 @@
   }
   const tokenWord = d => { const a = d.store && (d.store.assets || []).find(x => x.denom === 'uguild.' + d.g.guild_id); return K.up((a && a.display_name) || (d.bank && d.bank.tag) || 'TOKENS'); };
   const ratio = b => (b && Number.isFinite(b.ratio) ? b.ratio.toLocaleString('en-US', { maximumSignificantDigits: 4 }) : '—');
+  /* What a token is worth. A token worth a small fraction of an Alpha (Orbital Hydro's is 0.0000189) is read the
+     other way round, as tokens to one Alpha; one worth a hundredth or more is read as Alpha per token. */
+  function rateStat(d) {
+    const b = d.bank, r = b && Number.isFinite(b.ratio) ? b.ratio : null;
+    if (r == null || !(r > 0) || r >= 0.01) return K.stat('EACH TOKEN', ratio(b), 'ALPHA', 'primary');
+    const supply = Number(exact(b, 'supply')), held = Number(exact(b, 'collateral'));
+    const per = Number.isFinite(supply) && Number.isFinite(held) && held > 0 ? supply / held : 1 / r;
+    return K.stat('PER ALPHA', per >= 1e5 ? K.num(per) : Math.round(per).toLocaleString('en-US'), tokenWord(d), 'primary');
+  }
   function tokenStats(d) {
     const b = d.bank, s = d.store;
-    return K.grid(4, K.stat('SUPPLY', units(exact(b, 'supply')), tokenWord(d)), K.stat('IN THE BANK', alpha(b && b.collateral), 'ALPHA'), K.stat('EACH TOKEN', ratio(b), 'ALPHA', 'primary'),
+    return K.grid(4, K.stat('SUPPLY', units(exact(b, 'supply')), tokenWord(d)), K.stat('IN THE BANK', alpha(b && b.collateral), 'ALPHA'), rateStat(d),
       K.stat('TREASURY', alpha(s && s.vault_ualpha), s && s.vault_tokens != null ? units(s.vault_tokens) + ' ' + tokenWord(d) : 'ALPHA'));
   }
 
@@ -965,7 +982,7 @@
         const pool = all.filter(x => !term || (GID.test(term) ? x.id === term : ((x.name || '') + ' ' + x.id).toLowerCase().includes(term)));
         put(chips, ...F.map(([id, text, test]) => chip(text + ' ' + pool.filter(test).length, dipState.f === id, () => { dipState.f = id; draw(); })));
         const rows = pool.filter(F.find(f => f[0] === dipState.f)[2]);
-        put(body, rows.length ? K.table([['GUILD', 30], ['STANCE', 20], ['WE LOST', 18], ['WE TOOK', 18], ['LAST', 14]], rows.map(x => [
+        put(body, rows.length ? K.table([['GUILD', 34], ['STANCE', 20], ['LOST', 14], ['TOOK', 14], ['LAST', 18]], rows.map(x => [
           K.L(K.up(x.name || x.id), x.st === 'rival' ? 'destructive' : null), K.B(STANCE[x.st], STANCE_MOD[x.st]), x.t ? K.num(x.t.ore_lost_g) : '—', x.t ? K.num(x.t.ore_taken_g) : '—', K.L(x.last ? K.ago(x.last) : '—', 'hint')]),
           { on: rows.findIndex(x => x.id === sel), onRow: i => Shell.go('#guild/diplomacy/' + rows[i].id), doors: (r, i) => door('Message ' + (rows[i].name || rows[i].id), '', rows[i].id, rows[i].owner) })
           : K.empty(all.length ? 'NO GUILDS MATCH' : 'NO GUILD HAS CROSSED YOURS IN 14 DAYS'));

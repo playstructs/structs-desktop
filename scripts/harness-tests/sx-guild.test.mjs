@@ -161,6 +161,26 @@ check('members: finding by id matches the exact id only', /BRINE 1-3310/.test(te
 await type(w, 'Find a member', '');
 await press(w, 'RAIDED 2');
 check('members: the attacked filter', /1–2 OF 2/.test(text(w)) && /MARROW 1-907\s*RAID/.test(text(w)));
+{
+  /* The roster arrives whole (5,078 rows in one read on the live guild): FIND runs over all of it, not the ten on screen. */
+  const big = { guild_id: '0-1', height: 4117004, count: 5078, dated: 5078, members: Array.from({ length: 5078 }, (_, i) => ({ player_id: '1-' + (2000 + i), name: i === 4321 ? 'Reginald-Bennett-Longname' : 'Member-' + i, tag: 'OH', pfp: null, rank: 101, headroom_mw: 2660615, online: true, planet_id: '2-' + (9000 + i), fleet_id: '9-' + (2000 + i), substation_id: '4-1', last_action_block: 4092835, quiet_blocks: i === 4321 ? 4117003 : 24169 })) };
+  const wb = await open('#guild/members', { terminal_guild_members: big });
+  const heads = [...wb.document.querySelectorAll('#workspace table.t thead th')].map(h => h.textContent).filter(Boolean);
+  check('members: the table is member, rank, spare power and seen', heads.join('|') === 'MEMBER|RANK|SPARE|SEEN' && /1–10 OF 5,078/.test(text(wb)), heads.join('|'));
+  const n = wb.__CALLS__.length;
+  await type(wb, 'Find a member', 'longname');
+  const rows = [...wb.document.querySelectorAll('#workspace tbody tr')];
+  check('members: FIND reaches a member far past the first page', rows.length === 1 && /REGINALD-BENNETT-LONGNAME 1-6321/.test(rows[0].textContent) && /1–1 OF 1/.test(text(wb)) && /ALL 1OFFICERS/.test(text(wb)), text(wb).slice(0, 200));
+  check('members: FIND filters what was read, it asks the backend nothing', wb.__CALLS__.length === n);
+  const name = rows[0].querySelector('th .sui-text-label'), seen = rows[0].lastChild.previousSibling;
+  check('members: a long name gives way with an ellipsis and keeps its full words', name.classList.contains('el') && name.style.maxWidth === '216px' && name.title === 'Reginald-Bennett-Longname 1-6321');
+  // SEEN holds at most seven characters ("4117K BL"): thousands of blocks are shortened, never the column cut.
+  check('members: SEEN is short enough for its column at any age', seen.textContent === '4117K BL' && seen.textContent.length <= 8 && !seen.querySelector('.el'), seen.textContent);
+  await type(wb, 'Find a member', '9-6321');
+  check('members: FIND by fleet id is exact across the whole roster', wb.document.querySelectorAll('#workspace tbody tr').length === 1 && /1-6321/.test(text(wb)));
+  await type(wb, 'Find a member', 'member-50');
+  check('members: a broad FIND pages through every match', /1–10 OF 89/.test(text(wb)), text(wb).slice(0, 120));
+}
 let went = []; w.Shell.go = h => went.push(h);
 w.document.querySelector('#workspace td.sx-door a.door').click();
 check('members: the message icon opens messages', went.join() === '#comms');
@@ -254,6 +274,19 @@ check('token: mint asks the backend for a preview in base units', a.act === 'min
 await sign(w, 'MINT');
 a = last(w, 'mcp_ticket_sign').args;
 check('token: mint signs as the previewed signer', a.act === 'mint' && a.args.expect_signer === '1-194' && a.args.amount_token === 5000000000 && /MINTED 5000 HYDRO/.test(float(w)));
+{
+  /* Orbital Hydro's live bank: 20.99 Alpha behind 1.11M tokens, 0.0000189 Alpha a token. */
+  const live = JSON.parse(JSON.stringify(w.__FIX__.terminal_guild_banks));
+  Object.assign(live.banks[0], { collateral: 20990008, collateral_exact: '20990008', supply: 1111001633249, supply_exact: '1111001633249', ratio: 0.000018892868715788535 });
+  let wt = await open('#guild/token', { terminal_guild_banks: live });
+  check('token: a tiny rate is read as tokens to one Alpha', /PER ALPHA52,930HYDRO/.test(text(wt)) && !/E-5|EACH TOKEN|0\.0000/.test(text(wt)), text(wt).slice(0, 200));
+  Object.assign(live.banks[0], { collateral: 1000100, collateral_exact: '1000100', supply: 3000000000000, supply_exact: '3000000000000', ratio: 3.3336666666666665e-7 });
+  wt = await open('#guild/token', { terminal_guild_banks: live });
+  check('token: millions of tokens to one Alpha are shortened', /PER ALPHA3\.0MHYDRO/.test(text(wt)), text(wt).slice(0, 200));
+  Object.assign(live.banks[0], { collateral: 1000000, collateral_exact: '1000000', supply: 1000000, supply_exact: '1000000', ratio: 1 });
+  wt = await open('#guild/token', { terminal_guild_banks: live });
+  check('token: a rate of a hundredth or more stays Alpha per token', /EACH TOKEN1ALPHA/.test(text(wt)) && !/PER ALPHA/.test(text(wt)), text(wt).slice(0, 200));
+}
 w = await open('#guild/token');
 await type(w, 'Alpha from the treasury', '9000'); await type(w, 'Tokens to make', '1');
 await press(w, 'MINT');

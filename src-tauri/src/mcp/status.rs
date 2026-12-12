@@ -6,7 +6,7 @@
 //!   it: Clock (the block and the sync tick), Relay 1 (the node we transact
 //!   through), Relay 2 (the guild server), Sensor feed (the event stream),
 //!   Snapshot, Signer (the queue), Signer link (the round-trip to the game
-//!   window's keys), Work (proofs), Cluster, Comms, Agent, Command build. A
+//!   window's keys), Work (proofs), Cluster, Comms, Agent, Build. A
 //!   part the app has nothing to say about (no cluster, Comms never opened,
 //!   no update check yet) is absent, never invented.
 //! * **The worst part wins.** Each part is OK, Degraded (it is down and its
@@ -215,7 +215,7 @@ pub struct Inputs {
     pub cluster: Option<(bool, usize)>,
     pub comms: Comms,
     pub agent_last_ms: Option<f64>,
-    // Command build: Some((available, publishing, latest)) once checked
+    // Build: Some((available, publishing, latest)) once checked
     pub build: Option<(bool, bool, String)>,
 }
 
@@ -383,7 +383,7 @@ pub fn parts_of(i: &Inputs) -> Vec<Part> {
         if *publishing {
             words.push("next build publishing".into());
         }
-        out.push(Part::new("build", "Command build", "uplink", Ok, words));
+        out.push(Part::new("build", "Build", "uplink", Ok, words));
     }
     out
 }
@@ -742,7 +742,7 @@ mod tests {
         let names: Vec<&str> = s.parts.iter().map(|p| p.name).collect();
         assert_eq!(
             names,
-            ["Clock", "Relay 1", "Relay 2", "Sensor feed", "Snapshot", "Signer", "Signer link", "Work", "Cluster", "Comms", "Agent", "Command build"]
+            ["Clock", "Relay 1", "Relay 2", "Sensor feed", "Snapshot", "Signer", "Signer link", "Work", "Cluster", "Comms", "Agent", "Build"]
         );
     }
 

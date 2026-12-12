@@ -31,11 +31,11 @@
       order('cluster_sign', 'Co-sign', 'industry', { state: 'holding', on: false, budget: { used: 0, limit: 30, unit: 'signs/h' } }),
       order('defend', 'Defend', 'military', { scope: '14 replicants', spends_charge: true, budget: { used: 0, limit: 20, unit: 'guards/h' } }),
       order('response', 'Response', 'military', { scope: '2-223 · auto', autonomy: 'auto', spends_charge: true, budget: { used: 0, limit: 12, unit: 'shots/h' } }),
-      order('raid', 'Raid', 'military', { state: 'blocked', blocked_by: 'raiders', blocked_detail: '2 raiders have no Command Ship online', scope: '4 raiders · auto', autonomy: 'auto', spends_charge: true, budget: { used: 0, limit: 20, unit: 'acts/h' }, last_act: { t_ms: min(131), words: 'Vanta-002 left 2-8840' } }),
+      order('raid', 'Raid', 'military', { state: 'blocked', blocked_by: 'raiders', blocked_detail: "400 scored, none dispatchable — 353 stopped at 'ore', 47 passed the gates but scored under min_score 35", scope: '4 raiders · auto', autonomy: 'auto', spends_charge: true, budget: { used: 0, limit: 20, unit: 'acts/h' }, last_act: { t_ms: min(131), words: 'Vanta-002 left 2-8840' } }),
       order('patrol', 'Patrol', 'military', { spends_charge: true, budget: { used: 0, limit: 10, unit: 'raids/h' } }),
-      order('rebuild_losses', 'Rebuild', 'military', { scope: 'Command Ships', spends_charge: true, budget: { used: 1, limit: 6, unit: 'builds/h' } }),
+      order('rebuild_losses', 'Rebuild losses', 'military', { scope: 'Command Ships', spends_charge: true, budget: { used: 1, limit: 6, unit: 'builds/h' } }),
       order('delegation', 'Delegation', 'system', { scope: 'You + 14', budget: { used: 0, limit: 12, unit: 'grants/h' } }),
-      order('damage_control', 'Damage ctrl', 'system', { budget: { used: 0, limit: 4, unit: 'fixes/h' } }),
+      order('damage_control', 'Damage control', 'system', { budget: { used: 0, limit: 4, unit: 'fixes/h' } }),
     ],
     limits: [{ id: 'harvest', limit: 40, used: 31 }, { id: 'build', limit: 60, used: 4 }, { id: 'raid', limit: 20, used: 0 }, { id: 'sweep', limit: null, used: 2 }],
     loops: {
@@ -72,6 +72,9 @@
       { planet_id: '2-7102', fleet_id: '9-9001', status: 'attackerDefeated', updated_ms: min(300), seized_ore: 0, defender: '1-5120', attacker: '1-9001', our_side: 'attacker', live: false, stale: false },
       { planet_id: '2-9019', fleet_id: '9-88', status: 'raidSuccessful', updated_ms: min(400), seized_ore: 212, defender: '1-9019', attacker: '1-88', our_side: 'defender', live: false, stale: false },
       { planet_id: '2-3000', fleet_id: '9-3000', status: 'ongoing', updated_ms: min(20), seized_ore: 0, defender: '1-3000', attacker: '1-3001', our_side: 'none', live: true, stale: false },
+      // Past the answer's naming cap: finished days ago, sides never read.
+      { planet_id: '2-6100', fleet_id: '9-6100', status: 'attackerDefeated', updated_ms: min(5650), seized_ore: 0, defender: null, attacker: null, our_side: 'none', live: false, stale: false },
+      { planet_id: '2-6101', fleet_id: '9-6101', status: 'raidSuccessful', updated_ms: min(5700), seized_ore: 40, defender: null, attacker: null, our_side: 'none', live: false, stale: false },
     ],
     targets: [
       { player: '1-4409', name: 'Cinder Yard', planet: '2-8840', guild: '0-12', standing: 'rival', stored_ore: 912, shield: 400, defenders: 0, score: 81, window: { kind: 'destroyed', open: true, words: 'Command Ship destroyed' }, gate: { picked: true, blocked_by: null }, reach: { ambit: 'space', raiders: 4, of: 4 } },
@@ -93,7 +96,7 @@
     { index: null, player_id: YOU, name: 'You', role: 'primary', planet_id: '2-223', fleet_id: '9-194', alpha_ualpha: 2418000000, ore: 120, load: 140000, capacity: 166000, structs_load: 1000, charge: 12, last_action_block: 2612428, fetched_at_ms: min(1), pfp_attrs: null, chain_name: 'You', planet_ore: 0, mine_eta_s: null, refine_eta_s: null, err: null },
     P(1, 'raider', { charge: 9 }), P(2, 'raider', { charge: 3 }), P(3, 'raider', { charge: 1 }), P(17, 'raider', { charge: 6 }),
     P(18, 'productive', { mine_eta_s: 42 }), P(19, 'productive', { refine_eta_s: 151 }), P(20, 'productive', { mine_eta_s: 70 }), P(21, 'productive', { err: 'player 1-9021: read timed out' }),
-    P(22, 'productive', { mine_eta_s: 0, refine_eta_s: 400 }), P(23, 'productive', { mine_eta_s: 182 }), P(44, 'productive', { refine_eta_s: 15 }), P(45, 'productive', { planet_id: null }),
+    P(22, 'productive', { mine_eta_s: 0, refine_eta_s: 400 }), P(23, 'productive', { mine_eta_s: 182 }), P(44, 'productive', { refine_eta_s: 15, name: 'Gillian-Lindqvistson', chain_name: 'Gillian-Lindqvistson', pfp_attrs: '{"head":3,"neck":6,"body":10,"arms":12,"background":2}' }), P(45, 'productive', { planet_id: null }),
     P(160, 'bait', { load: 0, structs_load: 0 }), P(161, 'bait', { load: 0, structs_load: 0 }),
   ];
   W.assigned = {}; // player id → an explicitly assigned behaviour id
@@ -199,7 +202,7 @@
     mcp_war_bundle: () => ({ lists: { grudges: [], priority_guilds: [], allies: [], allied: [], partners: [], rival_guilds: [], yours: ['0-1'], protected_players: [] }, targets: [],
       expeditions: [{ raider_player: '1-9002', raider_index: 2, fleet_id: '9-9002', home_planet: '2-9002', target_planet: '2-8851', target_player: '1-4410', started_ms: min(9), hashing: true, siege_shots: 0, idle_rounds: 0, cmd_moves: 0, hunt: false, kills: 0, last_alive: [], returning: null, left_home: true, note: '' }],
       incidents: [], shot_budget: { used: 0, cap: 12 }, response: clone(W.loops.response), raid: clone(W.loops.raid), postures: ['cautious', 'opportunist', 'aggressive'] }),
-    mcp_raids: () => ({ raids: clone(W.raids), live: 3, ours: 5, finished: 3, spectators: {}, unidentified: 0, height: 2612440, stale_after_ms: 3600000, fetched_at_ms: Date.now() }),
+    mcp_raids: () => ({ raids: clone(W.raids), live: 3, ours: 5, finished: 3, spectators: {}, unidentified: W.raids.filter(r => !r.attacker && !r.defender).length, height: 2612440, stale_after_ms: 3600000, fetched_at_ms: Date.now() }),
     mcp_raid_state: a => {
       const planet = a.planetId || (a.fleetId === '9-9002' ? '2-8851' : null);
       if (planet !== '2-223' && planet !== '2-8851') return { snapshot: null, reason: 'no state for ' + (a.planetId || a.fleetId) };

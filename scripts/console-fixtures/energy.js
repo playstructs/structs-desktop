@@ -50,13 +50,16 @@
   }
 
   const market = { at_ms: 1796000000000, height: HEIGHT, providers: [
+    /* The player's own offer is in the market read too, and it is the cheapest: it is never something to rent. */
+    { id: '10-31', kind: 'provider', icon: 'icon-transfers', title: 'Provider 10-31', subtitle: 'From You', rows: [], actions: [], owner: { id: ME, name: 'You', tag: 'OH', pfp_attrs: null }, policy: 'openMarket',
+      provider: { rate_amount: 2, rate_denom: 'ualpha', denom_label: 'μg Alpha', capacity_min: 1000000, capacity_max: 5000000, capacity_min_text: '1 kW', capacity_max_text: '5 kW', duration_min: 100, duration_max: 5000, duration_min_text: '9m', duration_max_text: '7h', open: true, rate_ualpha_per_mw_block: 2, alpha_per_kw_day: 8151, fx_source: 'alpha' } },
     { id: '10-7', kind: 'provider', icon: 'icon-transfers', title: 'Provider 10-7', subtitle: 'From [TDW] Tidewright', rows: [], actions: [], owner: { id: '1-88', name: 'Tidewright', tag: 'TDW', pfp_attrs: null }, policy: 'openMarket',
       provider: { rate_amount: 1, rate_denom: 'ualpha', denom_label: 'ualpha', capacity_min: 100000, capacity_max: 4000000, capacity_min_text: '100 W', capacity_max_text: '4 kW', duration_min: 100, duration_max: 5000, duration_min_text: '9m', duration_max_text: '7h', open: true, rate_ualpha_per_mw_block: 1, alpha_per_kw_day: 16302, fx_source: 'alpha' } },
     { id: '10-9', kind: 'provider', icon: 'icon-transfers', title: 'Provider 10-9', subtitle: 'From Cinder Works', rows: [], actions: [], owner: { id: '1-902', name: 'Cinder Works', tag: null, pfp_attrs: null }, policy: 'openMarket',
       provider: { rate_amount: 2, rate_denom: 'uguild.0-7', denom_label: 'Tide', capacity_min: 1000000, capacity_max: 12500000, capacity_min_text: '1 kW', capacity_max_text: '12.5 kW', duration_min: 100, duration_max: 20000, duration_min_text: '9m', duration_max_text: '1d', open: true, rate_ualpha_per_mw_block: 2.4, alpha_per_kw_day: 39125, fx_source: 'guild bank' } },
     { id: '10-11', kind: 'provider', icon: 'icon-transfers', title: 'Provider 10-11', subtitle: 'From Sable Grid', rows: [], actions: [], owner: { id: '1-1204', name: 'Sable Grid', tag: null, pfp_attrs: null }, policy: 'guildMarket',
       provider: { rate_amount: 3, rate_denom: 'ualpha', denom_label: 'ualpha', capacity_min: 50000, capacity_max: 400000, capacity_min_text: '50 W', capacity_max_text: '400 W', duration_min: 50, duration_max: 500, duration_min_text: '4m', duration_max_text: '44m', open: false, rate_ualpha_per_mw_block: 3, alpha_per_kw_day: null, fx_source: 'alpha' } },
-  ], best_alpha_per_kw_day: 16302, median_alpha_per_kw_day: 39125, priced: 2, unpriced: 1, open_capacity_mw: 16500000 };
+  ], best_alpha_per_kw_day: 16302, median_alpha_per_kw_day: 39125, priced: 3, unpriced: 1, open_capacity_mw: 21500000 };
 
   const provider = { id: '10-31', owner: ME, guild_owned: false, substation_id: '4-12', substation_closing: false, rate: { denom: 'ualpha', amount: '2' }, access: 'openMarket',
     capacity_min: 1000000, capacity_max: 5000000, duration_min: 100, duration_max: 5000, provider_penalty: '0', consumer_penalty: '0', earnings: [{ denom: 'ualpha', amount: '1840000000' }], collateral: [],

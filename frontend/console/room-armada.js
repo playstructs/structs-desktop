@@ -92,7 +92,12 @@
     if (o.state === 'holding') return o.hold ? ['HOLDING', 'warning'] : ['OFF', 'warning'];
     return ['RUNNING', 'default'];
   }
-  const blockedWords = o => K.up(o.name) + ' · ' + cut(K.up(o.blocked_detail || ('BLOCKED BY ' + (o.blocked_by || 'UNKNOWN'))), 70);
+  const blockedWords = o => K.up(o.name) + ' · ' + K.up(o.blocked_detail || ('BLOCKED BY ' + (o.blocked_by || 'UNKNOWN')));
+  /* An alert that says all of it: the words wrap to as many lines as they need. */
+  function wrapAlert(text, mod, icon) { const a = K.alert(text, mod, icon); a.classList.add('ar-wrap'); return a; }
+  /* A row in the three-across list holds eleven characters beside its state; the opened Order carries the full name. */
+  const SHORT = { damage_control: 'DAMAGE CTRL', rebuild_losses: 'REBUILD' };
+  const rowName = o => SHORT[o.id] || K.up(o.name);
   function budgetWords(o) {
     const b = o.budget;
     if (!b) return ['—', '—'];
@@ -136,8 +141,9 @@
           const n = s => rows.filter(o => o.state === s).length;
           const count = [n('running'), n('holding'), n('blocked')].filter((c, i) => c || !i).join(' · ');
           return K.col(K.tight(K.L(label, 'primary'), K.sp(), K.L(count, 'hint')), rows.map(o => {
-            const [word, mod] = orderState(o), r = K.bxrow(K.L(K.up(o.name), o === sel ? 'primary' : ''), K.sp(), K.B(word, mod));
+            const [word, mod] = orderState(o), r = K.bxrow(K.L(rowName(o), o === sel ? 'primary' : ''), K.sp(), K.B(word, mod));
             if (o === sel) r.classList.add('sx-on');
+            r.setAttribute('aria-label', o.name + ', ' + word);
             r.tabIndex = 0; r.setAttribute('role', 'button'); r.dataset.order = o.id;
             const pick = () => { mem.picked = o.id; paint(); };
             r.addEventListener('click', pick);
@@ -151,7 +157,7 @@
           K.grid(4, cell('ON', cut(K.up(sel.scope || '—'), 16)), cell('LIMIT', limit), cell('THIS HOUR', used), cell('LAST ACT', lastAct(sel))),
           K.tight(K.L(cut(K.up((sel.last_act && sel.last_act.words) || sel.waits || ''), 44), 'hint'), K.sp(),
             K.link('REVISIONS', '#armada/orders/revisions/' + sel.id), K.link('OPEN', '#armada/orders/' + encodeURIComponent(sel.id))));
-        const alerts = st.orders.filter(o => o.state === 'blocked').map(o => K.alert(blockedWords(o)));
+        const alerts = st.orders.filter(o => o.state === 'blocked').map(o => wrapAlert(blockedWords(o)));
         const foot = K.row(K.sp(), holdButton(ctx, op, sel),
           st.orders.some(o => o.hold) ? K.disable(K.btn('RESUME ALL', 'secondary', () => ticket(ctx, {
             title: 'Resume all', rows: [['held', st.orders.filter(o => o.hold).length + ' ORDERS']], verb: 'RESUME ALL',
@@ -194,7 +200,7 @@
     raid: [['enabled', 'rivals_first', 'hunt_only'], ['max_concurrent_raids', 'min_ore', 'give_up_after_mins']],
     patrol: [['hunt_bots_only', 'hunt_skips_rest'], []],
   };
-  const ELSEWHERE = { replicate: ['REPLICATE', '#armada/replicate'], infuse: ['ENERGY', '#energy'], cluster_work: ['WORK', '#cluster'], cluster_sign: ['WORK', '#cluster'] };
+  const ELSEWHERE = { replicate: ['REPLICATE', '#armada/replicate'], infuse: ['ENERGY', '#energy'], cluster_work: ['WORK', '#cluster/cluster'], cluster_sign: ['WORK', '#cluster/cluster'] };
 
   /* The settings card of an opened Order: reads its own, saves, re-reads. */
   function settingsCard(ctx, o, op) {
@@ -286,9 +292,9 @@
       const stats = K.grid(4, K.stat('RUNS ON', K.up(o.scope || '—')), K.stat('THIS HOUR', used, limit === 'NO LIMIT' ? limit : 'OF ' + limit),
         K.stat('LAST ACT', lastAct(o), o.last_act ? cut(K.up(o.last_act.words), 18) : ''), K.stat('SET BY', K.up((o.set_by && o.set_by.actor) || '—'), o.set_by && o.set_by.at_ms ? when(o.set_by.at_ms) : ''));
       const left = K.stack(), right = K.stack();
-      if (o.state === 'blocked') left.append(K.alert(blockedWords(o)));
+      if (o.state === 'blocked') left.append(wrapAlert(blockedWords(o)));
       else if (o.hold) left.append(K.alert('HELD BY ' + K.up(o.hold.by || '—') + ' · ' + when(o.hold.at_ms), 'warning', 'info'));
-      if (o.waits) left.append(K.alert('WAITS · ' + cut(K.up(o.waits), 60), 'default', 'info'));
+      if (o.waits) left.append(wrapAlert('WAITS · ' + K.up(o.waits), 'default', 'info'));
       if (o.id === 'harvest') left.append(harvestTable(ctx));
       if (o.id === 'raid') right.append(...raidFacts(ctx, o));
       left.append(activity(ctx, o));
@@ -324,7 +330,7 @@
       const next = r => Math.min(r.mine_eta_s == null ? Infinity : r.mine_eta_s, r.refine_eta_s == null ? Infinity : r.refine_eta_s);
       rows.sort((x, y) => next(x) - next(y));
       put(body, K.table([['REPLICANT', 28], ['PLANET', 18], ['STEP', 24], ['ORE', 14], ['NEXT', 16]], rows.slice(0, 8).map(r => [
-        K.link(cut(K.up(r.name), 16), '#armada/roster/' + r.player_id), mapLink(ctx, r.planet_id),
+        K.link(cut(K.up(r.name), 20), '#armada/roster/' + r.player_id), mapLink(ctx, r.planet_id),
         r.err ? K.B('UNREAD', 'destructive') : K.B(r.mine_eta_s != null && (r.refine_eta_s == null || r.mine_eta_s <= r.refine_eta_s) ? 'MINING' : 'REFINING'),
         K.num(r.ore), K.L(next(r) === 0 ? 'NOW' : K.clock(next(r)), 'hint')])),
         K.tight(K.L('1–' + Math.min(8, rows.length) + ' OF ' + rows.length, 'hint'), K.sp(), K.link('ROSTER', '#armada/roster')));
@@ -548,31 +554,47 @@
   const needs = r => !!r.err || !r.planet_id;
   const SORTS = { alpha: r => -Number(r.alpha_ualpha || 0), ore: r => -Number(r.ore || 0), charge: r => -Number(r.charge || 0), stale: r => Number(r.fetched_at_ms || 0) };
 
+  /* As many 21px rows as the room shows without scrolling: under the filters, over the pager. */
+  function pageSize(ctx) {
+    const body = ctx.host.closest ? ctx.host.closest('.sx-body') || ctx.host : ctx.host, h = body.clientHeight || 0;
+    return h ? Math.max(8, Math.min(60, Math.floor((h - 100) / 21))) : 15;
+  }
   function roster(ctx) {
     const R = mem.roster, rest = ctx.rest;
     /* A deck opens the roster on a behaviour, sorted: roster/<primary>/<behaviour>/<sort>. */
     if (PLAYER.test(rest[0] || '') && rest[1]) { R.group = rest[1] === 'all' ? '' : rest[1]; R.sort = SORTS[rest[2]] ? rest[2] : ''; R.page = 0; R.q = ''; }
     ctx.load(() => S.armada(), a => {
       if (!a.rows.length) return [K.empty('NO REPLICANTS YET'), K.row(K.sp(), K.btn('REPLICATE', 'primary', '#armada/replicate'))];
-      for (const id of [...mem.sel]) if (!a.rows.some(r => r.player_id === id)) mem.sel.delete(id);
+      const known = new Set(a.rows.map(r => r.player_id));
+      for (const id of [...mem.sel]) if (!known.has(id)) mem.sel.delete(id);
       const box = K.stack(), groups = [...new Set(a.rows.map(beh))].sort((x, y) => a.rows.filter(r => beh(r) === y).length - a.rows.filter(r => beh(r) === x).length);
       function paint() {
         const q = R.q.trim().toLowerCase();
         let rows = a.rows.filter(r => (R.group === ':needs' ? needs(r) : !R.group || beh(r) === R.group) && (!q || [r.name, r.player_id, r.planet_id, r.chain_name].some(v => String(v || '').toLowerCase().includes(q))));
         if (SORTS[R.sort]) rows = rows.slice().sort((x, y) => SORTS[R.sort](x) - SORTS[R.sort](y));
-        const size = 12, pages = Math.max(1, Math.ceil(rows.length / size));
+        const size = pageSize(ctx), pages = Math.max(1, Math.ceil(rows.length / size));
         if (R.page >= pages) R.page = pages - 1;
         const view = rows.slice(R.page * size, R.page * size + size), set = g => { R.group = g; R.page = 0; paint(); };
         const find = K.input('Find a replicant', 'FIND', R.q, v => { R.q = v; R.page = 0; paint(); const f = box.querySelector('input[aria-label="Find a replicant"]'); if (f) { f.focus(); f.setSelectionRange(v.length, v.length); } });
         find.style.width = '150px';
         const top = K.row(chip('ALL ' + a.rows.length, !R.group, () => set('')), groups.slice(0, 4).map(g => chip(cut(labelOf(a.profiles, g), 12) + ' ' + a.rows.filter(r => beh(r) === g).length, R.group === g, () => set(g))),
           a.rows.some(needs) ? chip('NEEDS YOU ' + a.rows.filter(needs).length, R.group === ':needs', () => set(':needs'), 'destructive') : null, K.sp(), find);
-        const table = view.length ? K.table([['CALLSIGN', 24], ['BEHAVIOUR', 16], ['PLANET', 13], ['ALPHA', 12], ['POWER', 10], ['CHARGE', 10], ['STATE', 15]], view.map(r => {
-          const [word, mod] = rowState(r);
-          const c = K.chk(cut(K.up(r.name || r.player_id), 16), mem.sel.has(r.player_id), on => { if (on) mem.sel.add(r.player_id); else mem.sel.delete(r.player_id); paintFoot(); });
-          c.querySelector('input').dataset.id = r.player_id;
-          return [c, cut(labelOf(a.profiles, beh(r)), 12), mapLink(ctx, r.planet_id), r.err ? '—' : alpha(r.alpha_ualpha), r.err ? '—' : K.watts(Number(r.load || 0) + Number(r.structs_load || 0)), K.bat(level(r.charge)), K.B(word, mod)];
+        /* Only this page's rows are ever built: the roster may hold thousands. */
+        const table = view.length ? K.table([['CALLSIGN', 36], ['BEHAVIOUR', 15], ['PLANET', 13], ['ALPHA', 9], ['POWER', 8], ['CHARGE', 7], ['STATE', 12]], view.map(r => {
+          const [word, mod] = rowState(r), name = r.name || r.player_id;
+          const c = K.chk('', mem.sel.has(r.player_id), on => {
+            if (on) mem.sel.add(r.player_id); else mem.sel.delete(r.player_id);
+            const tr = c.closest('tr'); if (tr) tr.classList.toggle('sx-on', on);
+            paintFoot();
+          });
+          c.classList.add('ar-pick');
+          const tick = c.querySelector('input');
+          tick.dataset.id = r.player_id; tick.setAttribute('aria-label', 'Select ' + name);
+          const cell = K.tight(c, K.pp(r.pfp_attrs || null, 18), K.L(cut(K.up(name), 22)));
+          cell.classList.add('ar-who');
+          return [cell, cut(labelOf(a.profiles, beh(r)), 12), mapLink(ctx, r.planet_id), r.err ? '—' : alpha(r.alpha_ualpha), r.err ? '—' : K.watts(Number(r.load || 0) + Number(r.structs_load || 0)), K.bat(level(r.charge)), K.B(word, mod)];
         }), { onRow: i => ctx.go('#armada/roster/' + view[i].player_id), doors: (r, i) => door(view[i].player_id, view[i].name) }) : K.empty('NO REPLICANT MATCHES');
+        if (view.length) { table.classList.add('ar-roster'); table.querySelectorAll('tbody tr').forEach((tr, i) => tr.classList.toggle('sx-on', mem.sel.has(view[i].player_id))); }
         const foot = K.col();
         function paintFoot() {
           const n = mem.sel.size, line = pager(R.page, size, rows.length, p => { R.page = p; paint(); });
@@ -703,12 +725,12 @@
       const profiles = arm ? arm.profiles : [], order = st && Array.isArray(st.orders) ? st.orders.find(o => o.id === 'replicate') : null, e = c.energy;
       const room = Number.isFinite(c.room_now) ? c.room_now : null, status = K.col();
       const stats = K.grid(4, K.stat('REPLICANTS', K.num(c.replicants)), K.stat('CEILING', c.config.ceiling ? K.num(c.config.ceiling) : 'NONE'),
-        K.stat('ROOM NOW', room == null ? '—' : room + ' MORE', c.room_reason ? 'BOUND BY ' + K.up(c.room_reason) : '', room ? 'primary' : 'warning'), K.stat('POWER EACH', e ? K.watts(e.connection_capacity_mw) : '—'));
+        K.stat('THIS ROUND', room == null ? '—' : room + ' MORE', c.room_reason ? 'BOUND BY ' + K.up(c.room_reason) : room != null && room === c.config.max_per_round ? 'ROUND LIMIT' : '', room ? 'primary' : 'warning'), K.stat('POWER EACH', e ? K.watts(e.connection_capacity_mw) : '—'));
       const q = quotas(c);
       const left = K.stack(
         K.sec('QUOTAS', q.length ? K.table([['BEHAVIOUR', 34], ['NOW', 18], ['SHARE', 18], ['NEXT', 30]], q.map(x => [K.link(cut(labelOf(profiles, x.id), 16), '#armada/behaviours/' + encodeURIComponent(x.id), ''), String(x.n), x.share, x.under ? K.L('+' + x.under, 'primary') : K.L(x.share === 'OFF' ? '—' : 'AT QUOTA', 'hint')])) : K.empty('NO BEHAVIOUR HAS A SHARE')),
         e ? K.sec('POWER', K.grid(4, K.col(K.L('EACH NOW', 'hint'), power(e.connection_capacity_mw)), K.col(K.L('AFTER QUEUE', 'hint'), e.after_queue_mw == null ? K.L('—') : LN(K.watts(e.after_queue_mw), 'warning')),
-          K.col(K.L('FLOOR', 'hint'), power(e.min_share_mw)), K.col(K.L('ROOM FOR', 'hint'), K.L(e.supportable_more == null ? '—' : e.supportable_more + ' MORE')))) : null);
+          K.col(K.L('FLOOR', 'hint'), power(e.min_share_mw)), K.col(K.L('POWER FOR', 'hint'), K.L(e.supportable_more == null ? '—' : K.num(e.supportable_more) + ' MORE')))) : null);
       const inc = Array.isArray(c.incubating) ? c.incubating : [];
       const right = K.sec('IN PROGRESS · ' + inc.length, inc.length ? inc.slice(0, 6).map(j => K.tight(K.L(cut(K.up(j.name) + ' · ' + labelOf(profiles, j.snapshot), 22)), K.sp(), K.L(K.ago(j.started_ms), 'hint'))) : K.empty('NO ONE INCUBATING'),
         K.kv('QUEUED', String(c.queue == null ? '—' : c.queue)), c.held && c.held.n ? K.kv('WAITING', c.held.n + ' · ' + K.up(c.held.reason || '—'), 'warning') : null,
@@ -716,7 +738,7 @@
       let count = Math.max(1, Math.min(50, room || 1));
       const step = K.step(count, 'How many to replicate', v => { count = v; go.textContent = 'REPLICATE ' + v; }, 1, 50);
       const go = K.btn('REPLICATE ' + count, 'primary', () => ticket(ctx, {
-        title: 'Replicate', rows: [['births', String(count), 'primary'], ['room now', room == null ? '—' : String(room), room != null && count > room ? 'warning' : ''], ['queued', String(c.queue || 0)], ['power each', e ? power(e.connection_capacity_mw) : '—']],
+        title: 'Replicate', rows: [['births', String(count), 'primary'], ['this round', room == null ? '—' : String(room), room != null && count > room ? 'warning' : ''], ['queued', String(c.queue || 0)], ['power each', e ? power(e.connection_capacity_mw) : '—']],
         verb: 'REPLICATE ' + count,
         sign: async () => { const r = await S.queueBirths({ request_id: uuid(), operator: op, count, dry_run: c.config.dry_run === true }); if (!r || !r.accepted) throw Error('Replication acknowledgement unavailable.'); return { message: r.accepted.count + ' QUEUED' }; },
       }));
@@ -832,14 +854,18 @@
         K.L('REPLICATE WEIGHT', 'hint'), K.step(weight, 'Replicate weight', v => { weight = v; mark(); }, 0, 100),
         K.L('BUILDS · ' + builds.length, 'hint'), builds.length ? builds.slice(0, 6).map(b => K.tight(K.sic(b.ambit), K.L(cut(K.up(b.type_name), 20)), K.sp(), K.L('×' + b.want, 'hint'))) : K.empty('NOTHING TO BUILD'));
       const t = draft.temperament, tmax = Number(limits.temperature_max) || 5, mmax = Number(limits.mistake_rate_max) || 1;
-      const bars = K.col();
-      const paintBars = () => put(bars, 
-        K.col(K.tight(K.L('VARIATION', 'hint'), K.sp(), K.L(String(Math.round((Number(t.temperature) || 0) * 100) / 100))), K.bar(((Number(t.temperature) || 0) / tmax) * 100, 'accent-secondary')),
-        K.col(K.tight(K.L('MISTAKES', 'hint'), K.sp(), K.L(pct(t.mistake_rate) + '%')), K.bar(((Number(t.mistake_rate) || 0) / mmax) * 100, 'accent-secondary')));
+      /* Each reading once: its field on the label's line, its bar under it. */
+      const vbar = K.col(), mbar = K.col();
+      const paintBars = () => {
+        put(vbar, K.bar(((Number(t.temperature) || 0) / tmax) * 100, 'accent-secondary'));
+        put(mbar, K.bar(((Number(t.mistake_rate) || 0) / mmax) * 100, 'accent-secondary'));
+      };
       paintBars();
-      const tf = K.entry('Variation', '0–' + tmax, t.temperature == null ? '' : String(t.temperature), v => { const x = Number(v); if (v !== '' && Number.isFinite(x) && x >= 0 && x <= tmax) { t.temperature = x; paintBars(); mark(); } });
-      const right = K.sec('VARIANCE', bars, K.L('VARIATION · 0–' + tmax, 'hint'), tf,
-        K.L('MISTAKES · %', 'hint'), K.step(pct(t.mistake_rate), 'Mistakes, percent', v => { t.mistake_rate = v / 100; paintBars(); mark(); }, 0, Math.round(mmax * 100)),
+      const tf = K.input('Variation', '0–' + tmax, t.temperature == null ? '' : String(t.temperature), v => { const x = Number(v); if (v !== '' && Number.isFinite(x) && x >= 0 && x <= tmax) { t.temperature = x; paintBars(); mark(); } });
+      tf.field.style.width = '48px';
+      const right = K.sec('VARIANCE',
+        K.col(K.tight(K.L('VARIATION · 0–' + tmax, 'hint'), K.sp(), tf), vbar),
+        K.col(K.tight(K.L('MISTAKES · %', 'hint'), K.sp(), K.step(pct(t.mistake_rate), 'Mistakes, percent', v => { t.mistake_rate = v / 100; paintBars(); mark(); }, 0, Math.round(mmax * 100))), mbar),
         K.L('WAIT FROM · MS', 'hint'), K.step(t.hesitate_min_ms || 0, 'Shortest wait, milliseconds', v => { t.hesitate_min_ms = v; mark(); }, 0),
         K.L('WAIT TO · MS', 'hint'), K.step(t.hesitate_max_ms || 0, 'Longest wait, milliseconds', v => { t.hesitate_max_ms = v; mark(); }, 0),
         p.temperament_label ? K.tight(K.L(cut(K.up(p.temperament_label), 24), 'hint')) : null);
@@ -858,6 +884,8 @@
       const live = d.raids.filter(r => !DONE.includes(r.status)), onUs = live.filter(r => r.our_side === 'defender' || r.our_side === 'both'), byUs = live.filter(r => r.our_side === 'attacker' || r.our_side === 'both');
       const exp = war && Array.isArray(war.expeditions) ? war.expeditions : [];
       const day = d.raids.filter(r => DONE.includes(r.status) && Date.now() - r.updated_ms < 864e5);
+      /* The answer names the sides of its newest raids only. One it left unnamed counts here when it ended inside the day, since the tally cannot place it. */
+      const unread = d.unidentified ? day.filter(r => !r.attacker && !r.defender).length : 0;
       const ours = s => r => r.our_side === s || r.our_side === 'both';
       const tally = { won: day.filter(ours('attacker')).filter(r => r.status === 'raidSuccessful'), lost: day.filter(ours('attacker')).filter(r => r.status === 'attackerDefeated'), taken: day.filter(ours('defender')).filter(r => r.status === 'raidSuccessful') };
       let sel = want ? (want.planet ? live.find(r => r.planet_id === want.planet) || { planet_id: want.planet, loose: true } : live.find(r => r.fleet_id === want.fleet) || { fleet_id: want.fleet, loose: true }) : onUs[0] || byUs[0] || null;
@@ -896,8 +924,9 @@
               x && x.returning ? K.B('RETURNING', 'warning') : stateOf(r)];
           }) : K.empty('NO RAID OUT')),
           K.sec('24 HOURS', K.grid(4, K.col(K.L('WON', 'hint'), K.L(String(tally.won.length), 'primary')), K.col(K.L('LOST', 'hint'), K.L(String(tally.lost.length), tally.lost.length ? 'destructive' : '')),
-            K.col(K.L('ORE TAKEN', 'hint'), K.L(K.num(tally.won.reduce((n, r) => n + (r.seized_ore || 0), 0)))), K.col(K.L('ORE LOST', 'hint'), K.L(K.num(tally.taken.reduce((n, r) => n + (r.seized_ore || 0), 0)))))));
-        put(box, K.grid('minmax(0, 1fr) 216px', left, side), d.unidentified ? K.tight(K.L(d.unidentified + ' OLDER RAIDS NOT NAMED', 'hint')) : null);
+            K.col(K.L('ORE TAKEN', 'hint'), K.L(K.num(tally.won.reduce((n, r) => n + (r.seized_ore || 0), 0)))), K.col(K.L('ORE LOST', 'hint'), K.L(K.num(tally.taken.reduce((n, r) => n + (r.seized_ore || 0), 0))))),
+            unread ? K.tight(K.L(unread + ' NOT READ', 'warning'), K.sp(), K.link('HISTORY', '#lab/history')) : null));
+        put(box, K.grid('minmax(0, 1fr) 216px', left, side));
         paintSide();
       }
       paint();
