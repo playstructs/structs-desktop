@@ -118,6 +118,17 @@
     })||null;
   }
   window.ConsoleOpenRaidRally=openRaidRally;
+  /* What this player may do with a battle message. openSimulation checks it again before it opens anything. */
+  window.ConsoleSimulationRoles = function (view) {
+    const f = view && view.frame;
+    if (!f) return [];
+    if (f.kind !== 'invite') return ['challenge', 'result'].includes(f.kind) ? ['practice'] : [];
+    const state = view.live && view.live.state;
+    if (['ended', 'cancelled'].includes(state)) return [];
+    if (['live', 'lobby'].includes(state)) return ['watch'];
+    if (state || (view.author && view.author.self) || !view.me || !Number.isFinite(view.ts) || Date.now() - view.ts > 900000) return [];
+    return !f.to || !f.to.length || f.to.includes(view.me) ? ['guest'] : [];
+  };
   window.ConsoleServices = {
     commandShips:(owners,condition,page)=>read('mcp_armada_structs',{filter:{hull_group:{owners,condition,view:'command_ships'}},page,page_size:25}),
     hullReadiness:(owners,condition,page,columns={},sort='hp_share')=>read('mcp_armada_structs',{
@@ -245,6 +256,10 @@
     },
     automationPolicies:async()=>{const data=await read('mcp_config_bundle');if(!data?.policies||typeof data.policies!=='object'||Array.isArray(data.policies))throw Error('Policies unavailable.');return data.policies;},
     protection:()=>read('mcp_protect'),
+    /* The menu-bar menu: what it can draw, what the player chose (mcp/tray.rs). */
+    trayCatalogue:async()=>{const data=await read('mcp_tray_catalogue');if(!Array.isArray(data?.catalogue))throw Error('Menu bar readings unavailable.');return data.catalogue;},
+    traySettings:async()=>{const tray=(await read('mcp_tray_catalogue'))?.settings;if(!tray||typeof tray.title!=='string'||!Array.isArray(tray.items)||typeof tray.rooms!=='boolean'||typeof tray.maps!=='boolean')throw Error('Menu bar settings unavailable.');return tray;},
+    async saveTraySettings(settings){const result=await read('mcp_config_set',{domain:'tray',payload:settings});if(result?.ok!==true||!result.tray)throw Error('Menu bar change was not confirmed. Refresh before retrying.');return result.tray;},
     async savePolicy(name,before,enabled,current){
       if(typeof enabled!=='boolean')throw Error('Policy state must be on or off.');
       const fresh=await this.automationPolicies();if(!current())throw Error('Automation settings closed.');
@@ -309,7 +324,7 @@
       if(result?.player_id!==player)throw Error('The requested Comms window could not be confirmed.');
     },
     openChatWindow:()=>read('open_chat_window'),
-    openSimulator:()=>read('simulator_console_open'),
+    openSimulator:()=>read('simulator_open'),
     async analyzeRaid(planet){
       if(!/^2-\d{1,9}$/.test(planet))throw Error('Invalid planet.');
       const key='structs.sim.raid',request=JSON.stringify({planet,at_ms:Date.now()});localStorage.setItem(key,request);
@@ -400,6 +415,7 @@
         const result=await read('mcp_raid_view_watch',{...target,label});if(result?.ok!==true)throw Error('Watch acknowledgement unavailable.');
         if(web)timer=setInterval(renew,20000);
       }catch(error){stopped=true;unlisten();await read('mcp_raid_view_unwatch',{...target,label}).catch(()=>{});throw error;}
+      stop.label=label;
       return stop;
     },
     watchFleet(fleetId,handler){return this.watchRaid(null,handler,fleetId);},
@@ -440,6 +456,8 @@
     },
     fleetState:fleetId=>read('mcp_raid_state',{fleetId}).then(observedRaid),
     raids:()=>read('mcp_raids'),
+    /* The roster as it is held now: no sweep is started. */
+    rosterNow:()=>read('mcp_roster'),
     openMap:(id,structId,warningRoute)=>{
       const target=id.startsWith('2-')?{planetId:id}:{fleetId:id};
       if(structId!=null)target.structId=structId;
@@ -1301,10 +1319,74 @@
     orders: () => read('mcp_orders_status'),
     orderHistory: order => read('mcp_orders_history',{order,limit:100}),
     agentTasks: () => read('mcp_agent_tasks'),
+    /* An agent's or a policy's question, answered or dismissed. */
+    answerAgent: (id, value, cancelled) => read('mcp_ui_response', { response: { directive_id: id, value: value == null ? null : value, cancelled: !!cancelled } }),
     sequenceReport: taskId => read('mcp_sequence_report',{taskId}),
     agentActivity: () => read('mcp_feed_lines',{actor:'AGENT',limit:100}),
     orderActivity: name => read('mcp_feed_lines',{actor:'ORDER '+name,limit:100}),
     activity: id => read('mcp_feed_lines', {subject:{kind:'player',id},limit:100}),
-    preview: (ids, behaviour) => read('mcp_behaviour_preview', {ids,behaviour})
+    preview: (ids, behaviour) => read('mcp_behaviour_preview', {ids,behaviour}),
+
+    /* ── Calls the rebuilt rooms make ─────────────────────────────────── */
+    /* Work */
+    hashEngine: () => read('list_hash_tasks'),
+    /* Armada */
+    holdAll: () => read('mcp_orders_hold', { scope: 'all' }),
+    standDown: () => read('mcp_orders_hold', { scope: 'stand_down' }),
+    resumeAll: () => read('mcp_orders_resume', {}),
+    warTargets: (filter = 'all', page = 0, pageSize = 10, sort = 'ore') => read('mcp_war_targets', { filter, page, page_size: pageSize, sort }),
+    doctrine: (window = '14d') => read('mcp_doctrine', { window }),
+    doctrineVersions: () => read('mcp_doctrine_versions'),
+    doctrineRestore: v => read('mcp_doctrine_restore', { v }),
+    /* Dossier, needs you */
+    async addRival(id, name, guildId) {
+      if (!/^1-\d{1,9}$/.test(id)) throw Error('An exact player ID is required.');
+      const payload = { kind: 'grudge', id, action: 'add' };
+      if (name) payload.label = name;
+      if (guildId) payload.guild_id = guildId;
+      const result = await read('mcp_config_set', { domain: 'combat_lists', payload });
+      const rows = result && result.lists && result.lists.grudges;
+      if (!result || result.ok !== true || !Array.isArray(rows) || !rows.some(r => r && r.player_id === id)) throw Error('Change unconfirmed. Open the dossier again to check.');
+      return result;
+    },
+    recentActivity: (limit = 12) => read('mcp_feed_lines', { limit }),
+    /* Energy, guild */
+    sendLookup: query => read('mcp_send_lookup', { query }),
+    heldGuilds: () => read('mcp_held_guilds'),
+    foundPlan: () => read('terminal_found_plan_get'),
+    foundPlanPreview: choices => read('terminal_found_plan_preview', { choices }),
+    foundPlanStart: choices => read('terminal_found_plan_start', choices ? { choices } : {}),
+    foundPlanAbandon: () => read('terminal_found_plan_abandon'),
+    /* Messages */
+    unread: () => read('matrix_unread'),
+    commsIdentities: () => read('matrix_state'),
+    people: (guildId, query) => read('matrix_people', { guildId, query: query || null }),
+    group: (guildId, playerIds, name) => read('matrix_group', { guildId, playerIds, name: name || null }),
+    leaveRoom: (guildId, roomId, expectedActor) => read('matrix_leave', { guildId, roomId, expectedActor }),
+    statusSharing: (guildId, enabled) => read('matrix_status_sharing', { guildId, enabled }),
+    openAgreement: (providerId, capacity, duration) => read('matrix_agreement_open', { providerId, capacity, duration }),
+    /* Decks, system */
+    deleteDeck: name => read('terminal_workspace_delete', { name }),
+    mutateTransaction: (op, id) => read('mcp_tx_mutate', { op, id }),
+    agentAccess: () => read('get_mcp_config'),
+    saveAgentAccess: enabled => read('set_mcp_enabled', { enabled }),
+    updateInfo: () => read('check_for_update'),
+    updaterSupported: () => read('updater_supported'),
+    downloadUpdate: () => read('download_and_install_update'),
+    relaunch: () => read('relaunch_app'),
+    openUrl: url => read('open_url', { url }),
+    soundCueReset: id => read('sound_mount_delete', { id }),
+    exportLogBundle: () => read('export_log_bundle'),
+    /* Intel */
+    gameStats: () => read('mcp_game_stats_snapshot'),
+    contest: () => read('mcp_contest'),
+    influence: (path, query) => read('terminal_influence', { path, query: query || null }),
+    influenceMe: contest => read('terminal_influence_me', { contest }),
+    influenceHunt: (contest, rival) => read('terminal_influence_hunt', { contest, rival }),
+    grassRecent: (limit = 300) => read('mcp_grass_recent', { limit }),
+    feed: args => read('mcp_feed_lines', args || {}),
+    timeline: args => read('viz_timeline', args || {}),
+    harm: (window = '30d') => read('mcp_harm', { window }),
+    notifyRouteSet: (row, dest, on) => read('mcp_notify_route_set', { row, dest, on })
   };
 })();

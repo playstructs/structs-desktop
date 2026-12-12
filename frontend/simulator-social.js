@@ -3,36 +3,32 @@
  * A battle can come from somewhere: a challenge card's Play in Comms (a room
  * and a thread, with a ladder), a player's "Challenge to a battle" (a person
  * to send it to), or a live invite. Rust hands that over as a CONTEXT
- * (simulator.rs, `sim_take_context`); this file holds it and draws what it
- * adds, in COMMAND DECK parts (simdeck.js):
+ * (simulator.rs, `sim_take_context`); this file holds it, runs the live
+ * match's protocol, and answers what the window draws for it — nodes built
+ * with the desktop kit (console/kit.js) that simulator.js lays into its
+ * panels:
  *
- *   setup    the Challenge panel in the Mission panel's place — the battle's
- *            settings as pills, who played and how, the last of the thread;
- *            both fleets fixed, because results only compare on the same
- *            battle. Live: the lobby — the two seats and the match's talk.
- *            The top bar's mode badge, the addressed strip and Send to.
- *   battle   the talk is the Map Viewer's own rail beside the board (`talk`)
+ *   setup    the Challenge panel in the Round's place — the battle's
+ *            settings, who played and how, the last of the thread; both
+ *            fleets fixed, because results only compare on the same battle.
+ *            Live: the lobby — the two seats — and the match's talk.
+ *   battle   the talk beside the map (and, popped out, the Map Viewer's own
+ *            rail: `talk`); a live battle's facts; a draw offered and answered
  *   debrief  your run posts ITSELF into the thread when it is your best (the
- *            rule the player chose), said in the alert band; any other run
- *            stays here. Live: the head-to-head band.
+ *            rule the player chose), said in the Result; any other run stays
+ *            here. Live: the head-to-head.
  *
  * and, for any battle, "Post to…": a room or a DM from Comms; and "Play
  * live": the same rooms, to play a person instead of the computer. Nothing
  * here writes text into a room: Rust builds every message from the battle and
  * result codes (matrix_sim_post, matrix_sim_live_open); the only words that
- * leave are the ones a player types to the match (the lobby's composer, the
- * rail).
- *
- *   window.SimSocial(api) → { take, adopt, isChallenge, locked, matches, addressed,
- *                             renderSetup, renderBattle, debrief, openPost, closePost,
- *                             openPlay, closePlay, leave }
+ * leave are the ones a player types to the match.
  */
 (function () {
   'use strict';
   window.SimSocial = function (api) {
-    var $ = api.$, cap = api.cap;
-    var Code = window.StructsSimCode, D = window.SimDeck;
-    var de = D.el;   // (tag, cls, text)
+    var cap = api.cap;
+    var Code = window.StructsSimCode;
 
     function tauri() { return window.__TAURI__ && window.__TAURI__.core ? window.__TAURI__ : null; }
     function invoke(cmd, args) {
@@ -325,11 +321,13 @@
         if (!live.guest || from !== live.guest.user) return;   // a watcher has no say
         live.lastGuest = now;
         if (f.kind === 'ready') { live.ready.guest = f.ready !== false; maybeBegin(); api.renderAll(); }
+        else if (f.kind === 'draw') onDraw(f);
         else if (f.kind === 'move' && live.link) live.link.move(f);
         else if (f.kind === 'leave') guestLeft(f);
         return;
       }
       if (from !== ctx.host) return;   // only the host runs the battle
+      if (f.kind === 'draw') { if (ctx.role === 'guest') onDraw(f); return; }
       if (f.kind === 'ready') { live.ready.host = f.ready !== false; api.renderAll(); }
       else if (f.kind === 'start' && ctx.role === 'guest' && live.phase === 'lobby') { live.phase = 'battle'; api.startLive(liveCfg(), liveOpts('guest')); }
       else if (f.kind === 'tick') {
@@ -422,112 +420,6 @@
       return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
     }
 
-    /* The panel's header: the round's glyph, what it is, and its right slot. */
-    function headNode(title, right) {
-      var h = de('header', 'd-panel-h');
-      h.appendChild(D.glyph('raid', 16));
-      h.appendChild(de('span', null, title));
-      var r = de('span', 'd-panel-r');
-      (right || []).forEach(function (n) { if (n) r.appendChild(n); });
-      h.appendChild(r);
-      return h;
-    }
-    /* The battle's name, and who set it and where. */
-    function identNode(compact) {
-      var box = de('div', 's-ident');
-      var name = battleName();
-      var t = de('h2', 'd-name', name);
-      t.title = name;
-      box.appendChild(t);
-      var a = !isLive() && view && view.author;
-      if (a) {
-        var by = de('div', 's-by');
-        by.appendChild(D.pf(a.pfp_attrs || null, { size: compact ? 24 : 32, tone: compact ? 'bare' : null }));
-        by.appendChild(de('span', 'd-lbl d-violet s-by-n', String(a.name || '')));
-        if (view.room_name) by.appendChild(de('span', 'd-txt d-hint s-by-w', String(view.room_name)));
-        box.appendChild(by);
-      }
-      return box;
-    }
-    /* The battle's settings as pills, straight from its code. A guest flies
-     * the other fleet, so its charge reads its own side first. */
-    var LEVEL = { easy: 1, difficult: 2, hard: 3 };
-    function chargeText(c, flip) {
-      return 'Charge ' + (flip ? c.charge.computer + ' · ' + c.charge.player : c.charge.player + ' · ' + c.charge.computer);
-    }
-    function pillsNode(c, phase, compact) {
-      var box = de('div', 's-pills');
-      if (phase) box.appendChild(phase);
-      if (!c) return box;
-      if (!isLive()) box.appendChild(D.pill({ chevs: LEVEL[c.difficulty] || 1, text: cap(c.difficulty), title: 'Opponent' }));
-      var ms = isLive() ? (ctx.block_ms || 4000) : c.blockMs;
-      box.appendChild(D.pill({ text: (ms / 1000) + ' s', title: 'Block time' }));
-      if (c.charge && !compact) box.appendChild(D.pill({ text: chargeText(c, isLive() && ctx.role === 'guest'), title: 'Opening charge' }));
-      return box;
-    }
-    function lockNode(text) {
-      var l = de('div', 's-lock');
-      l.appendChild(D.glyph('blocked', 16));
-      l.appendChild(de('span', 'd-lbl-sm', text));
-      return l;
-    }
-    function emptyNode(text) { return de('p', 'd-txt d-hint s-empty', text); }
-
-    /* Who played it, best first: the Comms card's own ladder (simcard.js),
-     * worn as a deck ladder — its rows keep their .chl-* hooks and gain the
-     * deck's: the verdict becomes its glyph, the time takes its colour. */
-    function ladderNode(max, fresh) {
-      var S = window.StructsSimCard;
-      var list = S && view ? S.ladderList(view, { max: max, compact: true }) : null;
-      if (!list) return emptyNode(view ? 'Nobody has played it yet' : (viewError || 'Reading the ladder…'));
-      list.classList.add('d-ladder');
-      list.setAttribute('role', 'list');
-      Array.prototype.forEach.call(list.querySelectorAll('.chl-run'), function (row) {
-        var mine = row.classList.contains('chl-me');
-        row.classList.add('d-lrow');
-        row.setAttribute('role', 'listitem');
-        if (mine) row.classList.add('is-me');
-        if (mine && fresh) row.classList.add('is-fresh');
-        var n = row.querySelector('.chl-rank');
-        if (n) n.classList.add('d-lrow-n');
-        var nm = row.querySelector('.pc-name, .pc-nm');
-        if (nm) nm.classList.add('d-lrow-name');
-        // Your own run reads You; the name stays in its title.
-        if (nm && mine) { nm.title = nm.textContent; nm.textContent = 'You'; }
-        var v = row.querySelector('.chl-verdict'), t = row.querySelector('.chl-time');
-        var tone = !v ? 'hint' : v.classList.contains('sc-ok') ? 'teal' : v.classList.contains('sc-tone-warning') ? 'amber' : 'coral';
-        if (t) t.classList.add('d-lrow-t', 'd-' + tone);
-        if (v) {
-          var word = v.textContent;
-          v.replaceChildren(D.glyph(tone === 'teal' ? 'success' : 'close', 16, 'd-' + tone));
-          v.setAttribute('role', 'img');
-          v.setAttribute('aria-label', word);
-          v.title = word;
-        }
-      });
-      var more = list.querySelector('.chl-more');
-      if (more) more.classList.add('d-txt', 'd-hint');
-      return list;
-    }
-    /* The talk, read-only: the thread's last replies as deck messages. The
-     * conversation itself is the Map Viewer's Comms rail and Comms. */
-    function msgNode(m) {
-      var self = !!m.self || (!!m.sender && m.sender === myId());
-      var foe = !self && isLive() && players().indexOf(m.sender) !== -1;
-      return D.msg({ name: self && isLive() ? 'You' : String(m.name || m.sender || ''), time: clock(m.ts), body: String(m.body || ''), self: self, foe: foe });
-    }
-    function threadNode(list, empty) {
-      var box = de('div', 'd-thread sim-thread');
-      list.forEach(function (r) { box.appendChild(msgNode(r)); });
-      if (!list.length) box.appendChild(emptyNode(empty));
-      return box;
-    }
-    function section(label, value, node) {
-      var s = D.sec(label, value);
-      s.root.appendChild(node);
-      return s.root;
-    }
-
     /* The conversation the Map Viewer's own Comms rail shows beside the
      * battle (raidview-comms.js, sim mode; simulator.js answers its calls):
      * a live battle's room — the DM it was played in, or its match room — or
@@ -575,219 +467,198 @@
       return null;
     }
 
-    /* A live battle: what it is, the two seats, and the match's own talk.
-     * Each seat says only what that player owes the lobby. */
-    var PHASE = { lobby: ['Lobby', 'amber', false], battle: ['Live', 'coral', true], over: ['Ended', null, false] };
-    function liveBody(body) {
-      var c = Code.decode(ctx.battle);
-      var ph = PHASE[live.phase] || PHASE.lobby;
-      var top = de('div', 'd-sec');
-      top.appendChild(pillsNode(c, D.pill({ text: ph[0], tone: ph[1], led: ph[2], cls: 's-phase' })));
-      if (live.phase === 'lobby') top.appendChild(lockNode('Fleets fixed'));
-      body.appendChild(top);
-      var fin = live.phase === 'over' ? (api.summary().finished || {}) : null;
-      // 'you' in a summary is this window's own side; a watcher sees the host's.
-      var hostWon = !!fin && (ctx.role === 'guest' ? fin.winner === 'cpu' : fin.winner === 'you');
-      var guestWon = !!fin && (ctx.role === 'guest' ? fin.winner === 'you' : fin.winner === 'cpu');
-      function seat(p, mine, ready, won, isHost) {
-        var pill = live.phase === 'lobby' ? D.pill({ text: ready ? 'Ready' : 'Not ready', tone: ready ? 'teal' : 'amber' })
-          : won ? D.pill({ text: 'Won', tone: 'teal', glyph: 'success' }) : de('span');
-        var row = D.lrow({ seat: true, pfAttrs: p.pfp || null, name: String(p.name || ''), me: mine, pill: pill });
-        row.classList.add('sim-seat');
-        if (isHost) row.classList.add('sim-run');
-        return row;
-      }
-      var mine = live.me || {};
-      var hostMine = ctx.role === 'host', guestMine = ctx.role === 'guest';
-      var rows = [seat(hostMine ? { name: 'You', pfp: mine.pfp_attrs } : { name: ctx.host_name, pfp: ctx.host_pfp }, hostMine, live.ready.host, hostWon, true)];
-      if (live.guest) {
-        rows.push(seat(guestMine ? { name: 'You', pfp: mine.pfp_attrs } : { name: live.guest.name, pfp: live.guest.pfp_attrs }, guestMine, live.ready.guest, guestWon, false));
-      }
-      var seats = de('div', 's-seats');
-      seats.appendChild(D.ladder(rows));
-      if (!live.guest) seats.appendChild(emptyNode(ctx.expect ? 'Waiting for ' + ctx.expect.name : 'Waiting for someone to accept'));
-      body.appendChild(section('Players', (live.guest ? 2 : 1) + ' of 2', seats));
-      var said = live.chat.filter(audible).slice(-6);
-      body.appendChild(section(ctx.role === 'watch' ? 'Watchers and players' : 'Match chat', said.length ? String(said.length) : null,
-        threadNode(said, 'Nothing has been said yet')));
+    // ── drawing (console/kit.js) ─────────────────────────────────────────
+    // Nothing here holds a place in the page: each builder answers the nodes
+    // for what the round is NOW, and simulator.js lays them into its panels.
+    var K = window.Kit, up = K.up;
+    function renderPanels() { api.renderAll(); }
+    function renderPost() { api.renderAll(); }
+    var LEVEL_WORD = { easy: 'EASY', difficult: 'DIFFICULT', hard: 'HARD' };
+    function named(text, tone) { var n = K.L(up(text), tone); n.classList.add('el'); n.title = String(text); return n; }
+
+    /* Who played it, best first. Your own run reads You. */
+    function ladderRows(max, fresh) {
+      var lad = (view && view.ladder) || [], m = me();
+      var rows = lad.slice(0, max).map(function (e) {
+        var o = e.outcome || {}, mine = e.sender === m;
+        var tone = o.winner === 'player' ? 'primary' : o.winner === 'draw' ? 'warning' : 'destructive';
+        var r = K.tight(K.L(String(e.rank), 'hint'), named(mine ? 'You' : e.name || e.sender || '', mine ? 'primary' : ''), K.sp(), K.L(up(o.verdict || ''), tone), K.L(o.time || '—', tone));
+        r.classList.add('sim-run');
+        if (mine) { r.classList.add('sx-on'); r.title = String(e.name || ''); }
+        if (mine && fresh) r.dataset.fresh = '1';
+        return r;
+      });
+      if (lad.length > max) rows.push(K.L('+' + (lad.length - max) + ' MORE', 'hint'));
+      return rows;
+    }
+    function ladderBox(max, fresh) {
+      var lad = (view && view.ladder) || [];
+      var s = K.sec('LADDER · ' + up(runs(lad.length)),
+        !view ? (viewError ? K.failed(viewError, function () { refresh(true); }, true) : K.loading('READING THE LADDER'))
+          : lad.length ? ladderRows(max, fresh) : K.empty('NOBODY HAS PLAYED IT YET'));
+      s.classList.add('sim-ladder');
+      return s;
+    }
+    function msgNode(m) {
+      var self = !!m.self || (!!m.sender && m.sender === myId());
+      var foe = !self && isLive() && players().indexOf(m.sender) !== -1;
+      var row = K.el('div', 'ln sim-msg');
+      var who = self && isLive() ? 'You' : String(m.name || m.sender_name || m.sender || '');
+      row.append(api.portrait(m.pfp_attrs || null, 20), K.col(K.tight(named(who, self ? 'primary' : foe ? 'destructive' : ''), K.L(clock(m.ts) || '', 'hint')), K.T(String(m.body || ''))));
+      return row;
+    }
+    function threadNodes(list, empty) {
+      return list.length ? list.map(msgNode) : [K.empty(empty)];
     }
 
-    /* Saying something to the match, from the lobby: the deck's composer,
-     * built once so a re-render never takes the half-typed line or focus. */
-    var chat = null;
-    function composerNode() {
-      if (!chat) {
-        var input = de('input');
-        input.type = 'text'; input.id = 'match-say';
-        input.placeholder = 'Say something'; input.maxLength = 500;
-        input.autocomplete = 'off'; input.spellcheck = false;
-        input.setAttribute('aria-label', 'Message the match');
-        var send = D.btn({ tone: 'teal', square: true, glyph: 'send-alpha', ariaLabel: 'Send', title: 'Send' });
-        chat = D.composer({ input: input, send: send });
-        chat.root.classList.add('s-say');
-        input.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); say(); } });
-        send.addEventListener('click', say);
+    /* The top of the window says what the round is. */
+    function mode() {
+      if (isLive() && ctx.role === 'watch') return { text: 'Watching', tone: 'live' };
+      if (isLive()) return { text: 'Live · ' + (opponentName() || 'Guest'), tone: 'live' };
+      if (isChallenge() && !left) return { text: 'Challenge', tone: 'challenge' };
+      return { text: 'Simulator', tone: 'solo' };
+    }
+
+    /* Setup's left panel while the fleets are fixed: a challenge (the battle,
+     * who set it and where, its settings, the ladder, the last of the thread)
+     * or a live battle's lobby (the match, the two seats). */
+    var PHASE = { lobby: ['LOBBY', 'warning'], battle: ['LIVE', 'destructive'], over: ['ENDED', 'default'] };
+    function setupPanel() {
+      if (!(isLive() || (isChallenge() && !left))) return null;
+      var c = ctx && Code.decode(ctx.battle), out = [];
+      var flip = isLive() && ctx.role === 'guest';
+      var a = !isLive() && view && view.author;
+      var head = K.tight(K.ibox('raid', isLive() ? 'accent-destructive' : 'text-warning'),
+        K.col(named(battleName()), named(isLive() ? (ctx.role === 'watch' ? 'Watching' : 'Live battle')
+          : a ? 'By ' + String(a.name || '') + (view.room_name ? ' · ' + view.room_name : '') : 'Challenge', 'hint')));
+      head.id = 'challenge-head';
+      head.lastChild.style.flex = '1';
+      out.push(head);
+      var facts = [];
+      if (c) {
+        if (!isLive()) facts.push(K.kv('OPPONENT', LEVEL_WORD[c.difficulty] || up(c.difficulty)));
+        facts.push(K.kv('BLOCK TIME', ((isLive() ? (ctx.block_ms || 4000) : c.blockMs) / 1000) + ' S'));
+        if (c.charge) facts.push(K.kv('CHARGE', flip ? c.charge.computer + ' · ' + c.charge.player : c.charge.player + ' · ' + c.charge.computer));
       }
-      var attrs = (live && live.me && live.me.pfp_attrs) || null;
-      if (chat.pfFor !== attrs) {
-        chat.root.replaceChild(D.pf(attrs, { size: 48, tone: 'you' }), chat.root.firstChild);
-        chat.pfFor = attrs;
+      var ph = isLive() ? PHASE[live.phase] || PHASE.lobby : null;
+      facts.push(K.tight(ph ? K.B(ph[0], ph[1]) : null, K.sp(), !isLive() || live.phase === 'lobby' ? K.B('FLEETS FIXED', 'warning') : null));
+      var box = K.sec(isLive() ? 'MATCH' : 'BATTLE', facts);
+      box.id = 'challenge';
+      out.push(box);
+      if (isLive()) {
+        var fin = live.phase === 'over' ? (api.summary().finished || {}) : null;
+        // 'you' in a summary is this window's own side; a watcher sees the host's.
+        var hostWon = !!fin && (ctx.role === 'guest' ? fin.winner === 'cpu' : fin.winner === 'you');
+        var guestWon = !!fin && (ctx.role === 'guest' ? fin.winner === 'you' : fin.winner === 'cpu');
+        var seat = function (p, mine, ready, won) {
+          var r = K.tight(api.portrait(p.pfp || null, 20), named(p.name || '', mine ? 'primary' : ''), K.sp(),
+            live.phase === 'lobby' ? K.B(ready ? 'READY' : 'NOT READY', ready ? 'solid' : 'warning') : won ? K.B('WON', 'solid') : null);
+          r.classList.add('sim-seat');
+          return r;
+        };
+        var mine = live.me || {}, hostMine = ctx.role === 'host', guestMine = ctx.role === 'guest';
+        var rows = [seat(hostMine ? { name: 'You', pfp: mine.pfp_attrs } : { name: ctx.host_name, pfp: ctx.host_pfp }, hostMine, live.ready.host, hostWon)];
+        if (live.guest) rows.push(seat(guestMine ? { name: 'You', pfp: mine.pfp_attrs } : { name: live.guest.name, pfp: live.guest.pfp_attrs }, guestMine, live.ready.guest, guestWon));
+        else rows.push(K.empty(up(ctx.expect ? 'Waiting for ' + ctx.expect.name : 'Waiting for someone to accept')));
+        var seats = K.sec('PLAYERS · ' + (live.guest ? 2 : 1) + ' OF 2', rows);
+        seats.id = 'seats';
+        out.push(seats);
+        out.push(K.sp(), K.tight(linkAs('leave', 'LEAVE', leave, 'destructive')));
+      } else {
+        if (viewError && view) out.push(K.L(up(viewError), 'destructive'));
+        out.push(ladderBox(3, false));
+        var replies = ((view && view.replies) || []).slice(-2);
+        var th = K.sec('THREAD · ' + ((view && view.reply_count) || 0), threadNodes(replies, 'NOBODY HAS REPLIED YET'));
+        th.classList.add('sim-thread');
+        out.push(th);
+        out.push(K.sp(), K.tight(linkAs('unlock', 'EDIT FLEETS', unlock), K.sp(), linkAs('leave', 'LEAVE', leave, 'destructive')));
+      }
+      return out;
+    }
+    function linkAs(id, text, act, tone) { var a = K.link(text, act, tone); a.id = id; return a; }
+
+    /* The launch key in a live lobby: Ready, and back. */
+    function startState() {
+      if (!isLive()) return null;
+      var mine = ctx.role === 'host' ? live.ready.host : live.ready.guest;
+      return { label: live.phase !== 'lobby' ? 'STARTED' : mine ? 'READY · WAITING' : 'READY', disabled: live.phase !== 'lobby' || ctx.role === 'watch' };
+    }
+
+    /* The conversation beside the map: a live battle's match room, or the
+     * challenge's thread. The composer is built once, so a re-render never
+     * takes the half-typed line or its caret. */
+    var chat = null;
+    function composer() {
+      if (!chat) {
+        var field = K.entry('Message', 'SAY SOMETHING', '');
+        field.field.id = 'match-say'; field.field.maxLength = 500; field.field.autocomplete = 'off'; field.field.spellcheck = false;
+        var send = K.btn('SEND', 'primary', say);
+        send.id = 'match-send';
+        var rowNode = K.tight(field, send);
+        rowNode.id = 'match-composer';
+        chat = { root: rowNode, input: field.field, send: send, busy: false };
+        field.field.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); say(); } });
       }
       return chat.root;
     }
     function say() {
       var t = talk(), body = chat.input.value.trim();
       if (!t || !body || chat.busy) return;
-      chat.busy = true; chat.send.disabled = true;
-      t.send(body, null)
-        .then(function () { chat.input.value = ''; loadMatchChat(); })
+      chat.busy = true; K.disable(chat.send, true);
+      Promise.resolve().then(function () { return t.send(body, null); })
+        .then(function () { chat.input.value = ''; if (isLive()) loadMatchChat(); else refresh(true); })
         .catch(function (e) { api.message('Not sent — ' + errText(e)); })
-        .then(function () { chat.busy = false; chat.send.disabled = false; });
+        .then(function () { chat.busy = false; K.disable(chat.send, false); });
     }
-
-    /* The Challenge / Live panel: in Setup, in the Mission panel's place (its
-     * footer — Edit fleets, or the composer — is the page's own markup); in
-     * the Debrief, a challenge's compact ladder beside the tally (a live
-     * battle's debrief is the head-to-head band, as drawn). */
-    function panel(box, key) {
-      if (!box) return;
-      var isDb = key === 'debrief';
-      var show = isDb ? isChallenge() : isLive() || (isChallenge() && !left);
-      box.classList.toggle('hidden', !show);
-      if (!show) return;
-      if (isDb) box.className = 'd-panel x-chal is-warn';
-      else { box.classList.toggle('is-warn', !isLive()); box.classList.toggle('is-enemy', isLive()); }
-      var main = isDb ? box : (box.querySelector('#challenge-main') || box);
-      main.replaceChildren();
-      var c = ctx && Code.decode(ctx.battle);
-      var lad = (view && view.ladder) || [];
-      var title = isLive() ? (ctx.role === 'watch' ? 'Watching' : 'Live battle') : 'Challenge';
-      var right = isDb ? de('span', null, runs(lad.length))
-        : D.iconBtn({ glyph: 'close', label: isLive() ? 'Leave the battle' : 'Leave the challenge', onClick: leave });
-      main.appendChild(headNode(title, [right]));
-      var body = de('div', 'd-panel-b' + (isDb ? ' is-tight' : ''));
-      main.appendChild(body);
-      body.appendChild(identNode(isDb));
+    function talkNodes() {
       if (isLive()) {
-        liveBody(body);
-      } else if (isDb) {
-        // Compact: the name, the ladder flush, and the settings as one hint
-        // line in the footer.
-        var flush = de('div', 'd-panel-b is-flush');
-        flush.appendChild(ladderNode(50, !!post && post.state === 'posted'));
-        main.appendChild(flush);
-        if (!left) {
-          var foot = de('footer', 'd-panel-f x-chal-f');
-          foot.appendChild(D.glyph('blocked', 16, 'd-hint'));
-          foot.appendChild(de('span', 'd-txt d-hint', ['Fleets fixed'].concat(c ? [cap(c.difficulty), (c.blockMs / 1000) + ' s'] : []).join(' · ')));
-          main.appendChild(foot);
-        }
-      } else {
-        var set = de('div', 'd-sec');
-        set.appendChild(pillsNode(c, null));
-        set.appendChild(lockNode('Fleets fixed'));
-        body.appendChild(set);
-        if (viewError && view) body.appendChild(emptyNode(viewError));
-        body.appendChild(section('Ladder', runs(lad.length), ladderNode(3, false)));
-        body.appendChild(section('Thread', String((view && view.reply_count) || 0),
-          threadNode(((view && view.replies) || []).slice(-2), 'Nobody has replied yet')));
+        var said = live.chat.filter(audible).slice(-40);
+        var who = ctx.role === 'watch' ? 'MATCH' : up(opponentName() || 'MATCH');
+        return { label: who, key: said.length + ':' + (said.length ? said[said.length - 1].event_id : ''), thread: threadNodes(said, 'NOTHING HAS BEEN SAID YET'), composer: ctx.role === 'watch' ? null : composer() };
       }
-      if (!isDb) {
-        var f = box.querySelector('.d-panel-f');
-        var talking = isLive() && ctx.role !== 'watch';
-        if (f && talking) { var cn = composerNode(); if (cn.parentNode !== f) f.appendChild(cn); }
-        else if (chat && chat.root.parentNode) chat.root.parentNode.removeChild(chat.root);
-        if (f) f.classList.toggle('hidden', isLive() && !talking);
+      if (isChallenge() && !left && (!api.initial() || matches(api.initial()) || api.screen() === 'setup')) {
+        var replies = (view && view.replies) || [];
+        return { label: 'THREAD', key: replies.length + ':' + ((view && view.reply_count) || 0), thread: threadNodes(replies, 'NOBODY HAS REPLIED YET'), composer: composer() };
       }
+      return null;
+    }
+    /* A live battle's facts, for the panel beside it. */
+    function facts() {
+      if (!isLive()) return [];
+      var c = connection(), sc = series[opponentKey()] || { you: 0, them: 0 };
+      var who = ctx.role === 'watch' ? ctx.host_name + ' · ' + ((live.guest && live.guest.name) || 'Guest') : opponentName() || 'Guest';
+      return [
+        ['AGAINST', up(who)],
+        ['LINE', c ? up(c.text === 'Direct' ? 'Direct' : c.text === 'Connected' ? 'Relayed' : c.text) : '—', c ? (c.state === 'bad' ? 'destructive' : c.state === 'warn' ? 'warning' : 'primary') : null],
+        ['RULES', up(battleName()) + ' · ' + ((ctx.block_ms || 4000) / 1000) + ' S'],
+        ['RECORD', sc.you + ' – ' + sc.them],
+      ];
     }
 
-    /* The window's name for what this round is, at the head of the top bar. */
-    function renderMode() {
-      var m = $('sim-mode');
-      if (!m) return;
-      var text;
-      if (isLive() && ctx.role === 'watch') {
-        D.mode(m, { text: text = 'Watching', tone: 'live', glyph: 'raid' });
-      } else if (isLive()) {
-        var who = opponentName();
-        var attrs = ctx.role === 'guest' ? ctx.host_pfp : (live.guest && live.guest.pfp_attrs);
-        D.mode(m, { text: text = 'Live · ' + (who || 'Guest'), tone: 'live', pfAttrs: attrs || null });
-      } else if (isChallenge() && !left) {
-        D.mode(m, { text: text = 'Challenge', tone: 'challenge', glyph: 'raid' });
-      } else {
-        D.mode(m, { text: text = 'Simulator', glyph: 'computer' });
-      }
-      m.title = text;
+    /* A draw, by agreement: either player offers, the other answers, and the
+     * host — the chain — calls it. An offer nobody answers is nothing. */
+    function offerDraw() {
+      if (!isLive() || !live || live.phase !== 'battle' || ctx.role === 'watch' || live.draw) return;
+      live.draw = 'sent';
+      sendFrame({ v: 1, kind: 'draw', offer: true });
+      api.renderAll();
     }
-
-    function renderPanels() {
-      renderMode();
-      panel($('challenge'), 'setup');
-      panel($('db-challenge'), 'debrief');
-      if ($('db-challenge') && (document.body.dataset.screen !== 'debrief' || !isChallenge())) $('db-challenge').classList.add('hidden');
-      document.body.classList.toggle('sim-live', isLive());
-      renderStart();
-      renderPost();
+    function answerDraw(yes) {
+      if (!isLive() || !live || live.draw !== 'theirs') return;
+      live.draw = null;
+      if (yes) {
+        live.drawAgreed = true;
+        if (ctx.role === 'host') api.agreeDraw(); else sendFrame({ v: 1, kind: 'draw', accept: true });
+      } else sendFrame({ v: 1, kind: 'draw', accept: false });
+      api.renderAll();
     }
-
-    // ── setup ────────────────────────────────────────────────────────────
-    function reveal(id, on) { var n = $(id); if (n) n.classList.toggle('hidden', !on); }
-    function portraitInto(id, attrs) {
-      var n = $(id);
-      if (!n) return;
-      n.replaceChildren();
-      if (window.StructsPfp) window.StructsPfp.fillPortrait(n, attrs || null);
+    function onDraw(f) {
+      if (live.phase !== 'battle') return;
+      if (f.offer === true) { if (live.draw === 'sent') { live.draw = null; live.drawAgreed = true; if (ctx.role === 'host') api.agreeDraw(); } else live.draw = 'theirs'; }
+      else if (f.accept === true && live.draw === 'sent') { live.draw = null; live.drawAgreed = true; if (ctx.role === 'host') api.agreeDraw(); }
+      else if (f.accept === false && live.draw === 'sent') { live.draw = null; api.message((opponentName() || 'They') + ' declined the draw'); }
+      api.renderAll();
     }
-    function renderSetup() {
-      var lockedNow = locked();
-      reveal('round', !lockedNow);
-      reveal('unlock', lockedNow && !isLive());
-      reveal('relock', isChallenge() && left);
-      // The board's whole-fleet tools stay in place, switched off.
-      ['mirror', 'swap'].forEach(function (id) { if ($(id)) $(id).disabled = lockedNow; });
-      // The other side of the board is a person in a live battle.
-      var cpuName = document.querySelector('#fleet-head .sim-cpu');
-      if (cpuName) cpuName.textContent = opponentName() || 'Computer';
-      var to = addressed();
-      reveal('addressed', !!to);
-      reveal('send-to', !!to);
-      // The second launch key: against a person. A live battle is already one.
-      // Addressed, it wears their face: it is the key that plays them.
-      reveal('play-live', !isLive());
-      reveal('play-live-pfp', !!to);
-      var play = $('play-live');
-      if (play) play.title = to ? 'Play ' + to.name + ' live' : 'Play live';
-      if ($('play-live-name')) $('play-live-name').textContent = to ? ' with ' + to.name : '';
-      if (to) portraitInto('play-live-pfp', to.pfp_attrs);
-      if (to) {
-        var name = String(to.name || '');
-        if ($('addressed-name')) $('addressed-name').textContent = name;
-        portraitInto('addressed-pfp', to.pfp_attrs);
-        var clear = $('addressed-clear');
-        if (clear) { clear.setAttribute('aria-label', 'Stop setting this up for ' + name); clear.title = 'Stop setting this up for ' + name; }
-        var send = $('send-to');
-        if (send) {
-          send.title = 'Send to ' + name;
-          if ($('send-to-name')) $('send-to-name').textContent = name;
-          else if (send.querySelector('span')) send.querySelector('span').textContent = 'Send to ' + name;
-        }
-      }
-      renderPanels();
-    }
-
-    /* The launch key: Start battle, or in a live lobby, Ready. */
-    function renderStart() {
-      var b = $('start');
-      if (!b) return;
-      var label = b.querySelector('span') || b.insertBefore(document.createElement('span'), b.firstChild);
-      if (!isLive()) { label.textContent = 'Start battle'; return; }
-      var mine = ctx.role === 'host' ? live.ready.host : live.ready.guest;
-      label.textContent = live.phase !== 'lobby' ? 'Started' : mine ? 'Ready · waiting' : 'Ready';
-      b.disabled = live.phase !== 'lobby' || ctx.role === 'watch';
-    }
-
-    // The battle screen talks through the Map Viewer's own rail (`talk`).
-    function renderBattle() {}
 
     // ── debrief ──────────────────────────────────────────────────────────
     /* Head-to-head, this window's session: rematches in the same window add
@@ -808,6 +679,9 @@
       post = null;
       if (isLive()) {
         live.phase = 'over';
+        // A draw the two agreed, or one still on offer when the battle ended.
+        if (live.draw === 'sent' && (api.summary().finished || {}).winner === 'draw') live.drawAgreed = true;
+        live.draw = null;
         var f = api.summary().finished || {};
         if (ctx.role === 'host') {
           var winner = f.winner === 'you' ? 'host' : f.winner === 'cpu' ? 'guest' : 'draw';
@@ -845,43 +719,32 @@
       renderPanels();
     }
 
-    /* What became of the run: the deck's alert band — teal when it went
-     * well, coral when it failed, neutral for anything in between — its
-     * action at the end. A live battle between two is the head-to-head. */
-    var TONE = { good: 'teal', bad: 'coral', quiet: 'neutral' };
+    /* What became of the run, in the debrief: said once, its action beside
+     * it. A live battle between two is the head-to-head. */
     function band(tone, head, detail, sub, actions) {
-      var box = $('db-post');
-      box.className = '';
-      var t = TONE[tone] || 'neutral';
-      D.alert({ into: box, tone: t, cls: 'is-' + t, head: head, detail: detail || '', sub: sub || null, actions: actions || [] });
+      var a = K.alert(up(head), tone === 'bad' ? 'destructive' : 'default', tone === 'good' ? 'success' : tone === 'bad' ? 'alert' : 'info');
+      a.dataset.tone = tone;
+      return [a, detail ? named(detail, 'hint') : null, sub ? named(sub, 'hint') : null, actions && actions.length ? K.tight(K.sp(), actions) : null];
     }
-    function hidePost(box) { box.className = 'hidden'; box._dkCls = null; box.replaceChildren(); }
     function headToHead(fin, other, name) {
-      var box = $('db-post');
-      box.className = 'x-h2h';
-      box._dkCls = null;
-      box.replaceChildren();
       var sc = series[opponentKey()] || { you: 0, them: 0 };
-      box.appendChild(de('span', 'd-lbl d-hint x-h2h-l', 'Head-to-head'));
-      var score = de('div', 'x-score');
-      score.appendChild(D.pf((live.me && live.me.pfp_attrs) || null, { size: 48, tone: 'you' }));
-      score.appendChild(de('span', 'd-lbl d-teal', 'You'));
-      score.appendChild(de('span', 'd-num x-score-n d-teal', sc.you));
-      score.appendChild(de('span', 'd-num x-score-n d-hint', '-'));
-      score.appendChild(de('span', 'd-num x-score-n d-coral', sc.them));
-      score.appendChild(de('span', 'd-lbl d-coral x-score-who', other));
-      score.appendChild(D.pf(opponentPfp(), { size: 48, tone: 'them' }));
-      box.appendChild(score);
       var line = fin.winner === 'you' ? 'You beat ' + other : fin.winner === 'cpu' ? other + ' beat you' : 'A draw with ' + other;
-      var why = fin.gone ? (fin.winner === 'you' ? other + ' left' : 'the connection dropped') : fin.forfeit ? 'forfeit' : null;
-      box.appendChild(de('span', 'd-txt d-hint x-h2h-t', [name, line, why].filter(Boolean).join(' · ')));
+      var why = fin.gone ? (fin.winner === 'you' ? other + ' left' : 'the connection dropped') : fin.forfeit ? 'forfeit' : live.drawAgreed && fin.winner === 'draw' ? 'agreed' : null;
+      var said = K.L(up([name, line, why].filter(Boolean).join(' · ')), 'hint');
+      said.classList.add('sim-wrap');
+      var s = K.sec('HEAD TO HEAD',
+        K.tight(api.portrait((live.me && live.me.pfp_attrs) || null, 22), K.L('YOU', 'primary'), K.sp(), K.D(String(sc.you), 'primary')),
+        K.tight(api.portrait(opponentPfp(), 22), named(other, 'destructive'), K.sp(), K.D(String(sc.them), 'destructive')),
+        said);
+      s.id = 'h2h';
+      return [s];
     }
-
-    function renderPost() { drawPost(); }
+    function postNodes() {
+      var nodes = drawPost() || [];
+      return { key: JSON.stringify([post, view && view.room_name, ((view && view.ladder) || []).length, isLive() && series[opponentKey()]]), nodes: nodes.filter(Boolean) };
+    }
     function drawPost() {
-      var box = $('db-post');
-      if (!box) return;
-      if (!post || document.body.dataset.screen !== 'debrief') { hidePost(box); return; }
+      if (!post || api.screen() !== 'debrief') return null;
       var name = battleName();
       var mine = myEntry();
       var lad = (view && view.ladder) || [];
@@ -894,14 +757,14 @@
         }
         return headToHead(fin, other, name);
       }
-      if (post.state === 'posting') return band('quiet', 'Posting your best…', where);
+      if (post.state === 'posting') return band('quiet', 'Posting your best', where);
       if (post.state === 'posted') {
-        var undo = D.tool({ glyph: 'chevron-left', text: 'Undo', title: 'Take the post back', onClick: function () {
-          undo.disabled = true;
+        var undo = linkAs('db-undo', 'UNDO', function () {
+          K.disable(undo, true);
           invoke('matrix_redact', { guildId: ctx.guild_id, roomId: ctx.room_id, eventId: post.event_id })
             .then(function () { post = { state: 'undone' }; refresh(true); renderPanels(); })
-            .catch(function (e) { undo.disabled = false; api.message('Not undone — ' + errText(e)); });
-        } });
+            .catch(function (e) { K.disable(undo, false); api.message('Not undone — ' + errText(e)); });
+        });
         var place = (mine ? ordinal(mine.rank) + ' of ' + lad.length + ' on ' + name : 'on ' + name) + (post.prevBest ? ' · was ' + post.prevBest : '');
         return band('good', post.top ? 'New best · posted' : 'Your best · posted', place, view && view.room_name ? 'to ' + view.room_name : null, [undo]);
       }
@@ -912,22 +775,27 @@
       if (post.state === 'undone') return band('quiet', 'Taken back', 'this run stays here');
       if (post.state === 'edited') return band('quiet', 'Your own battle', 'edited fleets · not on the ' + name + ' ladder');
       if (post.state === 'failed') {
-        return band('bad', 'Not posted', post.error, null, [D.tool({ glyph: 'refresh-12', text: 'Try again', onClick: function () {
-          if (lastRun) debrief(lastRun.config, lastRun.result);
-        } })]);
+        return band('bad', 'Not posted', post.error, null, [linkAs('db-retry', 'TRY AGAIN', function () { if (lastRun) debrief(lastRun.config, lastRun.result); })]);
       }
       var to = addressed();
       if (to && (post.state === 'send' || post.state === 'sending')) {
-        var go = D.btn({ tone: 'violet', text: 'Send to ' + to.name, glyph: 'outgoing', disabled: post.state === 'sending', onClick: function () {
+        var go = K.btn('SEND TO ' + up(to.name), 'secondary', function () {
           post = { state: 'sending' }; renderPost();
           invoke('matrix_sim_post', { toPlayer: to.player_id, battle: codeOf(lastRun.config), result: lastRun.result })
             .then(function () { post = { state: 'sent' }; renderPost(); })
             .catch(function (e) { post = { state: 'send' }; renderPost(); api.message('Not sent — ' + errText(e)); });
-        } });
+        }, post.state === 'sending');
+        go.id = 'db-send';
         return band('quiet', 'For ' + to.name, 'your run is the time to beat', null, [go]);
       }
       if (to && post.state === 'sent') return band('good', 'Sent to ' + to.name, 'in Direct');
-      hidePost(box);
+      return null;
+    }
+    /* The debrief's ladder: a challenge's, whole. */
+    function ladderSec() {
+      if (!isChallenge()) return null;
+      var lad = (view && view.ladder) || [];
+      return { key: JSON.stringify([lad.map(function (e) { return [e.rank, e.sender, e.outcome && e.outcome.time]; }), !!view, viewError, post && post.state]), node: ladderBox(50, !!post && post.state === 'posted') };
     }
     function ordinal(n) {
       n = Number(n) || 0;
@@ -935,42 +803,30 @@
       return n + s;
     }
     // ── Send to (setup) ──────────────────────────────────────────────────
-    function sendNow() {
+    function sendNow(button) {
       var to = addressed();
       if (!to) return;
       var code = codeOf(api.currentConfig());
-      if (!code) { api.message('This battle cannot be shared.'); return; }
-      $('send-to').disabled = true;
+      if (!code) { api.message('This battle cannot be shared'); return; }
+      if (button) K.disable(button, true);
       invoke('matrix_sim_post', { toPlayer: to.player_id, battle: code })
-        .then(function () { api.message('Sent to ' + to.name + '.'); })
+        .then(function () { api.message('Sent to ' + to.name); })
         .catch(function (e) { api.message('Not sent — ' + errText(e)); })
-        .then(function () { $('send-to').disabled = false; });
+        .then(function () { if (button) K.disable(button, false); });
     }
 
     // ── Rooms, as Post to… and Play live list them ───────────────────────
-    /* A labelled find field, the radio group it narrows, and each room a
-     * radio row marked by the same StructsChatRow parts the Comms channel
-     * list uses, so a room looks the same everywhere. The real radio is
-     * visually hidden: the row is the target, its ground says it is picked. */
-    function findField(id, label) {
-      var input = de('input', 'd-code-in');
-      input.type = 'text'; input.id = id;
-      input.placeholder = 'Find a player or room';
-      input.autocomplete = 'off'; input.spellcheck = false;
-      var field = de('div', 'd-sec');
-      var l = de('label', 'd-lbl d-hint', label);
-      l.htmlFor = id;
-      var box = de('span', 'd-code');
-      box.appendChild(input);
-      field.appendChild(l);
-      field.appendChild(box);
-      return { root: field, input: input };
+    /* A find field and the rooms it narrows, each a radio row. Nothing is
+     * picked for you: one press must never post to whoever is first. */
+    function findField(id) {
+      var f = K.entry('Find a player or room', 'FIND A PLAYER OR ROOM', '');
+      f.field.id = id; f.field.autocomplete = 'off'; f.field.spellcheck = false;
+      return f;
     }
     function roomsBox(id, label) {
-      var box = de('div', 's-rooms');
-      box.id = id;
-      box.setAttribute('role', 'radiogroup');
-      box.setAttribute('aria-label', label);
+      var box = K.col();
+      box.id = id; box.classList.add('sim-rooms');
+      box.setAttribute('role', 'radiogroup'); box.setAttribute('aria-label', label);
       return box;
     }
     /* By name, or by a DM's player id whole — never part of one: 1-19 is
@@ -978,74 +834,56 @@
     function found(r, q) {
       return !q || String(r.name || '').toLowerCase().indexOf(q) !== -1 || String(r.player_id || '').toLowerCase() === q;
     }
-    var markParts = { icon: function (name) { return D.glyph(String(name).replace(/^icon-/, '')); } };
-    /* One room as a radio row: `group` names the radios, `picked` is the
-     * value checked, `onPick(value)` hears a new pick. */
+    function isDm(r) { return r.section === 'direct' || !!r.player_id; }
     function roomRow(r, group, picked, onPick) {
-      var row = de('label', 's-room');
-      var input = de('input', 'd-sr');
-      input.type = 'radio'; input.name = group; input.value = r.room_id;
-      input.checked = picked === r.room_id;
-      input.addEventListener('change', function () { if (input.checked) onPick(r.room_id); });
-      row.appendChild(input);
-      var R = window.StructsChatRow;
-      row.appendChild(R.roomMark(r, markParts));
-      var nm = String(r.name || r.room_id);
-      row.appendChild(de('span', 'd-txt s-room-n', nm));
-      row.appendChild(de('span', 'd-txt d-hint s-room-sub', R.roomSub(r) || ''));
+      var nm = String(r.name || r.player_id || r.room_id);
+      var row = K.chk(up(nm) + (isDm(r) ? ' · DIRECT' : ''), picked === r.room_id, function (on) { if (on) onPick(r.room_id); }, 'radio', group);
+      row.classList.add('sim-room');
+      row.querySelector('input').value = r.room_id;
       row.title = nm;
       return row;
     }
-    function isDm(r) { return r.section === 'direct' || !!r.player_id; }
+    function label(button, text, off) { button.textContent = up(text); button.title = text; K.disable(button, !!off); }
 
     // ── Post to… ─────────────────────────────────────────────────────────
-    /* A deck dialog (SimDeck.modal), built when it opens and gone when it
-     * closes. What it holds is built once, so its ids and handlers stay put:
-     * what is being shared, a find field, and the rooms as radio rows. */
-    var postTo = { rooms: [], guild: null, pick: null, config: null, result: null, line: '', modal: null };
-    var postWhat = de('p', 'd-txt d-hint s-post-what');
-    postWhat.id = 'post-what';
-    var postField = findField('post-find', 'Post to');
-    var postFind = postField.input;
-    var postRooms = roomsBox('post-rooms', 'Post to');
-    var postCopy = D.btn({ id: 'post-copy', text: 'Copy link', glyph: 'copy', onClick: function () {
-      var c = postTo.config, r = postTo.result, l = postTo.line;
-      closePost();
-      api.copyFor(c, r, l);
-    } });
-    var postSendBtn = D.btn({ id: 'post-send', tone: 'teal', text: 'Post', glyph: 'send-alpha', disabled: true, onClick: function () { sendPost(); } });
-    function postSend() { return postTo.modal ? postSendBtn : null; }
+    /* A dialog, built when it opens and gone when it closes: what is being
+     * shared, a find field, the rooms, Copy link and Post. */
+    var postTo = { rooms: [], guild: null, pick: null, config: null, result: null, line: '', modal: null, shown: [] };
+    var postFind = null, postRooms = null, postSendBtn = null;
 
     function openPost(config, result, line) {
       closePost();
       postTo.config = config; postTo.result = result || null; postTo.line = line || '';
+      postTo.shown = []; postTo.pick = null; postTo.rooms = [];
       var c = config;
-      postWhat.textContent = line || ((c.seed ? cap(c.seed) : 'Battle') + ' · ' + cap(c.difficulty));
-      postFind.value = '';
-      postTo.shown = [];
-      postTo.pick = null;
-      pickRoom(null);
-      postRooms.replaceChildren(emptyNode('Reading your rooms…'));
-      var m = D.modal({
-        id: 'post-dialog', parent: $('menu-page-layout'), width: 'md', tone: 'violet', railGlyph: 'outgoing',
-        title: result ? 'Share result' : 'Share battle', titleId: 'post-title', role: 'dialog',
-        body: [postWhat, postField.root, postRooms], cta: [postCopy, postSendBtn],
-        focus: postFind, backdropCancels: true, onCancel: closePost,
+      var what = named(line || ((c.seed ? cap(c.seed) : 'Battle') + ' · ' + cap(c.difficulty)), 'hint');
+      what.id = 'post-what';
+      var find = findField('post-find');
+      postFind = find.field;
+      postRooms = roomsBox('post-rooms', 'Post to');
+      postRooms.append(K.loading('READING YOUR ROOMS'));
+      postSendBtn = K.btn('POST', 'primary', function () { sendPost(); }, true);
+      postSendBtn.id = 'post-send';
+      var copy = K.btn('COPY LINK', 'secondary', function () {
+        var cfg = postTo.config, r = postTo.result, l = postTo.line;
+        closePost();
+        api.copyFor(cfg, r, l);
       });
+      copy.id = 'post-copy';
+      postFind.addEventListener('input', roomList);
+      var m = api.dialog(result ? 'Share result' : 'Share battle', function (fit) {
+        K.add(fit, [what, find, postRooms, K.row(copy, K.sp(), postSendBtn)]);
+      }, function () { if (postTo.modal === m) postTo.modal = null; });
       postTo.modal = m;
-      m.show();
-      pickRoom(null);
       invoke('matrix_sim_rooms').then(function (r) {
         if (postTo.modal !== m) return;
         postTo.rooms = (r && r.rooms) || []; postTo.guild = r && r.guild_id;
         var to = addressed();
         postTo.pick = null;
         if (to) postTo.pick = (postTo.rooms.filter(function (x) { return x.player_id === to.player_id; })[0] || {}).room_id || null;
-        // Nothing is picked for you: one click must never post to whoever
-        // happens to be first in the list.
         roomList();
       }).catch(function (e) {
-        if (postTo.modal === m) postRooms.replaceChildren(emptyNode(errText(e)));
+        if (postTo.modal === m) K.put(postRooms, K.failed(errText(e), null, true));
       });
     }
     function closePost() {
@@ -1054,11 +892,10 @@
       if (m) m.close();
     }
     function roomList() {
+      if (!postTo.modal) return;
       var q = postFind.value.trim().toLowerCase();
       var list = postTo.rooms.filter(function (r) { return found(r, q); });
-      postRooms.replaceChildren();
-      if (!list.length) postRooms.appendChild(emptyNode(postTo.rooms.length ? 'No room by that name' : 'No rooms yet'));
-      list.forEach(function (r) { postRooms.appendChild(roomRow(r, 'post-room', postTo.pick, pickRoom)); });
+      K.put(postRooms, list.length ? list.map(function (r) { return roomRow(r, 'post-room', postTo.pick, pickRoom); }) : K.empty(postTo.rooms.length ? 'NO ROOM BY THAT NAME' : 'NO ROOMS YET'));
       postTo.shown = list;
       pickRoom(postTo.pick);
     }
@@ -1066,46 +903,35 @@
     function pickRoom(id) {
       postTo.pick = id;
       var picked = (postTo.shown || []).filter(function (r) { return r.room_id === postTo.pick; })[0];
-      var b = postSendBtn;
-      b.disabled = !picked;
-      var label = picked ? 'Post to ' + (picked.name || 'the room') : 'Post';
-      var span = b.querySelector('span');
-      if (span) span.textContent = label;
-      b.title = label;
+      label(postSendBtn, picked ? 'Post to ' + (picked.name || 'the room') : 'Post', !picked);
     }
     function sendPost() {
       var code = codeOf(postTo.config);
-      if (!code || !postTo.pick || !postSend()) return;
+      if (!code || !postTo.pick || !postTo.modal) return;
       var m = postTo.modal, b = postSendBtn;
-      b.disabled = true;
+      K.disable(b, true);
       invoke('matrix_sim_post', { guildId: postTo.guild, roomId: postTo.pick, battle: code, result: postTo.result })
         .then(function () {
           var picked = postTo.rooms.filter(function (r) { return r.room_id === postTo.pick; })[0];
           if (postTo.modal === m) closePost();
-          api.message('Posted to ' + (picked ? picked.name : 'the room') + '.');
+          api.message('Posted to ' + (picked ? picked.name : 'the room'));
         })
-        .catch(function (e) { if (postTo.modal === m) b.disabled = false; api.message('Not posted — ' + errText(e)); });
+        .catch(function (e) { if (postTo.modal === m) K.disable(b, false); api.message('Not posted — ' + errText(e)); });
     }
-    postFind.addEventListener('input', roomList);
 
     // ── Play live ────────────────────────────────────────────────────────
-    /* The command bar's second launch: this battle against a person. A deck
-     * dialog built like Post to…: what will be played, a find field, and the
-     * same radio rows — your DMs (the invite is for the one person there),
-     * then the rooms (anyone there may take it). A battle that came from
-     * somewhere has its own row on top, picked for you: its player — their
-     * DM, or a row of their own while there is none — or, while the fleets
-     * are still the challenge's, the challenge's room. A player id typed into
-     * the field with no DM yet is a row of its own as well. */
+    /* This battle against a person. A dialog built like Post to…: what will
+     * be played, a find field, and the same radio rows — your DMs (the invite
+     * is for the one person there), then the rooms (anyone there may take
+     * it). A battle that came from somewhere has its own row on top, picked
+     * for you: its player — their DM, or a row of their own while there is
+     * none — or, while the fleets are still the challenge's, the challenge's
+     * room. A player id typed into the field with no DM yet is a row of its
+     * own as well. */
     // One invite opens at a time, whichever dialog asked: `busy` outlives a
     // closed picker, and only the reply that set it clears it.
     var playTo = { rooms: [], guild: null, loaded: false, items: [], pick: null, busy: false, modal: null };
-    var playWhat = de('p', 'd-txt d-hint s-post-what');
-    playWhat.id = 'live-what';
-    var playField = findField('live-find', 'Invite');
-    var playFind = playField.input;
-    var playRooms = roomsBox('live-rooms', 'Invite');
-    var playSendBtn = D.btn({ id: 'live-send', tone: 'teal', text: 'Invite', glyph: 'raid', disabled: true, onClick: function () { sendPlay(); } });
+    var playFind = null, playRooms = null, playSendBtn = null;
 
     function openPlay() {
       closePlay();
@@ -1113,19 +939,20 @@
       var name = isChallenge() && !left ? battleName() : c.seed ? cap(c.seed) : 'Battle';
       var n = function (side) { return (c.units || []).filter(function (u) { return u.side === side; }).length; };
       // A person, not the computer: the fleets, never the computer's level.
-      playWhat.textContent = [name, n('player') + ' v ' + n('computer'), (LIVE_MS / 1000) + ' s blocks'].join(' · ');
-      playFind.value = '';
-      playTo.rooms = []; playTo.guild = null; playTo.loaded = false; playTo.items = [];
-      pickPlay(null);
-      playRooms.replaceChildren(emptyNode('Reading your rooms…'));
-      var m = D.modal({
-        id: 'live-dialog', parent: $('menu-page-layout'), width: 'md', tone: 'violet', railGlyph: 'raid',
-        title: 'Play live', titleId: 'live-title', role: 'dialog',
-        body: [playWhat, playField.root, playRooms], cta: [playSendBtn],
-        focus: playFind, backdropCancels: true, onCancel: closePlay,
-      });
+      var what = named([name, n('player') + ' v ' + n('computer'), (LIVE_MS / 1000) + ' s blocks'].join(' · '), 'hint');
+      what.id = 'live-what';
+      var find = findField('live-find');
+      playFind = find.field;
+      playRooms = roomsBox('live-rooms', 'Invite');
+      playRooms.append(K.loading('READING YOUR ROOMS'));
+      playSendBtn = K.btn('INVITE', 'primary', function () { sendPlay(); }, true);
+      playSendBtn.id = 'live-send';
+      playTo.rooms = []; playTo.guild = null; playTo.loaded = false; playTo.items = []; playTo.pick = null;
+      playFind.addEventListener('input', function () { if (playTo.loaded) playList(); });
+      var m = api.dialog('Play live', function (fit) {
+        K.add(fit, [what, find, playRooms, K.row(K.sp(), playSendBtn)]);
+      }, function () { if (playTo.modal === m) playTo.modal = null; });
       playTo.modal = m;
-      m.show();
       invoke('matrix_sim_rooms').then(function (r) {
         if (playTo.modal !== m) return;
         playTo.rooms = (r && r.rooms) || []; playTo.guild = (r && r.guild_id) || null; playTo.loaded = true;
@@ -1133,7 +960,7 @@
         playTo.pick = own ? own.room.room_id : null;
         playList();
       }).catch(function (e) {
-        if (playTo.modal === m) playRooms.replaceChildren(emptyNode(errText(e)));
+        if (playTo.modal === m) K.put(playRooms, K.failed(errText(e), null, true));
       });
     }
     function closePlay() {
@@ -1167,29 +994,27 @@
       return it;
     }
     function playList() {
+      if (!playTo.modal) return;
       var q = playFind.value.trim().toLowerCase();
       var items = [];
       function add(it) {
         if (it && found(it.room, q) && !items.some(function (x) { return x.room.room_id === it.room.room_id; })) items.push(it);
       }
       add(playOwn());
-      if (/^1-\d+$/.test(q) && !dmWith(q)) add(personItem(q, { room_id: 'player:' + q, name: 'Player ' + q, icon: 'icon-member' }));
+      if (/^1-\d+$/.test(q) && !dmWith(q)) add(personItem(q, { room_id: 'player:' + q, name: 'Player ' + q, player_id: q }));
       playTo.rooms.filter(isDm).concat(playTo.rooms.filter(function (r) { return !isDm(r); })).forEach(function (r) { add(roomItem(r)); });
       playTo.items = items;
-      playRooms.replaceChildren();
-      if (!items.length) playRooms.appendChild(emptyNode(playTo.rooms.length ? 'No player or room by that name' : 'No rooms yet'));
-      items.forEach(function (it) { playRooms.appendChild(roomRow(it.room, 'live-pick', playTo.pick, pickPlay)); });
+      K.put(playRooms, items.length ? items.map(function (it) { return roomRow(it.room, 'live-pick', playTo.pick, pickPlay); }) : K.empty(playTo.rooms.length ? 'NO PLAYER OR ROOM BY THAT NAME' : 'NO ROOMS YET'));
       pickPlay(playTo.pick);
     }
     function playItem() { return playTo.items.filter(function (it) { return it.room.room_id === playTo.pick; })[0] || null; }
     /* Invite waits for a pick the list shows, and says what it will do. */
     function pickPlay(key) {
       playTo.pick = key;
-      var it = playItem(), b = playSendBtn;
-      b.disabled = !it || playTo.busy;
-      var label = it ? it.label : 'Invite';
-      b.querySelector('span').textContent = label;
-      b.title = (it && it.title) || label;
+      if (!playSendBtn) return;
+      var it = playItem();
+      label(playSendBtn, it ? it.label : 'Invite', !it || playTo.busy);
+      if (it && it.title) playSendBtn.title = it.title;
     }
     /* Opened: the lobby takes the board, and adopt closes whichever picker
      * is up. Not opened: the reason is said (openLive) and Invite wakes. */
@@ -1203,23 +1028,20 @@
         if (!ok && playTo.modal) pickPlay(playTo.pick);
       });
     }
-    playFind.addEventListener('input', function () { if (playTo.loaded) playList(); });
-
-    function bind(id, fn) { var n = $(id); if (n) n.addEventListener('click', fn); }
-    bind('send-to', sendNow);
-    bind('play-live', openPlay);
-    bind('addressed-clear', leave);
-    $('unlock').addEventListener('click', unlock);
-    bind('relock', relock);
 
     return {
       take: take, adopt: adopt, isChallenge: isChallenge, locked: locked, matches: matches, addressed: addressed,
-      renderSetup: renderSetup, renderBattle: renderBattle, renderPanels: renderPanels, debrief: debrief,
-      openPost: openPost, closePost: closePost, openPlay: openPlay, closePlay: closePlay, leave: leave, battleName: battleName,
+      debrief: debrief, openPost: openPost, closePost: closePost, openPlay: openPlay, closePlay: closePlay, leave: leave, battleName: battleName,
       context: function () { return ctx; }, view: function () { return view; },
       talk: talk, isLive: isLive, liveRole: function () { return isLive() ? ctx.role : null; }, onStart: onStart, openLive: openLive,
       opponentName: opponentName, connection: connection, swapped: function (c) { return api.swapped(c); },
-      /* A live battle's lobby, for the command bar: who has readied. */
+      // What the window draws for the round as it stands (simulator.js lays these out).
+      mode: mode, setupPanel: setupPanel, startState: startState, talkNodes: talkNodes, facts: facts, postNodes: postNodes, ladderSec: ladderSec,
+      sendNow: sendNow, unlock: unlock, relock: relock, canRelock: function () { return isChallenge() && left; },
+      offerDraw: offerDraw, answerDraw: answerDraw,
+      drawOffer: function () { return isLive() && live && live.phase === 'battle' ? live.draw || null : null; },
+      drawAgreed: function () { return !!(isLive() && live && live.drawAgreed); },
+      /* A live battle's lobby, for the readiness: who has readied. */
       lobby: function () {
         if (!isLive() || !live || live.phase !== 'lobby') return null;
         var host = ctx.role === 'host';

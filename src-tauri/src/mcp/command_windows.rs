@@ -1,22 +1,18 @@
-//! Command's own windows: the ⌘K overlay over the game (`palette`) and the
-//! popped-out Dossier (`dossier-<kind>-<id>`).
+//! The Console's windows and the menu over the game.
 //!
-//! Both are TRUSTED labels (`board_pages::is_untrusted_label` names neither):
-//! ⌘K over the game must sign (CODEMAP R1), and a Dossier popped from Comms
-//! must too (R2). Each escapes every player-supplied string it draws — the
-//! palette is board-terminal.js's grammar, the Dossier is dossier.js, and
-//! both already escape. Both are in the board family
-//! (`web_board::is_board_window`), so they hear `feed-line` and
-//! `needs-you-changed` and may call `mcp_struct_act`.
+//! **The Console** (`console`, `console-<room>`): `console/index.html` at a
+//! route. Every door in the app that used to open a window of its own (Team
+//! Ops, Structs Command, the appliances, a Dossier, a deck, Game Stats, the
+//! stream, a Terminal card) opens the Console at the route that took its place.
 //!
-//! **The overlay.** One window, built on the first open and then shown and
-//! hidden, so every press after the first is instant (the iframe it replaces
-//! was warmed for the same reason). It floats over the main window, has no
-//! chrome and a transparent ground: the page draws the palette and nothing
-//! else. It hides when it loses focus (a pick that opens a window, a click on
-//! the game) and on Escape. A small init script carries the window's half of
-//! that: Escape, and the palette hiding itself, call
-//! `mcp_palette_overlay({open:false})`; showing it re-opens the palette.
+//! **The menu over the game** (`palette`): one borderless, transparent window
+//! that loads `console/menu.html` — the same menu the Console opens on ⌘K,
+//! alone. Built on the first open and then shown and hidden, so every press
+//! after the first is instant. It hides when it loses focus (a pick that
+//! opened the Console, a click on the game) and on Escape. It is NOT a
+//! trusted label (`board_pages::is_untrusted_label`): it draws names other
+//! players chose, and a pick only opens a Console screen, so it reads and
+//! opens windows and can never sign.
 
 use serde_json::{json, Value};
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
@@ -71,7 +67,7 @@ pub fn open_console_window(app: tauri::AppHandle, route: Option<String>) -> Resu
 #[tauri::command(async)]
 pub fn open_console_workspace(app: tauri::AppHandle, route: String) -> Result<(), String> {
     console_route(&route)?;
-    let root=route.split('/').next().ok_or("Workspace required")?;
+    let root=console_root(&route);
     if !CONSOLE_WORKSPACES.contains(&root) {return Err("Unknown workspace".into());}
     open_console_at(app,&format!("console-{root}"),Some(route))
 }
@@ -95,10 +91,13 @@ pub(crate) fn open_console_at(app: tauri::AppHandle, label: &str, route: Option<
     let base=label.strip_prefix("console-").map(|workspace|format!("console/index.html?workspace={workspace}"))
         .unwrap_or_else(||"console/index.html".into());
     let url=route.map(|route|format!("{base}#{route}")).unwrap_or(base);
+    // The work area of the display the window opens on, in logical points.
+    let work_area=app.primary_monitor().ok().flatten().map(|m|{let size=m.work_area().size.to_logical::<f64>(m.scale_factor());(size.width,size.height)});
+    let (width,height)=console_default_size(work_area);
     let builder = WebviewWindowBuilder::new(&app, label, WebviewUrl::App(url.into()))
         .title("Structs — Console")
-        .inner_size(1440.0, 1000.0)
-        .min_inner_size(720.0, 600.0)
+        .inner_size(width, height)
+        .min_inner_size(CONSOLE_MIN_SIZE.0, CONSOLE_MIN_SIZE.1)
         .on_page_load(|window,payload| {
             if payload.event()==tauri::webview::PageLoadEvent::Finished {recover_console_placement(&window);}
         });
@@ -119,6 +118,27 @@ pub(crate) fn open_console_at(app: tauri::AppHandle, label: &str, route: Option<
     crate::mcp::roster_cache::ensure_background_refresh(app);
     }
     Ok(())
+}
+
+/// The design is drawn for 1680×1050 (an 840×525 layout doubled).
+pub const CONSOLE_DEFAULT_SIZE: (f64, f64) = (1680.0, 1050.0);
+pub const CONSOLE_MIN_SIZE: (f64, f64) = (720.0, 600.0);
+/// Room kept for the title bar when the content is fitted to a work area.
+const CONSOLE_TITLE_BAR: f64 = 32.0;
+
+/// The Console's opening content size: the design size, no larger than the
+/// work area it opens on (less its title bar) and never under the minimum.
+/// An unknown or empty work area leaves the design size; placement recovery
+/// runs once the page has loaded and fits the window then.
+pub fn console_default_size(work_area: Option<(f64, f64)>) -> (f64, f64) {
+    let (width, height) = CONSOLE_DEFAULT_SIZE;
+    match work_area {
+        Some((w, h)) if w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0 => (
+            width.min(w.floor()).max(CONSOLE_MIN_SIZE.0),
+            height.min((h - CONSOLE_TITLE_BAR).floor()).max(CONSOLE_MIN_SIZE.1),
+        ),
+        _ => (width, height),
+    }
 }
 
 fn recover_console_placement(window: &tauri::WebviewWindow) {
@@ -182,8 +202,139 @@ pub(super) fn raid_warning_route(route: &str) -> bool {
         && actor.strip_prefix("%40").and_then(|id| id.split_once("%3A")).is_some_and(|(name, server)| !name.is_empty() && !server.is_empty())
 }
 
+/// Rail names the front end resolves to a room (`ALIAS` in console/shell.js).
+/// `spectator` is not here: it keeps its own routes and its own window.
+pub const CONSOLE_ALIASES: &[(&str, &str)] = &[("work", "cluster"), ("intel", "lab"), ("system", "settings"), ("messages", "comms")];
+
+/// The room a route belongs to, with a rail alias resolved.
+pub fn console_root(route: &str) -> &str {
+    let root = route.split('/').next().unwrap_or(route);
+    CONSOLE_ALIASES.iter().find(|(alias, _)| *alias == root).map_or(root, |(_, room)| room)
+}
+
+/// The routes of the rebuilt Console (console/shell.js and room-*.js). Fixed
+/// words, object ids by kind, and encodeURIComponent segments only.
+fn desktop_route(route: &str) -> bool {
+    let parts: Vec<&str> = route.split('/').collect();
+    let number = |n: &str| !n.is_empty() && n.len() <= 9 && n.bytes().all(|b| b.is_ascii_digit());
+    let id = |s: &str, kind: &str| s.split_once('-').is_some_and(|(k, n)| k == kind && number(n));
+    let object = |s: &str| ["0", "1", "2", "3", "4", "5", "6", "9", "10", "11"].iter().any(|kind| id(s, kind));
+    let event = |s: &str| s.strip_prefix("%24").is_some_and(|e| encoded_matrix_segment(e, 254));
+    let name = |s: &str| !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'));
+    // A chat account: `0-N`, or `0-N#1-N` for a held player (the `#` arrives encoded).
+    let account = |s: &str| {
+        let (guild, player) = s.split_once("%23").map_or((s, None), |(g, p)| (g, Some(p)));
+        id(guild, "0") && player.is_none_or(|p| id(p, "1"))
+    };
+    let room = |s: &str| encoded_matrix_segment(s, 1024);
+    // Typed text (a player name, a saved chart): printable once decoded.
+    let text = |s: &str, max: usize| s.len() <= max * 3 && decoded_console_segment(s, max).and_then(|bytes| String::from_utf8(bytes).ok())
+        .is_some_and(|t| !t.trim().is_empty() && !t.chars().any(char::is_control));
+    match parts.as_slice() {
+        ["armada", rest @ ..] => match rest {
+            ["roster"] | ["roster", "retune"] | ["replicate"] | ["replicate", "ceiling"] | ["behaviours"] | ["raids"]
+            | ["orders", "revisions" | "standdown" | "targets" | "doctrine"] | ["orders", "doctrine", "versions"] => true,
+            ["orders", "revisions", order] => super::order_book::def(order).is_some(),
+            ["roster", player] => id(player, "1"),
+            ["behaviours", behaviour] => name(behaviour),
+            ["raids", "planet", planet] | ["raid", planet] => id(planet, "2"),
+            ["raids", "fleet", fleet] => id(fleet, "9"),
+            ["raid", planet, raider] => id(planet, "2") && id(raider, "1"),
+            _ => false,
+        },
+        ["energy", rest @ ..] => match rest {
+            ["power"] | ["power", "margins" | "infuse"] | ["grid"] | ["grid", "allocate" | "guild"] | ["offers"] | ["offers", "new"] | ["vault"] => true,
+            ["power", "infuse", alpha] => !alpha.is_empty() && alpha.len() <= 15 && alpha.bytes().all(|b| b.is_ascii_digit()),
+            ["vault", "to", player] => id(player, "1"),
+            ["power", "defuse" | "move", reactor] => id(reactor, "3"),
+            ["power", "defuse" | "move", reactor, player] => id(reactor, "3") && id(player, "1"),
+            ["grid", station] | ["grid", station, "cap"] | ["grid", "allocate", station] => id(station, "4"),
+            ["grid", "guild", guild] => id(guild, "0"),
+            ["market", provider] => id(provider, "10"),
+            ["offers", offer] => id(offer, "10") || id(offer, "11"),
+            _ => false,
+        },
+        ["guild", sub @ ("command" | "members" | "token" | "diplomacy" | "inbox"), rest @ ..] => {
+            let (scoped, rest) = match rest { [guild, rest @ ..] if id(guild, "0") => (true, rest), rest => (false, rest) };
+            match (*sub, rest) {
+                (_, []) => true,
+                ("command", ["rally" | "plan" | "priority" | "found"] | ["plan", "publish"]) => true,
+                ("command", ["rally", "for", player]) => id(player, "1"),
+                ("command", ["rally" | "plan", post]) => event(post),
+                ("command", ["plan", post, "reader", player]) => event(post) && id(player, "1"),
+                ("members", ["raid-unread" | "admit" | "ranks" | "rank"]) => true,
+                ("members", ["station", station]) => id(station, "4"),
+                ("members", ["player" | "admit", player]) => id(player, "1"),
+                ("token", ["send" | "bank"]) => true,
+                ("diplomacy", ["targets"]) => scoped,
+                _ => false,
+            }
+        }
+        ["comms", "inbox" | "people" | "search" | "identity"] | ["comms", "inbox", "new" | "rooms"] | ["comms", "identity", "connection"] => true,
+        ["comms", "object", subject] => object(subject),
+        ["comms", "dm", player] => id(player, "1"),
+        ["comms", rest @ ..] => {
+            let rest = match rest { ["inbox", rest @ ..] => rest, rest => rest };
+            match rest {
+                [key] => account(key),
+                [key, chat] | [key, chat, "manage"] => account(key) && room(chat),
+                [key, chat, "event", post] | [key, chat, "event", post, "thread"] | [key, chat, "thread", post] => account(key) && room(chat) && event(post),
+                _ => false,
+            }
+        }
+        ["lab", rest @ ..] => match rest {
+            ["stats" | "telemetry" | "grass" | "history" | "record"]
+            | ["stats", "galaxy" | "economy" | "engine" | "best" | "charts" | "contest"]
+            | ["telemetry", "join" | "learn" | "stay" | "leaving" | "data"] | ["telemetry", "data", "history"]
+            | ["grass", "watches"] | ["history", "me" | "armada" | "guild" | "acts" | "raid"] | ["record", "hulls"] => true,
+            ["stats", "charts", "saved", chart] => text(chart, 480),
+            ["stats", "charts", "providers", list] => {
+                let ids: Vec<&str> = list.split("%2C").collect();
+                ids.len() <= 8 && ids.iter().all(|provider| id(provider, "10"))
+            }
+            ["history", "raid", planet] => id(planet, "2"),
+            ["record", player] | ["record", "hulls", player] => id(player, "1"),
+            _ => false,
+        },
+        ["decks", "library"] => true,
+        ["decks", deck] | ["decks", deck, "share"] => crate::mcp::terminal::sane_card_id(deck).is_some(),
+        ["cluster", rest @ ..] => match rest {
+            ["queue" | "cluster" | "engine"] | ["queue", "finished"] | ["cluster", "grants" | "links" | "bounty" | "share"] => true,
+            ["queue", "task", task] => encoded_matrix_segment(task, 255),
+            ["cluster", "links" | "bounty", crew] => room(crew),
+            _ => false,
+        },
+        ["settings", rest @ ..] => match rest {
+            ["status" | "settings" | "sound" | "accounts"] | ["status", "signing" | "agents" | "updates"]
+            | ["settings", "routes" | "engine" | "prices" | "windows" | "automation" | "strip" | "menubar"] => true,
+            ["sound", "cue", cue] => decoded_console_segment(cue, 96).is_some_and(|bytes| bytes.iter().all(|b|
+                b.is_ascii_lowercase() || b.is_ascii_digit() || b"._:-".contains(b))),
+            _ => false,
+        },
+        ["sim"] | ["sim", "challenges"] | ["sim", "challenges", "finished" | "new"] => true,
+        ["sim", "challenges", "new", player] => text(player, 128),
+        ["sim", "challenges", "battle", key, chat, post] => account(key) && room(chat) && event(post),
+        ["map"] | ["map", "sim"] => true,
+        ["map", target] | ["map", target, "log"] => id(target, "2") || id(target, "9"),
+        ["map", target, "struct", hull] => (id(target, "2") || id(target, "9")) && id(hull, "5"),
+        _ => false,
+    }
+}
+
+/// Accepts every route the Console can be on: the rebuilt rooms' own routes,
+/// the same under a rail alias (`work`, `intel`, `system`, `messages`), and
+/// the older routes the rest of the app still opens.
 pub(crate) fn console_route(route: &str) -> Result<&str, String> {
-    if raid_warning_route(route) { return Ok(route); }
+    let root = route.split('/').next().unwrap_or(route);
+    if let Some((_, room)) = CONSOLE_ALIASES.iter().find(|(alias, _)| *alias == root) {
+        known_console_route(&format!("{room}{}", &route[root.len()..]))?;
+        return Ok(route);
+    }
+    known_console_route(route)
+}
+
+fn known_console_route(route: &str) -> Result<&str, String> {
+    if raid_warning_route(route) || desktop_route(route) { return Ok(route); }
     if let Some(path) = route.strip_prefix("comms/") {
         let parts: Vec<_> = path.split('/').collect();
         let valid = match parts.as_slice() {
@@ -363,205 +514,206 @@ pub(crate) fn console_route(route: &str) -> Result<&str, String> {
 }
 
 pub const PALETTE_LABEL: &str = "palette";
-pub const DOSSIER_PREFIX: &str = "dossier-";
 
-/// The 13 Dossier kinds (DESIGN §5a), as `Command.KINDS` lists them.
+// ── Doors that used to be windows of their own ───────────────────────────────
+
+/// The 13 kinds a Dossier could be opened on.
 pub const KINDS: [&str; 13] = [
     "player", "replicant", "guild", "planet", "fleet", "struct", "substation", "reactor", "provider", "agreement", "raid",
     "order", "behaviour",
 ];
 
-pub fn is_dossier_label(label: &str) -> bool {
-    label.starts_with(DOSSIER_PREFIX)
-}
-
-/// `dossier-<kind>-<id>`. Tauri labels take `[A-Za-z0-9-/:_]`; an id outside
-/// `[A-Za-z0-9_-]` (or an unknown kind) is refused rather than mangled, so a
-/// label always names exactly one object.
-pub fn dossier_label(kind: &str, id: &str) -> Result<String, String> {
+/// The Console screen for one object, by kind. A chain object opens its
+/// dossier (`lab/lookup/object/<id>`); a guild its own room; an Order and a
+/// Behaviour the Armada screen that edits them; a raid (named by its planet)
+/// the raid on that planet. The id must be of the kind named.
+pub fn dossier_route(kind: &str, id: &str) -> Result<String, String> {
+    let id = id.trim();
     if !KINDS.contains(&kind) {
         return Err(format!("'{kind}' is not a Dossier kind"));
     }
-    let id = id.trim();
-    if id.is_empty() || id.len() > 64 || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
-        return Err(format!("'{id}' is not an object id"));
-    }
-    Ok(format!("{DOSSIER_PREFIX}{kind}-{id}"))
-}
-
-/// The window bar = its accessible name: `Dossier · Planet 2-4410`.
-pub fn dossier_title(kind: &str, name: &str) -> String {
-    let mut c = kind.chars();
-    let k = c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default();
-    format!("Dossier · {k} {name}")
-}
-
-/// What a Dossier names its object by: a player's name, else the id.
-fn dossier_name(kind: &str, id: &str, given: Option<String>) -> String {
-    if let Some(n) = given.map(|n| n.trim().to_string()).filter(|n| !n.is_empty()) {
-        // A window title is native text, but keep it one short line.
-        return n.chars().filter(|c| !c.is_control()).take(48).collect();
-    }
-    match kind {
-        "player" | "replicant" => {
-            let n = crate::mcp::feed::name_of(id);
-            if n == id { id.to_string() } else { format!("{n} · {id}") }
+    let route = match kind {
+        "behaviour" => format!("armada/behaviour/{}", id.strip_prefix("bh-").unwrap_or(id)),
+        "order" => {
+            let key = id.to_ascii_lowercase();
+            let key = key.strip_prefix("auto_").unwrap_or(&key);
+            let key = match key { "crew_work" => "cluster_work", "crew_submit" => "cluster_sign", other => other };
+            let order = super::order_book::by_name(key).ok_or("Unknown Order")?;
+            format!("armada/orders/{}", order.id)
         }
-        _ => id.to_string(),
-    }
-}
-
-/// Route supported dossier launches to their replacement workspace.
-fn console_dossier_route(kind: &str, id: &str) -> Result<Option<String>, String> {
-    if kind == "behaviour" {
-        let identity = id.trim();
-        let profile = identity.strip_prefix("bh-").unwrap_or(identity);
-        let route = format!("armada/behaviour/{profile}");
-        console_route(&route)?;
-        return Ok(Some(route));
-    }
-    if kind == "order" {
-        let key = id.trim().to_ascii_lowercase();
-        let key = key.strip_prefix("auto_").unwrap_or(&key);
-        let key = match key { "crew_work" => "cluster_work", "crew_submit" => "cluster_sign", other => other };
-        let order = super::order_book::by_name(key).ok_or("Unknown Order")?;
-        return Ok(Some(format!("armada/orders/{}", order.id)));
-    }
-    if kind != "guild" { return Ok(None); }
-    let route = format!("guild/{}", id.trim());
-    // Require a guild identity, not an unscoped Guild control destination.
-    let number = id.trim().strip_prefix("0-").ok_or("Guild ID required")?;
-    if number.is_empty() || number.len() > 9 || !number.bytes().all(|b| b.is_ascii_digit()) { return Err("Invalid guild ID".into()); }
+        "guild" => {
+            // Require a guild identity, not an unscoped Guild control destination.
+            let number = id.strip_prefix("0-").ok_or("Guild ID required")?;
+            if number.is_empty() || number.len() > 9 || !number.bytes().all(|b| b.is_ascii_digit()) { return Err("Invalid guild ID".into()); }
+            format!("guild/{id}")
+        }
+        "raid" => format!("armada/raids/planet/{id}"),
+        _ => {
+            let prefix = match kind {
+                "player" | "replicant" => "1-", "planet" => "2-", "reactor" => "3-", "substation" => "4-", "struct" => "5-",
+                "fleet" => "9-", "provider" => "10-", _ => "11-",
+            };
+            if !id.starts_with(prefix) { return Err(format!("'{id}' is not a {kind}")); }
+            format!("lab/lookup/object/{id}")
+        }
+    };
     console_route(&route)?;
-    Ok(Some(route))
+    Ok(route)
 }
 
-/// `mcp_dossier_window({kind, id, name?})` → `{label, opened}`: open the
-/// Dossier window for one object, or raise the one already open.
+/// `mcp_dossier_window({kind, id})` → `{label, opened, route}`: the Console at
+/// that object. The Map Viewer, Comms and the war card open an object this way.
 #[tauri::command(async, rename_all = "snake_case")]
-pub fn mcp_dossier_window(app: tauri::AppHandle, kind: String, id: String, name: Option<String>) -> Result<Value, String> {
-    let kind = kind.trim().to_ascii_lowercase();
-    let label = dossier_label(&kind, &id)?;
-    if let Some(route) = console_dossier_route(&kind, &id)? {
-        let label = if kind == "guild" { "console-guild" } else { "console-armada" };
-        let opened = app.get_webview_window(label).is_none();
-        open_console_workspace(app, route)?;
-        return Ok(json!({"label":label,"opened":opened}));
-    }
-    if let Some(w) = app.get_webview_window(&label) {
-        let _ = w.unminimize();
-        let _ = w.set_focus();
-        return Ok(json!({ "label": label, "opened": false }));
-    }
-    let title = dossier_title(&kind, &dossier_name(&kind, id.trim(), name));
-    let url = format!("command.html?view=dossier&kind={kind}&id={}", id.trim());
-    let w = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App(url.into()))
-        .title(&title)
-        .inner_size(460.0, 720.0)
-        .min_inner_size(360.0, 420.0)
-        .build()
-        .map_err(|e| e.to_string())?;
-    let _ = w.set_focus();
-    Ok(json!({ "label": label, "opened": true }))
+pub fn mcp_dossier_window(app: tauri::AppHandle, kind: String, id: String) -> Result<Value, String> {
+    let route = dossier_route(&kind.trim().to_ascii_lowercase(), &id)?;
+    let label = format!("console-{}", console_root(&route));
+    let opened = app.get_webview_window(&label).is_none();
+    open_console_workspace(app, route.clone())?;
+    Ok(json!({ "label": label, "opened": opened, "route": route }))
 }
 
-// ── P4-P · appliance windows (DESIGN §6: 460 px, from the HUD chips) ─────────
-
-pub const APPLIANCE_PREFIX: &str = "appliance-";
-/// The three appliances (Power, Replicate, Cluster).
-pub const APPLIANCES: [&str; 3] = ["power", "replicate", "cluster"];
-
-pub fn is_appliance_label(label: &str) -> bool {
-    label.strip_prefix(APPLIANCE_PREFIX).is_some_and(|k| APPLIANCES.contains(&k))
-}
-
-/// `appliance-<kind>`; an unknown kind is refused.
-pub fn appliance_label(kind: &str) -> Result<String, String> {
-    let kind = kind.trim().to_ascii_lowercase();
-    if !APPLIANCES.contains(&kind.as_str()) {
-        return Err(format!("'{kind}' is not an appliance"));
-    }
-    Ok(format!("{APPLIANCE_PREFIX}{kind}"))
-}
-
-/// Compatibility entry point for HUD and companion shortcuts. New launches
-/// use the unified Console; existing legacy windows are left alone.
+/// The three readings the menu bar and the companion open: where each lives
+/// in the Console.
 pub fn appliance_console_route(kind: &str) -> Result<&'static str, String> {
     match kind.trim().to_ascii_lowercase().as_str() {
-        "power" => Ok("energy"),
-        "replicate" => Ok("armada/replication"),
-        "cluster" => Ok("cluster"),
+        "power" => Ok("energy/power"),
+        "replicate" => Ok("armada/replicate"),
+        "cluster" => Ok("cluster/cluster"),
         _ => Err(format!("'{kind}' is not an appliance")),
     }
 }
 
-#[tauri::command(async, rename_all = "snake_case")]
-pub fn mcp_appliance_window(app: tauri::AppHandle, kind: String) -> Result<Value, String> {
-    let route = appliance_console_route(&kind)?;
-    let root = route.split('/').next().ok_or("Workspace required")?;
-    let label = format!("console-{root}");
-    let opened = app.get_webview_window(&label).is_none();
-    open_console_workspace(app, route.to_string())?;
-    Ok(json!({ "label": label, "opened": opened }))
+/// Open the Console at one of those three. Rust-side doors only (the menu
+/// bar, the companion); pages open a route themselves.
+pub fn open_appliance(app: tauri::AppHandle, kind: &str) -> Result<(), String> {
+    open_console_workspace(app, appliance_console_route(kind)?.to_string())
 }
 
-/// The overlay window's half of open/close: Escape (keyup — WKWebView drops
-/// the keydown in a focused input) and the palette hiding itself both close
-/// the window, so an invisible overlay never keeps the pointer.
+/// The Console is on screen in some window.
+pub fn console_is_open(app: &tauri::AppHandle) -> bool {
+    app.webview_windows().keys().any(|label| is_console_label(label))
+}
+
+/// Bring the Console forward for something the player sanctioned: a question
+/// an agent or a policy is waiting on (it is a Needs-you row there), or
+/// `structs_board {open:true}`. Returns whether a Console window exists.
+pub fn summon_console(app: &tauri::AppHandle, why: &str) -> bool {
+    if console_is_open(app) {
+        return true;
+    }
+    match open_console_at(app.clone(), CONSOLE_LABEL, None) {
+        Ok(()) => {
+            eprintln!("[Console] opened ({why})");
+            true
+        }
+        Err(e) => {
+            eprintln!("[Console] couldn't open ({why}): {e}");
+            false
+        }
+    }
+}
+
+/// Don't open (and take focus) for an important line more than once per this
+/// long; lines still land in the feed and are read when the window opens.
+const AUTO_OPEN_DEBOUNCE_MS: f64 = 600_000.0;
+static LAST_AUTO_OPEN: std::sync::Mutex<f64> = std::sync::Mutex::new(0.0);
+
+/// Is an automatic open due? Pure: closed, opted in, and not within the
+/// debounce of the last one.
+pub fn auto_open_due(open: bool, opted_in: bool, now_ms: f64, last_ms: f64) -> bool {
+    !open && opted_in && now_ms - last_ms >= AUTO_OPEN_DEBOUNCE_MS
+}
+
+/// Open the Console for an important feed line, ONLY when the player opted
+/// in (`structs_policy set board_auto_open true`). Without that it stays
+/// closed however important the line; the line is in the feed either way.
+pub fn open_console_for_important_line(app: &tauri::AppHandle) {
+    let opted_in = crate::mcp::policy::POLICY_ENGINE.read().map(|e| e.is_enabled("board_auto_open")).unwrap_or(false);
+    let now = crate::hasher::types::now_millis();
+    {
+        let mut last = LAST_AUTO_OPEN.lock().unwrap_or_else(|e| e.into_inner());
+        if !auto_open_due(console_is_open(app), opted_in, now, *last) {
+            return;
+        }
+        *last = now;
+    }
+    summon_console(app, "important event");
+}
+
+/// One launch after the older windows were retired: if Team Ops / Command or
+/// the Terminal was open at the last quit, the Console opens in their place,
+/// and the old notes are cleared so it happens once.
+pub fn carry_over_retired_windows(app: &tauri::AppHandle) {
+    let mut was_open = false;
+    for (file, key) in [("board_window.json", "open"), ("terminal-windows.json", "open")] {
+        let Some(path) = crate::mcp::config_store::config_path(file) else { continue };
+        let Some(mut v) = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else { continue };
+        if retired_note_was_open(&v, key) {
+            was_open = true;
+            v[key] = json!(false);
+            for list in ["workspaces", "decks", "cards"] {
+                if v.get(list).is_some() { v[list] = json!([]); }
+            }
+            let _ = std::fs::write(&path, v.to_string());
+        }
+    }
+    if was_open && !console_is_open(app) {
+        summon_console(app, "a retired window was open at last exit");
+    }
+}
+
+/// Did a retired window's note say something of it was open? Pure.
+pub fn retired_note_was_open(note: &Value, key: &str) -> bool {
+    note[key].as_bool().unwrap_or(false)
+        || ["workspaces", "decks", "cards"].iter().any(|list| note[*list].as_array().is_some_and(|a| !a.is_empty()))
+}
+
+/// The overlay window's own way out, present before its page has loaded:
+/// Escape on keyup (WKWebView drops the keydown in a focused input) closes
+/// the window, so an overlay whose page failed never keeps the keyboard.
+/// The page (console/menu-overlay.js) closes on Escape, blur and a pick.
 const OVERLAY_SCRIPT: &str = r#"
 (function () {
   if (window.__structsOverlay) return;
   window.__structsOverlay = true;
-  function close() {
-    try { window.__TAURI__.core.invoke('mcp_palette_overlay', { open: false }); } catch (e) {}
-  }
   window.addEventListener('keyup', function (e) {
     if (e.key !== 'Escape') return;
-    // An Esc an open Ticket took (ticket.js) closes the Ticket, not the window.
-    var T = window.Ticket;
-    if (T && T.escAt && Date.now() - T.escAt < 1000) return;
-    close();
+    try { window.__TAURI__.core.invoke('mcp_palette_overlay', { open: false }); } catch (err) {}
   }, true);
-  function watch() {
-    var p = document.getElementById('tm-palette');
-    if (!p) return false;
-    new MutationObserver(function () { if (p.hidden) close(); })
-      .observe(p, { attributes: true, attributeFilter: ['hidden'] });
-    return true;
-  }
-  document.addEventListener('DOMContentLoaded', function () {
-    if (watch()) return;
-    var tries = 0;
-    var t = setInterval(function () { if (watch() || ++tries > 50) clearInterval(t); }, 100);
-  });
 })();
 "#;
 
-/// Re-open the palette in an overlay that is being shown again. The page
-/// publishes it as `Board.Terminal`; there is no `window.Terminal`, and a
-/// check for one made every ⌘K after the palette closed show an empty window
-/// (palette.test.mjs runs this string against the real page).
-const SHOW_SCRIPT: &str = "try { var T = window.Board && window.Board.Terminal; if (T && T.openPalette) T.openPalette(); } catch (e) {}";
+/// Shown again: an empty field and fresh readings (`MenuOverlay.show` in
+/// console/menu-overlay.js; sx-menu.test.mjs runs this string against the page).
+const SHOW_SCRIPT: &str = "try { if (window.MenuOverlay) window.MenuOverlay.show(); } catch (e) {}";
 
-/// Where the overlay sits: centred on the main window, a fifth of the way
-/// down — the place ⌘K's frame used to draw.
+/// The page the overlay window loads: the menu alone.
+pub const OVERLAY_PAGE: &str = "console/menu.html";
+
+/// The menu is drawn at 380×420 layout px. The game doubles its own drawing
+/// on a desktop-sized window (1152 wide or 1024 tall), and the menu follows
+/// it: the page doubles itself once its window is 600 wide.
+pub fn overlay_size(main: (f64, f64)) -> (f64, f64) {
+    let (w, h): (f64, f64) = if main.0 >= 1152.0 || main.1 >= 1024.0 { (760.0, 840.0) } else { (380.0, 420.0) };
+    (w.min(main.0 - 32.0).max(320.0), h.min(main.1 - 64.0).max(240.0))
+}
+
+/// Where the overlay sits: centred on the main window, near its top — the
+/// place the menu floats in a Console room.
 fn overlay_frame(app: &tauri::AppHandle) -> (f64, f64, Option<(f64, f64)>) {
-    const W: f64 = 680.0;
-    const H: f64 = 520.0;
-    let Some(main) = app.get_webview_window("main") else { return (W, H, None) };
+    let Some(main) = app.get_webview_window("main") else { return (760.0, 840.0, None) };
     let (Ok(scale), Ok(pos), Ok(size)) = (main.scale_factor(), main.outer_position(), main.outer_size()) else {
-        return (W, H, None);
+        return (760.0, 840.0, None);
     };
     let p = pos.to_logical::<f64>(scale);
     let s = size.to_logical::<f64>(scale);
-    let w = W.min(s.width - 32.0).max(360.0);
-    let h = H.min(s.height - 64.0).max(240.0);
-    (w, h, Some((p.x + (s.width - w) / 2.0, p.y + (s.height * 0.18).min(s.height - h))))
+    let (w, h) = overlay_size((s.width, s.height));
+    (w, h, Some((p.x + (s.width - w) / 2.0, p.y + (s.height * 0.08).min((s.height - h).max(0.0)))))
 }
 
 /// Does closing the overlay hand the keyboard back to the game? Only when
 /// the overlay still held it (Escape, or a pick that opened nothing). A pick
-/// that opened a window has already moved focus there, and the palette's
+/// that opened a window has already moved focus there, and the menu's
 /// close arrives after it: raising the game then put the new window BEHIND
 /// the game, so it looked as if it never opened (owner, 2026-12-03).
 pub fn give_focus_back(overlay_held_focus: bool) -> bool {
@@ -597,8 +749,8 @@ pub fn mcp_palette_overlay(app: tauri::AppHandle, open: bool) -> Result<Value, S
         let _ = win.eval(SHOW_SCRIPT);
         return Ok(json!({ "open": true }));
     }
-    let mut b = WebviewWindowBuilder::new(&app, PALETTE_LABEL, WebviewUrl::App("board.html?view=palette".into()))
-        .title("Command palette")
+    let mut b = WebviewWindowBuilder::new(&app, PALETTE_LABEL, WebviewUrl::App(OVERLAY_PAGE.into()))
+        .title("Menu")
         .inner_size(w, h)
         .resizable(false)
         .decorations(false)
@@ -693,6 +845,146 @@ pub fn desktop_account_open(app: tauri::AppHandle, window: tauri::WebviewWindow,
 mod tests {
     use super::*;
 
+    fn accepts(routes: &[&str]) { for route in routes { assert_eq!(console_route(route), Ok(*route), "{route}"); } }
+    fn refuses(routes: &[&str]) { for route in routes { assert!(console_route(route).is_err(), "{route}"); } }
+
+    #[test]
+    fn armada_room_routes_name_exact_orders_players_and_raids() {
+        accepts(&["armada/orders/revisions", "armada/orders/revisions/raid", "armada/orders/standdown", "armada/orders/targets",
+            "armada/orders/doctrine", "armada/orders/doctrine/versions", "armada/raid/2-4", "armada/raid/2-4/1-271",
+            "armada/roster", "armada/roster/1-271", "armada/roster/retune", "armada/roster/1-27/raider/stale",
+            "armada/replicate", "armada/replicate/ceiling", "armada/behaviours", "armada/behaviours/Night-Guard_2",
+            "armada/raids", "armada/raids/planet/2-17", "armada/raids/fleet/9-17"]);
+        refuses(&["armada/orders/revisions/missing", "armada/orders/revisions/raid/extra", "armada/orders/doctrine/other",
+            "armada/raid/1-4", "armada/raid/2-4/2-271", "armada/roster/2-271", "armada/roster/1-", "armada/roster/1-271/extra",
+            "armada/roster/retune/extra", "armada/replicate/other", "armada/behaviours/a%2Fb", "armada/behaviours/a/b",
+            "armada/raids/planet/9-17", "armada/raids/fleet/2-17", "armada/raids/planet/2-17/extra", "armada/raids/other"]);
+    }
+
+    #[test]
+    fn energy_room_routes_take_ids_of_the_right_kind() {
+        accepts(&["energy/power", "energy/power/margins", "energy/power/infuse", "energy/power/infuse/250", "energy/power/defuse/3-2",
+            "energy/power/defuse/3-2/1-61", "energy/power/move/3-2", "energy/power/move/3-2/1-61", "energy/grid", "energy/grid/4-17",
+            "energy/grid/4-17/cap", "energy/grid/allocate", "energy/grid/allocate/4-17", "energy/grid/guild", "energy/grid/guild/0-12", "energy/vault/to/1-61",
+            "energy/market", "energy/market/10-8", "energy/market/shortfall", "energy/offers", "energy/offers/new", "energy/offers/10-8",
+            "energy/offers/11-84", "energy/vault"]);
+        refuses(&["energy/power/infuse/2.5", "energy/power/infuse/-1", "energy/power/infuse/1234567890123456", "energy/power/defuse",
+            "energy/power/defuse/4-2", "energy/power/move/3-2/0-61", "energy/power/move/3-2/1-61/extra", "energy/grid/3-17",
+            "energy/grid/4-17/other", "energy/grid/allocate/0-17", "energy/grid/guild/4-12", "energy/market/11-8", "energy/offers/4-8",
+            "energy/offers/10-8/extra", "energy/vault/send"]);
+    }
+
+    #[test]
+    fn guild_room_routes_scope_a_tab_to_one_guild() {
+        for tab in ["command", "members", "token", "diplomacy", "inbox"] {
+            accepts(&[&format!("guild/{tab}"), &format!("guild/{tab}/0-12")]);
+            refuses(&[&format!("guild/{tab}/1-12"), &format!("guild/{tab}/0-12/unknown")]);
+        }
+        accepts(&["guild/command/rally", "guild/command/0-12/rally", "guild/command/rally/for/1-89", "guild/command/0-12/rally/%24raid%2Fa%3Ab",
+            "guild/command/plan", "guild/command/plan/publish", "guild/command/0-12/plan/%24post", "guild/command/plan/%24post/reader/1-89",
+            "guild/command/priority", "guild/command/found", "guild/members/station/4-37", "guild/members/0-12/station/4-37",
+            "guild/members/raid-unread", "guild/members/0-12/player/1-89", "guild/members/admit", "guild/members/admit/1-89",
+            "guild/members/ranks", "guild/members/0-12/rank", "guild/token/send", "guild/token/0-12/bank", "guild/diplomacy/0-12/targets"]);
+        refuses(&["guild/command/rally/for/0-89", "guild/command/rally/raid", "guild/command/rally/%24", "guild/command/rally/%24bad%00",
+            "guild/command/plan/%24post/reader/0-12", "guild/command/plan/%24post/extra", "guild/command/found/extra",
+            "guild/members/station/1-37", "guild/members/player", "guild/members/player/4-89", "guild/members/rank/1-89",
+            "guild/token/mint", "guild/diplomacy/targets", "guild/inbox/0-12/extra", "guild/command/0-12/0-13"]);
+    }
+
+    #[test]
+    fn message_routes_name_an_account_a_room_and_a_message() {
+        let room = "comms/0-1%231-8/!ops%3As";
+        accepts(&["comms/inbox", "comms/inbox/new", "comms/inbox/rooms", "comms/people", "comms/search", "comms/identity",
+            "comms/identity/connection", "comms/object/2-8812", "comms/dm/1-61", "comms/inbox/0-1", "comms/inbox/0-1/!ops%3As", room]);
+        for tail in ["/manage", "/event/%24raid%2Fa", "/event/%24raid%2Fa/thread", "/thread/%24raid%2Fa"] {
+            accepts(&[&format!("{room}{tail}"), &format!("comms/inbox/0-1%231-8/!ops%3As{tail}")]);
+        }
+        refuses(&["comms/object/7-1/extra", "comms/dm/1-61/extra", "comms/inbox/1-1/!ops%3As/manage", "comms/0-1%232-8/!ops%3As/manage",
+            "comms/0-1/!ops%3As/manage/extra", "comms/0-1/!ops%3As/event/%24a/reply", "comms/0-1/!ops%3As/thread/raid",
+            "comms/0-1/!ops%3As/thread/%24", "comms/0-1/!ops%3As/thread/%24a/extra", "comms/0-1/!ops%00/manage"]);
+    }
+
+    #[test]
+    fn intel_room_routes_are_fixed_views_and_exact_subjects() {
+        accepts(&["lab/stats", "lab/stats/galaxy", "lab/stats/economy", "lab/stats/engine", "lab/stats/best", "lab/stats/charts",
+            "lab/stats/charts/saved/Ore%20by%20day", "lab/stats/charts/providers/10-4", "lab/stats/charts/providers/10-4%2C10-9",
+            "lab/stats/contest", "lab/telemetry", "lab/telemetry/join", "lab/telemetry/learn", "lab/telemetry/stay", "lab/telemetry/leaving",
+            "lab/telemetry/data", "lab/telemetry/data/history", "lab/grass", "lab/grass/watches", "lab/history", "lab/history/me",
+            "lab/history/armada", "lab/history/guild", "lab/history/acts", "lab/history/raid", "lab/history/raid/2-17", "lab/record",
+            "lab/record/1-194", "lab/record/hulls", "lab/record/hulls/1-194"]);
+        refuses(&["lab/stats/other", "lab/stats/charts/saved", "lab/stats/charts/saved/%00", "lab/stats/charts/saved/a/b",
+            "lab/stats/charts/providers/11-4", "lab/stats/charts/providers/10-4,10-9", "lab/stats/charts/providers/10-4%2C",
+            "lab/stats/charts/providers/10-1%2C10-2%2C10-3%2C10-4%2C10-5%2C10-6%2C10-7%2C10-8%2C10-9", "lab/telemetry/other",
+            "lab/telemetry/join/history", "lab/grass/other", "lab/history/raid/9-17", "lab/history/other", "lab/record/2-194",
+            "lab/record/hulls/0-1", "lab/record/1-194/extra"]);
+    }
+
+    #[test]
+    fn deck_work_and_system_routes_are_fixed_words_and_safe_names() {
+        accepts(&["decks/library", "decks/night-watch", "decks/night-watch/share", "cluster/queue", "cluster/queue/finished",
+            "cluster/queue/task/5-17%3Abuild", "cluster/cluster", "cluster/cluster/grants", "cluster/cluster/links",
+            "cluster/cluster/links/!crew%3As", "cluster/cluster/bounty", "cluster/cluster/bounty/!crew%3As", "cluster/cluster/share",
+            "cluster/engine", "settings/status", "settings/status/signing", "settings/status/agents", "settings/status/updates",
+            "settings/settings", "settings/settings/routes", "settings/settings/engine", "settings/settings/prices",
+            "settings/settings/windows", "settings/settings/automation", "settings/settings/strip", "settings/sound",
+            "settings/sound/cue/raid.incoming", "settings/sound/cue/ui%3Aclick-2", "settings/accounts"]);
+        refuses(&["decks/night%20watch", "decks/night-watch/edit", "decks/night-watch/share/extra", "cluster/queue/task",
+            "cluster/queue/task/%0A", "cluster/queue/task/a/b", "cluster/queue/other", "cluster/cluster/grants/extra",
+            "cluster/cluster/links/%00", "cluster/engine/extra", "settings/status/other", "settings/settings/other",
+            "settings/sound/cue", "settings/sound/cue/Raid", "settings/sound/cue/a%2Fb", "settings/sound/cue/a/b", "settings/accounts/keys"]);
+        assert!(console_route(&format!("settings/sound/cue/{}", "a".repeat(97))).is_err());
+    }
+
+    /// The menu-bar menu is built beside the strip, and every door the menu
+    /// itself can hold is a route (mcp/tray.rs holds its own tables to this).
+    #[test]
+    fn the_menu_bar_builder_and_the_menu_bars_doors_are_console_routes() {
+        accepts(&["settings/settings/menubar", "system/settings/menubar"]);
+        refuses(&["settings/settings/menubar/extra", "settings/menubar", "settings/settings/menu-bar"]);
+        accepts(&["armada", "energy", "guild", "cluster", "lab", "decks", "sim", "settings", "comms", "map/2-223",
+            "energy/power", "energy/vault", "armada/replicate", "cluster/cluster", "cluster/queue", "cluster/engine", "armada/orders",
+            "armada/raids", "lab/history/armada", "settings/status"]);
+    }
+
+    #[test]
+    fn sim_and_map_routes_open_exact_battles_and_places() {
+        accepts(&["sim", "sim/challenges", "sim/challenges/finished", "sim/challenges/new", "sim/challenges/new/1-61",
+            "sim/challenges/new/Night%20Guard", "sim/challenges/battle/0-1%231-8/!ops%3As/%24battle%2Fa", "map", "map/sim",
+            "map/2-8812", "map/9-17", "map/2-8812/log", "map/9-17/struct/5-9021"]);
+        refuses(&["sim/record", "sim/challenges/new/%00", "sim/challenges/new/a/b", "sim/challenges/battle/0-1/!ops%3As",
+            "sim/challenges/battle/1-1/!ops%3As/%24a", "sim/challenges/battle/0-1/!ops%3As/a", "sim/challenges/battle/0-1/!ops%3As/%24a/extra",
+            "map/1-61", "map/5-9021", "map/2-", "map/2-8812/guards", "map/2-8812/struct/2-1", "map/2-8812/struct/5-1/extra", "map/sim/extra"]);
+    }
+
+    #[test]
+    fn rail_aliases_open_the_room_they_name() {
+        for (alias, room, tail) in [("work", "cluster", "/queue/finished"), ("intel", "lab", "/record/1-194"),
+            ("system", "settings", "/status/signing"), ("messages", "comms", "/dm/1-61")] {
+            accepts(&[alias, &format!("{alias}{tail}")]);
+            assert_eq!(console_root(&format!("{alias}{tail}")), room);
+            assert_eq!(console_root(&format!("{room}{tail}")), room);
+            refuses(&[&format!("{alias}/no-such-screen/x/y/z"), &format!("{alias}x")]);
+        }
+        // Older routes still open under an alias; a root that is not a room stays refused.
+        accepts(&["intel/lookup/object/2-17", "system/layouts", "spectator/planet/2-17"]);
+        refuses(&["work/", "raids", "work/../armada"]);
+        assert_eq!(console_root("spectator/planet/2-17"), "spectator");
+        assert!(CONSOLE_ALIASES.iter().all(|(alias, room)| !CONSOLE_WORKSPACES.contains(alias) && CONSOLE_WORKSPACES.contains(room)));
+    }
+
+    #[test]
+    fn the_console_opens_at_the_design_size_or_what_the_display_allows() {
+        assert_eq!(console_default_size(None), (1680.0, 1050.0));
+        assert_eq!(console_default_size(Some((2560.0, 1415.0))), (1680.0, 1050.0));
+        // A 1440×900 laptop (menu bar and Dock taken): fitted, title bar kept on screen.
+        assert_eq!(console_default_size(Some((1440.0, 815.5))), (1440.0, 783.0));
+        assert_eq!(console_default_size(Some((1680.0, 1050.0))), (1680.0, 1018.0));
+        assert_eq!(console_default_size(Some((640.0, 480.0))), CONSOLE_MIN_SIZE);
+        for bad in [(0.0, 900.0), (f64::NAN, 900.0), (1440.0, f64::INFINITY), (-1.0, -1.0)] {
+            assert_eq!(console_default_size(Some(bad)), CONSOLE_DEFAULT_SIZE);
+        }
+    }
+
     #[test]
     fn agreement_extension_requires_one_agreement_id() {
         assert!(console_route("energy/market/extend/11-84").is_ok());
@@ -784,22 +1076,71 @@ mod tests {
     }
 
     #[test]
+    fn the_menu_window_follows_the_games_scale_and_fits_inside_it() {
+        assert_eq!(overlay_size((1680.0, 1050.0)), (760.0, 840.0));
+        assert_eq!(overlay_size((1000.0, 700.0)), (380.0, 420.0));
+        // A tall narrow game window: doubled, and no wider than the game.
+        assert_eq!(overlay_size((700.0, 1100.0)), (668.0, 840.0));
+        assert_eq!(overlay_size((300.0, 200.0)), (320.0, 240.0));
+        assert_eq!(OVERLAY_PAGE, "console/menu.html");
+    }
+
+    /// Every route the menu can pick (console/menu.js: rooms and their tabs,
+    /// Messages, maps, the verbs of each object kind, where a need is fixed).
+    #[test]
+    fn every_menu_pick_is_a_console_route() {
+        accepts(&["armada", "armada/orders", "armada/roster", "armada/replicate", "armada/behaviours", "armada/raids",
+            "energy", "energy/power", "energy/grid", "energy/market", "energy/offers", "energy/vault",
+            "guild", "guild/command", "guild/members", "guild/token", "guild/diplomacy", "guild/inbox",
+            "cluster", "cluster/queue", "cluster/cluster", "cluster/engine",
+            "lab", "lab/stats", "lab/telemetry", "lab/grass", "lab/history", "lab/record",
+            "decks", "decks/library", "sim", "sim/challenges",
+            "settings", "settings/status", "settings/settings", "settings/sound", "settings/accounts",
+            "comms", "comms/inbox", "comms/people", "comms/search", "comms/identity", "comms/inbox/new",
+            "map/2-223", "map/9-88",
+            "lab/lookup/object/0-12", "lab/lookup/object/1-61", "lab/lookup/object/2-223", "lab/lookup/object/3-2", "lab/lookup/object/4-17",
+            "lab/lookup/object/5-812", "lab/lookup/object/6-4", "lab/lookup/object/9-88", "lab/lookup/object/10-3", "lab/lookup/object/11-9",
+            "guild/members/0-12", "guild/diplomacy/0-12", "comms/dm/1-61", "lab/record/1-61", "comms/object/2-223", "comms/object/9-88",
+            "lab/history/raid/2-223", "energy/grid/4-17", "energy/market/10-3", "energy/offers/11-9",
+            "armada/orders/defend", "settings/status/agents", "armada/orders/standdown", "armada/orders/targets", "armada/orders/harvest"]);
+    }
+
+    #[test]
     fn simulator_lineups_open_exact_raid_reviews() {
         for wait in ["0", "10", "20", "40"] { assert!(console_route(&format!("armada/raid/2-4/1-271/{wait}")).is_ok()); }
         for route in ["armada/raid/1-4/1-271/0", "armada/raid/2-4/0-1/0", "armada/raid/2-4/1-271/5", "armada/raid/2-4/1-271/0/extra"] { assert!(console_route(route).is_err()); }
     }
 
     #[test]
-    fn appliance_shortcuts_target_unified_workspaces() {
-        for (kind, expected) in [("power", "energy"), (" Replicate ", "armada/replication"), ("cluster", "cluster")] {
+    fn the_three_readings_open_their_console_screens() {
+        for (kind, expected) in [("power", "energy/power"), (" Replicate ", "armada/replicate"), ("cluster", "cluster/cluster")] {
             assert_eq!(appliance_console_route(kind).unwrap(), expected);
             assert!(console_route(expected).is_ok());
         }
-        assert!(console_route("armada/replication/create").is_ok());
-        assert!(console_route("armada/sweep").is_ok());
-        assert!(console_route("armada/replication/queue").is_ok());
-        assert!(console_route("armada/replication/queue/10").is_err());
         assert!(appliance_console_route("unknown").is_err());
+        // Older doors still land.
+        for route in ["armada/replication", "armada/replication/create", "armada/sweep", "armada/replication/queue", "energy", "cluster"] {
+            assert!(console_route(route).is_ok(), "{route}");
+        }
+        assert!(console_route("armada/replication/queue/10").is_err());
+    }
+
+    #[test]
+    fn an_important_line_opens_the_console_only_with_consent_and_not_too_often() {
+        assert!(auto_open_due(false, true, 1_000_000.0, 0.0));
+        assert!(!auto_open_due(false, false, 1_000_000.0, 0.0), "never without board_auto_open");
+        assert!(!auto_open_due(true, true, 1_000_000.0, 0.0), "already open");
+        assert!(!auto_open_due(false, true, 1_000_000.0, 500_000.0), "within ten minutes of the last");
+        assert!(auto_open_due(false, true, 1_200_000.0, 500_000.0));
+    }
+
+    #[test]
+    fn a_retired_window_open_at_last_quit_is_carried_over_once() {
+        assert!(retired_note_was_open(&json!({"open": true}), "open"));
+        assert!(retired_note_was_open(&json!({"open": false, "cards": ["main/fuel-1"]}), "open"));
+        assert!(retired_note_was_open(&json!({"open": false, "decks": ["ops"]}), "open"));
+        assert!(!retired_note_was_open(&json!({"open": false, "workspaces": [], "cards": []}), "open"));
+        assert!(!retired_note_was_open(&json!({}), "open"));
     }
 
     #[test]
@@ -832,11 +1173,10 @@ mod tests {
 
     #[test]
     fn guild_dossiers_launch_the_exact_replacement_workspace() {
-        assert_eq!(console_dossier_route("guild", " 0-12 ").unwrap(), Some("guild/0-12".into()));
-        assert!(console_dossier_route("guild", "1-12").is_err());
-        assert!(console_dossier_route("guild", "settings").is_err());
-        assert!(console_dossier_route("guild", "0-12/defence").is_err());
-        assert_eq!(console_dossier_route("planet", "2-12").unwrap(), None);
+        assert_eq!(dossier_route("guild", " 0-12 ").unwrap(), "guild/0-12");
+        assert!(dossier_route("guild", "1-12").is_err());
+        assert!(dossier_route("guild", "settings").is_err());
+        assert!(dossier_route("guild", "0-12/defence").is_err());
         assert!(console_route("guild/0-12/defence/rally/%24raid%2Fa%3Ab%2B9").is_ok());
         assert!(console_route("guild/0-12/members/station/4-37").is_ok());
         assert!(console_route("guild/0-12/members/raid-unread").is_ok());
@@ -850,13 +1190,32 @@ mod tests {
         for view in ["diplomacy", "targets", "conversations"] { assert!(console_route(&format!("guild/0-12/{view}")).is_ok()); assert!(console_route(&format!("guild/{view}")).is_ok()); }
     }
 
+    /// Every kind a Dossier window could be opened on has a Console screen.
+    #[test]
+    fn every_dossier_kind_opens_a_console_screen() {
+        for (kind, id, route) in [
+            ("player", "1-61", "lab/lookup/object/1-61"), ("replicant", "1-271", "lab/lookup/object/1-271"), ("planet", " 2-4410 ", "lab/lookup/object/2-4410"),
+            ("fleet", "9-61", "lab/lookup/object/9-61"), ("struct", "5-9021", "lab/lookup/object/5-9021"), ("substation", "4-17", "lab/lookup/object/4-17"),
+            ("reactor", "3-2", "lab/lookup/object/3-2"), ("provider", "10-3", "lab/lookup/object/10-3"), ("agreement", "11-9", "lab/lookup/object/11-9"),
+            ("raid", "2-4410", "armada/raids/planet/2-4410"), ("guild", "0-12", "guild/0-12"), ("order", "raid", "armada/orders/raid"),
+            ("behaviour", "bh-night_raider", "armada/behaviour/night_raider"),
+        ] {
+            assert_eq!(dossier_route(kind, id).as_deref(), Ok(route), "{kind}");
+        }
+        assert_eq!(KINDS.len(), 13);
+        // The id must be of the kind named, and nothing but an id.
+        for (kind, id) in [("planet", "1-61"), ("player", "2-4410"), ("struct", "5-9021/../x"), ("planet", ""), ("raid", "raid:2-4410"), ("raid", "9-61"), ("wallet", "1-1")] {
+            assert!(dossier_route(kind, id).is_err(), "{kind} {id}");
+        }
+    }
+
     #[test]
     fn behaviour_popouts_preserve_profile_identity() {
         for id in ["Night-Guard_2", "bh-Night-Guard_2"] {
-            assert_eq!(console_dossier_route("behaviour", id).unwrap().as_deref(), Some("armada/behaviour/Night-Guard_2"));
+            assert_eq!(dossier_route("behaviour", id).as_deref(), Ok("armada/behaviour/Night-Guard_2"));
         }
-        assert!(console_dossier_route("behaviour", "bh-").is_err());
-        assert!(console_dossier_route("behaviour", "bh-worker/missing").is_err());
+        assert!(dossier_route("behaviour", "bh-").is_err());
+        assert!(dossier_route("behaviour", "bh-worker/missing").is_err());
         assert!(console_route(&format!("armada/behaviour/{}", "a".repeat(65))).is_err());
     }
 
@@ -869,12 +1228,12 @@ mod tests {
                 let trace = format!("lab/operations/order/{}{suffix}", order.id);
                 assert_eq!(console_route(&trace).unwrap(), trace);
             }
-            assert_eq!(console_dossier_route("order", order.id).unwrap(), Some(route));
+            assert_eq!(dossier_route("order", order.id), Ok(route));
         }
         for (alias, id) in [("auto_raid", "raid"), ("crew_work", "cluster_work"), ("crew_submit", "cluster_sign"), ("keep_powered", "infuse")] {
-            assert_eq!(console_dossier_route("order", alias).unwrap(), Some(format!("armada/orders/{id}")));
+            assert_eq!(dossier_route("order", alias), Ok(format!("armada/orders/{id}")));
         }
-        assert!(console_dossier_route("order", "missing").is_err());
+        assert!(dossier_route("order", "missing").is_err());
         assert!(console_route("armada/orders/raid/extra").is_err());
         assert!(console_route("armada/orders/missing").is_err());
         assert!(console_route("lab/operations/order/missing").is_err());
@@ -886,42 +1245,5 @@ mod tests {
         assert!(console_route("lab/operations/subject/5-9/extra").is_err());
         assert!(console_route("lab/operations/player/1-23").is_ok());
         assert!(console_route("lab/operations/player/1-23/extra").is_err());
-    }
-
-    #[test]
-    fn dossier_labels_name_one_object_and_refuse_anything_else() {
-        assert_eq!(dossier_label("planet", "2-4410").unwrap(), "dossier-planet-2-4410");
-        assert_eq!(dossier_label("struct", " 5-9021 ").unwrap(), "dossier-struct-5-9021");
-        assert_eq!(dossier_label("behaviour", "bh-night_raider").unwrap(), "dossier-behaviour-bh-night_raider");
-        assert!(dossier_label("planet", "2-4410/../x").is_err());
-        assert!(dossier_label("planet", "").is_err());
-        assert!(dossier_label("wallet", "1-1").is_err(), "13 kinds only");
-        assert!(dossier_label("raid", "raid:2-4410").is_err(), "a raid's id is its planet");
-        for k in KINDS {
-            assert!(is_dossier_label(&dossier_label(k, "1-2").unwrap()));
-        }
-    }
-
-    #[test]
-    fn a_dossier_window_bar_is_its_accessible_name() {
-        assert_eq!(dossier_title("planet", "2-4410"), "Dossier · Planet 2-4410");
-        assert_eq!(dossier_title("player", "Vesk · 1-195"), "Dossier · Player Vesk · 1-195");
-        assert_eq!(dossier_name("planet", "2-4410", Some("North\nRing".into())), "NorthRing");
-    }
-}
-
-#[cfg(test)]
-mod appliance_tests {
-    use super::*;
-
-    #[test]
-    fn appliance_labels_name_one_of_three() {
-        assert_eq!(appliance_label("power").unwrap(), "appliance-power");
-        assert_eq!(appliance_label(" Replicate ").unwrap(), "appliance-replicate");
-        assert!(appliance_label("energy").is_err());
-        assert!(is_appliance_label("appliance-cluster"));
-        assert!(!is_appliance_label("appliance-x"));
-        assert!(!crate::mcp::tools::board_pages::is_untrusted_label("appliance-power"), "an appliance may sign");
-        assert!(crate::mcp::web_board::is_board_window("appliance-power"), "it hears the board events");
     }
 }

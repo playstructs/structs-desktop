@@ -51,8 +51,8 @@ export const RETIRED = [
   ['Hashing on the strip', /\bHashing\b/],
 ];
 
-// A word voided only in some files: the status strip draws in these two.
-export const ONLY_IN = { 'Hashing on the strip': ['orders.js', 'command.js'] };
+// A word voided only in some files: the strip over the game draws in this one.
+export const ONLY_IN = { 'Hashing on the strip': ['structs-config.js'] };
 
 // The same words in lower case inside prose: any literal that is not one
 // snake/kebab key, id, selector or path token.
@@ -70,27 +70,12 @@ export const RETIRED_PROSE = [
 
 // file → [[word, substring of the literal, why]]. Kept short on purpose.
 export const ALLOW = {
-  'board-terminal.js': [
-    ['Team Ops', 'TEAM OPS', '⌘K answers the retired word with its new name (Terminal.RETIRED: typed, then told `Command`)'],
-    ['Pay', 'PAY', '⌘K answers the retired word with its new name (Terminal.RETIRED: typed, then told `Send`)'],
-  ],
   'chat-refs.js': [
     ['Pay', 'Pay', 'reads an older app\'s ref-menu label and redraws it as Send'],
   ],
-  // G1:5's From radiogroup is described `4 can pay`: which purse pays (MODEL §4
-  // ambiguity 1), a verb about money, not the retired Pay act.
-  'guild.js': [['Pay', ' can pay', 'G1:5 From: `4 can pay` (which purse pays), not the retired Pay act']],
   // Combat blocking is a game mechanic (a defender blocks a shot; a tile blocks
   // a deploy), not an Order state: its own capitalised label.
   'raidview-sheet.js': [['Blocked', 'Blocked', 'map legend: a tile no struct can deploy to']],
-  'simulator.js': [['Blocked', 'Blocked by defenders', 'a battle stat: shots a defender blocked']],
-  'structs-achievements.js': [['Blocked', 'Blocked', 'an achievement stat: damage blocked by defenders']],
-  // Waiting on a build phase (IMPLEMENTATION.md §3). Each goes when its phase lands;
-  // the unused-allowance check then fails until the line is deleted here.
-  'board-pages.js': [
-    ['Ledger', 'Ledger entry', 'Phase 7: Team Ops pages retire'],
-    ['Ledger', 'GUILD LEDGER', 'Phase 7: Team Ops pages retire'],
-  ],
 };
 
 // ── String extraction (JS) ─────────────────────────────────────────────────

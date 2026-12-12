@@ -104,9 +104,11 @@ const registered = new Set(
 
 // ── What the window calls ───────────────────────────────────────────────────
 const camelToSnake = (s) => s.replace(/([A-Z])/g, (c) => '_' + c.toLowerCase());
-const front = readdirSync(root + '/frontend')
-  .filter((f) => f.endsWith('.js') && !f.startsWith('_'))
-  .map((f) => 'frontend/' + f);
+const front = [
+  ...readdirSync(root + '/frontend').filter((f) => f.endsWith('.js') && !f.startsWith('_')).map((f) => 'frontend/' + f),
+  // The Console: its rooms reach Rust through services.js (`read('command', {…})`).
+  ...readdirSync(root + '/frontend/console').filter((f) => f.endsWith('.js')).map((f) => 'frontend/console/' + f),
+];
 
 
 // Rust spells the argument snake_case; the window spells it camelCase.
@@ -120,7 +122,7 @@ const calls = [];
 // return invoke(cmd, args)… }`. The r24 room files reach Rust through them
 // (`read0('mcp_diplomacy', {…})`), and a call through a wrapper is exactly as
 // able to misspell a command or an argument as a bare invoke.
-const WRAPPER = /function\s+([A-Za-z0-9_]+)\s*\(\s*cmd\s*,\s*args\s*\)\s*\{[^}]*?\binvoke\(\s*cmd\s*,\s*args\s*\)/g;
+const WRAPPER = /function\s+([A-Za-z0-9_]+)\s*\(\s*(?:cmd|command)\s*,\s*args\s*\)\s*\{[^}]*?\binvoke\(\s*(?:cmd|command)\s*,\s*args(?: \|\| \{\})?\s*\)/g;
 const wrapped = [];
 for (const f of front) {
   const src = readFileSync(root + '/' + f, 'utf8');
@@ -129,7 +131,8 @@ for (const f of front) {
   // reports their keys as arguments: `{request: {mode, args}}` came out as
   // three arguments named request, mode and args.
   const names = ['invoke', ...[...src.matchAll(WRAPPER)].map((w) => w[1]).filter((n) => n !== 'invoke')];
-  const re = new RegExp('\\b(' + names.join('|') + ")\\(\\s*'([a-z0-9_]+)'\\s*(?:,\\s*(\\{))?", 'g');
+  // A whole command name: `read('sound_' + action)` builds one at run time and is not a name to look up.
+  const re = new RegExp('\\b(' + names.join('|') + ")\\(\\s*'([a-z0-9_]+)'(?=\\s*[,)])\\s*(?:,\\s*(\\{))?", 'g');
   let m;
   while ((m = re.exec(src))) {
     calls.push({ cmd: m[2], args: m[3] ? topLevelKeys(src, re.lastIndex - 1) : [], file: f, via: m[1] });
@@ -238,9 +241,27 @@ check('…and every argument matches its parameter name',
     'mcp_replicant_work', 'mcp_replicant_work_open', 'mcp_replicant_work_close',
   ];
   // Routed and registered, but no window calls them yet: named, with why.
+  // The windows that called most of these were retired with Structs Command; the Console
+  // has no control for them yet. Each stays served (Rust and the web board) for when it does.
+  const RETIRED = 'its Structs Command screen was retired; the Console has no control for it yet';
   const UNCALLED = {
-    mcp_guild_ladder_set: 'Ranks (C1:5) shows the ladder; setting it is the owner\'s act, with no window control yet (6E)',
-    mcp_doctrine_decisions: 'a fight\'s decision rows for the web board and later windows; Doctrine reads them through its replay (6D)',
+    mcp_doctrine_decisions: 'a fight\'s decision rows for the web board and later windows (6D)',
+    mcp_ui_prefs: 'Show accounts: ' + RETIRED,
+    mcp_ui_prefs_set: 'Show accounts: ' + RETIRED,
+    viz_day: 'the day chart (net ore and Alpha): ' + RETIRED,
+    viz_flow: 'the lifecycle flow chart: ' + RETIRED,
+    viz_pulse: 'the proof pulse chart: ' + RETIRED,
+    mcp_harvest_waves: 'harvest waves: ' + RETIRED,
+    mcp_chronicle: 'a guild\'s chronicle: ' + RETIRED,
+    mcp_doctrine_save: 'editing a Doctrine rule (Armada ▸ Orders ▸ Doctrine reads and restores versions): ' + RETIRED,
+    mcp_doctrine_undo: 'undoing a Doctrine version: ' + RETIRED,
+    mcp_doctrine_replay: 'replaying a recorded fight: ' + RETIRED,
+    mcp_doctrine_fights: 'the recorded fights list: ' + RETIRED,
+    mcp_doctrine_by_us: 'our picks, replayed: ' + RETIRED,
+    mcp_doctrine_pick_replay: 'one pick, replayed: ' + RETIRED,
+    mcp_replicant_work: 'your replicants\' work for the guild: ' + RETIRED,
+    mcp_replicant_work_open: 'opening replicants\' work to the guild: ' + RETIRED,
+    mcp_replicant_work_close: 'closing it again: ' + RETIRED,
   };
   const web = readFileSync(rustDir + '/mcp/web_board.rs', 'utf8');
   const body = web.slice(web.indexOf('async fn board_invoke('), web.indexOf('\n        other => ('));
@@ -291,40 +312,6 @@ check('…and every argument matches its parameter name',
   for (const c of Object.keys(UNCALLED)) {
     check(c + ' is still uncalled (else drop it from UNCALLED)', !calls.some((x) => x.cmd === c));
   }
-}
-
-/* ── Every area in the manifest is reachable ───────────────────────────────
- *
- * The area tabs were hand-written in board.html beside `AREAS`, so adding an
- * area left it routable, paged, sub-navigated — and completely unreachable,
- * because nothing in the nav pointed at it. Two lists of the same thing.
- */
-{
-  console.log('\n— the nav is the manifest');
-  const boardJs = readFileSync(root + "/frontend/board.js", "utf8");
-  const boardHtml = readFileSync(root + "/frontend/board.html", "utf8");
-  const areas = [...boardJs.matchAll(/\{ key: '([a-z]+)', label: '([A-Za-z ]+)', sections:/g)]
-    .map((m) => ({ key: m[1], label: m[2] }));
-  check('the manifest parses', areas.length >= 6, JSON.stringify(areas.map((a) => a.key)));
-  const tabs = [...boardHtml.matchAll(/data-area="([a-z]+)"/g)].map((m) => m[1]);
-  check('every area has a tab in the first paint',
-    areas.every((a) => tabs.includes(a.key)),
-    'manifest: ' + areas.map((a) => a.key).join(',') + ' | tabs: ' + tabs.join(','));
-  check('…in the manifest’s own order',
-    tabs.join(',') === areas.map((a) => a.key).join(','),
-    'tabs: ' + tabs.join(',') + ' | manifest: ' + areas.map((a) => a.key).join(','));
-  // …and the markup is only the first paint: the router reconciles it, so an
-  // area added to the manifest alone still appears.
-  check('the router reconciles the tabs against the manifest',
-    /function syncAreaTabs\(\)/.test(boardJs) && /syncAreaTabs\(\);/.test(boardJs),
-    'without this, the html list is a second source of truth');
-
-  // Explore's page div has to exist or the router hides a page that is not there.
-  check('every page in the manifest has a container',
-    [...boardJs.matchAll(/page: '([a-z]+)'/g)].map((m) => m[1])
-      .filter((p, i, a) => a.indexOf(p) === i)
-      .every((p) => boardHtml.includes('id="page-' + p + '"') || p === 'gamestats'),
-    'a section pointing at a missing div renders nothing at all');
 }
 
 console.log(failures ? `\n${failures} failing check(s)` : '\nall checks passed');

@@ -304,6 +304,11 @@
   // `embed=1`: this view is inside a Terminal card. The card owns the frame,
   // and the log and Comms rails are cards of their own — see raidview.html.
   if (params.embed === '1') document.documentElement.setAttribute('data-embed', '');
+  // `hud=0` (with `embed=1`): the Console's Map room frames this page between
+  // two panels of its own that carry the planet's readings, so the two corner
+  // status bars and the where-chip stand down. The map, tile selection, both
+  // action bars and every animation stay.
+  if (params.embed === '1' && params.hud === '0') document.documentElement.setAttribute('data-hud', 'off');
   // `sim=1`: the Battle Simulator's board — two fleets away from home, served
   // by simulator-host.js through bridge.js. No Comms, no planet resources.
   if (params.sim === '1') document.documentElement.setAttribute('data-sim', '');
@@ -1313,7 +1318,22 @@
     if (window.RaidMap) window.RaidMap.syncSelection();   // P5-M
   }
 
+  // The page that frames this map (the Console's Map room) draws the selected
+  // struct in its own panel, so it is told what is selected. Ids only, same
+  // origin only, and only when the selection actually changed.
+  var toldSelection;
+  function tellSelection(id) {
+    if (params.embed !== '1' || !window.parent || window.parent === window) return;
+    var tile = !id && state.selectedTile ? String(state.selectedTile.key || '') : null;
+    var key = (id || '') + '|' + (tile || '');
+    if (key === toldSelection) return;
+    toldSelection = key;
+    var origin = String(location.origin || '');
+    try { window.parent.postMessage({ type: 'rv-select', struct: id || null, tile: tile }, origin === 'null' || !origin ? '*' : origin); } catch (e) { /* gone */ }
+  }
+
   function applySelection(id) {
+    tellSelection(id && state.structsById[id] ? id : null);
     // Clear any previous ring.
     var old = document.querySelectorAll('.rv-focus-ring');
     for (var i = 0; i < old.length; i++) old[i].remove();
@@ -1593,12 +1613,24 @@
   function arm(p) {
     var same = state.pending && state.pending.struct.id === p.struct.id && state.pending.action === p.action && state.pending.weapon === p.weapon;
     state.pending = same ? null : p;
+    tellArmed();
     markTargets();
     if (state.selectedId) applySelection(state.selectedId);
+  }
+  /* The framing page (the simulator window) shows what its selected struct
+   * has armed: the action waiting on a target, by name only. */
+  function tellArmed() {
+    if (params.embed !== '1' || !window.parent || window.parent === window) return;
+    var p = state.pending, origin = String(location.origin || '');
+    try {
+      window.parent.postMessage({ type: 'rv-armed', struct: p ? p.struct.id : null, action: p ? String(p.action || '') : null, weapon: p ? String(p.weapon || '') : null },
+        origin === 'null' || !origin ? '*' : origin);
+    } catch (e) { /* gone */ }
   }
   function cancelPending() {
     if (!state.pending) return;
     state.pending = null;
+    tellArmed();
     markTargets();
     if (state.selectedId) applySelection(state.selectedId);
   }

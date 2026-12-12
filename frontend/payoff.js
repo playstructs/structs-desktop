@@ -304,13 +304,6 @@
       };
     });
   }
-  /* A place in Command from any window (the raid window asks the app to open it there). */
-  function goCommand(section, tab) {
-    var C = window.Command;
-    if (C && C.go) { C.go(section, tab); return; }
-    invoke('open_board_window', { section: section + (tab ? '/' + tab : '') }).catch(function () { return null; });
-  }
-
   // ── the After action card (P1:2, P1:3) ──────────────────────────────────
   function section(title, cls) {
     var s = el('section', 'col p1-sec' + (cls ? ' ' + cls : ''));
@@ -618,16 +611,12 @@
     } catch (e) { /* none */ }
     return null;
   }
-  /* Remember the raid and open Military › Raids, which leads with its After action. */
+  /* After action: the raid's history in the Console (Intel ▸ History). */
   function open(planet, o) {
     if (!/^2-\d+$/.test(str(planet))) return false;
     mem.pending = Object.assign({ planet: str(planet), at_ms: clockNow() }, o || {});
-    var C = window.Command;
-    if (C && C.go) { C.go('war', 'after'); return true; }
-    // Another window (the raid view): hand it over, then ask the app to open Command there.
-    var s = store();
-    try { if (s) s.setItem(PENDING_KEY, JSON.stringify(mem.pending)); } catch (e) { /* the window still opens */ }
-    invoke('open_board_window', { section: 'war/after' }).catch(function () { return null; });
+    // The raid window: the Console opens on this planet's raid history.
+    invoke('open_console_window', { route: 'lab/history/raid/' + str(planet) }).catch(function () { return null; });
     return true;
   }
   function clear() { mem.pending = null; }
@@ -640,7 +629,6 @@
     after: after,
     harm: harm,
     landing: landing,
-    goCommand: goCommand,
     open: open,
     pending: pending,
     clear: clear,

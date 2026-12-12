@@ -1,49 +1,15 @@
-//! `structs_board` — the team operations board. One at-a-glance command view of
-//! the whole force for the human AND the agent to share: primary status, the
-//! team-wide PoW queue, active threats, and recommended next moves.
-//!
-//! Returns the board as text (the agent's situational awareness) and drives a
-//! native, app-owned **second window** ("Team Ops"). Pass `open:true` once to
-//! spawn that window; every call (looped) pushes a live `board-update` event so
-//! it refreshes in place — no browser, no file polling. The window's page
-//! (`frontend/board.html`) pulls the latest via the `mcp_board_html` command on
-//! load, so it paints immediately too.
+//! `structs_board` — the operations board, as text. One at-a-glance view of the
+//! whole force for the agent: primary status, the team-wide PoW queue, active
+//! threats, and recommended next moves. The player's own view of the same
+//! things is the Console; `open:true` brings it forward.
 
 use rmcp::model::ContentBlock as Content;
 use serde::Deserialize;
 use std::collections::HashMap;
-use std::sync::{Arc, LazyLock, Mutex};
-use tauri::{Emitter, Manager};
+use std::sync::Arc;
 
 use crate::game_state::GAME_STATE;
 use crate::hasher::types::TaskRegistry;
-
-/// Last-rendered board inner-HTML, so the board window can paint on load (before
-/// the next push) via the `mcp_board_html` command.
-/// Escape text for the board's inner HTML.
-///
-/// Quotes included, though every current use is text content where they are
-/// harmless. The markup here quotes attributes with SINGLE quotes, so the day
-/// somebody moves an escaped value into one — a `title`, an `aria-label` — an
-/// apostrophe in a name breaks out. Some of these names are other players'
-/// (threat labels carry them), so that is not a hypothetical attacker.
-/// Completing the escaper removes the class rather than the instance.
-fn html_escape(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&#39;")
-}
-
-pub static LAST_BOARD: LazyLock<Mutex<String>> =
-    LazyLock::new(|| Mutex::new("<div class='k'>Waiting for the first board update…</div>".to_string()));
-
-/// Tauri command the board window invokes on load to fetch the current board.
-#[tauri::command(async)]
-pub fn mcp_board_html() -> String {
-    LAST_BOARD.lock().map(|g| g.clone()).unwrap_or_default()
-}
 
 /// Tauri command: the registered virtual players, for the board's map dropdown.
 #[tauri::command(async)]
@@ -57,7 +23,7 @@ pub fn mcp_vplayer_list() -> Vec<serde_json::Value> {
 
 #[derive(Debug, Default, Deserialize)]
 pub struct BoardParams {
-    /// Spawn the native "Team Ops" window (do this once; later calls refresh it live).
+    /// Bring the Console forward (the player's own view of the board).
     #[serde(default)]
     pub open: bool,
     /// Also render the older in-app overlay via structs_ui (off by default).
@@ -128,25 +94,19 @@ pub async fn execute(
     let render = render_board(registry).await;
     let mut out = render.text;
 
-    // Cache for first-paint, spawn the window on demand, and push a live update.
-    if let Ok(mut g) = LAST_BOARD.lock() {
-        *g = render.inner_html.clone();
-    }
-    if params.open && app.get_webview_window("board").is_none() {
-        match crate::mcp::board_window::build_board_window(app) {
-            Ok(_) => out.push_str(
-                "\nOpened the Command window — it refreshes on its own; no need to loop structs_board.\n",
-            ),
-            Err(e) => out.push_str(&format!("\n(couldn't open the Command window: {})\n", e)),
+    if params.open {
+        let was_open = crate::mcp::command_windows::console_is_open(app);
+        if crate::mcp::command_windows::summon_console(app, "structs_board open") {
+            if !was_open {
+                out.push_str("\nOpened the Console — it refreshes on its own; no need to loop structs_board.\n");
+            }
+        } else {
+            out.push_str("\n(couldn't open the Console)\n");
         }
     }
-    // emit_board targets the board window + web viewers; never the main game
-    // window.
-    crate::mcp::web_board::emit_board(app, "board-update", serde_json::json!({ "html": render.inner_html }));
 
-    // ── Optional summary push into the Team Ops EVENT FEED ──
-    // Team/vplayer info never renders in the MAIN game window; `push` pipes a
-    // one-line summary into the board's event feed instead.
+    // ── Optional summary push into the feed ──
+    // `push` pipes a one-line summary into the one feed (Needs you ▸ All events).
     if params.push {
         // The agent's own summary: an AGENT line about nothing in particular.
         let mut l = crate::mcp::feed::FeedLine::new(crate::mcp::feed::Actor::Agent, crate::mcp::feed::clean(&render.push_line))
@@ -159,13 +119,9 @@ pub async fn execute(
     vec![Content::text(out)]
 }
 
-/// Everything the board needs, computed once: the agent-facing text, the
-/// window inner-HTML, and the one-line event-feed summary. Shared by the
-/// `structs_board` tool and the window's own `mcp_board_refresh` command so the
-/// two renders never drift.
+/// The board, computed once: the agent-facing text and the one-line feed summary.
 struct BoardRender {
     text: String,
-    inner_html: String,
     push_line: String,
 }
 
@@ -365,146 +321,6 @@ async fn render_board(registry: &Arc<TaskRegistry>) -> BoardRender {
         out.push_str(&format!("   • {}\n", r));
     }
 
-    // ── Inner HTML for the window, using genuine SUI components so it matches
-    //    the game (board.html links the real sui.css + a sui-theme-player wrapper).
-    // Quotes included, though every current use is text content where they
-    // are harmless. The markup here quotes attributes with SINGLE quotes, so
-    // the day somebody moves an escaped value into one — a `title`, an
-    // `aria-label` — an apostrophe in a name breaks out. Some of these names
-    // are other players' (threat labels carry them), so that is not a
-    // hypothetical attacker. Completing the escaper costs nothing and removes
-    // the class rather than the instance.
-    let esc = html_escape;
-    // Drop any leading non-ASCII (emoji prefix from threat labels) — the board
-    // uses real SUI icons instead, never emoji.
-    let strip_emoji = |s: &str| -> String {
-        s.trim_start().trim_start_matches(|c: char| !c.is_ascii()).trim_start().to_string()
-    };
-    // A label↔value row inside a sui-data-card, with an optional real SUI icon.
-    // `icon` is a sui-icon-* or icon-* class from sui.css (empty = no icon).
-    let irow = |icon: &str, label: &str, value: String| {
-        let ic = if icon.is_empty() {
-            String::new()
-        } else {
-            format!("<i class='sui-icon {} sui-icon-sm'></i> ", icon)
-        };
-        format!(
-            "<div class='sui-data-card-row'><span>{}{}</span><span class='ops-val'>{}</span></div>",
-            ic, label, value
-        )
-    };
-    let card = |title: &str, body: String| {
-        format!(
-            "<div class='sui-data-card sui-theme-player'><div class='sui-data-card-header'>{}</div>\
-<div class='sui-data-card-body sui-mod-spacing-xl'>{}</div></div>",
-            title, body
-        )
-    };
-
-    let charge_badge = format!(
-        "<span class='sui-badge'>{} {}</span>",
-        charge,
-        if charge_ready { "READY" } else { "charging" }
-    );
-    let status_card = card(
-        "PRIMARY",
-        format!(
-            "{}{}{}{}{}{}",
-            irow("", "Charge", charge_badge),
-            // `format_power` has existed unused since the formatters landed;
-            // printing raw milliwatts as "5672579.0 / 5685836.0W" was both
-            // wrong by 1000 and unreadable.
-            irow("sui-icon-energy", "Power", format!(
-                "{} / {} &nbsp;({:.0}% free)",
-                crate::mcp::tools::format::format_power(load),
-                crate::mcp::tools::format::format_power(cap),
-                margin
-            )),
-            irow("sui-icon-deployed-structs", "Structs online", format!("{} / {}", nonline, nstructs)),
-            // Ore and Alpha are QUANTITIES and must carry their units — this
-            // card printed both as bare integers, so "7546" could equally have
-            // been 7546 μg or 7546 g (it is the latter). `alpha` arrives from
-            // the webapp in whole Alpha, i.e. GRAMS, so the ladder — which
-            // takes ualpha — needs the 10^6.
-            irow("sui-icon-alpha-ore", "Ore", crate::mcp::tools::format::format_ore(ore)),
-            irow("sui-icon-alpha-matter", "Alpha", crate::mcp::tools::format::format_alpha(alpha * 1e6)),
-            irow("sui-icon-players", "Virtual players", format!("{}", nvp)),
-        ),
-    );
-
-    let pow_extra = if type_summary.is_empty() {
-        String::new()
-    } else {
-        irow("", "Types", esc(&type_summary.join(", ")))
-    };
-    let pow_card = card(
-        "PoW QUEUE",
-        format!(
-            "{}{}",
-            irow("icon-in-progress", "Running / Waiting / Done", format!("{} / {} / {}", running, waiting, completed)),
-            pow_extra
-        ),
-    );
-
-    let threats_body = if threats.is_empty() {
-        "<div class='sui-data-card-row'><span><i class='sui-icon icon-success sui-icon-sm sui-text-primary'></i> no threats (last 2m)</span></div>".to_string()
-    } else {
-        let items: String = threats
-            .iter()
-            .take(10)
-            .map(|t| format!(
-                "<div class='sui-message-inline-alert'><i class='sui-icon sui-icon-attacker sui-icon-sm sui-text-destructive'></i> <span class='sui-message-inline-alert-text'>{}</span></div>",
-                esc(&strip_emoji(t))
-            ))
-            .collect();
-        format!(
-            "<div class='sui-data-card-row'><span><i class='sui-icon icon-alert sui-icon-sm sui-text-destructive'></i> {} active</span></div>{}",
-            threats.len(),
-            items
-        )
-    };
-    let threats_card = card("THREATS", threats_body);
-
-    let rec_items: String = recs.iter().map(|r| format!("<li>{}</li>", esc(r))).collect();
-    let rec_card = card("RECOMMENDED", format!("<ul class='ops-list'>{}</ul>", rec_items));
-
-    let guild_card = if let Some(gp) = &gpower {
-        // Was hard-wired to kW, which printed a 15.5 MW substation as
-        // "15515.70 kW" — five digits where the ladder gives two. Same
-        // formatter as every other power figure on the board.
-        let m = |w: f64| crate::mcp::tools::format::format_power(w);
-        // Capacity and load are read AGAINST each other, so they share a unit:
-        // per-value laddering printed "15.52MW capacity" beside "0mW load",
-        // which is the one comparison this card exists to support.
-        let pair = crate::mcp::tools::format::power_column(&[gp.sub_capacity, gp.sub_load]);
-        card(
-            "GUILD POWER",
-            format!(
-                "{}{}{}{}{}",
-                irow(
-                    "sui-icon-energy",
-                    "Reactor fuel",
-                    format!("{} &nbsp;({}% commission)", m(gp.reactor_fuel), (gp.reactor_commission * 100.0) as i64)
-                ),
-                irow("", "Substation capacity", format!("{} &nbsp;· {} connections", pair(gp.sub_capacity), gp.sub_connection_count)),
-                irow("", "Per-connection", format!("{} &nbsp;(&rarr; {} with 1 more)", m(gp.sub_connection_capacity), m(gp.share_if_one_more))),
-                irow("", "Substation load", pair(gp.sub_load)),
-                irow(
-                    if gp.supportable_more > 0 { "icon-success" } else { "icon-alert" },
-                    "Growth headroom",
-                    format!("~{} more players", gp.supportable_more)
-                ),
-            ),
-        )
-    } else {
-        String::new()
-    };
-
-    let inner = format!(
-        "{}{}{}{}{}<div class='ops-title'>{} {} · live</div>",
-        status_card, guild_card, pow_card, threats_card, rec_card, esc(&pid), esc(&name)
-    );
-
     // `load`/`cap` are MILLIWATTS. Printing them with a bare "W" suffix was the
     // exact off-by-1000 the status card had fixed and this line still carried,
     // so the feed summary read "15407370.0/15467472.0W".
@@ -517,34 +333,7 @@ async fn render_board(registry: &Arc<TaskRegistry>) -> BoardRender {
         if threats.is_empty() { "no threats".to_string() } else { format!("⚠ {} threats", threats.len()) }
     );
 
-    BoardRender { text: out, inner_html: inner, push_line }
-}
-
-/// Tauri command: the board window's OWN refresh. Recomputes the board and
-/// returns the fresh inner-HTML so the window stays live on a timer + a Refresh
-/// button, WITHOUT an agent looping structs_board. That gap left the header
-/// frozen at the "waiting for first update" placeholder while only the
-/// independently-pushed event feed moved. Also re-caches LAST_BOARD and emits
-/// board-update so first-paint and any other listeners stay in sync.
-#[tauri::command]
-pub async fn mcp_board_refresh(
-    app: tauri::AppHandle,
-    registry: tauri::State<'_, Arc<TaskRegistry>>,
-) -> Result<String, String> {
-    mcp_board_refresh_impl(&app, registry.inner()).await
-}
-
-/// Body of `mcp_board_refresh`, callable without Tauri state (web dashboard).
-pub async fn mcp_board_refresh_impl(
-    app: &tauri::AppHandle,
-    registry: &Arc<TaskRegistry>,
-) -> Result<String, String> {
-    let render = render_board(registry).await;
-    if let Ok(mut g) = LAST_BOARD.lock() {
-        *g = render.inner_html.clone();
-    }
-    crate::mcp::web_board::emit_board(app, "board-update", serde_json::json!({ "html": render.inner_html }));
-    Ok(render.inner_html)
+    BoardRender { text: out, push_line }
 }
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -630,24 +419,6 @@ async fn show_component(
 
 #[cfg(test)]
 mod component_tests {
-    /// The board builds HTML by hand, and some of the text in it is other
-    /// players' names.
-    #[test]
-    fn the_board_escaper_covers_every_breakout() {
-        use super::html_escape;
-        assert_eq!(html_escape("<script>"), "&lt;script&gt;");
-        assert_eq!(html_escape("a & b"), "a &amp; b");
-        // Ampersand first, or the entities it writes get re-escaped into
-        // "&amp;lt;" and the markup shows the escape rather than the text.
-        assert_eq!(html_escape("&lt;"), "&amp;lt;");
-        // Attributes here are single-quoted, so an apostrophe is the breakout
-        // character — not the double quote people remember.
-        assert_eq!(html_escape("O'Brien"), "O&#39;Brien");
-        assert_eq!(html_escape("say \"hi\""), "say &quot;hi&quot;");
-        // Ordinary text is left alone.
-        assert_eq!(html_escape("Marklifer"), "Marklifer");
-    }
-
     use super::*;
     use serde_json::json;
 

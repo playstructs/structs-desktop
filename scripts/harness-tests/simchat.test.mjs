@@ -7,12 +7,15 @@
 //    battle in miniature, in every state the canvas named.
 // 3. The timeline wiring (frontend/chat-sim.js): a challenge's thread folds
 //    into its card; only a run that took first place reaches the room.
-// 4. The simulator page (simulator.html + simulator-social.js) against a
-//    stub Tauri: a challenge opens locked with its panel, a best posts itself
+// 4. The simulator window (simulator.html + simulator.js + simulator-social.js)
+//    against a stub Tauri: the real map's frame between two SUI panels — what
+//    it is served and what is heard from it — setup, battle, pause, pop-out,
+//    debrief; a challenge opens locked with its panel, a best posts itself
 //    into the thread, a battle addressed to a player is sent to them, Post
-//    to… lists rooms and posts by codes alone, and Play live opens a match
-//    with a player or in a room.
-import { JSDOM } from 'jsdom';
+//    to… lists rooms and posts by codes alone, Play live opens a match with a
+//    player or in a room, a live battle from both seats (a draw offered and
+//    agreed), and raid mode on a planet as it stands.
+import { JSDOM, ResourceLoader } from 'jsdom';
 import { readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -160,16 +163,32 @@ const entry = (rank, sender, name, o) => ({ rank, sender, name, player_id: sende
   check('Play hands the simulator the room, the thread and the battle — nothing else', play && play[1].roomId === '!r:h' && play[1].eventId === '$root' && play[1].battle === battle && Object.keys(play[1]).sort().join() === 'battle,eventId,guildId,roomId');
 }
 
-/* ── 4. The simulator ──────────────────────────────────────────────────── */
-async function simulator(context, answers = {}) {
+/* ── 4. The simulator window ───────────────────────────────────────────────
+ * simulator.html: the real map (raidview.html in a frame) between two SUI
+ * panels. The frame's page is not loaded here — what the window SERVES it
+ * (the bridge's answers and events) and what it HEARS from it (`rv-select`,
+ * `rv-armed`) are the contract, and both are driven by message. */
+class NoMap extends ResourceLoader {
+  fetch(url, options) {
+    if (/raidview\.html/.test(url)) { const p = Promise.resolve(Buffer.from('<!doctype html><title>map</title>')); p.abort = () => {}; return p; }
+    return super.fetch(url, options);
+  }
+}
+// A file:// page has no storage of its own: one is stood in.
+function storage(w) {
+  const kept = {};
+  Object.defineProperty(w, 'localStorage', { value: { getItem: (k) => (k in kept ? kept[k] : null), setItem: (k, v) => { kept[k] = String(v); }, removeItem: (k) => { delete kept[k]; } } });
+}
+async function simulator(context, answers = {}, search = '') {
   const page = resolve(repo, 'frontend/simulator.html');
   const calls = [];
   const subs = {};
   let pending = context;
   const sdom = await JSDOM.fromFile(page, {
-    url: pathToFileURL(page).href, runScripts: 'dangerously', resources: 'usable', pretendToBeVisual: true,
+    url: pathToFileURL(page).href + search, runScripts: 'dangerously', resources: new NoMap(), pretendToBeVisual: true,
     beforeParse(sw) {
       sw.HTMLCanvasElement.prototype.getContext = () => null;
+      storage(sw);
       sw.navigator.clipboard = { writeText: (t) => { (sw.__copied = sw.__copied || []).push(t); return Promise.resolve(); } };
       sw.__TAURI__ = {
         core: { invoke: (cmd, args) => {
@@ -185,8 +204,322 @@ async function simulator(context, answers = {}) {
   const sw = sdom.window;
   for (let i = 0; i < 100 && !sw.Simulator; i++) await tick(20);
   await tick(50);
-  // setPending(c): the next context Rust would hand over (Simulator.takeContext takes it).
-  return { sw, calls, subs, $: (id) => sw.document.getElementById(id), setPending: (c) => { pending = c; }, close: () => sdom.window.close() };
+  const $ = (id) => sw.document.getElementById(id);
+  const posted = [];
+  // What the window posts to the map's frame: bridge results and events.
+  const frameWin = () => { const fw = $('board').contentWindow; if (fw && !fw.__spied) { fw.__spied = true; fw.postMessage = (m) => posted.push(m); } return fw; };
+  const hear = (data, source) => sw.dispatchEvent(new sw.MessageEvent('message', { data, source: source === undefined ? frameWin() : source }));
+  let seq = 0;
+  const ask = async (cmd, args = {}) => {
+    const id = 'q' + (++seq);
+    hear({ structs: 'bridge', kind: 'invoke', id, cmd, args });
+    await tick(10);
+    return posted.filter((m) => m.kind === 'result' && m.id === id)[0];
+  };
+  const click = (n) => n.dispatchEvent(new sw.MouseEvent('click', { bubbles: true, cancelable: true }));
+  const off = (n) => !n || n.getAttribute('aria-disabled') === 'true';
+  const link = (words, scope) => [...(scope || sw.document).querySelectorAll('a')].filter((a) => text(a) === words)[0];
+  return { sw, calls, subs, $, posted, frameWin, hear, ask, click, off, link,
+    select: (struct, tile) => hear({ type: 'rv-select', struct: struct || null, tile: tile || null }),
+    left: () => text($('sim-left')), right: () => text($('sim-right')), over: () => text($('sim-over')),
+    setPending: (c) => { pending = c; }, close: () => sdom.window.close() };
+}
+
+/* Start the battle on the board and fly it to a victory: their command ship,
+ * one health left, shot by yours from its own ambit. Returns the host. */
+async function win(s) {
+  s.click(s.$('start'));
+  await tick(3200);
+  const host = s.sw.Simulator.getHost();
+  host.scheduleBlock = () => {}; host.scheduleAi = () => {};
+  host.said = { phase: text(s.$('sim-phase')), right: s.right() };
+  const structs = host.snapshot().structs;
+  const theirs = structs.filter((x) => x.side === 'attacker' && x.is_command)[0], mine = structs.filter((x) => x.side === 'defender' && x.is_command)[0];
+  host.chain.structs[theirs.id].health = 1;
+  host.chain.structs[mine.id].ambit = host.chain.structs[theirs.id].ambit;
+  for (let i = 0; i < 12 && !host.finished; i++) {
+    host.chain.submit('1-1', { '@type': '/structs.structs.MsgStructAttack', operatingStructId: mine.id, targetStructId: [theirs.id], weaponSystem: 'primaryWeapon' });
+    host.block();
+  }
+  await tick(2700);
+  return host;
+}
+
+{
+  console.log('\n— the window: the real map between two panels');
+  const s = await simulator(null);
+  const { sw, $, click } = s;
+  const st = () => sw.Simulator.getSettings();
+  const n = (side) => sw.Simulator.getLayout().filter((u) => u.side === side).length;
+  check('one window: a panel each side, the map\'s frame between them', $('sim-left').matches('.sui-panel') && $('sim-right').matches('.sui-panel')
+    && $('sim-left').nextElementSibling === $('sim-mid') && $('sim-mid').nextElementSibling === $('sim-right') && $('board').closest('#sim-mid'));
+  const src = $('board').getAttribute('src');
+  check('the frame is the Map Viewer in sim mode, its corner HUD off, reporting what is selected', /^raidview\.html\?planet=2-1&label=sim&sim=1&embed=1&hud=0/.test(src), src);
+  const steps = [...$('sim-left').querySelectorAll('.sui-screen-nav-item')];
+  check('the left panel\'s nav is the steps: Setup current, the others not yet open', steps.map(text).join(' ') === 'SETUP BATTLE DEBRIEF'
+    && steps[0].matches('.sui-mod-active[aria-current="step"]') && s.off(steps[1]) && s.off(steps[2]));
+  check('the right panel says what the round is', text($('sim-mode')) === 'SIMULATOR');
+  check('no kit of its own: nothing of the old deck is on the page', !sw.SimDeck && !sw.document.querySelector('[class*="d-panel"], [class*="d-btn"], #arena, #menu-page-layout'));
+
+  const state = await s.ask('mcp_raid_state');
+  const structs = state.value.snapshot.structs;
+  check('the map is served both fleets as configured', state.ok && structs.length === 18 && structs.filter((x) => x.side === 'defender').length === 9
+    && structs.filter((x) => x.is_command).length === 2 && state.value.snapshot.sim === true && !!state.value.snapshot.raiding_fleet);
+  check('…with no key to act: setup selects on the map and edits in the panels', (await s.ask('mcp_roster')).value.rows.length === 0
+    && /has not started/.test((await s.ask('mcp_struct_act', { player: '1-1', action: 'attack', args: {} })).error));
+  check('…and nothing but the map\'s own reads is answered', /not part of the simulator/.test((await s.ask('mcp_inventory_set', {})).error || ''));
+
+  // The round.
+  const cards = () => [...$('encounters').querySelectorAll('a.sim-enc')];
+  check('Encounter: four, each with its enemy structs, Difficult pressed', cards().map(text).join(' | ') === 'EASY4 STRUCTS | DIFFICULT8 STRUCTS | HARD12 STRUCTS | RANDOM6 TO 16'
+    && cards().filter((c) => c.getAttribute('aria-pressed') === 'true').map((c) => c.dataset.value).join() === 'difficult', cards().map(text).join(' | '));
+  click(cards()[2]);
+  check('…Hard lays its fleet out and sets the opponent with it', st().preset === 'hard' && st().difficulty === 'hard' && n('computer') === 13 && /MATCHUP · 9 V 13/.test(s.left()));
+  check('…and the map is told: a fresh snapshot of the new fleets', s.posted.some((m) => m.kind === 'event' && m.name === 'raid-snapshot::sim' && m.payload.snapshot.structs.length === 22));
+  click(cards()[3]);
+  const seed1 = $('seed').value;
+  click(cards()[3]);
+  check('…Random rolls again on every press', st().preset === 'random' && $('seed').value !== seed1);
+  click(cards()[1]);
+  const chips = (id) => [...$(id).querySelectorAll('a.sx-chip')];
+  click(chips('ai-level')[0]);
+  check('Opponent: three levels, one pressed', st().difficulty === 'easy' && chips('ai-level').map(text).join(' ') === 'EASY DIFFICULT HARD'
+    && chips('ai-level')[0].getAttribute('aria-pressed') === 'true');
+  click(chips('block-time')[1]);
+  check('Block time: 2 s or 6 s', st().blockMs === 6000 && chips('block-time').map(text).join(' ') === '2 S 6 S');
+  click(chips('block-time')[0]);
+  const you = $('charge-player');
+  you.value = '12'; you.dispatchEvent(new sw.Event('input', { bubbles: true }));
+  check('Opening charge: yours and theirs, each a field with its battery', st().charge.player === 12 && $('charge-player') === you && $('charge-cpu').value === '9'
+    && you.closest('.ln').querySelector('.sui-battery') && /CHARGE 12/.test(text($('checks'))));
+  $('charge-cpu').value = '99'; $('charge-cpu').dispatchEvent(new sw.Event('change', { bubbles: true }));
+  check('…a charge past the battery is clamped', st().charge.computer === 30 && $('charge-cpu').value === '30');
+  click(you.closest('.ln').querySelector('a[aria-label^="Less"]'));
+  check('…and its keys step it', st().charge.player === 11 && you.value === '11');
+  const seed2 = $('seed').value;
+  click($('reseed'));
+  check('Seed: a field, and Roll', $('seed').value !== seed2 && sw.Simulator.getSeed() === $('seed').value);
+  check('Matchup: both fleets by ambit', ['SPACE', 'AIR', 'LAND', 'WATER'].every((a) => new RegExp(a + '\\d+\\d+').test(s.left())), s.left());
+
+  // A slot, selected on the map.
+  const mine = (await s.ask('mcp_raid_state')).value.snapshot.structs.filter((x) => x.side === 'defender' && x.ambit === 'land' && !x.is_command)[0];
+  s.select(mine.id);
+  check('a struct selected on the map is the slot in the right panel', /LAND · SLOT 1/.test(text($('slot-head'))) && /MOBILE ARTILLERY/.test(text($('slot-head')))
+    && $('slot-types').querySelector('.bx.sx-on') && /PICKED/.test(text($('slot-types').querySelector('.bx.sx-on'))), text($('slot-head')));
+  check('…with the picked type\'s facts: health, counter, its weapons, what it reaches, whom it defends', /HEALTH3/.test(s.right()) && /COUNTERS/.test(s.right())
+    && /DMG/.test(s.right()) && /REACHES/.test(s.right()) && /DEFENDS/.test(s.right()) && /DEFENDED BY\d/.test(s.right()), s.right());
+  s.hear({ type: 'rv-select', struct: null, tile: 'fleet|defender|air|3' }, sw);
+  check('…a selection that did not come from the map\'s frame is not heard', /LAND · SLOT 1/.test(text($('slot-head'))));
+  s.select(null, 'fleet|defender|air|3');
+  check('an empty tile is a slot too: what can be deployed there', /AIR · SLOT 4/.test(text($('slot-head'))) && /EMPTY/.test(text($('slot-head')))
+    && [...$('slot-types').querySelectorAll('.bx')].length >= 3 && !$('slot-remove'));
+  const before = n('player');
+  click(s.link('ADD', $('slot-types')));
+  check('…Add deploys it: on the draft, on the map, and in the panel', n('player') === before + 1 && sw.Simulator.getLayout().some((u) => u.id === 'player-air-3')
+    && /PICKED/.test(text($('slot-types'))) && !!$('slot-remove')
+    && s.posted.filter((m) => m.name === 'raid-snapshot::sim').pop().payload.snapshot.structs.length === 9 + before + 1);
+  const was = sw.Simulator.getLayout().find((u) => u.id === 'player-air-3').type;
+  click(s.link('ADD', $('slot-types')));
+  check('…another type changes it in place', sw.Simulator.getLayout().find((u) => u.id === 'player-air-3').type !== was && n('player') === before + 1);
+  // Defend: a pick that waits on the map.
+  click($('slot-defend'));
+  check('Defends ▸ Pick waits on the map', /PICK ON THE MAP/.test(s.right()));
+  const ids = sw.Simulator.getLayout();
+  const snapNow = (await s.ask('mcp_raid_state')).value.snapshot.structs;
+  const cmdMine = snapNow.filter((x) => x.side === 'defender' && x.is_command)[0], foe = snapNow.filter((x) => x.side === 'attacker')[0];
+  s.select(cmdMine.id);
+  check('…the next struct of its own fleet selected there is the one it defends', ids.find((u) => u.id === 'player-air-3').protects === 'player-cmd' && /DEFENDSCMD SHIP/.test(s.right()), s.right());
+  click($('slot-defend')); s.select(foe.id);
+  check('…and an enemy cannot be: the pick is dropped, nothing changed', sw.Simulator.getLayout().find((u) => u.id === 'player-air-3').protects === 'player-cmd' && !/PICK ON THE MAP/.test(s.right()));
+  click(s.link('CLEAR', $('sim-right')));
+  check('…Clear stands it down', sw.Simulator.getLayout().find((u) => u.id === 'player-air-3').protects === null);
+  click($('slot-remove'));
+  check('Remove empties the slot', n('player') === before && /EMPTY/.test(text($('slot-head'))));
+  // The command ship moves.
+  s.select((await s.ask('mcp_raid_state')).value.snapshot.structs.filter((x) => x.side === 'defender' && x.is_command)[0].id);
+  check('the command ship has no type list and cannot be removed', /COMMAND/.test(text($('slot-head'))) && !$('slot-types') && !$('slot-remove') && !!$('slot-move'));
+  click($('slot-move'));
+  s.select(null, 'cmdblk|defender|space');
+  check('Move, then a band on the map: the command ship goes there', sw.Simulator.getLayout().find((u) => u.id === 'player-cmd').ambit === 'space' && /SPACE · COMMAND/.test(text($('slot-head'))));
+  s.select(null, 'cmd|defender|water');
+  click($('slot-move-here'));
+  check('…or from an empty command post: Move cmd ship here', sw.Simulator.getLayout().find((u) => u.id === 'player-cmd').ambit === 'water');
+  // The fleets, as lists.
+  click([...$('sim-tabs').querySelectorAll('a')].filter((a) => text(a) === 'FLEET')[0]);
+  check('Fleet: both fleets, their reach, what is guarded, the open slots', /YOUR FLEET · 9/.test(s.right()) && /COMPUTER · 9/.test(s.right())
+    && (s.right().match(/REACH/g) || []).length === 2 && /GUARDED\d/.test(s.right()) && /OPEN SLOTS8/.test(s.right()), s.right());
+  const firstRow = $('sim-right').querySelector('.sim-row');
+  const rowName = text(firstRow);
+  click(firstRow);
+  check('…a row there selects its slot', !!$('slot-head') && text($('slot-head')).includes(rowName) && /SPACE · SLOT 1/.test(text($('slot-head'))), rowName + ' / ' + text($('slot-head')));
+  // Whole-fleet tools.
+  $('charge-player').value = '7'; $('charge-player').dispatchEvent(new sw.Event('change', { bubbles: true }));
+  click($('mirror'));
+  check('Mirror copies your fleet and your charge across', n('computer') === n('player') && st().charge.computer === 7 && $('charge-cpu').value === '7');
+  $('charge-cpu').value = '3'; $('charge-cpu').dispatchEvent(new sw.Event('change', { bubbles: true }));
+  click($('swap'));
+  check('Swap trades the fleets and the charges', st().charge.player === 3 && st().charge.computer === 7);
+  // Readiness.
+  check('readiness: what the battle is, beside the launch', $('checks').querySelector('.sui-badge') && /^(READY|\d WARNINGS?)/.test(text($('checks'))) && text($('start')) === 'START BATTLE' && !s.off($('start')));
+  const guard = sw.Simulator.getLayout().filter((u) => u.side === 'player' && u.protects === 'player-cmd');
+  guard.forEach((u) => { u.protects = null; });
+  click($('reseed'));
+  check('…a warning is said, and does not stop a start', /WARNING/.test(text($('checks'))) && /NO DEFENDER|REACH|CHARGE/.test(text($('checks'))) && !s.off($('start')), text($('checks')));
+  check('Play live and Load my fleet sit under the launch', !!$('play-live') && !!$('load-fleet') && $('start').parentNode === $('sim-right-foot'));
+
+  // Share: copy, post, paste.
+  click($('share'));
+  check('Share is one dialog: this battle\'s link, and a battle to paste', $('sim-dialog').getAttribute('role') === 'dialog' && /structs\.app\/sim\//.test($('sim-dialog').querySelector('input').value)
+    && !!$('export') && !!$('post-to') && !!$('layout-code') && !!$('code-load'));
+  click($('export'));
+  await tick(20);
+  const copied = (sw.__copied || []).slice(-1)[0] || '';
+  const back = /^https:\/\/structs\.app\/sim\/([A-Za-z0-9_-]+)$/.exec(copied);
+  check('…Copy link: structs.app/sim/<code>, the battle as it stands', !!back && sw.StructsSimCode.decode(back[1]).charge.player === 3 && !$('sim-dialog'), copied);
+  click($('share'));
+  $('layout-code').value = 'https://structs.app/sim/' + battle;
+  click($('code-load'));
+  check('…Paste a battle loads it onto the board', !$('sim-dialog') && $('seed').value === 'spearpoint' && st().charge.player === 9 && n('player') === 9 && n('computer') === 9);
+  click($('share'));
+  $('layout-code').value = 'not a battle';
+  click($('code-load'));
+  check('…and what is not a battle is refused, the board untouched', !!$('sim-dialog') && /LINK/.test(text($('message'))) && $('seed').value === 'spearpoint', text($('message')));
+  sw.document.dispatchEvent(new sw.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  check('…Escape closes the dialog', !$('sim-dialog'));
+  check('a structs://sim link lands on the setup board', sw.Simulator.openLink(Code.encode(Object.assign({}, config, { seed: 'incoming' }))) === true && $('seed').value === 'incoming'
+    && sw.Simulator.openLink('nonsense') === false && $('seed').value === 'incoming');
+
+  // One saved setup, on this device.
+  click($('share')); click($('draft-save'));
+  const savedSeed = $('seed').value;
+  click($('reseed')); click($('mirror'));
+  check('Share ▸ Saved setup ▸ Save keeps the battle on this device', /SETUP SAVED/.test(text($('message'))) && $('seed').value !== savedSeed);
+  click($('draft-restore'));
+  check('…Restore puts it back on the board', !$('sim-dialog') && $('seed').value === savedSeed && /SETUP RESTORED/.test(text($('message'))));
+  // A planet, by id.
+  click([...$('sim-tabs').querySelectorAll('a')].filter((a) => text(a) === 'RAID')[0]);
+  $('raid-planet').value = '1-194'; click($('raid-open'));
+  check('Raid: a planet by its id, and nothing else', /NOT A PLANET/.test(text($('message'))) && sw.Simulator.screen() === 'setup');
+  $('raid-planet').value = '2-8812'; click($('raid-open'));
+  await tick(60);
+  check('…a planet opens its raid; one that cannot be read says so, with the way back', sw.Simulator.screen() === 'raid' && /PLANET 2-8812/.test(text($('raid-head'))) && /NOT READ/.test(s.left() + s.right()) && !!$('raid-back'));
+  click($('raid-back'));
+  click([...$('sim-tabs').querySelectorAll('a')].filter((a) => text(a) === 'SLOT')[0]);
+
+  // Load my fleet.
+  click($('load-fleet'));
+  await tick(30);
+  check('Load my fleet reads the roster and the fleet, and says so when there is none', s.calls.some((c) => c[0] === 'mcp_roster') && /NO PLAYER/.test(text($('message'))), text($('message')));
+  s.close();
+}
+
+{
+  console.log('\n— Load my fleet');
+  const TY = fleetTypes;
+  const fleet = [
+    { id: '5-10', type_id: TY['Command Ship'], category: 'fleet', owner: '1-194', ambit: 'space', slot: 0, is_command: true },
+    { id: '5-11', type_id: TY.Battleship, category: 'fleet', owner: '1-194', ambit: 'space', slot: 2, protects: '5-10' },
+    { id: '5-12', type_id: TY.Tank, category: 'fleet', owner: '1-194', ambit: 'land', slot: 0, destroyed: true },
+    { id: '5-13', type_id: TY.Cruiser, category: 'fleet', owner: '1-194', ambit: 'water', slot: 1 },
+    { id: '5-90', type_id: TY.Tank, category: 'fleet', owner: '1-77', ambit: 'land', slot: 1 },
+    { id: '5-91', type_id: 14, category: 'planet', owner: '1-194', ambit: 'land', slot: 0 },
+  ];
+  const s = await simulator(null, {
+    mcp_roster: () => ({ rows: [{ player_id: '1-271', role: 'productive', fleet_id: '9-271' }, { player_id: '1-194', role: 'primary', fleet_id: '9-194' }] }),
+    mcp_raid_state: () => ({ snapshot: { structs: fleet } }),
+  });
+  s.click(s.$('load-fleet'));
+  await tick(40);
+  const units = s.sw.Simulator.getLayout().filter((u) => u.side === 'player');
+  const asked = s.calls.filter((c) => c[0] === 'mcp_raid_state')[0];
+  check('the player\'s own fleet is read by its fleet id', asked && asked[1].fleetId === '9-194' && asked[1].planetId === null);
+  check('…and laid onto your side: its standing fleet structs, their slots, who defends whom', units.map((u) => u.id).sort().join() === 'player-cmd,player-space-2,player-water-1'
+    && units.find((u) => u.id === 'player-space-2').protects === 'player-cmd' && s.sw.Simulator.getLayout().filter((u) => u.side === 'computer').length === 9, units.map((u) => u.id).join());
+  s.close();
+}
+
+{
+  console.log('\n— battle, pause, pop-out, debrief');
+  const s = await simulator(null);
+  const { sw, $, click } = s;
+  click($('start'));
+  check('Start battle: the battle step, the map reloaded for it', sw.Simulator.screen() === 'battle' && sw.document.body.dataset.screen === 'battle'
+    && text($('sim-left').querySelector('[aria-current="step"]')) === 'BATTLE' && /sim=1&embed=1&hud=0/.test($('board').getAttribute('src')));
+  check('…the engagement over the map: both fleets, the objective, a countdown', !!$('deploy') && /ENGAGEMENT/.test(s.over()) && /9 STRUCTS/.test(s.over())
+    && /DESTROY THE ENEMY COMMAND SHIP/.test(s.over()) && text($('countdown')) === '3' && $('countdown').getAttribute('role') === 'timer');
+  check('…Pause and End wait for it', s.off($('pause')) && s.off($('end')) && !sw.Simulator.getHost().running);
+  await tick(3200);
+  const host = sw.Simulator.getHost();
+  host.scheduleBlock = () => {}; host.scheduleAi = () => {};
+  check('…then the first block', host.running && !$('deploy') && !s.off($('pause')));
+  check('left: you, your charge, how many stand, your fleet with its health', /YOU/.test(s.left()) && /9 OF 9STANDING/.test(s.left()) && $('sim-left').querySelector('.sim-who .sui-battery')
+    && /YOUR FLEET · 9/.test(s.left()) && $('fleet-you').querySelectorAll('.sim-row').length === 9 && /CMD SHIP6\/6/.test(text($('fleet-you'))), s.left());
+  check('right: the opponent, the block and the clock, the log', /COMPUTER/.test(s.right()) && /9 OF 9STANDING/.test(s.right()) && /BLOCK 0/.test(text($('sim-status')))
+    && text($('sim-phase')) === 'SIMULATION' && /\d\d:\d\dDIFFICULT · 2 S/.test(s.right()) && /NO EVENTS YET/.test(s.right()), s.right());
+  check('…the map now holds your key: its action bar acts for you', (await s.ask('mcp_roster')).value.rows[0].player_id === '1-1');
+  const all = host.snapshot().structs;
+  const bs = all.filter((x) => x.side === 'defender' && x.type_name === 'Battleship')[0], target = all.filter((x) => x.side === 'attacker' && x.type_name === 'Battleship')[0];
+  s.select(bs.id);
+  check('a struct selected on the map: its health in the left panel, its row marked', /BATTLESHIPHEALTH3 OF 3/.test(s.left()) && $('fleet-you').querySelector('[aria-current="true"][data-struct="' + bs.id + '"]'), s.left());
+  s.hear({ type: 'rv-armed', struct: bs.id, action: 'attack', weapon: 'secondary' });
+  check('…the weapon it has armed', /ARMEDGUIDED/.test(s.left()), s.left());
+  const said = await s.ask('mcp_struct_act', { player: '1-1', action: 'attack', args: { attacker_id: bs.id, target_id: target.id, weapon: 'secondary' } });
+  host.block();
+  check('…and what it fired at, once the map\'s own action is sent', said.ok && /submitted/.test(said.value) && /TARGETBATTLESHIP/.test(s.left()), s.left());
+  check('the log fills as blocks land', /Battleship .* → Battleship/.test(s.right()) && !/NO EVENTS YET/.test(s.right()), s.right().slice(-200));
+  click([...$('sim-tabs').querySelectorAll('a')].filter((a) => text(a) === 'FLEET')[0]);
+  check('Fleet: theirs, with its health', /COMPUTER · 9/.test(text($('sim-right-top'))) && $('sim-right-top').querySelectorAll('.sim-row').length === 9);
+  click([...$('sim-tabs').querySelectorAll('a')].filter((a) => text(a) === 'LOG')[0]);
+
+  // Pause.
+  click($('pause'));
+  check('Pause holds the battle and opens its card over the map', !host.running && !!$('paused') && /PAUSED/.test(s.over()) && !!$('resume') && !!$('paused-clock')
+    && text($('pause')) === 'RESUME' && text($('sim-phase')) === 'PAUSED');
+  check('…with the block time, a rematch, the fleets, and the way out', $('pause-block-time').querySelectorAll('a.sx-chip').length === 2 && !!$('pause-rematch') && !!$('pause-edit') && !!$('pause-end'));
+  click($('pause-block-time').querySelectorAll('a.sx-chip')[1]);
+  check('…block time can change mid-battle', sw.Simulator.getSettings().blockMs === 6000 && host.blockMs === 6000 && !!$('paused'));
+  sw.document.dispatchEvent(new sw.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  check('…Escape resumes', host.running && !$('paused'));
+
+  // Popped out.
+  click($('sim-pop'));
+  check('the pop-out key: the panels stand down, the map takes the window with its own HUD', sw.document.body.hasAttribute('data-popped')
+    && /sim=1&r=\d+$/.test($('board').getAttribute('src')) && !/embed|hud/.test($('board').getAttribute('src')), $('board').getAttribute('src'));
+  check('…the battle goes on, with its controls and the way back', sw.Simulator.getHost() === host && /SIMULATOR/.test(text($('sim-popbar'))) && /BATTLE/.test(text($('sim-popbar')))
+    && /PAUSE/.test(text($('sim-popbar'))) && /END/.test(text($('sim-popbar'))) && !!$('sim-dock'));
+  click($('sim-dock'));
+  check('…Dock puts it back beside its panels', !sw.document.body.hasAttribute('data-popped') && /embed=1&hud=0/.test($('board').getAttribute('src')));
+
+  // End.
+  click($('end'));
+  check('End asks first: it counts as a forfeit, and the battle holds while it asks', !!$('end-dialog') && /COUNTS AS A FORFEIT/.test(s.over()) && /9\/9 STANDING/.test(s.over()) && !host.running);
+  click($('end-cancel'));
+  check('…Cancel picks it up again', !$('end-dialog') && host.running);
+  click($('end')); click($('end-confirm'));
+  await tick(50);
+  check('…End battle is a defeat, straight to the debrief', sw.Simulator.screen() === 'debrief' && text($('verdict')) === 'DEFEAT' && text($('reason')) === 'YOU ENDED THE BATTLE'
+    && /BLOCKS? · \d\d:\d\d · DIFFICULT/.test(text($('debrief-meta'))), s.over());
+  check('the final map is dimmed under the verdict', !$('sim-dim').hidden && $('verdict-box').closest('#sim-over'));
+  check('left: the tallies, the top struct, the survivors', /YOU LOST0OF 9/.test(text($('tallies'))) && /THEY LOST0OF 9/.test(text($('tallies'))) && /DAMAGE/.test(text($('tallies')))
+    && /ATTACKS/.test(s.left()) && /DEFENDER BLOCKS/.test(s.left()) && /SURVIVORS · 9/.test(text($('db-you'))) && /COMPUTER · 9 LEFT/.test(text($('db-them'))), s.left());
+  check('…Rematch and Edit stay in view under them', $('db-rematch').closest('#sim-left-foot') && $('db-edit').closest('#sim-left-foot'));
+  check('right: turning points, share, what next', /TURNING POINTS/.test(s.right()) && /NEW ENCOUNTER/.test(s.right()) && /SWAP SIDES/.test(s.right()) && /TRY EASY/.test(s.right()) && !!$('show-log'));
+  const linkBox = $('db-link').value;
+  check('…the share is the battle and how it went: structs.app/sim/<battle>/<result>', /^structs\.app\/sim\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(linkBox), linkBox);
+  click($('db-copy'));
+  await tick(20);
+  check('…Copy link: the line, then the link', /^Defeat vs Difficult · \d\d:\d\d · \d+ blocks? · lost 0 of 9 — https:\/\/structs\.app\/sim\//.test((sw.__copied || []).slice(-1)[0] || ''), (sw.__copied || []).slice(-1)[0]);
+  click($('show-log'));
+  check('…the full battle log is a tab of its own', /Battleship .* → Battleship/.test(text($('sim-right-top'))));
+  const stepsNow = [...$('sim-left').querySelectorAll('.sui-screen-nav-item')];
+  check('the steps open the way back: Setup to edit, Battle for the final map', !s.off(stepsNow[0]) && !s.off(stepsNow[1]) && stepsNow[2].matches('.sui-mod-active'));
+  click(stepsNow[1]);
+  check('…Battle shows the finished board, and the way to its debrief', sw.Simulator.screen() === 'battle' && text($('sim-phase')) === 'BATTLE OVER' && !!$('to-debrief') && $('sim-dim').hidden);
+  click($('to-debrief'));
+  click($('db-edit'));
+  check('Edit: back to setup, the fleets and the round as they were', sw.Simulator.screen() === 'setup' && sw.Simulator.getLayout().length === 18 && sw.Simulator.getHost() === null
+    && (await s.ask('mcp_roster')).value.rows.length === 0);
+  s.close();
 }
 
 {
@@ -200,100 +533,73 @@ async function simulator(context, answers = {}) {
     matrix_sim_post: (a) => { posts.push(a); return { posted: true, event_id: '$mine', top: true, beat: '@1-9:h' }; },
   });
   await tick(50);
-  const { sw, $ } = s;
+  const { sw, $, click } = s;
   check('the challenge is taken on boot and its battle loaded', s.calls.some((c) => c[0] === 'sim_take_context') && sw.StructsSimCode.encode({
-    version: 3, seed: $('seed').value, difficulty: sw.Simulator.getSettings().difficulty, blockMs: sw.Simulator.getSettings().blockMs,
+    version: 3, seed: sw.Simulator.getSeed(), difficulty: sw.Simulator.getSettings().difficulty, blockMs: sw.Simulator.getSettings().blockMs,
     charge: sw.Simulator.getSettings().charge, units: sw.Simulator.getLayout() }) === battle);
-  check('the Challenge panel takes the Round card\'s place', !$('challenge').classList.contains('hidden') && $('round').classList.contains('hidden'));
-  check('…with the battle, who posted it, where, its settings', /Spearpoint/.test(text($('challenge'))) && /JPEG/.test(text($('challenge'))) && /SN\.Corporation/.test(text($('challenge')))
-    && /Difficult/.test(text($('challenge'))) && /Charge 9 · 9/.test(text($('challenge'))));
-  {
-    // COMMAND DECK: the panel is a deck panel in the warning tone; its settings are pills.
-    const ch = $('challenge');
-    const head = ch.querySelector('.d-panel-h');
-    check('…a deck panel: its header names it, an icon key leaves it', ch.matches('.d-panel.is-warn') && head && /^Challenge$/.test(text(head))
-      && head.querySelector('button.d-iconbtn[aria-label="Leave the challenge"] i.sui-icon.icon-close'));
-    check('…the battle\'s name, then who set it and where', /^Spearpoint$/i.test(text(ch.querySelector('h2.d-name')))
-      && /JPEG/.test(text(ch.querySelector('.s-by'))) && /SN\.Corporation/.test(text(ch.querySelector('.s-by'))) && ch.querySelector('.s-by .d-pf'));
-    const pills = [...ch.querySelectorAll('.s-pills .d-pill')].map(text);
-    check('…its settings as pills from the code, difficulty with its chevrons', pills.join(' | ') === 'Difficult | 2 s | Charge 9 · 9'
-      && ch.querySelector('.s-pills .d-pill .d-chevs'), pills.join(' | '));
-    check('…and its fleets fixed', /^Fleets fixed$/.test(text(ch.querySelector('.s-lock'))) && ch.querySelector('.s-lock .icon-blocked'));
-  }
-  check('…the ladder is the Comms card\'s own, worn as deck rows, you marked', $('challenge').querySelectorAll('.chl-ladder.d-ladder .chl-run.d-lrow').length === 2
-    && /You/.test(text($('challenge').querySelector('.chl-run.chl-me.is-me'))) && $('challenge').querySelector('.chl-run.is-me .d-lrow-name').title === 'Marklifer'
-    && $('challenge').querySelectorAll('.chl-run .chl-verdict.sc-ok').length === 2 && !$('challenge').querySelector('.chl-run .chl-lost')
-    && [...$('challenge').querySelectorAll('.chl-verdict')].every((v) => v.getAttribute('aria-label') === 'Victory' && v.querySelector('i.icon-success'))
-    && /2 runs/.test(text($('challenge').querySelector('.d-sec-h'))),
-    $('challenge').querySelector('.chl-ladder') && $('challenge').querySelector('.chl-ladder').outerHTML.slice(0, 600));
-  check('…and the thread, read-only, as deck messages — talking is the Map Viewer\'s rail and Comms', /guard the command ship/.test(text($('challenge').querySelector('.sim-thread')))
-    && /Netlag/.test(text($('challenge').querySelector('.sim-thread .d-msg .d-msg-h')))
-    && !$('challenge').querySelector('textarea, input, .sim-reply'));
-  check('the top bar\'s mode says Challenge', $('sim-mode').matches('.d-mode.is-challenge') && /^Challenge$/.test(text($('sim-mode'))) && $('sim-mode').querySelector('.icon-raid'));
-  // W2-setup: the board, the inspector and the command bar under a challenge.
-  check('the fleets are locked: Mirror and Swap switched off (not hidden), no chip, empty slots dead', !$('locked-chip')
-    && $('mirror').disabled && $('swap').disabled && !$('mirror').classList.contains('hidden') && !$('swap').classList.contains('hidden')
-    && !$('share').disabled
-    && [...sw.document.querySelectorAll('#arena .slot')].filter((b) => !b.dataset.unit).every((b) => b.disabled));
-  check('…and its empty slots draw no add mark', !sw.document.querySelector('#arena .slot:not([data-unit]) .d-tile-plus'));
-  check('…the opening charges read fixed', $('charge-player').disabled && $('charge-cpu').disabled && /fixed by challenge/.test(text($('charges'))));
-  const bs = sw.document.querySelector('#arena .slot[data-unit="player-space-0"]');
-  bs.click();
-  const keys = [...$('inspector').querySelectorAll('.d-key')];
-  check('…a struct can be looked at but not changed: four keys, all off; the guard row off; tagged Fixed', /Battleship/i.test(text($('inspector').querySelector('.d-name')))
-    && keys.length === 4 && keys.every((k) => k.disabled)
-    && [...$('inspector').querySelectorAll('.d-guard button')].every((b) => b.disabled)
-    && /Fixed/.test(text($('inspector').querySelector('.d-hero-tag')))
-    && !$('inspector').querySelector('.sui-panel-btn, select'));
-  check('…and the command bar reads the challenge', /^Spearpoint/.test(text($('checks').querySelector('.d-ready-d'))));
-  check('…its best, once the thread lands: in the readiness and as the top bar\'s Best pill', /· best 02:41$/.test(text($('checks').querySelector('.d-ready-d')))
-    && [...$('sim-status').querySelectorAll('.d-pill.is-amber')].some((p) => /^Best 02:41$/.test(text(p))), text($('checks')) + ' | ' + text($('sim-status')));
+  check('the Challenge panel takes the Round\'s place', text($('sim-mode')) === 'CHALLENGE' && !!$('challenge') && !$('encounters') && !$('seed') && !$('mirror') && !$('swap') && !!$('share'));
+  check('…the battle, who set it and where, its settings, the fleets fixed', /SPEARPOINT/.test(text($('challenge-head'))) && /BY JPEG · SN\.CORPORATION/.test(text($('challenge-head')))
+    && /OPPONENTDIFFICULT/.test(text($('challenge'))) && /BLOCK TIME2 S/.test(text($('challenge'))) && /CHARGE9 · 9/.test(text($('challenge'))) && /FLEETS FIXED/.test(text($('challenge'))), s.left());
+  const runsNow = [...$('sim-left').querySelectorAll('.sim-run')];
+  check('…the ladder, best first, your own run as You', /LADDER · 2 RUNS/.test(s.left()) && runsNow.length === 2 && /1T\.XUEVICTORY02:41/.test(text(runsNow[0]))
+    && runsNow[1].matches('.sx-on') && /2YOUVICTORY02:55/.test(text(runsNow[1])) && runsNow[1].title === 'Marklifer', runsNow.map(text).join(' | '));
+  check('…and the last of the thread', /THREAD · 1/.test(s.left()) && /NETLAG/.test(text($('sim-left').querySelector('.sim-thread'))) && /guard the command ship/.test(text($('sim-left').querySelector('.sim-thread'))));
+  s.select(null, 'fleet|defender|air|3');
+  check('the fleets are fixed: an empty slot offers nothing', /FIXED/.test(text($('slot-head'))) && !$('slot-types') && !$('load-fleet'));
+  const cmd = (await s.ask('mcp_raid_state')).value.snapshot.structs.filter((x) => x.side === 'defender' && x.is_command)[0];
+  s.select(cmd.id);
+  check('…a struct can be looked at, not changed', /CMD SHIP/.test(text($('slot-head'))) && /HEALTH6/.test(s.right()) && !$('slot-move') && !$('slot-remove') && !$('slot-defend'));
+  check('the readiness reads the challenge\'s best', /BEST 02:41/.test(text($('checks'))), text($('checks')));
+  const tabNames = [...$('sim-tabs').querySelectorAll('a')].map(text);
+  check('the thread is a tab beside the map, with a line to say (and no raid of a planet from a fixed challenge)', tabNames.join(' ') === 'SLOT FLEET THREAD');
+  click([...$('sim-tabs').querySelectorAll('a')][2]);
+  $('match-say').value = 'running it back';
+  $('match-say').dispatchEvent(new sw.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  await tick(20);
+  const typed = s.calls.filter((c) => c[0] === 'matrix_sim_reply')[0];
+  check('…what is typed there goes into this battle\'s thread and nowhere else', typed && typed[1].roomId === '!r:h' && typed[1].eventId === '$root' && typed[1].body === 'running it back'
+    && $('match-say').value === '' && $('match-composer').closest('#sim-right-foot'));
 
-  // The Map Viewer's rail asks the simulator for its room and talks through it.
+  // Popped out, the Map Viewer's own rail asks the simulator for its room.
   const C = sw.Simulator.comms;
   const room = C('sim_comms_room', {});
-  check('the rail beside the battle is given the challenge\'s thread', room && room.room_id === 'sim-thread:$root' && /Spearpoint · thread/.test(room.topic) && room.guild_id === '0-1');
+  check('the Map Viewer\'s rail is given the challenge\'s thread', room && room.room_id === 'sim-thread:$root' && /Spearpoint · thread/.test(room.topic) && room.guild_id === '0-1');
   const tl = await C('matrix_timeline', { guildId: '0-1', roomId: room.room_id, limit: 40 });
   check('…reads its replies as chat rows', tl.messages.length === 1 && tl.messages[0].sender_name === 'Netlag' && tl.messages[0].kind === 'text');
   let refusedRoom = null;
   try { C('matrix_timeline', { guildId: '0-1', roomId: '!other:h' }); } catch (e) { refusedRoom = String(e.message || e); }
   check('…and no other room: the rail cannot be pointed elsewhere', /not this battle/.test(refusedRoom || ''));
   check('…nor any other command', C('matrix_leave', { roomId: room.room_id }) === undefined);
-  await C('matrix_send', { guildId: '0-1', roomId: room.room_id, body: 'running it back', msgtype: null });
-  await tick(20);
-  const reply = s.calls.filter((c) => c[0] === 'matrix_sim_reply')[0];
-  check('a message from the rail goes into this battle\'s thread and nowhere else', reply && reply[1].roomId === '!r:h' && reply[1].eventId === '$root' && reply[1].body === 'running it back');
 
-  // A finished run, debriefed: as showDebrief hands it over.
-  const mine = result('player', 1, 76, 151);
-  sw.document.body.dataset.screen = 'debrief';
-  sw.Simulator.social.debrief(JSON.parse(JSON.stringify(Object.assign({ preset: 'difficult' }, config))), mine);
+  // A finished run of the challenge's own battle.
+  const host = await win(s);
+  check('the battle said which challenge it was', host.said.phase === 'CHALLENGE' && /SPEARPOINTBEST 02:41/.test(host.said.right), host.said.phase);
+  check('their command ship destroyed is a victory', sw.Simulator.screen() === 'debrief' && text($('verdict')) === 'VICTORY' && /COMMAND SHIP DESTROYED/.test(text($('reason'))), JSON.stringify(host.finished));
   await tick(30);
-  check('a best posts itself, into the thread, by codes alone', posts.length === 1 && posts[0].thread === '$root' && posts[0].battle === battle && posts[0].result === mine
+  check('a best posts itself, into the thread, by codes alone', posts.length === 1 && posts[0].thread === '$root' && posts[0].battle === battle && typeof posts[0].result === 'string'
     && Object.keys(posts[0]).sort().join() === 'battle,guildId,result,roomId,thread');
-  check('…and the debrief says so in the teal alert band: what it was, where it went, an Undo', $('db-post').matches('.d-alert.is-teal') && !$('db-post').classList.contains('hidden')
-    && /New best · posted/.test(text($('db-post').querySelector('.d-alert-h'))) && /was 02:55/.test(text($('db-post'))) && /to SN\.Corporation/.test(text($('db-post').querySelector('.d-alert-sub')))
-    && /Undo/.test(text($('db-post').querySelector('button.d-tool'))), text($('db-post')));
-  check('…and the debrief\'s Challenge panel is the compact deck panel, the ladder whole', $('db-challenge').matches('.d-panel.is-warn.x-chal') && !$('db-challenge').classList.contains('hidden')
-    && $('db-challenge').querySelectorAll('.chl-run').length === 2 && !$('db-challenge').querySelector('.s-pills') && /^Fleets fixed · Difficult · 2 s$/.test(text($('db-challenge').querySelector('.d-panel-f')))
-    && $('db-challenge').querySelector('.d-panel-f .icon-blocked'), text($('db-challenge').querySelector('.d-panel-f')));
-  [...$('db-post').querySelectorAll('button')].filter((b) => /Undo/.test(b.textContent))[0].click();
+  check('…and the Result says so: what it was, where it went, an Undo', /NEW BEST · POSTED/.test(text($('db-post'))) && /WAS 02:55/.test(text($('db-post'))) && /TO SN\.CORPORATION/.test(text($('db-post'))) && !!$('db-undo'), text($('db-post')));
+  check('…with the ladder whole beside it, and the turning point', $('db-challenge').querySelectorAll('.sim-run').length === 2 && /First kill: Your Command Ship destroyed their Command Ship\./.test(text($('moments'))), text($('moments')));
+  check('…a challenge\'s fleets and level are fixed: Rematch, no Edit, no Swap, no harder', !!$('db-rematch') && !$('db-edit') && !$('db-swap') && !$('db-harder') && !!$('db-new'));
+  click($('db-undo'));
   await tick(20);
   const undo = s.calls.filter((c) => c[0] === 'matrix_redact')[0];
-  check('…Undo takes the post back', undo && undo[1].eventId === '$mine' && /Taken back/.test(text($('db-post'))));
-
+  check('…Undo takes the post back', undo && undo[1].eventId === '$mine' && /TAKEN BACK/.test(text($('db-post'))), text($('db-post')));
   // Edited fleets are a different battle: never posted.
   const edited = JSON.parse(JSON.stringify(config)); edited.units.pop();
-  sw.Simulator.social.debrief(edited, mine);
+  sw.Simulator.social.debrief(edited, result('player', 1, 76, 151));
   await tick(20);
-  check('a run on edited fleets is not the challenge and does not post', posts.length === 1 && /Your own battle/.test(text($('db-post'))));
+  check('a run on edited fleets is not the challenge and does not post', posts.length === 1 && /YOUR OWN BATTLE/.test(text($('db-post'))));
 
-  sw.document.body.dataset.screen = 'setup';
-  check('Edit fleets sits in the Challenge panel\'s footer', $('unlock').closest('#challenge .d-panel-f') && !$('unlock').classList.contains('hidden'));
-  $('unlock').click();
-  check('Edit fleets opens the Round card and offers the way back', !$('round').classList.contains('hidden') && !$('relock').classList.contains('hidden') && $('challenge').classList.contains('hidden'));
-  $('relock').click();
-  check('…Back to the challenge locks it again', $('round').classList.contains('hidden') && !$('challenge').classList.contains('hidden'));
+  click($('db-new'));
+  check('New encounter leaves the challenge: a sandbox again', sw.Simulator.screen() === 'setup' && text($('sim-mode')) === 'SIMULATOR' && !!$('encounters'));
+  s.setPending({ kind: 'challenge', guild_id: '0-1', room_id: '!r:h', event_id: '$root', battle });
+  await sw.Simulator.takeContext();
+  await tick(30);
+  click($('unlock'));
+  check('Edit fleets opens the Round and offers the way back', !!$('encounters') && !!$('relock') && !$('challenge') && text($('sim-mode')) === 'SIMULATOR');
+  click($('relock'));
+  check('…Back to the challenge locks it again', !$('encounters') && !!$('challenge') && text($('sim-mode')) === 'CHALLENGE');
   s.close();
 }
 
@@ -304,10 +610,9 @@ async function simulator(context, answers = {}) {
     matrix_sim_post: () => ({ posted: false, best: false }),
   });
   await tick(50);
-  s.sw.document.body.dataset.screen = 'debrief';
-  s.sw.Simulator.social.debrief(JSON.parse(JSON.stringify(config)), result('player', 2, 90, 185));
+  await win(s);
   await tick(30);
-  check('Rust keeps it, and the debrief says your best stands', /Your best stays 02:31/.test(text(s.$('db-post'))), text(s.$('db-post')));
+  check('Rust keeps it, and the Result says your best stands', /YOUR BEST STAYS 02:31/.test(text(s.$('db-post'))) && /THIS RUN STAYS HERE/.test(text(s.$('db-post'))) && !s.$('db-undo'), text(s.$('db-post')));
   s.close();
 }
 
@@ -318,702 +623,152 @@ async function simulator(context, answers = {}) {
     matrix_sim_post: (a) => { posts.push(a); return { posted: true }; },
   });
   await tick(50);
-  const { $ } = s;
-  // W2-setup: where the strip lives, and the command bar's keys.
-  check('who it is for: a strip right under the Mission header — For, then the name alone', !$('addressed').classList.contains('hidden')
-    && text($('for-l')) === 'For' && text($('addressed-name')) === 'JPEG' && $('addressed').closest('#round')
-    && $('addressed').previousElementSibling && $('addressed').previousElementSibling.matches('.d-panel-h'));
-  check('…Send sits beside the launch keys in the command bar: Send, Play live, Start', $('send-to').parentNode === $('start').parentNode
-    && $('start').parentNode.matches('#sim-go > .d-command-r') && $('send-to').nextElementSibling === $('play-live') && $('play-live').nextElementSibling === $('start'));
-  check('…Start stays the launch key, Send and Play live violet keys before it', $('start').matches('.d-launch') && $('send-to').matches('.d-btn.is-violet')
-    && $('play-live').matches('.d-btn.is-violet.is-lg') && !$('play-live').classList.contains('hidden'));
-  check('…and the Share menu holds no live item', !$('share-card').querySelector('#live-to, #live-room, .icon-raid') && !$('live-to') && !$('live-room'));
-  check('…and the readiness says who it is for', /for JPEG$/.test(text($('checks').querySelector('.d-ready-d'))));
-  check('…and the Send button names them', !$('send-to').classList.contains('hidden') && /Send to\s*JPEG/.test($('send-to').textContent) && $('send-to').title === 'Send to JPEG');
-  check('…Play live wears their face and names them; Send to has its own glyph, Post to\'s', $('play-live').contains($('play-live-pfp')) && !$('play-live-pfp').classList.contains('hidden')
-    && $('play-live').title === 'Play JPEG live' && /^Play live\s*with JPEG$/.test(text($('play-live'))) && $('send-to').querySelector('i.sui-icon.icon-send-alpha.d-gly') && !$('send-to').querySelector('.d-pf'));
-  check('…× says what it stops', $('addressed-clear').getAttribute('aria-label') === 'Stop setting this up for JPEG');
-  {
-    // fitCommand: jsdom lays nothing out, so whether the readiness word fits is stubbed.
-    const head = $('checks').querySelector('.d-ready-h'), bar = $('sim-go');
-    const fits = (fn) => { Object.defineProperty(head, 'scrollWidth', { configurable: true, get: fn }); s.sw.dispatchEvent(new s.sw.Event('resize')); };
-    Object.defineProperty(head, 'clientWidth', { configurable: true, get: () => 50 });
-    fits(() => (bar.classList.contains('s-tight') ? 40 : 80));
-    check('a crowded command bar folds the tools, then draws closer — and stops once the word fits', bar.classList.contains('s-fold') && bar.classList.contains('s-tight') && !bar.classList.contains('s-tighter'), bar.className);
-    fits(() => 80);
-    check('…still crowded, Send to keeps its glyph; no fold hides the readiness — why a start is blocked stays beside the keys', bar.classList.contains('s-tighter')
-      && !/#sim-go\.s-[a-z]+[^{,]*\.d-ready/.test(read('frontend/simulator.css')), bar.className);
-    fits(() => 10);
-    check('…and given room, it unfolds', !['s-fold', 's-tight', 's-tighter'].some((c) => bar.classList.contains(c)), bar.className);
-  }
-  $('send-to').click();
+  const { sw, $, click } = s;
+  check('who it is for: a strip at the head of the left panel', /FOR JPEG/.test(text($('addressed'))) && /DIRECT/.test(text($('addressed'))) && $('addressed').closest('#sim-left-top')
+    && $('addressed-clear').getAttribute('aria-label') === 'Stop setting this up for JPEG');
+  check('…the round stays yours to set', !!$('encounters') && !!$('mirror'));
+  check('…the readiness says who it is for, and Send sits over the launch', /FOR JPEG/.test(text($('checks'))) && text($('send-to')) === 'SEND TO JPEG'
+    && $('send-to').nextElementSibling === $('start') && text($('play-live')) === 'PLAY JPEG LIVE');
+  click($('send-to'));
   await tick(20);
   check('Send posts the battle to them by player id, not by room', posts.length === 1 && posts[0].toPlayer === '1-61' && posts[0].battle && !posts[0].roomId && !posts[0].result);
-  // P7: a run addressed to them ends on ONE primary — the strip's Send.
-  s.sw.document.body.dataset.screen = 'debrief';
-  s.sw.Simulator.social.debrief(JSON.parse(JSON.stringify(config)), result('player', 1, 76, 151));
+  click($('start'));
+  await tick(3200);
+  sw.Simulator.end(); click($('end-confirm'));
+  await tick(50);
+  check('the debrief offers to send them the run', /FOR JPEG/.test(text($('db-post'))) && text($('db-send')) === 'SEND TO JPEG', text($('db-post')));
+  click($('db-send'));
   await tick(20);
-  const go = $('db-post').querySelector('button.d-btn.is-violet');
-  check('the debrief offers the send in the alert band, a violet Send key', $('db-post').matches('.d-alert')
-    && go && /^Send to JPEG$/.test(text(go)) && go.querySelector('span') && go.querySelector('.icon-outgoing') && $('db-rematch').matches('.d-launch'),
-    $('db-post').outerHTML.slice(0, 300));
-  s.sw.document.body.dataset.screen = 'setup';
-  $('addressed-clear').click();
-  check('× makes it a sandbox again', $('addressed').classList.contains('hidden') && $('send-to').classList.contains('hidden')
-    && /^Simulator$/.test(text($('sim-mode'))));
-  s.close();
-}
-
-{
-  console.log('\n— the Mission panel and the command bar');
-  const s = await simulator(null);
-  await tick(50);
-  const { sw, $ } = s;
-  const st = () => sw.Simulator.getSettings();
-  const round = $('round');
-  check('Mission is a deck panel, its header named', round.matches('.d-panel') && /^Mission/.test(text(round.querySelector(':scope > .d-panel-h'))));
-  const cards = () => [...$('encounters').querySelectorAll('button.d-card')];
-  check('Encounter is four cards in a radio group, Difficult pressed', $('encounters').getAttribute('role') === 'radiogroup'
-    && $('encounters').getAttribute('aria-labelledby') === 'enc-l' && cards().length === 4 && cards().every((b) => b.getAttribute('role') === 'radio' && b.hasAttribute('aria-checked'))
-    && cards().filter((b) => b.getAttribute('aria-checked') === 'true').map((b) => b.dataset.value).join() === 'difficult');
-  check('…each with its enemy count', cards().map((b) => text(b.querySelector('.d-card-n'))).join(' ') === '4 8 12 6-16',
-    cards().map((b) => text(b.querySelector('.d-card-n'))).join(' '));
-  check('no invented option buttons left on the panel', !round.querySelector('.sim-opt, .sim-field-h, #ai-down, #ai-up, select'));
-  cards()[3].click();
-  const seed1 = $('seed').value;
-  cards()[3].click();
-  check('Random rolls again on every click, pressed or not', st().preset === 'random' && $('seed').value !== seed1 && cards()[3].getAttribute('aria-checked') === 'true');
-  cards()[2].click();
-  check('…Hard sets the Opponent with it', st().difficulty === 'hard' && $('ai-level').dataset.value === 'hard');
-  const pips = () => [...$('ai-level').querySelectorAll('[role=radio]')];
-  check('Opponent is a radio group of three pips', $('ai-level').getAttribute('role') === 'radiogroup' && pips().length === 3
-    && pips()[2].getAttribute('aria-checked') === 'true');
-  pips().find((p) => p.getAttribute('aria-label') === 'Easy').click();
-  check('…and pressing one sets the difficulty', st().difficulty === 'easy' && $('ai-level').dataset.value === 'easy');
-  check('Seed sits in a code chip, its dice named', $('seed').closest('.d-code') && $('reseed').closest('.d-code') && $('reseed').getAttribute('aria-label') === 'Roll a new seed');
-  const bt = () => [...$('block-time').querySelectorAll('.d-seg-opt')];
-  check('Block time is a two-way switch with its notes', bt().length === 2 && text($('block-time')).includes('training') && text($('block-time')).includes('chain')
-    && $('block-time').getAttribute('aria-labelledby') === 'bt-l');
-  bt()[1].click();
-  check('…picking 6 s sets the block time', st().blockMs === 6000 && bt()[1].getAttribute('aria-checked') === 'true' && bt()[0].getAttribute('aria-checked') === 'false');
-  check('…and the readiness reads it', /6 s blocks/.test(text($('checks'))), text($('checks')));
-  const you = $('charge-player'), cpu = $('charge-cpu');
-  check('Opening charge is two batteries, real range inputs to 30', you && cpu && you.matches('input[type=range][max="30"]') && cpu.matches('input[type=range][max="30"]')
-    && $('charges').contains(you) && $('charges').contains(cpu) && you.value === '9' && you.getAttribute('aria-label') === 'Your opening charge');
-  check('…each says when its first shot is ready', /shot ready/.test(text(you.closest('.d-battery'))) && /shot ready/.test(text(cpu.closest('.d-battery'))));
-  you.value = '10'; you.dispatchEvent(new sw.Event('input', { bubbles: true }));
-  check('…moving yours sets your charge, the same input kept', st().charge.player === 10 && $('charge-player') === you && you.value === '10');
-  cpu.value = '99'; cpu.dispatchEvent(new sw.Event('input', { bubbles: true }));
-  check('…a charge past the battery is clamped', st().charge.computer === 30 && cpu.value === '30');
-  {
-    // W3: the pointer lands on the NEAREST cell (group gaps never put it one
-    // off), a drag follows, and the keyboard is the range input's own.
-    const cells = [...you.closest('.d-battery').querySelectorAll('.d-cell')];
-    cells.forEach((c, i) => { const l = 100 + i * 4 + Math.floor(i / 5) * 2; c.getBoundingClientRect = () => ({ left: l, right: l + 3, width: 3, top: 0, bottom: 5, height: 5 }); });
-    const track = you.closest('.d-batt-track');
-    const at = (i) => 100 + i * 4 + Math.floor(i / 5) * 2 + 1;
-    track.dispatchEvent(new sw.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: at(13) }));
-    check('the battery: a press on a cell sets the charge to that cell', st().charge.player === 14 && you.value === '14' && sw.document.activeElement === you, st().charge.player);
-    track.dispatchEvent(new sw.MouseEvent('pointermove', { bubbles: true, clientX: at(4) + 2 }));
-    track.dispatchEvent(new sw.MouseEvent('pointerup', { bubbles: true, clientX: at(4) + 2 }));
-    check('…a drag follows the nearest cell, across a group gap', st().charge.player === 5 && you.value === '5', st().charge.player);
-    track.dispatchEvent(new sw.MouseEvent('pointermove', { bubbles: true, clientX: at(20) }));
-    check('…and stops with the release', st().charge.player === 5);
-    track.dispatchEvent(new sw.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 90 }));
-    track.dispatchEvent(new sw.MouseEvent('pointerup', { bubbles: true, clientX: 90 }));
-    check('…left of the first cell is none', st().charge.player === 0);
-    you.value = '7'; you.dispatchEvent(new sw.Event('input', { bubbles: true })); you.dispatchEvent(new sw.Event('change', { bubbles: true }));
-    check('…the keyboard (the range input) sets it as well, its cells lit to match', st().charge.player === 7
-      && you.closest('.d-battery').querySelectorAll('.d-cell.is-lit').length === 7 && you.closest('.d-battery').querySelectorAll('.d-cell.is-head').length === 1);
-    you.value = '10'; you.dispatchEvent(new sw.Event('input', { bubbles: true }));
-  }
-  $('mirror').click();
-  check('Mirror copies your charge to the computer\'s battery', st().charge.computer === 10 && cpu.value === '10' && $('charge-cpu') === cpu);
-  const share = $('share'), menu = $('share-card');
-  check('Share is a menu key; its menu starts closed', share.getAttribute('aria-haspopup') === 'menu' && menu.hidden && menu.getAttribute('role') === 'menu');
-  share.click();
-  check('…a press opens it: Post to…, Copy link, Paste a battle — and nothing else', !menu.hidden && share.getAttribute('aria-expanded') === 'true'
-    && ['post-to', 'export', 'import'].every((id) => menu.contains($(id)) && $(id).getAttribute('role') === 'menuitem')
-    && menu.querySelectorAll('.d-menu-item').length === 3 && !menu.querySelector('.d-menu-sep'));
-  menu.dispatchEvent(new sw.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-  check('…Escape closes it', menu.hidden && share.getAttribute('aria-expanded') === 'false');
-  {
-    // W3: the keyboard way in and through: ArrowDown opens on the first
-    // item, arrows walk the items and wrap, Escape gives focus back to Share.
-    const kd = (n, key) => n.dispatchEvent(new sw.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
-    share.focus();
-    kd(share, 'ArrowDown');
-    check('Share from the keyboard: ArrowDown opens it on Post to…', !menu.hidden && sw.document.activeElement === $('post-to'));
-    kd(menu, 'ArrowDown'); kd(menu, 'ArrowDown');
-    check('…arrows walk the items', sw.document.activeElement === $('import'));
-    kd(menu, 'ArrowDown');
-    check('…skip what is hidden and wrap', sw.document.activeElement === $('post-to'));
-    kd(menu, 'End');
-    check('…End is the last shown item', sw.document.activeElement === $('import'));
-    kd(menu, 'Escape');
-    check('…and Escape closes it, focus back on Share', menu.hidden && sw.document.activeElement === share);
-  }
-  check('the command bar: readiness, the fleets\' tools, the launch', $('sim-go').matches('.d-command') && $('checks').matches('.d-ready') && $('checks').closest('.d-command-l')
-    && ['mirror', 'swap', 'share'].every((id) => $(id).matches('button.d-tool') && $(id).closest('.d-command-c'))
-    && $('start').matches('button.d-launch') && $('start').closest('.d-command-r') && !$('locked-chip') && $('fleet-head').querySelectorAll('button').length === 0);
-  check('…and its second launch, Play live: a violet key as tall as Start, the crossed swords, right before it', $('play-live').matches('button.d-btn.is-violet.is-lg')
-    && !$('play-live').classList.contains('hidden') && $('play-live').nextElementSibling === $('start') && text($('play-live')) === 'Play live'
-    && $('play-live').querySelector('i.sui-icon.icon-raid.d-gly') && !$('play-live').disabled);
-  check('every icon on the Mission panel and the command bar is a deck glyph or sprite', [...round.querySelectorAll('i.sui-icon'), ...$('sim-go').querySelectorAll('i.sui-icon')]
-    .every((i) => i.classList.contains('d-gly') || i.classList.contains('d-ico')));
-  check('…and every control there is a real button with a name', [...round.querySelectorAll('button'), ...$('sim-go').querySelectorAll('button')]
-    .filter((b) => !b.closest('.hidden')).every((b) => b.type === 'button' && (text(b) || b.getAttribute('aria-label'))));
-  s.close();
-}
-
-{
-  console.log('\n— the fleet board and the inspector');
-  const s = await simulator(null);
-  await tick(50);
-  const { sw, $ } = s;
-  const doc = sw.document, insp = $('inspector');
-  const head = () => text(insp.querySelector(':scope > .d-panel-h'));
-  const lay = (id) => sw.Simulator.getLayout().find((u) => u.id === id);
-  const slot = (id) => doc.querySelector('#arena .slot[data-unit="' + id + '"]');
-  const key = (a) => insp.querySelector('button.d-key[data-ability="' + a + '"]');
-  const esc = () => doc.dispatchEvent(new sw.KeyboardEvent('keydown', { key: 'Escape' }));
-  check('fleet counts hold the number alone, beside the fleet sprites', /^\d+$/.test(text($('count-you'))) && /^\d+$/.test(text($('count-cpu')))
-    && $('count-you').closest('.d-fleet-count').querySelector('i.sui-icon.sui-icon-deployed-structs')
-    && $('count-cpu').closest('.d-fleet-count').querySelector('i.sui-icon.sui-icon-enemy-deployed-structs'));
-  check('…each fleet\'s reach under its name', $('fleet-head').querySelectorAll('.s-reachrow .d-reach[role=img]').length === 2
-    && /^Your fleet reaches/.test($('fleet-head').querySelector('.d-reach').getAttribute('aria-label')));
-  check('the board is four ambit bands of deck tiles, 34 slots, 18 structs', $('arena').matches('.d-board') && doc.querySelectorAll('#arena .d-band.band').length === 4
-    && doc.querySelectorAll('#arena .d-band > .d-spine').length === 4 && doc.querySelectorAll('#arena .slot.d-tile').length === 34
-    && doc.querySelectorAll('#arena .slot[data-unit] .d-ship').length === 18);
-  check('no defend banner, no hand-made inspector parts', !$('defend-banner')
-    && !doc.querySelector('.sim-name, .sim-weapons, .sim-pick, .sim-opt, .sim-check, .sim-sheet, .sim-types, .sim-insp-h'));
-  check('nothing is selected at first: the Inspector column is the Matchup', /^Matchup/.test(head()) && /9 v 9$/.test(head()) && insp.querySelector('.d-stats')
-    && !doc.querySelector('#arena .slot.selected'));
-  slot('player-cmd').click();
-  check('a struct\'s Inspector: where it stands, its name, its health', head() === 'Land · Command' && insp.matches('.d-panel.is-player')
-    && text(insp.querySelector('.d-name')) === 'Command Ship' && insp.querySelectorAll('.d-hp.is-lg > .d-hp-s').length === 6 && slot('player-cmd').querySelector('.d-hp'));
-  check('…four keys: Move and Guard live, Change and Remove off for the command ship', ['move', 'defend', 'change', 'remove'].every(key)
-    && !key('move').disabled && !key('defend').disabled && key('change').disabled && key('remove').disabled && key('defend').title === 'Guard');
-  check('…its weapons, reach read from the band it holds', insp.querySelector('.d-weapon .d-reach[aria-label="Hits land"]'),
-    [...insp.querySelectorAll('.d-weapon .d-reach')].map((r) => r.getAttribute('aria-label')).join());
-  key('move').click();
-  check('Move arms a pick: the panel goes amber, the empty command posts become targets', /Pick a band/.test(head()) && insp.matches('.is-warn')
-    && doc.querySelectorAll('#arena .slot.sim-move-target').length === 3 && key('move').getAttribute('aria-pressed') === 'true'
-    && doc.querySelector('.sim-round-col').inert);
-  key('move').click();
-  check('…a second press cancels it', head() === 'Land · Command' && !doc.querySelector('#arena .sim-move-target') && !doc.querySelector('.sim-round-col').inert);
-  key('move').click();
-  doc.querySelector('#arena .band.water .slot.sim-move-target').click();
-  check('…and a target moves the command ship there', lay('player-cmd').ambit === 'water' && head() === 'Water · Command' && !doc.querySelector('#arena .sim-move-target'));
-  slot('player-space-0').click();
-  check('the Battleship: two weapons, and Move off (only a command ship moves)', insp.querySelectorAll('.d-weapon').length === 2 && key('move').disabled && !key('change').disabled);
-  const hits = [...doc.querySelectorAll('#arena .slot.enemy.is-target')];
-  check('CAN-HIT: every enemy its weapons reach is marked with a reticle, none out of reach', hits.length > 0 && hits.every((b) => b.querySelector('.d-reticle'))
-    && slot('computer-cmd').classList.contains('is-target') && !slot('computer-air-0').classList.contains('is-target')
-    && !doc.querySelector('#arena .slot.friendly.is-target'));
-  slot('computer-space-0').click();
-  check('…and both ways: their Battleship marks yours', doc.querySelectorAll('#arena .slot.friendly.is-target').length > 0
-    && !doc.querySelector('#arena .slot.enemy.is-target') && insp.matches('.is-enemy'));
-  slot('player-space-1').click();
-  key('defend').click();
-  const mine = sw.Simulator.getLayout().filter((u) => u.side === 'player' && u.id !== 'player-space-1').length;
-  check('Guard arms a pick: Pick to guard, amber; your other structs the targets, theirs dimmed', /Pick to guard/.test(head()) && insp.matches('.is-warn')
-    && doc.querySelectorAll('#arena .slot.eligible').length === mine && slot('computer-cmd').classList.contains('dim')
-    && key('defend').getAttribute('aria-pressed') === 'true' && insp.querySelector('.d-guard.is-picking'));
-  esc();
-  check('…Escape cancels it', !doc.querySelector('#arena .slot.eligible') && head() === 'Space · Slot 2');
-  key('defend').click();
-  slot('computer-cmd').click();
-  check('…so does pressing anywhere it cannot land', !doc.querySelector('#arena .slot.eligible') && lay('player-space-1').protects === null);
-  slot('player-space-1').click();
-  insp.querySelector('.d-guard > .d-btn').click();
-  check('…the guard row\'s Pick arms it too', doc.querySelectorAll('#arena .slot.eligible').length === mine);
-  slot('player-cmd').click();
-  check('…a target sets the ward, and the guard row names it', lay('player-space-1').protects === 'player-cmd'
-    && /Command Ship/.test(text(insp.querySelector('.d-guard .d-guard-n'))));
-  check('…and the board draws the guard line from the selection', doc.querySelector('#arena svg.sim-defweb line.d-guardline')
-    && doc.querySelector('#arena svg.sim-defweb rect.d-guardline-end'));
-  insp.querySelector('.d-guard .d-iconbtn').click();
-  check('…its × clears the guard', lay('player-space-1').protects === null && insp.querySelector('.d-guard.is-empty'));
-  key('change').click();
-  const cards = () => [...insp.querySelectorAll('button.d-card.is-struct')];
-  check('Change opens Deploy: a card per type that fits the band, the current one marked', head() === 'Space · Slot 2' && /Deploy/.test(text(insp.querySelector('.d-sec-h')))
-    && cards().length === 3 && cards().every((b) => /^Place a /.test(b.getAttribute('aria-label')) && b.title && b.querySelector('.d-ship'))
-    && cards().filter((b) => b.getAttribute('aria-current') === 'true').length === 1);
-  check('…the type under the pointer read out below it', insp.querySelector('.s-preview .d-name') && insp.querySelector('.s-preview .d-weapon'));
-  esc();
-  check('…Escape backs out of it', !insp.querySelector('.d-card.is-struct') && head() === 'Space · Slot 2');
-  key('change').click();
-  const other = cards().find((b) => b.getAttribute('aria-current') !== 'true');
-  other.click();
-  check('…a press places that type', sw.SimulatorTypes.types.find((t) => t.id === lay('player-space-1').type).type === other.title && !insp.querySelector('.d-card.is-struct'));
-  key('remove').click();
-  check('Remove empties the slot, and the empty slot offers Deploy', !lay('player-space-1') && cards().length === 3 && insp.matches('.is-player')
-    && doc.querySelector('#arena .band.space .slot.friendly:not([data-unit]) .d-tile-plus') && doc.querySelector('#arena .slot.friendly.s-slot-on:not([data-unit])'));
-  insp.querySelector('.d-panel-h button[aria-label="Deselect"]').click();
-  check('× Deselect returns to the Matchup', /^Matchup/.test(head()) && !doc.querySelector('#arena .slot.selected, #arena .s-slot-on'));
-  sw.Simulator.getLayout().forEach((u) => { u.protects = null; });
-  slot('player-cmd').click();
-  check('readiness warns, naming what is missing', $('checks').matches('.d-ready.is-warn') && /warning/.test(text($('checks').querySelector('.d-ready-h')))
-    && /no defender/.test(text($('checks').querySelector('.d-ready-d')) + ' ' + $('checks').title), $('checks').title);
-  check('…and Start stays open (warnings never block)', !$('start').disabled);
-  s.close();
-}
-
-{
-  console.log('\n— the overlays and the debrief (P7)');
-  const s = await simulator(null);
-  const { sw, $ } = s;
-  const doc = sw.document;
-  const host = () => sw.Simulator.getHost();
-  const esc = () => doc.dispatchEvent(new sw.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-  const open = (id) => !$(id).classList.contains('hidden');
-  const ctaIds = (ov) => [...ov.querySelectorAll('.d-modal-cta button')].map((b) => b.id).join();
-  const p = $('paused');
-  const pd = p.querySelector('.d-modal');
-  check('Paused is a deck modal on the board layer, a labelled dialog', p.matches('.d-scrim.hidden') && p.parentNode === $('sim-layer')
-    && pd && pd.getAttribute('role') === 'dialog' && pd.getAttribute('aria-modal') === 'true'
-    && text($(pd.getAttribute('aria-labelledby'))).startsWith('Paused') && p.querySelector('.d-modal-rail .icon-in-progress')
-    && /^\d\d:\d\d$/.test(text($('paused-clock'))) && p.contains($('pause-block-time')) && !doc.querySelector('.sim-card, .sim-overlay'));
-  check('…its ways out: the forfeit first, the round\'s alternatives, then Resume as the launch key, its chevron after the label',
-    ctaIds(p) === 'pause-end,pause-rematch,pause-edit,resume' && $('pause-end').matches('.d-btn.is-coral')
-    && $('resume').matches('.d-launch.is-block') && p.querySelectorAll('.d-launch').length === 1
-    && $('resume').lastElementChild.matches('i.icon-chevron-right') && $('resume').firstElementChild.matches('span'));
-  const d = $('deploy');
-  check('Engagement is a deck modal with no CTA, titled Engagement', d.matches('.d-scrim.hidden') && d.parentNode === $('sim-layer')
-    && d.querySelector('.d-modal-rail .icon-raid') && /Engagement/.test(text($('deploy-title'))) && $('deploy-title').matches('h2')
-    && !d.querySelector('.d-modal-cta').children.length);
-
-  $('start').click();
-  await tick(30);
-  check('starting deploys: each side its count, roster and opening charge as a readout battery', open('deploy') && text($('deploy-you')) === '9' && text($('deploy-cpu')) === '9'
-    && $('deploy-roster-you').querySelectorAll('.d-ship').length === 9 && $('deploy-roster-cpu').querySelectorAll('.d-ship.is-foe').length === 9
-    && $('deploy-charge-you').matches('.d-battery.is-readout') && $('deploy-charge-you').querySelectorAll('.d-cell.is-lit').length === 9
-    && $('deploy-charge-cpu').matches('.d-battery.is-readout.is-foe.is-mirror'));
-  const reachIcons = [...$('deploy-reach-you').querySelectorAll('.d-ico')];
-  const reachLabel = $('deploy-reach-you').querySelector('.d-reach').getAttribute('aria-label');
-  check('…and its reach: the four ambits, the ones it cannot reach off', reachIcons.length === 4
-    && reachIcons.every((i) => i.classList.contains('is-off') === !(/every ambit/.test(reachLabel) || new RegExp(i.className.match(/sui-icon-(space|air|land|water)/)[1]).test(reachLabel))),
-    reachLabel);
-  check('…the objective: their command ship, enemy-bracketed, where and how strong', $('deploy-target').querySelector('.d-ship.is-foe') && $('deploy-target').querySelector('.d-brackets')
-    && /^(Space|Air|Land|Water) · \d+ health/.test(text($('deploy-objective'))) && /^Battle starts in [123]$/.test($('deploy-timer').getAttribute('aria-label')));
-  check('…while it counts, Pause and End are disabled in the nav, and the phase reads Deploying', $('end').disabled && $('pause').disabled
-    && $('pause').getAttribute('aria-disabled') === 'true' && /Deploying/.test(text($('sim-phase'))));
-  for (let i = 0; i < 80 && (open('deploy') || !host().running); i++) await tick(50);
-  check('the countdown ends in the battle', !open('deploy') && host().running && !$('end').disabled && /^Block \d+$/.test(text($('sim-phase'))));
-
-  $('end').click();
-  await tick(10);
-  const confirm = () => $('end-title') && $('end-title').closest('.d-modal');
-  check('End asks first: an alert dialog, a forfeit and the standing, Cancel then the coral End battle', confirm() && confirm().getAttribute('role') === 'alertdialog'
-    && /Counts as a forfeit · 9\/9 standing/.test(text(confirm())) && confirm().querySelector('.d-modal-rail .icon-attention') && confirm().matches('.is-bad')
-    && ctaIds(confirm()) === 'end-cancel,end-confirm' && $('end-confirm').matches('.d-btn.is-coral') && !$('end-cancel').matches('.is-coral'));
-  check('…a solo battle holds still while it asks, with no Paused under it', !host().running && !open('paused') && doc.activeElement === $('end-cancel'));
-  esc();
-  await tick(10);
-  check('…Escape cancels and the battle picks up again', !confirm() && host().running && !open('paused'));
-  $('pause').click();
-  await tick(10);
-  check('Pause opens the Paused modal, Resume focused, the nav\'s Pause still there and pressed', open('paused') && doc.activeElement === $('resume') && doc.body.classList.contains('sim-paused')
-    && /^\d\d:\d\d$/.test(text($('paused-clock'))) && $('pause').getAttribute('aria-pressed') === 'true' && sw.getComputedStyle($('pause')).display !== 'none'
-    && /^Block \d+$/.test(text($('pause-block'))));
-  const group = (n) => n && (n.matches('[role="radiogroup"]') ? n : n.querySelector('[role="radiogroup"]'));
-  const bt = group($('pause-block-time')), bt0 = group($('block-time'));
-  check('…its block time: the two times as a segmented choice of its own', $('pause-block-time').querySelectorAll('.d-seg-opt').length === 2 && bt && bt !== bt0);
-  $('pause-end').click();
-  await tick(10);
-  check('…its End battle asks too, standing in for it', confirm() && !open('paused'));
-  $('end-cancel').click();
-  await tick(10);
-  check('…Cancel gives the pause back, still paused', !confirm() && open('paused') && !host().running);
-  esc();
-  await tick(10);
-  check('…and Escape resumes', !open('paused') && host().running && $('pause').getAttribute('aria-pressed') === 'false');
-  $('pause').click();
-  await tick(10);
-  $('pause').click();
-  await tick(10);
-  check('…and so does pressing Pause again', !open('paused') && host().running);
-  $('end').click();
-  await tick(10);
-  $('end-confirm').click();
-  for (let i = 0; i < 40 && doc.body.dataset.screen !== 'debrief'; i++) await tick(25);
-  check('End battle forfeits into the debrief', host().finished && host().finished.forfeit && doc.body.dataset.screen === 'debrief' && !confirm());
-
-  // The debrief (COMMAND DECK, W2-debrief).
-  const v = $('verdict');
-  check('the verdict: the word in h1#verdict inside the deck\'s defeat frame, the hero tinted to match', text(v) === 'Defeat' && v.matches('h1')
-    && v.parentNode.matches('.d-verdict.is-defeat') && $('db-hero').dataset.verdict === 'defeat' && !doc.getElementById('verdict-banner'));
-  check('…the meta line in the app\'s words', /^\d\d:\d\d · \d+ blocks? · Difficult · Spearpoint$/.test(text($('debrief-meta'))), text($('debrief-meta')));
-  check('…its facts are deck facts, led by the clock and closed by the planet', $('debrief-meta').querySelectorAll(':scope > .d-fact').length === 4
-    && $('debrief-meta').querySelector('.d-fact i.icon-in-progress') && $('debrief-meta').querySelector('.d-fact .d-chevs') && $('debrief-meta').querySelector('.d-fact i.icon-planet'));
-  const tal = $('tallies').closest('.d-panel');
-  check('Tally is a deck panel: its title, the side tags, then one row per tally', tal && /^Tally/.test(text(tal.querySelector('.d-panel-h')))
-    && text(doc.querySelector('.sim-tally-h .sim-you')) === 'You' && text(doc.querySelector('.sim-tally-h .sim-cpu')) === 'Computer'
-    && $('tallies').querySelectorAll('.d-stat:not(.is-head)').length === 6
-    && $('tallies').querySelector('.d-stat i.sui-icon-destroyed') && $('tallies').querySelector('.d-stat i.sui-icon-defender-block') && $('tallies').querySelector('.d-stat i.icon-dmg.is-gold'));
-  const fielded = host().summary().fielded['1-1'];
-  const chips = [...$('db-chips-you').querySelectorAll('.d-tile')];
-  const killed = new Set(host().summary().kills.map((k) => k.struct_id));
-  check('Survivors: one static chip per struct you fielded, the destroyed ones dead', chips.length === fielded && chips.every((c) => c.matches('.is-static.is-56'))
-    && chips.filter((c) => c.classList.contains('is-dead')).length === host().summary().lost['1-1'] && /^lost \d+ of \d+$/.test(text($('db-lost-you')))
-    && $('db-chips-cpu').querySelectorAll('.d-tile.is-foe').length === host().summary().fielded['1-2'] && text($('db-them')) === 'Computer',
-    chips.length + '/' + fielded + ' dead ' + chips.filter((c) => c.classList.contains('is-dead')).length + ' kills ' + killed.size);
-  const mom = $('moments').closest('.d-panel');
-  check('Turning points is a deck panel, with the Full battle log in its footer', mom && /^Turning points/.test(text(mom.querySelector('.d-panel-h'))) && mom.querySelector('.d-panel-f').contains($('show-log'))
-    && $('show-log').matches('button.d-tool') && /^\d+ blocks?$/.test(text($('db-blocks'))) && /^\d+ of \d+ attacks?$/.test(text($('db-attacks'))));
-  const evs = [...$('moments').querySelectorAll('.d-tl-ev')];
-  check('…its events are on the block line, captioned B<n>', evs.length > 0 && evs.length <= 5 && evs.every((e) => /^B\d+$/.test(text(e.querySelector('.d-tl-blk'))) && e.querySelector('.d-ship'))
-    || (evs.length === 0 && /No structs destroyed/.test(text($('moments')))), evs.length + ' events');
-  check('the next moves: Rematch the launch key, the rest deck keys in the secondary grid, iconed and labelled', $('db-rematch').matches('button.d-launch')
-    && ['db-edit', 'db-swap', 'db-harder', 'db-code'].every((id) => $(id).matches('button.d-btn') && $(id).closest('.x-acts .x-sec') && $(id).querySelector('i.sui-icon') && $(id).querySelector('span'))
-    && $('db-edit').querySelector('i.icon-edit') && $('db-swap').querySelector('i.icon-transfers') && $('db-code').querySelector('i.icon-outgoing'));
-  check('…a defeat at Difficult offers Easier, one step down', text($('db-harder')) === 'Easier' && $('db-harder').querySelector('i.icon-chevron-down') && !$('db-harder').classList.contains('is-coral')
-    && !$('db-harder').classList.contains('hidden'), text($('db-harder')));
-  check('…New encounter waits for a challenge or a live battle', $('db-new').matches('button.d-btn.hidden') && !doc.querySelector('.sim-link'));
-  check('…Share is a menu key', $('db-code').getAttribute('aria-haspopup') === 'menu' && $('db-code').getAttribute('aria-expanded') === 'false');
-  $('db-code').click();
-  const shareMenu = $($('db-code').getAttribute('aria-controls'));
-  check('…which opens on Post to… and Copy link', shareMenu && !shareMenu.hidden && [...shareMenu.querySelectorAll('.d-menu-item')].map((b) => text(b)).join('|') === 'Post to…|Copy link'
-    && $('db-code').getAttribute('aria-expanded') === 'true');
-  $('db-code').click();
-  {
-    // W3: TOP STRUCT reads the summary's per-struct tally: yours with the
-    // most kills, then the most damage; none without it.
-    check('no per-struct kills, no Top struct', $('db-mvp').classList.contains('hidden'));
-    const h = host(), plain = h.summary.bind(h);
-    h.summary = () => Object.assign(plain(), { byStruct: {
-      '5-1002': { owner: '1-1', type: 'Tank', kills: 2, damage: 5 },
-      '5-1003': { owner: '1-1', type: 'Battleship', kills: 2, damage: 11 },
-      '5-2001': { owner: '1-2', type: 'Cruiser', kills: 6, damage: 30 },
-    } });
-    sw.Simulator.showDebrief();
-    const mvp = $('db-mvp');
-    check('…with it: your struct with the most kills, ties broken by damage, never theirs', !mvp.classList.contains('hidden')
-      && /^Top struct/.test(text(mvp)) && /Battleship/.test(text(mvp.querySelector('.x-mvp-t'))) && /2 kills · 11 damage/.test(text(mvp))
-      && mvp.querySelector('.x-mvp-s .d-ship') && !/Cruiser/.test(text(mvp)), text(mvp));
-    h.summary = plain;
-    sw.Simulator.showDebrief();
-  }
-  sw.Simulator.openLink('zzzz');
-  await tick(10);
-  check('the toast is the deck\'s neutral alert band, words only', $('message').matches('.d-alert.is-neutral') && /does not hold a battle/.test(text($('message').querySelector('.d-alert-d')))
-    && !$('message').querySelector('button, .sui-message-system-alert-close-container'));
+  check('…which posts the battle and its result to them', posts.length === 2 && posts[1].toPlayer === '1-61' && typeof posts[1].result === 'string' && /SENT TO JPEG/.test(text($('db-post'))), text($('db-post')));
+  click($('db-edit'));
+  click($('addressed-clear'));
+  check('Clear makes it a sandbox again', !$('addressed') && !$('send-to') && text($('play-live')) === 'PLAY LIVE');
   s.close();
 }
 
 {
   console.log('\n— Post to…');
   const posts = [];
+  const rooms = [{ room_id: '!dm:h', name: 'JPEG', player_id: '1-61', section: 'direct' }, { room_id: '!g:h', name: 'General' }, { room_id: '!ops:h', name: 'Operations' },
+    { room_id: '!dm2:h', name: 'Korrin', player_id: '1-195', section: 'direct' }];
   const s = await simulator(null, {
-    matrix_sim_rooms: () => ({ guild_id: '0-5', rooms: [
-      { room_id: '!a:h', name: 'SN.Corporation', section: 'local', icon: 'icon-guild' },
-      { room_id: '!b:h', name: 'JPEG', section: 'direct', player_id: '1-61', pfp_attrs: null },
-    ] }),
+    matrix_sim_rooms: () => ({ guild_id: '0-1', rooms }),
     matrix_sim_post: (a) => { posts.push(a); return { posted: true }; },
   });
-  const { $ } = s;
-  $('post-to').click();
+  const { sw, $, click } = s;
+  click($('share')); click($('post-to'));
   await tick(30);
-  const off = (n) => !!n && (n.disabled === true || n.getAttribute('aria-disabled') === 'true');
-  check('the sheet lists the rooms, and picks none for you', $('post-rooms').querySelectorAll('.s-room').length === 2 && off($('post-send')) && !/Post to \S/.test(text($('post-send'))));
-  {
-    const dlg = $('post-dialog');
-    const box = dlg && dlg.querySelector('.d-modal');
-    check('…it is a deck dialog, in the scaled layout, named by its title', dlg && dlg.matches('.d-scrim') && $('menu-page-layout').contains(dlg)
-      && box && box.matches('.d-modal.is-violet.is-md[role="dialog"][aria-modal="true"]') && /Share battle/.test(text($(box.getAttribute('aria-labelledby'))))
-      && dlg.querySelector('.d-modal-rail i.sui-icon.icon-outgoing'));
-    const ctas = [...dlg.querySelectorAll('.d-modal-cta > button')];
-    check('…Copy link then Post, the teal key last; no close X', ctas.length === 2 && ctas[0].id === 'post-copy' && ctas[0].matches('.d-btn:not(.is-teal)') && ctas[0].querySelector('.icon-copy')
-      && ctas[1].id === 'post-send' && ctas[1].matches('.d-btn.is-teal') && text(ctas[1]) === 'Post' && ctas[1].querySelector('.icon-send-alpha') && !dlg.querySelector('.d-iconbtn'));
-    check('…the find box is a deck code field, labelled', $('post-find').matches('.d-code > input.d-code-in') && /^Post to$/.test(text(dlg.querySelector('label[for="post-find"]'))));
-    const rows = [...$('post-rooms').querySelectorAll('.s-room')];
-    check('…the rooms are radio rows, each marked as Comms marks a room', $('post-rooms').matches('[role="radiogroup"]')
-      && rows.every((r) => r.matches('label.s-room') && r.querySelector('input.d-sr[type="radio"][name="post-room"]'))
-      && rows[0].querySelector('.chat-room-icon i.icon-guild') && rows[1].querySelector('.pfp-frame')
-      && /PID #1-61/.test(text(rows[1])) && !/direct|channel/.test(text($('post-rooms'))));
-  }
-  $('post-find').value = 'jp';
-  $('post-find').dispatchEvent(new s.sw.Event('input'));
-  check('…typing narrows it', $('post-rooms').querySelectorAll('.s-room').length === 1);
-  $('post-find').value = '1-6';
-  $('post-find').dispatchEvent(new s.sw.Event('input'));
-  check('…a player id only whole: 1-6 is not 1-61', /No room by that name/.test(text($('post-rooms'))), text($('post-rooms')));
-  $('post-find').value = '1-61';
-  $('post-find').dispatchEvent(new s.sw.Event('input'));
-  check('…and 1-61 finds their DM', $('post-rooms').querySelectorAll('.s-room').length === 1 && text($('post-rooms').querySelector('.s-room-n')) === 'JPEG');
-  $('post-rooms').querySelector('.s-room').click();
-  check('…a click anywhere on the row picks it, and Post wakes', $('post-rooms').querySelector('input[name="post-room"]').checked && !off($('post-send')) && /^Post to /.test(text($('post-send'))));
-  $('post-send').click();
+  const rows = () => [...$('post-rooms').querySelectorAll('.sim-room')];
+  check('Share ▸ Post lists your rooms, each a radio row', $('sim-dialog').getAttribute('role') === 'dialog' && /SHARE BATTLE/.test(text($('sim-dialog'))) && rows().length === 4
+    && $('post-rooms').getAttribute('role') === 'radiogroup' && /SPEARPOINT · DIFFICULT/.test(text($('post-what'))) && /JPEG · DIRECT/.test(text(rows()[0])));
+  check('…nothing is picked for you: Post waits', s.off($('post-send')) && text($('post-send')) === 'POST' && !$('post-rooms').querySelector('input:checked'));
+  click($('post-send'));
+  await tick(10);
+  check('…and a press before a pick posts nowhere', posts.length === 0);
+  $('post-find').value = '1-19'; $('post-find').dispatchEvent(new sw.Event('input', { bubbles: true }));
+  check('the find field: a player id whole, never part of one (1-19 is inside 1-195)', rows().length === 0 && /NO ROOM BY THAT NAME/.test(text($('post-rooms'))));
+  $('post-find').value = 'oper'; $('post-find').dispatchEvent(new sw.Event('input', { bubbles: true }));
+  check('…or by name', rows().length === 1 && /OPERATIONS/.test(text(rows()[0])));
+  const radio = rows()[0].querySelector('input');
+  radio.checked = true; radio.dispatchEvent(new sw.Event('change', { bubbles: true }));
+  check('a pick names where it posts', !s.off($('post-send')) && text($('post-send')) === 'POST TO OPERATIONS');
+  click($('post-send'));
   await tick(20);
-  check('…and Post sends the battle code to that room, nothing else', posts.length === 1 && posts[0].roomId === '!b:h' && posts[0].guildId === '0-5' && posts[0].battle && posts[0].result == null);
-  check('…then closes', !s.$('post-dialog'));
-  $('import').click();
-  check('Paste is the same deck dialog: a Battle link field, Cancel and Load battle', $('code-dialog') && $('code-dialog').matches('.d-scrim') && $('layout-code').matches('.d-code > input.d-code-in')
-    && /^Battle link$/.test(text($('code-dialog').querySelector('label[for="layout-code"]'))) && text($('code-load')) === 'Load battle' && $('code-load').matches('.d-btn.is-teal')
-    && /^Cancel$/.test(text($('code-dialog').querySelector('.d-modal-cta > button'))) && $('code-dialog').querySelector('.d-modal-rail .icon-incoming')
-    && s.sw.document.activeElement === $('layout-code'));
-  $('layout-code').value = 'nonsense';
-  $('layout-code').dispatchEvent(new s.sw.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-  check('…Enter loads, and a bad link says why while the dialog stays', $('code-dialog') && /link|battle/i.test(text($('message'))), text($('message')));
-  s.sw.document.dispatchEvent(new s.sw.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-  check('…Escape closes it', !$('code-dialog'));
+  check('Post sends the battle code to that room — no words of ours', posts.length === 1 && posts[0].roomId === '!ops:h' && posts[0].guildId === '0-1' && posts[0].battle && posts[0].result === null
+    && Object.keys(posts[0]).sort().join() === 'battle,guildId,result,roomId' && !$('sim-dialog') && /POSTED TO OPERATIONS/.test(text($('message'))));
+  click($('share')); click($('post-to'));
+  await tick(20);
+  click($('post-copy'));
+  await tick(20);
+  check('…Copy link is beside it', !$('sim-dialog') && /^https:\/\/structs\.app\/sim\//.test((sw.__copied || []).slice(-1)[0] || ''));
   s.close();
+  const failing = await simulator(null, { matrix_sim_rooms: () => { throw new Error('Comms is signed out'); } });
+  failing.click(failing.$('share')); failing.click(failing.$('post-to'));
+  await tick(30);
+  check('signed out: the list says why, in the app\'s own words', /COMMS IS SIGNED OUT/.test(text(failing.$('post-rooms'))) && failing.off(failing.$('post-send')));
+  failing.close();
 }
 
 {
   console.log('\n— Play live');
   const opened = [];
-  let failNext = false;
-  const rooms = [
-    { room_id: '!a:h', name: 'SN.Corporation', section: 'local', icon: 'icon-guild', members: 25 },
-    { room_id: '!b:h', name: 'JPEG', section: 'direct', player_id: '1-61', pfp_attrs: null },
-    { room_id: '!w:h', name: 'War Room', section: 'local', icon: 'icon-raid', members: 6 },
-    { room_id: '!c:h', name: 'T.Xue', section: 'direct', player_id: '1-9', pfp_attrs: null },
-  ];
+  const rooms = [{ room_id: '!g:h', name: 'General' }, { room_id: '!dm:h', name: 'JPEG', player_id: '1-61', section: 'direct' }];
+  let hold = null;
   const s = await simulator(null, {
-    matrix_sim_rooms: () => ({ guild_id: '0-5', rooms }),
-    matrix_sim_live_open: (a) => {
-      opened.push(a);
-      if (failNext) { failNext = false; throw new Error('that player has no comms account'); }
-      return { guild_id: '0-5', room_id: a.roomId, match_room: a.roomId, invite_event: '$inv', me: '@1-1:h', block_ms: 4000, guest: { user_id: '@1-61:h', name: 'JPEG' } };
-    },
-    matrix_person: (a) => ({ user_id: a.userId, name: 'Marklifer', pfp_attrs: null, player_id: '1-1' }),
+    matrix_sim_rooms: () => ({ guild_id: '0-1', rooms }),
+    matrix_sim_live_open: (a) => { opened.push(a); return new Promise((res) => { hold = () => res({ guild_id: '0-1', room_id: a.roomId || '!dm:h', invite_event: '$inv', match_room: '!m:h', block_ms: 4000, me: '@1-1:h', guest: null }); }); },
     matrix_timeline: () => ({ messages: [] }),
   });
-  const { sw, $ } = s;
-  const off = (n) => !!n && (n.disabled === true || n.getAttribute('aria-disabled') === 'true');
-  const names = () => [...$('live-rooms').querySelectorAll('.s-room .s-room-n')].map(text);
-  const type = (v) => { $('live-find').value = v; $('live-find').dispatchEvent(new sw.Event('input')); };
-  check('the sandbox shows Play live beside Start', !$('play-live').classList.contains('hidden') && $('play-live').nextElementSibling === $('start'));
-  {
-    // Both launches wait on the same fleets: no computer command ship, no start of either kind.
-    const d = sw.Simulator.getLayout(), i = d.findIndex((u) => u.id === 'computer-cmd'), cmd = d.splice(i, 1)[0];
-    // A charge change re-reads the fleets (the battery only answers a new value).
-    const recheck = (v) => { $('charge-player').value = v; $('charge-player').dispatchEvent(new sw.Event('input', { bubbles: true })); };
-    recheck('8');
-    check('a battle that cannot start cannot be played live either', $('start').disabled && $('play-live').disabled && /Can.t start/.test(text($('checks'))), text($('checks')));
-    d.splice(i, 0, cmd);
-    recheck('9');
-    check('…and fleets put right wake both', !$('start').disabled && !$('play-live').disabled, text($('checks')));
-  }
-  $('play-live').click();
+  const { sw, $, click } = s;
+  click($('play-live'));
   await tick(30);
-  {
-    const dlg = $('live-dialog');
-    const box = dlg && dlg.querySelector('.d-modal');
-    check('it opens a deck dialog like Post to…: in the scaled layout, titled Play live, the crossed swords on its rail', dlg && dlg.matches('.d-scrim') && $('menu-page-layout').contains(dlg)
-      && box && box.matches('.d-modal.is-violet.is-md[role="dialog"][aria-modal="true"]') && /^Play live$/.test(text($(box.getAttribute('aria-labelledby'))))
-      && dlg.querySelector('.d-modal-rail i.sui-icon.icon-raid'));
-    check('…what will be played: the battle, its fleets (no computer level: a person plays it), 4 s blocks', /^Spearpoint · 9 v 9 · 4 s blocks$/.test(text($('live-what'))), text($('live-what')));
-    check('…a find field, the deck\'s code field, labelled', $('live-find').matches('.d-code > input.d-code-in') && $('live-find').placeholder === 'Find a player or room'
-      && /^Invite$/.test(text(dlg.querySelector('label[for="live-find"]'))) && sw.document.activeElement === $('live-find'));
-    const ctas = [...dlg.querySelectorAll('.d-modal-cta > button')];
-    check('…one key: Invite, teal, the crossed swords', ctas.length === 1 && ctas[0] === $('live-send') && $('live-send').matches('.d-btn.is-teal') && $('live-send').querySelector('.icon-raid'));
-  }
-  check('…your DMs first, then the rooms as given — Post to\'s rows', names().join() === 'JPEG,T.Xue,SN.Corporation,War Room'
-    && $('live-rooms').matches('[role="radiogroup"]') && [...$('live-rooms').querySelectorAll('.s-room')].every((r) => r.matches('label.s-room') && r.querySelector('input.d-sr[type="radio"]'))
-    && $('live-rooms').querySelectorAll('.s-room .pfp-frame').length === 2 && /PID #1-61/.test(text($('live-rooms').querySelector('.s-room'))), names().join());
-  check('…nothing picked for you: Invite waits', !$('live-rooms').querySelector('input:checked') && off($('live-send')) && text($('live-send')) === 'Invite');
-  sw.document.dispatchEvent(new sw.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-  check('…Escape closes it', !$('live-dialog'));
-  $('play-live').click();
-  await tick(30);
-  type('1-999');
-  const rowNew = $('live-rooms').querySelector('.s-room');
-  check('a player id typed in, with no DM yet, is a row of its own', names().join() === 'Player 1-999' && rowNew.querySelector('.chat-room-icon i.icon-member'));
-  rowNew.click();
-  check('…picked, Invite names them', !off($('live-send')) && text($('live-send')) === 'Invite Player 1-999');
-  failNext = true;
-  $('live-send').click();
-  await tick(30);
-  check('…Invite opens a match for that player, by id', opened.length === 1 && opened[0].toPlayer === '1-999' && !opened[0].roomId && opened[0].guildId === '0-5' && opened[0].battle && opened[0].blockMs === 4000);
-  check('…and when it fails, the dialog stays, Invite wakes, and the reason is said', $('live-dialog') && !off($('live-send')) && /Not opened — that player has no comms account/.test(text($('message'))), text($('message')));
-  type('1-61');
-  check('a player id with a DM finds the DM, not a second row', names().join() === 'JPEG');
-  type('1-6');
-  check('…an id only whole: 1-6 is a player of its own, never 1-61', names().join() === 'Player 1-6', names().join());
-  type('');
-  check('…clearing the field brings the list back, the pick kept only if shown', names().length === 4 && off($('live-send')));
-  $('live-rooms').querySelectorAll('.s-room')[2].click();
-  check('a room: Open in it — anyone there may take it', text($('live-send')) === 'Open in SN.Corporation' && /Anyone in SN\.Corporation/.test($('live-send').title));
-  $('live-rooms').querySelectorAll('.s-room')[0].click();
-  check('a DM: Invite them', text($('live-send')) === 'Invite JPEG');
-  $('live-send').click();
-  check('…the key holds while it opens', off($('live-send')));
-  await tick(40);
-  check('…the match opens in that DM, in that guild', opened.length === 2 && opened[1].roomId === '!b:h' && opened[1].guildId === '0-5' && !opened[1].toPlayer);
-  check('…the dialog closes and the lobby is the board: Start reads Ready, Play live is gone', !$('live-dialog') && text($('start')) === 'Ready'
-    && /Live battle/.test(text($('challenge'))) && $('play-live').classList.contains('hidden'));
-  s.close();
-}
-
-{
-  console.log('\n— Play live from a challenge, and signed out');
-  const opened = [];
-  const s = await simulator({ kind: 'challenge', guild_id: '0-1', room_id: '!r:h', event_id: '$root', battle }, {
-    matrix_sim_thread: () => ({ me, frame, room_name: 'SN.Corporation', ladder: [] }),
-    // Rooms that each name their guild, and none at the top.
-    matrix_sim_rooms: () => ({ rooms: [{ guild_id: '0-1', room_id: '!x:h', name: 'War Room', section: 'local' }, { guild_id: '0-1', room_id: '!r:h', name: 'SN.Corporation', section: 'local' }] }),
-    matrix_sim_live_open: (a) => { opened.push(a); return { guild_id: '0-1', room_id: a.roomId, match_room: '!m:h', invite_event: '$inv', me: '@1-1:h', block_ms: 4000, guest: null }; },
-    matrix_person: (a) => ({ user_id: a.userId, name: 'Marklifer', pfp_attrs: null, player_id: '1-1' }),
-    matrix_timeline: () => ({ messages: [] }),
-  });
-  await tick(30);
-  const { $ } = s;
-  check('a challenge shows Play live beside Start', !$('play-live').classList.contains('hidden'));
-  $('play-live').click();
-  await tick(30);
-  check('…its picker has the challenge\'s own room picked, first and once', $('live-rooms').querySelector('input:checked') && $('live-rooms').querySelector('input:checked').value === '!r:h'
-    && $('live-rooms').querySelector('.s-room input').value === '!r:h' && $('live-rooms').querySelectorAll('.s-room').length === 2
-    && text($('live-send')) === 'Open in SN.Corporation' && !$('live-send').disabled && /^Spearpoint · /.test(text($('live-what'))));
-  $('live-send').click();
-  await tick(40);
-  check('…opened there, in the room\'s own guild', opened.length === 1 && opened[0].roomId === '!r:h' && opened[0].guildId === '0-1' && !$('live-dialog'));
-  s.close();
-
-  // Edited, the fleets are no longer the challenge: nothing is picked for you.
-  const e = await simulator({ kind: 'challenge', guild_id: '0-1', room_id: '!r:h', event_id: '$root', battle }, {
-    matrix_sim_thread: () => ({ me, frame, room_name: 'SN.Corporation', ladder: [] }),
-    matrix_sim_rooms: () => ({ guild_id: '0-1', rooms: [{ room_id: '!r:h', name: 'SN.Corporation', section: 'local' }] }),
-  });
-  await tick(30);
-  e.$('unlock').click();
+  const rows = () => [...$('live-rooms').querySelectorAll('.sim-room')];
+  check('Play live: what will be played, your DMs first, then the rooms', /PLAY LIVE/.test(text($('sim-dialog'))) && /SPEARPOINT · 9 V 9 · 4 S BLOCKS/.test(text($('live-what')))
+    && rows().map(text).join(' | ') === 'JPEG · DIRECT | GENERAL' && s.off($('live-send')) && text($('live-send')) === 'INVITE', rows().map(text).join(' | '));
+  $('live-find').value = '1-4410'; $('live-find').dispatchEvent(new sw.Event('input', { bubbles: true }));
+  check('…a player id with no DM yet is a row of its own', rows().length === 1 && /PLAYER 1-4410/.test(text(rows()[0])));
+  $('live-find').value = ''; $('live-find').dispatchEvent(new sw.Event('input', { bubbles: true }));
+  const pick = (i) => { const r = rows()[i].querySelector('input'); r.checked = true; r.dispatchEvent(new sw.Event('change', { bubbles: true })); };
+  pick(1);
+  check('a room: anyone there may take it', text($('live-send')) === 'OPEN IN GENERAL' && $('live-send').title === 'Anyone in General may take it');
+  pick(0);
+  check('a DM: the invite is for the one person', text($('live-send')) === 'INVITE JPEG' && !s.off($('live-send')));
+  click($('live-send')); click($('live-send'));
   await tick(20);
-  e.$('play-live').click();
-  await tick(30);
-  check('an edited challenge picks nothing: its room is no longer its battle\'s', !e.$('live-rooms').querySelector('input:checked') && e.$('live-send').disabled && text(e.$('live-send')) === 'Invite');
-  e.close();
-
-  // A challenge an identity's Comms window opened: its room is that session's,
-  // which the primary's list need not hold — still first, picked, and opened as it.
-  const idOpened = [];
-  const id = await simulator({ kind: 'challenge', guild_id: '0-5#1-271', room_id: '!id:h', event_id: '$root', battle }, {
-    matrix_sim_thread: () => ({ me, frame, room_name: 'Fleet Yard', ladder: [] }),
-    matrix_sim_rooms: () => ({ guild_id: '0-5', rooms: [{ room_id: '!a:h', name: 'SN.Corporation', section: 'local' }] }),
-    matrix_sim_live_open: (a) => { idOpened.push(a); return { guild_id: a.guildId, room_id: a.roomId, match_room: '!m:h', invite_event: '$inv', me: '@1-271:h', block_ms: 4000, guest: null }; },
-  });
-  await tick(30);
-  id.$('play-live').click();
-  await tick(30);
-  check('a challenge from another Comms session: its own room is first and picked', [...id.$('live-rooms').querySelectorAll('.s-room .s-room-n')].map(text).join() === 'Fleet Yard,SN.Corporation'
-    && id.$('live-rooms').querySelector('input:checked') && id.$('live-rooms').querySelector('input:checked').value === '!id:h' && text(id.$('live-send')) === 'Open in Fleet Yard');
-  id.$('live-send').click();
-  await tick(30);
-  check('…and opens in that session, not the primary', idOpened.length === 1 && idOpened[0].guildId === '0-5#1-271' && idOpened[0].roomId === '!id:h');
-  id.close();
-
-  const t = await simulator({ kind: 'addressed', player_id: '1-61', name: 'JPEG-the-long', pfp_attrs: null }, {
-    matrix_sim_rooms: () => ({ guild_id: '0-1', rooms: [{ room_id: '!g:h', name: 'Galaxy', section: 'galaxy' }, { room_id: '!b:h', name: 'JPEG', section: 'direct', player_id: '1-61', pfp_attrs: null }] }),
-  });
-  t.$('play-live').click();
-  await tick(30);
-  check('addressed, with a DM: the DM is picked, and the key reads Invite JPEG', t.$('live-rooms').querySelector('input:checked') && t.$('live-rooms').querySelector('input:checked').value === '!b:h'
-    && text(t.$('live-send')) === 'Invite JPEG' && !t.$('live-send').disabled && t.$('live-rooms').querySelectorAll('.s-room').length === 2);
-  t.close();
-
-  const u = await simulator(null, { matrix_sim_rooms: () => { throw new Error('no guild you belong to runs a comms server'); } });
-  u.$('play-live').click();
-  await tick(30);
-  check('signed out of Comms: the list says why, and Invite stays off', /no guild you belong to runs a comms server/.test(text(u.$('live-rooms'))) && u.$('live-send').disabled);
-  u.$('live-find').value = '1-999';
-  u.$('live-find').dispatchEvent(new u.sw.Event('input'));
-  check('…typing changes nothing until there is a list', /no guild you belong to/.test(text(u.$('live-rooms'))) && u.$('live-send').disabled);
-  u.close();
-
-  const g = await simulator({ kind: 'live', role: 'guest', guild_id: '0-1', room_id: '!dm:h', invite_event: '$inv', match_room: '!dm:h',
-    battle, block_ms: 4000, host: '@1-61:h', host_name: 'JPEG', host_pfp: null, me: '@1-1:h' }, { matrix_timeline: () => ({ messages: [] }) });
-  await tick(30);
-  check('a live lobby has no Play live: it is one already', g.$('play-live').classList.contains('hidden') && /^Ready/.test(text(g.$('start'))));
-  g.close();
-}
-
-{
-  console.log('\n— Play live: one invite at a time, and what arrives while it is open');
-  const opened = [];
-  let answer = null, gate = null;
-  const rooms = [{ room_id: '!b:h', name: 'JPEG', section: 'direct', player_id: '1-61', pfp_attrs: null }, { room_id: '!c:h', name: 'T.Xue', section: 'direct', player_id: '1-9', pfp_attrs: null }];
-  const answers = {
-    matrix_sim_rooms: () => (gate || Promise.resolve()).then(() => ({ guild_id: '0-5', rooms })),
-    // The reply waits for the test: answer(true) opens, answer(false) refuses.
-    matrix_sim_live_open: (a) => { opened.push(a); return new Promise((ok, no) => { answer = (yes) => (yes ? ok({ guild_id: '0-5', room_id: a.roomId, match_room: a.roomId, invite_event: '$inv', me: '@1-1:h', block_ms: 4000, guest: { user_id: '@1-61:h', name: 'JPEG' } }) : no(new Error('the homeserver is busy'))); }); },
-  };
-  const s = await simulator(null, answers);
-  const { sw, $ } = s;
-  const pick = (name) => [...$('live-rooms').querySelectorAll('.s-room')].find((r) => text(r.querySelector('.s-room-n')) === name).click();
-  const esc = () => sw.document.dispatchEvent(new sw.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-  $('play-live').click();
-  await tick(30);
-  pick('JPEG');
-  $('live-send').click();
-  await tick(10);
-  esc();
-  $('play-live').click();
-  await tick(30);
-  pick('JPEG');
-  check('closed and reopened while an invite opens: Invite holds until it answers', $('live-dialog') && $('live-send').disabled && opened.length === 1);
-  $('live-send').click();
-  await tick(10);
-  check('…a press there opens nothing more', opened.length === 1);
-  answer(false);
-  await tick(20);
-  check('…refused: the open picker wakes, the reason said', $('live-dialog') && !$('live-send').disabled && /Not opened — the homeserver is busy/.test(text($('message'))), text($('message')));
-  $('live-send').click();
-  await tick(10);
-  answer(true);
-  await tick(30);
-  check('…opened: the lobby takes the board, no picker', opened.length === 2 && !$('live-dialog') && $('play-live').classList.contains('hidden'));
+  check('Invite opens ONE match: this battle, 4 s blocks, in their DM', opened.length === 1 && opened[0].roomId === '!dm:h' && opened[0].blockMs === 4000 && Code.decode(opened[0].battle).seed === 'spearpoint'
+    && s.off($('live-send')), JSON.stringify(opened).slice(0, 200));
+  hold();
+  await tick(40);
+  check('…and the lobby takes the window: the step is Lobby, the round is Live', !$('sim-dialog') && text($('sim-left').querySelector('[aria-current="step"]')) === 'LOBBY'
+    && /^LIVE · /.test(text($('sim-mode'))) && /PLAYERS · 1 OF 2/.test(s.left()) && /WAITING FOR SOMEONE TO ACCEPT/.test(s.left()) && text($('start')) === 'READY' && !$('play-live'));
+  check('…its invite withdrawn on Leave', (click($('leave')), await tick(20), s.calls.some((c) => c[0] === 'matrix_sim_live_status' && c[1].frame.state === 'cancelled'))
+    && s.calls.some((c) => c[0] === 'matrix_sim_live_close') && text($('sim-mode')) === 'SIMULATOR');
   s.close();
-
-  const t = await simulator(null, answers);
-  t.$('play-live').click();
-  await tick(30);
-  t.setPending({ kind: 'addressed', player_id: '1-9', name: 'T.Xue', pfp_attrs: null });
-  await t.sw.Simulator.takeContext();
-  await tick(30);
-  check('a player handed over from Comms while the picker is open closes it: it named the old battle', !t.$('live-dialog') && /^T\.Xue$/.test(text(t.$('addressed-name'))));
-  t.$('play-live').click();
-  await tick(30);
-  check('…opened again, their DM is picked', t.$('live-rooms').querySelector('input:checked') && t.$('live-rooms').querySelector('input:checked').value === '!c:h' && text(t.$('live-send')) === 'Invite T.Xue');
-  t.setPending({ kind: 'live', role: 'guest', guild_id: '0-1', room_id: '!dm:h', invite_event: '$inv', match_room: '!dm:h',
-    battle, block_ms: 4000, host: '@1-61:h', host_name: 'JPEG', host_pfp: null, me: '@1-1:h' });
-  await t.sw.Simulator.takeContext();
-  await tick(30);
-  check('…a live battle arriving closes it too, and hides Play live', !t.$('live-dialog') && t.$('play-live').classList.contains('hidden'));
-  t.close();
-
-  // A slow rooms answer reaches only the picker that is open.
-  let release;
-  gate = new Promise((r) => { release = r; });
-  const u = await simulator(null, answers);
-  u.$('play-live').click();
-  await tick(10);
-  u.sw.document.dispatchEvent(new u.sw.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-  u.$('play-live').click();
-  await tick(10);
-  release();
-  await tick(30);
-  check('a rooms answer that comes late lists once, in the open picker, picking nothing', u.$('live-rooms').querySelectorAll('.s-room').length === 2 && u.$('live-send').disabled);
-  u.close();
-  gate = null;
 }
 
 {
   console.log('\n— a new battle handed over during a live one');
-  const frames = [], statuses = [];
-  const s = await simulator({ kind: 'live', role: 'host', guild_id: '0-1', room_id: '!dm:h', invite_event: '$inv', match_room: '!dm:h',
-    battle, block_ms: 4000, host: '@1-1:h', host_name: 'You', me: '@1-1:h', expect: { user_id: '@1-61:h', name: 'JPEG' } }, {
-    matrix_sim_live_send: (a) => { frames.push(a.frame); return { event_id: '$x' }; },
-    matrix_sim_live_status: (a) => { statuses.push(a.frame); return { event_id: '$s' }; },
-    matrix_timeline: () => ({ messages: [] }),
+  const frames = [];
+  const s = await simulator({ kind: 'live', role: 'guest', guild_id: '0-1', room_id: '!r:h', invite_event: '$inv', match_room: '!m:h', battle, block_ms: 4000,
+    host: '@1-61:h', host_name: 'JPEG', host_pfp: null, me: '@1-1:h' }, {
+    matrix_sim_live_send: (a) => { frames.push(a.frame); return {}; }, matrix_timeline: () => ({ messages: [] }),
   });
-  await tick(30);
-  check('the host waits in a DM lobby', /Live battle/.test(text(s.$('challenge'))));
+  await tick(50);
   s.setPending({ kind: 'addressed', player_id: '1-9', name: 'T.Xue', pfp_attrs: null });
   await s.sw.Simulator.takeContext();
   await tick(30);
-  check('Comms\' Challenge to a battle leaves it as Leave would: the guest hears it, the invite is withdrawn', frames.some((f) => f.kind === 'leave' && f.forfeit === false)
-    && statuses.some((f) => f.state === 'cancelled') && /^T\.Xue$/.test(text(s.$('addressed-name'))) && !s.$('play-live').classList.contains('hidden'));
+  check('what arrives takes the board: the live battle is left the way Leave leaves one', frames.some((f) => f.kind === 'leave') && s.calls.some((c) => c[0] === 'matrix_sim_live_close')
+    && text(s.$('sim-mode')) === 'SIMULATOR' && /FOR T\.XUE/.test(text(s.$('addressed'))));
+  s.close();
+}
+
+{
+  console.log('\n— raid mode: a planet as it stands');
+  const fx = JSON.parse(read('scripts/harness-tests/simraid-b7.fixture.json'));
+  const snap = fx.frames[Object.keys(fx.frames)[0]];
+  const s = await simulator(null, {
+    mcp_raid_state: (a) => (a.planetId ? { snapshot: snap } : null),
+    mcp_roster: () => ({ rows: [] }), mcp_board_prices: () => fx.prices, list_hash_tasks: () => ({ tasks: [] }),
+  });
+  const { sw, $, click } = s;
+  sw.localStorage.setItem('structs.sim.raid', JSON.stringify({ planet: snap.planet_id, seed: fx.seed, at_ms: Date.now() }));
+  await sw.SimRaidView.open(sw.SimRaidView.handoff());
+  await tick(30);
+  check('the hand-off is taken once and opens the planet', sw.localStorage.getItem('structs.sim.raid') === null && sw.Simulator.screen() === 'raid' && sw.SimRaidView.state.planet === snap.planet_id);
+  check('…the middle is the real map of that planet, as it was read', new RegExp('^raidview\\.html\\?planet=' + snap.planet_id + '&label=sim&embed=1&hud=0').test($('board').getAttribute('src'))
+    && !/sim=1/.test($('board').getAttribute('src')) && (await s.ask('mcp_raid_state')).value.snapshot === snap && (await s.ask('mcp_roster')).value.rows.length === 0, $('board').getAttribute('src'));
+  check('…left: the planet, the lineup, the wait, Simulate', /RAID/.test(text($('sim-left').querySelector('.sui-screen-nav-item'))) && new RegExp('PLANET ' + snap.planet_id).test(text($('raid-head')))
+    && /DEFENDERS\d/.test(s.left()) && /LINEUP/.test(s.left()) && /WAIT/.test(s.left()) && /SIMULATE 20 RUNS/.test(text($('sim-left-foot'))), s.left());
+  const r = sw.SimRaidView.state.result;
+  check('…right: the result of the runs, and each run', !!r && r.lands_first != null && new RegExp('LANDED' + r.lands_first + ' OF ' + r.of).test(s.right())
+    && /RUNS · 20/.test(s.right()) && $('sim-right').querySelectorAll('table tbody tr').length === 5 && /15 MORE/.test(s.right()), s.right().slice(0, 300));
+  click([...$('sim-right').querySelectorAll('a')].filter((a) => /MORE/.test(text(a)))[0]);
+  check('…all of them on demand', $('sim-right').querySelectorAll('table tbody tr').length === 20);
+  click($('sim-left').querySelector('[data-wait] a.sx-chip:nth-child(2)'));
+  await sw.SimRaidView.simulate();
+  check('…a second lineup keeps the previous one beside it', sw.SimRaidView.state.wait === 10 && !!$('raid-prev') && /PREVIOUS/.test(text($('raid-prev'))));
+  click($('raid-back'));
+  check('Battle setup leaves it: the fleet duel again', sw.Simulator.screen() === 'setup' && !!$('encounters') && /sim=1/.test($('board').getAttribute('src')) && (await s.ask('mcp_raid_state')).value.snapshot.sim === true);
   s.close();
 }
 
@@ -1113,38 +868,41 @@ async function simulator(context, answers = {}) {
     matrix_timeline: () => ({ messages: [{ event_id: '$c1', sender: '@1-61:h', sender_name: 'JPEG', kind: 'text', body: 'gl', ts: 1 }] }),
   });
   await tick(50);
-  const { $, subs } = s;
+  const { sw, $, subs, click } = s;
   const fire = (frame, sender = '@1-61:h') => (subs['matrix::sim'] || []).forEach((cb) => cb({ payload: { room_id: '!m:h', sender, frame } }));
   check('joining says hello to the host', frames.some((f) => f.kind === 'hello'));
-  check('the lobby: Live battle panel, both seats, the match chat', /Live battle/.test(text($('challenge'))) && /JPEG/.test(text($('challenge'))) && /You/.test(text($('challenge'))) && /gl/.test(text($('challenge'))));
-  check('…a deck panel in the enemy tone, the talk as deck messages, a composer in its footer', $('challenge').matches('.d-panel.is-enemy:not(.is-warn)')
-    && /^Live battle$/.test(text($('challenge').querySelector('.d-panel-h'))) && /JPEG/.test(text($('challenge').querySelector('.d-msg.is-foe .d-msg-h')))
-    && $('challenge').querySelector('.d-panel-f .d-composer input#match-say') && $('challenge').querySelector('.d-panel-f .d-composer button.d-btn.is-teal[aria-label="Send"] .icon-send-alpha')
-    && $('unlock').classList.contains('hidden'));
-  check('…the top bar\'s mode is Live with the host\'s face', $('sim-mode').matches('.d-mode.is-live') && /^Live · JPEG$/.test(text($('sim-mode'))) && $('sim-mode').querySelector('.d-pf'));
-  check('…fleets fixed, and the launch key says Ready', $('round').classList.contains('hidden') && /^Ready/.test(text($('start').querySelector('span'))) && $('mirror').disabled && $('swap').disabled);
+  check('the lobby: the match, both seats, the fleets fixed', text($('sim-mode')) === 'LIVE · JPEG' && /LIVE BATTLE/.test(text($('challenge-head'))) && /BLOCK TIME4 S/.test(text($('challenge')))
+    && /CHARGE6 · 9/.test(text($('challenge'))) && /LOBBY/.test(text($('challenge'))) && /FLEETS FIXED/.test(text($('challenge')))
+    && $('seats').querySelectorAll('.sim-seat').length === 2 && /JPEG/.test(text($('seats'))) && /YOU/.test(text($('seats'))) && !$('encounters') && !$('unlock'), s.left());
+  check('…the launch key says Ready', text($('start')) === 'READY' && !s.off($('start')));
+  const tabNames = () => [...$('sim-tabs').querySelectorAll('a')].map(text);
+  check('…the conversation with the host is a tab beside the map', tabNames().join(' ') === 'SLOT FLEET JPEG');
+  click([...$('sim-tabs').querySelectorAll('a')][2]);
+  check('…what has been said, theirs marked, and a line to answer', /gl/.test(text($('sim-right-top'))) && $('sim-right-top').querySelector('.sim-msg .sui-text-destructive') && $('match-composer').closest('#sim-right-foot'));
   $('match-say').value = 'gl hf';
-  $('match-say').dispatchEvent(new s.sw.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  $('match-say').dispatchEvent(new sw.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
   await tick(20);
   const said = s.calls.filter((c) => c[0] === 'matrix_send')[0];
   check('…what is typed there goes to the match room', said && said[1].roomId === '!m:h' && said[1].body === 'gl hf' && $('match-say').value === '');
-  $('start').click();
+  click($('start'));
   await tick(20);
-  check('Ready tells the host', frames.some((f) => f.kind === 'ready' && f.ready === true) && /waiting/i.test(text($('start'))), JSON.stringify(frames) + ' | ' + text($('start')) + ' | disabled=' + $('start').disabled);
+  check('Ready tells the host', frames.some((f) => f.kind === 'ready' && f.ready === true) && text($('start')) === 'READY · WAITING', text($('start')));
+  const hostSeat = () => text($('seats').querySelector('.sim-seat'));
   fire({ v: 1, kind: 'ready', ready: true }, '@1-99:h');
-  const hostSeat = () => text($('challenge').querySelector('.sim-run'));
-  check('…a frame from anyone but the host is ignored', /JPEG/.test(hostSeat()) && !/Ready/.test(hostSeat()), hostSeat());
-  check('…a seat not ready says so as an amber pill, and the lobby is the phase pill', $('challenge').querySelector('.sim-seat .d-pill.is-amber')
-    && /Not ready/.test(text($('challenge').querySelector('.sim-run .d-pill'))) && /^Lobby$/.test(text($('challenge').querySelector('.s-pills .s-phase'))));
+  check('…a frame from anyone but the host is ignored', /JPEGNOT READY/.test(hostSeat()), hostSeat());
   fire({ v: 1, kind: 'ready', ready: true });
-  check('…the host\'s own ready shows on its seat', /Ready/.test(hostSeat()), hostSeat());
+  check('…the host\'s own ready shows on its seat', /JPEGREADY/.test(hostSeat()), hostSeat());
   fire({ v: 1, kind: 'start', battle: lopsided, block_ms: 4000 });
   await tick(30);
-  check('the host\'s start begins the battle here, the board replaying its ticks', s.sw.document.body.dataset.screen === 'battle' && s.sw.Simulator.getHost() instanceof s.sw.SimLive.RemoteHost);
-  check('…with the Live pill (coral, its LED lit), and no pause for a battle between two', /Live/.test(text($('sim-status')))
-    && $('sim-status').querySelector('.d-pill.is-coral > .d-led.is-coral') && $('sim-phase') && s.sw.getComputedStyle($('pause')).display === 'none');
+  const rh = sw.Simulator.getHost();
+  check('the host\'s start begins the battle here, the board replaying its ticks', sw.Simulator.screen() === 'battle' && rh instanceof sw.SimLive.RemoteHost);
+  await tick(3200);
+  check('left: you, the clock, the match\'s facts', /YOU/.test(s.left()) && /AGAINSTJPEG/.test(text($('live-facts'))) && /RULESSPEARPOINT · 4 S/.test(text($('live-facts')))
+    && /RECORD0 – 0/.test(text($('live-facts'))) && /BLOCK \d+ · 4 S/.test(s.left()), s.left());
+  check('…no pause for a battle between two: Offer a draw and Resign', !$('pause') && text($('draw')) === 'OFFER A DRAW' && text($('end')) === 'RESIGN');
+  check('right: the opponent, and the conversation beside the battle', /JPEG/.test(text($('sim-right-top').querySelector('.sim-who'))) && tabNames().join(' ') === 'JPEG LOG FLEET'
+    && /gl/.test(text($('sim-right-top'))) && !!$('match-composer').closest('#sim-right-foot'));
   {
-    const rh = s.sw.Simulator.getHost();
     let ticks = 0;
     const orig = rh.tick.bind(rh);
     rh.tick = (f) => { ticks++; orig(f); };
@@ -1155,30 +913,104 @@ async function simulator(context, answers = {}) {
     check('…and one older than the board shows is not replayed at all', ticks === 1);
     check('every frame this side sends carries its session and sequence', frames.length > 0 && frames.every((f) => typeof f.sid === 'string' && typeof f.seq === 'number'));
   }
-  s.sw.Simulator.getHost().end({ v: 1, kind: 'end', winner: 'guest', summary: { stats: {}, lost: { '1-1': 4, '1-2': 1 }, fielded: { '1-1': 9, '1-2': 9 }, kills: [] } });
+  click($('draw'));
+  await tick(10);
+  check('Offer a draw goes to the host as a frame, and waits', frames.some((f) => f.kind === 'draw' && f.offer === true) && text($('draw')) === 'DRAW OFFERED' && s.off($('draw')));
+  fire({ v: 1, kind: 'draw', accept: false });
+  check('…declined: said, and the offer can be made again', /JPEG DECLINED THE DRAW/.test(text($('message'))) && text($('draw')) === 'OFFER A DRAW' && !s.off($('draw')));
+  fire({ v: 1, kind: 'draw', offer: true });
+  check('the host\'s offer asks over the map', !!$('draw-ask') && /JPEG OFFERS A DRAW/.test(s.over()));
+  click($('draw-no'));
+  await tick(10);
+  check('…Decline answers it', !$('draw-ask') && frames.some((f) => f.kind === 'draw' && f.accept === false));
+  rh.end({ v: 1, kind: 'end', winner: 'guest', summary: { stats: {}, lost: { '1-1': 4, '1-2': 1 }, fielded: { '1-1': 9, '1-2': 9 }, kills: [] } });
   await tick(2700);
-  check('the host\'s end is the debrief: you beat them', s.sw.document.body.dataset.screen === 'debrief' && /You beat JPEG/.test(text($('db-post'))) && /JPEG/.test(text(s.sw.document.querySelector('.sim-tally-h .sim-cpu'))));
-  check('…said in the head-to-head band: this window\'s tally, you first', $('db-post').matches('.x-h2h') && !$('db-post').classList.contains('hidden')
-    && [...$('db-post').querySelectorAll('.x-score-n')].map(text).join(' ') === '1 - 0' && /You.*JPEG/.test(text($('db-post').querySelector('.x-score')))
-    && $('db-post').querySelector('.x-score .d-pf.is-you') && $('db-post').querySelector('.x-score .d-pf.is-them'), text($('db-post')));
-  check('…no rematch, edit or swap for a guest: its launch is New encounter', /^New encounter/.test(text($('db-rematch'))) && $('db-new').classList.contains('hidden')
-    && $('db-edit').classList.contains('hidden') && $('db-swap').classList.contains('hidden'), text($('db-rematch')));
-  check('…the survivors from the guest\'s side: its own losses, the host by name, undimmed without kills, and no top struct', text($('db-lost-you')) === 'lost 1 of 9' && text($('db-lost-cpu')) === 'lost 4 of 9'
-    && text($('db-them')) === 'JPEG' && $('db-chips-you').querySelectorAll('.d-tile.is-friend').length > 0 && !$('debrief-screen').querySelector('.x-chips .is-dead') && $('db-mvp').classList.contains('hidden'),
-    text($('db-lost-you')) + ' / ' + text($('db-lost-cpu')));
-  check('…Share stays for them, and the result is the head-to-head band', !$('db-code').classList.contains('hidden') && $('db-code').closest('.x-sec')
-    && $('db-post').matches('.x-h2h'));
-  check('…its facts read the match\'s 4 s, while the board keeps the battle\'s own block time', /4 s chain/.test(text($('debrief-meta')))
-    && s.sw.Simulator.getSettings().blockMs === config.blockMs, text($('debrief-meta')) + ' | ' + s.sw.Simulator.getSettings().blockMs);
-  $('db-code').click(); $('db-copy').click();
+  check('the host\'s end is the debrief: you beat them, in the head-to-head', sw.Simulator.screen() === 'debrief' && text($('verdict')) === 'VICTORY' && /YOU BEAT JPEG/.test(text($('h2h')))
+    && /YOU1/.test(text($('h2h'))) && /JPEG0/.test(text($('h2h'))), text($('h2h')));
+  check('…from the guest\'s side: its own losses, the host by name', /YOU LOST1OF 9/.test(text($('tallies'))) && /THEY LOST4OF 9/.test(text($('tallies'))) && /JPEG · 9 LEFT/.test(text($('db-them'))), text($('tallies')));
+  check('…its facts read the match\'s 4 s, while the board keeps the battle\'s own block time', /· 4 S$/.test(text($('debrief-meta'))) && sw.Simulator.getSettings().blockMs === config.blockMs);
+  check('…no rematch, edit or swap for a guest: its launch is New encounter', text($('db-rematch')) === 'NEW ENCOUNTER' && !$('db-edit') && !$('db-swap') && !$('db-new') && !$('db-harder'));
+  click($('db-copy'));
   await tick(20);
   {
-    const got = (s.sw.__copied || []).slice(-1)[0] || '';
+    const got = (sw.__copied || []).slice(-1)[0] || '';
     const m = /^Victory vs JPEG · \d\d:\d\d · \d+ blocks? · lost 1 of 9 — https:\/\/structs\.app\/sim\/([A-Za-z0-9_-]+)$/.exec(got);
     const d = m && Code.decode(m[1]);
     check('Copy link after a live battle: the line against the person, then the battle from your own side — no results code (it reads You v Computer)',
       !!d && d.blockMs === config.blockMs && d.charge.player === 6 && d.charge.computer === 9, got);
   }
+  s.close();
+}
+
+{
+  console.log('\n— live: the host\'s simulator');
+  const frames = [], statuses = [], opened = [];
+  const s = await simulator({ kind: 'addressed', player_id: '1-61', name: 'JPEG', pfp_attrs: null }, {
+    matrix_sim_live_open: (a) => { opened.push(a); return { guild_id: '0-1', room_id: '!dm:h', match_room: '!m:h', invite_event: '$inv', me: '@1-1:h', block_ms: 4000, guest: { user_id: '@1-61:h', name: 'JPEG' } }; },
+    matrix_sim_live_send: (a) => { frames.push(a.frame); return { event_id: '$x' }; },
+    matrix_sim_live_status: (a) => { statuses.push(a.frame); return { event_id: '$s' }; },
+    matrix_person: (a) => ({ user_id: a.userId, name: 'JPEG', pfp_attrs: null, player_id: '1-61' }),
+    matrix_timeline: () => ({ messages: [] }),
+  });
+  await tick(50);
+  const { sw, $, subs, click } = s;
+  const fire = (frame, sender = '@1-61:h') => (subs['matrix::sim'] || []).forEach((cb) => cb({ payload: { room_id: '!m:h', sender, frame } }));
+  click($('play-live'));
+  await tick(30);
+  // No DM with them yet (no rooms here): their own row, picked.
+  check('addressed: Play live has them picked, a DM or not', $('live-rooms').querySelector('input:checked') && text($('live-send')) === 'INVITE JPEG' && !s.off($('live-send')));
+  click($('live-send'));
+  await tick(30);
+  check('…which opens a match by code, for that player, at 4 s blocks', opened.length === 1 && opened[0].toPlayer === '1-61' && !opened[0].roomId && opened[0].battle && opened[0].blockMs === 4000);
+  check('the host waits in the lobby for them', !$('sim-dialog') && !$('play-live') && /LIVE BATTLE/.test(s.left()) && /WAITING FOR JPEG/.test(s.left()) && /FOR JPEG/.test(text($('checks'))), text($('checks')));
+  fire({ v: 1, kind: 'hello' }, '@1-99:h');
+  check('…a stranger\'s hello is not the invited guest', /WAITING FOR JPEG/.test(s.left()));
+  fire({ v: 1, kind: 'hello' });
+  await tick(20);
+  check('the guest\'s hello seats them, named from the chain', !/WAITING FOR/.test(s.left()) && /PLAYERS · 2 OF 2/.test(s.left()) && statuses.some((f) => f.state === 'lobby' && f.guest === '@1-61:h'));
+  click($('start'));
+  fire({ v: 1, kind: 'ready', ready: true });
+  await tick(30);
+  check('both ready: the host says start and the room hears it is live', frames.some((f) => f.kind === 'start' && f.battle) && statuses.some((f) => f.state === 'live'));
+  const h = sw.Simulator.getHost();
+  check('…and the battle runs here, with no computer', sw.Simulator.screen() === 'battle' && h && h.ai === null && h.cpu.name === 'JPEG');
+  await tick(3200);
+  h.scheduleBlock = () => {};
+  h.block();
+  await tick(20);
+  check('each block is a tick to the match room', frames.some((f) => f.kind === 'tick'));
+  check('…the line says how it travels', /LINERELAYED/.test(text($('live-facts'))), text($('live-facts')));
+  fire({ v: 1, kind: 'draw', offer: true }, '@1-99:h');
+  check('a watcher has no say: its draw offer is nothing', !$('draw-ask'));
+  fire({ v: 1, kind: 'draw', offer: true });
+  check('the guest offers a draw: asked over the map', !!$('draw-ask') && /JPEG OFFERS A DRAW/.test(s.over()));
+  click($('draw-yes'));
+  await tick(2700);
+  check('Accept: the host — the chain — calls the draw, and the room hears it ended', h.finished && h.finished.winner === 'draw' && h.finished.agreed === true
+    && frames.some((f) => f.kind === 'end' && f.winner === 'draw') && statuses.some((f) => f.state === 'ended' && f.winner === null));
+  check('…and the debrief says it was agreed', sw.Simulator.screen() === 'debrief' && text($('verdict')) === 'DRAW' && text($('reason')) === 'DRAW AGREED' && /A DRAW WITH JPEG · AGREED/.test(text($('h2h'))), text($('h2h')));
+  check('…the battle ran at the match\'s 4 s; the board keeps the battle\'s own block time', h.blockMs === 4000 && /· 4 S$/.test(text($('debrief-meta')))
+    && sw.Simulator.getSettings().blockMs === Code.decode(opened[0].battle).blockMs);
+  click($('db-post-to'));
+  await tick(20);
+  check('Post carries the line against the person', !!$('sim-dialog') && /^DRAW VS JPEG/.test(text($('post-what'))), text($('post-what')));
+  sw.Simulator.social.closePost();
+  check('…a live host\'s launch is the rematch, by name', text($('db-rematch')) === 'REMATCH JPEG' && !$('db-edit'));
+  click($('db-rematch'));
+  await tick(30);
+  check('Rematch opens the next match: the same battle, at 4 s', opened.length === 2 && opened[1].battle === opened[0].battle && opened[1].blockMs === 4000,
+    JSON.stringify(opened.map((o) => [o.battle && o.battle.slice(0, 12), o.blockMs])));
+  // A guest that leaves mid-battle forfeits.
+  fire({ v: 1, kind: 'hello' });
+  await tick(20);
+  click($('start'));
+  fire({ v: 1, kind: 'ready', ready: true, sid: 'g2', seq: 1 });
+  await tick(3300);
+  const h2 = sw.Simulator.getHost();
+  fire({ v: 1, kind: 'leave', forfeit: true });
+  await tick(100);
+  check('the guest leaving is the host\'s win, posted back as ended', h2 && h2 !== h && h2.finished && h2.finished.winner === 'you' && statuses.some((f) => f.state === 'ended' && f.winner === '@1-1:h')
+    && frames.some((f) => f.kind === 'end' && f.winner === 'host') && /YOU BEAT JPEG/.test(text($('h2h'))) && /YOU1/.test(text($('h2h'))), text($('h2h')));
   s.close();
 }
 
@@ -1251,67 +1083,6 @@ async function simulator(context, answers = {}) {
   check('closed is closed', guest.state() === 'closed' && guest.send({ v: 1, kind: 'ping' }) === false);
 }
 
-{
-  console.log('\n— live: the host\'s simulator');
-  const frames = [], statuses = [], opened = [];
-  const s = await simulator({ kind: 'addressed', player_id: '1-61', name: 'JPEG', pfp_attrs: null }, {
-    matrix_sim_live_open: (a) => { opened.push(a); return { guild_id: '0-1', room_id: '!dm:h', match_room: '!m:h', invite_event: '$inv', me: '@1-1:h', block_ms: 4000, guest: { user_id: '@1-61:h', name: 'JPEG' } }; },
-    matrix_sim_live_send: (a) => { frames.push(a.frame); return { event_id: '$x' }; },
-    matrix_sim_live_status: (a) => { statuses.push(a.frame); return { event_id: '$s' }; },
-    matrix_person: (a) => ({ user_id: a.userId, name: 'JPEG', pfp_attrs: null, player_id: '1-61' }),
-    matrix_timeline: () => ({ messages: [] }),
-  });
-  await tick(50);
-  const { $, subs } = s;
-  const fire = (frame, sender = '@1-61:h') => (subs['matrix::sim'] || []).forEach((cb) => cb({ payload: { room_id: '!m:h', sender, frame } }));
-  check('addressed: Play live sits beside Send', !$('play-live').classList.contains('hidden') && $('send-to').nextElementSibling === $('play-live'));
-  $('play-live').click();
-  await tick(30);
-  // No DM with them yet (no rooms here): their own row, picked.
-  check('…its picker has them picked, a DM or not', $('live-rooms').querySelector('input:checked') && /^Invite JPEG$/.test(text($('live-send'))) && !$('live-send').disabled);
-  $('live-send').click();
-  await tick(30);
-  check('…which opens a match by code, for that player, at 4 s blocks', opened.length === 1 && opened[0].toPlayer === '1-61' && !opened[0].roomId && opened[0].battle && opened[0].blockMs === 4000);
-  check('…and gives way to the lobby: no picker, no Play live', !$('live-dialog') && $('play-live').classList.contains('hidden'));
-  check('the host waits in the lobby for them', /Live battle/.test(text($('challenge'))) && /Waiting for JPEG/.test(text($('challenge'))));
-  fire({ v: 1, kind: 'hello' }, '@1-99:h');
-  check('…a stranger\'s hello is not the invited guest', /Waiting for JPEG/.test(text($('challenge'))));
-  fire({ v: 1, kind: 'hello' });
-  await tick(20);
-  check('the guest\'s hello seats them, named from the chain', !/Waiting for/.test(text($('challenge'))) && /JPEG/.test(text($('challenge'))) && statuses.some((f) => f.state === 'lobby' && f.guest === '@1-61:h'));
-  $('start').click();
-  fire({ v: 1, kind: 'ready', ready: true });
-  await tick(30);
-  check('both ready: the host says start and the room hears it is live', frames.some((f) => f.kind === 'start' && f.battle) && statuses.some((f) => f.state === 'live'));
-  const h = s.sw.Simulator.getHost();
-  check('…and the battle runs here, with no computer', s.sw.document.body.dataset.screen === 'battle' && h && h.ai === null && h.cpu.name === 'JPEG');
-  h.start(); h.block();
-  await tick(20);
-  check('each block is a tick to the match room', frames.some((f) => f.kind === 'tick'));
-  fire({ v: 1, kind: 'leave', forfeit: true });
-  await tick(2700);
-  check('the guest leaving is the host\'s win, posted back as ended', h.finished && h.finished.winner === 'you' && statuses.some((f) => f.state === 'ended' && f.winner === '@1-1:h')
-    && frames.some((f) => f.kind === 'end' && f.winner === 'host'));
-  check('…and the debrief says so, in the head-to-head band', /You beat JPEG/.test(text($('db-post'))) && $('db-post').matches('.x-h2h'), text($('db-post')));
-  check('…the battle ran at the match\'s 4 s and its facts say so; the board keeps the battle\'s own block time', h.blockMs === 4000 && /4 s chain/.test(text($('debrief-meta')))
-    && s.sw.Simulator.getSettings().blockMs === Code.decode(opened[0].battle).blockMs, h.blockMs + ' | ' + text($('debrief-meta')) + ' | ' + s.sw.Simulator.getSettings().blockMs);
-  $('db-code').click(); $('db-copy').click();
-  await tick(20);
-  {
-    const got = (s.sw.__copied || []).slice(-1)[0] || '';
-    check('Copy link after a live battle: the line against the person, then the battle that was played — no results code',
-      new RegExp('^Victory vs JPEG · \\d\\d:\\d\\d · \\d+ blocks? · lost \\d+ of \\d+ — https://structs\\.app/sim/' + opened[0].battle + '$').test(got), got);
-  }
-  $('db-code').click(); $('db-post-to').click();
-  await tick(20);
-  check('…Post to carries the same line', !!$('post-dialog') && /^Victory vs JPEG/.test(text($('post-what'))), text($('post-what')));
-  s.sw.Simulator.social.closePost();
-  $('db-rematch').click();
-  await tick(30);
-  check('Rematch opens the next match: the same battle, at 4 s', opened.length === 2 && opened[1].battle === opened[0].battle && opened[1].blockMs === 4000,
-    JSON.stringify(opened.map((o) => [o.battle && o.battle.slice(0, 12), o.blockMs])));
-  s.close();
-}
 
 {
   console.log('\n— live: the invite in Comms');

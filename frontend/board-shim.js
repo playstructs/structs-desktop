@@ -1,9 +1,9 @@
-// Web shim for the Team Ops board — makes board.html runnable in a plain
-// browser (served at /board/ by the app's MCP server) by faking the two
-// window.__TAURI__ surfaces the board uses:
-//   core.invoke(cmd, args)  →  POST invoke/<cmd>   (relative → /board/invoke/…)
-//   event.listen(name, cb)  →  one shared EventSource on events (SSE)
-// In the NATIVE Team Ops window Tauri injects the real __TAURI__ at
+// Web shim for the Console — makes console/index.html runnable in a plain
+// browser (served under /board/ by the app's MCP server) by faking the two
+// window.__TAURI__ surfaces the Console uses:
+//   core.invoke(cmd, args)  →  POST /board/invoke/<cmd>
+//   event.listen(name, cb)  →  one shared EventSource on /board/events (SSE)
+// In the NATIVE Console window Tauri injects the real __TAURI__ at
 // document-start, so this file is a no-op there.
 (function () {
   'use strict';

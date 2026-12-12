@@ -34,22 +34,48 @@ use crate::mcp::cosmos_client::CosmosClient;
 use crate::mcp::event_buffer::GameEvent;
 use crate::mcp::web_board::emit_board;
 
-pub const WINDOW_LABEL: &str = "gamestats";
-
-/// Is anyone looking? The Game Stats window, or any Terminal window — the
-/// Terminal draws these cards too, and an engine that only sweeps for one
-/// of its two readers leaves the other on dashes. Minimized does not count:
-/// a parked window must not cost the shared API anything. A browser tab on
-/// the web board is a reader too: with it as the only viewer the engine
-/// never swept, and its liveness card listed an hour of players by id.
+/// Is anyone looking? A Console that is reading the stats, or a browser tab
+/// on the web board. Minimized does not count: a parked window must not cost
+/// the shared API anything.
+///
+/// A Console window is a reader only while it is READING: the Console is the
+/// window players leave open all day, and most of its rooms show none of
+/// this. Its Intel room asks for the snapshot when it opens and every 20 s
+/// while it is shown (`note_console_read`), so a Console counts for
+/// `CONSOLE_READ_TTL_MS` after its last ask and costs the shared API nothing
+/// on any other room.
 pub fn watched(app: &tauri::AppHandle) -> bool {
     use tauri::Manager;
+    let console = console_reading(crate::hasher::types::now_millis(), CONSOLE_READ_MS.load(Ordering::Relaxed));
     crate::mcp::web_board::viewers() > 0
         || app
             .webview_windows()
             .iter()
-            .filter(|(label, _)| label.as_str() == WINDOW_LABEL || crate::mcp::terminal::is_terminal_label(label))
+            .filter(|(label, _)| is_reader(label, console))
             .any(|(_, w)| !w.is_minimized().unwrap_or(false))
+}
+
+/// How long one snapshot read keeps a Console counted as a reader. Three of
+/// the Intel room's 20 s polls, so one late poll does not stop the engine,
+/// and a room the player left stops costing within a minute.
+const CONSOLE_READ_TTL_MS: f64 = 60_000.0;
+/// When a Console window last asked for the snapshot (ms since the epoch; 0 = never).
+static CONSOLE_READ_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn console_reading(now_ms: f64, last_read_ms: u64) -> bool {
+    last_read_ms > 0 && now_ms - (last_read_ms as f64) < CONSOLE_READ_TTL_MS
+}
+
+/// Does a window with this label make the engine sweep?
+fn is_reader(label: &str, console_reading: bool) -> bool {
+    console_reading && crate::mcp::command_windows::is_console_label(label)
+}
+
+/// A Console window asked for the snapshot: count it as a reader for a while
+/// and make sure the sweep loop exists (this is the door that starts it).
+fn note_console_read(app: &tauri::AppHandle) {
+    CONSOLE_READ_MS.store(crate::hasher::types::now_millis().max(0.0) as u64, Ordering::Relaxed);
+    ensure_running(app);
 }
 
 /// Series ring capacity. One point per block at ~5.28s is roughly an hour of
@@ -1797,41 +1823,37 @@ pub fn ensure_running(app: &tauri::AppHandle) {
 
 // ── Commands ────────────────────────────────────────────────────────────────
 
-/// Open (or focus) the Game Stats window. Same shape as `open_stream_window`:
-/// chrome-less board.html solo view, no initialization_script EVER (the
-/// raid_view module docs carry the full same-origin rationale).
-#[tauri::command(async)]
-pub fn open_game_stats_window(app: tauri::AppHandle) -> Result<(), String> {
-    use tauri::{WebviewUrl, WebviewWindowBuilder};
-    if let Some(w) = app.get_webview_window(WINDOW_LABEL) {
-        let _ = w.unminimize();
-        let _ = w.set_focus();
-        return Ok(());
-    }
-    WebviewWindowBuilder::new(
-        &app,
-        WINDOW_LABEL,
-        WebviewUrl::App("board.html?view=gamestats".into()),
-    )
-    .title("Structs — Game Stats")
-    // Wide: two leaderboard cards side by side plus a stat-tile strip.
-    .inner_size(1180.0, 860.0)
-    .build()
-    .map_err(|e| e.to_string())?;
-    ensure_running(&app);
-    Ok(())
-}
-
 /// Pull-on-load: the full cache. Push alone loses the first paint (the window
 /// subscribes after the events fired), so the page always starts here.
 #[tauri::command(async)]
-pub fn mcp_game_stats_snapshot() -> Result<Value, String> {
+pub fn mcp_game_stats_snapshot(window: tauri::WebviewWindow) -> Result<Value, String> {
+    if crate::mcp::command_windows::is_console_label(window.label()) {
+        note_console_read(window.app_handle());
+    }
     Ok(snapshot())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_console_counts_as_a_reader_only_while_it_reads_the_stats() {
+        // Never asked, or asked too long ago: an open Console costs nothing.
+        assert!(!console_reading(1_000_000.0, 0));
+        assert!(console_reading(1_000_000.0, 1_000_000));
+        assert!(console_reading(1_000_000.0 + CONSOLE_READ_TTL_MS - 1.0, 1_000_000));
+        assert!(!console_reading(1_000_000.0 + CONSOLE_READ_TTL_MS, 1_000_000));
+        // Three of the Intel room's 20 s polls fit inside the window.
+        assert!(CONSOLE_READ_TTL_MS >= 3.0 * 20_000.0 && CONSOLE_READ_TTL_MS <= FAST_INTERVAL_MS);
+        for label in ["console", "console-lab", "console-decks"] {
+            assert!(is_reader(label, true), "{label}");
+            assert!(!is_reader(label, false), "{label}");
+        }
+        for label in ["main", "chat", "console-unknown", "raid-2-1", "gamestats", "terminal", "board"] {
+            assert!(!is_reader(label, true), "{label}");
+        }
+    }
 
     #[test]
     fn last_bucket_sum_reads_the_newest_non_null_bucket() {

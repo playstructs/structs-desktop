@@ -1,0 +1,272 @@
+/* Sample data for the Guild room. You are 1-194, rank 3 in Orbital Hydro 0-1 (owner Sable 1-12).
+ * Shapes follow src-tauri: terminal_guild_admin_overview / _preview / terminal_guild_admin (mcp/guild_admin.rs),
+ * terminal_guild_members (mcp/terminal.rs), terminal_guild_inbox / _door / _membership (mcp/guild_membership.rs),
+ * mcp_guild_command and the rally, plan, priority and ladder acts (mcp/guild_command.rs), matrix_rally_post
+ * (matrix/ping.rs), terminal_found_plan_* (mcp/guild_founding.rs), terminal_rank_* (mcp/guild_economy.rs),
+ * terminal_guild_banks / _bank_history / _bank_redeem (mcp/terminal.rs), mcp_alpha_stores (mcp/industry.rs),
+ * mcp_ticket_preview / _sign (mcp/ticket_acts.rs), mcp_signer_for / mcp_held_guilds (mcp/signer.rs),
+ * mcp_inventory (tools/board_pages.rs), mcp_send_lookup (mcp/recipient.rs), mcp_diplomacy (mcp/diplomacy.rs),
+ * mcp_war_targets (mcp/war.rs), mcp_config_set combat_lists (mcp/combat_lists.rs). */
+(function () {
+  'use strict';
+  const now = Date.now(), ROOM = '!oh:structs.test', USER = '@you:structs.test', ME = '1-194', G = '0-1';
+  const copy = v => JSON.parse(JSON.stringify(v));
+  const signer = { label: 'You', id: ME, index: 0, kind: 'primary', right: 'Mint, Treasury', via: 'rank', words: 'You · 1-194 · Treasury · Orbital Hydro rank 3' };
+
+  const guilds = {
+    '0-1': {
+      ok: true, guild_id: G, name: 'Orbital Hydro', owner: '1-12', endpoint: 'https://oh.structs.test/guild.json', pfp: '',
+      entry_rank: 101, entry_substation_id: '4-9', primary_reactor_id: '3-1', join_minimum: '18446744073709551615',
+      bypass_by_request: 'permissioned', bypass_by_invite: 'permissioned', convert_in_fee: '0.000000000000000000', convert_out_fee: '0.000000000000000000',
+      rank_sale: { base_price: '25000000', step_increase: '1000000', minimum_rank: '50', join_enabled: false },
+      member_count: 5078,
+      officers: [{ player_id: '1-12', rank: 1 }, { player_id: '1-61', rank: 3 }, { player_id: ME, rank: 3 }],
+      grants: [{ player_id: '1-12', bits: '262656', labels: ['membership', 'provider open'], admin: false, owner: true }, { player_id: '1-61', bits: '2', labels: ['admin'], admin: true, owner: false }, { player_id: ME, bits: '2', labels: ['admin'], admin: true, owner: false }],
+      rank_grants: [{ rank: 3, bits: '16777216', labels: ['names and pictures'], stale_admin: false }],
+      permission_coverage: { direct: true, rank: true, applications: true, direct_error: null, rank_error: null, applications_error: null },
+      pending: [{ guild_id: G, player_id: '1-5102', kind: 'request', status: null, proposer: '1-5102', substation_id: '', mine: false }],
+      me: { player_id: ME, member: true, rank: 3, owner: false, direct_bits: ['admin'], rank_bits: ['names and pictures'], admin: true, key_bits: ['play', 'admin'] },
+    },
+    '0-7': {
+      ok: true, guild_id: '0-7', name: 'Tidewright', owner: '1-700', endpoint: '', pfp: '', entry_rank: 101, entry_substation_id: '4-70', primary_reactor_id: '3-2',
+      join_minimum: '0', bypass_by_request: 'member', bypass_by_invite: 'permissioned', convert_in_fee: '0.000000000000000000', convert_out_fee: '0.000000000000000000',
+      rank_sale: { base_price: '0', step_increase: '0', minimum_rank: '0', join_enabled: false }, member_count: 1204, officers: [{ player_id: '1-700', rank: 1 }], grants: [], rank_grants: [],
+      permission_coverage: { direct: true, rank: true, applications: true, direct_error: null, rank_error: null, applications_error: null }, pending: [],
+      me: { player_id: ME, member: false, rank: null, owner: false, direct_bits: [], rank_bits: [], admin: false, key_bits: ['play'] },
+    },
+  };
+
+  const m = (id, name, rank, headroom, quiet, o) => Object.assign({ player_id: id, name, tag: 'OH', pfp: null, last_action_block: 2612440 - quiet, quiet_blocks: quiet,
+    online: headroom >= 0, headroom_mw: headroom, power_height: 2612440, fleet_id: '9-' + id.slice(2), rank, substation_id: '4-9', planet_id: '2-' + id.slice(2), under_attack: null }, o || {});
+  const members = [
+    m('1-12', 'Sable', 1, 500000, 2, { substation_id: '4-8' }),
+    m('1-61', 'Tern', 3, 320000, 4, { substation_id: '4-8' }),
+    m(ME, 'You', 3, 166000, 0, { planet_id: '2-223', armada: 182, raiders: 16, in_sync: true, cluster: { guild: 41 } }),
+    m('1-322', 'Ilex', 50, 50000, 9),
+    m('1-907', 'Marrow', 50, 50000, 140, { planet_id: '2-8812', under_attack: { by: '1-2788', by_name: 'Kestrel', fleet: '9-2788', home: '2-5851', planet: '2-8812', observed_ms: now - 220000 } }),
+    m('1-1560', 'Wren', 50, 12000, 700, { under_attack: { by: '1-3004', by_name: 'Grell', fleet: '9-3004', home: '2-6100', planet: '2-1560', observed_ms: now - 60000 } }),
+    m('1-702', 'Cairn', 101, 5000, 60),
+    m('1-3310', 'Brine', 101, -3000, 34000),
+    m('1-4127', 'Dross', 101, 5000, 51000),
+    m('1-455', 'Halcyon', 101, 5000, 150000),
+    m('1-5200', 'Osier', 101, 5000, 88),
+    /* Not in the perception snapshot: no power, rank or raid reading at all. */
+    { player_id: '1-5300', name: 'Pell', tag: 'OH', pfp: null, last_action_block: null, quiet_blocks: null },
+  ];
+
+  const frame = { v: 1, kind: 'rally', raid: { planet: '2-8812', member: '1-907', attacker: '1-2788', fleet: '9-2788' }, home: '2-5851', asks: ['raid', 'contribute', 'watch'], direct: false, note: 'Kestrel is on Ashfall. His home is open.' };
+  const closedFrame = { v: 1, kind: 'rally', raid: { planet: '2-322', member: '1-322', attacker: '1-3004', fleet: '9-3004' }, home: null, asks: ['watch'], direct: false, note: '' };
+  const payoff = { event_id: '$r0', room_id: ROOM, member: '1-322', attacker: '1-3004', planet: '2-322', fleet: '9-3004', from_ms: now - 4 * 3600000, to_ms: now - 3 * 3600000,
+    outcome: { word: 'repelled', kept_ore: 640, taken_ore: null, taker: null, hulls_lost: null, hours_erased: null, contest: null, at_ms: now - 3 * 3600000 },
+    answers: { defending: 1, raiding: 0, contributing: 4, cant: 2 }, answered: 7, named: [{ key: ':contributing:', names: ['Tern', 'Wren'] }] };
+  const planLines = [
+    { loop: 'Patrol', words: 'Cinder Works 0-12 · Rival · Patrol hunts them first · their replicants', line: { kind: 'guild_standing', guild: '0-12', name: 'Cinder Works', standing: 'rival' } },
+    { loop: 'Raid', words: 'leave players under 1,000 ore', line: { kind: 'raid_floor', min_ore: 1000 } },
+    { loop: 'Cluster work', words: 'up to 30% spare · the guild\'s priority first', line: { kind: 'cluster_cap', cap_pct: 30 } },
+  ];
+  const adopt = { version: 3, changes: 2, applies: 3, total: 3, label: 'Adopt 2 settings', lines: [
+    Object.assign({ index: 0, applies: { state: 'change', words: 'Patrol\'s hunt list: + Cinder Works first · their replicants' } }, planLines[0]),
+    Object.assign({ index: 1, applies: { state: 'already', words: 'already yours: 1,000' } }, planLines[1]),
+    Object.assign({ index: 2, applies: { state: 'change', words: 'Cluster work: 100% → 30% spare' } }, planLines[2]),
+  ] };
+  const priorityItems = [
+    { task: 'refine', player: '1-61', object: '5-3', ore: 880, set_by: '1-12', at_ms: now - 3600000, from_epoch: 43190, until_ms: now + 7200000 },
+    { task: 'mine', player: '1-322', set_by: '1-12', at_ms: now - 1800000, from_epoch: 43192 },
+    { task: 'mine', player: '1-907', set_by: ME, at_ms: now - 600000, from_epoch: 43194 },
+  ];
+  const command = {
+    guild: G, tip: 2612440,
+    draft: [
+      { loop: 'Patrol', words: 'Cinder Works 0-12 · Rival · Patrol hunts them first · their replicants', line: planLines[0].line, new: false },
+      { loop: 'Raid', words: 'Kestrel 1-2788 · Rival until Dec 18 · Raid takes Rivals first', line: { kind: 'player_rival', player: '1-2788', name: 'Kestrel', guild: null, until_ms: now + 7 * 86400000 }, new: true },
+      { loop: 'Raid', words: 'leave players under 1,500 ore', line: { kind: 'raid_floor', min_ore: 1500 }, new: true },
+    ],
+    standings: 'Rivals 2 · 1 guild (Cinder Works) · 1 player (Kestrel) · Partners 1',
+    audience: { needs_you: 212, room_only: 4866, members: 5078 },
+    me: { player: ME, rank: 3, rights: { rally: true, direct: true, publish: true, set_ladder: false } },
+    ladder: { set_ladder: 1, rally: 5, direct: 3, publish: 3, by: '1-12', at_ms: now - 86400000 },
+    ladder_words: { rally: 'posting a rally: rank 5 and better', direct: 'directing the Cluster: rank 3 and better', publish: 'publishing: rank 3 and better' },
+    owner: '1-12',
+    rallies: [
+      { event_id: '$r1', room_id: ROOM, poster: '1-61', poster_name: 'Tern', poster_rank: 3, at_ms: now - 200000, rally: frame, claim: null, closed: false, mine: null, my_answers: [],
+        tally: { total: 14, keys: [{ key: ':contributing:', count: 9, names: ['Ilex', 'Sable', 'Tern'] }, { key: ':cant:', count: 3 }, { key: ':defending:', count: 2, names: ['Marrow'] }] } },
+      { event_id: '$r0', room_id: ROOM, poster: '1-12', poster_name: 'Sable', poster_rank: 1, at_ms: now - 4 * 3600000, rally: closedFrame, claim: null, closed: true, mine: ':contributing:', my_answers: [':contributing:'],
+        tally: { total: 7, keys: [{ key: ':contributing:', count: 4, names: ['Tern', 'Wren'] }, { key: ':cant:', count: 2 }, { key: ':defending:', count: 1, names: ['Ilex'] }] } },
+    ],
+    rally_outcome: null, rally_room_id: ROOM, rally_user_id: USER,
+    priority: { items: priorityItems, asked: [{ task: 'mine', player: '1-702', set_by: '', at_ms: 0 }], by: '1-12', at_ms: now - 3600000 },
+    plans: [
+      { version: 2, by: '1-12', by_name: 'Sable', at_ms: now - 5 * 86400000, event_id: '$w2', room_id: ROOM, lines: [planLines[1]], adopt: { version: 2, lines: [], changes: 0, applies: 1, total: 1, label: 'Adopt 0 settings' }, my_response: 'adopted', reach: { adopted: 31, declined: 2, no_answer: null, of: null } },
+      { version: 3, by: '1-12', by_name: 'Sable', at_ms: now - 86400000, event_id: '$w3', room_id: ROOM, lines: planLines, adopt, my_response: null, reach: { adopted: 17, declined: 3, no_answer: null, of: null } },
+    ],
+    answered: { 2: 'adopted' },
+    log: [
+      { at_ms: now - 200000, words: 'Tern rallied · Marrow\'s 2-8812', kind: 'rally' },
+      { at_ms: now - 3 * 3600000, words: 'Rally · Grell on Ilex\'s 2-322 · repelled · kept 640 ore', kind: 'payoff', payoff },
+      { at_ms: now - 86400000, words: 'Sable published War plan v3', kind: 'war_plan' },
+    ],
+  };
+
+  const impact = { draw_mw: 141000, capacity_mw: 0, share_now_mw: 166000, share_after_mw: 250000, substation_after: '4-70', online_now: true, online_after: true };
+  const inbox = {
+    application_coverage: { complete: true, error: null }, player_id: ME, guild_id: G,
+    invites: [
+      { guild_id: '0-7', guild_name: 'Tidewright', join_type: 'invite', proposer: '1-700', substation_id: '', since: new Date(now - 3600000).toISOString(), impact },
+      { guild_id: '0-9', guild_name: 'Dockside', join_type: 'invite', proposer: '1-1560', substation_id: '4-90', since: new Date(now - 7200000).toISOString(),
+        impact: { draw_mw: 141000, capacity_mw: 0, share_now_mw: 166000, share_after_mw: 50000, substation_after: '4-90', online_now: true, online_after: false } },
+    ],
+    requests: [{ guild_id: '0-12', guild_name: 'Cinder Works', join_type: 'request', proposer: ME, substation_id: '', since: new Date(now - 2 * 86400000).toISOString(),
+      impact: { draw_mw: 141000, capacity_mw: 0, share_now_mw: 166000, share_after_mw: 100000, substation_after: '4-120', online_now: true, online_after: false } }],
+    history: [{ guild_id: '0-3', player_id: ME, join_type: 'request', status: 'denied', proposer: ME, created_at: new Date(now - 9 * 86400000).toISOString(), updated_at: new Date(now - 8 * 86400000).toISOString() }],
+    history_error: null,
+  };
+  const policy = { label: 'application', minimum: '18446744073709551615', direct_open: false, request: 'permissioned', invite: 'permissioned', rank_join: false, entry_rank: 101, entry_substation: '4-9' };
+  const membership = {
+    guild_id: G, treasury: { alpha: 2400, tokens: 64000 }, token: { alpha_per_token: 0.068 }, owner: '1-12', policy,
+    me: { player_id: ME, guild_id: G, member: true, owner: false, owns_own_guild: false, rank: 3, can_invite: true, can_answer: true, can_kick: true, can_set_rank: true },
+    power: { substation: '4-9', connections: 3104, share_now_mw: 5000, share_after_mw: 4998, admitting: 1 },
+    application_coverage: { complete: true, error: null },
+    requests: [
+      { player_id: '1-5102', name: 'Osprey', pfp: null, guild_id: null, rank: null, draw_mw: 5000, quiet_blocks: 12, join_type: 'request', proposer: '1-5102', substation_id: '', since: new Date(now - 7200000).toISOString() },
+      { player_id: '1-5140', name: 'Flint', pfp: null, guild_id: '0-3', rank: '101', draw_mw: 4000, quiet_blocks: 900, join_type: 'request', proposer: '1-5140', substation_id: '4-8', since: new Date(now - 1200000).toISOString() },
+    ],
+    invites: [{ player_id: '1-6001', name: 'Reed', pfp: null, guild_id: null, rank: null, draw_mw: 3000, quiet_blocks: 40, join_type: 'invite', proposer: ME, substation_id: '', since: new Date(now - 86400000).toISOString() }],
+    history: [], history_error: null,
+  };
+
+  const SUMMARY = { approve: 'Admit {p} to 0-1, connected to {s}', deny: 'Deny {p}\'s request to join 0-1', invite: 'Invite {p} to 0-1, connected to {s}', invite_revoke: 'Withdraw the invitation to {p}', kick: 'Remove {p} from 0-1',
+    set_rank: 'Set {p} to rank {r} in 0-1', grant_admin: 'Grant admin on 0-1 to {p}', revoke_admin: 'Revoke admin on 0-1 from {p}', entry_rank: 'Set the entry rank of 0-1 to {r}',
+    accept_invite: 'Accept the invitation to {g}', decline_invite: 'Decline the invitation to {g}', request_revoke: 'Withdraw your request to join {g}', request: 'Ask to join {g}', join: 'Join {g}' };
+  function preview(a) {
+    const args = a.args || {}, own = ['accept_invite', 'decline_invite', 'request_revoke', 'request', 'join'].includes(a.action);
+    if (!SUMMARY[a.action]) throw 'unknown guild action \'' + a.action + '\'';
+    const station = args.substation || '4-9';
+    const out = { ok: true, problems: [], warnings: [], signed_as: { as: 'primary', player_id: ME, address: 'structs1you', founder: false }, guild_id: a.guildId, action: a.action,
+      summary: SUMMARY[a.action].replace('{p}', args.player).replace('{s}', station).replace('{r}', args.rank).replace('{g}', a.guildId), target: own || a.action === 'entry_rank' ? null : args.player,
+      message: 'MsgGuild', payload: own ? { guildId: a.guildId, playerId: ME } : { guildId: a.guildId, playerId: args.player }, impact: null };
+    if (a.action === 'approve' || a.action === 'invite') out.impact = { substation: station, connections: 3104, share_now_mw: 5000, share_after_mw: 4998, admitting: 1 };
+    if (a.action === 'accept_invite') out.impact = (inbox.invites.find(i => i.guild_id === a.guildId) || {}).impact || null;
+    if (a.action === 'kick' && args.player === '1-12') { out.ok = false; out.problems = ['1-12 owns 0-1; an owner cannot be removed']; }
+    if (a.action === 'accept_invite' && a.guildId === '0-9') out.warnings = ['you would be short of power on 4-90'];
+    return out;
+  }
+
+  const bank = { guild_id: G, name: 'Orbital Hydro', tag: 'HYDRO', logo: null, denom: 'uguild.0-1', collateral: 8200000000, collateral_exact: '8200000000', supply: 120000000000, supply_exact: '120000000000', ratio: 0.068 };
+  const store = { guild_id: G, name: 'Orbital Hydro', owner: '1-12', owner_name: 'Sable', role: 'member', rank: 3, vault_ualpha: 2400000000, vault_tokens: '64000000000', token_denom: 'uguild.0-1', signs_as: Object.assign({ held: true }, signer),
+    assets: [{ denom: 'ualpha', amount: '2400000000', sendable: true, display_name: 'Alpha', exponent: 6 }, { denom: 'uguild.0-1', amount: '64000000000', sendable: true, display_name: 'Hydro', exponent: 6 }] };
+  function ticket(a) {
+    const args = a.args || {};
+    const base = { act: a.act, signs: [{ msg: a.act === 'mint' ? 'mint' : 'send', count: 1 }], signs_words: (a.act === 'mint' ? 'mint' : 'send') + ' 1 · 1 signature', signatures: 1, steps: [], built_at_block: 2612440, signs_as: signer, signs_as_list: [signer], signers: {} };
+    if (a.act === 'mint') {
+      const over = args.ualpha > 2400000000;
+      return Object.assign(base, { plan: { label: 'Mint ' + args.amount_token / 1e6 + ' Hydro · ' + args.ualpha / 1e6 + 'α from the treasury', key: 'cmd-enter' },
+        effect: [{ label: 'Orbital Hydro treasury', value: '2.4Kα → ' + (2400 - args.ualpha / 1e6) + 'α' }, { label: 'Supply', value: '120,000 → ' + (120000 + args.amount_token / 1e6).toLocaleString('en-US') }, { label: 'Price', value: '0.068 → 0.066α per token', warn: true }] },
+      over ? { refusal: { words: 'Mint not sent · ' + args.ualpha / 1e6 + 'α of 2.4Kα in the Orbital Hydro treasury', code: 'balance' } } : {});
+    }
+    if (a.act === 'fund') {
+      const options = [{ id: ME, kind: 'vault', name: 'You', balance_ualpha: 2418000000, foreign: false, owner_name: null, can_pay: true, signs_as: Object.assign({ held: true }, signer) },
+        { id: '0-16', kind: 'treasury', name: 'North Ring', balance_ualpha: null, foreign: false, owner_name: 'Sable', can_pay: false, none_held: { none_held: true, object: '0-16', who_can: '1-12', who_name: 'Sable', right: 'Treasury', words: 'needs Sable (Treasury on 0-16)' } }];
+      return Object.assign(base, { plan: { label: 'Fund Orbital Hydro ' + (args.ualpha || 0) / 1e6 + 'α · from your vault', key: 'cmd-enter' }, effect: [{ label: 'Orbital Hydro treasury', value: '2.4Kα → ' + (2400 + (args.ualpha || 0) / 1e6) + 'α' }, { label: 'You', value: '2.42Kα → ' + (2418 - (args.ualpha || 0) / 1e6) + 'α' }],
+        from: ME, can_pay: 1, options }, args.ualpha ? {} : { refusal: { words: 'Fund Orbital Hydro not sent · 0α', code: 'zero' } });
+    }
+    const to = (args.to || [])[0] || {};
+    return Object.assign(base, { plan: { label: 'Send ' + to.amount / 1e6 + ' · ' + to.to + ' · from Orbital Hydro treasury', key: 'cmd-enter' }, effect: [{ label: 'Orbital Hydro treasury', value: '64,000 → ' + (64000 - to.amount / 1e6).toLocaleString('en-US') }, { label: 'Tern', value: '+' + to.amount / 1e6 }], balance: 64000000000 });
+  }
+
+  const combat = () => ({ grudges: [], priority_guilds: [], allies: ['0-7'], allied: [{ guild_id: '0-7', kind: 'ally', since_ms: now - 9 * 86400000 }], partners: [], rival_guilds: [{ guild_id: '0-12', label: 'Cinder Works', since_ms: now - 86400000 }], yours: [G],
+    counts: { yours: 1, allies: 1, partners: 0, rivals: 1, rival_guilds: 1, rival_players: 0 }, protected_players: [] });
+  const totals = (by, on, took, lost) => ({ raids_by: { landed: by, defeated: 0, left: 0, voided: 0, total: by }, raids_on: { landed: on, repelled: 0, left: 0, voided: 0, total: on }, ore_taken_g: took, ore_lost_g: lost, hulls_killed: 12, hulls_lost: 9,
+    erased_blocks: { by_fire: 5400, dealt: 4200, their_own_act: 0, by_fire_words: '~9 h', dealt_words: '~7 h', their_own_act_words: null }, alpha_paid_out_ualpha: 0, alpha_paid_in_ualpha: 0 });
+  const dipGuilds = [
+    { guild_id: '0-12', totals: totals(38, 41, 1912, 2410), marks: [{ t_ms: now - 120000, guild: '0-12', side: 'on', kind: 'landed', count: 1, ours: '1-907', theirs: '1-2788', planet: '2-8812' }] },
+    { guild_id: '0-9', totals: totals(3, 2, 640, 377), marks: [{ t_ms: now - 2 * 86400000, guild: '0-9', side: 'by', kind: 'landed', count: 1 }] },
+    { guild_id: '0-20', totals: null, marks: [] },
+  ];
+
+  const founding = { state: null };
+  const foundPreview = c => {
+    const short = c.name === 'Poor Guild';
+    return { ok: !short, problems: short ? ['your vault holds 1.2α; founding needs 21.12α'] : [], warnings: [],
+      issues: short ? [{ level: 'block', text: 'your vault holds 1.2α; founding needs 21.12α', fix: 'vault' }] : [{ level: 'warn', text: 'no guild server named: members find you by id', fix: 'signup' }],
+      choices: Object.assign({ tag: (c.tag || 'DOCK'), members: 5, policy: 'application', hosting: 'none' }, c),
+      founder: { player_id: ME, guild_id: G, rank: 3, owns: null, vault_ualpha: short ? '1200000' : '2418000000', replicants_stay: 182, draw_mw: 141000, capacity_mw: 0, spare_mw: 0, substation_now: '4-9', share_now_mw: 166000, moves: true, substation_after: 'new', share_after_mw: 16350000, online_after: true, unpowered_steps: 0, by_founder: false, primary: { guild_id: G, rank: 3, substation: '4-9', share_mw: 166000, draw_mw: 141000 }, founder_new: null },
+      reactor: { id: '3-1', moniker: 'val', jailed: false, bonded: true, commission: 0.04, tokens: '1.2e12', guilds: [G], validator_fee: 0.05, website: '', owner: '1-1', infusers: 40, rank: 1, share: 0.3 }, reactors: [],
+      substation: { choice: 'new', picked: null, options: [] },
+      power: { members: c.members || 5, member_choices: [5, 10, 25, 50], p75_draw_mw: 2180000, headroom: 1.5, allocation_mw: 1000000, share_alone_mw: 900000, share_full_mw: 180000, infuse_ualpha: '19120000', route: c.power || 'personal', route_auto: !c.power, routes: {} },
+      cost: { founding_ualpha: '2000000', burned_ualpha: '1000000', collateral_ualpha: '1000000', infuse_ualpha: '19120000', total_ualpha: '21120000' },
+      treasury: { guild_id: '0-?', denom: 'uguild.0-?', vault_tokens: '1000000', collateral_ualpha: '1000000' }, policy: { actions: [] },
+      steps: ['infuse', 'allocation', 'substation', 'found', 'policy'].map(id => ({ id, label: { infuse: 'Stake Alpha for power', allocation: 'Allocate power', substation: 'Build the entry substation', found: 'Found the guild', policy: 'Set who may join' }[id], status: 'pending', tx: '', error: '' })),
+      guild_json: { guild: { schema_version: 1, id: '0-?', name: c.name, tag: c.tag } }, resuming: null };
+  };
+
+  Object.assign(window.__FIX__, {
+    desktop_account_context: { player_id: ME, name: 'You', guild_id: G, guild_name: 'Orbital Hydro', wallet_address: 'structs1you' },
+    mcp_roster: { rows: [{ player_id: ME, role: 'primary', name: 'You' }], read_at_ms: now, refreshed_at_ms: now, refreshing: false },
+    mcp_profiles_get: { profiles: [], assignments: [] },
+    terminal_guild_admin_overview: a => { const g = guilds[a.guildId || G]; if (!g) throw 'guild ' + a.guildId + ' not found'; return copy(g); },
+    terminal_guild_members: a => { if (a.guildId !== G) return { guild_id: a.guildId, height: 2612440, count: 1, dated: 1, members: [{ player_id: '1-700', name: 'Mole', tag: 'TW', pfp: null, last_action_block: 2612400, quiet_blocks: 40 }] }; return { guild_id: G, height: 2612440, count: members.length, dated: members.length - 1, members: copy(members) }; },
+    terminal_guild_membership: a => Object.assign(copy(membership), { guild_id: a.guildId }),
+    terminal_guild_inbox: inbox,
+    terminal_guild_door: a => (a.guildId === G
+      ? { guild_id: G, policy, me: membership.me, doors: [], infused: null, impact: null, pending_elsewhere: 1 }
+      : { guild_id: a.guildId, policy: Object.assign({}, policy, { label: 'application', request: 'member' }), me: { player_id: ME, guild_id: G, member: false, owner: false, owns_own_guild: false, rank: null, can_invite: false, can_answer: false, can_kick: false, can_set_rank: false },
+        doors: [{ action: 'request', label: 'Ask to join', primary: true, enabled: true, why: null }, { action: 'rank', label: 'Buy a rank', primary: false, enabled: false, why: 'rank sale is closed to non-members' }], infused: null, impact: copy(impact), pending_elsewhere: 1 }),
+    terminal_guild_admin_preview: preview,
+    terminal_guild_admin: a => { const p = preview(a); if (!p.ok) throw 'refused: ' + p.problems.join('; '); return { ok: true, signed_as: p.signed_as, summary: p.summary, preview: p, tx: 'A1B2C3D4E5F60718293A' }; },
+    terminal_rank_quote: a => (a.targetRank < 50
+      ? { ok: false, refusal: 'rank ' + a.targetRank + ' is not for sale: the best rank sold is 50', guild_id: a.guildId, member: true, current_guild_id: G, current_rank: 3, entry_rank: 101, minimum_rank: 50, target_rank: a.targetRank, price: '0', denom: 'uguild.' + a.guildId, denom_info: null, balance: '4200000000', kind: 'rank_purchase' }
+      : { ok: true, refusal: null, guild_id: a.guildId, member: true, current_guild_id: G, current_rank: 101, entry_rank: 101, minimum_rank: 50, target_rank: a.targetRank, price: '25000000', denom: 'uguild.' + a.guildId, denom_info: null, balance: '4200000000', kind: 'rank_purchase' }),
+    terminal_rank_purchase: a => ({ ok: true, quote: {}, max_price: a.maxPrice, tx: '(pending)' }),
+    terminal_tearsheet: a => ({ kind: 'guild', id: a.id, height: 2612440, board: { guild_id: a.id, name: a.id === '0-7' ? 'Tidewright' : 'Guild', logo: null, members: 1204, alpha: 40000000000, planets_complete: 311 }, members_in_snapshot: 1204, guild: {}, power: {}, planets: {} }),
+    desktop_guild_mark: null,
+    mcp_held_guilds: { guilds: [{ guild_id: '0-16', name: 'North Ring', signs_as: Object.assign({}, signer, { kind: 'founder', via: 'guild_owner' }) }] },
+    terminal_substations: { owner: ME, substations: [{ id: '4-8', owner: G, name: 'OH Elites', capacity_mw: 9000000, share_mw: 500000, connection_count: 18, dark: 0 }, { id: '4-9', owner: G, name: 'OH Entry', capacity_mw: 15000000, share_mw: 5000, connection_count: 3104, dark: 2 }, { id: '4-300', owner: ME, name: '', capacity_mw: 100000, share_mw: 100000, connection_count: 1, dark: 0 }] },
+
+    mcp_guild_command: a => { if (a.guild && a.guild !== G) throw 'Guild command reads the guild you serve in'; const c = copy(command); if (a.rallyEvent === '$r0') c.rally_outcome = copy(payoff); return c; },
+    mcp_rally_answer: a => ({ ok: true, guild: G, event_id: a.eventId, answer: a.answer }),
+    mcp_rally_claim: a => (a.release ? { ok: true, released: true } : { ok: true, claim: { player: ME, name: 'You' } }),
+    matrix_rally_post: a => ({ posted: [{ event_id: '$new', room_id: ROOM }], rally: { v: 1, kind: 'rally', raid: { planet: a.planet, member: a.member, attacker: a.attacker, fleet: a.fleet }, home: a.home, asks: a.asks, direct: a.direct, note: a.words }, body: 'Rally · ' + a.planet, unconfirmed_direct: null, guild_id: G }),
+    mcp_rally_activity: a => ({ planet_id: a.planetId, from_ms: a.fromMs, to_ms: a.toMs, page: 51, next_page: null, rows: [
+      { time: '18:02:51', date: '2026-12-10', actor: '1-3004', target: '1-322', category: 'struct_attack', kind: 'combat', detail: 'Grell\'s Battleship hit Ilex\'s Tank for 2', block: 2611300, at_ms: now - 3.5 * 3600000, event_key: '["a",1]' },
+      { time: '17:58:10', date: '2026-12-10', actor: '1-3004', target: null, category: 'fleet_arrive', kind: 'movement', detail: 'Fleet 9-3004 arrived', block: 2611250, at_ms: now - 3.6 * 3600000, event_key: '["a",2]' }] }),
+    mcp_guild_priority_set: a => { const exp = (a.item.review && a.item.review.expected) || []; const items = a.item.positions ? a.item.positions.map(i => exp[i]) : a.undo ? a.item.items : [{ task: a.item.task, player: a.item.player, set_by: ME, at_ms: now, from_epoch: 43200 }].concat(exp); return { ok: true, event_id: '$p9', items, before: exp }; },
+    mcp_war_plan_preview: a => { const p = command.plans.find(x => x.version === (a.version || 3)); if (!p) throw 'no matching War plan published'; return { plan: { room_id: ROOM, version: p.version, by: p.by, at_ms: p.at_ms, event_id: p.event_id, lines: p.lines.map(l => l.line) }, review: { player: ME, guild: G, event_id: p.event_id, room_id: ROOM, user_id: USER, answer: p.my_response }, adopt: copy(p.adopt), by_name: p.by_name }; },
+    mcp_war_plan_adopt: a => ({ ok: true, changed: (a.lines || []).length, of: 3, words: 'adopted War plan v' + a.version, lines: (a.lines || []).map(i => planLines[i].words), doctrine_version: { v: 12 }, response_confirmed: true }),
+    mcp_war_plan_decline: a => ({ ok: true, version: a.version, event_id: a.expected.event_id, declined: true, response_confirmed: true }),
+    mcp_war_plan_publish: a => ({ ok: true, version: a.expected.previous_version + 1, event_id: '$w4', room_id: a.expected.room_id, guild: a.expected.guild, user_id: a.expected.user_id }),
+    mcp_guild_ladder_set: a => ({ ok: true, event_id: '$l2', ladder: { set_ladder: 1, rally: a.rally, direct: a.direct, publish: a.publish } }),
+
+    terminal_found_plan_get: () => ({ label: '', state: copy(founding.state), running: !!founding.state && founding.running === true, queued: false }),
+    terminal_found_plan_preview: a => foundPreview(a.choices || {}),
+    terminal_found_plan_start: a => { if (!founding.state) { const p = foundPreview(a.choices || {}); if (!p.ok) throw 'refused: ' + p.problems.join('; '); founding.state = { founder: ME, choices: p.choices, route: 'personal', reactor_id: '3-1', infuse_ualpha: 19120000, allocation_mw: 1000000, allocation_id: '', substation_id: '', guild_id: '', steps: p.steps.map((s, i) => Object.assign({}, s, i ? {} : { status: 'running' })), started_ms: now, updated_ms: now }; } founding.running = true; return { label: '', state: copy(founding.state), running: true, queued: false }; },
+    terminal_found_plan_abandon: () => { founding.state = null; founding.running = false; return { ok: true }; },
+
+    terminal_guild_banks: { at_ms: now, height: 2612440, banks: [bank, { guild_id: '0-7', name: 'Tidewright', tag: 'TIDE', logo: null, denom: 'uguild.0-7', collateral: 1000000000, collateral_exact: '1000000000', supply: 40000000000, supply_exact: '40000000000', ratio: 0.025 },
+      { guild_id: '0-12', name: 'Cinder Works', tag: 'CW', logo: null, denom: 'uguild.0-12', collateral: null, collateral_exact: null, supply: null, supply_exact: null, ratio: null }, { guild_id: '0-9', name: 'Dockside', tag: 'DOCK', logo: null, denom: 'uguild.0-9', collateral: 0, collateral_exact: '0', supply: 0, supply_exact: '0', ratio: null }],
+      history: { '0-1': [60, 62, 61, 64, 66, 65, 68, 70, 72, 71, 75, 78, 80, 82].map((v, i) => ({ ts_ms: now - (14 - i) * 2 * 86400000, height: 2600000 + i * 800, ratio: 0.068, collateral: v * 100000000, supply: 120000000000, vault_ualpha: 2400000000, members: 5078 })) } },
+    terminal_guild_bank_history: a => ({ guild_id: a.guildId, denom: 'uguild.' + a.guildId, current_supply: 120000000000, current_supply_exact: '120000000000', series: a.guildId !== G ? [] : [
+      { bucket: '2026-12-09T09:00:00Z', minted: 0, burned: -120000000, infused: 0, supply: 115000000000, minted_exact: '0', burned_exact: '-120000000', infused_exact: '0', supply_exact: '115000000000' },
+      { bucket: '2026-12-10T11:00:00Z', minted: 5000000000, burned: 0, infused: 0, supply: 120000000000, minted_exact: '5000000000', burned_exact: '0', infused_exact: '0', supply_exact: '120000000000' }] }),
+    mcp_alpha_stores: { guilds: [store] },
+    mcp_ticket_preview: ticket,
+    mcp_ticket_sign: a => ({ ok: true, key: a.act + '-1', result: { words: a.act === 'mint' ? 'Minted ' + a.args.amount_token / 1e6 + ' Hydro' : a.act === 'fund' ? 'Funded Orbital Hydro ' + a.args.ualpha / 1e6 + 'α' : 'Sent from Orbital Hydro treasury', block: 2612441, signed_at_block: 2612441 }, steps: [{ msg: 'send', done: true }] }),
+    mcp_signer_for: Object.assign({ held: true }, signer, { right: null, via: 'owner', words: 'You · 1-194 · your vault' }),
+    mcp_inventory: a => ({ player: { player_id: a.player, index: null, name: 'You', address: 'structs1you', vault_address: 'structs1vault', pfp_attrs: null }, assets: [
+      { denom: 'ualpha', amount: 2418000000, amount_exact: '2418000000', sendable: true, base_name: 'μg Alpha', display_name: 'Alpha', exponent: 6, guild_id: '', guild_tag: '' },
+      { denom: 'uguild.0-1', amount: 4200000000, amount_exact: '4200000000', sendable: true, base_name: 'uhydro', display_name: 'Hydro', exponent: 6, guild_id: G, guild_tag: 'OH' },
+      { denom: 'ore', amount: 310, sendable: false, display_name: 'Ore', base_name: 'g', exponent: 0, note: 'not transferable' }], bank_error: null, sendable_denoms: ['ualpha', 'uguild.0-1'] }),
+    terminal_guild_bank_redeem: a => ({ ok: true, denom: a.denom, amount: a.amount, min_amount_alpha: a.minAmountAlpha, signs_as: signer, tx: 'FEEDBEEF00112233' }),
+    mcp_send_lookup: a => (/^ter/i.test(a.query)
+      ? { query: a.query, hits: [{ kind: 'player', id: '1-61', name: 'Tern', guild_id: G, guild_name: 'Orbital Hydro', pfp: null, vault: 'structs1ternvault', address: null, via: 'name', to: '1-61' }, { kind: 'player', id: '1-6100', name: 'Ternary', guild_id: '0-9', guild_name: 'Dockside', pfp: null, vault: 'structs1x', address: null, via: 'name', to: '1-6100' }] }
+      : { query: a.query, hits: [], why: 'no player or guild is named ' + a.query }),
+
+    mcp_diplomacy: a => ({ window: a.window || '14d', now_ms: now, from_ms: now - 14 * 86400000, bin_ms: 21600000, bins: [], block_ms: 6000, first_record_ms: null, record_from_ms: null, gap_until_ms: null,
+      guilds: a.guild ? copy(dipGuilds.filter(g => g.guild_id === a.guild)).map(g => Object.assign(g, { series: {} })) : copy(dipGuilds), lists: combat() }),
+    mcp_war_targets: a => ({ rows: [
+      { player: '1-2788', name: 'Kestrel', planet: '2-5851', guild: a.filter.guild, standing: 'rival', stored_ore: 912, shield: 3, defenders: 2, score: 61.3, window: { kind: 'cmd_offline', open: true, words: 'open · Command Ship offline' }, gate: { picked: true, blocked_by: null }, reach: { ambit: 'land', raiders: 3, of: 16 } },
+      { player: '1-2790', name: 'Ember', planet: '2-8851', guild: a.filter.guild, standing: null, stored_ore: 310, shield: 9, defenders: 4, score: 22, window: { kind: 'absent', open: false, words: 'shut' }, gate: { picked: false, blocked_by: 'ore 310 · min 1,000' }, reach: { ambit: null, raiders: null, of: 16 } }],
+      total: 27, page: a.page || 0, page_size: 25, pages: 2, sort: a.sort, counts: { raidable: 27, picked: 5, window_open: 8, rivals: 3 }, at_block: 2612440, scanned_at_ms: now - 240000, gaps: [] }),
+    mcp_config_set: a => { const l = combat(), p = a.payload; l.rival_guilds = l.rival_guilds.filter(r => r.guild_id !== p.id); l.allied = l.allied.filter(r => r.guild_id !== p.id);
+      if (p.standing === 'rival') l.rival_guilds.push({ guild_id: p.id, label: p.label }); else if (p.standing === 'ally' || p.standing === 'partner') l.allied.push({ guild_id: p.id, kind: p.standing }); return { ok: true, lists: l }; },
+  });
+})();

@@ -1191,6 +1191,89 @@ check('pipRequestHide forgets the struct immediately (no stale re-show)', RV._pi
     /html\[data-only="log"\] #rv-log \{[^}]*max-height: none/.test(readFileSync(resolve(repo, 'frontend', 'raidview.html'), 'utf8')));
 }
 
+/* ── Framed by the Console's Map room (`embed=1&hud=0`) ────────────────────
+ * The room draws the planet's readings in two panels of its own, so the
+ * frame gives up its corner status bars and the where-chip and keeps the
+ * board, both action bars and tile selection. What is selected is told to
+ * the page that frames it, as an id and nothing else.
+ */
+{
+  const file = resolve(repo, 'frontend', '_harness_raid.html');
+  const told = [];
+  const d3 = await JSDOM.fromFile(file, {
+    url: pathToFileURL(file).href + '?planet=2-15361&embed=1&hud=0&label=board:console-map1',
+    runScripts: 'dangerously', resources: 'usable', pretendToBeVisual: true,
+    beforeParse(window) {
+      window.HTMLCanvasElement.prototype.getContext = () => ({
+        fillStyle: null, fillRect() {}, drawImage() {}, getImageData: () => ({ data: [] }),
+        clearRect() {}, canvas: { width: 0, height: 0 },
+      });
+      window.parent = { postMessage(m, origin) { told.push({ m, origin }); } };
+    },
+  });
+  const w3 = d3.window, doc = w3.document;
+  await until(() => w3.RaidView && w3.RaidView._state.snapshot && doc.querySelectorAll('#rv-map .rv-row').length > 0);
+  const gone = (el) => el !== null && hidesElement(el);
+  check('the Map room\'s frame marks itself and stands its corner HUD down',
+    doc.documentElement.getAttribute('data-hud') === 'off' && doc.documentElement.hasAttribute('data-embed')
+      && gone(doc.getElementById('rv-hud-tl')) && gone(doc.getElementById('rv-hud-tr')) && gone(doc.getElementById('rv-where-chip'))
+      && gone(doc.getElementById('rv-log')) && gone(doc.getElementById('rv-chat')));
+  check('…keeping the board and both action bars',
+    !hidesElement(doc.getElementById('rv-stage')) && !hidesElement(doc.getElementById('rv-hud-bl'))
+      && !doc.getElementById('rv-hud-br').matches('html[data-hud="off"] #rv-hud-tl, html[data-hud="off"] #rv-hud-tr')
+      && !hidesElement(doc.getElementById('rv-foot')) && !hidesElement(doc.getElementById('rv-note')));
+  const first = w3.RaidView._state.snapshot.structs[0].id;
+  w3.RaidView.selectStruct(first);
+  check('a selection is told to the page that frames the map, once, as an id',
+    told.length === 1 && told[0].m.type === 'rv-select' && told[0].m.struct === first && told[0].m.tile === null, JSON.stringify(told));
+  w3.RaidView._state.selectedId = first; w3.RaidView.showStruct(first);
+  check('…and re-applying the same selection is not told again', told.length === 1);
+  w3.RaidView.selectStruct(first);
+  check('…and clearing it is', told.length === 2 && told[1].m.struct === null);
+  // The simulator window's panel names what its selected struct has armed.
+  const armer = w3.RaidView._state.snapshot.structs[0];
+  const pend = { struct: armer, action: 'attack', weapon: 'primary', kind: 'enemy', prompt: 'Select Target' };
+  w3.RaidView._arm(pend);
+  const armed = told.filter((t) => t.m.type === 'rv-armed');
+  check('an action armed and waiting on a target is told too: the struct, the action, the weapon — names only',
+    armed.length === 1 && armed[0].m.struct === armer.id && armed[0].m.action === 'attack' && armed[0].m.weapon === 'primary'
+      && Object.keys(armed[0].m).sort().join() === 'action,struct,type,weapon', JSON.stringify(armed));
+  w3.RaidView._arm(pend);
+  check('…and so is standing it down', told.filter((t) => t.m.type === 'rv-armed').length === 2 && told.filter((t) => t.m.type === 'rv-armed')[1].m.struct === null);
+  {
+    // The simulator window (sim=1 with hud=0) keeps each bottom bar's action
+    // chunk only; a planet's map framed by the Map room keeps its bars whole.
+    const html = readFileSync(resolve(repo, 'frontend', 'raidview.html'), 'utf8');
+    const rule = /((?:html\[data-hud="off"\]\[data-sim\][^{]*?)+)\{ display: none; \}/.exec(html.slice(html.indexOf('The simulator window (`sim=1` with `hud=0`)')));
+    const sels = rule ? rule[1].split(',').map((x) => x.trim()).filter(Boolean) : [];
+    check('the simulator\'s frame alone drops the portrait and charge from the bottom bars: every selector is scoped to sim with the HUD off',
+      sels.length === 6 && sels.every((x) => x.startsWith('html[data-hud="off"][data-sim] ')) && sels.some((x) => /#rv-def-chunk/.test(x)) && sels.some((x) => /#rv-atk-chunk/.test(x))
+        && !hidesElement(doc.getElementById('rv-hud-bl')), JSON.stringify(sels));
+  }
+  w3.close();
+}
+{
+  const file = resolve(repo, 'frontend', '_harness_raid.html');
+  const told = [];
+  const d4 = await JSDOM.fromFile(file, {
+    url: pathToFileURL(file).href + '?planet=2-15361&hud=0',
+    runScripts: 'dangerously', resources: 'usable', pretendToBeVisual: true,
+    beforeParse(window) {
+      window.HTMLCanvasElement.prototype.getContext = () => ({
+        fillStyle: null, fillRect() {}, drawImage() {}, getImageData: () => ({ data: [] }),
+        clearRect() {}, canvas: { width: 0, height: 0 },
+      });
+      window.parent = { postMessage(m) { told.push(m); } };
+    },
+  });
+  const w4 = d4.window;
+  await until(() => w4.RaidView && w4.RaidView._state.snapshot && w4.document.querySelectorAll('#rv-map .rv-row').length > 0);
+  w4.RaidView.selectStruct(w4.RaidView._state.snapshot.structs[0].id);
+  check('the Map Viewer window itself keeps its HUD and tells no one (`hud=0` needs `embed=1`)',
+    !w4.document.documentElement.hasAttribute('data-hud') && !hidesElement(w4.document.getElementById('rv-hud-tl')) && told.length === 0);
+  w4.close();
+}
+
 // ── The action bar acts for players this install controls ─────────────────
 //
 // Lottie is replaced with a stub for this block so every animation the bar

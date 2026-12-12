@@ -3062,39 +3062,9 @@ pub async fn matrix_open_transfer(
     }
 
     let intent = resolve_payable(&player_id).await?;
-    set_pending_transfer(&intent);
-
-    // Ledger · Send in Command is the one Send: it claims the parked intent
-    // when it draws (a new window, or Command moving to the tab), and is told
-    // to claim it when it is already on screen.
-    let was_open = app.get_webview_window("board").is_some();
-    crate::mcp::board_window::open_board_window(app.clone(), Some("ledger/send".into()))?;
-    if was_open {
-        if let Some(w) = app.get_webview_window("board") {
-            let _ = w.eval("window.Send && window.Send.takePending && window.Send.takePending();");
-        }
-    }
+    // Send lives in the Console's vault: it opens with this player named.
+    crate::mcp::command_windows::open_console_workspace(app, format!("energy/vault/to/{player_id}"))?;
     Ok(intent)
-}
-
-/// A recipient Comms asked Ledger · Send to pre-fill. Parked rather than
-/// sent: the ask usually OPENS the board, and a window still booting hears
-/// no event.
-static PENDING_TRANSFER: RwLock<Option<Value>> = RwLock::new(None);
-
-fn set_pending_transfer(intent: &Value) {
-    if let Ok(mut p) = PENDING_TRANSFER.write() {
-        *p = Some(intent.clone());
-    }
-}
-
-/// Take the recipient Ledger · Send was asked to pre-fill, if any. Consuming: a
-/// pre-fill already delivered must not reappear and silently re-address a
-/// form the player has since retyped.
-#[tauri::command(async)]
-pub fn matrix_take_pending_transfer() -> Result<Value, String> {
-    let taken = PENDING_TRANSFER.write().ok().and_then(|mut p| p.take());
-    Ok(taken.unwrap_or(Value::Null))
 }
 
 /// A draft the app handed Comms before the window was listening. Same

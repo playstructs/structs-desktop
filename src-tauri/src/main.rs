@@ -164,16 +164,12 @@ fn main() {
             mcp::event_buffer::mcp_grass_pulse,
             mcp::event_buffer::mcp_grass_history,
             mcp::txq_bridge::txq_response,
-            mcp::tools::board::mcp_board_html,
-            mcp::tools::board::mcp_board_refresh,
             mcp::tools::board::mcp_vplayer_list,
             mcp::tools::board_pages::mcp_roster,
             mcp::tools::board_pages::mcp_roster_refresh,
             mcp::tools::board_pages::mcp_player_detail,
             mcp::tools::board_pages::mcp_energy,
             mcp::tools::board_pages::mcp_work,
-            mcp::board_window::open_stream_window,
-            mcp::board_window::open_board_window,
             mcp::command_windows::open_console_window,
             mcp::command_windows::open_console_workspace,
             mcp::console_layouts::console_layouts_read,
@@ -181,10 +177,6 @@ fn main() {
             mcp::console_layouts::console_layout_restore,
             mcp::console_layouts::console_layout_preview,
             mcp::console_layouts::console_layout_startup,
-            mcp::terminal::open_terminal_window,
-            mcp::terminal::open_terminal_card,
-            mcp::terminal::open_terminal_card_new,
-            mcp::terminal::terminal_windows,
             mcp::terminal::terminal_workspaces,
             mcp::terminal_cards::terminal_card_install,
             mcp::terminal_cards::terminal_card_remove,
@@ -195,8 +187,6 @@ fn main() {
             mcp::terminal::terminal_workspace_delete,
             mcp::terminal::terminal_workspace_rename,
             mcp::terminal::terminal_workspace_order,
-            mcp::terminal::terminal_workspace_windows_close,
-            mcp::terminal::open_terminal_workspace,
             mcp::terminal::terminal_layout_get,
             mcp::terminal::terminal_layout_set,
             mcp::terminal::terminal_market,
@@ -268,7 +258,6 @@ fn main() {
             mcp::terminal::terminal_fleet_move,
             mcp::terminal::terminal_fleet_where,
             mcp::terminal::terminal_struct_types,
-            mcp::game_stats::open_game_stats_window,
             // Comms (federated Matrix chat). Reachable only from the Debug
             // panel for now — see src/matrix/mod.rs.
             matrix::open_chat_window,
@@ -333,8 +322,6 @@ fn main() {
             notifications::mcp_notify_routes,
             notifications::mcp_notify_route_set,
             notifications::mcp_notify_route_edit,
-            mcp::terminal::open_deck_window,
-            mcp::terminal::terminal_deck_migrate,
             matrix::matrix_edit,
             matrix::matrix_work_offer,
             matrix::matrix_work_verify,
@@ -385,6 +372,7 @@ fn main() {
             mcp::companion::companion_drag,
             mcp::companion::companion_state,
             mcp::companion::companion_open,
+            mcp::tray::mcp_tray_catalogue,
             mcp::sound::sound_config_get,
             mcp::sound::sound_config_set,
             mcp::sound::sound_mount_set,
@@ -411,7 +399,6 @@ fn main() {
             matrix::matrix_object_room_create,
             matrix::matrix_open_transfer,
             matrix::matrix_resolve_payable,
-            matrix::matrix_take_pending_transfer,
             mcp::game_stats::mcp_game_stats_snapshot,
             mcp::tools::board_pages::mcp_health,
             mcp::terminal::terminal_tx_receipt,
@@ -440,7 +427,6 @@ fn main() {
             mcp::raid_view::mcp_raids,
             mcp::raid_view::mcp_raid_view_open,
             simulator::simulator_open,
-            simulator::simulator_console_open,
             simulator::sim_take_context,
             simulator::sim_challenge_open,
             simulator::sim_address_open,
@@ -474,7 +460,6 @@ fn main() {
             mcp::needs_you::mcp_needs_you,
             mcp::command_windows::mcp_palette_overlay,
             mcp::command_windows::mcp_dossier_window,
-            mcp::command_windows::mcp_appliance_window,   // P4-P
             mcp::ticket::mcp_ticket_preview,
             mcp::order_book::mcp_orders_status,
             mcp::order_book::mcp_orders_hold,
@@ -858,12 +843,12 @@ try {{
             // The reopen flag is only ever set after the player intentionally
             // opened the board via MCP, so this never opens for a player who
             // hasn't — it only restores a board they chose to have open.
-            mcp::board_window::reopen_if_persisted(app.handle());
             if !mcp::console_layouts::restore_startup(app.handle()) {
                 mcp::command_windows::reopen_console_if_persisted(app.handle());
             }
             // Likewise the Terminal and any card it had popped out.
-            mcp::terminal::reopen_if_persisted(app.handle());
+            mcp::terminal::title_decks();
+            mcp::command_windows::carry_over_retired_windows(app.handle());
             // ...and the companion, which is the one window a player is most
             // likely to have meant to leave on screen.
             // The menu bar is the readout that survives every window being
@@ -1064,7 +1049,6 @@ try {{
             // close handler treats app-exit teardown as "leave the reopen flag
             // set" (it was open at quit) rather than a user dismiss.
             if let tauri::RunEvent::ExitRequested { .. } = event {
-                mcp::board_window::mark_app_quitting();
                 mcp::command_windows::note_console_quitting();
             }
         });

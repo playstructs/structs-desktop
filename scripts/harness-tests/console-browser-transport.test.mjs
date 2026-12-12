@@ -26,17 +26,6 @@ for(const path of ['/console/index.html','/boardwalk/']){
 const html=fs.readFileSync('frontend/console/index.html','utf8');assert.ok(html.indexOf('../board-shim.js')<html.indexOf('services.js'));
 console.log('Browser transport: nested Console endpoints, same-origin session, SSE delivery/unsubscribe, HTTP failure and native/preview isolation passed.');
 
-const dom=new JSDOM('<main></main>',{url:'http://localhost/board/console/index.html',runScripts:'outside-only'}),w=dom.window,d=w.document;
-w.__BOARD_WEB__=true;
-for(const name of ['player-challenge','access-settings'])w.eval(fs.readFileSync('frontend/console/'+name+'.js','utf8'));
-const node=(tag,text)=>{const e=d.createElement(tag);if(text!=null)e.textContent=text;return e;},button=(text,fn)=>{const e=node('button',text);e.onclick=fn;return e;};
-let launched=0;
-const services={challengePlayer:()=>launched++,openAccount:()=>launched++,webAccess:async()=>({enabled:false}),networkHealth:async()=>({}),accountContext:async()=>({player_id:'1-1'})};
-const host=d.querySelector('main');host.append(w.ConsolePlayerChallenge({player:'1-2',services,node,button,current:()=>true}));
-const challenge=host.querySelector('button');assert.equal(challenge.disabled,true);challenge.click();
-w.ConsoleAccessSettings({host,services,node,button,current:()=>true});await new Promise(r=>setTimeout(r,0));
-const account=[...host.querySelectorAll('button')].find(b=>b.textContent==='Account settings · desktop only');assert.ok(account);assert.equal(account.disabled,true);account.click();assert.equal(launched,0);dom.window.close();
-console.log('Browser controls: player challenge and account launch visibly desktop-only, no native launch attempted.');
 
 // Exercise the real services through the browser bridge, keeping writes in a fixture.
 const client=new JSDOM('',{url:'http://localhost/board/console/index.html',runScripts:'outside-only'}),cw=client.window,requests=[];

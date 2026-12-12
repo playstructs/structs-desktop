@@ -1,33 +1,20 @@
-//! The Structs Terminal — one customizable page of cards, reachable from the
-//! game's Debug tab, that pops out into windows which come back on relaunch.
+//! Decks and the reads behind their cards.
 //!
-//! The page itself is `board.html?view=terminal`: the Team Ops window's own
-//! renderer in a chrome-less mode, so every Team Ops page, the Game Stats
-//! charts and the card components (player / guild / provider) are already
-//! in scope for a card. This module owns what the page cannot: the layout on
-//! disk, the windows, and the energy market read the cards draw from.
+//! A deck is a saved layout of live cards (the Console's Decks room,
+//! `console/room-decks.js`). This module owns what the page cannot: the
+//! layouts on disk (`terminal.json`: one per deck, the active one and their
+//! order) and the reads the cards and several rooms draw from: the energy
+//! market, agreements, guild banks, the stat series, fleet moves.
 //!
-//! Persistence is two small files under the app's config dir:
-//!   terminal.json          the layout — cards, their params and order
-//!   terminal-windows.json  which windows were open at quit, reopened at boot
+//! It was the Terminal: a window of cards that popped out into windows of
+//! their own. Those windows are gone; a deck opens in the Console at
+//! `decks/<name>`.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
-use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 const LAYOUT_FILE: &str = "terminal.json";
-const WINDOWS_FILE: &str = "terminal-windows.json";
-/// The main terminal window's label; a popped-out card is `terminal-<id>`.
-pub const LABEL: &str = "terminal";
-pub const CARD_LABEL_PREFIX: &str = "terminal-";
-
-/// Is this window label one of ours? Used wherever board traffic fans out.
-pub fn is_terminal_label(label: &str) -> bool {
-    label == LABEL || label.starts_with(CARD_LABEL_PREFIX)
-}
-
 /// One card on the page. `params` is the card type's own business (an
 /// object id, a page name); `w` is its grid span in columns, 1–3.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -126,36 +113,12 @@ fn load_store() -> Store {
     crate::mcp::config_store::load_config(LAYOUT_FILE)
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, Default)]
-struct Windows {
-    #[serde(default)]
-    open: bool,
-    /// Workspaces that had their own window at quit.
-    #[serde(default)]
-    workspaces: Vec<String>,
-    /// Cards that had their own window at quit, as `workspace/card`.
-    #[serde(default)]
-    cards: Vec<String>,
-    /// P6-D: decks that had a deck window (`terminal-deck-<name>`) at quit.
-    #[serde(default)]
-    decks: Vec<String>,
-}
-
 static STORE: LazyLock<Mutex<Store>> = LazyLock::new(|| Mutex::new(load_store()));
-static WINDOWS: LazyLock<Mutex<Windows>> =
-    LazyLock::new(|| Mutex::new(crate::mcp::config_store::load_config(WINDOWS_FILE)));
-/// Set from app exit so a close during teardown keeps the reopen flags.
-static APP_QUITTING: AtomicBool = AtomicBool::new(false);
-
-pub fn note_app_quitting() {
-    APP_QUITTING.store(true, Ordering::SeqCst);
-}
-
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-/// A card id or a workspace name is written into a window label and a URL:
+/// A card id or a deck name is written into a route and a file:
 /// letters, digits, dashes and underscores only, bounded.
 pub fn sane_card_id(id: &str) -> Option<String> {
     let s: String = id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').take(40).collect();
@@ -341,12 +304,11 @@ pub fn workspace_delete_impl(name: String) -> Result<Value, String> {
     }
     save_store(&st);
     drop(st);
-    forget_windows_of(&name, None);
     Ok(terminal_workspaces())
 }
 
-/// Give a workspace a new name. Its layout, its place as the active one and
-/// its remembered windows all follow; the old name is gone. Refused when the
+/// Give a workspace a new name. Its layout and its place as the active one
+/// follow; the old name is gone. Refused when the
 /// new name is taken, so nothing is overwritten by a typo.
 #[tauri::command(async)]
 pub fn terminal_workspace_rename(app: tauri::AppHandle, from: String, to: String) -> Result<Value, String> {
@@ -373,194 +335,10 @@ pub fn workspace_rename_impl(from: String, to: String) -> Result<Value, String> 
     }
     save_store(&st);
     drop(st);
-    forget_windows_of(&from, Some(&to));
     Ok(terminal_workspaces())
 }
 
-/// Drop (or, with `rename_to`, re-key) the remembered windows of a workspace,
-/// so a deleted workspace does not reopen at boot and a renamed one reopens
-/// under its new name.
-fn forget_windows_of(name: &str, rename_to: Option<&str>) {
-    let mut ws = lock(&WINDOWS);
-    let prefix = format!("{name}/");
-    match rename_to {
-        Some(to) => {
-            for n in ws.workspaces.iter_mut() {
-                if n == name {
-                    *n = to.to_string();
-                }
-            }
-            for c in ws.cards.iter_mut() {
-                if let Some(rest) = c.strip_prefix(&prefix) {
-                    *c = format!("{to}/{rest}");
-                }
-            }
-        }
-        None => {
-            ws.workspaces.retain(|n| n != name);
-            ws.cards.retain(|c| !c.starts_with(&prefix));
-        }
-    }
-    save_windows(&ws);
-}
-
-/// Close the native windows of a workspace (its own window and every popped
-/// card) — after a delete, or before a rename re-labels them.
-#[tauri::command(async)]
-pub fn terminal_workspace_windows_close(app: tauri::AppHandle, name: String) -> Result<Value, String> {
-    let name = sane_card_id(&name).ok_or_else(|| format!("workspace {name:?} is not a plain name"))?;
-    let ws_label = format!("{CARD_LABEL_PREFIX}ws-{name}");
-    let card_prefix = format!("{CARD_LABEL_PREFIX}card-{name}-");
-    let mut closed = 0;
-    for (label, w) in app.webview_windows() {
-        if label == ws_label || label.starts_with(&card_prefix) {
-            let _ = w.close();
-            closed += 1;
-        }
-    }
-    Ok(json!({ "closed": closed }))
-}
-
-// ── Windows ─────────────────────────────────────────────────────────────────
-
-fn save_windows(w: &Windows) {
-    if cfg!(test) {
-        return;
-    }
-    crate::mcp::config_store::save_config(WINDOWS_FILE, w);
-}
-
-fn build(app: &tauri::AppHandle, label: &str, url: &str, title: &str, size: (f64, f64)) -> Result<tauri::WebviewWindow, String> {
-    build_at(app, label, url, title, size, None)
-}
-
-fn build_at(app: &tauri::AppHandle, label: &str, url: &str, title: &str, size: (f64, f64), at: Option<(f64, f64)>) -> Result<tauri::WebviewWindow, String> {
-    let mut b = WebviewWindowBuilder::new(app, label, WebviewUrl::App(url.into())).title(title).inner_size(size.0, size.1);
-    if let Some((x, y)) = at {
-        b = b.position(x, y);
-    }
-    b.build().map_err(|e| e.to_string())
-}
-
-/// Where a new card window goes when others are open: a step down and right
-/// of the first, one step per window already open, wrapping after
-/// `CASCADE_STEPS` so a long session stays on screen. Every card window used
-/// to open at the same default spot, so a second chart sat exactly on top of
-/// the first and read as the same window. `open`: the others' logical
-/// top-left corners.
-const CASCADE_STEP: f64 = 28.0;
-const CASCADE_STEPS: usize = 8;
-fn cascade_from(open: &[(f64, f64)]) -> Option<(f64, f64)> {
-    let first = open.iter().copied().min_by(|a, b| (a.0 + a.1).total_cmp(&(b.0 + b.1)))?;
-    let n = ((open.len() - 1) % CASCADE_STEPS) as f64 + 1.0;
-    Some((first.0 + CASCADE_STEP * n, first.1 + CASCADE_STEP * n))
-}
-
-/// The open card windows' logical top-left corners, this one aside.
-fn open_card_corners(app: &tauri::AppHandle, except: &str) -> Vec<(f64, f64)> {
-    let prefix = format!("{CARD_LABEL_PREFIX}card-");
-    app.webview_windows()
-        .iter()
-        .filter(|(l, _)| l.starts_with(&prefix) && l.as_str() != except)
-        .filter_map(|(_, w)| {
-            let scale = w.scale_factor().ok()?;
-            let p = w.outer_position().ok()?.to_logical::<f64>(scale);
-            Some((p.x, p.y))
-        })
-        .collect()
-}
-
-fn focus(w: &tauri::WebviewWindow) {
-    let _ = w.unminimize();
-    let _ = w.set_focus();
-}
-
-fn spine(app: &tauri::AppHandle) {
-    // The board's data spine (roster sweeps, background refresh) serves the
-    // terminal's cards too — and so does the Game Stats engine, whose sweep
-    // loop only ever started from the Game Stats window's own door. With a
-    // Terminal open and that window closed the liveness, universe and raid
-    // cards sat on dashes for good (0.1.354). `watched()` already counts a
-    // Terminal window; this is the start it was waiting for.
-    crate::mcp::roster_cache::trigger_sweep(app.clone(), 60_000.0);
-    crate::mcp::roster_cache::ensure_background_refresh(app.clone());
-    crate::mcp::game_stats::ensure_running(app);
-}
-
-/// Open (or raise) the Terminal on the active workspace. Remembers that it is
-/// open so it comes back on the next launch; a user close forgets it, an app
-/// quit does not.
-#[tauri::command(async)]
-pub fn open_terminal_window(app: tauri::AppHandle) -> Result<(), String> {
-    open_terminal(&app)
-}
-
-/// A `structs://` link's card (deeplink.rs), in a window of its own.
-///
-/// Never the main Terminal: a link is somebody else's door into your app, and
-/// it should not rearrange the workspace you built. Link cards live in their
-/// own `links` workspace, one window each; the same link twice raises the
-/// window it already opened (open_terminal_card_new's focus-or-open).
-pub fn open_link_card(app: &tauri::AppHandle, kind: &str, id: &str) -> Result<(), String> {
-    open_terminal_card_new(app.clone(), kind.to_string(), Some(json!({ "id": id })), Some(LINK_WORKSPACE.into())).map(|_| ())
-}
-
-const LINK_WORKSPACE: &str = "links";
-
-fn open_terminal(app: &tauri::AppHandle) -> Result<(), String> {
-    if let Some(w) = app.get_webview_window(LABEL) {
-        focus(&w);
-        return Ok(());
-    }
-    let w = build(app, LABEL, "board.html?view=terminal", "Structs — Terminal", (1180.0, 860.0))?;
-    w.on_window_event(|event| {
-        if matches!(event, tauri::WindowEvent::CloseRequested { .. }) && !APP_QUITTING.load(Ordering::SeqCst) {
-            let mut ws = lock(&WINDOWS);
-            ws.open = false;
-            save_windows(&ws);
-        }
-    });
-    {
-        let mut ws = lock(&WINDOWS);
-        ws.open = true;
-        save_windows(&ws);
-    }
-    spine(app);
-    focus(&w);
-    Ok(())
-}
-
-/// A workspace as a window of its own — the framework is not one window.
-#[tauri::command(async)]
-pub fn open_terminal_workspace(app: tauri::AppHandle, name: String) -> Result<(), String> {
-    let name = sane_card_id(&name).ok_or_else(|| format!("workspace {name:?} is not a plain name"))?;
-    let label = format!("{CARD_LABEL_PREFIX}ws-{name}");
-    if let Some(w) = app.get_webview_window(&label) {
-        focus(&w);
-        return Ok(());
-    }
-    let w = build(&app, &label, &format!("board.html?view=terminal&ws={name}"), &format!("Structs — {name}"), (1180.0, 860.0))?;
-    let forget = name.clone();
-    w.on_window_event(move |event| {
-        if matches!(event, tauri::WindowEvent::CloseRequested { .. }) && !APP_QUITTING.load(Ordering::SeqCst) {
-            let mut ws = lock(&WINDOWS);
-            ws.workspaces.retain(|n| n != &forget);
-            save_windows(&ws);
-        }
-    });
-    {
-        let mut ws = lock(&WINDOWS);
-        if !ws.workspaces.contains(&name) {
-            ws.workspaces.push(name.clone());
-        }
-        save_windows(&ws);
-    }
-    spine(&app);
-    focus(&w);
-    Ok(())
-}
-
-// ── P6-D: decks (DESIGN §2 Deck; B13:1c; R4) ────────────────────────────────
+// ── Decks ───────────────────────────────────────────────────────────────────
 
 /// The words a deck is called by: its title, or its plain name with spaces.
 pub fn deck_title(name: &str, layout: Option<&Layout>) -> String {
@@ -570,81 +348,16 @@ pub fn deck_title(name: &str, layout: Option<&Layout>) -> String {
         .unwrap_or_else(|| name.replace(['-', '_'], " "))
 }
 
-/// Pop out deck (B13:1c): the deck alone as a window of its own — tabs and
-/// cards, no rail, strips or ⌘K field (`command.html?view=deck`). Label
-/// `terminal-deck-<name>` (board family); remembered and reopened at boot.
-#[tauri::command(async)]
-pub fn open_deck_window(app: tauri::AppHandle, name: String) -> Result<(), String> {
-    let name = sane_card_id(&name).ok_or_else(|| format!("deck {name:?} is not a plain name"))?;
-    let label = format!("{CARD_LABEL_PREFIX}deck-{name}");
-    if let Some(w) = app.get_webview_window(&label) {
-        focus(&w);
-        return Ok(());
+/// Give every untitled deck its title, once, at launch (a layout saved before
+/// decks had titles). Idempotent. Pure core: [`migrate_store`].
+pub fn title_decks() {
+    let mut st = lock(&STORE);
+    if !migrate_store(&mut st).is_empty() {
+        save_store(&st);
     }
-    let title = {
-        let st = lock(&STORE);
-        deck_title(&name, st.workspaces.get(&name))
-    };
-    let w = build(&app, &label, &format!("command.html?view=deck&deck={name}"), &format!("Deck \u{b7} {title}"), (1180.0, 860.0))?;
-    let forget = name.clone();
-    w.on_window_event(move |event| {
-        if matches!(event, tauri::WindowEvent::CloseRequested { .. }) && !APP_QUITTING.load(Ordering::SeqCst) {
-            let mut ws = lock(&WINDOWS);
-            ws.decks.retain(|n| n != &forget);
-            save_windows(&ws);
-        }
-    });
-    {
-        let mut ws = lock(&WINDOWS);
-        if !ws.decks.contains(&name) {
-            ws.decks.push(name.clone());
-        }
-        save_windows(&ws);
-    }
-    spine(&app);
-    focus(&w);
-    Ok(())
 }
 
-/// R4: Terminal workspaces become decks. Every workspace gets a title (its
-/// plain name with spaces; the old presets their starter's name), and a
-/// workspace that had its own window at quit reopens as a deck window.
-/// Popped-out cards (`terminal-card-*`) stay what they are: a card of a deck.
-/// Idempotent; Command calls it once at boot. Pure core: [`migrate_store`].
-#[tauri::command(async)]
-pub fn terminal_deck_migrate(app: tauri::AppHandle) -> Value {
-    let titled = {
-        let mut st = lock(&STORE);
-        let t = migrate_store(&mut st);
-        if !t.is_empty() {
-            save_store(&st);
-        }
-        t
-    };
-    let moved = {
-        let mut ws = lock(&WINDOWS);
-        let moved: Vec<String> = std::mem::take(&mut ws.workspaces);
-        for n in &moved {
-            if !ws.decks.contains(n) {
-                ws.decks.push(n.clone());
-            }
-        }
-        if !moved.is_empty() {
-            save_windows(&ws);
-        }
-        moved
-    };
-    // A workspace window still open is now a deck window.
-    for n in &moved {
-        if let Some(w) = app.get_webview_window(&format!("{CARD_LABEL_PREFIX}ws-{n}")) {
-            let _ = w.close();
-        }
-        let _ = open_deck_window(app.clone(), n.clone());
-    }
-    json!({ "titled": titled, "windows": moved })
-}
-
-/// The five presets the starters replaced (DESIGN §8 Starter decks).
+/// The five presets the starters replaced.
 const PRESET_TITLES: [(&str, &str); 5] = [
     ("trader", "Power trader"),
     ("admin", "Guild officer"),
@@ -672,234 +385,6 @@ pub fn migrate_store(st: &mut Store) -> Vec<String> {
         out.push(name.clone());
     }
     out
-}
-// ── end P6-D ─────────────────────────────────────────────────────────────────
-
-/// Pop one card out into its own window. The window shows the same card,
-/// full-size, from the same workspace; it is remembered and reopened at boot.
-#[tauri::command(async)]
-pub fn open_terminal_card(app: tauri::AppHandle, workspace: Option<String>, card_id: String, title: Option<String>) -> Result<(), String> {
-    let id = sane_card_id(&card_id).ok_or_else(|| format!("card id {card_id:?} is not a plain id"))?;
-    let ws_name = match workspace {
-        Some(n) => sane_card_id(&n).ok_or_else(|| format!("workspace {n:?} is not a plain name"))?,
-        None => lock(&STORE).active.clone(),
-    };
-    let label = format!("{CARD_LABEL_PREFIX}card-{ws_name}-{id}");
-    if let Some(w) = app.get_webview_window(&label) {
-        focus(&w);
-        return Ok(());
-    }
-    let kind = lock(&STORE)
-        .workspaces
-        .get(&ws_name)
-        .and_then(|l| l.cards.iter().find(|c| c.id == id))
-        .map(|c| c.kind.clone());
-    // The page names the card the way it names it on screen ("Energy
-    // market", "Player 1-61"); the type name is the fallback for a boot-time
-    // reopen, which has no page yet.
-    let title = title
-        .map(|t| t.chars().filter(|c| !c.is_control()).take(60).collect::<String>())
-        .filter(|t| !t.trim().is_empty())
-        .or_else(|| kind.clone())
-        .map(|t| format!("Structs — {t}"))
-        .unwrap_or_else(|| "Structs — Terminal card".into());
-    let size = card_window_size(kind.as_deref().unwrap_or(""));
-    let at = cascade_from(&open_card_corners(&app, &label));
-    let w = build_at(&app, &label, &format!("board.html?view=terminal&ws={ws_name}&card={id}"), &title, size, at)?;
-    let key = format!("{ws_name}/{id}");
-    let forget = key.clone();
-    w.on_window_event(move |event| {
-        if matches!(event, tauri::WindowEvent::CloseRequested { .. }) && !APP_QUITTING.load(Ordering::SeqCst) {
-            let mut ws = lock(&WINDOWS);
-            ws.cards.retain(|c| c != &forget);
-            save_windows(&ws);
-        }
-    });
-    {
-        let mut ws = lock(&WINDOWS);
-        if !ws.cards.contains(&key) {
-            ws.cards.push(key);
-        }
-        save_windows(&ws);
-    }
-    spine(&app);
-    focus(&w);
-    Ok(())
-}
-
-/// A popped-out card's window, sized to the card. Most cards are lists that
-/// grow with their data and get the roomy default; a card whose content is
-/// fixed gets a window that fits it, or it sits above a slab of empty panel.
-/// The window-state plugin remembers a size the player sets afterwards.
-pub fn card_window_size(kind: &str) -> (f64, f64) {
-    match kind {
-        // The button, the switch, two counts, six figures in two rows.
-        "replication" => (460.0, 450.0),
-        // One number, one bar, one button — and the short flows behind it.
-        "energy" => (460.0, 560.0),
-        // A rail of pages beside wide tables: every page is a table of windows or segments.
-        "onboarding" => (1180.0, 860.0),
-        _ => (640.0, 620.0),
-    }
-}
-
-/// Create ONE card and open it in its own window.
-///
-/// The Terminal's own palette adds a card to the page it is standing on. The
-/// GAME window's palette has no page to stand on — there may be no Terminal
-/// open at all — so what it asks for is the card and a window to put it in.
-///
-/// The card is appended to a real workspace rather than conjured for the
-/// window alone, so it behaves like every other popped-out card: it is in the
-/// layout, an open Terminal sees it appear, and it comes back at the next
-/// launch. A palette pick is a card you made, not a dialog that evaporates.
-///
-/// `params` is the card type's own business and is stored verbatim, exactly as
-/// `terminal_layout_set` stores it — Rust does not know the card types.
-#[tauri::command(async)]
-pub fn open_terminal_card_new(
-    app: tauri::AppHandle,
-    kind: String,
-    params: Option<Value>,
-    workspace: Option<String>,
-) -> Result<Value, String> {
-    let kind = kind.trim().to_string();
-    if kind.is_empty() {
-        return Err("no card type given".into());
-    }
-    // The type becomes part of the card id, so it has to survive `sane_card_id`
-    // before it is used to build one.
-    if sane_card_id(&kind).is_none() {
-        return Err(format!("card type {kind:?} is not a plain name"));
-    }
-    let params = params.unwrap_or_else(|| json!({}));
-    /* FOCUS-OR-OPEN.
-     *
-     * Every pick minted a fresh card and built a fresh window, so clicking
-     * `2-15361` in three messages over one conversation left you owning three
-     * planet windows. A chip is a door to a THING, and a thing already on
-     * screen wants focusing, not duplicating. So: the same kind about the same
-     * id, already in this workspace, is the card we open — and
-     * `open_terminal_card` already raises the window when one exists. */
-    if let Some(existing) = same_card(workspace.as_deref(), &kind, &params) {
-        let (ws_name, id) = existing;
-        open_terminal_card(app, Some(ws_name.clone()), id.clone(), None)?;
-        return Ok(json!({ "workspace": ws_name, "card_id": id, "type": kind, "focused": true }));
-    }
-    let (ws_name, id, version) = append_card(workspace, &kind, params)?;
-    // An open Terminal is showing this workspace; tell it, or it saves the card
-    // back out of existence on its next write.
-    let _ = crate::mcp::events::emit(
-        &app,
-        crate::mcp::events::AppEvent::Board {
-            name: "terminal-layout",
-            payload: json!({ "workspace": ws_name, "version": version }),
-        },
-    );
-    open_terminal_card(app, Some(ws_name.clone()), id.clone(), None)?;
-    Ok(json!({ "workspace": ws_name, "card_id": id, "type": kind }))
-}
-
-/// A card of this kind about this id, if the workspace already holds one.
-///
-/// "About this id" is `params.id` — the one parameter every object card and
-/// every Comms card keys on. A card with NO id (a room list, the feed) is a
-/// singleton by kind alone when opened bare; opened WITH params (a chart of
-/// one series) it is only the card with those same params, or every chart
-/// door re-focused the first chart. Pure, so it is testable without a window.
-fn same_card(workspace: Option<&str>, kind: &str, params: &Value) -> Option<(String, String)> {
-    let st = lock(&STORE);
-    let name = match workspace {
-        Some(n) => sane_card_id(n)?,
-        None => st.active.clone(),
-    };
-    let layout = st.workspaces.get(&name)?;
-    let want = params.get("id").and_then(|v| v.as_str());
-    let bare = params.as_object().map_or(true, |o| o.is_empty());
-    layout
-        .cards
-        .iter()
-        .find(|c| c.kind == kind && c.params.get("id").and_then(|v| v.as_str()) == want && (want.is_some() || bare || c.params == *params))
-        .map(|c| (name.clone(), c.id.clone()))
-}
-
-/// Append one card to a workspace, minting a free id for it.
-///
-/// Split out from the command so the part with the rules in it — id minting,
-/// workspace resolution, the version bump — is testable without an AppHandle
-/// or a window. Returns `(workspace, card id, new version)`.
-///
-/// The STORE lock is released before the caller builds a window:
-/// `open_terminal_card` reads the STORE itself to title the window, and
-/// holding it across that call would deadlock on a slow build.
-fn append_card(workspace: Option<String>, kind: &str, params: Value) -> Result<(String, String, u64), String> {
-    let mut st = lock(&STORE);
-    let name = match workspace {
-        Some(n) => sane_card_id(&n).ok_or_else(|| format!("workspace {n:?} is not a plain name"))?,
-        None => st.active.clone(),
-    };
-    let layout = st.workspaces.entry(name.clone()).or_insert_with(|| Layout { cards: vec![], version: 0, ..Default::default() });
-    // `<kind>-N`, the same shape the page mints, and free in this workspace.
-    let mut n = 1;
-    let id = loop {
-        let candidate = format!("{kind}-{n}");
-        if !layout.cards.iter().any(|c| c.id == candidate) {
-            break candidate;
-        }
-        n += 1;
-    };
-    layout.cards.push(Card {
-        id: id.clone(),
-        kind: kind.to_string(),
-        params,
-        w: 1,
-        h: None,
-        title: None,
-        cadence: None,
-        tab: None,
-    });
-    layout.version += 1;
-    let version = layout.version;
-    save_store(&st);
-    Ok((name, id, version))
-}
-
-/// Which terminal windows are open right now.
-#[tauri::command(async)]
-pub fn terminal_windows(app: tauri::AppHandle) -> Value {
-    let labels: Vec<String> = app.webview_windows().keys().cloned().collect();
-    let workspaces: Vec<String> = labels.iter().filter_map(|l| l.strip_prefix(&format!("{CARD_LABEL_PREFIX}ws-")).map(String::from)).collect();
-    let cards: Vec<String> = labels.iter().filter_map(|l| l.strip_prefix(&format!("{CARD_LABEL_PREFIX}card-")).map(String::from)).collect();
-    json!({ "open": app.get_webview_window(LABEL).is_some(), "workspaces": workspaces, "cards": cards })
-}
-
-/// At boot: bring back the Terminal, every workspace window and every
-/// popped-out card that was open at the last quit. Only ever windows the
-/// player chose to have open.
-pub fn reopen_if_persisted(app: &tauri::AppHandle) {
-    let ws = lock(&WINDOWS).clone();
-    if ws.open {
-        match open_terminal_window(app.clone()) {
-            Ok(()) => eprintln!("[Terminal] reopened (was open at last exit)"),
-            Err(e) => eprintln!("[Terminal] couldn't reopen: {e}"),
-        }
-    }
-    for name in ws.workspaces {
-        if let Err(e) = open_terminal_workspace(app.clone(), name.clone()) {
-            eprintln!("[Terminal] couldn't reopen workspace {name}: {e}");
-        }
-    }
-    for name in ws.decks {
-        if let Err(e) = open_deck_window(app.clone(), name.clone()) {
-            eprintln!("[Terminal] couldn't reopen deck {name}: {e}");
-        }
-    }
-    for key in ws.cards {
-        let (w, id) = key.split_once('/').unwrap_or(("main", key.as_str()));
-        if let Err(e) = open_terminal_card(app.clone(), Some(w.to_string()), id.to_string(), None) {
-            eprintln!("[Terminal] couldn't reopen card {key}: {e}");
-        }
-    }
 }
 
 // ── The energy market ───────────────────────────────────────────────────────
@@ -1592,6 +1077,16 @@ pub(crate) fn fold_activity_month(rows: &[Value]) -> Value {
 /// launched, ledger volume). The guild API sections are passed through as
 /// they arrive — the card prints them as they are rather than guessing
 /// their fields.
+/// A player's place on one Game Stats board (`alpha`, `ore`, `structs_load`),
+/// or null when they are not on it. The snapshot keeps the boards under
+/// `players_top`.
+fn tearsheet_rank(stats: &Value, board: &str, player_id: &str) -> Value {
+    stats.get("players_top").and_then(|l| l.get(board)).and_then(|b| b.as_array())
+        .and_then(|rows| rows.iter().find(|r| r.get("player_id").and_then(|v| v.as_str()) == Some(player_id)))
+        .map(|r| json!({ "rank": r.get("rank").cloned().unwrap_or(Value::Null), "value": r.get("value").cloned().unwrap_or(Value::Null) }))
+        .unwrap_or(Value::Null)
+}
+
 #[tauri::command]
 pub async fn terminal_tearsheet(id: String) -> Result<Value, String> {
     let (kind, _) = crate::matrix::refs::parse_id(&id).ok_or_else(|| format!("{id:?} is not an object id"))?;
@@ -1613,12 +1108,7 @@ pub async fn terminal_tearsheet(id: String) -> Result<Value, String> {
             }).unwrap_or(Value::Null);
             // Ranks off the boards the Game Stats window already keeps.
             let stats = crate::mcp::game_stats::snapshot();
-            let rank_in = |board: &str| -> Value {
-                stats.get("leaderboards").and_then(|l| l.get(board)).and_then(|b| b.as_array())
-                    .and_then(|rows| rows.iter().find(|r| r.get("player_id").and_then(|v| v.as_str()) == Some(id.as_str())))
-                    .map(|r| json!({ "rank": r.get("rank").cloned().unwrap_or(Value::Null), "value": r.get("value").cloned().unwrap_or(Value::Null) }))
-                    .unwrap_or(Value::Null)
-            };
+            let rank_in = |board: &str| tearsheet_rank(&stats, board, &id);
             let (ore, planets, raids, ledger, activity) = tokio::join!(
                 client.guild.player_ore_stats(&id),
                 client.guild.player_planets_completed(&id),
@@ -2816,75 +2306,24 @@ mod activity_month_tests {
         assert_eq!(empty["attacks_made"], json!(0.0));
         assert!(empty["series"].as_array().unwrap().is_empty());
     }
+
+    #[test]
+    fn a_tearsheet_rank_is_read_off_the_board_the_snapshot_keeps() {
+        let stats = json!({ "players_top": {
+            "alpha": [{ "rank": 1, "player_id": "1-1950", "value": 9.0 }, { "rank": 2, "player_id": "1-195", "value": 4.5 }],
+            "ore": [],
+        } });
+        assert_eq!(tearsheet_rank(&stats, "alpha", "1-195"), json!({ "rank": 2, "value": 4.5 }));
+        assert_eq!(tearsheet_rank(&stats, "alpha", "1-19"), Value::Null, "an id is matched whole");
+        assert_eq!(tearsheet_rank(&stats, "ore", "1-195"), Value::Null);
+        assert_eq!(tearsheet_rank(&stats, "structs_load", "1-195"), Value::Null);
+        // The key the real snapshot uses: `leaderboards` was never one of its keys.
+        let live = crate::mcp::game_stats::snapshot();
+        assert!(live.get("players_top").is_some());
+        assert!(live.get("leaderboards").is_none());
+    }
 }
 
-#[cfg(test)]
-mod same_card_tests {
-    use super::*;
-
-    #[test]
-    fn a_fixed_card_gets_a_window_that_fits_and_lists_keep_the_default() {
-        assert_eq!(card_window_size("replication"), (460.0, 450.0));
-        assert_eq!(card_window_size("energy"), (460.0, 560.0));
-        assert_eq!(card_window_size("onboarding"), (1180.0, 860.0));
-    }
-
-    /// Two charts opened in a row both landed at the default spot, the second
-    /// exactly over the first: it looked like the first chart again.
-    #[test]
-    fn a_new_card_window_steps_off_the_ones_already_open() {
-        assert_eq!(cascade_from(&[]), None, "the first window takes the default spot");
-        assert_eq!(cascade_from(&[(640.0, 119.0)]), Some((668.0, 147.0)));
-        assert_eq!(cascade_from(&[(668.0, 147.0), (640.0, 119.0)]), Some((696.0, 175.0)), "stepped from the first, once per window open");
-        let row = |n: usize| (0..n).map(|i| (640.0 + 28.0 * i as f64, 119.0 + 28.0 * i as f64)).collect::<Vec<_>>();
-        assert_eq!(cascade_from(&row(CASCADE_STEPS)), Some((640.0 + 28.0 * 8.0, 119.0 + 28.0 * 8.0)));
-        assert_eq!(cascade_from(&row(CASCADE_STEPS + 1)), Some((668.0, 147.0)), "wraps rather than walking off screen");
-        assert_eq!(card_window_size("armada"), (640.0, 620.0));
-        assert_eq!(card_window_size(""), (640.0, 620.0));
-    }
-    use serde_json::json;
-
-    /// Through serde, the way a card really arrives — so the test needs no
-    /// opinion about which of Card's fields are optional.
-    fn seed(cards: Vec<(&str, &str, Value)>) {
-        let mut st = lock(&STORE);
-        st.active = "main".into();
-        st.workspaces.insert("main".into(), Layout {
-            version: 0,
-            cards: cards.into_iter().map(|(id, kind, params)| {
-                serde_json::from_value(json!({ "id": id, "type": kind, "params": params })).expect("a card")
-            }).collect(),
-            ..Default::default()
-        });
-    }
-
-    /// Clicking `2-15361` in three messages left you owning three planet
-    /// windows. The same kind about the same id is the card already there.
-    #[test]
-    fn the_same_object_focuses_the_card_that_already_shows_it() {
-        seed(vec![("planet-1", "planet", json!({ "id": "2-15361" }))]);
-        assert_eq!(same_card(None, "planet", &json!({ "id": "2-15361" })), Some(("main".into(), "planet-1".into())));
-    }
-
-    #[test]
-    fn a_different_id_is_a_different_card() {
-        seed(vec![("planet-1", "planet", json!({ "id": "2-15361" }))]);
-        assert_eq!(same_card(None, "planet", &json!({ "id": "2-99" })), None);
-        assert_eq!(same_card(None, "room", &json!({ "id": "2-15361" })), None);
-    }
-
-    /// A card with no id — the room list, the feed — is one per workspace by
-    /// kind alone.
-    #[test]
-    fn a_card_without_an_id_is_a_singleton_by_kind() {
-        seed(vec![("comms-1", "comms", json!({})), ("chart-1", "chart", json!({ "series": "[\"a\"]" }))]);
-        assert_eq!(same_card(None, "comms", &json!({})), Some(("main".into(), "comms-1".into())));
-        // A chart of another series is another chart; the same series is that chart.
-        assert_eq!(same_card(None, "chart", &json!({ "series": "[\"b\"]" })), None);
-        assert_eq!(same_card(None, "chart", &json!({ "series": "[\"a\"]" })), Some(("main".into(), "chart-1".into())));
-        assert_eq!(same_card(None, "chart", &json!({})), Some(("main".into(), "chart-1".into())), "a bare open finds the kind");
-    }
-}
 #[cfg(test)]
 mod tests {
     #[test]
@@ -3159,14 +2598,6 @@ mod tests {
     }
 
     #[test]
-    fn labels_are_ours_by_prefix() {
-        assert!(is_terminal_label("terminal"));
-        assert!(is_terminal_label("terminal-market-1"));
-        assert!(!is_terminal_label("board"));
-        assert!(!is_terminal_label("terminalx"));
-    }
-
-    #[test]
     fn the_first_terminals_single_layout_becomes_the_main_workspace() {
         let raw = r#"{"cards":[{"id":"a","type":"people"}],"version":7}"#;
         let v: Value = serde_json::from_str(raw).unwrap();
@@ -3240,22 +2671,12 @@ mod tests {
             st.workspaces.insert(from.clone(), Layout { version: 2, cards: vec![Card { id: "x".into(), kind: "people".into(), params: json!({}), w: 1, h: None, title: None, cadence: None, tab: None }], ..Default::default() });
             st.active = from.clone();
         }
-        {
-            let mut w = lock(&WINDOWS);
-            w.workspaces.push(from.clone());
-            w.cards.push(format!("{from}/x"));
-        }
         let r = workspace_rename_impl(from.clone(), to.clone()).unwrap();
         assert_eq!(r["active"], to.as_str());
         {
             let st = lock(&STORE);
             assert!(st.workspaces.get(&from).is_none());
             assert_eq!(st.workspaces[&to].cards[0].id, "x");
-        }
-        {
-            let w = lock(&WINDOWS);
-            assert!(w.workspaces.contains(&to) && !w.workspaces.contains(&from));
-            assert!(w.cards.contains(&format!("{to}/x")) && !w.cards.contains(&format!("{from}/x")));
         }
         assert!(workspace_rename_impl(to.clone(), "no spaces here".into()).is_err(), "a name with spaces is refused");
         {
@@ -3267,9 +2688,6 @@ mod tests {
             let mut st = lock(&STORE);
             st.workspaces.remove(&to);
             st.workspaces.remove("rename-test-c");
-            let mut w = lock(&WINDOWS);
-            w.workspaces.retain(|n| n != &to);
-            w.cards.retain(|c| !c.starts_with(&format!("{to}/")));
         }
     }
 
@@ -3292,52 +2710,6 @@ mod tests {
         layout_set_impl(Some(ws.clone()), Layout { version: 0, cards: vec![], ..Default::default() }).ok();
         let mut st = lock(&STORE);
         st.workspaces.remove(&ws);
-    }
-
-    /* ── A palette pick from the game window ──────────────────────────────
-     *
-     * The game window has no Terminal page to add a card to, so it asks for
-     * the card and a window at once. What has rules in it — which workspace,
-     * which id, the version bump — is `append_card`, and that is what is
-     * tested; the window build is Tauri's. */
-    #[test]
-    fn a_palette_pick_appends_a_card_with_a_free_id() {
-        let ws = "palette-test".to_string();
-        {
-            let mut st = lock(&STORE);
-            st.workspaces.remove(&ws);
-        }
-        let (w1, id1, v1) = append_card(Some(ws.clone()), "record", json!({ "id": "1-194" })).unwrap();
-        assert_eq!(w1, ws);
-        assert_eq!(id1, "record-1", "the id is <type>-N, the shape the page mints");
-        assert_eq!(v1, 1, "the version moves, so an open Terminal knows to re-read");
-
-        // A second pick of the same card does not collide with the first.
-        let (_, id2, v2) = append_card(Some(ws.clone()), "record", json!({ "id": "1-61" })).unwrap();
-        assert_eq!(id2, "record-2");
-        assert_eq!(v2, 2);
-
-        {
-            let st = lock(&STORE);
-            let cards = &st.workspaces[&ws].cards;
-            assert_eq!(cards.len(), 2);
-            // Params are the card type's own business and are stored verbatim
-            // — Rust does not know what a `record` is.
-            assert_eq!(cards[0].params["id"], json!("1-194"));
-            assert_eq!(cards[1].params["id"], json!("1-61"));
-            assert_eq!(cards[0].w, 1);
-        }
-
-        // A workspace that does not exist yet is created rather than refused:
-        // the palette is reachable before the Terminal has ever been opened.
-        let (w3, id3, v3) = append_card(Some("palette-test-fresh".into()), "tally", json!({})).unwrap();
-        assert_eq!((w3.as_str(), id3.as_str(), v3), ("palette-test-fresh", "tally-1", 1));
-
-        assert!(append_card(Some("../etc".into()), "record", json!({})).is_err(), "a workspace name is a plain name");
-
-        let mut st = lock(&STORE);
-        st.workspaces.remove(&ws);
-        st.workspaces.remove("palette-test-fresh");
     }
 
     #[test]

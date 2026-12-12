@@ -1,12 +1,12 @@
-//! Web-served Team Ops dashboard — the SAME board.html/board.js the native
-//! window runs, served as an authenticated web page from the MCP axum server,
+//! The Console over the web — the SAME console/index.html the native window
+//! runs, served as an authenticated web page from the MCP axum server,
 //! so a human can drive the full dashboard from a browser (e.g. through an SSH
 //! tunnel to a server-hosted app). A tiny frontend shim (board-shim.js) maps
 //! `window.__TAURI__.core.invoke` onto `POST /board/invoke/<cmd>` and
 //! `event.listen` onto one SSE stream at `/board/events`.
 //!
 //! OPT-IN: everything here 404s until the player enables it
-//! (`structs_board web:"on"` or the Team Ops CONFIG page). Auth: the existing
+//! (`structs_board web:"on"` or System ▸ Status ▸ Agents). Auth: the existing
 //! MCP bearer token, delivered once as `?token=` and converted to an HttpOnly
 //! cookie scoped to /board. The bearer token IS the operator authority — the
 //! web path deliberately bypasses `require_trusted` (which gates the *native*
@@ -100,23 +100,11 @@ pub fn board_url() -> String {
 pub static BOARD_BUS: LazyLock<broadcast::Sender<(String, Value)>> =
     LazyLock::new(|| broadcast::channel(256).0);
 
-/// Windows that render board content and therefore need board events. The
-/// pop-out Stream window runs the same board.html in a chrome-less mode, so it
-/// listens for exactly the same `grass-event` / `grass-lookups` traffic.
-pub const BOARD_WINDOWS: &[&str] = &["board", "stream", "gamestats"];
-
-/// A window that runs board.html — the fixed labels above plus the Terminal
-/// and every card it pops out (`terminal-<id>`) — or one of Command's own
-/// windows: the ⌘K overlay (`palette`, board.html?view=palette) and each
-/// popped-out Dossier (`dossier-<kind>-<id>`). They hear the board events
-/// (`feed-line`, `needs-you-changed`) and may sign struct acts.
+/// The windows that hear the board family's events (`feed-line`,
+/// `needs-you-changed`, `orders-changed`, …) and may sign struct acts: the
+/// Console, in any of its windows.
 pub fn is_board_window(label: &str) -> bool {
-    BOARD_WINDOWS.contains(&label)
-        || crate::mcp::command_windows::is_console_label(label)
-        || crate::mcp::terminal::is_terminal_label(label)
-        || label == crate::mcp::command_windows::PALETTE_LABEL
-        || crate::mcp::command_windows::is_dossier_label(label)
-        || crate::mcp::command_windows::is_appliance_label(label)   // P4-P: Power · Replicate · Cluster
+    crate::mcp::command_windows::is_console_label(label)
 }
 
 /// Single choke point replacing every `emit_to("board", …)`. The broadcast
@@ -185,7 +173,7 @@ fn disabled() -> Response {
     (StatusCode::NOT_FOUND, "not found").into_response()
 }
 
-/// /board → /board/ (preserving the query) so board.html's relative asset
+/// /board → /board/ (preserving the query) so the page's relative asset
 /// paths (css/…, board.js) resolve under /board/ with no base-href tricks.
 async fn board_redirect(uri: Uri) -> Response {
     if !is_enabled() {
@@ -199,7 +187,7 @@ async fn board_redirect(uri: Uri) -> Response {
 }
 
 /// /board/ — token-in-query gets swapped for an HttpOnly cookie (and the token
-/// scrubbed from the address bar via redirect); otherwise serve board.html.
+/// scrubbed from the address bar via redirect); otherwise on to the Console.
 async fn board_index(State(st): State<WebState>, uri: Uri) -> Response {
     if !is_enabled() {
         return disabled();
@@ -229,21 +217,20 @@ async fn board_index(State(st): State<WebState>, uri: Uri) -> Response {
         )
             .into_response();
     }
-    if uri.query().unwrap_or("").split('&').any(|p| p == "console=1") {
-        return (StatusCode::FOUND, [(header::LOCATION, board_location(uri.query().unwrap_or("")))]).into_response();
-    }
-    serve_asset(&st, "board.html")
+    let _ = &st;
+    (StatusCode::FOUND, [(header::LOCATION, board_location(uri.query().unwrap_or("")))]).into_response()
 }
 
-/// Where the token swap lands: `/board/` with every query parameter except
-/// the token, in order. `console=1` selects the new Console asset; other
-/// page switches such as `command_layer=1` ride through.
+/// The page the web board serves: the Console.
+pub const WEB_PAGE: &str = "/board/console/index.html";
+
+/// Where `/board/` lands: the Console, with every query parameter except the
+/// token, in order. `console=1` (the older switch for it) is dropped too.
 fn board_location(query: &str) -> String {
-    let console = query.split('&').any(|p| p == "console=1");
-    let target = if console { "/board/console/index.html" } else { "/board/" };
+    let target = WEB_PAGE;
     let rest: Vec<&str> = query
         .split('&')
-        .filter(|p| !p.is_empty() && p.split('=').next() != Some("token") && !(console && *p == "console=1"))
+        .filter(|p| !p.is_empty() && p.split('=').next() != Some("token") && *p != "console=1")
         .collect();
     if rest.is_empty() {
         target.to_string()
@@ -462,14 +449,17 @@ const WEB_REFUSED: &[(&str, &str)] = &[
     ("sim_address_open", "Player challenges open in the Structs desktop app."),
     ("sim_challenge_open", "Challenges open in the Structs desktop app."),
     ("sim_live_join_open", "Live matches open in the Structs desktop app."),
-    ("mcp_dossier_window", "Dossier windows open on the machine running Structs, not in this browser."),
-    ("mcp_appliance_window", "Appliance windows open on the machine running Structs, not in this browser."),
-    ("open_board_window", "This window opens on the machine running Structs, not in this browser."),
-    ("open_deck_window", "Deck windows open on the machine running Structs, not in this browser."),
-    ("open_terminal_card_new", "Card windows open on the machine running Structs, not in this browser."),
-    ("simulator_console_open", "The Simulator opens on the machine running Structs, not in this browser."),
+    ("mcp_dossier_window", "Open the object in this browser from the Console."),
     ("simulator_open", "The Battle Simulator window opens on the machine running Structs, not in this browser."),
     ("export_log_bundle", "The log bundle is written to the disk of the machine running Structs. Export it there."),
+    ("get_mcp_config", "Agent access is shown in the Structs desktop app: its settings hold the agent token."),
+    ("set_mcp_enabled", "Switch agent access in the Structs desktop app."),
+    ("download_and_install_update", "Updates install on the machine running Structs. Install it there."),
+    ("relaunch_app", "Restart Structs on the machine it runs on."),
+    ("open_url", "Open links in this browser, not on the machine running Structs."),
+    ("sound_mount_delete", "Remove a sound and its files in the Structs desktop app."),
+    ("matrix_status_sharing", "Switch status sharing in the Structs desktop app."),
+    ("matrix_agreement_open", "Renting from a message signs with the game account. Open the agreement in the Structs desktop app."),
 ];
 
 /// The refusal for `command` over the web, if it has one.
@@ -478,12 +468,6 @@ fn web_refusal(command: &str) -> Option<String> {
         return Some((*why).to_string());
     }
     None
-}
-
-/// `terminal_deck_migrate` over the web: the shape of the command's result
-/// when there is nothing to migrate (no workspace titled, no window moved).
-fn deck_migrate_web() -> Value {
-    json!({ "titled": [], "windows": [] })
 }
 
 /// `ticket_acts::mcp_ticket_sign` past its window gate: War's acts sign in
@@ -560,10 +544,6 @@ async fn board_invoke(
         },
         "desktop_guild_mark" => from_result(crate::mcp::command_windows::guild_mark(s("guildId")).await),
         "desktop_account_context" => from_result(crate::mcp::command_windows::account_context()),
-        "mcp_board_html" => ok_json(board::mcp_board_html()),
-        "mcp_board_refresh" => {
-            from_result(board::mcp_board_refresh_impl(&st.app, &st.registry).await)
-        }
         "mcp_ui_response" => {
             match serde_json::from_value::<crate::mcp::ui_bridge::UiResponse>(
                 body.get("response").cloned().unwrap_or(Value::Null),
@@ -772,18 +752,12 @@ async fn board_invoke(
              not in this browser. Open the raid there to watch it."
                 .into(),
         ),
-        // Game Stats over the web: the pull works (a browser at ?view=gamestats
-        // renders from the same cache), but the sweeps that FILL that cache run
-        // only while the native window exists — a web-only viewer sees whatever
-        // the host's window last gathered.
-        "mcp_game_stats_snapshot" => from_result(crate::mcp::game_stats::mcp_game_stats_snapshot()),
-        "open_game_stats_window" => err_json(
-            "The Game Stats window is native — it opens on the machine running \
-             Structs. Open it there (Debug → Game Stats), or browse this \
-             dashboard at /board?view=gamestats."
-                .into(),
-        ),
+        // Game stats over the web: the pull works, but the sweeps that fill
+        // the cache run while a reader is counted (`game_stats::watched`:
+        // a web viewer counts).
+        "mcp_game_stats_snapshot" => ok_json(crate::mcp::game_stats::snapshot()),
         "mcp_config_bundle" => from_result(board_pages::mcp_config_bundle().await),
+        "mcp_tray_catalogue" => from_result(crate::mcp::tray::mcp_tray_catalogue()),
         "mcp_config_set" => match (s("domain"), body.get("payload").cloned()) {
             (Some(d), Some(p)) => {
                 from_result(board_pages::mcp_config_set_impl(st.app.clone(), d, p).await)
@@ -1102,17 +1076,13 @@ async fn board_invoke(
             ),
             None => err_json("guildId required".into()),
         },
-        /* The Deliver card's two reads: who a player id pays out to (the
-         * chain's payable address, a lookup), and the transfer intent another
-         * window may have left for it (consumed on read). Over the web the
-         * card sat on "no payable address" because neither had an arm. */
+        // Who a player id pays out to (the chain's payable address, a lookup).
         // Who is online, for the presence dots on every player row.
         "matrix_presence" => from_result(crate::matrix::matrix_presence(s("guildId").or_else(|| s("guild_id")))),
         "matrix_resolve_payable" => match s("playerId").or_else(|| s("player_id")) {
             Some(p) => from_result(crate::matrix::matrix_resolve_payable(p).await),
             None => err_json("playerId required".into()),
         },
-        "matrix_take_pending_transfer" => from_result(crate::matrix::matrix_take_pending_transfer()),
         "matrix_object_room_create" => match s("objectId") {
             Some(o) => match serde_json::from_value(body.get("review").cloned().unwrap_or(Value::Null)) {
                 Ok(review) => from_result(crate::matrix::matrix_object_room_create(st.app.clone(), s("guildId"), o, review).await),
@@ -1162,13 +1132,9 @@ async fn board_invoke(
             ),
             _ => err_json("player + action required".into()),
         },
-        // The Terminal (board.html?view=terminal) over the web. Layouts and
-        // workspaces are the operator's own state, so the token (= operator)
-        // may read AND write them; the store is the same terminal.json the
-        // native windows use, so a layout arranged in a browser is the one the
-        // host's window shows next. Leaving these out served the page with a
-        // default layout and "unknown command" on every card that reads
-        // through Rust — which looked like the cards were broken, not absent.
+        // Decks over the web. Layouts are the operator's own state, so the
+        // token (= operator) may read AND write them; the store is the same
+        // terminal.json the native Console uses.
         // Charts: the catalogue, many series on one grid, and the saved charts.
         "terminal_chart_catalog" => ok_json(crate::mcp::charts::terminal_chart_catalog()),
         "terminal_chart_series" => match serde_json::from_value::<Vec<crate::mcp::charts::SeriesReq>>(body.get("series").cloned().unwrap_or(Value::Null)) {
@@ -1216,17 +1182,6 @@ async fn board_invoke(
             (Some(f), Some(t)) => from_result(crate::mcp::terminal::terminal_workspace_rename(st.app.clone(), f, t)),
             _ => err_json("from and to required".into()),
         },
-        "terminal_windows" => ok_json(crate::mcp::terminal::terminal_windows(st.app.clone())),
-        "terminal_workspace_windows_close" => match s("name") {
-            Some(n) => from_result(crate::mcp::terminal::terminal_workspace_windows_close(st.app.clone(), n)),
-            None => err_json("name required".into()),
-        },
-        "open_terminal_window" | "open_terminal_workspace" | "open_terminal_card" => err_json(
-            "Terminal windows are native — they open on the machine running Structs. \
-             In this browser, open a workspace or card at \
-             /board/board.html?view=terminal&ws=<name>&card=<id> instead."
-                .into(),
-        ),
         "terminal_market" => from_result(crate::mcp::terminal::terminal_market().await),
         // The Replication card: a read, and the press (the bearer token is
         // the operator authority here, as it is for mcp_config_set).
@@ -1687,6 +1642,8 @@ async fn board_invoke(
             _ => err_json("row and dest required".into()),
         },
         "check_for_update" => from_result(crate::updater::check_for_update().await),
+        // Whether the HOST can install an update in place; installing is refused here.
+        "updater_supported" => ok_json(crate::updater::updater_supported()),
         // Cluster: reads, the work switch (its body past the gate is
         // `crew_work::set`) and the grants, which sign as the web window.
         "crew_list" => from_result(crate::mcp::crew::crew_list()),
@@ -1801,12 +1758,9 @@ async fn board_invoke(
         "viz_timeline" => from_result(crate::mcp::viz::viz_timeline(s("window"), s("scope"), s("planet")).await),
         "viz_record" => from_result(crate::mcp::viz::viz_record(s("window"), s("scope")).await),
         "viz_health" => from_result(crate::mcp::viz::viz_health(s("window"), s("scope")).await),
-        // Every Command page calls these at load. A browser has no Tauri
-        // window to register listeners for, and no host windows to turn into
-        // deck windows: answer each with its command's own no-op shape, so a
-        // page load is not an error. Never moves a window on the host.
+        // A browser has no Tauri window to register listeners for: answered
+        // with the command's own no-op shape.
         "events_listening" => ok_json(Value::Null),
-        "terminal_deck_migrate" => ok_json(deck_migrate_web()),
         // r24 1B: who signs (signer_for), the guilds your identities own,
         // and Show accounts.
         "mcp_signer_for" => match (s("verb"), s("object")) {
@@ -1951,7 +1905,7 @@ mod route_tests {
     //! What the web board answers, by command name. `board_invoke` needs a
     //! live AppHandle, so these read the dispatcher's own arms from this
     //! file's source, the registered commands from `main.rs`, and the names
-    //! the pages call from the scripts `board.html` and `command.html` load.
+    //! the Console calls from the scripts `console/index.html` loads.
     use super::*;
     use std::collections::BTreeSet;
 
@@ -1976,7 +1930,7 @@ mod route_tests {
         "mcp_replicate_status",
         "mcp_deck_shares", "mcp_deck_import", "mcp_deck_share", "mcp_deck_revoke", "mcp_seat_status",
         "matrix_ping_rooms", "matrix_ping_post", "matrix_thread_ping_post", "matrix_ping_redact", "matrix_acting_as",
-        "mcp_notify_routes", "check_for_update", "events_listening", "terminal_deck_migrate",
+        "mcp_notify_routes", "check_for_update", "updater_supported", "events_listening",
         "crew_links", "crew_ledger", "crew_work_config", "crew_work_set",
         "crew_submit_config", "crew_submit_set", "crew_work_preview",
         "matrix_sim_thread", "matrix_sim_reply", "matrix_thread_reply", "matrix_work_status", "matrix_work_accept",
@@ -1984,7 +1938,7 @@ mod route_tests {
         "mcp_board_prices_set", "mcp_notify_route_edit", "mcp_notify_route_set", "mcp_seat_hold",
         "crew_grant", "crew_revoke", "crew_open_guild", "crew_close_guild",
         "crew_help_guild", "crew_help_player",
-        "mcp_status",
+        "mcp_status", "mcp_tray_catalogue",
         "mcp_signer_for", "mcp_held_guilds", "mcp_ui_prefs", "mcp_ui_prefs_set",
         "viz_day", "viz_flow", "viz_pulse", "viz_wall", "viz_timeline", "viz_record", "viz_health",
         "mcp_protect", "mcp_protect_set",
@@ -2001,21 +1955,10 @@ mod route_tests {
         "mcp_replicant_work", "mcp_replicant_work_open", "mcp_replicant_work_close",
     ];
 
-    /// Called by a board page, registered, and still unrouted. These predate
-    /// the Command layer; none is called by a Command panel. A name leaves
-    /// this list when it is routed or refused. Browser spectator subscriptions
+    /// Called by the Console, registered, and still unrouted over the web.
+    /// A name leaves this list when it is routed or refused. Browser spectator subscriptions
     /// now use renewable leases rather than native window ownership.
-    const LEGACY_UNROUTED: &[&str] = &[
-        "companion_toggle", "crew_pay_anyone", "crew_save",
-        "crew_threshold_set", "log_ui_events", "matrix_agreement_open",
-        "matrix_open_transfer", "matrix_share",
-        "matrix_work_offer", "matrix_work_params", "mcp_action", "mcp_players",
-        "mirror_card_query", "open_stream_window",
-        "terminal_build_slots",
-        "terminal_card_get", "terminal_card_install", "terminal_card_list", "terminal_card_remove",
-        "terminal_deploy_slots",
-        "terminal_struct_types",
-    ];
+    const LEGACY_UNROUTED: &[&str] = &[];
 
     /// Every command name with an arm in `board_invoke`'s match (top-level
     /// arms only: eight spaces in, a string literal, `=>` or `|`).
@@ -2053,12 +1996,12 @@ mod route_tests {
             .collect()
     }
 
-    /// Every quoted lowercase identifier in the scripts board.html and
-    /// command.html load (and in the two pages themselves).
+    /// Every quoted lowercase identifier in the scripts the Console loads
+    /// (and in the page itself).
     fn page_strings() -> BTreeSet<String> {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../frontend");
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../frontend/console");
         let mut texts = Vec::new();
-        for page in ["board.html", "command.html"] {
+        for page in ["index.html"] {
             let html = std::fs::read_to_string(dir.join(page)).unwrap_or_else(|e| panic!("{page}: {e}"));
             let mut rest = html.as_str();
             while let Some(i) = rest.find("<script") {
@@ -2119,49 +2062,44 @@ mod route_tests {
             assert!(!arms.contains(*c), "{c}: refused before the match, so an arm for it is dead");
             assert!(reg.contains(*c), "{c}: not registered in main.rs");
         }
-        assert!(web_refusal("mcp_board_html").is_none());
+        assert!(web_refusal("mcp_roster").is_none());
         assert!(web_refusal("no_such_command").is_none());
     }
 
-    /// The token swap scrubs the token and nothing else: the live walk lost
-    /// `command_layer=1` on the way to `/board/`.
+    /// `/board/` is the Console. The token swap scrubs the token (and the
+    /// older `console=1` switch) and nothing else.
     #[test]
-    fn the_token_swap_keeps_every_other_parameter() {
-        assert_eq!(board_location("token=abc&command_layer=1"), "/board/?command_layer=1");
-        assert_eq!(board_location("command_layer=1&token=abc&view=fleet"), "/board/?command_layer=1&view=fleet");
-        assert_eq!(board_location("token=abc"), "/board/");
+    fn the_web_board_is_the_console_and_the_token_swap_keeps_every_other_parameter() {
+        assert_eq!(WEB_PAGE, "/board/console/index.html");
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../frontend");
+        assert!(dir.join("console/index.html").exists(), "the page the web board serves");
+        assert!(std::fs::read_to_string(dir.join("console/index.html")).unwrap().contains("../board-shim.js"), "it loads the browser transport");
+        assert_eq!(board_location(""), "/board/console/index.html");
+        assert_eq!(board_location("token=abc"), "/board/console/index.html");
         assert_eq!(board_location("token=abc&console=1"), "/board/console/index.html");
         assert_eq!(board_location("console=1&token=abc&view=fleet"), "/board/console/index.html?view=fleet");
-        assert_eq!(board_location("console=0&token=abc"), "/board/?console=0");
-        assert_eq!(board_location(""), "/board/");
-        assert_eq!(board_location("tokens=x&token=abc"), "/board/?tokens=x");
+        assert_eq!(board_location("token=abc&workspace=energy"), "/board/console/index.html?workspace=energy");
+        assert_eq!(board_location("tokens=x&token=abc"), "/board/console/index.html?tokens=x");
     }
 
-    /// Both page-load calls answer 200 with their command's no-op shape; the
-    /// deck migration's matches `terminal_deck_migrate` with nothing moved.
     #[test]
-    fn page_load_calls_answer_benignly() {
+    fn the_page_load_call_answers_benignly() {
         assert!(web_refusal("events_listening").is_none());
-        assert!(web_refusal("terminal_deck_migrate").is_none());
-        let v = deck_migrate_web();
-        assert_eq!(v["titled"], json!([]));
-        assert_eq!(v["windows"], json!([]));
-        let arms = arms();
-        assert!(arms.contains("events_listening") && arms.contains("terminal_deck_migrate"));
+        assert!(arms().contains("events_listening"));
     }
 
     #[test]
     fn the_parsers_see_what_they_should() {
         let arms = arms();
         // A plain arm, an alternation arm, and an existing refusal arm.
-        for c in ["mcp_board_html", "open_terminal_workspace", "mcp_raid_view_open", "mcp_orders_redo"] {
+        for c in ["mcp_roster", "mcp_raid_view_watch", "mcp_raid_view_open", "mcp_orders_redo"] {
             assert!(arms.contains(c), "{c} missing from parsed arms");
         }
         assert!(!arms.contains("grid"), "board_proof's store arms are not commands");
         assert!(registered().len() > 200, "generate_handler! parsed too few names");
         let pages = page_strings();
         for c in ["mcp_roster", "mcp_ticket_sign", "mcp_orders_status"] {
-            assert!(pages.contains(c), "{c} not found in the board/command scripts");
+            assert!(pages.contains(c), "{c} not found in the Console's scripts");
         }
     }
 

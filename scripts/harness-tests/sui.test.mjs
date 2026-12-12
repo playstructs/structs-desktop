@@ -39,29 +39,17 @@ const BUDGET = {
   'simcode.js': [0, 0],
   'simulator.html': [0, 0],
   'simulator.js': [0, 0],
-  // Raised 2026-10-06 with the setup → deploy → battle → debrief rebuild:
-  // the file roughly tripled, and what is left is 2px borders, the board's
-  // column widths and breakpoints — none has a token. Hex went DOWN 4 → 1.
-  // Lowered 2026-10-08 (51 → 34) when the window took the game's own scaler:
-  // laid out at 1x, its board geometry and card widths halved.
-  // +5 2026-10-08 SUI review: field values and the thread clock in SUI's content
-  // face (DirectiveZero 8/12, the .sui-text-tiny metrics) where the parts default
-  // to the chrome face, and the debrief Challenge panel's fixed basis.
-  // Lowered 2026-10-09 Command Deck (35 → 11): components moved to simdeck.css;
-  // what is left is the page's hairlines, its focus ring and its breakpoints.
-  // +2 2026-10-09 fit pass: container-query thresholds take no tokens — a
-  // narrow page (575), a short board (335) and a narrow side panel (175);
-  // the board's own size is computed from tokens, not queried.
+  // Rebuilt 2026-12-11 on the desktop kit (console/kit.js): one window, the
+  // real map between two SUI panels. The page's own CSS is arrangement only:
+  // the 22 px pop-out key (width, height), the cards' 260 px cap over the map,
+  // the dialog's 320 px and its 180 px room list, the 24 px charge field, a
+  // 1 px hairline, a 2 px name/battery gap, the narrow-panel container
+  // threshold (263), and the four breakpoints of the game's own scaler.
+  // Thirteen, as the file it replaces had. No colour of its own.
   'simulator.css': [0, 13],
-  // Raised 2026-10-08 with challenges (+9): the thread rail's 340px, the
-  // Post-to list's 320px cap and 600px card, and 2px focus/edge lines.
   'simulator-social.js': [0, 0],
   'simulator-rtc.js': [0, 0],
   'simulator-live.js': [0, 0],
-  // 2026-10-09 Command Deck kit: hairlines, cell/pip/chevron geometry and type
-  // line-heights; sizes are tokens or calc of tokens. The builders are DOM only.
-  'simdeck.js': [0, 0],
-  'simdeck.css': [0, 35],
   // Comms: the challenge card (simcard.*) and its timeline wiring. The
   // miniature board's px are the simulator's band geometry at chat scale.
   'simcard.js': [0, 0],
@@ -70,7 +58,6 @@ const BUDGET = {
   // P6-C: the Ping Ticket / landed card / ACTING AS, and Comms' ⌘K: DOM and
   // tokens only (the Ticket draws in the kit's shadow root, like ⌘K's).
   'chat-ping.js': [0, 0],
-  'decks.js': [0, 0],   // P6-D
   'chat-palette.js': [0, 0],
   // file:            colour, px
   //
@@ -117,14 +104,10 @@ const BUDGET = {
   // the stylesheet's pixels are the same kind playercard.css and
   // structs-cards.css already carry — the emblem frame, the 6px tier pip and
   // the 96px tile track, all sized to pixel art rather than to a type scale.
-  'structs-achievements.js':  [0, 0],
-  'structs-achievements.css': [0, 25],
   // The sound system (⌘K SOUNDS card, the designer). Budgeted at what it shipped
   // with; it may fall, never rise.
   'sound.js':                 [0, 0],
   'sound-catalogue.js':       [0, 0],
-  'board-terminal-sound.js':  [0, 0],
-  'sound-designer.css':       [0, 7],
   'chat-work.js':       [0, 0],
   'chat-channels.js':   [0, 0],
   'chat-search.js':     [0, 0],
@@ -199,45 +182,35 @@ const BUDGET = {
   // strip — the one Comms signal that reaches you with no Comms card open.
   // board.html −1 (2026-09-09): the id chip's hairline moved to chat-rows.css
   // with the chip itself — one implementation for every window.
-  'board.html':         [2, 124],
-  'board.js':           [0, 0],
   // The shared SUI builders (Team Ops' H.* aliases, the Battle Simulator):
   // SUI markup and tokens only.
-  'sui-parts.js':       [0, 0],
-  'sui-parts.css':      [0, 0],
-  'board-pages.js':     [3, 11],
   // The 1px is `minmax(420px, 1fr)` — a column BREAKPOINT, which is not
   // spacing and has no token.
-  'board-gamestats.js': [0, 1],
-  'board-terminal.js':  [0, 0],
   // Comms: the model is pure data and the cards build with tokens only.
-  'board-terminal-chart.js': [0, 0],
-  'board-terminal-ops.js': [0, 0],
   // Installed (third-party) cards: the manager rows are SUI; the card itself
   // runs sandboxed in its own frame and is not ours to audit.
-  'board-terminal-external.js': [0, 0],
   // The Onboarding card: hairlines, the HUD's display-face metrics (the
   // Sounds card's) and the one-wide container breakpoint; columns are in ch,
   // bars and swatches on the spacing scale.
-  'board-terminal-onboarding.js': [0, 0],
   // 2026-11-20 redesign: +8 — hairlines for the new rows (aside, picked,
   // issue, scope rule), the KPI stage tag's 8px display type, and the tile
   // container breakpoint (180px) at which a figure drops to the 16px body size.
   // +5 (2026-11-20, the pirate funnel): its dashed hairline, stage tag and
   // figure in the display face, the split columns' body-size figure, and its
   // narrow breakpoint.
-  'onboarding.css': [0, 28],
   // The Sector Blitz cards (2026-11-17): DOM builders only; the stylesheet's
   // px are 1px hairlines and the flex bases at which the race legend and the
   // territory panel stop sitting beside their chart (breakpoints, no token).
-  'board-terminal-contest.js': [0, 0],
-  'contest.css': [0, 7],
   'board-shim.js':      [0, 0],
   // The debug-tab patch INJECTED INTO THE GAME'S OWN WINDOW, so it renders
   // inches from the real UI — and it was the least audited file in the repo.
   // These numbers are where it stood when it was first measured, not an
   // endorsement of them.
-  'structs-config.js':  [10, 34],
+  // 2026-12-11: the DEBUG panel became the SYSTEM tab and the fixed HUD chips
+  // became the player's strip and its glances, both DOM builders on tokens
+  // and SUI classes (10 → 4 colour, 34 → 16 px). What is left is the π door's 15px
+  // glyph and the older agent-UI and update panels further down the file.
+  'structs-config.js':  [4, 16],
   'chatrow.js':         [0, 0],
   'pfp.js':             [0, 0],
   'units.js':           [0, 0],
@@ -275,70 +248,37 @@ const BUDGET = {
   // +6 (r24 Phase 3, K3/K6): the keycap's V1 geometry (min-width 20, a 3 px
   // raised edge, its 3 px inline gap, the 1 px baseline nudge) and .v-offrule's
   // 20 px row pad and 12 px strip, copied from V1's marked style block.
-  'command-kit.css':    [86, 586],
-  'command.html':       [0, 0],
-  'command.js':         [0, 0],
   'sref.js':            [0, 0],
   'verbs.js':           [0, 0],
-  'dossier.js':         [0, 0],
-  'feedline.js':        [0, 0],
-  'sitrep.js':          [0, 0],
   'ticket.js':          [0, 0],
-  'armada.js':          [0, 0],   // P3-A
-  'orders.js':          [0, 0],   // P3-O
-  'send.js':            [0, 0],   // P4-G
-  'cluster.js':         [0, 0],   // P4-G
-  'appliance.js':       [0, 0],   // P4-P
-  'power.js':           [0, 0],   // P4-P
-  'replicate.js':       [0, 0],   // P4-P
-  'guild.js':           [0, 0],   // P4-G
   'simraid.js':         [0, 0],   // P5-S
   'war.js':             [0, 0],   // P5-W
-  'system.js':          [0, 0],   // P6-S
   'simulator-raid.js':  [0, 0],   // P5-W
   // r24 Phase 3 · the kit (V1, boards/V1Viz.dc.html). The JS draws rects in chart
   // px and names fill classes only: no colour, no px of its own.
-  'pixelkit.js':        [0, 0],
-  'scope.js':           [0, 0],   // r24 S2
-  'room-industry.js':   [0, 0],   // r24 5I
-  'room-military.js':   [0, 0],   // r24 5M
-  'room-guilds.js':     [0, 0],   // r24 5G
   'payoff.js':          [0, 0],   // r24 6A
-  'history.js':         [0, 0],   // r24 6A
-  'glyphs.js':          [0, 0],
   'gifonce.js':         [0, 0],
   // V1's parts' geometry, as the board drew them: the 10 px corner brackets, the
   // 16 px label line, the 16/24 px swatches and 10 px glyph marks, the readout row's
   // 56 px two-line floor and 2 px border, the substation row's 60 px floor, the
   // sprite crops (128/64/32 px files shown at 64/32), the 72/36 px portraits and
   // 2 px side rings, the 48 × 24 shields and 6 × 16 carets. Every colour is a token.
-  'pixelkit.css':       [0, 66],
   // r24 5N · the Now room: the Day card's JS draws with the kit (no px, no colour);
   // its CSS holds N1's 24 px marker target (width, height) and its 2 px focus ring.
-  'room-now.js':        [0, 0],
   // +18 2026-12-06 r25 A (canvas N2, Alerts at the edge): the 380 px alert column and
   // its 1100 px stacking breakpoint, 2 px tile and alert borders, the 8 px state dot,
   // the 16 px sentence face; every gap and pad is on the 4/8/12/16/24 scale.
-  'room-now.css':       [0, 21],
   // r24 6B · Diplomacy (D1): the JS draws with the kit (no px, no colour); its CSS
   // holds D1's geometry (the 72 px portrait on its 76 px banner, the 44 px mark-row
   // label, the 24/34 px row floors) and the cards' gaps. Every colour is a token.
-  'diplomacy.js':       [0, 0],
-  'diplomacy.css':      [0, 39],
   // r24 6C · the hangar and the raid room's crowd: sizes off the SUI scale,
   // colours from the Command kit's tokens.
-  'hangar.js':          [0, 0],
-  'hangar.css':         [0, 0],
   // r24 6D · Doctrine (T1): kit classes and tokens; the px are T1's geometry
   // (the 300 px aside, 48 px count bars, the kit's 4/8/12 gaps).
-  'doctrine.js':        [0, 0],
-  'doctrine.css':       [0, 37],
   'raidview-crowd.js':  [0, 0],
   // r24 6E · Guild command (C1): the JS draws with the kit (no px, no colour); its
   // CSS holds C1's geometry (the 360 px pane, the fixed table columns, the 3 px
   // waiting edge, the 24 px rows, the log's scroll height) and its gaps.
-  'guild-command.js':   [0, 0],
-  'guild-command.css':  [0, 25],
 };
 
 /* Every window file, not a hand-kept list.
@@ -656,12 +596,8 @@ console.log('\n— type sizes are SUI roles');
 // 32px is the Game Stats hero figure and only that: the one number the page
 // leads with, in a window that renders 1:1 with no 2× transform, at exactly
 // twice the DirectiveZero face so the pixels stay whole (.gs-hero-v).
-// 32px is also the Battle Simulator's VICTORY/DEFEAT verdict and its deploy
-// countdown: the simulator is laid out at the game's 1x under the game's own
-// scaler (#menu-page-layout), so the verdict is exactly 4x ExtremeHazard's 8px
-// design size. Since 2026-10-09 (Command Deck) that 32 lives in simdeck.css —
-// the deck's d96 verdict/countdown and d64 numbers — and simulator.css has
-// none, so its own entry is struck.
+// The Battle Simulator's verdict and countdown are SUI's display face since the
+// 2026-12-11 rebuild (console/kit.js `D`), so its 32px entry is struck.
 // onboarding.css: the Telemetry card's headline figures, the 2026-11-05 redesign.
 // command-kit.css: Command's type floor is the owner's (DESIGN §2b "Type floor":
 // reading text >= 13 px, ExtremeHazard caps labels >= 12 px, for a projector at
@@ -669,7 +605,7 @@ console.log('\n— type sizes are SUI roles');
 // the ▲ glyph before a rose act, sized to its label.
 // pixelkit.css: the same floor in the chart kit (V1): legend rows and the flow's
 // verb spine read at 13 px.
-const TYPE_DEBT = { 'structs-config.js': ['15'], 'board.html': ['32'], 'simdeck.css': ['32'], 'onboarding.css': ['32'], 'command-kit.css': ['9', '10', '11', '13', '14'], 'pixelkit.css': ['13'] };
+const TYPE_DEBT = { 'structs-config.js': ['15'], 'board.html': ['32'], 'onboarding.css': ['32'], 'command-kit.css': ['9', '10', '11', '13', '14'], 'pixelkit.css': ['13'] };
 for (const file of windowFiles) {
   const src = readFileSync(root + '/frontend/' + file, 'utf8');
   const sizes = [

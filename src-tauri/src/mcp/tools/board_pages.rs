@@ -75,10 +75,8 @@ mod lookup_record_tests {
 /// content written by OTHER players. Those are refused; every other window the
 /// app builds is trusted. See `is_untrusted_label` for the list.
 ///
-/// Pages embedded in an iframe share their HOST window's label, so the two
-/// frame bridges carry their own measured allowlists: `Terminal.frameMayInvoke`
-/// (board-terminal.js) and `FRAME_CMDS` (structs-config.js, ⌘K over the game).
-/// `terminal.test.mjs` / `palette.test.mjs` keep them in step with the pages.
+/// A page embedded in an iframe shares its HOST window's label: the Map room
+/// frames the Map Viewer and forwards only what room-map.js names.
 pub(crate) fn require_trusted(window: &tauri::WebviewWindow) -> Result<(), String> {
     let label = window.label();
     if is_untrusted_label(label) {
@@ -94,13 +92,15 @@ pub(crate) fn require_trusted(window: &tauri::WebviewWindow) -> Result<(), Strin
 ///   * `chat` / `chat-<player>` — Comms: text from federated strangers
 ///   * `raid-<location>` — the raid viewer: the enemy commander's own attrs
 ///   * `simulator` — the Battle Simulator: layout codes other people paste
+///   * `palette` — the menu over the game: names other players chose, and
+///     nothing it does needs more than opening a Console screen
 pub(crate) fn is_untrusted_label(label: &str) -> bool {
     label == "main"
+        || label == crate::mcp::command_windows::PALETTE_LABEL
         || label == "chat"
         || label.starts_with("chat-")
         || label.starts_with(crate::mcp::raid_view::LABEL_PREFIX)
         || label == crate::simulator::LABEL
-        || label == crate::simulator::CONSOLE_LABEL
 }
 
 #[cfg(test)]
@@ -109,36 +109,28 @@ mod gate_tests {
 
     #[test]
     fn player_windows_are_trusted() {
-        for l in [
-            "board", "terminal", "terminal-ops-fuel-1", "terminal-card-JPEG-fuel-1",
-            "transfer", "stream", "gamestats", "pet",
-        ] {
+        for l in ["console", "console-armada", "console-energy", "console-lab", "console-settings", "pet"] {
             assert!(!is_untrusted_label(l), "{l} should be allowed to act");
         }
     }
 
-    /// Command's own windows sign: ⌘K over the game (R1) and a Dossier
-    /// popped from anywhere, Comms included (R2). Both escape player text.
+    /// The menu over the game reads and opens Console screens; it never signs
+    /// and hears none of the board family's events.
     #[test]
-    fn command_overlay_and_dossier_windows_are_trusted() {
-        let mut labels = vec![crate::mcp::command_windows::PALETTE_LABEL.to_string()];
-        for k in crate::mcp::command_windows::KINDS {
-            labels.push(crate::mcp::command_windows::dossier_label(k, "2-4410").unwrap());
-        }
-        for l in &labels {
-            assert!(!is_untrusted_label(l), "{l} should be allowed to act");
-            // And they are board-family windows: struct acts and board events.
-            assert!(crate::mcp::web_board::is_board_window(l), "{l} hears the board events");
-        }
-        // The overlay is NOT the game window it floats over.
+    fn the_menu_over_the_game_cannot_sign() {
+        let menu = crate::mcp::command_windows::PALETTE_LABEL;
+        assert!(is_untrusted_label(menu));
+        assert!(!crate::mcp::web_board::is_board_window(menu));
         assert!(is_untrusted_label("main"));
         assert!(!crate::mcp::web_board::is_board_window("main"));
-        assert!(!crate::mcp::web_board::is_board_window("dossierx"));
+        // The Console it opens is the window that signs.
+        assert!(!is_untrusted_label(crate::mcp::command_windows::CONSOLE_LABEL));
+        assert!(crate::mcp::web_board::is_board_window(crate::mcp::command_windows::CONSOLE_LABEL));
     }
 
     #[test]
     fn windows_showing_other_players_are_not() {
-        for l in ["main", "chat", "chat-1-248", "raid-2-15361", "simulator", "simulator-console"] {
+        for l in ["main", "chat", "chat-1-248", "raid-2-15361", "simulator"] {
             assert!(is_untrusted_label(l), "{l} must be refused");
         }
     }
@@ -1967,6 +1959,9 @@ pub async fn mcp_config_bundle() -> Result<Value, String> {
         // whether the OS ever granted us permission to raise one at all.
         "notifications": crate::notifications::config_json(),
         "presets": crate::mcp::tools::doctrine::PRESETS,
+        // The menu-bar menu as the player set it (the catalogue it is
+        // chosen from is `mcp_tray_catalogue`).
+        "tray": crate::mcp::tray::get(),
         // `bind` and `port` are readings the Access card shows as tiles — the
         // console used to explain the loopback binding in a sentence instead of
         // simply displaying the address it is bound to.
@@ -2000,7 +1995,7 @@ fn limit_value(value: Option<&Value>) -> Result<Option<u32>, String> {
 }
 
 /// One multiplexed, board-guarded write path for every dashboard config
-/// mutation. Domains: "policy" | "loop" | "hash" | "doctrine" | "notify". Each write is
+/// mutation. Domains: "policy" | "loop" | "hash" | "doctrine" | "notify" | "tray" … Each write is
 /// audited to the event feed so human changes appear in the same stream the
 /// agent's do.
 #[tauri::command]
@@ -2553,6 +2548,14 @@ async fn config_set_domain(
             crate::mcp::companion::set_enabled(&app, enabled);
             feed::report(config_line(format!("turned the companion {}", if enabled { "on" } else { "off" }), "access"));
             Ok(json!({ "ok": true, "companion": { "enabled": enabled } }))
+        }
+        // The menu-bar menu (mcp::tray): the title reading, the readings in
+        // the menu, the rooms submenu, the maps. A display choice, so it
+        // writes no feed line; the menu bar is redrawn before the answer.
+        "tray" => {
+            let saved = crate::mcp::tray::set(&payload)?;
+            crate::mcp::companion::refresh_tray(&app);
+            Ok(json!({ "ok": true, "tray": saved }))
         }
         other => Err(format!("unknown config domain '{other}'")),
     }

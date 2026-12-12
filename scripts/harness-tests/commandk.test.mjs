@@ -1,381 +1,148 @@
-// ⌘K as the Command palette (DESIGN §4, CODEMAP §1.2): subject rows, the verb
-// table they share with the Dossier bar, ordinal and id subjects, retired
-// words, the empty state, and where Enter goes — the Dossier in Command, the
-// card it always opened everywhere else.
+// ⌘K, what the menu holds: the rows for what is typed, the verbs of each object
+// kind, people, and where every row leads. The list is one (console/menu.js),
+// so it is checked here once, as the window over the game draws it; how each
+// host carries a pick is in palette.test.mjs (over the game) and
+// sx-menu.test.mjs (in the Console).
 //
-//   bash scripts/make_harness.sh && node scripts/harness-tests/commandk.test.mjs
-//
-// Two hosts, because the same palette page runs under both:
-//   the palette FRAME alone (board.html?view=palette, as over the game)
-//   the palette framed by COMMAND (command.html), where a subject is a Dossier
-import { JSDOM } from 'jsdom';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { dirname, resolve } from 'node:path';
-import { existsSync } from 'node:fs';
+//   node scripts/harness-tests/commandk.test.mjs
+import { overlay, read, settle, check, done } from './_menu.mjs';
 
-const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const harness = resolve(repo, 'frontend', '_harness.html');
-const harnessCmd = resolve(repo, 'frontend', '_harness_command.html');
-if (!existsSync(harness) || !existsSync(harnessCmd)) { console.error('missing frontend/_harness*.html — run: bash scripts/make_harness.sh'); process.exit(2); }
+const m = await overlay();
+const { w, d } = m;
+const M = w.ConsoleMenu;
+const routes = () => m.rows().map(r => r.dataset.route || '');
+const row = name => m.rows().find(r => r.querySelector('.sx-name').textContent === name);
+const desc = name => { const r = row(name); return r ? r.children[2].textContent : null; };
+const all = new Set();
+const note = () => routes().filter(Boolean).forEach(r => all.add(r));
 
-let failures = 0;
-function check(name, ok, detail) {
-  console.log((ok ? '  ok ' : 'FAIL ') + name + (ok || detail == null ? '' : ' — ' + detail));
-  if (!ok) failures++;
+// ── Just opened ──────────────────────────────────────────────────────────────
+check('NEXT: what needs you, each with its reason', desc('Raid on 2-223') === 'Kestrel · shield 62%' && desc('North Ring is dark') === '3 members offline');
+check('…leading where it is fixed: the map for a raid, the station for a dark one', row('Raid on 2-223').dataset.route === 'map/2-223' && row('North Ring is dark').dataset.route === 'energy/grid/4-17');
+check('ROOMS: the eight rooms in rail order, each with what is in it', m.names().filter(n => /^Open (Armada|Energy|Guild|Work|Intel|Decks|Sim|System)$/.test(n)).join(' ') === 'Open Armada Open Energy Open Guild Open Work Open Intel Open Decks Open Sim Open System'
+  && desc('Open Energy') === 'Power, grid, market, offers, vault');
+check('…by the route roots the app opens', ['armada', 'energy', 'guild', 'cluster', 'lab', 'decks', 'sim', 'settings'].every(r => routes().includes(r)));
+check('MESSAGES: the room with its unread count, and a new message', desc('Open Messages') === '3 unread' && row('Message a player').dataset.route === 'comms/inbox/new');
+check('MAPS: your planet, the raid on you, the Simulator', row('Open 2-223').dataset.route === 'map/2-223' && desc('Open 2-223') === 'Your planet' && desc('Watch 2-223') === 'Raided · Kestrel' && row('Open the Simulator').dataset.route === 'sim');
+check('…only live raids on you: not yours on others, not finished ones', !row('Watch 2-4410') && !row('Watch 2-500'));
+check('the first row is selected', m.rows()[0].classList.contains('sx-on') && m.rows()[0].getAttribute('aria-selected') === 'true' && m.rows().filter(r => r.classList.contains('sx-on')).length === 1);
+note();
+
+// ── Nothing needs you ────────────────────────────────────────────────────────
+{
+  const calm = await overlay({ fix: { mcp_needs_you: { count: 0, rows: [], status: [] }, mcp_raids: { raids: [] }, mcp_roster: { rows: [] }, matrix_unread: { count: 0 } } });
+  check('with nothing waiting NEXT says so, and the parts that are absent are left out', calm.names()[0] === 'Now' && calm.rows()[0].children[2].textContent === 'Nothing needs you'
+    && !calm.names().some(n => /^(Watch|Open 2-)/.test(n)) && calm.rows().find(r => r.textContent.startsWith('Open Messages')).children[2].textContent === '');
+  const dead = await overlay({ fix: { mcp_needs_you: () => { throw new Error('x'); }, mcp_raids: () => { throw new Error('x'); }, mcp_roster: () => { throw new Error('x'); }, matrix_unread: () => { throw new Error('x'); } } });
+  check('a read that fails leaves its rows out; the rooms are still there', dead.names().includes('Open Armada') && dead.names().includes('Open the Simulator') && !/x/.test(dead.rows()[0].children[2].textContent));
 }
-async function until(fn, ms = 6000) {
-  const t0 = Date.now();
-  for (;;) { let v = null; try { v = fn(); } catch (e) { v = null; } if (v) return v; if (Date.now() - t0 > ms) return null; await new Promise((r) => setTimeout(r, 50)); }
-}
-const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/* Two Starfighters of one owner in one place, at slots 0 and 2: the ordinal is
- * the chain's slot + 1, so they are Starfighter 1 and Starfighter 3, with a gap
- * where a dead one was (DESIGN §2e). The Command Ship is never numbered. */
-const PLACE = {
-  planet_id: '2-8812', owner: '1-2207', owner_name: 'Kestrin', raider_id: '1-194', raiding_fleet: '9-194',
-  structs: [
-    { id: '5-40211', type_name: 'Starfighter', category: 'fleet', ambit: 'space', slot: 0, online: true, side: 'defender' },
-    { id: '5-40213', type_name: 'Starfighter', category: 'fleet', ambit: 'space', slot: 2, online: true, side: 'defender' },
-    { id: '5-40200', type_name: 'Command Ship', category: 'fleet', ambit: 'space', slot: 0, online: true, is_command: true, side: 'defender' },
-    { id: '5-40300', type_name: 'Ore Extractor', category: 'planet', ambit: 'land', slot: 1, online: true, side: 'defender' },
-    // The raider's own Starfighter, at the same slot number: told apart by owner.
-    { id: '5-50001', type_name: 'Starfighter', category: 'fleet', ambit: 'space', slot: 2, online: true, side: 'attacker' },
-    { id: '5-50002', type_name: 'Starfighter', category: 'fleet', ambit: 'space', slot: 0, online: true, side: 'attacker' },
-  ],
+// ── Pinned ───────────────────────────────────────────────────────────────────
+check('PINNED always holds Stand down, first', m.groups().join(' ') === 'NEXT PINNED ROOMS MESSAGES MAPS' && row('Stand down').dataset.route === 'armada/orders/standdown' && row('Stand down').lastChild.textContent === '⌥1');
+M.pin('Hold Harvest', '150 replicants', '#armada/orders/harvest'); M.pin('Raid targets', '', 'armada/orders/targets');
+await m.type('');
+check('…then the rows the player kept, by ⌥ number', row('Hold Harvest').dataset.route === 'armada/orders/harvest' && row('Hold Harvest').lastChild.textContent === '⌥2' && row('Raid targets').lastChild.textContent === '⌥3');
+check('…kept where the Console and the game window both read them', JSON.parse(w.localStorage.getItem('structs.menu.pinned')).length === 2);
+m.reset(); await m.key({ key: '3', code: 'Digit3', altKey: true });
+check('⌥3 runs the third pin', m.calls('open_console_window')[0]?.args.route === 'armada/orders/targets');
+M.pin('Hold Harvest', 'again', 'armada/orders/harvest');
+check('pinning the same route twice keeps one', M.pins().filter(p => p.route === 'armada/orders/harvest').length === 1);
+M.unpin('armada/orders/harvest'); M.unpin('#armada/orders/targets');
+check('a pin can be dropped', M.pins().length === 0);
+w.localStorage.setItem('structs.menu.pinned', '{not json');
+check('a damaged pin list reads as none', M.pins().length === 0);
+note();
+
+// ── Typing a word: rooms and their tabs ──────────────────────────────────────
+await m.type('gri');
+check('typing a tab\'s name finds it inside its room', m.names().join(' | ') === 'Open Energy ▸ Grid' && routes()[0] === 'energy/grid', m.names().join(' | '));
+await m.type('record');
+check('…in any room', row('Open Intel ▸ Record')?.dataset.route === 'lab/record');
+await m.type('energy');
+check('typing a room\'s name gives the room, then its tabs', m.names().slice(0, 3).join(' | ') === 'Open Energy | Open Energy ▸ Power | Open Energy ▸ Grid', m.names().join(' | '));
+note();
+await m.type('people');
+check('Messages has tabs too', row('Open Messages ▸ People')?.dataset.route === 'comms/people');
+note();
+for (const room of M.ROOMS) for (const [sid] of room.subs) all.add(room.id + '/' + sid);
+for (const sid of ['inbox', 'people', 'search', 'identity']) all.add('comms/' + sid);
+all.add('comms');
+await m.type('qqqq zzz');
+check('nothing by that name says so', m.rows().length === 0 && /NOTHING BY THAT NAME/.test(d.querySelector('[role=listbox]').textContent));
+
+// ── Typing an id: the object first, with its verbs by kind ───────────────────
+const KINDS = {
+  '2-8812': ['Planet', ['Watch on the map|map/2-8812', 'Open its room|comms/object/2-8812', 'Raid history|lab/history/raid/2-8812']],
+  '1-3021': ['Player', ['Message|comms/dm/1-3021', 'Service record|lab/record/1-3021']],
+  '0-12': ['Guild', ['Members|guild/members/0-12', 'Diplomacy|guild/diplomacy/0-12']],
+  '4-17': ['Substation', ['Open on the grid|energy/grid/4-17']],
+  '5-812': ['Struct', []],
+  '9-88': ['Fleet', ['Watch on the map|map/9-88', 'Open its room|comms/object/9-88']],
+  '3-2': ['Reactor', []],
+  '10-3': ['Provider', ['Open the offer|energy/market/10-3']],
+  '11-9': ['Agreement', ['Open the agreement|energy/offers/11-9']],
 };
-function fixturesHook(w) {
-  let F = null;
-  Object.defineProperty(w, '__HARNESS_FIXTURES__', {
-    configurable: true, get: () => F,
-    set(v) {
-      F = v;
-      Object.defineProperty(F, 'mcp_raid_state', { configurable: true, writable: true,
-        value: (a) => (a && a.planetId === '2-8812' ? { snapshot: PLACE } : { snapshot: null, reason: 'nothing there' }) });
-    },
-  });
+for (const [id, [kind, verbs]] of Object.entries(KINDS)) {
+  await m.type(id);
+  const rows = m.rows().filter(r => r.previousElementSibling && true).slice(0, 1 + verbs.length);
+  const head = m.rows()[0];
+  const got = m.rows().slice(1, 1 + verbs.length).map(r => r.querySelector('.sx-name').textContent + '|' + r.dataset.route);
+  check(id + ': ' + kind + ' first, opening its dossier' + (verbs.length ? ', then ' + verbs.length + ' verb(s)' : ''), head.querySelector('.sx-name').textContent === id && head.children[2].textContent === kind
+    && head.dataset.route === 'lab/lookup/object/' + id && JSON.stringify(got) === JSON.stringify(verbs) && m.rows().slice(1, 1 + verbs.length).every(r => r.classList.contains('sx-in')), JSON.stringify(got));
+  note();
 }
-function memStorage(w) {
-  const mem = new Map();
-  Object.defineProperty(w, 'localStorage', { configurable: true, value: {
-    getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => { mem.set(k, String(v)); },
-    removeItem: (k) => { mem.delete(k); }, clear: () => mem.clear(),
-  } });
+await m.type('2-8812');
+m.reset(); await m.key({ key: '1', code: 'Digit1', altKey: true });
+check('⌥1 runs an object\'s first verb', m.calls('open_console_window')[0]?.args.route === 'map/2-8812');
+await m.type('2-8812'); m.reset();
+await m.key({ key: 'ArrowDown' }); await m.key({ key: 'ArrowDown' });
+check('the arrows move the selection', m.rows()[2].classList.contains('sx-on') && m.rows().filter(r => r.classList.contains('sx-on')).length === 1);
+await m.key({ key: 'Enter' });
+check('…and Enter runs the selected row', m.calls('open_console_window')[0]?.args.route === 'comms/object/2-8812');
+await m.type('2-8812'); m.reset(); m.rows()[1].click(); await settle(w);
+check('a click runs a row too', m.calls('open_console_window')[0]?.args.route === 'map/2-8812');
+for (const bad of ['7-1', '2-', '2-12345678901', '1-195x', 'x2-8812']) {
+  await m.type(bad);
+  check('`' + bad + '` is not an object', !routes().some(r => r.startsWith('lab/lookup/object/')));
 }
+await m.type('1-195');
+check('an id is matched whole: 1-195 never offers 1-1950', routes()[0] === 'lab/lookup/object/1-195' && !routes().some(r => r.includes('1-1950')) && m.calls('mcp_player_search').every(c => c.args.query !== '1-195'));
 
-// ══════════════════════════════════════════════════════════════════════════
-// The frame alone (⌘K over the game, the Terminal): subjects open CARDS
-// ══════════════════════════════════════════════════════════════════════════
+// ── Typing a name: people ────────────────────────────────────────────────────
+m.reset();
+await m.type('ash');
+check('a name is looked up once, after a pause', m.calls('mcp_player_search').length === 1 && m.calls('mcp_player_search')[0].args.query === 'ash');
+check('PEOPLE: name and id, guild at the right, opening the dossier', row('Asher 1-3021')?.dataset.route === 'lab/lookup/object/1-3021' && desc('Asher 1-3021') === 'Tidewright');
+const first = m.rows().findIndex(r => r.querySelector('.sx-name').textContent === 'Asher 1-3021');
+check('…the first person with what you can do: message, the planet on the map', m.rows()[first + 1].dataset.route === 'comms/dm/1-3021' && m.rows()[first + 2].dataset.route === 'map/2-8812' && m.rows()[first + 1].classList.contains('sx-in'));
+note();
+m.reset(); await m.type('a');
+check('one letter is not looked up', m.calls('mcp_player_search').length === 0);
+await m.type('zzz');
+check('no one by that name: no PEOPLE rows', !m.groups().includes('PEOPLE'));
 {
-  console.log('— the palette frame, no Command');
-  const dom = await JSDOM.fromFile(harness, {
-    url: pathToFileURL(harness).href + '?view=palette', runScripts: 'dangerously', resources: 'usable', pretendToBeVisual: true,
-    beforeParse(w) { memStorage(w); fixturesHook(w); w.focus = () => {}; },
-  });
-  const w = dom.window, d = w.document;
-  await until(() => d.getElementById('tm-palette') && w.Board && w.Board.Terminal);
-  await tick(600);
-  const T = w.Board.Terminal, V = w.StructsVerbs, R = w.StructsRef;
-  const calls = () => (w.__HARNESS_CALLS__ || []);
-  check('the frame loads the one verb table and the struct namer', !!V && typeof V.palette === 'function' && !!R && typeof R.ordinal === 'function');
-  check('…and still boots asking the app for nothing (the empty state reads no app)', calls().length === 0, calls().map((c) => c.cmd).join(','));
-  check('no Command here, so nothing is a Dossier', T.commandHost() === null);
-
-  // ── Verb-table parity: a subject row's keys ARE the Dossier bar ─────────
-  const SAMPLE = { player: '1-2207', replicant: '1-271', guild: '0-12', planet: '2-4410', fleet: '9-4219', struct: '5-9021',
-    substation: '4-7', reactor: '3-1', provider: '10-3', agreement: '11-4', raid: '2-4410', order: 'Patrol', behaviour: 'bh-1' };
-  const keys = (arr) => arr.map((v) => v.key).join(',');
-  const parity = V.KINDS.map((kind) => {
-    const subject = { kind, id: SAMPLE[kind] };
-    const ctx = T.verbCtx(subject);
-    const k = T.keysFor(subject);
-    const bar = V.bar(kind, ctx).slots.slice(0, 3);
-    return { kind, ok: keys(k.alt.map((a) => a.verb)) === keys(bar) && keys(k.all) === keys(V.forKind(kind, ctx)) && k.alt.length === Math.min(3, bar.length),
-      got: keys(k.alt.map((a) => a.verb)), want: keys(bar) };
-  });
-  check('for all 13 kinds, ⌥1–⌥3 are the Dossier bar\'s first three verbs and Tab is the kind\'s whole table',
-    parity.length === 13 && parity.every((p) => p.ok), JSON.stringify(parity.filter((p) => !p.ok)));
-  check('…labels too, word for word (Player · other: Raid · Standing · Send)',
-    T.keysFor({ kind: 'player', id: '1-2207' }).alt.map((a) => a.verb.label).join(' · ') === 'Raid · Standing · Send',
-    T.keysFor({ kind: 'player', id: '1-2207' }).alt.map((a) => a.verb.label).join(' · '));
-  check('…and ↵ is the Dossier: in Phase 1 no act is filled, because every act that writes is read-only',
-    V.KINDS.every((kind) => T.keysFor({ kind, id: SAMPLE[kind] }).enter === 'Dossier'));
-  check('Raid is live (its Ticket exists, P5-W); Map and Room are',
-    T.keysFor({ kind: 'planet', id: '2-4410' }).alt.map((a) => a.verb.key + ':' + a.live).join(',') === 'raid:true,map:true,room:true',
-    T.keysFor({ kind: 'planet', id: '2-4410' }).alt.map((a) => a.verb.key + ':' + a.live).join(','));
-
-  // ── Id subjects ──────────────────────────────────────────────────────────
-  const cmd = d.getElementById('tm-cmd');
-  const menu = d.querySelector('.tm-suggest');
-  const type = async (v) => { cmd.value = v; cmd.dispatchEvent(new w.Event('input', { bubbles: true })); await tick(30); };
-  const key = (init) => cmd.dispatchEvent(new w.KeyboardEvent('keydown', Object.assign({ bubbles: true, cancelable: true }, init)));
-
-  await type('2-4410');
-  const row = () => menu.querySelector('.tm-suggest-row.tm-subj');
-  check('an id is its subject row, first and active', !!row() && row().classList.contains('is-on') && menu.querySelector('.tm-suggest-group').textContent === 'Planets',
-    menu.textContent.slice(0, 120));
-  check('…the id search marks the matched id on the row', row().querySelector('mark.tm-match') && row().querySelector('mark.tm-match').textContent === '2-4410');
-  /* Asked once, on the first subject typed — never at boot. */
-  await until(() => calls().some((c) => c.cmd === 'mcp_roster'));
-  await tick(60);
-  const keyText = () => [...row().querySelectorAll('.tm-key')].map((k) => k.textContent).join(' ');
-  check('…its keys: ↵ Dossier, ⌥1–⌥3 the bar, Tab all verbs', keyText() === '↵Dossier ⌥1Raid ⌥2Map ⌥3Room Taball verbs', keyText());
-  check('…no key is dim (Raid\'s Ticket exists, P5-W), and no explainer', row().querySelectorAll('.tm-key.is-na').length === 0 && !/phase|later|soon|disabled/i.test(row().textContent));
-  check('…and the row says its keys (AX "Says")', /^Planet 2-4410\. Enter: Dossier\. Option 1 \(Alt 1\): Raid\. Option 2 \(Alt 2\): Map\. Option 3 \(Alt 3\): Room\. Tab: all verbs\.$/.test(row().getAttribute('aria-label')),
-    row().getAttribute('aria-label'));
-  check('…while the card words still follow, filed under Cards', [...menu.querySelectorAll('.tm-suggest-group')].map((g) => g.textContent).join(',') === 'Planets,Cards');
-
-  // Your own planet is Guard, not Raid (the roster names your planets).
-  await type('2-194');
-  check('your planet\'s row reads Guard (role from the roster, via StructsVerbs.roleOf)', /⌥1Guard/.test(keyText()), keyText());
-  await type('1-194');
-  check('…your own player id is Player · you: Rent · Infuse · Sell', /⌥1Rent ⌥2Infuse ⌥3Sell/.test(keyText()), keyText());
-  await type('1-271');
-  check('…and one of your replicants is a Replicant', menu.querySelector('.tm-suggest-group').textContent === 'Players' && T.subjectRows('1-271')[0].subject.kind === 'replicant' && /⌥1Set behaviour/.test(keyText()), keyText());
-
-  // ⌥2 Map runs (a look); ⌥1 Raid opens the Raid Ticket (P5-W, war.js), checked after.
-  await type('2-4410');
-  let before = calls().length;
-  key({ key: '™', code: 'Digit2', altKey: true });
-  await until(() => calls().some((c) => c.cmd === 'mcp_raid_view_open' && c.args.planetId === '2-4410'));
-  check('⌥2 Map opens the map at the subject', calls().some((c) => c.cmd === 'mcp_raid_view_open' && c.args.planetId === '2-4410'));
-  // P5-W: ⌥1 Raid opens the Raid Ticket (war.js's opener; the same Ticket as War and the Dossier).
-  w.Board.Terminal.openPalette();
-  await type('2-4410');
-  before = calls().length;
-  key({ key: '¡', code: 'Digit1', altKey: true });
-  await until(() => calls().slice(before).some((c) => c.cmd === 'mcp_ticket_preview' && c.args && c.args.act === 'raid'), 8000);
-  check('⌥1 Raid opens its Ticket (previews act raid for 2-4410)', calls().slice(before).some((c) => c.cmd === 'mcp_ticket_preview' && c.args.act === 'raid' && c.args.args.planet === '2-4410'),
-    JSON.stringify(calls().slice(before).map((c) => c.cmd)));
-  if (w.Ticket && w.Ticket.current) w.Ticket.current.close('cancel');
-
-  // Tab: every verb, then Pin. Tab again goes back.
-  w.Board.Terminal.openPalette();
-  await type('2-4410');
-  key({ key: 'Tab' });
-  const verbRows = () => [...menu.querySelectorAll('.tm-suggest-row')].map((r) => r.querySelector('.tm-help-words').textContent);
-  const all = V.forKind('planet', T.verbCtx({ kind: 'planet', id: '2-4410' })).map((v) => v.label + (v.mark ? ' ' + v.mark : ''));
-  check('Tab lists every verb of the kind, in table order, then Pin', verbRows().join(',') === all.concat(['Pin']).join(','), verbRows().join(','));
-  // P6-C: Map, Room and Ping ▸ (its Ticket) run; P5-W: Raid too; the rest dim.
-  check('…writing verbs dim, looks live', menu.querySelectorAll('.tm-suggest-row.is-na').length === all.length - 4, String(menu.querySelectorAll('.tm-suggest-row.is-na').length));
-  key({ key: 'Tab' });
-  check('…and Tab again is the subject row', !!row());
-  key({ key: 'Tab' });
-  for (let i = 0; i < all.length; i++) key({ key: 'ArrowDown' });
-  key({ key: 'Enter' });
-  await tick(30);
-  check('Pin keeps the subject (local, like the Dossier\'s ⋯ Pin)', T.pinned().map((s) => s.id).join(',') === '2-4410', JSON.stringify(T.pinned()));
-
-  // Enter outside Command: the card it always opened.
-  await type('2-4410');
-  before = calls().length;
-  key({ key: 'Enter' });
-  await until(() => calls().slice(before).some((c) => c.cmd === 'open_terminal_card_new'));
-  check('Enter on an id, with no Command, opens the card as today (palette over the game: a card window)',
-    calls().slice(before).some((c) => c.cmd === 'open_terminal_card_new' && c.args.kind === 'planet' && c.args.params.id === '2-4410'),
-    JSON.stringify(calls().slice(before)));
-  w.Board.Terminal.openPalette();
-  await type('9-4219');
-  before = calls().length;
-  key({ key: 'Enter', shiftKey: true });
-  await until(() => calls().slice(before).some((c) => c.cmd === 'open_terminal_card_new'));
-  check('…⇧↵ too (the Dossier\'s stand-in outside Command)', calls().slice(before).some((c) => c.cmd === 'open_terminal_card_new' && c.args.kind === 'map' && c.args.params.id === '9-4219'));
-  check('the grammar is unchanged outside Command: a bare id still parses to its card', T.parse('2-4410').kind === 'card' && T.parse('2-4410').type === 'planet');
-
-  // ── Name subjects: the search hits are subject rows, grouped by kind ─────
-  w.Board.Terminal.openPalette();
-  await type('jpe');
-  await until(() => menu.querySelector('.tm-subj'), 3000);
-  const groups = () => [...menu.querySelectorAll('.tm-suggest-group')].map((g) => g.textContent);
-  check('a name lists its player, their planet and their fleet as subjects, grouped by kind', groups().join(',') === 'Players,Planets,Fleets', groups().join(','));
-  check('…the player row named, with its id', /^JPEG · 1-61/.test(menu.querySelector('.tm-subj .tm-help-words').textContent), menu.querySelector('.tm-subj .tm-help-words').textContent);
-  check('…a name match marks no id (only an id search does)', !menu.querySelector('mark.tm-match'));
-  await type('1-');
-  check('half an id is no subject', !menu.querySelector('.tm-subj'));
-
-  // ── Ordinal subjects: slot + 1 through StructsRef.ordinal ───────────────
-  await type('Starfighter 3 on 2-8812');
-  await until(() => menu.querySelector('.tm-subj'), 3000);
-  check('an ordinal subject reads the structs at that place, once', calls().filter((c) => c.cmd === 'mcp_raid_state' && c.args.planetId === '2-8812').length === 1);
-  const ord = T.subjectRows('Starfighter 3 on 2-8812', { places: { '2-8812': PLACE } });
-  check('Starfighter 3 on 2-8812 is slot 2 (slot + 1), for each owner there — told apart by owner',
-    ord.map((r) => r.subject.id).join(',') === '5-40213,5-50001', ord.map((r) => r.subject.id + ' ' + r.words).join(' | '));
-  check('…named by StructsRef, "your" for yours, its place after it, and the id only in the title', ord[0].words === 'Starfighter 3 on 2-8812' && ord[1].words === 'your Starfighter 3 · 9-194'
-    && menu.querySelector('.tm-subj .sref').getAttribute('title') === '5-40213' && !/5-40213/.test(menu.querySelector('.tm-subj').textContent), ord.map((r) => r.words).join(' | '));
-  check('…the gap stays a gap: there is no Starfighter 2', T.subjectRows('Starfighter 2 on 2-8812', { places: { '2-8812': PLACE } }).length === 0);
-  check('…its ordinal agrees with StructsRef.ordinal', R.ordinal(Object.assign({}, PLACE.structs[1], { owner: '1-2207', locationId: '2-8812' }), T.placeStructs({ snapshot: PLACE }, '2-8812')) === 3);
-  check('…a struct alone of its type there answers to its slot', T.subjectRows('Extractor 2 on 2-8812', { places: { '2-8812': PLACE } }).map((r) => r.subject.id).join() === '5-40300');
-  check('…a Command Ship is never numbered', T.subjectRows('Command Ship on 2-8812', { places: { '2-8812': PLACE } }).map((r) => r.subject.id + ':' + r.words).join() === '5-40200:Command Ship on 2-8812'
-    || T.subjectRows('Command Ship on 2-8812', { places: { '2-8812': PLACE } }).map((r) => r.subject.id + ':' + r.words).join() === '5-40200:Command Ship',
-    T.subjectRows('Command Ship on 2-8812', { places: { '2-8812': PLACE } }).map((r) => r.subject.id + ':' + r.words).join());
-  check('…and its verbs are the struct bar for its owner: Kestrin\'s is Attack · Map', keyText() === '↵Dossier ⌥1Attack ⌥2Map Taball verbs', keyText());
-  check('…your own is Guard · Attack · Deactivate', T.keysFor(ord[1].subject).alt.map((a) => a.verb.label).join(' · ') === 'Guard · Attack · Deactivate',
-    T.keysFor(ord[1].subject).alt.map((a) => a.verb.label).join(' · '));
-  before = calls().length;
-  key({ key: 'Enter' });
-  await until(() => calls().slice(before).some((c) => c.cmd === 'open_terminal_card_new'));
-  check('Enter on it, outside Command, opens that struct\'s card (by id)', calls().slice(before).some((c) => c.cmd === 'open_terminal_card_new' && c.args.params.id === '5-40213'),
-    JSON.stringify(calls().slice(before)));
-
-  // ── Retired words answer with their new name ─────────────────────────────
-  w.Board.Terminal.openPalette();
-  await type('energy');
-  const first = () => menu.querySelector('.tm-suggest-row');
-  check('ENERGY answers "→ Power", first', /ENERGY.*→ Power/.test(first().textContent) && menu.querySelector('.tm-suggest-group').textContent === 'Places', first().textContent);
-  check('…and outside Command still runs what it ran (the energy card)', T.retiredRows('energy')[0].line === 'ENERGY' && T.parse('ENERGY').type === 'energy');
-  check('…every retired word names its successor', ['ENERGY', 'FLEET', 'PAY', 'CREW', 'WATCH'].every((wd) => T.retiredRows(wd).length === 1 && T.retiredRows(wd)[0].alias === T.RETIRED[wd].to)
-    && T.RETIRED.FLEET.to === 'Armada / Structs' && T.RETIRED['TEAM OPS'].to === 'Command' && T.RETIRED.AGENT.to === 'Orders / Activity');
-  check('…a Command-only place is not offered where it cannot go', T.retiredRows('TEAM OPS').length === 0 && T.retiredRows('agent').length === 0);
-  check('…while FLEET with an id is still the fleet', T.parse('FLEET 9-12').type === 'map');
-  // r24 S1: two more retired words (Command places only), and the rooms' names.
-  check('…LEDGER → History and SITREP → Now (Command places only: not offered here)', T.RETIRED.LEDGER.to === 'History' && T.RETIRED.SITREP.to === 'Now'
-    && T.retiredRows('ledger').length === 0 && T.retiredRows('sitrep').length === 0);
-  check('…a room\'s name is no command outside Command (INDUSTRY parses to nothing, offers nothing)', T.parse('INDUSTRY') === null && T.roomRows('industry').length === 0 && T.parse('NOW') === null);
-
-  // ── The empty state ──────────────────────────────────────────────────────
-  await type('');
-  const emptyGroups = groups();
-  check('the empty palette: Next (nothing needs you yet), Recent, Pinned, then the card menu',
-    emptyGroups.slice(0, 3).join(',') === 'Next,Recent,Pinned', emptyGroups.slice(0, 4).join(','));
-  check('…Recent holds what was opened, newest first, the kind once', T.recent().map((s) => s.id).slice(0, 3).join(',') === '5-40213,9-4219,2-4410', T.recent().map((s) => s.id).join(','));
-  check('…Pinned holds the pin', [...menu.querySelectorAll('.tm-suggest-group')].find((g) => g.textContent === 'Pinned').nextSibling.textContent.indexOf('2-4410') >= 0);
-  T.rowSources.needs = () => [{ line: 'NEXT', words: 'Command Ship', what: 'unguarded', run: true }];
-  await type('');
-  check('…and when something needs you it leads, counted, in place of Next', groups()[0] === 'Needs you · 1' && groups().indexOf('Next') < 0, groups().join(','));
-  T.rowSources.needs = () => [];
-  check('suggestFor(\'\') is still exactly the card menu (palette.test pins it)', !T.suggestFor('').some((r) => r.subject || r.group === 'Recent' || r.group === 'Next'));
-  dom.window.close();
+  const slow = await overlay({ fix: { mcp_player_search: () => { throw new Error('directory down'); } } });
+  await slow.type('ash');
+  check('a search that fails shows nothing and breaks nothing', !slow.groups().includes('PEOPLE') && !/directory down/.test(slow.d.body.textContent));
 }
 
-// ══════════════════════════════════════════════════════════════════════════
-// Framed by Command: a subject is its Dossier
-// ══════════════════════════════════════════════════════════════════════════
+// ── Where a need is fixed ────────────────────────────────────────────────────
+const need = (kind, extra) => M.needRoute(Object.assign({ kind, room: 'military' }, extra));
+check('each kind of need has its screen', need('raid_on_us') === 'armada/raids' && need('response') === 'armada/raids' && need('unguarded') === 'armada/orders/defend' && need('raid_advise') === 'armada/raids'
+  && need('agent') === 'settings/status/agents' && need('join') === 'guild/members' && need('dark') === 'energy/grid' && need('rally') === 'guild/command' && need('war_plan') === 'guild/command');
+check('…a rally on a planet is the map; a row with its own route keeps it; an unknown kind opens its room', need('rally', { plan: { act: 'map', args: { planet: '2-9' } } }) === 'map/2-9'
+  && need('x', { route: '#cluster/engine' }) === 'cluster/engine' && need('new_kind', { room: 'industry' }) === 'energy' && need('new_kind', { room: '?' }) === 'armada');
+['armada/raids', 'armada/orders/defend', 'settings/status/agents', 'guild/members', 'energy/grid', 'guild/command', 'map/2-9'].forEach(r => all.add(r));
+
+// ── Every row leads somewhere the app accepts ────────────────────────────────
 {
-  console.log('\n— the palette in Command');
-  const dom = await JSDOM.fromFile(harnessCmd, {
-    url: pathToFileURL(harnessCmd).href + '#/sitrep', runScripts: 'dangerously', resources: 'usable', pretendToBeVisual: true,
-    beforeParse(w) {
-      memStorage(w);
-      fixturesHook(w);
-      w.focus = () => {};
-      // Each framed window posts to a parent that names it as the source
-      // (jsdom's postMessage carries none); the same lever command.test uses.
-      const desc = Object.getOwnPropertyDescriptor(w.HTMLIFrameElement.prototype, 'src');
-      Object.defineProperty(w.HTMLIFrameElement.prototype, 'src', {
-        configurable: true, get: desc.get,
-        set(v) {
-          desc.set.call(this, v);
-          const fw = this.contentWindow;
-          if (!fw) return;
-          memStorage(fw);
-          fw.focus = () => {};
-          const parent = new Proxy(w, {
-            get(t, p) {
-              if (p === 'postMessage') return (m) => w.dispatchEvent(new w.MessageEvent('message', { data: m, origin: '', source: fw }));
-              const v2 = Reflect.get(t, p);
-              return typeof v2 === 'function' ? v2.bind(t) : v2;
-            },
-          });
-          Object.defineProperty(fw, 'parent', { configurable: true, get: () => parent });
-        },
-      });
-    },
-  });
-  const w = dom.window, d = w.document;
-  await until(() => w.Command && d.getElementById('cmd-k'), 15000);
-  const C = w.Command;
-  const opened = [];
-  const real = C.openDossier.bind(C);
-  C.openDossier = (kind, id, opts) => { opened.push({ kind, id }); return real(kind, id, opts); };
-
-  d.getElementById('cmd-k').click();
-  const host = await until(() => d.querySelector('.cmd-palette'), 4000);
-  const pf = host.querySelector('iframe').contentWindow;
-  await until(() => pf.Board && pf.Board.Terminal && pf.document.getElementById('tm-cmd') && !pf.document.getElementById('tm-palette').hidden, 15000);
-  const T = pf.Board.Terminal, pd = pf.document;
-  check('the framed palette knows Command is its host', !!T.commandHost() && T.commandHost().framed === true);
-  check('…so a bare id parses to its Dossier', T.parse('2-4410').kind === 'dossier' && T.parse('2-4410').subject === 'planet' && T.parse('bh-7').subject === 'behaviour');
-  const cmd = pd.getElementById('tm-cmd');
-  const type = async (v) => { cmd.value = v; cmd.dispatchEvent(new pf.Event('input', { bubbles: true })); await tick(30); };
-  const key = (init) => cmd.dispatchEvent(new pf.KeyboardEvent('keydown', Object.assign({ bubbles: true, cancelable: true }, init)));
-
-  await type('2-4410');
-  check('typing an id shows its subject row in Command too', !!pd.querySelector('.tm-subj.is-on'));
-  key({ key: 'Enter' });
-  await until(() => C.dossier && C.dossier.id === '2-4410', 3000);
-  check('Enter on a subject opens Command.openDossier (by the framed dossier message)',
-    opened.length === 1 && opened[0].kind === 'planet' && opened[0].id === '2-4410' && C.dossier.kind === 'planet', JSON.stringify(opened));
-  check('…and the palette closes over it', host.classList.contains('hidden'));
-
-  C.openPalette();
-  await until(() => !pd.getElementById('tm-palette').hidden, 3000);
-  await type('Starfighter 3 on 2-8812');
-  await until(() => pd.querySelector('.tm-subj'), 4000);
-  key({ key: 'Enter' });
-  await until(() => C.dossier && C.dossier.id === '5-40213', 3000);
-  check('an ordinal subject opens that struct\'s Dossier', !!C.dossier && C.dossier.kind === 'struct' && C.dossier.id === '5-40213', JSON.stringify(C.dossier));
-
-  C.openPalette();
-  await until(() => !pd.getElementById('tm-palette').hidden, 3000);
-  await type('jpe');
-  await until(() => pd.querySelectorAll('.tm-subj').length >= 3, 3000);
-  key({ key: 'ArrowDown' });
-  key({ key: 'Enter', shiftKey: true });
-  await until(() => C.dossier && C.dossier.id === '2-9462', 3000);
-  check('⇧↵ on a name\'s second row opens that planet\'s Dossier', !!C.dossier && C.dossier.kind === 'planet' && C.dossier.id === '2-9462', JSON.stringify(C.dossier));
-
-  C.openPalette();
-  await until(() => !pd.getElementById('tm-palette').hidden, 3000);
-  await type('energy');
-  check('a retired word is a place in Command (ENERGY → Power)', T.parse('energy').kind === 'place' && T.parse('energy').section === 'power');
-  key({ key: 'Enter' });
-  await until(() => /#\/power/.test(w.location.hash), 3000);
-  check('…Enter goes there', /#\/power/.test(w.location.hash) && host.classList.contains('hidden'), w.location.hash);
-  C.openPalette();
-  await until(() => !pd.getElementById('tm-palette').hidden, 3000);
-  await type('team ops');
-  check('…TEAM OPS → Command and AGENT → Orders / Activity are offered here', T.retiredRows('team ops').length === 1 && T.retiredRows('agent').length === 1
-    && /TEAM OPS.*→ Command/.test(pd.querySelector('.tm-suggest-row').textContent));
-  key({ key: 'Escape' });
-
-  // r24 S1: Ledger is History; the rooms are places by name.
-  C.openPalette();
-  await until(() => !pd.getElementById('tm-palette').hidden, 3000);
-  await type('ledger');
-  check('LEDGER answers with its new name, "→ History", a place', /LEDGER.*→ History/.test(pd.querySelector('.tm-suggest-row').textContent) && T.parse('ledger').kind === 'place' && T.parse('ledger').section === 'ledger',
-    pd.querySelector('.tm-suggest-row') && pd.querySelector('.tm-suggest-row').textContent);
-  key({ key: 'Enter' });
-  await until(() => /#\/ledger/.test(w.location.hash), 3000);
-  check('…Enter goes to History, in Industry', /#\/ledger/.test(w.location.hash) && d.querySelector('#cmd-rail a.on').getAttribute('data-room') === 'industry', w.location.hash);
-  C.openPalette();
-  await until(() => !pd.getElementById('tm-palette').hidden, 3000);
-  await type('military');
-  check('a room\'s name resolves in Command: MILITARY → Military, a place (room military)', T.parse('military').kind === 'place' && T.parse('military').room === 'military'
-    && /MILITARY.*→ Military/.test(pd.querySelector('.tm-suggest-row').textContent) && pd.querySelector('.tm-suggest-group').textContent === 'Places');
-  key({ key: 'Enter' });
-  await until(() => /#\/war/.test(w.location.hash) && d.querySelector('#cmd-rail a.on') && d.querySelector('#cmd-rail a.on').getAttribute('data-room') === 'military' && host.classList.contains('hidden'), 3000);
-  check('…Enter opens the room on its part (War)', /#\/war/.test(w.location.hash) && d.querySelector('#cmd-rail a.on').getAttribute('data-room') === 'military' && host.classList.contains('hidden'), w.location.hash);
-  check('…every room answers by name, Guilds & Galaxy as typed', ['now', 'industry', 'military', 'guilds & galaxy', 'guilds', 'galaxy', 'system'].every((wd) => T.parse(wd) && T.parse(wd).kind === 'place')
-    && T.parse('guilds & galaxy').room === 'galaxy' && T.parse('Industry').to === 'Industry');
-  C.openPalette();
-  await until(() => !pd.getElementById('tm-palette').hidden, 3000);
-  await type('sitrep');
-  check('SITREP answers "→ Now"', /SITREP.*→ Now/.test(pd.querySelector('.tm-suggest-row').textContent));
-  key({ key: 'Escape' });
-
-  C.openPalette();
-  await until(() => !pd.getElementById('tm-palette').hidden, 3000);
-  await type('');
-  const recent = T.recent().map((s) => s.kind + ':' + s.id);
-  check('Recent remembers the subjects opened in Command, newest first', recent.slice(0, 3).join(',') === 'planet:2-9462,struct:5-40213,planet:2-4410', recent.join(','));
-  const firstRecent = [...pd.querySelectorAll('.tm-suggest-group')].find((g) => g.textContent === 'Recent');
-  check('…drawn as subject rows under Recent', !!firstRecent && firstRecent.nextSibling.classList.contains('tm-subj'));
-  check('the empty palette leads with Next (Needs you is a placeholder source, empty)', pd.querySelector('.tm-suggest-group').textContent === 'Next');
-  key({ key: 'Enter' });
-  await until(() => /#\/sitrep/.test(w.location.hash), 3000);
-  check('…a place row: Enter goes to Sitrep in Command', /#\/sitrep/.test(w.location.hash) && host.classList.contains('hidden'), w.location.hash);
-  dom.window.close();
+  const rs = read('src-tauri/src/mcp/command_windows.rs');
+  const body = /fn every_menu_pick_is_a_console_route\(\) \{([\s\S]*?)\n    \}/.exec(rs);
+  const pinned = new Set([...(body ? body[1] : '').matchAll(/"([^"]+)"/g)].map(x => x[1]));
+  const shape = r => r.replace(/\b(\d{1,2})-\d+\b/g, '$1-N');
+  const known = new Set([...pinned].map(shape));
+  const missing = [...all].filter(r => !known.has(shape(r)));
+  check('every route the menu produced is in Rust\'s test of accepted routes (' + all.size + ' routes)', !!body && all.size > 60 && missing.length === 0, missing.join(' '));
 }
-
-console.log(failures ? `\n${failures} failed` : '\nall ok');
-process.exit(failures ? 1 : 0);
+check('the menu itself asked for nothing that signs or writes', [...new Set(w.__CALLS__.map(c => c.command))].every(c => ['mcp_needs_you', 'mcp_roster', 'mcp_raids', 'matrix_unread', 'mcp_player_search', 'open_console_window', 'mcp_palette_overlay'].includes(c)), [...new Set(w.__CALLS__.map(c => c.command))].join(' '));
+done();

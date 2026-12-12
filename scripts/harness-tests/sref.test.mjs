@@ -73,7 +73,7 @@ console.log('\n— the type table');
     if (t.art !== v.dir) off.push(key + ': ' + t.art + ' ≠ ' + v.dir);
   }
   check('battle-art.js ART dirs match the table', off.length === 0, off.join('; '));
-  for (const f of ['frontend/structs-cards.js', 'frontend/board-pages.js']) {
+  for (const f of ['frontend/structs-cards.js']) {
     const src = read(f);
     const block = /var STRUCT_ART = \{([\s\S]*?)\};/.exec(src);
     const pairs = block ? [...block[1].matchAll(/'([^']+)':\s*'([^']+)'/g)] : [];
@@ -148,8 +148,6 @@ const frigate = { id: '5-9044', type: 4, owner: '1-195', locationId: '2-4410', o
   check('…the webapp sprite first, alt empty (the word names it)', !!img && img.getAttribute('src') === 'img/structs/frigate/frigate-struct-base.png' && img.getAttribute('alt') === '');
   check('…then the type word, never the bare id in text', n.textContent === 'Frigate');
   check('the accessible name is the words then the id ("Frigate 5-9044")', R.name(frigate) === 'Frigate 5-9044');
-  check('the kit speaks the title after the word (.sref::after reads attr(title))',
-    /\.sref::after\{content:" " attr\(title\)/.test(read('frontend/command-kit.css')));
   const lg = R.sref(frigate, { doc: w.document, lg: true });
   check('beside a big number it is the 24 px icon (.sref.lg)', lg.className === 'sref lg');
   const plant = R.sref({ id: '5-77', type: 21 }, { doc: w.document });

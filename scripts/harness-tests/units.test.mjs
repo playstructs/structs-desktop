@@ -102,14 +102,12 @@ console.log('\n— one ladder, not two');
 // They agreed on the numbers when checked, which is exactly what was true of
 // the ore divisor before it drifted — so the guard is that no window carries
 // its own tables at all, not that the tables currently match.
-for (const f of ['board.js', 'structs-config.js', 'board-pages.js', 'board-gamestats.js']) {
+for (const f of ['structs-config.js', 'console/kit.js', 'console/room-energy.js', 'console/room-intel.js']) {
   const src = readFileSync(root + '/frontend/' + f, 'utf8');
   // The tell is a unit postfix sitting next to a power-of-ten divisor.
   const ladderish = /(1e18|1e12|1e9|Math\.pow\(10,\s*(?:18|12|9|6|3))[\s\S]{0,120}?['"](?:Tg|Kg|TW|MW|KW|μg|mg)['"]/.test(src);
   check(f + ' does not carry its own ladder', !ladderish);
 }
-const board = readFileSync(root + '/frontend/board.js', 'utf8');
-check('…and board.js uses the shared one', /window\.StructsUnits/.test(board));
 const cfg = readFileSync(root + '/frontend/structs-config.js', 'utf8');
 check('…as does the main window\'s debug panel', /window\.StructsUnits/.test(cfg));
 
@@ -145,11 +143,11 @@ for (const f of readdirSync(root + '/frontend')
 // A window that formats units must actually LOAD them, or it fails at runtime
 // in a way no static check would show.
 for (const [html, why] of [
-  ['board.html', 'board.js aliases the ladders at module load'],
+  ['console/index.html', 'the Console formats Alpha, ore and power'],
   ['index.html', 'the debug panel formats Alpha, ore and power'],
 ]) {
   const src = readFileSync(root + '/frontend/' + html, 'utf8');
-  check(html + ' loads units.js — ' + why, /src="units\.js"/.test(src));
+  check(html + ' loads units.js — ' + why, /src="(\.\.\/)?units\.js"/.test(src));
 }
 
 console.log('\n— the same ladder in both languages');

@@ -1,0 +1,290 @@
+/* Sample data for the Armada room, in the shapes the desktop app answers with
+ * (order_book.rs, roster_cache.rs, auto_replicate.rs, war.rs, raid_view.rs,
+ * ticket.rs, doctrine_versions.rs, profile.rs). Writes change what the next
+ * read answers, so a room that re-reads after a write sees it land. Tests
+ * reach the world through window.__ARMADA__. */
+(function () {
+  'use strict';
+  const NOW = Date.now(), min = n => NOW - n * 60000, clone = v => JSON.parse(JSON.stringify(v));
+  const YOU = '1-194';
+  function order(id, name, room, x) {
+    return Object.assign({ id, name, group: room, room, scope: '', state: 'running', budget: { used: 0, limit: null, unit: 'acts/h' }, set_by: { actor: 'YOU', at_ms: min(900) }, spends_charge: false, on: true }, x || {});
+  }
+  const caps = (raids, x) => Object.assign({ raids, refines: true, explore_when_drained_only: false, sweeps_alpha: true, auto_defends: true }, x || {});
+  function profile(id, label, builtin, weight, capabilities, loadout, temperament) {
+    const document = { id, label, schema: 2, capabilities, loadout, temperament, limits: { temperature_max: 5, mistake_rate_max: 1 },
+      defence: { protect: [{ type_name: 'Command Ship' }], guards_on_primary: 2, guards_on_blocker: 1 }, avatar: null };
+    return { document, id, label, builtin, capabilities, loadout, defence: document.defence, temperament, limits: document.limits, temperament_label: temperament.temperature ? 'Loose' : 'Exact', replication_weight: weight,
+      preview: { verdict: 'ok', blind: [], covered_after: 4, steps: [], builds: [], unknown_types: [] } };
+  }
+  const calm = { temperature: 0, mistake_rate: 0, hesitate_min_ms: 0, hesitate_max_ms: 400 }, loose = { temperature: 1.5, mistake_rate: 0.05, hesitate_min_ms: 200, hesitate_max_ms: 2400 };
+  const ship = (ambit, type_name, want) => ({ target: 'fleet', ambit, type_name, want });
+  const W = window.__ARMADA__ = {
+    now: NOW,
+    orders: [
+      order('harvest', 'Harvest', 'industry', { scope: '8 replicants', budget: { used: 31, limit: 40, unit: 'acts/h' }, last_act: { t_ms: min(1), words: 'Vanta-018 refined ore on 2-9018' } }),
+      order('build', 'Build', 'industry', { budget: { used: 4, limit: 60, unit: 'signed/h' }, spends_charge: true, last_act: { t_ms: min(8), words: 'began Refinery on 2-9022' } }),
+      order('infuse', 'Infuse', 'industry', { state: 'holding', on: false, hold: { at_ms: min(118), by: 'YOU', scope: 'ids', was_on: true }, budget: { used: 0, limit: 4, unit: 'infuses/h' } }),
+      order('sweep', 'Sweep', 'industry', { scope: 'all 14 → You', budget: { used: 2, limit: 120, unit: 'sends/h' }, last_act: { t_ms: min(64), words: 'sent 30 α' } }),
+      order('replicate', 'Replicate', 'industry', { waits: 'room for 2', budget: { used: 0, limit: null, unit: 'births/h' } }),
+      order('cluster_work', 'Contribute', 'industry', { scope: 'Orbital Hydro', budget: { used: 7, limit: 20, unit: 'proofs/h' } }),
+      order('cluster_sign', 'Co-sign', 'industry', { state: 'holding', on: false, budget: { used: 0, limit: 30, unit: 'signs/h' } }),
+      order('defend', 'Defend', 'military', { scope: '14 replicants', spends_charge: true, budget: { used: 0, limit: 20, unit: 'guards/h' } }),
+      order('response', 'Response', 'military', { scope: '2-223 · auto', autonomy: 'auto', spends_charge: true, budget: { used: 0, limit: 12, unit: 'shots/h' } }),
+      order('raid', 'Raid', 'military', { state: 'blocked', blocked_by: 'raiders', blocked_detail: '2 raiders have no Command Ship online', scope: '4 raiders · auto', autonomy: 'auto', spends_charge: true, budget: { used: 0, limit: 20, unit: 'acts/h' }, last_act: { t_ms: min(131), words: 'Vanta-002 left 2-8840' } }),
+      order('patrol', 'Patrol', 'military', { spends_charge: true, budget: { used: 0, limit: 10, unit: 'raids/h' } }),
+      order('rebuild_losses', 'Rebuild', 'military', { scope: 'Command Ships', spends_charge: true, budget: { used: 1, limit: 6, unit: 'builds/h' } }),
+      order('delegation', 'Delegation', 'system', { scope: 'You + 14', budget: { used: 0, limit: 12, unit: 'grants/h' } }),
+      order('damage_control', 'Damage ctrl', 'system', { budget: { used: 0, limit: 4, unit: 'fixes/h' } }),
+    ],
+    limits: [{ id: 'harvest', limit: 40, used: 31 }, { id: 'build', limit: 60, used: 4 }, { id: 'raid', limit: 20, used: 0 }, { id: 'sweep', limit: null, used: 2 }],
+    loops: {
+      harvest: { enabled: true, refine: true, include_primary: false, auto_explore: false, difficulty_threshold: 8, interval_secs: 120 },
+      build: { enabled: true, include_primary: false, complete_difficulty: 6, interval_secs: 180 },
+      defend: { enabled: true, include_bait: true, include_raiders: false, interval_secs: 120 },
+      response: { enabled: true, include_primary_shooters: false, autonomy: 'auto', max_shots_per_hour: 12, interval_secs: 30 },
+      sweep: { enabled: true, include_bait: false, dry_run: false, interval_secs: 600, min_charge: 8, max_sends_per_scan: 20, min_send_alpha: 5, keep_reserve_alpha: 2 },
+      delegation: { enabled: true, dry_run: false, interval_secs: 900, max_grants_per_scan: 4 },
+      raid: { enabled: true, autonomy: 'auto', interval_secs: 120, posture: 'opportunist', min_ore: 100, min_score: 40, give_up_after_mins: 45, max_concurrent_raids: 2, target_cooldown_mins: 60,
+        w_ore: 1, w_opening: 1, w_weakness: 0.5, w_grudge: 0.5, rivals_first: true, hunt_only: false, hunt_guilds: [], hunt_bots_only: true, hunt_skips_rest: false },
+    },
+    postures: [{ posture: 'cautious', min_ore: 300, min_score: 60, give_up_after_mins: 30 }, { posture: 'opportunist', min_ore: 100, min_score: 40, give_up_after_mins: 45 }, { posture: 'aggressive', min_ore: 25, min_score: 20, give_up_after_mins: 90 }],
+    protect: true,
+    revisions: [
+      { rev: 12, at_ms: min(11), actor: 'YOU', order: 'Harvest', order_id: 'harvest', words: 'limit 30 → 40', changes: [{ path: 'mandate.max_tx_per_hour', from: 30, to: 40 }], undo: { rev: 12 } },
+      { rev: 11, at_ms: min(33), actor: 'AGENT', order: 'Raid', order_id: 'raid', words: 'rivals first on', changes: [{ path: 'rivals_first', from: false, to: true }], undo: { rev: 11 } },
+      { rev: 10, at_ms: min(118), actor: 'ORDER', order: 'Infuse', order_id: 'infuse', words: 'held · low alpha', changes: [] },
+      { rev: 9, at_ms: min(1500), actor: 'YOU', order: 'Sweep', order_id: 'sweep', words: 'keep 5 → 2', changes: [{ path: 'keep_reserve_alpha', from: 5, to: 2 }], undoes: 7, redo: { rev: 9 } },
+    ],
+    profiles: [
+      profile('productive', 'Productive — mines and refines', true, 6, caps(false), [{ target: 'planet', ambit: 'land', type_name: 'Ore Extractor', want: 1 }, { target: 'planet', ambit: 'land', type_name: 'Ore Refinery', want: 1 }, ship('space', 'Command Ship', 1)], calm),
+      profile('raider', 'Raider — takes ore', true, 3, caps(true), [ship('space', 'Command Ship', 1), ship('space', 'Starfighter', 2), ship('air', 'Interceptor', 1), ship('land', 'Tank', 1)], loose),
+      profile('bait', 'Bait — sits still', true, 1, caps(false, { refines: false, sweeps_alpha: false }), [ship('space', 'Command Ship', 1)], calm),
+      profile('night-raider', 'Night Raider', false, 0, caps(true), [ship('space', 'Command Ship', 1), ship('water', 'Submersible', 2)], loose),
+    ],
+    rows: [],
+    replication: { queue: 3, replicants: 14, incubating: [{ index: 15, name: 'Vanta-183', snapshot: 'raider', started_ms: min(2) }], room: 2, max_per_round: 5, enabled: true, held: { n: 2, reason: 'energy' }, next_round_ms: 42000, last_round_ms: min(4), births_24h: 6, running: false,
+      config: { ceiling: 20, max_per_round: 5, interval_secs: 300, min_share_mw: 4000000, enabled: true, dry_run: false, weights: {} } },
+    raids: [
+      { planet_id: '2-223', fleet_id: '9-88', status: 'ongoing', updated_ms: min(3), seized_ore: 0, defender: YOU, attacker: '1-88', our_side: 'defender', live: true, stale: false, shield: { planetary_shield: 620, block_start_raid: 2612400, defenses_secure: false } },
+      { planet_id: '2-8851', fleet_id: '9-9002', status: 'ongoing', updated_ms: min(9), seized_ore: 0, defender: '1-4410', attacker: '1-9002', our_side: 'attacker', live: true, stale: false, shield: { planetary_shield: 550, block_start_raid: 2612300, defenses_secure: false } },
+      { planet_id: '2-8840', fleet_id: '9-9002', status: 'raidSuccessful', updated_ms: min(131), seized_ore: 912, defender: '1-4409', attacker: '1-9002', our_side: 'attacker', live: false, stale: false },
+      { planet_id: '2-7102', fleet_id: '9-9001', status: 'attackerDefeated', updated_ms: min(300), seized_ore: 0, defender: '1-5120', attacker: '1-9001', our_side: 'attacker', live: false, stale: false },
+      { planet_id: '2-9019', fleet_id: '9-88', status: 'raidSuccessful', updated_ms: min(400), seized_ore: 212, defender: '1-9019', attacker: '1-88', our_side: 'defender', live: false, stale: false },
+      { planet_id: '2-3000', fleet_id: '9-3000', status: 'ongoing', updated_ms: min(20), seized_ore: 0, defender: '1-3000', attacker: '1-3001', our_side: 'none', live: true, stale: false },
+    ],
+    targets: [
+      { player: '1-4409', name: 'Cinder Yard', planet: '2-8840', guild: '0-12', standing: 'rival', stored_ore: 912, shield: 400, defenders: 0, score: 81, window: { kind: 'destroyed', open: true, words: 'Command Ship destroyed' }, gate: { picked: true, blocked_by: null }, reach: { ambit: 'space', raiders: 4, of: 4 } },
+      { player: '1-4410', name: 'Cinder Deep', planet: '2-8851', guild: '0-12', standing: 'rival', stored_ore: 640, shield: 550, defenders: 1, score: 66, window: { kind: 'cmd_offline', open: true, words: 'Command Ship offline' }, gate: { picked: true, blocked_by: null }, reach: { ambit: 'air', raiders: 2, of: 4 } },
+      { player: '1-5120', name: 'Dockside', planet: '2-7102', guild: '0-7', standing: null, stored_ore: 377, shield: 330, defenders: 2, score: 31, window: { kind: 'closed', open: false, words: 'Command Ship online' }, gate: { picked: false, blocked_by: 'score 31 under 40' }, reach: { ambit: 'water', raiders: 0, of: 4 }, replicant: true },
+    ],
+    doctrine: [
+      { v: 7, at_ms: min(33), by: 'AGENT', words: 'rivals first on', lines: ['Raid · rivals first: off → on'], current: true },
+      { v: 6, at_ms: min(1500), by: 'YOU', words: 'posture cautious → opportunist', lines: ['Raid · posture: cautious → opportunist', 'Raid · ore at least: 300 → 100'], current: false },
+    ],
+    fleets: { '1-9002': { at: '2-8851', home: '2-9002' } },
+    sweepJobs: 0,
+  };
+  // The roster: you, four raiders, eight productive, two bait. One row unread, one with no planet.
+  const P = (i, role, x) => Object.assign({ index: i, player_id: '1-' + (9000 + i), name: 'Vanta-' + String(i).padStart(3, '0'), role, planet_id: '2-' + (9000 + i), fleet_id: '9-' + (9000 + i), alpha_ualpha: 4200000 + i * 100000, ore: 40 - (i % 7),
+    load: role === 'raider' ? 3000 : 600, capacity: 6000, structs_load: role === 'raider' ? 2000 : 400, charge: i % 9, last_action_block: 2612440 - (i % 9), fetched_at_ms: min(2), pfp_attrs: null, chain_name: 'Vanta-' + String(i).padStart(3, '0'),
+    planet_ore: 900, mine_eta_s: null, refine_eta_s: null, err: null }, x || {});
+  W.rows = [
+    { index: null, player_id: YOU, name: 'You', role: 'primary', planet_id: '2-223', fleet_id: '9-194', alpha_ualpha: 2418000000, ore: 120, load: 140000, capacity: 166000, structs_load: 1000, charge: 12, last_action_block: 2612428, fetched_at_ms: min(1), pfp_attrs: null, chain_name: 'You', planet_ore: 0, mine_eta_s: null, refine_eta_s: null, err: null },
+    P(1, 'raider', { charge: 9 }), P(2, 'raider', { charge: 3 }), P(3, 'raider', { charge: 1 }), P(17, 'raider', { charge: 6 }),
+    P(18, 'productive', { mine_eta_s: 42 }), P(19, 'productive', { refine_eta_s: 151 }), P(20, 'productive', { mine_eta_s: 70 }), P(21, 'productive', { err: 'player 1-9021: read timed out' }),
+    P(22, 'productive', { mine_eta_s: 0, refine_eta_s: 400 }), P(23, 'productive', { mine_eta_s: 182 }), P(44, 'productive', { refine_eta_s: 15 }), P(45, 'productive', { planet_id: null }),
+    P(160, 'bait', { load: 0, structs_load: 0 }), P(161, 'bait', { load: 0, structs_load: 0 }),
+  ];
+  W.assigned = {}; // player id → an explicitly assigned behaviour id
+  const behaviourOf = r => W.assigned[r.player_id] || r.role;
+  const orderRow = id => W.orders.find(o => o.id === id);
+  function status() {
+    const counts = { running: 0, holding: 0, blocked: 0 };
+    for (const o of W.orders) counts[o.state]++;
+    return { orders: clone(W.orders), counts, rooms: {}, held: W.orders.filter(o => o.hold).map(o => o.id), signing: { queued: 3, gate_queued: 3, paused: false },
+      last_hour: { from_ms: min(60), to_ms: NOW, rows: [{ id: 'harvest', name: 'Harvest', signed: 31, refused: 1, won: { words: '4 mines · 2 refines', alpha: 410 }, cost: { tx: 32 } }], total: { signed: 31, refused: 1 } } };
+  }
+  function hold(ids) {
+    const held = [];
+    for (const o of W.orders) if (ids.includes(o.id) && !o.hold) { o.hold = { at_ms: Date.now(), by: 'YOU', scope: 'ids', was_on: o.on }; o.state = 'holding'; o.on = false; held.push(o.id); }
+    return { held, dropped_writes: held.length ? 2 : 0, dropped: [], resume_n: held.length, newly: held };
+  }
+  const struct = (id, type_name, ambit, hp, hp_max, state, owner) => ({ id, type_name, type_id: '1', slot: 0, owner, owner_name: owner, planet: '2-9017', location: 'fleet', ambit, hp, hp_observed: true, hp_max, state, charge: 3, per_shot: 2 });
+
+  Object.assign(window.__FIX__, {
+    mcp_orders_status: () => status(),
+    mcp_orders_hold: a => {
+      if (a.scope === 'all') return hold(W.orders.map(o => o.id));
+      if (a.scope === 'stand_down') return hold(W.orders.filter(o => o.spends_charge).map(o => o.id));
+      const ids = Array.isArray(a.scope) ? a.scope : a.scope && a.scope.ids;
+      if (!Array.isArray(ids) || !ids.length) throw new Error("hold: scope is 'stand_down', 'all' or {ids:[…]}");
+      return hold(ids);
+    },
+    mcp_orders_resume: a => {
+      const resumed = [];
+      for (const o of W.orders) if (o.hold && (!a.ids || a.ids.includes(o.id))) { o.on = o.hold.was_on; o.state = 'running'; delete o.hold; resumed.push(o.id); }
+      return { resumed, resume_n: 0 };
+    },
+    mcp_orders_history: a => ({ revisions: clone(W.revisions.filter(r => !a.order || r.order_id === a.order)).slice(0, a.limit || 50) }),
+    mcp_orders_revert: a => {
+      const r = W.revisions.find(x => x.rev === a.rev);
+      if (!r || !r.undo) throw new Error('revision ' + a.rev + ' cannot be undone');
+      const next = { rev: 13, at_ms: Date.now(), actor: 'YOU', order: r.order, order_id: r.order_id, words: 'undid ' + r.words, changes: r.changes.map(c => ({ path: c.path, from: c.to, to: c.from })), undoes: r.rev, redo: { rev: 13 } };
+      delete r.undo; r.undone_by = 13; W.revisions.unshift(next);
+      return clone(next);
+    },
+    mcp_orders_redo: a => {
+      const r = W.revisions.find(x => x.rev === a.rev);
+      if (!r || !r.redo) throw new Error('revision ' + a.rev + ' cannot be redone');
+      const next = { rev: 14, at_ms: Date.now(), actor: 'YOU', order: r.order, order_id: r.order_id, words: 'redid', changes: r.changes.map(c => ({ path: c.path, from: c.to, to: c.from })), redoes: r.rev, undo: { rev: 14 } };
+      delete r.redo; r.redone_by = 14; W.revisions.unshift(next);
+      return clone(next);
+    },
+    mcp_roster: () => ({ rows: clone(W.rows).map(r => (W.assigned[r.player_id] ? Object.assign(r, { profile: W.assigned[r.player_id] }) : r)), refreshed_at_ms: min(2), refreshing: false, current_block: 2612440, read_at_ms: Date.now(), perception: null, native_stream_current: true, perception_refreshing: false }),
+    mcp_profiles_get: () => {
+      const assigned = {};
+      for (const id of Object.values(W.assigned)) assigned[id] = (assigned[id] || 0) + 1;
+      return { profiles: clone(W.profiles), assigned, assignments: W.rows.filter(r => r.index != null).map(r => ({ player_id: r.player_id, profile: W.assigned[r.player_id] || null, role: r.role })),
+        targets: ['fleet', 'planet'], ambits: ['space', 'air', 'land', 'water'], catalog: [], slots_per_ambit: 4, schema: 2 };
+    },
+    mcp_config_bundle: () => ({ policies: {}, loops: clone(W.loops), raid_postures: clone(W.postures), order_limits: clone(W.limits), doctrine: { posture: W.loops.raid.posture, pinned_target: null, autonomy: W.loops.raid.autonomy } }),
+    mcp_config_set: a => {
+      const p = a.payload || {};
+      if (a.domain === 'order_limit') {
+        const row = W.limits.find(r => r.id === p.order);
+        if (!row) throw new Error('Order has no transaction limit');
+        if (row.limit !== p.expected) throw new Error('Transaction limit changed. Refresh Orders.');
+        row.limit = p.limit;
+        const o = orderRow(p.order); if (o) o.budget.limit = p.limit;
+        return { ok: true, order: p.order, limit: p.limit };
+      }
+      if (a.domain === 'loop') { W.loops[p.loop] = clone(p.config); return { ok: true }; }
+      if (a.domain === 'replication_limits') {
+        const c = W.replication.config;
+        if (['ceiling', 'max_per_round', 'interval_secs', 'min_share_mw'].some(k => c[k] !== p.expected[k])) throw new Error('Replication limits changed. Refresh capacity and review again.');
+        Object.assign(c, p.limits);
+        return { ok: true, limits: clone(p.limits) };
+      }
+      if (a.domain === 'profile') {
+        if (p.action === 'assign') {
+          const row = W.rows.find(r => r.player_id === p.player);
+          if (!row) throw new Error('no such player ' + p.player);
+          W.assigned[p.player] = p.id;
+          return { ok: true, activity: null };
+        }
+        if (p.action === 'save') {
+          const d = p.profile, old = W.profiles.find(x => x.id === d.id);
+          if (old && old.builtin) throw new Error('built-in profiles are read-only');
+          const next = Object.assign(old || { builtin: false, replication_weight: 0, preview: { verdict: 'ok' }, temperament_label: 'Loose' }, { document: clone(d), id: d.id, label: d.label, capabilities: d.capabilities, loadout: d.loadout, defence: d.defence, temperament: d.temperament, limits: d.limits });
+          if (!old) W.profiles.push(next);
+          return { ok: true };
+        }
+        if (p.action === 'weight') { W.profiles.find(x => x.id === p.id).replication_weight = p.weight; return { ok: true }; }
+      }
+      throw new Error('No sample write for ' + a.domain);
+    },
+    mcp_feed_lines: a => {
+      if (a.actor === 'ORDER Harvest') return { lines: [{ id: 'h1', t_ms: min(1), actor: 'ORDER', order: 'Harvest', severity: 'info', words: '· Vanta-018 refined ore on 2-9018', lines: [{ id: 'h1a', t_ms: min(2), actor: 'ORDER', order: 'Harvest', severity: 'info', words: '· Vanta-020 began mine on 2-9020' }] }] };
+      if (a.subject && a.subject.id === '1-9017') return { lines: [{ id: 'a1', t_ms: min(5), actor: 'ORDER', order: 'Raid', severity: 'notice', words: 'Asked the Cluster for a raid proof.' }, { id: 'a2', t_ms: min(12), actor: 'THEM', severity: 'important', words: 'Command Ship destroyed by Kestrel.' }] };
+      return { lines: [] };
+    },
+    mcp_war_targets: a => {
+      const f = typeof a.filter === 'string' ? a.filter : 'all';
+      const rows = W.targets.filter(r => (f === 'picked' ? r.gate.picked : f === 'open' ? r.window.open : true));
+      return { rows: clone(rows), total: rows.length, page: 0, page_size: a.page_size || 50, pages: 1, sort: a.sort || 'net',
+        counts: { raidable: W.targets.length, picked: W.targets.filter(r => r.gate.picked).length, window_open: W.targets.filter(r => r.window.open).length, rivals: 2 },
+        protected_not_listed: 0, rivals_first: W.loops.raid.rivals_first, min_score: 40, min_ore: 100, at_block: 2612440, scanned_at_ms: min(2), gaps: [] };
+    },
+    mcp_war_bundle: () => ({ lists: { grudges: [], priority_guilds: [], allies: [], allied: [], partners: [], rival_guilds: [], yours: ['0-1'], protected_players: [] }, targets: [],
+      expeditions: [{ raider_player: '1-9002', raider_index: 2, fleet_id: '9-9002', home_planet: '2-9002', target_planet: '2-8851', target_player: '1-4410', started_ms: min(9), hashing: true, siege_shots: 0, idle_rounds: 0, cmd_moves: 0, hunt: false, kills: 0, last_alive: [], returning: null, left_home: true, note: '' }],
+      incidents: [], shot_budget: { used: 0, cap: 12 }, response: clone(W.loops.response), raid: clone(W.loops.raid), postures: ['cautious', 'opportunist', 'aggressive'] }),
+    mcp_raids: () => ({ raids: clone(W.raids), live: 3, ours: 5, finished: 3, spectators: {}, unidentified: 0, height: 2612440, stale_after_ms: 3600000, fetched_at_ms: Date.now() }),
+    mcp_raid_state: a => {
+      const planet = a.planetId || (a.fleetId === '9-9002' ? '2-8851' : null);
+      if (planet !== '2-223' && planet !== '2-8851') return { snapshot: null, reason: 'no state for ' + (a.planetId || a.fleetId) };
+      const mine = planet === '2-223';
+      const st = (id, type_name, side, destroyed) => ({ id, type_name, category: 'fleet', ambit: 'space', slot: 0, health: destroyed ? 0 : 3, max_health: 3, destroyed: !!destroyed, online: !destroyed, side, owner: side === 'defender' ? (mine ? YOU : '1-4410') : (mine ? '1-88' : '1-9002') });
+      return { generation: 1, snapshot: { planet_id: planet, owner: mine ? YOU : '1-4410', owner_name: mine ? 'You' : 'Cinder Deep', planetary_shield: mine ? 620 : 550, raid_status: 'ongoing', fleets: [], slots: {}, stored_ore: mine ? 120 : 640, struct_types: {},
+        structs: [st('5-1', 'Command Ship', 'defender'), st('5-2', 'Starfighter', 'defender'), st('5-3', 'Tank', 'defender', true), st('5-9', 'Battleship', 'attacker')] }, catalog: [] };
+    },
+    mcp_raid_view_open: a => ({ ok: true, label: 'raidview-' + (a.planetId || a.fleetId) }),
+    mcp_ticket_preview: a => {
+      if (a.act === 'raid') {
+        const out = { act: 'raid', planet: a.args.planet, raider: a.args.raider, fleet: '9-' + String(a.args.raider).slice(2), plan: { label: 'Raid ' + a.args.planet },
+          effect: [{ label: 'Travel', value: 'fleet leaves home' }, { label: 'Charge', value: '5 of 5', warn: false }, { label: 'Shield', value: '400 · ready in 6 min', warn: true }], signs: [{ msg: 'fleet_move', count: 1 }], signs_words: '1 fleet move', signatures: 1, signs_as: { id: a.args.raider }, gaps: [], built_at_block: 2612440 };
+        if (a.args.planet === '2-7102') out.refusal = { words: 'Raid 2-7102 not sent · no raider reaches water', code: 'no_reach' };
+        return out;
+      }
+      if (a.act === 'raid_call_off') {
+        if (a.args.fleet !== '9-9002') return { act: 'raid_call_off', refusal: { words: 'No raid to call off for ' + a.args.fleet, code: 'no_raid' } };
+        return { act: 'raid_call_off', fleet: '9-9002', planet: '2-8851', effect: [{ label: 'Returns to', value: '2-9002' }, { label: 'Proof', value: 'abandoned', warn: true }], signs: [{ msg: 'fleet_move', count: 1 }], signs_words: '1 fleet move', signatures: 1, signs_as: { id: '1-9002' }, built_at_block: 2612440 };
+      }
+      throw new Error('No sample preview for ' + a.act);
+    },
+    mcp_ticket_sign: a => {
+      if (a.act === 'raid') { W.raids.unshift({ planet_id: a.args.planet, fleet_id: '9-' + String(a.args.raider).slice(2), status: 'initiated', updated_ms: Date.now(), seized_ore: 0, defender: null, attacker: a.args.raider, our_side: 'attacker', live: true, stale: false }); return { ok: true, key: 'raid:' + a.args.planet, result: { words: 'Raid on ' + a.args.planet + ' sent' }, steps: [{ msg: 'fleet_move', done: true }] }; }
+      if (a.act === 'raid_call_off') { W.raids = W.raids.filter(r => !(r.fleet_id === a.args.fleet && r.live)); return { ok: true, key: 'call_off:' + a.args.fleet, result: { words: 'Fleet ' + a.args.fleet + ' returning home' } }; }
+      throw new Error('No sample sign for ' + a.act);
+    },
+    mcp_protect: () => ({ protect_own: W.protect, words: W.protect ? 'Protect on' : 'Protect off' }),
+    mcp_protect_set: a => { W.protect = a.protect_own; return { protect_own: W.protect, words: '' }; },
+    mcp_doctrine: () => ({ private: true, guild_names: {}, version: clone(W.doctrine[0]), window: '14d', from_ms: min(20160), counts: {}, settings: { raid: clone(W.loops.raid), defend: clone(W.loops.defend), response: clone(W.loops.response) },
+      patrol_held: false, patrol_stash: null, protect: { protect_own: W.protect }, picks: { next: [], stopped: [] }, captains: {}, lists: {} }),
+    mcp_doctrine_versions: () => ({ versions: clone(W.doctrine), protect: { protect_own: W.protect }, private: true, block_secs: 6 }),
+    mcp_doctrine_restore: a => {
+      const from = W.doctrine.find(v => v.v === a.v);
+      if (!from) throw new Error('no version ' + a.v);
+      W.doctrine.forEach(v => { v.current = false; });
+      const next = { v: W.doctrine[0].v + 1, at_ms: Date.now(), by: 'YOU', words: 'restored version ' + a.v, lines: [], restores: a.v, current: true };
+      W.doctrine.unshift(next);
+      return clone(next);
+    },
+    mcp_armada_structs: a => {
+      const g = a.filter && a.filter.hull_group, owners = (g && g.owners) || [];
+      const all = [struct('5-21', 'Command Ship', 'space', 0, 6, 'destroyed', '1-9017'), struct('5-12', 'Starfighter', 'space', 2, 3, 'online', '1-9017'), struct('5-8', 'Interceptor', 'air', 3, 3, 'online', '1-9017'),
+        struct('5-15', 'Tank', 'land', 3, 4, 'offline', '1-9017'), struct('5-30', 'Command Ship', 'space', 0, 6, 'destroyed', '1-9003')];
+      let rows = all.filter(s => owners.includes(s.owner) && (g.view !== 'command_ships' || s.type_name === 'Command Ship'));
+      const conditions = { damaged: 0, full: 0, destroyed: 0, building: 0, unknown: 0 };
+      const bucket = s => (s.state === 'destroyed' ? 'destroyed' : s.hp < s.hp_max ? 'damaged' : 'full');
+      for (const s of rows) conditions[bucket(s)]++;
+      if (g.condition !== 'all') rows = rows.filter(s => bucket(s) === g.condition);
+      return { rows, total: rows.length, page: 0, page_size: 25, pages: 1, sort: a.sort || 'hp_share', at_block: 2612440, conditions };
+    },
+    mcp_mass_action: a => {
+      const r = a.request;
+      if (r.action !== 'sweep_alpha') throw new Error("unknown mass action '" + r.action + "'");
+      const entries = W.rows.filter(x => x.index != null && x.role !== 'bait' && !x.err && x.charge >= 8).map(x => ({ player_id: x.player_id, index: x.index, name: x.name, amount_ualpha: String(x.alpha_ualpha - 2000000), alpha_before: x.alpha_ualpha / 1e6 }));
+      if (r.mode === 'dry_run') return { mode: 'dry_run', entries, respect_behaviour: false, total_alpha: entries.reduce((n, e) => n + Number(e.amount_ualpha) / 1e6, 0), skipped: [{ player_id: '1-9021', name: 'Vanta-021', reason: 'stale row (last read failed)' }], to_owner_id: YOU, roster_age_ms: 120000, note: "sending resets each sender's charge" };
+      if (!Array.isArray(r.plan) || !r.plan.length) throw new Error('execute requires the dry-run plan');
+      W.sweepJobs++;
+      return { job_id: 'sweep-' + W.sweepJobs, accepted: r.plan.length, skipped_stale: 0, skipped_players: [] };
+    },
+    terminal_replication: () => {
+      const c = W.replication, n = id => W.rows.filter(r => r.index != null && behaviourOf(r) === id).length;
+      return Object.assign(clone(c), { queue_instance: 'q', queue_reading: 1, last_request: null, order_held: !!orderRow('replicate').hold, room_now: 2, room_reason: 'energy',
+        energy: { connection_capacity_mw: 5000000, substation_id: '4-7', connection_max_mw: 6000000, connection_count: 15, queue: c.queue, after_queue_mw: 4200000, min_share_mw: c.config.min_share_mw, supportable_more: 2 },
+        hashing: { cpu_1m: 0.4, pending: 3, workers: 4, running: 2, max_concurrent: 4, saturated: false }, rates: {},
+        snapshots: W.profiles.map(p => ({ id: p.id, weight: p.replication_weight, n: n(p.id) })) });
+    },
+    mcp_queue_replication: a => {
+      const r = a.request;
+      if (!(r.count >= 1 && r.count <= 50)) throw new Error('Choose 1 to 50 births and review the request again.');
+      if (r.operator !== YOU) throw new Error('The acting player changed. Reopen replication.');
+      if (orderRow('replicate').hold) throw new Error('The Replicate Order is held. Resume it before adding births.');
+      W.replication.queue += r.count;
+      return { accepted: clone(r) };
+    },
+    mcp_behaviour_preview: a => {
+      if (!W.profiles.some(p => p.id === a.behaviour)) throw new Error("no behaviour '" + a.behaviour + "'");
+      return { effect: [{ label: 'Raiders', value: '4 → ' + (4 + (a.ids || []).length) }, { label: 'Ore a day', value: '−' + 70 * (a.ids || []).length }, { label: 'Needs', value: (a.ids || []).length + ' Command Ships' }], players: (a.ids || []).length, to: { id: a.behaviour, name: a.behaviour }, window_h: 24, gaps: [] };
+    },
+    terminal_fleet_where: a => {
+      const row = W.rows.find(r => r.player_id === a.player);
+      if (!row) throw new Error(a.player + ': not in the snapshot');
+      const f = W.fleets[a.player] || { at: row.planet_id, home: row.planet_id };
+      return { player: a.player, is_primary: row.role === 'primary', locally_held: true, fleet_id: row.fleet_id, at: f.at, height: 2612440, home: f.home, away: false };
+    },
+    terminal_fleet_move: a => { W.fleets[a.player] = { at: a.destination, home: a.destination }; return { ok: true, words: 'Fleet moved to ' + a.destination }; },
+  });
+})();

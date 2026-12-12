@@ -204,20 +204,19 @@ fn summarize(component: &Value) -> String {
 /// - Façade action kinds → the main game window (app-wide emit; the main
 ///   window's renderer executes them). These only occur when the agent
 ///   deliberately drives the game UI.
-/// - Everything else → the BOARD window. `show_ui` has already made a prompt
-///   a Needs-you row and a notice an AGENT feed line, which is all Command
-///   draws; this emit is for a Team Ops window (the `command_layer` setting
-///   off), which still renders its own cards. If the board is closed: a
-///   `notify` also lands in the Team Ops feed; a `prompt` OPENS the board (an
-///   ask-mode policy or an agent's question is player-sanctioned) so the row
-///   is in front of them. Emits to a freshly opened window are retried while
-///   the page loads; the Team Ops renderer dedupes by directive_id.
+/// - Everything else → the Console. `show_ui` has already made a prompt a
+///   Needs-you row and a notice an AGENT feed line, which is how the Console
+///   draws them; the event tells an open Console to show what needs you now.
+///   If no Console is open: a notice is its feed line and nothing more; a
+///   prompt OPENS the Console (an ask-mode policy or an agent's question is
+///   player-sanctioned) so the row is in front of them. Emits to a freshly
+///   opened window are repeated while the page loads; the Console acts on a
+///   question once (console/needs.js).
 async fn deliver(
     app_handle: &tauri::AppHandle,
     directive: &UiDirective,
     is_prompt: bool,
 ) -> Result<(), String> {
-    use tauri::Manager;
     // NB: Tauri v2 `emit` BROADCASTS to every window, so `w.emit(...)` on the
     // board handle would still reach the main window's `mcp_ui_directive`
     // listener and draw the overlay on the game view. Use `emit_to(<label>, …)`
@@ -230,25 +229,22 @@ async fn deliver(
         .map_err(|e| format!("Failed to emit UI directive: {}", e));
     }
     let mut just_spawned = false;
-    if app_handle.get_webview_window("board").is_none() {
+    if !crate::mcp::command_windows::console_is_open(app_handle) {
         if is_prompt {
             // The question is already a Needs-you row (the HUD keycap, the
-            // menu bar and ⌘K count it); the window only brings it forward.
-            if !crate::mcp::board_window::spawn_window(app_handle) {
+            // menu bar and ⌘K count it); the Console only brings it forward.
+            if !crate::mcp::command_windows::summon_console(app_handle, "an agent or a policy asks") {
                 return Ok(());
             }
             just_spawned = true;
         } else {
-            let mut l = crate::mcp::feed::FeedLine::new(crate::mcp::feed::Actor::Agent, crate::mcp::feed::clean(&summarize(&directive.component)))
-                .sev(crate::mcp::feed::Severity::Notice);
-            l.subject = Some(crate::mcp::feed::Ref::new("agent", "ui", Some("Agent".into())));
-            crate::mcp::feed::report(l);
+            // The notice is already an AGENT feed line (`note_line`).
             return Ok(());
         }
     }
     let attempts = if just_spawned { 8 } else { 1 };
     for i in 0..attempts {
-        if app_handle.get_webview_window("board").is_some() {
+        if crate::mcp::command_windows::console_is_open(app_handle) {
             let _ = crate::mcp::events::emit(
                 app_handle,
                 crate::mcp::events::AppEvent::UiDirective { main: false, directive: serde_json::to_value(directive).unwrap_or_default() },
@@ -298,8 +294,8 @@ pub async fn show_ui(
         component,
     };
 
-    // Command draws no overlay: a question is a Needs-you row, a notice an
-    // AGENT feed line. The emit below still reaches a Team Ops window.
+    // No overlay: a question is a Needs-you row, a notice an AGENT feed line.
+    // The emit below tells an open Console that a question arrived.
     let kind = directive.component.get("kind").and_then(|k| k.as_str()).unwrap_or("");
     if kind == "dismiss" {
         if let Some(target) = directive.component.get("target_id").and_then(|v| v.as_str()) {

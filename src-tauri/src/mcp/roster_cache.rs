@@ -1210,10 +1210,9 @@ pub fn ensure_background_refresh(app: tauri::AppHandle) {
         loop {
             tokio::time::sleep(std::time::Duration::from_millis(BG_TICK_MS)).await;
             crate::mcp::ledger::maybe_rebase(&client);
-            use tauri::Manager;
             if snapshot_path_ready() {
                 trigger_sweep(app.clone(), BG_TICK_MS as f64 - 5_000.0);
-            } else if app.get_webview_window("board").is_some() || app.get_webview_window(crate::mcp::command_windows::CONSOLE_LABEL).is_some() {
+            } else if crate::mcp::command_windows::console_is_open(&app) {
                 trigger_sweep(app.clone(), BG_REFRESH_MS as f64);
             }
         }

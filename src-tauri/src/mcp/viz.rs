@@ -1698,6 +1698,15 @@ pub async fn viz_wall(window: Option<String>, scope: Option<String>, group_by: O
     .await
 }
 
+/// Name the time window a timeline was read over and where its frames came
+/// from. The word goes in `window_word`: a timeline's own `window` is its
+/// shield-open spans, and writing the word there erased them.
+pub(crate) fn stamp_timeline(mut v: Value, window_word: &str, source: &str) -> Value {
+    v["window_word"] = json!(window_word);
+    v["source"] = json!(source);
+    v
+}
+
 /// `viz_timeline({window?, scope?, planet?})` → one raid's lanes. Without a
 /// planet: the scope's newest raid in the window.
 #[tauri::command(rename_all = "snake_case")]
@@ -1714,13 +1723,10 @@ pub async fn viz_timeline(window: Option<String>, scope: Option<String>, planet:
         let from = now - w.span_ms() as f64;
         with_db(|c| {
             let Some(p) = planet.clone().or(latest_raid_planet(c, &ctx, &sc, from, now)?) else {
-                return Ok(json!({ "planet": Value::Null, "scope": sc.key(), "window": w.word(), "frames": 0 }));
+                return Ok(json!({ "planet": Value::Null, "scope": sc.key(), "window": [], "window_word": w.word(), "frames": 0 }));
             };
             let frames = planet_frames(c, &p, from, now)?;
-            let mut v = timeline(&frames, &ctx, &sc, &p, now);
-            v["window"] = json!(w.word());
-            v["source"] = json!("record");
-            Ok(v)
+            Ok(stamp_timeline(timeline(&frames, &ctx, &sc, &p, now), w.word(), "record"))
         })
     })
     .await?;
@@ -1759,10 +1765,7 @@ pub async fn viz_timeline(window: Option<String>, scope: Option<String>, planet:
     let sc = Scope::parse(scope.as_deref())?;
     let v = tokio::task::spawn_blocking(move || {
         let ctx = Ctx::live(now);
-        let mut v = timeline(&frames, &ctx, &sc, &p, now);
-        v["window"] = json!(w.word());
-        v["source"] = json!("indexer");
-        v
+        stamp_timeline(timeline(&frames, &ctx, &sc, &p, now), w.word(), "indexer")
     })
     .await
     .map_err(|e| e.to_string())?;

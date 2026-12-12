@@ -1,9 +1,0 @@
-import {JSDOM} from 'jsdom';import fs from 'node:fs';import assert from 'node:assert/strict';
-const dom=new JSDOM('<header class="shell-header"></header><main></main>',{url:'http://localhost/board/console/index.html',runScripts:'outside-only'}),w=dom.window,streams=[],timers=new Map();let next=0,refreshes=0;
-w.EventSource=class{constructor(){this.closed=false;streams.push(this);}addEventListener(){}close(){this.closed=true;}};w.setTimeout=fn=>{timers.set(++next,fn);return next;};w.clearTimeout=id=>timers.delete(id);w.fetch=async()=>({ok:false,status:401,text:async()=>'{"error":"Unauthorized"}'});
-w.eval(fs.readFileSync('frontend/board-shim.js','utf8'));w.eval(fs.readFileSync('frontend/console/browser-connection.js','utf8'));w.addEventListener('hashchange',()=>refreshes++);
-const banner=w.document.querySelector('.browser-connection'),button=banner.querySelector('button');assert.equal(banner.hidden,true);
-streams[0].onopen();assert.equal(banner.hidden,true);streams[0].onerror();assert.equal(streams[0].closed,true);assert.match(banner.textContent,/disconnected/);assert.equal(button.hidden,true);assert.equal(timers.size,1);
-const retry=[...timers.values()][0];timers.clear();retry();streams[1].onopen();assert.match(banner.textContent,/missed changes/);assert.equal(button.hidden,false);assert.equal(refreshes,0);button.click();assert.equal(refreshes,1);assert.equal(banner.hidden,true);
-streams[1].onerror();assert.equal(timers.size,1);await assert.rejects(w.__TAURI__.core.invoke('desktop_account_context'),e=>e==='Unauthorized');assert.equal(timers.size,0);assert.match(banner.textContent,/Session expired/);assert.equal(button.hidden,true);streams[1].onopen();assert.match(banner.textContent,/Session expired/);assert.equal(refreshes,1);dom.window.close();
-console.log('Browser recovery: silent healthy state, visible disconnect, explicit refresh after reconnect, expired-session retry cancellation and no action replay passed.');

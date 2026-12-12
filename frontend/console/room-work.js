@@ -1,0 +1,554 @@
+/* Structs Desktop — Work: the proof queue, the Cluster, the hash engine.
+ *
+ * Routes (the root is `cluster`, the rail calls it WORK):
+ *   #cluster                         the Cluster (other windows open #cluster meaning this)
+ *   #cluster/queue                   proof queue
+ *   #cluster/queue/task/<id>         one proof, opened
+ *   #cluster/queue/finished          solved proofs and the solve record
+ *   #cluster/cluster/grants          who may send proofs for whom
+ *   #cluster/cluster/links[/<room>]  contributions, and what one would take now
+ *   #cluster/cluster/bounty[/<room>] bounty terms, what is owed, settle
+ *   #cluster/engine                  hash engine
+ *
+ * A difficulty has two units and the backend names both: the leading-zero bar
+ * (`current_difficulty`, drawn as ZEROS) and the decay range in blocks
+ * (`difficulty_target`, drawn as RANGE). They are never mixed here.
+ */
+(function () {
+  'use strict';
+  const K = window.Kit, Shell = window.Shell, S = window.ConsoleServices;
+  const OBJ = /^\d{1,2}-\d{1,9}$/, PLAYER = /^1-\d{1,9}$/;
+  const ui = { scope: 'active', rows: 40, everyone: false };
+
+  /* ── Small pieces ────────────────────────────────────────────────────── */
+  const val = r => (r && r.status === 'fulfilled' ? r.value : null);
+  const why = r => String((r && r.reason && (r.reason.message || r.reason)) || 'Unavailable');
+  const fin = v => v != null && v !== '' && Number.isFinite(Number(v));
+  const count = v => (fin(v) ? Number(v).toLocaleString('en-US') : '—');
+  const mhs = v => (fin(v) ? Number(v).toFixed(1) + ' MH/S' : '—');
+  function amt(v, denom) {
+    if (!fin(v)) return '—';
+    const x = Number(v), f = { maximumFractionDigits: 6 };
+    return denom === 'ualpha' ? (x / 1e6).toLocaleString('en-US', f) + ' ALPHA' : x.toLocaleString('en-US', f) + ' ' + K.up(denom || '');
+  }
+  function dur(ms) {
+    if (!fin(ms)) return '—';
+    const n = Number(ms);
+    if (n < 1000) return Math.round(n) + ' MS';
+    if (n < 60000) return (n / 1000).toFixed(1) + ' S';
+    return K.clock(n / 1000);
+  }
+  function person(id, name) {
+    if (!id) return K.L('—', 'hint');
+    const label = K.up(name && name !== id ? name : id);
+    if (!PLAYER.test(id)) return K.L(label);
+    const a = K.link(label, () => Shell.dossier(id));
+    a.classList.add('el'); a.title = id;
+    return a;
+  }
+  /* A text field that takes the room left in its row instead of its own width. */
+  const entry = K.entry;
+  const object = id => (OBJ.test(id || '') ? K.link(id, () => Shell.dossier(id)) : K.L(id || '—'));
+  const head = (label, hash, title, ...more) => K.row(K.back(label, hash), K.L(K.up(title)), ...more);
+  const hash = (...parts) => '#cluster/' + parts.map(encodeURIComponent).join('/');
+  const messages = () => K.door('', null, () => Shell.talk(), 'Cluster messages');
+  const base = id => String(id || '').split(':')[0];
+  const STAGE = { running: ['HASHING', 'default'], waiting: ['WAITING', 'warning'], starting: ['STARTING', 'warning'], completed: ['SOLVED', 'solid'], finished: ['SOLVED', 'solid'] };
+  const stage = s => { const m = STAGE[s]; return m ? K.B(m[0], m[1]) : K.B(K.up(s || 'UNKNOWN'), 'destructive'); };
+  const active = t => ['running', 'waiting', 'starting'].includes(t.status);
+  const ORDER = o => (!o ? ['—'] : o.state === 'blocked' ? ['BLOCKED' + (o.blocked_by ? ' BY ' + K.up(o.blocked_by) : ''), 'warning'] : [K.up(o.state || '—'), o.state === 'running' ? 'primary' : 'hint']);
+  const AUTH = { owner: 'OWNER', granted: 'GRANTED', guild_rank: 'GUILD RANK', denied: 'NO' };
+
+  /* A read that keeps itself current. `hold()` true skips a re-read (a draft
+     is open, or a ticket is on screen); a failed re-read keeps the last good
+     reading on screen rather than blanking it. */
+  async function live(ctx, read, draw, what, ms, hold) {
+    const slot = K.stack(K.loading(what));
+    ctx.host.append(slot);
+    let drawn = false, busy = false;
+    const once = async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const data = await read();
+        if (!ctx.alive()) return;
+        slot.replaceChildren(); K.add(slot, [draw(data)]); drawn = true;
+      } catch (e) {
+        if (ctx.alive() && !drawn) slot.replaceChildren(K.failed(e, ctx.refresh));
+      } finally { busy = false; }
+    };
+    if (ms) {
+      const t = setInterval(() => { if (!document.hidden && !Shell.state.floats.size && !(hold && hold())) once(); }, ms);
+      ctx.cleanup(() => clearInterval(t));
+    }
+    await once();
+  }
+  /* A write that does not sign: disabled in flight, then the room is read again. */
+  async function write(ctx, button, status, act) {
+    if (button.hasAttribute('aria-disabled')) return;
+    K.disable(button, true);
+    status.replaceChildren(K.loading('SAVING'));
+    try { await act(); if (ctx.alive()) ctx.refresh(); }
+    catch (e) { if (ctx.alive()) { status.replaceChildren(K.failed(e)); K.disable(button, false); } }
+  }
+  const signed = (ctx, opts) => Shell.ticket(opts).then(ok => { if (ok && ctx.alive()) ctx.refresh(); return ok; });
+
+  /* ── QUEUE ───────────────────────────────────────────────────────────── */
+  const readQueue = async () => {
+    const [work, links] = await Promise.allSettled([S.operations(), S.cluster()]);
+    if (work.status === 'rejected') throw work.reason;
+    const data = work.value;
+    if (!data || !Array.isArray(data.tasks) || !data.counts) throw new Error('Proof queue unavailable.');
+    const shared = new Map();
+    const c = val(links);
+    for (const p of (c && c.cluster && c.cluster.proofs) || []) shared.set(p.object, p);
+    return { data, shared, cluster: c };
+  };
+  const taskName = t => K.up((t.task_type || 'PROOF') + ' ' + t.task_id);
+  const taskFor = (t, shared) => { const p = shared.get(t.task_id); return p && p.for ? person(p.for.player, p.for.name) : K.L('OWN', 'hint'); };
+  const solved24 = data => (Array.isArray(data.pow_stats) ? data.pow_stats.reduce((n, r) => n + (Number(r.solves) || 0), 0) : null);
+
+  function pauseTicket(ctx, counts) {
+    return signed(ctx, {
+      title: 'Pause hashing', verb: 'PAUSE', tone: 'destructive',
+      rows: [['running', count(counts.running), 'warning'], ['waiting', count(counts.waiting)], ['proofs', 'CANCELLED', 'destructive']],
+      sign: async () => { const before = await S.engineSettings(); await S.saveEngineSettings(before, { ...before, enabled: false }, () => true); return { message: 'Hashing paused' }; },
+    });
+  }
+
+  function queue(ctx) {
+    if (ctx.rest[0] === 'task' && ctx.rest[1]) return task(ctx, ctx.rest[1]);
+    if (ctx.rest[0] === 'finished') return finished(ctx);
+    live(ctx, readQueue, ({ data, shared, cluster }) => {
+      const cfg = data.hash_config || {}, total = solved24(data);
+      const stats = K.grid(4, K.stat('RUNNING', count(data.counts.running), 'PROOFS'), K.stat('WAITING', count(data.counts.waiting)),
+        K.stat('SOLVED', total == null ? '—' : count(total), '24 HOURS', 'primary'), K.stat('FOR OTHERS', cluster ? count(cluster.helped) : '—', 'THIS SESSION'));
+      const scopes = [['active', 'ACTIVE'], ['waiting', 'WAITING'], ['all', 'ALL']];
+      const list = data.tasks.filter(t => ui.scope === 'all' || (ui.scope === 'waiting' ? ['waiting', 'starting'].includes(t.status) : active(t)));
+      const shown = list.slice(0, ui.rows);
+      const out = [stats];
+      if (cfg.enabled === false) {
+        const status = K.col(), resume = K.btn('RESUME', 'primary', () => write(ctx, resume, status, async () => { const before = await S.engineSettings(); await S.saveEngineSettings(before, { ...before, enabled: true }, ctx.alive); }));
+        out.push(K.row(K.alert('HASHING PAUSED', 'warning'), K.sp(), resume), status);
+      }
+      out.push(K.chips(...scopes.map(([id, label]) => K.chip(label, id === ui.scope, () => { ui.scope = id; ui.rows = 40; ctx.refresh(); })), K.sp(), K.L(shown.length ? '1–' + shown.length + ' OF ' + list.length : '0', 'hint')));
+      if (!list.length) out.push(K.empty(data.tasks.length ? 'NO PROOFS IN THIS VIEW' : 'NO PROOFS QUEUED'));
+      else {
+        out.push(K.table([['TASK', 28], ['FOR', 22], ['STAGE', 18], ['ZEROS', 12], ['NEXT', 20]],
+          shown.map(t => [taskName(t), taskFor(t, shared), stage(t.status), count(t.current_difficulty), K.L(t.status === 'completed' ? 'DONE' : K.up(t.eta || '—'), 'hint')]),
+          { doors: (r, i) => (shared.has(shown[i].task_id) ? messages() : null), onRow: i => Shell.go(hash('queue', 'task', shown[i].task_id)) }));
+        if (list.length > shown.length) out.push(K.row(K.link('MORE', () => { ui.rows += 40; ctx.refresh(); })));
+      }
+      const foot = K.row(K.link('FINISHED', hash('queue', 'finished')), K.sp());
+      if (cfg.enabled !== false) foot.append(K.btn('PAUSE HASHING', 'secondary', () => pauseTicket(ctx, data.counts)));
+      out.push(foot);
+      return out;
+    }, 'READING PROOFS', 5000);
+  }
+
+  function task(ctx, id) {
+    const back = hash('queue');
+    live(ctx, readQueue, ({ data, shared }) => {
+      const t = data.tasks.find(x => x.task_id === id);
+      if (!t) return [head('QUEUE', back, id), K.empty('THIS PROOF IS NO LONGER QUEUED')];
+      const pct = /^\d+(\.\d+)?%$/.test(t.percent_complete || '') ? Number(t.percent_complete.slice(0, -1)) : null;
+      const subject = base(t.task_id), sharedRow = shared.get(t.task_id);
+      const diff = K.sec('DIFFICULTY', K.kv('NOW', count(t.current_difficulty) + ' ZEROS'), K.kv('RANGE', count(t.difficulty_target) + ' BLOCKS'),
+        K.kv('AGE', count(t.block_age) + ' BLOCKS'), K.kv('STARTED AT BLOCK', count(t.block_start)), K.kv('BLOCKS LEFT', count(t.blocks_remaining)));
+      if (t.target_source) diff.lastChild.append(K.kv('RANGE FROM', K.up(t.target_source), 'warning'), K.kv('STARTED AGAIN', count(t.retunes)));
+      const prog = K.sec('PROGRESS', K.tight(K.L(t.status === 'completed' ? 'SOLVED' : pct == null ? '—' : t.percent_complete), K.sp(), K.L(t.status === 'completed' ? 'DONE' : K.up(t.eta || '—'), 'hint')), K.bar(t.status === 'completed' ? 100 : pct || 0),
+        K.kv('SINCE', t.state_since_ms > 0 ? K.ago(t.state_since_ms) : '—'));
+      if (t.result_exists) prog.lastChild.append(K.kv('SOLVED AT', count(t.result_difficulty) + ' ZEROS', 'primary'));
+      const acts = K.sec('DO');
+      const body = acts.lastChild;
+      if (OBJ.test(subject)) body.append(K.link('OPEN ' + subject, () => Shell.dossier(subject)));
+      if (OBJ.test(t.target_id || '') && t.target_id !== subject) body.append(K.link('OPEN ' + t.target_id, () => Shell.dossier(t.target_id)));
+      if (/^2-\d{1,9}$/.test(t.target_id || '')) body.append(K.link('SHOW ON MAP', () => Shell.map(t.target_id)));
+      if (sharedRow) body.append(K.link('CLUSTER MESSAGES', () => Shell.talk()));
+      if (active(t) && !t.result_exists && t.run_id) {
+        body.append(K.link('CANCEL', () => Shell.ticket({
+          title: 'Cancel proof', verb: 'CANCEL PROOF', tone: 'destructive',
+          rows: [['task', taskName(t)], ['stage', K.up(t.status)], ['tried', K.num(t.iterations) + ' HASHES']],
+          sign: async () => { await S.stopProof(t.task_id, t.run_id); return { message: 'Proof cancelled' }; },
+        }).then(ok => { if (ok && ctx.alive()) Shell.go(back); }), 'destructive'));
+      }
+      return [
+        head('QUEUE', back, (t.task_type || 'PROOF') + ' ' + t.task_id, stage(t.status), K.sp(), sharedRow ? messages() : null),
+        K.grid(4, K.stat('FOR', sharedRow && sharedRow.for ? K.up(sharedRow.for.name || sharedRow.for.player) : 'OWN'), K.stat('NEEDS', count(t.current_difficulty), 'LEADING ZEROS'),
+          K.stat('TRIED', K.num(t.iterations), 'HASHES'), K.stat('RATE', fin(t.hashrate_per_ms) && t.hashrate_per_ms > 0 ? (t.hashrate_per_ms / 1000).toFixed(1) : '—', 'MH/S', 'primary')),
+        K.grid('minmax(0, 1fr) 210px', K.stack(diff, prog), acts),
+      ];
+    }, 'READING PROOF', 5000);
+  }
+
+  function finished(ctx) {
+    live(ctx, readQueue, ({ data, shared, cluster }) => {
+      const done = data.tasks.filter(t => t.status === 'completed'), bus = (cluster && cluster.bus) || null, total = solved24(data);
+      const box = (name, v, mod) => K.bxrow(K.L(name), K.sp(), K.B(v, mod));
+      const flow = K.grid(4, box('SOLVED 24H', total == null ? '—' : count(total)), box('HELD', count(data.counts.completed)),
+        box('CLUSTER SENT', bus ? count(bus.accepted_total) : '—', 'solid'), box('REFUSED', bus ? count((Number(bus.refused_ceiling) || 0) + (Number(bus.refused_other) || 0)) : '—', bus && (bus.refused_ceiling || bus.refused_other) ? 'destructive' : 'default'));
+      const out = [head('QUEUE', hash('queue'), 'FINISHED'), flow];
+      out.push(K.sec('SOLVED · HELD HERE', done.length
+        ? K.table([['TASK', 34], ['FOR', 26], ['SOLVED AT', 20], ['RESULT', 20]], done.map(t => [taskName(t), taskFor(t, shared), fin(t.result_difficulty) ? count(t.result_difficulty) + ' ZEROS' : '—', K.B('SOLVED', 'solid')]),
+          { doors: (r, i) => (shared.has(done[i].task_id) ? messages() : null), onRow: i => Shell.go(hash('queue', 'task', done[i].task_id)) })
+        : K.empty('NO SOLVED PROOFS HELD')));
+      const stats = data.pow_stats;
+      out.push(K.sec('SOLVES · 24 HOURS', !Array.isArray(stats) ? K.failed((stats && stats.error) || 'Solve record unavailable')
+        : !stats.length ? K.empty('NO SOLVES RECORDED')
+          : K.table([['ENGINE', 18], ['SOLVES', 16], ['MEDIAN', 18], ['9 IN 10', 18], ['ZEROS', 12], ['RATE', 18]],
+            [...stats].sort((a, b) => b.solves - a.solves).map(s => [K.up(s.engine || '—'), count(s.solves), dur(s.median_duration_ms), dur(s.p90_duration_ms), count(s.median_difficulty), fin(s.est_hashrate_hps) ? (s.est_hashrate_hps / 1e6).toFixed(1) + ' MH/S' : '—']))));
+      const feed = (cluster && cluster.feed) || [];
+      if (feed.length) out.push(K.sec('CLUSTER · LATELY', ...feed.slice(0, 8).map(f => K.tight(K.L(K.ago(f.at_ms), 'hint'), K.B(K.up(f.kind || ''), f.kind === 'refused' ? 'destructive' : 'default'), K.el('span', 'sui-text-tiny sx-body-text el', f.text || '')))));
+      return out;
+    }, 'READING PROOFS', 15000);
+  }
+
+  /* ── CLUSTER ─────────────────────────────────────────────────────────── */
+  const owedOf = c => (c.settled_at != null ? 0 : fin(c.amount_base) && fin(c.paid_base) ? Math.max(0, c.amount_base - c.paid_base) : null);
+  function owedTotals(credits) {
+    const m = new Map();
+    for (const c of credits || []) { const o = owedOf(c); if (o) m.set(c.denom, (m.get(c.denom) || 0) + o); }
+    return [...m];
+  }
+  async function readCluster() {
+    const [links, config, signing, ledger] = await Promise.allSettled([S.cluster(), S.clusterConfig(), S.clusterSigning(), S.clusterLedger()]);
+    if (links.status === 'rejected') throw links.reason;
+    if (!links.value || !links.value.player_id) throw new Error('Cluster unavailable. Account not returned.');
+    return { data: links.value, config, signing, ledger };
+  }
+  function contributeTicket(ctx, operator, original, on, name) {
+    return signed(ctx, {
+      title: on ? 'Contribute' : 'Work alone', verb: on ? 'CONTRIBUTE' : 'WORK ALONE', tone: on ? 'primary' : 'destructive',
+      rows: [['cluster', name || '—'], ['contribute', on ? 'ON' : 'OFF', on ? 'primary' : 'warning'], ['slots', count(original.max_slots)], ['share', count(original.cap_pct) + '%']],
+      sign: async () => { await S.saveClusterConfig(operator, original, { ...original, enabled: on }); return { message: on ? 'Contributing' : 'Working alone' }; },
+    });
+  }
+
+  function cluster(ctx) {
+    const r = ctx.rest[0];
+    if (r === 'grants') return grants(ctx);
+    if (r === 'links') return ctx.rest[1] ? preview(ctx, ctx.rest[1]) : links(ctx);
+    if (r === 'bounty') return bounty(ctx, ctx.rest[1]);
+    const full = r === 'share';
+    let dirty = false;
+    live(ctx, readCluster, ({ data, config, signing, ledger }) => {
+      dirty = false;
+      const c = data.cluster || {}, bus = data.bus || {}, cfg = val(config) && val(config).config, sign = val(signing) && val(signing).config;
+      const name = (c.cluster && c.cluster.name) || data.guild_id || '';
+      const behind = bus.node_stalled === true || (c.work && c.work.state === 'blocked');
+      const state = data.helping !== true ? ['ALONE', null] : behind ? ['BEHIND', 'warning'] : ['IN SYNC', 'primary'];
+      const out = [];
+      if (data.helping === true && bus.node_stalled === true) out.push(K.alert('BEHIND THE CLUSTER · NODE ' + (fin(bus.node_lag) ? count(bus.node_lag) + ' BLOCKS BEHIND' : 'STALLED'), 'warning'));
+      else if (data.helping === true && c.work && c.work.state === 'blocked') out.push(K.alert('BEHIND THE CLUSTER · ' + K.up(c.work.blocked_detail || c.work.blocked_by || 'BLOCKED'), 'warning'));
+
+      /* Your share: a draft, saved in one press. */
+      const share = K.sec('YOUR SHARE');
+      const status = K.col();
+      if (!cfg || typeof cfg.enabled !== 'boolean') share.lastChild.append(K.failed(config.status === 'rejected' ? why(config) : 'Share settings unavailable'));
+      else {
+        const draft = { ...cfg }, sdraft = sign ? { ...sign } : null;
+        const save = K.btn('SAVE', 'primary', () => write(ctx, save, status, async () => {
+          if (Object.keys(cfg).some(k => draft[k] !== cfg[k])) await S.saveClusterConfig(data.player_id, cfg, draft);
+          if (sign && Object.keys(sign).some(k => sdraft[k] !== sign[k])) await S.saveClusterSigning(data.player_id, sign, sdraft);
+        }));
+        const touch = () => { dirty = Object.keys(cfg).some(k => draft[k] !== cfg[k]) || !!(sign && Object.keys(sign).some(k => sdraft[k] !== sign[k])); K.disable(save, !dirty); };
+        const stepped = (label, key, obj, min, max) => K.col(K.L(label, 'hint'), K.step(obj[key], label, v => { obj[key] = v; touch(); }, min, max));
+        const on = K.chk('CONTRIBUTE', draft.enabled, v => { draft.enabled = v; touch(); });
+        const signs = sdraft ? K.chk('SIGN FOR CLUSTER', sdraft.enabled, v => { sdraft.enabled = v; touch(); }) : K.kv('SIGN FOR CLUSTER', '—');
+        if (full) {
+          share.lastChild.append(K.grid(3, K.col(on, signs, K.chk('BOUNTIES FIRST', draft.prefer_paying, v => { draft.prefer_paying = v; touch(); })),
+            K.col(stepped('WORK LIMIT · SLOTS', 'max_slots', draft, 0, 64), stepped('SHARE OF SLOTS · %', 'cap_pct', draft, 0, 100)),
+            K.col(stepped('HARDEST · ZEROS', 'difficulty_threshold', draft, 1, 64), sdraft ? stepped('SIGNS · HOUR', 'max_per_hour', sdraft, 0, 100000) : null)),
+            K.tight(K.link('DISCARD', () => ctx.refresh(), 'hint'), K.sp(), save), status);
+        } else share.lastChild.append(on, signs, stepped('WORK LIMIT · SLOTS', 'max_slots', draft, 0, 64), K.tight(K.link('MORE', hash('cluster', 'share')), K.sp(), save), status);
+        touch();
+      }
+      share.lastChild.append(K.kv('WORK ORDER', ...ORDER(c.work)), K.kv('SIGN ORDER', ...ORDER(c.sign)));
+      if (full) {
+        const tune = cfg ? K.sec('NOW', K.grid(2, K.kv('CHECKS EVERY', count(cfg.interval_secs) + ' S'), K.kv('YOUR OWN FROM', count(data.own_threshold) + ' ZEROS'), K.kv('SIGNED THIS HOUR', count(bus.signed_this_hour) + ' OF ' + count(bus.ceiling)))) : null;
+        return [head('CLUSTER', hash('cluster'), 'YOUR SHARE', K.B(state[0], state[1] === 'warning' ? 'warning' : 'default')), ...out, share, tune];
+      }
+
+      const led = val(ledger), totals = led ? owedTotals(led.credits) : null;
+      const money = K.sec('BOUNTY', K.kv('OFFERED', count((data.links || []).filter(l => l.pay_enabled).length)), K.kv('IN THE CLUSTER', count((data.rates || []).length)));
+      if (!led) money.lastChild.append(K.kv('OWED', '—'));
+      else if (!totals.length) money.lastChild.append(K.kv('OWED', '0'));
+      else for (const [denom, v] of totals) money.lastChild.append(K.kv('OWED', amt(v, denom), 'warning'));
+      money.lastChild.append(K.tight(K.link('BOUNTY', hash('cluster', 'bounty'))));
+
+      /* Everyone this machine works with: what we hash for them, what they sent us. */
+      const people = new Map();
+      const P = (id, nm) => { let p = people.get(id); if (!p) { p = { id, name: '', now: 0, done: null, sent: null, last: 0, hashing: false, shared: false }; people.set(id, p); } if (nm) p.name = nm; return p; };
+      for (const p of c.proofs || []) if (p.for && p.for.player) { const x = P(p.for.player, p.for.name); x.shared = true; if (p.state !== 'finished') x.now++; }
+      for (const h of (val(config) && val(config).tally && val(config).tally.helped) || []) if (h.player_id) P(h.player_id).done = h.proofs;
+      for (const p of c.pherals_for_you || []) if (p.player) { const x = P(p.player, p.name); x.sent = p.sent; x.last = p.last_ms; x.hashing = p.hashing === true; }
+      const everyone = [...people.values()], rows = ui.everyone ? everyone : everyone.slice(0, 7);
+      const crew = K.sec('CLUSTER · ' + everyone.length, everyone.length
+        ? K.table([['WHO', 32], ['YOU HASH', 18], ['DONE', 14], ['SENT YOU', 16], ['LAST', 20]],
+          rows.map(p => [person(p.id, p.name), p.now ? p.now + ' NOW' : '—', p.done == null ? '—' : count(p.done), p.sent == null ? '—' : count(p.sent), p.hashing ? K.L('HASHING', 'primary') : K.L(p.last ? K.ago(p.last) : '—', 'hint')]),
+          { doors: (x, i) => (rows[i].shared ? messages() : null) })
+        : K.empty('NOBODY IN SYNC YET'));
+      if (everyone.length > 7) crew.lastChild.append(K.tight(K.link(ui.everyone ? 'FEWER' : 'ALL ' + everyone.length, () => { ui.everyone = !ui.everyone; ctx.refresh(); })));
+
+      const pass = data.last_pass;
+      const session = K.sec('THIS SESSION', K.grid(2, K.kv('FOR OTHERS', count(data.helped), 'primary'), K.kv('SENT TO CLUSTER', count(data.reported)),
+        K.kv('HASHING NOW', count(data.taking)), K.kv('LAST PASS', pass ? K.ago(pass.at_ms) : '—'),
+        K.kv('OWN', mhs(c.own_mhs)), K.kv('READY', pass ? count(pass.ripe) : '—'),
+        K.kv('CLUSTER', mhs(c.cluster_mhs)), K.kv('STARTED', pass ? count(pass.started) + ' · ' + count(pass.free) + ' FREE' : '—')),
+        ...(data.feed || []).slice(0, 3).map(f => K.tight(K.L(K.ago(f.at_ms), 'hint'), K.el('span', 'sui-text-tiny sx-body-text el', f.text || ''))));
+
+      const banner = K.col(K.D(state[0], state[1]), K.L(name ? 'WITH ' + K.up(name) : '—', 'hint'));
+      banner.classList.add('sx-flush');
+      out.push(K.grid('244px minmax(0, 1fr)', K.stack(banner, share, money), K.stack(crew, session)));
+      const foot = K.row(K.link('WHO SENDS FOR WHOM', hash('cluster', 'grants')), K.link('CONTRIBUTIONS · ' + (data.links || []).length, hash('cluster', 'links')), K.sp());
+      if (cfg && typeof cfg.enabled === 'boolean') {
+        foot.append(K.disable(K.btn('WORK ALONE', 'secondary', () => contributeTicket(ctx, data.player_id, cfg, false, name)), !cfg.enabled),
+          K.disable(K.btn(behind ? 'REJOIN' : 'CONTRIBUTE', 'secondary', () => contributeTicket(ctx, data.player_id, cfg, true, name)), cfg.enabled));
+      }
+      out.push(foot);
+      return out;
+    }, 'READING THE CLUSTER', 10000, () => dirty);
+    return undefined;
+  }
+
+  /* Who may send proofs for whom. */
+  function grants(ctx) {
+    ctx.load(async () => {
+      const [l, c] = await Promise.all([S.cluster(), S.clusterCrews()]);
+      if (!l || !l.player_id || !c || !Array.isArray(c.crews)) throw new Error('Permissions were not returned.');
+      return { data: l, crews: c.crews };
+    }, ({ data, crews }) => {
+      const me = data.player_id, sentBy = new Map((data.pherals || []).map(p => [p.player, p])), linkOf = new Map((data.links || []).filter(l => l.kind === 'player').map(l => [l.subject, l]));
+      const act = (kind, target, title, verb, rows, tone, extra) => signed(ctx, {
+        title, verb, tone, rows,
+        sign: async () => { await S.clusterContribute({ operator: me, kind, target, ...(extra || {}) }); return { message: title + ' sent' }; },
+      });
+      const mine = new Map();
+      for (const crew of crews) for (const p of crew.granted || []) if (!mine.has(p)) mine.set(p, 'GRANTED');
+      for (const l of linkOf.values()) if (l.they_can_help_me && l.they_can_help_me !== 'denied' && !mine.has(l.subject)) mine.set(l.subject, AUTH[l.they_can_help_me] || K.up(l.they_can_help_me));
+      const rows = [...mine].map(([p, how]) => {
+        const s = sentBy.get(p), l = linkOf.get(p);
+        return [person(p, (s && s.name) || (l && l.name)), how, s ? count(s.sent) : '—', s ? count(s.spent) : '—',
+          K.link('REVOKE', () => act('revoke', p, 'Revoke', 'REVOKE', [['player', p], ['may send your proofs', 'NO', 'destructive']], 'destructive'), 'destructive')];
+      });
+      for (const crew of crews) {
+        if (crew.guild_rank_open == null || !crew.guild_id) continue;
+        rows.push([object(crew.guild_id), 'RANK ' + crew.guild_rank_open + ' AND UP', '—', '—',
+          K.link('CLOSE', () => act('guild_close', crew.guild_id, 'Close to guild', 'CLOSE', [['guild', crew.guild_id], ['may send your proofs', 'NO', 'destructive']], 'destructive'), 'destructive')]);
+      }
+      const note = K.col();
+      const field = entry('Player id', '1-…', '');
+      const grant = K.btn('GRANT', 'secondary', () => {
+        const id = field.field.value.trim();
+        if (!PLAYER.test(id) || id === me) return void note.replaceChildren(K.alert('ENTER ANOTHER PLAYER ID · 1-…', 'warning'));
+        note.replaceChildren();
+        act('grant', id, 'Grant', 'GRANT', [['player', id], ['may send your proofs', 'YES', 'primary']]);
+      });
+      const t1 = K.sec('MAY SEND PROOFS FOR YOU', rows.length ? K.table([['WHO', 30], ['HOW', 22], ['SENT', 14], ['USED', 14], ['', 20]], rows) : K.empty('NOBODY YET'));
+      const give = K.sec('GRANT', K.tight(K.L('TO A PLAYER', 'hint'), field, grant), note);
+      if (data.guild_id) {
+        let every = true, rank = 1;
+        const open = K.btn('OPEN', 'secondary', () => act('guild_open', data.guild_id, 'Open to guild', 'OPEN',
+          [['guild', data.guild_id], ['ranks', every ? 'EVERY RANK' : 'RANK ' + rank + ' AND UP'], ['may send your proofs', 'YES', 'primary']], 'primary', { rank: every ? null : rank }));
+        give.lastChild.append(K.tight(K.L('TO GUILD ' + data.guild_id, 'hint'), K.chk('EVERY RANK', true, v => { every = v; }), K.step(1, 'Rank', v => { rank = v; }, 1, 99), K.sp(), open));
+      }
+      const theirs = (data.links || []).filter(l => l.kind === 'player' && l.i_can_help_them && l.i_can_help_them !== 'denied');
+      const t2 = K.sec('YOU MAY SEND FOR', theirs.length
+        ? K.table([['WHO', 40], ['HOW', 30], ['CONTRIBUTION', 30]], theirs.map(l => [person(l.subject, l.name), AUTH[l.i_can_help_them] || K.up(l.i_can_help_them), K.link('OPEN', hash('cluster', 'links', l.crew_id))]))
+        : K.empty('NOBODY YET'));
+      const bus = data.bus || {};
+      const right = K.stack(K.sec('THIS HOUR', K.kv('SIGNED', count(bus.signed_this_hour) + ' OF ' + count(bus.ceiling))),
+        K.sec('THIS SESSION', K.kv('SENT FOR YOU', count(bus.accepted_total), 'primary'), K.kv('REFUSED AT LIMIT', count(bus.refused_ceiling), bus.refused_ceiling ? 'warning' : null),
+          K.kv('REFUSED', count(bus.refused_other), bus.refused_other ? 'destructive' : null), K.kv('LAST', bus.last_frame_ms ? K.ago(bus.last_frame_ms) : '—'), K.kv('YOU SENT', count(data.reported))));
+      return [head('CLUSTER', hash('cluster'), 'WHO SENDS FOR WHOM'), K.grid('minmax(0, 1fr) 200px', K.stack(t1, t2), right), give];
+    }, 'READING PERMISSIONS');
+  }
+
+  /* Contributions: every link, and what each would take. */
+  function links(ctx) {
+    ctx.load(async () => {
+      const [l, c] = await Promise.all([S.cluster(), S.clusterCrews()]);
+      if (!l || !l.player_id || !Array.isArray(l.links) || !c || !Array.isArray(c.crews)) throw new Error('Contributions were not returned.');
+      return { data: l, crews: c.crews };
+    }, ({ data, crews }) => {
+      const me = data.player_id;
+      const stop = link => {
+        const before = crews.find(x => x.room_id === link.crew_id);
+        if (!before) return void ctx.refresh();
+        const rows = [['contribution', link.name || link.subject || link.kind]];
+        if (before.guild_rank_open != null && before.guild_id) rows.push(['closes', before.guild_id, 'destructive']);
+        if ((before.granted || []).length) rows.push(['revokes', before.granted.length + ' PLAYERS', 'destructive']);
+        signed(ctx, { title: 'Stop contributing', verb: 'STOP', tone: 'destructive', rows, sign: async () => { await S.stopClusterContribution(me, before, () => true); return { message: 'Contribution stopped' }; } });
+      };
+      const to = l => (l.kind === 'anyone' ? K.L('ANYONE') : l.kind === 'guild' ? object(l.subject) : person(l.subject));
+      const table = data.links.length
+        ? K.table([['CONTRIBUTION', 28], ['TO', 20], ['WORK', 12], ['BOUNTY', 18], ['', 22]], data.links.map(l => [K.up(l.name || l.kind), to(l), l.working === true ? K.L('ON', 'primary') : l.working === false ? K.L('OFF', 'hint') : '—',
+          l.pay_enabled ? count(l.rate) + ' ' + K.up(l.denom || '') : K.L('—', 'hint'),
+          K.tight(K.link('LOOK', hash('cluster', 'links', l.crew_id)), K.link('BOUNTY', hash('cluster', 'bounty', l.crew_id)), K.link('STOP', () => stop(l), 'destructive'))]),
+        { doors: () => messages() })
+        : K.empty('NO CONTRIBUTIONS YET');
+      const note = K.col(), field = entry('Player id', '1-…', '');
+      const start = (kind, target) => signed(ctx, {
+        title: 'Contribute', verb: 'CONTRIBUTE', rows: [['to', target], ['signs', 'NOTHING'], ['hashes for them', 'YES', 'primary']],
+        sign: async () => { await S.clusterContribute({ operator: me, kind, target }); return { message: 'Contributing' }; },
+      });
+      const add = K.sec('CONTRIBUTE', K.tight(K.L('TO A PLAYER', 'hint'), field, K.btn('CONTRIBUTE', 'secondary', () => {
+        const id = field.field.value.trim();
+        if (!PLAYER.test(id) || id === me) return void note.replaceChildren(K.alert('ENTER ANOTHER PLAYER ID · 1-…', 'warning'));
+        note.replaceChildren(); start('player', id);
+      })), note);
+      if (data.guild_id) add.lastChild.append(K.tight(K.L('TO YOUR GUILD', 'hint'), object(data.guild_id), K.sp(), K.btn('CONTRIBUTE', 'secondary', () => start('guild', data.guild_id))));
+      return [head('CLUSTER', hash('cluster'), 'CONTRIBUTIONS'), table, add];
+    }, 'READING CONTRIBUTIONS');
+  }
+
+  function preview(ctx, room) {
+    ctx.load(async () => {
+      const l = await S.cluster();
+      if (!l || !l.player_id) throw new Error('Account not returned.');
+      const link = (l.links || []).find(x => x.crew_id === room);
+      if (!link) throw new Error('This contribution no longer exists.');
+      return { link, p: await S.clusterPreview(l.player_id, room) };
+    }, ({ link, p }) => [
+      head('CONTRIBUTIONS', hash('cluster', 'links'), link.name || link.subject || link.kind, K.sp(), messages()),
+      K.grid(4, K.stat('READY', count(p.ripe), 'PROOFS'), K.stat('YOURS', count(p.mine.length), 'NEXT PASS', 'primary'), K.stat('MEMBERS', count(p.members.length)), K.stat('BLOCK', count(p.block), 'EPOCH ' + count(p.epoch))),
+      p.mine.length
+        ? K.table([['OWNER', 22], ['OBJECT', 22], ['TASK', 16], ['STARTED AT', 20], ['RANGE', 20]], p.mine.map(t => [person(t.owner_player), object(t.object_id), K.up(t.task || '—'), count(t.block_start), count(t.difficulty_target)]))
+        : K.empty('NOTHING TO TAKE RIGHT NOW'),
+      K.sec('MEMBERS · ' + p.members.length, p.members.length ? K.table([['WHO', 60], ['TURN', 40]], p.members.map((m, i) => [person(m), i === p.slot ? K.L('YOU', 'primary') : String(i)])) : K.empty('NO MEMBERS')),
+    ], 'READING WORK');
+  }
+
+  /* Bounty: the terms on one contribution, what is owed, settling it. */
+  const TERMS = [['rate_per_difficulty', 'PER DIFFICULTY'], ['per_helper_cap', 'LIMIT EACH'], ['epoch_cap', 'LIMIT PER ROUND'], ['min_payout', 'SMALLEST SEND'], ['epoch_secs', 'ROUND · SECONDS']];
+  function bounty(ctx, room) {
+    ctx.load(async () => {
+      const [l, c] = await Promise.all([S.cluster(), S.clusterCrews()]);
+      if (!l || !l.player_id || !c || !Array.isArray(c.crews)) throw new Error('Bounty records were not returned.');
+      const crew = room ? c.crews.find(x => x.room_id === room) : c.crews[0];
+      if (room && !crew) throw new Error('This contribution no longer exists.');
+      const ledger = await S.clusterLedger(crew ? crew.room_id : undefined);
+      if (!ledger || !Array.isArray(ledger.credits) || !Array.isArray(ledger.unconfirmed)) throw new Error('Bounty records were not returned.');
+      return { data: l, crews: c.crews, crew, ledger };
+    }, ({ data, crews, crew, ledger }) => {
+      const me = data.player_id, out = [head('CLUSTER', hash('cluster'), 'BOUNTY')];
+      if (crews.length > 1) out.push(K.row(...crews.map(x => K.link(K.up(x.name || x.scope || 'CONTRIBUTION'), hash('cluster', 'bounty', x.room_id), crew && x.room_id === crew.room_id ? 'primary' : 'hint'))));
+      let left;
+      if (!crew) left = K.sec('TERMS', K.empty('NO CONTRIBUTION TO SET A BOUNTY ON'), K.tight(K.link('CONTRIBUTIONS', hash('cluster', 'links'))));
+      else {
+        const before = { ...crew.pay }, fields = new Map(), note = K.col();
+        let auto = before.enabled === true;
+        left = K.sec('TERMS · ' + K.up(before.denom || ''));
+        for (const [key, label] of TERMS) {
+          const f = entry(label, '0', before[key]);
+          f.field.inputMode = 'decimal';
+          fields.set(key, f.field);
+          left.lastChild.append(K.tight(K.L(label, 'hint'), f));
+        }
+        left.lastChild.append(K.chk('SEND AUTOMATICALLY', auto, v => { auto = v; }), K.kv('THIS ROUND', amt(ledger.spent_this_epoch, before.denom)), note,
+          K.tight(K.sp(), K.btn('SAVE TERMS', 'secondary', () => {
+            const after = { ...before, enabled: auto }, rows = [['contribution', crew.name || crew.scope || '—']];
+            for (const [key, label] of TERMS) {
+              const raw = fields.get(key).value.trim(), v = Number(raw);
+              if (raw === '' || !Number.isFinite(v) || v < 0 || (key === 'epoch_secs' && (!Number.isInteger(v) || v < 1))) return void note.replaceChildren(K.alert(label + ' · ENTER A NUMBER', 'warning'));
+              after[key] = v;
+              if (v !== before[key]) rows.push([label, before[key] + ' → ' + v, 'primary']);
+            }
+            if (after.enabled !== before.enabled) rows.push(['send automatically', after.enabled ? 'ON' : 'OFF', after.enabled ? 'warning' : null]);
+            if (rows.length === 1) return void note.replaceChildren(K.alert('NOTHING CHANGED', 'default', 'info'));
+            note.replaceChildren();
+            signed(ctx, { title: 'Bounty terms', verb: 'SAVE TERMS', rows, sign: async () => {
+              const r = await S.saveRewardTerms({ operator: me, room: crew.room_id, before, after });
+              if (!r || r.room !== crew.room_id || Object.keys(after).some(k => !r.pay || r.pay[k] !== after[k])) throw new Error('Saved terms differ from the review.');
+              return { message: 'Terms saved' };
+            } });
+          })));
+      }
+      const credits = ledger.credits.filter(c => owedOf(c) !== 0), plan = Array.isArray(ledger.plan) ? ledger.plan : [];
+      const owed = K.sec('OWED · ' + credits.length, credits.length
+        ? K.table([['TO', 26], ['WORK', 34], ['EARNED', 20], ['OWED', 20]], credits.slice(0, 30).map(c => [person(c.helper_player), K.tight(K.L(K.up(c.category || 'WORK'), 'hint'), object(c.object_id)), amt(c.amount_base, c.denom), K.L(amt(owedOf(c), c.denom), 'warning')]))
+        : K.empty('NOTHING OWED'));
+      if (ledger.unconfirmed.length) owed.lastChild.append(K.kv('SENT · NOT CONFIRMED', count(ledger.unconfirmed.length), 'warning'));
+      const foot = K.tight(...owedTotals(ledger.credits).flatMap(([denom, v]) => [K.L('OWED', 'hint'), K.L(amt(v, denom), 'warning')]), K.sp());
+      if (crew) {
+        foot.append(K.disable(K.btn('SETTLE ' + plan.length, 'primary', () => signed(ctx, {
+          title: 'Settle bounty', verb: 'SEND', rows: plan.slice(0, 8).map(p => [p.helper_player, amt(p.amount_base, p.denom), p.capped ? 'warning' : 'primary']).concat(plan.length > 8 ? [['and', (plan.length - 8) + ' MORE']] : []),
+          sign: async () => { const r = await S.settleCluster(me, crew.room_id, ledger.plan); return { message: r.paid.length + ' sent' }; },
+        })), !plan.length));
+      }
+      owed.lastChild.append(foot);
+      const rates = data.rates || [];
+      const market = K.sec('BOUNTIES IN THE CLUSTER', rates.length
+        ? K.table([['BY', 40], ['PER DIFFICULTY', 30], ['LIMIT EACH', 30]], rates.map(r => [person(r.payer, r.name), amt(r.rate, r.denom), r.per_helper_cap ? amt(r.per_helper_cap, r.denom) : '—']))
+        : K.empty('NO BOUNTIES OFFERED'));
+      out.push(K.grid('240px minmax(0, 1fr)', left, K.stack(owed, market)));
+      return out;
+    }, 'READING BOUNTY');
+  }
+
+  /* ── ENGINE ──────────────────────────────────────────────────────────── */
+  const ENGINE_KEYS = ['enabled', 'engine_pref', 'difficulty_start', 'max_concurrent', 'auto_tune'];
+  function engine(ctx) {
+    let dirty = false;
+    live(ctx, async () => {
+      const [cfg, list, work] = await Promise.allSettled([S.engineSettings(), S.hashEngine(), S.operations()]);
+      if (cfg.status === 'rejected') throw cfg.reason;
+      return { cfg: cfg.value, list, work };
+    }, ({ cfg, list, work }) => {
+      dirty = false;
+      const before = cfg, draft = { ...cfg }, machine = val(list), ops = val(work), status = K.col();
+      const tasks = (machine && machine.tasks) || [], running = tasks.filter(t => t.status === 'running'), waiting = tasks.filter(t => t.status === 'waiting' || t.status === 'starting');
+      const changed = () => ENGINE_KEYS.filter(k => draft[k] !== before[k]);
+      const save = K.btn('SAVE', 'primary', () => {
+        const put = () => S.saveEngineSettings(before, { ...draft }, ctx.alive);
+        if (before.enabled && !draft.enabled) {
+          return signed(ctx, { title: 'Stop hashing', verb: 'STOP HASHING', tone: 'destructive',
+            rows: [['running', count(running.length), 'warning'], ['waiting', count(waiting.length)], ['proofs', 'CANCELLED', 'destructive']],
+            sign: async () => { await put(); return { message: 'Hashing stopped' }; } });
+        }
+        write(ctx, save, status, put);
+      });
+      const touch = () => { dirty = changed().length > 0; K.disable(save, !dirty); };
+      const stepRow = (label, key) => K.col(K.L(label, 'hint'), K.step(draft[key], label, v => { draft[key] = v; touch(); }, 1, 64));
+      const slots = K.sec('SLOTS', K.chk('HASHING', draft.enabled, v => { draft.enabled = v; touch(); }), stepRow('PROOFS AT ONCE', 'max_concurrent'), stepRow('START AT · ZEROS', 'difficulty_start'),
+        K.chk('AUTO TUNE', draft.auto_tune, v => { draft.auto_tune = v; touch(); }));
+      const pick = K.sec('ENGINE', ...K.radios('sx-engine', [['auto', 'AUTO'], ['gpu', 'GPU'], ['cpu', 'CPU']], draft.engine_pref, v => { draft.engine_pref = v; touch(); }));
+      pick.classList.add('sx-flush');
+      touch();
+
+      const out = [];
+      const gpu = machine ? machine.gpu_available === true : cfg.gpu_available === true, onCpu = cfg.effective_engine === 'cpu';
+      if (cfg.gpu_available === false && cfg.engine_pref !== 'cpu') out.push(K.alert('GPU NOT READY · HASHING ON CPU'));
+      if (cfg.enabled === false) out.push(K.alert('HASHING PAUSED', 'warning'));
+      const load = Math.min(100, (running.length / Math.max(1, cfg.max_concurrent)) * 100);
+      const dev = (name, what, pct, badge, mod) => { const n = K.L(name); n.classList.add('el'); return K.col(K.tight(n, K.L(what, 'hint'), K.sp(), K.B(badge, mod)), K.bar(pct)); };
+      const devices = K.sec('DEVICES');
+      if (!machine) devices.lastChild.append(K.failed(why(list)));
+      else {
+        const info = machine.gpu_info || {};
+        if (gpu) devices.lastChild.append(dev(K.up(info.name || 'GPU'), K.up(info.backend || ''), onCpu ? 0 : load, cfg.enabled === false ? 'OFF' : onCpu ? 'NOT USED' : running.length ? 'RUNNING' : 'IDLE', cfg.enabled === false || onCpu ? 'warning' : 'default'));
+        else devices.lastChild.append(dev('GPU', 'NOT READY', 0, 'OFF', 'destructive'));
+        if (!gpu || onCpu) devices.lastChild.append(dev(fin(machine.cpu_threads) ? 'CPU × ' + machine.cpu_threads : 'CPU', running.length + ' TASKS', load, cfg.enabled === false ? 'OFF' : running.length ? 'RUNNING' : 'IDLE', 'warning'));
+      }
+      const rate = running.reduce((n, t) => n + (Number(t.hashrate) > 0 ? Number(t.hashrate) : 0), 0);
+      const now = K.sec('NOW', K.grid(2, K.kv('RATE', rate > 0 ? mhs(rate / 1000) : '—', 'primary'), K.kv('NEXT PROOF ON', K.up(cfg.effective_engine || '—')),
+        K.kv('RUNNING', machine ? count(running.length) + ' OF ' + count(cfg.max_concurrent) : '—'), K.kv('START AT', count(cfg.difficulty_start) + ' ZEROS'),
+        K.kv('WAITING', machine ? count(waiting.length) : '—', waiting.length ? 'warning' : null)));
+      const stats = ops && ops.pow_stats;
+      const solves = K.sec('SOLVES · 24 HOURS', !ops ? K.failed(why(work)) : !Array.isArray(stats) ? K.failed((stats && stats.error) || 'Solve record unavailable')
+        : !stats.length ? K.empty('NO SOLVES RECORDED')
+          : K.table([['ENGINE', 22], ['SOLVES', 20], ['MEDIAN', 22], ['ZEROS', 14], ['RATE', 22]], [...stats].sort((a, b) => b.solves - a.solves).map(s => [K.up(s.engine || '—'), count(s.solves), dur(s.median_duration_ms), count(s.median_difficulty), fin(s.median_grind_hps) ? (s.median_grind_hps / 1e6).toFixed(1) + ' MH/S' : '—'])));
+      out.push(K.grid('236px minmax(0, 1fr)', K.stack(slots, pick, K.tight(K.link('DISCARD', () => ctx.refresh(), 'hint'), K.sp(), save), status), K.stack(devices, now, solves)));
+      out.push(K.row(K.link('PROOF QUEUE', hash('queue')), K.sp()));
+      return out;
+    }, 'READING ENGINE', 5000, () => dirty);
+  }
+
+  Shell.register('cluster', {
+    title: 'Work', about: 'Proofs, the Cluster, the hash engine',
+    subs: [['queue', 'QUEUE'], ['cluster', 'CLUSTER'], ['engine', 'ENGINE']],
+    /* #cluster alone, and any opened Cluster screen named without its tab, is the Cluster. */
+    owns: () => 'cluster',
+    render(ctx) { (ctx.sub === 'queue' ? queue : ctx.sub === 'engine' ? engine : cluster)(ctx); },
+  });
+})();

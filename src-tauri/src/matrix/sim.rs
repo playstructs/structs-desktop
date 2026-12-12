@@ -448,7 +448,7 @@ fn is_room_id(s: &str) -> bool {
 // back as a `status` frame in the invite's thread, where the card reads it.
 
 /// The frames a match is made of.
-pub const LIVE_KINDS: [&str; 10] = ["hello", "ready", "start", "tick", "move", "end", "leave", "ping", "status", "rtc"];
+pub const LIVE_KINDS: [&str; 11] = ["hello", "ready", "start", "tick", "move", "end", "leave", "ping", "status", "rtc", "draw"];
 /// An `rtc` frame's session description: the WebRTC offer or answer that
 /// lets the two players talk directly. SDP for one data channel is ~1-3 KB.
 const RTC_SDP_MAX: usize = 16_000;

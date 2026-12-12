@@ -1,0 +1,315 @@
+// Work: the proof queue, the Cluster, the hash engine.
+import { boot, text, calls, go, settle, check, done } from './_sx.mjs';
+
+const ROOM = '!guild:structs.test', ROOM2 = '!tern:structs.test';
+// The rooms a Work door leads to are other builders'; here they only need to exist.
+async function open(hash, fix = {}) {
+  const w = await boot({ hash, rooms: ['work'], fixtures: ['work'], fix });
+  for (const id of ['armada', 'comms', 'lab']) w.Shell.register(id, { subs: [], render() {} });
+  return w;
+}
+const refuse = words => () => { throw new Error(words); };
+const tab = w => (w.document.querySelector('.sui-screen-nav-item[aria-current="page"]') || {}).textContent;
+const byText = (root, t, sel = 'a') => [...root.querySelectorAll(sel)].find(a => a.textContent.trim() === t);
+const ws = w => w.document.getElementById('workspace');
+const float = w => w.document.querySelector('.sx-float');
+async function press(w, t, root) { const a = byText(root || ws(w), t); if (!a) throw new Error('no control ' + t); a.click(); await settle(w, 60); }
+const sign = (w, verb) => press(w, verb, float(w));
+const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command]; return typeof f === 'function' ? f(args) : JSON.parse(JSON.stringify(f)); };
+
+/* ── Routes ─────────────────────────────────────────────────────────────── */
+{
+  const w = await open('#cluster');
+  check('#cluster alone opens the Cluster tab', tab(w) === 'CLUSTER' && /IN SYNC\s*WITH ORBITAL HYDRO/.test(text(w)), text(w).slice(0, 80));
+  check('the rail calls the room WORK', w.document.querySelector('.sx-rail-item[aria-current="page"]').textContent === 'WORK');
+  check('the three tabs are in the design order', [...w.document.querySelectorAll('.sui-screen-nav-item')].map(a => a.textContent).join(' ') === 'QUEUE CLUSTER ENGINE');
+  await go(w, '#work/queue');
+  check('the new name routes to the queue', tab(w) === 'QUEUE' && /RUNNING\s*3/.test(text(w)));
+  await go(w, '#cluster/grants');
+  check('an opened Cluster screen named without its tab still opens', tab(w) === 'CLUSTER' && /WHO SENDS FOR WHOM/.test(text(w)));
+}
+
+/* ── Queue ──────────────────────────────────────────────────────────────── */
+{
+  const w = await open('#cluster/queue');
+  const t = text(w);
+  check('the queue counts come from the backend', /RUNNING\s*3\s*PROOFS/.test(t) && /WAITING\s*2/.test(t) && /SOLVED\s*41\s*24 HOURS/.test(t) && /FOR OTHERS\s*92/.test(t), t.slice(0, 120));
+  const rows = [...ws(w).querySelectorAll('tbody tr')];
+  check('active proofs are listed with stage, zeros and time left', rows.length === 5 && /RAID 2-8812.*HASHING.*9.*3H 10M/.test(rows[1].textContent) && /REFINE 5-32.*WAITING/.test(rows[3].textContent), rows.map(r => r.textContent).join(' | '));
+  check('a proof for a Cluster player names them, the rest are OWN', /MINE 5-44\s*TERN/.test(rows[2].textContent) && /MINE 5-31\s*OWN/.test(rows[0].textContent));
+  check('only the shared proof carries the message icon', !!rows[2].querySelector('a.door') && !rows[0].querySelector('a.door'));
+  rows[2].querySelector('a.door').click(); await settle(w);
+  check('the message icon opens Messages', w.location.hash === '#comms');
+  await go(w, '#cluster/queue');
+  await press(w, 'ALL');
+  check('ALL shows solved proofs too', ws(w).querySelectorAll('tbody tr').length === 6 && /MINE 5-29.*SOLVED.*DONE/.test(text(w)));
+  await press(w, 'ACTIVE');
+  ws(w).querySelectorAll('tbody tr')[1].click(); await settle(w, 80);
+  check('a row opens its proof', w.location.hash === '#cluster/queue/task/2-8812' && /QUEUE\s*RAID 2-8812\s*HASHING/.test(text(w)), w.location.hash);
+
+  await go(w, '#cluster/queue');
+  await press(w, 'PAUSE HASHING');
+  check('pausing asks first and sends nothing', /PAUSE HASHING/.test(float(w).textContent) && calls(w, 'mcp_config_set').length === 0);
+  await sign(w, 'PAUSE');
+  const set = calls(w, 'mcp_config_set');
+  check('pausing saves hashing off through the ticket', set.length === 1 && set[0].args.domain === 'hash' && set[0].args.payload.enabled === false && Object.keys(set[0].args.payload).length === 1, JSON.stringify(set));
+}
+{
+  const w = await open('#cluster/queue', { mcp_work: { tasks: [], counts: { running: 0, waiting: 0, completed: 0 }, pow_stats: { error: 'telemetry locked' }, hash_config: { enabled: false } },
+    mcp_config_bundle: { hash: { enabled: false, engine_pref: 'auto', effective_engine: 'gpu', gpu_available: true, difficulty_start: 8, max_concurrent: 4, auto_tune: true } } });
+  const t = text(w);
+  check('an empty queue says so', /NO PROOFS QUEUED/.test(t));
+  check('an unread solve count is a dash, not zero', /SOLVED\s*—/.test(t));
+  check('paused hashing is shown with a way back', /HASHING PAUSED/.test(t) && !!byText(ws(w), 'RESUME') && !byText(ws(w), 'PAUSE HASHING'));
+  await press(w, 'RESUME');
+  check('resume saves hashing on', calls(w, 'mcp_config_set').length === 1 && calls(w, 'mcp_config_set')[0].args.payload.enabled === true);
+}
+{
+  const w = await open('#cluster/queue', { mcp_work: refuse('telemetry is locked'), crew_links: refuse('no account') });
+  check('a failed queue read shows the backend words and a retry', /TELEMETRY IS LOCKED/.test(text(w)) && !!byText(ws(w), 'TRY AGAIN'), text(w));
+}
+{
+  const w = await open('#cluster/queue', { crew_links: refuse('no account') });
+  check('the queue still draws when the Cluster cannot be read', /MINE 5-44\s*OWN/.test(text(w)) && /FOR OTHERS\s*—/.test(text(w)), text(w).slice(0, 200));
+}
+
+/* ── One proof ──────────────────────────────────────────────────────────── */
+{
+  const w = await open('#cluster/queue/task/2-8812');
+  const t = text(w);
+  check('both difficulty units are shown under their own names', /NOW\s*9 ZEROS/.test(t) && /RANGE\s*28,000 BLOCKS/.test(t) && /NEEDS\s*9\s*LEADING ZEROS/.test(t), t);
+  check('a raid says where its range comes from', /RANGE FROM\s*LIVE PLANETARY SHIELD/.test(t) && /STARTED AGAIN\s*2/.test(t));
+  check('tried and rate are the backend readings', /TRIED\s*41\.0M\s*HASHES/.test(t) && /RATE\s*0\.8\s*MH\/S/.test(t));
+  await press(w, 'CANCEL');
+  check('cancel asks first', /CANCEL PROOF/.test(float(w).textContent) && calls(w, 'stop_hash_task').length === 0);
+  await sign(w, 'CANCEL PROOF');
+  const c = calls(w, 'stop_hash_task');
+  check('cancel stops that run of that proof', c.length === 1 && c[0].args.pid === '2-8812' && c[0].args.expectedRun === 'run-2-8812', JSON.stringify(c));
+  await press(w, 'DONE', float(w));
+  check('after cancelling, the queue is shown again', w.location.hash === '#cluster/queue');
+}
+{
+  const w = await open('#cluster/queue/task/5-31', { stop_hash_task: refuse('This proof finished or restarted. Refresh the queue.') });
+  await press(w, 'CANCEL'); await sign(w, 'CANCEL PROOF');
+  check('a refused cancel stays on the ticket in the backend words', /THIS PROOF FINISHED OR RESTARTED/.test(float(w).textContent) && w.location.hash === '#cluster/queue/task/5-31');
+}
+{
+  const w = await open('#cluster/queue/task/5-3');
+  check('an id is never matched by its prefix', /NO LONGER QUEUED/.test(text(w)) && !/HASHING/.test(text(w)), text(w));
+  await go(w, '#cluster/queue/task/5-29');
+  check('a solved proof offers no cancel', /SOLVED AT\s*7 ZEROS/.test(text(w)) && !byText(ws(w), 'CANCEL'));
+  await go(w, '#cluster/queue/task/5-44');
+  check('a shared proof names who it is for and carries the message icon', /FOR\s*TERN/.test(text(w)) && !!ws(w).querySelector('a.door'));
+}
+
+/* ── Finished ───────────────────────────────────────────────────────────── */
+{
+  const w = await open('#cluster/queue/finished');
+  const t = text(w);
+  check('finished shows held proofs and the solve record', /MINE 5-29\s*MARROW\s*7 ZEROS/.test(t) && /GPU\s*38\s*1:12\s*6:50\s*7\s*2\.1 MH\/S/.test(t), t);
+  check('a percentile the backend withheld is a dash', /CPU\s*3\s*640 MS\s*—/.test(t));
+  check('the Cluster record is shown in its own words', /CLUSTER SENT\s*31/.test(t) && /REFUSED\s*2/.test(t) && /chain refused 5-12/.test(t));
+}
+
+/* ── The Cluster ────────────────────────────────────────────────────────── */
+{
+  const w = await open('#cluster');
+  const t = text(w);
+  check('everyone this machine works with is listed', /TERN\s*1 NOW\s*57\s*88\s*HASHING/.test(t) && /MARROW\s*—\s*35/.test(t) && /ILEX\s*—\s*—\s*212/.test(t), t);
+  check('session readings and Orders come from the backend', /FOR OTHERS\s*92/.test(t) && /OWN\s*1\.6 MH\/S/.test(t) && /WORK ORDER\s*RUNNING/.test(t) && /SIGN ORDER\s*HOLDING/.test(t));
+  check('what is owed is summed from unsettled credits', /OWED\s*2 ALPHA/.test(t));
+  byText(ws(w), 'TERN').click(); await settle(w);
+  check('a player name opens their dossier', w.location.hash === '#lab/lookup/object/1-61', w.location.hash);
+
+  await go(w, '#cluster');
+  const save = byText(ws(w), 'SAVE');
+  check('save is off until something changes', save.hasAttribute('aria-disabled'));
+  ws(w).querySelector('button[aria-label="More"]').click(); await settle(w);
+  check('a change arms save', !save.hasAttribute('aria-disabled'));
+  save.click(); await settle(w, 80);
+  const s = calls(w, 'crew_work_set');
+  check('the work limit is saved with the rest of the share untouched', s.length === 1 && s[0].args.config.max_slots === 5 && s[0].args.config.cap_pct === 50 && s[0].args.config.enabled === true, JSON.stringify(s));
+  check('nothing is sent to signing when only the limit changed', calls(w, 'crew_submit_set').length === 0);
+
+  await press(w, 'WORK ALONE');
+  check('working alone asks first', /WORK ALONE/.test(float(w).textContent) && calls(w, 'crew_work_set').length === 1);
+  await sign(w, 'WORK ALONE');
+  check('working alone turns contributing off', calls(w, 'crew_work_set').length === 2 && calls(w, 'crew_work_set')[1].args.config.enabled === false);
+}
+{
+  const w = await open('#cluster', { crew_work_set: refuse('window is not trusted') });
+  ws(w).querySelector('input[type="checkbox"]').click(); await settle(w);
+  await press(w, 'SAVE');
+  check('a refused save is shown in the backend words', /WINDOW IS NOT TRUSTED/.test(text(w)), text(w).slice(0, 300));
+}
+{
+  const links = await (async () => { const w = await open('#cluster/queue'); return fixture(w, 'crew_links'); })();
+  const stalled = JSON.parse(JSON.stringify(links)); stalled.bus.node_stalled = true; stalled.bus.node_lag = 14;
+  let w = await open('#cluster', { crew_links: stalled });
+  check('a stalled node reads as behind the Cluster', /BEHIND THE CLUSTER · NODE 14 BLOCKS BEHIND/.test(text(w)) && /BEHIND\s*WITH ORBITAL HYDRO/.test(text(w)) && !!byText(ws(w), 'REJOIN'), text(w).slice(0, 160));
+  const blocked = JSON.parse(JSON.stringify(links)); blocked.cluster.work = { state: 'blocked', blocked_by: 'power', blocked_detail: 'not enough power to hash' };
+  w = await open('#cluster', { crew_links: blocked });
+  check('a blocked work Order reads as behind, with its reason', /BEHIND THE CLUSTER · NOT ENOUGH POWER TO HASH/.test(text(w)) && /WORK ORDER\s*BLOCKED BY POWER/.test(text(w)));
+  const alone = JSON.parse(JSON.stringify(links)); alone.helping = false; alone.cluster.proofs = []; alone.cluster.pherals_for_you = [];
+  w = await open('#cluster', { crew_links: alone, crew_work_config: { config: { enabled: false, interval_secs: 120, difficulty_threshold: 8, max_slots: 4, dry_run: false, bus: '', prefer_paying: true, cap_pct: 50 }, tally: { helped: [] } } });
+  check('not contributing reads as alone, with nobody listed', /ALONE\s*WITH ORBITAL HYDRO/.test(text(w)) && /NOBODY IN SYNC YET/.test(text(w)));
+  await press(w, 'CONTRIBUTE'); await sign(w, 'CONTRIBUTE');
+  check('contribute turns contributing on through the ticket', calls(w, 'crew_work_set').length === 1 && calls(w, 'crew_work_set')[0].args.config.enabled === true);
+
+  const hostile = JSON.parse(JSON.stringify(links)); hostile.cluster.pherals_for_you[0].name = '<img src=x onerror=1>'; hostile.cluster.proofs[0].for.name = '<img src=x onerror=1>';
+  w = await open('#cluster', { crew_links: hostile });
+  check('a name written by a stranger never becomes markup', !ws(w).querySelector('img') && /<IMG SRC=X/.test(text(w)));
+
+  w = await open('#cluster', { crew_links: refuse('game state unavailable') });
+  check('a failed Cluster read shows the backend words and a retry', /GAME STATE UNAVAILABLE/.test(text(w)) && !!byText(ws(w), 'TRY AGAIN'));
+  w = await open('#cluster', { crew_work_config: refuse('config locked'), crew_ledger: refuse('ledger unavailable') });
+  check('the Cluster still draws when its settings cannot be read', /CONFIG LOCKED/.test(text(w)) && /TERN/.test(text(w)) && /OWED\s*—/.test(text(w)) && !byText(ws(w), 'WORK ALONE'), text(w).slice(0, 200));
+}
+{
+  const w = await open('#cluster/cluster/share');
+  check('the full share shows every limit', /SHARE OF SLOTS · %/.test(text(w)) && /HARDEST · ZEROS/.test(text(w)) && /SIGNS · HOUR/.test(text(w)) && /YOUR OWN FROM\s*9 ZEROS/.test(text(w)));
+  const boxes = ws(w).querySelectorAll('input[type="checkbox"]');
+  boxes[1].click(); await settle(w);
+  await press(w, 'SAVE');
+  const s = calls(w, 'crew_submit_set');
+  check('signing for the Cluster is saved on its own', s.length === 1 && s[0].args.config.enabled === false && s[0].args.config.max_per_hour === 120 && calls(w, 'crew_work_set').length === 0, JSON.stringify(s));
+}
+
+/* ── Who sends for whom ─────────────────────────────────────────────────── */
+{
+  const w = await open('#cluster/cluster/grants');
+  const t = text(w);
+  check('grants list players and the guild rank', /TERN\s*GRANTED\s*88\s*80\s*REVOKE/.test(t) && /ILEX\s*GRANTED\s*212\s*190\s*REVOKE/.test(t) && /0-1\s*RANK 3 AND UP.*CLOSE/.test(t), t);
+  check('who you may send for is read from the chain answer', /YOU MAY SEND FOR.*TERN\s*GRANTED/.test(t) && /SIGNED\s*12 OF 120/.test(t));
+  await press(w, 'REVOKE');
+  check('revoke asks first', /REVOKE/.test(float(w).textContent) && calls(w, 'crew_revoke').length === 0);
+  await sign(w, 'REVOKE');
+  check('revoke names the player', calls(w, 'crew_revoke').length === 1 && calls(w, 'crew_revoke')[0].args.helperPlayerId === '1-61');
+  await press(w, 'DONE', float(w));
+
+  const field = ws(w).querySelector('input[aria-label="Player id"]');
+  field.value = '1-194'; await press(w, 'GRANT');
+  check('granting to yourself is stopped before a ticket', !float(w) && /ENTER ANOTHER PLAYER ID/.test(text(w)));
+  ws(w).querySelector('input[aria-label="Player id"]').value = 'tern'; await press(w, 'GRANT');
+  check('a name is not an id', !float(w) && calls(w, 'crew_grant').length === 0);
+  ws(w).querySelector('input[aria-label="Player id"]').value = ' 1-907 '; await press(w, 'GRANT'); await sign(w, 'GRANT');
+  check('grant names the player', calls(w, 'crew_grant').length === 1 && calls(w, 'crew_grant')[0].args.helperPlayerId === '1-907');
+  await press(w, 'DONE', float(w));
+
+  await press(w, 'CLOSE'); await sign(w, 'CLOSE');
+  const c = calls(w, 'crew_close_guild');
+  check('closing guild access names the guild and its contribution', c.length === 1 && c[0].args.guildId === '0-1' && c[0].args.roomId === ROOM, JSON.stringify(c));
+  await press(w, 'DONE', float(w));
+  byText(ws(w), 'OPEN', 'a.sui-screen-btn').click(); await settle(w); await sign(w, 'OPEN');
+  const o = calls(w, 'crew_open_guild');
+  check('opening to the guild sends every rank unless one is chosen', o.length === 1 && o[0].args.guildId === '0-1' && o[0].args.rank === null, JSON.stringify(o));
+}
+{
+  const w = await open('#cluster/cluster/grants', { crew_revoke: refuse('insufficient charge to sign') });
+  await press(w, 'REVOKE'); await sign(w, 'REVOKE');
+  check('a refused revoke stays on the ticket', /INSUFFICIENT CHARGE TO SIGN/.test(float(w).textContent));
+  const e = await open('#cluster/cluster/grants', { crew_list: { crews: [], player_id: '1-194', guild_id: '', perm_hash_all: 240 }, crew_links: { player_id: '1-194', guild_id: '', links: [], bus: {} } });
+  check('no grants is an empty state, and no guild means no guild control', (text(e).match(/NOBODY YET/g) || []).length === 2 && !/TO GUILD/.test(text(e)));
+}
+
+/* ── Contributions ──────────────────────────────────────────────────────── */
+{
+  const w = await open('#cluster/cluster/links');
+  check('contributions are listed with their bounty', /ORBITAL HYDRO\s*0-1\s*ON\s*250 UALPHA/.test(text(w)) && /TERN\s*1-61\s*ON\s*—/.test(text(w)), text(w));
+  await press(w, 'STOP');
+  check('stopping says what it closes', /STOP CONTRIBUTING/.test(float(w).textContent) && /CLOSES\s*0-1/.test(float(w).textContent) && calls(w, 'crew_stop').length === 0, float(w).textContent);
+  await sign(w, 'STOP');
+  check('stop names the contribution', calls(w, 'crew_stop').length === 1 && calls(w, 'crew_stop')[0].args.crewId === ROOM);
+  await press(w, 'DONE', float(w));
+  const buttons = [...ws(w).querySelectorAll('a.sui-screen-btn')].filter(a => a.textContent === 'CONTRIBUTE');
+  buttons[1].click(); await settle(w); await sign(w, 'CONTRIBUTE');
+  const g = calls(w, 'crew_help_guild');
+  check('contributing to the guild opens none of your own work', g.length === 1 && g[0].args.guildId === '0-1' && g[0].args.openMyWork === false, JSON.stringify(g));
+  await press(w, 'DONE', float(w));
+  ws(w).querySelector('input[aria-label="Player id"]').value = '1-907'; [...ws(w).querySelectorAll('a.sui-screen-btn')].filter(a => a.textContent === 'CONTRIBUTE')[0].click(); await settle(w); await sign(w, 'CONTRIBUTE');
+  check('contributing to a player names them', calls(w, 'crew_help_player').length === 1 && calls(w, 'crew_help_player')[0].args.playerId === '1-907');
+
+  await go(w, '#cluster/cluster/links/' + encodeURIComponent(ROOM));
+  const t = text(w);
+  check('a contribution shows what this machine would take now', /READY\s*6\s*PROOFS/.test(t) && /YOURS\s*2/.test(t) && /1-61\s*5-51\s*MINE\s*2,611,900\s*14,000/.test(t) && /1-194\s*YOU/.test(t), t);
+  check('the look asks for that contribution', calls(w, 'crew_work_preview').length === 1 && calls(w, 'crew_work_preview')[0].args.roomId === ROOM);
+  await go(w, '#cluster/cluster/links/' + encodeURIComponent('!gone:structs.test'));
+  check('a contribution that is gone says so', /NO LONGER EXISTS/.test(text(w)));
+}
+{
+  const w = await open('#cluster/cluster/links', { crew_links: { player_id: '1-194', guild_id: '', links: [] } });
+  check('no contributions is an empty state', /NO CONTRIBUTIONS YET/.test(text(w)) && !/TO YOUR GUILD/.test(text(w)));
+}
+
+/* ── Bounty ─────────────────────────────────────────────────────────────── */
+{
+  const w = await open('#cluster/cluster/bounty');
+  const t = text(w);
+  check('bounty shows what is owed and to whom', /OWED · 2/.test(t) && /1-61\s*MINE\s*5-31\s*1\.75 ALPHA\s*1\.75 ALPHA/.test(t) && /1-322\s*MINE\s*5-32\s*0\.5 ALPHA\s*0\.25 ALPHA/.test(t), t);
+  check('a settled credit is not owed', !/5-12/.test(t));
+  check('bounties offered in the Cluster are listed', /MARROW\s*0\.0004 ALPHA\s*2 ALPHA/.test(t));
+  check('the terms are the contribution\'s own', ws(w).querySelector('input[aria-label="PER DIFFICULTY"]').value === '250' && /TERMS · UALPHA/.test(t));
+  await press(w, 'SETTLE 2');
+  check('settling shows who is sent what before anything moves', /1-61\s*1\.75 ALPHA/.test(float(w).textContent) && /1-322\s*0\.25 ALPHA/.test(float(w).textContent) && calls(w, 'crew_settle').length === 0, float(w).textContent);
+  await sign(w, 'SEND');
+  check('settle names the contribution', calls(w, 'crew_settle').length === 1 && calls(w, 'crew_settle')[0].args.roomId === ROOM && /2 SENT/.test(float(w).textContent));
+  await press(w, 'DONE', float(w));
+
+  await press(w, 'SAVE TERMS');
+  check('unchanged terms open no ticket', !float(w) && /NOTHING CHANGED/.test(text(w)));
+  ws(w).querySelector('input[aria-label="PER DIFFICULTY"]').value = 'lots';
+  await press(w, 'SAVE TERMS');
+  check('a term that is not a number is stopped', !float(w) && /PER DIFFICULTY · ENTER A NUMBER/.test(text(w)));
+  ws(w).querySelector('input[aria-label="PER DIFFICULTY"]').value = '300';
+  await press(w, 'SAVE TERMS');
+  check('changed terms are shown before saving', /PER DIFFICULTY\s*250 → 300/.test(float(w).textContent) && calls(w, 'crew_reward_edit').length === 0, float(w).textContent);
+  await sign(w, 'SAVE TERMS');
+  const e = calls(w, 'crew_reward_edit');
+  check('terms are saved with what they were and what they become', e.length === 1 && e[0].args.edit.operator === '1-194' && e[0].args.edit.room === ROOM && e[0].args.edit.before.rate_per_difficulty === 250 && e[0].args.edit.after.rate_per_difficulty === 300 && e[0].args.edit.after.enabled === true, JSON.stringify(e));
+
+  await go(w, '#cluster/cluster/bounty/' + encodeURIComponent(ROOM2));
+  check('another contribution has its own terms and nothing to settle', /NOTHING OWED/.test(text(w)) && byText(ws(w), 'SETTLE 0').hasAttribute('aria-disabled'), text(w));
+}
+{
+  const w = await open('#cluster/cluster/bounty', { crew_settle: refuse('Payment plan changed. Reopen the review.') });
+  await press(w, 'SETTLE 2'); await sign(w, 'SEND');
+  check('a refused settle stays on the ticket', /PAYMENT PLAN CHANGED/.test(float(w).textContent));
+  const f = await open('#cluster/cluster/bounty', { crew_ledger: refuse('ledger unavailable') });
+  check('a failed bounty read shows the backend words', /LEDGER UNAVAILABLE/.test(text(f)));
+}
+
+/* ── Engine ─────────────────────────────────────────────────────────────── */
+{
+  const w = await open('#cluster/engine');
+  const t = text(w);
+  check('the engine shows the device and what it is doing', /APPLE M2 MAX\s*METAL\s*RUNNING/.test(t) && /RATE\s*2\.5 MH\/S/.test(t) && /RUNNING\s*3 OF 4/.test(t) && /WAITING\s*2/.test(t) && /NEXT PROOF ON\s*GPU/.test(t), t);
+  check('the solve record is per engine', /GPU\s*38\s*1:12\s*7\s*2\.4 MH\/S/.test(t) && /CPU\s*3\s*640 MS\s*6\s*—/.test(t));
+  check('the settings are the saved ones', ws(w).querySelector('input[aria-label="PROOFS AT ONCE"]').value === '4' && ws(w).querySelector('input[type="radio"]:checked + span + label').textContent === 'AUTO');
+  const save = byText(ws(w), 'SAVE');
+  check('engine save is off until something changes', save.hasAttribute('aria-disabled'));
+  ws(w).querySelector('button[aria-label="More"]').click(); await settle(w);
+  save.click(); await settle(w, 80);
+  const s = calls(w, 'mcp_config_set');
+  check('only the changed setting is saved', s.length === 1 && s[0].args.domain === 'hash' && JSON.stringify(s[0].args.payload) === '{"max_concurrent":5}', JSON.stringify(s));
+
+  await go(w, '#cluster/engine');
+  ws(w).querySelector('input[type="checkbox"]').click(); await settle(w);
+  await press(w, 'SAVE');
+  check('turning hashing off asks first, with what it cancels', /STOP HASHING/.test(float(w).textContent) && /RUNNING\s*3/.test(float(w).textContent) && calls(w, 'mcp_config_set').length === 1);
+  await sign(w, 'STOP HASHING');
+  check('stop hashing saves hashing off', calls(w, 'mcp_config_set').length === 2 && calls(w, 'mcp_config_set')[1].args.payload.enabled === false);
+}
+{
+  const cpu = { enabled: true, engine_pref: 'auto', effective_engine: 'cpu', gpu_available: false, difficulty_start: 8, max_concurrent: 4, auto_tune: true };
+  const w = await open('#cluster/engine', { mcp_config_bundle: { hash: cpu }, list_hash_tasks: { engine: 'cpu', gpu_available: false, active_tasks: 1, cpu_threads: 7, cpu_total_cores: 8, tasks: [{ task_id: '5-31', status: 'running', hashrate: 40 }] } });
+  const t = text(w);
+  check('a GPU that is not ready is said plainly', /GPU NOT READY · HASHING ON CPU/.test(t) && /GPU\s*NOT READY\s*OFF/.test(t) && /CPU × 7\s*1 TASKS\s*RUNNING/.test(t), t);
+  const r = await open('#cluster/engine', { mcp_config_set: refuse('Engine settings changed. Reload before saving.') });
+  ws(r).querySelector('button[aria-label="More"]').click(); await settle(r); await press(r, 'SAVE');
+  check('a refused engine save is shown', /ENGINE SETTINGS CHANGED/.test(text(r)));
+  const f = await open('#cluster/engine', { mcp_config_bundle: refuse('config store unreadable') });
+  check('a failed engine read shows the backend words and a retry', /CONFIG STORE UNREADABLE/.test(text(f)) && !!byText(ws(f), 'TRY AGAIN'));
+  const p = await open('#cluster/engine', { list_hash_tasks: refuse('registry busy'), mcp_work: refuse('telemetry locked') });
+  check('the settings still draw when the devices cannot be read', /REGISTRY BUSY/.test(text(p)) && /TELEMETRY LOCKED/.test(text(p)) && !!byText(ws(p), 'SAVE'));
+}
+done();

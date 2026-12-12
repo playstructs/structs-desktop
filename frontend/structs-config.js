@@ -1766,46 +1766,6 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
   // The MCP's structs_action {action:"resync"} emits 'structs:force-resync'.
   // Soft: re-run the sync + grass-resume path (re-fetches state, re-subscribes).
   // Hard: full page reload — the nuclear option for a badly stale map.
-  // ── Comms unread ──
-  // How many messages are waiting behind the Comms door. The count is the
-  // homeserver's own, so it is still true when that window has been closed for
-  // a day — which is exactly when this badge is the only thing that would say
-  // so. Kept here, outside the Debug panel, because the panel is rebuilt from
-  // scratch every time it opens and would otherwise show nothing until the
-  // next message arrived.
-  var COMMS_UNREAD = { count: 0, mention: false };
-
-  function paintCommsUnread() {
-    var el = document.getElementById('debug-comms-unread');
-    if (!el) return;                       // panel not open; state is still kept
-    if (!COMMS_UNREAD.count) { el.style.display = 'none'; return; }
-    el.style.display = '';
-    // Warning, not default, when someone actually named you: a count of 40
-    // hides the one message that was for you.
-    el.className = 'sui-badge ' +
-      (COMMS_UNREAD.mention ? 'sui-mod-warning' : 'sui-mod-default');
-    el.textContent = COMMS_UNREAD.count > 99 ? '99+' : String(COMMS_UNREAD.count);
-  }
-
-  (function setupCommsUnread() {
-    if (!window.__TAURI__ || !window.__TAURI__.event) return;
-    // The one reading every window shares, when its script is here; the
-    // raw push otherwise.
-    if (window.StructsComms) {
-      window.StructsComms.onChange(function (s) {
-        var u = (s && s.unread) || {};
-        COMMS_UNREAD = { count: Number(u.count) || 0, mention: !!u.mention };
-        paintCommsUnread();
-      });
-      return;
-    }
-    window.StructsEvents.listen('matrix::unread', function (event) {
-      var p = (event && event.payload) || {};
-      COMMS_UNREAD = { count: Number(p.count) || 0, mention: !!p.mention };
-      paintCommsUnread();
-    });
-  })();
-
   (function setupForceResync() {
     if (!window.__TAURI__ || !window.__TAURI__.event) return;
     window.StructsEvents.listen('structs:force-resync', function(event) {
@@ -2281,226 +2241,329 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
     }
   })();
 
-  // ── Debug Tab ──
-  // Injects a "DEBUG" tab into the menu navigation showing internal app state.
-  // Since MenuPage is inside the webpack bundle and not on window, we inject
-  // via DOM manipulation after the menu renders.
-  (function setupDebugTab() {
-    var DEBUG_NAV_ID = 'nav-item-Debug';
-    var debugActive = false;
+  // ── System Tab ──
+  // Injects a SYSTEM tab into the game's menu navigation: is the desktop app
+  // running, who you are, what it is connected to, agent access, and the ways
+  // out to the Console and the menu. (It took the place of the DEBUG tab; the
+  // hash engine, energy and policy readouts live in the Console now.)
+  // MenuPage is inside the webpack bundle and not on window, so the tab is
+  // injected by DOM manipulation after the menu renders. Built with DOM
+  // builders and textContent only: the player's name and ids are on-chain
+  // text written by whoever owns them.
+  (function setupSystemTab() {
+    var SYSTEM_NAV_ID = 'nav-item-desktop-system';
+    var SYSTEM_ROOT_ID = 'structs-system-root';
+    var DASH = '—';
+    var systemActive = false;
 
-    function copyToClipboard(text) {
-      navigator.clipboard.writeText(text).then(function() {
-        console.info('[Debug] Copied to clipboard');
-      }).catch(function() {});
+    function invoke(cmd, args) {
+      var T = window.__TAURI__;
+      if (!T || !T.core) return Promise.reject(new Error('Desktop app only'));
+      try { return Promise.resolve(T.core.invoke(cmd, args || {})); } catch (err) { return Promise.reject(err); }
+    }
+    function said(err) { return String((err && err.message) || err || 'failed'); }
+
+    /* The live-refresh timer, owned OUTSIDE the render.
+     *
+     * Timers used to be created inside the render, which the sticky re-assert
+     * calls every time the webapp wipes the page. Each was written to clear
+     * itself once its element disappeared — but the redraw that created the
+     * replacement also put that element straight back, so the old timer never
+     * met its exit condition and simply kept running beside the new one. Every
+     * re-assert therefore ADDED a poller. Holding the id here means a redraw
+     * replaces its timer instead of racing it. */
+    var liveTickId = null;
+    var LIVE_MS = 5000;                   // the game's own state: free to read
+    var STATUS_EVERY = 3;                 // the app's verdict: every third tick
+    var liveTicks = 0;
+    // What the page shows, kept so a re-attached node still has its figures.
+    var seen = { status: null, statusError: null, mcp: null, mcpError: null, version: null };
+    // The nodes the ticks write to (the page is built once; ticks set text).
+    var slots = null;
+
+    // ── Drawing ──
+    function el(tag, cls, text) {
+      var n = document.createElement(tag);
+      if (cls) n.className = cls;
+      if (text != null) n.textContent = String(text);
+      return n;
+    }
+    function label(text, tone) { return el('span', 'sui-text-label' + (tone ? ' sui-text-' + tone : ''), text); }
+    function badge(text, mod) { return el('span', 'sui-badge sui-mod-' + (mod || 'default'), text); }
+    function spacer() { var s = el('span'); s.style.flex = '1'; s.style.minWidth = '0'; return s; }
+    function row() {
+      var r = el('div');
+      r.setAttribute('style', 'display:flex;align-self:stretch;align-items:center;gap:var(--spacing-md);min-height:var(--spacing-xl);white-space:nowrap');
+      for (var i = 0; i < arguments.length; i++) if (arguments[i]) r.appendChild(arguments[i]);
+      return r;
+    }
+    function section(tag) {
+      var col = el('div');
+      col.setAttribute('style', 'display:flex;flex-direction:column;min-width:0');
+      col.appendChild(el('span', 'sui-section-tag', tag));
+      var body = col.appendChild(el('div', 'sui-data-card-body'));
+      body.setAttribute('style', 'padding:var(--spacing-sm) var(--spacing-md);gap:var(--spacing-xs);display:flex;flex-direction:column');
+      for (var i = 1; i < arguments.length; i++) if (arguments[i]) body.appendChild(arguments[i]);
+      return col;
+    }
+    function action(text, id, run) {
+      var a = el('a', 'sui-text-label sui-text-accent', text);
+      a.href = 'javascript:void(0)';
+      a.setAttribute('data-system-act', id);
+      a.addEventListener('click', function (e) { e.preventDefault(); run(a); });
+      return a;
+    }
+    function button(text, id, mod, run) {
+      var b = el('a', 'sui-screen-btn sui-mod-' + mod, text);
+      b.href = 'javascript:void(0)';
+      b.setAttribute('data-system-act', id);
+      b.addEventListener('click', function (e) { e.preventDefault(); run(b); });
+      return b;
+    }
+    // Only touch the DOM when the value actually moved: an unchanged write
+    // still invalidates layout for that node.
+    function setText(node, text) {
+      if (node && node.textContent !== text) node.textContent = text;
+    }
+    function setBadge(node, text, mod) {
+      if (!node) return;
+      setText(node, text);
+      var cls = 'sui-badge sui-mod-' + (mod || 'default');
+      if (node.className !== cls) node.className = cls;
+    }
+    /* Say what happened ON the control that did it: there is no line beneath
+     * a control to report into, and the message belongs to the thing that was
+     * pressed. The control's own words come back after a moment. */
+    function flash(node, msg, ms) {
+      if (!node) return;
+      if (node.dataset.restore == null) node.dataset.restore = node.textContent;
+      node.textContent = msg;
+      clearTimeout(node.__flashTimer);
+      node.__flashTimer = setTimeout(function () {
+        node.textContent = node.dataset.restore;
+        delete node.dataset.restore;
+        node.dataset.busy = '0';
+      }, ms || 6000);
+    }
+    function copy(node, text) {
+      var done = function (msg) { flash(node, msg, 1500); };
+      try {
+        navigator.clipboard.writeText(text).then(function () { done('Copied'); }, function () { done('Could not copy'); });
+      } catch (err) { done('Could not copy'); }
     }
 
-    /* The live-refresh timers, owned OUTSIDE the render.
-     *
-     * Both used to be created inside `renderDebugPage`, which the sticky
-     * re-assert calls every time the webapp wipes the page. Each was written to
-     * clear itself once `#debug-engine` disappeared — but the redraw that
-     * created the replacement also put that element straight back, so the old
-     * timer never met its exit condition and simply kept running beside the new
-     * one. Every re-assert therefore ADDED a poller: a burst of grass events
-     * left the tab refreshing several times a second and climbing. Holding the
-     * ids here means a redraw replaces its timer instead of racing it. */
-    var hashTickId = null;
-    var energyTickId = null;
-
-    function renderDebugPage() {
-      debugActive = true;
+    // ── Reading the game and the app ──
+    function you() {
       var gs = window.gameState || {};
-      var kp = gs.keyPlayers && gs.keyPlayers.player;
-      var config = window.__STRUCTS_CONFIG__ || {};
-
-      // Gather data
-      var playerId = kp ? kp.id : 'unknown';
-      var playerName = kp && kp.player ? (kp.player.username || kp.player.name || 'unnamed') : 'unknown';
-      var walletAddress = gs.signingAccount ? gs.signingAccount.address : 'unknown';
-      var guildId = kp && kp.player ? kp.player.guild_id : 'unknown';
-      var substationId = kp && kp.player ? kp.player.substation_id : 'unknown';
-      var fleetId = kp && kp.player ? kp.player.fleet_id : 'unknown';
-      var planetId = kp && kp.planet ? kp.planet.id : 'unknown';
-      var blockHeight = gs.currentBlockHeight || 0;
-
-      var guildApi = config.guildApi || 'not configured';
-      var reactorApi = config.reactorApi || 'not configured';
-      var clientWs = config.clientWs || 'not configured';
-      var grassNatsWs = config.grassNatsWs || 'not configured';
-
-      var mcpUrl = 'http://127.0.0.1:8420/mcp';
-
-      /* One row of the panel.
-       *
-       * `row` ESCAPES; `rowHtml` does not. They were one function that did
-       * not escape, which is a bad default when 33 of its 38 callers pass
-       * plain text — including the player's own on-chain username and ids
-       * read back from the guild API — and the whole thing lands in
-       * `innerHTML`. Whether a given call was safe was invisible at the call
-       * site, so the five that genuinely build markup now say so by name.
-       */
-      var rowHtml = function(label, valueHtml, id) {
-        var valHtml = id ? '<span id="' + STRUCTS_ESC(id) + '">' + valueHtml + '</span>' : valueHtml;
-        return '<div class="sui-data-card-row" style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:2px 0;"><div style="white-space:nowrap; color:var(--text-hint);">' + STRUCTS_ESC(label) + '</div><div style="text-align:right; word-break:break-all; color:var(--text-body);">' + valHtml + '</div></div>';
+      var kp = (gs.keyPlayers && gs.keyPlayers.player) || null;
+      var p = (kp && kp.player) || null;
+      var planet = (kp && kp.planet) || null;
+      var guild = gs.keyPlayers && gs.keyPlayers.guild;
+      var name = p && (p.username || p.name);
+      var id = kp && kp.id;
+      var guildId = p && p.guild_id;
+      var guildName = (guild && (guild.name || (guild.guild && guild.guild.name))) || (p && p.guild_name) || null;
+      var block = Number(gs.currentBlockHeight) || 0;
+      return {
+        player: id ? (name ? name + ' ' + id : String(id)) : DASH,
+        address: gs.signingAccount && gs.signingAccount.address ? String(gs.signingAccount.address) : null,
+        guild: guildId ? (guildName ? guildName + ' ' + guildId : String(guildId)) : DASH,
+        planet: planet && planet.id ? ((planet.name ? planet.name + ' ' : '') + planet.id) : DASH,
+        block: block > 0 ? block.toLocaleString('en-US') : DASH
       };
-      var row = function(label, value, id) {
-        return rowHtml(label, STRUCTS_ESC(value), id);
-      };
+    }
+    function short(address) {
+      return !address ? DASH : address.length > 16 ? address.slice(0, 10) + '…' + address.slice(-3) : address;
+    }
+    function part(key) {
+      var parts = (seen.status && seen.status.parts) || [];
+      for (var i = 0; i < parts.length; i++) if (parts[i] && parts[i].key === key) return parts[i];
+      return null;
+    }
+    var TONE = { ok: 'default', degraded: 'warning', stopped: 'destructive' };
+    // A connection's badge: the app's own word for it. `waiting` are the OK
+    // words that still mean "not there yet".
+    var CONNECTIONS = [
+      { key: 'relay2', name: 'Guild service', ok: 'Connected', waiting: {} },
+      { key: 'relay1', name: 'Chain node', ok: 'Connected', waiting: { 'no head read': 1 } },
+      { key: 'sensor', name: 'Game stream', ok: 'Live', waiting: { connecting: 1, 'no frame yet': 1 } },
+      { key: 'comms', name: 'Messages', ok: 'Connected', waiting: { connecting: 1, reconnecting: 1, 'not connected': 1 }, absent: 'Signed out' }
+    ];
+    function connection(c) {
+      if (!seen.status) return { text: seen.statusError ? 'Unavailable' : 'Reading', mod: seen.statusError ? 'warning' : 'default' };
+      var p = part(c.key), words = (p && p.words) || [];
+      if (!p) return { text: c.absent || 'Unavailable', mod: c.absent ? 'default' : 'warning' };
+      if (p.state !== 'ok') return { text: words.join(' · ') || p.word || p.state, mod: TONE[p.state] || 'warning' };
+      var first = String(words[0] || '');
+      if (c.waiting[first] === 1) return { text: first, mod: first === 'not connected' ? 'default' : 'warning' };
+      return { text: c.ok, mod: 'default' };
+    }
+    function verdict() {
+      var st = seen.status;
+      if (!st || !st.verdict) return { text: seen.statusError ? 'Status unavailable' : 'Reading', mod: seen.statusError ? 'warning' : 'default' };
+      if (st.verdict === 'ok') return { text: 'All running', mod: 'solid' };
+      return { text: (st.word || st.verdict) + (st.words ? ' · ' + st.words : ''), mod: TONE[st.verdict] || 'warning' };
+    }
+    function agentState() {
+      if (!seen.mcp) return { text: seen.mcpError ? 'Unavailable' : 'Reading', tone: seen.mcpError ? 'warning' : '' };
+      if (!seen.mcp.enabled) return { text: 'Off', tone: '' };
+      var a = part('agent'), words = (a && a.words) || [];
+      var when = a && a.at_ms ? ' ' + new Date(a.at_ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+      return { text: 'On' + (words[0] ? ' · ' + words[0] + when : ''), tone: 'primary' };
+    }
+    function setup() {
+      var c = seen.mcp || {};
+      return JSON.stringify({
+        mcpServers: {
+          'structs-game': {
+            type: 'http',
+            url: 'http://127.0.0.1:' + c.port + '/mcp',
+            headers: { Authorization: 'Bearer ' + (c.bearer_token || 'TOKEN_NOT_SET') }
+          }
+        }
+      }, null, 2);
+    }
+    // Connection details and first instructions, in one paste for ANY
+    // MCP-capable agent (tool-agnostic by design).
+    function firstPrompt() {
+      var c = seen.mcp || {};
+      return 'Connect to my Structs game via MCP (streamable HTTP):\n' +
+        '  URL: http://127.0.0.1:' + c.port + '/mcp\n' +
+        '  Header: Authorization: Bearer ' + (c.bearer_token || 'TOKEN_NOT_SET') + '\n' +
+        '\n' +
+        'MCP client config (JSON):\n' + setup() + '\n' +
+        '\n' +
+        'Once connected, open the Command window right away by calling ' +
+        '`structs_board {open:true}` so I can watch my fleet, power, and work live. ' +
+        'Then run the `getting_started` prompt from the structs-game ' +
+        'server and guide me through my first session. If I already have an ' +
+        'empire, start with `structs_dashboard` and `structs_system {command:"status"}` instead.';
+    }
 
-      /* The game's own status chip.
-       *
-       * ON/OFF, ONLINE/PAUSED and the energy status were three hand-rolled
-       * `<span style="color:var(--accent-primary)">`s — a colour decision
-       * re-made at each site, in the body face at body size, where SUI
-       * already has the component: ExtremeHazard, 8px, uppercase, bordered.
-       *
-       * `.sui-badge` with no mod is flat and unbordered, which is the honest
-       * OFF state, so `hint` composes it with `.sui-text-hint` instead of
-       * inventing an off-mod SUI does not have.
-       */
-      /* The panel's copy-to-clipboard affordances.
-       *
-       * There were four, each a `<span>` with its own hand-drawn dotted
-       * underline (one of them applied imperatively, in JS, after the fact) —
-       * four opinions about what a link looks like, none of them clickable by
-       * keyboard and none with a hover state. `a.sui-text-secondary` is the
-       * game's own inline link and already carries all of it.
-       */
-      /* Say what happened ON the control that did it.
-       *
-       * The three doors reported failures into the descriptive line beneath
-       * them. With those lines gone the button is the only place left — and
-       * the better one anyway, since the message is then attached to the thing
-       * that was clicked instead of floating under it.
-       *
-       * `innerHTML` is what gets saved, not the text: the Comms button carries
-       * the unread badge inside it, and `textContent` would eat it.
-       */
-      var flashBtn = function(el, msg, ms) {
-        if (!el) return;
-        if (el.dataset.restore == null) el.dataset.restore = el.innerHTML;
-        el.textContent = msg;
-        clearTimeout(el.__flashTimer);
-        el.__flashTimer = setTimeout(function () {
-          el.innerHTML = el.dataset.restore;
-          delete el.dataset.restore;
-          el.dataset.busy = '0';
-          // The count may have moved while the button was saying something
-          // else; the saved markup carries the old one.
-          paintCommsUnread();
-        }, ms || 6000);
-      };
-      var copyLink = function(id, label) {
-        return '<a id="' + STRUCTS_ESC(id) + '" href="javascript:void(0)" ' +
-          'class="sui-text-secondary">' + STRUCTS_ESC(label) + '</a>';
-      };
-      var badge = function(text, mod) {
-        var cls = 'sui-badge' +
-          (mod === 'hint' ? ' sui-text-hint' : mod ? ' sui-mod-' + mod : '');
-        return '<span class="' + cls + '">' + STRUCTS_ESC(text) + '</span>';
-      };
+    // ── Entry points ──
+    function openConsole(node, route, fallback) {
+      if (node.dataset.busy === '1') return;
+      invoke('open_console_window', { route: route }).catch(function (err) {
+        // A screen this build's Console does not have yet: its nearest parent.
+        if (fallback) return invoke('open_console_window', { route: fallback });
+        throw err;
+      }).catch(function (err) {
+        flash(node, 'Could not open: ' + said(err));
+      });
+    }
+    function openMenu() {
+      // ⌘K's own handler answers the same keystroke.
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true }));
+    }
+    // Support bundle. Writes a zip to Downloads and reveals it in the file
+    // manager. Zipping the telemetry DB takes a moment at fleet scale, so the
+    // control says so and ignores a second press rather than looking dead.
+    function saveLogs(node) {
+      if (node.dataset.busy === '1') return;
+      node.dataset.busy = '1';
+      if (node.dataset.restore == null) node.dataset.restore = node.textContent;
+      node.textContent = 'Packaging…';
+      invoke('export_log_bundle').then(function (res) {
+        flash(node, 'Saved to Downloads · ' + ((res && res.mb) || 0) + ' MB');
+      }, function (err) {
+        flash(node, 'Not saved: ' + said(err));
+      });
+    }
 
+    // ── The page ──
+    function fill() {
+      if (!slots) return;
+      var y = you(), v = verdict(), a = agentState();
+      setBadge(slots.verdict, v.text, v.mod);
+      setText(slots.version, 'Structs Desktop' + (seen.version ? ' ' + seen.version : ''));
+      setText(slots.player, y.player);
+      setText(slots.address, short(y.address));
+      slots.copyAddress.hidden = !y.address;
+      setText(slots.guild, y.guild);
+      setText(slots.planet, y.planet);
+      setText(slots.block, y.block);
+      CONNECTIONS.forEach(function (c) { var s = connection(c); setBadge(slots.conn[c.key], s.text, s.mod); });
+      setText(slots.agent, a.text);
+      var cls = 'sui-text-label' + (a.tone ? ' sui-text-' + a.tone : '');
+      if (slots.agent.className !== cls) slots.agent.className = cls;
+      var ready = !!(seen.mcp && seen.mcp.enabled);
+      slots.copySetup.hidden = !ready;
+      slots.copyPrompt.hidden = !ready;
+    }
+    function readStatus() {
+      return invoke('mcp_status').then(function (d) {
+        if (d && d.verdict) { seen.status = d; seen.statusError = null; } else { seen.statusError = 'no verdict'; }
+      }, function (err) { seen.statusError = said(err); }).then(fill);
+    }
+    function readOnce() {
+      invoke('get_mcp_config').then(function (c) { seen.mcp = c || null; seen.mcpError = c ? null : 'no answer'; }, function (err) { seen.mcpError = said(err); }).then(fill);
+      if (!seen.version) {
+        var app = window.__TAURI__ && window.__TAURI__.app;
+        var asked = null;
+        try { asked = app && typeof app.getVersion === 'function' ? Promise.resolve(app.getVersion()) : null; } catch (err) { asked = null; }
+        if (asked) asked.then(function (v) { if (v) { seen.version = String(v); fill(); } }, function () {});
+      }
+    }
+
+    function renderSystemPage() {
+      systemActive = true;
+      slots = { conn: {} };
+
+      var page = el('div');
       /* `box-sizing:border-box`: this wrapper is `width:100%` AND padded, and
        * a content-box at 100% plus its padding is wider than its parent by
-       * exactly the padding. The parent clips, so what showed was every card's
-       * right border running off the edge of the panel. */
-      var html = '<div style="padding: 4px; display:flex; flex-direction:column; gap:8px; width:100%; box-sizing:border-box;">';
+       * exactly the padding. The parent clips, so what showed was every
+       * card's right border running off the edge of the panel.
+       * `text-align:left`: the game's main.css centres inherited text. */
+      page.setAttribute('style', 'padding:var(--spacing-md);display:flex;flex-direction:column;gap:var(--spacing-md);width:100%;box-sizing:border-box;text-align:left');
 
-      // Comms — first thing in the panel. Federated chat over the guild's
-      // Matrix homeserver (structs-tel). Deliberately parked here rather than
-      // in the game's own menu: the feature is real but unannounced, and this
-      // panel is where unannounced things live until they are ready to be
-      // found on purpose.
-      /* The three doors, in one frame.
-       *
-       * They were three cards, each holding one button and a line describing
-       * what it opened. The descriptions are gone — this panel's reader knows
-       * what Comms is — and with them the reason the three were ever separate.
-       *
-       * `a.sui-screen-btn` is the button SUI actually defines. These were once
-       * `<div class="sui-button">`, a class that does not exist, which is why
-       * each carried hand-rolled cursor, padding and centring: it was
-       * rendering as a bare div.
-       */
-      html += '<div class="sui-data-card">';
-      html += '<div class="sui-data-card-body" style="padding:var(--spacing-md);'
-        + ' display:flex; flex-direction:row; flex-wrap:wrap;'
-        + ' gap:var(--spacing-md); align-items:center;">';
-      html += '<a href="javascript:void(0)" id="debug-download-logs" class="sui-screen-btn sui-mod-secondary">Download logs</a>';
-      html += '<a href="javascript:void(0)" id="debug-download-key" class="sui-screen-btn sui-mod-destructive"><i class="sui-icon-md icon-alert"></i><span>Download account key</span></a>';
-      html += '<a href="javascript:void(0)" id="debug-gamestats" class="sui-screen-btn sui-mod-secondary">Game Stats</a>';
-      // Saved workspaces open in the replacement Decks interface.
-      html += '<a href="javascript:void(0)" id="debug-terminal" class="sui-screen-btn sui-mod-secondary">Decks</a>';
-      // The unread count rides INSIDE the Comms button: it is a fact about
-      // what is behind that door, and anywhere else it would need a label to
-      // say which door it belonged to.
-      html += '<a href="javascript:void(0)" id="debug-comms" class="sui-screen-btn sui-mod-secondary">Comms'
-        + '<span id="debug-comms-unread" class="sui-badge sui-mod-default"'
-        + ' style="display:none; margin-left:var(--spacing-md);"></span></a>';
-      html += '</div></div>';
+      slots.verdict = badge('Reading', 'default');
+      slots.version = label('Structs Desktop', 'hint');
+      page.appendChild(row(slots.verdict, spacer(), slots.version));
 
-      // Identity
-      html += '<div class="sui-data-card">';
-      html += '<div class="sui-data-card-header sui-text-header">Identity</div>';
-      html += '<div class="sui-data-card-body">';
-      html += row('Player', playerName + ' (' + playerId + ')');
-      html += rowHtml('Address', copyLink('debug-address', walletAddress.substring(0, 24) + '\u2026 (copy)'));
-      html += row('Guild', guildId);
-      html += row('Substation', substationId);
-      html += row('Fleet', fleetId);
-      html += row('Planet', planetId);
-      html += row('Block Height', blockHeight);
-      html += '</div></div>';
+      var kvRow = function (k, slot) { return row(label(k, 'hint'), spacer(), slot); };
+      slots.player = label(DASH);
+      slots.address = label(DASH);
+      slots.copyAddress = action('Copy', 'copy-address', function (node) { var a = you().address; if (a) copy(node, a); });
+      slots.guild = label(DASH);
+      slots.planet = label(DASH);
+      slots.block = label(DASH);
+      page.appendChild(section('You',
+        kvRow('Player', slots.player),
+        row(label('Address', 'hint'), spacer(), slots.address, slots.copyAddress),
+        kvRow('Guild', slots.guild),
+        kvRow('Planet', slots.planet),
+        kvRow('Block', slots.block)));
 
-      // Infrastructure
-      html += '<div class="sui-data-card">';
-      html += '<div class="sui-data-card-header sui-text-header">Infrastructure</div>';
-      html += '<div class="sui-data-card-body">';
-      html += row('Guild API', guildApi);
-      html += row('Reactor API', reactorApi);
-      html += row('Client WS', clientWs);
-      html += row('NATS WS', grassNatsWs);
-      html += '</div></div>';
+      var conns = CONNECTIONS.map(function (c) {
+        slots.conn[c.key] = badge('Reading', 'default');
+        slots.conn[c.key].setAttribute('data-system-conn', c.key);
+        return row(label(c.name), spacer(), slots.conn[c.key]);
+      });
+      page.appendChild(section.apply(null, ['Connections'].concat(conns)));
 
-      // MCP Server
-      html += '<div class="sui-data-card">';
-      html += '<div class="sui-data-card-header sui-text-header">MCP Server</div>';
-      html += '<div class="sui-data-card-body">';
-      html += row('URL', mcpUrl);
-      html += row('Status', 'checking...', 'debug-mcp-status');
-      html += rowHtml('Token', copyLink('debug-mcp-token', 'loading\u2026'));
-      html += rowHtml('Config', copyLink('debug-mcp-config', 'Copy to clipboard'));
-      html += rowHtml('Onboarding', copyLink('debug-onboard-prompt', 'Copy Onboarding Prompt'));
-      html += '</div></div>';
+      slots.agent = label('Reading');
+      slots.copySetup = action('Copy setup', 'copy-setup', function (node) { copy(node, setup()); });
+      slots.copyPrompt = action('Copy first prompt', 'copy-prompt', function (node) { copy(node, firstPrompt()); });
+      page.appendChild(section('Agent access',
+        kvRow('State', slots.agent),
+        row(slots.copySetup, spacer(), slots.copyPrompt)));
 
-      // Engine
-      html += '<div class="sui-data-card">';
-      html += '<div class="sui-data-card-header sui-text-header">Hash Engine</div>';
-      html += '<div class="sui-data-card-body">';
-      html += '<div id="debug-engine">' + row('Status', 'Loading...') + '</div>';
-      html += '</div></div>';
+      page.appendChild(row(
+        action('Save a log bundle', 'logs', saveLogs),
+        spacer(),
+        // The key is never written out from the game window: the Console's
+        // accounts screen holds the backup.
+        action('Back up identity', 'identity', function (node) { openConsole(node, 'settings/accounts', 'settings'); })));
 
-      // Energy
-      html += '<div class="sui-data-card">';
-      html += '<div class="sui-data-card-header sui-text-header">Energy</div>';
-      html += '<div class="sui-data-card-body">';
-      html += '<div id="debug-energy">' + row('Status', 'Loading...') + '</div>';
-      html += '</div></div>';
+      page.appendChild(row(
+        button('All settings', 'settings', 'secondary', function (node) { openConsole(node, 'settings'); }),
+        spacer(),
+        button('Open the menu', 'menu', 'primary', openMenu)));
 
-      // Policies
-      html += '<div class="sui-data-card">';
-      html += '<div class="sui-data-card-header sui-text-header">Policies</div>';
-      html += '<div class="sui-data-card-body">';
-      html += '<div id="debug-policies">' + row('Status', 'Loading...') + '</div>';
-      html += '</div></div>';
-
-      // ── Team Ops door ──
-      // Team Ops is otherwise only reachable through the MCP tool surface,
-      // which hides it from anyone who has never connected an agent — even
-      // though the dashboard is local Tauri state that needs no agent at all.
-      // This opens it directly. Deliberately unlabelled: it is a door for
-      // people who already know it is here, not a feature to advertise.
+      // ── The Console door ──
+      // Deliberately unlabelled: a door for people who already know it is
+      // here, not a feature to advertise.
       //
       // ── A DELIBERATE EXCEPTION TO SUI. Do not "fix" this. ──
       //
@@ -2517,606 +2580,99 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       //
       // `scripts/harness-tests/sui.test.mjs` knows about this exception by
       // name, so the font audit stays strict everywhere else.
-      html += '<div style="display:flex; justify-content:flex-end; padding:2px 4px 0 0;">'
-        + '<span id="debug-teamops" title="Command" '
-        + 'style="font-family: Georgia, \'Times New Roman\', \'DejaVu Serif\', serif;'
+      var door = el('span', '', 'π');
+      door.id = 'system-console-door';
+      door.title = 'Console';
+      door.setAttribute('style', "font-family: Georgia, 'Times New Roman', 'DejaVu Serif', serif;"
         + ' font-size:15px; line-height:1; cursor:pointer; user-select:none;'
         + ' color:var(--text-hint); opacity:.45;'
         + ' padding:var(--spacing-xs) var(--spacing-sm);'
-        + ' transition:opacity .15s ease, color .15s ease;">π</span>'
-        + '</div>';
-
-      html += '</div>';
+        + ' transition:opacity .15s ease, color .15s ease;');
+      door.addEventListener('mouseenter', function () { door.style.opacity = '1'; door.style.color = 'var(--text-player-primary)'; });
+      door.addEventListener('mouseleave', function () { door.style.opacity = '.45'; door.style.color = 'var(--text-hint)'; });
+      door.addEventListener('click', function () {
+        invoke('open_console_window', { route: 'armada' }).catch(function (err) {
+          // Say so in place rather than failing silently: there is no other
+          // affordance here to retry from.
+          door.title = 'Could not open the Console: ' + said(err);
+          door.style.color = 'var(--text-enemy-primary)';
+        });
+      });
+      page.appendChild(row(spacer(), door));
 
       /* Build ONCE, then re-attach the same node.
        *
        * The webapp's grass listeners navigate the menu on their own schedule,
-       * and every navigation wipes `#menu-page-body-content`. At this player's
-       * event volume that is about once a second, and the answer used to be to
-       * render the whole page again — which is what the flicker was: not a
-       * repaint, a full teardown and rebuild, throwing away the loaded values
-       * and every wired handler and building them from scratch.
+       * and every navigation wipes `#menu-page-body-content`. At a busy
+       * player's event volume that is about once a second, and the answer
+       * used to be to render the whole page again — which is what the flicker
+       * was: not a repaint, a full teardown and rebuild, throwing away the
+       * loaded values and every wired handler.
        *
-       * Re-appending the SAME detached element puts the page back in one move.
-       * Nothing is rebuilt, so nothing flashes half-built; the hash figures,
-       * the energy readout and the scroll position survive, and the handlers
-       * stay bound because their elements never went away. */
+       * Re-appending the SAME detached element puts the page back in one
+       * move. Nothing is rebuilt, so nothing flashes half-built; the readings
+       * and the scroll position survive, and the handlers stay bound because
+       * their elements never went away. */
       var root = document.createElement('div');
-      root.id = DEBUG_ROOT_ID;
+      root.id = SYSTEM_ROOT_ID;
       /* `#menu-page-body-content` is a FLEX container, so this node is a flex
-       * ITEM and defaults to sizing itself to its content. Before the page was
-       * wrapped in a kept node its own `width:100%` div was the direct child
-       * and filled the row; wrapping it narrowed the whole panel to whatever
-       * its widest row happened to be. Stretch, and let the content column
-       * follow the window. */
-      /* `box-sizing: border-box` matters: the page's own wrapper adds padding,
-       * and a `width: 100%` CONTENT box plus that padding is wider than the
-       * container by exactly the padding — which is the horizontal scrollbar,
-       * and the vertical one it then makes room for. */
-      /* This node is the page's SCROLLER (`overflow-y:auto`; the flex parent
+       * ITEM and defaults to sizing itself to its content: stretch, and let
+       * the content column follow the window. `box-sizing:border-box` so its
+       * padding is not paid for twice (the horizontal scrollbar, and the
+       * vertical one it then makes room for).
+       *
+       * This node is the page's SCROLLER (`overflow-y:auto`; the flex parent
        * gives it the panel's full height). macOS scrollbars are overlays that
-       * take no layout space, so `width:100%` content runs underneath them —
-       * which is where the π door ended up, under the thumb. The right padding
-       * is the gutter: content stops before the scrollbar, always. */
+       * take no layout space, so `width:100%` content runs underneath them.
+       * The right padding is the gutter: content stops before the scrollbar. */
       root.style.cssText =
         'flex:1 1 auto; min-width:0; width:100%; box-sizing:border-box;'
         + ' overflow-x:hidden; overflow-y:auto; padding-right:var(--spacing-xl);';
-      root.innerHTML = html;
-      debugRoot = root;
+      root.appendChild(page);
+      systemRoot = root;
       /* Remember where the reader is. The webapp's navigations DETACH this
-       * node (see reassertDebugPage), and a scroll container re-inserted into
-       * the document comes back at the top — that was the "refreshes and
-       * brings you back to the top". The position is kept here and put back on
-       * every re-attach. */
-      debugScrollTop = 0;
-      root.addEventListener('scroll', function () { debugScrollTop = root.scrollTop; }, { passive: true });
+       * node (see reassertSystemPage), and a scroll container re-inserted
+       * into the document comes back at the top. The position is kept here
+       * and put back on every re-attach. */
+      systemScrollTop = 0;
+      root.addEventListener('scroll', function () { systemScrollTop = root.scrollTop; }, { passive: true });
       var contentEl = document.getElementById('menu-page-body-content');
       if (contentEl) {
-        contentEl.innerHTML = '';
+        contentEl.textContent = '';
         contentEl.appendChild(root);
       }
 
-      // Support bundle. Writes a zip to Downloads and reveals it in Finder.
-      // Zipping the telemetry DB takes a moment at fleet scale, so the button
-      // reports progress and disables itself rather than looking dead.
-      setTimeout(function() {
-        var dlEl = document.getElementById('debug-download-logs');
-        if (dlEl) {
-          dlEl.addEventListener('click', function() {
-            if (dlEl.dataset.busy === '1') return;
-            dlEl.dataset.busy = '1';
-            if (dlEl.dataset.restore == null) dlEl.dataset.restore = dlEl.innerHTML;
-            // Not a flash: this one stands until the export finishes, which at
-            // fleet scale takes a moment. Without it the button looks dead.
-            dlEl.textContent = 'Packaging…';
-            if (!window.__TAURI__) { flashBtn(dlEl, 'Desktop app only'); return; }
-            window.__TAURI__.core.invoke('export_log_bundle').then(function(res) {
-              var mb = (res && res.mb) || 0;
-              flashBtn(dlEl, 'Saved to Downloads · ' + mb + ' MB');
-            }).catch(function(e) {
-              flashBtn(dlEl, 'Export failed: ' + e);
-            });
-          });
+      fill();
+      readOnce();
+      readStatus();
+
+      // Live while the tab is up: the block and the game's own state every
+      // tick, the app's verdict every third. `systemActive` gates it, so the
+      // polling stops when the reader leaves.
+      if (liveTickId) clearInterval(liveTickId);
+      liveTicks = 0;
+      liveTickId = setInterval(function () {
+        if (!systemActive || !systemRoot) {
+          clearInterval(liveTickId);
+          liveTickId = null;
+          return;
         }
-
-        // Account key: the same file signup wrote (identity_backup.rs), as a
-        // fresh timestamped copy in Downloads, revealed in the file manager.
-        var keyEl = document.getElementById('debug-download-key');
-        if (keyEl) {
-          keyEl.addEventListener('click', function() {
-            if (keyEl.dataset.busy === '1') return;
-            keyEl.dataset.busy = '1';
-            if (!window.__TAURI__) { flashBtn(keyEl, 'Desktop app only'); return; }
-            var g = window.gameState || {};
-            if (!g.mnemonic) { flashBtn(keyEl, 'No account key on this device'); return; }
-            var p = g.keyPlayers && g.keyPlayers.player;
-            window.__TAURI__.core.invoke('save_identity_backup', {
-              mnemonic: g.mnemonic,
-              dest: 'download',
-              username: (p && p.player && (p.player.username || p.player.name)) || null,
-              guildId: (p && p.player && p.player.guild_id) || null,
-              playerId: (p && p.id) || null,
-            }).then(function() {
-              flashBtn(keyEl, 'Saved to Downloads');
-            }).catch(function(e) {
-              flashBtn(keyEl, 'Save failed: ' + e);
-            });
-          });
-        }
-      }, 0);
-
-      // Copy address on click
-      setTimeout(function() {
-        var addrEl = document.getElementById('debug-address');
-        if (addrEl) {
-          addrEl.addEventListener('click', function() {
-            copyToClipboard(walletAddress);
-            addrEl.textContent = 'Copied!';
-            setTimeout(function() { addrEl.textContent = walletAddress.substring(0, 20) + '...'; }, 1000);
-          });
-        }
-
-        // Comms door. Same direct-invoke shape as the others: no MCP server,
-        // no bearer token. Opening the window does NOT sign in — the window
-        // asks first — so this button is safe to press out of curiosity.
-        // Anything waiting behind that door. Unread is the homeserver's own
-        // figure, so it is still true when the Comms window has been closed
-        // for a day — which is exactly when this badge is the only thing that
-        // would tell you.
-        paintCommsUnread();
-        // …and ask, in case no sync has pushed since this session started.
-        if (window.__TAURI__ && window.__TAURI__.core) {
-          window.__TAURI__.core.invoke('matrix_unread').then(function (u) {
-            COMMS_UNREAD = { count: Number(u && u.count) || 0, mention: !!(u && u.mention) };
-            paintCommsUnread();
-          }).catch(function () {});
-        }
-        var commsEl = document.getElementById('debug-comms');
-        if (commsEl) {
-          commsEl.addEventListener('click', function() {
-            window.__TAURI__.core.invoke('open_chat_window').catch(function(e) {
-              flashBtn(commsEl, 'Could not open: ' + e);
-            });
-          });
-        }
-
-        // Game Stats door. Same direct-invoke shape as Team Ops below: no MCP
-        // server, no bearer token — works for a player who has never run an
-        // agent. Failures report in place; there is no other retry affordance.
-        var gameStatsEl = document.getElementById('debug-gamestats');
-        if (gameStatsEl) {
-          gameStatsEl.addEventListener('click', function() {
-            window.__TAURI__.core.invoke('open_game_stats_window').catch(function(e) {
-              flashBtn(gameStatsEl, 'Could not open: ' + e);
-            });
-          });
-        }
-
-        var terminalEl = document.getElementById('debug-terminal');
-        if (terminalEl) {
-          terminalEl.addEventListener('click', function() {
-            window.__TAURI__.core.invoke('open_console_window', { route: 'decks' }).catch(function(e) {
-              flashBtn(terminalEl, 'Could not open: ' + e);
-            });
-          });
-        }
-
-        // Team Ops door. Opens the dashboard window directly — no MCP server,
-        // no bearer token, no connection state consulted — so it works for a
-        // player who has never run an agent.
-        var teamOpsEl = document.getElementById('debug-teamops');
-        if (teamOpsEl) {
-          teamOpsEl.addEventListener('mouseenter', function() {
-            teamOpsEl.style.opacity = '1';
-            teamOpsEl.style.color = 'var(--text-player-primary)';
-          });
-          teamOpsEl.addEventListener('mouseleave', function() {
-            teamOpsEl.style.opacity = '.45';
-            teamOpsEl.style.color = 'var(--text-hint)';
-          });
-          teamOpsEl.addEventListener('click', function() {
-            window.__TAURI__.core.invoke('open_console_window', { route: 'armada' }).catch(function(e) {
-              // Say so in place rather than failing silently — there is no
-              // other affordance here to retry from.
-              teamOpsEl.title = 'Could not open Command: ' + e;
-              teamOpsEl.style.color = 'var(--text-enemy-primary)';
-            });
-          });
-        }
-
-        // Load MCP config
-        window.__TAURI__.core.invoke('get_mcp_config').then(function(mcpConfig) {
-          var statusEl = document.getElementById('debug-mcp-status');
-          if (statusEl) statusEl.textContent = mcpConfig.enabled ? 'Running on port ' + mcpConfig.port : 'Disabled';
-          var tokenEl = document.getElementById('debug-mcp-token');
-          if (tokenEl && mcpConfig.bearer_token) {
-            var t = mcpConfig.bearer_token;
-            tokenEl.textContent = t.substring(0, 8) + '\u2026' + t.substring(t.length - 4);
-            tokenEl.addEventListener('click', function() {
-              copyToClipboard(t);
-              tokenEl.textContent = 'Copied!';
-              setTimeout(function() { tokenEl.textContent = t.substring(0, 8) + '\u2026' + t.substring(t.length - 4); }, 1000);
-            });
-          }
-
-          var configEl = document.getElementById('debug-mcp-config');
-          if (configEl) {
-            var configJson = JSON.stringify({
-              mcpServers: {
-                'structs-game': {
-                  type: 'http',
-                  url: 'http://127.0.0.1:' + mcpConfig.port + '/mcp',
-                  headers: {
-                    Authorization: 'Bearer ' + (mcpConfig.bearer_token || 'TOKEN_NOT_SET')
-                  }
-                }
-              }
-            }, null, 2);
-            configEl.addEventListener('click', function() {
-              copyToClipboard(configJson);
-              configEl.textContent = 'Copied!';
-              setTimeout(function() { configEl.textContent = 'Copy to clipboard'; }, 1000);
-            });
-          }
-
-          // Onboarding prompt: connection details + first instructions, in one
-          // paste for ANY MCP-capable agent (tool-agnostic by design).
-          var onboardEl = document.getElementById('debug-onboard-prompt');
-          if (onboardEl) {
-            var onboardPrompt =
-              'Connect to my Structs game via MCP (streamable HTTP):\n' +
-              '  URL: http://127.0.0.1:' + mcpConfig.port + '/mcp\n' +
-              '  Header: Authorization: Bearer ' + (mcpConfig.bearer_token || 'TOKEN_NOT_SET') + '\n' +
-              '\n' +
-              'MCP client config (JSON):\n' +
-              JSON.stringify({
-                mcpServers: {
-                  'structs-game': {
-                    type: 'http',
-                    url: 'http://127.0.0.1:' + mcpConfig.port + '/mcp',
-                    headers: {
-                      Authorization: 'Bearer ' + (mcpConfig.bearer_token || 'TOKEN_NOT_SET')
-                    }
-                  }
-                }
-              }, null, 2) + '\n' +
-              '\n' +
-              'Once connected, open the Command window right away by calling ' +
-              '`structs_board {open:true}` so I can watch my fleet, power, and work live. ' +
-              'Then run the `getting_started` prompt from the structs-game ' +
-              'server and guide me through my first session. If I already have an ' +
-              'empire, start with `structs_dashboard` and `structs_system {command:"status"}` instead.';
-            onboardEl.addEventListener('click', function() {
-              copyToClipboard(onboardPrompt);
-              onboardEl.textContent = 'Copied!';
-              setTimeout(function() { onboardEl.textContent = 'Copy Onboarding Prompt'; }, 1000);
-            });
-          }
-        }).catch(function() {});
-
-        // Load hash engine status (also refreshes on a 2s tick below)
-        /* The engine block's fixed shape, built once.
-         *
-         * This whole card used to be re-rendered with `innerHTML` every two
-         * seconds — five rows and a button thrown away and rebuilt to move two
-         * numbers. That is the other half of the flicker, it re-bound the
-         * toggle handler on every tick, and it made every row's height jump as
-         * the value changed. The skeleton is written once; the ticks only set
-         * text. */
-        function ensureEngineRows(engineEl) {
-          if (engineEl.dataset.built === '1') return;
-          engineEl.dataset.built = '1';
-          var btnHtml = '<a id="debug-engine-toggle" href="javascript:void(0)" ' +
-            'class="sui-screen-btn sui-mod-primary" ' +
-            'style="margin-left:var(--spacing-md);">Toggle</a>';
-          var html = '';
-          html += rowHtml('Engine', '', 'debug-engine-name');
-          // The JS-side TaskManager listens for TASK_CMD_MANAGER_PAUSE /
-          // TASK_CMD_MANAGER_RESUME; we just dispatch them. State is read from
-          // window.taskManager (exposed as `global.taskManager` in the
-          // webapp's index.js) so the label flips even when pause/resume came
-          // from somewhere else.
-          html += rowHtml('Task Manager',
-            '<span id="debug-engine-mgr"></span>' + btnHtml);
-          html += rowHtml('Active Tasks', '', 'debug-engine-active');
-          // Both conditional rows exist from the start and take turns being
-          // hidden. Swapping which ROWS exist is what made the card change
-          // height as work started and stopped.
-          html += '<div id="debug-engine-busy">'
-            + rowHtml('Hashrate', '', 'debug-engine-hps')
-            + rowHtml('Detail', '<span class="sui-text-hint">per-task view: Command \u2192 Cluster</span>')
-            + '</div>';
-          html += '<div id="debug-engine-idle">' + row('Queue', 'No active tasks') + '</div>';
-          engineEl.innerHTML = html;
-
-          // Bound ONCE, because the button now outlives the tick.
-          var toggleBtn = document.getElementById('debug-engine-toggle');
-          if (toggleBtn) {
-            toggleBtn.addEventListener('click', function() {
-              var mgrNow = window.taskManager;
-              var onlineNow = (mgrNow && typeof mgrNow.isOnline === 'function') ? mgrNow.isOnline() : true;
-              var evtName = onlineNow ? 'TASK_CMD_MANAGER_PAUSE' : 'TASK_CMD_MANAGER_RESUME';
-              window.dispatchEvent(new CustomEvent(evtName));
-              console.info('[Structs Debug] Dispatched ' + evtName);
-              // Optimistic refresh — the state-change event forces one too,
-              // but this gives instant feedback if the listener races.
-              setTimeout(refreshHashEngine, 50);
-            });
-          }
-        }
-
-        function setText(id, text) {
-          var el = document.getElementById(id);
-          // Only touch the DOM when the value actually moved: an unchanged
-          // write still invalidates layout for that node.
-          if (el && el.textContent !== text) el.textContent = text;
-        }
-
-        function refreshHashEngine() {
-          if (!debugActive) return;
-          window.__TAURI__.core.invoke('list_hash_tasks').then(function(data) {
-            var engineEl = document.getElementById('debug-engine');
-            if (!engineEl) return;
-            ensureEngineRows(engineEl);
-
-            var engineLabel;
-            if (data.engine === 'gpu' && data.gpu_info) {
-              engineLabel = 'GPU \u2014 ' + data.gpu_info.name +
-                ' (' + data.gpu_info.backend + ', ' + data.gpu_info.device_type + ')';
-            } else if (data.engine === 'gpu') {
-              engineLabel = 'GPU';
-            } else {
-              engineLabel = 'CPU \u2014 ' + (data.cpu_threads || '?') + ' threads of ' +
-                (data.cpu_total_cores || '?') + ' cores';
-            }
-            setText('debug-engine-name', engineLabel);
-
-            var mgr = window.taskManager;
-            var isOnline = (mgr && typeof mgr.isOnline === 'function') ? mgr.isOnline() : null;
-            var mgrStatusText, mgrStatusMod, btnLabel;
-            if (isOnline === true) {
-              mgrStatusText = 'ONLINE'; mgrStatusMod = 'solid'; btnLabel = 'Pause';
-            } else if (isOnline === false) {
-              mgrStatusText = 'PAUSED'; mgrStatusMod = 'hint'; btnLabel = 'Resume';
-            } else {
-              mgrStatusText = 'Unknown'; mgrStatusMod = 'hint'; btnLabel = 'Toggle';
-            }
-            var mgrEl = document.getElementById('debug-engine-mgr');
-            var mgrHtml = badge(mgrStatusText, mgrStatusMod);
-            if (mgrEl && mgrEl.innerHTML !== mgrHtml) mgrEl.innerHTML = mgrHtml;
-            var toggle = document.getElementById('debug-engine-toggle');
-            if (toggle && toggle.textContent !== btnLabel) toggle.textContent = btnLabel;
-
-            setText('debug-engine-active', String(data.active_tasks || 0));
-
-            // Count only — the per-task list used to render here, and at fleet
-            // scale it made this page a scroll marathon just to reach the
-            // sections below. The detail lives in Team Ops → Industry → Work.
-            var busy = data.tasks && data.tasks.length > 0;
-            if (busy) {
-              var totalHps = 0;
-              for (var i = 0; i < data.tasks.length; i++) {
-                totalHps += (data.tasks[i].hashrate || 0) * 1000;
-              }
-              setText('debug-engine-hps',
-                totalHps >= 1e9 ? (totalHps / 1e9).toFixed(2) + ' Gh/s'
-                : totalHps >= 1e6 ? (totalHps / 1e6).toFixed(1) + ' Mh/s'
-                : totalHps >= 1e3 ? (totalHps / 1e3).toFixed(1) + ' Kh/s'
-                : Math.round(totalHps) + ' h/s');
-            }
-            var busyEl = document.getElementById('debug-engine-busy');
-            var idleEl = document.getElementById('debug-engine-idle');
-            if (busyEl) busyEl.hidden = !busy;
-            if (idleEl) idleEl.hidden = busy;
-          }).catch(function(e) {
-            var engineEl = document.getElementById('debug-engine');
-            if (!engineEl) return;
-            // A failed read is not a reason to tear the card down; say so in
-            // the row that is already there.
-            ensureEngineRows(engineEl);
-            setText('debug-engine-name', String(e));
-          });
-        }
-        refreshHashEngine();
-
-        // Force an immediate refresh whenever the TaskManager flips state,
-        // so the button label updates without waiting up to 2s for the tick.
-        // Stored on window so re-opens of the debug tab can detach the old one.
-        if (window.__debugMgrStatusHandler) {
-          window.removeEventListener('TASK_MANAGER_STATUS_CHANGED', window.__debugMgrStatusHandler);
-        }
-        window.__debugMgrStatusHandler = refreshHashEngine;
-        window.addEventListener('TASK_MANAGER_STATUS_CHANGED', refreshHashEngine);
-
-        // Live-refresh while the debug tab is active. The `debugActive` flag
-        // gates execution so we stop polling when the user navigates away.
-        if (hashTickId) clearInterval(hashTickId);
-        hashTickId = setInterval(function() {
-          if (!debugActive || !document.getElementById('debug-engine')) {
-            clearInterval(hashTickId);
-            hashTickId = null;
-            return;
-          }
-          refreshHashEngine();
-        }, 2000);
-
-        // ── Energy diagnostic ──
-        // Shows the player's load/capacity from gameState + recent infusions
-        // and allocations fetched from the Guild API. Infusions/allocations
-        // are paginated server-side; we pull page 1 (up to 100 entries each)
-        // which is plenty for a debug surface.
-        function fmtPower(milliwatts) {
-          if (milliwatts == null || isNaN(milliwatts)) return '—';
-          var abs = Math.abs(milliwatts);
-          if (abs >= 1e6) return (milliwatts / 1e6).toFixed(1) + ' KW';
-          if (abs >= 1e3) return (milliwatts / 1e3).toFixed(1) + ' W';
-          return Math.round(milliwatts) + ' mW';
-        }
-        function fmtTimestamp(ts) {
-          if (!ts) return '—';
-          // Postgres "2026-05-07 14:35:21.226052+00" → epoch seconds
-          var d = new Date(typeof ts === 'string' ? ts.replace(' ', 'T') : ts);
-          if (isNaN(d.getTime())) return String(ts);
-          var s = Math.max(0, (Date.now() - d.getTime()) / 1000);
-          if (s < 60) return Math.floor(s) + 's ago';
-          if (s < 3600) return Math.floor(s / 60) + 'm ago';
-          if (s < 86400) return Math.floor(s / 3600) + 'h ago';
-          return Math.floor(s / 86400) + 'd ago';
-        }
-        function listBlock(title, items, formatter, emptyMsg) {
-          var out = '<div style="margin-top:var(--spacing-md); padding:var(--spacing-sm) 0 var(--spacing-sm) var(--spacing-lg); border-left:2px solid var(--accent-primary); background:rgba(0,0,0,0.15);">';
-          // Escaped like everything else here. Every caller passes a literal
-          // today, which is exactly the state `row` was in before somebody
-          // passed it a username.
-          out += '<div style="color:var(--text-body); font-weight:bold; padding-bottom:4px;">' + STRUCTS_ESC(title) +
-                 (items && items.length ? ' (' + items.length + ')' : '') + '</div>';
-          if (!items || !items.length) {
-            out += row('—', emptyMsg || 'none');
-          } else {
-            for (var i = 0; i < items.length; i++) {
-              out += formatter(items[i]);
-            }
-          }
-          out += '</div>';
-          return out;
-        }
-
-        function refreshEnergy() {
-          var el = document.getElementById('debug-energy');
-          if (!el) return;
-          var gs = window.gameState || {};
-          var kp = gs.keyPlayers && gs.keyPlayers.player;
-          var p = kp && kp.player;
-          var num = function(x) {
-            if (x == null) return null;
-            var n = (typeof x === 'string') ? Number(x) : x;
-            return isFinite(n) ? n : null;
-          };
-
-          // ── Energy stats (sync, from gameState) ──
-          var loadP = p ? num(p.load) : null;
-          var structLoadP = p ? num(p.structs_load) : null;
-          var capacityP = p ? num(p.capacity) : null;
-          var connCapP = p ? num(p.connection_capacity) : null;
-          var totalLoad = (loadP || 0) + (structLoadP || 0);
-          var totalCap = (capacityP || 0) + (connCapP || 0);
-          var margin = totalCap > 0 ? Math.round((totalCap - totalLoad) / totalCap * 100) : 0;
-          var online = totalLoad <= totalCap || totalCap === 0;
-
-          var html = '';
-          // Status + refresh button on one row
-          var refreshBtn = '<a id="debug-energy-refresh" href="javascript:void(0)" ' +
-            'class="sui-screen-btn sui-mod-primary" ' +
-            'style="margin-left:var(--spacing-md);">' +
-            'Refresh</a>';
-          html += rowHtml('Status',
-            badge(online ? 'ONLINE' : 'OFFLINE', online ? 'solid' : 'warning') + refreshBtn);
-          html += row('Total Load', fmtPower(totalLoad) + ' / ' + fmtPower(totalCap) +
-            (totalCap > 0 ? ' (' + margin + '% margin)' : ''));
-          html += row('Structs Load', fmtPower(structLoadP));
-          html += row('Allocated Load', fmtPower(loadP));
-          html += row('Personal Capacity', fmtPower(capacityP));
-          html += row('Substation Capacity', fmtPower(connCapP));
-          if (p && p.substation_id) {
-            html += row('Substation', String(p.substation_id));
-          }
-
-          // Placeholders that get filled in by the async fetches below.
-          html += '<div id="debug-energy-infusions">' + listBlock('Infusions', null, null, 'loading…') + '</div>';
-          html += '<div id="debug-energy-allocations">' + listBlock('Allocations', null, null, 'loading…') + '</div>';
-
-          el.innerHTML = html;
-
-          // ── Async fetches: infusions + allocations ──
-          var pid = p && p.id;
-          var addr = gs.signingAccount && gs.signingAccount.address;
-          var guildApi = (window.__STRUCTS_CONFIG__ || {}).guildApi;
-          if (!guildApi || !pid) return;
-
-          // Infusions (by player)
-          fetch(guildApi + '/infusion/list/player/' + pid + '/page/1')
-            .then(function(r) { return r.json(); })
-            .then(function(j) {
-              var iEl = document.getElementById('debug-energy-infusions');
-              if (!iEl) return;
-              var rows = (j && j.success && Array.isArray(j.data)) ? j.data : [];
-              iEl.innerHTML = listBlock('Infusions', rows, function(inf) {
-                var amount = inf.amount != null ? fmtPower(num(inf.amount)) : '?';
-                var dest = inf.destination_id || '?';
-                var when = fmtTimestamp(inf.created_at || inf.timestamp);
-                return row(dest, amount + ' · ' + when);
-              }, 'no infusions found');
-            })
-            .catch(function(e) {
-              var iEl = document.getElementById('debug-energy-infusions');
-              if (iEl) iEl.innerHTML = listBlock('Infusions', null, null, 'error: ' + e.message);
-            });
-
-          // Allocations (by creator + controller — both reference the wallet
-          // address; merge + dedupe by id since some entries match both).
-          if (addr) {
-            Promise.all([
-              fetch(guildApi + '/allocation/creator/' + addr + '/page/1').then(function(r){ return r.json(); }).catch(function(){ return null; }),
-              fetch(guildApi + '/allocation/controller/' + addr + '/page/1').then(function(r){ return r.json(); }).catch(function(){ return null; })
-            ]).then(function(parts) {
-              var aEl = document.getElementById('debug-energy-allocations');
-              if (!aEl) return;
-              var byId = {};
-              for (var k = 0; k < parts.length; k++) {
-                var part = parts[k];
-                if (part && part.success && Array.isArray(part.data)) {
-                  for (var j = 0; j < part.data.length; j++) {
-                    var a = part.data[j];
-                    var key = a.id != null ? String(a.id) : JSON.stringify(a);
-                    if (!byId[key]) byId[key] = a;
-                  }
-                }
-              }
-              var rows = Object.keys(byId).map(function(k){ return byId[k]; });
-              aEl.innerHTML = listBlock('Allocations', rows, function(al) {
-                var pow = al.power != null ? fmtPower(num(al.power)) : '?';
-                var src = al.source_id || '?';
-                var dst = al.destination_id || '?';
-                var role = (addr && al.creator === addr && al.controller === addr) ? 'own'
-                  : (addr && al.creator === addr) ? 'creator'
-                  : (addr && al.controller === addr) ? 'controller'
-                  : '';
-                return row(src + ' → ' + dst, pow + (role ? ' · ' + role : ''));
-              }, 'no allocations found');
-            });
-          } else {
-            var aEl = document.getElementById('debug-energy-allocations');
-            if (aEl) aEl.innerHTML = listBlock('Allocations', null, null, 'no wallet address');
-          }
-
-          // Re-attach the refresh button handler after innerHTML wipe.
-          var rBtn = document.getElementById('debug-energy-refresh');
-          if (rBtn) {
-            rBtn.addEventListener('click', function() {
-              rBtn.textContent = 'Refreshing…';
-              refreshEnergy();
-              setTimeout(function() {
-                var b = document.getElementById('debug-energy-refresh');
-                if (b) b.textContent = 'Refresh';
-              }, 600);
-            });
-          }
-        }
-        refreshEnergy();
-        // Energy data (especially infusions + allocations via Guild API) doesn't
-        // change quickly — refresh every 5 minutes. Use the in-card Refresh
-        // button for on-demand updates.
-        if (energyTickId) clearInterval(energyTickId);
-        energyTickId = setInterval(function() {
-          if (!debugActive || !document.getElementById('debug-energy')) {
-            clearInterval(energyTickId);
-            energyTickId = null;
-            return;
-          }
-          refreshEnergy();
-        }, 5 * 60 * 1000);
-
-        // Load policies
-        window.__TAURI__.core.invoke('list_policies').then(function(data) {
-          var policiesEl = document.getElementById('debug-policies');
-          if (!policiesEl) return;
-          var html = '';
-          for (var name in data) {
-            if (data.hasOwnProperty(name)) {
-              var p = data[name];
-              html += rowHtml(name, badge(p.enabled ? 'ON' : 'OFF', p.enabled ? 'solid' : 'hint'));
-            }
-          }
-          policiesEl.innerHTML = html;
-        }).catch(function(e) {
-          var policiesEl = document.getElementById('debug-policies');
-          if (policiesEl) policiesEl.innerHTML = row('Error', String(e));
-        });
-
-      }, 100);
+        if (document.hidden) return;
+        liveTicks++;
+        if (liveTicks % STATUS_EVERY === 0) readStatus(); else fill();
+      }, LIVE_MS);
     }
 
-    /* Leaving Debug is only deliberate if the HUMAN leaves.
+    // The verdict as it changes, bound ONCE for the life of the window (the
+    // page is rebuilt; this listener is not).
+    if (window.StructsEvents && window.__TAURI__ && window.__TAURI__.event) {
+      window.StructsEvents.listen('status-changed', function (e) {
+        var d = e && e.payload;
+        if (d && d.verdict) { seen.status = d; seen.statusError = null; if (systemActive) fill(); }
+      });
+    }
+
+    /* Leaving System is only deliberate if the HUMAN leaves.
      *
      * Any click on another nav item (or the close button) means they chose to
      * go elsewhere, so stop re-asserting. Delegated on the document because the
@@ -3126,10 +2682,10 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
     document.addEventListener('click', function (e) {
       if (!e.target || !e.target.closest) return;
       var item = e.target.closest('.sui-screen-nav-item, #menu-page-nav-close');
-      if (item && item.id !== DEBUG_NAV_ID) {
-        debugActive = false;
+      if (item && item.id !== SYSTEM_NAV_ID) {
+        systemActive = false;
         // A catch-up scheduled before this click would otherwise fire after
-        // the user has deliberately left, dragging them back to Debug.
+        // the user has deliberately left, dragging them back to System.
         if (reassertTimer) { clearTimeout(reassertTimer); reassertTimer = null; }
       }
     }, true);
@@ -3137,67 +2693,67 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
     var reasserting = false;
     var lastReassert = 0;
     var reassertTimer = null;
-    // Grass events arrive in bursts, and each redraw costs several Tauri
-    // invokes. One redraw per second is far faster than a human notices and
-    // keeps a storm of events from turning into a storm of renders.
+    // Grass events arrive in bursts, and each rebuild costs Tauri invokes. One
+    // rebuild per second is far faster than a human notices and keeps a storm
+    // of events from turning into a storm of renders.
     var REASSERT_MIN_GAP_MS = 1000;
-    var DEBUG_ROOT_ID = 'structs-debug-root';
     // The built page, kept so a wipe costs a re-attach, not a rebuild.
-    var debugRoot = null;
-    var debugScrollTop = 0;
+    var systemRoot = null;
+    var systemScrollTop = 0;
 
-    /* Put the Debug page back when something else wipes it.
+    /* Put the System page back when something else wipes it.
      *
      * The webapp navigates the menu on its OWN schedule: a dozen grass
      * listeners call `MenuPage.router.goto(...)` when an event arrives — a raid
      * status change, a transfer, an alpha infusion — and every navigation
      * rewrites `#menu-page-body-content`, which is the container this page draws
-     * into. The Debug tab therefore vanished seconds after being opened and the
+     * into. The tab therefore vanished seconds after being opened and the
      * user landed back on the default page, over and over, with no visible
      * cause. The more of the galaxy you can see, the more often it happens.
      *
      * We cannot change that behaviour (the webapp is a read-only submodule), so
-     * treat an explicit visit to Debug as sticky: if the user opened it and has
-     * not navigated away themselves, redraw it. `reasserting` guards the
-     * re-entry that our own `innerHTML` write would otherwise cause.
+     * treat an explicit visit as sticky: if the user opened it and has not
+     * navigated away themselves, put it back. `reasserting` guards the
+     * re-entry that our own write would otherwise cause.
      */
-    function reassertDebugPage() {
-      if (!debugActive || reasserting) return;
+    function reassertSystemPage() {
+      if (!systemActive || reasserting) return;
       /* Closing the menu counts as leaving. The webapp only toggles `hidden` on
-       * the layout, so the Debug markup survives a close; without this the next
+       * the layout, so our markup survives a close; without this the next
        * open — from the HUD, not from a nav click we could see — would snap the
-       * user to Debug instead of the page they asked for. */
+       * user to System instead of the page they asked for. */
       var layout = document.getElementById('menu-page-layout');
       if (!layout || layout.classList.contains('hidden')) {
-        debugActive = false;
-        // Drop the kept node: a later visit should read the chain again, not
-        // re-attach figures from the last session.
-        debugRoot = null;
-        debugScrollTop = 0;
+        systemActive = false;
+        // Drop the kept node: a later visit should read again, not re-attach
+        // figures from the last session.
+        systemRoot = null;
+        slots = null;
+        systemScrollTop = 0;
         if (reassertTimer) { clearTimeout(reassertTimer); reassertTimer = null; }
         return;
       }
       var content = document.getElementById('menu-page-body-content');
       if (!content) return;
-      if (debugRoot && debugRoot.parentNode === content) return; // still ours
+      if (systemRoot && systemRoot.parentNode === content) return; // still ours
       /* Put the SAME node back, without the throttle.
        *
        * Re-attaching is one DOM move and costs nothing, so there is no reason
        * to coalesce it — and coalescing is what made the page visibly absent:
        * the webapp's own panel sat there for up to a second before ours
        * returned. The throttle below still guards the expensive path, a full
-       * rebuild, which now only happens when there is no node to put back. */
-      if (debugRoot) {
+       * rebuild, which only happens when there is no node to put back. */
+      if (systemRoot) {
         reasserting = true;
         try {
-          content.innerHTML = '';
-          content.appendChild(debugRoot);
-          markDebugTabActive();
+          content.textContent = '';
+          content.appendChild(systemRoot);
+          markSystemTabActive();
           // Back where the reader was: once now, and once after layout has
           // settled, since a freshly attached scroller may not accept the
           // offset until it has a height.
-          var keep = debugRoot;
-          var at = debugScrollTop;
+          var keep = systemRoot;
+          var at = systemScrollTop;
           keep.scrollTop = at;
           requestAnimationFrame(function () { if (keep.parentNode === content) keep.scrollTop = at; });
         } finally {
@@ -3214,19 +2770,19 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
        * second wipe arriving inside the gap — which is the NORMAL case, because
        * grass events arrive in bursts — left the user on the page the webapp
        * navigated to, and once the burst went quiet nothing was left to put
-       * Debug back. Stranded, not flickering: the symptom was "it switched
+       * the page back. Stranded, not flickering: the symptom was "it switched
        * panels and stayed there".
        *
        * Coalescing is still worth doing (a burst must not mean a redraw per
-       * event), so a throttled call now schedules ONE catch-up at the end of
-       * the gap instead of being discarded. */
+       * event), so a throttled call schedules ONE catch-up at the end of the
+       * gap instead of being discarded. */
       var now = Date.now();
       var since = now - lastReassert;
       if (since < REASSERT_MIN_GAP_MS) {
         if (!reassertTimer) {
           reassertTimer = setTimeout(function () {
             reassertTimer = null;
-            reassertDebugPage();
+            reassertSystemPage();
           }, REASSERT_MIN_GAP_MS - since);
         }
         return;
@@ -3235,8 +2791,8 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       lastReassert = now;
       reasserting = true;
       try {
-        renderDebugPage();
-        markDebugTabActive();
+        renderSystemPage();
+        markSystemTabActive();
       } finally {
         reasserting = false;
       }
@@ -3249,23 +2805,23 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       });
     }
 
-    function markDebugTabActive() {
-      var tab = document.getElementById(DEBUG_NAV_ID);
+    function markSystemTabActive() {
+      var tab = document.getElementById(SYSTEM_NAV_ID);
       if (!tab) return;
       clearNavActive();
       tab.classList.add('sui-mod-active');
     }
 
     // Watch for the nav to render and inject our tab
-    function ensureDebugTab() {
+    function ensureSystemTab() {
       var navItems = document.getElementById('menu-page-nav-items');
       if (!navItems) return;
 
       // Check if our tab already exists
-      if (document.getElementById(DEBUG_NAV_ID)) return;
+      if (document.getElementById(SYSTEM_NAV_ID)) return;
 
       // Wait for the GAME menu, not just any nav: the signup, orientation and
-      // tutorial flows call setNavItems with their own short arrays, and a DEBUG
+      // tutorial flows call setNavItems with their own short arrays, and this
       // tab does not belong on those pages.
       //
       // Anchored on the webapp's own ids, NOT on a count. This used to require
@@ -3277,31 +2833,28 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       // scripts/harness-tests/debugtab.test.mjs pins these ids to MenuPage.js.
       if (!navItems.querySelector('#nav-item-fleet, #nav-item-guild')) return;
 
-      // Add Debug tab
-      var debugTab = document.createElement('a');
-      debugTab.id = DEBUG_NAV_ID;
-      debugTab.className = 'sui-screen-nav-item';
-      debugTab.href = 'javascript:void(0)';
-      debugTab.textContent = 'DEBUG';
-      debugTab.addEventListener('click', function() {
+      var systemTab = document.createElement('a');
+      systemTab.id = SYSTEM_NAV_ID;
+      systemTab.className = 'sui-screen-nav-item';
+      systemTab.href = 'javascript:void(0)';
+      systemTab.textContent = 'SYSTEM';
+      systemTab.addEventListener('click', function() {
         clearNavActive();
-        // Activate debug tab
-        debugTab.classList.add('sui-mod-active');
-        renderDebugPage();
+        systemTab.classList.add('sui-mod-active');
+        renderSystemPage();
       });
 
-      // Insert before the close button's parent
-      navItems.appendChild(debugTab);
+      navItems.appendChild(systemTab);
     }
 
     /* One check per frame, not one per mutation.
      *
      * This watches `document.body` with `subtree: true`, so it fires for the
      * animating map, the HUD, the grass feed — everything, many times a frame.
-     * The work it triggers is cheap now, but running it dozens of times per
-     * frame to reach the same answer is not free either. Coalescing to an
-     * animation frame keeps the response immediate (a wipe is repaired before
-     * the next paint) while doing the work once.
+     * The work it triggers is cheap, but running it dozens of times per frame
+     * to reach the same answer is not free either. Coalescing to an animation
+     * frame keeps the response immediate (a wipe is repaired before the next
+     * paint) while doing the work once.
      *
      * Our own writes are skipped outright: re-attaching the page is itself a
      * mutation, and reacting to it is how an observer feeds itself. */
@@ -3311,7 +2864,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       var ours = true;
       for (var i = 0; i < muts.length && ours; i++) {
         var t = muts[i].target;
-        ours = !!(debugRoot && t && debugRoot.contains(t));
+        ours = !!(systemRoot && t && systemRoot.contains(t));
       }
       if (ours && muts.length) return;
       observerQueued = true;
@@ -3320,8 +2873,8 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
         // Tab first: a webapp navigation rebuilds `menu-page-nav-items`
         // wholesale, so the tab has to be back before the reassert can mark
         // it active.
-        ensureDebugTab();
-        reassertDebugPage();
+        ensureSystemTab();
+        reassertSystemPage();
       });
     });
 
@@ -3334,8 +2887,9 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       });
     }
 
-    console.info('[Structs Debug] Debug tab injection enabled');
+    console.info('[Structs System] System tab injection enabled');
   })();
+  // ── end System Tab ──
 
   // ── Agent-driven UI directives (co-op play) ─────────────────────────────
   // Receives 'mcp_ui_directive' events from the MCP/policy engine and renders
@@ -4189,178 +3743,47 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
 
   /* ── [structs-universe] ⌘K over the game ──────────────────────────────────
    *
-   * The Terminal's command palette, on the game window. One keystroke from
-   * standing on a planet to a card about it — the whole point of the palette
-   * is that the distance between a thought and the screen is one key, and
-   * until now that only held if you were already looking at the Terminal.
+   * The menu, one keystroke from the game: the same list the Console opens on
+   * ⌘K (console/menu.js), drawn alone in a borderless window of its own that
+   * floats over this one (`mcp_palette_overlay`, console/menu.html). Nothing
+   * of it is drawn in this document: the game window shows other players'
+   * content, and the menu's window is a separate one that only reads and opens
+   * Console screens.
    *
-   * ## Why an iframe and not a palette drawn here
-   *
-   * The palette is not a menu; it is a grammar. It knows every registered card,
-   * which object kinds each one accepts, how to complete `2-29604` into the
-   * questions you can ask OF a planet, and the history you have typed. All of
-   * that lives in board-terminal.js beside the cards it describes, and a second
-   * copy in this file would be a second vocabulary that drifts from the first
-   * the day a card is added — the exact failure the catalogue exists to avoid.
-   *
-   * So this hosts `board.html?view=palette`: the real palette, in a frame with
-   * its own document, so the panel art, the fonts and the `#board-layout`-
-   * scoped rules all come along unchanged.
-   *
-   * ## What it may do
-   *
-   * An iframe shares its host window's LABEL, so anything the game window may
-   * invoke, this frame could ask it to. It is answered for exactly one command
-   * — the one that turns a pick into a window — and nothing else. Cheap to
-   * hold to, because the palette view boots without asking for anything.
-   *
-   * The host hangs off <body>, not off `#menu-page-body-content`: the webapp's
-   * own grass listeners `goto()` the menu on the slightest provocation and
-   * wipe anything injected in there.
+   * This block owns the key and nothing else. If the window cannot be shown,
+   * the key opens the Console, where the same menu is.
    */
   (function () {
-    // Each block in this file binds its own, the way the agent-UI and updater
-    // blocks do — there is no file-wide `TAURI`, and reaching for one is a
-    // ReferenceError at the first keypress, not at load.
+    // Each block in this file binds its own: there is no file-wide `TAURI`.
     var TAURI = window.__TAURI__;
     if (!TAURI || !TAURI.core) return;
 
-    var HOST_ID = 'structs-palette-host';
-    var SRC = 'board.html?view=palette';
-    /* The pick becomes a card AND a window. `log_ui_events` rides along
-     * because ui-telemetry.js runs on any board page and flushes on a timer —
-     * the same benign logger the Terminal's own frame allowlist carries.
-     * Nothing else is reachable from this frame; see the note above. */
-    var FRAME_CMDS = {
-      open_terminal_card_new: 1, log_ui_events: 1, open_console_window: 1,
-      /* `PLANET jpeg`, `PLAYER jpeg`, `RECORD jpeg`: the palette is a search
-       * bar, and the search is `mcp_player_search` — a name to an id, an id to
-       * the planet and fleet it owns. Read-only. */
-      mcp_player_search: 1,
-      /* Every Comms word — `SAY`, `DM`, `ROOM`, `COMMS` — raises the Comms
-       * WINDOW through one command, at a subject and with a draft. The
-       * palette frame reads nothing from any room and posts nothing itself:
-       * a keystroke in a launcher must never put words in front of people. */
-      matrix_open: 1,
-      // Saved charts, so a chart's own ⌘K word works over the game too.
-      terminal_charts: 1, desktop_account_context: 1,
-      /* `MAP` is the full map viewer — the Raid View window, ungated and
-       * read-only — and bare `MAP` is your own planet, which the roster's
-       * primary row names. Both were refused here, so the word parsed, the
-       * row appeared, and Enter did nothing. */
-      mcp_raid_view_open: 1, mcp_roster: 1, simulator_open: 1,
-      /* `Starfighter 3 on 2-8812`: a struct named by its ordinal is the chain's
-       * slot + 1 at that place, so the subject reads the place's spectator
-       * snapshot once — the read the planet card and the map already make. */
-      mcp_raid_state: 1,
-    };
-
-    var host = null, frame = null, open = false, ready = false;
-
-    function ensure() {
-      if (host) return host;
-      host = document.createElement('div');
-      host.id = HOST_ID;
-      /* Inline, not a stylesheet: five declarations that must not depend on
-       * the game's cascade, on a node that exists only while it is open.
-       * `2147483647` is the same ceiling the debug bar uses — the palette is
-       * modal and nothing the game draws may sit over it. `visibility:hidden`
-       * until the frame says it is ready: a page still loading is never on
-       * screen, whatever it happens to be painting. */
-      host.setAttribute('style', [
-        'position:fixed', 'inset:0', 'z-index:2147483647', 'display:none', 'visibility:hidden',
-      ].join(';'));
-      frame = document.createElement('iframe');
-      frame.src = SRC;
-      frame.title = 'Command palette';
-      frame.setAttribute('style', 'width:100%;height:100%;border:0 none;background:transparent');
-      frame.setAttribute('allowtransparency', 'true');
-      host.appendChild(frame);
-      document.body.appendChild(host);
-      return host;
+    function ask(cmd, args) {
+      try { return Promise.resolve(TAURI.core.invoke(cmd, args || {})); } catch (err) { return Promise.reject(err); }
     }
-
-    function post(msg) {
-      if (!frame || !frame.contentWindow) return;
-      var mine = String(location.origin || '');
-      frame.contentWindow.postMessage(msg, mine === 'null' || !mine ? '*' : mine);
+    var asking = false, out = false;
+    function summon() {
+      if (asking) return;
+      asking = true;
+      ask('mcp_palette_overlay', { open: true }).then(function () {
+        out = true;
+        if (window.StructsSound) window.StructsSound.cue(['ui.palette.open'], { palette: true });
+      }, function () {
+        return ask('open_console_window', {}).catch(function () { /* nothing to open it with */ });
+      }).then(function () { asking = false; });
     }
-
-    function show() {
-      ensure().style.display = 'block';
-      open = true;
-      if (window.StructsSound) window.StructsSound.cue(['ui.palette.open'], { palette: true });
-      // The frame may still be loading on the very first press; it asks for
-      // this itself when it is ready, so both orders work.
-      post({ structs: 'palette', act: 'open' });
-      try { frame.contentWindow.focus(); } catch (e) { /* not loaded yet */ }
-    }
-    function hide() {
-      if (!host) return;
-      host.style.display = 'none';
-      open = false;
+    window.StructsMenuKey = { summon: summon };
+    /* The menu was put away and the keyboard is the game's again. (A pick
+     * goes to the Console instead, which makes its own sound.) */
+    window.addEventListener('focus', function () {
+      if (!out) return;
+      out = false;
       if (window.StructsSound) window.StructsSound.cue(['ui.palette.close'], { palette: true });
-      post({ structs: 'palette', act: 'close' });
-      // Give the keyboard back to the game, or the next keystroke goes
-      // nowhere: the frame still holds focus after it is hidden.
-      try { window.focus(); if (document.activeElement === frame) frame.blur(); } catch (e) {}
-    }
-    function toggle() { if (open) hide(); else show(); }
-
-    /* Warm the frame once the game has loaded and gone quiet, so the first
-     * ⌘K is instant instead of a page load. After `load` and then at idle:
-     * never on the game's own load path. The host stays display:none, so
-     * nothing is on screen; `ready` arrives with `open` false and only lifts
-     * the visibility for later. */
-    var WARM_AFTER_MS = 5000;
-    function warm() {
-      if (host) return;
-      var idle = window.requestIdleCallback || function (fn) { return setTimeout(fn, 1000); };
-      idle(function () { ensure(); probe(); }, { timeout: 15000 });   // P2-T: and ask whether ⌘K has its own window
-    }
-    function scheduleWarm() { setTimeout(warm, WARM_AFTER_MS); }
-    if (document.readyState === 'complete') scheduleWarm();
-    else window.addEventListener('load', scheduleWarm, { once: true });
+    });
 
     /* Capture phase. The webapp binds its own keys on document and window, and
-     * a palette that only opens when the game happens not to want ⌘K is a
-     * palette you cannot rely on. */
-    /* P2-T · ⌘K's own window. Signing from ⌘K needs a TRUSTED window, which
-     * this frame (it shares the game window's label) can never be. So ⌘K asks
-     * Rust for the `palette` overlay window (P2-R: `mcp_palette_overlay`,
-     * callable from `main`), which floats over the game, loads the same
-     * palette page and may sign; Esc there puts it away. Until that command
-     * exists (an older build), the frame below is ⌘K, exactly as before.
-     * Whether it exists is asked once, quietly, with `{open:false}` (putting
-     * away a window that is not out is harmless): at the same idle moment the
-     * frame is warmed, or on the first ⌘K. Until the answer is in, ⌘K is the
-     * frame, so the key never waits on a round trip. */
-    var overlay = 'unknown';   // 'unknown' | 'asking' | 'yes' | 'no'
-    function ask(cmd, args) {
-      try { return Promise.resolve(TAURI.core.invoke(cmd, args)); } catch (err) { return Promise.reject(err); }
-    }
-    // The overlay command is callable from the game window (`main`) only.
-    function inMain() {
-      try {
-        var W = TAURI.window;
-        var me = W && (W.getCurrentWindow ? W.getCurrentWindow() : (W.getCurrent ? W.getCurrent() : null));
-        return !!me && me.label === 'main';
-      } catch (e) { return false; }
-    }
-    function probe() {
-      if (overlay !== 'unknown' || !inMain()) return;
-      overlay = 'asking';
-      ask('mcp_palette_overlay', { open: false }).then(function () { overlay = 'yes'; }, function (err) {
-        overlay = /not found|unknown command|no such command/i.test(String((err && err.message) || err)) ? 'no' : 'unknown';
-      });
-    }
-    function summon() {
-      if (overlay !== 'yes' || open) { toggle(); probe(); return; }
-      ask('mcp_palette_overlay', { open: true }).then(function () {
-        if (window.StructsSound) window.StructsSound.cue(['ui.palette.open'], { palette: true });
-      }, function () { toggle(); });
-    }
-
+     * a menu that only opens when the game happens not to want ⌘K is a menu
+     * you cannot rely on. */
     window.addEventListener('keydown', function (e) {
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
       if (String(e.key).toLowerCase() !== 'k') return;
@@ -4368,114 +3791,257 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       e.stopPropagation();
       summon();
     }, true);
-
-    window.addEventListener('message', function (ev) {
-      var mine = String(location.origin || '');
-      var same = ev.origin === mine || (mine === 'null' && (ev.origin === 'null' || ev.origin === ''));
-      if (!same || !frame || ev.source !== frame.contentWindow) return;
-      var m = ev.data;
-      if (!m) return;
-
-      // The frame telling us it is up, or that it is done.
-      if (m.structs === 'palette') {
-        if (m.act === 'ready') { ready = true; if (host) host.style.visibility = 'visible'; }
-        if (m.act === 'ready' && open) { post({ structs: 'palette', act: 'open' }); try { frame.contentWindow.focus(); } catch (e2) {} }
-        if (m.act === 'ran' && window.StructsSound) window.StructsSound.cue(['ui.screen.nav'], { palette: true });
-        if (m.act === 'close' || m.act === 'ran') hide();
-        return;
-      }
-
-      // The bridge (frontend/bridge.js): the frame has no `__TAURI__` of its
-      // own and asks us to invoke for it.
-      if (m.structs !== 'bridge' || m.kind !== 'invoke') return;
-      var reply = function (ok, payload) {
-        post({ structs: 'bridge', kind: 'result', id: m.id, ok: ok, value: ok ? payload : null, error: ok ? null : String(payload) });
-      };
-      if (FRAME_CMDS[String(m.cmd)] !== 1) {
-        reply(false, String(m.cmd) + ' is not available to the palette');
-        return;
-      }
-      TAURI.core.invoke(String(m.cmd), m.args || {}).then(function (v) {
-        reply(true, v === undefined ? null : v);
-      }, function (err) { reply(false, (err && err.message) || err); });
-    });
   })();
 
   // ── P4-P · HUD strip over the game ───────────────────────────────────────
   //
-  // DESIGN §1 rule 1, §3a, §6; K0 parts 11 and 23. The only thing of ours over
-  // the game while Command is on (`structs.command_layer` not '0', the setting
-  // board.html keeps): three chips, REPLICANTS · POWER USED · CLUSTER, then the
-  // ⌘K keycap with the Needs-you count. No raid chip: raids on us are common
-  // enough that one would sit there for good (owner, 2026-12-03); they reach
-  // the player through Needs you, Alert and the feed. The machine's verdict
-  // (Rust's status(), mcp_status) reaches the HUD only when work has STOPPED:
-  // an amber lead chip `System · stopped · signer link` that opens System /
-  // Health (Y1 1a). Degraded never does — its fallback carries the work and
-  // there is nothing for the pilot to do. A chip opens its
-  // appliance, the keycap opens ⌘K empty; F6 focuses the
-  // strip (F6 again gives the keyboard back to the game). Calm: a chip whose
-  // cause has cleared is plain with no state word; at Needs you 0 the keycap
-  // has no badge ("Command palette, nothing needs you").
+  // The strip over the game: only the readings the player chose, in the order
+  // they chose, in the game's own status-bar frame (`.sui-status-bar-panel` of
+  // `.sui-resource` items, as StatusBarTopRightComponent draws its corners).
   //
-  // Drawn as the game's own top corners are (StatusBarTopRightComponent): a
-  // `.sui-status-bar-panel` of `.sui-resource` items, an icon and a value, the
-  // name in the game's press-and-hold tooltip (`data-sui-tooltip`) and in the
-  // accessible name. On <body>, never inside the webapp's containers (its
-  // re-renders would take it); it takes #hud-container's scale so it grows
-  // with the corners at the game's 2× and 4× breakpoints. Reads are polled:
-  // the board family's events do not reach the game window.
-  //   window.StructsHUD.chips(model) → [{key, k, v, cls, label}]   pure
-  //   window.StructsHUD.state · paint() · read()
+  // OFF by default. The settings live in `localStorage['structs.hud.strip']`
+  //   {on:false, top:true, names:false, items:[{id, amberOver?, redOver?, onlyWhen?}]}
+  // written by the Console's settings screen (another window of this origin),
+  // so the strip redraws on the `storage` event, and on a `structs-hud-strip`
+  // CustomEvent for a writer in this window. With `on:false` or no items the
+  // only thing drawn is the ⌘K keycap with the Needs-you count.
+  //
+  // A reading opens its GLANCE: a small panel under it (one number, one meter,
+  // one or two actions, a link into its room). The glances took the place of
+  // the appliance windows. The game window renders other players' content, so
+  // Rust refuses its writes (`require_trusted`): a glance's actions open the
+  // Console screen where the act is reviewed and signed, they sign nothing.
+  //
+  // On <body>, never inside the webapp's containers (its re-renders would take
+  // it); it takes #hud-container's scale so it grows with the corners at the
+  // game's 2× and 4× breakpoints. Reads are polled on ONE timer, only the
+  // sources the chosen readings need, never while the document is hidden.
+  //   window.StructsHudCatalogue          [{id, label, icon, source, unit, …}]
+  //   window.StructsHUD.settings() · view() · paint() · read() · press(id)
   (function () {
     var TAURI = window.__TAURI__;
     if (!TAURI || !TAURI.core) return;
-    // Command is the default: only a stored '0' (turned off) hides the strip.
-    var on = true;
-    try { on = window.localStorage.getItem('structs.command_layer') !== '0'; } catch (e) { on = true; }
-    if (!on) return;
-    window.__STRUCTS_HUD__ = true;        // the replicants panel below stands aside
 
+    var KEY = 'structs.hud.strip';
     var HOST_ID = 'structs-hud-strip';
-    var NB = ' ';
-    var S = { replicants: null, replicate: null, used: null, cluster: null, needs: 0, status: null };
-    var host = null, nav = null, launchError = '';
-    var clusterRead = 0, statusRead = 0, powerRead = 0;
+    var POLL_MS = 15000;                  // the cadence the strip has always had
+    var DASH = '—';
 
     function ask(cmd, args) {
       try { return Promise.resolve(TAURI.core.invoke(cmd, args || {})); } catch (err) { return Promise.reject(err); }
     }
+    // An absent reading is not zero: null stays null and draws as a dash.
+    function fin(x) {
+      if (x == null || x === '' || typeof x === 'boolean') return null;
+      var n = Number(x);
+      return isFinite(n) ? n : null;
+    }
+    function group(n) { return n == null ? DASH : Math.round(n).toLocaleString('en-US'); }
+    function percent(n) { return n == null ? DASH : Math.round(n) + '%'; }
+    function trim1(v) { return v.toFixed(1).replace(/\.0$/, ''); }
+    function watts(mw) {
+      if (mw == null) return DASH;
+      var a = Math.abs(mw);
+      if (a >= 1e9) return trim1(mw / 1e9) + ' MW';
+      if (a >= 1e6) return trim1(mw / 1e6) + ' KW';
+      if (a >= 1e3) return trim1(mw / 1e3) + ' W';
+      return Math.round(mw) + ' mW';
+    }
+    function lasts(seconds) {
+      if (seconds == null) return DASH;
+      if (seconds < 3600) return Math.max(0, Math.round(seconds / 60)) + ' MIN';
+      if (seconds < 172800) return Math.round(seconds / 3600) + ' H';
+      return Math.round(seconds / 86400) + ' D';
+    }
+    function clock(ms) {
+      if (ms == null) return DASH;
+      var s = Math.max(0, Math.round(ms / 1000));
+      return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2);
+    }
 
-    /* The chips at this moment: a function of the state, nothing else (§3a one story). */
-    function chips(m) {
-      var out = [];
-      // Y1 1a: Stopped leads, in the place a live raid would take; Degraded stays off the game.
-      var st = m.status;
-      if (st && st.verdict === 'stopped') {
-        var why = String(st.words || '');
-        out.push({ key: 'system', k: 'System', v: 'stopped' + (why ? ' · ' + why : ''), compact: 'stopped', cls: 'warn',
-          label: 'System stopped' + (why ? ', ' + why : '') + ', open Network diagnostics' });
+    // ── What the reads hold ──
+    // One entry per source; a reading names the source it needs. A failed read
+    // keeps the last figures for a minute (a strip that blanks on every hiccup
+    // is worse than one a poll stale), then the reading goes back to a dash.
+    var D = { repl: null, energy: null, needs: null, orders: null, unread: null, status: null, bank: null, cluster: null };
+    var SOURCES = {
+      repl: { cmd: 'terminal_replication' },
+      energy: { cmd: 'terminal_energy' },
+      needs: { cmd: 'mcp_needs_you' },
+      orders: { cmd: 'mcp_orders_status' },
+      unread: { cmd: 'matrix_unread' },
+      status: { cmd: 'mcp_status' },
+      // The vault is a chain read: once a minute is plenty for a balance.
+      bank: { cmd: 'mcp_inventory', args: { player: 'primary' }, every: 4 },
+      cluster: { cmd: 'crew_work_config' }
+    };
+    var failed = {}, asked = {}, ticks = 0;
+    var STALE_AFTER = 4;
+
+    function game() {
+      var gs = window.gameState || null;
+      var kp = (gs && gs.keyPlayers && gs.keyPlayers.player) || null;
+      return { gs: gs, kp: kp, p: (kp && kp.player) || null };
+    }
+    function part(key) {
+      var parts = (D.status && D.status.parts) || [];
+      for (var i = 0; i < parts.length; i++) if (parts[i] && parts[i].key === key) return parts[i];
+      return null;
+    }
+    function rate(key) { return fin(D.repl && D.repl.rates && D.repl.rates[key]); }
+    function hashing(key) { return fin(D.repl && D.repl.hashing && D.repl.hashing[key]); }
+    function used() {
+      var e = D.energy, cap = fin(e && e.supply_mw), draw = fin(e && e.draw_mw);
+      return cap != null && cap > 0 && draw != null && draw >= 0 ? Math.round(draw / cap * 100) : null;
+    }
+    function rentalSeconds() {
+      var e = D.energy, rows = (e && e.rentals) || [], secs = fin(e && e.block_secs), least = null;
+      for (var i = 0; i < rows.length; i++) {
+        var left = fin(rows[i] && rows[i].blocks_remaining);
+        if (left != null && (least == null || left < least)) least = left;
       }
-      var rep = m.replicants == null ? '—' : String(m.replicants);
-      // P6-S: a chip's state shows only while its routing row (B14:3) has HUD on.
-      var hudOn = function (row) { var r = m.routes && m.routes[row]; return !r || !r.hud || r.hud.on !== false; };
-      var blocked = hudOn('order_blocked') && m.replicate && m.replicate.state === 'blocked' ? 'blocked by ' + String(m.replicate.blocked_by || 'power') : null;
-      out.push({ key: 'replicate', k: 'Replicants', v: blocked ? rep + ' · ' + blocked : rep, compact: rep, cls: blocked ? 'warn' : '',
-        label: blocked ? 'Replicants ' + rep + ', Replicate ' + blocked : null });
-      var used = m.used == null ? null : Math.round(Number(m.used));
-      out.push({ key: 'power', k: 'Power used', v: used == null ? '—' : used + '%', cls: (m.noSupply || used != null && used >= 90) && hudOn('power_used') ? 'warn' : '', label: m.noSupply ? 'Power used · no supply recorded' : used == null ? 'Power reading unavailable' : null });
-      var unhealthy = st && (st.verdict === 'degraded' || st.verdict === 'stopped');
-      var clusterLabel = 'Cluster ' + (m.cluster === 'me' ? '· own work' : m.cluster || 'status unavailable');
-      if (m.statusUnavailable) clusterLabel += ' · System status unavailable';
-      if (unhealthy) clusterLabel += ' · System ' + st.verdict + (st.words ? ': ' + st.words : '');
-      out.push({ key: 'cluster', k: 'Cluster', v: '', cls: unhealthy || m.statusUnavailable || !m.cluster ? 'warn' : '', label: clusterLabel });
+      return least == null || secs == null ? null : least * secs;
+    }
+    function guildToken() {
+      var mine = game().p, guild = mine && mine.guild_id != null ? String(mine.guild_id) : null;
+      var assets = (D.bank && D.bank.assets) || [];
+      if (!guild) return null;
+      for (var i = 0; i < assets.length; i++) {
+        var a = assets[i];
+        if (!a || a.retained || String(a.guild_id) !== guild || String(a.denom).indexOf('uguild.') !== 0) continue;
+        var amount = fin(a.amount);
+        return amount == null ? null : { n: amount / Math.pow(10, fin(a.exponent) || 0), tag: a.guild_tag || a.display_name || null };
+      }
+      return D.bank ? { n: 0, tag: null } : null;
+    }
+    var RAID_KINDS = { raid_on_us: 1, unguarded: 1, rally: 1 };
+
+    // ── The catalogue: every reading this file can draw ──
+    // id · label · icon (a Structicon glyph `font`, or a SUI sprite `sprite`) ·
+    // source (the read it needs; `game` is the game's own state) · from (the
+    // command and field, for the settings screen) · unit · route (the Console
+    // screen it opens) · room (that screen's name) · glance (the panel it opens)
+    // · read() → {n, text}.
+    var CATALOGUE = [
+      { id: 'replicants', label: 'Replicants', font: 'member', source: 'repl', from: 'terminal_replication · replicants', unit: 'count', route: 'armada/replication', room: 'Armada', glance: 'replicants',
+        read: function () { var n = fin(D.repl && D.repl.replicants); return { n: n, text: group(n) }; } },
+      { id: 'power_used', label: 'Power used', sprite: 'energy', source: 'energy', from: 'terminal_energy · draw_mw of supply_mw', unit: 'percent', route: 'energy', room: 'Energy', glance: 'power', suggest: { amberOver: 90, redOver: 98 },
+        read: function () { var n = used(); return { n: n, text: percent(n) }; } },
+      { id: 'alpha', label: 'Alpha', sprite: 'alpha-matter', source: 'game', from: 'the game · your Alpha', unit: 'count', route: 'energy', room: 'Energy',
+        read: function () {
+          var p = game().p;
+          var n = p ? (p.spendable_alpha_p != null ? fin(p.spendable_alpha_p) : null) : null;
+          n = n != null ? Math.floor(n / 1e6) : fin(p && p.alpha);
+          return { n: n, text: group(n) };
+        } },
+      { id: 'messages', label: 'Messages', font: 'phone', source: 'unread', from: 'matrix_unread · count', unit: 'count', route: 'comms', room: 'Messages', suggest: { onlyWhen: 'nonzero' },
+        read: function () { var n = fin(D.unread && D.unread.count); return { n: n, text: group(n) }; } },
+      { id: 'ore_hour', label: 'Ore an hour', sprite: 'alpha-ore', source: 'repl', from: 'terminal_replication · rates.ore_g_h', unit: 'rate', route: 'energy', room: 'Energy',
+        read: function () { var n = rate('ore_g_h'); return { n: n, text: n == null ? DASH : group(n) + '/H' }; } },
+      { id: 'alpha_hour', label: 'Alpha an hour', sprite: 'alpha-matter', source: 'repl', from: 'terminal_replication · rates.alpha_ualpha_h', unit: 'rate', route: 'energy', room: 'Energy',
+        read: function () {
+          var u = rate('alpha_ualpha_h'), n = u == null ? null : u / 1e6;
+          return { n: n, text: n == null ? DASH : (n < 100 ? trim1(n) : group(n)) + '/H' };
+        } },
+      { id: 'cpu', label: 'CPU in use', font: 'computer', source: 'repl', from: 'terminal_replication · hashing.cpu_1m', unit: 'percent', route: 'cluster', room: 'Work', glance: 'cluster', suggest: { amberOver: 90, redOver: 98 },
+        read: function () { var c = hashing('cpu_1m'), n = c == null ? null : Math.round(c * 100); return { n: n, text: percent(n) }; } },
+      { id: 'hash_rate', label: 'Hash rate', font: 'computer', source: 'status', from: 'mcp_status · Work', unit: 'rate', route: 'cluster', room: 'Work', glance: 'cluster',
+        read: function () {
+          var w = part('work'), words = (w && w.words) || [];
+          if (!w || !words.length) return { n: null, text: DASH };
+          if (words.length < 2) return { n: 0, text: String(words[0]) };
+          var n = fin(String(words[1]).replace(/,/g, '').replace(/[^\d.].*$/, ''));
+          return { n: n, text: String(words[1]) };
+        } },
+      { id: 'proofs', label: 'Proofs', font: 'in-progress', source: 'repl', from: 'terminal_replication · hashing.pending', unit: 'count', route: 'cluster', room: 'Work', glance: 'cluster',
+        read: function () { var n = hashing('pending'); return { n: n, text: group(n) }; } },
+      { id: 'headroom', label: 'Headroom', sprite: 'energy', source: 'energy', from: 'terminal_energy · headroom_mw', unit: 'power', route: 'energy', room: 'Energy', glance: 'power',
+        read: function () { var n = fin(D.energy && D.energy.headroom_mw); return { n: n, text: watts(n) }; } },
+      { id: 'rental_ends', label: 'Rent ends', sprite: 'energy', source: 'energy', from: 'terminal_energy · rentals, the soonest', unit: 'minutes', route: 'energy/market', room: 'Energy', glance: 'power',
+        read: function () { var s = rentalSeconds(); return { n: s == null ? null : Math.round(s / 60), text: lasts(s) }; } },
+      { id: 'orders_blocked', label: 'Orders blocked', font: 'blocked', source: 'orders', from: 'mcp_orders_status · counts.blocked', unit: 'count', route: 'armada', room: 'Armada', suggest: { amberOver: 0, onlyWhen: 'nonzero' },
+        read: function () { var n = fin(D.orders && D.orders.counts && D.orders.counts.blocked); return { n: n, text: group(n) }; } },
+      { id: 'guild_raids', label: 'Guild raids', font: 'raid', source: 'needs', from: 'mcp_needs_you · raid and rally rows', unit: 'count', route: 'armada', room: 'Armada', suggest: { redOver: 0, onlyWhen: 'nonzero' },
+        read: function () {
+          var rows = D.needs && D.needs.rows;
+          if (!Array.isArray(rows)) return { n: null, text: DASH };
+          var n = rows.filter(function (r) { return r && RAID_KINDS[r.kind] === 1; }).length;
+          return { n: n, text: group(n) };
+        } },
+      { id: 'needs_you', label: 'Needs you', font: 'attention', source: 'needs', from: 'mcp_needs_you · count', unit: 'count', route: null, room: 'Menu', suggest: { amberOver: 0 },
+        read: function () { var n = fin(D.needs && D.needs.count); return { n: n, text: group(n) }; } },
+      { id: 'charge', label: 'Charge', font: 'key', source: 'game', from: 'the game · blocks since your last act', unit: 'count', route: 'armada', room: 'Armada',
+        read: function () {
+          var g = game(), at = fin(g.gs && g.gs.currentBlockHeight), last = fin(g.kp && g.kp.lastActionBlockHeight);
+          var n = at != null && at > 0 && last != null ? Math.max(0, at - last) : null;
+          return { n: n, text: group(n) };
+        } },
+      { id: 'ore', label: 'Ore held', sprite: 'alpha-ore', source: 'game', from: 'the game · your ore', unit: 'count', route: 'energy', room: 'Energy',
+        read: function () { var n = fin(game().p && game().p.ore); return { n: n, text: group(n) }; } },
+      { id: 'block', label: 'Block', font: 'scroll', source: 'game', from: 'the game · block height', unit: 'count', route: 'lab/network', room: 'Network',
+        read: function () { var n = fin(game().gs && game().gs.currentBlockHeight); n = n != null && n > 0 ? n : null; return { n: n, text: group(n) }; } },
+      { id: 'guild_token', label: 'Guild token', font: 'guild', source: 'bank', from: 'mcp_inventory · your guild’s token', unit: 'count', route: 'energy', room: 'Energy',
+        read: function () { var t = guildToken(); return { n: t ? t.n : null, text: t ? group(Math.floor(t.n)) : DASH, label: t && t.tag ? String(t.tag) : null }; } }
+    ];
+    var BY_ID = Object.create(null);
+    CATALOGUE.forEach(function (c) {
+      c.icon = c.sprite ? 'sui-icon sui-icon-' + c.sprite : 'sui-icon sui-icon-md icon-' + c.font;
+      BY_ID[c.id] = c;
+    });
+    // What the settings screen lists: the same rows without their readers. Left
+    // in localStorage too, because that screen is in another window and does
+    // not load this file.
+    window.StructsHudCatalogue = CATALOGUE.map(function (c) {
+      return { id: c.id, label: c.label, icon: c.icon, source: c.source, from: c.from, unit: c.unit, route: c.route, room: c.room, glance: c.glance || null, suggest: c.suggest || null };
+    });
+    try { window.localStorage.setItem(KEY + '.catalogue', JSON.stringify(window.StructsHudCatalogue)); } catch (e) { /* the list is still on the window */ }
+
+    // ── Settings ──
+    // Other spellings a settings screen may have saved a reading under.
+    var ALIAS = { blocked: 'orders_blocked', needs: 'needs_you', ore_held: 'ore' };
+    function settings() {
+      var raw = null;
+      try { raw = JSON.parse(window.localStorage.getItem(KEY) || 'null'); } catch (e) { raw = null; }
+      var s = { on: false, top: true, names: false, items: [] };
+      if (!raw || typeof raw !== 'object') return s;
+      s.on = raw.on === true;
+      s.top = raw.top !== false;
+      s.names = raw.names === true;
+      var seen = Object.create(null);
+      (Array.isArray(raw.items) ? raw.items : []).forEach(function (it) {
+        var o = it && typeof it === 'object' ? it : { id: it };
+        var id = typeof o.id === 'string' ? (ALIAS[o.id] || o.id) : null;
+        if (!id || !BY_ID[id] || seen[id]) return;
+        seen[id] = 1;
+        s.items.push({ id: id, amberOver: fin(o.amberOver), redOver: fin(o.redOver), onlyWhen: o.onlyWhen === 'nonzero' ? 'nonzero' : null });
+      });
+      return s;
+    }
+    /* The strip at this moment: a function of the settings and the reads. */
+    function view(s) {
+      s = s || settings();
+      var out = [];
+      if (!s.on) return out;
+      s.items.forEach(function (it) {
+        var c = BY_ID[it.id], r = c.read();
+        if (it.onlyWhen === 'nonzero' && r.n === 0) return;
+        var tone = r.n == null ? '' : it.redOver != null && r.n > it.redOver ? 'red' : it.amberOver != null && r.n > it.amberOver ? 'amber' : '';
+        out.push({ id: c.id, label: r.label || c.label, icon: c.icon, font: !!c.font, text: r.text, n: r.n, tone: tone });
+      });
       return out;
     }
     function keycapLabel(n) {
       n = Number(n) || 0;
-      return 'Command palette, ' + (n === 0 ? 'nothing needs you' : (n === 1 ? '1 needs you' : n + ' need you'));
+      return 'Menu, ' + (n === 0 ? 'nothing needs you' : (n === 1 ? '1 needs you' : n + ' need you'));
+    }
+    // The machine's verdict reaches the game only when work has STOPPED
+    // (Degraded never does: its fallback carries the work).
+    function stopped() {
+      var st = D.status;
+      return st && st.verdict === 'stopped' ? String(st.words || '') : null;
     }
 
+    // ── Where it sits ──
     /* The game's HUD scale (1, 2 or 4): main.css scales #hud-container at its
      * breakpoints, and the corners grow with it. Read, never restated. */
     function hudScale() {
@@ -4485,239 +4051,396 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       var k = m ? Number(m[1]) : 1;
       return k > 0 && isFinite(k) ? k : 1;
     }
-    /* Centred between the corners at their height; where the window is too
-     * narrow for all three on one row, it drops just below them rather than
-     * cover the game's own readouts.
-     *
-     * Layer: one under the game's menu page (sui.css: hud 50 < menu page 1000
+    /* Layer: one under the game's menu page (sui.css: hud 50 < menu page 1000
      * < banner 1250 < notification dialogue 1500 < popup 2000 < loading screen
      * 10000). It belongs to the map view, like the corners: over the HUD,
-     * under the menu (which it would otherwise cover, nav tabs included) and
-     * everything that interrupts the player. Named by the game's own token, as
-     * its intro crawl names the loading screen's. */
+     * under the menu and everything that interrupts the player. Named by the
+     * game's own token. */
     var STRIP_Z = 'calc(var(--menu-page-z-index) - 1)';
+    var host = null, launchError = '';
     var observedCorners = new Set();
-    var cornerObserver = window.ResizeObserver ? new ResizeObserver(place) : null;
+    var cornerObserver = window.ResizeObserver ? new ResizeObserver(function () { place(); }) : null;
+    /* Centred at the corners' height on its edge; where the window is too
+     * narrow for it between them, it moves just past them rather than cover
+     * the game's own readouts, and wraps before it runs off the window. */
     function place() {
       if (!host) return;
-      var k = hudScale();
-      var style = function (top) {
-        host.setAttribute('style', ['position:fixed', 'top:' + top + 'px', 'left:50%', 'transform:translateX(-50%) scale(' + k + ')',
-          'transform-origin:50% 0', 'z-index:' + STRIP_Z, 'pointer-events:initial', 'white-space:nowrap'].join(';'));
+      var k = hudScale(), top = settings().top;
+      var edge = top ? 'top' : 'bottom';
+      var style = function (offset) {
+        host.setAttribute('style', ['position:fixed', edge + ':' + offset + 'px', 'left:50%', 'transform:translateX(-50%) scale(' + k + ')',
+          'transform-origin:50% ' + (top ? '0' : '100%'), 'z-index:' + STRIP_Z, 'pointer-events:initial', 'white-space:nowrap', 'margin:0', 'box-sizing:border-box'].join(';'));
       };
       style(2 * k);
-      var details = host.querySelectorAll('[data-hud-detail]');
-      function showDetail(detail, show) {
-        detail.hidden = !show;
-        var chip = detail.closest('[data-chip]');
-        chip.setAttribute('data-sui-tooltip', show ? detail.dataset.hudDetail : chip.getAttribute('aria-label'));
-      }
-      details.forEach(function (detail) { showDetail(detail, true); });
-      var powerIcon = host.querySelector('[data-chip="power"] i');
-      if (powerIcon) powerIcon.style.display = '';
-      var left = 0, right = window.innerWidth, bottom = 0;
-      var rect = host.getBoundingClientRect();
-      var corners = new Set(document.querySelectorAll('.status-bar-panel-top-left, .status-bar-panel-top-right'));
+      var corners = new Set(document.querySelectorAll(top ? '.status-bar-panel-top-left, .status-bar-panel-top-right' : '.status-bar-panel-bottom-left, .status-bar-panel-bottom-right'));
       if (cornerObserver) {
         observedCorners.forEach(function (corner) { if (!corners.has(corner)) cornerObserver.unobserve(corner); });
         corners.forEach(function (corner) { if (!observedCorners.has(corner)) cornerObserver.observe(corner); });
         observedCorners = corners;
       }
+      var rect = host.getBoundingClientRect();
+      var left = 0, right = window.innerWidth, past = 0;
       corners.forEach(function (corner) {
         var r = corner.getBoundingClientRect();
         if (!r.width || !r.height) return;
-        bottom = Math.max(bottom, r.bottom);
+        past = Math.max(past, top ? r.bottom : window.innerHeight - r.top);
         if (r.top >= rect.bottom || r.bottom <= rect.top) return;
-        if (corner.classList.contains('status-bar-panel-top-left')) left = Math.max(left, r.right);
+        if (/-left\b/.test(corner.className)) left = Math.max(left, r.right);
         else right = Math.min(right, r.left);
       });
-      if (rect.left >= left && rect.right <= right) return;
-      // The resource panels can have different widths. Use the actual free span.
-      function fits() {
-        var r = host.getBoundingClientRect();
-        if (r.width + 4 * k > right - left) return false;
-        host.style.left = (window.innerWidth / 2 + (left + right - r.left - r.right) / 2) + 'px';
-        return true;
+      if (rect.left < left || rect.right > right) {
+        // The corners have different widths: centre in the span that is free.
+        if (rect.width + 4 * k <= right - left) {
+          host.style.left = (window.innerWidth / 2 + (left + right - rect.left - rect.right) / 2) + 'px';
+        } else {
+          style(Math.ceil(past) + 2 * k);
+        }
       }
-      if (fits()) return;
-      host.style.gap = 'var(--spacing-sm)';
-      if (fits()) return;
-      for (var detail of details) {
-        showDetail(detail, false);
-        if (fits()) return;
+      if (host.getBoundingClientRect().width > window.innerWidth - 4 * k) {
+        host.style.maxWidth = Math.max(0, (window.innerWidth - 4 * k) / k) + 'px';
+        host.style.flexWrap = 'wrap';
+        host.style.whiteSpace = 'normal';
       }
-      if (powerIcon) {
-        powerIcon.style.display = 'none';
-        if (fits()) return;
-        powerIcon.style.display = '';
-      }
-      details.forEach(function (detail) { showDetail(detail, true); });
-      style(Math.ceil(bottom) + 2 * k);
-      // The game panels use negative margins to sit flush with the screen edge.
-      // On a separate row that margin would pull our border over the row above.
-      host.style.margin = '0';
-      // Keep each cause inline while it fits on this row. The stopped indicator,
-      // Replicant count and command key stay available at every game HUD scale.
-      var width = window.innerWidth - 4 * k;
-      for (var detail of details) {
-        if (host.getBoundingClientRect().width <= width) return;
-        showDetail(detail, false);
-      }
-      if (host.getBoundingClientRect().width <= width) return;
-      host.style.gap = 'var(--spacing-sm)';
-      if (host.getBoundingClientRect().width <= width) return;
-      if (powerIcon) powerIcon.style.display = 'none';
-      host.style.maxWidth = Math.max(0, width / k) + 'px';
-      host.style.boxSizing = 'border-box';
-      host.style.flexWrap = 'wrap';
-      host.style.whiteSpace = 'normal';
+      placeGlance();
     }
     function ensure() {
-      if (host && host.isConnected) return nav;
+      if (host && host.isConnected) return host;
       host = document.getElementById(HOST_ID);
       if (!host) {
         host = document.createElement('nav');
         host.id = HOST_ID;
         document.body.appendChild(host);
       }
-      host.className = 'sui-status-bar-panel';
+      host.className = 'sui-status-bar-panel sui-theme-player';
       host.setAttribute('aria-label', 'Structs.app');
-      nav = host;
-      place();
-      return nav;
+      return host;
     }
     window.addEventListener('resize', place);
     // SUI's pixel font can finish loading after the strip's first measurement.
-    if (document.fonts) document.fonts.addEventListener('loadingdone', place);
+    if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', place);
 
-    /* Icons are the game's: the corners' sprite icons where one fits, the
-     * glyph font otherwise. Power uses the corner's own pair — energy, and
-     * energy-insufficient in the warning colour once it is at 90% or more. */
-    var ICON = { replicate: 'sui-icon-players', power: 'sui-icon-energy', cluster: 'icon-computer', system: 'sui-icon-attention' };
+    // ── Drawing (DOM builders and textContent only) ──
+    function el(tag, cls, text) {
+      var n = document.createElement(tag);
+      if (cls) n.className = cls;
+      if (text != null) n.textContent = String(text);
+      return n;
+    }
+    function label(text, tone) { return el('span', 'sui-text-label' + (tone ? ' sui-text-' + tone : ''), text); }
+    var TONE = { amber: 'warning', red: 'destructive' };
+    var COLOUR = { warning: 'var(--text-warning)', destructive: 'var(--accent-destructive)' };
+    // A glyph takes its reading's colour; a sprite is the game's own art.
+    function iconEl(cls, font, tone) {
+      var i = el('i', cls);
+      i.setAttribute('aria-hidden', 'true');
+      if (font) i.style.color = COLOUR[tone] || 'var(--accent-secondary)';
+      return i;
+    }
     function item(key, tip, name) {
-      var a = document.createElement('a');
-      a.className = 'sui-resource';
+      var a = el('a', 'sui-resource');
       a.href = 'javascript:void(0)';
       a.setAttribute('data-chip', key);
       a.setAttribute('data-sui-tooltip', tip);
-      a.setAttribute('data-sui-mod-placement', 'bottom');
+      a.setAttribute('data-sui-mod-placement', settings().top ? 'bottom' : 'top');
       a.setAttribute('aria-label', name);
       a.addEventListener('click', function (e) { e.preventDefault(); press(key); });
       return a;
     }
-    function chipEl(c) {
-      var a = item(c.key, c.key === 'cluster' || c.key === 'power' && c.label ? c.label : c.k, c.label || (c.k + ' ' + c.v));
-      if (c.cls) a.setAttribute('data-state', c.cls);
-      var i = document.createElement('i');
-      var icon = c.key === 'power' && c.cls === 'warn' ? 'sui-icon-energy-insufficient' : ICON[c.key];
-      i.className = 'sui-icon sui-icon-md ' + icon;
-      i.setAttribute('aria-hidden', 'true');
-      if (c.key === 'cluster') {
-        i.style.color = c.cls === 'warn' ? 'var(--icon-colour-destructive)' : 'var(--text-ticker)';
-        a.appendChild(i);
-        return a;
-      }
-      var v = document.createElement('span');
-      v.textContent = c.v;
-      if (c.compact && c.compact !== c.v) {
-        v.textContent = c.compact;
-        var detail = document.createElement('span');
-        detail.dataset.hudDetail = c.k;
-        detail.textContent = c.v.slice(c.compact.length);
-        v.appendChild(detail);
-      }
-      if (c.cls === 'warn') v.className = 'sui-text-warning';
-      a.appendChild(i);
-      a.appendChild(v);
+    function readingEl(v, names) {
+      var a = item(v.id, v.label, v.label + ' ' + v.text);
+      a.setAttribute('aria-haspopup', 'dialog');
+      a.setAttribute('aria-expanded', glance.id === v.id ? 'true' : 'false');
+      if (v.tone) a.setAttribute('data-state', v.tone);
+      a.appendChild(iconEl(v.icon, v.font, TONE[v.tone]));
+      if (names) a.appendChild(label(v.label, 'hint'));
+      var value = label(v.text, TONE[v.tone]);
+      value.setAttribute('data-hud-value', '');
+      a.appendChild(value);
       return a;
     }
     function paint() {
       var n = ensure();
-      if (!n) return;
+      var s = settings(), rows = view(s);
       var had = document.activeElement;
       var hadKey = had && n.contains(had) && had.getAttribute ? had.getAttribute('data-chip') : null;
+      var inGlance = had && glance.root && glance.root.contains(had) ? had.getAttribute('data-glance-act') : null;
+      if (glance.id && !rows.some(function (v) { return v.id === glance.id; })) glance.id = null;
       n.textContent = '';
-      chips(S).forEach(function (c) { n.appendChild(chipEl(c)); });
-      var k = item('palette', 'Command palette', keycapLabel(S.needs));
-      var kbd = document.createElement('span'); kbd.textContent = '⌘K';
-      k.appendChild(kbd);
-      if (Number(S.needs) > 0) { var b = document.createElement('span'); b.className = 'sui-badge sui-mod-solid'; b.textContent = String(S.needs); k.appendChild(b); }
+      n.setAttribute('data-strip', rows.length ? 'on' : 'off');
+      var why = stopped();
+      if (rows.length && why != null) {
+        var sys = item('system', 'System', 'System stopped' + (why ? ', ' + why : '') + ', open Network diagnostics');
+        sys.setAttribute('data-state', 'amber');
+        var mark = el('i', 'sui-icon sui-icon-md sui-icon-attention');
+        mark.setAttribute('aria-hidden', 'true');
+        sys.appendChild(mark);
+        sys.appendChild(label('System stopped' + (why ? ' · ' + why : ''), 'warning'));
+        n.appendChild(sys);
+      }
+      rows.forEach(function (v) { n.appendChild(readingEl(v, s.names)); });
+      var needs = fin(D.needs && D.needs.count) || 0;
+      var k = item('palette', 'Menu', keycapLabel(needs) + (why != null ? ', System stopped' + (why ? ', ' + why : '') : ''));
+      // Off, a stop still has to reach the pilot: the keycap carries it.
+      k.appendChild(label('⌘K', !rows.length && why != null ? 'warning' : 'hint'));
+      if (needs > 0) k.appendChild(el('span', 'sui-badge sui-mod-solid', String(needs)));
       n.appendChild(k);
-      if (launchError) { var error = document.createElement('span'); error.className = 'sui-text-warning'; error.setAttribute('role', 'alert'); error.textContent = launchError; n.appendChild(error); }
+      if (launchError) {
+        var error = label(launchError, 'warning');
+        error.setAttribute('role', 'alert');
+        n.appendChild(error);
+      }
+      drawGlance();
       place();                             // measured with its items in it
-      if (hadKey) { var again = n.querySelector('[data-chip="' + hadKey + '"]'); if (again) again.focus(); }
+      if (inGlance && glance.root) {
+        var act = glance.root.querySelector('[data-glance-act="' + inGlance + '"]');
+        if (act) act.focus();
+      } else if (hadKey) {
+        var again = n.querySelector('[data-chip="' + hadKey + '"]');
+        if (again) again.focus();
+      }
     }
 
-    // Keep the game's SUI strip; its controls now enter the replacement workspaces.
-    var CONSOLE_ROUTES = { power: 'energy', replicate: 'armada', cluster: 'cluster', system: 'lab/network' };
-    function press(key) {
-      if (key === 'palette') {
-        // ⌘K's own handler (the block above) answers the same keystroke.
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true }));
-        return;
-      }
-      var route = CONSOLE_ROUTES[key];
-      if (!route) return;
+    // ── Entry points: the Console's routes ──
+    var ROOM = { armada: 'Armada', energy: 'Energy', cluster: 'Work', decks: 'Decks', settings: 'Settings', lab: 'Network', comms: 'Messages' };
+    function openRoute(route) {
+      var shown = launchError;
       launchError = '';
-      ask('open_console_window', { route: route }).then(function () { launchError = ''; paint(); }).catch(function () {
-        launchError = 'Could not open ' + ({power:'Energy',replicate:'Armada',cluster:'Cluster',system:'Network'}[key]) + '. Select it to retry.';
+      return ask('open_console_window', { route: route }).then(function () {
+        if (shown) paint();
+        return true;
+      }, function () {
+        launchError = 'Could not open ' + (ROOM[String(route).split('/')[0]] || 'the Console') + '. Select it to retry.';
         paint();
+        return false;
       });
     }
+    function openMenu() {
+      // ⌘K's own handler (the block above) answers the same keystroke.
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true }));
+    }
+    function press(key) {
+      if (key === 'palette') { closeGlance(false); openMenu(); return; }
+      if (key === 'system') { closeGlance(false); openRoute('lab/network'); return; }
+      if (!BY_ID[key]) return;
+      if (glance.id === key) { closeGlance(true); return; }
+      glance.id = key;
+      paint();
+      read();                              // a glance opens on fresh figures
+      var first = glance.root && glance.root.querySelector('[data-glance-act]');
+      if (first) first.focus();
+    }
 
-    // F6 focuses the strip; F6 from the strip gives the keyboard back to the game.
+    // ── The glance ──
+    var glance = { id: null, root: null };
+    function row() {
+      var r = el('div');
+      r.setAttribute('style', 'display:flex;align-items:center;gap:var(--spacing-md);min-height:var(--spacing-xl);white-space:nowrap');
+      for (var i = 0; i < arguments.length; i++) if (arguments[i]) r.appendChild(arguments[i]);
+      return r;
+    }
+    function spacer() { var s = el('span'); s.style.flex = '1'; return s; }
+    function kv(k, v, tone) { return row(label(k, 'hint'), spacer(), label(v, tone)); }
+    function meter(pct, tone) {
+      var bar = el('div', 'sui-progress-bar'), fill = el('div', 'sui-progress-bar-fill');
+      var at = Math.max(0, Math.min(100, Math.round(pct)));
+      bar.style.alignSelf = 'stretch';
+      bar.setAttribute('role', 'img');
+      bar.setAttribute('aria-label', at + '%');
+      fill.style.width = at + '%';
+      if (COLOUR[tone]) fill.style.backgroundColor = COLOUR[tone];
+      bar.appendChild(fill);
+      return bar;
+    }
+    function act(node, key, run) {
+      node.href = 'javascript:void(0)';
+      node.setAttribute('data-glance-act', key);
+      node.addEventListener('click', function (e) { e.preventDefault(); run(); });
+      return node;
+    }
+    function button(text, key, route) {
+      var b = el('a', 'sui-screen-btn sui-mod-primary', text);
+      b.style.alignSelf = 'stretch';
+      return act(b, key, function () { openRoute(route); });
+    }
+    function link(text, key, run) {
+      var a = el('a', 'sui-text-label sui-text-accent', text);
+      return act(a, key, typeof run === 'string' ? function () { openRoute(run); } : run);
+    }
+    function big(text, tone, beside) {
+      var d = el('span', 'sui-text-display' + (tone ? ' sui-text-' + tone : ''), text);
+      d.setAttribute('data-glance-big', '');
+      return row(d, beside ? label(beside, 'hint') : null);
+    }
+    function toneOf(id) {
+      var rows = view();
+      for (var i = 0; i < rows.length; i++) if (rows[i].id === id) return TONE[rows[i].tone] || '';
+      return '';
+    }
+    var GLANCE = {
+      replicants: function (box) {
+        var r = D.repl || {}, n = fin(r.replicants), cap = fin(r.config && r.config.ceiling);
+        var growing = Array.isArray(r.incubating) ? r.incubating.length : fin(r.incubating);
+        box.appendChild(label('Replicants', 'hint'));
+        box.appendChild(big(group(n), toneOf('replicants'), cap ? 'of ' + group(cap) : null));
+        if (n != null && cap) box.appendChild(meter(n / cap * 100));
+        box.appendChild(kv('Incubating', group(growing)));
+        if (fin(r.queue)) box.appendChild(kv('Waiting', group(fin(r.queue))));
+        if (fin(r.next_round_ms) != null) box.appendChild(kv('Next in', clock(fin(r.next_round_ms))));
+        if (typeof r.enabled === 'boolean') box.appendChild(kv('By itself', r.enabled ? 'On' : 'Off', r.enabled ? 'primary' : ''));
+        box.appendChild(button('Replicate', 'replicate', 'armada/replication/create'));
+        box.appendChild(row(link('Open Armada', 'open', 'armada/replication')));
+      },
+      power: function (box) {
+        var e = D.energy || {}, pct = used(), room = fin(e.headroom_mw), ends = rentalSeconds();
+        var tone = toneOf('power_used') || (pct != null && pct >= 90 ? 'warning' : '');
+        var cap = fin(e.supply_mw), draw = fin(e.draw_mw);
+        box.appendChild(label('Power used', 'hint'));
+        box.appendChild(big(percent(pct), tone, cap != null && draw != null ? watts(draw) + ' of ' + watts(cap) : null));
+        if (pct != null) box.appendChild(meter(pct, tone));
+        box.appendChild(kv('Headroom', watts(room), room != null && room < 0 ? 'destructive' : tone));
+        box.appendChild(kv('Rent ends', lasts(ends)));
+        box.appendChild(row(link('Infuse', 'infuse', 'energy/infusions'), spacer(), link('Sell spare', 'sell', 'energy/market/sell')));
+        box.appendChild(button('Rent', 'rent', 'energy/market'));
+        box.appendChild(row(link('Open Energy', 'open', 'energy')));
+      },
+      cluster: function (box) {
+        var rateNow = BY_ID.hash_rate.read(), cpu = BY_ID.cpu.read(), waiting = BY_ID.proofs.read();
+        var c = part('cluster'), words = (c && c.words) || [];
+        var cfg = D.cluster && D.cluster.config, giving = cfg && typeof cfg.enabled === 'boolean' ? cfg.enabled : null;
+        var helped = ((D.cluster && D.cluster.tally && D.cluster.tally.helped) || []).reduce(function (sum, h) { return sum + (fin(h && h.proofs) || 0); }, 0);
+        box.appendChild(label('Cluster', 'hint'));
+        box.appendChild(big(rateNow.text, toneOf('hash_rate')));
+        if (cpu.n != null) box.appendChild(meter(cpu.n, toneOf('cpu')));
+        box.appendChild(kv('CPU in use', cpu.text, toneOf('cpu')));
+        box.appendChild(kv('In sync', !c ? DASH : words[0] === 'in sync' ? 'Yes' : 'No', c && words[0] === 'in sync' ? 'primary' : ''));
+        box.appendChild(kv('Proofs waiting', waiting.text));
+        if (D.cluster) box.appendChild(kv('Proofs for others', group(helped)));
+        box.appendChild(row(label('Contribute', 'hint'), spacer(), label(giving == null ? DASH : giving ? 'On' : 'Off', giving ? 'primary' : ''), link('Change', 'contribute', 'cluster')));
+        box.appendChild(row(link('Open Work', 'open', 'cluster')));
+      }
+    };
+    function plainGlance(c, box) {
+      var r = c.read();
+      box.appendChild(label(r.label || c.label, 'hint'));
+      box.appendChild(big(r.text, toneOf(c.id)));
+      if (c.unit === 'percent' && r.n != null) box.appendChild(meter(r.n, toneOf(c.id)));
+      box.appendChild(row(c.route ? link('Open ' + c.room, 'open', c.route) : link('Open the menu', 'open', function () { closeGlance(false); openMenu(); })));
+    }
+    function drawGlance() {
+      glance.root = null;
+      var c = glance.id && BY_ID[glance.id];
+      if (!c || !host) return;
+      var panel = el('div', 'sui-panel sui-theme-player');
+      panel.setAttribute('data-hud-glance', c.glance || c.id);
+      panel.setAttribute('role', 'dialog');
+      panel.setAttribute('aria-label', c.label);
+      panel.appendChild(el('div', 'sui-panel-edge-left'));
+      var chunk = panel.appendChild(el('div', 'sui-panel-chunk sui-mod-grow sui-mod-shrink'));
+      var screen = chunk.appendChild(el('div', 'sui-screen sui-screen-full-width'));
+      var body = screen.appendChild(el('div', 'sui-page-body-screen'));
+      var box = body.appendChild(el('div'));
+      box.setAttribute('style', 'box-sizing:border-box;padding:var(--spacing-md);display:flex;flex-direction:column;gap:var(--spacing-sm);text-align:left');
+      panel.appendChild(el('div', 'sui-panel-edge-right'));
+      if (GLANCE[c.glance]) GLANCE[c.glance](box); else plainGlance(c, box);
+      host.appendChild(panel);
+      glance.root = panel;
+    }
+    /* Under its reading (over it on a bottom strip), kept inside the window.
+     * A child of the strip, so it takes the strip's scale with it. */
+    function placeGlance() {
+      var panel = glance.root;
+      if (!panel || !host) return;
+      var k = hudScale(), top = settings().top;
+      var chip = host.querySelector('[data-chip="' + glance.id + '"]');
+      var at = chip ? chip.offsetLeft : 0;
+      panel.setAttribute('style', ['position:absolute', (top ? 'top' : 'bottom') + ':100%', 'left:' + at + 'px', 'width:204px', 'white-space:normal', 'z-index:1'].join(';'));
+      var r = panel.getBoundingClientRect();
+      if (!r.width) return;
+      var over = r.right - (window.innerWidth - 2 * k), under = 2 * k - r.left;
+      if (over > 0) panel.style.left = (at - over / k) + 'px';
+      else if (under > 0) panel.style.left = (at + under / k) + 'px';
+    }
+    function closeGlance(refocus) {
+      if (!glance.id) return;
+      var id = glance.id;
+      glance.id = null;
+      paint();
+      if (refocus && host) { var chip = host.querySelector('[data-chip="' + id + '"]'); if (chip) chip.focus(); }
+    }
+    document.addEventListener('click', function (e) {
+      if (glance.id && host && e.target && !host.contains(e.target)) closeGlance(false);
+    }, true);
+
+    // F6 focuses the strip; F6 from the strip gives the keyboard back to the
+    // game. Esc closes an open glance back to its reading.
     window.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && glance.id) { e.preventDefault(); e.stopPropagation(); closeGlance(true); return; }
       if (e.key !== 'F6' || e.metaKey || e.ctrlKey || e.altKey) return;
       var n = ensure();
-      var inStrip = host && document.activeElement && host.contains(document.activeElement) ? document.activeElement : null;
+      var inStrip = document.activeElement && n.contains(document.activeElement) ? document.activeElement : null;
       e.preventDefault();
       if (inStrip) { try { inStrip.blur(); window.focus(); } catch (x) {} return; }
-      var first = n && n.querySelector('a');
+      var first = n.querySelector('a');
       if (first) first.focus();
     }, true);
 
-    // ── The reads (polled; one failed read keeps the last figures) ──
-    function read() {
-      var a = ask('terminal_replication').then(function (d) { if (d && d.replicants != null) S.replicants = Number(d.replicants); }, function () {});
-      var b = ask('mcp_orders_status').then(function (d) {
-        var r = d && d.orders ? d.orders.filter(function (o) { return o && o.id === 'replicate'; })[0] : null;
-        S.replicate = r ? { state: r.hold ? 'holding' : r.state, blocked_by: r.blocked_by } : S.replicate;
-      }, function () {});
-      var powerToken = ++powerRead;
-      var c = ask('terminal_energy', {}).then(function (d) {
-        if (powerToken !== powerRead) return;
-        var cap = d?.supply_mw, draw = d?.draw_mw;
-        S.noSupply = cap === 0;
-        S.used = Number.isFinite(cap) && cap > 0 && Number.isFinite(draw) && draw >= 0
-          ? Math.round(draw / cap * 100) : null;
-      }, function () {
-        if (powerToken === powerRead) { S.noSupply = false; S.used = null; }
+    // ── The reads ──
+    function wanted() {
+      var s = settings(), need = { needs: 1, status: 1 };   // the keycap's count and a stop
+      if (s.on) s.items.forEach(function (it) { need[BY_ID[it.id].source] = 1; });
+      var open = glance.id && BY_ID[glance.id];
+      if (open) {
+        need[open.source] = 1;
+        if (open.glance === 'power') need.energy = 1;
+        if (open.glance === 'replicants') need.repl = 1;
+        if (open.glance === 'cluster') { need.repl = 1; need.status = 1; need.cluster = 1; }
+      }
+      delete need.game;                    // the game's own state: nothing to ask
+      return Object.keys(need);
+    }
+    /* how: 'tick' (the timer: each source at its own cadence) · 'missing' (a
+     * settings change: only what has never been read) · absent (asked for:
+     * everything the strip and the open glance need). */
+    function read(how) {
+      var tick = how === 'tick' ? ticks++ : 0;
+      var jobs = wanted().filter(function (name) {
+        if (D[name] == null || !how) return true;
+        return how === 'tick' && tick % (SOURCES[name].every || 1) === 0;
+      }).map(function (name) {
+        var src = SOURCES[name], token = asked[name] = (asked[name] || 0) + 1;
+        return ask(src.cmd, src.args || {}).then(function (d) {
+          if (token !== asked[name]) return;
+          failed[name] = 0;
+          if (d != null) D[name] = d;
+        }, function () {
+          if (token !== asked[name]) return;
+          failed[name] = (failed[name] || 0) + 1;
+          if (failed[name] >= STALE_AFTER) D[name] = null;
+        });
       });
-      var n = ask('mcp_needs_you').then(function (d) { if (d && d.count != null) S.needs = Number(d.count) || 0; }, function () {});
-      var configToken = ++clusterRead, statusToken = ++statusRead;
-      var k = ask('crew_work_config').then(function (d) {
-        if (configToken !== clusterRead) return;
-        var enabled = d && d.config && d.config.enabled;
-        S.cluster = typeof enabled !== 'boolean' ? null : enabled ? '· shared work enabled' : 'me';
-      }, function () { if (configToken === clusterRead) S.cluster = null; });
-      var q = ask('mcp_notify_routes').then(function (d) { S.routes = routeMap(d); }, function () {});   // P6-S
-      var v = ask('mcp_status').then(function (d) { if (statusToken !== statusRead) return;
-        S.statusUnavailable = !(d && d.verdict);
-        if (!S.statusUnavailable) S.status = d;
-      }, function () { if (statusToken === statusRead) S.statusUnavailable = true; });
-      return Promise.all([a, b, c, n, k, q, v]).then(paint);
+      return Promise.all(jobs).then(paint);
     }
-    // P6-S: the routing table as {row: dests}.
-    function routeMap(d) {
-      var out = {};
-      ((d && d.rows) || []).forEach(function (r) { if (r && r.row) out[r.row] = r.dests || {}; });
-      return out;
+    if (window.StructsEvents) {
+      window.StructsEvents.listen('status-changed', function (e) { var d = e && e.payload; if (d && d.verdict) { asked.status = (asked.status || 0) + 1; D.status = d; paint(); } });
+      window.StructsEvents.listen('matrix::unread', function (e) { var p = e && e.payload; if (p && p.count != null) { asked.unread = (asked.unread || 0) + 1; D.unread = p; paint(); } });
     }
-    if (window.StructsEvents) window.StructsEvents.listen('notify-routes', function (e) { S.routes = routeMap(e && e.payload); paint(); });
-    if (window.StructsEvents) window.StructsEvents.listen('status-changed', function (e) { var d = e && e.payload; if (d && d.verdict) { ++statusRead; S.statusUnavailable = false; S.status = d; paint(); } });
+    // The settings screen is in another window: its write arrives as `storage`.
+    window.addEventListener('storage', function (e) { if (!e || e.key == null || e.key === KEY) { paint(); read('missing'); } });
+    window.addEventListener('structs-hud-strip', function () { paint(); read('missing'); });
 
-    window.StructsHUD = { chips: chips, keycapLabel: keycapLabel, state: S, paint: paint, read: read, press: press };
-    var start = function () { read(); setInterval(read, 15000); };
+    // One timer. Hidden, it asks nothing; shown again, it catches up once.
+    var lastRead = 0;
+    function due() {
+      if (document.hidden) return;
+      lastRead = Date.now();
+      read('tick');
+    }
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden && Date.now() - lastRead >= POLL_MS) due();
+    });
+
+    window.StructsHUD = { key: KEY, catalogue: window.StructsHudCatalogue, settings: settings, view: view, keycapLabel: keycapLabel, state: D, paint: paint, read: read, press: press, poll: due };
+    var start = function () { paint(); due(); setInterval(due, POLL_MS); };
     if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
   })();
   // ── end P4-P HUD strip ──
@@ -4740,119 +4463,6 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
     });
   })();
   // ── end P6-S ──
-
-  // ── Replicants on the game HUD ───────────────────────────────────────────
-  //
-  // A third status-bar panel, top-centre between the game's own two: how many
-  // replicants you have, the team's Alpha production per day, and how hard
-  // the hasher is working the machine. Drawn with the HUD's own classes
-  // (`sui-status-bar-panel`, `sui-resource`) inside `#hud-container`, so it
-  // scales, layers and themes exactly as the corners do.
-  //
-  // It exists ONLY while there are replicants. No replicants, no panel — not
-  // an empty one, not a zero. A click opens the Replication card in its own
-  // window, the same way a ⌘K pick does.
-  //
-  // The HUD re-renders its container wholesale on occasion (HUDViewModel
-  // sets its innerHTML), which would take our panel with it; a childList
-  // observer on the container puts it back. The read is `terminal_replication`
-  // — the card's own read, so the two never disagree — every 15 s, with its
-  // power figure cached in Rust for a minute.
-  (function () {
-    var TAURI = window.__TAURI__;
-    if (!TAURI || !TAURI.core) return;
-
-    // P4-P: while Command is on, the HUD strip above draws the replicants chip.
-    if (window.__STRUCTS_HUD__) return;
-    var ID = 'structs-replicants-hud';
-    var STYLE_ID = ID + '-style';
-    var POLL_MS = 15000;
-    var last = null;
-    var observed = null;
-
-    function css() {
-      if (document.getElementById(STYLE_ID)) return;
-      var st = document.createElement('style');
-      st.id = STYLE_ID;
-      // The corners sit at `top: 2px` (main.css); the centre matches them.
-      st.textContent = '.status-bar-panel-top-center{position:absolute;top:2px;left:50%;transform:translateX(-50%);pointer-events:initial;cursor:pointer}'
-        + '.status-bar-panel-top-center .sui-resource{cursor:pointer}';
-      document.head.appendChild(st);
-    }
-
-    function res(icon, key, title) {
-      return '<a class="sui-resource" href="javascript:void(0)" title="' + title + '">'
-        + '<i class="sui-icon ' + icon + '"></i><span data-k="' + key + '"></span></a>';
-    }
-
-    function build() {
-      var el = document.createElement('div');
-      el.id = ID;
-      el.className = 'sui-status-bar-panel status-bar-panel-top-center hidden';
-      el.innerHTML = res('sui-icon-players', 'replicants', 'Replicants')
-        + res('sui-icon-alpha-matter', 'alpha_day', 'Alpha production per day')
-        + res('icon-computer', 'cpu', 'Hashing · CPU');
-      el.addEventListener('click', function (e) {
-        e.preventDefault();
-        TAURI.core.invoke('open_terminal_card_new', { kind: 'replication', params: {} }).catch(function () {});
-      });
-      return el;
-    }
-
-    function ensure() {
-      var hud = document.getElementById('hud-container');
-      if (!hud) return null;
-      var el = document.getElementById(ID);
-      if (!el) {
-        css();
-        el = build();
-        hud.appendChild(el);
-        paint(el, last);
-      }
-      if (observed !== hud) {
-        observed = hud;
-        new MutationObserver(function () {
-          if (!document.getElementById(ID)) ensure();
-        }).observe(hud, { childList: true });
-      }
-      return el;
-    }
-
-    function fmtAlphaDay(perHour) {
-      if (perHour == null || isNaN(perHour)) return '—';
-      var U = window.StructsUnits;
-      var day = Number(perHour) * 24;
-      return (U && U.fmtAlpha ? U.fmtAlpha(day) : String(Math.round(day))) + '/d';
-    }
-
-    function paint(el, d) {
-      if (!el) return;
-      var n = d ? Number(d.replicants) || 0 : 0;
-      // The whole panel goes with the count: nothing to replicate with, nothing to show.
-      el.classList.toggle('hidden', n <= 0);
-      if (n <= 0) return;
-      var set = function (k, v) { var s = el.querySelector('[data-k="' + k + '"]'); if (s) s.textContent = v; };
-      set('replicants', String(n));
-      set('alpha_day', fmtAlphaDay(d.rates && d.rates.alpha_ualpha_h));
-      var cpu = d.hashing && d.hashing.cpu_1m;
-      set('cpu', cpu == null ? '—' : Math.round(Number(cpu) * 100) + '%');
-    }
-
-    function tick() {
-      TAURI.core.invoke('terminal_replication').then(function (d) {
-        last = d || null;
-        paint(ensure(), last);
-      }).catch(function () {
-        // A failed read keeps the last figures; a HUD that flickers on every
-        // hiccup is worse than one a poll stale.
-        ensure();
-      });
-    }
-
-    var start = function () { tick(); setInterval(tick, POLL_MS); };
-    if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
-  })();
-
 
   // ── Combat Training entry point ─────────────────────────────────────────────
   // The webapp owns the offer. Until webapp 3255fc77 it only ever asked once, on

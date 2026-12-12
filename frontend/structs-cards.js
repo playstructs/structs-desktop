@@ -133,21 +133,13 @@
     r.appendChild(progress(frac));
     return r;
   }
-  /* A history as the pixel chart kit's one sparkline (pixelkit.js): a
-   * stepped line, 48 × 12 chart px (96 × 24 CSS), scaled min..max of what
-   * was read. A missing reading is a gap in the line, never a zero; fewer
-   * than two readings draw nothing. */
-  var SPARK_CLS = { player: 'v-fy', warning: 'v-fw', enemy: 'v-ft', hint: 'v-fh' };
+  /* The place a history is drawn: a titled box. The chart kit that filled it
+   * went with the windows that loaded it; the pages that draw these cards now
+   * (Comms, the Simulator) never did, so the box is what they have always
+   * shown. The Console draws its own charts (console/kit.js). */
   function sparkline(vals, tone, title) {
-    var box = el('span', 'sc-spark v-sui' + (tone ? ' sc-tone-' + tone : ''));
+    var box = el('span', 'sc-spark' + (tone ? ' sc-tone-' + tone : ''));
     if (title) box.title = title;
-    var K = root.PixelKit;
-    var v = (vals || []).map(function (x) { var n = x == null || x === '' ? NaN : Number(x); return isFinite(n) ? n : null; });
-    var known = v.filter(function (x) { return x != null; });
-    if (!K || known.length < 2) return box;
-    var lo = Math.min.apply(null, known), hi = Math.max.apply(null, known);
-    if (hi === lo) hi = lo + 1;
-    box.appendChild(K.spark(document, { w: 48, h: 12, values: v, min: lo, max: hi, cls: SPARK_CLS[tone] || 'v-fy', label: title || null }));
     return box;
   }
   /* Attacker over defender, each with the game's own glyph. */

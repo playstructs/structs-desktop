@@ -1,0 +1,92 @@
+// Sim: challenges read from Messages, your record, new battle, challenge a player.
+import { boot, text, calls, go, settle, check, done } from './_sx.mjs';
+
+const extra = ['frontend/console/dossier.js', 'frontend/console/needs.js'];
+const start = (hash, fix) => boot({ hash, rooms: ['sim'], fixtures: ['shared'], extra, fix });
+const floats = w => [...w.document.querySelectorAll('.sx-float')];
+const txt = n => (n ? n.textContent.replace(/\s+/g, ' ').trim() : '');
+const ws = w => w.document.getElementById('workspace');
+const press = async (w, root, label) => { const a = [...root.querySelectorAll('a')].find(x => x.textContent.trim() === label); if (!a) throw Error('no action ' + label + ' in: ' + txt(root)); a.click(); await settle(w, 80); };
+const rowOf = (w, re) => [...ws(w).querySelectorAll('tbody tr')].find(tr => re.test(txt(tr)));
+
+let w = await start('#sim');
+await settle(w, 80);
+let t = text(w);
+check('the room has one tab; doctrine is not offered without a backend', [...w.document.querySelectorAll('.sui-screen-nav-item')].map(a => a.textContent).join() === 'CHALLENGES');
+check('open challenges come from the conversations', /OPEN 3/.test(t) && /FINISHED 2/.test(t) && /KESTREL/.test(t) && /TERN/.test(t) && /YOU → OPS/.test(t), t);
+check('a live invite for you can be accepted', /KESTRELASHFALL8 V 8LIVE · 6SACCEPT/.test(txt(rowOf(w, /ASHFALL/))), txt(rowOf(w, /ASHFALL/)));
+check('a challenge you have not run can be played', /TERNMIRROR6 V 6DIFFICULTPLAY/.test(txt(rowOf(w, /MIRROR/))), txt(rowOf(w, /MIRROR/)));
+check('one you sent shows when', /MARROW6 V 6DIFFICULTSENT 2H AGO/.test(txt(rowOf(w, /MARROW/))), txt(rowOf(w, /MARROW/)));
+check('machine rooms and match rooms are not read', calls(w, 'matrix_timeline').map(c => c.args.roomId).sort().join() === '!dm-tern:oh.test,!ops:oh.test');
+check('your record counts your best result per battle', /YOUR RECORD1WON2LOST/.test(t) && /BATTLES3/.test(t), t);
+check('it says how much was read', /CONVERSATIONS2/.test(t), t);
+
+await press(w, ws(w), 'NEW BATTLE');
+check('NEW BATTLE opens the simulator', calls(w, 'simulator_open').length === 1);
+await press(w, rowOf(w, /MIRROR/), 'PLAY');
+check('PLAY opens the challenge in the simulator, re-read first', JSON.stringify(calls(w, 'sim_challenge_open').at(-1)?.args) === JSON.stringify({ guildId: '0-1', roomId: '!dm-tern:oh.test', eventId: '$mirror', battle: 'BMirror' }), JSON.stringify(calls(w, 'sim_challenge_open')));
+await press(w, rowOf(w, /ASHFALL/), 'ACCEPT');
+check('accepting a live battle is a ticket', /JOIN THE BATTLE/.test(txt(floats(w).at(-1))) && /FROMKESTREL/.test(txt(floats(w).at(-1))) && calls(w, 'sim_live_join_open').length === 0, txt(floats(w).at(-1)));
+await press(w, floats(w).at(-1), 'JOIN');
+const j = calls(w, 'sim_live_join_open').at(-1)?.args;
+check('joining seats you as the guest in its match', j && j.role === 'guest' && j.matchRoom === '!m1:oh.test' && j.blockMs === 6000 && j.host === '@kestrel:oh.test' && j.eventId === '$live', JSON.stringify(j));
+
+await go(w, '#sim/challenges/finished'); await settle(w, 80);
+t = text(w);
+check('finished: won, and a live battle you lost', /SABLEWREN4 V 4DIFFICULTWON/.test(t) && /KESTRELDROSS8 V 8LIVE · 6SLOST/.test(t) && !/MIRROR/.test(t), t);
+
+// one battle opened
+rowOf(w, /WREN/).click(); await settle(w, 100);
+t = text(w);
+check('a row opens its battle', /^#sim\/challenges\/battle\/0-1\//.test(w.location.hash), w.location.hash);
+check('the battle: who, where, fleets, the best runs', /WREN/.test(t) && /SIMULATION/.test(t) && /FROMSABLE/.test(t) && /INOPS/.test(t) && /FLEETS4 V 4/.test(t) && /BEST RUNS · 2/.test(t) && /1YOUVICTORY2:411 OF 4/.test(t) && /2SABLEDEFEAT4:104 OF 4/.test(t), t);
+await press(w, ws(w), 'PLAY');
+check('and can be played again from there', calls(w, 'sim_challenge_open').at(-1)?.args.eventId === '$wren');
+await go(w, '#sim/challenges/battle/0-1/' + encodeURIComponent('!dm-tern:oh.test') + '/' + encodeURIComponent('$mirror')); await settle(w, 80);
+t = text(w);
+check('the talk in its thread is text, never markup', /TALK · 1/.test(t) && /No Command Ship rush this time\. <b>bold<\/b>/.test(ws(w).textContent) && !ws(w).querySelector('b'), t);
+await go(w, '#sim/challenges/battle/0-1/' + encodeURIComponent('!ops:oh.test') + '/' + encodeURIComponent('$gone')); await settle(w, 80);
+check('a battle that is gone says so, with a retry', /THAT CHALLENGE IS GONE/.test(text(w)) && /TRY AGAIN/.test(text(w)), text(w));
+
+// challenge a player
+await go(w, '#sim'); await settle(w, 60);
+await press(w, ws(w), 'CHALLENGE');
+check('CHALLENGE opens the player picker', w.location.hash === '#sim/challenges/new' && /NAME OR PLAYER ID/.test(text(w)), text(w));
+const field = ws(w).querySelector('input');
+field.value = 'tern'; field.dispatchEvent(new w.Event('input', { bubbles: true })); await settle(w, 300);
+check('a name is searched', calls(w, 'mcp_player_search').at(-1)?.args.query === 'tern' && /TERN1-770-1CHALLENGE/.test(text(w)), text(w));
+await press(w, ws(w), 'CHALLENGE');
+check('the simulator opens addressed to that player', calls(w, 'sim_address_open').at(-1)?.args.playerId === '1-77' && /SIMULATOR OPENED FOR 1-77/.test(text(w)), text(w));
+field.value = 'zzz'; field.dispatchEvent(new w.Event('input', { bubbles: true })); await settle(w, 300);
+check('nobody found', /NO PLAYER FOUND/.test(text(w)));
+
+// refusals and other states
+w = await start('#sim/challenges/new/kes', { sim_address_open: () => { throw new Error('that is not a player'); } });
+await settle(w, 100);
+check('the picker can be opened on a name', /KESTREL1-88/.test(text(w)), text(w));
+await press(w, rowOf(w, /KESTREL/), 'CHALLENGE');
+check('a refusal to open is shown', /THAT IS NOT A PLAYER/.test(text(w)), text(w));
+
+w = await start('#sim', { matrix_status: { networks: [{ guild_id: '0-1', logged_in: false, user_id: null }] } });
+await settle(w, 60);
+check('signed out of messages: says so, and battles can still be started', /MESSAGES IS SIGNED OUT/.test(text(w)) && /SIGN IN/.test(text(w)) && /NEW BATTLE/.test(text(w)) && calls(w, 'matrix_rooms').length === 0, text(w));
+
+w = await start('#sim', { matrix_timeline: a => ({ room: {}, messages: [], seen: null }) });
+await settle(w, 60);
+check('no challenges anywhere', /NO OPEN CHALLENGES/.test(text(w)) && /NO BATTLES PLAYED/.test(text(w)) && /OPEN 0/.test(text(w)), text(w));
+
+w = await start('#sim', { matrix_status: () => { throw new Error('Comms unavailable'); } });
+await settle(w, 60);
+check('a failed read is shown with a retry', /COMMS UNAVAILABLE/.test(text(w)) && /TRY AGAIN/.test(text(w)), text(w));
+
+w = await start('#sim', { matrix_timeline: a => { if (a.roomId === '!ops:oh.test') throw new Error('room gone'); return { room: {}, messages: [], seen: null }; }, simulator_open: () => { throw new Error('window could not open'); } });
+await settle(w, 60);
+check('a conversation that cannot be read is counted, not hidden', /CONVERSATIONS1/.test(text(w)) && /NOT READ1/.test(text(w)), text(w));
+await press(w, ws(w), 'NEW BATTLE');
+check('a simulator that will not open says why', /WINDOW COULD NOT OPEN/.test(text(w)), text(w));
+
+w = await start('#sim', { sim_challenge_open: () => { throw new Error('simulator busy'); } });
+await settle(w, 80);
+await press(w, rowOf(w, /MIRROR/), 'PLAY');
+check('a refused play is shown', /SIMULATOR BUSY/.test(text(w)), text(w));
+done();

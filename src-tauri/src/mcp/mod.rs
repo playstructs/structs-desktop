@@ -9,6 +9,7 @@ pub mod auto_raid;
 pub mod command_ship;
 pub mod auto_response;
 pub mod companion;
+pub mod tray; // the menu-bar menu: catalogue, settings, plan
 pub mod config;
 pub mod config_store;
 pub mod cache_store;
@@ -24,7 +25,6 @@ pub mod error_translator;
 pub mod auto_build;
 pub mod auto_defend;
 pub mod auto_harvest;
-pub mod board_window;
 pub mod command_windows;
 pub mod feed;
 pub mod needs_you;

@@ -53,17 +53,13 @@ function boot(state = {}, fixtures = {}) {
 // A proposed plan shares its exact review route across both conversation windows.
 {
   const {msg,w,calls}=boot({guildId:'0-3#1-89'});
-  for(const file of ['guild-plan-post','message'])w.eval(fs.readFileSync(new URL('../../frontend/console/'+file+'.js', import.meta.url),'utf8'));
+  for(const file of ['guild-plan-post'])w.eval(fs.readFileSync(new URL('../../frontend/console/'+file+'.js', import.meta.url),'utf8'));
   const message={kind:'guild_plan',sender:'@1-7:h',event_id:'$post/a',body:'Guild plan 3',guild_plan:{version:3,settings:['Raid floor · 300 ore','<img src=x onerror=x>']}};
   const row=msg.messageNode(message);
   assert.equal(row.querySelector('.guild-plan-post ol').children.length,2);
   assert.equal(row.querySelector('.guild-plan-post img'),null);
   row.querySelector('.guild-plan-post a').click();
   assert.ok(calls.some(([cmd,args])=>cmd==='open_console_window'&&args.route==='guild/0-3/defence/plan/%24post%2Fa/reader/1-89'));
-  const node=(t,text)=>Object.assign(w.document.createElement(t),{textContent:text||''});
-  const fragment=w.ConsoleMessageContent({message,node,network:{guild_id:'0-3#1-89'}});
-  assert.equal(fragment.querySelector('a').hash,'#guild/0-3/defence/plan/%24post%2Fa/reader/1-89');
-  assert.equal(fragment.querySelectorAll('strong').length,1);
   assert.equal(w.StructsGuildPlanPost({message:{...message,redacted:true},network:'0-3'}),null);
 }
 

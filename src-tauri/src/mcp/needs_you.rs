@@ -1080,6 +1080,14 @@ pub fn last_count() -> Option<usize> {
         n => Some(n),
     }
 }
+/// The rows as the last refresh found them, for readers that must not run
+/// one (the menu bar lists the first few and where each is fixed).
+static LAST_ROWS: LazyLock<Mutex<Vec<NeedRow>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+
+/// The Needs-you rows from the last refresh; empty before the first.
+pub fn last_rows() -> Vec<NeedRow> {
+    LAST_ROWS.lock().map(|r| r.clone()).unwrap_or_default()
+}
 static DIRTY: AtomicBool = AtomicBool::new(true);
 static APP: OnceLock<tauri::AppHandle> = OnceLock::new();
 
@@ -1131,6 +1139,9 @@ pub fn refresh() -> Vec<NeedRow> {
     fire_new(&all, &lines);   // P6-S
     let rows = routed_rows(all, |row| crate::notifications::routed(row, "needs"));   // P6-S
     COUNT.store(rows.len(), Ordering::Relaxed);
+    if let Ok(mut last) = LAST_ROWS.lock() {
+        *last = rows.clone();
+    }
     let keys: Vec<String> = rows
         .iter()
         .map(|r| format!("{}|{}|{}", r.key, r.reason, r.plan.label))

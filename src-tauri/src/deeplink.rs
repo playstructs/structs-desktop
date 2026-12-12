@@ -45,16 +45,16 @@ fn kind_of(id: &str) -> Option<&'static str> {
     })
 }
 
-/// view → the kinds it accepts and the Terminal card that shows it (the card
-/// typing `VIEW id` makes; PROVIDER and REACTOR both open the inspector).
+/// view → the kinds it accepts and the Console screen that shows it (a `{}`
+/// in the route is the id). The map is the Map Viewer and has no route here.
 fn view_spec(view: &str) -> Option<(&'static str, &'static [&'static str], &'static str)> {
     Some(match view {
-        "player" => ("player", &["player"], "player"),
-        "map" => ("map", &["planet", "fleet", "player"], "map"),
-        "record" => ("record", &["player"], "record"),
-        "tally" => ("tally", &["player"], "tally"),
-        "provider" => ("provider", &["provider"], "inspector"),
-        "reactor" => ("reactor", &["reactor"], "inspector"),
+        "player" => ("player", &["player"], "lab/lookup/object/{}"),
+        "map" => ("map", &["planet", "fleet", "player"], ""),
+        "record" => ("record", &["player"], "lab/record/{}"),
+        "tally" => ("tally", &["player"], "lab/record/hulls/{}"),
+        "provider" => ("provider", &["provider"], "energy/market/{}"),
+        "reactor" => ("reactor", &["reactor"], "lab/lookup/object/{}"),
         _ => return None,
     })
 }
@@ -143,9 +143,9 @@ pub fn parse(input: &str) -> Option<Link> {
     Some(Link::View { view, id: id.to_string(), kind })
 }
 
-/// The Terminal card for a view link.
-pub fn card_for(view: &str) -> Option<&'static str> {
-    view_spec(view).map(|(_, _, card)| card)
+/// The Console route for a view link on one object.
+pub fn route_for(view: &str, id: &str) -> Option<String> {
+    view_spec(view).map(|(_, _, route)| route).filter(|r| !r.is_empty()).map(|r| r.replace("{}", id))
 }
 
 /// Do what a link says — off the main thread.
@@ -176,9 +176,9 @@ fn dispatch(app: &tauri::AppHandle, url: &str) {
         Link::Guild { id } => crate::mcp::command_windows::open_console_workspace(app.clone(), format!("guild/{id}")),
         Link::Sim { code } => crate::simulator::open_battle(app, code),
         Link::View { view: "map", id, kind } => open_map(app, id, kind),
-        Link::View { view, id, .. } => match card_for(view) {
-            Some(card) => crate::mcp::terminal::open_link_card(app, card, id),
-            None => Err(format!("no Terminal card for {view}")),
+        Link::View { view, id, .. } => match route_for(view, id) {
+            Some(route) => crate::mcp::command_windows::open_console_workspace(app.clone(), route),
+            None => Err(format!("no Console screen for {view}")),
         },
     };
     if let Err(e) = result {
@@ -296,12 +296,13 @@ mod tests {
     }
 
     #[test]
-    fn views_open_the_cards_their_terminal_words_make() {
-        assert_eq!(card_for("player"), Some("player"));
-        assert_eq!(card_for("record"), Some("record"));
-        assert_eq!(card_for("tally"), Some("tally"));
-        assert_eq!(card_for("provider"), Some("inspector"));
-        assert_eq!(card_for("reactor"), Some("inspector"));
-        assert_eq!(card_for("nope"), None);
+    fn views_open_the_console_screen_for_their_object() {
+        for (view, id, route) in [("player", "1-61", "lab/lookup/object/1-61"), ("record", "1-61", "lab/record/1-61"), ("tally", "1-61", "lab/record/hulls/1-61"),
+            ("provider", "10-1", "energy/market/10-1"), ("reactor", "3-1", "lab/lookup/object/3-1")] {
+            assert_eq!(route_for(view, id).as_deref(), Some(route));
+            assert_eq!(crate::mcp::command_windows::console_route(route), Ok(route), "the Console accepts it");
+        }
+        assert_eq!(route_for("map", "2-1"), None, "the map is the Map Viewer");
+        assert_eq!(route_for("nope", "1-1"), None);
     }
 }

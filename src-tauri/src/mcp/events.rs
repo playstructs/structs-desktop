@@ -60,7 +60,7 @@ pub enum AppEvent {
     UpdateReady,
     /// An agent UI directive; `main` decides which window draws it.
     UiDirective { main: bool, directive: Value },
-    /// The board family's own events (`board-update`, `grass-event`, …).
+    /// The Console's own events (`grass-event`, `game-stats-update`, …).
     Board { name: &'static str, payload: Value },
     /// A raid window's events, namespaced by its label so two open raid
     /// windows cannot cross-deliver.
@@ -300,9 +300,9 @@ fn expected_listeners(name: &str, announced: &[String]) -> Vec<String> {
     if name == "hash_progress" || name == "hash_complete" {
         return Vec::new();
     }
-    // Command's feed and Needs-you count: any board-family window may draw
-    // them (Command, the ⌘K overlay, a Dossier); Team Ops never does, so
-    // nobody listening is a closed Command, not a dead listener.
+    // The feed and the Needs-you count: a Console window draws them while
+    // the screen that shows them is open, so nobody listening is a Console
+    // on another room, not a dead listener.
     if name == "feed-line" || name == "needs-you-changed" || name == "orders-changed" || name == "ticket-progress"
         || name == "notify-route" || name == "notify-routes"   // P6-S: any window may hear a row fire
     {
@@ -379,7 +379,7 @@ mod tests {
             (AppEvent::UpdateProgress(1.0), "structs://update-progress"),
             (AppEvent::UpdateReady, "structs://update-ready"),
             (AppEvent::UiDirective { main: true, directive: Value::Null }, "mcp_ui_directive"),
-            (AppEvent::Board { name: "board-update", payload: Value::Null }, "board-update"),
+            (AppEvent::Board { name: "grass-event", payload: Value::Null }, "grass-event"),
             (AppEvent::Raid { label: "raid-2-1".into(), name: "raid:attack", payload: Value::Null }, "raid:attack::raid-2-1"),
             (AppEvent::Companion(Value::Null), "companion"),
             (AppEvent::Replication(Value::Null), "replication"),
@@ -423,13 +423,13 @@ mod tests {
         let line = crate::mcp::feed::FeedLine::new(crate::mcp::feed::Actor::Them, "Kestrin raided 2-4410");
         assert_eq!(AppEvent::FeedLine(line.clone()).audience(), Audience::Board);
         assert_eq!(AppEvent::FeedLine(line).payload()["actor"], "THEM");
-        assert!(expected_listeners("feed-line", &["board".to_string()]).is_empty(), "Team Ops need not listen");
+        assert!(expected_listeners("feed-line", &["console".to_string()]).is_empty(), "a Console on another room need not listen");
         assert_eq!(AppEvent::OrdersChanged { reason: "hold" }.audience(), Audience::Board);
         assert_eq!(AppEvent::OrdersChanged { reason: "signer" }.payload(), json!({ "reason": "signer" }));
         assert!(expected_listeners("orders-changed", &["board".to_string()]).is_empty());
         assert_eq!(AppEvent::TicketProgress(json!({ "signed": 2 })).audience(), Audience::Board);
         assert_eq!(AppEvent::TicketProgress(json!({ "signed": 2 })).payload()["signed"], 2);
-        assert!(expected_listeners("ticket-progress", &["board".to_string()]).is_empty());
+        assert!(expected_listeners("ticket-progress", &["console".to_string()]).is_empty());
     }
 
     #[test]
@@ -441,7 +441,7 @@ mod tests {
         record("matrix::nobody-open");
         record("board-nobody-listens");
         note_listening("main", vec!["structs:heard".into(), "structs:only-listened".into()]);
-        note_listening("board", vec!["board-update".into()]);
+        note_listening("console", vec!["feed-line".into()]);
         let t = table();
         let rows = t["events"].as_array().unwrap();
         let row = |n: &str| rows.iter().find(|r| r["name"] == n).cloned().unwrap();
@@ -450,7 +450,7 @@ mod tests {
         assert_eq!(row("structs:only-listened")["emitted"], 0);
         let unheard: Vec<&str> = t["unheard"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
         assert!(unheard.contains(&"structs:only-emitted"), "main is open and does not listen");
-        assert!(unheard.contains(&"board-nobody-listens"), "a board window is open and does not listen");
+        assert!(unheard.contains(&"board-nobody-listens"), "a Console is open and does not listen");
         assert!(!unheard.contains(&"matrix::nobody-open"), "no Comms window announced: closed, not dead");
         assert!(!unheard.contains(&"structs:heard"));
         assert!(!unheard.contains(&"structs:only-listened"), "never emitted is not unheard");
@@ -458,14 +458,14 @@ mod tests {
 
     #[test]
     fn expected_listeners_follow_the_naming_conventions() {
-        let open: Vec<String> = ["main", "board", "gamestats", "chat-0-1", "raid-2-9"].iter().map(|s| s.to_string()).collect();
+        let open: Vec<String> = ["main", "console", "console-lab", "palette", "chat-0-1", "raid-2-9"].iter().map(|s| s.to_string()).collect();
         assert_eq!(expected_listeners("matrix::rooms", &open), vec!["chat-0-1"]);
         assert_eq!(expected_listeners("matrix::timeline", &open), vec!["chat-0-1", "raid-2-9"], "a raid rail reads its room");
         assert!(expected_listeners("matrix::state", &open).is_empty(), "anyone may listen, nobody must");
         assert!(expected_listeners("matrix::unread", &open).is_empty());
         assert_eq!(expected_listeners("raid-snapshot::raid-2-9", &open), vec!["raid-2-9"]);
         assert!(expected_listeners("raid-delta::raid-2-77", &open).is_empty(), "that window is closed, not deaf");
-        assert_eq!(expected_listeners("board-update", &open), vec!["board", "gamestats"]);
+        assert_eq!(expected_listeners("grass-event", &open), vec!["console", "console-lab"], "the Console in any window; not the menu over the game");
         assert_eq!(expected_listeners("structs:force-resync", &open), vec!["main"]);
         assert!(expected_listeners("hash_progress", &open).is_empty(), "the game listens per task, optionally");
     }

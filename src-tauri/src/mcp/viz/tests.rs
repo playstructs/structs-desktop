@@ -443,6 +443,12 @@ fn a_raid_s_lanes_come_from_its_planet_only() {
     assert_eq!(land["marks"][0]["destroyed"], true);
     assert_eq!(v["window"][0]["from_block"], 354);
     assert_eq!(v["window"][0]["to_block"], 382);
+    // What the command adds must leave the shield-open spans in place.
+    let stamped = stamp_timeline(v.clone(), "7d", "record");
+    assert_eq!(stamped["window"], v["window"]);
+    assert_eq!(stamped["window"][0]["from_block"], 354);
+    assert_eq!(stamped["window_word"], "7d");
+    assert_eq!(stamped["source"], "record");
     assert_eq!(v["proof"][0]["from_block"], 365);
     assert_eq!(v["ends"][0]["outcome"], "landed");
     assert_eq!(v["ends"][0]["side"], "us");

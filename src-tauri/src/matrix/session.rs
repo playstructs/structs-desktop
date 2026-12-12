@@ -123,6 +123,15 @@ pub fn phase(key: &str) -> Phase {
         .unwrap_or(Phase::Idle)
 }
 
+/// Some identity is signed in to chat (syncing, or backing off and still
+/// signed in). A lock and no more: the menu bar asks on every refresh.
+pub fn any_signed_in() -> bool {
+    STATES
+        .read()
+        .map(|m| m.values().any(|i| matches!(i.phase, Phase::Live | Phase::Stalled)))
+        .unwrap_or(false)
+}
+
 pub fn identity(key: &str) -> Option<Identity> {
     STATES.read().ok().and_then(|m| m.get(key).cloned())
 }

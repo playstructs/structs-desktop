@@ -21,8 +21,8 @@ const root = process.cwd();
 
 // Windows that render text arriving from other homeservers.
 // Windows that render text somebody else chose. Not only Matrix: a player's
-// ON-CHAIN name is theirs to set, and Team Ops and the leaderboards render
-// hundreds of other players' names.
+// ON-CHAIN name is theirs to set, and the Console's rooms render hundreds of
+// other players' names.
 const FEDERATED = [
   'frontend/chat.js',
   'frontend/chat-refs.js',
@@ -48,14 +48,27 @@ const FEDERATED = [
   'frontend/raidview-hud.js',
   'frontend/shield-readout.js',
   'frontend/raidview-pip.js',
-  'frontend/board-pages.js',
-  'frontend/board-gamestats.js',
-  'frontend/board-terminal.js',
+  // The Console: every room, the shell, the menu (also alone over the game), the dossier, needs-you.
+  'frontend/console/kit.js',
+  'frontend/console/shell.js',
+  'frontend/console/menu.js',
+  'frontend/console/menu-overlay.js',
+  'frontend/console/dossier.js',
+  'frontend/console/needs.js',
+  'frontend/console/room-armada.js',
+  'frontend/console/room-energy.js',
+  'frontend/console/room-guild.js',
+  'frontend/console/room-work.js',
+  'frontend/console/room-intel.js',
+  'frontend/console/room-decks.js',
+  'frontend/console/room-sim.js',
+  'frontend/console/room-system.js',
+  'frontend/console/room-messages.js',
+  'frontend/console/room-map.js',
   'frontend/playercard.js',
   'frontend/guildcard.js',
   'frontend/providercard.js',
   'frontend/structs-cards.js',
-  'frontend/board-terminal-ops.js',
 ];
 
 // Ways a string becomes markup rather than text.
@@ -85,12 +98,6 @@ const ALLOWED_MARKUP = [
   /non_standard_icons\/shield_/,
   /\.map\(esc\)\.join\('<br>'\)/,
 ];
-
-// The board window paints HTML built in Rust (`mcp_board_html`). That is a
-// deliberate sink, not an oversight — but it means the RUST side is what
-// stands between a player's name and markup, so its escaper is checked there
-// (`the_board_escaper_covers_every_breakout`) rather than here.
-const SERVER_RENDERED = 'frontend/board.js';
 
 const INJECTORS = [
   { name: 'innerHTML assignment', re: /\.innerHTML\s*=([^;\n]*)/g,
@@ -204,26 +211,6 @@ for (const file of FEDERATED) {
   }
 }
 
-// The one window that deliberately paints server-built HTML should still not
-// be building any of its OWN from string literals.
-{
-  const src = readFileSync(root + '/' + SERVER_RENDERED, 'utf8');
-  const code = src
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n');
-  const re = /\.innerHTML\s*=([^;\n]*)/g;
-  const built = [];
-  let m;
-  while ((m = re.exec(code))) {
-    if (EMPTY_ASSIGN.test(m[1])) continue;
-    // A bare identifier is what Rust rendered; painting that is the point of
-    // this window. A string literal would be markup this file invented.
-    if (/['"`]/.test(m[1])) built.push(m[0].trim().slice(0, 60));
-  }
-  check(SERVER_RENDERED + ' builds no markup of its own from strings',
-    built.length === 0, built.join(' | '));
-}
-
 // ── Comms must not be able to spend ─────────────────────────────────────────
 // Chat renders text written by federated strangers. The transfer path is the
 // one place in the app where believing that text costs real money, so three
@@ -293,21 +280,20 @@ const chat = ['chat.js', 'chat-refs.js', 'chat-complete.js', 'chat-reactions.js'
     /fn reorders_or_hides[\s\S]*?\}\n/.test(ident) && !/'\\u\{200D\}'/.test(ident.slice(ident.indexOf('fn reorders_or_hides'), ident.indexOf('pub fn sanitize_body'))));
 }
 
-// 4. The hand-off has to ARRIVE. The focused window claims the parked intent
-  //    on boot AND listens for a re-address, because the ask usually OPENS the
-  //    window and an event fired at a window that is still booting reaches
-  //    nobody. An earlier version wired this on the board at module load —
-  //    before `Board.T` existed — so it silently never registered and Pay
-  //    appeared to do nothing at all.
-  const snd = readFileSync(root + '/frontend/send.js', 'utf8');
-  check('Ledger · Send claims whatever was parked for it',
-    /read\('matrix_take_pending_transfer'\)/.test(snd));
-  check('…and is told to claim it while already open',
-    /window\.Send\.takePending\(\)/.test(readFileSync(root + '/src-tauri/src/matrix/mod.rs', 'utf8')) && /takePending: takePending/.test(snd));
-  // The recipient crosses as a chain-resolved player id; an address the
-  // hand-off carries is never what Send fills in.
-  const claim = snd.slice(snd.indexOf('function pending()'), snd.indexOf('function takePending()'));
-  check('the parked hand-off fills To by player id alone', /player: str\(x\.playerId\)/.test(claim) && !/x\.to\b/.test(claim), claim);
+  // 4. The hand-off has to ARRIVE, and arrive as an id. It opens the Console's
+  //    vault at a route that names the player; the route takes a player id and
+  //    nothing else (Rust refuses any other shape), the vault fills To from it,
+  //    and nothing is sent until the player enters an amount, presses SEND and
+  //    signs the ticket there.
+  const cw = readFileSync(root + '/src-tauri/src/mcp/command_windows.rs', 'utf8');
+  const energy = readFileSync(root + '/frontend/console/room-energy.js', 'utf8');
+  check('the hand-off opens Send in the Console with the player named, by id',
+    /open_console_workspace\(app, format!\("energy\/vault\/to\/\{player_id\}"\)\)/.test(open.slice(0, 1600)));
+  check('…a route Rust accepts for a player id only',
+    /\["vault", "to", player\] => id\(player, "1"\)/.test(cw));
+  check('…which the vault reads as the recipient, by id alone',
+    /let to = ctx\.rest\[0\] === 'to' && isId\(ctx\.rest\[1\], 1\) \? ctx\.rest\[1\] : ''/.test(energy));
+  check('…and nothing parks a transfer for another window to claim', !/pending_transfer|takePending/.test(mod + energy));
 
   // 5. And it does not invoke the executing command at all. Comments are
   //    stripped first: this file NAMES that command in prose explaining why it

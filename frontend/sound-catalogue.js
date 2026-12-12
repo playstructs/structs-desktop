@@ -244,8 +244,8 @@
   add('ui.rocker.power_down', 'UI', 'Rocker Switch · power down', 'a struct goes offline');
   add('ui.screen.nav', 'UI', 'Screen Controls', 'a menu screen changes');
   add('ui.battery.slice', 'UI', 'Battery Charge', 'a charge slice becomes available');
-  add('ui.palette.open', 'UI', 'Command Palette · open', '⌘K opens');
-  add('ui.palette.close', 'UI', 'Command Palette · close', '⌘K closes');
+  add('ui.palette.open', 'UI', 'Menu · open', '⌘K opens');
+  add('ui.palette.close', 'UI', 'Menu · close', '⌘K closes');
 
   // Onboarding
   add('hrbot.start', 'Onboarding', 'HR Bot · start', 'the HR bot appears and starts talking');

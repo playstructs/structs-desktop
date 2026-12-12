@@ -1,0 +1,179 @@
+/* Structs Desktop — the layout pieces the SUI kit does not have.
+ *
+ * Everything drawn in this window is SUI (css/sui/sui.css): panels, screens,
+ * nav, labels, badges, buttons, fields, progress bars, batteries, icons.
+ * This file adds only arrangement: rows, columns, bordered boxes, table lines,
+ * the rail, the dock and the scaler. Tokens only, no colours of its own.
+ *
+ * SUI sets `text-align: center` on body and gives every `a` a 16px face at
+ * specificity (0,1,1); both are undone here once, for the whole window. */
+
+html, body { height: 100%; margin: 0; overflow: hidden; }
+body { text-align: left; }
+
+/* The game draws at 1x and doubles on a desktop-sized window. Same rule here,
+   on our own root so the game's menu ids are not borrowed. */
+#sx-root { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; transform-origin: 0 0; }
+@media (min-width: 1152px), (min-height: 1024px) {
+  #sx-root { transform: scale(2); width: 50vw; height: 50vh; }
+}
+@media (min-width: 2304px), (min-height: 2048px) {
+  #sx-root { transform: scale(4); width: 25vw; height: 25vh; }
+}
+
+/* Plain links take their text from what they wrap. SUI's own anchors (nav items, buttons, nav buttons) keep
+   the face and colour SUI gives them, so they are left out of this reset. */
+#sx-root a:not([class*="sui-"]), #sx-root a:not([class*="sui-"]):link, #sx-root a:not([class*="sui-"]):visited { color: inherit; font: inherit; text-decoration: none; }
+#sx-root button.sx-plain { all: unset; cursor: pointer; display: inline-flex; align-items: center; }
+#sx-root :focus-visible { outline: 1px solid var(--accent-primary); outline-offset: 1px; }
+#sx-root [hidden] { display: none !important; }
+
+/* ── Frame ─────────────────────────────────────────────────────────────── */
+#sx-frame { position: absolute; inset: var(--spacing-xs); display: flex; gap: var(--spacing-xs); }
+#sx-rail { flex: none; width: 124px; }
+#sx-main { flex: 1; min-width: 0; }
+#sx-dock { flex: none; width: 272px; }
+#sx-rail > .sui-panel-chunk, #sx-main > .sui-panel-chunk, #sx-dock > .sui-panel-chunk { min-width: 0; min-height: 0; }
+/* The tabs give way before the icons do: they scroll inside their own strip, the icons never leave the panel. */
+#sx-main .sui-screen, #sx-dock .sui-screen { min-width: 0; }
+#sx-main .sui-screen-nav-items, #sx-dock .sui-screen-nav-items { flex: 1 1 0; min-width: 0; overflow-x: auto; scrollbar-width: none; gap: 2px; }
+#sx-main .sui-screen-nav-items::-webkit-scrollbar, #sx-dock .sui-screen-nav-items::-webkit-scrollbar { display: none; }
+#sx-main .sui-screen-nav-items { justify-content: flex-start; }
+#sx-main .sui-screen-nav-item:first-child { margin-left: auto; }
+#sx-main .sui-screen-nav-item:last-child { margin-right: auto; }
+#sx-main .sui-screen-nav-item, #sx-dock .sui-screen-nav-item { flex: none; }
+#sx-main .sui-screen-nav-right, #sx-dock .sui-screen-nav-right { flex: none; }
+#sx-root .sx-nav-icon { padding-left: var(--spacing-xs); padding-right: var(--spacing-xs); }
+/* A window too narrow for a room and the dock side by side: the dock lies over the room, under the icons. */
+#sx-frame.sx-narrow #sx-dock { position: absolute; right: 0; top: 34px; bottom: 0; z-index: 3; max-width: calc(100% - 8px); }
+.sx-body { height: 100%; overflow: hidden auto; }
+.sx-fit { box-sizing: border-box; min-height: 100%; padding: var(--spacing-md) var(--spacing-lg); display: flex; flex-direction: column; gap: var(--spacing-md); }
+#sx-dock .sx-fit, .sx-float .sx-fit { padding: var(--spacing-md); }
+.sx-rail-list { height: 100%; box-sizing: border-box; padding: var(--spacing-sm); display: flex; flex-direction: column; gap: var(--spacing-xs); }
+.sx-who { display: flex; flex-direction: column; gap: var(--spacing-sm); padding: var(--spacing-xs) var(--spacing-xs) var(--spacing-md); margin-bottom: var(--spacing-sm); border-bottom: 1px solid var(--border-subtle); min-width: 0; }
+.sx-who-face { position: relative; display: block; width: 40px; height: 40px; }
+.sx-who-guild { position: absolute; right: -10px; bottom: -6px; width: 20px; height: 20px; outline: 1px solid var(--border); background: var(--surface-default); }
+.sx-who-guild img { display: block; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
+/* The Structs mark: its own art when all is well; the same shape filled with the destructive token when not. */
+.sx-mark { display: block; flex: none; width: 32px; height: 31px; margin: var(--spacing-xs); background: url("../img/sui/logo/logo-structs.gif") center / contain no-repeat; image-rendering: pixelated; }
+.sx-mark.sx-bad { background: var(--accent-destructive); -webkit-mask: url("../img/sui/logo/logo-structs.gif") center / contain no-repeat; mask: url("../img/sui/logo/logo-structs.gif") center / contain no-repeat; }
+.sx-rail-item { display: flex; align-items: center; min-height: 22px; padding: 0 var(--spacing-xs); }
+.sx-rail-item[aria-current="page"] { background: var(--surface-player-highlight); }
+.sx-rail-item[aria-current="page"] .sui-text-label { color: var(--accent-primary); }
+.sx-nav-icon { gap: 2px; }
+.sx-nav-icon.sx-on { background: var(--surface-player-highlight); }
+.sx-alerts { color: var(--text-warning); }
+.sx-alerts .sui-icon-attention { width: 24px; height: 24px; margin: -4px 0; }
+
+/* Floating panels: needs-you, a dossier, a preview, the menu. */
+.sx-float { position: absolute; z-index: 5; }
+.sx-scrim { position: absolute; inset: 0; z-index: 4; background: var(--page-background); opacity: 0.6; }
+.sx-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* ── Arrangement ───────────────────────────────────────────────────────── */
+.ln { display: flex; align-self: stretch; align-items: center; gap: var(--spacing-md); min-height: 24px; white-space: nowrap; }
+.ln.sx-tight { min-height: 16px; }
+.bx { box-sizing: border-box; border: 1px solid var(--border); padding: var(--spacing-md); display: flex; flex-direction: column; gap: var(--spacing-xs); min-width: 0; }
+.bx.sx-row { flex-direction: row; align-items: center; gap: var(--spacing-md); padding: 0 var(--spacing-sm); min-height: 22px; white-space: nowrap; }
+.sx-sec > .sui-data-card-body > .bx, .sx-card-body > .bx, .col > .bx.sx-row { align-self: stretch; }
+.bx.sx-row > a:first-child, .bx.sx-row > .sui-text-label:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.bx.sx-stat { gap: 0; }
+.bx.sx-stat > .sui-text-display { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.sx-grid > .bx.sx-stat { align-self: stretch; }
+/* A link in a row sits on the label's line, not the body's. */
+.ln > a, .col > a, .t a, .sui-data-card-body > a { line-height: 16px; }
+.bx.sx-on, .ln.sx-on { background: var(--surface-player-highlight); border-color: var(--accent-primary); }
+.bx.sx-quiet { border-color: var(--border-subtle); }
+.bx.sx-warn { border-color: var(--text-warning); }
+.bx.sx-bad { border-color: var(--accent-destructive); }
+.col { display: flex; flex-direction: column; min-width: 0; gap: var(--spacing-xs); }
+.col.sx-gap { gap: var(--spacing-md); }
+.col.sx-flush { gap: 0; }
+.sp { flex: 1; min-width: 0; }
+.sx-grid { display: grid; gap: var(--spacing-lg); align-items: start; }
+.sx-grid.sx-close { gap: var(--spacing-xs); }
+.sx-sec { display: flex; flex-direction: column; min-width: 0; }
+.sx-sec > .sui-data-card-body { padding: var(--spacing-md); gap: var(--spacing-xs); display: flex; flex-direction: column; }
+.sx-sec.sx-flush > .sui-data-card-body { padding: 0 var(--spacing-md); gap: 0; }
+.sx-sec.sx-bad > .sui-section-tag { background-color: var(--accent-destructive); }
+.sx-sec.sx-bad > .sui-data-card-body { border-color: var(--accent-destructive); }
+.el { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.sx-body-text { color: var(--text-body); white-space: normal; }
+
+/* Portraits and icon boxes. */
+.pp { position: relative; flex: none; display: block; overflow: hidden; outline: 1px solid var(--border); background: var(--surface-default); }
+.pp img, .pp canvas, .pp > div { position: absolute; left: 0; top: 0; width: 100%; height: 100%; image-rendering: pixelated; }
+.pp.sx-icon { display: flex; align-items: center; justify-content: center; color: var(--accent-secondary); }
+
+/* Tables: real tables, SUI label type, hairlines from the tokens. */
+.t { width: 100%; border-collapse: separate; border-spacing: 0; }
+.t th, .t td { height: 20px; padding: 0 var(--spacing-sm); text-align: left; white-space: nowrap; border-bottom: 1px solid var(--border-subtle); font-weight: inherit; }
+.t thead th { border-bottom-color: var(--border); color: var(--text-hint); }
+.t tbody tr:last-child td, .t tbody tr:last-child th { border-bottom: 0; }
+.t tbody tr.sx-on > * { background: var(--surface-player-highlight); }
+.t tbody tr[tabindex] { cursor: pointer; }
+.t td.sx-door { padding: 0 0 0 var(--spacing-xs); width: 1%; }
+.sx-scroll-x { overflow-x: auto; align-self: stretch; }
+
+/* The message icon, presence, reactions, dividers. */
+.door { display: inline-flex; align-items: center; gap: 2px; flex: none; color: var(--text-hint); cursor: pointer; }
+.door.sx-has { color: var(--accent-secondary); }
+.door.sx-warn { color: var(--text-warning); }
+.dot { flex: none; width: 6px; height: 6px; box-sizing: border-box; border: 1px solid var(--border); }
+.dot.sx-here { background: var(--accent-primary); border-color: var(--accent-primary); }
+.dot.sx-away { background: var(--text-warning); border-color: var(--text-warning); }
+.rx { display: inline-flex; align-items: center; gap: 2px; padding: 0 4px; height: 14px; box-sizing: border-box; border: 1px solid var(--border-subtle); color: var(--accent-secondary); }
+.rx.sx-on { border-color: var(--accent-primary); background: var(--surface-player-highlight); color: var(--accent-primary); }
+.dv { display: flex; align-items: center; gap: var(--spacing-md); align-self: stretch; white-space: nowrap; }
+.dv::before, .dv::after { content: ""; flex: 1; border-top: 1px solid var(--border-subtle); }
+
+/* SUI form rows read in the label face inside this window. */
+.sui-checkbox-container label, .sui-radio-container label { font-family: ExtremeHazard, sans-serif; font-size: 8px; line-height: 16px; text-transform: uppercase; min-width: 0; }
+#sx-root .sui-checkbox-container, #sx-root .sui-radio-container { min-width: 0; max-width: 100%; }
+/* SUI gives a text field a 256px floor at label+class specificity; rows here are narrower than that. */
+#sx-root label.sui-input-text, #sx-root .sui-input-text { min-width: 0; }
+
+/* A field that fills its row; the compact number field. */
+#sx-root .sui-input-text.sx-fill { display: flex; flex: 1; align-self: stretch; min-width: 0; }
+#sx-root .sui-input-text.sx-fill > input { width: 100%; min-width: 0; box-sizing: border-box; }
+/* Chips: pressed badges in a line that wraps. */
+.sx-chip { flex: none; display: inline-flex; cursor: pointer; }
+.ln.sx-chips { gap: var(--spacing-sm); flex-wrap: wrap; min-height: 16px; }
+/* A card on a deck: tag, tools and state over a body of a fixed height. */
+.sx-card > .ln { gap: 0; }
+.sx-card > .ln > .ln { align-self: auto; gap: var(--spacing-xs); }
+.sx-card-body { box-sizing: border-box; padding: var(--spacing-md); gap: var(--spacing-xs); overflow: hidden; display: flex; flex-direction: column; }
+.sx-card.sx-warn > .ln > .sui-section-tag { background-color: var(--text-warning); }
+.sx-card.sx-warn > .sx-card-body { border-color: var(--text-warning); }
+.sx-card.sx-bad > .ln > .sui-section-tag { background-color: var(--accent-destructive); }
+.sx-card.sx-bad > .sx-card-body { border-color: var(--accent-destructive); }
+
+/* A room that fills the panel and does not scroll as a whole: side columns
+   that scroll on their own, the map (or a conversation) between them. */
+.sx-fit.sx-full { padding: 0; height: 100%; gap: 0; }
+.sx-cols3 { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 272px) minmax(240px, 1fr) minmax(0, 272px); grid-template-rows: minmax(0, 1fr); align-items: stretch; }
+.sx-cols3 > .sx-side { display: flex; flex-direction: column; gap: var(--spacing-md); min-width: 0; min-height: 0; padding: var(--spacing-md); overflow: hidden auto; }
+.sx-cols3 > .sx-mid { position: relative; min-width: 0; min-height: 0; border-left: 1px solid var(--border); border-right: 1px solid var(--border); }
+.sx-cols3 > .sx-mid > iframe { position: absolute; left: 0; top: 0; width: 100%; height: 100%; border: 0; }
+
+/* Charts: stepped lines and bars in the tokens. */
+.sx-chart { display: block; align-self: stretch; width: 100%; background: var(--surface-default); }
+.sx-bars { display: flex; align-items: flex-end; gap: var(--spacing-xs); align-self: stretch; background: var(--surface-default); padding: 0 var(--spacing-xs); }
+.sx-bars > i { flex: 1; background: var(--accent-primary); }
+
+/* The menu (⌘K). */
+.sx-menu-row { display: flex; align-items: center; gap: var(--spacing-md); min-height: 14px; padding: 0 var(--spacing-sm); cursor: pointer; }
+.sx-menu-row.sx-on { background: var(--surface-player-highlight); }
+.sx-menu-row > .sx-name { color: var(--accent-primary); flex: none; }
+.sx-menu-row > .sx-key { color: var(--text-hint); flex: none; }
+.sx-menu-row.sx-in { padding-left: 14px; }
+.sx-menu-row.sx-in > .sx-name { color: var(--text-body); }
+
+/* The menu alone (menu.html), in the borderless window over the game: one panel, clear ground. */
+html.sx-menu-only, html.sx-menu-only body { background: transparent; }
+html.sx-menu-only .sx-menu-panel { position: absolute; inset: 0; }
+html.sx-menu-only .sx-menu-panel .sx-fit { padding: var(--spacing-md); }
+@media (min-width: 600px) {
+  html.sx-menu-only #sx-root { transform: scale(2); width: 50vw; height: 50vh; }
+}
+

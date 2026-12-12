@@ -1,419 +1,100 @@
-/* Battle Simulator: setup → deploy → battle ⇄ paused → debrief.
- * COMMAND DECK: the parts are simdeck.css (.d-*); this file is the page's
- * own arrangement (.s-* setup, .b-* battle, .x-* debrief) in SUI tokens. The
- * battle itself is raidview.html in #board.
+/* The simulator window — arrangement only.
  *
- * Scale: the window is the game's own menu page (#menu-page-layout), so
- * main.css draws it the way the game draws its menus — laid out at 1x, then
- * scale(2) from 1152px and scale(4) from 2304px. Type, frames, icons and
- * spacing therefore keep the game's proportions at every size; nothing here
- * sets a font size to fake a scale. */
+ * Everything drawn here is SUI (css/sui/sui.css) through the desktop kit
+ * (console/kit.css): panels, labels, badges, buttons, batteries. This file
+ * places them: a panel each side, the real map (raidview.html) between them at
+ * full height, the cards that lie over the map, the dialog and the toast.
+ * Tokens only. */
 
-/* ── Deck shell ── (W2-setup) ─────────────────────────────────────────── */
-/* COMMAND DECK: #menu-page-panel is the deck root (.d-root, simdeck.css), a
-   column of the top bar, the scrolling body and the command bar. The ids
-   stay the game's menu page, so main.css still scales it 2x/4x. */
-*, *::before, *::after { box-sizing: border-box; }
-html, body { height: 100%; margin: 0; overflow: hidden; }
-body { color: var(--text-body); text-align: left; }
-h1, h2 { margin: 0; }
-/* A <button> would otherwise draw the browser's black: inherit, at the
-   lowest specificity there is, so every component's state rule still wins. */
-button { cursor: pointer; color: inherit; }
-button:focus-visible, a:focus-visible, select:focus-visible, textarea:focus-visible { outline: 1px solid var(--accent-primary-active); outline-offset: 1px; }
-.sim-you { color: var(--text-player-primary); }
-.sim-cpu { color: var(--text-enemy-primary); }
+#sim-frame { position: absolute; inset: var(--spacing-xs); display: grid; gap: var(--spacing-xs);
+  grid-template-columns: minmax(0, 272px) minmax(240px, 1fr) minmax(0, 272px); grid-template-rows: minmax(0, 1fr); }
+#sim-frame > .sui-panel { min-width: 0; min-height: 0; }
+#sim-frame .sui-panel-chunk, #sim-frame .sui-screen { min-width: 0; min-height: 0; }
+#sim-frame .sui-screen-nav-items { flex: 1 1 0; min-width: 0; justify-content: flex-start; gap: var(--spacing-sm); overflow: hidden; }
+#sim-frame .sui-screen-nav-item[aria-disabled="true"] { cursor: default; }
+#sim-frame .sx-fit { padding: var(--spacing-md); }
+#sim-left .sx-fit, #sim-right .sx-fit { height: 100%; }
+#sim-left-top, #sim-right-top { flex: 1; min-height: 0; overflow: hidden auto; }
+#sim-left-top > *, #sim-right-top > * { flex-shrink: 0; }
+#sim-left-foot, #sim-right-foot { flex: none; }
+#sim-left-foot:empty, #sim-right-foot:empty { display: none; }
 
-.s-shell { display: flex; flex-direction: column; min-height: 0; }
-/* An inline-size container, so the command bar (outside sim-page) can wrap. */
-#menu-page-panel-chunk { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; container: sim-shell / inline-size; }
-#menu-page-nav { flex: none; }
-#sim-body-screen { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; }
-/* A size container (it is height-100 already), so every screen lays out
-   against the body's own width and height. */
-#menu-page-screen-body { container: sim-page / size; text-align: left; }
+/* The map: the Map Viewer's own page, edge to edge. */
+#sim-mid { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+#sim-mid > iframe { position: absolute; left: 0; top: 0; width: 100%; height: 100%; border: 0; background: var(--page-background); }
+#sim-pop { position: absolute; right: var(--spacing-md); top: var(--spacing-md); z-index: 3; width: 22px; height: 22px; padding: 0;
+  align-items: center; justify-content: center; background: var(--surface-default); color: var(--accent-secondary); cursor: pointer; }
 
-/* Top bar left: the mode, then the three steps, on one row that never
-   shrinks; the battle's status and tools take what is left (W2-battle). */
-.s-nav { display: flex; align-items: center; align-self: stretch; gap: var(--spacing-md); flex: none; min-width: 0; }
-#sim-steps { flex: none; flex-wrap: nowrap; }
-#sim-steps > li { display: flex; flex: none; }
+/* Cards over the map: the engagement, the pause, the end, the verdict. */
+#sim-dim { position: absolute; inset: 0; z-index: 1; background: var(--page-background); opacity: 0.55; }
+#sim-over { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+#sim-over > .bx { pointer-events: auto; box-sizing: border-box; width: calc(100% - var(--spacing-lg) * 2); max-width: 260px; gap: var(--spacing-md);
+  padding: var(--spacing-lg); background: var(--surface-default); border-color: var(--accent-primary); }
+#sim-over > .bx.sx-center { align-items: center; text-align: center; }
+#sim-over > .bx.sx-bad { border-color: var(--accent-destructive); }
+#sim-over > .bx.sx-warn { border-color: var(--text-warning); }
 
-/* The command bar: readiness, the fleets' tools, the launch. */
-#sim-go { width: 100%; }
-body:not([data-screen="setup"]) #sim-go { display: none; }
-#checks { max-width: 100%; }
-/* Addressed: Send and Start keep their width; the readiness gives way. */
-#sim-go:has(#send-to:not(.hidden)) > .d-command-r { flex: 0 0 auto; }
-/* The launch never gives way; the readiness takes what is left. */
-#sim-go > .d-command-r { min-width: max-content; }
-#play-live > .d-pf { margin-right: calc(-1 * var(--spacing-sm)); }
-/* A crowded bar gives way a step at a time (fitCommand): the fleets' tools
-   keep their glyphs (their words stay for a screen reader, and in their
-   titles); then the bar and its keys draw closer, inside the bar's own
-   edges; then Send to keeps its glyph. The readiness never goes: why a
-   start is blocked stays beside the keys it blocks, at worst cut short. */
-#sim-go.s-fold .d-tool > span, #sim-go.s-tighter #send-to > span { position: absolute; clip-path: inset(50%); white-space: nowrap; }
-#checks .d-ready-h { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-#sim-go.s-tight { column-gap: var(--spacing-md); }
-#sim-go.s-tight > .d-command-r { gap: var(--spacing-sm); }
-#sim-go.s-tight > .d-command-r > :is(.d-btn.is-lg, .d-launch) { gap: var(--spacing-sm); padding-left: var(--spacing-md); padding-right: var(--spacing-md); }
-/* One row while the launch, the tools and a word of readiness fit (the
-   readiness ellipsizes first); only a very narrow window wraps it. */
-@container sim-shell (max-width: 539px) {
-  #sim-go { flex-wrap: wrap; height: auto; row-gap: var(--spacing-xs); padding: var(--spacing-xs) var(--spacing-md); }
-  #sim-go > .d-command-c { order: 3; flex: 1 1 100%; justify-content: center; }
-  /* The tools have a row of their own here: their words stay. */
-  #sim-go.s-fold .d-tool > span { position: static; clip-path: none; }
+/* Popped out: the panels stand down and the map takes the window, with the
+   Map Viewer's own HUD. The bar holds the way back and the battle's controls. */
+body[data-popped] #sim-frame { grid-template-columns: minmax(0, 1fr); }
+body[data-popped] #sim-left, body[data-popped] #sim-right, body[data-popped] #sim-pop { display: none; }
+/* The window draws at the game's 1x and doubles (console/kit.css #sx-root).
+   Popped out, the frame is given back its true size so the Map Viewer scales
+   itself, as it does in its own window. */
+@media (min-width: 1152px), (min-height: 1024px) {
+  body[data-popped] #sim-mid > iframe { width: 200%; height: 200%; transform: scale(0.5); transform-origin: 0 0; }
 }
-/* Top bar right (W2-battle): the status pills on every screen, then the
-   battle's own tools, Pause and End, after a separator. The pills give way
-   first, whole (fitStatus). */
-#sim-nav-tools { flex: 1 1 auto; justify-content: flex-end; align-self: stretch; }
-#sim-status { display: flex; align-items: center; gap: var(--spacing-sm); flex: 0 1 auto; flex-wrap: nowrap; min-width: 0; overflow: hidden; text-align: left; }
-#sim-status > *, #sim-nav-tools > :not(#sim-status) { flex: none; }
-/* The phase is never left out (fitStatus): last of all it ellipsizes. A
-   name in a pill (a DM's person, a challenge) stops at 120. */
-#sim-status > #sim-phase { flex: 0 1 auto; min-width: 0; }
-#sim-status > .d-pill > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-#sim-status > :is(.d-pill.is-violet, .d-pill.is-amber:not(#sim-phase)) > span:last-child { max-width: calc(3.75 * var(--spacing-xxxl)); }
-/* A tight bar: the finished steps keep their check, the mode its mark. The
-   words stay for a screen reader. */
-#menu-page-nav:is(.s-tight, .s-tighter) .d-step.is-done > span,
-#menu-page-nav.s-tighter #sim-mode > span { position: absolute; clip-path: inset(50%); white-space: nowrap; }
-:where(#sim-nav-tools) button { font: inherit; background: none; border: 0; border-radius: 0; margin: 0; padding: 0; }
-body:not([data-screen="battle"]) #pause,
-body:not([data-screen="battle"]) #end,
-body:not([data-screen="battle"]) .s-tools-sep,
-#sim-nav-tools:has(> #end.hidden) > .s-tools-sep { display: none; }
-/* Nobody pauses a battle for two, and a watcher only leaves. Paused keeps
-   Pause in view, pressed. */
-body.sim-live #pause, body.sim-watch #pause { display: none; }
+@media (min-width: 2304px), (min-height: 2048px) {
+  body[data-popped] #sim-mid > iframe { width: 400%; height: 400%; transform: scale(0.25); }
+}
+body[data-popped] #sim-frame { inset: 0; }
+#sim-popbar { position: absolute; left: 50%; top: var(--spacing-md); transform: translateX(-50%); z-index: 3; display: none; align-items: center;
+  gap: var(--spacing-md); padding: var(--spacing-xs) var(--spacing-md); background: var(--surface-default); border: 1px solid var(--border); white-space: nowrap; }
+body[data-popped] #sim-popbar { display: flex; }
 
-/* Battle: the window keeps only its nav, and the board fills the rest. */
-body[data-screen="battle"] #sim-body-screen { display: none; }
-body[data-screen="battle"] #menu-page-layout { height: auto; }
-body[data-screen="battle"] #menu-page-panel { min-height: 0; }
+/* A window narrower than the design's 840 gives each panel less than its 272:
+   the cards draw closer and the chip rows wrap instead of running out. */
+#sim-left, #sim-right { container-type: inline-size; }
+@container (max-width: 263px) {
+  #sim-frame .sx-fit { padding: var(--spacing-sm); }
+  #sim-frame .sx-sec > .sui-data-card-body { padding: var(--spacing-sm); }
+  #sim-frame .ln.sx-chips.sx-nowrap { flex-wrap: wrap; flex: 0 1 auto; }
+  #sim-frame .sim-enc { padding: var(--spacing-xs) 0 var(--spacing-xs) var(--spacing-xs); }
+}
 
-/* The toast sits over everything, at the game's scale. */
-#message { position: fixed; bottom: var(--spacing-xl); left: 50%; transform: translateX(-50%); transform-origin: bottom center; max-width: 90%; z-index: calc(var(--popup-z-index) + 1); text-align: left; }
+/* Side panel pieces the kit has no word for. */
+.sim-enc { cursor: pointer; gap: 0; padding: var(--spacing-xs) var(--spacing-sm); white-space: nowrap; }
+.ln.sx-chips.sx-nowrap { flex-wrap: nowrap; flex: none; align-self: auto; }
+#sx-root label.sui-input-text.sim-num { flex: none; width: 24px; }
+#sx-root label.sui-input-text.sim-num > input { width: 100%; min-width: 0; box-sizing: border-box; text-align: center; }
+#sim-left label.sui-input-text input[type=text] { padding: var(--spacing-xs) 0; flex-basis: auto; }
+#sim-left label.sui-input-text input[type=text]:focus { padding-left: 0; border-image: none; }
+#sim-left .sx-fit, #sim-left-top { gap: var(--spacing-sm); }
+#sim-frame .sui-screen-nav-item { padding-left: var(--spacing-sm); padding-right: var(--spacing-sm); }
+#sx-root .col > .sui-battery { align-self: flex-start; }
+#sx-root .col.sx-end > .sui-battery, #sx-root .sx-center .col > .sui-battery { align-self: center; }
+#sim-frame .ln > .sui-icon, #sim-frame .ln > .pp { flex: none; }
+.sim-who > .col { gap: 2px; }
+.sim-who > .col.sx-end { align-items: flex-end; gap: 0; flex: none; }
+.sim-who > .col.sx-start { align-items: flex-start; gap: 0; flex: none; }
+.ln.sim-keys { flex-wrap: wrap; row-gap: var(--spacing-sm); }
+.sim-wrap { white-space: normal; min-width: 0; }
+.ln.sim-top { align-items: flex-start; }
+.ln.sim-close { gap: var(--spacing-sm); }
+.sim-row { cursor: pointer; }
+.sim-row[aria-current="true"] { background: var(--surface-player-highlight); }
+.sim-scroll { min-height: 0; overflow: hidden auto; }
+.sim-msg { align-items: flex-start; gap: var(--spacing-sm); }
+.sim-msg > .col { flex: 1; gap: 0; }
+#sim-frame .sx-body-text { overflow-wrap: anywhere; }
+#sim-frame .sui-input-stepper .sui-screen-btn { min-width: 0; }
+
+/* The dialog (Share, Post to…, Play live) and the toast. */
+#sim-scrim { position: absolute; inset: 0; z-index: 6; background: var(--page-background); opacity: 0.6; }
+#sim-dialog { position: absolute; z-index: 7; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 320px; max-width: calc(100% - var(--spacing-md) * 2);
+  max-height: calc(100% - var(--spacing-md) * 2); }
+#sim-dialog .sx-fit { padding: var(--spacing-md); }
+#sim-dialog .sim-rooms { max-height: 180px; overflow: hidden auto; gap: 0; }
+#message { position: absolute; left: 50%; bottom: var(--spacing-lg); transform: translateX(-50%); z-index: 9; max-width: calc(100% - var(--spacing-xl) * 2); }
 #message:empty { display: none; }
-
-/* The cards over the board scale the way the Map Viewer's HUD does
-   (raidview.html #rv-hud): relative to the board, not the window. */
-.sim-scaled { position: absolute; inset: 0; pointer-events: none; }
-.sim-scaled > * { pointer-events: auto; }
-@media only screen and (min-width: 1152px), only screen and (min-height: 1024px) {
-  .sim-scaled { transform: scale(2); transform-origin: 0 0; width: 50%; height: 50%; }
-  #message { transform: translateX(-50%) scale(2); max-width: 45%; }
-}
-@media only screen and (min-width: 2304px), only screen and (min-height: 2048px) {
-  .sim-scaled { transform: scale(4); transform-origin: 0 0; width: 25%; height: 25%; }
-  #message { transform: translateX(-50%) scale(4); max-width: 22%; }
-}
-
-/* ── Setup ── (W2-setup) ─────────────────────────────────────────────── */
-/* Mission | fleet board | Inspector, a tight group in a 12 margin: 176 | 320
-   | 176 at the drawn 720x500 (1440x1000 at 2x). The row is the body's height,
-   never more: the board's tiles take their size from the room the column
-   has (36 at most, as drawn), and a long panel body scrolls inside its
-   panel. The side panels give way from 176 to 152 on a narrower window and
-   grow to 240 on a wider one, so the three columns hold together. */
-#setup-screen { --s-side: clamp(calc(4.75 * var(--spacing-xxxl)), 24.5cqw, calc(7.5 * var(--spacing-xxxl)));
-  display: grid; grid-template-columns: var(--s-side) minmax(0, calc(10 * var(--spacing-xxxl))) var(--s-side); justify-content: center;
-  grid-template-rows: minmax(0, 1fr); gap: var(--spacing-md); height: 100%; padding: var(--spacing-lg); text-align: left; }
-.sim-round-col, #challenge { grid-column: 1; grid-row: 1; }
-.sim-round-col { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.sim-round-col:has(> #round.hidden) { display: none; }
-/* The board column is a size container: the tile is the largest that fits
-   both its height (four bands of two rows under the fleet headers) and its
-   width (four tiles, the spine and the command posts). */
-#fleets { grid-column: 2; grid-row: 1; display: flex; flex-direction: column; gap: var(--spacing-sm); min-width: 0; min-height: 0; container: sim-board / size; }
-#inspector { grid-column: 3; grid-row: 1; }
-/* A short column keeps the tiles whole first: the bands draw closer (their
-   8 padding down to 4, from a 400 column to 368), then the tiles shrink. */
-#arena { --s-pad: clamp(var(--spacing-sm), calc((100cqh - 42 * var(--spacing-md)) / 8), var(--spacing-md));
-  --d-tile: clamp(var(--spacing-xxl), min(calc((100cqh - 6 * var(--spacing-md) - 8 * var(--s-pad)) / 8), calc((100cqw - 7 * var(--spacing-md)) / 6)), calc(var(--icon-lg) + var(--spacing-sm))); }
-#arena > .d-band { padding-top: var(--s-pad); padding-bottom: var(--s-pad); }
-#arena .d-spine { margin: calc(-1 * var(--s-pad)) 0; }
-#arena .d-tile > .d-ship { width: min(var(--spacing-xxxl), calc(var(--d-tile) - var(--spacing-xs))); height: min(var(--spacing-xxxl), calc(var(--d-tile) - var(--spacing-xs))); }
-@container sim-board (max-height: 335px) {
-  #arena .d-spine > .d-ico { display: none; }
-}
-/* Each panel keeps to the row; a long body scrolls inside it, the footer
-   (the seed, Edit fleets) stays in view. */
-#round, #inspector { flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden; }
-#round > .d-panel-b, #inspector > .d-panel-b { flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; }
-/* Narrower than three columns hold: the Inspector under the board, and the
-   board sized from its width. Narrowest: one column. */
-/* (The debrief's narrowest layout is here too: one threshold, one query.) */
-@container sim-page (max-width: 575px) {
-  .x-hero > .d-verdict, .x-acts { flex: 1 1 100%; width: 100%; max-width: none; }
-  .x-cols, .x-cols:has(> #db-challenge:not(.hidden)) { grid-template-columns: minmax(0, 1fr); }
-  #setup-screen { grid-template-columns: var(--s-side) minmax(0, 1fr); grid-template-rows: auto auto; height: auto; min-height: 100%; }
-  #fleets { container: sim-board / inline-size; }
-  #arena { --s-pad: var(--spacing-md); --d-tile: clamp(var(--spacing-xxl), calc((100cqw - 7 * var(--spacing-md)) / 6), calc(var(--icon-lg) + var(--spacing-sm))); }
-  #inspector { grid-column: 2; grid-row: 2; overflow: visible; }
-  #inspector > .d-panel-b { overflow-y: visible; }
-}
-@container sim-page (max-width: 480px) {
-  #setup-screen { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
-  #round { overflow: visible; }
-  #round > .d-panel-b { overflow-y: visible; }
-  .s-fleets { flex-wrap: wrap; height: auto; row-gap: var(--spacing-sm); }
-  #fleets { grid-column: 1; grid-row: 2; }
-  #inspector { grid-column: 1; grid-row: 3; }
-}
-
-/* Mission: Encounter, Opponent, Block time, Opening charge; the seed below. */
-/* 16 apart at the drawn height, closing to 8 on a shorter page. */
-.d-panel-b.s-mission-b { gap: clamp(var(--spacing-md), calc(100cqh - 51 * var(--spacing-md)), var(--spacing-xl)); }
-/* The body scrolls; its sections keep their height. */
-.d-panel-b.s-mission-b > * { flex: none; }
-/* A side panel narrower than drawn: the Mission puts the opponent's pips
-   and word on a line of their own, under the label.
-   The Inspector's four key captions, likewise, give way to their keys'
-   titles (and stay for a screen reader). */
-#round, #inspector { container: sim-side / inline-size; }
-@container sim-side (max-width: 175px) {
-  .d-rank.s-opp { flex-wrap: wrap; row-gap: var(--spacing-xs); }
-  .d-rank.s-opp > .d-rank-l { flex: 1 1 100%; }
-  .d-rank.s-opp > .d-rank-pips { margin-left: 0; }
-  .d-rank.s-opp > .d-rank-word { margin-left: auto; }
-  .s-keys .d-key-cap { position: absolute; clip-path: inset(50%); white-space: nowrap; }
-}
-.d-rank.s-opp { gap: var(--spacing-xs); }
-/* Opening charge: its header and the two batteries a step apart, so the
-   batteries' own labels do not read as part of the header. */
-.d-sec:has(> .s-batts) { gap: var(--spacing-md); }
-.s-batts { display: flex; flex-direction: column; gap: var(--spacing-md); }
-.d-panel-f.s-seed { gap: var(--spacing-sm); padding: var(--spacing-sm); }
-.s-seed > .d-code { flex: 1 1 auto; }
-/* Who the battle is for: a violet strip under the Mission header. */
-.s-for { display: flex; align-items: center; gap: var(--spacing-xs); flex: none; min-height: var(--spacing-xxxl); padding: var(--spacing-xs) var(--spacing-xs) var(--spacing-xs) var(--spacing-sm);
-  background-color: var(--d-violet-ground); box-shadow: inset 2px 0 0 var(--accent-secondary), inset 0 -1px 0 var(--border-subtle); }
-.s-for-t { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
-.s-for-name { color: var(--accent-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.s-for > .d-iconbtn { margin-left: auto; }
-
-/* Fleet headers: name and count, then the fleet's reach; theirs mirrored. */
-.s-fleets { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--spacing-md); flex: none; height: calc(var(--spacing-xxxl) + var(--spacing-xs)); }
-.s-fleetblock { display: flex; flex-direction: column; align-items: flex-start; gap: var(--spacing-xs); min-width: 0; }
-.s-fleetblock.is-foe { align-items: flex-end; }
-.s-fleetblock .d-fleet-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.s-reachrow { display: flex; align-items: center; gap: var(--spacing-sm); }
-.s-fleetblock.is-foe .s-reachrow { flex-direction: row-reverse; }
-
-/* The board (simdeck .d-board); a pick's targets take the crosshair. */
-.s-board { flex: none; }
-.s-board .slot.eligible, .s-board .slot.sim-move-target { cursor: crosshair; }
-/* The guard line (SVG; stroke and ends are simdeck's): under the brackets. */
-.sim-defweb { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; overflow: visible; }
-
-/* Inspector: identity, keys, weapons, guard; the Matchup's duel hero. */
-.s-id { display: flex; flex-direction: column; gap: var(--spacing-xs); min-width: 0; }
-/* The four keys spread across the panel, so each caption has room under
-   its key (narrower than drawn: sim-side, above). */
-.d-keys.s-keys { display: flex; justify-content: space-between; margin: 0 calc(-1 * var(--spacing-sm)); }
-.s-preview { padding-top: var(--spacing-md); box-shadow: inset 0 1px 0 var(--border-subtle); }
-.s-hero-mark { position: absolute; left: var(--spacing-xs); bottom: var(--spacing-xs); }
-.d-hero.s-duel { gap: var(--spacing-xl); }
-/* The tape's two columns narrow with the panel (36 at the drawn 176, 24 at
-   152), so 'Open slots' fits; the heads are the fleets' marks over them. */
-.s-tape .d-stat-v { display: flex; justify-content: flex-end; width: clamp(var(--spacing-xxl), calc((var(--s-side) - 13 * var(--spacing-md)) / 2), calc(var(--spacing-xxxl) + var(--spacing-xs))); }
-.s-tape .d-stat-l { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.s-tape .d-stat-lead { min-width: var(--spacing-xs); }
-.d-panel-f.s-objective { gap: var(--spacing-sm); }
-.s-objective-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-/* ── Battle ────────────────────────────────────────────────────────────── */
-/* Fixed under the nav; simulator.js sets `top` to the panel's bottom. */
-#battle-screen { position: fixed; top: 0; right: 0; bottom: 0; left: 0; display: flex; flex-direction: column; min-height: 0; }
-#battle-main { flex: 1 1 auto; display: flex; min-height: 0; }
-#board-wrap { position: relative; flex: 1 1 auto; min-width: 0; min-height: 0; }
-#board { display: block; width: 100%; height: 100%; border: 0; background: var(--page-background); }
-
-/* ── P7 overlays: Paused, Deploy, End battle ───────────────────────────── */
-/* W2-battle. Deck modals (SimDeck.modal) on the board's scaled layer: the
-   scrim, rail and CTA are the kit's. A modal taller than the board scrolls
-   inside itself (.d-modal max-height) rather than losing its top. */
-
-/* Engagement: the two fleets face to face across VS, then the objective
-   beside the launch countdown. The foe's side is the mirror of yours. */
-.b-face { display: grid; grid-template-columns: minmax(0, 1fr) calc(2 * var(--spacing-xxxl) - var(--spacing-xs)) minmax(0, 1fr); gap: var(--spacing-lg); align-items: center; }
-.b-side { display: flex; flex-direction: column; align-items: flex-start; gap: var(--spacing-md); min-width: 0; }
-.b-side.is-foe { align-items: flex-end; }
-.b-side-id { display: flex; align-items: center; gap: var(--spacing-md); min-width: 0; }
-.b-side-n { display: flex; flex-direction: column; gap: var(--spacing-xs); min-width: 0; }
-.b-side.is-foe .b-side-id, .b-side.is-foe .b-side-reach, .b-side.is-foe .d-roster { flex-direction: row-reverse; }
-.b-side.is-foe .b-side-n { align-items: flex-end; text-align: right; }
-.d-screen.b-side-roster { max-width: 100%; padding: var(--spacing-xs) var(--spacing-md); overflow: hidden; }
-.b-side-reach { display: flex; align-items: center; gap: var(--spacing-md); }
-.b-face-vs { display: flex; flex-direction: column; align-items: center; gap: var(--spacing-md); }
-.b-face-vs::before, .b-face-vs::after { content: ""; display: block; width: 1px; height: calc(var(--spacing-xxl) + var(--spacing-xs)); background-color: var(--border-subtle); }
-.b-go { display: flex; align-items: stretch; gap: var(--spacing-md); }
-.b-go-obj { display: flex; flex: 1 1 auto; align-items: center; gap: var(--spacing-md); min-width: 0; padding: 0 var(--spacing-lg) 0 var(--spacing-md);
-  background-color: var(--d-amber-ground); box-shadow: inset var(--spacing-xs) 0 0 var(--text-warning), inset 0 0 0 1px var(--d-amber-frame); }
-.b-go-t { display: flex; flex-direction: column; gap: var(--spacing-xs); min-width: 0; }
-.b-go-t > .d-lbl { color: var(--text-warning); }
-/* The target wears the enemy's brackets, as a picked target on the board. */
-.b-go-target > .d-brackets { opacity: 1; border-image: url('img/focus/focus-enemy.png') 32 stretch; }
-/* The faces, the rule, then the objective, a step apart. */
-#deploy-body { display: flex; flex-direction: column; gap: var(--spacing-md); }
-/* Wide enough that LAUNCH keeps a margin inside the screen's well. */
-.d-screen.b-go-count { flex: none; flex-direction: column; justify-content: center; gap: 0; width: calc(var(--icon-xxl) + var(--spacing-lg)); height: var(--icon-xxl); padding: var(--spacing-xs) var(--spacing-md); }
-
-/* Paused: the forfeit and the round's alternatives in one row of keys, the
-   forfeit apart at the left; Resume below, across the dialog. */
-.b-pause-keys { display: flex; align-items: center; gap: var(--spacing-md); }
-.b-pause-keys > .d-btn.is-sm { padding-left: var(--spacing-md); padding-right: var(--spacing-md); }
-.b-pause-keys > #pause-end { margin-right: auto; }
-
-/* ── P7 debrief (W2-debrief) ───────────────────────────────────────────── */
-/* COMMAND DECK's after-action report, a column filling the body: the
-   verdict over the starfield beside the next moves, both fleets as they
-   ended, then the report columns (the Challenge when there is one, the
-   Tally, the Turning points). */
-#debrief-screen.x-root { display: flex; flex-direction: column; min-height: 100%; text-align: left; }
-.x-hero { --x-tint: color-mix(in srgb, var(--surface-player-body) 30%, transparent); position: relative; display: flex; flex: 1 0 calc(4 * var(--spacing-xxxl) - var(--spacing-sm)); flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--spacing-lg) var(--spacing-xxl); padding: var(--spacing-lg);
-  box-shadow: inset 0 0 80px 24px color-mix(in srgb, var(--border-neutral-dark) 80%, transparent), inset 0 0 0 999px var(--x-tint), inset 0 -1px 0 var(--border-subtle); }
-.x-hero[data-verdict="defeat"] { --x-tint: color-mix(in srgb, var(--surface-enemy-body) 45%, transparent); }
-.x-hero[data-verdict="draw"] { --x-tint: color-mix(in srgb, var(--d-amber-ground) 40%, transparent); }
-/* The verdict takes the row the keys leave it, up to 600. */
-.x-hero > .d-verdict { flex: 1 1 calc(8.75 * var(--spacing-xxxl)); max-width: calc(18.75 * var(--spacing-xxxl)); }
-.x-acts { display: flex; flex: none; flex-direction: column; gap: var(--spacing-md); width: clamp(calc(7 * var(--spacing-xxxl)), calc(100cqw - 14.5 * var(--spacing-xxxl)), calc(8 * var(--spacing-xxxl))); max-width: 100%; }
-.x-sec { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--spacing-sm); }
-.x-sec > .d-btn, .x-share, .x-share > .d-btn { width: 100%; min-width: 0; }
-.x-sec > .x-wide, .x-sec > #db-new { grid-column: 1 / -1; }
-.x-share > .d-menu { min-width: 100%; }
-.x-share > .d-menu.x-down { top: calc(100% + var(--spacing-sm)); bottom: auto; }
-/* Survivors: both fleets as static terrain chips, mirrored about VS. */
-.x-strip { display: grid; flex: none; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; gap: var(--spacing-lg); padding: var(--spacing-md) var(--spacing-lg); background-color: var(--d-deck); box-shadow: inset 0 -1px 0 var(--border-subtle); }
-.x-side { display: flex; flex-direction: column; align-items: flex-start; gap: var(--spacing-sm); min-width: 0; }
-.x-side.is-foe { align-items: flex-end; }
-.x-side-h { display: flex; align-items: baseline; gap: var(--spacing-md); min-height: var(--spacing-lg); max-width: 100%; white-space: nowrap; }
-.x-side-h > .d-lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.x-side.is-foe .x-side-h { flex-direction: row-reverse; }
-/* One row a side, always: on a narrow page the chips shrink, square, the
-   ship with them. */
-.x-chips { display: flex; flex-wrap: nowrap; gap: var(--spacing-xs); width: 100%; }
-.x-chips > .d-tile { flex: 0 1 calc(var(--spacing-xxl) + var(--spacing-sm)); min-width: 0; width: auto; height: auto; aspect-ratio: 1; }
-.x-chips > .d-tile > .d-ship { width: calc(100% - var(--spacing-sm)); height: calc(100% - var(--spacing-sm)); }
-.x-side.is-foe .x-chips { flex-direction: row-reverse; }
-.x-vs { margin-bottom: var(--spacing-xs); }
-/* The report: the news band, then the columns. */
-.x-body { display: flex; flex: 1 0 auto; flex-direction: column; gap: var(--spacing-md); min-height: 0; padding: var(--spacing-lg); }
-#db-post { flex: none; }
-.x-cols { display: grid; flex: 1 1 auto; grid-template-columns: calc(8 * var(--spacing-xxxl) + var(--spacing-sm)) minmax(0, 1fr); align-items: stretch; gap: var(--spacing-lg); }
-.x-cols:has(> #db-challenge:not(.hidden)) { grid-template-columns: calc(5 * var(--spacing-xxxl) + var(--spacing-md)) calc(7 * var(--spacing-xxxl) + var(--spacing-xs)) minmax(0, 1fr); }
-.x-tally .d-stat-l { overflow: hidden; text-overflow: ellipsis; }
-.x-tally .d-stat-lead { min-width: var(--spacing-xs); }
-.x-cols:has(> #db-challenge:not(.hidden)) .x-tally .d-stat-v { width: var(--spacing-xxxl); }
-.x-tally .sim-tally-h > span { max-width: calc(3 * var(--spacing-xxxl)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.x-mvp { gap: var(--spacing-md); }
-/* The struct small, in a thin teal rim on the well, as the kit draws it. */
-.x-mvp-s { display: inline-flex; flex: none; background-color: var(--d-well); box-shadow: 0 0 0 1px var(--d-well), 0 0 0 2px var(--surface-player-highlight); }
-.x-mvp-t { display: flex; flex-direction: column; min-width: 0; }
-.x-mvp-t > .d-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.x-tl-b { flex: 1 1 auto; justify-content: center; }
-#moments { display: flex; flex-direction: column; justify-content: center; padding: 0 var(--spacing-lg); }
-.x-tl-none { padding: var(--spacing-md) 0; text-align: center; }
-.x-push { margin-left: auto; }
-/* Narrower than the drawn page: the Challenge beside the Tally, the
-   Turning points under both. Narrowest (with the setup's, above): the keys
-   under the verdict, and one column. */
-@container sim-page (max-width: 719px) {
-  .x-cols:has(> #db-challenge:not(.hidden)) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .x-cols:has(> #db-challenge:not(.hidden)) > .x-tl { grid-column: 1 / -1; }
-}
-
-/* ── P8 social: the Challenge / Live panel ────────────────────────────── */
-/* W2-social. The Challenge panel stands in the Mission panel's place: a
-   challenge's settings are part of the battle, so they are read here, not
-   edited. simulator-social.js draws its header and body into
-   #challenge-main; the footer (Edit fleets, or a live lobby's composer) is
-   the page's own. In the debrief the same panel is compact (.x-chal). */
-.s-chal { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
-.s-chal > .d-panel-b { flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; }
-/* The header sits one level down (in #challenge-main), so it takes the
-   panel's tone here: amber for a challenge, coral for a live battle. */
-#challenge.is-warn .s-chal > .d-panel-h, #challenge.is-warn .s-chal > .d-panel-h > .d-gly { color: var(--text-warning); }
-#challenge.is-enemy .s-chal > .d-panel-h { background-color: var(--surface-enemy-body); color: var(--text-enemy-primary); }
-#challenge.is-enemy .s-chal > .d-panel-h > .d-gly { color: var(--text-enemy-primary); }
-.s-ident { display: flex; flex-direction: column; gap: var(--spacing-sm); min-width: 0; }
-:is(.s-chal, .x-chal) .d-name { overflow: hidden; text-overflow: ellipsis; }
-.s-by { display: flex; align-items: center; gap: var(--spacing-sm); min-width: 0; white-space: nowrap; }
-.s-by-n { flex: 0 0 auto; max-width: 60%; overflow: hidden; text-overflow: ellipsis; }
-.s-by-w { flex: 0 10 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.s-pills { display: flex; flex-wrap: wrap; gap: var(--spacing-sm); }
-.s-lock { display: flex; align-items: center; gap: var(--spacing-sm); min-width: 0; color: var(--text-hint); white-space: nowrap; }
-.s-lock > .d-lbl-sm { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.s-empty { padding: var(--spacing-sm) 0; }
-.x-chal .d-panel-b.is-flush > .s-empty { padding: var(--spacing-sm) var(--spacing-md); }
-.x-chal-f { white-space: nowrap; }
-.x-chal-f > .d-txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-/* The ladder is simcard's (.chl-*) worn as deck ladder rows (.d-lrow): the
-   person spans the portrait and name columns, the time leads the verdict. */
-:is(#challenge, #db-challenge) .chl-run { border-top: 0; }
-:is(#challenge, #db-challenge) .chl-run > :is(.pc-person, .pc-nm) { grid-column: span 2; display: flex; align-items: center; gap: var(--spacing-sm); min-width: 0; overflow: hidden; }
-:is(#challenge, #db-challenge) .chl-run .pc-pfp { flex: none; width: var(--icon-sm); height: var(--icon-sm); box-shadow: 0 0 0 1px var(--border-subtle); }
-:is(#challenge, #db-challenge) .chl-run.is-me .pc-pfp { box-shadow: 0 0 0 1px var(--accent-primary); }
-:is(#challenge, #db-challenge) .chl-run .pc-pfp .pfp-viewer-layer { width: 100%; height: 100%; }
-:is(#challenge, #db-challenge) .chl-run .pc-id { display: none; }
-:is(#challenge, #db-challenge) .chl-run .d-lrow-name { display: block; }
-:is(#challenge, #db-challenge) .chl-run .gc-tag { color: var(--accent-secondary); }
-:is(#challenge, #db-challenge) .chl-verdict { order: 1; display: inline-flex; justify-content: center; }
-:is(#challenge, #db-challenge) .chl-more { padding: var(--spacing-xs) var(--spacing-sm); }
-/* A live lobby: the seats, and the composer in the panel's footer. */
-.s-seats { display: flex; flex-direction: column; gap: var(--spacing-sm); }
-.s-say { flex: 1 1 auto; }
-/* The debrief's alert band holds one line: a long name gives way first. */
-#db-post.d-alert { white-space: nowrap; }
-#db-post.d-alert > :is(.d-alert-h, .d-alert-d) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-#db-post.d-alert > .d-alert-d { flex-grow: 1; }
-#db-post.d-alert > .d-btn { flex: 0 1 auto; min-width: 0; max-width: 50%; }
-#db-post.d-alert > .d-btn > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-/* Head-to-head: a live battle's debrief band. */
-.x-h2h { display: flex; align-items: center; gap: var(--spacing-md); min-width: 0; min-height: var(--spacing-xxxl); padding: var(--spacing-sm) var(--spacing-sm) var(--spacing-sm) var(--spacing-md); background-color: var(--surface-default); box-shadow: inset 2px 0 0 var(--accent-secondary), inset 0 0 0 1px var(--border-subtle); text-align: left; white-space: nowrap; }
-.x-h2h-l { flex: none; }
-.x-score { display: flex; align-items: center; gap: var(--spacing-sm); flex: none; }
-.x-score-who { max-width: calc(4 * var(--spacing-xxxl)); overflow: hidden; text-overflow: ellipsis; }
-.x-h2h-t { min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; }
-
-/* ── P8 social: Share, Paste and Post to… ─────────────────────────────── */
-/* W2-social. Deck dialogs (SimDeck.modal) in the scaled layout. Post to…
-   lists the rooms as radio rows: the real radio is visually hidden, the row
-   is the target, and its ground says which one is picked. */
-.s-post-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.s-rooms { display: flex; flex-direction: column; min-height: 0; max-height: calc(5 * var(--spacing-xxxl)); overflow-y: auto; overscroll-behavior: contain; box-shadow: inset 0 1px 0 var(--border-subtle); }
-.s-rooms > .s-empty { padding: var(--spacing-sm); }
-.s-room { position: relative; display: grid; grid-template-columns: var(--icon-sm) minmax(0, 1fr) auto; align-items: center; gap: var(--spacing-sm); flex: none; min-height: var(--spacing-xxl); padding: 0 var(--spacing-sm); box-shadow: inset 0 -1px 0 var(--border-subtle); cursor: pointer; text-align: left; }
-.s-room:hover { background-color: var(--d-panel2); }
-.s-room:has(> input:checked) { background-color: var(--surface-player-body); box-shadow: inset 2px 0 0 var(--accent-primary), inset 0 -1px 0 var(--border-subtle); }
-.s-room:has(> input:focus-visible) { box-shadow: inset 0 0 0 1px var(--accent-primary-active); }
-.s-room > :is(.pfp-frame, .chat-room-icon, .chat-room-mark) { position: relative; display: flex; align-items: center; justify-content: center; width: var(--icon-sm); height: var(--icon-sm); min-width: 0; margin: 0; padding: 0; border: 0; overflow: hidden; background-color: var(--surface-neutral-body); color: var(--text-hint); }
-.s-room > .pfp-frame .pfp-viewer-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; max-width: none; transform: none; }
-.s-room-n, .s-room-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.s-room-n { color: var(--text-body); }
-.s-room:has(> input:checked) .s-room-n { color: var(--accent-primary); }
-.s-room-sub { max-width: calc(4 * var(--spacing-xxxl)); }
-/* The send key names its room: a long name gives way, not the dialog. */
-.d-modal-cta > :is(#post-send, #live-send) { flex: 0 1 auto; min-width: 0; }
-.d-modal-cta > :is(#post-send, #live-send) > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-/* P5-W · raid mode (simulator-raid.js; B6:2a): the planet, the lineup on its four
- * bands, the summary and the Runs table, stacked in the deck's panels */
-.sim-raid { display: flex; flex-direction: column; gap: var(--spacing-md); padding: var(--spacing-md); text-align: left; }
-.sim-raid-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-sm); }
-.sim-raid-go { margin-left: auto; }
-.sim-raid .d-menu.is-pop.sim-raid-menu { top: 100%; bottom: auto; }
-.sim-raid-lanes { display: flex; flex-direction: column; border: thin solid var(--border-subtle); }
-.sim-raid-row { display: grid; grid-template-columns: calc(2 * var(--spacing-xxxl)) 1fr 1fr; gap: var(--spacing-sm); align-items: center; padding: var(--spacing-xs) var(--spacing-sm); }
-.sim-raid-row + .sim-raid-row { border-top: thin solid var(--border-subtle); }
-.sim-raid-cell { display: flex; flex-wrap: wrap; gap: var(--spacing-xs) var(--spacing-md); }
-.sim-raid-cell.is-you { justify-content: flex-end; }
-.sim-raid-hull { white-space: nowrap; }
-.sim-raid-runs { width: 100%; border-collapse: collapse; }
-.sim-raid-runs th, .sim-raid-runs td { padding: var(--spacing-xs) var(--spacing-md); text-align: left; border-bottom: thin solid var(--border-subtle); }
-.sim-raid-runs th { color: var(--text-hint); }
-.sim-raid-use { margin-left: auto; }
-.sim-raid-head h1 { margin: 0; }
+#message > .sui-message-inline-alert { background: var(--surface-default); }

@@ -1,27 +1,20 @@
-// P6-C: Ping (DESIGN §5c "Ping Ticket", §7; B12:1–6) — the one Ping Ticket from
-// a Dossier, a feed line's ⋯ (Tell ‹room› ▸) and a Comms ref's ⋯; the card it
-// lands as, live; Undo (Remove for everyone); ⌘K in Comms rooms-first; and the
-// ACTING AS offer in both windows.
+// Ping in Comms (chat-ping.js): the card a Ping lands as, live; a ref's ⋯ →
+// Ping ▸; Undo (Remove for everyone); ⌘K in Comms rooms-first; the ACTING AS
+// offer; the composer's Ping ▸; batched refreshes.
 //
 //   bash scripts/make_harness.sh && node scripts/harness-tests/ping.test.mjs
 //
-// Command runs `?fixture=dossier&ping=1` (Vesk 1-195, officer of Orbital Hydro
-// 0-1; the P6-C block answers matrix_ping_*). Comms runs the chat harness
-// (Marklifer 1-194 on SN Corp 0-5) with the P6-C block's recorder.
+// Comms runs the chat harness (Marklifer 1-194 on SN Corp 0-5) with the Ping
+// block's recorder. The Console's Messages room posts Pings through
+// console/room-messages.js (sx-messages.test.mjs).
 import { JSDOM } from 'jsdom';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const cmdHarness = resolve(repo, 'frontend', '_harness_command.html');
 const chatHarness = resolve(repo, 'frontend', '_harness_chat.html');
-for (const f of [cmdHarness, chatHarness]) {
-  if (!existsSync(f)) { console.error('missing ' + f + ' — run: bash scripts/make_harness.sh'); process.exit(2); }
-}
-if (!readFileSync(resolve(repo, 'frontend', '_fixtures.js'), 'utf8').includes('__HARNESS_PING__')) {
-  console.error('the harness has no P6-C Ping block — rerun: bash scripts/make_harness.sh'); process.exit(2);
-}
+if (!existsSync(chatHarness)) { console.error('missing ' + chatHarness + ' — run: bash scripts/make_harness.sh'); process.exit(2); }
 
 let failures = 0;
 function check(name, ok, detail) {
@@ -35,192 +28,7 @@ async function until(fn, ms = 10000) {
 const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
 const words = (n) => (n ? n.textContent.replace(/[\s\u00a0]+/g, ' ').trim() : '');
 
-function loadCommand(query) {
-  return JSDOM.fromFile(cmdHarness, {
-    url: pathToFileURL(cmdHarness).href + query,
-    runScripts: 'dangerously', resources: 'usable', pretendToBeVisual: true,
-    beforeParse(w) {
-      const mem = new Map();
-      Object.defineProperty(w, 'localStorage', { configurable: true, value: {
-        getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => { mem.set(k, String(v)); },
-        removeItem: (k) => { mem.delete(k); }, clear: () => mem.clear(),
-      } });
-      const desc = Object.getOwnPropertyDescriptor(w.HTMLIFrameElement.prototype, 'src');
-      Object.defineProperty(w.HTMLIFrameElement.prototype, 'src', { configurable: true, get: desc.get, set() {} });
-      w.open = () => null;
-    },
-  });
-}
-async function openDossier(w, kind, id) {
-  const pane = w.document.getElementById('dossier-pane');
-  pane.removeAttribute('data-dossier');
-  w.Command.openDossier(kind, id);
-  const ok = await until(() => pane.getAttribute('data-dossier') === 'ready' && pane.getAttribute('data-id') === id, 8000);
-  await tick(20);
-  return ok ? pane : null;
-}
-// A Ticket draws kit-scoped: in Command the kit is linked, so it is in the pane itself.
-const ticketIn = (root) => root.querySelector('section[data-ticket="ping"]');
-function pressMenuVerb(w, pane, key) {
-  const more = pane.querySelector('.vbar > button.door.more');
-  more.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
-  const it = pane.querySelector('.menu > button[data-verb="' + key + '"]');
-  if (it) it.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
-  return it;
-}
 function key(w, node, k, extra) { node.dispatchEvent(new w.KeyboardEvent('keydown', Object.assign({ key: k, bubbles: true, cancelable: true }, extra || {}))); }
-
-// ── Command: Need power from North Ring's Dossier (B12:2 → 2b) ─────────────
-{
-  console.log('— Command: Ping ▸ from a Dossier');
-  const dom = await loadCommand('?fixture=dossier&ping=1#/sitrep');
-  const w = dom.window, d = w.document;
-  await until(() => w.Command && w.StructsPing && w.Ticket);
-  const H = w.__HARNESS_PING__;
-  const pane = await openDossier(w, 'substation', '4-7');
-  check('North Ring\'s Dossier opens', !!pane);
-  // Its vitals name its dark members, as B12:2's do (the Dossier world's 4-7).
-  const vit = words(pane.querySelector('.dos-v'));
-  const dark = /\b\d+ dark\b/.test(vit);
-  const item = pressMenuVerb(w, pane, 'ping');
-  check('⋯ holds Ping ▸, live (it opens a Ticket)', !!item && !item.classList.contains('na') && words(item) === 'Ping ▸', item && item.outerHTML.slice(0, 120));
-  const t = await until(() => { const s = ticketIn(pane); return s && /Post/.test(words(s.querySelector('[data-plan]'))) && s; });
-  check('the Ping Ticket takes the pane (H2 Ping)', !!t && words(t.querySelector('h2')) === 'Ping');
-  check('…its header says who posts: as Vesk · 1-195 · built at block …', !!t && /^as Vesk · 1-195/.test(words(t.querySelector('.pnl-h .hint'))), t && words(t.querySelector('.pnl-h .hint')));
-  check('…while it is open the vitals, tabs and bar are hidden', [...pane.children].filter((c) => !c.classList.contains('dos-h') && !c.classList.contains('pnl-h') && !c.classList.contains('tk-host')).every((c) => c.classList.contains('hidden')));
-  if (!dark) {
-    // The Dossier world names no dark members: Kind ▾ opens, and Need power is chosen.
-    const mi = t.querySelector('.pg-kind-menu [data-kind="need_power"]');
-    mi.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
-  }
-  await until(() => /Need power/.test(words(t.querySelector('.pg-kind'))) && /Orbital Hydro/.test(words(t.querySelector('[data-plan]'))));
-  check('Kind ▾ reads Need power (a substation with dark members names it)', words(t.querySelector('.pg-kind')) === 'Need power ▾', words(t.querySelector('.pg-kind')));
-  check('…Kind is a button.pick with a menu of 5 menuitemradio', t.querySelector('.pg-kind').tagName === 'BUTTON' && t.querySelectorAll('.pg-kind-menu [role=menuitemradio]').length === 5);
-  const subj = [...t.querySelectorAll('dl.eff > div')].find((x) => words(x.querySelector('dt')) === 'Subject');
-  check('Subject is a read row (dl.eff), never a box: … · 4-7', !!subj && /· 4-7\b/.test(words(subj.querySelector('dd'))), subj && words(subj));
-  const note = t.querySelector('input.pg-note');
-  check('Note is an empty labelled input (never pre-filled)', !!note && note.value === '' && !!t.querySelector('label[for="' + note.id + '"]'));
-  const signs = [...t.querySelectorAll('dl.eff > div')].find((x) => words(x.querySelector('dt')) === 'Signs');
-  check('Signs · none', !!signs && words(signs.querySelector('dd')) === 'none');
-  const postIn = t.querySelector('.pg-room');
-  check('Post in opens on the guild\'s room (the officer path): Orbital Hydro · 42 members ▾', words(postIn) === 'Orbital Hydro · 42 members ▾', words(postIn));
-  const order = [...t.querySelectorAll('.pg-postin, [data-plan]')];
-  check('…Post in sits directly above the plan', order.length === 2 && order[0].classList.contains('pg-postin'));
-  const plan = t.querySelector('[data-plan]');
-  check('plan: Post Need power · ‹4-7› · to Orbital Hydro · 42 members ↵', /^Post Need power · .*4-7 · to Orbital Hydro · 42 members Enter$/.test(words(plan)) && plan.classList.contains('pri'), words(plan));
-  check('…Enter applies (↵, signs nothing)', plan.getAttribute('data-key') === 'enter');
-  note.value = 'use Dockside';
-  note.dispatchEvent(new w.Event('input', { bubbles: true }));
-  key(w, note, 'Enter');
-  const res = await until(() => pane.querySelector('p.res[data-result="ping"]'));
-  check('↵ posts one ping', H.posts.length === 1, JSON.stringify(H.posts));
-  const p0 = H.posts[0] || {};
-  check('…need_power about substation 4-7, to Orbital Hydro\'s room, with the Note',
-    p0.kind === 'need_power' && p0.subject && p0.subject.kind === 'substation' && p0.subject.id === '4-7' && p0.room === '!orbital-hydro:h' && p0.words === 'use Dockside', JSON.stringify(p0));
-  check('the Ticket closes: the result sits under the vitals', !!res && !ticketIn(pane) && res.parentNode && res.parentNode.previousElementSibling && res.parentNode.previousElementSibling.classList.contains('dos-v'));
-  check('…✓ Posted to Orbital Hydro · Need power · … 4-7 (role=status, words only)', !!res && /^✓ ?Posted to Orbital Hydro · Need power · .*4-7$/.test(words(res.querySelector('[role=status]'))), res && words(res));
-  const undo = res && res.querySelector('button[data-inverse="undo"]');
-  check('…its inverse: Undo (Remove for everyone)', !!undo && words(undo) === 'Undo (Remove for everyone)', undo && words(undo));
-  check('…the line takes focus', d.activeElement === res);
-  check('…vitals, tabs and bar are back', !!pane.querySelector('.dos-v') && !pane.querySelector('.dos-v').classList.contains('hidden'));
-  undo.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
-  await until(() => H.redacted.length === 1);
-  check('Undo redacts the ping it posted (Matrix redaction)', H.redacted.length === 1 && H.redacted[0].event_id === '$ping1' && H.redacted[0].room === '!orbital-hydro:h', JSON.stringify(H.redacted));
-  const gone = await until(() => { const r = pane.querySelector('p.res[data-result="ping"]'); return r && /Removed for everyone/.test(words(r)) && r; });
-  check('…and says so: ✓ Removed for everyone · Need power · …', !!gone && !gone.querySelector('button[data-inverse]'), gone && words(gone));
-
-  // ── Kind ▾ open: a subject whose state names no kind (B12:5's opening) ──
-  console.log('— Command: Kind ▾ open, plan dim');
-  const pane2 = await openDossier(w, 'planet', '2-8812');
-  pressMenuVerb(w, pane2, 'ping') || pane2.querySelector('.vbar > .btn[data-verb="ping"]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
-  const t2 = await until(() => ticketIn(pane2) && ticketIn(pane2).querySelector('[data-plan]') && ticketIn(pane2));
-  const menu = t2 && t2.querySelector('.pg-kind-menu');
-  check('Kind ▾ is open, none checked, focus on its first item', !!menu && !menu.classList.contains('hidden')
-    && [...menu.querySelectorAll('[role=menuitemradio]')].every((x) => x.getAttribute('aria-checked') === 'false')
-    && d.activeElement === menu.querySelector('[role=menuitemradio]'), d.activeElement && d.activeElement.outerHTML.slice(0, 100));
-  const dim = t2.querySelector('[data-plan]');
-  check('…plan dim Post (aria-disabled, no keycap)', words(dim) === 'Post' && dim.getAttribute('aria-disabled') === 'true' && !dim.querySelector('.kbd') && !dim.classList.contains('pri'), dim.outerHTML.slice(0, 160));
-  const before = H.posts.length;
-  dim.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
-  await tick(40);
-  check('…and pressing it posts nothing', H.posts.length === before);
-  key(w, menu.querySelector('[role=menuitemradio]'), 'Escape');
-  key(w, t2, 'Escape');
-  await tick(20);
-  check('Esc closes the menu, then the Ticket; the Dossier comes back', !ticketIn(pane2) && !pane2.querySelector('.dos-v').classList.contains('hidden'));
-
-  // ── Tell ‹room› ▸ under a feed line's ⋯ (§7) ──
-  console.log('— Command: Tell ‹room› ▸');
-  await until(() => w.StructsPing.tellRoom());
-  const FL = w.FeedLine;
-  const line = FL.node({ id: 'L1', actor: 'REGISTRY', ts: Date.now(), subject: { kind: 'substation', id: '4-7', label: 'North Ring' }, words: 'share 1.5 kW · 6 dark' }, {});
-  const host = d.createElement('div');
-  host.appendChild(line);
-  d.body.appendChild(host);
-  const more = line.querySelector('button.door.more');
-  check('every feed line\'s ⋯ is there, named "‹line›, more"', !!more && /, more$/.test(more.getAttribute('aria-label') || ''));
-  more.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
-  const tell = [...line.querySelectorAll('[role=menuitem]')].find((x) => /^Tell /.test(words(x)));
-  check('…it holds Tell Orbital Hydro ▸ (the room\'s name, never "Tell guild")', !!tell && words(tell) === 'Tell Orbital Hydro ▸', tell && words(tell));
-  check('…and the line carries no Tell door of its own', ![...line.querySelectorAll('.ctl > a, .ctl > button')].some((b) => /Tell/.test(words(b))));
-  tell.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
-  const t3 = await until(() => { const s = host.querySelector('section[data-ticket="ping"]'); return s && /Orbital Hydro/.test(words(s.querySelector('.pg-room'))) && s; });
-  check('Tell opens the Ping Ticket under the line, Post in on Orbital Hydro', !!t3, host.innerHTML.slice(0, 200));
-  check('…its subject fixed: the line\'s North Ring · 4-7', !!t3 && /North Ring · 4-7/.test(words([...t3.querySelectorAll('dl.eff > div')].find((x) => words(x.querySelector('dt')) === 'Subject'))));
-  if (t3) key(w, t3, 'Escape');
-  await tick(20);
-
-  // ── ACTING AS (B12:4): Comms switched; Command offers, never switches ──
-  console.log('— Command: ACTING AS band');
-  w.__HARNESS_EMIT__('matrix::acting_as', { from: 'comms', player_id: '1-4127', name: 'Brask-14' });
-  const band = await until(() => d.querySelector('#command > .band.pg-band'));
-  check('Command draws the gold band: Comms acts as Brask-14 · 1-4127', !!band && /^Comms acts as Brask-14 · 1-4127/.test(words(band)), band && words(band));
-  check('…under the command strip', !!band && band.previousElementSibling && band.previousElementSibling.id === 'cmd-strip');
-  const btns = band ? [...band.querySelectorAll('button')].map(words) : [];
-  check('…Act as Brask-14 here · Keep Vesk (the second names who it is now)', btns.join('|') === 'Act as Brask-14 here|Keep Vesk', btns.join('|'));
-  // r24 S2: ACTING AS left the strip (SCOPE ▾ is there, and never signs); the band stays for Comms identity.
-  check('…nothing switched by itself (the strip shows SCOPE ▾, no ACTING AS)', !d.getElementById('cmd-as') && !!d.getElementById('cmd-scope') && !(w.StructsPing.actingAs));
-  check('…and focus was not moved to it', d.activeElement !== band);
-  band.querySelector('button[data-act="switch"]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
-  await tick(20);
-  check('Act as Brask-14 here: Command\'s Comms identity is Brask-14, the band clears, the strip keeps SCOPE ▾', !!w.StructsPing.actingAs && w.StructsPing.actingAs.id === '1-4127' && !d.querySelector('.pg-band') && !!d.getElementById('cmd-scope'), JSON.stringify(w.StructsPing.actingAs));
-  check('…and Comms is offered the same in return', H.acting.some((a) => a.from === 'command' && a.player_id === '1-4127'), JSON.stringify(H.acting));
-  // A ping posted now speaks as Brask-14.
-  const pane3 = await openDossier(w, 'substation', '4-7');
-  pressMenuVerb(w, pane3, 'ping');
-  const t4 = await until(() => { const s = ticketIn(pane3); return s && /Orbital Hydro/.test(words(s.querySelector('[data-plan]'))) ? s : (s && s.querySelector('.pg-kind-menu [data-kind="need_power"]') && !/Need power/.test(words(s.querySelector('.pg-kind'))) ? (s.querySelector('.pg-kind-menu [data-kind="need_power"]').dispatchEvent(new w.MouseEvent('click', { bubbles: true })), null) : null); });
-  check('…the next Ticket says as Brask-14 · 1-4127', !!t4 && /^as Brask-14 · 1-4127/.test(words(t4.querySelector('.pnl-h .hint'))), t4 && words(t4.querySelector('.pnl-h .hint')));
-  if (t4) {
-    t4.querySelector('[data-plan]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
-    await until(() => H.posts.length === 2);
-    check('…and posts as Brask-14 (guild_id #1-4127: that player on the primary\'s guild)', (H.posts[1] || {}).guild_id === '#1-4127', JSON.stringify(H.posts[1]));
-  }
-
-  // ── r24 6E: one Ping, two rooms (Post in + Direct ▸) ──
-  console.log('— Command: one Ping posts to two rooms (Direct ▸ beside Post in)');
-  const pane5 = await openDossier(w, 'substation', '4-7');
-  pressMenuVerb(w, pane5, 'ping');
-  const t6 = await until(() => { const s = ticketIn(pane5); return s && /Orbital Hydro/.test(words(s.querySelector('[data-plan]'))) ? s : (s && s.querySelector('.pg-kind-menu [data-kind="need_power"]') && !/Need power/.test(words(s.querySelector('.pg-kind'))) ? (s.querySelector('.pg-kind-menu [data-kind="need_power"]').dispatchEvent(new w.MouseEvent('click', { bubbles: true })), null) : null); });
-  check('the Ping Ticket opens on Orbital Hydro', !!t6);
-  if (t6) {
-    t6.querySelector('.pg-room').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
-    t6.querySelector('.pg-postin [data-direct]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
-    const dIn = await until(() => t6.querySelector('input.pg-direct'));
-    dIn.value = '1-3371';
-    key(w, dIn, 'Enter');
-    const also = await until(() => t6.querySelector('.pg-also'));
-    check('Direct ▸ adds a second room beside Post in (+ Direct · 1-3371 ×), Post in stays Orbital Hydro',
-      !!also && /^\+ Direct · 1-3371/.test(words(also)) && /^Orbital Hydro/.test(words(t6.querySelector('.pg-room'))), also && words(also));
-    const n0 = H.posts.length;
-    t6.querySelector('[data-plan]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
-    await until(() => H.posts.length === n0 + 1);
-    const p6 = H.posts[n0] || {};
-    check('…one act posts to both: room = the guild room, rooms = [1-3371]', p6.room === '!orbital-hydro:h' && JSON.stringify(p6.rooms) === '["1-3371"]', JSON.stringify(p6));
-    const r6 = await until(() => pane5.querySelector('p.res[data-result="ping"]'));
-    check('…✓ Posted to Orbital Hydro and Direct · 1-3371 · Need power', !!r6 && /Posted to Orbital Hydro and Direct · 1-3371 · Need power/.test(words(r6)), r6 && words(r6));
-  }
-  w.close();
-}
 
 // ── Comms ───────────────────────────────────────────────────────────────────
 async function openChat(query = '') {

@@ -1,10 +1,16 @@
-// The Debug tab's two ways of going wrong, both reported from live play.
+// The SYSTEM tab the desktop app injects into the game's menu
+// (frontend/structs-config.js, the `System Tab` block; design:
+// .claude/canvas-desktop-sui/b_stats.py Game-Desktop-Tab). It took the place of
+// the DEBUG tab, and keeps the fixes that tab earned from live play: the page
+// is put back (not rebuilt) when the webapp wipes it, a throttled rebuild is
+// deferred (never dropped), and a redraw replaces its timer instead of racing it.
 //
-// There is no jsdom harness for structs-config.js — it is a large file wired
-// into the game's own DOM — so these are STRUCTURAL checks. They are worth
-// having anyway: both bugs were single lines with no local symptom, and both
-// have a shape that is easy to state and easy to reintroduce.
+//   node scripts/harness-tests/debugtab.test.mjs        (from the repo root)
+//
+// The block is lifted out of the file by its markers and run in a bare page
+// that has the webapp's menu markup and a stub __TAURI__.
 import { readFileSync } from 'fs';
+import { JSDOM } from 'jsdom';
 
 let failures = 0;
 const check = (label, ok, detail) => {
@@ -12,208 +18,305 @@ const check = (label, ok, detail) => {
   failures++;
   console.log('FAIL ' + label + (detail ? ' — ' + detail : ''));
 };
+const tick = (ms = 40) => new Promise((r) => setTimeout(r, ms));
+async function until(fn, ms = 4000) {
+  const t0 = Date.now();
+  for (;;) { let v = null; try { v = fn(); } catch (e) { v = null; } if (v) return v; if (Date.now() - t0 > ms) return null; await tick(20); }
+}
+const words = (n) => String((n && n.textContent) || '').replace(/\s+/g, ' ').trim();
 
 const src = readFileSync(process.cwd() + '/frontend/structs-config.js', 'utf8');
+const a = src.indexOf('// ── System Tab ──');
+const b = src.indexOf('// ── end System Tab ──');
+check('the System tab block exists between its markers', a > 0 && b > a);
+const block = src.slice(a, b);
+const code = block.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n');
+
+// ── What it is built from ───────────────────────────────────────────────────
+// The old panel was assembled as innerHTML strings, so escaping was its whole
+// safety story. This one has no markup to escape: DOM builders and textContent.
+{
+  console.log('\n— built without markup');
+  check('no innerHTML, outerHTML, insertAdjacentHTML or document.write', !/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(code),
+    (/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.exec(code) || [''])[0]);
+  check('no colour or font of its own: tokens and SUI classes only',
+    !/#[0-9a-fA-F]{3,8}\b/.test(code.replace(/'#[a-z-]+'|#menu[a-z-]*|#nav[a-z-]*/g, '')) && !/rgba?\(/.test(code)
+    && (code.match(/font-family|font-size/g) || []).length === 2);
+  // …but for the one door the owner keeps as a joke (sui.test.mjs names it).
+  check('the π door is kept, and opens the Console', /el\('span', '', 'π'\)/.test(code) && /Georgia/.test(code) && /open_console_window', \{ route: 'armada' \}/.test(code));
+  check('the DEBUG tab and everything it launched are gone from the file',
+    !/nav-item-Debug|renderDebugPage|debug-engine|debug-energy|debug-policies|debug-teamops|debug-comms|debug-gamestats|debug-terminal/.test(src)
+    && !/list_hash_tasks|list_policies|open_game_stats_window|open_chat_window|save_identity_backup/.test(code),
+    (/nav-item-Debug|renderDebugPage|debug-[a-z]+/.exec(src) || [''])[0]);
+  check('no account key leaves through this tab', !/mnemonic/.test(code));
+  // Exactly one escaper in the file, for the panels elsewhere in it that
+  // still build strings (the agent UI directives).
+  const escDefs = (src.match(/function\s*\(s\)\s*\{\s*\n?\s*return String\(s == null/g) || []).length;
+  check('the file still has one escaper, defined once', escDefs === 1, String(escDefs));
+  check('…and it covers quotes, not just angle brackets', /\[&<>"'\]/.test(src.slice(0, 2000)));
+}
 
 // ── 1. The sticky re-assert must DEFER, never drop ──────────────────────────
 // The webapp navigates the menu on its own schedule and each navigation wipes
-// the page we drew. Re-asserting is throttled so a burst of grass events does
-// not mean a redraw per event — but a throttle that `return`s has nothing left
-// to call it again once the burst goes quiet, and the user is stranded on
+// the page we drew. A full rebuild is throttled so a burst of grass events
+// does not mean a rebuild per event — but a throttle that `return`s has nothing
+// left to call it again once the burst goes quiet, and the user is stranded on
 // whatever panel the webapp chose.
 {
-  console.log('\n— sticky debug page');
-  const fn = src.slice(src.indexOf('function reassertDebugPage()'));
+  console.log('\n— sticky page');
+  const fn = block.slice(block.indexOf('function reassertSystemPage()'));
   const body = fn.slice(0, fn.indexOf('\n    }\n'));
   const throttle = body.slice(body.indexOf('REASSERT_MIN_GAP_MS'));
-  check('a throttled re-assert schedules a catch-up instead of dropping it',
-    /setTimeout\(/.test(throttle),
+  check('a throttled rebuild schedules a catch-up instead of dropping it', /setTimeout\(/.test(throttle),
     'the throttle returns with nothing left to put the page back');
-  check('…and the catch-up calls the re-assert again',
-    /reassertDebugPage\(\)/.test(throttle));
-  // Leaving deliberately must cancel a pending catch-up, or the redraw fires
-  // after the user has navigated away and drags them back.
-  check('leaving Debug cancels a pending catch-up',
-    (src.match(/clearTimeout\(reassertTimer\)/g) || []).length >= 2,
+  check('…and the catch-up calls the re-assert again', /reassertSystemPage\(\)/.test(throttle));
+  check('leaving cancels a pending catch-up', (block.match(/clearTimeout\(reassertTimer\)/g) || []).length >= 2,
     'a scheduled redraw survives the user navigating away');
+  check('a wipe re-attaches the kept node without waiting out the throttle',
+    /if \(systemRoot\) \{[\s\S]{0,400}?content\.appendChild\(systemRoot\)/.test(block)
+    && block.indexOf('content.appendChild(systemRoot)') < block.indexOf('if (since < REASSERT_MIN_GAP_MS)'));
+  check('the observer coalesces to a frame and ignores its own writes',
+    /requestAnimationFrame/.test(block) && /observerQueued/.test(block) && /systemRoot\.contains\(t\)/.test(block));
 }
 
 // ── 2. A redraw must REPLACE its timers, not race them ──────────────────────
-// Every re-assert calls renderDebugPage. A timer declared with `var` inside
-// that function is a new timer each time; the old one only stops when its
-// element disappears, and the redraw that created the replacement put that
-// element straight back. They accumulate.
 {
   console.log('\n— live-refresh timers');
-  const render = src.slice(src.indexOf('function renderDebugPage()'));
-  const end = render.indexOf('\n    }\n');
-  const body = render.slice(0, end > 0 ? end : render.length);
+  const render = block.slice(block.indexOf('function renderSystemPage()'));
+  const body = render.slice(0, render.indexOf('\n    }\n'));
   const leaked = [...body.matchAll(/var\s+(\w+)\s*=\s*setInterval\(/g)].map((m) => m[1]);
-  check('no timer is declared fresh inside the redraw', leaked.length === 0,
-    leaked.join(', '));
-  // Each interval started here must first clear whatever it replaces.
+  check('no timer is declared fresh inside the redraw', leaked.length === 0, leaked.join(', '));
   const starts = [...body.matchAll(/(\w+)\s*=\s*setInterval\(/g)].map((m) => m[1]);
   check('every live-refresh timer is owned outside the redraw',
-    starts.length > 0 && starts.every((id) => new RegExp(
-      'var\\s+' + id + '\\s*=\\s*null').test(src)),
-    starts.join(', '));
+    starts.length > 0 && starts.every((id) => new RegExp('var\\s+' + id + '\\s*=\\s*null').test(block)), starts.join(', '));
   check('…and each redraw clears the timer it is replacing',
-    starts.every((id) => new RegExp('if \\(' + id + '\\) clearInterval\\(' + id + '\\)').test(body)),
-    starts.join(', '));
+    starts.every((id) => new RegExp('if \\(' + id + '\\) clearInterval\\(' + id + '\\)').test(body)), starts.join(', '));
+  check('the ticks only set text, skipping writes that change nothing', /node\.textContent !== text/.test(block));
 }
 
-// ── The panel is built as innerHTML, so escaping is the whole safety story ──
-//
-// `row()` did not escape. 33 of its 38 callers pass plain text — the player's
-// own on-chain username, ids read back from the guild API, and `e.message`
-// out of a failed fetch — and all of it lands in `innerHTML`. Nothing about a
-// call site said which calls were safe, so the default had to change: `row`
-// escapes, `rowHtml` is the named opt-out for the five that build markup.
+// ── 3. The injection guard must track the webapp's nav, not a count ────────
+// The tab is injected into a container the webapp owns and rebuilds. The guard
+// that waits for the game menu once counted items ("3" meant Fleet + Guild +
+// Account). Webapp 247ac06d moved ACCOUNT to a second container and added
+// JOURNAL in the same release: the count stayed 3 and the tab survived by luck.
+// So pin the ids to the game's OWN source.
 {
-  console.log('\n— the debug panel escapes what it prints');
+  console.log('\n— injection guard');
+  const guard = block.slice(block.indexOf('function ensureSystemTab()'));
+  const body = guard.slice(0, guard.indexOf('navItems.appendChild(systemTab)'));
+  check('the guard does not gate on how many nav items there are',
+    !/\.length\s*[<>]=?\s*\d/.test(body), 'a count returns to breaking on any nav reshuffle');
+  const menuPage = readFileSync(process.cwd() + '/structs-webapp/src/js/framework/MenuPage.js', 'utf8');
+  const ids = [...body.matchAll(/#(nav-item-[A-Za-z]+)/g)].map((m) => m[1]);
+  check('the guard anchors on at least one nav id', ids.length > 0, ids.join(', '));
+  for (const id of ids) {
+    check(`the game still defines ${id}`, menuPage.includes(`'${id}'`), 'MenuPage.js no longer has it — the tab will never inject');
+  }
+  for (const id of ['menu-page-nav-items', 'menu-page-nav-right-items', 'menu-page-body-content', 'menu-page-layout', 'menu-page-nav-close']) {
+    check(`the game page still has #${id}`, readFileSync(process.cwd() + '/frontend/index.html', 'utf8').includes('id="' + id + '"') || menuPage.includes(id));
+  }
+  check('our tab\'s id is not one the game uses', !menuPage.includes('nav-item-desktop-system'));
+}
 
-  // Exactly one escaper in the file, at a scope everything can reach. There
-  // were two: one inside the agent-UI section, invisible to the panel builder
-  // that needed it, which is why `row` had none.
-  const escDefs = (src.match(/function\s*\(s\)\s*\{\s*\n?\s*return String\(s == null/g) || []).length;
-  check('one escaper, defined once', escDefs === 1, String(escDefs));
-  check('…and it covers quotes, not just angle brackets',
-    /\[&<>"'\]/.test(src.slice(0, 2000)));
+// ── 4. The tab, running ─────────────────────────────────────────────────────
+const STATUS = (over) => Object.assign({ verdict: 'ok', word: 'OK', words: '', parts: [
+  { key: 'relay1', name: 'Relay 1', state: 'ok', word: 'OK', words: ['1 block behind'] },
+  { key: 'relay2', name: 'Relay 2', state: 'ok', word: 'OK', words: ['12 reads this minute'] },
+  { key: 'sensor', name: 'Sensor feed', state: 'ok', word: 'OK', words: ['last frame 2s ago'] },
+  { key: 'comms', name: 'Comms', state: 'ok', word: 'OK', words: ['connecting'] },
+  { key: 'agent', name: 'Agent', state: 'ok', word: 'OK', words: ['last call'], at_ms: 1765450000000 },
+] }, over || {});
+const HOSTILE = '<img src=x onerror="window.__PWN__=1">Kes';
+const ADDRESS = 'structs1q8w3e7r5t9y2u4i6o0pasdfghjklzxcvbnmf2a';
+async function boot(opts = {}) {
+  const dom = new JSDOM('<!doctype html><html><head></head><body>'
+    + '<div id="menu-page-layout"><div id="menu-page-nav-items"></div><div id="menu-page-nav-right-items"><a id="nav-item-account" class="sui-screen-nav-item">ACCOUNT</a></div>'
+    + '<a id="menu-page-nav-close"></a><div id="menu-page-body-content"><p id="webapp-page">fleet page</p></div></div></body></html>',
+  { url: 'http://tauri.localhost/index.html', runScripts: 'outside-only', pretendToBeVisual: true });
+  const w = dom.window, d = w.document;
+  const calls = [], copied = [], listeners = {}, state = { fail: {}, status: STATUS(opts.status), keys: [], live: new Set(), made: 0, hold: null };
+  w.__TAURI__ = { event: {}, app: { getVersion: () => Promise.resolve('0.1.524') }, core: { invoke: (cmd, args) => {
+    calls.push({ cmd, args });
+    if (state.fail[cmd] && (typeof state.fail[cmd] !== 'function' || state.fail[cmd](args))) return Promise.reject(typeof state.fail[cmd] === 'function' ? 'Unknown Console destination' : state.fail[cmd]);
+    if (cmd === 'mcp_status') return Promise.resolve(JSON.parse(JSON.stringify(state.status)));
+    if (cmd === 'get_mcp_config') return Promise.resolve(opts.mcp || { enabled: true, port: 8420, bearer_token: 'tok-abcdef-1234' });
+    if (cmd === 'export_log_bundle') return new Promise((res) => { state.hold = () => res({ mb: 12 }); });
+    return Promise.resolve({ ok: true });
+  } } };
+  w.StructsEvents = { listen: (n, cb) => { (listeners[n] = listeners[n] || []).push(cb); return Promise.resolve(() => {}); } };
+  Object.defineProperty(w.navigator, 'clipboard', { configurable: true, value: { writeText: (t) => { copied.push(t); return Promise.resolve(); } } });
+  w.gameState = opts.game === null ? undefined : { currentBlockHeight: 2612440, signingAccount: { address: ADDRESS, mnemonic: 'never read' }, mnemonic: 'never read',
+    keyPlayers: { player: { id: '1-194', player: { username: HOSTILE, guild_id: '0-1' }, planet: { id: '2-223', name: 'Dockside' } }, guild: { name: 'Orbital Hydro' } } };
+  w.fetch = () => { calls.push({ cmd: 'fetch' }); return Promise.reject(Error('no network from this tab')); };
+  const si = w.setInterval.bind(w), ci = w.clearInterval.bind(w);
+  w.setInterval = (fn, ms) => { const id = si(fn, 1e9); state.live.add(id); state.made++; state.lastTick = fn; return id; };
+  w.clearInterval = (id) => { state.live.delete(id); ci(id); };
+  w.addEventListener('keydown', (e) => { if (e.metaKey && e.key === 'k') state.keys.push('⌘K'); });
+  w.console.info = () => {};
+  w.eval('(function(){\n' + block + '\n})();');
+  const nav = (ids) => { const n = d.getElementById('menu-page-nav-items'); n.textContent = ''; ids.forEach((id) => { const x = d.createElement('a'); x.id = 'nav-item-' + id; x.className = 'sui-screen-nav-item'; x.textContent = id.toUpperCase(); n.appendChild(x); }); };
+  const tab = () => d.getElementById('nav-item-desktop-system');
+  const root = () => d.getElementById('structs-system-root');
+  const act = (id) => root().querySelector('[data-system-act="' + id + '"]');
+  const rows = () => [...root().querySelectorAll('div')].filter((r) => r.children.length >= 2 && [...r.children].every((c) => c.tagName !== 'DIV'))
+    .map((r) => [...r.children].filter((c) => !c.hidden).map(words).filter(Boolean).join(' '));
+  return { w, d, calls, copied, listeners, state, nav, tab, root, act, rows, asked: (c) => calls.filter((x) => x.cmd === c) };
+}
+{
+  console.log('\n— the tab in the game\'s menu');
+  let t = await boot();
+  t.nav(['signup']);
+  await tick(80);
+  check('a signup or tutorial nav gets no tab', !t.tab());
+  t.nav(['fleet', 'guild', 'journal']);
+  await until(() => t.tab());
+  check('the game menu gets a SYSTEM tab, last in the webapp\'s own nav', !!t.tab() && words(t.tab()) === 'SYSTEM' && t.tab().className === 'sui-screen-nav-item'
+    && t.tab() === t.d.getElementById('menu-page-nav-items').lastElementChild && !/DEBUG/.test(words(t.d.body)));
+  t.nav(['fleet', 'guild', 'journal']);          // the webapp rebuilds its nav wholesale
+  await until(() => t.tab());
+  check('…and it is put back when the webapp rebuilds the nav, once', t.d.querySelectorAll('#nav-item-desktop-system').length === 1);
+  check('nothing is read until the tab is opened', t.calls.length === 0, t.calls.map((c) => c.cmd).join());
 
-  // The default is safe.
-  const rowDef = /var row = function\(label, value, id\) \{\s*\n\s*return rowHtml\(label, STRUCTS_ESC\(value\), id\);/.test(src);
-  check('row() escapes its value', rowDef);
-  check('…and rowHtml() escapes the label and id it controls',
-    /rowHtml = function[\s\S]{0,600}?STRUCTS_ESC\(id\)[\s\S]{0,400}?STRUCTS_ESC\(label\)/.test(src));
+  t.d.getElementById('nav-item-fleet').classList.add('sui-mod-active');
+  t.d.getElementById('nav-item-account').classList.add('sui-mod-active');
+  t.tab().click();
+  await until(() => t.root() && /All running/.test(words(t.root())) && /0\.1\.524/.test(words(t.root())) && /On/.test(words(t.root())));
+  const page = words(t.root());
+  check('opening it marks it active and clears both nav groups', t.tab().classList.contains('sui-mod-active') && !t.d.querySelector('#nav-item-fleet.sui-mod-active, #nav-item-account.sui-mod-active'));
+  check('it replaces the webapp\'s page in the menu body', t.root().parentNode === t.d.getElementById('menu-page-body-content') && !t.d.getElementById('webapp-page'));
+  check('status line: ALL RUNNING (a solid badge) and the app version', t.rows()[0] === 'All running Structs Desktop 0.1.524' && !!t.root().querySelector('.sui-badge.sui-mod-solid'), t.rows()[0]);
+  check('sections, in the design\'s order: YOU · CONNECTIONS · AGENT ACCESS', [...t.root().querySelectorAll('.sui-section-tag')].map(words).join(' · ') === 'You · Connections · Agent access');
+  check('YOU: player, address, guild, planet, block', ['Player ' + HOSTILE + ' 1-194', 'Address structs1q8…f2a Copy', 'Guild Orbital Hydro 0-1', 'Planet Dockside 2-223', 'Block 2,612,440'].every((r) => t.rows().includes(r)), t.rows().join(' | '));
+  check('…a player\'s own name is text, never markup', !t.w.__PWN__ && !t.root().querySelector('img'));
+  check('CONNECTIONS: guild service, chain node, game stream, messages, each a state badge',
+    ['Guild service Connected', 'Chain node Connected', 'Game stream Live', 'Messages connecting'].every((r) => t.rows().includes(r))
+      && t.root().querySelectorAll('[data-system-conn].sui-badge').length === 4 && t.root().querySelector('[data-system-conn="comms"]').classList.contains('sui-mod-warning'), t.rows().join(' | '));
+  check('AGENT ACCESS: its state, COPY SETUP and COPY FIRST PROMPT', t.rows().some((r) => /^State On · last call \d/.test(r)) && t.rows().includes('Copy setup Copy first prompt'), t.rows().join(' | '));
+  check('the ways out: SAVE A LOG BUNDLE · BACK UP IDENTITY, then ALL SETTINGS · OPEN THE MENU',
+    t.rows().includes('Save a log bundle Back up identity') && t.rows().includes('All settings Open the menu')
+      && t.act('settings').className === 'sui-screen-btn sui-mod-secondary' && t.act('menu').className === 'sui-screen-btn sui-mod-primary');
+  check('gone from the tab: Game Stats, Decks, Comms and Command doors, Hash Engine, Energy, Policies, the account key',
+    !/Game Stats|Decks|Comms|Command|Hash Engine|Energy|Polic|Download|account key|Infrastructure|Token/i.test(page.replace(HOSTILE, '')) && !t.root().querySelector('#debug-teamops'), page);
+  check('it reads the verdict, the agent setting and nothing else', [...new Set(t.calls.map((c) => c.cmd))].sort().join() === 'get_mcp_config,mcp_status', [...new Set(t.calls.map((c) => c.cmd))].join());
 
-  /* The check that matters is the one that was missing.
-   *
-   * The old guard here froze the rowHtml callers at a list of five names. It
-   * pinned the wrong side: three call sites built markup and handed it to the
-   * ESCAPING `row()`, so the Debug tab printed
-   * `<span style="color:var(--text-hint);">OFF</span>` as literal text beside
-   * every policy, the Task Manager status and the energy status. Nothing
-   * failed — enumerating rowHtml's callers cannot see a row that never
-   * became one, and the frozen list actively blocked the fix.
-   *
-   * So: walk every `row(` call with a paren balancer and assert its arguments
-   * contain no markup at all. A `<` in a `row()` argument is the bug, whole.
-   */
-  const callArgs = (name) => {
-    const out = [];
-    const re = new RegExp('(?<![A-Za-z0-9_$])' + name + '\\(', 'g');
-    let m;
-    while ((m = re.exec(src))) {
-      let i = m.index + m[0].length, depth = 1, q = null;
-      for (; i < src.length && depth > 0; i++) {
-        const c = src[i];
-        if (q) { if (c === '\\') i++; else if (c === q) q = null; continue; }
-        if (c === "'" || c === '"' || c === '`') q = c;
-        else if (c === '(') depth++;
-        else if (c === ')') depth--;
-      }
-      out.push(src.slice(m.index + m[0].length, i - 1));
-    }
-    return out;
-  };
-  // Only the SECOND argument is the value. `rowHtml` escapes the label and the
-  // id itself, so scanning every argument flagged its own safe wrapper.
-  const argAt = (call, n) => {
-    const parts = [];
-    let depth = 0, q = null, last = 0;
-    for (let i = 0; i < call.length; i++) {
-      const c = call[i];
-      if (q) { if (c === '\\') i++; else if (c === q) q = null; continue; }
-      if (c === "'" || c === '"' || c === '`') q = c;
-      else if ('([{'.includes(c)) depth++;
-      else if (')]}'.includes(c)) depth--;
-      else if (c === ',' && depth === 0) { parts.push(call.slice(last, i)); last = i + 1; }
-    }
-    parts.push(call.slice(last));
-    return parts[n] || '';
-  };
+  console.log('\n— its actions');
+  t.act('copy-address').click();
+  await tick();
+  check('COPY copies the whole address and says so on the control', t.copied[0] === ADDRESS && words(t.act('copy-address')) === 'Copied');
+  t.act('copy-setup').click();
+  t.act('copy-prompt').click();
+  await tick();
+  const setup = JSON.parse(t.copied[1]);
+  check('COPY SETUP copies the MCP client config (url, bearer token)', setup.mcpServers['structs-game'].url === 'http://127.0.0.1:8420/mcp' && setup.mcpServers['structs-game'].headers.Authorization === 'Bearer tok-abcdef-1234');
+  check('COPY FIRST PROMPT copies the connection details and the first instructions', /Connect to my Structs game via MCP/.test(t.copied[2]) && /Bearer tok-abcdef-1234/.test(t.copied[2]) && /getting_started/.test(t.copied[2]));
+  check('…naming no vendor or tool', !/claude|anthropic|openai|chatgpt|cursor|copilot|gemini/i.test(t.copied[2]) && !/claude|anthropic|openai|chatgpt|copilot|gemini/i.test(block));
+  t.act('logs').click();
+  t.act('logs').click();
+  await tick();
+  check('SAVE A LOG BUNDLE says it is packaging and ignores a second press', t.asked('export_log_bundle').length === 1 && words(t.act('logs')) === 'Packaging…');
+  t.state.hold();
+  await tick();
+  check('…then where it went and how big', words(t.act('logs')) === 'Saved to Downloads · 12 MB');
+  t.act('identity').click();
+  await tick();
+  check('BACK UP IDENTITY opens the Console at settings/accounts', t.asked('open_console_window').map((c) => c.args.route).join() === 'settings/accounts');
+  t.state.fail.open_console_window = (args) => args.route === 'settings/accounts';
+  t.act('identity').click();
+  await tick();
+  check('…or Settings, while this build\'s Console has no such screen', t.asked('open_console_window').map((c) => c.args.route).slice(-2).join() === 'settings/accounts,settings' && words(t.act('identity')) === 'Back up identity');
+  check('…and never writes the key out itself', !t.asked('save_identity_backup').length);
+  t.state.fail = {};
+  t.act('settings').click();
+  await tick();
+  check('ALL SETTINGS opens the Console at settings', t.asked('open_console_window').slice(-1)[0].args.route === 'settings');
+  t.state.fail.open_console_window = 'window refused';
+  t.act('settings').click();
+  await tick();
+  check('a door that does not open says why on itself', words(t.act('settings')) === 'Could not open: window refused');
+  t.state.fail = {};
+  t.act('menu').click();
+  check('OPEN THE MENU sends the ⌘K keystroke the palette answers', t.state.keys.length === 1);
+  check('no network request leaves this tab', !t.asked('fetch').length);
+  t.d.getElementById('system-console-door').click();
+  await tick();
+  check('the π door opens the Console (Armada)', t.asked('open_console_window').slice(-1)[0].args.route === 'armada' && words(t.d.getElementById('system-console-door')) === 'π');
 
-  const rowCalls = callArgs('row');
-  check('every row() call site exists to be checked', rowCalls.length > 20,
-    String(rowCalls.length));
-  const markupRows = rowCalls.filter((a) => argAt(a, 1).includes('<'));
-  check('no row() call passes markup to the escaper', markupRows.length === 0,
-    markupRows.map((a) => a.slice(0, 60)).join(' | '));
+  console.log('\n— sticky, without rebuilding');
+  const kept = t.root();
+  const madeBefore = t.state.made;
+  const content = t.d.getElementById('menu-page-body-content');
+  let canScroll = false;
+  try { kept.scrollTop = 120; canScroll = kept.scrollTop === 120; kept.dispatchEvent(new t.w.Event('scroll')); } catch (e) { canScroll = false; }
+  for (let i = 0; i < 3; i++) {
+    content.textContent = '';                     // a webapp navigation wipes the body…
+    content.appendChild(t.d.createElement('p')).textContent = 'guild page';
+    t.nav(['fleet', 'guild', 'journal']);         // …and rebuilds the nav
+    await until(() => t.root() && t.root().parentNode === content && t.tab() && t.tab().classList.contains('sui-mod-active'));
+  }
+  check('a wipe puts the SAME node back (no rebuild, no flicker)', t.root() === kept && content.children.length === 1 && words(t.act('settings')) !== '');
+  check('…with the tab marked active again', t.tab().classList.contains('sui-mod-active'));
+  check('…its handlers still bound', (() => { const n = t.asked('open_console_window').length; t.act('identity').click(); return t.asked('open_console_window').length === n + 1; })());
+  if (canScroll) check('…and the reader back where they were', kept.scrollTop === 120, String(kept.scrollTop));
+  else check('…and the reader back where they were (the offset is kept and restored)', /keep\.scrollTop = at/.test(block) && /systemScrollTop = root\.scrollTop/.test(block));
+  check('re-attaching starts no new timer and no new read', t.state.made === madeBefore && t.state.live.size === 1 && t.asked('get_mcp_config').length === 1, t.state.made + ' made, ' + t.state.live.size + ' live');
 
-  /* And the opt-out stays honest: rowHtml interpolates only values that were
-   * escaped, badged, or built from string literals. Named rather than
-   * enumerated, so adding a correct raw row does not fail the suite.
-   */
-  const MARKUP_LOCALS = ['btnHtml', 'refreshBtn'];
-  const rawArgs = callArgs('rowHtml');
-  const unsafe = [];
-  rawArgs.forEach((call) => {
-    // Drop string literals and the two safe wrappers, then see what is left.
-    const bare = argAt(call, 1)
-      .replace(/'(?:\\.|[^'\\])*'/g, '')
-      .replace(/"(?:\\.|[^"\\])*"/g, '')
-      .replace(/STRUCTS_ESC\([^)]*\)/g, '');
-    // Nested parens (`copyLink('x', a.substring(0, 24))`) outrun a `[^)]*`
-    // strip, which stops early and leaves the tail looking unescaped.
-    const stripCalls = (t) => {
-      for (const name of ['badge', 'copyLink']) {
-        let i;
-        while ((i = t.indexOf(name + '(')) >= 0) {
-          let j = i + name.length + 1, depth = 1;
-          for (; j < t.length && depth > 0; j++) {
-            if (t[j] === '(') depth++; else if (t[j] === ')') depth--;
-          }
-          t = t.slice(0, i) + t.slice(j);
-        }
-      }
-      return t;
-    };
-    (stripCalls(bare).match(/[A-Za-z_$][\w$]*/g) || []).forEach((id) => {
-      if (MARKUP_LOCALS.indexOf(id) < 0) unsafe.push(id);
-    });
-  });
-  check('rowHtml interpolates nothing unescaped', unsafe.length === 0,
-    [...new Set(unsafe)].join(', '));
+  console.log('\n— live');
+  t.w.gameState.currentBlockHeight = 2612441;
+  let statusReads = t.asked('mcp_status').length;
+  t.state.lastTick(); t.state.lastTick();
+  check('a tick moves the block without asking the app', t.rows().includes('Block 2,612,441') && t.asked('mcp_status').length === statusReads);
+  t.state.lastTick();
+  check('…and every third reads the verdict', t.asked('mcp_status').length === statusReads + 1);
+  Object.defineProperty(t.d, 'hidden', { configurable: true, get: () => true });
+  statusReads = t.asked('mcp_status').length;
+  for (let i = 0; i < 6; i++) t.state.lastTick();
+  check('hidden, the ticks ask nothing', t.asked('mcp_status').length === statusReads);
+  Object.defineProperty(t.d, 'hidden', { configurable: true, get: () => false });
+  check('the verdict\'s own event is listened for once, for the life of the window', (t.listeners['status-changed'] || []).length === 1);
+  t.listeners['status-changed'][0]({ payload: STATUS({ verdict: 'degraded', word: 'Degraded', words: 'relay 2',
+    parts: [{ key: 'relay2', state: 'degraded', word: 'Degraded', words: ['login failing', 'reads on relay 1'] }, { key: 'relay1', state: 'stopped', word: 'Stopped', words: ['stalled', '40 blocks behind'] }] }) });
+  check('what is not running leads the page, in its colour', t.rows()[0] === 'Degraded · relay 2 Structs Desktop 0.1.524' && t.root().querySelector('.sui-badge').classList.contains('sui-mod-warning'), t.rows()[0]);
+  check('…and on its connection: the app\'s own words, amber or red', t.rows().includes('Guild service login failing · reads on relay 1') && t.rows().includes('Chain node stalled · 40 blocks behind')
+    && t.root().querySelector('[data-system-conn="relay2"]').classList.contains('sui-mod-warning') && t.root().querySelector('[data-system-conn="relay1"]').classList.contains('sui-mod-destructive')
+    && t.rows().includes('Game stream Unavailable') && t.rows().includes('Messages Signed out'), t.rows().join(' | '));
 
-  // …and those two locals are markup built only from literals — including the
-  // labels they interpolate, each of which is assigned string constants only.
-  MARKUP_LOCALS.forEach((name) => {
-    const def = new RegExp('var ' + name + ' =([\\s\\S]*?);\\n').exec(src);
-    check(name + ' is defined once as markup', !!def);
-    if (!def) return;
-    const ids = (def[1]
-      .replace(/'(?:\\.|[^'\\])*'/g, '')
-      .match(/[A-Za-z_$][\w$]*/g) || []);
-    const dynamic = ids.filter((id) => {
-      const asg = [...src.matchAll(new RegExp(id + ' = ([^;\\n]+);', 'g'))].map((m) => m[1]);
-      return asg.length === 0 || !asg.every((v) => /^'[^']*'$/.test(v.trim()));
-    });
-    check('…and every value it interpolates is a string constant',
-      dynamic.length === 0, dynamic.join(', '));
-  });
+  console.log('\n— leaving');
+  t.d.getElementById('nav-item-guild').click();   // the human leaves
+  content.textContent = '';
+  content.appendChild(t.d.createElement('p')).textContent = 'guild page';
+  await tick(120);
+  check('a click on another nav item is leaving: the page is not put back', !t.root() && words(content) === 'guild page');
+  t.state.lastTick();
+  check('…and the live timer stops itself', t.state.live.size === 0, String(t.state.live.size));
+  t.tab().click();
+  await until(() => t.root());
+  check('coming back builds a fresh page with one timer', t.root() !== kept && t.state.live.size === 1);
+  t.tab().click();
+  await until(() => t.root());
+  check('…and opening it again replaces that timer rather than adding one', t.state.live.size === 1, String(t.state.live.size));
+  t.d.getElementById('menu-page-layout').classList.add('hidden');   // the menu closes
+  content.textContent = '';
+  await tick(120);
+  t.d.getElementById('menu-page-layout').classList.remove('hidden');
+  content.appendChild(t.d.createElement('p')).textContent = 'fleet page';
+  await tick(120);
+  check('closing the menu is leaving too: the next open is the page the player asked for', !t.root() && words(content) === 'fleet page');
 
-  /* The status chip is SUI's, not a colour picked at the call site. */
-  check('status values use the SUI badge, not an inline colour',
-    !/row(?:Html)?\([^;]*style="color:/.test(src),
-    (/row(?:Html)?\([^;]*style="color:[^"]*"/.exec(src) || [''])[0]);
-  /* Every wrapper stripped above buys its exemption by escaping. Named here
-   * with what it must escape, so adding one to the strip list without making
-   * it safe widens the hole loudly rather than silently. */
-  [['badge', ['text']], ['copyLink', ['id', 'label']]]
-    .forEach(([name, params]) => {
-      const at = src.indexOf('var ' + name + ' = function');
-      const body = at < 0 ? '' : src.slice(at, src.indexOf('\n      };', at));
-      check(name + '() is defined once', at >= 0 && body.length < 900, String(body.length));
-      params.forEach((prm) => check(
-        '…and ' + name + '() escapes ' + prm,
-        new RegExp('STRUCTS_ESC\\(' + prm + '\\)').test(body)));
-    });
-
-  // No OTHER row-ish builder quietly reintroduces the raw default.
-  const rawInterp = [...src.matchAll(/^\s*(?:html|out) \+= '<[^']*' \+ (?!row|rowHtml|listBlock|STRUCTS_ESC)([A-Za-z_$][\w$]*)/gm)]
-    .map((m) => m[1]);
-  check('no panel string interpolates a bare variable into markup',
-    rawInterp.length === 0, rawInterp.join(', '));
+  console.log('\n— honest states');
+  t = await boot({ game: null, mcp: { enabled: false, port: 8420, bearer_token: null }, status: { verdict: 'stopped', word: 'Stopped', words: 'signer link', parts: [] } });
+  t.state.fail.mcp_status = 'status unavailable';
+  t.nav(['fleet', 'guild']);
+  await until(() => t.tab());
+  t.tab().click();
+  await until(() => t.root() && /Status unavailable/.test(words(t.root())) && /Off/.test(words(t.root())));
+  check('no verdict: it says so, amber, and each connection is unavailable (never "running")', t.rows()[0].indexOf('Status unavailable') === 0 && t.root().querySelector('.sui-badge').classList.contains('sui-mod-warning')
+    && t.rows().filter((r) => / Unavailable$/.test(r)).length === 4, t.rows().join(' | '));
+  check('before the game has signed in: dashes, and no COPY for an address that is not there', ['Player —', 'Address —', 'Guild —', 'Planet —', 'Block —'].every((r) => t.rows().includes(r)) && t.act('copy-address').hidden, t.rows().join(' | '));
+  check('agent access off: OFF, and nothing to copy', t.rows().includes('State Off') && t.act('copy-setup').hidden && t.act('copy-prompt').hidden);
+  t.state.fail = {};
+  t.state.lastTick(); t.state.lastTick(); t.state.lastTick();
+  await until(() => /Stopped · signer link/.test(words(t.root())));
+  check('a stop is named, in the destructive colour', t.rows()[0].indexOf('Stopped · signer link') === 0 && t.root().querySelector('.sui-badge').classList.contains('sui-mod-destructive'), t.rows()[0]);
 }
 
 /* ── Remote images go through Rust ─────────────────────────────────────────
@@ -276,133 +379,6 @@ const src = readFileSync(process.cwd() + '/frontend/structs-config.js', 'utf8');
     /starts_with\("image\/"\)/.test(rust));
 }
 
-/* ── The page must not rebuild itself to stay on screen ────────────────────
- *
- * The webapp's grass listeners navigate the menu on their own schedule, and
- * every navigation wipes the content area. At fleet event volume that is about
- * once a second, and the fix used to be "render the whole page again" — a full
- * teardown and rebuild, throwing away loaded values and every wired handler.
- * That was the flicker. These pin the cheap path shut.
- */
-{
-  console.log('\n— the page is put back, not rebuilt');
-
-  check('the built page is kept', /var debugRoot = null/.test(src));
-  /* `#menu-page-body-content` is a flex container, so the kept node is a flex
-   * ITEM and defaults to sizing itself to its content. Wrapping the page in it
-   * narrowed the whole panel to its widest row; before the wrapper, the page's
-   * own `width:100%` div was the direct child and filled the row. */
-  check('…and stretches to the window rather than to its widest row',
-    /root\.style\.cssText =[\s\S]{0,120}?flex:1 1 auto/.test(src)
-    && /width:100%/.test(src),
-    'a flex item with no width shrink-wraps its content');
-  // …without overflowing it: a `width: 100%` CONTENT box plus the page's own
-  // padding is wider than its container by exactly that padding.
-  check('…without paying for its own padding twice',
-    /box-sizing:border-box/.test(src),
-    'the overflow is the horizontal scrollbar, and the vertical one it forces');
-  check('…and a wipe re-attaches THAT node',
-    /content\.appendChild\(debugRoot\)/.test(src),
-    'rebuilding on every wipe is what flickered');
-  check('…without waiting out the throttle',
-    /if \(debugRoot\) \{[\s\S]{0,400}?content\.appendChild\(debugRoot\)/.test(src),
-    'coalescing a re-attach leaves the webapp\u2019s own panel on screen meanwhile');
-  check('…and the full rebuild is still throttled',
-    /REASSERT_MIN_GAP_MS/.test(src));
-  check('leaving Debug drops the kept node',
-    /debugRoot = null;/.test(src.slice(src.indexOf('debugActive = false;'))),
-    'a later visit would re-attach figures from the last session');
-
-  // The engine card ticked every 2s by replacing its own innerHTML: five rows
-  // and a button rebuilt to move two numbers, re-binding the handler each time.
-  const engine = src.slice(src.indexOf('function ensureEngineRows'));
-  check('the engine card is built once', /dataset\.built === .1./.test(engine));
-  check('…and the ticks only set text',
-    !/engineEl\.innerHTML = html;[\s\S]{0,80}?debug-engine-toggle/.test(src)
-    && /function setText\(id, text\)/.test(src));
-  check('…skipping writes that would not change anything',
-    /el\.textContent !== text/.test(src));
-  check('…and the toggle is bound once, not per tick',
-    (src.match(/debug-engine-toggle.\)[\s\S]{0,60}?addEventListener/g) || []).length === 1);
-  // Swapping which ROWS exist is what made the card change height as work
-  // started and stopped; both exist and take turns being hidden.
-  check('both states of the card exist from the start',
-    /debug-engine-busy/.test(src) && /debug-engine-idle/.test(src)
-    && /busyEl\.hidden = !busy/.test(src));
-
-  check('the observer coalesces to a frame',
-    /requestAnimationFrame/.test(src) && /observerQueued/.test(src),
-    'it watches the whole body, which the animating map mutates constantly');
-  check('…and ignores its own writes',
-    /debugRoot\.contains\(t\)/.test(src),
-    'reacting to our own re-attach is how an observer feeds itself');
-}
-
-/* ── The doors are one row, and say nothing they do not have to ────────────
- *
- * Three cards, each holding one button and a line describing what it opened.
- * The descriptions are gone — this panel's reader knows what Comms is — and
- * with them the reason the three were ever separate.
- */
-{
-  console.log('\n— the door row');
-  const doors = ['debug-download-logs', 'debug-gamestats', 'debug-comms'];
-  const at = doors.map((id) => src.indexOf("id=\"" + id + "\""));
-  check('all three doors exist', at.every((i) => i > 0), JSON.stringify(at));
-  check('…in the order asked for', at[0] < at[1] && at[1] < at[2],
-    'Download logs, Game Stats, Comms');
-  // One card, one body: the three ids must fall inside a single card's markup.
-  const first = at[0];
-  const cardOpen = src.lastIndexOf('sui-data-card"', first);
-  const cardClose = src.indexOf("'</div></div>'", at[2]);
-  check('…in ONE framed section',
-    cardOpen > 0 && cardClose > at[2]
-    && src.slice(cardOpen, cardClose).split('sui-data-card"').length === 2,
-    'a card boundary between the buttons means they are still separate frames');
-  check('…with no descriptions left anywhere in the panel',
-    !/doorNote/.test(src) && !/-note'/.test(src),
-    (/doorNote|-note'/.exec(src) || [''])[0]);
-
-  /* The unread count belongs INSIDE the Comms button: anywhere else it would
-   * need a label to say which door it counted for. */
-  const comms = src.slice(at[2], src.indexOf('</a>', at[2]));
-  check('the unread badge rides inside the Comms button',
-    /debug-comms-unread/.test(comms) && /sui-badge/.test(comms), comms.slice(0, 120));
-
-  /* With the descriptive lines gone, a failure has nowhere to go but the
-   * control that caused it — which is where it belonged anyway. */
-  check('a door reports its own failure', /flashBtn\(/.test(src));
-  check('…and restores markup, not text, so the badge survives',
-    /dataset\.restore = el\.innerHTML/.test(src)
-    && /el\.innerHTML = el\.dataset\.restore/.test(src),
-    'textContent would eat the unread badge inside the Comms button');
-  check('…and repaints the count it may have hidden',
-    /paintCommsUnread\(\);/.test(src.slice(src.indexOf('var flashBtn'))));
-}
-
-// ── 3. The injection guard must track the webapp's nav, not a count ────────
-// The tab is injected into a container the webapp owns and rebuilds. The guard
-// that waits for the game menu once counted items ("3" meant Fleet + Guild +
-// Account). Webapp 247ac06d moved ACCOUNT to a second container and added
-// JOURNAL in the same release: the count stayed 3 and the tab survived by luck.
-// So pin the ids to the game's OWN source — a guard that agrees only with
-// itself cannot notice upstream renaming or moving the thing it waits for.
-{
-  console.log('\n— injection guard');
-  const guard = src.slice(src.indexOf('function ensureDebugTab()'));
-  const body = guard.slice(0, guard.indexOf('navItems.appendChild(debugTab)'));
-  check('the guard does not gate on how many nav items there are',
-    !/\.length\s*[<>]=?\s*\d/.test(body), 'a count returns to breaking on any nav reshuffle');
-
-  const menuPage = readFileSync(
-    process.cwd() + '/structs-webapp/src/js/framework/MenuPage.js', 'utf8');
-  const ids = [...body.matchAll(/#(nav-item-[A-Za-z]+)/g)].map((m) => m[1]);
-  check('the guard anchors on at least one nav id', ids.length > 0, ids.join(', '));
-  for (const id of ids) {
-    check(`the game still defines ${id}`, menuPage.includes(`'${id}'`),
-      'MenuPage.js no longer has it — the tab will never inject');
-  }
-}
 
 console.log(failures ? `\n${failures} failing check(s)` : '\nall checks passed');
 process.exit(failures ? 1 : 0);

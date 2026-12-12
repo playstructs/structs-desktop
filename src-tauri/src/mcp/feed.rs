@@ -1271,14 +1271,14 @@ pub fn fold_order_tx(store: &mut Store, order: &str, child: FeedLine, refused: b
 }
 
 /// Add a finished line: stored, persisted, sent to the windows. An important
-/// line opens the board window, only when the player opted in
-/// (`board_auto_open`; board_window.rs).
+/// line opens the Console, only when the player opted in
+/// (`board_auto_open`; command_windows.rs).
 pub fn push(line: FeedLine) -> FeedLine {
     let line = store().push(line);
     emit(&line);
     if line.severity.as_deref().map(Severity::parse) == Some(Severity::Important) {
         if let Some(app) = APP.get() {
-            crate::mcp::board_window::ensure_board_open(app);
+            crate::mcp::command_windows::open_console_for_important_line(app);
         }
     }
     line

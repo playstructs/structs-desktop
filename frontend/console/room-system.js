@@ -1,0 +1,621 @@
+/* Structs Desktop — System (route root `settings`).
+ *
+ *   #settings/status                 the machine's parts, update, signing, agents
+ *   #settings/status/signing         the signing queue and its results
+ *   #settings/status/agents          agent access and the web board
+ *   #settings/status/updates         updates
+ *   #settings/settings               alerts, sound, engine, desktop
+ *   #settings/settings/routes        where each event is told
+ *   #settings/settings/engine        → #cluster/engine (the hash engine is set in Work)
+ *   #settings/settings/prices        the price book
+ *   #settings/settings/windows       window layouts
+ *   #settings/settings/automation    automation switches
+ *   #settings/settings/strip         the strip over the game
+ *   #settings/settings/menubar       the menu-bar menu
+ *   #settings/sound[/cue/<id>]       the sound studio, one cue
+ *   #settings/accounts               accounts and identity backup
+ *
+ * Old routes still land: #settings/{interface,layouts,engine,prices,desktop-alerts,automation,access}.
+ */
+(function () {
+  'use strict';
+  const K = window.Kit, Shell = window.Shell;
+  const LEGACY = { interface: ['settings', ''], layouts: ['settings', 'windows'], engine: ['settings', 'engine'], prices: ['settings', 'prices'], 'desktop-alerts': ['settings', 'routes'], automation: ['settings', 'automation'], access: ['status', 'agents'] };
+
+  /* ── The strip over the game: its settings live on this device ─────────── */
+  const STRIP_KEY = 'structs.hud.strip';
+  /* What the game window can draw. It writes its own list to STRIP_KEY + '.catalogue' (same origin, another
+     window); that list is the one shown when it is there. This copy has the same ids for a first run. */
+  const row = (id, label, icon, unit, route, room, suggest) => ({ id, label, icon: /^(energy|alpha-matter|alpha-ore)$/.test(icon) ? 'sui-icon sui-icon-' + icon : 'sui-icon sui-icon-md icon-' + icon, unit, route, room, suggest: suggest || null });
+  const BUILT_IN = [
+    row('replicants', 'Replicants', 'member', 'count', 'armada/replication', 'Armada'),
+    row('power_used', 'Power used', 'energy', 'percent', 'energy', 'Energy', { amberOver: 90, redOver: 98 }),
+    row('alpha', 'Alpha', 'alpha-matter', 'count', 'energy', 'Energy'),
+    row('messages', 'Messages', 'phone', 'count', 'comms', 'Messages', { onlyWhen: 'nonzero' }),
+    row('ore_hour', 'Ore an hour', 'alpha-ore', 'rate', 'energy', 'Energy'),
+    row('alpha_hour', 'Alpha an hour', 'alpha-matter', 'rate', 'energy', 'Energy'),
+    row('cpu', 'CPU in use', 'computer', 'percent', 'cluster', 'Work', { amberOver: 90, redOver: 98 }),
+    row('hash_rate', 'Hash rate', 'computer', 'rate', 'cluster', 'Work'),
+    row('proofs', 'Proofs', 'in-progress', 'count', 'cluster', 'Work'),
+    row('headroom', 'Headroom', 'energy', 'power', 'energy', 'Energy'),
+    row('rental_ends', 'Rent ends', 'energy', 'minutes', 'energy/market', 'Energy'),
+    row('orders_blocked', 'Orders blocked', 'blocked', 'count', 'armada', 'Armada', { amberOver: 0, onlyWhen: 'nonzero' }),
+    row('guild_raids', 'Guild raids', 'raid', 'count', 'armada', 'Armada', { redOver: 0, onlyWhen: 'nonzero' }),
+    row('needs_you', 'Needs you', 'attention', 'count', null, 'Menu', { amberOver: 0 }),
+    row('charge', 'Charge', 'key', 'count', 'armada', 'Armada'),
+    row('ore', 'Ore held', 'alpha-ore', 'count', 'energy', 'Energy'),
+    row('block', 'Block', 'scroll', 'count', 'lab/network', 'Network'),
+    row('guild_token', 'Guild token', 'guild', 'count', 'energy', 'Energy'),
+  ];
+  /* Names an older settings screen saved a reading under. */
+  const ALIAS = { blocked: 'orders_blocked', needs: 'needs_you', ore_held: 'ore' };
+  const STARTER_IDS = ['replicants', 'power_used', 'alpha', 'messages', 'ore_hour', 'cpu', 'needs_you'];
+  const ICON = /^sui-icon (sui-icon-[a-z-]+|sui-icon-md icon-[a-z-]+)$/;
+  const fin = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  /* One catalogue row as this screen reads it; a row that is not shaped like one is left out. */
+  function reading(c) {
+    if (!c || typeof c.id !== 'string' || !/^[a-z][a-z0-9_]{0,31}$/.test(c.id) || typeof c.label !== 'string' || !c.label.trim()) return null;
+    const g = c.suggest && typeof c.suggest === 'object' ? c.suggest : {};
+    return { id: c.id, label: K.up(c.label).slice(0, 24), icon: typeof c.icon === 'string' && ICON.test(c.icon) ? c.icon : 'sui-icon sui-icon-md icon-unknown',
+      unit: c.unit === 'percent' ? '%' : '', count: c.unit === 'count' || c.unit === 'minutes',
+      opens: K.up(typeof c.route === 'string' && c.route ? c.route.replace(/\//g, ' · ') : c.room || '—'),
+      suggest: { amberOver: fin(g.amberOver), redOver: fin(g.redOver), onlyWhen: g.onlyWhen === 'nonzero' ? 'nonzero' : null } };
+  }
+  function catalogue() {
+    let list = null;
+    try { list = JSON.parse(localStorage.getItem(STRIP_KEY + '.catalogue') || 'null'); } catch (e) { list = null; }
+    const seen = new Set(), out = [];
+    for (const c of Array.isArray(list) && list.length ? list : BUILT_IN) { const r = reading(c); if (r && !seen.has(r.id)) { seen.add(r.id); out.push(r); } }
+    return out.length ? out : BUILT_IN.map(reading);
+  }
+  const known = id => catalogue().find(r => r.id === id);
+  const starter = () => STARTER_IDS.map(known).filter(Boolean).map(r => { const it = { id: r.id }; for (const k of ['amberOver', 'redOver', 'onlyWhen']) if (r.suggest[k] != null) it[k] = r.suggest[k]; return it; });
+  function cleanStrip(v) {
+    const out = { on: false, top: true, names: false, items: [] };
+    if (!v || typeof v !== 'object') return out;
+    out.on = v.on === true; out.top = v.top !== false; out.names = v.names === true;
+    const seen = new Set(), list = catalogue();
+    for (const it of Array.isArray(v.items) ? v.items : []) {
+      const id = it && typeof it.id === 'string' ? ALIAS[it.id] || it.id : null;
+      if (!id || !list.some(r => r.id === id) || seen.has(id)) continue;
+      seen.add(id);
+      const item = { id };
+      if (Number.isFinite(it.amberOver)) item.amberOver = it.amberOver;
+      if (Number.isFinite(it.redOver)) item.redOver = it.redOver;
+      if (it.onlyWhen === 'nonzero') item.onlyWhen = 'nonzero';
+      out.items.push(item);
+    }
+    return out;
+  }
+  const HudStrip = {
+    key: STRIP_KEY,
+    get catalogue() { return catalogue(); },
+    get starter() { return starter(); },
+    read() { try { return cleanStrip(JSON.parse(localStorage.getItem(STRIP_KEY) || 'null')); } catch (e) { return cleanStrip(null); } },
+    write(v) { const clean = cleanStrip(v); localStorage.setItem(STRIP_KEY, JSON.stringify(clean)); return clean; },
+  };
+  window.HudStrip = HudStrip;
+
+  /* ── Local pieces ─────────────────────────────────────────────────────── */
+  const fill = K.put;
+  const words = e => K.up(String((e && e.message) || e || 'Unavailable')).slice(0, 80);
+  const oops = (e, retry) => K.failed(e, retry, true);
+  const hhmm = ms => { if (!Number.isFinite(Number(ms)) || !Number(ms)) return '—'; const d = new Date(Number(ms)); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  const head = (backText, backTo, title, ...rest) => K.row(K.back(backText, backTo), K.L(title), K.sp(), ...rest);
+  const flush = s => { s.classList.add('sx-flush'); return s; };
+  /* A label that gives way with an ellipsis inside a table cell. */
+  const clip = (text, px, tone) => { const l = K.L(text, tone); l.classList.add('el'); l.style.display = 'block'; l.style.maxWidth = px + 'px'; return l; };
+  /* One section's own read: reading, the result, or the failure with a retry for that section only. */
+  function part(ctx, read, draw, what) {
+    const slot = K.col();
+    slot.classList.add('sx-gap');
+    const run = async () => {
+      fill(slot, K.loading(what || 'READING'));
+      try { const d = await read(); if (!ctx.alive()) return; fill(slot, draw(d, run)); }
+      catch (e) { if (ctx.alive()) fill(slot, oops(e, run)); }
+    };
+    slot.reload = run;
+    run();
+    return slot;
+  }
+  /* A switch that saves on change: disabled while in flight, re-read after, the refusal shown beside it. */
+  function sw(ctx, label, on, save, again) {
+    const status = K.col();
+    const box = K.chk(label, on, async v => {
+      const i = box.querySelector('input');
+      if (i.disabled) return;
+      i.disabled = true; fill(status, K.loading('SAVING'));
+      try { await save(v); if (ctx.alive()) (again || ctx.refresh)(); }
+      catch (e) { if (!ctx.alive()) return; i.checked = !v; i.disabled = false; fill(status, K.alert(words(e), 'destructive')); }
+    });
+    const wrap = K.col(box, status);
+    wrap.classList.add('sx-flush'); wrap.input = box.querySelector('input');
+    return wrap;
+  }
+  /* A percent reading with less / more in tens. */
+  function tens(label, value, max, save) {
+    const v = Math.round(Number(value) || 0);
+    const less = K.link('', () => save(Math.max(0, v - 10))), more = K.link('', () => save(Math.min(max, v + 10)));
+    less.replaceChildren(K.ic('subtract')); less.setAttribute('aria-label', label + ' down');
+    more.replaceChildren(K.ic('add')); more.setAttribute('aria-label', label + ' up');
+    return K.col(K.tight(K.L(label, 'hint'), K.sp(), less, K.L(String(v)), more), K.bar(Math.min(100, v), 'accent-secondary'));
+  }
+  const mod = state => (state === 'stopped' ? 'destructive' : state === 'degraded' ? 'warning' : 'default');
+
+  /* ── A list of readings the player builds (the strip, the menu-bar menu) ── */
+  const tool = (ic, label, fn) => { const a = K.link('', fn); a.replaceChildren(K.ic(ic)); a.setAttribute('aria-label', label); return a; };
+  /* One chosen reading: what leads it, its name, a note, then earlier / later / off. `where` ends the labels ("off the strip"). */
+  function chosenRow(r, where, o) {
+    const name = K.L(r.label, o.on ? 'primary' : ''), row = K.bxrow(o.lead || null, name, K.sp(), o.note || null,
+      tool('caret-up', 'Move ' + r.label + ' earlier', () => o.move(-1)), tool('caret-down', 'Move ' + r.label + ' later', () => o.move(1)), tool('close', 'Take ' + r.label + ' off ' + where, o.off));
+    name.classList.add('el');
+    if (o.on) row.classList.add('sx-on');
+    row.dataset.reading = r.id;
+    return row;
+  }
+  /* The readings not chosen yet, each a box that adds it. */
+  function addGrid(rest, add) {
+    const adds = K.grid(2, ...rest.map(r => { const b = K.bxrow(K.L(r.label), K.sp(), K.ic('add', 'sm', 'accent-secondary')); b.firstChild.classList.add('el'); b.classList.add('sx-quiet'); b.tabIndex = 0; b.setAttribute('role', 'button'); b.setAttribute('aria-label', 'Add ' + r.label);
+      b.addEventListener('click', () => add(r)); b.addEventListener('keydown', e => { if (e.key === 'Enter') add(r); }); return b; }));
+    adds.classList.add('sx-close');
+    return adds;
+  }
+
+  /* ══ STATUS ═════════════════════════════════════════════════════════════ */
+  function status(ctx) {
+    ctx.load(() => ctx.S.networkHealth(), h => {
+      const v = h && h.verdict;
+      if (!v || !Array.isArray(v.parts)) throw Error('Status readings unavailable');
+      const sick = v.parts.filter(p => p.state !== 'ok'), build = v.parts.find(p => p.key === 'build');
+      const table = K.table([['PART', 30], ['STATE', 22], ['SAYS', 36], ['AT', 12]],
+        v.parts.map(p => [K.up(p.name), K.B(K.up(p.word || p.state), mod(p.state)), clip(K.up((p.words || []).join(' · ')) || '—', 130), K.L(hhmm(p.since_ms || p.at_ms), p.since_ms ? 'warning' : 'hint')]));
+      const signing = part(ctx, () => ctx.S.transactionSnapshot(), d => {
+        const q = d.queue || {}, hist = Array.isArray(d.history) ? d.history : [];
+        return [d.queue == null ? K.kv('WAITING', '—') : K.kv('WAITING', String((q.action_queue || []).length + (q.immediate_queue || []).length)),
+          K.kv('REFUSED · LAST ' + hist.length, String(hist.filter(x => x.outcome === 'failed').length), hist.some(x => x.outcome === 'failed') ? 'warning' : '')];
+      });
+      const guild = part(ctx, () => ctx.S.accountContext(), a => K.kv('GUILD', K.up(a.guild_name || a.guild_id || '—')));
+      const logs = K.col();
+      let saving = false;
+      async function saveLogs() {
+        if (saving) return;
+        saving = true; fill(logs, K.loading('SAVING'));
+        try { const r = await ctx.S.exportLogBundle(); if (ctx.alive()) fill(logs, K.alert('SAVED' + (r && Number.isFinite(Number(r.mb)) ? ' · ' + r.mb + ' MB' : ''), 'default', 'success'), r && r.path ? clip(K.up(r.path), 196, 'hint') : null); }
+        catch (e) { if (ctx.alive()) fill(logs, oops(e)); }
+        saving = false;
+      }
+      const right = K.stack(
+        K.sec('UPDATE', K.kv('BUILD', build && build.words && build.words[0] ? K.up(build.words[0]) : '—'), build && build.words && build.words.length > 1 ? K.tight(clip(K.up(build.words.slice(1).join(' · ')), 196, 'primary')) : null, K.tight(K.link('UPDATES', '#settings/status/updates'))),
+        K.sec('SIGNING', signing, K.tight(K.link('QUEUE AND RESULTS', '#settings/status/signing'))),
+        K.sec('SERVICES', guild, K.kv('AGENT LAST CALL', hhmm(h.agent && h.agent.last_call_ms)), K.tight(K.link('AGENT ACCESS', '#settings/status/agents')), K.tight(K.link('CHANGE GUILD', '#settings/accounts'))),
+        K.sec('HELP', K.tight(K.link('TEST CONNECTIONS', ctx.refresh)), K.tight(K.link('SAVE A LOG BUNDLE', saveLogs)), K.tight(K.link('NETWORK', '#lab/network')), logs));
+      return [sick.length ? K.alert(K.up(v.line || v.word), sick.some(p => p.state === 'stopped') ? 'destructive' : 'warning') : null,
+        K.grid('minmax(0, 1fr) 216px', K.col(K.tight(K.L(K.up(v.ok_of || ''), sick.length ? 'warning' : 'primary'), K.sp(), K.L('READ ' + hhmm(v.at_ms), 'hint')), table), right)];
+    }, 'READING STATUS');
+  }
+
+  /* The signing queue: what waits, what was accepted, what was refused and why. */
+  function signing(ctx) {
+    ctx.host.append(head('STATUS', '#settings/status', 'SIGNING'));
+    ctx.load(() => ctx.S.transactionSnapshot(), d => {
+      if (!d) throw Error('Signing readings unavailable');
+      const q = d.queue || {}, waiting = [...(q.immediate_queue || []), ...(q.action_queue || [])], hist = Array.isArray(d.history) ? d.history : [];
+      const short = a => K.up(String(a || '—').replace(/^\/structs\.structs\.Msg/, '').replace(/([a-z])([A-Z])/g, '$1 $2'));
+      const rows = [], ids = [];
+      if (q.in_flight && q.in_flight.id) { rows.push([short(q.in_flight.type_short), 'YOU', K.B('SENDING'), K.L('', 'hint')]); ids.push(null); }
+      for (const t of waiting) { const eta = q.etas && q.etas[t.id]; rows.push([short(t.type_short), 'YOU', K.B('WAITING', 'warning'), K.L(eta && Number.isFinite(eta.blocksRemaining) ? eta.blocksRemaining + ' BLOCKS' : t.attempts ? 'TRY ' + (t.attempts + 1) : 'QUEUE', 'hint')]); ids.push(t.id); }
+      for (const x of hist) { rows.push([short(x.action), K.up(x.player_id || x.context || '—'), x.outcome === 'success' ? K.B('ACCEPTED', 'solid') : x.outcome === 'failed' ? K.B('REFUSED', 'destructive') : K.B(K.up(x.outcome || '—'), 'warning'), K.L(K.up(x.translated || K.ago(x.ts_ms)), 'hint')]); ids.push(null); }
+      let on = -1;
+      const tools = K.row(), note = K.col(), body = K.col();
+      const mutate = async (op, id) => {
+        const r = await ctx.S.mutateTransaction(op, id);
+        if (!r || r.ok !== true) throw Error((r && (r.error || r.reason)) || 'The queue refused: it may already be sending');
+        return r;
+      };
+      function draw() {
+        const id = on >= 0 ? ids[on] : null, up = K.link('MOVE UP', async () => {
+          if (!id || up.hasAttribute('aria-disabled')) return;
+          up.setAttribute('aria-disabled', 'true'); fill(note, K.loading('MOVING'));
+          try { await mutate('move_up', id); if (ctx.alive()) ctx.refresh(); } catch (e) { if (ctx.alive()) { up.removeAttribute('aria-disabled'); fill(note, K.alert(words(e), 'destructive')); } }
+        }, id ? 'accent' : 'hint');
+        const cancel = K.link('CANCEL', () => { if (id) Shell.ticket({ title: 'Cancel a queued act', tone: 'destructive', verb: 'CANCEL IT', rows: [['act', rows[on][0]], ['id', id]], sign: () => mutate('cancel', id) }).then(done => { if (done && ctx.alive()) ctx.refresh(); }); }, id ? 'destructive' : 'hint');
+        fill(tools, K.L(rows.length ? '1–' + rows.length + ' · ' + waiting.length + ' WAITING' : '', 'hint'), K.sp(), up, cancel);
+        fill(body, rows.length ? K.table([['ACT', 34], ['FOR', 20], ['STATE', 20], ['WHY', 26]], rows, { on, onRow: i => { on = ids[i] ? i : -1; draw(); } }) : K.empty('NOTHING SIGNED YET'));
+      }
+      draw();
+      return [d.queue_error ? K.alert(words(d.queue_error), 'warning') : null, d.history_error ? K.alert(words(d.history_error), 'warning') : null,
+        K.grid(4, K.stat('WAITING', d.queue == null ? '—' : String(waiting.length)), K.stat('SENDING', q.in_flight && q.in_flight.id ? '1' : d.queue == null ? '—' : '0'),
+          K.stat('ACCEPTED', String(hist.filter(x => x.outcome === 'success').length), 'OF LAST ' + hist.length, 'primary'), K.stat('REFUSED', String(hist.filter(x => x.outcome === 'failed').length), '', 'warning')),
+        body, note, tools];
+    }, 'READING THE QUEUE');
+  }
+
+  /* Agent access: what is connected, what it did, and one switch. */
+  function agents(ctx) {
+    ctx.host.append(head('STATUS', '#settings/status', 'AGENT ACCESS'));
+    const tasks = part(ctx, () => ctx.S.agentTasks(), d => {
+      const list = d && Array.isArray(d.tasks) ? d.tasks : null;
+      if (!list) throw Error('Agent tasks unavailable');
+      if (!list.length) return K.empty('NO AGENT TASKS YET');
+      const tone = { failed: 'destructive', cancelled: 'warning', input_required: 'warning', working: 'solid' };
+      return K.table([['TASK', 40], ['TOOL', 22], ['STATE', 22], ['AT', 16]], list.slice(0, 8).map(t => [K.up(t.summary || t.id), K.up(String(t.tool || '—').replace(/^structs_/, '')),
+        K.B(K.up(t.tool_error ? 'TOOL ERROR' : String(t.status || '—').replace(/_/g, ' ')), t.tool_error ? 'destructive' : tone[t.status]), K.L(hhmm(Date.parse(t.updated_at)), 'hint')]));
+    }, 'READING TASKS');
+    const did = part(ctx, () => ctx.S.agentActivity(), d => {
+      const lines = d && Array.isArray(d.lines) ? d.lines : null;
+      if (!lines) throw Error((d && d.error) || 'Agent activity unavailable');
+      return K.sec('WHAT THEY DID', ...(lines.length ? lines.slice(0, 8).map(l => K.T(hhmm(l.t_ms) + ' · ' + String(l.words || '').slice(0, 140))) : [K.empty('NOTHING YET')]));
+    }, 'READING ACTIVITY');
+    const access = part(ctx, () => Promise.all([ctx.S.agentAccess(), ctx.S.networkHealth().catch(() => null)]), ([c, h], again) => {
+      if (!c || typeof c.enabled !== 'boolean') throw Error('Agent access setting unavailable');
+      return K.sec('AGENT ACCESS', sw(ctx, 'ON', c.enabled, async v => { const r = await ctx.S.saveAgentAccess(v); if (!r || r.enabled !== v) throw Error('The change was not confirmed'); }, again),
+        K.kv('ADDRESS', 'THIS DEVICE'), K.kv('PORT', c.port ? String(c.port) : '—'), K.kv('LAST CALL', hhmm(h && h.agent && h.agent.last_call_ms)));
+    }, 'READING ACCESS');
+    const board = part(ctx, () => ctx.S.webAccess(), (b, again) => {
+      const copied = K.col();
+      return K.sec('WEB BOARD', sw(ctx, 'ON', b.enabled, v => ctx.S.saveWebAccess(b, v, ctx.alive), again), K.kv('AT', (b.bind || '—') + (b.port ? ':' + b.port : '')),
+        b.enabled && b.url ? K.tight(K.link('COPY LINK', async () => { try { await navigator.clipboard.writeText(b.url); fill(copied, K.L('COPIED', 'primary')); } catch (e) { fill(copied, K.L('COULD NOT COPY', 'destructive')); } })) : null, copied);
+    }, 'READING WEB BOARD');
+    ctx.host.append(K.grid('minmax(0, 1fr) 210px', K.stack(tasks, did), K.stack(access, board)));
+  }
+
+  function updates(ctx) {
+    ctx.host.append(head('STATUS', '#settings/status', 'UPDATES'));
+    ctx.load(() => Promise.all([ctx.S.updateInfo(), ctx.S.updaterSupported().catch(() => false), ctx.S.operations().catch(() => null)]), ([u, supported, work]) => {
+      if (!u || typeof u.current_version !== 'string') throw Error('Update readings unavailable');
+      const stage = K.col(), running = work && work.counts && Number(work.counts.running) > 0 ? Number(work.counts.running) : 0;
+      const restart = () => K.btn('RESTART TO UPDATE', 'primary', () => Shell.ticket({ title: 'Restart to update', verb: 'RESTART',
+        rows: [['installed', u.current_version], ['ready', u.latest_version, 'primary'], running ? ['proofs running', String(running), 'warning'] : null].filter(Boolean), sign: () => ctx.S.relaunch() }));
+      const get = K.btn('DOWNLOAD ' + u.latest_version, 'primary', async () => {
+        K.disable(get, true); fill(stage, K.loading('DOWNLOADING'));
+        let un = null;
+        try {
+          un = await window.__TAURI__.event.listen('structs://update-progress', e => { const p = Number(e && e.payload); if (ctx.alive() && Number.isFinite(p)) fill(stage, K.kv('DOWNLOADED', Math.round(p) + '%'), K.bar(p)); });
+          await ctx.S.downloadUpdate();
+          if (ctx.alive()) { get.remove(); fill(stage, K.alert('READY TO INSTALL', 'default', 'success'), restart()); }
+        } catch (e) { if (ctx.alive()) { K.disable(get, false); fill(stage, K.alert(words(e), 'destructive')); } }
+        finally { if (un) un(); }
+      });
+      get.style.alignSelf = 'stretch';
+      const page = K.tight(K.link('OPEN THE RELEASE PAGE', () => ctx.S.openUrl(u.url).catch(e => { if (ctx.alive()) fill(stage, K.alert(words(e), 'destructive')); })));
+      return K.grid('minmax(0, 1fr) 240px',
+        K.sec('THIS DEVICE', K.kv('INSTALLED', u.current_version), K.kv('BUILD FOR', K.up(u.target || '—')), running ? K.kv('PROOFS RUNNING', String(running), 'warning') : null, K.tight(K.link('CHECK AGAIN', ctx.refresh))),
+        K.sec('UPDATE', K.kv('INSTALLED', u.current_version), K.kv(u.available ? 'READY' : u.publishing ? 'PUBLISHING' : 'LATEST', u.latest_version || '—', u.available ? 'primary' : u.publishing ? 'warning' : ''),
+          u.available ? (supported ? get : page) : K.tight(K.L(u.publishing ? 'NOT UPLOADED YET' : 'UP TO DATE', u.publishing ? 'warning' : 'primary')), stage));
+    }, 'CHECKING FOR AN UPDATE');
+  }
+
+  /* ══ SETTINGS ═══════════════════════════════════════════════════════════ */
+  function alertsSection(ctx) {
+    return part(ctx, () => ctx.S.desktopAlerts(), (d, again) => {
+      const groups = [...new Set((d.channels || []).map(c => c.group))];
+      const rows = groups.map(g => {
+        const mine = d.channels.filter(c => c.group === g), all = mine.every(c => c.enabled), some = mine.some(c => c.enabled);
+        const s = sw(ctx, K.up(g), all, v => ctx.S.saveDesktopAlerts(d, { group: g, on: v }, ctx.alive), again);
+        s.input.indeterminate = some && !all;
+        return s;
+      });
+      return flush(K.sec('TELL ME ABOUT', sw(ctx, 'DESKTOP ALERTS', d.enabled, v => ctx.S.saveDesktopAlerts(d, { enabled: v }, ctx.alive), again),
+        d.permission === false ? K.tight(K.L('NOT ALLOWED BY THE SYSTEM', 'warning')) : null, ...rows, K.tight(K.link('EVERY EVENT', '#settings/settings/routes'))));
+    }, 'READING ALERTS');
+  }
+  function protectSwitch(ctx) {
+    return part(ctx, () => ctx.S.protection(), (p, again) => {
+      if (!p || typeof p.protect_own !== 'boolean') throw Error('Protection setting unavailable');
+      return sw(ctx, 'PROTECT MY OWN', p.protect_own, v => ctx.S.saveProtection(p, v, ctx.alive), again);
+    }, 'READING PROTECTION');
+  }
+  function settings(ctx) {
+    const sound = part(ctx, () => ctx.S.soundConfig(), c => {
+      if (!c || !Number.isFinite(c.music_volume)) throw Error('Sound settings unavailable');
+      const meter = (label, v) => K.col(K.tight(K.L(label, 'hint'), K.sp(), K.L(String(Math.round(v * 100)))), K.bar(Math.min(100, v * 100), 'accent-secondary'));
+      return K.sec('SOUND', c.muted ? K.tight(K.B('MUTED', 'warning')) : null, meter('MUSIC', c.music_volume), meter('EFFECTS', c.sfx_volume), K.tight(K.link('SOUND STUDIO', '#settings/sound')));
+    }, 'READING SOUND');
+    const engine = part(ctx, () => ctx.S.engineSettings(), e => K.sec('HASH ENGINE', K.kv('HASHING', e.enabled ? 'ON' : 'OFF', e.enabled ? 'primary' : 'warning'), K.kv('RUNS ON', K.up(e.effective_engine || e.engine_pref || '—')),
+      K.kv('AT ONCE', String(e.max_concurrent)), K.tight(K.link('CHANGE', '#cluster/engine'))), 'READING ENGINE');
+    const board = part(ctx, () => ctx.S.webAccess(), (b, again) => sw(ctx, 'WEB BOARD', b.enabled, v => ctx.S.saveWebAccess(b, v, ctx.alive), again), 'READING WEB BOARD');
+    const agent = part(ctx, () => ctx.S.agentAccess(), (c, again) => {
+      if (!c || typeof c.enabled !== 'boolean') throw Error('Agent access setting unavailable');
+      return sw(ctx, 'AGENT ACCESS', c.enabled, async v => { const r = await ctx.S.saveAgentAccess(v); if (!r || r.enabled !== v) throw Error('The change was not confirmed'); }, again);
+    }, 'READING AGENT ACCESS');
+    const strip = HudStrip.read();
+    const more = K.sec('MORE', K.kv('STRIP', strip.on ? 'ON' : 'OFF', strip.on ? 'primary' : ''), K.tight(K.link('BUILD THE STRIP', '#settings/settings/strip')), K.tight(K.link('BUILD THE MENU BAR', '#settings/settings/menubar')), K.tight(K.link('WINDOWS', '#settings/settings/windows')),
+      K.tight(K.link('PRICES', '#settings/settings/prices')), K.tight(K.link('AUTOMATION', '#settings/settings/automation')));
+    ctx.host.append(K.grid(3, K.stack(sound, engine), alertsSection(ctx), K.stack(flush(K.sec('DESKTOP', protectSwitch(ctx), board, agent)), more)),
+      K.row(K.sp(), K.btn('BACK UP IDENTITY', 'secondary', '#settings/accounts'), K.btn('ACCOUNTS', 'secondary', '#settings/accounts')));
+  }
+
+  /* Where each event is told. */
+  function routes(ctx) {
+    ctx.host.append(head('SETTINGS', '#settings/settings', 'TELL ME ABOUT'));
+    const note = K.col();
+    ctx.host.append(note);
+    ctx.load(() => ctx.S.notificationRoutes(), d => {
+      if (!d || !Array.isArray(d.rows)) throw Error('Event routes unavailable');
+      if (!d.rows.length) return K.empty('NO EVENTS YET');
+      const cues = new Map((d.cues || []).map(c => [c.id, c.label]));
+      const cols = [['alert', 'IN THE APP'], ['feed', 'FEED'], ['hud', 'STRIP'], ['os', 'SYSTEM']].filter(([k]) => d.rows.some(r => r.dests && r.dests[k]));
+      const cell = (r, k) => {
+        const c = r.dests && r.dests[k];
+        if (!c || c.allowed === false) return K.L('—', 'hint');
+        if (c.locked) return K.B(c.on ? 'ALWAYS' : 'NEVER', c.on ? 'solid' : 'warning');
+        const a = K.link('', async () => {
+          if (a.hasAttribute('aria-disabled')) return;
+          a.setAttribute('aria-disabled', 'true'); fill(note, K.loading('SAVING'));
+          try { await ctx.S.saveNotificationEdits(r.row, { [k]: { before: c.on, after: !c.on } }); if (ctx.alive()) ctx.refresh(); }
+          catch (e) { if (ctx.alive()) { a.removeAttribute('aria-disabled'); fill(note, K.alert(words(e), 'destructive')); } }
+        });
+        a.replaceChildren(K.B(c.on ? 'ON' : 'OFF', c.on ? 'default' : 'warning'));
+        a.setAttribute('aria-label', r.label + ' · ' + k + ' · ' + (c.on ? 'on' : 'off'));
+        return a;
+      };
+      const through = d.rows.filter(r => ['alert', 'os'].some(k => r.dests && r.dests[k] && r.dests[k].locked && r.dests[k].on));
+      const table = K.table([['WHEN', 34], ...cols.map(c => [c[1], 13]), ['SOUND', 14]], d.rows.map(r => [clip(K.up(r.label), 200), ...cols.map(([k]) => cell(r, k)), r.cue ? K.link(K.up(cues.get(r.cue) || r.cue), '#settings/sound/cue/' + encodeURIComponent(r.cue)) : K.L('OFF', 'hint')]));
+      return [d.permission === false ? K.alert('SYSTEM ALERTS ARE NOT ALLOWED', 'warning') : null, table,
+        K.grid(2, K.sec('ALWAYS GET THROUGH', ...(through.length ? through.map(r => K.kv(K.up(r.label), 'YES', 'primary')) : [K.empty('NONE')])), alertsSection(ctx))];
+    }, 'READING EVENTS');
+  }
+
+  function prices(ctx) {
+    ctx.host.append(head('SETTINGS', '#settings/settings', 'PRICES'));
+    ctx.load(() => ctx.S.priceBook(), d => {
+      if (!d || !Array.isArray(d.rows)) throw Error('Price book unavailable');
+      if (!d.rows.length) return K.empty('NO PRICES YET');
+      const alpha = r => (r.alpha == null ? '—' : String(Number(r.alpha)));
+      const edit = K.col(), settable = r => /^struct:\d+$/.test(r.item);
+      let on = -1;
+      const body = K.col();
+      function open(i) {
+        on = i;
+        const r = d.rows[i];
+        fill(body, table());
+        if (!settable(r)) { fill(edit, K.sec(K.up(r.name), K.kv('ALPHA', alpha(r)), K.kv('FROM', K.up(r.source || r.gap || '—')), K.tight(K.L('SET BY THE GAME', 'hint')))); return; }
+        const field = K.input('Alpha for ' + r.name, 'ALPHA', r.alpha == null ? '' : String(r.alpha)), note = K.col();
+        const write = async (value, link) => {
+          if (link.hasAttribute('aria-disabled')) return;
+          if (value !== null && (!Number.isFinite(value) || value < 0)) { fill(note, K.alert('ENTER ZERO ALPHA OR MORE', 'warning')); return; }
+          link.setAttribute('aria-disabled', 'true'); fill(note, K.loading('SAVING'));
+          try { await ctx.S.savePrice(r, value, ctx.alive); if (ctx.alive()) ctx.refresh(); }
+          catch (e) { if (ctx.alive()) { link.removeAttribute('aria-disabled'); fill(note, K.alert(words(e), 'destructive')); } }
+        };
+        const save = K.link('SAVE', () => write(field.field.value.trim() === '' ? NaN : Number(field.field.value), save)), clear = K.link('CLEAR', () => write(null, clear), 'destructive');
+        fill(edit, K.sec(K.up(r.name), K.kv('NOW', alpha(r), r.alpha == null ? 'warning' : ''), K.kv('FROM', K.up(r.source || r.gap || '—')), field, K.row(r.alpha == null ? null : clear, K.sp(), save), note));
+      }
+      const table = () => K.table([['ITEM', 40], ['ALPHA', 22], ['FROM', 38]], d.rows.map(r => [K.up(r.name || r.item), r.alpha == null ? K.L('—', 'warning') : alpha(r), K.L(K.up(r.source || r.gap || '—'), 'hint')]), { on, onRow: open });
+      fill(body, table());
+      fill(edit, K.empty('CHOOSE AN ITEM'));
+      return K.grid('minmax(0, 1fr) 210px', body, edit);
+    }, 'READING PRICES');
+  }
+
+  function windowsView(ctx) {
+    ctx.host.append(head('SETTINGS', '#settings/settings', 'WINDOWS'));
+    const note = K.col();
+    ctx.host.append(note);
+    ctx.load(() => ctx.S.desktopLayouts(), d => {
+      if (!d || !Array.isArray(d.layouts) || !Array.isArray(d.windows)) throw Error('Window layouts unavailable');
+      let busy = false;
+      const run = async (what, fn) => {
+        if (busy) return;
+        busy = true; fill(note, K.loading(what));
+        try { await fn(); if (ctx.alive()) ctx.refresh(); } catch (e) { busy = false; if (ctx.alive()) fill(note, K.alert(words(e), 'destructive')); }
+      };
+      const name = K.input('Layout name', 'NAME THIS LAYOUT', '');
+      name.style.flex = '1';
+      const save = K.link('SAVE THESE WINDOWS', () => {
+        const n = name.field.value.trim();
+        if (!n) { fill(note, K.alert('NAME THE LAYOUT', 'warning')); return; }
+        const put = () => ctx.S.saveDesktopLayout({ name: n, windows: d.windows }, d.revision);
+        if (d.layouts.some(l => l.name === n)) Shell.ticket({ title: 'Replace a layout', tone: 'destructive', verb: 'REPLACE', rows: [['layout', n], ['windows', String(d.windows.length)]], sign: put }).then(done => { if (done && ctx.alive()) ctx.refresh(); });
+        else run('SAVING', put);
+      });
+      const saved = d.layouts.map(l => {
+        const start = d.startup_layout === l.name, t = K.L(K.up(l.name), start ? 'primary' : ''); t.classList.add('el');
+        return K.bx(K.tight(t, K.sp(), K.L(l.windows.length + ' WINDOWS', 'hint')), K.tight(start ? K.B('AT STARTUP', 'solid') : K.link('USE AT STARTUP', () => run('SAVING', () => ctx.S.setStartupLayout(l.name, d.revision))), K.sp(),
+          K.link('REMOVE', () => Shell.ticket({ title: 'Remove a layout', tone: 'destructive', verb: 'REMOVE', rows: [['layout', l.name], ['windows', String(l.windows.length)]], sign: () => ctx.S.saveDesktopLayout(l, d.revision, true) }).then(done => { if (done && ctx.alive()) ctx.refresh(); }), 'destructive')));
+      });
+      return K.grid(2,
+        K.sec('SAVED · ' + d.layouts.length, ...(saved.length ? saved : [K.empty('NO LAYOUTS YET')]),
+          d.startup_layout ? K.tight(K.link('OPEN AS I LEFT IT INSTEAD', () => run('SAVING', () => ctx.S.setStartupLayout(null, d.revision)))) : K.kv('AT STARTUP', 'AS I LEFT IT')),
+        K.sec('OPEN NOW · ' + d.windows.length, K.table([['WINDOW', 40], ['SHOWS', 60]], d.windows.map(w => [K.up(w.label) + (w.label === d.current_label ? ' · THIS' : ''), K.up(w.route)])), K.row(name, save)));
+    }, 'READING WINDOWS');
+  }
+
+  function automation(ctx) {
+    ctx.host.append(head('SETTINGS', '#settings/settings', 'AUTOMATION'));
+    const list = part(ctx, () => ctx.S.automationPolicies(), (p, again) => {
+      const names = Object.keys(p).sort();
+      if (!names.length) return K.empty('NO SWITCHES YET');
+      return flush(K.sec('SWITCHES · ' + names.length, ...names.map(n => sw(ctx, K.up(n.replace(/_/g, ' ')), p[n].enabled === true, v => ctx.S.savePolicy(n, p[n], v, ctx.alive), again))));
+    }, 'READING SWITCHES');
+    ctx.host.append(K.grid(2, list, K.stack(flush(K.sec('MY OWN', protectSwitch(ctx))), K.sec('ORDERS', K.tight(K.link('ALL ORDERS', '#armada/orders'))))));
+  }
+
+  /* Building the strip over the game. Saved on this device, off until switched on. */
+  function stripView(ctx) {
+    let v = HudStrip.read(), sel = -1;
+    const host = K.stack();
+    ctx.host.append(host);
+    const put = next => { try { v = HudStrip.write(next); } catch (e) { fill(host, oops(e, draw)); return false; } draw(); return true; };
+    const icon = r => { const i = K.el('i', r.icon); i.setAttribute('aria-hidden', 'true'); i.style.color = 'var(--accent-secondary)'; return i; };
+    const rule = it => [it.onlyWhen ? 'IF NOT ZERO' : '', it.amberOver != null ? 'AMBER ' + it.amberOver + (known(it.id).unit || '') : '', it.redOver != null ? 'RED ' + it.redOver + (known(it.id).unit || '') : ''].filter(Boolean).join(' · ');
+    function draw() {
+      v = HudStrip.read();
+      const READINGS = catalogue(), known = id => READINGS.find(r => r.id === id);
+      if (sel >= v.items.length) sel = -1;
+      const items = v.items.slice(), set = change => put({ ...v, ...change });
+      const move = (i, d) => { const j = i + d; if (j < 0 || j >= items.length) return; const t = items[i]; items[i] = items[j]; items[j] = t; sel = sel === i ? j : sel; set({ items }); };
+      const onRows = items.map((it, i) => {
+        const r = known(it.id), row = chosenRow(r, 'the strip', { on: i === sel, lead: icon(r), note: rule(it) ? K.L(rule(it), it.redOver != null ? 'destructive' : it.amberOver != null ? 'warning' : 'hint') : null,
+          move: d => move(i, d), off: () => { items.splice(i, 1); sel = -1; set({ items }); } });
+        row.tabIndex = 0;
+        row.addEventListener('click', e => { if (!e.target.closest('a')) { sel = i; draw(); } });
+        row.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target === row) { sel = i; draw(); } });
+        return row;
+      });
+      const rest = READINGS.filter(r => !items.some(it => it.id === r.id));
+      const adds = addGrid(rest, r => { sel = items.length; set({ items: items.concat([{ id: r.id }]) }); });
+      const left = K.col(K.L('ON THE STRIP · ' + items.length, 'hint'), ...(onRows.length ? onRows : [K.empty('NOTHING ON THE STRIP YET'), K.tight(K.link('USE THE STARTER SET', () => set({ items: starter() })))]), rest.length ? K.L('ADD', 'hint') : null, rest.length ? adds : null);
+      const pos = K.radios('strip-at', [['top', 'AT THE TOP'], ['bottom', 'AT THE BOTTOM']], v.top ? 'top' : 'bottom', at => set({ top: at === 'top' }));
+      const general = flush(K.sec('STRIP', K.chk('SHOW IT', v.on, on => set({ on })), K.chk('SHOW NAMES', v.names, names => set({ names })), ...pos));
+      let one = null;
+      if (sel >= 0) {
+        const it = items[sel], r = known(it.id), change = patch => { const next = { ...it, ...patch }; for (const k of Object.keys(next)) if (next[k] == null) delete next[k]; items[sel] = next; set({ items }); };
+        const g = r.suggest, base = [g.amberOver != null ? g.amberOver : r.unit === '%' ? 90 : 10, g.redOver != null ? g.redOver : r.unit === '%' ? 98 : 20], max = r.unit === '%' ? 100 : 1e9;
+        one = K.sec(r.label, K.kv('OPENS', r.opens),
+          K.chk('AMBER RULE', it.amberOver != null, on => change({ amberOver: on ? base[0] : null })), it.amberOver != null ? K.step(it.amberOver, 'Amber over', n => change({ amberOver: n }), 0, max) : null,
+          K.chk('RED RULE', it.redOver != null, on => change({ redOver: on ? Math.max(base[1], it.amberOver || 0) : null })), it.redOver != null ? K.step(it.redOver, 'Red over', n => change({ redOver: n }), 0, max) : null,
+          r.count ? K.chk('ONLY WHEN NOT ZERO', it.onlyWhen === 'nonzero', on => change({ onlyWhen: on ? 'nonzero' : null })) : null);
+      }
+      const over = K.link('START OVER', () => Shell.ticket({ title: 'Start the strip over', tone: 'destructive', verb: 'START OVER', rows: [['readings removed', String(items.length)], ['strip', 'OFF']], sign: async () => { HudStrip.write(null); return { message: 'Cleared' }; } }).then(done => { if (done && ctx.alive()) { sel = -1; draw(); } }), 'destructive');
+      fill(host, K.row(K.back('SETTINGS', '#settings/settings'), K.L('STRIP OVER THE GAME'), K.sp(), K.B(v.on ? 'ON' : 'OFF', v.on ? 'solid' : 'warning')),
+        K.grid('minmax(0, 1fr) 210px', left, K.stack(general, one, items.length ? K.tight(over) : null)));
+    }
+    draw();
+  }
+
+  /* Building the menu-bar menu. Saved by the app (it draws the menu with no window open): each change is
+     written, then read back. */
+  function menubarView(ctx) {
+    ctx.host.append(head('SETTINGS', '#settings/settings', 'MENU BAR'));
+    ctx.load(() => Promise.all([ctx.S.trayCatalogue(), ctx.S.traySettings()]), ([list, v]) => {
+      const READINGS = [], seen = new Set();
+      for (const c of list) {
+        if (!c || typeof c.id !== 'string' || !/^[a-z][a-z0-9_]{0,31}$/.test(c.id) || typeof c.label !== 'string' || !c.label.trim() || seen.has(c.id)) continue;
+        seen.add(c.id);
+        READINGS.push({ id: c.id, label: K.up(c.label).slice(0, 24), shows: typeof c.shows === 'string' ? c.shows : '', menu: c.menu !== false,
+          opens: K.up(typeof c.route === 'string' && c.route ? c.route.replace(/\//g, ' · ') : c.room || '—') });
+      }
+      if (!READINGS.length) throw Error('Menu bar readings unavailable');
+      const known = id => READINGS.find(r => r.id === id);
+      const items = v.items.filter(id => known(id) && known(id).menu), host = K.stack(), note = K.col();
+      let busy = false;
+      /* One write at a time; the screen is read again after it, and a refusal puts the controls back. */
+      async function save(change) {
+        if (busy) return;
+        busy = true; host.setAttribute('aria-busy', 'true'); fill(note, K.loading('SAVING'));
+        try { await ctx.S.saveTraySettings(change); if (ctx.alive()) ctx.refresh(); }
+        catch (e) { busy = false; if (ctx.alive()) { draw(); fill(note, K.alert(words(e), 'destructive')); } }
+      }
+      const swap = (i, d) => { const j = i + d; if (j < 0 || j >= items.length) return; const next = items.slice(); next[i] = items[j]; next[j] = items[i]; save({ items: next }); };
+      function draw() {
+        host.removeAttribute('aria-busy');
+        const rows = items.map((id, i) => { const r = known(id), row = chosenRow(r, 'the menu', { note: K.L(r.opens, 'hint'), move: d => swap(i, d), off: () => save({ items: items.filter(x => x !== id) }) }); if (r.shows) row.title = r.shows; return row; });
+        const rest = READINGS.filter(r => r.menu && !items.includes(r.id));
+        const adds = addGrid(rest, r => save({ items: items.concat([r.id]) }));
+        rest.forEach((r, i) => { if (r.shows) adds.children[i].title = r.shows; });
+        const left = K.col(K.L('IN THE MENU · ' + items.length, 'hint'), ...(rows.length ? rows : [K.empty('NO READINGS IN THE MENU')]), rest.length ? K.L('ADD', 'hint') : null, rest.length ? adds : null);
+        const title = flush(K.sec('TITLE', ...K.radios('menubar-title', [['none', 'ICON ONLY'], ...READINGS.map(r => [r.id, r.label])], known(v.title) ? v.title : 'none', id => save({ title: id }))));
+        const menu = flush(K.sec('MENU', K.chk('ROOMS', v.rooms, rooms => save({ rooms })), K.chk('MAPS', v.maps, maps => save({ maps }))));
+        fill(host, K.grid('minmax(0, 1fr) 210px', left, K.stack(menu, title)));
+      }
+      draw();
+      return [note, host];
+    }, 'READING THE MENU BAR');
+  }
+
+  /* ══ SOUND ══════════════════════════════════════════════════════════════ */
+  const describe = id => { const c = window.StructsSoundCatalogue; return (c && c.describe && c.describe(id)) || { id, label: id, group: 'Custom', defaults: {} }; };
+  function soundView(ctx) {
+    if (ctx.rest[0] === 'cue' && ctx.rest[1]) return cueView(ctx, ctx.rest[1]);
+    const cat = window.StructsSoundCatalogue;
+    let all = false, q = '', page = 0;
+    ctx.load(() => ctx.S.soundConfig(), c => {
+      if (!c || !c.mounts || typeof c.mounts !== 'object') throw Error('Sound settings unavailable');
+      const note = K.col(), left = K.col(), per = 10;
+      const mix = async patch => { fill(note, K.loading('SAVING')); try { await ctx.S.soundMix(patch); if (ctx.alive()) ctx.refresh(); } catch (e) { if (ctx.alive()) fill(note, K.alert(words(e), 'destructive')); } };
+      const total = cat && Array.isArray(cat.MOUNTS) ? cat.MOUNTS.length : Object.keys(c.mounts).length;
+      function draw() {
+        const set = Object.keys(c.mounts);
+        let ids = all && cat && Array.isArray(cat.MOUNTS) ? [...new Set(cat.MOUNTS.map(m => m.id).concat(set))] : set;
+        if (q) ids = ids.filter(id => (id + ' ' + describe(id).label).toLowerCase().includes(q));
+        const pages = Math.max(1, Math.ceil(ids.length / per));
+        page = Math.min(page, pages - 1);
+        const shown = ids.slice(page * per, page * per + per);
+        const rows = shown.map(id => {
+          const m = c.mounts[id] || {}, d = describe(id), file = (m.files || [])[0], vol = Math.round((m.volume == null ? (d.defaults && d.defaults.volume != null ? d.defaults.volume : 1) : m.volume) * 100);
+          const on = m.enabled !== false, bar = K.bar(Math.min(100, vol), 'accent-secondary'), wrap = K.el('div'); wrap.style.width = '40px'; wrap.append(bar);
+          return [clip(K.up(d.label), 150), file ? clip(K.up(file.name), 90, file.ok === false ? 'destructive' : '') : K.L('NO FILE', 'hint'), wrap, on ? K.B('ON') : K.B('OFF', 'warning'),
+            file && file.ok !== false && window.StructsSound && window.StructsSound.test ? K.link('PLAY', () => window.StructsSound.test(id)) : K.L('', 'hint')];
+        });
+        const find = K.input('Find a sound', 'FIND A SOUND', q, val => { q = val.trim().toLowerCase(); page = 0; draw(); find2(); });
+        find.style.flex = '1';
+        const find2 = () => { const f = left.querySelector('input[aria-label="Find a sound"]'); if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); } };
+        fill(left, K.row(find, K.L(ids.length + ' OF ' + total + ' SOUNDS', 'hint')),
+          rows.length ? K.table([['WHEN', 38], ['SOUND', 24], ['VOL', 12], ['', 12], ['', 14]], rows, { onRow: i => ctx.go('#settings/sound/cue/' + encodeURIComponent(shown[i])) }) : K.empty(all || q ? 'NO SOUND BY THAT NAME' : 'NO SOUNDS SET YET'),
+          K.row(pages > 1 ? K.L('PAGE ' + (page + 1) + ' OF ' + pages, 'hint') : null, pages > 1 && page > 0 ? K.link('BACK', () => { page--; draw(); }) : null, pages > 1 && page < pages - 1 ? K.link('MORE', () => { page++; draw(); }) : null, K.sp(),
+            cat ? K.link(all ? 'ONLY MINE' : 'ALL SOUNDS', () => { all = !all; page = 0; draw(); }) : null));
+      }
+      draw();
+      const pack = action => async () => { fill(note, K.loading(action === 'import' ? 'OPENING' : 'SAVING')); try { const r = await ctx.S.soundPack(action); if (!ctx.alive()) return; if (r && r.cancelled) fill(note); else ctx.refresh(); } catch (e) { if (ctx.alive()) fill(note, K.alert(words(e), 'destructive')); } };
+      const right = K.stack(
+        K.sec('ALL SOUND', sw(ctx, 'MUTE', c.muted === true, v => ctx.S.soundMix({ muted: v })), tens('MASTER', c.master_volume * 100, 200, n => mix({ master_volume: n / 100 })),
+          tens('MUSIC', c.music_volume * 100, 200, n => mix({ music_volume: n / 100 })), tens('EFFECTS', c.sfx_volume * 100, 200, n => mix({ sfx_volume: n / 100 }))),
+        K.sec('SOUND PACKS', K.tight(K.link('BRING IN A PACK', pack('import'))), K.tight(K.link('SAVE MY PACK', pack('export'))), K.tight(K.link('SHOW THE FILES', () => ctx.S.revealSoundConfig().catch(e => { if (ctx.alive()) fill(note, K.alert(words(e), 'destructive')); })))), note);
+      return K.grid('minmax(0, 1fr) 210px', left, right);
+    }, 'READING SOUND');
+  }
+  function cueView(ctx, id) {
+    const d = describe(id);
+    ctx.host.append(head('SOUND', '#settings/sound', K.up(d.label)));
+    if (!/^[a-z0-9._:-]{1,96}$/.test(id)) { ctx.host.append(K.empty('NO SOUND BY THAT NAME')); return; }
+    ctx.load(() => ctx.S.soundConfig(), c => {
+      if (!c || !c.mounts) throw Error('Sound settings unavailable');
+      const m = c.mounts[id] || {}, files = m.files || [], note = K.col(), vol = Math.round((m.volume == null ? (d.defaults && d.defaults.volume != null ? d.defaults.volume : 1) : m.volume) * 100);
+      const cue = async patch => { fill(note, K.loading('SAVING')); try { await ctx.S.soundCue(id, patch); if (ctx.alive()) ctx.refresh(); } catch (e) { if (ctx.alive()) fill(note, K.alert(words(e), 'destructive')); } };
+      const choose = replace => async () => { fill(note, K.loading('CHOOSING')); try { const r = await ctx.S.soundPick(id, replace); if (!ctx.alive()) return; if (r && r.cancelled) fill(note); else ctx.refresh(); } catch (e) { if (ctx.alive()) fill(note, K.alert(words(e), 'destructive')); } };
+      const list = files.length ? K.table([['FILE', 50], ['STATE', 25], ['', 25]], files.map((f, i) => [K.up(f.name), f.ok === false ? K.B(K.up(f.reason || 'MISSING'), 'destructive') : K.B('READY'), K.link('REPLACE', choose(i))])) : K.empty('NO FILE YET');
+      const play = files.some(f => f.ok !== false) && window.StructsSound && window.StructsSound.test ? K.tight(K.link('PLAY', () => window.StructsSound.test(id))) : null;
+      const reset = c.mounts[id] ? K.tight(K.link('RESET', () => Shell.ticket({ title: 'Reset a sound', tone: 'destructive', verb: 'RESET', rows: [['sound', d.label], ['files forgotten', String(files.length)]], sign: () => ctx.S.soundCueReset(id) }).then(done => { if (done && ctx.alive()) ctx.refresh(); }), 'destructive')) : null;
+      return K.grid('minmax(0, 1fr) 210px', K.col(list, K.tight(K.link('CHOOSE A FILE', choose(null))), note),
+        K.sec(K.up(d.group || 'SOUND'), sw(ctx, 'ON', m.enabled !== false, v => ctx.S.soundCue(id, { enabled: v })), tens('VOLUME', vol, 200, n => cue({ volume: n / 100 })), play, reset));
+    }, 'READING SOUND');
+  }
+
+  /* ══ ACCOUNTS ═══════════════════════════════════════════════════════════ */
+  function accounts(ctx) {
+    ctx.load(() => ctx.S.accountContext(), a => {
+      if (!a || !a.player_id) return [K.empty('NO PLAYER SIGNED IN'), K.tight(K.link('OPEN THE GAME ACCOUNT', () => ctx.S.openAccount('account')))];
+      const note = K.col();
+      const open = section => async () => { fill(note, K.loading('OPENING')); try { await ctx.S.openAccount(section); if (ctx.alive()) fill(note, K.L('OPENED IN THE GAME WINDOW', 'primary')); } catch (e) { if (ctx.alive()) fill(note, K.alert(words(e), 'destructive')); } };
+      const me = K.bxrow(K.pp(null, 32), K.col(K.L(K.up(a.name || 'PLAYER') + ' ' + a.player_id), K.L(K.up(a.guild_name || a.guild_id || 'NO GUILD'), 'hint')), K.sp(), K.B('PLAYING', 'solid'));
+      me.classList.add('sx-on'); me.style.minHeight = '40px';
+      const reps = part(ctx, () => ctx.S.production(false), r => {
+        const rows = r && Array.isArray(r.rows) ? r.rows.filter(x => x.role !== 'primary') : null;
+        if (!rows) throw Error('Roster unavailable');
+        const b = K.bxrow(K.ibox('member', 'accent-secondary', 32), K.col(K.L(K.num(rows.length) + ' REPLICANTS'), K.L('MADE FROM YOUR IDENTITY', 'hint')), K.sp(), K.link('ROSTER', '#armada/roster'));
+        b.style.minHeight = '40px';
+        return b;
+      }, 'READING REPLICANTS');
+      const guilds = part(ctx, () => ctx.S.guildConnections(), list => {
+        if (!Array.isArray(list)) throw Error('Guild connections unavailable');
+        return K.sec('GUILD CONNECTIONS · ' + list.length, ...(list.length ? list.map(g => K.kv(K.up(g.name || g.guild_id) + (g.guild_tag ? ' · ' + K.up(g.guild_tag) : ''), g.is_active ? 'IN USE' : g.guild_id, g.is_active ? 'primary' : '')) : [K.empty('NONE SAVED')]));
+      }, 'READING GUILDS');
+      const backup = K.btn('BACK UP NOW', 'primary', () => Shell.ticket({ title: 'Back up identity', verb: 'SAVE KEY FILE', rows: [['player', (a.name || '') + ' ' + a.player_id], ['saved to', 'DOWNLOADS'], ['holds', 'YOUR RECOVERY KEY', 'warning']],
+        sign: async () => { await ctx.S.exportAccountKey(a.player_id); return { message: 'Saved to Downloads' }; } }));
+      backup.style.alignSelf = 'stretch';
+      const copy = async () => { try { await navigator.clipboard.writeText(a.wallet_address); fill(note, K.L('COPIED', 'primary')); } catch (e) { fill(note, K.L('COULD NOT COPY', 'destructive')); } };
+      const addr = a.wallet_address ? String(a.wallet_address) : '';
+      return K.grid('minmax(0, 1fr) 250px', K.col(K.L('PLAYERS ON THIS DEVICE', 'hint'), me, reps, K.row(K.link('ADD A PLAYER', open('account')), K.sp(), K.link('USE ANOTHER DEVICE', open('devices'))), guilds),
+        K.stack(K.sec('IDENTITY BACKUP', K.kv('COVERS', K.up(a.name || a.player_id)), backup),
+          K.sec('THIS DEVICE', addr ? K.kv('ADDRESS', K.up(addr.length > 14 ? addr.slice(0, 8) + '…' + addr.slice(-4) : addr)) : null, addr ? K.tight(K.link('COPY ADDRESS', copy)) : null,
+            K.tight(K.link('OTHER DEVICES', open('devices'))), K.tight(K.link('ACCOUNT IN THE GAME', open('account'))), note)));
+    }, 'READING ACCOUNT');
+  }
+
+  Shell.register('settings', {
+    title: 'System', about: 'Status, settings, sound, accounts',
+    subs: [['status', 'STATUS'], ['settings', 'SETTINGS'], ['sound', 'SOUND'], ['accounts', 'ACCOUNTS']],
+    owns: p => (LEGACY[p] ? LEGACY[p][0] : null),
+    render(ctx) {
+      const old = LEGACY[ctx.rest[0]];
+      const view = old && old[0] === ctx.sub ? old[1] : ctx.rest[0] || '';
+      if (ctx.sub === 'status') return ({ signing, agents, updates }[view] || status)(ctx);
+      /* The hash engine is set in Work; the old door still lands there. */
+      if (ctx.sub === 'settings' && view === 'engine') { history.replaceState(history.state, '', '#cluster/engine'); return Shell.go('#cluster/engine'); }
+      if (ctx.sub === 'settings') return ({ routes, prices, windows: windowsView, automation, strip: stripView, menubar: menubarView }[view] || settings)(ctx);
+      if (ctx.sub === 'sound') return soundView(ctx);
+      return accounts(ctx);
+    },
+  });
+})();

@@ -13,7 +13,8 @@ import { readFileSync } from 'node:fs';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const src = readFileSync(resolve(repo, 'frontend', 'gifonce.js'), 'utf8');
-const css = readFileSync(resolve(repo, 'frontend', 'pixelkit.css'), 'utf8');
+// The rules live with the one page that plays art (the Map Viewer); spaces folded so the checks read the rules, not the layout.
+const css = readFileSync(resolve(repo, 'frontend', 'raidview.html'), 'utf8').replace(/\s*([{};:,>])\s*/g, '$1').replace(/;\}/g, '}').replace(/ !important/g, '!important');
 
 let failures = 0;
 function check(name, ok, detail) {
@@ -77,8 +78,8 @@ console.log('— reduced motion: the still from the start');
   decode(w, g.querySelector('.v-gif-run'));
   await tick(20);
   check('decoding never starts the loop', g.resting());
-  check('pixelkit.css hides the running GIF under reduced motion whatever the class says',
-    /@media \(prefers-reduced-motion: reduce\)\{\.v-gif \.v-gif-run\{display:none\}\.v-gif \.v-gif-rest\{display:inline-block\}\}/.test(css));
+  check('raidview.html hides the running GIF under reduced motion whatever the class says',
+    /@media \(prefers-reduced-motion:reduce\)\{\.v-gif \.v-gif-run\{display:none\}\.v-gif \.v-gif-rest\{display:inline-block\}\}/.test(css));
   w.close();
 }
 
@@ -105,7 +106,7 @@ console.log('— a live scene\'s Pause (WCAG 2.2.2)');
   check('pressed: aria-pressed true, the scene .paused', btn.getAttribute('aria-pressed') === 'true' && live.classList.contains('paused'));
   btn.click();
   check('pressed again: released', btn.getAttribute('aria-pressed') === 'false' && !live.classList.contains('paused'));
-  check('pixelkit.css: a paused scene shows its stills and pauses its CSS animation',
+  check('raidview.html: a paused scene shows its stills and pauses its CSS animation',
     /\.v-gif\.rest \.v-gif-run,\.v-live\.paused \.v-gif-run\{display:none\}/.test(css) && /\.v-live\.paused \*\{animation-play-state:paused!important\}/.test(css));
   w.close();
 }

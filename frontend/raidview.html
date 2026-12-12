@@ -784,6 +784,22 @@
     html[data-only="comms"] #rv-chat { display: flex; flex: 1 1 auto; width: 100%; border-left: 0; }
     html[data-only="comms"] #rv-left { display: none; }
     html[data-embed] #rv-left { height: 100%; }
+    /* `embed=1&hud=0`: framed by the Console's Map room, whose two panels
+       carry the planet's readings. The corner status bars and the where-chip
+       stand down; the bar under the board gives up its band and takes room
+       only while it holds a notice. */
+    html[data-hud="off"] #rv-hud-tl, html[data-hud="off"] #rv-hud-tr,
+    html[data-hud="off"] #rv-where-chip { display: none; }
+    html[data-hud="off"] #rv-foot { padding: 0; border-top-width: 0; }
+    html[data-hud="off"] #rv-note.on { padding: var(--spacing-sm) var(--spacing-lg); }
+    /* The simulator window (`sim=1` with `hud=0`): its panels carry both
+       players' portraits and charge, so each bottom bar keeps only its action
+       chunk, and stands down altogether while it has none to show. */
+    html[data-hud="off"][data-sim] #rv-hud-bl .sui-panel-chunk:not(#rv-def-chunk),
+    html[data-hud="off"][data-sim] #rv-hud-br .sui-panel-chunk:not(#rv-atk-chunk),
+    html[data-hud="off"][data-sim] #rv-def-connector, html[data-hud="off"][data-sim] #rv-atk-connector,
+    html[data-hud="off"][data-sim] #rv-hud-bl:not(:has(#rv-def-chunk:not(.hidden))),
+    html[data-hud="off"][data-sim] #rv-hud-br:not(:has(#rv-atk-chunk:not(.hidden))) { display: none; }
 
     /* ── P5-M · the Map (DESIGN §5e planet map, §8c race readout) ─────────
        Tokens only. The readout sits over the board in the left column; the

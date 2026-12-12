@@ -15,13 +15,13 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '..', '..');
 const read = (p) => readFileSync(resolve(repo, p), 'utf8');
 // Every page that speaks to Rust about Matrix: the Comms window and its
-// modules, the raid rail, the board's unread door, the Terminal's words.
+// modules, the raid rail. (The Console's Messages room speaks through
+// console/services.js; contract.test.mjs checks every call it makes.)
 const FRONTEND = ['frontend/chat.js', 'frontend/chat-refs.js', 'frontend/chat-complete.js', 'frontend/chat-reactions.js',
   'frontend/chat-commands.js', 'frontend/chat-work.js', 'frontend/chat-channels.js', 'frontend/chat-search.js',
   'frontend/chat-people.js', 'frontend/chat-connection.js', 'frontend/chat-pins.js', 'frontend/chat-presence.js',
   'frontend/chat-message.js', 'frontend/chat-scroll.js', 'frontend/chat-room.js', 'frontend/chat-tabs.js',
-  'frontend/chat-rent.js', 'frontend/raidview-comms.js', 'frontend/board.js', 'frontend/board-terminal.js',
-  'frontend/board-terminal-ops.js', 'frontend/board-pages.js', 'frontend/comms-state.js'];
+  'frontend/chat-rent.js', 'frontend/raidview-comms.js', 'frontend/comms-state.js'];
 
 let failures = 0;
 function check(what, ok, detail) {
@@ -153,10 +153,10 @@ function check(what, ok, detail) {
   const routed = new Set([...web.matchAll(/"(matrix_\w+)"\s*=>/g)].map((m) => m[1]));
   // …and `matrix_open_as`, which opens a native window as another identity.
   const deliberate = new Set(['matrix_connect', 'matrix_disconnect', 'matrix_share', 'matrix_open_as']);
-  /* Only the pages the web board SERVES: the board, the Terminal and the raid
-   * view's rail. The Comms window is a native window and is never framed
+  /* Only the pages the web board SERVES beside the Console: the raid view's
+   * rail (the Map room frames it). The Comms window is a native window and is never framed
    * over HTTP, so its work-offer, agreement and presence calls need no arm. */
-  const WEB_SERVED = ['frontend/board.js', 'frontend/board-terminal.js', 'frontend/board-terminal-ops.js', 'frontend/board-pages.js', 'frontend/raidview-comms.js', 'frontend/comms-state.js'];
+  const WEB_SERVED = ['frontend/raidview-comms.js', 'frontend/comms-state.js'];
   const unrouted = [...new Set(js.filter((c) => WEB_SERVED.includes(c.file)).map((c) => c.cmd))]
     .filter((c) => !routed.has(c) && !deliberate.has(c));
   check('every command the cards call has a web-board arm (or is excluded on purpose)',

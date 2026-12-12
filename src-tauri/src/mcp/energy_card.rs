@@ -456,6 +456,16 @@ async fn slow(client: &CosmosClient, pid: &str, guild_id: &str, my_sub_id: &str,
 /// and the Power appliance keep it fresh while either is open.
 static LAST_USED: Mutex<Option<(u32, f64)>> = Mutex::new(None);
 
+/// Headroom (supply − draw, mW) from the same read, and when.
+static LAST_HEADROOM: Mutex<Option<(f64, f64)>> = Mutex::new(None);
+
+/// The last headroom figure in milliwatts, if one was read within `max_age_ms`.
+pub fn last_headroom_mw(max_age_ms: f64) -> Option<f64> {
+    let l = LAST_HEADROOM.lock().ok()?;
+    let (mw, at) = (*l)?;
+    (crate::hasher::types::now_millis() - at <= max_age_ms).then_some(mw)
+}
+
 /// The last power-used figure, if one was read within `max_age_ms`.
 pub fn last_used_pct(max_age_ms: f64) -> Option<u32> {
     let l = LAST_USED.lock().ok()?;
@@ -528,6 +538,9 @@ pub async fn terminal_energy(fresh: Option<bool>) -> Result<Value, String> {
     if supply > 0.0 {
         if let Ok(mut l) = LAST_USED.lock() {
             *l = Some(((draw / supply * 100.0).round().max(0.0) as u32, crate::hasher::types::now_millis()));
+        }
+        if let Ok(mut l) = LAST_HEADROOM.lock() {
+            *l = Some((headroom, crate::hasher::types::now_millis()));
         }
     }
     let build = build_mw();
