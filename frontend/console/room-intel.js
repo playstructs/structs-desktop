@@ -1,4 +1,4 @@
-/* Structs Desktop — Intel: game stats, telemetry, the GRASS stream, history, the service record.
+/* Structs Desktop — Intel: game stats, telemetry, the GRASS stream, history, the dossier.
  *
  * Routes (the root is `lab`, the rail calls it INTEL):
  *   #lab/stats[/galaxy|economy|engine|best]     game stats (mcp_game_stats_snapshot)
@@ -12,9 +12,7 @@
  *   #lab/history/hour                           what changed in the last hour
  *   #lab/history/acts                           every signed act and its result
  *   #lab/history/raid[/<planet>]                after action: one raid
- *   #lab/record[/<player>]                      service record
- *   #lab/record/hulls[/<player>]                hull tally
- *   #lab/lookup[/find/<q>|/object/<id>]         find a player, read one object
+ *   #lab/dossier[/<id>[/awards|hulls|versus]]   one page per object (dossier.js)  (also #lab/record…, #lab/lookup…)
  *   #lab/sound, #lab/trace                      → #settings/sound
  *
  * Absent is not zero: a reading the backend did not send is drawn as —.
@@ -22,10 +20,9 @@
 (function () {
   'use strict';
   const K = window.Kit, Shell = window.Shell, S = window.ConsoleServices;
-  const plainDossier = Shell.dossier;
   const OBJ = /^\d{1,2}-\d{1,9}$/, PLAYER = /^1-\d{1,9}$/, PLANET = /^2-\d{1,9}$/;
   const KIND = { 0: 'GUILD', 1: 'PLAYER', 2: 'PLANET', 3: 'REACTOR', 4: 'SUBSTATION', 5: 'STRUCT', 6: 'ALLOCATION', 7: 'INFUSION', 9: 'FLEET', 10: 'PROVIDER', 11: 'AGREEMENT' };
-  const ui = { best: 'alpha', tw: '30', bucket: '', week: '', grass: 'all', hist: 'all', quiet: 40, issues: false, hulls: 'combat', hullPage: 0, health: '24h',
+  const ui = { best: 'alpha', tw: '30', bucket: '', week: '', grass: 'all', hist: 'all', quiet: 40, issues: false, hulls: 'combat', hullPage: 0, award: '', hull: '', health: '24h',
     chart: { from: 'armada', metric: 'ore_mined', window: 604800, mode: 'line', player: '' } };
 
   /* ── Small pieces ────────────────────────────────────────────────────── */
@@ -1082,244 +1079,14 @@
     }, 'READING THE RAID');
   }
 
-  /* ── RECORD ──────────────────────────────────────────────────────────── */
-  const LADDER = { d: [1, 10, 50, 250, 1000, 5000], rare: [1, 3, 10, 25, 50, 100], damage: [10, 100, 500, 2000, 10000, 50000], ore: [1e3, 1e4, 1e5, 1e6, 1e7, 1e8], alpha: [1e6, 1e7, 1e8, 1e9, 1e10, 1e11], feat: [1] };
-  const AWARDS = [['raids_won', 'RAIDS WON', 'raid', 'd'], ['ore_seized', 'ORE TAKEN', 'ore-ready', 'ore'], ['raids_repelled', 'RAIDS REPELLED', 'defend', 'd'], ['kills', 'STRUCTS DESTROYED', 'wreckage', 'd'], ['cmd_kills', 'COMMAND SHIPS DESTROYED', 'cmd-post', 'rare'], ['counter_kills', 'COUNTER KILLS', 'counter', 'rare'],
-    ['damage_dealt', 'DAMAGE DEALT', 'dmg', 'damage'], ['damage_blocked', 'DAMAGE BLOCKED', 'kinetic-barrier', 'damage'], ['ore_mined', 'ORE EXTRACTED', 'mine', 'ore'], ['alpha_refined', 'ALPHA REFINED', 'refine', 'alpha'], ['structs_built', 'STRUCTS BUILT', 'deploy', 'd'], ['planets_drained', 'PLANETS DRAINED', 'planet', 'rare'],
-    ['feat_breach_kill', 'BREACH KILL', 'planetary-shield', 'feat'], ['feat_double_tap', 'DOUBLE TAP', 'cmd-post', 'feat'], ['feat_payback', 'PAYBACK', 'enemy-tile', 'feat'], ['feat_dry_well', 'DRY WELL', 'undiscovered-ore', 'feat']];
-  const counter = (d, key) => (d.counters && Object.prototype.hasOwnProperty.call(d.counters, key) && fin(d.counters[key]) ? Number(d.counters[key]) : null);
-  function record(ctx) {
-    const r = ctx.rest;
-    if (r[0] === 'lookup') return lookup(ctx, r.slice(1));
-    const hulls = r[0] === 'hulls', named = hulls ? r[1] : r[0];
-    if (named && !PLAYER.test(named)) return void ctx.host.append(K.failed(named + ' is not a player id'), K.link('YOUR RECORD', '#lab/record'));
-    if (hulls) return void pane(ctx, async () => {
-      const me = await acct(), id = named || (me && me.player_id);
-      if (!id) throw new Error('No player selected.');
-      return { id, own: !!(me && me.player_id === id), ach: achievements(id, await S.playerAchievements(id)) };
-    }, (d, p) => drawHulls(d, p), 'READING THE RECORD');
-    /* Four reads of very different speed. Each part is drawn when its own read lands: who it is first, then the
-       tallies, the ranks and the head to head, each with its own reading or failure. `undefined` = still reading. */
-    const d = { id: named || null, own: false, ach: undefined, profile: undefined, snap: undefined, harm: undefined, err: {} };
-    const slot = K.stack(K.loading('READING THE RECORD')), find = K.input('Find a player', 'NAME OR 1-194', ''), found = K.col();
-    ctx.host.append(slot);
-    /* Typing lists the players found; Enter opens the first of them (or the id as typed). */
-    const sug = { q: '', list: null, turn: 0 };
-    const pickOf = pl => '#lab/record/' + pl.player_id;
-    async function look(q, thenPick) {
-      const turn = ++sug.turn;
-      found.replaceChildren(K.loading('LOOKING'));
-      try {
-        const res = await S.playerSearch(q);
-        if (!ctx.alive() || turn !== sug.turn) return;
-        const list = ((res && res.results) || []).filter(pl => PLAYER.test(pl.player_id || '')).slice(0, 6);
-        sug.q = q; sug.list = list;
-        if (thenPick && list.length) return Shell.go(pickOf(list[0]));
-        found.replaceChildren(...(list.length ? list.map((pl, i) => K.tight(K.link(K.up(pl.username || pl.player_id), pickOf(pl), i ? 'accent' : 'primary'), K.sp(), K.L(pl.player_id, 'hint'))) : [K.empty('NO PLAYER FOUND')]));
-      } catch (err) { if (ctx.alive() && turn === sug.turn) found.replaceChildren(K.failed(why(err), () => look(q, thenPick), true)); }
-    }
-    let typing = null;
-    ctx.cleanup(() => clearTimeout(typing));
-    find.field.addEventListener('input', () => {
-      clearTimeout(typing);
-      const q = find.field.value.trim();
-      if (q.length < 2 || PLAYER.test(q)) { sug.turn++; sug.list = null; found.replaceChildren(); return; }
-      typing = setTimeout(() => { if (ctx.alive()) look(q, false); }, 300);
-    });
-    find.field.addEventListener('keydown', e => {
-      if (e.key !== 'Enter') return;
-      e.preventDefault(); clearTimeout(typing);
-      const q = find.field.value.trim();
-      if (!q) return;
-      if (PLAYER.test(q)) return Shell.go('#lab/record/' + q);
-      if (sug.q === q && sug.list && sug.list.length) return Shell.go(pickOf(sug.list[0]));
-      look(q, true);
-    });
-    const paint = () => {
-      if (!ctx.alive()) return;
-      const held = slot.contains(document.activeElement) && document.activeElement === find.field;
-      try { const out = drawRecord(d, { find, found, again }); slot.replaceChildren(); K.add(slot, [out]); } catch (e) { slot.replaceChildren(K.failed(e)); }
-      if (held) find.field.focus();
-    };
-    /* Each part settles: its reading, or a failure with a retry. One that does not answer in `WAIT[key]` is a
-       failure too, so no line of the record reads forever. The tallies last drawn for this player stay on screen
-       while they are read again. */
-    const WAIT = { ach: 45000 * patience(), profile: 20000 * patience(), snap: 20000 * patience(), harm: 30000 * patience() };
-    const part = (key, read) => {
-      const kept = key === 'ach' ? tallied.get(d.id) : undefined;
-      d[key] = kept; delete d.err[key];
-      return within(Promise.resolve().then(read), WAIT[key], RECORD_PART[key]).then(v => { d[key] = v == null ? null : v; if (key === 'ach' && v) tallied.set(d.id, v); }, e => { if (d[key] === undefined || d[key] === null) { d[key] = null; d.err[key] = why(e); } }).then(paint);
-    };
-    const READS = { ach: () => S.playerAchievements(d.id).then(a => achievements(d.id, a)), profile: () => S.playerProfile(d.id), snap: () => S.gameStats(), harm: () => S.harm('30d') };
-    function again(key) { if (key === 'ach') tallied.delete(d.id); part(key, READS[key]); paint(); }
-    acct().then(me => {
-      if (!ctx.alive()) return;
-      d.id = named || (me && me.player_id) || null;
-      if (!d.id) return void slot.replaceChildren(K.failed('No player selected.'));
-      d.own = !!(me && me.player_id === d.id);
-      for (const key of d.own ? ['ach', 'profile', 'snap', 'harm'] : ['ach', 'profile', 'snap']) part(key, READS[key]);
-      paint();
-    });
-  }
-  /* The tallies last read, by player, for this session. */
-  const tallied = new Map();
-  const RECORD_PART = { ach: 'The tallies', profile: 'The player', snap: 'The ranks', harm: 'The head to head' };
-  function achievements(id, a) {
-    if (!a || a.player_id !== id || !Array.isArray(a.hulls)) throw new Error('Service record unavailable.');
-    return a;
-  }
-  function drawRecord(d, ui2) {
-    const a = d.ach || {}, c = key => counter(a, key), who = (d.profile && d.profile.entity && d.profile.entity.Player) || {}, guild = d.profile && d.profile.guild;
-    const isAlpha = key => key.startsWith('alpha_');
-    const n = key => (c(key) == null ? '—' : key.startsWith('ore_') ? big(c(key)) : isAlpha(key) ? alpha(c(key)) : int(c(key)));
-    const sub = (label, key, after) => (c(key) == null ? '' : isAlpha(key) ? label : label + ' ' + n(key) + (after ? ' ' + after : ''));
-    /* A tile and the reading under it; an Alpha reading under it is drawn by K.alpha. */
-    const tile = (label, key, under, underKey, t, after) => { const b = K.stat(label, n(key), sub(under, underKey, after), t); if (isAlpha(underKey) && c(underKey) != null) b.lastChild.append(' ', alpha(c(underKey), 'hint')); return b; };
-    const tops = (d.snap && d.snap.players_top) || {}, rank = key => { const row = (tops[key] || []).find(x => x.player_id === d.id); return row ? '#' + int(row.rank) : '—'; };
-    /* One part of the record: still reading, failed in the backend's words, or drawn. */
-    const partOf = (key, what, draw) => (d[key] === undefined ? K.loading(what) : d.err[key] ? K.failed(d.err[key], () => ui2.again(key), true) : draw());
-    const awards = AWARDS.map(([key, name, icon, ladder]) => { const v = c(key), rungs = LADDER[ladder], tier = v == null ? 0 : rungs.filter(x => v >= x).length; return { key, name, icon, v, tier, next: rungs[tier] || null, feat: ladder === 'feat' }; });
-    const earned = awards.filter(x => x.tier > 0);
-    const award = x => {
-      const tail = x.tier && (x.feat || !x.next) ? K.B('EARNED', 'solid') : (() => { const w = K.el('div'); w.style.width = '70px'; w.append(K.bar(x.v == null || !x.next ? 0 : x.v / x.next * 100)); return K.tight(x.tier ? K.B('TIER ' + x.tier, 'solid') : null, w); })();
-      const b = K.bxrow(K.ibox(x.icon, x.tier ? 'accent-primary' : 'accent-secondary'), K.col(el(x.name), x.v == null ? el('NOT RECORDED', 'hint') : x.feat ? el(x.tier ? 'DONE' : 'NOT YET', 'hint') : K.add(el('', 'hint'), [isAlpha(x.key) ? alpha(x.v, 'hint') : n(x.key), x.next ? ' OF ' : null, x.next ? (isAlpha(x.key) ? alpha(x.next, 'hint') : big(x.next)) : null])), tail);
-      b.children[1].classList.add('sx-flush'); b.children[1].style.flex = '1'; b.style.padding = 'var(--spacing-xs) var(--spacing-sm)';
-      return b;
-    };
-    const against = ((d.harm && d.harm.guilds) || []).map(g => ({ g, by: Number(g.raids_by && g.raids_by.landed) || 0, on: Number(g.raids_on && g.raids_on.landed) || 0 })).filter(x => x.by + x.on > 0).sort((x, y) => (y.by + y.on) - (x.by + x.on)).slice(0, 5);
-    const unread = Object.keys(a.unavailable || {});
-    const ourGuild = d.harm && Array.isArray(d.harm.ours) && d.harm.ours.length > 1 ? 'OUR GUILDS' : 'OUR GUILD';
-    const name = d.own ? 'YOU' : (n => (n === d.id ? '' : K.up(n)))(Shell.named(who.name || '', d.id));
-    /* Whose record this is: one player's own acts, from their first block. A raid a Replicant ran is in that
-       Replicant's record, and in Armada ▸ Raids, not here. */
-    const scope = K.tight(K.L((d.own ? 'YOU ALONE' : d.id + ' ALONE') + ' · SINCE THE FIRST BLOCK', 'hint'), K.sp(), d.own ? K.link('WHOLE ARMADA · 24 H', '#armada/raids') : null);
-    const tallies = [].concat(partOf('ach', 'READING THE TALLIES', () => [scope,
-      tightGrid(3, tile('RAIDS WON', 'raids_won', 'OF', 'raids_launched', '', 'STARTED'), tile('ORE TAKEN', 'ore_seized', 'LOST', 'ore_forfeited'), tile('DESTROYED', 'kills', 'LOST', 'structs_lost'),
-        tile('ORE MINED', 'ore_mined', 'REFINED', 'alpha_refined'), tile('DAMAGE DEALT', 'damage_dealt', 'TAKEN', 'damage_taken'), tile('REPELLED', 'raids_repelled', 'BUILT', 'structs_built', 'primary')),
-      K.L('AWARDS · ' + earned.length + ' OF ' + awards.length, 'hint'), ...earned.concat(awards.filter(x => !x.tier)).map(award)]));
-    const left = K.col(
-      K.row(K.pp(who.pfpClientRenderAttributes || null, 32), K.col(K.L((name ? name + ' ' : '') + d.id), d.profile === undefined ? K.loading('READING') : el(K.up((guild && (guild.name || guild.tag)) || who.guildId || 'NO GUILD'), 'hint')), K.sp(), rank('alpha') !== '—' ? K.B(rank('alpha') + ' BY ALPHA', 'solid') : null, d.own ? null : K.link('YOUR RECORD', '#lab/record')),
-      ...tallies);
-    left.firstChild.classList.add('sx-flush');
-    const right = K.stack(
-      /* The head to head is the whole guild's, not this player's (mcp_harm: `ours` are our guilds): its title says
-         so (D3). Each rival's name has a line of its own and is read whole (L1). */
-      d.own ? K.sec(ourGuild + ' · RAIDS · 30 DAYS', partOf('harm', 'READING', () => (against.length ? against.map(x => { const row = K.col(K.link(K.up(x.g.name || x.g.guild_id), () => Shell.dossier(x.g.guild_id)), K.tight(K.L(int(x.by) + ' WON', x.by > x.on ? 'primary' : ''), K.sp(), K.L(int(x.on) + ' LOST', x.by < x.on ? 'destructive' : 'hint'))); row.firstChild.classList.add('sx-whole'); row.firstChild.title = x.g.guild_id; row.classList.add('sx-flush'); return row; }) : K.empty(d.harm ? 'NO RAIDS EITHER WAY' : 'NOT READ')))) : null,
-      K.sec('WHERE ' + (d.own ? 'YOU RANK' : 'THEY RANK'), partOf('snap', 'READING', () => [K.kv('ALPHA', rank('alpha')), K.kv('ORE', rank('ore')), K.kv('POWER', rank('structs_load'))])),
-      d.ach ? K.sec('RECORD', K.kv('COMBAT', a.coverage && a.coverage.combat === 'full' ? 'RECORDED' : 'NOT RECORDED', a.coverage && a.coverage.combat === 'full' ? 'primary' : 'warning'), ...unread.map(k => K.kv(k === 'ledger' ? 'ALPHA' : words(k), 'NOT READ', 'warning')), K.kv('BLOCK', int(a.height))) : null,
-      K.col(K.link('HULL TALLY', '#lab/record/hulls' + (d.own ? '' : '/' + d.id)), K.link('HISTORY', '#lab/operations/player/' + d.id), K.link('DOSSIER', () => Shell.dossier(d.id))),
-      K.sec('SEE ANOTHER PLAYER', ui2.find, ui2.found));
-    return K.grid('minmax(0, 1fr) 200px', left, right);
-  }
-  function drawHulls(d, p) {
-    const all = d.ach.hulls, num = v => (fin(v) ? Number(v) : null);
-    let rows = ui.hulls === 'combat' ? all.filter(h => num(h.kills) != null || num(h.damage) != null) : all.slice();
-    if (ui.hulls === 'lost') rows = all.slice().sort((x, y) => (num(y.lost) || 0) - (num(x.lost) || 0));
-    const per = 11, pages = Math.max(1, Math.ceil(rows.length / per)), page = Math.min(ui.hullPage, pages - 1), shown = rows.slice(page * per, page * per + per);
-    const total = key => { const v = all.map(h => num(h[key])).filter(x => x != null); return v.length ? int(v.reduce((x, y) => x + y, 0)) : '—'; };
-    /* BUILT per hull counts the builds whose struct the guild can still name (achievements.rs name_built_hulls: a
-       struct destroyed since is no longer an object, so its build has no type). LOST counts every one destroyed.
-       The two are not parts of one whole, so LOST is never written "OF" BUILT (D2), and a hull whose named builds
-       are fewer than its losses has no kills-each figure: its denominator is known to be short. */
-    const sumBuilt = all.map(h => num(h.built)).filter(x => x != null).reduce((x, y) => x + y, 0), everBuilt = counter(d.ach, 'structs_built');
-    const partial = everBuilt != null && sumBuilt < everBuilt;
-    const each = h => (num(h.kills) != null && num(h.built) > 0 && num(h.built) >= (num(h.lost) || 0) ? num(h.kills) / num(h.built) : null);
-    const traded = all.filter(h => each(h) != null), best = traded.slice().sort((x, y) => each(y) - each(x))[0], worst = traded.filter(h => num(h.lost) > 0).sort((x, y) => each(x) - each(y))[0];
-    const side = (title, h, t) => K.sec(title, h ? [K.tight(K.L(K.structName(h.type))), K.kv('KILLS EACH', each(h).toFixed(1), t), K.kv(partial ? 'BUILT · TYPE KNOWN' : 'BUILT', int(h.built)), K.kv('LOST', int(h.lost), t === 'warning' && num(h.lost) ? 'destructive' : '')] : K.empty('NOT ENOUGH COMBAT'));
-    const ambits = (d.ach.ambits && d.ach.ambits.kills) || {};
-    const set = (k, v) => { ui[k] = v; if (k === 'hulls') ui.hullPage = 0; p.paint(); };
-    return K.grid('minmax(0, 1fr) 200px',
-      K.stack(chips(K.back('RECORD', '#lab/record' + (d.own ? '' : '/' + d.id)), K.L(d.own ? 'HULLS' : 'HULLS · ' + d.id), K.sp(), chip('COMBAT', ui.hulls === 'combat', () => set('hulls', 'combat')), chip('ALL ' + all.length, ui.hulls === 'all', () => set('hulls', 'all')), chip('LOST MOST', ui.hulls === 'lost', () => set('hulls', 'lost'))),
-        shown.length ? K.table([['HULL', 36], [partial ? 'BUILT · KNOWN' : 'BUILT', 18], ['LOST', 12], ['KILLS', 12], ['DAMAGE', 22]], shown.map(h => [el(K.structName(h.type)), int(h.built), num(h.lost) ? K.L(int(h.lost), 'destructive') : int(h.lost), best && h === best ? K.L(int(h.kills), 'primary') : int(h.kills), int(h.damage)])) : K.empty(all.length ? 'NO COMBAT RECORDED' : 'NO HULLS RECORDED'),
-        K.tight(K.L(rows.length ? (page * per + 1) + '–' + (page * per + shown.length) + ' OF ' + rows.length : '0', 'hint'), K.sp(), page > 0 ? K.link('BACK', () => set('hullPage', page - 1)) : null, page < pages - 1 ? K.link('NEXT', () => set('hullPage', page + 1)) : null)),
-      K.stack(side('BEST HULL', best, 'primary'), worst && worst !== best ? side('WORST TRADE', worst, 'warning') : null,
-        K.sec('TOTAL · SINCE THE FIRST BLOCK', K.kv('BUILT', everBuilt != null ? int(everBuilt) : total('built')), partial ? K.kv('TYPE KNOWN', int(sumBuilt)) : null, K.kv('LOST', total('lost')), K.kv('KILLS', total('kills')), ...['space', 'air', 'land', 'water'].filter(k => fin(ambits[k])).map(k => K.tight(K.sic(k), K.L(K.up(k), 'hint'), K.sp(), K.L(int(ambits[k]))))),
-        K.link('TEST IN THE SIMULATOR', '#sim')));
-  }
-
-  /* ── Lookup: find a player, read one object ──────────────────────────── */
-  /* A planet, as a player reads one (W15): who owns it, its shield and ore, whether it is open and whether it is
-     being raided, then what stands in each ambit. The chain's own fields are under CHAIN RECORD, shut until asked for. */
-  const LIVE_RAID = new Set(['initiated', 'ongoing', 'shieldsVulnerable']);
-  function planetSummary(id, rec, body, main, seen, o) {
-    const attrs = body.planetAttributes || {}, grid = body.gridAttributes || {}, s = seen || {};
-    const owner = PLAYER.test(s.owner || '') ? s.owner : PLAYER.test(main.owner || '') ? main.owner : '';
-    const ownerName = s.owner_name ? K.up(Shell.named(s.owner_name, owner)) : '';
-    const shield = fin(s.planetary_shield) ? s.planetary_shield : fin(attrs.planetaryShield) ? attrs.planetaryShield : null;
-    const ore = fin(s.stored_ore) ? s.stored_ore : null, ground = fin(grid.ore) ? grid.ore : null;
-    const raid = String(s.raid_status || ''), live = LIVE_RAID.has(raid), end = raid ? K.raidEnd(raid) : null;
-    const armed = fin(attrs.blockStartRaid) && Number(attrs.blockStartRaid) > 0 ? Number(attrs.blockStartRaid) : fin(s.block_start_raid) && Number(s.block_start_raid) > 0 ? Number(s.block_start_raid) : null;
-    const ownerLink = owner ? (a => { a.title = owner; return a; })(obj(owner, ownerName ? ownerName + ' ' + owner : owner)) : K.L('UNCLAIMED', 'hint');
-    /* The planet by the name its own record carries (kept for every other screen), its id beside it. */
-    K.places.set(id, main.name || K.places.name(id));
-    const head = K.flow(K.places.name(id) ? K.place(id, null, { link: false, room: true }) : K.L('PLANET ' + id), live ? K.B('UNDER RAID', 'destructive') : seen ? K.B('NO RAID') : null,
-      s.owner_defenses_secure === false ? K.B('OPEN', 'warning') : s.owner_defenses_secure === true ? K.B('SECURE') : null, s.owner_overloaded ? K.B('OWNER OFFLINE', 'warning') : null, main.status ? K.L(K.up(main.status), 'hint') : null);
-    const ambits = ['space', 'air', 'land', 'water'].filter(a => Array.isArray(main[a]));
-    const slots = a => (fin(main[a + 'Slots']) ? Number(main[a + 'Slots']) : main[a].length), held = a => main[a].filter(x => OBJ.test(x || ''));
-    const fleets = Array.isArray(s.fleets) ? s.fleets.filter(x => OBJ.test(x || '')) : null;
-    const raw = o.scalars(main).filter(k => !/ttributes$/.test(k)), rawAttrs = o.scalars(attrs), rawGrid = o.scalars(grid);
-    return [head, K.grid('minmax(0, 1fr) 220px',
-      K.stack(
-        K.sec('PLANET', K.kv('OWNER', ownerLink), K.kv('SHIELD', shield == null ? '—' : int(shield)), K.kv('ORE STORED', ore == null ? '—' : int(ore), ore ? 'warning' : ''), K.kv('ORE IN THE GROUND', ground == null ? '—' : int(ground)),
-          fleets ? K.kv('FLEETS HERE', fleets.length ? K.flow(...fleets.slice(0, 6).map(x => obj(x))) : '0') : null),
-        K.sec('RAID', !seen ? K.kv('STATE', 'NOT READ', 'warning') : raid ? [K.kv('STATE', end.result + (end.cause ? ' · ' + end.cause : ''), live ? 'destructive' : ''),
-          PLAYER.test(s.raider_id || '') ? K.kv('BY', (a => { a.title = s.raider_id; return a; })(obj(s.raider_id, s.raider_name ? K.up(Shell.named(s.raider_name, s.raider_id)) + ' ' + s.raider_id : s.raider_id))) : null,
-          OBJ.test(s.raiding_fleet || '') ? K.kv('FLEET', obj(s.raiding_fleet)) : null, armed ? K.kv('PROOF FROM BLOCK', int(armed)) : null] : K.kv('STATE', 'NO RAID'),
-          K.link('AFTER ACTION', '#lab/history/raid/' + id)),
-        ambits.length ? K.sec('STRUCTS', ambits.map(a => K.tight(K.sic(a), K.L(K.up(a), 'hint'), K.L(held(a).length + ' OF ' + slots(a), 'hint'), K.sp(), ...held(a).slice(0, 6).map(x => obj(x))))) : null),
-      K.stack(
-        K.sec('DO', K.link('OPEN ON THE MAP', () => Shell.map(id)), K.link('DOSSIER', () => Shell.dossier(id)), owner ? K.link('OWNER RECORD', '#lab/record/' + owner) : null, K.link('HISTORY', '#lab/operations/subject/' + id), K.kv('BLOCK', int(rec.height))),
-        K.sec('CHAIN RECORD', o.open.raw ? [...raw.map(k => K.kv(o.label(k), o.show(k, main[k]))), ...rawAttrs.map(k => K.kv(o.label(k), o.show(k, attrs[k]))), ...rawGrid.map(k => K.kv(o.label(k), o.show(k, grid[k])))] : null,
-          K.link(o.open.raw ? 'HIDE' : 'SHOW ' + (raw.length + rawAttrs.length + rawGrid.length) + ' FIELDS', () => { o.open.raw = !o.open.raw; o.again(); }))))];
-  }
-  const POWER_KEYS = new Set(['capacity', 'load', 'structsLoad', 'connectionCapacity', 'power', 'connectionCapacityMaximum']);
-  function lookup(ctx, rest) {
-    const q0 = rest[0] === 'find' ? rest.slice(1).join('/') : '';
-    const find = K.input('Find', 'NAME OR ID · 1-194 · 2-223', q0);
-    const run = () => { const q = find.field.value.trim(); if (q) Shell.go(OBJ.test(q) ? '#lab/lookup/object/' + q : '#lab/lookup/find/' + encodeURIComponent(q)); };
-    find.field.addEventListener('keydown', e => { if (e.key === 'Enter') run(); });
-    ctx.host.append(K.row(K.L('LOOKUP'), find, K.btn('FIND', 'secondary', run)));
-    if (rest[0] === 'object') {
-      const id = rest[1] || '';
-      if (!OBJ.test(id)) return void ctx.host.append(K.failed('Use an exact object ID'));
-      /* A planet's page is its own summary (W15), with DOSSIER one press away: the float is not laid over it. */
-      if (!PLANET.test(id) && window.Dossier && Shell.dossier !== plainDossier) setTimeout(() => { if (ctx.alive()) Shell.dossier(id); }, 0);
-      /* A planet is read twice: its chain record, and what the app observes there now (owner, shield, raid). The
-         second is the summary a player came for; when it cannot be read the record is still drawn. */
-      const isPlanet = PLANET.test(id), open = { raw: !isPlanet };
-      pane(ctx, async () => { const [recs, seen] = await Promise.all([S.objectRecords([id]), isPlanet ? Promise.resolve().then(() => S.raidState(id)).catch(() => null) : null]); return Object.assign({}, recs, { seen: seen && seen.snapshot ? seen.snapshot : null }); }, (d, p) => {
-        const rec = ((d && d.records) || []).find(x => x.id === id);
-        if (!rec) return K.empty('NO RECORD RETURNED');
-        if (rec.absent) return K.empty('NO SUCH OBJECT · ' + id);
-        if (rec.error) return K.failed(rec.error);
-        const body = rec.record || {}, mainKey = Object.keys(body).find(k => body[k] && typeof body[k] === 'object' && !Array.isArray(body[k]) && body[k].id === id) || Object.keys(body)[0], main = body[mainKey] || {};
-        const scalars = o => Object.keys(o || {}).filter(k => o[k] !== '' && o[k] != null && typeof o[k] !== 'object');
-        const show = (k, v) => (OBJ.test(String(v)) && String(v) !== id ? obj(String(v)) : POWER_KEYS.has(k) && fin(v) ? K.watts(v) : /^structs1[0-9a-z]{20,}$/.test(String(v)) ? address(v) : K.whole(K.up(v)));
-        const label = k => words(k.replace(/([a-z])([A-Z])/g, '$1 $2'));
-        if (isPlanet) return planetSummary(id, rec, body, main, d.seen, { open, again: () => p.paint(), scalars, show, label });
-        const grid = body.gridAttributes || {}, kind = id.split('-')[0];
-        const lists = Object.keys(main).filter(k => Array.isArray(main[k]) && main[k].some(x => OBJ.test(x || '')));
-        return K.grid('minmax(0, 1fr) 220px',
-          K.stack(K.sec((KIND[kind] || 'OBJECT') + ' ' + id, scalars(main).filter(k => !/ttributes$/.test(k)).slice(0, 14).map(k => K.kv(label(k), show(k, main[k])))),
-            lists.length ? K.sec('HOLDS', lists.map(k => K.tight(K.L(K.up(k), 'hint'), K.sp(), ...main[k].filter(x => OBJ.test(x || '')).slice(0, 6).map(x => obj(x))))) : null),
-          K.stack(scalars(grid).length ? K.sec('GRID', scalars(grid).slice(0, 9).map(k => K.kv(words(k.replace(/([a-z])([A-Z])/g, '$1 $2')), show(k, grid[k])))) : null,
-            K.sec('DO', kind === '1' ? [K.link('SERVICE RECORD', '#lab/record/' + id), K.link('HISTORY', '#lab/operations/player/' + id)] : null, kind === '9' ? K.link('OPEN ON THE MAP', () => Shell.map(id)) : null, kind !== '1' ? K.link('HISTORY', '#lab/operations/subject/' + id) : null, K.kv('BLOCK', int(rec.height)))));
-      }, 'READING ' + id);
-      return;
-    }
-    if (!q0) return void ctx.host.append(K.empty('NAME A PLAYER OR AN OBJECT'));
-    pane(ctx, () => S.playerSearch(q0), d => {
-      const list = (d && d.results) || [];
-      return list.length ? K.table([['PLAYER', 40], ['ID', 20], ['GUILD', 20], ['PLANET', 20]], list.map(pl => [el(K.up(Shell.named(pl.username || '—', pl.player_id))), pl.player_id, guildCell(pl), pl.planet_id ? K.place(pl.planet_id, pl.planet_name, { link: false }) : '—']), { onRow: i => Shell.go('#lab/lookup/object/' + list[i].player_id), doors: peopleRows(list).doors }) : K.empty('NO PLAYER FOUND');
-    }, 'LOOKING');
-  }
-
   /* ── The room ────────────────────────────────────────────────────────── */
-  const OWNS = { growth: 'telemetry', network: 'telemetry', charts: 'stats', lookup: 'record', operations: 'history', sound: 'stats', trace: 'stats' };
+  /* Intel ▸ Dossier is dossier.js: one page per object. The addresses it replaced (#lab/record…, #lab/lookup…) are
+     its own to redirect. */
+  const OWNS = { growth: 'telemetry', network: 'telemetry', charts: 'stats', lookup: 'dossier', record: 'dossier', operations: 'history', sound: 'stats', trace: 'stats' };
   Shell.register('lab', {
     title: 'Intel',
-    about: 'stats, telemetry, grass, history, record',
-    subs: [['stats', 'STATS'], ['telemetry', 'TELEMETRY'], ['grass', 'GRASS'], ['history', 'HISTORY'], ['record', 'RECORD']],
+    about: 'stats, telemetry, grass, history, dossier',
+    subs: [['stats', 'STATS'], ['telemetry', 'TELEMETRY'], ['grass', 'GRASS'], ['history', 'HISTORY'], ['dossier', 'DOSSIER']],
     owns: part => OWNS[part] || null,
     render(ctx) {
       const r = ctx.rest;
@@ -1328,7 +1095,8 @@
       if (ctx.sub === 'telemetry') return telemetry(ctx);
       if (ctx.sub === 'grass') return grass(ctx);
       if (ctx.sub === 'history') return history(ctx);
-      return record(ctx);
+      if (!window.Dossier) return void ctx.host.append(K.failed('The dossier is not loaded.'));
+      return window.Dossier.page(ctx);
     },
   });
 })();

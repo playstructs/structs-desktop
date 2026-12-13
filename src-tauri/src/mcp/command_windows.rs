@@ -73,7 +73,72 @@ pub fn reopen_console_if_persisted(app: &tauri::AppHandle) {
 /// until all workspace capabilities have passed native acceptance.
 #[tauri::command(async)]
 pub fn open_console_window(app: tauri::AppHandle, route: Option<String>) -> Result<(), String> {
-    open_console_at(app,CONSOLE_LABEL,route.filter(|route| !retired_route(route)))
+    let route = route.filter(|route| !retired_route(route));
+    // A map is a window of its own (`console/map-window.html`): a `map/...`
+    // route opens that window and leaves the Console on the screen it shows.
+    if let Some(route) = route.as_deref() {
+        match map_door(console_route(route)?) {
+            MapDoor::Place { planet_id, fleet_id, struct_id } => {
+                return crate::mcp::raid_view::mcp_raid_view_open(app, planet_id, fleet_id, struct_id, None).map(|_| ());
+            }
+            MapDoor::Simulator => return crate::simulator::simulator_open(app),
+            MapDoor::Console => {}
+        }
+    }
+    open_console_at(app,CONSOLE_LABEL,route)
+}
+
+/// Where a Console route that names a map really leads. The Console draws no
+/// map: a planet or a fleet is shown in its own map window, `map/sim` is the
+/// Simulator, and anything else is a Console screen.
+#[derive(Debug, PartialEq)]
+pub(crate) enum MapDoor {
+    Place { planet_id: Option<String>, fleet_id: Option<String>, struct_id: Option<String> },
+    Simulator,
+    Console,
+}
+
+pub(crate) fn map_door(route: &str) -> MapDoor {
+    let place = |target: &str, hull: Option<&str>| {
+        let planet = target.starts_with("2-");
+        MapDoor::Place {
+            planet_id: planet.then(|| target.to_string()),
+            fleet_id: (!planet).then(|| target.to_string()),
+            struct_id: hull.map(str::to_string),
+        }
+    };
+    match route.split('/').collect::<Vec<_>>().as_slice() {
+        ["map", "sim"] => MapDoor::Simulator,
+        ["map", target] | ["map", target, "log"] => place(target, None),
+        ["map", target, "struct", hull] => place(target, Some(hull)),
+        _ => MapDoor::Console,
+    }
+}
+
+#[cfg(test)]
+mod map_door_tests {
+    use super::{console_route, map_door, MapDoor};
+
+    /// Every `map/...` route the gate accepts opens the map window (or the
+    /// Simulator), never a Console screen; every other route stays a Console one.
+    #[test]
+    fn a_map_route_opens_the_map_window() {
+        let place = |planet: Option<&str>, fleet: Option<&str>, hull: Option<&str>| MapDoor::Place {
+            planet_id: planet.map(str::to_string), fleet_id: fleet.map(str::to_string), struct_id: hull.map(str::to_string),
+        };
+        assert_eq!(map_door(console_route("map/2-8812").unwrap()), place(Some("2-8812"), None, None));
+        assert_eq!(map_door(console_route("map/9-17").unwrap()), place(None, Some("9-17"), None));
+        assert_eq!(map_door(console_route("map/2-8812/log").unwrap()), place(Some("2-8812"), None, None));
+        assert_eq!(map_door(console_route("map/9-17/struct/5-9021").unwrap()), place(None, Some("9-17"), Some("5-9021")));
+        assert_eq!(map_door(console_route("map/sim").unwrap()), MapDoor::Simulator);
+        for route in ["map", "armada", "armada/raids", "comms", "energy/grid"] {
+            assert_eq!(map_door(console_route(route).unwrap()), MapDoor::Console, "{route}");
+        }
+        // What the gate refuses never reaches a window.
+        for route in ["map/1-61", "map/5-9021", "map/2-8812/struct/2-1", "map/sim/extra"] {
+            assert!(console_route(route).is_err(), "{route}");
+        }
+    }
 }
 
 #[tauri::command(async)]
@@ -307,17 +372,27 @@ fn desktop_route(route: &str) -> bool {
             }
         }
         ["lab", rest @ ..] => match rest {
-            ["stats" | "telemetry" | "grass" | "history" | "record"]
+            ["stats" | "telemetry" | "grass" | "history" | "record" | "dossier"]
             | ["stats", "galaxy" | "economy" | "engine" | "best" | "charts" | "contest"]
             | ["telemetry", "join" | "learn" | "stay" | "leaving" | "data"] | ["telemetry", "data", "history"]
-            | ["grass", "watches"] | ["history", "me" | "armada" | "guild" | "acts" | "raid" | "hour"] | ["record", "hulls"] => true,
+            | ["grass", "watches"] | ["history", "me" | "armada" | "guild" | "acts" | "raid" | "hour"] | ["record", "hulls" | "versus"] => true,
             ["stats", "charts", "saved", chart] => text(chart, 480),
             ["stats", "charts", "providers", list] => {
                 let ids: Vec<&str> = list.split("%2C").collect();
                 ids.len() <= 8 && ids.iter().all(|provider| id(provider, "10"))
             }
             ["history", "raid", planet] => id(planet, "2"),
-            ["record", player] | ["record", "hulls", player] => id(player, "1"),
+            // The dossier: one page per object (console/dossier.js); a player's has three more views.
+            ["dossier", subject] => object(subject),
+            ["dossier", player, "awards" | "hulls" | "versus"] => id(player, "1"),
+            // A planet's page with the move ticket open (the map window's move button lands here).
+            ["dossier", planet, "move"] => id(planet, "2"),
+            ["dossier", player, "versus", other] => id(player, "1") && id(other, "1"),
+            ["dossier", "find", words] => text(words, 120),
+            // The addresses the dossier replaced: each still opens, and redirects into it.
+            ["record", player] | ["record", "hulls" | "versus", player] => id(player, "1"),
+            ["record", "versus", left, right] => id(left, "1") && id(right, "1"),
+            ["lookup", subject] => object(subject),
             _ => false,
         },
         ["cluster", rest @ ..] => match rest {
@@ -536,7 +611,7 @@ pub const KINDS: [&str; 13] = [
 ];
 
 /// The Console screen for one object, by kind. A chain object opens its
-/// dossier (`lab/lookup/object/<id>`); a guild its own room; an Order and a
+/// dossier (`lab/dossier/<id>`); a guild its own room; an Order and a
 /// Behaviour the Armada screen that edits them; a raid (named by its planet)
 /// the raid on that planet. The id must be of the kind named.
 pub fn dossier_route(kind: &str, id: &str) -> Result<String, String> {
@@ -566,7 +641,7 @@ pub fn dossier_route(kind: &str, id: &str) -> Result<String, String> {
                 "fleet" => "9-", "provider" => "10-", _ => "11-",
             };
             if !id.starts_with(prefix) { return Err(format!("'{id}' is not a {kind}")); }
-            format!("lab/lookup/object/{id}")
+            format!("lab/dossier/{id}")
         }
     };
     console_route(&route)?;
@@ -960,12 +1035,20 @@ mod tests {
             "lab/stats/contest", "lab/telemetry", "lab/telemetry/join", "lab/telemetry/learn", "lab/telemetry/stay", "lab/telemetry/leaving",
             "lab/telemetry/data", "lab/telemetry/data/history", "lab/grass", "lab/grass/watches", "lab/history", "lab/history/me",
             "lab/history/armada", "lab/history/guild", "lab/history/acts", "lab/history/raid", "lab/history/raid/2-17", "lab/record",
-            "lab/record/1-194", "lab/record/hulls", "lab/record/hulls/1-194"]);
+            "lab/record/1-194", "lab/record/hulls", "lab/record/hulls/1-194", "lab/record/versus", "lab/record/versus/1-194",
+            "lab/record/versus/1-194/1-88", "lab/lookup/2-17", "lab/lookup/object/2-17",
+            "lab/dossier", "lab/dossier/1-194", "lab/dossier/0-1", "lab/dossier/2-17", "lab/dossier/4-7", "lab/dossier/5-812", "lab/dossier/9-88",
+            "lab/dossier/3-2", "lab/dossier/6-4", "lab/dossier/10-3", "lab/dossier/11-9", "lab/dossier/1-194/awards", "lab/dossier/1-194/hulls",
+            "lab/dossier/1-194/versus", "lab/dossier/1-88/versus/1-194", "lab/dossier/find/kestrel", "lab/dossier/find/outer%20harbour",
+            "lab/dossier/2-17/move"]);
         refuses(&["lab/stats/other", "lab/stats/charts/saved", "lab/stats/charts/saved/%00", "lab/stats/charts/saved/a/b",
             "lab/stats/charts/providers/11-4", "lab/stats/charts/providers/10-4,10-9", "lab/stats/charts/providers/10-4%2C",
             "lab/stats/charts/providers/10-1%2C10-2%2C10-3%2C10-4%2C10-5%2C10-6%2C10-7%2C10-8%2C10-9", "lab/telemetry/other",
             "lab/telemetry/join/history", "lab/grass/other", "lab/history/raid/9-17", "lab/history/other", "lab/record/2-194",
-            "lab/record/hulls/0-1", "lab/record/1-194/extra"]);
+            "lab/record/hulls/0-1", "lab/record/1-194/extra", "lab/dossier/7-1", "lab/dossier/1-194/other", "lab/dossier/2-17/awards",
+            "lab/dossier/1-194/move", "lab/dossier/9-88/move", "lab/dossier/2-17/move/1-194", "lab/dossier/move",
+            "lab/dossier/1-194/versus/2-17", "lab/dossier/1-194/awards/extra", "lab/dossier/find", "lab/dossier/find/%00", "lab/dossier/find/a/b",
+            "lab/record/versus/1-194/0-1", "lab/lookup/7-1"]);
     }
 
     #[test]
@@ -1155,14 +1238,18 @@ mod tests {
             "energy", "energy/power", "energy/grid", "energy/market", "energy/offers", "energy/vault",
             "guild", "guild/command", "guild/members", "guild/token", "guild/diplomacy", "guild/inbox",
             "cluster", "cluster/queue", "cluster/cluster", "cluster/engine",
-            "lab", "lab/stats", "lab/telemetry", "lab/grass", "lab/history", "lab/record",
+            "lab", "lab/stats", "lab/telemetry", "lab/grass", "lab/history", "lab/dossier", "lab/record", "lab/record/hulls", "lab/record/versus",
             "sim", "sim/challenges", "sim/record",
             "settings", "settings/status", "settings/settings", "settings/sound", "settings/accounts",
             "comms", "comms/inbox", "comms/people", "comms/search", "comms/identity", "comms/inbox/new",
             "map/2-223", "map/9-88",
+            "lab/dossier/0-12", "lab/dossier/1-61", "lab/dossier/2-223", "lab/dossier/3-2", "lab/dossier/4-17",
+            "lab/dossier/5-812", "lab/dossier/6-4", "lab/dossier/9-88", "lab/dossier/10-3", "lab/dossier/11-9",
+            "lab/dossier/1-61/awards", "lab/dossier/1-61/hulls", "lab/dossier/1-61/versus", "lab/dossier/1-61/versus/1-194", "armada/raid/2-223", "lab/dossier/2-223/move",
             "lab/lookup/object/0-12", "lab/lookup/object/1-61", "lab/lookup/object/2-223", "lab/lookup/object/3-2", "lab/lookup/object/4-17",
             "lab/lookup/object/5-812", "lab/lookup/object/6-4", "lab/lookup/object/9-88", "lab/lookup/object/10-3", "lab/lookup/object/11-9",
-            "guild/members/0-12", "guild/diplomacy/0-12", "comms/dm/1-61", "lab/record/1-61", "comms/object/2-223", "comms/object/9-88",
+            "guild/members/0-12", "guild/diplomacy/0-12", "comms/dm/1-61", "lab/record/1-61", "lab/record/hulls/1-61", "lab/record/versus/1-61",
+            "comms/object/2-223", "comms/object/9-88",
             "lab/history/raid/2-223", "energy/grid/4-17", "energy/market/10-3", "energy/offers/11-9",
             "armada/orders/defend", "settings/status/agents", "armada/orders/standdown", "armada/orders/targets", "armada/orders/harvest",
             "assets", "assets/holdings", "assets/ore", "assets/send", "assets/sweep", "assets/history", "assets/send/to/1-61", "lab/history/hour", "settings/settings/text"]);
@@ -1281,9 +1368,9 @@ mod tests {
     #[test]
     fn every_dossier_kind_opens_a_console_screen() {
         for (kind, id, route) in [
-            ("player", "1-61", "lab/lookup/object/1-61"), ("replicant", "1-271", "lab/lookup/object/1-271"), ("planet", " 2-4410 ", "lab/lookup/object/2-4410"),
-            ("fleet", "9-61", "lab/lookup/object/9-61"), ("struct", "5-9021", "lab/lookup/object/5-9021"), ("substation", "4-17", "lab/lookup/object/4-17"),
-            ("reactor", "3-2", "lab/lookup/object/3-2"), ("provider", "10-3", "lab/lookup/object/10-3"), ("agreement", "11-9", "lab/lookup/object/11-9"),
+            ("player", "1-61", "lab/dossier/1-61"), ("replicant", "1-271", "lab/dossier/1-271"), ("planet", " 2-4410 ", "lab/dossier/2-4410"),
+            ("fleet", "9-61", "lab/dossier/9-61"), ("struct", "5-9021", "lab/dossier/5-9021"), ("substation", "4-17", "lab/dossier/4-17"),
+            ("reactor", "3-2", "lab/dossier/3-2"), ("provider", "10-3", "lab/dossier/10-3"), ("agreement", "11-9", "lab/dossier/11-9"),
             ("raid", "2-4410", "armada/raids/planet/2-4410"), ("guild", "0-12", "guild/0-12"), ("order", "raid", "armada/orders/raid"),
             ("behaviour", "bh-night_raider", "armada/behaviour/night_raider"),
         ] {

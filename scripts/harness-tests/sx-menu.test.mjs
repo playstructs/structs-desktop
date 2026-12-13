@@ -4,7 +4,7 @@
 import { boot, go, settle, check, done, calls } from './_sx.mjs';
 import { SAMPLE, read } from './_menu.mjs';
 
-const ROOMS = ['armada', 'energy', 'assets', 'guild', 'work', 'intel', 'sim', 'system', 'messages', 'map'];
+const ROOMS = ['armada', 'energy', 'assets', 'guild', 'work', 'intel', 'sim', 'system', 'messages'];
 const w = await boot({ hash: '#armada', rooms: ROOMS, fixtures: ['shared'], fix: SAMPLE, extra: ['frontend/console/dossier.js', 'frontend/console/needs.js'] });
 const d = w.document, M = w.ConsoleMenu;
 const open = async () => { w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true })); await settle(w, 60); };
@@ -52,9 +52,9 @@ check('a tab picked goes there in this window', w.location.hash === '#energy/gri
 await open(); await type('2-8812');
 check('an id is the object first, with its verbs', names().slice(0, 4).join(' | ') === 'Planet 2-8812 | Watch on the map | Messages | Raid history', names().slice(0, 4).join(' | '));
 await key({ key: 'Enter' });
-check('Enter opens the dossier', w.location.hash === '#lab/lookup/object/2-8812');
+check('Enter opens the dossier page', w.location.hash === '#lab/dossier/2-8812' && !!d.querySelector('#workspace .sx-dossier') && !d.querySelector('.sx-float'));
 await open(); await type('2-8812'); await key({ key: '1', code: 'Digit1', altKey: true });
-check('⌥1 watches it on the map, in the Map room', w.location.hash === '#map/2-8812');
+check('⌥1 watches it on the map: the map window opens and the Console stays on the screen it was on', calls(w, 'mcp_raid_view_open').some(c => c.args.planetId === '2-8812') && w.location.hash === '#lab/dossier/2-8812' && !d.querySelector('#workspace iframe'), w.location.hash);
 await go(w, '#armada');
 await open(); await type('1-3021'); await key({ key: '1', code: 'Digit1', altKey: true });
 check('messaging a player opens the conversation beside the room, not a route change', w.location.hash === '#armada' && !!d.getElementById('sx-dock'), w.location.hash);
@@ -63,7 +63,7 @@ w.Shell.undock();
 await open(); await type('ash');
 check('a name finds people', names().some(n => n === 'Asher 1-3021'));
 rows().find(r => r.querySelector('.sx-name').textContent === 'Asher 1-3021').click(); await settle(w, 60);
-check('…and a click opens the dossier', w.location.hash === '#lab/lookup/object/1-3021' && !d.querySelector('.sx-float input'));
+check('…and a click opens the dossier page', w.location.hash === '#lab/dossier/1-3021' && !d.querySelector('.sx-float input'));
 
 // Pins.
 w.Shell.pin('Raid targets', '', '#armada/orders/targets');
@@ -115,6 +115,9 @@ await open(); await type('grid');
   const recall = await find('recall'), explore = await find('explore'), move = await find('move'), infuse = await find('infuse'), mint = await find('mint'), buy = await find('buy tok');
   check('M8: recall and explore are found and lead to the roster, where each replicant carries them', has(recall, 'Recall a fleet', 'armada/roster') && has(explore, 'Explore', 'armada/roster'), JSON.stringify([recall, explore]));
   check('M8: move opens the map of your planet, where the fleet is moved', has(move, 'Move the fleet', 'map/2-223'), JSON.stringify(move));
+  const there = await find('move 2-8840'), fleet = await find('move fleet 2-8840'), typed = await find('2-8840'), home = await find('move 2-223');
+  check('M8: "move" with a planet is that planet\'s dossier with the move ticket open', there[0][0] === 'Move fleet here · Korrin II · 2-8840' && there[0][1] === 'lab/dossier/2-8840/move' && fleet[0][1] === 'lab/dossier/2-8840/move', JSON.stringify([there[0], fleet[0]]));
+  check('M8: …a planet id typed carries the same verb; your own planet has none', has(typed, 'Move fleet here', 'lab/dossier/2-8840/move') && !home.some(([, r]) => /\/move$/.test(r)), JSON.stringify([typed, home]));
   check('M8: infuse opens the infuse form', has(infuse, 'Infuse', 'energy/power/infuse'), JSON.stringify(infuse));
   check('M8: mint and buy tokens open the guild token\'s Buy', has(mint, 'Buy guild tokens', 'guild/token/buy') && has(buy, 'Buy guild tokens', 'guild/token/buy'), JSON.stringify([mint, buy]));
 }
@@ -128,6 +131,65 @@ check('L6: the menu in the Console is 600 layout px wide (the window allowing)',
   await open(); await type('tre'); await settle(w, 400);
   const descOf = n => { const r = rows().find(x => x.querySelector('.sx-name').textContent === n); return r ? r.children[2].textContent : null; };
   check('T3: a found player\'s guild is named, never a bare id when a name is known', descOf('Trendy 1-303') === 'Player · Rekt Gang' && descOf('Trellis 1-304') === 'Player · 0-77', descOf('Trendy 1-303') + ' | ' + descOf('Trellis 1-304'));
+  d.querySelector('.sx-scrim').click(); await settle(w);
+}
+
+// The dossier from the menu: the words a player types for its views, a player's own verbs, the standing in words.
+{
+  w.__FIX__.mcp_player_search = a => ({ results: /kes/i.test(a.query) ? [{ player_id: '1-88', username: 'Kestrel', guild_id: '0-9', guild_name: 'Tidewright', planet_id: '2-8840', planet_name: 'Korrin II' }] : [] });
+  const find = async q => { await type(q); await settle(w, 300); return rows().map(r => [r.querySelector('.sx-name').textContent, r.dataset.route || '']); };
+  const has = (list, name, route) => list.some(([n, r]) => n === name && r === route);
+  await go(w, '#armada'); await open();
+  check('Intel\'s tab is DOSSIER, here and over the game', M.ROOMS.find(r => r.id === 'lab').subs.at(-1).join() === 'dossier,DOSSIER' && has(await find('dossier'), 'Open Intel ▸ Dossier', 'lab/dossier') && !(await find('record')).some(r => r[0] === 'Open Intel ▸ Record'));
+  const awards = await find('awards'), medals = await find('medals'), ribbons = await find('ribbons'), tally = await find('tally'), kills = await find('kills'), hulls = await find('hulls'), versus = await find('versus'), compare = await find('compare'), record = await find('record');
+  check('record, awards, medals, ribbons alone open my own awards', [awards, medals, ribbons, record].every(l => has(l, 'Awards', 'lab/record')), JSON.stringify([awards, record]));
+  check('tally, hulls, kills alone open my hull tally; versus and compare the versus view', [tally, hulls, kills].every(l => has(l, 'Hull tally', 'lab/record/hulls')) && [versus, compare].every(l => has(l, 'Versus', 'lab/record/versus')), JSON.stringify([tally, versus]));
+  const named = await find('awards kestrel');
+  check('"awards <name>" is that player\'s dossier at AWARDS, first in the list', named[0][0] === 'Awards · Kestrel 1-88' && named[0][1] === 'lab/dossier/1-88/awards' && calls(w, 'mcp_player_search').at(-1).args.query === 'kestrel', JSON.stringify(named.slice(0, 3)));
+  const byId = await find('tally 1-61');
+  check('"tally 1-61" is that player\'s hulls, with nothing looked up', byId[0][0] === 'Hulls · 1-61' && byId[0][1] === 'lab/dossier/1-61/hulls' && calls(w, 'mcp_player_search').at(-1).args.query === 'kestrel', JSON.stringify(byId.slice(0, 2)));
+  const vs = await find('versus 1-61');
+  check('"versus 1-61" is the two of us', vs[0][0] === 'Versus · 1-61' && vs[0][1] === 'lab/dossier/1-61/versus', JSON.stringify(vs.slice(0, 2)));
+  await key({ key: 'Enter' });
+  check('…and Enter opens it in this window', w.location.hash === '#lab/dossier/1-61/versus' && calls(w, 'open_console_window').length === 0, w.location.hash);
+  await go(w, '#armada'); await open();
+  const obj = await find('1-3021');
+  check('a player object row: Enter is the dossier; then Message, Send, Awards, Hulls, Versus by ⌥ number', obj.slice(0, 6).map(r => r.join(' ')).join(' | ') === 'Asher 1-3021 lab/dossier/1-3021 | Message comms/dm/1-3021 | Send assets/send/to/1-3021 | Awards lab/dossier/1-3021/awards | Hulls lab/dossier/1-3021/hulls | Versus lab/dossier/1-3021/versus'
+    && rows().slice(0, 6).map(r => (r.querySelector('.sx-key') || {}).textContent).join() === 'Dossier,⌥1,⌥2,⌥3,⌥4,⌥5', JSON.stringify(obj.slice(0, 6)));
+  const before = calls(w, 'terminal_achievements').length;
+  await find('1-777');
+  check('a player whose record was not read keeps its own description', rows()[0].children[2].textContent === 'Player' && !rows()[0].dataset.standing && rows()[3].children[2].textContent === '', rows()[0].children[2].textContent);
+  w.ConsoleAwards.remember('1-3021', { player_id: '1-3021', counters: { raids_won: 300, kills: 60, alpha_refined: 200000000000, ore_forfeited: 5000 } });
+  await find('1-302'); await find('1-3021');
+  check('the highlighted player row says the title and standing in words once the record is cached', rows()[0].children[2].textContent === 'INDUSTRIALIST VI · RAIDING IV · DESTRUCTION III' && rows()[0].dataset.standing === '1' && /INDUSTRIALIST VI · RAIDING IV · DESTRUCTION III/.test(rows()[0].getAttribute('aria-label')), rows()[0].children[2].textContent);
+  check('…its Awards verb says n of 33 (losses not counted) and Hulls its kills', rows()[3].children[2].textContent === '3 of 33' && rows()[4].children[2].textContent === '60 kills', rows()[3].children[2].textContent + ' | ' + rows()[4].children[2].textContent);
+  await key({ key: 'ArrowDown' });
+  check('…only while it is the highlighted row, and the menu never reads a record', rows()[0].children[2].textContent === 'Player · TW' && calls(w, 'terminal_achievements').length === before, rows()[0].children[2].textContent);
+  /* A found person: the same verbs, then their planet by NAME; the raid only when the planet is open and they are no ally. */
+  const open8840 = sec => a => ({ generation: 1, catalog: [], snapshot: { planet_id: a.planetId, planet_observed: true, owner: '1-88', planet_name: 'Korrin II', owner_defenses_secure: sec, raid_status: '', stored_ore: 124, planetary_shield: 80, structs: [], fleets: [], slots: {} } });
+  w.__FIX__.mcp_raid_state = open8840(false);
+  let people = await find('kes');
+  const from = people.findIndex(r => r[0] === 'Kestrel 1-88');
+  check('a found player: Message, Send, Awards, Hulls, Versus, Raid <planet>, Watch <planet> on the map', people.slice(from, from + 8).map(r => r.join(' ')).join(' | ') === 'Kestrel 1-88 lab/dossier/1-88 | Message comms/dm/1-88 | Send assets/send/to/1-88 | Awards lab/dossier/1-88/awards | Hulls lab/dossier/1-88/hulls | Versus lab/dossier/1-88/versus | Raid Korrin II armada/raid/2-8840 | Watch Korrin II on the map map/2-8840', JSON.stringify(people.slice(from, from + 8)));
+  const raidRow = rows().find(r => r.querySelector('.sx-name').textContent === 'Raid Korrin II');
+  check('…the raid says the planet is open and what it holds, and leads to the Targets ticket', raidRow.children[2].textContent === 'Open · 124 ore' && raidRow.querySelector('.sx-key').textContent === '⌥6' && raidRow.classList.contains('sx-in') && calls(w, 'mcp_raid_state').at(-1).args.planetId === '2-8840');
+  await key({ key: '4', code: 'Digit4', altKey: true });
+  check('⌥4 opens Hulls in this window', w.location.hash === '#lab/dossier/1-88/hulls', w.location.hash);
+  await go(w, '#armada'); await open();
+  w.__FIX__.mcp_raid_state = open8840(true);
+  people = await find('kes');
+  check('a secure planet is not offered as a raid', !people.some(r => /^Raid /.test(r[0])) && people.some(r => r[0] === 'Watch Korrin II on the map'), JSON.stringify(people.slice(0, 8)));
+  w.__FIX__.mcp_raid_state = open8840(false);
+  const war = w.__FIX__.mcp_war_bundle;
+  w.__FIX__.mcp_war_bundle = () => { const b = war(); b.lists.allied = [{ guild_id: '0-9', kind: 'ally' }]; b.lists.rival_guilds = []; return b; };
+  people = await find('kes');
+  check('…nor is an ally\'s open planet', !people.some(r => /^Raid /.test(r[0])), JSON.stringify(people.slice(0, 8)));
+  w.__FIX__.mcp_war_bundle = war;
+  /* Over the game the same rows: every one is a route Rust takes (commandk.test.mjs holds the list to it). */
+  const outside = (q, data) => M.rows(q, {}, data || {}).map(r => [r.name, r.route]);
+  check('over the game: the same verbs, Hulls and Versus among them', has(outside('tally'), 'Hull tally', 'lab/record/hulls') && has(outside('compare'), 'Versus', 'lab/record/versus') && has(outside('awards'), 'Awards', 'lab/record')
+    && outside('1-3021').map(r => r[0]).join() === '1-3021,Message,Send,Awards,Hulls,Versus' && outside('versus 1-61')[0].join(' ') === 'Versus · 1-61 lab/dossier/1-61/versus'
+    && outside('1-88', { facts: { player: '1-88', planet: '2-8840', open: true, ore: 124, allied: false } }).map(r => r.join(' ')).slice(6).join(' | ') === 'Raid Korrin II armada/raid/2-8840 | Watch Korrin II on the map map/2-8840', JSON.stringify(outside('1-88', { facts: { player: '1-88', planet: '2-8840', open: true, ore: 124, allied: false } })));
   d.querySelector('.sx-scrim').click(); await settle(w);
 }
 

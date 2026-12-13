@@ -121,12 +121,15 @@
         transform: scale(2); transform-origin: 0 0;
         width: 50%; height: 50%;
       }
+      /* The same step, for the map window's board (raidview.js hudTier). */
+      html { --rv-tier: 2; }
     }
     @media only screen and (min-width: 2304px), only screen and (min-height: 2048px) {
       #rv-hud {
         transform: scale(4); transform-origin: 0 0;
         width: 25%; height: 25%;
       }
+      html { --rv-tier: 4; }
     }
 
 
@@ -769,15 +772,32 @@
     html[data-only="comms"] #rv-chat { display: flex; flex: 1 1 auto; width: 100%; border-left: 0; }
     html[data-only="comms"] #rv-left { display: none; }
     html[data-embed] #rv-left { height: 100%; }
-    /* `embed=1&hud=0`: framed by the Console's map screen or the map window
-       (console/room-map.js, console/map-window.js), whose panels carry the
-       planet's readings: the corner status bars stand down. The map window's
-       FULL MAP takes `data-hud` away again and the corners come back. Framed
-       either way, the bar under the board gives up its band and takes room
-       only while it holds a notice. */
+    /* `embed=1&hud=0`: framed by the map window (console/map-window.js), which
+       draws the game's Status Bar itself, or by the Simulator, whose panels
+       carry the readings: the corner status bars stand down. Framed either
+       way, the bar under the board gives up its band and takes room only
+       while it holds a notice. */
     html[data-hud="off"] #rv-hud-tl, html[data-hud="off"] #rv-hud-tr { display: none; }
     html[data-embed] #rv-foot { padding: 0; border-top-width: 0; }
     html[data-embed] #rv-note.on { padding: var(--spacing-sm) var(--spacing-lg); }
+    /* `embed=1&hud=0&win=1`: the map window (console/map-window.js). The board is the window, edge to edge: no
+       gutter, no band labels (the window's rail names the ambits), no bar under the board (the window's ticker
+       carries its line), no scrollbars (the board pans by drag, wheel and the rail). The Action Chunk is the
+       game's own and nothing more. */
+    html[data-win] #rv-scroll { padding: 0; scrollbar-width: none; }
+    html[data-win] #rv-scroll::-webkit-scrollbar { display: none; }
+    html[data-win] #rv-foot, html[data-win] .rv-band, html[data-win] .rv-action-identity { display: none; }
+    /* Beside a board narrower than the window the map's backdrop goes on: each row repeats its own middle tile
+       (raidview.js sets `--rv-bleed` on the row and `--rv-bleed-t`, the tiles needed each side, on the map), and
+       the fog runs on to the window's edge. */
+    html[data-win] #rv-map { --rv-bleed-t: 0; }
+    html[data-win] #rv-map .rv-row { position: relative; }
+    html[data-win] #rv-map .rv-row::before, html[data-win] #rv-map .rv-row::after { content: ''; position: absolute; top: 0; bottom: 0;
+      z-index: -1; pointer-events: none; width: calc(var(--tile-width) * var(--rv-bleed-t)); background-color: var(--rv-bleed-bg); background-image: var(--rv-bleed);
+      background-repeat: repeat-x; background-size: var(--tile-width) var(--tile-height); image-rendering: pixelated; }
+    html[data-win] #rv-map .rv-row::before { right: 100%; background-position: right top; }
+    html[data-win] #rv-map .rv-row::after { left: 100%; background-position: left top; }
+    html[data-win] #rv-map .rv-fog { width: auto !important; right: calc(var(--tile-width) * var(--rv-bleed-t) * -1); }
     /* The simulator window (`sim=1` with `hud=0`): its panels carry both
        players' portraits and charge, so each bottom bar keeps only its action
        chunk, and stands down altogether while it has none to show. */
@@ -1069,7 +1089,7 @@
        Your move (raidview-map.js fills #rv-move) and the last thing that
        happened in player words (#rv-note). Nothing of ours covers the board.
        This page is only ever framed: the map window (console/map-window.html)
-       and the Console's map screen hold it with `embed=1`, the Simulator with
+       holds it with `embed=1`, the Simulator with
        `sim=1`. Where this is, how it stands and the way to its Messages are
        drawn by the window that frames it. -->
   <div id="rv-foot">

@@ -267,7 +267,36 @@
     }
     return parts;
   }
+  /* ── Maps ──────────────────────────────────────────────────────────────
+     A planet or a fleet is shown in its own window (map-window.html: the map edge to edge under the game's HUD);
+     the Console draws no map. Every door to one (Shell.map(id), a `#map/...` route typed, restored or handed over
+     by the app, the menu, a notification) opens that window and leaves this one on the route it was on. Where no
+     native window can open (the web dashboard) the same page opens in a tab of its own. `#map/sim` is the Simulator. */
+  const MAP_PAGE = (() => { try { return new URL('map-window.html', document.currentScript.src).href; } catch (e) { return 'map-window.html'; } })();
+  function openMap(target, structId) {
+    target = String(target == null ? '' : target).trim();
+    if (target === 'sim') return Promise.resolve(S.openSimulator());
+    if (!/^(2|9)-\d{1,9}$/.test(target)) return Promise.resolve();
+    structId = /^5-\d{1,9}$/.test(String(structId || '')) ? String(structId) : null;
+    if (window.__BOARD_WEB__ === true) {
+      if (!window.open(MAP_PAGE + '?' + (target[0] === '2' ? 'planet=' : 'fleet=') + target + (structId ? '#struct=' + structId : ''), '_blank', 'noopener')) return Promise.reject(new Error('The browser blocked the new tab.'));
+      return Promise.resolve();
+    }
+    return Promise.resolve(S.openMap(target, structId || undefined));
+  }
+  /* A `#map/...` address: the window is opened and the address goes back to the screen on show. True when it was one. */
+  function mapRoute() {
+    const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(p => { try { return decodeURIComponent(p); } catch (e) { return p; } });
+    if (parts[0] !== 'map') return false;
+    /* Back to the address of the screen on show; on a cold start, Armada. */
+    try { history.replaceState(history.state, '', (state.room && state.shown) || '#armada'); } catch (e) { /* the address stays; the screen does not change */ }
+    if (parts[1]) openMap(parts[1], parts[2] === 'struct' ? parts[3] : null).catch(e => { say('Map: ' + String((e && e.message) || e)); main.fit.prepend(K.failed(e, null, true)); });
+    return true;
+  }
   function route() {
+    /* A map is a window of its own: the screen on show stays (on a cold start, the first screen is drawn). */
+    if (mapRoute() && state.room) return;
+    state.shown = location.hash;
     const parts = parse(), def = rooms.get(parts[0]);
     state.gen++;
     for (const f of state.cleanup.splice(0)) { try { f(); } catch (e) { /* a failed cleanup must not stop the route */ } }
@@ -619,6 +648,7 @@
           go: r => Shell.go('#' + r),
           needs,
           directory: true,
+          inside: true,
           talk: id => Shell.talk(id),
           rooms: () => railNow().map(([id, label]) => { const def = rooms.get(id); return def ? { id, label, about: def.about, subs: def.subs || [] } : null; }).filter(Boolean),
           /* What only this window can do from the menu: the text size. */
@@ -655,8 +685,9 @@
     /* Is this area (or the map, or messages) loaded in this window? Shell.has('assets') */
     has: id => rooms.has(String(id)),
     /* Supplied by rooms once they load. */
-    dossier(id) { Shell.go('#lab/lookup/object/' + encodeURIComponent(id)); },
-    map(target) { return rooms.has('map') ? Shell.go('#map/' + encodeURIComponent(String(target))) : S.openMap(String(target)); },
+    dossier(id) { Shell.go('#lab/dossier/' + encodeURIComponent(String(id == null ? '' : id).trim())); },
+    /* A planet or a fleet on the map: its own window (see Maps, above). Shell.map('2-223') · Shell.map('2-223', '5-812') */
+    map(target, structId) { return openMap(target, structId); },
     talk, objectRoom: id => talk(id),
     get state() { return state; },
   };

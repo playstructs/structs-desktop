@@ -304,11 +304,18 @@
   // `embed=1`: this view is inside a Terminal card. The card owns the frame,
   // and the log and Comms rails are cards of their own — see raidview.html.
   if (params.embed === '1') document.documentElement.setAttribute('data-embed', '');
-  // `hud=0` (with `embed=1`): the Console's Map room frames this page between
-  // two panels of its own that carry the planet's readings, so the two corner
+  // `hud=0` (with `embed=1`): the page that frames this one (the map window,
+  // the Simulator) carries the planet's readings itself, so the two corner
   // status bars and the where-chip stand down. The map, tile selection, both
   // action bars and every animation stay.
   if (params.embed === '1' && params.hud === '0') document.documentElement.setAttribute('data-hud', 'off');
+  // `win=1` (with `embed=1&hud=0`): the map window (console/map-window.js) frames
+  // this page edge to edge and draws the game's Status Bar, the ambit rail, the
+  // ticker and its drawers over it. Here that means: no gutter and no bar under
+  // the board, two fixed zoom steps the window chooses, the backdrop continued
+  // beside the board, and the window told where the board stands.
+  var WIN = params.embed === '1' && params.win === '1';
+  if (WIN) document.documentElement.setAttribute('data-win', '');
   // `sim=1`: the Battle Simulator's board — two fleets away from home, served
   // by simulator-host.js through bridge.js. No Comms, no planet resources.
   if (params.sim === '1') document.documentElement.setAttribute('data-sim', '');
@@ -558,6 +565,14 @@
    * absolutely inside one tile-height block. */
   function transitionRow(cols, prevAmbit, nextAmbit) {
     var row = el('div', 'rv-row rv-transition');
+    // What this row is beside the board (the map window continues it there):
+    // the same layers, their `middle` tiles, top layer first.
+    var bleed = [];
+    if (nextAmbit) bleed.push('url("' + tileUrl(nextAmbit, 0, 'middle') + '")');
+    if (nextAmbit === 'land') bleed.push('url("img/tiles/horizon/horizon-1-2-middle.png")');
+    if (prevAmbit) bleed.push('url("' + tileUrl(prevAmbit, 4, 'middle') + '")');
+    if (bleed.length) row.style.setProperty('--rv-bleed', bleed.join(', '));
+    row.style.setProperty('--rv-bleed-bg', AMBIT_BG[nextAmbit || prevAmbit] || 'transparent');
     // Painter's order matters: the LAST child paints on top, and the builder
     // pushes topAmbit's edge first, horizon, then bottomAmbit's edge — so the
     // next ambit's edge-top ends up on top, exactly as in the game.
@@ -686,10 +701,121 @@
     boardObserver.observe(sc);
   }
 
+  /* ── The map window's two zoom steps and its camera (`win=1`) ────────────
+   * 1 is the game's own size: a 128px tile under the same 2x/4x doubling the
+   * HUD takes (main.css breakpoints). 0.5 is half of that — at 1x the art's
+   * own pixels. Both are whole device pixels, so neither resamples the art. */
+  var winStep = 0.5;
+  /* The step the HUD is drawn at: raidview.html sets `--rv-tier` in the same
+   * media blocks that scale `#rv-hud`, so the two cannot disagree. */
+  function hudTier() {
+    var t = 1;
+    try { t = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--rv-tier'), 10); } catch (e) { t = 1; }
+    return t === 2 || t === 4 ? t : 1;
+  }
+  function setZoomStep(step) {
+    winStep = Number(step) === 1 ? 1 : 0.5;
+    if (!WIN) return;
+    setBoardScale({ keepCentre: true, keep: true });
+    pipUpdateVisibility();
+    tellView();
+  }
+  /* The window is told where the board stands — each band's first row, in this
+   * page's own pixels — so its rail can light the ambits in view. */
+  var viewQueued = false, toldView = '';
+  function tellView() {
+    if (!WIN || !window.parent || window.parent === window || viewQueued) return;
+    viewQueued = true;
+    var send = function () {
+      viewQueued = false;
+      var bands = {};
+      AMBITS.forEach(function (a) {
+        var row = document.querySelector('#rv-map .rv-amb.' + a + ' .rv-row') || document.querySelector('#rv-map .rv-fold.' + a);
+        if (!row) return;
+        var b = row.getBoundingClientRect();
+        bands[a] = { y: Math.round(b.top), h: Math.round(b.height) };
+      });
+      var msg = { type: 'rv-view', zoom: winStep, height: window.innerHeight || 0, bands: bands };
+      var key = JSON.stringify(msg);
+      if (key === toldView) return;
+      toldView = key;
+      var origin = String(location.origin || '');
+      try { window.parent.postMessage(msg, origin === 'null' || !origin ? '*' : origin); } catch (e) { /* gone */ }
+    };
+    if (window.requestAnimationFrame) window.requestAnimationFrame(send); else setTimeout(send, 16);
+  }
+  /* Scroll a band to the top of the view, `inset` pixels down (clear of the
+   * window's Status Bar). */
+  function cameraBand(ambit, inset) {
+    var sc = document.getElementById('rv-scroll');
+    var row = document.querySelector('#rv-map .rv-amb.' + ambit + ' .rv-row') || document.querySelector('#rv-map .rv-fold.' + ambit) || document.querySelector('#rv-map .rv-amb.' + ambit);
+    if (!sc || !row) return;
+    var top = row.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop - (Number(inset) || 0);
+    sc.scrollTop = Math.max(0, Math.min(sc.scrollHeight - sc.clientHeight, top));
+    tellView();
+  }
+  /* A selected struct stands whole in view, clear of the HUD's top rows and the
+   * Action Bars under it; the camera moves only as far as it must. */
+  function keepInView(id) {
+    var sc = document.getElementById('rv-scroll'), m = document.getElementById(domId('slot', id));
+    if (!WIN || !sc || !m || !m.getBoundingClientRect) return;
+    var t = hudTier(), box = sc.getBoundingClientRect(), b = m.getBoundingClientRect();
+    if (!b.width && !b.height) return;
+    var topEdge = box.top + (winInset.top || 84 * t), bottomEdge = box.bottom - (winInset.bottom || 100 * t);
+    if (b.top < topEdge) sc.scrollTop += b.top - topEdge;
+    else if (b.bottom > bottomEdge) sc.scrollTop += b.bottom - bottomEdge;
+    if (b.left < box.left) sc.scrollLeft += b.left - box.left;
+    else if (b.right > box.right) sc.scrollLeft += b.right - box.right;
+    tellView();
+  }
+  /* How much of the window its HUD covers, top and bottom, in this page's
+   * pixels (the Status Bar's rows; the Action Bars). The board may be panned
+   * that far past its own edge, so its first and last bands can stand clear
+   * of the HUD: the edge rows give what they can, padding the rest. */
+  var winInset = { top: 0, bottom: 0 };
+  function setInsets(top, bottom) {
+    top = Math.max(0, Math.round(Number(top) || 0)); bottom = Math.max(0, Math.round(Number(bottom) || 0));
+    if (top === winInset.top && bottom === winInset.bottom) return;
+    var grew = top - winInset.top;
+    winInset = { top: top, bottom: bottom };
+    if (!WIN) return;
+    var sc = document.getElementById('rv-scroll'), before = sc ? parseFloat(sc.style.paddingTop) || 0 : 0;
+    setBoardScale();
+    // What was in view stays where it was when the Status Bar gains or loses a row.
+    if (sc && boardPositioned && grew) sc.scrollTop += (parseFloat(sc.style.paddingTop) || 0) - before;
+    tellView();
+  }
+  /* Nothing selected, nothing armed: what Escape leaves once the window's
+   * drawers are shut. */
+  function clearSelection() {
+    cancelPending();
+    closePopover();
+    state.selectedTile = null;
+    state.selectedId = null;
+    applySelection(null);
+    if (window.RaidMap) window.RaidMap.syncSelection();
+  }
+  /* The two Action Bars and the focus brackets take the theme of whose side
+   * they are to the viewer (`player` = yours or your guild's, `enemy` = anyone
+   * else's). The board itself is never mirrored: the owner stays on the left. */
+  var sideTheme = { def: 'player', atk: 'enemy' };
+  function setSides(sides) {
+    ['def', 'atk'].forEach(function (k) {
+      var want = sides && sides[k] === 'enemy' ? 'enemy' : sides && sides[k] === 'player' ? 'player' : sideTheme[k];
+      sideTheme[k] = want;
+      var panel = document.querySelector(k === 'def' ? '#rv-hud-bl > .sui-panel' : '#rv-hud-br > .sui-panel');
+      if (!panel) return;
+      panel.classList.toggle('sui-theme-player', want === 'player');
+      panel.classList.toggle('sui-theme-enemy', want === 'enemy');
+    });
+    if (state.selectedId || state.selectedTile) applySelection(state.selectedId);
+  }
+
   function setBoardScale(opts) {
     var map = document.getElementById('rv-map');
     var sc = document.getElementById('rv-scroll');
     if (!map || !sc) return;
+    if (WIN) return setWindowScale(map, sc, opts);
     var avail = (sc.clientWidth || 0) - 36; // padding + the ambit band gutter
     if (avail <= 0) return;                 // not laid out yet (or headless)
     var w = boardCols * 128;
@@ -798,6 +924,47 @@
     }
   }
 
+  /* The map window: no fit. The step the window chose, at the HUD's own tier;
+   * the board pans in whatever it overflows. A quiet planet opens on the top of
+   * the board (space, air and land at half size) with the board centred; the
+   * strips beside a board narrower than the window continue its backdrop. */
+  function setWindowScale(map, sc, opts) {
+    if (!(sc.clientWidth > 0)) return;      // not laid out yet (or headless)
+    var scale = winStep * hudTier();
+    var first = !boardPositioned && map.querySelectorAll('.rv-row').length > 0;
+    var centre = null;
+    if (first) { boardPositioned = true; centre = { x: 0.5, y: 0 }; }
+    else if (opts && opts.keepCentre) {
+      centre = {
+        y: sc.scrollHeight > sc.clientHeight ? (sc.scrollTop + sc.clientHeight / 2) / sc.scrollHeight : 0,
+        // Coming from a board that fitted the width: with fog over the far side
+        // the owner's own columns take the middle, else the board's middle does.
+        x: sc.scrollWidth > sc.clientWidth ? (sc.scrollLeft + sc.clientWidth / 2) / sc.scrollWidth
+          : (map.querySelector('.rv-fog') ? 2.5 / Math.max(boardCols, 1) : 0.5),
+      };
+    }
+    map.style.zoom = scale;
+    var edgeRow = 128 * scale, UNIT = 'px';
+    sc.style.paddingTop = Math.max(0, Math.round(winInset.top - edgeRow)) + UNIT;
+    sc.style.paddingBottom = Math.max(0, Math.round(winInset.bottom - edgeRow)) + UNIT;
+    // The backdrop each side needs, in tiles: exactly what is spare, so the
+    // strips never make the view scrollable.
+    var spare = sc.clientWidth - boardCols * 128 * scale;
+    map.style.setProperty('--rv-bleed-t', String(spare > 0 ? spare / 2 / scale / 128 : 0));
+    if (centre) {
+      var restore = function () {
+        sc.scrollTop = first ? 0 : Math.max(0, Math.min(sc.scrollHeight - sc.clientHeight, centre.y * sc.scrollHeight - sc.clientHeight / 2));
+        sc.scrollLeft = Math.max(0, Math.min(sc.scrollWidth - sc.clientWidth, centre.x * sc.scrollWidth - sc.clientWidth / 2));
+        // A selection stays whole in view across a change of step.
+        if (opts && opts.keep && state.selectedId) keepInView(state.selectedId);
+        tellView();
+      };
+      restore();
+      if (window.requestAnimationFrame) window.requestAnimationFrame(restore);
+    }
+    tellView();
+  }
+
   /* Open on the structs (redesign D, proposals/planet-map.md). The first fit
    * centres the BOARD, and in 'zoom' mode the board's middle is mostly the air
    * band's clouds: a raid window opened on sky with every struct off-screen.
@@ -805,6 +972,7 @@
    * cells (folded bands aside: their words already show) under the middle of
    * the view. In 'full' mode everything already fits and nothing moves. */
   var openFocused = false;
+  var RAID_LIVE = { initiated: 1, ongoing: 1, shieldsVulnerable: 1 };
   function occupiedRect() {
     var u = null;
     Object.keys(state.structsById || {}).forEach(function (id) {
@@ -819,6 +987,7 @@
   }
   function focusOnOpen() {
     if (openFocused) return;
+    if (WIN && !RAID_LIVE[(state.snapshot || {}).raid_status]) { openFocused = true; return; }
     var map = document.getElementById('rv-map'), sc = document.getElementById('rv-scroll');
     if (!map || !sc || !map.querySelectorAll('.rv-row').length) return;
     if (!Object.keys(state.structsById || {}).length) return;   // nothing placed yet
@@ -933,6 +1102,8 @@
 
       for (var r = 0; r < ROWS_PER_AMBIT; r++) {
         var rowNode = el('div', 'rv-row');
+        rowNode.style.setProperty('--rv-bleed', 'url("' + tileUrl(ambit, r === 0 ? 1 : 3, 'middle') + '")');
+        rowNode.style.setProperty('--rv-bleed-bg', AMBIT_BG[ambit] || 'transparent');
         if (r === 0) {
           var band = el('div', 'rv-band');
           band.appendChild(el('span', 'sui-text-label', ambit));
@@ -1318,8 +1489,8 @@
     if (window.RaidMap) window.RaidMap.syncSelection();   // P5-M
   }
 
-  // The page that frames this map (the Console's Map room) draws the selected
-  // struct in its own panel, so it is told what is selected. Ids only, same
+  // The page that frames this map (the map window, the Simulator) follows the
+  // selection, so it is told what is selected. Ids only, same
   // origin only, and only when the selection actually changed.
   var toldSelection;
   function tellSelection(id) {
@@ -1345,6 +1516,7 @@
     var s = id ? state.structsById[id] : null;
     renderDefendWeb(s);
     if (!s) {
+      keptInView = null;
       state.selectedId = null;
       repaintAllBadges();
       var tile = state.selectedTile;
@@ -1365,8 +1537,10 @@
     }
     var wrap = document.getElementById(domId('slot', id));
     if (wrap) {
-      var ring = el('div', 'rv-focus-ring '
-        + (s.side === 'attacker' ? 'rv-enemy' : 'rv-friendly'));
+      // In the map window the bracket is by relation (yours and your guild's
+      // friendly, anyone else's enemy); elsewhere by the side of the board.
+      var hostile = WIN ? sideTheme[s.side === 'attacker' ? 'atk' : 'def'] === 'enemy' : s.side === 'attacker';
+      var ring = el('div', 'rv-focus-ring map-tile-selection-tile ' + (hostile ? 'rv-enemy focus-enemy' : 'rv-friendly focus-friendly'));
       wrap.appendChild(ring);
     }
     // Indicator visibility is focus-dependent, so a selection change rewrites
@@ -1377,7 +1551,11 @@
     var side = s.side === 'attacker' ? 'atk' : 'def';
     showInfo(side, { struct: s });
     showInfo(side === 'def' ? 'atk' : 'def', null);
+    // A fresh selection is brought whole into view; a repaint of the same one
+    // (a snapshot, a charge tick) leaves the camera where the player put it.
+    if (WIN && keptInView !== id) { keptInView = id; keepInView(id); }
   }
+  var keptInView = null;
 
   /* ── Acting ──────────────────────────────────────────────────────────────
      The game's map lets the player act from the action bar; this view does
@@ -1687,7 +1865,7 @@
    * zoom where a dimmed neighbour does not. */
   function markTargets() {
     var marked = document.querySelectorAll('.rv-can-target, .rv-invalid-target, .rv-move-target');
-    for (var i = 0; i < marked.length; i++) marked[i].classList.remove('rv-can-target', 'rv-invalid-target', 'rv-move-target');
+    for (var i = 0; i < marked.length; i++) marked[i].classList.remove('rv-can-target', 'rv-invalid-target', 'mod-invalid-selection', 'rv-move-target');
     var p = state.pending;
     if (!p) return;
     if (p.kind === 'enemy' || p.kind === 'friendly') {
@@ -1695,7 +1873,9 @@
         if (id === p.struct.id) return;
         var wrap = document.getElementById(domId('slot', id));
         if (!wrap) return;
-        wrap.classList.add(validTarget(state.structsById[id]) ? 'rv-can-target' : 'rv-invalid-target');
+        if (validTarget(state.structsById[id])) wrap.classList.add('rv-can-target');
+        // What the armed weapon cannot reach is dimmed (the game's `mod-invalid-selection`).
+        else wrap.classList.add('rv-invalid-target', 'mod-invalid-selection');
       });
     }
     if (p.kind === 'tile') {
@@ -2128,7 +2308,7 @@
     a.href = 'javascript: void(0)';
     a.title = title;
     // The tile is an icon: its name is also its accessible name, and the
-    // Console's Map room lists the selected struct's acts by this name.
+    // framing window reads the selected struct's acts by this name.
     a.setAttribute('role', 'button');
     a.setAttribute('aria-label', title);
     if (!live) a.setAttribute('aria-disabled', 'true');
@@ -2387,7 +2567,7 @@
 
     var s = sel.struct || null;
     var st = s ? typeOf(s) : null;
-    var theme = which === 'def' ? 'player' : 'enemy';
+    var theme = WIN ? sideTheme[which] : (which === 'def' ? 'player' : 'enemy');
 
     // The lock: while THIS side's player has an action on its way, the bar
     // shows Executing and nothing else (showActionBarFor's first branch).
@@ -2623,17 +2803,20 @@
     var hp = healthOverride != null ? healthOverride : currentHealth(s);
     var max = s.max_health || 0;
     if (max > 0) {
-      var box = el('div', 'rv-hudbox');
-      var bar = el('div', 'rv-hp');
+      // The game's Unit Tile bars (MapStructHUDLayerComponent), by its own class
+      // names beside ours: `.map-struct-hud-status-bars > .struct-health-bar >
+      // .struct-health-bar-segment[.mod-filled]`.
+      var box = el('div', 'rv-hudbox map-struct-hud-status-bars');
+      var bar = el('div', 'rv-hp struct-health-bar');
       for (var i = 0; i < max; i++) {
-        bar.appendChild(el('i', i < hp ? 'rv-seg on' : 'rv-seg'));
+        bar.appendChild(el('i', (i < hp ? 'rv-seg on' : 'rv-seg') + ' struct-health-bar-segment' + (i < hp ? ' mod-filled' : '')));
       }
       box.appendChild(bar);
       node.appendChild(box);
     }
     // Status indicators live in their own layer so focus changes can rewrite
     // them without rebuilding the struct. Contents decided by `badgesFor`.
-    var badge = el('div', 'rv-status-badges');
+    var badge = el('div', 'rv-status-badges map-struct-hud-status-indicators');
     badge.id = domId('badges', s.id);
     node.appendChild(badge);
     paintBadges(s);
@@ -3553,7 +3736,7 @@
     // The zoom toggle shares this bar; wire it here so both controls in the
     // strip are set up in one place.
     observeBoardViewport();
-    /* Framed by the map window or the Console's map screen (`embed=1`), the rail is never drawn: the window that
+    /* Framed by the map window (`embed=1`), the rail is never drawn: the window that
      * frames this page reads and writes the place's Messages itself, so nothing is read for a rail nobody sees.
      * The Simulator's rail (its own room) is wired as before. */
     if (params.embed !== '1' || params.sim === '1') {
@@ -3611,6 +3794,14 @@
     // Progress ("…submitted — tx …") is already on the board as the bar's
     // lock and the animation that follows.
     if (params.sim === '1' && kind !== 'sui-mod-destructive') text = null;
+    // The map window has no bar under the board: its ticker carries the line.
+    if (WIN) {
+      if (text && window.parent && window.parent !== window) {
+        var origin = String(location.origin || '');
+        try { window.parent.postMessage({ type: 'rv-note', text: String(text), kind: kind || '' }, origin === 'null' || !origin ? '*' : origin); } catch (e) { /* gone */ }
+      }
+      return;
+    }
     if (!text) { n.className = ''; n.removeAttribute('title'); return; }
     n.className = 'on' + (opts.stays ? ' stays' : '');
     if (opts.stays) n.setAttribute('title', 'Click to dismiss'); else n.removeAttribute('title');
@@ -4036,6 +4227,14 @@
   function wireMapPan() {
     var sc = document.getElementById('rv-scroll');
     if (!sc) return;
+    if (WIN) {
+      // The window's rail follows the camera.
+      sc.addEventListener('scroll', tellView, { passive: true });
+      window.addEventListener('resize', tellView);
+      // Focus order in the map window: the map's tiles, then its Action Bars.
+      var hudNode = document.getElementById('rv-hud');
+      if (hudNode && hudNode.parentNode === sc.parentNode) sc.parentNode.insertBefore(sc, hudNode);
+    }
 
     // A wheel over an iframe never reaches the page behind it, so a map card
     // was a scroll trap: the page could not be scrolled past it. When the map
@@ -4352,7 +4551,17 @@
     // Charge accrues per block; the roster's copy is refreshed so a bar that
     // was waiting on charge wakes up without a click.
     setInterval(loadRoster, 60000);
-    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { cancelPending(); closePopover(); } });
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape') return;
+      var own = !!state.pending || !!state.popover;
+      cancelPending(); closePopover();
+      // In the map window Escape then belongs to the window: a drawer shuts
+      // first, then the selection is cleared.
+      if (WIN && !own && window.parent && window.parent !== window) {
+        var origin = String(location.origin || '');
+        try { window.parent.postMessage({ type: 'rv-esc' }, origin === 'null' || !origin ? '*' : origin); } catch (err) { /* gone */ }
+      }
+    });
     // A press anywhere but inside the popover closes it (the popover stops
     // its own mousedown).
     document.addEventListener('mousedown', function () { if (state.popover) closePopover(); });
@@ -4441,6 +4650,14 @@
   // without a signed rebuild.
   window.RaidView = {
     showStruct: showStruct,
+    // The map window's camera and seat (`win=1`).
+    setZoomStep: setZoomStep,
+    cameraBand: cameraBand,
+    clearSelection: clearSelection,
+    setSides: setSides,
+    setInsets: setInsets,
+    _sideTheme: function () { return sideTheme; },
+    _tellView: tellView,
     // Bounded id matching — the prefix-collision guard the comms panel needs.
     mentionsObject: mentionsObject,
     resolveShotAnimation: resolveShotAnimation,

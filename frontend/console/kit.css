@@ -416,7 +416,6 @@ a.bx.sx-row.sx-door-row { padding-inline-end: 18px; }
 /* A float with more below its foot: the lower edge is marked, as a table's side is (K.more). */
 .sx-float.sx-more-down::after { content: ""; position: absolute; inset-inline: 2px; bottom: 0; height: 2px; background: var(--accent-secondary); z-index: 2; pointer-events: none; }
 .sx-float.sx-more-down::before { content: ""; position: absolute; inset-inline-end: 8px; bottom: 4px; z-index: 2; border-inline: 4px solid transparent; border-top: 5px solid var(--accent-secondary); pointer-events: none; }
-.ds-badges { align-self: stretch; }
 /* In a side column a reading that does not fit beside its label goes under it, whole (a label is not cut to make
    room for its value); a struct's row stays one line. */
 .sx-cols3 > .sx-side .ln:has(> .sp) { flex-wrap: wrap; row-gap: 0; }
@@ -430,3 +429,182 @@ a.bx.sx-row.sx-door-row { padding-inline-end: 18px; }
 .sx-place { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; max-width: 100%; }
 .sx-place > .sui-text-label:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sx-place > .sx-place-id { flex: none; }
+
+/* ── The dossier (dossier.js): one page per object ───────────────────────────────────────────────────── */
+/* The page is as tall as the room: what stands at the foot (DO, CHAIN RECORD) stays at the foot. */
+.sx-dossier { display: flex; flex-direction: column; gap: var(--spacing-md); min-width: 0; flex: 1 1 auto; align-self: stretch; text-align: left; }
+.sx-dossier-ctl { min-height: 24px; gap: var(--spacing-md); flex-wrap: wrap; }
+.sx-dossier-ctl > .sx-dossier-views { align-self: center; flex: 0 1 auto; }
+.sx-dossier-ctl > .sx-dossier-find { flex: 0 1 180px; min-width: 0; }
+.sx-dossier-ctl > .sx-dossier-find > input { min-width: 0; width: 100%; }
+.sx-dossier-finddoor { display: inline-flex; align-items: center; gap: var(--spacing-sm); flex: none; min-height: 18px; }
+.sx-dossier-found { gap: 0; }
+.sx-dossier-found:empty, .sx-dossier-part:empty, .sx-dossier-slot:empty { display: none; }
+/* The header band: the mark, the name and one loud badge, the state under them; the standing as a second row. */
+.sx-dossier-hero { display: flex; flex-direction: column; box-sizing: border-box; border: 1px solid var(--border); background: var(--surface-default); min-width: 0; }
+.sx-dossier-hero > .sx-loading, .sx-dossier-hero > .ln, .sx-dossier-hero > .col { margin: var(--spacing-sm); }
+.sx-dossier-top { display: flex; align-items: center; gap: var(--spacing-md); padding: var(--spacing-sm); min-width: 0; }
+.sx-dossier-id { flex: 1; gap: 2px; min-width: 0; }
+.sx-dossier-name { min-height: 24px; gap: var(--spacing-md); }
+.sx-dossier-name > .sui-text-display:first-child { min-width: 0; line-height: 22px; }
+.sx-dossier-state { min-height: 18px; gap: var(--spacing-sm); flex-wrap: wrap; row-gap: 2px; }
+.sx-dossier-slot { display: inline-flex; flex: none; align-items: center; gap: var(--spacing-sm); }
+.sx-dossier-doors { display: flex; gap: var(--spacing-sm); flex: none; }
+.sx-dossier-door { display: inline-flex; flex: none; }
+.sx-dossier-door:hover > .pp, .sx-dossier-door:focus-visible > .pp { background: var(--surface-player-highlight); }
+.sx-dossier-doors > .sui-screen-btn { margin: 0; }
+.sx-dossier-mark { flex: none; }
+.sx-dossier-under { border-top: 1px solid var(--border-subtle); padding: var(--spacing-sm); min-width: 0; }
+.sx-dossier-count, .sx-dossier-unread { flex: none; gap: 0; align-items: flex-end; text-decoration: none; }
+.sx-dossier-unread { padding: 0 var(--spacing-md); border: 1px solid var(--text-warning); align-items: flex-start; }
+/* A badge in the display face: a title, a state, a stance. */
+.sx-dossier-badge { flex: none; box-sizing: border-box; height: 22px; line-height: 20px; padding: 0 var(--spacing-md); white-space: nowrap; color: var(--accent-primary); border: 1px solid var(--accent-primary); }
+.sx-dossier-badge[data-tone="solid"] { background: var(--accent-primary); color: var(--text-player-inverted); }
+.sx-dossier-badge[data-tone="warning"] { color: var(--text-warning); border-color: var(--text-warning); }
+.sx-dossier-badge[data-tone="destructive"] { color: var(--accent-destructive); border-color: var(--accent-destructive); }
+/* The body: stat tiles, then sections in columns. */
+.sx-dossier-body { display: flex; flex-direction: column; gap: var(--spacing-md); min-width: 0; }
+.sx-dossier-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--spacing-md); align-items: stretch; }
+.sx-dossier-tile { gap: 0; padding: 3px var(--spacing-sm) 3px var(--spacing-md); background: var(--surface-default); }
+.sx-dossier-fig { min-height: 22px; gap: var(--spacing-sm); align-items: baseline; }
+.sx-dossier-fig > .sui-text-display { line-height: 22px; min-width: 0; }
+/* An Alpha figure in a stat tile wears the tile's display face, like every other tile's figure; its mark stays small. */
+.sx-dossier-fig > .sui-text-display > .sx-alpha { font: inherit; letter-spacing: inherit; color: inherit; line-height: inherit; }
+.sx-dossier-cols { display: grid; gap: var(--spacing-md); align-items: start; min-width: 0; }
+.sx-dossier-col { gap: var(--spacing-md); min-width: 0; }
+.sx-dossier-sec > .sui-data-card-body { padding: var(--spacing-sm) var(--spacing-md); gap: 0; }
+.sx-dossier-sec .ln.sx-tight { min-height: 18px; gap: var(--spacing-sm); }
+.sx-dossier-rule { border-top: 1px solid var(--border-subtle); }
+.sx-dossier-sec .ln.sx-tight.sx-dossier-top-award { min-height: 26px; gap: var(--spacing-md); align-items: center; }
+.sx-dossier-top-award > .sui-text-display { width: 36px; flex: none; line-height: 22px; }
+/* A planet at a glance: its two large readings, and its own map in miniature (one window an ambit). */
+.sx-dossier-view { display: grid; grid-template-columns: 188px minmax(0, 1fr); gap: var(--spacing-md); align-items: stretch; min-width: 0; }
+.sx-dossier-pairbox { flex-direction: row; align-items: flex-start; gap: var(--spacing-lg); padding: var(--spacing-sm) var(--spacing-md); background: var(--surface-default); }
+.sx-dossier-pairbox .sui-text-display { line-height: 24px; }
+.sx-dossier-pairbox .sui-progress-bar { margin-top: 3px; }
+.sx-dossier-map { position: relative; display: flex; gap: 2px; box-sizing: border-box; border: 1px solid var(--border); background: var(--border); min-width: 0; min-height: 58px; }
+.sx-dossier-map:hover, .sx-dossier-map:focus-visible { border-color: var(--accent-primary); }
+.sx-dossier-map-win { position: relative; display: flex; flex: 1; min-width: 0; overflow: hidden; background: var(--page-background); }
+.sx-dossier-map-row { display: flex; flex: 1; align-items: stretch; min-width: 0; }
+.sx-dossier-map-row > i { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; background-size: cover; background-position: center; }
+.sx-dossier-map-tag { position: absolute; left: 0; top: 0; width: 16px; height: 16px; display: flex; align-items: center; justify-content: center; background: var(--surface-default); }
+.sx-dossier-map-cap { position: absolute; right: 0; bottom: 0; display: flex; align-items: center; height: 16px; padding: 0 var(--spacing-sm); background: var(--surface-default); }
+.sx-dossier-struct { min-height: 18px; }
+/* A reading each way: the label, then the two sides in columns of their own. */
+.sx-dossier-pair { display: grid; grid-template-columns: minmax(0, 1fr) 72px 72px; align-items: center; align-self: stretch; min-height: 16px; }
+.sx-dossier-pair > :nth-child(n + 2) { text-align: right; }
+.sx-dossier-pair.sx-head { min-height: 18px; border-bottom: 1px solid var(--border-subtle); }
+.sx-dossier-pair.sx-large { min-height: 22px; }
+.sx-dossier-pair.sx-large > .sui-text-display { line-height: 22px; }
+/* US and THEM across the room, the stance between them. */
+.sx-dossier-between { display: grid; grid-template-columns: minmax(0, 1fr) 150px minmax(0, 1fr); gap: var(--spacing-md); align-items: center; align-self: stretch; }
+.sx-dossier-half { gap: var(--spacing-sm); align-items: baseline; min-height: 16px; flex-wrap: wrap; }
+.sx-dossier-half > .sui-text-display { line-height: 24px; }
+/* A planet's slots in one ambit: a square each, filled where a struct stands. */
+.sx-dossier-slots { display: inline-flex; gap: 2px; flex: none; }
+.sx-dossier-slots > i { width: 8px; height: 8px; box-sizing: border-box; border: 1px solid var(--border); background: var(--surface-default); }
+.sx-dossier-slots > i.sx-on { border-color: var(--accent-primary); background: var(--accent-primary); }
+/* The foot: the acts in one line, then the chain record. */
+.sx-dossier-foot { display: flex; flex-direction: column; gap: var(--spacing-sm); margin-top: auto; min-width: 0; }
+.sx-dossier-do { min-height: 24px; gap: var(--spacing-md); flex-wrap: wrap; row-gap: var(--spacing-xs); }
+.sx-dossier-do > .sui-screen-btn { margin: 0; }
+.sx-dossier-do[hidden] { display: none; }
+.sx-dossier-chain { border-color: var(--border-subtle); min-height: 22px; }
+.sx-dossier-chain[data-open="true"] { border-bottom: 0; border-color: var(--border); }
+.sx-dossier-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: var(--spacing-xl); row-gap: 0; padding: var(--spacing-sm) var(--spacing-md); }
+.sx-dossier-field { min-height: 14px; gap: var(--spacing-md); min-width: 0; }
+.sx-dossier-field > :last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@container sx-room (max-width: 620px) {
+  .sx-dossier-cols { grid-template-columns: minmax(0, 1fr) !important; }
+  .sx-dossier-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sx-dossier-between { grid-template-columns: minmax(0, 1fr); }
+  .sx-dossier-view { grid-template-columns: minmax(0, 1fr); }
+  .sx-dossier-fields { grid-template-columns: minmax(0, 1fr); }
+  .sx-dossier-top { flex-wrap: wrap; }
+  .sx-dossier-name { flex-wrap: wrap; }
+}
+
+/* ── Awards (awards.js): the standing, the rack, the hull tally, versus ──────────────────────────────── */
+/* The standing: six family emblems across the header, each the tier of its defining counter. Filled plates (not
+   outlined boxes): they are readings, not doors. */
+.sx-standing { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--spacing-xs); align-self: stretch; min-width: 0; }
+.sx-standing-fam { display: flex; align-items: center; gap: var(--spacing-sm); min-width: 0; }
+.sx-standing-fam[data-state="unknown"] { opacity: 0.45; }
+.sx-standing-plate { flex: none; width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; background: var(--page-background); color: var(--text-hint); }
+.sx-standing-fam[data-state="held"] > .sx-standing-plate { background: var(--surface-player-highlight); color: var(--accent-primary); }
+.sx-standing-text { display: flex; flex-direction: column; min-width: 0; }
+.sx-standing-name { text-transform: uppercase; line-height: 12px; color: var(--text-hint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sx-standing-fam[data-state="held"] .sx-standing-name { color: var(--text-body); }
+.sx-standing-line { display: flex; align-items: center; gap: var(--spacing-sm); min-height: 20px; }
+.sx-standing-num { line-height: 20px; }
+.sx-standing-fam:not([data-state="held"]) .sx-award-pips { opacity: 0.5; }
+@container sx-room (max-width: 620px) { .sx-standing { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: var(--spacing-sm); } }
+/* Six pips, lit to the tier. A feat has one. */
+.sx-award-pips { display: inline-flex; flex: none; gap: 1px; width: 30px; }
+.sx-award-pips > i { flex: 1; height: 4px; background: var(--border-subtle); }
+.sx-award-pips > i.sx-on { background: var(--accent-primary); }
+/* An award's mark: a struct sprite or an icon, in a square. */
+.sx-award-art { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; overflow: hidden; }
+.sx-award-art > img { width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
+.sx-award-art.sx-award-glyph { color: var(--accent-secondary); }
+/* The rack: one band a family: its plate in the first column, then its awards. */
+.sx-award-rack { display: grid; grid-template-columns: 96px repeat(6, minmax(0, 1fr)); gap: 2px; align-self: stretch; min-width: 0; }
+.sx-award, .sx-award-plate { box-sizing: border-box; display: flex; flex-direction: column; gap: 0; min-width: 0; min-height: 40px; padding: 1px 2px 3px 3px; border: 1px solid var(--border-subtle); text-decoration: none; }
+a.sx-award { cursor: pointer; }
+.sx-award-plate { grid-column-start: 1; border-color: var(--accent-secondary); background: var(--surface-default); padding: 1px 4px 2px; }
+.sx-award-plate[data-state="unknown"] { opacity: 0.55; }
+.sx-award-plate .sx-award-name { color: var(--accent-secondary); }
+.sx-award-plate > .sx-award-mid > .sui-text-display { line-height: 18px; }
+.sx-award-top { min-height: 14px; gap: 3px; align-self: stretch; }
+.sx-award-top > .sx-award-art.sx-award-glyph { color: var(--text-hint); }
+.sx-award-name { flex: 1; min-width: 0; text-transform: uppercase; line-height: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sx-award-mid { min-height: 16px; gap: 0; align-self: stretch; }
+.sx-award-mid > .sui-text-display { line-height: 16px; }
+.sx-award > .sx-award-pips { width: auto; align-self: stretch; margin-top: auto; }
+.sx-award .sx-award-pips > i { height: 3px; }
+.sx-award[data-state="earned"], .sx-award[data-state="max"] { border-color: var(--border); background: var(--surface-default); }
+.sx-award[data-state="earned"] .sx-award-top > .sx-award-art.sx-award-glyph, .sx-award[data-state="max"] .sx-award-top > .sx-award-art.sx-award-glyph { color: var(--accent-primary); }
+.sx-award:not([data-state="earned"]):not([data-state="max"]) .sx-award-pips { opacity: 0.5; }
+/* Not recorded is dimmer than not yet: nothing is known of it. */
+.sx-award[data-state="unknown"] { opacity: 0.4; }
+a.sx-award:hover, a.sx-award:focus-visible { background: var(--surface-player-highlight); }
+.sx-award.sx-on { background: var(--surface-player-highlight); border-color: var(--accent-primary); opacity: 1; }
+/* FIRES FROM: four ambit figures in one tile, two tiles wide. */
+.sx-award-from { grid-column: span 2; }
+.sx-award-ambits { display: flex; gap: 1px; align-self: stretch; }
+.sx-award-ambit { flex: 1; gap: 2px; min-width: 0; }
+.sx-award-ambit > .ln { min-height: 16px; gap: 2px; }
+.sx-award-ambit > .sx-award-pips { width: auto; align-self: stretch; }
+/* LOSSES: one plain line under the rack. */
+.sx-award-losses { min-height: 16px; gap: var(--spacing-lg); padding: 0 4px; flex-wrap: wrap; }
+.sx-award-loss { align-self: auto; gap: var(--spacing-md); }
+@container sx-room (max-width: 620px) {
+  .sx-award-rack { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .sx-award-plate { grid-column: 1 / -1; }
+}
+/* The chosen award, in a strip over the rack. */
+.bx.sx-row.sx-award-detail { gap: var(--spacing-lg); padding: 2px var(--spacing-md); min-height: 32px; border-color: var(--accent-primary); flex-wrap: wrap; }
+.sx-award-next { gap: 3px; width: 144px; flex: none; }
+.sx-award-next > .ln { min-height: 12px; }
+.sx-award-you { flex: none; padding-left: var(--spacing-md); border-left: 1px solid var(--border-subtle); }
+.sx-sec.sx-award-detail .sx-whole { min-width: 0; }
+.sx-sec.sx-award-detail .ln:has(> .sx-award-art) { align-items: center; }
+/* The tally: a hull's sprite and its name; kills with a thin bar against the best hull. */
+.sx-award-hull { gap: var(--spacing-sm); flex-wrap: nowrap; min-width: 0; }
+.sx-award-bar { flex: 1 1 40px; display: flex; min-width: 20px; max-width: 72px; }
+.sx-award-bar > .sui-progress-bar { flex: 1 1 auto; height: 4px; }
+.t tr.sx-award-total > * { border-bottom: 1px solid var(--border); }
+/* Versus: the verdict, then two sides mirrored around the family's name. */
+.sx-award-verdict { min-height: 24px; gap: var(--spacing-md); flex-wrap: wrap; }
+.sx-award-verdict > .sui-text-display { line-height: 22px; }
+.sx-award-vs { display: grid; grid-template-columns: minmax(0, 1fr) 190px minmax(0, 1fr); gap: var(--spacing-md); align-items: center; align-self: stretch; min-height: 24px; box-sizing: border-box; border-bottom: 1px solid var(--border-subtle); }
+.sx-award-vs.sx-head { min-height: 26px; border-bottom-color: var(--border); }
+.sx-award-vs.sx-h2h { min-height: 17px; }
+.sx-award-side { gap: var(--spacing-md); min-width: 0; flex-wrap: nowrap; }
+.sx-award-side > .sx-award-pips { width: 60px; }
+.sx-award-side > .sx-award-pips > i { height: 5px; }
+.sx-award-vs-num { width: 40px; text-align: center; line-height: 22px; flex: none; }
+.sx-award-vs-fig { width: 62px; flex: none; text-align: right; }
+.sx-award-side[data-flip] > .sx-award-vs-fig { text-align: left; }
+.sx-award-nomark { width: 16px; flex: none; }
+.sx-award-spine { align-items: center; }

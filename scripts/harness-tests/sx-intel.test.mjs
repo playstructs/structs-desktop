@@ -1,4 +1,4 @@
-// Intel: game stats, charts, the contest, telemetry, data health, GRASS, history, the record, lookup.
+// Intel: game stats, charts, the contest, telemetry, data health, GRASS, history, and the dossier tab.
 import { boot, text, calls, go, settle, check, done } from './_sx.mjs';
 
 const open = (hash, fix) => boot({ hash, rooms: ['intel'], fixtures: ['intel'], fix: fix || {} });
@@ -14,7 +14,7 @@ const float = w => (w.document.querySelector('.sx-float') || { textContent: '' }
 /* ── Stats ── */
 let w = await open('#lab');
 let d = w.document;
-check('the room is Intel with its five tabs', d.querySelector('#workspace h1').textContent === 'Intel' && labels(w, '.sui-screen-nav-item').join(' ') === 'STATS TELEMETRY GRASS HISTORY RECORD');
+check('the room is Intel with its five tabs', d.querySelector('#workspace h1').textContent === 'Intel' && labels(w, '.sui-screen-nav-item').join(' ') === 'STATS TELEMETRY GRASS HISTORY DOSSIER');
 check('overview reads the snapshot once', calls(w, 'mcp_game_stats_snapshot').length === 1);
 check('overview shows the galaxy readings', /ACTS PER BLOCK12NOW/.test(text(w)) && /PLAYERS ACTIVE456TODAY/.test(text(w)) && /RAIDS7LIVE/.test(text(w)) && /STRUCTS DESTROYED TODAY1,912/.test(text(w)), text(w));
 check('power is drawn in watts from milliwatts', /POWER DRAWN33\.0KW/.test(text(w)), text(w));
@@ -484,136 +484,27 @@ check('with no planet the newest raid is read', calls(w, 'viz_timeline').pop().a
 w = await open('#lab/history/raid/2-8840', { viz_timeline: refuse("unknown window '9d' (1h, 8h, 24h, 7d, 30d)") });
 check('an after-action refusal is shown', /UNKNOWN WINDOW/.test(text(w)));
 
-/* ── Record ── */
+/* ── Dossier: Intel's fifth tab is one page per object (dossier.js; sx-dossier.test.mjs holds the page) ── */
 {
-  const late = (ms, v) => () => new Promise(r => setTimeout(() => r(typeof v === 'function' ? v() : JSON.parse(JSON.stringify(v))), ms));
-  const base = (await open('#lab/stats')).__FIX__;
-  const slow = await open('#lab/record', { terminal_achievements: late(400, () => base.terminal_achievements({ player: '1-194' })), mcp_harm: late(800, base.mcp_harm), mcp_game_stats_snapshot: late(150, base.mcp_game_stats_snapshot) });
-  await settle(slow, 60);
-  check('who it is shows before the slow reads land', /YOU 1-194ORBITAL HYDRO/.test(text(slow)) && /READING THE TALLIES/.test(text(slow)) && !/RAIDS WON/.test(text(slow)) && /SEE ANOTHER PLAYER/.test(text(slow)), text(slow));
-  const typed = slow.document.querySelector('input[aria-label="Find a player"]'); typed.value = 'te';
-  await settle(slow, 180);
-  check('ranks land on their own while the tallies still read', /ALPHA#3/.test(text(slow)) && /READING THE TALLIES/.test(text(slow)), text(slow));
-  await settle(slow, 300);
-  check('tallies land while the head to head still reads', /RAIDS WON12OF 19/.test(text(slow)) && /OUR GUILD · RAIDS · 30 DAYSREADING/.test(text(slow)), text(slow));
-  await settle(slow, 450);
-  check('the last part lands and what was typed is kept', /CINDER WORKS9 WON4 LOST/.test(text(slow)) && slow.document.querySelector('input[aria-label="Find a player"]').value === 'te', text(slow));
-  const part = await open('#lab/record', { mcp_harm: refuse('War record store is locked') });
-  check('one failed part says why and the rest still draws', /WAR RECORD STORE IS LOCKED/.test(text(part)) && /RAIDS WON12OF 19/.test(text(part)) && /ALPHA#3/.test(text(part)), text(part));
-  part.__FIX__.mcp_harm = base.mcp_harm;
-  await click(part, 'TRY AGAIN');
-  check('a failed part is retried alone', /CINDER WORKS9 WON4 LOST/.test(text(part)) && calls(part, 'mcp_harm').length === 2 && calls(part, 'terminal_achievements').length === 1, text(part));
+  const dossier = (hash, fix) => boot({ hash, rooms: ['intel'], fixtures: ['intel'], fix: fix || {}, extra: ['frontend/console/dossier.js'] });
+  const tab = win => win.document.querySelector('.sui-screen-nav-item.sui-mod-active').textContent;
+  w = await dossier('#lab/dossier'); await settle(w, 140);
+  check('DOSSIER opens on your own player: name, title, n OF 33', tab(w) === 'DOSSIER' && calls(w, 'terminal_achievements')[0].args.player === '1-194' && /MERIDIANINDUSTRIALIST IVAWARDS25 OF 33/.test(text(w)) && !!w.document.querySelector('#workspace .sx-dossier-ctl input'), text(w).slice(0, 200));
+  check('…with the room\'s own sample data alone (no shared file): every section drawn or said', !/NO SAMPLE DATA/.test(text(w)), (text(w).match(/NO SAMPLE DATA FOR \w+/g) || []).join());
+  for (const [old, now] of [['#lab/record', '#lab/dossier/1-194/awards'], ['#lab/record/1-88', '#lab/dossier/1-88/awards'], ['#lab/record/hulls/1-88', '#lab/dossier/1-88/hulls'], ['#lab/record/versus/1-88', '#lab/dossier/1-88/versus'],
+    ['#lab/lookup/object/2-8840', '#lab/dossier/2-8840'], ['#lab/lookup/object/1-88', '#lab/dossier/1-88'], ['#lab/lookup', '#lab/dossier']]) {
+    await go(w, old); await settle(w, 140);
+    check('the old address ' + old + ' opens the page at ' + now, w.location.hash === now && tab(w) === 'DOSSIER' && !!w.document.querySelector('#workspace .sx-dossier'), w.location.hash);
+  }
+  await go(w, '#lab/dossier/2-8840'); await settle(w, 140);
+  check('a planet opens as a page: its name, its state, and the chain record shut at the foot', /KORRIN IIOPEN/.test(text(w)) && /CHAIN RECORD16 FIELDSCOPY ADDRESSSHOW$/.test(text(w)) && !w.document.querySelector('.sx-float'), text(w).slice(-80));
+  await go(w, '#lab/dossier/1-610'); await settle(w, 140);
+  check('an id that does not exist is said, and 1-61 is not matched inside it', /OBJECT NOT FOUND/.test(text(w)) && !/MARROW/.test(text(w)), text(w).slice(0, 200));
+  w = await dossier('#lab/dossier/1-88', { terminal_achievements: refuse('Connection changed while reading this service record. Refresh the record.') }); await settle(w, 140);
+  check('a refused record is shown in the backend\'s words, in its own place; the player still stands', /CONNECTION CHANGED WHILE READING THIS SERVICE RECORD/.test(text(w)) && /KESTREL/.test(text(w)) && /OWNSKORRIN II/.test(text(w)), text(w).slice(0, 300));
+  const bare = await open('#lab/dossier');
+  check('without dossier.js the tab says so instead of drawing nothing', /THE DOSSIER IS NOT LOADED/.test(text(bare)));
 }
-{
-  /* W-07: "READING THE TALLIES" is there only while there is nothing to show, and never for ever. */
-  const base = (await open('#lab/stats')).__FIX__;
-  let hang = true;
-  const stuck = await boot({ hash: '#lab/stats', rooms: ['intel'], fixtures: ['intel'], fix: { terminal_achievements: a => (hang ? new Promise(() => {}) : base.terminal_achievements(a)) } });
-  stuck.__SX_PATIENCE__ = 0.004;
-  await go(stuck, '#lab/record');
-  check('W-07: while the tallies read, the rest of the record is drawn', /READING THE TALLIES/.test(text(stuck)) && /WHERE YOU RANKALPHA#3/.test(text(stuck)), text(stuck));
-  await settle(stuck, 320);
-  check('W-07: tallies that never answer settle as a failure with a retry, not a line that reads for ever', !/READING THE TALLIES/.test(text(stuck)) && /THE TALLIES DID NOT ANSWER IN/.test(text(stuck)) && /TRY AGAIN/.test(text(stuck)), text(stuck));
-  hang = false;
-  await click(stuck, 'TRY AGAIN');
-  check('W-07: the retry reads the tallies alone and the line is gone once they land', /RAIDS WON12OF 19/.test(text(stuck)) && !/READING THE TALLIES|DID NOT ANSWER/.test(text(stuck)), text(stuck));
-  hang = true;
-  await go(stuck, '#lab/record/hulls'); await go(stuck, '#lab/stats'); await go(stuck, '#lab/record');
-  check('W-07: coming back, the tallies last read are on screen while they are read again', /RAIDS WON12OF 19/.test(text(stuck)) && !/READING THE TALLIES/.test(text(stuck)), text(stuck));
-}
-w = await open('#lab/record');
-check('the record is mine by default', calls(w, 'terminal_achievements')[0].args.player === '1-194' && /YOU 1-194ORBITAL HYDRO/.test(text(w)));
-check('tallies', /RAIDS WON12OF 19 STARTED/.test(text(w)) && /ORE TAKEN4,120LOST 212/.test(text(w)) && /ORE TAKEN4,120LOST 212DESTROYED41LOST 29/.test(text(w)) && /ORE MINED1\.2MREFINED 900/.test(text(w)), text(w));
-check('a counter the record did not observe is a dash, a zero is a zero', /REPELLED4BUILT 112/.test(text(w)) && /COUNTER KILLSNOT RECORDED/.test(text(w)) && /DAMAGE BLOCKED0 OF 10/.test(text(w)) && /DOUBLE TAPNOT YET/.test(text(w)), text(w));
-check('awards earned and in progress', /AWARDS · 11 OF 16/.test(text(w)) && /RAIDS WON12 OF 50TIER 2/.test(text(w)) && /BREACH KILLDONEEARNED/.test(text(w)), text(w));
-check('head to head and rank', /CINDER WORKS9 WON4 LOST/.test(text(w)) && /DOCKSIDE1 WON3 LOST/.test(text(w)) && !/TIDEWRIGHT0/.test(text(w)) && /ALPHA#3/.test(text(w)) && /ORE—/.test(text(w)) && /POWER#2/.test(text(w)), text(w));
-check('T6: ore a raid takes is ORE TAKEN wherever the record says it: the tile and the award', /ORE TAKEN4,120LOST 212/.test(text(w)) && /ORE TAKEN4,120 OF 10,000TIER 1/.test(text(w)) && !/ORE SEIZED|ORE WON|ORE TOOK/.test(text(w)), text(w));
-check('what could not be read is named', /COMBATRECORDED/.test(text(w)) && /ALPHANOT READ/.test(text(w)));
-check('X-02: the record says whose it is and since when, and where the whole Armada\'s figure is', /YOU ALONE · SINCE THE FIRST BLOCK/.test(text(w)) && [...w.document.querySelectorAll('#workspace a')].some(a => a.textContent === 'WHOLE ARMADA · 24 H' && a.getAttribute('href') === '#armada/raids'), text(w));
-check('T-01: Alpha in the record carries its mark', /REFINED 900α/.test(text(w)) && /ALPHA REFINED900α OF 1,000α/.test(text(w)) && [...w.document.querySelectorAll('#workspace .sx-alpha')].every(x => /Alpha$/.test(x.getAttribute('aria-label'))), text(w));
-{
-  /* REVIEW_2 D3 + L1: whose each raid count is; rival names whole. */
-  const sec = [...w.document.querySelectorAll('#workspace .sx-sec')].find(x => /RAIDS · 30 DAYS/.test(x.textContent));
-  check('D3: the head to head says it is the guild, beside a page that is one player alone', /^OUR GUILD · RAIDS · 30 DAYS/.test(sec.textContent) && /YOU ALONE · SINCE THE FIRST BLOCK/.test(text(w)) && !/RAIDS AGAINST/.test(text(w)), sec.textContent);
-  check('D3: raids won is of the raids this player started', /RAIDS WON12OF 19 STARTED/.test(text(w)), text(w));
-  const names = [...sec.querySelectorAll('a.sx-whole')];
-  check('L1: a rival guild name is on its own line, whole, and opens the guild', names.map(a => a.textContent).join('|') === 'CINDER WORKS|DOCKSIDE' && names.every(a => !a.classList.contains('el') && a.textContent.length > 5) && names[0].title === '0-3', names.map(a => a.textContent).join('|'));
-  const long = await open('#lab/record', { mcp_harm: Object.assign({}, w.__FIX__.mcp_harm, { ours: ['0-1', '0-20'], guilds: [Object.assign({}, w.__FIX__.mcp_harm.guilds[0], { name: 'Imperial Celestine Sloth Society', raids_by: { landed: 1073 }, raids_on: { landed: 0 } })] }) });
-  check('L1: a long name is not cut to its first letters; a thousand wins has its comma', /IMPERIAL CELESTINE SLOTH SOCIETY1,073 WON0 LOST/.test(text(long)) && /OUR GUILDS · RAIDS · 30 DAYS/.test(text(long)), text(long));
-}
-const find = w.document.querySelector('input[aria-label="Find a player"]');
-find.value = 'tern'; find.dispatchEvent(new w.Event('input', { bubbles: true })); await settle(w, 420);
-check('typing a name lists who was found', calls(w, 'mcp_player_search')[0].args.query === 'tern' && /TERN1-61/.test(text(w)) && w.location.hash === '#lab/record');
-find.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); await settle(w, 80);
-check('X-18: Enter picks the suggestion', w.location.hash === '#lab/record/1-61' && calls(w, 'mcp_player_search').length === 1, w.location.hash);
-{
-  const quick = await open('#lab/record');
-  const f = quick.document.querySelector('input[aria-label="Find a player"]');
-  f.value = 'tern'; f.dispatchEvent(new quick.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); await settle(quick, 80);
-  check('X-18: Enter straight after typing looks and opens the first found', quick.location.hash === '#lab/record/1-61' && calls(quick, 'mcp_player_search')[0].args.query === 'tern', quick.location.hash);
-  const nobody = await open('#lab/record');
-  const g = nobody.document.querySelector('input[aria-label="Find a player"]');
-  g.value = 'nobody'; g.dispatchEvent(new nobody.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); await settle(nobody, 80);
-  check('X-18: Enter with nobody found says so and stays', nobody.location.hash === '#lab/record' && /NO PLAYER FOUND/.test(text(nobody)));
-}
-check('their record opens, without my head to head', w.location.hash === '#lab/record/1-61' && calls(w, 'terminal_achievements').pop().args.player === '1-61' && /TERN 1-61/.test(text(w)) && !/AGAINST/.test(text(w)) && /RAIDS WON0/.test(text(w)) && /ORE TAKEN—/.test(text(w)) && /COMBATNOT RECORDED/.test(text(w)), text(w));
-await go(w, '#lab/record/hulls');
-check('the hull tally keeps to combat hulls', /RECORDHULLSCOMBAT/.test(text(w)) && /BATTLESHIP611244/.test(text(w)) && /TANK229518/.test(text(w)) && !/ORE EXTRACTOR/.test(text(w)) && /1–4 OF 4/.test(text(w)), text(w));
-check('best hull, worst trade and totals', /BEST HULLBATTLESHIPKILLS EACH2\.0BUILT · TYPE KNOWN6LOST1/.test(text(w)) && /WORST TRADETANKKILLS EACH0\.2BUILT · TYPE KNOWN22LOST9/.test(text(w)) && /KILLS30/.test(text(w)) && /SPACE25/.test(text(w)), text(w));
-check('D2: lost is never written OF built: the two are counted from different things', !/LOST\d+ OF \d+/.test(text(w)) && /STARFIGHTER812931/.test(text(w)), text(w));
-check('D2: the total built is every build; the builds whose hull is still known are said apart', /TOTAL · SINCE THE FIRST BLOCKBUILT112TYPE KNOWN106LOST38/.test(text(w)) && /HULLBUILT · KNOWNLOSTKILLSDAMAGE/.test(text(w)), text(w));
-check('D2: a hull lost more often than its known builds has no kills-each figure', !/STARFIGHTERKILLS EACH/.test(text(w)));
-{
-  const whole = await open('#lab/record/hulls', { terminal_achievements: a => { const v = JSON.parse(JSON.stringify(w.__FIX__.terminal_achievements(a))); v.hulls[1].built = 14; v.hulls[1].lost = 3; return v; } });
-  check('D2: when every build is named the column is BUILT and nothing is said apart', /HULLBUILTLOSTKILLSDAMAGE/.test(text(whole)) && !/TYPE KNOWN/.test(text(whole)) && /BUILT112LOST29/.test(text(whole)), text(whole));
-}
-await click(w, 'ALL 6');
-check('all hulls, with unrecorded readings as dashes', /ORE EXTRACTOR406——/.test(text(w)), text(w));
-await click(w, 'LOST MOST');
-check('lost most sorts by losses', /^.*HULLBUILT · KNOWNLOSTKILLSDAMAGESTARFIGHTER/.test(text(w)), text(w));
-await go(w, '#lab/record/hulls/1-61');
-check('a record with no hulls says so', /NO HULLS RECORDED/.test(text(w)));
-w = await open('#lab/record', { terminal_achievements: refuse('Connection changed while reading this service record. Refresh the record.') });
-check('a record refusal is shown', /CONNECTION CHANGED WHILE READING THIS SERVICE RECORD/.test(text(w)));
-w = await open('#lab/record/2-223');
-check('a record is only for a player', /2-223 IS NOT A PLAYER ID/.test(text(w)) && calls(w, 'terminal_achievements').length === 0);
-
-/* ── Lookup and old doors ── */
-w = await open('#lab/lookup/object/1-61');
-check('lookup opens under Record and reads the exact id', w.document.querySelector('.sui-screen-nav-item.sui-mod-active').textContent === 'RECORD' && JSON.stringify(calls(w, 'mcp_object_records')[0].args.ids) === '["1-61"]');
-check('a player object is read out with its grid in watts', /PLAYER 1-61/.test(text(w)) && /NAMETERN/.test(text(w)) && /GUILD ID0-1/.test(text(w)) && /CAPACITY8W/.test(text(w)) && /SERVICE RECORD/.test(text(w)), text(w));
-await click(w, '2-223');
-check('a linked id opens its own readout', w.location.hash === '#lab/lookup/object/2-223' && /OYMOP MAJOR2-223/.test(text(w)) && /OPEN ON THE MAP/.test(text(w)), text(w));
-{
-  /* REVIEW_2 W15: a planet by id is a planet summary, not a field dump. */
-  const t = text(w);
-  check('W15: a planet leads with its raid state and whether it is open', /OYMOP MAJOR2-223UNDER RAIDOPENACTIVE/.test(t) && JSON.stringify(calls(w, 'mcp_raid_state').pop().args) === '{"planetId":"2-223"}', t);
-  check('W15: owner by name, shield, ore stored and in the ground', /OWNERTERN 1-61SHIELD80ORE STORED4,096ORE IN THE GROUND3FLEETS HERE9-1949-880/.test(t), t);
-  check('W15: the raid in the kit\'s words, who by and which fleet', /RAIDSTATERAID UNDER WAY · SHIELD OPENBYKESTREL 1-88FLEET9-880PROOF FROM BLOCK2,612,000AFTER ACTION/.test(t), t);
-  check('W15: what stands in each ambit, of its slots', /SPACE1 OF 45-9/.test(t) && /LAND1 OF 45-1/.test(t) && /AIR0 OF 4/.test(t), t);
-  check('W15: the chain fields are shut until asked for', /CHAIN RECORDSHOW \d+ FIELDS/.test(t) && !/LOCATION LIST|ALLOCATION POINTER|CREATOR/.test(t), t);
-  await click(w, [...w.document.querySelectorAll('#workspace a')].find(a => /^SHOW \d+ FIELDS$/.test(a.textContent)).textContent);
-  check('W15: opened, every chain field is there with its whole label and an address in its own case', /LOCATION LIST COUNT1/.test(text(w)) && /ALLOCATION POINTER END0/.test(text(w)) && /CREATORstructs1q8hx0f6cz7y2m3n4p5r6s7t8u9v0w1x2y3z4a5OWNER/.test(text(w)) && /HIDE/.test(text(w)), text(w));
-  const blind = await open('#lab/lookup/object/2-223', { mcp_raid_state: refuse('raid view offline') });
-  check('W15: with the observation unreadable the chain record still gives owner and shield, and the raid says NOT READ', /OWNER1-61SHIELD80/.test(text(blind)) && /RAIDSTATENOT READ/.test(text(blind)) && !/UNDER RAID|NO RAID/.test(text(blind)), text(blind));
-  const calm = await open('#lab/lookup/object/2-223', { mcp_raid_state: a => { const v = JSON.parse(JSON.stringify(w.__FIX__.mcp_raid_state(a))); Object.assign(v.snapshot, { raid_status: '', raiding_fleet: null, raider_id: null, raider_name: null, owner_defenses_secure: true, planetary_shield: 0, block_start_raid: 0 }); return v; }, mcp_object_records: a => { const v = JSON.parse(JSON.stringify(w.__FIX__.mcp_object_records(a))); v.records[0].record.planetAttributes.blockStartRaid = '0'; return v; } });
-  check('W15: a planet at peace says NO RAID and SECURE, with a zero shield as 0', /OYMOP MAJOR2-223NO RAIDSECURE/.test(text(calm)) && /SHIELD0/.test(text(calm)) && /RAIDSTATENO RAID/.test(text(calm)) && !/PROOF FROM BLOCK/.test(text(calm)), text(calm));
-}
-await go(w, '#lab/lookup/object/1-610');
-check('an id that does not exist is said, and 1-61 is not matched inside it', /NO SUCH OBJECT · 1-610/.test(text(w)) && !/TERN/.test(text(w)));
-await go(w, '#lab/lookup/find/tern');
-check('find lists players: the guild and the planet by name (ids on the title); an unnamed planet and an unknown guild by id', /TERN1-61ORBITAL HYDROOYMOP MAJOR/.test(text(w)) && /TERNARY1-620-442-8812/.test(text(w))
-  && [...w.document.querySelectorAll('#workspace td .sui-text-label')].some(n => n.textContent === 'ORBITAL HYDRO' && n.title === 'Orbital Hydro · 0-1') && w.document.querySelector('#workspace .sx-place[data-planet="2-223"]').title === 'Oymop Major · 2-223', text(w));
-await go(w, '#lab/lookup/find/nobody');
-check('find with no match says so', /NO PLAYER FOUND/.test(text(w)));
-const f2 = w.document.querySelector('input[aria-label="Find"]'); f2.value = '2-223'; await click(w, 'FIND');
-check('an id typed into find goes straight to the object', w.location.hash === '#lab/lookup/object/2-223');
-w.Dossier = {}; let opened = '';
-w.Shell.dossier = id => { opened = id; };
-await go(w, '#lab/lookup/object/1-61');
-check('a richer dossier is handed the object when one is loaded', opened === '1-61');
-opened = ''; await go(w, '#lab/lookup/object/2-223');
-check('W15: a planet page is its own summary: the dossier float is not laid over it', opened === '' && /OYMOP MAJOR2-223UNDER RAID/.test(text(w)) && [...w.document.querySelectorAll('#workspace a')].some(a => a.textContent === 'DOSSIER'));
 await go(w, '#lab/sound');
 check('the old sound route lands in settings', w.location.hash === '#settings/sound');
 await go(w, '#lab/trace');

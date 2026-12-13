@@ -1101,12 +1101,12 @@ fn describe_activity(category: &str, d: &Value) -> String {
     }
 }
 
-/// The page a map window loads: the Console's map screen standing alone
-/// (`frontend/console/map-window.html`), which frames the Map Viewer
-/// (`raidview.html?embed=1&hud=0`) between its own panels. Every opener —
-/// the Console's pop-out, a deep link, a notification, a chat reference —
-/// reaches a map window through `open_map_window`, so this is the one place
-/// the page is named.
+/// The page a map window loads (`frontend/console/map-window.html`): the map
+/// edge to edge — the Map Viewer framed (`raidview.html?embed=1&hud=0&win=1`)
+/// — with the game's own HUD over it. Every opener — a Console link or
+/// `map/...` route, a deep link, a notification, a chat reference, the
+/// menu-bar menu — reaches a map window through `open_map_window`, so this is
+/// the one place the page is named.
 pub const WINDOW_PAGE: &str = "console/map-window.html";
 
 /// The URL of a map window on `target`.
@@ -1120,6 +1120,20 @@ fn window_url(target: &Target, label: &str, struct_id: Option<&str>, warning_rou
     // embedded percent signs once more to put the route inside a query value.
     let origin = warning_route.map(|r| format!("&warning={}", r.replace('%', "%25"))).unwrap_or_default();
     format!("{WINDOW_PAGE}?{}&label={}{}{}", target.query(), label, origin, fragment)
+}
+
+/// The size a map window opens at: the size its HUD is drawn for (840 × 525 at
+/// the game's 2x), or as much of that as the display's work area holds. Under
+/// 1152 points wide the page draws its HUD at 1x, as the game does.
+pub(crate) fn window_size(work_area: Option<(f64, f64)>) -> (f64, f64) {
+    const DRAWN: (f64, f64) = (1680.0, 1050.0);
+    const TITLE_BAR: f64 = 28.0;
+    match work_area {
+        Some((w, h)) if w.is_finite() && h.is_finite() && w > 0.0 && h > TITLE_BAR => {
+            (DRAWN.0.min(w.floor()), DRAWN.1.min((h - TITLE_BAR).floor()))
+        }
+        _ => DRAWN,
+    }
 }
 
 /// Idempotent per location: a second request for a location already on screen
@@ -1166,11 +1180,15 @@ fn open_map_window(
     }
 
     let url = window_url(target, &label, struct_id, warning_route);
+    // The work area of the display the window opens on, in logical points.
+    let work_area = app.primary_monitor().ok().flatten().map(|m| {
+        let size = m.work_area().size.to_logical::<f64>(m.scale_factor());
+        (size.width, size.height)
+    });
+    let (width, height) = window_size(work_area);
     let window = WebviewWindowBuilder::new(app, &label, WebviewUrl::App(url.into()))
         .title(target.title())
-        // The map is wider than it is tall — six columns of 128px tiles plus
-        // the HUD gutter — so the default board proportions are wrong here.
-        .inner_size(1100.0, 720.0)
+        .inner_size(width, height)
         .build()
         .map_err(|e| e.to_string())?;
 
@@ -1846,14 +1864,24 @@ mod tests {
         );
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../frontend");
         let page = std::fs::read_to_string(dir.join(WINDOW_PAGE)).expect("the map window's page ships");
-        for needed in ["kit.css", "map-window.css", "kit.js", "map-window.js", "room-map.js", "../raidview-origin.js"] {
+        for needed in ["kit.css", "map-window.css", "kit.js", "map-window.js", "../shield-readout.js", "../raidview-origin.js"] {
             assert!(page.contains(needed), "{WINDOW_PAGE} loads {needed}");
         }
+        // The window is the map itself: the Console's old map screen is not loaded into it.
+        assert!(!page.contains("room-map.js"), "{WINDOW_PAGE} draws no Console map screen");
         // The Map Viewer page is only ever framed (`embed=1`): nothing in the app opens it bare.
         let own = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/mcp/raid_view.rs")).unwrap();
         assert!(!own.contains(&["WebviewUrl::App(\"raid", "view.html"].concat()));
-        let frame = std::fs::read_to_string(dir.join("console/room-map.js")).unwrap();
-        assert!(frame.contains("'&embed=1&hud=0'"), "the map window frames the Map Viewer embedded");
+        let frame = std::fs::read_to_string(dir.join("console/map-window.js")).unwrap();
+        assert!(frame.contains("'&embed=1&hud=0&win=1'"), "the map window frames the Map Viewer embedded, edge to edge");
+    }
+
+    #[test]
+    fn a_map_window_opens_at_the_size_its_hud_is_drawn_for() {
+        assert_eq!(window_size(Some((2560.0, 1415.0))), (1680.0, 1050.0));
+        assert_eq!(window_size(Some((1440.0, 875.0))), (1440.0, 847.0));
+        assert_eq!(window_size(None), (1680.0, 1050.0));
+        assert_eq!(window_size(Some((f64::NAN, 900.0))), (1680.0, 1050.0));
     }
 
     /// The map window signs nothing and holds no Console screen: its doors
@@ -1862,9 +1890,7 @@ mod tests {
     fn every_door_out_of_a_map_window_is_a_console_route() {
         use crate::mcp::command_windows::console_route;
         for route in [
-            "map/2-1595", "map/9-61", "map/2-1595/struct/5-812", "lab/lookup/object/2-1595", "lab/lookup/object/1-61",
-            "lab/lookup/object/5-812", "lab/lookup/object/9-61", "lab/history/raid/2-1595", "armada/orders/defend",
-            "guild/command/rally", "energy", "cluster/cluster", "comms", "comms/object/2-1595", "comms/object/9-61",
+            "lab/dossier/2-1595", "lab/dossier/1-61", "lab/dossier/9-61", "comms", "comms/object/2-1595", "comms/object/9-61",
         ] {
             assert!(console_route(route).is_ok(), "{route}");
         }

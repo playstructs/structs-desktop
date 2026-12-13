@@ -295,16 +295,100 @@
     ends: [{ t_ms: r0 - 9 * H, block: 2584000, status: 'attackerDefeated', outcome: 'defeated', fleet: '9-14720', raider: '1-14720', defender: '1-303', side: 'neither', seized_ore_g: null },
       { t_ms: r0 + 52 * 60000, block: 2590520, status: 'attackerRetreated', outcome: 'left', fleet: '9-2155', raider: '1-2155', defender: '1-303', side: 'us', seized_ore_g: 0 }] };
 
-  /* Record. A counter that is absent was not observed; 0 is a real zero. */
-  const achievements = { player_id: '1-194', height: 2612440, coverage: { combat: 'full' }, unavailable: { ledger: 'Guild API 401: login required' },
-    counters: { ore_mined: 1200000, ore_seized: 4120, ore_forfeited: 212, planets_drained: 2, raids_launched: 19, raids_initiated: 19, raids_won: 12, raids_repelled: 4, alpha_refined: 900000000, shots_fired: 1210, damage_dealt: 238, damage_taken: 64, kills: 41, cmd_kills: 4, structs_lost: 29, damage_blocked: 0, structs_built: 112, feat_breach_kill: 1, feat_double_tap: 0 },
-    hulls: [{ type: 'Battleship', built: 6, lost: 1, kills: 12, damage: 44, destroyed: 3 }, /* Real shape (2026-12-12): a hull's BUILT counts the builds whose struct can still be named, so it can be fewer than its LOST. */
-      { type: 'Starfighter', built: 8, lost: 12, kills: 9, damage: 31, destroyed: 8 }, { type: 'Tank', built: 22, lost: 9, kills: 5, damage: 18, destroyed: 6 },
-      { type: 'Command Ship', built: 2, lost: 1, kills: 4, damage: 19, destroyed: 4 }, { type: 'Ore Extractor', built: 40, lost: 6, kills: null, damage: null, destroyed: 3 }, { type: 'Ore Refinery', built: 28, lost: 9, kills: null, damage: null, destroyed: 1 }],
-    ambits: { damage: { land: 18, water: 0, air: 0, space: 94 }, kills: { land: 5, space: 25 } } };
-  const profile = id => ({ player_id: id, entity: { Player: { id, index: id.slice(2), guildId: '0-1', substationId: '4-3', creator: 'structs1q8', primaryAddress: 'structs1q8', planetId: '2-223', fleetId: '9-' + id.slice(2), name: id === '1-194' ? 'Marklifer' : 'Tern', pfpClientRenderAttributes: null },
-    gridAttributes: { ore: '12', capacity: '8000', load: '500', structsLoad: '7' }, playerInventory: { rocks: { denom: 'ore', amount: '12' } } },
-  guild: { id: '0-1', name: 'Orbital Hydro', tag: 'OH' }, ore_stats: { player_id: id, mined: '1200000', seized: '4120', forfeited: '212' }, planets_completed: { count: 2 }, raids_launched: { count: 19 }, activity: null, infusions: null, allocations: null });
+  /* ── The dossier's cast (fictional): MERIDIAN of OUTER HARBOUR is you (1-194); KESTREL of TIDEWRIGHT (1-88) is a
+     rival whose planet is open; GANNET-012 (1-4410) is a replicant of yours whose guild serves no combat record.
+     A counter that is absent was not observed; 0 is a real zero. Alpha counters are μAlpha. */
+  const MINE = { raids_won: 12, raids_launched: 19, ore_seized: 4120, kills: 41, cmd_kills: 4, fleet_kills: 29, ground_kills: 12, counter_kills: 2, defender_kills: 0,
+    damage_dealt: 312, shots_fired: 188, smart_damage: 96, ballistic_damage: 216, damage_from_space: 136, damage_from_air: 68, damage_from_land: 55, damage_from_water: 53,
+    raids_repelled: 7, damage_blocked: 64, damage_absorbed: 0, evaded_jam: 0, evaded_stealth: 22, evaded_other: 0,
+    alpha_refined: 2418000000, ore_mined: 28410, alpha_infused: 1900000000, planets_drained: 1, structs_built: 112,
+    feat_breach_kill: 0, feat_dry_well: 0, feat_double_tap: 0, feat_payback: 1, armour_piercer: 0, ore_forfeited: 212, structs_lost: 9, damage_taken: 140 };
+  const THEIRS = { raids_won: 264, raids_launched: 402, ore_seized: 96400, kills: 212, cmd_kills: 31, fleet_kills: 148, ground_kills: 64, counter_kills: 9, defender_kills: 4,
+    damage_dealt: 1840, shots_fired: 2310, smart_damage: 620, ballistic_damage: 1220, damage_from_space: 910, damage_from_air: 520, damage_from_land: 290, damage_from_water: 120,
+    raids_repelled: 7, damage_blocked: 210, damage_absorbed: 0, evaded_jam: 0, evaded_stealth: 140, evaded_other: 18,
+    alpha_refined: 38000000, ore_mined: 2400, alpha_infused: 12000000, planets_drained: 0, structs_built: 96,
+    feat_breach_kill: 1, feat_dry_well: 6, feat_double_tap: 2, feat_payback: 0, armour_piercer: 1, ore_forfeited: 3310, structs_lost: 58, damage_taken: 2060 };
+  /* COMBAT NOT RECORDED: only the ledger's counters are known. */
+  const REPL = { raids_won: 14, raids_launched: 22, ore_seized: 5200, alpha_refined: 4000000, ore_mined: 310, alpha_infused: 0, planets_drained: 0, ore_forfeited: 0 };
+  /* Busiest first, as the record serves them. A hull's BUILT counts the builds whose struct can still be named, so it can be fewer than its LOST. */
+  const HULLS = [['Battleship', 6, 1, 9, 64, 2], ['Starfighter', 14, 2, 7, 52, 8], ['Stealth Bomber', 8, 1, 6, 44, 3], ['Cruiser', 6, 0, 5, 36, 2], ['Command Ship', 2, 1, 4, 20, 4], ['Mobile Artillery', 7, 1, 3, 28, 2],
+    ['Tank', 12, 2, 2, 19, 3], ['Pursuit Fighter', 9, 1, 2, 15, 3], ['Destroyer', 8, 0, 1, 17, 1], ['High Altitude Interceptor', 5, 0, 1, 9, 0], ['SAM Launcher', 4, 0, 1, 8, 1], ['Ore Extractor', 3, 12, null, null, 3], ['Ore Refinery', 28, 9, null, null, 1]]
+    .map(([type, built, lost, kills, damage, destroyed]) => ({ type, built, lost, kills, damage, destroyed }));
+  const RECORDS = {
+    '1-194': { coverage: { combat: 'full' }, unavailable: {}, counters: MINE, hulls: HULLS, ambits: { damage: { space: 136, air: 68, land: 55, water: 53 }, kills: { space: 20, air: 9, land: 6, water: 6 } } },
+    '1-88': { coverage: { combat: 'full' }, unavailable: {}, counters: THEIRS, hulls: [{ type: 'Cruiser', built: 4, lost: 2, kills: 31, damage: 90, destroyed: 5 }], ambits: { damage: { water: 90 }, kills: { water: 31 } } },
+    '1-4410': { coverage: { combat: 'none' }, unavailable: {}, counters: REPL, hulls: [], ambits: { damage: {}, kills: {} } },
+    '1-61': { coverage: { combat: 'none' }, unavailable: {}, counters: { raids_won: 0 }, hulls: [], ambits: { damage: {}, kills: {} } },
+  };
+  const PEOPLE = {
+    '1-194': { name: 'Meridian', guildId: '0-1', guildRank: '4', planetId: '2-223', fleetId: '9-194', substationId: '4-12', address: 'structs1q8d7meridian0k4f2a',
+      grid: { ore: '412', capacity: '0', load: '21000', structsLoad: '4000', lastAction: '2612350' }, alpha: '2418000000' },
+    '1-88': { name: 'Kestrel', guildId: '0-2', guildRank: '3', planetId: '2-8840', fleetId: '9-88', substationId: '', address: 'structs1kestrel0q9x2m7',
+      grid: { ore: '124', capacity: '9000000', load: '1200000', structsLoad: '6000000', lastAction: '2611240' }, alpha: '250000000' },
+    '1-4410': { name: 'Gannet-012', guildId: '0-1', guildRank: '96', planetId: '2-5512', fleetId: '9-4410', substationId: '4-12', address: 'structs1gannet012',
+      grid: { ore: '61', capacity: '0', load: '10000', structsLoad: '0', lastAction: '2610040' }, alpha: '2000000' },
+    '1-61': { name: 'Marrow', guildId: '0-2', guildRank: '1', planetId: '2-611', fleetId: '9-61', substationId: '', address: 'structs1marrow', grid: { ore: '71', capacity: '8000', load: '500', structsLoad: '7', lastAction: '2612400' }, alpha: '12000000' },
+    '1-62': { name: 'Tidemark', guildId: '0-2', guildRank: '4', planetId: '', fleetId: '', substationId: '', address: 'structs1tidemark', grid: {}, alpha: '0' },
+    '1-12': { name: 'Sable', guildId: '0-1', guildRank: '1', planetId: '2-17', fleetId: '9-12', substationId: '4-12', address: 'structs1sable', grid: { ore: '0', capacity: '0', load: '100', structsLoad: '0', lastAction: '2612430' }, alpha: '9120000000' },
+  };
+  const GUILDS = { '0-1': { name: 'Outer Harbour', tag: 'OHB', owner: '1-12' }, '0-2': { name: 'Tidewright', tag: 'TW', owner: '1-61' }, '0-9': { name: 'Cinder Works', tag: 'CW', owner: '1-900' } };
+  const entity = id => { const p = PEOPLE[id]; return { Player: { id, index: id.slice(2), guildId: p.guildId, guildRank: p.guildRank, substationId: p.substationId, creator: p.address, primaryAddress: p.address, planetId: p.planetId, fleetId: p.fleetId, name: p.name, pfpClientRenderAttributes: null },
+    gridAttributes: copy(p.grid), playerInventory: { rocks: { denom: 'ualpha', amount: p.alpha } } }; };
+  function profile(id) {
+    if (!PEOPLE[id]) throw new Error('rpc error: object not found');
+    const p = PEOPLE[id], g = GUILDS[p.guildId];
+    return { player_id: id, entity: entity(id), guild: g ? { id: p.guildId, guild_id: p.guildId, name: g.name, tag: g.tag } : null, ore_stats: { player_id: id, mined: '28410', seized: '4120', forfeited: '212' }, planets_completed: { count: 2 }, raids_launched: { count: 19 }, activity: null, infusions: null, allocations: null };
+  }
+  /* What the app observes at a planet now (raid_view.rs). Kestrel's is OPEN: her Command Ship is away with the fleet. */
+  const unit = (id, type_name, ambit, health, max_health, o) => Object.assign({ id, type_name, ambit, health, max_health, category: 'planet', destroyed: false, is_command: false }, o);
+  const PLANETS = {
+    '2-223': { owner: '1-194', owner_name: 'Meridian', owner_defenses_secure: true, planetary_shield: 71, stored_ore: 412, raid_status: '', fleets: [], structs: [unit('5-1', 'Command Ship', 'space', 6, 6, { category: 'fleet', owner: '1-194', is_command: true }), unit('5-2', 'Ore Extractor', 'land', 3, 3, { owner: '1-194' })] },
+    '2-8840': { owner: '1-88', owner_name: 'Kestrel', owner_defenses_secure: false, planetary_shield: 80, stored_ore: 124, raid_status: '', fleets: [],
+      structs: [unit('5-801', 'Orbital Shield Generator', 'space', 3, 3), unit('5-802', 'Jamming Satellite', 'space', 1, 3), unit('5-803', 'Ore Extractor', 'land', 3, 3), unit('5-804', 'Ore Refinery', 'land', 2, 3), unit('5-805', 'Ore Bunker', 'land', 3, 3), unit('5-806', 'Field Generator', 'water', 3, 3),
+        unit('5-807', 'Planetary Defense Cannon', 'land', 0, 3, { destroyed: true })] },
+    '2-5512': { owner: '1-4410', owner_name: 'Gannet-012', owner_defenses_secure: true, planetary_shield: 64, stored_ore: 61, raid_status: '', fleets: [], structs: [unit('5-4411', 'Command Ship', 'space', 6, 6, { category: 'fleet', owner: '1-4410', is_command: true })] },
+    '2-17': { owner: '1-12', owner_name: 'Sable', owner_defenses_secure: false, planetary_shield: 40, stored_ore: 900, raid_status: 'ongoing', raider_id: '1-88', raider_name: 'Kestrel', raiding_fleet: '9-88', fleets: ['9-88'], structs: [] },
+    /* Marrow's is mined out (its chain record says "complete"): no fleet may move there. */
+    '2-611': { owner: '1-61', owner_name: 'Marrow', owner_defenses_secure: true, planetary_shield: 0, stored_ore: 0, raid_status: '', fleets: [], structs: [] },
+  };
+  const raidState = a => (PLANETS[a.planetId] ? { generation: 4, catalog: [], snapshot: Object.assign({ planet_id: a.planetId, planet_observed: true, local_owners: {}, owner_pfp: null, owner_overloaded: false, block_start_raid: 0, raiding_fleet: null, raider_id: null, raider_name: null,
+    slots: { space: 4, air: 4, land: 4, water: 4 }, height: 2612440, fetched_at_ms: now, warning: null }, copy(PLANETS[a.planetId])) }
+    : { generation: 1, snapshot: { planet_id: a.planetId, planet_observed: false, warning: 'planet unavailable: object not found' }, catalog: [] });
+  const raidLog = a => (a.planetId === '2-8840' ? { planet_id: a.planetId, partial: false, players: { '1-194': { name: 'Meridian', pfp: null, tag: 'OHB' }, '1-12': { name: 'Sable', pfp: null, tag: 'OHB' }, '1-4410': { name: 'Gannet-012', pfp: null, tag: 'OHB' } }, rows: [
+    { actor: '1-88', category: 'struct_block_build_start', date: '2026-12-12', time: '21:58:43', kind: 'economy', detail: '5-806 build started' },
+    { actor: '1-4410', category: 'raid_status', date: '2026-12-12', time: '14:45:02', kind: 'combat', detail: 'raid raidSuccessful by fleet 9-4410 — seized 912 ore' },
+    { actor: '1-194', category: 'raid_status', date: '2026-12-10', time: '09:10:00', kind: 'combat', detail: 'raid raidSuccessful by fleet 9-194 — seized 388 ore' },
+    { actor: '1-12', category: 'raid_status', date: '2026-12-08', time: '09:10:00', kind: 'combat', detail: 'raid attackerDefeated by fleet 9-12' },
+    { actor: '1-194', category: 'raid_status', date: '2026-12-06', time: '09:10:00', kind: 'combat', detail: 'raid attackerDefeated by fleet 9-194' }] }
+    : { planet_id: a.planetId, partial: false, players: {}, rows: [] });
+  /* Cards (matrix_refs): a planet's, a fleet's, a guild's, a substation's. Anything else is the shared sample's. */
+  const CARDS = {
+    '2-223': { id: '2-223', kind: 'planet', title: 'Planet 2-223', planet_name: 'Oymop Major', owner: { id: '1-194', name: 'Meridian', tag: 'OHB', pfp_attrs: null }, shield: 71, ore_text: '412g', structs_text: '7 / 16', raided: false, planet_id: '2-223', rows: [], actions: [] },
+    '9-194': { id: '9-194', kind: 'fleet', title: 'Fleet 9-194', owner: { id: '1-194', name: 'Meridian', tag: 'OHB', pfp_attrs: null }, away: false, location: '2-223', structs_text: '8 / 16', fleet_id: '9-194', rows: [], actions: [] },
+    '2-8840': { id: '2-8840', kind: 'planet', title: 'Planet 2-8840', planet_name: 'Korrin II', owner: { id: '1-88', name: 'Kestrel', tag: 'TW', pfp_attrs: null }, shield: 80, ore_text: '124g', structs_text: '6 / 16', raided: false, planet_id: '2-8840', rows: [], actions: [] },
+    '9-88': { id: '9-88', kind: 'fleet', title: 'Fleet 9-88', owner: { id: '1-88', name: 'Kestrel', tag: 'TW', pfp_attrs: null }, away: true, location: '2-8812', structs_text: '8 / 16', fleet_id: '9-88', rows: [], actions: [] },
+    '2-5512': { id: '2-5512', kind: 'planet', title: 'Planet 2-5512', planet_name: 'Vossa Prime', owner: { id: '1-4410', name: 'Gannet-012', tag: 'OHB', pfp_attrs: null }, shield: 64, ore_text: '61g', structs_text: '4 / 16', raided: false, planet_id: '2-5512', rows: [], actions: [] },
+    '9-4410': { id: '9-4410', kind: 'fleet', title: 'Fleet 9-4410', owner: { id: '1-4410', name: 'Gannet-012', tag: 'OHB', pfp_attrs: null }, away: false, location: '2-5512', structs_text: '5 / 16', fleet_id: '9-4410', rows: [], actions: [] },
+    '0-1': { id: '0-1', kind: 'guild', title: 'Outer Harbour', subtitle: 'Guild 0-1', tag: 'OHB', stats: { members_text: '5,078', alpha_text: '64.2K α', capacity_text: '692MW', planets_text: '4,410' }, owner: { id: '1-12', name: 'Sable', tag: 'OHB', pfp_attrs: null }, rows: [], actions: [] },
+    '0-2': { id: '0-2', kind: 'guild', title: 'Tidewright', subtitle: 'Guild 0-2', tag: 'TW', stats: { members_text: '1,204', alpha_text: '31.9K α', capacity_text: '250MW', planets_text: '988' }, owner: { id: '1-61', name: 'Marrow', tag: 'TW', pfp_attrs: null }, rows: [], actions: [] },
+    '4-12': { id: '4-12', kind: 'substation', title: 'Substation 4-12', subtitle: 'North Ring', owner: { id: '1-194', name: 'Meridian', tag: 'OHB', pfp_attrs: null }, capacity_mw: 2700000, load_mw: 1500000, capacity_text: '2.7KW', load_text: '1.5KW', connections: 108, rows: [], actions: [] },
+  };
+  const totals = (by, won, on, lost, taken, forfeit, killed, dead) => ({ raids_by: { landed: won, defeated: by - won, left: 0, voided: 0, total: by }, raids_on: { landed: lost, repelled: on - lost, left: 0, voided: 0, total: on }, ore_taken_g: taken, ore_lost_g: forfeit, hulls_killed: killed, hulls_lost: dead });
+  const WARS = [{ guild_id: '0-2', name: 'Tidewright', totals: totals(12, 7, 9, 3, 1912, 377, 41, 17), marks: [] }, { guild_id: '0-9', name: 'Cinder Works', totals: totals(4, 2, 11, 6, 640, 2410, 8, 21), marks: [] }];
+  /* Your lists (combat_lists.rs). What a ticket writes lives in window.__SHARED__ when the shared samples are loaded. */
+  const grudge = { player_id: '1-88', label: 'Kestrel', guild_id: '0-2', source: 'auto', weight: 5, note: null, attacks: 5, damage_taken: 14, structs_lost: 4, ore_lost: 212, first_seen_ms: now - 9e8, last_seen_ms: now - D, expires_ms: null, muted: false, expired: false, heat: 8.5 };
+  if (window.__SHARED__) window.__SHARED__.grudges = [grudge];
+  const lists = () => { const st = window.__SHARED__ || { protected: [], grudges: [grudge] }; return { grudges: copy(st.grudges), priority_guilds: [], allies: ['0-7'], allied: [{ guild_id: '0-7', kind: 'ally', since_ms: now - 8e8 }], partners: [],
+    rival_guilds: [{ guild_id: '0-2', label: 'Tidewright', since_ms: now - 6e8 }, { guild_id: '0-9', label: 'Cinder Works', since_ms: now - 6e8 }], yours: ['0-1'], counts: {}, protected_players: st.protected.slice() }; };
+  const roster = (id, name, rank, planet) => ({ player_id: id, name, tag: GUILDS[(PEOPLE[id] || {}).guildId || '0-1'].tag, pfp: null, last_action_block: 2612400, quiet_blocks: 40, rank, planet_id: planet || null });
+  const MEMBERS = { '0-1': [roster('1-12', 'Sable', 1, '2-17'), roster('1-194', 'Meridian', 4, '2-223'), roster('1-4410', 'Gannet-012', 96, '2-5512')], '0-2': [roster('1-61', 'Marrow', 1, '2-611'), roster('1-88', 'Kestrel', 3, '2-8840'), roster('1-62', 'Tidemark', 4, null)] };
+  const POLICY = { '0-1': { label: 'application', minimum: '0', direct_open: false, request: 'permissioned', invite: 'member', rank_join: false, entry_rank: 101 }, '0-2': { label: 'invite', minimum: '40000000', direct_open: false, request: 'closed', invite: 'permissioned', rank_join: false, entry_rank: 101 } };
+  const CHAIN = {
+    '4-12': { Substation: { id: '4-12', owner: '1-194', creator: '1-194' }, gridAttributes: { capacity: '3000000', load: '1500000', connectionCount: '108', connectionCapacity: '25000' } },
+    '2-8840': { Planet: { id: '2-8840', maxOre: '5', creator: 'structs1kestrel0q9x2m7', owner: '1-88', space: ['5-801', '5-802', '', ''], air: ['', '', '', ''], land: ['5-803', '5-804', '5-805', ''], water: ['5-806', '', '', ''], spaceSlots: '4', airSlots: '4', landSlots: '4', waterSlots: '4', status: 'active' }, gridAttributes: { ore: '3' }, planetAttributes: { planetaryShield: '80', blockStartRaid: '0' } },
+    '2-611': { Planet: { id: '2-611', maxOre: '5', creator: 'structs1marrow', owner: '1-61', spaceSlots: '4', airSlots: '4', landSlots: '4', waterSlots: '4', status: 'complete' } },
+    '0-2': { Guild: { id: '0-2', index: '2', endpoint: 'https://tidewright.test', owner: '1-61', creator: 'structs1marrow', joinInfusionMinimum: '40000000', primaryReactorId: '3-2', entrySubstationId: '4-20' } },
+  };
   const harm = { window: '30d', from_ms: now - 30 * D, to_ms: now, heard: true, slots: 120, first_ms: now - 40 * D, last_slot_ms: now - H, block_ms: 5900, ours: ['0-1'], stories: [], guilds: [
     { guild_id: '0-3', name: 'Cinder Works', standing: 'rival', raids_by: { landed: 9, defeated: 2, left: 1, voided: 0 }, raids_on: { landed: 4, repelled: 3, left: 0, voided: 0 }, ore_taken_g: 3100, ore_lost_g: 212, structs_by_us: 30, structs_by_them: 22, erased_dealt: 0, erased_by_fire: 0, erased_their_own_act: 0, alpha_paid_out_ualpha: 0, alpha_paid_in_ualpha: 0 },
     { guild_id: '0-9', name: 'Dockside', raids_by: { landed: 1, defeated: 0, left: 0, voided: 0 }, raids_on: { landed: 3, repelled: 0, left: 0, voided: 0 }, ore_taken_g: 1020, ore_lost_g: 0, structs_by_us: 11, structs_by_them: 7, erased_dealt: 0, erased_by_fire: 0, erased_their_own_act: 0, alpha_paid_out_ualpha: 0, alpha_paid_in_ualpha: 0 },
@@ -322,7 +406,11 @@
     terminal_influence_hunt: { rows: [{ planet_id: '2-4410', influence_points: 300, username: 'Kestrel', tag: 'CW', guild_name: 'Cinder Works', ore: 2410, sector: 127 }], searcher: '1-194', page: 0 },
     mcp_raids: { raids: [
       { planet_id: '2-8812', fleet_id: '9-880', status: 'initiated', updated_ms: now - 60000, seized_ore: 0, defender: '1-194', attacker: '1-88', our_side: 'defender', live: true, stale: false, shield: { planetary_shield: 62, block_start_raid: 2612400, defenses_secure: null } },
-      { planet_id: '2-4410', fleet_id: '9-194', status: 'raidSuccessful', updated_ms: now - 2 * H, seized_ore: 912, defender: '1-88', attacker: '1-194', our_side: 'attacker', live: false, stale: false }],
+      { planet_id: '2-4410', fleet_id: '9-194', status: 'raidSuccessful', updated_ms: now - 2 * H, seized_ore: 912, defender: '1-88', attacker: '1-194', our_side: 'attacker', live: false, stale: false },
+      /* …and the older raids between you and Kestrel, each way. */
+      { planet_id: '2-8840', fleet_id: '9-194', status: 'attackerDefeated', updated_ms: now - 6 * D, seized_ore: 0, defender: '1-88', attacker: '1-194', our_side: 'attacker', live: false, stale: false },
+      { planet_id: '2-223', fleet_id: '9-88', status: 'raidSuccessful', updated_ms: now - 5 * D, seized_ore: 212, defender: '1-194', attacker: '1-88', our_side: 'defender', live: false, stale: false },
+      { planet_id: '2-223', fleet_id: '9-88', status: 'attackerDefeated', updated_ms: now - 3 * D, seized_ore: 0, defender: '1-194', attacker: '1-88', our_side: 'defender', live: false, stale: false }],
     live: 1, ours: 2, finished: 1, unidentified: 0, height: 2612440, stale_after_ms: 3600000, fetched_at_ms: now, spectators: 0 },
     mcp_raid_view_open: null,
     terminal_chart_catalog: catalog,
@@ -343,16 +431,32 @@
     mcp_tx_snapshot: tx,
     terminal_tx_receipt: a => ({ hash: a.tx_hash.toUpperCase(), height: '2612431', gas_used: '84210', fees: [], code: 0, codespace: '', error: null, messages: [{ type: '/structs.structs.MsgStructOreMinerComplete', identity: { label: 'Creator', address: 'structs1abc', player_id: '1-4127', name: 'Vanta-017' } }] }),
     viz_timeline: a => { if (a.planet === '2-111085') return copy(reviewed); if (a.planet && a.planet !== '2-8840') return { planet: a.planet, scope: 'armada', raid: null, window: [], window_word: '7d', source: 'record', frames: 0, lanes: [], fleet: [], proof: [], ends: [], odds: null, planet_owner: null, planet_owner_guild: null, names: { players: {}, guilds: {} } }; return copy(timeline); },
-    terminal_achievements: a => { if (!/^1-\d+$/.test(a.player)) throw new Error(a.player + ' is not a player id'); return Object.assign(copy(achievements), { player_id: a.player }, a.player === '1-61' ? { coverage: { combat: 'none' }, counters: { raids_won: 0 }, hulls: [], unavailable: {} } : {}); },
+    terminal_achievements: a => { if (!/^1-\d+$/.test(a.player)) throw new Error(a.player + ' is not a player id'); return Object.assign({ player_id: a.player, height: 2612440 }, copy(RECORDS[a.player] || RECORDS['1-194'])); },
     mcp_player_profile: a => profile(a.player),
+    mcp_player_detail: a => ({ player_id: a.player, index: a.player === '1-4410' ? 12 : null, name: (PEOPLE[a.player] || {}).name || 'primary', role: a.player === '1-4410' ? 'productive' : 'primary', struct_ids: [], struct_count: a.player === '1-194' ? 14 : a.player === '1-88' ? 15 : 9, structs_available: true, structs_error: null }),
+    mcp_war_bundle: () => ({ lists: lists(), targets: [], expeditions: [], incidents: [], shot_budget: { used: 0, cap: 20 }, postures: ['cautious', 'opportunist', 'aggressive'] }),
+    matrix_refs: (prev => a => ({ refs: (a.ids || []).map(id => (CARDS[id] ? copy(CARDS[id]) : prev ? ((prev(Object.assign({}, a, { ids: [id] })) || {}).refs || [])[0] : null)).filter(Boolean) }))(window.__FIX__.matrix_refs),
+    mcp_raid_log: raidLog,
+    terminal_guild_admin_overview: a => { const id = a.guildId || '0-1', g = GUILDS[id]; if (!g) throw new Error(id + ' is not a guild id'); return { ok: true, guild_id: id, name: '', owner: g.owner, member_count: id === '0-1' ? 5078 : 1204,
+      officers: (MEMBERS[id] || []).filter(m => m.rank <= 4).map(m => ({ player_id: m.player_id, rank: m.rank })), grants: [], rank_grants: [], pending: [], me: { player_id: '1-194', member: id === '0-1', rank: id === '0-1' ? 4 : null, owner: false, admin: false } }; },
+    mcp_diplomacy: a => ({ window: a.window || '14d', now_ms: now, lists: lists(), guilds: a.guild ? WARS.filter(g => g.guild_id === a.guild).map(copy) : copy(WARS) }),
+    terminal_guild_members: a => ({ guild_id: a.guildId, height: 2612440, count: (MEMBERS[a.guildId] || []).length, dated: 0, members: copy(MEMBERS[a.guildId] || []) }),
+    terminal_guild_door: a => ({ guild_id: a.guildId, policy: copy(POLICY[a.guildId] || POLICY['0-1']), me: { player_id: '1-194', guild_id: '0-1', member: a.guildId === '0-1' },
+      doors: a.guildId === '0-2' ? [{ action: 'accept_invite', label: 'Accept the invitation', primary: true, enabled: true, why: null }] : [], infused: null, impact: null, pending_elsewhere: 0 }),
+    terminal_guild_banks: { at_ms: now, height: 2612440, banks: [{ guild_id: '0-1', name: 'Outer Harbour', tag: 'OHB', token_name: 'Harb', logo: null, denom: 'uguild.0-1', collateral: 8200000000, collateral_exact: '8200000000', supply: 120000000000, supply_exact: '120000000000', ratio: 0.068 },
+      { guild_id: '0-2', name: 'Tidewright', tag: 'TW', token_name: 'Tide', logo: null, denom: 'uguild.0-2', collateral: 1000000000, collateral_exact: '1000000000', supply: 48000000000, supply_exact: '48000000000', ratio: 0.021 }] },
+    mcp_inventory: a => ({ player: { player_id: a.player }, assets: [{ denom: 'ualpha', amount: '2418000000', exponent: 6 }, { denom: 'uguild.0-2', amount: '300000000', exponent: 6 }] }),
     mcp_harm: harm,
-    mcp_player_search: a => ({ results: /tern/i.test(a.query) ? [{ player_id: '1-61', username: 'Tern', guild_id: '0-1', guild_name: 'Orbital Hydro', pfp: null, planet_id: '2-223', planet_name: 'Oymop Major', fleet_id: '9-61' }, { player_id: '1-62', username: 'Ternary', guild_id: '0-44', pfp: null, planet_id: '2-8812', fleet_id: '9-62' }] : [] }),
-    /* What the app observes at a planet now (raid_view.rs): the summary Lookup leads with. */
-    mcp_raid_state: a => (a.planetId === '2-223' ? { generation: 4, catalog: [], snapshot: { planet_id: '2-223', planet_observed: true, local_owners: {}, owner: '1-61', owner_name: 'Tern', owner_pfp: null, owner_overloaded: false, owner_defenses_secure: false,
-      planetary_shield: 80, block_start_raid: 2612000, raid_status: 'shieldsVulnerable', raiding_fleet: '9-880', raider_id: '1-88', raider_name: 'Kestrel', fleets: ['9-194', '9-880'], slots: { space: 4, air: 4, land: 4, water: 4 },
-      structs: [{ id: '5-9', category: 'planet', destroyed: false }, { id: '5-1', category: 'planet', destroyed: false }], stored_ore: 4096, height: 2612440, fetched_at_ms: now, warning: null } }
-      : { generation: 1, snapshot: { planet_id: a.planetId, planet_observed: false, warning: 'planet unavailable: object not found' }, catalog: [] }),
-    mcp_object_records: a => ({ source: 'Configured chain LCD', records: a.ids.map(id => (records[id] ? { id, path: '/structs/x/' + id, record: copy(records[id]), height: 2612440, server_time: now }
-      : { id, path: '/structs/x/' + id, error: 'API returned 500 Internal Server Error: {"code":2, "message":"codespace structs code 1050: object not found", "details":[]}', absent: true })) }),
+    mcp_player_search: a => ({ results: /kes/i.test(a.query) ? [{ player_id: '1-88', username: 'Kestrel', guild_id: '0-2', guild_name: 'Tidewright', pfp: null, planet_id: '2-8840', planet_name: 'Korrin II', fleet_id: '9-88' }]
+      : /tern/i.test(a.query) ? [{ player_id: '1-61', username: 'Tern', guild_id: '0-1', guild_name: 'Orbital Hydro', pfp: null, planet_id: '2-223', planet_name: 'Oymop Major', fleet_id: '9-61' }, { player_id: '1-62', username: 'Ternary', guild_id: '0-44', pfp: null, planet_id: '2-8812', fleet_id: '9-62' }]
+      : /merid/i.test(a.query) ? [{ player_id: '1-702', username: 'Meridian', guild_id: '0-31', guild_name: 'Outer Harbour', pfp: null, planet_id: '2-900', fleet_id: '9-702' }] : [] }),
+    mcp_raid_state: raidState,
+    /* Where your fleet is (terminal_fleet_where): at home; and the signed move (terminal_fleet_move → a line of prose). */
+    terminal_fleet_where: a => ({ player: a.player, is_primary: a.player === '1-194', locally_held: true, fleet_id: '9-' + a.player.slice(2), at: '2-223', height: 2612440, home: '2-223', away: false }),
+    terminal_fleet_move: a => 'Fleet 9-' + a.player.slice(2) + ' is moving to ' + a.destination + '\ntx ABCDEF',
+    /* The chain's own records: a player's is its entity; the rest are kept here; an id none of these know is the shared sample's, else absent. */
+    mcp_object_records: (prev => a => ({ source: 'Configured chain LCD', records: a.ids.map(id => (PEOPLE[id] ? { id, path: '/structs/player/' + id, record: Object.assign(entity(id), { halted: false }), height: 2612440, server_time: now }
+      : CHAIN[id] || records[id] ? { id, path: '/structs/x/' + id, record: copy(CHAIN[id] || records[id]), height: 2612440, server_time: now }
+        : prev ? prev({ ids: [id] }).records[0] : { id, path: '/structs/x/' + id, error: 'API returned 500 Internal Server Error: {"code":2, "message":"codespace structs code 1050: object not found", "details":[]}', absent: true })) }))(typeof window.__FIX__.mcp_object_records === 'function' ? window.__FIX__.mcp_object_records : null),
   });
 })();

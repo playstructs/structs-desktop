@@ -1149,6 +1149,7 @@
     const doSec = K.sec('DO',
       K.tight(K.link('MESSAGE', () => Shell.talk(m.player_id)), K.sp(), door('Message ' + (m.name || m.player_id), '', m.player_id)),
       K.tight(K.link('DOSSIER', () => Shell.dossier(m.player_id)), K.sp(), K.link('SEND', '#assets/send/to/' + m.player_id)),
+      K.tight(K.link('AWARDS', '#lab/dossier/' + m.player_id + '/awards')),
       STN.test(m.substation_id || '') ? K.tight(K.link('STATION ' + m.substation_id, '#energy/station/' + m.substation_id + '/guild/' + g.guild_id)) : null,
       m.player_id === g.owner ? null : adminL.ok ? K.tight(K.link(grant && grant.admin ? 'REMOVE ADMIN' : 'MAKE ADMIN', () => act({ action: grant && grant.admin ? 'revoke_admin' : 'grant_admin', args: { player: m.player_id }, title: grant && grant.admin ? 'Remove admin' : 'Make admin', verb: grant && grant.admin ? 'REMOVE' : 'GRANT' })),
         K.sp(), can(g, 'grant').ok ? K.link('GRANTS', scope('command', R, 'settings', 'grants')) : null) : shut(grant && grant.admin ? 'REMOVE ADMIN' : 'MAKE ADMIN', adminL),
@@ -1498,7 +1499,7 @@
       })));
     const line = d.series.map(p => p.collateral).filter(Number.isFinite), first = line[0], last = line[line.length - 1];
     const chart = K.sec('BANK · ' + (d.series.length ? K.ago(d.series[0].ts_ms) : '—'), line.length > 1 ? K.stepline(line, 48, null, 'Alpha in the bank') : K.empty('NO HISTORY YET'),
-      K.kv('THEN', line.length ? alpha(first) : '—'), K.kv('NOW', line.length ? alpha(last, last >= first ? 'primary' : 'warning') : '—'), K.tight(K.link('BUY', scope('token', R, 'buy')), K.sp(), K.link('ALL GUILD BANKS', '#lab/lookup/object/' + enc(g.guild_id))));
+      K.kv('THEN', line.length ? alpha(first) : '—'), K.kv('NOW', line.length ? alpha(last, last >= first ? 'primary' : 'warning') : '—'), K.tight(K.link('BUY', scope('token', R, 'buy')), K.sp(), K.link('ALL GUILD BANKS', '#lab/dossier/' + enc(g.guild_id))));
     return K.stack(head('TOKEN', back, 'BANK', K.sp(), R.gid ? guildLine(g.guild_id, 'hint') : null), [d.banks.e].filter(Boolean).map(e => K.failed(e, ctx.refresh)), tokenStats(d), K.grid(3, redeem, fundSec, chart));
   }
 

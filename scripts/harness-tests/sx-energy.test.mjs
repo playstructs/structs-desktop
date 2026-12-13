@@ -52,7 +52,7 @@ check('power: infuse readings, Alpha with its mark', /ALPHA READY2,418α/.test(t
   check('power D16: a negative zero from the backend is 0', /ALPHA READY0α/.test(text(zero)) && /KEEP BACK0α/.test(text(zero)) && !/-0α/.test(text(zero)), text(zero));
 }
 find(w.document, '#workspace a', 'VANTA-021 1-273').click();
-check('a player row opens the dossier', w.location.hash === '#lab/lookup/object/1-273', w.location.hash);
+check('a player row opens the dossier', w.location.hash === '#lab/dossier/1-273', w.location.hash);
 w = await open('#energy/power', { viz_wall: a => { const v = w.__FIX__.viz_wall(a); return { ...v, cells: v.cells.map(c => ({ ...c, dark: false })) }; } });
 t = text(w);
 check('power: all online reads as load of usable, no alert', /LOAD9\.2KWOF 10\.0KW · 2\.0KW GIVEN OUT/.test(t) && !/DROPPED|FIX/.test(t), t.slice(0, 200));

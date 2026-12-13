@@ -17,7 +17,7 @@ export async function boot({ hash = '#armada', rooms = [], fixtures = [], fix = 
   for (const f of fixtures) { if (merged) w.__FIXTURE__(f); w.eval(read('scripts/console-fixtures/' + f + '.js')); }
   if (merged) w.__FIXTURE__('');
   Object.assign(w.__FIX__, fix);
-  for (const f of ['frontend/units.js', 'frontend/console/assignment-rules.js', 'frontend/console/services.js', 'frontend/console/kit.js', 'frontend/console/menu.js', 'frontend/console/shell.js', ...rooms.map(r => 'frontend/console/room-' + r + '.js'), ...extra]) w.eval(read(f));
+  for (const f of ['frontend/units.js', 'frontend/console/assignment-rules.js', 'frontend/console/services.js', 'frontend/console/kit.js', 'frontend/console/awards.js', 'frontend/console/menu.js', 'frontend/console/shell.js', ...rooms.map(r => 'frontend/console/room-' + r + '.js'), ...extra]) w.eval(read(f));
   w.document.dispatchEvent(new w.Event('DOMContentLoaded'));
   await settle(w, 60);
   return w;

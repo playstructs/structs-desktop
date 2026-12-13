@@ -50,6 +50,7 @@ const FEDERATED = [
   'frontend/raidview-pip.js',
   // The Console: every room, the shell, the menu (also alone over the game), the dossier, needs-you.
   'frontend/console/kit.js',
+  'frontend/console/awards.js',
   'frontend/console/shell.js',
   'frontend/console/menu.js',
   'frontend/console/menu-overlay.js',
@@ -63,7 +64,7 @@ const FEDERATED = [
   'frontend/console/room-sim.js',
   'frontend/console/room-system.js',
   'frontend/console/room-messages.js',
-  'frontend/console/room-map.js',
+  'frontend/console/map-window.js',
   'frontend/playercard.js',
   'frontend/guildcard.js',
   'frontend/providercard.js',

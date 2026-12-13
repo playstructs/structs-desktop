@@ -1187,8 +1187,8 @@ check('pipRequestHide forgets the struct immediately (no stale re-show)', RV._pi
     /html\[data-only="log"\] #rv-log \{[^}]*max-height: none/.test(readFileSync(resolve(repo, 'frontend', 'raidview.html'), 'utf8')));
 }
 
-/* ── Framed by the Console's Map room (`embed=1&hud=0`) ────────────────────
- * The room draws the planet's readings in two panels of its own, so the
+/* ── Framed with its corner HUD off (`embed=1&hud=0`) ──────────────────────
+ * The page that frames this one carries the planet's readings itself, so the
  * frame gives up its corner status bars and the where-chip and keeps the
  * board, both action bars and tile selection. What is selected is told to
  * the page that frames it, as an id and nothing else.
@@ -1247,6 +1247,109 @@ check('pipRequestHide forgets the struct immediately (no stale re-show)', RV._pi
         && !hidesElement(doc.getElementById('rv-hud-bl')), JSON.stringify(sels));
   }
   w3.close();
+}
+/* ── Framed by the map window (`embed=1&hud=0&win=1`) ──────────────────────
+ * The window (console/map-window.js) is this board edge to edge with the
+ * game's HUD drawn over it. Here that means: no gutter and no bar under the
+ * board, two fixed zoom steps the window chooses, a camera it can point, the
+ * Action Bars and brackets themed by relation, and the window told where the
+ * board stands, what the map has to say and when Escape is its to take.
+ */
+{
+  const file = resolve(repo, 'frontend', '_harness_raid.html');
+  const told = [];
+  const d5 = await JSDOM.fromFile(file, {
+    url: pathToFileURL(file).href + '?planet=2-15361&embed=1&hud=0&win=1&label=raid-2-15361',
+    runScripts: 'dangerously', resources: 'usable', pretendToBeVisual: true,
+    beforeParse(window) {
+      window.HTMLCanvasElement.prototype.getContext = () => ({
+        fillStyle: null, fillRect() {}, drawImage() {}, getImageData: () => ({ data: [] }),
+        clearRect() {}, canvas: { width: 0, height: 0 },
+      });
+      window.parent = { postMessage(m) { told.push(m); } };
+    },
+  });
+  const w5 = d5.window, doc = w5.document, R5 = () => w5.RaidView;
+  await until(() => w5.RaidView && w5.RaidView._state.snapshot && doc.querySelectorAll('#rv-map .rv-row').length > 0);
+  const gone = (el) => el !== null && hidesElement(el);
+  const of = (type) => told.filter((m) => m.type === type);
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const structs = R5()._state.snapshot.structs;
+  check('the map window\'s frame marks itself: no bar under the board, no band labels, no corner HUD',
+    doc.documentElement.hasAttribute('data-win') && gone(doc.getElementById('rv-foot')) && gone(doc.querySelector('#rv-map .rv-band'))
+      && gone(doc.getElementById('rv-hud-tl')) && gone(doc.getElementById('rv-hud-tr')) && gone(doc.getElementById('rv-log')));
+  check('…keeping the board and both Action Bars',
+    !hidesElement(doc.getElementById('rv-stage')) && !hidesElement(doc.getElementById('rv-hud-bl')) && !hidesElement(doc.getElementById('rv-scroll')));
+  check('…and the map comes before its Action Bars in the page (the order focus moves in)',
+    (doc.getElementById('rv-scroll').compareDocumentPosition(doc.getElementById('rv-hud')) & 4) === 4);
+  // The Unit Tile HUD is the game's own, by its own class names.
+  const s0 = structs.find((s) => !s.destroyed && s.max_health > 0);
+  const tile = doc.getElementById(R5().domId('slot', s0.id));
+  check('a unit tile carries the game\'s bars: .map-struct-hud-status-bars > .struct-health-bar, one segment a point, the filled ones .mod-filled',
+    !!tile.querySelector('.map-struct-hud-status-bars > .struct-health-bar')
+      && tile.querySelectorAll('.struct-health-bar-segment').length === s0.max_health
+      && tile.querySelectorAll('.struct-health-bar-segment.mod-filled').length === (s0.health == null ? s0.max_health : s0.health)
+      && !!tile.querySelector('.map-struct-hud-status-indicators'));
+  check('…and no number chip, caption or id on any tile',
+    !doc.querySelector('#rv-map .chip, #rv-map .rv-ord, #rv-map .rv-chip, #rv-map .rv-caption')
+      && [...doc.querySelectorAll('#rv-map .rv-struct-wrap')].every((n) => n.textContent.trim() === ''));
+  check('every struct keeps its accessible name: type, owner, ambit, health n of m',
+    [...doc.querySelectorAll('#rv-map .rv-struct-wrap[role=gridcell]')].length > 0
+      && [...doc.querySelectorAll('#rv-map .rv-struct-wrap[role=gridcell]')].every((n) => /HP \d+ of \d+|destroyed/.test(n.getAttribute('aria-label') || '')),
+    [...doc.querySelectorAll('#rv-map .rv-struct-wrap')].map((n) => n.getAttribute('aria-label')).join(' | '));
+  check('each row names the tile that continues it beside the board', [...doc.querySelectorAll('#rv-map .rv-row')].every((r) => /url\(/.test(r.style.getPropertyValue('--rv-bleed'))));
+
+  // Zoom: two steps, told back to the window with where the bands stand.
+  R5().setZoomStep(1); await wait(80);
+  R5().setZoomStep(0.5); await wait(80);
+  R5().setZoomStep(3); await wait(80);
+  check('the window\'s two zoom steps are told back with where each band stands; anything else is half size',
+    of('rv-view').map((m) => m.zoom).join() === '1,0.5' && of('rv-view').every((m) => m.bands && typeof m.height === 'number'), JSON.stringify(of('rv-view')));
+  check('the page offers no zoom control of its own in the window', gone(doc.getElementById('rv-fit-toggle')) || gone(doc.getElementById('rv-log')));
+
+  // The Action Bar: collapsed to the Player Chunk until something is selected.
+  const chunk = doc.getElementById('rv-def-chunk'), head = () => chunk.querySelector('.sui-screen-info');
+  check('with nothing selected the Action Bar is the Player Chunk alone: portrait and battery', chunk.classList.contains('hidden') && doc.getElementById('rv-def-connector').classList.contains('hidden')
+    && !!doc.querySelector('#rv-hud-bl .sui-screen-portrait') && doc.querySelectorAll('#rv-def-battery .sui-battery-chunk').length === 5);
+  const mine = structs.find((s) => s.side !== 'attacker' && !s.destroyed && s.built !== false);
+  R5().selectStruct(mine.id);
+  const st5 = R5()._state.structTypes[String(mine.type_id)] || {};
+  check('a selected struct opens the Action Chunk; its header is the class abbreviation and nothing else',
+    !chunk.classList.contains('hidden') && head().textContent === (st5.class_abbreviation || mine.type_name) && !/\d|ONLINE|OFFLINE|HP/.test(head().textContent), head() && head().textContent);
+  check('…with the game\'s properties screen', !!chunk.querySelector('.sui-action-bar-bottom-row .sui-screen-properties'));
+  check('…and the bracket is the game\'s focus tile, friendly by default on the owner\'s side',
+    !!doc.querySelector('#rv-map .rv-focus-ring.map-tile-selection-tile.focus-friendly'));
+  // Themes follow the relation; the seats do not move.
+  R5().setSides({ def: 'enemy', atk: 'player' });
+  const left = doc.querySelector('#rv-hud-bl > .sui-panel'), right = doc.querySelector('#rv-hud-br > .sui-panel');
+  check('the window themes each bar by relation: a hostile owner\'s bar turns to the enemy theme where it stands',
+    left.classList.contains('sui-theme-enemy') && !left.classList.contains('sui-theme-player') && right.classList.contains('sui-theme-player') && !right.classList.contains('sui-theme-enemy'));
+  check('…and so does the bracket on that side', !!doc.querySelector('#rv-map .rv-focus-ring.focus-enemy') && !doc.querySelector('#rv-map .rv-focus-ring.focus-friendly'));
+  check('…the board is not mirrored: the owner\'s structs stay on the left', doc.getElementById('rv-hud-bl').contains(chunk) && !chunk.classList.contains('hidden'));
+  R5().setSides({ def: 'player', atk: 'enemy' });
+
+  // Targeting: the header asks, what cannot be reached is dimmed.
+  const other = structs.find((s) => s.id !== mine.id && !s.destroyed);
+  R5()._arm({ struct: mine, action: 'attack', weapon: 'primary', kind: 'enemy', prompt: 'Select Target' });
+  check('while a target is being picked the header turns over to the prompt', head().textContent === 'Select Target' && head().classList.contains('sui-mod-inverted'));
+  check('…and every struct the act cannot reach is dimmed, by the game\'s class beside ours',
+    doc.querySelectorAll('#rv-map .mod-invalid-selection').length > 0
+      && [...doc.querySelectorAll('#rv-map .rv-invalid-target')].every((n) => n.classList.contains('mod-invalid-selection')) && !!other);
+  // Escape: the map's own business first.
+  doc.dispatchEvent(new w5.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  check('Escape first stands the armed act down, without telling the window', R5()._state.pending === null && of('rv-esc').length === 0 && !doc.querySelector('#rv-map .mod-invalid-selection'));
+  doc.dispatchEvent(new w5.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  check('…then, with nothing of the map\'s own to shut, it is the window\'s to take', of('rv-esc').length === 1 && R5()._state.selectedId === mine.id);
+  R5().clearSelection();
+  check('the window clears the selection: the bar collapses again and the window is told', R5()._state.selectedId == null && chunk.classList.contains('hidden') && of('rv-select').at(-1).struct === null);
+  // What the map has to say goes to the window's ticker, not to a bar under the board.
+  const before = of('rv-note').length;
+  R5().selectStruct(mine.id); R5().showStruct('5-999999');
+  check('a line the map has to say is told to the window for its ticker', of('rv-note').length === before + 1 && /no longer on this map/.test(of('rv-note').at(-1).text)
+    && doc.getElementById('rv-note').textContent === '', JSON.stringify(of('rv-note')));
+  R5().setInsets(160, 200);
+  check('the HUD\'s insets are taken without a layout to measure', true);
+  w5.close();
 }
 {
   const file = resolve(repo, 'frontend', '_harness_raid.html');

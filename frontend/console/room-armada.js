@@ -989,7 +989,7 @@
       const left = K.stack(K.row(K.pp(attrs, 48), K.col(named(name, 14), K.L(labelOf(a.profiles, beh(r)), 'hint'), K.L(r.player_id, 'hint'))),
         K.sec('NOW', K.kv('PLANET', mapLink(ctx, r.planet_id, true)), K.kv('FLEET', mapLink(ctx, r.fleet_id)), pw, charge,
           K.kv('ALPHA', r.err ? '—' : alpha(r.alpha_ualpha)), K.kv('ORE', r.err ? '—' : K.num(r.ore)), K.kv('READ', r.fetched_at_ms ? K.ago(r.fetched_at_ms) + ' AGO' : '—')),
-        K.sec('DO', K.link('SET BEHAVIOUR', '#armada/roster/retune/' + r.player_id), K.link('RECALL FLEET', () => recall(ctx, r, status)), !r.planet_id && !r.err && beh(r) !== 'founder' ? K.link('EXPLORE', () => explore(ctx, r)) : null, K.link('DOSSIER', () => Shell.dossier(r.player_id)),
+        K.sec('DO', K.link('SET BEHAVIOUR', '#armada/roster/retune/' + r.player_id), K.link('RECALL FLEET', () => recall(ctx, r, status)), !r.planet_id && !r.err && beh(r) !== 'founder' ? K.link('EXPLORE', () => explore(ctx, r)) : null, K.link('DOSSIER', () => Shell.dossier(r.player_id)), K.link('AWARDS', '#lab/dossier/' + r.player_id + '/awards'),
           r.planet_id ? K.link('OPEN THE MAP', () => openMap(ctx, r.planet_id)) : null));
       const right = K.stack(status);
       if (r.err) right.append(wrapAlert('NOT READ · ' + K.up(r.err)));

@@ -29,7 +29,7 @@
     { id: 'assets', label: 'ASSETS', subs: [['holdings', 'HOLDINGS'], ['ore', 'ORE'], ['send', 'SEND'], ['sweep', 'SWEEP'], ['history', 'HISTORY']] },
     { id: 'guild', label: 'GUILD', subs: [['command', 'COMMAND'], ['members', 'MEMBERS'], ['token', 'TOKEN'], ['diplomacy', 'DIPLOMACY'], ['inbox', 'INBOX']] },
     { id: 'cluster', label: 'WORK', subs: [['queue', 'QUEUE'], ['cluster', 'CLUSTER'], ['engine', 'ENGINE']] },
-    { id: 'lab', label: 'INTEL', subs: [['stats', 'STATS'], ['telemetry', 'TELEMETRY'], ['grass', 'GRASS'], ['history', 'HISTORY'], ['record', 'RECORD']] },
+    { id: 'lab', label: 'INTEL', subs: [['stats', 'STATS'], ['telemetry', 'TELEMETRY'], ['grass', 'GRASS'], ['history', 'HISTORY'], ['dossier', 'DOSSIER']] },
     { id: 'sim', label: 'SIM', subs: [['challenges', 'CHALLENGES'], ['record', 'RECORD']] },
     { id: 'settings', label: 'SYSTEM', subs: [['status', 'STATUS'], ['settings', 'SETTINGS'], ['sound', 'SOUND'], ['accounts', 'ACCOUNTS']] },
   ];
@@ -71,7 +71,7 @@
   /* What an id names, and what can be done with it. Each verb is a route. */
   const KIND = {
     0: ['Guild', id => [['Members', 'guild/members/' + id], ['Diplomacy', 'guild/diplomacy/' + id]]],
-    1: ['Player', id => [['Message', 'comms/dm/' + id, 'talk'], ['Send', 'assets/send/to/' + id], ['Service record', 'lab/record/' + id]]],
+    1: ['Player', id => [['Message', 'comms/dm/' + id, 'talk'], ['Send', 'assets/send/to/' + id], ['Awards', 'lab/dossier/' + id + '/awards'], ['Hulls', 'lab/dossier/' + id + '/hulls'], ['Versus', 'lab/dossier/' + id + '/versus']]],
     2: ['Planet', id => [['Watch on the map', 'map/' + id], ['Messages', 'comms/object/' + id, 'talk'], ['Raid history', 'lab/history/raid/' + id]]],
     3: ['Reactor', () => []],
     4: ['Substation', id => [['Open on the grid', 'energy/grid/' + id]]],
@@ -81,7 +81,34 @@
     10: ['Provider', id => [['Open the offer', 'energy/market/' + id]]],
     11: ['Agreement', id => [['Open the agreement', 'energy/offers/' + id]]],
   };
-  const dossier = id => 'lab/lookup/object/' + id;
+  /* An object's page: Intel ▸ Dossier (dossier.js). */
+  const dossier = id => 'lab/dossier/' + id;
+  /* A player's dossier by the words a player types for its views. Alone a word is your own; with a name or an id
+     after it ("awards meridian", "tally 1-61", "versus 1-61") it is that player's. */
+  const RECORD = { record: ['Awards', 'awards'], awards: ['Awards', 'awards'], medals: ['Awards', 'awards'], ribbons: ['Awards', 'awards'], tally: ['Hulls', 'hulls'], hulls: ['Hulls', 'hulls'], kills: ['Hulls', 'hulls'], versus: ['Versus', 'versus'], compare: ['Versus', 'versus'] };
+  function recordAsk(typed) {
+    const m = /^(\S+)\s+(.+)$/.exec(String(typed || '').trim()), view = m && RECORD[m[1].toLowerCase()];
+    return view ? { label: view[0], view: view[1], rest: m[2].trim() } : null;
+  }
+  /* "move korrin" · "move fleet 2-8840" · "move the fleet to korrin": the planet's dossier with the move ticket open. */
+  function moveAsk(typed) {
+    const m = /^move(?:\s+(?:the\s+|my\s+)?fleet)?(?:\s+(?:to|here))?\s+(.+)$/i.exec(String(typed || '').trim()), rest = m ? m[1].trim() : '';
+    return rest && !/^(?:(?:the|my)\s+)?fleet(?:\s+(?:to|here))?$|^(?:to|here)$/i.test(rest) ? { rest } : null;
+  }
+  const moveRoute = planet => 'lab/dossier/' + planet + '/move';
+  /* A player's standing in words, from a record this window has already read (awards.js); '' when it has not. */
+  function standingWords(id) {
+    const A = window.ConsoleAwards, seen = A && A.cached(id);
+    return seen ? A.words(seen) : '';
+  }
+  /* What a record already read says beside a view's verb: "14 of 33", "212 kills". */
+  function viewWords(id, name) {
+    const A = window.ConsoleAwards, seen = A && A.cached(id);
+    if (!seen) return '';
+    if (name === 'Awards') return A.earned(seen) + ' of ' + A.TOTAL;
+    if (name === 'Hulls') { const k = A.read(seen, 'kills'); return k == null ? '' : Math.round(k).toLocaleString('en-US') + (k === 1 ? ' kill' : ' kills'); }
+    return '';
+  }
 
   const STAND_DOWN = { name: 'Stand down', desc: 'Armada ▸ Orders', route: 'armada/orders/standdown' };
   /* The verbs. Each opens the screen where the act is previewed and signed (its ticket); the menu itself signs
@@ -109,6 +136,10 @@
     { name: 'Move the fleet', desc: 'Map ▸ Move fleet', route: 'armada/roster', planet: true, keys: 'move fleet travel go destination', own: true },
     { name: 'Infuse', desc: 'Energy ▸ Power ▸ Infuse', route: 'energy/power/infuse', keys: 'infuse reactor stake fuel alpha power' },
     { name: 'Buy guild tokens', desc: 'Guild ▸ Token ▸ Buy', route: 'guild/token/buy', keys: 'mint buy tokens token bank redeem' },
+    /* Your own dossier's views. (With no id the old addresses are the ones that name a view: each opens the page.) */
+    { name: 'Awards', desc: 'Intel ▸ Dossier ▸ Awards', route: 'lab/record', keys: 'record awards medals ribbons service', own: true },
+    { name: 'Hull tally', desc: 'Intel ▸ Dossier ▸ Hulls', route: 'lab/record/hulls', keys: 'tally hulls kills', own: true },
+    { name: 'Versus', desc: 'Intel ▸ Dossier ▸ Versus', route: 'lab/record/versus', keys: 'versus compare', own: true },
   ];
   /* The last few picks, newest first, kept where both windows read them. */
   const RECENT_KEY = 'structs.menu.recent';
@@ -143,6 +174,18 @@
     const next = pins().filter(p => p.route !== route);
     try { localStorage.setItem(PIN_KEY, JSON.stringify(next)); } catch (e) { /* private mode */ }
     return next;
+  }
+
+  /* A player's planet as verbs: the raid, when the planet is open and its owner is no ally of yours (it opens the
+     ticket the Targets screen uses), then the map. `facts` is what was read about the player in front
+     ({player, planet, name, open, ore, allied}); `p` a found person's own row. Nothing here is a read. */
+  function placeVerbs(pid, facts, p) {
+    const f = facts && facts.player === pid ? facts : null, planet = (f && f.planet) || (p && isId(p.planet_id, 2) ? p.planet_id : '');
+    if (!isId(planet, 2)) return [];
+    const name = K.placeText(planet, (p && p.planet_name) || (f && f.name)), out = [];
+    if (f && f.open && !f.allied) out.push(['Raid ' + name, 'armada/raid/' + planet, '', 'Open' + (f.ore != null ? ' · ' + Math.round(f.ore).toLocaleString('en-US') + ' ore' : '')]);
+    out.push(['Watch ' + name + ' on the map', 'map/' + planet, '', name !== planet ? planet : '']);
+    return out;
   }
 
   /* The rows for what is typed. `data` is what has been read so far:
@@ -219,8 +262,10 @@
       /* A player's card carries the guild tag in its second line: "[OH] PID #1-61". */
       const tag = said(card && card.tag) || (o && said(o.tag)) || (/^\[([^\]]{1,12})\]/.exec(said(card && card.subtitle)) || [])[1] || '';
       const whose = [kind, kind !== 'Guild' && kind !== 'Player' && o && said(o.name) ? o.name : '', tag].filter(Boolean).join(' · ');
-      const head = [{ group: 'OBJECTS', name: named, desc: whose, route: dossier(typed), key: 'Dossier' }];
-      verbs(typed).filter(v => has(v[1].split('/')[0]) || ['comms', 'map', 'lab'].includes(v[1].split('/')[0])).forEach(([name, route, via], i) => head.push({ group: 'OBJECTS', name, desc: '', route, via, indent: true, key: '⌥' + (i + 1) }));
+      const head = [{ group: 'OBJECTS', name: named, desc: whose, route: dossier(typed), key: 'Dossier', player: kind === 'Player' ? typed : undefined }];
+      /* A planet that is not yours: the move ticket on its dossier. */
+      const list = verbs(typed).concat(kind === 'Player' ? placeVerbs(typed, data.facts) : kind === 'Planet' && typed !== data.planet ? [['Move fleet here', moveRoute(typed)]] : []);
+      list.filter(v => has(v[1].split('/')[0]) || ['comms', 'map', 'lab'].includes(v[1].split('/')[0])).forEach(([name, route, via, desc], i) => head.push({ group: 'OBJECTS', name, desc: desc || (kind === 'Player' ? viewWords(typed, name) : ''), route, via: via === 'talk' ? via : undefined, indent: true, key: '⌥' + (i + 1) }));
       out.unshift(...head);
     }
 
@@ -244,19 +289,37 @@
       if (!isId(pid, 1)) return;
       /* The guild by its name (the one the app knows it by), never a bare id when a name is known. */
       const gid = said(p.guild_id), known = gid && (data.guilds || []).find(g => g && g.guild_id === gid);
-      push('PEOPLE', hideNames() ? pid : (said(p.username) || said(p.name) || pid) + ' ' + pid, ['Player', said(p.guild_name) || said(known && known.name) || said(p.tag) || said(known && known.guild_tag) || gid].filter(Boolean).join(' · '), dossier(pid), { key: 'Dossier' });
+      push('PEOPLE', hideNames() ? pid : (said(p.username) || said(p.name) || pid) + ' ' + pid, ['Player', said(p.guild_name) || said(known && known.name) || said(p.tag) || said(known && known.guild_tag) || gid].filter(Boolean).join(' · '), dossier(pid), { key: 'Dossier', player: pid });
       if (i) return;
-      push('PEOPLE', 'Message', '', 'comms/dm/' + pid, { via: 'talk', indent: true });
-      if (has('assets')) push('PEOPLE', 'Send', '', 'assets/send/to/' + pid, { indent: true });
-      if (isId(p.planet_id, 2)) push('PEOPLE', 'Watch ' + K.placeText(p.planet_id, p.planet_name) + ' on the map', K.places.name(p.planet_id) || said(p.planet_name) ? p.planet_id : '', 'map/' + p.planet_id, { indent: true });
+      /* The first person, with what can be done: message, send, the three views, then their planet (the raid when it is open to one). */
+      KIND[1][1](pid).concat(placeVerbs(pid, data.facts, p)).filter(v => has(v[1].split('/')[0]) || ['comms', 'map', 'lab'].includes(v[1].split('/')[0]))
+        .forEach(([name, route, via, desc], j) => push('PEOPLE', name, desc || viewWords(pid, name), route, { via: via === 'talk' ? via : undefined, indent: true, key: '⌥' + (j + 1) }));
     });
+    /* "awards meridian" · "tally 1-61" · "versus 1-61": that player's dossier, in that view, first in the list. */
+    const ask = recordAsk(typed);
+    if (ask) {
+      const who = isId(ask.rest, 1) ? [{ player_id: ask.rest }] : people.filter(p => isId(said(p.player_id) || said(p.id), 1)).slice(0, 3);
+      out.unshift(...who.map(p => {
+        const pid = said(p.player_id) || said(p.id), name = hideNames() ? '' : said(p.username) || said(p.name);
+        return { group: 'DOSSIER', name: ask.label + ' · ' + (name ? name + ' ' : '') + pid, desc: said(p.guild_name) || 'Intel ▸ Dossier', route: dossier(pid) + '/' + ask.view, player: pid };
+      }));
+    }
+    /* "move korrin" · "move fleet 2-8840": that planet's dossier with the move ticket open, first in the list. */
+    const mv = moveAsk(typed);
+    if (mv) {
+      const where = isId(mv.rest, 2) ? [{ planet_id: mv.rest }] : (data.planets || []).filter(p => p && isId(p.planet_id, 2) && said(p.planet_name)).slice(0, 3);
+      out.unshift(...where.filter(p => p.planet_id !== data.planet).map(p => {
+        const owner = hideNames() ? '' : said(p.owner_name);
+        return { group: 'DOSSIER', name: 'Move fleet here · ' + K.placeText(p.planet_id, p.planet_name, true), desc: ['Planet', owner].filter(Boolean).join(' · '), route: moveRoute(p.planet_id) };
+      }));
+    }
     return out;
   }
 
   /* Draws the field and the list into `fit` and drives them. Returns {reset, focus}. */
   function mount(fit, env) {
     env = env || {};
-    const data = { needs: env.needsData || null, unread: (env.counts && env.counts().unread) || 0, planet: null, raids: [], people: [], planets: [], guilds: [], object: null, searching: false };
+    const data = { needs: env.needsData || null, unread: (env.counts && env.counts().unread) || 0, planet: null, raids: [], people: [], planets: [], guilds: [], object: null, facts: null, searching: false };
     fit.style.gap = '1px';
     const uid = 'sx-menu-' + (++mounts);
     const field = K.input('Menu: open a screen, find a player or a guild, inspect an id, or name an act', 'Open · Find a player or guild · Type an id · Name an act', '', () => { sel = 0; paint(); });
@@ -280,11 +343,14 @@
         const row = K.el('div', 'sx-menu-row' + (i === sel ? ' sx-on' : '') + (r.indent ? ' sx-in' : ''));
         row.id = uid + '-' + i;
         row.setAttribute('role', 'option'); row.setAttribute('aria-selected', i === sel ? 'true' : 'false');
-        row.setAttribute('aria-label', [title(r.group) + ': ' + r.name, r.desc, r.key && r.key !== '↵' ? r.key.replace('⌥', 'Option ') : ''].filter(Boolean).join(', '));
+        /* The highlighted row of a player says their standing, when their record has been read here already (never a read). */
+        const desc = (i === sel && r.player && standingWords(r.player)) || r.desc || '';
+        if (desc !== (r.desc || '')) row.dataset.standing = '1';
+        row.setAttribute('aria-label', [title(r.group) + ': ' + r.name, desc, r.key && r.key !== '↵' ? r.key.replace('⌥', 'Option ') : ''].filter(Boolean).join(', '));
         if (r.route) row.dataset.route = r.route;
         const name = K.el('span', 'sui-text-label sx-name', r.name);
         if (r.tone) name.style.color = 'var(--' + r.tone + ')';
-        row.append(name, K.sp(), K.el('span', 'sui-text-label sui-text-hint el', r.desc || ''));
+        row.append(name, K.sp(), K.el('span', 'sui-text-label sui-text-hint el', desc));
         if (r.key) row.append(K.el('span', 'sui-text-label sx-key', r.key));
         /* Any row that is a place can be kept at the top, and let go again, from the row itself. */
         if (canPin(r)) {
@@ -331,38 +397,60 @@
       part(() => raidsOnUs(), v => { data.raids = v; });
       if (S.guildConnections) part(() => S.guildConnections(), v => { data.guilds = Array.isArray(v) ? v : []; });
     }
+    /* What the menu says of the player in front: their planet, whether it is open to a raid, whether they are an
+       ally. Read after the rows are drawn (the list never waits on it); a part that cannot be read leaves the raid out. */
+    async function readFacts(pid, planetId, guildId, mine) {
+      const soft = f => Promise.resolve().then(f).catch(() => null);
+      let planet = isId(planetId, 2) ? planetId : '', guild = guildId;
+      if (!planet || !isId(guild, 0)) { const prof = S.playerProfile ? await soft(() => S.playerProfile(pid)) : null, e = (prof && prof.entity && prof.entity.Player) || {}; if (!planet && isId(e.planetId, 2)) planet = e.planetId; if (!isId(guild, 0) && isId(e.guildId, 0)) guild = e.guildId; }
+      if (mine !== seq || !live() || !planet) return;
+      const [st, war, me] = await Promise.all([S.raidState ? soft(() => S.raidState(planet)) : null, S.combatRelationships ? soft(() => S.combatRelationships()) : null, S.accountContext ? soft(() => S.accountContext()) : null]);
+      if (mine !== seq || !live()) return;
+      const s = st && st.snapshot, lists = war && war.lists, raided = s && ['initiated', 'ongoing', 'shieldsVulnerable'].includes(String(s.raid_status || ''));
+      const allied = !lists || !me || me.player_id === pid || (isId(guild, 0) && (me.guild_id === guild || (lists.yours || []).includes(guild) || (lists.allied || []).some(a => a && a.guild_id === guild))) || (lists.protected_players || []).includes(pid);
+      data.facts = { player: pid, planet, name: said(s && s.planet_name), open: !!s && s.owner_defenses_secure === false && !raided, ore: s && Number.isFinite(Number(s.stored_ore)) ? Number(s.stored_ore) : null, allied };
+      paint();
+    }
     /* People: a name is looked up once the player pauses typing — the chain's player search and, where this
        window may read it, the directory the Messages picker uses, as one list. An id's own card is read the same way. */
     const DEBOUNCE = 180;
     field.field.addEventListener('input', () => {
       const q = field.field.value.trim(), mine = ++seq;
-      data.people = []; data.planets = []; data.searching = false;
+      data.people = []; data.planets = []; data.searching = false; data.facts = null;
       if (data.object && data.object.id !== q) data.object = null;
+      /* A record word before a name ("awards meridian") is not part of the name looked for. */
+      const asked = recordAsk(q), mv = moveAsk(q), term = asked ? asked.rest : mv ? mv.rest : q;
+      /* A planet id after "move" is said by its name once that is read. */
+      if (mv && isId(mv.rest, 2) && !K.places.name(mv.rest)) K.places.need([mv.rest]).then(() => { if (mine === seq && live()) paint(); });
       if (/^\d{1,2}-\d{1,9}$/.test(q)) {
         if (!S.objectSummaries) return;
         setTimeout(async () => {
           if (mine !== seq || !live()) return;
           try { const r = await S.objectSummaries([q]), card = ((r && r.refs) || []).find(c => c && c.id === q); if (mine === seq && live() && card) { data.object = card; paint(); } }
           catch (e) { /* the id still opens its dossier */ }
+          if (isId(q, 1) && mine === seq && live()) readFacts(q, '', '', mine).catch(() => { /* the raid is left out */ });
         }, DEBOUNCE);
         return;
       }
-      if (q.length < 2 || /^\d/.test(q)) return;
+      if (term.length < 2 || /^\d/.test(term)) return;
       data.searching = true; paint();
       setTimeout(async () => {
         if (mine !== seq || !live()) return;
         const listOf = r => (Array.isArray(r) ? r : (r && (r.results || r.rows || r.players || r.people)) || []);
         /* The Messages directory is read only where the host says this window may (the Console; not the window over the game). */
-        const guild = async () => { if (!env.directory) return []; const me = S.accountContext ? await S.accountContext() : null; return me && me.guild_id && S.people ? listOf(await S.people(me.guild_id, q)) : []; };
+        const guild = async () => { if (!env.directory) return []; const me = S.accountContext ? await S.accountContext() : null; return me && me.guild_id && S.people ? listOf(await S.people(me.guild_id, term)) : []; };
         /* Planets by name ride the same pause: a local read, left out where the host has none. */
-        const planets = S.planetSearch ? Promise.resolve().then(() => S.planetSearch(q)).then(r => (r && Array.isArray(r.found) ? r.found : [])).catch(() => []) : Promise.resolve([]);
-        const [chain, book, found] = await Promise.all([Promise.resolve().then(() => S.playerSearch(q)).then(listOf).catch(() => []), Promise.resolve().then(guild).catch(() => []), planets]);
+        const planets = S.planetSearch && !asked ? Promise.resolve().then(() => S.planetSearch(mv ? term : q)).then(r => (r && Array.isArray(r.found) ? r.found : [])).catch(() => []) : Promise.resolve([]);
+        /* A move names a planet: no one is looked up. */
+        const [chain, book, found] = await Promise.all([mv ? [] : Promise.resolve().then(() => S.playerSearch(term)).then(listOf).catch(() => []), mv ? [] : Promise.resolve().then(guild).catch(() => []), planets]);
         if (mine !== seq || !live()) return;
         const seen = new Set();
         data.people = chain.concat(book).filter(p => { const pid = p && (p.player_id || p.id); if (!pid || seen.has(pid)) return false; seen.add(pid); return true; });
         data.planets = found;
         data.searching = false;
         paint();
+        const first = data.people.map(p => ({ p, pid: said(p.player_id) || said(p.id) })).find(x => isId(x.pid, 1));
+        if (first && !asked) readFacts(first.pid, first.p.planet_id, said(first.p.guild_id), mine).catch(() => { /* the raid is left out */ });
       }, DEBOUNCE);
     });
     field.field.addEventListener('keydown', e => {
@@ -386,7 +474,7 @@
       field: field.field,
       focus() { field.field.focus(); },
       /* The window over the game is shown again: an empty field, fresh readings. */
-      reset() { seq++; sel = 0; field.field.value = ''; data.people = []; data.planets = []; data.object = null; data.searching = false; paint(); read(); field.field.focus(); },
+      reset() { seq++; sel = 0; field.field.value = ''; data.people = []; data.planets = []; data.object = null; data.facts = null; data.searching = false; paint(); read(); field.field.focus(); },
       stop() { alive = false; },
     };
   }

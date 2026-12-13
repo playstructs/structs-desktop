@@ -206,7 +206,7 @@ check('a target row ends with its doors: the map of that planet and the message 
 await press(w, 'KORRIN II');
 check('a planet opens its map', JSON.stringify(last(w, 'mcp_raid_view_open').args) === '{"planetId":"2-8840"}');
 await press(w, 'CINDER YARD');
-check('an owner opens the dossier', w.location.hash === '#lab/lookup/object/1-4409');
+check('an owner opens the dossier', w.location.hash === '#lab/dossier/1-4409');
 await go(w, '#armada/orders/targets');
 await press(w, 'RAID KORRIN II');
 check('a raid is previewed for the lead replicant before anything is signed', JSON.stringify(last(w, 'mcp_ticket_preview').args) === '{"act":"raid","args":{"planet":"2-8840","raider":"1-9001"}}' && calls(w, 'mcp_ticket_sign').length === 0 && /SHIELD400 · READY IN 6 MIN/.test(ftext(w)), ftext(w));
@@ -364,6 +364,7 @@ await go(w, '#armada/roster');
 check('W-01: opening a replicant selected nothing: the two ticks are still two, and it is not one of them', !!ctl(w, '2 SELECTED · CLEAR') && !!ctl(w, 'SET BEHAVIOUR · 2') && !all(w, 'input[data-id="1-9017"]')[0].checked && all(w, 'tbody input:checked', ws(w)).length === 2, text(w).slice(-200));
 
 w = await open('#armada/roster/1-9017');
+check('a replicant\'s page has the door to that replicant\'s awards', [...w.document.querySelectorAll('#workspace a')].some(a => a.textContent === 'AWARDS' && a.getAttribute('href') === '#lab/dossier/1-9017/awards'));
 check('one replicant: who, where, power, alpha', /ROSTERVANTA-017/.test(text(w)) && /PLANETILMAR REACH2-9017FLEET9-9017DRAW5WOWN6WSTATION4-7SHARE5\.0KWOWN \+ SHARE5\.0KW/.test(text(w)) && /ALPHA5\.9α/.test(text(w)), text(w));
 check('its structs with ambit and state', /COMMAND SHIPSPACE0 OF 6DESTROYED/.test(text(w)) && /TANKLAND3 OF 4OFFLINE/.test(text(w)) && [...ws(w).querySelectorAll('td .sx-health')].map(h => h.dataset.state).join() === 'destroyed,damaged,full,damaged' && JSON.stringify(last(w, 'mcp_armada_structs').args.filter.hull_group.owners) === '["1-9017"]');
 check('L-07: its last acts are in the Console\'s voice: capitals, its callsign, DECOY, no quotes or arrows', /COMMAND SHIP DESTROYED BY KESTREL\./.test(text(w)) && /RAIDER VANTA-017 DISPATCHED TO KORRIN II \(1-4409\) · 273 ORE, STOPPED AT ORE TO DECOY/.test(text(w)) && [...w.document.querySelectorAll('#workspace [title]')].some(n => n.title === 'Korrin II · 2-8840') && !/→|'|\bBAIT\b/.test(text(w).split('LAST ACTS')[1]) && last(w, 'mcp_feed_lines').args.subject.id === '1-9017', text(w).split('LAST ACTS')[1]);
@@ -371,7 +372,7 @@ check('previous and next walk the roster', ctl(w, 'PREVIOUS').getAttribute('href
 await press(w, 'RECALL FLEET');
 check('a fleet already home is not moved', /FLEET IS HOME · 2-9017/.test(text(w)) && !float(w));
 await press(w, 'DOSSIER');
-check('dossier opens the object', w.location.hash === '#lab/lookup/object/1-9017');
+check('dossier opens the object', w.location.hash === '#lab/dossier/1-9017');
 await go(w, '#armada/roster/1-9002');
 await press(w, 'RECALL FLEET');
 check('D-04: a replicant on a station\'s share shows its draw, the station and the share (never a draw "of 0W")', /DRAW5WSTATION4-7SHARE5\.0KW/.test(text(w)) && !/OF0W|POWER5WOF/.test(text(w)) && ctl(w, '4-7').getAttribute('href') === '#energy/grid/4-7' && JSON.stringify(last(w, 'mcp_player_detail').args) === '{"player":"1-9002"}', text(w));
@@ -581,7 +582,7 @@ check('raid rows carry the map door and the message icon', all(w, 'td.sx-door .d
   await press(w, 'OPEN THE MAP');
   check('W-12: its map is the planet\'s', JSON.stringify(last(w, 'mcp_raid_view_open').args) === '{"planetId":"2-8840"}');
   await press(w, 'CINDER YARD', ws(w).querySelector('[data-headline]').parentElement);
-  check('W-12: the opponent opens their dossier', w.location.hash === '#lab/lookup/object/1-4409');
+  check('W-12: the opponent opens their dossier', w.location.hash === '#lab/dossier/1-4409');
   await go(w, '#armada/raids/planet/2-8840');
   check('W-12: the raid order\'s last-raid door lands on that finished raid', /RAIDER WONRESULTWON/.test(text(w)));
   { /* A raid on us that took nothing: DEFENDED, never the Orders' word HELD. An opponent the cards do not know stays an id. */

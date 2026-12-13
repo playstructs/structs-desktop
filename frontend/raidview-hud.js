@@ -33,7 +33,7 @@
     function renderHeader() {
       var snap = state().snapshot;
       // Where this is and how the place stands are the framing window's to
-      // say (the map window's title strip, the Console's map screen): this
+      // say (the map window's Status Bar): this
       // page draws the game's own HUD corners and nothing about itself.
       if (!snap) return;
 

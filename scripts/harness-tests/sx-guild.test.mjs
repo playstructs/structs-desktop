@@ -238,6 +238,7 @@ check('members: the old no-reading link lists members with no raid reading', /NO
 
 /* ── One member ──────────────────────────────────────────────────────── */
 w = await open('#guild/0-1/members/player/1-907');
+check('a member\'s page has the door to that member\'s awards', [...w.document.querySelectorAll('#workspace a')].some(a => a.textContent === 'AWARDS' && a.getAttribute('href') === '#lab/dossier/1-907/awards'));
 t = text(w);
 check('member: the old deep link opens the member with power, home and the raid', tab(w) === 'MEMBERS' && /MARROW/.test(t) && /RANK50/.test(t) && /STATEPOWERED/.test(t) && /UNDER ATTACK/.test(t) && /RAIDED BYKESTREL 1-2788/.test(t) && /PLANET2-8812/.test(t));
 /* D-06: one word for a member's power, from one reading: the badge, the STATE row and the list's NO POWER filter agree. */

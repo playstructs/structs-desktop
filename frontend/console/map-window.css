@@ -1,78 +1,105 @@
 /* Structs Desktop — the map window (map-window.html): arrangement only.
  *
- * The window is the Console's map screen standing alone, so everything drawn
- * in it is SUI and the kit (kit.css). This file lays out its own pieces: the
- * title strip, a panel each side of the framed map, the Messages section, the
- * battle-log drawer, FULL MAP and the narrow layout. Tokens only. */
+ * The window is the map, edge to edge (../raidview.html, framed), with the game's own HUD over it. Every piece
+ * drawn here is the game's component by its own class (sui.css): the Status Bar and its cells, the Resource, the
+ * badge, the ticker, the health bar. This file places them, and gives the few rules the game keeps in main.css
+ * (which this page does not load: it centres the page's text and pins the status panels to the game's own
+ * corners). Console kit (kit.css) is drawn only inside the drawers and the docked ticket. Tokens only. */
 
-#mw { position: absolute; inset: var(--spacing-xs); display: flex; }
-#mw > .sui-panel-chunk { min-width: 0; min-height: 0; }
-#mw .mw-screen { position: relative; display: flex; flex-direction: column; flex-grow: 1; min-width: 0; min-height: 0; }
+/* --mw-top: where the Status Bar ends, in the drawers' own pixels (map-window.js measures it). */
+#mw { position: absolute; inset: 0; overflow: hidden; background: var(--page-background); text-align: left; --mw-top: 84px; }
+#mw-map { position: absolute; left: 0; top: 0; width: 100%; height: 100%; border: 0; }
+/* In the page the HUD comes before the map (the order focus moves in); on screen it lies over it. */
+#mw-hud { z-index: 2; } #mw-over { z-index: 3; } #mw > #sx-root { z-index: 4; }
 
-/* The title strip: the place and its state lead, the window's controls end it. It wraps before it cuts a control. */
-.mw-strip { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-xs) var(--spacing-md); min-height: 28px; padding: var(--spacing-xs) var(--spacing-md); border-bottom: 1px solid var(--border); }
-.mw-strip > .ln { align-self: center; min-height: 22px; }
-.mw-strip > .sp { align-self: center; }
-.mw-lead { flex: 0 1 auto; min-width: 0; }
-.mw-lead > [role="heading"] { flex: 0 1 auto; }
-.mw-owner { flex: 0 1 auto; min-width: 0; gap: var(--spacing-sm); }
-.mw-owner > a { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.mw-state { flex: none; }
-.mw-tools { flex: none; gap: var(--spacing-md); margin-inline-start: auto; }
-.mw-tools.ln { flex-wrap: nowrap; }
-.mw-mail { min-width: 16px; min-height: 16px; justify-content: center; }
-.mw-mail.sx-on { color: var(--accent-primary-active); }
-.mw-door-status:empty, #rv-warning-origin.hidden, #rv-warning-status.hidden { display: none; }
-/* PANELS: the two side panels, as two checkboxes under the strip's end. */
-.mw-menu { position: absolute; top: 30px; inset-inline-end: var(--spacing-md); z-index: 6; background: var(--page-background); }
+/* The HUD paints at the game's doubling: 2x from 1152px, 4x from 2304px, the element shrunk so the scaled
+   result still fills the window (main.css breakpoints; raidview.html does the same for the bars it draws). */
+#mw-hud, #mw-over { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform-origin: 0 0; pointer-events: none; }
+#mw-hud > *, #mw-over > * { pointer-events: auto; }
+@media only screen and (min-width: 1152px), only screen and (min-height: 1024px) {
+  #mw-hud, #mw-over { transform: scale(2); width: 50%; height: 50%; }
+}
+@media only screen and (min-width: 2304px), only screen and (min-height: 2048px) {
+  #mw-hud, #mw-over { transform: scale(4); width: 25%; height: 25%; }
+}
+#mw-hud a, #mw-over a { text-decoration: none; color: inherit; }
+#mw-hud :focus-visible, #mw-over :focus-visible { outline: 2px solid var(--accent-primary-active); outline-offset: 2px; }
 
-/* A window too narrow for the left panel says it in one line under the strip. */
-.mw-line { flex: none; padding: 0 var(--spacing-md); border-bottom: 1px solid var(--border-subtle); overflow: hidden; }
-.mw-line-row { gap: var(--spacing-lg); min-height: 20px; overflow: hidden; }
-.mw-pair { flex: none; align-self: center; gap: var(--spacing-xs); }
+/* The game's Status Bar: 2px in from the window, cells pushed to the corners. Rows stack with the rims touching. */
+.mw-top { position: absolute; left: 0; top: 0; box-sizing: border-box; flex-direction: column; align-items: stretch; gap: var(--spacing-md); white-space: nowrap; pointer-events: none; }
+.mw-top .mw-line { display: flex; align-items: flex-start; gap: var(--spacing-md); min-width: 0; }
+.mw-top .mw-line > * { pointer-events: auto; }
+.mw-top .mw-row { display: flex; gap: var(--spacing-md); }
+.mw-top .mw-gap { flex: 1; pointer-events: none; }
+.mw-top.mw-narrow { align-items: flex-start; }
+.mw-top.mw-narrow .mw-gap { display: none; }
+.mw-top .sui-status-bar-panel, .mw-rail, .mw-note { flex: none; }
+/* The cell's rim, by a path that holds wherever the page is served from (sui.css names it from the site root). */
+#mw .sui-status-bar-panel { border-image-source: url("../img/sui/status-bar/status-bar-border.png"); }
+.mw-top .sui-resource { cursor: default; }
+.mw-top .sui-resource[role="button"], .mw-rail .sui-resource { cursor: pointer; }
+.mw-top .sx-pp { flex: none; }
 
-/* A panel each side, the real map between them. */
-.mw-body { position: relative; flex: 1; min-height: 0; display: flex; align-items: stretch; }
-/* A window with no place to show says so where the map would be. */
-.mw-body > .ln { align-self: flex-start; padding: var(--spacing-md); }
-.mw-side { flex: none; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--spacing-md); min-width: 0; min-height: 0; overflow: hidden auto; }
-.mw-left { width: clamp(160px, 25%, 272px); padding: var(--spacing-md); }
-.mw-mid { position: relative; flex: 1; min-width: 0; min-height: 0; border-inline: 1px solid var(--border); }
-.mw-mid > iframe { position: absolute; left: 0; top: 0; width: 100%; height: 100%; border: 0; }
-#mw[data-left="false"] .mw-mid { border-inline-start: 0; }
-#mw[data-right="false"] .mw-mid, #mw.mw-narrow .mw-mid { border-inline-end: 0; }
-/* In a side panel a reading that does not fit beside its label goes under it, whole; a struct's row stays one line. */
-.mw-side .ln:has(> .sp) { flex-wrap: wrap; row-gap: 0; }
-.mw-side .ln.mp-unit, .mw-side .ln.mw-msg, .mw-side .ln.mw-compose, .mw-side .ln.mw-head { flex-wrap: nowrap; }
-/* A reading too long for the panel's width goes onto more lines between its words, at the panel's end. */
-.mw-side .ln:not(.mp-unit):has(> .sp) > .sp + .sui-text-label { white-space: normal; text-align: end; }
-.mw-side .ln:has(> .sp) > .sp + * { margin-inline-start: auto; }
-/* A side (portrait, name, standing): the name keeps room for itself; the standing goes under it when it must. */
-.mw-side .ln:has(> .pp) > .pp + .col { flex: 0 1 auto; min-width: 48px; }
-.mw-card { cursor: pointer; }
-/* A section's tag is read whole in a narrow panel: it goes onto a second line before it is cut. */
-.mw-side .sx-sec > .sui-section-tag { max-width: 100%; box-sizing: border-box; height: auto; white-space: normal; }
+/* A glyph's ink: the game's accents. */
+.mw-ink-secondary { color: var(--accent-secondary); }
+.mw-ink-primary { color: var(--accent-primary); }
+.mw-ink-warning { color: var(--text-warning); }
+.mw-ink-destructive { color: var(--accent-destructive); }
 
-/* The right panel is never wider than a quarter of the window: the selection or a raid's facts, then Messages. */
-.mw-right { width: min(272px, 25%); gap: 0; overflow: hidden; }
-.mw-facts { flex: 0 1 auto; max-height: 60%; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--spacing-md); min-height: 0; padding: var(--spacing-md); overflow: hidden auto; }
-.mw-facts:has(+ .mw-msgs[hidden]) { flex: 1; max-height: none; }
-.mw-msgs { flex: 1; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--spacing-sm); min-height: 0; padding: var(--spacing-md); }
-.mw-facts:not([hidden]) + .mw-msgs { border-top: 1px solid var(--border); }
-.mw-msg-list { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--spacing-sm); overflow: hidden auto; }
-.mw-msg { flex: none; align-items: flex-start; gap: var(--spacing-sm); white-space: normal; }
+/* main.css, verbatim: the shield's symbol in the planet's cell. */
+.planetary-shield-symbol-wrapper { display: flex; align-items: center; justify-content: center; }
+.planetary-shield-symbol-wrapper img { display: block; width: 48px; height: 24px; image-rendering: pixelated; }
+
+/* The ambit rail: the Status Bar cell on its side, at the left edge, under a two-row Status Bar. */
+.mw-rail { position: absolute; left: 2px; top: 92px; flex-direction: column; align-items: flex-start; gap: var(--spacing-sm); padding: var(--spacing-sm) var(--spacing-md); margin: 0; }
+.mw-rail[hidden] { display: none; }
+.mw-rail a[aria-current="false"] { opacity: .35; }
+#mw-hud:has(.mw-top.mw-narrow) .mw-rail { top: 130px; }
+
+/* The ticker stands 16px over the Action Bar (main.css `#hud-ticker`; the bar is 92px tall: 4 + 80 + 8). */
+#hud-ticker { position: absolute; left: 2px; bottom: calc(92px + var(--spacing-xl)); pointer-events: none; }
+#hud-ticker.hidden, #mw.mw-foot-covered #hud-ticker { display: none; }
+
+/* What the window has to say that is not a reading: under the Status Bar, in the game's cell. */
+.mw-notice { position: absolute; left: 50%; top: 84px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: var(--spacing-md); pointer-events: none; }
+.mw-notice > * { pointer-events: auto; }
+.mw-notice .hidden { display: none; }
+.mw-note { margin: 0; white-space: nowrap; }
+
+/* The drawers and the docked ticket: the Console kit, in the kit's own scaled root, over the map. */
+#mw > #sx-root { pointer-events: none; }
+#mw > #sx-root > * { pointer-events: auto; }
+.mw-drawer, .mw-ticket { position: absolute; z-index: 5; display: flex; box-sizing: border-box; }
+.mw-drawer[hidden], .mw-ticket[hidden] { display: none; }
+.mw-drawer > .sui-panel-chunk, .mw-ticket > .sui-panel-chunk { min-width: 0; min-height: 0; }
+.mw-drawer .sui-screen, .mw-ticket .sui-screen { flex-grow: 1; min-height: 0; }
+.mw-drawer .sui-page-body-screen, .mw-ticket .sui-page-body-screen { height: 100%; overflow: hidden; }
+.mw-drawer-body { box-sizing: border-box; height: 100%; display: flex; flex-direction: column; gap: var(--spacing-sm); padding: var(--spacing-sm) var(--spacing-md); overflow: hidden auto; }
+/* MESSAGES and ROSTER: the right edge, under the Status Bar's first row, at most a quarter of the window. */
+.mw-drawer-messages, .mw-drawer-roster { inset-inline-end: var(--spacing-xs); top: calc(var(--mw-top) + var(--spacing-md)); bottom: var(--spacing-xs); width: 25%; min-width: 0; }
+/* LOG: the foot of the window, in place of the bottom bars while it is read. */
+.mw-drawer-log { inset-inline: var(--spacing-xs); bottom: var(--spacing-xs); height: 30%; }
 .mw-head { flex: none; gap: var(--spacing-sm); }
 .mw-head > [role="heading"] { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .mw-shut { flex: none; min-width: 16px; min-height: 16px; justify-content: center; }
+.mw-msg-list { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--spacing-sm); overflow: hidden auto; }
+.mw-msg { flex: none; align-items: flex-start; gap: var(--spacing-sm); white-space: normal; }
 .mw-msg > .col { flex: 1; min-width: 0; }
 .mw-msg .sx-read { overflow-wrap: anywhere; }
 .mw-compose { flex: none; gap: var(--spacing-sm); }
 .mw-face { flex: none; display: block; }
-/* Narrow: the right panel lies over the map, at the same quarter. */
-.mw-right.mw-drawer { position: absolute; inset-block: 0; inset-inline-end: 0; z-index: 3; background: var(--page-background); border-inline-start: 1px solid var(--border); }
-
-/* The battle log: a drawer over the map's foot. */
-.mw-log { position: absolute; inset-inline: 0; bottom: 0; z-index: 2; box-sizing: border-box; max-height: 45%; display: flex; flex-direction: column; gap: var(--spacing-xs); padding: var(--spacing-md); overflow: hidden auto; background: var(--page-background); border-top: 1px solid var(--border); }
-
-/* FULL MAP: the map takes the window, with the game's own corner HUD. */
-#mw.mw-full .mw-mid { border-inline: 0; }
+.mw-unit { flex: none; gap: var(--spacing-sm); cursor: pointer; flex-wrap: nowrap; }
+.mw-unit > .el { flex: 1 1 0; min-width: 0; }
+.mw-unit > :not(.el) { flex: none; }
+.mw-amb { flex: none; }
+/* The game's health bar, out of its tile: the same 48px bar in its 2px frame. */
+.mw-health { position: static; flex: none; display: flex; width: 48px; background-color: var(--border-neutral-dark); border: 2px solid var(--border-neutral-dark); }
+.mw-health .struct-health-bar { display: flex; width: 100%; height: 4px; justify-content: space-between; gap: 2px; }
+.mw-health .struct-health-bar-segment { display: flex; flex: 1 1 100%; background-color: var(--struct-health-bar-damage); }
+.mw-health .struct-health-bar-segment.mod-filled { background-color: var(--struct-health-bar-health); }
+.mw-log-row { flex: none; gap: var(--spacing-sm); min-height: 16px; white-space: nowrap; }
+.mw-log-row > .sui-icon { flex: none; }
+/* The ticket: docked bottom left, where the Action Bar stands. */
+.mw-ticket { left: 0; bottom: 0; width: min(100%, 448px); }
+.mw-trow { flex: none; gap: var(--spacing-sm); min-height: 16px; }
+.mw-trow.mw-wrap, .mw-trow.mw-wrap > * { white-space: normal; }

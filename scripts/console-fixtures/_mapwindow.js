@@ -1,49 +1,194 @@
-/* Sample data for the map window (frontend/console/map-window.html), loaded after map.js.
+/* Sample data for the map window (frontend/console/map-window.html), loaded after _base.js.
  *
  * A `raid-*` window is one the desktop app lets read and no more (`require_trusted`,
  * src-tauri/src/mcp/tools/board_pages.rs): the commands gated there REFUSE here in the app's
- * own words, so a window that leaned on one would fail in its tests. What it reads instead,
- * in the shapes the app returns: mcp_inventory (tools/board_pages.rs), matrix_state
- * (matrix/session.rs), matrix_object_room / matrix_object_chatter / matrix_timeline /
- * matrix_object_room_create / matrix_send (matrix/mod.rs), matrix_refs (matrix/refs.rs). */
+ * own words, so a window that leaned on one would fail in its tests. The web dashboard's tab
+ * is not such a window (`__BOARD_WEB__`, or `?web=1` on the harness page): there they answer.
+ *
+ * What the window reads, in the shapes the app returns: mcp_raid_state / mcp_raid_log / mcp_raids
+ * (raid_view.rs, spectator.rs), mcp_object_records and mcp_inventory (tools/board_pages.rs),
+ * mcp_roster, mcp_planet_names, matrix_state (matrix/session.rs), matrix_object_room /
+ * matrix_object_chatter / matrix_timeline / matrix_object_room_create / matrix_send
+ * (matrix/mod.rs), matrix_refs (matrix/refs.rs).
+ *
+ * The cast: MERIDIAN of OUTER HARBOUR [OH] is you (1-194), TERN [OH] a guild-mate, VANTA-001 your
+ * replicant; KESTREL and SABLE are of TIDEWRIGHT [TW].
+ *   2-223 Dockside     yours, quiet            2-224 Breakwater  yours, Kestrel raiding, Command Ship offline
+ *   2-225 Lowtide      yours, vulnerable       2-226 Harbour Mouth  yours, a raid just lost
+ *   2-8812 Ashfall     Tern's, Kestrel raiding 2-8840 Saltmarsh  Kestrel's, vulnerable, fleet away
+ *   2-8841 Gullrock    Kestrel's, Vanta-001 raiding   2-8842 Cinder Reach  Kestrel's, a raid just won
+ *   2-8851 Thresh      Sable's, mined out      2-404 cannot be read      9-271 Vanta-001's fleet (at Gullrock)
+ */
 (function () {
   'use strict';
-  const HS = 'matrix.oh.test', now = Date.now(), min = 60000;
+  if (new URLSearchParams(location.search).get('web') === '1') window.__BOARD_WEB__ = true;
+  const HS = 'matrix.oh.test', now = Date.now(), min = 60000, HEAD = 2612440;
+  const ME = '1-194', TERN = '1-61', KESTREL = '1-88', SABLE = '1-90', VANTA = '1-271';
+  Object.assign(window.__PLANET_NAMES__, { '2-223': 'Dockside', '2-224': 'Breakwater', '2-225': 'Lowtide', '2-226': 'Harbour Mouth', '2-8812': 'Ashfall',
+    '2-8840': 'Saltmarsh', '2-8841': 'Gullrock', '2-8842': 'Cinder Reach', '2-8851': 'Thresh' });
+
+  const unit = (id, type_id, type_name, category, owner, ambit, slot, health, max_health, more) => Object.assign({
+    id, type_id, type_name, type_slug: type_name.toLowerCase().replaceAll(' ', '_'), category, owner, ambit, slot, health, max_health,
+    destroyed: false, online: true, built: true, hidden: false, defending: false, defended: false, protects: null, is_command: false,
+    side: 'defender',
+  }, more || {});
+  const NONE = { primary_weapon: 'noActiveWeaponry', primary_weapon_control: 'noWeaponControl', secondary_weapon: 'noActiveWeaponry', secondary_weapon_control: 'noWeaponControl',
+    passive_weaponry: 'noPassiveWeaponry', unit_defenses: 'noUnitDefenses', ore_reserve_defenses: 'noOreReserveDefenses', planetary_defenses: 'noPlanetaryDefense',
+    planetary_mining: 'noPlanetaryMining', planetary_refinery: 'noPlanetaryRefinery', power_generation: 'noPowerGeneration', stealth_systems: false, movable: false,
+    build_charge: 1, activate_charge: 2, build_draw: 0, counter_attack: 0, counter_attack_same_ambit: 0, primary_weapon_ambits: 0, secondary_weapon_ambits: 0,
+    primary_weapon_charge: 0, secondary_weapon_charge: 0, move_charge: 0, defend_change_charge: 1, stealth_activate_charge: 0 };
+  const type = (type_name, class_abbreviation, more) => Object.assign({ type_name, class_name: type_name, class_abbreviation, max_health: 3, category: 'fleet' }, NONE, more || {});
+  const TYPES = {
+    1: type('Command Ship', 'CMD Ship', { max_health: 6, primary_weapon: 'guidedWeaponry', primary_weapon_control: 'guided', primary_weapon_ambits: 32, primary_weapon_charge: 3,
+      passive_weaponry: 'strongCounterAttack', counter_attack: 2, movable: true, move_charge: 3 }),
+    3: type('Battleship', 'Battleship', { primary_weapon: 'unguidedWeaponry', primary_weapon_control: 'unguided', primary_weapon_ambits: 4 | 2, primary_weapon_charge: 5,
+      secondary_weapon: 'guidedWeaponry', secondary_weapon_control: 'guided', secondary_weapon_ambits: 16, secondary_weapon_charge: 5, unit_defenses: 'signalJamming', counter_attack: 1 }),
+    5: type('Starfighter', 'Starfighter', { primary_weapon: 'guidedWeaponry', primary_weapon_control: 'guided', primary_weapon_ambits: 16, primary_weapon_charge: 3,
+      secondary_weapon: 'unguidedWeaponry', secondary_weapon_control: 'unguided', secondary_weapon_ambits: 8, secondary_weapon_charge: 5, passive_weaponry: 'counterAttack', counter_attack: 1 }),
+    11: type('Tank', 'Tank', { primary_weapon: 'unguidedWeaponry', primary_weapon_control: 'unguided', primary_weapon_ambits: 4, primary_weapon_charge: 3, passive_weaponry: 'counterAttack', counter_attack: 1 }),
+    14: type('Ore Extractor', 'Extractor', { category: 'planet', build_draw: 500, planetary_mining: 'oreMiningRig' }),
+    15: type('Ore Refinery', 'Refinery', { category: 'planet', build_draw: 500, planetary_refinery: 'oreRefinery' }),
+    16: type('Orbital Shield Generator', 'Orb. Shield', { category: 'planet', build_draw: 200, planetary_defenses: 'defensiveCannon' }),
+    19: type('Planetary Defense Cannon', 'PDC', { category: 'planet', build_draw: 600, primary_weapon_ambits: 4 | 8, counter_attack: 1 }),
+    22: type('Ore Bunker', 'Ore Bunker', { category: 'planet', build_draw: 200, ore_reserve_defenses: 'coordinatedReserveResponseTracker' }),
+  };
+  const base = more => Object.assign({
+    planet_observed: true, local_owners: {}, planetary_shield: 28000, block_start_raid: 0, raid_status: null, raiding_fleet: null, fleets: [],
+    slots: { space: 4, air: 4, land: 4, water: 4 }, open_planet_slots: {}, structs: [], struct_types: TYPES,
+    stored_ore: null, owner_charge: null, owner_energy: null, owner_name: null, owner_pfp: null,
+    raider_id: null, raider_name: null, raider_charge: null, raider_pfp: null, owner_overloaded: false, raider_overloaded: null,
+    height: HEAD, owner_last_action: null, raider_last_action: null, viewer_last_action: null, viewer_charge: 4,
+    owner_defenses_secure: true, fetched_at_ms: now, warning: null,
+  }, more);
+  const mine = { [ME]: 'Meridian' };
+  const homeStructs = (p, more) => [
+    unit('5-' + p + '0', 16, 'Orbital Shield Generator', 'planet', ME, 'space', 0, 3, 3),
+    unit('5-' + p + '1', 19, 'Planetary Defense Cannon', 'planet', ME, 'land', 0, 3, 3),
+    unit('5-' + p + '2', 14, 'Ore Extractor', 'planet', ME, 'land', 1, 3, 3, { defended: true }),
+    unit('5-' + p + '3', 15, 'Ore Refinery', 'planet', ME, 'land', 2, 1, 3),
+    unit('5-' + p + '4', 22, 'Ore Bunker', 'planet', ME, 'water', 0, 3, 3),
+    unit('5-' + p + '5', 1, 'Command Ship', 'fleet', ME, 'land', 0, 6, 6, Object.assign({ is_command: true }, more || {})),
+    unit('5-' + p + '6', 5, 'Starfighter', 'fleet', ME, 'space', 0, 3, 3),
+    unit('5-' + p + '7', 11, 'Tank', 'fleet', ME, 'land', 0, 2, 3, { defending: true, protects: '5-' + p + '2' }),
+  ];
+  const kestrelFleet = p => [
+    unit('5-' + p + '80', 1, 'Command Ship', 'fleet', KESTREL, 'space', 0, 6, 6, { is_command: true, side: 'attacker' }),
+    unit('5-' + p + '81', 3, 'Battleship', 'fleet', KESTREL, 'space', 0, 3, 3, { side: 'attacker' }),
+    unit('5-' + p + '82', 5, 'Starfighter', 'fleet', KESTREL, 'air', 0, 2, 3, { side: 'attacker' }),
+  ];
+  const vantaFleet = p => [
+    unit('5-' + p + '90', 1, 'Command Ship', 'fleet', VANTA, 'space', 0, 6, 6, { is_command: true, side: 'attacker' }),
+    unit('5-' + p + '91', 5, 'Starfighter', 'fleet', VANTA, 'space', 0, 3, 3, { side: 'attacker' }),
+    unit('5-' + p + '92', 3, 'Battleship', 'fleet', VANTA, 'space', 1, 3, 3, { side: 'attacker' }),
+  ];
+  const kestrelPlanet = p => [
+    unit('5-' + p + '0', 19, 'Planetary Defense Cannon', 'planet', KESTREL, 'land', 0, 3, 3),
+    unit('5-' + p + '1', 14, 'Ore Extractor', 'planet', KESTREL, 'land', 1, 3, 3),
+    unit('5-' + p + '2', 22, 'Ore Bunker', 'planet', KESTREL, 'water', 0, 2, 3),
+  ];
+  const PLANETS = {
+    '2-223': base({ planet_id: '2-223', owner: ME, owner_name: 'Meridian', local_owners: mine, stored_ore: 412, owner_charge: 8, owner_energy: '141M/166M',
+      fleets: ['9-194'], open_planet_slots: { space: [1, 2, 3], air: [0, 1, 2, 3], land: [3], water: [1, 2, 3] }, structs: homeStructs('2') }),
+    '2-224': base({ planet_id: '2-224', owner: ME, owner_name: 'Meridian', local_owners: mine, stored_ore: 412, owner_charge: 3, owner_energy: '170.2M/166M', owner_overloaded: true,
+      owner_defenses_secure: false, raid_status: 'shieldsVulnerable', raiding_fleet: '9-88', raider_id: KESTREL, raider_name: 'Kestrel', raider_charge: 2, block_start_raid: HEAD - 14,
+      fleets: ['9-194', '9-88'], structs: homeStructs('3', { online: false }).concat(kestrelFleet('3')) }),
+    '2-225': base({ planet_id: '2-225', owner: ME, owner_name: 'Meridian', local_owners: mine, stored_ore: 412, owner_charge: 1, owner_energy: '170.2M/166M', owner_overloaded: true,
+      owner_defenses_secure: false, fleets: ['9-194'], structs: homeStructs('4', { online: false }) }),
+    '2-226': base({ planet_id: '2-226', owner: ME, owner_name: 'Meridian', local_owners: mine, stored_ore: 0, owner_charge: 3, owner_energy: '141M/166M',
+      owner_defenses_secure: false, raid_status: 'raidSuccessful', raiding_fleet: null, raider_id: KESTREL, raider_name: 'Kestrel', raider_charge: 1, block_start_raid: HEAD - 60,
+      fleets: ['9-194'], structs: homeStructs('5', { online: false }) }),
+    '2-8812': base({ planet_id: '2-8812', owner: TERN, owner_name: 'Tern', stored_ore: 418, owner_charge: 2, owner_defenses_secure: false,
+      raid_status: 'shieldsVulnerable', raiding_fleet: '9-88', raider_id: KESTREL, raider_name: 'Kestrel', raider_charge: 5, block_start_raid: HEAD - 38, fleets: ['9-88'],
+      structs: [
+        unit('5-700', 19, 'Planetary Defense Cannon', 'planet', TERN, 'land', 0, 1, 3),
+        unit('5-701', 22, 'Ore Bunker', 'planet', TERN, 'water', 0, 3, 3),
+        unit('5-702', 14, 'Ore Extractor', 'planet', TERN, 'land', 1, 0, 3, { destroyed: true }),
+        unit('5-703', 16, 'Orbital Shield Generator', 'planet', TERN, 'space', 0, 2, 3),
+        unit('5-704', 5, 'Starfighter', 'fleet', TERN, 'space', 0, 2, 3),
+      ].concat(kestrelFleet('7')) }),
+    '2-8840': base({ planet_id: '2-8840', owner: KESTREL, owner_name: 'Kestrel', stored_ore: 124, owner_charge: 0, owner_defenses_secure: false, structs: kestrelPlanet('60') }),
+    '2-8841': base({ planet_id: '2-8841', owner: KESTREL, owner_name: 'Kestrel', stored_ore: 912, owner_charge: 0, owner_defenses_secure: false,
+      raid_status: 'shieldsVulnerable', raiding_fleet: '9-271', raider_id: VANTA, raider_name: 'Vanta-001', raider_charge: 5, local_owners: { [VANTA]: 'Vanta-001' },
+      block_start_raid: HEAD - 21, fleets: ['9-271'], structs: kestrelPlanet('61').concat(vantaFleet('61')) }),
+    '2-8842': base({ planet_id: '2-8842', owner: KESTREL, owner_name: 'Kestrel', stored_ore: 0, owner_charge: 0, owner_defenses_secure: false,
+      raid_status: 'raidSuccessful', raider_id: VANTA, raider_name: 'Vanta-001', raider_charge: 1, local_owners: { [VANTA]: 'Vanta-001' },
+      block_start_raid: HEAD - 80, fleets: ['9-271'], structs: kestrelPlanet('62').concat(vantaFleet('62')) }),
+    '2-8851': base({ planet_id: '2-8851', owner: SABLE, owner_name: 'Sable', stored_ore: 0, owner_charge: 1, owner_defenses_secure: false, structs: [] }),
+  };
+  const FLEETS = { '9-271': '2-8841', '9-194': '2-223' };
+  const copy = v => JSON.parse(JSON.stringify(v));
+
   const refused = label => () => { throw "'" + label + "' shows other players' content and may not sign or change settings"; };
   const GATED = ['desktop_account_context', 'terminal_fleet_where', 'terminal_fleet_move', 'mcp_ticket_preview', 'mcp_ticket_sign'];
   const msg = (id, pid, name, tag, body, ago, more) => Object.assign({ event_id: '$' + id, sender: '@' + pid + ':' + HS, sender_name: name, sender_tag: tag, body, kind: 'text',
-    self: pid === '1-194', admin: false, ts: now - ago * min, player_id: pid }, more || {});
+    self: pid === ME, admin: false, ts: now - ago * min, player_id: pid }, more || {});
   const ASH = '!ash:' + HS;
   const T = { [ASH]: [
-    msg('a0', '1-61', 'Tern', 'OH', 'joined', 60, { kind: 'event' }),
-    msg('a1', '1-61', 'Tern', 'OH', 'Kestrel is on my cannon. Anyone close?', 9),
-    msg('a2', '1-194', 'You', 'OH', 'Two starfighters, four minutes out.', 7),
-    msg('a3', '1-61', 'Tern', 'OH', '<img src=x onerror=alert(1)> hold the water slots', 2),
+    msg('a0', TERN, 'Tern', 'OH', 'joined', 60, { kind: 'event' }),
+    msg('a1', TERN, 'Tern', 'OH', 'Kestrel is on my cannon. Anyone close?', 9),
+    msg('a2', ME, 'Meridian', 'OH', 'Two starfighters, four minutes out.', 7),
+    msg('a3', TERN, 'Tern', 'OH', '<img src=x onerror=alert(1)> hold the water slots', 2),
   ] };
   let sent = 0;
-  const earlierRefs = window.__FIX__.matrix_refs;
-  const PLACES = {
-    '2-223': { id: '2-223', kind: 'planet', icon: 'icon-planet', title: 'Planet 2-223', subtitle: 'Owned by [OH] You', rows: [], actions: [] },
-    '2-8812': { id: '2-8812', kind: 'planet', icon: 'icon-planet', title: 'Ashfall', subtitle: 'Owned by [OH] Tern', rows: [], actions: [] },
-    '2-95905': { id: '2-95905', kind: 'planet', icon: 'icon-planet', title: 'Planet 2-95905', subtitle: 'Owned by [OH] Tern', rows: [], actions: [] },
-    '1-61': { id: '1-61', kind: 'player', icon: 'icon-member', title: 'Tern', subtitle: '[OH] PID #1-61', rows: [], actions: [] },
-    '1-194': { id: '1-194', kind: 'player', icon: 'icon-member', title: 'You', subtitle: '[OH] PID #1-194', rows: [], actions: [] },
+  const who = (id, name, tag) => ({ id, kind: 'player', icon: 'icon-member', title: name, subtitle: '[' + tag + '] PID #' + id, rows: [], actions: [] });
+  const CARDS = { [ME]: who(ME, 'Meridian', 'OH'), [TERN]: who(TERN, 'Tern', 'OH'), [KESTREL]: who(KESTREL, 'Kestrel', 'TW'), [SABLE]: who(SABLE, 'Sable', 'TW'), [VANTA]: who(VANTA, 'Vanta-001', 'OH') };
+  const LOG = {
+    '2-8812': [
+      /* As raid_view.rs words each category (describe_activity / describe_attack). */
+      { time: '11:24:10', date: '2026-12-11', category: 'struct_attack', kind: 'combat', detail: 'Battleship 5-781 → Ore Extractor 5-702 (ballistic), 3 dmg, DESTROYED Ore Extractor 5-702', actor: KESTREL, target: TERN, block: HEAD - 2 },
+      { time: '11:23:40', date: '2026-12-11', category: 'struct_attack', kind: 'combat', detail: 'Starfighter 5-704 → Battleship 5-781 (smart), 1 dmg, countered for 1', actor: TERN, target: KESTREL, block: HEAD - 8 },
+      { time: '11:23:02', date: '2026-12-11', category: 'struct_attack', kind: 'combat', detail: 'Battleship 5-781 → Orbital Shield Generator 5-703 (ballistic), 2 dmg', actor: KESTREL, target: TERN, block: HEAD - 14 },
+      { time: '11:22:30', date: '2026-12-11', category: 'raid_status', kind: 'combat', detail: 'raid shieldsVulnerable by fleet 9-88', actor: KESTREL, target: null, block: HEAD - 30 },
+      { time: '11:21:51', date: '2026-12-11', category: 'fleet_arrive', kind: 'movement', detail: 'fleet 9-88 arrived (onStation)', actor: KESTREL, target: null, block: HEAD - 38 },
+    ],
+    '2-223': [
+      { time: '09:10:00', date: '2026-12-10', category: 'raid_status', kind: 'combat', detail: 'raid raidSuccessful by fleet 9-88 — seized 173 ore', actor: KESTREL, target: null, block: 2600000 },
+      { time: '09:02:00', date: '2026-12-10', category: 'fleet_arrive', kind: 'movement', detail: 'fleet 9-88 arrived (onStation)', actor: KESTREL, target: null, block: 2599900 },
+    ],
   };
   Object.assign(window.__FIX__, {
-    mcp_inventory: a => ({ player: { player_id: '1-194', index: null, name: 'You', address: 'structs1you', vault_address: 'structs1vault', pfp_attrs: null }, assets: [], bank_error: null }),
-    matrix_state: { identities: { '0-1': { key: '0-1', phase: 'live', since_ms: now - 58 * min, as_player: null, user_id: '@1-194:' + HS, capabilities: { read: true, send: true, rooms_on: HS, speaking_as: '1-194' } } },
+    mcp_raid_state(args) {
+      if (args.fleetId && !FLEETS[args.fleetId]) return { snapshot: null, reason: 'fleet is not at a planet right now' };
+      const planet = args.planetId || FLEETS[args.fleetId];
+      if (planet === '2-404') return { generation: 1, snapshot: base({ planet_id: '2-404', planet_observed: false, warning: 'planet unavailable: not found' }) };
+      if (!PLANETS[planet]) throw new Error("'" + planet + "' is not a planet this sample knows");
+      return { generation: 1, snapshot: copy(PLANETS[planet]), catalog: [] };
+    },
+    mcp_raid_log: args => ({ planet_id: args.planetId, partial: false,
+      players: { [KESTREL]: { name: 'Kestrel', pfp: null, tag: 'TW' }, [TERN]: { name: 'Tern', pfp: null, tag: 'OH' } }, rows: copy(LOG[args.planetId] || []) }),
+    /* The raids the app knows of (mcp_raids): one that ended on your own planet. */
+    mcp_raids: { fetched_at_ms: now, height: HEAD, live: 0, finished: 1, ours: 1, raids: [
+      { attacker: KESTREL, defender: ME, fleet_id: '9-88', live: false, our_side: 'defender', planet_id: '2-223', seized_ore: 173, stale: false, status: 'raidSuccessful', updated_ms: now - 9 * min },
+    ] },
+    /* Who this install signs for (mcp_roster): you and your replicant. */
+    mcp_roster: { rows: [{ player_id: ME, role: 'primary', name: 'Meridian', charge: 8, load: 141000000, structs_load: 0, capacity: 166000000, connection_capacity: 0 },
+      { player_id: VANTA, role: 'raider', name: 'Vanta-001', charge: 5, load: 0, structs_load: 0, capacity: 1000, connection_capacity: 0 }] },
+    mcp_struct_act: a => '[primary] ' + a.action + ' submitted',
+    mcp_raid_view_watch: args => ({ ok: true, label: args.label, target: args.fleetId ? { kind: 'fleet', fleet_id: args.fleetId } : { kind: 'planet', planet_id: args.planetId } }),
+    mcp_raid_view_unwatch: { ok: true },
+    mcp_raid_view_open: args => ({ ok: true, label: 'raid-' + (args.planetId || args.fleetId) }),
+    /* The planet's own record (mcp_object_records): its status is "active" until it is mined out ("complete"). */
+    mcp_object_records: a => ({ source: 'Configured chain LCD', records: (a.ids || []).map(id => (PLANETS[id]
+      ? { id, path: '/structs/planet/' + id, record: { Planet: { id, owner: PLANETS[id].owner, status: id === '2-8851' ? 'complete' : 'active' } }, height: HEAD, server_time: null }
+      : { id, path: '/structs/planet/' + id, error: 'API returned 500: object not found', absent: true })) }),
+    mcp_inventory: () => ({ player: { player_id: ME, index: null, name: 'Meridian', address: 'structs1meridian', vault_address: 'structs1vault', pfp_attrs: null }, assets: [], bank_error: null }),
+    matrix_state: { identities: { '0-1': { key: '0-1', phase: 'live', since_ms: now - 58 * min, as_player: null, user_id: '@' + ME + ':' + HS, capabilities: { read: true, send: true, rooms_on: HS, speaking_as: ME } } },
       unread: { count: 0, mention: false }, seq: 3 },
-    matrix_refs: a => ({ refs: (a.ids || []).map(id => PLACES[id] || ((typeof earlierRefs === 'function' ? earlierRefs({ ids: [id] }) : { refs: [] }).refs || [])[0]).filter(Boolean) }),
+    matrix_refs: a => ({ refs: (a.ids || []).map(id => CARDS[id] || (PLANETS[id] ? { id, kind: 'planet', icon: 'icon-planet', title: 'Planet ' + id, subtitle: '', rows: [], actions: [] } : null)).filter(Boolean) }),
     matrix_object_room: a => (a.objectId === '2-8812'
       ? { connected: true, alias: '#planet-2-8812:' + HS, can_create: false, room_id: ASH, joined: true, guild_id: a.guildId, server_name: HS }
       : { connected: true, alias: '#planet-' + a.objectId + ':' + HS, can_create: true, room_id: null, joined: false, guild_id: a.guildId, server_name: HS }),
-    matrix_timeline: a => ({ room: { room_id: a.roomId, name: a.roomId === ASH ? 'Ashfall 2-8812' : '', topic: '' }, messages: JSON.parse(JSON.stringify(T[a.roomId] || [])), seen: null }),
+    matrix_timeline: a => ({ room: { room_id: a.roomId, name: a.roomId === ASH ? 'Ashfall 2-8812' : '', topic: '' }, messages: copy(T[a.roomId] || []), seen: null }),
     matrix_object_chatter: a => ({ connected: true, guild_id: a.guildId || '0-1', hits: [] }),
     matrix_object_room_create: a => ({ room_id: '!obj-' + a.objectId + ':' + HS, created: true, joined: true, server_name: HS }),
-    matrix_send: a => { (T[a.roomId] = T[a.roomId] || []).push(msg('sent' + (++sent), '1-194', 'You', 'OH', a.body, 0, a.msgtype === 'm.emote' ? { kind: 'emote' } : {})); return { event_id: '$sent' + sent, room_id: a.roomId }; },
+    matrix_send: a => { (T[a.roomId] = T[a.roomId] || []).push(msg('sent' + (++sent), ME, 'Meridian', 'OH', a.body, 0, a.msgtype === 'm.emote' ? { kind: 'emote' } : {})); return { event_id: '$sent' + sent, room_id: a.roomId }; },
     open_console_window: null,
     events_listening: null,
+    sound_config_get: { enabled: false },
+    /* Where a fleet is (terminal_fleet_where) and the signed move (terminal_fleet_move → a line of prose): the web dashboard's tab only. */
+    terminal_fleet_where: a => ({ player: a.player, is_primary: a.player === ME, locally_held: true, fleet_id: '9-' + a.player.slice(2), at: '2-223', height: HEAD, home: '2-223', away: false }),
+    terminal_fleet_move: a => 'Fleet 9-' + a.player.slice(2) + ' is moving to ' + a.destination + '\ntx ABCDEF',
   });
-  for (const command of GATED) window.__FIX__[command] = refused('raid-2-223');
-  window.__MAPWINDOW__ = { HS, ASH, T, GATED, msg };
+  if (window.__BOARD_WEB__ !== true) for (const command of GATED) window.__FIX__[command] = refused('raid-2-223');
+  window.__MAPWINDOW__ = { HS, ASH, T, GATED, msg, PLANETS, HEAD, ME, TERN, KESTREL, SABLE, VANTA, unit };
 })();

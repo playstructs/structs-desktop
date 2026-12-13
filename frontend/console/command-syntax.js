@@ -160,11 +160,11 @@
   const destination=(window.ConsoleDestinations||[]).find(d=>d.label.toLowerCase()===(aliases[key]||key));
   if(destination)return destinationCommand(destination);
   const find=/^find\s+player\s+(.+)$/i.exec(value);
-  if(find){const query=find[1].trim();if(!query||query.length>120||/[\x00-\x1f\x7f]/.test(query))return null;return {label:'Find player '+query,description:'Search players by name or address',hash:'#lab/lookup/find/'+encodeURIComponent(query)};}
+  if(find){const query=find[1].trim();if(!query||query.length>120||/[\x00-\x1f\x7f]/.test(query))return null;return {label:'Find player '+query,description:'Search players by name or address',hash:'#lab/dossier/find/'+encodeURIComponent(query)};}
   const match=/^(?:inspect\s+)?(?:(guild|player|replicant|planet|reactor|allocation|agreement|station|substation|struct|fleet|provider)\s+)?((?:0|1|2|3|4|5|6|9|10|11)-\d{1,9})$/i.exec(value);
   if(!match||match[2].length>64)return null;
   const prefix=match[2].split('-')[0],kind=match[1]?.toLowerCase();if(kind&&kinds[kind]!==prefix)return null;
-  return {label:'Inspect '+(kind==='replicant'?'Replicant':names[prefix])+' '+match[2],description:'Object details and recorded activity',hash:'#lab/lookup/object/'+match[2]};
+  return {label:'Inspect '+(kind==='replicant'?'Replicant':names[prefix])+' '+match[2],description:'Object details and recorded activity',hash:'#lab/dossier/'+match[2]};
  }
  function claims(text){return /^(?:open|inspect|discuss|show\s+struct|extend\s+agreement|message\s+(?:player|replicant)|watch\s+planet|follow\s+fleet|trace\s+(?:player|replicant|request|order)|find\s+player|review\s+power\s+contribution)(?:\s|$)/i.test(String(text||'').trim());}
  function hint(text){

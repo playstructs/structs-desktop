@@ -177,7 +177,7 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
     check('bounty is one line of three readings', ws(w).querySelectorAll('.sx-sec')[3].firstChild.textContent === 'BOUNTY' && ws(w).querySelectorAll('.sx-sec')[3].querySelectorAll('.sx-kvs > .ln').length === 3);
   }
   byText(ws(w), 'TERN').click(); await settle(w);
-  check('a player name opens their dossier', w.location.hash === '#lab/lookup/object/1-61', w.location.hash);
+  check('a player name opens their dossier', w.location.hash === '#lab/dossier/1-61', w.location.hash);
 
   await go(w, '#cluster/cluster');
   const save = byText(ws(w), 'SAVE');

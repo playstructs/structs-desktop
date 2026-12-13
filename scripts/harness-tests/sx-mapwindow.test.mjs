@@ -1,4 +1,6 @@
-// The map window (frontend/console/map-window.html, the `raid-*` windows): the Console's map screen standing alone.
+// The map window (frontend/console/map-window.html, the `raid-*` windows): the map edge to edge with the game's
+// own HUD over it. The board, the Unit Tile HUD and both Action Bars are the framed Map Viewer's own
+// (raidview.test.mjs covers them, `win=1`); this suite covers what the window draws over the frame.
 // Run from the repo root: node scripts/harness-tests/sx-mapwindow.test.mjs
 import { JSDOM } from './node_modules/jsdom/lib/api.js';
 import { readFileSync, existsSync } from 'node:fs';
@@ -9,19 +11,20 @@ const settle = (w, ms = 40) => new Promise(r => w.setTimeout(r, ms));
 /* The page's own script order, read from the page (a script added there is loaded here). */
 const PAGE = read('frontend/console/map-window.html');
 const SCRIPTS = [...PAGE.matchAll(/<script src="([^"]+)"/g)].map(m => m[1]).filter(s => s !== '../board-shim.js').map(s => (s.startsWith('../') ? 'frontend/' + s.slice(3) : 'frontend/console/' + s));
+const BODY = /<body[^>]*>([\s\S]*?)<script/.exec(PAGE)[1];
 
 async function boot({ search = '?planet=2-223&label=raid-2-223', hash = '', width = 1680, fix = {}, stored = {}, web = false } = {}) {
-  const dom = new JSDOM('<!doctype html><body class="sui-theme-player"><div id="sx-root"></div></body>', { url: 'https://app.test/console/map-window.html' + search + hash, runScripts: 'outside-only', pretendToBeVisual: true });
+  const dom = new JSDOM('<!doctype html><body class="sui-theme-player">' + BODY + '</body>', { url: 'https://app.test/console/map-window.html' + search + hash, runScripts: 'outside-only', pretendToBeVisual: true });
   const w = dom.window;
   Object.defineProperty(w, 'innerWidth', { value: width, writable: true, configurable: true });
   for (const k of Object.keys(stored)) w.localStorage.setItem(k, stored[k]);
   if (web) w.__BOARD_WEB__ = true;
   w.opened = []; w.open = (url, target) => { w.opened.push([url, target]); return {}; };
-  for (const f of ['_base', 'map', '_mapwindow']) w.eval(read('scripts/console-fixtures/' + f + '.js'));
+  for (const f of ['_base', '_mapwindow']) w.eval(read('scripts/console-fixtures/' + f + '.js'));
   Object.assign(w.__FIX__, fix);
   for (const f of SCRIPTS) w.eval(read(f));
   w.document.dispatchEvent(new w.Event('DOMContentLoaded'));
-  await settle(w, 120);
+  await settle(w, 140);
   return w;
 }
 const calls = (w, command) => w.__CALLS__.filter(c => c.command === command);
@@ -32,242 +35,330 @@ function words(w, node) {
   while (walk.nextNode()) { const n = walk.currentNode; if (!n.parentElement.closest('[hidden], .hidden')) out.push(n.nodeValue); }
   return out.join(' ').replace(/\s+/g, ' ').trim();
 }
-const $ = (w, sel) => w.document.querySelector(sel);
-const strip = w => words(w, $(w, '.mw-strip'));
-const left = w => $(w, '#mw [aria-label="Planet"]'), facts = w => $(w, '#mw [aria-label="Selection"]');
-const aside = w => $(w, '.mw-right'), msgs = w => $(w, '.mw-msgs'), logOf = w => $(w, '#mw [aria-label="Battle log"]');
+const $ = (w, sel) => w.document.querySelector(sel), $$ = (w, sel) => [...w.document.querySelectorAll(sel)];
+const cell = (w, key) => $(w, '.mw-top [data-hud="' + key + '"]');
+const theme = n => (n && /sui-theme-(player|enemy)/.exec(n.className) || [])[1];
 const frameOf = w => $(w, '#mw iframe');
-const control = (w, label) => [...w.document.querySelectorAll('#mw a, #mw button')].find(n => n.textContent.trim() === label || (n.getAttribute('aria-label') || '') === label);
-const press = async (w, label) => { const a = control(w, label); if (!a) throw new Error('no ' + label + ' in: ' + strip(w)); a.click(); await settle(w); };
+const control = (w, label) => $$(w, '#mw a, #mw button').find(n => !n.closest('[hidden]') && (n.textContent.trim() === label || (n.getAttribute('aria-label') || '') === label));
+const press = async (w, label) => { const a = control(w, label); if (!a) throw new Error('no ' + label + ' in: ' + words(w, $(w, '#mw'))); a.click(); await settle(w); };
 const from = (w, data) => w.dispatchEvent(new w.MessageEvent('message', { data, origin: w.location.origin, source: frameOf(w).contentWindow }));
-const prefs = w => JSON.parse(w.localStorage.getItem('structs.map-window.' + new URLSearchParams(w.location.search).get('planet')) || '{}');
-const GATED = /may not sign or change settings/;
-const refusedCalls = async w => { const bad = []; for (const c of w.__CALLS__) { if (w.__MAPWINDOW__.GATED.includes(c.command)) bad.push(c.command); } return bad; };
+const key = (w, k) => w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+/* The framed Map Viewer, as the window drives it: every call is kept. */
+function engine(w, more) {
+  const told = [];
+  frameOf(w).contentWindow.RaidView = Object.assign({
+    setZoomStep: s => told.push(['zoom', s]), cameraBand: (a, inset) => told.push(['band', a, inset]), setSides: s => told.push(['sides', s]), setInsets: (t, b) => told.push(['insets', t, b]),
+    showStruct: id => told.push(['show', id]), clearSelection: () => told.push(['clear']), setPaused: on => told.push(['paused', on]), _queue: () => [], _playing: () => false,
+  }, more || {});
+  return told;
+}
+const GATED = w => w.__CALLS__.filter(c => w.__MAPWINDOW__.GATED.includes(c.command)).map(c => c.command);
+const drawer = w => $(w, '.mw-drawer'), ticket = w => $(w, '.mw-ticket'), ticker = w => $(w, '#hud-ticker');
 
-/* ── A quiet planet of your own ──────────────────────────────────────── */
+/* ── Your own planet, quiet: the default ─────────────────────────────── */
 let w = await boot();
-/* A planet's observation as the sample answers it, untouched by a later override. */
-const sample = w.__FIX__.mcp_raid_state, snapOf = planet => sample({ planetId: planet }).snapshot;
 let src = new URL(frameOf(w).src);
-check('the window is built on the Console kit: one SUI panel in the kit\'s scaled root, no menu down the side', !!$(w, '#sx-root > #mw.sui-panel') && !$(w, '#sx-rail') && !$(w, '#sx-frame'));
-check('it frames the real Map Viewer, embedded, with its corner HUD off', /\/raidview\.html$/.test(src.pathname) && src.searchParams.get('planet') === '2-223' && src.searchParams.get('embed') === '1' && src.searchParams.get('hud') === '0', frameOf(w).src);
+check('the window is the map edge to edge: the framed Map Viewer, its corner HUD off, in the window\'s own mode', /\/raidview\.html$/.test(src.pathname) && src.searchParams.get('planet') === '2-223'
+  && src.searchParams.get('embed') === '1' && src.searchParams.get('hud') === '0' && src.searchParams.get('win') === '1', frameOf(w).src);
+check('nothing stands beside the map: no title strip, no side panel, no Console menu', !$(w, '.mw-strip') && !$(w, '.mw-left') && !$(w, '.mw-right') && !$(w, '.mw-side') && !$(w, '#sx-rail') && frameOf(w).parentElement.id === 'mw');
 check('the frame and the feed share the window\'s own label; nothing is watched twice', src.searchParams.get('label') === 'raid-2-223' && calls(w, 'mcp_raid_view_watch').length === 0);
 check('the window says what it listens for', calls(w, 'events_listening').some(c => c.args.names.includes('raid-snapshot::raid-2-223') && c.args.names.includes('raid-log::raid-2-223')));
-check('it reads who is playing with the read a map window may make, never the Console\'s', calls(w, 'mcp_inventory').some(c => c.args.player === 'primary') && (await refusedCalls(w)).length === 0, (await refusedCalls(w)).join(','));
-check('the title strip: the place by its NAME and its id, whose it is, one state badge', /^OYMOP MAJOR · 2-223 YOURS QUIET/.test(strip(w)) && calls(w, 'mcp_planet_names').some(c => (c.args.ids || []).includes('2-223')), strip(w));
-check('the window\'s title names the place', w.document.title === 'Structs · Map · Oymop Major · 2-223', w.document.title);
-check('the state badge is the only state: no LIVE, no feed dot', $(w, '.mw-state').textContent === 'QUIET' && !/\bLIVE\b|READ NOW|CONNECTING/.test(strip(w)));
-check('nothing is playing on a quiet planet: no PAUSE', !control(w, 'PAUSE') && !control(w, 'Pause the map'));
-check('the window\'s controls: messages, LOG, PANELS, FULL MAP, OPEN IN CONSOLE', /LOG · 5 PANELS FULL MAP OPEN IN CONSOLE$/.test(strip(w)) && !!$(w, '.mw-tools .mw-mail'), strip(w));
-check('the left panel is the place: owner card, shield, ore, power with units', /YOU .*YOURS/.test(words(w, left(w))) && /PLANET SHIELD SECURE ORE 412/.test(words(w, left(w))) && /OWNER POWER 8 MW \/ 8 MW/.test(words(w, left(w))), words(w, left(w)));
-check('…structs by ambit, the planet\'s structs by state, the fleet\'s own ships and Command Ship', /SPACE 1 OF 4 · 3 OPEN/.test(words(w, left(w))) && /PLANET STRUCTS · 5/.test(words(w, left(w))) && /DEF CANNON DEFENDING/.test(words(w, left(w))) && /YOUR FLEET · CMD SHIP CMD SHIP 6 OF 6/.test(words(w, left(w))), words(w, left(w)));
-check('…and the last raid as a headline', /LAST RAID · 3 D AGO KESTREL RAIDED YOU RESULT RAIDER WON/.test(words(w, left(w))), words(w, left(w)));
-check('the window signs nothing: no fleet move, no recall, no way back to a screen it never came from', !/MOVE FLEET|RECALL|\bBACK\b/.test(words(w, $(w, '#mw'))) && calls(w, 'terminal_fleet_where').length === 0);
-check('nothing has been said: Messages is closed and the right panel takes no room', aside(w).hidden && msgs(w).hidden && $(w, '#mw').dataset.right === 'false');
-check('…and the icon carries no count', !$(w, '.mw-mail .sui-badge') && $(w, '.mw-mail').getAttribute('aria-pressed') === 'false' && $(w, '.mw-mail').getAttribute('aria-label') === 'Messages');
-check('no sentence explains the panel', !/Everything said about|Nothing has been said|Quiet\b/.test(words(w, $(w, '#mw'))));
+check('it reads who is playing with the read a map window may make, never the Console\'s', calls(w, 'mcp_inventory').some(c => c.args.player === 'primary') && GATED(w).length === 0, GATED(w).join(','));
+check('the HUD is the game\'s Status Bar: three cells of its own class on one row', !!$(w, '#mw-hud > .sui-status-bar.mw-top') && ['where', 'tools', 'readings'].every(k => cell(w, k) && cell(w, k).classList.contains('sui-status-bar-panel'))
+  && $$(w, '.mw-top .mw-line').length === 1 && !cell(w, 'raid'));
+check('no Console kit on the map surface: sections, tables and chips are drawn only inside drawers', !$(w, '#mw-hud .sx-sec, #mw-hud .t, #mw-hud .sx-chip, #mw-over .sx-sec, #mw-over .t'));
+check('the place cell: the planet by NAME (the names read), the owner by name with the guild tag, yours in the player theme', /^DOCKSIDE MERIDIAN \[OH\]$/.test(words(w, cell(w, 'where')))
+  && calls(w, 'mcp_planet_names').some(c => (c.args.ids || []).includes('2-223')) && theme(cell(w, 'where')) === 'player' && !!$(w, '[data-owner="1-194"] .sui-text-primary'), words(w, cell(w, 'where')));
+check('…no id is shown, and nothing is the matter: no state badge', !/2-223|1-194/.test(words(w, $(w, '#mw-hud'))) && !$(w, '.mw-top .sui-badge'));
+check('the window\'s title names the place', w.document.title === 'Structs · Map · Dockside · 2-223', w.document.title);
+check('…the roster button is there; no way to move a fleet onto your own planet', !!control(w, 'Roster') && control(w, 'Roster').querySelector('.sui-icon-deployed-structs') && !control(w, 'Move your fleet here'));
+check('the tools cell: zoom, messages (no count), the log, the dossier; no PAUSE while nothing plays', ['Zoom in to the game\'s size', 'Messages', 'Battle log', 'Dossier'].every(l => cell(w, 'tools').contains(control(w, l)))
+  && !control(w, 'Pause the map') && words(w, cell(w, 'tools')) === '' && theme(cell(w, 'tools')) === 'player', words(w, cell(w, 'tools')));
+const reading = (w, k) => $(w, '.mw-top [data-reading="' + k + '"]');
+check('the readings: the game\'s shield component, secure, with no countdown', /img\/non_standard_icons\/shield_secure_player\.png$/.test(reading(w, 'shield').querySelector('.planetary-shield-symbol-wrapper img').src)
+  && words(w, reading(w, 'shield')) === '' && reading(w, 'shield').dataset.suiCheatsheet === 'shield-secure');
+check('…the owner\'s Command Ship, on station', words(w, reading(w, 'command')) === '6/6' && !!reading(w, 'command').querySelector('.icon-cmd-post'));
+check('…ore as the game writes it: the value, the unit small', reading(w, 'ore').querySelector('.sui-icon-alpha-ore') && reading(w, 'ore').querySelector('.sui-text-paragraph').firstChild.nodeValue === '412'
+  && reading(w, 'ore').querySelector('small.sui-unit').textContent === 'g');
+check('…and, on your own planet, power in the game\'s NET form: signed, the unit small', reading(w, 'power').querySelector('.energy-usage-net .energy-usage-value').textContent === '+25.00'
+  && reading(w, 'power').querySelector('.energy-usage-net .energy-usage-unit').textContent === 'MW' && !!reading(w, 'power').querySelector('.sui-icon-energy') && !reading(w, 'power').querySelector('.sui-text-warning'));
+check('every HUD button is named', $$(w, '#mw-hud a').every(a => (a.getAttribute('aria-label') || '').length > 3));
+check('focus order: the place, the tools, the readings, the rail, then the map', (() => {
+  const order = [cell(w, 'where'), cell(w, 'tools'), cell(w, 'readings'), $(w, '.mw-rail'), frameOf(w)];
+  return order.every((n, i) => !i || (order[i - 1].compareDocumentPosition(n) & 4) === 4);
+})());
 
-/* Selection: the right panel is the selected struct. */
-from(w, { type: 'rv-select', struct: '5-29', tile: null }); await settle(w, 120);
-check('a struct picked on the map opens the right panel on it', !aside(w).hidden && /ORE EXTRACTOR 5-29/.test(words(w, facts(w))) && /HEALTH 3 OF 3/.test(words(w, facts(w))) && msgs(w).hidden, words(w, facts(w)));
-let shown = null; frameOf(w).contentWindow.RaidView = { showStruct: id => { shown = id; }, setPaused() {}, _queue: () => [] };
-$(w, '#mw [data-struct="5-30"]').click(); await settle(w);
-check('a struct picked in the left panel is selected on the map', shown === '5-30' && /ORE REFINERY 5-30/.test(words(w, facts(w))));
-await press(w, 'OPEN IN CONSOLE');
-check('OPEN IN CONSOLE opens the Console\'s map on the same subject and selection', JSON.stringify(calls(w, 'open_console_window').at(-1).args) === '{"route":"map/2-223/struct/5-30"}');
+/* Zoom: two steps, 0.5 by default. */
+let told = engine(w);
+check('the map opens at half size', $(w, '#mw').dataset.zoom === '0.5' && control(w, 'Zoom in to the game\'s size').dataset.zoom === '0.5' && !!control(w, 'Zoom in to the game\'s size').querySelector('.icon-add'));
+await press(w, 'Zoom in to the game\'s size');
+check('the zoom control steps to the game\'s size', JSON.stringify(told.filter(t => t[0] === 'zoom')) === '[["zoom",1]]' && $(w, '#mw').dataset.zoom === '1' && !!control(w, 'Zoom out to half size').querySelector('.icon-subtract'));
+await press(w, 'Zoom out to half size');
+check('…and back to half; there is no third step', JSON.stringify(told.filter(t => t[0] === 'zoom')) === '[["zoom",1],["zoom",0.5]]' && !!control(w, 'Zoom in to the game\'s size'));
+
+/* The ambit rail. */
+const rail = w => $(w, '.mw-rail'), lit = w => $$(w, '.mw-rail a[aria-current="true"]').map(a => a.dataset.ambit).join();
+check('the rail: four ambit icons in the game\'s order, in the game\'s cell, at the left edge', rail(w).classList.contains('sui-status-bar-panel') && $$(w, '.mw-rail a').map(a => a.dataset.ambit).join() === 'space,air,land,water'
+  && ['space', 'air', 'land', 'water'].every(a => rail(w).querySelector('.sui-icon-' + a)) && rail(w).getAttribute('role') === 'navigation');
+check('…the default camera lights space, air and land', lit(w) === 'space,air,land');
+check('…with planet slots used of the planet\'s own, on your own planet', $$(w, '.mw-rail a').map(a => a.textContent).join() === '1/4,0/4,3/4,1/4' && /Land\. 3 of 4 planet slots used\. In view/.test($(w, '.mw-rail [data-ambit="land"]').getAttribute('aria-label')));
+from(w, { type: 'rv-view', zoom: 0.5, height: 1050, bands: { space: { y: -700, h: 128 }, air: { y: -316, h: 128 }, land: { y: 68, h: 128 }, water: { y: 452, h: 128 } } }); await settle(w);
+check('…and follows the camera: an icon is lit while its band\'s first row is in view', lit(w) === 'land,water', lit(w));
+$(w, '.mw-rail [data-ambit="space"]').click(); await settle(w);
+check('pressing an ambit scrolls the map to that band', told.some(t => t[0] === 'band' && t[1] === 'space'));
+
+/* Nothing is open by default. */
+check('drawers are shut by default, the ticket is not there, the ticker is empty', drawer(w).hidden && ticket(w).hidden && ticker(w).classList.contains('hidden') && $(w, '#mw').dataset.drawer === '');
+check('the ticker is the game\'s own piece', ticker(w).classList.contains('hud-ticker') && ticker(w).getAttribute('aria-live') === 'polite');
+
+/* Doors into the Console. */
+await press(w, 'Dossier');
+check('the dossier button asks the Console for the place\'s dossier', JSON.stringify(calls(w, 'open_console_window').at(-1).args) === '{"route":"lab/dossier/2-223"}');
+$(w, '[data-owner="1-194"]').click(); await settle(w);
+check('…the owner opens their dossier, the planet its own', JSON.stringify(calls(w, 'open_console_window').at(-1).args) === '{"route":"lab/dossier/1-194"}' && ($(w, '[data-place="2-223"]').click(), true));
+check('there is no way back into a Console map screen', !control(w, 'OPEN IN CONSOLE') && !control(w, 'FULL MAP') && !control(w, 'PANELS') && !calls(w, 'open_console_window').some(c => /^map/.test(c.args.route || '')));
+
+/* The roster drawer and the Escape order. */
+await press(w, 'Roster');
+check('ROSTER opens the right-edge drawer; its button is pressed', !drawer(w).hidden && drawer(w).classList.contains('mw-drawer-roster') && control(w, 'Roster').getAttribute('aria-pressed') === 'true' && drawer(w).closest('#sx-root') !== null);
+check('…every struct by the chain\'s short name with the game\'s health bar', /PLANET STRUCTS · 5 ORB\. SHIELD PDC EXTRACTOR REFINERY ORE BUNKER FLEET · 2 \+ CMD SHIP CMD SHIP STARFIGHTER TANK/.test(words(w, drawer(w)))
+  && $$(w, '.mw-drawer [data-struct="5-23"] .struct-health-bar-segment').length === 3 && $$(w, '.mw-drawer [data-struct="5-23"] .struct-health-bar-segment.mod-filled').length === 1, words(w, drawer(w)));
+check('…each row keeps the struct\'s accessible name: type, owner, health n of m, state', $(w, '.mw-drawer [data-struct="5-23"]').getAttribute('aria-label') === 'ORE REFINERY, yours, health 1 of 3'
+  && /^COMMAND SHIP, yours, health 6 of 6$/.test($(w, '.mw-drawer [data-struct="5-25"]').getAttribute('aria-label')), $(w, '.mw-drawer [data-struct="5-23"]').getAttribute('aria-label'));
+$(w, '.mw-drawer [data-struct="5-22"]').click(); await settle(w);
+check('a row selects its struct on the map', told.some(t => t[0] === 'show' && t[1] === '5-22') && $(w, '.mw-drawer [data-struct="5-22"]').getAttribute('aria-pressed') === 'true');
+key(w, 'Escape'); await settle(w);
+check('Escape shuts the drawer first: the selection stands', drawer(w).hidden && !told.some(t => t[0] === 'clear') && w.MapWindow.state().sel === '5-22');
+key(w, 'Escape'); await settle(w);
+check('…then clears the selection', told.filter(t => t[0] === 'clear').length === 1 && w.MapWindow.state().sel === null);
+key(w, 'Escape'); await settle(w);
+check('…and then has nothing left to do', told.filter(t => t[0] === 'clear').length === 1);
+from(w, { type: 'rv-select', struct: '5-21', tile: null }); await settle(w);
+from(w, { type: 'rv-esc' }); await settle(w);
+check('Escape pressed on the map itself is handed to the window', told.filter(t => t[0] === 'clear').length === 2);
 w.RaidView.showStruct('5-27'); await settle(w);
-check('the app points an open window at a struct', /ORBITAL SHIELD GENERATOR 5-27/.test(words(w, facts(w))));
-from(w, { type: 'rv-select', struct: null }); await settle(w, 120);
-check('with nothing selected and nothing said the panel closes again', aside(w).hidden);
-control(w, 'DOSSIER').click(); await settle(w);
-check('a dossier opens in the Console (this window holds none)', calls(w, 'open_console_window').at(-1).args.route === 'lab/lookup/object/2-223');
-$(w, '#mw .mw-card').click(); await settle(w);
-check('the owner card opens the owner\'s dossier', calls(w, 'open_console_window').at(-1).args.route === 'lab/lookup/object/1-194');
-{
-  const a = w.document.createElement('a'); a.setAttribute('href', '#energy'); left(w).append(a); a.click(); await settle(w);
-  check('a Console route written as a link opens the Console there', calls(w, 'open_console_window').at(-1).args.route === 'energy' && w.location.hash === '');
-  a.remove();
-}
+check('the app points an open window at a struct', told.some(t => t[0] === 'show' && t[1] === '5-27'));
 
-/* The battle log: a drawer over the map's foot. */
-check('the log is closed until LOG is pressed', logOf(w).hidden && logOf(w).closest('.mw-mid') !== null);
-await press(w, 'Battle log, 5 rows');
-check('LOG opens the drawer: its head, the rows in words, newest first', !logOf(w).hidden && /^BATTLE LOG · 5 \d\d\d\d-/.test(words(w, logOf(w))) && !!control(w, 'Close the battle log') && /11:06 · Kestrel: Starfighter → Planetary Defense Cannon \(smart\), 2 dmg.*09:10 · Raid by Kestrel on You/.test(words(w, logOf(w))), words(w, logOf(w)));
-check('…and LOG is marked pressed', control(w, 'Battle log, 5 rows').getAttribute('aria-pressed') === 'true');
-w.__EMIT__('raid-log::raid-2-223', { rows: [{ time: '11:09', date: '2026-12-11', category: 'shield_change', kind: 'defense', detail: '<b>Shield</b> fell to 40' }] }); await settle(w);
-check('a live row lands on top, as text, and is counted', /BATTLE LOG · 6 .*11:09 · <b>Shield<\/b> fell to 40.*11:06/.test(words(w, logOf(w))) && !$(w, '#mw b') && !!control(w, 'Battle log, 6 rows'));
-w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await settle(w);
-check('Escape puts the drawer away', logOf(w).hidden);
+/* The log drawer. */
+await press(w, 'Battle log');
+check('LOG opens the drawer at the foot; the ticker and the bars under it wait', !drawer(w).hidden && drawer(w).classList.contains('mw-drawer-log') && $(w, '#mw').classList.contains('mw-foot-covered') && control(w, 'Battle log').getAttribute('aria-pressed') === 'true');
+check('…its rows say who by name, in the app\'s words, each with the game\'s reaction icon', /BATTLE LOG · 2 .* 09:10 KESTREL Raid on Meridian: raider won · shield broken, ore taken · 173 ore taken 09:02 Kestrel’s fleet arrived/.test(words(w, drawer(w)))
+  && $$(w, '.mw-log-row .sui-icon').length === 2 && !!$(w, '.mw-log-row .sui-icon-attacker'), words(w, drawer(w)));
+await press(w, 'Close the battle log');
+check('the drawer\'s own close mark shuts it', drawer(w).hidden && control(w, 'Battle log').getAttribute('aria-pressed') === 'false');
 
-/* PANELS and FULL MAP. */
-await press(w, 'Side panels');
-check('PANELS lists the two side panels', /LEFT PANEL RIGHT PANEL/.test(words(w, $(w, '.mw-menu'))) && [...w.document.querySelectorAll('.mw-menu input')].every(i => i.checked));
-{ const box = $(w, '.mw-menu input'); box.checked = false; box.dispatchEvent(new w.Event('change')); await settle(w); }
-check('a panel put away is hidden and remembered for this window', left(w).hidden && $(w, '#mw').dataset.left === 'false' && prefs(w).left === false && prefs(w).right === true);
-w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await settle(w);
-check('Escape closes the list', !$(w, '.mw-menu'));
-{ const d = frameOf(w).contentDocument; if (!d.documentElement) d.append(d.createElement('html')); d.documentElement.setAttribute('data-hud', 'off'); }
-await press(w, 'Full map');
-check('FULL MAP hides both panels and gives the map its own corner HUD', $(w, '#mw').classList.contains('mw-full') && left(w).hidden && aside(w).hidden && !frameOf(w).contentDocument.documentElement.hasAttribute('data-hud') && prefs(w).full === true);
-check('…and the strip stays, with the same button to bring them back', control(w, 'Bring the panels back').getAttribute('aria-pressed') === 'true' && /OPEN IN CONSOLE/.test(strip(w)));
-await press(w, 'Bring the panels back');
-check('the same button brings the panels back as they were (the left one still put away)', !$(w, '#mw').classList.contains('mw-full') && left(w).hidden && frameOf(w).contentDocument.documentElement.getAttribute('data-hud') === 'off' && prefs(w).full === false);
+/* The ticker. */
+w.__EMIT__('raid-log::raid-2-223', { rows: [{ time: '11:30:00', date: '2026-12-11', category: 'struct_attack', kind: 'combat', detail: 'Battleship 5-381 → Ore Refinery 5-23 (ballistic), 2 dmg', actor: '1-88', target: '1-194', block: 2612441 }],
+  players: { '1-88': { name: 'Kestrel' } } });
+await settle(w, 80);
+check('a live event goes to the ticker as a line of the app\'s words with the game\'s icon', $$(w, '#hud-ticker .hud-ticker-line').length === 1 && $(w, '#hud-ticker .hud-ticker-text').textContent === 'Kestrel · Battleship → Ore Refinery (ballistic), 2 dmg'
+  && !!$(w, '#hud-ticker .hud-ticker-line .sui-icon-attacker') && !ticker(w).classList.contains('hidden'), ticker(w).textContent);
+check('…and into the log\'s history', w.MapWindow.state().log.length === 3);
+from(w, { type: 'rv-note', text: 'Defend: Tank', kind: 'sui-mod-secondary' }); await settle(w, 700);
+for (let i = 0; i < 6; i++) w.MapWindow.tick(null, 'line ' + i);
+await settle(w, 3200);
+check('what the map says about an act goes there too; the ticker never holds more than four lines', $$(w, '#hud-ticker .hud-ticker-line').length === 4 && /line 5$/.test(ticker(w).textContent), ticker(w).textContent);
 
-w = await boot({ stored: { 'structs.map-window.2-223': JSON.stringify({ left: false, right: true, full: false }) } });
-check('the choice is there the next time this window opens', left(w).hidden && $(w, '#mw').dataset.left === 'false');
-w = await boot({ search: '?planet=2-8812&label=raid-2-8812', stored: { 'structs.map-window.2-223': JSON.stringify({ left: false }) } });
-check('…and belongs to that window alone', !left(w).hidden);
+/* PAUSE only while something plays; a replay names the raid it replays. */
+check('no raid cell on a quiet planet', !cell(w, 'raid'));
+told = engine(w, { _queue: () => [{}] });
+await settle(w, 1100);
+check('while a replay plays: PAUSE, and the raid cell says which raid, how it ended and the ore taken', !!control(w, 'Pause the map') && /^RAIDER WON LAST RAID · 9 MIN AGO ORE TAKEN 173 g$/.test(words(w, cell(w, 'raid')))
+  && theme(cell(w, 'raid')) === 'enemy', words(w, cell(w, 'raid')));
+check('…a second row under the place, nothing beside the map', $$(w, '.mw-top .mw-line').length === 2 && $$(w, '.mw-top .mw-line')[1].contains(cell(w, 'raid')));
+await press(w, 'Pause the map');
+check('PAUSE holds the scene', told.some(t => t[0] === 'paused' && t[1] === true) && !!control(w, 'Resume the map') && control(w, 'Resume the map').textContent === 'RESUME');
+await press(w, 'Resume the map');
+check('…and RESUME lets it go', told.some(t => t[0] === 'paused' && t[1] === false));
+check('there is no scrubber', !$(w, '#mw input[type="range"]'));
 
-/* ── Messages ────────────────────────────────────────────────────────── */
-check('a planet people have spoken about opens with Messages in the right panel', !aside(w).hidden && !msgs(w).hidden && /^MESSAGES · 3 OPEN /.test(words(w, msgs(w))) && !!control(w, 'Close messages'), words(w, msgs(w)));
-check('the rows are the kit\'s: who, when, what; yours marked; room events left out', w.document.querySelectorAll('.mw-msg').length === 3 && /TERN \[OH\] 9 MIN Kestrel is on my cannon/.test(words(w, msgs(w))) && /YOU 7 MIN Two starfighters/.test(words(w, msgs(w))) && !/joined/.test(words(w, msgs(w))), words(w, msgs(w)));
-check('a stranger\'s words are text, never markup', !$(w, '.mw-msgs img') && /<img src=x onerror=alert\(1\)> hold the water slots/.test(words(w, msgs(w))));
-check('the conversation is read once, from the place\'s own room', calls(w, 'matrix_object_room').length === 1 && calls(w, 'matrix_object_room')[0].args.objectId === '2-8812' && calls(w, 'matrix_timeline').length === 1 && calls(w, 'matrix_timeline')[0].args.roomId === w.__MAPWINDOW__.ASH && calls(w, 'matrix_object_chatter').length === 0);
-check('the composer: a face, one line, send', !!$(w, '.mw-compose .mw-face .pp') && w.document.querySelectorAll('.mw-compose input').length === 1 && $(w, '.mw-compose input').placeholder === 'MESSAGE' && $(w, '.mw-compose .sui-screen-btn').textContent === 'SEND' && $(w, '.mw-compose .mw-face').getAttribute('aria-label') === 'SPEAKING AS YOU');
-check('what is on screen has been seen: no count on the icon', !$(w, '.mw-mail .sui-badge') && $(w, '.mw-mail').getAttribute('aria-pressed') === 'true');
-const type = async (w, text, enter) => { const i = $(w, '.mw-compose input'); i.value = text; i.dispatchEvent(new w.Event('input')); if (enter) i.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); else $(w, '.mw-compose .sui-screen-btn').click(); await settle(w, 80); };
-await type(w, 'On my way.');
-check('a line is posted through the path the old rail used: matrix_send, to that room, and nothing more', calls(w, 'matrix_send').length === 1 && JSON.stringify(calls(w, 'matrix_send')[0].args) === JSON.stringify({ guildId: '0-1', roomId: w.__MAPWINDOW__.ASH, body: 'On my way.', msgtype: null }) && calls(w, 'matrix_object_room_create').length === 0);
-check('…the line is cleared and the conversation read again', $(w, '.mw-compose input').value === '' && /YOU 0 S On my way\./.test(words(w, msgs(w))) && /^MESSAGES · 4/.test(words(w, msgs(w))), words(w, msgs(w)));
-await type(w, '/me waves', true);
-check('Enter sends; /me is an emote, as in Messages', calls(w, 'matrix_send').length === 2 && calls(w, 'matrix_send')[1].args.body === 'waves' && calls(w, 'matrix_send')[1].args.msgtype === 'm.emote');
-await type(w, '/raid 2-1');
-check('any other command is not posted as a message', calls(w, 'matrix_send').length === 2 && /A COMMAND IS NOT A MESSAGE/.test(words(w, msgs(w))));
-await type(w, '//literal');
-check('// is a literal slash', calls(w, 'matrix_send').at(-1).args.body === '/literal');
-{
-  const writes = w.__CALLS__.map(c => c.command).filter(c => !/^(mcp_planet_names|mcp_raid_state|mcp_raid_log|mcp_raids|mcp_inventory|mcp_object_records|matrix_refs|matrix_state|matrix_object_room|matrix_timeline|matrix_object_chatter|events_listening)$/.test(c));
-  check('everything the window wrote is a message', writes.every(c => c === 'matrix_send'), writes.join(','));
-}
-check('the right panel is never wider than a quarter of the window', /width:\s*min\(272px,\s*25%\)/.test(read('frontend/console/map-window.css').match(/\.mw-right \{[^}]*\}/)[0]) && /\.mw-right\.mw-drawer \{[^}]*\}/.test(read('frontend/console/map-window.css')) && !/width/.test(read('frontend/console/map-window.css').match(/\.mw-right\.mw-drawer \{[^}]*\}/)[0]));
-await press(w, 'Close messages');
-check('Messages is put away from its own head, and stays away', msgs(w).hidden && prefs(w).msgs === false && $(w, '.mw-mail').getAttribute('aria-pressed') === 'false');
-
-/* Unread: the count on the icon. */
-w = await boot({ search: '?planet=2-8812&label=raid-2-8812', stored: { 'structs.map-window.2-8812': JSON.stringify({ msgs: false }), 'structs.map-window.seen.2-8812': '$a1' } });
-check('closed, the icon counts what others said since you last looked (never your own lines)', msgs(w).hidden && $(w, '.mw-mail .sui-badge').textContent === '1' && $(w, '.mw-mail').getAttribute('aria-label') === 'Messages: 1 unread', $(w, '.mw-mail').outerHTML);
-w.__MAPWINDOW__.T[w.__MAPWINDOW__.ASH].push(w.__MAPWINDOW__.msg('a9', '1-88', 'Kestrel', 'KST', 'Too late.', 0));
-w.__EMIT__('matrix::timeline', { guild_id: '0-1', room_id: w.__MAPWINDOW__.ASH, messages: [{ event_id: '$a9', body: 'Too late.' }] }); await settle(w, 80);
-check('a line that arrives is counted at once', $(w, '.mw-mail .sui-badge').textContent === '2' && msgs(w).hidden);
-w.__EMIT__('matrix::timeline', { guild_id: '0-1', room_id: '!other:hs', messages: [{ event_id: '$x', body: 'elsewhere' }] }); await settle(w, 80);
-check('…and one from another room is not read at all', calls(w, 'matrix_timeline').length === 2);
-await press(w, 'Messages: 2 unread');
-check('opening it shows them and clears the count', !msgs(w).hidden && /KESTREL \[KST\] 0 S Too late\./.test(words(w, msgs(w))) && !$(w, '.mw-mail .sui-badge') && w.localStorage.getItem('structs.map-window.seen.2-8812') === '$a9');
-
-/* A place with no room yet: speaking makes it. */
-w = await boot();
+/* Messages: shut, opened by its button, the composer as before. */
+check('nothing has been said: no count on the icon', control(w, 'Messages').getAttribute('aria-pressed') === 'false');
 await press(w, 'Messages');
-check('opened by hand on a silent planet: the kit\'s empty state, in capitals', !msgs(w).hidden && /^MESSAGES NO MESSAGES SEND$/.test(words(w, msgs(w))) && $(w, '.mw-msg-list .sui-text-hint').textContent === 'NO MESSAGES', words(w, msgs(w)));
-check('…read as mentions until the place has a room', calls(w, 'matrix_object_chatter').length === 1 && calls(w, 'matrix_object_chatter')[0].args.objectId === '2-223' && calls(w, 'matrix_timeline').length === 0);
-await type(w, 'Anyone here?');
-check('speaking joins the place\'s room, then posts: the old rail\'s two commands with its arguments', JSON.stringify(calls(w, 'matrix_object_room_create').map(c => c.args)) === '[{"objectId":"2-223","guildId":"0-1"}]' && JSON.stringify(calls(w, 'matrix_send').map(c => c.args)) === '[{"guildId":"0-1","roomId":"!obj-2-223:matrix.oh.test","body":"Anyone here?","msgtype":null}]');
-check('…and the line is read back from that room', /YOU 0 S Anyone here\?/.test(words(w, msgs(w))), words(w, msgs(w)));
-w = await boot({ fix: { matrix_send: () => { throw 'M_FORBIDDEN: you are not allowed to post here'; } }, search: '?planet=2-8812&label=raid-2-8812' });
-await type(w, 'Hello');
-check('a refusal is shown in the backend\'s words and the line is kept', /M_FORBIDDEN: YOU ARE NOT ALLOWED TO POST HERE/.test(words(w, msgs(w))) && $(w, '.mw-compose input').value === 'Hello');
-w = await boot({ fix: { matrix_state: { identities: { '0-1': { key: '0-1', phase: 'signed_out', as_player: null, capabilities: { read: false, send: false } } }, unread: { count: 0, mention: false }, seq: 9 } } });
-await press(w, 'Messages');
-check('signed out of Messages: the state in two words, a door to Messages, no composer', /^MESSAGES SIGNED OUT MESSAGES$/.test(words(w, msgs(w))) && !$(w, '.mw-msgs .mw-compose') && calls(w, 'matrix_object_chatter').length === 0, words(w, msgs(w)));
+check('MESSAGES opens the right-edge drawer', !drawer(w).hidden && drawer(w).classList.contains('mw-drawer-messages') && /^MESSAGES NO MESSAGES/.test(words(w, drawer(w))) && !!$(w, '.mw-drawer .mw-compose'));
+const field = w => $(w, '.mw-compose input, .mw-compose textarea');
+field(w).value = 'Shield holding.'; field(w).dispatchEvent(new w.Event('input', { bubbles: true })); await press(w, 'SEND'); await settle(w, 120);
+check('speaking joins the place\'s conversation and posts one line', calls(w, 'matrix_object_room_create').length === 1 && calls(w, 'matrix_object_room_create')[0].args.objectId === '2-223'
+  && calls(w, 'matrix_send').length === 1 && calls(w, 'matrix_send')[0].args.body === 'Shield holding.' && /Shield holding\./.test(words(w, drawer(w))), words(w, drawer(w)));
+field(w).value = '/raid 2-1'; field(w).dispatchEvent(new w.Event('input', { bubbles: true })); await press(w, 'SEND'); await settle(w, 80);
+check('a command is not a message', calls(w, 'matrix_send').length === 1 && /A COMMAND IS NOT A MESSAGE/i.test(words(w, drawer(w))));
+check('the window signed nothing and asked for nothing it may not', GATED(w).length === 0 && !calls(w, 'terminal_fleet_move').length && !calls(w, 'mcp_ticket_sign').length);
 
-/* ── A raid, live ────────────────────────────────────────────────────── */
+/* ── A raid watched: Kestrel on Tern (your guild) ────────────────────── */
 w = await boot({ search: '?planet=2-8812&label=raid-2-8812' });
-check('the strip names the planet and its owner with their guild tag', /^ASHFALL · 2-8812 OWNER TERN 1-61 \[OH\] RAID LIVE PAUSE/.test(strip(w)), strip(w));
-check('the badge is RAID LIVE, in the destructive tone', $(w, '.mw-state').textContent === 'RAID LIVE' && $(w, '.mw-state').classList.contains('sui-mod-destructive'));
-check('the right panel holds the raid\'s facts: both sides, its state, the proof, the time left', /^RAID KESTREL RAIDS TERN STATE ONGOING PROOF \d+% PROOF NEEDS \d+ ZEROS · RANGE 28,000 TIME LEFT/.test(words(w, facts(w))) && /SIDES TERN 2 OF 3 DEFENDING KESTREL 2 OF 2 RAIDING/.test(words(w, facts(w))), words(w, facts(w)));
-check('…over Messages', !msgs(w).hidden && facts(w).nextElementSibling === msgs(w));
-check('the left panel says what is at stake and how long is left', /SHIELD BREACHED ORE AT RISK 418 TIME LEFT/.test(words(w, left(w))) && /RAIDING FLEET · 1 IN SLOTS \+ CMD SHIP/.test(words(w, left(w))) && !/LAST RAID/.test(words(w, left(w))), words(w, left(w)));
-{
-  let held = null; frameOf(w).contentWindow.RaidView = { setPaused: on => { held = on; }, _queue: () => [], showStruct() {} };
-  await press(w, 'Pause the map');
-  check('PAUSE holds the map\'s own motion and becomes RESUME', held === true && !!control(w, 'RESUME') && control(w, 'Resume the map').getAttribute('aria-pressed') === 'true');
-  await press(w, 'Resume the map');
-  check('…and RESUME lets it go', held === false && !!control(w, 'PAUSE'));
-}
-from(w, { type: 'rv-select', struct: '5-801' }); await settle(w, 120);
-check('a selection takes the raid\'s place in the right panel; the clock stays on the left', /^STARFIGHTER 5-801/.test(words(w, facts(w))) && /OWNER KESTREL/.test(words(w, facts(w))) && /TIME LEFT/.test(words(w, left(w))));
-{
-  const snap = w.__FIX__.mcp_raid_state({ planetId: '2-8812' }).snapshot;
-  Object.assign(snap, { raid_status: 'attackerDefeated', owner_defenses_secure: true, fetched_at_ms: Date.now() + 5000 });
-  w.__EMIT__('raid-snapshot::raid-2-8812', { generation: 2, snapshot: snap }); await settle(w, 80);
-  check('when the raid ends the badge is QUIET and PAUSE is gone', $(w, '.mw-state').textContent === 'QUIET' && !control(w, 'PAUSE'), strip(w));
-  frameOf(w).contentWindow.RaidView = { setPaused() {}, _queue: () => [{ kind: 'attack' }], showStruct() {} };
-  await settle(w, 1100);
-  check('…and back while a replay plays on the map', !!control(w, 'PAUSE'));
-}
+told = engine(w); await settle(w, 1100);
+check('a guild-mate\'s planet takes the player theme', theme(cell(w, 'where')) === 'player' && theme(cell(w, 'readings')) === 'player' && /^ASHFALL TERN \[OH\]$/.test(words(w, cell(w, 'where'))), words(w, cell(w, 'where')));
+check('the raid cell, on a second row: the phase in the app\'s own words, who raids whom, the raid clock in blocks', /^SHIELDS VULNERABLE KESTREL RAIDS TERN 38 BLOCKS$/.test(words(w, cell(w, 'raid')))
+  && $$(w, '.mw-top .mw-line')[1].contains(cell(w, 'raid')) && cell(w, 'raid').querySelector('.sui-badge').classList.contains('sui-mod-destructive') && !!cell(w, 'raid').querySelector('.icon-raid'), words(w, cell(w, 'raid')));
+check('…one state badge in the whole bar, and none of the old invented words', $$(w, '.mw-top .sui-badge').length === 1 && !/RAID LIVE|SHIELD DOWN|QUIET|VISITING|RESPOND WITHIN|TIME LEFT|%/.test(words(w, $(w, '#mw-hud'))));
+check('…a raid by a stranger on a friend is not the enemy theme: that is for a raid on you', theme(cell(w, 'raid')) === 'player' && !!cell(w, 'raid').querySelector('.sui-text-destructive'));
+check('the shield is breached, with the game\'s countdown beside it', /shield_breached_player\.png$/.test(reading(w, 'shield').querySelector('img').src) && /^\d+[smh]$/.test(words(w, reading(w, 'shield')))
+  && !!reading(w, 'shield').querySelector('.sui-text-warning'), words(w, reading(w, 'shield')));
+check('the owner\'s Command Ship is away; the ore at stake is marked; another player\'s power is not read', words(w, reading(w, 'command')) === 'Away' && !!reading(w, 'command').querySelector('.sui-text-warning')
+  && !!reading(w, 'ore').querySelector('.sui-text-warning') && !reading(w, 'power'));
+check('no planet slots on the rail of a planet that is not yours', $$(w, '.mw-rail a').every(a => a.textContent === ''));
+check('the Action Bars and the brackets are themed by relation: the owner\'s side friendly, the raider\'s hostile', told.some(t => t[0] === 'sides' && t[1].def === 'player' && t[1].atk === 'enemy'));
+check('the map is told how much of the window the HUD covers', told.some(t => t[0] === 'insets'));
+check('messages said since you last looked are counted on the icon', control(w, 'Messages: 2 unread') && words(w, control(w, 'Messages: 2 unread')) === '2');
+await press(w, 'Messages: 2 unread');
+check('…opening the drawer reads them: the count goes', !!control(w, 'Messages') && /MESSAGES OPEN .*TERN \[OH\] .*Kestrel is on my cannon\. Anyone close\? YOU .*Two starfighters/.test(words(w, drawer(w))), words(w, drawer(w)));
+check('…what another player wrote is text, never markup', !$(w, '.mw-drawer img[src="x"]') && /<img src=x onerror=alert\(1\)> hold the water slots/.test(words(w, drawer(w))));
+await press(w, 'Battle log');
+check('one drawer at a time: the log takes the messages\' place', drawer(w).classList.contains('mw-drawer-log') && !drawer(w).classList.contains('mw-drawer-messages'));
+check('the log: time, the game\'s icon for what happened, the side by colour', /11:24 KESTREL .*DESTROYED.* 11:23 TERN .*countered for 1/.test(words(w, drawer(w))) && !!$(w, '.mw-log-row .sui-icon-destroyed') && !!$(w, '.mw-log-row .sui-icon-counter-attack')
+  && $$(w, '.mw-log-row .sui-text-destructive').some(n => n.textContent === 'KESTREL') && $$(w, '.mw-log-row .sui-text-primary').some(n => n.textContent === 'TERN'), words(w, drawer(w)));
+check('no fleet is sent from this window: it may not sign, and has asked for nothing it may not', GATED(w).length === 0 && ticket(w).hidden && !calls(w, 'terminal_fleet_move').length);
 
-/* A raid on your own planet: the clock is yours to answer in. */
-w = await boot({ fix: { mcp_raid_state: () => { const s = snapOf('2-223'); Object.assign(s, { raid_status: 'ongoing', raider_id: '1-88', raider_name: 'Kestrel', raiding_fleet: '9-88', block_start_raid: 2612400, owner_defenses_secure: false }); return { generation: 1, snapshot: s }; } } });
-check('raided: RESPOND WITHIN on the left, with the two doors that answer it', /RESPOND WITHIN (\d+:\d\d|\d+ (H|D)) DEFEND RALLY THE GUILD/.test(words(w, left(w))) && /^RAID ON YOU KESTREL RAIDS YOU/.test(words(w, facts(w))), words(w, left(w)));
-control(w, 'DEFEND').click(); await settle(w);
-check('…which open the Console', calls(w, 'open_console_window').at(-1).args.route === 'armada/orders/defend');
+/* ── A raid on you ───────────────────────────────────────────────────── */
+w = await boot({ search: '?planet=2-224&label=raid-2-224' });
+told = engine(w); await settle(w, 1100);
+check('a raid on you: the raid cell in the enemy theme, RAID ON YOU, the raider by portrait and name, the clock', theme(cell(w, 'raid')) === 'enemy' && /^SHIELDS VULNERABLE RAID ON YOU KESTREL 14 BLOCKS$/.test(words(w, cell(w, 'raid')))
+  && !!$(w, '[data-raider="1-88"]') && /Raider: Kestrel of TW/.test($(w, '[data-raider="1-88"]').getAttribute('aria-label')), words(w, cell(w, 'raid')));
+check('…your own cells stay yours', theme(cell(w, 'where')) === 'player' && theme(cell(w, 'readings')) === 'player' && !cell(w, 'where').querySelector('.sui-badge'));
+check('…the gate is open: the Command Ship reads Offline', words(w, reading(w, 'command')) === 'Offline' && !!reading(w, 'command').querySelector('.mw-ink-warning'));
+check('…and the power reading is overloaded in the game\'s way: negative, the warning class, the insufficient icon', reading(w, 'power').querySelector('.energy-usage-value').textContent === '-4.20'
+  && reading(w, 'power').querySelector('.energy-usage-net').classList.contains('sui-text-warning') && !!reading(w, 'power').querySelector('.sui-icon-energy-insufficient')
+  && reading(w, 'power').dataset.suiCheatsheet === 'energy-supply-insufficient');
+check('…the raider\'s side is hostile', told.some(t => t[0] === 'sides' && t[1].def === 'player' && t[1].atk === 'enemy'));
+check('no deadline is drawn: the clock counts up', !/RESPOND|WITHIN|LEFT/.test(words(w, $(w, '#mw-hud'))));
 
-/* ── Mined out, shield down ──────────────────────────────────────────── */
-w = await boot({ search: '?planet=2-95905&label=raid-2-95905' });
-check('a mined-out planet says MINED OUT, never VULNERABLE, and offers no PAUSE', $(w, '.mw-state').textContent === 'MINED OUT' && /STATE MINED OUT/.test(words(w, left(w))) && !/VULNERABLE|SHIELD DOWN/.test(words(w, $(w, '#mw'))) && !control(w, 'PAUSE'), strip(w));
-w = await boot({ search: '?planet=2-500&label=raid-2-500' });
-check('no events: LOG is absent', !/\bLOG\b/.test(strip(w)) && logOf(w).hidden, strip(w));
-w = await boot({ search: '?planet=2-500&label=raid-2-500', fix: { mcp_raid_state: () => { const s = snapOf('2-500'); s.owner_defenses_secure = false; return { generation: 1, snapshot: s }; } } });
-check('a planet whose owner is away reads SHIELD DOWN', $(w, '.mw-state').textContent === 'SHIELD DOWN' && $(w, '.mw-state').classList.contains('sui-mod-warning') && !control(w, 'PAUSE'));
-w = await boot({ search: '?planet=2-404&label=raid-2-404' });
-check('a planet that cannot be read says so, with no badge', /PLANET UNAVAILABLE: NOT FOUND/.test(words(w, left(w))) && !$(w, '.mw-state') && !!control(w, 'READ AGAIN'), words(w, left(w)));
+/* ── Vulnerable, no raid ─────────────────────────────────────────────── */
+w = await boot({ search: '?planet=2-225&label=raid-2-225' });
+check('vulnerable: the one badge, in the app\'s word, and the shield in its vulnerable state', words(w, cell(w, 'where').querySelector('.sui-badge')) === 'VULNERABLE' && cell(w, 'where').querySelector('.sui-badge').classList.contains('sui-mod-warning')
+  && /shield_vulnerable_player\.png$/.test(reading(w, 'shield').querySelector('img').src) && !cell(w, 'raid') && $$(w, '.mw-top .sui-badge').length === 1);
+check('nothing says DRAINED: the window cannot read what is left in the ground', !/DRAINED|EXPLORE/.test(words(w, $(w, '#mw'))));
 
-/* ── A fleet's window ────────────────────────────────────────────────── */
-w = await boot({ search: '?fleet=9-271&label=raid-9-271' });
-src = new URL(frameOf(w).src);
-check('a fleet window follows the fleet', src.searchParams.get('fleet') === '9-271' && calls(w, 'mcp_raid_state')[0].args.fleetId === '9-271' && /^FLEET 9-271 · AT BRELL IV · 2-4410 OWNER CINDER 1-300 RAID LIVE PAUSE/.test(strip(w)), strip(w));
-check('your replicant\'s raid is read here, and left to the Console to recall', /YOUR FLEET · 2 IN SLOTS \+ CMD SHIP/.test(words(w, left(w))) && /^RAID PROOF DUSK HERON RAIDS CINDER/.test(words(w, facts(w))) && /READY IN/.test(words(w, left(w))) && !/RECALL|MOVE FLEET/.test(words(w, $(w, '#mw'))), words(w, left(w)));
-check('its messages are the fleet\'s own', calls(w, 'matrix_object_room')[0].args.objectId === '9-271');
+/* ── Another player's planet, quiet ──────────────────────────────────── */
+w = await boot({ search: '?planet=2-8840&label=raid-2-8840' });
+told = engine(w); await settle(w, 1100);
+check('a stranger\'s planet takes the enemy theme whole: the place, the readings, the rail', theme(cell(w, 'where')) === 'enemy' && theme(cell(w, 'readings')) === 'enemy' && theme(rail(w)) === 'enemy'
+  && /^SALTMARSH KESTREL \[TW\] VULNERABLE$/.test(words(w, cell(w, 'where'))) && /shield_vulnerable_raid_enemy\.png$/.test(reading(w, 'shield').querySelector('img').src)
+  && !!control(w, 'Roster').querySelector('.sui-icon-enemy-deployed-structs'), words(w, cell(w, 'where')));
+check('…the window\'s own tools stay the player\'s', theme(cell(w, 'tools')) === 'player');
+check('…its only bar is the owner\'s, hostile', told.some(t => t[0] === 'sides' && t[1].def === 'enemy'));
+check('…no log button with no events', !control(w, 'Battle log'));
+check('in the app\'s own window the move button is there on another\'s planet, and is not a toggle (no ticket here)', !!control(w, 'Move your fleet here') && !control(w, 'Move your fleet here').hasAttribute('aria-pressed') && GATED(w).length === 0);
+
+/* ── The move, from the app's own window: the Console signs it ───────── */
+w = await boot({ search: '?planet=2-8840&label=raid-2-8840' });
+check('another\'s planet: the place cell carries the way to move your fleet there', !!control(w, 'Move your fleet here') && !!control(w, 'Move your fleet here').querySelector('.icon-fleet-tile'));
+await press(w, 'Move your fleet here'); await settle(w, 80);
+check('…it asks the Console for the planet\'s dossier with the move ticket open', JSON.stringify(calls(w, 'open_console_window').at(-1).args) === '{"route":"lab/dossier/2-8840/move"}');
+check('…and the window itself draws no ticket, reads no fleet, signs nothing', ticket(w).hidden && GATED(w).length === 0 && !calls(w, 'terminal_fleet_where').length && !calls(w, 'terminal_fleet_move').length && !calls(w, 'mcp_ticket_sign').length);
+w = await boot({ search: '?planet=2-8851&label=raid-2-8851' });
+check('a mined-out planet has no move button', /MINED OUT/.test(words(w, cell(w, 'where'))) && !control(w, 'Move your fleet here'), words(w, cell(w, 'where')));
+
+/* ── The move ticket, where the window may sign (the web dashboard's tab) ── */
+w = await boot({ search: '?planet=2-8840', web: true });
+check('on the web dashboard the place cell carries the way to move your fleet there', !!control(w, 'Move your fleet here') && control(w, 'Move your fleet here').getAttribute('aria-pressed') === 'false' && !!control(w, 'Move your fleet here').querySelector('.icon-fleet-tile'));
+await press(w, 'Move your fleet here'); await settle(w, 120);
+check('the ticket is docked bottom left, not a modal: a dialog in the drawers\' layer, the map still there', !ticket(w).hidden && ticket(w).getAttribute('role') === 'dialog' && ticket(w).classList.contains('mw-ticket') && !$(w, '.sx-scrim, .sx-modal')
+  && control(w, 'Move your fleet here').getAttribute('aria-pressed') === 'true');
+check('…it says the move is a raid, the ore to win against the ore left exposed, and that home is left open', /^MOVE THE FLEET · RAID FLEET MERIDIAN FROM DOCKSIDE TO SALTMARSH THIS IS A RAID ON KESTREL ORE TO WIN 124 g ORE EXPOSED AT HOME 412 g DOCKSIDE OPEN WHILE THE FLEET IS AWAY CANCEL MOVE$/.test(words(w, ticket(w))), words(w, ticket(w)));
+check('…places by name, never an id', !/2-\d|9-\d|1-\d/.test(words(w, ticket(w))));
+await press(w, 'MOVE'); await settle(w, 120);
+check('MOVE signs the one move, after reading the fleet again', calls(w, 'terminal_fleet_move').length === 1 && calls(w, 'terminal_fleet_move')[0].args.destination === '2-8840' && calls(w, 'terminal_fleet_where').length === 2
+  && ticket(w).hidden && /Fleet 9-194 is moving/.test(ticker(w).textContent), ticker(w).textContent);
+await press(w, 'Move your fleet here'); await settle(w, 120);
+key(w, 'Escape'); await settle(w);
+check('Escape shuts the ticket', ticket(w).hidden && calls(w, 'terminal_fleet_move').length === 1);
+await press(w, 'Move your fleet here'); await settle(w, 120); await press(w, 'CANCEL');
+check('…and so does CANCEL', ticket(w).hidden);
+check('a browser tab watches for itself', calls(w, 'mcp_raid_view_watch').length === 1 && /^board:web-map/.test(calls(w, 'mcp_raid_view_watch')[0].args.label));
+await press(w, 'Dossier');
+check('…and its doors open the Console in a tab', w.opened.length === 1 && /console\/index\.html#lab\/dossier\/2-8840$/.test(w.opened[0][0]) && calls(w, 'open_console_window').length === 0, JSON.stringify(w.opened));
+w.Shell.map('2-223');
+check('…another place opens the same page in a tab of its own', /console\/map-window\.html\?planet=2-223$/.test(w.opened.at(-1)[0]));
+
+/* The move refused. */
+w = await boot({ search: '?planet=2-8812', web: true });
+await press(w, 'Move your fleet here'); await settle(w, 120);
+check('a planet being raided refuses the move: one raid a planet', /^MOVE THE FLEET FLEET MERIDIAN FROM DOCKSIDE TO ASHFALL MOVE FLEET HERE NO · RAID LIVE RAIDER KESTREL \[TW\] CANCEL MOVE$/.test(words(w, ticket(w))), words(w, ticket(w)));
+check('…MOVE cannot be pressed', control(w, 'MOVE').getAttribute('aria-disabled') === 'true' && (control(w, 'MOVE').click(), calls(w, 'terminal_fleet_move').length === 0));
+
+/* ── Mined out ───────────────────────────────────────────────────────── */
+w = await boot({ search: '?planet=2-8851', web: true });
+check('a mined-out planet says so, once', /^THRESH SABLE \[TW\] MINED OUT$/.test(words(w, cell(w, 'where'))) && $$(w, '.mw-top .sui-badge').length === 1 && theme(cell(w, 'where')) === 'enemy', words(w, cell(w, 'where')));
+check('…no readings, no roster, no log, and no way to move a fleet there', !cell(w, 'readings') && !control(w, 'Roster') && !control(w, 'Battle log') && !control(w, 'Move your fleet here') && !/VULNERABLE/.test(words(w, $(w, '#mw-hud'))));
+
+/* ── A raid of yours (your replicant's) ──────────────────────────────── */
+w = await boot({ search: '?planet=2-8841&label=raid-2-8841' });
+told = engine(w); await settle(w, 1100);
+check('your raid: the place in the enemy theme, the raid cell yours', theme(cell(w, 'where')) === 'enemy' && theme(cell(w, 'raid')) === 'player' && /^SHIELDS VULNERABLE YOUR RAID 21 BLOCKS PROOF DIFFICULTY \d+$/.test(words(w, cell(w, 'raid')))
+  && cell(w, 'raid').querySelector('.sui-badge').classList.contains('sui-mod-default'), words(w, cell(w, 'raid')));
+check('…no percentage: a proof has no partial progress', !/%/.test(words(w, $(w, '#mw-hud'))) && !$(w, '#mw-hud .sui-action-bar-progress-bar, #mw-hud .sx-bar'));
+check('…the seats stay where the app puts them (owner left, raider right); only the themes follow the relation', told.some(t => t[0] === 'sides' && t[1].def === 'enemy' && t[1].atk === 'player'));
+
+/* ── The raid ends ───────────────────────────────────────────────────── */
+w = await boot({ search: '?planet=2-8842&label=raid-2-8842' });
+check('won: the result as the app words it, who raided whom, in your theme', /^RAIDER WON VANTA-001 RAIDED KESTREL$/.test(words(w, cell(w, 'raid'))) && theme(cell(w, 'raid')) === 'player'
+  && cell(w, 'raid').querySelector('.sui-badge').classList.contains('sui-mod-default') && !cell(w, 'where').querySelector('.sui-badge'), words(w, cell(w, 'raid')));
+w = await boot({ search: '?planet=2-226&label=raid-2-226' });
+check('lost: the same cell in the enemy theme', /^RAIDER WON KESTREL RAIDED YOU$/.test(words(w, cell(w, 'raid'))) && theme(cell(w, 'raid')) === 'enemy' && cell(w, 'raid').querySelector('.sui-badge').classList.contains('sui-mod-destructive')
+  && $$(w, '.mw-top .sui-badge').length === 1, words(w, cell(w, 'raid')));
 
 /* ── Narrow ──────────────────────────────────────────────────────────── */
-w = await boot({ search: '?planet=2-8812&label=raid-2-8812', width: 1000 });
-check('under 1100 wide the left panel is one line under the strip', $(w, '#mw').classList.contains('mw-narrow') && left(w).hidden && !$(w, '.mw-line').hidden && /^SHIELD BREACHED ORE 418 STRUCTS 2 OF 3 FLEETS 1 TIME LEFT/.test(words(w, $(w, '.mw-line'))), words(w, $(w, '.mw-line')));
-check('…and the right panel is a drawer over the map', aside(w).classList.contains('mw-drawer') && !aside(w).hidden && /position:\s*absolute/.test(read('frontend/console/map-window.css').match(/\.mw-right\.mw-drawer \{[^}]*\}/)[0]));
-w.innerWidth = 1400; w.dispatchEvent(new w.Event('resize')); await settle(w);
-check('widened, the panels stand beside the map again', !$(w, '#mw').classList.contains('mw-narrow') && !left(w).hidden && $(w, '.mw-line').hidden && !aside(w).classList.contains('mw-drawer'));
-w = await boot({ width: 1000 });
-check('narrow and quiet: one line, no drawer', !$(w, '.mw-line').hidden && aside(w).hidden && /^SHIELD SECURE ORE 412 POWER 8 MW \/ 8 MW STRUCTS 5 OF 5 FLEETS 1$/.test(words(w, $(w, '.mw-line'))), words(w, $(w, '.mw-line')));
+w = await boot({ search: '?planet=2-224&label=raid-2-224', width: 500 });
+const lines = w => $$(w, '.mw-top .mw-line');
+check('a narrow window wraps the Status Bar to rows: the place and the tools, the raid, the readings', $(w, '.mw-top').classList.contains('mw-narrow') && lines(w).length === 3
+  && lines(w)[0].contains(cell(w, 'where')) && lines(w)[0].contains(cell(w, 'tools')) && lines(w)[1].contains(cell(w, 'raid')) && lines(w)[2].contains(cell(w, 'readings')));
+check('…names fold to icons that keep their names', words(w, cell(w, 'where')) === '' && /Planet Breakwater 2-224/.test($(w, '[data-place="2-224"]').getAttribute('aria-label')) && /^SHIELDS VULNERABLE 14 BLOCKS$/.test(words(w, cell(w, 'raid')))
+  && !reading(w, 'power').querySelector('.energy-usage-net') && $$(w, '.mw-rail a').every(a => a.textContent === ''), words(w, cell(w, 'raid')));
+check('…nothing becomes a column beside the map', !$(w, '.mw-side, .mw-left, .mw-right') && frameOf(w).parentElement.id === 'mw');
+w.innerWidth = 1680; w.dispatchEvent(new w.Event('resize')); await settle(w);
+check('…and widening it puts the names back', !$(w, '.mw-top').classList.contains('mw-narrow') && /^BREAKWATER MERIDIAN \[OH\]$/.test(words(w, cell(w, 'where'))));
 
-/* ── Text size ───────────────────────────────────────────────────────── */
-w = await boot({ stored: { 'structs.console.text': 'large' } });
-check('the Console\'s text size is honoured', w.document.documentElement.dataset.text === 'large');
-w.localStorage.setItem('structs.console.text', 'small'); w.dispatchEvent(new w.StorageEvent('storage', { key: 'structs.console.text', newValue: 'small' })); await settle(w);
-check('…and followed when the Console changes it', w.document.documentElement.dataset.text === 'small');
-w.ConsoleTextSize('xlarge');
-check('…and from the menu bar', w.document.documentElement.dataset.text === 'xlarge' && w.localStorage.getItem('structs.console.text') === 'xlarge');
-w = await boot();
-check('unset, it is the Console\'s default', w.document.documentElement.dataset.text === 'medium');
-check('the window loads the kit\'s stylesheet and scales in the kit\'s root', /href="kit\.css"/.test(PAGE) && /href="map-window\.css"/.test(PAGE) && /<div id="sx-root">/.test(PAGE));
+/* ── A fleet ─────────────────────────────────────────────────────────── */
+w = await boot({ search: '?fleet=9-271&label=raid-9-271' });
+check('a fleet\'s window follows it: the fleet, then the planet it is at', /^FLEET GULLROCK KESTREL \[TW\]$/.test(words(w, cell(w, 'where'))) && new URL(frameOf(w).src).searchParams.get('fleet') === '9-271'
+  && w.document.title === 'Structs · Map · Fleet 9-271 · at Gullrock · 2-8841', w.document.title);
+w = await boot({ search: '?fleet=9-999&label=raid-9-999' });
+check('a fleet between planets says so, in the game\'s cell, with a way to read again', /FLEET IS NOT AT A PLANET RIGHT NOW READ AGAIN/.test(words(w, $(w, '.mw-notice'))) && !!$(w, '.mw-notice .sui-status-bar-panel') && rail(w).hidden);
 
-/* ── The way back to a raid warning ──────────────────────────────────── */
+/* ── What cannot be read ─────────────────────────────────────────────── */
+w = await boot({ search: '?planet=2-404&label=raid-2-404' });
+check('a planet that cannot be observed says why', /PLANET UNAVAILABLE: NOT FOUND/.test(words(w, $(w, '.mw-notice'))));
+let fail = true;
+w = await boot({ search: '?planet=2-223&label=raid-2-223', fix: { mcp_raid_state: a => { if (fail) throw new Error('indexer timed out'); return { generation: 1, snapshot: JSON.parse(JSON.stringify(w.__MAPWINDOW__.PLANETS['2-223'])) }; } } });
+check('a failed read is said in the backend\'s words', /INDEXER TIMED OUT READ AGAIN/.test(words(w, $(w, '.mw-notice'))));
+fail = false; await press(w, 'Read again'); await settle(w, 120);
+check('…and READ AGAIN reads it', /^DOCKSIDE MERIDIAN/.test(words(w, cell(w, 'where'))) && !/TIMED OUT/.test(words(w, $(w, '.mw-notice'))));
+w = await boot({ search: '' });
+check('a window with no place says so and frames nothing', /NO PLANET OR FLEET CHOSEN/.test(words(w, $(w, '.mw-notice'))) && !frameOf(w) && calls(w, 'mcp_raid_state').length === 0);
+
+/* ── Deep links ──────────────────────────────────────────────────────── */
+w = await boot({ search: '?planet=2-223&label=raid-2-223', hash: '#struct=5-22' });
+check('a deep link to a struct opens with it selected', /#struct=5-22$/.test(frameOf(w).src) && w.MapWindow.state().sel === '5-22');
+w = await boot({ search: '?planet=2-223&label=raid-2-223&warning=' + encodeURIComponent('comms/0-1/!r%3As/event/%24e/warning/%40a%3As') });
+check('the way back to a raid warning that opened the window is kept', !!$(w, '#rv-warning-origin') && !$(w, '#rv-warning-origin').classList.contains('hidden'));
+
+/* ── Names hidden ────────────────────────────────────────────────────── */
+w = await boot({ search: '?planet=2-8812&label=raid-2-8812', stored: { 'structs.console.hide-names': '1' } });
+check('with names hidden another player is their id alone, and no tag', /^ASHFALL 1-61$/.test(words(w, cell(w, 'where'))), words(w, cell(w, 'where')));
+
+/* ── The page, the stylesheet, what was removed ──────────────────────── */
 {
-  const route = 'comms/0-1/' + encodeURIComponent('!guild:matrix.oh.test') + '/event/' + encodeURIComponent('$warn1') + '/warning/' + encodeURIComponent('@1-61:matrix.oh.test');
-  w = await boot({ search: '?planet=2-223&label=raid-2-223&warning=' + encodeURIComponent(route), fix: { open_console_workspace: null } });
-  const back = $(w, '#rv-warning-origin');
-  check('a window opened from a raid warning offers the way back, in the strip', !!back && !back.classList.contains('hidden') && back.textContent === 'BACK TO WARNING' && back.closest('.mw-strip') !== null);
-  await back.onclick();
-  check('…which opens that warning', calls(w, 'open_console_workspace').length === 1 && calls(w, 'open_console_workspace')[0].args.route === route);
-  w.setRaidWarningOrigin(null);
-  check('…and is absent otherwise', back.classList.contains('hidden'));
-}
-
-/* ── In a browser (the web board) ────────────────────────────────────── */
-w = await boot({ search: '?planet=2-223', web: true });
-check('a browser tab has no window label: it watches for itself, as the Console\'s map does', calls(w, 'mcp_raid_view_watch').length === 1 && /^board:web-map[a-z0-9]{12}$/.test(calls(w, 'mcp_raid_view_watch')[0].args.label) && new URL(frameOf(w).src).searchParams.get('label') === calls(w, 'mcp_raid_view_watch')[0].args.label);
-await press(w, 'OPEN IN CONSOLE');
-check('…and its doors open the Console in a tab', w.opened.length === 1 && w.opened[0][0] === 'index.html#map/2-223' && calls(w, 'open_console_window').length === 0);
-w = await boot({ search: '?planet=nope' });
-check('a window with no place says so and frames nothing', /NO PLANET OR FLEET CHOSEN/.test(words(w, $(w, '#mw'))) && !frameOf(w) && calls(w, 'mcp_raid_state').length === 0);
-
-/* ── Every opener leads here ─────────────────────────────────────────── */
-{
-  const rust = read('src-tauri/src/mcp/raid_view.rs'), room = read('frontend/console/room-map.js');
-  check('the desktop app opens a map window on this page', /pub const WINDOW_PAGE: &str = "console\/map-window\.html";/.test(rust) && /format!\("\{WINDOW_PAGE\}\?\{\}&label=\{\}\{\}\{\}"/.test(rust) && /let url = window_url\(target, &label, struct_id, warning_route\);/.test(rust) && !/"raidview\.html/.test(rust));
-  check('deep links and notifications open it through the same function', /raid_view::\{open_window, parse_target\}/.test(read('src-tauri/src/deeplink.rs')) && /raid_view::open_window\(/.test(read('src-tauri/src/notifications.rs')));
-  check('the Console\'s pop-out opens it: the app\'s window on the desktop, this page in a browser tab', /WINDOW_PAGE = ROOT \+ 'console\/map-window\.html'/.test(room) && /window\.open\(WINDOW_PAGE \+ '\?' \+ kind \+ '=' \+ encodeURIComponent\(id\)/.test(room) && /await S\.openMap\(id\)/.test(room));
-  check('the Console\'s map and the window draw with the same code', /window\.ConsoleMap = \{ mount/.test(room) && /window\.ConsoleMap\.mount\(/.test(read('frontend/console/map-window.js')) && !/function (raidSec|summarySec|structSec|lastRaid|logView)\b/.test(read('frontend/console/map-window.js')));
-  check('the page ships', existsSync(new URL('../../frontend/console/map-window.html', import.meta.url)));
-  check('nothing is written into the page as markup', !/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(read('frontend/console/map-window.js')));
-  const old = read('frontend/raidview.html'), js = read('frontend/raidview.js');
-  check('the old window\'s own chrome is gone from the Map Viewer page', !/rv-where-chip|rv-chat-open|rv-warning-origin|rv-scene-bar/.test(old) && !/dressAlone|rv-scene-bar|rv-chat-close|structs\.raidview\.comms/.test(js));
+  const css = read('frontend/console/map-window.css'), js = read('frontend/console/map-window.js'), main = read('frontend/css/main.css'), sui = read('frontend/css/sui/sui.css');
+  check('the page loads the game\'s stylesheets, the kit for its drawers, and no Console map screen', /href="\.\.\/css\/sui\/sui\.css"/.test(PAGE) && /href="kit\.css"/.test(PAGE) && /href="map-window\.css"/.test(PAGE)
+    && /<div id="mw"><div id="sx-root">/.test(PAGE) && !/room-map\.js/.test(PAGE) && /shield-readout\.js/.test(PAGE));
+  check('the Console\'s map screen is gone: no file, no loader, no shared mount', !existsSync(new URL('../../frontend/console/room-map.js', import.meta.url)) && !/room-map\.js/.test(read('frontend/console/index.html')) && !/ConsoleMap\b/.test(js));
+  check('the stylesheet is tokens only: no colour literal, no font-size, no fallback', !/#[0-9a-fA-F]{3,8}\b/.test(css.replace(/\/\*[\s\S]*?\*\//g, '')) && !/font-size|font-family/.test(css) && !/var\(--[a-z0-9-]+\s*,/.test(css));
+  const tokens = [...new Set([...css.matchAll(/var\((--[a-z0-9-]+)/g)].map(m => m[1]))].filter(t => !new RegExp(t + ':').test(sui + main + read('frontend/console/kit.css') + css));
+  check('…and every token it names exists', tokens.length === 0, tokens.join(','));
+  /* The few rules the game keeps in main.css (which this page does not load) are written here as the game has them. */
+  const rule = (text, sel) => { const m = new RegExp(sel.replace(/[.#[\]]/g, '\\$&') + '\\s*\\{([^}]*)\\}').exec(text); return m ? m[1].replace(/\s+/g, ' ').trim().replace(/;$/, '').split('; ').sort().join('; ') : null; };
+  check('the shield symbol\'s wrapper is main.css\'s rule, verbatim', rule(css, '.planetary-shield-symbol-wrapper') !== null && rule(css, '.planetary-shield-symbol-wrapper') === rule(main, '.planetary-shield-symbol-wrapper'), rule(css, '.planetary-shield-symbol-wrapper') + ' vs ' + rule(main, '.planetary-shield-symbol-wrapper'));
+  check('the ticker stands where main.css puts it: 16px over the Action Bar', /#hud-ticker \{[^}]*bottom: calc\(100% \+ var\(--spacing-xl\)\)/.test(main) && /#hud-ticker \{[^}]*bottom: calc\(92px \+ var\(--spacing-xl\)\)/.test(css));
+  check('the HUD is drawn at the game\'s doubling, at the game\'s own breakpoints', /@media only screen and \(min-width: 1152px\), only screen and \(min-height: 1024px\) \{\s*#mw-hud, #mw-over \{ transform: scale\(2\)/.test(css)
+    && /@media only screen and \(min-width: 2304px\), only screen and \(min-height: 2048px\) \{\s*#mw-hud, #mw-over \{ transform: scale\(4\)/.test(css));
+  check('every game class the HUD is built from exists in the game\'s stylesheet', ['sui-status-bar', 'sui-status-bar-panel', 'sui-resource', 'sui-badge', 'hud-ticker', 'hud-ticker-line', 'hud-ticker-text', 'sui-unit', 'energy-usage-unit',
+    'sui-icon-space', 'sui-icon-air', 'sui-icon-land', 'sui-icon-water', 'sui-icon-deployed-structs', 'sui-icon-enemy-deployed-structs', 'sui-icon-alpha-ore', 'sui-icon-energy', 'sui-icon-energy-insufficient',
+    'sui-icon-attacker', 'sui-icon-destroyed', 'sui-icon-counter-attack', 'sui-icon-defender-block', 'sui-icon-defending', 'sui-icon-defended', 'sui-icon-attention'].every(c => new RegExp('\\.' + c + '\\b').test(sui)));
+  check('…and every glyph in the icon font', ['planet', 'fleet-tile', 'add', 'subtract', 'phone', 'combat-log', 'info', 'raid', 'in-progress', 'cmd-post'].every(g => new RegExp('\\.icon-' + g + ':').test(read('frontend/css/structicons.css'))));
+  for (const state of ['secure', 'vulnerable', 'breached']) for (const side of ['player', 'raid_enemy']) check('shield art ships: ' + state + ' / ' + side, existsSync(new URL('../../frontend/img/non_standard_icons/shield_' + state + '_' + side + '.png', import.meta.url)));
+  check('the window frames the Map Viewer and asks only for what a framed page may', /'&embed=1&hud=0&win=1'/.test(js) && /FRAME_CMDS = new Set\(\[/.test(js) && !/terminal_fleet_move|mcp_ticket_sign/.test(/FRAME_CMDS = new Set\(\[([^\]]*)\]/.exec(js)[1]));
+  check('no sentence explains anything, and no vendor is named', !/Everything said about|Nothing has been said|Claude|Anthropic|OpenAI/i.test(js.replace(/\/\*[\s\S]*?\*\//g, '')));
+  const rust = read('src-tauri/src/mcp/raid_view.rs');
+  check('the app opens this page for every map window', /pub const WINDOW_PAGE: &str = "console\/map-window\.html";/.test(rust));
 }
 done();

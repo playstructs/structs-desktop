@@ -59,7 +59,40 @@ check('a player row opens a direct conversation, a planet or fleet row its room'
 check('an object with no messages of its own opens where it is talked about, with its owner when one is known', JSON.stringify(docked[4]) === '{"about":"4-12","playerId":"1-77"}' && JSON.stringify(docked[5]) === '{"about":"10-31"}', JSON.stringify(docked.slice(4, 6)));
 check('Shell.has says which areas this window loaded', w.Shell.has('armada') && !w.Shell.has('assets') && !w.Shell.has('decks'));
 check('an id is matched whole, a known room is passed through, nothing opens the inbox', docked[6].playerId === '1-1950' && docked[7].roomId === '!r:oh' && docked[7].guildId === '0-1' && docked[8] === undefined);
-check('with no Map room loaded, the map door opens the map window', (await Promise.resolve(w.Shell.map('2-223')).catch(() => {}), w.__CALLS__.at(-1).command === 'mcp_raid_view_open' && w.__CALLS__.at(-1).args.planetId === '2-223'));
+check('the map door opens the map window', (await Promise.resolve(w.Shell.map('2-223')).catch(() => {}), w.__CALLS__.at(-1).command === 'mcp_raid_view_open' && w.__CALLS__.at(-1).args.planetId === '2-223'));
+// Maps: the Console draws none. Every way to one opens the map window and leaves the Console where it was.
+{
+  const opens = x => x.__CALLS__.filter(c => c.command === 'mcp_raid_view_open');
+  const MAPS = { mcp_raid_view_open: a => ({ ok: true, label: 'raid-' + (a.planetId || a.fleetId) }), simulator_open: null };
+  const c = await boot({ hash: '#armada/roster', rooms: ['armada'], fixtures: ['armada'], fix: MAPS });
+  const shown = () => c.document.getElementById('workspace').textContent;
+  const before = shown();
+  await go(c, '#map/2-8812');
+  check('a `#map/…` route opens the map window and leaves the Console on the route it was on', opens(c).length === 1 && opens(c)[0].args.planetId === '2-8812' && c.location.hash === '#armada/roster' && shown() === before
+    && !c.document.querySelector('#workspace iframe'), c.location.hash);
+  await go(c, '#map/9-271/struct/5-812');
+  check('…a fleet, with the struct to select', opens(c).length === 2 && opens(c)[1].args.fleetId === '9-271' && opens(c)[1].args.structId === '5-812' && c.location.hash === '#armada/roster');
+  await go(c, '#map/2-8812/log');
+  check('…and the old log address is the same window', opens(c).length === 3 && opens(c)[2].args.planetId === '2-8812' && c.location.hash === '#armada/roster');
+  await go(c, '#map/sim');
+  check('`#map/sim` is the Simulator', c.__CALLS__.some(x => x.command === 'simulator_open') && opens(c).length === 3 && c.location.hash === '#armada/roster');
+  await go(c, '#map/1-61'); await go(c, '#map');
+  check('a map address that names no planet or fleet opens nothing and changes nothing', opens(c).length === 3 && c.location.hash === '#armada/roster' && shown() === before);
+  await Promise.resolve(c.Shell.map('2-223', '5-812'));
+  check('Shell.map(id, struct) is the same door', opens(c).length === 4 && opens(c)[3].args.planetId === '2-223' && opens(c)[3].args.structId === '5-812' && c.location.hash === '#armada/roster');
+  check('no Map area is registered', !c.Shell.has('map') && !c.Shell.areas().includes('map'));
+  const cold = await boot({ hash: '#map/2-223', rooms: ['armada'], fixtures: ['armada'], fix: MAPS });
+  check('on a cold start a map address opens the window and the Console opens on Armada', opens(cold).length === 1 && opens(cold)[0].args.planetId === '2-223' && cold.location.hash === '#armada'
+    && /Armada/.test(cold.document.title) && !cold.document.querySelector('#workspace iframe'), cold.location.hash + ' ' + cold.document.title);
+  const bad = await boot({ hash: '#armada/roster', rooms: ['armada'], fixtures: ['armada'], fix: { mcp_raid_view_open: () => { throw new Error('window limit reached'); } } });
+  await go(bad, '#map/2-8812'); await settle(bad, 60);
+  check('a map window that would not open says why, where the Console is', /WINDOW LIMIT REACHED/i.test(bad.document.getElementById('workspace').textContent) && bad.location.hash === '#armada/roster');
+  const web = await boot({ hash: '#armada/roster', rooms: ['armada'], fixtures: ['armada'], fix: MAPS });
+  web.__BOARD_WEB__ = true; const tabs = []; web.open = (url, target) => { tabs.push([url, target]); return {}; };
+  await go(web, '#map/2-8812'); await Promise.resolve(web.Shell.map('9-271', '5-812'));
+  check('on the web dashboard the same page opens in a tab of its own', tabs.length === 2 && /map-window\.html\?planet=2-8812$/.test(tabs[0][0]) && /map-window\.html\?fleet=9-271#struct=5-812$/.test(tabs[1][0]) && tabs[0][1] === '_blank'
+    && opens(web).length === 0 && web.location.hash === '#armada/roster', JSON.stringify(tabs));
+}
 
 // Kit pieces the rooms share.
 let hit = 0;
@@ -73,12 +106,12 @@ check('the narrow failed state puts the retry under the words', K.failed(new Err
 check('a field that fills its row, and the compact number field', K.entry('Name', 'NAME', '').classList.contains('sx-fill') && K.field('Blocks', 100, () => {}, 1, 500).field.value === '100');
 
 // The merged browser page: every room's sample data at once, the room on screen answers.
-const ALL = ['armada', 'assets', 'energy', 'guild', 'intel', 'map', 'messages', 'shared', 'system', 'work'];
-const m = await boot({ hash: '#armada/orders/defend', rooms: ['armada', 'energy', 'assets', 'guild', 'work', 'intel', 'sim', 'system', 'messages', 'map'], extra: ['frontend/console/dossier.js', 'frontend/console/needs.js'], fixtures: ALL, merged: true });
+const ALL = ['armada', 'assets', 'energy', 'guild', 'intel', 'messages', 'shared', 'system', 'work'];
+const m = await boot({ hash: '#armada/orders/defend', rooms: ['armada', 'energy', 'assets', 'guild', 'work', 'intel', 'sim', 'system', 'messages'], extra: ['frontend/console/dossier.js', 'frontend/console/needs.js'], fixtures: ALL, merged: true });
 await settle(m, 120);
 const room = () => m.document.getElementById('workspace').textContent;
 check('merged: Armada reads its own orders', /DEFEND/.test(room()) && !/NO SUCH ORDER/.test(room()) && m.__WHO__('mcp_orders_status') === 'armada');
-for (const [hash, file, want] of [['#energy/power', 'energy', /HEADROOM/], ['#assets/sweep', 'assets', /SWEEP/], ['#settings/status/agents', 'system', /AGENT ACCESS/], ['#cluster/engine', 'work', /PROOFS AT ONCE/], ['#guild/members', 'guild', /MEMBER/], ['#lab/record', 'intel', /RAIDS WON/], ['#comms', 'messages', /./], ['#map/2-223', 'map', /OYMOP MAJOR · 2-223/], ['#sim', 'shared', /./]]) {
+for (const [hash, file, want] of [['#energy/power', 'energy', /HEADROOM/], ['#assets/sweep', 'assets', /SWEEP/], ['#settings/status/agents', 'system', /AGENT ACCESS/], ['#cluster/engine', 'work', /PROOFS AT ONCE/], ['#guild/members', 'guild', /MEMBER/], ['#lab/dossier', 'intel', /AWARDS\d+ OF 33/], ['#comms', 'messages', /./], ['#sim', 'shared', /./]]) {
   await go(m, hash); await settle(m, 150);
   check('merged: ' + hash + ' is answered by its own sample data', m.__WHO__('mcp_roster') === (file === 'intel' || file === 'map' ? 'armada' : file) && want.test(room()) && !/NO SAMPLE DATA|UNAVAILABLE/.test(room()), m.__WHO__('mcp_roster') + ' ' + room().slice(0, 160));
 }

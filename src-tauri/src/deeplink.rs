@@ -49,12 +49,12 @@ fn kind_of(id: &str) -> Option<&'static str> {
 /// in the route is the id). The map is the Map Viewer and has no route here.
 fn view_spec(view: &str) -> Option<(&'static str, &'static [&'static str], &'static str)> {
     Some(match view {
-        "player" => ("player", &["player"], "lab/lookup/object/{}"),
+        "player" => ("player", &["player"], "lab/dossier/{}"),
         "map" => ("map", &["planet", "fleet", "player"], ""),
-        "record" => ("record", &["player"], "lab/record/{}"),
-        "tally" => ("tally", &["player"], "lab/record/hulls/{}"),
+        "record" => ("record", &["player"], "lab/dossier/{}/awards"),
+        "tally" => ("tally", &["player"], "lab/dossier/{}/hulls"),
         "provider" => ("provider", &["provider"], "energy/market/{}"),
-        "reactor" => ("reactor", &["reactor"], "lab/lookup/object/{}"),
+        "reactor" => ("reactor", &["reactor"], "lab/dossier/{}"),
         _ => return None,
     })
 }
@@ -297,8 +297,8 @@ mod tests {
 
     #[test]
     fn views_open_the_console_screen_for_their_object() {
-        for (view, id, route) in [("player", "1-61", "lab/lookup/object/1-61"), ("record", "1-61", "lab/record/1-61"), ("tally", "1-61", "lab/record/hulls/1-61"),
-            ("provider", "10-1", "energy/market/10-1"), ("reactor", "3-1", "lab/lookup/object/3-1")] {
+        for (view, id, route) in [("player", "1-61", "lab/dossier/1-61"), ("record", "1-61", "lab/dossier/1-61/awards"), ("tally", "1-61", "lab/dossier/1-61/hulls"),
+            ("provider", "10-1", "energy/market/10-1"), ("reactor", "3-1", "lab/dossier/3-1")] {
             assert_eq!(route_for(view, id).as_deref(), Some(route));
             assert_eq!(crate::mcp::command_windows::console_route(route), Ok(route), "the Console accepts it");
         }
