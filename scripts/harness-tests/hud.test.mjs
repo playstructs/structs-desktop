@@ -93,33 +93,40 @@ const ALL = ['replicants', 'power_used', 'alpha', 'messages', 'ore_hour', 'alpha
   'orders_blocked', 'guild_raids', 'needs_you', 'charge', 'ore', 'block', 'guild_token'];
 const on = (ids, more) => Object.assign({ on: true, top: true, names: false, items: ids.map((i) => (typeof i === 'string' ? { id: i } : i)) }, more || {});
 
-// ── Off by default: nothing but the keycap ──
+// ── Off by default: nothing drawn at all ──
 console.log('— off by default');
 {
+  const gone = (d) => { const n = strip(d); return !!n && n.hidden && n.style.display === 'none' && !n.children.length && n.getAttribute('data-strip') === 'off'; };
   const t = await boot(undefined);
-  await until(() => strip(t.d) && t.asked('mcp_needs_you') && keycap(t.d).querySelector('.sui-badge'));
-  const n = strip(t.d);
-  check('with nothing saved the strip is off: only the ⌘K keycap is drawn', chips(t.d).join() === 'palette' && n.getAttribute('data-strip') === 'off' && !n.querySelector('[data-hud-glance]'), chips(t.d).join());
-  check('…named `Menu, 3 need you`, its count a SUI badge', keycap(t.d).getAttribute('aria-label') === 'Menu, 3 need you' && words(keycap(t.d).querySelector('.sui-badge.sui-mod-solid')) === '3' && /⌘K/.test(words(keycap(t.d))));
-  check('…and it asks the app only for that count and the verdict', [...new Set(t.calls.map((c) => c.cmd))].sort().join() === 'mcp_needs_you,mcp_status', [...new Set(t.calls.map((c) => c.cmd))].join());
-  keycap(t.d).click();
-  check('the keycap opens ⌘K empty (the keystroke the palette block answers)', t.state.keys.length === 1);
-  t.state.world.mcp_needs_you = { count: 0, rows: [] };
-  await t.w.StructsHUD.read();
-  check('at Needs you 0 the keycap has no badge: `Menu, nothing needs you`', !keycap(t.d).querySelector('.sui-badge') && keycap(t.d).getAttribute('aria-label') === 'Menu, nothing needs you');
+  await until(() => strip(t.d));
+  await tick();
+  check('with nothing saved the strip is off: nothing is drawn, not even the ⌘K keycap', gone(t.d) && !keycap(t.d), chips(t.d).join());
+  check('…and it asks the app for nothing', t.calls.length === 0, [...new Set(t.calls.map((c) => c.cmd))].join());
+  t.w.dispatchEvent(new t.w.Event('resize'));
+  check('…and a resize does not bring it back', gone(t.d));
   check('keycapLabel: 1 needs you, singular', t.w.StructsHUD.keycapLabel(1) === 'Menu, 1 needs you');
 
   for (const [name, saved] of [['on:false with items', { on: false, items: [{ id: 'replicants' }] }], ['on:true with no items', { on: true, items: [] }],
     ['unreadable settings', '{not json'], ['only unknown readings', { on: true, items: [{ id: 'nope' }, { id: 'constructor' }, null, 7] }]]) {
     const x = await boot(saved);
-    await until(() => strip(x.d) && x.asked('mcp_needs_you'));
+    await until(() => strip(x.d));
     await tick();
-    check(name + ': still only the keycap, and no reading is asked for', chips(x.d).join() === 'palette' && !x.asked('terminal_replication') && !x.asked('terminal_energy'), chips(x.d).join());
+    check(name + ': nothing drawn, and nothing is asked for', gone(x.d) && x.calls.length === 0, chips(x.d).join());
   }
   const s = await boot(undefined, { world: { mcp_status: { verdict: 'stopped', word: 'Stopped', words: 'signer link', parts: [] } } });
-  await until(() => strip(s.d) && /stopped/.test(keycap(s.d).getAttribute('aria-label')));
-  check('off, a stop still reaches the pilot on the keycap itself (nothing more is drawn)', chips(s.d).join() === 'palette'
-    && keycap(s.d).getAttribute('aria-label') === 'Menu, 3 need you, System stopped, signer link' && !!keycap(s.d).querySelector('.sui-text-label.sui-text-warning'), keycap(s.d).getAttribute('aria-label'));
+  await until(() => strip(s.d));
+  await tick();
+  check('off stays off through a stop', gone(s.d));
+
+  t.save(on(['replicants']));
+  await until(() => !strip(t.d).hidden && keycap(t.d) && keycap(t.d).querySelector('.sui-badge'));
+  check('switched on, the strip comes back with its keycap and count', chips(t.d).join() === 'replicants,palette' && strip(t.d).style.display !== 'none'
+    && keycap(t.d).getAttribute('aria-label') === 'Menu, 3 need you' && /⌘K/.test(words(keycap(t.d))), chips(t.d).join());
+  keycap(t.d).click();
+  check('the keycap opens ⌘K empty (the keystroke the palette block answers)', t.state.keys.length === 1);
+  t.state.world.mcp_needs_you = { count: 0, rows: [] };
+  await t.w.StructsHUD.read();
+  check('at Needs you 0 the keycap has no badge: `Menu, nothing needs you`', !keycap(t.d).querySelector('.sui-badge') && keycap(t.d).getAttribute('aria-label') === 'Menu, nothing needs you');
 }
 
 // ── On: the chosen readings, in the chosen order ──

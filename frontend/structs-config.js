@@ -3803,8 +3803,8 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
   //   {on:false, top:true, names:false, items:[{id, amberOver?, redOver?, onlyWhen?}]}
   // written by the Console's settings screen (another window of this origin),
   // so the strip redraws on the `storage` event, and on a `structs-hud-strip`
-  // CustomEvent for a writer in this window. With `on:false` or no items the
-  // only thing drawn is the ⌘K keycap with the Needs-you count.
+  // CustomEvent for a writer in this window. With `on:false` or no items
+  // nothing is drawn at all (⌘K is still the keystroke).
   //
   // A reading opens its GLANCE: a small panel under it (one number, one meter,
   // one or two actions, a link into its room). The glances took the place of
@@ -4064,7 +4064,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
      * narrow for it between them, it moves just past them rather than cover
      * the game's own readouts, and wraps before it runs off the window. */
     function place() {
-      if (!host) return;
+      if (!host || host.hidden) return;   // off: stays display:none through a resize
       var k = hudScale(), top = settings().top;
       var edge = top ? 'top' : 'bottom';
       var style = function (offset) {
@@ -4167,6 +4167,11 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       if (glance.id && !rows.some(function (v) { return v.id === glance.id; })) glance.id = null;
       n.textContent = '';
       n.setAttribute('data-strip', rows.length ? 'on' : 'off');
+      // Off, nothing is drawn over the game at all: no keycap, no count. ⌘K
+      // is still the keystroke (the palette block above answers it).
+      n.hidden = !rows.length;
+      n.style.display = rows.length ? '' : 'none';
+      if (!rows.length) { drawGlance(); return; }
       var why = stopped();
       if (rows.length && why != null) {
         var sys = item('system', 'System', 'System stopped' + (why ? ', ' + why : '') + ', open Network diagnostics');
@@ -4180,8 +4185,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       rows.forEach(function (v) { n.appendChild(readingEl(v, s.names)); });
       var needs = fin(D.needs && D.needs.count) || 0;
       var k = item('palette', 'Menu', keycapLabel(needs) + (why != null ? ', System stopped' + (why ? ', ' + why : '') : ''));
-      // Off, a stop still has to reach the pilot: the keycap carries it.
-      k.appendChild(label('⌘K', !rows.length && why != null ? 'warning' : 'hint'));
+      k.appendChild(label('⌘K', 'hint'));
       if (needs > 0) k.appendChild(el('span', 'sui-badge sui-mod-solid', String(needs)));
       n.appendChild(k);
       if (launchError) {
@@ -4386,7 +4390,9 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
 
     // ── The reads ──
     function wanted() {
-      var s = settings(), need = { needs: 1, status: 1 };   // the keycap's count and a stop
+      var s = settings(), need = {};
+      if (!view(s).length && !glance.id) return [];          // off: nothing drawn, nothing asked
+      need.needs = 1; need.status = 1;                        // the keycap's count and a stop
       if (s.on) s.items.forEach(function (it) { need[BY_ID[it.id].source] = 1; });
       var open = glance.id && BY_ID[glance.id];
       if (open) {
