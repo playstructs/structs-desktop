@@ -256,7 +256,7 @@
     if (!/^2-\d{1,9}$/.test(id)) return null;
     const a = wire(el('a', 'door sx-planet-door'), act || (() => { const r = window.Shell && window.Shell.map ? window.Shell.map(id) : null; if (r && r.catch) r.catch(e => { if (window.Kit.say) window.Kit.say('Map of ' + id + ': ' + String((e && e.message) || e)); }); }));
     /* The planet by its name where it has one ("Map of Oymop Major · 2-223"); a caller's own label says the id, and gains the name. */
-    const say = () => { const n = places.name(id), text = label ? (n && label.includes(id) && !label.includes(n) ? label.replace(id, n + ' \u00b7 ' + id) : label) : 'Map of ' + (n ? n + ' \u00b7 ' + id : id); a.setAttribute('aria-label', text); a.title = text; return !!n; };
+    const say = () => { const n = places.name(id) || places.by(id), text = label ? (n && label.includes(id) && !label.includes(n) ? label.replace(id, n + ' \u00b7 ' + id) : label) : 'Map of ' + (n ? n + ' \u00b7 ' + id : id); a.setAttribute('aria-label', text); a.title = text; return !!n; };
     if (!say()) placeLate(id, say);
     a.dataset.planet = id;
     a.append(ic('planet'));
@@ -624,24 +624,32 @@
 
   /* ── Planets by name ──────────────────────────────────────────────────
      A planet has an on-chain name ("Oymop Major"). Every screen says the NAME; the id sits beside it in the hint
-     tone where there is room, otherwise on `title` and in the accessible name. A planet with no name is its id,
-     as before: a name is never made up.
+     tone where there is room, otherwise on `title` and in the accessible name. Few planets carry a name: an
+     UNNAMED planet is called by its owner, as the game's own raid card is ("GARY-CARTER'S PLANET"), and only
+     where the owner is unknown too is it its id. A name is never made up, and an owner's planet is not a name:
+     K.places.name(id) is the real name alone (what a planet is found by).
 
        K.place('2-223')                      the name (or the id) as a link to the map of that planet
        K.place('2-223', row.planet_name)     with a name the answer already gave
        K.place(id, name, { room: true })     "OYMOP MAJOR 2-223" (the id in the hint tone)
        K.place(id, name, { link: false })    plain text · { link: act | '#hash', says: 'Raids on ' } another act · { tone } · { cut: 22 } · { raw: true } its own case
-       K.placeText(id, name?, room?)         the same as a string, for a sentence or a cell: "Oymop Major" · "Oymop Major · 2-223"
+       K.place(id, name, { brief: true })    under a heading that already says PLANET: an unnamed one is its owner's name alone ("GARY-CARTER")
+       K.placeText(id, name?, room?)         the same as a string, for a sentence or a cell: "Oymop Major" · "Oymop Major · 2-223" · "Gary-Carter's planet"
+       K.place(id, name, { unnamed: 'THEIR PLANET' })  on a page about its owner: what an unnamed one is called there
+       K.places.by(id)                       "Gary-Carter's planet" for an unnamed planet whose owner is known, else ''
+       K.places.owner(id) · K.places.setOwner(id, ownerId, ownerName)
        K.places.words('Raid on us · 2-223')  a line the backend wrote, each whole planet id said by name
        K.places.name(id) · K.places.set(id, name) · K.places.learn(answer) · K.places.need(ids)
 
      Names arrive three ways: beside an id in an answer (`planet_name`, `planetName`, a `names` map), from
      services.js (every answer it reads is looked through, and ids it does not know are resolved in ONE read of
-     mcp_planet_names before the screen draws), and late: a K.place drawn before its name is known asks for it and
+     mcp_planet_names before the screen draws; its `owners` says whose each unnamed one is), and late: a K.place drawn before its name is known asks for it and
      fills itself in. */
   const PLANET_ID = /^2-\d{1,9}$/, PLACE_TTL = 10 * 60 * 1000;
   const placeNames = new Map(), placePending = new Map(), placeAsk = new Set();
   let placeTimer = null;
+  /* An owner as it is kept: a whole player id and a name that is not that id. */
+  const placeOwner = o => { const i = o && typeof o.id === 'string' ? o.id.trim() : '', n = o && typeof o.name === 'string' ? o.name.trim() : ''; return /^1-\d{1,9}$/.test(i) && n && n !== i ? { id: i, name: n } : null; };
   const placeClean = (name, id) => { const n = typeof name === 'string' ? name.trim() : ''; return n && n !== id && !PLANET_ID.test(n) ? n : ''; };
   const PLACE_KEYS = [['planet_id', 'planet_name'], ['planetId', 'planetName'], ['planet', 'planet_name'], ['target_planet', 'target_planet_name'], ['home_planet', 'home_planet_name']];
   const places = {
@@ -650,13 +658,31 @@
     name(id) { const e = placeNames.get(String(id)); return e ? e.name : ''; },
     known(id) { const e = placeNames.get(String(id)); return !!e && Date.now() - e.at < PLACE_TTL; },
     /* A name is kept; '' records that the planet was asked about and has none. */
-    set(id, name) {
+    set(id, name, owner) {
       id = String(id == null ? '' : id);
       if (!PLANET_ID.test(id)) return;
-      const n = placeClean(name, id), was = placeNames.get(id);
-      placeNames.set(id, { name: n, at: Date.now() });
-      if (n && (!was || was.name !== n)) for (const fill of placePending.get(id) || []) { try { fill(); } catch (e) { /* a node that has gone */ } }
+      const n = placeClean(name, id), was = placeNames.get(id), o = owner === undefined ? (was ? was.owner : null) : placeOwner(owner);
+      placeNames.set(id, { name: n, owner: o, at: Date.now() });
+      const said = e => (e ? e.name || (e.owner ? e.owner.id + ' ' + e.owner.name : '') : '');
+      if ((n || o) && said(was) !== said({ name: n, owner: o })) for (const fill of placePending.get(id) || []) { try { fill(); } catch (e) { /* a node that has gone */ } }
       if (n || this.known(id)) placePending.delete(id);
+    },
+    /* Whose the planet is, where that is known: {id, name} or null. */
+    owner(id) { const e = placeNames.get(String(id)); return (e && e.owner) || null; },
+    /* A screen that already knows whose a planet is says so (the map window, from its own observation). */
+    setOwner(id, ownerId, ownerName) {
+      id = String(id == null ? '' : id);
+      const o = placeOwner({ id: ownerId, name: ownerName }), was = placeNames.get(id);
+      if (!PLANET_ID.test(id) || !o) return;
+      if (was) this.set(id, was.name, o); else { placeNames.set(id, { name: '', owner: o, at: 0 }); for (const fill of placePending.get(id) || []) { try { fill(); } catch (e) { /* a node that has gone */ } } }
+    },
+    /* What an unnamed planet is called after its owner: "Gary-Carter's planet"; '' for a named one, for one whose
+       owner is unknown, and for another player's while names are hidden. `brief` is the owner's name alone. */
+    by(id, brief) {
+      const e = placeNames.get(String(id)), o = e && !e.name ? e.owner : null;
+      if (!o) return '';
+      const shown = window.Shell && window.Shell.named ? window.Shell.named(o.name, o.id) : o.name;
+      return !shown || shown === o.id ? '' : brief ? shown : shown + '\'s planet';
     },
     /* Looks through an answer: keeps every name it says beside a planet id and returns the planet ids it shows
        whose names are not known here. */
@@ -700,8 +726,8 @@
       for (let i = 0; i < want.length; i += 2000) {
         const part = want.slice(i, i + 2000);
         try {
-          const r = await ask(part), names = (r && r.names) || {};
-          for (const id of part) this.set(id, names[id] || '');
+          const r = await ask(part), names = (r && r.names) || {}, owners = (r && r.owners) || {};
+          for (const id of part) this.set(id, names[id] || '', owners[id] || undefined);
         } catch (e) {
           /* A host with no such read is not asked again; the ids stay on screen. */
           if (/unknown command|not found|No sample data/i.test(String((e && e.message) || e))) this.off = true;
@@ -711,14 +737,14 @@
     },
     /* services.js hands every answer through here before a screen sees it. */
     async after(v) { try { const ids = this.learn(v); if (ids.length) await this.need(ids); } catch (e) { /* the ids stay */ } return v; },
-    /* "Oymop Major", else the id. */
-    label(id, name) { id = String(id == null ? '' : id); return placeClean(name, id) || this.name(id) || id; },
+    /* "Oymop Major", else "Gary-Carter's planet", else the id. */
+    label(id, name) { id = String(id == null ? '' : id); return placeClean(name, id) || this.name(id) || this.by(id) || id; },
     /* A line someone else wrote: each whole planet id that has a name is said by it. */
     words(text) {
-      return String(text == null ? '' : text).replace(/(^|[^\w.-])(2-\d{1,9})(?![\w-])/g, (m, pre, id) => pre + (this.name(id) || id));
+      return String(text == null ? '' : text).replace(/(^|[^\w.-])(2-\d{1,9})(?![\w-])/g, (m, pre, id) => pre + this.label(id));
     },
     /* For the `title` of a line whose ids were said by name: "Oymop Major · 2-223" for each ('' when none was). */
-    tip(text) { return this.idsIn(text).filter(id => this.name(id)).map(id => this.name(id) + ' · ' + id).join(', '); },
+    tip(text) { return this.idsIn(text).filter(id => this.label(id) !== id).map(id => this.label(id) + ' · ' + id).join(', '); },
     /* Puts a backend line on a node by name: the text, and the ids it replaced on the node's title. */
     say(node, text, upper) { const w = this.words(text), tip = this.tip(text); node.textContent = upper ? up(w) : w; if (tip) node.title = tip; return node; },
     /* The planet ids a line says, once each. */
@@ -732,11 +758,11 @@
     if (placeTimer) return;
     placeTimer = setTimeout(() => { placeTimer = null; const ids = [...placeAsk]; placeAsk.clear(); places.need(ids).then(() => { for (const i of ids) if (places.known(i)) placePending.delete(i); }); }, 0);
   }
-  /* "Oymop Major" · with room "Oymop Major · 2-223" · unnamed "2-223". */
+  /* "Oymop Major" · with room "Oymop Major · 2-223" · unnamed "Gary-Carter's planet" · its owner unknown too "2-223". */
   function placeText(id, name, room) {
     id = String(id == null ? '' : id).trim();
     if (name && typeof name === 'object') { room = name.room; name = name.name; }
-    const n = placeClean(name, id) || places.name(id);
+    const n = placeClean(name, id) || places.name(id) || places.by(id);
     return n ? (room ? n + ' · ' + id : n) : id;
   }
   function place(planetId, name, opts) {
@@ -750,16 +776,17 @@
     node.dataset.planet = id;
     const tone = opts.tone || (act ? 'accent' : null);
     const draw = () => {
-      const n = placeClean(name, id) || places.name(id);
+      const real = placeClean(name, id) || places.name(id), n = real || (opts.unnamed ? String(opts.unnamed) : places.by(id, !!opts.brief));
       const said = n ? (opts.raw ? n : up(n)) : id, shown = opts.cut && said.length > opts.cut ? said.slice(0, opts.cut - 1) + '…' : said;
       node.replaceChildren(L(shown, tone));
       if (n && opts.room) { const i = L(id, 'hint'); i.classList.add('sx-place-id'); node.append(i); }
-      node.dataset.named = n ? '1' : '';
+      node.dataset.named = real ? '1' : n ? 'owner' : '';
       /* A linked place is the map of it unless the caller says what else it opens ({says: 'Raids on '}). */
       const lead = act ? (opts.says == null ? 'Map of ' : opts.says) : '';
-      if (n) { node.title = n + ' · ' + id; node.setAttribute('aria-label', lead + n + ', planet ' + id); }
+      const full = real || places.by(id) || n;
+      if (n) { node.title = full + ' · ' + id; node.setAttribute('aria-label', lead + full + ', planet ' + id); }
       else if (act) { node.title = lead + id; node.setAttribute('aria-label', lead + id); }
-      return !!n;
+      return !!real;
     };
     if (!draw()) placeLate(id, draw);
     return node;

@@ -18,6 +18,8 @@
  *   2-8812 Ashfall     Tern's, Kestrel raiding 2-8840 Saltmarsh  Kestrel's, vulnerable, fleet away
  *   2-8841 Gullrock    Kestrel's, Vanta-001 raiding   2-8842 Cinder Reach  Kestrel's, a raid just won
  *   2-8851 Thresh      Sable's, mined out      2-404 cannot be read      9-271 Vanta-001's fleet (at Gullrock)
+ * Planets with no name of their own (most have none), called by their owner:
+ *   2-111076 Tern's, quiet (a guild-mate's)    2-111090 Sable's, quiet (a stranger's)    2-111099 owner unknown: its id
  */
 (function () {
   'use strict';
@@ -26,6 +28,7 @@
   const ME = '1-194', TERN = '1-61', KESTREL = '1-88', SABLE = '1-90', VANTA = '1-271';
   Object.assign(window.__PLANET_NAMES__, { '2-223': 'Dockside', '2-224': 'Breakwater', '2-225': 'Lowtide', '2-226': 'Harbour Mouth', '2-8812': 'Ashfall',
     '2-8840': 'Saltmarsh', '2-8841': 'Gullrock', '2-8842': 'Cinder Reach', '2-8851': 'Thresh' });
+  window.__PLANET_OWNERS__ = Object.assign(window.__PLANET_OWNERS__ || {}, { '2-111076': { id: TERN, name: 'Tern' }, '2-111090': { id: SABLE, name: 'Sable' } });
 
   const unit = (id, type_id, type_name, category, owner, ambit, slot, health, max_health, more) => Object.assign({
     id, type_id, type_name, type_slug: type_name.toLowerCase().replaceAll(' ', '_'), category, owner, ambit, slot, health, max_health,
@@ -113,6 +116,16 @@
     '2-8842': base({ planet_id: '2-8842', owner: KESTREL, owner_name: 'Kestrel', stored_ore: 0, owner_charge: 0, owner_defenses_secure: false,
       raid_status: 'raidSuccessful', raider_id: VANTA, raider_name: 'Vanta-001', raider_charge: 1, local_owners: { [VANTA]: 'Vanta-001' },
       block_start_raid: HEAD - 80, fleets: ['9-271'], structs: kestrelPlanet('62').concat(vantaFleet('62')) }),
+    '2-111076': base({ planet_id: '2-111076', owner: TERN, owner_name: 'Tern', stored_ore: 1, owner_charge: 9, structs: [
+      unit('5-900', 14, 'Ore Extractor', 'planet', TERN, 'land', 0, 3, 3),
+      unit('5-901', 15, 'Ore Refinery', 'planet', TERN, 'land', 1, 3, 3),
+      unit('5-902', 1, 'Command Ship', 'fleet', TERN, 'space', 0, 6, 6, { is_command: true }),
+      unit('5-903', 5, 'Starfighter', 'fleet', TERN, 'space', 0, 2, 3),
+      unit('5-904', 99, 'Survey Drone', 'fleet', TERN, 'air', 0, 1, 1),
+    ] }),
+    '2-111090': base({ planet_id: '2-111090', owner: SABLE, owner_name: 'Sable', stored_ore: 37, owner_charge: 4, structs: kestrelPlanet('91').map(u => Object.assign(u, { owner: SABLE }))
+      .concat([unit('5-9190', 1, 'Command Ship', 'fleet', SABLE, 'land', 0, 6, 6, { is_command: true })]) }),
+    '2-111099': base({ planet_id: '2-111099', owner: '1-999', owner_name: null, stored_ore: 0, owner_charge: null, structs: [] }),
     '2-8851': base({ planet_id: '2-8851', owner: SABLE, owner_name: 'Sable', stored_ore: 0, owner_charge: 1, owner_defenses_secure: false, structs: [] }),
   };
   const FLEETS = { '9-271': '2-8841', '9-194': '2-223' };

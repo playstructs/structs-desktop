@@ -178,13 +178,15 @@
 
   /* A player's planet as verbs: the raid, when the planet is open and its owner is no ally of yours (it opens the
      ticket the Targets screen uses), then the map. `facts` is what was read about the player in front
-     ({player, planet, name, open, ore, allied}); `p` a found person's own row. Nothing here is a read. */
-  function placeVerbs(pid, facts, p) {
+     ({player, planet, name, open, ore, allied}); `p` a found person's own row; `own` your own planet's id. Nothing here is a read. */
+  function placeVerbs(pid, facts, p, own) {
     const f = facts && facts.player === pid ? facts : null, planet = (f && f.planet) || (p && isId(p.planet_id, 2) ? p.planet_id : '');
     if (!isId(planet, 2)) return [];
-    const name = K.placeText(planet, (p && p.planet_name) || (f && f.name)), out = [];
+    /* These rows stand under the player: a planet with no name of its own is "their planet" here (yours, "your planet"), its id in the quiet words. */
+    const given = (p && p.planet_name) || (f && f.name), real = (typeof given === 'string' && given.trim() && given.trim() !== planet) || !!K.places.name(planet);
+    const name = real ? K.placeText(planet, given) : planet === own ? 'your planet' : 'their planet', out = [];
     if (f && f.open && !f.allied) out.push(['Raid ' + name, 'armada/raid/' + planet, '', 'Open' + (f.ore != null ? ' · ' + Math.round(f.ore).toLocaleString('en-US') + ' ore' : '')]);
-    out.push(['Watch ' + name + ' on the map', 'map/' + planet, '', name !== planet ? planet : '']);
+    out.push(['Watch ' + name + ' on the map', 'map/' + planet, '', planet]);
     return out;
   }
 
@@ -264,7 +266,7 @@
       const whose = [kind, kind !== 'Guild' && kind !== 'Player' && o && said(o.name) ? o.name : '', tag].filter(Boolean).join(' · ');
       const head = [{ group: 'OBJECTS', name: named, desc: whose, route: dossier(typed), key: 'Dossier', player: kind === 'Player' ? typed : undefined }];
       /* A planet that is not yours: the move ticket on its dossier. */
-      const list = verbs(typed).concat(kind === 'Player' ? placeVerbs(typed, data.facts) : kind === 'Planet' && typed !== data.planet ? [['Move fleet here', moveRoute(typed)]] : []);
+      const list = verbs(typed).concat(kind === 'Player' ? placeVerbs(typed, data.facts, null, data.planet) : kind === 'Planet' && typed !== data.planet ? [['Move fleet here', moveRoute(typed)]] : []);
       list.filter(v => has(v[1].split('/')[0]) || ['comms', 'map', 'lab'].includes(v[1].split('/')[0])).forEach(([name, route, via, desc], i) => head.push({ group: 'OBJECTS', name, desc: desc || (kind === 'Player' ? viewWords(typed, name) : ''), route, via: via === 'talk' ? via : undefined, indent: true, key: '⌥' + (i + 1) }));
       out.unshift(...head);
     }
@@ -292,7 +294,7 @@
       push('PEOPLE', hideNames() ? pid : (said(p.username) || said(p.name) || pid) + ' ' + pid, ['Player', said(p.guild_name) || said(known && known.name) || said(p.tag) || said(known && known.guild_tag) || gid].filter(Boolean).join(' · '), dossier(pid), { key: 'Dossier', player: pid });
       if (i) return;
       /* The first person, with what can be done: message, send, the three views, then their planet (the raid when it is open to one). */
-      KIND[1][1](pid).concat(placeVerbs(pid, data.facts, p)).filter(v => has(v[1].split('/')[0]) || ['comms', 'map', 'lab'].includes(v[1].split('/')[0]))
+      KIND[1][1](pid).concat(placeVerbs(pid, data.facts, p, data.planet)).filter(v => has(v[1].split('/')[0]) || ['comms', 'map', 'lab'].includes(v[1].split('/')[0]))
         .forEach(([name, route, via, desc], j) => push('PEOPLE', name, desc || viewWords(pid, name), route, { via: via === 'talk' ? via : undefined, indent: true, key: '⌥' + (j + 1) }));
     });
     /* "awards meridian" · "tally 1-61" · "versus 1-61": that player's dossier, in that view, first in the list. */

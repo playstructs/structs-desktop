@@ -1920,7 +1920,8 @@ pub(crate) fn build_virtual_msg(action: &str, args: &Value, player_id: &str) -> 
     match action {
         "explore" => Ok((
             "/structs.structs.MsgPlanetExplore".into(),
-            json!({ "playerId": player_id }),
+            // Named as the web client names one; a usable `name` from the caller is kept.
+            json!({ "playerId": player_id, "name": crate::mcp::planet_namer::name_or_generate(s("name").as_deref()) }),
         )),
         "build" => {
             let struct_type = s("struct_type").ok_or("build: struct_type required")?;

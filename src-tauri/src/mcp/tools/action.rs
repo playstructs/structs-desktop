@@ -113,15 +113,14 @@ async fn action_explore(app_handle: &tauri::AppHandle, player_id: &str, args: &V
     }
 
     // Optional planet name (v1.11.0). Validated chain-side; passed through only when set.
-    let name = args.get("name").and_then(|v| v.as_str()).unwrap_or("");
+    // The caller's own name when it is one the chain accepts, else one made the way the web client makes it.
+    let name = crate::mcp::planet_namer::name_or_generate(args.get("name").and_then(|v| v.as_str()));
 
-    let mut tx_args = json!({
+    let tx_args = json!({
         "action_type": "planet_explore",
         "player_id": player_id,
+        "name": name,
     });
-    if !name.is_empty() {
-        tx_args["name"] = json!(name);
-    }
 
     match crate::mcp::tx_retry::submit_once(app_handle, "planet_explore", tx_args, "mcp:planet_explore").await {
         Ok(resp) if resp.success => {

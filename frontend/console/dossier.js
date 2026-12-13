@@ -379,6 +379,10 @@
     if (!guildId || !lists) return null;
     try { return S.guildStanding({ lists: { yours: [], allied: [], rival_guilds: [], ...lists } }, guildId); } catch (e) { return null; }
   }
+  /* A player's planet on a page about that player: its name, and one with no name of its own is THEIR PLANET (YOUR
+     PLANET on your own page). Elsewhere an unnamed planet is called by its owner (kit.js K.place). */
+  const UNNAMED = self => (self ? 'YOUR PLANET' : 'THEIR PLANET');
+  const ownPlace = (planetId, self) => (K.places.name(planetId) ? K.up(K.placeText(planetId)) : UNNAMED(self));
   /* How a player stands to you: you, your replicant, your guild, or their guild's stance word. */
   function relation(id, p, me, war, detail) {
     const lists = war && war.lists, guildId = isId(p.guildId, '0') ? p.guildId : '';
@@ -490,11 +494,11 @@
      is between you, their best awards and their last acts. */
   function overview(ui, HEAD) {
     const id = ui.id;
-    const wonTile = a => { const won = A.read(a, 'raids_won'), launched = A.read(a, 'raids_launched'); return tile('RAIDS WON', won == null ? '—' : int(won), '', won ? 'primary' : won == null ? 'hint' : null, launched == null ? '' : 'OF ' + int(launched)); };
+    const wonTile = a => { const won = A.read(a, 'raids_won'), launched = A.read(a, 'raids_launched'); return tile('RAIDS WON', won == null ? '—' : int(won), '', won ? 'primary' : 'hint', launched == null ? '' : 'OF ' + int(launched)); };
     const cardOf = (cards, oid) => ((cards && cards.refs) || []).find(c => c && c.id === oid) || null;
     const top = ui.part('READING', HEAD.concat(['ach?', 'planet?', 'cards?', 'chain?']), (profile, me, war, detail, guilds, a, snap, cards, rec) => {
       const p = entityOf(profile), grid = profile.entity.gridAttributes || {}, rel = relation(id, p, me, war, detail), planetId = isId(p.planetId, '2') ? p.planetId : '';
-      const ore = snap && num(snap.stored_ore) != null ? num(snap.stored_ore) : num(grid.ore), ps = planetState(snap), pname = planetId ? K.up(K.placeText(planetId)) : '';
+      const ore = snap && num(snap.stored_ore) != null ? num(snap.stored_ore) : num(grid.ore), ps = planetState(snap), pname = planetId ? ownPlace(planetId, rel.self) : '';
       const inv = profile.entity.playerInventory && profile.entity.playerInventory.rocks, alpha = inv && inv.denom === 'ualpha' ? num(inv.amount) : null;
       const structs = detail && num(detail.struct_count) != null ? int(detail.struct_count) : '—', fleet = cardOf(cards, p.fleetId), inFleet = fleet && /^\s*(\d+)\s*\//.exec(String(fleet.structs_text || ''));
       const oreTile = tile('ORE STORED', ore == null ? '—' : int(ore), [pname, !rel.self && ps ? ps[0] : ''].filter(Boolean).join(' · '), !rel.allied && ps && ps[0] === 'OPEN' && ore ? 'warning' : null);
@@ -506,13 +510,13 @@
     });
 
     /* OWNS: the planet by name with its state, shield and Command Ship; the fleet with where it is and its slots; power on one line. */
-    const owns = ui.part('READING', ['profile', 'cards?', 'planet?', 'detail?', 'station?'], (profile, cards, snap, detail, station) => {
+    const owns = ui.part('READING', ['profile', 'cards?', 'planet?', 'detail?', 'station?', 'me?'], (profile, cards, snap, detail, station, me) => {
       const p = entityOf(profile), grid = profile.entity.gridAttributes || {}, planetId = isId(p.planetId, '2') ? p.planetId : '', fleetId = isId(p.fleetId, '9') ? p.fleetId : '';
       const rows = [];
       if (planetId) {
         const c = cardOf(cards, planetId), ps = planetState(snap), shield = snap && num(snap.planetary_shield) != null ? snap.planetary_shield : c && num(c.shield) != null ? c.shield : null, cmd = commandShip(snap, id);
         if (c && said(c.planet_name)) K.places.set(planetId, c.planet_name);
-        rows.push(K.tight(K.place(planetId, null, { link: path(planetId), says: 'Dossier of ' }), ps ? K.B(ps[0], ps[1]) : null, K.sp(), K.planetDoor(planetId)),
+        rows.push(K.tight(K.place(planetId, null, { link: path(planetId), says: 'Dossier of ', unnamed: UNNAMED(!!me && me.player_id === id) }), ps ? K.B(ps[0], ps[1]) : null, K.sp(), K.planetDoor(planetId)),
           K.kv('SHIELD', shield == null ? '—' : int(shield)),
           K.kv('COMMAND SHIP', cmd === 'home' ? 'HOME' : cmd === 'destroyed' ? 'DESTROYED' : cmd === 'away' ? 'AWAY' : '—', cmd === 'destroyed' ? 'destructive' : cmd === 'away' ? 'warning' : null));
       }
@@ -554,7 +558,7 @@
       const list = A.top(a, 3);
       return sec('TOP AWARDS', ...(list.length ? list.map((e, i) => {
         const text = K.col(el(e.row.name.length <= 15 ? e.row.name : e.row.short), A.figure(e.value, e.row, 'hint')); text.classList.add('sx-flush'); text.style.flex = '1';
-        const r = K.tight(A.mark(e.row, 20), text, K.D(A.ROMAN[e.tier], 'primary')); r.classList.add('sx-dossier-top-award'); r.dataset.key = e.row.key;
+        const r = K.tight(A.mark(e.row, 24), text, K.D(A.ROMAN[e.tier], 'primary')); r.classList.add('sx-dossier-top-award'); r.dataset.key = e.row.key;
         return i ? ruled(r) : r;
       }) : [K.empty('NO AWARDS YET')]), ruled(K.tight(K.link('ALL AWARDS', path(id, 'awards')))));
     });
@@ -588,7 +592,7 @@
     const id = ui.id;
     ui.when(HEAD.concat(['planet?']), (profile, me, war, detail, guilds, snap) => {
       if (!profile) return;
-      const p = entityOf(profile), g = guildOf(profile, guilds), rel = relation(id, p, me, war, detail), planetId = isId(p.planetId, '2') ? p.planetId : '', pname = planetId ? K.up(K.placeText(planetId)) : '';
+      const p = entityOf(profile), g = guildOf(profile, guilds), rel = relation(id, p, me, war, detail), planetId = isId(p.planetId, '2') ? p.planetId : '', pname = planetId ? ownPlace(planetId, rel.self) : '';
       if (rel.self) return ui.acts([planetId ? ['OPEN ' + pname, () => toMap(planetId)] : null, ui.view === 'awards' ? ['OVERVIEW', path(id)] : ['AWARDS', path(id, 'awards')], g.id ? ['GUILD ' + K.up(g.name), path(g.id)] : null, ['ARMADA', '#armada/roster']]);
       const lists = rel.lists, grudge = lists && Array.isArray(lists.grudges) ? lists.grudges.find(x => x && x.player_id === id) || null : null;
       const isProtected = lists && Array.isArray(lists.protected_players) ? lists.protected_players.includes(id) : null;
@@ -615,10 +619,12 @@
   }
 
   /* ── AWARDS: the rack ── */
-  const picked = { award: '', hull: '', hulls: 'combat', hullPage: 0 };
+  const picked = { award: '', of: '', hull: '', hulls: 'combat', hullPage: 0 };
   function awardsView(ui) {
-    const host = K.col(); host.classList.add('sx-gap');
+    const host = K.col(); host.classList.add('sx-gap', 'sx-award-view');
     ui.body.append(host);
+    /* Each player's page opens on that player's top award. */
+    if (picked.of !== ui.id) { picked.of = ui.id; picked.award = ''; }
     const paint = () => ui.part('READING THE TALLIES', ['ach', 'beside?'], (a, beside) => {
       const sel = A.BY_KEY[picked.award] ? picked.award : (A.top(a, 1)[0] || A.all(a)[0]).row.key;
       const press = key => { picked.award = key; paint(); };
@@ -626,78 +632,121 @@
     }, host);
     paint();
   }
+  /* A figure in the display face. `fit` shortens a count of five digits and more to what a tile holds (the whole
+     figure is in the tile's name and in the strip). */
+  const fitNum = v => (Math.abs(v) >= 1e5 ? K.num(v) : Math.abs(v) >= 1e4 ? (v / 1e3).toFixed(1).replace(/\.0$/, '') + 'K' : int(v));
+  function bigFigure(value, row, t, fit) {
+    const d = K.D('', t); d.classList.add('sx-award-big');
+    if (value == null) d.textContent = '—';
+    else if (row.fmt === 'alpha') d.append(K.alpha(Number(value) / (row.scale || 1e6)));
+    else d.textContent = fit ? fitNum(value) : int(value);
+    return d;
+  }
+  const featWord = e => (e.unknown ? '—' : !e.tier ? 'NOT YET' : !e.row.times ? 'DONE' : e.value === 1 ? 'ONCE' : int(e.value) + ' TIMES');
   /* The chosen award, in a strip over the rack (the rack keeps its place when one is chosen): state only. On
      someone else's record, your own figure and tier are beside it. */
   function awardDetail(e, yours) {
     const row = e.row, fam = row.feat ? 'FEATS' : K.up((A.FAMILIES.find(f => f.key === row.family) || { label: '' }).label);
-    const name = K.col(K.L(K.up(row.name)), K.L(fam, 'hint')); name.classList.add('sx-flush');
-    const state = K.col(e.tier ? K.B(e.feat ? (row.times ? '×' + int(e.value) : 'DONE') : A.ROMAN[e.tier], 'solid') : K.B(e.unknown ? 'NOT RECORDED' : 'NOT YET'), A.pips(e.tier, e.rungs)); state.classList.add('sx-flush');
+    const name = K.col(K.L(K.up(row.name)), K.L(fam, 'hint')); name.classList.add('sx-flush', 'sx-award-what');
+    const fig = e.feat ? null : bigFigure(e.value, row, e.tier ? null : 'hint');
+    const numeral = e.tier && !e.feat ? K.D(A.ROMAN[e.tier], 'primary') : null; if (numeral) numeral.classList.add('sx-award-num');
+    const state = K.el('span', 'ln sx-award-tier'); K.add(state, [numeral || K.B(e.feat ? featWord(e) : e.unknown ? 'NOT RECORDED' : 'NOT YET', e.tier ? 'solid' : null), e.feat ? null : A.pips(e.tier, e.rungs)]);
     const next = K.col(K.tight(K.L('NEXT AT', 'hint'), K.sp(), e.unknown ? K.L('—') : e.next == null ? K.L('TOP') : A.figure(e.next, row, 'primary')), K.bar(e.unknown ? 0 : e.frac * 100)); next.classList.add('sx-award-next');
     const d = K.el('div', 'bx sx-row sx-award-detail'); d.dataset.key = row.key;
-    const fig = K.D(''); fig.append(A.figure(e.value, row, e.tier ? null : 'hint'));
     K.add(d, [A.mark(row, 24), name, fig, state, K.sp(), e.feat ? null : next]);
     if (yours) {
-      const y = A.entry(yours, row), you = K.col(K.L('YOU', 'hint'), K.tight(A.figure(y.value, row), K.L(y.unknown ? '—' : y.feat ? (y.tier ? 'DONE' : 'NOT YET') : A.ROMAN[y.tier] || '0', y.tier ? 'primary' : 'hint')));
-      you.classList.add('sx-flush', 'sx-award-you'); d.append(you);
+      const y = A.entry(yours, row), you = K.el('span', 'ln sx-award-you');
+      K.add(you, [K.B('YOU', 'solid'), y.feat ? null : A.figure(y.value, row), K.L(y.feat ? featWord(y) : y.unknown ? '' : A.ROMAN[y.tier] || 'NOT YET', y.tier ? 'primary' : 'hint')]);
+      you.setAttribute('role', 'group'); you.setAttribute('aria-label', 'Your own');
+      d.append(you);
     }
     return d;
   }
-  /* The rack: one band a family (its plate, then its awards; Gunnery ends with FIRES FROM), FEATS as their own
-     band, and LOSSES as one plain line at the foot. */
+  /* The rack: one band a family, the family the player stands highest in first. A band is its plate (the family's
+     name, its tier, how many are held), then a TILE for each award held (the defining counter first, then by
+     tier; Gunnery's four ambits are one tile, FIRES FROM), then ONE line of chips for those not held: a chip
+     says the name, a dashed chip with — was never recorded. FEATS are a line of badges and chips. LOSSES are one
+     plain line at the foot, and only when something was lost. */
   function rack(a, sel, press) {
     const g = K.el('div', 'sx-award-rack');
-    const stateOf = e => (e.unknown ? 'unknown' : e.tier === 0 ? 'none' : e.next == null ? 'max' : 'earned');
     const button = (cls, key, label) => { const t = K.el('a', cls); t.href = '#'; t.setAttribute('role', 'button'); t.dataset.key = key; t.setAttribute('aria-label', label); t.setAttribute('aria-pressed', String(key === sel)); if (key === sel) t.classList.add('sx-on'); t.addEventListener('click', ev => { ev.preventDefault(); press(key); }); return t; };
-    const top = (row, on) => { const l = K.el('span', 'ln sx-award-top'), n = K.el('span', 'sui-text-tiny sx-award-name el', K.up(row.short || row.name)); if (!on) n.classList.add('sui-text-hint'); l.append(A.mark(row, 14), n); return l; };
+    const said = e => (e.row.fmt === 'alpha' ? A.figure(e.value, e.row).textContent : int(e.value));
+    const named = (text, t) => { const n = K.L(K.up(text), t); n.classList.add('sx-award-name'); return n; };
     const tile = e => {
-      const row = e.row, on = e.tier > 0, fig = A.figure(e.value, row, on ? null : 'hint'); fig.classList.add('sx-award-fig');
-      const t = button('sx-award', row.key, row.name + ': ' + (e.unknown ? 'not recorded' : fig.textContent + ', ' + (on ? 'tier ' + e.tier + ' of ' + e.rungs : 'no tier')));
-      t.dataset.state = stateOf(e); t.dataset.tier = e.unknown ? '' : String(e.tier); t.title = K.up(row.name) + (e.unknown ? ' · NOT RECORDED' : '');
-      const mid = K.el('span', 'ln sx-award-mid'); mid.append(fig, K.sp(), on ? K.D(A.ROMAN[e.tier], 'primary') : '');
-      t.append(top(row, on), mid, A.pips(e.tier, e.rungs));
+      const row = e.row, t = button('sx-award', row.key, row.name + ': ' + said(e) + ', tier ' + e.tier + ' of ' + e.rungs);
+      t.dataset.state = e.next == null ? 'max' : 'earned'; t.dataset.tier = String(e.tier); t.title = K.up(row.name);
+      const mid = K.el('span', 'ln sx-award-mid'); mid.append(A.mark(row, 24), bigFigure(e.value, row, null, true));
+      const numeral = K.D(A.ROMAN[e.tier], 'primary'); numeral.classList.add('sx-award-num');
+      const foot = K.el('span', 'ln sx-award-foot'); foot.append(A.pips(e.tier, e.rungs), K.sp(), numeral);
+      t.append(named(row.short || row.name), mid, foot);
       return t;
     };
-    const feat = e => {
-      const row = e.row, on = e.tier > 0, word = e.unknown ? '—' : !on ? 'NOT YET' : row.times ? '×' + int(e.value) : 'DONE';
-      const t = button('sx-award sx-award-feat', row.key, row.name + ': ' + (e.unknown ? 'not recorded' : on ? (row.times ? int(e.value) + (e.value === 1 ? ' time' : ' times') : 'done') : 'not yet'));
-      t.dataset.state = e.unknown ? 'unknown' : on ? 'max' : 'none'; t.title = K.up(row.name);
-      const fig = K.L(word, on ? 'primary' : 'hint'); fig.classList.add('sx-award-fig');
-      const mid = K.el('span', 'ln sx-award-mid'); mid.append(fig);
-      t.append(top(row, on), mid, A.pips(e.tier, 1));
+    /* Not held. Read at zero: the name. Read below the first rung: the name and the figure. Never read: dashed, with —. */
+    const chip = e => {
+      const row = e.row, t = button('sx-award-chip', row.key, row.name + ': ' + (e.unknown ? 'not recorded' : row.feat ? 'not yet' : said(e) + ', no tier'));
+      t.dataset.state = e.unknown ? 'unknown' : 'none'; t.title = K.up(row.name) + (e.unknown ? ' · NOT RECORDED' : '');
+      K.add(t, [row.from ? K.sic(row.icon.slice(9)) : null, named(row.short || row.name, 'hint'), e.unknown ? K.L('—', 'hint') : e.value > 0 && !row.feat ? A.figure(e.value, row, 'hint') : null]);
       return t;
     };
-    /* FIRES FROM: Gunnery's four ambit awards in one tile, two tiles wide: each ambit's mark, its damage, its own pips. */
-    const fires = () => {
-      const list = A.FROM.map(r => A.entry(a, r)), un = list.every(e => e.unknown);
-      const t = K.el('span', 'sx-award sx-award-from'); t.dataset.state = un ? 'unknown' : 'earned'; t.dataset.key = 'fires_from';
+    /* A feat done: its mark, its name, how many times. */
+    const badge = e => {
+      const row = e.row, t = button('sx-award-badge', row.key, row.name + ': ' + featWord(e).toLowerCase());
+      t.dataset.state = 'max'; t.title = K.up(row.name);
+      t.append(row.icon.startsWith('sui-icon-') ? K.sic(row.icon.slice(9)) : K.ic(row.icon.replace(/^icon-/, ''), 'sm', 'accent-primary'), named(row.short || row.name), K.L(featWord(e), 'primary'));
+      return t;
+    };
+    /* FIRES FROM: Gunnery's four ambit awards in one tile: each ambit's mark and its damage, two by two. Each is pressed on its own. */
+    const fires = list => {
+      const t = K.el('span', 'sx-award sx-award-from'); t.dataset.state = 'earned'; t.dataset.key = 'fires_from';
       t.setAttribute('role', 'group'); t.setAttribute('aria-label', 'Damage by the ambit it was fired from');
-      const head = K.el('span', 'ln sx-award-top'); head.append(K.ic('dmg', 'sm', un ? 'text-hint' : 'accent-primary'), K.el('span', 'sui-text-tiny sx-award-name', 'FIRES FROM'));
       const four = K.el('span', 'sx-award-ambits');
-      for (const e of list) { const one = K.el('span', 'col sx-award-ambit'); one.dataset.key = e.row.key; one.dataset.tier = e.unknown ? '' : String(e.tier); one.setAttribute('role', 'img'); one.setAttribute('aria-label', e.row.name + ': ' + (e.unknown ? 'not recorded' : int(e.value)));
-        const l = K.el('span', 'ln sx-tight'); l.append(K.sic(e.row.icon.slice(9)), K.L(e.unknown ? '—' : int(e.value), e.tier ? null : 'hint')); one.append(l, A.pips(e.tier, e.rungs)); four.append(one); }
-      t.append(head, four);
+      for (const e of list) {
+        const one = button('sx-award-ambit', e.row.key, e.row.name + ': ' + (e.unknown ? 'not recorded' : said(e) + (e.tier ? ', tier ' + e.tier + ' of ' + e.rungs : ', no tier')));
+        one.dataset.tier = e.unknown ? '' : String(e.tier); one.dataset.state = e.unknown ? 'unknown' : e.tier ? 'earned' : 'none'; one.title = K.up(e.row.name);
+        one.append(K.sic(e.row.icon.slice(9)), K.L(e.unknown ? '—' : fitNum(e.value), e.tier ? null : 'hint'));
+        four.append(one);
+      }
+      t.append(named('Fires from'), four);
       return t;
     };
-    /* Where a band begins: the family, its mark, its tier (the tier of its defining counter) large, how many of its awards are held. */
-    const plate = (label, icon, rows, s) => {
-      const held = rows.filter(r => A.entry(a, r).tier > 0).length, p = K.el('span', 'col sx-award-plate');
-      p.dataset.family = s ? s.key : 'feat'; if (s) { p.dataset.tier = s.unknown ? '' : String(s.tier); p.dataset.state = s.unknown ? 'unknown' : s.tier ? 'held' : 'none'; }
-      p.setAttribute('role', 'img'); p.setAttribute('aria-label', label + (s ? (s.unknown ? ', not recorded' : s.tier ? ', tier ' + s.tier + ' of 6' : ', no tier') : '') + ', ' + held + ' of ' + rows.length);
-      const head = K.el('span', 'ln sx-award-top'); head.append(K.ic(icon.replace(/^icon-/, ''), 'sm', 'accent-secondary'), K.el('span', 'sui-text-tiny sx-award-name', K.up(label)));
-      const foot = K.el('span', 'ln sx-award-mid'); foot.append(s ? K.D(s.roman, s.tier ? 'primary' : 'hint') : '', K.sp(), K.el('span', 'sui-text-tiny sui-text-hint', held + ' OF ' + rows.length));
-      p.append(head, foot);
+    /* Where a band begins. With awards held it is a header: the family's name, its mark, its tier (the tier of its
+       defining counter) large, how many are held. With none it is one quiet line. */
+    const plate = (key, label, icon, held, of, s, head, unread) => {
+      const p = K.el('span', 'sx-award-plate'); p.dataset.family = key; p.dataset.form = head ? 'head' : 'quiet';
+      if (s) { p.dataset.tier = s.unknown ? '' : String(s.tier); p.dataset.state = s.unknown ? 'unknown' : s.tier ? 'held' : 'none'; }
+      else p.dataset.state = unread ? 'unknown' : held ? 'held' : 'none';
+      p.setAttribute('role', 'img'); p.setAttribute('aria-label', label + (s ? (s.unknown ? ', not recorded' : s.tier ? ', tier ' + s.tier + ' of 6' : ', no tier') : '') + ', ' + held + ' of ' + of);
+      const name = K.L(K.up(label)); name.classList.add('sx-award-fam');
+      const line = K.el('span', 'ln sx-award-famline'), count = K.L(unread ? 'NOT RECORDED' : held + ' OF ' + of, 'hint');
+      if (head) { const numeral = K.D(s.roman, s.tier ? 'primary' : 'hint'); numeral.classList.add('sx-award-famnum'); line.append(K.ic(icon.replace(/^icon-/, ''), 'md', 'accent-secondary'), numeral, K.sp(), count); }
+      else K.add(line, [unread ? null : K.ic(icon.replace(/^icon-/, ''), 'sm', held ? 'accent-secondary' : 'text-hint'), count]);
+      p.append(name, line);
       return p;
     };
-    const standing = A.standing(a);
-    A.FAMILIES.forEach((f, i) => {
-      const rows = f.key === 'gun' ? f.rows.concat(A.FROM) : f.rows;
-      g.append(plate(f.label, f.icon, rows, standing[i]), ...f.rows.map(r => tile(A.entry(a, r))));
-      if (f.key === 'gun') g.append(fires());
+    const band = (key, plateNode, tiles, line, held) => {
+      const b = K.el('div', 'sx-award-band'), cells = K.el('div', 'sx-award-cells'); b.dataset.family = key; b.dataset.state = held ? 'held' : 'none';
+      K.add(cells, tiles);
+      if (line.length) cells.append(K.add(K.el('div', 'sx-award-chips'), line));
+      b.append(plateNode, cells);
+      return b;
+    };
+    const standing = A.standing(a), first = (x, y) => (y.row.defining ? 1 : 0) - (x.row.defining ? 1 : 0) || y.tier - x.tier;
+    A.FAMILIES.map((f, i) => ({ f, s: standing[i] })).sort((x, y) => y.s.tier - x.s.tier).forEach(({ f, s }) => {
+      const own = f.rows.map(r => A.entry(a, r)), from = f.key === 'gun' ? A.FROM.map(r => A.entry(a, r)) : [], all = own.concat(from);
+      const got = own.filter(e => e.tier > 0).sort(first), fired = from.some(e => e.tier > 0);
+      const tiles = got.map(tile).concat(fired ? [fires(from)] : []), chips = own.filter(e => !e.tier).map(chip).concat(fired ? [] : from.map(chip));
+      const held = all.filter(e => e.tier > 0).length;
+      g.append(band(f.key, plate(f.key, f.label, f.icon, held, all.length, s, tiles.length > 0, all.every(e => e.unknown)), tiles, chips, tiles.length > 0));
     });
-    g.append(plate('Feats', 'icon-success', A.FEATS, null), ...A.FEATS.map(r => feat(A.entry(a, r))));
-    const losses = K.el('div', 'ln sx-award-losses'); losses.append(K.L('LOSSES', 'warning'));
-    for (const r of A.LOSSES) { const v = A.read(a, r.key), one = K.el('span', 'ln sx-tight sx-award-loss'); one.dataset.key = r.key; one.append(K.L(K.up(r.name), 'hint'), K.L(v == null ? '—' : int(v), v == null ? 'hint' : null)); losses.append(one); }
-    return [g, losses];
+    const feats = A.FEATS.map(r => A.entry(a, r)), done = feats.filter(e => e.tier > 0);
+    g.append(band('feat', plate('feat', 'Feats', 'icon-success', done.length, feats.length, null, false, feats.every(e => e.unknown)), [], done.map(badge).concat(feats.filter(e => !e.tier).map(chip)), false));
+    /* LOSSES: the figures that were recorded, and only when one of them is not zero. */
+    const lost = A.LOSSES.map(r => ({ r, v: A.read(a, r.key) })).filter(x => x.v != null);
+    if (!lost.some(x => x.v > 0)) return g;
+    const losses = K.el('div', 'ln sx-award-losses'); losses.append(K.L('LOSSES', 'hint'));
+    for (const x of lost) { const one = K.el('span', 'ln sx-tight sx-award-loss'); one.dataset.key = x.r.key; one.append(K.L(K.up(x.r.name), 'hint'), K.L(int(x.v), x.v ? null : 'hint')); losses.append(one); }
+    g.append(losses);
+    return g;
   }
 
   /* ── HULLS: the tally ── */
@@ -718,18 +767,20 @@
       const set = (k, v) => { picked[k] = v; if (k === 'hulls') picked.hullPage = 0; paint(); };
       const open = all.find(h => h.type === picked.hull) || best || rows[0] || null;
       const hull = h => { const c = K.tight(A.art(A.artSlug(h.type), 16), el(K.structName(h.type))); c.classList.add('sx-award-hull'); return c; };
-      const kills = h => { if (num(h.kills) == null) return '—'; const w = K.el('span', 'sx-award-bar'); w.append(K.bar(most ? num(h.kills) / most * 100 : 0)); return K.tight(K.L(int(h.kills), best && h === best ? 'primary' : null), w); };
+      /* A zero is said quietly: the eye goes to the figures that are not. */
+      const q = (v, t) => (num(v) === 0 ? K.L('0', 'hint') : t ? K.L(int(v), t) : int(v)), zt = (v, t) => (num(v) === 0 ? 'hint' : t || null);
+      const kills = h => { if (num(h.kills) == null) return K.L('—', 'hint'); if (!num(h.kills)) return K.L('0', 'hint'); const w = K.el('span', 'sx-award-bar'); w.append(K.bar(most ? num(h.kills) / most * 100 : 0)); return K.tight(K.L(int(h.kills), best && h === best ? 'primary' : null), w); };
       const ambits = (a.ambits && a.ambits.kills) || {}, ambMost = Math.max(1, ...AMBITS.map(k => num(ambits[k]) || 0));
       const share = open && num(open.kills) != null && sum('kills') ? Math.round(num(open.kills) / sum('kills') * 100) : null;
       const side = open ? sec('HULL', K.tight(A.art(A.artSlug(open.type), 24), K.whole(K.structName(open.type))),
         best && open === best ? K.tight(K.B('BEST HULL', 'solid')) : null,
         K.tight(K.D(int(open.kills), num(open.kills) ? 'primary' : 'hint'), K.L('KILLS', 'hint')),
         share != null ? [K.kv('OF KILLS', share + '%'), K.bar(share)] : null,
-        K.kv(partial ? 'BUILT · TYPE KNOWN' : 'BUILT', int(open.built)), K.kv('LOST', int(open.lost), num(open.lost) ? 'destructive' : null), K.kv('DAMAGE', int(open.damage)), K.kv('DESTROYED', int(open.destroyed))) : null;
+        K.kv(partial ? 'BUILT · TYPE KNOWN' : 'BUILT', int(open.built), zt(open.built)), K.kv('LOST', int(open.lost), zt(open.lost, 'destructive')), K.kv('DAMAGE', int(open.damage), zt(open.damage)), K.kv('DESTROYED', int(open.destroyed), zt(open.destroyed))) : null;
       if (side) { side.classList.add('sx-award-detail'); side.dataset.hull = open.type; }
       const table = shown.length ? K.table([['HULL', 36], [partial ? 'BUILT · KNOWN' : 'BUILT', 13], ['LOST', 9], ['KILLS', 16], ['DAMAGE', 12], ['DESTROYED', 14]],
-        [[K.L('ALL HULLS'), everBuilt != null ? int(everBuilt) : total('built'), total('lost'), K.L(total('kills'), 'primary'), total('damage'), total('destroyed')]].concat(
-          shown.map(h => [hull(h), int(h.built), num(h.lost) >= 2 ? K.L(int(h.lost), 'destructive') : int(h.lost), kills(h), int(h.damage), int(h.destroyed)])),
+        [[K.L('ALL HULLS'), everBuilt != null ? int(everBuilt) : total('built'), q(sum('lost')), K.L(total('kills'), sum('kills') ? 'primary' : 'hint'), q(sum('damage')), q(sum('destroyed'))]].concat(
+          shown.map(h => [hull(h), q(h.built), q(h.lost, num(h.lost) >= 2 ? 'destructive' : null), kills(h), q(h.damage), q(h.destroyed)])),
         { onRow: i => { if (i) { picked.hull = shown[i - 1].type; paint(); } }, on: shown.indexOf(open) + 1, label: 'Hull tally',
           rowName: (r, i) => (i ? K.structName(shown[i - 1].type) + ', built ' + int(shown[i - 1].built) + ', lost ' + int(shown[i - 1].lost) + ', kills ' + int(shown[i - 1].kills) + ', damage ' + int(shown[i - 1].damage) + ', destroyed ' + int(shown[i - 1].destroyed) : 'All hulls') })
         : K.empty(all.length ? 'NO COMBAT RECORDED' : 'NO HULLS RECORDED');
@@ -740,7 +791,7 @@
           table,
           pages > 1 ? K.tight(K.L((page * per + 1) + '–' + (page * per + shown.length) + ' OF ' + rows.length, 'hint'), K.sp(), page > 0 ? K.link('BACK', () => set('hullPage', page - 1)) : null, page < pages - 1 ? K.link('NEXT', () => set('hullPage', page + 1)) : null) : null),
         K.stack(side,
-          AMBITS.some(k => num(ambits[k]) != null) ? sec('KILLS BY AMBIT', ...AMBITS.filter(k => num(ambits[k]) != null).map(k => { const b = K.el('span', 'sx-award-bar'); b.append(K.bar(num(ambits[k]) / ambMost * 100)); return K.tight(K.sic(k), K.L(K.up(k), 'hint'), b, K.sp(), K.L(int(ambits[k]))); })) : null)));
+          AMBITS.some(k => num(ambits[k]) != null) ? sec('KILLS BY AMBIT', ...AMBITS.filter(k => num(ambits[k]) != null).map(k => { const b = K.el('span', 'sx-award-bar'); b.append(K.bar(num(ambits[k]) / ambMost * 100)); const r = K.tight(K.sic(k), K.L(K.up(k), 'hint'), num(ambits[k]) ? b : null, K.sp(), K.L(int(ambits[k]), num(ambits[k]) ? null : 'hint')); r.classList.add('sx-award-amb'); r.dataset.zero = String(!num(ambits[k])); return r; })) : null)));
     };
     paint();
     return host;
@@ -771,8 +822,8 @@
       const head = line('sx-head', who(L, beside.ach, beside.you ? null : lp.pfpClientRenderAttributes, false), K.tight(K.sp(), K.L('STANDING', 'hint'), K.sp()), who(R, a, hidden() ? null : p.pfpClientRenderAttributes, true));
       const side = (s, win, flip) => {
         const mark = win ? K.ic(flip ? 'caret-right' : 'caret-left', 'sm', 'accent-primary') : K.el('span', 'sx-award-nomark');
-        const numeral = K.D(s.roman, win ? 'primary' : s.unknown ? 'hint' : null); numeral.classList.add('sx-award-vs-num');
-        const fig = A.figure(s.value, s.counter, win ? 'primary' : s.unknown ? 'hint' : null); fig.classList.add('sx-award-vs-fig');
+        const numeral = K.D(s.roman, win ? 'primary' : s.unknown || !s.tier ? 'hint' : null); numeral.classList.add('sx-award-vs-num');
+        const fig = A.figure(s.value, s.counter, win ? 'primary' : s.unknown || !s.value ? 'hint' : null); fig.classList.add('sx-award-vs-fig');
         const c = K.el('div', 'ln sx-award-side'); if (flip) c.dataset.flip = '1'; c.dataset.tier = s.unknown ? '' : String(s.tier); c.dataset.lead = String(!!win);
         K.add(c, flip ? [mark, numeral, A.pips(s.unknown ? 0 : s.tier, 6), fig, K.sp()] : [K.sp(), fig, A.pips(s.unknown ? 0 : s.tier, 6), numeral, mark]);
         return c;
@@ -958,7 +1009,7 @@
       const f = facts(s, me, war, ownerProfile, guilds), st = f.mine ? null : f.rel.same ? ['SAME GUILD', 'default'] : f.rel.stance ? STANCE[f.rel.stance] : null;
       const m = K.ibox('planet', 'accent-secondary', 44); m.classList.add('sx-dossier-mark');
       header(ui, {
-        mark: m, name: K.places.name(id) ? K.placeText(id) : 'PLANET ' + id, short: K.placeText(id), badge: f.ps ? hbadge(f.ps[0], f.ps[1] === 'default' ? 'default' : f.ps[1]) : null,
+        mark: m, name: K.placeText(id) !== id ? K.placeText(id) : 'PLANET ' + id, short: K.placeText(id), badge: f.ps ? hbadge(f.ps[0], f.ps[1] === 'default' ? 'default' : f.ps[1]) : null,
         state: [K.L(id, 'hint'), f.owner ? [K.L('· OWNER', 'hint'), face(hidden() ? null : s.owner_pfp, 14), to(f.owner, f.ownerName)] : K.L('· UNCLAIMED', 'hint'), f.gid ? [K.L('·', 'hint'), to(f.gid, f.gname)] : null,
           f.mine ? K.B('YOURS', 'solid') : st ? K.B(st[0], st[1]) : null, s.owner_overloaded ? K.B('OWNER NO POWER', 'warning') : null],
         doors: [door('planet', 'Map of ' + K.placeText(id), () => toMap(id))],

@@ -190,6 +190,14 @@ check('L6: the menu in the Console is 600 layout px wide (the window allowing)',
   check('over the game: the same verbs, Hulls and Versus among them', has(outside('tally'), 'Hull tally', 'lab/record/hulls') && has(outside('compare'), 'Versus', 'lab/record/versus') && has(outside('awards'), 'Awards', 'lab/record')
     && outside('1-3021').map(r => r[0]).join() === '1-3021,Message,Send,Awards,Hulls,Versus' && outside('versus 1-61')[0].join(' ') === 'Versus · 1-61 lab/dossier/1-61/versus'
     && outside('1-88', { facts: { player: '1-88', planet: '2-8840', open: true, ore: 124, allied: false } }).map(r => r.join(' ')).slice(6).join(' | ') === 'Raid Korrin II armada/raid/2-8840 | Watch Korrin II on the map map/2-8840', JSON.stringify(outside('1-88', { facts: { player: '1-88', planet: '2-8840', open: true, ore: 124, allied: false } })));
+  /* A planet with no name of its own, under its owner: "their planet" (never the owner's name again, never a bare id as the verb's object). */
+  {
+    const un = M.rows('1-88', {}, { facts: { player: '1-88', planet: '2-9001', open: true, ore: 5, allied: false } });
+    check('under a player an unnamed planet is "their planet", its id in the quiet words', un.some(r => r.name === 'Raid their planet' && r.route === 'armada/raid/2-9001') && un.some(r => r.name === 'Watch their planet on the map' && r.route === 'map/2-9001' && r.desc === '2-9001')
+      && !un.some(r => /2-9001/.test(r.name)), JSON.stringify(un.map(r => [r.name, r.desc, r.route])));
+    const own = M.rows('1-194', {}, { planet: '2-9001', facts: { player: '1-194', planet: '2-9001', open: false, allied: true } });
+    check('…and your own is "your planet"', own.some(r => r.name === 'Watch your planet on the map'), JSON.stringify(own.map(r => r.name)));
+  }
   d.querySelector('.sx-scrim').click(); await settle(w);
 }
 

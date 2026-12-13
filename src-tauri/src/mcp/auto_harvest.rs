@@ -634,7 +634,7 @@ async fn scan(
                                 &app,
                                 idx,
                                 "/structs.structs.MsgPlanetExplore",
-                                serde_json::json!({ "playerId": pid }),
+                                serde_json::json!({ "playerId": pid, "name": crate::mcp::planet_namer::generate() }),
                                 crate::mcp::types::Context::player_action("auto_harvest", &pid),
                             )
                             .await;

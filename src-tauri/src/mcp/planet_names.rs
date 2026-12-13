@@ -1,7 +1,14 @@
 //! Planet names. A planet carries an on-chain `name` ("Oymop Major"); the
 //! perception snapshot keeps it on the planet row. Everything here reads that
-//! row only: local, cheap, never the network. A planet with no name set has
-//! no entry: the screen then shows its id. Nothing here invents a name.
+//! row only: local, cheap, never the network. Nothing here invents a name.
+//!
+//! Few planets carry one (the game's web client names a planet as a player
+//! explores; a planet explored another way has none). An UNNAMED planet is
+//! called by its owner, the way the game's own raid card is ("Gary-Carter's
+//! planet"): the owner's id from the planet row, their name from what this
+//! install already knows. Only where the owner is unknown too is it the id.
+//! `name_of` / `names` are the real names alone (a planet is found by those);
+//! `label` / `said_of` / `owners` carry the owner form.
 
 use serde_json::{json, Map, Value};
 
@@ -32,9 +39,69 @@ pub fn name_of(planet_id: &str) -> Option<String> {
     crate::mcp::perception::with_snapshot(|s| s.planet_row(planet_id).and_then(name_in)).flatten()
 }
 
-/// "Oymop Major" for a named planet, else the id: for a window title or a line of words.
+/// The owner on a planet row: a whole player id.
+pub fn owner_in(row: &Value) -> Option<String> {
+    let o = row.get("owner").and_then(|v| v.as_str())?.trim();
+    let n = o.strip_prefix("1-")?;
+    (!n.is_empty() && n.len() <= 9 && n.bytes().all(|b| b.is_ascii_digit())).then(|| o.to_string())
+}
+
+/// What an unnamed planet is called after its owner: "Gary-Carter's planet".
+pub fn owner_form(owner_name: &str) -> String {
+    format!("{}'s planet", owner_name.trim())
+}
+
+/// Pure: a player's name as a planet may be called by it: trimmed, not empty,
+/// and a name, not their id standing in for one.
+pub fn owner_name_ok(owner_id: &str, name: &str) -> Option<String> {
+    let n = name.trim();
+    (!n.is_empty() && n != owner_id).then(|| n.to_string())
+}
+
+/// The owner of a planet as the snapshot has it now, with their name where
+/// this install knows it (the signed-in account, the roster, the snapshot's
+/// player rows): `(player id, name)`. Local; never the network.
+pub fn owner_of(planet_id: &str) -> Option<(String, Option<String>)> {
+    if !is_planet_id(planet_id) {
+        return None;
+    }
+    // The snapshot is let go before the name is looked up (that reads it again).
+    let owner = crate::mcp::perception::with_snapshot(|s| s.planet_row(planet_id).and_then(owner_in)).flatten()?;
+    let name = owner_name_ok(&owner, &crate::mcp::feed::name_of(&owner));
+    Some((owner, name))
+}
+
+/// Pure: how a planet is said: its name, else "<owner>'s planet", else `None`
+/// (the id stands).
+pub fn said_with(name: Option<String>, owner_name: Option<String>) -> Option<String> {
+    name.or_else(|| owner_name.map(|n| owner_form(&n)))
+}
+
+/// How a planet is said in a line of words: "Oymop Major", else
+/// "Gary-Carter's planet"; `None` when neither is known.
+pub fn said_of(planet_id: &str) -> Option<String> {
+    said_with(name_of(planet_id), None).or_else(|| said_with(None, owner_of(planet_id).and_then(|o| o.1)))
+}
+
+/// "Oymop Major" for a named planet, "Gary-Carter's planet" for an unnamed one
+/// whose owner is known, else the id: for a window title or a line of words.
 pub fn label(planet_id: &str) -> String {
-    name_of(planet_id).unwrap_or_else(|| planet_id.to_string())
+    said_of(planet_id).unwrap_or_else(|| planet_id.to_string())
+}
+
+/// Pure: `{planet id: {id: owner id, name: owner name}}` for the ids that are
+/// planets with NO name of their own and an owner whose name is known.
+pub fn owners_from(ids: &[String], name: &dyn Fn(&str) -> Option<String>, owner: &dyn Fn(&str) -> Option<(String, Option<String>)>) -> Value {
+    let mut out = Map::new();
+    for id in ids.iter().filter(|i| is_planet_id(i)) {
+        if name(id).is_some() {
+            continue;
+        }
+        if let Some((oid, Some(oname))) = owner(id) {
+            out.insert(id.clone(), json!({ "id": oid, "name": oname }));
+        }
+    }
+    Value::Object(out)
 }
 
 /// Pure: `{id: name}` for the ids that are planets with a name.
@@ -162,9 +229,12 @@ pub fn search_in<'a>(rows: impl Iterator<Item = (&'a String, &'a Value)>, query:
 }
 
 /// Names for the planet ids a screen shows, and planets found by name.
-/// `{names: {"2-223": "Oymop Major"}, found: [{planet_id, planet_name, owner, owner_name}]}`.
+/// `{names: {"2-223": "Oymop Major"}, owners: {"2-111076": {id: "1-4410", name: "Gary-Carter"}},
+///   found: [{planet_id, planet_name, owner, owner_name}]}`.
 /// Read-only and local (the snapshot): an unnamed or unknown planet is left
-/// out of `names`.
+/// out of `names`; an unnamed one whose owner is known is in `owners`, so a
+/// screen can call it by them ("Gary-Carter's planet") and still tell that
+/// from a name. A planet is found by its own name only.
 #[tauri::command]
 pub async fn mcp_planet_names(ids: Option<Vec<String>>, query: Option<String>) -> Result<Value, String> {
     let ids = ids.unwrap_or_default();
@@ -172,12 +242,32 @@ pub async fn mcp_planet_names(ids: Option<Vec<String>>, query: Option<String>) -
         return Err("At most 5000 planet ids at once".into());
     }
     let query = query.unwrap_or_default();
-    let (names, hits) = crate::mcp::perception::with_snapshot(|s| {
+    let (names, hits, unnamed) = crate::mcp::perception::with_snapshot(|s| {
         let names = names_from(&ids, &|id| s.planet_row(id).and_then(name_in));
         let hits = search_in(s.planets.iter(), &query, 8);
-        (names, hits)
+        // The owner ids of the unnamed ones; their names are looked up once the snapshot is let go.
+        let unnamed: Vec<(String, String)> = ids
+            .iter()
+            .filter(|i| is_planet_id(i))
+            .filter_map(|id| {
+                let row = s.planet_row(id)?;
+                if name_in(row).is_some() {
+                    return None;
+                }
+                Some((id.clone(), owner_in(row)?))
+            })
+            .collect();
+        (names, hits, unnamed)
     })
-    .unwrap_or_else(|| (json!({}), Vec::new()));
+    .unwrap_or_else(|| (json!({}), Vec::new(), Vec::new()));
+    let mut known: std::collections::HashMap<String, Option<String>> = std::collections::HashMap::new();
+    let mut owners = Map::new();
+    for (pid, oid) in unnamed {
+        let name = known.entry(oid.clone()).or_insert_with(|| owner_name_ok(&oid, &crate::mcp::feed::name_of(&oid))).clone();
+        if let Some(n) = name {
+            owners.insert(pid, json!({ "id": oid, "name": n }));
+        }
+    }
     let found: Vec<Value> = hits
         .into_iter()
         .map(|(id, name, owner)| {
@@ -192,7 +282,7 @@ pub async fn mcp_planet_names(ids: Option<Vec<String>>, query: Option<String>) -
             m
         })
         .collect();
-    Ok(json!({ "names": names, "found": found }))
+    Ok(json!({ "names": names, "owners": owners, "found": found }))
 }
 
 #[cfg(test)]
@@ -233,6 +323,42 @@ mod tests {
         let ids = vec!["2-223".to_string(), "2-999".to_string(), "1-194".to_string(), "2-4410".to_string()];
         let v = names_from(&ids, &book);
         assert_eq!(v, json!({"2-223": "Oymop Major", "2-4410": "Brell IV"}));
+    }
+
+    #[test]
+    fn an_unnamed_planet_is_called_by_its_owner_and_never_by_a_made_up_name() {
+        assert_eq!(owner_form("Gary-Carter"), "Gary-Carter's planet");
+        assert_eq!(said_with(Some("Oymop Major".into()), Some("Gary-Carter".into())).as_deref(), Some("Oymop Major"), "a real name wins");
+        assert_eq!(said_with(None, Some("Gary-Carter".into())).as_deref(), Some("Gary-Carter's planet"));
+        assert_eq!(said_with(None, None), None, "owner unknown too: the id stands");
+        assert_eq!(owner_in(&json!({"id": "2-9", "owner": "1-4410"})).as_deref(), Some("1-4410"));
+        assert_eq!(owner_in(&json!({"id": "2-9", "owner": ""})), None);
+        assert_eq!(owner_in(&json!({"id": "2-9", "owner": "2-9"})), None, "only a player owns a planet");
+        assert_eq!(owner_in(&json!({"id": "2-9"})), None);
+        assert_eq!(owner_name_ok("1-4410", " Gary-Carter ").as_deref(), Some("Gary-Carter"));
+        assert_eq!(owner_name_ok("1-4410", "1-4410"), None, "an id standing in for a name is not a name");
+        assert_eq!(owner_name_ok("1-4410", "  "), None);
+    }
+
+    #[test]
+    fn owners_are_given_only_for_unnamed_planets_whose_owner_is_known() {
+        let ids = vec!["2-223".to_string(), "2-999".to_string(), "2-1000".to_string(), "2-1001".to_string(), "1-194".to_string()];
+        let owner = |id: &str| match id {
+            "2-223" => Some(("1-5".to_string(), Some("Named Owner".to_string()))),
+            "2-999" => Some(("1-4410".to_string(), Some("Gary-Carter".to_string()))),
+            "2-1000" => Some(("1-77".to_string(), None)),
+            _ => None,
+        };
+        let v = owners_from(&ids, &book, &owner);
+        assert_eq!(v, json!({"2-999": {"id": "1-4410", "name": "Gary-Carter"}}));
+        // The names map is unchanged by it: a planet is found, and listed, by its own name only.
+        assert_eq!(names_from(&ids, &book), json!({"2-223": "Oymop Major"}));
+    }
+
+    #[test]
+    fn words_say_an_unnamed_planet_by_its_owner() {
+        let said = |id: &str| said_with(book(id), if id == "2-999" { Some("Gary-Carter".to_string()) } else { None });
+        assert_eq!(in_words_with("Raid on 2-999 · 2-223 · 2-1000", &said), "Raid on Gary-Carter's planet · Oymop Major · 2-1000");
     }
 
     #[test]

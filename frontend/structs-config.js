@@ -1611,7 +1611,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
         switch (action) {
           // ── Planet ──
           case 'planet_explore':
-            promise = scm.queueMsgPlanetExplore(args.player_id || (window.gameState && window.gameState.keyPlayers && window.gameState.keyPlayers.player ? window.gameState.keyPlayers.player.id : ''));
+            promise = scm.queueMsgPlanetExplore(args.player_id || (window.gameState && window.gameState.keyPlayers && window.gameState.keyPlayers.player ? window.gameState.keyPlayers.player.id : ''), typeof args.name === 'string' ? args.name : '');
             break;
 
           // ── Struct Build ──

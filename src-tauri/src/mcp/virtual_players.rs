@@ -883,7 +883,7 @@ impl Signup {
                     app,
                     index,
                     "/structs.structs.MsgPlanetExplore",
-                    json!({ "playerId": pid }),
+                    json!({ "playerId": pid, "name": crate::mcp::planet_namer::generate() }),
                     &format!("launch:{pid}"),
                 )
                 .await

@@ -1298,6 +1298,28 @@ check('pipRequestHide forgets the struct immediately (no stale re-show)', RV._pi
       && [...doc.querySelectorAll('#rv-map .rv-struct-wrap[role=gridcell]')].every((n) => /HP \d+ of \d+|destroyed/.test(n.getAttribute('aria-label') || '')),
     [...doc.querySelectorAll('#rv-map .rv-struct-wrap')].map((n) => n.getAttribute('aria-label')).join(' | '));
   check('each row names the tile that continues it beside the board', [...doc.querySelectorAll('#rv-map .rv-row')].every((r) => /url\(/.test(r.style.getPropertyValue('--rv-bleed'))));
+  // The backdrop beside a narrower board: the board's own art, from the row's own metrics.
+  {
+    const rows = [...doc.querySelectorAll('#rv-map .rv-row')], bg = (n) => n.style.backgroundImage.replace(/\s+/g, '');
+    check('in the window no column is an edge tile: every cell and strip tile is the art that repeats',
+      [...doc.querySelectorAll('#rv-map .rv-cell, #rv-map .rv-strip .rv-tile')].every((n) => /-middle\.png/.test(bg(n)) && !/-(left|right)\.png/.test(bg(n))));
+    R5()._layBackdrop(300);
+    check('the backdrop is laid inside each row: two runs of whole tiles, enough to cover the room, cut to it',
+      rows.every((r) => { const b = [...r.querySelectorAll(':scope > .rv-bleed')]; return b.length === 2 && b[0].classList.contains('rv-bleed-l') && b[1].classList.contains('rv-bleed-r')
+        && b.every((x) => x.children.length === 3 && x.style.width === '300px' && x.getAttribute('aria-hidden') === 'true'); }) && doc.getElementById('rv-map').getAttribute('data-bleed') === '3');
+    check('…each tile shows what its own row shows: a band row\'s tile is a cell\'s picture and ground, a seam row\'s the same stacked layers',
+      rows.every((r) => { const t = [...r.querySelectorAll('.rv-bleed-tile')], cellN = r.querySelector(':scope > .rv-cell');
+        if (cellN) return t.every((x) => bg(x) === bg(cellN) && x.style.backgroundColor === cellN.style.backgroundColor);
+        const layers = [...r.querySelectorAll(':scope > .rv-strip')].map((st) => bg(st.firstElementChild)).reverse().join(',');
+        return t.every((x) => bg(x) === layers); }),
+      rows.map((r) => bg(r.querySelector('.rv-bleed-tile'))).slice(0, 3).join(' | '));
+    check('…with no size or offset of its own: the tile is a cell\'s box (the stylesheet gives both the same width, height and background rules)',
+      [...doc.querySelectorAll('#rv-map .rv-bleed, #rv-map .rv-bleed-tile')].every((n) => !n.style.height && !n.style.top && !n.style.backgroundSize && !n.style.transform));
+    R5()._layBackdrop(100);
+    check('…a narrower margin needs fewer tiles', rows.every((r) => r.querySelectorAll(':scope > .rv-bleed-l > .rv-bleed-tile').length === 1 && r.querySelector('.rv-bleed-r').style.width === '100px'));
+    R5()._layBackdrop(0);
+    check('…and a board as wide as the window has none', !doc.querySelector('#rv-map .rv-bleed') && doc.getElementById('rv-map').getAttribute('data-bleed') === '0');
+  }
 
   // Zoom: two steps, told back to the window with where the bands stand.
   R5().setZoomStep(1); await wait(80);
@@ -1327,6 +1349,51 @@ check('pipRequestHide forgets the struct immediately (no stale re-show)', RV._pi
   check('…and so does the bracket on that side', !!doc.querySelector('#rv-map .rv-focus-ring.focus-enemy') && !doc.querySelector('#rv-map .rv-focus-ring.focus-friendly'));
   check('…the board is not mirrored: the owner\'s structs stay on the left', doc.getElementById('rv-hud-bl').contains(chunk) && !chunk.classList.contains('hidden'));
   R5().setSides({ def: 'player', atk: 'enemy' });
+  // The seats: the owner is always in a Player Chunk. Board sides while a fleet is here; on someone else's quiet
+  // planet the viewer bottom left and the owner, with their Action Chunk, bottom right.
+  {
+    const S5 = R5()._state, snap5 = S5.snapshot, keep = { fleet: snap5.raiding_fleet, live: S5.raidingFleet, controlled: S5.controlled };
+    const lp = doc.getElementById('rv-def-portrait'), rp = doc.getElementById('rv-atk-portrait');
+    const says = { owner: 'Owner: Kestrel of TW. Opens the dossier', raider: 'Raider: Vanta of OH. Opens the dossier', viewer: 'You: Meridian of OH. Opens the dossier' };
+    const viewer = { id: '1-999999', name: 'Meridian', pfp: null };
+    S5.controlled = {};
+    R5().clearSelection();
+    snap5.raiding_fleet = '9-88';
+    R5().setSides({ def: 'enemy', atk: 'player', viewer, says });
+    check('a fleet at the planet keeps the board\'s own seats: owner left, raider right, each portrait named',
+      doc.documentElement.getAttribute('data-seats') !== 'away' && lp.getAttribute('aria-label') === says.owner && lp.getAttribute('data-player') === snap5.owner
+        && rp.getAttribute('aria-label') === says.raider && rp.getAttribute('data-seat') === 'raider' && !doc.getElementById('rv-hud-br').classList.contains('hidden') && left.classList.contains('sui-theme-enemy') && doc.getElementById('rv-hud-bl').contains(chunk));
+    snap5.raiding_fleet = null; S5.raidingFleet = null;
+    R5().setSides({ def: 'enemy', atk: 'player', viewer, says });
+    check('on someone else\'s quiet planet the viewer takes bottom left and the OWNER bottom right, shown with nothing selected',
+      doc.documentElement.getAttribute('data-seats') === 'away' && !doc.getElementById('rv-hud-br').classList.contains('hidden')
+        && lp.getAttribute('data-seat') === 'viewer' && lp.getAttribute('data-player') === '1-999999' && lp.getAttribute('aria-label') === says.viewer
+        && rp.getAttribute('data-seat') === 'owner' && rp.getAttribute('data-player') === snap5.owner && rp.getAttribute('aria-label') === says.owner,
+      doc.documentElement.getAttribute('data-seats') + ' ' + lp.getAttribute('aria-label') + ' | ' + rp.getAttribute('aria-label'));
+    check('…the viewer\'s bar is the player theme, the owner\'s the theme of what they are to the viewer',
+      left.classList.contains('sui-theme-player') && !left.classList.contains('sui-theme-enemy') && right.classList.contains('sui-theme-enemy') && !right.classList.contains('sui-theme-player'));
+    check('…both collapsed to portrait and battery', chunk.classList.contains('hidden') && doc.getElementById('rv-atk-chunk').classList.contains('hidden')
+      && doc.querySelectorAll('#rv-atk-battery .sui-battery-chunk').length === 5 && !!doc.querySelector('#rv-hud-br .sui-screen-portrait'));
+    R5().selectStruct(mine.id);
+    const kids = [...right.children].map((n) => n.id || n.className);
+    check('…and the owner\'s Action Chunk opens beside the owner, mirrored: chunk, connector, Player Chunk',
+      doc.getElementById('rv-hud-br').contains(chunk) && !chunk.classList.contains('hidden') && kids.indexOf('rv-def-chunk') < kids.indexOf('rv-def-connector')
+        && kids.indexOf('rv-def-connector') < kids.indexOf('sui-panel-chunk') && !doc.getElementById('rv-hud-bl').contains(chunk), kids.join(','));
+    R5().clearSelection();
+    const before = of('rv-dossier').length;
+    rp.click(); lp.click();
+    check('a portrait opens its player\'s dossier: the window is told which player', of('rv-dossier').length === before + 2 && of('rv-dossier').at(-2).player === snap5.owner && of('rv-dossier').at(-1).player === '1-999999');
+    R5().setSides({ def: 'player', atk: 'enemy', viewer: null, says: { owner: 'Owner: Meridian of OH. Opens the dossier' } });
+    check('on the viewer\'s own planet the owner keeps bottom left and the bars are the board\'s again',
+      doc.documentElement.getAttribute('data-seats') === 'board' && lp.getAttribute('data-seat') === 'owner' && lp.getAttribute('data-player') === snap5.owner
+        && doc.getElementById('rv-hud-bl').contains(chunk) && doc.getElementById('rv-hud-br').contains(doc.getElementById('rv-atk-chunk'))
+        && [...left.children].map((n) => n.id || n.className).join() === 'sui-panel-edge-left,sui-panel-chunk,rv-def-connector,rv-def-chunk,sui-panel-edge-right'
+        && [...right.children].map((n) => n.id || n.className).join() === 'sui-panel-edge-left,rv-atk-chunk,rv-atk-connector,sui-panel-chunk,sui-panel-edge-right'
+        && doc.getElementById('rv-hud-br').classList.contains('hidden'));
+    snap5.raiding_fleet = keep.fleet; S5.raidingFleet = keep.live; S5.controlled = keep.controlled;
+    R5().setSides({ def: 'player', atk: 'enemy' });
+    R5().selectStruct(mine.id);
+  }
 
   // Targeting: the header asks, what cannot be reached is dimmed.
   const other = structs.find((s) => s.id !== mine.id && !s.destroyed);

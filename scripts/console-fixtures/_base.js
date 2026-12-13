@@ -35,13 +35,16 @@
     /* Real shapes: see src-tauri needs-you rows and mcp_health's chain part. */
     mcp_needs_you: { count: 1, rows: [{ key: 'raid-no-cmd', kind: 'order_blocked', room: 'armada', subject: 'raid', title: 'Raid has no Command Ship', reason: '16 raiders', plan: null, since_ms: 1797000000000, scope: 'armada' }], status: [] },
     mcp_health: { chain: { live_head: 2612440 } },
-    /* Planet names as the chain has them (the perception snapshot's planet rows). 2-8812 and 2-9001 have none. */
+    /* Planet names as the chain has them (the perception snapshot's planet rows). 2-8812 and 2-9001 have none.
+       `owners`: for an unnamed planet whose owner is known, whose it is (window.__PLANET_OWNERS__, {planet: {id, name}}). */
     mcp_planet_names: args => {
       const book = window.__PLANET_NAMES__, names = {};
       for (const id of (args && args.ids) || []) if (book[id]) names[id] = book[id];
       const q = String((args && args.query) || '').trim().toLowerCase();
       const found = q.length < 2 ? [] : Object.keys(book).filter(id => book[id].toLowerCase().includes(q)).slice(0, 8).map(id => ({ planet_id: id, planet_name: book[id], owner: id === '2-4410' ? '1-88' : undefined, owner_name: id === '2-4410' ? 'Kestrel' : undefined }));
-      return { names, found };
+      const whose = window.__PLANET_OWNERS__ || {}, owners = {};
+      for (const id of (args && args.ids) || []) if (!book[id] && whose[id]) owners[id] = whose[id];
+      return { names, owners, found };
     },
   });
 })();

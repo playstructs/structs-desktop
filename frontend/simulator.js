@@ -670,7 +670,7 @@
     document.title = 'Structs · ' + cap(m.text.toLowerCase());
     if (screen === 'raid') {
       K.put(left.items, K.el('span', 'sui-screen-nav-item sui-mod-active', 'RAID'));
-      K.put(right.items, (n => { if (K.places && K.places.name(raid.planet)) n.title = K.placeText(raid.planet, null, true); return n; })(K.el('span', 'sui-screen-nav-item sui-mod-active', up(K.places && K.places.name(raid.planet) ? K.placeText(raid.planet) : raid.title))));
+      K.put(right.items, (n => { if (K.places && K.placeText(raid.planet) !== raid.planet) n.title = K.placeText(raid.planet, null, true); return n; })(K.el('span', 'sui-screen-nav-item sui-mod-active', up(K.places && K.placeText(raid.planet) !== raid.planet ? K.placeText(raid.planet) : raid.title))));
       return;
     }
     const at = STEPS.indexOf(screen);
@@ -1373,7 +1373,7 @@
     if (raidHost) { raidHost.destroy(); raidHost = null; }
     raid = { planet: String(o.planet), title: 'PLANET ' + o.planet };
     /* The planet by its name once it is known (kit.js K.places): the nav item is drawn again when it arrives. */
-    if (K.places && !K.places.known(raid.planet)) { const asked = raid.planet; K.places.need([asked]).then(() => { if (raid && raid.planet === asked && K.places.name(asked)) renderNav(); }); }
+    if (K.places && !K.places.known(raid.planet)) { const asked = raid.planet; K.places.need([asked]).then(() => { if (raid && raid.planet === asked && K.placeText(asked) !== asked) renderNav(); }); }
     screen = 'raid'; document.body.dataset.screen = 'raid';
     [left.fit, rightTop, over].forEach(repaint);
     keep(rightFoot, []); layLeft([]);

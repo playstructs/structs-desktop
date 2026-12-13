@@ -444,6 +444,15 @@ pub fn planet_title(planet_id: &str, name: Option<&str>) -> String {
     }
 }
 
+/// The map window's title for a planet with no name of its own: by its owner
+/// ("Map · Gary-Carter's planet"), else by its id.
+pub fn planet_title_by_owner(planet_id: &str, owner_name: Option<&str>) -> String {
+    match owner_name.map(str::trim).filter(|n| !n.is_empty()) {
+        Some(n) => format!("Map · {}", crate::mcp::planet_names::owner_form(n)),
+        None => planet_title(planet_id, None),
+    }
+}
+
 impl Target {
     /// The id the window is labelled and keyed by.
     pub fn key(&self) -> &str {
@@ -456,7 +465,11 @@ impl Target {
     pub fn title(&self) -> String {
         match self {
             // The planet by its name where it has one ("Map · Oymop Major · 2-223"), else by its id.
-            Target::Planet { planet_id } => planet_title(planet_id, crate::mcp::planet_names::name_of(planet_id).as_deref()),
+            // An unnamed one is called by its owner ("Map · Gary-Carter's planet"); the id only when the owner is unknown too.
+            Target::Planet { planet_id } => match crate::mcp::planet_names::name_of(planet_id) {
+                Some(n) => planet_title(planet_id, Some(&n)),
+                None => planet_title_by_owner(planet_id, crate::mcp::planet_names::owner_of(planet_id).and_then(|o| o.1).as_deref()),
+            },
             Target::Fleet { fleet_id } => format!("Map · Fleet {}", fleet_id),
         }
     }
@@ -1538,6 +1551,15 @@ mod log_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_map_window_is_titled_by_name_then_by_owner_then_by_id() {
+        assert_eq!(planet_title("2-223", Some("Oymop Major")), "Map · Oymop Major · 2-223");
+        assert_eq!(planet_title_by_owner("2-111076", Some("Gary-Carter")), "Map · Gary-Carter's planet");
+        assert_eq!(planet_title_by_owner("2-111076", Some("  ")), "Map · Planet 2-111076", "an empty owner name is no owner");
+        assert_eq!(planet_title_by_owner("2-111076", None), "Map · Planet 2-111076");
+        assert_eq!(planet_title("2-111076", None), "Map · Planet 2-111076");
+    }
 
     /// The battle log streams from the same poll the shots do, so it needs the
     /// same "strictly newer" cursor — a `>=` would replay the newest row every

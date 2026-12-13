@@ -1725,7 +1725,7 @@ pub(crate) async fn terminal_player_explore_impl(
         if active().as_deref() != Some(player.as_str()) {
             return Err("Active account changed. Open the player again.".into());
         }
-        let args = json!({ "action_type": "planet_explore", "player_id": player });
+        let args = json!({ "action_type": "planet_explore", "player_id": player, "name": crate::mcp::planet_namer::generate() });
         let resp = crate::mcp::tx_retry::submit_once(app, "planet_explore", args, "console:planet_explore").await?;
         if !resp.success {
             return Err(resp.error.unwrap_or_else(|| "Explore refused.".to_string()));

@@ -183,28 +183,67 @@ check('…KILLS says NOT RECORDED, and the acts lead to the Armada', /KILLS—NO
 // ── AWARDS: the rack ─────────────────────────────────────────────────────────
 p = await open(w, '#lab/dossier/1-88/awards');
 {
-  const rack = p.querySelector('.sx-award-rack'), plates = [...rack.querySelectorAll('.sx-award-plate')];
-  check('AWARDS: the standing is on the rack\'s plates, so the header does not draw it twice', !p.querySelector('.sx-standing') && plates.length === 7 && plates.map(x => txt(x)).join(' | ') === 'RAIDINGIV3 OF 3 | DESTRUCTIONIII6 OF 6 | GUNNERYIII8 OF 8 | DEFENSEI4 OF 6 | INDUSTRYII3 OF 4 | CONSTRUCTIONIII1 OF 1 | FEATS4 OF 5', plates.map(x => txt(x)).join(' | '));
-  const tiles = [...rack.querySelectorAll('a.sx-award:not(.sx-award-feat)')], feats = [...rack.querySelectorAll('.sx-award-feat')];
-  check('…one band a family: 24 tiles, REPELLED in Defense, each with its figure, numeral and six pips', tiles.length === 24 && tiles.map(x => x.dataset.key).slice(13, 19).join() === 'raids_repelled,damage_blocked,damage_absorbed,evaded_jam,evaded_stealth,evaded_other'
-    && txt(tiles[0]) === 'WON264IV' && tiles[0].dataset.tier === '4' && tiles[0].querySelectorAll('.sx-award-pips i').length === 6 && tiles[0].querySelectorAll('.sx-award-pips i.sx-on').length === 4, tiles.map(x => x.dataset.key).join());
-  check('…FIRES FROM is ONE tile, two wide, with the four ambit figures', rack.querySelectorAll('.sx-award-from').length === 1 && [...rack.querySelectorAll('.sx-award-ambit')].map(x => x.dataset.key.replace('damage_from_', '') + ' ' + txt(x)).join() === 'space 910,air 520,land 290,water 120'
-    && /grid-column: span 2/.test(readFileSync(new URL('../../frontend/console/kit.css', import.meta.url), 'utf8').match(/\.sx-award-from \{[^}]*\}/)[0]));
-  check('…FEATS are their own band; a feat done again says how many times', feats.map(x => txt(x)).join(' | ') === 'BREACH KILL×1 | DRY WELL×6 | DOUBLE TAP×2 | PAYBACKNOT YET | PIERCERDONE' && feats.every(x => x.querySelectorAll('.sx-award-pips i').length === 1), feats.map(x => txt(x)).join(' | '));
-  check('…LOSSES are one plain line: no tier, no pips, not tiles', txt(p.querySelector('.sx-award-losses')) === 'LOSSESORE FORFEITED3,310STRUCTS LOST58DAMAGE TAKEN2,060' && !p.querySelector('.sx-award-losses .sx-award-pips') && !rack.querySelector('[data-key="structs_lost"]'));
-  check('…a read zero is a quiet 0 with no numeral', txt(rack.querySelector('[data-key="damage_absorbed"]')) === 'ABSORBED0' && rack.querySelector('[data-key="damage_absorbed"]').dataset.state === 'none');
+  const css = readFileSync(new URL('../../frontend/console/kit.css', import.meta.url), 'utf8');
+  const rack = p.querySelector('.sx-award-rack'), plates = [...rack.querySelectorAll('.sx-award-plate')], bands = [...rack.querySelectorAll('.sx-award-band')];
+  check('AWARDS: the standing is on the rack\'s plates, so the header does not draw it twice; the bands are in the order of the standing (the title\'s family first, the catalogue\'s order when level), FEATS last',
+    !p.querySelector('.sx-standing') && bands.map(b => b.dataset.family).join() === 'raid,war,gun,build,econ,def,feat' && plates.length === 7
+    && plates.map(x => txt(x)).join(' | ') === 'RAIDINGIV3 OF 3 | DESTRUCTIONIII6 OF 6 | GUNNERYIII8 OF 8 | CONSTRUCTIONIII1 OF 1 | INDUSTRYII3 OF 4 | DEFENSEI4 OF 6 | FEATS4 OF 5', plates.map(x => txt(x)).join(' | '));
+  check('…a plate is a header: the family\'s whole name in the label face (never cut), its tier in the display face, n OF m', plates.slice(0, 6).every(x => x.dataset.form === 'head' && x.querySelector('.sx-award-fam').classList.contains('sui-text-label') && x.querySelector('.sx-award-famnum').classList.contains('sui-text-display'))
+    && txt(plates[3].querySelector('.sx-award-fam')) === 'CONSTRUCTION' && !/text-overflow|overflow: hidden/.test(css.match(/\.sx-award-fam \{[^}]*\}/)[0]) && plates[0].getAttribute('aria-label') === 'Raiding, tier 4 of 6, 3 of 3');
+  const tiles = [...rack.querySelectorAll('a.sx-award')], chips = [...rack.querySelectorAll('a.sx-award-chip')];
+  check('…an award that is held is a TILE: its name in the label face, its figure in the display face, six pips and its numeral', tiles.length === 21 && tiles.every(x => Number(x.dataset.tier) > 0 && x.querySelector('.sx-award-name').classList.contains('sui-text-label') && x.querySelector('.sx-award-big').classList.contains('sui-text-display') && x.querySelectorAll('.sx-award-pips i').length === 6 && x.querySelector('.sx-award-art'))
+    && txt(tiles[0]) === 'WON264IV' && tiles[0].querySelectorAll('.sx-award-pips i.sx-on').length === 4 && tiles[0].getAttribute('aria-label') === 'Raids won: 264, tier 4 of 6' && txt(rack.querySelector('.sx-award[data-key="ore_seized"]')) === 'SEIZED96.4KIV' && rack.querySelector('.sx-award[data-key="ore_seized"]').getAttribute('aria-label') === 'Ore seized: 96,400, tier 4 of 6', tiles.length + ' ' + txt(tiles[0]));
+  check('…within a family the defining counter is first, then the awards held by tier', [...bands[1].querySelectorAll('a.sx-award')].map(x => x.dataset.key + ' ' + x.dataset.tier).join() === 'kills 3,cmd_kills 4,fleet_kills 3,ground_kills 3,counter_kills 2,defender_kills 2'
+    && [...bands[4].querySelectorAll('a.sx-award')].map(x => x.dataset.key).join() === 'alpha_refined,ore_mined,alpha_infused', [...bands[1].querySelectorAll('a.sx-award')].map(x => x.dataset.key + ' ' + x.dataset.tier).join());
+  check('…an award not held is a CHIP in one line after the tiles: the name, dim, no figure for a zero', chips.map(x => x.dataset.key + ':' + txt(x)).join() === 'planets_drained:DRAINED,damage_absorbed:ABSORBED,evaded_jam:JAMMED,feat_payback:PAYBACK'
+    && chips.every(x => x.dataset.state === 'none' && x.parentNode.classList.contains('sx-award-chips') && !x.querySelector('.sx-award-pips') && !x.querySelector('.sui-text-display')) && chips[1].getAttribute('aria-label') === 'Damage absorbed by armour: 0, no tier'
+    && bands[5].querySelectorAll('.sx-award-chips').length === 1 && !!(bands[5].querySelector('a.sx-award:last-of-type').compareDocumentPosition(bands[5].querySelector('.sx-award-chips')) & 4), chips.map(x => x.dataset.key + ':' + txt(x)).join());
+  check('…every band has the same columns of tiles of one width', /--sx-award-cols: 6/.test(css.match(/\.sx-award-rack \{[^}]*\}/)[0]) && /flex: 0 0 calc\(\(100% - \(var\(--sx-award-cols\) - 1\)/.test(css.match(/\.sx-award \{[^}]*\}/)[0]) && !/sx-award-from \{[^}]*span 2/.test(css));
+  const from = rack.querySelector('.sx-award-from');
+  check('…FIRES FROM is ONE tile of the common width in Gunnery, the four ambits inside it, each pressed on its own', rack.querySelectorAll('.sx-award-from').length === 1 && from.closest('.sx-award-band').dataset.family === 'gun' && from.classList.contains('sx-award') && txt(from.querySelector('.sx-award-name')) === 'FIRES FROM'
+    && [...from.querySelectorAll('a.sx-award-ambit')].map(x => x.dataset.key.replace('damage_from_', '') + ' ' + txt(x) + ' ' + x.dataset.tier).join() === 'space 910 3,air 520 3,land 290 2,water 120 2' && from.querySelector('.sx-award-ambit').getAttribute('aria-label') === 'Damage from space: 910, tier 3 of 6'
+    && /repeat\(2,/.test(css.match(/\.sx-award-ambits \{[^}]*\}/)[0]));
+  const badges = [...bands[6].querySelectorAll('a.sx-award-badge')];
+  check('…FEATS: a feat done is a badge with how many times; one not done is a chip', badges.map(x => txt(x)).join(' | ') === 'BREACH KILLONCE | DRY WELL6 TIMES | DOUBLE TAP2 TIMES | PIERCERDONE' && [...bands[6].querySelectorAll('a.sx-award-chip')].map(x => txt(x) + ':' + x.getAttribute('aria-label')).join() === 'PAYBACK:Beat a player who beat you: not yet'
+    && !bands[6].querySelector('a.sx-award') && badges[1].getAttribute('aria-label') === 'Won a raid that took nothing: 6 times' && plates[6].dataset.form === 'quiet', badges.map(x => txt(x)).join(' | '));
+  check('…LOSSES are one plain line: no tier, no pips, not tiles', txt(p.querySelector('.sx-award-losses')) === 'LOSSESORE FORFEITED3,310STRUCTS LOST58DAMAGE TAKEN2,060' && !p.querySelector('.sx-award-losses .sx-award-pips') && !rack.querySelector('a[data-key="structs_lost"]'));
   const detail = () => page(w).querySelector('.bx.sx-award-detail');
-  check('the chosen award is a strip over the rack: state only, with YOUR figure and tier on someone else\'s', detail().dataset.key === 'cmd_kills' && /^COMMAND SHIPS DESTROYEDDESTRUCTION31IVNEXT AT50YOU4II$/.test(txt(detail())) && detail().compareDocumentPosition(rack) & 4, txt(detail()));
+  check('the chosen award is a strip over the rack, opened on the player\'s top award: its figure in the display face, its tier, NEXT AT, and YOUR figure and tier labelled YOU', detail().dataset.key === 'cmd_kills' && /^COMMAND SHIPS DESTROYEDDESTRUCTION31IVNEXT AT50YOU4II$/.test(txt(detail())) && !!(detail().compareDocumentPosition(rack) & 4)
+    && detail().querySelector('.sx-award-big').classList.contains('sui-text-display') && txt(detail().querySelector('.sx-award-you .sui-badge')) === 'YOU' && rack.querySelector('.sx-award.sx-on').dataset.key === 'cmd_kills' && detail().querySelectorAll('.sx-award-pips i').length === 6, txt(detail()));
   page(w).querySelector('.sx-award[data-key="alpha_refined"]').click(); await settle(w, 80);
-  check('pressing a tile chooses it; Alpha figures by K.alpha, NEXT AT in α', detail().dataset.key === 'alpha_refined' && /^ALPHA REFINEDINDUSTRY38αIINEXT AT100αYOU2,418αIV$/.test(txt(detail())) && page(w).querySelector('.sx-award[data-key="alpha_refined"]').classList.contains('sx-on') && !!detail().querySelector('.sx-alpha .sx-a'), txt(detail()));
-  page(w).querySelector('.sx-award[data-key="feat_dry_well"]').click(); await settle(w, 80);
-  check('…a feat has no NEXT AT', /^WON A RAID THAT TOOK NOTHINGFEATS6×6YOUNOT YET$|^WON A RAID THAT TOOK NOTHINGFEATS6×6YOU0NOT YET$/.test(txt(detail())), txt(detail()));
+  check('pressing a tile chooses it; Alpha figures by K.alpha, NEXT AT in α', detail().dataset.key === 'alpha_refined' && /^ALPHA REFINEDINDUSTRY38αIINEXT AT100αYOU2,418αIV$/.test(txt(detail())) && page(w).querySelector('.sx-award[data-key="alpha_refined"]').classList.contains('sx-on') && !!detail().querySelector('.sx-award-big .sx-alpha .sx-a')
+    && page(w).querySelector('.sx-award[data-key="alpha_refined"]').getAttribute('aria-label') === 'Alpha refined: 38α, tier 2 of 6', txt(detail()));
+  page(w).querySelector('.sx-award-chip[data-key="planets_drained"]').click(); await settle(w, 80);
+  check('…pressing a chip chooses it too: NOT YET and what it takes', detail().dataset.key === 'planets_drained' && /^PLANETS DRAINED DRYINDUSTRY0NOT YETNEXT AT1YOU1I$/.test(txt(detail())) && page(w).querySelector('.sx-award-chip[data-key="planets_drained"]').getAttribute('aria-pressed') === 'true', txt(detail()));
+  page(w).querySelector('.sx-award-ambit[data-key="damage_from_land"]').click(); await settle(w, 80);
+  check('…and an ambit of FIRES FROM', detail().dataset.key === 'damage_from_land' && /^DAMAGE FROM LANDGUNNERY290IINEXT AT500YOU55I$/.test(txt(detail())), txt(detail()));
+  page(w).querySelector('.sx-award-badge[data-key="feat_dry_well"]').click(); await settle(w, 80);
+  check('…a feat has no NEXT AT', /^WON A RAID THAT TOOK NOTHINGFEATS6 TIMESYOUNOT YET$/.test(txt(detail())), txt(detail()));
 }
 p = await open(w, '#lab/dossier/1-4410/awards');
-check('COMBAT NOT RECORDED: unread tiles are dashes and dim; the ledger\'s are read; losses read 0 stay 0', page(w).querySelector('.sx-award[data-key="kills"]').dataset.state === 'unknown' && txt(page(w).querySelector('.sx-award[data-key="kills"]')) === 'KILLS—' && txt(page(w).querySelector('.sx-award[data-key="ore_seized"]')) === 'SEIZED5,200III'
-  && page(w).querySelector('.sx-award-plate[data-family="war"]').dataset.state === 'unknown' && txt(page(w).querySelector('.sx-award-losses')) === 'LOSSESORE FORFEITED0STRUCTS LOST—DAMAGE TAKEN—', txt(page(w).querySelector('.sx-award-losses')));
+{
+  const P = () => page(w), chip = k => P().querySelector('.sx-award-chip[data-key="' + k + '"]');
+  check('each player\'s page opens on that player\'s top award', P().querySelector('.bx.sx-award-detail').dataset.key === 'ore_seized');
+  check('COMBAT NOT RECORDED: absence is not zero. A counter never read is a dashed chip that says —; one read at zero is the name alone', chip('kills').dataset.state === 'unknown' && txt(chip('kills')) === 'KILLS—' && chip('kills').getAttribute('aria-label') === 'Structs destroyed: not recorded'
+    && chip('alpha_infused').dataset.state === 'none' && txt(chip('alpha_infused')) === 'INFUSED' && /dashed/.test(readFileSync(new URL('../../frontend/console/kit.css', import.meta.url), 'utf8').match(/\.sx-award-chip\[data-state="unknown"\] \{[^}]*\}/)[0])
+    && txt(P().querySelector('.sx-award[data-key="ore_seized"]')) === 'SEIZED5,200III', txt(chip('kills')));
+  check('…a family with nothing held is ONE quiet row: its plate and its chips, no tiles; never read, it says so', [...P().querySelectorAll('.sx-award-band')].map(b => b.dataset.family + ':' + b.dataset.state + ':' + b.querySelectorAll('a.sx-award').length + ':' + b.querySelectorAll('.sx-award-chips').length).join() === 'raid:held:3:0,econ:held:2:1,war:none:0:1,gun:none:0:1,def:none:0:1,build:none:0:1,feat:none:0:1'
+    && P().querySelector('.sx-award-plate[data-family="war"]').dataset.state === 'unknown' && P().querySelector('.sx-award-plate[data-family="war"]').dataset.form === 'quiet' && txt(P().querySelector('.sx-award-plate[data-family="war"]')) === 'DESTRUCTIONNOT RECORDED'
+    && [...P().querySelectorAll('.sx-award-band[data-family="gun"] .sx-award-chip')].map(x => txt(x)).join() === 'DEALT—,SHOTS—,SMART—,BALLISTIC—,SPACE—,AIR—,LAND—,WATER—' && !P().querySelector('.sx-award-from'), [...P().querySelectorAll('.sx-award-band')].map(b => b.dataset.family + ':' + b.dataset.state + ':' + b.querySelectorAll('a.sx-award').length + ':' + b.querySelectorAll('.sx-award-chips').length).join());
+  check('…LOSSES: nothing lost that was recorded, so no line', !P().querySelector('.sx-award-losses'));
+}
+p = await open(w, '#lab/dossier/1-707/awards');
+{
+  const P = () => page(w), bands = [...P().querySelectorAll('.sx-award-band')];
+  check('an industrial player (10 of 33): Industry and Construction first; four bands of tiles, then the families with nothing as quiet rows', bands.map(b => b.dataset.family + ':' + b.querySelectorAll('a.sx-award').length).join() === 'econ:3,build:1,war:3,gun:2,raid:0,def:0,feat:0'
+    && P().querySelectorAll('a.sx-award').length === 9 && P().querySelectorAll('a.sx-award-chip').length === 20 && [...bands[0].querySelectorAll('a.sx-award')].map(x => txt(x)).join() === 'REFINED135αIII,DRAINED27IV,EXTRACTED136I'
+    && txt(P().querySelector('.sx-award-plate[data-family="raid"]')) === 'RAIDING0 OF 3' && P().querySelector('.bx.sx-award-detail').dataset.key === 'planets_drained', bands.map(b => b.dataset.family + ':' + b.querySelectorAll('a.sx-award').length).join());
+  check('…no award shows a lone 0: a zero is a chip with the name', ![...P().querySelectorAll('.sx-award-rack .sui-text-display')].some(x => x.textContent === '0') && [...bands[4].querySelectorAll('.sx-award-chip')].map(x => txt(x)).join() === 'WON,LAUNCHED,SEIZED');
+  check('…FIRES FROM with two ambits fired from: all four in the tile, the zeros quiet', [...P().querySelectorAll('.sx-award-from .sx-award-ambit')].map(x => txt(x) + ':' + x.dataset.state).join() === '2:none,0:none,15:earned,0:none' && txt(P().querySelector('.sx-award-plate[data-family="gun"]')) === 'GUNNERYI3 OF 8');
+  check('…no feats: five chips; no losses: no LOSSES line', [...bands[6].querySelectorAll('.sx-award-chip')].length === 5 && !bands[6].querySelector('.sx-award-badge') && !P().querySelector('.sx-award-losses'));
+}
 p = await open(w, '#lab/dossier/1-194/awards');
-check('on your own awards there is no YOU line', !page(w).querySelector('.sx-award-you') && !!page(w).querySelector('.bx.sx-award-detail'));
+check('on your own awards there is no YOU line', !page(w).querySelector('.sx-award-you') && !!page(w).querySelector('.bx.sx-award-detail') && page(w).querySelector('.bx.sx-award-detail').dataset.key === 'alpha_refined');
 
 // ── HULLS ────────────────────────────────────────────────────────────────────
 p = await open(w, '#lab/dossier/1-194/hulls');
@@ -429,5 +468,28 @@ check('not an id', /NOT AN OBJECT ID/.test(txt(p)));
   const src = readFileSync(new URL('../../frontend/console/dossier.js', import.meta.url), 'utf8');
   check('the float is gone: the dossier opens no float of its own', !/Shell\.float\(/.test(src) && typeof w.Dossier.page === 'function');
   check('the page names no id as its main text where a name is known', !/PLAYER 1-88|PLANET 2-8840|GUILD 0-2/.test(txt(await open(w, '#lab/dossier/1-88'))));
+}
+/* ── A planet with no name of its own: called by its owner, and THEIR PLANET on the owner's own page ── */
+{
+  const w = await start();
+  delete w.__PLANET_NAMES__['2-5512']; w.__PLANET_OWNERS__ = { '2-5512': { id: '1-4410', name: 'Gannet-012' } };
+  const orig = w.__FIX__.matrix_refs;
+  w.__FIX__.matrix_refs = a => { const r = typeof orig === 'function' ? orig(a) : orig; for (const c of (r && r.refs) || []) if (c && c.id === '2-5512') delete c.planet_name; return r; };
+  await open(w, '#lab/dossier/1-4410', 300);
+  const place = sec(w, 'OWNS').querySelector('.sx-place');
+  check('a player\'s page says THEIR PLANET for a planet with no name: the DO button and the OWNS row do not repeat the owner', acts(w).includes('WATCH THEIR PLANET') && !acts(w).some(a => /2-5512|GANNET-012\'S/.test(a))
+    && /^OWNSTHEIR PLANET/.test(txt(sec(w, 'OWNS'))) && place.dataset.named === 'owner', acts(w).join() + ' | ' + txt(sec(w, 'OWNS')).slice(0, 40));
+  check('…the id stays on hover and in the accessible name', place.title === "Gannet-012's planet · 2-5512" && place.getAttribute('aria-label') === "Dossier of Gannet-012's planet, planet 2-5512");
+  await open(w, '#lab/dossier/2-5512', 300);
+  check('the planet\'s own page is headed by its owner\'s name, the id in the quiet line', /^GANNET-012'S PLANET/.test(txt(page(w).querySelector('.sx-dossier-name'))) && /^2-5512/.test(state(w)), txt(page(w).querySelector('.sx-dossier-name')) + ' | ' + state(w));
+  check('the owner\'s planet is not a name: a planet is found by its real name only', w.Kit.places.name('2-5512') === '' && w.Kit.placeText('2-5512') === "Gannet-012's planet" && w.Kit.places.words('Raid on 2-5512') === "Raid on Gannet-012's planet");
+  delete w.__PLANET_NAMES__['2-223']; w.__PLANET_OWNERS__['2-223'] = { id: '1-194', name: 'Meridian' };
+}
+{
+  const w = await start();
+  delete w.__PLANET_NAMES__['2-223'];
+  for (const k of ['matrix_refs']) { const orig = w.__FIX__[k]; w.__FIX__[k] = a => { const r = typeof orig === 'function' ? orig(a) : orig; for (const c of (r && r.refs) || []) if (c && c.id === '2-223') delete c.planet_name; return r; }; }
+  await open(w, '#lab/dossier/1-194', 300);
+  check('on your own page an unnamed planet of yours is YOUR PLANET', w.Kit.places.name('2-223') !== '' || (acts(w)[0] === 'OPEN YOUR PLANET' && /^OWNSYOUR PLANET/.test(txt(sec(w, 'OWNS')))), acts(w).join() + ' | ' + txt(sec(w, 'OWNS')).slice(0, 40));
 }
 done();

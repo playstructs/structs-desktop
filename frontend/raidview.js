@@ -556,6 +556,9 @@
   }
 
   function hPosOf(colIndex, colCount) {
+    // The map window's board has no edge: its backdrop goes on beside it (layBackdrop), so every column is the
+    // art that repeats. The game's `left`/`right` tiles end the picture and would stand as a seam mid-window.
+    if (WIN) return 'middle';
     return colIndex === 0 ? 'left' : (colIndex === colCount - 1 ? 'right' : 'middle');
   }
 
@@ -572,7 +575,8 @@
     if (nextAmbit === 'land') bleed.push('url("img/tiles/horizon/horizon-1-2-middle.png")');
     if (prevAmbit) bleed.push('url("' + tileUrl(prevAmbit, 4, 'middle') + '")');
     if (bleed.length) row.style.setProperty('--rv-bleed', bleed.join(', '));
-    row.style.setProperty('--rv-bleed-bg', AMBIT_BG[nextAmbit || prevAmbit] || 'transparent');
+    // Like the row's own tiles, nothing under the art.
+    row.style.setProperty('--rv-bleed-bg', 'transparent');
     // Painter's order matters: the LAST child paints on top, and the builder
     // pushes topAmbit's edge first, horizon, then bottomAmbit's edge — so the
     // next ambit's edge-top ends up on top, exactly as in the game.
@@ -799,16 +803,91 @@
    * they are to the viewer (`player` = yours or your guild's, `enemy` = anyone
    * else's). The board itself is never mirrored: the owner stays on the left. */
   var sideTheme = { def: 'player', atk: 'enemy' };
+  /* Who the window says is looking (`{id, name, pfp}`, given only on a planet
+   * that is not theirs) and what each Player Chunk's portrait is called. */
+  var winViewer = null, winSays = {};
   function setSides(sides) {
     ['def', 'atk'].forEach(function (k) {
       var want = sides && sides[k] === 'enemy' ? 'enemy' : sides && sides[k] === 'player' ? 'player' : sideTheme[k];
       sideTheme[k] = want;
-      var panel = document.querySelector(k === 'def' ? '#rv-hud-bl > .sui-panel' : '#rv-hud-br > .sui-panel');
-      if (!panel) return;
-      panel.classList.toggle('sui-theme-player', want === 'player');
-      panel.classList.toggle('sui-theme-enemy', want === 'enemy');
     });
+    if (WIN && sides) {
+      var v = sides.viewer;
+      winViewer = v && typeof v.id === 'string' && /^1-\d{1,9}$/.test(v.id) ? { id: v.id, name: typeof v.name === 'string' ? v.name : '', pfp: typeof v.pfp === 'string' ? v.pfp : null } : null;
+      winSays = sides.says && typeof sides.says === 'object' ? sides.says : {};
+    }
+    seatBars();
+    if (WIN && state.snapshot) renderHeader();
     if (state.selectedId || state.selectedTile) applySelection(state.selectedId);
+  }
+  /* ── Who stands in which Player Chunk (`win=1`) ───────────────────────────
+   * The owner is always in one. On the viewer's own planet, and whenever a
+   * fleet is at the planet (a raid, a visit), the bars are the board's own
+   * sides, as the game seats them: the owner bottom left, the raider bottom
+   * right. On someone else's planet with no fleet there, the viewer has the
+   * game's own seat, bottom left, and the OWNER the mirrored bar bottom right,
+   * in the theme of what they are to the viewer; the owner's Action Chunk goes
+   * with them (the chunk and its connector change bars; nothing is redrawn). */
+  function awaySeats() {
+    var snap = state.snapshot;
+    if (!WIN || !winViewer || !snap || !snap.owner || snap.owner === winViewer.id || state.controlled[snap.owner]) return false;
+    return !(snap.raiding_fleet || state.raidingFleet);
+  }
+  var seatedAway = null;
+  function seatBars() {
+    var bl = document.querySelector('#rv-hud-bl > .sui-panel'), br = document.querySelector('#rv-hud-br > .sui-panel');
+    if (!bl || !br) return;
+    var away = awaySeats();
+    var theme = function (panel, want) { panel.classList.toggle('sui-theme-player', want === 'player'); panel.classList.toggle('sui-theme-enemy', want === 'enemy'); };
+    theme(bl, away ? 'player' : sideTheme.def);
+    theme(br, away ? sideTheme.def : sideTheme.atk);
+    if (!WIN || away === seatedAway) return;
+    seatedAway = away;
+    var dc = document.getElementById('rv-def-chunk'), dk = document.getElementById('rv-def-connector');
+    var ac = document.getElementById('rv-atk-chunk'), ak = document.getElementById('rv-atk-connector');
+    if (!dc || !dk || !ac || !ak) return;
+    // Left bar: Player Chunk, connector, Action Chunk. Right bar: the mirror.
+    var leftEnd = bl.querySelector('.sui-panel-edge-right'), rightStart = br.querySelector('.sui-panel-edge-left');
+    var L = away ? [ak, ac] : [dk, dc], Rr = away ? [dc, dk] : [ac, ak];
+    L.forEach(function (n) { bl.insertBefore(n, leftEnd); });
+    Rr.slice().reverse().forEach(function (n) { br.insertBefore(n, rightStart.nextSibling); });
+    document.documentElement.setAttribute('data-seats', away ? 'away' : 'board');
+  }
+  /* The seats for the HUD's two bars while the viewer is away from home
+   * (raidview-hud.js `seats`); null leaves the board's own. */
+  function winSeats(snap, viewerCharge) {
+    if (!awaySeats()) return null;
+    var me = winViewer;
+    return {
+      left: { id: me.id, name: me.name, charge: chargeOfPlayer(me.id, viewerCharge), pfp: me.pfp, label: 'You' },
+      right: { id: snap.owner, name: snap.owner_name, charge: chargeOfPlayer(snap.owner, snap.owner_charge), pfp: snap.owner_pfp, label: snap.owner_label || 'Planet owner' },
+    };
+  }
+  /* Each portrait says who it is and opens that player's dossier (the window
+   * opens it: this page only says which player was pressed). */
+  function namePortraits() {
+    if (!WIN) return;
+    var snap = state.snapshot || {}, away = awaySeats();
+    var raider = snap.raider_id || '';
+    [['def', away ? 'viewer' : 'owner'], ['atk', away ? 'owner' : 'raider']].forEach(function (pair) {
+      var a = document.getElementById('rv-' + pair[0] + '-portrait');
+      if (!a) return;
+      var pid = pair[1] === 'viewer' ? (winViewer && winViewer.id) : pair[1] === 'owner' ? snap.owner : raider;
+      var says = typeof winSays[pair[1]] === 'string' ? winSays[pair[1]] : '';
+      a.setAttribute('data-seat', pair[1]);
+      if (pid) a.setAttribute('data-player', pid); else a.removeAttribute('data-player');
+      if (says) a.setAttribute('aria-label', says); else a.removeAttribute('aria-label');
+      a.setAttribute('role', 'button');
+      if (a._rvDoor) return;
+      a._rvDoor = true;
+      a.addEventListener('click', function (e) {
+        e.preventDefault();
+        var p = a.getAttribute('data-player');
+        if (!p || !window.parent || window.parent === window) return;
+        var origin = String(location.origin || '');
+        try { window.parent.postMessage({ type: 'rv-dossier', player: p }, origin === 'null' || !origin ? '*' : origin); } catch (err) { /* gone */ }
+      });
+    });
   }
 
   function setBoardScale(opts) {
@@ -924,6 +1003,39 @@
     }
   }
 
+  /* The backdrop beside a board narrower than the window (`win=1`). It is the
+   * board's own art, made the way the board's cells are: every row carries, on
+   * each side, a run of whole tiles of the art that row repeats (`--rv-bleed`,
+   * the same `middle` tiles its columns show), the same size and the same
+   * background rules as a cell, anchored to the row's own edge and cut where
+   * the window ends. So it has the row's height, the row's place and the
+   * board's scale by construction, at every step, size and scroll position.
+   * `side` is the room each side, in the board's pixels (before its zoom). */
+  function layBackdrop(map, side) {
+    side = side > 0 ? side : 0;
+    var n = Math.min(64, Math.ceil(side / 128));
+    Array.prototype.forEach.call(map.querySelectorAll('.rv-row'), function (row) {
+      var had = row.querySelectorAll(':scope > .rv-bleed');
+      if (!n) { Array.prototype.forEach.call(had, function (b) { b.remove(); }); return; }
+      var art = row.style.getPropertyValue('--rv-bleed') || 'none', under = row.style.getPropertyValue('--rv-bleed-bg') || 'transparent';
+      ['l', 'r'].forEach(function (k, i) {
+        var box = had[i];
+        if (!box) { box = el('div', 'rv-bleed rv-bleed-' + k); box.setAttribute('aria-hidden', 'true'); row.appendChild(box); }
+        while (box.childNodes.length > n) box.removeChild(box.lastChild);
+        while (box.childNodes.length < n) {
+          var t = el('div', 'rv-bleed-tile');
+          t.style.backgroundImage = art; t.style.backgroundColor = under;
+          box.appendChild(t);
+        }
+        box.style.width = side + 'px';
+      });
+    });
+    // The fog runs on to the window's edge.
+    var fog = map.querySelector('.rv-fog');
+    if (fog) { fog.style.width = 'auto'; fog.style.right = (-side) + 'px'; }
+    map.setAttribute('data-bleed', String(n));
+  }
+
   /* The map window: no fit. The step the window chose, at the HUD's own tier;
    * the board pans in whatever it overflows. A quiet planet opens on the top of
    * the board (space, air and land at half size) with the board centred; the
@@ -947,10 +1059,10 @@
     var edgeRow = 128 * scale, UNIT = 'px';
     sc.style.paddingTop = Math.max(0, Math.round(winInset.top - edgeRow)) + UNIT;
     sc.style.paddingBottom = Math.max(0, Math.round(winInset.bottom - edgeRow)) + UNIT;
-    // The backdrop each side needs, in tiles: exactly what is spare, so the
-    // strips never make the view scrollable.
+    // The backdrop each side needs, in the board's own pixels: exactly what is
+    // spare, so it never makes the view scrollable.
     var spare = sc.clientWidth - boardCols * 128 * scale;
-    map.style.setProperty('--rv-bleed-t', String(spare > 0 ? spare / 2 / scale / 128 : 0));
+    layBackdrop(map, spare > 0 ? spare / 2 / scale : 0);
     if (centre) {
       var restore = function () {
         sc.scrollTop = first ? 0 : Math.max(0, Math.min(sc.scrollHeight - sc.clientHeight, centre.y * sc.scrollHeight - sc.clientHeight / 2));
@@ -3555,6 +3667,7 @@
     // Live charge (per block heartbeat) for a player, else the snapshot's figure.
     chargeOfPlayer: function (pid, fallback) { return chargeOfPlayer(pid, fallback); },
     chargeSince: function (last) { return chargeSince(last); },
+    seats: function (snap, viewerCharge) { return winSeats(snap, viewerCharge); },
   });
   /* The corner HUD's power reading carries its unit ("5 KW / 7 KW", not "5k/7k"). The map window shows that HUD
    * in FULL MAP; the Simulator has no power reading. */
@@ -3563,7 +3676,9 @@
     return m ? m[1] + ' ' + m[2].toUpperCase() + 'W / ' + m[3] + ' ' + m[4].toUpperCase() + 'W' : String(text == null ? '' : text).toUpperCase();
   }
   var renderHeader = function () {
+    seatBars();
     hud.renderHeader();
+    namePortraits();
     var snap = state.snapshot, energy = document.getElementById('rv-energy');
     if (energy && snap && !snap.sim && params.sim !== '1' && snap.owner_energy) energy.textContent = wattsPair(snap.owner_energy);
   };
@@ -4700,6 +4815,7 @@
     _applyAttacks: applyAttacks,
     _applyDelta: applyDelta,
     _queue: function () { return queue; },
+    _layBackdrop: function (side) { var m = document.getElementById('rv-map'); if (m) layBackdrop(m, side); },
     isAttackSequence: isAttackSequence,
     // Status-indicator logic is a pure function of (struct, selection) and is
     // the part most likely to drift from the game — assert it directly.

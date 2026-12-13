@@ -87,10 +87,20 @@
         chat().myCharge = mine;
         paintComposerIdentity();
       }
+      var br = document.getElementById('rv-hud-br');
+      // The map window may seat the bars itself (a visit to someone else's
+      // quiet planet: you bottom left, the owner bottom right). Each seat is
+      // {id, name, charge, pfp, label}; no right seat hides that bar.
+      var seats = typeof ctx.seats === 'function' ? ctx.seats(snap, mine) : null;
+      if (seats && seats.left) {
+        renderSide('def', seats.left.id, seats.left.name, seats.left.charge, seats.left.pfp, seats.left.label);
+        if (br) br.classList.toggle('hidden', !seats.right);
+        if (seats.right) renderSide('atk', seats.right.id, seats.right.name, seats.right.charge, seats.right.pfp, seats.right.label);
+        return;
+      }
       renderSide('def', snap.owner, snap.owner_name, chargeOfPlayer(snap.owner, snap.owner_charge), snap.owner_pfp,
         snap.owner_label || 'Defender — planet owner');
       var raiding = snap.raiding_fleet || state().raidingFleet;
-      var br = document.getElementById('rv-hud-br');
       if (br) br.classList.toggle('hidden', !raiding);
       if (raiding) {
         renderSide('atk', snap.raider_id || raiding, snap.raider_name, chargeOfPlayer(snap.raider_id, snap.raider_charge),

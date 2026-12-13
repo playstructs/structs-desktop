@@ -309,6 +309,12 @@
     alpha_refined: 38000000, ore_mined: 2400, alpha_infused: 12000000, planets_drained: 0, structs_built: 96,
     feat_breach_kill: 1, feat_dry_well: 6, feat_double_tap: 2, feat_payback: 0, armour_piercer: 1, ore_forfeited: 3310, structs_lost: 58, damage_taken: 2060 };
   /* COMBAT NOT RECORDED: only the ledger's counters are known. */
+  /* An industrial player who has fought a little (HALYARD, 1-707): 10 of 33, most counters read at zero, no feats, no losses. */
+  const INDUSTRIAL = { raids_won: 0, raids_launched: 0, ore_seized: 0, kills: 4, cmd_kills: 1, fleet_kills: 4, ground_kills: 0, counter_kills: 0, defender_kills: 0,
+    damage_dealt: 17, shots_fired: 0, smart_damage: 0, ballistic_damage: 17, damage_from_space: 2, damage_from_air: 0, damage_from_land: 15, damage_from_water: 0,
+    raids_repelled: 0, damage_blocked: 0, damage_absorbed: 0, evaded_jam: 0, evaded_stealth: 0, evaded_other: 0,
+    alpha_refined: 135000000, ore_mined: 136, alpha_infused: 0, planets_drained: 27, structs_built: 234,
+    feat_breach_kill: 0, feat_dry_well: 0, feat_double_tap: 0, feat_payback: 0, armour_piercer: 0, ore_forfeited: 0, structs_lost: 0, damage_taken: 0 };
   const REPL = { raids_won: 14, raids_launched: 22, ore_seized: 5200, alpha_refined: 4000000, ore_mined: 310, alpha_infused: 0, planets_drained: 0, ore_forfeited: 0 };
   /* Busiest first, as the record serves them. A hull's BUILT counts the builds whose struct can still be named, so it can be fewer than its LOST. */
   const HULLS = [['Battleship', 6, 1, 9, 64, 2], ['Starfighter', 14, 2, 7, 52, 8], ['Stealth Bomber', 8, 1, 6, 44, 3], ['Cruiser', 6, 0, 5, 36, 2], ['Command Ship', 2, 1, 4, 20, 4], ['Mobile Artillery', 7, 1, 3, 28, 2],
@@ -319,6 +325,8 @@
     '1-88': { coverage: { combat: 'full' }, unavailable: {}, counters: THEIRS, hulls: [{ type: 'Cruiser', built: 4, lost: 2, kills: 31, damage: 90, destroyed: 5 }], ambits: { damage: { water: 90 }, kills: { water: 31 } } },
     '1-4410': { coverage: { combat: 'none' }, unavailable: {}, counters: REPL, hulls: [], ambits: { damage: {}, kills: {} } },
     '1-61': { coverage: { combat: 'none' }, unavailable: {}, counters: { raids_won: 0 }, hulls: [], ambits: { damage: {}, kills: {} } },
+    '1-707': { coverage: { combat: 'full' }, unavailable: {}, counters: INDUSTRIAL, hulls: [{ type: 'Tank', built: 3, lost: 0, kills: 3, damage: 15, destroyed: 0 }, { type: 'Command Ship', built: 1, lost: 0, kills: 1, damage: 2, destroyed: 0 },
+      { type: 'Ore Extractor', built: 118, lost: 0, kills: null, damage: null, destroyed: 0 }, { type: 'Ore Refinery', built: 112, lost: 0, kills: null, damage: null, destroyed: 0 }], ambits: { damage: { space: 2, air: 0, land: 15, water: 0 }, kills: { space: 1, air: 0, land: 3, water: 0 } } },
   };
   const PEOPLE = {
     '1-194': { name: 'Meridian', guildId: '0-1', guildRank: '4', planetId: '2-223', fleetId: '9-194', substationId: '4-12', address: 'structs1q8d7meridian0k4f2a',
@@ -328,6 +336,7 @@
     '1-4410': { name: 'Gannet-012', guildId: '0-1', guildRank: '96', planetId: '2-5512', fleetId: '9-4410', substationId: '4-12', address: 'structs1gannet012',
       grid: { ore: '61', capacity: '0', load: '10000', structsLoad: '0', lastAction: '2610040' }, alpha: '2000000' },
     '1-61': { name: 'Marrow', guildId: '0-2', guildRank: '1', planetId: '2-611', fleetId: '9-61', substationId: '', address: 'structs1marrow', grid: { ore: '71', capacity: '8000', load: '500', structsLoad: '7', lastAction: '2612400' }, alpha: '12000000' },
+    '1-707': { name: 'Halyard', guildId: '0-2', guildRank: '6', planetId: '', fleetId: '', substationId: '', address: 'structs1halyard', grid: { ore: '0', capacity: '0', load: '900', structsLoad: '0', lastAction: '2612300' }, alpha: '135000000' },
     '1-62': { name: 'Tidemark', guildId: '0-2', guildRank: '4', planetId: '', fleetId: '', substationId: '', address: 'structs1tidemark', grid: {}, alpha: '0' },
     '1-12': { name: 'Sable', guildId: '0-1', guildRank: '1', planetId: '2-17', fleetId: '9-12', substationId: '4-12', address: 'structs1sable', grid: { ore: '0', capacity: '0', load: '100', structsLoad: '0', lastAction: '2612430' }, alpha: '9120000000' },
   };

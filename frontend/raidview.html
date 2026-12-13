@@ -787,17 +787,17 @@
     html[data-win] #rv-scroll { padding: 0; scrollbar-width: none; }
     html[data-win] #rv-scroll::-webkit-scrollbar { display: none; }
     html[data-win] #rv-foot, html[data-win] .rv-band, html[data-win] .rv-action-identity { display: none; }
-    /* Beside a board narrower than the window the map's backdrop goes on: each row repeats its own middle tile
-       (raidview.js sets `--rv-bleed` on the row and `--rv-bleed-t`, the tiles needed each side, on the map), and
-       the fog runs on to the window's edge. */
-    html[data-win] #rv-map { --rv-bleed-t: 0; }
+    /* Beside a board narrower than the window the map's backdrop goes on (raidview.js layBackdrop): each row
+       carries a run of whole tiles on each side, each tile a cell's own box with a cell's own background rules
+       (the art at its natural size, so the board's zoom scales both alike), anchored to the row's edge and cut
+       at the window's. The fog runs on to the window's edge; a folded band's dark strip does too. */
     html[data-win] #rv-map .rv-row { position: relative; }
-    html[data-win] #rv-map .rv-row::before, html[data-win] #rv-map .rv-row::after { content: ''; position: absolute; top: 0; bottom: 0;
-      z-index: -1; pointer-events: none; width: calc(var(--tile-width) * var(--rv-bleed-t)); background-color: var(--rv-bleed-bg); background-image: var(--rv-bleed);
-      background-repeat: repeat-x; background-size: var(--tile-width) var(--tile-height); image-rendering: pixelated; }
-    html[data-win] #rv-map .rv-row::before { right: 100%; background-position: right top; }
-    html[data-win] #rv-map .rv-row::after { left: 100%; background-position: left top; }
-    html[data-win] #rv-map .rv-fog { width: auto !important; right: calc(var(--tile-width) * var(--rv-bleed-t) * -1); }
+    html[data-win] #rv-map .rv-bleed { position: absolute; top: 0; height: var(--tile-height); z-index: -1; display: flex; overflow: hidden; pointer-events: none; }
+    html[data-win] #rv-map .rv-bleed-l { right: 100%; flex-direction: row-reverse; }
+    html[data-win] #rv-map .rv-bleed-r { left: 100%; }
+    html[data-win] #rv-map .rv-bleed-tile { flex: none; width: var(--tile-width); height: var(--tile-height);
+      background-repeat: no-repeat; background-position: center; image-rendering: pixelated; }
+    html[data-win] #rv-map .rv-fold { box-shadow: calc(var(--tile-width) * -64) 0 0 var(--border-neutral-dark), calc(var(--tile-width) * 64) 0 0 var(--border-neutral-dark); }
     /* The simulator window (`sim=1` with `hud=0`): its panels carry both
        players' portraits and charge, so each bottom bar keeps only its action
        chunk, and stands down altogether while it has none to show. */

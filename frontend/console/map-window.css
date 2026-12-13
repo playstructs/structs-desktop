@@ -75,8 +75,8 @@
 .mw-drawer .sui-screen, .mw-ticket .sui-screen { flex-grow: 1; min-height: 0; }
 .mw-drawer .sui-page-body-screen, .mw-ticket .sui-page-body-screen { height: 100%; overflow: hidden; }
 .mw-drawer-body { box-sizing: border-box; height: 100%; display: flex; flex-direction: column; gap: var(--spacing-sm); padding: var(--spacing-sm) var(--spacing-md); overflow: hidden auto; }
-/* MESSAGES and ROSTER: the right edge, under the Status Bar's first row, at most a quarter of the window. */
-.mw-drawer-messages, .mw-drawer-roster { inset-inline-end: var(--spacing-xs); top: calc(var(--mw-top) + var(--spacing-md)); bottom: var(--spacing-xs); width: 25%; min-width: 0; }
+/* MESSAGES and ROSTER: the right edge, under the Status Bar's first row, a quarter of the window, never so narrow that a struct's name is cut. */
+.mw-drawer-messages, .mw-drawer-roster { inset-inline-end: var(--spacing-xs); top: calc(var(--mw-top) + var(--spacing-md)); bottom: var(--spacing-xs); width: 25%; min-width: min(280px, calc(100% - 2 * var(--spacing-xs))); }
 /* LOG: the foot of the window, in place of the bottom bars while it is read. */
 .mw-drawer-log { inset-inline: var(--spacing-xs); bottom: var(--spacing-xs); height: 30%; }
 .mw-head { flex: none; gap: var(--spacing-sm); }
@@ -92,6 +92,13 @@
 .mw-unit > .el { flex: 1 1 0; min-width: 0; }
 .mw-unit > :not(.el) { flex: none; }
 .mw-amb { flex: none; }
+/* The struct type's picture: the map's own still, its layers stacked, in the box the ambit icon had (the art is
+   128px drawn small: smoothed, never pixelated). The ambit is the small mark after the name. */
+.mw-type { position: relative; flex: none; display: block; width: var(--icon-md); height: var(--icon-md); overflow: hidden; }
+/* A still is a 128px tile with the struct in its middle: the tile's empty margin is cut, so the struct fills the box. */
+.mw-type img { position: absolute; left: -40%; top: -40%; width: 180%; height: 180%; object-fit: contain; }
+.mw-type.mw-wreck { opacity: .35; }
+.mw-amb-mark { flex: none; }
 /* The game's health bar, out of its tile: the same 48px bar in its 2px frame. */
 .mw-health { position: static; flex: none; display: flex; width: 48px; background-color: var(--border-neutral-dark); border: 2px solid var(--border-neutral-dark); }
 .mw-health .struct-health-bar { display: flex; width: 100%; height: 4px; justify-content: space-between; gap: 2px; }

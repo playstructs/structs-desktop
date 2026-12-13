@@ -217,6 +217,30 @@ check('merged: a command no room on screen answers still has an owner', (await g
       const left = P.learn({ rows: [{ planet_id: '2-600', planet_name: 'Said Beside' }, { planet_id: '2-601' }, { Player: { planetId: '2-602', planetName: 'Camel Case' } }], names: { '2-603': { name: 'From Names', owner: '1-5' } }, words: 'Raid on 2-604 by 1-88', planet_id: '2-600' });
       check('K.places.learn: names said beside an id are kept (planet_name, planetName, a names map); the ids it does not know are returned to ask for', P.name('2-600') === 'Said Beside' && P.name('2-602') === 'Camel Case' && P.name('2-603') === 'From Names' && left.sort().join() === '2-601,2-604', left.join());
       check('K.places: a name is never made up — an empty name, the id itself or another id is no name', (P.set('2-700', ''), P.set('2-701', '2-701'), P.set('2-702', ' 2-9 '), P.name('2-700') + P.name('2-701') + P.name('2-702')) === '' && K.placeText('2-701') === '2-701');
+      // An unnamed planet is called by its owner, as the game's own raid card is; the id only when the owner is unknown too.
+      {
+        P.set('2-111076', '', { id: '1-4410', name: 'Gary-Carter' });
+        const by = K.place('2-111076'), roomy2 = K.place('2-111076', null, { room: true }), brief = K.place('2-111076', null, { brief: true, link: false }), theirs = K.place('2-111076', null, { unnamed: 'THEIR PLANET' }), cut = K.place('2-111076', null, { cut: 12 });
+        check('K.place: an unnamed planet reads <OWNER>\'S PLANET, the id on the title and in the accessible name', by.textContent === "GARY-CARTER'S PLANET" && by.title === "Gary-Carter's planet · 2-111076"
+          && by.getAttribute('aria-label') === "Map of Gary-Carter's planet, planet 2-111076" && by.dataset.named === 'owner', by.textContent + ' | ' + by.title);
+        check('K.place: with room the id sits beside it in the hint tone; {brief} is the owner alone (under a PLANET heading); {unnamed} is the caller\'s own word; {cut} cuts it like any name',
+          roomy2.textContent === "GARY-CARTER'S PLANET2-111076" && roomy2.querySelector('.sx-place-id').classList.contains('sui-text-hint') && brief.textContent === 'GARY-CARTER' && brief.title === "Gary-Carter's planet · 2-111076"
+          && theirs.textContent === 'THEIR PLANET' && theirs.title === "Gary-Carter's planet · 2-111076" && cut.textContent === 'GARY-CARTER…', [roomy2.textContent, brief.textContent, theirs.textContent, cut.textContent].join(' | '));
+        check('K.placeText / Shell.placeName / K.places.words / K.planetDoor: the owner form everywhere a name would be', K.placeText('2-111076') === "Gary-Carter's planet" && a.Shell.placeName('2-111076', null, true) === "Gary-Carter's planet · 2-111076"
+          && P.words('Raid on 2-111076 · 2-4410') === "Raid on Gary-Carter's planet · Brell IV" && P.tip('Raid on 2-111076') === "Gary-Carter's planet · 2-111076" && P.label('2-111076') === "Gary-Carter's planet"
+          && K.planetDoor('2-111076').getAttribute('aria-label') === "Map of Gary-Carter's planet · 2-111076");
+        check('K.places: an owner\'s planet is not a NAME (a planet is found by its real name), and a real name wins', P.name('2-111076') === '' && P.by('2-111076') === "Gary-Carter's planet" && P.owner('2-111076').id === '1-4410'
+          && (P.set('2-111077', 'Real Name', { id: '1-4410', name: 'Gary-Carter' }), K.placeText('2-111077') === 'Real Name' && P.by('2-111077') === '' && K.place('2-111077').dataset.named === '1'));
+        check('K.places: an owner with no name, or an id for a name, is no owner: the planet stays its id', (P.set('2-111078', '', { id: '1-9', name: '1-9' }), P.set('2-111079', '', { id: 'x', name: 'Someone' }), K.placeText('2-111078') === '2-111078' && K.placeText('2-111079') === '2-111079'));
+        a.__PLANET_OWNERS__ = { '2-9001': { id: '1-88', name: 'Kestrel' } };
+        const lateBy = K.place('2-9002'), fromRead = K.place('2-111080'); a.__PLANET_OWNERS__['2-111080'] = { id: '1-61', name: 'Tern' };
+        await new Promise(r => a.setTimeout(r, 40));
+        check('K.places.need: the names read says whose each unnamed planet is (`owners`), and a place drawn early fills itself in', fromRead.textContent === "TERN'S PLANET" && lateBy.textContent === '2-9002', fromRead.textContent + ' | ' + lateBy.textContent);
+        a.localStorage.setItem('structs.console.hide-names', '1');
+        const hid = a.Shell.hideNames && a.Shell.hideNames();
+        check('with names hidden an unnamed planet of another player is its id', !hid || (K.placeText('2-111076') === '2-111076' && K.place('2-111076').textContent === '2-111076'), K.placeText('2-111076'));
+        a.localStorage.removeItem('structs.console.hide-names');
+      }
       const late = K.place('2-17'); const before = late.textContent; await new Promise(r => a.setTimeout(r, 40));
       check('K.place: drawn before its name is known, it asks once (mcp_planet_names) and fills itself in', before === '2-17' && late.textContent === 'PROXIMA THRUN' && late.title === 'Proxima Thrun · 2-17' && a.__CALLS__.some(c => c.command === 'mcp_planet_names' && c.args.ids.includes('2-17')), before + ' → ' + late.textContent);
     }

@@ -657,7 +657,7 @@
     if (kind === '1' && known.players[id]) return K.up(known.players[id]);
     if (kind === '0' && known.guilds[id]) return K.up(known.guilds[id]);
     /* A planet by its name (kit.js K.places). One a pushed frame names for the first time is asked about; the next paint has it. */
-    if (kind === '2') { if (K.places.name(id)) return K.up(K.places.name(id)); if (!K.places.known(id)) K.places.need([id]); }
+    if (kind === '2') { const said = K.places.label(id); if (said !== id) return K.up(said); if (!K.places.known(id)) K.places.need([id]); }
     if (kind === '5' && known.structs[id]) return K.up(known.structs[id]) + ' ' + id;
     return (KIND[kind] || 'OBJECT') + ' ' + id;
   }

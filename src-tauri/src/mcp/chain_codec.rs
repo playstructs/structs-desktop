@@ -134,6 +134,20 @@ mod tests {
     }
 
     #[test]
+    fn an_explore_carries_its_planet_name() {
+        let name = crate::mcp::planet_namer::generate();
+        let bytes = encode(
+            "/structs.structs.MsgPlanetExplore",
+            &serde_json::json!({ "playerId": "1-77", "name": name }),
+            "structs1signer",
+        )
+        .unwrap();
+        let msg = decode("/structs.structs.MsgPlanetExplore", &bytes);
+        assert_eq!(msg.get_field_by_name("playerId").unwrap().as_str(), Some("1-77"));
+        assert_eq!(msg.get_field_by_name("name").unwrap().as_str(), Some(name.as_str()));
+    }
+
+    #[test]
     fn snake_case_and_camel_case_keys_encode_identically() {
         let a = encode(
             "/structs.structs.MsgStructActivate",

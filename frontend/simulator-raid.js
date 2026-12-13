@@ -131,7 +131,7 @@
   var placeAsked = null;
   function placeSaid(s) {
     var P = K.places, n = P ? K.placeText(V.planet, s && s.planet_name) : V.planet;
-    if (P && n === V.planet && !P.known(V.planet) && placeAsked !== V.planet) { placeAsked = V.planet; P.need([V.planet]).then(function () { if (P.name(V.planet)) draw(); }); }
+    if (P && n === V.planet && !P.known(V.planet) && placeAsked !== V.planet) { placeAsked = V.planet; P.need([V.planet]).then(function () { if (K.placeText(V.planet) !== V.planet) draw(); }); }
     return n !== V.planet ? n : 'Planet ' + V.planet;
   }
   function placeHead(s) {

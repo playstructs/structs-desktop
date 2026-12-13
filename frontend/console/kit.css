@@ -538,6 +538,9 @@ a.bx.sx-row.sx-door-row { padding-inline-end: 18px; }
 .sx-standing-line { display: flex; align-items: center; gap: var(--spacing-sm); min-height: 20px; }
 .sx-standing-num { line-height: 20px; }
 .sx-standing-fam:not([data-state="held"]) .sx-award-pips { opacity: 0.5; }
+/* No tier is said quietly: a small 0 (or —), never a large one. */
+.sx-standing-fam:not([data-state="held"]) .sx-standing-num, .sx-award-side[data-tier="0"] > .sx-award-vs-num, .sx-award-side[data-tier=""] > .sx-award-vs-num { font-size: 8px; }
+.sx-award-amb[data-zero="true"] > .sui-icon { opacity: 0.4; }
 @container sx-room (max-width: 620px) { .sx-standing { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: var(--spacing-sm); } }
 /* Six pips, lit to the tier. A feat has one. */
 .sx-award-pips { display: inline-flex; flex: none; gap: 1px; width: 30px; }
@@ -547,49 +550,81 @@ a.bx.sx-row.sx-door-row { padding-inline-end: 18px; }
 .sx-award-art { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; overflow: hidden; }
 .sx-award-art > img { width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
 .sx-award-art.sx-award-glyph { color: var(--accent-secondary); }
+/* A sprite icon has its own size (16 to 32): in a mark it is drawn at the mark's. */
+.sx-award-art.sx-award-glyph > i.sui-icon:not([class*=" icon-"]) { width: 100%; height: 100%; }
+.sx-award-chip > i.sui-icon, .sx-award-badge > i.sui-icon, .sx-award-ambit > i.sui-icon { width: 16px; height: 16px; flex: none; }
 /* The rack: one band a family: its plate in the first column, then its awards. */
-.sx-award-rack { display: grid; grid-template-columns: 96px repeat(6, minmax(0, 1fr)); gap: 2px; align-self: stretch; min-width: 0; }
-.sx-award, .sx-award-plate { box-sizing: border-box; display: flex; flex-direction: column; gap: 0; min-width: 0; min-height: 40px; padding: 1px 2px 3px 3px; border: 1px solid var(--border-subtle); text-decoration: none; }
-a.sx-award { cursor: pointer; }
-.sx-award-plate { grid-column-start: 1; border-color: var(--accent-secondary); background: var(--surface-default); padding: 1px 4px 2px; }
-.sx-award-plate[data-state="unknown"] { opacity: 0.55; }
-.sx-award-plate .sx-award-name { color: var(--accent-secondary); }
-.sx-award-plate > .sx-award-mid > .sui-text-display { line-height: 18px; }
-.sx-award-top { min-height: 14px; gap: 3px; align-self: stretch; }
-.sx-award-top > .sx-award-art.sx-award-glyph { color: var(--text-hint); }
-.sx-award-name { flex: 1; min-width: 0; text-transform: uppercase; line-height: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sx-award-mid { min-height: 16px; gap: 0; align-self: stretch; }
-.sx-award-mid > .sui-text-display { line-height: 16px; }
-.sx-award > .sx-award-pips { width: auto; align-self: stretch; margin-top: auto; }
-.sx-award .sx-award-pips > i { height: 3px; }
-.sx-award[data-state="earned"], .sx-award[data-state="max"] { border-color: var(--border); background: var(--surface-default); }
-.sx-award[data-state="earned"] .sx-award-top > .sx-award-art.sx-award-glyph, .sx-award[data-state="max"] .sx-award-top > .sx-award-art.sx-award-glyph { color: var(--accent-primary); }
-.sx-award:not([data-state="earned"]):not([data-state="max"]) .sx-award-pips { opacity: 0.5; }
-/* Not recorded is dimmer than not yet: nothing is known of it. */
-.sx-award[data-state="unknown"] { opacity: 0.4; }
-a.sx-award:hover, a.sx-award:focus-visible { background: var(--surface-player-highlight); }
-.sx-award.sx-on { background: var(--surface-player-highlight); border-color: var(--accent-primary); opacity: 1; }
-/* FIRES FROM: four ambit figures in one tile, two tiles wide. */
-.sx-award-from { grid-column: span 2; }
-.sx-award-ambits { display: flex; gap: 1px; align-self: stretch; }
-.sx-award-ambit { flex: 1; gap: 2px; min-width: 0; }
-.sx-award-ambit > .ln { min-height: 16px; gap: 2px; }
-.sx-award-ambit > .sx-award-pips { width: auto; align-self: stretch; }
-/* LOSSES: one plain line under the rack. */
-.sx-award-losses { min-height: 16px; gap: var(--spacing-lg); padding: 0 4px; flex-wrap: wrap; }
+.sx-dossier-body:has(> .sx-award-view) { flex: 1 1 auto; }
+.col.sx-award-view { flex: 1 1 auto; }
+/* The columns of tiles a band holds: every band has the same, so the tiles line up down the page. */
+.sx-award-rack { --sx-award-cols: 6; display: flex; flex-direction: column; gap: var(--spacing-sm); flex: 1 1 auto; align-self: stretch; min-width: 0; }
+@container sx-room (min-width: 1210px) { .sx-award-rack { --sx-award-cols: 8; } }
+@container sx-room (min-width: 1480px) { .sx-award-rack { --sx-award-cols: 10; } }
+@container sx-room (max-width: 925px) { .sx-award-rack { --sx-award-cols: 5; } }
+@container sx-room (max-width: 793px) { .sx-award-rack { --sx-award-cols: 4; } }
+@container sx-room (max-width: 661px) { .sx-award-rack { --sx-award-cols: 3; } }
+/* A band: the family's plate at the left, its awards on a fixed grid of columns (the same in every band). */
+.sx-award-band { display: grid; grid-template-columns: 126px minmax(0, 1fr); column-gap: var(--spacing-md); align-items: stretch; min-width: 0; }
+/* With room to spare a band of tiles is a little taller, never more than a fifth. */
+.sx-award-band[data-state="held"] { flex: 1 1 auto; max-height: 66px; min-height: min-content; }
+.sx-award-plate { box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; min-width: 0; padding: 1px 0 1px var(--spacing-md); border-left: 2px solid var(--accent-secondary); background: var(--surface-default); }
+.sx-award-plate[data-form="quiet"] { border-left-color: var(--border); background: none; }
+.sx-award-plate[data-state="unknown"] { opacity: 0.6; }
+.sx-award-fam { line-height: 14px; white-space: nowrap; color: var(--accent-secondary); }
+.sx-award-plate[data-form="quiet"] > .sx-award-fam { color: var(--text-hint); }
+.sx-award-famline { min-height: 16px; gap: var(--spacing-sm); padding-right: var(--spacing-sm); }
+.sx-award-plate[data-form="head"] > .sx-award-famline { min-height: 28px; }
+.sx-award-famnum { line-height: 24px; }
+.sx-award-cells { display: flex; flex-wrap: wrap; gap: var(--spacing-sm); min-width: 0; align-items: stretch; align-content: stretch; }
+/* A tile: an award that is held. Its name, its mark and its figure, its six rungs and its tier. */
+.sx-award { flex: 0 0 calc((100% - (var(--sx-award-cols) - 1) * var(--spacing-sm)) / var(--sx-award-cols)); box-sizing: border-box; display: flex; flex-direction: column; justify-content: space-between; min-width: 0; padding: 1px var(--spacing-sm) 2px var(--spacing-sm); border: 1px solid var(--border); background: var(--surface-default); text-decoration: none; }
+a.sx-award, a.sx-award-chip, a.sx-award-badge, a.sx-award-ambit { cursor: pointer; }
+.sx-award-name { line-height: 12px; white-space: nowrap; min-width: 0; }
+.sx-award-mid { min-height: 24px; gap: var(--spacing-sm); }
+.sx-award-mid > .sx-award-art.sx-award-glyph { color: var(--accent-primary); }
+.sx-award-big { line-height: 24px; white-space: nowrap; }
+.sx-award-big > .sx-alpha { font: inherit; letter-spacing: inherit; color: inherit; line-height: inherit; }
+.sx-award-foot { min-height: 12px; gap: var(--spacing-sm); }
+.sx-award-num { line-height: 12px; flex: none; }
+.sx-award-foot > .sx-award-pips, .sx-award-tier > .sx-award-pips { width: 58px; gap: 2px; }
+.sx-award-foot > .sx-award-pips > i, .sx-award-tier > .sx-award-pips > i { height: 6px; }
+a.sx-award:hover, a.sx-award:focus-visible, a.sx-award-chip:hover, a.sx-award-chip:focus-visible, a.sx-award-badge:hover, a.sx-award-badge:focus-visible, a.sx-award-ambit:hover, a.sx-award-ambit:focus-visible { background: var(--surface-player-highlight); }
+.sx-award.sx-on, .sx-award-chip.sx-on, .sx-award-badge.sx-on { background: var(--surface-player-highlight); border-color: var(--accent-primary); border-style: solid; opacity: 1; }
+/* FIRES FROM: the four ambits two by two inside one tile. */
+.sx-award-ambits { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--spacing-sm); flex: 1 1 auto; align-content: space-evenly; }
+.sx-award-ambit { display: flex; align-items: center; gap: var(--spacing-sm); min-width: 0; min-height: 18px; text-decoration: none; }
+.sx-award-ambit[data-state="none"] > .sui-icon, .sx-award-ambit[data-state="unknown"] > .sui-icon { opacity: 0.4; }
+.sx-award-ambit.sx-on { background: var(--surface-player-highlight); box-shadow: inset 0 -1px 0 var(--accent-primary); }
+/* Not held: one line of chips after the tiles. A chip never recorded is dashed and says —. */
+.sx-award-chips { flex: 1 1 112px; align-self: center; display: flex; flex-wrap: wrap; gap: var(--spacing-xs) var(--spacing-sm); align-items: center; min-width: 0; }
+.sx-award-chip, .sx-award-badge { box-sizing: border-box; display: inline-flex; align-items: center; gap: var(--spacing-sm); flex: none; height: 16px; padding: 0 var(--spacing-sm); border: 1px solid var(--border-subtle); text-decoration: none; }
+.sx-award-chip > .sui-text-label, .sx-award-badge > .sui-text-label { line-height: 14px; }
+.sx-award-chip > .sui-icon { opacity: 0.4; }
+.sx-award-chip[data-state="unknown"] { border: 1px dashed var(--border); opacity: 0.6; }
+.sx-award-badge { height: 20px; border-color: var(--border); background: var(--surface-default); }
+.sx-award-losses { min-height: 16px; gap: var(--spacing-lg); padding-left: var(--spacing-md); flex-wrap: wrap; }
 .sx-award-loss { align-self: auto; gap: var(--spacing-md); }
-@container sx-room (max-width: 620px) {
-  .sx-award-rack { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .sx-award-plate { grid-column: 1 / -1; }
+@container sx-room (max-width: 529px) {
+  .sx-award-band { grid-template-columns: minmax(0, 1fr); row-gap: var(--spacing-xs); }
+  .sx-award-band[data-state="held"] { max-height: none; }
+  .sx-award-plate, .sx-award-plate[data-form="head"] { flex-direction: row; align-items: center; justify-content: flex-start; gap: var(--spacing-md); }
+  .sx-award-plate > .sx-award-famline { flex: 1 1 auto; align-self: center; }
+  .sx-award-rack { --sx-award-cols: 4; }
 }
-/* The chosen award, in a strip over the rack. */
-.bx.sx-row.sx-award-detail { gap: var(--spacing-lg); padding: 2px var(--spacing-md); min-height: 32px; border-color: var(--accent-primary); flex-wrap: wrap; }
-.sx-award-next { gap: 3px; width: 144px; flex: none; }
+@container sx-room (max-width: 500px) { .sx-award-rack { --sx-award-cols: 3; } }
+@container sx-room (max-width: 380px) { .sx-award-rack { --sx-award-cols: 2; } }
+/* The chosen award, over the rack. */
+.bx.sx-row.sx-award-detail { gap: var(--spacing-lg); padding: 2px var(--spacing-md); min-height: 34px; border-color: var(--accent-primary); flex-wrap: wrap; }
+.sx-award-detail > .sx-award-what { min-width: 0; }
+.sx-award-detail > .sx-award-big { flex: none; }
+.sx-award-tier { align-self: center; flex: none; width: auto; gap: var(--spacing-md); min-height: 24px; }
+.sx-award-tier > .sx-award-num { line-height: 24px; }
+.sx-award-next { gap: 3px; flex: 0 1 144px; min-width: 88px; }
 .sx-award-next > .ln { min-height: 12px; }
-.sx-award-you { flex: none; padding-left: var(--spacing-md); border-left: 1px solid var(--border-subtle); }
+.ln.sx-award-you { flex: none; align-self: center; width: auto; min-height: 24px; gap: var(--spacing-md); padding-left: var(--spacing-lg); border-left: 1px solid var(--border); }
 .sx-sec.sx-award-detail .sx-whole { min-width: 0; }
 .sx-sec.sx-award-detail .ln:has(> .sx-award-art) { align-items: center; }
-/* The tally: a hull's sprite and its name; kills with a thin bar against the best hull. */
+
 .sx-award-hull { gap: var(--spacing-sm); flex-wrap: nowrap; min-width: 0; }
 .sx-award-bar { flex: 1 1 40px; display: flex; min-width: 20px; max-width: 72px; }
 .sx-award-bar > .sui-progress-bar { flex: 1 1 auto; height: 4px; }

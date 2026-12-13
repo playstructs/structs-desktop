@@ -67,8 +67,9 @@ check('it reads who is playing with the read a map window may make, never the Co
 check('the HUD is the game\'s Status Bar: three cells of its own class on one row', !!$(w, '#mw-hud > .sui-status-bar.mw-top') && ['where', 'tools', 'readings'].every(k => cell(w, k) && cell(w, k).classList.contains('sui-status-bar-panel'))
   && $$(w, '.mw-top .mw-line').length === 1 && !cell(w, 'raid'));
 check('no Console kit on the map surface: sections, tables and chips are drawn only inside drawers', !$(w, '#mw-hud .sx-sec, #mw-hud .t, #mw-hud .sx-chip, #mw-over .sx-sec, #mw-over .t'));
-check('the place cell: the planet by NAME (the names read), the owner by name with the guild tag, yours in the player theme', /^DOCKSIDE MERIDIAN \[OH\]$/.test(words(w, cell(w, 'where')))
-  && calls(w, 'mcp_planet_names').some(c => (c.args.ids || []).includes('2-223')) && theme(cell(w, 'where')) === 'player' && !!$(w, '[data-owner="1-194"] .sui-text-primary'), words(w, cell(w, 'where')));
+check('the place cell: the planet by NAME (the names read), yours in the player theme; the owner is not named here (they stand in a Player Chunk)', /^DOCKSIDE$/.test(words(w, cell(w, 'where')))
+  && calls(w, 'mcp_planet_names').some(c => (c.args.ids || []).includes('2-223')) && theme(cell(w, 'where')) === 'player' && !$(w, '.mw-top [data-owner]') && !cell(w, 'where').querySelector('.sx-pp')
+  && $(w, '[data-place="2-223"]').dataset.named === '1' && $(w, '[data-place="2-223"]').getAttribute('aria-label') === 'Planet Dockside 2-223. Opens its dossier', words(w, cell(w, 'where')));
 check('…no id is shown, and nothing is the matter: no state badge', !/2-223|1-194/.test(words(w, $(w, '#mw-hud'))) && !$(w, '.mw-top .sui-badge'));
 check('the window\'s title names the place', w.document.title === 'Structs · Map · Dockside · 2-223', w.document.title);
 check('…the roster button is there; no way to move a fleet onto your own planet', !!control(w, 'Roster') && control(w, 'Roster').querySelector('.sui-icon-deployed-structs') && !control(w, 'Move your fleet here'));
@@ -77,7 +78,7 @@ check('the tools cell: zoom, messages (no count), the log, the dossier; no PAUSE
 const reading = (w, k) => $(w, '.mw-top [data-reading="' + k + '"]');
 check('the readings: the game\'s shield component, secure, with no countdown', /img\/non_standard_icons\/shield_secure_player\.png$/.test(reading(w, 'shield').querySelector('.planetary-shield-symbol-wrapper img').src)
   && words(w, reading(w, 'shield')) === '' && reading(w, 'shield').dataset.suiCheatsheet === 'shield-secure');
-check('…the owner\'s Command Ship, on station', words(w, reading(w, 'command')) === '6/6' && !!reading(w, 'command').querySelector('.icon-cmd-post'));
+check('…no Command Ship reading while it is online and home: the gate is shut, and its health is on its tile', !reading(w, 'command') && !/6\/6/.test(words(w, $(w, '#mw-hud'))) && !cell(w, 'readings').querySelector('.icon-cmd-post'));
 check('…ore as the game writes it: the value, the unit small', reading(w, 'ore').querySelector('.sui-icon-alpha-ore') && reading(w, 'ore').querySelector('.sui-text-paragraph').firstChild.nodeValue === '412'
   && reading(w, 'ore').querySelector('small.sui-unit').textContent === 'g');
 check('…and, on your own planet, power in the game\'s NET form: signed, the unit small', reading(w, 'power').querySelector('.energy-usage-net .energy-usage-value').textContent === '+25.00'
@@ -114,13 +115,35 @@ check('the ticker is the game\'s own piece', ticker(w).classList.contains('hud-t
 /* Doors into the Console. */
 await press(w, 'Dossier');
 check('the dossier button asks the Console for the place\'s dossier', JSON.stringify(calls(w, 'open_console_window').at(-1).args) === '{"route":"lab/dossier/2-223"}');
-$(w, '[data-owner="1-194"]').click(); await settle(w);
-check('…the owner opens their dossier, the planet its own', JSON.stringify(calls(w, 'open_console_window').at(-1).args) === '{"route":"lab/dossier/1-194"}' && ($(w, '[data-place="2-223"]').click(), true));
+from(w, { type: 'rv-dossier', player: '1-194' }); await settle(w);
+check('…a Player Chunk\'s portrait opens that player\'s dossier, the planet its own', JSON.stringify(calls(w, 'open_console_window').at(-1).args) === '{"route":"lab/dossier/1-194"}' && ($(w, '[data-place="2-223"]').click(), true));
+{
+  await settle(w);
+  const before = calls(w, 'open_console_window').length;
+  from(w, { type: 'rv-dossier', player: '1-194/../x' }); from(w, { type: 'rv-dossier', player: 7 }); from(w, { type: 'rv-dossier', player: '2-223' }); await settle(w);
+  check('…and only a whole player id is opened', calls(w, 'open_console_window').length === before, JSON.stringify(calls(w, 'open_console_window').slice(before)));
+}
+{
+  const sides = told.filter(t => t[0] === 'sides').at(-1)[1];
+  check('on your own planet the owner (you) keeps the bottom-left Player Chunk: no viewer seat is asked for, and the portrait is named', sides.viewer === null && sides.def === 'player'
+    && sides.says.owner === 'Owner: Meridian of OH. Opens the dossier' && sides.says.viewer === '', JSON.stringify(sides));
+}
 check('there is no way back into a Console map screen', !control(w, 'OPEN IN CONSOLE') && !control(w, 'FULL MAP') && !control(w, 'PANELS') && !calls(w, 'open_console_window').some(c => /^map/.test(c.args.route || '')));
 
 /* The roster drawer and the Escape order. */
 await press(w, 'Roster');
 check('ROSTER opens the right-edge drawer; its button is pressed', !drawer(w).hidden && drawer(w).classList.contains('mw-drawer-roster') && control(w, 'Roster').getAttribute('aria-pressed') === 'true' && drawer(w).closest('#sx-root') !== null);
+{
+  const row = id => $(w, '.mw-drawer [data-struct="' + id + '"]'), kids = id => [...row(id).children];
+  const pics = id => [...row(id).querySelectorAll('.mw-type img')].map(i => new URL(i.src).pathname.replace(/^.*\/img\//, 'img/'));
+  check('a roster row leads with the struct type\'s own picture: the still the map draws, its layers in the game\'s order', kids('5-21')[0].classList.contains('mw-type') && kids('5-21')[0].dataset.type === 'planetary_defense_cannon'
+    && JSON.stringify(pics('5-21')) === '["img/structs/pdc/pdc-struct-base.png","img/structs/pdc/pdc-top-weapon.png"]'
+    && JSON.stringify(pics('5-26')) === '["img/structs/starfighter/starfighter-bottom-weapon-smart.png","img/structs/starfighter/starfighter-struct-base.png","img/structs/starfighter/starfighter-top-weapon-ballistic.png"]', JSON.stringify(pics('5-21')));
+  check('…the damaged hull below full health; the Command Ship pictured like any other', pics('5-23').includes('img/structs/refinery/refinery-struct-dmg.png') && pics('5-25').includes('img/structs/cmd-ship/cmd-ship-struct-base.png'));
+  check('…every picture is a file the game ships', $$(w, '.mw-drawer .mw-type img').length >= 8 && $$(w, '.mw-drawer .mw-type img').every(i => existsSync(new URL('../../frontend/' + new URL(i.src).pathname.replace(/^.*\/img\//, 'img/'), import.meta.url))));
+  check('…the ambit is the small mark after the name, before the health bar: both are read', $$(w, '.mw-drawer .mw-unit').every(r => { const k = [...r.children], m = r.querySelector('.mw-amb-mark'); return !!m && m.classList.contains('sui-icon-sm') && m.classList.contains('sui-icon-' + m.dataset.ambit) && k.indexOf(m) > 1 && (k.at(-1) === m || k.at(-1).classList.contains('mw-health')); })
+    && row('5-21').querySelector('.mw-amb-mark').dataset.ambit === 'land' && row('5-26').querySelector('.mw-amb-mark').dataset.ambit === 'space');
+}
 check('…every struct by the chain\'s short name with the game\'s health bar', /PLANET STRUCTS · 5 ORB\. SHIELD PDC EXTRACTOR REFINERY ORE BUNKER FLEET · 2 \+ CMD SHIP CMD SHIP STARFIGHTER TANK/.test(words(w, drawer(w)))
   && $$(w, '.mw-drawer [data-struct="5-23"] .struct-health-bar-segment').length === 3 && $$(w, '.mw-drawer [data-struct="5-23"] .struct-health-bar-segment.mod-filled').length === 1, words(w, drawer(w)));
 check('…each row keeps the struct\'s accessible name: type, owner, health n of m, state', $(w, '.mw-drawer [data-struct="5-23"]').getAttribute('aria-label') === 'ORE REFINERY, yours, health 1 of 3'
@@ -187,17 +210,22 @@ check('the window signed nothing and asked for nothing it may not', GATED(w).len
 /* ── A raid watched: Kestrel on Tern (your guild) ────────────────────── */
 w = await boot({ search: '?planet=2-8812&label=raid-2-8812' });
 told = engine(w); await settle(w, 1100);
-check('a guild-mate\'s planet takes the player theme', theme(cell(w, 'where')) === 'player' && theme(cell(w, 'readings')) === 'player' && /^ASHFALL TERN \[OH\]$/.test(words(w, cell(w, 'where'))), words(w, cell(w, 'where')));
+check('a guild-mate\'s planet takes the player theme', theme(cell(w, 'where')) === 'player' && theme(cell(w, 'readings')) === 'player' && /^ASHFALL$/.test(words(w, cell(w, 'where'))), words(w, cell(w, 'where')));
 check('the raid cell, on a second row: the phase in the app\'s own words, who raids whom, the raid clock in blocks', /^SHIELDS VULNERABLE KESTREL RAIDS TERN 38 BLOCKS$/.test(words(w, cell(w, 'raid')))
   && $$(w, '.mw-top .mw-line')[1].contains(cell(w, 'raid')) && cell(w, 'raid').querySelector('.sui-badge').classList.contains('sui-mod-destructive') && !!cell(w, 'raid').querySelector('.icon-raid'), words(w, cell(w, 'raid')));
 check('…one state badge in the whole bar, and none of the old invented words', $$(w, '.mw-top .sui-badge').length === 1 && !/RAID LIVE|SHIELD DOWN|QUIET|VISITING|RESPOND WITHIN|TIME LEFT|%/.test(words(w, $(w, '#mw-hud'))));
 check('…a raid by a stranger on a friend is not the enemy theme: that is for a raid on you', theme(cell(w, 'raid')) === 'player' && !!cell(w, 'raid').querySelector('.sui-text-destructive'));
 check('the shield is breached, with the game\'s countdown beside it', /shield_breached_player\.png$/.test(reading(w, 'shield').querySelector('img').src) && /^\d+[smh]$/.test(words(w, reading(w, 'shield')))
   && !!reading(w, 'shield').querySelector('.sui-text-warning'), words(w, reading(w, 'shield')));
-check('the owner\'s Command Ship is away; the ore at stake is marked; another player\'s power is not read', words(w, reading(w, 'command')) === 'Away' && !!reading(w, 'command').querySelector('.sui-text-warning')
+check('the owner\'s Command Ship is away; the ore at stake is marked; another player\'s power is not read', words(w, reading(w, 'command')) === 'AWAY' && reading(w, 'command').dataset.state === 'away' && !!reading(w, 'command').querySelector('.sui-text-warning')
   && !!reading(w, 'ore').querySelector('.sui-text-warning') && !reading(w, 'power'));
 check('no planet slots on the rail of a planet that is not yours', $$(w, '.mw-rail a').every(a => a.textContent === ''));
 check('the Action Bars and the brackets are themed by relation: the owner\'s side friendly, the raider\'s hostile', told.some(t => t[0] === 'sides' && t[1].def === 'player' && t[1].atk === 'enemy'));
+{
+  const sides = told.filter(t => t[0] === 'sides').at(-1)[1];
+  check('three parties (you watch a raid on a guild-mate): the portraits are named for the owner and the raider, each with their guild', sides.says.owner === 'Owner: Tern of OH. Opens the dossier' && sides.says.raider === 'Raider: Kestrel of TW. Opens the dossier'
+    && sides.viewer && sides.viewer.id === '1-194', JSON.stringify(sides));
+}
 check('the map is told how much of the window the HUD covers', told.some(t => t[0] === 'insets'));
 check('messages said since you last looked are counted on the icon', control(w, 'Messages: 2 unread') && words(w, control(w, 'Messages: 2 unread')) === '2');
 await press(w, 'Messages: 2 unread');
@@ -215,7 +243,7 @@ told = engine(w); await settle(w, 1100);
 check('a raid on you: the raid cell in the enemy theme, RAID ON YOU, the raider by portrait and name, the clock', theme(cell(w, 'raid')) === 'enemy' && /^SHIELDS VULNERABLE RAID ON YOU KESTREL 14 BLOCKS$/.test(words(w, cell(w, 'raid')))
   && !!$(w, '[data-raider="1-88"]') && /Raider: Kestrel of TW/.test($(w, '[data-raider="1-88"]').getAttribute('aria-label')), words(w, cell(w, 'raid')));
 check('…your own cells stay yours', theme(cell(w, 'where')) === 'player' && theme(cell(w, 'readings')) === 'player' && !cell(w, 'where').querySelector('.sui-badge'));
-check('…the gate is open: the Command Ship reads Offline', words(w, reading(w, 'command')) === 'Offline' && !!reading(w, 'command').querySelector('.mw-ink-warning'));
+check('…the gate is open: the Command Ship reads Offline', words(w, reading(w, 'command')) === 'OFFLINE' && reading(w, 'command').dataset.state === 'offline' && !!reading(w, 'command').querySelector('.mw-ink-warning'));
 check('…and the power reading is overloaded in the game\'s way: negative, the warning class, the insufficient icon', reading(w, 'power').querySelector('.energy-usage-value').textContent === '-4.20'
   && reading(w, 'power').querySelector('.energy-usage-net').classList.contains('sui-text-warning') && !!reading(w, 'power').querySelector('.sui-icon-energy-insufficient')
   && reading(w, 'power').dataset.suiCheatsheet === 'energy-supply-insufficient');
@@ -232,10 +260,15 @@ check('nothing says DRAINED: the window cannot read what is left in the ground',
 w = await boot({ search: '?planet=2-8840&label=raid-2-8840' });
 told = engine(w); await settle(w, 1100);
 check('a stranger\'s planet takes the enemy theme whole: the place, the readings, the rail', theme(cell(w, 'where')) === 'enemy' && theme(cell(w, 'readings')) === 'enemy' && theme(rail(w)) === 'enemy'
-  && /^SALTMARSH KESTREL \[TW\] VULNERABLE$/.test(words(w, cell(w, 'where'))) && /shield_vulnerable_raid_enemy\.png$/.test(reading(w, 'shield').querySelector('img').src)
+  && /^SALTMARSH VULNERABLE$/.test(words(w, cell(w, 'where'))) && /shield_vulnerable_raid_enemy\.png$/.test(reading(w, 'shield').querySelector('img').src)
   && !!control(w, 'Roster').querySelector('.sui-icon-enemy-deployed-structs'), words(w, cell(w, 'where')));
 check('…the window\'s own tools stay the player\'s', theme(cell(w, 'tools')) === 'player');
-check('…its only bar is the owner\'s, hostile', told.some(t => t[0] === 'sides' && t[1].def === 'enemy'));
+{
+  const sides = told.filter(t => t[0] === 'sides').at(-1)[1];
+  check('…you are given the bottom-left seat and the owner the other, hostile: the owner is always in a Player Chunk', sides.def === 'enemy' && sides.viewer && sides.viewer.id === '1-194' && sides.viewer.name === 'Meridian'
+    && sides.says.owner === 'Owner: Kestrel of TW. Opens the dossier' && sides.says.viewer === 'You: Meridian of OH. Opens the dossier' && sides.says.raider === '', JSON.stringify(sides));
+  check('…the Command Ship is away: the gate is open, and that is read', words(w, reading(w, 'command')) === 'AWAY');
+}
 check('…no log button with no events', !control(w, 'Battle log'));
 check('in the app\'s own window the move button is there on another\'s planet, and is not a toggle (no ticket here)', !!control(w, 'Move your fleet here') && !control(w, 'Move your fleet here').hasAttribute('aria-pressed') && GATED(w).length === 0);
 
@@ -278,7 +311,7 @@ check('…MOVE cannot be pressed', control(w, 'MOVE').getAttribute('aria-disable
 
 /* ── Mined out ───────────────────────────────────────────────────────── */
 w = await boot({ search: '?planet=2-8851', web: true });
-check('a mined-out planet says so, once', /^THRESH SABLE \[TW\] MINED OUT$/.test(words(w, cell(w, 'where'))) && $$(w, '.mw-top .sui-badge').length === 1 && theme(cell(w, 'where')) === 'enemy', words(w, cell(w, 'where')));
+check('a mined-out planet says so, once', /^THRESH MINED OUT$/.test(words(w, cell(w, 'where'))) && $$(w, '.mw-top .sui-badge').length === 1 && theme(cell(w, 'where')) === 'enemy', words(w, cell(w, 'where')));
 check('…no readings, no roster, no log, and no way to move a fleet there', !cell(w, 'readings') && !control(w, 'Roster') && !control(w, 'Battle log') && !control(w, 'Move your fleet here') && !/VULNERABLE/.test(words(w, $(w, '#mw-hud'))));
 
 /* ── A raid of yours (your replicant's) ──────────────────────────────── */
@@ -306,11 +339,11 @@ check('…names fold to icons that keep their names', words(w, cell(w, 'where'))
   && !reading(w, 'power').querySelector('.energy-usage-net') && $$(w, '.mw-rail a').every(a => a.textContent === ''), words(w, cell(w, 'raid')));
 check('…nothing becomes a column beside the map', !$(w, '.mw-side, .mw-left, .mw-right') && frameOf(w).parentElement.id === 'mw');
 w.innerWidth = 1680; w.dispatchEvent(new w.Event('resize')); await settle(w);
-check('…and widening it puts the names back', !$(w, '.mw-top').classList.contains('mw-narrow') && /^BREAKWATER MERIDIAN \[OH\]$/.test(words(w, cell(w, 'where'))));
+check('…and widening it puts the names back', !$(w, '.mw-top').classList.contains('mw-narrow') && /^BREAKWATER$/.test(words(w, cell(w, 'where'))));
 
 /* ── A fleet ─────────────────────────────────────────────────────────── */
 w = await boot({ search: '?fleet=9-271&label=raid-9-271' });
-check('a fleet\'s window follows it: the fleet, then the planet it is at', /^FLEET GULLROCK KESTREL \[TW\]$/.test(words(w, cell(w, 'where'))) && new URL(frameOf(w).src).searchParams.get('fleet') === '9-271'
+check('a fleet\'s window follows it: the fleet, then the planet it is at', /^FLEET GULLROCK$/.test(words(w, cell(w, 'where'))) && new URL(frameOf(w).src).searchParams.get('fleet') === '9-271'
   && w.document.title === 'Structs · Map · Fleet 9-271 · at Gullrock · 2-8841', w.document.title);
 w = await boot({ search: '?fleet=9-999&label=raid-9-999' });
 check('a fleet between planets says so, in the game\'s cell, with a way to read again', /FLEET IS NOT AT A PLANET RIGHT NOW READ AGAIN/.test(words(w, $(w, '.mw-notice'))) && !!$(w, '.mw-notice .sui-status-bar-panel') && rail(w).hidden);
@@ -322,7 +355,7 @@ let fail = true;
 w = await boot({ search: '?planet=2-223&label=raid-2-223', fix: { mcp_raid_state: a => { if (fail) throw new Error('indexer timed out'); return { generation: 1, snapshot: JSON.parse(JSON.stringify(w.__MAPWINDOW__.PLANETS['2-223'])) }; } } });
 check('a failed read is said in the backend\'s words', /INDEXER TIMED OUT READ AGAIN/.test(words(w, $(w, '.mw-notice'))));
 fail = false; await press(w, 'Read again'); await settle(w, 120);
-check('…and READ AGAIN reads it', /^DOCKSIDE MERIDIAN/.test(words(w, cell(w, 'where'))) && !/TIMED OUT/.test(words(w, $(w, '.mw-notice'))));
+check('…and READ AGAIN reads it', /^DOCKSIDE$/.test(words(w, cell(w, 'where'))) && !/TIMED OUT/.test(words(w, $(w, '.mw-notice'))));
 w = await boot({ search: '' });
 check('a window with no place says so and frames nothing', /NO PLANET OR FLEET CHOSEN/.test(words(w, $(w, '.mw-notice'))) && !frameOf(w) && calls(w, 'mcp_raid_state').length === 0);
 
@@ -334,13 +367,60 @@ check('the way back to a raid warning that opened the window is kept', !!$(w, '#
 
 /* ── Names hidden ────────────────────────────────────────────────────── */
 w = await boot({ search: '?planet=2-8812&label=raid-2-8812', stored: { 'structs.console.hide-names': '1' } });
-check('with names hidden another player is their id alone, and no tag', /^ASHFALL 1-61$/.test(words(w, cell(w, 'where'))), words(w, cell(w, 'where')));
+told = engine(w); await settle(w, 1100);
+check('with names hidden another player is their id alone, and no tag', /^ASHFALL$/.test(words(w, cell(w, 'where'))) && told.filter(t => t[0] === 'sides').at(-1)[1].says.owner === 'Owner: 1-61. Opens the dossier', words(w, cell(w, 'where')));
+w = await boot({ search: '?planet=2-111076&label=raid-2-111076', stored: { 'structs.console.hide-names': '1' } });
+check('…and an unnamed planet of theirs is its id, not their name', /^PLANET 2-111076$/.test(words(w, cell(w, 'where'))) && w.document.title === 'Structs · Map · Planet 2-111076', words(w, cell(w, 'where')) + ' | ' + w.document.title);
+
+/* ── A planet with no name of its own (most have none) ───────────────── */
+w = await boot({ search: '?planet=2-111076&label=raid-2-111076' });
+told = engine(w); await settle(w, 1100);
+check('an unnamed planet is called by its owner in the place cell, the id on hover', /^TERN'S PLANET$/.test(words(w, cell(w, 'where'))) && $(w, '[data-place="2-111076"]').dataset.named === 'owner'
+  && $(w, '[data-place="2-111076"]').title === "Tern's planet 2-111076. Opens its dossier" && !/2-111076/.test(words(w, $(w, '#mw-hud'))), words(w, cell(w, 'where')));
+check('…and in the window\'s title', w.document.title === "Structs · Map · Tern's planet", w.document.title);
+check('…a guild-mate\'s quiet planet: the player theme, one row, nothing about the Command Ship (online and home), shield and ore alone', theme(cell(w, 'where')) === 'player' && $$(w, '.mw-top .mw-line').length === 1
+  && !reading(w, 'command') && !!reading(w, 'shield') && !!reading(w, 'ore') && !reading(w, 'power') && !$(w, '.mw-top .sui-badge') && !$(w, '.mw-top [data-owner]'));
+{
+  const sides = told.filter(t => t[0] === 'sides').at(-1)[1];
+  check('…you bottom left, the owner bottom right in the player theme (same guild), with nothing selected and no raid', sides.def === 'player' && sides.viewer && sides.viewer.id === '1-194'
+    && sides.says.owner === 'Owner: Tern of OH. Opens the dossier', JSON.stringify(sides));
+}
+await press(w, 'Roster');
+{
+  const row = $(w, '.mw-drawer [data-struct="5-904"]'), k = [...row.children];
+  check('a struct type with no art leads with its ambit icon, as before, and has no second mark', k[0].classList.contains('mw-amb') && k[0].classList.contains('sui-icon-air') && !row.querySelector('.mw-type') && !row.querySelector('.mw-amb-mark')
+    && !!$(w, '.mw-drawer [data-struct="5-900"] .mw-type'), row.outerHTML.slice(0, 200));
+}
+w = await boot({ search: '?planet=2-111090&label=raid-2-111090' });
+told = engine(w); await settle(w, 1100);
+check('a stranger\'s unnamed planet: called by its owner, in the enemy theme, the owner\'s seat hostile', /^SABLE'S PLANET$/.test(words(w, cell(w, 'where'))) && theme(cell(w, 'where')) === 'enemy' && w.document.title === "Structs · Map · Sable's planet"
+  && told.filter(t => t[0] === 'sides').at(-1)[1].def === 'enemy' && !reading(w, 'command'), words(w, cell(w, 'where')) + ' | ' + w.document.title);
+w = await boot({ search: '?planet=2-111099&label=raid-2-111099' });
+await settle(w, 300);
+check('only where the owner is unknown too is a planet its id; no name is made up', /^PLANET 2-111099$/.test(words(w, cell(w, 'where'))) && w.document.title === 'Structs · Map · Planet 2-111099' && $(w, '[data-place="2-111099"]').dataset.named === '', words(w, cell(w, 'where')) + ' | ' + w.document.title);
+w = await boot({ search: '?planet=2-226&label=raid-2-226' });
+check('a destroyed or offline Command Ship is read in the app\'s word', ['OFFLINE', 'DESTROYED', 'AWAY'].includes(words(w, reading(w, 'command'))), words(w, reading(w, 'command')));
+{
+  const snap = JSON.parse(JSON.stringify(w.__MAPWINDOW__.PLANETS['2-226'])), ship = snap.structs.find(u => u.is_command);
+  ship.destroyed = true; ship.health = 0;
+  const w2 = await boot({ search: '?planet=2-226&label=raid-2-226', fix: { mcp_raid_state: () => ({ generation: 1, snapshot: JSON.parse(JSON.stringify(snap)) }) } });
+  check('…DESTROYED, in the destructive tone', words(w2, reading(w2, 'command')) === 'DESTROYED' && reading(w2, 'command').dataset.state === 'destroyed' && !!reading(w2, 'command').querySelector('.sui-text-destructive'), words(w2, reading(w2, 'command')));
+}
 
 /* ── The page, the stylesheet, what was removed ──────────────────────── */
 {
   const css = read('frontend/console/map-window.css'), js = read('frontend/console/map-window.js'), main = read('frontend/css/main.css'), sui = read('frontend/css/sui/sui.css');
   check('the page loads the game\'s stylesheets, the kit for its drawers, and no Console map screen', /href="\.\.\/css\/sui\/sui\.css"/.test(PAGE) && /href="kit\.css"/.test(PAGE) && /href="map-window\.css"/.test(PAGE)
-    && /<div id="mw"><div id="sx-root">/.test(PAGE) && !/room-map\.js/.test(PAGE) && /shield-readout\.js/.test(PAGE));
+    && /<div id="mw"><div id="sx-root">/.test(PAGE) && !/room-map\.js/.test(PAGE) && /shield-readout\.js/.test(PAGE) && /"\.\.\/battle-art\.js"/.test(PAGE));
+  /* The backdrop beside the board is the board's own art, laid from the row's own metrics (raidview.test.mjs drives it). */
+  {
+    const rv = read('frontend/raidview.js'), page = read('frontend/raidview.html');
+    check('the backdrop has no placement of its own: whole tiles in each row, a cell\'s box and background rules, no separate strip or scaled image',
+      /function layBackdrop\(map, side\)/.test(rv) && !/--rv-bleed-t/.test(rv + page) && !/\.rv-row::(before|after)/.test(page)
+      && /\.rv-bleed-tile \{ flex: none; width: var\(--tile-width\); height: var\(--tile-height\);\s*background-repeat: no-repeat; background-position: center; image-rendering: pixelated; \}/.test(page)
+      && !/rv-bleed[^{]*\{[^}]*background-size/.test(page));
+    check('…and in the map window every column is the art that repeats: no edge tile mid-window', /function hPosOf\(colIndex, colCount\) \{[\s\S]{0,400}if \(WIN\) return 'middle';/.test(rv));
+  }
   check('the Console\'s map screen is gone: no file, no loader, no shared mount', !existsSync(new URL('../../frontend/console/room-map.js', import.meta.url)) && !/room-map\.js/.test(read('frontend/console/index.html')) && !/ConsoleMap\b/.test(js));
   check('the stylesheet is tokens only: no colour literal, no font-size, no fallback', !/#[0-9a-fA-F]{3,8}\b/.test(css.replace(/\/\*[\s\S]*?\*\//g, '')) && !/font-size|font-family/.test(css) && !/var\(--[a-z0-9-]+\s*,/.test(css));
   const tokens = [...new Set([...css.matchAll(/var\((--[a-z0-9-]+)/g)].map(m => m[1]))].filter(t => !new RegExp(t + ':').test(sui + main + read('frontend/console/kit.css') + css));

@@ -6,8 +6,9 @@
  *   the map        ../raidview.html, framed (`embed=1&hud=0&win=1`): the real board, the Unit Tile HUD, focus
  *                  brackets, both Action Bars (the owner's bottom left, the raider's mirrored bottom right),
  *                  the raid end banner and every animation are the Map Viewer's own
- *   top            the game's Status Bar: the place · the window's tools · the planet's readings, and under the
- *                  place, while a raid is on, the raid
+ *   top            the game's Status Bar: the place (the planet by name, or by its owner where it has none) · the
+ *                  window's tools · the planet's readings, and under the place, while a raid is on, the raid.
+ *                  Whose the planet is stands in the owner's Player Chunk at the foot of the map (tellSides)
  *   left edge      the ambit rail
  *   over the bar   the game's ticker
  *   drawers        MESSAGES, ROSTER (right edge), LOG (foot), shut until asked for; the Console kit is drawn
@@ -197,7 +198,7 @@
   S.accountContext = () => account || (account = invoke('mcp_inventory', { player: 'primary' }).then(d => {
     const p = d && d.player;
     if (!p || !PLAYER.test(String(p.player_id || ''))) throw new Error('Account unavailable.');
-    st.me = p.player_id; st.meName = typeof p.name === 'string' ? p.name.trim() : '';
+    st.me = p.player_id; st.meName = typeof p.name === 'string' ? p.name.trim() : ''; st.mePfp = p.pfp_attrs || null;
     return { player_id: p.player_id, name: p.name || '', pfp_attrs: p.pfp_attrs || null };
   }).catch(e => { account = null; throw e; }));
 
@@ -233,9 +234,8 @@
       for (const c of (r && r.refs) || []) {
         if (!c || !c.id) continue;
         st.cards[c.id] = c;
-        /* A planet's card says its name where the names read has none. */
-        const named = PLANET.test(c.id) && typeof c.title === 'string' ? c.title.replace(c.id, '').trim() : '';
-        if (named && !/^planet$/i.test(named) && !K.places.name(c.id)) K.places.set(c.id, c.planet_name || named);
+        /* A planet's card says its own name where the names read has none. */
+        if (PLANET.test(c.id) && typeof c.planet_name === 'string' && c.planet_name.trim() && !K.places.name(c.id)) K.places.set(c.id, c.planet_name);
       }
       st.cardsKnown = true; paint();
     }, () => { if (!dead) { st.cardsKnown = true; paint(); } });
@@ -254,9 +254,11 @@
       if (st.snap && st.snap.planet_id === s.planet_id && (st.snap.fetched_at_ms || 0) > (s.fetched_at_ms || 0)) return;
       if (!Array.isArray(s.structs)) s.structs = [];
       st.snap = s; st.reason = ''; st.detached = '';
-      /* The planet's name (kit.js K.places): the snapshot's own, else asked for once; the HUD is painted again when it arrives. */
+      /* The planet's name (kit.js K.places): the snapshot's own, else asked for once; the HUD is painted again when it
+         arrives. A planet with no name is called by its owner, whom this observation names. */
+      K.places.setOwner(s.planet_id, s.owner, (s.local_owners && s.local_owners[s.owner]) || s.owner_name);
       if (s.planet_name) K.places.set(s.planet_id, s.planet_name);
-      else if (!K.places.known(s.planet_id)) K.places.need([s.planet_id]).then(() => { if (!dead && K.places.name(s.planet_id)) paint(); });
+      else if (!K.places.known(s.planet_id)) K.places.need([s.planet_id]).then(() => { if (!dead) paint(); });
       if (Number(s.height) > st.height) st.height = Number(s.height);
       if (st.sel && !s.structs.some(u => u.id === st.sel)) st.sel = null;
       if (st.logFor !== s.planet_id) readLog();
@@ -401,6 +403,8 @@
     }
     /* What the map has to say about an act: the ticker carries it. */
     if (m.type === 'rv-note') { if (typeof m.text === 'string' && m.text.trim()) tick(sprite(m.kind === 'sui-mod-destructive' || m.kind === 'sui-mod-warning' ? 'attention' : 'defender-block'), m.text.trim().slice(0, 120)); return; }
+    /* A Player Chunk's portrait pressed: that player's dossier. */
+    if (m.type === 'rv-dossier') { if (typeof m.player === 'string' && PLAYER.test(m.player)) dossier(m.player); return; }
     /* Escape pressed on the map with nothing of its own to shut. */
     if (m.type === 'rv-esc') { escape(); return; }
     if (m.structs !== 'bridge') return;
@@ -459,11 +463,19 @@
     const t = tier(), topPx = inset();
     try { r.setInsets(topPx > 0 ? topPx + 6 * t : 0, 100 * t); } catch (e) { /* the map is not ready */ }
   }
-  /* The two Action Bars and the focus brackets take the theme of whose side they are. */
+  /* The two Action Bars and the focus brackets take the theme of whose side they are, and the Player Chunks say who
+     stands in them. The owner is always in one: bottom left on your own planet; on someone else's you stand bottom
+     left and the owner bottom right, until a fleet is there (then the board's own sides: owner left, raider right).
+     `viewer` is given only on a planet that is not yours; each portrait opens its player's dossier. */
   let sidesKey = '';
+  const whoSays = (lead, pid) => { const tag = tagOf(pid), own = mine(pid) || pid === st.me; return lead + ': ' + nameOf(pid) + (tag && !(hideNames() && !own) ? ' of ' + tag : '') + '. Opens the dossier'; };
   function tellSides() {
     const s = st.snap; if (!s) return;
-    const sides = { def: relation(s.owner), atk: relation(s.raider_id || visitorOf(s)) }, key = sides.def + sides.atk;
+    const raider = s.raider_id || visitorOf(s), away = !!s.owner && !!st.me && !mine(s.owner);
+    const sides = { def: relation(s.owner), atk: relation(raider),
+      viewer: away ? { id: st.me, name: st.meName || '', pfp: st.mePfp || null } : null,
+      says: { owner: s.owner ? whoSays('Owner', s.owner) : '', raider: raider ? whoSays('Raider', raider) : '', viewer: away ? whoSays('You', st.me) : '' } };
+    const key = JSON.stringify(sides);
     const r = R(); if (!r || !r.setSides) return;
     if (key === sidesKey && r._sidesTold) return;
     try { r.setSides(sides); r._sidesTold = true; sidesKey = key; } catch (e) { /* the map is not ready */ }
@@ -488,13 +500,14 @@
     if (s.owner_defenses_secure === false) return { state: ACTIVE.has(s.raid_status) ? 'breached' : 'vulnerable', text: '', warning: true };
     return { state: null, text: '', warning: false };
   }
-  /* The owner's Command Ship: the raid gate. On station and online the planet cannot be raided. */
+  /* The owner's Command Ship is the raid gate: on station and online the planet cannot be raided, and nothing is
+     said of it (its health is on its tile). It is read only while the gate is open: AWAY, DESTROYED or OFFLINE. */
   function commandOf(s) {
     const c = s.structs.find(u => u.is_command && u.owner === s.owner);
     if (!c) return ['Away', 'warning'];
     if (c.destroyed) return ['Destroyed', 'destructive'];
     if (c.online === false) return ['Offline', 'warning'];
-    return [(c.health == null ? '—' : c.health) + '/' + (c.max_health || '—'), ''];
+    return null;
   }
   /* The owner's power as the game's HUD writes it (EnergyUsageComponent, NET mode): capacity less load, signed. */
   function netPower(s) {
@@ -510,17 +523,14 @@
 
   /* ── The Status Bar ──────────────────────────────────────────────────── */
   function whereCell(s) {
-    const planet = s ? s.planet_id : kind === 'planet' ? id : '', theme = s ? relation(s.owner) : 'player', own = !!(s && mine(s.owner));
-    const pname = planet ? K.placeText(planet) : '', named = !!(planet && pname !== planet);
+    const planet = s ? s.planet_id : kind === 'planet' ? id : '', theme = s ? relation(s.owner) : 'player';
+    /* The planet by its name; one with none by its owner ("GARY-CARTER'S PLANET"); the id on hover, and alone only
+       where the owner is unknown too. Whose it is stands in the owner's Player Chunk, at the foot of the map. */
+    const pname = planet ? K.placeText(planet) : '', named = !!(planet && pname !== planet), real = !!(planet && K.places.name(planet));
     const kids = [];
     if (kind === 'fleet') kids.push(res([glyph('fleet-tile'), st.narrow ? null : K.L(s ? 'FLEET' : 'FLEET · IN TRANSIT')], 'Fleet ' + id + '. Opens its dossier', () => dossier(id)));
     if (planet) kids.push(res([glyph('planet'), st.narrow ? null : K.L(named ? K.up(pname) : 'PLANET ' + planet)],
-      'Planet ' + (named ? pname + ' ' : '') + planet + '. Opens its dossier', () => dossier(planet), { 'data-place': planet }));
-    if (s && s.owner) {
-      const tag = tagOf(s.owner), name = nameOf(s.owner);
-      kids.push(res([portrait(s.owner_pfp, 24), st.narrow ? null : K.L(K.up(name), own ? 'primary' : null), !st.narrow && tag && !(hideNames() && !own) ? K.L('[' + K.up(tag) + ']', 'hint') : null],
-        'Owner: ' + name + (tag ? ' of ' + tag : '') + '. Opens the dossier', () => dossier(s.owner), { 'data-owner': s.owner }));
-    }
+      (real ? 'Planet ' + pname + ' ' : named ? pname + ' ' : 'Planet ') + planet + '. Opens its dossier', () => dossier(planet), { 'data-place': planet, 'data-named': real ? '1' : named ? 'owner' : '' }));
     const state = s ? placeState(s) : null;
     if (state) { const b = K.B(state[0], state[1]); b.classList.add('mw-state'); b.setAttribute('aria-label', 'State: ' + state[0]); kids.push(b); }
     if (s && s.structs.length) kids.push(res([sprite(theme === 'enemy' ? 'enemy-deployed-structs' : 'deployed-structs')], 'Roster', () => setDrawer(st.drawer === 'roster' ? null : 'roster'),
@@ -564,8 +574,8 @@
       kids.push(res([wrap, sh.text ? val(sh.text, sh.warning ? 'warning' : null) : null], 'Planetary shield: ' + sh.state + (sh.text ? ' · ' + sh.text : ''), null,
         { 'data-sui-cheatsheet': 'shield-' + sh.state, 'data-sui-mod-placement': 'bottom', 'data-reading': 'shield', 'data-state': sh.state }));
     }
-    const [ct, ctone] = commandOf(s);
-    kids.push(res([glyph('cmd-post', ctone || 'secondary'), val(ct, ctone)], 'Owner\'s Command Ship: ' + ct, null, { 'data-sui-cheatsheet': 'icon-cmd-post', 'data-reading': 'command' }));
+    const gate = commandOf(s);
+    if (gate) kids.push(res([glyph('cmd-post', gate[1]), val(K.up(gate[0]), gate[1])], 'Owner\'s Command Ship: ' + gate[0], null, { 'data-sui-cheatsheet': 'icon-cmd-post', 'data-reading': 'command', 'data-state': gate[0].toLowerCase() }));
     kids.push(res([sprite('alpha-ore'), unitVal(oreText(s.stored_ore), raid && relation(s.raider_id) === 'enemy' && theme === 'player' ? 'warning' : null)], 'Alpha Ore: ' + oreText(s.stored_ore), null,
       { 'data-sui-tooltip': 'Alpha Ore', 'data-reading': 'ore' }));
     /* Power is the owner's business: it is read on your own planet only. */
@@ -640,7 +650,9 @@
       if (readings) top.append(line(readings, null));
     } else if (st.wrap) {
       top.append(line(where, readings || tools));
-      if (raid || readings) top.append(line(raid, readings ? tools : null));
+      /* The raid and the tools share the second row while they fit; else the tools take a third, at the right edge. */
+      if (st.wrap === 2 && raid && readings) { top.append(line(raid, null)); top.append(line(null, tools)); }
+      else if (raid || readings) top.append(line(raid, readings ? tools : null));
     } else {
       top.append(line(where, [tools, readings]));
       if (raid) top.append(line(raid, null));
@@ -651,10 +663,11 @@
   /* A first row too long for the window: the window's own cell drops under the planet's. */
   function fitTop(key) {
     if (st.narrow) return;
-    const first = top.firstElementChild, gap = first && first.querySelector('.mw-gap');
-    /* Nothing left between the two corners: the row is full. */
-    const over_ = !!gap && first.clientWidth > 0 && gap.getBoundingClientRect().width < 1;
-    if (!st.wrap && over_) { st.wrap = true; topKey = ''; paintTop(); }
+    /* Nothing left between a row's two corners: the row is full. */
+    const full = l => { const gap = l && l.querySelector('.mw-gap'); return !!gap && l.clientWidth > 0 && gap.getBoundingClientRect().width < 1; };
+    const first = top.firstElementChild, second = first && first.nextElementSibling;
+    if (!st.wrap && full(first)) { st.wrap = 1; topKey = ''; paintTop(); }
+    else if (st.wrap === 1 && second && second.children.length > 2 && full(second)) { st.wrap = 2; topKey = ''; paintTop(); }
   }
   function measure() {
     const w = (window.innerWidth || document.documentElement.clientWidth || 0) / tier(), now = w > 0 && w < NARROW;
@@ -951,13 +964,33 @@
     if (u.hidden) return 'HIDDEN';
     return '';
   }
+  /* A struct type's picture, as the map draws its still (the game's StructStillRenderer; ../battle-art.js holds the
+     same table the Map Viewer uses): the layers under the hull, the hull (the damaged one below full health, the
+     hidden one for a hidden Submersible), the layers over it. null for a type the table does not know. */
+  function typeArt(u) {
+    const A = window.BattleArt, slug = String(u.type_slug || typeName(u) || '').toLowerCase().replace(/[^a-z0-9]+/g, '_'), art = A && A.ART ? A.ART[slug] : null;
+    if (!art || !has(A.ART, slug)) return null;
+    const box = el('span', 'mw-type' + (u.destroyed ? ' mw-wreck' : '')); box.setAttribute('aria-hidden', 'true'); box.dataset.type = slug;
+    const max = Number(u.max_health) || 0, hp = Number(u.health == null ? max : u.health);
+    const hull = u.hidden && art.hidden ? 'struct-hidden' : !u.destroyed && max > 0 && hp > 0 && hp < max ? 'struct-dmg' : 'struct-base';
+    for (const suffix of [...(art.bottom || []), hull, ...(art.top || [])]) {
+      const i = el('img'); i.alt = ''; i.decoding = 'async'; i.src = ROOT + A.artPath(art.dir, suffix);
+      i.addEventListener('error', () => i.remove());
+      box.append(i);
+    }
+    return box;
+  }
   const byPlace = (a, b) => AMBITS.indexOf(a.ambit) - AMBITS.indexOf(b.ambit) || (a.slot || 0) - (b.slot || 0);
   function rosterRow(u) {
     const name = K.el('span', 'sui-text-label el', K.up(abbr(u))), state = stateOf(u);
     name.title = full(u);
-    const mark = K.sic(AMBITS.includes(u.ambit) ? u.ambit : 'space'); mark.classList.add('mw-amb');
+    /* The row leads with the struct type's own picture (the still the map draws for it); the ambit is the small
+       mark after the name. A type with no art leads with the ambit icon, as the row always did. */
+    const amb = AMBITS.includes(u.ambit) ? u.ambit : 'space', art = typeArt(u);
+    const lead = art || K.sic(amb); if (!art) lead.classList.add('mw-amb');
+    const mark = art ? sprite(amb, true) : null; if (mark) { mark.classList.add('mw-amb-mark'); mark.dataset.ambit = amb; }
     /* Wreckage has no health left to draw: the word stands where the bar would. */
-    const r = K.tight(mark, name, state ? K.L(state, u.destroyed ? 'destructive' : 'hint') : null, u.destroyed ? null : healthBar(u));
+    const r = K.tight(lead, name, state ? K.L(state, u.destroyed ? 'destructive' : 'hint') : null, mark, u.destroyed ? null : healthBar(u));
     r.classList.add('mw-unit');
     r.setAttribute('aria-label', full(u) + ', ' + (mine(u.owner) ? 'yours' : nameOf(u.owner)) + ', health ' + (u.destroyed ? 0 : u.health == null ? '—' : u.health) + ' of ' + (u.max_health || '—') + (state ? ', ' + state.toLowerCase() : ''));
     r.tabIndex = 0; r.setAttribute('role', 'button'); r.dataset.struct = u.id;
@@ -1118,7 +1151,8 @@
   /* ── Painting ────────────────────────────────────────────────────────── */
   function title() {
     const s = st.snap, planet = s ? s.planet_id : kind === 'planet' ? id : '';
-    const pn = planet ? K.placeText(planet) : '', place = planet ? (pn !== planet ? pn + ' · ' + planet : 'Planet ' + planet) : '';
+    /* A named planet with its id; an unnamed one by its owner ("Gary-Carter's planet"); the id alone when the owner is unknown too. */
+    const pn = planet ? K.placeText(planet) : '', place = planet ? (K.places.name(planet) ? pn + ' · ' + planet : pn !== planet ? pn : 'Planet ' + planet) : '';
     const t = 'Structs · Map · ' + (kind === 'fleet' ? 'Fleet ' + id + (place ? ' · at ' + place : '') : place || 'No planet or fleet chosen');
     try { if (document.title !== t) document.title = t; } catch (e) { /* the window keeps its title */ }
     if (s) frame.title = 'Map of ' + (pn || planet);
