@@ -114,6 +114,9 @@ html.sx-menu-only { --sx-size: 1; }
 .sx-sec { display: flex; flex-direction: column; min-width: 0; }
 .sx-sec > .sui-data-card-body { padding: var(--spacing-md); gap: var(--spacing-xs); display: flex; flex-direction: column; }
 .sx-sec.sx-flush > .sui-data-card-body { padding: 0 var(--spacing-md); gap: 0; }
+/* A flush box is padded for a table. Tiles in it, and a closing row of links, keep clear of its border. */
+.sx-sec.sx-flush > .sui-data-card-body > .sx-grid { margin-block: var(--spacing-md); }
+.sx-sec.sx-flush > .sui-data-card-body > .ln:last-child { margin-block-end: var(--spacing-sm); }
 .sx-sec.sx-bad > .sui-section-tag { background-color: var(--accent-destructive); }
 .sx-sec.sx-bad > .sui-data-card-body { border-color: var(--accent-destructive); }
 .el { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
@@ -230,6 +233,9 @@ html.sx-menu-only .sx-menu-panel .sx-fit { padding: var(--spacing-md); }
 /* A sentence to read wraps and keeps its own case, in SUI's reading face (K.P, K.T). */
 .sx-read { display: block; align-self: stretch; min-width: 0; overflow-wrap: anywhere; text-transform: none; }
 .sx-loading.sx-stuck > .sui-icon { color: var(--text-warning) !important; }
+/* Why a control is shut: wraps inside its box, set from the left, never cut and never past the edge. */
+.sx-why { white-space: normal; overflow-wrap: anywhere; min-width: 0; max-width: 100%; text-align: start; }
+.sx-shut { gap: 0; min-width: 0; align-self: stretch; }
 /* A reading's value never gives way: the label beside it does (it ends in an ellipsis). */
 .ln > .sx-alpha, .ln > .sui-text-label > .sui-unit { flex: none; }
 /* The window is the measure for the rail: under 620 layout px it is its icons alone (each link keeps its name). */

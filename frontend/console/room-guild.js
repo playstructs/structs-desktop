@@ -244,8 +244,8 @@
     K.disable(control, true);
     control.title = l.why;
     const why = K.L(l.why, 'warning');
-    /* The reason is never cut: it wraps under the control where the row is narrow. */
-    why.style.whiteSpace = 'normal'; why.style.minWidth = '0'; why.style.textAlign = 'right';
+    /* The reason is never cut and never runs out of its box: it wraps, left-set, where the row is narrow. */
+    why.classList.add('sx-why');
     return [control, why];
   }
   const playerName = (d, id) => (d.nm && d.nm.get(id)) || (d.g && d.g.names && d.g.names[id]) || null;
@@ -1145,7 +1145,8 @@
       rankL.ok ? K.step(rank, 'New rank', v => { rank = v; }, 1, 101) : null,
       gated(g, 'set_rank', stretch(K.btn('SET RANK', 'primary', () => act({ action: 'set_rank', args: { player: m.player_id, rank }, before: { rank: m.rank == null ? null : m.rank }, title: 'Set rank', verb: 'SET RANK', rows: [['RANK', (m.rank == null ? '—' : m.rank) + ' → ' + rank, 'primary']] })))),
       m.player_id === me ? K.tight(K.link('BUY A RANK', scope('members', R, 'rank'))) : null);
-    const shut = (text, l) => K.tight(K.L(text, 'hint'), K.sp(), K.L(l.why, 'warning'));
+    /* An act you may not take: its name, then the reason on a line of its own, inside the box. */
+    const shut = (text, l) => { const why = K.L(l.why, 'warning'); why.classList.add('sx-why'); const c = K.col(K.L(text, 'hint'), why); c.classList.add('sx-shut'); c.title = l.why; return c; };
     const doSec = K.sec('DO',
       K.tight(K.link('MESSAGE', () => Shell.talk(m.player_id)), K.sp(), door('Message ' + (m.name || m.player_id), '', m.player_id)),
       K.tight(K.link('DOSSIER', () => Shell.dossier(m.player_id)), K.sp(), K.link('SEND', '#assets/send/to/' + m.player_id)),
