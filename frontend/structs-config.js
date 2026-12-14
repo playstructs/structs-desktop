@@ -2847,6 +2847,58 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       navItems.appendChild(systemTab);
     }
 
+    /* The Messages icon, beside the Settings cog in the game's own menu. It opens the Messages window on its
+     * own (the window the menu bar opens), and carries the unread count while there is one. Same guard as the
+     * tab: the game menu only, anchored on the webapp's own Settings item. */
+    var MESSAGES_NAV_ID = 'structs-nav-messages';
+    var messagesUnread = 0, messagesAsked = 0;
+    function paintMessagesDoor(a) {
+      var n = messagesUnread, badge = a.querySelector('.sui-badge');
+      a.setAttribute('aria-label', n > 0 ? 'Messages, ' + n + ' unread' : 'Messages');
+      if (n > 0) {
+        if (!badge) { badge = document.createElement('span'); badge.className = 'sui-badge sui-mod-solid'; a.appendChild(badge); }
+        badge.textContent = n > 99 ? '99+' : String(n);
+      } else if (badge) badge.remove();
+    }
+    function readMessagesUnread() {
+      var T = window.__TAURI__;
+      if (!T || !T.core || Date.now() - messagesAsked < 15000) return;
+      messagesAsked = Date.now();
+      Promise.resolve().then(function () { return T.core.invoke('matrix_unread'); }).then(function (r) {
+        var n = Number(r && r.count);
+        messagesUnread = isFinite(n) && n > 0 ? Math.floor(n) : 0;
+        var a = document.getElementById(MESSAGES_NAV_ID);
+        if (a) paintMessagesDoor(a);
+      }, function () { /* not signed in to chat: the icon stands without a count */ });
+    }
+    function ensureMessagesDoor() {
+      var right = document.getElementById('menu-page-nav-right-items');
+      if (!right) return;
+      /* The webapp's Settings item (MenuPage.navItemAccountId, 'nav-item-Account'); matched whatever its case. */
+      var cog = null;
+      for (var k = 0; k < right.children.length; k++) if (String(right.children[k].id).toLowerCase() === 'nav-item-account') cog = right.children[k];
+      var have = document.getElementById(MESSAGES_NAV_ID);
+      if (!cog) { if (have) have.remove(); return; }
+      if (have) { if (have.nextElementSibling !== cog) right.insertBefore(have, cog); readMessagesUnread(); return; }
+      var a = document.createElement('a');
+      a.id = MESSAGES_NAV_ID;
+      a.className = 'sui-screen-nav-item';
+      a.href = 'javascript:void(0)';
+      a.title = 'Messages';
+      var i = document.createElement('i');
+      i.className = 'sui-icon-md icon-phone';
+      i.setAttribute('aria-hidden', 'true');
+      a.appendChild(i);
+      a.addEventListener('click', function (e) {
+        e.preventDefault(); e.stopPropagation();
+        var T = window.__TAURI__;
+        if (T && T.core) Promise.resolve().then(function () { return T.core.invoke('open_chat_window'); }).catch(function (err) { console.warn('[Structs] Messages window:', err); });
+      });
+      right.insertBefore(a, cog);
+      paintMessagesDoor(a);
+      readMessagesUnread();
+    }
+
     /* One check per frame, not one per mutation.
      *
      * This watches `document.body` with `subtree: true`, so it fires for the
@@ -2874,6 +2926,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
         // wholesale, so the tab has to be back before the reassert can mark
         // it active.
         ensureSystemTab();
+        ensureMessagesDoor();
         reassertSystemPage();
       });
     });

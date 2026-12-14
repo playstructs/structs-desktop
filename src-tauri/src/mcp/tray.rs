@@ -431,7 +431,10 @@ pub fn plan(state: &Value, settings: &TraySettings, pet: Option<&str>) -> Vec<It
         let mut maps = Vec::new();
         let home = is_id(state.get("planet"), "2");
         if let Some(p) = &home {
-            maps.push(go("planet", &format!("map/{p}"), line(&place(&format!("Your planet {p}")))));
+            // The planet's name, then its id: "Oymop Major (2-223)". With no name known, "Planet 2-223".
+            let said = place(p);
+            let text = if said == *p { format!("Planet {p}") } else { format!("{said} ({p})") };
+            maps.push(go("planet", &format!("map/{p}"), line(&text)));
         }
         for p in state.get("raids").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|p| is_id(Some(p), "2")).take(MAX_RAIDS) {
             maps.push(go(&format!("raid{p}"), &format!("map/{p}"), line(&place(&format!("Raid on {p}")))));
@@ -516,7 +519,10 @@ mod tests {
         let t = texts(&plan(&st, &TraySettings::default(), None));
         assert!(t.contains(&"Raid on Oymop Major".to_string()), "{t:?}");
         assert!(!t.iter().any(|x| x.contains("2-8812")), "{t:?}");
-        assert!(t.contains(&"Your planet 2-223".to_string()), "an unnamed planet keeps its id: {t:?}");
+        assert!(t.contains(&"Planet 2-223".to_string()), "an unnamed planet keeps its id: {t:?}");
+        st["planet_names"] = json!({ "2-223": "Oymop Major" });
+        let t = texts(&plan(&st, &TraySettings::default(), None));
+        assert!(t.contains(&"Oymop Major (2-223)".to_string()), "your own planet is its name, then its id: {t:?}");
         let picks: Vec<String> = rows(&plan(&st, &TraySettings::default(), None)).iter().map(|r| r.id.clone()).collect();
         assert!(picks.iter().any(|p| p.ends_with("map/2-8812")), "the route keeps the id: {picks:?}");
     }
@@ -526,7 +532,7 @@ mod tests {
         let p = plan(&busy(), &TraySettings::default(), Some("Show the companion"));
         assert_eq!(texts(&p), ["Needs you \u{b7} 2", "Raid on 2-8812", "3 members dark", "-",
             "Power used 84%", "Replicants 3,038", "Cluster in sync \u{b7} to 1-271", "Messages \u{b7} 3 unread", "-",
-            "Your planet 2-223", "Raid on 2-8812", "-",
+            "Planet 2-223", "Raid on 2-8812", "-",
             "Open Console", "Open > Armada Energy Assets Guild Work Intel Sim System", "Show the companion", "-", "Quit"]);
         let picks: Vec<Option<Pick>> = rows(&p).iter().map(|r| pick(&r.id)).collect();
         let route = |r: &str| Some(Pick::Route(r.into()));

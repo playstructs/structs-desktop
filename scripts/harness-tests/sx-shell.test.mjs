@@ -394,6 +394,17 @@ check('merged: a command no room on screen answers still has an owner', (await g
     check('W13: the wait is centred and large by the stylesheet, with no screen dimmed under it', /\.sx-wait-screen \{[^}]*align-items: center[^}]*justify-content: center/.test(css) && !/sx-prev-old|sx-prev-note|sx-prev-dim/.test(css));
     release({}); await settle(b, 40);
     check('W13: when the read lands the new screen takes over', !db.querySelector('.sx-prev') && !db.getElementById('workspace').classList.contains('sx-wait') && /SECOND SCREEN/.test(text(b)));
+    // The same screen read again (after an act, or by its own watch) keeps its drawing: no line, no blank
+    {
+      let n = 0, free = null;
+      b.Shell.register('self', { label: 'SELF', subs: [], render(ctx) { n++; if (n === 1) { ctx.host.append(b.Kit.sec('ONE', b.Kit.L('DRAWING ' + n))); b.__again = ctx.refresh; return; } ctx.load(() => new Promise(r => { free = r; }), () => b.Kit.L('DRAWING ' + n), 'READING'); } });
+      await go(b, '#self'); await settle(b, 200);
+      b.__again(); await settle(b, 200);
+      const kept = db.querySelector('.sx-prev');
+      check('a screen that reads itself again keeps its last drawing on show, inert, with no wait line', !!kept && kept.classList.contains('sx-prev-same') && /DRAWING 1/.test(kept.textContent) && !kept.querySelector('.sx-wait-line') && kept.hasAttribute('inert') && !kept.hidden);
+      free({}); await settle(b, 60);
+      check('…and the new drawing takes over when it is ready', !db.querySelector('.sx-prev') && /DRAWING 2/.test(text(b)) && !/DRAWING 1/.test(text(b)));
+    }
     // W11: the full Messages page puts the dock away
     b.Shell.register('comms', { label: 'MESSAGES', subs: [], render(ctx) { ctx.host.append(b.Kit.L('THE PAGE')); } });
     b.Shell.dock([{ label: 'PLANET 2-223', render() {} }], 0);

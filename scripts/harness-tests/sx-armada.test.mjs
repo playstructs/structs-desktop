@@ -459,7 +459,7 @@ check('who is incubating, the queue and what waits (T-03: one way to write time)
 check('power each now, its floor, and each after the queue', /POWER EACH5\.0KWFLOOR 4\.0KW/.test(text(w)) && /EACH AFTER QUEUE4\.2KW/.test(text(w)));
 await press(w, 'REPLICATE 2 · POWER FOR 2');
 check('replicate waits on the ticket', /BIRTHS2/.test(ftext(w)) && !calls(w, 'mcp_queue_replication').length);
-check('M-17: the ticket prices the births in power; no reading prices them in Alpha', /POWER FOR2QUEUED3POWER EACH5\.0KWEACH AFTER QUEUE4\.2KWPOWER FOR2 MOREALPHA—/.test(ftext(w)), ftext(w));
+check('M-17: the ticket prices the births in power; no reading prices them in Alpha', /POWER FOR2ALREADY QUEUED3POWER EACH5\.0KWEACH AFTER QUEUE4\.2KWPOWER FOR2 MOREALPHA—/.test(ftext(w)), ftext(w));
 said = await sign(w, 'REPLICATE 2');
 let req = last(w, 'mcp_queue_replication').args.request;
 check('replicate queues that many for the acting player', req.operator === '1-194' && req.count === 2 && req.dry_run === false && /^[0-9a-f-]{36}$/.test(req.request_id) && /2 QUEUED/.test(said), JSON.stringify(req));

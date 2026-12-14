@@ -1,4 +1,5 @@
 // Messages: the icon's count, the inbox, the conversation, the dock, people, search, identity.
+import { readFileSync } from 'node:fs';
 import { boot, text, calls, go, settle, check, done } from './_sx.mjs';
 
 const HS = 'matrix.oh.test', ME = '@1-194:' + HS, rid = n => '!' + n + ':' + HS, enc = encodeURIComponent;
@@ -761,11 +762,17 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   w = await open({ hash: '#comms', fix: { matrix_rooms: a => JSON.parse(JSON.stringify({ guild_id: a.guildId, rooms, rally_room_id: null })) } }); d = w.document;
   const row = id => d.querySelector('[data-room="' + id + '"]'), name = id => row(id).querySelector('.el').textContent;
   check('no conversation is listed as UNTITLED ROOM (W4)', !/UNTITLED/.test(text(w)), text(w).slice(0, 400));
-  check('an unnamed room is named by who is in it (W4)', name(rid('u1')) === '#ROOM OF 3' && name(rid('u4')) === '#ROOM OF 12' && name(rid('u2')) === '#EMPTY ROOM');
+  check('an unnamed room is named by who is in it (W4)', name(rid('u1')) === 'ROOM OF 3' && name(rid('u4')) === 'ROOM OF 12' && name(rid('u2')) === 'EMPTY ROOM' && row(rid('u1')).querySelector('.sx-conv-lead').textContent === '#' && row(rid('u1')).querySelector('.el').title === '#ROOM OF 3');
+  check('the list reads at a glance: groups under a rule with a count, a mark for each kind, what tells twins apart under the name', (() => {
+    const g = [...d.querySelectorAll('#workspace .sx-conv-group')], twin = row(rid('u2')).querySelector('.sx-conv-apart');
+    return g.length >= 2 && g.every(h => /\d/.test(h.textContent)) && [...d.querySelectorAll('#workspace [data-room]')].every(a => a.classList.contains('sx-conv') && !!a.querySelector('.sx-conv-lead'))
+      && !!twin && twin.classList.contains('sui-text-tiny') && twin.parentElement === row(rid('u2')) && !row(rid('u2')).querySelector('.ln').contains(twin);
+  })());
+  check('the columns that scroll keep a lane for the bar', !!d.querySelector('#workspace .sx-scroll-y [data-room]') && d.querySelectorAll('#workspace .sx-scroll-y').length >= 2 && /\.sx-scroll-y::-webkit-scrollbar \{ width: 8px; \}/.test(readFileSync(new URL('../../frontend/console/kit.css', import.meta.url), 'utf8')));
   check('two that still read alike are told apart (W4)', !!row(rid('u2')).dataset.apart && !!row(rid('u3')).dataset.apart && row(rid('u2')).dataset.apart !== row(rid('u3')).dataset.apart && !row(rid('u1')).dataset.apart);
   check('two rooms of one name are told apart by the chat service each is on (W4)', row(rid('proofs')).dataset.apart === 'SN.TEST' && row('!proofs2:matrix.rekt.test').dataset.apart === 'REKT.TEST', row(rid('proofs')).dataset.apart + ' / ' + row('!proofs2:matrix.rekt.test').dataset.apart);
   w = await open({ hash: '#comms', fix: { matrix_rooms: a => JSON.parse(JSON.stringify({ guild_id: a.guildId, rooms: Object.values(R).concat([blank('u5', { joined: false, invited: true, invited_by: 'Tern' })]), rally_room_id: null })) } });
-  check('an unnamed room you were asked into is named for who asked (W4)', w.document.querySelector('[data-room="' + rid('u5') + '"] .el').textContent === '#ROOM FROM TERN');
+  check('an unnamed room you were asked into is named for who asked (W4)', w.document.querySelector('[data-room="' + rid('u5') + '"] .el').title === '#ROOM FROM TERN');
 
   /* L5: the person card cut ENERGY to "E…" to fit "7.5KW/5.76KW", and a draw over the limit had no state. */
   w = await open({ hash: room('tern') }); await settle(w, 120); d = w.document;

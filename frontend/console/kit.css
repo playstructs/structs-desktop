@@ -138,6 +138,22 @@ html.sx-menu-only { --sx-size: 1; }
 .t tbody tr.sx-on[tabindex]:hover > * { background: var(--surface-player-highlight); }
 .t td.sx-door { padding: 0 0 0 var(--spacing-xs); width: 1%; }
 .sx-scroll-x { overflow-x: auto; align-self: stretch; scrollbar-width: thin; scrollbar-color: var(--border) transparent; box-sizing: border-box; border-inline: 2px solid transparent; margin-inline: -2px; }
+/* A column that scrolls: the bar has a lane of its own, so it never lies over the last icons of a row (macOS
+   draws its own bar over the content). */
+.sx-scroll-y { scrollbar-gutter: stable; padding-inline-end: var(--spacing-sm); box-sizing: border-box; }
+.sx-scroll-y::-webkit-scrollbar { width: 8px; }
+.sx-scroll-y::-webkit-scrollbar-track { background: transparent; }
+.sx-scroll-y::-webkit-scrollbar-thumb { background: var(--border-subtle); border-inline-start: 2px solid transparent; background-clip: padding-box; }
+.sx-scroll-y:hover::-webkit-scrollbar-thumb { background-color: var(--border); }
+/* The list of conversations (room-messages.js inbox): groups under a rule with their count, a mark for the kind
+   of each, the one in view barred at its edge. */
+.ln.sx-conv-group { min-height: 16px; margin-block-start: var(--spacing-md); border-bottom: 1px solid var(--border-subtle); flex: none; }
+.ln.sx-conv-group:first-child { margin-block-start: 0; }
+.sx-conv { padding: var(--spacing-xs) var(--spacing-sm); gap: 0; border-inline-start: 2px solid transparent; flex: none; text-decoration: none; }
+.sx-conv:hover, .sx-conv:focus-visible { background: var(--surface-default); }
+.sx-conv.sx-on { background: var(--surface-player-highlight); border-inline-start-color: var(--accent-primary); }
+.sx-conv-lead { display: inline-flex; flex: none; width: 16px; height: 16px; align-items: center; justify-content: center; }
+.sx-conv-apart { color: var(--text-hint); padding-inline-start: calc(16px + var(--spacing-sm)); text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* More of the table lies that way. */
 .sx-scroll-x.sx-more-end { border-inline-end-color: var(--accent-secondary); }
 .sx-scroll-x.sx-more-start { border-inline-start-color: var(--accent-secondary); }
@@ -381,6 +397,8 @@ a.bx.sx-row.sx-door-row { padding-inline-end: 18px; }
 .sx-fit.sx-wait { visibility: hidden; }
 .sx-prev { position: absolute; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; visibility: visible; }
 .sx-prev[hidden] { display: none; }
+/* The same screen read again: its last drawing, as it was, until the new one is ready. */
+.sx-prev.sx-prev-same { display: flex; flex-direction: column; gap: var(--spacing-md); background: var(--surface-player-body, var(--page-background)); }
 .sx-wait-screen { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--spacing-lg); height: 100%; text-align: center; }
 .sx-wait-line { color: var(--text-hint); max-width: 100%; }
 

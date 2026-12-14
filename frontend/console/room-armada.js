@@ -1135,12 +1135,16 @@
     return out;
   }
   function replicate(ctx) {
+    const seen = { mark: null, busy: false };
     ctx.load(() => Promise.all([S.capacity(), operator(), S.orders().catch(() => null), S.armada().catch(() => null)]), ([c, op, st, arm]) => {
       if (!c || !c.config) throw Error('Replication readings unavailable.');
       const profiles = arm ? arm.profiles : [], order = st && Array.isArray(st.orders) ? st.orders.find(o => o.id === 'replicate') : null, e = c.energy;
       const room = Number.isFinite(c.room_now) ? c.room_now : null, status = K.col(), bound = boundWord(c), fits = e && e.supportable_more != null ? e.supportable_more : null;
       const q = quotas(c), inc = Array.isArray(c.incubating) ? c.incubating : [], g = gates(c), stopped = g.filter(x => x[2]), stops = k => g.some(x => x[0] === k && x[2]);
       const none = !(c.config.ceiling > 0), station = e && e.substation_id ? e.substation_id : '';
+      /* What this drawing shows of the queue: the watch below reads the page again the moment it is no longer so. */
+      const queued = Math.max(0, Number(c.queue) || 0), waiting = Math.max(0, queued - inc.length);
+      seen.mark = [queued, c.replicants, inc.length].join('/'); seen.busy = queued > 0 || inc.length > 0;
       /* The limits, each once. POWER FOR is the entry station's figure (how many more connections it holds at the
          floor): it is named by its station, so it is never read as the player's own headroom on Energy (D8). */
       const stats = K.grid(4,
@@ -1157,7 +1161,7 @@
       state.lastChild.firstChild.classList.add('sx-kvs');
       const left = K.stack(
         K.sec('QUOTAS', q.length ? K.table([['BEHAVIOUR', 34], ['NOW', 24], ['SHARE', 16], ['QUOTA', 26]], q.map(x => [K.link(labelOf(profiles, x.id), '#armada/behaviours/' + encodeURIComponent(x.id), ''), K.num(x.n) + ' · ' + x.now + '%', shareWords(x), standing(x)])) : K.empty('NO BEHAVIOUR HAS A SHARE')));
-      const right = K.sec('IN PROGRESS · ' + inc.length, inc.length ? inc.slice(0, 6).map(j => K.tight(named(j.name + ' · ' + labelOf(profiles, j.snapshot), 26), K.sp(), K.L(K.ago(j.started_ms), 'hint'))) : K.empty('NO ONE INCUBATING'),
+      const right = K.sec('IN PROGRESS · ' + inc.length, inc.length ? inc.slice(0, 6).map(j => K.tight(named(j.name + ' · ' + labelOf(profiles, j.snapshot), 26), K.sp(), K.L(K.ago(j.started_ms), 'hint'))) : K.empty(waiting ? 'NOT STARTED YET' : 'NO ONE INCUBATING'),
         c.held && c.held.n ? K.kv('WAITING', c.held.n + ' · ' + K.up(c.held.reason === 'energy' ? 'power' : c.held.reason || '—'), 'warning') : null,
         e && e.after_queue_mw != null ? K.kv('EACH AFTER QUEUE', LN(K.watts(e.after_queue_mw), 'warning')) : null,
         K.kv('NEXT ROUND', c.next_round_ms == null ? '—' : K.span(c.next_round_ms / 1000)), K.kv('BORN · 24 H', String(c.births_24h == null ? '—' : c.births_24h)));
@@ -1165,7 +1169,7 @@
       const words = () => 'REPLICATE ' + count + (room == null ? '' : ' · ' + bound + ' ' + K.num(room));
       const step = K.step(count, 'How many to replicate', v => { count = v; go.textContent = words(); }, 1, 50);
       const go = K.btn(words(), 'primary', () => ticket(ctx, {
-        title: 'Replicate', rows: [['births', String(count), 'primary'], [bound, room == null ? '—' : String(room), room != null && count > room ? 'warning' : ''], ['queued', String(c.queue || 0)], ['power each', e ? power(e.connection_capacity_mw) : '—'],
+        title: 'Replicate', rows: [['births', String(count), 'primary'], [bound, room == null ? '—' : String(room), room != null && count > room ? 'warning' : ''], ['already queued', String(c.queue || 0)], ['power each', e ? power(e.connection_capacity_mw) : '—'],
           ['each after queue', e && e.after_queue_mw != null ? power(e.after_queue_mw) : '—'], ['power for', fits == null ? '—' : K.num(fits) + ' MORE', fits != null && count > fits ? 'warning' : ''], ['alpha', '—']],
         verb: 'REPLICATE ' + count,
         sign: async () => { const r = await S.queueBirths({ request_id: uuid(), operator: op, count, dry_run: c.config.dry_run === true }); if (!r || !r.accepted) throw Error('Replication acknowledgement unavailable.'); return { message: r.accepted.count + ' QUEUED' }; },
@@ -1189,14 +1193,17 @@
     }, 'READING REPLICATION');
     const ev = window.__TAURI__ && window.__TAURI__.event;
     if (S.watchReplication && ev && ev.listen) {
-      let stop = null, gone = false, last = null;
+      let stop = null, gone = false;
+      /* Read again whenever the app says the queue is not what this page drew (the first word counts too). */
       Promise.resolve(S.watchReplication(v => {
-        const mark = v && [v.queue, v.replicants, (v.incubating || []).length].join('/');
-        if (last !== null && mark !== last && ctx.alive() && !document.querySelector('.sx-float')) ctx.refresh();
-        last = mark;
+        const mark = v && [Math.max(0, Number(v.queue) || 0), v.replicants, (v.incubating || []).length].join('/');
+        if (seen.mark !== null && mark && mark !== seen.mark && ctx.alive() && !document.querySelector('.sx-float')) ctx.refresh();
       })).then(f => { if (typeof f !== 'function') return; if (gone) f(); else stop = f; }, () => {});
       ctx.cleanup(() => { gone = true; if (stop) stop(); });
     }
+    /* While births are queued or incubating the page also asks for itself, in case a word from the app is missed. */
+    const beat = setInterval(() => { if (seen.busy && ctx.alive() && !document.hidden && !document.querySelector('.sx-float')) ctx.refresh(); }, 5000);
+    ctx.cleanup(() => clearInterval(beat));
   }
   function ceiling(ctx) {
     ctx.load(() => Promise.all([S.capacity(), operator(), S.armada().catch(() => null)]), ([c, op, arm]) => {

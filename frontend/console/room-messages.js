@@ -532,7 +532,7 @@
     const joined = () => !!(room && room.joined);
     const nav = o.nav || (h => Shell.go(h));
     const box = css(K.col(), { flex: '1', minHeight: '0', gap: 'var(--spacing-sm)', alignSelf: 'stretch' });
-    const top = K.col(), list = css(K.col(), { flex: '1', minHeight: '0', overflowY: 'auto', overflowX: 'hidden', gap: 'var(--spacing-sm)' }), under = K.col();
+    const top = K.col(), list = css(K.col(), { flex: '1', minHeight: '0', overflowY: 'auto', overflowX: 'hidden', gap: 'var(--spacing-sm)' }), under = K.col(); list.classList.add('sx-scroll-y');
     list.setAttribute('role', 'log'); list.setAttribute('aria-label', 'Messages');
     const comp = composer({
       small: compact, ph: o.thread ? 'REPLY' : compact ? 'MESSAGE' : 'MESSAGE · # ATTACH · /HELP', off: !!t.unavailable,
@@ -1178,7 +1178,7 @@
 
   /* ── The inbox: one list for the window and the dock ────────────────────── */
   function inbox(o) {
-    const node = css(K.col(), { gap: '1px', alignSelf: 'stretch', minHeight: '0', overflowY: 'auto', overflowX: 'hidden' });
+    const node = css(K.col(), { gap: '1px', alignSelf: 'stretch', minHeight: '0', overflowY: 'auto', overflowX: 'hidden' }); node.classList.add('sx-scroll-y');
     let filter = '';
     const find = inp('Find a conversation', 'FIND', '', v => { filter = v.trim().toLowerCase(); paint(); });
     css(find, { flex: '1' });
@@ -1189,15 +1189,23 @@
       const a = K.el('a', 'col'); a.href = '#'; a.dataset.room = room.room_id;
       a.setAttribute('aria-label', [roomName(room), room.invited && !room.joined ? 'invited' : '', room.mention ? 'named you' : '', unread ? unread + ' unread' : '', room.muted ? 'muted' : ''].filter(Boolean).join(', '));
       a.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); o.onPick(room); } });
-      css(a, { padding: '1px var(--spacing-sm)', gap: '0', background: on ? 'var(--surface-player-highlight)' : '' });
+      a.classList.add('sx-conv'); if (on) a.classList.add('sx-on');
       if (on) a.setAttribute('aria-current', 'true');
-      const name = el1(roomName(room), on ? 'primary' : room.muted ? 'hint' : null); css(name, { flex: '1' });
+      /* What kind of conversation it is leads the row: a person's portrait, a planet's or a fleet's mark, # for a channel. */
+      const full = roomName(room), obj = objectOf(room), direct = room.section === 'direct', chan = !direct && !obj && full.startsWith('#');
+      const lead = K.el('span', 'sx-conv-lead'); lead.setAttribute('aria-hidden', 'true');
+      put(lead, direct ? pp(room.player_id, false, 14) : obj ? K.ic(obj[0] === '2' ? 'planet' : 'fleet-tile', 'sm', on ? 'accent-primary' : 'text-hint') : chan ? K.L('#', 'hint') : null);
+      const name = el1(chan ? full.slice(1) : full, on || unread ? 'primary' : room.muted ? 'hint' : null); css(name, { flex: '1' }); name.title = full;
       const twin = apart.get(room.room_id);
       const n = Number(room.unread) || 0;
-      const badge = room.invited && !room.joined ? K.L(K.up(room.invited_by ? nameOf(room.invited_by) : ''), 'hint') : room.mention ? K.B('@' + (n || 1), 'warning') : n ? K.B(n > 99 ? '99+' : String(n)) : room.muted ? K.L('MUTED', 'hint') : null;
+      const asked = room.invited && !room.joined && room.invited_by ? 'FROM ' + K.up(nameOf(room.invited_by)) : '';
+      const badge = room.invited && !room.joined ? null : room.mention ? K.B('@' + (n || 1), 'warning') : n ? K.B(n > 99 ? '99+' : String(n)) : null;
       const st = room.section === 'direct' && hub.known ? presenceOf(room.player_id) : null;
       if (twin) a.dataset.apart = twin;
-      put(a, css(K.tight(st ? K.dot(st) : null, name, twin ? K.L(twin, 'hint') : null, badge), { gap: 'var(--spacing-sm)' }));
+      put(a, css(K.tight(lead, name, st ? K.dot(st) : null, badge), { gap: 'var(--spacing-sm)' }));
+      /* What tells two of one name apart stands under the name, small, never in the name's way. */
+      const under = [twin, asked, room.muted ? 'MUTED' : ''].filter(Boolean).join(' · ');
+      if (under) put(a, K.el('span', 'sui-text-tiny sx-conv-apart', under));
       a.addEventListener('click', e => { e.preventDefault(); o.onPick(room); });
       return a;
     }
@@ -1205,7 +1213,7 @@
       rows.replaceChildren();
       apart = twins(hub.rooms.filter(r => listed(r) && (r.joined || r.invited)));
       const all = hub.rooms.filter(r => listed(r) && (r.joined || r.invited) && (!filter || roomName(r).toLowerCase().includes(filter)));
-      const group = (label, list, t) => { if (!list.length) return; put(rows, css(K.L(label, t || 'hint'), { marginTop: rows.childNodes.length ? '3px' : '0' }), ...list.map(conv)); };
+      const group = (label, list, t) => { if (!list.length) return; const h = K.tight(K.L(label, t || 'hint'), K.sp(), /·/.test(label) ? null : K.L(String(list.length), 'hint')); h.classList.add('sx-conv-group'); put(rows, h, ...list.map(conv)); };
       const invited = all.filter(r => r.invited && !r.joined), rest = all.filter(r => r.joined);
       /* Inside a group: what named you, what is unread, then where a person spoke last. The order it arrived in breaks ties. */
       const pinned = rest.filter(r => r.home_rank != null).sort((a, b) => a.home_rank - b.home_rank),
@@ -1390,7 +1398,7 @@
     let current = null, view = null, threadView = null;
     const box = inbox({ active: () => current && current.room_id, onPick: room => ctx.go(roomHash(room)), onNew: () => ctx.go('#comms/inbox/new'), onBrowse: () => ctx.go('#comms/inbox/rooms') });
     css(box.node, { borderRight: '1px solid var(--border-subtle)', paddingRight: 'var(--spacing-md)' });
-    const mid = css(K.col(), { minHeight: '0', gap: 'var(--spacing-sm)' }), side = css(K.col(), { minHeight: '0', overflowY: 'auto', gap: 'var(--spacing-md)' });
+    const mid = css(K.col(), { minHeight: '0', gap: 'var(--spacing-sm)' }), side = css(K.col(), { minHeight: '0', overflowY: 'auto', gap: 'var(--spacing-md)' }); side.classList.add('sx-scroll-y');
     put(frame, box.node, mid);
     put(ctx.host, frame);
     ctx.cleanup(watch((name, p) => {
@@ -1416,7 +1424,7 @@
       const layout = () => {
         const w = frame.clientWidth || 9999, showSide = !!wide && (w >= 520 || (threadView && w >= 380)), showInbox = w >= (showSide ? 560 : 380) && !(threadView && w < 620);
         box.node.hidden = !showInbox; side.hidden = !showSide;
-        frame.style.gridTemplateColumns = (showInbox ? '150px ' : '') + 'minmax(0, 1fr)' + (showSide ? ' ' + wide : '');
+        frame.style.gridTemplateColumns = (showInbox ? '196px ' : '') + 'minmax(0, 1fr)' + (showSide ? ' ' + wide : '');
       };
       const setSide = v => { wide = v; if (v && !side.isConnected) put(frame, side); layout(); };
       if (window.ResizeObserver) { const ro = new ResizeObserver(layout); ro.observe(frame); ctx.cleanup(() => ro.disconnect()); }

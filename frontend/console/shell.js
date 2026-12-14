@@ -310,6 +310,8 @@
   function route() {
     /* A map is a window of its own: the screen on show stays (on a cold start, the first screen is drawn). */
     if (mapRoute() && state.room) return;
+    /* The same screen read again (after an act, or by its own watch) is not a wait: what is on show stays put. */
+    const again = state.shown === location.hash && !!state.room;
     state.shown = location.hash;
     const parts = parse(), def = rooms.get(parts[0]);
     state.gen++;
@@ -340,7 +342,7 @@
     host.classList.remove('sx-full');
     /* The area is the H1; the sub-screen on show is the H2 under it; a section's tag is a heading under that. */
     const h1 = K.el('h1', 'sx-sr', def.title); h1.tabIndex = -1;
-    keepPrevious(host, parts[0]);
+    keepPrevious(host, parts[0], again);
     host.replaceChildren(h1);
     if (subTitle) { const h2 = K.el('h2', 'sx-sr', subTitle); h2.tabIndex = -1; host.append(h2); }
     main.body.scrollTop = 0;
@@ -411,10 +413,21 @@
     main.body.removeAttribute('aria-busy');
     refocus();
   }
-  function keepPrevious(host, room) {
+  function keepPrevious(host, room, again) {
     /* A wait already on show stays, its line still changing. */
     if (prev) { clearTimeout(prev.timer); if (prev.watch) prev.watch.disconnect(); prev.timer = 0; prev.watch = null; return; }
     if (room === 'map') return;            /* a framed map says its own wait */
+    /* The same screen, read again: its last drawing stays on show, whole and inert, until the new one is ready.
+       No line, no blank: a page that keeps itself fresh must not flicker. */
+    const kids = again ? [...host.children].filter(n => !/^H[12]$/.test(n.tagName)) : [];
+    if (again && kids.length && !host.querySelector('iframe') && !host.querySelector(':scope > .sx-loading, :scope > .col > .sx-loading:only-child')) {
+      const kept = K.el('div', 'sx-fit sx-prev sx-prev-same');
+      kept.setAttribute('aria-hidden', 'true'); kept.inert = true; kept.setAttribute('inert', '');
+      kept.append(...kids);
+      main.body.append(kept);
+      prev = { layer: kept, timer: 0, watch: null, tick: 0, show: 0 };
+      return;
+    }
     const layer = K.el('div', 'sx-fit sx-prev');
     const line = K.el('span', 'sui-text-display sx-wait-line', nextWait()); line.setAttribute('aria-hidden', 'true');
     const said = K.el('span', 'sx-sr', 'Loading');

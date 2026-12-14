@@ -46,7 +46,7 @@ const code = block.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').map((l) => l.rep
   check('the π door is kept, and opens the Console', /el\('span', '', 'π'\)/.test(code) && /Georgia/.test(code) && /open_console_window', \{ route: 'armada' \}/.test(code));
   check('the DEBUG tab and everything it launched are gone from the file',
     !/nav-item-Debug|renderDebugPage|debug-engine|debug-energy|debug-policies|debug-teamops|debug-comms|debug-gamestats|debug-terminal/.test(src)
-    && !/list_hash_tasks|list_policies|open_game_stats_window|open_chat_window|save_identity_backup/.test(code),
+    && !/list_hash_tasks|list_policies|open_game_stats_window|save_identity_backup/.test(code),
     (/nav-item-Debug|renderDebugPage|debug-[a-z]+/.exec(src) || [''])[0]);
   check('no account key leaves through this tab', !/mnemonic/.test(code));
   // Exactly one escaper in the file, for the panels elsewhere in it that
@@ -170,6 +170,19 @@ async function boot(opts = {}) {
   check('a signup or tutorial nav gets no tab', !t.tab());
   t.nav(['fleet', 'guild', 'journal']);
   await until(() => t.tab());
+  {
+    const door = () => t.d.getElementById('structs-nav-messages'), right = t.d.getElementById('menu-page-nav-right-items');
+    await until(() => door());
+    check('the Messages icon stands beside the Settings cog, before it, as a nav item of the game\'s own', door().parentElement === right && door().nextElementSibling === right.querySelector('#nav-item-account')
+      && door().classList.contains('sui-screen-nav-item') && !!door().querySelector('i.icon-phone') && door().getAttribute('aria-label') === 'Messages' && right.querySelectorAll('#structs-nav-messages').length === 1);
+    door().click(); await tick(20);
+    check('pressing it opens the Messages window on its own, and nothing else', t.asked('open_chat_window').length === 1 && t.asked('open_console_window').length === 0);
+    right.querySelector('#nav-item-account').id = 'nav-item-Account'; door().remove(); t.nav(['fleet', 'guild', 'journal']);
+    await until(() => door());
+    check('it finds the cog under the webapp\'s own id (nav-item-Account) and comes back after the menu is rebuilt', door().nextElementSibling === right.querySelector('#nav-item-Account'));
+    right.querySelector('#nav-item-Account').id = 'nav-item-account';
+    t.calls.length = 0;   // the icon's own calls (the unread count, the window) are not the tab's
+  }
   check('the game menu gets a SYSTEM tab, last in the webapp\'s own nav', !!t.tab() && words(t.tab()) === 'SYSTEM' && t.tab().className === 'sui-screen-nav-item'
     && t.tab() === t.d.getElementById('menu-page-nav-items').lastElementChild && !/DEBUG/.test(words(t.d.body)));
   t.nav(['fleet', 'guild', 'journal']);          // the webapp rebuilds its nav wholesale
