@@ -114,6 +114,16 @@
      the section says where the thing lives. In the native window the same words would be a real error. */
   const elsewhere = e => !window.__TAURI_INTERNALS__ && /\bin the (structs )?desktop app\b/i.test(String((e && e.message) || e || ''));
   /* The quiet row: what it is, and under it where it lives (the two do not fit one line of a third-width box). */
+  /* The web board's address carries the key to it, so it is never drawn: it is opened in the browser or copied. */
+  function boardLinks(ctx, b) {
+    if (!b || !b.enabled || !b.url) return null;
+    const said = K.col();
+    const say = (words, tone) => fill(said, K.L(words, tone));
+    return K.col(K.tight(
+      K.link('OPEN IN BROWSER', async () => { try { await ctx.S.openUrl(b.url); fill(said); } catch (e) { say('COULD NOT OPEN', 'destructive'); } }),
+      K.link('COPY LINK', async () => { try { await navigator.clipboard.writeText(b.url); say('COPIED', 'primary'); } catch (e) { say('COULD NOT COPY', 'destructive'); } })), said);
+  }
+
   const inDesktopApp = label => { const r = label ? K.kv(label, 'IN THE DESKTOP APP', 'hint') : K.tight(K.L('IN THE DESKTOP APP', 'hint')); r.dataset.elsewhere = '1'; return r; };
   /* `away(e)` draws a refusal that `elsewhere` recognises; without it, or for any other failure, the error and its retry. */
   /* No read on these screens waits for ever: one that has not answered in WAIT settles as a failure with its
@@ -335,9 +345,8 @@
         K.kv('ADDRESS', 'THIS DEVICE'), K.kv('PORT', c.port ? String(c.port) : '—'), K.kv('LAST CALL', hhmm(h && h.agent && h.agent.last_call_ms)));
     }, 'READING ACCESS', () => K.sec('AGENT ACCESS', inDesktopApp()));
     const board = part(ctx, () => ctx.S.webAccess(), (b, again) => {
-      const copied = K.col();
       return K.sec('WEB BOARD', sw(ctx, 'ON', b.enabled, v => ctx.S.saveWebAccess(b, v, ctx.alive), again), K.kv('AT', (b.bind || '—') + (b.port ? ':' + b.port : '')),
-        b.enabled && b.url ? K.tight(K.link('COPY LINK', async () => { try { await navigator.clipboard.writeText(b.url); fill(copied, K.L('COPIED', 'primary')); } catch (e) { fill(copied, K.L('COULD NOT COPY', 'destructive')); } })) : null, copied);
+        boardLinks(ctx, b));
     }, 'READING WEB BOARD', () => K.sec('WEB BOARD', inDesktopApp()));
     ctx.host.append(K.grid('minmax(0, 1fr) 210px', K.stack(tasks, did), K.stack(access, board)));
   }
@@ -431,7 +440,7 @@
     }, 'READING SOUND');
     const engine = part(ctx, () => ctx.S.engineSettings(), e => K.sec('HASH ENGINE', K.kv('HASHING', e.enabled ? 'ON' : 'OFF', e.enabled ? 'primary' : 'warning'), K.kv('RUNS ON', K.up(e.effective_engine || e.engine_pref || '—')),
       K.kv('AT ONCE', String(e.max_concurrent)), K.tight(K.link('CHANGE', '#cluster/engine'))), 'READING ENGINE');
-    const board = part(ctx, () => ctx.S.webAccess(), (b, again) => sw(ctx, 'WEB BOARD', b.enabled, v => ctx.S.saveWebAccess(b, v, ctx.alive), again), 'READING WEB BOARD', () => inDesktopApp('WEB BOARD'));
+    const board = part(ctx, () => ctx.S.webAccess(), (b, again) => K.col(sw(ctx, 'WEB BOARD', b.enabled, v => ctx.S.saveWebAccess(b, v, ctx.alive), again), boardLinks(ctx, b)), 'READING WEB BOARD', () => inDesktopApp('WEB BOARD'));
     const agent = part(ctx, () => ctx.S.agentAccess(), (c, again) => {
       if (!c || typeof c.enabled !== 'boolean') throw Error('Agent access setting unavailable');
       return sw(ctx, 'AGENT ACCESS', c.enabled, async v => { const r = await ctx.S.saveAgentAccess(v); if (!r || r.enabled !== v) throw Error('The change was not confirmed'); }, again);

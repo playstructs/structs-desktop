@@ -153,7 +153,7 @@
       for (const id of Object.values(W.assigned)) assigned[id] = (assigned[id] || 0) + 1;
       return { profiles: clone(W.profiles), assigned, assignments: W.rows.filter(r => r.index != null).map(r => ({ player_id: r.player_id, profile: W.assigned[r.player_id] || null, role: r.role })),
         targets: ['fleet', 'planet'], ambits: ['space', 'air', 'land', 'water'], slots_per_ambit: 4, schema: 2,
-        catalog: [['Command Ship', 50000], ['Starfighter', 60000], ['Interceptor', 60000], ['Tank', 75000], ['Ore Extractor', 500000], ['Ore Refinery', 500000], ['Submersible', 125000]].map(([name, draw]) => ({ name, draw, max_health: 3, ambits: ['space'], target: 'fleet', one_per_player: false })) };
+        catalog: [['Command Ship', 50000, 'fleet', ['space', 'air', 'land', 'water'], true], ['Starfighter', 60000, 'fleet', ['space']], ['Interceptor', 60000, 'fleet', ['air']], ['Tank', 75000, 'fleet', ['land']], ['Ore Extractor', 500000, 'planet', ['land', 'water'], true], ['Ore Refinery', 500000, 'planet', ['land', 'water'], true], ['Submersible', 125000, 'fleet', ['water']]].map(([name, draw, target, ambits, one]) => ({ name, draw, max_health: 3, ambits, target, one_per_player: !!one })) };
     },
     mcp_config_bundle: () => ({ policies: {}, loops: Object.assign(clone(W.loops), { replicate: clone(W.replication.config) }), raid_postures: clone(W.postures), order_limits: clone(W.limits), doctrine: { posture: W.loops.raid.posture, pinned_target: null, autonomy: W.loops.raid.autonomy } }),
     mcp_config_set: a => {

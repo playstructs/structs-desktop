@@ -1236,108 +1236,228 @@
 
   /* ── Behaviours ───────────────────────────────────────────────────────── */
   const CAPS = [['raids', 'RAID'], ['refines', 'REFINE'], ['sweeps_alpha', 'SWEEP'], ['auto_defends', 'DEFEND'], ['explore_when_drained_only', 'EXPLORE WHEN DRAINED']];
+  const TARGETS = [['fleet', 'FLEET'], ['planet', 'PLANET']];
+  const TEMPER = [['temperature', 'VARIATION', 1], ['mistake_rate', 'MISTAKES %', 100], ['hesitate_min_ms', 'PAUSE FROM MS', 1], ['hesitate_max_ms', 'PAUSE TO MS', 1]];
+  const GUARDS = [['guards_on_primary', 'GUARDS · FIRST'], ['guards_on_blocker', 'GUARDS · BLOCKER']];
+  /* A behaviour's id is made from its name: letters, digits and dashes, and never one that is taken. */
+  function slugFor(name, taken) {
+    const base = String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 56);
+    if (!base) return '';
+    let id = base, i = 2;
+    while (taken.includes(id)) id = base + '-' + (i++);
+    return id;
+  }
   function behaviours(ctx, want, copy) {
     ctx.load(() => S.armada(), a => {
       if (!a.profiles.length) return K.empty('NO BEHAVIOURS YET');
       const op = a.primary && a.primary.player_id, count = id => a.rows.filter(r => beh(r) === id).length;
       const p = a.profiles.find(x => x.id === want) || (want ? null : a.profiles[0]);
-      const list = K.col(K.L('PROFILES', 'hint'), a.profiles.map(x => {
-        const r = K.bxrow(K.L(labelOf(a.profiles, x.id), x === p ? 'primary' : ''), K.sp(), K.L(String(count(x.id)), 'hint'));
+      const at = id => '#armada/behaviours/' + encodeURIComponent(id);
+      const entry = x => {
+        const r = K.bxrow(K.L(labelOf(a.profiles, x.id), x === p ? 'primary' : ''), K.sp(), K.L(K.num(count(x.id)), 'hint'));
         r.firstChild.title = labelOf(a.profiles, x.id);
         if (x === p) r.classList.add('sx-on');
-        const link = K.el('a'); link.href = '#armada/behaviours/' + encodeURIComponent(x.id); link.append(r);
+        const link = K.el('a'); link.href = at(x.id); link.append(r);
+        if (x === p) link.setAttribute('aria-current', 'page');
         return link;
-      }));
-      if (!p) return K.grid('152px minmax(0, 1fr)', list, K.empty('NO SUCH BEHAVIOUR'));
-      if (!p.document) return K.grid('152px minmax(0, 1fr)', list, K.alert('THIS BEHAVIOUR CANNOT BE READ IN FULL'));
-      /* A behaviour is a document its player writes: a new one starts as a copy of the one that is open. */
-      const fresh = K.btn(copy ? 'CANCEL NEW' : 'NEW BEHAVIOUR', 'secondary', '#armada/behaviours/' + encodeURIComponent(p.id) + (copy ? '' : '/copy'));
-      fresh.style.alignSelf = 'stretch';
-      list.append(fresh);
+      };
+      const mine = a.profiles.filter(x => !x.builtin), given = a.profiles.filter(x => x.builtin);
+      const list = K.col(mine.length ? [K.L('YOURS', 'hint'), mine.map(entry)] : null, given.length ? [K.L('BUILT-IN', 'hint'), given.map(entry)] : null);
+      list.dataset.list = 'behaviours';
+      const COLS = '168px minmax(0, 1fr)';
+      if (!p) return K.grid(COLS, list, K.empty('NO SUCH BEHAVIOUR'));
+      if (!p.document) return K.grid(COLS, list, K.alert('THIS BEHAVIOUR CANNOT BE READ IN FULL'));
+
+      /* A built-in is read, never written: it is changed by taking a copy. A copy, or one of your own, is edited. */
+      const edit = !!copy || !p.builtin;
       const doc = p.document, draft = JSON.parse(JSON.stringify(doc)), n = count(p.id), limits = doc.limits || {}, status = K.col();
       draft.capabilities = draft.capabilities || {}; draft.temperament = draft.temperament || {}; draft.defence = draft.defence || {};
-      let weight = Number(p.replication_weight) || 0, newId = '', newName = '';
-      const base = String(doc.label || doc.id).split(' — ')[0], asCopy = () => !!copy || (p.builtin && diff().length > 0);
+      draft.loadout = Array.isArray(draft.loadout) ? draft.loadout : [];
+      const was = Array.isArray(doc.loadout) ? doc.loadout : [], slots = Number(a.slots) || 4, catalog = Array.isArray(a.catalog) ? a.catalog : [];
+      const base = String(doc.label || doc.id).split(' — ')[0], about = String(doc.label || '').split(' — ')[1] || '';
+      let weight = Number(p.replication_weight) || 0, name = copy ? '' : base;
       const pct = v => Math.round((Number(v) || 0) * 100);
+      const key = b => b.target + '|' + b.ambit + '|' + b.type_name;
+      const used = (target, ambit) => draft.loadout.filter(b => b.target === target && b.ambit === ambit).reduce((s, b) => s + (Number(b.want) || 0), 0);
+      const single = type => (catalog.find(c => c.name === type) || {}).one_per_player === true;
       function diff() {
         const out = [];
+        if (!copy && edit && name !== base) out.push(['NAME', K.up(base) + ' → ' + K.up(name || '—')]);
         for (const [k, label] of CAPS) if (!!draft.capabilities[k] !== !!(doc.capabilities || {})[k]) out.push([label, show(!!(doc.capabilities || {})[k]) + ' → ' + show(!!draft.capabilities[k])]);
-        for (const [k, label, scale] of [['temperature', 'VARIATION', 1], ['mistake_rate', 'MISTAKES %', 100], ['hesitate_min_ms', 'WAIT MIN MS', 1], ['hesitate_max_ms', 'WAIT MAX MS', 1]]) {
+        for (const [k, label, scale] of TEMPER) {
           const x = (doc.temperament || {})[k], y = draft.temperament[k];
           if (x !== y) out.push([label, (x == null ? '—' : Math.round(x * scale * 100) / 100) + ' → ' + (y == null ? '—' : Math.round(y * scale * 100) / 100)]);
         }
-        for (const [k, label] of [['guards_on_primary', 'GUARDS · FIRST'], ['guards_on_blocker', 'GUARDS · BLOCKER']]) if ((doc.defence || {})[k] !== draft.defence[k]) out.push([label, show((doc.defence || {})[k]) + ' → ' + show(draft.defence[k])]);
+        for (const [k, label] of GUARDS) if ((doc.defence || {})[k] !== draft.defence[k]) out.push([label, show((doc.defence || {})[k]) + ' → ' + show(draft.defence[k])]);
+        const before = new Map(was.map(b => [key(b), b])), after = new Map(draft.loadout.map(b => [key(b), b]));
+        for (const k of new Set([...before.keys(), ...after.keys()])) {
+          const x = before.get(k), y = after.get(k);
+          if ((x && x.want) !== (y && y.want)) out.push([K.up((x || y).type_name) + ' · ' + K.up((x || y).ambit), (x ? '×' + x.want : '—') + ' → ' + (y ? '×' + y.want : '—')]);
+        }
         return out;
       }
-      const changed = K.L('', 'warning'), idField = p.builtin || copy ? K.input('New behaviour id', 'NEW ID', '', v => { newId = v.trim(); mark(); }) : null;
-      const nameField = copy ? K.input('New behaviour name', 'NAME', '', v => { newName = v.trim(); }) : null;
-      if (idField) idField.style.width = '110px';
-      if (nameField) nameField.style.width = '110px';
+      const wChanged = () => !copy && weight !== (Number(p.replication_weight) || 0);
+      const changed = K.L('', 'warning');
       const save = K.btn('', 'primary', () => {
-        const d = diff(), wChanged = !copy && weight !== (Number(p.replication_weight) || 0), as = asCopy();
-        if (as && !/^[A-Za-z0-9_-]{1,64}$/.test(newId)) { put(status, K.alert(copy ? 'A NEW BEHAVIOUR NEEDS AN ID' : 'A BUILT-IN SAVES AS A COPY · NAME ITS ID')); return; }
+        const d = diff(), w = wChanged(), ids = a.profiles.map(x => x.id), newId = copy ? slugFor(name, ids) : '';
+        if (copy && !newId) { put(status, K.alert('A NEW BEHAVIOUR NEEDS A NAME')); return; }
+        if (edit && !copy && !name) { put(status, K.alert('A BEHAVIOUR NEEDS A NAME')); return; }
+        if (edit && !draft.loadout.length) { put(status, K.alert('A BEHAVIOUR BUILDS AT LEAST ONE STRUCT')); return; }
         status.replaceChildren();
         ticket(ctx, {
-          title: as ? 'New behaviour' : 'Save behaviour',
-          rows: [['behaviour', as ? newId : labelOf(a.profiles, p.id)], as ? ['copy of', labelOf(a.profiles, p.id)] : null, ['replicants', as ? '0' : String(n)], ...d, ...(wChanged ? [['REPLICATE WEIGHT', (Number(p.replication_weight) || 0) + ' → ' + weight]] : [])],
-          verb: as ? 'SAVE COPY' : 'SAVE TO ' + n,
+          title: copy ? 'New behaviour' : 'Save behaviour',
+          rows: [['behaviour', copy ? K.up(name) : labelOf(a.profiles, p.id)], copy ? ['copy of', labelOf(a.profiles, p.id)] : null, ['replicants', copy ? '0' : K.num(n)], ...d, ...(w ? [['REPLICATE WEIGHT', (Number(p.replication_weight) || 0) + ' → ' + weight]] : [])],
+          verb: copy ? 'SAVE COPY' : 'SAVE TO ' + n,
           sign: async () => {
-            if (d.length || copy) {
+            if (edit && (d.length || copy)) {
               const next = JSON.parse(JSON.stringify(draft));
-              if (as) { next.id = newId; next.label = newName || base + ' copy'; }
+              if (copy) { next.id = newId; next.label = name; }
+              else if (name !== base) next.label = name + (about ? ' — ' + about : '');
               await S.saveProfile(p, next, op);
             }
-            if (wChanged) {
+            if (w) {
               const report = await S.saveReplicationMix({ operator: op, before: a.profiles.map(x => ({ id: x.id, weight: x.replication_weight })), rows: [{ id: p.id, weight }] }, () => {});
               const bad = report.rows.find(r => r.state !== 'Confirmed');
               if (bad) throw Error(bad.error || 'Replicate weight was not confirmed.');
             }
+            if (copy) location.hash = at(newId);
             return { message: 'BEHAVIOUR SAVED' };
           },
         });
       });
       function mark() {
-        const c = diff().length + (!copy && weight !== (Number(p.replication_weight) || 0) ? 1 : 0);
-        changed.textContent = c ? 'CHANGED · ' + c : '';
-        save.textContent = copy ? 'SAVE AS NEW' : asCopy() ? 'SAVE AS COPY' : 'SAVE TO ' + n;
+        const c = diff().length + (wChanged() ? 1 : 0);
+        changed.textContent = c && !copy ? 'CHANGED · ' + c : '';
+        save.textContent = copy ? 'SAVE AS NEW' : 'SAVE TO ' + n;
         K.disable(save, !op || (!copy && !c));
+        /* A built-in has one thing to save, its replicate weight: the button is there once that has changed. */
+        save.hidden = !edit && !c;
       }
-      const caps = K.grid(2, ...CAPS.map(([k, label]) => K.chk(label, draft.capabilities[k] === true, on => { draft.capabilities[k] = on; mark(); })));
-      caps.classList.add('sx-close');
-      if (CAPS.length % 2) caps.lastChild.style.gridColumn = '1 / -1';
-      const builds = Array.isArray(doc.loadout) ? doc.loadout : [];
-      const mid = K.sec(copy ? 'NEW · COPY OF ' + labelOf(a.profiles, p.id) : labelOf(a.profiles, p.id) + ' · ' + n, caps,
-        K.L('GUARDS ON THE FIRST DEFENDER', 'hint'), K.step(draft.defence.guards_on_primary == null ? 0 : draft.defence.guards_on_primary, 'Guards on the first defender', v => { draft.defence.guards_on_primary = v; mark(); }, 0, 16),
-        copy ? null : [K.L('REPLICATE WEIGHT', 'hint'), K.step(weight, 'Replicate weight', v => { weight = v; mark(); }, 0, 100)],
-        /* Every build, by its whole name. */
-        K.L('BUILDS · ' + builds.length, 'hint'), builds.length ? builds.map(b => K.tight(K.sic(b.ambit), whole(K.structName(b.type_name)), K.sp(), K.L('×' + b.want, 'hint'))) : K.empty('NOTHING TO BUILD'));
+
+      /* Heading: the behaviour by its name, what it is under it, and its acts on the same line. */
+      const title = K.el('div', 'sui-text-display', copy ? 'NEW BEHAVIOUR' : labelOf(a.profiles, p.id));
+      const kind = K.el('div', 'sui-text-display sui-text-accent', copy ? 'COPY OF ' + labelOf(a.profiles, p.id) : (p.builtin ? 'BUILT-IN' : 'YOURS') + ' · ' + K.num(n) + (n === 1 ? ' REPLICANT' : ' REPLICANTS'));
+      const nameField = edit ? K.input(copy ? 'New behaviour name' : 'Behaviour name', 'NAME', copy ? '' : base, v => { name = v.trim(); mark(); }) : null;
+      if (nameField) nameField.style.width = '150px';
+      /* One of your own is copied from the list's NEW BEHAVIOUR; a built-in says here that a copy is how it is changed. */
+      const acts = K.row(K.col(title, kind), K.sp(), changed, nameField,
+        copy ? K.btn('CANCEL', 'secondary', at(p.id)) : p.builtin ? K.btn('COPY TO EDIT', 'secondary', at(p.id) + '/copy') : null,
+        !copy && edit ? K.btn('REVERT', 'secondary', ctx.refresh) : null, save);
+      acts.dataset.acts = 'behaviour';
+      acts.classList.add('ar-beh-head');
+
+      /* A reading and its value on one line, the reading never cut. */
+      const read = (label, value, tone) => K.tight(whole(label, 'hint'), K.sp(), K.L(value, tone));
+      /* A control under its reading: the columns are too narrow to hold the two side by side. */
+      const field = (label, control) => { const c = K.col(K.L(label, 'hint'), control); c.classList.add('ar-beh-field'); return c; };
+      const does = K.sec('DOES', edit
+        ? CAPS.map(([k, label]) => K.chk(label, draft.capabilities[k] === true, on => { draft.capabilities[k] = on; mark(); }))
+        : CAPS.map(([k, label]) => read(label, show(draft.capabilities[k] === true), draft.capabilities[k] === true ? 'primary' : 'hint')));
+      /* A small count is set one at a time, on its own line (the same MORE and LESS a build has). */
+      const guard = (k, label, aria) => {
+        const line = K.col(), most = slots * 4;
+        const paint = () => {
+          const v = Number(draft.defence[k]) || 0;
+          const act = (text, d, off) => { const x = K.link(text, () => { if (off) return; draft.defence[k] = v + d; paint(); mark(); }, off ? 'hint' : 'accent'); x.setAttribute('aria-label', (d > 0 ? 'One more, ' : 'One fewer, ') + aria); if (off) K.disable(x, true); return x; };
+          put(line, K.tight(whole(label, 'hint'), K.sp(), K.L(String(v)), edit ? [act('MORE', 1, v >= most), act('LESS', -1, v <= 0)] : null));
+        };
+        paint();
+        line.dataset.guard = k;
+        return line;
+      };
+      const protect = Array.isArray(draft.defence.protect) ? draft.defence.protect.map(e => typeof e === 'string' ? e : e && e.type_name).filter(Boolean) : [];
+      const defence = K.sec('DEFENCE', guard('guards_on_primary', 'GUARDS · FIRST', 'Guards on the first defender'), guard('guards_on_blocker', 'GUARDS · BLOCKER', 'Guards on the blocker'),
+        protect.length ? [K.L('PROTECTS, IN ORDER', 'hint'), protect.map((t, i) => K.tight(K.L(String(i + 1), 'hint'), whole(K.structName(t))))] : null);
+
+      /* Builds: what it puts in the fleet and on the planet, ambit by ambit, and (when it is yours) what can be added. */
+      const buildsBox = K.col(), addBox = K.col();
+      let adding = false;
+      function paintBuilds() {
+        const total = draft.loadout.reduce((s, b) => s + (Number(b.want) || 0), 0), kids = [];
+        for (const [target, label] of TARGETS) {
+          const rows = draft.loadout.filter(b => b.target === target);
+          if (!rows.length && !edit) continue;
+          const head = K.col(K.L(label, 'hint'), K.tight(AMBITS.map(am => { const u = used(target, am), s = K.tight(K.sic(am), K.L(u + '/' + slots, u >= slots ? 'warning' : 'hint')); s.title = K.up(am) + ' · ' + u + ' OF ' + slots; s.classList.add('ar-beh-slot'); return s; })));
+          head.dataset.slots = target;
+          kids.push(head, rows.length ? rows.map(b => {
+            const i = draft.loadout.indexOf(b), nm = K.structName(b.type_name);
+            /* One more or one fewer of it; the last one taken away removes the build. */
+            const act = (text, aria, fn, off) => { const x = K.link(text, () => { if (off) return; fn(); paintBuilds(); mark(); }, off ? 'hint' : 'accent'); x.setAttribute('aria-label', aria + ' ' + nm + ', ' + b.ambit); if (off) K.disable(x, true); return x; };
+            const r = K.tight(K.sic(b.ambit), whole(nm), K.sp(), K.L('×' + b.want, edit ? '' : 'hint'), edit
+              ? [act('MORE', 'One more', () => { b.want += 1; }, single(b.type_name) || used(b.target, b.ambit) >= slots),
+                b.want > 1 ? act('LESS', 'One fewer', () => { b.want -= 1; }) : act('REMOVE', 'Remove', () => { draft.loadout.splice(i, 1); })]
+              : null);
+            r.dataset.build = key(b);
+            return r;
+          }) : K.L('NOTHING', 'hint'));
+        }
+        put(buildsBox, kids);
+        buildsTag.textContent = 'BUILDS · ' + total;
+        paintAdd();
+      }
+      function paintAdd() {
+        if (!edit) return;
+        if (!catalog.length) { put(addBox, K.L('STRUCT TYPES NOT READ YET', 'hint')); return; }
+        const toggle = K.link(adding ? 'DONE ADDING' : 'ADD A STRUCT', () => { adding = !adding; paintAdd(); });
+        if (!adding) { put(addBox, K.tight(toggle)); return; }
+        const kids = [K.tight(toggle)];
+        for (const [target, label] of TARGETS) {
+          const types = catalog.filter(c => c.target === target).sort((x, y) => String(x.name).localeCompare(String(y.name)));
+          if (!types.length) continue;
+          kids.push(K.L(label, 'hint'), types.map(c => K.tight(whole(K.structName(c.name)), K.sp(), (c.ambits || []).map(am => {
+            const have = draft.loadout.find(b => b.target === target && b.ambit === am && b.type_name === c.name);
+            const full = used(target, am) >= slots || (c.one_per_player && draft.loadout.some(b => b.type_name === c.name));
+            const x = K.el('a', 'ar-beh-add'); x.setAttribute('role', 'button'); x.setAttribute('aria-label', 'Add ' + K.structName(c.name) + ', ' + am); x.title = K.up(am);
+            x.append(K.sic(am));
+            if (full) K.disable(x, true);
+            else { x.href = '#'; x.addEventListener('click', e => { e.preventDefault(); if (have) have.want += 1; else draft.loadout.push({ target, ambit: am, type_name: c.name, want: 1 }); paintBuilds(); mark(); }); }
+            return x;
+          }))));
+        }
+        put(addBox, kids);
+      }
+      const pv = p.preview || {}, verdict = String(pv.verdict || '');
+      const blind = Array.isArray(pv.blind) ? pv.blind.filter(Boolean) : [];
+      const ready = !copy && verdict && !/^unknown/i.test(verdict) ? read('READINESS', K.up(verdict.replace(/_/g, ' ')) + (blind.length ? ' · NO ANSWER IN ' + K.up(blind.join(', ')) : ''), /^ready$/i.test(verdict) ? 'primary' : 'warning') : null;
+      const builds = K.sec('BUILDS', buildsBox, addBox, ready);
+      const buildsTag = builds.querySelector('.sui-section-tag');
+      paintBuilds();
+
+      /* Variance: each reading on its own line, its scale under it. */
       const t = draft.temperament, tmax = Number(limits.temperature_max) || 5, mmax = Number(limits.mistake_rate_max) || 1;
-      /* Each reading once: its field on the label's line, its bar under it. */
       const vbar = K.col(), mbar = K.col();
       const paintBars = () => {
         put(vbar, K.bar(((Number(t.temperature) || 0) / tmax) * 100, 'accent-secondary'));
         put(mbar, K.bar(((Number(t.mistake_rate) || 0) / mmax) * 100, 'accent-secondary'));
       };
       paintBars();
-      const tf = K.input('Variation', '0–' + tmax, t.temperature == null ? '' : String(t.temperature), v => { const x = Number(v); if (v !== '' && Number.isFinite(x) && x >= 0 && x <= tmax) { t.temperature = x; paintBars(); mark(); } });
-      tf.field.style.width = '48px';
-      /* Each field sits under its label: the column never has to hold a label and a stepper side by side. */
-      /* L13: each number says what it is. The field under a label is the value now; the bar is that value on a scale
-         whose two ends are written under it (0 and the most the profile allows). The profile's word for its variation
-         (EXACT, LOOSE, STEADY) sits on the variation's own line. */
       const scale = most => { const l = K.tight(K.L('0', 'hint'), K.sp(), K.L('MOST ' + most, 'hint')); l.dataset.scale = '1'; return l; };
-      const vline = K.tight(K.L('VARIATION', 'hint'), K.sp(), p.temperament_label ? K.L(K.up(p.temperament_label)) : null);
+      const word = p.temperament_label ? ' · ' + K.up(p.temperament_label) : '';
+      let vline, mline, variance;
+      if (edit) {
+        const tf = K.input('Variation', '0–' + tmax, t.temperature == null ? '' : String(t.temperature), v => { const x = Number(v); if (v !== '' && Number.isFinite(x) && x >= 0 && x <= tmax) { t.temperature = x; paintBars(); mark(); } });
+        tf.style.width = '64px';
+        vline = field('VARIATION' + word, tf);
+        mline = field('MISTAKES · %', K.step(pct(t.mistake_rate), 'Mistakes, percent', v => { t.mistake_rate = v / 100; paintBars(); mark(); }, 0, Math.round(mmax * 100)));
+        variance = K.sec('VARIANCE', K.col(vline, vbar, scale(tmax)), K.col(mline, mbar, scale(Math.round(mmax * 100))),
+          field('PAUSE FROM · MS', K.step(t.hesitate_min_ms || 0, 'Shortest pause, milliseconds', v => { t.hesitate_min_ms = v; mark(); }, 0)),
+          field('PAUSE TO · MS', K.step(t.hesitate_max_ms || 0, 'Longest pause, milliseconds', v => { t.hesitate_max_ms = v; mark(); }, 0)));
+      } else {
+        vline = read('VARIATION' + word, String(t.temperature == null ? 0 : t.temperature));
+        mline = read('MISTAKES', pct(t.mistake_rate) + '%');
+        variance = K.sec('VARIANCE', K.col(vline, vbar, scale(tmax)), K.col(mline, mbar, scale(Math.round(mmax * 100))),
+          read('PAUSE', K.num(t.hesitate_min_ms || 0) + '–' + K.num(t.hesitate_max_ms || 0) + ' MS'));
+      }
       vline.dataset.reading = 'variation';
-      const right = K.sec('VARIANCE',
-        K.col(vline, tf, vbar, scale(tmax)),
-        K.col(K.L('MISTAKES · %', 'hint'), K.step(pct(t.mistake_rate), 'Mistakes, percent', v => { t.mistake_rate = v / 100; paintBars(); mark(); }, 0, Math.round(mmax * 100)), mbar, scale(Math.round(mmax * 100))),
-        K.L('WAIT FROM · MS', 'hint'), K.step(t.hesitate_min_ms || 0, 'Shortest wait, milliseconds', v => { t.hesitate_min_ms = v; mark(); }, 0),
-        K.L('WAIT TO · MS', 'hint'), K.step(t.hesitate_max_ms || 0, 'Longest wait, milliseconds', v => { t.hesitate_max_ms = v; mark(); }, 0));
+      /* The one thing of a built-in that is yours to set: how often Replicate picks it. */
+      const replicate = copy ? null : K.sec('REPLICATE', field('WEIGHT', K.step(weight, 'Replicate weight', v => { weight = v; mark(); }, 0, 100)));
       mark();
-      /* W10: the acts sit over the behaviour, in view whatever the length of its builds. */
-      const actsRow = K.row(changed, p.builtin ? K.B('BUILT-IN') : null, K.sp(), idField, nameField, K.btn('REVERT', 'secondary', ctx.refresh), save);
-      actsRow.dataset.acts = 'behaviour';
-      return [actsRow, status, K.grid('152px minmax(0, 1fr) minmax(0, 190px)', list, mid, right)];
+      const fresh = K.btn('NEW BEHAVIOUR', 'secondary', at(p.id) + '/copy');
+      fresh.style.alignSelf = 'stretch';
+      if (!copy) list.append(fresh);
+      const body = K.grid('minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 1fr)', K.stack(does, defence), builds, K.stack(variance, replicate));
+      /* A new behaviour is written with the whole room: the list comes back with CANCEL or once it is saved. */
+      return copy ? K.stack(acts, status, body) : K.grid(COLS, list, K.stack(acts, status, body));
     }, 'READING BEHAVIOURS');
   }
 

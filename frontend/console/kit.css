@@ -591,3 +591,13 @@ a.sx-dossier-award:hover, a.sx-dossier-award:focus-visible, a.sx-dossier-ambit:h
 .sx-award-side[data-flip] > .sx-award-vs-fig { text-align: left; }
 .sx-award-nomark { width: 16px; flex: none; }
 .sx-award-spine { align-items: center; }
+
+/* Behaviours: the heading reads like a struct screen's, a reading keeps its control at the end of its line, and
+   a struct is added by the ambit it goes in. */
+.ar-beh-head { align-items: flex-end; gap: var(--spacing-md); flex-wrap: wrap; }
+.ar-beh-field { gap: var(--spacing-xs); }
+.ar-beh-slot { flex: none; }
+.ar-beh-slot > .sui-icon { width: 12px; height: 12px; background-size: 100% 100%; }
+.ar-beh-add { display: inline-flex; padding: var(--spacing-xs); border: 1px solid var(--border-subtle); cursor: pointer; }
+.ar-beh-add:hover, .ar-beh-add:focus-visible { border-color: var(--border-strong); }
+.ar-beh-add.sui-mod-disabled { opacity: 0.35; cursor: default; }

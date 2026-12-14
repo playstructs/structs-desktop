@@ -113,6 +113,8 @@ check('the switch saves on change and is read again', same(last(w, 'set_mcp_enab
 const boards = () => [...ws(w).querySelectorAll('.sx-sec')].find(s => /^WEB BOARD/.test(s.textContent));
 box(w, 'ON', boards()).click(); await settle(w, 120);
 check('the web board switch saves through its own domain', same(last(w, 'mcp_config_set'), set(['web_board', { enabled: true }])) && !!find(w, 'COPY LINK') && !/token=/.test(text(w)));
+click(w, 'OPEN IN BROWSER'); await settle(w, 60);
+check('the web board opens in the browser from its box, and its address is never drawn', /^http:\/\/127\.0\.0\.1:\d+\/board\?token=/.test(String(last(w, 'open_url')?.url)) && !/token=/.test(text(w)));
 w.__FIX__.set_mcp_enabled = () => { throw new Error('Config file is locked'); };
 box(w, 'ON').click(); await settle(w, 100);
 check('a refused switch goes back and says why', box(w, 'ON').checked === false && /CONFIG FILE IS LOCKED/.test(text(w)));
@@ -139,6 +141,13 @@ const doorOf = (w, label) => ws(w).querySelector('[data-door="' + label + '"]');
 w = await boot({ ...opts, hash: '#settings/settings' });
 await settle(w, 150);
 check('settings reads sound, engine, alerts and the desktop switches', /MUSIC40/.test(text(w)) && /EFFECTS80/.test(text(w)) && /RUNS ONGPU/.test(text(w)) && /AT ONCE12/.test(text(w)) && !box(w, 'WEB BOARD').checked && box(w, 'AGENT ACCESS').checked);
+check('settings offers no way to the web board while it is off', !find(w, 'OPEN IN BROWSER') && !find(w, 'COPY LINK'));
+box(w, 'WEB BOARD').click(); await settle(w, 150);
+check('settings offers the web board in the browser once it is on', !!find(w, 'OPEN IN BROWSER') && !!find(w, 'COPY LINK') && !/token=/.test(text(w)));
+click(w, 'OPEN IN BROWSER'); await settle(w, 60);
+check('settings opens the web board through the app', /\/board\?token=/.test(String(last(w, 'open_url')?.url)));
+box(w, 'WEB BOARD').click(); await settle(w, 150);
+check('switching the web board off takes its links away', !box(w, 'WEB BOARD').checked && !find(w, 'OPEN IN BROWSER'));
 check('an alert group that is partly on is shown as mixed', box(w, 'COMMS').indeterminate === true && box(w, 'RAIDS').checked && !box(w, 'POWER').checked);
 check('W-19: protect my own is a reading and the way to where it is set, not a second switch', doorOf(w, 'PROTECT MY OWN').textContent === 'PROTECT MY OWNON' && doorOf(w, 'PROTECT MY OWN').getAttribute('href') === '#armada/orders/doctrine' && ![...ws(w).querySelectorAll('label')].some(l => l.textContent === 'PROTECT MY OWN') && calls(w, 'mcp_protect_set').length === 0);
 {

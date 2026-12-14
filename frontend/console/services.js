@@ -532,7 +532,7 @@
         if(!entry||(entry.profile!==null&&typeof entry.profile!=='string'))return row;
         return {...row,assignedProfile:entry.profile,profile:entry.profile,behaviour:entry.profile||entry.role||row.role};
       });
-      return {primary:roster.rows.find(r => r.role === 'primary'), rows, profiles:profiles.profiles.filter(p => p.id && p.id !== 'founder'), freshness:{readAt:roster.read_at_ms,rosterAt:roster.refreshed_at_ms,refreshing:roster.refreshing,perception:roster.perception,streamCurrent:roster.native_stream_current,perceptionRefreshing:roster.perception_refreshing}};
+      return {primary:roster.rows.find(r => r.role === 'primary'), rows, profiles:profiles.profiles.filter(p => p.id && p.id !== 'founder'), catalog:Array.isArray(profiles.catalog)?profiles.catalog:[], slots:Number(profiles.slots_per_ambit)||4, freshness:{readAt:roster.read_at_ms,rosterAt:roster.refreshed_at_ms,refreshing:roster.refreshing,perception:roster.perception,streamCurrent:roster.native_stream_current,perceptionRefreshing:roster.perception_refreshing}};
     },
     async assign(plan,changed){
       const busy=()=>new Error('An assignment batch is running for this account. Wait for it to finish, then review again.');

@@ -501,54 +501,65 @@ check('and the ceiling is read again', /NOW24/.test(text(w)));
 
 /* ── Behaviours ───────────────────────────────────────────────────────── */
 w = await open('#armada/behaviours');
-check('behaviours: each profile with how many run it', /PROFILESPRODUCTIVE8RAIDER4DECOY2NIGHT RAIDER0NEW BEHAVIOUR/.test(text(w)) && /PRODUCTIVE · 8/.test(text(w)), text(w));
-check('L-01: every build is named whole', /BUILDS · 3ORE EXTRACTOR×1ORE REFINERY×1COMMAND SHIP×1/.test(text(w)) && !/…/.test(text(w)) && all(w, '.sx-sec .ar-val', ws(w)).length >= 3);
-{ const v = all(w, '.sx-sec', ws(w)).find(n => n.firstChild.textContent === 'VARIANCE');
-  check('L-01: in the right column each field sits under its label, never beside it', all(w, '.ln', v).every(l => !(l.querySelector('.sui-input-stepper, .sui-input-text') && l.querySelector('.sui-text-label:not(input)')))); }
-check('what it does and builds', !box(w, 'RAID').checked && box(w, 'REFINE').checked && /BUILDS · 3ORE EXTRACTOR×1/.test(text(w)));
-check('nothing to save until it changes', ctl(w, 'SAVE TO 8').hasAttribute('aria-disabled'));
+const sect = (w, tag) => all(w, '.sx-sec', ws(w)).find(n => n.firstChild.textContent.startsWith(tag));
+check('behaviours: yours and the built-ins, each with how many run it', /YOURSNIGHT RAIDER0BUILT-INPRODUCTIVE8RAIDER4DECOY2NEW BEHAVIOUR/.test(ws(w).querySelector('[data-list=behaviours]').textContent), ws(w).querySelector('[data-list=behaviours]').textContent);
+check('the heading names the behaviour and says what it is', /PRODUCTIVEBUILT-IN · 8 REPLICANTS/.test(ws(w).querySelector('[data-acts=behaviour]').textContent));
+check('L-01: every build is named whole, under where it goes', /BUILDS · 3/.test(sect(w, 'BUILDS').textContent) && /FLEET.*COMMAND SHIP×1PLANET.*ORE EXTRACTOR×1ORE REFINERY×1/.test(sect(w, 'BUILDS').textContent) && !/…/.test(text(w)), sect(w, 'BUILDS').textContent);
+check('each ambit says how many of its slots are taken', ws(w).querySelector('[data-slots=planet]').textContent === 'PLANET0/40/42/40/4', ws(w).querySelector('[data-slots=planet]').textContent);
+check('a built-in is read, not edited: no switches, no fields but its replicate weight', !all(w, 'input[type=checkbox]', ws(w)).length && all(w, 'input', ws(w)).map(i => i.getAttribute('aria-label')).join() === 'Replicate weight' && !all(w, 'a', ws(w)).some(x => /^(One more|One fewer|Remove) /.test(x.getAttribute('aria-label') || '')) && /RAIDOFFREFINEON/.test(sect(w, 'DOES').textContent) && !ctl(w, 'REVERT') && !ctl(w, 'ADD A STRUCT'), all(w, 'input', ws(w)).map(i => i.getAttribute('aria-label')).join());
+check('it is changed by taking a copy', ctl(w, 'COPY TO EDIT').getAttribute('href') === '#armada/behaviours/productive/copy' && ctl(w, 'SAVE TO 8').hidden);
+setStep(w, 'Replicate weight', 9); await settle(w);
+check('its replicate weight is the one thing saved to it', /CHANGED · 1/.test(text(w)) && !ctl(w, 'SAVE TO 8').hidden && !ctl(w, 'SAVE TO 8').hasAttribute('aria-disabled'));
+await press(w, 'COPY TO EDIT');
+check('M-19: the copy is titled as one, with a name to give and everything open to change', /NEW BEHAVIOURCOPY OF PRODUCTIVE/.test(text(w)) && !!fld(w, 'New behaviour name') && !fld(w, 'New behaviour id') && !fld(w, 'Replicate weight') && all(w, 'input[type=checkbox]', ws(w)).length === 5 && ctl(w, 'CANCEL').getAttribute('href') === '#armada/behaviours/productive' && !ctl(w, 'NEW BEHAVIOUR'));
+await press(w, 'SAVE AS NEW');
+check('M-19: it needs its name', /A NEW BEHAVIOUR NEEDS A NAME/.test(text(w)) && !float(w));
+{ const f = fld(w, 'New behaviour name'); f.value = 'Miner Raider!'; f.dispatchEvent(new w.Event('input', { bubbles: true })); }
 box(w, 'RAID').click(); await settle(w);
-check('a change is counted; a built-in saves as a copy', /CHANGED · 1/.test(text(w)) && !!ctl(w, 'SAVE AS COPY'));
-await press(w, 'SAVE AS COPY');
-check('a copy needs its id', /A BUILT-IN SAVES AS A COPY · NAME ITS ID/.test(text(w)) && !float(w));
-const idf = all(w, 'input[aria-label="New behaviour id"]')[0];
-idf.value = 'miner-raider'; idf.dispatchEvent(new w.Event('input', { bubbles: true }));
-await press(w, 'SAVE AS COPY'); await sign(w, 'SAVE COPY');
-set = last(w, 'mcp_config_set');
-check('the copy is saved as a new behaviour', set.args.payload.action === 'save' && set.args.payload.id === 'miner-raider' && set.args.payload.profile.capabilities.raids === true && set.args.payload.profile.loadout.length === 3, JSON.stringify(set.args.payload).slice(0, 200));
-check('and appears in the list, named whole', /PRODUCTIVE COPY0/.test(text(w)) && w.__ARMADA__.profiles.some(p => p.id === 'miner-raider'));
-/* M-19: a behaviour is a document its player writes; a new one starts as a copy of the one that is open. */
-await go(w, '#armada/behaviours/raider');
-check('M-19: new behaviour opens a copy of the open one', ctl(w, 'NEW BEHAVIOUR').getAttribute('href') === '#armada/behaviours/raider/copy');
-await press(w, 'NEW BEHAVIOUR');
-check('M-19: the copy is titled as one, with an id and a name to give', /NEW · COPY OF RAIDER/.test(text(w)) && !!fld(w, 'New behaviour id') && !!fld(w, 'New behaviour name') && !ctl(w, 'SAVE AS NEW').hasAttribute('aria-disabled') && !fld(w, 'Replicate weight') && ctl(w, 'CANCEL NEW').getAttribute('href') === '#armada/behaviours/raider');
+/* Builds: add by ambit, count, remove; the chain's limits hold. */
+await press(w, 'ADD A STRUCT');
+const adder = (w, label) => all(w, '.ar-beh-add', ws(w)).find(x => x.getAttribute('aria-label') === label);
+const named = (w, label) => all(w, 'a', ws(w)).find(x => x.getAttribute('aria-label') === label);
+const build = (w, k) => ws(w).querySelector('[data-build="' + k + '"]');
+check('what can be added is listed by where it goes, with the ambits it can take', /FLEETCOMMAND SHIPINTERCEPTORSTARFIGHTERSUBMERSIBLETANKPLANETORE EXTRACTORORE REFINERY/.test(sect(w, 'BUILDS').textContent) && !!adder(w, 'Add TANK, land') && !adder(w, 'Add TANK, space'), sect(w, 'BUILDS').textContent);
+check('a struct there is one of cannot be added twice', adder(w, 'Add COMMAND SHIP, air').hasAttribute('aria-disabled') && adder(w, 'Add ORE EXTRACTOR, water').hasAttribute('aria-disabled'));
+adder(w, 'Add TANK, land').click(); await settle(w); adder(w, 'Add TANK, land').click(); await settle(w);
+check('adding puts it in the builds and counts its slots', /BUILDS · 5/.test(sect(w, 'BUILDS').textContent) && /TANK×2MORELESS/.test(build(w, 'fleet|land|Tank').textContent) && ws(w).querySelector('[data-slots=fleet]').textContent === 'FLEET1/40/42/40/4', ws(w).querySelector('[data-slots=fleet]').textContent);
+for (let i = 0; i < 5; i++) { named(w, 'One more TANK, land').click(); await settle(w); }
+check('an ambit never takes more than its slots', /TANK×4/.test(build(w, 'fleet|land|Tank').textContent) && named(w, 'One more TANK, land').hasAttribute('aria-disabled') && adder(w, 'Add TANK, land').hasAttribute('aria-disabled'), build(w, 'fleet|land|Tank').textContent);
+check('one of a kind takes no more', named(w, 'One more COMMAND SHIP, space').hasAttribute('aria-disabled') && !!named(w, 'Remove COMMAND SHIP, space'));
+for (let i = 0; i < 2; i++) { named(w, 'One fewer TANK, land').click(); await settle(w); }
+named(w, 'Remove ORE REFINERY, land').click(); await settle(w);
+check('a build is removed', !build(w, 'planet|land|Ore Refinery') && /TANK×2/.test(build(w, 'fleet|land|Tank').textContent) && /BUILDS · 4/.test(sect(w, 'BUILDS').textContent));
 await press(w, 'SAVE AS NEW');
-check('M-19: it needs its id', /A NEW BEHAVIOUR NEEDS AN ID/.test(text(w)) && !float(w));
-for (const [label, v] of [['New behaviour id', 'night-watch'], ['New behaviour name', 'Night watch']]) { const f = fld(w, label); f.value = v; f.dispatchEvent(new w.Event('input', { bubbles: true })); }
-box(w, 'SWEEP').click(); await settle(w);
-await press(w, 'SAVE AS NEW');
-check('M-19: the ticket names the new behaviour and what it copies', /BEHAVIOURNIGHT-WATCHCOPY OFRAIDERREPLICANTS0SWEEPON → OFF/.test(ftext(w)), ftext(w));
+check('M-19: the ticket names the new behaviour, what it copies and every change', /BEHAVIOURMINER RAIDER!COPY OFPRODUCTIVEREPLICANTS0RAIDOFF → ON/.test(ftext(w)) && /TANK · LAND— → ×2/.test(ftext(w)) && /ORE REFINERY · LAND×1 → —/.test(ftext(w)), ftext(w));
 await sign(w, 'SAVE COPY');
 set = last(w, 'mcp_config_set');
-check('M-19: it is saved as a new document: the copy\'s builds, the new id and name', set.args.payload.action === 'save' && set.args.payload.id === 'night-watch' && set.args.payload.profile.label === 'Night watch' && set.args.payload.profile.loadout.length === 4 && set.args.payload.profile.capabilities.sweeps_alpha === false
-  && w.__ARMADA__.profiles.find(p => p.id === 'raider').capabilities.sweeps_alpha === true && /NIGHT WATCH0/.test(text(w)), JSON.stringify(set.args.payload).slice(0, 300));
+check('the copy is saved as a new behaviour, its id made from its name', set.args.payload.action === 'save' && set.args.payload.id === 'miner-raider' && set.args.payload.profile.label === 'Miner Raider!' && set.args.payload.profile.capabilities.raids === true && set.args.payload.profile.loadout.length === 3
+  && set.args.payload.profile.loadout.some(b => b.type_name === 'Tank' && b.ambit === 'land' && b.target === 'fleet' && b.want === 2) && w.__ARMADA__.profiles.find(p => p.id === 'productive').loadout.length === 3, JSON.stringify(set.args.payload).slice(0, 300));
+check('and it is opened, in the list under yours', w.location.hash === '#armada/behaviours/miner-raider' && /YOURSNIGHT RAIDER0MINER RAIDER!0BUILT-IN/.test(ws(w).querySelector('[data-list=behaviours]').textContent) && /MINER RAIDER!YOURS · 0 REPLICANTS/.test(text(w)), w.location.hash + text(w).slice(0, 200));
 await go(w, '#armada/behaviour/night-raider');
-check('the old behaviour route opens that behaviour', /NIGHT RAIDER · 0/.test(text(w)) && fld(w, 'Variation').value === '1.5' && fld(w, 'Mistakes, percent').value === '5' && /SUBMERSIBLE×2/.test(text(w)));
-{ const v = all(w, '.sx-sec', ws(w)).find(n => n.firstChild.textContent === 'VARIANCE'), t = v.textContent;
+check('the old behaviour route opens that behaviour, open to change', /NIGHT RAIDERYOURS · 0 REPLICANTS/.test(text(w)) && fld(w, 'Variation').value === '1.5' && fld(w, 'Mistakes, percent').value === '5' && /SUBMERSIBLE×2MORELESS/.test(build(w, 'fleet|water|Submersible').textContent) && fld(w, 'Behaviour name').value === 'Night Raider' && !!ctl(w, 'REVERT') && !ctl(w, 'COPY TO EDIT') && ctl(w, 'NEW BEHAVIOUR').getAttribute('href') === '#armada/behaviours/night-raider/copy');
+{ const v = sect(w, 'VARIANCE'), t = v.textContent;
   check('variation and mistakes are each shown once: a field with its bar', t.split('VARIATION').length === 2 && t.split('MISTAKES').length === 2 && all(w, '.sui-progress-bar', v).length === 2 && all(w, 'input', v).length === 4
     && all(w, '.sui-progress-bar', v).map(b => b.getAttribute('aria-label')).join() === '30%,5%', t + all(w, '.sui-progress-bar', v).map(b => b.getAttribute('aria-label')).join()); }
-setStep(w, 'Mistakes, percent', 12); setStep(w, 'Replicate weight', 4); box(w, 'SWEEP').click(); await settle(w);
-check('three changes are counted', /CHANGED · 3/.test(text(w)) && fld(w, 'Mistakes, percent').value === '12' && all(w, '.sui-progress-bar', ws(w)).some(b => b.getAttribute('aria-label') === '12%'));
+setStep(w, 'Mistakes, percent', 12); setStep(w, 'Replicate weight', 4); named(w, 'One more, Guards on the blocker').click(); named(w, 'One more, Guards on the blocker').click(); box(w, 'SWEEP').click();
+{ const f = fld(w, 'Behaviour name'); f.value = 'Night Owl'; f.dispatchEvent(new w.Event('input', { bubbles: true })); }
+await settle(w);
+check('five changes are counted', /CHANGED · 5/.test(text(w)) && fld(w, 'Mistakes, percent').value === '12' && all(w, '.sui-progress-bar', ws(w)).some(b => b.getAttribute('aria-label') === '12%'), text(w).slice(0, 200));
 await press(w, 'SAVE TO 0');
-check('the ticket lists them', /SWEEPON → OFF/.test(ftext(w)) && /MISTAKES %5 → 12/.test(ftext(w)) && /REPLICATE WEIGHT0 → 4/.test(ftext(w)), ftext(w));
+check('the ticket lists them', /NAMENIGHT RAIDER → NIGHT OWL/.test(ftext(w)) && /SWEEPON → OFF/.test(ftext(w)) && /MISTAKES %5 → 12/.test(ftext(w)) && /GUARDS · BLOCKER\d+ → 3/.test(ftext(w)) && /REPLICATE WEIGHT0 → 4/.test(ftext(w)), ftext(w));
 await sign(w, 'SAVE TO 0');
 const writes = calls(w, 'mcp_config_set').slice(-2).map(c => c.args.payload);
-check('the behaviour and its replicate weight are both written', writes[0].action === 'save' && writes[0].id === 'night-raider' && writes[0].profile.temperament.mistake_rate === 0.12 && writes[0].profile.capabilities.sweeps_alpha === false && writes[1].action === 'weight' && writes[1].weight === 4, JSON.stringify(writes).slice(0, 300));
-check('and read again', fld(w, 'Mistakes, percent').value === '12' && ctl(w, 'SAVE TO 0').hasAttribute('aria-disabled'));
+check('the behaviour and its replicate weight are both written', writes[0].action === 'save' && writes[0].id === 'night-raider' && writes[0].profile.label === 'Night Owl' && writes[0].profile.temperament.mistake_rate === 0.12 && writes[0].profile.defence.guards_on_blocker === 3 && writes[0].profile.capabilities.sweeps_alpha === false && writes[1].action === 'weight' && writes[1].weight === 4, JSON.stringify(writes).slice(0, 300));
+check('and read again', fld(w, 'Mistakes, percent').value === '12' && ctl(w, 'SAVE TO 0').hasAttribute('aria-disabled') && /NIGHT OWLYOURS/.test(text(w)));
+{ const take = () => all(w, 'a', ws(w)).find(x => /^(Remove|One fewer) /.test(x.getAttribute('aria-label') || '')); let guard = 0; while (take() && guard++ < 20) { take().click(); await settle(w); } }
+await press(w, 'SAVE TO 0');
+check('a behaviour that builds nothing is not saved', /A BEHAVIOUR BUILDS AT LEAST ONE STRUCT/.test(text(w)) && !float(w));
 await go(w, '#armada/behaviours/none-such');
 check('an unknown behaviour says so', /NO SUCH BEHAVIOUR/.test(text(w)));
 w = await open('#armada/behaviours');
-box(w, 'RAID').click(); box(w, 'RAID').click(); setStep(w, 'Replicate weight', 9);
+setStep(w, 'Replicate weight', 9);
 w.__FIX__.mcp_config_set = () => { throw new Error('profile weight: disk full'); };
 await press(w, 'SAVE TO 8'); await press(w, 'SAVE TO 8', float(w));
 check('a refused behaviour save stays on the ticket', /PROFILE WEIGHT: DISK FULL/.test(ftext(w)));
@@ -664,13 +675,13 @@ check('a map that will not open says why', /'2-223' IS NOT A PLANET ID/.test(tex
   check('L3: FIT THE WINDOW goes back to what fits', heads().length === 5 && !!ws(r).querySelector('[data-cols=hidden]'));
   delete P.scrollWidth; delete P.clientWidth; }
 { /* W10, L13: Behaviours. */
-  const b = await open('#armada/behaviours/raider');
-  const acts = ws(b).querySelector('[data-acts=behaviour]'), grid = ws(b).querySelector('.sx-grid');
-  check('W10: SAVE sits over the behaviour, before its builds, so it is in view at any height', !!acts && !!(acts.compareDocumentPosition(grid) & 4) && all(b, 'a', acts).some(x => /^SAVE/.test(x.textContent)) && all(b, 'a', acts).some(x => x.textContent === 'REVERT'), ws(b).textContent.slice(0, 200));
+  const b = await open('#armada/behaviours/night-raider');
+  const acts = ws(b).querySelector('[data-acts=behaviour]'), first = ws(b).querySelector('.sx-sec');
+  check('W10: SAVE sits in the heading, before the boxes, so it is in view at any height', !!acts && !!(acts.compareDocumentPosition(first) & 4) && all(b, 'a', acts).some(x => /^SAVE/.test(x.textContent)) && all(b, 'a', acts).some(x => x.textContent === 'REVERT'), ws(b).textContent.slice(0, 200));
   const v = ws(b).querySelector('[data-reading=variation]');
-  check('L13: the variation line carries the profile\'s word for it; the field under it is the value, and the bar\'s two ends are written (0, the most)', v.textContent === 'VARIATIONLOOSE' && v.nextElementSibling.querySelector('input').getAttribute('aria-label') === 'Variation' && v.nextElementSibling.querySelector('input').value === '1.5'
+  check('L13: the variation line carries the profile\'s word for it and its field; the bar\'s two ends are written (0, the most)', v.firstChild.textContent === 'VARIATION · LOOSE' && v.querySelector('input').getAttribute('aria-label') === 'Variation' && v.querySelector('input').value === '1.5'
     && all(b, '[data-scale]', ws(b)).map(x => x.textContent).join() === '0MOST 5,0MOST 100' && !!v.parentElement.querySelector('.sui-progress-bar'), v.parentElement.textContent);
-  check('L13: no word stands alone at the foot of the card', !all(b, '.sx-sec', ws(b)).pop().lastElementChild.matches('.sui-text-label, .ar-val') || !/^(LOOSE|EXACT|STEADY)$/.test(all(b, '.sx-sec', ws(b)).pop().lastElementChild.textContent)); }
+  check('the boxes are tagged for what they hold', all(b, '.sx-sec', ws(b)).map(x => x.firstChild.textContent.split(' ·')[0]).join() === 'DOES,DEFENCE,BUILDS,VARIANCE,REPLICATE', all(b, '.sx-sec', ws(b)).map(x => x.firstChild.textContent).join()); }
 { /* D14: one source for which behaviour a replicant counts under: the roster's, exported for Power. */
   const r = await open('#armada/roster'), A = r.ConsoleArmada, arm = await r.ConsoleServices.armada();
   r.__ARMADA__.assigned['1-9018'] = 'night-raider';
