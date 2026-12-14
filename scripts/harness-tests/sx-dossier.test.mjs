@@ -120,7 +120,7 @@ check('…the guild is a door to the guild\'s page; never "ENEMY"', [...p.queryS
 }
 {
   const rows = [...sec(w, 'HOLDINGS').querySelectorAll('.sx-dossier-reading')];
-  check('HOLDINGS for a rival, a box of rows: ORE STORED with the planet and OPEN, RAIDS WON of launched, KILLS; the figure in the display face at the right', isBox(sec(w, 'HOLDINGS')) && rows.map(x => txt(x)).join(' | ') === 'ORE STOREDKORRIN II · OPEN124 | RAIDS WON264OF 402 | KILLS31 COMMAND SHIPS212'
+  check('HOLDINGS for a rival, a box of rows: ORE STORED with the planet and OPEN, RAIDS WON of launched, KILLS; the figure in the display face at the right', isBox(sec(w, 'HOLDINGS')) && rows.map(x => txt(x)).join(' | ') === 'ORE STOREDKORRIN II · OPEN124 | RAIDS WON264OF 402 | KILLS31 CMD SHIPS212'
     && rows.every(r => r.classList.contains('ln') && r.querySelectorAll('.sui-text-display').length === 1 && r.firstElementChild.querySelector('.sui-text-label').classList.contains('sui-text-hint')), rows.map(x => txt(x)).join(' | '));
   check('…the ore of an open rival is in the warning tone', sec(w, 'HOLDINGS').querySelector('[data-reading="ORE STORED"] .sui-text-display').classList.contains('sui-text-warning'));
 }
@@ -136,7 +136,7 @@ check('TOP AWARDS: three rows, one a family, each its icon, name, figure and tie
   && [...sec(w, 'TOP AWARDS').querySelectorAll('.sx-dossier-top-award')].every(r => r.classList.contains('ln') && !!r.querySelector('.sx-award-art') && r.querySelector('.sx-dossier-num').classList.contains('sui-text-primary') && !r.querySelector('.sui-text-display')), txt(sec(w, 'TOP AWARDS')));
 check('RECENT: the last acts the app holds of them, newest first, with ages; what they did to you in the alarm tone', /^RECENTKESTREL RAIDED 2-8812 · 5-44 · HP 6 → 4 · 0 ORE TAKEN4 MINRAID 2-8812 · ATTACKER LEFT4 MINALL HISTORY$/.test(txt(sec(w, 'RECENT'))) && sec(w, 'RECENT').querySelector('.sui-text-label').classList.contains('sui-text-destructive')
   && [...sec(w, 'RECENT').querySelectorAll('a')].at(-1).getAttribute('href') === '#lab/operations/player/1-88', txt(sec(w, 'RECENT')));
-check('ACTIONS on a raidable rival: the raid first, with the prize on it; message and send are the heading\'s doors, not said twice', acts(w)[0] === 'RAID · 124 ORE' && acts(w).slice(1, 3).join() === 'CHALLENGE,WATCH KORRIN II' && !acts(w).includes('MESSAGE') && !acts(w).includes('SEND')
+check('ACTIONS on a raidable rival: the raid first, with the prize on it; message and send are the heading\'s doors, not said twice', acts(w)[0] === 'RAID · 124 ORE' && acts(w).slice(1, 3).join() === 'CHALLENGE,WATCH' && !acts(w).includes('MESSAGE') && !acts(w).includes('SEND')
   && !!door(w, 'Message Kestrel') && door(w, 'Send to Kestrel').getAttribute('href') === '#energy/vault/to/1-88' && p.querySelector('.sx-dossier-acts .sui-screen-btn').getAttribute('aria-label') === 'Raid KORRIN II, 124 ore', acts(w).join());
 {
   const box = actBox(w), btns = [...box.querySelectorAll('.sui-screen-btn')];
@@ -163,7 +163,7 @@ check('nothing is written before an act is pressed', calls(w, 'mcp_config_set').
 await press(w, p, 'RAID · 124 ORE');
 check('RAID opens the ticket the Targets screen uses, on that planet', w.location.hash === '#armada/raid/2-8840');
 p = await open(w, '#lab/dossier/1-88');
-await press(w, p, 'WATCH KORRIN II');
+await press(w, p, 'WATCH');
 check('WATCH opens the planet on the map', last(w, 'mcp_raid_view_open')?.args.planetId === '2-8840' || w.location.hash === '#map/2-8840', w.location.hash);
 p = await open(w, '#lab/dossier/1-88');
 await press(w, p, 'CHALLENGE');
@@ -173,12 +173,12 @@ check('protecting goes through the ticket first', /NEVER RAID THEM/.test(txt(flo
 await press(w, floats(w).at(-1), 'PROTECT');
 check('the ticket signs the protected-list change with what was read', JSON.stringify(last(w, 'mcp_config_set')?.args) === JSON.stringify({ domain: 'combat_lists', payload: { kind: 'protected', id: '1-88', action: 'add', expected: false } }), JSON.stringify(last(w, 'mcp_config_set')));
 await press(w, floats(w).at(-1), 'DONE'); await settle(w, 140);
-check('after the write the page is read again: NEVER RAIDED, and a protected player\'s planet is no longer offered as a raid', /NEVER RAIDED/.test(state(w)) && acts(w).includes('ALLOW RAIDS ON THEM') && acts(w)[0] === 'CHALLENGE' && !acts(w).some(a => /^RAID /.test(a)), acts(w).join());
-await press(w, page(w), 'MUTE THE RIVALRY');
+check('after the write the page is read again: NEVER RAIDED, and a protected player\'s planet is no longer offered as a raid', /NEVER RAIDED/.test(state(w)) && acts(w).includes('ALLOW RAIDS') && acts(w)[0] === 'CHALLENGE' && !acts(w).some(a => /^RAID /.test(a)), acts(w).join());
+await press(w, page(w), 'MUTE RIVALRY');
 await press(w, floats(w).at(-1), 'MUTE');
 check('muting a rivalry sends the grudge mute', JSON.stringify(last(w, 'mcp_config_set')?.args.payload) === JSON.stringify({ kind: 'grudge', id: '1-88', action: 'mute' }));
 await press(w, floats(w).at(-1), 'DONE'); await settle(w, 140);
-check('the muted rivalry is shown and can be unmuted', /WAR PLAN · MUTED/.test(state(w)) && acts(w).includes('UNMUTE THE RIVALRY'));
+check('the muted rivalry is shown and can be unmuted', /WAR PLAN · MUTED/.test(state(w)) && acts(w).includes('UNMUTE RIVALRY'));
 door(w, 'Send to Kestrel').click(); await settle(w, 80);
 check('SEND (the heading\'s door) carries the recipient', w.location.hash === '#energy/vault/to/1-88', w.location.hash);
 {
@@ -213,8 +213,8 @@ check('your own heading: name, title, YOU, power, last act; one door (your plane
 check('your own HOLDINGS: ALPHA (by K.alpha), ORE STORED, RAIDS WON, STRUCTS', [...sec(w, 'HOLDINGS').querySelectorAll('.sx-dossier-reading')].map(x => txt(x)).join(' | ') === 'ALPHA2,418α | ORE STOREDOYMOP MAJOR412 | RAIDS WON12OF 19 | STRUCTS8 IN THE FLEET14' && !!sec(w, 'HOLDINGS').querySelector('[data-reading="ALPHA"] .sui-text-display .sx-alpha .sx-a'), [...sec(w, 'HOLDINGS').querySelectorAll('.sx-dossier-reading')].map(x => txt(x)).join(' | '));
 check('your own columns: [STANDING, ACTIONS] · [HOLDINGS, OWNS] · [TOP AWARDS, RECENT]; no BETWEEN YOU', [...p.querySelectorAll('.sx-dossier-cols > .sx-dossier-col')].map(c => [...c.querySelectorAll('.sx-sec[data-sec]')].map(s => s.dataset.sec).join('+')).join(' | ') === 'STANDING+ACTIONS | HOLDINGS+OWNS | TOP AWARDS+RECENT'
   && /^OWNSOYMOP MAJORSECURESHIELD71COMMAND SHIPHOMEFLEETHOMESLOTS8 OF 16STRUCTS14/.test(txt(sec(w, 'OWNS'))), secs(w).join() + ' ' + txt(sec(w, 'OWNS')));
-check('your own acts: nothing against yourself (the awards are a view of the control line)', acts(w).join() === 'OPEN OYMOP MAJOR,GUILD OUTER HARBOUR,ARMADA' && [...p.querySelectorAll('.sx-dossier-views a')][1].getAttribute('href') === '#lab/dossier/1-194/awards', acts(w).join());
-await press(w, p, 'GUILD OUTER HARBOUR');
+check('your own acts: nothing against yourself (the awards are a view of the control line)', acts(w).join() === 'OPEN OYMOP MAJOR,OUTER HARBOUR,ARMADA' && [...p.querySelectorAll('.sx-dossier-views a')][1].getAttribute('href') === '#lab/dossier/1-194/awards', acts(w).join());
+await press(w, p, 'OUTER HARBOUR');
 check('GUILD opens the guild\'s page', w.location.hash === '#lab/dossier/0-1');
 
 // ── A replicant of yours; combat not recorded ────────────────────────────────
@@ -560,7 +560,7 @@ check('not an id', /NOT AN OBJECT ID/.test(txt(p)));
   w.__FIX__.matrix_refs = a => { const r = typeof orig === 'function' ? orig(a) : orig; for (const c of (r && r.refs) || []) if (c && c.id === '2-5512') delete c.planet_name; return r; };
   await open(w, '#lab/dossier/1-4410', 300);
   const place = sec(w, 'OWNS').querySelector('.sx-place');
-  check('a player\'s page says THEIR PLANET for a planet with no name: the WATCH button and the OWNS row do not repeat the owner', acts(w).includes('WATCH THEIR PLANET') && !acts(w).some(a => /2-5512|GANNET-012\'S/.test(a))
+  check('a player\'s page says THEIR PLANET for a planet with no name: the WATCH button and the OWNS row do not repeat the owner', acts(w).includes('WATCH') && [...page(w).querySelectorAll('.sx-dossier-acts a')].some(a => a.getAttribute('aria-label') === 'Watch THEIR PLANET' || /their planet/i.test(a.getAttribute('aria-label') || '')) && !acts(w).some(a => /2-5512|GANNET-012\'S/.test(a))
     && /^OWNSTHEIR PLANET/.test(txt(sec(w, 'OWNS'))) && place.dataset.named === 'owner', acts(w).join() + ' | ' + txt(sec(w, 'OWNS')).slice(0, 40));
   check('…the id stays on hover and in the accessible name', place.title === "Gannet-012's planet · 2-5512" && place.getAttribute('aria-label') === "Dossier of Gannet-012's planet, planet 2-5512");
   await open(w, '#lab/dossier/2-5512', 300);

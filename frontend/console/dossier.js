@@ -542,7 +542,7 @@
       if (rel.self) return sec('HOLDINGS', reading('ALPHA', alpha == null ? '—' : K.alpha(alpha / 1e6)), oreRow, wonRow(a), reading('STRUCTS', structs, inFleet ? inFleet[1] + ' IN THE FLEET' : ''));
       const kills = A.read(a, 'kills'), cmd = A.read(a, 'cmd_kills');
       return sec('HOLDINGS', oreRow, wonRow(a),
-        reading('KILLS', kills == null ? '—' : int(kills), kills == null ? (a ? 'NOT RECORDED' : '') : cmd == null ? '' : int(cmd) + (cmd === 1 ? ' COMMAND SHIP' : ' COMMAND SHIPS'), kills == null ? 'hint' : null));
+        reading('KILLS', kills == null ? '—' : int(kills), kills == null ? (a ? 'NOT RECORDED' : '') : cmd == null ? '' : int(cmd) + (cmd === 1 ? ' CMD SHIP' : ' CMD SHIPS'), kills == null ? 'hint' : null));
     });
 
     /* OWNS: the planet by name with its state, shield and Command Ship; the fleet with where it is and its slots; power on one line. */
@@ -626,7 +626,7 @@
     ui.when(HEAD.concat(['planet?']), (profile, me, war, detail, guilds, snap) => {
       if (!profile) return;
       const p = entityOf(profile), g = guildOf(profile, guilds), rel = relation(id, p, me, war, detail), planetId = isId(p.planetId, '2') ? p.planetId : '', pname = planetId ? ownPlace(planetId, rel.self) : '';
-      if (rel.self) return ui.acts([planetId ? ['OPEN ' + pname, () => toMap(planetId)] : null, g.id ? ['GUILD ' + K.up(g.name), path(g.id)] : null, ['ARMADA', '#armada/roster']]);
+      if (rel.self) return ui.acts([planetId ? ['OPEN ' + pname, () => toMap(planetId)] : null, g.id ? [K.up(g.name), path(g.id), null, 'Guild ' + g.name] : null, ['ARMADA', '#armada/roster']]);
       const lists = rel.lists, grudge = lists && Array.isArray(lists.grudges) ? lists.grudges.find(x => x && x.player_id === id) || null : null;
       const isProtected = lists && Array.isArray(lists.protected_players) ? lists.protected_players.includes(id) : null;
       const ps = planetState(snap), ore = snap && num(snap.stored_ore);
@@ -635,16 +635,16 @@
       ui.acts([
         raidable ? [ore != null ? 'RAID · ' + int(ore) + ' ORE' : 'RAID ' + pname, '#armada/raid/' + planetId, null, 'Raid ' + pname + (ore != null ? ', ' + int(ore) + ' ore' : '')] : null,
         ['CHALLENGE', () => S.challengePlayer(id)],
-        planetId ? ['WATCH ' + pname, () => toMap(planetId)] : null,
+        planetId ? ['WATCH', () => toMap(planetId), null, 'Watch ' + pname] : null,
         rel.yours ? ['ARMADA', '#armada/roster/' + id] : null,
-        g.id ? ['GUILD ' + K.up(g.name), path(g.id)] : null,
+        g.id ? [K.up(g.name), path(g.id), null, 'Guild ' + g.name] : null,
         !lists || rel.yours ? null : grudge
-          ? ['TAKE OFF THE WAR PLAN', async () => signed(await Shell.ticket({ title: 'TAKE OFF THE WAR PLAN', rows: [['PLAYER', who], ['HIT YOU', times(grudge.attacks || 0)]], verb: 'REMOVE', tone: 'destructive', sign: () => S.changeRival(grudge, 'remove', current).then(() => ({ message: 'REMOVED' })) }))]
-          : ['ADD TO THE WAR PLAN', async () => signed(await Shell.ticket({ title: 'ADD TO THE WAR PLAN', rows: [['PLAYER', who], ['AS', 'RIVAL', 'warning']], verb: 'ADD', sign: async () => { await S.addRival(id, said(p.name), g.id); return { message: 'ON THE WAR PLAN' }; } }))],
+          ? ['OFF THE WAR PLAN', async () => signed(await Shell.ticket({ title: 'TAKE OFF THE WAR PLAN', rows: [['PLAYER', who], ['HIT YOU', times(grudge.attacks || 0)]], verb: 'REMOVE', tone: 'destructive', sign: () => S.changeRival(grudge, 'remove', current).then(() => ({ message: 'REMOVED' })) }))]
+          : ['ADD TO WAR PLAN', async () => signed(await Shell.ticket({ title: 'ADD TO THE WAR PLAN', rows: [['PLAYER', who], ['AS', 'RIVAL', 'warning']], verb: 'ADD', sign: async () => { await S.addRival(id, said(p.name), g.id); return { message: 'ON THE WAR PLAN' }; } }))],
         isProtected == null || rel.yours ? null : isProtected
-          ? ['ALLOW RAIDS ON THEM', async () => signed(await Shell.ticket({ title: 'ALLOW RAIDS ON THEM', rows: [['PLAYER', who], ['NOW', 'NEVER RAIDED']], verb: 'ALLOW', tone: 'destructive', sign: () => S.saveTargetRule({ kind: 'player', id, expected: true, next: null }, current).then(() => ({ message: 'RAIDS ALLOWED' })) }))]
+          ? ['ALLOW RAIDS', async () => signed(await Shell.ticket({ title: 'ALLOW RAIDS ON THEM', rows: [['PLAYER', who], ['NOW', 'NEVER RAIDED']], verb: 'ALLOW', tone: 'destructive', sign: () => S.saveTargetRule({ kind: 'player', id, expected: true, next: null }, current).then(() => ({ message: 'RAIDS ALLOWED' })) }))]
           : ['NEVER RAID THEM', async () => signed(await Shell.ticket({ title: 'NEVER RAID THEM', rows: [['PLAYER', who], ['RAID AND PATROL', 'SKIP THEM', 'primary']], verb: 'PROTECT', sign: () => S.saveTargetRule({ kind: 'player', id, expected: false, next: true }, current).then(() => ({ message: 'PROTECTED' })) }))],
-        grudge && !grudge.expired ? [grudge.muted ? 'UNMUTE THE RIVALRY' : 'MUTE THE RIVALRY', async () => signed(await Shell.ticket({ title: grudge.muted ? 'UNMUTE THE RIVALRY' : 'MUTE THE RIVALRY', rows: [['PLAYER', who]], verb: grudge.muted ? 'UNMUTE' : 'MUTE', tone: grudge.muted ? null : 'destructive', sign: () => S.changeRival(grudge, grudge.muted ? 'unmute' : 'mute', current).then(() => ({ message: grudge.muted ? 'UNMUTED' : 'MUTED' })) }))] : null,
+        grudge && !grudge.expired ? [grudge.muted ? 'UNMUTE RIVALRY' : 'MUTE RIVALRY', async () => signed(await Shell.ticket({ title: grudge.muted ? 'UNMUTE THE RIVALRY' : 'MUTE THE RIVALRY', rows: [['PLAYER', who]], verb: grudge.muted ? 'UNMUTE' : 'MUTE', tone: grudge.muted ? null : 'destructive', sign: () => S.changeRival(grudge, grudge.muted ? 'unmute' : 'mute', current).then(() => ({ message: grudge.muted ? 'UNMUTED' : 'MUTED' })) }))] : null,
       ]);
     });
   }
@@ -1118,7 +1118,7 @@
       });
       return sec('STRUCTS · ' + all.length, ...kids);
     });
-    ui.body.append(view, cols('188px 180px minmax(0, 1fr)', [state], [history], [structs]));
+    ui.body.append(view, cols('188px minmax(0, 1fr) minmax(0, 1.25fr)', [state], [history], [structs]));
   }
   /* MOVE FLEET HERE: your fleet's place and the planet's own record are read; the ticket says from where to where,
      that the move is a RAID (the planet is another's), the ore to win against the ore left exposed at home, and that

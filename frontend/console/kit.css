@@ -497,7 +497,7 @@ a.sx-dossier-award:hover, a.sx-dossier-award:focus-visible, a.sx-dossier-ambit:h
 .sx-dossier-map-tag { position: absolute; left: 0; top: 0; width: 16px; height: 16px; display: flex; align-items: center; justify-content: center; background: var(--surface-default); }
 .sx-dossier-map-cap { position: absolute; right: 0; bottom: 0; display: flex; align-items: center; height: 16px; padding: 0 var(--spacing-sm); background: var(--surface-default); }
 /* A reading each way: the label, then the two sides in columns of their own. */
-.sx-dossier-pair { display: grid; grid-template-columns: minmax(0, 1fr) 72px 72px; align-items: center; align-self: stretch; min-height: 16px; }
+.sx-dossier-pair { display: grid; grid-template-columns: minmax(0, 1fr) 66px 66px; align-items: center; align-self: stretch; min-height: 16px; }
 .sx-dossier-pair > :nth-child(n + 2) { text-align: right; }
 .sx-dossier-pair.sx-head { min-height: 18px; border-bottom: 1px solid var(--border-subtle); }
 /* US and THEM across the room, the stance between them. */
@@ -514,7 +514,11 @@ a.sx-dossier-award:hover, a.sx-dossier-award:focus-visible, a.sx-dossier-ambit:h
 .sx-dossier-acts { gap: var(--spacing-sm); }
 .ln.sx-dossier-acts { gap: var(--spacing-md); flex-wrap: wrap; row-gap: var(--spacing-xs); }
 .sx-dossier-acts > .sui-screen-btn { margin: 0; }
-.col.sx-dossier-acts > .sui-screen-btn { align-self: stretch; }
+.col.sx-dossier-acts > .sui-screen-btn { align-self: stretch; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Ambit marks in a box's rows stand at the row's size; a struct's row never breaks its health onto a line of its own. */
+.sx-dossier-sec .ln[data-ambit] > .sui-icon { flex: none; width: 12px; height: 12px; background-size: 100% 100%; }
+.sx-dossier-sec .ln.sx-dossier-struct { flex-wrap: nowrap; }
+.sx-dossier-struct > a { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* CHAIN RECORD: shut, one quiet ruled line; opened, a box of the chain's own fields. */
 .ln.sx-dossier-chain { min-height: 18px; gap: var(--spacing-sm); border-top: 1px solid var(--border-subtle); }
 .sx-dossier-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: var(--spacing-xl); row-gap: 0; }
