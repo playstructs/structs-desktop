@@ -746,11 +746,11 @@ pub async fn mcp_infusions() -> Result<Value, String> {
         crate::mcp::loop_util::map_concurrent(gen_ids, 6, move |id| {
             let c = c.clone();
             async move {
-                let v = match c.query_entity("struct", &id).await {
+                let v = match c.entity("struct", &id).await {
                     Ok(s) => {
                         let type_id = s.pointer("/Struct/type").and_then(|x| x.as_str()).unwrap_or("");
                         let name = c
-                            .query_entity("struct_type", type_id)
+                            .infra_entity("struct_type", type_id)
                             .await
                             .ok()
                             .and_then(|t| {

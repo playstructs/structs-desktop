@@ -2779,7 +2779,7 @@ pub fn forget_viewed_room(label: &str) {
     VIEWED_ROOMS.write().unwrap().remove(label);
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn matrix_viewed_room(window: tauri::WebviewWindow, guild_id: Option<String>, room_id: Option<String>) -> Result<(), String> {
     let label = window.label();
     if !is_chat_window(label) && !crate::mcp::command_windows::is_console_label(label) {

@@ -153,6 +153,10 @@ const S_MINE: usize = 3;
 const S_REFINE: usize = 4;
 const S_PROTECTED: usize = 5;
 const P_SHIELD: usize = 0;
+/// Planet attribute indexes no GRASS frame carries (defence counts, the
+/// raider-arrived block, active rig counts — the last two only moved by our
+/// own ONLINE-flip model). A full planet-attribute walk is their only source.
+const PLANET_UNSTREAMED: &[usize] = &[1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 14, 15];
 const P_RAID: usize = 10;
 const P_MINE: usize = 12;
 const P_REFINE: usize = 13;
@@ -207,6 +211,16 @@ pub struct Snapshot {
     /// grid-event freshness guard (grid payloads carry `updated_at`, not a
     /// block height).
     pub taken_unix_s: f64,
+    /// When the last FULL walk of every store began. `taken_ms` moves with
+    /// each incremental read too; this one only with a full walk, which is
+    /// the only thing that can see a deleted row (see `delta_refresh`).
+    /// 0 on a snapshot saved before incremental reads existed: treated as
+    /// "needs a full walk".
+    pub based_ms: f64,
+    /// When the planet-attribute store was last walked in full — the fields
+    /// GRASS never streams (defence counts, active rigs) are re-read whole on
+    /// this cadence, exactly as old as the hourly full walk left them.
+    pub planet_attrs_based_ms: f64,
     pub structs: HashMap<String, StructRow>,
     pub struct_attrs: HashMap<String, [u64; 7]>,
     pub planet_attrs: HashMap<String, [u64; 16]>,
@@ -565,22 +579,9 @@ impl Snapshot {
                 },
             );
         }
-        fn fill<const N: usize>(store: &mut HashMap<String, [u64; N]>, rows: &[Value], rejected: &mut u64) {
-            for r in rows {
-                let Some(row) = frame::parse::<frame::AttrIn>(r) else {
-                    *rejected += 1;
-                    continue;
-                };
-                let Some((attr, oid)) = parse_attribute_id(&row.attribute_id) else { continue };
-                if attr >= N {
-                    continue;
-                }
-                store.entry(oid).or_insert([0; N])[attr] = row.value.unwrap_or(0);
-            }
-        }
-        fill(&mut s.struct_attrs, struct_attr_rows, &mut s.rejected_rows);
-        fill(&mut s.planet_attrs, planet_attr_rows, &mut s.rejected_rows);
-        fill(&mut s.grid, grid_rows, &mut s.rejected_rows);
+        fill_attr_rows(&mut s.struct_attrs, struct_attr_rows, &mut s.rejected_rows);
+        fill_attr_rows(&mut s.planet_attrs, planet_attr_rows, &mut s.rejected_rows);
+        fill_attr_rows(&mut s.grid, grid_rows, &mut s.rejected_rows);
         for (store, rows, kind) in [
             (&mut s.players, player_rows, ObjectKind::Player),
             (&mut s.planets, planet_rows, ObjectKind::Planet),
@@ -596,6 +597,82 @@ impl Snapshot {
             }
         }
         s
+    }
+
+    /// Fold an INCREMENTAL read (rows the indexer changed since the last
+    /// read) into this snapshot. `struct_raw` are the guild's struct rows as
+    /// served (a destroyed struct keeps its row, flagged, so it can leave
+    /// here); the rest are already adapted to the LCD shapes. Attribute rows
+    /// set only the index they name. Player, planet and fleet rows are MERGED
+    /// field by field: the stream's `player_consensus` adds fields the list
+    /// does not carry (username, portrait), and a slot the indexer still
+    /// shows empty keeps a live struct this snapshot already placed there.
+    /// Returns rows folded.
+    pub fn apply_delta(
+        &mut self,
+        struct_raw: &[Value],
+        struct_attr_rows: &[Value],
+        planet_attr_rows: &[Value],
+        grid_rows: &[Value],
+        player_rows: &[Value],
+        planet_rows: &[Value],
+        fleet_rows: &[Value],
+    ) -> usize {
+        let mut folded = 0;
+        for r in struct_raw.iter().filter(|r| crate::mcp::loop_util::parse_bool(r.get("is_destroyed"))) {
+            let id = str_of(r, "id");
+            if !id.is_empty() {
+                self.structs.remove(&id);
+                self.pending_new.remove(&id);
+                folded += 1;
+            }
+        }
+        // The same ingest edge as a full walk: parsed and validated once.
+        let fresh = Snapshot::from_pages(&adapt_struct_rows(struct_raw), &[], &[], &[], player_rows, planet_rows, fleet_rows);
+        self.rejected_rows += fresh.rejected_rows;
+        for (id, row) in fresh.structs {
+            self.pending_new.remove(&id);
+            self.structs.insert(id, row);
+            folded += 1;
+        }
+        fill_attr_rows(&mut self.struct_attrs, struct_attr_rows, &mut self.rejected_rows);
+        fill_attr_rows(&mut self.planet_attrs, planet_attr_rows, &mut self.rejected_rows);
+        fill_attr_rows(&mut self.grid, grid_rows, &mut self.rejected_rows);
+        folded += struct_attr_rows.len() + planet_attr_rows.len() + grid_rows.len();
+        for (id, row) in fresh.players {
+            merge_row(self.players.entry(id).or_insert_with(|| json!({})), &row);
+            folded += 1;
+        }
+        for (store, rows) in [(&mut self.planets, fresh.planets), (&mut self.fleets, fresh.fleets)] {
+            for (id, row) in rows {
+                let held = store.entry(id).or_insert_with(|| json!({}));
+                let old = held.clone();
+                merge_row(held, &row);
+                keep_live_slots(held, &old, &self.structs);
+                folded += 1;
+            }
+        }
+        folded
+    }
+
+    /// Replace the planet fields GRASS never streams with a FULL walk of the
+    /// planet-attribute store (`rows` adapted). An absent row is zero — the
+    /// indexer deletes rows that reach zero, which is exactly the change an
+    /// incremental read cannot see. Streamed fields (shield, raid clock, ore
+    /// clocks) are left as the stream set them.
+    pub fn replace_unstreamed_planet_attrs(&mut self, rows: &[Value]) {
+        let mut walked: HashMap<String, [u64; 16]> = HashMap::new();
+        let mut rejected = 0;
+        fill_attr_rows(&mut walked, rows, &mut rejected);
+        self.rejected_rows += rejected;
+        let ids: HashSet<String> = walked.keys().chain(self.planet_attrs.keys()).cloned().collect();
+        for id in ids {
+            let w = walked.get(&id).copied().unwrap_or([0; 16]);
+            let a = self.planet_attrs.entry(id).or_insert([0; 16]);
+            for &i in PLANET_UNSTREAMED {
+                a[i] = w[i];
+            }
+        }
     }
 
     /// A rig on a planet went online (`up`) or offline: move that planet's
@@ -691,6 +768,37 @@ impl Snapshot {
         }
         let i = GRID_ATTRS.iter().position(|n| *n == name)?;
         Some(self.grid.get(oid).map(|a| a[i]).unwrap_or(0))
+    }
+
+    /// A grid attribute of ANY object the grid store holds (substations,
+    /// allocations…), `None` when the store has no row for it. Unlike
+    /// [`Self::grid_attr`] this does not require a player/planet/struct row.
+    pub fn grid_value(&self, oid: &str, name: &str) -> Option<u64> {
+        let i = GRID_ATTRS.iter().position(|n| *n == name)?;
+        self.grid.get(oid).map(|a| a[i])
+    }
+
+    /// Every non-zero `name` grid value as guild `grid/attribute-type` rows
+    /// (`object_id`, `object_type`, `val`) — optionally only objects of one
+    /// kind (`player`, `planet`, …). Zeros are left out, as the indexer
+    /// deletes attribute rows that reach zero.
+    pub fn grid_rows(&self, name: &str, object_type: Option<&str>) -> Vec<Value> {
+        let Some(i) = GRID_ATTRS.iter().position(|n| *n == name) else { return Vec::new() };
+        let mut out: Vec<Value> = self
+            .grid
+            .iter()
+            .filter(|(_, a)| a[i] != 0)
+            .filter_map(|(oid, a)| {
+                let kind = crate::mcp::types::ObjectId::parse(oid).ok()?.kind;
+                let kind = format!("{kind:?}").to_lowercase();
+                if object_type.is_some_and(|t| t != kind) {
+                    return None;
+                }
+                Some(json!({ "object_id": oid, "object_type": kind, "val": a[i] }))
+            })
+            .collect();
+        out.sort_by(|a, b| a["object_id"].as_str().cmp(&b["object_id"].as_str()));
+        out
     }
 
     pub fn player_row(&self, pid: &str) -> Option<&Value> {
@@ -844,6 +952,40 @@ impl Snapshot {
                     "is_destroyed": st & status::DESTROYED != 0,
                     "is_built": st & status::BUILT != 0,
                 }))
+            })
+            .collect()
+    }
+
+    /// Every struct standing AT `location_id` (a planet or a fleet), or OWNED
+    /// by `owner`, in the guild `struct/list/*` row shape (snake_case, health
+    /// inline) — the shape intel's scout and slot views already read. Sorted
+    /// by id so a view built from it never reshuffles. A linear pass over the
+    /// struct rows: ~100k, well under a few milliseconds.
+    pub fn struct_list_rows(&self, location_id: Option<&str>, owner: Option<&str>) -> Vec<Value> {
+        let mut rows: Vec<&StructRow> = self
+            .structs
+            .values()
+            .filter(|r| location_id.is_none_or(|l| r.location_id == l) && owner.is_none_or(|o| r.owner == o))
+            .collect();
+        rows.sort_by(|a, b| a.id.cmp(&b.id));
+        rows.into_iter()
+            .map(|r| {
+                let st = self.struct_status(&r.id);
+                json!({
+                    "id": r.id,
+                    "type": r.type_id,
+                    "owner": r.owner,
+                    "location_type": r.location_type,
+                    "location_id": r.location_id,
+                    "operating_ambit": r.operating_ambit,
+                    "slot": r.slot,
+                    "health": self.struct_attr(&r.id, "health").unwrap_or(0),
+                    "status": st,
+                    "is_destroyed": st & status::DESTROYED != 0,
+                    "is_built": st & status::BUILT != 0,
+                    "is_online": st & status::ONLINE != 0,
+                    "is_hidden": st & status::HIDDEN != 0,
+                })
             })
             .collect()
     }
@@ -1219,6 +1361,9 @@ impl Snapshot {
             "height": self.height,
             "min_height": self.min_height,
             "age_s": ((crate::hasher::types::now_millis() - self.taken_ms) / 1000.0).max(0.0).round(),
+            // The one trust rule (scans, verify and entity() all ask it).
+            "trusted": self.trusted_at(crate::hasher::types::now_millis()),
+            "full_walk_age_s": if self.based_ms > 0.0 { ((crate::hasher::types::now_millis() - self.based_ms) / 1000.0).max(0.0).round() } else { -1.0 },
             "structs": self.structs.len(),
             "struct_attr_objects": self.struct_attrs.len(),
             "planets": self.planets.len(),
@@ -1292,6 +1437,60 @@ fn select_frames_after<'a>(
         .filter(|(seq, bh, ..)| *seq < before_seq && *bh > height)
         .map(|(_, _, c, s, d)| (c.clone(), s.clone(), d.clone()))
         .collect()
+}
+
+/// Attribute rows (`{attributeId, value}`) into an index-per-object store,
+/// setting only the index each row names. The one ingest for attribute rows,
+/// whether a full walk or an incremental read.
+fn fill_attr_rows<const N: usize>(store: &mut HashMap<String, [u64; N]>, rows: &[Value], rejected: &mut u64) {
+    for r in rows {
+        let Some(row) = frame::parse::<frame::AttrIn>(r) else {
+            *rejected += 1;
+            continue;
+        };
+        let Some((attr, oid)) = parse_attribute_id(&row.attribute_id) else { continue };
+        if attr >= N {
+            continue;
+        }
+        store.entry(oid).or_insert([0; N])[attr] = row.value.unwrap_or(0);
+    }
+}
+
+/// Copy every field of `new` onto `held` (both objects), keeping fields only
+/// `held` has.
+fn merge_row(held: &mut Value, new: &Value) {
+    match (held.as_object_mut(), new.as_object()) {
+        (Some(h), Some(n)) => {
+            for (k, v) in n {
+                h.insert(k.clone(), v.clone());
+            }
+        }
+        _ => *held = new.clone(),
+    }
+}
+
+/// After a merge: a slot the incoming row shows EMPTY keeps the struct the
+/// old row had there while that struct still stands (the indexer can trail
+/// the stream). A slot the incoming row fills, or whose struct is gone, takes
+/// the incoming value.
+fn keep_live_slots(held: &mut Value, old: &Value, structs: &HashMap<String, StructRow>) {
+    for ambit in ["land", "water", "air", "space"] {
+        let (Some(new), Some(prev)) = (held.get(ambit).and_then(|a| a.as_array()).cloned(), old.get(ambit).and_then(|a| a.as_array())) else {
+            continue;
+        };
+        let merged: Vec<Value> = new
+            .iter()
+            .enumerate()
+            .map(|(i, v)| {
+                let empty = v.as_str().is_none_or(|s| s.is_empty());
+                match prev.get(i).and_then(|p| p.as_str()).filter(|p| !p.is_empty()) {
+                    Some(p) if empty && structs.contains_key(p) => Value::String(p.to_string()),
+                    _ => v.clone(),
+                }
+            })
+            .collect();
+        held[ambit] = Value::Array(merged);
+    }
 }
 
 /// Read the live snapshot, if one has been taken. Callers hold the read lock
@@ -1498,12 +1697,268 @@ pub(crate) fn refresh_interval_for(feed_authoritative: bool, feed_break_ms: f64,
 /// guard (scan freshness, pre-sign trust) scales from this, so a snapshot
 /// that is deliberately kept longer is not mistaken for a missed refresh.
 pub fn refresh_interval_ms(s: &Snapshot) -> f64 {
-    refresh_interval_for(
+    let interval = refresh_interval_for(
         crate::mcp::grass_native::authoritative(),
         crate::mcp::grass_native::last_break_ms() as f64,
         s.taken_ms,
         s.replay_gap,
+    );
+    // Behind an unbroken stream the refresh is INCREMENTAL (a few rows), so
+    // it runs at the base cadence instead of a full walk once an hour.
+    if interval == REFRESH_STRETCHED_MS && deltas_possible() {
+        REFRESH_EVERY_MS
+    } else {
+        interval
+    }
+}
+
+/* ── Incremental refresh ─────────────────────────────────────────────────
+ *
+ * A full walk of the seven stores is ~50 MB compressed (2026-11-11), most of
+ * it the struct-attribute store, and the hourly re-walk behind an unbroken
+ * stream was most of the app's traffic. The catalog takes `updated_since`,
+ * but the indexer DELETES an attribute row that reaches zero, and a deleted
+ * row is invisible to an incremental read. What makes it safe anyway:
+ *
+ *   * every zeroing of a GRID attribute or a struct's status/health/build
+ *     clock/defence link arrives as a GRASS frame (all measured 100% live),
+ *     so behind an unbroken stream the snapshot already holds those zeros;
+ *   * struct rows are never deleted (a destroyed one keeps its row, flagged);
+ *   * the planet fields GRASS never carries (defence counts, active rigs) are
+ *     re-read from a FULL planet-attribute walk every `PLANET_ATTR_FULL_MS`
+ *     — as old at worst as the hourly full walk used to leave them;
+ *   * any break in the stream since the last full walk, a replay gap, a route
+ *     that ignores the filter, or `FULL_REBASE_MS` since the last full walk
+ *     makes the next refresh a full one, as before.
+ */
+
+/// A full walk of every store at least this often, whatever the stream says.
+pub const FULL_REBASE_MS: f64 = 6.0 * 3_600_000.0;
+/// The planet-attribute store is walked whole this often (unstreamed fields).
+pub const PLANET_ATTR_FULL_MS: f64 = 60.0 * 60_000.0;
+/// `updated_since` is a strict `>` on the indexer's write clock: overlap.
+const DELTA_OVERLAP_S: i64 = 120;
+/// An incremental read longer than this is not incremental: walk in full.
+const DELTA_MAX_PAGES: u32 = 50;
+/// Set when a route answered an incremental read with (nearly) its whole
+/// store: it ignores the filter, so deltas would only cost more. Full walks
+/// for the rest of the run.
+static DELTA_UNSUPPORTED: AtomicBool = AtomicBool::new(false);
+static DELTAS_OK: AtomicU64 = AtomicU64::new(0);
+/// Failed incremental refreshes in a row; at `DELTA_GIVE_UP` they stop, so a
+/// broken route costs one failed try per refresh at most a few times, not a
+/// full walk every ten minutes for the rest of the run.
+static DELTA_FAILS_IN_A_ROW: AtomicU64 = AtomicU64::new(0);
+const DELTA_GIVE_UP: u64 = 3;
+static DELTA_FALLBACKS: AtomicU64 = AtomicU64::new(0);
+static DELTA_ROWS: AtomicU64 = AtomicU64::new(0);
+
+fn deltas_possible() -> bool {
+    !DELTA_UNSUPPORTED.load(Ordering::Relaxed) && snapshot_source() == SnapshotSource::Guild && fed_by() == "guild"
+}
+
+/// Pure: may this refresh be incremental?
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn delta_rule(
+    possible: bool,
+    feed_authoritative: bool,
+    feed_break_ms: f64,
+    based_ms: f64,
+    replay_gap: u64,
+    now_ms: f64,
+) -> bool {
+    possible
+        && feed_authoritative
+        && based_ms > 0.0
+        && feed_break_ms < based_ms
+        && replay_gap == 0
+        && now_ms - based_ms < FULL_REBASE_MS
+}
+
+fn delta_eligible(s: &Snapshot, now_ms: f64) -> bool {
+    delta_rule(
+        deltas_possible(),
+        crate::mcp::grass_native::authoritative(),
+        crate::mcp::grass_native::last_break_ms() as f64,
+        s.based_ms,
+        s.replay_gap,
+        now_ms,
     )
+}
+
+/// Pure: an incremental read that came back with this many rows for a store
+/// this size means the route ignored `updated_since`.
+pub(crate) fn delta_ignored_filter(rows: usize, store: usize) -> bool {
+    store >= 2_000 && rows * 2 >= store
+}
+
+/// One catalog list, only the rows updated after `since` (unix seconds).
+async fn walk_guild_delta(client: &CosmosClient, path: &str, since: i64) -> Result<(Vec<Value>, u64), String> {
+    let mut rows = Vec::new();
+    let mut height = 0u64;
+    let mut first_len: Option<usize> = None;
+    for page in 1..=DELTA_MAX_PAGES {
+        let (items, h, _) = client
+            .guild
+            .list_page_with_meta(&format!("{path}/page/{page}?updated_since={since}"), GUILD_PAGE_LIMIT)
+            .await
+            .map_err(|e| format!("{path} delta page {page}: {e}"))?;
+        height = height.max(h.unwrap_or(0));
+        let n = items.len();
+        rows.extend(items);
+        let first = *first_len.get_or_insert(n);
+        if !crate::mcp::guild_api::page_walk_continues(first, n) {
+            return Ok((rows, height));
+        }
+    }
+    Err(format!("{path}: more than {DELTA_MAX_PAGES} pages changed — not incremental"))
+}
+
+/// The current snapshot plus every row the indexer changed since it was
+/// taken (and, when due, the unstreamed planet fields walked whole). Errors
+/// send the caller to a full walk.
+async fn delta_refresh(client: &CosmosClient, t0: f64) -> Result<Snapshot, String> {
+    let mut snap = with_snapshot(|s| s.clone()).ok_or("no snapshot to refresh incrementally")?;
+    let since = snap.taken_unix_s as i64 - DELTA_OVERLAP_S;
+    let planet_full = t0 - snap.planet_attrs_based_ms >= PLANET_ATTR_FULL_MS;
+    let planet_walk = async {
+        if planet_full {
+            walk_guild_list(client, "/api/planet-attribute/all").await
+        } else {
+            walk_guild_delta(client, "/api/planet-attribute/all", since).await
+        }
+    };
+    let result = tokio::join!(
+        walk_guild_delta(client, "/api/struct/list/all", since),
+        walk_guild_delta(client, "/api/struct-attribute/all", since),
+        planet_walk,
+        walk_guild_delta(client, "/api/grid/all", since),
+        walk_guild_delta(client, "/api/player/list/all", since),
+        walk_guild_delta(client, "/api/planet/list/all", since),
+        walk_guild_delta(client, "/api/fleet/list/all", since),
+    );
+    let (st, sa, pa, gr, pl, pn, fl) = (result.0?, result.1?, result.2?, result.3?, result.4?, result.5?, result.6?);
+    let mut checks = vec![
+        ("struct", st.0.len(), snap.structs.len()),
+        ("struct-attribute", sa.0.len(), snap.struct_attrs.len()),
+        ("grid", gr.0.len(), snap.grid.len()),
+        ("player", pl.0.len(), snap.players.len()),
+        ("planet", pn.0.len(), snap.planets.len()),
+        ("fleet", fl.0.len(), snap.fleets.len()),
+    ];
+    if !planet_full {
+        checks.push(("planet-attribute", pa.0.len(), snap.planet_attrs.len()));
+    }
+    if let Some((name, rows, store)) = checks.iter().find(|(_, r, s)| delta_ignored_filter(*r, *s)) {
+        DELTA_UNSUPPORTED.store(true, Ordering::Relaxed);
+        return Err(format!("{name} answered {rows} rows of {store} to updated_since — the route ignores it; full walks from now on"));
+    }
+    let pattr = adapt_attribute_rows(&pa.0, &PLANET_ATTRS);
+    let folded = snap.apply_delta(
+        &st.0,
+        &adapt_attribute_rows(&sa.0, &STRUCT_ATTRS),
+        if planet_full { &[] } else { &pattr },
+        &adapt_attribute_rows(&gr.0, &GRID_ATTRS),
+        &pl.0.iter().map(adapt_row).collect::<Vec<_>>(),
+        &pn.0.iter().map(adapt_row).collect::<Vec<_>>(),
+        &fl.0.iter().map(adapt_row).collect::<Vec<_>>(),
+    );
+    if planet_full {
+        if pattr.is_empty() {
+            return Err("planet-attribute walk gave 0 usable rows".into());
+        }
+        snap.replace_unstreamed_planet_attrs(&pattr);
+        snap.planet_attrs_based_ms = t0;
+    }
+    if snap.rejection_rate_too_high() {
+        return Err(format!("incremental read: {} rows refused at the ingest edge", snap.rejected_rows));
+    }
+    let h = [st.1, sa.1, pa.1, gr.1, pl.1, pn.1, fl.1].into_iter().max().unwrap_or(0);
+    let h = if h == 0 { client.guild.indexer_height().await.unwrap_or(0) } else { h };
+    snap.height = snap.height.max(h);
+    snap.taken_ms = t0;
+    snap.taken_unix_s = t0 / 1000.0;
+    DELTA_ROWS.fetch_add(folded as u64, Ordering::Relaxed);
+    Ok(snap)
+}
+
+/* ── Trust: the ONE rule for answering from memory ───────────────────────
+ *
+ * Every reader that answers from the snapshot instead of the network — a
+ * loop scan, a pre-sign verify, `entity()` for combat and windows — asks
+ * this, so they cannot disagree about whether the snapshot is current. There
+ * used to be three rules (scans: two intervals + a live feed; verify: two and
+ * a half intervals, feed ignored; `entity()`: none at all), and the last let a
+ * snapshot restored from disk at launch, hours old, answer combat reads until
+ * the first refresh landed. */
+
+/// A snapshot older than this many of its OWN refresh intervals is overdue:
+/// two missed refreshes means the bulk source is down.
+pub const TRUST_INTERVALS: f64 = 2.0;
+/// If no GRASS frame has ARRIVED for this long (block heartbeats count; a
+/// quiet galaxy is not a dead feed), the feed is presumed dead and the
+/// snapshot stops being current from that moment.
+pub const MAX_FRAME_GAP_MS: f64 = 120_000.0;
+
+/// The oldest a snapshot on `refresh_interval_ms` may be and still answer.
+pub fn max_trusted_age_ms(refresh_interval_ms: f64) -> f64 {
+    TRUST_INTERVALS * refresh_interval_ms
+}
+
+/// The trust rule, pure so it is testable: younger than `max_age_ms` AND the
+/// feed alive — a frame within [`MAX_FRAME_GAP_MS`], or (no frame yet) the
+/// snapshot itself younger than that gap. Clock skew never counts as fresh.
+pub fn is_fresh(age_ms: f64, last_frame_age_ms: Option<f64>, max_age_ms: f64) -> bool {
+    if age_ms < 0.0 || age_ms >= max_age_ms {
+        return false;
+    }
+    match last_frame_age_ms {
+        Some(gap) => gap < MAX_FRAME_GAP_MS,
+        None => age_ms < MAX_FRAME_GAP_MS,
+    }
+}
+
+impl Snapshot {
+    /// Whether this snapshot may answer for the chain at `now_ms`.
+    pub fn trusted_at(&self, now_ms: f64) -> bool {
+        let last = self.last_frame_ms.max(self.last_event_ms);
+        let gap = if last > 0.0 { Some(now_ms - last) } else { None };
+        is_fresh(now_ms - self.taken_ms, gap, max_trusted_age_ms(refresh_interval_ms(self)))
+    }
+}
+
+/// Whether the current snapshot may answer for the chain right now. `false`
+/// when there is none, when it is overdue (a restored disk copy, a failed
+/// refresh) or when the feed has gone silent.
+pub fn trusted() -> bool {
+    let now = crate::hasher::types::now_millis();
+    with_snapshot(|s| s.trusted_at(now)).unwrap_or(false)
+}
+
+/// [`snapshot_entity`], only while the snapshot is [`trusted`].
+pub fn trusted_entity(kind: &str, id: &str) -> Option<Value> {
+    let now = crate::hasher::types::now_millis();
+    with_snapshot(|s| if s.trusted_at(now) { s.entity_of(kind, id) } else { None }).flatten()
+}
+
+/// Structs at a location, or owned by a player — the trusted snapshot first
+/// ([`Snapshot::struct_list_rows`]: every row, GRASS-fresh health and status),
+/// the guild's `struct/list/location|owner` first page only when the snapshot
+/// cannot answer. Exactly one of `location` / `owner` is expected.
+pub async fn struct_list(
+    client: &CosmosClient,
+    location: Option<&str>,
+    owner: Option<&str>,
+) -> Result<crate::mcp::guild_api::GuildPage<Value>, String> {
+    let now = crate::hasher::types::now_millis();
+    if let Some(items) = with_snapshot(|s| s.trusted_at(now).then(|| s.struct_list_rows(location, owner))).flatten() {
+        return Ok(crate::mcp::guild_api::GuildPage { items, page: 1, has_more: false });
+    }
+    match (location, owner) {
+        (Some(l), _) => client.guild.struct_list_by_location(l, 1).await,
+        (None, Some(o)) => client.guild.struct_list_by_owner(o, 1).await,
+        (None, None) => Err("struct_list: give a location or an owner".into()),
+    }
 }
 
 /// Kick a background refresh if the snapshot is missing or older than
@@ -1550,6 +2005,14 @@ pub fn maybe_refresh(client: &CosmosClient) {
 /// the 10-minute refresh. Bounded, so a build storm cannot turn this into a
 /// fan-out. Returns how many were resolved.
 pub async fn resolve_pending(client: &CosmosClient, max: usize) -> usize {
+    // Several new structs waiting: ONE incremental read of the guild's struct
+    // rows (`updated_since`) resolves them all, where each would otherwise be
+    // its own entity read. Struct rows are never deleted (a destroyed struct
+    // keeps its row, flagged), so an incremental read cannot miss one.
+    let waiting = with_snapshot(|s| s.pending_new.len()).unwrap_or(0);
+    if waiting >= PENDING_DELTA_AT && snapshot_source() == SnapshotSource::Guild {
+        let _ = struct_row_delta(client).await;
+    }
     let ids: Vec<String> = with_snapshot(|s| s.pending_new_structs()).unwrap_or_default();
     let mut done = 0;
     for sid in ids.into_iter().take(max) {
@@ -1572,6 +2035,80 @@ pub async fn resolve_pending(client: &CosmosClient, max: usize) -> usize {
         }
     }
     done
+}
+
+/// Pending structs at or above which `resolve_pending` reads a row delta.
+const PENDING_DELTA_AT: usize = 3;
+/// At most one row delta per this long, shared by every loop.
+const ROW_DELTA_EVERY_MS: f64 = 60_000.0;
+/// `updated_since` is a strict `>` on the indexer's write time: overlap.
+const ROW_DELTA_OVERLAP_S: i64 = 120;
+const ROW_DELTA_MAX_PAGES: u32 = 10;
+/// Unix seconds the last successful row delta started at (0 = never).
+static ROW_DELTA_SINCE_S: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+static ROW_DELTA_AT_MS: Mutex<f64> = Mutex::new(0.0);
+static ROW_DELTA_ROWS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Pure: where an incremental read starts — after the last delta, or the
+/// snapshot's own fetch if that is later, less the overlap.
+pub(crate) fn row_delta_since(last_delta_s: i64, snapshot_taken_ms: f64) -> i64 {
+    last_delta_s.max((snapshot_taken_ms / 1000.0) as i64) - ROW_DELTA_OVERLAP_S
+}
+
+/// Fold every struct row the guild changed since the last read into the
+/// snapshot: new structs get their row (type, ambit, slot — what GRASS never
+/// streams), destroyed ones leave. Clocks and the defence link are not in a
+/// row and are left as GRASS set them. Returns rows folded.
+pub async fn struct_row_delta(client: &CosmosClient) -> Result<usize, String> {
+    {
+        let mut at = ROW_DELTA_AT_MS.lock().unwrap_or_else(|e| e.into_inner());
+        let now = crate::hasher::types::now_millis();
+        if now - *at < ROW_DELTA_EVERY_MS {
+            return Ok(0);
+        }
+        *at = now;
+    }
+    let taken = with_snapshot(|s| s.taken_ms).ok_or("no snapshot to patch")?;
+    let start_s = (crate::hasher::types::now_millis() / 1000.0) as i64;
+    let since = row_delta_since(ROW_DELTA_SINCE_S.load(Ordering::Relaxed), taken);
+    let mut folded = 0usize;
+    let mut first_len: Option<usize> = None;
+    for page in 1..=ROW_DELTA_MAX_PAGES {
+        let (rows, _, _) = client
+            .guild
+            .list_page_with_meta(&format!("/api/struct/list/all/page/{page}?updated_since={since}"), 1000)
+            .await?;
+        let n = rows.len();
+        if let Ok(mut g) = CURRENT.write() {
+            if let Some(s) = g.as_mut() {
+                for row in &rows {
+                    let id = str_of(row, "id");
+                    if id.is_empty() {
+                        continue;
+                    }
+                    match struct_entity_from_guild_row(&id, row) {
+                        Ok(e) => s.absorb_struct_entity(&e),
+                        // Destroyed: the chain prunes it, and so does the store.
+                        Err(_) => {
+                            s.structs.remove(&id);
+                            s.pending_new.remove(&id);
+                        }
+                    }
+                    folded += 1;
+                }
+            }
+        }
+        let first = *first_len.get_or_insert(n);
+        if !crate::mcp::guild_api::page_walk_continues(first, n) {
+            ROW_DELTA_SINCE_S.store(start_s, Ordering::Relaxed);
+            ROW_DELTA_ROWS.fetch_add(folded as u64, Ordering::Relaxed);
+            return Ok(folded);
+        }
+    }
+    // Too much changed for a delta: leave the cursor, the next full refresh
+    // (and the per-entity reads) carry it.
+    ROW_DELTA_ROWS.fetch_add(folded as u64, Ordering::Relaxed);
+    Err(format!("struct row delta longer than {ROW_DELTA_MAX_PAGES} pages"))
 }
 
 /// Walk one LCD store to the end. Returns (rows, max height, server time).
@@ -1813,6 +2350,8 @@ async fn guild_pages(client: &CosmosClient, t0: f64) -> Result<Snapshot, String>
         snap.min_height = start_height;
     }
     snap.taken_ms = t0;
+    snap.based_ms = t0;
+    snap.planet_attrs_based_ms = t0;
     // Grid GRASS frames carry the indexer's `updated_at`; the indexer and this
     // machine keep wall clocks, so "served now" is the right freshness anchor.
     snap.taken_unix_s = t0 / 1000.0;
@@ -2147,15 +2686,24 @@ pub fn fleets_at(planet_id: &str) -> Vec<String> {
     with_snapshot(|s| s.fleets_at(planet_id)).unwrap_or_default()
 }
 
+/// The snapshot's entity view WHATEVER its age. Readers that answer for the
+/// chain use [`trusted_entity`] (or [`entity`]); this is for callers that
+/// only want a last-known value to draw while a live read is in flight.
 pub fn snapshot_entity(kind: &str, id: &str) -> Option<Value> {
-    with_snapshot(|s| match kind {
-        "struct" => s.struct_entity(id),
-        "planet" => s.planet_entity(id),
-        "player" => s.player_entity(id),
-        "fleet" => s.fleet_entity(id),
-        _ => None,
-    })
-    .flatten()
+    with_snapshot(|s| s.entity_of(kind, id)).flatten()
+}
+
+impl Snapshot {
+    /// `struct` / `planet` / `player` / `fleet` in the LCD entity shape.
+    pub fn entity_of(&self, kind: &str, id: &str) -> Option<Value> {
+        match kind {
+            "struct" => self.struct_entity(id),
+            "planet" => self.planet_entity(id),
+            "player" => self.player_entity(id),
+            "fleet" => self.fleet_entity(id),
+            _ => None,
+        }
+    }
 }
 
 pub(crate) fn absorb_entity(kind: &str, v: &Value) {
@@ -2183,6 +2731,38 @@ pub(crate) fn absorb_entity(kind: &str, v: &Value) {
     }
 }
 
+/// A guild `struct` row (by-id or list) in the LCD entity shape. Only what
+/// the row CARRIES is set: status, health and the derived booleans. The
+/// clocks and the defence link are not in the row, so they are left out —
+/// never written as "0": folded into the snapshot, a placeholder zero erased
+/// the build clock a `struct_block_build_start` frame had just set on a new
+/// struct, and with it the anchor its build completion is proved against.
+pub(crate) fn struct_entity_from_guild_row(id: &str, row: &Value) -> Result<Value, String> {
+    if crate::mcp::loop_util::parse_bool(row.get("is_destroyed")) {
+        return Err(format!("struct {id} not found (destroyed)"));
+    }
+    let st = to_u64(row.get("status"));
+    let mut base = match adapt_row(row) {
+        Value::Object(m) => m,
+        _ => Map::new(),
+    };
+    base.remove("status");
+    base.remove("health");
+    base.remove("isDestroyed");
+    base.remove("defendingStructIds");
+    let sa = json!({
+        "health": to_u64(row.get("health")).to_string(),
+        "status": st.to_string(),
+        "isMaterialized": st & status::MATERIALIZED != 0,
+        "isBuilt": st & status::BUILT != 0,
+        "isOnline": st & status::ONLINE != 0,
+        "isHidden": st & status::HIDDEN != 0,
+        "isDestroyed": st & status::DESTROYED != 0,
+        "isLocked": st & status::LOCKED != 0,
+    });
+    Ok(json!({ "Struct": Value::Object(base), "structAttributes": sa, "gridAttributes": {} }))
+}
+
 /// One entity from the guild's own endpoints, in LCD shape. Structs use the
 /// bespoke route (it carries status/health); players and fleets the batch
 /// row. Planets are NOT served here: the row has no shield or ore, and a
@@ -2191,31 +2771,7 @@ async fn guild_entity(client: &CosmosClient, kind: &str, id: &str) -> Result<Val
     match kind {
         "struct" => {
             let row = client.guild.struct_by_id(id).await?;
-            if crate::mcp::loop_util::parse_bool(row.get("is_destroyed")) {
-                return Err(format!("struct {id} not found (destroyed)"));
-            }
-            let st = to_u64(row.get("status"));
-            let mut base = match adapt_row(&row) {
-                Value::Object(m) => m,
-                _ => Map::new(),
-            };
-            base.remove("status");
-            base.remove("health");
-            base.remove("isDestroyed");
-            base.remove("defendingStructIds");
-            let sa = json!({
-                "health": to_u64(row.get("health")).to_string(),
-                "status": st.to_string(),
-                "blockStartBuild": "0", "blockStartOreMine": "0", "blockStartOreRefine": "0",
-                "protectedStructIndex": "0", "typeCount": "0",
-                "isMaterialized": st & status::MATERIALIZED != 0,
-                "isBuilt": st & status::BUILT != 0,
-                "isOnline": st & status::ONLINE != 0,
-                "isHidden": st & status::HIDDEN != 0,
-                "isDestroyed": st & status::DESTROYED != 0,
-                "isLocked": st & status::LOCKED != 0,
-            });
-            Ok(json!({ "Struct": Value::Object(base), "structAttributes": sa, "gridAttributes": {} }))
+            struct_entity_from_guild_row(id, &row)
         }
         "player" | "fleet" => {
             let (rows, _) = client.guild.objects_by_ids(&[id]).await?;
@@ -2237,7 +2793,14 @@ async fn guild_entity(client: &CosmosClient, kind: &str, id: &str) -> Result<Val
 }
 
 pub async fn entity(client: &CosmosClient, kind: &str, id: &str) -> Result<Value, String> {
-    if let Some(v) = snapshot_entity(kind, id) {
+    // Kinds the snapshot does not hold have one home too: the infra cache.
+    if crate::mcp::infra::serves(kind) {
+        return crate::mcp::infra::entity(client, kind, id).await;
+    }
+    // Only a TRUSTED snapshot answers: an overdue one (a disk copy restored at
+    // launch, a refresh that keeps failing, a silent feed) sends the read to
+    // the network, where the answer is folded back in.
+    if let Some(v) = trusted_entity(kind, id) {
         SNAPSHOT_HITS.fetch_add(1, Ordering::Relaxed);
         return Ok(v);
     }
@@ -2377,6 +2940,16 @@ pub fn entity_stats() -> Value {
         "source": snapshot_source().name(),
         "fed_by": fed_by(),
         "hot_age_s": hot_age_ms().map(|a| (a / 1000.0) as u64),
+        // The one trust rule's answer right now, and struct rows folded by
+        // incremental reads instead of one entity read per new struct.
+        "trusted": trusted(),
+        "row_delta_rows": ROW_DELTA_ROWS.load(Ordering::Relaxed),
+        // Incremental refreshes: how many landed, fell back to a full walk,
+        // rows folded, and whether a route turned out to ignore the filter.
+        "deltas_ok": DELTAS_OK.load(Ordering::Relaxed),
+        "delta_fallbacks": DELTA_FALLBACKS.load(Ordering::Relaxed),
+        "delta_rows": DELTA_ROWS.load(Ordering::Relaxed),
+        "deltas_unsupported": DELTA_UNSUPPORTED.load(Ordering::Relaxed),
     })
 }
 
@@ -2443,6 +3016,8 @@ async fn lcd_pages_at(client: &CosmosClient, t0: f64, at: Option<u64>) -> Result
     snap.pinned = at.is_some_and(|h| snap.height == h && snap.min_height == h);
     snap.page_heights = true;
     snap.taken_ms = t0;
+    snap.based_ms = t0;
+    snap.planet_attrs_based_ms = t0;
     snap.taken_unix_s = [st.2, sa.2, pa.2, gr.2, pl.2, pn.2, fl.2].into_iter().fold(0.0, f64::max);
     Ok(snap)
 }
@@ -2507,8 +3082,36 @@ pub async fn refresh(client: &CosmosClient) -> Result<Value, String> {
     let start_seq = FRAME_SEQ.load(Ordering::Relaxed);
     PENDING_DROPPED.store(0, Ordering::Relaxed);
     let mut fed = "lcd";
-    let outcome = match snapshot_source() {
-        SnapshotSource::Guild => match guild_pages(client, t0).await {
+    let incremental = with_snapshot(|s| delta_eligible(s, t0)).unwrap_or(false);
+    let delta = if incremental {
+        match delta_refresh(client, t0).await {
+            Ok(s) => {
+                DELTA_FAILS_IN_A_ROW.store(0, Ordering::Relaxed);
+                Some(s)
+            }
+            Err(e) => {
+                DELTA_FALLBACKS.fetch_add(1, Ordering::Relaxed);
+                if DELTA_FAILS_IN_A_ROW.fetch_add(1, Ordering::Relaxed) + 1 >= DELTA_GIVE_UP {
+                    DELTA_UNSUPPORTED.store(true, Ordering::Relaxed);
+                }
+                crate::mcp::telemetry::tlog(
+                    "perception",
+                    crate::mcp::telemetry::Sev::Notice,
+                    format!("incremental refresh failed, walking every store: {e}"),
+                );
+                None
+            }
+        }
+    } else {
+        None
+    };
+    let was_delta = delta.is_some();
+    let outcome = match (delta, snapshot_source()) {
+        (Some(s), _) => {
+            fed = "guild";
+            Ok(s)
+        }
+        (None, SnapshotSource::Guild) => match guild_pages(client, t0).await {
             Ok(snap) => {
                 fed = "guild";
                 Ok(snap)
@@ -2522,13 +3125,15 @@ pub async fn refresh(client: &CosmosClient) -> Result<Value, String> {
                 lcd_pages(client, t0).await
             }
         },
-        SnapshotSource::Lcd => lcd_pages(client, t0).await,
+        (None, SnapshotSource::Lcd) => lcd_pages(client, t0).await,
     };
     let summary = match outcome {
         Ok(mut snap) => {
             // Replay frames newer than every page that arrived just before
-            // the fetch began, then what arrived mid-fetch, then swap in.
-            let early = recent_frames_after(start_seq, snap.height);
+            // the fetch began, then what arrived mid-fetch, then swap in. An
+            // incremental refresh started from a copy of the live snapshot,
+            // which already holds everything before the fetch.
+            let early = if was_delta { Vec::new() } else { recent_frames_after(start_seq, snap.height) };
             for (c, s, d) in &early {
                 snap.apply(c, s, d);
             }
@@ -2547,13 +3152,18 @@ pub async fn refresh(client: &CosmosClient) -> Result<Value, String> {
             let s = snap.summary();
             // A full refresh is the one moment the snapshot is known-good
             // end to end; that is what the next launch should start from.
-            persist_snapshot(&snap);
+            if was_delta {
+                DELTAS_OK.fetch_add(1, Ordering::Relaxed);
+            } else {
+                persist_snapshot(&snap);
+            }
             install_snapshot(snap, fed);
             crate::mcp::telemetry::tlog_kv(
                 "perception",
                 crate::mcp::telemetry::Sev::Info,
                 format!(
-                    "snapshot refreshed @{}{} in {:.1}s ({} replayed, {} from before the fetch)",
+                    "snapshot refreshed{} @{}{} in {:.1}s ({} replayed, {} from before the fetch)",
+                    if was_delta { " incrementally" } else { "" },
                     s.get("height").and_then(|h| h.as_u64()).unwrap_or(0),
                     if s.get("pinned").and_then(|p| p.as_bool()).unwrap_or(false) { " (pinned)" } else { "" },
                     (crate::hasher::types::now_millis() - t0) / 1000.0,
@@ -3034,6 +3644,108 @@ mod refresh_interval_tests {
         // No native stream in a unit test: nothing may stretch.
         let snap = Snapshot::from_pages(&[], &[], &[], &[], &[], &[], &[]);
         assert_eq!(refresh_interval_ms(&snap), REFRESH_EVERY_MS);
+    }
+
+    #[test]
+    fn a_refresh_is_incremental_only_behind_an_unbroken_stream_since_the_last_full_walk() {
+        let now = 50_000_000.0;
+        let based = now - 3_600_000.0;
+        assert!(delta_rule(true, true, based - 1.0, based, 0, now));
+        assert!(!delta_rule(true, true, based + 1.0, based, 0, now), "a break since the full walk: deletions may be missed");
+        assert!(!delta_rule(true, false, 0.0, based, 0, now), "no live stream");
+        assert!(!delta_rule(true, true, 0.0, based, 3, now), "frames were dropped in the last replay");
+        assert!(!delta_rule(true, true, 0.0, 0.0, 0, now), "never walked in full (an old cache)");
+        assert!(!delta_rule(true, true, 0.0, now - FULL_REBASE_MS, 0, now), "the rebase is due");
+        assert!(!delta_rule(false, true, 0.0, based, 0, now), "LCD-fed, or a route ignored the filter");
+        assert!(delta_ignored_filter(60_000, 100_000));
+        assert!(!delta_ignored_filter(900, 100_000));
+        assert!(!delta_ignored_filter(900, 1_000), "a small store proves nothing either way");
+    }
+
+    #[test]
+    fn a_delta_folds_rows_without_losing_what_the_stream_added() {
+        let mut s = Snapshot::from_pages(
+            &[json!({"id": "5-1", "type": 1, "owner": "1-9", "locationType": "planet", "locationId": "2-5", "operatingAmbit": "land", "slot": 0}),
+              json!({"id": "5-2", "type": 8, "owner": "1-9", "locationType": "planet", "locationId": "2-5", "operatingAmbit": "land", "slot": 1})],
+            &[json!({"attributeId": "0-5-1", "value": "40"}), json!({"attributeId": "2-5-2", "value": "4100000"})],
+            &[json!({"attributeId": "2-2-5", "value": "3"})],
+            &[json!({"attributeId": "0-1-9", "value": "77"})],
+            &[json!({"id": "1-9", "planetId": "2-5", "guildId": "0-1"})],
+            &[json!({"id": "2-5", "owner": "1-9", "land": ["5-1", "5-2", ""]})],
+            &[],
+        );
+        // The stream added a name the list does not carry.
+        s.players.get_mut("1-9").unwrap()["username"] = json!("Vesk");
+        let folded = s.apply_delta(
+            &[json!({"id": "5-2", "is_destroyed": true}),
+              json!({"id": "5-3", "type": 2, "owner": "1-9", "location_type": "planet", "location_id": "2-5", "operating_ambit": "land", "slot": 2, "is_destroyed": false})],
+            &[json!({"attributeId": "0-5-1", "value": "35"})],
+            &[],
+            &[json!({"attributeId": "0-1-9", "value": "80"})],
+            &[json!({"id": "1-9", "planetId": "2-5", "guildId": "0-2"})],
+            &[json!({"id": "2-5", "owner": "1-9", "land": ["", "", "5-3"]})],
+            &[],
+        );
+        assert!(folded >= 5);
+        assert!(!s.struct_exists("5-2"), "a destroyed struct leaves");
+        assert_eq!(s.struct_row("5-3").map(|r| r.type_id.as_str()), Some("2"), "a new struct arrives with its type");
+        assert_eq!(s.struct_attr("5-1", "health"), Some(35));
+        assert_eq!(s.struct_attr("5-1", "status"), Some(0), "an index the delta did not name is untouched");
+        assert_eq!(s.grid_attr("1-9", "ore"), Some(80));
+        let p = s.player_row("1-9").unwrap();
+        assert_eq!((p["guildId"].as_str(), p["username"].as_str()), (Some("0-2"), Some("Vesk")), "merged, not replaced");
+        assert_eq!(s.planet_row("2-5").unwrap()["land"], json!(["5-1", "", "5-3"]), "a live struct the indexer trails keeps its slot; a dead one does not");
+    }
+
+    #[test]
+    fn the_unstreamed_planet_fields_come_whole_from_a_full_walk_and_zero_when_absent() {
+        let mut s = Snapshot::from_pages(&[], &[], &[json!({"attributeId": "2-2-5", "value": "3"}), json!({"attributeId": "0-2-5", "value": "900"}), json!({"attributeId": "2-2-6", "value": "1"})], &[], &[], &[], &[]);
+        s.replace_unstreamed_planet_attrs(&[json!({"attributeId": "2-2-6", "value": "2"})]);
+        assert_eq!(s.planet_attrs["2-5"][2], 0, "row deleted at zero: the cannon count is now 0");
+        assert_eq!(s.planet_attrs["2-5"][0], 900, "the shield streams: left as the stream set it");
+        assert_eq!(s.planet_attrs["2-6"][2], 2);
+    }
+
+    #[test]
+    fn a_row_delta_starts_after_the_later_of_the_last_delta_and_the_snapshot() {
+        assert_eq!(row_delta_since(0, 1_000_000_000.0), 1_000_000 - ROW_DELTA_OVERLAP_S);
+        assert_eq!(row_delta_since(2_000_000, 1_000_000_000.0), 2_000_000 - ROW_DELTA_OVERLAP_S);
+    }
+
+    #[test]
+    fn a_guild_struct_row_never_writes_placeholder_clocks() {
+        let row = json!({"id": "5-77", "type": 8, "owner": "1-9", "location_type": "planet", "location_id": "2-3",
+                         "operating_ambit": "land", "slot": 1, "status": 3, "health": 4, "is_destroyed": false});
+        let e = struct_entity_from_guild_row("5-77", &row).unwrap();
+        let sa = &e["structAttributes"];
+        assert!(sa.get("blockStartBuild").is_none() && sa.get("protectedStructIndex").is_none(), "{sa}");
+        let mut s = Snapshot::from_pages(&[], &[], &[], &[], &[], &[], &[]);
+        s.struct_attrs.insert("5-77".into(), [0, 1, 4_200_000, 0, 0, 0, 0]);
+        s.absorb_struct_entity(&e);
+        assert_eq!(s.struct_attr("5-77", "blockStartBuild"), Some(4_200_000), "the build clock a frame set survives");
+        assert_eq!(s.struct_attr("5-77", "status"), Some(3));
+        let mut gone = row.clone();
+        gone["is_destroyed"] = json!(true);
+        assert!(struct_entity_from_guild_row("5-77", &gone).is_err());
+    }
+
+    #[test]
+    fn one_trust_rule_age_and_a_live_feed() {
+        let now = 10_000_000_000.0;
+        let mut s = Snapshot::from_pages(&[], &[], &[], &[], &[], &[], &[]);
+        s.taken_ms = now - 60_000.0;
+        s.last_frame_ms = now - 1_000.0;
+        assert!(s.trusted_at(now), "a minute old, frames arriving");
+        s.last_frame_ms = now - MAX_FRAME_GAP_MS - 1.0;
+        assert!(!s.trusted_at(now), "a silent feed ends trust whatever the age");
+        // A disk copy restored at launch: hours old, no frame yet.
+        s.taken_ms = now - 3.0 * 3_600_000.0;
+        s.last_frame_ms = 0.0;
+        assert!(!s.trusted_at(now), "a restored snapshot is a head start, never an answer");
+        // Frames on top of a restored copy do not make it current either.
+        s.last_frame_ms = now - 500.0;
+        assert!(!s.trusted_at(now), "an overdue base stays overdue until a refresh lands");
+        assert!(!is_fresh(-1.0, Some(0.0), f64::MAX), "clock skew never counts as fresh");
     }
 }
 

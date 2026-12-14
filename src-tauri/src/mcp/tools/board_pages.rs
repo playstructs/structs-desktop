@@ -191,9 +191,19 @@ pub async fn mcp_player_detail(player: String) -> Result<Value, String> {
     } else {
         name
     };
-    let (struct_ids, structs_error) = match crate::mcp::loop_util::try_player_struct_ids(&client, &pid).await {
-        Ok(ids) => (ids, None),
-        Err(error) => (Vec::new(), Some(error)),
+    // The trusted snapshot answers when it knows the player; the chain only
+    // for one it has never heard of (or while it is not trusted).
+    let snapped = if crate::mcp::perception::trusted() {
+        crate::mcp::perception::with_snapshot(|s| s.player_row(&pid).is_some().then(|| s.player_struct_ids(&pid))).flatten()
+    } else {
+        None
+    };
+    let (struct_ids, structs_error) = match snapped {
+        Some(ids) => (ids, None),
+        None => match crate::mcp::loop_util::try_player_struct_ids(&client, &pid).await {
+            Ok(ids) => (ids, None),
+            Err(error) => (Vec::new(), Some(error)),
+        },
     };
     Ok(json!({
         "player_id": pid,
@@ -268,7 +278,7 @@ pub async fn mcp_player_profile(player: String) -> Result<Value, String> {
     let allocations = match allocations {
         Ok(p) => {
             let rows = p.items;
-            match client.list_all_entities("allocation", "Allocation").await {
+            match client.infra_list("allocation", "Allocation").await {
                 Ok(live) => {
                     let ids = rows.iter().filter_map(|r| r.get("id").and_then(|v| v.as_str()).map(String::from)).collect();
                     let keep = keep_live(ids, &live);
@@ -846,8 +856,10 @@ pub async fn mcp_inventory(player: Option<String>) -> Result<Value, String> {
     let ore = if player_id.is_empty() {
         None
     } else {
+        // A grid attribute: the trusted snapshot answers it (frames are
+        // absolute), the chain only when it cannot.
         client
-            .query_entity("player", &player_id)
+            .entity("player", &player_id)
             .await
             .ok()
             .and_then(|p| {
@@ -1391,7 +1403,7 @@ fn grid_num(v: Option<&Value>) -> f64 {
 
 /// One allocation plus everything the UI needs to reason about a change.
 async fn allocation_row(client: &crate::mcp::cosmos_client::CosmosClient, id: &str) -> Option<Value> {
-    let e = client.query_entity("allocation", id).await.ok()?;
+    let e = client.infra_entity("allocation", id).await.ok()?;
     let a = e.get("Allocation")?;
     let ga = e.get("gridAttributes");
     Some(json!({
@@ -1446,7 +1458,7 @@ pub async fn mcp_allocations() -> Result<Value, String> {
     // refresh, forever. The chain's own list says which still exist; if it
     // cannot be read, keep the ids and let the per-id reads decide.
     if !ids.is_empty() {
-        if let Ok(live) = client.list_all_entities("allocation", "Allocation").await {
+        if let Ok(live) = client.infra_list("allocation", "Allocation").await {
             ids = keep_live(ids, &live);
         }
     }
@@ -1591,7 +1603,7 @@ pub async fn mcp_allocations() -> Result<Value, String> {
         crate::mcp::loop_util::map_concurrent(ids.clone(), 8, move |id| {
             let c = c.clone();
             async move {
-                let nums = match c.query_entity("substation", &id).await {
+                let nums = match c.infra_entity("substation", &id).await {
                     Ok(v) => {
                         let ga = v.get("gridAttributes");
                         (
@@ -1825,7 +1837,7 @@ pub async fn mcp_allocation_connect_impl(
     // v0.22: a substation being deleted is migrating its connections away;
     // new power into it goes with it.
     let client = crate::mcp::cosmos_client::CosmosClient::new();
-    if let Ok(sub) = client.query_entity("substation", &destination_id).await {
+    if let Ok(sub) = client.infra_entity("substation", &destination_id).await {
         if substation_deletion_pending(&sub) {
             return Err(format!("refused: substation {destination_id} is pending deletion"));
         }

@@ -60,7 +60,7 @@ async fn enemy_weapons(client: &CosmosClient, owner: &str, planet: &str) -> Resu
         true => false,
         false => text(&client.entity("fleet", &fleet).await?, "/Fleet/locationId") == planet,
     };
-    let structs = crate::mcp::loop_util::player_structs(client, owner).await;
+    let (structs, _) = crate::mcp::loop_util::scan_player_structs(client, owner).await;
     if structs.is_empty() {
         // They own the target, so this is a failed read.
         return Err(format!("{owner}'s structs could not be read"));
@@ -93,7 +93,7 @@ async fn enemy_weapons(client: &CosmosClient, owner: &str, planet: &str) -> Resu
 async fn shielded_in(client: &CosmosClient, cmd: &str) -> Result<u64, String> {
     let mut mask = 0;
     for id in crate::mcp::tools::intel::defenders_of(client, cmd).await? {
-        match client.query_entity("struct", &id).await {
+        match client.entity("struct", &id).await {
             Ok(e) if parse_bool(e.pointer("/structAttributes/isDestroyed")) || !parse_bool(e.pointer("/structAttributes/isOnline")) => {}
             Ok(e) => mask |= crate::mcp::tools::format::ambit_bit(&text(&e, "/Struct/operatingAmbit")),
             Err(e) if crate::mcp::cosmos_client::is_absent_object(&e) => {}
@@ -116,8 +116,8 @@ pub async fn bring(app: &tauri::AppHandle, client: &CosmosClient, ship: &Ship<'_
         return None; // not in this fight
     }
     let cmd = Some(text(&fleet, "/Fleet/commandStruct")).filter(|s| !s.is_empty())?;
-    let ours = client.query_entity("struct", &cmd).await.ok()?;
-    let theirs = client.query_entity("struct", target).await.ok()?;
+    let ours = client.entity("struct", &cmd).await.ok()?;
+    let theirs = client.entity("struct", target).await.ok()?;
     let ambit = match text(&theirs, "/Struct/operatingAmbit").as_str() {
         "water" => "water",
         "land" => "land",

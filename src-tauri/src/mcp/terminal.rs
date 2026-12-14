@@ -65,7 +65,9 @@ async fn denom_fx() -> std::collections::HashMap<String, f64> {
 
 async fn market_records(kind: &str, field: &str) -> Result<Vec<Value>, String> {
     let client = crate::mcp::cosmos_client::CosmosClient::new();
-    client.lcd_rows(&format!("/structs/{kind}"), field).await
+    // Every page, through the shared infra cache (one walk serves the market,
+    // the energy card and Comms provider cards alike).
+    client.infra_list(kind, field).await
 }
 
 /// A coin's display name from the denom registry (`Alpha`, `bleep`); `None`
@@ -1779,7 +1781,7 @@ pub(crate) async fn terminal_player_explore_impl(
 #[tauri::command]
 pub async fn terminal_guild_members(guild_id: String) -> Result<Value, String> {
     let client = crate::mcp::cosmos_client::CosmosClient::new();
-    let roster = client.guild.guild_roster(&guild_id).await?;
+    let roster = client.guild.guild_roster_cached(&guild_id).await?;
     let rows = roster
         .as_array()
         .or_else(|| roster.get("players").and_then(Value::as_array))

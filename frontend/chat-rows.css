@@ -230,11 +230,12 @@
 /* The game's own hulls, at chip size.
    NOT `pixelated`, though this is pixel art and the portrait compositor
    deliberately is. That one ENLARGES 72px art, where nearest-neighbour
-   keeps the edges hard. This REDUCES 128px art to 20, where the same
+   keeps the edges hard. This REDUCES 128px art to 24 (SUI's md icon, as
+   the game draws a glyph that stands on its own), where the same
    filter keeps one pixel in six and throws the rest away — a destroyer
    came out as three unrelated dots. Downscaling wants the average. */
 .chat-reaction-struct {
-  width: 20px; height: 20px;
+  width: var(--icon-md); height: var(--icon-md);
   image-rendering: auto;
   display: block;
 }

@@ -90,34 +90,19 @@ pub async fn execute(
                 Some(b) => b,
                 None if crate::mcp::types::TaskType::parse(&task_type).is_some_and(|k| k.is_ore()) => {
                     let client = crate::mcp::cosmos_client::CosmosClient::new();
-                    let planet_id = match client.query_entity("struct", task_id).await {
-                        Ok(v) => v
-                            .get("Struct")
-                            .and_then(|s| s.get("locationId"))
-                            .and_then(|l| l.as_str())
-                            .map(str::to_string),
+                    let kind = crate::mcp::types::TaskType::parse(&task_type).unwrap_or(crate::mcp::types::TaskType::Mine);
+                    match crate::mcp::verify::rig_ore_anchor(&client, task_id, kind).await {
+                        Ok(Some((_, b))) => b.get(),
+                        Ok(None) => {
+                            return vec![Content::text(format!(
+                                "Error: {} has no planet location, so it has no ore clock to anchor on.",
+                                task_id
+                            ))]
+                        }
                         Err(e) => {
                             return vec![Content::text(format!(
                                 "Error: {} lookup failed while resolving the ore anchor: {}",
                                 task_id, e
-                            ))]
-                        }
-                    };
-                    let Some(planet_id) = planet_id else {
-                        return vec![Content::text(format!(
-                            "Error: {} has no planet location, so it has no ore clock to anchor on.",
-                            task_id
-                        ))];
-                    };
-                    match client.query_entity("planet", &planet_id).await {
-                        Ok(p) => crate::mcp::loop_util::planet_ore_anchor(
-                            Some(&p),
-                            crate::mcp::types::TaskType::parse(&task_type).unwrap_or(crate::mcp::types::TaskType::Mine),
-                        ),
-                        Err(e) => {
-                            return vec![Content::text(format!(
-                                "Error: planet {} lookup failed: {}",
-                                planet_id, e
                             ))]
                         }
                     }

@@ -30,7 +30,7 @@ use std::sync::Mutex;
 use serde_json::{json, Value};
 
 use crate::mcp::cosmos_client::CosmosClient;
-use crate::mcp::guild_admin::{bits, parse_object_grants, parse_rank_grants, rank_bits};
+use crate::mcp::guild_admin::{bits, parse_object_grants};
 use crate::mcp::guild_power::substation_usable;
 use crate::mcp::loop_util::parse_f64 as num;
 
@@ -653,7 +653,7 @@ pub async fn pending_by_held_guild(client: &CosmosClient) -> Vec<HeldRequests> {
     }
     let mut guilds = Vec::new();
     for gid in gids {
-        let Ok(g) = client.query_entity("guild", &gid).await else { continue };
+        let Ok(g) = client.infra_entity("guild", &gid).await else { continue };
         let Ok(res) = crate::mcp::signer::signer_for_with(client, "approve", &gid).await else { continue };
         guilds.push((gid, g, res));
     }
@@ -675,7 +675,7 @@ pub async fn standing_as(client: &CosmosClient, me: &str, address: &str, guild_i
     let p = player.get("Player").cloned().unwrap_or(Value::Null);
     let own_guild = str_of(p.get("guildId"));
     let rank = num(p.get("guildRank")) as u64;
-    let guild = client.query_entity("guild", guild_id).await.map_err(|e| format!("guild {guild_id}: {e}"))?;
+    let guild = client.infra_entity("guild", guild_id).await.map_err(|e| format!("guild {guild_id}: {e}"))?;
     let g = guild.get("Guild").cloned().unwrap_or(Value::Null);
     let owner = str_of(g.get("owner")) == me;
     let member = own_guild == guild_id;
@@ -683,7 +683,7 @@ pub async fn standing_as(client: &CosmosClient, me: &str, address: &str, guild_i
         owner
     } else if own_guild.starts_with("0-") {
         client
-            .query_entity("guild", &own_guild)
+            .infra_entity("guild", &own_guild)
             .await
             .ok()
             .and_then(|v| v.pointer("/Guild/owner").and_then(|o| o.as_str()).map(|o| o == me))
@@ -695,13 +695,7 @@ pub async fn standing_as(client: &CosmosClient, me: &str, address: &str, guild_i
         .await;
     let direct = parse_object_grants(&direct, guild_id).into_iter().find(|(w, _)| *w == me).map(|(_, b)| b).unwrap_or(0);
     let ranked = if member {
-        client
-            .lcd_get(&format!("/structs/guild_rank_permission/object/{guild_id}/guild/{guild_id}"))
-            .await
-            .ok()
-            .and_then(|v| v.get("guild_rank_permission_records").and_then(|a| a.as_array()).cloned())
-            .map(|rows| rank_bits(&parse_rank_grants(&rows, guild_id), rank))
-            .unwrap_or(0)
+        crate::mcp::signer::ranked_bits(client, guild_id, guild_id, Some(rank)).await
     } else {
         0
     };
@@ -713,7 +707,7 @@ pub async fn sub_power(client: &CosmosClient, id: &str) -> Option<SubPower> {
     if id.is_empty() {
         return None;
     }
-    let sub = client.query_entity("substation", id).await.ok()?;
+    let sub = client.infra_entity("substation", id).await.ok()?;
     let ga = sub.get("gridAttributes");
     Some(SubPower {
         id: id.to_string(),
@@ -925,7 +919,7 @@ pub async fn inbox() -> Result<Value, String> {
     };
     let mut rows = Vec::new();
     for a in &mine {
-        let g = client.query_entity("guild", &a.guild).await.ok().and_then(|v| v.get("Guild").cloned()).unwrap_or(Value::Null);
+        let g = client.infra_entity("guild", &a.guild).await.ok().and_then(|v| v.get("Guild").cloned()).unwrap_or(Value::Null);
         let policy = Policy::from_guild(&g);
         let target_id = if a.substation.is_empty() { policy.entry_substation.clone() } else { a.substation.clone() };
         let target = sub_power(&client, &target_id).await;

@@ -66,6 +66,7 @@ pub mod substations;
 pub mod guild_auth;
 pub mod guild_power;
 pub mod ledger;
+pub mod infra;
 pub mod loop_util;
 pub mod mandate;
 pub mod event_buffer;

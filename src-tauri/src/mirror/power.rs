@@ -86,7 +86,7 @@ pub async fn fetch(client: &CosmosClient, owners: &[String], substations: &[Stri
     }
     let subs: Vec<(String, Result<bool, String>)> = stream::iter(substations.iter().cloned())
         .map(|id| async move {
-            let r = match client.query_entity("substation", &id).await {
+            let r = match client.infra_entity("substation", &id).await {
                 Ok(_) => Ok(true),
                 Err(e) if is_not_found(&e) => Ok(false),
                 Err(e) => Err(e),

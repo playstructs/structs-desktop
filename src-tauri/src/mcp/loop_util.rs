@@ -265,6 +265,14 @@ pub const STRUCTS_CACHE_TTL_MS: f64 = 600_000.0;
 
 /// [`player_structs`], memoised for `ttl_ms`. Use from roster-wide sweeps.
 pub async fn player_structs_cached(client: &CosmosClient, pid: &str, ttl_ms: f64) -> Vec<Value> {
+    // The trusted snapshot is fresher than any TTL here (GRASS marks a hull
+    // destroyed the block it dies) and costs nothing: ask it first. The memo
+    // below only spares the chain while the snapshot cannot answer.
+    if crate::mcp::perception::trusted() {
+        if let Some((true, v)) = crate::mcp::perception::with_snapshot(|s| (s.player_row(pid).is_some(), s.player_structs(pid))) {
+            return v;
+        }
+    }
     let now = crate::hasher::types::now_millis();
     if let Ok(c) = STRUCTS_CACHE.lock() {
         if let Some((at, v)) = c.get(pid) {
@@ -339,19 +347,17 @@ pub fn invalidate_all_player_structs() {
 // scans from a stale one.
 
 /// A snapshot older than this is not scanned from, whatever GRASS says:
-/// "two missed refreshes" at the base cadence. A snapshot on the stretched
-/// cadence gets two of ITS intervals — see [`perception_max_age_ms`].
-pub const PERCEPTION_MAX_AGE_MS: f64 = 2.0 * crate::mcp::perception::REFRESH_EVERY_MS;
+/// "two missed refreshes" at the base cadence. The rule itself lives in
+/// [`crate::mcp::perception::is_fresh`] — the ONE trust rule every reader of
+/// the snapshot shares; these names stay for the loops that grew up here.
+pub const PERCEPTION_MAX_AGE_MS: f64 = crate::mcp::perception::TRUST_INTERVALS * crate::mcp::perception::REFRESH_EVERY_MS;
 
 /// Two missed refreshes, at whatever cadence the snapshot is on.
 pub fn perception_max_age_ms(refresh_interval_ms: f64) -> f64 {
-    2.0 * refresh_interval_ms
+    crate::mcp::perception::max_trusted_age_ms(refresh_interval_ms)
 }
-/// If no GRASS frame has ARRIVED for this long (block heartbeats count; a
-/// quiet galaxy is not a dead feed), the feed is presumed dead (the
-/// signing-bridge-death tell is exactly a decaying grass stream) and the
-/// snapshot is treated as stale from that moment.
-pub const PERCEPTION_MAX_EVENT_GAP_MS: f64 = 120_000.0;
+/// See [`crate::mcp::perception::MAX_FRAME_GAP_MS`].
+pub const PERCEPTION_MAX_EVENT_GAP_MS: f64 = crate::mcp::perception::MAX_FRAME_GAP_MS;
 
 /// Where a scan read was served from — surfaced in loop summaries so a
 /// silent fallback to the chain is visible, not inferred from timings.
@@ -361,19 +367,9 @@ pub enum ReadSource {
     Chain,
 }
 
-/// The freshness rule, pure so it is testable: a snapshot is scannable when
-/// it is younger than `max_age_ms` AND the GRASS feed is alive —
-/// either a frame landed within [`PERCEPTION_MAX_EVENT_GAP_MS`] or the
-/// snapshot itself is younger than that gap (a quiet galaxy right after a
-/// refresh is fine; a quiet feed an hour later is not).
+/// The freshness rule — [`crate::mcp::perception::is_fresh`].
 pub fn perception_is_fresh(age_ms: f64, last_event_age_ms: Option<f64>, max_age_ms: f64) -> bool {
-    if age_ms < 0.0 || age_ms >= max_age_ms {
-        return false;
-    }
-    match last_event_age_ms {
-        Some(gap) => gap < PERCEPTION_MAX_EVENT_GAP_MS,
-        None => age_ms < PERCEPTION_MAX_EVENT_GAP_MS,
-    }
+    crate::mcp::perception::is_fresh(age_ms, last_event_age_ms, max_age_ms)
 }
 
 /// Wait (bounded) for a scannable snapshot before a scan fans out.
@@ -431,15 +427,7 @@ pub(crate) fn perception_usable_now_for_test() -> bool {
 }
 
 pub(crate) fn perception_usable_now() -> bool {
-    let now = crate::hasher::types::now_millis();
-    crate::mcp::perception::with_snapshot(|s| {
-        // Liveness is "a frame arrived", heartbeats included — not "something
-        // changed". See Snapshot::last_frame_ms for the lull that taught us.
-        let last = s.last_frame_ms.max(s.last_event_ms);
-        let gap = if last > 0.0 { Some(now - last) } else { None };
-        perception_is_fresh(now - s.taken_ms, gap, perception_max_age_ms(crate::mcp::perception::refresh_interval_ms(s)))
-    })
-    .unwrap_or(false)
+    crate::mcp::perception::trusted()
 }
 
 /// Scan-time entity read: `query_entity` shape, snapshot-first. `kind` is

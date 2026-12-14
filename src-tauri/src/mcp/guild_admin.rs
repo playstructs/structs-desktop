@@ -735,7 +735,7 @@ pub mod bank {
     }
 
     async fn rates(client: &crate::mcp::cosmos_client::CosmosClient, guild: &str) -> Result<(u128, u128, String, String), String> {
-        let g = client.query_entity("guild", guild).await.map_err(|e| format!("guild {guild}: {e}"))?;
+        let g = client.infra_entity("guild", guild).await.map_err(|e| format!("guild {guild}: {e}"))?;
         let s = |k: &str| g.pointer(&format!("/Guild/{k}")).and_then(|v| v.as_str()).filter(|v| !v.is_empty()).unwrap_or("0").to_string();
         let (i, o) = (s("bankConvertInFee"), s("bankConvertOutFee"));
         Ok((rate_e18(&i)?, rate_e18(&o)?, i, o))
@@ -898,7 +898,7 @@ pub async fn overview_as(signer: &Signer, guild_id: Option<String>) -> Result<Va
     if !guild_id.starts_with("0-") {
         return Err(if guild_id.is_empty() { "you are not in a guild — name one".into() } else { format!("{guild_id} is not a guild id") });
     }
-    let guild = client.query_entity("guild", &guild_id).await?;
+    let guild = client.infra_entity("guild", &guild_id).await?;
     let g = guild.get("Guild").cloned().unwrap_or(Value::Null);
     let owner = g.get("owner").and_then(|o| o.as_str()).unwrap_or("").to_string();
 
@@ -1065,7 +1065,7 @@ pub async fn preview_as(signer: &Signer, guild_id: Option<String>, action: &str,
 
     let mut problems: Vec<String> = Vec::new();
     let mut warnings: Vec<String> = Vec::new();
-    let guild = client.query_entity("guild", &guild_id).await.map_err(|e| format!("guild {guild_id}: {e}"))?;
+    let guild = client.infra_entity("guild", &guild_id).await.map_err(|e| format!("guild {guild_id}: {e}"))?;
     let g = guild.get("Guild").cloned().unwrap_or(Value::Null);
     let owner = g.get("owner").and_then(|o| o.as_str()) == Some(me.as_str());
     let member = own_guild == guild_id;
@@ -1084,13 +1084,7 @@ pub async fn preview_as(signer: &Signer, guild_id: Option<String>, action: &str,
             .map(|(_, b)| b)
             .unwrap_or(0);
         let ranked = if member {
-            client
-                .lcd_get(&format!("/structs/guild_rank_permission/object/{guild_id}/guild/{guild_id}"))
-                .await
-                .ok()
-                .and_then(|v| v.get("guild_rank_permission_records").and_then(|a| a.as_array()).cloned())
-                .map(|rows| rank_bits(&parse_rank_grants(&rows, &guild_id), my_rank))
-                .unwrap_or(0)
+            crate::mcp::signer::ranked_bits(&client, &guild_id, &guild_id, Some(my_rank)).await
         } else {
             0
         };
@@ -1170,7 +1164,7 @@ pub async fn preview_as(signer: &Signer, guild_id: Option<String>, action: &str,
         "owner" if !owner => problems.push(format!("only {guild_id}'s owner can hand it over")),
         "primary_reactor" => {
             let r = plan.payload["reactorId"].as_str().unwrap_or("").to_string();
-            if client.query_entity("reactor", &r).await.is_err() {
+            if client.infra_entity("reactor", &r).await.is_err() {
                 problems.push(format!("no reactor {r} on chain"));
             }
         }
@@ -1183,7 +1177,7 @@ pub async fn preview_as(signer: &Signer, guild_id: Option<String>, action: &str,
         }
         "entry_substation" => {
             let sub = plan.payload["entrySubstationId"].as_str().unwrap_or("");
-            match client.query_entity("substation", sub).await {
+            match client.infra_entity("substation", sub).await {
                 Ok(s) if crate::mcp::tools::board_pages::substation_deletion_pending(&s) => problems.push(format!("substation {sub} is pending deletion")),
                 Ok(_) => {}
                 Err(_) => problems.push(format!("no substation {sub} on chain")),
@@ -1206,7 +1200,7 @@ pub async fn preview_as(signer: &Signer, guild_id: Option<String>, action: &str,
     // An owner cannot leave the guild they own (`is_owner`).
     if matches!(action, "join" | "request" | "accept_invite") && !member && own_guild.starts_with("0-") {
         let owns = client
-            .query_entity("guild", &own_guild)
+            .infra_entity("guild", &own_guild)
             .await
             .ok()
             .and_then(|v| v.pointer("/Guild/owner").and_then(|o| o.as_str()).map(|o| o == me))

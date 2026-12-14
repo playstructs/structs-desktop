@@ -69,6 +69,8 @@ const ORE_SCALE: f64 = 400.0;
 /// How long a swept candidate roster stays fresh. Identity and guild rarely
 /// change; the expensive per-target reads happen in `evaluate`, not here.
 const ROSTER_TTL_SECS: f64 = 6.0 * 3600.0;
+/// The roster rebuilt from a trusted snapshot is this fresh at most.
+const ROSTER_SNAPSHOT_TTL_MS: f64 = 60_000.0;
 /// LCD list pages walked when the perception snapshot has not loaded yet —
 /// the fallback path only. 30 pages × 100 = the whole galaxy.
 const SWEEP_FALLBACK_PAGES: usize = 30;
@@ -1085,6 +1087,13 @@ async fn scan(
     }
 
     // ── Phase A: candidates. ──
+    // Evaluating targets reads each one through `entity()`, which answers
+    // from the snapshot only while it is trusted. Before the launch refresh
+    // lands (or while it cannot), every target would be a network read: wait
+    // for it, bounded, as the economy loops do. In-flight expeditions above
+    // were supervised first and never wait on this.
+    crate::mcp::perception::maybe_refresh(&client);
+    crate::mcp::loop_util::ensure_perception(&client, "auto_raid", 120_000.0).await;
     let roster = refresh_roster(&client).await;
     if roster.is_empty() {
         return;
@@ -1351,8 +1360,14 @@ enum Dispatch {
 /// per-target reads happen in `evaluate`, not here.
 async fn refresh_roster(client: &CosmosClient) -> Vec<RosterEntry> {
     {
+        // Long-lived only when it came from the chain's pages (the expensive
+        // fallback). Built from the trusted snapshot it costs a millisecond,
+        // so it follows the snapshot within a minute — new players, guild
+        // moves, a veto or an un-veto in the combat lists — instead of
+        // holding a six-hour copy of it.
+        let ttl_ms = if crate::mcp::perception::trusted() { ROSTER_SNAPSHOT_TTL_MS } else { ROSTER_TTL_SECS * 1000.0 };
         let cache = ROSTER.lock().unwrap();
-        if !cache.1.is_empty() && now_millis() - cache.0 < ROSTER_TTL_SECS * 1000.0 {
+        if !cache.1.is_empty() && now_millis() - cache.0 < ttl_ms {
             return cache.1.clone();
         }
     }
@@ -2273,8 +2288,9 @@ async fn idle_raiders(client: &CosmosClient) -> Vec<(String, u32)> {
         // armour-piercing hull. A raider without either pays 2+ HP per landed
         // shot to stacked counters and loses Tanks every 2-3 shots — the
         // dispatch itself is what should notice, not the siege after arrival.
-        let siege_kit = crate::mcp::loop_util::player_structs(client, &pid)
+        let siege_kit = crate::mcp::loop_util::scan_player_structs(client, &pid)
             .await
+            .0
             .iter()
             .filter(|s| !crate::mcp::loop_util::parse_bool(s.get("is_destroyed")))
             .filter_map(|s| s.get("type").map(|t| t.to_string().trim_matches('"').to_string()))
@@ -3219,7 +3235,7 @@ async fn shield_grind_round(
     client: &CosmosClient,
     ex: &Expedition,
 ) -> usize {
-    let structs = crate::mcp::loop_util::player_structs(client, &ex.target_player).await;
+    let (structs, _) = crate::mcp::loop_util::scan_player_structs(client, &ex.target_player).await;
     let contributors = {
         let gs = crate::game_state::GAME_STATE.read().unwrap();
         let mut candidates: Vec<(u64, String)> = structs

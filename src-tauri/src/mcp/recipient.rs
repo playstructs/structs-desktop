@@ -108,7 +108,7 @@ async fn player_by_id(id: &str, via: &str, address: Option<&str>) -> Option<Valu
 
 async fn guild_by_id(id: &str, via: &str, address: Option<&str>) -> Option<Value> {
     let client = crate::mcp::cosmos_client::CosmosClient::new();
-    client.query_entity("guild", id).await.ok()?;
+    client.infra_entity("guild", id).await.ok()?;
     let listing = crate::guild_directory::guild_listings().await.ok().and_then(|all| all.into_iter().find(|l| l.id == id));
     let name = listing.as_ref().map(|l| l.name.clone()).filter(|n| !n.is_empty()).or_else(|| crate::guild_directory::guild_name(id));
     let tag = listing.map(|l| l.tag).filter(|t| !t.is_empty());

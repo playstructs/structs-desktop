@@ -935,6 +935,7 @@ pub fn health_snapshot() -> Value {
         "snapshot": crate::mcp::perception::entity_stats(),
         // Alpha balances held from the GRASS ledger stream (mcp/ledger.rs).
         "ledger": crate::mcp::ledger::status_json(),
+        "infra": crate::mcp::infra::status_json(),
     })
 }
 

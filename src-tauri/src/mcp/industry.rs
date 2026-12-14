@@ -111,7 +111,7 @@ pub async fn mcp_alpha_stores() -> Result<Value, String> {
     }
     let mut guilds = Vec::with_capacity(ids.len());
     for (gid, is_owned) in ids {
-        let entity = client.query_entity("guild", &gid).await.ok();
+        let entity = client.infra_entity("guild", &gid).await.ok();
         let g = entity.as_ref().map(|e| e.get("Guild").unwrap_or(e).clone()).unwrap_or(Value::Null);
         let owner = g.get("owner").and_then(|o| o.as_str()).unwrap_or("").to_string();
         let name = crate::guild_directory::guild_name(&gid)

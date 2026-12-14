@@ -776,9 +776,19 @@
     window.ConsoleTextSize = v => { textSize(v); say('Text size ' + v); };
     route();
     refreshCounts();
-    const t = setInterval(refreshCounts, 30000);
+    /* The backend says when Needs you or the verdict changes; the timer is only a backstop for a missed event. */
+    const t = setInterval(refreshCounts, 120000);
     window.addEventListener('focus', refreshCounts);
     window.addEventListener('beforeunload', () => clearInterval(t));
+    try {
+      const ev = window.__TAURI__ && window.__TAURI__.event;
+      if (ev && ev.listen) {
+        let soon = null;
+        const nudge = () => { if (soon) return; soon = setTimeout(() => { soon = null; refreshCounts(); }, 250); };
+        ev.listen('needs-you-changed', nudge);
+        ev.listen('status-changed', nudge);
+      }
+    } catch (e) { /* no event bridge: the backstop still reads */ }
   }
   /* The kit says what it waits on through the window's live region, and a wait with no retry of its own is
      offered this one: the screen drawn again (inside a float there is none: the float closes and reopens). */

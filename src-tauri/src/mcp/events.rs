@@ -170,7 +170,10 @@ impl AppEvent {
             Self::Companion(_) => Audience::Window(crate::mcp::companion::LABEL.into()),
             Self::Replication(_) => Audience::Board,
             Self::Sound { .. } => Audience::All,
-            Self::FeedLine(_) | Self::NeedsYouChanged { .. } | Self::OrdersChanged { .. } => Audience::Board,
+            Self::FeedLine(_) => Audience::Board,
+            // The game window's HUD strip draws both counts too, and used to
+            // poll for them every 15 s because it never heard these.
+            Self::NeedsYouChanged { .. } | Self::OrdersChanged { .. } => Audience::All,
             Self::TicketProgress(_) => Audience::Board,
             Self::NotifyRoute(_) | Self::NotifyRoutes(_) => Audience::All,   // P6-S
             Self::StatusChanged(_) => Audience::All,
@@ -417,14 +420,15 @@ mod tests {
         // Every window plays its own cues, so the sound config and the trace go everywhere.
         assert_eq!(AppEvent::Sound { name: "sound-trace", payload: Value::Null }.audience(), Audience::All);
         assert_eq!(AppEvent::TaskOverrides { max_concurrent: 4 }.payload(), json!({ "maxConcurrent": 4 }));
-        // Command's feed and count reach the board family (Command, ⌘K, Dossiers).
-        assert_eq!(AppEvent::NeedsYouChanged { count: 2 }.audience(), Audience::Board);
+        // The count reaches every window: the board family draws it and so
+        // does the game window's HUD strip (which polled for it otherwise).
+        assert_eq!(AppEvent::NeedsYouChanged { count: 2 }.audience(), Audience::All);
         assert_eq!(AppEvent::NeedsYouChanged { count: 2 }.payload(), json!({ "count": 2 }));
         let line = crate::mcp::feed::FeedLine::new(crate::mcp::feed::Actor::Them, "Kestrin raided 2-4410");
         assert_eq!(AppEvent::FeedLine(line.clone()).audience(), Audience::Board);
         assert_eq!(AppEvent::FeedLine(line).payload()["actor"], "THEM");
         assert!(expected_listeners("feed-line", &["console".to_string()]).is_empty(), "a Console on another room need not listen");
-        assert_eq!(AppEvent::OrdersChanged { reason: "hold" }.audience(), Audience::Board);
+        assert_eq!(AppEvent::OrdersChanged { reason: "hold" }.audience(), Audience::All);
         assert_eq!(AppEvent::OrdersChanged { reason: "signer" }.payload(), json!({ "reason": "signer" }));
         assert!(expected_listeners("orders-changed", &["board".to_string()]).is_empty());
         assert_eq!(AppEvent::TicketProgress(json!({ "signed": 2 })).audience(), Audience::Board);

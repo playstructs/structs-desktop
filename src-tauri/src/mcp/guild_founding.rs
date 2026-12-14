@@ -671,8 +671,8 @@ pub async fn reactors(client: &CosmosClient) -> Vec<ReactorRow> {
     if let Some(rows) = kept(&REACTORS, "") {
         return rows;
     }
-    let rows = client.list_all_entities("reactor", "Reactor").await.unwrap_or_default();
-    let guilds = client.list_all_entities("guild", "Guild").await.unwrap_or_default();
+    let rows = client.infra_list("reactor", "Reactor").await.unwrap_or_default();
+    let guilds = client.infra_list("guild", "Guild").await.unwrap_or_default();
     let vals = client
         .lcd_get("/cosmos/staking/v1beta1/validators?pagination.limit=500")
         .await
@@ -761,12 +761,12 @@ pub async fn substations(client: &CosmosClient, pid: &str, guild: &str, rank: u6
         return rows;
     }
     use futures_util::stream::{self, StreamExt};
-    let list = client.list_all_entities("substation", "Substation").await.unwrap_or_default();
+    let list = client.infra_list("substation", "Substation").await.unwrap_or_default();
     let mut out: Vec<SubstationRow> = stream::iter(list)
         .map(|v| async move {
             let id = s(v.get("id"));
             let owner = s(v.get("owner"));
-            let grid = client.query_entity("substation", &id).await.ok().and_then(|e| e.get("gridAttributes").cloned()).unwrap_or(Value::Null);
+            let grid = client.infra_entity("substation", &id).await.ok().and_then(|e| e.get("gridAttributes").cloned()).unwrap_or(Value::Null);
             let (direct, ranked) = if owner == pid {
                 (0, 0)
             } else {
@@ -779,13 +779,7 @@ pub async fn substations(client: &CosmosClient, pid: &str, guild: &str, rank: u6
                 let ranked = if guild.is_empty() {
                     0
                 } else {
-                    client
-                        .lcd_get(&format!("/structs/guild_rank_permission/object/{id}/guild/{guild}"))
-                        .await
-                        .ok()
-                        .and_then(|v| v.get("guild_rank_permission_records").and_then(|a| a.as_array()).cloned())
-                        .map(|rows| crate::mcp::guild_admin::rank_bits(&crate::mcp::guild_admin::parse_rank_grants(&rows, guild), rank))
-                        .unwrap_or(0)
+                    crate::mcp::signer::ranked_bits(client, &id, guild, Some(rank)).await
                 };
                 (direct, ranked)
             };
@@ -860,7 +854,7 @@ pub async fn preview(choices: Choices) -> Result<Value, String> {
     let p = player.get("Player").cloned().unwrap_or(Value::Null);
     let own_guild = s(p.get("guildId"));
     let rank = num(p.get("guildRank")) as u64;
-    let guilds = client.list_all_entities("guild", "Guild").await.unwrap_or_default();
+    let guilds = client.infra_list("guild", "Guild").await.unwrap_or_default();
     let owned = guilds.iter().find(|g| s(g.get("owner")) == pid).map(|g| s(g.get("id")));
     // A founding already under way owns its guild — that is not a refusal.
     let resuming = load(&pid, &c.label).filter(|st| !st.guild_id.is_empty() && !st.finished());
@@ -1301,7 +1295,7 @@ fn tx_of(v: &Value) -> String {
 
 /// The guild `pid` owns, if any (a founder owns at most one).
 async fn owned_guild(client: &CosmosClient, pid: &str) -> Result<Option<String>, String> {
-    let gs = client.list_all_entities("guild", "Guild").await.map_err(|e| unread("your guild", e))?;
+    let gs = client.infra_list("guild", "Guild").await.map_err(|e| unread("your guild", e))?;
     Ok(gs.iter().find(|g| s(g.get("owner")) == pid).map(|g| s(g.get("id"))))
 }
 
@@ -1478,7 +1472,7 @@ async fn run_one(app: &tauri::AppHandle, client: &CosmosClient, address: &str, s
                     crate::mcp::tools::format::format_alpha(st.infuse_ualpha as f64)
                 ));
             }
-            let validator = client.query_entity("reactor", &st.reactor_id).await.ok().map(|r| s(r.pointer("/Reactor/validator"))).unwrap_or_default();
+            let validator = client.infra_entity("reactor", &st.reactor_id).await.ok().map(|r| s(r.pointer("/Reactor/validator"))).unwrap_or_default();
             if validator.is_empty() {
                 return Err(format!("reactor {} has no validator address", st.reactor_id));
             }

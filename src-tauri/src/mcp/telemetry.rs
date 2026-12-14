@@ -847,6 +847,10 @@ impl LoopRun {
 // ── Direct recorders ──
 
 pub fn record_tx_attempt(row: TxAttemptRow) {
+    // Our own act may have changed a store the infra cache holds.
+    if row.outcome == "success" {
+        crate::mcp::infra::note_tx_landed(&row.action);
+    }
     // Every loop action signs a tx, so this is the other universal sign of
     // life for the watchdog (contexts look like "auto_sweep:1-821").
     if let Some(name) = crate::mcp::watchdog::loop_name_of(&row.context) {

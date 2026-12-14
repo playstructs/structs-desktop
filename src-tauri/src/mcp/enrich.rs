@@ -204,6 +204,14 @@ fn id_kind(id: &str) -> Option<&'static str> {
     }
 }
 
+/// The snapshot's username for a player, when it has one.
+fn snapshot_username(pid: &str) -> Option<String> {
+    crate::mcp::perception::with_snapshot(|s| {
+        s.player_row(pid).and_then(|r| r.get("username")).and_then(|v| v.as_str()).map(str::trim).filter(|v| !v.is_empty()).map(String::from)
+    })
+    .flatten()
+}
+
 /// Scan a grass event for player/struct ids we can't name yet. Returns the
 /// (kind, id) pairs to fetch — pure, unit-tested; spawning happens in
 /// `note_event`.
@@ -235,7 +243,13 @@ fn unknown_ids(event: &GameEvent) -> Vec<(&'static str, String)> {
             continue;
         }
         let known = match kind {
-            "player" => cache_get(&PLAYERS, &c).is_some(),
+            // A blank ("nameless") is only final while the snapshot has no
+            // username either: player_consensus frames bring names later.
+            "player" => match cache_get(&PLAYERS, &c) {
+                Some(n) if n.is_empty() => snapshot_username(&c).is_none(),
+                Some(_) => true,
+                None => false,
+            },
             _ => cache_get(&STRUCTS, &c).is_some(),
         };
         if !known {
@@ -266,10 +280,14 @@ pub fn note_event(app: &tauri::AppHandle, event: &GameEvent) {
             let client = crate::mcp::cosmos_client::CosmosClient::new();
             let resolved: Option<(&'static str, String)> = match kind {
                 "player" => client.entity("player", &id).await.ok().map(|e| {
-                    let name = e
-                        .get("Player")
-                        .and_then(|p| p.get("name"))
-                        .and_then(|v| v.as_str())
+                    // Snapshot rows (the guild's player table, patched by
+                    // player_consensus) carry `username`; an LCD entity has
+                    // no name at all. Reading only `name` cached every
+                    // snapshot-resolved player as nameless, on disk, forever.
+                    let p = e.get("Player").unwrap_or(&e);
+                    let name = ["username", "name"]
+                        .iter()
+                        .find_map(|k| p.get(*k).and_then(|v| v.as_str()).map(str::trim).filter(|v| !v.is_empty()))
                         .unwrap_or("")
                         .to_string();
                     ("players", name)

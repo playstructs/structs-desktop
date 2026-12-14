@@ -165,7 +165,7 @@ pub fn founders() -> Vec<VirtualPlayer> {
 async fn owned_guilds(client: &CosmosClient, owners: &[String]) -> Vec<(String, String, String)> {
     let s = |v: &Value, k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
     client
-        .list_all_entities("guild", "Guild")
+        .infra_list("guild", "Guild")
         .await
         .unwrap_or_default()
         .iter()

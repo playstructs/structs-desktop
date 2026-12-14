@@ -183,7 +183,7 @@ async fn guild_for(client: &CosmosClient, signer: &Signer, guild_id: Option<Stri
     if !gid.starts_with("0-") {
         return Err(format!("{} is in no guild — name one with guild_id", signer.who()));
     }
-    let g = client.query_entity("guild", &gid).await.map_err(|e| format!("guild {gid}: {e}"))?;
+    let g = client.infra_entity("guild", &gid).await.map_err(|e| format!("guild {gid}: {e}"))?;
     Ok((gid, g.get("Guild").cloned().unwrap_or(Value::Null)))
 }
 
@@ -199,7 +199,7 @@ pub async fn status(signer: &Signer, guild_id: Option<String>) -> Result<Value, 
     let (capacity, load) = (grid("2").await, grid("3").await);
     let vault = crate::mcp::guild_founding::vault_of(&client, &gid).await;
     let allocations: Vec<Value> = client
-        .list_all_entities("allocation", "Allocation")
+        .infra_list("allocation", "Allocation")
         .await
         .unwrap_or_default()
         .into_iter()
@@ -207,12 +207,12 @@ pub async fn status(signer: &Signer, guild_id: Option<String>) -> Result<Value, 
         .map(|a| json!({ "id": a.get("id"), "type": a.get("type"), "destination_id": a.get("destinationId"), "controller": a.get("controller") }))
         .collect();
     let mut substations = Vec::new();
-    for row in client.list_all_entities("substation", "Substation").await.unwrap_or_default() {
+    for row in client.infra_list("substation", "Substation").await.unwrap_or_default() {
         if s(row.get("owner")) != gid {
             continue;
         }
         let id = s(row.get("id"));
-        let v = client.query_entity("substation", &id).await.unwrap_or(Value::Null);
+        let v = client.infra_entity("substation", &id).await.unwrap_or(Value::Null);
         let a = |k: &str| crate::mcp::loop_util::parse_f64(v.pointer(&format!("/gridAttributes/{k}")));
         substations.push(json!({
             "id": id,
@@ -255,7 +255,7 @@ pub async fn preview(signer: &Signer, guild_id: Option<String>, action: &str, ar
     let mut validator = String::new();
     if matches!(action, "stake" | "unstake") {
         reactor = arg_str(args, "reactor").unwrap_or_else(|| s(g.get("primaryReactorId")));
-        match client.query_entity("reactor", &reactor).await {
+        match client.infra_entity("reactor", &reactor).await {
             Ok(r) => validator = s(r.pointer("/Reactor/validator")),
             Err(_) => problems.push(format!("no reactor {reactor} on chain")),
         }
@@ -305,7 +305,7 @@ pub async fn preview(signer: &Signer, guild_id: Option<String>, action: &str, ar
         }
         "substation_create" | "allocation_connect" | "allocation_update" => {
             let a = plan.payload["allocationId"].as_str().unwrap_or("").to_string();
-            match client.query_entity("allocation", &a).await {
+            match client.infra_entity("allocation", &a).await {
                 Ok(v) => {
                     let row = v.get("Allocation").cloned().unwrap_or(v);
                     if s(row.get("sourceObjectId")) != gid {
@@ -330,7 +330,7 @@ pub async fn preview(signer: &Signer, guild_id: Option<String>, action: &str, ar
     }
     if matches!(action, "allocation_connect" | "player_connect" | "substation_name") {
         let sub = plan.payload.get("destinationId").or_else(|| plan.payload.get("substationId")).and_then(|v| v.as_str()).unwrap_or("").to_string();
-        match client.query_entity("substation", &sub).await {
+        match client.infra_entity("substation", &sub).await {
             Ok(v) if crate::mcp::tools::board_pages::substation_deletion_pending(&v) => problems.push(format!("substation {sub} is pending deletion")),
             Ok(_) => {}
             Err(_) => problems.push(format!("no substation {sub} on chain")),

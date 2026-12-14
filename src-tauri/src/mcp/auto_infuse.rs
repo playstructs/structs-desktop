@@ -169,10 +169,12 @@ pub async fn infuse_primary_excess(
     // Current liquid Alpha (ualpha) — `rocks` is the player VAULT's spendable
     // balance since v0.22, which is exactly what an infuse spends.
     let balance = match client.query_entity("player", &primary_pid).await {
-        Ok(v) => crate::mcp::loop_util::parse_f64(v
-            .get("playerInventory")
-            .and_then(|i| i.get("rocks"))
-            .and_then(|r| r.get("amount"))) as u64,
+        Ok(v) => {
+            // The signing read stays on the chain; it also measures the ledger.
+            let live = crate::mcp::ledger::rocks_of(&v);
+            crate::mcp::ledger::note_live_alpha(&primary_pid, live);
+            live.max(0) as u64
+        }
         Err(e) => return Err(format!("couldn't read primary balance: {}", e)),
     };
     let keep = keep_grams.saturating_mul(UALPHA_PER_GRAM);

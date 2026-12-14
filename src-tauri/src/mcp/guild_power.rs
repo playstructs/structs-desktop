@@ -172,7 +172,7 @@ pub async fn find_dynamic_allocation(
     substation_id: &str,
 ) -> Result<Option<(String, u64)>, String> {
     // `Err` is "could not look": callers CREATE an allocation on `None`.
-    let arr = client.list_all_entities("allocation", "Allocation").await?;
+    let arr = client.infra_list_live("allocation", "Allocation").await?;
     let Some(id) = arr
         .iter()
         .find(|a| {
@@ -200,7 +200,7 @@ pub async fn resolve_guild_power(
     client: &CosmosClient,
     guild_id: &str,
 ) -> Result<GuildPower, String> {
-    let guild = client.query_entity("guild", guild_id).await?;
+    let guild = client.infra_entity("guild", guild_id).await?;
     let g = guild.get("Guild").ok_or("guild entity missing 'Guild'")?;
     let substation_id = g
         .get("entrySubstationId")
@@ -234,7 +234,7 @@ pub async fn resolve_guild_power(
         // An unread substation is NOT one with no power and nobody on it:
         // callers read zero capacity as "nothing to dilute" and drop their
         // power gate. Only a substation the chain says is gone may be zeros.
-        let sub = match client.query_entity("substation", &substation_id).await {
+        let sub = match client.infra_entity("substation", &substation_id).await {
             Ok(v) => Some(v),
             Err(e) if crate::mcp::cosmos_client::is_absent_object(&e) => None,
             Err(e) => return Err(format!("substation {substation_id}: {e}")),
@@ -253,7 +253,7 @@ pub async fn resolve_guild_power(
 
     // ── Primary reactor (fuel + commission) ──
     if !reactor_id.is_empty() {
-        if let Ok(reactor) = client.query_entity("reactor", &reactor_id).await {
+        if let Ok(reactor) = client.infra_entity("reactor", &reactor_id).await {
             let ga = reactor.get("gridAttributes");
             out.reactor_fuel = num(ga.and_then(|x| x.get("fuel")));
             out.reactor_capacity = num(ga.and_then(|x| x.get("capacity")));

@@ -658,14 +658,15 @@ pub async fn resolve(id: &str) -> Option<Value> {
     }
     // A destroyed struct or a bad id answers 500 "object not found"; that is a
     // normal outcome here, not something to report.
-    // Match the player sheet's full LCD response. The perception snapshot
-    // has identity/grid state but no playerInventory, so it cannot supply
-    // the Alpha reading. The card cache still bounds these network reads.
-    let v = if kind == 1 {
-        client.query_entity(entity, id).await.ok()?
-    } else {
-        client.entity(entity, id).await.ok()?
-    };
+    // Identity and grid from the trusted snapshot like every other card;
+    // the snapshot has no playerInventory, so the player card's Alpha comes
+    // through the ledger's measured gate and is set where the card reads it.
+    let mut v = client.entity(entity, id).await.ok()?;
+    if kind == 1 {
+        if let Ok(alpha) = crate::mcp::ledger::alpha_for_display(&client, id).await {
+            v["playerInventory"] = serde_json::json!({ "rocks": { "amount": alpha.to_string() } });
+        }
+    }
 
     let card = match kind {
         0 => guild_card(id, &v),

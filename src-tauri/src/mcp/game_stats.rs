@@ -669,6 +669,16 @@ pub(crate) fn snapshot() -> Value {
 
 /// Walk a `/list/all`-style endpoint with the aggregator's own pacing and
 /// cap. Returns (rows, truncated).
+/// A galaxy-wide grid walk answered from the trusted perception snapshot
+/// (every grid frame is absolute, so it holds every object's value current),
+/// in the walk's own `(rows, truncated)` shape. `None` = walk the guild API.
+fn snapshot_grid(attr: &str, object_type: Option<&str>) -> Option<(Vec<Value>, bool)> {
+    if !crate::mcp::perception::trusted() {
+        return None;
+    }
+    crate::mcp::perception::with_snapshot(|s| (s.grid_rows(attr, object_type), false))
+}
+
 async fn walk_pages<F, Fut>(fetch: F) -> Result<(Vec<Value>, bool), String>
 where
     F: Fn(u32) -> Fut,
@@ -1034,8 +1044,10 @@ async fn slow_sweep(client: &CosmosClient) -> Result<(), String> {
     let mut legacy_work: Option<u64> = None;
     if counts_fallback {
         let mut active_24h: u64 = 0;
-        let (rows, cut) =
-            walk_pages(|p| client.guild.grid_by_attribute_type("lastAction", p)).await?;
+        let (rows, cut) = match snapshot_grid("lastAction", Some("player")) {
+            Some(r) => r,
+            None => walk_pages(|p| client.guild.grid_by_attribute_type("lastAction", p)).await?,
+        };
         truncated |= cut;
         for row in rows {
             if text(row.get("object_type")) == "player" && num(row.get("val")) >= day_ago_block {
@@ -1052,7 +1064,23 @@ async fn slow_sweep(client: &CosmosClient) -> Result<(), String> {
     // needs it — /api/leaderboard/player carries usernames itself.
     let mut pid_by_addr: HashMap<String, String> = HashMap::new();
     if alpha_fallback {
-        let (players, cut) = walk_pages(|p| client.guild.player_list_all(p)).await?;
+        // Every player row (with its primary address) is in the snapshot.
+        let from_snapshot = crate::mcp::perception::trusted()
+            .then(|| {
+                crate::mcp::perception::with_snapshot(|s| {
+                    s.players
+                        .values()
+                        .map(|p| json!({ "id": p.get("id"), "primary_address": p.get("primaryAddress") }))
+                        .collect::<Vec<Value>>()
+                })
+            })
+            .flatten()
+            // Only when the rows actually carry addresses.
+            .filter(|rows| rows.iter().any(|r| r["primary_address"].as_str().is_some_and(|a| !a.is_empty())));
+        let (players, cut) = match from_snapshot {
+            Some(rows) => (rows, false),
+            None => walk_pages(|p| client.guild.player_list_all(p)).await?,
+        };
         truncated |= cut;
         for row in players {
             let addr = text(row.get("primary_address"));
@@ -1195,7 +1223,7 @@ async fn fetch_rosters(client: &CosmosClient, guild_ids: &[String]) -> Vec<(Stri
     for gid in guild_ids.iter().filter(|g| !g.is_empty()).cloned() {
         let c = client.clone();
         set.spawn(async move {
-            let r = c.guild.guild_roster(&gid).await.unwrap_or(Value::Null);
+            let r = c.guild.guild_roster_cached(&gid).await.unwrap_or(Value::Null);
             (gid, r)
         });
     }
@@ -1325,6 +1353,9 @@ async fn heavy_sweep(client: &CosmosClient) -> Result<(), String> {
     // it. 1,000-row pages make it ~4 requests; the map also yields the
     // structs-load board and the galaxy draw total for free.
     let sload_fut = async {
+        if let Some(r) = snapshot_grid("structsLoad", Some("player")) {
+            return Ok(r);
+        }
         match walk_pages(|p| {
             client
                 .guild
@@ -1470,8 +1501,19 @@ async fn heavy_sweep(client: &CosmosClient) -> Result<(), String> {
     // v0.22: liquid Alpha sits in per-player vaults, which no primary-address
     // join can see. The indexer's per-owner inventory attributes vaults to
     // their player; the LCD join below only still finds retained balances.
+    // That per-owner inventory IS the ledger's base, kept current by the
+    // stream: read it from there instead of walking it again.
     let indexed = if alpha_board.is_none() {
-        walk_pages(|p| client.guild.inventory_by_denom("ualpha", p, 1000)).await.ok()
+        match crate::mcp::ledger::all_balances() {
+            Some(b) => Some((
+                b.into_iter()
+                    .filter(|(_, v)| *v > 0)
+                    .map(|(owner, v)| json!({ "owner_type": "player", "owner_id": owner, "balance": v.to_string() }))
+                    .collect::<Vec<Value>>(),
+                false,
+            )),
+            None => walk_pages(|p| client.guild.inventory_by_denom("ualpha", p, 1000)).await.ok(),
+        }
     } else {
         None
     };
@@ -1520,7 +1562,9 @@ async fn heavy_sweep(client: &CosmosClient) -> Result<(), String> {
             last_bucket_sum(&ore_hist).unwrap_or(prev_stored)
         }
         Err(_) => {
-            let filtered = match walk_pages(|p| {
+            let filtered = match snapshot_grid("ore", Some("player")) {
+                Some(r) => Ok(r),
+                None => match walk_pages(|p| {
                 client
                     .guild
                     .grid_by_attribute_and_object_type_limited("ore", "player", p, BIG_PAGE)
@@ -1532,6 +1576,7 @@ async fn heavy_sweep(client: &CosmosClient) -> Result<(), String> {
                     walk_pages(|p| client.guild.grid_by_attribute_and_object_type("ore", "player", p))
                         .await
                 }
+            },
             };
             match filtered {
                 Ok((rows, cut)) => {
@@ -1593,15 +1638,18 @@ async fn heavy_sweep(client: &CosmosClient) -> Result<(), String> {
         Err(_) => {
             let mut sums = [0.0f64, 0.0];
             for (i, attr) in ["load", "capacity"].iter().enumerate() {
-                let (rows, cut) = match walk_pages(|p| {
-                    client
-                        .guild
-                        .grid_by_attribute_and_object_type_limited(attr, "player", p, BIG_PAGE)
-                })
-                .await
-                {
-                    Ok(ok) => ok,
-                    Err(_) => walk_pages(|p| client.guild.grid_by_attribute_type(attr, p)).await?,
+                let (rows, cut) = match snapshot_grid(attr, Some("player")) {
+                    Some(r) => r,
+                    None => match walk_pages(|p| {
+                        client
+                            .guild
+                            .grid_by_attribute_and_object_type_limited(attr, "player", p, BIG_PAGE)
+                    })
+                    .await
+                    {
+                        Ok(ok) => ok,
+                        Err(_) => walk_pages(|p| client.guild.grid_by_attribute_type(attr, p)).await?,
+                    },
                 };
                 truncated |= cut;
                 let vals = player_vals(&rows);

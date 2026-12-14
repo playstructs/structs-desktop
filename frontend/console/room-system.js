@@ -40,7 +40,7 @@
     row('proofs', 'Proofs', 'in-progress', 'count', 'cluster', 'Work'),
     row('headroom', 'Headroom', 'energy', 'power', 'energy', 'Energy'),
     row('rental_ends', 'Rent ends', 'energy', 'minutes', 'energy/market', 'Energy'),
-    row('orders_blocked', 'Orders blocked', 'blocked', 'count', 'armada', 'Armada', { amberOver: 0, onlyWhen: 'nonzero' }),
+    row('orders_blocked', 'Orders stuck', 'blocked', 'count', 'armada', 'Armada', { amberOver: 0, onlyWhen: 'nonzero' }),
     row('guild_raids', 'Guild raids', 'raid', 'count', 'armada', 'Armada', { redOver: 0, onlyWhen: 'nonzero' }),
     row('needs_you', 'Needs you', 'attention', 'count', null, 'Menu', { amberOver: 0 }),
     row('charge', 'Charge', 'key', 'count', 'armada', 'Armada'),

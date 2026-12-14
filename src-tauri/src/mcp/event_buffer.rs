@@ -135,6 +135,10 @@ pub fn ingest(app: &tauri::AppHandle, event: GameEvent) {
     if event.category == "player_consensus" {
         crate::guild_directory::on_player_frame(app, &event.detail);
     }
+    // A guild re-published its guild.json: the directory's listing is old.
+    if event.category == "guild_meta" {
+        crate::guild_directory::on_guild_meta_frame();
+    }
 
     // ── Combat events preempt the response cadence. ──
     // auto_response rides the sync tick at a 20 s internal cadence, so the

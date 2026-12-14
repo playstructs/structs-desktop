@@ -130,7 +130,7 @@ pub(crate) async fn resolve_fire_target(
     client: &CosmosClient,
     target: &str,
 ) -> Result<(String, String, String), String> {
-    let entity = client.query_entity("struct", target).await.map_err(|e| format!("target {} lookup failed: {}", target, e))?;
+    let entity = client.entity("struct", target).await.map_err(|e| format!("target {} lookup failed: {}", target, e))?;
     let target_ambit = entity
         .get("Struct")
         .and_then(|s| s.get("operatingAmbit"))
@@ -149,7 +149,7 @@ pub(crate) async fn resolve_fire_target(
     let defenders = crate::mcp::tools::intel::defenders_of(client, target).await?;
     let mut blockers: Vec<String> = Vec::new();
     for did in &defenders {
-        if let Ok(de) = client.query_entity("struct", did).await {
+        if let Ok(de) = client.entity("struct", did).await {
             let flag = |k: &str| de.get("structAttributes").and_then(|a| a.get(k)).and_then(|x| x.as_bool()).unwrap_or(false);
             let dead = flag("isDestroyed");
             // A HIDDEN blocker cannot be named as a target at all: the chain

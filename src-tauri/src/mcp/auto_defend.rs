@@ -838,12 +838,19 @@ async fn scan(
                 // Current on-chain edges + built-ness for this player's hulls.
                 let mut current: HashMap<String, String> = HashMap::new();
                 let mut built: HashSet<String> = HashSet::new();
+                // The trusted snapshot holds every edge (struct_defense_add /
+                // remove frames patch protectedStructIndex), including ones
+                // somebody else changed; the memo only stands in for it while
+                // it cannot answer, when each miss would be a chain read.
+                let snapshot_answers = crate::mcp::perception::trusted();
                 for s in &alive {
                     let Some(sid) = s.get("id").and_then(|x| x.as_str()).map(String::from) else { continue };
-                    if let Some(target) = ASSIGNED_CACHE.lock().unwrap().get(&sid).cloned() {
-                        current.insert(sid.clone(), target);
-                        built.insert(sid);
-                        continue;
+                    if !snapshot_answers {
+                        if let Some(target) = ASSIGNED_CACHE.lock().unwrap().get(&sid).cloned() {
+                            current.insert(sid.clone(), target);
+                            built.insert(sid);
+                            continue;
+                        }
                     }
                     let entity = match crate::mcp::loop_util::scan_entity(&client, "struct", &sid).await {
                         Ok((e, _)) => e,
@@ -862,6 +869,9 @@ async fn scan(
                         let target = crate::mcp::types::StructId::from_index(prot_idx).to_string();
                         ASSIGNED_CACHE.lock().unwrap().insert(sid.clone(), target.clone());
                         current.insert(sid, target);
+                    } else {
+                        // No edge now: the memo must not resurrect one.
+                        ASSIGNED_CACHE.lock().unwrap().remove(&sid);
                     }
                 }
 

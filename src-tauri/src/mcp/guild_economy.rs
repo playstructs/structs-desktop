@@ -130,7 +130,7 @@ pub async fn quote_rank(guild_id: Option<String>, target_rank: u64) -> Result<Va
     if !guild_id.starts_with("0-") {
         return Err(format!("{guild_id} is not a guild id"));
     }
-    let guild = client.query_entity("guild", &guild_id).await?;
+    let guild = client.infra_entity("guild", &guild_id).await?;
     let sale = RankSale::from_guild(&guild);
     let member = own_guild == guild_id;
     let current_rank = member.then(|| num(p.get("guildRank")) as u64);
@@ -245,11 +245,11 @@ pub async fn preview_found_guild(reactor_id: &str, endpoint: &str, entry_substat
     let client = CosmosClient::new();
     let mut problems: Vec<String> = founding_fields_refusal(reactor_id, endpoint, entry_substation_id).into_iter().collect();
     if problems.is_empty() {
-        if client.query_entity("reactor", reactor_id).await.is_err() {
+        if client.infra_entity("reactor", reactor_id).await.is_err() {
             problems.push(format!("no reactor {reactor_id} on chain"));
         }
         if !entry_substation_id.is_empty() {
-            match client.query_entity("substation", entry_substation_id).await {
+            match client.infra_entity("substation", entry_substation_id).await {
                 Ok(s) if crate::mcp::tools::board_pages::substation_deletion_pending(&s) => {
                     problems.push(format!("substation {entry_substation_id} is pending deletion"));
                 }
@@ -259,7 +259,7 @@ pub async fn preview_found_guild(reactor_id: &str, endpoint: &str, entry_substat
         }
         // The chain refuses a founder who already owns a guild (`is_owner`)
         // and a reactor whose validator is jailed.
-        if let Ok(guilds) = client.list_all_entities("guild", "Guild").await {
+        if let Ok(guilds) = client.infra_list("guild", "Guild").await {
             if let Some(g) = guilds.iter().find(|g| g.get("owner").and_then(|o| o.as_str()) == Some(pid.as_str())) {
                 problems.push(format!("you own {}; hand it over before founding another", g.get("id").and_then(|v| v.as_str()).unwrap_or("a guild")));
             }

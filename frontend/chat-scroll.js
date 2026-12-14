@@ -41,7 +41,7 @@
       if (now - typingSentAt > TYPING_REFRESH_MS) {
         typingSentAt = now;
         typingTarget = { guildId: S.guildId, roomId: S.roomId, expectedActor: actor };
-        invoke('matrix_typing', { ...typingTarget, typing: true })
+        invoke('matrix_typing', { guildId: typingTarget.guildId, roomId: typingTarget.roomId, expectedActor: typingTarget.expectedActor, typing: true })
           .catch(function () {});
       }
       // Stop claiming to type once the keyboard goes quiet, rather than waiting
@@ -55,7 +55,7 @@
       var target = typingTarget;
       typingSentAt = 0;
       typingTarget = null;
-      invoke('matrix_typing', { ...target, typing: false })
+      invoke('matrix_typing', { guildId: target.guildId, roomId: target.roomId, expectedActor: target.expectedActor, typing: false })
         .catch(function () {});
     }
     Chat.noteTyping = noteTyping;

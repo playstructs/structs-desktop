@@ -191,26 +191,15 @@ async fn action_mine(
     // — see docs hashing.md).
     let block_start = {
         let client = crate::mcp::cosmos_client::CosmosClient::new();
-        let planet_id = match client.query_entity("struct", struct_id).await {
-            // A planetary rig's locationId IS its planet id.
-            Ok(v) => v
-                .get("Struct")
-                .and_then(|s| s.get("locationId"))
-                .and_then(|l| l.as_str())
-                .map(str::to_string),
-            Err(e) => return vec![Content::text(format!("mine: struct {} lookup failed: {}", struct_id, e))],
-        };
-        let Some(planet_id) = planet_id else {
-            return vec![Content::text(format!(
-                "mine: {} has no planet location — only a planetary extractor can mine.",
-                struct_id
-            ))];
-        };
-        match client.query_entity("planet", &planet_id).await {
-            Ok(p) => crate::mcp::loop_util::planet_ore_anchor(Some(&p), crate::mcp::types::TaskType::Mine),
-            Err(e) => {
-                return vec![Content::text(format!("mine: planet {} lookup failed: {}", planet_id, e))]
+        match crate::mcp::verify::rig_ore_anchor(&client, struct_id, crate::mcp::types::TaskType::Mine).await {
+            Ok(Some((_, b))) => b.get(),
+            Ok(None) => {
+                return vec![Content::text(format!(
+                    "mine: {} has no planet location — only a planetary extractor can mine.",
+                    struct_id
+                ))]
             }
+            Err(e) => return vec![Content::text(format!("mine: {} clock lookup failed: {}", struct_id, e))],
         }
     };
     if block_start == 0 {
@@ -290,26 +279,15 @@ async fn action_refine(
     // refinery's own attribute, which now permanently reads 0.
     let block_height = {
         let client = crate::mcp::cosmos_client::CosmosClient::new();
-        let planet_id = match client.query_entity("struct", struct_id).await {
-            // A planetary rig's locationId IS its planet id.
-            Ok(v) => v
-                .get("Struct")
-                .and_then(|s| s.get("locationId"))
-                .and_then(|l| l.as_str())
-                .map(str::to_string),
-            Err(e) => return vec![Content::text(format!("refine: struct {} lookup failed: {}", struct_id, e))],
-        };
-        let Some(planet_id) = planet_id else {
-            return vec![Content::text(format!(
-                "refine: {} has no planet location — only a planetary refinery can refine.",
-                struct_id
-            ))];
-        };
-        match client.query_entity("planet", &planet_id).await {
-            Ok(p) => crate::mcp::loop_util::planet_ore_anchor(Some(&p), crate::mcp::types::TaskType::Refine),
-            Err(e) => {
-                return vec![Content::text(format!("refine: planet {} lookup failed: {}", planet_id, e))]
+        match crate::mcp::verify::rig_ore_anchor(&client, struct_id, crate::mcp::types::TaskType::Refine).await {
+            Ok(Some((_, b))) => b.get(),
+            Ok(None) => {
+                return vec![Content::text(format!(
+                    "refine: {} has no planet location — only a planetary refinery can refine.",
+                    struct_id
+                ))]
             }
+            Err(e) => return vec![Content::text(format!("refine: {} clock lookup failed: {}", struct_id, e))],
         }
     };
     if block_height == 0 {

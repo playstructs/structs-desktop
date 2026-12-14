@@ -664,7 +664,7 @@ async fn fetch_meta(
     client: &CosmosClient,
     guild_id: &str,
 ) -> Result<HashMap<String, (Option<String>, Option<String>)>, String> {
-    let v = client.guild.guild_roster(guild_id).await?;
+    let v = client.guild.guild_roster_cached(guild_id).await?;
     let rows = v.as_array().ok_or("guild roster: expected a list")?;
     Ok(rows
         .iter()
@@ -682,19 +682,24 @@ type Meta = HashMap<String, (Option<String>, Option<String>)>;
 
 /// The guild roster's names/portraits, re-read at most hourly for the
 /// snapshot-sourced sweep (the stream patches them in between).
-static META: LazyLock<RwLock<(Meta, f64)>> = LazyLock::new(|| RwLock::new((HashMap::new(), 0.0)));
+/// Per guild: one memo used to hold whichever guild was asked last, so two
+/// guilds' sweeps re-read each other's rosters every time.
+static META: LazyLock<RwLock<HashMap<String, (Meta, f64)>>> = LazyLock::new(|| RwLock::new(HashMap::new()));
 const META_EVERY_MS: f64 = 60.0 * 60_000.0;
 
 async fn meta_cached(client: &CosmosClient, guild_id: &str) -> Meta {
-    let fresh = META.read().map(|m| m.1 > 0.0 && now_millis() - m.1 < META_EVERY_MS).unwrap_or(false);
+    let fresh = META
+        .read()
+        .map(|m| m.get(guild_id).is_some_and(|(_, at)| *at > 0.0 && now_millis() - *at < META_EVERY_MS))
+        .unwrap_or(false);
     if !fresh {
         if let Ok(m) = fetch_meta(client, guild_id).await {
             if let Ok(mut g) = META.write() {
-                *g = (m, now_millis());
+                g.insert(guild_id.to_string(), (m, now_millis()));
             }
         }
     }
-    META.read().map(|m| m.0.clone()).unwrap_or_default()
+    META.read().ok().and_then(|m| m.get(guild_id).map(|(v, _)| v.clone())).unwrap_or_default()
 }
 
 /// Whether a sweep can be built locally: a usable GRASS-fed snapshot and an

@@ -262,7 +262,7 @@ pub fn owner_in(v: &Value, key: &str) -> String {
 }
 
 async fn guild_owner(client: &CosmosClient, guild: &str) -> Option<String> {
-    let v = client.query_entity("guild", guild).await.ok()?;
+    let v = client.infra_entity("guild", guild).await.ok()?;
     Some(owner_in(&v, "Guild")).filter(|o| !o.is_empty())
 }
 
@@ -300,20 +300,49 @@ pub async fn owner_chain(client: &CosmosClient, object: &str) -> Result<OwnerCha
     Ok(OwnerChain { object: object.into(), owner, guild: None, guild_owner: None })
 }
 
+/// The rank grants on `object` for members of `guild`, as `(permissions,
+/// rank)` rows — THE read and parse of `guild_rank_permission`, which six
+/// modules used to do by hand with two different parsers (one only knew the
+/// snake_case key, so a camelCase answer read as "no grants").
+pub async fn rank_records(client: &CosmosClient, object: &str, guild: &str) -> Result<Vec<(u64, u64)>, String> {
+    if guild.is_empty() {
+        return Ok(Vec::new());
+    }
+    let v = client.lcd_get(&format!("/structs/guild_rank_permission/object/{object}/guild/{guild}")).await?;
+    Ok(rank_records_of(&v, guild))
+}
+
+/// Pure: `(permissions, rank)` rows of a `guild_rank_permission` answer,
+/// either key casing, rows naming another guild dropped, empty grants dropped.
+pub fn rank_records_of(v: &Value, guild: &str) -> Vec<(u64, u64)> {
+    let num = |x: Option<&Value>| -> u64 { x.and_then(|n| n.as_u64().or_else(|| n.as_str().and_then(|s| s.parse().ok()))).unwrap_or(0) };
+    v.get("guildRankPermissionRecords")
+        .or_else(|| v.get("guild_rank_permission_records"))
+        .and_then(|r| r.as_array())
+        .map(|rows| {
+            rows.iter()
+                .filter(|r| r.get("guildId").and_then(|g| g.as_str()).is_none_or(|g| g == guild))
+                .map(|r| (num(r.get("permissions")), num(r.get("rank"))))
+                .filter(|(p, _)| *p != 0)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The bits a member of `guild` at `rank` holds on `object` through rank
+/// grants (0 when unread, not a member, or no grant reaches the rank).
+pub async fn ranked_bits(client: &CosmosClient, object: &str, guild: &str, rank: Option<u64>) -> u64 {
+    match rank_records(client, object, guild).await {
+        Ok(rows) => ranked_from_records(&rows, rank),
+        Err(_) => 0,
+    }
+}
+
 /// Read one identity's [`Rights`] on the chain's object.
 pub async fn rights_of(client: &CosmosClient, who: &str, chain: &OwnerChain) -> Rights {
     let (guild, rank) = guild_rank_of(client, who).await;
     let direct = client.permission_value(&chain.object, who).await.unwrap_or(0);
-    let ranked = if guild.is_empty() {
-        0
-    } else {
-        let rows = client
-            .lcd_get(&format!("/structs/guild_rank_permission/object/{}/guild/{guild}", chain.object))
-            .await
-            .map(|v| crate::mcp::crew::parse_rank_records(&v))
-            .unwrap_or_default();
-        ranked_from_records(&rows, rank)
-    };
+    let ranked = ranked_bits(client, &chain.object, &guild, rank).await;
     let (owner, owner_guild_owner) = if chain.guild.as_deref() == Some(chain.object.as_str()) {
         (chain.owner.clone(), None)
     } else {
@@ -585,7 +614,7 @@ pub fn held_guilds_of(rows: &[Value], held: &[Held]) -> Vec<HeldGuild> {
 
 /// Every guild one of your identities owns.
 pub async fn held_guilds(client: &CosmosClient) -> Vec<HeldGuild> {
-    let rows = client.list_all_entities("guild", "Guild").await.unwrap_or_default();
+    let rows = client.infra_list("guild", "Guild").await.unwrap_or_default();
     held_guilds_of(&rows, &held())
 }
 
@@ -610,6 +639,21 @@ pub async fn mcp_held_guilds() -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_rank_parser_reads_either_casing_and_only_this_guild() {
+        let snake = serde_json::json!({"guild_rank_permission_records": [
+            {"guildId": "0-1", "permissions": "512", "rank": "20"},
+            {"guildId": "0-9", "permissions": "16777216", "rank": "1"},
+            {"guildId": "0-1", "permissions": "0", "rank": "5"}
+        ]});
+        assert_eq!(rank_records_of(&snake, "0-1"), vec![(512, 20)], "other guild and empty grants dropped");
+        let camel = serde_json::json!({"guildRankPermissionRecords": [{"permissions": 512, "rank": 20}]});
+        assert_eq!(rank_records_of(&camel, "0-1"), vec![(512, 20)], "camelCase answers are grants too");
+        assert_eq!(ranked_from_records(&rank_records_of(&snake, "0-1"), Some(3)), 512);
+        assert_eq!(ranked_from_records(&rank_records_of(&snake, "0-1"), Some(21)), 0, "rank 21 is below the grant's 20");
+        assert!(rank_records_of(&serde_json::json!({}), "0-1").is_empty());
+    }
 
     fn h(index: u32, pid: &str, name: &str, kind: Kind) -> Held {
         Held { index, player_id: pid.into(), address: format!("structs1{index}"), name: name.into(), label: String::new(), kind }

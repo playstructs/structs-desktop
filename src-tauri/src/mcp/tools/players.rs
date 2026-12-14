@@ -340,12 +340,7 @@ pub async fn execute(
                     // Should the operator build their OWN substation for the vplayers
                     // instead of using the guild's free connection? Only if they can
                     // infuse enough to beat the free per-connection power.
-                    let my_ualpha = match client.query_entity("player", &primary_pid).await {
-                        Ok(v) => v
-                            .get("playerInventory").and_then(|i| i.get("rocks")).and_then(|r| r.get("amount"))
-                            .and_then(|a| a.as_str()).and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0),
-                        Err(_) => 0.0,
-                    };
+                    let my_ualpha = crate::mcp::ledger::alpha_for_display(&client, &primary_pid).await.map(|u| u as f64).unwrap_or(0.0);
                     let infusable_w = my_ualpha * (1.0 - gp.reactor_commission); // mW to personal capacity (1 ualpha = 1 mW)
                     let free = gp.sub_connection_capacity.max(1.0);
                     let conns = (nvp.max(1)) as f64; // self-host the vplayers
@@ -467,22 +462,14 @@ pub async fn execute(
                     out.push_str(&format!("  [idx {}] {} — signup pending\n", index, name));
                     continue;
                 };
-                let (ore, alpha_raw) = match client.query_entity("player", &pid).await {
-                    Ok(v) => {
-                        let numf = |val: Option<&Value>| -> f64 {
-                            match val {
-                                Some(Value::String(s)) => s.parse().unwrap_or(0.0),
-                                Some(Value::Number(n)) => n.as_f64().unwrap_or(0.0),
-                                _ => 0.0,
-                            }
-                        };
-                        (
-                            numf(v.get("gridAttributes").and_then(|g| g.get("ore"))),
-                            numf(v.get("playerInventory").and_then(|i| i.get("rocks")).and_then(|r| r.get("amount"))),
-                        )
-                    }
-                    Err(_) => (0.0, 0.0),
+                // Ore from the snapshot (grid frames are absolute), Alpha through
+                // the ledger's measured gate: this walks every vplayer, and was
+                // one LCD read each.
+                let ore = match client.entity("player", &pid).await {
+                    Ok(v) => crate::mcp::types::EntityView::new(&v).grid_f64("ore"),
+                    Err(_) => 0.0,
                 };
+                let alpha_raw = crate::mcp::ledger::alpha_for_display(&client, &pid).await.map(|u| u as f64).unwrap_or(0.0);
                 let step = if alpha_raw >= MIN_SEND_UALPHA && !primary_pid.is_empty() {
                     format!(
                         "send {} → primary: structs_players act {{player:{}, action:\"player_send\", args:{{to:\"{}\", amount:\"{:.0}\"}}}}",
@@ -606,20 +593,12 @@ pub async fn execute(
                 return vec![Content::text("Host player has no on-chain id yet.".to_string())];
             }
 
-            let (alpha_ualpha, structs_load) = match client.query_entity("player", &host_pid).await {
-                Ok(v) => {
-                    let numf = |val: Option<&Value>| -> f64 {
-                        match val {
-                            Some(Value::String(s)) => s.parse().unwrap_or(0.0),
-                            Some(Value::Number(n)) => n.as_f64().unwrap_or(0.0),
-                            _ => 0.0,
-                        }
-                    };
-                    (
-                        numf(v.get("playerInventory").and_then(|i| i.get("rocks")).and_then(|r| r.get("amount"))),
-                        numf(v.get("gridAttributes").and_then(|g| g.get("structsLoad"))),
-                    )
-                }
+            let structs_load = match client.entity("player", &host_pid).await {
+                Ok(v) => crate::mcp::types::EntityView::new(&v).grid_f64("structsLoad"),
+                Err(e) => return vec![Content::text(format!("Couldn't read host {} state: {}", host_pid, e))],
+            };
+            let alpha_ualpha = match crate::mcp::ledger::alpha_for_display(&client, &host_pid).await {
+                Ok(u) => u as f64,
                 Err(e) => return vec![Content::text(format!("Couldn't read host {} state: {}", host_pid, e))],
             };
 
@@ -1574,7 +1553,7 @@ pub async fn execute(
 
             // Their structs via the Guild API (guild-wide read; uses the primary
             // session, which can read any owner — same path scout uses).
-            match client.guild.struct_list_by_owner(&player_id, 1).await {
+            match crate::mcp::perception::struct_list(&client, None, Some(&player_id)).await {
                 Ok(page) => {
                     out.push_str(&format!("  Structs ({}):\n", page.items.len()));
                     let gs = crate::game_state::GAME_STATE.read().unwrap();
@@ -1657,31 +1636,26 @@ pub async fn execute(
                 let Some(sid) = params.args.get("struct_id").and_then(|v| v.as_str()).map(|s| s.to_string()) else {
                     return vec![Content::text("complete_build: struct_id (the building struct from `build`) required.".to_string())];
                 };
-                let entity = match client.query_entity("struct", &sid).await {
-                    Ok(v) => v,
+                // The build clock through verify (trusted snapshot, else the
+                // struct entity, folded back in): 0 = built, or not building.
+                let Ok(sid_t) = crate::mcp::types::StructId::parse(&sid) else {
+                    return vec![Content::text(format!("complete_build: '{}' is not a struct id.", sid))];
+                };
+                let block_start = match crate::mcp::verify::build_anchor(&client, &sid_t).await {
+                    Ok(b) => b.get(),
                     Err(e) => return vec![Content::text(format!("complete_build: struct {} lookup failed: {}", sid, e))],
                 };
-                let sa = entity.get("structAttributes");
-                let truthy = |b: Option<&Value>| match b {
-                    Some(Value::Bool(v)) => *v,
-                    Some(Value::String(s)) => s.eq_ignore_ascii_case("true"),
-                    _ => false,
-                };
-                if truthy(sa.and_then(|x| x.get("isBuilt"))) {
-                    return vec![Content::text(format!("[vplayer {}] {} is already built — nothing to complete.", index, sid))];
-                }
-                let block_start = sa
-                    .and_then(|x| x.get("blockStartBuild"))
-                    .and_then(|x| x.as_u64().or_else(|| x.as_str().and_then(|s| s.parse().ok())))
-                    .unwrap_or(0);
                 if block_start == 0 {
-                    return vec![Content::text(format!("complete_build: {} has no blockStartBuild — is it actually building?", sid))];
+                    return vec![Content::text(format!("[vplayer {}] {} has no build outstanding (already built, or never started) — nothing to complete.", index, sid))];
                 }
-                let type_id = entity.get("Struct").and_then(|s| s.get("type")).and_then(|x| match x {
-                    Value::String(s) => Some(s.clone()),
-                    Value::Number(n) => Some(n.to_string()),
-                    _ => None,
-                });
+                let type_id = match crate::mcp::perception::with_snapshot(|s| s.struct_row(&sid).map(|r| r.type_id.clone())).flatten() {
+                    Some(t) => Some(t),
+                    None => client.entity("struct", &sid).await.ok().and_then(|e| e.get("Struct").and_then(|s| s.get("type")).and_then(|x| match x {
+                        Value::String(s) => Some(s.clone()),
+                        Value::Number(n) => Some(n.to_string()),
+                        _ => None,
+                    })),
+                };
                 let difficulty = {
                     let gs = crate::game_state::GAME_STATE.read().unwrap();
                     type_id.as_ref().and_then(|t| gs.struct_types.get(t)).map(|t| t.build_difficulty).unwrap_or(0)
@@ -1722,30 +1696,15 @@ pub async fn execute(
                         .unwrap_or(0)
                 };
                 let read_anchor_planet = |entity: &Value, field: &str| read_anchor_in(entity, "planetAttributes", field);
-                // A planetary rig's locationId IS its planet id, and the planet is
-                // where both ore clocks now live.
-                let planet_of = |entity: &Value| -> Option<String> {
-                    entity
-                        .get("Struct")
-                        .and_then(|s| s.get("locationId"))
-                        .and_then(|l| l.as_str())
-                        .map(str::to_string)
-                };
                 let (object_id, task_type, task_params) = match action {
                     "mine" => {
                         let Some(sid) = s("struct_id") else {
                             return vec![Content::text("mine: struct_id (the player's Ore Extractor) required.".to_string())];
                         };
-                        let entity = match client.query_entity("struct", &sid).await {
-                            Ok(v) => v,
-                            Err(e) => return vec![Content::text(format!("mine: struct {} lookup failed: {}", sid, e))],
-                        };
-                        let Some(planet_id) = planet_of(&entity) else {
-                            return vec![Content::text(format!("mine: {} has no planet location — only a planetary extractor can mine.", sid))];
-                        };
-                        let block = match client.query_entity("planet", &planet_id).await {
-                            Ok(p) => crate::mcp::loop_util::planet_ore_anchor(Some(&p), crate::mcp::types::TaskType::Mine),
-                            Err(e) => return vec![Content::text(format!("mine: planet {} lookup failed: {}", planet_id, e))],
+                        let (planet_id, block) = match crate::mcp::verify::rig_ore_anchor(&client, &sid, crate::mcp::types::TaskType::Mine).await {
+                            Ok(Some((p, b))) => (p.to_string(), b.get()),
+                            Ok(None) => return vec![Content::text(format!("mine: {} has no planet location — only a planetary extractor can mine.", sid))],
+                            Err(e) => return vec![Content::text(format!("mine: {} clock lookup failed: {}", sid, e))],
                         };
                         if block == 0 {
                             return vec![Content::text(format!("mine: planet {} has no mine clock running (blockStartOreMine=0) — bring an extractor online there to start one.", planet_id))];
@@ -1756,16 +1715,10 @@ pub async fn execute(
                         let Some(sid) = s("struct_id") else {
                             return vec![Content::text("refine: struct_id (the player's Ore Refinery) required.".to_string())];
                         };
-                        let entity = match client.query_entity("struct", &sid).await {
-                            Ok(v) => v,
-                            Err(e) => return vec![Content::text(format!("refine: struct {} lookup failed: {}", sid, e))],
-                        };
-                        let Some(planet_id) = planet_of(&entity) else {
-                            return vec![Content::text(format!("refine: {} has no planet location — only a planetary refinery can refine.", sid))];
-                        };
-                        let block = match client.query_entity("planet", &planet_id).await {
-                            Ok(p) => crate::mcp::loop_util::planet_ore_anchor(Some(&p), crate::mcp::types::TaskType::Refine),
-                            Err(e) => return vec![Content::text(format!("refine: planet {} lookup failed: {}", planet_id, e))],
+                        let (planet_id, block) = match crate::mcp::verify::rig_ore_anchor(&client, &sid, crate::mcp::types::TaskType::Refine).await {
+                            Ok(Some((p, b))) => (p.to_string(), b.get()),
+                            Ok(None) => return vec![Content::text(format!("refine: {} has no planet location — only a planetary refinery can refine.", sid))],
+                            Err(e) => return vec![Content::text(format!("refine: {} clock lookup failed: {}", sid, e))],
                         };
                         if block == 0 {
                             return vec![Content::text(format!("refine: planet {} has no refine clock running (blockStartOreRefine=0) — needs an online refinery and stored ore.", planet_id))];
@@ -1780,7 +1733,7 @@ pub async fn execute(
                         // from its on-chain player record.
                         let fleet = match s("fleet_id") {
                             Some(f) => f,
-                            None => match client.query_entity("player", &player_id).await {
+                            None => match client.entity("player", &player_id).await {
                                 Ok(v) => match v.get("Player").and_then(|p| p.get("fleetId")).and_then(|f| f.as_str()) {
                                     Some(f) if !f.is_empty() => f.to_string(),
                                     _ => return crate::mcp::handler::fail(format!("raid: player {} has no fleet on record; pass fleet_id explicitly.", player_id)),
@@ -1790,7 +1743,9 @@ pub async fn execute(
                         };
                         // Raid proof anchors on the TARGET planet's blockStartRaid (the
                         // defender's vulnerability clock), not the current block.
-                        let entity = match client.query_entity("planet", &target).await {
+                        // Raid clock + shield both stream; the trusted snapshot
+                        // answers, exactly as auto_raid's own raid proof reads it.
+                        let entity = match client.entity("planet", &target).await {
                             Ok(v) => v,
                             Err(e) => return vec![Content::text(format!("raid: planet {} lookup failed: {}", target, e))],
                         };

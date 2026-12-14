@@ -803,7 +803,7 @@ async fn refresh_tables(c: &GuildApiClient) -> Result<(), String> {
 
 /// Every guild's names, from our own API: guilds without one still have rosters.
 async fn refresh_names(c: &GuildApiClient, guilds: &[String]) {
-    let rosters = futures_util::future::join_all(guilds.iter().map(|g| c.guild_roster(g))).await;
+    let rosters = futures_util::future::join_all(guilds.iter().map(|g| c.guild_roster_cached(g))).await;
     let mut u = UNIVERSE.lock().unwrap_or_else(|p| p.into_inner());
     for r in rosters {
         if let Ok(Value::Array(rows)) = r {

@@ -247,7 +247,7 @@ pub async fn desktop_account_export(app:tauri::AppHandle,window:tauri::WebviewWi
  match result{Ok(Ok(Ok(())))=>Ok(json!({"saved":true})),Ok(Ok(Err(error)))=>Err(error),_=>Err("Export confirmation unavailable. Check Downloads before trying again.".into())}
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn desktop_account_export_finish(window:tauri::WebviewWindow,request:String,success:bool)->Result<(),String>{
  if window.label()!="main"{return Err("Only the game window can confirm account export".into());}
  let sender=EXPORTS.lock().map_err(|_|"Export unavailable")?.remove(&request).ok_or("Export request expired")?;

@@ -146,7 +146,7 @@ async fn pool(client: &CosmosClient, provider_id: &str, kind: &str) -> Vec<Value
 
 /// Every provider row (a few dozen galaxy-wide).
 async fn all_providers(client: &CosmosClient) -> Result<Vec<Value>, String> {
-    client.list_all_entities("provider", "Provider").await
+    client.infra_list("provider", "Provider").await
 }
 
 /// Pure: a provider's buyers, and what they pay per block at `rate`.
@@ -194,7 +194,7 @@ pub async fn list_as(signer: &Signer) -> Result<Value, String> {
         let agreements = client.lcd_rows(&format!("/structs/agreement_by_provider/{id}"), "Agreement").await;
         let totals = agreements.as_ref().ok().map(|rows| summarise_agreements(rows, height, rate));
         let substation = p.get("substationId").and_then(|s| s.as_str()).unwrap_or("").to_string();
-        let sub = client.query_entity("substation", &substation).await.ok();
+        let sub = client.infra_entity("substation", &substation).await.ok();
         out.push(json!({
             "id": id,
             "owner": owner,
@@ -228,7 +228,7 @@ pub async fn preview(provider_id: &str, action: &str, args: &Value) -> Result<Va
 pub async fn preview_as(signer: &Signer, provider_id: &str, action: &str, args: &Value) -> Result<Value, String> {
     let (me, address) = (signer.player_id.clone(), signer.address.clone());
     let client = CosmosClient::new();
-    let p = client.query_entity("provider", provider_id).await.map_err(|e| format!("provider {provider_id}: {e}"))?;
+    let p = client.infra_entity("provider", provider_id).await.map_err(|e| format!("provider {provider_id}: {e}"))?;
     let p = p.get("Provider").cloned().unwrap_or(Value::Null);
     let plan = plan(provider_id, action, args, Limits::of(&p))?;
     let mut problems: Vec<String> = Vec::new();
@@ -286,7 +286,7 @@ pub async fn execute_as(app: &tauri::AppHandle, signer: &Signer, provider_id: &s
         return Err(format!("refused: {}", why.join("; ")));
     }
     let client = CosmosClient::new();
-    let p = client.query_entity("provider", provider_id).await?;
+    let p = client.infra_entity("provider", provider_id).await?;
     let plan = plan(provider_id, action, args, Limits::of(p.get("Provider").unwrap_or(&Value::Null)))?;
     let summary = plan.summary.clone();
     let res = crate::mcp::feed::reported(

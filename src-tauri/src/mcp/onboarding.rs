@@ -918,7 +918,7 @@ pub fn crawl_plan(
 async fn crawl_guild(guild: String, api: String, idle_hours: u32) {
     use futures_util::StreamExt;
     let c = client_for(&api);
-    let roster: Vec<(String, String)> = match c.guild_roster(&guild).await {
+    let roster: Vec<(String, String)> = match c.guild_roster_cached(&guild).await {
         Ok(Value::Array(rows)) => rows.iter().map(|r| (text(r.get("id")), text(r.get("username")))).collect(),
         Ok(_) => Vec::new(),
         Err(e) => {

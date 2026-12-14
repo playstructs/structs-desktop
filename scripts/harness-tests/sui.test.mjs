@@ -84,6 +84,23 @@ const BUDGET = {
   // the 340px a card keeps inside it and the action menu's 240px floor, none
   // of which SUI has a token for. (It stood at 55 against 54 before this.)
   'chat.html':          [0, 56],
+  // Standalone Comms at desktop text sizes (2026-12-09…11): the window drops
+  // the game-menu scaling and reads in a system face at 13–22 px with its own
+  // spacing and a re-mapped palette (the 26 colours are its token overrides
+  // and focus ring). The OWNER approved this look on 2026-12-14 ("record as
+  // approved"): it is an exception by decision, frozen here, and may only
+  // shrink. Its spacing and type sizes are listed in SPACING_DEBT / TYPE_DEBT.
+  'comms-desktop.css':  [26, 165],
+  // The desktop Map Viewer bars outside an embed: four px are the game
+  // scaler's own breakpoints (1152/1024, 2304/2048), as simulator.css has.
+  'spectator-desktop.css': [0, 4],
+  // DOM, tokens and SUI classes only.
+  'account-navigation.js': [0, 0],
+  'chat-attention.js':  [0, 0],
+  'chat-room-authority.js': [0, 0],
+  'comms-workspace.js': [0, 0],
+  'raidview-origin.js': [0, 0],
+  'simulator-setup.js': [0, 0],
   'chat.js':            [0, 0],
   // The sections extracted from chat.js (2026-09-05) and the shared
   // listener helper: built with textContent and tokens, no pixels of their own.
@@ -461,6 +478,10 @@ check('no window exempts box-sizing by wildcard', failures === beforeBox);
 
 console.log('\n— spacing is on the scale');
 const SPACING = new Set(['0', '1', '2', '4', '8', '12', '16', '24', '32']);
+// Approved off-scale spacing, per file and per value: listed values may only
+// be REMOVED; a new off-scale value in the same file still fails. Comms
+// desktop is the owner's desktop look (see its BUDGET entry).
+const SPACING_DEBT = { 'comms-desktop.css': ['3', '5', '6', '7', '10', '14', '20', '28'] };
 const beforeSpacing = failures;
 for (const file of windowFiles) {
   const src = code(readFileSync(root + '/frontend/' + file, 'utf8'));
@@ -468,7 +489,7 @@ for (const file of windowFiles) {
   for (const m of src.matchAll(
     /\b(padding|margin|gap|row-gap|column-gap)(?:-(?:top|right|bottom|left))?: *([^;'"}\n]+)/g)) {
     for (const v of m[2].matchAll(/(\d+)px/g)) {
-      if (!SPACING.has(v[1])) off.push(`${m[1]}:${v[1]}px`);
+      if (!SPACING.has(v[1]) && !(SPACING_DEBT[file] || []).includes(v[1])) off.push(`${m[1]}:${v[1]}px`);
     }
   }
   if (off.length) {
@@ -605,7 +626,9 @@ console.log('\n— type sizes are SUI roles');
 // the ▲ glyph before a rose act, sized to its label.
 // pixelkit.css: the same floor in the chart kit (V1): legend rows and the flow's
 // verb spine read at 13 px.
-const TYPE_DEBT = { 'structs-config.js': ['15'], 'board.html': ['32'], 'onboarding.css': ['32'], 'command-kit.css': ['9', '10', '11', '13', '14'], 'pixelkit.css': ['13'] };
+// comms-desktop.css: standalone Comms at desktop text sizes, approved by the
+// owner 2026-12-14 (see its BUDGET entry).
+const TYPE_DEBT = { 'structs-config.js': ['15'], 'board.html': ['32'], 'onboarding.css': ['32'], 'command-kit.css': ['9', '10', '11', '13', '14'], 'pixelkit.css': ['13'], 'comms-desktop.css': ['14', '18', '20'] };
 for (const file of windowFiles) {
   const src = readFileSync(root + '/frontend/' + file, 'utf8');
   const sizes = [

@@ -37,7 +37,7 @@ fn resolve(held: &[Held], operator: &str, source: &str) -> Result<Held, String> 
     Ok(row.clone())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn terminal_contribution_sources(operator: String) -> Result<Value, String> {
     let held = signer::held();
     resolve(&held, &operator, &operator)?;
@@ -111,7 +111,7 @@ pub async fn terminal_contribution_source(
     let client = CosmosClient::new();
     let (p, rows) = tokio::try_join!(
         client.query_entity("player", &player),
-        client.list_all_entities("allocation", "Allocation")
+        client.infra_list("allocation", "Allocation")
     )?;
     if p["Player"]["id"] != player {
         return Err("Player power reading unavailable.".into());
@@ -258,7 +258,7 @@ pub async fn contribute(app: &tauri::AppHandle, plan: Plan) -> Result<Value, Str
     let who = resolve(&signer::held(), &plan.operator, &plan.player)?;
     let client = CosmosClient::new();
     let station = station_data(&client, &plan.destination).await?;
-    let rows = client.list_all_entities("allocation", "Allocation").await?;
+    let rows = client.infra_list_live("allocation", "Allocation").await?;
     let prior = allocation(&client, &rows, &plan.player, &plan.destination).await?;
     if prior != plan.sharing {
         return Err("The contribution changed. Reopen it to review the new balance.".into());

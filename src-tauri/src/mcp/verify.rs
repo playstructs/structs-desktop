@@ -84,20 +84,17 @@ static LCD_READS: AtomicU64 = AtomicU64::new(0);
 static FAILOVERS: AtomicU64 = AtomicU64::new(0);
 static LAST_FAILOVER_LOG_MS: AtomicU64 = AtomicU64::new(0);
 
-/// The snapshot answers verification while younger than this. A refresh is
-/// due every `REFRESH_EVERY_MS`; two and a half missed refreshes means the
-/// bulk source is down and the per-entity reads should carry the load.
-/// The window at the base cadence (what a test without a live feed sees).
+/// The snapshot answers verification by the one trust rule every snapshot
+/// reader shares ([`perception::Snapshot::trusted_at`]): younger than two of
+/// its OWN refresh intervals and fed by a live stream. A snapshot held for an
+/// hour behind an unbroken GRASS stream is on schedule, not overdue; the
+/// moment the stream breaks its interval (and with it this window) drops back
+/// to the base cadence, and a silent feed ends trust at once.
 #[cfg(test)]
-const SNAPSHOT_TRUST_MS: f64 = SNAPSHOT_TRUST_INTERVALS * perception::REFRESH_EVERY_MS;
-const SNAPSHOT_TRUST_INTERVALS: f64 = 2.5;
+const SNAPSHOT_TRUST_MS: f64 = perception::TRUST_INTERVALS * perception::REFRESH_EVERY_MS;
 
-/// Trusted while within two and a half of the snapshot's OWN refresh
-/// intervals: a snapshot held for an hour behind an unbroken GRASS stream is
-/// on schedule, not overdue, and the moment the stream breaks its interval
-/// (and with it this window) drops back to the base cadence.
 fn snapshot_trusted(s: &Snapshot) -> bool {
-    s.age_ms() <= SNAPSHOT_TRUST_INTERVALS * perception::refresh_interval_ms(s)
+    s.trusted_at(crate::hasher::types::now_millis())
 }
 /// The ore clocks answer while the hot refresh is younger than this.
 const HOT_TRUST_MS: f64 = 2.5 * perception::HOT_REFRESH_EVERY_MS;
@@ -548,6 +545,25 @@ pub async fn ore_anchor(client: &CosmosClient, planet: &PlanetId, kind: TaskType
     let p = client.query_entity("planet", planet.as_str()).await?;
     perception::absorb_planet_entity(&p);
     Ok(Block::new(crate::mcp::loop_util::planet_ore_anchor(Some(&p), kind)))
+}
+
+/// The ore clock a planetary rig's MINE / REFINE proof anchors on: the rig's
+/// planet (its location — from the trusted snapshot, else one entity read)
+/// and that planet's live clock through [`ore_anchor`], so a hand-started
+/// proof gets the same snapshot trust, failover and fold-back as a loop's.
+/// `Ok(None)` = the struct is not on a planet (a fleet struct cannot mine or
+/// refine).
+pub async fn rig_ore_anchor(client: &CosmosClient, sid: &str, kind: TaskType) -> Result<Option<(PlanetId, Block)>, String> {
+    let loc = match snap(|s| s.struct_row(sid).map(|r| r.location_id.clone())) {
+        Some(l) => l,
+        None => {
+            let e = client.entity("struct", sid).await?;
+            str_field(e.get("Struct").unwrap_or(&Value::Null), "locationId").unwrap_or_default().to_string()
+        }
+    };
+    let Ok(planet) = PlanetId::parse(&loc) else { return Ok(None) };
+    let block = ore_anchor(client, &planet, kind).await?;
+    Ok(Some((planet, block)))
 }
 
 /// Blocks of charge the player has at `current`.

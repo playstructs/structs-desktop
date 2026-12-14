@@ -911,9 +911,11 @@ async fn answer_defending(guild: &str, rallies: &[RallyView], me: &MemberView) {
 pub async fn refresh() {
     let Some(me) = primary() else { return };
     let Some((guild, _)) = member_of(&me) else { return };
-    if owner_of(&guild).is_none() {
+    // Every slow pass, through the infra cache (a read every five minutes
+    // at most): read once and kept forever, an owner hand-over never showed.
+    {
         let client = crate::mcp::cosmos_client::CosmosClient::new();
-        if let Ok(g) = client.query_entity("guild", &guild).await {
+        if let Ok(g) = client.infra_entity("guild", &guild).await {
             if let Some(o) = str_of(g.get("owner")).or_else(|| str_of(g.pointer("/Guild/owner"))) {
                 if let Ok(mut m) = OWNERS.lock() {
                     m.insert(guild.clone(), o);

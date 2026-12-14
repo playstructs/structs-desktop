@@ -185,6 +185,14 @@ pub fn on_grass(subject: &str, detail: &Value) {
     }
 }
 
+/// Every player's ualpha balance — exactly the guild's `inventory/denom/
+/// ualpha` per-owner sum, kept current by the stream — or None until a base
+/// has landed (or while a missed frame makes it suspect).
+pub fn all_balances() -> Option<HashMap<String, i128>> {
+    let l = LEDGER.read().ok()?;
+    (l.ready && !l.suspect).then(|| l.balances.clone())
+}
+
 /// An owner's ualpha balance, or None until the first base has landed.
 pub fn balance(owner: &str) -> Option<i128> {
     LEDGER.read().ok()?.balance(owner)
@@ -194,7 +202,107 @@ pub fn is_ready() -> bool {
     LEDGER.read().map(|l| l.ready).unwrap_or(false)
 }
 
+/* ── Measured trust for DISPLAY reads of a player's Alpha ────────────────
+ *
+ * Windows (the HUD strip, the energy card, Needs you, Comms player cards,
+ * the vplayer reports) read `playerInventory.rocks.amount` — the vault's
+ * spendable ualpha since v0.22 — from the chain on every refresh, while this
+ * ledger already holds every player's ualpha. Whether the two are the SAME
+ * figure (vault vs vault + wallet) was never measured, and a field is only
+ * answered from memory once its agreement has been measured for that field
+ * (2026-11-08 lesson). So: every live `rocks` read is compared with the
+ * ledger, and the ledger answers display reads only while that comparison
+ * holds — and even then one read in [`ALPHA_SAMPLE_EVERY`] still goes live,
+ * so the measurement never stops. Signing paths keep reading the chain. */
+
+/// Every Nth display read is live, to keep measuring agreement.
+pub const ALPHA_SAMPLE_EVERY: u64 = 20;
+/// Comparisons needed before the ledger may answer at all.
+pub const ALPHA_MIN_SAMPLES: u64 = 20;
+/// Agreement needed, in percent.
+pub const ALPHA_MIN_AGREED_PCT: f64 = 99.0;
+/// A one-block race between a frame and a read is not a disagreement: equal
+/// within this many ualpha (1 Alpha) or 0.1 %, whichever is larger.
+const ALPHA_TOLERANCE_UALPHA: i128 = 1_000_000;
+
+static ALPHA_READS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static ALPHA_AGREED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static ALPHA_LEDGER_ANSWERS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static ALPHA_TICK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Pure: does a ledger balance agree with a live `rocks` reading?
+pub fn alpha_agrees(ledger: i128, live: i128) -> bool {
+    let tol = ALPHA_TOLERANCE_UALPHA.max(live.abs() / 1000);
+    (ledger - live).abs() <= tol
+}
+
+/// Pure: may the ledger answer, given the counts so far?
+pub fn alpha_trust_rule(ready: bool, suspect: bool, reads: u64, agreed: u64) -> bool {
+    ready && !suspect && reads >= ALPHA_MIN_SAMPLES && (agreed as f64) * 100.0 >= (reads as f64) * ALPHA_MIN_AGREED_PCT
+}
+
+/// Record a live `rocks` reading against the ledger's belief. Call from every
+/// chain read of a player's spendable Alpha, signing paths included.
+pub fn note_live_alpha(owner: &str, live_ualpha: i128) {
+    let Ok(l) = LEDGER.read() else { return };
+    if !l.ready || l.suspect {
+        return;
+    }
+    let Some(belief) = l.balance(owner) else { return };
+    ALPHA_READS.fetch_add(1, Ordering::Relaxed);
+    if alpha_agrees(belief, live_ualpha) {
+        ALPHA_AGREED.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// Whether the ledger has earned answering display reads.
+pub fn alpha_trusted() -> bool {
+    let (ready, suspect) = LEDGER.read().map(|l| (l.ready, l.suspect)).unwrap_or((false, true));
+    alpha_trust_rule(ready, suspect, ALPHA_READS.load(Ordering::Relaxed), ALPHA_AGREED.load(Ordering::Relaxed))
+}
+
+/// `playerInventory.rocks.amount` of an LCD player entity, in ualpha.
+pub fn rocks_of(player_entity: &Value) -> i128 {
+    let v = player_entity.pointer("/playerInventory/rocks/amount");
+    match v {
+        Some(Value::String(s)) => s.split('.').next().unwrap_or("0").parse().unwrap_or(0),
+        Some(Value::Number(n)) => n.as_f64().unwrap_or(0.0) as i128,
+        _ => 0,
+    }
+}
+
+/// A player's spendable Alpha (ualpha) for a DISPLAY: the ledger while it has
+/// earned it (minus the live sample), else the chain's `rocks`, compared and
+/// counted. Never use this to gate a signature.
+pub async fn alpha_for_display(client: &CosmosClient, owner: &str) -> Result<i128, String> {
+    let sample = ALPHA_TICK.fetch_add(1, Ordering::Relaxed) % ALPHA_SAMPLE_EVERY == 0;
+    if !sample && alpha_trusted() {
+        if let Some(b) = balance(owner) {
+            ALPHA_LEDGER_ANSWERS.fetch_add(1, Ordering::Relaxed);
+            return Ok(b.max(0));
+        }
+    }
+    let v = client.query_entity("player", owner).await?;
+    let live = rocks_of(&v);
+    note_live_alpha(owner, live);
+    Ok(live)
+}
+
+fn alpha_agreement_json() -> Value {
+    let reads = ALPHA_READS.load(Ordering::Relaxed);
+    let agreed = ALPHA_AGREED.load(Ordering::Relaxed);
+    serde_json::json!({
+        "reads": reads,
+        "agreed": agreed,
+        "agreed_pct": if reads > 0 { ((agreed as f64) * 1000.0 / reads as f64).round() / 10.0 } else { 0.0 },
+        "trusted": alpha_trusted(),
+        "ledger_answers": ALPHA_LEDGER_ANSWERS.load(Ordering::Relaxed),
+    })
+}
+
 pub fn status_json() -> Value {
+    // Computed before the lock below: alpha_trusted takes its own read lock.
+    let alpha_agreement = alpha_agreement_json();
     let l = LEDGER.read();
     match l {
         Ok(l) => serde_json::json!({
@@ -205,6 +313,7 @@ pub fn status_json() -> Value {
             "deltas_skipped": l.deltas_skipped,
             "suspect": l.suspect,
             "rebasing": REBASING.load(Ordering::Relaxed),
+            "alpha_agreement": alpha_agreement,
         }),
         Err(_) => Value::Null,
     }
@@ -296,6 +405,21 @@ mod tests {
                "id":id,"id_exact":id.to_string(),"block_height":h,"block_height_exact":h.to_string(),"is_vault":true})
     }
     const SUBJ: &str = "structs.inventory.ualpha.0-1.1-7.structs1x";
+
+    #[test]
+    fn alpha_agreement_rules() {
+        assert!(alpha_agrees(5_000_000, 5_000_000));
+        assert!(alpha_agrees(5_000_000, 5_900_000), "within one Alpha");
+        assert!(!alpha_agrees(5_000_000, 7_000_000));
+        assert!(alpha_agrees(10_000_000_000, 10_005_000_000), "0.1 % of a large balance");
+        assert!(!alpha_trust_rule(true, false, ALPHA_MIN_SAMPLES - 1, ALPHA_MIN_SAMPLES - 1), "not enough samples yet");
+        assert!(alpha_trust_rule(true, false, 100, 99));
+        assert!(!alpha_trust_rule(true, false, 100, 98), "below 99 %: the chain answers");
+        assert!(!alpha_trust_rule(true, true, 100, 100), "a suspect ledger never answers");
+        assert!(!alpha_trust_rule(false, false, 100, 100), "no base, no answer");
+        assert_eq!(rocks_of(&json!({"playerInventory":{"rocks":{"amount":"4500000"}}})), 4_500_000);
+        assert_eq!(rocks_of(&json!({})), 0);
+    }
 
     #[test]
     fn frames_become_signed_player_deltas() {

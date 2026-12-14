@@ -81,6 +81,12 @@ static REQ_WINDOW: std::sync::Mutex<(u64, u64, u64)> = std::sync::Mutex::new((0,
 static GUILD_PATHS: std::sync::LazyLock<crate::mcp::cosmos_client::PathTally> =
     std::sync::LazyLock::new(crate::mcp::cosmos_client::PathTally::new);
 
+/// How long one guild roster read serves every reader. Membership and names
+/// also stream (player_consensus), so this bounds only the list's own churn.
+pub const GUILD_ROSTER_TTL_MS: f64 = 5.0 * 60_000.0;
+static GUILD_ROSTERS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, (f64, Value)>>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+
 pub fn request_report() -> serde_json::Value {
     GUILD_PATHS.report(8, request_stats())
 }
@@ -1455,6 +1461,28 @@ impl GuildApiClient {
 
     pub async fn guild_roster(&self, guild_id: &str) -> Result<Value, String> {
         self.get(&format!("/api/guild/{}/roster", guild_id)).await
+    }
+
+    /// [`Self::guild_roster`] through ONE shared memo, keyed by server and
+    /// guild: the Terminal members card, Game Stats, the Comms directory, the
+    /// roster's names and the onboarding crawls all read the same list, and
+    /// each used to fetch it for itself. A successful read refreshes the memo
+    /// for every reader; a failed one leaves the last good copy in place.
+    pub async fn guild_roster_cached(&self, guild_id: &str) -> Result<Value, String> {
+        let key = format!("{}|{guild_id}", self.base_url());
+        let now = crate::hasher::types::now_millis();
+        if let Some(v) = GUILD_ROSTERS
+            .lock()
+            .ok()
+            .and_then(|m| m.get(&key).filter(|(at, _)| now - *at < GUILD_ROSTER_TTL_MS).map(|(_, v)| v.clone()))
+        {
+            return Ok(v);
+        }
+        let v = self.guild_roster(guild_id).await?;
+        if let Ok(mut m) = GUILD_ROSTERS.lock() {
+            m.insert(key, (crate::hasher::types::now_millis(), v.clone()));
+        }
+        Ok(v)
     }
     pub async fn guild_list_all(&self, page: u32) -> Result<GuildPage<Value>, String> {
         self.get_page(&format!("/api/guild/list/all/page/{}", page), page)

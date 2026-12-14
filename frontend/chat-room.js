@@ -53,7 +53,10 @@
       return m ? m[1] : null;
     }
 
-    var stackedContext = window.matchMedia?.('(max-width:1150px)');
+    // The width at which comms-desktop.css stacks the reply context above the
+    // conversation (its `@media(max-width:1150px)`); one number, read twice.
+    var STACK_WIDTH = 1150;
+    var stackedContext = window.matchMedia?.('(max-width:' + STACK_WIDTH + 'px)');
     function contextHidden() { return S.replyContextHidden ?? (stackedContext?.matches || false); }
     stackedContext?.addEventListener('change', function () {
       if (S.view === 'room' && S.replyTo && S.replyContextHidden == null) render();

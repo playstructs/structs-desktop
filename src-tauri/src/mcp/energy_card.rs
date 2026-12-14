@@ -224,7 +224,7 @@ pub(super) fn invalidate() {
 /// PLAYER's own gridAttributes.connectionCapacity reads 0; the share lives here).
 async fn sub_stats(client: &CosmosClient, sub: &str) -> (u64, f64, f64) {
     client
-        .query_entity("substation", sub)
+        .infra_entity("substation", sub)
         .await
         .ok()
         .map(|v| {
@@ -503,14 +503,17 @@ pub async fn terminal_energy(fresh: Option<bool>) -> Result<Value, String> {
         return Err("the game has not signed in yet".into());
     }
     let client = CosmosClient::new();
-    let p = client.query_entity("player", &pid).await.map_err(|e| format!("could not read your power: {e}"))?;
+    // Grid figures stream (every grid frame is absolute), so the trusted
+    // snapshot answers them; Alpha through the ledger's measured gate. The
+    // strip asks every 15 s — this used to be an LCD read each time.
+    let p = client.entity("player", &pid).await.map_err(|e| format!("could not read your power: {e}"))?;
     let ga = p.get("gridAttributes");
     let g = |k: &str| num(ga.and_then(|g| g.get(k)));
     let capacity = g("capacity");
     let load = g("load");
     let structs_load = g("structsLoad");
 
-    let wallet_g = num(p.pointer("/playerInventory/rocks/amount")) / UALPHA_PER_GRAM;
+    let wallet_g = crate::mcp::ledger::alpha_for_display(&client, &pid).await.map(|u| u as f64).unwrap_or(0.0) / UALPHA_PER_GRAM;
     let substation_id = substation_of(&p);
 
     let s = slow(&client, &pid, &guild_id, &substation_id, &address, fresh.unwrap_or(false)).await;
@@ -708,7 +711,7 @@ fn index_of(id: &str) -> u64 {
 /// must stay apart: a caller that takes the second for the first signs a second
 /// allocation, or adopts an older object as the one it just made.
 pub(crate) async fn newest(client: &CosmosClient, kind: &str, list_key: &str, keep: impl Fn(&Value) -> bool) -> Result<Option<Value>, String> {
-    let arr = client.list_all_entities(kind, list_key).await.map_err(|e| format!("could not list {kind}s: {e}"))?;
+    let arr = client.infra_list(kind, list_key).await.map_err(|e| format!("could not list {kind}s: {e}"))?;
     Ok(arr
         .iter()
         .filter(|a| keep(a))
@@ -785,7 +788,7 @@ pub async fn mcp_energy_rent_impl(app: tauri::AppHandle, provider_id: String, ca
     };
     let my_sub = landing_of(substation_id.as_deref(), joined)?;
     if substation_id.is_some() {
-        client.query_entity("substation", &my_sub).await.map_err(|e| format!("substation {my_sub}: {e}"))?;
+        client.infra_entity("substation", &my_sub).await.map_err(|e| format!("substation {my_sub}: {e}"))?;
     }
     let agreement_of = |a: &Value| {
         a.get("owner").and_then(|v| v.as_str()) == Some(pid.as_str())

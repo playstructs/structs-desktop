@@ -991,12 +991,10 @@ async fn refresh_slow() {
     let me = crate::game_state::GAME_STATE.read().map(|g| g.player_id.clone().unwrap_or_default()).unwrap_or_default();
     let mut slow = Slow { at: now_millis(), ..Default::default() };
     if !me.is_empty() {
-        slow.wallet_g = client
-            .query_entity("player", &me)
+        slow.wallet_g = crate::mcp::ledger::alpha_for_display(&client, &me)
             .await
             .ok()
-            .and_then(|p| crate::mcp::types::numeric_f64(p.pointer("/playerInventory/rocks/amount")))
-            .map(|u| u / 1_000_000.0);
+            .map(|u| u as f64 / 1_000_000.0);
     }
     // Every guild one of ours may answer for (A7 reads, C4): the one rights
     // reader names the identity holding Admit there, per guild.

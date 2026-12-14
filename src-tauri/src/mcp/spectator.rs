@@ -320,12 +320,6 @@ pub struct SpectatorStructType {
     pub drive_description: String,
 }
 
-/// Struct types never change once the chain is up, so one read per type per app
-/// run is enough. Shared across every spectator window.
-static STRUCT_TYPE_CACHE: std::sync::LazyLock<
-    std::sync::RwLock<HashMap<String, SpectatorStructType>>,
-> = std::sync::LazyLock::new(|| std::sync::RwLock::new(HashMap::new()));
-
 fn parse_struct_type(v: &Value) -> SpectatorStructType {
     // The LCD wraps the record; a raw body is accepted too so a future shape
     // change degrades to blank fields rather than a panic.
@@ -476,28 +470,14 @@ async fn load_struct_types(
     client: &crate::mcp::cosmos_client::CosmosClient,
     ids: &[u64],
 ) -> HashMap<String, SpectatorStructType> {
+    // Struct types come through the shared infra cache (`mcp::infra`), which
+    // every other reader of a type uses too — no private never-expiring copy
+    // that a chain upgrade would leave wrong for the rest of the run.
     let mut out = HashMap::new();
-    let mut missing = Vec::new();
-    {
-        let cache = STRUCT_TYPE_CACHE.read().unwrap();
-        for id in ids {
-            let key = id.to_string();
-            match cache.get(&key) {
-                Some(t) => {
-                    out.insert(key, t.clone());
-                }
-                None => missing.push(key),
-            }
-        }
-    }
-    for key in missing {
+    for id in ids {
+        let key = id.to_string();
         if let Ok(v) = client.entity("struct_type", &key).await {
-            let t = parse_struct_type(&v);
-            STRUCT_TYPE_CACHE
-                .write()
-                .unwrap()
-                .insert(key.clone(), t.clone());
-            out.insert(key, t);
+            out.insert(key, parse_struct_type(&v));
         }
     }
     for (key, t) in out.iter_mut() {
@@ -1356,11 +1336,14 @@ pub async fn player_identity(
         let (n2, p2) = match cached {
             Some(hit) => hit,
             None => {
-                let fetched = match client.query_entity("player", pid).await {
+                // Snapshot first: its player rows carry `username` and the
+                // portrait (player_consensus keeps them current); the chain's
+                // player record has neither.
+                let fetched = match client.entity("player", pid).await {
                     Ok(v) => {
                         let b = v.get("Player").unwrap_or(&v);
                         (
-                            str_of(b.get("name")).or_else(|| str_of(b.get("username"))),
+                            str_of(b.get("username")).or_else(|| str_of(b.get("name"))),
                             str_of(b.get("pfpClientRenderAttributes")).or_else(|| str_of(b.get("pfp_client_render_attributes"))),
                         )
                     }
@@ -1409,40 +1392,18 @@ async fn substation_share(
     else {
         return 0.0;
     };
-    if let Some(v) = cached_substation_share(&sub_id) {
-        return v;
+    // `connectionCapacity` is a grid attribute, and every grid frame is
+    // absolute: the trusted snapshot holds it current for every substation.
+    // Otherwise the shared infra cache (60 s, one read for all windows).
+    if crate::mcp::perception::trusted() {
+        if let Some(v) = crate::mcp::perception::with_snapshot(|s| s.grid_value(&sub_id, "connectionCapacity")).flatten() {
+            return v as f64;
+        }
     }
     let Ok(sub) = client.entity("substation", &sub_id).await else {
         return 0.0;
     };
-    let share = connection_capacity_of(&sub);
-    SUBSTATION_CACHE
-        .lock()
-        .unwrap()
-        .insert(sub_id, (share, crate::hasher::types::now_millis()));
-    share
-}
-
-/// Substation share, memoised briefly.
-///
-/// Because the LCD carries no `capacitySecondary`, the read above fires on
-/// EVERY snapshot — once per watched location per [`SNAPSHOT_INTERVAL_MS`].
-/// Worse, it is usually the SAME substation: a whole roster shares one (all
-/// 1,283 connections on 4-1 here), so eight open windows meant eight identical
-/// requests every 20 seconds. The value only moves when someone connects,
-/// disconnects, or re-allocates, so a short TTL costs nothing in accuracy.
-const SUBSTATION_TTL_MS: f64 = 60_000.0;
-
-static SUBSTATION_CACHE: std::sync::LazyLock<std::sync::Mutex<HashMap<String, (f64, f64)>>> =
-    std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
-
-fn cached_substation_share(sub_id: &str) -> Option<f64> {
-    let now = crate::hasher::types::now_millis();
-    let cache = SUBSTATION_CACHE.lock().unwrap();
-    cache
-        .get(sub_id)
-        .filter(|(_, at)| now - at < SUBSTATION_TTL_MS)
-        .map(|(v, _)| *v)
+    connection_capacity_of(&sub)
 }
 
 /// A substation's per-connection share, in milliwatts.

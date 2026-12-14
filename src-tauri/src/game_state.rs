@@ -368,6 +368,60 @@ pub static GAME_STATE: std::sync::LazyLock<RwLock<GameStateSync>> =
     });
 
 
+/// Replace the webapp's copy of the primary's structs and grid figures with
+/// the trusted perception snapshot's, when it has the player. The webapp's
+/// gameState is fed by the same GRASS stream but kept by different code, and
+/// fifteen readers (policy, dashboard, strike, intel, the energy card…) read
+/// GAME_STATE — so they read what the snapshot says, not a parallel belief.
+/// Untrusted snapshot, or a player it does not know: the webapp's push stands.
+/// Struct-type data (names, draw, max health) stays the webapp's: the
+/// snapshot does not hold types.
+pub fn overlay_from_snapshot(state: &mut GameStateSync) {
+    let Some(pid) = state.player_id.clone().filter(|p| !p.is_empty()) else { return };
+    if !crate::mcp::perception::trusted() {
+        return;
+    }
+    let types = state.struct_types.clone();
+    let overlay = crate::mcp::perception::with_snapshot(|s| {
+        s.player_row(&pid)?;
+        let structs: HashMap<String, StructInfo> = s
+            .struct_list_rows(None, Some(&pid))
+            .into_iter()
+            // The webapp drops a struct once it is destroyed; so does this.
+            .filter(|r| r.get("is_destroyed").and_then(|v| v.as_bool()) != Some(true))
+            .filter_map(|r| {
+                let id = r.get("id")?.as_str()?.to_string();
+                let type_id = r.get("type").and_then(|t| t.as_str().map(String::from).or_else(|| t.as_u64().map(|n| n.to_string())))?;
+                let text = |k: &str| r.get(k).and_then(|v| v.as_str()).filter(|v| !v.is_empty()).map(String::from);
+                Some((
+                    id.clone(),
+                    StructInfo {
+                        id,
+                        struct_type_id: type_id.parse().unwrap_or(0),
+                        struct_type_name: types.get(&type_id).map(|t| t.name.clone()),
+                        owner: pid.clone(),
+                        status: r.get("status").and_then(|v| v.as_u64()).unwrap_or(0),
+                        location_type: text("location_type"),
+                        location_id: text("location_id"),
+                        operating_ambit: text("operating_ambit"),
+                        health: r.get("health").and_then(|v| v.as_f64()),
+                    },
+                ))
+            })
+            .collect();
+        let g = |k: &str| s.grid_attr(&pid, k);
+        Some((structs, g("capacity"), g("load"), g("structsLoad"), g("lastAction")))
+    })
+    .flatten();
+    let Some((structs, capacity, load, structs_load, last_action)) = overlay else { return };
+    state.structs = structs;
+    // Grid values are milliwatts on the chain, as these fields are by now.
+    if let Some(v) = capacity { state.capacity = Some(v as f64); }
+    if let Some(v) = load { state.load = Some(v as f64); }
+    if let Some(v) = structs_load { state.structs_load = Some(v as f64); }
+    if let Some(v) = last_action { state.last_action_block_height = Some(v); }
+}
+
 // ── Tauri Command ──
 
 static SYNC_LOGGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -379,7 +433,11 @@ pub async fn sync_game_state(
     app_handle: tauri::AppHandle,
 ) -> Result<(), String> {
     // Watts from the webapp, milliwatts from here on (see `into_milliwatts`).
-    let state = state.into_milliwatts();
+    let mut state = state.into_milliwatts();
+    // The webapp's gameState is a second copy of the world; where the trusted
+    // snapshot knows the player, ITS figures win, so every reader of
+    // GAME_STATE agrees with the loops, verify and the windows.
+    overlay_from_snapshot(&mut state);
     // Liveness heartbeat for the watchdog — a stalled sync starves every loop.
     crate::mcp::watchdog::note_sync_ran();
     if !SYNC_LOGGED.swap(true, std::sync::atomic::Ordering::Relaxed) {

@@ -101,7 +101,7 @@ pub async fn ensure_fresh() {
         if cfg.guild_id.is_empty() {
             continue;
         }
-        let roster = match client.guild.guild_roster(&cfg.guild_id).await {
+        let roster = match client.guild.guild_roster_cached(&cfg.guild_id).await {
             Ok(r) => r,
             Err(e) => {
                 eprintln!("[Comms] roster {}: {}", cfg.guild_id, e);

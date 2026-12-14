@@ -693,6 +693,16 @@ pub struct GuildListing {
 const LISTINGS_TTL_SECS: u64 = 300;
 static LISTINGS: Mutex<(u64, Vec<GuildListing>)> = Mutex::new((0, Vec::new()));
 
+/// A `guild_meta` GRASS frame: some guild re-published its guild.json (name,
+/// description, logo, services). The directory's copy of it is now old, so
+/// the next read fetches again instead of waiting out the TTL. The last good
+/// list stays drawable meanwhile.
+pub fn on_guild_meta_frame() {
+    if let Ok(mut g) = LISTINGS.lock() {
+        g.0 = 0;
+    }
+}
+
 fn listing_of(cfg: &GuildConfig, body: &[u8]) -> GuildListing {
     let doc = serde_json::from_slice::<GuildDoc>(body).ok().map(|d| d.guild);
     GuildListing {

@@ -3920,10 +3920,12 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
     var SOURCES = {
       repl: { cmd: 'terminal_replication' },
       energy: { cmd: 'terminal_energy' },
-      needs: { cmd: 'mcp_needs_you' },
-      orders: { cmd: 'mcp_orders_status' },
-      unread: { cmd: 'matrix_unread' },
-      status: { cmd: 'mcp_status' },
+      // Pushed by events (needs-you-changed · orders-changed · status-changed
+      // · matrix::unread); the poll is only a once-a-minute backstop.
+      needs: { cmd: 'mcp_needs_you', every: 4 },
+      orders: { cmd: 'mcp_orders_status', every: 4 },
+      unread: { cmd: 'matrix_unread', every: 4 },
+      status: { cmd: 'mcp_status', every: 4 },
       // The vault is a chain read: once a minute is plenty for a balance.
       bank: { cmd: 'mcp_inventory', args: { player: 'primary' }, every: 4 },
       cluster: { cmd: 'crew_work_config' }
@@ -4012,7 +4014,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
         read: function () { var n = fin(D.energy && D.energy.headroom_mw); return { n: n, text: watts(n) }; } },
       { id: 'rental_ends', label: 'Rent ends', sprite: 'energy', source: 'energy', from: 'terminal_energy · rentals, the soonest', unit: 'minutes', route: 'energy/market', room: 'Energy', glance: 'power',
         read: function () { var s = rentalSeconds(); return { n: s == null ? null : Math.round(s / 60), text: lasts(s) }; } },
-      { id: 'orders_blocked', label: 'Orders blocked', font: 'blocked', source: 'orders', from: 'mcp_orders_status · counts.blocked', unit: 'count', route: 'armada', room: 'Armada', suggest: { amberOver: 0, onlyWhen: 'nonzero' },
+      { id: 'orders_blocked', label: 'Orders stuck', font: 'blocked', source: 'orders', from: 'mcp_orders_status · Orders that cannot act', unit: 'count', route: 'armada', room: 'Armada', suggest: { amberOver: 0, onlyWhen: 'nonzero' },
         read: function () { var n = fin(D.orders && D.orders.counts && D.orders.counts.blocked); return { n: n, text: group(n) }; } },
       { id: 'guild_raids', label: 'Guild raids', font: 'raid', source: 'needs', from: 'mcp_needs_you · raid and rally rows', unit: 'count', route: 'armada', room: 'Armada', suggest: { redOver: 0, onlyWhen: 'nonzero' },
         read: function () {
@@ -4479,7 +4481,19 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       });
       return Promise.all(jobs).then(paint);
     }
+    // One source, now: an event said it changed.
+    function readOne(name) {
+      if (wanted().indexOf(name) < 0) return;
+      var src = SOURCES[name], token = asked[name] = (asked[name] || 0) + 1;
+      ask(src.cmd, src.args || {}).then(function (d) {
+        if (token !== asked[name]) return;
+        failed[name] = 0;
+        if (d != null) { D[name] = d; paint(); }
+      }, function () {});
+    }
     if (window.StructsEvents) {
+      window.StructsEvents.listen('needs-you-changed', function () { readOne('needs'); });
+      window.StructsEvents.listen('orders-changed', function () { readOne('orders'); });
       window.StructsEvents.listen('status-changed', function (e) { var d = e && e.payload; if (d && d.verdict) { asked.status = (asked.status || 0) + 1; D.status = d; paint(); } });
       window.StructsEvents.listen('matrix::unread', function (e) { var p = e && e.payload; if (p && p.count != null) { asked.unread = (asked.unread || 0) + 1; D.unread = p; paint(); } });
     }

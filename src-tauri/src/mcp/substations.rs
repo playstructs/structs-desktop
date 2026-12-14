@@ -241,7 +241,7 @@ async fn my_guild(client: &CosmosClient, me: &str) -> (String, Option<u64>) {
 async fn standing(client: &CosmosClient, me: &str, substation_id: &str, owner: &str, guild: &str, my_rank: Option<u64>) -> Option<&'static str> {
     let owner_guild_owner = if owner.starts_with("0-") {
         client
-            .query_entity("guild", owner)
+            .infra_entity("guild", owner)
             .await
             .ok()
             .and_then(|g| g.pointer("/Guild/owner").and_then(|o| o.as_str()).map(String::from))
@@ -252,11 +252,7 @@ async fn standing(client: &CosmosClient, me: &str, substation_id: &str, owner: &
     let rank_records = if guild.is_empty() {
         Vec::new()
     } else {
-        client
-            .lcd_get(&format!("/structs/guild_rank_permission/object/{substation_id}/guild/{guild}"))
-            .await
-            .map(|v| crate::mcp::crew::parse_rank_records(&v))
-            .unwrap_or_default()
+        crate::mcp::signer::rank_records(client, substation_id, guild).await.unwrap_or_default()
     };
     let rights = crate::mcp::signer::Rights {
         who: me.to_string(),
@@ -297,7 +293,7 @@ async fn list_rows(signer: &Signer, with_joined: bool) -> Result<Value, String> 
         .map(|(rows, _)| rows.into_iter().filter(|(o, v)| o.starts_with("4-") && v & bits::UPDATE != 0).map(|(o, _)| o).collect())
         .unwrap_or_default();
     let mut ids: Vec<String> = client
-        .list_all_entities("substation", "Substation")
+        .infra_list("substation", "Substation")
         .await?
         .into_iter()
         .filter_map(|s| {
@@ -320,7 +316,7 @@ async fn list_rows(signer: &Signer, with_joined: bool) -> Result<Value, String> 
     }
     let mut out = Vec::new();
     for (at, id) in ids.into_iter().enumerate() {
-        let Ok(v) = client.query_entity("substation", &id).await else { continue };
+        let Ok(v) = client.infra_entity("substation", &id).await else { continue };
         let st = Station::of(&v);
         // A station that is only joined is not ours to run: no standing to read.
         let why = if at < administered { standing(&client, &me, &id, &st.owner, &guild, my_rank).await } else { None };
@@ -472,7 +468,7 @@ pub async fn preview_as(signer: &Signer, substation_id: &str, action: &str, args
     let plan = plan(substation_id, action, args)?;
     let (me, address) = (signer.player_id.clone(), signer.address.clone());
     let client = CosmosClient::new();
-    let v = client.query_entity("substation", substation_id).await.map_err(|e| format!("substation {substation_id}: {e}"))?;
+    let v = client.infra_entity("substation", substation_id).await.map_err(|e| format!("substation {substation_id}: {e}"))?;
     let st = Station::of(&v);
     let mut problems: Vec<String> = Vec::new();
     let mut warnings: Vec<String> = Vec::new();

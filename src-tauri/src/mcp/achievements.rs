@@ -468,13 +468,18 @@ async fn name_built_hulls(client: &GuildApiClient, rec: &mut Record, ids: &[Stri
 /// `attackerStructType` / `targetStructType` (verified against the indexer), so
 /// a build lands on the row its kills and losses are already on rather than
 /// creating a second row for the same hull.
-static TYPE_NAMES: LazyLock<Mutex<Option<HashMap<u64, String>>>> =
+/// The catalog's names, re-read hourly: types change only with a chain
+/// upgrade, but "once per run" kept a pre-upgrade catalog until a restart.
+static TYPE_NAMES: LazyLock<Mutex<Option<(f64, HashMap<u64, String>)>>> =
     LazyLock::new(|| Mutex::new(None));
+const TYPE_NAMES_TTL_MS: f64 = 60.0 * 60_000.0;
 
 async fn struct_type_names(client: &GuildApiClient) -> Option<HashMap<u64, String>> {
     if let Ok(g) = TYPE_NAMES.lock() {
-        if let Some(m) = g.as_ref() {
-            return Some(m.clone());
+        if let Some((at, m)) = g.as_ref() {
+            if crate::hasher::types::now_millis() - at < TYPE_NAMES_TTL_MS {
+                return Some(m.clone());
+            }
         }
     }
     let rows = client.struct_type_catalog().await.ok()?;
@@ -486,7 +491,7 @@ async fn struct_type_names(client: &GuildApiClient) -> Option<HashMap<u64, Strin
         }
     }
     if let Ok(mut g) = TYPE_NAMES.lock() {
-        *g = Some(map.clone());
+        *g = Some((crate::hasher::types::now_millis(), map.clone()));
     }
     Some(map)
 }

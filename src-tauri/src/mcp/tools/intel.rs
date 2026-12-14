@@ -26,6 +26,24 @@ fn json_to_f64(v: &Value) -> Option<f64> {
 /// `Struct.health_max` max, number). Fetch it per struct. Returns "cur/max" (or
 /// "cur") or None if the entity/health is unavailable.
 async fn fetch_struct_hp(client: &CosmosClient, id: &str) -> Option<String> {
+    // Health streams (struct_health frames), so the trusted snapshot answers
+    // it; the max is the type's, which the struct row does not carry.
+    if crate::mcp::perception::trusted() {
+        let hit = crate::mcp::perception::with_snapshot(|s| {
+            s.struct_row(id).map(|r| (s.struct_attr(id, "health").unwrap_or(0), r.type_id.clone()))
+        })
+        .flatten();
+        if let Some((cur, type_id)) = hit {
+            let max = crate::game_state::GAME_STATE
+                .read()
+                .ok()
+                .and_then(|g| g.struct_types.get(&type_id).and_then(|t| t.max_health));
+            return Some(match max {
+                Some(m) => format!("{:.0}/{:.0}", cur as f64, m),
+                None => format!("{cur}"),
+            });
+        }
+    }
     let v = client.query_entity("struct", id).await.ok()?;
     let cur = v
         .get("structAttributes")
@@ -387,7 +405,7 @@ async fn query_simulate(client: &CosmosClient, args: &Value) -> Vec<Content> {
     };
     let (att_type_id, att_ambit) = match resolved {
         Some(v) => v,
-        None => match client.query_entity("struct", attacker_id).await {
+        None => match client.entity("struct", attacker_id).await {
             Ok(v) => {
                 let st = v.get("Struct");
                 let tid = st.and_then(|s| s.get("type")).and_then(|x| match x {
@@ -438,7 +456,7 @@ async fn query_simulate(client: &CosmosClient, args: &Value) -> Vec<Content> {
             };
             match local {
                 Some(v) => Some(v),
-                None => match client.query_entity("struct", tid).await {
+                None => match client.entity("struct", tid).await {
                     Ok(v) => {
                         let st = v.get("Struct");
                         let type_id = st.and_then(|s| s.get("type")).and_then(|x| match x {
@@ -628,7 +646,7 @@ pub async fn shot_is_suicidal(client: &CosmosClient, row: &StrikeRow) -> bool {
     if row.counter_risk == 0 {
         return false;
     }
-    let Ok(e) = client.query_entity("struct", &row.struct_id).await else {
+    let Ok(e) = client.entity("struct", &row.struct_id).await else {
         return false; // can't read health — don't silently disarm the response
     };
     let hp = crate::mcp::loop_util::parse_f64(
@@ -649,7 +667,7 @@ pub async fn keep_safe_command_shots(client: &CosmosClient, plan: &mut StrikePla
     let mut keep = Vec::with_capacity(plan.rows.len());
     for row in std::mem::take(&mut plan.rows) {
         if row.is_command && row.reachable {
-            let safe = match (&plan.target_id, client.query_entity("struct", &row.struct_id).await) {
+            let safe = match (&plan.target_id, client.entity("struct", &row.struct_id).await) {
                 (Some(target), Ok(e)) => {
                     let hp = crate::mcp::loop_util::parse_f64(e.get("structAttributes").and_then(|a| a.get("health")));
                     shot_cost(client, target, row.att_ambit_bit)
@@ -681,12 +699,12 @@ pub async fn shot_cost(client: &CosmosClient, target: &str, att_bit: u64) -> Res
         cost.unless_killed = counter_risk(&[t], att_bit);
     }
     // The planet's cannons fire at whoever attacks on it.
-    let e = client.query_entity("struct", target).await?;
+    let e = client.entity("struct", target).await?;
     let loc = e.pointer("/Struct/locationId").and_then(|x| x.as_str()).unwrap_or("").to_string();
     let planet = match e.pointer("/Struct/locationType").and_then(|x| x.as_str()) {
         Some("planet") => loc,
         Some("fleet") => client
-            .query_entity("fleet", &loc)
+            .entity("fleet", &loc)
             .await?
             .pointer("/Fleet/locationId")
             .and_then(|x| x.as_str())
@@ -694,7 +712,7 @@ pub async fn shot_cost(client: &CosmosClient, target: &str, att_bit: u64) -> Res
             .to_string(),
         _ => return Err(format!("{target} stands nowhere known")),
     };
-    let p = client.query_entity("planet", &planet).await?;
+    let p = client.entity("planet", &planet).await?;
     cost.every += crate::mcp::loop_util::read_u64_field(p.get("planetAttributes"), "defensiveCannonQuantity");
     Ok(cost)
 }
@@ -744,7 +762,7 @@ pub async fn plan_strike(client: &CosmosClient, args: &Value) -> Result<StrikePl
     let mut target_owner: Option<String> = None;
     let (target_label, tgt_ambit_bit, tgt_hp, defense, target_is_planetary) =
         if let Some(tid) = args.get("target").and_then(|v| v.as_str()) {
-            match client.query_entity("struct", tid).await {
+            match client.entity("struct", tid).await {
                 Ok(v) => {
                     let st = v.get("Struct");
                     // Where the target actually STANDS. A struct on a planet
@@ -772,7 +790,7 @@ pub async fn plan_strike(client: &CosmosClient, args: &Value) -> Result<StrikePl
                     target_planet = match (loc_type.as_str(), loc_id) {
                         ("planet", id) => id,
                         ("fleet", Some(fid)) => client
-                            .query_entity("fleet", &fid)
+                            .entity("fleet", &fid)
                             .await
                             .ok()
                             .and_then(|f| {
@@ -867,7 +885,7 @@ pub async fn plan_strike(client: &CosmosClient, args: &Value) -> Result<StrikePl
     // interceptor), so this is real data, not a guess.
     let interceptors = match &target_planet {
         Some(p) => client
-            .query_entity("planet", p)
+            .entity("planet", p)
             .await
             .ok()
             .map(|e| InterceptorNet::from_planet_attributes(e.get("planetAttributes")))
@@ -1123,7 +1141,7 @@ pub async fn defender_threats(
 /// One struct as a counter threat; `None` when it can punish nobody (gone,
 /// destroyed, or no counter value).
 async fn threat_of(client: &CosmosClient, id: &str) -> Result<Option<crate::mcp::combat::DefenderThreat>, String> {
-    let e = match client.query_entity("struct", id).await {
+    let e = match client.entity("struct", id).await {
         Ok(e) => e,
         Err(e) if crate::mcp::cosmos_client::is_absent_object(&e) => return Ok(None),
         Err(e) => return Err(e),
@@ -1831,7 +1849,7 @@ async fn query_valid_targets(client: &CosmosClient, args: &Value) -> Vec<Content
     // player's struct), resolve its weapon-ambit mask from the chain so we still
     // rank by reachability instead of silently ignoring the attacker.
     let weapon_mask = match (weapon_mask, attacker.as_deref()) {
-        (None, Some(aid)) => match client.query_entity("struct", aid).await {
+        (None, Some(aid)) => match client.entity("struct", aid).await {
             Ok(v) => {
                 let type_id = v.get("Struct").and_then(|s| s.get("type")).and_then(|x| match x {
                     Value::String(s) => Some(s.clone()),
@@ -1855,7 +1873,7 @@ async fn query_valid_targets(client: &CosmosClient, args: &Value) -> Vec<Content
     };
 
     let candidates: Vec<(String, u64, String)> = if let Some(loc) = near.as_deref() {
-        match client.guild.struct_list_by_location(loc, 1).await {
+        match crate::mcp::perception::struct_list(client, Some(loc), None).await {
             Ok(page) => {
                 let gs = GAME_STATE.read().unwrap();
                 page.items
@@ -1915,7 +1933,7 @@ async fn query_valid_targets(client: &CosmosClient, args: &Value) -> Vec<Content
                 let loc = match local {
                     Some(l) => Some(l),
                     None => client
-                        .query_entity("struct", aid)
+                        .entity("struct", aid)
                         .await
                         .ok()
                         .and_then(|v| v.get("Struct").and_then(|s| s.get("locationId")).and_then(|l| l.as_str()).map(str::to_string)),
@@ -2052,7 +2070,7 @@ async fn query_scout(client: &CosmosClient, args: &Value) -> Vec<Content> {
         return crate::mcp::handler::fail(msg);
     }
 
-    let page = match client.guild.struct_list_by_location(&location_id, 1).await {
+    let page = match crate::mcp::perception::struct_list(client, Some(&location_id), None).await {
         Ok(p) => p,
         Err(e) => return vec![Content::text(format!("Scout {}: structs unavailable ({})", location_id, e))],
     };
@@ -2241,9 +2259,9 @@ struct OwnerPrize {
 /// decide whether attacking around them pays: how much stored ore they hold
 /// (a raid takes all of it) and whether their shields are currently vulnerable.
 async fn owner_prize(client: &CosmosClient, struct_id: &str) -> Option<OwnerPrize> {
-    let st = client.query_entity("struct", struct_id).await.ok()?;
+    let st = client.entity("struct", struct_id).await.ok()?;
     let owner = st.get("Struct")?.get("owner").and_then(|x| x.as_str())?.to_string();
-    let pl = client.query_entity("player", &owner).await.ok()?;
+    let pl = client.entity("player", &owner).await.ok()?;
     let p = pl.get("Player")?;
     let stored_ore = crate::mcp::loop_util::parse_f64(pl.get("gridAttributes").and_then(|g| g.get("ore")));
     let planet = p.get("planetId").and_then(|x| x.as_str()).unwrap_or("");
@@ -2254,7 +2272,7 @@ async fn owner_prize(client: &CosmosClient, struct_id: &str) -> Option<OwnerPriz
     let vulnerable = if fleet.is_empty() {
         true
     } else {
-        match client.query_entity("fleet", fleet).await {
+        match client.entity("fleet", fleet).await {
             Ok(fl) => {
                 let f = fl.get("Fleet");
                 let on_station = f.and_then(|x| x.get("status")).and_then(|x| x.as_str()) == Some("onStation")
@@ -2265,7 +2283,7 @@ async fn owner_prize(client: &CosmosClient, struct_id: &str) -> Option<OwnerPriz
                     match f.and_then(|x| x.get("commandStruct")).and_then(|x| x.as_str()).filter(|s| !s.is_empty()) {
                         None => true,
                         Some(cs) => client
-                            .query_entity("struct", cs)
+                            .entity("struct", cs)
                             .await
                             .map(|e| {
                                 let sa = e.get("structAttributes");
@@ -2487,7 +2505,7 @@ async fn query_slot_map(client: &CosmosClient, args: &Value) -> Vec<Content> {
     if let Some(msg) = not_a_location(&location_id, "slot_map") {
         return crate::mcp::handler::fail(msg);
     }
-    let page = match client.guild.struct_list_by_location(&location_id, 1).await {
+    let page = match crate::mcp::perception::struct_list(client, Some(&location_id), None).await {
         Ok(p) => p,
         Err(e) => return vec![Content::text(format!("slot_map {}: {}", location_id, e))],
     };
@@ -2573,8 +2591,8 @@ async fn query_market(client: &CosmosClient, args: &Value) -> Vec<Content> {
     let live_ids = |rows: Vec<Value>| -> std::collections::HashSet<String> {
         rows.iter().filter_map(|r| r.get("id").and_then(|v| v.as_str()).map(String::from)).collect()
     };
-    let live_providers = client.list_all_entities("provider", "Provider").await.ok().map(live_ids);
-    let live_agreements = client.list_all_entities("agreement", "Agreement").await.ok().map(live_ids);
+    let live_providers = client.infra_list("provider", "Provider").await.ok().map(live_ids);
+    let live_agreements = client.infra_list("agreement", "Agreement").await.ok().map(live_ids);
     let is_live = |set: &Option<std::collections::HashSet<String>>, row: &Value| match (set, row.get("id").and_then(|v| v.as_str())) {
         (Some(s), Some(id)) => s.contains(id),
         _ => true, // could not check
@@ -3387,7 +3405,7 @@ async fn query_raid_readiness(client: &CosmosClient, args: &Value) -> Vec<Conten
             // the planet is raidable while it is away.
             let mut fleet_home = false;
             if !fleet_id.is_empty() {
-                if let Ok(fl) = client.query_entity("fleet", &fleet_id).await {
+                if let Ok(fl) = client.entity("fleet", &fleet_id).await {
                     let f = fl.get("Fleet");
                     let loc = f.and_then(|x| x.get("locationId")).and_then(|x| x.as_str());
                     let status = f.and_then(|x| x.get("status")).and_then(|x| x.as_str());

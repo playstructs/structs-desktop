@@ -64,7 +64,7 @@ pub async fn execute(
                 .and_then(|vp| vp.player_id.clone())
                 .unwrap_or_else(|| p.to_string())
         };
-        match client.query_entity("player", &pid).await {
+        match client.entity("player", &pid).await {
             Ok(v) => {
                 let planet = v
                     .get("Player")
@@ -79,7 +79,7 @@ pub async fn execute(
         }
     } else if let Some(planet) = params.planet_id.clone().filter(|s| !s.is_empty()) {
         // Planet given → look up its owner.
-        let owner = match client.query_entity("planet", &planet).await {
+        let owner = match client.entity("planet", &planet).await {
             Ok(v) => v
                 .get("Planet")
                 .and_then(|x| x.get("owner"))
@@ -213,7 +213,7 @@ pub async fn mcp_render_map(app: tauri::AppHandle, player: String) -> Result<Str
             .and_then(|vp| vp.player_id.clone())
             .unwrap_or_else(|| player.clone())
     };
-    let planet = match client.query_entity("player", &pid).await {
+    let planet = match client.entity("player", &pid).await {
         Ok(v) => v
             .get("Player")
             .and_then(|x| x.get("planetId"))

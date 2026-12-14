@@ -339,6 +339,29 @@ fn ensure_restored() {
 }
 
 fn persist_memory() {
+    // The set only ever grew: a struct destroyed or pruned stayed "built"
+    // here forever (and on disk). The trusted snapshot is the existence test.
+    if crate::mcp::perception::trusted() {
+        let gone: Vec<String> = BUILT_CACHE
+            .lock()
+            .map(|b| {
+                crate::mcp::perception::with_snapshot(|s| {
+                    b.iter()
+                        .filter(|id| !s.struct_exists(id) || s.struct_status(id) & crate::mcp::perception::status::DESTROYED != 0)
+                        .cloned()
+                        .collect()
+                })
+                .unwrap_or_default()
+            })
+            .unwrap_or_default();
+        if !gone.is_empty() {
+            if let Ok(mut b) = BUILT_CACHE.lock() {
+                for id in &gone {
+                    b.remove(id);
+                }
+            }
+        }
+    }
     let m = BuildMemory {
         built: BUILT_CACHE.lock().map(|b| b.clone()).unwrap_or_default(),
         backoff: INITIATE_BACKOFF.lock().map(|b| b.clone()).unwrap_or_default(),

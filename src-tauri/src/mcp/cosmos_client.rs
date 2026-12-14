@@ -690,6 +690,26 @@ impl CosmosClient {
         crate::mcp::perception::entity(self, entity_type, id).await
     }
 
+    /// A guild / substation / allocation / provider / agreement / reactor /
+    /// struct-type record through the shared infra cache (`mcp::infra`):
+    /// memory while fresh, dropped when our own act changes these stores.
+    /// THE way to read one for a window or a plan; a read that decides a
+    /// signature uses `query_entity`.
+    pub async fn infra_entity(&self, entity_type: &str, id: &str) -> Result<Value, String> {
+        crate::mcp::infra::entity(self, entity_type, id).await
+    }
+
+    /// Every row of one of those stores through the shared infra cache.
+    pub async fn infra_list(&self, entity_type: &str, list_key: &str) -> Result<Vec<Value>, String> {
+        crate::mcp::infra::list(self, entity_type, list_key).await
+    }
+
+    /// [`Self::infra_list`] read from the network now (a "create it if it is
+    /// not there" decision), refreshing the cache.
+    pub async fn infra_list_live(&self, entity_type: &str, list_key: &str) -> Result<Vec<Value>, String> {
+        crate::mcp::infra::list_live(self, entity_type, list_key).await
+    }
+
     /// The chain's own answer, always a network read. Prefer `entity` unless
     /// the chain must be the authority (a send guard, a pre-sign failover).
     pub async fn query_entity(&self, entity_type: &str, id: &str) -> Result<Value, String> {

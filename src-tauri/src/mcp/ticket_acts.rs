@@ -875,7 +875,7 @@ pub async fn reading(client: &CosmosClient, pid: &str) -> Result<Reading, String
     let sub = crate::mcp::energy_card::substation_of(&p);
     let mut r = Reading { capacity: g("capacity"), load: g("load"), structs_load: g("structsLoad"), substation: sub.clone(), ..Default::default() };
     if is_kind(&sub, ObjectKind::Substation) {
-        if let Ok(v) = client.query_entity("substation", &sub).await {
+        if let Ok(v) = client.infra_entity("substation", &sub).await {
             let sg = v.get("gridAttributes");
             r.share = num(sg.and_then(|g| g.get("connectionCapacity")));
             r.connections = num(sg.and_then(|g| g.get("connectionCount"))) as u64;
@@ -907,7 +907,7 @@ fn needs_on(sub: &str) -> Vec<(String, f64)> {
 }
 
 pub async fn sub_facts(client: &CosmosClient, id: &str) -> Result<SubFacts, String> {
-    let v = client.query_entity("substation", id).await.map_err(|e| format!("could not read substation {id}: {e}"))?;
+    let v = client.infra_entity("substation", id).await.map_err(|e| format!("could not read substation {id}: {e}"))?;
     let ga = v.get("gridAttributes");
     let g = |k: &str| num(ga.and_then(|g| g.get(k)));
     let name = v.pointer("/Substation/name").and_then(|n| n.as_str()).unwrap_or("").trim().to_string();
@@ -924,7 +924,7 @@ pub async fn sub_facts(client: &CosmosClient, id: &str) -> Result<SubFacts, Stri
 
 async fn allocation_power(client: &CosmosClient, id: &str) -> u64 {
     client
-        .query_entity("allocation", id)
+        .infra_entity("allocation", id)
         .await
         .ok()
         .map(|v| num(v.pointer("/gridAttributes/power")) as u64)
@@ -952,9 +952,9 @@ fn index_of(id: &str) -> u64 {
 }
 
 pub async fn sell_facts(client: &CosmosClient, pid: &str, guild: &str) -> Result<SellFacts, String> {
-    let providers = client.list_all_entities("provider", "Provider").await.map_err(|e| format!("could not list providers: {e}"))?;
-    let allocations = client.list_all_entities("allocation", "Allocation").await.map_err(|e| format!("could not list allocations: {e}"))?;
-    let substations = client.list_all_entities("substation", "Substation").await.map_err(|e| format!("could not list substations: {e}"))?;
+    let providers = client.infra_list("provider", "Provider").await.map_err(|e| format!("could not list providers: {e}"))?;
+    let allocations = client.infra_list("allocation", "Allocation").await.map_err(|e| format!("could not list allocations: {e}"))?;
+    let substations = client.infra_list("substation", "Substation").await.map_err(|e| format!("could not list substations: {e}"))?;
     let mut facts = SellFacts { pid: pid.to_string(), guild: guild.to_string(), ..Default::default() };
     let mine = providers
         .iter()
@@ -971,8 +971,8 @@ pub async fn sell_facts(client: &CosmosClient, pid: &str, guild: &str) -> Result
         };
         let mut rank = false;
         if !guild.is_empty() {
-            if let Ok(v) = client.lcd_get(&format!("/structs/guild_rank_permission/object/{id}/guild/{guild}")).await {
-                rank = rank_granted(&crate::mcp::crew::parse_rank_records(&v));
+            if let Ok(rows) = crate::mcp::signer::rank_records(client, &id, &guild).await {
+                rank = rank_granted(&rows);
             }
         }
         facts.feeding = find_alloc(&allocations, client, pid, pid, &sub).await;
@@ -1206,7 +1206,7 @@ pub struct ProviderTerms {
 }
 
 async fn provider_terms(client: &CosmosClient, id: &str) -> Result<ProviderTerms, String> {
-    let v = client.query_entity("provider", id).await.map_err(|e| format!("could not read provider {id}: {e}"))?;
+    let v = client.infra_entity("provider", id).await.map_err(|e| format!("could not read provider {id}: {e}"))?;
     let p = v.get("Provider").cloned().unwrap_or(v);
     let n = |k: &str| num(p.get(k)) as u64;
     Ok(ProviderTerms {
@@ -1296,15 +1296,10 @@ async fn preview_rent(args: &Value) -> Result<Preview, String> {
             let ok = if g.is_empty() {
                 false
             } else {
-                client
-                    .lcd_get(&format!("/structs/guild_rank_permission/object/{provider}/guild/{g}"))
+                let bit = crate::mcp::guild_admin::bits::PROVIDER_OPEN;
+                crate::mcp::signer::rank_records(&client, &provider, &g)
                     .await
-                    .ok()
-                    .map(|v| {
-                        let bit = crate::mcp::guild_admin::bits::PROVIDER_OPEN;
-                        crate::mcp::crew::parse_rank_records(&v).iter().any(|(p, r)| p & bit == bit && *r >= 1)
-                    })
-                    .unwrap_or(false)
+                    .is_ok_and(|rows| rows.iter().any(|(p, r)| p & bit == bit && *r >= 1))
             };
             if !ok {
                 pv = pv.refuse(format!("Rent not sent · {label} sells to its guild's members only"), "guild_market");
@@ -1368,7 +1363,7 @@ async fn reactor_of(client: &CosmosClient, args: &Value) -> (String, f64) {
     let c = if id.is_empty() {
         0.04
     } else {
-        client.query_entity("reactor", &id).await.ok().map(|v| num(v.pointer("/Reactor/defaultCommission"))).unwrap_or(0.04)
+        client.infra_entity("reactor", &id).await.ok().map(|v| num(v.pointer("/Reactor/defaultCommission"))).unwrap_or(0.04)
     };
     (id, c)
 }
@@ -1501,7 +1496,7 @@ async fn preview_feed(args: &Value) -> Result<Preview, String> {
     let me = primary_id();
     let client = CosmosClient::new();
     let sub = sub_facts(&client, &target).await?;
-    let rows = client.list_all_entities("allocation", "Allocation").await.unwrap_or_default();
+    let rows = client.infra_list("allocation", "Allocation").await.unwrap_or_default();
 
     // ── Needed: the dark (the guild owes it) and your births ──
     let need = f(args, &["need_share_mw"]).unwrap_or_else(|| sub.need_share());
@@ -1726,7 +1721,7 @@ async fn from_options(client: &CosmosClient, target: &SubFacts, mw: f64, commiss
     if g.is_empty() || mw <= 0.0 {
         return out;
     }
-    let subs = client.list_all_entities("substation", "Substation").await.unwrap_or_default();
+    let subs = client.infra_list("substation", "Substation").await.unwrap_or_default();
     for row in subs.iter().filter(|r| str_of(r, "owner") == g && str_of(r, "id") != target.id) {
         let Ok(f) = sub_facts(client, &str_of(row, "id")).await else { continue };
         let after = f.share_with(0.0, mw, 0);
@@ -1794,7 +1789,7 @@ async fn preview_approve(args: &Value) -> Result<Preview, String> {
     let guild = act_guild(args);
     let entry = if substation.is_empty() && !guild.is_empty() {
         client
-            .query_entity("guild", &guild)
+            .infra_entity("guild", &guild)
             .await
             .ok()
             .map(|g| crate::mcp::guild_membership::Policy::from_guild(g.get("Guild").unwrap_or(&g)).entry_substation)
@@ -2258,7 +2253,7 @@ async fn purses(client: &CosmosClient, me: &str) -> Vec<Purse> {
         let (verb, object) = fund_signs_for(&id, me);
         let res = signer::signer_for_with(client, verb, &object).await.ok();
         let owner_name = if is_kind(&id, ObjectKind::Guild) {
-            client.query_entity("guild", &id).await.ok().map(|g| signer::owner_in(&g, "Guild")).filter(|o| !o.is_empty()).map(|o| feed::name_of(&o))
+            client.infra_entity("guild", &id).await.ok().map(|g| signer::owner_in(&g, "Guild")).filter(|o| !o.is_empty()).map(|o| feed::name_of(&o))
         } else {
             None
         };
@@ -2848,7 +2843,7 @@ async fn rebuild_steps(pv: &Value, act: &str, args: &Value) -> Result<Vec<Step>,
         "feed" => {
             let target = s(args, &["substation", "substation_id"]);
             let client = CosmosClient::new();
-            let rows = client.list_all_entities("allocation", "Allocation").await.unwrap_or_default();
+            let rows = client.infra_list_live("allocation", "Allocation").await.unwrap_or_default();
             let (reactor, commission) = reactor_of(&client, args).await;
             let mut sources = Vec::new();
             for row in args.get("sources").and_then(|v| v.as_array()).cloned().unwrap_or_default() {
