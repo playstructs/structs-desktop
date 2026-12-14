@@ -369,15 +369,15 @@ a.bx.sx-row.sx-door-row { padding-inline-end: 18px; }
 [dir="rtl"] .bx.sx-row.sx-door-row > .sui-icon.icon-chevron-right { transform: translateY(-50%) scaleX(-1); }
 
 /* ── Review round 2 (2026-12-12), shell and kit ───────────────────────────────────────────────────────── */
-/* The screen before, while the next one is read: dimmed, inert, over the screen (shell.js keepPrevious). A read
-   that answers at once never shows it dimmed. */
+/* A screen being read: the page is empty but for one centred line that changes (shell.js keepPrevious). Nothing
+   of the screen before stays on show. A read that answers at once never shows it. */
 .sx-body { position: relative; }
 .sx-fit.sx-wait { visibility: hidden; }
 .sx-prev { position: absolute; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; visibility: visible; }
-.sx-prev > .sx-prev-old { display: flex; flex-direction: column; gap: var(--spacing-md); min-height: 0; opacity: 0.4; animation: sx-prev-dim 0.25s steps(2, end); }
-.sx-prev > .sx-prev-note { position: absolute; inset-inline-end: var(--spacing-md); top: var(--spacing-xs); z-index: 1; align-self: auto; opacity: 0; animation: sx-prev-note 0.01s linear 0.25s forwards; }
-@keyframes sx-prev-dim { from { opacity: 1; } to { opacity: 0.4; } }
-@keyframes sx-prev-note { to { opacity: 1; } }
+.sx-prev[hidden] { display: none; }
+.sx-wait-screen { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--spacing-lg); height: 100%; text-align: center; }
+.sx-wait-line { color: var(--text-hint); max-width: 100%; }
+
 /* A ticket's label is read whole beside its value. */
 /* (It breaks between its words, never inside one, and never gives way to its value.) */
 .sx-ticket-row > .sx-ticket-label { white-space: normal; overflow-wrap: break-word; overflow: visible; text-overflow: clip; flex: 0 0 auto; max-width: 45%; min-width: 0; }
@@ -431,57 +431,64 @@ a.bx.sx-row.sx-door-row { padding-inline-end: 18px; }
 .sx-place > .sx-place-id { flex: none; }
 
 /* ── The dossier (dossier.js): one page per object ───────────────────────────────────────────────────── */
-/* The page is as tall as the room: what stands at the foot (DO, CHAIN RECORD) stays at the foot. */
+/* The page is as tall as the room: what stands at the foot (ACTIONS, CHAIN RECORD) stays at the foot. */
 .sx-dossier { display: flex; flex-direction: column; gap: var(--spacing-md); min-width: 0; flex: 1 1 auto; align-self: stretch; text-align: left; }
 .sx-dossier-ctl { min-height: 24px; gap: var(--spacing-md); flex-wrap: wrap; }
-.sx-dossier-ctl > .sx-dossier-views { align-self: center; flex: 0 1 auto; }
+/* The views of a player: the screen nav's own items, on the control line. */
+.sx-dossier-views { display: flex; flex: 0 1 auto; align-self: center; gap: var(--spacing-sm); min-width: 0; }
+.sx-dossier-views[hidden] { display: none; }
+.sx-dossier-views > a { padding: var(--spacing-xs) var(--spacing-md); }
 .sx-dossier-ctl > .sx-dossier-find { flex: 0 1 180px; min-width: 0; }
 .sx-dossier-ctl > .sx-dossier-find > input { min-width: 0; width: 100%; }
 .sx-dossier-finddoor { display: inline-flex; align-items: center; gap: var(--spacing-sm); flex: none; min-height: 18px; }
 .sx-dossier-found { gap: 0; }
-.sx-dossier-found:empty, .sx-dossier-part:empty, .sx-dossier-slot:empty { display: none; }
-/* The header band: the mark, the name and one loud badge, the state under them; the standing as a second row. */
-.sx-dossier-hero { display: flex; flex-direction: column; box-sizing: border-box; border: 1px solid var(--border); background: var(--surface-default); min-width: 0; }
-.sx-dossier-hero > .sx-loading, .sx-dossier-hero > .ln, .sx-dossier-hero > .col { margin: var(--spacing-sm); }
-.sx-dossier-top { display: flex; align-items: center; gap: var(--spacing-md); padding: var(--spacing-sm); min-width: 0; }
-.sx-dossier-id { flex: 1; gap: 2px; min-width: 0; }
-.sx-dossier-name { min-height: 24px; gap: var(--spacing-md); }
-.sx-dossier-name > .sui-text-display:first-child { min-width: 0; line-height: 22px; }
-.sx-dossier-state { min-height: 18px; gap: var(--spacing-sm); flex-wrap: wrap; row-gap: 2px; }
+.sx-dossier-found:empty, .sx-dossier-part:empty, .sx-dossier-slot:empty, .sx-dossier-kind:empty { display: none; }
+/* The heading, unboxed: the art, the NAME, its KIND under it, one line of state; what leads elsewhere at the right. */
+.sx-dossier-hero { display: flex; flex-direction: column; min-width: 0; }
+.sx-dossier-head { display: flex; align-items: stretch; gap: var(--spacing-lg); min-width: 0; }
+.sx-dossier-mark { flex: none; }
+.sx-dossier-id { flex: 1; gap: 0; min-width: 0; justify-content: center; align-items: flex-start; }
+.sx-dossier-name { max-width: 100%; }
+.sx-dossier-loud { flex: none; white-space: nowrap; }
+.sx-dossier-state { min-height: 18px; gap: var(--spacing-sm); flex-wrap: wrap; row-gap: var(--spacing-xs); }
 .sx-dossier-slot { display: inline-flex; flex: none; align-items: center; gap: var(--spacing-sm); }
+.sx-dossier-side { flex: none; gap: var(--spacing-sm); align-items: flex-end; justify-content: center; }
+.sx-dossier-count { display: inline-flex; align-items: center; gap: var(--spacing-sm); text-decoration: none; }
 .sx-dossier-doors { display: flex; gap: var(--spacing-sm); flex: none; }
 .sx-dossier-door { display: inline-flex; flex: none; }
 .sx-dossier-door:hover > .pp, .sx-dossier-door:focus-visible > .pp { background: var(--surface-player-highlight); }
-.sx-dossier-doors > .sui-screen-btn { margin: 0; }
-.sx-dossier-mark { flex: none; }
-.sx-dossier-under { border-top: 1px solid var(--border-subtle); padding: var(--spacing-sm); min-width: 0; }
-.sx-dossier-count, .sx-dossier-unread { flex: none; gap: 0; align-items: flex-end; text-decoration: none; }
-.sx-dossier-unread { padding: 0 var(--spacing-md); border: 1px solid var(--text-warning); align-items: flex-start; }
-/* A badge in the display face: a title, a state, a stance. */
-.sx-dossier-badge { flex: none; box-sizing: border-box; height: 22px; line-height: 20px; padding: 0 var(--spacing-md); white-space: nowrap; color: var(--accent-primary); border: 1px solid var(--accent-primary); }
-.sx-dossier-badge[data-tone="solid"] { background: var(--accent-primary); color: var(--text-player-inverted); }
-.sx-dossier-badge[data-tone="warning"] { color: var(--text-warning); border-color: var(--text-warning); }
-.sx-dossier-badge[data-tone="destructive"] { color: var(--accent-destructive); border-color: var(--accent-destructive); }
-/* The body: stat tiles, then sections in columns. */
+/* The body: boxes in columns. A box is a tag over a bordered body of plain rows. */
 .sx-dossier-body { display: flex; flex-direction: column; gap: var(--spacing-md); min-width: 0; }
-.sx-dossier-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--spacing-md); align-items: stretch; }
-.sx-dossier-tile { gap: 0; padding: 3px var(--spacing-sm) 3px var(--spacing-md); background: var(--surface-default); }
-.sx-dossier-fig { min-height: 22px; gap: var(--spacing-sm); align-items: baseline; }
-.sx-dossier-fig > .sui-text-display { line-height: 22px; min-width: 0; }
-/* An Alpha figure in a stat tile wears the tile's display face, like every other tile's figure; its mark stays small. */
-.sx-dossier-fig > .sui-text-display > .sx-alpha { font: inherit; letter-spacing: inherit; color: inherit; line-height: inherit; }
 .sx-dossier-cols { display: grid; gap: var(--spacing-md); align-items: start; min-width: 0; }
 .sx-dossier-col { gap: var(--spacing-md); min-width: 0; }
 .sx-dossier-sec > .sui-data-card-body { padding: var(--spacing-sm) var(--spacing-md); gap: 0; }
 .sx-dossier-sec .ln.sx-tight { min-height: 18px; gap: var(--spacing-sm); }
 .sx-dossier-rule { border-top: 1px solid var(--border-subtle); }
-.sx-dossier-sec .ln.sx-tight.sx-dossier-top-award { min-height: 26px; gap: var(--spacing-md); align-items: center; }
-.sx-dossier-top-award > .sui-text-display { width: 36px; flex: none; line-height: 22px; }
-/* A planet at a glance: its two large readings, and its own map in miniature (one window an ambit). */
-.sx-dossier-view { display: grid; grid-template-columns: 188px minmax(0, 1fr); gap: var(--spacing-md); align-items: stretch; min-width: 0; }
-.sx-dossier-pairbox { flex-direction: row; align-items: flex-start; gap: var(--spacing-lg); padding: var(--spacing-sm) var(--spacing-md); background: var(--surface-default); }
-.sx-dossier-pairbox .sui-text-display { line-height: 24px; }
-.sx-dossier-pairbox .sui-progress-bar { margin-top: 3px; }
+/* A planet's row keeps its door on the line: the name gives way. */
+.sx-dossier-sec .ln:has(> .sx-place) { flex-wrap: nowrap; }
+.sx-dossier-tag { max-width: 100%; box-sizing: border-box; white-space: normal; }
+/* A row that holds a figure in the display face: what it is at the left, the figure at the right. */
+.sx-dossier-reading { gap: var(--spacing-sm); }
+.sx-dossier-reading > .col { min-width: 0; }
+.sx-dossier-reading > .sui-text-display { flex: none; }
+/* An Alpha figure in such a row wears the row's display face, like every other figure; its mark stays small. */
+.sx-dossier-reading > .sui-text-display > .sx-alpha { font: inherit; letter-spacing: inherit; color: inherit; line-height: inherit; }
+/* A tier's numeral at the end of a row, in a column of its own so the pips line up down the box. */
+.sx-dossier-num { flex: none; width: 16px; text-align: right; }
+.sx-dossier-fam:not([data-state="held"]) > .sx-award-pips, .sx-dossier-award[data-state="none"] > .sx-award-pips, .sx-dossier-award[data-state="unknown"] > .sx-award-pips { opacity: 0.5; }
+/* In a row the six pips are three wide each. */
+.sx-dossier-fam > .sx-award-pips, .sx-dossier-award > .sx-award-pips { width: 23px; }
+/* An award is a row of its family's box; pressed, it is the chosen one. */
+a.sx-dossier-award, a.sx-dossier-ambit { text-decoration: none; cursor: pointer; }
+a.sx-dossier-award:hover, a.sx-dossier-award:focus-visible, a.sx-dossier-ambit:hover, a.sx-dossier-ambit:focus-visible, .sx-dossier-ambit.sx-on { background: var(--surface-player-highlight); }
+.sx-dossier-from { justify-content: space-between; gap: var(--spacing-xs); }
+.sx-dossier-ambit { display: inline-flex; align-items: center; gap: var(--spacing-xs); flex: none; }
+/* Readings across the room, a tagged box each: a guild's strength, a planet's ore and shield. */
+.sx-dossier-strength { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--spacing-md); align-items: stretch; min-width: 0; }
+.sx-dossier-readings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--spacing-md); align-items: stretch; min-width: 0; }
+.sx-dossier-big > .sui-data-card-body { flex: 1 1 auto; justify-content: center; }
+/* A planet at a glance: its two readings, and its own map in miniature (one window an ambit). */
+.sx-dossier-view { display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: var(--spacing-md); align-items: stretch; min-width: 0; }
 .sx-dossier-map { position: relative; display: flex; gap: 2px; box-sizing: border-box; border: 1px solid var(--border); background: var(--border); min-width: 0; min-height: 58px; }
 .sx-dossier-map:hover, .sx-dossier-map:focus-visible { border-color: var(--accent-primary); }
 .sx-dossier-map-win { position: relative; display: flex; flex: 1; min-width: 0; overflow: hidden; background: var(--page-background); }
@@ -489,156 +496,69 @@ a.bx.sx-row.sx-door-row { padding-inline-end: 18px; }
 .sx-dossier-map-row > i { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; background-size: cover; background-position: center; }
 .sx-dossier-map-tag { position: absolute; left: 0; top: 0; width: 16px; height: 16px; display: flex; align-items: center; justify-content: center; background: var(--surface-default); }
 .sx-dossier-map-cap { position: absolute; right: 0; bottom: 0; display: flex; align-items: center; height: 16px; padding: 0 var(--spacing-sm); background: var(--surface-default); }
-.sx-dossier-struct { min-height: 18px; }
 /* A reading each way: the label, then the two sides in columns of their own. */
 .sx-dossier-pair { display: grid; grid-template-columns: minmax(0, 1fr) 72px 72px; align-items: center; align-self: stretch; min-height: 16px; }
 .sx-dossier-pair > :nth-child(n + 2) { text-align: right; }
 .sx-dossier-pair.sx-head { min-height: 18px; border-bottom: 1px solid var(--border-subtle); }
-.sx-dossier-pair.sx-large { min-height: 22px; }
-.sx-dossier-pair.sx-large > .sui-text-display { line-height: 22px; }
 /* US and THEM across the room, the stance between them. */
 .sx-dossier-between { display: grid; grid-template-columns: minmax(0, 1fr) 150px minmax(0, 1fr); gap: var(--spacing-md); align-items: center; align-self: stretch; }
 .sx-dossier-half { gap: var(--spacing-sm); align-items: baseline; min-height: 16px; flex-wrap: wrap; }
-.sx-dossier-half > .sui-text-display { line-height: 24px; }
 /* A planet's slots in one ambit: a square each, filled where a struct stands. */
 .sx-dossier-slots { display: inline-flex; gap: 2px; flex: none; }
 .sx-dossier-slots > i { width: 8px; height: 8px; box-sizing: border-box; border: 1px solid var(--border); background: var(--surface-default); }
 .sx-dossier-slots > i.sx-on { border-color: var(--accent-primary); background: var(--accent-primary); }
-/* The foot: the acts in one line, then the chain record. */
+/* ACTIONS: stacked where the box closes a column, one line at the foot. What an act answered stands under it. */
 .sx-dossier-foot { display: flex; flex-direction: column; gap: var(--spacing-sm); margin-top: auto; min-width: 0; }
-.sx-dossier-do { min-height: 24px; gap: var(--spacing-md); flex-wrap: wrap; row-gap: var(--spacing-xs); }
-.sx-dossier-do > .sui-screen-btn { margin: 0; }
-.sx-dossier-do[hidden] { display: none; }
-.sx-dossier-chain { border-color: var(--border-subtle); min-height: 22px; }
-.sx-dossier-chain[data-open="true"] { border-bottom: 0; border-color: var(--border); }
-.sx-dossier-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: var(--spacing-xl); row-gap: 0; padding: var(--spacing-sm) var(--spacing-md); }
-.sx-dossier-field { min-height: 14px; gap: var(--spacing-md); min-width: 0; }
+.sx-dossier-actslot { gap: var(--spacing-sm); }
+.sx-dossier-actslot > .col:empty, .sx-dossier-actslot:not(:has(> .col > *)) { display: none; }
+.sx-dossier-acts { gap: var(--spacing-sm); }
+.ln.sx-dossier-acts { gap: var(--spacing-md); flex-wrap: wrap; row-gap: var(--spacing-xs); }
+.sx-dossier-acts > .sui-screen-btn { margin: 0; }
+.col.sx-dossier-acts > .sui-screen-btn { align-self: stretch; }
+/* CHAIN RECORD: shut, one quiet ruled line; opened, a box of the chain's own fields. */
+.ln.sx-dossier-chain { min-height: 18px; gap: var(--spacing-sm); border-top: 1px solid var(--border-subtle); }
+.sx-dossier-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: var(--spacing-xl); row-gap: 0; }
+.sx-dossier-field { min-width: 0; }
 .sx-dossier-field > :last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @container sx-room (max-width: 620px) {
   .sx-dossier-cols { grid-template-columns: minmax(0, 1fr) !important; }
-  .sx-dossier-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sx-dossier-strength { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sx-dossier-between { grid-template-columns: minmax(0, 1fr); }
   .sx-dossier-view { grid-template-columns: minmax(0, 1fr); }
   .sx-dossier-fields { grid-template-columns: minmax(0, 1fr); }
-  .sx-dossier-top { flex-wrap: wrap; }
-  .sx-dossier-name { flex-wrap: wrap; }
+  .sx-dossier-head { flex-wrap: wrap; }
 }
 
-/* ── Awards (awards.js): the standing, the rack, the hull tally, versus ──────────────────────────────── */
-/* The standing: six family emblems across the header, each the tier of its defining counter. Filled plates (not
-   outlined boxes): they are readings, not doors. */
-.sx-standing { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--spacing-xs); align-self: stretch; min-width: 0; }
-.sx-standing-fam { display: flex; align-items: center; gap: var(--spacing-sm); min-width: 0; }
-.sx-standing-fam[data-state="unknown"] { opacity: 0.45; }
-.sx-standing-plate { flex: none; width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; background: var(--page-background); color: var(--text-hint); }
-.sx-standing-fam[data-state="held"] > .sx-standing-plate { background: var(--surface-player-highlight); color: var(--accent-primary); }
-.sx-standing-text { display: flex; flex-direction: column; min-width: 0; }
-.sx-standing-name { text-transform: uppercase; line-height: 12px; color: var(--text-hint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sx-standing-fam[data-state="held"] .sx-standing-name { color: var(--text-body); }
-.sx-standing-line { display: flex; align-items: center; gap: var(--spacing-sm); min-height: 20px; }
-.sx-standing-num { line-height: 20px; }
-.sx-standing-fam:not([data-state="held"]) .sx-award-pips { opacity: 0.5; }
-/* No tier is said quietly: a small 0 (or —), never a large one. */
-.sx-standing-fam:not([data-state="held"]) .sx-standing-num, .sx-award-side[data-tier="0"] > .sx-award-vs-num, .sx-award-side[data-tier=""] > .sx-award-vs-num { font-size: 8px; }
-.sx-award-amb[data-zero="true"] > .sui-icon { opacity: 0.4; }
-@container sx-room (max-width: 620px) { .sx-standing { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: var(--spacing-sm); } }
-/* Six pips, lit to the tier. A feat has one. */
+/* ── Awards (awards.js): pips and marks; the hull tally and versus (dossier.js) ───────────────────────── */
+/* Six pips, lit to the tier. */
 .sx-award-pips { display: inline-flex; flex: none; gap: 1px; width: 30px; }
 .sx-award-pips > i { flex: 1; height: 4px; background: var(--border-subtle); }
 .sx-award-pips > i.sx-on { background: var(--accent-primary); }
-/* An award's mark: a struct sprite or an icon, in a square. */
+/* An award's mark: a struct sprite or an icon, in a square. One not held is in the hint tone. */
 .sx-award-art { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; overflow: hidden; }
 .sx-award-art > img { width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
 .sx-award-art.sx-award-glyph { color: var(--accent-secondary); }
+.sx-award-art.sx-award-glyph[data-quiet] { color: var(--text-hint); }
 /* A sprite icon has its own size (16 to 32): in a mark it is drawn at the mark's. */
 .sx-award-art.sx-award-glyph > i.sui-icon:not([class*=" icon-"]) { width: 100%; height: 100%; }
-.sx-award-chip > i.sui-icon, .sx-award-badge > i.sui-icon, .sx-award-ambit > i.sui-icon { width: 16px; height: 16px; flex: none; }
-/* The rack: one band a family: its plate in the first column, then its awards. */
-.sx-dossier-body:has(> .sx-award-view) { flex: 1 1 auto; }
-.col.sx-award-view { flex: 1 1 auto; }
-/* The columns of tiles a band holds: every band has the same, so the tiles line up down the page. */
-.sx-award-rack { --sx-award-cols: 6; display: flex; flex-direction: column; gap: var(--spacing-sm); flex: 1 1 auto; align-self: stretch; min-width: 0; }
-@container sx-room (min-width: 1210px) { .sx-award-rack { --sx-award-cols: 8; } }
-@container sx-room (min-width: 1480px) { .sx-award-rack { --sx-award-cols: 10; } }
-@container sx-room (max-width: 925px) { .sx-award-rack { --sx-award-cols: 5; } }
-@container sx-room (max-width: 793px) { .sx-award-rack { --sx-award-cols: 4; } }
-@container sx-room (max-width: 661px) { .sx-award-rack { --sx-award-cols: 3; } }
-/* A band: the family's plate at the left, its awards on a fixed grid of columns (the same in every band). */
-.sx-award-band { display: grid; grid-template-columns: 126px minmax(0, 1fr); column-gap: var(--spacing-md); align-items: stretch; min-width: 0; }
-/* With room to spare a band of tiles is a little taller, never more than a fifth. */
-.sx-award-band[data-state="held"] { flex: 1 1 auto; max-height: 66px; min-height: min-content; }
-.sx-award-plate { box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; min-width: 0; padding: 1px 0 1px var(--spacing-md); border-left: 2px solid var(--accent-secondary); background: var(--surface-default); }
-.sx-award-plate[data-form="quiet"] { border-left-color: var(--border); background: none; }
-.sx-award-plate[data-state="unknown"] { opacity: 0.6; }
-.sx-award-fam { line-height: 14px; white-space: nowrap; color: var(--accent-secondary); }
-.sx-award-plate[data-form="quiet"] > .sx-award-fam { color: var(--text-hint); }
-.sx-award-famline { min-height: 16px; gap: var(--spacing-sm); padding-right: var(--spacing-sm); }
-.sx-award-plate[data-form="head"] > .sx-award-famline { min-height: 28px; }
-.sx-award-famnum { line-height: 24px; }
-.sx-award-cells { display: flex; flex-wrap: wrap; gap: var(--spacing-sm); min-width: 0; align-items: stretch; align-content: stretch; }
-/* A tile: an award that is held. Its name, its mark and its figure, its six rungs and its tier. */
-.sx-award { flex: 0 0 calc((100% - (var(--sx-award-cols) - 1) * var(--spacing-sm)) / var(--sx-award-cols)); box-sizing: border-box; display: flex; flex-direction: column; justify-content: space-between; min-width: 0; padding: 1px var(--spacing-sm) 2px var(--spacing-sm); border: 1px solid var(--border); background: var(--surface-default); text-decoration: none; }
-a.sx-award, a.sx-award-chip, a.sx-award-badge, a.sx-award-ambit { cursor: pointer; }
-.sx-award-name { line-height: 12px; white-space: nowrap; min-width: 0; }
-.sx-award-mid { min-height: 24px; gap: var(--spacing-sm); }
-.sx-award-mid > .sx-award-art.sx-award-glyph { color: var(--accent-primary); }
-.sx-award-big { line-height: 24px; white-space: nowrap; }
-.sx-award-big > .sx-alpha { font: inherit; letter-spacing: inherit; color: inherit; line-height: inherit; }
-.sx-award-foot { min-height: 12px; gap: var(--spacing-sm); }
-.sx-award-num { line-height: 12px; flex: none; }
-.sx-award-foot > .sx-award-pips, .sx-award-tier > .sx-award-pips { width: 58px; gap: 2px; }
-.sx-award-foot > .sx-award-pips > i, .sx-award-tier > .sx-award-pips > i { height: 6px; }
-a.sx-award:hover, a.sx-award:focus-visible, a.sx-award-chip:hover, a.sx-award-chip:focus-visible, a.sx-award-badge:hover, a.sx-award-badge:focus-visible, a.sx-award-ambit:hover, a.sx-award-ambit:focus-visible { background: var(--surface-player-highlight); }
-.sx-award.sx-on, .sx-award-chip.sx-on, .sx-award-badge.sx-on { background: var(--surface-player-highlight); border-color: var(--accent-primary); border-style: solid; opacity: 1; }
-/* FIRES FROM: the four ambits two by two inside one tile. */
-.sx-award-ambits { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--spacing-sm); flex: 1 1 auto; align-content: space-evenly; }
-.sx-award-ambit { display: flex; align-items: center; gap: var(--spacing-sm); min-width: 0; min-height: 18px; text-decoration: none; }
-.sx-award-ambit[data-state="none"] > .sui-icon, .sx-award-ambit[data-state="unknown"] > .sui-icon { opacity: 0.4; }
-.sx-award-ambit.sx-on { background: var(--surface-player-highlight); box-shadow: inset 0 -1px 0 var(--accent-primary); }
-/* Not held: one line of chips after the tiles. A chip never recorded is dashed and says —. */
-.sx-award-chips { flex: 1 1 112px; align-self: center; display: flex; flex-wrap: wrap; gap: var(--spacing-xs) var(--spacing-sm); align-items: center; min-width: 0; }
-.sx-award-chip, .sx-award-badge { box-sizing: border-box; display: inline-flex; align-items: center; gap: var(--spacing-sm); flex: none; height: 16px; padding: 0 var(--spacing-sm); border: 1px solid var(--border-subtle); text-decoration: none; }
-.sx-award-chip > .sui-text-label, .sx-award-badge > .sui-text-label { line-height: 14px; }
-.sx-award-chip > .sui-icon { opacity: 0.4; }
-.sx-award-chip[data-state="unknown"] { border: 1px dashed var(--border); opacity: 0.6; }
-.sx-award-badge { height: 20px; border-color: var(--border); background: var(--surface-default); }
-.sx-award-losses { min-height: 16px; gap: var(--spacing-lg); padding-left: var(--spacing-md); flex-wrap: wrap; }
-.sx-award-loss { align-self: auto; gap: var(--spacing-md); }
-@container sx-room (max-width: 529px) {
-  .sx-award-band { grid-template-columns: minmax(0, 1fr); row-gap: var(--spacing-xs); }
-  .sx-award-band[data-state="held"] { max-height: none; }
-  .sx-award-plate, .sx-award-plate[data-form="head"] { flex-direction: row; align-items: center; justify-content: flex-start; gap: var(--spacing-md); }
-  .sx-award-plate > .sx-award-famline { flex: 1 1 auto; align-self: center; }
-  .sx-award-rack { --sx-award-cols: 4; }
-}
-@container sx-room (max-width: 500px) { .sx-award-rack { --sx-award-cols: 3; } }
-@container sx-room (max-width: 380px) { .sx-award-rack { --sx-award-cols: 2; } }
-/* The chosen award, over the rack. */
-.bx.sx-row.sx-award-detail { gap: var(--spacing-lg); padding: 2px var(--spacing-md); min-height: 34px; border-color: var(--accent-primary); flex-wrap: wrap; }
-.sx-award-detail > .sx-award-what { min-width: 0; }
-.sx-award-detail > .sx-award-big { flex: none; }
-.sx-award-tier { align-self: center; flex: none; width: auto; gap: var(--spacing-md); min-height: 24px; }
-.sx-award-tier > .sx-award-num { line-height: 24px; }
-.sx-award-next { gap: 3px; flex: 0 1 144px; min-width: 88px; }
-.sx-award-next > .ln { min-height: 12px; }
-.ln.sx-award-you { flex: none; align-self: center; width: auto; min-height: 24px; gap: var(--spacing-md); padding-left: var(--spacing-lg); border-left: 1px solid var(--border); }
-.sx-sec.sx-award-detail .sx-whole { min-width: 0; }
-.sx-sec.sx-award-detail .ln:has(> .sx-award-art) { align-items: center; }
-
+.sx-award-art.sx-award-glyph[data-quiet] > i.sui-icon:not([class*=" icon-"]) { opacity: 0.4; }
+/* The hull tally. */
+.sx-sec.sx-dossier-hull .sx-whole { min-width: 0; }
+.sx-sec.sx-dossier-hull .ln:has(> .sx-award-art) { align-items: center; }
 .sx-award-hull { gap: var(--spacing-sm); flex-wrap: nowrap; min-width: 0; }
 .sx-award-bar { flex: 1 1 40px; display: flex; min-width: 20px; max-width: 72px; }
 .sx-award-bar > .sui-progress-bar { flex: 1 1 auto; height: 4px; }
+.sx-award-amb[data-zero="true"] > .sui-icon { opacity: 0.4; }
 .t tr.sx-award-total > * { border-bottom: 1px solid var(--border); }
-/* Versus: the verdict, then two sides mirrored around the family's name. */
-.sx-award-verdict { min-height: 24px; gap: var(--spacing-md); flex-wrap: wrap; }
-.sx-award-verdict > .sui-text-display { line-height: 22px; }
+/* Versus: the verdict in the display face, then two sides mirrored around the family's name. */
+.sx-award-verdict { gap: var(--spacing-md); flex-wrap: wrap; }
 .sx-award-vs { display: grid; grid-template-columns: minmax(0, 1fr) 190px minmax(0, 1fr); gap: var(--spacing-md); align-items: center; align-self: stretch; min-height: 24px; box-sizing: border-box; border-bottom: 1px solid var(--border-subtle); }
 .sx-award-vs.sx-head { min-height: 26px; border-bottom-color: var(--border); }
 .sx-award-vs.sx-h2h { min-height: 17px; }
 .sx-award-side { gap: var(--spacing-md); min-width: 0; flex-wrap: nowrap; }
 .sx-award-side > .sx-award-pips { width: 60px; }
 .sx-award-side > .sx-award-pips > i { height: 5px; }
-.sx-award-vs-num { width: 40px; text-align: center; line-height: 22px; flex: none; }
+.sx-award-vs-num { width: 40px; text-align: center; flex: none; }
 .sx-award-vs-fig { width: 62px; flex: none; text-align: right; }
 .sx-award-side[data-flip] > .sx-award-vs-fig { text-align: left; }
 .sx-award-nomark { width: 16px; flex: none; }

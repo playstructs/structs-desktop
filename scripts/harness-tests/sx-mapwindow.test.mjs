@@ -102,7 +102,7 @@ const rail = w => $(w, '.mw-rail'), lit = w => $$(w, '.mw-rail a[aria-current="t
 check('the rail: four ambit icons in the game\'s order, in the game\'s cell, at the left edge', rail(w).classList.contains('sui-status-bar-panel') && $$(w, '.mw-rail a').map(a => a.dataset.ambit).join() === 'space,air,land,water'
   && ['space', 'air', 'land', 'water'].every(a => rail(w).querySelector('.sui-icon-' + a)) && rail(w).getAttribute('role') === 'navigation');
 check('…the default camera lights space, air and land', lit(w) === 'space,air,land');
-check('…with planet slots used of the planet\'s own, on your own planet', $$(w, '.mw-rail a').map(a => a.textContent).join() === '1/4,0/4,3/4,1/4' && /Land\. 3 of 4 planet slots used\. In view/.test($(w, '.mw-rail [data-ambit="land"]').getAttribute('aria-label')));
+check('…icons only: no slot counts beside them, on your own planet either', $$(w, '.mw-rail a').every(a => a.textContent === '') && $(w, '.mw-rail [data-ambit="land"]').getAttribute('aria-label') === 'Land. In view', $(w, '.mw-rail [data-ambit="land"]').getAttribute('aria-label'));
 from(w, { type: 'rv-view', zoom: 0.5, height: 1050, bands: { space: { y: -700, h: 128 }, air: { y: -316, h: 128 }, land: { y: 68, h: 128 }, water: { y: 452, h: 128 } } }); await settle(w);
 check('…and follows the camera: an icon is lit while its band\'s first row is in view', lit(w) === 'land,water', lit(w));
 $(w, '.mw-rail [data-ambit="space"]').click(); await settle(w);

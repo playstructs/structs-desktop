@@ -489,7 +489,7 @@ check('an after-action refusal is shown', /UNKNOWN WINDOW/.test(text(w)));
   const dossier = (hash, fix) => boot({ hash, rooms: ['intel'], fixtures: ['intel'], fix: fix || {}, extra: ['frontend/console/dossier.js'] });
   const tab = win => win.document.querySelector('.sui-screen-nav-item.sui-mod-active').textContent;
   w = await dossier('#lab/dossier'); await settle(w, 140);
-  check('DOSSIER opens on your own player: name, title, n OF 33', tab(w) === 'DOSSIER' && calls(w, 'terminal_achievements')[0].args.player === '1-194' && /MERIDIANINDUSTRIALIST IVAWARDS25 OF 33/.test(text(w)) && !!w.document.querySelector('#workspace .sx-dossier-ctl input'), text(w).slice(0, 200));
+  check('DOSSIER opens on your own player: name, title, n OF 33', tab(w) === 'DOSSIER' && calls(w, 'terminal_achievements')[0].args.player === '1-194' && /MERIDIANINDUSTRIALIST IV1-194.*AWARDS25 OF 33/.test(text(w)) && !!w.document.querySelector('#workspace .sx-dossier-ctl input'), text(w).slice(0, 200));
   check('…with the room\'s own sample data alone (no shared file): every section drawn or said', !/NO SAMPLE DATA/.test(text(w)), (text(w).match(/NO SAMPLE DATA FOR \w+/g) || []).join());
   for (const [old, now] of [['#lab/record', '#lab/dossier/1-194/awards'], ['#lab/record/1-88', '#lab/dossier/1-88/awards'], ['#lab/record/hulls/1-88', '#lab/dossier/1-88/hulls'], ['#lab/record/versus/1-88', '#lab/dossier/1-88/versus'],
     ['#lab/lookup/object/2-8840', '#lab/dossier/2-8840'], ['#lab/lookup/object/1-88', '#lab/dossier/1-88'], ['#lab/lookup', '#lab/dossier']]) {
@@ -497,7 +497,7 @@ check('an after-action refusal is shown', /UNKNOWN WINDOW/.test(text(w)));
     check('the old address ' + old + ' opens the page at ' + now, w.location.hash === now && tab(w) === 'DOSSIER' && !!w.document.querySelector('#workspace .sx-dossier'), w.location.hash);
   }
   await go(w, '#lab/dossier/2-8840'); await settle(w, 140);
-  check('a planet opens as a page: its name, its state, and the chain record shut at the foot', /KORRIN IIOPEN/.test(text(w)) && /CHAIN RECORD16 FIELDSCOPY ADDRESSSHOW$/.test(text(w)) && !w.document.querySelector('.sx-float'), text(w).slice(-80));
+  check('a planet opens as a page: its name, its state, and the chain record shut behind its link at the foot', /KORRIN IIPLANET · OPEN/.test(text(w)) && /CHAIN RECORD$/.test(text(w)) && w.document.querySelector('.sx-dossier-chaindoor').getAttribute('aria-expanded') === 'false' && !w.document.querySelector('.sx-dossier-fields') && !w.document.querySelector('.sx-float'), text(w).slice(-80));
   await go(w, '#lab/dossier/1-610'); await settle(w, 140);
   check('an id that does not exist is said, and 1-61 is not matched inside it', /OBJECT NOT FOUND/.test(text(w)) && !/MARROW/.test(text(w)), text(w).slice(0, 200));
   w = await dossier('#lab/dossier/1-88', { terminal_achievements: refuse('Connection changed while reading this service record. Refresh the record.') }); await settle(w, 140);

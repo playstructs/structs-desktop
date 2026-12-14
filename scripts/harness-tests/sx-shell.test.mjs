@@ -132,6 +132,14 @@ check('merged: a command no room on screen answers still has an owner', (await g
   check('the guild logo sits on the portrait, from the app\'s own data', !!g && g.getAttribute('src').startsWith('data:image/') && /ORBITAL HYDRO/.test(w2.document.getElementById('sx-who').textContent));
   const w3 = await boot({ hash: '#armada', rooms: ['armada'], fix: { desktop_guild_mark: { guild_id: '0-1', name: 'x', image: 'https://evil.test/a.png' } } });
   check('a remote logo address is never drawn', !w3.document.querySelector('#sx-who .sx-who-guild'));
+  /* A fresh launch: the app knows the id before the name and guild. */
+  const w4 = await boot({ hash: '#armada', rooms: ['armada'], fix: {
+    desktop_account_context: { player_id: '1-194', name: null, guild_id: null },
+    mcp_player_profile: { entity: { Player: { id: '1-194', name: 'Tessaly', guildId: '0-7' } } },
+    desktop_guild_mark: a => ({ guild_id: a.guildId, name: 'Tidewright', image: 'data:image/png;base64,AAAA' }),
+  } });
+  const who4 = w4.document.getElementById('sx-who');
+  check('with no name or guild from the app yet, the profile fills both: name, guild name and mark', /TESSALY/.test(who4.textContent) && /TIDEWRIGHT/.test(who4.textContent) && !/1-194/.test(who4.textContent) && !!who4.querySelector('.sx-who-guild img'), who4.textContent);
 }
 
 // Needs you closes on a press anywhere else, and stays for a press inside it.
@@ -365,7 +373,7 @@ check('merged: a command no room on screen answers still has an owner', (await g
   check('A1: a row that holds a checkbox is not a button around it', r1.getAttribute('role') === 'button' && !r2.hasAttribute('role') && r2.tabIndex === 0 && !!r2.querySelector('input[type=checkbox]'));
   check('T1: a bare watt pair gets its unit', K.wattsPair('141M/166M') === '141 MW / 166 MW' && K.wattsPair('7k/10k') === '7 KW / 10 KW' && K.wattsPair('900/2K') === '900 W / 2 KW' && K.wattsPair(null) === '—');
 
-  // W13: a tab switch keeps the screen before, dimmed, while the next one reads
+  // W13: while the next screen reads the page is empty but for one centred, changing line (never the screen before)
   {
     const b = await boot({ hash: '#armada/roster', rooms: ['armada'], fixtures: ['armada'] }), db = b.document;
     let release = null;
@@ -376,9 +384,14 @@ check('merged: a command no room on screen answers still has an owner', (await g
     await go(b, '#one/a'); await settle(b, 40);
     check('W13: a screen that draws at once is shown at once, with nothing kept over it', /FIRST SCREEN/.test(text(b)) && !db.querySelector('.sx-prev') && !db.getElementById('workspace').classList.contains('sx-wait'));
     await go(b, '#one/b'); await settle(b, 40);
-    const layer = db.querySelector('.sx-prev');
-    check('W13: while the next tab reads, the one before stays on show, dimmed and inert', !!layer && /FIRST SCREEN/.test(layer.textContent) && layer.getAttribute('aria-hidden') === 'true' && layer.hasAttribute('inert') && db.getElementById('workspace').classList.contains('sx-wait') && /READING B/.test(text(b)) && !/FIRST SCREEN/.test(text(b)));
-    check('W13: …the kept screen is outside the screen being drawn, and says it is reading', !db.getElementById('workspace').contains(layer) && /READING/.test(layer.querySelector('.sx-prev-note').textContent) && /\.sx-fit\.sx-wait \{ visibility: hidden; \}/.test(css));
+    await settle(b, 160);
+    const layer = db.querySelector('.sx-prev'), line = layer && layer.querySelector('.sx-wait-line');
+    check('W13: while the next tab reads, nothing of the screen before is on show', !!layer && !/FIRST SCREEN/.test(layer.textContent) && !/FIRST SCREEN/.test(db.body.textContent) && db.getElementById('workspace').classList.contains('sx-wait') && !db.getElementById('workspace').contains(layer) && /\.sx-fit\.sx-wait \{ visibility: hidden; \}/.test(css));
+    check('W13: …one line in the display face, in a status that says Loading once; the line itself is not read out', !!line && !layer.hidden && line.classList.contains('sui-text-display') && line.getAttribute('aria-hidden') === 'true' && line.textContent.length > 3 && line.textContent === line.textContent.toUpperCase()
+      && layer.querySelector('.sx-wait-screen').getAttribute('role') === 'status' && /Loading/.test(layer.querySelector('.sx-sr').textContent) && db.querySelector('.sx-body, #sx-body, [aria-busy="true"]') !== null, line && line.textContent);
+    const first = line.textContent; await settle(b, 1250);
+    check('W13: …and the line changes while the wait lasts', db.querySelector('.sx-prev .sx-wait-line').textContent !== first, first);
+    check('W13: the wait is centred and large by the stylesheet, with no screen dimmed under it', /\.sx-wait-screen \{[^}]*align-items: center[^}]*justify-content: center/.test(css) && !/sx-prev-old|sx-prev-note|sx-prev-dim/.test(css));
     release({}); await settle(b, 40);
     check('W13: when the read lands the new screen takes over', !db.querySelector('.sx-prev') && !db.getElementById('workspace').classList.contains('sx-wait') && /SECOND SCREEN/.test(text(b)));
     // W11: the full Messages page puts the dock away

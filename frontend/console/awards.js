@@ -3,7 +3,7 @@
  *   const A = window.ConsoleAwards;
  *   A.FAMILIES            six families (24 awards). The FIRST row of a family is its defining counter: it alone
  *                         sets the family's tier (the standing, the title).
- *   A.FROM                Gunnery's four ambit awards (drawn as ONE tile) · A.FEATS  five feats · A.LOSSES  three
+ *   A.FROM                Gunnery's four ambit awards (drawn as ONE row) · A.FEATS  five feats · A.LOSSES  three
  *                         plain figures that are not awards. A.AWARDS = all 33; A.TOTAL = 33.
  *   A.LADDERS             the rungs of each ladder (THE tuning surface: change a number here and every pip follows)
  *   A.tierOf(value, row)  {tier, next, floor, frac, unknown, rungs}
@@ -13,12 +13,12 @@
  *   A.top(counters, n)    the n best awards, one a family
  *   A.versus(a, b)        the six defining counters like for like, and who leads how many
  *   A.words(counters)     "RAIDER IV · DESTRUCTION III · GUNNERY III"
- *   A.strip(counters)     the standing row (six emblems), a node
+ *   A.strip(counters)     the standing: six rows (a family each), for the page's STANDING box
  *   A.remember(id, ach) · A.cached(id)   the records already read in this window (the menu never reads one)
  *
  * `key` is a counter of terminal_achievements (src-tauri/src/mcp/achievements.rs). A ladder is in the units the
  * Console DISPLAYS: ore as its plain count (the counter's own unit), Alpha in α (the counter is μAlpha: `scale`).
- * A feat has one rung. `short` is what fits on a tile; `name` is the whole name.
+ * A feat has one rung. `short` is what fits on a row; `name` is the whole name.
  */
 (function () {
   'use strict';
@@ -72,7 +72,7 @@
       { key: 'structs_built', name: 'Structs built', short: 'Built', icon: 'sui-icon-deployed-structs' },
     ] },
   ];
-  /* Gunnery's four ambit counters are four awards drawn as ONE tile. */
+  /* Gunnery's four ambit counters are four awards drawn as ONE row. */
   const FROM = [
     { key: 'damage_from_space', name: 'Damage from space', short: 'Space', icon: 'sui-icon-space', ladder: 'damage' },
     { key: 'damage_from_air', name: 'Damage from air', short: 'Air', icon: 'sui-icon-air', ladder: 'damage' },
@@ -197,12 +197,14 @@
     s.append(img);
     return s;
   }
-  /* An award's own mark: its struct sprite, else its icon (the font's `icon-…` or the sprite sheet's `sui-icon-…`). */
-  function mark(row, size) {
+  /* An award's own mark: its struct sprite, else its icon (the font's `icon-…` or the sprite sheet's `sui-icon-…`).
+     `quiet` = the award is not held: the mark is in the hint tone. */
+  function mark(row, size, quiet) {
     if (row.art) return art(row.art, size || 24);
     const s = K.el('span', 'sx-award-art sx-award-glyph'), name = String(row.icon || 'icon-unknown');
     s.style.width = s.style.height = (size || 24) + 'px';
-    s.append(name.startsWith('sui-icon-') ? K.sic(name.slice(9)) : K.ic(name.replace(/^icon-/, ''), 'md'));
+    if (quiet) s.dataset.quiet = '1';
+    s.append(name.startsWith('sui-icon-') ? K.sic(name.slice(9)) : K.ic(name.replace(/^icon-/, ''), (size || 24) >= 24 ? 'md' : 'sm'));
     return s;
   }
   function pips(tier, rungs) {
@@ -211,27 +213,21 @@
     for (let i = 0; i < rungs; i++) w.append(K.el('i', i < tier ? 'sx-on' : null));
     return w;
   }
-  /* The standing: six family emblems, each a filled plate (a reading, not a door), the family's name, the tier of
-     its defining counter as a numeral in the display face, and six pips. A family that was not read is dim with a
-     dash; one read at zero is a quiet 0. */
+  /* The standing: six rows, a family each: its mark, its name, the tier of its defining counter as a numeral and
+     six pips. A family that was not read is in the hint tone with a dash; one read at zero is a quiet 0. The page
+     puts the rows in a box of its own (STANDING). */
   function strip(counters) {
-    const w = K.el('div', 'sx-standing');
-    w.setAttribute('role', 'group'); w.setAttribute('aria-label', 'Standing');
-    for (const s of standing(counters)) {
-      const e = K.el('span', 'sx-standing-fam'), held = s.tier > 0;
+    return standing(counters).map(s => {
+      const held = s.tier > 0, e = K.el('div', 'ln sx-tight sx-dossier-fam');
       e.dataset.family = s.key; e.dataset.tier = s.unknown ? '' : String(s.tier);
       e.dataset.state = s.unknown ? 'unknown' : held ? 'held' : 'none';
       e.title = s.label.toUpperCase() + ' ' + s.roman;
       e.setAttribute('role', 'img'); e.setAttribute('aria-label', s.label + (s.unknown ? ', not recorded' : held ? ', tier ' + s.tier + ' of ' + s.rungs : ', no tier'));
-      const plate = K.el('span', 'sx-standing-plate'); plate.append(K.ic(s.icon.replace(/^icon-/, ''), 'md'));
-      const name = K.el('span', 'sui-text-tiny sx-standing-name', s.label.toUpperCase());
-      const num = K.D(s.roman, held ? 'primary' : 'hint'); num.classList.add('sx-standing-num');
-      const line = K.el('span', 'sx-standing-line'); line.append(num, pips(s.unknown ? 0 : s.tier, s.rungs));
-      const text = K.el('span', 'sx-standing-text'); text.append(name, line);
-      e.append(plate, text);
-      w.append(e);
-    }
-    return w;
+      const num = K.L(s.roman, held ? 'primary' : 'hint'); num.classList.add('sx-dossier-num');
+      const name = K.L(s.label.toUpperCase(), held ? null : 'hint'); name.classList.add('el');
+      e.append(K.ic(s.icon.replace(/^icon-/, ''), 'sm', held ? 'accent-secondary' : 'text-hint'), name, K.sp(), num, pips(s.unknown ? 0 : s.tier, s.rungs));
+      return e;
+    });
   }
 
   window.ConsoleAwards = { FAMILIES, FROM, FEATS, LOSSES, AWARDS, LADDERS, ROMAN, BY_KEY, TOTAL, tierOf, read, entry, all, earned, standing, title, top, words, versus, remember, cached, figure, artSlug, art, artBase: base, mark, pips, strip };

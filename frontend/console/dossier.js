@@ -2,7 +2,7 @@
  *
  *   #lab/dossier                         your own player
  *   #lab/dossier/<id>                    a player, a guild, a planet, anything else the chain holds
- *   #lab/dossier/<player>/awards         …the rack
+ *   #lab/dossier/<player>/awards         …the awards, a box a family
  *   #lab/dossier/<player>/hulls          …the tally
  *   #lab/dossier/<planet>/move           a planet's page with the move ticket open (the map window's move button)
  *   #lab/dossier/<player>/versus[/<p>]   …two players like for like (you, unless the route names the other)
@@ -11,8 +11,10 @@
  * The addresses this page replaced still open it: #lab/lookup/…, #lab/record[/hulls|/versus]/….
  *
  * The frame is the same for every kind: a control line (BACK to where the player came from, the views of a
- * player, find), a header band, sections in columns, the acts (DO), and the chain's own fields shut at the foot
- * (CHAIN RECORD). Every section is read and drawn on its own: one that cannot be read says so and the rest stand.
+ * player, find), the heading (the art, the NAME, its KIND under it, one line of state; unboxed), then boxes in
+ * columns: every panel is a tag over a bordered body of plain rows. The acts are a box of their own (ACTIONS) and
+ * the chain's own fields are shut at the foot (CHAIN RECORD). Every box is read and drawn on its own: one that
+ * cannot be read says so and the rest stand.
  *
  *   Shell.dossier('1-88')   opens the page.
  *
@@ -111,22 +113,39 @@
   /* ── Small pieces ────────────────────────────────────────────────────── */
   /* A portrait from pfp attributes (StructsPfp draws the layers); the member glyph without them. */
   const face = (attrs, size) => K.pp(attrs || null, size);
-  /* A badge in the display face: a player's TITLE, a planet's state, a guild's stance. */
+  /* The heading's art: a portrait is 112 square, and so is the mark that stands in its place. */
+  const ART = 112;
+  function emblem(icon, color) {
+    const s = K.el('span', 'pp sx-icon sx-dossier-mark');
+    s.style.width = s.style.height = ART + 'px'; s.style.color = 'var(--' + (color || 'accent-secondary') + ')';
+    s.append(K.ic(icon, 'lg'));
+    return s;
+  }
+  /* The KIND under a name, and a verdict: the display face in the accent (a player's TITLE, a planet's state). */
+  const LOUD = { solid: 'accent', default: 'accent', warning: 'warning', destructive: 'destructive' };
   function hbadge(text, tone) {
-    const b = K.el('span', 'sui-text-display sx-dossier-badge', text);
-    b.dataset.tone = tone || 'solid';
+    const b = K.D(text, LOUD[tone || 'solid'] || 'accent');
+    b.classList.add('sx-dossier-loud'); b.dataset.tone = tone || 'solid';
     return b;
   }
-  /* A stat tile: the label, the figure in the display face (a quiet word beside it), a quiet line under it. */
-  function tile(label, value, sub, tone, tail) {
-    const b = K.el('div', 'bx sx-dossier-tile'), line = K.el('span', 'ln sx-dossier-fig');
-    line.append(value && value.nodeType ? K.add(K.D('', tone), [value]) : K.D(value == null ? '—' : value, tone));
-    if (tail) line.append(K.L(tail, 'hint'));
-    b.append(K.L(label, 'hint'), line, sub && sub.nodeType ? sub : K.L(sub || ' ', 'hint'));
-    b.dataset.tile = label;
-    return b;
+  const figureOf = (value, tone) => (value && value.nodeType ? K.add(K.D('', tone), [value]) : K.D(value == null ? '—' : value, tone));
+  /* A row of a box that holds a figure: what it is (a quiet word under it), the figure in the display face (a quiet
+     word beside it). */
+  function reading(label, value, sub, tone, tail) {
+    const r = K.el('div', 'ln sx-dossier-reading'), under = sub ? K.L(sub, 'hint') : null, what = K.col(K.L(label, 'hint'), under);
+    what.classList.add('sx-flush'); if (under) { under.classList.add('el'); under.title = String(sub); }
+    K.add(r, [what, K.sp(), figureOf(value, tone), tail ? K.L(tail, 'hint') : null]);
+    r.dataset.reading = label;
+    return r;
   }
-  const tiles = (...t) => K.add(K.el('div', 'sx-dossier-tiles'), t);
+  /* A reading on its own: a tagged box, the figure in the display face (a bar beside it). */
+  function big(label, value, tone, beside) {
+    const s = K.sec(label, K.add(K.el('div', 'ln sx-dossier-reading'), [figureOf(value, tone), beside]));
+    s.classList.add('sx-dossier-sec', 'sx-dossier-big'); s.dataset.reading = label;
+    return s;
+  }
+  /* The columns of a player's page: the player, what they hold and own, what they have done. */
+  const PC = '204px minmax(0, 1fr) minmax(0, 1fr)';
   /* Sections in columns: cols('196px minmax(0, 1.12fr) minmax(0, 1fr)', [a], [b], [c]); one column when narrow. */
   function cols(tpl, ...list) {
     const g = K.el('div', 'sx-dossier-cols');
@@ -136,7 +155,7 @@
   }
   const sec = (title, ...kids) => { const s = K.sec(title, ...kids); s.classList.add('sx-dossier-sec'); s.dataset.sec = String(title).split(' · ')[0]; return s; };
   const ruled = node => { node.classList.add('sx-dossier-rule'); return node; };
-  /* An icon in an outlined box: a door of the header band. */
+  /* An icon in an outlined box: a door of the heading. */
   function door(icon, label, act) {
     const a = K.link('', act); a.replaceChildren(K.ibox(icon, 'accent-secondary', 24));
     a.classList.add('sx-dossier-door'); a.setAttribute('aria-label', label); a.title = label;
@@ -191,14 +210,16 @@
 
   function draw(ctx, root, st) {
     const id = st.id, kind = kindOf(id);
-    const ctl = K.el('div', 'ln sx-dossier-ctl'), found = K.col(), hero = K.el('div', 'sx-dossier-hero'), body = K.el('div', 'sx-dossier-body'), acts = K.el('div', 'ln sx-dossier-do'), chain = K.col(), status = K.col();
+    const ctl = K.el('div', 'ln sx-dossier-ctl'), found = K.col(), hero = K.el('div', 'sx-dossier-hero'), body = K.el('div', 'sx-dossier-body'), chain = K.col(), status = K.col();
+    /* The acts and what an act answered stand together: at the foot, or (a player's overview) closing the first column. */
+    const actBox = K.col(), actSlot = K.el('div', 'col sx-dossier-actslot'); actSlot.append(actBox, status);
     found.classList.add('sx-dossier-found');
-    const foot = K.el('div', 'sx-dossier-foot'); foot.append(status, acts, chain);
+    const foot = K.el('div', 'sx-dossier-foot'); foot.append(actSlot, chain);
     root.replaceChildren(ctl, found, hero, body, foot);
     root.dataset.kind = kind || (OBJ.test(id || '') ? 'object' : ''); root.dataset.view = st.view;
     const R = reads();
     const ui = {
-      id, kind, view: st.view, other: st.other, ctx, R, hero, body, status, root,
+      id, kind, view: st.view, other: st.other, ctx, R, hero, body, status, root, actSlot,
       /* The deep route's act (…/move), taken once: a page read again does not open it again. */
       asked(what) { const was = !!st[what]; st[what] = false; return was; },
       alive: () => ctx.alive() && root.isConnected,
@@ -226,10 +247,12 @@
       /* A reading that fills a place already drawn (a badge, a count): nothing is shown while it is read or when it cannot be. */
       when(keys, fill) { Promise.all(keys.map(k => R.get(k.replace(/\?$/, '')).catch(() => null))).then(v => { if (ui.alive()) { try { fill(...v); } catch (e) { /* that place stays empty */ } } }); },
       name(text) { if (text) names.set(id, String(text)); },
-      /* DO: the acts that apply, the first the one a player most likely came for. items: [label, act, tone]. */
+      /* ACTIONS: the acts that apply, the first the one a player most likely came for. items: [label, act, tone, name].
+         In a column the buttons are stacked; at the foot they are one line, and (but on a player, whose chain record
+         is a line of its own) the line ends with the door to the chain record. */
       acts(items) {
-        const list = items.filter(Boolean), btns = [];
-        acts.replaceChildren(K.L('DO', 'hint'));
+        const list = items.filter(Boolean), btns = [], stack = !foot.contains(actSlot), door = !stack && kind !== 'player' && !!list.length;
+        const line = K.el('div', (stack ? 'col' : 'ln') + ' sx-dossier-acts'); line.dataset.form = stack ? 'stack' : 'row';
         list.forEach((it, i) => {
           const b = K.btn(it[0], it[2] || (i ? 'secondary' : 'primary'), async () => {
             status.replaceChildren();
@@ -238,13 +261,15 @@
             try { await it[1](); } catch (e) { if (status.isConnected) status.replaceChildren(K.failed(e)); }
             btns.forEach(x => K.disable(x, false));
           });
-          btns.push(b); acts.append(b);
+          if (it[3]) b.setAttribute('aria-label', it[3]);
+          btns.push(b); line.append(b);
         });
-        acts.hidden = !list.length;
+        if (door && ui.chainDoor) line.append(K.sp(), ui.chainDoor());
+        actBox.replaceChildren(...(list.length ? [sec('ACTIONS', line)] : []));
+        if (ui.chainInline) ui.chainInline(door);
       },
       reload() { draw(ctx, root, st); },
     };
-    acts.hidden = true;
 
     /* The control line: BACK, the views of a player, the way to another object. */
     const origin = came.get(id) || (st.landing ? came.get('me') : null), word = origin ? placeWord(origin) : '';
@@ -253,7 +278,7 @@
       b.classList.add('sx-dossier-back'); b.setAttribute('aria-label', 'Back to ' + word);
       ctl.append(b);
     }
-    const views = K.el('div', 'ln sx-chips sx-dossier-views'); views.setAttribute('role', 'tablist'); views.hidden = true;
+    const views = K.el('div', 'sx-dossier-views'); views.setAttribute('role', 'tablist'); views.hidden = true;
     ui.views = views;
     ctl.append(views, K.sp(), finder(ctx, st, st.landing || st.find != null, found));
 
@@ -312,24 +337,26 @@
     return a;
   }
 
-  /* The header band: who or what this is (the name and one loud badge in the display face), its state on the line
-     under, its doors at the right of the name's line; `under` is a second row of the same box (a player's standing). */
+  /* The heading, unboxed: the art, the NAME in the display face, its KIND under it in the accent display face (a
+     player's title, GUILD, PLANET · OPEN, the object's kind), then one line of state. What leads elsewhere stands at
+     the right: a count, the doors. Answers the place of the KIND, for a kind that arrives later (a player's title). */
   function header(ui, o) {
-    const line1 = K.el('div', 'ln sx-dossier-name'), line2 = K.el('div', 'ln sx-dossier-state');
-    const name = K.D(K.up(o.name)); name.classList.add('el'); name.title = String(o.name); K.heading(name, 2);
-    K.add(line1, [name, o.badge, K.sp(), o.right, o.doors && o.doors.filter(Boolean).length ? K.add(K.el('span', 'sx-dossier-doors'), o.doors) : null]);
-    K.add(line2, o.state);
-    const text = K.el('div', 'col sx-dossier-id'); text.append(line1, line2);
-    const top = K.el('div', 'sx-dossier-top'); top.append(o.mark, text);
-    ui.hero.replaceChildren(top);
-    if (o.under) ui.hero.append(o.under);
+    const name = K.D(K.up(o.name)); name.classList.add('el', 'sx-dossier-name'); name.title = String(o.name); K.heading(name, 2);
+    const kind = K.el('div', 'ln sx-dossier-kind'), state = K.el('div', 'ln sx-dossier-state');
+    K.add(kind, [o.kind]); K.add(state, o.state || []);
+    const text = K.el('div', 'col sx-dossier-id'); text.append(name, kind, state);
+    const doors = o.doors && o.doors.filter(Boolean).length ? K.add(K.el('span', 'sx-dossier-doors'), o.doors) : null;
+    const side = o.right || doors ? K.add(K.el('div', 'col sx-dossier-side'), [o.right, doors]) : null;
+    ui.hero.replaceChildren(K.add(K.el('div', 'sx-dossier-head'), [o.mark, text, side]));
     ui.name(o.short || o.name);
+    return { kind };
   }
 
-  /* CHAIN RECORD: the chain's own field names and values, as they are stored. Shut until asked for. */
+  /* CHAIN RECORD: the chain's own field names and values, as they are stored. Shut until asked for: one quiet ruled
+     line at the foot (a player), or a door at the end of the ACTIONS line (everything else). Opened it is a box. */
   function chainRecord(ui, host, startOpen) {
     const id = ui.id;
-    let open = !!startOpen;
+    let open = !!startOpen, inline = false, door = null;
     ui.R.def('chain', async () => {
       const answer = await S.objectRecords([id]), rec = ((answer && answer.records) || []).find(r => r && r.id === id);
       if (!rec) throw Error('No record returned.');
@@ -343,20 +370,25 @@
       return out;
     };
     const copy = (text, note) => K.link(note, async e => { const a = e && e.currentTarget; try { await navigator.clipboard.writeText(text); if (K.say) K.say('Copied'); if (a) a.firstChild.textContent = 'COPIED'; } catch (err) { if (a) a.firstChild.textContent = 'COULD NOT COPY'; } });
+    const says = a => { a.setAttribute('aria-expanded', String(open)); a.setAttribute('aria-label', (open ? 'Hide' : 'Show') + ' the chain record'); return a; };
+    const flip = () => { open = !open; if (door) says(door); paint(); };
     const paint = () => ui.part('READING THE CHAIN RECORD', ['chain'], rec => {
-      const head = K.el('div', 'bx sx-row sx-dossier-chain'); head.dataset.open = String(open);
-      if (rec.absent) { head.append(K.L('CHAIN RECORD'), K.L('NOT ON THE CHAIN', 'hint')); return head; }
+      if (inline && !open) return null;
+      const line = K.el('div', 'ln sx-tight sx-dossier-chain'); line.dataset.open = String(open);
+      if (rec.absent) { line.append(K.L('CHAIN RECORD', 'hint'), K.L('NOT ON THE CHAIN', 'hint')); return line; }
       if (rec.error || !rec.record) throw Error(rec.error || 'Object reading unavailable.');
       const fields = fieldsOf(rec), address = (fields.find(f => f[0] === 'primaryAddress' && /^structs1[0-9a-z]{6,}$/.test(f[1])) || fields.find(f => /^structs1[0-9a-z]{6,}$/.test(f[1])) || [])[1];
-      const toggle = K.link(open ? 'HIDE' : 'SHOW', () => { open = !open; paint(); });
-      toggle.setAttribute('aria-expanded', String(open)); toggle.setAttribute('aria-label', (open ? 'Hide' : 'Show') + ' the chain record');
-      K.add(head, [K.ic(open ? 'caret-down' : 'caret-right', 'sm', 'accent-secondary'), K.heading(K.L('CHAIN RECORD')), K.L(fields.length + ' FIELDS', 'hint'), K.sp(),
-        address ? copy(address, 'COPY ADDRESS') : null, open ? copy(JSON.stringify(rec.record, null, 1), 'COPY ALL') : null, toggle]);
-      if (!open) return head;
-      const grid = K.el('div', 'bx sx-dossier-fields');
+      const ways = [address ? copy(address, 'COPY ADDRESS') : null, open ? copy(JSON.stringify(rec.record, null, 1), 'COPY ALL') : null, says(K.link(open ? 'HIDE' : 'SHOW', flip))];
+      if (!open) return K.add(line, [K.ic('caret-right', 'sm', 'accent-secondary'), K.heading(K.L('CHAIN RECORD', 'hint')), K.L(fields.length + ' FIELDS', 'hint'), K.sp(), ways]);
+      const grid = K.el('div', 'sx-dossier-fields');
       for (const [k, v] of fields) { const f = K.el('div', 'ln sx-tight sx-dossier-field'); const val = K.T(v); val.dataset.asWritten = '1'; val.title = v; f.append(K.T(k, 'hint'), K.sp(), val); grid.append(f); }
-      return [head, grid];
+      const box = K.sec('CHAIN RECORD · ' + fields.length + ' FIELDS', grid, ruled(K.tight(K.sp(), ways)));
+      box.classList.add('sx-dossier-sec', 'sx-dossier-chain'); box.dataset.open = 'true';
+      return box;
     }, host);
+    /* The door at the end of the ACTIONS line, and whether the record stands behind it. */
+    ui.chainDoor = () => { door = says(K.link('CHAIN RECORD', flip)); door.classList.add('sx-dossier-chaindoor'); return door; };
+    ui.chainInline = on => { if (inline === !!on) return; inline = !!on; paint(); };
     paint();
   }
 
@@ -423,21 +455,24 @@
     const guildOf = (profile, guilds) => { const p = entityOf(profile), gid = isId(p.guildId, '0') ? p.guildId : ''; return { id: gid, name: said(profile.guild && profile.guild.name) || (gid && guilds && guilds.get(gid)) || gid }; };
     const shown = p => (said(p.name) ? named(p.name, id) : id);
 
-    /* The views of a player. The count on AWARDS arrives with the record. */
-    const tab = (v, text) => { const c = K.chip(text, ui.view === v, path(id, v, v === 'versus' ? ui.other : null)); c.dataset.view = v; c.setAttribute('role', 'tab'); return c; };
+    /* The views of a player: the screen nav's own items, the one in view marked. The count on AWARDS arrives with the record. */
+    const tab = (v, text) => {
+      const on = ui.view === v, a = K.el('a', 'sui-screen-nav-item' + (on ? ' sui-mod-active' : ''), text);
+      a.href = path(id, v, v === 'versus' ? ui.other : null); a.dataset.view = v;
+      a.setAttribute('role', 'tab'); a.setAttribute('aria-selected', String(on)); if (on) a.setAttribute('aria-current', 'page');
+      return a;
+    };
     ui.views.hidden = false;
     ui.views.replaceChildren(tab('overview', 'OVERVIEW'), tab('awards', 'AWARDS'), tab('hulls', 'HULLS'), tab('versus', 'VERSUS'));
-    ui.when(['ach'], a => { if (a) ui.views.children[1].firstChild.textContent = 'AWARDS ' + A.earned(a); });
+    ui.when(['ach'], a => { if (a) ui.views.children[1].textContent = 'AWARDS ' + A.earned(a); });
 
-    /* The header: portrait, NAME and TITLE in the display face, the awards count, the doors; the line of state
-       (id, guild, rank, stance, power, last act); then the standing on its own row. On AWARDS the rack's family
-       plates carry the standing, so the row is not drawn twice. */
+    /* The heading: the portrait, the NAME, the TITLE under it as the kind, one line of state (id, guild, rank, stance,
+       power, last act); the awards count and the doors at the right. */
     ui.part('READING ' + id, HEAD, (profile, me, war, detail, guilds) => {
       const p = entityOf(profile), grid = profile.entity.gridAttributes || {}, g = guildOf(profile, guilds), rel = relation(id, p, me, war, detail);
       const planetId = isId(p.planetId, '2') ? p.planetId : '', rank = num(p.guildRank);
       if (!rel.self) noteRecord(id, hidden() ? '' : p.name);
-      const title = K.el('span', 'sx-dossier-slot'), count = K.el('span', 'sx-dossier-slot'), power = K.el('span', 'sx-dossier-slot'), last = K.el('span', 'ln sx-tight sx-dossier-slot');
-      const standing = K.el('div', 'sx-dossier-under');
+      const count = K.el('span', 'sx-dossier-slot'), power = K.el('span', 'sx-dossier-slot'), last = K.el('span', 'sx-dossier-slot');
       const lists = rel.lists, grudge = lists && Array.isArray(lists.grudges) ? lists.grudges.find(x => x && x.player_id === id) || null : null;
       const isProtected = lists && Array.isArray(lists.protected_players) ? lists.protected_players.includes(id) : false;
       const st = rel.stance ? STANCE[rel.stance] : null;
@@ -448,20 +483,18 @@
         st ? K.B(st[0], st[1]) : null,
         grudge && !grudge.expired && !rel.self ? K.B(grudge.muted ? 'WAR PLAN · MUTED' : 'WAR PLAN', 'warning') : null,
         isProtected && !rel.self ? K.B('NEVER RAIDED') : null,
-        power, K.sp(), last];
-      header(ui, {
-        mark: hidden() && !rel.self ? face(null, 44) : face(p.pfpClientRenderAttributes, 44), name: said(p.name) ? shown(p) : 'PLAYER ' + id, short: shown(p), badge: title, right: count, state,
+        power, last];
+      const head = header(ui, {
+        mark: hidden() && !rel.self ? face(null, ART) : face(p.pfpClientRenderAttributes, ART), name: said(p.name) ? shown(p) : 'PLAYER ' + id, short: shown(p), right: count, state,
         doors: rel.self ? [planetId ? door('planet', 'Map of ' + K.placeText(planetId), () => toMap(planetId)) : null]
           : [door('phone', 'Message ' + shown(p), () => message(id)), door('send-alpha', 'Send to ' + shown(p), sendTo(id)), planetId ? door('planet', 'Map of ' + K.placeText(planetId), () => toMap(planetId)) : null],
-        under: ui.view === 'awards' ? null : standing,
       });
       ui.when(['ach'], a => {
         if (!a) return;
-        if (A.title(a)) { title.replaceChildren(hbadge(A.title(a))); title.firstChild.dataset.title = '1'; }
-        if (a.coverage && a.coverage.combat !== 'full') { const nr = K.el('span', 'col sx-dossier-unread'); nr.append(K.L('COMBAT', 'warning'), K.L('NOT RECORDED', 'warning')); count.replaceChildren(nr); }
-        else { const c = K.link('', path(id, 'awards')); c.replaceChildren(K.L('AWARDS', 'hint'), K.L(A.earned(a) + ' OF ' + A.TOTAL, 'primary')); c.classList.add('col', 'sx-dossier-count'); c.setAttribute('aria-label', 'Awards: ' + A.earned(a) + ' of ' + A.TOTAL); count.replaceChildren(c); }
+        if (A.title(a)) { head.kind.replaceChildren(hbadge(A.title(a))); head.kind.firstChild.dataset.title = '1'; }
+        if (a.coverage && a.coverage.combat !== 'full') { const nr = K.B('COMBAT NOT RECORDED', 'warning'); nr.dataset.unread = 'combat'; count.replaceChildren(nr); }
+        else { const c = K.link('', path(id, 'awards')); c.replaceChildren(K.L('AWARDS', 'hint'), K.L(A.earned(a) + ' OF ' + A.TOTAL, 'primary')); c.classList.add('sx-dossier-count'); c.setAttribute('aria-label', 'Awards: ' + A.earned(a) + ' of ' + A.TOTAL); count.replaceChildren(c); }
       });
-      if (ui.view !== 'awards') ui.part('READING THE RECORD', ['ach'], a => A.strip(a), standing);
       /* The chain's online rule: own capacity + the connected substation's share − load − structs' load ≥ 0.
          With a substation that could not be read the answer is not known: it is said so, never guessed. */
       ui.when(['station'], station => {
@@ -471,7 +504,7 @@
       /* LAST ACT: the block of the player's last action against the block the chain record was read at. */
       ui.when(['chain'], rec => {
         const at = num(grid.lastAction), h = rec && num(rec.height);
-        if (at && h && h >= at) last.replaceChildren(K.L('LAST ACT', 'hint'), K.L(K.span((h - at) * BLOCK_S)));
+        if (at && h && h >= at) last.replaceChildren(K.L('· LAST ACT ' + K.span((h - at) * BLOCK_S), 'hint'));
       });
     }, ui.hero);
 
@@ -490,23 +523,26 @@
     return { load: load + sload, cap: stationId && share == null ? null : cap + (share || 0), state: headroom == null ? (gridRead && load + sload === 0 ? null : 'unread') : headroom >= 0 ? 'on' : 'short', read: gridRead };
   }
 
-  /* OVERVIEW: four large readings (which four depends on how the player stands to you), then what they own, what
-     is between you, their best awards and their last acts. */
+  /* OVERVIEW: three columns of boxes. The first is the player (STANDING, then ACTIONS closing it); then what they
+     hold and own; then what they have done (and, for someone else, what is between you first). */
   function overview(ui, HEAD) {
     const id = ui.id;
-    const wonTile = a => { const won = A.read(a, 'raids_won'), launched = A.read(a, 'raids_launched'); return tile('RAIDS WON', won == null ? '—' : int(won), '', won ? 'primary' : 'hint', launched == null ? '' : 'OF ' + int(launched)); };
+    const wonRow = a => { const won = A.read(a, 'raids_won'), launched = A.read(a, 'raids_launched'); return reading('RAIDS WON', won == null ? '—' : int(won), '', won ? 'primary' : 'hint', launched == null ? '' : 'OF ' + int(launched)); };
     const cardOf = (cards, oid) => ((cards && cards.refs) || []).find(c => c && c.id === oid) || null;
-    const top = ui.part('READING', HEAD.concat(['ach?', 'planet?', 'cards?', 'chain?']), (profile, me, war, detail, guilds, a, snap, cards, rec) => {
+    /* STANDING: a row a family, the tier of its defining counter. */
+    const standing = ui.part('READING THE RECORD', ['ach'], a => sec('STANDING', ...A.strip(a)));
+    standing.dataset.part = 'standing';
+    /* HOLDINGS: the figures that matter most; which ones depends on how the player stands to you. */
+    const holdings = ui.part('READING', HEAD.concat(['ach?', 'planet?', 'cards?']), (profile, me, war, detail, guilds, a, snap, cards) => {
       const p = entityOf(profile), grid = profile.entity.gridAttributes || {}, rel = relation(id, p, me, war, detail), planetId = isId(p.planetId, '2') ? p.planetId : '';
       const ore = snap && num(snap.stored_ore) != null ? num(snap.stored_ore) : num(grid.ore), ps = planetState(snap), pname = planetId ? ownPlace(planetId, rel.self) : '';
       const inv = profile.entity.playerInventory && profile.entity.playerInventory.rocks, alpha = inv && inv.denom === 'ualpha' ? num(inv.amount) : null;
       const structs = detail && num(detail.struct_count) != null ? int(detail.struct_count) : '—', fleet = cardOf(cards, p.fleetId), inFleet = fleet && /^\s*(\d+)\s*\//.exec(String(fleet.structs_text || ''));
-      const oreTile = tile('ORE STORED', ore == null ? '—' : int(ore), [pname, !rel.self && ps ? ps[0] : ''].filter(Boolean).join(' · '), !rel.allied && ps && ps[0] === 'OPEN' && ore ? 'warning' : null);
-      if (rel.self) return tiles(tile('ALPHA', alpha == null ? '—' : K.alpha(alpha / 1e6)), oreTile, wonTile(a), tile('STRUCTS', structs, inFleet ? inFleet[1] + ' IN THE FLEET' : ''));
-      const kills = A.read(a, 'kills'), cmd = A.read(a, 'cmd_kills'), at = num(grid.lastAction), h = rec && num(rec.height);
-      return tiles(oreTile, wonTile(a),
-        tile('KILLS', kills == null ? '—' : int(kills), kills == null ? (a ? 'NOT RECORDED' : '') : cmd == null ? '' : int(cmd) + (cmd === 1 ? ' COMMAND SHIP' : ' COMMAND SHIPS'), kills == null ? 'hint' : null),
-        tile('LAST ACT', at && h && h >= at ? K.span((h - at) * BLOCK_S) : '—', '', at && h ? null : 'hint'));
+      const oreRow = reading('ORE STORED', ore == null ? '—' : int(ore), [pname, !rel.self && ps ? ps[0] : ''].filter(Boolean).join(' · '), !rel.allied && ps && ps[0] === 'OPEN' && ore ? 'warning' : null);
+      if (rel.self) return sec('HOLDINGS', reading('ALPHA', alpha == null ? '—' : K.alpha(alpha / 1e6)), oreRow, wonRow(a), reading('STRUCTS', structs, inFleet ? inFleet[1] + ' IN THE FLEET' : ''));
+      const kills = A.read(a, 'kills'), cmd = A.read(a, 'cmd_kills');
+      return sec('HOLDINGS', oreRow, wonRow(a),
+        reading('KILLS', kills == null ? '—' : int(kills), kills == null ? (a ? 'NOT RECORDED' : '') : cmd == null ? '' : int(cmd) + (cmd === 1 ? ' COMMAND SHIP' : ' COMMAND SHIPS'), kills == null ? 'hint' : null));
     });
 
     /* OWNS: the planet by name with its state, shield and Command Ship; the fleet with where it is and its slots; power on one line. */
@@ -554,12 +590,13 @@
       return sec('BETWEEN YOU', ...kids);
     });
 
+    /* TOP AWARDS: three rows, each the award's mark, its name, its figure and its tier. */
     const best = ui.part('READING THE RECORD', ['ach'], a => {
       const list = A.top(a, 3);
-      return sec('TOP AWARDS', ...(list.length ? list.map((e, i) => {
-        const text = K.col(el(e.row.name.length <= 15 ? e.row.name : e.row.short), A.figure(e.value, e.row, 'hint')); text.classList.add('sx-flush'); text.style.flex = '1';
-        const r = K.tight(A.mark(e.row, 24), text, K.D(A.ROMAN[e.tier], 'primary')); r.classList.add('sx-dossier-top-award'); r.dataset.key = e.row.key;
-        return i ? ruled(r) : r;
+      return sec('TOP AWARDS', ...(list.length ? list.map(e => {
+        const numeral = K.L(A.ROMAN[e.tier], 'primary'); numeral.classList.add('sx-dossier-num');
+        const r = K.tight(A.mark(e.row, 16), el(e.row.name.length <= 12 ? e.row.name : e.row.short), K.sp(), A.figure(e.value, e.row, 'hint'), numeral); r.classList.add('sx-dossier-top-award'); r.dataset.key = e.row.key;
+        return r;
       }) : [K.empty('NO AWARDS YET')]), ruled(K.tight(K.link('ALL AWARDS', path(id, 'awards')))));
     });
 
@@ -574,35 +611,29 @@
         ruled(K.tight(K.link('ALL HISTORY', '#lab/operations/player/' + id))));
     });
 
-    ui.body.append(top);
-    const grid = K.col();
-    ui.body.append(grid);
-    ui.when(['me'], me => {
-      const self = !!me && me.player_id === id;
-      grid.replaceWith(self ? cols('196px minmax(0, 1.12fr) minmax(0, 1fr)', [owns], [best], [recent]) : cols('196px minmax(0, 1.12fr) minmax(0, 1fr)', [owns], [between], [best, recent]));
-    });
+    /* (BETWEEN YOU draws nothing on your own page: its place closes up.) */
+    ui.body.append(cols(PC, [standing, ui.actSlot], [holdings, owns], [between, best, recent]));
   }
   /* The raids between your players and this one, from the raids the app holds (live and finished). */
   function pairRaids(raids, id) {
     return (Array.isArray(raids && raids.raids) ? raids.raids : []).filter(r => r && ((r.attacker === id && (r.our_side === 'defender' || r.our_side === 'both')) || (r.defender === id && (r.our_side === 'attacker' || r.our_side === 'both'))));
   }
 
-  /* DO for a player. On a rival whose planet is open the raid is first, with the prize on it. */
+  /* ACTIONS for a player. On a rival whose planet is open the raid is first, with the prize on it. Message and
+     send are doors of the heading; the views are in the control line: neither is said again here. */
   function playerActs(ui, HEAD, guildOf, shown) {
     const id = ui.id;
     ui.when(HEAD.concat(['planet?']), (profile, me, war, detail, guilds, snap) => {
       if (!profile) return;
       const p = entityOf(profile), g = guildOf(profile, guilds), rel = relation(id, p, me, war, detail), planetId = isId(p.planetId, '2') ? p.planetId : '', pname = planetId ? ownPlace(planetId, rel.self) : '';
-      if (rel.self) return ui.acts([planetId ? ['OPEN ' + pname, () => toMap(planetId)] : null, ui.view === 'awards' ? ['OVERVIEW', path(id)] : ['AWARDS', path(id, 'awards')], g.id ? ['GUILD ' + K.up(g.name), path(g.id)] : null, ['ARMADA', '#armada/roster']]);
+      if (rel.self) return ui.acts([planetId ? ['OPEN ' + pname, () => toMap(planetId)] : null, g.id ? ['GUILD ' + K.up(g.name), path(g.id)] : null, ['ARMADA', '#armada/roster']]);
       const lists = rel.lists, grudge = lists && Array.isArray(lists.grudges) ? lists.grudges.find(x => x && x.player_id === id) || null : null;
       const isProtected = lists && Array.isArray(lists.protected_players) ? lists.protected_players.includes(id) : null;
       const ps = planetState(snap), ore = snap && num(snap.stored_ore);
       const raidable = !!planetId && !rel.allied && !!ps && ps[0] === 'OPEN' && !isProtected;
       const who = (said(p.name) ? shown(p) + ' ' : '') + id, current = () => ui.alive(), signed = ok => { if (ok && ui.alive()) { ['war', 'detail'].forEach(k => ui.R.drop(k)); ui.reload(); } };
       ui.acts([
-        raidable ? ['RAID ' + pname + (ore != null ? ' · ' + int(ore) + ' ORE' : ''), '#armada/raid/' + planetId] : null,
-        ['MESSAGE', () => message(id)],
-        ['SEND', sendTo(id)],
+        raidable ? [ore != null ? 'RAID · ' + int(ore) + ' ORE' : 'RAID ' + pname, '#armada/raid/' + planetId, null, 'Raid ' + pname + (ore != null ? ', ' + int(ore) + ' ore' : '')] : null,
         ['CHALLENGE', () => S.challengePlayer(id)],
         planetId ? ['WATCH ' + pname, () => toMap(planetId)] : null,
         rel.yours ? ['ARMADA', '#armada/roster/' + id] : null,
@@ -618,135 +649,130 @@
     });
   }
 
-  /* ── AWARDS: the rack ── */
+  /* ── AWARDS: a box a family ── */
   const picked = { award: '', of: '', hull: '', hulls: 'combat', hullPage: 0 };
+  /* Three columns: the chosen award, FEATS and LOSSES; then the six families in two columns of boxes, split where
+     the two columns stand most level. */
   function awardsView(ui) {
-    const host = K.col(); host.classList.add('sx-gap', 'sx-award-view');
+    const host = K.col(); host.classList.add('sx-dossier-awards');
     ui.body.append(host);
     /* Each player's page opens on that player's top award. */
     if (picked.of !== ui.id) { picked.of = ui.id; picked.award = ''; }
     const paint = () => ui.part('READING THE TALLIES', ['ach', 'beside?'], (a, beside) => {
       const sel = A.BY_KEY[picked.award] ? picked.award : (A.top(a, 1)[0] || A.all(a)[0]).row.key;
       const press = key => { picked.award = key; paint(); };
-      return [awardDetail(A.entry(a, A.BY_KEY[sel]), beside && beside.you ? beside.ach : null), rack(a, sel, press)];
+      const fams = families(a, sel, press), left = level(fams.map(f => f.lines));
+      return cols(PC, [chosen(A.entry(a, A.BY_KEY[sel]), beside && beside.you ? beside.ach : null), feats(a, sel, press), losses(a)],
+        fams.filter((f, i) => left[i]).map(f => f.box), fams.filter((f, i) => !left[i]).map(f => f.box));
     }, host);
     paint();
   }
-  /* A figure in the display face. `fit` shortens a count of five digits and more to what a tile holds (the whole
-     figure is in the tile's name and in the strip). */
+  /* Which boxes stand in the left of two columns so the columns are most level; the first always leads the left.
+     `lines` = the rows each box holds. */
+  function level(lines) {
+    const h = lines.map(n => n * 16 + 34), tall = m => Math.max(h.reduce((n, x, i) => n + (m >> i & 1 ? x : 0), 0), h.reduce((n, x, i) => n + (m >> i & 1 ? 0 : x), 0));
+    let best = 1;
+    for (let m = 1; m < 2 ** h.length; m += 2) if (tall(m) < tall(best)) best = m;
+    return h.map((x, i) => !!(best >> i & 1));
+  }
+  /* A count of five digits and more is shortened to what a row holds: 28,410 is 28.4K. */
   const fitNum = v => (Math.abs(v) >= 1e5 ? K.num(v) : Math.abs(v) >= 1e4 ? (v / 1e3).toFixed(1).replace(/\.0$/, '') + 'K' : int(v));
-  function bigFigure(value, row, t, fit) {
-    const d = K.D('', t); d.classList.add('sx-award-big');
+  /* An award's figure in a row: shortened, Alpha with its mark; — when it was never read. */
+  function fitFigure(e, t) {
+    if (e.unknown) return K.L('—', 'hint');
+    if (e.row.fmt !== 'alpha') return K.L(fitNum(e.value), t);
+    const v = Number(e.value) / (e.row.scale || 1e6);
+    return Math.abs(v) >= 1e4 ? K.alphaText(fitNum(v) + 'α', t) : K.alpha(v, t);
+  }
+  /* A figure in the display face. */
+  function bigFigure(value, row, t) {
+    const d = K.D('', t);
     if (value == null) d.textContent = '—';
     else if (row.fmt === 'alpha') d.append(K.alpha(Number(value) / (row.scale || 1e6)));
-    else d.textContent = fit ? fitNum(value) : int(value);
+    else d.textContent = int(value);
     return d;
   }
-  const featWord = e => (e.unknown ? '—' : !e.tier ? 'NOT YET' : !e.row.times ? 'DONE' : e.value === 1 ? 'ONCE' : int(e.value) + ' TIMES');
-  /* The chosen award, in a strip over the rack (the rack keeps its place when one is chosen): state only. On
-     someone else's record, your own figure and tier are beside it. */
-  function awardDetail(e, yours) {
+  const whole = e => (e.row.fmt === 'alpha' ? A.figure(e.value, e.row).textContent : int(e.value));
+  const featWord = e => (e.unknown ? '—' : !e.tier ? 'NO' : !e.row.times ? 'DONE' : e.value === 1 ? 'ONCE' : int(e.value) + ' TIMES');
+  /* A row that is pressed to choose its award. */
+  function pressable(cls, key, label, sel, press) {
+    const t = K.el('a', cls); t.href = '#'; t.setAttribute('role', 'button'); t.dataset.key = key;
+    t.setAttribute('aria-label', label); t.setAttribute('aria-pressed', String(key === sel)); if (key === sel) t.classList.add('sx-on');
+    t.addEventListener('click', ev => { ev.preventDefault(); press(key); });
+    return t;
+  }
+  /* The chosen award: a box tagged with the award's whole name. Its mark and its figure in the display face and
+     the tier's numeral; its family and six pips; NEXT AT with its bar. On someone else's page, a row of your own. */
+  function chosen(e, yours) {
     const row = e.row, fam = row.feat ? 'FEATS' : K.up((A.FAMILIES.find(f => f.key === row.family) || { label: '' }).label);
-    const name = K.col(K.L(K.up(row.name)), K.L(fam, 'hint')); name.classList.add('sx-flush', 'sx-award-what');
-    const fig = e.feat ? null : bigFigure(e.value, row, e.tier ? null : 'hint');
-    const numeral = e.tier && !e.feat ? K.D(A.ROMAN[e.tier], 'primary') : null; if (numeral) numeral.classList.add('sx-award-num');
-    const state = K.el('span', 'ln sx-award-tier'); K.add(state, [numeral || K.B(e.feat ? featWord(e) : e.unknown ? 'NOT RECORDED' : 'NOT YET', e.tier ? 'solid' : null), e.feat ? null : A.pips(e.tier, e.rungs)]);
-    const next = K.col(K.tight(K.L('NEXT AT', 'hint'), K.sp(), e.unknown ? K.L('—') : e.next == null ? K.L('TOP') : A.figure(e.next, row, 'primary')), K.bar(e.unknown ? 0 : e.frac * 100)); next.classList.add('sx-award-next');
-    const d = K.el('div', 'bx sx-row sx-award-detail'); d.dataset.key = row.key;
-    K.add(d, [A.mark(row, 24), name, fig, state, K.sp(), e.feat ? null : next]);
+    const state = e.tier && !e.feat ? K.D(A.ROMAN[e.tier], 'primary') : K.B(e.unknown ? 'NOT RECORDED' : e.tier ? featWord(e) : 'NOT YET', e.tier ? 'solid' : null);
+    const kids = [K.add(K.el('div', 'ln sx-dossier-reading'), [A.mark(row, 24, !e.tier), e.feat ? null : bigFigure(e.value, row, e.tier ? null : 'hint'), K.sp(), state]),
+      K.tight(K.L(fam, 'hint'), K.sp(), e.feat ? null : A.pips(e.tier, e.rungs))];
+    if (!e.feat) kids.push(ruled(K.tight(K.L('NEXT AT', 'hint'), K.sp(), e.unknown ? K.L('—') : e.next == null ? K.L('TOP') : A.figure(e.next, row, 'primary'))), K.bar(e.unknown ? 0 : e.frac * 100));
     if (yours) {
-      const y = A.entry(yours, row), you = K.el('span', 'ln sx-award-you');
-      K.add(you, [K.B('YOU', 'solid'), y.feat ? null : A.figure(y.value, row), K.L(y.feat ? featWord(y) : y.unknown ? '' : A.ROMAN[y.tier] || 'NOT YET', y.tier ? 'primary' : 'hint')]);
-      you.setAttribute('role', 'group'); you.setAttribute('aria-label', 'Your own');
-      d.append(you);
+      const y = A.entry(yours, row), you = ruled(K.tight(K.B('YOU', 'solid'), K.sp(), y.feat ? null : A.figure(y.value, row), K.L(y.feat ? (y.unknown ? '—' : y.tier ? featWord(y) : 'NOT YET') : y.unknown ? '' : A.ROMAN[y.tier] || 'NOT YET', y.tier ? 'primary' : 'hint')));
+      you.classList.add('sx-dossier-you'); you.setAttribute('role', 'group'); you.setAttribute('aria-label', 'Your own');
+      kids.push(you);
     }
-    return d;
+    const box = sec(K.up(row.name), ...kids), tag = box.firstChild;
+    /* (A long name is read whole: it goes onto a second line inside its tag.) */
+    tag.classList.add('sx-dossier-tag');
+    box.classList.add('sx-dossier-chosen'); box.dataset.key = row.key; box.dataset.sec = 'CHOSEN';
+    return box;
   }
-  /* The rack: one band a family, the family the player stands highest in first. A band is its plate (the family's
-     name, its tier, how many are held), then a TILE for each award held (the defining counter first, then by
-     tier; Gunnery's four ambits are one tile, FIRES FROM), then ONE line of chips for those not held: a chip
-     says the name, a dashed chip with — was never recorded. FEATS are a line of badges and chips. LOSSES are one
-     plain line at the foot, and only when something was lost. */
-  function rack(a, sel, press) {
-    const g = K.el('div', 'sx-award-rack');
-    const button = (cls, key, label) => { const t = K.el('a', cls); t.href = '#'; t.setAttribute('role', 'button'); t.dataset.key = key; t.setAttribute('aria-label', label); t.setAttribute('aria-pressed', String(key === sel)); if (key === sel) t.classList.add('sx-on'); t.addEventListener('click', ev => { ev.preventDefault(); press(key); }); return t; };
-    const said = e => (e.row.fmt === 'alpha' ? A.figure(e.value, e.row).textContent : int(e.value));
-    const named = (text, t) => { const n = K.L(K.up(text), t); n.classList.add('sx-award-name'); return n; };
-    const tile = e => {
-      const row = e.row, t = button('sx-award', row.key, row.name + ': ' + said(e) + ', tier ' + e.tier + ' of ' + e.rungs);
-      t.dataset.state = e.next == null ? 'max' : 'earned'; t.dataset.tier = String(e.tier); t.title = K.up(row.name);
-      const mid = K.el('span', 'ln sx-award-mid'); mid.append(A.mark(row, 24), bigFigure(e.value, row, null, true));
-      const numeral = K.D(A.ROMAN[e.tier], 'primary'); numeral.classList.add('sx-award-num');
-      const foot = K.el('span', 'ln sx-award-foot'); foot.append(A.pips(e.tier, e.rungs), K.sp(), numeral);
-      t.append(named(row.short || row.name), mid, foot);
+  /* A box a family, the family the player stands highest in first: its name, its tier (the tier of its defining
+     counter) and how many are held in the tag; a row an award (the defining counter first, then by tier): its mark,
+     its short name, its figure, its tier and six pips. An award not held is the same row in the hint tone; one never
+     recorded says —. Gunnery's four ambit awards are ONE row. Pressing a row chooses that award. */
+  function families(a, sel, press) {
+    const arow = e => {
+      const row = e.row, held = e.tier > 0, t = pressable('ln sx-tight sx-dossier-award', row.key, row.name + ': ' + (e.unknown ? 'not recorded' : whole(e) + (held ? ', tier ' + e.tier + ' of ' + e.rungs : ', no tier')), sel, press);
+      t.dataset.state = e.unknown ? 'unknown' : !held ? 'none' : e.next == null ? 'max' : 'earned'; t.dataset.tier = e.unknown ? '' : String(e.tier); t.title = K.up(row.name) + (e.unknown ? ' · NOT RECORDED' : '');
+      const numeral = K.L(held ? A.ROMAN[e.tier] : '', 'primary'); numeral.classList.add('sx-dossier-num');
+      t.append(A.mark(row, 16, !held), el(row.short || row.name, held ? null : 'hint'), K.sp(), fitFigure(e, held ? null : 'hint'), numeral, A.pips(e.tier, e.rungs));
       return t;
     };
-    /* Not held. Read at zero: the name. Read below the first rung: the name and the figure. Never read: dashed, with —. */
-    const chip = e => {
-      const row = e.row, t = button('sx-award-chip', row.key, row.name + ': ' + (e.unknown ? 'not recorded' : row.feat ? 'not yet' : said(e) + ', no tier'));
-      t.dataset.state = e.unknown ? 'unknown' : 'none'; t.title = K.up(row.name) + (e.unknown ? ' · NOT RECORDED' : '');
-      K.add(t, [row.from ? K.sic(row.icon.slice(9)) : null, named(row.short || row.name, 'hint'), e.unknown ? K.L('—', 'hint') : e.value > 0 && !row.feat ? A.figure(e.value, row, 'hint') : null]);
-      return t;
-    };
-    /* A feat done: its mark, its name, how many times. */
-    const badge = e => {
-      const row = e.row, t = button('sx-award-badge', row.key, row.name + ': ' + featWord(e).toLowerCase());
-      t.dataset.state = 'max'; t.title = K.up(row.name);
-      t.append(row.icon.startsWith('sui-icon-') ? K.sic(row.icon.slice(9)) : K.ic(row.icon.replace(/^icon-/, ''), 'sm', 'accent-primary'), named(row.short || row.name), K.L(featWord(e), 'primary'));
-      return t;
-    };
-    /* FIRES FROM: Gunnery's four ambit awards in one tile: each ambit's mark and its damage, two by two. Each is pressed on its own. */
-    const fires = list => {
-      const t = K.el('span', 'sx-award sx-award-from'); t.dataset.state = 'earned'; t.dataset.key = 'fires_from';
-      t.setAttribute('role', 'group'); t.setAttribute('aria-label', 'Damage by the ambit it was fired from');
-      const four = K.el('span', 'sx-award-ambits');
+    /* Gunnery's four ambit awards on one row: each ambit's mark and the damage fired from it. Each is pressed on its own. */
+    const fromRow = list => {
+      const r = K.el('div', 'ln sx-tight sx-dossier-from'); r.dataset.key = 'fires_from';
+      r.setAttribute('role', 'group'); r.setAttribute('aria-label', 'Damage by the ambit it was fired from');
       for (const e of list) {
-        const one = button('sx-award-ambit', e.row.key, e.row.name + ': ' + (e.unknown ? 'not recorded' : said(e) + (e.tier ? ', tier ' + e.tier + ' of ' + e.rungs : ', no tier')));
+        const one = pressable('sx-dossier-ambit', e.row.key, e.row.name + ': ' + (e.unknown ? 'not recorded' : whole(e) + (e.tier ? ', tier ' + e.tier + ' of ' + e.rungs : ', no tier')), sel, press);
         one.dataset.tier = e.unknown ? '' : String(e.tier); one.dataset.state = e.unknown ? 'unknown' : e.tier ? 'earned' : 'none'; one.title = K.up(e.row.name);
-        one.append(K.sic(e.row.icon.slice(9)), K.L(e.unknown ? '—' : fitNum(e.value), e.tier ? null : 'hint'));
-        four.append(one);
+        one.append(A.mark(e.row, 12, !e.tier), K.L(e.unknown ? '—' : fitNum(e.value), e.tier ? null : 'hint'));
+        r.append(one);
       }
-      t.append(named('Fires from'), four);
-      return t;
-    };
-    /* Where a band begins. With awards held it is a header: the family's name, its mark, its tier (the tier of its
-       defining counter) large, how many are held. With none it is one quiet line. */
-    const plate = (key, label, icon, held, of, s, head, unread) => {
-      const p = K.el('span', 'sx-award-plate'); p.dataset.family = key; p.dataset.form = head ? 'head' : 'quiet';
-      if (s) { p.dataset.tier = s.unknown ? '' : String(s.tier); p.dataset.state = s.unknown ? 'unknown' : s.tier ? 'held' : 'none'; }
-      else p.dataset.state = unread ? 'unknown' : held ? 'held' : 'none';
-      p.setAttribute('role', 'img'); p.setAttribute('aria-label', label + (s ? (s.unknown ? ', not recorded' : s.tier ? ', tier ' + s.tier + ' of 6' : ', no tier') : '') + ', ' + held + ' of ' + of);
-      const name = K.L(K.up(label)); name.classList.add('sx-award-fam');
-      const line = K.el('span', 'ln sx-award-famline'), count = K.L(unread ? 'NOT RECORDED' : held + ' OF ' + of, 'hint');
-      if (head) { const numeral = K.D(s.roman, s.tier ? 'primary' : 'hint'); numeral.classList.add('sx-award-famnum'); line.append(K.ic(icon.replace(/^icon-/, ''), 'md', 'accent-secondary'), numeral, K.sp(), count); }
-      else K.add(line, [unread ? null : K.ic(icon.replace(/^icon-/, ''), 'sm', held ? 'accent-secondary' : 'text-hint'), count]);
-      p.append(name, line);
-      return p;
-    };
-    const band = (key, plateNode, tiles, line, held) => {
-      const b = K.el('div', 'sx-award-band'), cells = K.el('div', 'sx-award-cells'); b.dataset.family = key; b.dataset.state = held ? 'held' : 'none';
-      K.add(cells, tiles);
-      if (line.length) cells.append(K.add(K.el('div', 'sx-award-chips'), line));
-      b.append(plateNode, cells);
-      return b;
+      return r;
     };
     const standing = A.standing(a), first = (x, y) => (y.row.defining ? 1 : 0) - (x.row.defining ? 1 : 0) || y.tier - x.tier;
-    A.FAMILIES.map((f, i) => ({ f, s: standing[i] })).sort((x, y) => y.s.tier - x.s.tier).forEach(({ f, s }) => {
+    return A.FAMILIES.map((f, i) => ({ f, s: standing[i] })).sort((x, y) => y.s.tier - x.s.tier).map(({ f, s }) => {
       const own = f.rows.map(r => A.entry(a, r)), from = f.key === 'gun' ? A.FROM.map(r => A.entry(a, r)) : [], all = own.concat(from);
-      const got = own.filter(e => e.tier > 0).sort(first), fired = from.some(e => e.tier > 0);
-      const tiles = got.map(tile).concat(fired ? [fires(from)] : []), chips = own.filter(e => !e.tier).map(chip).concat(fired ? [] : from.map(chip));
-      const held = all.filter(e => e.tier > 0).length;
-      g.append(band(f.key, plate(f.key, f.label, f.icon, held, all.length, s, tiles.length > 0, all.every(e => e.unknown)), tiles, chips, tiles.length > 0));
+      const held = all.filter(e => e.tier > 0).length, unread = all.every(e => e.unknown);
+      const rows = own.slice().sort(first).map(arow).concat(from.length ? [fromRow(from)] : []);
+      const box = sec(K.up(f.label) + (s.tier ? ' ' + s.roman : '') + ' · ' + (unread ? 'NOT RECORDED' : held + ' OF ' + all.length), ...rows);
+      box.classList.add('sx-dossier-family'); box.dataset.sec = K.up(f.label); box.dataset.family = f.key; box.dataset.tier = s.unknown ? '' : String(s.tier); box.dataset.state = unread ? 'unknown' : held ? 'held' : 'none';
+      box.setAttribute('role', 'group'); box.setAttribute('aria-label', f.label + (s.unknown ? ', not recorded' : s.tier ? ', tier ' + s.tier + ' of 6' : ', no tier') + ', ' + held + ' of ' + all.length);
+      return { box, lines: rows.length };
     });
-    const feats = A.FEATS.map(r => A.entry(a, r)), done = feats.filter(e => e.tier > 0);
-    g.append(band('feat', plate('feat', 'Feats', 'icon-success', done.length, feats.length, null, false, feats.every(e => e.unknown)), [], done.map(badge).concat(feats.filter(e => !e.tier).map(chip)), false));
-    /* LOSSES: the figures that were recorded, and only when one of them is not zero. */
+  }
+  /* FEATS: those done first; each row its mark, its name and ONCE, n TIMES, DONE, NO or — (never recorded). */
+  function feats(a, sel, press) {
+    const list = A.FEATS.map(r => A.entry(a, r)), done = list.filter(e => e.tier > 0);
+    const rows = done.concat(list.filter(e => !e.tier)).map(e => {
+      const row = e.row, t = pressable('ln sx-tight sx-dossier-award', row.key, row.name + ': ' + (e.unknown ? 'not recorded' : e.tier ? featWord(e).toLowerCase() : 'not yet'), sel, press);
+      t.dataset.state = e.unknown ? 'unknown' : e.tier ? 'max' : 'none'; t.title = K.up(row.name) + (e.unknown ? ' · NOT RECORDED' : '');
+      t.append(A.mark(row, 16, !e.tier), el(row.short || row.name, e.tier ? null : 'hint'), K.sp(), K.L(featWord(e), e.tier ? 'primary' : 'hint'));
+      return t;
+    });
+    const box = sec('FEATS · ' + (list.every(e => e.unknown) ? 'NOT RECORDED' : done.length + ' OF ' + list.length), ...rows);
+    box.classList.add('sx-dossier-family'); box.dataset.family = 'feat'; box.dataset.state = done.length ? 'held' : list.every(e => e.unknown) ? 'unknown' : 'none';
+    return box;
+  }
+  /* LOSSES: the figures that were recorded, and only when one of them is not zero. They are not awards. */
+  function losses(a) {
     const lost = A.LOSSES.map(r => ({ r, v: A.read(a, r.key) })).filter(x => x.v != null);
-    if (!lost.some(x => x.v > 0)) return g;
-    const losses = K.el('div', 'ln sx-award-losses'); losses.append(K.L('LOSSES', 'hint'));
-    for (const x of lost) { const one = K.el('span', 'ln sx-tight sx-award-loss'); one.dataset.key = x.r.key; one.append(K.L(K.up(x.r.name), 'hint'), K.L(int(x.v), x.v ? null : 'hint')); losses.append(one); }
-    g.append(losses);
-    return g;
+    if (!lost.some(x => x.v > 0)) return null;
+    return sec('LOSSES', ...lost.map(x => { const r = K.kv(K.up(x.r.name), int(x.v), x.v ? null : 'hint'); r.dataset.key = x.r.key; return r; }));
   }
 
   /* ── HULLS: the tally ── */
@@ -777,7 +803,7 @@
         K.tight(K.D(int(open.kills), num(open.kills) ? 'primary' : 'hint'), K.L('KILLS', 'hint')),
         share != null ? [K.kv('OF KILLS', share + '%'), K.bar(share)] : null,
         K.kv(partial ? 'BUILT · TYPE KNOWN' : 'BUILT', int(open.built), zt(open.built)), K.kv('LOST', int(open.lost), zt(open.lost, 'destructive')), K.kv('DAMAGE', int(open.damage), zt(open.damage)), K.kv('DESTROYED', int(open.destroyed), zt(open.destroyed))) : null;
-      if (side) { side.classList.add('sx-award-detail'); side.dataset.hull = open.type; }
+      if (side) { side.classList.add('sx-dossier-hull'); side.dataset.hull = open.type; }
       const table = shown.length ? K.table([['HULL', 36], [partial ? 'BUILT · KNOWN' : 'BUILT', 13], ['LOST', 9], ['KILLS', 16], ['DAMAGE', 12], ['DESTROYED', 14]],
         [[K.L('ALL HULLS'), everBuilt != null ? int(everBuilt) : total('built'), q(sum('lost')), K.L(total('kills'), sum('kills') ? 'primary' : 'hint'), q(sum('damage')), q(sum('destroyed'))]].concat(
           shown.map(h => [hull(h), q(h.built), q(h.lost, num(h.lost) >= 2 ? 'destructive' : null), kills(h), q(h.damage), q(h.destroyed)])),
@@ -812,6 +838,7 @@
       const v = A.versus(beside.ach, a), lead = v.lead;
       const verdict = K.el('div', 'ln sx-award-verdict'); verdict.dataset.leader = lead.a === lead.b ? 'level' : lead.a > lead.b ? 'left' : 'right';
       const leads = n => (n === 'YOU' ? 'YOU LEAD' : n + ' LEADS');
+      /* The verdict is said in the display face: in the accent, or the alarm tone when the other player leads you. */
       if (lead.a === lead.b) verdict.append(hbadge('LEVEL', 'default'), K.D(L + ' ' + lead.a), K.D('· ' + R + ' ' + lead.b));
       else if (lead.a > lead.b) verdict.append(hbadge(leads(L) + ' ' + lead.a, beside.you ? 'solid' : 'default'), K.D(R + ' ' + lead.b));
       else verdict.append(hbadge(leads(R) + ' ' + lead.b, beside.you ? 'destructive' : 'default'), K.D(L + ' ' + lead.a));
@@ -822,7 +849,8 @@
       const head = line('sx-head', who(L, beside.ach, beside.you ? null : lp.pfpClientRenderAttributes, false), K.tight(K.sp(), K.L('STANDING', 'hint'), K.sp()), who(R, a, hidden() ? null : p.pfpClientRenderAttributes, true));
       const side = (s, win, flip) => {
         const mark = win ? K.ic(flip ? 'caret-right' : 'caret-left', 'sm', 'accent-primary') : K.el('span', 'sx-award-nomark');
-        const numeral = K.D(s.roman, win ? 'primary' : s.unknown || !s.tier ? 'hint' : null); numeral.classList.add('sx-award-vs-num');
+        /* No tier is said quietly: a 0 (or —) in the label face, never a large one. */
+        const numeral = s.unknown || !s.tier ? K.L(s.roman, 'hint') : K.D(s.roman, win ? 'primary' : null); numeral.classList.add('sx-award-vs-num');
         const fig = A.figure(s.value, s.counter, win ? 'primary' : s.unknown || !s.value ? 'hint' : null); fig.classList.add('sx-award-vs-fig');
         const c = K.el('div', 'ln sx-award-side'); if (flip) c.dataset.flip = '1'; c.dataset.tier = s.unknown ? '' : String(s.tier); c.dataset.lead = String(!!win);
         K.add(c, flip ? [mark, numeral, A.pips(s.unknown ? 0 : s.tier, 6), fig, K.sp()] : [K.sp(), fig, A.pips(s.unknown ? 0 : s.tier, 6), numeral, mark]);
@@ -877,14 +905,14 @@
       const owner = (card && card.owner && isId(card.owner.id, '1') && card.owner.id) || (over && isId(over.owner, '1') && over.owner) || '';
       return { card, over, me, dip, yours, standing, owner, ownerName: said(card && card.owner && card.owner.name), name: said(card && card.title) || said(over && over.name) || 'GUILD ' + id };
     });
-    const mark = t => { const s = K.ibox('guild', t, 44); s.classList.add('sx-dossier-mark'); return s; };
 
     ui.part('READING ' + id, ['base', 'entry?'], (b, entry) => {
       const st = STANCE[b.standing], tag = said(b.card && b.card.tag), pol = entry && entry.policy;
       const invited = entry && Array.isArray(entry.doors) && entry.doors.some(d => d && d.action === 'accept_invite' && d.enabled);
+      /* The kind: GUILD, with the stance before it when there is one (RIVAL GUILD). */
       header(ui, {
-        mark: mark(b.standing === 'rival' ? 'accent-destructive' : b.yours ? 'text-warning' : 'accent-secondary'), name: b.name,
-        badge: !b.yours && st && b.standing !== 'none' ? hbadge(st[0], st[1]) : null,
+        mark: emblem('guild', b.standing === 'rival' ? 'accent-destructive' : b.yours ? 'text-warning' : 'accent-secondary'), name: b.name,
+        kind: !b.yours && st && b.standing !== 'none' ? hbadge(st[0] + ' GUILD', st[1]) : hbadge('GUILD'),
         state: [K.L(id, 'hint'), tag ? K.L('· [' + K.up(tag) + ']', 'hint') : null, b.yours ? K.B('YOURS', 'solid') : b.standing === 'none' ? K.B('NEUTRAL') : null,
           b.over && b.over.me && b.over.me.member && !b.yours ? K.B('MEMBER') : null, invited ? K.B('INVITED YOU', 'warning') : null, pol && said(pol.label) ? K.B(joinWord(pol)) : null],
         doors: [door('phone', b.yours ? 'Guild messages' : 'Message ' + b.name, () => (b.yours ? message() : message(id, b.owner))), door('member', 'Members', '#guild/members/' + id)],
@@ -893,10 +921,10 @@
         : [['DIPLOMACY', '#guild/diplomacy/' + encodeURIComponent(id)], ['MESSAGE', () => message(id, b.owner)], invited ? ['YOUR INVITATION', '#guild/inbox'] : null, b.owner ? ['OWNER ' + K.up(named(b.ownerName, b.owner) || b.owner), path(b.owner)] : null]);
     }, ui.hero);
 
-    /* STRENGTH: four figures across the room. */
+    /* STRENGTH: four readings across the room, each a tagged box. */
     const strength = ui.part('READING', ['base'], b => {
       const stats = (b.card && b.card.stats) || {}, members = b.over && num(b.over.member_count) != null ? int(b.over.member_count) : said(stats.members_text) || '—';
-      const g = tiles(tile('MEMBERS', members), tile('PLANETS', said(stats.planets_text) || '—'), tile('ALPHA', said(stats.alpha_text) ? K.alphaText(stats.alpha_text) : '—'), tile('POWER', said(stats.capacity_text) ? K.up(stats.capacity_text) : '—'));
+      const g = K.add(K.el('div', 'sx-dossier-strength'), [big('MEMBERS', members), big('PLANETS', said(stats.planets_text) || '—'), big('ALPHA', said(stats.alpha_text) ? K.alphaText(stats.alpha_text) : '—'), big('POWER', said(stats.capacity_text) ? K.up(stats.capacity_text) : '—')]);
       g.setAttribute('role', 'group'); g.setAttribute('aria-label', 'Strength'); g.dataset.sec = 'STRENGTH';
       return g;
     });
@@ -1007,16 +1035,16 @@
 
     ui.part('READING ' + id, HEAD, (s, me, war, ownerProfile, guilds) => {
       const f = facts(s, me, war, ownerProfile, guilds), st = f.mine ? null : f.rel.same ? ['SAME GUILD', 'default'] : f.rel.stance ? STANCE[f.rel.stance] : null;
-      const m = K.ibox('planet', 'accent-secondary', 44); m.classList.add('sx-dossier-mark');
+      /* The kind: PLANET, and its state (OPEN, SECURE, UNDER RAID) in that state's tone. */
       header(ui, {
-        mark: m, name: K.placeText(id) !== id ? K.placeText(id) : 'PLANET ' + id, short: K.placeText(id), badge: f.ps ? hbadge(f.ps[0], f.ps[1] === 'default' ? 'default' : f.ps[1]) : null,
+        mark: emblem('planet'), name: K.placeText(id) !== id ? K.placeText(id) : 'PLANET ' + id, short: K.placeText(id), kind: f.ps ? hbadge('PLANET · ' + f.ps[0], f.ps[1]) : hbadge('PLANET'),
         state: [K.L(id, 'hint'), f.owner ? [K.L('· OWNER', 'hint'), face(hidden() ? null : s.owner_pfp, 14), to(f.owner, f.ownerName)] : K.L('· UNCLAIMED', 'hint'), f.gid ? [K.L('·', 'hint'), to(f.gid, f.gname)] : null,
           f.mine ? K.B('YOURS', 'solid') : st ? K.B(st[0], st[1]) : null, s.owner_overloaded ? K.B('OWNER NO POWER', 'warning') : null],
         doors: [door('planet', 'Map of ' + K.placeText(id), () => toMap(id))],
       });
       const ore = num(s.stored_ore), raidable = !f.mine && !f.rel.allied && !!f.ps && f.ps[0] === 'OPEN';
       const move = () => moveFleet(ui, s, f, me);
-      ui.acts([raidable ? ['RAID ' + K.up(K.placeText(id)) + (ore != null ? ' · ' + int(ore) + ' ORE' : ''), '#armada/raid/' + id] : null, ['WATCH', () => toMap(id)],
+      ui.acts([raidable ? [ore != null ? 'RAID · ' + int(ore) + ' ORE' : 'RAID', '#armada/raid/' + id, null, 'Raid ' + K.placeText(id) + (ore != null ? ', ' + int(ore) + ' ore' : '')] : null, ['WATCH', () => toMap(id)],
         !f.mine && !raidable ? ['MOVE FLEET HERE', move] : null, ['MESSAGES', () => message(id)],
         f.owner ? ['OWNER ' + K.up(f.ownerName), path(f.owner)] : null, ['TEST A RAID IN THE SIMULATOR', () => S.analyzeRaid(id)]]);
       /* …/move: the ticket is open as the page is. A planet of your own has none. */
@@ -1026,13 +1054,13 @@
       }
     }, ui.hero);
 
-    /* The planet at a glance: the ore stored and the shield large, beside its own map: one window an ambit, a tile a
-       slot, a struct where one stands. The frame is a door: OPEN MAP. */
+    /* The planet at a glance: the ore stored and the shield, a tagged box each, beside its own map: one window an
+       ambit, a tile a slot, a struct where one stands. The frame is a door: OPEN MAP. */
     const view = ui.part('READING', HEAD, (s, me, war, ownerProfile, guilds) => {
       const f = facts(s, me, war, ownerProfile, guilds), ore = num(s.stored_ore), shield = num(s.planetary_shield);
-      const reading = (k, v, tone, under) => { const c = K.col(K.L(k, 'hint'), K.D(v, tone), under); c.classList.add('sx-flush'); if (under) c.style.flex = '1'; return c; };
-      const pair = K.el('div', 'bx sx-dossier-pairbox'); pair.dataset.sec = 'READINGS';
-      pair.append(reading('ORE STORED', ore == null ? '—' : int(ore), ore && f.ps && f.ps[0] !== 'SECURE' ? 'warning' : null), reading('SHIELD', shield == null ? '—' : int(shield), null, shield == null ? null : K.bar(Math.min(100, shield))));
+      const level = shield == null ? null : K.add(K.el('span', 'sx-award-bar'), [K.bar(Math.min(100, shield))]);
+      const pair = K.el('div', 'sx-dossier-readings'); pair.dataset.sec = 'READINGS';
+      pair.append(big('ORE STORED', ore == null ? '—' : int(ore), ore && f.ps && f.ps[0] !== 'SECURE' ? 'warning' : null), big('SHIELD', shield == null ? '—' : int(shield), null, level));
       const g = K.el('div', 'sx-dossier-view'); g.append(pair, mapStrip(id, s));
       return g;
     });
@@ -1165,17 +1193,16 @@
     const id = ui.id, kind = ui.kind, R = ui.R;
     if (!kind) {
       /* A kind the Console has no readings for: its id, and the chain record opened. */
-      const m = K.ibox('unknown', 'accent-secondary', 44); m.classList.add('sx-dossier-mark');
-      header(ui, { mark: m, name: id, state: [K.L('OBJECT', 'hint')] });
+      header(ui, { mark: emblem('unknown'), name: id, kind: hbadge('OBJECT') });
       return;
     }
     R.def('card', async () => { const c = await S.objectSummaries([id]); return ((c && c.refs) || []).find(x => x && x.id === id) || null; });
     R.def('me', () => S.accountContext());
     R.def('guilds', guildNames);
-    const mark = attrs => { if (attrs && !hidden()) return face(attrs, 44); const m = K.ibox(ICON[kind] || 'unknown', 'accent-secondary', 44); m.classList.add('sx-dossier-mark'); return m; };
+    const mark = attrs => (attrs && !hidden() ? face(attrs, ART) : emblem(ICON[kind] || 'unknown'));
     const WORD = K.up(kind);
     ui.part('READING ' + id, ['card?', 'chain', 'me?', 'guilds?'], (c, rec, me, guilds) => {
-      if (!c && rec.absent) { header(ui, { mark: mark(), name: WORD + ' ' + id, state: [K.L(id, 'hint'), K.L('· ' + WORD, 'hint'), K.B('NOT ON THE CHAIN', 'warning')] }); ui.body.replaceChildren(); return; }
+      if (!c && rec.absent) { header(ui, { mark: mark(), name: WORD + ' ' + id, kind: hbadge(WORD), state: [K.L(id, 'hint'), K.B('NOT ON THE CHAIN', 'warning')] }); ui.body.replaceChildren(); return; }
       if (!c && (rec.error || !rec.record)) throw Error(rec.error || 'Object reading unavailable.');
       const key = kind[0].toUpperCase() + kind.slice(1), e = (rec.record && (rec.record[key] || rec.record[kind])) || {}, grid = (rec.record && rec.record.gridAttributes) || {};
       const o = c && (c.owner_ref || (c.owner && typeof c.owner === 'object' ? c.owner : null)), ownerId = o && isId(o.id, '1') ? o.id : c && isId(c.owner, '1') ? c.owner : isId(e.owner, '1') ? e.owner : isId(e.controller, '1') ? e.controller : '';
@@ -1225,7 +1252,7 @@
         if (rows.length) a.push(sec(WORD, ...rows.map(r => K.kv(K.up(r.label), K.up(r.value)))));
       }
       if (ownerId) { d.push(sec('OWNER', K.tight(face(hidden() ? null : o && o.pfp_attrs, 20), to(ownerId, ownerName), K.sp(), ...K.personDoors(ownerId, null, ownerName)))); acts.push(['OWNER ' + K.up(ownerName), path(ownerId)]); }
-      header(ui, { mark: mark(null), name: title, state: [K.L(id, 'hint'), K.L('· ' + WORD + (ownerId ? ' · OWNER' : ''), 'hint'), ownerId ? to(ownerId, ownerName) : null, yours ? K.B('YOURS', 'solid') : null, ...badges],
+      header(ui, { mark: mark(null), name: title, kind: hbadge(WORD), state: [K.L(id, 'hint'), ownerId ? K.L('· OWNER', 'hint') : null, ownerId ? to(ownerId, ownerName) : null, yours ? K.B('YOURS', 'solid') : null, ...badges],
         doors: [door('phone', 'Messages', () => message(id, ownerId))] });
       const columns = [a, b, d].filter(x => x.length);
       K.put(ui.body, columns.length ? cols('repeat(' + columns.length + ', minmax(0, 1fr))', ...columns) : K.empty('NO READINGS'));

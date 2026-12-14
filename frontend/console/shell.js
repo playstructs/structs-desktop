@@ -204,10 +204,24 @@
     let me;
     try { me = await S.accountContext(); } catch (e) { return; }
     if (!me || !me.player_id) return;
-    state.whoDone = true; state.me = me.player_id;
-    let attrs = null, guild = null, picture = null;
-    try { const p = await S.playerProfile(me.player_id); const pl = p && ((p.entity && p.entity.Player) || p.player || p); attrs = (pl && (pl.pfpClientRenderAttributes || pl.pfp_attrs)) || null; picture = pl && pl.pfp; } catch (e) { /* glyph */ }
-    try { if (me.guild_id) guild = await S.guildMark(me.guild_id); } catch (e) { /* no badge */ }
+    state.me = me.player_id;
+    /* The app can know who is signed in a moment before it knows their name and guild (a fresh launch): the
+       profile fills what is missing, and the box is drawn again on later refreshes until all of it has arrived. */
+    let attrs = null, guild = null, picture = null, name = me.name || '', guildId = me.guild_id || '';
+    try {
+      const p = await S.playerProfile(me.player_id); const pl = p && ((p.entity && p.entity.Player) || p.player || p);
+      attrs = (pl && (pl.pfpClientRenderAttributes || pl.pfp_attrs)) || null; picture = pl && pl.pfp;
+      if (!name && pl) name = String(pl.name || pl.username || pl.callsign || '');
+      if (!guildId && pl) guildId = String(pl.guildId || pl.guild_id || '');
+    } catch (e) { /* glyph */ }
+    if (!/^0-\d+$/.test(guildId)) guildId = '';
+    try { if (guildId) guild = await S.guildMark(guildId); } catch (e) { /* no badge */ }
+    const key = JSON.stringify([me.player_id, name, guildId, guild && guild.name, !!(guild && guild.image), !!attrs, picture || '']);
+    state.whoTries = (state.whoTries || 0) + 1;
+    state.whoDone = (!!name && (!guildId || !!guild)) || state.whoTries >= 20;
+    if (key === state.whoKey) return;
+    state.whoKey = key;
+    me = Object.assign({}, me, { name: name || null, guild_id: guildId || null });
     /* Two links side by side in one box: the portrait (your dossier) and, on its corner, the guild's mark. */
     const face = K.el('div', 'sx-who-face'), you = K.el('a', 'sx-who-you');
     you.href = '#'; you.setAttribute('role', 'button'); you.setAttribute('aria-label', 'You: ' + (me.name || me.player_id));
@@ -358,34 +372,62 @@
     watchPrevious(host);
   }
 
-  /* A screen that is being read keeps what was there before, dimmed, until the new one has something to show:
-     a tab switch (or a re-read after an act) never blanks to a lone "READING". The old drawing is moved, inert,
-     to a layer over the screen; the new one is laid out beneath it, unseen, and shown the moment it holds no
-     wait of its own (or after PREV_MS, whatever it holds). Rooms know nothing of it. */
-  const PREV_MS = 6000;
-  let prev = null;
+  /* A screen that is being read shows nothing of the screen before (it was easy to take for the one asked for):
+     the page is empty but for one centred line, large, that changes while the wait lasts. The new screen is laid
+     out beneath, unseen, and shown the moment it holds no wait of its own (or after PREV_MS, whatever it holds).
+     A screen that draws at once never shows the line. Rooms know nothing of it. */
+  const PREV_MS = 6000, WAIT_SHOW_MS = 120, WAIT_LINE_MS = 1100;
+  const WAITS = ['petting cats', 'petting dogs', 'painting miniatures', 'brewing beer', 'pouring coffee', 'counting sheep', 'collecting gems', 'casting spells',
+    'rubbing on rectangle', 'doom scrolling', 'hydrating', 'checking landing', 'casting shadow', 'throwing ball', 'reading book', 'writing book', 'eating snacks',
+    'ironing laundry', 'sweeping launchpad', 'preventing overload', 'unplugging cables', 'organizing cables', 'running wire', 'charging batteries', 'crushing cans',
+    'smelting smeltables', 'drinking water', 'filtering water', 'illuminating darkness', 'commenting on threads', 'liking photos', 'watering plants', 'repotting plants',
+    'touching grass', 'hailing cab', 'authoring comedic sentences', 'tuning guitar', 'stirring sauces', 'changing oil', 'wagging tail', 'opening mail',
+    'returning to sender', 'enhancing calm', 'eating candy', 'flipping pancakes', 'brushing teeth', 'painting walls', 'retiling floor', 'opening hot tub',
+    'chlorinating water', 'oxygenating oxygen', 'hydrating water', 'freezing solids', 'writing nonsense', 'journaling nonsense', 'cataloging thoughts',
+    'waving to the wrong person', 'comprising with strangers', 'winning sports', 'losing sports', 'practicing sports', 'catching balls', 'throwing balls',
+    'parallel parking', 'scheduling conflicts', 'scheduling appointments', 'reviewing confirmations', 'programming functions', 'broadcasting information',
+    'agreeing with others', 'disagreeing with others', 'tying shoes', 'locking doors', 'unlocking doors', 'leaving windows ajar', 'spreading peanut butter',
+    'chopping veggies', 'turning off the lights', 'finishing beginnings', 'beginning finishes', 'finding nemows', 'defining eras', 'defining genres',
+    'establishing communities', 'greeting strangers', 'defrosting heatpumps', 'shovelling snow', 'skipping rope', 'pumping iron', 'enhancing photos',
+    'calibrating pixels', 'rendering jpegs', 'mining for pixels', 'sourcing pixels', 'organizing zeros', 'hacking the gibson', 'hacking the planet',
+    'contacting the underverse', 'opening portals', 'programming matter', 'bridging spacetime', 'authoring fan fiction', 'assembling robots', 'calibrating satire',
+    'firing engines', 'pressing buttons', 'writing jargon', 'establishing neural links', 'notifying overlords', 'swearing oaths', 'betraying oaths', 'inventing nouns',
+    'clearing tubes', 'clearing cart', 'clearing snow', 'connecting calls', 'calling long distance', 'replicating', 'replacing characters', 'replacing irreplaceable',
+    'replacing replicas', 'tooting horns', 'pressing matters', 'cleaning desk', 'draining battery', 'failing captchas', 'writing fiction', 'reading fiction',
+    'repotting fake plants', 'voiding'];
+  let prev = null, lastWait = -1;
+  function nextWait() {
+    let i = Math.floor(Math.random() * WAITS.length);
+    if (i === lastWait) i = (i + 1) % WAITS.length;
+    lastWait = i;
+    return K.up(WAITS[i]);
+  }
   function dropPrevious() {
     if (!prev) return;
     const p = prev; prev = null;
-    clearTimeout(p.timer); if (p.watch) p.watch.disconnect();
+    clearTimeout(p.timer); clearTimeout(p.show); clearInterval(p.tick); if (p.watch) p.watch.disconnect();
     p.layer.remove();
     main.fit.classList.remove('sx-wait');
     main.body.removeAttribute('aria-busy');
     refocus();
   }
   function keepPrevious(host, room) {
-    /* A wait already on show stays: its layer is the last screen that was read whole. */
+    /* A wait already on show stays, its line still changing. */
     if (prev) { clearTimeout(prev.timer); if (prev.watch) prev.watch.disconnect(); prev.timer = 0; prev.watch = null; return; }
-    const kids = [...host.children].filter(n => !/^H[12]$/.test(n.tagName));
-    /* Nothing worth keeping: a first screen, a screen that was itself only waiting or failed, a framed map. */
-    if (!kids.length || room === 'map' || host.classList.contains('sx-full') || host.querySelector('iframe') || host.querySelector(':scope > .sx-loading, :scope > .col > .sx-loading:only-child')) return;
+    if (room === 'map') return;            /* a framed map says its own wait */
     const layer = K.el('div', 'sx-fit sx-prev');
-    layer.setAttribute('aria-hidden', 'true'); layer.inert = true; layer.setAttribute('inert', '');
-    const note = K.tight(K.ic('in-progress', 'sm', 'text-hint'), K.L('READING', 'hint')); note.classList.add('sx-prev-note');
-    const old = K.el('div', 'sx-prev-old'); old.append(...kids);
-    layer.append(note, old);
+    const line = K.el('span', 'sui-text-display sx-wait-line', nextWait()); line.setAttribute('aria-hidden', 'true');
+    const said = K.el('span', 'sx-sr', 'Loading');
+    const box = K.el('div', 'sx-wait-screen'); box.setAttribute('role', 'status');
+    box.append(K.ic('in-progress', 'lg', 'accent-primary'), line, said);
+    layer.append(box);
+    /* Unseen for a moment: a screen that answers at once never flashes a line. */
+    layer.hidden = true;
     main.body.append(layer);
-    prev = { layer, timer: 0, watch: null };
+    prev = { layer, timer: 0, watch: null, tick: 0, show: 0 };
+    const mine = prev;
+    mine.show = setTimeout(() => { if (prev === mine) layer.hidden = false; }, WAIT_SHOW_MS);
+    mine.tick = setInterval(() => { if (prev === mine && layer.isConnected) line.textContent = nextWait(); else clearInterval(mine.tick); }, WAIT_LINE_MS);
   }
   function watchPrevious(host) {
     if (!prev) return;

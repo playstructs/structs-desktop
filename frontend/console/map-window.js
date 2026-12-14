@@ -677,21 +677,20 @@
 
   /* ── The ambit rail ──────────────────────────────────────────────────── */
   /* The game's Status Bar cell turned on its side (the game has no such piece): the four ambit icons in the game's
-     order. An icon is lit while its band is in view; pressing it scrolls the map to that band. Planet slots used
-     only on your own planet. */
+     order. An icon is lit while its band is in view; pressing it scrolls the map to that band. Icons
+     only: no counts beside them. */
   let railKey = '';
   function paintRail() {
-    const s = st.snap, on = lit(), own = !!(s && mine(s.owner)), theme = s ? relation(s.owner) : 'player';
-    const counts = own ? AMBITS.map(a => { const total = Number((s.slots || {})[a]); return isFinite(total) && total > 0 ? [s.structs.filter(u => u.category === 'planet' && u.ambit === a && !u.destroyed).length, total] : null; }) : null;
-    const key = JSON.stringify([on, counts, theme, st.narrow, !!s]);
+    const s = st.snap, on = lit(), theme = s ? relation(s.owner) : 'player';
+    const key = JSON.stringify([on, theme, !!s]);
     if (key === railKey) return;
     railKey = key;
     const at = document.activeElement, held = at && rail.contains(at) ? at.dataset.ambit : '';
     rail.className = 'sui-status-bar-panel mw-rail sui-theme-' + theme;
     rail.hidden = !s;
-    rail.replaceChildren(...AMBITS.map((a, i) => {
-      const c = counts && counts[i], inView = on.includes(a);
-      const b = res([sprite(a), c && !st.narrow ? val(c[0] + '/' + c[1]) : null], a[0].toUpperCase() + a.slice(1) + '.' + (c ? ' ' + c[0] + ' of ' + c[1] + ' planet slots used.' : '') + (inView ? ' In view' : ' Scrolls the map here'),
+    rail.replaceChildren(...AMBITS.map(a => {
+      const inView = on.includes(a);
+      const b = res([sprite(a)], a[0].toUpperCase() + a.slice(1) + '.' + (inView ? ' In view' : ' Scrolls the map here'),
         () => toBand(a), { 'aria-current': String(inView), 'data-ambit': a });
       return b;
     }));
