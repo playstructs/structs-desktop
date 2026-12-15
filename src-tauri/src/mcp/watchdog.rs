@@ -936,6 +936,9 @@ pub fn health_snapshot() -> Value {
         // Alpha balances held from the GRASS ledger stream (mcp/ledger.rs).
         "ledger": crate::mcp::ledger::status_json(),
         "infra": crate::mcp::infra::status_json(),
+        // The event log: what span it holds complete, and whether either
+        // side ever missed an event the other had (mcp/history.rs).
+        "history": crate::mcp::history::status_json(),
     })
 }
 

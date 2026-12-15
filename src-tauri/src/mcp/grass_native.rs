@@ -127,6 +127,11 @@ pub fn note_webview_suppressed() {
     WEBVIEW_SUPPRESSED.fetch_add(1, Ordering::Relaxed);
 }
 
+/// Messages the client dropped because we read too slowly.
+pub fn slow_consumer_drops() -> u64 {
+    SLOW_CONSUMER.load(Ordering::Relaxed)
+}
+
 /// See [`LAST_BREAK_MS`].
 pub fn last_break_ms() -> u64 {
     LAST_BREAK_MS.load(Ordering::Relaxed)
@@ -306,11 +311,14 @@ pub fn ingest_resolving(app: &tauri::AppHandle, event: GameEvent) {
     tauri::async_runtime::spawn(async move {
         match resolve_stub(&stub, &event.subject).await {
             Ok(full) => crate::mcp::event_buffer::ingest(&app, full),
-            Err(e) => tlog(
-                "grass",
-                Sev::Warn,
-                format!("oversized {} on {} (seq {}) not resolved: {e}", stub.category, stub.planet, stub.seq),
-            ),
+            Err(e) => {
+                crate::mcp::history::note_gap();
+                tlog(
+                    "grass",
+                    Sev::Warn,
+                    format!("oversized {} on {} (seq {}) not resolved: {e}", stub.category, stub.planet, stub.seq),
+                )
+            }
         }
     });
 }
@@ -408,6 +416,8 @@ async fn run_connection(app: &tauri::AppHandle, url: &str) -> Result<(), String>
     let mut stream = futures_util::stream::select(planets, blocks);
 
     *CONNECTED_URL.lock().unwrap_or_else(|p| p.into_inner()) = url.to_string();
+    // Event numbers are this server's own: the log keeps one file per server.
+    crate::mcp::history::set_server(&crate::mcp::cosmos_client::CosmosClient::new().guild.base_url());
     CONNECTED.store(true, Ordering::Relaxed);
     *LAST_ERROR.lock().unwrap_or_else(|p| p.into_inner()) = None;
     tlog("grass", Sev::Info, format!("native GRASS connected: {url} (structs.> + consensus)"));

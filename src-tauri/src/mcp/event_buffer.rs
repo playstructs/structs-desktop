@@ -99,6 +99,10 @@ pub fn ingest(app: &tauri::AppHandle, event: GameEvent) {
     // fleet scale); this is the 7-day record that a support bundle carries.
     crate::mcp::telemetry::record_grass(&event.category, &event.subject, &event.detail);
 
+    // The event log, kept for good and keyed so the API can fill what the
+    // stream misses (mcp/history.rs).
+    crate::mcp::history::on_grass(&event.category, &event.subject, &event.detail);
+
     // Fold the delta into the shared perception snapshot (a no-op until one
     // has been taken). The webapp subscribes `structs.>`, so every grid /
     // status / health / defense / move change in the galaxy passes here —

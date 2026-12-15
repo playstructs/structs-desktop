@@ -959,6 +959,7 @@ try {{
             mcp::native_signer::init();
             mcp::grass_native::set_source(&mcp_config.grass_source);
             mcp::grass_native::init(app.handle().clone());
+            mcp::history::init();
             if let Some(cap) = mcp_config.tx_gate_cap {
                 mcp::tx_gate::set_cap(cap);
             }

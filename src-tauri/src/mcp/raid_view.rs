@@ -155,7 +155,7 @@ pub fn parse_guild_time(raw: &str) -> Option<f64> {
     parse_guild_timestamp(raw).map(|dt| dt.timestamp_millis() as f64)
 }
 
-fn parse_guild_timestamp(raw: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+pub(crate) fn parse_guild_timestamp(raw: &str) -> Option<chrono::DateTime<chrono::Utc>> {
     let s = raw.trim();
     if !s.is_ascii() { return None; }
     let widened = if s.len() >= 3 {
