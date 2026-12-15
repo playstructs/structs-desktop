@@ -235,7 +235,7 @@ check('W-05: a state that could not be read says so and its row still opens the 
   /* X-12: no read spins for ever. A read that never answers settles as a failure with a retry; one that the
      desktop window keeps is a quiet row. */
   const never = () => new Promise(() => {});
-  for (const [hash, cmd, waiting] of [['#settings/status', 'check_for_update', 'CHECKING FOR AN UPDATE'], ['#settings/status/signing', 'mcp_tx_snapshot', 'READING THE QUEUE'], ['#settings/status', 'mcp_health', 'READING STATUS']]) {
+  for (const [hash, cmd, waiting] of [['#settings/status', 'check_for_update', 'CHECKING'], ['#settings/status/signing', 'mcp_tx_snapshot', 'READING THE QUEUE'], ['#settings/status', 'mcp_health', 'READING STATUS']]) {
     let hang = true;
     const base = (await boot({ ...opts, hash: '#settings/accounts' })).__FIX__[cmd];
     const st = await boot({ ...opts, hash: '#settings/accounts', fix: { [cmd]: a => (hang ? never() : typeof base === 'function' ? base(a) : JSON.parse(JSON.stringify(base))) } });

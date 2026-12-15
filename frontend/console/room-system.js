@@ -401,7 +401,7 @@
         u.available && running ? K.kv('PROOFS RUNNING', String(running), 'warning') : null,
         u.available ? (supported ? get : page) : null, stage,
         K.tight(K.link('CHECK AGAIN', () => { fresh = true; again(); }))];
-    }, 'CHECKING FOR AN UPDATE', () => [installed(), inDesktopApp('UPDATES')]);
+    }, 'CHECKING', () => [installed(), inDesktopApp('UPDATES')]);
     return K.sec('UPDATE', body);
   }
 
