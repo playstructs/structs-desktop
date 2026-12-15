@@ -3256,7 +3256,7 @@ mod tests {
             username: name.into(),
             tag: "SN.C".into(),
             guild_id: "7-9".into(),
-            pfp_attrs: None,
+            ..Default::default()
         };
         directory::learn_server_name("7-9", "@7-9001:matrix.test");
         directory::remember_for_test("7-9001", mk("Thessaly"));

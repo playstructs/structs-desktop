@@ -25,6 +25,9 @@ pub struct Ident {
     /// On-chain `pfpClientRenderAttributes` — a JSON string of layer indices,
     /// rendered by the same five-layer composer the roster and Team Ops use.
     pub pfp_attrs: Option<String>,
+    /// The address of a picture the player set for themself, if any.
+    #[serde(default)]
+    pub pfp: Option<String>,
 }
 
 static PLAYERS: std::sync::LazyLock<RwLock<HashMap<String, Ident>>> =
@@ -47,6 +50,10 @@ struct SavedDirectory {
 }
 
 fn ensure_restored() {
+    // A unit test must not read this machine's own galaxy.
+    if cfg!(test) {
+        return;
+    }
     RESTORED.get_or_init(|| {
         let Some(saved) = crate::mcp::cache_store::load::<SavedDirectory>(DIRECTORY_CACHE) else { return };
         if let Ok(mut p) = PLAYERS.write() {
@@ -114,6 +121,7 @@ pub async fn ensure_fresh() {
                 continue;
             }
             let attrs = text(row.get("pfp_client_render_attributes"));
+            let picture = text(row.get("pfp"));
             found.insert(
                 pid,
                 Ident {
@@ -128,6 +136,7 @@ pub async fn ensure_fresh() {
                     tag: crate::matrix::identity::sanitize(&text(row.get("tag"))),
                     guild_id: cfg.guild_id.clone(),
                     pfp_attrs: if attrs.trim().is_empty() { None } else { Some(attrs) },
+                    pfp: if picture.trim().is_empty() { None } else { Some(picture) },
                 },
             );
         }
@@ -145,6 +154,89 @@ pub async fn ensure_fresh() {
 pub fn get(player_id: &str) -> Option<Ident> {
     ensure_restored();
     PLAYERS.read().ok()?.get(player_id).cloned()
+}
+
+/* ── Who a snapshot player is ────────────────────────────────────────────────
+ *
+ * The snapshot's player rows come from the guild's `player/list/all`, which
+ * has no name and no portrait (measured 2026-12-15: 0 of 15,318 rows). Only a
+ * `player_consensus` frame or a chain read adds them, until the next full
+ * walk. This directory holds both for the whole galaxy, on disk. So every
+ * reader that shows a player completes the row from here: a row's own value
+ * first (a frame is newer than a roster), the directory's otherwise. */
+
+fn said(row: Option<&Value>, keys: &[&str]) -> Option<String> {
+    let row = row?;
+    keys.iter().find_map(|k| row.get(*k).and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()).map(String::from))
+}
+
+/// A player's name and portrait attributes: the snapshot row's, else the
+/// directory's. No read. `username` before `name`: a frame writes the first,
+/// possibly over a row an older chain read gave the second.
+pub fn name_and_pfp(player_id: &str, row: Option<&Value>) -> (Option<String>, Option<String>) {
+    let name = said(row, &["username", "name"]);
+    let pfp = said(row, &["pfpClientRenderAttributes", "pfp_client_render_attributes"]);
+    if name.is_some() && pfp.is_some() {
+        return (name, pfp);
+    }
+    let known = get(player_id).unwrap_or_default();
+    (name.or_else(|| Some(known.username).filter(|n| !n.trim().is_empty())), pfp.or(known.pfp_attrs))
+}
+
+/// Give a player entity (`{Player: {…}, …}`) the chain record's `name`,
+/// `pfpClientRenderAttributes` and `pfp`. A field nobody knows stays absent.
+pub fn complete_player(entity: &mut Value) {
+    let Some(row) = entity.get_mut("Player").and_then(|p| p.as_object_mut()) else { return };
+    let Some(id) = row.get("id").and_then(|v| v.as_str()).map(String::from) else { return };
+    let as_value = Value::Object(std::mem::take(row));
+    let (name, attrs) = name_and_pfp(&id, Some(&as_value));
+    if let Value::Object(m) = as_value {
+        *row = m;
+    }
+    if let Some(n) = name {
+        row.insert("name".into(), Value::String(n));
+    }
+    if let Some(a) = attrs {
+        row.insert("pfpClientRenderAttributes".into(), Value::String(a));
+    }
+    if !row.contains_key("pfp") {
+        if let Some(p) = get(&id).and_then(|i| i.pfp) {
+            row.insert("pfp".into(), Value::String(p));
+        }
+    }
+}
+
+/// [`complete_player`] for a window: a player the directory has never heard of
+/// (no guild, or a guild whose server is down) is read from the chain once.
+pub async fn identify(entity: &mut Value) {
+    complete_player(entity);
+    // The directory's own refresh, at most every `TTL_SECS`, never waited on.
+    tauri::async_runtime::spawn(ensure_fresh());
+    let Some(p) = entity.get("Player") else { return };
+    let whole = said(Some(p), &["name"]).is_some() && said(Some(p), &["pfpClientRenderAttributes"]).is_some();
+    let Some(id) = p.get("id").and_then(|v| v.as_str()).map(String::from) else { return };
+    if whole || get(&id).is_some() {
+        return;
+    }
+    if resolve(&id).await.is_some() {
+        complete_player(entity);
+    }
+}
+
+/// A `player_consensus` frame: a rename or a new portrait, now. Without this
+/// the directory kept the old one until its next sweep, and gave it back to
+/// the snapshot's readers after the next full walk dropped the frame's copy.
+pub fn note_player_frame(frame: &Value) {
+    let Some(id) = frame.get("id").and_then(|v| v.as_str()) else { return };
+    let Ok(mut m) = PLAYERS.write() else { return };
+    // Only someone already known: a frame alone has no guild tag to file them under.
+    let Some(ident) = m.get_mut(id) else { return };
+    if let Some(n) = said(Some(frame), &["username"]) {
+        ident.username = crate::matrix::identity::sanitize(&n);
+    }
+    if let Some(a) = said(Some(frame), &["pfp_client_render_attributes"]) {
+        ident.pfp_attrs = Some(a);
+    }
 }
 
 /// Players the chain says do not exist, so a bad id is asked about once
@@ -173,7 +265,9 @@ pub async fn resolve(player_id: &str) -> Option<Ident> {
         return None;
     }
     let client = crate::mcp::cosmos_client::CosmosClient::new();
-    let v = match client.entity("player", player_id).await {
+    // The chain itself, not `entity`: the snapshot's player rows carry no name
+    // and no portrait, so a player resolved from one was remembered nameless.
+    let v = match client.query_entity("player", player_id).await {
         Ok(v) => v,
         Err(e) => {
             // An invented id answers 500 "object not found"; remember so the
@@ -190,6 +284,7 @@ pub async fn resolve(player_id: &str) -> Option<Ident> {
     let p = v.get("Player")?;
     let guild_id = text(p.get("guildId"));
     let attrs = text(p.get("pfpClientRenderAttributes"));
+    let picture = text(p.get("pfp"));
     let ident = Ident {
         // Same reasoning as the roster path above: owned is not the same as
         // legible.
@@ -205,6 +300,7 @@ pub async fn resolve(player_id: &str) -> Option<Ident> {
             .unwrap_or_default(),
         guild_id,
         pfp_attrs: if attrs.trim().is_empty() { None } else { Some(attrs) },
+        pfp: if picture.trim().is_empty() { None } else { Some(picture) },
     };
     if let Ok(mut m) = PLAYERS.write() {
         m.insert(player_id.to_string(), ident.clone());
@@ -427,10 +523,48 @@ pub fn matrix_id_for(player_id: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    /// A player row exactly as the guild's list gives it: no name, no portrait.
+    fn bare(id: &str) -> Value {
+        serde_json::json!({ "Player": { "id": id, "index": 1, "guildId": "0-9", "planetId": "2-1", "fleetId": "9-1", "substationId": "4-1", "guildRank": "5" }, "gridAttributes": { "capacity": "5" } })
+    }
+
+    #[test]
+    fn a_snapshot_row_is_given_its_name_and_portrait() {
+        remember_for_test("1-778001", Ident { username: "Marla".into(), tag: "T".into(), guild_id: "0-9".into(), pfp_attrs: Some("{\"head\":49}".into()), pfp: Some("https://x.test/a.png".into()) });
+        let mut v = bare("1-778001");
+        complete_player(&mut v);
+        assert_eq!(v["Player"]["name"], "Marla");
+        assert_eq!(v["Player"]["pfpClientRenderAttributes"], "{\"head\":49}");
+        assert_eq!(v["Player"]["pfp"], "https://x.test/a.png");
+        assert_eq!((v["Player"]["planetId"].as_str(), v["gridAttributes"]["capacity"].as_str()), (Some("2-1"), Some("5")), "the row itself is untouched");
+        forget_for_test("1-778001");
+    }
+
+    #[test]
+    fn a_frame_on_the_row_beats_the_directory_and_then_reaches_it() {
+        remember_for_test("1-778002", Ident { username: "Old".into(), pfp_attrs: Some("{\"head\":1}".into()), ..Default::default() });
+        let mut v = bare("1-778002");
+        v["Player"]["username"] = "New".into();
+        v["Player"]["name"] = "Old".into();
+        complete_player(&mut v);
+        assert_eq!(v["Player"]["name"], "New", "the frame's name is newer than the roster's and than an older chain read's");
+        note_player_frame(&serde_json::json!({ "id": "1-778002", "username": "New", "pfp_client_render_attributes": "{\"head\":2}" }));
+        assert_eq!(name_and_pfp("1-778002", None), (Some("New".into()), Some("{\"head\":2}".into())), "kept when a full walk drops the row's copy");
+        forget_for_test("1-778002");
+    }
+
+    #[test]
+    fn what_nobody_knows_stays_absent() {
+        let mut v = bare("1-778003");
+        complete_player(&mut v);
+        assert!(v["Player"].get("name").is_none() && v["Player"].get("pfpClientRenderAttributes").is_none());
+        assert_eq!(v["Player"]["planetId"], "2-1");
+    }
+
     #[test]
     fn search_ranks_exact_then_prefix_then_substring_and_never_leaves_the_process() {
         for (id, name) in [("1-777001", "Sea-Rat"), ("1-777002", "Ratchet"), ("1-777003", "rat"), ("1-777004", "Pirate")] {
-            remember_for_test(id, Ident { username: name.into(), tag: "T".into(), guild_id: "0-9".into(), pfp_attrs: None });
+            remember_for_test(id, Ident { username: name.into(), tag: "T".into(), guild_id: "0-9".into(), ..Default::default() });
         }
         let ids: Vec<String> = search("rat", 10).into_iter().map(|(id, _)| id).filter(|id| id.starts_with("1-7770")).collect();
         assert_eq!(ids, vec!["1-777003", "1-777002", "1-777004", "1-777001"], "exact, then prefix, then substrings by name");

@@ -663,6 +663,7 @@ pub async fn resolve(id: &str) -> Option<Value> {
     // through the ledger's measured gate and is set where the card reads it.
     let mut v = client.entity(entity, id).await.ok()?;
     if kind == 1 {
+        super::directory::identify(&mut v).await;
         if let Ok(alpha) = crate::mcp::ledger::alpha_for_display(&client, id).await {
             v["playerInventory"] = serde_json::json!({ "rocks": { "amount": alpha.to_string() } });
         }

@@ -871,7 +871,9 @@ impl Snapshot {
     }
 
     /// `/structs/player/{id}` shape minus `playerInventory` (the bank is not
-    /// a bulk store; read balances through `bank_balances` as today).
+    /// a bulk store; read balances through `bank_balances` as today), and
+    /// minus the name and portrait, which the bulk list does not carry:
+    /// [`trusted_entity`] and [`snapshot_entity`] add those.
     pub fn player_entity(&self, pid: &str) -> Option<Value> {
         let row = self.players.get(pid)?;
         Some(json!({
@@ -1938,7 +1940,17 @@ pub fn trusted() -> bool {
 /// [`snapshot_entity`], only while the snapshot is [`trusted`].
 pub fn trusted_entity(kind: &str, id: &str) -> Option<Value> {
     let now = crate::hasher::types::now_millis();
-    with_snapshot(|s| if s.trusted_at(now) { s.entity_of(kind, id) } else { None }).flatten()
+    with_snapshot(|s| if s.trusted_at(now) { s.entity_of(kind, id) } else { None }).flatten().map(|v| completed(kind, v))
+}
+
+/// A player row has no name and no portrait of its own: the player directory
+/// gives it both, so this reads like the chain's record. Outside the
+/// snapshot's lock.
+fn completed(kind: &str, mut v: Value) -> Value {
+    if kind == "player" {
+        crate::matrix::directory::complete_player(&mut v);
+    }
+    v
 }
 
 /// Structs at a location, or owned by a player — the trusted snapshot first
@@ -2690,7 +2702,7 @@ pub fn fleets_at(planet_id: &str) -> Vec<String> {
 /// chain use [`trusted_entity`] (or [`entity`]); this is for callers that
 /// only want a last-known value to draw while a live read is in flight.
 pub fn snapshot_entity(kind: &str, id: &str) -> Option<Value> {
-    with_snapshot(|s| s.entity_of(kind, id)).flatten()
+    with_snapshot(|s| s.entity_of(kind, id)).flatten().map(|v| completed(kind, v))
 }
 
 impl Snapshot {
@@ -2812,7 +2824,7 @@ pub async fn entity(client: &CosmosClient, kind: &str, id: &str) -> Result<Value
         if let Ok(v) = guild_entity(client, kind, id).await {
             ENTITY_GUILD_READS.fetch_add(1, Ordering::Relaxed);
             absorb_entity(kind, &v);
-            return Ok(v);
+            return Ok(completed(kind, v));
         }
     }
     let v = match client.query_entity(kind, id).await {
@@ -3507,6 +3519,17 @@ mod tests {
         assert_eq!(crate::mcp::loop_util::parse_f64(ga.and_then(|g| g.get("structsLoad"))), 6_530_000.0);
         assert_eq!(crate::mcp::loop_util::parse_f64(ga.and_then(|g| g.get("capacity"))), 133_641_281_295.0);
         assert_eq!(ga.and_then(|g| g.get("lastAction")), Some(&json!("2338643")));
+    }
+
+    #[test]
+    fn a_player_read_from_the_snapshot_has_a_name_and_portrait() {
+        use crate::matrix::directory::{forget_for_test, remember_for_test, Ident};
+        let row = json!({ "Player": { "id": "1-779001", "guildId": "0-1", "planetId": "2-223" }, "gridAttributes": {} });
+        assert!(completed("player", row.clone())["Player"].get("name").is_none(), "the bulk list carries neither");
+        remember_for_test("1-779001", Ident { username: "Marla".into(), pfp_attrs: Some("{\"head\":49}".into()), ..Default::default() });
+        let v = completed("player", row);
+        assert_eq!((v["Player"]["name"].as_str(), v["Player"]["pfpClientRenderAttributes"].as_str()), (Some("Marla"), Some("{\"head\":49}")));
+        forget_for_test("1-779001");
     }
 
     // ── GRASS apply, using the recorded payloads verbatim ──

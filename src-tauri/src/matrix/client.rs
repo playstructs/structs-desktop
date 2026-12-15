@@ -6792,7 +6792,7 @@ mod tests {
                 username: "Marklifer".into(),
                 tag: "SN.C".into(),
                 guild_id: "0-5".into(),
-                pfp_attrs: None,
+                ..Default::default()
             },
         );
 
@@ -8114,7 +8114,7 @@ mod tests {
                 username: "Solenne".into(),
                 tag: String::new(),
                 guild_id: "7-8".into(),
-                pfp_attrs: None,
+                ..Default::default()
             },
         );
 

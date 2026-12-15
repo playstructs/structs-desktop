@@ -176,7 +176,8 @@ pub async fn mcp_player_detail(player: String) -> Result<Value, String> {
             None => (player.clone(), None, "primary".to_string(), "primary".to_string()),
         }
     };
-    let (entity, last_known) = crate::mcp::perception::entity_or_last(&client, "player", &pid).await?;
+    let (mut entity, last_known) = crate::mcp::perception::entity_or_last(&client, "player", &pid).await?;
+    crate::matrix::directory::identify(&mut entity).await;
     // Outside the registry the role word is not a name: use the chain's.
     let name = if index.is_none() {
         entity
@@ -243,10 +244,11 @@ pub async fn mcp_player_profile(player: String) -> Result<Value, String> {
 
     // The snapshot's row (last known while it is not trusted — a window, not
     // a decision); its `gridAttributes` are what the dossier's power reads.
-    let (entity, last_known) = crate::mcp::perception::entity_or_last(&client, "player", &pid).await?;
+    let (mut entity, last_known) = crate::mcp::perception::entity_or_last(&client, "player", &pid).await?;
+    crate::matrix::directory::identify(&mut entity).await;
 
     let g = &client.guild;
-    let (ore, planets, raids, activity, infusions, allocations) = tokio::join!(
+    let (ore, planets, raids, activity, infusions, allocations, alpha) = tokio::join!(
         g.player_ore_stats(&pid),
         g.player_planets_completed(&pid),
         g.player_raids_launched(&pid),
@@ -258,7 +260,10 @@ pub async fn mcp_player_profile(player: String) -> Result<Value, String> {
         // allocations page uses, so "outgoing" means the same thing on both
         // screens rather than two defensible readings of one word.
         g.allocation_by_controller(&pid, 1),
+        // The snapshot has no bank: their Alpha comes beside it.
+        crate::mcp::ledger::alpha_for_window(&client, &pid),
     );
+    put_alpha(&mut entity, alpha);
 
     /* The guild's NAME and TAG. Sequential on purpose: the guild id is inside
      * the entity we just read, so this cannot be fired with the others. One
@@ -306,6 +311,18 @@ pub async fn mcp_player_profile(player: String) -> Result<Value, String> {
         "infusions": infusions.ok().map(|p| p.items),
         "allocations": allocations,
     }))
+}
+
+/// The chain record's `playerInventory.rocks`, on an entity read from the
+/// snapshot. Alpha nobody could read stays absent (the window draws a dash),
+/// never 0; one the chain's own record already carries is kept.
+fn put_alpha(entity: &mut Value, ualpha: Option<i128>) {
+    if entity.pointer("/playerInventory/rocks/amount").is_some() {
+        return;
+    }
+    if let Some(a) = ualpha {
+        entity["playerInventory"] = json!({ "rocks": { "denom": "ualpha", "amount": a.to_string() } });
+    }
 }
 
 /// One search result, whatever found it.
@@ -480,6 +497,21 @@ fn fill_objects_from_entity(row: &mut Value, entity: &Value) {
 #[cfg(test)]
 mod player_search_tests {
     use super::*;
+
+    #[test]
+    fn a_profile_carries_alpha_or_says_nothing() {
+        let bare = || json!({ "Player": { "id": "1-1" }, "gridAttributes": {} });
+        let mut v = bare();
+        put_alpha(&mut v, Some(242_291_039_988));
+        assert_eq!(v["playerInventory"]["rocks"], json!({ "denom": "ualpha", "amount": "242291039988" }));
+        let mut v = bare();
+        put_alpha(&mut v, None);
+        assert!(v.get("playerInventory").is_none(), "unread is not zero");
+        let mut v = json!({ "playerInventory": { "rocks": { "denom": "ualpha", "amount": "7" } } });
+        put_alpha(&mut v, Some(9));
+        assert_eq!(v["playerInventory"]["rocks"]["amount"], "7", "the chain's own record stands");
+    }
+
 
     /// `planet jpeg` found JPEG and then had nothing to resolve the planet
     /// to. The pay-recipient DTO has no planet; the chain entity does, under

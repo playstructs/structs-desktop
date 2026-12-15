@@ -479,11 +479,8 @@ pub fn on_grass(app: &tauri::AppHandle, event: &crate::mcp::event_buffer::GameEv
         },
     );
     let name = |id: &str| -> String {
-        let snap = crate::mcp::perception::with_snapshot(|s| {
-            s.player_row(id).and_then(|r| r.get("username")).and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(String::from)
-        })
-        .flatten();
-        snap.unwrap_or_else(|| id.to_string())
+        let row = crate::mcp::perception::with_snapshot(|s| s.player_row(id).cloned()).flatten();
+        crate::matrix::directory::name_and_pfp(id, row.as_ref()).0.unwrap_or_else(|| id.to_string())
     };
     let Some(nt) = notice(&a, &me, &my_guild, &name) else { return };
     if !nt.answerers_only {
@@ -767,11 +764,12 @@ pub async fn infused(client: &CosmosClient, address: &str) -> (u64, Vec<(String,
 fn brief(id: &str, height: u64) -> Value {
     crate::mcp::perception::with_snapshot(|s| {
         let row = s.player_row(id);
+        let (name, pfp) = crate::matrix::directory::name_and_pfp(id, row);
         let last = s.grid_attr(id, "lastAction").filter(|b| *b > 0);
         json!({
             "player_id": id,
-            "name": row.and_then(|r| r.get("username")).cloned().unwrap_or(Value::Null),
-            "pfp": row.and_then(|r| r.get("pfpClientRenderAttributes")).cloned().unwrap_or(Value::Null),
+            "name": name,
+            "pfp": pfp,
             "guild_id": row.and_then(|r| r.get("guildId")).cloned().unwrap_or(Value::Null),
             "rank": row.and_then(|r| r.get("guildRank")).cloned().unwrap_or(Value::Null),
             "draw_mw": s.grid_attr(id, "structsLoad").unwrap_or(0) + s.grid_attr(id, "load").unwrap_or(0),

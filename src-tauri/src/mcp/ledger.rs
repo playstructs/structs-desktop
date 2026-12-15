@@ -288,6 +288,18 @@ pub async fn alpha_for_display(client: &CosmosClient, owner: &str) -> Result<i12
     Ok(live)
 }
 
+/// [`alpha_for_display`] for a window that draws other things too: a slow
+/// chain node costs it [`WINDOW_ALPHA_MS`] at most, then the ledger's own
+/// figure. `None` = nobody could say, which is not zero.
+pub async fn alpha_for_window(client: &CosmosClient, owner: &str) -> Option<i128> {
+    let read = tokio::time::timeout(std::time::Duration::from_millis(WINDOW_ALPHA_MS), alpha_for_display(client, owner)).await;
+    match read {
+        Ok(Ok(alpha)) => Some(alpha),
+        _ => balance(owner).map(|b| b.max(0)),
+    }
+}
+const WINDOW_ALPHA_MS: u64 = 4_000;
+
 fn alpha_agreement_json() -> Value {
     let reads = ALPHA_READS.load(Ordering::Relaxed);
     let agreed = ALPHA_AGREED.load(Ordering::Relaxed);

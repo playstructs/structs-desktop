@@ -592,15 +592,8 @@ pub fn name_of(pid: &str) -> String {
             }
         }
     }
-    crate::mcp::perception::with_snapshot(|s| {
-        s.player_row(pid)
-            .and_then(|r| r.get("username").or_else(|| r.get("name")))
-            .and_then(|v| v.as_str())
-            .filter(|n| !n.trim().is_empty())
-            .map(String::from)
-    })
-    .flatten()
-    .unwrap_or_else(|| pid.to_string())
+    let row = crate::mcp::perception::with_snapshot(|s| s.player_row(pid).cloned()).flatten();
+    crate::matrix::directory::name_and_pfp(pid, row.as_ref()).0.unwrap_or_else(|| pid.to_string())
 }
 
 /// A struct's chain type name (`Command Ship`, `Starfighter`) and slot,

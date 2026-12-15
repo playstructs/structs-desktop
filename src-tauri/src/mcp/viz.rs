@@ -1144,8 +1144,7 @@ fn wall_reading(
             }
         }
         cells.push(json!({
-            "id": pid, "name": row.get("username").or_else(|| row.get("name")).and_then(Value::as_str)
-                .filter(|name| !name.trim().is_empty()).unwrap_or(pid), "group": group, "key": key,
+            "id": pid, "name": crate::matrix::directory::name_and_pfp(pid, Some(row)).0.unwrap_or_else(|| pid.to_string()), "group": group, "key": key,
             "substation": sub, "share_mw": share, "capacity_mw": cap, "draw_mw": draw,
             "headroom_mw": headroom, "dark": dark,
             "level": headroom.map(|h| headroom_level(dark, h)),
@@ -1181,8 +1180,8 @@ fn wall_reading(
         result["unread_players"] = json!(missing.into_iter().map(|id| json!({"id":id})).collect::<Vec<_>>());
         if let Some(cells) = result["cells"].as_array_mut() {
             for cell in cells {
-                if let Some(player) = cell["id"].as_str().and_then(|id| s.player_row(id)) {
-                    cell["pfp_attrs"] = player.get("pfpClientRenderAttributes").or_else(|| player.get("pfp_client_render_attributes")).cloned().unwrap_or(Value::Null);
+                if let Some((id, player)) = cell["id"].as_str().and_then(|id| s.player_row(id).map(|p| (id.to_string(), p))) {
+                    cell["pfp_attrs"] = json!(crate::matrix::directory::name_and_pfp(&id, Some(player)).1);
                 }
             }
         }

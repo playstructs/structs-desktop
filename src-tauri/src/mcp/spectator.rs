@@ -1307,9 +1307,9 @@ async fn read_owner_hud(
 
 /// A player's name and layered portrait (`pfpClientRenderAttributes`, a JSON
 /// string of part indices the renderer stacks). The cached player row has
-/// neither: the guild feed's player list is `{id, planetId, fleetId}`. So:
-/// the row when it does carry them (an LCD-absorbed row), else the roster
-/// (our own players, already read), else ONE chain read per player,
+/// neither; the player directory completes it. So: the row or the directory,
+/// else the roster (our own players, already read), else ONE chain read per
+/// player,
 /// remembered for [`IDENTITY_TTL_MS`] — a portrait changes rarely and a raid
 /// window asks every 20 s. A failed read is remembered too, so a player the
 /// chain cannot answer for costs one request per TTL, not one per snapshot.
@@ -1318,9 +1318,7 @@ pub async fn player_identity(
     pid: &str,
     row: &Value,
 ) -> (Option<String>, Option<String>) {
-    let mut name = str_of(row.get("name")).or_else(|| str_of(row.get("username")));
-    let mut pfp = str_of(row.get("pfpClientRenderAttributes"))
-        .or_else(|| str_of(row.get("pfp_client_render_attributes")));
+    let (mut name, mut pfp) = crate::matrix::directory::name_and_pfp(pid, Some(row));
     if name.is_none() || pfp.is_none() {
         if let Some(r) = crate::mcp::roster_cache::all_rows().into_iter().find(|r| r.player_id == pid) {
             name = name.or(r.chain_name.clone()).or_else(|| Some(r.name.clone()).filter(|n| !n.is_empty()));
@@ -1336,18 +1334,11 @@ pub async fn player_identity(
         let (n2, p2) = match cached {
             Some(hit) => hit,
             None => {
-                // Snapshot first: its player rows carry `username` and the
-                // portrait (player_consensus keeps them current); the chain's
-                // player record has neither.
-                let fetched = match client.entity("player", pid).await {
-                    Ok(v) => {
-                        let b = v.get("Player").unwrap_or(&v);
-                        (
-                            str_of(b.get("username")).or_else(|| str_of(b.get("name"))),
-                            str_of(b.get("pfpClientRenderAttributes")).or_else(|| str_of(b.get("pfp_client_render_attributes"))),
-                        )
-                    }
-                    Err(_) => (None, None),
+                // The chain's own record. A player the directory holds is not
+                // asked about again: what is missing there is missing on chain.
+                let fetched = match crate::matrix::directory::resolve(pid).await {
+                    Some(i) => (Some(i.username).filter(|n| !n.trim().is_empty()), i.pfp_attrs),
+                    None => (None, None),
                 };
                 if let Ok(mut m) = IDENTITY.lock() {
                     m.insert(pid.to_string(), Identity { name: fetched.0.clone(), pfp: fetched.1.clone(), at_ms: now });

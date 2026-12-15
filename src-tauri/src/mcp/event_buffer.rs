@@ -138,6 +138,7 @@ pub fn ingest(app: &tauri::AppHandle, event: GameEvent) {
     // another device, an approval or a kick) moves their connection with them.
     if event.category == "player_consensus" {
         crate::guild_directory::on_player_frame(app, &event.detail);
+        crate::matrix::directory::note_player_frame(&event.detail);
     }
     // A guild re-published its guild.json: the directory's listing is old.
     if event.category == "guild_meta" {

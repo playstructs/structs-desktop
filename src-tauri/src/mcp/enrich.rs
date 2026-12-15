@@ -206,10 +206,8 @@ fn id_kind(id: &str) -> Option<&'static str> {
 
 /// The snapshot's username for a player, when it has one.
 fn snapshot_username(pid: &str) -> Option<String> {
-    crate::mcp::perception::with_snapshot(|s| {
-        s.player_row(pid).and_then(|r| r.get("username")).and_then(|v| v.as_str()).map(str::trim).filter(|v| !v.is_empty()).map(String::from)
-    })
-    .flatten()
+    let row = crate::mcp::perception::with_snapshot(|s| s.player_row(pid).cloned()).flatten();
+    crate::matrix::directory::name_and_pfp(pid, row.as_ref()).0.map(|n| n.trim().to_string())
 }
 
 /// Scan a grass event for player/struct ids we can't name yet. Returns the
