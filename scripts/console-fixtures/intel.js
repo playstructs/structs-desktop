@@ -357,6 +357,10 @@
         unit('5-807', 'Planetary Defense Cannon', 'land', 0, 3, { destroyed: true })] },
     '2-5512': { owner: '1-4410', owner_name: 'Gannet-012', owner_defenses_secure: true, planetary_shield: 64, stored_ore: 61, raid_status: '', fleets: [], structs: [unit('5-4411', 'Command Ship', 'space', 6, 6, { category: 'fleet', owner: '1-4410', is_command: true })] },
     '2-17': { owner: '1-12', owner_name: 'Sable', owner_defenses_secure: false, planetary_shield: 40, stored_ore: 900, raid_status: 'ongoing', raider_id: '1-88', raider_name: 'Kestrel', raiding_fleet: '9-88', fleets: ['9-88'], structs: [] },
+    /* The live account's shape (round 3): a planet with no name of its own whose reading does not name its owner
+       (the owner's profile does), the longest struct names the game has, and the owner's power (`sim`). */
+    '2-21740': { owner: '1-61', owner_name: '', owner_defenses_secure: true, planetary_shield: 225, stored_ore: 71, raid_status: '', fleets: [], sim: { owner_capacity_mw: 10200000, owner_load_mw: 6000000 },
+      structs: [unit('5-2171', 'Orbital Shield Generator', 'space', 3, 3), unit('5-2172', 'High Altitude Interceptor', 'air', 2, 3), unit('5-2173', 'Planetary Defense Cannon', 'land', 3, 3), unit('5-2174', 'Jamming Satellite', 'space', 3, 3)] },
     /* Marrow's is mined out (its chain record says "complete"): no fleet may move there. */
     '2-611': { owner: '1-61', owner_name: 'Marrow', owner_defenses_secure: true, planetary_shield: 0, stored_ore: 0, raid_status: '', fleets: [], structs: [] },
   };

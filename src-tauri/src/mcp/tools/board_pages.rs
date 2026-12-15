@@ -627,11 +627,12 @@ pub async fn mcp_work_impl(registry: &Arc<TaskRegistry>) -> Result<Value, String
     let mut queue = proof_queue(registry);
 
     const HOUR_MS: f64 = 3_600_000.0;
-    let (loop_health, tx_summary, pow_stats) = tokio::task::spawn_blocking(|| {
+    let (loop_health, tx_summary, pow_stats, pow_recent) = tokio::task::spawn_blocking(|| {
         (
             telemetry::loop_health(HOUR_MS),
             telemetry::tx_summary(HOUR_MS),
             telemetry::pow_stats(24.0 * HOUR_MS),
+            telemetry::pow_recent(50),
         )
     })
     .await
@@ -655,6 +656,8 @@ pub async fn mcp_work_impl(registry: &Arc<TaskRegistry>) -> Result<Value, String
         "loop_health_error": health_error,
         "tx_summary": tx_summary.unwrap_or_else(|e| json!({ "error": e })),
         "pow_stats": pow_stats.unwrap_or_else(|e| json!({ "error": e })),
+        // The solve record itself, newest first (Work ▸ Finished, one solved proof). Absent when unread.
+        "pow_recent": pow_recent.unwrap_or(Value::Null),
         "hash_config": crate::mcp::tools::hasher::hash_config_json(),
         "loops": loops_json(),
     }))
@@ -1638,6 +1641,18 @@ pub async fn mcp_allocations() -> Result<Value, String> {
             // v0.23 per-player cap, mW; 0 = unlimited.
             "connection_max_mw": conn_max,
         }));
+    }
+
+    // Who each station belongs to and who sits on it (names where known), so a
+    // row that feeds one can say whose it is instead of a bare id.
+    for row in substations.iter_mut() {
+        let id = row.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let who = crate::mcp::substations::station_who(&client, &id).await;
+        if let (Some(row), Some(who)) = (row.as_object_mut(), who.as_object()) {
+            for (k, v) in who {
+                row.insert(k.clone(), v.clone());
+            }
+        }
     }
 
     Ok(json!({

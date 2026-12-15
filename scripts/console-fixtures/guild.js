@@ -29,13 +29,16 @@
       signed_as: { as: 'primary', player_id: ME, address: 'structs1you', founder: false },
       /* You hold admin and membership directly: the admin levers and the door are yours, the rest are not. */
       levers: levers({ name: 'needs update', pfp: 'needs update', endpoint: 'needs endpoint', join_minimum: 'needs join rules', bypass_request: 'needs join rules', bypass_invite: 'needs join rules', entry_substation: 'needs entry substation', owner: 'owner only' }),
-      names: { '1-12': 'Sable', '1-61': 'Tern', [ME]: 'You' }, endpoint: 'https://oh.structs.test/guild.json', pfp: '',
+      names: { '1-12': 'Sable', '1-61': 'Tern', [ME]: 'You', '1-2155': 'Lorraine-Hamilton', '1-1985': 'Cheryl-Ashworth', '1-73': 'Reginald-Bennett-Longname' }, endpoint: 'https://oh.structs.test/guild.json', pfp: '',
       entry_rank: 101, entry_substation_id: '4-9', primary_reactor_id: '3-1', join_minimum: '18446744073709551615',
       bypass_by_request: 'permissioned', bypass_by_invite: 'permissioned', convert_in_fee: '0.010000000000000000', convert_out_fee: '0.050000000000000000',
       rank_sale: { base_price: '25000000', step_increase: '1000000', minimum_rank: '50', join_enabled: false },
       member_count: 5078,
-      officers: [{ player_id: '1-12', rank: 1 }, { player_id: '1-61', rank: 3 }, { player_id: ME, rank: 3 }],
-      grants: [{ player_id: '1-12', bits: '262656', labels: ['membership', 'provider open'], admin: false, owner: true }, { player_id: '1-61', bits: '2', labels: ['admin'], admin: true, owner: false }, { player_id: ME, bits: '514', labels: ['admin', 'membership'], admin: true, owner: false }],
+      /* The live guild's shape (round 3): fifteen officers and ten admins, some with no name on chain, one with the longest callsign. */
+      officers: [{ player_id: '1-12', rank: 1 }, { player_id: '1-61', rank: 3 }, { player_id: ME, rank: 3 }].concat(['1-7', '1-73', '1-2155', '1-1985', '1-301', '1-302', '1-303', '1-304', '1-305', '1-306', '1-307', '1-308'].map((id, i) => ({ player_id: id, rank: 4 + i }))),
+      grants: [{ player_id: '1-12', bits: '262656', labels: ['membership', 'provider open'], admin: false, owner: true }, { player_id: '1-61', bits: '2', labels: ['admin'], admin: true, owner: false }, { player_id: ME, bits: '514', labels: ['admin', 'membership'], admin: true, owner: false }]
+        .concat(['1-107', '1-2', '1-73', '1-7', '1-2155', '1-1985', '1-301'].map(id => ({ player_id: id, bits: '2', labels: ['admin'], admin: true, owner: false })),
+          ['1-10', '1-1', '1-9'].map(id => ({ player_id: id, bits: '512', labels: ['membership'], admin: false, owner: false }))),
       rank_grants: [{ rank: 3, bits: '16777216', labels: ['names and pictures'], stale_admin: false }],
       permission_coverage: { direct: true, rank: true, applications: true, direct_error: null, rank_error: null, applications_error: null },
       pending: [{ guild_id: G, player_id: '1-5102', kind: 'request', status: null, proposer: '1-5102', substation_id: '', mine: false }],
@@ -72,7 +75,8 @@
     m(ME, 'You', 3, 166000, 0, { planet_id: '2-223', armada: 182, raiders: 16, in_sync: true, cluster: { guild: 41 } }),
     m('1-322', 'Ilex', 50, 50000, 9),
     m('1-907', 'Marrow', 50, 50000, 140, { planet_id: '2-8812', under_attack: { by: '1-2788', by_name: 'Kestrel', fleet: '9-2788', home: '2-5851', planet: '2-8812', observed_ms: now - 220000 } }),
-    m('1-1560', 'Wren', 50, 12000, 700, { under_attack: { by: '1-3004', by_name: 'Grell', fleet: '9-3004', home: '2-6100', planet: '2-1560', observed_ms: now - 60000 } }),
+    /* The longest callsign on the live roster, raided: its planet reads "LORRAINE-HAMILTON'S PLANET". */
+    m('1-1560', 'Lorraine-Hamilton', 50, 12000, 700, { under_attack: { by: '1-3004', by_name: 'Grell', fleet: '9-3004', home: '2-6100', planet: '2-1560', observed_ms: now - 60000 } }),
     m('1-702', 'Cairn', 101, 5000, 60),
     m('1-3310', 'Brine', 101, -3000, 34000),
     m('1-4127', 'Dross', 101, 5000, 51000),
@@ -219,6 +223,10 @@
     { guild_id: '0-12', totals: totals(38, 41, 1912, 2410), marks: [{ t_ms: now - 120000, guild: '0-12', side: 'on', kind: 'landed', count: 1, ours: '1-907', theirs: '1-2788', planet: '2-8812' }] },
     { guild_id: '0-9', totals: totals(3, 2, 640, 377), marks: [{ t_ms: now - 2 * 86400000, guild: '0-9', side: 'by', kind: 'landed', count: 1 }] },
     { guild_id: '0-20', totals: null, marks: [] },
+    /* Real shapes: the longest guild name in the directory with five-figure tallies, a name in Hangul, and a guild the directory has no name for. */
+    { guild_id: '0-31', totals: totals(1081, 62, 12345, 10987), marks: [{ t_ms: now - 3 * 86400000, guild: '0-31', side: 'by', kind: 'landed', count: 4 }] },
+    { guild_id: '0-33', totals: totals(0, 2, 0, 5), marks: [] },
+    { guild_id: '0-6', totals: totals(1, 0, 5, 0), marks: [] },
   ];
 
   const founding = { state: null };
@@ -255,7 +263,7 @@
     },
     terminal_guild_bank_convert: a => ({ ok: true, guild_id: a.guildId, amount: a.amount, min_amount_token: a.minAmountToken, from_denom: a.fromDenom || null, signs_as: signer, tx: 'C0FFEE0011223344' }),
     terminal_guild_members: a => { if (a.guildId === '0-16') return { guild_id: a.guildId, height: 2612440, count: 2, dated: 2, members: [m('1-5124', 'Ashfall Ops', 1, 90000, 3, { substation_id: '4-160' }), m('1-5130', 'Quill', 101, 4000, 55, { substation_id: '4-160' })] };
-      if (a.guildId !== G) return { guild_id: a.guildId, height: 2612440, count: 1, dated: 1, members: [{ player_id: '1-700', name: 'Mole', tag: 'TW', pfp: null, last_action_block: 2612400, quiet_blocks: 40 }] }; return { guild_id: G, height: 2612440, count: members.length, dated: members.length - 1, members: copy(members) }; },
+      if (a.guildId !== G) return { guild_id: a.guildId, height: 2612440, count: 1, dated: 1, members: [{ player_id: '1-700', name: 'Mole', tag: 'TW', pfp: null, last_action_block: 2612400, quiet_blocks: 40 }] }; return { guild_id: G, height: 2612440, block_secs: 6, count: members.length, dated: members.length - 1, members: copy(members) }; },
     terminal_guild_membership: a => Object.assign(copy(membership), { guild_id: a.guildId }),
     terminal_guild_inbox: inbox,
     terminal_guild_door: a => (a.guildId === G
@@ -299,6 +307,8 @@
     terminal_guild_banks: { at_ms: now, height: 2612440, banks: [bank, { guild_id: '0-7', name: 'Tidewright', tag: 'TIDE', logo: null, denom: 'uguild.0-7', collateral: 1000000000, collateral_exact: '1000000000', supply: 40000000000, supply_exact: '40000000000', ratio: 0.025 },
       { guild_id: '0-12', name: 'Cinder Works', tag: 'CW', logo: null, denom: 'uguild.0-12', collateral: null, collateral_exact: null, supply: null, supply_exact: null, ratio: null }, { guild_id: '0-9', name: 'Dockside', tag: 'DOCK', logo: null, denom: 'uguild.0-9', collateral: 0, collateral_exact: '0', supply: 0, supply_exact: '0', ratio: null },
       { guild_id: '0-16', name: 'North Ring', tag: 'NR', logo: null, denom: 'uguild.0-16', collateral: 1000000, collateral_exact: '1000000', supply: 1000000, supply_exact: '1000000', ratio: 1 },
+      { guild_id: '0-33', name: '별빛상사', tag: null, logo: null, denom: 'uguild.0-33', collateral: null, collateral_exact: null, supply: null, supply_exact: null, ratio: null },
+      { guild_id: '0-31', name: 'Celestine Sloth Society', tag: 'CSS', logo: null, denom: 'uguild.0-31', collateral: null, collateral_exact: null, supply: null, supply_exact: null, ratio: null },
       { guild_id: '0-22', name: '우주상사', tag: null, logo: null, denom: 'uguild.0-22', collateral: 1000000, collateral_exact: '1000000', supply: 1000000, supply_exact: '1000000', ratio: 1 }],
       history: { '0-1': [60, 62, 61, 64, 66, 65, 68, 70, 72, 71, 75, 78, 80, 82].map((v, i) => ({ ts_ms: now - (14 - i) * 2 * 86400000, height: 2600000 + i * 800, ratio: 0.068, collateral: v * 100000000, supply: 120000000000, vault_ualpha: 2400000000, members: 5078 })) } },
     terminal_guild_bank_history: a => ({ guild_id: a.guildId, denom: 'uguild.' + a.guildId, current_supply: 120000000000, current_supply_exact: '120000000000', series: a.guildId !== G ? [] : [
@@ -318,7 +328,7 @@
       ? { query: a.query, hits: [{ kind: 'player', id: '1-61', name: 'Tern', guild_id: G, guild_name: 'Orbital Hydro', pfp: null, vault: 'structs1ternvault', address: null, via: 'name', to: '1-61' }, { kind: 'player', id: '1-6100', name: 'Ternary', guild_id: '0-9', guild_name: 'Dockside', pfp: null, vault: 'structs1x', address: null, via: 'name', to: '1-6100' }] }
       : { query: a.query, hits: [], why: 'no player or guild is named ' + a.query }),
 
-    mcp_diplomacy: a => ({ window: a.window || '14d', now_ms: now, from_ms: now - 14 * 86400000, bin_ms: 21600000, bins: [], block_ms: 6000, first_record_ms: null, record_from_ms: null, gap_until_ms: null,
+    mcp_diplomacy: a => ({ window: a.window || '14d', now_ms: now, from_ms: now - 14 * 86400000, bin_ms: 21600000, bins: [], block_ms: 6000, first_record_ms: now - 12.7 * 86400000, record_from_ms: now - 12.7 * 86400000, gap_until_ms: now - 12.7 * 86400000,
       guilds: a.guild ? copy(dipGuilds.filter(g => g.guild_id === a.guild)).map(g => Object.assign(g, { series: {} })) : copy(dipGuilds), lists: combat() }),
     mcp_war_targets: a => ({ rows: [
       { player: '1-2788', name: 'Kestrel', planet: '2-5851', guild: a.filter.guild, standing: 'rival', stored_ore: 912, shield: 3, defenders: 2, score: 61.3, window: { kind: 'cmd_offline', open: true, words: 'open · Command Ship offline' }, gate: { picked: true, blocked_by: null }, reach: { ambit: 'land', raiders: 3, of: 16 } },

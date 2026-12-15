@@ -18,7 +18,43 @@
   const known = v => v != null && v !== '' && Number.isFinite(Number(v));
   const soft = p => Promise.resolve(p).catch(e => ({ unread: e }));
   const say = e => String((e && e.message) || e || 'Unavailable');
-  const flush = sec => { sec.classList.add('sx-flush'); return sec; };
+  /* A section's tables are named by its tag (aria-labelledby), the ones drawn later too. */
+  let tagSeq = 0;
+  function tie(sec) {
+    const tag = sec.firstElementChild;
+    if (!tag || !tag.classList.contains('sui-section-tag')) return sec;
+    if (!tag.id) tag.id = 'as-tag-' + (++tagSeq);
+    const label = root => { for (const t of root.querySelectorAll ? root.querySelectorAll('table.t') : []) if (!t.hasAttribute('aria-label')) t.setAttribute('aria-labelledby', tag.id); };
+    label(sec);
+    if (typeof MutationObserver === 'function') new MutationObserver(list => { for (const m of list) for (const n of m.addedNodes) if (n.nodeType === 1) { if (n.matches('table.t') && !n.hasAttribute('aria-label')) n.setAttribute('aria-labelledby', tag.id); label(n); } }).observe(sec, { childList: true, subtree: true });
+    return sec;
+  }
+  const flush = sec => { sec.classList.add('sx-flush'); return tie(sec); };
+  /* The label face draws ASCII only: a name in any other letters (Hangul "우주상사", the Á of "Burocracia Galáctica")
+     is set whole in the reading face, in its own case, the way Guild draws one (written here; the kit has no such builder). */
+  const PIXEL = /^[\u0020-\u007E\u2010-\u2027]*$/;
+  function anyName(name, tone) {
+    const text = String(name == null ? '' : name);
+    if (PIXEL.test(text)) return K.L(K.up(text), tone);
+    const n = K.T(text, tone); n.classList.add('as-name'); n.title = text;
+    return n;
+  }
+  /* A time of day on a date, one way: "DEC 12 04:41" (this year), "2025 DEC 12 04:41" (another). */
+  const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+  function clockAt(ms) {
+    const d = new Date(ms), two = n => String(n).padStart(2, '0');
+    if (!Number.isFinite(d.getTime())) return '—';
+    return (d.getFullYear() === new Date().getFullYear() ? '' : d.getFullYear() + ' ') + MONTHS[d.getMonth()] + ' ' + d.getDate() + ' ' + two(d.getHours()) + ':' + two(d.getMinutes());
+  }
+  /* A line the backend wrote as a sentence, in the label face (capitals come from the face), whole: an optional
+     plural it left open ("7 player(s)") is closed by its number, the rule History uses (written here: that helper
+     is History's own). */
+  const plural = text => String(text == null ? '' : text).replace(/(\d[\d,.]*)(\s*[α]?\s+)((?:[A-Za-z/:'-]+ ){0,2}?)([A-Za-z]+)\((s|es)\)/g, (m, n, gap, mid, word, tail) => n + gap + mid + word + (Number(n.replace(/,/g, '')) === 1 ? '' : tail)).replace(/\((s|es)\)/g, '$1');
+  function logLine(words) {
+    const l = K.whole('');
+    K.places.say(l, plural(words), true);
+    return l;
+  }
   /* A row of tiles inside a box takes the box's whole width. */
   const wide = g => { g.style.alignSelf = 'stretch'; return g; };
 
@@ -51,8 +87,12 @@
   /* Alpha on a tile's display face: every digit while it fits the face (12 characters), else the short figure with
      the exact one on its title. The rows under a tile always carry the exact amounts. */
   function tile(v) {
-    const exact = alpha(v), fits = exact.firstChild.textContent.length <= 12, node = face(fits ? exact : K.alpha(v));
-    if (!fits) node.title = exact.firstChild.textContent + ' Alpha';
+    const exact = alpha(v), fits = exact.firstChild.textContent.length <= 12;
+    if (fits) return face(exact);
+    /* Too long for the face: whole Alpha with every digit of it ("327,418α"), never a rounded "327Kα"; what is
+       held is cut down, not rounded up. The exact figure is on the title. */
+    const whole = alpha(Math.trunc(Number(v))), node = face(whole.firstChild.textContent.length <= 12 ? whole : K.alpha(v));
+    node.title = exact.firstChild.textContent + ' Alpha';
     return node;
   }
   /* An amount with its unit beside it: Alpha through K.alpha, a token with its name. */
@@ -118,14 +158,23 @@
     if (!all.length && !pending.length) return null;
     const own = all.filter(h => h.player_id === me).sort((a, b) => Number(b.fuel_ualpha) - Number(a.fuel_ualpha)), others = all.filter(h => h.player_id !== me);
     const state = h => (h.destroyed ? K.B('DESTROYED', 'destructive') : h.dead || h.ratio === 0 ? K.B('DEAD', 'destructive') : h.validator_jailed ? K.B('JAILED', 'warning') : K.B('ACTIVE'));
-    const rows = own.map(h => [act(K.up((h.destination_type === 'reactor' ? 'REACTOR ' : '') + (h.destination_label || h.destination_id)), () => Shell.dossier(h.destination_id)), alpha(Number(h.fuel_ualpha) / 1e6), K.LN(K.watts(h.capacity_mw)), state(h),
-      h.reversible ? K.link('TAKE BACK', '#energy/power/defuse/' + h.destination_id + '/' + h.player_id) : K.L('STAYS', 'hint')]);
+    /* What it is first (a generator by its struct type, a reactor by its name), the id beside it in the hint tone. */
+    const into = h => {
+      const m = /^(\d{1,2}-\d{1,9}) · (.+)$/.exec(String(h.destination_label || '')), raw = m ? m[2] : '', reactor = h.destination_type === 'reactor';
+      const words = reactor ? 'REACTOR' + (raw ? ' ' + K.up(raw) : '') : K.structName(raw || 'struct'), a = act(words, () => Shell.dossier(h.destination_id));
+      a.title = words + ' · ' + h.destination_id;
+      return K.tight(a, K.L(h.destination_id, 'hint'));
+    };
+    const rows = own.map(h => [into(h), alpha(Number(h.fuel_ualpha) / 1e6), K.LN(K.watts(h.capacity_mw)), state(h),
+      h.reversible ? K.name(K.link('TAKE BACK', '#energy/power/defuse/' + h.destination_id + '/' + h.player_id), 'Take back from ' + (h.destination_label || h.destination_id)) : K.L('SPENT', 'hint')]);
     if (others.length) rows.push([K.L('REPLICANTS · ' + K.num(new Set(others.map(h => h.player_id)).size)), alpha(sum(others, 'fuel_ualpha') / 1e6), K.LN(K.watts(sum(others, 'capacity_mw'))), K.L(K.num(others.length) + (others.length === 1 ? ' INFUSION' : ' INFUSIONS'), 'hint'), '—']);
-    const infused = sum(all, 'fuel_ualpha'), back = sum(pending, 'amount_ualpha'), soonest = pending.reduce((m, p) => (known(p.eta_secs) && (m == null || p.eta_secs < m) ? Number(p.eta_secs) : m), null);
-    const liquid = (inv.assets || []).find(a => a.denom === 'ualpha' && !a.retained), ownInfused = sum(own, 'fuel_ualpha');
+    const back = sum(pending, 'amount_ualpha'), soonest = pending.reduce((m, p) => (known(p.eta_secs) && (m == null || p.eta_secs < m) ? Number(p.eta_secs) : m), null);
+    /* D1: three different things, never one sum. What sits in a reactor can be taken back; what went into a
+       generator was burned there (keeper msg_server_struct_generator_infuse.go: BurnCoins) and is spent. */
+    const inReactors = sum(all.filter(h => h.reversible), 'fuel_ualpha'), spent = sum(all.filter(h => !h.reversible), 'fuel_ualpha');
     const sec = flush(K.sec('INFUSED · ' + all.length,
-      wide(K.grid(3, K.stat('INFUSED', tile(infused / 1e6), null, 'primary'), K.stat('COMING BACK', tile(back / 1e6), pending.length ? pending.length + (soonest != null ? ' · FIRST IN ' + K.span(soonest) : '') : null),
-        K.stat('HELD AND INFUSED', liquid ? tile((Number(liquid.amount) + ownInfused) / 1e6) : '—', 'YOURS'))),
+      wide(K.grid(3, K.stat('IN REACTORS', tile(inReactors / 1e6), 'CAN BE TAKEN BACK', 'primary'), K.stat('IN GENERATORS', tile(spent / 1e6), 'SPENT · STAYS'),
+        K.stat('COMING BACK', tile(back / 1e6), pending.length ? pending.length + (soonest != null ? ' · FIRST IN ' + K.span(soonest) : '') : null))),
       rows.length ? K.table([['INTO', 34], ['ALPHA', 22], ['POWER', 14], ['STATE', 14], ['COMES BACK', 16]], rows) : null,
       K.tight(K.sp(), K.link('INFUSE', '#energy/power/infuse'))));
     return sec;
@@ -143,22 +192,46 @@
       }, e => { if (ctx.alive()) status.replaceChildren(K.failed(e)); });
     }
     /* One rule for what sends: the row's own word from the backend. */
-    const moves = a => (a.retained ? K.link('COLLECT', collect) : a.denom === 'ore' ? K.link('REFINE TO MOVE', '#assets/ore', 'hint')
-      : a.sendable ? K.link('SEND', '#assets/send/asset/' + encodeURIComponent(a.denom)) : K.L('STAYS', 'hint'));
+    /* §6: a link whose face is a short verb is named by what it acts on ("Send bleep"). */
+    const moves = a => (a.retained ? K.name(K.link('COLLECT', collect), 'Collect ' + nameOf(a).toLowerCase() + ' at your key') : a.denom === 'ore' ? K.link('REFINE TO MOVE', '#assets/ore', 'hint')
+      : a.sendable ? K.name(K.link('SEND', '#assets/send/asset/' + encodeURIComponent(a.denom)), 'Send ' + nameOf(a).toLowerCase()) : K.L('STAYS', 'hint'));
+    /* A guild's token says whose it is by the guild's NAME (the id on the title), in whatever letters it is written. */
+    const assetCell = a => {
+      if (a.retained || !a.guild_id) return nameOf(a) + (a.retained ? ' · AT YOUR KEY' : '');
+      const gname = ((inv.denoms || {})[a.denom] || {}).guild_name, line = K.tight(K.L(nameOf(a)), K.L('·', 'hint'), anyName(gname && gname !== 'chain' ? gname : a.guild_id, 'hint'));
+      line.title = nameOf(a) + ' · ' + (gname ? gname + ' · ' : '') + a.guild_id;
+      return line;
+    };
     const yours = assets.length ? K.table([['ASSET', 28], ['AMOUNT', 32], ['IN ALPHA', 18], ['MOVES', 22]], assets.map(a => [
-      nameOf(a) + (a.retained ? ' · AT YOUR KEY' : a.guild_id ? ' · ' + a.guild_id : ''), amount(a.amount, a, a.denom === 'ualpha' && !a.retained ? 'primary' : null), inAlpha(a.amount, a.denom, banks), moves(a)]))
+      assetCell(a), amount(a.amount, a, a.denom === 'ualpha' && !a.retained ? 'primary' : null), inAlpha(a.amount, a.denom, banks), moves(a)]))
       : K.empty('NOTHING HELD');
-    const out = [flush(K.sec('YOU · ' + named(me, acct.name), yours)), inv.bank_error ? K.failed(inv.bank_error) : null, status];
+    /* §4: the page is long (five sections). What is held leads it in one row of tiles, and each section is one press
+       away: nothing that matters is only below the fold.
+       D1: LIQUID is what can be spent now; what is in reactors comes back; what went into generators is spent. */
+    const liquid = assets.find(a => a.denom === 'ualpha' && !a.retained);
+    const ownInf = inf && !inf.unread && Array.isArray(inf.infusions) ? inf.infusions.filter(h => h.player_id === me && Number(h.fuel_ualpha) > 0) : null;
+    const repsTop = mine(roster, me);
+    const anchors = [];
+    const jump = (label, sec) => { if (sec) anchors.push([label, sec]); return sec; };
+    const youSec = jump('YOU', flush(K.sec('YOU · ' + named(me, acct.name), yours)));
+    const top = wide(K.grid(4, K.stat('LIQUID', liquid ? tile(Number(liquid.amount) / 1e6) : '—', 'IN YOUR VAULT', 'primary'),
+      K.stat('IN REACTORS', ownInf ? tile(sum(ownInf.filter(h => h.reversible), 'fuel_ualpha') / 1e6) : '—', 'CAN BE TAKEN BACK'),
+      K.stat('IN GENERATORS', ownInf ? tile(sum(ownInf.filter(h => !h.reversible), 'fuel_ualpha') / 1e6) : '—', 'SPENT · STAYS'),
+      K.stat('ON REPLICANTS', repsTop ? tile(sum(repsTop, 'alpha_ualpha') / 1e6) : '—', repsTop ? K.num(repsTop.filter(r => Number(r.alpha_ualpha) > 0).length) + ' WITH ALPHA' : null)));
+    top.classList.add('as-top');
+    const jumps = K.chips(K.L('GO TO', 'hint'));
+    jumps.classList.add('as-jumps');
+    const out = [top, jumps, youSec, inv.bank_error ? K.failed(inv.bank_error) : null, status];
 
     const reps = mine(roster, me);
     if (reps) {
       const top = reps.filter(r => Number(r.alpha_ualpha) > 0).sort((a, b) => b.alpha_ualpha - a.alpha_ualpha).slice(0, 8);
-      out.push(flush(K.sec('REPLICANTS · ' + K.num(reps.length),
+      out.push(jump('REPLICANTS', flush(K.sec('REPLICANTS · ' + K.num(reps.length),
         /* Three tiles: a label over its own figure, a box each, so no value sits against the next label. */
         wide(K.grid(3, K.stat('ALPHA', tile(sum(reps, 'alpha_ualpha') / 1e6), null, 'primary'), K.stat('ORE', sum(reps, 'ore').toLocaleString('en-US')), K.stat('HOLDERS', K.num(reps.filter(r => Number(r.alpha_ualpha) > 0).length), 'WITH ALPHA'))),
         top.length ? K.table([['MOST ALPHA', 40], ['ALPHA', 26], ['ORE', 14], ['', 20]], top.map(r => [who(r.player_id, r.name), alpha(r.alpha_ualpha / 1e6), Number(r.ore || 0).toLocaleString('en-US'),
-          K.link('SEND FROM', '#assets/send/from/' + r.player_id)]), peopleRows(top)) : K.empty('NO ALPHA ON REPLICANTS'),
-        K.tight(stamp(roster.refreshed_at_ms), K.sp(), K.link('ORE', '#assets/ore'), K.link('SWEEP', '#assets/sweep')))));
+          K.name(K.link('SEND FROM', '#assets/send/from/' + r.player_id), 'Send from ' + (r.name || r.player_id))]), peopleRows(top)) : K.empty('NO ALPHA ON REPLICANTS'),
+        K.tight(stamp(roster.refreshed_at_ms), K.sp(), K.link('ORE', '#assets/ore'), K.link('SWEEP', '#assets/sweep'))))));
     } else if (roster && roster.unread) out.push(K.sec('REPLICANTS', K.failed(say(roster.unread))));
 
     const guilds = stores.unread ? null : (stores.guilds || []).filter(g => (g.assets || []).length || Number(g.vault_ualpha) > 0);
@@ -166,32 +239,39 @@
       const rows = [];
       for (const g of guilds) {
         const held = !!(g.signs_as && g.signs_as.held);
-        const line = (a, base) => rows.push([act(K.up(g.name || g.guild_id), () => Shell.go('#guild/' + g.guild_id), 'primary'), amount(base, a), inAlpha(base, a.denom, banks), held ? who(g.signs_as.id, g.signs_as.label) : K.L('NO KEY HERE', 'warning'),
-          held && a.sendable !== false ? K.link('SEND', '#assets/send/from/' + g.guild_id + '/asset/' + encodeURIComponent(a.denom)) : K.L('STAYS', 'hint')]);
+        /* A guild by its name, in whatever letters it is written (its id on the title). */
+        const guildCell = () => { const a = K.el('a', 'el as-guild'); a.href = '#guild/' + g.guild_id; a.title = (g.name ? g.name + ' · ' : '') + g.guild_id; a.append(anyName(g.name || g.guild_id, 'primary')); return a; };
+        const line = (a, base) => rows.push([guildCell(), amount(base, a), inAlpha(base, a.denom, banks), held ? who(g.signs_as.id, g.signs_as.label) : K.L('NO KEY HERE', 'warning'),
+          held && a.sendable !== false ? K.name(K.link('SEND', '#assets/send/from/' + g.guild_id + '/asset/' + encodeURIComponent(a.denom)), 'Send ' + nameOf(a).toLowerCase() + ' from the ' + (g.name || g.guild_id) + ' treasury') : K.L('STAYS', 'hint')]);
         if (Number(g.vault_ualpha) > 0) line({ denom: 'ualpha' }, Math.round(Number(g.vault_ualpha)));
         for (const a of g.assets || []) line(a, a.amount);
       }
-      out.push(flush(K.sec('TREASURIES · ' + guilds.length, K.table([['GUILD', 26], ['HOLDS', 26], ['IN ALPHA', 14], ['SIGNS', 22], ['', 12]], rows))));
+      out.push(jump('TREASURIES', flush(K.sec('TREASURIES · ' + guilds.length, K.table([['GUILD', 26], ['HOLDS', 26], ['IN ALPHA', 14], ['SIGNS', 22], ['', 12]], rows)))));
     } else if (stores.unread) out.push(K.sec('TREASURIES', K.failed(say(stores.unread))));
 
-    out.push(infusedSec(me, inv, inf));
+    out.push(jump('INFUSED', infusedSec(me, inv, inf)));
 
     /* The things that are not coins: how many, where each is run, and whether the chain lets one change hands. */
     const count = (r, list) => (r && !r.unread && Array.isArray(r[list]) ? r[list] : null);
     const n = v => (v == null ? '—' : K.num(v));
     const stations = count(subs, 'substations'), provs = count(offers, 'providers'), als = count(allocs, 'allocations'), bought = count(ags, 'bought');
     const all = roster && !roster.unread && Array.isArray(roster.rows) ? roster.rows : null;
-    const stays = () => K.L('STAYS', 'hint');
-    out.push(flush(K.sec('ALSO HELD', K.table([['WHAT', 24], ['HELD', 18], ['CHANGES HANDS', 30], ['RUN IT', 28]], [
-      ['STRUCTS', structs && !structs.unread ? n(structs.total) : '—', stays(), K.link('ROSTER', '#armada/roster')],
-      ['PLANETS', all ? n(all.filter(r => r.planet_id).length) : '—', stays(), K.link('MAP', () => Shell.map(acct.planet_id || me))],
-      ['FLEETS', all ? n(all.filter(r => r.fleet_id).length) : '—', stays(), K.link('ROSTER', '#armada/roster')],
-      ['SUBSTATIONS', stations ? n(stations.filter(s => s.owner === me).length) : '—', stays(), K.link('GRID', '#energy/grid')],
-      ['OFFERS', provs ? n(provs.length) : '—', stays(), K.link('OFFERS', '#energy/offers')],
-      ['ALLOCATIONS', als ? K.tight(K.L(n(als.length)), K.LN(K.watts(sum(als, 'power_mw')), 'hint')) : '—', K.L('BY CHAIN · NO CONTROL HERE', 'hint'), K.link('GRID', '#energy/grid')],
-      ['RENTALS', bought ? n(bought.length) : '—', stays(), K.link('OFFERS', '#energy/offers')],
-    ]))));
-    out.push(K.row(K.link('HISTORY', '#assets/history'), K.sp(), K.btn('SEND', 'primary', '#assets/send')));
+    /* What each is, how many, and where it is run. (None of them changes hands: that was a column saying STAYS
+       seven times, and is said by there being no SEND on the row.) */
+    const run = (label, hash, what) => K.name(K.link(label, hash), what);
+    out.push(jump('ALSO HELD', flush(K.sec('ALSO HELD', K.table([['WHAT', 34], ['HELD', 32], ['RUN IT', 34]], [
+      ['STRUCTS', structs && !structs.unread ? n(structs.total) : '—', run('ROSTER', '#armada/roster', 'Structs: open the roster')],
+      ['PLANETS', all ? n(all.filter(r => r.planet_id).length) : '—', K.name(K.link('MAP', () => Shell.map(acct.planet_id || me)), 'Planets: open the map')],
+      ['FLEETS', all ? n(all.filter(r => r.fleet_id).length) : '—', run('ROSTER', '#armada/roster', 'Fleets: open the roster')],
+      ['SUBSTATIONS', stations ? n(stations.filter(s => s.owner === me).length) : '—', run('GRID', '#energy/grid', 'Substations: open the grid')],
+      ['OFFERS', provs ? n(provs.length) : '—', run('OFFERS', '#energy/offers', 'Offers: open your offers')],
+      ['ALLOCATIONS', als ? K.tight(K.L(n(als.length)), K.LN(K.watts(sum(als, 'power_mw')), 'hint')) : '—', run('GRID', '#energy/grid', 'Allocations: open the grid')],
+      ['RENTALS', bought ? n(bought.length) : '—', run('OFFERS', '#energy/offers', 'Rentals: open your agreements')],
+    ])))));
+    /* Each section is one press from the top of the page. */
+    for (const [label, sec] of anchors) jumps.append(K.chip(label, false, () => { if (sec.scrollIntoView) sec.scrollIntoView({ block: 'start' }); const tag = sec.firstElementChild; if (tag) { tag.tabIndex = -1; if (tag.focus) tag.focus({ preventScroll: true }); } }));
+    /* The page's own acts sit under the tiles, in reach without scrolling. */
+    jumps.append(K.sp(), K.link('HISTORY', '#assets/history'), K.btn('SEND', 'primary', '#assets/send'));
     return out;
   }
 
@@ -220,9 +300,15 @@
         const pages = Math.max(1, Math.ceil(rows.length / PER));
         page = Math.min(page, pages - 1);
         const shown = rows.slice(page * PER, page * PER + PER);
-        head.textContent = SETS[set][0] + ' · ' + K.num(rows.length) + (q ? ' OF ' + K.num(SETS[set][1].length) : '');
-        K.put(list, shown.length ? K.table([['REPLICANT', 32], ['ORE', 16], ['IN THE GROUND', 20], ['REFINES IN', 16], ['MOVES', 16]], shown.map(r => [who(r.player_id, r.name), K.L(fig(r.ore), Number(r.ore) > 0 ? 'primary' : null), fig(r.planet_ore),
-          Number(r.refine_eta_s) > 0 ? K.span(r.refine_eta_s) : '—', K.L('REFINE TO MOVE', 'hint')]), peopleRows(shown)) : K.empty(q ? 'NO REPLICANT' : 'NO ORE HELD'),
+        /* The chip under it already says which set and how many: the line beside the find field speaks only when a
+           search has narrowed it ("12 OF 2,062"). */
+        head.textContent = q ? K.num(rows.length) + ' OF ' + K.num(SETS[set][1].length) : '';
+        /* REFINES IN is a column only when some row in the set has a time to say (with Harvest off none does). Ore
+           moves only by being refined: that is said once, on the YOUR ORE tile, not on every row. */
+        const timed = rows.some(r => Number(r.refine_eta_s) > 0);
+        const cols = timed ? [['REPLICANT', 40], ['ORE', 18], ['IN THE GROUND', 22], ['REFINES IN', 20]] : [['REPLICANT', 46], ['ORE', 24], ['IN THE GROUND', 30]];
+        K.put(list, shown.length ? K.table(cols, shown.map(r => [who(r.player_id, r.name), K.L(fig(r.ore), Number(r.ore) > 0 ? 'primary' : null), fig(r.planet_ore),
+          ...(timed ? [Number(r.refine_eta_s) > 0 ? K.span(r.refine_eta_s) : '—'] : [])]), { ...peopleRows(shown), label: 'Ore by replicant' }) : K.empty(q ? 'NO REPLICANT' : 'NO ORE HELD'),
         rows.length > PER ? K.row(K.L(K.num(page * PER + 1) + '–' + K.num(page * PER + shown.length) + ' OF ' + K.num(rows.length), 'hint'), K.sp(),
           page > 0 ? K.link('PREVIOUS', () => { page--; paint(); }) : null, page < pages - 1 ? K.link('NEXT', () => { page++; paint(); }) : null) : null);
       }
@@ -260,10 +346,10 @@
     /* With nothing over the line the act is shut, and its face says so: a shut button that still read SWEEP NOW looked live. */
     const go = K.btn(!dry.unread && !entries.length ? 'NOTHING TO SWEEP' : 'SWEEP NOW', 'primary', () => sign(ctx, {
       title: 'Sweep', verb: 'SWEEP',
-      rows: [['READY', alpha(dry.total_alpha, 'primary')], ['FROM', entries.length + ' REPLICANTS'], ['KEEPS BACK', K.tight(K.alpha(args.keep_reserve), K.L('EACH', 'hint'))], ['TO', 'YOU ' + me], ['THEIR CHARGE', 'BACK TO 0']],
+      rows: [['READY', alpha(dry.total_alpha, 'primary')], ['FROM', K.num(entries.length) + (entries.length === 1 ? ' REPLICANT' : ' REPLICANTS')], ['KEEPS BACK', K.tight(K.alpha(args.keep_reserve), K.L('EACH', 'hint'))], ['TO', 'YOU ' + me]],
       sign: async () => { const r = await S.sweepNow(null, args, entries); return { message: 'SWEEPING ' + (r.accepted == null ? entries.length : r.accepted) + (r.skipped_stale ? ' · ' + r.skipped_stale + ' STALE' : '') }; },
     }), !entries.length);
-    const ready = K.sec('READY', dry.unread ? K.failed(say(dry.unread)) : [K.kv('ALPHA', alpha(dry.total_alpha, entries.length ? 'primary' : null)), K.kv('FROM', entries.length + ' OF ' + (entries.length + skipped.length)),
+    const ready = K.sec('READY', dry.unread ? K.failed(say(dry.unread)) : [K.kv('ALPHA', alpha(dry.total_alpha, entries.length ? 'primary' : null)), K.kv('FROM', K.num(entries.length) + ' OF ' + K.num(entries.length + skipped.length)),
       K.kv('KEEPS BACK', K.tight(K.alpha(args.keep_reserve), K.L('EACH', 'hint'))), K.kv('SMALLEST SEND', K.alpha(args.min_send)), known(dry.roster_age_ms) ? K.kv('BALANCES READ', K.span(dry.roster_age_ms / 1000) + ' AGO') : null],
     auto, status, K.row(K.link('SWEEP ORDER', '#armada/orders/sweep'), K.sp(), go));
     const biggest = entries.slice().sort((a, b) => Number(b.amount_ualpha) - Number(a.amount_ualpha)).slice(0, 8);
@@ -271,13 +357,13 @@
       entries.length > 8 ? K.L('8 OF ' + K.num(entries.length), 'hint') : null));
     const past = lines.unread ? null : (lines.lines || []).filter(l => /swept/i.test(l.words || '')).slice(0, 6);
     return [K.grid(2, ready, from), lastSweep(latest),
-      flush(K.sec('SWEPT BY THE ORDER', past && past.length ? past.map(l => K.tight(K.L(K.ago(l.t_ms) + ' AGO', 'hint'), K.places.say(K.T(''), l.words))) : lines.unread ? K.failed(say(lines.unread)) : K.empty('NO SWEEPS RECORDED')))];
+      flush(K.sec('SWEPT BY THE ORDER', past && past.length ? past.map(l => K.tight(K.L(K.ago(l.t_ms) + ' AGO', 'hint'), logLine(l.words))) : lines.unread ? K.failed(say(lines.unread)) : K.empty('NO SWEEPS RECORDED')))];
   }
   function lastSweep(latest) {
     if (!latest || latest.unread) return latest && latest.unread ? K.sec('LAST SWEEP BY HAND', K.failed(say(latest.unread))) : null;
     const failed = latest.failed_players || [];
     return flush(K.sec('LAST SWEEP BY HAND', K.kv('WHEN', K.ago(latest.started_ms) + ' AGO'), K.kv('SWEPT', alpha(latest.swept_alpha, 'primary')), K.kv('SENT', latest.ok + ' OF ' + latest.total, latest.finished ? null : 'warning'),
-      failed.length ? K.table([['FAILED', 36], ['WHY', 64]], failed.slice(0, 5).map(f => [who(f.player_id, f.name), K.T(f.reason || f.stage || '—')])) : null));
+      failed.length ? K.table([['FAILED', 36], ['WHY', 64]], failed.slice(0, 5).map(f => [who(f.player_id, f.name), K.whole(K.up(f.reason || f.stage || '—'))])) : null));
   }
 
   /* ── Send ─────────────────────────────────────────────────────────────── */
@@ -294,7 +380,7 @@
   function drawSend(ctx, { acct, me, inv, stores, roster }, want) {
     const reps = mine(roster, me) || [];
     const you = { kind: 'you', id: me, label: 'YOU ' + me, assets: sendable(inv.assets) };
-    const vaults = stores.unread ? [] : (stores.guilds || []).filter(g => g.signs_as && g.signs_as.held).map(g => ({ kind: 'treasury', id: g.guild_id, label: K.up(g.name || g.guild_id) + ' TREASURY', signs: g.signs_as,
+    const vaults = stores.unread ? [] : (stores.guilds || []).filter(g => g.signs_as && g.signs_as.held).map(g => ({ kind: 'treasury', id: g.guild_id, name: g.name || g.guild_id, label: K.up(g.name || g.guild_id) + ' TREASURY', signs: g.signs_as,
       assets: sendable([...(Number(g.vault_ualpha) > 0 ? [{ denom: 'ualpha', amount: String(Math.round(Number(g.vault_ualpha))), sendable: true }] : []), ...(g.assets || []).map(a => ({ ...a, sendable: a.sendable !== false }))]) })).filter(h => h.assets.length);
     const repHolder = r => ({ kind: 'replicant', id: r.player_id, label: named(r.player_id, r.name), assets: null });
     let from = you, denom = null, text = '', to = null, preview = null, plan = null;
@@ -305,8 +391,8 @@
     go.style.alignSelf = 'stretch';
     const amt = K.entry('Amount', 'AMOUNT', '', v => { text = v; changed(); });
     const asset = () => (from.assets || []).find(a => a.denom === denom) || null;
-    /* A send spends the sender's charge: whose it is, and where it ends. */
-    const chargeOf = () => (from.kind === 'you' ? 'YOUR CHARGE' : 'ITS CHARGE');
+    /* (A send spends no charge on this chain: neither send handler discharges, and a send is not one of the ante's
+       charge messages. The form and the ticket say nothing about charge.) */
 
     /* The preview follows the form: the last answer wins. */
     let seq = 0, timer = null;
@@ -319,8 +405,7 @@
       K.disable(go, true);
       status.replaceChildren();
       const left = a && base != null ? (big(a.amount) || 0n) - base : null;
-      K.put(facts, a ? K.kv('HELD', amount(a.amount, a)) : null, left != null ? K.kv('AFTER', amount(left.toString(), a, left < 0n ? 'destructive' : 'primary')) : null,
-        a && from.kind !== 'treasury' ? K.kv(chargeOf(), 'BACK TO 0') : null);
+      K.put(facts, a ? K.kv('HELD', amount(a.amount, a)) : null, left != null ? K.kv('AFTER', amount(left.toString(), a, left < 0n ? 'destructive' : 'primary')) : null);
       K.put(go, 'SEND');
       if (a && base != null && to) K.put(go, 'SEND ', bare(amount(base.toString(), a)), ' TO ' + K.up(to.name || to.id || 'ADDRESS'));
       if (!a || base == null || !to || left < 0n) { if (left != null && left < 0n) status.replaceChildren(K.alert('MORE THAN IS HELD')); return; }
@@ -345,8 +430,8 @@
       if (!p || !mk) return;
       sign(ctx, {
         title: (p.plan && p.plan.label) || 'Send', verb: 'SEND',
-        rows: [['TO', named(to.id, to.name) === '—' ? K.up(to.address || to.to) : named(to.id, to.name), 'primary'], to.guild_name ? ['GUILD', to.guild_name] : null, to.address || to.vault ? ['ADDRESS', clipMid(to.address || to.vault)] : null,
-          ['FROM', from.label], ['AMOUNT', amount(base.toString(), a, 'primary')], ['LEAVES', amount(left.toString(), a)], from.kind !== 'treasury' ? [chargeOf(), 'BACK TO 0'] : null,
+        rows: [['TO', named(to.id, to.name) === '—' ? K.up(to.address || to.to) : named(to.id, to.name), 'primary'], to.guild_name ? ['GUILD', anyName(to.guild_name)] : null, to.address || to.vault ? ['ADDRESS', clipMid(to.address || to.vault)] : null,
+          ['FROM', from.label], ['AMOUNT', amount(base.toString(), a, 'primary')], ['LEAVES', amount(left.toString(), a)],
           ['SIGNS', p.signs_words || '—'], ['SIGNS AS', (p.signs_as && p.signs_as.words) || from.label]].filter(Boolean),
         sign: async () => { const r = await S.sendTransfer({ act: mk.act, args: mk.args, preview: p, operator: me }, ctx.alive); if (!r || r.ok !== true) throw Error((r && r.refusal && r.refusal.words) || 'Not confirmed.'); return { message: (r.result && r.result.words) || 'SENT' }; },
       });
@@ -376,15 +461,23 @@
     let fromTab = 'you';
     const fromTabs = pick([['you', 'YOU'], ['replicant', 'REPLICANT · ' + K.num(reps.length)], ['treasury', 'TREASURY · ' + vaults.length]], fromTab, v => { fromTab = v; if (v === 'you') setFrom(you); else paintFrom(); });
     function paintFrom() {
-      const head = K.kv('FROM', from.label, 'primary');
-      if (fromTab === 'treasury') return void K.put(fromBody, head, vaults.length ? vaults.map(h => K.tight(act(h.label, () => setFrom(h), from === h ? 'primary' : 'accent'), K.sp(), K.L(K.up(h.signs.label || h.signs.id), 'hint'))) : K.empty('NO TREASURY KEY HELD'));
+      /* A treasury by its guild's name, in whatever letters it is written. */
+      const tname = (h, tone) => K.tight(anyName(h.name, tone), K.L('TREASURY', tone));
+      const head = K.kv('FROM', from.kind === 'treasury' ? tname(from, 'primary') : from.label, 'primary');
+      if (fromTab === 'treasury') return void K.put(fromBody, head, vaults.length ? vaults.map(h => { const a = act('', () => setFrom(h)); a.replaceChildren(tname(h, from === h ? 'primary' : 'accent')); a.title = h.name + ' treasury · ' + h.id; return K.tight(a, K.sp(), K.L(K.up(h.signs.label || h.signs.id), 'hint')); }) : K.empty('NO TREASURY KEY HELD'));
       if (fromTab === 'replicant') {
-        const list = K.col(), show = q => {
-          const hits = reps.filter(r => !q || (r.name || '').toLowerCase().includes(q) || r.player_id === q).sort((a, b) => (b.alpha_ualpha || 0) - (a.alpha_ualpha || 0)).slice(0, 6);
-          K.put(list, hits.length ? hits.map(r => K.tight(act(named(r.player_id, r.name), () => setFrom(repHolder(r)), from.id === r.player_id ? 'primary' : 'accent'), K.sp(), alpha((r.alpha_ualpha || 0) / 1e6, 'hint'))) : K.empty('NO REPLICANT'));
+        /* Everyone who holds Alpha is on the list (it scrolls inside its box), richest first; the field finds any
+           replicant by name or id, with or without Alpha. */
+        const holders = reps.filter(r => Number(r.alpha_ualpha) > 0).sort((a, b) => (b.alpha_ualpha || 0) - (a.alpha_ualpha || 0));
+        const list = K.col(), count = K.L('', 'hint'), show = q => {
+          const hits = q ? reps.filter(r => (r.name || '').toLowerCase().includes(q) || r.player_id === q).sort((a, b) => (b.alpha_ualpha || 0) - (a.alpha_ualpha || 0)) : holders;
+          count.textContent = q ? K.num(hits.length) + ' OF ' + K.num(reps.length) : K.num(holders.length) + ' WITH ALPHA · OF ' + K.num(reps.length);
+          K.put(list, hits.length ? hits.slice(0, 60).map(r => K.tight(act(named(r.player_id, r.name), () => setFrom(repHolder(r)), from.id === r.player_id ? 'primary' : 'accent'), K.sp(), alpha((r.alpha_ualpha || 0) / 1e6, 'hint'))) : K.empty(q ? 'NO REPLICANT' : 'NO ALPHA ON REPLICANTS'),
+            hits.length > 60 ? K.L(K.num(hits.length - 60) + ' MORE · FIND BY NAME', 'hint') : null);
         };
+        list.classList.add('as-list');
         show('');
-        return void K.put(fromBody, head, K.entry('Find a replicant', 'NAME OR ID', '', v => show(v.trim().toLowerCase())), list);
+        return void K.put(fromBody, head, K.entry('Find a replicant', 'FIND · NAME OR ID', '', v => show(v.trim().toLowerCase())), count, list);
       }
       K.put(fromBody, head);
     }
@@ -393,13 +486,13 @@
     function choose(hit) {
       to = hit;
       K.put(toEcho, K.kv('TO', act(named(hit.id, hit.name) === '—' ? 'OUTSIDE ADDRESS' : named(hit.id, hit.name, yours(hit.id)), () => hit.id && Shell.dossier(hit.id), 'primary')),
-        hit.guild_name || hit.guild_id ? K.kv('GUILD', K.up(hit.guild_name || hit.guild_id)) : null, hit.kind ? K.kv('KIND', K.up(hit.kind)) : null,
+        hit.guild_name || hit.guild_id ? K.kv('GUILD', anyName(hit.guild_name || hit.guild_id)) : null, hit.kind ? K.kv('KIND', K.up(hit.kind)) : null,
         hit.address || hit.vault ? K.kv(hit.address ? 'ADDRESS' : 'VAULT', (() => { const l = K.L(clipMid(hit.address || hit.vault)); l.title = hit.address || hit.vault; return l; })()) : null,
         K.tight(K.sp(), K.link('CHANGE', () => { to = null; toEcho.replaceChildren(K.empty('NOBODY CHOSEN')); changed(); })));
       changed();
     }
     const yours = id => reps.some(r => r.player_id === id);
-    const hitRow = h => K.tight(act(named(h.id, h.name) === '—' ? K.up(h.address || h.to) : named(h.id, h.name, yours(h.id)), () => choose(h)), K.sp(), K.L(K.up(h.guild_name || h.guild_id || h.kind || ''), 'hint'),
+    const hitRow = h => K.tight(act(named(h.id, h.name) === '—' ? K.up(h.address || h.to) : named(h.id, h.name, yours(h.id)), () => choose(h)), K.sp(), anyName(h.guild_name || h.guild_id || h.kind || '', 'hint'),
       /* A person in a picker: the name picks them; the row still ends with their doors. */
       h.kind === 'player' && isId(h.id, 1) && h.id !== me ? K.add(K.el('span', 'sx-doors'), [K.personDoors(h.id, h.planet_id, h.name)]) : null);
     const playerHit = (id, name, guild, planet) => ({ kind: 'player', id, name, planet_id: planet || null, guild_id: guild || null, guild_name: guild && guild === acct.guild_id ? acct.guild_name || null : null, to: id });
@@ -484,7 +577,11 @@
     const start = want.from && want.from !== me ? vaults.find(h => h.id === want.from) || (reps.find(r => r.player_id === want.from) ? repHolder(reps.find(r => r.player_id === want.from)) : null) : null;
     if (start) { fromTab = start.kind; fromTabs.set(fromTab); setFrom(start); } else { paintFrom(); paintAssets(); }
 
-    K.put(heldSec, assetRow, K.tight(amt, K.link('MAX', () => { const a = asset(); if (!a) return; amt.field.value = text = units(String(a.amount), expOf(a)).replace(/,/g, ''); changed(); })), facts, status, go);
+    /* CLEAR empties the form (who, what, how much, from whom) and stays on it; nothing was signed, so there is
+       nothing to cancel but what was typed. */
+    const clear = K.name(K.btn('CLEAR', 'secondary', () => { if (location.hash.replace(/\/$/, '') === '#assets/send') ctx.refresh(); else Shell.go('#assets/send'); }), 'Clear the send form');
+    K.put(heldSec, assetRow, K.tight(amt, K.name(K.link('MAX', () => { const a = asset(); if (!a) return; amt.field.value = text = units(String(a.amount), expOf(a)).replace(/,/g, ''); changed(); }), 'Send all that is held')), facts, status, go, clear);
+    clear.style.alignSelf = 'stretch';
     return K.grid(2, K.stack(K.sec('TO', toEcho), K.sec('FIND WHO', toTabs, toBody)), K.stack(K.sec('FROM', fromTabs, fromBody), K.sec('SEND', heldSec)));
   }
 
@@ -509,15 +606,21 @@
       const body = K.col(); body.classList.add('sx-gap'); body.style.minWidth = '0'; body.style.alignSelf = 'stretch';
       function paint() {
         const shown = rows.filter(r => kind === 'all' || kindOf(r) === kind);
-        const table = shown.length ? K.table([['WHEN', 16], ['WHAT', 18], ['AMOUNT', 26], ['WITH', 26], ['BLOCK', 14]], shown.slice(0, 40).map(r => {
+        /* D8: WHEN is the time it happened ("DEC 12 04:41"); a hundred rows that all read "1 D AGO" told nothing
+           apart. How long ago, and the block, are on the cell's title. */
+        const whenCell = (t, r) => { const l = K.L(t ? clockAt(t) : '—'); l.title = [t ? K.ago(t) + ' ago' : null, known(r.block_height) ? 'block ' + Number(r.block_height).toLocaleString('en-US') : null].filter(Boolean).join(' · '); return l; };
+        const table = shown.length ? K.table([['WHEN', 20], ['WHAT', 20], ['AMOUNT', 30], ['WITH', 30]], shown.map(r => {
           const info = denoms[r.denom] || {}, a = { denom: r.denom, exponent: info.exponent, display_name: info.display_name }, out = r.direction === 'debit', mate = ours(r.counterparty), t = when(r.time);
           const fig = r.denom === 'ore' ? K.L(Number(r.amount_base || 0).toLocaleString('en-US') + ' ORE') : amount(r.precise === false ? Math.round(Number(r.amount_base) || 0) : r.amount_p != null ? String(r.amount_p).split('.')[0] : Math.round(Number(r.amount_base) || 0), a, out ? null : 'primary');
           const withWho = mate ? who(mate.id, mate.name) : r.counterparty ? (() => { const l = K.L(K.up(String(r.counterparty).slice(0, 10) + '…' + String(r.counterparty).slice(-4)), 'hint'); l.title = r.counterparty; return l; })() : '—';
-          return [t ? K.ago(t) + ' AGO' : '—', word(r), K.tight(K.L(out ? '−' : '+', out ? 'hint' : 'primary'), fig, r.precise === false ? K.L('ABOUT', 'hint') : null), withWho, known(r.block_height) ? Number(r.block_height).toLocaleString('en-US') : '—'];
-        })) : K.empty(rows.length ? 'NONE ON THIS PAGE' : 'NOTHING RECORDED');
-        K.put(body, K.row(pick(KINDS.map(([id, label]) => [id, label + (id === 'all' ? '' : ' · ' + rows.filter(r => kindOf(r) === id).length)]), kind, v => { kind = v; paint(); })),
-          table, shown.length > 40 ? K.L('40 OF ' + shown.length + ' ON THIS PAGE', 'hint') : null,
-          K.row(K.L('PAGE ' + page, 'hint'), K.L(rows.length + ' ROWS', 'hint'), K.sp(), page > 1 ? K.link('NEWER', base + (page > 2 ? '/p/' + (page - 1) : '')) : null, h.has_more ? K.link('OLDER', base + '/p/' + (page + 1)) : null));
+          return [whenCell(t, r), word(r), K.tight(K.L(out ? '−' : '+', out ? 'hint' : 'primary'), fig, r.precise === false ? K.L('ABOUT', 'hint') : null), withWho];
+        }), { label: 'Record of coins in and out, page ' + page }) : K.empty(rows.length ? 'NONE ON THIS PAGE' : 'NOTHING RECORDED');
+        /* D8: a chip is a filter over the rows on this page; it carries no count, because the page is not the record
+           (a count of the hundred rows loaded read as "INFUSED · 0" beside 85,134 Alpha infused). The foot says what
+           is on the page: every row of it is shown. */
+        K.put(body, K.row(pick(KINDS, kind, v => { kind = v; paint(); })),
+          table,
+          K.row(K.L('PAGE ' + page, 'hint'), K.L(kind === 'all' ? K.num(rows.length) + (rows.length === 1 ? ' ROW' : ' ROWS') + ' ON THIS PAGE' : K.num(shown.length) + ' OF ' + K.num(rows.length) + ' ON THIS PAGE', 'hint'), K.sp(), page > 1 ? K.link('NEWER', base + (page > 2 ? '/p/' + (page - 1) : '')) : null, h.has_more ? K.link('OLDER', base + '/p/' + (page + 1)) : null));
       }
       paint();
       const out = [K.row(K.L('RECORD OF', 'hint'), who(h.player && h.player.player_id, h.player && h.player.name, 'primary'), K.sp(), player ? K.link('YOURS', '#assets/history') : null), body];

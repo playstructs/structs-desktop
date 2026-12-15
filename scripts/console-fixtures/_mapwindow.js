@@ -20,15 +20,18 @@
  *   2-8851 Thresh      Sable's, mined out      2-404 cannot be read      9-271 Vanta-001's fleet (at Gullrock)
  * Planets with no name of their own (most have none), called by their owner:
  *   2-111076 Tern's, quiet (a guild-mate's)    2-111090 Sable's, quiet (a stranger's)    2-111099 owner unknown: its id
+ *   2-105183 LORRAINE-HAMILTON's (a stranger with a long callsign), quiet: its log holds one row of every kind the
+ *            app writes (raid_view.rs describe_activity / describe_attack), long struct names and exact repeats
  */
 (function () {
   'use strict';
   if (new URLSearchParams(location.search).get('web') === '1') window.__BOARD_WEB__ = true;
   const HS = 'matrix.oh.test', now = Date.now(), min = 60000, HEAD = 2612440;
-  const ME = '1-194', TERN = '1-61', KESTREL = '1-88', SABLE = '1-90', VANTA = '1-271';
+  const ME = '1-194', TERN = '1-61', KESTREL = '1-88', SABLE = '1-90', VANTA = '1-271', LORRAINE = '1-3301';
   Object.assign(window.__PLANET_NAMES__, { '2-223': 'Dockside', '2-224': 'Breakwater', '2-225': 'Lowtide', '2-226': 'Harbour Mouth', '2-8812': 'Ashfall',
     '2-8840': 'Saltmarsh', '2-8841': 'Gullrock', '2-8842': 'Cinder Reach', '2-8851': 'Thresh' });
-  window.__PLANET_OWNERS__ = Object.assign(window.__PLANET_OWNERS__ || {}, { '2-111076': { id: TERN, name: 'Tern' }, '2-111090': { id: SABLE, name: 'Sable' } });
+  window.__PLANET_OWNERS__ = Object.assign(window.__PLANET_OWNERS__ || {}, { '2-111076': { id: TERN, name: 'Tern' }, '2-111090': { id: SABLE, name: 'Sable' },
+    '2-105183': { id: LORRAINE, name: 'Lorraine-Hamilton' } });
 
   const unit = (id, type_id, type_name, category, owner, ambit, slot, health, max_health, more) => Object.assign({
     id, type_id, type_name, type_slug: type_name.toLowerCase().replaceAll(' ', '_'), category, owner, ambit, slot, health, max_health,
@@ -125,6 +128,12 @@
     ] }),
     '2-111090': base({ planet_id: '2-111090', owner: SABLE, owner_name: 'Sable', stored_ore: 37, owner_charge: 4, structs: kestrelPlanet('91').map(u => Object.assign(u, { owner: SABLE }))
       .concat([unit('5-9190', 1, 'Command Ship', 'fleet', SABLE, 'land', 0, 6, 6, { is_command: true })]) }),
+    '2-105183': base({ planet_id: '2-105183', owner: LORRAINE, owner_name: 'Lorraine-Hamilton', stored_ore: 55, owner_charge: 6, planetary_shield: 275, structs: [
+      unit('5-7862', 22, 'Ore Bunker', 'planet', LORRAINE, 'water', 0, 3, 3),
+      unit('5-7863', 19, 'Planetary Defense Cannon', 'planet', LORRAINE, 'land', 0, 1, 3),
+      unit('5-7864', 14, 'Ore Extractor', 'planet', LORRAINE, 'land', 1, 3, 3, { online: false }),
+      unit('5-7865', 1, 'Command Ship', 'fleet', LORRAINE, 'space', 0, 6, 6, { is_command: true }),
+    ] }),
     '2-111099': base({ planet_id: '2-111099', owner: '1-999', owner_name: null, stored_ore: 0, owner_charge: null, structs: [] }),
     '2-8851': base({ planet_id: '2-8851', owner: SABLE, owner_name: 'Sable', stored_ore: 0, owner_charge: 1, owner_defenses_secure: false, structs: [] }),
   };
@@ -144,15 +153,37 @@
   ] };
   let sent = 0;
   const who = (id, name, tag) => ({ id, kind: 'player', icon: 'icon-member', title: name, subtitle: '[' + tag + '] PID #' + id, rows: [], actions: [] });
-  const CARDS = { [ME]: who(ME, 'Meridian', 'OH'), [TERN]: who(TERN, 'Tern', 'OH'), [KESTREL]: who(KESTREL, 'Kestrel', 'TW'), [SABLE]: who(SABLE, 'Sable', 'TW'), [VANTA]: who(VANTA, 'Vanta-001', 'OH') };
+  const CARDS = { [ME]: who(ME, 'Meridian', 'OH'), [TERN]: who(TERN, 'Tern', 'OH'), [KESTREL]: who(KESTREL, 'Kestrel', 'TW'), [SABLE]: who(SABLE, 'Sable', 'TW'), [VANTA]: who(VANTA, 'Vanta-001', 'OH'), [LORRAINE]: who(LORRAINE, 'Lorraine-Hamilton', 'TW') };
+  const row = (time, category, kind, detail, actor, target) => ({ time, date: '2026-12-14', category, kind, detail, actor: actor || null, target: target || null, block: HEAD });
   const LOG = {
     '2-8812': [
       /* As raid_view.rs words each category (describe_activity / describe_attack). */
-      { time: '11:24:10', date: '2026-12-11', category: 'struct_attack', kind: 'combat', detail: 'Battleship 5-781 → Ore Extractor 5-702 (ballistic), 3 dmg, DESTROYED Ore Extractor 5-702', actor: KESTREL, target: TERN, block: HEAD - 2 },
+      { time: '11:24:10', date: '2026-12-11', category: 'struct_attack', kind: 'combat', detail: 'Battleship 5-781 → Ore Extractor 5-702 (ballistic), 3 dmg — DESTROYED Ore Extractor 5-702', actor: KESTREL, target: TERN, block: HEAD - 2 },
       { time: '11:23:40', date: '2026-12-11', category: 'struct_attack', kind: 'combat', detail: 'Starfighter 5-704 → Battleship 5-781 (smart), 1 dmg, countered for 1', actor: TERN, target: KESTREL, block: HEAD - 8 },
       { time: '11:23:02', date: '2026-12-11', category: 'struct_attack', kind: 'combat', detail: 'Battleship 5-781 → Orbital Shield Generator 5-703 (ballistic), 2 dmg', actor: KESTREL, target: TERN, block: HEAD - 14 },
       { time: '11:22:30', date: '2026-12-11', category: 'raid_status', kind: 'combat', detail: 'raid shieldsVulnerable by fleet 9-88', actor: KESTREL, target: null, block: HEAD - 30 },
       { time: '11:21:51', date: '2026-12-11', category: 'fleet_arrive', kind: 'movement', detail: 'fleet 9-88 arrived (onStation)', actor: KESTREL, target: null, block: HEAD - 38 },
+    ],
+    /* Lines as the real build showed them (v0.3.12 review): "2-105183 mining started", "5-7862 materialized →
+       materialized, built, online", "shield 225 → 275 (+50)"; and the rest of what raid_view.rs writes. Newest first. */
+    '2-105183': [
+      row('12:10:40', 'struct_attack', 'combat', 'Battleship 5-781 → Planetary Defense Cannon 5-7863 (ballistic), 4 dmg over 2 shots, Tank 5-7866 blocked for Planetary Defense Cannon 5-7863, 1 evaded, countered for 2 — DESTROYED Tank 5-7866', KESTREL, LORRAINE),
+      row('12:09:00', 'struct_status', 'state', '5-7864 materialized, built, online → materialized, built', LORRAINE),
+      row('12:08:30', 'shield_change', 'defense', 'shield 275 → 200 (-75)', LORRAINE),
+      row('12:08:00', 'block_raid_start', 'defense', 'planet became raidable (block 2612400)', LORRAINE),
+      row('12:07:10', 'struct_block_ore_mine_start', 'economy', '2-105183 mining started', LORRAINE),
+      row('12:06:20', 'struct_block_ore_mine_start', 'economy', '2-105183 mining started', LORRAINE),
+      row('12:05:55', 'struct_block_ore_mine_start', 'economy', '2-105183 mining started', LORRAINE),
+      row('12:02:00', 'struct_block_ore_mine_start', 'economy', '2-105183 mining started', LORRAINE),
+      row('12:01:00', 'struct_block_ore_refine_start', 'economy', '2-105183 refining started', LORRAINE),
+      row('12:00:30', 'struct_status', 'state', '5-7862 materialized → materialized, built, online', LORRAINE),
+      row('12:00:00', 'shield_change', 'defense', 'shield 225 → 275 (+50)', LORRAINE),
+      row('11:59:00', 'struct_block_build_start', 'economy', '5-7862 build started', LORRAINE),
+      row('11:58:00', 'struct_move', 'movement', '5-7865 moved to air slot 2 on 2-105183', LORRAINE),
+      row('11:57:00', 'struct_defense_add', 'defense', '5-7865 now defends 5-7863', LORRAINE),
+      row('11:56:00', 'struct_health', 'state', '5-7863 health 3 → 1', LORRAINE),
+      row('11:55:00', 'alpha_refine', 'state', '{"amount":"5000000","planet_id":"2-105183"}', LORRAINE),
+      row('11:54:00', 'struct_status', 'state', '5-99999 materialized', LORRAINE),
     ],
     '2-223': [
       { time: '09:10:00', date: '2026-12-10', category: 'raid_status', kind: 'combat', detail: 'raid raidSuccessful by fleet 9-88 — seized 173 ore', actor: KESTREL, target: null, block: 2600000 },
@@ -168,7 +199,7 @@
       return { generation: 1, snapshot: copy(PLANETS[planet]), catalog: [] };
     },
     mcp_raid_log: args => ({ planet_id: args.planetId, partial: false,
-      players: { [KESTREL]: { name: 'Kestrel', pfp: null, tag: 'TW' }, [TERN]: { name: 'Tern', pfp: null, tag: 'OH' } }, rows: copy(LOG[args.planetId] || []) }),
+      players: { [KESTREL]: { name: 'Kestrel', pfp: null, tag: 'TW' }, [TERN]: { name: 'Tern', pfp: null, tag: 'OH' }, [LORRAINE]: { name: 'Lorraine-Hamilton', pfp: null, tag: 'TW' } }, rows: copy(LOG[args.planetId] || []) }),
     /* The raids the app knows of (mcp_raids): one that ended on your own planet. */
     mcp_raids: { fetched_at_ms: now, height: HEAD, live: 0, finished: 1, ours: 1, raids: [
       { attacker: KESTREL, defender: ME, fleet_id: '9-88', live: false, our_side: 'defender', planet_id: '2-223', seized_ore: 173, stale: false, status: 'raidSuccessful', updated_ms: now - 9 * min },
@@ -203,5 +234,5 @@
     terminal_fleet_move: a => 'Fleet 9-' + a.player.slice(2) + ' is moving to ' + a.destination + '\ntx ABCDEF',
   });
   if (window.__BOARD_WEB__ !== true) for (const command of GATED) window.__FIX__[command] = refused('raid-2-223');
-  window.__MAPWINDOW__ = { HS, ASH, T, GATED, msg, PLANETS, HEAD, ME, TERN, KESTREL, SABLE, VANTA, unit };
+  window.__MAPWINDOW__ = { HS, ASH, T, GATED, msg, PLANETS, HEAD, ME, TERN, KESTREL, SABLE, VANTA, LORRAINE, LOG, unit };
 })();

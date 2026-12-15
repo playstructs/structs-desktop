@@ -49,6 +49,7 @@
     if (row.kind === 'agent' && asking(row)) return [k[0], k[1], k[2], () => answer(row)];
     /* FEED is said only where the row opens the station that is fed; a row that opens the player says OPEN. */
     if (row.kind === 'dark' && !route.startsWith('energy/')) return [k[0], k[1], 'OPEN', open];
+    if (row.kind === 'dark' && route.startsWith('energy/grid/allocate')) return [k[0], k[1], 'ADD POWER', open];
     if (k) return [k[0], k[1], route.startsWith('map/') ? 'MAP' : k[2], open];
     return ['attention', 'text-warning', 'OPEN', open];
   }
@@ -75,9 +76,9 @@
   /* One need: the whole row is the way in. Its mark and edge say how bad, the line under the title says why
      in plain words, and at the right how long it has waited and what pressing it does. */
   const URGENT = new Set(['accent-destructive']);
-  function item(icon, color, title, sub, verb, act, onFail, since) {
+  function item(icon, color, title, sub, verb, act, onFail, since, ids) {
     /* A planet the backend's words name by id is said by its name; the id stays on the row's title and in its accessible name. */
-    const tip = K.places.tip([title, sub].filter(Boolean).join(' '));
+    const tip = [ids, K.places.tip([title, sub].filter(Boolean).join(' '))].filter(Boolean).join(', ');
     title = K.places.words(title); sub = sub ? K.places.words(sub) : sub;
     const why = sub ? K.L(K.up(sub), 'hint') : null;
     if (why) { why.style.whiteSpace = 'normal'; why.style.overflowWrap = 'anywhere'; }
@@ -116,7 +117,8 @@
     const list = darkOf(r);
     if (!list.length) return null;
     const first = list[0], name = darkName(first), who = first.ours || !name ? name : Shell.named(name, first.id);
-    return (who && who !== first.id ? who + ' ' : list.length === 1 && !first.ours ? 'PLAYER ' : '') + first.id + (list.length > 1 ? ' + ' + (list.length - 1) + ' MORE' : '');
+    /* By NAME (the id is on the row's title and in its spoken name); the id alone only while no name is known. */
+    return (who && who !== first.id ? who : (list.length === 1 && !first.ours ? 'PLAYER ' : '') + first.id) + (list.length > 1 ? ' + ' + (list.length - 1) + ' MORE' : '');
   }
   /* What is wrong, as state: NO POWER · NEEDS 7.9KW · SHARE 7.4KW FROM STATION 4-1 (the share is what that
      station gives each player on it). */
@@ -132,6 +134,10 @@
       const cards = await S.objectSummaries(want);
       let got = 0;
       for (const c of (cards && cards.refs) || []) if (c && want.includes(c.id) && said(c.title) && !said(c.title).includes(c.id) && !/^player\b/i.test(said(c.title))) { NAMES.set(c.id, said(c.title)); got++; }
+      /* A card that says no name ("PLAYER 1-4384"): the player's own record does (the rail reads its name the same way). */
+      if (S.playerProfile) await Promise.all(want.filter(id => !NAMES.get(id)).map(async id => {
+        try { const p = await S.playerProfile(id), pl = p && ((p.entity && p.entity.Player) || p.player || p), n = said(pl && (pl.name || pl.username || pl.callsign)); if (n && n !== id) { NAMES.set(id, n); got++; } } catch (e) { /* the id stands in */ }
+      }));
       for (const id of want) if (!NAMES.has(id)) NAMES.set(id, '');   /* asked once */
       if (got) redraw();
     } catch (e) { /* the id stands in */ }
@@ -171,7 +177,8 @@
     return stamp(Number(line.t_ms)) + ' · ' + [who, said(line.words)].filter(Boolean).join(' ');
   }
 
-  function view(fit, given) {
+  function view(fit, given, want) {
+    let focusHold = !!(want && want.focus === 'hold');
     const head = K.heading(K.L('NEEDS YOU', 'warning'), 2), list = K.stack(), running = K.col(), recent = K.col(), status = K.col(), hold = K.row();
     list.style.gap = 'var(--spacing-xs)';
     /* ALL EVENTS reads on with what just happened; HOLD ALL ORDERS is the one act here that stops things, and
@@ -193,19 +200,26 @@
       const out = rows.map(r => {
         const [icon, color, verb, act] = rowAct(r), who = personOf(r);
         const dark = darkTitle(r);
-        const row = dark ? item(icon, color, dark, darkState(r), verb, act, fail, r.since_ms) : item(icon, color, shown(r.title || r.kind || 'NEEDS YOU', r), shown(reasonOf(r), r), verb, act, fail, r.since_ms);
+        const row = dark ? item(icon, color, dark, darkState(r), verb, act, fail, r.since_ms, darkOf(r).map(d => (darkName(d) ? darkName(d) + ' · ' : '') + d.id).join(', ')) : item(icon, color, shown(r.title || r.kind || 'NEEDS YOU', r), shown(reasonOf(r), r), verb, act, fail, r.since_ms);
         if (!who) return row;
         /* A need that names a person: the row is still the way in, and it ends with that person's doors. */
         const doors = K.add(K.el('span', 'sx-doors'), [K.personDoors(who.id, r.planet_id || (r.plan && r.plan.args && r.plan.args.planet_id), who.label)]);
         row.style.flex = '1'; row.style.minWidth = '0';
         return K.tight(row, doors);
       });
-      for (const s of lines) {
+      /* A status line is not a need: it is counted and tagged on its own (the badge counts needs alone), and it is
+         drawn quiet, so two kinds of card are never taken for two needs. */
+      const notes = lines.filter(s => s && typeof s === 'object').map(s => {
         const hash = doorHash(s && s.door);
         const act = s && s.door && s.door.kind === 'map' ? () => toMap(s.door.id) : () => Shell.go(hash || ROOM[s.room] || '#armada');
-        out.push(item(s.room === 'industry' ? 'unpowered' : 'info', 'text-warning', s.title || 'STATUS', s.words || '', K.up(said(s.door && s.door.label) || 'OPEN'), act, fail));
-      }
-      list.replaceChildren(...(out.length ? out : [K.empty('NOTHING NEEDS YOU')]));
+        const r = item(s.room === 'industry' ? 'unpowered' : 'info', 'text-hint', s.title || 'STATUS', s.words || '', K.up(said(s.door && s.door.label) || 'OPEN'), act, fail);
+        r.classList.remove('sx-warn'); r.classList.add('sx-quiet'); r.dataset.status = '1';
+        r.setAttribute('aria-label', 'Status, ' + r.getAttribute('aria-label'));
+        return r;
+      });
+      const tag = notes.length ? K.heading(K.L('STATUS · ' + notes.length, 'hint'), 3) : null;
+      if (tag) tag.dataset.statusTag = '1';
+      list.replaceChildren(...(out.length ? out : [K.empty('NOTHING NEEDS YOU')]), ...(tag ? [tag, ...notes] : []));
       if (Shell.state && Shell.state.counts && Shell.state.counts.needs !== n && Shell.refreshCounts) Shell.refreshCounts();
     }
     async function readNeeds(first) {
@@ -227,7 +241,7 @@
       const kids = [line.orders, line.proofs, line.raids].filter(Boolean);
       running.replaceChildren(...(kids.length ? [K.L('RUNNING', 'hint'), ...kids] : []));
     }
-    let live = [];
+    let live = [], idle = [];
     async function readOrders() {
       try {
         const d = await S.orders();
@@ -237,15 +251,18 @@
         const t = { RUNNING: 0, WAITING: 0, HELD: 0, OFF: 0, BLOCKED: 0 };
         for (const o of orders) if (o && o.id) { const w = orderWord(o); t[w] = (t[w] || 0) + 1; }
         live = orders.filter(o => o && o.id && o.state !== 'holding');
+        idle = orders.filter(o => o && o.id && o.state === 'holding');
         const words = orders.length ? [K.num(t.RUNNING + t.WAITING) + ' RUNNING', ...Object.keys(t).filter(k => k !== 'RUNNING' && k !== 'WAITING' && t[k]).map(k => K.num(t[k]) + ' ' + k)].join(' · ')
           : (() => { const c = (d && d.counts) || {}; return typeof c.running === 'number' ? K.num(c.running) + ' RUNNING' + (c.holding ? ' · ' + K.num(c.holding) + ' NOT RUNNING' : '') + (c.blocked ? ' · ' + K.num(c.blocked) + ' BLOCKED' : '') : '—'; })();
         line.orders = K.kv('ORDERS', words, t.BLOCKED ? 'warning' : null);
         /* The label keeps its word; the tally beside it wraps. */
         line.orders.lastChild.classList.add('sx-whole'); line.orders.firstChild.classList.remove('el'); line.orders.firstChild.style.flex = 'none'; line.orders.style.alignItems = 'flex-start';
-      } catch (e) { if (!alive()) return; line.orders = null; live = []; }
+      } catch (e) { if (!alive()) return; line.orders = null; live = []; idle = []; }
       /* The same words as the button on Armada ▸ Orders: what it does and how many it stops. */
       hold.replaceChildren(...(live.length ? [K.sp(), K.btn('HOLD ALL · STOPS ' + K.num(live.length), 'destructive', holdAll)] : []));
       hold.hidden = !live.length;
+      /* Asked for by name (the menu's "Hold all Orders"): the keys go to the act, and it is brought into view. */
+      if (focusHold && live.length) { focusHold = false; const b = hold.lastChild; setTimeout(() => { if (b.isConnected) { if (b.scrollIntoView) b.scrollIntoView({ block: 'nearest' }); b.focus(); } }, 0); }
       drawRunning();
     }
     async function readProofs() {
@@ -273,7 +290,14 @@
         const d = await S.recentActivity(12);
         if (!alive()) return;
         const lines = (Array.isArray(d && d.lines) ? d.lines : []).filter(l => l && said(l.words)).sort((a, b) => (Number(b.t_ms) || 0) - (Number(a.t_ms) || 0)).slice(0, 3);
-        recent.replaceChildren(K.tight(K.L('JUST NOW', 'hint'), K.sp(), events()), ...lines.map(l => K.places.say(K.T(''), sentence(l))));
+        /* JUST NOW is said only of the last two minutes; older lines are the LATEST, each with its time. Every id in a
+           line is said by name (K.sentence, the wording Intel ▸ History uses), in the label face. */
+        const newest = Number(lines[0] && lines[0].t_ms) || 0, fresh = newest > 0 && Date.now() - newest < 120000;
+        recent.replaceChildren(K.tight(K.L(fresh ? 'JUST NOW' : 'LATEST' + (newest ? ' · ' + K.ago(newest) + ' AGO' : ''), 'hint'), K.sp(), events()), ...lines.map(l => {
+          const row = K.sentence(K.places.words(sentence(l)), null, (d && d.names) || {});
+          row.dataset.recent = '1';
+          return row;
+        }));
       } catch (e) { if (!alive()) return; recent.replaceChildren(K.tight(K.sp(), events())); }
     }
 
@@ -285,7 +309,10 @@
       const names = orders.map(o => K.up(o.name || o.id));
       await Shell.ticket({
         title: 'HOLD ALL ORDERS',
-        rows: [['ORDERS', String(orders.length), 'warning'], ...names.slice(0, 6).map((n, i) => [String(i + 1), n]), ...(names.length > 6 ? [['AND', (names.length - 6) + ' MORE']] : [])],
+        /* What stops, each by name (every one: the rows scroll), then what the hold leaves as it is. */
+        rows: [['STOPS', orders.length + (orders.length === 1 ? ' ORDER' : ' ORDERS'), 'warning'], ...names.map(n => [n, 'HOLDS', 'warning']),
+          idle.length ? ['KEEPS ITS STATE', idle.length + (idle.length === 1 ? ' ORDER · ' : ' ORDERS · ') + idle.map(o => K.up(o.name || o.id)).join(' · ')] : null,
+          ['STILL RUNS', 'ACTS YOU PRESS · AGENT ACTS']],
         verb: 'HOLD ALL', tone: 'destructive',
         async sign() {
           const account = await S.accountContext(), operator = account && account.player_id;

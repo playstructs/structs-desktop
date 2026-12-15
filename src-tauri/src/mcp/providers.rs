@@ -195,12 +195,16 @@ pub async fn list_as(signer: &Signer) -> Result<Value, String> {
         let totals = agreements.as_ref().ok().map(|rows| summarise_agreements(rows, height, rate));
         let substation = p.get("substationId").and_then(|s| s.as_str()).unwrap_or("").to_string();
         let sub = client.infra_entity("substation", &substation).await.ok();
+        // What its station can still give: the chain refuses a rental above it
+        // (`provider_cache.go` AgreementVerify, `exceeds_available`).
+        let station_left = crate::mcp::substations::station_left(&client, &substation).await;
         out.push(json!({
             "id": id,
             "owner": owner,
             "guild_owned": owner != me,
             "substation_id": substation,
             "substation_closing": sub.as_ref().is_some_and(crate::mcp::tools::board_pages::substation_deletion_pending),
+            "station_available_mw": station_left,
             "rate": p.get("rate"),
             "access": p.get("accessPolicy"),
             "capacity_min": num(p.get("capacityMinimum")) as u64,

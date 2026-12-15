@@ -10,6 +10,8 @@
     'uguild.0-1': { base_name: 'eep', chain: 'uguild.0-1', display_name: 'bleep', exponent: 6, guild_id: '0-1', guild_name: 'Orbital Hydro', guild_tag: 'OH' },
     'uguild.0-10': { base_name: 'ucarrot', chain: 'uguild.0-10', display_name: 'carrot', exponent: 6, guild_id: '0-10', guild_name: 'Redacted Club', guild_tag: 'RC' },
     'uguild.0-11': { base_name: 'uscowl', chain: 'uguild.0-11', display_name: 'scowl', exponent: 6, guild_id: '0-11', guild_name: 'Bad Kids', guild_tag: 'BAD' },
+    'uguild.0-12': { base_name: 'uwon', chain: 'uguild.0-12', display_name: 'won', exponent: 6, guild_id: '0-12', guild_name: '우주상사', guild_tag: '우주' },
+    'uguild.0-13': { base_name: 'usello', chain: 'uguild.0-13', display_name: 'sello', exponent: 6, guild_id: '0-13', guild_name: 'Burocracia Galáctica', guild_tag: 'BG' },
   };
   const asset = (denom, exact, more) => ({ amount: Number(exact), amount_exact: exact, base_name: denoms[denom].base_name, denom, display_name: denoms[denom].display_name, exponent: 6, guild_id: denoms[denom].guild_id, guild_tag: denoms[denom].guild_tag, sendable: true, ...more });
   const ore = amount => ({ amount, base_name: 'g', denom: 'ore', display_name: 'Ore', exponent: 0, note: 'not transferable — ore only moves by refining it into Alpha, or by being seized in battle', sendable: false });
@@ -24,11 +26,14 @@
   const roster = { current_block: HEIGHT, native_stream_current: true, perception: null, perception_refreshing: false, read_at_ms: Date.now() - 1000, refreshed_at_ms: Date.now() - 31000, refreshing: false, rows: [
     row(ME, null, 'Marklifer', 'primary', 240402039988, 0, 0, { planet_id: '2-223', capacity: 166940967950, load: 141001002000, structs_load: 6530000 }),
     row('1-271', 1, 'Beverly-Mwangi', 'bait', 40500000000, 149, 3), row('1-275', 5, 'Maureen-Walker', 'bait', 0, 334, 1, { refine_eta_s: 540 }),
-    row('1-1535', 40, 'Greg-Eastwood', 'productive', 1250000, 0, 12), row('1-579', 291, 'Wilbur-Howard', 'founder', 0, 0, 0, { planet_id: null }),
+    row('1-1535', 40, 'Greg-Eastwood', 'productive', 1250000, 0, 12), row('1-2377', 77, 'Lorraine-Hamilton', 'raider', 0, 0, 0), row('1-579', 291, 'Wilbur-Howard', 'founder', 0, 0, 0, { planet_id: null }),
   ] };
   const stores = { guilds: [
     { assets: [{ amount: '1000000', denom: 'uguild.0-10', display_name: 'carrot', exponent: 6, sendable: true }], guild_id: '0-10', name: 'Redacted Club', owner: '1-579', owner_name: 'Wilbur-Howard', role: 'owner', signs_as: founder('1-579', 'Wilbur-Howard', 291), token_denom: 'uguild.0-10', vault_tokens: '1000000', vault_ualpha: 0 },
     { assets: [{ amount: '1000000', denom: 'uguild.0-11', display_name: 'scowl', exponent: 6, sendable: true }], guild_id: '0-11', name: 'Bad Kids', owner: '1-14664', owner_name: 'Denise-Lindqvist', role: 'owner', signs_as: founder('1-14664', 'Denise-Lindqvist', 2057), token_denom: 'uguild.0-11', vault_tokens: '1000000', vault_ualpha: 2500000 },
+    /* Guild names as the galaxy writes them: Hangul, and an accent. The pixel face has no such letters. */
+    { assets: [{ amount: '2000000', denom: 'uguild.0-12', display_name: 'won', exponent: 6, sendable: true }], guild_id: '0-12', name: '우주상사', owner: '1-2001', owner_name: 'Lorraine-Hamilton', role: 'owner', signs_as: founder('1-2001', 'Lorraine-Hamilton', 2100), token_denom: 'uguild.0-12', vault_tokens: '2000000', vault_ualpha: 0 },
+    { assets: [{ amount: '3000000', denom: 'uguild.0-13', display_name: 'sello', exponent: 6, sendable: true }], guild_id: '0-13', name: 'Burocracia Galáctica', owner: '1-2002', owner_name: 'Nadine-Fairbairn', role: 'owner', signs_as: founder('1-2002', 'Nadine-Fairbairn', 2101), token_denom: 'uguild.0-13', vault_tokens: '3000000', vault_ualpha: 0 },
     { assets: [{ amount: '8400000000', denom: 'uguild.0-5', display_name: 'snack', exponent: 6, sendable: true }], guild_id: '0-5', name: 'SN Corp', owner: '1-471', owner_name: 'beezhan', role: 'officer', signs_as: { held: false, id: '1-471', label: 'beezhan', words: 'beezhan · 1-471' }, token_denom: 'uguild.0-5', vault_tokens: '8400000000', vault_ualpha: 0 },
   ] };
   const banks = { at_ms: Date.now() - 1000, banks: [
@@ -38,7 +43,7 @@
   ] };
   const loops = { sweep: { enabled: true, interval_secs: 600, min_send_alpha: 1, keep_reserve_alpha: 0, min_charge: 8, max_sends_per_scan: 25, include_bait: true, dry_run: false } };
   const sweepEntries = [{ player_id: '1-271', index: 1, name: 'Beverly-Mwangi', amount_ualpha: '40500000000', alpha_before: 40500 }, { player_id: '1-1535', index: 40, name: 'Greg-Eastwood', amount_ualpha: '1250000', alpha_before: 1.25 }];
-  const balances = { [ME + '|ualpha']: 240402039988, [ME + '|uguild.0-1']: 535160, '1-271|ualpha': 40500000000, '0-10|uguild.0-10': 1000000, '0-11|uguild.0-11': 1000000, '0-11|ualpha': 2500000 };
+  const balances = { [ME + '|ualpha']: 240402039988, [ME + '|uguild.0-1']: 535160, '1-271|ualpha': 40500000000, '0-10|uguild.0-10': 1000000, '0-11|uguild.0-11': 1000000, '0-11|ualpha': 2500000, '0-12|uguild.0-12': 2000000, '0-13|uguild.0-13': 3000000 };
   const names = { '1-1204': 'Sable', '1-271': 'Beverly-Mwangi', '1-2395': 'Vernon-Fenwick', '1-88': 'Tidewright' };
   const words = (denom, base) => (denom === 'ualpha' ? base / 1e6 + 'α' : base / 1e6 + ' ' + ((denoms[denom] || {}).display_name || denom));
   const infusion = (type, id, label, pid, name, fuel, cap, commission, ratio, reversible, more) => ({ key: id + '|' + pid, destination_type: type, destination_id: id, destination_label: label, guild_id: type === 'reactor' ? '0-1' : '', validator: type === 'reactor' ? 'structsvaloper1' + id : '',

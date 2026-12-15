@@ -630,7 +630,7 @@ pub fn combat_markers(s: &Series, scope: &Scope, ctx: &Ctx) -> Vec<Marker> {
 /// The player's own acts and the Rebuild Order's starts, from the feed, and
 /// each combat mark's own feed line (its readout row reads that line).
 fn feed_markers(grid: &Grid, scope: &Scope, marks: &mut Vec<Marker>) {
-    let lines = crate::mcp::feed::mcp_feed_lines(Some(grid.from_ms), Some(grid.now_ms), None, None, Some(1000), None);
+    let lines = crate::mcp::feed::mcp_feed_lines(Some(grid.from_ms), Some(grid.now_ms), None, None, Some(1000), None, None);
     let lines: Vec<Value> = lines.get("lines").and_then(|l| l.as_array()).cloned().unwrap_or_default();
     let s = |l: &Value, k: &str| l.get(k).and_then(|v| v.as_str()).map(String::from);
     let t = |l: &Value| l.get("t_ms").and_then(|v| v.as_f64()).unwrap_or(0.0);
@@ -1728,7 +1728,7 @@ fn grid_word(w: Window) -> &'static str {
 
 /// Damage control's fixes in the window, from the feed.
 fn fixes(from_ms: f64, to_ms: f64) -> Value {
-    let lines = crate::mcp::feed::mcp_feed_lines(Some(from_ms), Some(to_ms), None, Some("ORDER Damage control".into()), Some(500), None);
+    let lines = crate::mcp::feed::mcp_feed_lines(Some(from_ms), Some(to_ms), None, Some("ORDER Damage control".into()), Some(500), None, None);
     let lines: Vec<Value> = lines.get("lines").and_then(|l| l.as_array()).cloned().unwrap_or_default();
     Value::Array(
         lines

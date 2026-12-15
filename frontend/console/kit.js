@@ -112,6 +112,27 @@
     return a;
   }
 
+  /* The way into a table row, as a real button in its first cell: rowDoor('BOLO', () => open(), 'Open Bolo').
+     K.table(cols, rows, { onRow, rowDoor: true }) makes one from each row's first cell. */
+  function rowDoor(content, act, label) {
+    const a = wire(el('a', 'sx-row-door'), act);
+    add(a, [typeof content === 'string' || typeof content === 'number' ? L(content, 'accent') : content]);
+    if (label) a.setAttribute('aria-label', String(label));
+    return a;
+  }
+  /* A label over its value, both read whole: they break between words, never inside one, and nothing is cut.
+     lv('READINESS', 'BLIND · NO ANSWER IN WATER, LAND, AIR, SPACE') · the value may be a node. */
+  function lv(k, v, t) {
+    const c = el('div', 'sx-lv'), key = L(k == null ? '' : k, 'hint');
+    key.classList.add('sx-lv-k');
+    const val = v && v.nodeType ? (bare(v) ? LN(v, t) : v) : L(v == null || v === '' ? '—' : v, t);
+    if (val.classList) val.classList.add('sx-lv-v');
+    c.append(key, val);
+    return c;
+  }
+  /* A wrapping line of them: lvs([['DRAW', K.watts(7900)], ['PLANET', K.place(id)], …]). */
+  const lvs = pairs => add(el('div', 'sx-lvs'), (pairs || []).filter(Boolean).map(p => lv(p[0], p[1], p[2])));
+
   /* Arrangement. */
   const row = (...kids) => add(el('div', 'ln'), kids);
   const tight = (...kids) => add(el('div', 'ln sx-tight'), kids);
@@ -306,7 +327,19 @@
       /* opts.doors(row, i) → one door, or several ([K.planetDoor(planet), K.door(…)]; nulls are skipped). They stay on
          one line; when the table is narrow the planet door is the first to go (kit.css). */
       if (opts.doors) { const td = el('td', 'sx-door'), line = el('span', 'sx-doors'); add(line, [opts.doors(r, i)]); if (line.childNodes.length) td.append(line); tr.append(td); }
-      if (opts.onRow) {
+      /* opts.rowDoor (or a first cell that already holds a K.rowDoor): the BUTTON is in the first cell and the row
+         stays a table row, so its cells keep their row and column context. A press anywhere on the row still acts. */
+      if (opts.onRow && opts.rowDoor && tr.cells[0] && !tr.cells[0].querySelector('.sx-row-door, a, button, input')) {
+        const cell = tr.cells[0], said = opts.rowName ? opts.rowName(r, i) : '';
+        const b = rowDoor([...cell.childNodes], () => opts.onRow(i), said || 'Open ' + cell.textContent.trim());
+        cell.append(b);
+      }
+      const doorIn = opts.onRow ? tr.cells[0] && tr.cells[0].querySelector('.sx-row-door') : null;
+      if (doorIn) {
+        tr.classList.add('sx-row-acts');
+        if (opts.on === i) doorIn.setAttribute('aria-current', 'true');
+        tr.addEventListener('click', e => { if (!e.target.closest('a,button,input,label')) opts.onRow(i); });
+      } else if (opts.onRow) {
         /* A row that acts is a button named by what it holds (opts.rowName(row, i) → words, for a better name). */
         tr.tabIndex = 0;
         /* …unless it holds a control of its own (a selection checkbox): a button is never nested in a button, so the
@@ -524,6 +557,12 @@
     if (s < 86400) return Math.round(s / 3600) + ' H';
     return Math.round(s / 86400) + ' D';
   }
+  /* How long ago, as words: "JUST NOW" inside a minute, else "9 MIN AGO". An unknown time is a dash. */
+  function agoWords(ms) {
+    if (!ms) return '—';
+    const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+    return s < 60 ? 'JUST NOW' : span(s) + ' AGO';
+  }
   /* ONE way to write Alpha, everywhere: the figure, then the α mark, which never takes the label's capitals
      (a capital Α is a different letter to a reader, a search and a screen reader). v is in Alpha, not μAlpha.
      opts.exact keeps every digit; otherwise large figures shorten as K.num does. */
@@ -584,8 +623,43 @@
      (a backend refusal, a figure a room wrote by hand, textContent set after the node was built) would be drawn
      as a capital Α. Every such mark, wherever it lands in this window, is put in its own span that keeps its case. */
   const MARKS = /[\u03b1\u03bc\u0391]/;
+  /* Letters the pixel faces cannot draw (Hangul, kana, Cyrillic, an accented Á): the system's face draws them, and
+     at the label's 8px that cannot be read. Each WORD that holds one is put in a span drawn at a size that can
+     (kit.css .sx-wide). Automatic, in the same pass; K.wide(node) does it for a node made out of sight. */
+  let WIDE = null, WIDE_WORD = null;
+  try { WIDE = new RegExp('[^\\P{L}A-Za-z\\u03b1\\u03bc\\u0391\\u039c]|\\p{M}', 'u'); WIDE_WORD = new RegExp('[^\\s\\u00b7,;:()\\[\\]/]*(?:[^\\P{L}A-Za-z\\u03b1\\u03bc\\u0391\\u039c]|\\p{M})[^\\s\\u00b7,;:()\\[\\]/]*', 'gu'); } catch (e) { WIDE = null; }
+  const SKIP_WIDE = /^(SCRIPT|STYLE|TEXTAREA|INPUT|TITLE|OPTION|SELECT)$/;
+  function wide(root) {
+    if (!WIDE || !root || (root.nodeType !== 1 && root.nodeType !== 3)) return root;
+    if (!WIDE.test(root.nodeType === 3 ? root.nodeValue : root.textContent)) return root;
+    const texts = [];
+    if (root.nodeType === 3) texts.push(root);
+    else { const w = document.createTreeWalker(root, 4); let n; while ((n = w.nextNode())) texts.push(n); }
+    for (const t of texts) {
+      const p = t.parentNode;
+      if (!p || p.nodeType !== 1 || !WIDE.test(t.nodeValue) || SKIP_WIDE.test(p.tagName) || p.isContentEditable) continue;
+      /* A face that already draws them (the reading face of a message, a name set by its own rule) is left alone. */
+      if (p.closest('.sx-wide, .gd-name, .sx-read, [data-own-face]')) continue;
+      const frag = document.createDocumentFragment(), src = t.nodeValue;
+      let at = 0, m;
+      WIDE_WORD.lastIndex = 0;
+      while ((m = WIDE_WORD.exec(src))) {
+        if (m.index > at) frag.append(document.createTextNode(src.slice(at, m.index)));
+        frag.append(el('span', 'sx-wide', m[0]));
+        at = m.index + m[0].length;
+        if (!m[0]) WIDE_WORD.lastIndex++;
+      }
+      if (!at) continue;
+      if (at < src.length) frag.append(document.createTextNode(src.slice(at)));
+      p.replaceChild(frag, t);
+    }
+    return root;
+  }
+  /* A name as a label, its letters drawn whatever script they are in: nm('우주상사', 'accent'). */
+  function nm(text, t) { return wide(L(text == null || text === '' ? '—' : text, t)); }
   function keepMarks(root) {
     if (!root || (root.nodeType !== 1 && root.nodeType !== 3)) return;
+    wide(root);
     if (root.nodeType === 1 && !MARKS.test(root.textContent)) return;
     const texts = [];
     if (root.nodeType === 3) texts.push(root);
@@ -792,6 +866,50 @@
     return node;
   }
 
-  window.Kit = { el, add, name, heading, more, health, wattsPair, keepMarks, structName, STRUCT_SHORT, raidEnd, alphaText, P, L, T, D, U, LN, sp, B, ic, sic, btn, disable, chip, chips, link, back, row, tight, flow, whole, col, stack, bx, bxrow, grid, cols3, sec, kv, stat, bar, bat, charge, pp, ibox, door, planetDoor, personDoors, place, placeText, places, dot,
+  /* ── A line of the record, said by name ───────────────────────────────
+     The backend's lines keep ids ("Defend 1-1985: set 5-50753 → 5-50834"); with them it sends `names`
+     ({id: {name, owner, owner_name, type}}, feed.rs names_for). ONE wording for every place that prints such a line
+     (Intel ▸ History, the needs-you panel, an Order's log, the map's log):
+       K.idWord('1-1985', names)            'CHERYL-ASHWORTH' · a struct 'TANK 5-50753' · a planet by name or its owner
+       K.sentence(line.words, tone, names)  a label that wraps: every id by name, every Alpha amount by K.alpha;
+                                            the sentence as it was written is its title. */
+  const LINE_PLURAL = text => text.replace(/(\d[\d,.]*)(\s*[\u03b1]?\s+)((?:[A-Za-z/:'-]+ ){0,2}?)([A-Za-z]+)\((s|es)\)/g, (m, n, gap, mid, word, tail) => n + gap + mid + word + (Number(n.replace(/,/g, '')) === 1 ? '' : tail)).replace(/\((s|es)\)/g, '$1');
+  const LINE_SAY = [[/ → cleared[;,]? \(?falls back to its role(?:'s built-in)?\)?/gi, ' → its role'], [/\bvirtual player(s?)\b/gi, 'Replicant$1'], [/\bprofile\b/gi, 'behaviour'], [/\btx\b/gi, 'signing'], [/\bcrew\b/gi, 'Cluster'], [/\bpherals?\b/gi, 'Cluster member'], [/\bweb dashboard\b/gi, 'web board']];
+  const lineWords = text => LINE_SAY.reduce((t, [re, to]) => t.replace(re, to), LINE_PLURAL(String(text == null ? '' : text)));
+  function idWord(id, names) {
+    id = String(id == null ? '' : id);
+    const n = (names && names[id]) || {}, kind = id.split('-')[0];
+    const shown = (name, pid) => (window.Shell && window.Shell.named ? window.Shell.named(name, pid) : name);
+    const own = n.owner ? up(shown(n.owner_name || n.owner, n.owner)) : '';
+    if (kind === '1') return n.name ? up(shown(n.name, id)) : id;
+    if (kind === '0') return n.name ? up(n.name) : id;
+    if (kind === '2') { const pn = placeText(id, n.name); return pn !== id ? up(pn) : own && own !== n.owner ? own + '\'S PLANET' : id; }
+    if (kind === '9') return own && own !== n.owner ? own + '\'S FLEET' : id;
+    if (kind === '5') return (n.type ? structName(n.type) + ' ' : '') + id;
+    return id;
+  }
+  const LINE_IN = /(\d[\d,]*(?:\.\d+)?)\s*([KMB])?\s*\u03b1|(?<![\w.-])(\d{1,2}-\d{1,9})(?![\w-])/gi, LINE_SCALE = { K: 1e3, M: 1e6, B: 1e9 };
+  function sentence(text, t, names) {
+    const src = lineWords(text), out = whole('', t), ids = [];
+    out.textContent = '';
+    let at = 0, m;
+    LINE_IN.lastIndex = 0;
+    while ((m = LINE_IN.exec(src))) {
+      out.append(src.slice(at, m.index));
+      if (m[3]) {
+        const w = idWord(m[3], names);
+        /* A name the sentence already says ("Tank 5-50753") is not said twice: the id alone goes after it. */
+        const lead = m[3].startsWith('5-') ? w.slice(0, -m[3].length).trim() : w;
+        out.append(w !== m[3] && lead && src.toUpperCase().includes(lead) ? m[3] : w);
+        if (w !== m[3]) ids.push(w + ' \u00b7 ' + m[3]);
+      } else { const v = Number(m[1].replace(/,/g, '')) * (LINE_SCALE[(m[2] || '').toUpperCase()] || 1); out.append(Number.isFinite(v) ? alpha(v, t) : m[0]); }
+      at = m.index + m[0].length;
+    }
+    out.append(src.slice(at));
+    out.title = ids.length ? src + ' (' + ids.join(', ') + ')' : src;
+    return out;
+  }
+
+  window.Kit = { el, rowDoor, lv, lvs, agoWords, wide, nm, idWord, sentence, lineWords, add, name, heading, more, health, wattsPair, keepMarks, structName, STRUCT_SHORT, raidEnd, alphaText, P, L, T, D, U, LN, sp, B, ic, sic, btn, disable, chip, chips, link, back, row, tight, flow, whole, col, stack, bx, bxrow, grid, cols3, sec, kv, stat, bar, bat, charge, pp, ibox, door, planetDoor, personDoors, place, placeText, places, dot,
     table, chk, radios, input, entry, field, step, card, alert, stepline, bars, loading, empty, failed, num, watts, ago, span, alpha, clock, up, put };
 })();

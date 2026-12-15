@@ -208,7 +208,7 @@ pub async fn execute(params: SystemParams) -> Vec<Content> {
         // door, newest first, as History and Now read it.
         "feed" => {
             let since = params.since_ms;
-            let v = tokio::task::spawn_blocking(move || crate::mcp::feed::mcp_feed_lines(since, None, None, None, Some(limit), None))
+            let v = tokio::task::spawn_blocking(move || crate::mcp::feed::mcp_feed_lines(since, None, None, None, Some(limit), None, None))
                 .await
                 .unwrap_or_else(|e| json!({ "lines": [], "error": e.to_string() }));
             if v["lines"].as_array().is_none_or(|l| l.is_empty()) {

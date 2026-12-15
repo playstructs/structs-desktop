@@ -7,6 +7,7 @@ const floats = w => [...w.document.querySelectorAll('.sx-float')];
 const txt = n => (n ? n.textContent.replace(/\s+/g, ' ').trim() : '');
 const ws = w => w.document.getElementById('workspace');
 const press = async (w, root, label) => { const a = [...root.querySelectorAll('a')].find(x => x.textContent.trim() === label); if (!a) throw Error('no action ' + label + ' in: ' + txt(root)); a.click(); await settle(w, 80); };
+const byLabel = (w, label) => [...ws(w).querySelectorAll('a')].find(x => x.textContent.trim() === label);
 const rowOf = (w, re) => [...ws(w).querySelectorAll('tbody tr')].find(tr => re.test(txt(tr)));
 
 let w = await start('#sim');
@@ -21,7 +22,13 @@ check('the battles are found with one search, and no conversation is opened to f
   && JSON.stringify(calls(w, 'matrix_search')[0].args) === JSON.stringify({ guildId: '0-1', roomId: null, query: 'structs.app', nextBatch: null, expectedActor: '@you:oh.test' }), JSON.stringify(calls(w, 'matrix_search')));
 check('only the listed battles have their thread read, once each', calls(w, 'matrix_sim_thread').map(c => c.args.eventId).sort().join() === '$ended,$live,$marrow,$mirror,$wren', calls(w, 'matrix_sim_thread').map(c => c.args.eventId).join());
 check('a whole reading says nothing about where it was read from', !/READ FROM/.test(t) && !/CONVERSATIONS/.test(t) && /READ AGAIN/.test(t), t);
-check('the list takes the width of the area', !ws(w).querySelector('.sx-grid') && [...ws(w).querySelectorAll('thead th')].map(h => h.textContent).join() === 'WITH,BATTLE,FLEETS,RULES,AGE,STATE,');
+check('the list takes the width of the area', !ws(w).querySelector('table').closest('.sx-grid') && [...ws(w).querySelector('table').querySelectorAll('thead th')].map(h => h.textContent).join() === 'WITH,BATTLE,FLEETS,RULES,AGE,STATE,');
+{
+  /* Round 3 (B2, P13, W12): the landing leads with what exists. Under the open challenges: your record in four figures and the last battles. */
+  const tiles = ws(w).querySelector('[data-record]'), lately = ws(w).querySelector('[data-lately]');
+  check('the landing shows your record and the last battles under the open ones', !!tiles && /WON1LOST2DRAWN0BATTLES3WITH YOUR RESULT/.test(txt(tiles)) && !!lately && /^LAST BATTLES · 2/.test(txt(lately)) && lately.querySelectorAll('tbody tr').length === 2 && /WREN/.test(txt(lately)) && /DROSS/.test(txt(lately)), txt(tiles) + ' | ' + txt(lately));
+  check('…each a row to its own page, with the way to the record', [...lately.querySelectorAll('a')].some(a => a.getAttribute('href') === '#sim/record') && lately.querySelector('tbody tr').getAttribute('role') === 'button');
+}
 
 {
   const reads = () => w.__CALLS__.filter(c => /^matrix_(search|sim_thread|timeline|rooms)$/.test(c.command)).length, n = reads();
@@ -203,31 +210,101 @@ check('a refused play is shown', /SIMULATOR BUSY/.test(text(w)), text(w));
   check('a battle that ended between others is finished, and not counted as yours (D13)', /YOUR RESULT 1/.test(text(v)) && /NO RESULT OF YOURS 1/.test(text(v)), text(v));
 
   /* W12: "TEST IN SIM" on a raid's after-action page landed on the challenge list with nothing carried over. */
+  /* Round 3 (W2): the simulator opened by itself on arrival, before the button was pressed. Arriving shows the raid; the press opens it. */
   v = await start('#sim/raid/2-8812/1-4219'); await settle(v, 120);
+  check('a raid link shows the raid and opens nothing by itself (W2)', calls(v, 'simulator_open').length === 0 && !v.localStorage.getItem('structs.sim.raid') && /TEST A RAID/.test(text(v)) && /PLANET2-8812/.test(text(v)) && /RAIDER1-4219/.test(text(v)) && !/OPENING THE SIMULATOR|SIMULATOR OPENED/.test(text(v)), text(v));
+  await press(v, ws(v), 'OPEN IN THE SIMULATOR');
   let note = JSON.parse(v.localStorage.getItem('structs.sim.raid') || 'null');
-  check('a raid link opens the simulator on that raid: planet and raider handed over (W12)', calls(v, 'simulator_open').length === 1 && note && note.planet === '2-8812' && note.raider === '1-4219' && Math.abs(note.at_ms - Date.now()) < 5000 && /TEST A RAID/.test(text(v)) && /PLANET2-8812/.test(text(v)) && /RAIDER1-4219/.test(text(v)) && /SIMULATOR OPENED ON 2-8812/.test(text(v)), text(v));
+  check('OPEN IN THE SIMULATOR hands the raid over: planet and raider (W12)', calls(v, 'simulator_open').length === 1 && note && note.planet === '2-8812' && note.raider === '1-4219' && Math.abs(note.at_ms - Date.now()) < 5000 && /SIMULATOR OPENED ON 2-8812/.test(text(v)), text(v));
   await go(v, '#sim/record'); await go(v, '#sim/raid/2-8812/1-4219'); await settle(v, 80);
   check('coming back to it does not open the simulator again; the button does (W12)', calls(v, 'simulator_open').length === 1);
   await press(v, ws(v), 'OPEN IN THE SIMULATOR');
   check('…and OPEN IN THE SIMULATOR hands the raid over again', calls(v, 'simulator_open').length === 2);
   v = await start('#sim/raid/2-8812'); await settle(v, 80);
+  await press(v, ws(v), 'OPEN IN THE SIMULATOR');
   note = JSON.parse(v.localStorage.getItem('structs.sim.raid'));
   check('with no raider named the simulator picks the lead (W12)', note.planet === '2-8812' && !('raider' in note) && /RAIDERYOUR PICK/.test(text(v)));
   check('PLANETS: an unnamed planet is its id', /PLANET2-8812RAIDER/.test(text(v)), text(v));
   v = await start('#sim/raid/2-223'); await settle(v, 120);
+  await press(v, ws(v), 'OPEN IN THE SIMULATOR');
   {
     const pl = v.document.querySelector('#workspace .sx-place[data-planet="2-223"]');
     check('PLANETS: the raid test names its planet, the id beside it; the simulator is still handed the id', !!pl && pl.textContent === 'OYMOP MAJOR2-223' && pl.title === 'Oymop Major · 2-223' && JSON.parse(v.localStorage.getItem('structs.sim.raid')).planet === '2-223' && /SIMULATOR OPENED ON OYMOP MAJOR/.test(text(v)), text(v));
   }
+  /* T1: the raider by name where a search knows them; the id stays on the title. */
+  v = await start('#sim/raid/2-8812/1-77'); await settle(v, 120);
+  check('the raider is named where a name is known (T1)', /RAIDERTERN/.test(text(v)) && [...ws(v).querySelectorAll('a')].find(a => a.textContent === 'TERN').title === '1-77', text(v));
   v = await start('#sim/raid/9-1'); await settle(v, 60);
   check('a raid link that names no planet opens nothing', /NO SUCH PLANET/.test(text(v)) && !calls(v, 'simulator_open').length && !v.localStorage.getItem('structs.sim.raid'));
   v = await start('#sim/raid/2-8812', { simulator_open: () => { throw 'the simulator window could not be opened'; } }); await settle(v, 80);
+  await press(v, ws(v), 'OPEN IN THE SIMULATOR');
   check('a simulator that will not open says so and leaves no note behind', /THE SIMULATOR WINDOW COULD NOT BE OPENED/.test(text(v)) && !v.localStorage.getItem('structs.sim.raid'));
   /* The after-action page's own link is plain "#sim": the raid it was showing is carried over from it. */
   v = await start('#sim/record'); await settle(v, 60);
   await go(v, '#lab/history/raid/2-5851'); await go(v, '#sim'); await settle(v, 120);
-  check('TEST IN SIM from a raid\'s after-action page carries the raid over (W12)', v.location.hash === '#sim/raid/2-5851' && calls(v, 'simulator_open').length === 1 && JSON.parse(v.localStorage.getItem('structs.sim.raid')).planet === '2-5851', v.location.hash);
+  check('TEST IN SIM from a raid\'s after-action page carries the raid over (W12)', v.location.hash === '#sim/raid/2-5851' && calls(v, 'simulator_open').length === 0 && /PLANET/.test(text(v)) && !!byLabel(v, 'OPEN IN THE SIMULATOR'), v.location.hash);
   await go(v, '#sim'); await settle(v, 120);
   check('opening Sim itself afterwards is the challenge list', v.location.hash === '#sim' && /OPEN \d/.test(text(v)), v.location.hash + ' ' + text(v).slice(0, 80));
+}
+/* ── Round 3 (2026-12-14): D16 · stale · forfeit · the landing · names ───── */
+{
+  const HS = 'oh.test', day = 86400000, NOW = Date.now(), ME = '@you:oh.test';
+  const sim = (name, more) => Object.assign({ v: 1, kind: 'challenge', battle: 'B' + name, name, difficulty: 'difficult', block_ms: 6000, units: [9, 9], link: 'https://structs.app/sim/B' + name }, more);
+  const m = (id, sender, name, self, ago, s, pid) => ({ event_id: id, sender, sender_name: name, player_id: pid, body: name + ' — ' + s.link, kind: 'text', self, admin: false, ts: NOW - ago, sim: s });
+  const run = (verdict, time, lost, more) => ({ rank: 1, sender: ME, name: 'You', player_id: '1-194', ts: NOW - 2 * day, event_id: '$r' + verdict, outcome: Object.assign({ winner: verdict === 'Victory' ? 'player' : 'computer', verdict, forfeit: verdict === 'Forfeit', stalemate: null, time, lost, fielded: 9 }, more) });
+  const B = {
+    '$old': { room: '!dm-reactin:oh.test', m: m('$old', ME, 'You', true, 67 * day, sim('Spearpoint')), ladder: [] },
+    '$oldin': { room: '!ops:oh.test', m: m('$oldin', '@1-88:' + HS, 'Kestrel', false, 30 * day, sim('Relic'), '1-88'), ladder: [] },
+    /* The live account's riddle: a loss in eleven seconds with no ship lost is a forfeit. */
+    '$ff': { room: '!ops:oh.test', m: m('$ff', '@1-2155:' + HS, 'Lorraine-Hamilton', false, 5 * day, sim('Longwatch'), '1-2155'), ladder: [run('Forfeit', '00:11', 0)] },
+    '$won': { room: '!ops:oh.test', m: m('$won', '@1-88:' + HS, 'Kestrel', false, 3 * day, sim('Harrow'), '1-88'), ladder: [run('Victory', '00:32', 0)] },
+    /* D16's trap: a live invite of yours that expired, whose thread still carries a run of yours. Its row reads EXPIRED. */
+    '$exp': { room: '!ops:oh.test', m: m('$exp', ME, 'You', true, 20 * day, sim('Ember', { kind: 'invite', match: '!m9:oh.test' })), ladder: [run('Victory', '01:00', 1)] },
+  };
+  const fix = {
+    matrix_rooms: a => ({ guild_id: a.guildId, rooms: [{ room_id: '!dm-reactin:oh.test', name: 'Reactin', joined: true, encrypted: false, superseded: false, system: false, sim_match: false, player_id: '1-195', section: 'direct' }, { room_id: '!ops:oh.test', name: 'Ops', joined: true, encrypted: false, superseded: false, system: false, sim_match: false, player_id: null, section: 'local' }] }),
+    matrix_search: a => ({ actor: a.expectedActor, query: a.query, next_batch: null, hits: Object.values(B).map(b => ({ room_id: b.room, room_name: '', message: JSON.parse(JSON.stringify(b.m)) })) }),
+    matrix_sim_thread: a => { const b = B[a.eventId]; return JSON.parse(JSON.stringify({ guild_id: a.guildId, room_id: a.roomId, room_name: b.room === '!ops:oh.test' ? 'Ops' : 'Reactin', event_id: a.eventId, me: ME, author: { sender: b.m.sender, name: b.m.sender_name, player_id: b.m.player_id || null, self: b.m.self }, ts: b.m.ts, frame: b.m.sim, ladder: b.ladder, reply_count: 0, replies: [], live: null })); },
+  };
+  let v = await start('#sim', fix); await settle(v, 120);
+  const chips = () => [...ws(v).querySelectorAll('.sx-chip')].map(c => c.textContent).join('|');
+  /* B2 / P13: Sim opened on "NO OPEN CHALLENGES" over an empty sheet with FINISHED a click away. */
+  {
+    const lately = ws(v).querySelector('[data-lately]'), tiles = ws(v).querySelector('[data-record]');
+    check('with nothing open the landing leads with what exists: the record and the last battles', chips() === 'OPEN 0|STALE 2|FINISHED 3' && /NO OPEN CHALLENGES/.test(text(v)) && !!tiles && /WON1LOST11 BY FORFEITDRAWN0BATTLES2/.test(txt(tiles).replace(/WITH YOUR RESULT/, ''))
+      && !!lately && /^LAST BATTLES · 3/.test(txt(lately)) && lately.querySelectorAll('tbody tr').length === 3, chips() + ' ' + text(v));
+    check('…the state is one line with the way to the stale ones, not an empty page', ![...ws(v).querySelectorAll('.sx-empty, [data-empty]')].length && [...ws(v).querySelectorAll('a')].some(a => a.getAttribute('href') === '#sim/challenges/stale' && /STALE 2/.test(a.textContent)));
+    const long = [...lately.querySelectorAll('tbody tr')].find(r => /LORRAINE-HAMILTON/.test(r.textContent));
+    check('the longest callsign gives way with its whole name on the title', !!long && long.querySelector('a.el').title === 'LORRAINE-HAMILTON');
+  }
+  /* D16: "YOUR RESULT 5" over four rows with a result. The count and the rows read one answer. */
+  await go(v, '#sim/challenges/finished'); await settle(v, 100);
+  {
+    const split = ws(v).querySelector('[data-split]'), rows = [...ws(v).querySelectorAll('tbody tr')], withResult = rows.filter(r => /(WON|LOST|FORFEIT|DRAW)$/.test(txt(r))).length;
+    check('D16: YOUR RESULT is the number of rows that show a result of yours', split.dataset.split === '2/3' && /YOUR RESULT 2/.test(txt(split)) && /NO RESULT OF YOURS 1/.test(txt(split)) && withResult === 2 && rows.some(r => /EMBER.*EXPIRED$/.test(txt(r))), txt(split) + ' ' + rows.map(txt).join(' | '));
+    await go(v, '#sim/record'); await settle(v, 100);
+    check('D16: and the record counts the same battles', /BATTLES2WITH YOUR RESULT/.test(text(v)) && !/EMBER/.test(text(v)), text(v));
+    /* W2: "LOST · 00:11 · SHIPS LOST 0 OF 9". */
+    check('a loss by forfeit says FORFEIT, and the tally says how many were', /LONGWATCHLORRAINE-HAMILTON9 V 9FORFEIT00:110 OF 9/.test(text(v)) && /LOST11 BY FORFEIT/.test(text(v)) && !/LOST00:11/.test(text(v)), text(v));
+    await go(v, '#sim/challenges/finished'); await settle(v, 100);
+    check('…in the finished list too', /LONGWATCH9 V 9DIFFICULT5 DFORFEIT/.test(text(v)), text(v));
+  }
+  /* W2: a 67-day-old NO ANSWER challenge with no way to clear it. */
+  await go(v, '#sim/challenges/stale'); await settle(v, 100);
+  check('a stale challenge carries CLEAR, named for the battle', /SPEARPOINT9 V 9DIFFICULT67 DNO ANSWERCLEAR/.test(text(v)) && rowOf(v, /SPEARPOINT/).querySelector('a[aria-label="Clear SPEARPOINT from this list"]') && !!byLabel(v, 'CLEAR ALL 2'), text(v));
+  rowOf(v, /SPEARPOINT/).querySelector('a[aria-label^="Clear "]').click(); await settle(v, 120);
+  check('CLEAR puts it away: the list and the count lose it, nothing is sent', chips() === 'OPEN 0|STALE 1|FINISHED 3' && !/SPEARPOINT/.test(text(v)) && /RELIC/.test(text(v)) && v.location.hash === '#sim/challenges/stale' && JSON.parse(v.localStorage.getItem('structs.sim.cleared')).join() === '$old'
+    && !v.__CALLS__.some(c => /redact|matrix_send|matrix_edit/.test(c.command)), chips() + ' ' + text(v));
+  {
+    /* It stays cleared the next time the list is read. */
+    const again = await start('#sim/challenges/stale', fix); again.localStorage.setItem('structs.sim.cleared', JSON.stringify(['$old', '$oldin']));
+    await go(again, '#sim'); await settle(again, 120);
+    check('cleared ones stay cleared on the next reading', [...ws(again).querySelectorAll('.sx-chip')].map(c => c.textContent).join('|') === 'OPEN 0|FINISHED 3', [...ws(again).querySelectorAll('.sx-chip')].map(c => c.textContent).join('|'));
+  }
+  /* T1: guild ids in the picker. A search row that carries its guild's name says it, the id on the title. */
+  v = await start('#sim/challenges/new', { mcp_player_search: () => ({ results: [{ player_id: '1-303', username: 'Trendy', guild_id: '0-9', guild_name: 'Rekt Gang', pfp: null, planet_id: '2-95905', fleet_id: '9-303' }, { player_id: '1-4384', username: 'Bolo', guild_id: '0-44', pfp: null, planet_id: null, fleet_id: null }] }) });
+  ws(v).querySelector('input').value = 'tr'; ws(v).querySelector('input').dispatchEvent(new v.Event('input', { bubbles: true })); await settle(v, 400);
+  check('the picker names a guild from the search row itself; one nobody names stays its id (T1)', /TRENDY1-303REKT GANGCHALLENGE/.test(text(v)) && [...ws(v).querySelectorAll('td .el')].some(n => n.title === 'Rekt Gang 0-9' && n.dataset.guild === '0-9') && /BOLO1-43840-44CHALLENGE/.test(text(v)), text(v));
+  check('each CHALLENGE says whom, and the last column is named (§6)', byLabel(v, 'CHALLENGE').getAttribute('aria-label') === 'Challenge TRENDY' && [...ws(v).querySelectorAll('thead th')].map(h => h.textContent).slice(0, 4).join('|') === 'PLAYER|ID|GUILD|DO');
 }
 done();

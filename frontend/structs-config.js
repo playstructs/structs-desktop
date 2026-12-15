@@ -2899,46 +2899,138 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       readMessagesUnread();
     }
 
-    /* One check per frame, not one per mutation.
+    /* One pass per frame at most, and never a pass that waits on a frame alone.
      *
-     * This watches `document.body` with `subtree: true`, so it fires for the
-     * animating map, the HUD, the grass feed — everything, many times a frame.
-     * The work it triggers is cheap, but running it dozens of times per frame
-     * to reach the same answer is not free either. Coalescing to an animation
-     * frame keeps the response immediate (a wipe is repaired before the next
-     * paint) while doing the work once.
+     * The observer watches `document.body` with `subtree: true`, so it fires
+     * for the animating map, the HUD, the grass feed: everything, many times a
+     * frame. A pass is cheap (each step returns at once when its work is
+     * already done), but dozens per frame to reach the same answer is waste,
+     * so mutations are coalesced into one pass.
      *
-     * Our own writes are skipped outright: re-attaching the page is itself a
-     * mutation, and reacting to it is how an observer feeds itself. */
-    var observerQueued = false;
+     * That pass used to be queued on requestAnimationFrame ALONE, behind a
+     * flag that only the frame cleared. A window that is hidden, minimised or
+     * fully covered gets no frames, so the flag stayed set, every later
+     * mutation returned early, and the game's menu stood without the SYSTEM
+     * tab and the Messages icon for as long as the window stayed in the
+     * background (v0.3.12, driven by automation). So:
+     *
+     *  - a pass is queued on a frame AND a short timer; whichever comes first
+     *    runs it and cancels the other;
+     *  - the queued flag is cleared before the work, and a queue older than
+     *    PASS_STALE_MS is taken as lost and queued again, so it cannot strand;
+     *  - the pass also runs directly when the menu opens or closes (the webapp
+     *    only toggles `hidden` on #menu-page-layout, which a childList
+     *    observer never sees), when the page becomes visible, at load, and on
+     *    a slow heartbeat while either injected item is missing;
+     *  - each step is isolated, so one throwing cannot cost the others.
+     *
+     * Our own writes do not feed it: the records they leave are dropped at the
+     * end of the pass, and a write inside the System page or the Messages icon
+     * (a tick, the unread count) is skipped by target. */
+    var PASS_FALLBACK_MS = 80;
+    var PASS_STALE_MS = 1000;
+    var PASS_HEARTBEAT_MS = 2000;
+    var passQueued = false;
+    var passQueuedAt = 0;
+    var passFrame = 0;
+    var passTimer = null;
+    var watchedLayout = null;
+    // Read-only marker for checking a build from the web inspector:
+    // window.__structsMenuInject. Nothing reads it; no text reaches the page.
+    var passStats = { runs: 0, by: {}, last: '', lastAt: 0, tab: false, door: false, errors: 0 };
+    try { window.__structsMenuInject = passStats; } catch (e) { /* a frozen window: the marker is optional */ }
+
+    function step(fn) {
+      try { fn(); } catch (err) {
+        passStats.errors++;
+        console.warn('[Structs System] menu injection step failed:', err);
+      }
+    }
+    function cancelQueued() {
+      if (passFrame) { try { cancelAnimationFrame(passFrame); } catch (e) { /* no frames here */ } passFrame = 0; }
+      if (passTimer) { clearTimeout(passTimer); passTimer = null; }
+      passQueued = false;
+    }
+    function runPass(by) {
+      cancelQueued();
+      passStats.runs++;
+      passStats.by[by] = (passStats.by[by] || 0) + 1;
+      passStats.last = by;
+      passStats.lastAt = Date.now();
+      step(watchLayout);
+      // Tab first: a webapp navigation rebuilds `menu-page-nav-items`
+      // wholesale, so the tab has to be back before the reassert can mark
+      // it active.
+      step(ensureSystemTab);
+      step(ensureMessagesDoor);
+      step(reassertSystemPage);
+      var tab = !!document.getElementById(SYSTEM_NAV_ID), door = !!document.getElementById(MESSAGES_NAV_ID);
+      if ((tab && !passStats.tab) || (door && !passStats.door)) console.debug('[Structs System] menu items in place via ' + by + ' (tab ' + tab + ', messages ' + door + ')');
+      passStats.tab = tab;
+      passStats.door = door;
+      // What this pass wrote is not news to it.
+      try { observer.takeRecords(); if (layoutObserver) layoutObserver.takeRecords(); } catch (e) { /* not observing yet */ }
+    }
+    function schedulePass() {
+      var now = Date.now();
+      if (passQueued && now - passQueuedAt < PASS_STALE_MS) return;
+      cancelQueued();
+      passQueued = true;
+      passQueuedAt = now;
+      try { passFrame = requestAnimationFrame(function () { passFrame = 0; runPass('frame'); }) || 0; } catch (e) { passFrame = 0; }
+      passTimer = setTimeout(function () { passTimer = null; runPass('timer'); }, PASS_FALLBACK_MS);
+    }
+
     var observer = new MutationObserver(function(muts) {
-      if (reasserting || observerQueued) return;
-      var ours = true;
+      var ours = muts.length > 0;
+      var door = document.getElementById(MESSAGES_NAV_ID);
       for (var i = 0; i < muts.length && ours; i++) {
         var t = muts[i].target;
-        ours = !!(systemRoot && t && systemRoot.contains(t));
+        ours = !!(t && ((systemRoot && systemRoot.contains(t)) || (door && door.contains(t))));
       }
-      if (ours && muts.length) return;
-      observerQueued = true;
-      requestAnimationFrame(function() {
-        observerQueued = false;
-        // Tab first: a webapp navigation rebuilds `menu-page-nav-items`
-        // wholesale, so the tab has to be back before the reassert can mark
-        // it active.
-        ensureSystemTab();
-        ensureMessagesDoor();
-        reassertSystemPage();
-      });
+      if (ours) return;
+      schedulePass();
     });
 
-    // Start observing
-    if (document.body) {
-      observer.observe(document.body, { childList: true, subtree: true });
-    } else {
-      document.addEventListener('DOMContentLoaded', function() {
-        observer.observe(document.body, { childList: true, subtree: true });
-      });
+    /* The menu opening and closing. MenuPage.open()/close() only add and
+     * remove `hidden` on #menu-page-layout. The element is part of the page
+     * template, but it is looked up again on every pass, so a replaced layout
+     * is watched too rather than a detached one. */
+    var layoutObserver = null;
+    function watchLayout() {
+      var layout = document.getElementById('menu-page-layout');
+      if (layout === watchedLayout) return;
+      if (!layoutObserver) layoutObserver = new MutationObserver(function () { runPass('menu'); });
+      layoutObserver.disconnect();
+      watchedLayout = layout;
+      if (layout) layoutObserver.observe(layout, { attributes: true, attributeFilter: ['class'] });
     }
+
+    function startObserving() {
+      if (!document.body) return;
+      observer.observe(document.body, { childList: true, subtree: true });
+      runPass('load');
+    }
+    if (document.body) startObserving();
+    document.addEventListener('DOMContentLoaded', function () {
+      // Observing the same node twice with the same options is one observation.
+      startObserving();
+    });
+    window.addEventListener('load', function () { runPass('load'); });
+    window.addEventListener('pageshow', function () { runPass('visible'); });
+    window.addEventListener('focus', function () { runPass('visible'); });
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) runPass('visible'); });
+
+    /* The net under all of the above: while either item is missing, look
+     * again every couple of seconds. A chain of timeouts, not an interval, so
+     * a slow pass can never stack; three id lookups when there is nothing to
+     * do (signup, tutorial, another player's profile). */
+    (function heartbeat() {
+      setTimeout(function () {
+        if (!document.getElementById(SYSTEM_NAV_ID) || !document.getElementById(MESSAGES_NAV_ID)) runPass('heartbeat');
+        heartbeat();
+      }, PASS_HEARTBEAT_MS);
+    })();
 
     console.info('[Structs System] System tab injection enabled');
   })();

@@ -228,6 +228,85 @@ impl Station {
     }
 }
 
+/// What a station can still give to one more agreement or allocation: the
+/// keeper's `GetAvailableCapacity` (`substation_cache.go`): 90% of what comes
+/// in, less what it already allocates on, and nothing while it is closing.
+/// Pure, in whole milliwatts.
+pub fn left_to_give(capacity_mw: f64, load_mw: f64, closing: bool) -> f64 {
+    if closing { 0.0 } else { crate::mcp::guild_power::substation_usable(capacity_mw, load_mw) }
+}
+
+/// The same, for a station by id (the shared infra cache). `None` when the
+/// station cannot be read: a reader then says nothing rather than guessing.
+pub async fn station_left(client: &CosmosClient, substation_id: &str) -> Option<f64> {
+    if !substation_id.starts_with("4-") {
+        return None;
+    }
+    let v = client.infra_entity("substation", substation_id).await.ok()?;
+    let st = Station::of(&v);
+    Some(left_to_give(st.capacity, st.load, st.closing))
+}
+
+/// The guild most of `guilds` name (each entry is one connected player's
+/// guild id, empty for none): who a station serves. Ties go to the lower id,
+/// so the answer never flips between reads. Pure.
+pub fn serving_guild<'a>(guilds: impl Iterator<Item = &'a str>) -> Option<(String, usize, usize)> {
+    let mut count: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    let mut total = 0usize;
+    for g in guilds {
+        total += 1;
+        if !g.is_empty() {
+            *count.entry(g).or_insert(0) += 1;
+        }
+    }
+    let (best, n) = count.into_iter().fold(None, |acc: Option<(&str, usize)>, (g, n)| match acc {
+        Some((_, m)) if m >= n => acc,
+        _ => Some((g, n)),
+    })?;
+    Some((best.to_string(), n, total))
+}
+
+/// Who a station belongs to and who sits on it, for a row that names one
+/// ("TO 4-9" says nothing; its owner and the guild it powers do): the owner
+/// by name where one is known, and the guild most of its connected players
+/// are in (local snapshot). Only what is known is set.
+pub async fn station_who(client: &CosmosClient, substation_id: &str) -> Value {
+    let mut out = json!({});
+    let Ok(v) = client.infra_entity("substation", substation_id).await else { return out };
+    let st = Station::of(&v);
+    if !st.owner.is_empty() {
+        out["owner"] = json!(st.owner);
+        let name = if st.owner.starts_with("0-") {
+            crate::guild_directory::guild_name(&st.owner)
+        } else {
+            Some(crate::mcp::feed::name_of(&st.owner)).filter(|n| !n.trim().is_empty() && *n != st.owner)
+        };
+        if let Some(n) = name {
+            out["owner_name"] = json!(n);
+        }
+    }
+    out["closing"] = json!(st.closing);
+    let served = crate::mcp::perception::with_snapshot(|s| {
+        let on: Vec<String> = s
+            .players
+            .values()
+            .filter(|row| row.get("substationId").or_else(|| row.get("substation_id")).and_then(|v| v.as_str()) == Some(substation_id))
+            .map(|row| row.get("guildId").or_else(|| row.get("guild_id")).and_then(|g| g.as_str()).unwrap_or("").to_string())
+            .collect();
+        serving_guild(on.iter().map(String::as_str))
+    })
+    .flatten();
+    if let Some((guild, members, read)) = served {
+        if let Some(n) = crate::guild_directory::guild_name(&guild) {
+            out["guild_name"] = json!(n);
+        }
+        out["guild_id"] = json!(guild);
+        out["guild_members"] = json!(members);
+        out["players_read"] = json!(read);
+    }
+    out
+}
+
 /// My guild id and rank, from the player entity.
 async fn my_guild(client: &CosmosClient, me: &str) -> (String, Option<u64>) {
     let Ok(p) = client.entity("player", me).await else { return (String::new(), None) };
@@ -579,6 +658,29 @@ pub async fn execute_as(app: &tauri::AppHandle, signer: &Signer, substation_id: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_station_gives_what_is_left_of_its_ninety_percent() {
+        // Live 4-4 (2026-12-14): 960 W in, nothing allocated on: 864 W to rent,
+        // while its offer advertised 1 MW.
+        assert_eq!(left_to_give(960_000.0, 0.0, false), 864_000.0);
+        // 4-15: one watt in gives 0.9 W, so an offer of exactly 1 W can never be rented.
+        assert_eq!(left_to_give(1000.0, 0.0, false), 900.0);
+        assert_eq!(left_to_give(1000.0, 900.0, false), 0.0);
+        assert_eq!(left_to_give(1000.0, 5000.0, false), 0.0);
+        // A closing station gives nothing (GetAvailableCapacity: IsDeletionPending).
+        assert_eq!(left_to_give(960_000.0, 0.0, true), 0.0);
+    }
+
+    #[test]
+    fn a_station_serves_the_guild_most_of_its_players_are_in() {
+        let on = ["0-5", "0-5", "", "0-1", "0-5"];
+        assert_eq!(serving_guild(on.iter().copied()), Some(("0-5".to_string(), 3, 5)));
+        // A tie never flips: the lower id.
+        assert_eq!(serving_guild(["0-9", "0-2"].iter().copied()), Some(("0-2".to_string(), 1, 2)));
+        assert_eq!(serving_guild(["", ""].iter().copied()), None);
+        assert_eq!(serving_guild(std::iter::empty()), None);
+    }
 
     #[test]
     fn a_station_s_load_is_what_its_connections_take_through_it() {

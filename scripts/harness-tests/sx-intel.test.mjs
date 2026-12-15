@@ -16,10 +16,10 @@ let w = await open('#lab');
 let d = w.document;
 check('the room is Intel with its five tabs', d.querySelector('#workspace h1').textContent === 'Intel' && labels(w, '.sui-screen-nav-item').join(' ') === 'STATS TELEMETRY GRASS HISTORY DOSSIER');
 check('overview reads the snapshot once', calls(w, 'mcp_game_stats_snapshot').length === 1);
-check('overview shows the galaxy readings', /ACTS PER BLOCK12NOW/.test(text(w)) && /PLAYERS ACTIVE456TODAY/.test(text(w)) && /RAIDS7LIVE/.test(text(w)) && /STRUCTS DESTROYED TODAY1,912/.test(text(w)), text(w));
+check('overview shows the galaxy readings', /ACTS PER BLOCK12NOW/.test(text(w)) && /ACTIVE TODAY456PLAYERS · REPLICANTS TOO/.test(text(w)) && /ACTIVE THIS HOUR61PLAYERS/.test(text(w)) && /RAIDS7LIVE/.test(text(w)) && /STRUCTS DESTROYED TODAY1,912/.test(text(w)), text(w));
 check('power is drawn in watts from milliwatts', /POWER DRAWN33\.0KW/.test(text(w)), text(w));
 check('a contest chip shows while a contest runs', /BESTBLITZ/.test(text(w)));
-check('the overview fills the room: nine charts, the week ones from the snapshot', d.querySelectorAll('#workspace .sx-sec').length === 9 && /PLAYERS ACTIVE · 7 DAYS469A DAY/.test(text(w)) && /STORED ORE · 7 DAYS87\.9KAT RISK/.test(text(w)) && /COMBAT \/ BLOCK3NOW/.test(text(w)), text(w));
+check('the overview fills the room: nine charts, the week ones from the snapshot', d.querySelectorAll('#workspace .sx-sec').length === 9 && /ACTIVE TODAY456PLAYERS/.test(text(w)) && /STORED ORE · 7 DAYS87\.9KAT RISK/.test(text(w)) && /COMBAT \/ BLOCK3NOW/.test(text(w)), text(w));
 check('a fresh reading says when, quietly, the one way time is written', /READ \d+ S AGO/.test(text(w)), text(w));
 w.__EMIT__('game-stats-update', { tier: 'block', height: 2612441, point: Object.assign({}, w.__FIX__.mcp_game_stats_snapshot.series[0], { height: 2612441, chain_tx: 31 }) });
 await settle(w, 1200);
@@ -36,9 +36,9 @@ check('a new block moves the reading without a re-read', /ACTS PER BLOCK31NOW/.t
 {
   /* REVIEW_2 L11: every chart says what stretch of time it is and what its full height stands for. */
   const st = await open('#lab/stats'), secs = [...st.document.querySelectorAll('#workspace .sx-sec')], foot = x => (x.querySelector('[data-chart-scale]') || { textContent: '' }).textContent;
-  check('L11: each of the nine charts carries a time span and a scale', secs.length === 9 && secs.every(x => /^(LAST [\d,]+ BLOCKS|LAST \d+ H|7 DAYS)PEAK \S/.test(foot(x))), secs.map(foot).join(' | '));
+  check('L11: each of the nine charts carries a time span and a scale', secs.length === 9 && secs.every(x => /^(LAST [\d,]+ BLOCKS|LAST \d+ (H|D)|7 DAYS)PEAK \S/.test(foot(x))), secs.map(foot).join(' | '));
   const by = title => secs.find(x => x.textContent.startsWith(title));
-  check('L11: a per-block chart says how many blocks; an hourly one how many hours; a week one seven days', foot(by('ACTS PER BLOCK')) === 'LAST 40 BLOCKSPEAK 12' && foot(by('PLAYERS ACTIVE')).startsWith('LAST 24 H') && foot(by('STORED ORE · 7 DAYS')).startsWith('7 DAYSPEAK '), foot(by('ACTS PER BLOCK')) + ' | ' + foot(by('PLAYERS ACTIVE')) + ' | ' + foot(by('STORED ORE · 7 DAYS')));
+  check('L11: a per-block chart says how many blocks; an hourly one how many hours; a week one seven days', foot(by('ACTS PER BLOCK')) === 'LAST 40 BLOCKSPEAK 12' && foot(by('ACTIVE THIS HOUR')).startsWith('LAST 23 H') && foot(by('STORED ORE · 7 DAYS')).startsWith('7 DAYSPEAK '), foot(by('ACTS PER BLOCK')) + ' | ' + foot(by('ACTIVE THIS HOUR')) + ' | ' + foot(by('STORED ORE · 7 DAYS')));
   check('L11: power is scaled in watts', /PEAK [\d.]+(W|KW|MW)$/.test(foot(by('POWER DRAWN'))), foot(by('POWER DRAWN')));
   const quiet = await open('#lab/stats', { mcp_game_stats_snapshot: (() => { const v = JSON.parse(JSON.stringify(st.__FIX__.mcp_game_stats_snapshot)); v.totals.raids_active = 0; v.series.forEach((p, i) => { p.raids = i < 39 ? 6 : 0; }); return v; })() });
   const raids = [...quiet.document.querySelectorAll('#workspace .sx-sec')].find(x => x.textContent.startsWith('RAIDS'));
@@ -48,7 +48,7 @@ await go(w, '#lab/stats/galaxy');
 check('galaxy counts', /PLAYERS5,078/.test(text(w)) && /GUILDS41/.test(text(w)) && /FLEETS3,790212 AWAY/.test(text(w)) && /DESTROYED1,912STRUCTS · TODAY/.test(text(w)), text(w));
 check('ours against the chain', /OURS \/ BLOCK325%/.test(text(w)), text(w));
 await go(w, '#lab/stats/economy');
-check('economy readings: a short number with its unit on the line under it', /ORE IN GROUND1\.2MORE/.test(text(w)) && /STORED ORE88\.0KORE · AT RISK/.test(text(w)) && /ALPHA INFUSED4\.1MαGALAXY/.test(text(w)) && /GRID41\.0KW · DRAWN 33\.0KW/.test(text(w)), text(w));
+check('economy readings: a short number with its unit on the line under it', /ORE IN GROUND1\.2MORE/.test(text(w)) && /STORED ORE88\.0KORE · AT RISK/.test(text(w)) && /ALPHA IN REACTORS4\.1MαGALAXY/.test(text(w)) && /GRID41\.0KW · DRAWN 33\.0KW/.test(text(w)), text(w));
 {
   const tiles = [...d.querySelectorAll('.sx-stat')].map(b => b.querySelector('.sui-text-display').textContent);
   check('the economy tiles sit four across the whole room, outside the side column', tiles.length === 4 && d.querySelector('.sx-stat').parentElement.parentElement.querySelectorAll('.sx-sec').length > 2 && !d.querySelector('.sx-stat').closest('.sx-grid').parentElement.closest('.sx-grid'));
@@ -71,7 +71,7 @@ check('best guilds join their capacity by exact id', /PLANETS DONE/.test(text(w)
   check('planets nobody counted are not drawn as a column of zeros', !/PLANETS DONE/.test(text(b)) && /CINDER WORKS21212\.5KW1\.4M/.test(text(b)), text(b));
   snap.guilds[0].planets_complete = null; snap.guilds[1].planets_complete = 590; snap.guilds[2].planets_complete = 0;
   b = await open('#lab/stats/best', { mcp_game_stats_snapshot: snap });
-  check('one uncounted guild is a dash beside counted ones, a counted zero stays zero', /CINDER WORKS212—12\.5KW/.test(text(b)) && /ORBITAL HYDRO188590/.test(text(b)) && /TIDEWRIGHT600/.test(text(b)), text(b));
+  check('one uncounted guild is a dash beside counted ones, a counted zero stays zero', /CINDER WORKS212—12\.5KW/.test(text(b)) && /OUTER HARBOUR188590/.test(text(b)) && /YOU 1-194OUTER HARBOUR/.test(text(b)) && !/ORBITAL HYDRO/.test(text(b)) && /TIDEWRIGHT600/.test(text(b)), text(b));
 }
 check('best players by alpha, own row marked', /#1KESTREL 1-88CINDER WORKS912K/.test(text(w)) && [...d.querySelectorAll('.sui-text-primary')].some(x => /YOU 1-194/.test(x.textContent)), text(w));
 {
@@ -84,10 +84,10 @@ check('best players by alpha, own row marked', /#1KESTREL 1-88CINDER WORKS912K/.
   check('M-22: with names hidden another player is their id alone; you keep your name', /#11-88CINDER WORKS/.test(text(h)) && !/KESTREL/.test(text(h)) && /YOU 1-194/.test(text(h)), text(h).slice(0, 500));
 }
 await click(w, 'BY ORE');
-check('the ladder re-sorts by ore', /#1TERN 1-61ORBITAL HYDRO5,200/.test(text(w)), text(w));
+check('the ladder re-sorts by ore', /#1TERN 1-61OUTER HARBOUR5,200/.test(text(w)), text(w));
 
 w = await open('#lab/stats', { mcp_game_stats_snapshot: { auth_ok: false, totals: {}, series: [], guilds: [], liveness: [] }, mcp_contest: { running: null } });
-check('an unread galaxy is dashes, never zeros', /PLAYERS ACTIVE—TODAY/.test(text(w)) && /NO SAMPLES YET/.test(text(w)) && !/PLAYERS ACTIVE0/.test(text(w)), text(w));
+check('an unread galaxy is dashes, never zeros', /ACTIVE TODAY—PLAYERS/.test(text(w)) && /NO SAMPLES YET/.test(text(w)) && !/ACTIVE TODAY0/.test(text(w)), text(w));
 check('a missing game session is said', /GAME STATS NEED YOUR GAME SESSION/.test(text(w)));
 check('no contest, no contest chip', !/BLITZ/.test(text(w)));
 w = await open('#lab/stats', { mcp_game_stats_snapshot: refuse('stats engine offline') });
@@ -155,7 +155,7 @@ const tel = calls(w, 'terminal_onboarding')[0].args;
 check('telemetry asks for real players only', tel.filters.replicants === undefined && tel.fresh === false);
 check('the new-player path over 30 days', /NEW PLAYERS · 30 DAYS/.test(text(w)) && /JOINED160/.test(text(w)) && /MINED ORE102 · 64%/.test(text(w)) && /REFINED AND RAIDED30 · 19%/.test(text(w)), text(w));
 check('join weeks, newest first, unmeasured weeks as dashes', /12-0712———/.test(text(w)) && /11-165062%34%—/.test(text(w)), text(w));
-check('who is left out is counted', /SERVERS HEARD1 OF 2/.test(text(w)) && /REPLICANTS LEFT OUT3,372/.test(text(w)) && /TEST ACCOUNTS LEFT OUT2/.test(text(w)), text(w));
+check('who is left out is counted', /SERVERS HEARD1 OF 2/.test(text(w)) && /LEFT OUTREPLICANTS3,372TEST ACCOUNTS2/.test(text(w)), text(w));
 check('T11: no private shorthand: the first tab says what it is, and nothing reads PIRATE, BOTH FIRSTS or a bare OUT', w.document.querySelector('a[aria-current="true"]').textContent === 'FUNNEL' && !/PIRATE|BOTH FIRSTS|\d OUT\b|REPLICANTS OUT/.test(text(w)), text(w));
 await click(w, '7 D');
 check('the window switches without a re-read', /NEW PLAYERS · 7 DAYS/.test(text(w)) && /JOINED40/.test(text(w)) && calls(w, 'terminal_onboarding').length === 1);
@@ -193,10 +193,10 @@ check('a bucket lists its players', /REFINED AND RAIDED · 12/.test(text(w)) && 
     const named = await open('#lab/telemetry/leaving', { terminal_onboarding: base, matrix_refs: q => ({ refs: q.ids.filter(id => id === '0-77').map(id => ({ id, kind: 'guild', title: 'Tide Runners', subtitle: '[TR]' })) }) });
     await settle(named, 80);
     const cell = [...named.document.querySelectorAll('#workspace td .sui-text-label, #workspace td span')].find(n => n.title === '0-77');
-    check('T3 telemetry: a guild the answer does not name is named from its card, the id on the title', /QUIET-0 1-9000TIDE RUNNERS/.test(text(named)) && !/QUIET-0 1-90000-77/.test(text(named)) && !!cell && calls(named, 'matrix_refs').length === 1 && calls(named, 'matrix_refs')[0].args.ids.join() === '0-77', text(named).slice(0, 400));
+    check('T3 telemetry: a guild the answer does not name is named from its card, the id on the title', /QUIET-0 1-9000TIDE RUNNERS/.test(text(named)) && !/QUIET-0 1-90000-77/.test(text(named)) && !!cell && calls(named, 'matrix_refs').length === 1 && calls(named, 'matrix_refs')[0].args.ids.includes('0-77') && new Set(calls(named, 'matrix_refs')[0].args.ids).size === calls(named, 'matrix_refs')[0].args.ids.length, text(named).slice(0, 400));
   }
   const learn = await open('#lab/telemetry/learn');
-  check('D17: each of the two training totals on Learn says what it counts', /TRAINING OFFERS ON RECORDOFFERED1,102/.test(text(learn)) && /AFTER TRAINING · PLAYERS JOINED SINCE 2026-10-24/.test(text(learn)) && /FIRSTS · EVERY PLAYER WHO JOINED/.test(text(learn)), text(learn));
+  check('D17: each of the two training totals on Learn says what it counts', /TRAINING OFFERED AT SIGNUP · SIGNUPS ON RECORDOFFERED1,102/.test(text(learn)) && /COMBAT TRAINING · EVERY SERVER · REPLAYS COUNTED/.test(text(learn)) && /AFTER TRAINING · PLAYERS JOINED SINCE 2026-10-24/.test(text(learn)) && /FIRSTS · EVERY PLAYER WHO JOINED/.test(text(learn)), text(learn));
   check('the training table headers are whole and its steps wrap', /STEPREACHEDSTOPPEDWENT ON/.test(text(learn)) && !learn.document.querySelector('#workspace .sx-sec .el[title]'), text(learn));
   check('T11: the measure is named, not BOTH', /REFINED AND RAIDED96/.test(text(learn)) && !/\bBOTH\b/.test(text(learn)), text(learn));
 }
@@ -349,9 +349,9 @@ check('quiet lines stay out', !/QUIET ROUTING LINE/i.test(text(w)));
 check('L-02: a routine line is the body colour; only a warning is amber and a raid on us red', !w.document.querySelector('#workspace table .sui-text-warning') && [...w.document.querySelectorAll('.sui-text-destructive')].some(x => /KESTREL RAIDED/i.test(x.textContent)) && [...w.document.querySelectorAll('#workspace td .sui-text-label.sx-whole')].some(x => /insufficient charge/i.test(x.textContent) && !/sui-text-(warning|destructive)/i.test(x.className)));
 check('T-01: an amount of Alpha in a line is drawn with its mark, and again in its own column', [...w.document.querySelectorAll('#workspace td .sx-alpha')].filter(x => x.getAttribute('aria-label') === '44 Alpha').length === 2);
 await click(w, 'ORDERS');
-check('orders asks the backend for order lines', calls(w, 'mcp_feed_lines').pop().args.actor === 'ORDER' && /1 LINES/i.test(text(w)));
+check('orders asks the backend for order lines', calls(w, 'mcp_feed_lines').pop().args.actor === 'ORDER' && /1 LINE(?!S)/i.test(text(w)));
 await click(w, 'RAIDS');
-check('raids keeps raid lines', /1 LINES/i.test(text(w)) && /KESTREL RAIDED/i.test(text(w)));
+check('raids keeps raid lines, and asks the backend for that kind', /1 LINE(?!S)/i.test(text(w)) && /KESTREL RAIDED/i.test(text(w)) && calls(w, 'mcp_feed_lines').pop().args.kind === 'raid');
 await click(w, 'BY HAND');
 check('T12: BY HAND asks for the lines you made yourself', calls(w, 'mcp_feed_lines').pop().args.actor === 'YOU');
 await click(w, 'GUILD ACTS');
@@ -360,9 +360,9 @@ await click(w, 'ALL');
 await click(w, 'OUR GUILD');
 check('guild history is scoped to my guild', calls(w, 'mcp_feed_lines').pop().args.scope === 'guild:0-1' && /#lab\/history\/guild$/.test(w.location.hash));
 await go(w, '#lab/operations/order/Harvest');
-check('the old order route reads that order', calls(w, 'mcp_feed_lines').pop().args.actor === 'ORDER Harvest' && /ORDER HARVEST/i.test(text(w)) && /1 LINES/i.test(text(w)));
+check('the old order route reads that order', calls(w, 'mcp_feed_lines').pop().args.actor === 'ORDER Harvest' && /ORDER HARVEST/i.test(text(w)) && /1 LINE(?!S)/i.test(text(w)));
 await go(w, '#lab/operations/player/1-88');
-check('the old player route reads that subject', calls(w, 'mcp_feed_lines').pop().args.subject.id === '1-88' && /1 LINES/i.test(text(w)));
+check('the old player route reads that subject', calls(w, 'mcp_feed_lines').pop().args.subject.id === '1-88' && /1 LINE(?!S)/i.test(text(w)));
 await go(w, '#lab/operations/agents');
 check('the old agents route reads agent lines', calls(w, 'mcp_feed_lines').pop().args.actor === 'AGENT' && /SET KESTRIN/i.test(text(w)));
 w = await open('#lab/history', { mcp_feed_lines: { lines: [] } });
@@ -381,7 +381,7 @@ check('older pages by time', calls(w, 'mcp_feed_lines').pop().args.until_ms === 
   let t = text(h);
   check('W-04: forty-five sweeps are one row with their count and when the last was', rowsOf().filter(r => /SWEPT/i.test(r)).length === 1 && /LAST (?:[A-Z]{3} \d+ )?\d\d:\d\dSWEEPSWEPT 25α FROM 25 PLAYERS TO YOU · 587 STILL OVER THRESHOLD×45/i.test(t), t);
   check('W-04: the fold shows the Alpha its lines moved, summed, by K.alpha, and over how many lines', /×451,147αIN 45SWEEPSHOW 45/i.test(t) && !/PLAYER\(S\)/i.test(t), t);
-  check('M1: a raid of ours names whose planet it was', /RAID ON TRENDY · KORRIN II LANDED · 273 ORE TAKEN/i.test(t) && /TRENDY · KORRIN IIAFTER ACTION/i.test(t) && [...h.document.querySelectorAll('#workspace [title]')].some(n => /2-8840/.test(n.title)), t);
+  check('M1: a raid of ours names whose planet it was', /RAID ON TRENDY · KORRIN II LANDED · 273 ORE TAKEN/i.test(t) && /TRENDY · KORRIN II2-8840AFTER ACTION/i.test(t) && [...h.document.querySelectorAll('#workspace [title]')].some(n => /2-8840/.test(n.title)), t);
   check('W-04: an alert printed twice in a second is one line, and the same alert hours apart folds', rowsOf().filter(r => /POWER UTILIZATION/i.test(r)).length === 1 && /SYSTEMALERT · POWER UTILIZATION CROSSED 80% — NOW AT 84% \(141\.01MW\/166\.95MW\)×2/i.test(t) && !/REGISTRY/i.test(t), t);
   check('W-04: the raid is not under the routine lines: it is drawn first', /RAIDS · LATEST/i.test(t) && t.toUpperCase().indexOf('RAID ON TRENDY · KORRIN II LANDED') < t.toUpperCase().indexOf('SWEPT') && rowsOf().filter(r => /RAID ON TRENDY/i.test(r)).length === 1 && /KORRIN II LANDED · 273 ORE TAKEN.*?AFTER ACTION/i.test(t), t);
   check('L-02: nothing routine is amber; the one warning is', [...h.document.querySelectorAll('#workspace table .sui-text-warning')].map(x => x.textContent.toUpperCase()).join('|') === 'CLOCK STALLED · NO SYNC FOR 45 S', [...h.document.querySelectorAll('#workspace table .sui-text-warning')].map(x => x.textContent).join('|'));
@@ -391,7 +391,7 @@ check('older pages by time', calls(w, 'mcp_feed_lines').pop().args.until_ms === 
   check('W-04: a folded row opens to its lines, each with its time and its Alpha', rowsOf().filter(r => /SWEPT/i.test(r)).length === 46 && /HIDE/i.test(text(h)) && /SWEPT 26α FROM 25 PLAYERS TO YOU · 582 STILL OVER THRESHOLD26α/i.test(text(h)), text(h));
   await click(h, rowsOf().find(r => /×45/i.test(r)).trim());
   check('…and closes again', rowsOf().filter(r => /SWEPT/i.test(r)).length === 1);
-  check('M-21: an act with a way back says UNDO', /SWITCHED ORDER HARVEST OFFHARVESTUNDO/i.test(text(h)) && /SET GUARD · TANK 5-44 GUARDS 5-31TANK 5-44UNDO/i.test(text(h)), text(h));
+  check('M-21: an act with a way back says UNDO', /SWITCHED ORDER HARVEST OFFHARVESTUNDO/i.test(text(h)) && /SET GUARD · TANK 5-44 GUARDS 5-31TANK5-44UNDO/i.test(text(h)), text(h));
   [...[...h.document.querySelectorAll('#workspace tbody tr')].find(r => /SWITCHED ORDER HARVEST OFF/i.test(r.textContent)).querySelectorAll('a')].pop().click(); await settle(h, 60);
   check('M-21: undo is a ticket that says what it undoes; nothing is sent before the verb', /UNDOUNDOESSWITCHED ORDER HARVEST OFFONHARVEST/i.test(float(h)) && calls(h, 'mcp_orders_revert').length === 0, float(h));
   await click(h, 'UNDO', h.document.querySelector('.sx-float'));
@@ -407,18 +407,57 @@ check('older pages by time', calls(w, 'mcp_feed_lines').pop().args.until_ms === 
   check('M-21: a refused undo stays on the ticket in the backend words', /REVISION 3 IS NO LONGER THE NEWEST FOR HARVEST/i.test(float(refused)));
   const ag = await open('#lab/history', { mcp_feed_lines: serve });
   await click(ag, 'AGENT');
-  check('D5: AGENT is every line whose BY is AGENT, the web board switches included', calls(ag, 'mcp_feed_lines').pop().args.actor === 'AGENT' && /SWITCHED ORDER HARVEST OFF/i.test(text(ag)) && /TURNED THE WEB BOARD ON×6/i.test(text(ag)) && /7 LINES IN 2 ROWS/i.test(text(ag)), text(ag));
+  check('R3 W4: AGENT is what the agent did to the game; the web board switches are ACCESS, never in front of it', (a => a.actor === 'AGENT' && a.kind === 'acts' && a.limit === 1000)(calls(ag, 'mcp_feed_lines').pop().args) && /SWITCHED ORDER HARVEST OFFHARVESTUNDO/i.test(text(ag)) && !/WEB BOARD/i.test(text(ag)) && /1 LINE(?!S)/i.test(text(ag)) && !/1 LINES/i.test(text(ag)), text(ag));
   await go(ag, '#lab/history/hour');
-  check('D5: AGENT in the last hour lists the access act ALL lists for that hour', /LAST \d\d:\d\dAGENTTURNED THE WEB BOARD ON/i.test(text(ag)) && !/NOTHING IN THE LAST HOUR/i.test(text(ag)), text(ag));
+  check('R3 W4: AGENT keeps its meaning in the last hour', !/WEB BOARD/i.test(text(ag)) && /LAST HOUR/i.test(text(ag)), text(ag));
   await go(ag, '#lab/history');
   await click(ag, 'ACCESS');
   check('W-04: the web board has a kind of its own', /TURNED THE WEB BOARD ON×6/i.test(text(ag)) && !/HARVEST/i.test(text(ag)), text(ag));
   await click(ag, 'ALL');
   await go(ag, '#lab/history/hour');
   const sent = calls(ag, 'mcp_feed_lines').pop().args;
-  check('M-25: the last hour is a view of its own, asked of the backend by time', Math.abs(Date.now() - 3600000 - sent.since_ms) < 5000 && sent.scope === 'me' && ag.document.querySelector('a[aria-current="true"][href="#lab/history"]').textContent === 'LAST HOUR' && /LAST HOUR$/i.test(text(ag).replace(/ACTSLAST RAID.*/, '')) && !/CLOCK STALLED/i.test(text(ag)) && /SWEPT/i.test(text(ag)), text(ag));
+  check('M-25: the last hour is a view of its own, asked of the backend by time', Math.abs(Date.now() - 3600000 - sent.since_ms) < 5000 && sent.scope === 'me' && [...ag.document.querySelectorAll('a[aria-current="true"][href="#lab/history/me/hour"]')].some(x => x.textContent === 'LAST HOUR') && /LAST HOUR$/i.test(text(ag).replace(/ACTSLAST RAID.*/, '')) && !/CLOCK STALLED/i.test(text(ag)) && /SWEPT/i.test(text(ag)), text(ag));
   const none = await open('#lab/history/hour', { mcp_feed_lines: { lines: [] } });
   check('M-25: an hour with nothing in it says so', /NOTHING IN THE LAST HOUR/i.test(text(none)));
+}
+{
+  /* Round 3 (REVIEW_3 fix-first 10, W4, M5, T1): the live account's shapes. 669 Defend lines an hour, each for another
+     replicant, with the longest struct names; the armada's own raids are the Raid Order's lines; no raid line at all. */
+  const now = Date.now(), who = i => '1-' + (1985 + i), names = { '1-2155': { name: 'Graham-Edwards' }, '1-303': { name: 'Trendy' }, '5-50834': { type: 'High Altitude Interceptor', owner: '1-1985', owner_name: 'Lorraine-Hamilton' }, '5-50753': { type: 'Planetary Defense Cannon' } };
+  for (let i = 0; i < 12; i++) names[who(i)] = { name: i ? 'Cheryl-Ashworth-' + i : 'Lorraine-Hamilton' };
+  const defend = Array.from({ length: 12 }, (_, i) => ({ id: 'd' + i, t_ms: now - (i + 1) * 60000, actor: 'ORDER', order: 'Defend', subject: { kind: 'player', id: who(i) }, words: who(i) + ': set 5-50753 → 5-50834 (additional counter mass)' }));
+  const raidLine = { id: 'r1', t_ms: now - 2 * 86400000, actor: 'ORDER', order: 'Raid', subject: { kind: 'planet', id: '2-111085' }, door: { label: 'Map', kind: 'map', id: '2-111085' }, words: '1-2155 recalled from 2-111085' };
+  const one = { id: 's1', t_ms: now - 30000, actor: 'ORDER', order: 'Defend', subject: { kind: 'struct', id: '5-50834' }, words: 'guard cleared on 5-50834' };
+  const seen = [];
+  const serve = a => { seen.push(a); let out = defend.concat([one, raidLine]); if (a.kind === 'raid') out = out.filter(l => l.order === 'Raid'); if (a.since_ms) out = out.filter(l => l.t_ms >= a.since_ms); return { lines: JSON.parse(JSON.stringify(out)), names }; };
+  const raids = { raids: [{ planet_id: '2-111085', planet_name: null, fleet_id: '9-2155', status: 'attackerRetreated', updated_ms: now - 2 * 86400000, seized_ore: 0, defender: '1-303', attacker: '1-2155', our_side: 'attacker', live: false },
+    { planet_id: '2-95905', fleet_id: '9-2155', status: 'raidSuccessful', updated_ms: now - 3 * 86400000, seized_ore: 273, defender: '1-303', attacker: '1-2155', our_side: 'attacker', live: false },
+    { planet_id: '2-7', fleet_id: '9-9', status: 'raidSuccessful', updated_ms: now - 1000, seized_ore: 5, defender: '1-8', attacker: '1-9', our_side: 'none', live: false }] };
+  const h = await open('#lab/history/armada/hour', { mcp_feed_lines: serve, mcp_raids: raids });
+  const sent = seen[seen.length - 1];
+  let t = text(h);
+  check('R3 W4: ARMADA and LAST HOUR are two choices that hold together', sent.scope === 'armada' && Math.abs(now - 3600000 - sent.since_ms) < 8000 && /13 LINES IN 2 ROWS · LAST HOUR/i.test(t) && [...h.document.querySelectorAll('a[aria-current="true"]')].filter(a => /^(ARMADA|LAST HOUR)$/.test(a.textContent)).length === 2, t);
+  check('R3 W4: the three choices stand on two lines of their own, so no chip is left alone on a third', h.document.querySelectorAll('#workspace .sx-chips[data-choice]').length === 2 && /WHOSEMINEARMADAOUR GUILDWHENALLLAST HOUR/.test(h.document.querySelector('[data-choice="whose"]').textContent) && h.document.querySelector('a[href="#lab/history/guild/hour"]').textContent === 'OUR GUILD');
+  check('R3 W4: an Order\'s routine act for twelve players is one row that says for how many', [...h.document.querySelectorAll('#workspace tbody tr')].length === 2 && /SET PLANETARY DEFENSE CANNON 5-50753 → HIGH ALTITUDE INTERCEPTOR 5-50834 \(ADDITIONAL COUNTER MASS\)×1212 PLAYERSSHOW 12/i.test(t), t);
+  check('R3 M5: no line moved Alpha, so there is no ALPHA column and WHAT has its width', !/ALPHA/.test(h.document.querySelector('#workspace thead').textContent) && h.document.querySelectorAll('#workspace thead th').length === 5, h.document.querySelector('#workspace thead').textContent);
+  const ids = [...h.document.querySelectorAll('#workspace tbody .in-id')].map(x => x.textContent);
+  check('R3 W4: an id in a line or in WHERE is one unbreakable piece, and a struct is named over its id', ids.includes('5-50834') && ids.includes('5-50753') && ids.every(x => /^\d+-\d+$/.test(x)) && /GUARD CLEARED ON HIGH ALTITUDE INTERCEPTOR 5-50834HIGH ALTITUDE INTERCEPTOR5-50834/i.test(t), ids.join() + ' ' + t);
+  await go(h, '#lab/history/armada');
+  await click(h, 'RAIDS');
+  t = text(h);
+  check('R3 fix-first 10: RAIDS under ARMADA asks for raid lines before the page is cut, and the Raid Order\'s own line is one', seen[seen.length - 1].kind === 'raid' && seen[seen.length - 1].scope === 'armada' && /GRAHAM-EDWARDS RECALLED FROM/i.test(t) && !/NOTHING RECORDED YET/i.test(t), t);
+  check('R3 fix-first 10: the raids the app holds are listed with it, by name, each opening its after-action report', /ARMADA RAIDS HELD · 2/.test(t) && /GRAHAM-EDWARDSTRENDY/.test(t) && /RAIDER WON273/.test(t) && !/2-7\b/.test(h.document.querySelector('[data-sec="RAIDS HELD"]').textContent) && calls(h, 'mcp_raids').length >= 1, t);
+  h.document.querySelector('[data-sec="RAIDS HELD"] tbody tr').click(); await settle(h, 80);
+  check('R3 fix-first 10: a held raid opens its report', /#lab\/history\/raid\/2-111085$/.test(h.location.hash));
+  const bare = await open('#lab/history/guild', { mcp_feed_lines: a => ({ lines: [], names: {} }), mcp_raids: raids });
+  await click(bare, 'RAIDS');
+  check('R3 fix-first 10: with no raid line in the record OUR GUILD still shows the armada\'s raids, not NOTHING RECORDED YET', /ARMADA RAIDS HELD · 2/.test(text(bare)) && !/NOTHING RECORDED YET/i.test(text(bare)), text(bare));
+  await click(bare, 'ALL');
+  const own = await open('#lab/operations/player/1-194', { mcp_feed_lines: a => ({ lines: [{ id: 'x', t_ms: now, actor: 'ORDER', order: 'Sweep', subject: { kind: 'player', id: '1-194' }, words: 'swept 1,227α from 182 player(s) to you' }, { id: 'y', t_ms: now - 400000, actor: 'ORDER', order: 'Sweep', subject: { kind: 'player', id: '1-194' }, words: 'swept 20α from 3 player(s) to you' }], names: { '1-194': { name: 'Marklifer' } } }) });
+  check('R3 W4: your own history is headed YOURS, the id on its title', /HISTORYYOURS/.test(text(own)) && !/HISTORY1-194/.test(text(own)) && [...own.document.querySelectorAll('#workspace [title="1-194"]')].length > 0, text(own));
+  check('R3 W4: a folded sum stands over its count in its own cell', !!own.document.querySelector('#workspace td .in-sum') && /1,247αIN 2/.test(text(own)) && /2 LINES IN 1 ROW(?!S)/.test(text(own)), text(own));
+  const other = await open('#lab/operations/player/1-303', { mcp_feed_lines: a => ({ lines: [], names: { '1-303': { name: 'Trendy' } } }) });
+  check('R3 T1: another player\'s history is headed by their name', /HISTORYTRENDY/.test(text(other)), text(other));
 }
 
 w = await open('#lab/history/acts');
@@ -439,7 +478,7 @@ check('a history error from the backend is shown', /TELEMETRY DATABASE LOCKED/.t
 
 w = await open('#lab/history/raid/2-8840');
 check('after action asks for that planet', calls(w, 'viz_timeline')[0].args.planet === '2-8840' && calls(w, 'viz_timeline')[0].args.scope === 'armada');
-check('M1: the report names the raider, the defender and their guilds; the ids open their dossiers', /RAIDMARKLIFERORBITAL HYDROONKESTRELCINDER WORKSRAIDER WON/.test(text(w)) && /PLANETKORRIN II2-8840RAIDING FLEET9-194/.test(text(w)) && [...w.document.querySelectorAll('#workspace a')].some(a => a.textContent === 'KESTREL' && a.title === '1-881'), text(w));
+check('M1: the report names the raider, the defender and their guilds; the ids open their dossiers', /RAIDMARKLIFER(ORBITAL HYDRO|OUTER HARBOUR)ONKESTRELCINDER WORKSRAIDER WON/.test(text(w)) && /PLANETKORRIN II2-8840RAIDING FLEET9-194/.test(text(w)) && [...w.document.querySelectorAll('#workspace a')].some(a => a.textContent === 'KESTREL' && a.title === '1-881'), text(w));
 check('the raid result', /ORE TAKEN912BY US/.test(text(w)) && /TOOK31 MIN/.test(text(w)) && /YOU LOST1STRUCTS/.test(text(w)) && /THEY LOST1STRUCTS/.test(text(w)), text(w));
 check('T6: the ore is ORE TAKEN, one phrase', !/ORE WON|ORE LOST|ORE TOOK/.test(text(w)));
 check('your fleet, shot by shot', /COMMAND SHIP 5-2126ALIVE/.test(text(w)) && /STARFIGHTER 5-1212ALIVE/.test(text(w)) && /SAM LAUNCHER 5-1700LOST/.test(text(w)), text(w));
@@ -454,7 +493,7 @@ check('how it went, in order', /MARKLIFER · FLEET 9-194 ARRIVED.*DESTROYED THEI
   check('fix-first 1: each destroyed attacker reads LOST, none ALIVE', fleetRows.length === 6 && fleetRows.every(x => /LOST$/.test(x)) && !/ALIVE/.test(t), fleetRows.join('|'));
   check('fix-first 1: a struct destroyed while blocking is theirs lost: three targets and the blocker', /THEY LOST4STRUCTS/.test(t) && /DESTROYED THEIR FRIGATE 5-939896 · BLOCKING/.test(t), t);
   check('fix-first 1: the story says how each of ours went', (t.match(/LOST OUR [A-Z ]+5-93900\d · RETURN FIRE/g) || []).length === 6, t);
-  check('M1: the opponent and both guilds are named', /RAIDBEVERLY-MWANGIORBITAL HYDROONTRENDYSN CORPRAIDER WITHDREW/.test(t), t);
+  check('M1: the opponent and both guilds are named', /RAIDBEVERLY-MWANGI(ORBITAL HYDRO|OUTER HARBOUR)ONTRENDYSN CORPRAIDER WITHDREW/.test(t), t);
   check('T6: no ore taken is 0 ORE TAKEN', /ORE TAKEN0BY US/.test(t), t);
   const story = [...r.document.querySelectorAll('#workspace .sx-sec')].find(x => /HOW IT WENT/.test(x.textContent));
   check('L2: a line of the story is read whole, not cut', [...story.querySelectorAll('.sx-whole')].length >= 12 && !story.querySelector('.el') && /DESTROYED THEIR COMMAND|LOST OUR HIGH ALTITUDE INTERCEPTOR 5-939003 · RETURN FIRE/.test(story.textContent), story.textContent);
@@ -509,4 +548,64 @@ await go(w, '#lab/sound');
 check('the old sound route lands in settings', w.location.hash === '#settings/sound');
 await go(w, '#lab/trace');
 check('the old trace route lands in settings', w.location.hash === '#settings/sound');
+{
+  /* Round 3 (REVIEW_3 D1, D2, D6, D7, D15, T1, T4 and the Stats/Telemetry layout notes), on the live account's shapes. */
+  const css = (await import('node:fs')).readFileSync(new URL('../../frontend/console/kit.css', import.meta.url), 'utf8');
+  const now = Date.now(), H = 3600000;
+  /* D6: the live ring: 18 days of rows (gaps while the app was shut), an old peak, a row taken on a half-filled snapshot. */
+  const snap = JSON.parse(JSON.stringify(w.__FIX__.mcp_game_stats_snapshot));
+  snap.liveness = Array.from({ length: 40 }, (_, i) => ({ ts_ms: now - (430 - i * 11) * H, height: 2000000 + i * 9000, players: 15296, live_1h: i === 5 ? 18 : 4 + (i % 5), live_24h: i === 3 ? 8781 : i === 39 ? 89 : 240 + i }));
+  snap.totals.live_1h = 653; snap.totals.live_24h = 759;
+  const st = await open('#lab/stats', { mcp_game_stats_snapshot: snap });
+  const cards = [...st.document.querySelectorAll('#workspace .sx-sec')], by = t => cards.find(x => x.textContent.startsWith(t)), foot = x => x.querySelector('[data-chart-scale]').textContent;
+  check('R3 D6: each activity card\'s figure is the last point of its own chart, so no peak is under its headline', /^ACTIVE THIS HOUR653PLAYERS · REPLICANTS TOO/.test(by('ACTIVE THIS HOUR').textContent) && /PEAK 653$/.test(foot(by('ACTIVE THIS HOUR'))) && /^ACTIVE TODAY759/.test(by('ACTIVE TODAY').textContent) && /PEAK 8,781$/.test(foot(by('ACTIVE TODAY'))) && !/PLAYERS ACTIVE · 7 DAYS|A DAY/.test(text(st)), by('ACTIVE THIS HOUR').textContent + ' | ' + by('ACTIVE TODAY').textContent);
+  check('R3 D6: a chart says the stretch its rows really cover (18 days of samples are not "7 DAYS")', /^LAST 1[78] D/.test(foot(by('ACTIVE TODAY'))) && /^LAST \d+ D/.test(foot(by('ACTIVE THIS HOUR'))), foot(by('ACTIVE TODAY')) + ' | ' + foot(by('ACTIVE THIS HOUR')));
+  check('R3: a chart\'s foot goes onto a second line before PEAK is clipped or leaves its card', [...st.document.querySelectorAll('[data-chart-scale]')].every(x => x.classList.contains('in-scale')) && /\.ln\.in-scale \{ flex-wrap: wrap/.test(css));
+  /* D1/D2 + T4: what each Alpha figure counts; one name for one guild. */
+  const best = await open('#lab/stats/best', { matrix_refs: q => ({ refs: q.ids.map(id => ({ '0-3': { id, kind: 'guild', title: 'Celestine Sloth Society' }, '0-7': { id, kind: 'guild', title: '별빛 길드' } }[id])).filter(Boolean) }) });
+  await settle(best, 120);
+  const heads = [...best.document.querySelectorAll('#workspace thead th')].map(x => x.textContent);
+  check('R3 D1/D2: Best says what each Alpha column counts', heads.includes('ALPHA IN REACTORS') && heads.includes('ALPHA · HELD AND INFUSED') && !heads.includes('ALPHA HELD') && !heads.includes('ALPHA INFUSED') && heads.filter(x => x === '').length <= 1, heads.join('/'));
+  check('R3 T4: a guild is called by its card\'s name in both tables; a name the pixel face cannot draw is set in the reading face', /CELESTINE SLOTH SOCIETY212/.test(text(best)) && /KESTREL 1-88CELESTINE SLOTH SOCIETY/.test(text(best)) && !/CINDER WORKS/.test(text(best)) && [...best.document.querySelectorAll('#workspace td .gd-name')].some(x => x.textContent === '별빛 길드'), text(best));
+  const eco = await open('#lab/stats/economy');
+  check('R3 D2: the galaxy\'s Alpha tile says it counts reactors', /ALPHA IN REACTORS4\.1MαGALAXY/.test(text(eco)) && !/ALPHA INFUSED/.test(text(eco)));
+
+  /* D7 + D15: who is here, each count with whom it counts; the list is not cut at eight. */
+  const tel = JSON.parse(JSON.stringify(w.__FIX__.terminal_onboarding)), seg = tel.segments[0];
+  seg.lifecycle = { today: 2, week: 12, month: 42, gone: 400, never: 46 };
+  seg.active_users = { days: 30, total: 18, within: { 1: 1, 7: 9, 30: 18 }, players: Array.from({ length: 18 }, (_, i) => ({ player_id: '1-' + (700 + i), name: i ? 'Lorraine-Hamilton-' + i : 'Jpeg', guild_id: '0-1', last_ms: now - (i + 1) * 5 * H, played_30: 30 - i, raids: i })) };
+  seg.coverage.guilds = [{ guild: '0-3', joined: 20, tracked: 14 }, { guild: '0-2', joined: 4, tracked: 4 }, { guild: '', joined: 1, tracked: 0 }];
+  tel.servers[0].api = 'beta.playstructs.com';
+  const refs = q => ({ refs: q.ids.map(id => ({ '0-3': { id, kind: 'guild', title: 'Celestine Sloth Society' }, '0-2': { id, kind: 'guild', title: '별빛 길드' } }[id])).filter(Boolean) });
+  const stay = await open('#lab/telemetry/stay', { terminal_onboarding: tel, matrix_refs: refs });
+  let t = text(stay);
+  check('R3 D7: Stay shows both counts of who is here, each named: everyone (summed to each window) and those who refined and raided', /HERE · EVERYONETODAY27 DAYS1430 DAYS56/.test(t) && /HERE · REFINED AND RAIDEDTODAY17 DAYS930 DAYS18/.test(t), t);
+  check('R3 D15: the list under a count of 18 holds all 18 (20 a page, MORE beyond), and says so', stay.document.querySelectorAll('#workspace a[title], #workspace tbody tr').length > 0 && (t.match(/LORRAINE-HAMILTON-\d+ 1-7/g) || []).length === 17 && /REFINED AND RAIDED · HERE IN 30 DAYS · 18/.test(t) && /1–18 OF 18/.test(t), t);
+  check('R3 §6: no table has a column with no heading', ['#lab/telemetry', '#lab/telemetry/stay'].length === 2 && [...stay.document.querySelectorAll('#workspace thead tr')].every(r => [...r.children].slice(0, -1).every(x => x.textContent.trim() !== '')), [...stay.document.querySelectorAll('#workspace thead th')].map(x => x.textContent).join('/'));
+  check('R3: the DATA box has short labels under LEFT OUT (nothing to cut)', /DATASERVERS HEARD\d OF \dLEFT OUTREPLICANTS[\d,]+TEST ACCOUNTS\d+DATA HEALTH/.test(t) && !/LEFT OUT\d/.test(t), t);
+  const quiet = await open('#lab/telemetry/leaving', { terminal_onboarding: tel, matrix_refs: refs });
+  check('R3 D7: Quiet reads the same three windows the same way', /HERE · EVERYONETODAY27 DAYS1430 DAYS56QUIET LONGER400NOT STARTED46/.test(text(quiet)), text(quiet));
+  const funnel = await open('#lab/telemetry', { terminal_onboarding: tel, matrix_refs: refs });
+  check('R3 D7: the funnel\'s last step says what it counts (played in the last 7 days), not PLAYING NOW', /PLAYED · LAST 7 DAYS/.test(text(funnel)) && !/PLAYING NOW/.test(text(funnel)) && [...funnel.document.querySelectorAll('#workspace thead th')].every(x => x.textContent.trim() !== ''));
+  const join = await open('#lab/telemetry/join', { terminal_onboarding: tel, matrix_refs: refs });
+  await settle(join, 120);
+  t = text(join);
+  const meters = [...join.document.querySelectorAll('#workspace .in-meter')];
+  check('R3 T4 + layout: a guild\'s bar is named by its card and read whole (it wraps; the bar keeps to its box); a row with no guild is NO GUILD', meters.some(m => /^CELESTINE SLOTH SOCIETY14 OF 20$/.test(m.textContent) && m.firstChild.classList.contains('sx-whole')) && meters.some(m => /^NO GUILD0 OF 1$/.test(m.textContent)) && meters.some(m => m.querySelector('.gd-name') && /별빛 길드/.test(m.textContent)) && /\.in-meter > \.sx-whole \{[^}]*overflow-wrap: break-word/.test(css), meters.map(m => m.textContent).join(' | '));
+  const hostCell = join.document.querySelector('#workspace .in-host');
+  check('R3: a server\'s name breaks only after a dot, never inside a word', !!hostCell && hostCell.textContent === 'beta.playstructs.com' && hostCell.querySelectorAll('wbr').length === 2 && /\.sx-read\.in-host \{ overflow-wrap: normal/.test(css) && [...join.document.querySelectorAll('#workspace thead th')].every(x => x.textContent.trim() !== ''), hostCell && hostCell.innerHTML);
+  const learn = await open('#lab/telemetry/learn', { terminal_onboarding: tel, matrix_refs: refs });
+  check('R3 D7: the training steps say whose they are, and the last step does not count everyone who finished as stopped', /COMBAT TRAINING · EVERY SERVER · REPLAYS COUNTED/.test(text(learn)) && /END · FTL JUMP\d+—END/.test(text(learn)), text(learn));
+
+  /* T1: Grass names a player its own lookups did not carry. */
+  const frame = { timestamp: now, category: 'struct_health', subject: 'structs.player.1-3115', detail: { player_id: '1-3115', health: 2, health_old: 3 } };
+  const gr = await open('#lab/grass', { mcp_grass_recent: { events: [frame], lookups: {} }, matrix_refs: q => ({ refs: q.ids.filter(id => id === '1-3115').map(id => ({ id, kind: 'player', title: 'Lichenbuttress' })) }) });
+  await settle(gr, 900);
+  check('R3 T1: a Grass subject the stream did not name is asked about once and then shown by name', /LICHENBUTTRESS/.test(text(gr)) && !/PLAYER 1-3115/.test(text(gr)) && calls(gr, 'matrix_refs').filter(c => c.args.ids.includes('1-3115')).length === 1, text(gr).slice(0, 300));
+  /* T1: a raid report names a raider the timeline did not. */
+  const tl = JSON.parse(JSON.stringify(w.__FIX__.viz_timeline({ planet: '2-111085' }))); tl.names.players = {};
+  const aa = await open('#lab/history/raid/2-111085', { viz_timeline: tl, matrix_refs: q => ({ refs: q.ids.map(id => ({ '1-303': { id, kind: 'player', title: 'Trendy' }, '1-2155': { id, kind: 'player', title: 'Graham-Edwards' } }[id])).filter(Boolean) }) });
+  await settle(aa, 200);
+  check('R3 T1: the after-action heading says ON TRENDY, never ON 1-303', /RAIDGRAHAM-EDWARDS.*ONTRENDY/.test(text(aa)) && !/ON1-303/.test(text(aa)), text(aa).slice(0, 200));
+}
 done();

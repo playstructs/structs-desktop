@@ -8,7 +8,7 @@
   /* A replicant's planet with a name of its own (the chain's planet row), beside the shared ones in _base.js. The rest of the roster's planets have none. */
   Object.assign(window.__PLANET_NAMES__ || (window.__PLANET_NAMES__ = {}), { '2-9017': 'Ilmar Reach' });
   const NOW = Date.now(), min = n => NOW - n * 60000, clone = v => JSON.parse(JSON.stringify(v));
-  const YOU = '1-194';
+  const YOU = '1-194', DONE = ['attackerDefeated', 'attackerRetreated', 'raidSuccessful', 'demilitarized'];
   function order(id, name, room, x) {
     return Object.assign({ id, name, group: room, room, scope: '', state: 'running', budget: { used: 0, limit: null, unit: 'acts/h' }, set_by: { actor: 'YOU', at_ms: min(900) }, spends_charge: false, on: true }, x || {});
   }
@@ -102,6 +102,8 @@
     P(160, 'bait', { load: 0, structs_load: 0 }), P(161, 'bait', { load: 0, structs_load: 0 }),
   ];
   W.assigned = {}; // player id → an explicitly assigned behaviour id
+  W.catalog = [['Command Ship', 50000, 'fleet', ['space', 'air', 'land', 'water'], true], ['Starfighter', 60000, 'fleet', ['space']], ['Interceptor', 60000, 'fleet', ['air']], ['Tank', 75000, 'fleet', ['land']], ['Ore Extractor', 500000, 'planet', ['land', 'water'], true], ['Ore Refinery', 500000, 'planet', ['land', 'water'], true], ['Submersible', 125000, 'fleet', ['water']]];
+  W.feed = null; // a => answer, or null for the sample lines below
   const behaviourOf = r => W.assigned[r.player_id] || r.role;
   const orderRow = id => W.orders.find(o => o.id === id);
   function status() {
@@ -153,7 +155,7 @@
       for (const id of Object.values(W.assigned)) assigned[id] = (assigned[id] || 0) + 1;
       return { profiles: clone(W.profiles), assigned, assignments: W.rows.filter(r => r.index != null).map(r => ({ player_id: r.player_id, profile: W.assigned[r.player_id] || null, role: r.role })),
         targets: ['fleet', 'planet'], ambits: ['space', 'air', 'land', 'water'], slots_per_ambit: 4, schema: 2,
-        catalog: [['Command Ship', 50000, 'fleet', ['space', 'air', 'land', 'water'], true], ['Starfighter', 60000, 'fleet', ['space']], ['Interceptor', 60000, 'fleet', ['air']], ['Tank', 75000, 'fleet', ['land']], ['Ore Extractor', 500000, 'planet', ['land', 'water'], true], ['Ore Refinery', 500000, 'planet', ['land', 'water'], true], ['Submersible', 125000, 'fleet', ['water']]].map(([name, draw, target, ambits, one]) => ({ name, draw, max_health: 3, ambits, target, one_per_player: !!one })) };
+        catalog: W.catalog.map(([name, draw, target, ambits, one]) => ({ name, draw, max_health: 3, ambits, target, one_per_player: !!one })) };
     },
     mcp_config_bundle: () => ({ policies: {}, loops: Object.assign(clone(W.loops), { replicate: clone(W.replication.config) }), raid_postures: clone(W.postures), order_limits: clone(W.limits), doctrine: { posture: W.loops.raid.posture, pinned_target: null, autonomy: W.loops.raid.autonomy } }),
     mcp_config_set: a => {
@@ -194,10 +196,18 @@
           return { ok: true };
         }
         if (p.action === 'weight') { W.profiles.find(x => x.id === p.id).replication_weight = p.weight; return { ok: true }; }
+        if (p.action === 'delete') {
+          const old = W.profiles.find(x => x.id === p.id);
+          if (!old) throw new Error("no profile '" + p.id + "'");
+          if (old.builtin) throw new Error("'" + p.id + "' is a built-in profile and cannot be deleted");
+          W.profiles = W.profiles.filter(x => x !== old);
+          return { ok: true, summary: "profile '" + p.id + "' deleted" };
+        }
       }
       throw new Error('No sample write for ' + a.domain);
     },
     mcp_feed_lines: a => {
+      if (W.feed) { const r = W.feed(a); if (r) return r; }
       if (a.actor === 'ORDER Harvest') return { lines: [{ id: 'h1', t_ms: min(1), actor: 'ORDER', order: 'Harvest', severity: 'info', words: '· Vanta-018 refined ore on 2-9018', lines: [{ id: 'h1a', t_ms: min(2), actor: 'ORDER', order: 'Harvest', severity: 'info', words: '· Vanta-020 began mine on 2-9020' }] }] };
       if (a.subject && a.subject.id === '1-9017') return { lines: [{ id: 'a1', t_ms: min(5), actor: 'ORDER', order: 'Raid', severity: 'notice', words: "raider 1-9017 dispatched to 2-8840 (1-4409) — 273 ore, stopped at 'ore' → bait" }, { id: 'a2', t_ms: min(12), actor: 'THEM', severity: 'important', words: 'Command Ship destroyed by Kestrel.' }] };
       return { lines: [] };
@@ -205,7 +215,8 @@
     mcp_war_targets: a => {
       const f = typeof a.filter === 'string' ? a.filter : 'all';
       const rows = W.targets.filter(r => (f === 'picked' ? r.gate.picked : f === 'open' ? r.window.open : true));
-      return { rows: clone(rows), total: rows.length, page: 0, page_size: a.page_size || 50, pages: 1, sort: a.sort || 'net',
+      const size = a.page_size || 50, page = Math.min(a.page || 0, Math.max(0, Math.ceil(rows.length / size) - 1));
+      return { rows: clone(rows.slice(page * size, page * size + size)), total: rows.length, page, page_size: size, pages: Math.max(1, Math.ceil(rows.length / size)), sort: a.sort || 'net',
         counts: { raidable: W.targets.length, picked: W.targets.filter(r => r.gate.picked).length, window_open: W.targets.filter(r => r.window.open).length, rivals: 2 },
         protected_not_listed: 0, rivals_first: W.loops.raid.rivals_first, min_score: 40, min_ore: 100, at_block: 2612440, scanned_at_ms: min(2), gaps: [{ key: 'odds', why: 'lands first n of 20, Expected ore, Loss and Net come from SimRaid runs (pass them back as sims)' }] };
     },
@@ -291,8 +302,8 @@
     },
     terminal_replication: () => {
       const c = W.replication, n = id => W.rows.filter(r => r.index != null && behaviourOf(r) === id).length;
-      return Object.assign(clone(c), { queue_instance: 'q', queue_reading: 1, last_request: null, order_held: !!orderRow('replicate').hold, room_now: 2, room_reason: 'energy',
-        energy: { connection_capacity_mw: 5000000, substation_id: '4-7', connection_max_mw: 6000000, connection_count: 15, queue: c.queue, after_queue_mw: 4200000, min_share_mw: c.config.min_share_mw, supportable_more: 2 },
+      return Object.assign(clone(c), { queue_instance: 'q', queue_reading: 1, last_request: c.last_request || null, order_held: !!orderRow('replicate').hold, room_now: 2, room_reason: 'energy',
+        energy: Object.assign({ connection_capacity_mw: 5000000, substation_id: '4-7', connection_max_mw: 6000000, connection_count: 15, queue: c.queue, after_queue_mw: 4200000, min_share_mw: c.config.min_share_mw, floor_mw: c.config.min_share_mw, floor_basis: 'floor', over_floor: 0, supportable_more: 2 }, W.energy || {}),
         hashing: { cpu_1m: 0.4, pending: 3, workers: 4, running: 2, max_concurrent: 4, saturated: false }, rates: {},
         snapshots: W.profiles.map(p => ({ id: p.id, weight: p.replication_weight, n: n(p.id) })) });
     },
@@ -331,4 +342,68 @@
     terminal_player_explore: a => 'Explore submitted for ' + a.player + ' · tx ABCDEF',
     terminal_fleet_move: a => { W.fleets[a.player] = { at: a.destination, home: a.destination }; return { ok: true, words: 'Fleet moved to ' + a.destination }; },
   });
+
+  /* The shapes of the live account (review 3, 2026-12-14), laid over the sample world: the longest real values a
+     layout has to hold. Twenty-two struct types with their real names; callsigns like LORRAINE-HAMILTON; planets
+     with no name of their own (they are "<OWNER>'S PLANET"); a behaviour of your own whose readiness is the longest
+     the app writes; founders, who hold no behaviour; raids and targets against players the cards do not know; order
+     logs as the loops write them (bare ids, lower case). Tests call it after boot and open the screen again; the
+     browser harness applies it with ?live in the address. */
+  window.__ARMADA_LIVE__ = function () {
+    W.catalog = [['Command Ship', 50000, 'fleet', ['space', 'air', 'land', 'water'], true], ['Battleship', 135000, 'fleet', ['space']], ['Starfighter', 60000, 'fleet', ['space']], ['Frigate', 75000, 'fleet', ['space']],
+      ['Pursuit Fighter', 60000, 'fleet', ['air']], ['Stealth Bomber', 125000, 'fleet', ['air']], ['High Altitude Interceptor', 125000, 'fleet', ['air']], ['Mobile Artillery', 75000, 'fleet', ['land']], ['Tank', 75000, 'fleet', ['land']],
+      ['SAM Launcher', 75000, 'fleet', ['land']], ['Cruiser', 110000, 'fleet', ['water']], ['Destroyer', 100000, 'fleet', ['water']], ['Submersible', 125000, 'fleet', ['water']],
+      ['Ore Extractor', 500000, 'planet', ['land', 'water'], true], ['Ore Refinery', 500000, 'planet', ['land', 'water'], true], ['Orbital Shield Generator', 200000, 'planet', ['space']], ['Jamming Satellite', 600000, 'planet', ['space']],
+      ['Ore Bunker', 200000, 'planet', ['land']], ['Planetary Defense Cannon', 600000, 'planet', ['land', 'water']], ['Field Generator', 100000, 'planet', ['land']], ['Continental Power Plant', 100000, 'planet', ['land']], ['World Engine', 100000, 'planet', ['land']]];
+    const lean = profile('droidsh-lean-v1', 'Lean Factory', false, 1, caps(false), [{ target: 'planet', ambit: 'land', type_name: 'Ore Extractor', want: 1 }, { target: 'planet', ambit: 'land', type_name: 'Ore Refinery', want: 1 },
+      { target: 'planet', ambit: 'water', type_name: 'Planetary Defense Cannon', want: 1 }, { target: 'planet', ambit: 'space', type_name: 'Orbital Shield Generator', want: 1 }, ship('space', 'Command Ship', 1), ship('air', 'High Altitude Interceptor', 1), ship('air', 'Stealth Bomber', 2)], loose);
+    lean.preview = { verdict: 'blind', blind: ['water', 'land', 'air', 'space'], covered_after: 0, steps: [], builds: [], unknown_types: [] };
+    const vulture = profile('carrion', 'Vulture — picks over what raids leave', true, 1, caps(true), [ship('space', 'Command Ship', 1), ship('air', 'High Altitude Interceptor', 2)], loose);
+    W.profiles = W.profiles.filter(p => p.id !== 'night-raider' && p.id !== lean.id && p.id !== vulture.id).concat([vulture, lean]);
+    const NAMES = { 1: 'Graham-Edwards', 2: 'Nadine-Fairbairn', 3: 'Trevor-Allen', 17: 'Cheryl-Ashworth', 18: 'Beverly-Mwangi', 19: 'Lorraine-Hamilton', 20: 'Kathy-Virtanen', 22: 'Beverly-Virtanen', 23: 'Marilyn-Fenwick' };
+    const owners = window.__PLANET_OWNERS__ || (window.__PLANET_OWNERS__ = {});
+    W.rows = W.rows.filter(r => r.role !== 'founder');
+    for (const r of W.rows) {
+      if (r.index != null && NAMES[r.index]) { r.name = NAMES[r.index]; r.chain_name = NAMES[r.index]; }
+      if (r.planet_id && r.role !== 'primary') owners[r.planet_id] = { id: r.player_id, name: r.name };
+    }
+    /* You, on a planet with no name of its own. */
+    const me = W.rows.find(r => r.role === 'primary'); me.name = 'Marklifer'; me.planet_id = '2-22300'; owners['2-22300'] = { id: YOU, name: 'Marklifer' };
+    /* Fourteen founders: no planet, no behaviour of the list. One replicant on your own behaviour. */
+    for (let i = 0; i < 14; i++) W.rows.push(P(200 + i, 'founder', { name: 'Founder-' + (i + 1), chain_name: 'Founder-' + (i + 1), planet_id: null, fleet_id: null, load: 25000, structs_load: 0, ore: 0, alpha_ualpha: 0 }));
+    W.assigned['1-9023'] = 'droidsh-lean-v1';
+    /* Every replicant draws more than the 4.0 KW floor, as on the live station. */
+    for (const r of W.rows) if (r.index != null && r.role !== 'founder') { r.load = 25000; r.structs_load = r.role === 'raider' ? 6085000 : 4610000; }
+    W.replication.replicants = W.rows.filter(r => r.index != null).length;
+    W.replication.last_request = { request_id: 'r1', count: 5, operator: YOU, dry_run: false };
+    W.energy = { connection_capacity_mw: 7361119, substation_id: '4-1', connection_max_mw: 0, connection_count: 5088, floor_mw: 6110000, floor_basis: 'heaviest', over_floor: 2999, supportable_more: 1041 };
+    /* Two caps on one Order: the loop's own and the signing limit (which is not set). */
+    Object.assign(orderRow('cluster_sign'), { state: 'running', on: true, budget: { used: 0, limit: 240, unit: 'signs/h' } });
+    Object.assign(orderRow('response'), { budget: { used: 0, limit: 524, unit: 'shots/h' } });
+    Object.assign(orderRow('defend'), { scope: '3034 replicants', budget: { used: 669, limit: null, unit: 'guards/h' }, last_act: { t_ms: min(3), words: '1-9017: set 5-50753 → 5-50834 (additional counter mass)' } });
+    Object.assign(orderRow('harvest'), { state: 'holding', on: false, scope: '3048 replicants' });
+    W.limits = [{ id: 'harvest', limit: 40, used: 31 }, { id: 'build', limit: 60, used: 4 }, { id: 'raid', limit: 20, used: 0 }, { id: 'sweep', limit: null, used: 2 }, { id: 'cluster_sign', limit: null, used: 0 }, { id: 'response', limit: null, used: 0 }, { id: 'defend', limit: null, used: 669 }];
+    W.protect = false;
+    /* Raids against players the cards do not know: the raided planet's own record names its owner. */
+    owners['2-111085'] = { id: '1-303', name: 'Trendy' }; owners['2-95396'] = { id: '1-15129', name: 'Kilgore-Crabla' }; owners['2-120'] = { id: '1-159', name: 'Sergeant-Longname-Of-The-Guild' };
+    const day = n => min(1440 * n);
+    W.raids = W.raids.filter(r => !DONE.includes(r.status)).slice(0, 0).concat([
+      { planet_id: '2-111085', fleet_id: '9-9001', status: 'attackerRetreated', updated_ms: day(2), seized_ore: 0, defender: '1-303', attacker: '1-9001', our_side: 'attacker', live: false, stale: false },
+      { planet_id: '2-9019', fleet_id: '9-88', status: 'raidSuccessful', updated_ms: day(2.2), seized_ore: 273, defender: '1-9019', attacker: '1-14720', our_side: 'defender', live: false, stale: false },
+      { planet_id: '2-95905', fleet_id: '9-9002', status: 'raidSuccessful', updated_ms: day(2.5), seized_ore: 273, defender: '1-303', attacker: '1-9002', our_side: 'attacker', live: false, stale: false },
+    ], Array.from({ length: 33 }, (_, i) => ({ planet_id: '2-' + (70000 + i), fleet_id: '9-9003', status: i % 3 ? 'attackerDefeated' : 'demilitarized', updated_ms: day(3 + i / 4), seized_ore: 0, defender: '1-' + (15000 + i), attacker: '1-9003', our_side: 'attacker', live: false, stale: false })));
+    const gated = (i, x) => Object.assign({ player: '1-' + (16000 + i), name: '', planet: '2-' + (59445 + i), guild: '0-12', standing: null, stored_ore: i % 2, shield: 225, defenders: 0, score: 30, window: { kind: 'destroyed', open: true, words: 'Command Ship destroyed' }, gate: { picked: false, blocked_by: 'ore ' + (i % 2) + ' · min 2' }, reach: { ambit: 'space', raiders: 4, of: 4 } }, x || {});
+    W.targets = [gated(1, { player: '1-15129', planet: '2-95396' }), gated(2, { player: '1-159', planet: '2-120', guild: '0-1' })].concat(Array.from({ length: 66 }, (_, i) => gated(10 + i)));
+    /* Order logs as the loops write them. */
+    const names = { '1-9017': { name: 'Cheryl-Ashworth' }, '5-50753': { type: 'Tank', owner: '1-9017', owner_name: 'Cheryl-Ashworth' }, '5-50834': { type: 'Tank', owner: '1-9017', owner_name: 'Cheryl-Ashworth' }, '1-9001': { name: 'Graham-Edwards' }, '2-111085': { owner: '1-303', owner_name: 'Trendy' } };
+    W.feed = a => {
+      const mk = (order, n, words) => Array.from({ length: n }, (_, i) => ({ id: order + i + (a.until_ms ? 'o' : ''), t_ms: (a.until_ms || NOW) - (i + 1) * 61000, actor: 'ORDER', order, severity: 'info', words: typeof words === 'function' ? words(i) : words }));
+      if (a.actor === 'ORDER Defend') return { lines: mk('Defend', 100, i => '1-9017: set 5-50753 → 5-' + (50834 + i) + ' (additional counter mass)'), names };
+      if (a.actor === 'ORDER Raid') return { lines: mk('Raid', 3, i => ['1-9001 recalled from 2-111085', 'raider 1-9001 dispatched to 2-111085 (1-303) — 273 ore', 'scan: 400 targets, 0 picked'][i]), names };
+      if (a.actor === 'ORDER Harvest') return { lines: [{ id: 'h9', t_ms: min(4300), actor: 'ORDER', order: 'Harvest', severity: 'info', words: 'started 353 mine/refine tasks' }], names: {} };
+      if (a.subject && a.subject.id === '1-9018') return { lines: [3, 3.2, 3.4].map((m, i) => ({ id: 'p' + i, t_ms: min(4300) - i * 1000, actor: 'YOU', severity: 'info', words: '1-9018 to profile bait' })), names: { '1-9018': { name: 'Beverly-Mwangi' } } };
+      return null;
+    };
+  };
+  if (/[?&]live\b/.test(location.search)) window.__ARMADA_LIVE__();
 })();

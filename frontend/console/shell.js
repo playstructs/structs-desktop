@@ -99,7 +99,15 @@
     main.right.append(alerts, msgs, close);
 
     frame.append(rail, main.panel);
-    root.append(frame, over, live);
+    /* The first stop of the keys in the window: past the rail and the tabs, to the screen on show. */
+    const skip = K.el('a', 'sui-screen-btn sui-mod-secondary sx-skip', 'SKIP TO THE SCREEN');
+    skip.href = '#workspace';
+    skip.addEventListener('click', e => { e.preventDefault(); const h = main.fit.querySelector('h2[tabindex]') || main.fit.querySelector('h1[tabindex]'); if (h) { try { h.focus({ preventScroll: true }); } catch (err) { h.focus(); } } });
+    root.append(skip, frame, over, live);
+    /* What was pressed last. (WebKit does not give a link the keys when it is pressed with the pointer, so
+       "where the keys were" is the page; a float that closes hands them to what opened it all the same.) */
+    document.addEventListener('pointerdown', notePress, true);
+    document.addEventListener('mousedown', notePress, true);
     paintCounts();
     watchFocus();
   }
@@ -142,6 +150,11 @@
       queued = true;
       setTimeout(() => { queued = false; refocus(); }, 0);
     }).observe(main.fit, { childList: true, subtree: true });
+  }
+  let lastPress = null;
+  function notePress(e) {
+    const n = e.target && e.target.closest && e.target.closest('a, button, [role="button"], [tabindex], input, select, textarea');
+    lastPress = n && !(over && over.contains(n)) ? { node: n, at: Date.now() } : lastPress && over && over.contains(e.target) ? lastPress : null;
   }
   function closeWindow() {
     try { const w = window.__TAURI__ && window.__TAURI__.window; if (w && w.getCurrentWindow) return void Promise.resolve(w.getCurrentWindow().close()).catch(() => window.close()); } catch (e) { /* fall through */ }
@@ -262,7 +275,8 @@
 
   /* ── Router ──────────────────────────────────────────────────────────── */
   function parse() {
-    let parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
+    /* A route may carry a query (…/allocate/4-1?need=10300&for=1-4384): the parts are read without it (see query()). */
+    let parts = location.hash.replace(/^#\/?/, '').split('?')[0].split('/').filter(Boolean).map(p => { try { return decodeURIComponent(p); } catch (e) { return p; } });
     if (!parts.length) parts = [localStorage.getItem('structs.console.last-room') || 'armada'];
     if (ALIAS[parts[0]]) parts = ALIAS[parts[0]].concat(parts.slice(1));
     /* Holdings and Send moved out of Energy: the old address opens the same screen in Assets. */
@@ -280,6 +294,12 @@
       if (!RAIL.some(r => r[0] === was) && !['comms', 'map'].includes(was)) { try { history.replaceState(history.state, '', '#' + parts[0]); } catch (e) { /* the route still draws */ } }
     }
     return parts;
+  }
+  /* What the address carries after `?`, as a plain object of strings ({} when nothing). Screens get it as ctx.query. */
+  function query() {
+    const out = {};
+    try { for (const [k, v] of new URLSearchParams(location.hash.split('?')[1] || '')) out[k] = v; } catch (e) { /* none */ }
+    return out;
   }
   /* ── Maps ──────────────────────────────────────────────────────────────
      A planet or a fleet is shown in its own window (map-window.html: the map edge to edge under the game's HUD);
@@ -345,12 +365,16 @@
     keepPrevious(host, parts[0], again);
     host.replaceChildren(h1);
     if (subTitle) { const h2 = K.el('h2', 'sx-sr', subTitle); h2.tabIndex = -1; host.append(h2); }
+    /* The same screen read again keeps its place: a page that refreshes itself must not jump to its top. */
+    const keepTop = again ? main.body.scrollTop : 0;
     main.body.scrollTop = 0;
+    state.keepTop = keepTop ? () => { if (gen === state.gen) main.body.scrollTop = keepTop; } : null;
+    if (state.keepTop) setTimeout(state.keepTop, 0);
     const where = def.title + (subTitle ? ', ' + subTitle : '');
     if (where !== state.where) { state.where = where; say(where); }
     paintCounts();
     const ctx = {
-      host, sub, rest, K, S,
+      host, sub, rest, K, S, query: query(),
       alive: () => gen === state.gen,
       go: Shell.go,
       cleanup: f => state.cleanup.push(f),
@@ -411,6 +435,7 @@
     p.layer.remove();
     main.fit.classList.remove('sx-wait');
     main.body.removeAttribute('aria-busy');
+    if (state.keepTop) { try { state.keepTop(); } catch (e) { /* the page stays where it is */ } }
     refocus();
   }
   function keepPrevious(host, room, again) {
@@ -484,7 +509,11 @@
        the control that opened it (opts.anchor) is left to that control's own toggle. */
     const onOut = e => { if (!wrap.contains(e.target) && !(opts.anchor && opts.anchor.contains(e.target))) handle.close(); };
     if (opts.outside) document.addEventListener('mousedown', onOut, true);
-    const before = document.activeElement, beforeKey = main && before && main.fit.contains(before) ? keyOf(before) : '';
+    /* What opened it: the control that had the keys, else the one just pressed, else the caller's anchor. */
+    const had = document.activeElement, pressed = lastPress && Date.now() - lastPress.at < 1500 && lastPress.node.isConnected ? lastPress.node : null;
+    const before = had && had !== document.body ? had : opts.anchor || pressed || had;
+    lastPress = null;
+    const beforeKey = main && before && main.fit.contains(before) ? keyOf(before) : '';
     const handle = {
       fit: f.fit, panel: wrap,
       close() {
@@ -494,6 +523,7 @@
         wrap.remove(); if (scrim) scrim.remove();
         if (opts.onClose) opts.onClose();
         if (before && before.focus && before !== document.body && document.contains(before)) return void before.focus();
+        if (opts.anchor && opts.anchor.focus && document.contains(opts.anchor)) return void opts.anchor.focus();
         /* What opened it is gone (the menu that led here closed, the screen was drawn again): the keys go to the same
            control in the new drawing, else to the screen's heading; never to the page. */
         setTimeout(() => {
@@ -526,7 +556,8 @@
     const show = i => {
       d.items.replaceChildren(...tabs.map((t, j) => {
         const a = K.el('a', 'sui-screen-nav-item' + (i === j ? ' sui-mod-active' : ''), t.label);
-        a.href = '#'; a.title = String(t.label || '');
+        /* A tab is cut to its width by the stylesheet; what it is called in full is its title and its spoken name. */
+        a.href = '#'; a.title = String(t.name || t.label || ''); a.setAttribute('aria-label', String(t.name || t.label || ''));
         a.setAttribute('role', 'tab'); a.setAttribute('aria-selected', String(i === j));
         a.addEventListener('click', e => { e.preventDefault(); show(j); });
         return a;
@@ -559,6 +590,8 @@
     const on = main && main.items.querySelector('[aria-current="page"]');
     if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     frame.classList.toggle('sx-narrow', !!state.dock && frame.clientWidth > 0 && frame.clientWidth - rail.offsetWidth - state.dock.panel.offsetWidth - 8 < ROOM_MIN);
+    /* Beside the dock the screen keeps a layout width of its own (kit.css .sx-docked): the dock never folds it. */
+    frame.classList.toggle('sx-docked', !!state.dock && !frame.classList.contains('sx-narrow'));
     /* Lying over the screen it starts under the window's own strip (needs-you, messages, close), measured, never over it. */
     try {
       const strip = main.items.parentElement, a = frame.getBoundingClientRect(), b = strip.getBoundingClientRect(), k = frame.offsetWidth ? a.width / frame.offsetWidth : 1;
@@ -620,6 +653,18 @@
           const card = K.sec(K.up(opts.title), ...(opts.rows || []).filter(Boolean).map(r => ticketRow(K.kv(K.up(r[0]), r[1] && r[1].nodeType ? r[1] : K.up(r[1]), r[2]))), opts.note ? K.P(opts.note) : null);
           card.classList.add('sx-ticket-rows');
           fit.parentElement.classList.add('sx-ticket');
+          /* The estimate of its height is only that: once laid out, a ticket whose rows do not all show grows to
+             hold them (up to the window), and stays centred. Past the window the rows scroll in their own lane. */
+          const grow = () => {
+            const body = card.querySelector(':scope > .sui-data-card-body'), wrap = fit.closest('.sx-float'), root = $('sx-root');
+            if (!body || !wrap || !wrap.isConnected) return;
+            const short = body.scrollHeight - body.clientHeight;
+            if (!(short > 0)) return;
+            const rootH = root.clientHeight || 525, h = Math.min(rootH - 8, (parseFloat(wrap.style.height) || wrap.offsetHeight) + short + 2);
+            wrap.style.height = h + 'px'; wrap.style.top = Math.max(4, (rootH - h) / 2) + 'px';
+          };
+          setTimeout(grow, 0); setTimeout(grow, 120);
+          if (typeof ResizeObserver === 'function') { try { new ResizeObserver(grow).observe(card); } catch (e) { /* the rows scroll */ } }
           if (opts.refused) {
             const shut = K.btn('CLOSE', 'secondary', close);
             status.append(K.alert(opts.refused === true ? 'REFUSED' : K.up(String((opts.refused && opts.refused.message) || opts.refused)), 'destructive'));
@@ -640,15 +685,16 @@
   }
 
   /* ── Needs you ───────────────────────────────────────────────────────── */
-  function needs() {
+  /* needs({focus: 'hold'}) opens it with the keys on HOLD ALL (the menu's "Hold all Orders"). */
+  function needs(want) {
     const a = $('sx-alerts');
-    if (a.classList.contains('sx-on')) return closeFloats();
+    if (a.classList.contains('sx-on')) { if (!(want && want.focus)) return closeFloats(); closeFloats(); }
     a.classList.add('sx-on'); a.setAttribute('aria-expanded', 'true');
     float({
       x: -4, y: 40, w: 316, h: 380, outside: true, anchor: a, label: 'Needs you', onClose: () => { a.classList.remove('sx-on'); a.setAttribute('aria-expanded', 'false'); },
       render(fit) {
         const draw = Shell.needsView || (f => f.append(K.L('NEEDS YOU · ' + state.counts.needs, 'warning'), K.empty(state.counts.needs ? 'OPEN A ROOM TO SEE IT' : 'NOTHING NEEDS YOU')));
-        draw(fit, state.needsData);
+        draw(fit, state.needsData, want && want.focus ? { focus: want.focus } : undefined);
       },
     });
   }
@@ -702,6 +748,7 @@
           close,
           go: r => Shell.go('#' + r),
           needs,
+          holdAll: () => needs({ focus: 'hold' }),
           directory: true,
           inside: true,
           talk: id => Shell.talk(id),
@@ -744,6 +791,17 @@
     /* A planet or a fleet on the map: its own window (see Maps, above). Shell.map('2-223') · Shell.map('2-223', '5-812') */
     map(target, structId) { return openMap(target, structId); },
     talk, objectRoom: id => talk(id),
+    /* ONE struct switched off or on, through the ticket: Shell.structSwitch({id, type, owner, ownerName, online}).
+       Resolves true when it was signed. (Activating is a charged act on the chain; deactivating is not.) */
+    structSwitch(st) {
+      const id = String((st && st.id) || ''), on = !(st && st.online), name = K.structName(st && st.type);
+      return ticket({
+        title: on ? 'Activate' : 'Deactivate',
+        rows: [['STRUCT', name === '—' ? id : name], ['ID', id], st && st.ownerName ? ['OWNER', st.ownerName] : null, ['NOW', on ? 'OFFLINE' : 'ONLINE'], ['AFTER', on ? 'ONLINE' : 'OFFLINE', on ? 'primary' : 'warning'], ['SPENDS CHARGE', on ? 'YES' : 'NO']],
+        verb: on ? 'ACTIVATE' : 'DEACTIVATE', tone: on ? null : 'destructive',
+        sign: async () => { const r = await S.structSwitch(st.owner, id, on); return { message: typeof r === 'string' ? r : (r && (r.message || r.summary)) || (on ? 'ACTIVATED' : 'DEACTIVATED') }; },
+      });
+    },
     get state() { return state; },
   };
   window.Shell = Shell;

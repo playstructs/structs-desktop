@@ -165,8 +165,10 @@ check('the app points an open window at a struct', told.some(t => t[0] === 'show
 /* The log drawer. */
 await press(w, 'Battle log');
 check('LOG opens the drawer at the foot; the ticker and the bars under it wait', !drawer(w).hidden && drawer(w).classList.contains('mw-drawer-log') && $(w, '#mw').classList.contains('mw-foot-covered') && control(w, 'Battle log').getAttribute('aria-pressed') === 'true');
-check('…its rows say who by name, in the app\'s words, each with the game\'s reaction icon', /BATTLE LOG · 2 .* 09:10 KESTREL Raid on Meridian: raider won · shield broken, ore taken · 173 ore taken 09:02 Kestrel’s fleet arrived/.test(words(w, drawer(w)))
-  && $$(w, '.mw-log-row .sui-icon').length === 2 && !!$(w, '.mw-log-row .sui-icon-attacker'), words(w, drawer(w)));
+check('…its rows say who by name and what as state, in capitals: a raid lost carries the alert icon, an arrival the icon of its kind', /BATTLE LOG · 2 .* 09:10 KESTREL · RAID ON YOU · RAIDER WON · SHIELD BROKEN, ORE TAKEN · 173 ORE 09:02 KESTREL · FLEET ARRIVED$/.test(words(w, drawer(w)))
+  && $$(w, '.mw-log-row .sui-icon').length === 2 && !!$(w, '.mw-log-row[data-kind="raid_status"][data-alert] .sui-icon-attention') && !!$(w, '.mw-log-row[data-kind="fleet_arrive"]:not([data-alert]) .icon-incoming'), words(w, drawer(w)));
+check('…the log is a log: its rows inside role=log, every icon unread, the line as the app wrote it (ids and all) in the title', $(w, '.mw-drawer [role="log"]').getAttribute('aria-label') === 'Battle log' && $$(w, '.mw-log-row').every(r => r.parentElement.getAttribute('role') === 'log')
+  && $$(w, '.mw-log-row i').every(i => i.getAttribute('aria-hidden') === 'true') && $(w, '.mw-log-row[data-kind="fleet_arrive"]').title === '1-88 · fleet 9-88 arrived (onStation)' && !/9-88|1-88|2-223/.test(words(w, drawer(w))));
 await press(w, 'Close the battle log');
 check('the drawer\'s own close mark shuts it', drawer(w).hidden && control(w, 'Battle log').getAttribute('aria-pressed') === 'false');
 
@@ -174,7 +176,7 @@ check('the drawer\'s own close mark shuts it', drawer(w).hidden && control(w, 'B
 w.__EMIT__('raid-log::raid-2-223', { rows: [{ time: '11:30:00', date: '2026-12-11', category: 'struct_attack', kind: 'combat', detail: 'Battleship 5-381 → Ore Refinery 5-23 (ballistic), 2 dmg', actor: '1-88', target: '1-194', block: 2612441 }],
   players: { '1-88': { name: 'Kestrel' } } });
 await settle(w, 80);
-check('a live event goes to the ticker as a line of the app\'s words with the game\'s icon', $$(w, '#hud-ticker .hud-ticker-line').length === 1 && $(w, '#hud-ticker .hud-ticker-text').textContent === 'Kestrel · Battleship → Ore Refinery (ballistic), 2 dmg'
+check('a live event goes to the ticker as a line of the app\'s words with the game\'s icon', $$(w, '#hud-ticker .hud-ticker-line').length === 1 && $(w, '#hud-ticker .hud-ticker-text').textContent === 'KESTREL · BATTLESHIP → ORE REFINERY · BALLISTIC · 2 DMG'
   && !!$(w, '#hud-ticker .hud-ticker-line .sui-icon-attacker') && !ticker(w).classList.contains('hidden'), ticker(w).textContent);
 check('…and into the log\'s history', w.MapWindow.state().log.length === 3);
 from(w, { type: 'rv-note', text: 'Defend: Tank', kind: 'sui-mod-secondary' }); await settle(w, 700);
@@ -233,8 +235,10 @@ check('…opening the drawer reads them: the count goes', !!control(w, 'Messages
 check('…what another player wrote is text, never markup', !$(w, '.mw-drawer img[src="x"]') && /<img src=x onerror=alert\(1\)> hold the water slots/.test(words(w, drawer(w))));
 await press(w, 'Battle log');
 check('one drawer at a time: the log takes the messages\' place', drawer(w).classList.contains('mw-drawer-log') && !drawer(w).classList.contains('mw-drawer-messages'));
-check('the log: time, the game\'s icon for what happened, the side by colour', /11:24 KESTREL .*DESTROYED.* 11:23 TERN .*countered for 1/.test(words(w, drawer(w))) && !!$(w, '.mw-log-row .sui-icon-destroyed') && !!$(w, '.mw-log-row .sui-icon-counter-attack')
+check('the log: time, the game\'s icon for what happened, the side by colour', /11:24 KESTREL · BATTLESHIP → ORE EXTRACTOR · BALLISTIC · 3 DMG · ORE EXTRACTOR DESTROYED 11:23 TERN · STARFIGHTER → BATTLESHIP · SMART · 1 DMG · COUNTERED 1 /.test(words(w, drawer(w))) && !!$(w, '.mw-log-row .sui-icon-destroyed') && !!$(w, '.mw-log-row .sui-icon-counter-attack')
   && $$(w, '.mw-log-row .sui-text-destructive').some(n => n.textContent === 'KESTREL') && $$(w, '.mw-log-row .sui-text-primary').some(n => n.textContent === 'TERN'), words(w, drawer(w)));
+check('…a raid under way on a guild-mate is an alert; a plain hit is not', !!$(w, '.mw-log-row[data-kind="raid_status"][data-alert] .sui-icon-attention') && $$(w, '.mw-log-row[data-kind="struct_attack"]').filter(r => r.dataset.alert).length === 1
+  && !/5-7\d\d|9-88/.test(words(w, drawer(w))), words(w, drawer(w)));
 check('no fleet is sent from this window: it may not sign, and has asked for nothing it may not', GATED(w).length === 0 && ticket(w).hidden && !calls(w, 'terminal_fleet_move').length);
 
 /* ── A raid on you ───────────────────────────────────────────────────── */
@@ -308,6 +312,62 @@ w = await boot({ search: '?planet=2-8812', web: true });
 await press(w, 'Move your fleet here'); await settle(w, 120);
 check('a planet being raided refuses the move: one raid a planet', /^MOVE THE FLEET FLEET MERIDIAN FROM DOCKSIDE TO ASHFALL MOVE FLEET HERE NO · RAID LIVE RAIDER KESTREL \[TW\] CANCEL MOVE$/.test(words(w, ticket(w))), words(w, ticket(w)));
 check('…MOVE cannot be pressed', control(w, 'MOVE').getAttribute('aria-disabled') === 'true' && (control(w, 'MOVE').click(), calls(w, 'terminal_fleet_move').length === 0));
+
+/* ── The battle log on real-shaped lines (review of v0.3.12: T2) ─────── */
+w = await boot({ search: '?planet=2-105183&label=raid-2-105183' });
+check('a planet with no name is called by its owner, a long callsign whole', words(w, cell(w, 'where')) === 'LORRAINE-HAMILTON\'S PLANET', words(w, cell(w, 'where')));
+await press(w, 'Battle log');
+{
+  const rows = $$(w, '.mw-log-row'), said = r => words(w, r), of = kind => rows.filter(r => r.dataset.kind === kind), text = words(w, drawer(w));
+  const icon = r => { const i = r.querySelector('.mw-log-icon i'); return i ? [...i.classList].filter(c => /^(sui-icon-(?!sm$)|icon-)/.test(c)).join() : ''; };
+  check('mining started: the planet by its owner\'s name, as state; no id', said(of('struct_block_ore_mine_start')[0]) === '12:07 LORRAINE-HAMILTON\'S PLANET · MINING STARTED ×3' && said(of('struct_block_ore_refine_start')[0]) === '12:01 LORRAINE-HAMILTON\'S PLANET · REFINING STARTED', said(of('struct_block_ore_mine_start')[0]));
+  check('…exact repeats within 90 s are one row with a count; the same words later are a row of their own', of('struct_block_ore_mine_start').length === 2 && of('struct_block_ore_mine_start')[0].querySelector('.sui-badge.mw-log-n').getAttribute('aria-label') === '3 times'
+    && said(of('struct_block_ore_mine_start')[1]) === '12:02 LORRAINE-HAMILTON\'S PLANET · MINING STARTED' && !of('struct_block_ore_mine_start')[1].querySelector('.mw-log-n'));
+  check('a status change is the state it reached: the struct by type, BUILT · ONLINE', said(of('struct_status')[1]) === '12:00 LORRAINE-HAMILTON · ORE BUNKER · BUILT · ONLINE' && !/materialized/i.test(text), said(of('struct_status')[1]));
+  check('…power lost is an alert of its own kind; a struct that is not on the map is said by its id alone', said(of('struct_status')[0]) === '12:09 LORRAINE-HAMILTON · ORE EXTRACTOR · BUILT · OFFLINE' && of('struct_status')[0].dataset.alert === '1' && icon(of('struct_status')[0]) === 'icon-unpowered'
+    && said(of('struct_status')[2]) === '11:54 LORRAINE-HAMILTON · STRUCT 5-99999 · BUILDING', said(of('struct_status')[2]));
+  check('a shield change is figures: SHIELD 225 → 275 · +50', said(of('shield_change')[1]) === '12:00 SHIELD 225 → 275 · +50' && said(of('shield_change')[0]) === '12:08 SHIELD 275 → 200 · -75', said(of('shield_change')[1]));
+  check('the alert icon stands only on what is hostile or wrong: the shield that fell, the planet that became raidable', rows.filter(r => r.querySelector('.sui-icon-attention')).map(r => r.dataset.kind).join() === 'shield_change,block_raid_start'
+    && icon(of('shield_change')[0]) === 'sui-icon-attention' && icon(of('shield_change')[1]) === 'icon-planetary-shield' && said(of('block_raid_start')[0]) === '12:08 LORRAINE-HAMILTON\'S PLANET · RAIDABLE', rows.filter(r => r.querySelector('.sui-icon-attention')).map(r => r.dataset.kind).join());
+  check('…every routine row has the icon of its kind, or none', icon(of('struct_block_ore_mine_start')[0]) === 'icon-mine' && icon(of('struct_block_ore_refine_start')[0]) === 'icon-refine' && icon(of('struct_status')[1]) === 'icon-okay'
+    && icon(of('struct_block_build_start')[0]) === 'icon-deploy' && icon(of('struct_move')[0]) === 'icon-move' && icon(of('struct_defense_add')[0]) === 'sui-icon-defending' && icon(of('struct_health')[0]) === 'icon-dmg' && icon(of('alpha_refine')[0]) === ''
+    && rows.filter(r => r.dataset.alert).map(r => r.dataset.kind).join() === 'struct_attack,struct_status,shield_change,block_raid_start', rows.map(r => r.dataset.kind + ':' + icon(r)).join(' '));
+  check('…a row with no icon keeps the icon column: the words of every row start at the same place', rows.every(r => r.children[1].classList.contains('mw-log-icon') && r.children[2].classList.contains('mw-log-words')));
+  check('a hostile volley: both structs by their whole type names, the shots, the block, the kill', said(of('struct_attack')[0]) === '12:10 KESTREL · BATTLESHIP → PLANETARY DEFENSE CANNON · BALLISTIC · 4 DMG · 2 SHOTS · TANK BLOCKED FOR PLANETARY DEFENSE CANNON · 1 EVADED · COUNTERED 2 · TANK DESTROYED'
+    && icon(of('struct_attack')[0]) === 'sui-icon-destroyed' && of('struct_attack')[0].querySelector('.mw-log-words').classList.contains('sui-text-destructive'), said(of('struct_attack')[0]));
+  check('the rest of what the app writes, as state', said(of('struct_block_build_start')[0]) === '11:59 LORRAINE-HAMILTON · ORE BUNKER · BUILD STARTED' && said(of('struct_move')[0]) === '11:58 LORRAINE-HAMILTON · COMMAND SHIP · MOVED · AIR SLOT 2'
+    && said(of('struct_defense_add')[0]) === '11:57 LORRAINE-HAMILTON · COMMAND SHIP GUARDS PLANETARY DEFENSE CANNON' && said(of('struct_health')[0]) === '11:56 LORRAINE-HAMILTON · PLANETARY DEFENSE CANNON · HEALTH 3 → 1', said(of('struct_move')[0]));
+  check('a kind the window has no words for is said by its kind; its payload is never printed', said(of('alpha_refine')[0]) === '11:55 LORRAINE-HAMILTON · ALPHA REFINE' && !/[{}"]|amount/.test(text), said(of('alpha_refine')[0]));
+  check('no lower-case prose and no bare planet, player or fleet id anywhere in the log', rows.every(r => { const t = r.querySelector('.mw-log-words').textContent; return t === t.toUpperCase(); }) && !/\b(?:1|2|9)-\d+\b/.test(text) && (text.match(/\b5-\d+\b/g) || []).join() === '5-99999', text);
+  check('…every word is in the label face (the kit\'s caps), never reading prose', rows.every(r => r.querySelector('.mw-log-words').classList.contains('sui-text-label') && !r.querySelector('.sx-read')));
+  check('…and the id is still reachable: the title is the line as the app wrote it', of('struct_block_ore_mine_start')[0].title === '1-3301 · 2-105183 mining started' && /5-7862 materialized → materialized, built, online$/.test(of('struct_status')[1].title));
+  w.__EMIT__('raid-log::raid-2-105183', { rows: [{ time: '12:11:00', date: '2026-12-14', category: 'struct_block_ore_mine_start', kind: 'economy', detail: '2-105183 mining started', actor: '1-3301', target: null, block: 2612441 }] });
+  await settle(w, 80);
+  check('a live routine row goes to the ticker in the same words, with the icon of its kind', $(w, '#hud-ticker .hud-ticker-text').textContent === 'LORRAINE-HAMILTON\'S PLANET · MINING STARTED' && !!$(w, '#hud-ticker .hud-ticker-line .icon-mine') && !$(w, '#hud-ticker .sui-icon-attention'), ticker(w).textContent);
+}
+{
+  const css = read('frontend/console/map-window.css');
+  check('a long row wraps under itself at a word\'s end; nothing is cut', /\.mw-log-row \{[^}]*white-space: normal/.test(css) && /\.mw-log-words \{[^}]*flex: 1 1 0;[^}]*min-width: 0;[^}]*white-space: normal;[^}]*overflow-wrap: break-word/.test(css) && !/\.mw-log[^{]*\{[^}]*(text-overflow|text-transform)/.test(css));
+}
+
+/* ── The fog of war covers what stands on the hidden side (W14) ──────── */
+{
+  const page = read('frontend/raidview.html');
+  const z = sel => Number((new RegExp(sel.replace(/[.#]/g, '\\$&') + '\\s*\\{[^}]*z-index:\\s*(-?\\d+)').exec(page) || [])[1]);
+  const marker = z('.rv-marker'), fogWas = z('.rv-fog'), structs = Number((/\.rv-struct img\.rv-bottom \{ z-index: (\d+)/.exec(page) || [])[1]);
+  /* jsdom loads nothing into a frame: the framed page is given its bare bones, then said to have loaded. */
+  const fd = frameOf(w).contentDocument;
+  if (!fd.documentElement) { const h = fd.createElement('html'); h.append(fd.createElement('head'), fd.createElement('body')); fd.append(h); }
+  frameOf(w).dispatchEvent(new w.Event('load')); await settle(w);
+  const css = frameOf(w).contentDocument.getElementById('mw-layers'), mine = sel => Number((new RegExp(sel.replace(/[.#[\]]/g, '\\$&') + ' \\{ z-index: (\\d+)').exec(css ? css.textContent : '') || [])[1]);
+  check('the Map Viewer draws a slot marker (the asteroid, the clouds) above its fog', marker > fogWas, marker + ' / ' + fogWas);
+  check('the window lays the fog over the markers, as the game\'s map does (fog after markers), and under the structs', !!css && mine('html[data-win] #rv-map .rv-fog') > marker && mine('html[data-win] #rv-map .rv-fog') < structs, css && css.textContent);
+  check('…a folded band\'s strip still runs over the fog', mine('html[data-win] #rv-map .rv-fold') > mine('html[data-win] #rv-map .rv-fog'));
+  frameOf(w).dispatchEvent(new w.Event('load')); await settle(w);
+  check('…once per page', frameOf(w).contentDocument.querySelectorAll('#mw-layers').length === 1);
+  const game = read('structs-webapp/src/js/view_models/components/map/MapComponent.js');
+  check('the game\'s own order: markers, structs, their HUD, then the fog', /class="map-markers"[\s\S]*class="map-struct-layer"[\s\S]*class="map-struct-hud-layer"[\s\S]*class="map-fog-of-war-anchor"/.test(game));
+}
 
 /* ── Mined out ───────────────────────────────────────────────────────── */
 w = await boot({ search: '?planet=2-8851', web: true });
@@ -434,7 +494,7 @@ check('a destroyed or offline Command Ship is read in the app\'s word', ['OFFLIN
   check('every game class the HUD is built from exists in the game\'s stylesheet', ['sui-status-bar', 'sui-status-bar-panel', 'sui-resource', 'sui-badge', 'hud-ticker', 'hud-ticker-line', 'hud-ticker-text', 'sui-unit', 'energy-usage-unit',
     'sui-icon-space', 'sui-icon-air', 'sui-icon-land', 'sui-icon-water', 'sui-icon-deployed-structs', 'sui-icon-enemy-deployed-structs', 'sui-icon-alpha-ore', 'sui-icon-energy', 'sui-icon-energy-insufficient',
     'sui-icon-attacker', 'sui-icon-destroyed', 'sui-icon-counter-attack', 'sui-icon-defender-block', 'sui-icon-defending', 'sui-icon-defended', 'sui-icon-attention'].every(c => new RegExp('\\.' + c + '\\b').test(sui)));
-  check('…and every glyph in the icon font', ['planet', 'fleet-tile', 'add', 'subtract', 'phone', 'combat-log', 'info', 'raid', 'in-progress', 'cmd-post'].every(g => new RegExp('\\.icon-' + g + ':').test(read('frontend/css/structicons.css'))));
+  check('…and every glyph in the icon font', ['planet', 'fleet-tile', 'add', 'subtract', 'phone', 'combat-log', 'info', 'raid', 'in-progress', 'cmd-post', 'mine', 'refine', 'deploy', 'okay', 'move', 'dmg', 'unpowered', 'incoming', 'outgoing', 'planetary-shield'].every(g => new RegExp('\\.icon-' + g + ':').test(read('frontend/css/structicons.css'))));
   for (const state of ['secure', 'vulnerable', 'breached']) for (const side of ['player', 'raid_enemy']) check('shield art ships: ' + state + ' / ' + side, existsSync(new URL('../../frontend/img/non_standard_icons/shield_' + state + '_' + side + '.png', import.meta.url)));
   check('the window frames the Map Viewer and asks only for what a framed page may', /'&embed=1&hud=0&win=1'/.test(js) && /FRAME_CMDS = new Set\(\[/.test(js) && !/terminal_fleet_move|mcp_ticket_sign/.test(/FRAME_CMDS = new Set\(\[([^\]]*)\]/.exec(js)[1]));
   check('no sentence explains anything, and no vendor is named', !/Everything said about|Nothing has been said|Claude|Anthropic|OpenAI/i.test(js.replace(/\/\*[\s\S]*?\*\//g, '')));

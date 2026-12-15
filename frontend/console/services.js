@@ -607,6 +607,20 @@
       if(result?.ok!==true)throw new Error('Save acknowledgement unavailable. Refresh Behaviours before trying again.');
       return result;
     },
+    /* Armada ▸ Behaviours: delete one of your own. Refused while any replicant still holds it (the app's own delete
+       does not check), and for a built-in. */
+    async deleteProfile(original, operator) {
+      const current=await this.armada(true);
+      if(!operator || current.primary?.player_id!==operator)throw new Error('Account changed. Reopen Behaviours.');
+      const latest=current.profiles.find(p=>p.id===original.id);
+      if(!latest)throw new Error('That Behaviour is already gone.');
+      if(latest.builtin)throw new Error('A built-in Behaviour cannot be deleted.');
+      const holders=current.rows.filter(r=>(r.behaviour||r.profile||r.role)===original.id).length;
+      if(holders)throw new Error(holders+(holders===1?' replicant still holds':' replicants still hold')+' this Behaviour. Set them to another first.');
+      const result=await read('mcp_config_set',{domain:'profile',payload:{action:'delete',id:original.id,request_id:crypto.randomUUID()}});
+      if(result?.ok!==true)throw new Error('Delete acknowledgement unavailable. Refresh Behaviours before trying again.');
+      return result;
+    },
     async saveReplicationMix(plan, changed) {
       const current=await this.armada(true);
       if(!plan.operator || current.primary?.player_id!==plan.operator)throw new Error('Account changed. Reopen replication controls.');
@@ -1398,6 +1412,11 @@
       if (act === 'orders_hold') return read('mcp_orders_hold', { scope: args.scope });
       if (typeof act !== 'string' || !act || typeof args.player !== 'string') throw new Error('This act has no way back here.');
       return read('mcp_struct_act', { player: args.player, action: act, args });
+    },
+    /* One struct switched on or off (the map's own act, mcp_struct_act): the struct's owner signs. */
+    structSwitch(owner, structId, on) {
+      if (!/^1-\d{1,9}$/.test(String(owner || '')) || !/^5-\d{1,9}$/.test(String(structId || ''))) throw new Error('A struct and its owner are needed.');
+      return read('mcp_struct_act', { player: owner, action: on ? 'activate' : 'deactivate', args: { player: owner, struct_id: structId } });
     },
     timeline: args => read('viz_timeline', args || {}),
     harm: (window = '30d') => read('mcp_harm', { window }),

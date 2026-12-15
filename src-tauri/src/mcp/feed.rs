@@ -829,6 +829,26 @@ pub struct Query {
     pub actor: Option<String>,
     #[serde(default)]
     pub limit: Option<usize>,
+    /// `raid` keeps the raid lines alone (a raid on us, a raid's end, the
+    /// Raid Order's own lines); `acts` leaves out the web board being
+    /// switched on and off. Applied before the page is cut, so a busy Order
+    /// cannot push them off it.
+    #[serde(default)]
+    pub kind: Option<String>,
+}
+
+/// A raid line: a raid fold, a raid route, the Raid Order's own line, or a
+/// line whose subject is a raid.
+pub fn is_raid_line(l: &FeedLine) -> bool {
+    l.fold_key.as_deref().is_some_and(|k| k.starts_with("raid:"))
+        || matches!(l.route, Some(Route::RaidOnUs) | Some(Route::RaidOutcome) | Some(Route::RaidEndOurs))
+        || l.order.as_deref().is_some_and(|o| o.eq_ignore_ascii_case("Raid"))
+        || l.subject.as_ref().is_some_and(|s| s.kind == "raid")
+}
+
+/// The web board (agent access) being switched on or off.
+pub fn is_access_line(l: &FeedLine) -> bool {
+    l.subject.as_ref().is_some_and(|s| s.kind == "system" && s.id == "access")
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -932,6 +952,11 @@ impl Store {
             .filter(|l| q.since_ms.map_or(true, |s| l.last_ms() >= s))
             .filter(|l| q.until_ms.map_or(true, |u| l.t_ms <= u))
             .filter(|l| q.subject.as_ref().map_or(true, |s| l.names(&s.id)))
+            .filter(|l| match q.kind.as_deref().map(str::trim) {
+                Some("raid") => is_raid_line(l),
+                Some("acts") => !is_access_line(l),
+                _ => true,
+            })
             .filter(|l| match actor {
                 None => true,
                 Some(a) => {
@@ -2067,7 +2092,8 @@ fn owner_live(id: &str) -> Option<String> {
 
 // ── Commands ─────────────────────────────────────────────────────────────────
 
-/// `mcp_feed_lines({since_ms?, until_ms?, subject?:{kind,id}, actor?, limit?, scope?})`
+/// `mcp_feed_lines({since_ms?, until_ms?, subject?:{kind,id}, actor?, limit?, scope?, kind?})`
+/// (`kind`: `raid` = raid lines alone, `acts` = without the web board's on/off)
 /// → `{lines, left_at_ms?, scope?}`. Lines are pinned first, then newest first.
 /// `actor` is `YOU`|`AGENT`|`ORDER`|`GUILD`|`THEM`|`REGISTRY`, or `ORDER
 /// ‹name›` for one Order. `scope` (`me`|`armada`|`guild:‹id›`|`galaxy`, r24
@@ -2080,6 +2106,7 @@ pub fn mcp_feed_lines(
     actor: Option<String>,
     limit: Option<usize>,
     scope: Option<String>,
+    kind: Option<String>,
 ) -> Value {
     let scope = match scope.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         None => None,
@@ -2089,7 +2116,7 @@ pub fn mcp_feed_lines(
         },
     };
     let want = limit.unwrap_or(200).clamp(1, 1000);
-    let q = Query { since_ms, until_ms, subject, actor, limit: Some(if scope.is_some() { 1000 } else { want }) };
+    let q = Query { since_ms, until_ms, subject, actor, limit: Some(if scope.is_some() { 1000 } else { want }), kind };
     let mut lines = store().query(&q);
     if let Some(sc) = &scope {
         let ctx = crate::mcp::viz::Ctx::live(now_millis());
@@ -2539,6 +2566,29 @@ mod tests {
         assert_eq!(q(Query { subject: Some(SubjectQ { kind: None, id: "5-904".into() }), ..Default::default() }).len(), 0, "ids match whole");
         assert_eq!(q(Query { since_ms: Some(1_500.0), until_ms: Some(2_500.0), ..Default::default() }), vec!["sent Raid 2-8812"]);
         assert_eq!(q(Query { limit: Some(1), ..Default::default() }).len(), 1);
+    }
+
+    #[test]
+    fn a_kind_is_kept_before_the_page_is_cut() {
+        // 300 Defend lines newer than the one raid line and the one real agent act.
+        let mut s = Store::default();
+        let mut raid = line_at(Actor::Order, "1-2155 sent to raid 2-111085", 1_000.0);
+        raid.order = Some("Raid".into());
+        s.push(raid);
+        s.push(line_at(Actor::Agent, "switched Order Harvest off", 2_000.0));
+        for i in 0..300 {
+            let mut d = line_at(Actor::Order, "1-1985: set 5-50753 → 5-50834", 3_000.0 + i as f64);
+            d.order = Some("Defend".into());
+            s.push(d);
+            let mut a = line_at(Actor::Agent, "turned the web dashboard on", 3_000.5 + i as f64);
+            a.subject = Some(Ref::new("system", "access", None));
+            s.push(a);
+        }
+        let words = |q: Query| s.query(&q).into_iter().map(|l| l.words).collect::<Vec<_>>();
+        assert!(!words(Query::default()).iter().any(|w| w.contains("raid 2-111085")), "the plain page is all Defend and access");
+        assert_eq!(words(Query { kind: Some("raid".into()), ..Default::default() }), vec!["1-2155 sent to raid 2-111085"]);
+        assert_eq!(words(Query { kind: Some("acts".into()), actor: Some("AGENT".into()), ..Default::default() }), vec!["switched Order Harvest off"]);
+        assert_eq!(words(Query { actor: Some("AGENT".into()), ..Default::default() }).len(), 200, "without it the switches fill the page");
     }
 
     #[test]

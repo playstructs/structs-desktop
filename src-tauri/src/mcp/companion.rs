@@ -677,6 +677,8 @@ fn tray_pick(app: &tauri::AppHandle, id: &str) {
         Pick::Route(route) => {
             let _ = crate::mcp::command_windows::open_console_window(app.clone(), Some(route));
         }
+        Pick::Game => crate::menu::show_game(app),
+        Pick::MessagesWindow => crate::menu::show_messages(app),
         Pick::Pet => {
             if is_open(app) {
                 hide(app);

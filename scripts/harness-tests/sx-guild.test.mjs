@@ -1,5 +1,6 @@
 // The Guild room: command, members, token, diplomacy, inbox, and every opened screen.
 import { boot, text, calls, go, settle, check, done } from './_sx.mjs';
+import { readFileSync } from 'node:fs';
 
 const open = (hash, fix) => boot({ hash, rooms: ['guild'], fixtures: ['guild'], fix });
 const by = (w, sel, label) => [...w.document.querySelectorAll(sel)].find(n => n.textContent.trim() === label);
@@ -28,11 +29,33 @@ check('command: the guild is named, never its id twice (D-17)', !/0-1\s*0-1/.tes
   check('command: your own guild\'s name heads the window, whole (L9)', !name.classList.contains('el') && head.dataset.guildHead === '0-1' && !head.closest('.sx-sec') && !head.closest('.sx-grid') && name.title === 'Orbital Hydro 0-1');
   const war = [...w.document.querySelectorAll('#workspace .sx-sec')].find(n => /^WAR · /.test(n.textContent)), wt = war ? war.textContent.replace(/\s+/g, ' ') : '';
   /* W5: the guild's war story is on Command: stance, raids both ways, the ore tally, the last raid, the guilds fought. */
-  check('command: the war is on Command: stances, raids and ore both ways (W5)', !!war && /RIVALS 1ALLIES 1PARTNERS 0DIPLOMACY/.test(wt) && /OUR RAIDS41/.test(wt) && /THEIR RAIDS43/.test(wt) && /ORE TAKEN2,552/.test(wt) && /ORE LOST2,787/.test(wt) && !/ORE WE TOOK|ORE THEY TOOK|ORE TOOK/.test(wt), wt);
+  check('command: the war is on Command: stances, raids and ore both ways (W5)', !!war && /RIVALS 1ALLIES 1PARTNERS 0UNDECLARED 4DIPLOMACY/.test(wt) && /OUR RAIDS1,123/.test(wt) && /THEIR RAIDS107/.test(wt) && /ORE TAKEN14,902/.test(wt) && /ORE LOST13,779/.test(wt) && !/ORE WE TOOK|ORE THEY TOOK|ORE TOOK/.test(wt), wt);
   check('command: the last raid, who it was with and its after-action (W5)', /LAST RAID2 MIN AGOON US BYCINDER WORKS/.test(wt) && by(w, '#workspace a', 'AFTER ACTION').getAttribute('href') === '#lab/history/raid/2-8812', wt);
-  check('command: the guilds fought, rivals first, each a door to its diplomacy (W5)', /AGAINSTSTANCEORE LOSTORE TAKENCINDER WORKS0-12RIVAL2,4101,912DOCKSIDE0-9NEUTRAL377640/.test(wt) && war.querySelectorAll('tbody tr').length === 2, wt);
+  check('command: the guilds fought as a front line: rivals first, then by ore that changed hands (W5)', /AGAINSTSTANCEORE LOSTORE TAKENCINDER WORKS0-12RIVAL2,4101,912CELESTINE SLOTH SOCIETY0-31UNDECLARED10,98712,345DOCKSIDE0-9UNDECLARED377640/.test(wt) && war.querySelectorAll('tbody tr').length === 5, wt);
   /* D3: mcp_diplomacy counts every member of your guilds (diplomacy.rs), so the panel says whose raids these are. */
-  check('command: the raid counts say their scope (D3)', /^WAR · WHOLE GUILD · 14 D/.test(wt));
+  /* D19 (round 3): the record starts 12.7 days back, inside the fourteen asked for: the tag says the day it starts, not "14 D". */
+  const since = new Date(Date.now() - 12.7 * 86400000).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }).toUpperCase();
+  check('command: the raid counts say whose they are and what they cover (D3, D19)', wt.startsWith('WAR · WHOLE GUILD · SINCE ' + since) && !/14 D/.test(wt), wt.slice(0, 60));
+  {
+    /* Fix first 4 (round 3): at 1280×800 and beside the Messages dock the war tiles stood in a 230 px middle column and broke
+       one character to a line; the AGAINST table lost its columns. The war box now runs the main column's width. */
+    const cmd = w.document.querySelector('#workspace .sx-grid.gd-cmd'), main = cmd && cmd.children[1], tiles = war.querySelector('.sx-grid.gd-tiles'), css = readFileSync(new URL('../../frontend/console/kit.css', import.meta.url), 'utf8');
+    check('command: two columns, and the war box is in the main one, not a third (Fix first 4)', !!cmd && cmd.style.gridTemplateColumns === '216px minmax(0, 1fr)' && cmd.children.length === 2 && main.contains(war) && !w.document.querySelector('#workspace .gd-command'), cmd && cmd.style.gridTemplateColumns);
+    check('command: the four tallies are tiles of their own grid, which folds two by two and never breaks a figure (Fix first 4)', !!tiles && tiles.children.length === 4 && [...tiles.children].every(b => b.classList.contains('sx-stat'))
+      && /\.gd-cmd > \.col, \.gd-main \{ container: gd-main \/ inline-size; \}/.test(css) && /@container gd-main \(max-width: 560px\) \{ \.sx-grid\.gd-tiles \{ grid-template-columns: repeat\(2, minmax\(0, 1fr\)\) !important; \} \}/.test(css)
+      && /\.gd-tiles > \.bx\.sx-stat > \.sui-text-display \{ white-space: nowrap; overflow-wrap: normal;/.test(css));
+    const table = war.querySelector('.gd-wartable'), heads = [...table.querySelectorAll('thead th')].map(h => h.textContent), long = [...table.querySelectorAll('tbody th')].find(c => /CELESTINE/.test(c.textContent));
+    check('command: AGAINST keeps its four columns; the longest guild name is read whole, not cut (Fix first 4)', heads.join('|') === 'AGAINST|STANCE|ORE LOST|ORE TAKEN' && !!long && !long.querySelector('.el') && /\.gd-wartable \.t th\[scope="row"\] \{ white-space: normal;/.test(css) && /\.gd-wartable \.t thead th:not\(:first-child\), \.gd-wartable \.t td \{ width: 1% !important; \}/.test(css) && /@container sx-room \(max-width: 760px\) \{ \.gd-wartable \.t thead th \{ white-space: normal;/.test(css), heads.join('|'));
+    const link = long.querySelector('a');
+    check('command: a row\'s name opens that guild (Fix first 4)', link.getAttribute('href') === '#guild/0-31' && link.getAttribute('aria-label') === 'Guild Celestine Sloth Society 0-31' && !table.querySelector('tbody tr[role="button"]'), link.getAttribute('href'));
+    const hangul = [...table.querySelectorAll('tbody th')].find(c => /별빛상사/.test(c.textContent)), bare = [...table.querySelectorAll('tbody tr')].find(r => /^0-6/.test(r.textContent));
+    check('command: a name in Hangul keeps its own letters in the table; a guild with no name anywhere is its id once', !!hangul && !!hangul.querySelector('.gd-name') && !!bare && bare.querySelector('a').getAttribute('href') === '#guild/0-6' && !/0-60-6/.test(bare.textContent));
+    /* PANEL_AB B1.4: every stance read NEUTRAL while thousands of ore changed hands. A stance the record does not bear out is marked, as state. */
+    const marks = [...table.querySelectorAll('.sui-badge[data-mismatch]')];
+    check('command: a neutral stance with raids exchanged is UNDECLARED, counted in the stances line; a rival is not marked (B1.4)', marks.length === 4 && marks.every(b => b.textContent === 'UNDECLARED' && b.classList.contains('sui-mod-warning')) && /OUR RAIDS 1,081 · THEIR RAIDS 62/.test(marks[0].title)
+      && [...war.querySelectorAll('.sui-badge')].some(b => b.textContent === 'UNDECLARED 4') && !/SHOULD|CONSIDER|\bDECLARE\b/.test(wt));
+    check('command: the war box has room for twelve guilds before it points at Diplomacy (W12)', !/ALL \d+ GUILDS FOUGHT/.test(wt));
+  }
   /* L10: a neutral guild is drawn plain; only a rival is an alarm. */
   check('command: a neutral guild is not warning-coloured (L10)', [...war.querySelectorAll('.sui-badge')].filter(b => b.textContent === 'NEUTRAL').every(b => !b.classList.contains('sui-mod-warning')) && [...war.querySelectorAll('.sui-badge')].some(b => b.textContent === 'RIVAL' && b.classList.contains('sui-mod-destructive')));
   /* T12: OPEN is a state here (a rally's badge); no link or button on Command is called OPEN. */
@@ -42,8 +65,15 @@ check('command: the guild is named, never its id twice (D-17)', !/0-1\s*0-1/.tes
   const own = [...w.document.querySelectorAll('#workspace .bx.sx-row')].find(n => /우주상사/.test(n.textContent)), name = own && own.querySelector('.gd-name');
   check('command: a name the pixel face cannot draw is set in the reading face, in its own letters (D-17)', !!name && name.textContent === '우주상사' && name.classList.contains('sui-text-tiny') && !name.classList.contains('sui-text-label') && own.querySelector('a').getAttribute('href') === '#guild/0-22');
 }
-check('command: the open rally with who is raided, by whom, and how many answered', /RALLY · 2-8812/.test(t) && /MEMBERMARROW/.test(t) && /RAIDED BY1-2788/.test(t) && /ANSWERED\s*14/.test(t));
-check('command: members under attack, the one with no rally offers one', /UNDER ATTACK · 2/.test(t) && /WREN\s*POST RALLY/.test(t) && /2-1560\s*GRELL/.test(t));
+check('command: the open rally with who is raided, by whom, and how many answered', /RALLY · MARROW'S PLANET · 2-8812/.test(t) && /MEMBERMARROW/.test(t) && /RAIDED BYKESTREL 1-2788/.test(t) && /ANSWERED\s*14/.test(t));
+check('command: members under attack, the one with no rally offers one', /UNDER ATTACK · 2/.test(t) && /LORRAINE-HAMILTON\s*POST RALLY/.test(t) && /LORRAINE-HAMILTON'S PLANET\s*BY\s*GRELL 1-3004/.test(t) && w.document.querySelector('#workspace .gd-raid[data-raid="1-1560"] .sx-place').title === 'Lorraine-Hamilton\'s planet · 2-1560', t);
+{
+  /* Round 3, real shapes: a raided member with the longest callsign. "LORRAINE-HAMILTON'S PLANET 2-1560" and the raider ran out of the box
+     into WAR PLAN when they shared one line. A raid is three lines that each wrap. */
+  const raid = w.document.querySelector('#workspace .gd-raid[data-raid="1-1560"]'), css = readFileSync(new URL('../../frontend/console/kit.css', import.meta.url), 'utf8');
+  check('command: a raid is who and the rally, where, by whom, on lines of their own that wrap', !!raid && raid.children.length === 3 && raid.children[0].classList.contains('sx-wrap') && raid.children[1].classList.contains('gd-place') && raid.children[2].classList.contains('sx-wrap') && !raid.querySelector('.el'), raid && raid.textContent);
+  check('command: a planet\'s name is read whole and wraps in its box', /\.gd-place \{ flex-wrap: wrap;[^}]*max-width: 100%;/.test(css) && /\.gd-place > \.sx-place > \.sui-text-label:first-child[^{]*\{ white-space: normal; overflow: visible;/.test(css) && /\.ln:has\(\.gd-place\) \{ flex-wrap: wrap;/.test(css));
+}
 check('command: the war plan, who set it and what is still to adopt', /WAR PLAN · V3/.test(t) && /SET BYSABLE/.test(t) && /ADOPTED17/.test(t) && /ADOPT 2/.test(t) && /leave players under 1,000 ore/.test(t));
 check('command: cluster priority in order', /1 · REFINETERN/.test(t) && /2 · MINEILEX/.test(t));
 check('command: the rally carries the message icon', !!w.document.querySelector('#workspace a.door[aria-label^="Rally messages"]'));
@@ -68,7 +98,17 @@ check('command: with nothing set, each panel shows its state (W-13)', /UNDER ATT
 /* ── A rally, opened; the old deep link ──────────────────────────────── */
 w = await open('#guild/0-1/defence/rally/' + encodeURIComponent('$r1'));
 t = text(w);
-check('rally: the old deep link opens the rally on the command tab', tab(w) === 'COMMAND' && /RALLY · 2-8812/.test(t) && /OPEN/.test(t));
+check('rally: the old deep link opens the rally on the command tab', tab(w) === 'COMMAND' && /RALLY · MARROW'S PLANET · 2-8812/.test(t) && /OPEN/.test(t), t);
+{
+  /* Round 3, real shapes at 1280: "RAIDE…" beside the raider, the answers' names cut ("ILEX, SAB"), the TARGET tag past the room's edge. */
+  const raid = [...w.document.querySelectorAll('#workspace .sx-sec')].find(n => /^RAID/.test(n.textContent)), by = [...raid.querySelectorAll('.ln.gd-kvw')].find(r => /^RAIDED BY/.test(r.textContent));
+  const css = readFileSync(new URL('../../frontend/console/kit.css', import.meta.url), 'utf8');
+  check('rally: a label is never cut: its value goes under it when the box is narrow', !!by && /RAIDED BYKESTREL 1-2788/.test(by.textContent) && /\.ln\.gd-kvw \{ flex-wrap: wrap;/.test(css) && /\.ln\.gd-kvw > \.el:first-child \{ flex: none; overflow: visible;/.test(css));
+  check('rally: the raider\'s fleet is theirs by name, the id beside it (T1)', /FLEETKESTREL'S FLEET9-2788/.test(raid.textContent), raid.textContent);
+  const whoCell = [...w.document.querySelectorAll('#workspace tbody td')].find(c => /ILEX/.test(c.textContent));
+  check('rally: who answered is read whole, wrapping in its column', !!whoCell && !whoCell.querySelector('.el') && !!whoCell.querySelector('.sx-whole'));
+  check('rally: a box titled with a planet\'s name wraps its tag inside the box', [...w.document.querySelectorAll('#workspace .sui-section-tag.gd-tag')].some(n => /^TARGET · /.test(n.textContent)) && /\.sui-section-tag\.gd-tag \{ max-width: 100%; box-sizing: border-box; white-space: normal;/.test(css));
+}
 check('PLANETS: a rally names the raider\'s home planet, the id beside it and on its title; the raided planet has no name and is its id', /THEIR HOMETESSALY GAMMA2-5851/.test(t) && /PLANET2-8812/.test(t) && /TARGET · TESSALY GAMMA · 2-5851/.test(t) && (pl => !!pl && pl.title === 'Tessaly Gamma · 2-5851' && pl.getAttribute('aria-label') === 'Dossier of Tessaly Gamma, planet 2-5851')(w.document.querySelector('#workspace .sx-place[data-planet="2-5851"]')) && !!w.document.querySelector('#workspace a[aria-label="Open Tessaly Gamma · 2-5851 on the map"]'), t);
 check('rally: the raid, the asks, the note and who answered', /THEIR HOMETESSALY GAMMA2-5851/.test(t) && /RAID HOME/.test(t) && /Kestrel is on Ashfall/.test(t) && /ANSWERS · 14/.test(t) && /CONTRIBUTING9ILEX, SABLE, TERN/.test(t));
 check('rally: reads the guild command for that rally', last(w, 'mcp_guild_command').args.rallyEvent === '$r1');
@@ -87,7 +127,7 @@ check('rally: one that is not in history says so', /RALLY NOT FOUND/.test(text(w
 /* ── Post a rally ────────────────────────────────────────────────────── */
 w = await open('#guild/command/rally/for/1-1560');
 t = text(w);
-check('post rally: offers only raids with no rally, the asked member picked', /POST A RALLY/.test(t) && /WREN 2-1560/.test(t) && !/MARROW/.test(t) && /RAIDED BYGRELL/.test(t) && /THEIR HOME2-6100/.test(t));
+check('post rally: offers only raids with no rally, the asked member picked', /POST A RALLY/.test(t) && /LORRAINE-HAMILTON 2-1560/.test(t) && !/MARROW/.test(t) && /RAIDED BYGRELL/.test(t) && /THEIR HOME2-6100/.test(t));
 check('post rally: reach comes from the guild', /MEMBERS5,078/.test(t) && /IN NEEDS YOU212/.test(t));
 await radio(w, 'RAID THEIR HOME'); await radio(w, 'ROOM AND MEMBER'); await type(w, 'Note', 'Grell is on Wren');
 await press(w, 'POST RALLY');
@@ -134,7 +174,7 @@ w.document.querySelector('#workspace a[aria-label="Remove MINE · ILEX"]').click
 a = last(w, 'mcp_guild_priority_set').args;
 check('priority: removing publishes the list without that work', a.undo === true && a.item.items.length === 2 && a.item.items.every(i => i.player !== '1-322'));
 w = await open('#guild/command/priority');
-await type(w, 'Find a member', 'wren'); await radio(w, 'MINE'); await radio(w, '30 MIN');
+await type(w, 'Find a member', 'lorraine'); await radio(w, 'MINE'); await radio(w, '30 MIN');
 await press(w, 'PUT FIRST'); await sign(w, 'PUBLISH');
 a = last(w, 'mcp_guild_priority_set').args;
 check('priority: putting a member\'s work first names the member, the work and the end', a.item.player === '1-1560' && a.item.task === 'mine' && a.untilMs > Date.now() + 29 * 60000 && a.untilMs < Date.now() + 31 * 60000);
@@ -183,10 +223,13 @@ check('people rows: a member whose planet is known also carries the map door, be
 check('members: who is waiting, who is invited, and the rank rules', /WAITING · 2/.test(t) && /OSPREY 1-5102/.test(t) && /INVITED · 1/.test(t) && /REED 1-6001/.test(t) && /RALLYRANK 1–5/.test(t) && /ENTRY RANK101/.test(t) && !/null|undefined/.test(t));
 check('members: an unread member draws dashes', /PELL 1-5300———/.test(text(w)), text(w).slice(0, 300));
 /* T-07/T-09: how long a member has been quiet is a count of blocks, in full: no "BL", no "31K". */
-/* §9 T-09: "QUIET BLOCKS 63,457" read as a count. The roster carries no block time, so it is a span of blocks under QUIET FOR. */
-check('members: quiet is a span of blocks in full (T-07, T-09)', /BRINE 1-3310101-3W34,000 BLOCKS/.test(t) && /HALCYON 1-4551015W150,000 BLOCKS/.test(t) && !/\d+K? BL\b/.test(t) && /SABLE 1-121500WNOW/.test(t) && !/QUIET BLOCKS/.test(t) && /QUIET FOR/.test(t));
+/* §9 T-09: "QUIET BLOCKS 63,457" read as a count. Round 3 (T3: "QUIET FOR 3,322,867 BLOCKS"): the roster now says how long a block is
+   (`block_secs`), so the age is written the one way time is; a roster without it keeps the blocks in full (the 5,078-row case below). */
+check('members: quiet is a length of time where the roster carries the block time (T3)', /BRINE 1-3310101SHORT 3W2 D/.test(t) && /HALCYON 1-4551015W10 D/.test(t) && !/BLOCKS/.test(t) && /SABLE 1-121500WNOW/.test(t) && !/QUIET BLOCKS/.test(t) && /QUIET FOR/.test(t), t.slice(0, 600));
+/* W2 "1-1 SPARE -25W": a member drawing more than they have is SHORT by the difference, never a negative spare. */
+check('members: no spare is ever negative: short says by how much', ![...w.document.querySelectorAll('#workspace tbody td[data-col="SPARE"]')].some(c => /^[-−]/.test(c.textContent.trim())) && /SHORT 3W/.test(t));
 await type(w, 'Find a member', '1-3310');
-check('members: finding by id matches the exact id only', /BRINE 1-3310/.test(text(w)) && /1–1 OF 1/.test(text(w)) && /-3W/.test(text(w)));
+check('members: finding by id matches the exact id only', /BRINE 1-3310/.test(text(w)) && /1–1 OF 1/.test(text(w)) && /SHORT 3W/.test(text(w)));
 await type(w, 'Find a member', '');
 await press(w, 'RAIDED 2');
 check('members: the attacked filter', /1–2 OF 2/.test(text(w)) && /MARROW 1-907\s*RAID/.test(text(w)));
@@ -242,7 +285,7 @@ check('a member\'s page has the door to that member\'s awards', [...w.document.q
 t = text(w);
 check('member: the old deep link opens the member with power, home and the raid', tab(w) === 'MEMBERS' && /MARROW/.test(t) && /RANK50/.test(t) && /STATEPOWERED/.test(t) && /UNDER ATTACK/.test(t) && /RAIDED BYKESTREL 1-2788/.test(t) && /PLANET2-8812/.test(t));
 /* D-06: one word for a member's power, from one reading: the badge, the STATE row and the list's NO POWER filter agree. */
-check('member: the power badge and the power state are the same word (D-06)', [...w.document.querySelectorAll('#workspace .sui-badge')].some(b => b.textContent === 'POWERED') && /QUIET FOR140BLOCKS/.test(t) && !/LAST ACT|READ AT/.test(t));
+check('member: the power badge and the power state are the same word (D-06)', [...w.document.querySelectorAll('#workspace .sui-badge')].some(b => b.textContent === 'POWERED') && /QUIET FOR14 MIN/.test(t) && !/BLOCKS/.test(t) && !/LAST ACT|READ AT/.test(t), t);
 {
   const wd = await open('#guild/members/player/1-3310');
   check('member: a member short of power says so in the badge and the state alike (D-06)', [...wd.document.querySelectorAll('#workspace .sui-badge')].some(b => b.textContent === 'SHORT OF POWER') && /STATESHORT OF POWER/.test(text(wd)) && !/NO POWER|OFFLINE/.test(text(wd)));
@@ -250,7 +293,7 @@ check('member: the power badge and the power state are the same word (D-06)', [.
   check('member: a member with no power reading says not read, and wears no power badge', /STATENOT READ/.test(text(wu)) && ![...wu.document.querySelectorAll('#workspace .sui-badge')].some(b => /POWER/.test(b.textContent)));
 }
 went = []; const realMap = w.Shell.map; w.Shell.map = id => went.push(id);
-w.document.querySelector('#workspace a[aria-label="Open 2-8812 on the map"]').click();
+w.document.querySelector('#workspace a[aria-label="Open Marrow\'s planet · 2-8812 on the map"]').click();
 check('member: a planet opens on the map', went.join() === '2-8812');
 w.Shell.map = realMap;
 w.document.querySelector('#workspace button[aria-label="Less"]').click(); await settle(w);
@@ -294,12 +337,21 @@ check('admit: a failed queue read is shown', /NO GUILD LOGIN/.test(text(w)));
 /* ── Ranks, buying a rank ────────────────────────────────────────────── */
 w = await open('#guild/administrators');
 t = text(w);
-check('ranks: the old administrators link opens ranks: who may do what, officers, admins', tab(w) === 'MEMBERS' && /POST A RALLYRANK 1–5/.test(t) && /PUBLISH A PLANRANK 1–3/.test(t) && /OFFICERS · 3/.test(t) && /SABLE 1-12\s*OWNER/.test(t) && /TERN 1-61\s*ADMIN/.test(t));
+check('ranks: the old administrators link opens ranks: who may do what, officers, admins', tab(w) === 'MEMBERS' && /POST A RALLYRANK 1–5/.test(t) && /PUBLISH A PLANRANK 1–3/.test(t) && /OFFICERS · 15/.test(t) && /ADMINS · 10/.test(t) && /SABLE 1-12\s*OWNER/.test(t) && /TERN 1-61\s*ADMIN/.test(t));
+{
+  /* D15 (round 3): "OFFICERS · 15" and "ADMINS · 10" listed eight rows and no way to the rest. Every one is a row now, in a box that scrolls. */
+  const boxes = [...w.document.querySelectorAll('#workspace .sx-sec')], off = boxes.find(b => /^OFFICERS · /.test(b.textContent)), adm = boxes.find(b => /^ADMINS · /.test(b.textContent));
+  const css = readFileSync(new URL('../../frontend/console/kit.css', import.meta.url), 'utf8');
+  check('ranks: the count in the tag is the number of rows in the box (D15)', off.querySelectorAll('tbody tr').length === 15 && adm.querySelectorAll('.gd-scroll .ln').length === 10, off.querySelectorAll('tbody tr').length + ' / ' + adm.querySelectorAll('.gd-scroll .ln').length);
+  check('ranks: a list longer than its box scrolls inside it (D15)', !!off.querySelector('.gd-scroll.sx-scroll-y[tabindex="0"]') && !!adm.querySelector('.gd-scroll.sx-scroll-y') && /\.gd-scroll \{ max-height: 168px; overflow: hidden auto;/.test(css));
+  check('ranks: admins the old list dropped are there, the longest callsign among them', /1-7\s*ADMIN/.test(adm.textContent) && /REGINALD-BENNETT-LONGNAME 1-73\s*ADMIN/.test(adm.textContent) && /LORRAINE-HAMILTON 1-2155/.test(off.textContent));
+  check('ranks: officers by rank, admins with the owner first then by id as a number', /^SABLE 1-12/.test(off.querySelector('tbody tr').textContent) && [...adm.querySelectorAll('.gd-scroll .ln')].map(l => (/1-\d+/.exec(l.textContent) || [])[0]).join() === '1-12,1-2,1-7,1-61,1-73,1-107,1-194,1-301,1-1985,1-2155');
+}
 /* T-07: officers and admins by name, the id after it. */
 check('ranks: officers and admins are named, not bare ids', /SABLE 1-121/.test(t) && /TERN 1-613/.test(t) && /LAST SET BYSABLE 1-12/.test(t) && !/(^|[^A-Z] )1-61\s*(3|ADMIN)/.test(t), t);
 {
   const wr = await open('#guild/members/ranks', { terminal_guild_members: () => { throw 'roster unavailable'; }, terminal_guild_admin_overview: a => { const g = w0.__FIX__.terminal_guild_admin_overview(a); delete g.names; return g; } });
-  check('ranks: with no names to be had the screen still opens, on ids', /OFFICERS · 3/.test(text(wr)) && /1-12\s*OWNER/.test(text(wr)) && !/ROSTER UNAVAILABLE/.test(text(wr)));
+  check('ranks: with no names to be had the screen still opens, on ids', /OFFICERS · 15/.test(text(wr)) && /1-12\s*OWNER/.test(text(wr)) && !/ROSTER UNAVAILABLE/.test(text(wr)));
 }
 check('ranks: only the owner edits the thresholds', !by(w, '#workspace a', 'SAVE') && /SET THESEOWNER ONLY/.test(t));
 w = await open('#guild/permissions', { mcp_guild_command: () => { const c = w0.__FIX__.mcp_guild_command({}); c.owner = '1-194'; c.me.rights.set_ladder = true; return c; } });
@@ -406,18 +458,27 @@ check('bank: funding signs the Alpha from the picked purse', a.act === 'fund' &&
 /* ── Diplomacy ───────────────────────────────────────────────────────── */
 w = await open('#guild/diplomacy');
 t = text(w);
-check('diplomacy: every guild that crossed yours, with stance and ore both ways', /ALL 4/.test(t) && /RIVALS 1/.test(t) && /ALLIES 1/.test(t) && /CINDER WORKS0-12RIVAL2,4101,912/.test(t) && /TIDEWRIGHT0-7ALLY——/.test(t) && /DOCKSIDE0-9NEUTRAL377640/.test(t), t);
+check('diplomacy: every guild that crossed yours, with stance and ore both ways', /ALL 7/.test(t) && /RIVALS 1/.test(t) && /ALLIES 1/.test(t) && /CINDER WORKS0-12RIVAL2,4101,912/.test(t) && /TIDEWRIGHT0-7ALLY——/.test(t) && /DOCKSIDE0-9UNDECLARED377640/.test(t), t);
 check('diplomacy: a guild with no record shows dashes', /0-20NEUTRAL——/.test(t));
 /* W-06: nothing opened is not an instruction over an empty box: it is where you stand with all of them. */
-check('diplomacy: with no guild opened the panel is your stances and the fourteen days (W-06)', !/PICK A GUILD|ROWS OPEN/.test(t) && /YOUR STANCESRIVALS1ALLIES1PARTNERS0NEUTRAL2/.test(t) && /WHOLE GUILD · 14 DOUR SIDEORBITAL HYDROAGAINST2 GUILDSOUR RAIDS41THEIR RAIDS43ORE TAKEN2,552ORE LOST2,787/.test(t) && !/ORE TOOK|ORE WE TOOK|ORE THEY TOOK/.test(t), t);
+check('diplomacy: with no guild opened the panel is your stances and the fourteen days (W-06)', !/PICK A GUILD|ROWS OPEN/.test(t) && /YOUR STANCESRIVALS1ALLIES1PARTNERS0NEUTRAL5/.test(t) && /WHOLE GUILD · SINCE [A-Z]{3} \d{1,2}OUR SIDEORBITAL HYDROAGAINST5 GUILDSOUR RAIDS1,123THEIR RAIDS107ORE TAKEN14,902ORE LOST13,779/.test(t) && !/ORE TOOK|ORE WE TOOK|ORE THEY TOOK/.test(t), t);
+{
+  /* W2 / A2.3 (round 3): the side box cut "OUR SI…" and "ORBITAL HYD…". A label is never cut: it stands over its value, which is read whole. */
+  const box = [...w.document.querySelectorAll('#workspace .sx-sec')].find(n => /^WHOLE GUILD · SINCE/.test(n.textContent)), side = box && box.querySelector('.gd-over');
+  check('diplomacy: OUR SIDE stands over the guild\'s own name, neither cut (W2)', !!side && side.firstChild.textContent === 'OUR SIDE' && !side.querySelector('.el') && side.lastChild.classList.contains('sx-whole') && side.lastChild.textContent === 'ORBITAL HYDRO');
+  /* D19: the tag says what the record covers, on Diplomacy as on Command. */
+  check('diplomacy: the tag names the day the record starts, not a fourteen days it does not hold (D19)', !/14 D/.test(box.textContent));
+  const full = await open('#guild/diplomacy', { mcp_diplomacy: a => Object.assign(w0.__FIX__.mcp_diplomacy(a), { first_record_ms: Date.now() - 40 * 86400000, record_from_ms: Date.now() - 40 * 86400000, gap_until_ms: Date.now() - 14 * 86400000 }) });
+  check('diplomacy: a record that fills the window is fourteen days (D19)', /WHOLE GUILD · 14 DOUR SIDE/.test(text(full)), text(full).slice(-200));
+}
 /* L10: eight NEUTRAL rows read as eight alarms; neutral is the plain badge now. */
-check('diplomacy: NEUTRAL rows are not warning-coloured (L10)', [...w.document.querySelectorAll('#workspace tbody .sui-badge')].filter(b => b.textContent === 'NEUTRAL').length === 2 && ![...w.document.querySelectorAll('#workspace tbody .sui-badge')].some(b => b.textContent === 'NEUTRAL' && b.classList.contains('sui-mod-warning')));
+check('diplomacy: NEUTRAL rows are not warning-coloured (L10)', [...w.document.querySelectorAll('#workspace tbody .sui-badge')].filter(b => b.textContent === 'NEUTRAL').length === 1 && [...w.document.querySelectorAll('#workspace tbody .sui-badge[data-mismatch]')].length === 4 && ![...w.document.querySelectorAll('#workspace tbody .sui-badge')].some(b => b.textContent === 'NEUTRAL' && b.classList.contains('sui-mod-warning')));
 check('diplomacy: a guild a founder of yours holds is not listed to take a stance on', !/NORTH RING/.test(t) && !/우주상사/.test(t));
 await press(w, 'RIVALS 1');
 check('diplomacy: the stance filter', w.document.querySelectorAll('#workspace tbody tr').length === 1);
 w = await open('#guild/0-12/diplomacy');
 t = text(w);
-check('diplomacy: the old link opens that guild: raids, ore, work lost', tab(w) === 'DIPLOMACY' && /CINDER WORKS 0-12/.test(t) && /OUR RAIDS38THEIR RAIDS41/.test(t) && /OUR WORK LOST~9 H/.test(t) && /THEIRS~7 H/.test(t) && last(w, 'mcp_diplomacy').args.guild === '0-12');
+check('diplomacy: the old link opens that guild: raids, ore, work lost', tab(w) === 'DIPLOMACY' && /CINDER WORKS 0-12/.test(t) && /OUR RAIDS38THEIR RAIDS41/.test(t) && /OUR WORK LOST~9 H/.test(t) && /THEIR WORK LOST~7 H/.test(t) && /COUNTEDWHOLE GUILD · SINCE/.test(t) && last(w, 'mcp_diplomacy').args.guild === '0-12');
 await radio(w, 'ALLY'); await press(w, 'SET STANCE');
 check('diplomacy: a stance change shows before and after', /RIVAL → ALLY/.test(float(w)) && !calls(w, 'mcp_config_set').length);
 await sign(w, 'SET');
@@ -458,9 +519,17 @@ await press(w, 'WITHDRAW'); await sign(w, 'WITHDRAW');
 check('inbox: withdrawing is signed', last(w, 'terminal_guild_admin').args.action === 'request_revoke');
 w = await open('#guild/inbox', { terminal_guild_inbox: { player_id: '1-194', guild_id: '', invites: [], requests: [], application_coverage: { complete: true }, history: [] } });
 check('inbox: nothing waiting', /NO INVITATIONS/.test(text(w)) && /GUILD—/.test(text(w)));
-went = []; w.Shell.go = h => went.push(h);
-await type(w, 'Guild to ask', '0-7'); await press(w, 'ASK ANOTHER GUILD');
-check('inbox: asking another guild opens that guild', went.join() === '#guild/0-7');
+/* W2 (round 3): ASK ANOTHER GUILD took a raw guild id. It finds a guild by name, as Diplomacy does; an id still works. */
+check('inbox: another guild is found by name, not typed as an id', !w.document.querySelector('#workspace input[aria-label="Guild to ask"]') && !/GUILD ID/.test(text(w)) && /ASK ANOTHER GUILD/.test(text(w)));
+await type(w, 'Find a guild to ask', 'sloth');
+{
+  const hit = w.document.querySelector('#workspace [data-ask]');
+  check('inbox: typing part of a name lists the guild, name first, with the way to it', !!hit && hit.dataset.ask === '0-31' && /CELESTINE SLOTH SOCIETY0-31ASK/.test(hit.textContent) && by(w, '#workspace a', 'ASK').getAttribute('href') === '#guild/0-31' && by(w, '#workspace a', 'ASK').getAttribute('aria-label') === 'Ask Celestine Sloth Society 0-31');
+}
+await type(w, 'Find a guild to ask', 'zzzz');
+check('inbox: no match says so', /NO GUILD MATCHES/.test(text(w)));
+await type(w, 'Find a guild to ask', '0-7');
+check('inbox: an id still finds its guild', w.document.querySelector('#workspace [data-ask]').dataset.ask === '0-7' && by(w, '#workspace a', 'ASK').getAttribute('href') === '#guild/0-7');
 w = await open('#guild/inbox', { terminal_guild_inbox: () => { throw 'primary identity not synced yet'; } });
 check('inbox: a failed read is shown', /PRIMARY IDENTITY NOT SYNCED YET/.test(text(w)));
 
@@ -731,7 +800,7 @@ check('routes: conversations opens messages', went.includes('#comms'));
   [...wt.document.querySelectorAll('#workspace a')].find(n => /^NO POWER 2$/.test(n.textContent.trim())).click(); await settle(wt, 60);
   tt = text(wt);
   const heads = [...wt.document.querySelectorAll('#workspace thead th')].map(n => n.textContent.trim()).filter(Boolean);
-  check('members: without power, each member\'s station is shown (D7)', heads.join('|') === 'MEMBER|RANK|SPARE|STATION' && /BRINE 1-3310101-3W4-9/.test(tt) && /DROSS 1-4127101-2\.9W4-8/.test(tt), heads.join('|') + ' ' + tt.slice(0, 300));
+  check('members: without power, each member\'s station is shown (D7)', heads.join('|') === 'MEMBER|RANK|SPARE|STATION' && /BRINE 1-3310101SHORT 3W4-9/.test(tt) && /DROSS 1-4127101SHORT 2\.9W4-8/.test(tt), heads.join('|') + ' ' + tt.slice(0, 300));
   const tally = wt.document.querySelector('#workspace [data-dark="by-station"]');
   check('members: and the count is squared with the grid, station by station (D7)', !!tally && /BY STATION/.test(tally.textContent) && /4-9 · 1/.test(tally.textContent) && /4-8 · 1 \(GRID 0\)/.test(tally.textContent) && !/4-9 · 1 \(GRID/.test(tally.textContent)
     && [...tally.querySelectorAll('a')].map(a => a.getAttribute('href')).sort().join() === '#guild/members/station/4-8,#guild/members/station/4-9', tally && tally.textContent);
@@ -753,6 +822,69 @@ for (const h of ['#guild', '#guild/command/rally', '#guild/command/rally/%24r1',
 {
   const h = await open('#guild/members'); h.Shell.hideNames = () => true; await go(h, '#guild/command'); await go(h, '#guild/members');
   check('M-22: with names hidden a member is their id alone; you keep your name', !/SABLE/.test(text(h)) && /1-12/.test(text(h)) && /YOU 1-194/.test(text(h)), text(h).slice(0, 400));
+}
+/* ── Round 3 (2026-12-14): the rest of the Guild notes ───────────────────────────────────────────────── */
+{
+  /* W2: Command said JOINING OPEN while Members said INVITES CLOSED. They are two settings; Command now says both. */
+  const wc = await open('#guild/command', { terminal_guild_admin_overview: a => Object.assign(w0.__FIX__.terminal_guild_admin_overview(a), { bypass_by_invite: 'closed' }) });
+  check('command: joining and inviting are both stated (W2)', /JOINING[A-Z ]+INVITESCLOSEDENTRY RANK/.test(text(wc)), text(wc).slice(0, 300));
+  /* W2: a member's page. The DO box was a loose stack, and "NOT YOUR PERMISSION · ADMIN" stood under each shut act. */
+  const none = a => Object.assign(w0.__FIX__.terminal_guild_admin_overview(a), { levers: Object.fromEntries(Object.keys(w0.__FIX__.terminal_guild_admin_overview(a).levers).map(k => [k, { ok: false, why: 'needs admin' }])) });
+  const wm = await open('#guild/members/player/1-322', { terminal_guild_admin_overview: none });
+  const dob = [...wm.document.querySelectorAll('#workspace .sx-sec')].find(n => /^DO/.test(n.textContent)), ways = dob.querySelector('.sx-grid.gd-do');
+  check('member: the ways out stand two to a line, each named for whom (W2, §6)', !!ways && ways.style.gridTemplateColumns === 'repeat(2, minmax(0, 1fr))' && [...ways.querySelectorAll('a')].map(x => x.textContent).slice(0, 4).join() === 'MESSAGE,DOSSIER,SEND,AWARDS' && /^Send to /.test(by(wm, '#workspace a', 'SEND').getAttribute('aria-label')), ways && ways.textContent);
+  const shut = [...dob.querySelectorAll('.sx-shut')];
+  check('member: acts you may not take share one reason, said once (W2)', shut.length === 1 && shut[0].textContent === 'MAKE ADMIN · REMOVENOT YOUR PERMISSION · ADMIN' && (dob.textContent.match(/NOT YOUR PERMISSION/g) || []).length === 1, shut.map(x => x.textContent).join(' | '));
+  /* T1: a member's planet and fleet by whose they are. */
+  check('member: the planet and the fleet are named for their owner, the id beside (T1)', /PLANETARDENT MINOR2-322/.test(text(wm)) && /FLEETILEX'S FLEET9-322/.test(text(wm)) && by(wm, '#workspace a', 'ILEX\'S FLEET').title === 'Ilex\'s fleet · 9-322', text(wm));
+  const short = await open('#guild/members/player/1-3310');
+  check('member: a member drawing more than they have is SHORT BY, never a negative spare (W2)', /SHORT BY3W/.test(text(short)) && !/SPARE-/.test(text(short)), text(short));
+
+  /* W2: grants sorted as text (1-1, 1-10, 1-107, 1-2). The owner, the admins, then by id as a number; all in a box that scrolls. */
+  const wg = await open('#guild/command/settings/grants');
+  const ids = [...wg.document.querySelectorAll('#workspace [data-holder]')].map(n => n.dataset.holder);
+  check('grants: holders are the owner, the admins, then everyone by id as a number (W2)', ids.join() === '1-12,1-2,1-7,1-61,1-73,1-107,1-194,1-301,1-1985,1-2155,1-1,1-9,1-10', ids.join());
+  check('grants: the list scrolls in its box instead of running under the fold (W2)', !!wg.document.querySelector('#workspace .gd-scroll.sx-scroll-y [data-holder]') && wg.document.querySelector('#workspace .gd-scroll').dataset.rows === '13');
+
+  /* §6: three links named just "SET" on one screen. */
+  const ws = await open('#guild/command/settings');
+  const sets = [...ws.document.querySelectorAll('#workspace a')].filter(x => x.textContent === 'SET').map(x => x.getAttribute('aria-label'));
+  check('settings: each SET is named for what it sets (§6)', sets.length === 3 && new Set(sets).size === 3 && sets.join('|') === 'Set: Rename the guild|Set: Set the logo|Set: Set the guild file', sets.join('|'));
+  const wr = await open('#guild/members/ranks');
+  check('ranks: its SET is named too (§6)', by(wr, '#workspace a', 'SET').getAttribute('aria-label') === 'Set: Entry rank');
+
+  /* W2: PRICE said "BEST RANK SOLD 0" where RANK SALE said "—", and "YOU HOLD 0.535" had no unit. */
+  const off = a => Object.assign(w0.__FIX__.terminal_rank_quote(a), { minimum_rank: 0, balance: '535160', denom_info: { display_name: 'Bleep' } });
+  const wb = await open('#guild/members/rank', { terminal_rank_quote: off });
+  const price = [...wb.document.querySelectorAll('#workspace .sx-sec')].find(n => /^PRICE/.test(n.textContent)).textContent;
+  check('buy rank: what you hold carries its token (W2)', /YOU HOLD0\.535 BLEEP/.test(price), price);
+  check('buy rank: a rank sale that sells nothing is a dash in both boxes, never 0 (W2)', /BEST RANK SOLD—/.test(price) && !/BEST RANK SOLD0/.test(text(wb)), price);
+
+  /* W2: "TARGETS 6" beside "OPEN NOW 63": the scan's counts are of every guild. */
+  const one = a => Object.assign(w0.__FIX__.mcp_war_targets(a), { total: 2, pages: 1, counts: { raidable: 400, picked: 30, window_open: 63, rivals: 3 } });
+  const wt1 = await open('#guild/diplomacy/0-12/targets', { mcp_war_targets: one });
+  check('targets: on one page OPEN NOW and PICKED are counted from this guild\'s rows (W2)', /TARGETS2OPEN NOW1PICKED1/.test(text(wt1)) && !/OPEN NOW63/.test(text(wt1)), text(wt1).slice(0, 200));
+  const wt2 = await open('#guild/diplomacy/0-12/targets');
+  check('targets: over more pages the scan\'s counts say they are every guild\'s (W2)', /TARGETS27OPEN NOW8EVERY GUILDPICKED5EVERY GUILD/.test(text(wt2)), text(wt2).slice(0, 200));
+
+  /* W2: the founders box cut the address to "STRUCTS1K60…" with nothing to copy it. */
+  const wf = await open('#guild/command/founders');
+  const addr = wf.document.querySelector('#workspace [data-address]'), copy = wf.document.querySelector('#workspace a[aria-label^="Copy the address of"]');
+  let copied = null; Object.defineProperty(wf.navigator, 'clipboard', { configurable: true, value: { writeText: async v => { copied = v; } } });
+  copy.click(); await settle(wf, 40);
+  check('founders: the address is whole, in its own case, with a control that copies it (W2)', addr.textContent === 'structs1ashfall0000000000000000000000000000' && !addr.classList.contains('el') && addr.style.textTransform === 'none' && addr.style.overflowWrap === 'anywhere' && copied === addr.textContent && /COPIED/.test(text(wf)), addr.textContent + ' ' + copied);
+
+  /* W2: the plan page was one line, "NO WAR PLAN"; priority said "NO PRIORITY" and "NOT SET" both. */
+  const bare = { mcp_guild_command: a => Object.assign(w0.__FIX__.mcp_guild_command(a), { plans: [], priority: null }) };
+  const wp = await open('#guild/command/plan', bare);
+  check('plan: with none published the page holds its state, who publishes and the war as it stands (W2)', /WAR PLANNOT PUBLISHED/.test(text(wp)) && /PUBLISHESRANK 1–3/.test(text(wp)) && /YOUMAY PUBLISH/.test(text(wp)) && /WAR · WHOLE GUILD · SINCE/.test(text(wp)) && /OUR RAIDS1,123/.test(text(wp)) && !/NO WAR PLAN/.test(text(wp)), text(wp).slice(0, 400));
+  check('plan: the war box there is measured by its own column', !!wp.document.querySelector('#workspace .gd-main .gd-war .gd-tiles'));
+  const wq = await open('#guild/command/priority', bare);
+  check('priority: an empty list says so once (W2)', /NO PRIORITY/.test(text(wq)) && !/NOT SET/.test(text(wq)), text(wq));
+
+  /* §6: a table's columns are named. */
+  const wi = await open('#guild/inbox');
+  check('inbox: the state column has a name (§6)', [...wi.document.querySelectorAll('#workspace thead th')].map(h => h.textContent).slice(0, 4).join('|') === 'GUILD|FROM|POWER|STATE');
 }
 check('every screen: no absent reading is printed as null, undefined or NaN', !leaks.length, leaks.join(' '));
 done();

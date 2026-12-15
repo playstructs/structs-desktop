@@ -59,10 +59,10 @@
       msg('wj4', TERN, 'joined', 3, { kind: 'event' })],
     [R.tern.room_id]: [
       msg('d1', TERN, 'Mirror match · Hard · 9 v 9 — https://structs.app/sim/mirror-1', 7, { sim: { v: 1, kind: 'challenge', battle: 'mirror-1', name: 'Mirror match', difficulty: 'hard', block_ms: 6000, units: [9, 9], link: 'https://structs.app/sim/mirror-1' } }),
-      msg('d2', TERN, 'Can you cover Dockside?', 1, { mentions_me: true }),
+      msg('d2', TERN, 'Can you cover Dockside?', 3, { mentions_me: true }),
     ],
     [R.sable.room_id]: [msg('s1', SABLE, 'I can cover North Ring until tonight. Take 10-88.', 11), msg('s2', SABLE, 'Or the big one, 10-90. Guild only: 10-91.', 10)],
-    [R.trade.room_id]: [],
+    [R.trade.room_id]: [msg('tr1', SABLE, 'Buying ore, any amount.', 3 * 24 * 60)],
   };
   const REFS = {
     '2-8812': { id: '2-8812', kind: 'planet', icon: 'icon-planet', title: 'Ashfall 2-8812', subtitle: 'Owned by [CW] Kestrel', rows: [{ label: 'Shield', value: '62' }, { label: 'Ore', value: '418g' }, { label: 'Structs', value: '9/16' }, { label: 'Status', value: 'underRaid' }],
@@ -90,10 +90,64 @@
     '5-2358': { id: '5-2358', kind: 'struct', icon: 'icon-fleet-tile', title: 'Frigate', subtitle: 'Of [OH] Marrow', rows: [], owner: { id: '1-194', name: 'Marrow', tag: 'OH', pfp_attrs: null }, planet_id: '2-223', destroyed: false, actions: [] },
     '5-2071': { id: '5-2071', kind: 'struct', icon: 'icon-fleet-tile', title: 'Pursuit Fighter', subtitle: 'Of [OH] Marrow', rows: [], owner: { id: '1-194', name: 'Marrow', tag: 'OH', pfp_attrs: null }, planet_id: '2-223', destroyed: false, actions: [] },
   };
+  /* matrix/client.rs activity_of: per room with a timeline, the newest line of any kind and the newest a person wrote. */
+  const activityOf = lines => Object.fromEntries(Object.keys(lines).filter(id => lines[id].length).map(id => [id, { last_ts: Math.max(...lines[id].map(m => m.ts)), last_talk_ts: Math.max(0, ...lines[id].filter(m => !m.work && ['text', 'emote'].includes(m.kind)).map(m => m.ts)) }]));
   const member = (who, self, state) => ({ user_id: '@' + who.id + ':' + HS, name: who.name, player_id: who.id, tag: who.tag, pfp_attrs: who.pfp || null, is_self: !!self, presence: state ? { state, last_active_ago: 12 * min } : null });
   let sent = 0;
   const clone = v => JSON.parse(JSON.stringify(v));
-  window.__MSG__ = { HS, ME, R, T, REFS };
+  /* The list as a long-lived account has it (the round-3 review's): four rooms with no name and nobody else in
+     them, two battle rooms from sixty-seven days ago, two conversations with one player, a pinned room and one of
+     the same name on another guild's chat service, rooms named by a planet's or a fleet's id, long names, and a
+     guild whose name is not in the pixel face. */
+  const day = 24 * 60 * min, GALAXY = 'matrix.sn.test';
+  const TRENDY = { id: '1-303', name: 'Trendy', tag: 'REKT', pfp: face(2) }, REACTIN = { id: '1-195', name: 'Reactin', tag: 'OH', pfp: face(5) }, KILGORE = { id: '1-4410', name: 'Kilgore Crabla – Guild of the Long Name', tag: 'GLN', pfp: null };
+  const blank = (id, days) => room(id, 'Untitled room', 'galaxy', { members: 1, created_ts: now - days * day });
+  const A = {
+    guild: R.guild, proofs: R.proofs, cluster: R.cluster,
+    trendy: room('trendy', 'Trendy', 'direct', { player_id: '1-303', pfp_attrs: TRENDY.pfp, created_ts: now - 30 * day }),
+    trendy2: room('trendy2', 'Trendy', 'direct', { player_id: '1-303', pfp_attrs: TRENDY.pfp, created_ts: now - 72 * day }),
+    reactin: room('reactin', 'Reactin', 'direct', { player_id: '1-195', pfp_attrs: REACTIN.pfp }),
+    kilgore: room('kilgore', KILGORE.name, 'direct', { player_id: '1-4410' }),
+    nameless: room('nameless', '1-777', 'direct', { player_id: '1-777' }),
+    fleet: room('fleet', 'Fleet 9-194', 'local', { canonical_alias: '#fleet-9-194:' + HS, members: 3, icon: 'icon-fleet-tile' }),
+    fleet1: room('fleet1', 'Fleet 9-1', 'local', { canonical_alias: '#fleet-9-1:' + HS, members: 4 }),
+    fleet172: room('fleet172', 'Fleet 9-172', 'local', { canonical_alias: '#fleet-9-172:' + HS, members: 2 }),
+    planet: room('planet', 'Planet 2-22432', 'local', { canonical_alias: '#planet-2-22432:' + HS, members: 6, icon: 'icon-planet' }),
+    planet2: room('planet2', 'Planet 2-39322', 'local', { canonical_alias: '#planet-2-39322:' + HS, members: 2, icon: 'icon-planet' }),
+    hangul: room('hangul', '우주상사', 'galaxy', { canonical_alias: '#woojoo:' + GALAXY, members: 212 }),
+    sn2: room('sn2', 'SN Corp', 'galaxy', { room_id: '!sn2:matrix.rekt.test', canonical_alias: '#sn-corp:matrix.rekt.test', members: 4410 }),
+    e1: blank('e1', 12), e2: blank('e2', 31), e3: blank('e3', 48), e4: blank('e4', 80),
+    live1: room('live1', 'Live · Spearpoint', 'galaxy', { members: 1, created_ts: now - 67 * day }),
+    live2: room('live2', 'Live · Spearpoint', 'galaxy', { members: 1, created_ts: now - 67 * day - 40 * min }),
+    liveNow: room('liveNow', 'Live · Mirror match', 'galaxy', { members: 2, created_ts: now - 4 * min }),
+  };
+  const AT = {
+    [A.guild.room_id]: T[R.guild.room_id].concat([msg('gk', KILGORE, 'Kilgore here. 4-1 is thin, and so is 1-777.', 1)]), [A.proofs.room_id]: T[R.proofs.room_id], [A.cluster.room_id]: T[R.cluster.room_id],
+    [A.trendy.room_id]: [msg('tr-a', TRENDY, 'Your shield is down.', 3 * 24 * 60)],
+    [A.reactin.room_id]: [msg('re-a', REACTIN, 'Spearpoint · Hard · 9 v 9 — https://structs.app/sim/spear-1', 66 * 24 * 60, { sim: { v: 1, kind: 'challenge', battle: 'spear-1', name: 'Spearpoint', difficulty: 'hard', block_ms: 6000, units: [9, 9], link: 'https://structs.app/sim/spear-1' } })],
+    [A.kilgore.room_id]: [msg('ki-a', KILGORE, 'Terms as agreed.', 9 * 24 * 60)],
+    [A.nameless.room_id]: [msg('nn-a', { id: '1-777', name: '1-777', tag: '' }, 'hello', 5 * 24 * 60)],
+    [A.fleet.room_id]: [msg('fl-a', YOU, 'Holding station.', 40)], [A.fleet1.room_id]: [msg('f1-a', TERN, 'Fleet is home.', 2 * 24 * 60)], [A.fleet172.room_id]: [msg('f172-a', TERN, 'Away again.', 6 * 24 * 60)],
+    [A.planet.room_id]: [msg('pl-a', TERN, 'Raid window in four minutes.', 90)], [A.planet2.room_id]: [msg('pl2-a', ILEX, 'Shield is back.', 11 * 24 * 60)],
+    [A.hangul.room_id]: [msg('ha-a', SABLE, 'Buying ore.', 8 * 60)], [A.sn2.room_id]: [msg('sn2-a', SABLE, 'Late shift.', 20 * 24 * 60)],
+  };
+  Object.assign(T, AT);
+  Object.assign(REFS, {
+    '1-88': { id: '1-88', kind: 'player', icon: 'icon-member', title: 'Kestrel', subtitle: '[CW] PID #1-88', pfp_attrs: null, rows: [], planet_id: '2-8812', fleet_id: '9-88', actions: [] },
+    '1-303': { id: '1-303', kind: 'player', icon: 'icon-member', title: 'Trendy', subtitle: '[REKT] PID #1-303', pfp_attrs: TRENDY.pfp, rows: [{ label: 'Alpha', value: '12α' }], planet_id: '2-111085', fleet_id: '9-303', actions: [] },
+    '1-195': { id: '1-195', kind: 'player', icon: 'icon-member', title: 'Reactin', subtitle: '[OH] PID #1-195', pfp_attrs: REACTIN.pfp, rows: [{ label: 'Alpha', value: '4.1Kα' }], planet_id: '2-195', fleet_id: '9-195', actions: [] },
+    '1-4410': { id: '1-4410', kind: 'player', icon: 'icon-member', title: KILGORE.name, subtitle: '[GLN] PID #1-4410', pfp_attrs: null, rows: [], planet_id: '', fleet_id: '', actions: [] },
+    /* matrix/refs.rs player_card: a player with no name is titled by the id; with no guild the sub-line is "PID #<id>". */
+    '1-777': { id: '1-777', kind: 'player', icon: 'icon-member', title: '1-777', subtitle: 'PID #1-777', pfp_attrs: null, rows: [], planet_id: '', fleet_id: '', actions: [] },
+    /* An unnamed planet is titled "Planet <id>"; a fleet always "Fleet <id>" (refs.rs). */
+    '2-22432': { id: '2-22432', kind: 'planet', icon: 'icon-planet', title: 'Planet 2-22432', subtitle: 'Owned by [OH] Graham-Edwards', rows: [], owner: { id: '1-2155', name: 'Graham-Edwards', tag: 'OH', pfp_attrs: null }, shield: 100, ore_text: '0g', raided: false, planet_id: '2-22432', actions: [] },
+    '9-1': { id: '9-1', kind: 'fleet', icon: 'icon-fleet-tile', title: 'Fleet 9-1', subtitle: 'Of [OH] 1-1', rows: [], owner: { id: '1-1', name: null, tag: 'OH', pfp_attrs: null }, away: false, location: '2-1', fleet_id: '9-1', actions: [] },
+    '9-172': { id: '9-172', kind: 'fleet', icon: 'icon-fleet-tile', title: 'Fleet 9-172', subtitle: 'Of [OH] Lorraine-Hamilton', rows: [], owner: { id: '1-172', name: 'Lorraine-Hamilton', tag: 'OH', pfp_attrs: null }, away: true, location: '2-22432', fleet_id: '9-172', actions: [] },
+  });
+  /* Whose an unnamed planet is, as mcp_planet_names answers it (`owners`). */
+  window.__PLANET_OWNERS__ = Object.assign(window.__PLANET_OWNERS__ || {}, { '2-39322': { id: '1-3922', name: 'Marilyn-Fenwick' } });
+  const ACCOUNT = { rooms: Object.values(A), A, lines: AT, activity: () => activityOf(Object.fromEntries(Object.values(A).map(r => [r.room_id, T[r.room_id] || []]))) };
+  window.__MSG__ = { HS, ME, R, T, REFS, room, msg, activityOf, ACCOUNT };
   Object.assign(window.__FIX__, {
     matrix_unread: () => ({ count: Object.values(R).filter(r => r.joined && !r.system).reduce((n, r) => n + r.unread, 0), mention: true }),
     matrix_status: a => ({ networks: [a.asPlayer ? net('0-1#' + a.asPlayer, a.asPlayer, a.asPlayer === '1-271') : net('0-1', null, true)], selected: a.asPlayer ? '0-1#' + a.asPlayer : '0-1', as_player: a.asPlayer || null, profile: a.asPlayer ? { user_id: '@' + a.asPlayer + ':' + HS, display_name: 'Vanta-017', pfp_attrs: null, tag: 'OH', avatar_published: false } : { user_id: ME, display_name: 'Marrow', pfp_attrs: YOU.pfp, tag: 'OH', avatar_published: true }, resources: null, error: null }),
@@ -104,7 +158,7 @@
     mcp_roster: { rows: [{ player_id: '1-194', role: 'primary', name: 'Marrow' }, { player_id: '1-271', role: 'raider', name: 'Vanta-017' }, { player_id: '1-272', role: 'productive', name: 'Vanta-044' }], read_at_ms: now },
     /* activity: when each room last heard anything, and when a person last spoke in it. */
     matrix_rooms: a => clone({ guild_id: a.guildId, rooms: a.guildId === '0-1' ? Object.values(R) : [R.cluster], rally_room_id: R.guild.room_id,
-      activity: { [R.guild.room_id]: { last_ts: now - 2 * min, last_talk_ts: now - 2 * min }, [R.proofs.room_id]: { last_ts: now - 6 * min, last_talk_ts: now - 70 * 24 * 60 * min }, [R.sable.room_id]: { last_ts: now - 10 * min, last_talk_ts: now - 10 * min }, [R.ash.room_id]: { last_ts: now - 5 * min, last_talk_ts: now - 5 * min } } }),
+      activity: activityOf(T) }),
     matrix_presence: { sharing: true, status: 'On station', known: true, presence: { '1-61': { state: 'online', currently_active: true }, '1-322': { state: 'unavailable', last_active_ago: 12 * min }, '1-1204': { state: 'offline' } } },
     matrix_timeline: a => clone({ room: Object.values(R).find(r => r.room_id === a.roomId) || null, messages: T[a.roomId] || [], seen: a.roomId === R.guild.room_id ? { event_id: '$g3', names: ['Ilex', 'Tern'] } : null }),
     matrix_backfill: a => ({ room_id: a.roomId, actor: a.expectedActor, messages: [msg('old1', TERN, 'From before.', 3 * 24 * 60)], more: false, next: null }),

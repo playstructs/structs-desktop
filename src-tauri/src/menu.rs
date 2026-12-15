@@ -10,14 +10,19 @@ pub const SETTINGS_MENU_ID: &str = "open_settings";
 pub const SETTINGS_ROUTE: &str = "settings/settings";
 /// Window ▸ Simulator.
 pub const SIMULATOR_MENU_ID: &str = "open_simulator";
-/// Window ▸ <area>: `console_area:<route>`.
+/// Window ▸ Game: the game window, raised.
+pub const GAME_MENU_ID: &str = "open_game";
+/// Window ▸ Messages: the Messages window (chat.html), opened or raised.
+pub const MESSAGES_MENU_ID: &str = "open_messages";
+/// Window ▸ Console Area ▸ <area>: `console_area:<route>`.
 pub const AREA_MENU_PREFIX: &str = "console_area:";
 /// View ▸ Text Size ▸ <size>: `text_size:<size>`.
 pub const TEXT_MENU_PREFIX: &str = "text_size:";
 /// The sizes the Console draws at (`TEXT_SIZES` in console/shell.js).
 pub const TEXT_SIZES: &[(&str, &str)] = &[("small", "Small"), ("medium", "Medium"), ("large", "Large"), ("xlarge", "Projector")];
-/// The Console's areas as the Window menu lists them: the rail (mcp/tray.rs
-/// `ROOMS`), then Messages.
+/// The Console's areas as Window ▸ Console Area lists them: the rail
+/// (mcp/tray.rs `ROOMS`), then the Console's own Messages page. In a submenu
+/// named for the Console so that page is never taken for the Messages window.
 pub fn window_areas() -> Vec<(&'static str, &'static str)> {
     crate::mcp::tray::ROOMS.iter().copied().chain([("comms", "Messages")]).collect()
 }
@@ -26,6 +31,8 @@ pub fn window_areas() -> Vec<(&'static str, &'static str)> {
 #[derive(Debug, PartialEq)]
 pub enum MenuPick {
     Console(Option<String>),
+    Game,
+    Messages,
     Simulator,
     TextSize(&'static str),
 }
@@ -33,6 +40,8 @@ pub enum MenuPick {
 pub fn pick(id: &str) -> Option<MenuPick> {
     if id == CONSOLE_MENU_ID { return Some(MenuPick::Console(None)); }
     if id == SETTINGS_MENU_ID { return Some(MenuPick::Console(Some(SETTINGS_ROUTE.into()))); }
+    if id == GAME_MENU_ID { return Some(MenuPick::Game); }
+    if id == MESSAGES_MENU_ID { return Some(MenuPick::Messages); }
     if id == SIMULATOR_MENU_ID { return Some(MenuPick::Simulator); }
     if let Some(route) = id.strip_prefix(AREA_MENU_PREFIX) {
         return window_areas().iter().any(|(r, _)| *r == route).then(|| MenuPick::Console(Some(route.to_string())));
@@ -48,6 +57,23 @@ pub fn text_size_script(size: &str) -> String {
     format!("try {{ if (window.ConsoleTextSize) window.ConsoleTextSize('{size}'); }} catch (e) {{}}")
 }
 
+/// Bring the game window to the front: out of the Dock, on screen, with the keyboard.
+pub fn show_game(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+/// The Messages window: opened if it is closed, raised if it is open.
+pub fn show_messages(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(&crate::matrix::chat_window_label(None)) { let _ = window.show(); }
+    if let Err(error) = crate::matrix::open_chat_window(app.clone()) {
+        eprintln!("[Structs Menu] Messages launch failed: {error}");
+    }
+}
+
 /// Run a menu item that belongs to the Console (Window ▸ …, Structs ▸
 /// Settings…, View ▸ Text Size). Returns whether the id was one of these.
 pub fn handle(app: &AppHandle, id: &str) -> bool {
@@ -58,6 +84,8 @@ pub fn handle(app: &AppHandle, id: &str) -> bool {
                 eprintln!("[Structs Menu] Console launch failed: {error}");
             }
         }
+        MenuPick::Game => show_game(app),
+        MenuPick::Messages => show_messages(app),
         MenuPick::Simulator => {
             if let Err(error) = crate::simulator::simulator_open(app.clone()) {
                 eprintln!("[Structs Menu] Simulator launch failed: {error}");
@@ -94,18 +122,21 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let console_item = MenuItemBuilder::with_id(CONSOLE_MENU_ID, "Console").build(app)?;
     let settings_item = MenuItemBuilder::with_id(SETTINGS_MENU_ID, "Settings…").accelerator("CmdOrCtrl+,").build(app)?;
     let simulator_item = MenuItemBuilder::with_id(SIMULATOR_MENU_ID, "Simulator").build(app)?;
+    let game_item = MenuItemBuilder::with_id(GAME_MENU_ID, "Game").build(app)?;
+    let messages_item = MenuItemBuilder::with_id(MESSAGES_MENU_ID, "Messages").build(app)?;
     // View ▸ Text Size: where a presenter looks for it.
     let mut text_menu = SubmenuBuilder::new(app, "Text Size");
     for (size, label) in TEXT_SIZES {
         text_menu = text_menu.item(&MenuItemBuilder::with_id(format!("{TEXT_MENU_PREFIX}{size}"), *label).build(app)?);
     }
     let text_menu = text_menu.build()?;
-    // Window ▸ one item per area of the Console, in rail order. No key of
-    // their own: the game window has the keyboard, and ⌘K is the fast way.
-    let mut area_items = Vec::new();
+    // Window ▸ Console Area ▸ one item per area of the Console, in rail order.
+    // No key of their own: the game window has the keyboard, and ⌘K is the fast way.
+    let mut area_menu = SubmenuBuilder::new(app, "Console Area");
     for (route, label) in window_areas() {
-        area_items.push(MenuItemBuilder::with_id(format!("{AREA_MENU_PREFIX}{route}"), label).build(app)?);
+        area_menu = area_menu.item(&MenuItemBuilder::with_id(format!("{AREA_MENU_PREFIX}{route}"), label).build(app)?);
     }
+    let area_menu = area_menu.build()?;
 
     #[cfg(target_os = "macos")]
     {
@@ -135,16 +166,18 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
 
         let view_menu = SubmenuBuilder::new(app, "View").item(&text_menu).separator().fullscreen().build()?;
 
-        // After the Console is closed, this is the way back to it: the
-        // Console itself, each of its areas, and the Simulator.
-        let mut window_menu = SubmenuBuilder::new(app, "Window")
+        // The way back to each window after it is closed or lost: the game,
+        // the Console, the Messages window and the Simulator, then the
+        // Console's areas in a submenu of their own.
+        let window_menu = SubmenuBuilder::new(app, "Window")
             .minimize()
             .separator()
-            .item(&console_item);
-        for item in &area_items { window_menu = window_menu.item(item); }
-        let window_menu = window_menu
-            .separator()
+            .item(&game_item)
+            .item(&console_item)
+            .item(&messages_item)
             .item(&simulator_item)
+            .separator()
+            .item(&area_menu)
             .separator()
             .close_window()
             .build()?;
@@ -181,9 +214,8 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             .separator()
             .about(Some(about))
             .build()?;
-        let mut view_menu = SubmenuBuilder::new(app, "View").item(&console_item);
-        for item in &area_items { view_menu = view_menu.item(item); }
-        let view_menu = view_menu.separator().item(&simulator_item).separator().item(&text_menu).separator().item(&settings_item).build()?;
+        let view_menu = SubmenuBuilder::new(app, "View").item(&game_item).item(&console_item).item(&messages_item).item(&simulator_item)
+            .separator().item(&area_menu).separator().item(&text_menu).separator().item(&settings_item).build()?;
         MenuBuilder::new(app).items(&[&view_menu, &help_menu]).build()
     }
 }
@@ -202,6 +234,15 @@ mod tests {
         }
         assert_eq!(pick(CONSOLE_MENU_ID), Some(MenuPick::Console(None)));
         assert_eq!(pick(SIMULATOR_MENU_ID), Some(MenuPick::Simulator));
+        // The game window and the Messages window have their own entries; the
+        // Console's Messages page is `console_area:comms`, under Console Area.
+        assert_eq!(pick(GAME_MENU_ID), Some(MenuPick::Game));
+        assert_eq!(pick(MESSAGES_MENU_ID), Some(MenuPick::Messages));
+        assert_eq!(pick("console_area:comms"), Some(MenuPick::Console(Some("comms".into()))));
+        let src = include_str!("menu.rs");
+        assert!(src.contains(r#"with_id(GAME_MENU_ID, "Game")"#) && src.contains(r#"with_id(MESSAGES_MENU_ID, "Messages")"#));
+        assert!(src.contains(r#"SubmenuBuilder::new(app, "Console Area")"#));
+        assert_eq!(crate::matrix::chat_window_label(None), "chat");
         // Not an area: nothing opens.
         assert_eq!(pick("console_area:decks"), None);
         assert_eq!(pick("console_area:armada/../x"), None);

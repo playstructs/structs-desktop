@@ -170,7 +170,7 @@ check('L6: the menu in the Console is 600 layout px wide (the window allowing)',
   w.__FIX__.mcp_raid_state = open8840(false);
   let people = await find('kes');
   const from = people.findIndex(r => r[0] === 'Kestrel 1-88');
-  check('a found player: Message, Send, Awards, Hulls, Versus, Raid <planet>, Watch <planet> on the map', people.slice(from, from + 8).map(r => r.join(' ')).join(' | ') === 'Kestrel 1-88 lab/dossier/1-88 | Message comms/dm/1-88 | Send assets/send/to/1-88 | Awards lab/dossier/1-88/awards | Hulls lab/dossier/1-88/hulls | Versus lab/dossier/1-88/versus | Raid Korrin II armada/raid/2-8840 | Watch Korrin II on the map map/2-8840', JSON.stringify(people.slice(from, from + 8)));
+  check('a found player: Message, Send, Awards, Hulls, Versus, Raid <planet>, Watch <planet> on the map', people.slice(from, from + 9).map(r => r.join(' ')).join(' | ') === 'Kestrel 1-88 lab/dossier/1-88 | Message comms/dm/1-88 | Send assets/send/to/1-88 | Awards lab/dossier/1-88/awards | Hulls lab/dossier/1-88/hulls | Versus lab/dossier/1-88/versus | Raid Korrin II armada/raid/2-8840 | Dossier of Korrin II lab/dossier/2-8840 | Watch Korrin II on the map map/2-8840', JSON.stringify(people.slice(from, from + 9)));
   const raidRow = rows().find(r => r.querySelector('.sx-name').textContent === 'Raid Korrin II');
   check('…the raid says the planet is open and what it holds, and leads to the Targets ticket', raidRow.children[2].textContent === 'Open · 124 ore' && raidRow.querySelector('.sx-key').textContent === '⌥6' && raidRow.classList.contains('sx-in') && calls(w, 'mcp_raid_state').at(-1).args.planetId === '2-8840');
   await key({ key: '4', code: 'Digit4', altKey: true });
@@ -189,11 +189,11 @@ check('L6: the menu in the Console is 600 layout px wide (the window allowing)',
   const outside = (q, data) => M.rows(q, {}, data || {}).map(r => [r.name, r.route]);
   check('over the game: the same verbs, Hulls and Versus among them', has(outside('tally'), 'Hull tally', 'lab/record/hulls') && has(outside('compare'), 'Versus', 'lab/record/versus') && has(outside('awards'), 'Awards', 'lab/record')
     && outside('1-3021').map(r => r[0]).join() === '1-3021,Message,Send,Awards,Hulls,Versus' && outside('versus 1-61')[0].join(' ') === 'Versus · 1-61 lab/dossier/1-61/versus'
-    && outside('1-88', { facts: { player: '1-88', planet: '2-8840', open: true, ore: 124, allied: false } }).map(r => r.join(' ')).slice(6).join(' | ') === 'Raid Korrin II armada/raid/2-8840 | Watch Korrin II on the map map/2-8840', JSON.stringify(outside('1-88', { facts: { player: '1-88', planet: '2-8840', open: true, ore: 124, allied: false } })));
+    && outside('1-88', { facts: { player: '1-88', planet: '2-8840', open: true, ore: 124, allied: false } }).map(r => r.join(' ')).slice(6).join(' | ') === 'Raid Korrin II armada/raid/2-8840 | Dossier of Korrin II lab/dossier/2-8840 | Watch Korrin II on the map map/2-8840', JSON.stringify(outside('1-88', { facts: { player: '1-88', planet: '2-8840', open: true, ore: 124, allied: false } })));
   /* A planet with no name of its own, under its owner: "their planet" (never the owner's name again, never a bare id as the verb's object). */
   {
     const un = M.rows('1-88', {}, { facts: { player: '1-88', planet: '2-9001', open: true, ore: 5, allied: false } });
-    check('under a player an unnamed planet is "their planet", its id in the quiet words', un.some(r => r.name === 'Raid their planet' && r.route === 'armada/raid/2-9001') && un.some(r => r.name === 'Watch their planet on the map' && r.route === 'map/2-9001' && r.desc === '2-9001')
+    check('under a player an unnamed planet is "their planet", its id in the quiet words', un.some(r => r.name === 'Raid their planet' && r.route === 'armada/raid/2-9001') && un.some(r => r.name === 'Watch their planet on the map' && r.route === 'map/2-9001' && r.desc !== '2-9001') && un.some(r => r.name === 'Dossier of their planet' && r.route === 'lab/dossier/2-9001')
       && !un.some(r => /2-9001/.test(r.name)), JSON.stringify(un.map(r => [r.name, r.desc, r.route])));
     const own = M.rows('1-194', {}, { planet: '2-9001', facts: { player: '1-194', planet: '2-9001', open: false, allied: true } });
     check('…and your own is "your planet"', own.some(r => r.name === 'Watch your planet on the map'), JSON.stringify(own.map(r => r.name)));
@@ -203,4 +203,22 @@ check('L6: the menu in the Console is 600 layout px wide (the window allowing)',
 
 check('the Console loads the menu before the shell', /<script src="menu\.js"><\/script><script src="shell\.js">/.test(read('frontend/console/index.html')));
 check('the shell keeps no list of its own', !/menuRows|ConsoleDestinations/.test(read('frontend/console/shell.js')));
+
+// ── Round 3 (2026-12-14) ───────────────────────────────────────────────────────────────────────────────
+{
+  const env = { rooms: () => M.ROOMS, needs() {}, holdAll() {} };
+  const hold = M.rows('hold', env, {});
+  check('R3 W10: "hold" is Hold all Orders first, above the screens that only hold the letters', hold[0].name === 'Hold all Orders' && hold[0].act === 'needs' && hold[0].hold === true && hold.findIndex(r => r.name === 'Open Assets ▸ Holdings') > 0, hold.slice(0, 4).map(r => r.name).join(' | '));
+  const rec = M.rows('rec', env, { people: [{ player_id: '1-501', username: 'Mirecurtain' }, { player_id: '1-502', username: 'Sparecrucible' }, { player_id: '1-503', username: 'Reckoner' }, { player_id: '1-504', username: 'Lorraine-Recamier' }] }).filter(r => r.group === 'PEOPLE' && !r.indent).map(r => r.name);
+  check('R3 W10: a name that begins with what was typed goes before one that holds it inside', rec.join(' | ') === 'Reckoner 1-503 | Lorraine-Recamier 1-504 | Mirecurtain 1-501 | Sparecrucible 1-502', rec.join(' | '));
+  const pl = M.rows('planet', env, { planet: '2-223' });
+  const di = pl.findIndex(r => r.route === 'lab/dossier/2-223'), mi = pl.findIndex(r => r.route === 'map/2-223');
+  check('R3 W10: "planet" offers your planet\'s DOSSIER as well as its map, the page first', di >= 0 && mi > di && /^Dossier of /.test(pl[di].name), pl.map(r => r.name + '→' + r.route).join(' | '));
+  const un = M.rows('1-88', env, { facts: { player: '1-88', planet: '2-112092', open: false, allied: false } });
+  check('R3 W10: a player\'s planet rows never use the raw planet id as their words', un.filter(r => /planet/.test(r.name)).length === 2 && un.filter(r => /planet/.test(r.name)).every(r => !/2-112092/.test(r.name + ' ' + r.desc)), JSON.stringify(un.filter(r => /planet/.test(r.name))));
+  const de = M.rows('deactivate', env, {});
+  check('R3 M1: "deactivate" finds the act, and a struct id offers it on the struct\'s page', de.some(r => r.name === 'Deactivate a struct' && r.route === 'lab/dossier') && M.rows('5-2300', env, {}).some(r => r.name === 'Activate or deactivate' && r.route === 'lab/dossier/5-2300'), de.map(r => r.name).join(' | '));
+  check('R3 W1: a guild-mate with no power routes to the station\'s allocate form with the watts and the player', M.needRoute({ kind: 'dark', plan: { args: { substation_id: '4-1', need_share_mw: 10270000, share_mw: 7361119, dark: [{ id: '1-4384', ours: false }] } } }) === 'energy/grid/allocate/4-1?need=10270&for=1-4384' && M.needRoute({ kind: 'dark', plan: { args: { substation_id: '4-1', dark: [{ id: '1-271', ours: true }] } } }) === 'armada/roster/1-271');
+}
+
 done();

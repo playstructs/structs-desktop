@@ -6,7 +6,8 @@
 //! afford this round:
 //!
 //! ```text
-//! energy_room = max(0, guild substation supportable_more)     // keeper-exact dilution, 4 kW each
+//! energy_room = max(0, ⌊station usable ÷ floor⌋ − connections)  // keeper-exact dilution; floor = the heaviest
+//!                                                             // online replicant's need, never under min_share (4 kW)
 //! hash_room   = 0             if the GPU budget is saturated or load1/cores > cpu_ceiling
 //!             = 1             if the hasher backlog is over pending_per_worker × workers
 //!             = max_per_round otherwise
@@ -310,6 +311,47 @@ pub struct Signals {
     pub hasher_workers: usize,
     pub replicants: usize,
     pub bridge_up: bool,
+    /// The share each connection must keep, mW: the configured floor or, when
+    /// larger, what the heaviest online replicant needs from the station
+    /// (`real_floor`). 0 = not read.
+    pub energy_floor: f64,
+    /// "heaviest" when a replicant's real need set the floor, else "floor".
+    pub energy_floor_basis: &'static str,
+    /// How many online replicants need more than the configured floor.
+    pub over_floor: usize,
+}
+
+/// Pure: the share a station must keep for every one of ours to stay online.
+/// The chain splits a station equally (`connectionCapacity = usable ÷
+/// connections`, grid_context.go) and a player is online while `load +
+/// structsLoad ≤ own capacity + share` (player_cache.go getPowerHeadroom), so
+/// the room for more connections ends where the share falls under the HEAVIEST
+/// need, not under a nominal floor. `needs` are `load + structs_load −
+/// capacity` per replicant; one already needing more than `share_now` is dark
+/// today and is left out (it cannot go dark again). Returns `(floor, basis,
+/// how many need more than min_share)`.
+pub fn real_floor(min_share: f64, share_now: f64, needs: impl Iterator<Item = f64>) -> (f64, &'static str, usize) {
+    let mut heaviest = 0.0_f64;
+    let mut over = 0usize;
+    for n in needs {
+        if !n.is_finite() || n <= 0.0 || (share_now > 0.0 && n > share_now) {
+            continue;
+        }
+        if n > min_share {
+            over += 1;
+        }
+        heaviest = heaviest.max(n);
+    }
+    if heaviest > min_share { (heaviest, "heaviest", over) } else { (min_share, "floor", over) }
+}
+
+/// What each of our replicants needs from its station, mW (roster sweep).
+fn replicant_needs() -> Vec<f64> {
+    crate::mcp::roster_cache::all_rows()
+        .iter()
+        .filter(|r| r.index.is_some() && r.err.is_none())
+        .map(|r| r.load + r.structs_load - r.capacity)
+        .collect()
 }
 
 /// `(room, binding reason)`. The reason names what stopped the room reaching
@@ -515,6 +557,7 @@ async fn guild_power(fresh: bool) -> Option<crate::mcp::guild_power::GuildPower>
 }
 
 fn signals(gp: Option<&crate::mcp::guild_power::GuildPower>, cfg: &AutoReplicateConfig) -> Signals {
+    let (floor, basis, over) = real_floor(cfg.min_share_mw, gp.map(|g| g.sub_connection_capacity).unwrap_or(0.0), replicant_needs().into_iter());
     let energy_room = gp.map(|g| {
         if g.sub_capacity <= 0.0 {
             // No entry substation resolved: the create gate treats this as
@@ -524,11 +567,14 @@ fn signals(gp: Option<&crate::mcp::guild_power::GuildPower>, cfg: &AutoReplicate
             0
         } else {
             let available = g.available();
-            crate::mcp::guild_power::derive_headroom(available, g.sub_connection_count, cfg.min_share_mw).1
+            crate::mcp::guild_power::derive_headroom(available, g.sub_connection_count, floor).1
         }
     });
     Signals {
         energy_room,
+        energy_floor: floor,
+        energy_floor_basis: basis,
+        over_floor: over,
         gpu_saturated: capacity::saturation(capacity::Resource::Gpu).is_some(),
         cpu_load: cpu_load_1m(),
         hasher_pending: crate::hasher::pool::pending_len(),
@@ -801,6 +847,10 @@ pub async fn terminal_replication(app: tauri::AppHandle, request_id: Option<Stri
                         "queue": queue,
                         "after_queue_mw": if queue > 0 { Some(crate::mcp::guild_power::cap_share(after, g.sub_connection_max)) } else { None },
                         "min_share_mw": cfg.min_share_mw,
+                        // The floor the room is sized at: the heaviest need among ours when that is over the configured floor.
+                        "floor_mw": sig.energy_floor,
+                        "floor_basis": sig.energy_floor_basis,
+                        "over_floor": sig.over_floor,
                         "supportable_more": sig.energy_room,
                     })
                 }
@@ -883,7 +933,7 @@ pub fn limit_of(why: Option<&str>, room: usize, waiting: usize, sig: &Signals, c
     }
     let (what, at, state) = match why {
         "energy" => ("power", sub.0.to_string(), {
-            let (share, floor) = crate::mcp::tools::format::power_pair(sub.1, cfg.min_share_mw);
+            let (share, floor) = crate::mcp::tools::format::power_pair(sub.1, if sig.energy_floor > 0.0 { sig.energy_floor } else { cfg.min_share_mw });
             format!("share {share} of {floor}")
         }),
         "chain" => ("power", sub.0.to_string(), "unread".to_string()),
@@ -1045,8 +1095,27 @@ mod tests {
         assert_eq!(limit_of(why, room, 3, &at_ceiling, &cfg, ("4-7", 2.5e6)).unwrap()["words"], "Limit · ceiling · 500 of 500");
     }
 
+    /// The live account, 2026-12-14 (review 3, Fix first 8): 4-1 usable 37,453,374,000 mW over 5,088 connections
+    /// (share 7.36 KW). Sized at the 4 KW floor the room read 4,275; 262 replicants need 6.11 KW, so the first of
+    /// ours goes dark after 1,041 more connections.
+    #[test]
+    fn the_floor_is_the_heaviest_online_need_not_the_nominal_floor() {
+        let usable = 37_453_374_000.0_f64;
+        let share = usable / 5088.0;
+        let needs = || [4_635_000.0, 6_110_000.0, 2_500_000.0, 4_000_000.0, 7_900_000.0, f64::NAN, -25_000.0].into_iter();
+        let (floor, basis, over) = real_floor(4_000_000.0, share, needs());
+        assert_eq!((floor, basis, over), (6_110_000.0, "heaviest", 2), "7.9 KW is dark already and is left out; 4.0 KW is not over the floor");
+        assert_eq!(crate::mcp::guild_power::derive_headroom(usable, 5088, floor).1, 1041);
+        assert_eq!(crate::mcp::guild_power::derive_headroom(usable, 5088, 4_000_000.0).1, 4275, "the old sizing");
+        // Light replicants, or none read yet: the configured floor stands.
+        assert_eq!(real_floor(4_000_000.0, share, [2_500_000.0].into_iter()), (4_000_000.0, "floor", 0));
+        assert_eq!(real_floor(4_000_000.0, share, std::iter::empty()), (4_000_000.0, "floor", 0));
+        // A share not read (0) leaves no one out.
+        assert_eq!(real_floor(4_000_000.0, 0.0, [9_000_000.0].into_iter()).0, 9_000_000.0);
+    }
+
     fn sig() -> Signals {
-        Signals { energy_room: Some(10), gpu_saturated: false, cpu_load: Some(0.3), hasher_pending: 0, hasher_workers: 8, replicants: 100, bridge_up: true }
+        Signals { energy_room: Some(10), gpu_saturated: false, cpu_load: Some(0.3), hasher_pending: 0, hasher_workers: 8, replicants: 100, bridge_up: true, ..Default::default() }
     }
 
     #[test]

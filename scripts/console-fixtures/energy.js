@@ -17,7 +17,7 @@
     destinations: [{ key: 'mine', id: '4-12', connections: 4, sharing: { allocation_id: '6-3', power_mw: 1500000 } }, { key: 'guild', id: '4-3', connections: 4852 }],
     rented_total_mw: 2000000, rentals: [rented],
     selling: { provider_id: '10-31', substation_id: '4-12', offered_mw: 5000000, sold_mw: 2000000, agreements: 1, income_g_day: 212 },
-    offers: [], block_secs: 5.3, online_plan: { infuse_g: 0, pause: [] },
+    offers: [], block_secs: 5.28, online_plan: { infuse_g: 0, pause: [] },
     keep: { enabled: false, target_builds: 0, reserve_grams: 10, interval_secs: 600 },
     infuse: { enabled: true, keep_grams: 500, interval_secs: 600, target_builds: 0, keep_powered_migrated: true },
   };
@@ -25,7 +25,7 @@
   const cells = [
     { id: ME, name: 'You', group: 'other', key: '4-12', substation: '4-12', share_mw: 1500000, capacity_mw: 8000000, draw_mw: 9200000, headroom_mw: 300000, dark: false, level: 4, stored_ore_g: 3, ready: null },
     { id: '1-271', name: 'Vanta-018', group: 'productive', key: '4-12', substation: '4-12', share_mw: 1500000, capacity_mw: 0, draw_mw: 1200000, headroom_mw: 300000, dark: false, level: 2, stored_ore_g: 1, ready: null },
-    { id: '1-272', name: 'Vanta-019', group: 'productive', key: '4-12', substation: '4-12', share_mw: 1500000, capacity_mw: 0, draw_mw: 1400000, headroom_mw: 100000, dark: false, level: 1, stored_ore_g: 0, ready: null },
+    { id: '1-272', name: 'Lorraine-Hamilton', group: 'productive', key: '4-12', substation: '4-12', share_mw: 1500000, capacity_mw: 0, draw_mw: 1400000, headroom_mw: 100000, dark: false, level: 1, stored_ore_g: 0, ready: null },
     { id: '1-273', name: 'Vanta-021', group: 'bait', key: '4-3', substation: '4-3', share_mw: 5000, capacity_mw: 0, draw_mw: 300000, headroom_mw: -295000, dark: true, level: 0, stored_ore_g: null, ready: null },
   ];
   const wall = {
@@ -40,16 +40,18 @@
      connections take through it. 4-12 is named by its owner; 4-3 (the guild's entry station) has no name, like most. */
   const substations = { ok: true, owner: ME, guild_id: '0-1', substations: [
     { id: '4-12', name: 'North Ring', owner: ME, guild_owned: false, closing: false, connection_count: 4, capacity_mw: 10000000, load_mw: 2000000, usable_mw: 7000000, usable_total_mw: 9000000, share_mw: 1500000, uncapped_share_mw: 1750000, connection_max_mw: 1500000, connection_max_exact_mw: '1500000', capped: true, can_update: true, standing: 'you own it', dark: 0, drawn_mw: 3900000, members_read: 4, joined: 3 },
-    { id: '4-3', owner: '0-1', guild_owned: true, closing: false, connection_count: 4852, capacity_mw: 27000000, load_mw: 0, usable_mw: 24300000, usable_total_mw: 24300000, share_mw: 5000, uncapped_share_mw: 5008, connection_max_mw: 5000, connection_max_exact_mw: '5000', capped: true, can_update: false, standing: null, dark: 1, dark_need_mw: 295000, drawn_mw: 23800000, members_read: 4852, joined: 1 },
+    { id: '4-3', owner: '0-1', guild_owned: true, closing: false, connection_count: 4852, capacity_mw: 27000000, load_mw: 0, usable_mw: 24300000, usable_total_mw: 24300000, share_mw: 5000, uncapped_share_mw: 5008, connection_max_mw: 5000, connection_max_exact_mw: '5000', capped: true, can_update: false, standing: null, dark: 2, dark_need_mw: 10270000, drawn_mw: 23800000, members_read: 4852, joined: 1 },
   ] };
   /* Every allocation the player controls (their sum is the player's load_mw), and every substation on the chain. */
   const allocations = { player_id: ME, mw_per_kw: 1000000, budget: { capacity_mw: 8000000, load_mw: 2000000, structs_load_mw: 7200000, capacity_secondary_mw: 2000000, allocatable_mw: 800000, available_mw: 800000, online: true },
     allocations: [{ id: '6-3', controller: ME, creator: 'structs1you', source_object_id: ME, destination_id: '4-12', type: 'dynamic', locked: false, power_mw: 1500000 },
       { id: '6-9', controller: ME, creator: 'structs1you', source_object_id: ME, destination_id: '4-9', type: 'dynamic', locked: false, power_mw: 500000 }],
-    substations: [{ id: '4-12', name: 'North Ring', capacity_mw: 10000000, load_mw: 2000000, connection_count: 4, connection_capacity_mw: 1500000, connection_max_mw: 1500000 },
-      { id: '4-3', name: '', capacity_mw: 27000000, load_mw: 0, connection_count: 4852, connection_capacity_mw: 5000, connection_max_mw: 5000 },
-      { id: '4-9', name: '', capacity_mw: 600000, load_mw: 0, connection_count: 2, connection_capacity_mw: 270000, connection_max_mw: 0 },
-      { id: '4-40', name: 'Far Dock', capacity_mw: 90000000, load_mw: 0, connection_count: 0, connection_capacity_mw: 81000000, connection_max_mw: 0 }] };
+    /* Whose each station is and who sits on it (substations.rs station_who). 4-9 is the live shape of the station the
+       player feeds: another player's, powering another guild whose name the pixel face cannot draw. */
+    substations: [{ id: '4-12', name: 'North Ring', capacity_mw: 10000000, load_mw: 2000000, connection_count: 4, connection_capacity_mw: 1500000, connection_max_mw: 1500000, owner: ME, owner_name: 'You', closing: false, guild_id: '0-1', guild_name: 'Orbital Hydro', guild_members: 4, players_read: 4 },
+      { id: '4-3', name: '', capacity_mw: 27000000, load_mw: 0, connection_count: 4852, connection_capacity_mw: 5000, connection_max_mw: 5000, owner: '0-1', owner_name: 'Orbital Hydro', closing: false, guild_id: '0-1', guild_name: 'Orbital Hydro', guild_members: 4852, players_read: 4852 },
+      { id: '4-9', name: '', capacity_mw: 600000, load_mw: 0, connection_count: 2, connection_capacity_mw: 270000, connection_max_mw: 0, owner: '1-404', owner_name: 'Lorraine-Hamilton', closing: false, guild_id: '0-5', guild_name: '우주상사', guild_members: 2, players_read: 2 },
+      { id: '4-40', name: 'Far Dock', capacity_mw: 90000000, load_mw: 0, connection_count: 0, connection_capacity_mw: 81000000, connection_max_mw: 0, owner: '1-902', closing: false }] };
   function capPreview(a) {
     const value = Number(a.args.value);
     return { ok: true, signed_as: signedAs, problems: [], warnings: value && value < 1400000 ? ['1 connected player(s) lose power at ' + value / 1e6 + 'KW per player'] : [],
@@ -62,22 +64,26 @@
   const market = { at_ms: 1796000000000, height: HEIGHT, providers: [
     /* The player's own offer is in the market read too, and it is the cheapest: it is never something to rent. */
     { id: '10-31', kind: 'provider', icon: 'icon-transfers', title: 'Provider 10-31', subtitle: 'From You', rows: [], actions: [], owner: { id: ME, name: 'You', tag: 'OH', pfp_attrs: null }, policy: 'openMarket',
-      provider: { rate_amount: 2, rate_denom: 'ualpha', denom_label: 'μg Alpha', capacity_min: 1000000, capacity_max: 5000000, capacity_min_text: '1 kW', capacity_max_text: '5 kW', duration_min: 100, duration_max: 5000, duration_min_text: '9m', duration_max_text: '7h', open: true, rate_ualpha_per_mw_block: 2, alpha_per_kw_day: 8151, fx_source: 'alpha' } },
+      provider: { rate_amount: 2, rate_denom: 'ualpha', denom_label: 'μg Alpha', capacity_min: 1000000, capacity_max: 5000000, capacity_min_text: '1 kW', capacity_max_text: '5 kW', duration_min: 100, duration_max: 5000, duration_min_text: '9m', duration_max_text: '7h', open: true, rate_ualpha_per_mw_block: 2, alpha_per_kw_day: 32727.272727272728, fx_source: 'alpha', substation_id: '4-12', station_available_mw: 7000000 } },
     { id: '10-7', kind: 'provider', icon: 'icon-transfers', title: 'Provider 10-7', subtitle: 'From [TDW] Tidewright', rows: [], actions: [], owner: { id: '1-88', name: 'Tidewright', tag: 'TDW', pfp_attrs: null }, policy: 'openMarket',
-      provider: { rate_amount: 1, rate_denom: 'ualpha', denom_label: 'ualpha', capacity_min: 100000, capacity_max: 4000000, capacity_min_text: '100 W', capacity_max_text: '4 kW', duration_min: 100, duration_max: 5000, duration_min_text: '9m', duration_max_text: '7h', open: true, rate_ualpha_per_mw_block: 1, alpha_per_kw_day: 16302, fx_source: 'alpha' } },
+      provider: { rate_amount: 1, rate_denom: 'ualpha', denom_label: 'ualpha', capacity_min: 100000, capacity_max: 4000000, capacity_min_text: '100 W', capacity_max_text: '4 kW', duration_min: 100, duration_max: 5000, duration_min_text: '9m', duration_max_text: '7h', open: true, rate_ualpha_per_mw_block: 1, alpha_per_kw_day: 16363.636363636364, fx_source: 'alpha',
+        /* (The station is named and its room is not sent: the screen works it out from the station's own record.) */
+        substation_id: '4-40' } },
     { id: '10-9', kind: 'provider', icon: 'icon-transfers', title: 'Provider 10-9', subtitle: 'From Cinder Works', rows: [], actions: [], owner: { id: '1-902', name: 'Cinder Works', tag: null, pfp_attrs: null }, policy: 'openMarket',
       provider: { rate_amount: 2, rate_denom: 'uguild.0-7', denom_label: 'ide', capacity_min: 1000000, capacity_max: 12500000, capacity_min_text: '1 kW', capacity_max_text: '12.5 kW', duration_min: 100, duration_max: 20000, duration_min_text: '9m', duration_max_text: '1d', open: true, rate_ualpha_per_mw_block: 2.4, alpha_per_kw_day: 39125, fx_source: 'guild bank', denom_display: 'tide' } },
     /* An unnamed seller: the chain has no name for the player, only the guild tag and the id. */
     { id: '10-14', kind: 'provider', icon: 'icon-transfers', title: 'Provider 10-14', subtitle: 'From 1-170', rows: [], actions: [], owner: { id: '1-170', name: null, tag: 'OH', pfp_attrs: null }, policy: 'openMarket',
-      provider: { rate_amount: 1, rate_denom: 'uguild.0-1', denom_label: 'eep', capacity_min: 1000, capacity_max: 1000000000, capacity_min_text: '1W', capacity_max_text: '1MW', duration_min: 100, duration_max: 1000000, duration_min_text: '9m', duration_max_text: '61d', open: true, rate_ualpha_per_mw_block: 0.0000189, alpha_per_kw_day: 0.3091560335310851, fx_source: 'guild bank', denom_display: 'bleep' } },
+      provider: { rate_amount: 1, rate_denom: 'uguild.0-1', denom_label: 'eep', capacity_min: 1000, capacity_max: 1000000000, capacity_min_text: '1W', capacity_max_text: '1MW', duration_min: 100, duration_max: 1000000, duration_min_text: '9m', duration_max_text: '61d', open: true, rate_ualpha_per_mw_block: 0.0000189, alpha_per_kw_day: 0.3091560335310851, fx_source: 'guild bank', denom_display: 'bleep',
+        /* The live case (10-1, 10-2): it advertises 1 MW from a station that takes in 960 W and so gives 864 W. */
+        substation_id: '4-4', station_available_mw: 864000 } },
     { id: '10-11', kind: 'provider', icon: 'icon-transfers', title: 'Provider 10-11', subtitle: 'From Sable Grid', rows: [], actions: [], owner: { id: '1-1204', name: 'Sable Grid', tag: null, pfp_attrs: null }, policy: 'guildMarket',
       provider: { rate_amount: 1, rate_denom: 'uguild.0-5', denom_label: 'ack', denom_display: 'snack', capacity_min: 50000, capacity_max: 400000, capacity_min_text: '50 W', capacity_max_text: '400 W', duration_min: 50, duration_max: 500, duration_min_text: '4m', duration_max_text: '44m', open: false, rate_ualpha_per_mw_block: 3.3e-7, alpha_per_kw_day: 0.005455090909090909, fx_source: 'guild bank' } },
   /* The backend's own summary is over EVERY offer on the chain: its lowest is the guild-only one, its median the player's own. */
-  ], best_alpha_per_kw_day: 0.005455090909090909, median_alpha_per_kw_day: 8151, priced: 5, unpriced: 0, open_capacity_mw: 1021500000 };
+  ], best_alpha_per_kw_day: 0.005455090909090909, median_alpha_per_kw_day: 8151, priced: 5, unpriced: 0, open_capacity_mw: 22364000 };
 
   const provider = { id: '10-31', owner: ME, guild_owned: false, substation_id: '4-12', substation_closing: false, rate: { denom: 'ualpha', amount: '2' }, access: 'openMarket',
     capacity_min: 1000000, capacity_max: 5000000, duration_min: 100, duration_max: 5000, provider_penalty: '0', consumer_penalty: '0', earnings: [{ denom: 'ualpha', amount: '1840000000' }], collateral: [],
-    agreements: [{ id: '11-41', owner: '1-77', capacity_mw: 2000000, start_block: 4040000, end_block: 4060000, blocks_left: 10000 }], sold_mw: 2000000, income_per_block: 4000000, agreements_error: null };
+    agreements: [{ id: '11-41', owner: '1-77', capacity_mw: 2000000, start_block: 4040000, end_block: 4060000, blocks_left: 10000 }], sold_mw: 2000000, income_per_block: 4000000, agreements_error: null, station_available_mw: 7000000 };
   function providerPreview(a) {
     const words = { withdraw: '10-31 pays out its earnings', delete: 'Delete 10-31', access: '10-31 sells to ' + ((a.args && a.args.policy) || '?'), capacity_max: 'Largest contract ' + (a.args && a.args.value) + ' mW' };
     return { ok: true, signed_as: signedAs, problems: [], warnings: a.action === 'delete' ? ['1 open agreement(s) close at the provider penalty'] : [], provider_id: a.providerId, action: a.action, summary: words[a.action] || a.action,
@@ -108,7 +114,15 @@
 
   Object.assign(window.__FIX__, {
     terminal_energy: energy,
-    viz_wall: a => (a.station ? { ...wall, cells: cells.filter(c => c.substation === a.station), substations: wall.substations.filter(s => s.id === a.station) } : a.scope === 'armada' ? wall : { ...wall, scope: a.scope, scope_word: 'Orbital Hydro' }),
+    /* The guild's wall holds members who are not the player's own: Bolo (the live needs-you row: no power on the entry
+       station, 71 days idle) and the guild's owner, who is on no station at all. */
+    viz_wall: a => {
+      const guild = /^guild:/.test(a.scope || ''), all = guild ? [...cells, { id: '1-4384', name: 'Bolo', group: 'other', key: '4-3', substation: '4-3', share_mw: 5000, capacity_mw: 0, draw_mw: 10270000, headroom_mw: -10265000, dark: true, level: 0, stored_ore_g: 0, ready: null },
+        { id: '1-1', name: '1-1', group: 'other', key: 'none', substation: null, share_mw: null, capacity_mw: 0, draw_mw: 25000, headroom_mw: -25000, dark: true, level: 0, stored_ore_g: 0, ready: null }] : cells;
+      const subsOf = guild ? wall.substations.map(s => (s.id === '4-3' ? { ...s, members_in_scope: 2, dark: 2, largest_need_mw: 10270000 } : s)) : wall.substations;
+      if (a.station) return { ...wall, scope: a.scope, cells: all.filter(c => c.substation === a.station), substations: subsOf.filter(s => s.id === a.station) };
+      return guild ? { ...wall, scope: a.scope, scope_word: 'Orbital Hydro', cells: all, substations: subsOf } : wall;
+    },
     mcp_orders_status: { orders: [{ id: 'infuse', name: 'Infuse', group: 'economy', room: 'industry', scope: 'primary', state: 'running', budget: { used: 0, limit: 6, unit: 'infuses/h' }, set_by: { actor: 'YOU', at_ms: 0 }, spends_charge: false, on: true },
       { id: 'sweep', name: 'Sweep', group: 'economy', room: 'industry', scope: 'armada', state: 'running', budget: { used: 2, limit: 25, unit: 'sends/h' }, set_by: { actor: 'YOU', at_ms: 0 }, spends_charge: true, on: true }], counts: {}, rooms: {}, signing: {}, held: [] },
     mcp_orders_hold: { held: ['infuse'], dropped_writes: 0, dropped: [], resume_n: 1, newly: ['infuse'] },
@@ -118,7 +132,7 @@
         { index: 3, player_id: '1-271', name: 'Vanta-018', chain_name: null, role: 'productive', alpha_ualpha: 40500000000, ore: 0, load: 0, capacity: 0, structs_load: 1200000, err: null }] },
     mcp_profiles_get: { profiles: [{ id: 'productive' }], assignments: [] },
 
-    mcp_infusions: { player_id: ME, address: 'structs1you', guild_id: '0-1',
+    mcp_infusions: { player_id: ME, address: 'structs1you', guild_id: '0-1', diversity_bonus_mw: 100000,
       infusions: [{ key: '3-12|structs1you', destination_type: 'reactor', destination_id: '3-12', destination_label: '3-12 · Aaa', guild_id: '0-1', validator: 'structsvaloper1aaa', moniker: 'Aaa', validator_jailed: false, validator_status: 'BOND_STATUS_BONDED',
         player_id: ME, player_name: 'You', hd_index: 0, address: 'structs1you', vault_held: false, fuel_ualpha: 50000000, power_mw: 1250000, capacity_mw: 1200000, commission: 0.04, commission_mw: 50000, ratio: 1, defusing_ualpha: 0, dead: false, generator_disabled: false, reversible: true, destroyed: false,
         holder_grid: { capacity_mw: 10000000, load_mw: 2000000, structs_load_mw: 7200000, capacity_secondary_mw: 0, allocatable_mw: 800000 } },
@@ -147,7 +161,11 @@
     terminal_contribution_sources: { operator: ME, players: [{ id: ME, name: 'You' }, { id: '1-271', name: 'Vanta-018' }] },
     terminal_contribution_source: a => ({ player_id: a.player, name: a.player === ME ? 'You' : 'Vanta-018', own_mw: 8000000, load_mw: 2000000, headroom_mw: 800000, incoming_mw: 1500000, substation: { id: '4-12' },
       destinations: [{ key: 'mine', id: '4-12', connections: 4, sharing: a.player === ME ? { allocation_id: '6-3', power_mw: 1500000 } : null }] }),
-    terminal_contribution_estimate: a => ({ additional_mw: null, station: a.substationId, connections: '4', cap_mw: '1500000', current_mw: '1500000', projected_mw: String(1500000 + Math.round(a.changeMw / 4)), height: HEIGHT }),
+    /* With a target share the backend answers the power that lifts every connection to it (station 4-3: 4,852 connections
+       at 5 W each, 90% of what comes in handed out). */
+    terminal_contribution_estimate: a => (a.substationId === '4-3'
+      ? { additional_mw: a.targetShareMw ? String(Math.ceil((Number(a.targetShareMw) * 4852) / 0.9) - 27000000) : null, station: '4-3', connections: '4852', cap_mw: '0', current_mw: '5008', projected_mw: String(Math.floor(((27000000 + (a.targetShareMw ? Math.ceil((Number(a.targetShareMw) * 4852) / 0.9) - 27000000 : a.changeMw)) * 0.9) / 4852)), height: HEIGHT }
+      : { additional_mw: null, station: a.substationId, connections: '4', cap_mw: '1500000', current_mw: '1500000', projected_mw: String(1500000 + Math.round(a.changeMw / 4)), height: HEIGHT }),
     terminal_contribute_power: a => (a.plan.additional ? { ok: true, allocation_id: '6-3', power_mw: (a.plan.sharing ? a.plan.sharing.power_mw : 0) + a.plan.additional, substation_id: a.plan.destination } : { ok: true, stopped: '6-3' }),
 
     terminal_market: market,

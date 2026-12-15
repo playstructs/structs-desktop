@@ -299,9 +299,9 @@ check('merged: a command no room on screen answers still has an owner', (await g
   const tk = da.querySelector('.sx-float');
   const val = [...tk.querySelectorAll('.sx-ticket-value')];
   check('F4: a ticket is a named modal dialog and the keys start on CANCEL, never on the verb that signs', tk.getAttribute('role') === 'dialog' && tk.getAttribute('aria-modal') === 'true' && tk.getAttribute('aria-label') === 'Retune' && da.activeElement.textContent === 'CANCEL', da.activeElement.textContent);
-  check('F6 / W-10: a ticket\'s label is read whole too (it wraps, no ellipsis class)', [...tk.querySelectorAll('.sx-ticket-row')].every(r => r.firstChild.classList.contains('sx-ticket-label') && !r.firstChild.classList.contains('el')) && /\.sx-ticket-row > \.sx-ticket-label \{[^}]*white-space: normal[^}]*overflow-wrap: break-word[^}]*text-overflow: clip[^}]*flex: 0 0 auto/.test(css));
+  check('F6 / W-10: a ticket\'s label is read whole too (it wraps, no ellipsis class)', [...tk.querySelectorAll('.sx-ticket-row')].every(r => r.firstChild.classList.contains('sx-ticket-label') && !r.firstChild.classList.contains('el')) && /\.sx-ticket-row > \.sx-ticket-label \{[^}]*white-space: normal[^}]*overflow-wrap: normal[^}]*word-break: keep-all[^}]*text-overflow: clip[^}]*flex: 0 0 auto/.test(css) && /\.sx-ticket-rows > \.sui-data-card-body \{ display: grid; grid-template-columns: fit-content\(60%\) minmax\(0, 1fr\)/.test(css) && /\.sx-ticket-row \{ display: contents; \}/.test(css));
   check('a ticket\'s values are whole: they wrap, nothing is cut', val.length === 3 && val[0].textContent === long.toUpperCase().replace('Α', 'α') && tk.querySelectorAll('.sx-ticket-row').length === 3 && /\.sx-ticket-row > \.sx-ticket-value \{[^}]*white-space: normal[^}]*overflow-wrap: anywhere/.test(css) && !tk.querySelector('.sx-ticket-row .el:last-child'), val[0] && val[0].textContent);
-  check('…it is as tall as its wrapped rows need, and scrolls its rows past the window', parseFloat(tk.style.height) > 150 + 3 * 18 && /\.sx-ticket > \.sx-fit > \.sx-ticket-rows \{[^}]*overflow: hidden auto/.test(css), tk.style.height);
+  check('…it is as tall as its wrapped rows need, and scrolls its rows past the window', parseFloat(tk.style.height) > 150 + 3 * 18 && /\.sx-ticket > \.sx-fit > \.sx-ticket-rows > \.sui-data-card-body \{[^}]*overflow: hidden auto[^}]*scrollbar-gutter: stable/.test(css), tk.style.height);
   [...tk.querySelectorAll('a')].find(x => x.textContent === 'RETUNE').click(); await settle(a, 80);
   check('a signed act is said', signed === 1 && /Retune: Retuned/.test(live.textContent), live.textContent);
   [...da.querySelectorAll('.sx-float a')].find(x => x.textContent === 'DONE').click(); await done1;
@@ -423,4 +423,78 @@ check('merged: a command no room on screen answers still has an owner', (await g
     check('W14: a float marks its lower edge while there is more below', /\.sx-float\.sx-more-down::after/.test(css) && /classList\.toggle\('sx-more-down'/.test((await import('node:fs')).readFileSync(new URL('../../frontend/console/shell.js', import.meta.url), 'utf8')));
   }
 }
+
+// ── Round 3 (2026-12-14) ───────────────────────────────────────────────────────────────────────────────
+{
+  const fs = await import('node:fs');
+  const css3 = fs.readFileSync(new URL('../../frontend/console/kit.css', import.meta.url), 'utf8'), src3 = fs.readFileSync(new URL('../../frontend/console/shell.js', import.meta.url), 'utf8');
+  const r3 = await boot({ hash: '#armada', rooms: ['armada'], fixtures: ['armada'] });
+  const K = r3.Kit, d3 = r3.document;
+  // Fix first 2: the ticket
+  const names = ['Harvest', 'Build', 'Sweep', 'Defend', 'Response', 'Delegation', 'Rebuild losses', 'Damage control', 'Cluster work', 'Cluster sign', 'Queued acts dropped', 'Signs · move 1 · raid proof 1 · 2 signatures'];
+  const tk = r3.Shell.ticket({ title: 'Hold all orders', rows: names.map(n => [n, 'HOLDS · 3048 REPLICANTS']), verb: 'HOLD ALL', tone: 'destructive', sign: async () => ({ message: 'held' }) });
+  await settle(r3, 160);
+  const fl = d3.querySelector('.sx-float'), body = fl.querySelector('.sx-ticket-rows > .sui-data-card-body');
+  check('R3 Fix 2: ticket rows are one grid: the label column is sized by its longest label and breaks between words only', /\.sx-ticket-rows > \.sui-data-card-body \{ display: grid; grid-template-columns: fit-content\(60%\) minmax\(0, 1fr\)/.test(css3) && /\.sx-ticket-row > \.sx-ticket-label \{[^}]*overflow-wrap: normal; word-break: keep-all/.test(css3) && !/\.sx-ticket-label \{[^}]*overflow-wrap: (anywhere|break-word)/.test(css3) && /\.sx-ticket-row > \.sp \{ display: none; \}/.test(css3));
+  check('R3 Fix 2: every label is whole in the page (twelve rows, the longest realistic names)', body.querySelectorAll('.sx-ticket-row').length === 12 && [...body.querySelectorAll('.sx-ticket-label')].map(l => l.textContent).join('|') === names.map(n => n.toUpperCase()).join('|'));
+  check('R3 Fix 2: the rows scroll in a lane of their own; CANCEL and the verb are outside the scroller', /\.sx-ticket > \.sx-fit > \.sx-ticket-rows > \.sui-data-card-body \{[^}]*overflow: hidden auto; scrollbar-gutter: stable/.test(css3) && /\.sx-ticket > \.sx-fit > \.ln, \.sx-ticket > \.sx-fit > \.col \{ flex: none; \}/.test(css3) && !body.contains([...fl.querySelectorAll('a')].find(a => a.textContent === 'HOLD ALL')) && /const grow = \(\) =>/.test(src3));
+  [...fl.querySelectorAll('a')].find(a => a.textContent === 'CANCEL').click(); await tk;
+  // focus goes back to what was pressed, even when the browser gave it no focus (WebKit)
+  const opener = K.btn('OPEN IT', 'primary', () => r3.Shell.float({ w: 200, h: 100, render(fit) { fit.append(K.L('X')); } }));
+  d3.getElementById('workspace').append(opener);
+  d3.body.focus(); if (d3.activeElement && d3.activeElement.blur) d3.activeElement.blur();
+  opener.dispatchEvent(new r3.MouseEvent('mousedown', { bubbles: true })); opener.click(); await settle(r3, 30);
+  d3.dispatchEvent(new r3.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await settle(r3, 30);
+  check('R3 §6: Escape hands the keys back to the control that opened the float, focused or only pressed', d3.activeElement === opener, d3.activeElement && d3.activeElement.textContent);
+  const al = d3.getElementById('sx-alerts');
+  d3.activeElement.blur(); r3.Shell.needs(); await settle(r3, 40);
+  d3.dispatchEvent(new r3.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await settle(r3, 30);
+  check('R3 §6: Escape from the needs-you panel puts the keys on its icon, not on Messages', d3.activeElement === al, d3.activeElement && d3.activeElement.id);
+  // skip link
+  const skip = d3.querySelector('#sx-root > a.sx-skip');
+  skip.click();
+  check('R3 §6: a skip link is the first control of the window and lands on the screen\'s heading', !!skip && d3.getElementById('sx-root').firstElementChild === skip && /^H[12]$/.test(d3.activeElement.tagName) && /\.sx-skip \{[^}]*transform: translateY\(-300%\)/.test(css3) && /\.sx-skip:focus[^{]*\{ transform: none; \}/.test(css3));
+  // the query on a route
+  let seen = null;
+  r3.Shell.register('probe', { label: 'PROBE', subs: [['one', 'ONE']], render(ctx) { seen = { rest: ctx.rest.slice(), query: ctx.query }; ctx.host.append(K.L('PROBE')); } });
+  await go(r3, '#probe/one/allocate/4-1?need=10300&for=1-4384');
+  check('R3 W1: a route\'s query is not part of its path; screens get it as ctx.query', seen && seen.rest.join('/') === 'allocate/4-1' && seen.query.need === '10300' && seen.query.for === '1-4384', JSON.stringify(seen));
+  // kit helpers
+  let pressed = -1;
+  const t = K.table([['WHO', 40], ['ORE', 20]], [['LORRAINE-HAMILTON', '149'], ['BOLO', '2']], { onRow: i => { pressed = i; }, rowDoor: true, rowName: r => 'Open ' + r[0], on: 1 });
+  const trs = [...t.querySelectorAll('tbody tr')], door = trs[0].querySelector('th > a.sx-row-door');
+  check('R3 §6 K.rowDoor: the button is in the first cell; the row keeps its role, takes no tab stop and no name of its own', !!door && door.getAttribute('role') === 'button' && door.getAttribute('aria-label') === 'Open LORRAINE-HAMILTON' && !trs[0].hasAttribute('role') && !trs[0].hasAttribute('tabindex') && !trs[0].hasAttribute('aria-label') && trs[1].querySelector('.sx-row-door').getAttribute('aria-current') === 'true' && trs[1].classList.contains('sx-on'));
+  door.click(); const viaDoor = pressed; pressed = -1; trs[1].cells[1].click();
+  check('R3 §6 K.rowDoor: the button acts, and a press anywhere on the row still does', viaDoor === 0 && pressed === 1);
+  const own = K.table([['WHO', 40]], [[K.rowDoor('TREVOR-ALLEN', () => {}, 'Open Trevor-Allen')]], { onRow: () => {} });
+  check('R3 §6 K.rowDoor: a first cell that already holds one is left as it is', own.querySelectorAll('.sx-row-door').length === 1 && !own.querySelector('tbody tr').hasAttribute('role'));
+  const old = K.table([['WHO', 40]], [['A']], { onRow: () => {} });
+  check('R3: a table without rowDoor is as it was', old.querySelector('tbody tr').getAttribute('role') === 'button');
+  const lv = K.lv('READINESS', 'BLIND · NO ANSWER IN WATER, LAND, AIR, SPACE', 'warning');
+  check('R3 §4 K.lv: label over value, both whole', lv.className === 'sx-lv' && lv.children[0].textContent === 'READINESS' && lv.children[1].textContent === 'BLIND · NO ANSWER IN WATER, LAND, AIR, SPACE' && !lv.querySelector('.el') && /\.sx-lv > \.sx-lv-k \{ overflow-wrap: normal; word-break: keep-all/.test(css3) && K.lvs([['A', '1'], null, ['B', '2']]).children.length === 2);
+  const host = d3.getElementById('workspace'), g = K.L('우주상사 · BUROCRACIA GALÁCTICA · SN CORP 242α');
+  host.append(g); await settle(r3, 30);
+  const wides = [...g.querySelectorAll('.sx-wide')].map(n => n.textContent);
+  check('R3 §4: letters the pixel face lacks are set in a readable face, a word at a time, by the kit itself', wides.join('|') === '우주상사|GALÁCTICA' && g.textContent === '우주상사 · BUROCRACIA GALÁCTICA · SN CORP 242α' && g.querySelector('.sx-a').textContent === 'α' && /\.sx-wide \{[^}]*font-size: 1\.5em/.test(css3) && K.nm('Ёж').querySelector('.sx-wide').textContent === 'Ёж', wides.join('|'));
+  check('R3: K.agoWords', K.agoWords(Date.now() - 5000) === 'JUST NOW' && K.agoWords(Date.now() - 20 * 60000) === '20 MIN AGO' && K.agoWords(0) === '—');
+  const names3 = { '1-1985': { name: 'Cheryl-Ashworth' }, '5-50753': { type: 'Tank' }, '5-50834': { type: 'High Altitude Interceptor' }, '2-111085': { owner: '1-303', owner_name: 'Trendy' }, '9-194': { owner: '1-194', owner_name: 'Marklifer' } };
+  const s1 = K.sentence('Defend 1-1985: set 5-50753 → 5-50834 (additional counter mass)', null, names3), s2 = K.sentence('1-2155 recalled from 2-111085 · fleet 9-194 · swept 7α from 7 player(s)', null, names3);
+  check('R3 T1/T2 K.sentence: a record line says every id by name (struct by type with its id, planet and fleet by owner)', s1.textContent === 'Defend CHERYL-ASHWORTH: set TANK 5-50753 → HIGH ALTITUDE INTERCEPTOR 5-50834 (additional counter mass)' && /1-1985/.test(s1.title) && s1.classList.contains('sui-text-label') && /TRENDY'S PLANET/.test(s2.textContent) && /MARKLIFER'S FLEET/.test(s2.textContent) && /7 players/.test(s2.textContent) && !!s2.querySelector('.sx-alpha'), s1.textContent + ' ‖ ' + s2.textContent);
+  // the dock
+  r3.Shell.dock([{ label: '#ORBITAL H…', name: '#ORBITAL HYDRO', render(fit) { fit.append(K.L('ROOM')); } }], 0);
+  const tab = d3.querySelector('#sx-dock [role=tab]');
+  check('R3 W9: a dock tab is called by its whole name (title and spoken name), whatever its face is cut to', tab.getAttribute('aria-label') === '#ORBITAL HYDRO' && tab.title === '#ORBITAL HYDRO');
+  check('R3 W9: beside the dock the screen keeps a layout width of its own and scrolls; the dock never folds it', /#sx-frame\.sx-docked #workspace \{ min-width: 520px; \}/.test(css3) && /#sx-frame\.sx-docked #sx-main \.sx-body \{ overflow: auto; \}/.test(css3) && /classList\.toggle\('sx-docked', !!state\.dock && !frame\.classList\.contains\('sx-narrow'\)\)/.test(src3) && d3.getElementById('sx-frame').classList.contains('sx-docked'));
+  r3.Shell.undock();
+  check('R3: the frame is itself again once the dock is put away', !d3.getElementById('sx-frame').classList.contains('sx-docked'));
+  // M1: one struct, through the ticket
+  const sw = r3.Shell.structSwitch({ id: '5-2300', type: 'Planetary Defense Cannon', owner: '1-194', online: true });
+  await settle(r3, 60);
+  const st = d3.querySelector('.sx-float');
+  check('R3 M1: one struct is switched off through a ticket that says what changes', /DEACTIVATE/.test(st.textContent) && /STRUCTPLANETARY DEFENSE CANNON/.test(st.textContent) && /NOWONLINE/.test(st.textContent) && /AFTEROFFLINE/.test(st.textContent) && /SPENDS CHARGENO/.test(st.textContent) && r3.__CALLS__.filter(c => c.command === 'mcp_struct_act').length === 0, st.textContent);
+  [...st.querySelectorAll('a')].find(a => a.textContent === 'CANCEL').click();
+  check('R3 M1: cancelled, nothing was sent', (await sw) === false && r3.__CALLS__.filter(c => c.command === 'mcp_struct_act').length === 0);
+  check('R3 Fix 6: the same screen read again keeps its place on the page', /const keepTop = again \? main\.body\.scrollTop : 0;/.test(src3));
+}
+
 done();

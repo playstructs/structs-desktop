@@ -58,8 +58,10 @@ pub struct AutoSweepConfig {
     pub min_send_alpha: f64,
     /// Leave this much Alpha behind on each player.
     pub keep_reserve_alpha: f64,
-    /// Don't take a player's charge unless it has at least this much. Sending
-    /// resets charge to 0, so a low bar here steals charge from mining.
+    /// Leave a player alone unless it has at least this much charge.
+    /// (A send itself spends no charge on v0.23: neither send handler calls
+    /// `Discharge()` and a send is not in the ante's ChargeMessages. The bar is
+    /// kept as the owner's setting; it no longer protects anything a send costs.)
     pub min_charge: u64,
     /// How many players may be swept in a single scan. The whole point of the
     /// loop is to avoid a stampede; raise it only if the queue keeps up.

@@ -1447,6 +1447,7 @@ async fn board_invoke(
             s("actor"),
             count("limit"),
             s("scope"),
+            s("kind"),
         )),
         "mcp_assignment_trace" => match (s("player"), s("request_id")) {
             (Some(player), Some(request)) => from_result(feed::mcp_assignment_trace(player, request)),

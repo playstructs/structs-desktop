@@ -1058,7 +1058,12 @@ pub async fn mcp_infusions() -> Result<Value, String> {
     candidates.truncate(50);
 
     let cfg = crate::mcp::auto_infuse::get();
+    // The owner diversity bonus the chain applies on top of the reactors' base
+    // power (v0.22): capacity no single infusion row accounts for, so a list
+    // of sources can name it instead of showing an unexplained remainder.
+    let (_, _, diversity_bonus) = diversity_params(&client, &holders[0].player_id).await;
     Ok(json!({
+        "diversity_bonus_mw": diversity_bonus,
         "player_id": holders[0].player_id,
         "address": holders[0].address,
         "guild_id": guild_id,

@@ -59,7 +59,7 @@ check('ALL EVENTS goes to history', w.location.hash === '#lab/history');
 p = await openIt(w);
 await press(w, p, 'HOLD ALL · STOPS 3');
 let ticket = floats(w).at(-1);
-check('holding everything is a ticket that names the orders', /HOLD ALL ORDERS/.test(txt(ticket)) && /ORDERS3/.test(txt(ticket)) && /HARVEST/.test(txt(ticket)) && /BUILD/.test(txt(ticket)) && /RAID/.test(txt(ticket)) && !/SWEEP|PATROL/.test(txt(ticket)) && calls(w, 'mcp_orders_hold').length === 0, txt(ticket));
+check('holding everything is a ticket that names the orders', /HOLD ALL ORDERS/.test(txt(ticket)) && /STOPS3 ORDERS/.test(txt(ticket)) && /HARVESTHOLDS/.test(txt(ticket)) && /BUILDHOLDS/.test(txt(ticket)) && /RAIDHOLDS/.test(txt(ticket)) && !/(SWEEP|PATROL)HOLDS/.test(txt(ticket)) && /KEEPS ITS STATE2 ORDERS · SWEEP · PATROL/.test(txt(ticket)) && /STILL RUNSACTS YOU PRESS · AGENT ACTS/.test(txt(ticket)) && calls(w, 'mcp_orders_hold').length === 0, txt(ticket));
 await press(w, ticket, 'HOLD ALL'); await settle(w, 120);
 check('each running order is held in turn', calls(w, 'mcp_orders_hold').map(c => c.args.scope.ids.join()).join(' ') === 'harvest build raid', JSON.stringify(calls(w, 'mcp_orders_hold')));
 check('the ticket says what landed', /3 ORDERS HELD/.test(txt(floats(w).at(-1))), txt(floats(w).at(-1)));
@@ -158,13 +158,14 @@ check('route followed', w.location.hash === '#armada/orders/raid');
   let w2 = await start({ mcp_needs_you: { count: 1, rows: [bolo], status: [economy] }, matrix_refs: cardOf });
   let p2 = await openIt(w2); await settle(w2, 80);
   let t2 = txt(p2), row = p2.querySelector('a.sx-row');
-  check('W1: a player with no power is named, the id beside the name', /BOLO 1-4384/.test(t2) && !/SUBSTATION · 4-1/.test(t2), t2);
+  check('W1: a player with no power is named (the id on the row\'s title and spoken name, not in its words)', /BOLONO POWER/.test(t2) && !/PLAYER 1-4384|BOLO 1-4384/.test(t2) && /1-4384/.test(row.title) && /1-4384/.test(row.getAttribute('aria-label')) && !/SUBSTATION · 4-1/.test(t2), t2);
   check('W1: what is wrong is state, and SHARE says whose: the station\'s, with what is needed', /NO POWER · NEEDS 7\.9KW · SHARE 7\.4KW FROM STATION 4-1/.test(t2), t2);
   check('W1: the row shows how long it has waited', /9 MIN/.test(row.textContent) && /waiting 9 MIN/.test(row.getAttribute('aria-label')), row.getAttribute('aria-label'));
   check('W1: the row ends with that player\'s doors', p2.querySelector('.sx-doors a.door').getAttribute('aria-label') === 'Message BOLO');
-  check('W1: someone else\'s player is OPENed, not FED from here', row.dataset.verb === 'OPEN');
-  await press(w2, p2, 'OPEN');
-  check('W1: the row lands where that player is: the guild\'s members, on that player', w2.location.hash === '#guild/members/player/1-4384', w2.location.hash);
+  check('W1: someone else\'s player with no power leads to the fix: ADD POWER', row.dataset.verb === 'ADD POWER');
+  await press(w2, p2, 'ADD POWER');
+  check('W1: the row lands on the fix: the station\'s allocate form, the watts needed and the player carried on the address', w2.location.hash === '#energy/grid/allocate/4-1?need=7900&for=1-4384', w2.location.hash);
+  check('D12: a status line is not a need: tagged STATUS · 1 and drawn quiet, so the count (1) is what the needs are', /NEEDS YOU · 1/.test(t2) && /STATUS · 1/.test(t2) && p2.querySelectorAll('a.sx-row.sx-warn, a.sx-row.sx-bad').length === 1 && p2.querySelector('a.sx-row[data-status]').classList.contains('sx-quiet'), t2);
   const N = w2.ConsoleMenu.needRoute;
   const withDark = dark => ({ kind: 'dark', room: 'industry', plan: { act: 'feed', args: { substation_id: '4-1', dark } } });
   check('W1: your own replicant opens on the roster; several players on the station\'s members; a sized Feed on the station', N(withDark([{ id: '1-271', ours: true }])) === 'armada/roster/1-271'
@@ -183,4 +184,25 @@ check('route followed', w.location.hash === '#armada/orders/raid');
   check('W2: the panel uses the state word Armada exports (Shell.orderState) when there is one', /ORDERS2 RUNNING · 1 BLOCKED · 2 PARKED/.test(txt(p3)), txt(p3));
   check('T4: no figure stands without what it counts', !/ORDERS\d+ · /.test(txt(p3)) && !/PROOFS\d+ · /.test(txt(p3)));
 }
+
+// ── Round 3 (2026-12-14) ───────────────────────────────────────────────────────────────────────────────
+{
+  const NOW3 = Date.now();
+  const feed = { lines: [{ t_ms: NOW3 - 20 * 60000, actor: 'ORDER', order: 'Defend', words: '1-1985: set 5-50753 → 5-50834 (additional counter mass)' }, { t_ms: NOW3 - 21 * 60000, actor: 'ORDER', order: 'Raid', words: '1-2155 recalled from 2-111085' }],
+    names: { '1-1985': { name: 'Cheryl-Ashworth' }, '1-2155': { name: 'Graham-Edwards' }, '5-50753': { type: 'Tank' }, '5-50834': { type: 'Tank' }, '2-111085': { owner: '1-303', owner_name: 'Trendy' } } };
+  const w5 = await start({ mcp_feed_lines: feed });
+  const p5 = await openIt(w5); await settle(w5, 80);
+  const rec = [...p5.querySelectorAll('[data-recent]')].map(n => n.textContent);
+  check('R3 D12: events twenty minutes old are the LATEST with their age, never JUST NOW', /LATEST · 20 MIN AGO/.test(txt(p5)) && !/JUST NOW/.test(txt(p5)), txt(p5));
+  check('R3 T1: the lines say who and what by name, in the label face (History\'s wording)', rec.length === 2 && /Defend CHERYL-ASHWORTH: set TANK 5-50753 → TANK 5-50834/.test(rec[0]) && /GRAHAM-EDWARDS recalled from TRENDY'S PLANET/.test(rec[1]) && p5.querySelector('[data-recent]').classList.contains('sui-text-label'), rec.join(' ‖ '));
+  const w6 = await start({ mcp_feed_lines: { lines: [{ t_ms: NOW3 - 20000, actor: 'YOU', words: 'switched Order Harvest off' }], names: {} } });
+  const p6 = await openIt(w6); await settle(w6, 80);
+  check('R3 D12: a line from the last two minutes is JUST NOW', /JUST NOW/.test(txt(p6)) && !/LATEST/.test(txt(p6)));
+  // the menu's "Hold all Orders": the panel opens with the keys on the act
+  const w7 = await start({});
+  w7.Shell.needs({ focus: 'hold' }); await settle(w7, 160);
+  const at = w7.document.activeElement;
+  check('R3 W10: asked for by name, the panel opens with the keys on HOLD ALL', !!at && /^HOLD ALL · STOPS \d+$/.test(at.textContent), at && at.textContent);
+}
+
 done();

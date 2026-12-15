@@ -75,8 +75,21 @@ const code = block.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').map((l) => l.rep
   check('a wipe re-attaches the kept node without waiting out the throttle',
     /if \(systemRoot\) \{[\s\S]{0,400}?content\.appendChild\(systemRoot\)/.test(block)
     && block.indexOf('content.appendChild(systemRoot)') < block.indexOf('if (since < REASSERT_MIN_GAP_MS)'));
-  check('the observer coalesces to a frame and ignores its own writes',
-    /requestAnimationFrame/.test(block) && /observerQueued/.test(block) && /systemRoot\.contains\(t\)/.test(block));
+  check('the observer coalesces to one pass and ignores its own writes',
+    /requestAnimationFrame/.test(block) && /passQueued/.test(block) && /systemRoot\.contains\(t\)/.test(block) && /takeRecords\(\)/.test(block));
+  // A hidden or covered window gets no frames: a pass queued on a frame alone,
+  // behind a flag only the frame clears, never runs (v0.3.12: no SYSTEM tab).
+  const sched = block.slice(block.indexOf('function schedulePass()'));
+  const schedBody = sched.slice(0, sched.indexOf('\n    }\n'));
+  check('a queued pass rides a frame AND a timer, never a frame alone', /requestAnimationFrame\(/.test(schedBody) && /setTimeout\(/.test(schedBody), schedBody);
+  check('…a queue that was lost is taken as stale, not waited on for ever', /passQueuedAt < PASS_STALE_MS/.test(schedBody));
+  const run = block.slice(block.indexOf('function runPass('));
+  const runBody = run.slice(0, run.indexOf('\n    }\n'));
+  check('…the queued flag is cleared before the work, and each step is isolated',
+    runBody.indexOf('cancelQueued()') > 0 && runBody.indexOf('cancelQueued()') < runBody.indexOf('step(ensureSystemTab)')
+      && /step\(ensureMessagesDoor\)/.test(runBody) && /step\(reassertSystemPage\)/.test(runBody) && /try \{ fn\(\); \} catch/.test(block));
+  check('no flag in the block is set outside a try/finally or a function that clears it first',
+    !/observerQueued/.test(block) && (block.match(/reasserting = true;\s*\n\s*try \{/g) || []).length === (block.match(/reasserting = true/g) || []).length);
 }
 
 // ── 2. A redraw must REPLACE its timers, not race them ──────────────────────
@@ -130,7 +143,7 @@ const HOSTILE = '<img src=x onerror="window.__PWN__=1">Kes';
 const ADDRESS = 'structs1q8w3e7r5t9y2u4i6o0pasdfghjklzxcvbnmf2a';
 async function boot(opts = {}) {
   const dom = new JSDOM('<!doctype html><html><head></head><body>'
-    + '<div id="menu-page-layout"><div id="menu-page-nav-items"></div><div id="menu-page-nav-right-items"><a id="nav-item-account" class="sui-screen-nav-item">ACCOUNT</a></div>'
+    + '<div id="menu-page-layout"><div id="menu-page-nav-items"></div>' + (opts.noRight ? '' : '<div id="menu-page-nav-right-items"><a id="nav-item-account" class="sui-screen-nav-item">ACCOUNT</a></div>')
     + '<a id="menu-page-nav-close"></a><div id="menu-page-body-content"><p id="webapp-page">fleet page</p></div></div></body></html>',
   { url: 'http://tauri.localhost/index.html', runScripts: 'outside-only', pretendToBeVisual: true });
   const w = dom.window, d = w.document;
@@ -153,7 +166,19 @@ async function boot(opts = {}) {
   w.clearInterval = (id) => { state.live.delete(id); ci(id); };
   w.addEventListener('keydown', (e) => { if (e.metaKey && e.key === 'k') state.keys.push('⌘K'); });
   w.console.info = () => {};
+  w.console.debug = () => {};
+  // A window in the background: 'never' = no frame ever fires; 'held' = frames
+  // are kept (cancel ignored, the harshest case) and fired by state.frames().
+  const held = [];
+  if (opts.raf === 'never') { w.requestAnimationFrame = () => 1; w.cancelAnimationFrame = () => {}; }
+  if (opts.raf === 'held') { w.requestAnimationFrame = (fn) => held.push(fn); w.cancelAnimationFrame = () => {}; }
+  state.frames = () => { const n = held.length; held.splice(0).forEach((fn) => fn(0)); return n; };
+  // Timers can be swallowed too (state.swallow), to lose a queued pass outright.
+  const st = w.setTimeout.bind(w);
+  w.setTimeout = (fn, ms) => (state.swallow ? 0 : st(fn, ms));
+  if (opts.noObserver) w.MutationObserver = class { observe() {} disconnect() {} takeRecords() { return []; } };
   w.eval('(function(){\n' + block + '\n})();');
+  await tick(30);   // jsdom fires DOMContentLoaded and load after construction: let the load passes go by first
   const nav = (ids) => { const n = d.getElementById('menu-page-nav-items'); n.textContent = ''; ids.forEach((id) => { const x = d.createElement('a'); x.id = 'nav-item-' + id; x.className = 'sui-screen-nav-item'; x.textContent = id.toUpperCase(); n.appendChild(x); }); };
   const tab = () => d.getElementById('nav-item-desktop-system');
   const root = () => d.getElementById('structs-system-root');
@@ -330,6 +355,112 @@ async function boot(opts = {}) {
   t.state.lastTick(); t.state.lastTick(); t.state.lastTick();
   await until(() => /Stopped · signer link/.test(words(t.root())));
   check('a stop is named, in the destructive colour', t.rows()[0].indexOf('Stopped · signer link') === 0 && t.root().querySelector('.sui-badge').classList.contains('sui-mod-destructive'), t.rows()[0]);
+}
+
+// ── 5. The window in the background ─────────────────────────────────────────
+// v0.3.12, real build, window behind others and driven by automation: the menu
+// showed FLEET · GUILD · JOURNAL · cog · ✕ and neither injected item. A covered
+// window gets no animation frames, and the pass was queued on a frame alone.
+{
+  console.log('\n— a window that gets no frames');
+  const NAV = ['fleet', 'guild', 'journal'];
+  const webappNav = (t) => {                     // MenuPage.setNavItems: both groups reset wholesale
+    t.nav(NAV);
+    const r = t.d.getElementById('menu-page-nav-right-items');
+    if (r) { r.textContent = ''; const c = t.d.createElement('a'); c.id = 'nav-item-Account'; c.className = 'sui-screen-nav-item'; r.appendChild(c); }
+  };
+  const count = (t) => ({ tab: t.d.querySelectorAll('#nav-item-desktop-system').length, door: t.d.querySelectorAll('#structs-nav-messages').length });
+  const both = (t) => { const c = count(t); return c.tab === 1 && c.door === 1; };
+  const stats = (t) => t.w.__structsMenuInject;
+
+  let t = await boot({ raf: 'never' });
+  check('the marker for checking a build is there, and says nothing on the page', !!stats(t) && stats(t).runs >= 1 && !/structsMenuInject|menu items in place/.test(words(t.d.body)));
+  webappNav(t);
+  await until(() => both(t), 1000);
+  check('(a) no frame ever fires: the tab and the Messages icon still arrive, by the timer', both(t) && stats(t).by.timer >= 1 && !stats(t).by.frame, JSON.stringify([count(t), stats(t).by]));
+  check('…in their places: SYSTEM last on the left, the icon before the cog', t.tab() === t.d.getElementById('menu-page-nav-items').lastElementChild
+    && t.d.getElementById('structs-nav-messages').nextElementSibling === t.d.getElementById('nav-item-Account'));
+  for (let i = 0; i < 3; i++) {
+    webappNav(t);
+    check('(b) the webapp resets the nav after our insert: both are gone…', !t.tab() && !t.d.getElementById('structs-nav-messages'));
+    await until(() => both(t), 1000);
+    check('…and both are back, once each (round ' + (i + 1) + ': no stranded flag)', both(t), JSON.stringify(count(t)));
+  }
+  await tick(200);
+  const settled = stats(t).runs;
+  await tick(400);
+  check('(d) our own writes start no loop: once both stand, no further pass runs', stats(t).runs === settled, settled + ' → ' + stats(t).runs);
+  webappNav(t);
+  await until(() => both(t), 1000);
+  await tick(300);
+  check('…and one nav reset costs one pass', stats(t).runs === settled + 1, String(stats(t).runs - settled));
+  check('no step threw', stats(t).errors === 0, String(stats(t).errors));
+
+  // The menu opening is a class change on the layout, which a childList observer never sees.
+  const layout = t.d.getElementById('menu-page-layout');
+  layout.classList.add('hidden');
+  await tick(5);
+  const menuRuns = stats(t).by.menu || 0;
+  layout.classList.remove('hidden');
+  await tick(5);
+  check('the menu opening runs a pass directly, with no frame and no timer', (stats(t).by.menu || 0) === menuRuns + 1 && menuRuns >= 1, JSON.stringify(stats(t).by));
+  const vis = stats(t).by.visible || 0;
+  t.d.dispatchEvent(new t.w.Event('visibilitychange'));
+  check('…and so does the page becoming visible', (stats(t).by.visible || 0) === vis + 1);
+
+  // A queued pass that is lost outright (no frame, and its timer never fires).
+  t = await boot({ raf: 'never' });
+  t.state.swallow = true;
+  webappNav(t);
+  await tick(150);
+  t.state.swallow = false;
+  check('a pass whose frame and timer are both lost leaves nothing behind…', !t.tab());
+  await tick(1000);
+  t.d.body.appendChild(t.d.createElement('i'));    // any later mutation, after the queue has gone stale
+  await until(() => both(t), 1000);
+  check('…but the next mutation queues again instead of waiting on it for ever', both(t), JSON.stringify(count(t)));
+
+  // (c) The right-hand group arriving late.
+  t = await boot({ raf: 'never', noRight: true });
+  t.nav(NAV);
+  await until(() => t.tab(), 1000);
+  check('(c) no right-hand group yet: the tab stands, the icon waits', !!t.tab() && !t.d.getElementById('structs-nav-messages'));
+  const right = t.d.createElement('div');
+  right.id = 'menu-page-nav-right-items';
+  right.appendChild(t.d.createElement('a')).id = 'nav-item-Account';
+  t.d.getElementById('menu-page-layout').appendChild(right);
+  await until(() => both(t), 1000);
+  check('…and it appears once the group and its cog do', both(t) && t.d.getElementById('structs-nav-messages').parentElement === right, JSON.stringify(count(t)));
+
+  // (e) Frames held back, then released all at once.
+  t = await boot({ raf: 'held' });
+  webappNav(t);
+  await until(() => both(t), 1000);
+  webappNav(t);
+  await until(() => both(t), 1000);
+  const fired = t.state.frames();
+  await tick(150);
+  t.state.frames();
+  check('(e) frames resuming later insert nothing twice', fired >= 2 && both(t), fired + ' frames, ' + JSON.stringify(count(t)));
+
+  // The menu layout replaced: the watcher must follow the new node.
+  const old = t.d.getElementById('menu-page-layout'), fresh = old.cloneNode(true);
+  old.replaceWith(fresh);
+  await until(() => both(t), 1000);
+  await tick(150);
+  const m = stats(t).by.menu || 0;
+  fresh.classList.add('hidden');
+  await tick(5);
+  check('a replaced menu layout is watched, not the detached one', (stats(t).by.menu || 0) === m + 1 && both(t));
+
+  // The net: the observer delivering nothing at all.
+  t = await boot({ raf: 'never', noObserver: true });
+  webappNav(t);
+  await until(() => both(t), 3000);
+  check('with no observer at all, the heartbeat puts both in within a few seconds', both(t) && stats(t).by.heartbeat >= 1, JSON.stringify([count(t), stats(t).by]));
+  const beat = stats(t).runs;
+  await tick(2300);
+  check('…and rests once they stand', stats(t).runs === beat, beat + ' → ' + stats(t).runs);
 }
 
 /* ── Remote images go through Rust ─────────────────────────────────────────

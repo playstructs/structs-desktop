@@ -6,6 +6,7 @@
  *   #cluster/cluster                 the Cluster
  *   #cluster/queue/task/<id>         one proof, opened
  *   #cluster/queue/finished          solved proofs and the solve record
+ *   #cluster/queue/solved/<n>        one solved proof from the record
  *   #cluster/cluster/grants          who may send proofs for whom (also #cluster/grants, links, bounty, share)
  *   #cluster/cluster/links[/<room>]  contributions, and what one would take now
  *   #cluster/cluster/bounty[/<room>] bounty terms, what is owed, settle
@@ -19,7 +20,7 @@
   'use strict';
   const K = window.Kit, Shell = window.Shell, S = window.ConsoleServices;
   const OBJ = /^\d{1,2}-\d{1,9}$/, PLAYER = /^1-\d{1,9}$/;
-  const ui = { scope: 'active', rows: 40, everyone: false };
+  const ui = { scope: 'active', rows: 40, everyone: false, solved: 25 };
   /* Cluster members listed before ALL: five rows leave the room's actions in view at the smallest window. */
   const CREW_ROWS = 5;
 
@@ -29,7 +30,27 @@
   const fin = v => v != null && v !== '' && Number.isFinite(Number(v));
   const count = v => (fin(v) ? Number(v).toLocaleString('en-US') : '—');
   const mhs = v => (fin(v) ? Number(v).toFixed(1) + ' MH/S' : '—');
-  /* An amount of an asset, as a node: Alpha (which arrives in μAlpha) by K.alpha, any other by its name. */
+  /* A bar of leading zeros, with its noun in the right number: "1 ZERO", "7 ZEROS". */
+  const zeros = v => (fin(v) ? count(v) + (Number(v) === 1 ? ' ZERO' : ' ZEROS') : '—');
+  /* ONE rate for an engine's day of solves, on every screen (D3: the same GPU read 55.7 MH/S on Queue and Finished
+     and 20.0 MH/S on Engine). The record carries two figures: the median of each solve's own rate
+     (`median_grind_hps`) and all the hashes over all the time (`est_hashrate_hps`). A solve shorter than 100 ms
+     cannot measure its own rate (the timer quantises: hasher/tuner.rs MIN_MEASURABLE_MS, where the same figure is
+     refused as a reading), so for an engine whose median solve is that short the rate is hashes over time; for
+     longer solves it is the median of the solves' own. */
+  const MEASURABLE_MS = 100;
+  function solveRate(s) {
+    const own = s && fin(s.median_grind_hps) && Number(s.median_grind_hps) > 0 ? Number(s.median_grind_hps) : null, sum = s && fin(s.est_hashrate_hps) && Number(s.est_hashrate_hps) > 0 ? Number(s.est_hashrate_hps) : null;
+    const measured = s && fin(s.median_duration_ms) && Number(s.median_duration_ms) >= MEASURABLE_MS;
+    const v = measured ? (own != null ? own : sum) : sum;
+    return v == null ? '—' : (v / 1e6).toFixed(1) + ' MH/S';
+  }
+  /* A reading whose label is never cut: the label on its own line, the value whole under it. */
+  function over(k, v, t) {
+    const val = v && v.nodeType ? v : K.whole(v == null ? '—' : v, t), c = K.col(K.L(k, 'hint'), val);
+    c.classList.add('wk-over');
+    return c;
+  }  /* An amount of an asset, as a node: Alpha (which arrives in μAlpha) by K.alpha, any other by its name. */
   const denomName = d => (d === 'ualpha' ? 'MICRO ALPHA' : K.up(String(d || '').replace(/^uguild\./, 'guild token ')));
   function amt(v, denom, t) {
     if (!fin(v)) return K.L('—', t);
@@ -131,6 +152,9 @@
     const m = new Map();
     for (const p of [...((c && c.pherals) || []), ...((c && c.cluster && c.cluster.pherals_for_you) || [])]) if (p && p.player && p.name) m.set(p.player, p.name);
     for (const p of (c && c.cluster && c.cluster.proofs) || []) if (p.for && p.for.player && p.for.name) m.set(p.for.player, p.for.name);
+    for (const r of (c && c.rates) || []) if (r && r.payer && r.name) m.set(r.payer, r.name);
+    /* crew_links `names`: every player a contribution or a grant names, by the name this install knows them by. */
+    for (const [id, name] of Object.entries((c && c.names) || {})) if (PLAYER.test(id) && typeof name === 'string' && name.trim() && name.trim() !== id && !m.has(id)) m.set(id, name.trim());
     return m;
   }
 
@@ -198,6 +222,7 @@
   function queue(ctx) {
     if (ctx.rest[0] === 'task' && ctx.rest[1]) return task(ctx, ctx.rest[1]);
     if (ctx.rest[0] === 'finished') return finished(ctx);
+    if (ctx.rest[0] === 'solved') return solved(ctx, ctx.rest[1]);
     live(ctx, readQueue, ({ data, shared, cluster }) => {
       const cfg = data.hash_config || {}, total = solved24(data);
       const stats = K.grid(4, K.stat('RUNNING', count(data.counts.running), 'PROOFS'), K.stat('WAITING', count(data.counts.waiting)),
@@ -219,9 +244,12 @@
         out.push(K.empty(data.tasks.length ? 'NO PROOFS IN THIS VIEW' : 'NO PROOFS QUEUED'));
         const stats = Array.isArray(data.pow_stats) ? [...data.pow_stats].sort((a, b) => b.solves - a.solves) : null, top = stats && stats[0];
         out.push(K.sec('ENGINE · 24 HOURS', !stats ? K.failed((data.pow_stats && data.pow_stats.error) || 'Solve record unavailable') : !top ? K.empty('NO SOLVES RECORDED')
-          : [readings(4, K.kv('SOLVED AN HOUR', count(Math.round(total / 24)), 'primary'), K.kv('MEDIAN SOLVE', dur(top.median_duration_ms)), K.kv('AT', count(top.median_difficulty) + ' ZEROS'), K.kv('RATE', fin(top.est_hashrate_hps) ? (top.est_hashrate_hps / 1e6).toFixed(1) + ' MH/S' : '—')),
+          : [readings(4, over('SOLVED AN HOUR', count(Math.round(total / 24)), 'primary'), over('MEDIAN SOLVE', dur(top.median_duration_ms)), over('AT', zeros(top.median_difficulty)), over('RATE', solveRate(top))),
             K.tight(...stats.flatMap(x => [K.L(K.up(x.engine || '—'), 'hint'), K.L(count(x.solves))]), K.sp(), K.link('ENGINE', hash('engine')))]));
         const feed = (cluster && cluster.feed) || [], names = namesIn(cluster);
+        /* What was solved last, each a way to its own page (the queue is empty, the record is not). */
+        const recent = solvedRows(data);
+        if (recent.length) out.push(K.sec('LAST SOLVED', solvedTable(recent.slice(0, 6), names), K.tight(K.link('ALL ' + recent.length, hash('queue', 'finished')))));
         out.push(K.sec('LAST DONE', feed.length ? feed.slice(0, 6).map(f => recordRow(f, names)) : K.empty(cluster ? 'NOTHING THIS SESSION' : 'CLUSTER NOT READ'), cluster && cluster.last_pass ? K.kv('LAST PASS', K.ago(cluster.last_pass.at_ms) + ' AGO') : null));
       } else {
         out.push(K.table([['TASK', 28], ['FOR', 22], ['STAGE', 18], ['ZEROS', 12], ['NEXT', 20]],
@@ -243,12 +271,12 @@
       if (!t) return [head('QUEUE', back, id), K.empty('THIS PROOF IS NO LONGER QUEUED')];
       const pct = /^\d+(\.\d+)?%$/.test(t.percent_complete || '') ? Number(t.percent_complete.slice(0, -1)) : null;
       const subject = base(t.task_id), sharedRow = shared.get(t.task_id);
-      const diff = K.sec('DIFFICULTY', K.kv('NOW', count(t.current_difficulty) + ' ZEROS'), K.kv('RANGE', count(t.difficulty_target) + ' BLOCKS'),
+      const diff = K.sec('DIFFICULTY', K.kv('NOW', zeros(t.current_difficulty)), K.kv('RANGE', count(t.difficulty_target) + ' BLOCKS'),
         K.kv('AGE', count(t.block_age) + ' BLOCKS'), K.kv('STARTED AT BLOCK', count(t.block_start)), K.kv('BLOCKS LEFT', count(t.blocks_remaining)));
       if (t.target_source) diff.lastChild.append(K.kv('RANGE FROM', K.up(t.target_source), 'warning'), K.kv('STARTED AGAIN', count(t.retunes)));
       const prog = K.sec('PROGRESS', K.tight(K.L(t.status === 'completed' ? 'SOLVED' : pct == null ? '—' : t.percent_complete), K.sp(), K.L(t.status === 'completed' ? 'DONE' : eta(t.eta), 'hint')), K.bar(t.status === 'completed' ? 100 : pct || 0),
         K.kv('IN THIS STAGE', t.state_since_ms > 0 ? K.ago(t.state_since_ms) : '—'));
-      if (t.result_exists) prog.lastChild.append(K.kv('SOLVED AT', count(t.result_difficulty) + ' ZEROS', 'primary'));
+      if (t.result_exists) prog.lastChild.append(K.kv('SOLVED AT', zeros(t.result_difficulty), 'primary'));
       const acts = K.sec('DO');
       const body = acts.lastChild;
       if (OBJ.test(subject)) body.append(K.link('OPEN ' + subject, () => Shell.dossier(subject)));
@@ -264,7 +292,7 @@
       }
       return [
         head('QUEUE', back, (t.task_type || 'PROOF') + ' ' + t.task_id, stage(t.status), K.sp(), sharedRow ? messages() : null),
-        K.grid(4, K.stat('FOR', sharedRow && sharedRow.for ? K.up(sharedRow.for.name || sharedRow.for.player) : 'OWN'), K.stat('NEEDS', count(t.current_difficulty), 'LEADING ZEROS'),
+        K.grid(4, K.stat('FOR', sharedRow && sharedRow.for ? K.up(sharedRow.for.name || sharedRow.for.player) : 'OWN'), K.stat('NEEDS', count(t.current_difficulty), Number(t.current_difficulty) === 1 ? 'LEADING ZERO' : 'LEADING ZEROS'),
           K.stat('TRIED', K.num(t.iterations), 'HASHES'), K.stat('RATE', fin(t.hashrate_per_ms) && t.hashrate_per_ms > 0 ? (t.hashrate_per_ms / 1000).toFixed(1) : '—', 'MH/S', 'primary')),
         K.grid('minmax(0, 1fr) 210px', K.stack(diff, prog), acts),
       ];
@@ -274,23 +302,57 @@
   function finished(ctx) {
     live(ctx, readQueue, ({ data, shared, cluster }) => {
       const done = data.tasks.filter(t => t.status === 'completed'), bus = (cluster && cluster.bus) || null, total = solved24(data);
-      const box = (name, v, mod) => K.bxrow(K.L(name), K.sp(), K.B(v, mod));
-      const flow = K.grid(4, box('SOLVED HERE · 24 H', total == null ? '—' : count(total)), box('HELD', count(data.counts.completed)),
-        box('SENT FOR YOU · SESSION', bus ? count(bus.accepted_total) : '—', 'solid'), box('REFUSED', bus ? count((Number(bus.refused_ceiling) || 0) + (Number(bus.refused_other) || 0)) : '—', bus && (bus.refused_ceiling || bus.refused_other) ? 'destructive' : 'default'));
+      /* Four figures, each under its own name (in a row the names were cut at 1280: "SOLVED HERE · 24 H"). */
+      const refusedN = bus ? (Number(bus.refused_ceiling) || 0) + (Number(bus.refused_other) || 0) : null;
+      const flow = K.grid(4, K.stat('SOLVED HERE', total == null ? '—' : count(total), '24 HOURS'), K.stat('HELD', count(data.counts.completed)),
+        K.stat('SENT FOR YOU', bus ? count(bus.accepted_total) : '—', 'THIS SESSION', 'primary'), K.stat('REFUSED', refusedN == null ? '—' : count(refusedN), null, refusedN ? 'destructive' : null));
       const out = [head('QUEUE', hash('queue'), 'FINISHED'), flow];
       out.push(K.sec('SOLVED · HELD HERE', done.length
-        ? K.table([['TASK', 34], ['FOR', 26], ['SOLVED AT', 20], ['RESULT', 20]], done.map(t => [taskName(t), taskFor(t, shared), fin(t.result_difficulty) ? count(t.result_difficulty) + ' ZEROS' : '—', K.B('SOLVED', 'solid')]),
+        ? K.table([['TASK', 34], ['FOR', 26], ['SOLVED AT', 20], ['RESULT', 20]], done.map(t => [taskName(t), taskFor(t, shared), zeros(t.result_difficulty), K.B('SOLVED', 'solid')]),
           { doors: (r, i) => (shared.has(done[i].task_id) ? messages() : null), onRow: i => Shell.go(hash('queue', 'task', done[i].task_id)) })
         : K.empty('NO SOLVED PROOFS HELD')));
       const stats = data.pow_stats;
       out.push(K.sec('SOLVES · 24 HOURS', !Array.isArray(stats) ? K.failed((stats && stats.error) || 'Solve record unavailable')
         : !stats.length ? K.empty('NO SOLVES RECORDED')
           : K.table([['ENGINE', 18], ['SOLVES', 16], ['MEDIAN', 18], ['9 IN 10', 18], ['ZEROS', 12], ['RATE', 18]],
-            [...stats].sort((a, b) => b.solves - a.solves).map(s => [K.up(s.engine || '—'), count(s.solves), dur(s.median_duration_ms), dur(s.p90_duration_ms), count(s.median_difficulty), fin(s.est_hashrate_hps) ? (s.est_hashrate_hps / 1e6).toFixed(1) + ' MH/S' : '—']))));
+            [...stats].sort((a, b) => b.solves - a.solves).map(s => [K.up(s.engine || '—'), count(s.solves), dur(s.median_duration_ms), dur(s.p90_duration_ms), count(s.median_difficulty), solveRate(s)]), { label: 'Solves by engine, 24 hours' })));
+      /* The record itself (the backend's `pow_recent`): each solve a row, and a page of its own. */
+      const recent = solvedRows(data), names = namesIn(cluster);
+      if (recent.length) { const shown = recent.slice(0, ui.solved); out.push(K.sec('SOLVED · LATEST ' + count(recent.length), solvedTable(shown, names), recent.length > shown.length ? K.tight(K.link('MORE', () => { ui.solved += 25; ctx.refresh(); })) : null)); }
       const feed = (cluster && cluster.feed) || [];
-      if (feed.length) { const names = namesIn(cluster); out.push(K.sec('CLUSTER · LATELY', ...feed.slice(0, 8).map(f => recordRow(f, names)))); }
+      if (feed.length) out.push(K.sec('CLUSTER · LATELY', ...feed.slice(0, 8).map(f => recordRow(f, names))));
       return out;
     }, 'READING PROOFS', 15000);
+  }
+
+  /* The solve record, newest first: [{id, ts_ms, object_id, task_type, engine, difficulty, difficulty_target,
+     duration_ms, iterations, struct_type, planet_id, owner_id}] (telemetry.rs pow_recent). An older backend sends none. */
+  const solvedRows = data => (Array.isArray(data && data.pow_recent) ? data.pow_recent.filter(r => r && r.id != null && OBJ.test(r.object_id || '')) : []);
+  /* What a solve was for: the work, then the planet by its name or the struct by its type; the id stays on the title. */
+  function solvedName(r) {
+    const planet = /^2-\d{1,9}$/.test(r.object_id), what = planet ? K.placeText(r.object_id) : r.struct_type ? K.structName(r.struct_type) : r.object_id;
+    const l = K.L(K.up((r.task_type || 'PROOF') + ' · ' + what)); l.classList.add('sx-whole'); l.title = K.up(r.task_type || 'proof') + ' ' + r.object_id;
+    return l;
+  }
+  const solvedTable = (rows, names) => K.table([['WHEN', 16], ['SOLVED', 38], ['FOR', 22], ['ZEROS', 10], ['TOOK', 14]],
+    rows.map(r => [K.L(K.ago(r.ts_ms) + ' AGO', 'hint'), solvedName(r), PLAYER.test(r.owner_id || '') ? person(r.owner_id, names && names.get(r.owner_id)) : K.L('—', 'hint'), count(r.difficulty), dur(r.duration_ms)]),
+    { onRow: i => Shell.go(hash('queue', 'solved', String(rows[i].id))), label: 'Solved proofs, newest first' });
+  /* One solved proof, from the record. */
+  function solved(ctx, id) {
+    const back = hash('queue', 'finished');
+    ctx.load(readQueue, ({ data, cluster }) => {
+      const r = solvedRows(data).find(x => String(x.id) === String(id));
+      if (!r) return [head('FINISHED', back, 'SOLVED PROOF'), K.empty('NOT IN THE RECORD NOW')];
+      const names = namesIn(cluster), rate = fin(r.iterations) && fin(r.duration_ms) && Number(r.duration_ms) >= MEASURABLE_MS ? (Number(r.iterations) / Number(r.duration_ms) / 1000).toFixed(1) + ' MH/S' : '—';
+      const acts = K.sec('DO', K.link('OPEN ' + (/^2-\d{1,9}$/.test(r.object_id) ? K.up(K.placeText(r.object_id)) : r.object_id), () => Shell.dossier(r.object_id)),
+        /^2-\d{1,9}$/.test(r.planet_id || '') ? K.link('SHOW ON MAP', () => Shell.map(r.planet_id)) : null, PLAYER.test(r.owner_id || '') ? K.link('OWNER', () => Shell.dossier(r.owner_id)) : null);
+      return [head('FINISHED', back, (r.task_type || 'PROOF') + ' ' + r.object_id, K.B('SOLVED', 'solid')),
+        K.grid(4, K.stat('SOLVED', K.ago(r.ts_ms), 'AGO'), K.stat('AT', count(r.difficulty), Number(r.difficulty) === 1 ? 'LEADING ZERO' : 'LEADING ZEROS'), K.stat('TOOK', dur(r.duration_ms), null, 'primary'), K.stat('ON', K.up(r.engine || '—'))),
+        K.grid('minmax(0, 1fr) 210px', K.sec('PROOF', K.kv('WORK', K.up(r.task_type || '—')), K.kv('OBJECT', object(r.object_id)), r.struct_type ? K.kv('STRUCT', K.structName(r.struct_type)) : null,
+          /^2-\d{1,9}$/.test(r.planet_id || '') ? K.kv('PLANET', K.place(r.planet_id, null, { link: () => Shell.dossier(r.planet_id), says: 'Dossier of ', room: true })) : null,
+          K.kv('FOR', PLAYER.test(r.owner_id || '') ? person(r.owner_id, names.get(r.owner_id)) : '—'), K.kv('RANGE', fin(r.difficulty_target) ? count(r.difficulty_target) + ' BLOCKS' : '—'),
+          K.kv('TRIED', fin(r.iterations) ? K.num(r.iterations) + ' HASHES' : '—'), K.kv('RATE', rate)), acts)];
+    }, 'READING THE RECORD');
   }
 
   /* ── CLUSTER ─────────────────────────────────────────────────────────── */
@@ -350,19 +412,24 @@
             K.col(stepped('WORK LIMIT · SLOTS', 'max_slots', draft, 0, 64), stepped('SHARE OF SLOTS · %', 'cap_pct', draft, 0, 100)),
             K.col(stepped('HARDEST · ZEROS', 'difficulty_threshold', draft, 1, 64), sdraft ? stepped('SIGNS · HOUR', 'max_per_hour', sdraft, 0, 100000) : null)),
             K.tight(K.link('DISCARD', () => ctx.refresh(), 'hint'), K.sp(), save), status);
-        } else share.lastChild.append(on, signs, stepped('WORK LIMIT · SLOTS', 'max_slots', draft, 0, 64), K.tight(K.link('MORE', hash('cluster', 'share')), K.sp(), save), status);
+        /* On the Cluster's own screen contributing is one act, at the foot (CONTRIBUTE or WORK ALONE, through a ticket):
+           it is a reading here, not a second control of the same name. */
+        } else share.lastChild.append(K.kv('CONTRIBUTING', cfg.enabled ? 'YES' : 'NO', cfg.enabled ? 'primary' : null), signs, stepped('WORK LIMIT · SLOTS', 'max_slots', draft, 0, 64), K.tight(K.link('MORE', hash('cluster', 'share')), K.sp(), save), status);
         touch();
       }
-      share.lastChild.append(K.kv('WORK ORDER', ...ORDER(c.work)), K.kv('SIGN ORDER', ...ORDER(c.sign)));
+      /* An Order's state can be long ("BLOCKED BY …"): the label stands over it, so neither is cut in the side column. */
+      share.lastChild.append(over('WORK ORDER', ...ORDER(c.work)), over('SIGN ORDER', ...ORDER(c.sign)));
       if (full) {
-        const tune = cfg ? K.sec('NOW', K.grid(2, K.kv('CHECKS EVERY', count(cfg.interval_secs) + ' S'), K.kv('YOUR OWN FROM', count(data.own_threshold) + ' ZEROS'), K.kv('SIGNED THIS HOUR', count(bus.signed_this_hour) + ' OF ' + count(bus.ceiling)))) : null;
+        const tune = cfg ? K.sec('NOW', K.grid(2, K.kv('CHECKS EVERY', count(cfg.interval_secs) + ' S'), K.kv('YOUR OWN FROM', zeros(data.own_threshold)), K.kv('SIGNED THIS HOUR', count(bus.signed_this_hour) + ' OF ' + count(bus.ceiling)))) : null;
         return [head('CLUSTER', hash('cluster'), 'YOUR SHARE', K.B(state[0], state[1] === 'warning' ? 'warning' : 'default')), ...out, share, tune];
       }
 
       const led = val(ledger), totals = led ? owedTotals(led.credits) : null;
       /* Bounty in one line: the terms and what is owed are a screen of their own (the foot's BOUNTY). */
-      const owed = !led ? K.kv('OWED', '—') : !totals.length ? K.kv('OWED', '0') : K.kv('OWED', K.tight(amt(totals[0][1], totals[0][0], 'warning'), totals.length > 1 ? K.L('+' + (totals.length - 1) + ' MORE', 'warning') : null));
-      const money = K.sec('BOUNTY', readings(3, K.kv('OFFERED', count((data.links || []).filter(l => l.pay_enabled).length)), K.kv('IN CLUSTER', count((data.rates || []).length)), owed));
+      const owed = !led ? over('OWED', '—') : !totals.length ? over('OWED', '0') : over('OWED', K.flow(amt(totals[0][1], totals[0][0], 'warning'), totals.length > 1 ? K.L('+' + (totals.length - 1) + ' MORE', 'warning') : null));
+      /* Two counts, each said for whose it is: the contributions YOU pay a bounty on, and the bounties OTHERS offer
+         (crew_pay.rs terms_on_bus leaves your own out; the Bounty screen lists those under the same words). */
+      const money = K.sec('BOUNTY', readings(3, over('YOU OFFER', count((data.links || []).filter(l => l.pay_enabled).length)), over('OTHERS OFFER', count((data.rates || []).length)), owed));
 
       /* Everyone this machine works with: what we hash for them, what they sent us. */
       const people = new Map();
@@ -371,17 +438,19 @@
       for (const h of (val(config) && val(config).tally && val(config).tally.helped) || []) if (h.player_id) P(h.player_id).done = h.proofs;
       for (const p of c.pherals_for_you || []) if (p.player) { const x = P(p.player, p.name); x.sent = p.sent; x.last = p.last_ms; x.hashing = p.hashing === true; }
       const everyone = [...people.values()], rows = ui.everyone ? everyone : everyone.slice(0, CREW_ROWS);
-      const crew = K.sec('CLUSTER · ' + everyone.length, everyone.length
+      /* The players this device shared work with this session. Being IN SYNC is contributing to the Cluster; this
+         table is who the work went between, and is empty until some has (it read "NOBODY IN SYNC YET" under IN SYNC). */
+      const crew = K.sec('WORK SHARED · ' + everyone.length, everyone.length
         ? K.table([['WHO', 32], ['YOU HASH', 18], ['DONE', 14], ['SENT YOU', 16], ['LAST', 20]],
           rows.map(p => [person(p.id, p.name), p.now ? p.now + ' NOW' : '—', p.done == null ? '—' : count(p.done), p.sent == null ? '—' : count(p.sent), p.hashing ? K.L('HASHING', 'primary') : K.L(p.last ? K.ago(p.last) : '—', 'hint')]),
           peopleRows(rows, p => p.id, p => p.name))
-        : K.empty('NOBODY IN SYNC YET'));
+        : K.empty('NO WORK SHARED YET'));
       if (everyone.length > CREW_ROWS) crew.lastChild.append(K.tight(K.link(ui.everyone ? 'FEWER' : 'ALL ' + everyone.length, () => { ui.everyone = !ui.everyone; ctx.refresh(); })));
 
       /* This session: what this machine did for others, what others did for it, and the last three records. */
       const pass = data.last_pass, refused = (Number(bus.refused_ceiling) || 0) + (Number(bus.refused_other) || 0), names = namesIn(data);
-      const session = K.sec('THIS SESSION', readings(3, K.kv('SOLVED FOR OTHERS', count(data.helped), 'primary'), K.kv('SENT FOR YOU', count(bus.accepted_total), 'primary'),
-        K.kv('HASHING', count(data.taking)), K.kv('LAST PASS', pass ? K.ago(pass.at_ms) : '—'), refused ? K.kv('REFUSED', count(refused), 'warning') : null),
+      const session = K.sec('THIS SESSION', readings(3, over('SOLVED FOR OTHERS', count(data.helped), 'primary'), over('SENT FOR YOU', count(bus.accepted_total), 'primary'),
+        over('HASHING', count(data.taking)), over('LAST PASS', pass ? K.ago(pass.at_ms) + ' AGO' : '—'), refused ? over('REFUSED', count(refused), 'warning') : null),
         ...(data.feed || []).slice(0, 3).map(f => recordRow(f, names)));
 
       /* The same words System ▸ Status says for the Cluster part: IN SYNC (with whom), or ALONE. */
@@ -392,8 +461,8 @@
       const foot = K.row(K.link('WHO SENDS FOR WHOM', hash('cluster', 'grants')), K.link('CONTRIBUTIONS · ' + (data.links || []).length, hash('cluster', 'links')), K.link('BOUNTY', hash('cluster', 'bounty')), K.sp());
       foot.classList.add('sx-end');
       if (cfg && typeof cfg.enabled === 'boolean') {
-        foot.append(K.disable(K.btn('WORK ALONE', 'secondary', () => contributeTicket(ctx, data.player_id, cfg, false, name)), !cfg.enabled),
-          K.disable(K.btn(behind ? 'REJOIN' : 'CONTRIBUTE', 'secondary', () => contributeTicket(ctx, data.player_id, cfg, true, name)), cfg.enabled));
+        /* The one act that applies: WORK ALONE while contributing, CONTRIBUTE while not (never a shut twin of the other). */
+        foot.append(cfg.enabled ? K.btn('WORK ALONE', 'secondary', () => contributeTicket(ctx, data.player_id, cfg, false, name)) : K.btn('CONTRIBUTE', 'primary', () => contributeTicket(ctx, data.player_id, cfg, true, name)));
       }
       out.push(foot);
       return out;
@@ -408,7 +477,9 @@
       if (!l || !l.player_id || !c || !Array.isArray(c.crews)) throw new Error('Permissions were not returned.');
       return { data: l, crews: c.crews };
     }, ({ data, crews }) => {
-      const me = data.player_id, sentBy = new Map((data.pherals || []).map(p => [p.player, p])), linkOf = new Map((data.links || []).filter(l => l.kind === 'player').map(l => [l.subject, l]));
+      const me = data.player_id, sentBy = new Map((data.pherals || []).map(p => [p.player, p])), linkOf = new Map((data.links || []).filter(l => l.kind === 'player').map(l => [l.subject, l])), known = namesIn(data);
+      /* A player by name (T1: "1-271 TO 1-271"): the one a read carries, else the one this install knows them by. */
+      const nameOf = (id, ...said) => said.find(n => n && n !== id) || known.get(id) || null, sayWho = id => { const n = nameOf(id); return n ? K.up(Shell.named(n, id)) + ' ' + id : id; };
       const act = (kind, target, title, verb, rows, tone, extra) => signed(ctx, {
         title, verb, tone, rows,
         sign: async () => { await S.clusterContribute({ operator: me, kind, target, ...(extra || {}) }); return { message: title + ' sent' }; },
@@ -418,8 +489,8 @@
       for (const l of linkOf.values()) if (l.they_can_help_me && l.they_can_help_me !== 'denied' && !mine.has(l.subject)) mine.set(l.subject, AUTH[l.they_can_help_me] || K.up(l.they_can_help_me));
       const rows = [...mine].map(([p, how]) => {
         const s = sentBy.get(p), l = linkOf.get(p);
-        return [person(p, (s && s.name) || (l && l.name)), how, s ? count(s.sent) : '—', s ? count(s.spent) : '—',
-          K.link('REVOKE', () => act('revoke', p, 'Revoke', 'REVOKE', [['player', p], ['may send your proofs', 'NO', 'destructive']], 'destructive'), 'destructive')];
+        return [person(p, nameOf(p, s && s.name, l && l.name)), how, s ? count(s.sent) : '—', s ? count(s.spent) : '—',
+          K.name(K.link('REVOKE', () => act('revoke', p, 'Revoke', 'REVOKE', [['player', sayWho(p)], ['may send your proofs', 'NO', 'destructive']], 'destructive'), 'destructive'), 'Revoke ' + sayWho(p))];
       });
       for (const crew of crews) {
         if (crew.guild_rank_open == null || !crew.guild_id) continue;
@@ -432,9 +503,9 @@
         const id = field.field.value.trim();
         if (!PLAYER.test(id) || id === me) return void note.replaceChildren(K.alert('ENTER ANOTHER PLAYER ID · 1-…', 'warning'));
         note.replaceChildren();
-        act('grant', id, 'Grant', 'GRANT', [['player', id], ['may send your proofs', 'YES', 'primary']]);
+        act('grant', id, 'Grant', 'GRANT', [['player', sayWho(id)], ['may send your proofs', 'YES', 'primary']]);
       });
-      const t1 = K.sec('MAY SEND PROOFS FOR YOU', rows.length ? K.table([['WHO', 30], ['HOW', 22], ['SENT', 14], ['USED', 14], ['', 20]], rows) : K.empty('NOBODY YET'));
+      const t1 = K.sec('MAY SEND PROOFS FOR YOU', rows.length ? K.table([['WHO', 30], ['HOW', 22], ['SENT', 14], ['USED', 14], ['DO', 20]], rows, { label: 'Who may send proofs for you' }) : K.empty('NOBODY YET'));
       const give = K.sec('GRANT', K.tight(K.L('TO A PLAYER', 'hint'), field, grant), note);
       if (data.guild_id) {
         let every = true, rank = 1;
@@ -444,7 +515,7 @@
       }
       const theirs = (data.links || []).filter(l => l.kind === 'player' && l.i_can_help_them && l.i_can_help_them !== 'denied');
       const t2 = K.sec('YOU MAY SEND FOR', theirs.length
-        ? K.table([['WHO', 40], ['HOW', 30], ['CONTRIBUTION', 30]], theirs.map(l => [person(l.subject, l.name), AUTH[l.i_can_help_them] || K.up(l.i_can_help_them), K.link('OPEN', hash('cluster', 'links', l.crew_id))]), peopleRows(theirs, l => l.subject, l => l.name))
+        ? K.table([['WHO', 40], ['HOW', 30], ['CONTRIBUTION', 30]], theirs.map(l => [person(l.subject, nameOf(l.subject, l.name)), AUTH[l.i_can_help_them] || K.up(l.i_can_help_them), K.name(K.link('OPEN', hash('cluster', 'links', l.crew_id)), 'Open the contribution to ' + sayWho(l.subject))]), peopleRows(theirs, l => l.subject, l => nameOf(l.subject, l.name)))
         : K.empty('NOBODY YET'));
       const bus = data.bus || {};
       const right = K.stack(K.sec('THIS HOUR', K.kv('SIGNED', count(bus.signed_this_hour) + ' OF ' + count(bus.ceiling))),
@@ -461,25 +532,28 @@
       if (!l || !l.player_id || !Array.isArray(l.links) || !c || !Array.isArray(c.crews)) throw new Error('Contributions were not returned.');
       return { data: l, crews: c.crews };
     }, ({ data, crews }) => {
-      const me = data.player_id;
+      const me = data.player_id, known = namesIn(data);
+      /* A contribution to a player is named for the player (its stored name is often their id: "1-271 TO 1-271"). */
+      const whoName = l => (l.kind === 'player' ? known.get(l.subject) || (l.name && l.name !== l.subject ? l.name : null) : null);
+      const title = l => (l.kind === 'player' ? (l.name && l.name !== l.subject && !PLAYER.test(l.name) ? K.up(l.name) : 'PLAYER') : l.kind === 'guild' ? (l.name && !/^0-\d{1,9}$/.test(l.name) ? K.up(l.name) : 'GUILD') : K.up(l.name || l.kind));
       const stop = link => {
         const before = crews.find(x => x.room_id === link.crew_id);
         if (!before) return void ctx.refresh();
-        const rows = [['contribution', link.name || link.subject || link.kind]];
+        const rows = [['contribution', link.kind === 'player' && whoName(link) ? K.up(whoName(link)) + ' ' + link.subject : link.kind === 'guild' && link.subject ? guildSaid(link.subject, true) : link.name || link.subject || link.kind]];
         if (before.guild_rank_open != null && before.guild_id) rows.push(['closes', guildSaid(before.guild_id, true), 'destructive']);
         if ((before.granted || []).length) rows.push(['revokes', before.granted.length + ' PLAYERS', 'destructive']);
         signed(ctx, { title: 'Stop contributing', verb: 'STOP', tone: 'destructive', rows, sign: async () => { await S.stopClusterContribution(me, before, () => true); return { message: 'Contribution stopped' }; } });
       };
-      const to = l => (l.kind === 'anyone' ? K.L('ANYONE') : l.kind === 'guild' ? object(l.subject) : person(l.subject));
+      const to = l => (l.kind === 'anyone' ? K.L('ANYONE') : l.kind === 'guild' ? guildObj(l.subject) : person(l.subject, whoName(l)));
       const table = data.links.length
-        ? K.table([['CONTRIBUTION', 28], ['TO', 20], ['WORK', 12], ['BOUNTY', 18], ['', 22]], data.links.map(l => [K.up(l.name || l.kind), to(l), l.working === true ? K.L('ON', 'primary') : l.working === false ? K.L('OFF', 'hint') : '—',
+        ? K.table([['CONTRIBUTION', 20], ['TO', 28], ['WORK', 12], ['BOUNTY', 18], ['DO', 22]], data.links.map(l => [title(l), to(l), l.working === true ? K.L('ON', 'primary') : l.working === false ? K.L('OFF', 'hint') : '—',
           l.pay_enabled ? amt(l.rate, l.denom) : K.L('—', 'hint'),
           K.tight(K.link('LOOK', hash('cluster', 'links', l.crew_id)), K.link('BOUNTY', hash('cluster', 'bounty', l.crew_id)), K.link('STOP', () => stop(l), 'destructive'))]),
-        { doors: () => messages() })
+        { doors: () => messages(), label: 'Contributions' })
         : K.empty('NO CONTRIBUTIONS YET');
       const note = K.col(), field = entry('Player id', '1-…', '');
       const start = (kind, target) => signed(ctx, {
-        title: 'Contribute', verb: 'CONTRIBUTE', rows: [['to', target], ['signs for them', 'NO'], ['hashes for them', 'YES', 'primary']],
+        title: 'Contribute', verb: 'CONTRIBUTE', rows: [['to', kind === 'guild' ? guildSaid(target, true) : known.get(target) ? K.up(known.get(target)) + ' ' + target : target], ['signs for them', 'NO'], ['hashes for them', 'YES', 'primary']],
         sign: async () => { await S.clusterContribute({ operator: me, kind, target }); return { message: 'Contributing' }; },
       });
       const add = K.sec('CONTRIBUTE', K.tight(K.L('TO A PLAYER', 'hint'), field, K.btn('CONTRIBUTE', 'secondary', () => {
@@ -498,14 +572,14 @@
       if (!l || !l.player_id) throw new Error('Account not returned.');
       const link = (l.links || []).find(x => x.crew_id === room);
       if (!link) throw new Error('This contribution no longer exists.');
-      return { link, p: await S.clusterPreview(l.player_id, room) };
-    }, ({ link, p }) => [
-      head('CONTRIBUTIONS', hash('cluster', 'links'), link.name || link.subject || link.kind, K.sp(), messages()),
+      return { link, names: namesIn(l), p: await S.clusterPreview(l.player_id, room) };
+    }, ({ link, names, p }) => [
+      head('CONTRIBUTIONS', hash('cluster', 'links'), link.kind === 'player' && names.get(link.subject) ? names.get(link.subject) : link.name || link.subject || link.kind, K.sp(), messages()),
       K.grid(4, K.stat('READY', count(p.ripe), 'PROOFS'), K.stat('YOURS', count(p.mine.length), 'NEXT PASS', 'primary'), K.stat('MEMBERS', count(p.members.length)), K.stat('BLOCK', count(p.block), 'EPOCH ' + count(p.epoch))),
       p.mine.length
-        ? K.table([['OWNER', 22], ['OBJECT', 22], ['TASK', 16], ['STARTED AT', 20], ['RANGE', 20]], p.mine.map(t => [person(t.owner_player), object(t.object_id), K.up(t.task || '—'), count(t.block_start), count(t.difficulty_target)]))
+        ? K.table([['OWNER', 22], ['OBJECT', 22], ['TASK', 16], ['STARTED AT', 20], ['RANGE', 20]], p.mine.map(t => [person(t.owner_player, names.get(t.owner_player)), object(t.object_id), K.up(t.task || '—'), count(t.block_start), count(t.difficulty_target)]))
         : K.empty('NOTHING TO TAKE RIGHT NOW'),
-      K.sec('MEMBERS · ' + p.members.length, p.members.length ? K.table([['WHO', 60], ['TURN', 40]], p.members.map((m, i) => [person(m), i === p.slot ? K.L('YOU', 'primary') : String(i)]), peopleRows(p.members, m => m)) : K.empty('NO MEMBERS')),
+      K.sec('MEMBERS · ' + p.members.length, p.members.length ? K.table([['WHO', 60], ['TURN', 40]], p.members.map((m, i) => [person(m, names.get(m)), i === p.slot ? K.L('YOU', 'primary') : String(i)]), peopleRows(p.members, m => m, m => names.get(m))) : K.empty('NO MEMBERS')),
     ], 'READING WORK');
   }
 
@@ -521,7 +595,7 @@
       if (!ledger || !Array.isArray(ledger.credits) || !Array.isArray(ledger.unconfirmed)) throw new Error('Bounty records were not returned.');
       return { data: l, crews: c.crews, crew, ledger };
     }, ({ data, crews, crew, ledger }) => {
-      const me = data.player_id, out = [head('CLUSTER', hash('cluster'), 'BOUNTY')];
+      const me = data.player_id, out = [head('CLUSTER', hash('cluster'), 'BOUNTY')], known = namesIn(data);
       if (crews.length > 1) out.push(K.row(...crews.map(x => K.link(K.up(x.name || x.scope || 'CONTRIBUTION'), hash('cluster', 'bounty', x.room_id), crew && x.room_id === crew.room_id ? 'primary' : 'hint'))));
       let left;
       if (!crew) left = K.sec('TERMS', K.empty('NO CONTRIBUTION TO SET A BOUNTY ON'), K.tight(K.link('CONTRIBUTIONS', hash('cluster', 'links'))));
@@ -556,21 +630,22 @@
       }
       const credits = ledger.credits.filter(c => owedOf(c) !== 0), plan = Array.isArray(ledger.plan) ? ledger.plan : [];
       const owed = K.sec('OWED · ' + credits.length, credits.length
-        ? K.table([['TO', 26], ['WORK', 34], ['EARNED', 20], ['OWED', 20]], credits.slice(0, 30).map(c => [person(c.helper_player), K.tight(K.L(K.up(c.category || 'WORK'), 'hint'), object(c.object_id)), amt(c.amount_base, c.denom), amt(owedOf(c), c.denom, 'warning')]))
+        ? K.table([['TO', 26], ['WORK', 34], ['EARNED', 20], ['OWED', 20]], credits.slice(0, 30).map(c => [person(c.helper_player, known.get(c.helper_player)), K.tight(K.L(K.up(c.category || 'WORK'), 'hint'), object(c.object_id)), amt(c.amount_base, c.denom), amt(owedOf(c), c.denom, 'warning')]))
         : K.empty('NOTHING OWED'));
       if (ledger.unconfirmed.length) owed.lastChild.append(K.kv('SENT · NOT CONFIRMED', count(ledger.unconfirmed.length), 'warning'));
       const foot = K.tight(...owedTotals(ledger.credits).flatMap(([denom, v]) => [K.L('OWED', 'hint'), amt(v, denom, 'warning')]), K.sp());
       if (crew) {
         foot.append(K.disable(K.btn('SETTLE ' + plan.length, 'primary', () => signed(ctx, {
-          title: 'Settle bounty', verb: 'SEND', rows: plan.slice(0, 8).map(p => [p.helper_player, amt(p.amount_base, p.denom), p.capped ? 'warning' : 'primary']).concat(plan.length > 8 ? [['and', (plan.length - 8) + ' MORE']] : []),
+          title: 'Settle bounty', verb: 'SEND', rows: plan.slice(0, 8).map(p => [known.get(p.helper_player) ? K.up(known.get(p.helper_player)) + ' ' + p.helper_player : p.helper_player, amt(p.amount_base, p.denom), p.capped ? 'warning' : 'primary']).concat(plan.length > 8 ? [['and', (plan.length - 8) + ' MORE']] : []),
           sign: async () => { const r = await S.settleCluster(me, crew.room_id, ledger.plan); return { message: r.paid.length + ' sent' }; },
         })), !plan.length));
       }
       owed.lastChild.append(foot);
       const rates = data.rates || [];
-      const market = K.sec('BOUNTIES IN THE CLUSTER', rates.length
+      /* Your own offer is the TERMS box beside this; the list is everyone else's (the Cluster tab counts them as OTHERS OFFER). */
+      const market = K.sec('OTHERS OFFER · ' + rates.length, rates.length
         ? K.table([['BY', 40], ['PER DIFFICULTY', 30], ['LIMIT EACH', 30]], rates.map(r => [person(r.payer, r.name), amt(r.rate, r.denom), r.per_helper_cap ? amt(r.per_helper_cap, r.denom) : '—']), peopleRows(rates, r => r.payer, r => r.name))
-        : K.empty('NO BOUNTIES OFFERED'));
+        : K.empty('NO BOUNTY FROM OTHERS'));
       out.push(K.grid('240px minmax(0, 1fr)', left, K.stack(owed, market)));
       return out;
     }, 'READING BOUNTY');
@@ -622,12 +697,12 @@
       }
       const rate = running.reduce((n, t) => n + (Number(t.hashrate) > 0 ? Number(t.hashrate) : 0), 0);
       const now = K.sec('NOW', K.grid(2, K.kv('RATE', rate > 0 ? mhs(rate / 1000) : '—', 'primary'), K.kv('NEXT PROOF ON', K.up(cfg.effective_engine || '—')),
-        K.kv('RUNNING', machine ? count(running.length) + ' OF ' + count(cfg.max_concurrent) : '—'), K.kv('START AT', count(cfg.difficulty_start) + ' ZEROS'),
+        K.kv('RUNNING', machine ? count(running.length) + ' OF ' + count(cfg.max_concurrent) : '—'), K.kv('START AT', zeros(cfg.difficulty_start)),
         K.kv('WAITING', machine ? count(waiting.length) : '—', waiting.length ? 'warning' : null)));
       const stats = ops && ops.pow_stats;
       const solves = K.sec('SOLVES · 24 HOURS', !ops ? K.failed(why(work)) : !Array.isArray(stats) ? K.failed((stats && stats.error) || 'Solve record unavailable')
         : !stats.length ? K.empty('NO SOLVES RECORDED')
-          : K.table([['ENGINE', 22], ['SOLVES', 20], ['MEDIAN', 22], ['ZEROS', 14], ['RATE', 22]], [...stats].sort((a, b) => b.solves - a.solves).map(s => [K.up(s.engine || '—'), count(s.solves), dur(s.median_duration_ms), count(s.median_difficulty), fin(s.median_grind_hps) ? (s.median_grind_hps / 1e6).toFixed(1) + ' MH/S' : '—'])));
+          : K.table([['ENGINE', 22], ['SOLVES', 20], ['MEDIAN', 22], ['ZEROS', 14], ['RATE', 22]], [...stats].sort((a, b) => b.solves - a.solves).map(s => [K.up(s.engine || '—'), count(s.solves), dur(s.median_duration_ms), count(s.median_difficulty), solveRate(s)]), { label: 'Solves by engine, 24 hours' }));
       out.push(K.grid('236px minmax(0, 1fr)', K.stack(slots, pick, K.tight(K.link('DISCARD', () => ctx.refresh(), 'hint'), K.sp(), save), status), K.stack(devices, now, solves)));
       out.push(K.row(K.link('PROOF QUEUE', hash('queue')), K.sp()));
       return out;

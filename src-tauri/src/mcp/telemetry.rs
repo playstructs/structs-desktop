@@ -1636,6 +1636,47 @@ pub fn tx_signed_by_player(since_ms: f64) -> Result<Vec<(String, String, String,
     Ok(rows)
 }
 
+/// The newest solves in the record, newest first: what Work ▸ Finished lists
+/// and what one solved proof's page is read from. `limit` is clamped to 200.
+pub fn pow_recent(limit: usize) -> Result<Value, String> {
+    let conn = open_read()?;
+    pow_recent_from(&conn, limit)
+}
+
+fn pow_recent_from(conn: &Connection, limit: usize) -> Result<Value, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, ts_ms, object_id, task_type, engine, difficulty, difficulty_target, duration_ms, iterations, hashrate, struct_type, planet_id, owner_id
+             FROM pow_solves ORDER BY ts_ms DESC, id DESC LIMIT ?1",
+        )
+        .map_err(|e| e.to_string())?;
+    let text = |v: Option<String>| v.filter(|s| !s.is_empty());
+    let rows = stmt
+        .query_map([limit.clamp(1, 200) as i64], |r| {
+            Ok(json!({
+                "id": r.get::<_, i64>(0)?,
+                "ts_ms": r.get::<_, f64>(1)?,
+                "object_id": r.get::<_, String>(2)?,
+                "task_type": r.get::<_, String>(3)?,
+                "engine": r.get::<_, String>(4)?,
+                "difficulty": r.get::<_, i64>(5)?,
+                "difficulty_target": r.get::<_, i64>(6)?,
+                "duration_ms": r.get::<_, f64>(7)?,
+                "iterations": r.get::<_, Option<i64>>(8)?,
+                "hashrate": r.get::<_, Option<f64>>(9)?,
+                "struct_type": text(r.get::<_, Option<String>>(10)?),
+                "planet_id": text(r.get::<_, Option<String>>(11)?),
+                "owner_id": text(r.get::<_, Option<String>>(12)?),
+            }))
+        })
+        .map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(row.map_err(|e| e.to_string())?);
+    }
+    Ok(json!(out))
+}
+
 /// Per-engine PoW solve statistics over a window (count, median/p90 duration,
 /// median difficulty, estimated sustained hashrate).
 pub fn pow_stats(window_ms: f64) -> Result<Value, String> {
@@ -2329,5 +2370,38 @@ mod decision_tests {
         sweep_retention(&c, now).unwrap();
         let n: i64 = c.query_row("SELECT COUNT(*) FROM decisions", [], |r| r.get(0)).unwrap();
         assert_eq!(n, 1);
+    }
+}
+
+#[cfg(test)]
+mod pow_recent_tests {
+    use super::*;
+
+    /// The solve record is read newest first, with what each solve was for;
+    /// an empty text column is absent, not an empty string.
+    #[test]
+    fn newest_first_with_owner_and_planet() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE pow_solves (id INTEGER PRIMARY KEY, ts_ms REAL NOT NULL, object_id TEXT NOT NULL, task_type TEXT NOT NULL, engine TEXT NOT NULL,
+               difficulty INTEGER NOT NULL, difficulty_target INTEGER NOT NULL, duration_ms REAL NOT NULL, iterations INTEGER, hashrate REAL, struct_type TEXT, planet_id TEXT, owner_id TEXT);
+             INSERT INTO pow_solves (ts_ms, object_id, task_type, engine, difficulty, difficulty_target, duration_ms, iterations, hashrate, struct_type, planet_id, owner_id)
+               VALUES (1000, '2-223', 'refine', 'cpu', 6, 28000, 640, NULL, NULL, NULL, '2-223', '1-4384');
+             INSERT INTO pow_solves (ts_ms, object_id, task_type, engine, difficulty, difficulty_target, duration_ms, iterations, hashrate, struct_type, planet_id, owner_id)
+               VALUES (3000, '5-50834', 'build', 'gpu', 1, 3600, 8.6, 479232, 20000, 'Planetary Defense Cannon', '2-223', '');
+             INSERT INTO pow_solves (ts_ms, object_id, task_type, engine, difficulty, difficulty_target, duration_ms, iterations, hashrate, struct_type, planet_id, owner_id)
+               VALUES (2000, '2-80042', 'mine', 'gpu', 7, 28000, 72000, 172800000, 2400, NULL, '2-80042', '1-271');",
+        )
+        .unwrap();
+        let all = pow_recent_from(&c, 50).unwrap();
+        let rows = all.as_array().unwrap();
+        assert_eq!(rows.iter().map(|r| r["object_id"].as_str().unwrap()).collect::<Vec<_>>(), vec!["5-50834", "2-80042", "2-223"]);
+        assert_eq!(rows[0]["struct_type"], "Planetary Defense Cannon");
+        assert_eq!(rows[0]["owner_id"], Value::Null, "an empty owner is absent");
+        assert_eq!(rows[0]["duration_ms"], 8.6);
+        assert_eq!(rows[1]["owner_id"], "1-271");
+        assert_eq!(rows[2]["iterations"], Value::Null);
+        assert_eq!(pow_recent_from(&c, 2).unwrap().as_array().unwrap().len(), 2);
+        assert_eq!(pow_recent_from(&c, 0).unwrap().as_array().unwrap().len(), 1, "a limit is at least one row");
     }
 }

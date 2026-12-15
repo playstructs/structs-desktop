@@ -93,9 +93,20 @@ pub async fn terminal_market() -> Result<Value, String> {
     }
     let records = market_records("provider", "Provider").await?;
     let mut providers: Vec<Value> = Vec::new();
+    let client_for_stations = crate::mcp::cosmos_client::CosmosClient::new();
     for p in records {
         let id = p.get("id").and_then(Value::as_str).ok_or("Provider ID missing from market response")?;
-        providers.push(crate::matrix::refs::provider_card(id, &json!({ "Provider": p })));
+        let mut card = crate::matrix::refs::provider_card(id, &json!({ "Provider": p }));
+        // The station an offer sells from, and what it can still give: an offer
+        // advertises its own maximum, but the chain refuses a rental above what
+        // the station has left (`provider_cache.go` AgreementVerify).
+        let station = p.get("substationId").and_then(Value::as_str).unwrap_or("");
+        let left = crate::mcp::substations::station_left(&client_for_stations, station).await;
+        if let Some(pr) = card.get_mut("provider").and_then(|x| x.as_object_mut()) {
+            pr.insert("substation_id".into(), json!(station));
+            pr.insert("station_available_mw".into(), json!(left));
+        }
+        providers.push(card);
     }
     /* ── One price, so the board can be read down ─────────────────────────
      *
@@ -147,11 +158,7 @@ pub async fn terminal_market() -> Result<Value, String> {
     // The board's own summary: what it costs to buy, and how much there is.
     let mut prices: Vec<f64> = providers.iter().filter_map(priced).collect();
     prices.sort_by(f64::total_cmp);
-    let open_capacity: f64 = providers
-        .iter()
-        .filter(|p| p.get("provider").and_then(|x| x.get("open")).and_then(|o| o.as_bool()).unwrap_or(false))
-        .filter_map(|p| p.get("provider").and_then(|x| x.get("capacity_max")).and_then(|c| c.as_f64()))
-        .sum();
+    let open_capacity: f64 = open_power(&providers);
     let out = json!({
         "at_ms": now,
         "height": crate::mcp::perception::with_snapshot(|s| s.height).unwrap_or(0),
@@ -166,6 +173,35 @@ pub async fn terminal_market() -> Result<Value, String> {
     crate::mcp::charts::note_market(&out);
     *lock(&CACHE) = (now, out.clone());
     Ok(out)
+}
+
+/// Power that can really be rented on the open market: each open offer's
+/// maximum, held to what its station can still give, and offers that share a
+/// station counted against that station once. An offer whose station is unread
+/// counts at its own maximum. Pure.
+pub fn open_power(providers: &[Value]) -> f64 {
+    let mut by_station: std::collections::BTreeMap<String, (f64, Option<f64>)> = std::collections::BTreeMap::new();
+    let mut loose = 0.0;
+    for p in providers {
+        let Some(pr) = p.get("provider") else { continue };
+        if !pr.get("open").and_then(|o| o.as_bool()).unwrap_or(false) {
+            continue;
+        }
+        let max = pr.get("capacity_max").and_then(|c| c.as_f64()).unwrap_or(0.0);
+        let min = pr.get("capacity_min").and_then(|c| c.as_f64()).unwrap_or(0.0);
+        let left = pr.get("station_available_mw").and_then(|c| c.as_f64());
+        let station = pr.get("substation_id").and_then(|s| s.as_str()).unwrap_or("");
+        match left {
+            // Nothing to rent when the station cannot cover even the smallest contract.
+            Some(l) if l < min => {}
+            Some(l) if !station.is_empty() => {
+                let e = by_station.entry(station.to_string()).or_insert((0.0, Some(l)));
+                e.0 += max;
+            }
+            _ => loose += max,
+        }
+    }
+    loose + by_station.values().map(|(sum, left)| left.map_or(*sum, |l| sum.min(l))).sum::<f64>()
 }
 
 // ── Ore radar ───────────────────────────────────────────────────────────────
@@ -448,6 +484,34 @@ fn exact_bank_amount(value: Option<&Value>) -> Option<String> {
         Value::String(s) if !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()) => s.parse::<u128>().ok().map(|n| n.to_string()),
         Value::Number(n) => n.as_u64().map(|n| n.to_string()),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod open_power_tests {
+    use super::*;
+    fn offer(station: &str, min: f64, max: f64, left: Option<f64>, open: bool) -> Value {
+        json!({ "provider": { "open": open, "capacity_min": min, "capacity_max": max, "substation_id": station, "station_available_mw": left } })
+    }
+    #[test]
+    fn open_power_is_what_the_stations_can_give_not_the_advertised_maxima() {
+        // Live 2026-12-14: 10-1 and 10-2 advertise 1 MW each from stations that give 864 W; 10-3 gives its 12.9 KW.
+        let market = vec![
+            offer("4-4", 1000.0, 1_000_000_000.0, Some(864_000.0), true),
+            offer("4-5", 1000.0, 1_000_000_000.0, Some(864_000.0), true),
+            offer("4-6", 1000.0, 12_900_000.0, Some(40_000_000.0), true),
+        ];
+        assert_eq!(open_power(&market), 864_000.0 + 864_000.0 + 12_900_000.0);
+        // Two offers on one station share what it has left; a closed offer and one that cannot be rented add nothing.
+        let shared = vec![
+            offer("4-4", 1000.0, 600_000.0, Some(864_000.0), true),
+            offer("4-4", 1000.0, 600_000.0, Some(864_000.0), true),
+            offer("4-9", 1000.0, 5_000_000.0, Some(9_000_000.0), false),
+            offer("4-15", 1000.0, 1000.0, Some(900.0), true),
+        ];
+        assert_eq!(open_power(&shared), 864_000.0);
+        // A station that could not be read: the offer counts at its own maximum.
+        assert_eq!(open_power(&[offer("4-7", 1000.0, 2_000_000.0, None, true)]), 2_000_000.0);
     }
 }
 
@@ -1839,6 +1903,8 @@ pub async fn terminal_guild_members(guild_id: String) -> Result<Value, String> {
     Ok(json!({
         "guild_id": guild_id,
         "height": height,
+        // How long a block is, so `quiet_blocks` can be read as a length of time.
+        "block_secs": crate::hasher::difficulty::ESTIMATED_BLOCK_TIME_MS / 1000.0,
         "members": members,
         "count": rows.len(),
         // How much of the roster we have ever seen act — a roster we cannot

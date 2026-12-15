@@ -34,7 +34,12 @@
     links: [
       { crew_id: ROOM, kind: 'guild', subject: '0-1', pay_enabled: true, rate: 250, denom: 'ualpha', name: 'Orbital Hydro', working: true, open_to_guild: 3, they_can_help_me: null, i_can_help_them: null },
       { crew_id: ROOM2, kind: 'player', subject: '1-61', pay_enabled: false, rate: 0, denom: 'ualpha', name: 'Tern', working: true, open_to_guild: null, they_can_help_me: 'granted', i_can_help_them: 'granted' },
+      /* The live shape (round 3): a contribution to one of your own replicants is stored under the replicant's id,
+         and the id is all the row carries ("1-271 TO 1-271"); the name comes in `names`. */
+      { crew_id: '!beverly:structs.test', kind: 'player', subject: '1-271', pay_enabled: false, rate: 0, denom: 'ualpha', name: '1-271', working: true, open_to_guild: null, they_can_help_me: 'granted', i_can_help_them: 'granted' },
     ],
+    /* crew.rs crew_links `names`: every player a contribution or a grant names, where this install knows a name. */
+    names: { '1-61': 'Tern', '1-271': 'Beverly-Mwangi', '1-2155': 'Lorraine-Hamilton' },
     /* The record as the backend writes it (crew_work.rs note_event): a sentence per event, no fields beside it. */
     feed: [{ kind: 'accepted', text: "spent 1-61's contribution for 5-914580: 8A909CFDA55E595227A55D1EA1D904B7B5CA53F94056DD2D8F396DE2E313F664", at_ms: now - 30000 },
       { kind: 'finished', text: 'finished mine 5-51 for 1-61', at_ms: now - 60000 }, { kind: 'posted', text: 'sent 5-31 to the cluster (cycle 2611000)', at_ms: now - 240000 },
@@ -62,6 +67,12 @@
       tasks, counts: { running: 3, waiting: 2, completed: 1 }, loop_health: [], loop_health_error: null, tx_summary: {},
       pow_stats: [{ engine: 'gpu', solves: 38, median_duration_ms: 72000, p90_duration_ms: 410000, median_grind_hps: 2400000, p90_min_samples: 10, median_difficulty: 7, est_hashrate_hps: 2100000 },
         { engine: 'cpu', solves: 3, median_duration_ms: 640, p90_duration_ms: null, median_grind_hps: null, p90_min_samples: 10, median_difficulty: 6, est_hashrate_hps: null }],
+      /* telemetry.rs pow_recent: the solve record itself, newest first. Real shapes: mine and refine are anchored on the
+         planet (v0.21), a build on the struct; the longest struct type name; an owner known only by id. */
+      pow_recent: [
+        { id: 9041, ts_ms: now - 90000, object_id: '2-80042', task_type: 'mine', engine: 'gpu', difficulty: 7, difficulty_target: 28000, duration_ms: 72000, iterations: 172800000, hashrate: 2400, struct_type: null, planet_id: '2-80042', owner_id: '1-271' },
+        { id: 9040, ts_ms: now - 400000, object_id: '5-50834', task_type: 'build', engine: 'gpu', difficulty: 1, difficulty_target: 3600, duration_ms: 8.6, iterations: 479232, hashrate: 20000, struct_type: 'Planetary Defense Cannon', planet_id: '2-223', owner_id: '1-2155' },
+        { id: 9039, ts_ms: now - 7200000, object_id: '2-223', task_type: 'refine', engine: 'cpu', difficulty: 6, difficulty_target: 28000, duration_ms: 640, iterations: null, hashrate: null, struct_type: null, planet_id: '2-223', owner_id: '1-4384' }],
       hash_config: hash, loops: {},
     }),
     stop_hash_task: null,

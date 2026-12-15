@@ -351,7 +351,7 @@
       const rows = e.payload && e.payload.rows;
       learn(e.payload && e.payload.players);
       if (!Array.isArray(rows)) return;
-      for (const r of rows) { if (st.log) st.log.unshift(r); const t = tell(r); tick(logIcon(r), (t.who ? t.who + ' · ' : '') + t.text); }
+      for (const r of rows) { if (st.log) st.log.unshift(r); const t = tell(r); tick(logIcon(t), logWords(t)); }
       paint();
     });
   }
@@ -421,6 +421,22 @@
       frameSubs.add(name);
       listen(name, e => tell_({ structs: 'bridge', kind: 'event', name, payload: e && e.payload }), frameStops);
     }
+  }
+
+  /* ── The map's layers ────────────────────────────────────────────────── */
+  /* The game lays its map in this order: terrain, ornaments, markers, structs, their HUD, the fog of war, the tile
+     selection (MapComponent.renderHTML): the fog covers every marker on the side it hides. The framed Map Viewer
+     gives a slot marker z-index 50 and the fog 30, so the art of a slot a planet does not have (an asteroid in
+     space, clouds in the air) stood over the fog. The window puts the fog back over the markers, and a folded
+     band's strip (which runs through the fog to the window's edge) back over the fog. */
+  const LAYERS = { fog: 60, fold: 70 };
+  function layMap() {
+    let doc = null;
+    try { doc = frame.contentDocument; } catch (e) { return; }
+    if (!doc || !doc.head || doc.getElementById('mw-layers')) return;
+    const css = doc.createElement('style'); css.id = 'mw-layers';
+    css.textContent = 'html[data-win] #rv-map .rv-fog { z-index: ' + LAYERS.fog + '; } html[data-win] #rv-map .rv-fold { z-index: ' + LAYERS.fold + '; }';
+    doc.head.append(css);
   }
 
   /* ── The map: zoom, camera, selection ────────────────────────────────── */
@@ -731,39 +747,140 @@
   /* ── The battle log, in words ────────────────────────────────────────── */
   const typeName = u => u.type_name || (((st.snap || {}).struct_types || {})[String(u.type_id)] || {}).class_name || '';
   const full = u => (typeName(u) ? K.structName(typeName(u)) : u.id);
-  const short = u => (typeName(u) ? K.structName(typeName(u), true) : u.id);
   /* The chain's own short name of a struct's class: the one name it has on the HUD. */
   const abbr = u => ((((st.snap || {}).struct_types || {})[String(u.type_id)] || {}).class_abbreviation) || typeName(u) || u.id;
-  /* One log row in words: who did it by name, structs by their names (the id only where the struct is not on the
-     map any more), and a raid's end as its result. {who, text} */
-  function tell(r) {
-    const s = st.snap || { structs: [] }, name = r.actor ? nameOf(r.actor) : '', raw = String(r.detail || '');
-    const lbl = sid => { const u = s.structs.find(x => x.id === sid); return u && typeName(u) ? K.structName(typeName(u), true) : sid; };
-    /* "Tank 5-88" already names its type: the id is dropped; a bare "5-88" becomes the name. */
-    const named = text => text.replace(/(?:([A-Za-z][A-Za-z. ]*?) )?\b(5-\d{1,9})\b/g, (m, type, sid) => {
-      const u = s.structs.find(x => x.id === sid);
-      if (type && /[A-Z]/.test(type[0]) && !/^(fleet|by|for|on|to)$/i.test(type.trim())) return type.trim();
-      return (type ? type + ' ' : '') + (u ? lbl(sid) : sid);
-    });
-    const by = name && name !== r.actor ? name : r.actor || '';
-    let m;
-    if (r.category === 'struct_defense_add' && (m = /^(\S+) now defends (\S+)$/.exec(raw))) return { who: by, text: lbl(m[1]) + ' guards ' + lbl(m[2]) };
-    if (r.category === 'struct_defense_remove' && (m = /^(\S+) stopped defending (\S+)$/.exec(raw))) return { who: by, text: lbl(m[1]) + ' no longer guards ' + lbl(m[2]) };
-    if (r.category === 'raid_status' && (m = /^raid (\w+)(?: by fleet (\S+))?(?: — seized ([\d.,]+) ore)?/.exec(raw))) {
-      const end = K.raidEnd(m[1]);
-      return { who: by || 'Fleet ' + (m[2] || '—'), text: 'Raid on ' + nameOf(s.owner) + ': ' + end.result.toLowerCase() + (end.cause ? ' · ' + end.cause.toLowerCase() : '') + (m[3] ? ' · ' + m[3] + ' ore taken' : '') };
-    }
-    if (r.category === 'fleet_arrive') return { who: '', text: (by ? by + '’s fleet' : 'Fleet ' + ((/fleet (\S+)/.exec(raw) || [])[1] || '')) + ' arrived' };
-    if (r.category === 'fleet_depart') return { who: '', text: (by ? by + '’s fleet' : 'Fleet ' + ((/fleet (\S+)/.exec(raw) || [])[1] || '')) + ' left' };
-    const text = named(raw) || words(r.category).toLowerCase();
-    return { who: r.category !== 'shield_change' && r.category !== 'block_raid_start' ? by : '', text };
+  /* A struct as the log names it: by its type, whole ("PLANETARY DEFENSE CANNON"). The app writes "Tank 5-88" or a
+     bare "5-88"; the type comes from the words, else from the struct on the map. The id is said only where nothing
+     else is known of it. */
+  function structWord(label) {
+    const m = /^(.*?)\s*(5-\d{1,9})?$/.exec(String(label == null ? '' : label).trim()) || [], sid = m[2] || '';
+    const u = sid ? ((st.snap || {}).structs || []).find(x => x.id === sid) : null;
+    const type = (m[1] || '').trim() || (u ? typeName(u) : '');
+    return type ? K.structName(type.replace(/([a-z])([A-Z])/g, '$1 $2')) : sid ? 'STRUCT ' + sid : '—';
   }
-  /* The game's reaction icon for a row. */
-  function logIcon(r, small) {
-    const raw = String(r.detail || ''), c = r.category;
-    const name = c === 'struct_attack' ? (/DESTROYED/.test(raw) ? 'destroyed' : /countered/.test(raw) ? 'counter-attack' : /blocked/.test(raw) ? 'defender-block' : 'attacker')
-      : c === 'fleet_arrive' ? 'attacker' : c === 'struct_defense_add' ? 'defending' : c === 'struct_defense_remove' ? 'defended' : c === 'struct_status' && /destroy/i.test(raw) ? 'destroyed' : 'attention';
-    return sprite(name, small !== false);
+  /* A planet by its name, else by its owner ("LORRAINE-HAMILTON'S PLANET"); its id only where neither is known. */
+  function placeWord(pid) { const t = K.placeText(pid); return t && t !== pid ? K.up(t) : 'PLANET ' + pid; }
+  /* A struct's status flags as its state: "materialized, built, online" → BUILT · ONLINE. */
+  function stateWords(flags) {
+    const f = new Set(String(flags || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean));
+    if (f.has('destroyed')) return ['DESTROYED'];
+    if (!f.size || f.has('none')) return ['NONE'];
+    const out = [f.has('built') ? 'BUILT' : 'BUILDING'];
+    if (f.has('built')) out.push(f.has('online') ? 'ONLINE' : 'OFFLINE');
+    for (const k of ['stored', 'hidden', 'locked']) if (f.has(k)) out.push(K.up(k));
+    return out;
+  }
+  /* One volley: "A → B (weapon), N dmg[ over N shots][, X blocked for Y][, N evaded][, countered for N][ — DESTROYED X, Y]". */
+  function attackWords(raw) {
+    const m = /^(.+?) → (.+?)(?: \(([^)]*)\))?, (\d+) dmg(.*)$/.exec(raw);
+    if (!m) return null;
+    let rest = m[5], gone = [];
+    const cut = /(?: — |, | )DESTROYED /.exec(rest);
+    if (cut) { gone = rest.slice(cut.index + cut[0].length).split(', ').filter(Boolean); rest = rest.slice(0, cut.index); }
+    const side = x => (/^\d+ targets$/.test(x) ? K.up(x) : structWord(x));
+    const parts = [side(m[1]) + ' → ' + side(m[2])];
+    if (m[3]) parts.push(words(m[3]));
+    parts.push(m[4] + ' DMG');
+    for (const seg of rest.replace(/^[\s,]+/, '').split(', ').map(x => x.trim()).filter(Boolean)) {
+      let x;
+      if ((x = /^over (\d+) shots$/.exec(seg))) parts.push(x[1] + ' SHOTS');
+      else if ((x = /^(.+) blocked for (.+)$/.exec(seg))) parts.push(structWord(x[1]) + ' BLOCKED FOR ' + structWord(x[2]));
+      else if ((x = /^(\d+) (blocked|evaded)$/.exec(seg))) parts.push(x[1] + ' ' + K.up(x[2]));
+      else if ((x = /^(.+) blocked$/.exec(seg))) parts.push(structWord(x[1]) + ' BLOCKED');
+      else if ((x = /^countered for (\d+)$/.exec(seg))) parts.push('COUNTERED ' + x[1]);
+      else parts.push(K.up(seg));
+    }
+    for (const g of gone) parts.push(structWord(g) + ' DESTROYED');
+    return { parts, destroyed: gone.length > 0, countered: /countered for/.test(rest), blocked: /blocked/.test(rest) };
+  }
+  /* One log row as state: who did it by name, structs by type, the planet by name, every word in capitals and the
+     pieces set apart by " · ". The icon is the row's KIND; the alert icon stands only on what is hostile or wrong
+     (a raid on our side, a shield that fell, a planet that became raidable). The line as the app wrote it, ids and
+     all, is kept for the title. {who, parts, icon: [family, name], alert, tone, title} */
+  function tell(r) {
+    const s = st.snap || { structs: [] }, raw = String(r.detail == null ? '' : r.detail), c = String(r.category || '');
+    const name = r.actor ? nameOf(r.actor) : '', by = name && name !== '—' ? K.up(name) : '';
+    const out = { who: by, parts: null, icon: null, alert: false, tone: null, title: ((r.actor ? r.actor + ' · ' : '') + raw).slice(0, 400) };
+    let m;
+    if (c === 'struct_attack') {
+      const a = attackWords(raw);
+      if (a) { out.parts = a.parts; out.icon = ['sprite', a.destroyed ? 'destroyed' : a.countered ? 'counter-attack' : a.blocked ? 'defender-block' : 'attacker']; if (a.destroyed) { out.alert = true; out.tone = 'destructive'; } }
+      else out.icon = ['sprite', 'attacker'];
+    } else if (c === 'raid_status' && (m = /^raid (\w+)(?: by fleet (\S+))?(?: — seized ([\d.,]+) ore)?/.exec(raw))) {
+      const end = K.raidEnd(m[1]), ours = mine(r.actor), home = relation(s.owner) === 'player';
+      /* Hostile: someone else's raid on a planet of our side, unless it was beaten off; or our own raid, lost. */
+      const bad = ours ? end.won === 'defender' : home && end.won !== 'defender';
+      out.who = by || 'FLEET';
+      out.parts = ['RAID ON ' + (mine(s.owner) && !ours ? 'YOU' : K.up(nameOf(s.owner))), end.result, end.cause || null, m[3] ? m[3] + ' ORE' : null];
+      out.icon = bad ? ['sprite', 'attention'] : ['glyph', 'raid']; out.alert = bad; out.tone = bad ? 'destructive' : null;
+    } else if (c === 'fleet_arrive' || c === 'fleet_depart') {
+      out.parts = [c === 'fleet_arrive' ? 'FLEET ARRIVED' : 'FLEET LEFT']; out.icon = ['glyph', c === 'fleet_arrive' ? 'incoming' : 'outgoing'];
+    } else if (c === 'shield_change') {
+      out.who = '';
+      if ((m = /^shield (\d+) → (\d+)(?: \(([+-]\d+)\))?$/.exec(raw))) {
+        const down = Number(m[2]) < Number(m[1]);
+        out.parts = ['SHIELD ' + m[1] + ' → ' + m[2], m[3] || null];
+        out.icon = down ? ['sprite', 'attention'] : ['glyph', 'planetary-shield']; out.alert = down; out.tone = down ? 'warning' : null;
+      } else { out.parts = [(m = /^shield now (\d+)$/.exec(raw)) ? 'SHIELD ' + m[1] : 'SHIELD CHANGED']; out.icon = ['glyph', 'planetary-shield']; }
+    } else if (c === 'block_raid_start') {
+      const open = /became raidable/.test(raw), shut = /no longer raidable/.test(raw);
+      out.who = '';
+      out.parts = [placeWord(s.planet_id || id), open ? 'RAIDABLE' : shut ? 'NOT RAIDABLE' : 'RAID WINDOW CHANGED'];
+      out.icon = open ? ['sprite', 'attention'] : ['glyph', 'planetary-shield']; out.alert = open; out.tone = open ? 'warning' : null;
+    } else if (c === 'struct_health' && (m = /^(\S+) health (?:(\d+) → )?(\d+|changed)$/.exec(raw))) {
+      const down = m[2] != null && Number(m[3]) < Number(m[2]);
+      out.parts = [structWord(m[1]), 'HEALTH ' + (m[2] != null ? m[2] + ' → ' : '') + K.up(m[3])];
+      out.icon = down ? ['glyph', 'dmg'] : null;
+    } else if (c === 'struct_status' && (m = /^(\S+) (?:(.+) → )?(.+)$/.exec(raw))) {
+      if (m[3] === 'status changed') out.parts = [structWord(m[1]), 'STATUS CHANGED'];
+      else {
+        const now = stateWords(m[3]), was = m[2] ? stateWords(m[2]) : [];
+        const dead_ = now[0] === 'DESTROYED', lost = !dead_ && was.includes('ONLINE') && now.includes('OFFLINE');
+        out.parts = [structWord(m[1])].concat(now);
+        out.icon = dead_ ? ['sprite', 'destroyed'] : lost ? ['glyph', 'unpowered'] : now.includes('ONLINE') ? ['glyph', 'okay'] : now.includes('BUILT') ? ['glyph', 'deploy'] : now[0] === 'BUILDING' ? ['glyph', 'in-progress'] : null;
+        out.alert = dead_ || lost; out.tone = dead_ ? 'destructive' : lost ? 'warning' : null;
+      }
+    } else if (c === 'struct_defense_add' && (m = /^(\S+) now defends (\S+)$/.exec(raw))) {
+      out.parts = [structWord(m[1]) + ' GUARDS ' + structWord(m[2])]; out.icon = ['sprite', 'defending'];
+    } else if (c === 'struct_defense_remove' && (m = /^(\S+) stopped defending (\S+)$/.exec(raw))) {
+      out.parts = [structWord(m[1]) + ' NO LONGER GUARDS ' + structWord(m[2])]; out.icon = ['sprite', 'defended'];
+    } else if (c === 'struct_move' && (m = /^(\S+) moved to (\S*) slot (\S*) on (\S*)$/.exec(raw))) {
+      const there = PLANET.test(m[4]) && m[4] !== s.planet_id ? placeWord(m[4]) : null;
+      out.parts = [structWord(m[1]), 'MOVED', (m[2] ? K.up(m[2]) + ' ' : '') + (m[3] ? 'SLOT ' + m[3] : '') || null, there]; out.icon = ['glyph', 'move'];
+    } else if (c === 'struct_block_build_start' && (m = /^(\S+) build started$/.exec(raw))) {
+      out.parts = [structWord(m[1]), 'BUILD STARTED']; out.icon = ['glyph', 'deploy'];
+    } else if ((c === 'struct_block_ore_mine_start' || c === 'struct_block_ore_refine_start') && (m = /^(\S+) (mining|refining) started$/.exec(raw))) {
+      /* Since the ore clock moved to the planet the row names the planet; an older one names the rig. */
+      out.who = '';
+      out.parts = [PLANET.test(m[1]) ? placeWord(m[1]) : structWord(m[1]), K.up(m[2]) + ' STARTED']; out.icon = ['glyph', m[2] === 'mining' ? 'mine' : 'refine'];
+    }
+    /* A row this window has no words for is said by its kind alone (its detail may be a bare payload). */
+    if (!out.parts) out.parts = [words(c) || 'EVENT'];
+    out.parts = out.parts.filter(Boolean);
+    return out;
+  }
+  const logWords = t => (t.who ? t.who + ' · ' : '') + t.parts.join(' · ');
+  /* The icon of a row's kind: one of the game's reaction sprites, or a glyph of its icon font. Never read out. */
+  function logIcon(t) {
+    if (!t.icon) return null;
+    const i = t.icon[0] === 'sprite' ? sprite(t.icon[1], true) : K.ic(t.icon[1]);
+    if (t.icon[0] !== 'sprite' && t.tone) i.classList.add('sui-text-' + t.tone);
+    i.setAttribute('aria-hidden', 'true');
+    return i;
+  }
+  /* When a row happened, for folding repeats: its date and clock, as the app writes them (UTC). */
+  function rowAt(r) { const t = Date.parse(String(r.date || '') + 'T' + String(r.time || '') + 'Z'); return isFinite(t) ? t : null; }
+  /* The same words within a minute and a half are one event said more than once: one row, counted. */
+  const FOLD_MS = 90000;
+  function folded(rows) {
+    const out = [], last = new Map();
+    for (const r of rows) {
+      const t = tell(r), key = String(r.category || '') + '|' + logWords(t), at = rowAt(r), g = last.get(key);
+      if (g && at != null && g.at != null && Math.abs(g.at - at) <= FOLD_MS) { g.n++; continue; }
+      const n = { r, t, n: 1, at };
+      out.push(n); last.set(key, n);
+    }
+    return out;
   }
 
   /* ── Messages about this place ───────────────────────────────────────── */
@@ -1012,21 +1129,30 @@
       visitors.map(pid => { const ships = fleetOf(pid); return K.sec((mine(pid) ? 'YOUR FLEET · ' : pid === s.raider_id ? 'RAIDING FLEET · ' : 'FLEET OF ' + K.up(nameOf(pid)) + ' · ') + fleetCount(ships), ships.map(rosterRow)); }),
       K.sp(), K.tight(K.link('DOSSIER', () => dossier(s.planet_id)))];
   }
+  /* The log: a list that is read as a log. A row is its time, the icon of its kind (not read out), who, and the
+     words; a long row wraps under itself (a name is never cut). */
   function logBody() {
     if (st.logErr) return [K.failed(st.logErr, readLog)];
     if (!st.log) return [K.loading('READING THE LOG')];
     if (!st.log.length) return [K.empty('NO ACTIVITY YET')];
-    const out = []; let day = '';
-    for (const r of st.log.slice(0, 60)) {
-      if (r.date && r.date !== day) { day = r.date; out.push(K.L(K.up(day), 'hint')); }
-      const t = tell(r), row = K.el('div', 'ln mw-log-row');
-      row.append(K.L(r.time ? String(r.time).slice(0, 5) : '—', 'hint'), logIcon(r));
-      if (t.who) row.append(K.L(K.up(t.who), r.actor && relation(r.actor) === 'enemy' ? 'destructive' : 'primary'));
-      row.append(K.P(t.text));
-      out.push(row);
+    const box = K.el('div', 'mw-log'); box.setAttribute('role', 'log'); box.setAttribute('aria-label', 'Battle log');
+    let day = '';
+    for (const g of folded(st.log.slice(0, 60))) {
+      const r = g.r, t = g.t;
+      if (r.date && r.date !== day) { day = r.date; box.append(K.L(K.up(day), 'hint')); }
+      const row = K.el('div', 'ln mw-log-row'), when = K.L(r.time ? String(r.time).slice(0, 5) : '—', 'hint'), icon = logIcon(t);
+      when.classList.add('mw-log-when');
+      const mark = K.el('span', 'mw-log-icon'); mark.setAttribute('aria-hidden', 'true'); if (icon) mark.append(icon);
+      const line = K.el('span', 'sui-text-label mw-log-words' + (t.tone ? ' sui-text-' + t.tone : ''));
+      if (t.who) line.append(K.el('span', 'mw-log-who sui-text-' + (r.actor && relation(r.actor) === 'enemy' ? 'destructive' : 'primary'), t.who), ' · ');
+      line.append(t.parts.join(' · '));
+      row.append(when, mark, line);
+      if (g.n > 1) { const b = K.B('×' + g.n); b.classList.add('mw-log-n'); b.setAttribute('aria-label', g.n + ' times'); row.append(b); }
+      row.title = t.title; row.dataset.kind = String(r.category || ''); if (t.alert) row.dataset.alert = '1';
+      box.append(row);
     }
-    if (st.logPartial) out.push(K.L('OLDER ROWS UNAVAILABLE', 'hint'));
-    return out;
+    if (st.logPartial) box.append(K.L('OLDER ROWS UNAVAILABLE', 'hint'));
+    return [box];
   }
   let drawerKey = '';
   function paintDrawer() {
@@ -1035,7 +1161,7 @@
     win.dataset.drawer = which || '';
     if (!which) { if (drawerKey) { drawerKey = ''; drawerBody.replaceChildren(); } return; }
     const key = which + '|' + (which === 'messages' ? JSON.stringify([msg.rows.length, msg.known, msg.connected, !!msg.error, msg.sending, !!msg.sendError, canSend(), (msg.rows[msg.rows.length - 1] || {}).message && msg.rows[msg.rows.length - 1].message.event_id])
-      : which === 'log' ? JSON.stringify([st.log && st.log.length, !!st.logErr, st.cardsKnown]) : JSON.stringify([s && s.fetched_at_ms, st.sel, st.cardsKnown]));
+      : which === 'log' ? JSON.stringify([st.log && st.log.length, !!st.logErr, st.cardsKnown, s && s.structs.length, s ? K.placeText(s.planet_id) : '', Object.keys(st.names).length]) : JSON.stringify([s && s.fetched_at_ms, st.sel, st.cardsKnown]));
     if (key === drawerKey) return;
     drawerKey = key;
     drawer.className = 'sui-panel sui-theme-player mw-drawer mw-drawer-' + which;
@@ -1179,6 +1305,7 @@
     frame.src = PAGE + '?' + kind + '=' + encodeURIComponent(id) + '&label=' + encodeURIComponent(label) + '&embed=1&hud=0&win=1' + (st.sel ? '#struct=' + st.sel : '');
     frame.addEventListener('load', () => {
       const r = R();
+      layMap();
       try { if (r && r.setZoomStep) r.setZoomStep(st.zoom); } catch (e) { /* not the Map Viewer */ }
       sidesKey = ''; tellSides(); tellInsets();
       if (st.paused) setPaused(true);

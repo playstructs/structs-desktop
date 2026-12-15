@@ -22,7 +22,7 @@
   const K = window.Kit, Shell = window.Shell, S = window.ConsoleServices;
   const OBJ = /^\d{1,2}-\d{1,9}$/, PLAYER = /^1-\d{1,9}$/, PLANET = /^2-\d{1,9}$/;
   const KIND = { 0: 'GUILD', 1: 'PLAYER', 2: 'PLANET', 3: 'REACTOR', 4: 'SUBSTATION', 5: 'STRUCT', 6: 'ALLOCATION', 7: 'INFUSION', 9: 'FLEET', 10: 'PROVIDER', 11: 'AGREEMENT' };
-  const ui = { best: 'alpha', tw: '30', bucket: '', week: '', grass: 'all', hist: 'all', quiet: 40, issues: false, hulls: 'combat', hullPage: 0, award: '', hull: '', health: '24h',
+  const ui = { best: 'alpha', tw: '30', bucket: '', week: '', grass: 'all', hist: 'all', quiet: 40, issues: false, hulls: 'combat', hullPage: 0, award: '', hull: '', health: '24h', here: 20,
     chart: { from: 'armada', metric: 'ore_mined', window: 604800, mode: 'line', player: '' } };
 
   /* ── Small pieces ────────────────────────────────────────────────────── */
@@ -77,12 +77,56 @@
   const count = (n, one, many) => int(n) + ' ' + (Number(n) === 1 ? one : many);
   /* A server address, a URL or a file path, in its own case (a path is case-sensitive) and whole: it wraps, never cut. */
   const address = (text, t) => { const a = K.P(String(text == null || text === '' ? '—' : text), t); a.dataset.asWritten = '1'; return a; };
+  /* A server's name, in its own case: it goes onto a second line only after a dot or a slash, never inside a word. */
+  function hostWord(text, t) {
+    const src = String(text == null || text === '' ? '—' : text), a = K.P('', t); a.dataset.asWritten = '1'; a.classList.add('in-host'); a.title = src; a.textContent = '';
+    src.split(/(?<=[./])(?=[^./])/).forEach((part, i) => { if (i) a.append(document.createElement('wbr')); a.append(part); });
+    return a;
+  }
   const head = (backText, backHash, ...kids) => K.row(K.back(backText, backHash), ...kids);
-  const meter = (name, value, pct, color) => K.col(K.tight(K.L(name), K.sp(), K.L(value, 'hint')), K.bar(pct == null ? 0 : pct, color));
+  /* A bar with its name and figure over it. The name is read whole: a long one (a guild's) wraps under itself and the
+     figure keeps to the line's end. A name the pixel face cannot draw (Hangul, kana) is set in the reading face. */
+  const PIXEL = /^[\u0020-\u024f\u2010-\u2027\u03b1\u03bc]*$/;
+  const meter = (name, value, pct, color) => {
+    const n = PIXEL.test(String(name)) ? K.whole(name) : (t => { t.classList.add('gd-name'); t.title = String(name); return t; })(K.T(String(name)));
+    const top = K.tight(n, K.sp(), K.L(value, 'hint')); top.classList.add('in-meter');
+    return K.col(top, K.bar(pct == null ? 0 : pct, color));
+  };
+  /* A name in a cell: one the pixel face can draw ends in an ellipsis with its whole text on the title; one it cannot
+     (a guild named in Hangul) is set in the reading face at a size it can be read at (kit.css gd-name). */
+  const nameCell = (text, t) => { if (PIXEL.test(String(text))) return el(text, t); const n = K.T(String(text), t); n.classList.add('gd-name', 'el'); n.title = String(text); return n; };
+  /* An object id inside a sentence or a cell never breaks at its hyphen ("TANK 5-/50834"): `text` with each id in a
+     span that keeps to one line. */
+  const ID_IN = /(?<![\w.-])(\d{1,2}-\d{1,9})(?![\w-])/g;
+  function whole(node, text) {
+    let at = 0, m; const src = String(text == null ? '' : text);
+    ID_IN.lastIndex = 0;
+    while ((m = ID_IN.exec(src))) { node.append(src.slice(at, m.index), K.el('span', 'in-id', m[1])); at = m.index + m[1].length; }
+    node.append(src.slice(at));
+    return node;
+  }
+  /* Names the answer on screen did not carry (a player's, a guild's), from the cards the dossier and the map read
+     (`matrix_refs`: 8 ids a call, each id asked once). A guild is called by its card's name on every Intel screen,
+     so one guild has one name (T4). */
+  const NAMES = new Map(), nameAsk = new Set(), NAMED = /^[01]-\d{1,9}$/;
+  const nameOf = id => { if (NAMES.get(id)) return NAMES.get(id); if (NAMED.test(id || '') && !NAMES.has(id)) nameAsk.add(id); return ''; };
+  function learnNames(ctx, then) {
+    const want = [...nameAsk].slice(0, 40);
+    nameAsk.clear();
+    if (!want.length || !S.objectSummaries) return;
+    for (const id of want) NAMES.set(id, '');
+    const asks = [];
+    for (let i = 0; i < want.length; i += 8) asks.push(Promise.resolve().then(() => S.objectSummaries(want.slice(i, i + 8))).then(v => {
+      let got = 0;
+      for (const c of (v && v.refs) || []) if (c && NAMES.has(c.id) && typeof c.title === 'string' && c.title.trim() && c.title.trim() !== c.id && !/^(player|guild) \d/i.test(c.title.trim())) { NAMES.set(c.id, c.title.trim()); got++; }
+      return got;
+    }, () => 0));
+    Promise.all(asks).then(n => { if (ctx.alive() && n.some(Boolean)) then(); });
+  }
   /* A table whose rows are PEOPLE: the row opens that person, and it ends with the map of their planet (when the row
      names one) and the message door. */
   /* "NAME 1-N"; while names are hidden (M-22) another player is their id alone. */
-  const person = (name, id) => { const n = Shell.named(name || '', id); return n && n !== id ? n + ' ' + id : String(id || ''); };
+  const person = (name, id) => { const n = Shell.named(name || nameOf(id) || '', id); return n && n !== id ? n + ' ' + id : String(id || ''); };
   const peopleRows = list => ({ onRow: i => Shell.dossier(list[i].player_id), doors: (r, i) => K.personDoors(list[i].player_id, list[i].planet_id, list[i].name || list[i].username) });
   /* A found player's guild: its name (or its tag) where one is known, the id on the title; the id alone when not. */
   function guildCell(pl) {
@@ -175,7 +219,7 @@
     const foot = K.tight(K.L(spanWord, 'hint'), K.sp(), K.L('PEAK ', 'hint'));
     const peak = (fmt || int)(Math.max(...v));
     if (peak && peak.nodeType) foot.lastChild.append(peak); else foot.lastChild.append(String(peak));
-    foot.dataset.chartScale = '1';
+    foot.dataset.chartScale = '1'; foot.classList.add('in-scale');
     return [plot(vals, kind, h, color, label), foot];
   }
   const card = (title, value, sub, graph) => K.sec(title, K.row(value && value.nodeType ? K.add(K.D(''), [value]) : K.D(value), K.L(sub || '', 'hint')), graph);
@@ -211,7 +255,7 @@
         soon();
       }
     });
-    if (view === 'best') acct().then(() => p.paint());
+    if (view === 'best') { acct().then(() => p.paint()); p.ready.then(() => learnNames(ctx, () => p.paint())); }
     if (view === 'economy') pane(ctx, () => S.raids(), raidsNow, 'READING RAIDS');
   }
   const ring = (s, key) => (s.series || []).map(p => (p ? p[key] : null));
@@ -223,18 +267,20 @@
   }
   const STAT_DRAW = {
     overview(s) {
-      const t = s.totals || {}, live = s.liveness || [], hours = live.map(r => r && r.live_1h), days = live.map(r => r && r.live_24h), h = 54, blocks = 'LAST ' + int((s.series || []).length) + ' BLOCKS', wattText = v => K.watts(v).textContent;
+      const t = s.totals || {}, live = s.liveness || [], hours = live.map(r => r && r.live_1h), days = live.map(r => r && r.live_24h), h = 54,
+        /* The hourly ring's own stretch: its first row to its last (a row an hour while the app runs, so a week of rows can span longer). */
+        ringSpan = (rows => { const a = rows.find(r => r && fin(r.ts_ms)), z = rows.slice().reverse().find(r => r && fin(r.ts_ms)); return a && z && Number(z.ts_ms) > Number(a.ts_ms) ? 'LAST ' + K.span((Number(z.ts_ms) - Number(a.ts_ms)) / 1000) : count(rows.length, 'SAMPLE', 'SAMPLES'); }), blocks = 'LAST ' + int((s.series || []).length) + ' BLOCKS', wattText = v => K.watts(v).textContent;
       return [K.grid(3,
         card('ACTS PER BLOCK', int(last(ring(s, 'chain_tx'))), 'NOW', scaled(ring(s, 'chain_tx'), 'line', h, null, 'Chain acts per block', blocks)),
-        card('PLAYERS ACTIVE', int(t.live_24h), 'TODAY', scaled(hours.slice(-24), 'bars', h, null, 'Players active per hour', 'LAST ' + Math.min(24, hours.length) + ' H')),
+        card('ACTIVE THIS HOUR', int(t.live_1h), 'PLAYERS · REPLICANTS TOO', scaled(hours.slice(-24).concat(fin(t.live_1h) ? [t.live_1h] : []), 'bars', h, null, 'Players active in the hour, sampled hourly', ringSpan(live.slice(-24)))),
         card('RAIDS', int(t.raids_active), 'LIVE NOW', scaled(ring(s, 'raids'), 'line', h, 'accent-destructive', 'Raids live at each block', blocks)),
         card('ALPHA SENDS / BLOCK', int(last(ring(s, 'transfers'))), 'NOW', scaled(ring(s, 'transfers'), 'line', h, 'accent-secondary', 'Alpha sends per block', blocks)),
         card('STRUCTS', short(t.structs_total), 'NOW', scaled(ring(s, 'structs'), 'line', h, null, 'Structs in the galaxy', blocks, short)),
         card('POWER DRAWN', K.watts(t.structs_draw), 'GALAXY', scaled(week(s, 'structs_load').length > 1 ? week(s, 'structs_load') : ring(s, 'draw'), 'line', h, null, 'Power drawn by structs', week(s, 'structs_load').length > 1 ? '7 DAYS' : blocks, wattText)),
-        card('PLAYERS ACTIVE · 7 DAYS', int(last(days)), 'A DAY', scaled(days, 'line', h, null, 'Players active a day over 7 days', '7 DAYS')),
+        card('ACTIVE TODAY', int(t.live_24h), 'PLAYERS · REPLICANTS TOO', scaled(days.concat(fin(t.live_24h) ? [t.live_24h] : []), 'line', h, null, 'Players active in the day, sampled hourly', ringSpan(live))),
         card('STORED ORE · 7 DAYS', short(last(week(s, 'ore'))), 'AT RISK', scaled(week(s, 'ore'), 'line', h, 'text-warning', 'Stored ore over 7 days', '7 DAYS', short)),
         card('COMBAT / BLOCK', int(last(ring(s, 'combat'))), 'NOW', scaled(ring(s, 'combat'), 'bars', h, 'accent-destructive', 'Combat per block', blocks))),
-      K.flow(K.L('HERE THIS HOUR', 'hint'), K.L(int(t.live_1h), 'primary'), K.L('TODAY', 'hint'), K.L(int(t.live_24h)), K.L('KNOWN', 'hint'), K.L(int(t.players_known)), K.L('STRUCTS DESTROYED TODAY', 'hint'), K.L(int(t.destroyed_24h)), K.sp(), K.L('BLOCK ' + int(s.block_height), 'hint'))];
+      K.flow(K.L('PLAYERS KNOWN', 'hint'), K.L(int(t.players_known)), K.L('STRUCTS DESTROYED TODAY', 'hint'), K.L(int(t.destroyed_24h)), K.sp(), K.L('BLOCK ' + int(s.block_height), 'hint'))];
     },
     galaxy(s) {
       const t = s.totals || {}, ours = last(ring(s, 'our_tx')), all = last(ring(s, 'chain_tx')), blocks = 'LAST ' + int((s.series || []).length) + ' BLOCKS';
@@ -246,12 +292,12 @@
           card('ALPHA SENDS / BLOCK', int(last(ring(s, 'transfers'))), 'NOW', scaled(ring(s, 'transfers'), 'line', 36, null, 'Alpha sends per block', blocks)),
           card('COMBAT / BLOCK', int(last(ring(s, 'combat'))), 'NOW', scaled(ring(s, 'combat'), 'bars', 36, 'accent-destructive', 'Combat per block', blocks)),
           card('GAME EVENTS / BLOCK', int(last(ring(s, 'events'))), 'NOW', scaled(ring(s, 'events'), 'line', 36, null, 'Game events per block', blocks))),
-        K.flow(K.L('HERE THIS HOUR', 'hint'), K.L(int(t.live_1h), 'primary'), K.L('TODAY', 'hint'), K.L(int(t.live_24h)), K.L('NEW · 7 DAYS', 'hint'), K.L(int(t.new_players_7d)), K.sp(), K.link('CHART ANY OF THESE', '#lab/stats/charts'))];
+        K.flow(K.L('ACTIVE THIS HOUR', 'hint'), K.L(int(t.live_1h), 'primary'), K.L('TODAY', 'hint'), K.L(int(t.live_24h)), K.L('NEW · 7 DAYS', 'hint'), K.L(int(t.new_players_7d)), K.sp(), K.link('CHART ANY OF THESE', '#lab/stats/charts'))];
     },
     economy(s) {
       const blocks = 'LAST ' + int((s.series || []).length) + ' BLOCKS', wattText = v => K.watts(v).textContent, t = s.totals || {}, withOre = t.planets_with_ore, dry = t.planets_exhausted, grid = power(t.player_capacity), drawn = power(t.structs_draw);
       /* Four tiles across the whole room, each a short number with its unit on the line under it. */
-      const tiles = tightGrid(4, K.stat('ORE IN GROUND', short(t.ground_ore), 'ORE'), K.stat('STORED ORE', short(t.stored_ore), 'ORE · AT RISK', 'warning'), alphaStat('ALPHA INFUSED', fin(t.total_alpha) ? Number(t.total_alpha) / 1e6 : null, 'GALAXY'),
+      const tiles = tightGrid(4, K.stat('ORE IN GROUND', short(t.ground_ore), 'ORE'), K.stat('STORED ORE', short(t.stored_ore), 'ORE · AT RISK', 'warning'), alphaStat('ALPHA IN REACTORS', fin(t.total_alpha) ? Number(t.total_alpha) / 1e6 : null, 'GALAXY'),
         K.stat('GRID', grid[0], [grid[1], drawn[1] ? 'DRAWN ' + drawn[0] + drawn[1] : ''].filter(Boolean).join(' · ')));
       const eco = K.grid(2, card('STORED ORE · 7 DAYS', short(last(week(s, 'ore'))), '', scaled(week(s, 'ore'), 'line', 44, 'text-warning', 'Stored ore over 7 days', '7 DAYS', short)),
         card('STRUCTS DRAW · 7 DAYS', K.watts(last(week(s, 'structs_load'))), '', scaled(week(s, 'structs_load'), 'line', 44, null, 'Power drawn by structs over 7 days', '7 DAYS', wattText)));
@@ -277,20 +323,22 @@
     best(s) {
       const energy = new Map((s.guild_energy || []).map(e => [e.guild_id, e]));
       const guilds = (s.guilds || []).slice(0, 10), me = account || {};
+      /* One name for a guild on every screen: its card's (the dossier's own heading), the snapshot's until that is read. */
+      const gname = g => K.up(nameOf(g.guild_id) || g.name || g.guild_id);
       const metric = ['alpha', 'ore', 'structs_load'].includes(ui.best) ? ui.best : 'alpha';
       const players = ((s.players_top && s.players_top[metric]) || []).slice(0, 12);
       const show = v => (metric === 'alpha' ? alpha(v) : metric === 'ore' ? big(v) : K.watts(v));
-      const mine = (id, text) => (id && id === me.player_id || id && id === me.guild_id ? el(text, 'primary') : el(text));
+      const mine = (id, text) => (id && id === me.player_id || id && id === me.guild_id ? nameCell(text, 'primary') : nameCell(text));
       /* A guild's finished planets are counted by the slow tier. Until one guild has a count, every row carries the
          engine's placeholder: the column is left out rather than drawn as a row of zeros. */
       const counted = guilds.some(g => fin(g.planets_complete) && Number(g.planets_complete) > 0);
-      const cols = [['GUILD', counted ? 30 : 38], ['MEMBERS', counted ? 16 : 20], counted ? ['PLANETS DONE', 18] : null, ['CAPACITY', counted ? 16 : 20], ['ALPHA INFUSED', counted ? 20 : 22]].filter(Boolean);
+      const cols = [['GUILD', counted ? 30 : 38], ['MEMBERS', counted ? 16 : 20], counted ? ['PLANETS DONE', 18] : null, ['CAPACITY', counted ? 16 : 20], ['ALPHA IN REACTORS', counted ? 20 : 22]].filter(Boolean);
       return [
         K.sec('BEST GUILDS', guilds.length ? K.table(cols,
-          guilds.map(g => [mine(g.guild_id, K.up(g.name || g.guild_id)), int(g.members), counted ? int(g.planets_complete) : null, energy.has(g.guild_id) ? K.watts(energy.get(g.guild_id).capacity) : '—', alpha(g.alpha)].filter(c => c !== null)),
+          guilds.map(g => [mine(g.guild_id, gname(g)), int(g.members), counted ? int(g.planets_complete) : null, energy.has(g.guild_id) ? K.watts(energy.get(g.guild_id).capacity) : '—', alpha(g.alpha)].filter(c => c !== null)),
           { onRow: i => Shell.dossier(guilds[i].guild_id) }) : K.empty('NO GUILDS READ YET')),
-        K.sec('BEST PLAYERS', players.length ? K.table([['', 8], ['PLAYER', 36], ['GUILD', 32], [metric === 'alpha' ? 'ALPHA HELD' : metric === 'ore' ? 'ORE' : 'POWER', 24]],
-          players.map(r => ['#' + int(r.rank), mine(r.player_id, K.up(person(r.username, r.player_id))), el(K.up(r.guild_name || '—')), show(r.value)]),
+        K.sec('BEST PLAYERS', players.length ? K.table([['RANK', 10], ['PLAYER', 34], ['GUILD', 28], [metric === 'alpha' ? 'ALPHA · HELD AND INFUSED' : metric === 'ore' ? 'ORE' : 'POWER', 28]],
+          players.map(r => ['#' + int(r.rank), mine(r.player_id, K.up(person(r.username, r.player_id))), nameCell((g => (g ? gname(g) : K.up(r.guild_name || '—')))(r.guild_id ? { guild_id: r.guild_id, name: r.guild_name } : (s.guilds || []).find(x => x.name && x.name === r.guild_name))), show(r.value)]),
           peopleRows(players)) : K.empty('NO PLAYERS READ YET')),
         K.tight(K.L('TOP ' + players.length, 'hint'), K.sp(), ...[['alpha', 'BY ALPHA'], ['ore', 'BY ORE'], ['structs_load', 'BY POWER']].map(([id, label]) => K.link(label, () => { ui.best = id; Shell.go(location.hash); }, id === metric ? 'primary' : 'accent')))];
     },
@@ -469,39 +517,26 @@
       const seg = (d.segments || [])[0];
       if (!seg) return K.empty('NO TELEMETRY YET');
       const out = TEL_DRAW[view](seg, d, p);
-      learnGuilds(ctx, () => p.paint());
+      learnNames(ctx, () => p.paint());
       return out;
     }, 'READING TELEMETRY');
   }
-  /* A guild by the name the telemetry answer has for it; else by its card (the cards the dossier and the map read,
-     `matrix_refs`: at most 8 ids a call, each id asked once); its id only when neither names it (T3). */
-  const GUILD_ID = /^0-\d{1,9}$/, GUILD_NAMES = new Map(), guildAsk = new Set();
+  /* A guild by its card's name (the one the dossier heads its page with, so one guild has one name: T4); until the
+     card is read, by the name the telemetry answer has for it; its id only when neither names it. A row with no
+     guild at all is NO GUILD. */
   const guildWord = (d, id) => {
+    if (!id) return 'NO GUILD';
+    const card = nameOf(id);
+    if (card) return K.up(card);
     const g = ((d && d.guilds) || []).find(x => x.id === id);
-    if (g && (g.name || g.tag)) return K.up(g.name || g.tag);
-    if (GUILD_NAMES.get(id)) return K.up(GUILD_NAMES.get(id));
-    if (GUILD_ID.test(id || '') && !GUILD_NAMES.has(id)) guildAsk.add(id);
-    return String(id || '—');
+    return g && (g.name || g.tag) ? K.up(g.name || g.tag) : String(id);
   };
-  /* Ask for the names the last drawing missed; `then` runs once if any landed. */
-  function learnGuilds(ctx, then) {
-    const want = [...guildAsk].slice(0, 24);
-    guildAsk.clear();
-    if (!want.length || !S.objectSummaries) return;
-    for (const id of want) GUILD_NAMES.set(id, '');
-    const asks = [];
-    for (let i = 0; i < want.length; i += 8) asks.push(Promise.resolve().then(() => S.objectSummaries(want.slice(i, i + 8))).then(v => {
-      let got = 0;
-      for (const c of (v && v.refs) || []) if (c && GUILD_NAMES.has(c.id) && typeof c.title === 'string' && c.title.trim() && c.title.trim() !== c.id) { GUILD_NAMES.set(c.id, c.title.trim()); got++; }
-      return got;
-    }, () => 0));
-    Promise.all(asks).then(n => { if (ctx.alive() && n.some(Boolean)) then(); });
-  }
   const cohort = (seg, days) => ((seg.pirate_cohorts && seg.pirate_cohorts.windows) || []).find(w => String(w.days) === String(days));
   function leftOut(d) {
     const crawl = d.crawl || {}, servers = d.servers || [], heard = servers.filter(s => !s.error).length;
     return K.sec('DATA', K.kv('SERVERS HEARD', servers.length ? heard + ' OF ' + servers.length : '—', servers.length && heard === servers.length ? 'primary' : 'warning'),
-      K.kv('REPLICANTS LEFT OUT', int(crawl.replicants && crawl.replicants.known)), K.kv(crawl.tests && crawl.tests.left_out === false ? 'TEST ACCOUNTS COUNTED' : 'TEST ACCOUNTS LEFT OUT', crawl.tests && Array.isArray(crawl.tests.players) ? int(crawl.tests.players.length) : '—'), K.link('DATA HEALTH', '#lab/telemetry/data'));
+      K.L('LEFT OUT', 'hint'), K.kv('REPLICANTS', int(crawl.replicants && crawl.replicants.known)), crawl.tests && crawl.tests.left_out === false ? null : K.kv('TEST ACCOUNTS', crawl.tests && Array.isArray(crawl.tests.players) ? int(crawl.tests.players.length) : '—'),
+      crawl.tests && crawl.tests.left_out === false ? [K.L('COUNTED', 'hint'), K.kv('TEST ACCOUNTS', Array.isArray(crawl.tests.players) ? int(crawl.tests.players.length) : '—')] : null, K.link('DATA HEALTH', '#lab/telemetry/data'));
   }
   const TEL_DRAW = {
     pirate(seg, d, p) {
@@ -511,23 +546,24 @@
       return K.grid(2,
         K.sec('NEW PLAYERS · ' + (ui.tw === 'all' ? 'ALL' : ui.tw + ' DAYS'),
           chips(...[['1', '1 D'], ['7', '7 D'], ['30', '30 D'], ['all', 'ALL']].map(([id, label]) => chip(label, ui.tw === id, () => { ui.tw = id; p.paint(); }))),
-          meter('JOINED', int(w.joined), fin(w.joined) && Number(w.joined) > 0 ? 100 : 0), step('TOOK AN ACTION', w.acted), step('MINED ORE', w.mined), step('REFINED ALPHA', w.refined), step('STARTED A RAID', w.raided), step('REFINED AND RAIDED', w.activated), step('PLAYING NOW', w.playing)),
+          meter('JOINED', int(w.joined), fin(w.joined) && Number(w.joined) > 0 ? 100 : 0), step('TOOK AN ACTION', w.acted), step('MINED ORE', w.mined), step('REFINED ALPHA', w.refined), step('STARTED A RAID', w.raided), step('REFINED AND RAIDED', w.activated), step('PLAYED · LAST 7 DAYS', w.playing)),
         K.stack(
-          K.sec('STILL PLAYING', weeks.length ? K.table([['JOINED', 30], ['', 14], ['WEEK 1', 18], ['WEEK 2', 18], ['WEEK 4', 20]], weeks.map(wk => [K.up(String(wk.week || '').slice(5)), int(wk.joined), kept(wk, 1), kept(wk, 2), kept(wk, 4)])) : K.empty('NO JOIN WEEKS YET'), K.link('ALL WEEKS', '#lab/telemetry/stay')),
+          K.sec('STILL PLAYING', weeks.length ? K.table([['JOINED', 26], ['PLAYERS', 20], ['WEEK 1', 18], ['WEEK 2', 18], ['WEEK 4', 18]], weeks.map(wk => [K.up(String(wk.week || '').slice(5)), int(wk.joined), kept(wk, 1), kept(wk, 2), kept(wk, 4)])) : K.empty('NO JOIN WEEKS YET'), K.link('ALL WEEKS', '#lab/telemetry/stay')),
           K.sec('QUIET · ' + int(left.days) + ' DAYS', K.kv('PLAYERS', int(left.left)), K.kv('NOT STARTED', int(f.never_acted)), K.kv('REFINED AND RAIDED', int(f.activated)), K.link('WHO', '#lab/telemetry/leaving')),
           leftOut(d)));
     },
     join(seg, d) {
       const ps = seg.pirate_server, steps = ((seg.signup && seg.signup.steps) || []).slice().sort((a, b) => (a.order || 0) - (b.order || 0)), cov = seg.coverage, servers = d.servers || [];
       const state = s => (s.error ? K.B('SILENT', 'destructive') : s.no_telemetry ? K.B('EMPTY', 'warning') : K.B('HEARD'));
+      const host = hostWord;
       return K.grid('minmax(0, 1fr) 220px',
         K.stack(
           K.sec('SIGNUP STEPS' + (seg.shared_server ? ' · SERVER SHARED BY ' + int(seg.shared_server.guilds) : ''), steps.length ? [
             steps.filter(st => fin(st.reached)).length > 1 ? [K.bars(steps.filter(st => fin(st.reached)).map(st => Number(st.reached)), 40, null, 'Players who reached each signup step, first to last'), K.tight(K.L('FIRST STEP', 'hint'), K.sp(), K.L('LAST STEP', 'hint'))] : null,
             fit(K.table([['STEP', 40], ['REACHED', 22], ['STOPPED', 16], ['WENT ON', 22]],
               steps.map(st => [el(stepName(st.key)), int(st.reached), st.dropped == null ? '—' : int(st.dropped), st.previous == null && st.next == null ? 'OPTIONAL' : rate(st.retained)])))] : K.empty('NO SIGNUP STEPS RECORDED')),
-          K.sec('BY SERVER · ' + servers.length, servers.length ? fit(K.table([['SERVER', 40], ['BEGAN', 18], ['SIGNED', 20], ['', 22]],
-            servers.map(s => [address(s.api || s.host), int(s.started), int(s.signed_up), state(s)]))) : K.empty('NO SERVER ANSWERED'))),
+          K.sec('BY SERVER · ' + servers.length, servers.length ? wraps(K.table([['SERVER', 40], ['BEGAN', 18], ['SIGNED', 20], ['STATE', 22]],
+            servers.map(s => [host(s.api || s.host), int(s.started), int(s.signed_up), state(s)]))) : K.empty('NO SERVER ANSWERED'))),
         K.stack(
           K.sec('SIGNUPS', ps ? [K.table([['LAST', 24], ['STARTED', 38], ['SIGNED', 38]], (ps.windows || []).map(w => [fin(w.days) ? K.span(Number(w.days) * 86400) : '—', int(w.started), int(w.signed_up)]).concat([['ALL', int(ps.all && ps.all.started), int(ps.all && ps.all.signed_up)]])), K.kv('SINCE', K.up(ps.since || '—'))] : K.empty('NO SIGNUP COUNTS')),
           K.sec('SIGNUP RECORDS', cov ? [K.kv('SINCE', K.up(cov.since || '—')), K.kv('JOINED', int(cov.joined)), K.kv('WITH A RECORD', int(cov.tracked) + ' · ' + rate(cov.rate)), ...((cov.guilds || []).length > 1 ? cov.guilds.slice(0, 6).map(g => meter(guildWord(d, g.guild), int(g.tracked) + ' OF ' + int(g.joined), share(g.tracked, g.joined))) : [])] : K.empty('NO RECORDS YET')),
@@ -541,34 +577,39 @@
       /* Two counts of training, each with what it counts (D17): the offers this server recorded, and the players who
          joined since signups were first recorded. They are not the same people, so they need not agree. */
       const cov = seg.coverage;
-      return [K.L('TRAINING OFFERS ON RECORD', 'hint'), tightGrid(4, K.stat('OFFERED', int(t.offered)), K.stat('COMPLETED', int(t.completed), rate(t.completion_rate), 'primary'), K.stat('SKIPPED', int(t.declined), rate(t.decline_rate)), K.stat('PART WAY', int(t.left), rate(t.quit_rate))),
+      return [K.L('TRAINING OFFERED AT SIGNUP · SIGNUPS ON RECORD', 'hint'), tightGrid(4, K.stat('OFFERED', int(t.offered)), K.stat('COMPLETED', int(t.completed), rate(t.completion_rate), 'primary'), K.stat('SKIPPED', int(t.declined), rate(t.decline_rate)), K.stat('PART WAY', int(t.left), rate(t.quit_rate))),
         K.grid(2,
-          K.sec('COMBAT TRAINING', steps.length ? [reach.length > 1 ? K.bars(reach.map(st => Number(st.reached)), 36, null, 'Players who reached each training step, first to last') : null, wraps(K.table([['STEP', 43], ['REACHED', 19], ['STOPPED', 19], ['WENT ON', 19]], steps.map(st => [K.whole(stepName(st.key)), int(st.reached), int(st.furthest), rate(st.retained)])))] : K.empty('NO TRAINING STEPS RECORDED')),
+          K.sec('COMBAT TRAINING · EVERY SERVER · REPLAYS COUNTED', steps.length ? [reach.length > 1 ? K.bars(reach.map(st => Number(st.reached)), 36, null, 'Players who reached each training step, first to last') : null, wraps(K.table([['STEP', 43], ['REACHED', 19], ['STOPPED', 19], ['WENT ON', 19]], steps.map((st, i) => [K.whole(stepName(st.key)), int(st.reached), i === steps.length - 1 ? '—' : int(st.furthest), i === steps.length - 1 ? 'END' : rate(st.retained)])))] : K.empty('NO TRAINING STEPS RECORDED')),
           K.stack(
-            K.sec('FIRSTS · EVERY PLAYER WHO JOINED', K.table([['FIRST', 46], ['PLAYERS', 18], ['', 14], ['MEDIAN', 22]], [mile('ACTION', 'acted'), mile('MINED ORE', 'mined', 'days_to_mine'), mile('REFINED ALPHA', 'refined', 'days_to_refine'), mile('RAID', 'raided', 'days_to_raid'), mile('REFINED AND RAIDED', 'activated', 'days_to_activate')])),
+            K.sec('FIRSTS · EVERY PLAYER WHO JOINED', K.table([['FIRST', 42], ['PLAYERS', 18], ['SHARE', 18], ['MEDIAN', 22]], [mile('ACTION', 'acted'), mile('MINED ORE', 'mined', 'days_to_mine'), mile('REFINED ALPHA', 'refined', 'days_to_refine'), mile('RAID', 'raided', 'days_to_raid'), mile('REFINED AND RAIDED', 'activated', 'days_to_activate')])),
             K.sec('AFTER TRAINING · PLAYERS JOINED' + (cov && cov.since ? ' SINCE ' + K.up(cov.since) : ''), impact.length ? K.table([['TRAINING', 34], ['PLAYERS', 18], ['REFINED AND RAIDED', 28], ['HERE 7 D', 20]], impact.map(g => [group[g.key] || K.up(g.label || g.key), int(g.players), pctOf(g.activated, g.players), pctOf(g.active_7d, g.players)])) : K.empty('NO TRAINING RECORDS'))))];
     },
     stay(seg, d, p) {
       const pc = seg.pirate_cohorts || {}, weeks = (pc.weeks || []).slice().reverse(), au = seg.active_users || {}, played = (seg.played && seg.played.days) || [], sticky = (seg.pirate && seg.pirate.stickiness) || {};
       const kept = (wk, k) => (wk['retained_w' + k] == null ? '—' : pctOf(wk['retained_w' + k], wk.joined));
-      const open = weeks.find(wk => wk.week === ui.week && Array.isArray(wk.players)), people = (au.players || []).slice(0, 8);
+      const open = weeks.find(wk => wk.week === ui.week && Array.isArray(wk.players)), everyone = au.players || [], people = everyone.slice(0, ui.here);
+      /* Two counts of who is here, each with whom it counts (D7): everyone by their last action (the Quiet tab's own
+         reading, summed up to each window), and the players who have refined and raided. */
+      const life = seg.lifecycle || {}, sum = (...v) => (v.every(fin) ? v.reduce((a, b) => a + Number(b), 0) : null);
       /* The cohort chart: of each join week (oldest first), the share still playing a week later. */
       const cohorts = (pc.weeks || []).filter(wk => wk.retained_w1 != null && fin(wk.joined) && Number(wk.joined) > 0);
       return K.grid('minmax(0, 1fr) 220px',
         K.stack(
           cohorts.length > 1 ? K.sec('STILL PLAYING AFTER A WEEK · BY JOIN WEEK', K.bars(cohorts.map(wk => Number(wk.retained_w1) / Number(wk.joined) * 100), 40, null, 'Share of each join week still playing a week later'),
             K.tight(K.L(K.up(cohorts[0].week || ''), 'hint'), K.sp(), K.L('HIGH ' + Math.round(Math.max(...cohorts.map(wk => Number(wk.retained_w1) / Number(wk.joined) * 100))) + '%', 'hint'), K.sp(), K.L(K.up(cohorts[cohorts.length - 1].week || ''), 'hint'))) : null,
-          K.sec('JOIN WEEKS', weeks.length ? K.table([['JOINED', 22], ['', 12], ['W1', 13], ['W2', 13], ['W4', 13], ['W8', 13], ['NOW', 14]], weeks.map(wk => [K.up(wk.week || '—'), int(wk.joined), kept(wk, 1), kept(wk, 2), kept(wk, 4), kept(wk, 8), int(wk.playing)]),
+          K.sec('JOIN WEEKS', weeks.length ? K.table([['JOINED', 20], ['PLAYERS', 16], ['W1', 12], ['W2', 12], ['W4', 12], ['W8', 12], ['NOW', 16]], weeks.map(wk => [K.up(wk.week || '—'), int(wk.joined), kept(wk, 1), kept(wk, 2), kept(wk, 4), kept(wk, 8), int(wk.playing)]),
             { on: weeks.indexOf(open), onRow: i => { ui.week = weeks[i].week === ui.week ? '' : weeks[i].week; p.paint(); } }) : K.empty('NO JOIN WEEKS YET')),
           open ? K.sec('JOINED ' + K.up(open.week) + ' · ' + open.players.length, open.players.length ? K.table([['PLAYER', 40], ['JOINED', 24], ['WEEK 1', 36]], open.players.slice(0, 20).map(pl => [obj(pl.player_id, K.up(person(pl.name, pl.player_id))), K.up(pl.joined || '—'), words({ recorded: 'REFINED AND RAIDED', no_record: 'NOT YET', unknown: 'NOT READ' }[pl.week_one_activation] || '—')]), peopleRows(open.players.slice(0, 20))) : K.empty('NO PLAYERS LISTED')) : null,
-          K.sec('STILL HERE · ' + int(au.total), people.length ? K.table([['PLAYER', 40], ['DAYS OF 30', 20], ['RAIDS', 16], ['LAST SEEN', 24]], people.map(pl => [obj(pl.player_id, K.up(person(pl.name, pl.player_id))), int(pl.played_30), int(pl.raids), K.ago(pl.last_ms)]), peopleRows(people)) : K.empty('NO ACTIVE PLAYERS READ'))),
+          K.sec('REFINED AND RAIDED · HERE IN 30 DAYS · ' + int(au.total), people.length ? K.table([['PLAYER', 40], ['DAYS OF 30', 20], ['RAIDS', 16], ['LAST SEEN', 24]], people.map(pl => [obj(pl.player_id, K.up(person(pl.name, pl.player_id))), int(pl.played_30), int(pl.raids), K.ago(pl.last_ms)]), peopleRows(people)) : K.empty('NO ACTIVE PLAYERS READ'),
+            everyone.length ? K.tight(K.L('1–' + people.length + ' OF ' + int(everyone.length) + (fin(au.total) && Number(au.total) > everyone.length ? ' LISTED · ' + int(au.total) + ' IN ALL' : ''), 'hint'), K.sp(), everyone.length > people.length ? K.link('MORE', () => { ui.here += 20; p.paint(); }) : null) : null)),
         K.stack(
-          K.sec('HERE', K.kv('TODAY', int(au.within && au.within['1']), 'primary'), K.kv('7 DAYS', int(au.within && au.within['7'])), K.kv('30 DAYS', int(au.within && au.within['30'])), K.kv('DAILY OF MONTHLY', pctOf(sticky.dau, sticky.mau))),
+          K.sec('HERE · EVERYONE', K.kv('TODAY', int(life.today), 'primary'), K.kv('7 DAYS', int(sum(life.today, life.week))), K.kv('30 DAYS', int(sum(life.today, life.week, life.month)))),
+          K.sec('HERE · REFINED AND RAIDED', K.kv('TODAY', int(au.within && au.within['1']), 'primary'), K.kv('7 DAYS', int(au.within && au.within['7'])), K.kv('30 DAYS', int(au.within && au.within['30'])), K.kv('DAILY OF MONTHLY', pctOf(sticky.dau, sticky.mau))),
           K.sec('DAYS PLAYED OF 30', played.some(v => Number(v) > 0) ? [K.bars(played.map(v => Number(v) || 0), 40, null, 'Players by days played in the last 30'), K.tight(K.L('1', 'hint'), K.sp(), K.L('30', 'hint'))] : K.empty('NOT READ YET')),
           leftOut(d)));
     },
     leaving(seg, d, p) {
-      const left = seg.left || {}, f = left.furthest || {}, who = left.who || {}, life = seg.lifecycle || {};
+      const left = seg.left || {}, f = left.furthest || {}, who = left.who || {}, life = seg.lifecycle || {}, sum = (...v) => (v.every(fin) ? v.reduce((a, b) => a + Number(b), 0) : null);
       const pick = LEFT.some(b => b[0] === ui.bucket && (who[b[0]] || []).length) ? ui.bucket : (LEFT.find(b => (who[b[0]] || []).length) || [''])[0];
       const all = who[pick] || [], list = all.slice(0, ui.quiet);
       /* The backend lists at most 200 players of a group (pirate.rs LEFT_LISTED); the group's size is `furthest`.
@@ -579,8 +620,8 @@
         K.stack(
           K.sec('QUIET ' + int(left.days) + ' DAYS · ' + int(left.left), fin(left.left) && Number(left.left) > 0 ? K.bars(LEFT.map(([key]) => Number(f[key]) || 0), 32, 'accent-secondary', 'Quiet players by the last first they reached') : null,
             LEFT.map(([key, label]) => { const m = meter(label, int(f[key]), share(f[key], left.left), 'accent-secondary'); if ((who[key] || []).length) { m.tabIndex = 0; m.setAttribute('role', 'button'); m.style.cursor = 'pointer'; m.addEventListener('click', () => { ui.bucket = key; p.paint(); }); } return m; })),
-          K.sec('EVERYONE', K.kv('HERE TODAY', int(life.today), 'primary'), K.kv('THIS WEEK', int(life.week)), K.kv('THIS MONTH', int(life.month)), K.kv('QUIET LONGER', int(life.gone)), K.kv('NOT STARTED', int(life.never)))),
-        K.sec(pick ? (LEFT.find(b => b[0] === pick) || ['', ''])[1] + ' · ' + int(size) : 'WHO', list.length ? K.table([['PLAYER', seenAny ? 40 : 46], ['GUILD', seenAny ? 22 : 30], ['JOINED', seenAny ? 18 : 24], seenAny ? ['LAST SEEN', 20] : null].filter(Boolean), list.map(pl => [obj(pl.player_id, K.up(person(pl.name, pl.player_id))), (g => { g.title = pl.guild_id || ''; return g; })(el(gname(pl.guild_id))), day(pl.joined_ms), seenAny ? (pl.last_ms ? K.ago(pl.last_ms) : '—') : null].filter(c => c !== null)), peopleRows(list)) : K.empty('NO PLAYERS LISTED'),
+          K.sec('HERE · EVERYONE', K.kv('TODAY', int(life.today), 'primary'), K.kv('7 DAYS', int(sum(life.today, life.week))), K.kv('30 DAYS', int(sum(life.today, life.week, life.month))), K.kv('QUIET LONGER', int(life.gone)), K.kv('NOT STARTED', int(life.never)))),
+        K.sec(pick ? (LEFT.find(b => b[0] === pick) || ['', ''])[1] + ' · ' + int(size) : 'WHO', list.length ? K.table([['PLAYER', seenAny ? 40 : 46], ['GUILD', seenAny ? 22 : 30], ['JOINED', seenAny ? 18 : 24], seenAny ? ['LAST SEEN', 20] : null].filter(Boolean), list.map(pl => [obj(pl.player_id, K.up(person(pl.name, pl.player_id))), (g => { g.title = pl.guild_id || ''; return g; })(nameCell(gname(pl.guild_id))), day(pl.joined_ms), seenAny ? (pl.last_ms ? K.ago(pl.last_ms) : '—') : null].filter(c => c !== null)), peopleRows(list)) : K.empty('NO PLAYERS LISTED'),
           all.length ? K.tight(K.L('1–' + list.length + ' OF ' + int(all.length) + (size > all.length ? ' LISTED · ' + int(size) + ' IN ALL' : ''), 'hint'), K.sp(), all.length > list.length ? K.link('MORE', () => { ui.quiet += 40; p.paint(); }) : null) : null));
     },
   };
@@ -602,8 +643,8 @@
     const tel = pane(ctx, () => { const f = fresh; fresh = false; return S.growthTelemetry({}, f); }, d => {
       const servers = d.servers || [], crawl = d.crawl || {}, noApi = (d.guilds || []).filter(g => g.status === 'no_api');
       const cov = ((d.segments || [])[0] || {}).coverage;
-      const host = s => address(s.api || s.host);
-      return [K.sec('HEARD FROM', servers.length ? servers.map(s => K.tight(host(s), K.sp(), s.error ? K.B('NO ANSWER', 'destructive') : s.no_telemetry ? K.B('NO RECORD', 'warning') : K.B(count((s.guilds || []).length, 'GUILD', 'GUILDS')))) : K.empty('NO SERVER ANSWERED'),
+      const host = s => hostWord(s.api || s.host);
+      return [K.sec('HEARD FROM', servers.length ? servers.map(s => { const c = K.col(host(s), K.tight(s.error ? K.B('NO ANSWER', 'destructive') : s.no_telemetry ? K.B('NO RECORD', 'warning') : K.B(count((s.guilds || []).length, 'GUILD', 'GUILDS')))); c.classList.add('sx-flush', 'in-server'); return c; }) : K.empty('NO SERVER ANSWERED'),
         cov && (cov.guilds || []).length ? [K.L('SIGNUPS WITH A RECORD · BY GUILD', 'hint'), ...cov.guilds.slice(0, 5).map(g => meter(guildWord(d, g.guild), pctOf(g.tracked, g.joined), share(g.tracked, g.joined), share(g.tracked, g.joined) < 90 ? 'text-warning' : ''))] : null),
       K.sec('LEFT OUT OF THE COUNTS', K.kv('REPLICANTS', int(crawl.replicants && crawl.replicants.known)), K.kv('TEST ACCOUNTS', crawl.tests && Array.isArray(crawl.tests.players) ? String(crawl.tests.players.length) : '—'), K.kv('NO GUILD SERVER', int(noApi.reduce((a, g) => a + (Number(g.players) || 0), 0))), K.kv('READ', d.generated_ms ? K.ago(d.generated_ms) + ' AGO' : '—'))];
     }, 'READING SERVERS', side);
@@ -654,8 +695,8 @@
     /* An address the app knows is its player; the primary's own was labelled "primary" by older builds: it is YOU. */
     if (!OBJ.test(id)) return known.addresses[id] ? (/^primary$/i.test(known.addresses[id]) || (account && account.player_id && String(known.addresses[id]).endsWith('(' + account.player_id + ')')) ? 'YOU' : K.up(known.addresses[id])) : ADDRESS.test(id) ? K.up(id.slice(0, 11) + '…' + id.slice(-4)) : K.up(id);
     const kind = id.split('-')[0];
-    if (kind === '1' && known.players[id]) return K.up(known.players[id]);
-    if (kind === '0' && known.guilds[id]) return K.up(known.guilds[id]);
+    if (kind === '1' && (known.players[id] || nameOf(id))) return K.up(Shell.named(known.players[id] || nameOf(id), id));
+    if (kind === '0' && (nameOf(id) || known.guilds[id])) return K.up(nameOf(id) || known.guilds[id]);
     /* A planet by its name (kit.js K.places). One a pushed frame names for the first time is asked about; the next paint has it. */
     if (kind === '2') { const said = K.places.label(id); if (said !== id) return K.up(said); if (!K.places.known(id)) K.places.need([id]); }
     if (kind === '5' && known.structs[id]) return K.up(known.structs[id]) + ' ' + id;
@@ -774,8 +815,10 @@
       if (t) wraps(t);
       table.replaceChildren(t || K.empty(st.loaded ? (ui.grass === 'all' ? 'NO FRAMES YET' : 'NO FRAMES FOR THIS FILTER') : 'READING FRAMES'));
       paintFlow();
+      /* A player or a guild the stream's own lookups did not name is asked about once; the next paint has the name. */
+      learnNames(ctx, () => soon());
     }
-    const soon = throttle(ctx, 500, paint);
+    var soon = throttle(ctx, 500, paint);
     paint(); paintFrame();
     S.grassRecent(300).then(r => {
       if (!ctx.alive()) return;
@@ -828,7 +871,8 @@
   /* Two groups, each named once: what kind of line, and whose. No word is in both (T12). */
   const HIST = [['all', 'ALL'], ['raids', 'RAIDS'], ['orders', 'ORDERS'], ['guild', 'GUILD ACTS'], ['agent', 'AGENT'], ['you', 'BY HAND'], ['access', 'ACCESS']];
   const WHOSE = [['me', 'MINE'], ['armada', 'ARMADA'], ['guild', 'OUR GUILD']];
-  const isRaid = l => /^raid/.test(String(l.route || '')) || /^raid:/.test(l.fold_key || '') || !!(l.subject && l.subject.kind === 'raid');
+  /* A raid line: a raid on us, a raid's end, and the Raid Order's own lines (the armada's raids are written by it). */
+  const isRaid = l => /^raid/.test(String(l.route || '')) || /^raid:/.test(l.fold_key || '') || !!(l.subject && l.subject.kind === 'raid') || /^raid$/i.test(String(l.order || ''));
   const raidPlanet = l => [(/^raid:(2-\d+)$/.exec(l.fold_key || '') || [])[1], l.subject && l.subject.id, l.door && l.door.id, ...((l.refs || []).map(r => r.id))].find(id => PLANET.test(id || ''));
   const onUs = l => l.actor === 'THEM' || String(l.route || '') === 'raid_on_us';
   /* The web board being switched on or off is a kind of its own: it is not an agent acting on the game. */
@@ -850,8 +894,8 @@
   function idWord(id, names) {
     const n = (names && names[id]) || {}, kind = String(id).split('-')[0];
     const own = n.owner ? K.up(Shell.named(n.owner_name || n.owner, n.owner)) : '';
-    if (kind === '1') return n.name ? K.up(Shell.named(n.name, id)) : known.players[id] ? K.up(Shell.named(known.players[id], id)) : id;
-    if (kind === '0') return n.name ? K.up(n.name) : known.guilds[id] ? K.up(known.guilds[id]) : id;
+    if (kind === '1') return n.name ? K.up(Shell.named(n.name, id)) : known.players[id] || nameOf(id) ? K.up(Shell.named(known.players[id] || nameOf(id), id)) : id;
+    if (kind === '0') return nameOf(id) || n.name ? K.up(nameOf(id) || n.name) : known.guilds[id] ? K.up(known.guilds[id]) : id;
     /* A planet by its own name where it has one (the lines' names carry it; so does K.places), after its owner. */
     if (kind === '2') { const pn = K.placeText(id, n.name); return pn !== id ? (own ? own + ' · ' : '') + K.up(pn) : own ? own + ' · PLANET ' + id : id; }
     if (kind === '9') return own ? own + ' · FLEET ' + id : id;
@@ -867,7 +911,7 @@
     WORD_IN.lastIndex = 0;
     while ((m = WORD_IN.exec(src))) {
       out.append(src.slice(at, m.index));
-      if (m[3]) { const w = idWord(m[3], names), lead = w.split(' · ')[0]; out.append(w !== m[3] && !/^\d/.test(lead) && src.toUpperCase().includes(m[3].startsWith('5-') ? w.slice(0, -m[3].length).trim() : lead) ? m[3] : w); }
+      if (m[3]) { const w = idWord(m[3], names), lead = w.split(' · ')[0]; whole(out, w !== m[3] && !/^\d/.test(lead) && src.toUpperCase().includes(m[3].startsWith('5-') ? w.slice(0, -m[3].length).trim() : lead) ? m[3] : w); }
       else out.append(K.alpha(alphaOf(m), t));
       at = m.index + m[0].length;
     }
@@ -879,7 +923,9 @@
      words that differ only in their numbers. The same words within a minute and a half are one event printed
      twice: the second is dropped. A raid, a line the backend already folded, and a line with its own way back
      each stay a row of their own. */
-  const shape = l => [l.actor, l.order || '', (l.subject && l.subject.id) || '', isAccess(l) ? 'access' : String(l.words || '').replace(/\d[\d,.]*/g, '#')].join('|');
+  /* (An Order's routine act is the same act whoever it was for: 669 guards set in an hour are one row that says
+     how many and for how many; its WHERE is then that count.) */
+  const shape = l => [l.actor, l.order || '', l.order ? '' : (l.subject && l.subject.id) || '', isAccess(l) ? 'access' : String(l.words || '').replace(/\d[\d,.]*/g, '#')].join('|');
   function foldLines(lines) {
     const groups = new Map(), out = [];
     for (const l of lines) {
@@ -901,7 +947,8 @@
     }
     if (r[0] === 'acts') return acts(ctx);
     if (r[0] === 'raid') return afterAction(ctx, r[1]);
-    return feed(ctx, { scope: ['me', 'armada', 'guild'].includes(r[0]) ? r[0] : 'me', hour: r[0] === 'hour' });
+    /* WHOSE and WHEN are two choices: #lab/history/<me|armada|guild>[/hour]. (#lab/history/hour is yours, the last hour.) */
+    return feed(ctx, { scope: ['me', 'armada', 'guild'].includes(r[0]) ? r[0] : 'me', hour: r[0] === 'hour' || r[1] === 'hour' });
   }
   /* A line's own way back, through the ticket: an Order revision, a hold or resume, one struct act. */
   function undo(ctx, l, again) {
@@ -910,42 +957,74 @@
       rows: [['undoes', said(l.words)], l.subject && l.subject.label ? ['on', l.subject.label] : null, fin(inv.charge) ? ['charge', int(inv.charge)] : null, fin(inv.until_block) ? ['from block', int(inv.until_block)] : null].filter(Boolean),
       sign: async () => { await S.undoAct(inv); return { message: 'Sent' }; } }).then(ok => { if (ok && ctx.alive()) again(); return ok; });
   }
+  const KIND_MANY = { 0: 'GUILDS', 1: 'PLAYERS', 2: 'PLANETS', 5: 'STRUCTS', 9: 'FLEETS' };
   function feed(ctx, o) {
     const st = { until: null, open: new Set() };
-    const filter = o.fixed ? 'all' : ui.hist, PAGE = 200;
-    const title = o.order ? 'ORDER ' + K.up(o.order) : o.actor ? 'AGENT' : o.subject ? K.up(o.subject) : null;
-    ctx.host.append(o.fixed ? head('HISTORY', '#lab/history', K.L(title + (o.order && o.subject ? ' · ' + o.subject : '')))
-      : chips(K.L('SHOW', 'hint'), ...HIST.map(([id, label]) => chip(label, id === filter, () => { ui.hist = id; Shell.go(location.hash); })), K.sp(),
-        K.L('WHOSE', 'hint'), ...WHOSE.map(([id, label]) => chip(label, !o.hour && o.scope === id, '#lab/history/' + id)),
-        chip('LAST HOUR', !!o.hour, o.hour ? '#lab/history' : '#lab/history/hour')));
+    const filter = o.fixed ? 'all' : ui.hist, PAGE = filter === 'agent' ? 1000 : 200;
+    /* A page about one subject is headed by who that is: YOURS for yourself, a name where one is known (the id is the title). */
+    const subjectWord = K.L(o.subject ? K.up(o.subject) : ''); if (o.subject) subjectWord.title = o.subject;
+    const base = '#lab/history/' + (o.scope || 'me');
+    if (o.fixed) ctx.host.append(head('HISTORY', '#lab/history', o.order ? K.L('ORDER ' + K.up(o.order)) : o.actor ? K.L('AGENT') : null, o.subject ? subjectWord : null));
+    else {
+      /* Three choices, each on a line that holds it whole: what kind of line, whose, and when. */
+      const show = chips(K.L('SHOW', 'hint'), ...HIST.map(([id, label]) => chip(label, id === filter, () => { ui.hist = id; Shell.go(location.hash); })));
+      const whose = chips(K.L('WHOSE', 'hint'), ...WHOSE.map(([id, label]) => chip(label, o.scope === id, '#lab/history/' + id + (o.hour ? '/hour' : ''))),
+        K.L('WHEN', 'hint'), chip('ALL', !o.hour, base), chip('LAST HOUR', !!o.hour, base + '/hour'));
+      show.dataset.choice = 'show'; whose.dataset.choice = 'whose';
+      ctx.host.append(show, whose);
+    }
     const p = pane(ctx, async () => {
-      const args = { limit: PAGE };
-      if (o.scope) { const me = o.scope === 'guild' ? await acct() : null; if (o.scope === 'guild' && !(me && me.guild_id)) return { lines: [], none: 'YOU ARE IN NO GUILD' }; args.scope = o.scope === 'guild' ? 'guild:' + me.guild_id : o.scope; }
+      const args = { limit: PAGE }, me = o.scope === 'guild' || ((filter === 'raids' || o.subject) && !account) ? await acct().catch(() => null) : account;
+      if (o.scope) { if (o.scope === 'guild' && !(me && me.guild_id)) return { lines: [], none: 'YOU ARE IN NO GUILD' }; args.scope = o.scope === 'guild' ? 'guild:' + me.guild_id : o.scope; }
       const actor = o.order ? 'ORDER ' + o.order : o.actor || { orders: 'ORDER', guild: 'GUILD', agent: 'AGENT', access: 'AGENT', you: 'YOU' }[filter];
       if (actor) args.actor = actor;
+      /* The backend keeps a kind before it cuts the page: raid lines alone, or an agent's acts without the web
+         board's switches. (A build that does not know `kind` answers the plain page; the same filter runs here.) */
+      if (filter === 'raids') args.kind = 'raid'; else if (filter === 'agent') args.kind = 'acts';
       if (o.subject) args.subject = { kind: PLAYER.test(o.subject) ? 'player' : 'object', id: o.subject };
       if (o.hour) args.since_ms = Date.now() - 3600000;
       if (st.until) args.until_ms = st.until;
-      const res = await S.feed(args);
+      /* RAIDS also reads the raids the app holds (mcp_raids): a raid whose lines a busy Order has pushed out of
+         the record is still listed, with its after-action report. */
+      const [res, held] = await Promise.all([S.feed(args), filter === 'raids' && !o.fixed && !o.hour && !st.until ? Promise.resolve().then(() => S.raids()).catch(() => null) : null]);
       if (res && res.error) throw new Error(res.error);
-      return res;
+      return Object.assign({}, res, { held, me });
     }, d => {
       let lines = (d.lines || []).filter(l => !l.quiet);
       if (st.until) lines = lines.filter(l => !l.pinned);
-      const full = lines.length >= PAGE - 10, oldest = lines.reduce((m, l) => Math.min(m, Number(l.t_ms) || m), Infinity);
+      const full = (d.lines || []).length >= PAGE - 10, oldest = lines.reduce((m, l) => Math.min(m, Number(l.t_ms) || m), Infinity);
       if (filter === 'raids') lines = lines.filter(isRaid);
-      /* AGENT is every line whose BY is AGENT, the web board being switched on and off included: the same rows ALL
-         shows under that name (D5). ACCESS narrows to those switches alone. */
+      /* AGENT is what an agent did to the game. The web board being switched on and off is ACCESS, a kind of its
+         own: 199 switches never stand in front of the one Order the agent changed (W4). */
+      if (filter === 'agent') lines = lines.filter(l => !isAccess(l));
       if (filter === 'access') lines = lines.filter(isAccess);
       /* A raid is never under the routine lines: the latest are drawn first, above the rest. */
       const top = filter === 'all' && !st.until ? lines.filter(isRaid).slice(0, 3) : [];
       const groups = foldLines(lines.filter(l => !top.includes(l))).slice(0, 60);
       const names = d.names || {};
-      /* WHERE: who or whose, by name; the id is the title and opens the dossier. */
+      if (o.subject) { const me = d.me || account || {}, n = names[o.subject] || {}; subjectWord.textContent = me.player_id === o.subject ? 'YOURS' : K.up(n.name ? Shell.named(n.name, o.subject) : nameOf(o.subject) ? Shell.named(nameOf(o.subject), o.subject) : o.subject); }
+      /* WHERE: who or whose, by name, and under it the id of a thing that has one of its own (a struct, a planet,
+         a fleet): the id is never broken across lines. The row opens the dossier. A folded row that covers many
+         says how many. */
       const whereWord = sub => { const w = idWord(sub.id, names); return w !== sub.id ? w : K.up(known.players[sub.id] || sub.label || sub.id); };
-      const where = l => { const sub = l.subject || (l.door && OBJ.test(l.door.id || '') ? l.door : null); return sub && OBJ.test(sub.id || '') ? (a => { a.title = sub.id; a.classList.add('sx-whole'); return a; })(obj(sub.id, whereWord(sub))) : sub && sub.kind === 'order' ? K.link(K.up(sub.label || sub.id), '#armada/orders/' + encodeURIComponent(String(sub.id).toLowerCase().replace(/\s+/g, '_'))) : el(K.up((sub && (sub.label || sub.id)) || '—')); };
-      /* A folded row's Alpha is the sum over its lines, and says over how many: its words are the newest line's. */
-      const alphaCell = (v, n) => (v == null ? '' : n > 1 ? K.tight(K.alpha(v), K.L('IN ' + n, 'hint')) : K.alpha(v));
+      const whereOf = l => l.subject || (l.door && OBJ.test(l.door.id || '') ? l.door : null);
+      const where = (l, g) => {
+        const sub = whereOf(l);
+        if (g && g.rows.length > 1) {
+          const ids = [...new Set(g.rows.map(x => (whereOf(x) || {}).id).filter(id => OBJ.test(id || '')))], kinds = [...new Set(ids.map(id => id.split('-')[0]))];
+          if (ids.length > 1) return K.L(int(ids.length) + ' ' + (kinds.length === 1 && KIND_MANY[kinds[0]] ? KIND_MANY[kinds[0]] : 'PLACES'), 'hint');
+        }
+        if (sub && OBJ.test(sub.id || '')) {
+          const w = whereWord(sub), name = w === sub.id ? '' : w.split(sub.id).join('').replace(/\s*·?\s*(PLANET|FLEET)?\s*$/, '').trim();
+          const a = obj(sub.id, name || sub.id); a.title = sub.id; a.classList.add('sx-whole'); if (!name) a.firstChild.classList.add('in-id');
+          if (!name || PLAYER.test(sub.id)) return a;
+          const c = K.col(a, K.el('span', 'sui-text-label sui-text-hint in-id', sub.id)); c.classList.add('sx-flush', 'in-where');
+          return c;
+        }
+        return sub && sub.kind === 'order' ? K.link(K.up(sub.label || sub.id), '#armada/orders/' + encodeURIComponent(String(sub.id).toLowerCase().replace(/\s+/g, '_'))) : el(K.up((sub && (sub.label || sub.id)) || '—'));
+      };
+      /* A folded row's Alpha is the sum over its lines, and under it over how many: its words are the newest line's. */
+      const alphaCell = (v, n) => (v == null ? '' : n > 1 ? (c => { c.classList.add('sx-flush', 'in-sum'); return c; })(K.col(K.alpha(v), K.L('IN ' + int(n), 'hint'))) : K.alpha(v));
       const then = (l, g) => {
         const planet = isRaid(l) && raidPlanet(l);
         if (planet) return K.link('AFTER ACTION', '#lab/history/raid/' + planet);
@@ -953,22 +1032,40 @@
         if (l.door && l.door.kind === 'map' && OBJ.test(l.door.id || '')) return K.link('MAP', () => Shell.map(l.door.id));
         /* One count for a folded row: the ×N beside its words is the N this opens. */
         const more = g ? (g.rows.length > 1 ? g.rows.length : (l.lines || []).length) : 0;
-        return more ? K.L(st.open.has(g.key) ? 'HIDE' : 'SHOW ' + more, 'accent') : '';
+        if (more) return K.L(st.open.has(g.key) ? 'HIDE' : 'SHOW ' + more, 'accent');
+        /* The web board's switch leads to where it is set. */
+        return isAccess(l) ? K.link('ACCESS', '#settings/status/agents') : '';
       };
       const what = (l, n) => (n > 1 ? K.tight(sentence(l.words, lineTone(l), names), K.B('×' + n)) : sentence(l.words, lineTone(l), names));
-      const line = (l, g) => [g && g.rows.length > 1 ? K.L('LAST ' + when(l.t_ms)) : when(l.t_ms), el(K.up(l.order || (l.actor === 'REGISTRY' ? 'SYSTEM' : l.actor) || '—'), 'hint'), what(l, g ? g.rows.length : 1), alphaCell(g ? g.rows.reduce((a, x) => (moved(x) == null ? a : (a || 0) + moved(x)), null) : moved(l), g ? g.rows.length : 1), where(l), then(l, g)];
-      const under = l => [K.L(when(l.t_ms), 'hint'), '', sentence(l.words, 'hint', names), alphaCell(moved(l)), '', ''];
+      const sumOf = g => g.rows.reduce((a, x) => (moved(x) == null ? a : (a || 0) + moved(x)), null);
+      /* ALPHA is a column only where a line on the page moved some (today: sweeps and sends). No other act has a
+         cost on its line, so no other kind gets an empty column (M5). */
+      const hasAlpha = groups.some(g => sumOf(g) != null) || top.some(l => moved(l) != null);
+      const line = (l, g) => [g && g.rows.length > 1 ? K.whole('LAST ' + when(l.t_ms)) : K.whole(when(l.t_ms)), el(K.up(l.order || (l.actor === 'REGISTRY' ? 'SYSTEM' : l.actor) || '—'), 'hint'), what(l, g ? g.rows.length : 1), hasAlpha ? alphaCell(g ? sumOf(g) : moved(l), g ? g.rows.length : 1) : null, where(l, g), then(l, g)].filter(c => c !== null);
+      const under = l => [K.L(when(l.t_ms), 'hint'), '', sentence(l.words, 'hint', names), hasAlpha ? alphaCell(moved(l)) : null, where(l, null), ''].filter(c => c !== null);
       const rows = [], of = [];
       for (const g of groups) {
         rows.push(line(g.head, g)); of.push(g);
         if (st.open.has(g.key)) for (const l of (g.rows.length > 1 ? g.rows : g.head.lines || [])) { rows.push(under(l)); of.push(null); }
       }
-      const cols = [['WHEN', 13], ['BY', 12], ['WHAT', 40], ['ALPHA', 10], ['WHERE', 12], ['', 13]];
+      const cols = hasAlpha ? [['WHEN', 12], ['BY', 10], ['WHAT', 38], ['ALPHA', 13], ['WHERE', 15], ['', 12]] : [['WHEN', 12], ['BY', 10], ['WHAT', 48], ['WHERE', 18], ['', 12]];
       const toggle = i => { const g = of[i]; if (!g || !(g.rows.length > 1 || (g.head.lines || []).length)) return; if (st.open.has(g.key)) st.open.delete(g.key); else st.open.add(g.key); p.paint(); };
-      const shownLines = groups.reduce((n, g) => n + g.rows.length, 0) + top.length;
-      return [top.length ? K.sec('RAIDS · LATEST', wraps(K.table(cols, top.map(l => line(l, null))))) : null,
-        rows.length ? wraps(K.table(cols, rows, { onRow: toggle })) : top.length ? null : K.empty(d.none || (st.until ? 'NOTHING OLDER' : o.hour ? 'NOTHING IN THE LAST HOUR' : 'NOTHING RECORDED YET')),
-        K.tight(K.L(shownLines + ' LINES' + (groups.length + top.length < shownLines ? ' IN ' + (groups.length + top.length) + ' ROWS' : '') + (o.hour ? ' · LAST HOUR' : '') + (st.until ? ' · BEFORE ' + when(st.until + 1) : ''), 'hint'), o.fixed ? null : K.link('ACTS', '#lab/history/acts'), o.fixed ? null : K.link('LAST RAID', '#lab/history/raid'), K.sp(), st.until ? K.link('NEWEST', () => { st.until = null; st.open.clear(); p.read(); }) : null, full && Number.isFinite(oldest) ? K.link('OLDER', () => { st.until = oldest - 1; st.open.clear(); p.read(); }) : null)];
+      const shownLines = groups.reduce((n, g) => n + g.rows.length, 0) + top.length, shownRows = groups.length + top.length;
+      /* The raids the app holds, for RAIDS: yours (MINE), or your armada's. Newest first. */
+      const me = d.me || account || {}, mineOnly = o.scope === 'me';
+      const heldRaids = d.held && Array.isArray(d.held.raids) ? d.held.raids.filter(r => r && PLANET.test(r.planet_id || '') && (mineOnly ? r.attacker === me.player_id || r.defender === me.player_id : ['attacker', 'defender', 'both'].includes(r.our_side))).sort((a, b) => (Number(b.updated_ms) || 0) - (Number(a.updated_ms) || 0)).slice(0, 40) : [];
+      const whoCell = id => { if (!PLAYER.test(id || '')) return K.L('—', 'hint'); const w = idWord(id, names), a = obj(id, w); a.title = id; a.classList.add('sx-whole'); if (w === id) a.firstChild.classList.add('in-id'); return a; };
+      const heldBox = heldRaids.length ? K.sec((mineOnly ? 'YOUR RAIDS HELD · ' : 'ARMADA RAIDS HELD · ') + heldRaids.length, wraps(K.table([['WHEN', 14], ['RAIDER', 20], ['ON', 20], ['PLANET', 20], ['RESULT', 14], ['ORE', 12]],
+        heldRaids.map(r => [K.whole(r.live ? 'NOW' : when(r.updated_ms)), whoCell(r.attacker), whoCell(r.defender), K.place(r.planet_id, r.planet_name, { link: false }), K.whole(r.live ? 'UNDER WAY' : K.raidEnd(r.status).result, r.live ? 'warning' : r.our_side === 'defender' && r.status === 'raidSuccessful' ? 'destructive' : ''), r.status === 'raidSuccessful' && fin(r.seized_ore) ? int(r.seized_ore) : '—']),
+        { onRow: i => Shell.go('#lab/history/raid/' + heldRaids[i].planet_id), label: 'Raids held' }))) : null;
+      if (heldBox) heldBox.dataset.sec = 'RAIDS HELD';
+      const out = [top.length ? K.sec('RAIDS · LATEST', wraps(K.table(cols, top.map(l => line(l, null))))) : null,
+        rows.length ? wraps(K.table(cols, rows, { onRow: toggle })) : top.length || heldBox ? null : K.empty(d.none || (st.until ? 'NOTHING OLDER' : o.hour ? 'NOTHING IN THE LAST HOUR' : 'NOTHING RECORDED YET')),
+        heldBox,
+        K.flow(K.L(count(shownLines, 'LINE', 'LINES') + (shownRows < shownLines ? ' IN ' + count(shownRows, 'ROW', 'ROWS') : '') + (o.hour ? ' · LAST HOUR' : '') + (st.until ? ' · BEFORE ' + when(st.until + 1) : ''), 'hint'), o.fixed ? null : K.link('ACTS', '#lab/history/acts'), o.fixed ? null : K.link('LAST RAID', '#lab/history/raid'), K.sp(), st.until ? K.link('NEWEST', () => { st.until = null; st.open.clear(); p.read(); }) : null, full && Number.isFinite(oldest) ? K.link('OLDER', () => { st.until = oldest - 1; st.open.clear(); p.read(); }) : null)];
+      /* A name the lines did not carry is asked about once; the next paint has it. */
+      learnNames(ctx, () => p.paint());
+      return out;
     }, 'READING HISTORY');
     const soon = throttle(ctx, 2000, () => { if (!st.until) p.read(true); });
     listen(ctx, 'feed-line', soon);
@@ -1013,7 +1110,8 @@
      it begins at the RAIDING fleet's arrival, and only what happened inside it is this raid. */
   function afterAction(ctx, planet) {
     if (planet && !PLANET.test(planet)) return void ctx.host.append(head('HISTORY', '#lab/history'), K.failed('Not a planet id'));
-    pane(ctx, () => S.timeline(planet ? { window: '7d', scope: 'armada', planet } : { window: '7d', scope: 'armada' }), d => {
+    const p = pane(ctx, () => S.timeline(planet ? { window: '7d', scope: 'armada', planet } : { window: '7d', scope: 'armada' }), d => {
+      setTimeout(() => { if (ctx.alive()) learnNames(ctx, () => p.paint()); }, 0);
       const raid = d.raid || null, names = d.names || {}, where = d.planet || planet;
       const lo = raid && fin(raid.from_ms) ? Number(raid.from_ms) : raid && fin(raid.after_ms) ? Number(raid.after_ms) + 1 : -Infinity, hi = raid && fin(raid.to_ms) ? Number(raid.to_ms) : Infinity;
       const inRaid = t => Number(t) >= lo && Number(t) <= hi;
@@ -1021,8 +1119,8 @@
       const ends = (d.ends || []).filter(e => inRaid(e.t_ms)), end = ends.slice().sort((a, b) => b.t_ms - a.t_ms)[0];
       const fleets = (d.fleet || []).filter(f => inRaid(f.t_ms)), proofs = (d.proof || []).filter(pr => inRaid(pr.from_ms));
       /* Who: a name where one is known (the id stays in the title and opens the dossier), else the id. */
-      const pname = id => { const n = (names.players || {})[id]; return n ? K.up(Shell.named(n, id)) : String(id || '—'); };
-      const gname = id => (id ? K.up((names.guilds || {})[id] || id) : '');
+      const pname = id => { const n = (names.players || {})[id] || known.players[id] || nameOf(id); return n ? K.up(Shell.named(n, id)) : String(id || '—'); };
+      const gname = id => (id ? K.up(nameOf(id) || (names.guilds || {})[id] || id) : '');
       const who = id => { if (!PLAYER.test(id || '')) return K.L('—'); const a = obj(id, pname(id)); a.title = id; return a; };
       const raider = (raid && raid.raider) || (end && end.raider), defender = (raid && raid.defender) || (end && end.defender), owner = d.planet_owner || defender;
       const side = (raid && raid.side) || (end && end.side) || 'neither';
@@ -1032,9 +1130,9 @@
       const result = end ? K.B(K.raidEnd(end.status).result, end.outcome === 'landed' && end.side === 'us' || end.outcome !== 'landed' && end.side === 'them' ? 'solid' : end.side === 'neither' ? 'default' : 'destructive') : K.B(live ? 'UNDER WAY' : 'NO END YET', 'warning');
       const guildOf = g => (g ? K.link(gname(g), () => Shell.dossier(g), 'hint') : null);
       const back = head('HISTORY', '#lab/history', K.L('RAID'), who(raider), guildOf(raid && raid.raider_guild), K.L('ON', 'hint'), who(defender), guildOf(raid && raid.defender_guild), result);
-      if (!marks.length && !end && !fleets.length && !raid) return [head('HISTORY', '#lab/history', K.L('RAID · ' + (where || '—'))), K.empty('NO RAID IN THE RECORD')];
+      if (!marks.length && !end && !fleets.length && !raid) return [head('HISTORY', '#lab/history', K.L('RAID'), where ? K.place(where, (names[where] || {}).name, { link: () => Shell.dossier(where), says: 'Dossier of ', room: true }) : K.L('—')), K.empty('NO RAID IN THE RECORD')];
       const people = K.flow(K.L('PLANET', 'hint'), where ? K.place(where, (names[where] || {}).name, { link: () => Shell.dossier(where), says: 'Dossier of ', room: true }) : K.L('—'), owner && owner !== defender ? K.L('OWNER', 'hint') : null, owner && owner !== defender ? who(owner) : null,
-        owner && owner !== defender && d.planet_owner_guild ? guildOf(d.planet_owner_guild) : null, raid && raid.fleet ? K.L('RAIDING FLEET', 'hint') : null, raid && raid.fleet ? K.L(raid.fleet) : null);
+        owner && owner !== defender && d.planet_owner_guild ? guildOf(d.planet_owner_guild) : null, raid && raid.fleet ? K.L('RAIDING FLEET', 'hint') : null, raid && raid.fleet ? K.el('span', 'sui-text-label in-id', raid.fleet) : null);
       /* Losses, both ways, by struct: a target destroyed, a blocker destroyed in front of a shot, and an attacker
          destroyed by the answer to its own volley (a counter, the planet's cannon). `ours` is the side in scope. */
       const lost = { us: new Map(), them: new Map() }, other = sd => (sd === 'us' ? 'them' : 'us');
@@ -1083,6 +1181,8 @@
   /* Intel ▸ Dossier is dossier.js: one page per object. The addresses it replaced (#lab/record…, #lab/lookup…) are
      its own to redirect. */
   const OWNS = { growth: 'telemetry', network: 'telemetry', charts: 'stats', lookup: 'dossier', record: 'dossier', operations: 'history', sound: 'stats', trace: 'stats' };
+  /* The words History writes a line in, for the other pages that show the same lines (the dossier's RECENT). */
+  window.IntelWords = { said, sentence, fold: foldLines, isAccess };
   Shell.register('lab', {
     title: 'Intel',
     about: 'stats, telemetry, grass, history, dossier',

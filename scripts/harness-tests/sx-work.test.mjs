@@ -1,5 +1,6 @@
 // Work: the proof queue, the Cluster, the hash engine.
 import { boot, text, calls, go, settle, check, done } from './_sx.mjs';
+import { readFileSync } from 'node:fs';
 
 const ROOM = '!guild:structs.test', ROOM2 = '!tern:structs.test';
 // The rooms a Work door leads to are other builders'; here they only need to exist.
@@ -22,7 +23,7 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
   const base = (await open('#cluster/engine')).__FIX__, work = await fixture({ __FIX__: base }, 'mcp_work');
   const w = await open('#cluster/queue', { mcp_work: Object.assign({}, work, { tasks: [], counts: { running: 0, waiting: 0, completed: 0 } }) });
   const t = text(w);
-  check('L-10: with nothing queued, the page says what the engine did in the last day', /NO PROOFS QUEUED/.test(t) && /ENGINE · 24 HOURS/.test(t) && /SOLVED AN HOUR\s*2/.test(t) && /MEDIAN SOLVE\s*1 MIN/.test(t) && /AT\s*7 ZEROS/.test(t) && /RATE\s*2\.1 MH\/S/.test(t) && /GPU\s*38\s*CPU\s*3/.test(t), t);
+  check('L-10: with nothing queued, the page says what the engine did in the last day', /NO PROOFS QUEUED/.test(t) && /ENGINE · 24 HOURS/.test(t) && /SOLVED AN HOUR\s*2/.test(t) && /MEDIAN SOLVE\s*1 MIN/.test(t) && /AT\s*7 ZEROS/.test(t) && /RATE\s*2\.4 MH\/S/.test(t) && /GPU\s*38\s*CPU\s*3/.test(t), t);
   check('L-10: …by engine, with the way to the engine', byText(ws(w), 'ENGINE').getAttribute('href') === '#cluster/engine');
   const last = [...ws(w).querySelectorAll('.sx-sec')].find(x => x.firstChild.textContent === 'LAST DONE');
   check('L-10: …and the last things done, each when, what, which object and who', !!last && last.querySelectorAll('.sx-when').length === 6 && /RECEIVED\s*5-914580\s*FROM\s*TERN/.test(last.textContent) && /LAST PASS\s*\d+ (S|MIN) AGO/.test(last.textContent), last && last.textContent);
@@ -136,9 +137,9 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
 {
   const w = await open('#cluster/queue/finished');
   const t = text(w);
-  check('finished shows held proofs and the solve record', /MINE 5-29\s*MARROW\s*7 ZEROS/.test(t) && /GPU\s*38\s*1 MIN\s*7 MIN\s*7\s*2\.1 MH\/S/.test(t), t);
+  check('finished shows held proofs and the solve record', /MINE 5-29\s*MARROW\s*7 ZEROS/.test(t) && /GPU\s*38\s*1 MIN\s*7 MIN\s*7\s*2\.4 MH\/S/.test(t), t);
   check('a percentile the backend withheld is a dash', /CPU\s*3\s*640 MS\s*—/.test(t));
-  check('the Cluster counts are the backend readings', /SENT FOR YOU · SESSION\s*31/.test(t) && /SOLVED HERE · 24 H\s*41/.test(t) && /REFUSED\s*2/.test(t));
+  check('the Cluster counts are the backend readings', /SENT FOR YOU\s*31\s*THIS SESSION/.test(t) && /SOLVED HERE\s*41\s*24 HOURS/.test(t) && /REFUSED\s*2/.test(t) && w.document.querySelectorAll('#workspace .sx-grid > .bx.sx-stat').length === 4, t);
   const rec = [...ws(w).querySelectorAll('.sx-sec')].find(s => /CLUSTER · LATELY/.test(s.firstChild.textContent)), lines = [...rec.lastChild.children].map(r => r.textContent.replace(/\s+/g, ' '));
   check('the record is rows of when, what, which object and who', lines.length === 6 && /^\d+ S ?RECEIVED ?5-914580 ?FROM ?TERN$/.test(lines[0]) && /SOLVED ?5-51 ?FOR ?TERN$/.test(lines[1]) && /SENT ?5-31 ?TO ?CLUSTER$/.test(lines[2]) && /USED ?5-77 ?BY ?TERN$/.test(lines[4]) && /OWED ?5-12 ?TO ?ILEX ?2α$/.test(lines[5]), lines.join(' | '));
   check('a refusal keeps the chain reason', /REFUSED ?5-12 ?FROM ?ILEX ?STRUCT IS OFFLINE$/.test(lines[3]) && !!rec.querySelector('.sui-badge.sui-mod-destructive'), lines[3]);
@@ -169,12 +170,24 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
     check('A4: …and when it lands the region says it is read', /THE CLUSTER READ/i.test(region.textContent) && !/READING/i.test(region.textContent), region.textContent);
   }
   {
-    const box = [...ws(w).querySelectorAll('.sx-sec')].find(s => s.firstChild.textContent === 'THIS SESSION'), readings = box.querySelectorAll('.sx-kvs > .ln'), rows = [...box.lastChild.children].slice(1);
+    const box = [...ws(w).querySelectorAll('.sx-sec')].find(s => s.firstChild.textContent === 'THIS SESSION'), readings = box.querySelectorAll('.sx-kvs > .wk-over'), rows = [...box.lastChild.children].slice(1);
     check('the session box is five readings, not a grid of counters', readings.length === 5 && !/MH\/S|READY|STARTED|FREE/.test(box.textContent), box.textContent);
     check('the session shows the last three records as rows', rows.length === 3 && /RECEIVED ?5-914580 ?FROM ?TERN/.test(rows[0].textContent) && !/spent|contribution/i.test(box.textContent), rows.map(r => r.textContent).join(' | '));
     const foot = [...ws(w).querySelectorAll('.ln')].find(r => byText(r, 'WORK ALONE'));
-    check('the actions are the last row of the room and held to its bottom edge', foot.classList.contains('sx-end') && foot.parentElement.classList.contains('sx-fill-col') && !foot.nextElementSibling && !!byText(foot, 'CONTRIBUTE') && !!byText(foot, 'BOUNTY'));
-    check('bounty is one line of three readings', ws(w).querySelectorAll('.sx-sec')[3].firstChild.textContent === 'BOUNTY' && ws(w).querySelectorAll('.sx-sec')[3].querySelectorAll('.sx-kvs > .ln').length === 3);
+    check('the actions are the last row of the room and held to its bottom edge', foot.classList.contains('sx-end') && foot.parentElement.classList.contains('sx-fill-col') && !foot.nextElementSibling && !!byText(foot, 'BOUNTY'));
+    check('bounty is one line of three readings', ws(w).querySelectorAll('.sx-sec')[3].firstChild.textContent === 'BOUNTY' && ws(w).querySelectorAll('.sx-sec')[3].querySelectorAll('.sx-kvs > .wk-over').length === 3);
+    /* Round 3 (P4, W2): a checkbox and a disabled button were both named CONTRIBUTE. One act applies at a time, and it is the only control of that name. */
+    const named = [...ws(w).querySelectorAll('a, label, input')].filter(n => (n.textContent || n.getAttribute('aria-label') || '').trim() === 'CONTRIBUTE');
+    check('while contributing the act is WORK ALONE, and nothing shut is named CONTRIBUTE', !!byText(foot, 'WORK ALONE') && !byText(foot, 'WORK ALONE').hasAttribute('aria-disabled') && named.length === 0 && /CONTRIBUTINGYES/.test(text(w)), named.length + ' ' + text(w).slice(0, 200));
+    /* W2: "IN SYNC WITH ORBITAL HYDRO" stood over "CLUSTER · 0 — NOBODY IN SYNC YET". The table is who work went between. */
+    check('the table of players is the work shared, not who is in sync', /WORK SHARED · 3/.test(text(w)) && !/NOBODY IN SYNC/.test(text(w)) && !/CLUSTER · \d/.test(text(w)));
+    /* W2: "BOUNTY OFFERED 1" against "NO BOUNTIES OFFERED": two counts, each said for whose it is. */
+    const money = ws(w).querySelectorAll('.sx-sec')[3].textContent;
+    check('bounty counts say whose they are', /YOU OFFER1OTHERS OFFER1OWED/.test(money) && !/OFFERED|IN CLUSTER/.test(money), money);
+    /* W2 at 1280: "SOLVED FO…", "SENT FOR …", "LAST P…". A label stands over its value and is never cut. */
+    const css = readFileSync(new URL('../../frontend/console/kit.css', import.meta.url), 'utf8');
+    check('a reading\'s label is whole: it stands over its value (W2)', [...readings].every(r => r.firstChild.classList.contains('sui-text-label') && !r.querySelector('.el')) && [...readings].map(r => r.firstChild.textContent).join('|') === 'SOLVED FOR OTHERS|SENT FOR YOU|HASHING|LAST PASS|REFUSED'
+      && /\.wk-over > \.sui-text-label, \.wk-over > span, \.wk-over > \.ln \{ white-space: normal; overflow-wrap: break-word;/.test(css));
   }
   byText(ws(w), 'TERN').click(); await settle(w);
   check('a player name opens their dossier', w.location.hash === '#lab/dossier/1-61', w.location.hash);
@@ -195,7 +208,7 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
   check('working alone turns contributing off', calls(w, 'crew_work_set').length === 2 && calls(w, 'crew_work_set')[1].args.config.enabled === false);
 }
 {
-  const w = await open('#cluster/cluster', { crew_work_set: refuse('window is not trusted') });
+  const w = await open('#cluster/cluster/share', { crew_work_set: refuse('window is not trusted') });
   ws(w).querySelector('input[type="checkbox"]').click(); await settle(w);
   await press(w, 'SAVE');
   check('a refused save is shown in the backend words', /WINDOW IS NOT TRUSTED/.test(text(w)), text(w).slice(0, 300));
@@ -204,13 +217,14 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
   const links = await (async () => { const w = await open('#cluster/queue'); return fixture(w, 'crew_links'); })();
   const stalled = JSON.parse(JSON.stringify(links)); stalled.bus.node_stalled = true; stalled.bus.node_lag = 14;
   let w = await open('#cluster/cluster', { crew_links: stalled });
-  check('a stalled node reads as behind the Cluster', /BEHIND THE CLUSTER · NODE 14 BLOCKS BEHIND/.test(text(w)) && /BEHIND\s*WITH ORBITAL HYDRO/.test(text(w)) && !!byText(ws(w), 'REJOIN'), text(w).slice(0, 160));
+  check('a stalled node reads as behind the Cluster', /BEHIND THE CLUSTER · NODE 14 BLOCKS BEHIND/.test(text(w)) && /BEHIND\s*WITH ORBITAL HYDRO/.test(text(w)) && !!byText(ws(w), 'WORK ALONE') && !byText(ws(w), 'REJOIN'), text(w).slice(0, 160));
   const blocked = JSON.parse(JSON.stringify(links)); blocked.cluster.work = { state: 'blocked', blocked_by: 'power', blocked_detail: 'not enough power to hash' };
   w = await open('#cluster/cluster', { crew_links: blocked });
   check('a blocked work Order reads as behind, with its reason', /BEHIND THE CLUSTER · NOT ENOUGH POWER TO HASH/.test(text(w)) && /WORK ORDER\s*BLOCKED BY POWER/.test(text(w)));
   const alone = JSON.parse(JSON.stringify(links)); alone.helping = false; alone.cluster.proofs = []; alone.cluster.pherals_for_you = [];
   w = await open('#cluster/cluster', { crew_links: alone, crew_work_config: { config: { enabled: false, interval_secs: 120, difficulty_threshold: 8, max_slots: 4, dry_run: false, bus: '', prefer_paying: true, cap_pct: 50 }, tally: { helped: [] } } });
-  check('not contributing reads as alone, with nobody listed', /ALONE\s*NOT CONTRIBUTING TO ORBITAL HYDRO/.test(text(w)) && /NOBODY IN SYNC YET/.test(text(w)));
+  check('not contributing reads as alone, with nobody listed', /ALONE\s*NOT CONTRIBUTING TO ORBITAL HYDRO/.test(text(w)) && /WORK SHARED · 0\s*NO WORK SHARED YET/.test(text(w)) && /CONTRIBUTINGNO/.test(text(w)) && !byText(ws(w), 'WORK ALONE')
+    && [...ws(w).querySelectorAll('a, label')].filter(n => n.textContent.trim() === 'CONTRIBUTE').length === 1, text(w).slice(0, 300));
   await press(w, 'CONTRIBUTE'); await sign(w, 'CONTRIBUTE');
   check('contribute turns contributing on through the ticket', calls(w, 'crew_work_set').length === 1 && calls(w, 'crew_work_set')[0].args.config.enabled === true);
 
@@ -223,7 +237,7 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
     check('a sentence the room does not know is shown as it came, without its hash', /POSTED ?EVENT 44$/i.test(rows[0]), rows[0]);
     check('a proof from nobody named has a dash for who', /RECEIVED ?5-9 ?FROM ?—$/.test(rows[1]) && !/pheral/i.test(rows[1]), rows[1]);
     check('a player without a known name is shown by id, whole', /RECEIVED ?5-1950 ?FROM ?1-195$/.test(rows[2]), rows[2]);
-    const crew = [...ws(w).querySelectorAll('.sx-sec')].find(s => /^CLUSTER · /.test(s.firstChild.textContent));
+    const crew = [...ws(w).querySelectorAll('.sx-sec')].find(s => /^WORK SHARED · /.test(s.firstChild.textContent));
     check('a long Cluster list shows five and offers the rest', crew.querySelectorAll('tbody tr').length === 5 && !!byText(crew, 'ALL ' + crew.firstChild.textContent.split('· ')[1]), crew.firstChild.textContent);
   }
 
@@ -286,14 +300,22 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
 /* ── Contributions ──────────────────────────────────────────────────────── */
 {
   const w = await open('#cluster/cluster/links');
-  check('contributions are listed with their bounty', /ORBITAL HYDRO\s*0-1\s*ON\s*0\.00025α/.test(text(w)) && /TERN\s*1-61\s*ON\s*—/.test(text(w)), text(w));
+  check('contributions are listed with their bounty', /ORBITAL HYDRO\s*ORBITAL HYDRO\s*ON\s*0\.00025α/.test(text(w)) && /TERN\s*TERN\s*ON\s*—/.test(text(w)), text(w));
+  {
+    /* T1 (round 3): "1-271 TO 1-271". A contribution stored under a replicant's id is named for the replicant; the id is on the title. */
+    const row = [...ws(w).querySelectorAll('tbody tr')].find(r => /BEVERLY/.test(r.textContent)), who = row && row.querySelector('td a.el');
+    check('a contribution to a player is to them by name, never id to id (T1)', !!row && /^PLAYERBEVERLY-MWANGION/.test(row.textContent) && !/1-271/.test(row.textContent) && who.title === '1-271', row && row.textContent);
+    check('the columns are named, the last one too (§6)', [...ws(w).querySelectorAll('thead th')].map(h => h.textContent).slice(0, 5).join('|') === 'CONTRIBUTION|TO|WORK|BOUNTY|DO');
+  }
   await press(w, 'STOP');
   check('stopping says what it closes', /STOP CONTRIBUTING/.test(float(w).textContent) && /CLOSES\s*ORBITAL HYDRO · 0-1/.test(float(w).textContent) && calls(w, 'crew_stop').length === 0, float(w).textContent);
   await sign(w, 'STOP');
   check('stop names the contribution', calls(w, 'crew_stop').length === 1 && calls(w, 'crew_stop')[0].args.crewId === ROOM);
   await press(w, 'DONE', float(w));
   const buttons = [...ws(w).querySelectorAll('a.sui-screen-btn')].filter(a => a.textContent === 'CONTRIBUTE');
-  buttons[1].click(); await settle(w); await sign(w, 'CONTRIBUTE');
+  buttons[1].click(); await settle(w);
+  check('the ticket names the guild it contributes to', /TO\s*ORBITAL HYDRO · 0-1/.test(float(w).textContent), float(w).textContent);
+  await sign(w, 'CONTRIBUTE');
   const g = calls(w, 'crew_help_guild');
   check('contributing to the guild opens none of your own work', g.length === 1 && g[0].args.guildId === '0-1' && g[0].args.openMyWork === false, JSON.stringify(g));
   await press(w, 'DONE', float(w));
@@ -302,7 +324,7 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
 
   await go(w, '#cluster/cluster/links/' + encodeURIComponent(ROOM));
   const t = text(w);
-  check('a contribution shows what this machine would take now', /READY\s*6\s*PROOFS/.test(t) && /YOURS\s*2/.test(t) && /1-61\s*5-51\s*MINE\s*2,611,900\s*14,000/.test(t) && /1-194\s*YOU/.test(t), t);
+  check('a contribution shows what this machine would take now', /READY\s*6\s*PROOFS/.test(t) && /YOURS\s*2/.test(t) && /TERN\s*5-51\s*MINE\s*2,611,900\s*14,000/.test(t) && /1-194\s*YOU/.test(t), t);
   check('the look asks for that contribution', calls(w, 'crew_work_preview').length === 1 && calls(w, 'crew_work_preview')[0].args.roomId === ROOM);
   await go(w, '#cluster/cluster/links/' + encodeURIComponent('!gone:structs.test'));
   check('a contribution that is gone says so', /NO LONGER EXISTS/.test(text(w)));
@@ -316,7 +338,11 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
 {
   const w = await open('#cluster/cluster/bounty');
   const t = text(w);
-  check('bounty shows what is owed and to whom', /OWED · 2/.test(t) && /1-61\s*MINE\s*5-31\s*1\.75α\s*1\.75α/.test(t) && /1-322\s*MINE\s*5-32\s*0\.5α\s*0\.25α/.test(t), t);
+  check('bounty shows what is owed and to whom', /OWED · 2/.test(t) && /TERN\s*MINE\s*5-31\s*1\.75α\s*1\.75α/.test(t) && /ILEX\s*MINE\s*5-32\s*0\.5α\s*0\.25α/.test(t), t);
+  /* W2: the Cluster tab's count and this list say the same thing in the same words; an empty list is "from others", not "none offered". */
+  check('the bounty list is others\' offers, counted', /OTHERS OFFER · 1/.test(t) && !/BOUNTIES IN THE CLUSTER/.test(t));
+  const none = await open('#cluster/cluster/bounty', { crew_links: Object.assign(await fixture(w, 'crew_links'), { rates: [] }) });
+  check('with none from others it says so, without denying your own', /OTHERS OFFER · 0\s*NO BOUNTY FROM OTHERS/.test(text(none)) && !/NO BOUNTIES OFFERED/.test(text(none)));
   check('a settled credit is not owed', !/5-12/.test(t));
   check('bounties offered in the Cluster are listed', /MARROW\s*0\.0004α\s*2α/.test(t));
   check('the terms are the contribution\'s own', ws(w).querySelector('input[aria-label="PER DIFFICULTY"]').value === '250' && /TERMS · MICRO ALPHA/.test(t));
@@ -382,5 +408,50 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
   check('a failed engine read shows the backend words and a retry', /CONFIG STORE UNREADABLE/.test(text(f)) && !!byText(ws(f), 'TRY AGAIN'));
   const p = await open('#cluster/engine', { list_hash_tasks: refuse('registry busy'), mcp_work: refuse('telemetry locked') });
   check('the settings still draw when the devices cannot be read', /REGISTRY BUSY/.test(text(p)) && /TELEMETRY LOCKED/.test(text(p)) && !!byText(ws(p), 'SAVE'));
+}
+/* ── Round 3 (2026-12-14) ───────────────────────────────────────────────── */
+{
+  /* D3: the same GPU, the same 216 solves in 24 hours, read 55.7 MH/S on Queue and Finished and 20.0 MH/S on Engine.
+     The live record: a median solve of 8.6 ms, too short for a solve to measure its own rate (hasher/tuner.rs
+     MIN_MEASURABLE_MS: the 20 MH/s is the timer's grain). One rule, one figure, on all three screens. */
+  const live = [{ engine: 'gpu', solves: 216, median_duration_ms: 8.6, p90_duration_ms: 31, median_grind_hps: 20000000, p90_min_samples: 10, median_difficulty: 1, est_hashrate_hps: 55707336 }];
+  const base = await (async () => { const w = await open('#cluster/queue'); return fixture(w, 'mcp_work', {}); })();
+  const work = Object.assign({}, base, { tasks: [], counts: { running: 0, waiting: 0, completed: 0 }, pow_stats: live });
+  const q = await open('#cluster/queue', { mcp_work: work }), f = await open('#cluster/queue/finished', { mcp_work: work }), e = await open('#cluster/engine', { mcp_work: work });
+  const rate = w => /55\.7 MH\/S/.test(text(w));
+  check('D3: Queue, Finished and Engine show one rate for the same solves', rate(q) && rate(f) && rate(e) && !/20\.0 MH\/S/.test(text(q) + text(f) + text(e)), [rate(q), rate(f), rate(e)].join(' '));
+  check('D3: the Engine row is the same row Finished shows', /GPU\s*216\s*9 MS\s*1\s*55\.7 MH\/S/.test(text(e)) && /GPU\s*216\s*9 MS\s*31 MS\s*1\s*55\.7 MH\/S/.test(text(f)), text(e).slice(-200));
+  /* A solve long enough to measure keeps the median of the solves' own rates, again on every screen (the standing fixture: 72 s, 2.4). */
+  const e2 = await open('#cluster/engine');
+  check('D3: solves long enough to measure read their own median rate, on Engine as on Queue', /GPU\s*38\s*1 MIN\s*7\s*2\.4 MH\/S/.test(text(e2)), text(e2).slice(-200));
+  const bare = await open('#cluster/engine', { mcp_work: Object.assign({}, work, { pow_stats: [{ engine: 'cpu', solves: 3, median_duration_ms: 12, p90_duration_ms: null, median_grind_hps: 20000000, p90_min_samples: 10, median_difficulty: 1, est_hashrate_hps: null }] }) });
+  check('D3: a rate that cannot be measured is a dash, never the timer\'s grain', /CPU\s*3\s*12 MS\s*1\s*—/.test(text(bare)) && !/MH\/S/.test(text(bare).split('SOLVES · 24 HOURS')[1]), text(bare).slice(-160));
+  /* T3: "AT 1 ZEROS". */
+  check('T3: one leading zero is a ZERO', /AT\s*1 ZERO(?!S)/.test(text(q)) && !/1 ZEROS/.test(text(q) + text(f) + text(e)), text(q).slice(0, 300));
+
+  /* W2 "Missing": with the queue empty there was no finished-task list and no way to a single task. The solve record is listed, each row a page. */
+  check('the empty queue lists what was solved last, by name', /LAST SOLVED/.test(text(q)) && /MINE · [A-Z0-9' -]+/.test(text(q)) && /BUILD · PLANETARY DEFENSE CANNON/.test(text(q)) && /ALL 3/.test(text(q)), text(q).slice(0, 700));
+  const table = [...f.document.querySelectorAll('#workspace .sx-sec')].find(s => /^SOLVED · LATEST 3/.test(s.textContent));
+  check('Finished lists the solve record: when, what, for whom, the bar, how long', !!table && [...table.querySelectorAll('thead th')].map(h => h.textContent).join('|') === 'WHEN|SOLVED|FOR|ZEROS|TOOK' && table.querySelectorAll('tbody tr').length === 3
+    && /BEVERLY-MWANGI71 MIN/.test(table.textContent) && /LORRAINE-HAMILTON19 MS/.test(table.textContent) && /REFINE · [^·]+1-43846640 MS/.test(table.textContent), table && table.textContent);
+  const long = [...table.querySelectorAll('tbody td .sx-whole')].find(n => /PLANETARY DEFENSE CANNON/.test(n.textContent));
+  check('the longest struct name is read whole, its id on the title', !!long && !long.classList.contains('el') && long.title === 'BUILD 5-50834');
+  table.querySelectorAll('tbody tr')[1].click(); await settle(f, 80);
+  const one = text(f);
+  check('a row opens that solve\'s own page', f.location.hash === '#cluster/queue/solved/9040' && /BUILD 5-50834\s*SOLVED/.test(one) && /AT1LEADING ZERO(?!S)/.test(one) && /TOOK9 MS/.test(one) && /ONGPU/.test(one)
+    && /STRUCTPLANETARY DEFENSE CANNON/.test(one) && /FORLORRAINE-HAMILTON/.test(one) && /RANGE3,600 BLOCKS/.test(one) && /TRIED479K HASHES/.test(one), one);
+  check('a solve too short to time has no rate of its own', /RATE—/.test(one));
+  await go(f, '#cluster/queue/solved/1'); await settle(f, 60);
+  check('a solve no longer in the record says so', /NOT IN THE RECORD NOW/.test(text(f)));
+  const old = await open('#cluster/queue/finished', { mcp_work: Object.assign({}, work, { pow_recent: undefined }) });
+  check('a backend with no solve record still draws Finished', /SOLVES · 24 HOURS/.test(text(old)) && !/SOLVED · LATEST/.test(text(old)));
+
+  /* T1: Work ▸ grants, "1-271" in both columns. */
+  const g = await open('#cluster/cluster/grants', { crew_list: Object.assign(await fixture(q, 'crew_list'), {}) });
+  const crews = await fixture(q, 'crew_list'); crews.crews[0].granted = (crews.crews[0].granted || []).concat('1-271');
+  const g2 = await open('#cluster/cluster/grants', { crew_list: crews });
+  const row = [...g2.document.querySelectorAll('#workspace tbody tr')].find(r => /BEVERLY/.test(r.textContent));
+  check('T1: a grant to a replicant is to them by name; the act says whom', !!row && /^BEVERLY-MWANGIGRANTED/.test(row.textContent) && !/1-271/.test(row.textContent) && row.querySelector('a[aria-label]').getAttribute('aria-label') === 'Revoke BEVERLY-MWANGI 1-271', row && row.textContent);
+  check('§6: the grants table names its last column', [...g.document.querySelectorAll('#workspace thead th')].map(h => h.textContent).slice(0, 5).join('|') === 'WHO|HOW|SENT|USED|DO');
 }
 done();

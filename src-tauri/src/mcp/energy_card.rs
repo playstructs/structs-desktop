@@ -37,7 +37,10 @@ const UALPHA_PER_GRAM: f64 = 1_000_000.0;
 /// One Ore Extractor's passive draw — the fallback "one build".
 const FALLBACK_BUILD_MW: f64 = 500_000.0;
 /// Seconds per block, for turning days into an agreement's block duration.
-pub const BLOCK_SECS: f64 = 5.3;
+/// ONE block time for the whole app: the market's per-day prices
+/// (`terminal::BLOCKS_PER_DAY`) are worked from the same constant, so an
+/// offer's "per KW · day" is the same figure on every screen.
+pub const BLOCK_SECS: f64 = crate::hasher::difficulty::ESTIMATED_BLOCK_TIME_MS / 1000.0;
 const SLOW_TTL_MS: f64 = 60_000.0;
 
 // ── Keep me powered = Infuse's room rule (r24 B1) ───────────────────────────
@@ -856,9 +859,14 @@ pub fn access_policy(access: Option<&str>) -> Result<&'static str, String> {
     }
 }
 
+/// The largest contract is what the new station can GIVE, not what goes into
+/// it: a substation hands out 90% of its incoming power (keeper
+/// `substation_cache.go` GetUsableCapacity), and the chain refuses an agreement
+/// above what is left (`provider_cache.go` AgreementVerify, `exceeds_available`).
+/// Advertising the whole input offered power nobody could ever rent.
 pub fn provider_terms(power_mw: f64, max_days: f64) -> (u64, u64, u64, u64) {
     let per_day = (86400.0 / BLOCK_SECS).round() as u64;
-    let cap_max = power_mw.round().max(1.0) as u64;
+    let cap_max = (crate::mcp::guild_power::substation_usable(power_mw.round().max(0.0), 0.0) as u64).max(1);
     let cap_min = cap_max.min(MW_PER_KW as u64);
     let dur_max = ((max_days.max(1.0)) * 86400.0 / BLOCK_SECS).round() as u64;
     (cap_min, cap_max, per_day.min(dur_max), dur_max)
@@ -1053,7 +1061,11 @@ mod tests {
     #[test]
     fn provider_terms_are_a_day_up_to_the_max_and_at_least_a_kilowatt() {
         let (cmin, cmax, dmin, dmax) = provider_terms(10e6, 7.0);
-        assert_eq!((cmin, cmax), (1_000_000, 10_000_000));
+        // The station keeps 10%: 10 KW in is 9 KW to rent, never the 10 KW that went in.
+        assert_eq!((cmin, cmax), (1_000_000, 9_000_000));
+        // One watt in can give 0.9 W: the terms never ask for more than that.
+        let (cmin, cmax, _, _) = provider_terms(1000.0, 1.0);
+        assert_eq!((cmin, cmax), (900, 900));
         assert_eq!(dmin, (86400.0 / BLOCK_SECS).round() as u64);
         assert_eq!(dmax, (7.0 * 86400.0 / BLOCK_SECS).round() as u64);
         // Selling under a day's minimum: the minimum never exceeds the maximum.

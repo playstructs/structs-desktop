@@ -124,7 +124,7 @@
       K.link('COPY LINK', async () => { try { await navigator.clipboard.writeText(b.url); say('COPIED', 'primary'); } catch (e) { say('COULD NOT COPY', 'destructive'); } })), said);
   }
 
-  const inDesktopApp = label => { const r = label ? K.kv(label, 'IN THE DESKTOP APP', 'hint') : K.tight(K.L('IN THE DESKTOP APP', 'hint')); r.dataset.elsewhere = '1'; return r; };
+  const inDesktopApp = label => { const r = label ? K.kv(label, K.whole('IN THE DESKTOP APP', 'hint')) : K.tight(K.L('IN THE DESKTOP APP', 'hint')); r.dataset.elsewhere = '1'; return r; };
   /* `away(e)` draws a refusal that `elsewhere` recognises; without it, or for any other failure, the error and its retry. */
   /* No read on these screens waits for ever: one that has not answered in WAIT settles as a failure with its
      retry. (Seen on the web page: an update check and a queue read that never came back left three screens on
@@ -225,21 +225,32 @@
      window is the Console. */
   const partName = p => (p.key === 'build' ? 'BUILD' : K.up(p.name));
   const ui = { part: null };
+  /* A part that has not read anything yet ("no block yet", "no frame yet", "connecting") is WAITING, never OK. */
+  const waiting = p => p.state === 'ok' && (p.words || []).some(w => /^no \S+(?: \S+)? yet$|^connecting$/i.test(String(w).trim()));
+  const STATUS_EVERY_MS = 15000;
   function status(ctx) {
+    /* The page reads itself again while it is on show (the shell keeps the last drawing up meanwhile): a launch
+       reading never stands for the session. Not while a ticket or the menu is over it, nor while the window is hidden. */
+    const tick = setInterval(() => { if (ctx.alive() && !document.hidden && !(Shell.state && Shell.state.floats && Shell.state.floats.size)) ctx.refresh(); }, STATUS_EVERY_MS);
+    ctx.cleanup(() => clearInterval(tick));
     load(ctx, () => ctx.S.networkHealth(), (h, again) => {
       const v = h && h.verdict;
       if (!v || !Array.isArray(v.parts)) throw Error('Status readings unavailable');
       const sick = v.parts.filter(p => p.state !== 'ok'), build = v.parts.find(p => p.key === 'build');
+      const wait = v.parts.filter(waiting), okN = v.parts.length - sick.length - wait.length;
+      const word = p => (waiting(p) ? 'WAITING' : K.up(p.word || p.state));
+      /* "12 OF 12 OK" counts only parts that have a reading; the rest are said for what they are. */
+      const tally = wait.length ? okN + ' OF ' + v.parts.length + ' OK · ' + wait.length + ' WAITING' + (sick.length ? ' · ' + sick.length + ' NOT OK' : '') : K.up(v.ok_of || '');
       /* SAYS is read whole in its column (it wraps); the row under the pointer, or the one picked, is said again under the table. */
       const says = p => K.up(K.places.words((p.words || []).join(' · '))) || '—';
       const detail = K.el('div', 'sx-says');
       let picked = ui.part ? v.parts.findIndex(p => p.key === ui.part) : -1;
       const show = i => {
         const p = v.parts[i >= 0 ? i : picked >= 0 ? picked : v.parts.findIndex(x => x.state !== 'ok')];
-        fill(detail, p ? [K.L(partName(p), 'hint'), K.L(K.up(p.word || p.state), p.state === 'ok' ? null : p.state === 'stopped' ? 'destructive' : 'warning'), K.L(says(p))] : null);
+        fill(detail, p ? [K.L(partName(p), 'hint'), K.L(word(p), waiting(p) ? 'hint' : p.state === 'ok' ? null : p.state === 'stopped' ? 'destructive' : 'warning'), K.L(says(p))] : null);
       };
       const table = K.table([['PART', 24], ['STATE', 14], ['SAYS', 50], ['AT', 12]],
-        v.parts.map(p => [partName(p), K.B(K.up(p.word || p.state), mod(p.state)), K.whole(says(p)), K.L(hhmm(p.since_ms || p.at_ms), p.since_ms ? 'warning' : 'hint')]),
+        v.parts.map(p => [partName(p), (b => { if (waiting(p)) b.dataset.waiting = '1'; return b; })(K.B(word(p), waiting(p) ? 'warning' : mod(p.state))), K.whole(says(p)), K.L(hhmm(p.since_ms || p.at_ms), p.since_ms ? 'warning' : 'hint')]),
         { on: picked, onRow: i => { picked = picked === i ? -1 : i; ui.part = picked < 0 ? null : v.parts[picked].key; trs.forEach((tr, j) => tr.classList.toggle('sx-on', j === picked)); show(i); } });
       const trs = [...table.querySelectorAll('tbody tr')];
       trs.forEach((tr, i) => { tr.addEventListener('mouseenter', () => show(i)); tr.addEventListener('focus', () => show(i)); });
@@ -264,9 +275,9 @@
         K.sec('UPDATE', K.kv('BUILD', build && build.words && build.words[0] ? K.up(build.words[0]) : '—'), build && build.words && build.words.length > 1 ? K.tight(clip(K.up(build.words.slice(1).join(' · ')), 196, 'primary')) : null, K.tight(K.link('UPDATES', '#settings/status/updates'))),
         K.sec('SIGNING', signing, K.tight(K.link('QUEUE AND RESULTS', '#settings/status/signing'))),
         K.sec('SERVICES', guild, K.kv('AGENT LAST CALL', hhmm(h.agent && h.agent.last_call_ms)), K.tight(K.link('AGENT ACCESS', '#settings/status/agents')), K.tight(K.link('CHANGE GUILD', '#settings/accounts'))),
-        K.sec('HELP', K.tight(K.link('TEST CONNECTIONS', again)), K.tight(K.link('SAVE A LOG BUNDLE', saveLogs)), K.tight(K.link('NETWORK', '#lab/network')), logs));
+        K.sec('HELP', K.tight(K.link('TEST CONNECTIONS', again)), K.tight(K.link('SAVE A LOG BUNDLE', saveLogs)), K.tight(K.link('NETWORK · IN INTEL', '#lab/network')), logs));
       return [sick.length ? K.alert(K.up(v.line || v.word), sick.some(p => p.state === 'stopped') ? 'destructive' : 'warning') : null,
-        K.grid('minmax(0, 1fr) 216px', K.col(K.tight(K.L(K.up(v.ok_of || ''), sick.length ? 'warning' : 'primary'), K.sp(), K.L('READ ' + hhmm(v.at_ms), 'hint')), table, detail), right)];
+        K.grid('minmax(0, 1fr) 216px', K.col(K.tight(K.L(tally, sick.length || wait.length ? 'warning' : 'primary'), K.sp(), K.L('READ ' + hhmm(v.at_ms), 'hint')), table, detail), right)];
     }, 'READING STATUS');
   }
 
@@ -345,7 +356,7 @@
         K.kv('ADDRESS', 'THIS DEVICE'), K.kv('PORT', c.port ? String(c.port) : '—'), K.kv('LAST CALL', hhmm(h && h.agent && h.agent.last_call_ms)));
     }, 'READING ACCESS', () => K.sec('AGENT ACCESS', inDesktopApp()));
     const board = part(ctx, () => ctx.S.webAccess(), (b, again) => {
-      return K.sec('WEB BOARD', sw(ctx, 'ON', b.enabled, v => ctx.S.saveWebAccess(b, v, ctx.alive), again), K.kv('AT', (b.bind || '—') + (b.port ? ':' + b.port : '')),
+      return K.sec('WEB BOARD', sw(ctx, 'ON', b.enabled, v => ctx.S.saveWebAccess(b, v, ctx.alive), again),
         boardLinks(ctx, b));
     }, 'READING WEB BOARD', () => K.sec('WEB BOARD', inDesktopApp()));
     ctx.host.append(K.grid('minmax(0, 1fr) 210px', K.stack(tasks, did), K.stack(access, board)));
@@ -672,8 +683,10 @@
         const adds = addGrid(rest, r => save({ items: items.concat([r.id]) }));
         rest.forEach((r, i) => { if (r.shows) adds.children[i].title = r.shows; });
         const left = K.col(K.L('IN THE MENU · ' + items.length, 'hint'), ...(rows.length ? rows : [K.empty('NO READINGS IN THE MENU')]), rest.length ? K.L('ADD', 'hint') : null, rest.length ? adds : null);
-        const title = flush(K.sec('TITLE', ...K.radios('menubar-title', [['none', 'ICON ONLY'], ...READINGS.map(r => [r.id, r.label])], known(v.title) ? v.title : 'none', id => save({ title: id }))));
-        const menu = flush(K.sec('MENU', K.chk('ROOMS', v.rooms, rooms => save({ rooms })), K.chk('MAPS', v.maps, maps => save({ maps }))));
+        /* The fifteen choices keep to the page: the box scrolls in a lane of its own instead of running under the fold. */
+        const title = (s => { const body = s.lastChild; body.classList.add('sx-scroll-y'); body.style.maxHeight = '176px'; body.style.overflow = 'hidden auto'; return s; })(K.sec('TITLE', ...K.radios('menubar-title', [['none', 'ICON ONLY'], ...READINGS.map(r => [r.id, r.label])], known(v.title) ? v.title : 'none', id => save({ title: id }))));
+        title.classList.add('sx-flush');
+        const menu = flush(K.sec('MENU', K.chk('CONSOLE SCREENS', v.rooms, rooms => save({ rooms })), K.chk('MAPS', v.maps, maps => save({ maps }))));
         fill(host, K.grid('minmax(0, 1fr) 210px', left, K.stack(menu, title)));
       }
       draw();

@@ -320,6 +320,8 @@ pub const ID_NEEDS: &str = "tray_needs";
 pub const ID_TROUBLE: &str = "tray_trouble";
 pub const ID_BOARD: &str = "tray_board";
 pub const ID_PET: &str = "tray_pet";
+pub const ID_GAME: &str = "tray_game";
+pub const ID_MESSAGES: &str = "tray_messages";
 const GO: &str = "tray_go:";
 
 /// One row: its id says what a pick does (`pick`), its text is what it reads.
@@ -349,6 +351,10 @@ pub enum Pick {
     Route(String),
     Health,
     Pet,
+    /// The game window, raised.
+    Game,
+    /// The Messages window, opened or raised.
+    MessagesWindow,
 }
 
 /// A row that opens the Console at `route`. `slot` keeps ids apart when two
@@ -365,6 +371,8 @@ pub fn pick(id: &str) -> Option<Pick> {
         ID_BOARD => Some(Pick::Console),
         ID_TROUBLE => Some(Pick::Health),
         ID_PET => Some(Pick::Pet),
+        ID_GAME => Some(Pick::Game),
+        ID_MESSAGES => Some(Pick::MessagesWindow),
         _ => {
             let (_, route) = id.strip_prefix(GO)?.split_once(':')?;
             crate::mcp::command_windows::console_route(route).ok().map(|r| Pick::Route(r.to_string()))
@@ -443,7 +451,10 @@ pub fn plan(state: &Value, settings: &TraySettings, pet: Option<&str>) -> Vec<It
     }
 
     if !out.is_empty() { out.push(Item::Sep); }
+    out.push(Item::Row(Row { id: ID_GAME.into(), text: "Open Game".into(), accel: None }));
     out.push(Item::Row(Row { id: ID_BOARD.into(), text: "Open Console".into(), accel: None }));
+    // The Messages window; the row above the maps ("Messages · 3 unread") is the Console's page.
+    out.push(Item::Row(Row { id: ID_MESSAGES.into(), text: "Open Messages".into(), accel: None }));
     if settings.rooms {
         out.push(Item::Sub { text: "Open", rows: ROOMS.iter().map(|(route, label)| go(&format!("room{route}"), route, (*label).to_string())).collect() });
     }
@@ -506,7 +517,7 @@ mod tests {
         assert_eq!(title(&busy(), &s).as_deref(), Some(" +10,792 \u{3b1} today"));
         let quiet = json!({ "verdict": "ok", "trouble": "", "needs": 0, "power_used_pct": 84, "replicants": 3038, "cluster_in_sync": true, "cluster_to": "1-271" });
         assert_eq!(texts(&plan(&quiet, &s, None)), ["Nothing needs you", "-", "Power used 84%", "Replicants 3,038", "Cluster in sync \u{b7} to 1-271", "-",
-            "Open Console", "Open > Armada Energy Assets Guild Work Intel Sim System", "-", "Quit"]);
+            "Open Game", "Open Console", "Open Messages", "Open > Armada Energy Assets Guild Work Intel Sim System", "-", "Quit"]);
         // A file from before a field existed reads as the default for it.
         let old: TraySettings = serde_json::from_value(json!({ "items": ["block"] })).unwrap();
         assert_eq!(old, TraySettings { items: vec!["block".into()], ..TraySettings::default() });
@@ -533,13 +544,14 @@ mod tests {
         assert_eq!(texts(&p), ["Needs you \u{b7} 2", "Raid on 2-8812", "3 members dark", "-",
             "Power used 84%", "Replicants 3,038", "Cluster in sync \u{b7} to 1-271", "Messages \u{b7} 3 unread", "-",
             "Planet 2-223", "Raid on 2-8812", "-",
-            "Open Console", "Open > Armada Energy Assets Guild Work Intel Sim System", "Show the companion", "-", "Quit"]);
+            "Open Game", "Open Console", "Open Messages", "Open > Armada Energy Assets Guild Work Intel Sim System", "Show the companion", "-", "Quit"]);
         let picks: Vec<Option<Pick>> = rows(&p).iter().map(|r| pick(&r.id)).collect();
         let route = |r: &str| Some(Pick::Route(r.into()));
-        assert_eq!(picks[..10], [Some(Pick::Menu), route("map/2-8812"), route("energy/grid/4-17"), route("energy/power"), route("armada/replicate"),
-            route("cluster/cluster"), route("comms"), route("map/2-223"), route("map/2-8812"), Some(Pick::Console)]);
-        assert_eq!(picks[10..18], ["armada", "energy", "assets", "guild", "cluster", "lab", "sim", "settings"].map(route));
-        assert_eq!(picks[18], Some(Pick::Pet));
+        // "Messages · 3 unread" is the Console's page (route comms); "Open Messages" is the Messages window.
+        assert_eq!(picks[..12], [Some(Pick::Menu), route("map/2-8812"), route("energy/grid/4-17"), route("energy/power"), route("armada/replicate"),
+            route("cluster/cluster"), route("comms"), route("map/2-223"), route("map/2-8812"), Some(Pick::Game), Some(Pick::Console), Some(Pick::MessagesWindow)]);
+        assert_eq!(picks[12..20], ["armada", "energy", "assets", "guild", "cluster", "lab", "sim", "settings"].map(route));
+        assert_eq!(picks[20], Some(Pick::Pet));
         assert_eq!(known("alpha").and_then(|r| r.route), Some("assets"), "what you hold opens Assets");
         assert!(ROOMS.iter().all(|(route, name)| *route != "decks" && *name != "Decks"), "Decks is not a room");
         let ids: Vec<&str> = rows(&p).iter().map(|r| r.id.as_str()).collect();
@@ -554,7 +566,7 @@ mod tests {
         st["trouble"] = json!("System degraded \u{b7} relay 2");
         st["verdict"] = json!("degraded");
         st["chat"] = json!(false);
-        assert_eq!(texts(&plan(&st, &s, None)), ["System degraded \u{b7} relay 2", "Needs you \u{b7} 2", "Raid on 2-8812", "3 members dark", "-", "Open Console", "-", "Quit"]);
+        assert_eq!(texts(&plan(&st, &s, None)), ["System degraded \u{b7} relay 2", "Needs you \u{b7} 2", "Raid on 2-8812", "3 members dark", "-", "Open Game", "Open Console", "Open Messages", "-", "Quit"]);
         assert_eq!(pick(ID_TROUBLE), Some(Pick::Health));
         assert_eq!(title(&st, &s), None, "none is the icon alone, whatever the verdict");
         assert_eq!(title(&st, &TraySettings { title: "power_used".into(), ..s.clone() }).as_deref(), Some(" Degraded \u{b7} Power used 84%"));

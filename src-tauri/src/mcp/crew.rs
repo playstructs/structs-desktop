@@ -1364,8 +1364,24 @@ pub async fn crew_links(registry: tauri::State<'_, std::sync::Arc<crate::hasher:
             "i_can_help_them": ours,
         }));
     }
+    // Every player a contribution or a grant names, by the name this install
+    // knows them by (the roster, the snapshot). A contribution to a replicant
+    // is stored under its id, and without this the list read "1-271 TO 1-271".
+    let mut names = serde_json::Map::new();
+    for c in all() {
+        for pid in c.chosen.iter().chain(c.granted.iter()) {
+            if names.contains_key(pid) {
+                continue;
+            }
+            let name = crate::mcp::feed::name_of(pid);
+            if !name.trim().is_empty() && &name != pid {
+                names.insert(pid.clone(), json!(name));
+            }
+        }
+    }
     Ok(json!({
         "links": rows,
+        "names": names,
         "player_id": mine,
         "guild_id": my_guild,
         "helping": crate::mcp::crew_work::get().enabled,

@@ -1,6 +1,8 @@
 // System: status, signing, agent access, updates, settings and their opened screens, the strip, sound, accounts.
 import { boot, text, calls, go, settle, check, done } from './_sx.mjs';
 
+import { readFileSync as rfs3 } from 'node:fs';
+const read3 = p => rfs3(new URL('../../' + p, import.meta.url), 'utf8');
 const opts = { rooms: ['system'], fixtures: ['system'], extra: ['frontend/sound-catalogue.js'] };
 const ws = w => w.document.getElementById('workspace');
 const find = (w, label, root) => [...(root || ws(w)).querySelectorAll('a, [role=button], button')].find(n => n.textContent.trim() === label || n.getAttribute('aria-label') === label);
@@ -393,7 +395,7 @@ const trayRows = () => [...ws(w).querySelectorAll('[data-reading]')].map(n => n.
 const traySaved = () => last(w, 'mcp_config_set');
 check('the menu-bar builder reads the catalogue and the settings from the app', calls(w, 'mcp_tray_catalogue').length >= 1 && active(w) === 'SETTINGS' && /MENU BAR/.test(text(w)));
 check('a player who changed nothing sees today\'s menu: the day\'s alpha as the title, three readings, rooms and maps on', same(trayRows(), ['power_used', 'replicants', 'cluster']) && /IN THE MENU · 3/.test(text(w))
-  && box(w, 'ALPHA TODAY').checked && !box(w, 'ICON ONLY').checked && box(w, 'ROOMS').checked && box(w, 'MAPS').checked);
+  && box(w, 'ALPHA TODAY').checked && !box(w, 'ICON ONLY').checked && box(w, 'CONSOLE SCREENS').checked && box(w, 'MAPS').checked);
 check('every reading the app can draw may be the title; the two with their own row are not offered as rows', ws(w).querySelectorAll('input[name="menubar-title"]').length === 16
   && ws(w).querySelectorAll('[aria-label^="Add "]').length === 10 && !find(w, 'Add MESSAGES') && !find(w, 'Add NEEDS YOU') && !!box(w, 'MESSAGES') && !!box(w, 'NEEDS YOU'));
 check('a row says which screen it opens', /POWER USED\s*ENERGY · POWER/.test(ws(w).querySelector('[data-reading="power_used"]').textContent) && ws(w).querySelector('[data-reading="cluster"]').title === 'In sync or on your own, and with whom');
@@ -408,18 +410,18 @@ box(w, 'ICON ONLY').click(); await settle(w, 80);
 check('the title can be none: the icon alone', same(traySaved(), set(['tray', { title: 'none' }])) && box(w, 'ICON ONLY').checked && w.__SYS__.tray.title === 'none');
 box(w, 'NEEDS YOU').click(); await settle(w, 80);
 check('…or any one reading', same(traySaved(), set(['tray', { title: 'needs_you' }])) && box(w, 'NEEDS YOU').checked && !box(w, 'ICON ONLY').checked);
-box(w, 'ROOMS').click(); await settle(w, 80); box(w, 'MAPS').click(); await settle(w, 80);
-check('the rooms submenu and the maps switch off on change', same(w.__SYS__.tray, { title: 'needs_you', items: ['power_used', 'cluster', 'hash_rate'], rooms: false, maps: false }) && !box(w, 'ROOMS').checked && !box(w, 'MAPS').checked);
+box(w, 'CONSOLE SCREENS').click(); await settle(w, 80); box(w, 'MAPS').click(); await settle(w, 80);
+check('the rooms submenu and the maps switch off on change', same(w.__SYS__.tray, { title: 'needs_you', items: ['power_used', 'cluster', 'hash_rate'], rooms: false, maps: false }) && !box(w, 'CONSOLE SCREENS').checked && !box(w, 'MAPS').checked);
 {
   // A write in flight: nothing else is sent until it answers.
   let release; const real = w.__FIX__.mcp_config_set;
   w.__FIX__.mcp_config_set = a => new Promise(res => { release = () => res(real(a)); });
   const n = calls(w, 'mcp_config_set').length;
   click(w, 'Add BLOCK'); await settle(w, 30);
-  click(w, 'Add ORE HELD'); box(w, 'ROOMS').click(); await settle(w, 30);
+  click(w, 'Add ORE HELD'); box(w, 'CONSOLE SCREENS').click(); await settle(w, 30);
   check('a save in flight says so and holds every other change', calls(w, 'mcp_config_set').length === n + 1 && /SAVING/.test(text(w)) && ws(w).querySelector('[aria-busy="true"]') !== null);
   release(); await settle(w, 80);
-  check('…and the screen is read again when it lands', same(trayRows(), ['power_used', 'cluster', 'hash_rate', 'block']) && !/SAVING/.test(text(w)) && !box(w, 'ROOMS').checked);
+  check('…and the screen is read again when it lands', same(trayRows(), ['power_used', 'cluster', 'hash_rate', 'block']) && !/SAVING/.test(text(w)) && !box(w, 'CONSOLE SCREENS').checked);
   w.__FIX__.mcp_config_set = real;
 }
 for (const id of ['Add ORE HELD', 'Add PROOFS WAITING', 'Add ALPHA HELD', 'Add HEADROOM']) { click(w, id); await settle(w, 80); }
@@ -504,4 +506,24 @@ check('a refused backup stays on the ticket in the backend words', /EXPORT ACCOU
 w = await boot({ ...opts, hash: '#settings/accounts', fix: { desktop_account_context: { player_id: null, name: null, guild_id: null } } });
 await settle(w, 100);
 check('with nobody signed in accounts says so', /NO PLAYER SIGNED IN/.test(text(w)) && !find(w, 'BACK UP NOW'));
+
+// ── Round 3 (2026-12-14) ───────────────────────────────────────────────────────────────────────────────
+{
+  const h3 = JSON.parse(JSON.stringify(w.__FIX__.mcp_health)), v3 = h3.verdict;
+  let reads = 0, late = false;
+  const launch = () => v3.parts.map(p => (p.key === 'clock' ? { ...p, state: 'ok', word: 'OK', words: late ? ['block 4,203,259'] : ['no block yet', 'no sync yet'] } : p.key === 'sensor' ? { ...p, state: 'ok', word: 'OK', words: late ? ['last frame 0 s ago'] : ['no frame yet'] } : { ...p, state: 'ok', word: 'OK' }));
+  const s3 = await boot({ ...opts, hash: '#settings/status', fix: { mcp_health: () => { reads++; return { ...h3, verdict: { ...v3, verdict: 'ok', word: 'OK', line: '', parts: launch(), ok_of: v3.parts.length + ' of ' + v3.parts.length + ' OK' } }; } } });
+  await settle(s3, 120);
+  const n3 = v3.parts.length, pills = () => [...ws(s3).querySelectorAll('tbody tr')].map(tr => tr.cells[0].textContent + ':' + tr.cells[1].textContent);
+  if (v3.parts.some(p => p.key === 'clock') && v3.parts.some(p => p.key === 'sensor')) {
+    check('R3 Fix 6: a part with no reading yet says WAITING, never OK, and is not counted among the OK', pills().filter(x => /:WAITING$/.test(x)).length === 2 && new RegExp((n3 - 2) + ' OF ' + n3 + ' OK · 2 WAITING').test(text(s3)) && !/NO BLOCK YET[^A-Z]*OK/.test(text(s3)), pills().join(' ') + ' ‖ ' + text(s3).slice(0, 120));
+  } else check('R3 Fix 6: (fixture has no clock/sensor part)', false, v3.parts.map(p => p.key).join());
+  check('R3 Fix 6: the page reads itself again on an interval while it is on show', /const STATUS_EVERY_MS = 15000;/.test(read3('frontend/console/room-system.js')) && /setInterval\(\(\) => \{ if \(ctx\.alive\(\) && !document\.hidden/.test(read3('frontend/console/room-system.js')) && /ctx\.cleanup\(\(\) => clearInterval\(tick\)\)/.test(read3('frontend/console/room-system.js')));
+  const before = reads; late = true;
+  s3.Shell.go('#settings/status'); await settle(s3, 200);
+  check('R3 Fix 6: read again, the launch readings are gone', reads > before && !/WAITING/.test(pills().join(' ')) && /BLOCK 4,203,259/.test(text(s3)) && new RegExp(n3 + ' OF ' + n3 + ' OK').test(text(s3)), text(s3).slice(0, 200));
+  await go(s3, '#settings/status/agents'); await settle(s3, 150);
+  check('R3 T5: the agent access page prints no address', !/127\.0\.0\.1|:8420|\bAT \d/.test(text(s3)), text(s3).slice(0, 300));
+}
+
 done();

@@ -60,6 +60,12 @@
          guild's members (several: the members on that station). A row that carries a sized Feed, or names no one,
          opens the station. */
       const dark = (Array.isArray(args.dark) ? args.dark : []).filter(d => d && isId(d.id, 1)), sized = Array.isArray(args.sources) && args.sources.length > 0;
+      /* A guild-mate with no power is fixed by adding power to their station: the form, with what they need and who
+         for carried on the address (Energy reads ?need=<watts>&for=<player>). */
+      if (dark.length === 1 && !sized && !dark[0].ours && isId(args.substation_id, 4)) {
+        const need = Math.round(Number(args.need_share_mw) / 1000);
+        return 'energy/grid/allocate/' + args.substation_id + '?' + (need > 0 ? 'need=' + need + '&' : '') + 'for=' + dark[0].id;
+      }
       if (dark.length === 1 && !sized) return dark[0].ours ? 'armada/roster/' + dark[0].id : 'guild/members/player/' + dark[0].id;
       if (dark.length > 1 && !sized && dark.some(d => !d.ours) && isId(args.substation_id, 4)) return 'guild/members/station/' + args.substation_id;
       if (isId(args.substation_id, 4)) return 'energy/grid/' + args.substation_id;
@@ -75,7 +81,7 @@
     2: ['Planet', id => [['Watch on the map', 'map/' + id], ['Messages', 'comms/object/' + id, 'talk'], ['Raid history', 'lab/history/raid/' + id]]],
     3: ['Reactor', () => []],
     4: ['Substation', id => [['Open on the grid', 'energy/grid/' + id]]],
-    5: ['Struct', () => []],
+    5: ['Struct', id => [['Activate or deactivate', 'lab/dossier/' + id]]],
     6: ['Allocation', () => []],
     9: ['Fleet', id => [['Watch on the map', 'map/' + id], ['Messages', 'comms/object/' + id, 'talk']]],
     10: ['Provider', id => [['Open the offer', 'energy/market/' + id]]],
@@ -116,7 +122,7 @@
      the host has one (HOLD ALL ORDERS lives there). `area` leaves a verb out when that area is absent. */
   const VERBS = [
     { name: 'Stand down', desc: 'Armada ▸ Orders · what stops, before it stops', route: 'armada/orders/standdown', keys: 'stop halt cease all orders' },
-    { name: 'Hold all Orders', desc: 'Needs you ▸ Hold all Orders', route: 'armada/orders', needs: true, keys: 'hold pause stop freeze' },
+    { name: 'Hold all Orders', desc: 'Needs you ▸ Hold all Orders', route: 'armada/orders', needs: true, hold: true, keys: 'hold pause stop freeze' },
     { name: 'Guard', desc: 'Armada ▸ Orders ▸ Defend', route: 'armada/orders/defend', keys: 'defend defence defense protect planet fleet guards' },
     { name: 'Raid targets', desc: 'Armada ▸ Orders ▸ Targets', route: 'armada/orders/targets', keys: 'targets picks war plan' },
     { name: 'Protect a player', desc: 'Armada ▸ Orders ▸ Targets · never raided', route: 'armada/orders/targets', keys: 'protect never safe list spare' },
@@ -134,6 +140,7 @@
     { name: 'Recall a fleet', desc: 'Armada ▸ Roster ▸ a replicant', route: 'armada/roster', keys: 'recall return home call off withdraw retreat', own: true },
     { name: 'Explore', desc: 'Armada ▸ Roster ▸ a replicant', route: 'armada/roster', keys: 'explore new planet depart leave', own: true },
     { name: 'Move the fleet', desc: 'Map ▸ Move fleet', route: 'armada/roster', planet: true, keys: 'move fleet travel go destination', own: true },
+    { name: 'Deactivate a struct', desc: 'Intel ▸ Dossier ▸ a struct · type its id', route: 'lab/dossier', keys: 'deactivate activate switch off on offline online power struct', own: true },
     { name: 'Infuse', desc: 'Energy ▸ Power ▸ Infuse', route: 'energy/power/infuse', keys: 'infuse reactor stake fuel alpha power' },
     { name: 'Buy guild tokens', desc: 'Guild ▸ Token ▸ Buy', route: 'guild/token/buy', keys: 'mint buy tokens token bank redeem' },
     /* Your own dossier's views. (With no id the old addresses are the ones that name a view: each opens the page.) */
@@ -186,7 +193,10 @@
     const given = (p && p.planet_name) || (f && f.name), real = (typeof given === 'string' && given.trim() && given.trim() !== planet) || !!K.places.name(planet);
     const name = real ? K.placeText(planet, given) : planet === own ? 'your planet' : 'their planet', out = [];
     if (f && f.open && !f.allied) out.push(['Raid ' + name, 'armada/raid/' + planet, '', 'Open' + (f.ore != null ? ' · ' + Math.round(f.ore).toLocaleString('en-US') + ' ore' : '')]);
-    out.push(['Watch ' + name + ' on the map', 'map/' + planet, '', planet]);
+    /* The planet's page first (a map cannot be read by ear), then the map. The quiet words say the planet by name; its id is not a description. */
+    const quiet = real ? '' : K.places.by(planet) || '';
+    out.push(['Dossier of ' + name, 'lab/dossier/' + planet, '', quiet || 'Planet']);
+    out.push(['Watch ' + name + ' on the map', 'map/' + planet, '', quiet]);
     return out;
   }
 
@@ -232,7 +242,7 @@
         /* The fleet is moved from the map of the place it stands: your planet's, once it has been read. */
         const route = v.planet && isId(data.planet, 2) ? 'map/' + data.planet : v.route;
         if (!v.own && out.some(r => r.route === route && !(v.needs && env.needs))) continue;   /* the screen itself is already a row */
-        push('ACTS', v.name, v.desc, route, v.needs && env.needs ? { act: 'needs' } : null);
+        push('ACTS', v.name, v.desc, route, v.needs && env.needs ? { act: 'needs', hold: !!v.hold } : null);
       }
       if (env.text && (hit('text size') || hit('larger') || hit('smaller') || hit('font') || hit('zoom') || hit('projector'))) {
         for (const size of env.text.sizes) push('ACTS', 'Text size: ' + (size === 'xlarge' ? 'Projector' : title(size)), env.text.now() === size ? 'Now' : '', null, { act: 'text', size });
@@ -246,7 +256,9 @@
     /* A planet is said by its name (kit.js K.places), its id after it in the quiet words; an unnamed planet is its id. Your own is found by its name too. */
     const pn = id => K.placeText(id, null), pid = id => (K.places.name(id) ? ' · ' + id : '');
     if (!n || hit('map') || hit('planet') || hit('raid') || (isId(data.planet, 2) && K.places.name(data.planet) && hit(K.places.name(data.planet)))) {
-      if (isId(data.planet, 2)) push('MAPS', 'Open ' + pn(data.planet), 'Your planet' + pid(data.planet), 'map/' + data.planet);
+      /* "planet" (or its name) is the planet itself first, its page, then the map of it. */
+      if (isId(data.planet, 2) && n && (hit('planet') || hit('dossier') || (K.places.name(data.planet) && hit(K.places.name(data.planet))))) push('PLANETS', 'Dossier of ' + (pn(data.planet) === data.planet ? 'your planet' : pn(data.planet)), 'Your planet', dossier(data.planet), { key: 'Dossier' });
+      if (isId(data.planet, 2)) push('MAPS', 'Open ' + (pn(data.planet) === data.planet ? 'your planet' : pn(data.planet)), 'Your planet' + pid(data.planet), 'map/' + data.planet);
       for (const r of (data.raids || []).slice(0, 4)) push('MAPS', 'Watch ' + K.placeText(r.planet_id, r.planet_name), 'Raided' + (said(r.attacker) ? ' · ' + r.attacker : '') + pid(r.planet_id), 'map/' + r.planet_id, { tone: 'accent-destructive' });
     }
     if (!n || hit('open the simulator') || hit('sim')) push('MAPS', 'Open the Simulator', '', 'sim');
@@ -281,11 +293,14 @@
     if (n.length >= 2 && !id) {
       (data.planets || []).filter(p => p && isId(p.planet_id, 2) && said(p.planet_name)).slice(0, 4).forEach((p, i) => {
         const owner = hideNames() ? '' : said(p.owner_name) || said(p.owner);
-        push('PLANETS', p.planet_name + ' ' + p.planet_id, ['Planet', owner].filter(Boolean).join(' · '), dossier(p.planet_id), { key: 'Dossier' });
+        push('PLANETS', p.planet_name, ['Planet', owner, p.planet_id].filter(Boolean).join(' · '), dossier(p.planet_id), { key: 'Dossier' });
         if (!i) push('PLANETS', 'Watch on the map', '', 'map/' + p.planet_id, { indent: true });
       });
     }
-    const people = data.people || [];
+    /* A name that BEGINS with what was typed (or has a word that does) goes before one that only holds those letters
+       somewhere inside ("rec" finds RECKONER before MIRECURTAIN). The order within each is the search's own. */
+    const begins = p => { const nm = (said(p && (p.username || p.name)) || '').toLowerCase(); return !n || nm.startsWith(n) ? 0 : nm.split(/[\s\-_.]+/).some(w => w.startsWith(n)) ? 1 : 2; };
+    const people = recordAsk(typed) || moveAsk(typed) ? (data.people || []) : (data.people || []).map((p, i) => [begins(p), i, p]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
     people.slice(0, 6).forEach((p, i) => {
       const pid = said(p.player_id) || said(p.id);
       if (!isId(pid, 1)) return;
@@ -314,6 +329,12 @@
         const owner = hideNames() ? '' : said(p.owner_name);
         return { group: 'DOSSIER', name: 'Move fleet here · ' + K.placeText(p.planet_id, p.planet_name, true), desc: ['Planet', owner].filter(Boolean).join(' · '), route: moveRoute(p.planet_id) };
       }));
+    }
+    /* An act NAMED by what was typed ("hold" → Hold all Orders) is what was asked for: the acts go above the screens
+       that merely hold the letters ("Open Assets ▸ Holdings"). What was asked for by id or by a record word stays first. */
+    if (n && out.some(r => r.group === 'ACTS' && r.name.toLowerCase().startsWith(n))) {
+      const lead = new Set(['OBJECTS', 'DOSSIER']), w = r => (lead.has(r.group) ? 0 : r.group === 'ACTS' ? 1 : 2);
+      return out.map((r, i) => [w(r), i, r]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
     }
     return out;
   }
@@ -387,7 +408,8 @@
       if (r.act === 'text' && env.text) { env.text.set(r.size); return paint(); }
       remember(r);
       if (env.close) env.close();
-      if (r.act === 'needs' && env.needs) return env.needs();
+      /* "Hold all Orders" opens the panel with the keys on the act itself. */
+      if (r.act === 'needs' && env.needs) return r.hold && env.holdAll ? env.holdAll() : env.needs();
       if (r.via === 'talk' && env.talk) return env.talk(r.route.split('/').pop());
       if (r.route && env.go) env.go(r.route);
     }

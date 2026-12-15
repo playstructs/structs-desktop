@@ -12,7 +12,7 @@
  * at a time and kept for the session while it cannot change.
  *
  *   #sim/challenges                       the open ones
- *   #sim/challenges/stale                 sent or received a week ago and never answered
+ *   #sim/challenges/stale                 sent or received a week ago and never answered (each can be cleared from this list)
  *   #sim/challenges/finished              the ones with a result
  *   #sim/record                           what you won and lost, battle by battle
  *   #sim/challenges/battle/<guild>/<room>/<event>   one battle: runs, talk, play
@@ -27,6 +27,8 @@
   const SITE = 'structs.app', PAGES = 2, ROOMS_READ = 16, ROWS_READ = 24, AT_ONCE = 4, HOLD_MS = 30000, FRESH_MS = 900000;
   /* A challenge nobody has answered in a week is stale: still there, no longer counted as open. */
   const STALE_MS = 7 * 86400000;
+  /* The landing's LAST BATTLES: this many under a list of open challenges, twice as many when there are none. */
+  const LAST_ROWS = 5;
   const said = v => (typeof v === 'string' && v.trim() ? v.trim() : '');
   const quiet = p => Promise.resolve().then(p).catch(() => null);
   const el = (text, t) => { const l = K.L(K.up(text), t); l.classList.add('el'); return l; };
@@ -39,6 +41,27 @@
   const rules = sim => (sim && sim.kind === 'invite' ? 'LIVE · ' + K.span(Number(sim.block_ms) / 1000) : K.up(said(sim && sim.difficulty) || '—'));
   const mineOn = view => (view && Array.isArray(view.ladder) ? view.ladder.find(r => r && r.sender === view.me) || null : null);
   const verdictOf = o => { const v = said(o && o.verdict); return v === 'Victory' ? 'won' : v === 'Draw' ? 'draw' : v ? 'lost' : null; };
+  /* A loss by walking away is a FORFEIT (matrix/sim.rs verdict): said as that, so "LOST · 00:11 · SHIPS LOST 0 OF 9" is not a riddle. */
+  const forfeit = o => !!o && (o.forfeit === true || said(o.verdict) === 'Forfeit');
+  const resultWord = (w, o) => (w === 'won' ? 'WON' : w === 'draw' ? 'DRAW' : forfeit(o) ? 'FORFEIT' : 'LOST');
+  /* ONE answer to "does this battle carry a result of yours, and which": the list's cell, the count over the
+     finished list and the record all read it (D16: the count said 5 where four rows showed a result, because it
+     counted a run of yours on a live battle that the row itself showed as EXPIRED). A live battle's result is its
+     winner, for those who sat in it; a challenge's is your own best run. → {verdict, outcome, ts} or null. */
+  function resultOf(r) {
+    const v = r.view, live = v && v.live;
+    if (!v) return null;
+    if (r.sim.kind === 'invite') {
+      const inIt = (v.author && v.author.self) || (live && live.guest === v.me);
+      return live && said(live.state) === 'ended' && said(live.winner) && inIt ? { verdict: live.winner === v.me ? 'won' : 'lost', outcome: null, ts: Number(live.ts) || Number(r.message.ts) } : null;
+    }
+    const mine = mineOn(v), w = mine ? verdictOf(mine.outcome) : null;
+    return w ? { verdict: w, outcome: mine.outcome, ts: Number(mine.ts) || Number(r.message.ts) } : null;
+  }
+  /* Stale challenges a player has cleared from their list, kept on this device (nothing is deleted from the conversation). */
+  const CLEARED = 'structs.sim.cleared';
+  const cleared = () => { try { const v = JSON.parse(localStorage.getItem(CLEARED) || '[]'); return new Set(Array.isArray(v) ? v.filter(x => typeof x === 'string') : []); } catch (e) { return new Set(); } };
+  const clear = ids => { try { const all = [...cleared(), ...ids].slice(-400); localStorage.setItem(CLEARED, JSON.stringify(all)); } catch (e) { /* the list stays as it was */ } };
 
   /* What was read last, for this session: the list for a short while, a thread until it can change. */
   const memo = { who: '', at: 0, data: null, threads: new Map(), heard: false };
@@ -121,8 +144,8 @@
     if (r.sim.kind === 'invite') {
       const live = v.live || {}, state = said(live.state), can = roles(v);
       if (state === 'ended') {
-        const inIt = (v.author && v.author.self) || live.guest === v.me;
-        if (inIt && said(live.winner)) return ['done', live.winner === v.me ? K.B('WON', 'solid') : K.B('LOST', 'destructive')];
+        const res = resultOf(r);
+        if (res) return ['done', res.verdict === 'won' ? K.B('WON', 'solid') : K.B('LOST', 'destructive')];
         return ['done', said(live.winner_name) ? el(live.winner_name + ' WON', 'hint') : K.L('ENDED', 'hint')];
       }
       if (state === 'cancelled') return ['done', K.L('CANCELLED', 'hint')];
@@ -131,7 +154,10 @@
       if (v.author && v.author.self && age <= FRESH_MS) return ['open', K.B('WAITING', 'warning')];
       return ['done', K.L('EXPIRED', 'hint')];
     }
-    if (mine) { const w = verdictOf(mine.outcome); return ['done', w === 'won' ? K.B('WON', 'solid') : w === 'draw' ? K.B('DRAW') : K.B('LOST', 'destructive')]; }
+    const res = resultOf(r);
+    if (res) return ['done', res.verdict === 'won' ? K.B('WON', 'solid') : res.verdict === 'draw' ? K.B('DRAW') : K.B(resultWord('lost', res.outcome), 'destructive')];
+    /* A run of yours that carries no verdict is a run, not a result. */
+    if (mine) return ['done', K.L('PLAYED', 'hint')];
     if (v.author && v.author.self) {
       /* One you sent: answered when anyone else has run it. */
       const theirs = (Array.isArray(v.ladder) ? v.ladder : []).filter(x => x && x.sender !== v.me), best = theirs[0];
@@ -145,20 +171,21 @@
     const best = new Map(), order = { won: 3, draw: 2, lost: 1 };
     const take = (key, row) => { if (!row.verdict || !key) return; const had = best.get(key); if (!had || order[row.verdict] > order[had.verdict]) best.set(key, row); };
     for (const r of data.rows) {
-      const v = r.view, mine = mineOn(v), live = v && v.live, self = !!(r.message.self || (v && v.author && v.author.self));
+      const v = r.view, res = resultOf(r), self = !!(r.message.self || (v && v.author && v.author.self));
+      if (!res) continue;
       const against = self ? said(r.room.name) : said(r.message.sender_name) || said(v && v.author && v.author.name), pid = self ? r.room.player_id : playerOf(r.message, v);
-      const base = { name: said(r.sim.name) || 'BATTLE', against, pid, hash: battleHash(r), rules: rules(r.sim), fleet: fleet(r.sim) };
-      if (mine) take(r.sim.battle, Object.assign({ verdict: verdictOf(mine.outcome), outcome: mine.outcome, ts: Number(mine.ts) || Number(r.message.ts) }, base));
-      /* A live battle this player sat in: the host's last word names the winner. */
-      else if (live && live.state === 'ended' && said(live.winner) && ((v.author && v.author.self) || live.guest === v.me)) take(r.message.event_id, Object.assign({ verdict: live.winner === v.me ? 'won' : 'lost', outcome: null, ts: Number(live.ts) || Number(r.message.ts) }, base));
+      take(battleKey(r), Object.assign({ name: said(r.sim.name) || 'BATTLE', against, pid, hash: battleHash(r), rules: rules(r.sim), fleet: fleet(r.sim) }, res));
     }
     for (const x of data.results) take(x.sim.battle, { name: said(x.sim.name) || 'BATTLE', against: said(x.sim.difficulty) ? 'THE COMPUTER' : '', pid: null, verdict: verdictOf(x.sim.outcome), outcome: x.sim.outcome, ts: Number(x.ts) || 0, hash: null, rules: rules(x.sim), fleet: fleet(x.sim) });
     return [...best.values()].sort((a, b) => b.ts - a.ts);
   }
-  /* Whether a listed battle carries a result of this player's: a run of theirs, or a live battle they sat in that named a winner. */
-  function resulted(r) {
-    const v = r.view, live = v && v.live;
-    return !!mineOn(v) || !!(live && live.state === 'ended' && said(live.winner) && ((v.author && v.author.self) || live.guest === v.me));
+  /* What a battle is counted under on the record: a challenge by its battle (run twice, it is one battle), a live one by its own message. */
+  const battleKey = r => (r.sim.kind === 'invite' ? r.message.event_id : r.sim.battle);
+  const resulted = r => !!resultOf(r);
+  /* The record in four figures, the same on the landing and on RECORD. */
+  function tally(rec) {
+    const gaveUp = rec.rows.filter(x => x.verdict === 'lost' && forfeit(x.outcome)).length;
+    return K.grid(4, K.stat('WON', K.num(rec.won), null, 'primary'), K.stat('LOST', K.num(rec.lost), gaveUp ? gaveUp + ' BY FORFEIT' : null), K.stat('DRAWN', K.num(rec.draw)), K.stat('BATTLES', K.num(rec.played), 'WITH YOUR RESULT'));
   }
   function record(data) {
     const all = played(data), n = w => all.filter(x => x.verdict === w).length;
@@ -212,25 +239,46 @@
 
     ctx.load(() => scan(S), data => {
       if (!data.signedIn) return K.row(K.empty('MESSAGES IS SIGNED OUT'), K.sp(), K.link('SIGN IN', '#comms'));
-      const all = data.rows.map(r => { const [g, cell] = stateOf(r, act); return { r, g, cell }; });
+      /* A stale challenge cleared from this list stays cleared here (W2: a 67-day-old one could not be put away). */
+      const gone = cleared();
+      const all = data.rows.map(r => { const [g, cell] = stateOf(r, act); return { r, g, cell }; }).filter(x => !(x.g === 'stale' && gone.has(x.r.message.event_id)));
       const shown = all.filter(x => x.g === group), n = g => all.filter(x => x.g === g).length;
       tabs(n('open'), n('stale'), n('done'));
-      /* FINISHED is every challenge that is over; RECORD is only the battles you have a result in. The two are
-         different lists (D13: 7 finished, 4 on record), so the finished list says how many of its rows are yours. */
-      const done = all.filter(x => x.g === 'done'), yours = done.filter(x => resulted(x.r)).length;
-      const split = group === 'done' && done.length ? K.row(K.L('YOUR RESULT ' + yours, 'hint'), K.L('NO RESULT OF YOURS ' + (done.length - yours), 'hint'), K.sp(), K.link('RECORD', '#sim/record')) : null;
+      /* FINISHED is every challenge that is over; RECORD is only the battles you have a result in. The finished list
+         says how many of its battles carry a result of yours, counted the way the record counts them (D16). */
+      const done = all.filter(x => x.g === 'done'), yours = new Set(done.filter(x => resulted(x.r)).map(x => battleKey(x.r))).size, without = done.filter(x => !resulted(x.r)).length;
+      const split = group === 'done' && done.length ? K.row(K.L('YOUR RESULT ' + yours, 'hint'), K.L('NO RESULT OF YOURS ' + without, 'hint'), K.sp(), K.link('RECORD', '#sim/record')) : null;
       if (split) split.dataset.split = yours + '/' + done.length;
       /* Who it is with: the sender, or for one you sent, who it went to. Either opens their dossier. */
       const from = r => (r.message.self ? K.row(K.L('YOU →', 'hint'), person(said(r.room.name) || 'A CONVERSATION', /^1-\d{1,9}$/.test(r.room.player_id || '') ? r.room.player_id : null)) : person(said(r.message.sender_name) || said(r.message.sender) || '—', playerOf(r.message, r.view)));
-      const table = shown.length
-        ? K.table([['WITH', 24], ['BATTLE', 20], ['FLEETS', 10], ['RULES', 14], ['AGE', 10], ['STATE', 22]],
-          shown.map(x => [from(x.r), el(said(x.r.sim.name) || 'BATTLE'), fleet(x.r.sim), rules(x.r.sim), K.ago(Number(x.r.message.ts)), x.cell]),
+      const put = ids => { clear(ids); forget(); ctx.refresh(); };
+      const list = (rows, what) => {
+        const stale = what === 'stale';
+        const t = K.table([['WITH', 24], ['BATTLE', 20], ['FLEETS', 10], ['RULES', 14], ['AGE', 10], ['STATE', 22]],
+          rows.map(x => [from(x.r), el(said(x.r.sim.name) || 'BATTLE'), fleet(x.r.sim), rules(x.r.sim), K.ago(Number(x.r.message.ts)),
+            stale ? K.tight(x.cell, K.sp(), K.name(K.link('CLEAR', () => put([x.r.message.event_id])), 'Clear ' + K.up(said(x.r.sim.name) || 'battle') + ' from this list')) : x.cell]),
           /* A row is a battle; the person in it still ends the row with their doors. */
-          { onRow: i => Shell.go(battleHash(shown[i].r)), doors: (r, i) => { const x = shown[i].r, id = x.message.self ? x.room.player_id : playerOf(x.message, x.view); return id ? K.personDoors(id, null, x.message.self ? said(x.room.name) : said(x.message.sender_name)) : null; } })
-        : K.empty(group === 'done' ? 'NO FINISHED BATTLES' : group === 'stale' ? 'NOTHING STALE' : 'NO OPEN CHALLENGES');
-      if (shown.length) [...table.querySelectorAll('tbody tr')].forEach((tr, i) => tr.setAttribute('aria-label', K.up((said(shown[i].r.sim.name) || 'Battle') + ', ' + (shown[i].r.message.self ? 'sent to ' + (said(shown[i].r.room.name) || 'a conversation') : 'from ' + (said(shown[i].r.message.sender_name) || 'a player')))));
-      /* A reading that missed conversations says so; a whole one says nothing about itself. */
-      return [data.unread ? K.alert(K.num(data.unread) + (data.unread === 1 ? ' CONVERSATION' : ' CONVERSATIONS') + ' NOT READ', 'warning') : null, split, table];
+          { onRow: i => Shell.go(battleHash(rows[i].r)), label: what === 'done' ? 'Finished battles' : stale ? 'Stale challenges' : 'Open challenges',
+            doors: (r, i) => { const x = rows[i].r, id = x.message.self ? x.room.player_id : playerOf(x.message, x.view); return id ? K.personDoors(id, null, x.message.self ? said(x.room.name) : said(x.message.sender_name)) : null; } });
+        [...t.querySelectorAll('tbody tr')].forEach((tr, i) => tr.setAttribute('aria-label', K.up((said(rows[i].r.sim.name) || 'Battle') + ', ' + (rows[i].r.message.self ? 'sent to ' + (said(rows[i].r.room.name) || 'a conversation') : 'from ' + (said(rows[i].r.message.sender_name) || 'a player')))));
+        return t;
+      };
+      const warn = data.unread ? K.alert(K.num(data.unread) + (data.unread === 1 ? ' CONVERSATION' : ' CONVERSATIONS') + ' NOT READ', 'warning') : null;
+      if (group !== 'open') {
+        const table = shown.length ? list(shown, group) : K.empty(group === 'done' ? 'NO FINISHED BATTLES' : 'NOTHING STALE');
+        const sweep = group === 'stale' && shown.length > 1 ? K.row(K.sp(), K.link('CLEAR ALL ' + shown.length, () => put(shown.map(x => x.r.message.event_id)))) : null;
+        /* A reading that missed conversations says so; a whole one says nothing about itself. */
+        return [warn, split, sweep, table];
+      }
+      /* The landing leads with what exists (B2, P13: an empty sheet with FINISHED 7 a click away): the open
+         challenges when there are any, then your record in four figures and the last battles, each a row to its page. */
+      const rec = record(data), last = done.slice(0, shown.length ? LAST_ROWS : LAST_ROWS * 2);
+      const state = K.tight(K.B('NO OPEN CHALLENGES'), K.sp(), n('stale') ? K.link('STALE ' + n('stale'), '#sim/challenges/stale') : null);
+      const tiles = rec.played ? tally(rec) : null;
+      if (tiles) tiles.dataset.record = rec.won + '/' + rec.lost + '/' + rec.draw;
+      const lately = last.length ? K.sec('LAST BATTLES · ' + done.length, list(last, 'done'), K.tight(done.length > last.length ? K.link('ALL ' + done.length + ' FINISHED', '#sim/challenges/finished') : null, K.sp(), rec.played ? K.link('RECORD', '#sim/record') : null)) : null;
+      if (lately) lately.dataset.lately = String(last.length);
+      return [warn, shown.length ? list(shown, 'open') : all.length ? state : K.empty('NO OPEN CHALLENGES'), tiles, lately];
     }, 'READING CHALLENGES');
   }
 
@@ -241,13 +289,13 @@
       if (!data.signedIn) return K.row(K.empty('MESSAGES IS SIGNED OUT'), K.sp(), K.link('SIGN IN', '#comms'));
       const rec = record(data);
       if (!rec.played) return [K.empty('NO BATTLES PLAYED'), K.row(K.link('CHALLENGES', '#sim/challenges'))];
-      const tone = { won: 'primary', lost: 'destructive', draw: null }, word = { won: 'WON', lost: 'LOST', draw: 'DRAW' };
+      const tone = { won: 'primary', lost: 'destructive', draw: null };
       /* LOST is the result; the ships that went down are SHIPS LOST. */
       const table = K.table([['BATTLE', 22], ['AGAINST', 22], ['FLEETS', 10], ['RESULT', 12], ['TIME', 10], ['SHIPS LOST', 12], ['WHEN', 12]], rec.rows.map(x => {
         const o = x.outcome || {};
-        return [el(x.name), x.against ? person(x.against, /^1-\d{1,9}$/.test(x.pid || '') ? x.pid : null) : '—', x.fleet, K.L(word[x.verdict], tone[x.verdict]), said(o.time) || '—', o.lost == null ? '—' : o.lost + (o.fielded == null ? '' : ' OF ' + o.fielded), x.ts ? K.ago(x.ts) : '—'];
+        return [el(x.name), x.against ? person(x.against, /^1-\d{1,9}$/.test(x.pid || '') ? x.pid : null) : '—', x.fleet, K.L(resultWord(x.verdict, x.outcome), tone[x.verdict]), said(o.time) || '—', o.lost == null ? '—' : o.lost + (o.fielded == null ? '' : ' OF ' + o.fielded), x.ts ? K.ago(x.ts) : '—'];
       }), { onRow: i => { if (rec.rows[i].hash) Shell.go(rec.rows[i].hash); }, doors: (r, i) => (/^1-\d{1,9}$/.test(rec.rows[i].pid || '') ? K.personDoors(rec.rows[i].pid, null, rec.rows[i].against) : null) });
-      return [K.grid(4, K.stat('WON', K.num(rec.won), null, 'primary'), K.stat('LOST', K.num(rec.lost)), K.stat('DRAWN', K.num(rec.draw)), K.stat('BATTLES', K.num(rec.played), 'WITH YOUR RESULT')), table,
+      return [tally(rec), table,
         data.unread ? K.alert(K.num(data.unread) + (data.unread === 1 ? ' CONVERSATION' : ' CONVERSATIONS') + ' NOT READ', 'warning') : null];
     }, 'READING YOUR RECORD');
   }
@@ -333,13 +381,14 @@
     /* Guild ids to names, from the directory the guild cards read (T3): the id stays on the title. */
     const guilds = new Map();
     quiet(() => S.guildBanks()).then(b => { for (const x of (b && b.banks) || []) if (x && said(x.guild_id) && said(x.name)) guilds.set(x.guild_id, x.name); if (ctx.alive() && shownRows) paintRows(shownRows); });
-    const guild = id => { if (!said(id)) return '—'; const n = el(guilds.get(id) || id); n.title = guilds.has(id) ? guilds.get(id) + ' ' + id : id; return n; };
+    /* A row that carries its guild's name (mcp_player_search `guild_name`) says it; else the directory's; the id only when neither knows one. */
+    const guild = (id, name) => { if (!said(id)) return '—'; const known = said(name) && said(name) !== id ? said(name) : guilds.get(id) || '', n = el(known || id); n.title = known ? known + ' ' + id : id; if (known) n.dataset.guild = id; return n; };
     let shownRows = null;
     function paintRows(rows) {
       shownRows = rows;
-      list.replaceChildren(K.table([['PLAYER', 40], ['ID', 20], ['GUILD', 18], ['', 22]], rows.map(p => {
-        const go = K.link('CHALLENGE', () => challenge(p.player_id, go), 'primary');
-        return [el(said(p.username) || p.player_id), K.link(p.player_id, () => Shell.dossier(p.player_id)), guild(p.guild_id), go];
+      list.replaceChildren(K.table([['PLAYER', 36], ['ID', 16], ['GUILD', 26], ['DO', 22]], rows.map(p => {
+        const go = K.name(K.link('CHALLENGE', () => challenge(p.player_id, go), 'primary'), 'Challenge ' + K.up(said(p.username) || p.player_id));
+        return [el(said(p.username) || p.player_id), K.link(p.player_id, () => Shell.dossier(p.player_id)), guild(p.guild_id, p.guild_name), go];
       }), { onRow: i => Shell.dossier(rows[i].player_id), doors: (r, i) => K.personDoors(rows[i].player_id, rows[i].planet_id, said(rows[i].username)) }));
     }
     /* With nothing typed: the players your last battles were with, newest first, one click each (W12). */
@@ -358,8 +407,8 @@
       }
       const rows = [...seen.values()].slice(0, 8);
       if (!rows.length) { list.replaceChildren(K.empty('NO RECENT OPPONENTS')); return; }
-      const table = K.table([['RECENT OPPONENT', 34], ['ID', 16], ['LAST BATTLE', 22], ['AGE', 10], ['', 18]], rows.map(p => {
-        const go = K.link('CHALLENGE', () => challenge(p.id, go), 'primary');
+      const table = K.table([['RECENT OPPONENT', 34], ['ID', 16], ['LAST BATTLE', 22], ['AGE', 10], ['DO', 18]], rows.map(p => {
+        const go = K.name(K.link('CHALLENGE', () => challenge(p.id, go), 'primary'), 'Challenge ' + K.up(p.name || p.id));
         return [person(p.name || p.id, p.id), p.id, el(p.battle), p.ts ? K.ago(p.ts) : '—', go];
       }), { onRow: i => Shell.dossier(rows[i].id), doors: (r, i) => K.personDoors(rows[i].id, null, rows[i].name) });
       table.dataset.recents = String(rows.length);
@@ -391,7 +440,6 @@
      to the simulator's raid mode exactly as Armada's own "simulate" does (services.analyzeRaid writes the same
      `structs.sim.raid` note and opens the window; simulator-raid.js reads it). */
   const PLANET = /^2-\d{1,9}$/, PLAYER = /^1-\d{1,9}$/;
-  let handed = '';
   async function handRaid(S, planet, raider) {
     const key = 'structs.sim.raid', note = JSON.stringify(Object.assign({ planet }, raider ? { raider } : {}, { at_ms: Date.now() }));
     localStorage.setItem(key, note);
@@ -409,12 +457,13 @@
       K.disable(go, false);
     };
     const go = K.btn('OPEN IN THE SIMULATOR', 'primary', open);
+    /* The raider by name where a search knows one (the id stays on the title); filled in when it answers. */
+    const raiderLink = raider ? K.link(raider, () => Shell.dossier(raider)) : null;
+    if (raider) { raiderLink.title = raider; quiet(() => S.playerSearch(raider)).then(a => { const hit = ((a && a.results) || []).find(p => p && p.player_id === raider), name = hit && said(hit.username); if (name && name !== raider && ctx.alive()) raiderLink.firstChild.textContent = K.up(Shell.named(name, raider)); }); }
     host.append(top, K.grid('minmax(0, 1fr) 210px', K.sec('RAID',
-      K.kv('PLANET', K.place(planet, null, { link: () => Shell.dossier(planet), says: 'Dossier of ', room: true })), K.kv('RAIDER', raider ? K.link(raider, () => Shell.dossier(raider)) : 'YOUR PICK'), K.kv('PLAYED IN', 'THE SIMULATOR', 'primary'), status, K.row(K.sp(), go)),
+      K.kv('PLANET', K.place(planet, null, { link: () => Shell.dossier(planet), says: 'Dossier of ', room: true })), K.kv('RAIDER', raider ? raiderLink : 'YOUR PICK'), K.kv('PLAYED IN', 'THE SIMULATOR', 'primary'), status, K.row(K.sp(), go)),
       K.sec('DO', K.link('WATCH ON THE MAP', () => Shell.map(planet)), K.link('AFTER ACTION', '#lab/history/raid/' + planet))));
-    /* Arriving from a raid opens the simulator on it once; coming back to this screen does not open it again. */
-    const mark = planet + ' ' + (raider || '');
-    if (handed !== mark) { handed = mark; open(); }
+    /* The simulator opens when its button is pressed, never on arrival (W2: it opened by itself before the press). */
   }
   /* The screen this one was reached from: this listener is added as the file loads, so it runs before Shell's
      own (added when the Console boots) draws the new screen. A raid's after-action page links here as plain
