@@ -62,21 +62,6 @@ const PAGE: usize = 10_000;
 /// measured is ~6k rows), so this is a runaway guard, not a working limit.
 const MAX_PAGES: u32 = 8;
 
-/// Hard cap on LEDGER pages, which is a different order of problem.
-///
-/// The ledger is not per-player-sized: it is one row per movement, and the
-/// account every other account sweeps Alpha INTO accumulates all of them. The
-/// primary measured **119,982 rows** against 1-61's 289 — 400× — so the 40,000
-/// this used to allow truncated it, and a truncated walk is discarded rather
-/// than published (a partial sum presented as a lifetime total is a wrong
-/// number, not an incomplete one). The visible symptom was both ledger-only
-/// tiles reading "—" on the busiest account in the game.
-///
-/// 32 pages of 10,000 covers that with room; past it the counters stay
-/// honestly unknown. The real fix is server-side sums — see
-/// `proposals/guild-api-planet-activity-by-player.md` — because walking 120,000
-/// rows to add up five numbers is the wrong shape however high this goes.
-const MAX_LEDGER_PAGES: u32 = 32;
 
 // ── the shape a card reads ──────────────────────────────────────────────────
 
@@ -636,53 +621,50 @@ pub fn fold_raid(rec: &mut Record, d: &Value, fleet_is_mine: bool, planet_is_min
 /// action of each pair is counted here (the shadow is a `received`/`sent`,
 /// which this never reads). And `amount_p` is the precise base-unit column —
 /// `amount` is a floored display string.
-async fn ledger_totals(client: &GuildApiClient, id: &str) -> Result<HashMap<&'static str, f64>, String> {
-    let (rows, _, complete) = client
-        .walk_list(&format!("/api/ledger/list/player/{id}"), PAGE, MAX_LEDGER_PAGES)
-        .await?;
-    let mut out: HashMap<&'static str, f64> = HashMap::new();
-    for r in &rows {
-        let action = text(r.get("action")).unwrap_or_default();
-        let denom = text(r.get("denom")).unwrap_or_default();
-        let amt = numeric_f64(r.get("amount_p"))
-            .or_else(|| numeric_f64(r.get("amount")))
-            .unwrap_or(0.0);
-        let key = match (action.as_str(), denom.as_str()) {
-            ("refined", "ualpha") => "alpha_refined",
-            /* `ualpha`, not any denom. An infusion writes BOTH legs of one
-             * double entry — `ualpha` debit out of the wallet and
-             * `ualpha.infused` credit into the stake, same block, same amount
-             * — so a denom-agnostic match counted 1-61's single 4g infusion
-             * as 8g. The `ualpha` leg is the alpha that left, which is what
-             * "Infuse [#] Alpha" asks for. `refined` is the same shape (ore
-             * debit, ualpha credit) and was already pinned to one leg. */
-            ("infused", "ualpha") => "alpha_infused",
-            ("mined", "ore") => "ore_mined",
-            ("seized", "ore") => "ore_seized",
-            ("forfeited", "ore") => "ore_forfeited",
-            _ => continue,
-        };
-        *out.entry(key).or_insert(0.0) += amt;
-        /* Every won raid writes one `seized` row, whether or not it carried
-         * anything away — roughly 40% are 0 grams. So the COUNT of seized rows
-         * is the number of raids won, from the ledger, and it agrees exactly
-         * with the activity feed's own count (1-61: 76 either way). It is kept
-         * as a fallback rather than a tile of its own: it is the only way to
-         * answer "raids won" until the per-player activity route exists. */
-        if key == "ore_seized" {
-            *out.entry("raids_won_ledger").or_insert(0.0) += 1.0;
-        }
+/// The ledger figures a record reads, in the order they are published.
+const LEDGER_KEYS: &[&str] = &["alpha_refined", "alpha_infused", "ore_mined", "ore_seized", "ore_forfeited", "raids_won_ledger"];
+
+/// One ledger row into the record's totals (a [`ledger_tally::Fold`]).
+fn fold_ledger_row(out: &mut HashMap<String, f64>, r: &Value) {
+    let action = text(r.get("action")).unwrap_or_default();
+    let denom = text(r.get("denom")).unwrap_or_default();
+    let amt = numeric_f64(r.get("amount_p"))
+        .or_else(|| numeric_f64(r.get("amount")))
+        .unwrap_or(0.0);
+    let key = match (action.as_str(), denom.as_str()) {
+        ("refined", "ualpha") => "alpha_refined",
+        /* `ualpha`, not any denom. An infusion writes BOTH legs of one
+         * double entry — `ualpha` debit out of the wallet and
+         * `ualpha.infused` credit into the stake, same block, same amount
+         * — so a denom-agnostic match counted 1-61's single 4g infusion
+         * as 8g. The `ualpha` leg is the alpha that left, which is what
+         * "Infuse [#] Alpha" asks for. `refined` is the same shape (ore
+         * debit, ualpha credit) and was already pinned to one leg. */
+        ("infused", "ualpha") => "alpha_infused",
+        ("mined", "ore") => "ore_mined",
+        ("seized", "ore") => "ore_seized",
+        ("forfeited", "ore") => "ore_forfeited",
+        _ => return,
+    };
+    *out.entry(key.to_string()).or_insert(0.0) += amt;
+    /* Every won raid writes one `seized` row, whether or not it carried
+     * anything away — roughly 40% are 0 grams. So the COUNT of seized rows
+     * is the number of raids won, from the ledger, and it agrees exactly
+     * with the activity feed's own count (1-61: 76 either way). It is kept
+     * as a fallback rather than a tile of its own: it is the only way to
+     * answer "raids won" until the per-player activity route exists. */
+    if key == "ore_seized" {
+        *out.entry("raids_won_ledger".to_string()).or_insert(0.0) += 1.0;
     }
-    if !complete {
-        /* Everything or nothing: these are lifetime totals, and a sum over the
-         * first N pages is a smaller number wearing the same label. Reported so
-         * it lands in `unavailable` rather than vanishing. */
-        return Err(format!(
-            "ledger truncated at {} rows — totals would be short",
-            rows.len()
-        ));
-    }
-    Ok(out)
+}
+
+/// The player's lifetime ledger totals, kept by [`ledger_tally`]: the whole
+/// ledger once, then only its new rows (1-194's is ~300,000 rows). Everything
+/// or nothing — a partial sum is a smaller number wearing the same label —
+/// which the tally guarantees by checking its count against the route's.
+async fn ledger_totals(client: &GuildApiClient, scope: &str, id: &str) -> Result<HashMap<&'static str, f64>, String> {
+    let t = crate::mcp::ledger_tally::totals(client, scope, id, "achievements", fold_ledger_row).await?;
+    Ok(LEDGER_KEYS.iter().filter_map(|k| t.totals.get(*k).map(|v| (*k, *v))).collect())
 }
 
 /// Walk the per-player activity feed and fold every row.
@@ -832,7 +814,90 @@ fn remember(key: CacheKey, v: &Value) {
     }
 }
 
-/// Everything both achievement cards draw, for one player.
+/* ── Last known: a record answers at once, then catches up ────────────────
+ *
+ * Past the memory cache a record used to be rebuilt while the window waited —
+ * on the primary, a walk of its whole ledger. The last record built for a
+ * player is kept on disk instead, so a dossier opened again (even after a
+ * restart) answers with it immediately, marked `refreshing` with its
+ * `as_of_ms`, while one rebuild runs behind it. The window asks again and
+ * redraws when the fresh record lands. Lifetime counters a few minutes old
+ * are still the player's record; a blank page while they are re-added is not.
+ */
+const LAST_STORE: &str = "achievement_records";
+const LAST_KEEP: usize = 64;
+
+static LAST: LazyLock<Mutex<Option<HashMap<String, (f64, Value)>>>> = LazyLock::new(|| Mutex::new(None));
+static REBUILDING: LazyLock<Mutex<std::collections::HashSet<String>>> = LazyLock::new(|| Mutex::new(Default::default()));
+
+fn last_key(key: &CacheKey) -> String {
+    format!("{}|{}", key.connection.guild, key.player)
+}
+
+fn with_last<R>(f: impl FnOnce(&mut HashMap<String, (f64, Value)>) -> R) -> R {
+    let mut g = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    let m = g.get_or_insert_with(|| crate::mcp::cache_store::load(LAST_STORE).unwrap_or_default());
+    f(m)
+}
+
+fn last_known(key: &CacheKey) -> Option<(f64, Value)> {
+    with_last(|m| m.get(&last_key(key)).cloned())
+}
+
+fn keep_last(key: &CacheKey, at_ms: f64, v: &Value) {
+    let all = with_last(|m| {
+        m.insert(last_key(key), (at_ms, v.clone()));
+        while m.len() > LAST_KEEP {
+            let Some(oldest) = m.iter().min_by(|a, b| a.1 .0.partial_cmp(&b.1 .0).unwrap_or(std::cmp::Ordering::Equal)).map(|(k, _)| k.clone()) else { break };
+            m.remove(&oldest);
+        }
+        m.clone()
+    });
+    crate::mcp::cache_store::save_in_background(LAST_STORE, all);
+}
+
+/// Pure: the last record, said as last known and being refreshed.
+fn as_last_known(mut v: Value, at_ms: f64) -> Value {
+    if let Some(o) = v.as_object_mut() {
+        o.insert("as_of_ms".into(), json!(at_ms));
+        o.insert("refreshing".into(), json!(true));
+    }
+    v
+}
+
+async fn rebuild(key: &CacheKey) -> Result<Value, String> {
+    // Freeze this read's Guild API: a paginated walk must not mix endpoints
+    // when the user switches connections halfway through it.
+    let guild = GuildApiClient::new(std::sync::Arc::new(std::sync::RwLock::new(key.connection.guild.clone())));
+    let mut out = build(&key.player, &key.connection.guild, &guild).await?;
+    ensure_connection(&key.connection)?;
+    let now = crate::hasher::types::now_millis();
+    if let Some(o) = out.as_object_mut() {
+        o.insert("as_of_ms".into(), json!(now));
+        o.insert("refreshing".into(), json!(false));
+    }
+    remember(key.clone(), &out);
+    keep_last(key, now, &out);
+    Ok(out)
+}
+
+/// One rebuild per record at a time, off the caller.
+fn rebuild_in_background(key: CacheKey) {
+    let k = last_key(&key);
+    if !REBUILDING.lock().unwrap_or_else(|e| e.into_inner()).insert(k.clone()) {
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = rebuild(&key).await {
+            crate::mcp::telemetry::tlog("achievements", crate::mcp::telemetry::Sev::Notice, format!("record {} not refreshed: {e}", key.player));
+        }
+        REBUILDING.lock().unwrap_or_else(|e| e.into_inner()).remove(&k);
+    });
+}
+
+/// Everything both achievement cards draw, for one player: fresh from memory,
+/// else the last record built (marked `refreshing`) while a rebuild runs, else
+/// built now.
 #[tauri::command]
 pub async fn terminal_achievements(player: String) -> Result<Value, String> {
     let id = player.trim().to_string();
@@ -850,13 +915,11 @@ pub async fn terminal_achievements(player: String) -> Result<Value, String> {
         ensure_connection(&key.connection)?;
         return Ok(hit);
     }
-    // Freeze this read's Guild API: a paginated walk must not mix endpoints
-    // when the user switches connections halfway through it.
-    let guild = GuildApiClient::new(std::sync::Arc::new(std::sync::RwLock::new(key.connection.guild.clone())));
-    let out = build(&id, &guild).await?;
-    ensure_connection(&key.connection)?;
-    remember(key, &out);
-    Ok(out)
+    if let Some((at, v)) = last_known(&key) {
+        rebuild_in_background(key);
+        return Ok(as_last_known(v, at));
+    }
+    rebuild(&key).await
 }
 
 fn ensure_connection(expected: &crate::mcp::cosmos_client::ConnectionContext) -> Result<(), String> {
@@ -866,7 +929,7 @@ fn ensure_connection(expected: &crate::mcp::cosmos_client::ConnectionContext) ->
     Ok(())
 }
 
-async fn build(id: &str, g: &GuildApiClient) -> Result<Value, String> {
+async fn build(id: &str, scope: &str, g: &GuildApiClient) -> Result<Value, String> {
     let mut rec = Record::default();
     let mut unavailable = Map::new();
 
@@ -877,7 +940,7 @@ async fn build(id: &str, g: &GuildApiClient) -> Result<Value, String> {
         g.player_ore_stats(id),
         g.player_planets_completed(id),
         g.player_raids_launched(id),
-        ledger_totals(g, id),
+        ledger_totals(g, scope, id),
     );
 
     match &ore {
@@ -1283,17 +1346,33 @@ mod tests {
     }
 
     /// The ledger is not per-player-sized: the account every other account
-    /// sweeps INTO accumulates every movement. Measured 2026-09-09 — the
-    /// primary 119,982 rows against 1-61's 289. The old 8-page cap truncated
-    /// it, the truncation discarded the section, and both ledger-only tiles
-    /// went blank on the busiest account in the game.
+    /// sweeps INTO accumulates every movement (1-194: 296,439 rows on
+    /// 2026-12-15). The tally counts it once; the fold must count the alpha
+    /// that left, once, and every won raid.
     #[test]
-    fn the_ledger_cap_covers_the_account_everything_sweeps_into() {
-        assert!(
-            (PAGE as u64) * (MAX_LEDGER_PAGES as u64) >= 320_000,
-            "120k rows measured on the primary; leave room for it to grow"
-        );
-        assert!(MAX_LEDGER_PAGES > MAX_PAGES, "the activity feed is small; the ledger is not");
+    fn a_last_record_says_how_old_it_is_and_that_it_is_being_refreshed() {
+        let v = as_last_known(json!({"player_id": "1-194", "counters": {"kills": 3.0}, "refreshing": false}), 1_797_000_000_000.0);
+        assert_eq!(v["refreshing"], true);
+        assert_eq!(v["as_of_ms"], 1_797_000_000_000.0);
+        assert_eq!(v["counters"]["kills"], 3.0, "the record itself is untouched");
+    }
+
+    #[test]
+    fn the_ledger_fold_counts_one_leg_and_every_won_raid() {
+        let mut t = HashMap::new();
+        for r in [
+            json!({"action": "infused", "denom": "ualpha", "amount_p": "4000000"}),
+            json!({"action": "infused", "denom": "ualpha.infused", "amount_p": "4000000"}),
+            json!({"action": "seized", "denom": "ore", "amount_p": "0"}),
+            json!({"action": "seized", "denom": "ore", "amount_p": "7"}),
+            json!({"action": "received", "denom": "ualpha", "amount_p": "1000000"}),
+        ] {
+            fold_ledger_row(&mut t, &r);
+        }
+        assert_eq!(t["alpha_infused"], 4_000_000.0);
+        assert_eq!(t["ore_seized"], 7.0);
+        assert_eq!(t["raids_won_ledger"], 2.0);
+        assert!(!t.contains_key("received"), "a sweep into the account is not an achievement");
     }
 
     #[test]

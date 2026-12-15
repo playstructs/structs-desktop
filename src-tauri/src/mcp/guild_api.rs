@@ -84,6 +84,28 @@ static GUILD_PATHS: std::sync::LazyLock<crate::mcp::cosmos_client::PathTally> =
 /// How long one guild roster read serves every reader. Membership and names
 /// also stream (player_consensus), so this bounds only the list's own churn.
 pub const GUILD_ROSTER_TTL_MS: f64 = 5.0 * 60_000.0;
+/* ── Shared reads ─────────────────────────────────────────────────────────
+ *
+ * A dossier asks the guild for a player's ore, planet and raid totals twice
+ * at once — the profile and the service record each want them — and a second
+ * window open on the same player asks a third time. `get_shared` makes that
+ * one request: concurrent askers wait on the first, and the answer is reused
+ * for `ttl_ms`. Only for figures where that much staleness is invisible
+ * (lifetime totals, a guild's name); a read that decides anything stays
+ * `get`. */
+const SHARED_KEEP: usize = 512;
+static SHARED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, (f64, Value)>>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+static SHARED_LOCKS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<tokio::sync::Mutex<()>>>>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+pub const SHARED_TOTALS_TTL_MS: f64 = 60_000.0;
+pub const SHARED_NAMES_TTL_MS: f64 = 5.0 * 60_000.0;
+
+fn shared_fresh(key: &str, ttl_ms: f64) -> Option<Value> {
+    let now = crate::hasher::types::now_millis();
+    SHARED.lock().ok()?.get(key).filter(|(at, _)| now - *at < ttl_ms).map(|(_, v)| v.clone())
+}
+
 static GUILD_ROSTERS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, (f64, Value)>>> =
     std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
 
@@ -960,15 +982,45 @@ impl GuildApiClient {
      * runs them concurrently.
      */
     pub async fn player_ore_stats(&self, player_id: &str) -> Result<Value, String> {
-        self.get(&format!("/api/player/{}/ore/stats", player_id)).await
+        self.get_shared(&format!("/api/player/{}/ore/stats", player_id), SHARED_TOTALS_TTL_MS).await
     }
     pub async fn player_planets_completed(&self, player_id: &str) -> Result<Value, String> {
-        self.get(&format!("/api/player/{}/planet/completed", player_id))
-            .await
+        self.get_shared(&format!("/api/player/{}/planet/completed", player_id), SHARED_TOTALS_TTL_MS).await
     }
     pub async fn player_raids_launched(&self, player_id: &str) -> Result<Value, String> {
-        self.get(&format!("/api/player/{}/raid/launched", player_id))
-            .await
+        self.get_shared(&format!("/api/player/{}/raid/launched", player_id), SHARED_TOTALS_TTL_MS).await
+    }
+
+    /// One request for every concurrent asker, reused for `ttl_ms` (see
+    /// [`SHARED`]).
+    pub async fn get_shared(&self, path: &str, ttl_ms: f64) -> Result<Value, String> {
+        let key = format!("{}|{path}", self.base_url());
+        if let Some(v) = shared_fresh(&key, ttl_ms) {
+            return Ok(v);
+        }
+        let lock = {
+            let mut locks = SHARED_LOCKS.lock().unwrap_or_else(|e| e.into_inner());
+            if locks.len() > SHARED_KEEP * 2 {
+                locks.retain(|_, l| std::sync::Arc::strong_count(l) > 1);
+            }
+            locks.entry(key.clone()).or_default().clone()
+        };
+        let _held = lock.lock().await;
+        if let Some(v) = shared_fresh(&key, ttl_ms) {
+            return Ok(v);
+        }
+        let v = self.get(path).await?;
+        if let Ok(mut m) = SHARED.lock() {
+            if m.len() >= SHARED_KEEP {
+                let now = crate::hasher::types::now_millis();
+                m.retain(|_, (at, _)| now - *at < SHARED_NAMES_TTL_MS);
+                if m.len() >= SHARED_KEEP {
+                    m.clear();
+                }
+            }
+            m.insert(key, (crate::hasher::types::now_millis(), v.clone()));
+        }
+        Ok(v)
     }
 
     /* -- the stat store (`/api/stat/...`) --

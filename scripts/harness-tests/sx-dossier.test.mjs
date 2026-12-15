@@ -503,6 +503,38 @@ check('not an id', /NOT AN OBJECT ID/.test(txt(p)));
   check('…and the record fills in when it lands', page(slow).querySelectorAll('.sx-dossier-fam').length === 6 && txt(page(slow).querySelector('.sx-dossier-kind .sx-dossier-loud')) === 'RAIDER IV');
 }
 
+// ── Last known first, then what is read now ──────────────────────────────────
+{
+  const back2 = await start();
+  await open(back2, '#lab/dossier/1-88', 400);
+  await open(back2, '#lab/dossier/1-194', 300);
+  const real = back2.__FIX__.terminal_achievements;
+  back2.__FIX__.terminal_achievements = a => new Promise(r => back2.setTimeout(() => r(real(a)), 400));
+  await go(back2, '#lab/dossier/1-88'); await settle(back2, 40);
+  check('a page opened again draws what it read last time at once: the record stands while it is read again', page(back2).querySelectorAll('.sx-dossier-fam').length === 6 && !/READING THE RECORD/.test(txt(page(back2))) && txt(page(back2).querySelector('.sx-dossier-kind .sx-dossier-loud')) === 'RAIDER IV', txt(page(back2)));
+  await settle(back2, 500);
+  check('…and the fresh answer, the same, leaves it as drawn', page(back2).querySelectorAll('.sx-dossier-fam').length === 6);
+
+  const lag = await start();
+  const fixed = lag.__FIX__.terminal_achievements;
+  let asked = 0;
+  lag.__FIX__.terminal_achievements = a => { asked++; const v = fixed(a); return asked === 1 ? { ...v, refreshing: true, coverage: { combat: 'none' } } : { ...v, refreshing: false }; };
+  p = await open(lag, '#lab/dossier/1-88', 200);
+  check('a record still being rebuilt is drawn as it stands', /COMBAT NOT RECORDED/.test(txt(page(lag))) && asked === 1, txt(page(lag)));
+  await settle(lag, 1700);
+  check('…asked again, and the heading redrawn when the rebuilt record lands', asked === 2 && !/COMBAT NOT RECORDED/.test(txt(page(lag))) && /AWARDS\s*\d+ OF 33/.test(txt(page(lag))), 'asked ' + asked + ': ' + txt(page(lag).querySelector('.sx-dossier-hero')));
+  await settle(lag, 5500);
+  check('…and not again once it says it is current', asked === 2);
+
+  const behindProfile = await start();
+  const prof = behindProfile.__FIX__.mcp_player_profile;
+  let reads = 0;
+  behindProfile.__FIX__.mcp_player_profile = a => { reads++; return { ...prof(a), last_known: reads === 1 }; };
+  await open(behindProfile, '#lab/dossier/1-88', 200);
+  await settle(behindProfile, 1700);
+  check('a player read from the app\'s last copy is read once more, then left alone', reads === 2 && name(behindProfile).textContent === 'KESTREL');
+}
+
 // D-06: power is the chain's online rule, with the SUBSTATION's share (a player's own row never carries it)
 {
   const wp = await start();

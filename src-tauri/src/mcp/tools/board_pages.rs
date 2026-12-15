@@ -176,7 +176,7 @@ pub async fn mcp_player_detail(player: String) -> Result<Value, String> {
             None => (player.clone(), None, "primary".to_string(), "primary".to_string()),
         }
     };
-    let entity = client.query_entity("player", &pid).await?;
+    let (entity, last_known) = crate::mcp::perception::entity_or_last(&client, "player", &pid).await?;
     // Outside the registry the role word is not a name: use the chain's.
     let name = if index.is_none() {
         entity
@@ -191,13 +191,10 @@ pub async fn mcp_player_detail(player: String) -> Result<Value, String> {
     } else {
         name
     };
-    // The trusted snapshot answers when it knows the player; the chain only
-    // for one it has never heard of (or while it is not trusted).
-    let snapped = if crate::mcp::perception::trusted() {
-        crate::mcp::perception::with_snapshot(|s| s.player_row(&pid).is_some().then(|| s.player_struct_ids(&pid))).flatten()
-    } else {
-        None
-    };
+    // The snapshot answers when it knows the player — last known while it
+    // is not trusted, as the entity above was; the chain only for a player
+    // it has never heard of.
+    let snapped = crate::mcp::perception::with_snapshot(|s| s.player_row(&pid).is_some().then(|| s.player_struct_ids(&pid))).flatten();
     let (struct_ids, structs_error) = match snapped {
         Some(ids) => (ids, None),
         None => match crate::mcp::loop_util::try_player_struct_ids(&client, &pid).await {
@@ -211,6 +208,7 @@ pub async fn mcp_player_detail(player: String) -> Result<Value, String> {
         "name": name,
         "role": role,
         "entity": entity,
+        "last_known": last_known,
         "struct_ids": struct_ids,
         "struct_count": structs_error.is_none().then_some(struct_ids.len()),
         "structs_available": structs_error.is_none(),
@@ -243,7 +241,9 @@ pub async fn mcp_player_profile(player: String) -> Result<Value, String> {
         return Err("no player given".into());
     }
 
-    let entity = client.query_entity("player", &pid).await?;
+    // The snapshot's row (last known while it is not trusted — a window, not
+    // a decision); its `gridAttributes` are what the dossier's power reads.
+    let (entity, last_known) = crate::mcp::perception::entity_or_last(&client, "player", &pid).await?;
 
     let g = &client.guild;
     let (ore, planets, raids, activity, infusions, allocations) = tokio::join!(
@@ -270,7 +270,7 @@ pub async fn mcp_player_profile(player: String) -> Result<Value, String> {
         .and_then(|v| v.as_str())
         .filter(|s| !s.is_empty())
     {
-        Some(gid) => g.guild_by_id(gid).await.ok(),
+        Some(gid) => g.get_shared(&format!("/api/guild/{gid}"), crate::mcp::guild_api::SHARED_NAMES_TTL_MS).await.ok(),
         None => None,
     };
 
@@ -297,6 +297,7 @@ pub async fn mcp_player_profile(player: String) -> Result<Value, String> {
     Ok(json!({
         "player_id": pid,
         "entity": entity,
+        "last_known": last_known,
         "guild": guild,
         "ore_stats": ore.ok(),
         "planets_completed": planets.ok(),

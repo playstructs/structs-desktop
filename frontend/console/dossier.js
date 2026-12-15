@@ -199,12 +199,43 @@
   }
 
   /* ── The reads of one page ───────────────────────────────────────────── */
-  /* Each read is asked once and shared by the sections that use it; a section that failed asks its own again. */
-  function reads() {
-    const defs = {}, got = {};
+  /* Each read is asked once and shared by the sections that use it; a section that failed asks its own again.
+     What a page last read is kept (LAST, by object and read) so the page opened again draws it at once and then
+     what it reads now. An answer that says it is behind (`last_known`: the app's last copy while its galaxy reading
+     catches up; `refreshing`: a record being rebuilt behind it) is asked again a few times, and the sections that
+     drew it are drawn again when the answer changes. */
+  const LAST = new Map(), LAST_KEEP = 300, AGAIN_MS = [1500, 5000, 15000, 45000];
+  const behind = v => !!v && typeof v === 'object' && (v.last_known === true || v.refreshing === true);
+  const same = (a, b) => { try { return JSON.stringify(a) === JSON.stringify(b); } catch (e) { return false; } };
+  function keep(k, v) { LAST.delete(k); LAST.set(k, v); if (LAST.size > LAST_KEEP) LAST.delete(LAST.keys().next().value); }
+  function reads(scope, alive) {
+    const defs = {}, got = {}, subs = {}, at = k => scope + '|' + k;
+    const tell = key => (subs[key] || []).forEach(fn => { try { fn(); } catch (e) { /* a section's own failure */ } });
+    const again = (key, prev, n) => {
+      if (n >= AGAIN_MS.length) return;
+      setTimeout(() => {
+        if (alive && !alive()) return;
+        Promise.resolve().then(defs[key]).then(v => {
+          const changed = !same(v, prev);
+          if (changed) { got[key] = Promise.resolve(v); keep(at(key), v); tell(key); }
+          /* A record being rebuilt is asked until it lands; the app's last copy only until asking again changes nothing. */
+          if (v && v.refreshing === true ? true : behind(v) && changed) again(key, v, n + 1);
+        }, () => { /* the drawn answer stands */ });
+      }, AGAIN_MS[n]);
+    };
     return {
       def(key, fn) { defs[key] = fn; },
-      get(key) { if (!got[key]) got[key] = Promise.resolve().then(defs[key]); return got[key]; },
+      get(key) {
+        if (!got[key]) {
+          got[key] = Promise.resolve().then(defs[key]);
+          got[key].then(v => { keep(at(key), v); if (behind(v)) again(key, v, 0); }, () => {});
+        }
+        return got[key];
+      },
+      /* What this read answered last time, or undefined. */
+      last(key) { return LAST.get(at(key)); },
+      /* Run fn whenever a read answers again with something new. */
+      on(key, fn) { (subs[key] = subs[key] || []).push(fn); },
       drop(key) { delete got[key]; },
     };
   }
@@ -241,7 +272,7 @@
     const foot = K.el('div', 'sx-dossier-foot'); foot.append(actSlot, chain);
     root.replaceChildren(ctl, found, hero, body, foot);
     root.dataset.kind = kind || (OBJ.test(id || '') ? 'object' : ''); root.dataset.view = st.view;
-    const R = reads();
+    const R = reads(id || '', () => ctx.alive() && root.isConnected);
     const ui = {
       id, kind, view: st.view, other: st.other, ctx, R, hero, body, status, root, actSlot,
       /* The deep route's act (…/move), taken once: a page read again does not open it again. */
@@ -251,25 +282,44 @@
          keys: reads this part needs; one ending in ? may fail (its value is null). */
       part(what, keys, drawPart, host) {
         const slot = host || K.col(); slot.classList.add('sx-dossier-part');
+        const bare = keys.map(k => k.replace(/\?$/, ''));
+        let shown = null;
+        /* A part that fills places of its own (the header) answers nothing. */
+        const paint = v => {
+          if (!ui.alive() || (shown && same(shown, v))) return;
+          shown = v;
+          try { const out = drawPart(...v); if (out !== undefined) K.put(slot, out); } catch (e) { slot.replaceChildren(K.failed(e, null, true)); }
+        };
+        const fresh = () => Promise.all(keys.map(k => (k.endsWith('?') ? R.get(k.slice(0, -1)).catch(() => null) : R.get(k))));
         const run = () => {
-          slot.replaceChildren(K.loading(what));
+          shown = null;
           if (slot === hero) { body.hidden = false; foot.hidden = false; }
-          Promise.all(keys.map(k => (k.endsWith('?') ? R.get(k.slice(0, -1)).catch(() => null) : R.get(k)))).then(v => {
-            if (!ui.alive()) return;
-            /* A part that fills places of its own (the header) answers nothing. */
-            try { const out = drawPart(...v); if (out !== undefined) K.put(slot, out); } catch (e) { slot.replaceChildren(K.failed(e, null, true)); }
-          }, e => {
-            if (!ui.alive()) return;
+          /* Last time's answers, when every read this part cannot do without has one: drawn now, redrawn below. */
+          const before = keys.map((k, i) => { const v = R.last(bare[i]); return v === undefined && k.endsWith('?') ? null : v; });
+          if (before.every(v => v !== undefined)) paint(before); else slot.replaceChildren(K.loading(what));
+          fresh().then(paint, e => {
+            if (!ui.alive() || shown) return;
             /* When the object itself cannot be read the header says so, once; nothing is drawn under it. */
             if (slot === hero) { body.hidden = true; foot.hidden = true; }
-            slot.replaceChildren(K.failed(why(e), () => { keys.forEach(k => R.drop(k.replace(/\?$/, ''))); ui.reload(); }, slot !== hero));
+            slot.replaceChildren(K.failed(why(e), () => { bare.forEach(k => R.drop(k)); ui.reload(); }, slot !== hero));
           });
         };
+        bare.forEach(k => R.on(k, () => fresh().then(paint, () => {})));
         run();
         return slot;
       },
       /* A reading that fills a place already drawn (a badge, a count): nothing is shown while it is read or when it cannot be. */
-      when(keys, fill) { Promise.all(keys.map(k => R.get(k.replace(/\?$/, '')).catch(() => null))).then(v => { if (ui.alive()) { try { fill(...v); } catch (e) { /* that place stays empty */ } } }); },
+      when(keys, fill) {
+        const bare = keys.map(k => k.replace(/\?$/, ''));
+        let shown = null;
+        const put = v => { if (!ui.alive() || (shown && same(shown, v))) return; shown = v; try { fill(...v); } catch (e) { /* that place stays empty */ } };
+        const run = () => Promise.all(bare.map(k => R.get(k).catch(() => null))).then(put);
+        /* Last time's answers first, as a part does; then what is read now; then each newer answer. */
+        const before = bare.map(k => { const v = R.last(k); return v === undefined ? null : v; });
+        if (bare.every(k => R.last(k) !== undefined)) put(before);
+        run();
+        bare.forEach(k => R.on(k, run));
+      },
       name(text) { if (text) names.set(id, String(text)); },
       /* ACTIONS: the acts that apply, the first the one a player most likely came for. items: [label, act, tone, name].
          In a column the buttons are stacked; at the foot they are one line, and (but on a player, whose chain record

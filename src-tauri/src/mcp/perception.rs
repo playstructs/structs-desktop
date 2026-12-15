@@ -2829,6 +2829,55 @@ pub async fn entity(client: &CosmosClient, kind: &str, id: &str) -> Result<Value
     Ok(v)
 }
 
+/* ── Last known, for windows ─────────────────────────────────────────────
+ *
+ * [`entity`] answers from memory only while the snapshot is trusted, because
+ * loops and pre-sign checks act on what it says. A window only SHOWS it. In
+ * the minutes after a launch — the snapshot restored from disk, hours old,
+ * until the first full walk lands — every dossier read went to the network
+ * while the last-known row sat in memory. `entity_or_last` answers with that
+ * row instead, says so (`true`), and refreshes the row in the background
+ * (once a minute per object at most), so the next look is current.
+ * Never for a decision: those keep calling [`entity`]. */
+const REVALIDATE_EVERY_MS: f64 = 60_000.0;
+static REVALIDATED: LazyLock<Mutex<HashMap<String, f64>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// Pure: should a last-known answer for `key` refresh it now?
+pub(crate) fn due_for_revalidate(seen: &mut HashMap<String, f64>, key: &str, now_ms: f64) -> bool {
+    if seen.get(key).is_some_and(|at| now_ms - *at < REVALIDATE_EVERY_MS) {
+        return false;
+    }
+    if seen.len() > 4096 {
+        seen.retain(|_, at| now_ms - *at < REVALIDATE_EVERY_MS);
+    }
+    seen.insert(key.to_string(), now_ms);
+    true
+}
+
+/// An object for a window: the trusted snapshot, else the last-known row
+/// (`true`: it may be behind; a background read brings it up to date), else
+/// the network.
+pub async fn entity_or_last(client: &CosmosClient, kind: &str, id: &str) -> Result<(Value, bool), String> {
+    if crate::mcp::infra::serves(kind) || trusted() {
+        return entity(client, kind, id).await.map(|v| (v, false));
+    }
+    let Some(last) = snapshot_entity(kind, id) else {
+        return entity(client, kind, id).await.map(|v| (v, false));
+    };
+    let key = format!("{kind}|{id}");
+    let due = REVALIDATED
+        .lock()
+        .map(|mut m| due_for_revalidate(&mut m, &key, crate::hasher::types::now_millis()))
+        .unwrap_or(false);
+    if due {
+        let (kind, id) = (kind.to_string(), id.to_string());
+        tauri::async_runtime::spawn(async move {
+            let _ = entity(&CosmosClient::new(), &kind, &id).await;
+        });
+    }
+    Ok((last, true))
+}
+
 /* ── Misses the chain has already answered ───────────────────────────────
  *
  * A destroyed struct is pruned from the snapshot, so every read of one fell
@@ -3727,6 +3776,15 @@ mod refresh_interval_tests {
         let mut gone = row.clone();
         gone["is_destroyed"] = json!(true);
         assert!(struct_entity_from_guild_row("5-77", &gone).is_err());
+    }
+
+    #[test]
+    fn a_window_reading_last_known_refreshes_each_object_once_a_minute() {
+        let mut seen = HashMap::new();
+        assert!(due_for_revalidate(&mut seen, "player|1-194", 1_000.0), "first look: refresh it");
+        assert!(!due_for_revalidate(&mut seen, "player|1-194", 30_000.0), "a second window within the minute does not ask again");
+        assert!(due_for_revalidate(&mut seen, "player|1-88", 30_000.0), "another object is its own");
+        assert!(due_for_revalidate(&mut seen, "player|1-194", 61_001.0), "a minute on, again");
     }
 
     #[test]
