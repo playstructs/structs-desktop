@@ -34,6 +34,12 @@
         try { await invoke('open_console_window', { route }); away(); }
         catch (e) { note.replaceChildren(K.failed(e)); menu.focus(); }
       },
+      /* Enter with nothing typed: the Console, where it was left. */
+      async home() {
+        note.replaceChildren();
+        try { await invoke('open_console_window', {}); away(); }
+        catch (e) { note.replaceChildren(K.failed(e)); menu.focus(); }
+      },
     });
     fit.append(note);
   }

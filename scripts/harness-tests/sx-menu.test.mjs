@@ -221,4 +221,24 @@ check('the shell keeps no list of its own', !/menuRows|ConsoleDestinations/.test
   check('R3 W1: a guild-mate with no power routes to the station\'s allocate form with the watts and the player', M.needRoute({ kind: 'dark', plan: { args: { substation_id: '4-1', need_share_mw: 10270000, share_mw: 7361119, dark: [{ id: '1-4384', ours: false }] } } }) === 'energy/grid/allocate/4-1?need=10270&for=1-4384' && M.needRoute({ kind: 'dark', plan: { args: { substation_id: '4-1', dark: [{ id: '1-271', ours: true }] } } }) === 'armada/roster/1-271');
 }
 
+/* ── Over the game: Enter on an untouched menu opens the Console ── */
+{
+  const host = d.createElement('div'); d.body.append(host);
+  const seen = [];
+  const m = M.mount(host, { close() {}, go: r => seen.push('go ' + r), home: () => seen.push('home') });
+  await settle(w, 60);
+  const f = host.querySelector('input');
+  const press = async init => { f.dispatchEvent(new w.KeyboardEvent('keydown', Object.assign({ bubbles: true, cancelable: true }, init))); await settle(w, 30); };
+  await press({ key: 'Enter' });
+  check('over the game, Enter with nothing typed and no row chosen opens the Console', seen.join('|') === 'home', seen.join('|'));
+  seen.length = 0;
+  await press({ key: 'ArrowDown' }); await press({ key: 'Enter' });
+  check('…a row chosen with the arrows is still what Enter runs', seen.length === 1 && seen[0] !== 'home', seen.join('|'));
+  seen.length = 0; m.reset(); await settle(w, 60);
+  f.value = 'energy'; f.dispatchEvent(new w.Event('input', { bubbles: true })); await settle(w, 220);
+  await press({ key: 'Enter' });
+  check('…and typed text runs its first row', seen.length === 1 && /^go energy/.test(seen[0]), seen.join('|'));
+  m.stop(); host.remove();
+}
+
 done();

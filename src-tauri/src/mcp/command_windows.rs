@@ -326,7 +326,16 @@ fn desktop_route(route: &str) -> bool {
             ["vault", "to", player] => id(player, "1"),
             ["power", "defuse" | "move", reactor] => id(reactor, "3"),
             ["power", "defuse" | "move", reactor, player] => id(reactor, "3") && id(player, "1"),
-            ["grid", station] | ["grid", station, "cap"] | ["grid", "allocate", station] => id(station, "4"),
+            ["grid", station] | ["grid", station, "cap"] => id(station, "4"),
+            // Add power may carry what is needed and who for: `4-1?need=<watts>&for=<player>`.
+            ["grid", "allocate", station] => {
+                let (station, query) = station.split_once('?').map_or((*station, None), |(s, q)| (s, Some(q)));
+                id(station, "4") && query.is_none_or(|q| q.split('&').all(|pair| match pair.split_once('=') {
+                    Some(("need", watts)) => number(watts),
+                    Some(("for", player)) => id(player, "1"),
+                    _ => false,
+                }))
+            }
             ["grid", "guild", guild] => id(guild, "0"),
             ["market", provider] => id(provider, "10"),
             ["offers", offer] => id(offer, "10") || id(offer, "11"),
@@ -980,7 +989,7 @@ mod tests {
     fn energy_room_routes_take_ids_of_the_right_kind() {
         accepts(&["energy/power", "energy/power/margins", "energy/power/infuse", "energy/power/infuse/250", "energy/power/defuse/3-2",
             "energy/power/defuse/3-2/1-61", "energy/power/move/3-2", "energy/power/move/3-2/1-61", "energy/grid", "energy/grid/4-17",
-            "energy/grid/4-17/cap", "energy/grid/allocate", "energy/grid/allocate/4-17", "energy/grid/guild", "energy/grid/guild/0-12", "energy/vault/to/1-61",
+            "energy/grid/4-17/cap", "energy/grid/allocate", "energy/grid/allocate/4-17", "energy/grid/allocate/4-1?need=10300&for=1-4384", "energy/grid/allocate/4-1?for=1-4384", "energy/grid/guild", "energy/grid/guild/0-12", "energy/vault/to/1-61",
             "energy/market", "energy/market/10-8", "energy/market/shortfall", "energy/offers", "energy/offers/new", "energy/offers/10-8",
             "energy/offers/11-84", "energy/vault"]);
         // Holdings and Send live in Assets; the older Vault addresses still open (the page moves them).
@@ -994,7 +1003,7 @@ mod tests {
         assert!(is_console_label("console-assets"));
         refuses(&["energy/power/infuse/2.5", "energy/power/infuse/-1", "energy/power/infuse/1234567890123456", "energy/power/defuse",
             "energy/power/defuse/4-2", "energy/power/move/3-2/0-61", "energy/power/move/3-2/1-61/extra", "energy/grid/3-17",
-            "energy/grid/4-17/other", "energy/grid/allocate/0-17", "energy/grid/guild/4-12", "energy/market/11-8", "energy/offers/4-8",
+            "energy/grid/4-17/other", "energy/grid/allocate/0-17", "energy/grid/allocate/4-1?need=x&for=1-4384", "energy/grid/allocate/4-1?for=2-4384", "energy/grid/allocate/4-1?go=1", "energy/grid/guild/4-12", "energy/market/11-8", "energy/offers/4-8",
             "energy/offers/10-8/extra", "energy/vault/send"]);
     }
 

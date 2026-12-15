@@ -438,7 +438,9 @@
     /* People: a name is looked up once the player pauses typing — the chain's player search and, where this
        window may read it, the directory the Messages picker uses, as one list. An id's own card is read the same way. */
     const DEBOUNCE = 180;
+    let moved = false;
     field.field.addEventListener('input', () => {
+      moved = false;
       const q = field.field.value.trim(), mine = ++seq;
       data.people = []; data.planets = []; data.searching = false; data.facts = null;
       if (data.object && data.object.id !== q) data.object = null;
@@ -478,8 +480,10 @@
       }, DEBOUNCE);
     });
     field.field.addEventListener('keydown', e => {
-      if (e.key === 'ArrowDown') { sel = Math.min(shown.length - 1, sel + 1); paint(); e.preventDefault(); }
-      else if (e.key === 'ArrowUp') { sel = Math.max(0, sel - 1); paint(); e.preventDefault(); }
+      if (e.key === 'ArrowDown') { moved = true; sel = Math.min(shown.length - 1, sel + 1); paint(); e.preventDefault(); }
+      else if (e.key === 'ArrowUp') { moved = true; sel = Math.max(0, sel - 1); paint(); e.preventDefault(); }
+      /* Over the game, Enter on an untouched menu (nothing typed, no row chosen) opens the Console where it was left. */
+      else if (e.key === 'Enter' && env.home && !moved && !field.field.value.trim()) { if (env.close) env.close(); env.home(); e.preventDefault(); }
       else if (e.key === 'Enter') { run(sel); e.preventDefault(); }
       else if (e.altKey && e.code === 'KeyP') { togglePin(sel); e.preventDefault(); }
       else if (e.altKey && /^Digit[1-9]$/.test(e.code || '')) {
@@ -498,7 +502,7 @@
       field: field.field,
       focus() { field.field.focus(); },
       /* The window over the game is shown again: an empty field, fresh readings. */
-      reset() { seq++; sel = 0; field.field.value = ''; data.people = []; data.planets = []; data.object = null; data.facts = null; data.searching = false; paint(); read(); field.field.focus(); },
+      reset() { seq++; sel = 0; moved = false; field.field.value = ''; data.people = []; data.planets = []; data.object = null; data.facts = null; data.searching = false; paint(); read(); field.field.focus(); },
       stop() { alive = false; },
     };
   }
