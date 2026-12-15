@@ -22,8 +22,12 @@ await settle(w, 100);
 check('system opens on status with its four sub-tabs', active(w) === 'STATUS' && [...w.document.querySelectorAll('.sui-screen-nav-item')].map(a => a.textContent).join('|') === 'STATUS|SETTINGS|SOUND|ACCOUNTS');
 check('a degraded verdict is said once at the top', ws(w).querySelector('.sui-message-inline-alert')?.textContent === 'SYSTEM DEGRADED · RELAY 2');
 check('every part is listed with its state and what it says', ws(w).querySelectorAll('tbody tr').length === 10 && /RELAY 2DEGRADEDSTALLED · READS ON RELAY 1\d\d:\d\d/.test(text(w)) && /9 OF 10 OK/.test(text(w)));
-check('status reads the queue, the guild and the agent', /WAITING2/.test(text(w)) && /REFUSED · LAST 41/.test(text(w)) && /GUILDORBITAL HYDRO/.test(text(w)) && /BUILD0\.1\.524UPDATE READY/.test(text(w)));
-check('status does not check the release server on its own', calls(w, 'check_for_update').length === 0);
+check('status reads the queue, the guild and the agent', /WAITING2/.test(text(w)) && /REFUSED · LAST 41/.test(text(w)) && /GUILDORBITAL HYDRO/.test(text(w)) && /INSTALLED0\.1\.524/.test(text(w)));
+check('the update box reads this device and the latest build on the status page', /INSTALLED0\.1\.524DARWIN-AARCH64READY0\.1\.525PROOFS RUNNING6/.test(text(w)) && !!find(w, 'DOWNLOAD 0.1.525') && !find(w, 'UPDATES') && !ws(w).querySelector('a[href="#settings/status/updates"]'), text(w));
+await go(w, '#settings/accounts'); await go(w, '#settings/status'); await settle(w, 100);
+check('coming back to status reuses the answer; CHECK AGAIN asks the release server', calls(w, 'check_for_update').length === 1 && /READY0\.1\.525/.test(text(w)));
+click(w, 'CHECK AGAIN'); await settle(w, 100);
+check('…and CHECK AGAIN asks', calls(w, 'check_for_update').length === 2);
 {
   /* D-07 + X-03 + T-04: the verdict the backend sends for a node behind the chain (status.rs), drawn as it is. */
   const h = JSON.parse(JSON.stringify(w.__FIX__.mcp_health)), v = h.verdict;
@@ -124,19 +128,19 @@ check('a refused switch goes back and says why', box(w, 'ON').checked === false 
 // ── Updates ───────────────────────────────────────────────────────────────
 w = await boot({ ...opts, hash: '#settings/status/updates' });
 await settle(w, 100);
-check('updates reads the installed and the ready build', /INSTALLED0\.1\.524/.test(text(w)) && /READY0\.1\.525/.test(text(w)) && /DARWIN-AARCH64/.test(text(w)) && /PROOFS RUNNING6/.test(text(w)));
+check('the old updates address lands on status, which holds the update', active(w) === 'STATUS' && /INSTALLED0\.1\.524/.test(text(w)) && /READY0\.1\.525/.test(text(w)) && /9 OF 10 OK/.test(text(w)));
 click(w, 'DOWNLOAD 0.1.525'); await settle(w, 100);
 check('download stages the update, then offers the restart', calls(w, 'download_and_install_update').length === 1 && /READY TO INSTALL/.test(text(w)) && calls(w, 'relaunch_app').length === 0);
 click(w, 'RESTART TO UPDATE'); await settle(w);
 check('restart is a ticket that says proofs are running', /RESTART TO UPDATE/.test(float(w).textContent) && /PROOFS RUNNING6/.test(float(w).textContent) && calls(w, 'relaunch_app').length === 0);
 await sign(w, 'RESTART');
 check('the restart happens only on the press', calls(w, 'relaunch_app').length === 1);
-w = await boot({ ...opts, hash: '#settings/status/updates', fix: { check_for_update: { available: false, publishing: false, current_version: '0.1.525', latest_version: '0.1.525', url: 'u', target: 'darwin-aarch64' } } });
+w = await boot({ ...opts, hash: '#settings/status', fix: { check_for_update: { available: false, publishing: false, current_version: '0.1.525', latest_version: '0.1.525', url: 'u', target: 'darwin-aarch64' } } });
 await settle(w, 100);
-check('an up-to-date build offers no download', /UP TO DATE/.test(text(w)) && !find(w, 'DOWNLOAD 0.1.525'));
-w = await boot({ ...opts, hash: '#settings/status/updates', fix: { check_for_update: () => { throw new Error('GitHub releases API returned 403'); } } });
+check('an up-to-date build offers no download and no proofs row', /UP TO DATE0\.1\.525CHECK AGAIN/.test(text(w)) && !find(w, 'DOWNLOAD 0.1.525') && !/PROOFS RUNNING/.test(text(w)));
+w = await boot({ ...opts, hash: '#settings/status', fix: { check_for_update: () => { throw new Error('GitHub releases API returned 403'); } } });
 await settle(w, 100);
-check('a failed update check shows the backend words', /GITHUB RELEASES API RETURNED 403/.test(text(w)));
+check('a failed update check keeps the status table and the installed build, and shows the backend words', /GITHUB RELEASES API RETURNED 403/.test(text(w)) && /INSTALLED0\.1\.524/.test(text(w)) && /9 OF 10 OK/.test(text(w)), text(w));
 
 // ── Settings ──────────────────────────────────────────────────────────────
 const doorOf = (w, label) => ws(w).querySelector('[data-door="' + label + '"]');
@@ -231,7 +235,7 @@ check('W-05: a state that could not be read says so and its row still opens the 
   /* X-12: no read spins for ever. A read that never answers settles as a failure with a retry; one that the
      desktop window keeps is a quiet row. */
   const never = () => new Promise(() => {});
-  for (const [hash, cmd, waiting] of [['#settings/status/updates', 'check_for_update', 'CHECKING FOR AN UPDATE'], ['#settings/status/signing', 'mcp_tx_snapshot', 'READING THE QUEUE'], ['#settings/status', 'mcp_health', 'READING STATUS']]) {
+  for (const [hash, cmd, waiting] of [['#settings/status', 'check_for_update', 'CHECKING FOR AN UPDATE'], ['#settings/status/signing', 'mcp_tx_snapshot', 'READING THE QUEUE'], ['#settings/status', 'mcp_health', 'READING STATUS']]) {
     let hang = true;
     const base = (await boot({ ...opts, hash: '#settings/accounts' })).__FIX__[cmd];
     const st = await boot({ ...opts, hash: '#settings/accounts', fix: { [cmd]: a => (hang ? never() : typeof base === 'function' ? base(a) : JSON.parse(JSON.stringify(base))) } });
@@ -248,13 +252,13 @@ check('W-05: a state that could not be read says so and its row still opens the 
   ag.__SX_PATIENCE__ = 0.01;
   await go(ag, '#settings/status/agents'); await settle(ag, 320);
   check('X-12: agent access with four reads that never answer is four failures with a retry each, not four spinners', !/READING (TASKS|ACTIVITY|ACCESS|WEB BOARD)/.test(text(ag)) && (text(ag).match(/DID NOT ANSWER/g) || []).length === 4 && [...ws(ag).querySelectorAll('a')].filter(a => a.textContent === 'TRY AGAIN').length === 4, text(ag));
-  const refused = await boot({ ...opts, hash: '#settings/status/updates', fix: { check_for_update: () => { throw new Error('Updates install in the Structs desktop app.'); } } });
+  const refused = await boot({ ...opts, hash: '#settings/status', fix: { check_for_update: () => { throw new Error('Updates install in the Structs desktop app.'); } } });
   await settle(refused, 100);
-  check('X-12: a read the desktop window keeps is a quiet row, not an error', /UPDATESIN THE DESKTOP APP/.test(text(refused)) && !find(refused, 'TRY AGAIN') && !ws(refused).querySelector('.sui-message-inline-alert'), text(refused));
+  check('X-12: a read the desktop window keeps is a quiet row, not an error', /INSTALLED0\.1\.524UPDATESIN THE DESKTOP APP/.test(text(refused)) && !find(refused, 'TRY AGAIN') && !/DESKTOP APP\./.test(text(refused)) && ws(refused).querySelectorAll('.sui-message-inline-alert').length === 1, text(refused));
   const opt = await boot({ ...opts, hash: '#settings/accounts', fix: { updater_supported: never, mcp_work: never } });
   opt.__SX_PATIENCE__ = 0.01;
-  await go(opt, '#settings/status/updates'); await settle(opt, 320);
-  check('X-12: the update screen does not wait on the reads it can do without', /INSTALLED0\.1\.524/.test(text(opt)) && /READY0\.1\.525/.test(text(opt)) && !/CHECKING/.test(text(opt)), text(opt));
+  await go(opt, '#settings/status'); await settle(opt, 320);
+  check('X-12: the update box does not wait on the reads it can do without', /INSTALLED0\.1\.524/.test(text(opt)) && /READY0\.1\.525/.test(text(opt)) && !/CHECKING/.test(text(opt)), text(opt));
 }
 w = await boot({ ...opts, hash: '#settings/settings' });
 for (const [old, tab] of [['interface', 'SETTINGS'], ['layouts', 'SETTINGS'], ['prices', 'SETTINGS'], ['desktop-alerts', 'SETTINGS'], ['automation', 'SETTINGS']]) { await go(w, '#settings/' + old); check('old route #settings/' + old + ' still lands', active(w) === tab); }

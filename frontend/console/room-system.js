@@ -3,7 +3,6 @@
  *   #settings/status                 the machine's parts, update, signing, agents
  *   #settings/status/signing         the signing queue and its results
  *   #settings/status/agents          agent access and the web board
- *   #settings/status/updates         updates
  *   #settings/settings               alerts, sound, engine, desktop
  *   #settings/settings/routes        where each event is told
  *   #settings/settings/engine        → #cluster/engine (the hash engine is set in Work)
@@ -272,7 +271,7 @@
         saving = false;
       }
       const right = K.stack(
-        K.sec('UPDATE', K.kv('BUILD', build && build.words && build.words[0] ? K.up(build.words[0]) : '—'), build && build.words && build.words.length > 1 ? K.tight(clip(K.up(build.words.slice(1).join(' · ')), 196, 'primary')) : null, K.tight(K.link('UPDATES', '#settings/status/updates'))),
+        updateBox(ctx, build),
         K.sec('SIGNING', signing, K.tight(K.link('QUEUE AND RESULTS', '#settings/status/signing'))),
         K.sec('SERVICES', guild, K.kv('AGENT LAST CALL', hhmm(h.agent && h.agent.last_call_ms)), K.tight(K.link('AGENT ACCESS', '#settings/status/agents')), K.tight(K.link('CHANGE GUILD', '#settings/accounts'))),
         K.sec('HELP', K.tight(K.link('TEST CONNECTIONS', again)), K.tight(K.link('SAVE A LOG BUNDLE', saveLogs)), K.tight(K.link('NETWORK · IN INTEL', '#lab/network')), logs));
@@ -362,10 +361,26 @@
     ctx.host.append(K.grid('minmax(0, 1fr) 210px', K.stack(tasks, did), K.stack(access, board)));
   }
 
-  function updates(ctx) {
-    ctx.host.append(head('STATUS', '#settings/status', 'UPDATES'));
-    load(ctx, () => Promise.all([ctx.S.updateInfo(), soft(Promise.resolve().then(() => ctx.S.updaterSupported()), false), soft(Promise.resolve().then(() => ctx.S.operations()), null)]), ([u, supported, work], again) => {
-      if (!u || typeof u.current_version !== 'string') throw Error('Update readings unavailable');
+  /* The update box on Status: this device, the latest build, and the upgrade itself. It reads on its own so a
+     slow release server never holds the status table, and it keeps an answer for ten minutes so going back and
+     forth does not ask the release server each time; CHECK AGAIN always asks. */
+  const UPDATE_KEEP = 600000;
+  let updateSeen = null;
+  const readUpdate = async (ctx, fresh) => {
+    if (!fresh && updateSeen && Date.now() - updateSeen.at < UPDATE_KEEP) return updateSeen.d;
+    const u = await ctx.S.updateInfo();
+    if (!u || typeof u.current_version !== 'string') throw Error('Update readings unavailable');
+    const [supported, work] = await Promise.all([soft(Promise.resolve().then(() => ctx.S.updaterSupported()), false), soft(Promise.resolve().then(() => ctx.S.operations()), null)]);
+    const d = { u, supported, work };
+    updateSeen = { at: Date.now(), d };
+    return d;
+  };
+  function updateBox(ctx, build) {
+    let fresh = false;
+    const installed = () => K.kv('INSTALLED', build && build.words && build.words[0] ? K.up(build.words[0]) : '—');
+    /* A failed check keeps the installed build on show above the failure and its retry. */
+    const body = part(ctx, () => { const f = fresh; fresh = false; return within(readUpdate(ctx, f)).catch(e => { if (elsewhere(e)) throw e; return { failed: e }; }); }, ({ u, supported, work, failed }, again) => {
+      if (failed) return [installed(), oops(failed, again)];
       const stage = K.col(), running = work && work.counts && Number(work.counts.running) > 0 ? Number(work.counts.running) : 0;
       const restart = () => K.btn('RESTART TO UPDATE', 'primary', () => Shell.ticket({ title: 'Restart to update', verb: 'RESTART',
         rows: [['installed', u.current_version], ['ready', u.latest_version, 'primary'], running ? ['proofs running', String(running), 'warning'] : null].filter(Boolean), sign: () => ctx.S.relaunch() }));
@@ -381,11 +396,13 @@
       });
       get.style.alignSelf = 'stretch';
       const page = K.tight(K.link('OPEN THE RELEASE PAGE', () => ctx.S.openUrl(u.url).catch(e => { if (ctx.alive()) fill(stage, K.alert(words(e), 'destructive')); })));
-      return K.grid('minmax(0, 1fr) 240px',
-        K.sec('THIS DEVICE', K.kv('INSTALLED', u.current_version), K.kv('BUILD FOR', K.up(u.target || '—')), running ? K.kv('PROOFS RUNNING', String(running), 'warning') : null, K.tight(K.link('CHECK AGAIN', again))),
-        K.sec('UPDATE', K.kv('INSTALLED', u.current_version), K.kv(u.available ? 'READY' : u.publishing ? 'PUBLISHING' : 'LATEST', u.latest_version || '—', u.available ? 'primary' : u.publishing ? 'warning' : ''),
-          u.available ? (supported ? get : page) : K.tight(K.L(u.publishing ? 'NOT UPLOADED YET' : 'UP TO DATE', u.publishing ? 'warning' : 'primary')), stage));
-    }, 'CHECKING FOR AN UPDATE', () => K.sec('UPDATES', inDesktopApp()));
+      return [K.kv('INSTALLED', u.current_version), u.target ? K.tight(K.L(K.up(u.target), 'hint')) : null,
+        K.kv(u.available ? 'READY' : u.publishing ? 'PUBLISHING' : 'UP TO DATE', u.latest_version || '—', u.publishing ? 'warning' : 'primary'),
+        u.available && running ? K.kv('PROOFS RUNNING', String(running), 'warning') : null,
+        u.available ? (supported ? get : page) : null, stage,
+        K.tight(K.link('CHECK AGAIN', () => { fresh = true; again(); }))];
+    }, 'CHECKING FOR AN UPDATE', () => [installed(), inDesktopApp('UPDATES')]);
+    return K.sec('UPDATE', body);
   }
 
   /* ══ SETTINGS ═══════════════════════════════════════════════════════════ */
@@ -818,7 +835,7 @@
     render(ctx) {
       const old = LEGACY[ctx.rest[0]];
       const view = old && old[0] === ctx.sub ? old[1] : ctx.rest[0] || '';
-      if (ctx.sub === 'status') return ({ signing, agents, updates }[view] || status)(ctx);
+      if (ctx.sub === 'status') return ({ signing, agents }[view] || status)(ctx);
       /* The hash engine is set in Work; the old door still lands there. */
       if (ctx.sub === 'settings' && view === 'engine') { history.replaceState(history.state, '', '#cluster/engine'); return Shell.go('#cluster/engine'); }
       /* #settings/settings/text[/<size>]: where the menu and the portrait menu send "text size". A size named in

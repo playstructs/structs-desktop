@@ -411,7 +411,7 @@ fn desktop_route(route: &str) -> bool {
             _ => false,
         },
         ["settings", rest @ ..] => match rest {
-            ["status" | "settings" | "sound" | "accounts"] | ["status", "signing" | "agents" | "updates"]
+            ["status" | "settings" | "sound" | "accounts"] | ["status", "signing" | "agents"]
             | ["settings", "routes" | "engine" | "prices" | "windows" | "automation" | "strip" | "menubar" | "text"]
             | ["settings", "text", "small" | "medium" | "large" | "xlarge"] => true,
             ["sound", "cue", cue] => decoded_console_segment(cue, 96).is_some_and(|bytes| bytes.iter().all(|b|
@@ -1065,13 +1065,13 @@ mod tests {
         accepts(&["cluster/queue", "cluster/queue/finished",
             "cluster/queue/task/5-17%3Abuild", "cluster/cluster", "cluster/cluster/grants", "cluster/cluster/links",
             "cluster/cluster/links/!crew%3As", "cluster/cluster/bounty", "cluster/cluster/bounty/!crew%3As", "cluster/cluster/share",
-            "cluster/engine", "settings/status", "settings/status/signing", "settings/status/agents", "settings/status/updates",
+            "cluster/engine", "settings/status", "settings/status/signing", "settings/status/agents",
             "settings/settings", "settings/settings/routes", "settings/settings/engine", "settings/settings/prices",
             "settings/settings/windows", "settings/settings/automation", "settings/settings/strip", "settings/sound",
             "settings/sound/cue/raid.incoming", "settings/sound/cue/ui%3Aclick-2", "settings/accounts"]);
         refuses(&["cluster/queue/task",
             "cluster/queue/task/%0A", "cluster/queue/task/a/b", "cluster/queue/other", "cluster/cluster/grants/extra",
-            "cluster/cluster/links/%00", "cluster/engine/extra", "settings/status/other", "settings/settings/other",
+            "cluster/cluster/links/%00", "cluster/engine/extra", "settings/status/other", "settings/status/updates", "settings/settings/other",
             "settings/sound/cue", "settings/sound/cue/Raid", "settings/sound/cue/a%2Fb", "settings/sound/cue/a/b", "settings/accounts/keys"]);
         assert!(console_route(&format!("settings/sound/cue/{}", "a".repeat(97))).is_err());
     }
