@@ -810,6 +810,39 @@ pub fn guild_name(guild_id: &str) -> Option<String> {
         .filter(|n| !n.is_empty())
 }
 
+/// The name a guild goes by: what it publishes, else the guild server's
+/// directory, else the one on its chain record.
+fn called(id: &str, chain_name: &str) -> Option<String> {
+    let clean = |n: &str| Some(sanitize_label(n, 64)).filter(|n| !n.is_empty());
+    guild_name(id)
+        .or_else(|| crate::mcp::game_stats::guild_summary(id).and_then(|g| clean(g.get("name")?.as_str()?)))
+        .or_else(|| clean(chain_name))
+}
+
+/// Every guild on chain, `(id, name)`: with a token bank or none, members or
+/// none, a published server or none. Kept five minutes; when the chain does not
+/// answer it is the last list read, and empty when none ever was.
+pub async fn every_guild() -> Vec<(String, Option<String>)> {
+    static HELD: tokio::sync::Mutex<(u64, Vec<(String, String)>)> = tokio::sync::Mutex::const_new((0, Vec::new()));
+    let mut held = HELD.lock().await;
+    if held.1.is_empty() || now_secs().saturating_sub(held.0) >= LISTINGS_TTL_SECS {
+        match tokio::time::timeout(std::time::Duration::from_secs(5), fetch_guild_list()).await {
+            Ok(Ok(all)) if !all.is_empty() => {
+                *held = (now_secs(), all.into_iter().filter(|g| is_guild_id(&g.id)).map(|g| (g.id, g.name)).collect());
+            }
+            Ok(Err(e)) => eprintln!("[Guild Directory] every guild: {e}"),
+            Ok(Ok(_)) => eprintln!("[Guild Directory] every guild: the chain listed none"),
+            Err(_) => eprintln!("[Guild Directory] every guild: no answer in 5 s"),
+        }
+    }
+    held.1.iter().map(|(id, name)| (id.clone(), called(id, name))).collect()
+}
+
+/// `every_guild` as the window reads it: `[{guild_id, name|null}]`.
+pub async fn every_guild_json() -> Value {
+    every_guild().await.into_iter().map(|(id, name)| serde_json::json!({ "guild_id": id, "name": name })).collect()
+}
+
 /// Every guild a player can be pointed at, read off the chain and each guild's
 /// own guild.json, kept for five minutes. With the chain unreachable it is the
 /// guilds this install already knows.

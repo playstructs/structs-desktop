@@ -640,7 +640,9 @@ pub async fn terminal_guild_banks() -> Result<Value, String> {
         }
     }
     let history = lock(&BANKS).samples.clone();
-    let out = json!({ "at_ms": now, "height": height, "banks": banks, "history": history });
+    // Every guild on chain beside the ones with a bank: the Guild room names and finds guilds from this read.
+    let directory = crate::guild_directory::every_guild_json().await;
+    let out = json!({ "at_ms": now, "height": height, "banks": banks, "directory": directory, "history": history });
     *lock(&CACHE) = (now, out.clone());
     Ok(out)
 }

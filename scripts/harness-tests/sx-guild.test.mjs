@@ -474,6 +474,13 @@ check('diplomacy: with no guild opened the panel is your stances and the fourtee
 /* L10: eight NEUTRAL rows read as eight alarms; neutral is the plain badge now. */
 check('diplomacy: NEUTRAL rows are not warning-coloured (L10)', [...w.document.querySelectorAll('#workspace tbody .sui-badge')].filter(b => b.textContent === 'NEUTRAL').length === 1 && [...w.document.querySelectorAll('#workspace tbody .sui-badge[data-mismatch]')].length === 4 && ![...w.document.querySelectorAll('#workspace tbody .sui-badge')].some(b => b.textContent === 'NEUTRAL' && b.classList.contains('sui-mod-warning')));
 check('diplomacy: a guild a founder of yours holds is not listed to take a stance on', !/NORTH RING/.test(t) && !/우주상사/.test(t));
+{
+  /* A guild with no token bank that never crossed yours was missing from the list: the chain's own list fills it. */
+  const every = await open('#guild/diplomacy', { mcp_diplomacy: a => Object.assign(w0.__FIX__.mcp_diplomacy(a), a.guild ? {} : { directory: [{ guild_id: '0-41', name: 'Anon Army' }, { guild_id: '0-42', name: null }, { guild_id: '0-12', name: 'Cinder Works' }, { guild_id: '0-6', name: 'Anode Team' }, { guild_id: '0-1', name: 'Orbital Hydro' }, { guild_id: '0-16', name: 'North Ring' }] }) });
+  const e = text(every);
+  check('diplomacy: every guild on chain is listed, with a token bank or none, once, and yours never', /ALL 9/.test(e) && /ANON ARMY0-41NEUTRAL——/.test(e) && /0-42NEUTRAL——/.test(e) && e.split('CINDER WORKS').length === 2 && !/NORTH RING/.test(e), e);
+  check('diplomacy: a name only the chain carries is shown', /ANODE TEAM0-6/.test(e), e);
+}
 await press(w, 'RIVALS 1');
 check('diplomacy: the stance filter', w.document.querySelectorAll('#workspace tbody tr').length === 1);
 w = await open('#guild/0-12/diplomacy');
@@ -528,6 +535,12 @@ await type(w, 'Find a guild to ask', 'sloth');
 }
 await type(w, 'Find a guild to ask', 'zzzz');
 check('inbox: no match says so', /NO GUILD MATCHES/.test(text(w)));
+{
+  const wide = await open('#guild/inbox', { terminal_guild_inbox: { player_id: '1-194', guild_id: '', invites: [], requests: [], application_coverage: { complete: true }, history: [] }, terminal_guild_banks: Object.assign({}, w0.__FIX__.terminal_guild_banks, { directory: [{ guild_id: '0-41', name: 'Anon Army' }] }) });
+  await type(wide, 'Find a guild to ask', 'anon');
+  const hit = wide.document.querySelector('#workspace [data-ask]');
+  check('inbox: a guild with no token bank is found by name', !!hit && hit.dataset.ask === '0-41' && /ANON ARMY0-41/.test(hit.textContent), text(wide));
+}
 await type(w, 'Find a guild to ask', '0-7');
 check('inbox: an id still finds its guild', w.document.querySelector('#workspace [data-ask]').dataset.ask === '0-7' && by(w, '#workspace a', 'ASK').getAttribute('href') === '#guild/0-7');
 w = await open('#guild/inbox', { terminal_guild_inbox: () => { throw 'primary identity not synced yet'; } });

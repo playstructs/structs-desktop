@@ -221,7 +221,7 @@
   function directory() {
     if (!dirRead || Date.now() - dirAt > 60000) {
       dirAt = Date.now();
-      dirRead = settle(S.guildBanks()).then(b => { for (const x of (b.v && b.v.banks) || []) learn(x.guild_id, x.name, true); if (b.e) dirRead = null; return b; });
+      dirRead = settle(S.guildBanks()).then(b => { for (const x of (b.v && b.v.banks) || []) learn(x.guild_id, x.name, true); for (const x of (b.v && b.v.directory) || []) learn(x.guild_id, x.name); if (b.e) dirRead = null; return b; });
     }
     return dirRead;
   }
@@ -1691,9 +1691,12 @@
       if (!all || !Array.isArray(all.guilds) || !all.lists) throw Error('Diplomacy response unavailable.');
       const known = ((banks.v && banks.v.banks) || []).filter(b => GID.test(b.guild_id || ''));
       for (const b of known) learn(b.guild_id, b.name, true);
+      /* Every guild on chain. The banks alone left out each guild that has no token yet. */
+      const every = (Array.isArray(all.directory) ? all.directory : []).filter(g => g && GID.test(g.guild_id || ''));
+      for (const g of every) learn(g.guild_id, g.name);
       /* A guild a founder of yours holds is yours, not a guild to take a stance on. */
       const held = await heldFounders();
-      return { all, one, known: known.map(b => b.guild_id).filter(id => !held.has(id)) };
+      return { all, one, known: known.concat(every).map(b => b.guild_id).filter(id => !held.has(id)) };
     }, d => {
       const lists = d.all.lists, sel = R.gid;
       for (const r of lists.rival_guilds || []) if (!gname(r.guild_id)) learn(r.guild_id, r.label);

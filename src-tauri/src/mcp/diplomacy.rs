@@ -448,7 +448,8 @@ fn named(mut v: Value) -> Value {
 
 /// `mcp_diplomacy({window?, guild?, yours?})` → `{window, now_ms, from_ms,
 /// bin_ms, bins, first_record_ms, gap_until_ms, guilds:[{guild_id, totals|null,
-/// marks, series?}], lists}`. `window` is 7d · 14d (default) · 30d; `yours`
+/// marks, series?}], lists, directory?}`. `directory` (the overview only) is
+/// every guild on chain, crossed or not: `[{guild_id, name|null}]`. `window` is 7d · 14d (default) · 30d; `yours`
 /// the guilds you hold (counted as Yours with your own guild).
 #[tauri::command(rename_all = "snake_case")]
 pub async fn mcp_diplomacy(window: Option<String>, guild: Option<String>, yours: Option<Vec<String>>) -> Result<Value, String> {
@@ -491,6 +492,10 @@ pub async fn mcp_diplomacy(window: Option<String>, guild: Option<String>, yours:
     };
     // The lists are local and change on a click: never from the cache.
     v["lists"] = crate::mcp::combat_lists::snapshot_with(&ours);
+    // The tallies name only the guilds that crossed ours; a stance can be taken on any.
+    if guild.is_none() {
+        v["directory"] = crate::guild_directory::every_guild_json().await;
+    }
     Ok(v)
 }
 
