@@ -322,7 +322,7 @@ fn networks_as(as_player: Option<&str>) -> Vec<Value> {
 /// at. (There used to be a `SELECTED` network, set by the Comms window's nav
 /// and read by the raid rail's and Team Ops' calls: a view preference of one
 /// window deciding another window's identity.)
-fn primary_key() -> Option<String> {
+pub(crate) fn primary_key() -> Option<String> {
     own_guild_id().map(|g| store::key_for(&g, None))
 }
 

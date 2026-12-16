@@ -1166,7 +1166,7 @@
       /* No station: own capacity is all there is. A station whose share was not read: no total, nothing flagged. */
       const supply = share != null ? cap + share : station ? null : cap, over = supply != null && draw(r) > supply;
       put(into, fact('DRAW', K.watts(draw(r)), over ? 'warning' : ''), cap > 0 ? fact('OWN', K.watts(cap)) : null,
-        fact('STATION', station ? K.link(station, '#energy/grid/' + station) : '—'), fact('SHARE', share == null ? '—' : K.watts(share)),
+        fact('STATION', station ? K.link(station, '#energy/stations/' + station) : '—'), fact('SHARE', share == null ? '—' : K.watts(share)),
         cap > 0 && share != null ? fact('OWN + SHARE', K.watts(supply), over ? 'warning' : '') : null);
     });
   }

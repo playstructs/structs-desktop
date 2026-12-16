@@ -184,6 +184,13 @@ async fn submit(
         return Err("Source wallet changed. Review the contribution again.".into());
     }
     let tx = super::tx_retry::sign_once(app, who.index, action, args, "energy:contribute").await?;
+    executed(&tx).await
+}
+
+/// The hash of a transaction the chain has RUN. The async signing mode returns
+/// after CheckTx, so anything that signs a second step on the first one's
+/// result waits here. An error names the hash: it may still have landed.
+pub(super) async fn executed(tx: &Value) -> Result<String, String> {
     let hash = tx["transactionHash"]
         .as_str()
         .or_else(|| tx["txhash"].as_str())
@@ -212,34 +219,39 @@ async fn submit(
 
 // Cosmos SDK TxMsgData contains the typed response for each committed message.
 fn created_id(record: &Value, hash: &str) -> Result<String, String> {
+    made_id(record, hash, "/structs.structs.MsgAllocationCreateResponse", "allocationId", ObjectKind::Allocation)
+}
+
+/// The id a creation's own receipt names, never the newest one in a list.
+pub(super) fn made_id(record: &Value, hash: &str, response_type: &str, field: &str, kind: ObjectKind) -> Result<String, String> {
     use cosmrs::proto::cosmos::base::abci::v1beta1::TxMsgData;
     use prost013::Message as LegacyMessage;
     let response = &record["tx_response"];
     let raw = response["data"]
         .as_str()
         .and_then(|v| hex::decode(v).ok())
-        .ok_or("Missing allocation receipt data.")?;
+        .ok_or("Missing receipt data.")?;
     if response["txhash"].as_str() != Some(hash) || response["code"].as_u64() != Some(0) {
-        return Err("Unconfirmed allocation transaction.".into());
+        return Err("Unconfirmed transaction.".into());
     }
     let data = TxMsgData::decode(raw.as_slice()).map_err(|e| e.to_string())?;
     let [msg] = data.msg_responses.as_slice() else {
-        return Err("Unexpected allocation receipt.".into());
+        return Err("Unexpected receipt.".into());
     };
-    if msg.type_url != "/structs.structs.MsgAllocationCreateResponse" {
-        return Err("Unexpected allocation response type.".into());
+    if msg.type_url != response_type {
+        return Err("Unexpected response type.".into());
     }
     let descriptor = super::chain_codec::descriptor(&msg.type_url)?;
     let decoded = prost_reflect::DynamicMessage::decode(descriptor, msg.value.as_slice())
         .map_err(|e| e.to_string())?;
     let value = decoded
-        .get_field_by_name("allocationId")
-        .ok_or("Missing created allocation ID.")?;
+        .get_field_by_name(field)
+        .ok_or("Missing created ID.")?;
     value
         .as_str()
-        .filter(|id| is_id(id, ObjectKind::Allocation))
+        .filter(|id| is_id(id, kind))
         .map(String::from)
-        .ok_or("Invalid created allocation ID.".into())
+        .ok_or("Invalid created ID.".into())
 }
 
 #[tauri::command]
@@ -273,6 +285,7 @@ pub async fn contribute(app: &tauri::AppHandle, plan: Plan) -> Result<Value, Str
                 json!({"allocationId":old.allocation_id}),
             )
             .await?;
+            super::power_outlook::forget(&old.allocation_id);
             json!({"ok":true,"stopped":old.allocation_id})
         } else {
             json!({"ok":true})

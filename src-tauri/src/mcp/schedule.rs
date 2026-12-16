@@ -294,6 +294,8 @@ pub fn on_sync(app: &AppHandle) {
     spawn!(app, |a| crate::mcp::crew_pay::tick(a, false));
     // ── Upkeep ── delegation before replication, so a fresh replicant is
     // grantable before any other loop touches it.
+    // Before the backfill: an account a guild just admitted learns its id here.
+    spawn!(app, |a| crate::mcp::guild_invite::tick(a));
     spawn!(app, |a| crate::mcp::delegation::tick(a, false));
     spawn!(app, |a| crate::mcp::auto_replicate::tick(a, false));
     spawn!(app, |a| crate::mcp::rates::tick(a));

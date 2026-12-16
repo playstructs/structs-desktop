@@ -39,7 +39,7 @@
   /* A field that takes the width its row gives it. SUI pads a focused input by 24px on the left; sized by its
      content box that padding ran the input out from under its own label, beneath SEND and the EVERYWHERE chip (L7). */
   const inp = (...a) => { const f = K.input(...a); f.style.minWidth = '0'; f.style.overflow = 'hidden'; f.field.style.minWidth = '0'; f.field.style.width = '100%'; f.field.style.boxSizing = 'border-box'; return f; };
-  const isLine = m => !!m && (m.local === 'note' || m.kind === 'event' || m.kind === 'guild_plan' || m.gone || (m.kind === 'notice' && m.body === 'message removed') || !!(m.work && m.work.kind !== 'offer'));
+  const isLine = m => !!m && (m.local === 'note' || m.kind === 'event' || m.kind === 'guild_plan' || m.gone || (m.kind === 'notice' && m.body === 'message removed') || !!(m.work && m.work.kind !== 'offer') || !!(m.invite && m.invite.kind !== 'offer'));
   const say = e => String((e && e.message) || e || 'Unavailable');
   const STALE_MS = 20000;
   /* Sim's own rule (room-sim.js): a battle nobody answered in a week is stale; a live invite's lobby waits 15 minutes. */
@@ -813,7 +813,7 @@
         const joined = ground.joined, all = ground.all;
         if (!all.includes(land)) land = all[0] || null;
         if (!all.length) fill(where, K.kv('LANDS ON', 'NOT CONNECTED', 'destructive'));
-        else if (all.length === 1) fill(where, K.kv('LANDS ON', K.link(all[0], () => nav('#energy/grid/' + all[0]), 'primary')));
+        else if (all.length === 1) fill(where, K.kv('LANDS ON', K.link(all[0], () => nav('#energy/stations/' + all[0]), 'primary')));
         else { const pick = K.chips(...all.slice(0, 6).map(id => K.chip(id + (id === joined ? ' · JOINED' : ''), id === land, () => { land = id; paintWhere(); paint(); }))); pick.dataset.landing = '1'; fill(where, K.L('LANDS ON', 'hint'), pick); }
         paint();
       }
@@ -920,8 +920,9 @@
       if (m.ping) wide.push(pingCard(m));
       if (m.work && m.work.kind === 'offer' && room) wide.push(workCard(m));
       if (m.sim && room) wide.push(simCard(m));
+      if (m.invite && m.invite.kind === 'offer' && room) wide.push(window.GuildInvites.offer(m.event_id, { alive, guild: m.invite.guild, answers: msgs.filter(x => x.invite && x.invite.offer === m.event_id).length }));
       let rows = 0;
-      for (const id of m.ping ? [] : idsIn(m.body)) {
+      for (const id of m.ping || m.invite ? [] : idsIn(m.body)) {
         const ref = hub.refs.get(id);
         if (!ref || !ref.card || rows >= 3) continue;
         rows++;
@@ -942,12 +943,13 @@
         put(b, css(K.tight(K.L('ONLY YOU SEE THIS', 'hint')), { minHeight: '12px' }), K.T(m.body));
         return b;
       }
+      if (m.invite && m.invite.kind !== 'offer' && !m.gone) { const a = window.GuildInvites.answered(m.invite); return eventLine(a[0], a[1] + ' · ' + hhmm(m.ts), a[2]); }
       if (m.kind === 'guild_plan') return eventLine('guild', m.body + ' · ' + (m.sender_name || ''));
       if (machine(m)) return eventLine(m.work.kind === 'done' ? 'success' : 'computer', (m.work.kind === 'done' ? 'PROOF SENT BY ' + (PLAYER_ID.test(m.work.helper || '') ? idText(m.work.helper) || nameOf('', m.work.helper) : whoOf(m)) : 'PROOF FOUND BY ' + whoOf(m)) + ' · ' + m.work.task + ' ' + m.work.object + ' · ' + hhmm(m.ts), m.work.kind === 'done' ? 'primary' : 'hint');
       if (m.kind === 'event' || m.gone || (m.kind === 'notice' && m.body === 'message removed')) return eventLine(m.kind === 'event' ? 'info' : 'close', m.kind === 'event' ? m.body + ' · ' + hhmm(m.ts) : 'MESSAGE REMOVED · ' + hhmm(m.ts));
       /* A battle message is its card: the words around its link say what the card says. */
       const wide = [], said = m.sim ? '' : clean(m.body), body = m.kind === 'emote' ? '* ' + whoOf(m) + ' ' + said : said;
-      const text = m.ping || (m.sim && room) ? null : K.T(body || '');
+      const text = m.ping || ((m.sim || m.invite) && room) ? null : K.T(body || '');
       if (text && m.kind === 'notice') text.style.color = 'var(--text-hint)';
       const ex = extras(m, wide);
       const run = prev && !isLine(prev) && prev.sender === m.sender && Math.abs(m.ts - prev.ts) < 300000 && dayOf(prev.ts) === dayOf(m.ts);

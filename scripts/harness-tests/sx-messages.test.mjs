@@ -952,4 +952,63 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   await go(w, room('cluster')); await settle(w, 200);
   check('taken off in the window, it is gone from the next conversation too', !d.querySelector('#workspace [data-attached]'));
 }
+/* ── An invitation to a guild, in a conversation (invites.js) ─────────────── */
+{
+  const now = Date.now(), T0 = { id: '1-61', name: 'Tern' }, me = { id: '1-194', name: 'Marrow' };
+  const m = (id, who, body, ago, invite) => ({ event_id: id, sender: '@' + who.id + ':' + HS, sender_name: who.name, sender_tag: 'OH', body, kind: 'text', self: who.id === '1-194', admin: false, ts: now - ago * 60000, player_id: who.id, invite });
+  const offer = (guild, to) => ({ v: 1, kind: 'offer', guild, to, ends: now + 6 * 86400000, rank: 1, rights: ['admin'] });   /* what a message claims is never what is shown */
+  const open2 = async (messages, prep, fix = {}) => {
+    const w = await open({ hash: '#comms/identity', fix: Object.assign({ matrix_timeline: a => ({ room: null, messages, seen: null }) }, fix) });
+    if (prep) prep(w.__INVITES__);
+    await go(w, room('tern')); await settle(w, 120);
+    return w;
+  };
+  const card = w => w.document.querySelector('#workspace [data-card="invite"]'), words = w => (card(w) ? card(w).textContent.replace(/\s+/g, ' ') : '');
+  const btn = (w, label) => [...w.document.querySelectorAll('#workspace [data-card="invite"] a.sui-screen-btn')].find(b => b.textContent === label);
+  const float = w => { const f = w.document.querySelector('.sx-ticket'); return f ? f.closest('.sx-float').textContent.replace(/\s+/g, ' ') : ''; };
+  const fbtn = (w, label) => [...w.document.querySelectorAll('.sx-float a.sui-screen-btn')].find(b => b.textContent === label);
+  const radios = w => [...w.document.querySelectorAll('.sx-float input[type=radio]')], its = [m('$ho1', T0, 'Invitation · Slipway 0-15 · rank 1', 4, offer('0-15', '1-194'))];
+
+  let w = await open2(its);
+  check('invited: the rank and what you may do first, then whose guild it stays, as the app read it', /^INVITATIONSLIPWAY0-15OFFEREDYOU COME IN ATRANK 5YOU MAY DOMEMBERS · TOKEN · TREASURYOWNERTERN · STAYSMEMBERS9ENDS6 D/.test(words(w)) && !/ADMIN|RANK 1\b/.test(words(w)) && !!btn(w, 'JOIN') && !!btn(w, 'DECLINE'), words(w));
+  check('an invitation\'s own words are not drawn beside its card', !/Invitation ·/.test(text(w)));
+  await click(w, btn(w, 'JOIN'), 80);
+  check('join: which account, a new one first; your own guild does not change', /JOIN SLIPWAY/.test(float(w)) && /A NEW ACCOUNT/.test(float(w)) && /MARROW · 1-194/.test(float(w)) && radios(w)[0].checked && /YOUR GUILDUNCHANGED/.test(float(w)) && /HELD BYYOU/.test(float(w)) && !calls(w, 'mcp_invite_accept').length, float(w));
+  type(w, w.document.querySelector('.sx-float input[aria-label="Label"]'), 'slipkeeper');
+  await click(w, fbtn(w, 'JOIN'), 80);
+  check('join: for that invitation, with a new account under that label', JSON.stringify(last(w, 'mcp_invite_accept').args) === '{"id":"$ho1","own":false,"label":"slipkeeper"}');
+  await click(w, fbtn(w, 'DONE'), 200);
+  check('joining: the card says so, with nothing to press', /JOININGYOUR ACCOUNTJOININGRANK5/.test(words(w)) && !btn(w, 'JOIN'), words(w));
+
+  w = await open2(its); await click(w, btn(w, 'JOIN'), 80); radios(w)[1].click(); await settle(w, 60);
+  check('join with your own: the guild you leave, the rank you lose and your power are said first', /YOU LEAVEORBITAL HYDRO/.test(float(w)) && /YOUR RANK THERE4 · LOST/.test(float(w)) && /YOUR POWER166W → 1\.4W/.test(float(w)) && !w.document.querySelector('.sx-float input[aria-label="Label"]'), float(w));
+  await click(w, fbtn(w, 'JOIN'), 80);
+  check('…and signed with your own account', JSON.stringify(last(w, 'mcp_invite_accept').args) === '{"id":"$ho1","own":true,"label":null}');
+  w = await open2(its, H => { H.offers.$ho1.own = { ok: false, why: 'you own 0-1' }; }); await click(w, btn(w, 'JOIN'), 80);
+  check('join: your own account that cannot is shut, with why', radios(w)[1].disabled && /YOU OWN 0-1/.test(float(w)) && radios(w)[0].checked, float(w));
+  w = await open2(its, null, { mcp_invite_accept: () => { throw 'that invitation is not open'; } }); await click(w, btn(w, 'JOIN'), 80); await click(w, fbtn(w, 'JOIN'), 80);
+  check('join refused stays on the ticket', /THAT INVITATION IS NOT OPEN/.test(float(w)) && !!fbtn(w, 'JOIN'));
+  w = await open2(its); await click(w, btn(w, 'DECLINE'), 200);
+  check('declined: told, and the card ends with nothing to press', last(w, 'mcp_invite_decline').args.id === '$ho1' && /DECLINED/.test(words(w)) && !btn(w, 'JOIN') && !btn(w, 'DECLINE'), words(w));
+
+  w = await open2([m('$strange', T0, 'x', 4, offer('0-15', '1-88'))]);
+  check('an invitation this app does not know (to somebody else) has nothing to press', /NOT YOURS/.test(words(w)) && !card(w).querySelector('a.sui-screen-btn'), words(w));
+
+  const mine = o => H => { H.offers.$mine = H.view(Object.assign({ id: '$mine', guild: '0-16', guild_name: 'North Ring', mine: true, local: true, from: '1-194', from_name: 'Marrow', to: '1-61', to_name: 'Tern', rights: ['members', 'join_rules'], owner: '1-5124', owner_name: 'ashfall-ops', own: null }, o)); }, sent = [m('$mine', me, 'x', 4, offer('0-16', '1-61'))];
+  w = await open2(sent, mine({}));
+  check('yours, waiting: to whom, at what rank, until when; only WITHDRAW', /NORTH RING0-16WAITINGTOTERNRANK5MAY DOMEMBERS · JOIN RULESENDS6 D/.test(words(w)) && !!btn(w, 'WITHDRAW') && !btn(w, 'JOIN'), words(w));
+  await click(w, btn(w, 'WITHDRAW'), 200); check('yours, withdrawn', last(w, 'mcp_invite_withdraw').args.id === '$mine' && /WITHDRAWN/.test(words(w)));
+  w = await open2(sent.concat(m('$a', T0, 'Invitation accepted · North Ring', 2, { v: 1, kind: 'accept', offer: '$mine', claim: {} })), mine({ state: 'accepted', new_account: true, player: '1-5410' }));
+  check('yours, in but not yet at its rank: what is still to come, and no taking it back', /JOININGTOTERNJOINS AS1-5410RANK5.*NEXTRANK AND RIGHTS/.test(words(w)) && !btn(w, 'WITHDRAW'), words(w));
+  check('an answer is one quiet line', /INVITATION ACCEPTED ·/.test(text(w)) && !/Invitation accepted/.test(text(w)));
+  w = await open2(sent, mine({ state: 'stuck', error: 'the entry station is full' })); await click(w, btn(w, 'RETRY'), 200);
+  check('yours, stuck: RETRY by its id; then the same card says who joined, with the way to change it', last(w, 'mcp_invite_admit').args.id === '$mine' && /JOINEDJOINED ASTERN · 1-5410RANK5/.test(words(w)) && [...card(w).querySelectorAll('a')].find(x => x.textContent === 'CHANGE').getAttribute('href') === '#guild/members/0-16/player/1-5410', words(w));
+  for (const st of ['withdrawn', 'expired']) {
+    w = await open2(its, H => { H.offers.$ho1.state = st; });
+    check('an invitation ' + st + ' says so and has nothing to press', words(w).includes(st.toUpperCase()) && !card(w).querySelector('a.sui-screen-btn'), words(w));
+  }
+  const N = w.ConsoleMenu.needRoute;
+  check('needs you: an invitation opens the conversation; one with none, the guild\'s members', N({ kind: 'invite', plan: { args: { guild_id: '0-15', player_id: '1-61' } } }) === 'comms/dm/1-61' && N({ kind: 'invite', plan: { args: { guild_id: '0-16' } } }) === 'guild/members/0-16');
+}
+
 done();

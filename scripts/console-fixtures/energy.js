@@ -112,8 +112,119 @@
     return out;
   };
 
+  /* ── Allocations and stations (power_grid.rs) ── */
+  const FOUNDER = { label: 'Dockmaster', id: '1-5124', index: 3015, kind: 'founder', right: 'Source allocation', via: 'guild_owner', words: 'Dockmaster · 1-5124 · your founder account' };
+  const OH = { id: '0-1', name: 'Orbital Hydro' }, WJ = { id: '0-5', name: '우주상사' }, DU = { id: '0-9', name: 'Dockside Union' }, TW = { id: '0-7', name: 'Tidewright' };
+  const st = (id, o) => ({ id, name: null, owner: '', owner_name: null, closing: false, entry_of: [], ours: false, load_mw: 0, connection_max_mw: 0, dark: 0, dark_need_mw: null, yours: 0, guild_count: 0, guilds: [], ...o,
+    ...(o.capacity_mw == null ? {} : { usable_mw: o.capacity_mw * 0.9 - (o.load_mw || 0), usable_total_mw: o.capacity_mw * 0.9, players_read: o.connections }) });
+  const gridStations = [
+    st('4-3', { owner: '1-1', owner_name: 'Sable', entry_of: [OH], capacity_mw: 27000000, share_mw: 5000, uncapped_share_mw: 5008, connections: 4852, drawn_mw: 23800000, hungriest_mw: 4900, dark: 1, dark_need_mw: 10270000, yours: 1, guild_count: 2, guilds: [{ ...OH, members: 4846, dark: 1 }, { ...TW, members: 4, dark: 0 }, { id: '', name: null, members: 2, dark: 0 }] }),
+    st('4-5', { owner: '1-88', owner_name: 'Marrow', entry_of: [TW], capacity_mw: 10300000000, share_mw: 7600000, connections: 1204, drawn_mw: 5900000000, guild_count: 1, guilds: [{ ...TW, members: 1188, dark: 0 }] }),
+    st('4-9', { owner: '1-404', owner_name: 'Lorraine-Hamilton', capacity_mw: 600000, share_mw: 270000, connections: 2, drawn_mw: 120000, guild_count: 1, guilds: [{ ...WJ, members: 2, dark: 0 }] }),
+    st('4-12', { name: 'North Ring', owner: ME, owner_name: 'You', ours: true, capacity_mw: 10000000, load_mw: 2000000, share_mw: 1500000, uncapped_share_mw: 1750000, connections: 4, connection_max_mw: 1500000, drawn_mw: 3900000, hungriest_mw: 1400000, yours: 3, guild_count: 1, guilds: [{ ...OH, members: 4, dark: 0 }] }),
+    st('4-40', { name: 'Far Dock', owner: '1-902', owner_name: 'Cinder', capacity_mw: 90000000, share_mw: 81000000, connections: 0, drawn_mw: 0 }),
+    st('4-61', { owner: '0-9', owner_name: 'Dockside Union', ours: true, entry_of: [DU], capacity_mw: 10500000000, share_mw: 393750000, connections: 24, drawn_mw: 1000000000, hungriest_mw: 210000000, guild_count: 1, guilds: [{ ...DU, members: 24, dark: 0 }] }),
+  ];
+  const gridSources = [
+    { id: ME, kind: 'player', name: 'You', guild: null, primary: true, capacity_mw: 8000000, load_mw: 2000000, spare_mw: 6000000, allocations: 2, automated: false, signs_as: signer },
+    { id: '0-9', kind: 'guild', name: 'Dockside Union', guild: DU, primary: false, capacity_mw: 91700000000, load_mw: 11000000000, spare_mw: 80700000000, allocations: 2, automated: false, signs_as: FOUNDER },
+    { id: '0-18', kind: 'guild', name: 'Low Tide', guild: { id: '0-18', name: 'Low Tide' }, primary: false, capacity_mw: 8400000000, load_mw: 0, spare_mw: 8400000000, allocations: 0, automated: false, signs_as: { ...FOUNDER, label: 'Tidekeeper', id: '1-5125', index: 3016 } },
+    { id: '4-12', kind: 'substation', name: 'North Ring', guild: null, primary: false, capacity_mw: 9000000, load_mw: 2000000, spare_mw: 7000000, allocations: 0, automated: false, signs_as: signer },
+    { id: '1-271', kind: 'player', name: 'Vanta-018', guild: null, primary: false, capacity_mw: 500000, load_mw: 0, spare_mw: 500000, allocations: 0, automated: false, signs_as: { ...signer, label: 'Vanta-018', id: '1-271', index: 3, kind: 'replicant' } },
+  ];
+  const al = (id, o) => ({ id, kind: 'dynamic', source: ME, source_name: 'You', destination: '', controller: ME, controller_name: 'You', falls: 1, of: 2, yours: true, can_power: true, can_stop: true, can_move: true, ...o });
+  const gridAllocs = [
+    al('6-3', { destination: '4-12', power_mw: 1500000 }),
+    al('6-9', { destination: '4-9', power_mw: 500000, falls: 2, kind: 'static', can_power: false, can_stop: false }),
+    al('6-310', { source: '0-9', source_name: 'Dockside Union', controller: '0-9', controller_name: 'Dockside Union', destination: '4-61', power_mw: 10500000000 }),
+    al('6-322', { source: '0-9', source_name: 'Dockside Union', controller: '0-9', controller_name: 'Dockside Union', power_mw: 500000000, falls: 2 }),
+    al('6-55', { source: '4-40', source_name: null, kind: 'providerAgreement', destination: '4-12', power_mw: 2000000, falls: 1, of: 1, yours: false, can_power: false, can_stop: false }),
+  ];
+  const grid = { ok: true, player_id: ME, sources: gridSources, allocations: gridAllocs, stations: gridStations };
+  const players = [
+    { id: '1-4384', name: 'Bolo', guild: OH, own_mw: 0, draw_mw: 10270000, takes_mw: 5000, needs_mw: 10270000, yours: false },
+    { id: ME, name: 'You', guild: OH, own_mw: 8000000, draw_mw: 9200000, takes_mw: 1200000, needs_mw: null, yours: true },
+    { id: '1-271', name: 'Vanta-018', guild: OH, own_mw: 0, draw_mw: 1200000, takes_mw: 1200000, needs_mw: null, yours: true },
+  ];
+  const gridStation = a => {
+    const s = gridStations.find(x => x.id === a.station), mine = s.ours, dark = a.view === 'dark';
+    const rows = players.filter(p => (s.id === '4-3' ? p.needs_mw != null : p.needs_mw == null) && (!dark || p.needs_mw != null) && (!a.find || p.name.toLowerCase().includes(a.find.toLowerCase())));
+    const fed = s.id === '4-3' ? [{ id: '6-40', kind: 'static', power_mw: 20000000, object: '1-1', name: 'Sable', guild: OH, yours: false }, { id: '6-41', kind: 'dynamic', power_mw: 7000000, object: '1-61', name: 'Tern', guild: OH, yours: false }]
+      : gridAllocs.filter(x => x.destination === s.id).map(x => ({ id: x.id, kind: x.kind, power_mw: x.power_mw, object: x.source, name: x.source_name, guild: null, yours: x.yours }));
+    return { ok: true, station: s, fed_by: fed, gives: [], players: { total: rows.length, page: 0, per: 10, rows }, may: mine ? { cap: signer, players: signer, close: signer, give: signer } : {} };
+  };
+  const shiftOf = (id, add, conns) => { const s = gridStations.find(x => x.id === id), n = s.connections + (conns || 0), after = Math.min(Math.floor(Math.max(0, (s.capacity_mw + add) * 0.9 - s.load_mw) / Math.max(1, n)), s.connection_max_mw || Infinity), lit = s.dark && after >= s.dark_need_mw;
+    return { id, connections: s.connections, connections_after: n, share_mw: s.share_mw, share_after_mw: after, capped: false, checked: true, losing: { count: 0, players: [] }, regaining: lit ? { count: 1, players: [{ id: '1-4384', name: 'Bolo' }] } : { count: 0, players: [] }, still_short: s.dark && !lit ? { count: 1, players: [{ id: '1-4384', name: 'Bolo' }] } : { count: 0, players: [] } }; };
+  const gridPreview = ({ act, args: a }) => {
+    const step = (words, s) => ({ words, signs_as: s }), out = { ok: true, act, title: act, problems: [], warnings: [], effect: {}, steps: [], review_key: 'c'.repeat(64) }, x = a.allocation && gridAllocs.find(y => y.id === a.allocation);
+    if (act === 'allocate' || (act === 'build_station' && !a.allocation)) {
+      const src = gridSources.find(y => y.id === a.source), mw = a.kind === 'automated' ? src.capacity_mw : a.power_mw;
+      if (mw > src.spare_mw) out.problems.push('the source can spare ' + src.spare_mw / 1e6 + 'KW');
+      out.effect.source = { id: src.id, spare_mw: src.spare_mw, spare_after_mw: Math.max(0, src.spare_mw - mw) };
+      const same = act === 'allocate' && a.kind === 'dynamic' && a.to && gridAllocs.find(y => y.source === a.source && y.destination === a.to && y.kind === 'dynamic');
+      if (same) { out.effect.grows = { id: same.id, power_mw: same.power_mw, power_after_mw: same.power_mw + mw }; out.steps.push(step(same.id + ' carries more', src.signs_as)); } else out.steps.push(step('make a ' + a.kind + ' allocation', src.signs_as));
+      if (a.to) { out.effect.station = shiftOf(a.to, mw); if (!same) out.steps.push(step('connect it to ' + a.to, src.signs_as)); }
+      if (act === 'build_station') out.effect.built = { capacity_mw: mw, usable_mw: mw * 0.9 };
+    }
+    if (act === 'build_station') { if (a.allocation) out.effect.built = { capacity_mw: x.power_mw, usable_mw: x.power_mw * 0.9 }; out.steps.push(step('build the substation on it', signer)); if (a.name) out.steps.push(step('name it ' + a.name, signer)); }
+    if (act === 'set_power') { out.effect.power = { power_mw: x.power_mw, power_after_mw: a.power_mw, up_to_mw: 7500000 }; out.effect.station = shiftOf(x.destination, a.power_mw - x.power_mw); out.steps.push(step(x.id + ' carries more', signer)); }
+    if (act === 'stop') { out.effect.source = { id: ME, spare_mw: 6000000, spare_after_mw: 6000000 + x.power_mw }; out.effect.station = shiftOf(x.destination, -x.power_mw); out.steps.push(step('stop ' + x.id, signer)); }
+    if (act === 'connect') { out.effect.station = shiftOf(a.to, x.power_mw); if (x.destination) out.effect.left = shiftOf(x.destination, -x.power_mw); out.steps.push(step('connect ' + x.id, x.controller === ME ? signer : FOUNDER)); }
+    if (act === 'disconnect') { out.effect.left = shiftOf(x.destination, -x.power_mw); out.steps.push(step('disconnect ' + x.id, signer)); }
+    if (act === 'transfer') { out.effect.to = { id: a.to, name: 'Sable' }; out.warnings.push('they will decide where this power goes'); out.steps.push(step(a.to + ' controls ' + x.id, signer)); }
+    if (act === 'split') { const each = Math.floor(x.power_mw / a.parts); out.effect.parts = { count: a.parts, each_mw: each, first_mw: x.power_mw - each * (a.parts - 1), destination: x.destination }; for (let i = 0; i < 2 * a.parts - 1; i++) out.steps.push(step(i ? (i % 2 ? 'make one part' : 'connect it to ' + x.destination) : x.id + ' carries less', signer)); }
+    if (act === 'restore') { out.effect.restored = a.items.map(i => ({ ...shiftOf(i.to, i.power_mw), source: i.source, power_mw: i.power_mw })); for (const i of a.items) out.steps.push(step('make it again from ' + i.source, signer), step('connect it to ' + i.to, signer)); }
+    if (act === 'offer') { const s = gridStations.find(y => y.id === a.station), left = s.usable_mw; if (a.power_mw > left) out.problems.push(a.station + ' has ' + left / 1e6 + 'KW left to give'); out.effect.left = { left_mw: left }; out.effect.station = shiftOf(a.station, -a.power_mw / 0.9); out.steps.push(step('offer it from ' + a.station, signer)); }
+    if (act === 'name_station') out.steps.push(step('name ' + a.station, signer));
+    if (act === 'move_players') { out.effect.station = shiftOf(a.station, 0, a.players.length); out.effect.movers_short = []; out.effect.from = [{ ...shiftOf('4-3', 0, -a.players.length), leaving: a.players.length }]; out.effect.unplaced = 0; out.steps.push(step('connect them', signer)); }
+    if (act === 'close_station') { out.effect.players = gridStations.find(y => y.id === a.station).connections; out.effect.ends = [{ id: '6-3', power_mw: 1500000, source: ME, source_name: 'You', gives: false, only_disconnects: false }, { id: '6-55', power_mw: 2000000, source: '4-40', source_name: null, gives: false, only_disconnects: true }]; if (a.to) out.effect.station = shiftOf(a.to, 0, 4); else out.warnings.push('4 players will be on no station'); out.steps.push(step('close ' + a.station, signer)); }
+    if (out.problems.length) out.ok = false;
+    return out;
+  };
+
+  /* ── What your power will do (power_outlook.rs) ── */
+  const NOW = 1796000000000, ev = (in_secs, what, object, name, count, change_mw, after_mw, who_) => ({ in_secs, what, object, who: who_ || null, name, count, change_mw, after_mw });
+  const subjects = [
+    { id: '4-12', kind: 'substation', name: 'North Ring', headroom_mw: 100000, need_mw: 1400000, supply_mw: 9000000, players: 4, dark: 0, short_in_secs: 2112, worst_mw: -350000, fix_mw: 1556000,
+      events: [ev(2112, 'rental_in', '6-55', 'Marrow', 1, -450000, -350000, '1-88'), ev(52800, 'rental_out', '6-56', 'Cinder', 1, 100000, -250000, '1-77')] },
+    { id: ME, kind: 'player', name: 'You', headroom_mw: 800000, need_mw: 0, supply_mw: 10000000, players: 1, dark: 0, short_in_secs: null, worst_mw: 350000, fix_mw: 0,
+      events: [ev(1500, 'build', '5-31', 'Ore Refinery', 2, 0, 800000), ev(2112, 'rental_in', '6-55', 'Marrow', 1, -450000, 350000, '1-88')] },
+    { id: '0-9', kind: 'guild', name: 'Dockside Union', headroom_mw: 80700000000, need_mw: 0, supply_mw: 91700000000, players: 0, dark: 0, short_in_secs: null, worst_mw: 80700000000, fix_mw: 0, events: [] },
+  ];
+  const pastOf = s => [[NOW - 86400000, s.headroom_mw + s.supply_mw * 0.05], [NOW - 61000000, s.headroom_mw + s.supply_mw * 0.02], [NOW - 30000000, s.headroom_mw + s.supply_mw * 0.04], [NOW - 9000000, s.headroom_mw]];
+  const outlook = ({ subject }) => { const s = subjects.find(x => x.id === subject) || subjects[0]; return { ok: true, player_id: ME, subjects, subject: s, past: pastOf(s), stations: gridStations, sources: gridSources, now_ms: NOW }; };
+  const falls = [{ id: '6-3', source: ME, destination: '4-12', power_mw: 1500000, still_over_mw: 4700000, dark: 2 }, { id: '6-9', source: ME, destination: '4-9', power_mw: 500000, still_over_mw: 4200000, dark: 1 }];
+  const myLosses = [
+    { id: '5-2300', kind: 'generator', name: 'Field Generator', from: '', power_mw: 6700000, left_mw: -5900000, falls: 2, routes: 2, dark: 4, steps: falls },
+    { id: '3-12', kind: 'reactor', name: 'AAA', from: '', power_mw: 1200000, left_mw: -400000, falls: 1, routes: 2, dark: 2, steps: [{ ...falls[0], still_over_mw: 0 }] },
+    { id: '4-12', kind: 'share', name: null, from: '4-12', power_mw: 1500000, left_mw: -700000, falls: 0, routes: 2, dark: 1, steps: [] },
+  ];
+  const stationLosses = [{ id: '6-55', kind: 'rental', name: null, from: '4-40', power_mw: 2000000, left_mw: -350000, falls: 0, routes: 0, dark: 2, steps: [] }, { id: '6-3', kind: 'allocation', name: 'You', from: ME, power_mw: 1500000, left_mw: -237500, falls: 0, routes: 0, dark: 1, steps: [] }];
+  const losses = ({ subject, loss, allocation, powerMw }) => {
+    const s = subjects.find(x => x.id === subject) || subjects[1], rows = (s.id === ME ? myLosses : s.kind === 'substation' ? stationLosses : [{ id: s.id, kind: 'stake', name: null, from: '', power_mw: s.supply_mw, left_mw: -11000000000, falls: 2, routes: 2, dark: 20, steps: [{ id: '6-310', source: s.id, destination: '4-61', power_mw: 10500000000, still_over_mw: 0, dark: 20 }] }])
+      .map(l => (allocation === '6-3' && powerMw < 1200000 && l.id === '3-12' ? { ...l, left_mw: 100000, falls: 0, dark: 0, steps: [] } : l));
+    const chosen = (rows.find(l => l.id === loss) || (s.id === ME ? rows[1] : rows[0])).id;
+    return { ok: true, player_id: ME, subjects: subjects.map(({ id, kind, name }) => ({ id, kind, name })), subject: s, losses: rows, chosen, stations: gridStations, sources: gridSources,
+      remedies: chosen === '3-12' ? [{ act: 'set_power', allocation: '6-3', destination: '4-12', power_mw: 1100000, less_mw: 400000, each_before_mw: 1500000, each_after_mw: 1410000, dark_now: 0, dark_after: 0 }, { act: 'split', allocation: '6-3', destination: '4-12', parts: 4, signatures: 7, dark_now: 0, dark_after: 1 }] : [] };
+  };
+  const overview = { ok: true, player_id: ME, grid, share_mw: 1500000, structs_mw: 7200000, home: '4-12', soonest: subjects[0], worst: { ...myLosses[0], subject: { id: ME, name: 'You' } },
+    fix: { subject: { id: ME, name: 'You' }, loss: myLosses[1], remedy: { act: 'set_power', allocation: '6-3', destination: '4-12', power_mw: 1100000, less_mw: 400000, each_before_mw: 1500000, each_after_mw: 1410000, dark_now: 0, dark_after: 0 } }, gone: [] };
+  const rentedDays = Array.from({ length: 30 }, (_, i) => (i < 4 ? 0 : 1000000 * (2 + ((i * 7) % 9))));
+  const prices = ({ series }) => ({ series: series.map(q => ({ ...q, values: Array.from({ length: 160 }, (_, i) => (i < 20 ? null : 0.3 + ((i * 13) % 40) / 100)) })) });
+
   Object.assign(window.__FIX__, {
+    mcp_power_overview: overview,
+    mcp_power_outlook: outlook,
+    mcp_power_losses: losses,
+    mcp_power_rented: { ok: true, days: rentedDays, agreements: 61 },
+    terminal_chart_series: prices,
+    terminal_guild_banks: { at_ms: NOW, banks: [{ denom: 'uguild.0-7', guild_id: '0-7', name: 'Tidewright', token_name: 'tide', ratio: 0.5, supply: 1e9, collateral: 5e8 }, { denom: 'uguild.0-1', guild_id: '0-1', name: 'Orbital Hydro', token_name: 'bleep', ratio: 0.0000189, supply: 1e12, collateral: 2e7 }] },
     terminal_energy: energy,
+    mcp_grid: grid,
+    mcp_grid_stations: { ok: true, stations: gridStations },
+    mcp_grid_station: gridStation,
+    mcp_grid_preview: gridPreview,
+    mcp_grid_act: a => ({ ok: true, made: { allocation: a.act === 'allocate' ? '6-400' : null, station: a.act === 'build_station' ? '4-80' : null }, steps: 1 }),
     /* The guild's wall holds members who are not the player's own: Bolo (the live needs-you row: no power on the entry
        station, 71 days idle) and the guild's owner, who is on no station at all. */
     viz_wall: a => {

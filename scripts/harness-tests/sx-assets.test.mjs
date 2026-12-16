@@ -89,7 +89,7 @@ check('holdings: each founder treasury, its token, its value and who signs', /TR
 check('holdings: a treasury also lists the Alpha in its vault', /BAD KIDS2\.5α—DENISE-LINDQVIST 1-14664SEND/.test(t), t.slice(600, 1300));
 check('holdings: a treasury whose key is not held says so and offers no send', /SN CORP8,400 SNACK—NO KEY HERESTAYS/.test(t), t.slice(600, 1400));
 check('holdings: a treasury send carries the guild and the token', hrefs(w).includes('#assets/send/from/0-10/asset/uguild.0-10'));
-check('holdings: the things that are not coins, counted, with their door', /STRUCTS56,880ROSTER/.test(t) && /PLANETS5MAP/.test(t) && /SUBSTATIONS1GRID/.test(t) && /ALLOCATIONS2140\.1MWGRID/.test(t) && !/CHANGES HANDS|NO CONTROL HERE/.test(t), t.slice(-600));
+check('holdings: the things that are not coins, counted, with their door', /STRUCTS56,880ROSTER/.test(t) && /PLANETS5MAP/.test(t) && /SUBSTATIONS1STATIONS/.test(t) && /ALLOCATIONS2140\.1MWOPEN/.test(t) && !/CHANGES HANDS|NO CONTROL HERE/.test(t), t.slice(-600));
 check('holdings: reads the treasuries and the banks', calls(w, 'mcp_alpha_stores').length === 1 && calls(w, 'terminal_guild_banks').length === 1);
 await press(w, 'COLLECT');
 check('collect: the ticket names the coins', /COLLECTS612α/.test(ftext(w)), ftext(w));

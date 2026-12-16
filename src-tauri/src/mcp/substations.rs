@@ -307,6 +307,175 @@ pub async fn station_who(client: &CosmosClient, substation_id: &str) -> Value {
     out
 }
 
+// ── Every station, and the guilds that live on it ────────────────────────────
+
+/// Pure: station → the guilds (`(id, name)`) whose ENTRY it is, from the
+/// chain's guild rows: where a member who joins lands
+/// (`guild_membership_cache.go` GetSubstationId).
+pub fn entries_of(guilds: &[Value]) -> std::collections::HashMap<String, Vec<String>> {
+    let mut out: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
+    for g in guilds {
+        let at = |k: &str| g.get(k).and_then(|v| v.as_str()).unwrap_or("");
+        let (id, sub) = (at("id"), Some(at("entrySubstationId")).filter(|s| !s.is_empty()).unwrap_or(at("entry_substation_id")));
+        if id.starts_with("0-") && sub.starts_with("4-") {
+            out.entry(sub.to_string()).or_default().push(id.to_string());
+        }
+    }
+    out
+}
+
+/// One connected player as a station's page counts it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct On {
+    pub player: String,
+    pub guild: String,
+    pub own: u64,
+    pub draw: u64,
+}
+
+impl On {
+    /// The share it needs when `share` does not cover it.
+    pub fn short(&self, share: u64) -> Option<u64> {
+        dark_need(self.draw as f64, self.own as f64, share as f64).map(|n| n as u64)
+    }
+}
+
+/// Every player the snapshot has on a station, by station: ONE pass over the
+/// roster however many stations are asked about. `None` while not loaded.
+pub fn on_stations() -> Option<std::collections::HashMap<String, Vec<On>>> {
+    crate::mcp::perception::with_snapshot(|s| {
+        if s.players.is_empty() {
+            return None;
+        }
+        let at = |row: &Value, a: &str, b: &str| row.get(a).or_else(|| row.get(b)).and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let mut out: std::collections::HashMap<String, Vec<On>> = std::collections::HashMap::new();
+        for (pid, row) in s.players.iter() {
+            let sub = at(row, "substationId", "substation_id");
+            if !sub.starts_with("4-") {
+                continue;
+            }
+            let g = |k: &str| s.grid_attr(pid, k).unwrap_or(0);
+            out.entry(sub).or_default().push(On {
+                player: pid.clone(),
+                guild: at(row, "guildId", "guild_id"),
+                own: g("capacity"),
+                draw: g("load").saturating_add(g("structsLoad")),
+            });
+        }
+        Some(out)
+    })
+    .flatten()
+}
+
+/// Pure: the guilds on a station, the most members first: `(guild id, members,
+/// members with no power)`. The guildless are under an empty id.
+pub fn guilds_on(on: &[On], share: u64) -> Vec<(String, usize, usize)> {
+    let mut by: std::collections::BTreeMap<&str, (usize, usize)> = std::collections::BTreeMap::new();
+    for p in on {
+        let row = by.entry(p.guild.as_str()).or_insert((0, 0));
+        row.0 += 1;
+        row.1 += p.short(share).is_some() as usize;
+    }
+    let mut out: Vec<_> = by.into_iter().map(|(g, (n, d))| (g.to_string(), n, d)).collect();
+    out.sort_by(|a, b| a.0.is_empty().cmp(&b.0.is_empty()).then(b.1.cmp(&a.1)).then(a.0.cmp(&b.0)));
+    out
+}
+
+pub(crate) fn guild_word(id: &str) -> Value {
+    json!({ "id": id, "name": crate::guild_directory::guild_name(id) })
+}
+
+/// An owner (a player or a guild) by name; `null` when none is known.
+pub(crate) fn owner_word(id: &str) -> Value {
+    if id.starts_with("0-") {
+        return json!(crate::guild_directory::guild_name(id));
+    }
+    let n = crate::mcp::feed::name_of(id);
+    if n.trim().is_empty() || n == id { Value::Null } else { json!(n) }
+}
+
+/// Every station on the chain: whose it is, which guilds it is the entry of,
+/// which guilds live on it, and what it carries. THE read behind every place a
+/// station is named (Energy ▸ Stations, a picker, a guild's dossier).
+pub async fn table(client: &CosmosClient) -> Result<Vec<Value>, String> {
+    let rows = client.infra_list("substation", "Substation").await?;
+    let entries = entries_of(&client.infra_list("guild", "Guild").await.unwrap_or_default());
+    // Thousands of players against thousands of ours: a set, never a scan.
+    let held: std::collections::HashSet<String> = crate::mcp::signer::held().into_iter().map(|h| h.player_id).collect();
+    let guilds: Vec<String> = crate::mcp::signer::held_guilds(client).await.into_iter().map(|g| g.guild_id).collect();
+    let on = on_stations();
+    let ids: Vec<String> = rows.iter().filter_map(|r| r.get("id").and_then(|v| v.as_str()).map(String::from)).collect();
+    let c = client.clone();
+    let read: std::collections::HashMap<String, Value> = crate::mcp::loop_util::map_concurrent(ids.clone(), 8, move |id| {
+        let c = c.clone();
+        async move { (id.clone(), c.infra_entity("substation", &id).await.unwrap_or(Value::Null)) }
+    })
+    .await
+    .into_iter()
+    .collect();
+    let mut out: Vec<Value> = rows.iter().zip(&ids).map(|(listed, id)| {
+        let entity = read.get(id).filter(|v| !v.is_null());
+        let v = entity.unwrap_or(listed);
+        let st = Station::of(v);
+        let name = v.pointer("/Substation/name").or_else(|| listed.get("name")).and_then(|n| n.as_str()).map(str::trim).filter(|n| !n.is_empty());
+        let entry = entries.get(id).cloned().unwrap_or_default();
+        let mut row = json!({
+            "id": id, "name": name, "owner": st.owner, "owner_name": owner_word(&st.owner), "closing": st.closing,
+            "entry_of": entry.iter().map(|g| guild_word(g)).collect::<Vec<_>>(),
+            // Ours to run: one of our accounts owns it, or owns the guild that does.
+            "ours": held.contains(&st.owner) || guilds.contains(&st.owner),
+        });
+        // A station that could not be read is listed with no figures: unread, never 0.
+        if entity.is_some() {
+            let more = json!({
+                "capacity_mw": st.capacity, "load_mw": st.load, "usable_mw": st.usable(),
+                "usable_total_mw": crate::mcp::guild_power::substation_usable(st.capacity, 0.0),
+                "share_mw": st.share, "uncapped_share_mw": st.uncapped(), "connections": st.count, "connection_max_mw": st.maximum,
+            });
+            row.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        }
+        if let Some(all) = on.as_ref() {
+            let none = Vec::new();
+            let here = all.get(id).unwrap_or(&none);
+            let gs = guilds_on(here, st.share);
+            let connected: Vec<Connected> = here.iter().map(|p| (p.player.clone(), p.own, p.draw)).collect();
+            row["players_read"] = json!(here.len());
+            row["dark"] = json!(here.iter().filter(|p| p.short(st.share).is_some()).count());
+            row["dark_need_mw"] = json!(here.iter().filter_map(|p| p.short(st.share)).max());
+            row["drawn_mw"] = json!(drawn_through(&connected, st.share));
+            row["hungriest_mw"] = json!(crate::mcp::power_outlook::hungriest(here, st.share));
+            row["yours"] = json!(here.iter().filter(|p| held.contains(&p.player)).count());
+            row["guild_count"] = json!(gs.iter().filter(|g| !g.0.is_empty()).count());
+            row["guilds"] = json!(gs.iter().take(60).map(|(g, n, d)| json!({ "id": g, "name": crate::guild_directory::guild_name(g), "members": n, "dark": d })).collect::<Vec<_>>());
+        }
+        row
+    }).collect();
+    out.sort_by_key(|r| r["id"].as_str().and_then(|i| i.strip_prefix("4-")?.parse::<u64>().ok()).unwrap_or(u64::MAX));
+    Ok(out)
+}
+
+/// What a change to a station does to everyone on it: its share before and
+/// after, who loses power and who comes back (named up to 20, always counted).
+/// `capacity`/`load`/`connections` are the change, `leaving` those who go.
+pub fn shift(v: &Value, id: &str, capacity: f64, load: f64, connections: i64, leaving: &[String], cap: Option<u64>) -> Value {
+    let st = Station::of(v);
+    let count = st.count.saturating_add_signed(connections);
+    let usable = crate::mcp::guild_power::substation_usable((st.capacity + capacity).max(0.0), (st.load + load).max(0.0));
+    let after = share_of(usable, count, cap.unwrap_or(st.maximum));
+    let mut out = json!({ "id": id, "connections": st.count, "connections_after": count, "share_mw": st.share, "share_after_mw": after,
+        "capped": st.maximum > 0 && after >= st.maximum });
+    if let Some(mut on) = connected_players(id) {
+        on.retain(|(p, _, _)| !leaving.contains(p));
+        let impact = power_impact(&mut on, st.share, after);
+        for k in ["losing", "regaining", "still_short"] {
+            let ids: Vec<String> = impact[k].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+            out[k] = json!({ "count": ids.len(), "players": ids.iter().take(20).map(|p| json!({ "id": p, "name": crate::mcp::feed::name_of(p) })).collect::<Vec<_>>() });
+        }
+        out["checked"] = json!(on.len() as u64 + leaving.len() as u64 >= st.count);
+    }
+    out
+}
+
 /// My guild id and rank, from the player entity.
 async fn my_guild(client: &CosmosClient, me: &str) -> (String, Option<u64>) {
     let Ok(p) = client.entity("player", me).await else { return (String::new(), None) };
@@ -680,6 +849,32 @@ mod tests {
         assert_eq!(serving_guild(["0-9", "0-2"].iter().copied()), Some(("0-2".to_string(), 1, 2)));
         assert_eq!(serving_guild(["", ""].iter().copied()), None);
         assert_eq!(serving_guild(std::iter::empty()), None);
+    }
+
+    #[test]
+    fn a_station_names_every_guild_it_is_the_entry_of() {
+        let rows = vec![json!({"id":"0-2","entrySubstationId":"4-2"}), json!({"id":"0-9","entrySubstationId":"4-20"}), json!({"id":"0-5","entrySubstationId":"4-2"}),
+            json!({"id":"0-7","entrySubstationId":""})];
+        let e = entries_of(&rows);
+        assert_eq!(e.get("4-2"), Some(&vec!["0-2".to_string(), "0-5".to_string()]));
+        assert!(e.get("4-2000").is_none() && e.get("").is_none());
+    }
+
+    #[test]
+    fn the_guilds_on_a_station_are_counted_with_who_has_no_power() {
+        let p = |id: &str, g: &str, draw: u64| On { player: id.into(), guild: g.into(), own: 0, draw };
+        let on = [p("1-1", "0-9", 5), p("1-2", "0-1", 9), p("1-3", "0-1", 5), p("1-4", "", 20), p("1-5", "", 0), p("1-6", "", 0)];
+        assert_eq!(guilds_on(&on, 5), vec![("0-1".into(), 2, 1), ("0-9".into(), 1, 0), (String::new(), 3, 1)], "no guild is last however many");
+    }
+
+    #[test]
+    fn a_change_to_a_station_moves_its_share_by_the_keeper_s_rule() {
+        let v = json!({"Substation":{"id":"4-1","owner":"1-1"},"gridAttributes":{"capacity":"1000","load":"100","connectionCount":"4","connectionCapacity":"200","connectionCapacityMaximum":"0"}});
+        assert_eq!(shift(&v, "4-1", 1000.0, 0.0, 0, &[], None)["share_after_mw"], 425);
+        assert_eq!(shift(&v, "4-1", 0.0, 400.0, 0, &[], None)["share_after_mw"], 100);
+        assert_eq!(shift(&v, "4-1", 0.0, 0.0, 4, &[], None)["share_after_mw"], 100);
+        assert_eq!(shift(&v, "4-1", -5000.0, 0.0, 0, &[], None)["share_after_mw"], 0);
+        assert_eq!(shift(&v, "4-1", 0.0, 0.0, 0, &[], Some(50))["share_after_mw"], 50);
     }
 
     #[test]

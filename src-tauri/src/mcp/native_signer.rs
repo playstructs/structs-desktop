@@ -152,6 +152,21 @@ pub(crate) fn device_key() -> Result<(SigningKey, String), String> {
     Ok((key, addr))
 }
 
+/// Sign `text` (UTF-8, secp256k1 over SHA-256) with the key at `index`:
+/// (33-byte compressed public key, 64-byte r||s), hex. For proofs the chain or
+/// another player's app checks, never for a transaction.
+pub(crate) fn sign_text(index: u32, text: &str) -> Result<(String, String), String> {
+    let key = if index == 0 {
+        device_key()?.0
+    } else {
+        let guard = SEED.read().unwrap();
+        let seed = guard.as_ref().ok_or("native signer has no key (sign in to the game first)")?;
+        derive(&seed[..], index)?.0
+    };
+    let sig = key.sign(text.as_bytes()).map_err(|e| format!("signing failed: {e}"))?;
+    Ok((hex::encode(key.public_key().to_bytes()), hex::encode(sig.to_bytes())))
+}
+
 pub fn address(index: u32) -> Result<String, String> {
     let guard = SEED.read().unwrap();
     let seed = guard.as_ref().ok_or("native signer has no key")?;

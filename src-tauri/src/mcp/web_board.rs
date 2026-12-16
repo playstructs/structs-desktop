@@ -1193,6 +1193,25 @@ async fn board_invoke(
                 s("operator").unwrap_or_default(), s("player").unwrap_or_default(), s("destination"),
             ).await
         ),
+        // Energy ▸ Allocations and Stations (mcp/power_grid.rs).
+        "mcp_grid" => from_result(crate::mcp::power_grid::read().await),
+        "mcp_power_overview" => from_result(crate::mcp::power_outlook::overview().await),
+        "mcp_power_outlook" => from_result(crate::mcp::power_outlook::outlook(s("subject").as_deref()).await),
+        "mcp_power_losses" => from_result(crate::mcp::power_outlook::losses(s("subject").as_deref(), s("loss").as_deref(), s("allocation").as_deref().zip(body.get("powerMw").and_then(Value::as_f64))).await),
+        "mcp_power_rented" => from_result(crate::mcp::power_outlook::market_rented().await),
+        "mcp_grid_stations" => from_result(crate::mcp::power_grid::stations().await),
+        "mcp_grid_station" => match s("station") {
+            Some(id) => from_result(crate::mcp::power_grid::mcp_grid_station(id, s("view"), s("find"), body.get("page").and_then(Value::as_u64).map(|p| p as usize)).await),
+            None => err_json("station required".into()),
+        },
+        "mcp_grid_preview" => match s("act") {
+            Some(act) => from_result(crate::mcp::power_grid::preview(&act, body.get("args").unwrap_or(&Value::Null)).await),
+            None => err_json("act required".into()),
+        },
+        "mcp_grid_act" => match (s("act"), s("reviewed")) {
+            (Some(act), Some(key)) => from_result(crate::mcp::power_grid::execute(&st.app, &act, body.get("args").unwrap_or(&Value::Null), &key).await),
+            _ => err_json("a reviewed act is required".into()),
+        },
         "terminal_contribute_power" => match serde_json::from_value(body["plan"].clone()) {
             Ok(plan) => from_result(crate::mcp::contribution::contribute(&st.app, plan).await),
             Err(e) => from_result::<Value>(Err(e.to_string())),
@@ -1739,6 +1758,65 @@ async fn board_invoke(
             _ => err_json("verb and object required".into()),
         },
         "mcp_held_guilds" => from_result(crate::mcp::signer::mcp_held_guilds().await),
+        // Invitations with a rank and rights, and changing a guild's owner (mcp/guild_invite.rs).
+        "mcp_invite_lookup" => match (s("guild"), s("query")) {
+            (Some(g), Some(q)) => from_result(crate::mcp::guild_invite::mcp_invite_lookup(g, q).await),
+            _ => err_json("guild and query required".into()),
+        },
+        "mcp_invites" => from_result(crate::mcp::guild_invite::mcp_invites(s("guild")).await),
+        "mcp_invite_send" => match (s("guild"), s("to"), count("rank"), strings("rights")) {
+            (Some(g), Some(to), Some(n), Some(r)) => from_result(crate::mcp::guild_invite::send_impl(st.app.clone(), g, to, n as u64, r, s("station")).await),
+            _ => err_json("guild, player, rank and rights required".into()),
+        },
+        "mcp_invite_state" => match s("id") {
+            Some(id) => from_result(crate::mcp::guild_invite::mcp_invite_state(st.app.clone(), id).await),
+            None => err_json("invitation required".into()),
+        },
+        "mcp_invite_withdraw" => match s("id") {
+            Some(id) => from_result(crate::mcp::guild_invite::withdraw_impl(st.app.clone(), id).await),
+            None => err_json("invitation required".into()),
+        },
+        "mcp_invite_decline" => match s("id") {
+            Some(id) => from_result(crate::mcp::guild_invite::decline_impl(st.app.clone(), id).await),
+            None => err_json("invitation required".into()),
+        },
+        "mcp_invite_accept" => match (s("id"), flag("own")) {
+            (Some(id), Some(own)) => from_result(crate::mcp::guild_invite::accept_impl(st.app.clone(), id, own, s("label")).await),
+            _ => err_json("invitation and account required".into()),
+        },
+        "mcp_invite_prepare" => match s("guild") {
+            Some(g) => from_result(crate::mcp::guild_invite::prepare_impl(g, s("label")).await),
+            None => err_json("guild required".into()),
+        },
+        "mcp_invite_accounts" => from_result(crate::mcp::guild_invite::mcp_invite_accounts(st.app.clone()).await),
+        "mcp_invite_discard" => match s("address") {
+            Some(a) => from_result(crate::mcp::guild_invite::discard_impl(a).await),
+            None => err_json("account required".into()),
+        },
+        "mcp_invite_admit" => match s("guild") {
+            Some(g) => from_result(crate::mcp::guild_invite::admit_impl(st.app.clone(), g, s("code"), s("id"), count("rank").map(|n| n as u64), strings("rights")).await),
+            None => err_json("guild required".into()),
+        },
+        "mcp_member_preview" => match (s("guild"), s("player"), count("rank"), strings("rights")) {
+            (Some(g), Some(p), Some(n), Some(r)) => from_result(crate::mcp::guild_invite::mcp_member_preview(g, p, n as u64, r).await),
+            _ => err_json("guild, member, rank and rights required".into()),
+        },
+        "mcp_member_set" => match (s("guild"), s("player"), count("rank"), strings("rights"), opt("reviewed")) {
+            (Some(g), Some(p), Some(n), Some(r), Some(v)) => from_result(crate::mcp::guild_invite::member_impl(st.app.clone(), g, p, n as u64, r, v).await),
+            _ => err_json("a reviewed change is required".into()),
+        },
+        "mcp_owner_preview" => match (s("guild"), s("player"), s("holder"), flag("stay")) {
+            (Some(g), Some(p), Some(h), Some(t)) => from_result(crate::mcp::guild_invite::mcp_owner_preview(g, p, h, t).await),
+            _ => err_json("guild, account, person and what you do after required".into()),
+        },
+        "mcp_owner_goes" => match s("guild") {
+            Some(g) => from_result(crate::mcp::guild_invite::mcp_owner_goes(g).await),
+            None => err_json("guild required".into()),
+        },
+        "mcp_owner_sign" => match (s("guild"), s("player"), s("holder"), flag("stay"), s("typed"), opt("reviewed")) {
+            (Some(g), Some(p), Some(h), Some(t), Some(n), Some(r)) => from_result(crate::mcp::guild_invite::sign_impl(st.app.clone(), g, p, h, t, n, r).await),
+            _ => err_json("a reviewed change of owner is required".into()),
+        },
         "mcp_ui_prefs" => from_result(crate::mcp::ui_prefs::mcp_ui_prefs().await),
         "mcp_ui_prefs_set" => from_result(crate::mcp::ui_prefs::mcp_ui_prefs_set(flag("showAccounts").or_else(|| flag("show_accounts"))).await),
         // r24 2B: Protect my own planet and fleet.
@@ -1911,7 +1989,12 @@ mod route_tests {
         "crew_help_guild", "crew_help_player",
         "mcp_status", "mcp_tray_catalogue", "remote_image",
         "mcp_signer_for", "mcp_held_guilds", "mcp_ui_prefs", "mcp_ui_prefs_set",
+        "mcp_grid", "mcp_grid_stations", "mcp_grid_station", "mcp_grid_preview", "mcp_grid_act",
+        "mcp_power_overview", "mcp_power_outlook", "mcp_power_losses", "mcp_power_rented",
         "terminal_guild_bank_quote", "terminal_guild_bank_convert", "mcp_founders", "mcp_founder_label",
+        "mcp_invite_lookup", "mcp_invites", "mcp_invite_send", "mcp_invite_state", "mcp_invite_withdraw", "mcp_invite_decline", "mcp_invite_accept",
+        "mcp_invite_prepare", "mcp_invite_accounts", "mcp_invite_discard", "mcp_invite_admit", "mcp_member_preview", "mcp_member_set",
+        "mcp_owner_preview", "mcp_owner_goes", "mcp_owner_sign",
         "viz_day", "viz_flow", "viz_pulse", "viz_wall", "viz_timeline", "viz_record", "viz_health",
         "mcp_protect", "mcp_protect_set",
         "mcp_contest",

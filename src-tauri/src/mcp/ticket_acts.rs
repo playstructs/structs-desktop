@@ -2566,6 +2566,7 @@ async fn run_step(app: &tauri::AppHandle, client: &CosmosClient, ctx: &mut Ctx, 
         }
         Op::AllocDelete { id } => {
             sign_with(app, &sg, "/structs.structs.MsgAllocationDelete", json!({ "allocationId": id }), "ticket:allocation-delete").await?;
+            crate::mcp::power_outlook::forget(id);
         }
         Op::Infuse { address, reactor, ualpha } => {
             // The infusion path signs as the holder of `address`; the

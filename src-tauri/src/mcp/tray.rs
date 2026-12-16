@@ -187,7 +187,8 @@ pub fn mcp_tray_catalogue() -> Result<Value, String> {
 
 const NEED: &[(&str, &str)] = &[
     ("raid_on_us", "armada/raids"), ("response", "armada/raids"), ("unguarded", "armada/orders/defend"), ("raid_advise", "armada/raids"),
-    ("agent", "settings/status/agents"), ("join", "guild/members"), ("dark", "energy/grid"), ("rally", "guild/command"), ("war_plan", "guild/command"),
+    ("agent", "settings/status/agents"), ("join", "guild/members"), ("dark", "energy/stations"), ("rally", "guild/command"), ("war_plan", "guild/command"),
+    ("invite", "guild/inbox"),
 ];
 const NEED_ROOM: &[(&str, &str)] = &[("military", "armada"), ("industry", "energy"), ("galaxy", "guild"), ("system", "settings"), ("now", "armada")];
 
@@ -204,6 +205,17 @@ pub fn need_route(kind: &str, room: &str, act: &str, args: &Value) -> String {
     }
     if kind == "rally" && act == "map" {
         if let Some(p) = is_id(args.get("planet"), "2") { return format!("map/{p}"); }
+    }
+    // Someone asking to join opens the guild they asked, which may be a
+    // founder's and not the one you serve in.
+    if kind == "join" {
+        if let Some(g) = is_id(args.get("guild_id"), "0") { return format!("guild/members/{g}"); }
+    }
+    // An invitation: the conversation it is in, or the guild's own members
+    // when it came by code.
+    if kind == "invite" {
+        if let Some(p) = is_id(args.get("player_id"), "1") { return format!("comms/dm/{p}"); }
+        if let Some(g) = is_id(args.get("guild_id"), "0") { return format!("guild/members/{g}"); }
     }
     if kind == "dark" {
         // A player with no power opens where that player IS (console/menu.js
@@ -223,7 +235,7 @@ pub fn need_route(kind: &str, room: &str, act: &str, args: &Value) -> String {
                 if let Some(s) = &station { return format!("guild/members/station/{s}"); }
             }
         }
-        if let Some(s) = station { return format!("energy/grid/{s}"); }
+        if let Some(s) = station { return format!("energy/stations/{s}"); }
     }
     let pick = |table: &[(&str, &'static str)], key: &str| table.iter().find(|(k, _)| *k == key).map(|(_, r)| *r);
     pick(NEED, kind).or_else(|| pick(NEED_ROOM, room)).unwrap_or("armada").to_string()
@@ -503,7 +515,7 @@ mod tests {
     fn busy() -> Value {
         json!({
             "verdict": "ok", "trouble": "", "alpha_today": 10_792e6, "needs": 2,
-            "need_rows": [{ "title": "Raid on 2-8812", "route": "map/2-8812" }, { "title": "3 members dark", "route": "energy/grid/4-17" }],
+            "need_rows": [{ "title": "Raid on 2-8812", "route": "map/2-8812" }, { "title": "3 members dark", "route": "energy/stations/4-17" }],
             "power_used_pct": 84, "headroom_mw": 1_500_000.0, "replicants": 3038, "cluster_in_sync": true, "cluster_to": "1-271",
             "chat": true, "unread": 3, "orders_blocked": 1, "proofs": 14, "hash_rate": "412 MH/s", "raids": ["2-8812"],
             "block": 2_612_440u64, "planet": "2-223", "alpha_held": 7546.0, "alpha_per_hour": 95e6, "ore": 12.0,
@@ -548,7 +560,7 @@ mod tests {
         let picks: Vec<Option<Pick>> = rows(&p).iter().map(|r| pick(&r.id)).collect();
         let route = |r: &str| Some(Pick::Route(r.into()));
         // "Messages · 3 unread" is the Console's page (route comms); "Open Messages" is the Messages window.
-        assert_eq!(picks[..12], [Some(Pick::Menu), route("map/2-8812"), route("energy/grid/4-17"), route("energy/power"), route("armada/replicate"),
+        assert_eq!(picks[..12], [Some(Pick::Menu), route("map/2-8812"), route("energy/stations/4-17"), route("energy/power"), route("armada/replicate"),
             route("cluster/cluster"), route("comms"), route("map/2-223"), route("map/2-8812"), Some(Pick::Game), Some(Pick::Console), Some(Pick::MessagesWindow)]);
         assert_eq!(picks[12..20], ["armada", "energy", "assets", "guild", "cluster", "lab", "sim", "settings"].map(route));
         assert_eq!(picks[20], Some(Pick::Pet));
@@ -633,7 +645,7 @@ mod tests {
         assert_eq!(ids.len(), CATALOGUE.len());
         for (route, _) in ROOMS { assert!(console_route(route).is_ok(), "{route}"); }
         for (_, route) in NEED.iter().chain(NEED_ROOM) { assert!(console_route(route).is_ok(), "{route}"); }
-        for route in ["map/2-223", "comms", "energy/grid/4-17"] { assert!(console_route(route).is_ok(), "{route}"); }
+        for route in ["map/2-223", "comms", "energy/stations/4-17"] { assert!(console_route(route).is_ok(), "{route}"); }
         let d = TraySettings::default();
         assert!(known(&d.title).is_some() && d.items.iter().all(|i| known(i).is_some_and(|r| r.menu)));
     }
@@ -660,19 +672,25 @@ mod tests {
         // The three rows that name their object open it.
         assert_eq!(need_route("raid_on_us", "military", "map", &json!({ "planet_id": "2-9" })), "map/2-9");
         assert_eq!(need_route("rally", "military", "map", &json!({ "planet": "2-9" })), "map/2-9");
-        assert_eq!(need_route("dark", "industry", "feed", &json!({ "substation_id": "4-17" })), "energy/grid/4-17");
+        assert_eq!(need_route("dark", "industry", "feed", &json!({ "substation_id": "4-17" })), "energy/stations/4-17");
         // A player with no power is opened where that player is (the same rule as needRoute in menu.js).
         assert_eq!(need_route("dark", "industry", "feed", &json!({ "substation_id": "4-1", "dark": [{ "id": "1-4384", "ours": false }] })), "guild/members/player/1-4384");
         assert_eq!(need_route("dark", "industry", "feed", &json!({ "substation_id": "4-1", "dark": [{ "id": "1-271", "ours": true }] })), "armada/roster/1-271");
         assert_eq!(need_route("dark", "industry", "feed", &json!({ "substation_id": "4-1", "dark": [{ "id": "1-4384", "ours": false }, { "id": "1-9", "ours": false }] })), "guild/members/station/4-1");
-        assert_eq!(need_route("dark", "industry", "feed", &json!({ "substation_id": "4-1", "dark": [{ "id": "1-271", "ours": true }, { "id": "1-272", "ours": true }] })), "energy/grid/4-1");
-        assert_eq!(need_route("dark", "industry", "feed", &json!({ "substation_id": "4-1", "dark": [{ "id": "1-271", "ours": true }], "sources": [{ "from": "1-194", "kw": 2 }] })), "energy/grid/4-1");
+        assert_eq!(need_route("dark", "industry", "feed", &json!({ "substation_id": "4-1", "dark": [{ "id": "1-271", "ours": true }, { "id": "1-272", "ours": true }] })), "energy/stations/4-1");
+        assert_eq!(need_route("dark", "industry", "feed", &json!({ "substation_id": "4-1", "dark": [{ "id": "1-271", "ours": true }], "sources": [{ "from": "1-194", "kw": 2 }] })), "energy/stations/4-1");
         assert!(MENU_JS.contains("'guild/members/player/' + dark[0].id") && MENU_JS.contains("'guild/members/station/' + args.substation_id") && MENU_JS.contains("'armada/roster/' + dark[0].id"));
+        // Someone asking to join opens the guild they asked (the same rule as needRoute in menu.js).
+        assert_eq!(need_route("join", "galaxy", "approve", &json!({ "guild_id": "0-18" })), "guild/members/0-18");
+        assert!(MENU_JS.contains("'guild/members/' + args.guild_id"));
+        assert_eq!(need_route("invite", "galaxy", "open", &json!({ "guild_id": "0-9", "player_id": "1-61" })), "comms/dm/1-61");
+        assert_eq!(need_route("invite", "galaxy", "open", &json!({ "guild_id": "0-9" })), "guild/members/0-9");
+        assert!(MENU_JS.contains("'comms/dm/' + args.player_id"));
         assert_eq!(need_route("raid_on_us", "military", "map", &json!({ "planet_id": "1-9" })), "armada/raids", "an id of another kind is not a planet");
         assert_eq!(need_route("raid_on_us", "military", "shoot", &json!({ "planet_id": "2-9" })), "armada/raids");
         // Every kind Rust can raise has its screen, by the name it is serialized under.
         use crate::mcp::needs_you::NeedKind::*;
-        for kind in [RaidOnUs, Response, Unguarded, RaidAdvise, Agent, Join, Dark, Rally, WarPlan] {
+        for kind in [RaidOnUs, Response, Unguarded, RaidAdvise, Agent, Join, Dark, Rally, WarPlan, Invite] {
             assert!(NEED.iter().any(|(k, _)| *k == snake(&kind)), "{kind:?}");
         }
     }

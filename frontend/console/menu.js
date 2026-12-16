@@ -6,7 +6,7 @@
  * a pick goes:
  *
  *   ConsoleMenu.mount(fit, {
- *     go(route),            // a Console route without its '#': 'energy/grid'
+ *     go(route),            // a Console route without its '#': 'energy/stations'
  *     close(),              // put the menu away
  *     rooms(),              // [{id, label, about, subs: [[id, LABEL]]}] (default: ConsoleMenu.ROOMS)
  *     needs(),              // optional: open the needs-you panel; without it each need is its own row
@@ -25,7 +25,7 @@
   /* The rail, as the rooms register themselves (sx-menu.test.mjs holds the two together). */
   const ROOMS = [
     { id: 'armada', label: 'ARMADA', subs: [['orders', 'ORDERS'], ['roster', 'ROSTER'], ['replicate', 'REPLICATE'], ['behaviours', 'BEHAVIOURS'], ['raids', 'RAIDS']] },
-    { id: 'energy', label: 'ENERGY', subs: [['power', 'POWER'], ['grid', 'GRID'], ['market', 'MARKET'], ['offers', 'OFFERS']] },
+    { id: 'energy', label: 'ENERGY', subs: [['power', 'POWER'], ['outlook', 'OUTLOOK'], ['allocations', 'ALLOCATIONS'], ['stations', 'STATIONS'], ['market', 'MARKET'], ['offers', 'OFFERS']] },
     { id: 'assets', label: 'ASSETS', subs: [['holdings', 'HOLDINGS'], ['ore', 'ORE'], ['send', 'SEND'], ['sweep', 'SWEEP'], ['history', 'HISTORY']] },
     { id: 'guild', label: 'GUILD', subs: [['command', 'COMMAND'], ['members', 'MEMBERS'], ['token', 'TOKEN'], ['diplomacy', 'DIPLOMACY'], ['inbox', 'INBOX']] },
     { id: 'cluster', label: 'WORK', subs: [['queue', 'QUEUE'], ['cluster', 'CLUSTER'], ['engine', 'ENGINE']] },
@@ -47,7 +47,8 @@
   /* Where a needs-you row is fixed. One table for the panel (needs.js) and the menu. */
   const NEED = {
     raid_on_us: 'armada/raids', response: 'armada/raids', unguarded: 'armada/orders/defend', raid_advise: 'armada/raids',
-    agent: 'settings/status/agents', join: 'guild/members', dark: 'energy/grid', rally: 'guild/command', war_plan: 'guild/command',
+    agent: 'settings/status/agents', join: 'guild/members', dark: 'energy/stations', rally: 'guild/command', war_plan: 'guild/command',
+    invite: 'guild/inbox',
   };
   const NEED_ROOM = { military: 'armada', industry: 'energy', galaxy: 'guild', system: 'settings', now: 'armada' };
   function needRoute(row) {
@@ -55,6 +56,11 @@
     if (said(row && row.route)) return row.route.replace(/^#/, '');
     if (row.kind === 'raid_on_us' && plan.act === 'map' && isId(args.planet_id, 2)) return 'map/' + args.planet_id;
     if (row.kind === 'rally' && plan.act === 'map' && isId(args.planet, 2)) return 'map/' + args.planet;
+    /* Someone asking to join opens the guild they asked, which may be a founder's and not the one you serve in. */
+    if (row.kind === 'join' && isId(args.guild_id, 0)) return 'guild/members/' + args.guild_id;
+    /* An invitation: the conversation it is in, or the guild's own members when there is none. */
+    if (row.kind === 'invite' && isId(args.player_id, 1)) return 'comms/dm/' + args.player_id;
+    if (row.kind === 'invite' && isId(args.guild_id, 0)) return 'guild/members/' + args.guild_id;
     if (row.kind === 'dark') {
       /* A player with no power is opened where that player IS: your replicant on the roster, anyone else among the
          guild's members (several: the members on that station). A row that carries a sized Feed, or names no one,
@@ -64,11 +70,11 @@
          for carried on the address (Energy reads ?need=<watts>&for=<player>). */
       if (dark.length === 1 && !sized && !dark[0].ours && isId(args.substation_id, 4)) {
         const need = Math.round(Number(args.need_share_mw) / 1000);
-        return 'energy/grid/allocate/' + args.substation_id + '?' + (need > 0 ? 'need=' + need + '&' : '') + 'for=' + dark[0].id;
+        return 'energy/allocations/new/' + args.substation_id + '?' + (need > 0 ? 'need=' + need + '&' : '') + 'for=' + dark[0].id;
       }
       if (dark.length === 1 && !sized) return dark[0].ours ? 'armada/roster/' + dark[0].id : 'guild/members/player/' + dark[0].id;
       if (dark.length > 1 && !sized && dark.some(d => !d.ours) && isId(args.substation_id, 4)) return 'guild/members/station/' + args.substation_id;
-      if (isId(args.substation_id, 4)) return 'energy/grid/' + args.substation_id;
+      if (isId(args.substation_id, 4)) return 'energy/stations/' + args.substation_id;
     }
     return NEED[row.kind] || NEED_ROOM[row.room] || 'armada';
   }
@@ -80,7 +86,7 @@
     1: ['Player', id => [['Message', 'comms/dm/' + id, 'talk'], ['Send', 'assets/send/to/' + id], ['Awards', 'lab/dossier/' + id + '/awards'], ['Hulls', 'lab/dossier/' + id + '/hulls'], ['Versus', 'lab/dossier/' + id + '/versus']]],
     2: ['Planet', id => [['Watch on the map', 'map/' + id], ['Messages', 'comms/object/' + id, 'talk'], ['Raid history', 'lab/history/raid/' + id]]],
     3: ['Reactor', () => []],
-    4: ['Substation', id => [['Open on the grid', 'energy/grid/' + id]]],
+    4: ['Substation', id => [['Open in Energy', 'energy/stations/' + id]]],
     5: ['Struct', id => [['Activate or deactivate', 'lab/dossier/' + id]]],
     6: ['Allocation', () => []],
     9: ['Fleet', id => [['Watch on the map', 'map/' + id], ['Messages', 'comms/object/' + id, 'talk']]],

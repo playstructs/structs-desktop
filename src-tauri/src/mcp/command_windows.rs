@@ -296,6 +296,11 @@ fn desktop_route(route: &str) -> bool {
     let parts: Vec<&str> = route.split('/').collect();
     let number = |n: &str| !n.is_empty() && n.len() <= 9 && n.bytes().all(|b| b.is_ascii_digit());
     let id = |s: &str, kind: &str| s.split_once('-').is_some_and(|(k, n)| k == kind && number(n));
+    let add_power_query = |q: &str| q.split('&').all(|pair| match pair.split_once('=') {
+        Some(("need" | "give", watts)) => number(watts),
+        Some(("for", player)) => id(player, "1"),
+        _ => false,
+    });
     let object = |s: &str| ["0", "1", "2", "3", "4", "5", "6", "9", "10", "11"].iter().any(|kind| id(s, kind));
     let event = |s: &str| s.strip_prefix("%24").is_some_and(|e| encoded_matrix_segment(e, 254));
     let name = |s: &str| !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'));
@@ -330,13 +335,24 @@ fn desktop_route(route: &str) -> bool {
             // Add power may carry what is needed and who for: `4-1?need=<watts>&for=<player>`.
             ["grid", "allocate", station] => {
                 let (station, query) = station.split_once('?').map_or((*station, None), |(s, q)| (s, Some(q)));
-                id(station, "4") && query.is_none_or(|q| q.split('&').all(|pair| match pair.split_once('=') {
-                    Some(("need", watts)) => number(watts),
-                    Some(("for", player)) => id(player, "1"),
-                    _ => false,
-                }))
+                id(station, "4") && query.is_none_or(add_power_query)
             }
             ["grid", "guild", guild] => id(guild, "0"),
+            // Where power goes, and the stations it goes to (console/energy-grid.js).
+            ["allocations"] | ["allocations", "new"] | ["stations"] | ["stations", "new" | "guild"] => true,
+            ["allocations", "new", "from", source] | ["stations", "new", "from", source] => id(source, "0") || id(source, "1") || id(source, "4"),
+            ["allocations", "new", station] => {
+                let (station, query) = station.split_once('?').map_or((*station, None), |(s, q)| (s, Some(q)));
+                id(station, "4") && query.is_none_or(add_power_query)
+            }
+            ["allocations", allocation] | ["stations", "new", "on", allocation] => id(allocation, "6"),
+            ["stations", "guild", guild] => id(guild, "0"),
+            ["stations", station] | ["stations", station, "cap" | "players" | "close" | "fit"] => id(station, "4"),
+            // The graphs (console/energy-power.js): the flow with a route or the spare in hand, the day ahead, a loss played out.
+            ["power", "spare"] | ["outlook"] | ["outlook", "lose"] | ["market", "sell"] => true,
+            ["power", "route", route] => id(route, "6"),
+            ["outlook", subject] | ["outlook", "lose", subject] => id(subject, "0") || id(subject, "1") || id(subject, "4"),
+            ["outlook", "lose", subject, loss] => (id(subject, "0") || id(subject, "1") || id(subject, "4")) && ["0", "3", "4", "5", "6"].iter().any(|k| id(loss, k)),
             ["market", provider] => id(provider, "10"),
             ["offers", offer] => id(offer, "10") || id(offer, "11"),
             _ => false,
@@ -358,11 +374,12 @@ fn desktop_route(route: &str) -> bool {
                 ("command", ["rally", "for", player]) => id(player, "1"),
                 ("command", ["rally" | "plan", post]) => event(post),
                 ("command", ["plan", post, "reader", player]) => event(post) && id(player, "1"),
-                ("members", ["raid-unread" | "admit" | "ranks" | "rank"]) => true,
+                ("members", ["raid-unread" | "admit" | "invite" | "ranks" | "rank"]) => true,
                 ("members", ["station", station]) => id(station, "4"),
-                ("members", ["player" | "admit", player]) => id(player, "1"),
+                ("members", ["player" | "admit" | "invite", player]) => id(player, "1"),
                 ("token", ["send" | "bank" | "buy"]) => true,
                 ("diplomacy", ["targets"]) => scoped,
+                ("inbox", ["code"]) => !scoped,
                 _ => false,
             }
         }
@@ -990,6 +1007,10 @@ mod tests {
         accepts(&["energy/power", "energy/power/margins", "energy/power/infuse", "energy/power/infuse/250", "energy/power/defuse/3-2",
             "energy/power/defuse/3-2/1-61", "energy/power/move/3-2", "energy/power/move/3-2/1-61", "energy/grid", "energy/grid/4-17",
             "energy/grid/4-17/cap", "energy/grid/allocate", "energy/grid/allocate/4-17", "energy/grid/allocate/4-1?need=10300&for=1-4384", "energy/grid/allocate/4-1?for=1-4384", "energy/grid/guild", "energy/grid/guild/0-12", "energy/vault/to/1-61",
+            "energy/allocations", "energy/allocations/6-17", "energy/allocations/new", "energy/allocations/new/4-1", "energy/allocations/new/4-1?need=10300&for=1-4384", "energy/allocations/new/from/0-9",
+            "energy/stations", "energy/stations/4-17", "energy/stations/4-17/cap", "energy/stations/4-17/players", "energy/stations/4-17/close", "energy/stations/new", "energy/stations/new/from/1-61",
+            "energy/stations/new/on/6-17", "energy/stations/guild", "energy/stations/guild/0-12", "energy/stations/4-17/fit", "energy/allocations/new/4-1?give=33000",
+            "energy/power/route/6-17", "energy/power/spare", "energy/outlook", "energy/outlook/4-17", "energy/outlook/0-9", "energy/outlook/lose", "energy/outlook/lose/1-194", "energy/outlook/lose/1-194/5-9", "energy/market/sell",
             "energy/market", "energy/market/10-8", "energy/market/shortfall", "energy/offers", "energy/offers/new", "energy/offers/10-8",
             "energy/offers/11-84", "energy/vault"]);
         // Holdings and Send live in Assets; the older Vault addresses still open (the page moves them).
@@ -1001,6 +1022,8 @@ mod tests {
             "assets/..", "assets/send/../x", "assets/send/asset/."]);
         assert_eq!(console_root("assets/send/to/1-61"), "assets");
         assert!(is_console_label("console-assets"));
+        refuses(&["energy/allocations/4-1", "energy/allocations/new/6-1", "energy/allocations/new/4-1?go=1", "energy/allocations/new/from/5-1", "energy/stations/6-1", "energy/stations/4-1/delete",
+            "energy/stations/new/on/4-1", "energy/stations/guild/4-1", "energy/power/route/4-1", "energy/outlook/6-1", "energy/outlook/lose/1-194/9-1", "energy/outlook/lose/1-194/5-9/x"]);
         refuses(&["energy/power/infuse/2.5", "energy/power/infuse/-1", "energy/power/infuse/1234567890123456", "energy/power/defuse",
             "energy/power/defuse/4-2", "energy/power/move/3-2/0-61", "energy/power/move/3-2/1-61/extra", "energy/grid/3-17",
             "energy/grid/4-17/other", "energy/grid/allocate/0-17", "energy/grid/allocate/4-1?need=x&for=1-4384", "energy/grid/allocate/4-1?for=2-4384", "energy/grid/allocate/4-1?go=1", "energy/grid/guild/4-12", "energy/market/11-8", "energy/offers/4-8",
@@ -1021,7 +1044,8 @@ mod tests {
         refuses(&["guild/command/rally/for/0-89", "guild/command/rally/raid", "guild/command/rally/%24", "guild/command/rally/%24bad%00",
             "guild/command/plan/%24post/reader/0-12", "guild/command/plan/%24post/extra", "guild/command/found/extra",
             "guild/members/station/1-37", "guild/members/player", "guild/members/player/4-89", "guild/members/rank/1-89",
-            "guild/token/mint", "guild/diplomacy/targets", "guild/inbox/0-12/extra", "guild/command/0-12/0-13"]);
+            "guild/token/mint", "guild/diplomacy/targets", "guild/inbox/0-12/extra", "guild/command/0-12/0-13", "guild/inbox/0-12/code", "guild/inbox/code/0-12", "guild/members/invite/0-12"]);
+        accepts(&["guild/inbox/code", "guild/members/invite", "guild/members/0-12/invite/1-89", "guild/command/settings/0-12/owner"]);
     }
 
     #[test]
@@ -1244,7 +1268,7 @@ mod tests {
     #[test]
     fn every_menu_pick_is_a_console_route() {
         accepts(&["armada", "armada/orders", "armada/roster", "armada/replicate", "armada/behaviours", "armada/raids",
-            "energy", "energy/power", "energy/grid", "energy/market", "energy/offers", "energy/vault",
+            "energy", "energy/power", "energy/outlook", "energy/allocations", "energy/stations", "energy/grid", "energy/market", "energy/offers", "energy/vault",
             "guild", "guild/command", "guild/members", "guild/token", "guild/diplomacy", "guild/inbox",
             "cluster", "cluster/queue", "cluster/cluster", "cluster/engine",
             "lab", "lab/stats", "lab/telemetry", "lab/grass", "lab/history", "lab/dossier", "lab/record", "lab/record/hulls", "lab/record/versus",
@@ -1259,7 +1283,7 @@ mod tests {
             "lab/lookup/object/5-812", "lab/lookup/object/6-4", "lab/lookup/object/9-88", "lab/lookup/object/10-3", "lab/lookup/object/11-9",
             "guild/members/0-12", "guild/diplomacy/0-12", "comms/dm/1-61", "lab/record/1-61", "lab/record/hulls/1-61", "lab/record/versus/1-61",
             "comms/object/2-223", "comms/object/9-88",
-            "lab/history/raid/2-223", "energy/grid/4-17", "energy/market/10-3", "energy/offers/11-9",
+            "lab/history/raid/2-223", "energy/grid/4-17", "energy/stations/4-17", "energy/market/10-3", "energy/offers/11-9",
             "armada/orders/defend", "settings/status/agents", "armada/orders/standdown", "armada/orders/targets", "armada/orders/harvest",
             "assets", "assets/holdings", "assets/ore", "assets/send", "assets/sweep", "assets/history", "assets/send/to/1-61", "lab/history/hour", "settings/settings/text"]);
         accepts(&["settings/settings/text/xlarge", "settings/settings/text/small"]);

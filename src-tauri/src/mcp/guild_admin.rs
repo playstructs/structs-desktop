@@ -798,7 +798,7 @@ pub mod bank {
 // ── Chain reads ─────────────────────────────────────────────────────────────
 
 /// Every row of a list endpoint, following `next_key` (v0.22 pages hold 1000).
-async fn walk(client: &CosmosClient, path: &str, list_key: &str) -> Result<Vec<Value>, String> {
+pub(crate) async fn walk(client: &CosmosClient, path: &str, list_key: &str) -> Result<Vec<Value>, String> {
     let mut rows = Vec::new();
     let mut key: Option<String> = None;
     for _ in 0..50 {

@@ -44,10 +44,10 @@ check('the feed is asked for the latest lines overall', calls(w, 'mcp_feed_lines
 await press(w, p, 'MAP');
 check('a raid on us opens its planet on the map', calls(w, 'mcp_raid_view_open').at(-1)?.args.planetId === '2-223');
 await press(w, p, 'FEED');
-check('a dark substation goes to its place on the grid', w.location.hash === '#energy/grid/4-7' && !floats(w).length);
+check('a dark substation goes to its place on the grid', w.location.hash === '#energy/stations/4-7' && !floats(w).length);
 p = await openIt(w);
 await press(w, p, 'REVIEW');
-check('a join request goes to guild members', w.location.hash === '#guild/members');
+check('a join request goes to the members of the guild that was asked', w.location.hash === '#guild/members/0-1');
 p = await openIt(w);
 await press(w, p, 'POWER');
 check('the power line goes to power', w.location.hash === '#energy/power');
@@ -164,13 +164,13 @@ check('route followed', w.location.hash === '#armada/orders/raid');
   check('W1: the row ends with that player\'s doors', p2.querySelector('.sx-doors a.door').getAttribute('aria-label') === 'Message BOLO');
   check('W1: someone else\'s player with no power leads to the fix: ADD POWER', row.dataset.verb === 'ADD POWER');
   await press(w2, p2, 'ADD POWER');
-  check('W1: the row lands on the fix: the station\'s allocate form, the watts needed and the player carried on the address', w2.location.hash === '#energy/grid/allocate/4-1?need=7900&for=1-4384', w2.location.hash);
+  check('W1: the row lands on the fix: the station\'s allocate form, the watts needed and the player carried on the address', w2.location.hash === '#energy/allocations/new/4-1?need=7900&for=1-4384', w2.location.hash);
   check('D12: a status line is not a need: tagged STATUS · 1 and drawn quiet, so the count (1) is what the needs are', /NEEDS YOU · 1/.test(t2) && /STATUS · 1/.test(t2) && p2.querySelectorAll('a.sx-row.sx-warn, a.sx-row.sx-bad').length === 1 && p2.querySelector('a.sx-row[data-status]').classList.contains('sx-quiet'), t2);
   const N = w2.ConsoleMenu.needRoute;
   const withDark = dark => ({ kind: 'dark', room: 'industry', plan: { act: 'feed', args: { substation_id: '4-1', dark } } });
   check('W1: your own replicant opens on the roster; several players on the station\'s members; a sized Feed on the station', N(withDark([{ id: '1-271', ours: true }])) === 'armada/roster/1-271'
-    && N(withDark([{ id: '1-4384', ours: false }, { id: '1-9', ours: false }])) === 'guild/members/station/4-1' && N(withDark([{ id: '1-271', ours: true }, { id: '1-272', ours: true }])) === 'energy/grid/4-1'
-    && N({ kind: 'dark', plan: { args: { substation_id: '4-1', dark: [{ id: '1-271', ours: true }], sources: [{ from: '1-194', kw: 2 }] } } }) === 'energy/grid/4-1' && N({ kind: 'dark', plan: { args: { substation_id: '4-7' } } }) === 'energy/grid/4-7');
+    && N(withDark([{ id: '1-4384', ours: false }, { id: '1-9', ours: false }])) === 'guild/members/station/4-1' && N(withDark([{ id: '1-271', ours: true }, { id: '1-272', ours: true }])) === 'energy/stations/4-1'
+    && N({ kind: 'dark', plan: { args: { substation_id: '4-1', dark: [{ id: '1-271', ours: true }], sources: [{ from: '1-194', kw: 2 }] } } }) === 'energy/stations/4-1' && N({ kind: 'dark', plan: { args: { substation_id: '4-7' } } }) === 'energy/stations/4-7');
   w2 = await start({ mcp_needs_you: { count: 1, rows: [bolo], status: [economy] }, matrix_refs: () => { throw new Error('down'); } });
   p2 = await openIt(w2); await settle(w2, 80);
   check('W1: with no name to be had the id is said to be a player', /PLAYER 1-4384NO POWER/.test(txt(p2)), txt(p2));

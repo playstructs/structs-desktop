@@ -217,6 +217,7 @@ impl EnergyCache {
 static SLOW: LazyLock<Mutex<EnergyCache>> = LazyLock::new(|| Mutex::new(EnergyCache::default()));
 
 pub(super) fn invalidate() {
+    crate::mcp::power_outlook::changed();
     if let Ok(mut s) = SLOW.lock() {
         s.invalidate();
     }

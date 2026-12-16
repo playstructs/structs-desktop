@@ -26,6 +26,7 @@
     dark: ['unpowered', 'text-warning', 'FEED'],
     rally: ['beacon', 'accent-destructive', 'ANSWER'],
     war_plan: ['guild', 'text-warning', 'OPEN'],
+    invite: ['guild', 'text-warning', 'REVIEW'],
   };
   const ROOM = { military: '#armada', industry: '#energy', galaxy: '#guild', system: '#settings', now: '#armada' };
   /* Where a status line's door leads in this window. */
@@ -49,7 +50,9 @@
     if (row.kind === 'agent' && asking(row)) return [k[0], k[1], k[2], () => answer(row)];
     /* FEED is said only where the row opens the station that is fed; a row that opens the player says OPEN. */
     if (row.kind === 'dark' && !route.startsWith('energy/')) return [k[0], k[1], 'OPEN', open];
-    if (row.kind === 'dark' && route.startsWith('energy/grid/allocate')) return [k[0], k[1], 'ADD POWER', open];
+    if (row.kind === 'dark' && route.startsWith('energy/allocations/new')) return [k[0], k[1], 'ADD POWER', open];
+    /* REVIEW an invitation; one of yours that could not be carried out says RETRY (the backend's own word). */
+    if (row.kind === 'invite') return [k[0], k[1], K.up(said(row.plan && row.plan.label) || k[2]), open];
     if (k) return [k[0], k[1], route.startsWith('map/') ? 'MAP' : k[2], open];
     return ['attention', 'text-warning', 'OPEN', open];
   }

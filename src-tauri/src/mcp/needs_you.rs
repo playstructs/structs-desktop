@@ -88,6 +88,8 @@ pub enum NeedKind {
     Rally,
     /// r24 G10: a War plan published to the guild, with settings to adopt.
     WarPlan,
+    /// An invitation to a guild to answer, or one of ours that could not be carried out.
+    Invite,
 }
 
 impl NeedKind {
@@ -98,7 +100,7 @@ impl NeedKind {
             // C1:2m / 4a: the rally and the War plan are counted in Military.
             NeedKind::Rally | NeedKind::WarPlan => Room::Military,
             NeedKind::Dark => Room::Industry,
-            NeedKind::Join => Room::Galaxy,
+            NeedKind::Join | NeedKind::Invite => Room::Galaxy,
             NeedKind::Agent => Room::Now,
         }
     }
@@ -109,7 +111,7 @@ impl NeedKind {
             NeedKind::Unguarded => Some("struct_unguarded"),
             NeedKind::Join => Some("join_request"),
             NeedKind::Dark => Some("member_offline"),
-            NeedKind::RaidAdvise | NeedKind::Agent | NeedKind::Rally | NeedKind::WarPlan => None,
+            NeedKind::RaidAdvise | NeedKind::Agent | NeedKind::Rally | NeedKind::WarPlan | NeedKind::Invite => None,
         }
     }
 }
@@ -1079,6 +1081,7 @@ pub fn compute() -> Vec<NeedRow> {
     rows.extend(unguarded_rows(&cmd_ships()));
     rows.extend(raid_advise_rows(&live_raids(now)));
     rows.extend(agent_rows(&crate::mcp::ui_bridge::open_asks()));
+    rows.extend(crate::mcp::guild_invite::needs_rows());
     let mut dark = dark_rows(&dark_subs());
     stamp_since(&mut dark, now);
     rows.extend(dark);
@@ -1321,10 +1324,10 @@ pub fn row_scope(row: &NeedRow, primary: Option<&str>, team: &std::collections::
         }
         NeedKind::RaidAdvise => {}
         // A guild's rally or War plan belongs to its guild (and to me: it waits on me).
-        NeedKind::Rally | NeedKind::WarPlan => {
+        NeedKind::Rally | NeedKind::WarPlan | NeedKind::Invite => {
             rs.me = true;
             rs.armada = true;
-            if let Some(g) = arg("guild") {
+            if let Some(g) = arg("guild").or_else(|| arg("guild_id")) {
                 rs.guilds.push(g);
             }
         }

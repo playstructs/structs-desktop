@@ -69,6 +69,10 @@ pub struct Message {
     pub ping: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guild_plan: Option<Value>,
+    /// An invitation to a guild, or the answer to one (`structs.invite`,
+    /// mcp/guild_invite.rs). Validated whole or absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub invite: Option<Value>,
     /// Somebody changed this after sending it. Shown, never hidden: a message
     /// that quietly becomes different text is how a conversation gets
     /// rewritten under the people reading it.
@@ -1269,7 +1273,7 @@ fn gap_marker(room_id: &str, room: &Value) -> Message {
     Message {
         event_id: format!("gap:{}:{}", room_id, token),
         thread_root: None,
-        work: None, sim: None, ping: None, guild_plan: None,
+        work: None, sim: None, ping: None, guild_plan: None, invite: None,
         edited: false,
         reactions: Vec::new(),
         reply_to: None,
@@ -1891,6 +1895,7 @@ fn render_event(ev: &Value, gs: &GuildState, room_id: &str, me: &str) -> Option<
         sim: super::sim::parse_event(etype, &content, &body),
         guild_plan,
         ping: if etype == "m.room.message" { super::ping::parse(&content) } else { None },
+        invite: if etype == "m.room.message" { crate::mcp::guild_invite::parse(&content) } else { None },
         edited: false,
         reactions: Vec::new(),
         reply_to,
@@ -3335,6 +3340,7 @@ pub fn start_sync(app: tauri::AppHandle, guild_id: String) {
                             // hold a key for.
                             crate::mcp::crew_submit::absorb_result_frames(&app, &guild_id, &room_id, &messages);
                         }
+                        crate::mcp::guild_invite::on_messages(&app, &guild_id, &room_id, &messages);
                         let _ = crate::mcp::events::emit_matrix(&app, 
                             "matrix::timeline",
                             json!({
@@ -6896,7 +6902,7 @@ mod tests {
     fn machine_lines_are_not_talk() {
         let msg = |ts: u64, kind: &'static str, work: bool| Message {
             event_id: format!("${ts}"),
-            thread_root: None, work: work.then(|| json!({ "kind": "found" })), sim: None, ping: None, guild_plan: None, edited: false,
+            thread_root: None, work: work.then(|| json!({ "kind": "found" })), sim: None, ping: None, guild_plan: None, invite: None, edited: false,
             reactions: Vec::new(), reply_to: None, reply_sender: None,
             reply_excerpt: None,
             sender: "@1-61:h".into(), sender_name: "JPEG".into(), sender_tag: None,
@@ -6913,7 +6919,7 @@ mod tests {
     fn a_backfill_keeps_what_arrived_during_it() {
         let msg = |id: &str, body: &str| Message {
             event_id: id.to_string(),
-            thread_root: None, work: None, sim: None, ping: None, guild_plan: None, edited: false,
+            thread_root: None, work: None, sim: None, ping: None, guild_plan: None, invite: None, edited: false,
             reactions: Vec::new(), reply_to: None, reply_sender: None,
             reply_excerpt: None,
             sender: "@1-61:h".into(), sender_name: "JPEG".into(), sender_tag: None,
@@ -7280,7 +7286,7 @@ mod tests {
             reply_sender: None,
             reply_excerpt: None,
             thread_root: None,
-            work: None, sim: None, ping: None, guild_plan: None,
+            work: None, sim: None, ping: None, guild_plan: None, invite: None,
             edited: false,
             mxc: None,
             width: None,

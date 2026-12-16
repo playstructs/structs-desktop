@@ -1250,6 +1250,24 @@
       if(result?.ok!==true)throw Error('Purchase acknowledgement unavailable.');return result;
     },
     guildRecord: id => read('terminal_tearsheet',{id}),
+    /* Invitations with a rank and rights, and a guild's owner (guild_invite.rs). The app re-reads the chain for every one
+       of these; `reviewed` is the preview's own list of what is signed, and the app refuses when anything in it has moved. */
+    inviteLookup: (guild,query) => read('mcp_invite_lookup',{guild,query}),
+    invites: (guild=null) => read('mcp_invites',{guild}),
+    inviteSend: ({guild,to,rank,rights,station=null}) => read('mcp_invite_send',{guild,to,rank,rights,station}),
+    inviteState: id => read('mcp_invite_state',{id}),
+    inviteWithdraw: id => read('mcp_invite_withdraw',{id}),
+    inviteDecline: id => read('mcp_invite_decline',{id}),
+    inviteAccept: (id,own,label=null) => read('mcp_invite_accept',{id,own,label}),
+    invitePrepare: (guild,label=null) => read('mcp_invite_prepare',{guild,label}),
+    inviteAccounts: () => read('mcp_invite_accounts'),
+    inviteDiscard: address => read('mcp_invite_discard',{address}),
+    inviteAdmit: (guild,{code=null,id=null,rank=null,rights=null}) => read('mcp_invite_admit',{guild,code,id,rank,rights}),
+    memberPreview: (guild,player,rank,rights) => read('mcp_member_preview',{guild,player,rank,rights}),
+    memberSet: ({guild,player,rank,rights,reviewed}) => read('mcp_member_set',{guild,player,rank,rights,reviewed}),
+    ownerGoes: guild => read('mcp_owner_goes',{guild}),
+    ownerPreview: (guild,player,holder,stay) => read('mcp_owner_preview',{guild,player,holder,stay}),
+    ownerSign: ({guild,player,holder,stay,typed,reviewed}) => read('mcp_owner_sign',{guild,player,holder,stay,typed,reviewed}),
     guildInbox: () => read('terminal_guild_inbox'),
     guildEntry: guildId => read('terminal_guild_door',{guildId}),
     guildMembership: guildId => read('terminal_guild_membership',{guildId}),
@@ -1372,6 +1390,22 @@
     /* Energy, guild */
     sendLookup: query => read('mcp_send_lookup', { query }),
     heldGuilds: () => read('mcp_held_guilds'),
+    /* Energy ▸ Allocations and Stations (power_grid.rs): your sources, the allocations you run, every station with
+       its guilds; one station opened; an act's preview, and the act signed against that preview's key. */
+    grid: () => read('mcp_grid'),
+    gridStations: () => read('mcp_grid_stations'),
+    /* What your power will do (power_outlook.rs): the four answers over the grid, the day ahead, each loss played out
+       (as if an allocation carried other power, when asked), and what the market rented each of the last thirty days. */
+    powerOverview: () => read('mcp_power_overview'),
+    powerOutlook: subject => read('mcp_power_outlook',subject?{subject}:{}),
+    powerLosses: (subject,loss,route) => read('mcp_power_losses',{...(subject?{subject}:{}),...(loss?{loss}:{}),...(route?{allocation:route.id,powerMw:route.power_mw}:{})}),
+    powerRented: () => read('mcp_power_rented'),
+    gridStation: (station,view,find,page) => read('mcp_grid_station',{station,...(view?{view}:{}),...(find?{find}:{}),...(page?{page}:{})}),
+    gridPreview: (act,args) => read('mcp_grid_preview',{act,args}),
+    async gridAct(act,args,reviewed) {
+      if (!/^[0-9a-f]{64}$/.test(reviewed||'')) throw Error('Review it first.');
+      return read('mcp_grid_act',{act,args,reviewed});
+    },
     foundPlan: () => read('terminal_found_plan_get'),
     foundPlanPreview: choices => read('terminal_found_plan_preview', { choices }),
     foundPlanStart: choices => read('terminal_found_plan_start', choices ? { choices } : {}),

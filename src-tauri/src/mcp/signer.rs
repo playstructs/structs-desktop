@@ -120,6 +120,10 @@ pub fn need_of(verb: &str) -> Need {
         "allocate" => n(bits::SOURCE_ALLOCATION, "Source allocation"),
         "connect" => n(bits::SUBSTATION_CONNECTION, "Connect"),
         "revoke" => n(bits::DELETE, "Delete"),
+        // An allocation: pointing it at a station (or away) is its controller's
+        // right, apart from the source's (`allocation_cache.go` CanBeConnectedBy).
+        "allocation_connect" => n(bits::ALLOCATION_CONNECTION, "Connect allocations"),
+        "update" => n(bits::UPDATE, "Update"),
         "send" | "infuse" | "rent" | "redeem" => Need { bits: bits::TOKEN_TRANSFER, word: "Treasury", vault: true },
         _ => n(bits::PLAY, "Play"),
     }
@@ -627,18 +631,72 @@ pub async fn mcp_signer_for(verb: String, object: String) -> Result<Value, Strin
     Ok(signer_for(verb.trim(), object.trim()).await?.json())
 }
 
-/// The guilds your identities own: `{guilds:[{guild_id, name, signs_as}]}`.
+/// Pure: how many of `members_of` (each player's guild id) are in each guild.
+fn members_by_guild<'a>(members_of: impl Iterator<Item = &'a str>) -> std::collections::HashMap<String, usize> {
+    let mut out = std::collections::HashMap::new();
+    for g in members_of.filter(|g| !g.is_empty()) {
+        *out.entry(g.to_string()).or_insert(0) += 1;
+    }
+    out
+}
+
+/// Pure: the guilds a founder account of yours is in without one of yours
+/// owning them (it came by an invitation), each with that account. Once each.
+pub fn served_guilds(held: &[Held], guild_of: impl Fn(&str) -> Option<String>, owned: &[String]) -> Vec<(String, Held)> {
+    let home = held.iter().find(|h| h.kind == Kind::Primary).and_then(|h| guild_of(&h.player_id));
+    let mut out: Vec<(String, Held)> = Vec::new();
+    for h in held.iter().filter(|h| h.kind == Kind::Founder) {
+        let Some(g) = guild_of(&h.player_id).filter(|g| g.starts_with("0-") && Some(g) != home.as_ref() && !owned.contains(g)) else { continue };
+        if !out.iter().any(|(x, _)| *x == g) {
+            out.push((g, h.clone()));
+        }
+    }
+    out
+}
+
+/// The guilds your identities own: `{guilds:[{guild_id, name, signs_as,
+/// members}], serves:[…]}`; `serves` are the ones a founder account of yours
+/// is only a member of. `members` is null until the snapshot has loaded: unknown,
+/// never 0.
 #[tauri::command]
 pub async fn mcp_held_guilds() -> Result<Value, String> {
     let rows = held_guilds(&CosmosClient::new()).await;
+    let counts = crate::mcp::perception::with_snapshot(|s| members_by_guild(s.players.iter().filter_map(|(_, v)| v.get("guildId").and_then(|x| x.as_str()))));
     Ok(json!({
-        "guilds": rows.iter().map(|g| json!({ "guild_id": g.guild_id, "name": g.name, "signs_as": g.signer.json() })).collect::<Vec<_>>(),
+        "guilds": rows.iter().map(|g| json!({
+            "guild_id": g.guild_id, "name": g.name, "signs_as": g.signer.json(),
+            "members": counts.as_ref().map(|c| c.get(&g.guild_id).copied().unwrap_or(0)),
+        })).collect::<Vec<_>>(),
+        "serves": served_guilds(&held(), |pid| crate::mcp::perception::with_snapshot(|s| s.player_row(pid).and_then(|v| v.get("guildId")).and_then(|x| x.as_str()).map(String::from)).flatten(), &rows.iter().map(|g| g.guild_id.clone()).collect::<Vec<_>>())
+            .into_iter()
+            .map(|(gid, h)| json!({
+                "guild_id": gid, "name": crate::guild_directory::guild_name(&gid),
+                "signs_as": { "label": if h.label.is_empty() { h.name.clone() } else { h.label.clone() }, "id": h.player_id, "index": h.index, "kind": "founder" },
+                "members": counts.as_ref().map(|c| c.get(&gid).copied().unwrap_or(0)),
+            })).collect::<Vec<_>>(),
     }))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_guild_an_account_of_yours_only_serves_in_is_listed_apart() {
+        let mut held = roster();
+        held.push(h(3016, "1-5125", "Slipkeeper", Kind::Founder));
+        let of = |p: &str| Some(match p { "1-195" => "0-1", "1-5124" => "0-18", "1-5125" => "0-15", _ => "0-7" }.to_string());
+        let ids = |owned: &[&str]| served_guilds(&held, of, &owned.iter().map(|s| s.to_string()).collect::<Vec<_>>()).into_iter().map(|(g, h)| (g, h.player_id)).collect::<Vec<_>>();
+        assert_eq!(ids(&["0-18"]), [("0-15".to_string(), "1-5125".to_string())], "not the owned one, nor a replicant's");
+        // A founder of yours in the guild you serve in yourself adds nothing.
+        assert!(served_guilds(&held, |_| Some("0-1".into()), &[]).is_empty());
+    }
+
+    #[test]
+    fn members_are_counted_per_guild_and_the_guildless_are_not_one() {
+        let c = members_by_guild(["0-1", "0-18", "", "0-1", "0-10"].into_iter());
+        assert_eq!((c.get("0-1"), c.get("0-18"), c.get("0-10"), c.get("")), (Some(&2), Some(&1), Some(&1), None));
+    }
 
     #[test]
     fn one_rank_parser_reads_either_casing_and_only_this_guild() {

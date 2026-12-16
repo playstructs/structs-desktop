@@ -18,9 +18,9 @@ const note = () => routes().filter(Boolean).forEach(r => all.add(r));
 
 // ── Just opened ──────────────────────────────────────────────────────────────
 check('NEXT: what needs you, each with its reason', desc('Raid on Oymop Major') === 'Kestrel · shield 62%' && desc('North Ring is dark') === '3 members offline');
-check('…leading where it is fixed: the map for a raid, the station for a dark one', row('Raid on Oymop Major').dataset.route === 'map/2-223' && row('North Ring is dark').dataset.route === 'energy/grid/4-17');
+check('…leading where it is fixed: the map for a raid, the station for a dark one', row('Raid on Oymop Major').dataset.route === 'map/2-223' && row('North Ring is dark').dataset.route === 'energy/stations/4-17');
 check('OPEN: the areas in rail order, each with the screens it really has', m.names().filter(n => /^Open (Armada|Energy|Assets|Guild|Work|Intel|Decks|Sim|System)$/.test(n)).join(' ') === 'Open Armada Open Energy Open Assets Open Guild Open Work Open Intel Open Sim Open System'
-  && desc('Open Energy') === 'Power, Grid, Market, Offers' && desc('Open Assets') === 'Holdings, Ore, Send, Sweep, History');
+  && desc('Open Energy') === 'Power, Outlook, Allocations, Stations, Market, Offers' && desc('Open Assets') === 'Holdings, Ore, Send, Sweep, History');
 check('no row promises a screen that does not exist: what an area holds is its own tabs', desc('Open Sim') === 'Challenges, Record' && M.ROOMS.every(r => !('about' in r)));
 check('…by the route roots the app opens', ['armada', 'energy', 'assets', 'guild', 'cluster', 'lab', 'sim', 'settings'].every(r => routes().includes(r)));
 check('Decks is gone from the menu: no row names it or opens it', !m.names().some(n => /\bdecks?\b/i.test(n)) && !routes().some(r => /^#?decks(\/|$)/.test(r)));
@@ -56,12 +56,12 @@ check('a damaged pin list reads as none', M.pins().length === 0);
 note();
 
 // ── Typing a word: rooms and their tabs ──────────────────────────────────────
-await m.type('gri');
-check('typing a tab\'s name finds it inside its room', m.names().join(' | ') === 'Open Energy ▸ Grid' && routes()[0] === 'energy/grid', m.names().join(' | '));
+await m.type('stations');
+check('typing a tab\'s name finds it inside its room', m.names().join(' | ') === 'Open Energy ▸ Stations' && routes()[0] === 'energy/stations', m.names().join(' | '));
 await m.type('dossier');
 check('…in any room', row('Open Intel ▸ Dossier')?.dataset.route === 'lab/dossier');
 await m.type('energy');
-check('typing a room\'s name gives the room, then its tabs', m.names().slice(0, 3).join(' | ') === 'Open Energy | Open Energy ▸ Power | Open Energy ▸ Grid', m.names().join(' | '));
+check('typing a room\'s name gives the room, then its tabs', m.names().slice(0, 5).join(' | ') === 'Open Energy | Open Energy ▸ Power | Open Energy ▸ Outlook | Open Energy ▸ Allocations | Open Energy ▸ Stations', m.names().join(' | '));
 note();
 await m.type('people');
 check('Messages has tabs too', row('Open Messages ▸ People')?.dataset.route === 'comms/people');
@@ -77,7 +77,7 @@ const KINDS = {
   '2-8812': ['Planet', ['Watch on the map|map/2-8812', 'Messages|comms/object/2-8812', 'Raid history|lab/history/raid/2-8812', 'Move fleet here|lab/dossier/2-8812/move']],
   '1-3021': ['Player', ['Message|comms/dm/1-3021', 'Send|assets/send/to/1-3021', 'Awards|lab/dossier/1-3021/awards', 'Hulls|lab/dossier/1-3021/hulls', 'Versus|lab/dossier/1-3021/versus']],
   '0-12': ['Guild', ['Members|guild/members/0-12', 'Diplomacy|guild/diplomacy/0-12']],
-  '4-17': ['Substation', ['Open on the grid|energy/grid/4-17']],
+  '4-17': ['Substation', ['Open in Energy|energy/stations/4-17']],
   '5-812': ['Struct', []],
   '9-88': ['Fleet', ['Watch on the map|map/9-88', 'Messages|comms/object/9-88']],
   '3-2': ['Reactor', []],
@@ -232,10 +232,10 @@ check('no one by that name: no PEOPLE rows', !m.groups().includes('PEOPLE'));
 // ── Where a need is fixed ────────────────────────────────────────────────────
 const need = (kind, extra) => M.needRoute(Object.assign({ kind, room: 'military' }, extra));
 check('each kind of need has its screen', need('raid_on_us') === 'armada/raids' && need('response') === 'armada/raids' && need('unguarded') === 'armada/orders/defend' && need('raid_advise') === 'armada/raids'
-  && need('agent') === 'settings/status/agents' && need('join') === 'guild/members' && need('dark') === 'energy/grid' && need('rally') === 'guild/command' && need('war_plan') === 'guild/command');
+  && need('agent') === 'settings/status/agents' && need('join') === 'guild/members' && need('dark') === 'energy/stations' && need('rally') === 'guild/command' && need('war_plan') === 'guild/command');
 check('…a rally on a planet is the map; a row with its own route keeps it; an unknown kind opens its room', need('rally', { plan: { act: 'map', args: { planet: '2-9' } } }) === 'map/2-9'
   && need('x', { route: '#cluster/engine' }) === 'cluster/engine' && need('new_kind', { room: 'industry' }) === 'energy' && need('new_kind', { room: '?' }) === 'armada');
-['armada/raids', 'armada/orders/defend', 'settings/status/agents', 'guild/members', 'energy/grid', 'guild/command', 'map/2-9'].forEach(r => all.add(r));
+['armada/raids', 'armada/orders/defend', 'settings/status/agents', 'guild/members', 'energy/stations', 'guild/command', 'map/2-9'].forEach(r => all.add(r));
 
 // ── Every row leads somewhere the app accepts ────────────────────────────────
 {

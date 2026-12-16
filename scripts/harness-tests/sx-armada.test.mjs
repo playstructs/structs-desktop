@@ -388,7 +388,7 @@ await press(w, 'DOSSIER');
 check('dossier opens the object', w.location.hash === '#lab/dossier/1-9017');
 await go(w, '#armada/roster/1-9002');
 await press(w, 'RECALL FLEET');
-check('D-04: a replicant on a station\'s share shows its draw, the station and the share (never a draw "of 0W")', /DRAW5WSTATION4-7SHARE5\.0KW/.test(text(w)) && !/OF0W|POWER5WOF/.test(text(w)) && ctl(w, '4-7').getAttribute('href') === '#energy/grid/4-7' && JSON.stringify(last(w, 'mcp_player_detail').args) === '{"player":"1-9002"}', text(w));
+check('D-04: a replicant on a station\'s share shows its draw, the station and the share (never a draw "of 0W")', /DRAW5WSTATION4-7SHARE5\.0KW/.test(text(w)) && !/OF0W|POWER5WOF/.test(text(w)) && ctl(w, '4-7').getAttribute('href') === '#energy/stations/4-7' && JSON.stringify(last(w, 'mcp_player_detail').args) === '{"player":"1-9002"}', text(w));
 check('recall shows where the fleet is and where home is', /AT2-8851/.test(ftext(w)) && /HOME2-9002/.test(ftext(w)) && !calls(w, 'terminal_fleet_move').length);
 await sign(w, 'RECALL');
 check('recall moves that fleet home', JSON.stringify(last(w, 'terminal_fleet_move').args) === '{"player":"1-9002","destination":"2-9002"}');

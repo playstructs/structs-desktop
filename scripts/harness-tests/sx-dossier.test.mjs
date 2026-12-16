@@ -71,7 +71,7 @@ await press(w, page(w), 'AWARDS 29');
 check('changing the view keeps the origin', w.location.hash === '#lab/dossier/1-88/awards' && txt(back(w)) === 'TARGETS');
 back(w).click(); await settle(w, 120);
 check('…and BACK leaves the dossier for it', w.location.hash === '#armada/orders/targets');
-for (const [from, word] of [['#guild/diplomacy/0-2', 'DIPLOMACY'], ['#energy/grid/4-12', 'GRID'], ['#comms/inbox', 'MESSAGES'], ['#sim', 'SIM']]) {
+for (const [from, word] of [['#guild/diplomacy/0-2', 'DIPLOMACY'], ['#energy/stations/4-12', 'STATIONS'], ['#comms/inbox', 'MESSAGES'], ['#sim', 'SIM']]) {
   await go(w, from); await open(w, '#lab/dossier/0-2');
   check('BACK from ' + from + ' says ' + word, txt(back(w)) === word, txt(back(w)));
 }
@@ -351,7 +351,10 @@ check('STRENGTH: four readings across the room, each a tagged box', [...p.queryS
   && p.querySelector('[data-sec="STRENGTH"]').getAttribute('aria-label') === 'Strength', txt(p.querySelector('[data-sec="STRENGTH"]')));
 check('BETWEEN YOU: US and THEM across the room, ore large, the stance between; Diplomacy\'s figures', /^BETWEEN YOU · 14 DUSORE TAKEN1,912RAIDS WON7 OF 12· KILLS41RIVALAFTER ACTION377ORE TAKENTHEMRAIDS WON3 OF 9· KILLS17$/.test(txt(sec(w, 'BETWEEN YOU'))) && sec(w, 'BETWEEN YOU').querySelectorAll('.sui-text-display').length === 2, txt(sec(w, 'BETWEEN YOU')));
 check('LEADERSHIP: the owner by NAME, then the officers, each a door to their page', /^LEADERSHIPMARROWOWNERKESTRELRANK 3TIDEMARKRANK 4ALL 3 OFFICERS$/.test(txt(sec(w, 'LEADERSHIP'))) && sec(w, 'LEADERSHIP').querySelector('a').getAttribute('href') === '#lab/dossier/1-61', txt(sec(w, 'LEADERSHIP')));
-check('JOINING and TOKEN (with what you hold)', /^JOININGSTATEBY INVITEBY REQUESTCLOSEDBY INVITEBY GRANTSTAKE TO JOIN40αENTRY RANK101$/.test(txt(sec(w, 'JOINING'))) && /^TOKEN · TIDESUPPLY48,000EACH TIDE0\.021αYOU HOLD300$/.test(txt(sec(w, 'TOKEN'))), txt(sec(w, 'JOINING')) + ' / ' + txt(sec(w, 'TOKEN')));
+check('SUBSTATIONS: where the guild lives, its ENTRY first and named by what it is, its owner, its members there, what each gets', /^SUBSTATIONS · 2SUBSTATIONISOWNERMEMBERSEACHLOADSTATETIDEWRIGHT ENTRY4-5ENTRYMARROW1,1887\.6KW64%OKFEEDNORTH RING4-12MEMBERSYOU6125W56%OKFEED$/.test(txt(sec(w, 'SUBSTATIONS'))), txt(sec(w, 'SUBSTATIONS')));
+check('…somebody else\'s dark member on a station is not said as this guild\'s', !/OFF/.test(txt(sec(w, 'SUBSTATIONS'))));
+check('ABOUT: its reactor and the fees it takes, only what it has', /^ABOUTREACTOR3-40FEE TO CASH OUT2%$/.test(txt(sec(w, 'ABOUT'))), txt(sec(w, 'ABOUT')));
+check('IF YOU JOIN (where you land, the rank, what you leave) and TOKEN (with what you hold)', /^IF YOU JOINSTATEBY INVITEBY REQUESTCLOSEDBY INVITEBY GRANTSTAKE TO JOIN40αLANDS ONTIDEWRIGHT ENTRY4-5.*YOUR RANK→ 101YOU LEAVEOUTER HARBOUR$/.test(txt(sec(w, 'IF YOU JOIN'))) && /^TOKEN · TIDESUPPLY48,000EACH TIDE0\.021αYOU HOLD300$/.test(txt(sec(w, 'TOKEN'))), txt(sec(w, 'IF YOU JOIN')) + ' / ' + txt(sec(w, 'TOKEN')));
 {
   const tm = () => sec(w, 'TOP MEMBERS');
   check('TOP MEMBERS: a switch only for the orders the data has', [...tm().querySelectorAll('.sx-chip')].map(c => c.textContent).join() === 'HELD AND INFUSED,RANK' && tm().dataset.order === 'alpha' && !/AWARDS/.test(txt(tm())) && /ALL 1,204 MEMBERS$/.test(txt(tm())), txt(tm()));
@@ -378,7 +381,17 @@ check('DIPLOMACY opens that guild in Diplomacy', w.location.hash === '#guild/dip
 p = await open(w, '#lab/dossier/0-1'); t = txt(p);
 check('your own guild: YOURS, no stance badge, no BETWEEN YOU', /^0-1 ?· \[OHB\] ?YOURS ?BY REQUEST$/.test(state(w)) && txt(kind(w)) === 'GUILD' && kind(w).classList.contains('sui-text-accent') && !sec(w, 'BETWEEN YOU'), state(w));
 check('WAR: each rival, raids won and ore, us and them', /^WAR · 14 D · 2 RIVALSUSTHEMTIDEWRIGHTWON7 OF 123 OF 9ORE1,912377CINDER WORKSWON2 OF 46 OF 11ORE6402,410AFTER ACTIONDIPLOMACY$/.test(txt(sec(w, 'WAR'))) && sec(w, 'WAR').querySelector('[data-rival="0-2"] a').getAttribute('href') === '#lab/dossier/0-2', txt(sec(w, 'WAR')));
-check('…its sections and acts', secs(w).join() === 'LEADERSHIP,TOKEN,WAR,TOP MEMBERS,JOINING,ACTIONS' && secs(w).every(n => isBox(sec(w, n))) && acts(w).join() === 'MEMBERS,COMMAND,MESSAGES,DIPLOMACY,TOKEN' && /^LEADERSHIPSABLEOWNER/.test(txt(sec(w, 'LEADERSHIP'))), secs(w).join() + ' / ' + acts(w).join());
+check('…its sections and acts', secs(w).join() === 'SUBSTATIONS,LEADERSHIP,TOKEN,WAR,ABOUT,TOP MEMBERS,JOINING,ACTIONS' && secs(w).every(n => isBox(sec(w, n))) && acts(w).join() === 'MEMBERS,COMMAND,MESSAGES,DIPLOMACY,TOKEN' && /^LEADERSHIPSABLEOWNER/.test(txt(sec(w, 'LEADERSHIP'))), secs(w).join() + ' / ' + acts(w).join());
+
+// ── A guild you own: people are invited to it from here ───────────────────────
+{
+  check('your own guild, owned by somebody else, has no INVITE', !acts(w).includes('INVITE') && !!acts(w).length);
+  const x = await start({ mcp_held_guilds: { guilds: [{ guild_id: '0-2', name: 'Tidewright', signs_as: { id: '1-5124', kind: 'founder', label: 'x' } }] } });
+  await open(x, '#lab/dossier/0-2');
+  check('a guild a founder of yours owns: its own doors, then INVITE', acts(x).join() === 'COMMAND,MEMBERS,TOKEN,INVITE', acts(x).join());
+  [...page(x).querySelectorAll('a.sui-screen-btn')].find(b => b.textContent === 'INVITE').click(); await settle(x, 60);
+  check('INVITE opens that guild\'s invitation form', x.location.hash === '#guild/members/0-2/invite');
+}
 
 // ── A planet ─────────────────────────────────────────────────────────────────
 p = await open(w, '#lab/dossier/2-8840'); t = txt(p);
@@ -461,8 +474,14 @@ check('an unobserved planet says why, once, with a retry', /PLANET UNAVAILABLE/.
 // ── The other kinds ──────────────────────────────────────────────────────────
 p = await open(w, '#lab/dossier/4-12'); t = txt(p);
 check('a substation: its name, SUBSTATION as its kind, whose it is, power as the first reading, connections', p.querySelector('.sx-dossier-name[role="heading"]').textContent === 'NORTH RING' && txt(kind(w)) === 'SUBSTATION' && kind(w).classList.contains('sui-text-accent') && /^4-12 ?· OWNER ?MERIDIAN ?YOURS$/.test(state(w)) && /^POWER1\.5KWOF2\.7KWSPARE1\.2KW$/.test(txt(sec(w, 'POWER'))) && /^CONNECTIONS108CONNECTEDEACH GETS25W$/.test(txt(sec(w, 'CONNECTIONS')))
-  && acts(w).join() === 'OPEN IN ENERGY,OWNER MERIDIAN', state(w) + ' / ' + txt(sec(w, 'POWER')));
-check('…its chain record is shut behind the link at the end of ACTIONS', !p.querySelector('.sx-dossier-chain') && actBox(w).querySelector('.sx-dossier-acts').lastElementChild.classList.contains('sx-dossier-chaindoor') && secs(w).join() === 'POWER,CONNECTIONS,OWNER,ACTIONS');
+  && acts(w).join() === 'OPEN IN ENERGY,ADD POWER,OWNER MERIDIAN', state(w) + ' / ' + txt(sec(w, 'POWER')));
+check('…its chain record is shut behind the link at the end of ACTIONS', !p.querySelector('.sx-dossier-chain') && actBox(w).querySelector('.sx-dossier-acts').lastElementChild.classList.contains('sx-dossier-chaindoor') && secs(w).join() === 'POWER,CONNECTIONS,GUILDS ON IT,OWNER,ACTIONS');
+check('…and the guilds that live on it', /^GUILDS ON IT · 2ENTRY OFNO GUILDTIDEWRIGHT61OUTER HARBOUR1 OFF40NO GUILD7$/.test(txt(sec(w, 'GUILDS ON IT'))), txt(sec(w, 'GUILDS ON IT')));
+{
+  const n = await start({ terminal_guild_banks: { at_ms: Date.now(), height: 1, banks: [{ guild_id: '0-2', name: 'Tidewright', tag: 'TW', token_name: '', denom: 'uguild.0-2', supply: 0, collateral: 0, ratio: null }] } });
+  await open(n, '#lab/dossier/0-2');
+  check('a guild with no token has no TOKEN box (never TOKEN · TOKEN over dashes)', !sec(n, 'TOKEN') && !!sec(n, 'SUBSTATIONS'), secs(n).join());
+}
 p.querySelector('.sx-dossier-chaindoor').click(); await settle(w, 80);
 check('…opened: a box CHAIN RECORD · 8 FIELDS, with no address to copy', tag(p.querySelector('.sx-dossier-chain')) === 'CHAIN RECORD · 8 FIELDS' && p.querySelectorAll('.sx-dossier-field').length === 8 && /COPY ALLHIDE$/.test(txt(p.querySelector('.sx-dossier-chain'))) && !/COPY ADDRESS/.test(txt(p.querySelector('.sx-dossier-chain'))), txt(p.querySelector('.sx-dossier-chain')).slice(0, 80));
 plain(w, 'another object');

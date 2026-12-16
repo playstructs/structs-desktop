@@ -347,10 +347,13 @@
     for (const a of rail.querySelectorAll('.sx-rail-item')) {
       if (a.dataset.room === parts[0]) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     }
-    main.items.replaceChildren(...subs.map(([id, label]) => {
-      const a = K.el('a', 'sui-screen-nav-item' + (id === sub ? ' sui-mod-active' : ''), label);
-      a.href = '#' + parts[0] + '/' + id;
-      if (id === sub) a.setAttribute('aria-current', 'page');
+    /* A screen with no tab of its own ([id, label, tab]) stands under another's: that tab is the one lit. */
+    const lit = (subs.find(s => s[0] === sub) || [])[2] || sub;
+    main.items.replaceChildren(...subs.filter(s => !s[2]).map(([id, label]) => {
+      const a = K.el('a', 'sui-screen-nav-item' + (id === lit ? ' sui-mod-active' : ''), label);
+      /* An area may say where its own tab leads now (Guild: the tab of the guild on show). */
+      a.href = (def.tab && def.tab(id)) || '#' + parts[0] + '/' + id;
+      if (id === lit) a.setAttribute('aria-current', 'page');
       return a;
     }));
     const on = main.items.querySelector('[aria-current="page"]');
@@ -488,7 +491,11 @@
     wrap.setAttribute('role', 'dialog'); wrap.tabIndex = -1;
     if (opts.label) wrap.setAttribute('aria-label', opts.label);
     if (opts.scrim) wrap.setAttribute('aria-modal', 'true');
-    f.items.parentElement.parentElement.remove(); /* no nav strip on a float */
+    /* A float has no nav strip, unless it is a side panel with a title: SUI's offcanvas, its header and its close. */
+    if (opts.title) {
+      f.items.append(K.el('div', 'sui-screen-nav-item sui-mod-header', opts.title));
+      const c = navIcon('', 'Close', () => handle.close()); c.append(K.el('i', 'sui-icon-sm icon-close')); f.right.append(c);
+    } else f.items.parentElement.parentElement.remove();
     /* (A page that has not been laid out yet measures 0: the design size stands in.) */
     const rootW = $('sx-root').clientWidth || 840, rootH = $('sx-root').clientHeight || 525;
     /* A float given a top keeps it: it is made shorter, never moved up over the window's own icons. */
@@ -782,6 +789,8 @@
     /* A choice kept on this machine for the whole Console: Shell.pref('hide-names') reads it, Shell.pref('hide-names', true)
        sets it. It is mirrored on <html data-pref-hide-names="…"> for CSS, and `sx-pref` is fired on the window ({detail: {key, value}}). */
     pref,
+    /* Where an area's line on the rail leads (null: the area's own first screen). Shell.home('guild', '#guild/command/0-9') */
+    home(id, hash) { const a = rail && rail.querySelector('.sx-rail-item[data-room="' + id + '"]'); if (a) a.href = hash || '#' + id; },
     /* The area ids on the rail now, in order (an area whose file is absent is left out). */
     areas: () => railNow().map(r => r[0]),
     /* Is this area (or the map, or messages) loaded in this window? Shell.has('assets') */

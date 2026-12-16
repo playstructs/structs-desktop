@@ -46,8 +46,8 @@ await key({ key: 'Enter' });
 check('Enter on it closes the menu and opens what needs you', d.querySelectorAll('.sx-float').length === 1 && /NEEDS YOU/.test(d.querySelector('.sx-float').textContent) && !d.querySelector('.sx-float input'));
 d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await settle(w);
 
-await open(); await type('gri'); await key({ key: 'Enter' });
-check('a tab picked goes there in this window', w.location.hash === '#energy/grid' && !d.querySelector('.sx-float') && calls(w, 'open_console_window').length === 0);
+await open(); await type('stations'); await key({ key: 'Enter' });
+check('a tab picked goes there in this window', w.location.hash === '#energy/stations' && !d.querySelector('.sx-float') && calls(w, 'open_console_window').length === 0);
 
 await open(); await type('2-8812');
 check('an id is the object first, with its verbs', names().slice(0, 4).join(' | ') === 'Planet 2-8812 | Watch on the map | Messages | Raid history', names().slice(0, 4).join(' | '));
@@ -96,16 +96,16 @@ check('leaving the room closes it', !d.querySelector('.sx-float'));
 // ── Review round 2 (2026-12-12) ──
 // M7: a row is pinned and unpinned from the menu itself
 await go(w, '#armada');
-await open(); await type('grid');
+await open(); await type('stations');
 {
-  const row = () => rows().find(r => r.querySelector('.sx-name').textContent === 'Open Energy ▸ Grid');
-  check('M7: a row that is a place carries PIN', !!row() && row().querySelector('.sx-pin').textContent === 'PIN' && row().querySelector('.sx-pin').getAttribute('aria-label') === 'Pin Open Energy ▸ Grid');
+  const row = () => rows().find(r => r.querySelector('.sx-name').textContent === 'Open Energy ▸ Stations');
+  check('M7: a row that is a place carries PIN', !!row() && row().querySelector('.sx-pin').textContent === 'PIN' && row().querySelector('.sx-pin').getAttribute('aria-label') === 'Pin Open Energy ▸ Stations');
   await key({ key: 'p', code: 'KeyP', altKey: true });
-  check('M7: ⌥P pins the selected row; the menu stays open', M.pins().some(p => p.route === 'energy/grid') && !!d.querySelector('.sx-float input') && row().querySelector('.sx-pin').textContent === 'UNPIN');
+  check('M7: ⌥P pins the selected row; the menu stays open', M.pins().some(p => p.route === 'energy/stations') && !!d.querySelector('.sx-float input') && row().querySelector('.sx-pin').textContent === 'UNPIN');
   await type('');
-  check('M7: …and it stands under PINNED, with its ⌥ number, where it can be let go', names().includes('Open Energy ▸ Grid') && rows().find(r => r.querySelector('.sx-name').textContent === 'Open Energy ▸ Grid').querySelector('.sx-key').textContent === '⌥2' && rows().find(r => r.querySelector('.sx-name').textContent === 'Open Energy ▸ Grid').querySelector('.sx-pin').textContent === 'UNPIN');
-  rows().find(r => r.querySelector('.sx-name').textContent === 'Open Energy ▸ Grid').querySelector('.sx-pin').click(); await settle(w, 30);
-  check('M7: UNPIN on the row lets it go; Stand down is always there and has no pin control', !M.pins().some(p => p.route === 'energy/grid') && !names().includes('Open Energy ▸ Grid') && !rows().find(r => r.querySelector('.sx-name').textContent === 'Stand down').querySelector('.sx-pin'));
+  check('M7: …and it stands under PINNED, with its ⌥ number, where it can be let go', names().includes('Open Energy ▸ Stations') && rows().find(r => r.querySelector('.sx-name').textContent === 'Open Energy ▸ Stations').querySelector('.sx-key').textContent === '⌥2' && rows().find(r => r.querySelector('.sx-name').textContent === 'Open Energy ▸ Stations').querySelector('.sx-pin').textContent === 'UNPIN');
+  rows().find(r => r.querySelector('.sx-name').textContent === 'Open Energy ▸ Stations').querySelector('.sx-pin').click(); await settle(w, 30);
+  check('M7: UNPIN on the row lets it go; Stand down is always there and has no pin control', !M.pins().some(p => p.route === 'energy/stations') && !names().includes('Open Energy ▸ Stations') && !rows().find(r => r.querySelector('.sx-name').textContent === 'Stand down').querySelector('.sx-pin'));
   check('M7: the foot of the menu names the keys', /↵ OPEN/.test(d.querySelector('.sx-menu-keys').textContent) && /⌥P (PIN|UNPIN)/.test(d.querySelector('.sx-menu-keys').textContent) && /ESC CLOSE/.test(d.querySelector('.sx-menu-keys').textContent));
 }
 // M8: the acts a player types
@@ -218,7 +218,7 @@ check('the shell keeps no list of its own', !/menuRows|ConsoleDestinations/.test
   check('R3 W10: a player\'s planet rows never use the raw planet id as their words', un.filter(r => /planet/.test(r.name)).length === 2 && un.filter(r => /planet/.test(r.name)).every(r => !/2-112092/.test(r.name + ' ' + r.desc)), JSON.stringify(un.filter(r => /planet/.test(r.name))));
   const de = M.rows('deactivate', env, {});
   check('R3 M1: "deactivate" finds the act, and a struct id offers it on the struct\'s page', de.some(r => r.name === 'Deactivate a struct' && r.route === 'lab/dossier') && M.rows('5-2300', env, {}).some(r => r.name === 'Activate or deactivate' && r.route === 'lab/dossier/5-2300'), de.map(r => r.name).join(' | '));
-  check('R3 W1: a guild-mate with no power routes to the station\'s allocate form with the watts and the player', M.needRoute({ kind: 'dark', plan: { args: { substation_id: '4-1', need_share_mw: 10270000, share_mw: 7361119, dark: [{ id: '1-4384', ours: false }] } } }) === 'energy/grid/allocate/4-1?need=10270&for=1-4384' && M.needRoute({ kind: 'dark', plan: { args: { substation_id: '4-1', dark: [{ id: '1-271', ours: true }] } } }) === 'armada/roster/1-271');
+  check('R3 W1: a guild-mate with no power routes to the station\'s allocate form with the watts and the player', M.needRoute({ kind: 'dark', plan: { args: { substation_id: '4-1', need_share_mw: 10270000, share_mw: 7361119, dark: [{ id: '1-4384', ours: false }] } } }) === 'energy/allocations/new/4-1?need=10270&for=1-4384' && M.needRoute({ kind: 'dark', plan: { args: { substation_id: '4-1', dark: [{ id: '1-271', ours: true }] } } }) === 'armada/roster/1-271');
 }
 
 /* ── Over the game: Enter on an untouched menu opens the Console ── */

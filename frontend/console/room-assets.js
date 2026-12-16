@@ -263,9 +263,9 @@
       ['STRUCTS', structs && !structs.unread ? n(structs.total) : '—', run('ROSTER', '#armada/roster', 'Structs: open the roster')],
       ['PLANETS', all ? n(all.filter(r => r.planet_id).length) : '—', K.name(K.link('MAP', () => Shell.map(acct.planet_id || me)), 'Planets: open the map')],
       ['FLEETS', all ? n(all.filter(r => r.fleet_id).length) : '—', run('ROSTER', '#armada/roster', 'Fleets: open the roster')],
-      ['SUBSTATIONS', stations ? n(stations.filter(s => s.owner === me).length) : '—', run('GRID', '#energy/grid', 'Substations: open the grid')],
+      ['SUBSTATIONS', stations ? n(stations.filter(s => s.owner === me).length) : '—', run('STATIONS', '#energy/stations', 'Substations: open them')],
       ['OFFERS', provs ? n(provs.length) : '—', run('OFFERS', '#energy/offers', 'Offers: open your offers')],
-      ['ALLOCATIONS', als ? K.tight(K.L(n(als.length)), K.LN(K.watts(sum(als, 'power_mw')), 'hint')) : '—', run('GRID', '#energy/grid', 'Allocations: open the grid')],
+      ['ALLOCATIONS', als ? K.tight(K.L(n(als.length)), K.LN(K.watts(sum(als, 'power_mw')), 'hint')) : '—', run('OPEN', '#energy/allocations', 'Allocations: open them')],
       ['RENTALS', bought ? n(bought.length) : '—', run('OFFERS', '#energy/offers', 'Rentals: open your agreements')],
     ])))));
     /* Each section is one press from the top of the page. */
