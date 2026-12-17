@@ -562,6 +562,106 @@ fn cap_refusal(reactor_id: &str, amount_ualpha: f64, cap: (bool, Option<f64>)) -
     }
 }
 
+// ── AE (app round 8): the spread bonus and the stake cap, as readings ──────
+
+/// The owner's spread bonus on a portfolio of per-reactor base power, as the
+/// chain reads it (types/reactor_diversity.go): `base_mw` (S), `bonus_mw`,
+/// `pct` (bonus ÷ S, 0 to max_bps/10,000), `reactors` (how many hold power)
+/// and `even` (the effective count S²/Q). Pure.
+pub fn spread_summary(per_reactor: &[f64], max_bps: f64, target_extra: f64) -> Value {
+    let live: Vec<f64> = per_reactor.iter().copied().filter(|p| *p > 0.0).collect();
+    let s: f64 = live.iter().sum();
+    let q: f64 = live.iter().map(|p| p * p).sum();
+    let bonus = diversity_bonus(&live, max_bps, target_extra);
+    json!({
+        "base_mw": s,
+        "bonus_mw": bonus,
+        "pct": if s > 0.0 { bonus / s } else { 0.0 },
+        "reactors": live.len(),
+        "even": if q > 0.0 { s * s / q } else { 0.0 },
+    })
+}
+
+/// The portfolio after `deltas` (reactor id → base power change), as a list.
+fn portfolio_after(portfolio: &std::collections::HashMap<String, f64>, deltas: &[(&str, f64)]) -> Vec<f64> {
+    let mut after = portfolio.clone();
+    for (id, d) in deltas {
+        let e = after.entry((*id).to_string()).or_insert(0.0);
+        *e = (*e + d).max(0.0);
+    }
+    after.values().copied().collect()
+}
+
+/// `spread_before` / `spread_after` facts for a preview. Pure.
+fn spread_facts(
+    portfolio: &std::collections::HashMap<String, f64>,
+    deltas: &[(&str, f64)],
+    max_bps: f64,
+    target_extra: f64,
+) -> (Value, Value) {
+    let before: Vec<f64> = portfolio.values().copied().collect();
+    (
+        spread_summary(&before, max_bps, target_extra),
+        spread_summary(&portfolio_after(portfolio, deltas), max_bps, target_extra),
+    )
+}
+
+/// A reactor's stake-share answer as the page reads it
+/// (keeper/query_reactor_stake_share.go): the reactor's bonded tokens, the
+/// pool they are measured against, the cap, and the room under it for new
+/// Alpha (infuse, keep-in: the pool grows) and for Alpha moved in (the pool
+/// stays). An empty headroom means no cap (`null`). Pure.
+pub fn stake_share_of(v: &Value) -> Value {
+    let int = |k: &str| {
+        v.get(k)
+            .and_then(|x| x.as_str())
+            .filter(|s| !s.is_empty())
+            .and_then(|s| s.parse::<f64>().ok())
+    };
+    let tokens = int("validatorTokens");
+    let pool = int("stakeDenominator");
+    let active = v.get("capActive").and_then(|x| x.as_bool()).unwrap_or(false);
+    json!({
+        "cap_active": active,
+        "cap_bps": v.get("capBps").map(|x| num(Some(x))).unwrap_or(0.0),
+        "tokens_ualpha": tokens,
+        "pool_ualpha": pool,
+        "share": match (tokens, pool) { (Some(t), Some(p)) if p > 0.0 => Some(t / p), _ => None },
+        "room_new_ualpha": if active { int("externalDepositHeadroom") } else { None },
+        "room_moved_ualpha": if active { int("bondedRedelegationHeadroom") } else { None },
+    })
+}
+
+/// One reactor's stake share, `None` when it cannot be read.
+async fn stake_share(client: &CosmosClient, reactor_id: &str) -> Option<Value> {
+    client
+        .lcd_get(&format!("/structs/reactor/{reactor_id}/stake-share"))
+        .await
+        .ok()
+        .map(|v| stake_share_of(&v))
+}
+
+/// Why a defusion cannot be cancelled (MsgReactorCancelDefusion): refused while
+/// the reactor's validator is jailed, and when the Alpha going back in would
+/// put it over its stake cap. Pure.
+pub fn cancel_refusal(reactor_id: &str, amount_ualpha: f64, jailed: bool, cap: (bool, Option<f64>)) -> Option<String> {
+    if !amount_ualpha.is_finite() || amount_ualpha <= 0.0 {
+        return Some("amount must be more than zero".into());
+    }
+    if jailed {
+        return Some(format!("reactor {reactor_id} is jailed: a defusion cannot be cancelled while it is"));
+    }
+    match cap {
+        (true, Some(room)) if amount_ualpha > room => Some(format!(
+            "reactor {reactor_id} is at its stake cap: it can take {} back, not {} (over by {})",
+            format_alpha(room),
+            format_alpha(amount_ualpha),
+            format_alpha(amount_ualpha - room)
+        )),
+        _ => None,
+    }
+}
+
 // ── Where to infuse (v0.22 portfolio planning) ──────────────────────────────
 
 /// One reactor an owner could infuse: its id, the commission new stake would
@@ -657,6 +757,24 @@ pub async fn plan_infuse_target(
     Ok(None)
 }
 
+/// X3: reactor id → the guilds whose `primaryReactorId` it is, in id order. Pure.
+pub fn primary_of(guilds: &[Value]) -> std::collections::HashMap<String, Vec<String>> {
+    let mut out: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
+    for g in guilds {
+        let reactor = g.get("primaryReactorId").and_then(|v| v.as_str()).map(str::trim).unwrap_or("");
+        let id = g.get("id").and_then(|v| v.as_str()).map(str::trim).unwrap_or("");
+        if reactor.is_empty() || id.is_empty() {
+            continue;
+        }
+        out.entry(reactor.to_string()).or_default().push(id.to_string());
+    }
+    for v in out.values_mut() {
+        v.sort_by_key(|g| g.split_once('-').and_then(|(_, n)| n.parse::<u64>().ok()).unwrap_or(u64::MAX));
+        v.dedup();
+    }
+    out
+}
+
 // ── READ: the whole page in one command ─────────────────────────────────────
 
 /// Everything Industry → Infusions renders: our holdings, what is in flight,
@@ -676,13 +794,16 @@ pub async fn mcp_infusions() -> Result<Value, String> {
         .map(|h| (h.player_id.clone(), h.clone()))
         .collect();
 
-    let (rows, reactors, vals, (unbonding_secs, max_entries)) = tokio::join!(
+    let (rows, reactors, vals, (unbonding_secs, max_entries), guild_records) = tokio::join!(
         all_infusions(&client),
         reactors(&client),
         validators(&client),
         staking_params(&client),
+        // X3: which guilds name each reactor their primary (the guild records' primaryReactorId; the infra cache).
+        client.infra_list("guild", "Guild"),
     );
     let rows = rows?;
+    let primary = primary_of(&guild_records.unwrap_or_default());
 
     // Ours only: at one of our signing addresses, or owned by one of our
     // players (a vault-held position). Ids and addresses are compared WHOLE —
@@ -912,6 +1033,7 @@ pub async fn mcp_infusions() -> Result<Value, String> {
                 format!("{dest_id} · {n}")
             },
             "guild_id": reactor.and_then(|x| x.get("guildId")).and_then(|x| x.as_str()).unwrap_or(""),
+            "primary_of": if is_reactor { primary.get(dest_id).cloned().unwrap_or_default() } else { Vec::new() },
             "validator": validator,
             "moniker": vinfo.and_then(|x| x.get("moniker")).and_then(|x| x.as_str()).unwrap_or(""),
             "validator_jailed": vinfo.and_then(|x| x.get("jailed")).and_then(|x| x.as_bool()).unwrap_or(false),
@@ -984,6 +1106,28 @@ pub async fn mcp_infusions() -> Result<Value, String> {
             gained + after - before
         })
     };
+    // AE: each reactor's stake share (its bonded tokens against the pool, and
+    // the room under the stake cap for new Alpha and for Alpha moved in).
+    let c = client.clone();
+    let shares: std::collections::HashMap<String, Value> = crate::mcp::loop_util::map_concurrent(
+        reactors
+            .rows
+            .iter()
+            .filter_map(|r| r.get("id").and_then(|v| v.as_str()).map(String::from))
+            .collect::<Vec<_>>(),
+        8,
+        move |id| {
+            let c = c.clone();
+            async move {
+                let v = stake_share(&c, &id).await;
+                (id, v)
+            }
+        },
+    )
+    .await
+    .into_iter()
+    .filter_map(|(id, v)| v.map(|v| (id, v)))
+    .collect();
     let mut reactor_rows: Vec<Value> = reactors
         .rows
         .iter()
@@ -992,10 +1136,13 @@ pub async fn mcp_infusions() -> Result<Value, String> {
             let validator = r.get("validator").and_then(|v| v.as_str()).unwrap_or("");
             let vinfo = vals.get(validator);
             json!({
+                "stake": shares.get(id).cloned(),
                 "id": id,
                 "validator": validator,
                 "guild_id": r.get("guildId").and_then(|v| v.as_str()).unwrap_or(""),
                 "is_our_guild": r.get("guildId").and_then(|v| v.as_str()) == Some(guild_id.as_str()),
+                // X3: the guilds whose primary reactor this is (ids; the page names them).
+                "primary_of": primary.get(id).cloned().unwrap_or_default(),
                 "commission": num(r.get("defaultCommission")),
                 "moniker": vinfo.and_then(|x| x.get("moniker")).and_then(|x| x.as_str()).unwrap_or(""),
                 "jailed": vinfo.and_then(|x| x.get("jailed")).and_then(|x| x.as_bool()).unwrap_or(false),
@@ -1062,8 +1209,18 @@ pub async fn mcp_infusions() -> Result<Value, String> {
     // power (v0.22): capacity no single infusion row accounts for, so a list
     // of sources can name it instead of showing an unexplained remainder.
     let (_, _, diversity_bonus) = diversity_params(&client, &holders[0].player_id).await;
+    // AE: the primary's spread bonus now, and the portfolio and parameters it
+    // is worked from, so a page can price any amount into any reactor.
+    let mut spread = spread_summary(&portfolio.values().copied().collect::<Vec<_>>(), max_bps, target_extra);
+    if let Some(m) = spread.as_object_mut() {
+        m.insert("applied_mw".into(), json!(diversity_bonus));
+        m.insert("max_bps".into(), json!(max_bps));
+        m.insert("target_extra".into(), json!(target_extra));
+        m.insert("portfolio".into(), json!(portfolio));
+    }
     Ok(json!({
         "diversity_bonus_mw": diversity_bonus,
+        "spread": spread,
         "player_id": holders[0].player_id,
         "address": holders[0].address,
         "guild_id": guild_id,
@@ -1230,6 +1387,11 @@ pub async fn mcp_infusion_preview(
                 "headroom_after_mw": (capacity + net - load).max(0.0),
                 "online_after": (load + structs_load) <= (capacity + net + cap_secondary),
                 "stake_cap_headroom_ualpha": if cap_active { external_room } else { None },
+                // AE: the spread bonus now → after, and the room left under the cap.
+                "spread_before": spread_facts(&portfolio, &[], max_bps, target_extra).0,
+                "spread_after": spread_facts(&portfolio, &[(destination_id.as_str(), gained)], max_bps, target_extra).1,
+                "stake_cap_active": cap_active,
+                "stake_cap_room_after_ualpha": if cap_active { external_room.map(|r| r - amount_ualpha) } else { None },
             });
         }
         "defuse" => {
@@ -1275,6 +1437,8 @@ pub async fn mcp_infusion_preview(
                 "bonus_applied_mw": applied_bonus,
                 "bonus_change_mw": bonus_after - bonus_before,
                 "capacity_lost_mw": lost,
+                "spread_before": spread_facts(&portfolio, &[], max_bps, target_extra).0,
+                "spread_after": spread_facts(&portfolio, &[(destination_id.as_str(), -base_lost)], max_bps, target_extra).1,
                 "capacity_mw": capacity,
                 "capacity_after_mw": (capacity - lost).max(0.0),
                 "load_mw": load,
@@ -1374,6 +1538,16 @@ pub async fn mcp_infusion_preview(
                 "bonus_applied_mw": applied_bonus,
                 "bonus_change_mw": bonus_change,
                 "net_mw": gained - lost + bonus_change,
+                "spread_before": spread_facts(&portfolio, &[], max_bps, target_extra).0,
+                "spread_after": spread_facts(
+                    &portfolio,
+                    &[(destination_id.as_str(), -lost), (to_id.as_str(), gained)],
+                    max_bps,
+                    target_extra,
+                ).1,
+                "stake_cap_active": cap_active,
+                "stake_cap_headroom_ualpha": if cap_active { redelegation_room } else { None },
+                "stake_cap_room_after_ualpha": if cap_active { redelegation_room.map(|r| r - amount_ualpha) } else { None },
                 "capacity_mw": capacity,
                 "capacity_after_mw": (capacity - lost + gained + bonus_change).max(0.0),
                 "load_mw": load,
@@ -1381,14 +1555,54 @@ pub async fn mcp_infusion_preview(
                 "cooldown_secs": unbonding_secs,
             });
         }
-        other => return Err(format!("unknown op '{other}' (infuse, defuse or migrate)")),
+        // AE: KEEP IT IN (MsgReactorCancelDefusion) — the Alpha goes back into
+        // this reactor, so the chain checks the jail and the stake cap as for
+        // new Alpha (keeper/reactor_stake_cap.go: "including cancellation").
+        "cancel" => {
+            let (cap_active, external_room, _) = stake_headroom(&client, &destination_id).await;
+            let effective_ratio = if jailed || !bonded { 0.0 } else if existing.is_some() { ratio } else { 1.0 };
+            let gained = capacity_gain_mw(power_of(amount_ualpha, effective_ratio), row_commission);
+            let (bonus_before, bonus_after) =
+                bonus_shift(&portfolio, &[(destination_id.as_str(), gained)], max_bps, target_extra);
+            let net = gained + bonus_after - bonus_before;
+            refusal = cancel_refusal(&destination_id, amount_ualpha, jailed, (cap_active, external_room));
+            if !jailed && !bonded {
+                warnings.push(format!(
+                    "reactor {destination_id}'s validator is {status} (not bonded) — the Alpha goes back in \
+                     but produces ZERO energy until it is back in the active set"
+                ));
+            }
+            let room_after = if cap_active { external_room.map(|r| r - amount_ualpha) } else { None };
+            facts = json!({
+                "jailed": jailed,
+                "gained_mw": gained,
+                "bonus_before_mw": bonus_before,
+                "bonus_after_mw": bonus_after,
+                "bonus_applied_mw": applied_bonus,
+                "bonus_change_mw": bonus_after - bonus_before,
+                "net_mw": net,
+                "ratio": effective_ratio,
+                "commission": row_commission,
+                "capacity_mw": capacity,
+                "capacity_after_mw": capacity + net,
+                "load_mw": load,
+                "headroom_after_mw": capacity + net - load,
+                "spread_before": spread_facts(&portfolio, &[], max_bps, target_extra).0,
+                "spread_after": spread_facts(&portfolio, &[(destination_id.as_str(), gained)], max_bps, target_extra).1,
+                "stake_cap_active": cap_active,
+                "stake_cap_headroom_ualpha": if cap_active { external_room } else { None },
+                "stake_cap_room_after_ualpha": room_after,
+                "over_cap_ualpha": room_after.filter(|r| *r < 0.0).map(|r| -r),
+            });
+        }
+        other => return Err(format!("unknown op '{other}' (infuse, defuse, migrate or cancel)")),
     }
 
     // v0.22: the SIGNING KEY must hold the operation's bit itself; a grant on
     // the player object no longer stands in for it. A key without it is a
     // certain rejection, so it refuses (an unreadable record does not).
     let (need, label) = match op.as_str() {
-        "infuse" => (crate::mcp::send_guard::perm::TOKEN_INFUSE, "token-infuse"),
+        "infuse" | "cancel" => (crate::mcp::send_guard::perm::TOKEN_INFUSE, "token-infuse"),
         "migrate" => (crate::mcp::send_guard::perm::TOKEN_MIGRATE, "token-migrate"),
         _ => (crate::mcp::send_guard::perm::TOKEN_DEFUSE, "token-defuse"),
     };
@@ -1764,6 +1978,20 @@ pub async fn mcp_infusion_cancel_defusion_impl(
              and must come from the pending row"
         ));
     }
+    // AE: the same checks the page priced it with — refused while the reactor
+    // is jailed or when it would put the reactor over its stake cap.
+    let reactor_id = reactors(&CosmosClient::new())
+        .await
+        .by_validator(&validator)
+        .and_then(|r| r.get("id").and_then(|x| x.as_str()).map(String::from))
+        .ok_or_else(|| format!("no reactor for validator {validator}"))?;
+    let preview = mcp_infusion_preview("cancel".into(), address.clone(), reactor_id, None, amount_ualpha).await?;
+    if preview.get("ok").and_then(|v| v.as_bool()) != Some(true) {
+        return Err(format!(
+            "refused: {}",
+            preview.get("refusal").and_then(|v| v.as_str()).unwrap_or("unsafe change")
+        ));
+    }
     let tx = crate::mcp::feed::reported(
         "Cancel defusion",
         crate::mcp::feed::Severity::Notice,
@@ -1846,6 +2074,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_reactor_names_the_guilds_it_is_primary_of() {
+        // X3: guild records as the chain serves them; ids compared whole (3-1 is not 3-12).
+        let guilds = vec![
+            json!({ "id": "0-12", "primaryReactorId": "3-1" }),
+            json!({ "id": "0-2", "primaryReactorId": "3-1" }),
+            json!({ "id": "0-1", "primaryReactorId": "3-12" }),
+            json!({ "id": "0-7", "primaryReactorId": "" }),
+            json!({ "id": "0-8" }),
+        ];
+        let p = primary_of(&guilds);
+        assert_eq!(p.get("3-1"), Some(&vec!["0-2".to_string(), "0-12".to_string()]));
+        assert_eq!(p.get("3-12"), Some(&vec!["0-1".to_string()]));
+        assert_eq!(p.len(), 2, "a guild with no primary names nothing");
+    }
+
+    #[test]
     fn targets_rank_by_net_gain_and_skip_dead_reactors() {
         // A heavy reactor beside many light ones: topping up the heavy one
         // LOSES power, so it must rank below a light one, and a jailed
@@ -1889,6 +2133,53 @@ mod tests {
         // The same stake into a light reactor raises it.
         let (b2, a2) = bonus_shift(&pf, &[("3-1", 5e8)], 5000.0, 9.0);
         assert!(5e8 + a2 - b2 > 0.0);
+    }
+
+    #[test]
+    fn spread_summary_reads_like_the_chain() {
+        // AE: one reactor +0%, two even +5.6% (×1/9 of 50%), ten even the full 50%.
+        let one = spread_summary(&[27.3e9], 5000.0, 9.0);
+        assert_eq!((one["pct"].as_f64(), one["reactors"].as_u64()), (Some(0.0), Some(1)));
+        let two = spread_summary(&[1e9, 1e9, 0.0], 5000.0, 9.0);
+        assert_eq!(two["reactors"], 2);
+        assert!((two["pct"].as_f64().unwrap() - 0.5 / 9.0).abs() < 1e-9, "{two}");
+        assert!((two["even"].as_f64().unwrap() - 2.0).abs() < 1e-9);
+        assert_eq!(spread_summary(&[1e9; 10], 5000.0, 9.0)["pct"], 0.5);
+        assert_eq!(spread_summary(&[], 5000.0, 9.0)["pct"], 0.0);
+        // Half of 27.3 MW moved to a second reactor: +5.6%.
+        let mut pf = std::collections::HashMap::new();
+        pf.insert("3-12".to_string(), 27.3e9);
+        let (b, a) = spread_facts(&pf, &[("3-12", -13.65e9), ("3-2", 13.65e9)], 5000.0, 9.0);
+        assert_eq!(b["pct"], 0.0);
+        assert!((a["pct"].as_f64().unwrap() - 0.0556).abs() < 1e-3, "{a}");
+    }
+
+    #[test]
+    fn stake_share_reads_room_only_under_an_active_cap() {
+        let v = json!({ "reactorId": "3-12", "validatorTokens": "1070000000000", "stakeDenominator": "3570000000000",
+            "capBps": "3000", "capActive": true, "externalDepositHeadroom": "900000000", "bondedRedelegationHeadroom": "630000000" });
+        let s = stake_share_of(&v);
+        assert_eq!(s["room_new_ualpha"], 900000000.0);
+        assert_eq!(s["room_moved_ualpha"], 630000000.0);
+        assert_eq!(s["cap_bps"], 3000.0);
+        assert!((s["share"].as_f64().unwrap() - 0.29972).abs() < 1e-4);
+        let off = stake_share_of(&json!({ "validatorTokens": "5", "stakeDenominator": "10", "capActive": false }));
+        assert!(off["room_new_ualpha"].is_null() && off["room_moved_ualpha"].is_null());
+        assert_eq!(off["share"], 0.5);
+        let full = stake_share_of(&json!({ "capActive": true, "externalDepositHeadroom": "0", "bondedRedelegationHeadroom": "" }));
+        assert_eq!(full["room_new_ualpha"], 0.0);
+        assert!(full["room_moved_ualpha"].is_null(), "empty = no cap");
+        assert!(full["share"].is_null(), "unread tokens are absent, not zero");
+    }
+
+    #[test]
+    fn keep_it_in_is_refused_while_jailed_or_over_the_cap() {
+        assert!(cancel_refusal("3-12", 2e8, true, (false, None)).unwrap().contains("jailed"));
+        let over = cancel_refusal("3-12", 2e8, false, (true, Some(0.0))).unwrap();
+        assert!(over.contains("stake cap") && over.contains("over by"), "{over}");
+        assert!(cancel_refusal("3-12", 2e8, false, (true, Some(9e8))).is_none());
+        assert!(cancel_refusal("3-12", 2e8, false, (false, Some(0.0))).is_none(), "inactive cap");
+        assert!(cancel_refusal("3-12", 0.0, false, (false, None)).is_some());
     }
 
     #[test]

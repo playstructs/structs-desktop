@@ -90,6 +90,25 @@ pub enum NeedKind {
     WarPlan,
     /// An invitation to a guild to answer, or one of ours that could not be carried out.
     Invite,
+    // E (app round 5): the needs a loss or a deadline raises.
+    /// A rental of ours ends within the hour: its allocation, and the power it feeds, go with it.
+    RentEnding,
+    /// The primary draws more than it has.
+    OverPower,
+    /// Structs of the primary's that went off while its power was full.
+    WentOff,
+    /// The primary's Command Ship is offline (its planet is open) or none is left.
+    CmdShipDown,
+    /// Structs of the primary's destroyed while Rebuild losses is off.
+    StructsLost,
+    /// The primary's planet has no ore left to mine.
+    Drained,
+    /// A reactor the primary infused is jailed: its infusion makes no power.
+    ReactorJailed,
+    /// An invitation to the primary made outside this app (on the chain by anyone).
+    ChainInvite,
+    /// A guild-mate asked for power.
+    PowerAsk,
 }
 
 impl NeedKind {
@@ -102,6 +121,10 @@ impl NeedKind {
             NeedKind::Dark => Room::Industry,
             NeedKind::Join | NeedKind::Invite => Room::Galaxy,
             NeedKind::Agent => Room::Now,
+            // E (app round 5)
+            NeedKind::RentEnding | NeedKind::OverPower | NeedKind::WentOff | NeedKind::Drained | NeedKind::ReactorJailed | NeedKind::PowerAsk => Room::Industry,
+            NeedKind::CmdShipDown | NeedKind::StructsLost => Room::Military,
+            NeedKind::ChainInvite => Room::Galaxy,
         }
     }
     /// Its routing row (B14:3). `None`: always shown, no row can hide it.
@@ -112,6 +135,9 @@ impl NeedKind {
             NeedKind::Join => Some("join_request"),
             NeedKind::Dark => Some("member_offline"),
             NeedKind::RaidAdvise | NeedKind::Agent | NeedKind::Rally | NeedKind::WarPlan | NeedKind::Invite => None,
+            // E (app round 5): always shown.
+            NeedKind::RentEnding | NeedKind::OverPower | NeedKind::WentOff | NeedKind::CmdShipDown | NeedKind::StructsLost
+            | NeedKind::Drained | NeedKind::ReactorJailed | NeedKind::ChainInvite | NeedKind::PowerAsk => None,
         }
     }
 }
@@ -973,6 +999,13 @@ struct Slow {
     joins: Vec<GuildAsks>,
     /// Every guild whose asks we may answer (asks or not).
     held: Vec<String>,
+    /// E: the primary's rentals as the last read found them.
+    rentals: Vec<Rental>,
+    /// E: invitations to the primary on the chain.
+    invites: Vec<ChainInvite>,
+    /// E: reactors the primary infused that are jailed, and when they were read.
+    jailed: Vec<Jailed>,
+    jailed_at: f64,
 }
 
 static SLOW: LazyLock<Mutex<Slow>> = LazyLock::new(|| Mutex::new(Slow::default()));
@@ -1003,6 +1036,7 @@ async fn refresh_slow() {
     let held = crate::mcp::guild_membership::pending_by_held_guild(&client).await;
     slow.held = held.iter().map(|h| h.guild.guild_id.clone()).collect();
     slow.joins = guild_asks(&held, name_of);
+    e_slow(&client, &me, &mut slow).await;   // E (app round 5)
     if let Ok(mut s) = SLOW.lock() {
         // Keep when each ask was first seen.
         for g in slow.joins.iter_mut() {
@@ -1088,6 +1122,7 @@ pub fn compute() -> Vec<NeedRow> {
     if let Ok(s) = SLOW.lock() {
         rows.extend(join_rows(&s.joins));
     }
+    rows.extend(e_rows(&rows, now));   // E (app round 5)
     // One row per key, first wins.
     let mut seen = std::collections::HashSet::new();
     rows.retain(|r| seen.insert(r.key.clone()));
@@ -1290,6 +1325,712 @@ pub fn start(app: tauri::AppHandle) {
     });
 }
 
+// ── E (app round 5) · the needs a loss or a deadline raises ─────────────────
+// Each a pure builder over plain inputs; the gathering below reads the
+// snapshot (struct status transitions, the home planet's ore) on the 15 s
+// cadence and the chain (rentals, invitations, jailed reactors) on the slow
+// pass. Every row's plan opens its Ticket (`key: "open"`): the act is chosen
+// and signed there, in place.
+
+/// Seconds a block takes, for "ends in".
+fn e_block_secs() -> f64 {
+    crate::hasher::difficulty::ESTIMATED_BLOCK_TIME_MS / 1000.0
+}
+
+/// `41 min` · `2 h` · `3 d`.
+fn e_span(secs: f64) -> String {
+    let m = (secs / 60.0).max(0.0);
+    if m < 60.0 {
+        format!("{} min", m.round().max(1.0) as u64)
+    } else if m < 48.0 * 60.0 {
+        format!("{} h", (m / 60.0).floor() as u64)
+    } else {
+        format!("{} d", (m / 1440.0).floor() as u64)
+    }
+}
+
+/// A rental the primary pays for (it is the agreement's owner).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Rental {
+    pub id: String,
+    pub provider: String,
+    pub seller: String,
+    pub seller_name: String,
+    pub capacity_mw: f64,
+    pub blocks_left: u64,
+    pub allocation: String,
+}
+
+/// A rental is due a row this long before it ends (expiry destroys its allocation).
+pub const RENT_WARN_SECS: f64 = 3600.0;
+
+/// `Sable's rental ends · 500 W · ends in 41 min` for each rental ending within the hour. Pure.
+pub fn rent_ending_rows(rentals: &[Rental], block_secs: f64) -> Vec<NeedRow> {
+    rentals
+        .iter()
+        .filter(|r| r.blocks_left > 0 && (r.blocks_left as f64) * block_secs <= RENT_WARN_SECS)
+        .map(|r| {
+            let who = if r.seller_name.is_empty() { r.seller.clone() } else { r.seller_name.clone() };
+            let title = if who.is_empty() { format!("Rental {} ends", r.id) } else { format!("{who}'s rental ends") };
+            NeedRow {
+                key: format!("rent-ending:{}", r.id),
+                kind: NeedKind::RentEnding,
+                room: NeedKind::RentEnding.room(),
+                subject: Ref::new("agreement", &r.id, Some(title.clone())),
+                title,
+                reason: format!("{} · ends in {} · {}", kw(r.capacity_mw), e_span(r.blocks_left as f64 * block_secs), r.id),
+                plan: Plan {
+                    label: "Renew".into(),
+                    act: "renew".into(),
+                    args: json!({ "agreement_id": r.id, "provider_id": r.provider, "capacity_mw": r.capacity_mw, "blocks_left": r.blocks_left, "allocation_id": r.allocation }),
+                    key: "open",
+                    charge: None,
+                },
+                since_ms: None,
+            }
+        })
+        .collect()
+}
+
+/// The primary over its power: draw above what it has (the chain turns structs off). Pure.
+pub fn over_power_row(p: &Power) -> Option<NeedRow> {
+    if p.player.is_empty() || p.supply_mw <= 0.0 || p.draw_mw <= p.supply_mw {
+        return None;
+    }
+    let title = "Over your power limit".to_string();
+    Some(NeedRow {
+        key: format!("over-power:{}", p.player),
+        kind: NeedKind::OverPower,
+        room: NeedKind::OverPower.room(),
+        subject: Ref::new("player", &p.player, Some(p.name.clone())),
+        title,
+        reason: format!("{} of {} · short {}", kw(p.draw_mw), kw(p.supply_mw), kw(p.draw_mw - p.supply_mw)),
+        plan: Plan {
+            label: "Infuse".into(),
+            act: "infuse".into(),
+            args: json!({ "player": p.player, "short_mw": p.draw_mw - p.supply_mw }),
+            key: "open",
+            charge: None,
+        },
+        since_ms: None,
+    })
+}
+
+/// Structs that went off on one planet: (id, type name).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WentOff {
+    pub player: String,
+    pub planet: String,
+    pub structs: Vec<(String, String)>,
+    pub since_ms: Option<f64>,
+}
+
+/// `3 went off · Dockside` → the after-loss picker (Power on). Pure.
+pub fn went_off_rows(sets: &[WentOff]) -> Vec<NeedRow> {
+    sets.iter()
+        .filter(|w| !w.structs.is_empty())
+        .map(|w| {
+            let n = w.structs.len();
+            let names: Vec<String> = w.structs.iter().take(3).map(|(id, t)| if t.is_empty() { id.clone() } else { format!("{t} {id}") }).collect();
+            let title = format!("{n} went off · {}", w.planet);
+            NeedRow {
+                key: format!("went-off:{}", w.planet),
+                kind: NeedKind::WentOff,
+                room: NeedKind::WentOff.room(),
+                subject: Ref::new("planet", &w.planet, None),
+                title,
+                reason: format!("{}{}", names.join(" · "), if n > 3 { format!(" + {} more", n - 3) } else { String::new() }),
+                plan: Plan {
+                    label: "Power on".into(),
+                    act: "power_on".into(),
+                    args: json!({ "player": w.player, "planet_id": w.planet, "struct_ids": w.structs.iter().map(|s| s.0.clone()).collect::<Vec<_>>() }),
+                    key: "open",
+                    charge: None,
+                },
+                since_ms: w.since_ms,
+            }
+        })
+        .collect()
+}
+
+/// The primary's Command Ships as the snapshot reads them: (id, planet, online, built).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CmdState {
+    pub player: String,
+    pub home: String,
+    pub ships: Vec<(String, String, bool, bool)>,
+}
+
+/// No Command Ship online (its planet is open: ACTIVATE), or none left at all (BUILD). Pure.
+pub fn cmd_down_rows(c: &CmdState) -> Vec<NeedRow> {
+    if c.player.is_empty() {
+        return Vec::new();
+    }
+    if c.ships.iter().any(|s| s.2) {
+        return Vec::new();
+    }
+    if let Some(s) = c.ships.iter().find(|s| s.3) {
+        let place = if s.1.is_empty() { c.home.clone() } else { s.1.clone() };
+        let title = format!("{place} is open");
+        return vec![NeedRow {
+            key: format!("cmd-down:{}", s.0),
+            kind: NeedKind::CmdShipDown,
+            room: NeedKind::CmdShipDown.room(),
+            subject: Ref { kind: "struct".into(), id: s.0.clone(), label: Some(format!("Command Ship {}", s.0)), type_name: Some("Command Ship".into()), slot: None, owner: Some(c.player.clone()) },
+            title,
+            reason: format!("Command Ship {} offline", s.0),
+            plan: Plan { label: "Activate".into(), act: "activate".into(), args: json!({ "player": c.player, "struct_id": s.0, "planet_id": place }), key: "open", charge: None },
+            since_ms: None,
+        }];
+    }
+    // Still being built: nothing to do but wait.
+    if !c.ships.is_empty() || c.home.is_empty() {
+        return Vec::new();
+    }
+    vec![NeedRow {
+        key: format!("cmd-none:{}", c.player),
+        kind: NeedKind::CmdShipDown,
+        room: NeedKind::CmdShipDown.room(),
+        subject: Ref::new("planet", &c.home, None),
+        title: format!("{} is open", c.home),
+        reason: "no Command Ship left".into(),
+        plan: Plan { label: "Build".into(), act: "build".into(), args: json!({ "player": c.player, "planet_id": c.home }), key: "open", charge: None },
+        since_ms: None,
+    }]
+}
+
+/// Structs destroyed on one planet while Rebuild losses is off: (id, type name).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Lost {
+    pub player: String,
+    pub planet: String,
+    pub structs: Vec<(String, String)>,
+    pub since_ms: Option<f64>,
+}
+
+/// `4 structs lost · Dockside · Rebuild losses off` → REBUILD. None while Rebuild losses runs. Pure.
+pub fn lost_rows(sets: &[Lost], rebuild_on: bool) -> Vec<NeedRow> {
+    if rebuild_on {
+        return Vec::new();
+    }
+    sets.iter()
+        .filter(|l| !l.structs.is_empty())
+        .map(|l| {
+            let n = l.structs.len();
+            NeedRow {
+                key: format!("lost:{}", l.planet),
+                kind: NeedKind::StructsLost,
+                room: NeedKind::StructsLost.room(),
+                subject: Ref::new("planet", &l.planet, None),
+                title: format!("{n} struct{} lost", if n == 1 { "" } else { "s" }),
+                reason: format!("{} · Rebuild losses off", l.planet),
+                plan: Plan {
+                    label: "Rebuild".into(),
+                    act: "build".into(),
+                    args: json!({ "player": l.player, "planet_id": l.planet, "lost": l.structs.iter().map(|(id, t)| json!({ "id": id, "type": t })).collect::<Vec<_>>() }),
+                    key: "open",
+                    charge: None,
+                },
+                since_ms: l.since_ms,
+            }
+        })
+        .collect()
+}
+
+/// The primary's home planet with no ore left to mine. Pure.
+pub fn drained_row(player: &str, planet: &str, left: Option<u64>, max_ore: Option<u64>, stored: Option<u64>) -> Option<NeedRow> {
+    if player.is_empty() || planet.is_empty() || left != Some(0) || max_ore.unwrap_or(0) == 0 {
+        return None;
+    }
+    Some(NeedRow {
+        key: format!("drained:{planet}"),
+        kind: NeedKind::Drained,
+        room: NeedKind::Drained.room(),
+        subject: Ref::new("planet", planet, None),
+        title: format!("{planet} mined out"),
+        reason: match stored {
+            Some(o) => format!("0 left to mine · {o} stored"),
+            None => "0 left to mine".into(),
+        },
+        plan: Plan { label: "Explore".into(), act: "explore".into(), args: json!({ "player": player, "planet_id": planet }), key: "open", charge: None },
+        since_ms: None,
+    })
+}
+
+/// An infusion of the primary's into a jailed reactor.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Jailed {
+    pub player: String,
+    pub reactor: String,
+    pub label: String,
+    pub fuel_ualpha: f64,
+}
+
+/// `Reactor 3-12 jailed · 28,438α infused · makes no power` → MOVE the infusion. Pure.
+pub fn jailed_rows(list: &[Jailed]) -> Vec<NeedRow> {
+    list.iter()
+        .filter(|j| !j.reactor.is_empty() && j.fuel_ualpha > 0.0)
+        .map(|j| {
+            let name = if j.label.is_empty() { j.reactor.clone() } else { j.label.clone() };
+            NeedRow {
+                key: format!("jailed:{}:{}", j.reactor, j.player),
+                kind: NeedKind::ReactorJailed,
+                room: NeedKind::ReactorJailed.room(),
+                subject: Ref::new("reactor", &j.reactor, Some(name.clone())),
+                title: format!("Reactor {name} jailed"),
+                reason: format!("{} infused · makes no power", alpha((j.fuel_ualpha / 1_000_000.0).floor())),
+                plan: Plan { label: "Move".into(), act: "migrate".into(), args: json!({ "reactor_id": j.reactor, "player": j.player }), key: "open", charge: None },
+                since_ms: None,
+            }
+        })
+        .collect()
+}
+
+/// An invitation to the primary on the chain: (guild, guild name, proposer, proposer name, substation).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ChainInvite {
+    pub guild: String,
+    pub guild_name: String,
+    pub proposer: String,
+    pub proposer_name: String,
+    pub substation: String,
+}
+
+/// One row per invitation not already a row of the app's own offers (`covered` guilds). Pure.
+pub fn chain_invite_rows(list: &[ChainInvite], covered: &[String]) -> Vec<NeedRow> {
+    list.iter()
+        .filter(|i| !i.guild.is_empty() && !covered.contains(&i.guild))
+        .map(|i| {
+            let g = if i.guild_name.is_empty() { i.guild.clone() } else { i.guild_name.clone() };
+            NeedRow {
+                key: format!("chain-invite:{}", i.guild),
+                kind: NeedKind::ChainInvite,
+                room: NeedKind::ChainInvite.room(),
+                subject: Ref::new("guild", &i.guild, Some(g.clone())),
+                title: format!("{g} invites you"),
+                reason: if i.proposer.is_empty() { "an invitation".into() } else { format!("from {}", if i.proposer_name.is_empty() { &i.proposer } else { &i.proposer_name }) },
+                plan: Plan { label: "Accept".into(), act: "accept".into(), args: json!({ "guild_id": i.guild, "proposer": i.proposer, "substation_id": i.substation }), key: "open", charge: None },
+                since_ms: None,
+            }
+        })
+        .collect()
+}
+
+/// A guild-mate's ask for power (Energy ▸ Ask the guild): who, what they need, where they are.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PowerAsk {
+    pub player: String,
+    pub name: String,
+    pub need_mw: f64,
+    pub substation: String,
+    pub at_ms: f64,
+    /// G1: the ask's own message (what the answer names), how short the asker
+    /// was when they asked (0 = online), and how many share their station.
+    pub event: String,
+    pub short_mw: f64,
+    pub connections: u64,
+}
+
+/// An ask lives this long (G1: a day, as the asker is told).
+pub const POWER_ASK_TTL_MS: f64 = 24.0 * 3_600_000.0;
+static POWER_ASKS: LazyLock<Mutex<Vec<PowerAsk>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+
+/// A guild-mate asked for power: it waits in Needs you (one per player, the newest).
+/// Fed by the Comms sync (matrix/power_ask.rs) on installs that may add power.
+pub fn note_power_ask(ask: PowerAsk) {
+    if let Ok(mut v) = POWER_ASKS.lock() {
+        if v.iter().any(|a| *a == ask) {
+            return;
+        }
+        v.retain(|a| a.player != ask.player);
+        v.push(ask);
+    }
+    nudge();
+}
+
+/// G1: the ask was answered (or is no longer this install's to answer). An
+/// empty `event` clears whatever that player asked.
+pub fn clear_power_ask(player: &str, event: &str) {
+    let mut hit = false;
+    if let Ok(mut v) = POWER_ASKS.lock() {
+        let n = v.len();
+        v.retain(|a| !(a.player == player && (event.is_empty() || a.event.is_empty() || a.event == event)));
+        hit = v.len() != n;
+    }
+    if hit {
+        nudge();
+    }
+}
+
+/// G1: the asks standing in Needs you now.
+pub fn power_asks() -> Vec<PowerAsk> {
+    POWER_ASKS.lock().map(|v| v.clone()).unwrap_or_default()
+}
+
+/// `Wren asks for power · needs 9 W · station 4-3` → ADD POWER. Pure.
+pub fn power_ask_rows(asks: &[PowerAsk], now: f64) -> Vec<NeedRow> {
+    asks.iter()
+        .filter(|a| !a.player.is_empty() && now - a.at_ms < POWER_ASK_TTL_MS)
+        .map(|a| {
+            let who = if a.name.is_empty() { a.player.clone() } else { a.name.clone() };
+            NeedRow {
+                key: format!("power-ask:{}", a.player),
+                kind: NeedKind::PowerAsk,
+                room: NeedKind::PowerAsk.room(),
+                subject: Ref::new("player", &a.player, Some(who.clone())),
+                title: format!("{who} asks for power"),
+                reason: if a.substation.is_empty() { format!("needs {}", kw(a.need_mw)) } else { format!("needs {} · station {}", kw(a.need_mw), a.substation) },
+                plan: Plan {
+                    label: "Add power".into(),
+                    act: "feed_player".into(),
+                    args: {
+                        let mut v = json!({ "player_id": a.player, "substation_id": a.substation, "need_mw": a.need_mw });
+                        // G1: the answer names the ask; the station-wide power that lifts them by what they asked.
+                        if !a.event.is_empty() {
+                            v["ask_event"] = json!(a.event);
+                        }
+                        if a.need_mw > 0.0 && a.connections > 0 {
+                            v["add_mw"] = json!(crate::matrix::power_ask::add_for(a.need_mw, a.connections));
+                        }
+                        if a.short_mw > 0.0 {
+                            v["short_mw"] = json!(a.short_mw);
+                        }
+                        v
+                    },
+                    key: "open",
+                    charge: None,
+                },
+                since_ms: Some(a.at_ms),
+            }
+        })
+        .collect()
+}
+
+/// What the snapshot said of the primary's structs last pass: id → (online, destroyed).
+static E_SEEN: LazyLock<Mutex<HashMap<String, (bool, bool)>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+/// Structs that went off (id → (planet, type, at)) and were destroyed (same), until they are back or a day passes.
+static E_OFF: LazyLock<Mutex<HashMap<String, (String, String, f64)>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+static E_LOST: LazyLock<Mutex<HashMap<String, (String, String, f64)>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+const E_KEEP_MS: f64 = 86_400_000.0;
+
+/// Pure: one pass of the transitions. `now_rows` = (id, planet, type, online, destroyed, built); `full` = the
+/// primary's power was (nearly) all used when read, so a struct going off was the chain's doing.
+pub fn e_transitions(
+    seen: &mut HashMap<String, (bool, bool)>,
+    off: &mut HashMap<String, (String, String, f64)>,
+    lost: &mut HashMap<String, (String, String, f64)>,
+    now_rows: &[(String, String, String, bool, bool, bool)],
+    full: bool,
+    now: f64,
+) {
+    let first = seen.is_empty();
+    for (id, planet, ty, online, destroyed, built) in now_rows {
+        let before = seen.get(id).copied();
+        if !first {
+            match before {
+                Some((true, false)) if !*online && !*destroyed && *built && full => {
+                    off.entry(id.clone()).or_insert((planet.clone(), ty.clone(), now));
+                }
+                Some((_, false)) if *destroyed => {
+                    lost.entry(id.clone()).or_insert((planet.clone(), ty.clone(), now));
+                }
+                _ => {}
+            }
+        }
+        if *online || *destroyed {
+            off.remove(id);
+        }
+        seen.insert(id.clone(), (*online, *destroyed));
+    }
+    off.retain(|_, v| now - v.2 < E_KEEP_MS);
+    lost.retain(|_, v| now - v.2 < E_KEEP_MS);
+}
+
+/// Group (planet, type, at) entries by planet: (planet, [(id, type)], first at).
+fn e_group(m: &HashMap<String, (String, String, f64)>) -> Vec<(String, Vec<(String, String)>, f64)> {
+    let mut by: std::collections::BTreeMap<String, (Vec<(String, String)>, f64)> = std::collections::BTreeMap::new();
+    for (id, (planet, ty, at)) in m {
+        let e = by.entry(planet.clone()).or_insert((Vec::new(), *at));
+        e.0.push((id.clone(), ty.clone()));
+        e.1 = e.1.min(*at);
+    }
+    by.into_iter().map(|(p, (mut v, at))| { v.sort(); (p, v, at) }).collect()
+}
+
+/// The snapshot readings E's rows need, read once a pass outside every other lock.
+fn e_snapshot(pid: &str) -> (Vec<(String, String, String, bool, bool, bool)>, CmdState, Option<(String, Option<u64>, Option<u64>, Option<u64>)>) {
+    use crate::mcp::perception::status;
+    let types = crate::game_state::GAME_STATE.read().map(|g| g.struct_types.clone()).unwrap_or_default();
+    let home = crate::game_state::GAME_STATE.read().ok().and_then(|g| g.planet_id.clone()).unwrap_or_default();
+    let type_name = |tid: &str| types.get(tid).map(|t| t.name.clone()).unwrap_or_default();
+    crate::mcp::perception::with_snapshot(|s| {
+        let place = |r: &crate::mcp::perception::StructRow| -> String {
+            if r.location_type == "fleet" {
+                s.fleet_row(&r.location_id).and_then(|f| f.get("locationId")).and_then(|l| l.as_str()).map(String::from).unwrap_or_default()
+            } else {
+                r.location_id.clone()
+            }
+        };
+        let mut rows = Vec::new();
+        let mut cmd = CmdState { player: pid.to_string(), home: home.clone(), ships: Vec::new() };
+        for r in s.structs.values().filter(|r| r.owner == pid) {
+            let st = s.struct_status(&r.id);
+            let ty = type_name(&r.type_id);
+            let (online, destroyed, built) = (st & status::ONLINE != 0, st & status::DESTROYED != 0, st & status::BUILT != 0);
+            if ty.eq_ignore_ascii_case("command ship") && !destroyed {
+                cmd.ships.push((r.id.clone(), place(r), online, built));
+            }
+            rows.push((r.id.clone(), place(r), ty, online, destroyed, built));
+        }
+        let i_ore = crate::mcp::perception::GRID_ATTRS.iter().position(|n| *n == "ore");
+        let planet = (!home.is_empty()).then(|| {
+            let left = i_ore.and_then(|i| s.grid.get(&home).map(|a| a[i]));
+            let max = s.planet_row(&home).and_then(|r| r.get("maxOre")).and_then(|v| v.as_str().and_then(|x| x.parse().ok()).or_else(|| v.as_u64()));
+            (home.clone(), left, max, s.grid_attr(pid, "ore"))
+        });
+        (rows, cmd, planet)
+    })
+    .unwrap_or_else(|| (Vec::new(), CmdState::default(), None))
+}
+
+/// E's rows for this pass. `before` = the rows already gathered (an app-made invitation covers its guild).
+fn e_rows(before: &[NeedRow], now: f64) -> Vec<NeedRow> {
+    let pid = crate::game_state::GAME_STATE.read().ok().and_then(|g| g.player_id.clone()).unwrap_or_default();
+    if pid.is_empty() {
+        return Vec::new();
+    }
+    let p = power();
+    let full = p.as_ref().map(|p| p.supply_mw > 0.0 && p.draw_mw >= p.supply_mw * 0.95).unwrap_or(false);
+    let (structs, cmd, planet) = e_snapshot(&pid);
+    let (off, lost) = {
+        let (Ok(mut seen), Ok(mut off), Ok(mut lost)) = (E_SEEN.lock(), E_OFF.lock(), E_LOST.lock()) else { return Vec::new() };
+        if !structs.is_empty() {
+            e_transitions(&mut seen, &mut off, &mut lost, &structs, full, now);
+        }
+        (e_group(&off), e_group(&lost))
+    };
+    let mut out = Vec::new();
+    out.extend(cmd_down_rows(&cmd));
+    out.extend(p.as_ref().and_then(over_power_row));
+    out.extend(went_off_rows(&off.into_iter().map(|(planet, structs, at)| WentOff { player: pid.clone(), planet, structs, since_ms: Some(at) }).collect::<Vec<_>>()));
+    let rebuild_on = crate::mcp::policy::POLICY_ENGINE.read().map(|e| e.is_enabled("auto_rebuild_losses")).unwrap_or(true);
+    out.extend(lost_rows(&lost.into_iter().map(|(planet, structs, at)| Lost { player: pid.clone(), planet, structs, since_ms: Some(at) }).collect::<Vec<_>>(), rebuild_on));
+    if let Some((home, left, max, stored)) = planet {
+        out.extend(drained_row(&pid, &home, left, max, stored));
+    }
+    let covered: Vec<String> = before
+        .iter()
+        .filter(|r| r.kind == NeedKind::Invite)
+        .filter_map(|r| r.plan.args.get("guild_id").and_then(|g| g.as_str()).map(String::from))
+        .collect();
+    if let Ok(s) = SLOW.lock() {
+        out.extend(rent_ending_rows(&s.rentals, e_block_secs()));
+        out.extend(chain_invite_rows(&s.invites, &covered));
+        out.extend(jailed_rows(&s.jailed));
+    }
+    // G1: an ask made while short clears once the asker's power is back. The
+    // snapshot is read with the asks' lock released.
+    let asked: Vec<PowerAsk> = POWER_ASKS.lock().map(|v| v.clone()).unwrap_or_default();
+    let back: Vec<String> = asked
+        .iter()
+        .filter(|a| a.short_mw > 0.0 && matches!(crate::matrix::power_ask::short_of(&a.player), Some(s) if s <= 0.0))
+        .map(|a| a.player.clone())
+        .collect();
+    if let Ok(mut asks) = POWER_ASKS.lock() {
+        asks.retain(|a| now - a.at_ms < POWER_ASK_TTL_MS && !back.contains(&a.player));
+        out.extend(power_ask_rows(&asks, now));
+    }
+    out
+}
+
+/// A reactor is read for jail this often (the infusion read walks the armada).
+const JAILED_TTL_MS: f64 = 600_000.0;
+
+/// The slow pass's E reads: the primary's rentals, invitations to it, its jailed reactors (each soft).
+async fn e_slow(client: &crate::mcp::cosmos_client::CosmosClient, me: &str, slow: &mut Slow) {
+    if me.is_empty() {
+        return;
+    }
+    if let Ok(v) = crate::mcp::terminal::terminal_agreements(me.to_string(), None).await {
+        slow.rentals = v["bought"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .iter()
+            .filter(|a| a["active"] == true && a["owner"].as_str() == Some(me))
+            .map(|a| {
+                let seller = a["counterparty"].as_str().unwrap_or("").to_string();
+                Rental {
+                    id: a["id"].as_str().unwrap_or("").to_string(),
+                    provider: a["provider_id"].as_str().unwrap_or("").to_string(),
+                    seller_name: if seller.is_empty() { String::new() } else { name_of(&seller) },
+                    seller,
+                    capacity_mw: a["capacity"].as_f64().unwrap_or(0.0),
+                    blocks_left: a["blocks_remaining"].as_u64().unwrap_or(0),
+                    allocation: a["allocation_id"].as_str().unwrap_or("").to_string(),
+                }
+            })
+            .filter(|r| !r.id.is_empty())
+            .collect();
+    }
+    slow.invites = crate::mcp::guild_membership::pending(client)
+        .await
+        .into_iter()
+        .filter(|a| a.player == me && a.kind == "invite")
+        .map(|a| ChainInvite {
+            guild_name: { let n = name_of(&a.guild); if n == a.guild { String::new() } else { n } },
+            proposer_name: if a.proposer.is_empty() { String::new() } else { name_of(&a.proposer) },
+            guild: a.guild,
+            proposer: a.proposer,
+            substation: a.substation,
+        })
+        .collect();
+    let (prev, at) = SLOW.lock().map(|s| (s.jailed.clone(), s.jailed_at)).unwrap_or_default();
+    if now_millis() - at < JAILED_TTL_MS {
+        slow.jailed = prev;
+        slow.jailed_at = at;
+    } else {
+        slow.jailed_at = now_millis();
+        slow.jailed = match crate::mcp::tools::infusions::mcp_infusions().await {
+            Ok(v) => v["infusions"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+                .iter()
+                .filter(|i| i["player_id"].as_str() == Some(me) && i["validator_jailed"] == true)
+                .map(|i| Jailed {
+                    player: me.to_string(),
+                    reactor: i["destination_id"].as_str().unwrap_or("").to_string(),
+                    label: i["destination_label"].as_str().unwrap_or("").to_string(),
+                    fuel_ualpha: i["fuel_ualpha"].as_f64().or_else(|| i["fuel_ualpha"].as_str().and_then(|x| x.parse().ok())).unwrap_or(0.0),
+                })
+                .collect(),
+            Err(_) => prev,
+        };
+    }
+}
+
+#[cfg(test)]
+mod e_tests {
+    use super::*;
+
+    #[test]
+    fn a_rental_inside_the_hour_is_a_renew_row() {
+        let r = Rental { id: "11-412".into(), provider: "10-88".into(), seller: "1-1204".into(), seller_name: "Sable".into(), capacity_mw: 500_000.0, blocks_left: 466, allocation: "6-412".into() };
+        let rows = rent_ending_rows(&[r.clone(), Rental { blocks_left: 5_000, id: "11-9".into(), ..r.clone() }], 5.28);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].kind, NeedKind::RentEnding);
+        assert_eq!(rows[0].title, "Sable's rental ends");
+        assert_eq!(rows[0].plan.act, "renew");
+        assert_eq!(rows[0].plan.args["agreement_id"], "11-412");
+        assert_eq!(rows[0].room, Room::Industry);
+    }
+
+    #[test]
+    fn over_power_only_when_draw_exceeds_supply() {
+        let mut p = Power { player: "1-194".into(), name: "Meridian".into(), draw_mw: 168e9, supply_mw: 166e9, wallet_g: None, reserve_g: 0.0 };
+        assert_eq!(over_power_row(&p).unwrap().plan.act, "infuse");
+        p.draw_mw = 160e9;
+        assert!(over_power_row(&p).is_none());
+    }
+
+    #[test]
+    fn a_struct_that_goes_off_with_power_full_is_kept_until_back_on() {
+        let (mut seen, mut off, mut lost) = (HashMap::new(), HashMap::new(), HashMap::new());
+        let row = |online: bool, destroyed: bool| vec![("5-31".to_string(), "2-223".to_string(), "Ore Extractor".to_string(), online, destroyed, true)];
+        e_transitions(&mut seen, &mut off, &mut lost, &row(true, false), true, 0.0);
+        e_transitions(&mut seen, &mut off, &mut lost, &row(false, false), true, 1.0);
+        assert!(off.contains_key("5-31"));
+        let rows = went_off_rows(&e_group(&off).into_iter().map(|(planet, structs, at)| WentOff { player: "1-194".into(), planet, structs, since_ms: Some(at) }).collect::<Vec<_>>());
+        assert_eq!(rows[0].title, "1 went off · 2-223");
+        assert_eq!(rows[0].plan.args["struct_ids"][0], "5-31");
+        e_transitions(&mut seen, &mut off, &mut lost, &row(true, false), true, 2.0);
+        assert!(off.is_empty());
+    }
+
+    #[test]
+    fn turning_a_struct_off_with_power_to_spare_raises_nothing() {
+        let (mut seen, mut off, mut lost) = (HashMap::new(), HashMap::new(), HashMap::new());
+        let row = |online: bool| vec![("5-31".to_string(), "2-223".to_string(), String::new(), online, false, true)];
+        e_transitions(&mut seen, &mut off, &mut lost, &row(true), false, 0.0);
+        e_transitions(&mut seen, &mut off, &mut lost, &row(false), false, 1.0);
+        assert!(off.is_empty());
+    }
+
+    #[test]
+    fn a_destroyed_struct_is_lost_only_while_rebuild_is_off() {
+        let (mut seen, mut off, mut lost) = (HashMap::new(), HashMap::new(), HashMap::new());
+        let row = |destroyed: bool| vec![("5-40".to_string(), "2-223".to_string(), "Tank".to_string(), !destroyed, destroyed, true)];
+        e_transitions(&mut seen, &mut off, &mut lost, &row(false), false, 0.0);
+        e_transitions(&mut seen, &mut off, &mut lost, &row(true), false, 1.0);
+        let sets: Vec<Lost> = e_group(&lost).into_iter().map(|(planet, structs, at)| Lost { player: "1-194".into(), planet, structs, since_ms: Some(at) }).collect();
+        assert_eq!(lost_rows(&sets, false)[0].title, "1 struct lost");
+        assert!(lost_rows(&sets, true).is_empty());
+    }
+
+    #[test]
+    fn the_command_ship_rows() {
+        let mut c = CmdState { player: "1-194".into(), home: "2-223".into(), ships: vec![("5-1".into(), "2-223".into(), false, true)] };
+        let r = cmd_down_rows(&c);
+        assert_eq!((r[0].plan.act.as_str(), r[0].title.as_str()), ("activate", "2-223 is open"));
+        c.ships[0].2 = true;
+        assert!(cmd_down_rows(&c).is_empty());
+        c.ships.clear();
+        assert_eq!(cmd_down_rows(&c)[0].plan.act, "build");
+        c.ships.push(("5-2".into(), "2-223".into(), false, false));
+        assert!(cmd_down_rows(&c).is_empty(), "a Command Ship still being built is waited for");
+    }
+
+    #[test]
+    fn drained_needs_a_real_reading() {
+        assert!(drained_row("1-194", "2-223", Some(0), Some(5), Some(412)).is_some());
+        assert!(drained_row("1-194", "2-223", None, Some(5), None).is_none());
+        assert!(drained_row("1-194", "2-223", Some(0), None, None).is_none());
+        assert!(drained_row("1-194", "2-223", Some(3), Some(5), None).is_none());
+    }
+
+    #[test]
+    fn a_chain_invitation_the_app_already_shows_is_not_doubled() {
+        let i = ChainInvite { guild: "0-2".into(), guild_name: "Tidewright".into(), proposer: "1-77".into(), proposer_name: "Grimsby".into(), substation: "4-9".into() };
+        assert_eq!(chain_invite_rows(&[i.clone()], &[])[0].title, "Tidewright invites you");
+        assert!(chain_invite_rows(&[i], &["0-2".to_string()]).is_empty());
+    }
+
+    #[test]
+    fn jailed_and_asks() {
+        let j = Jailed { player: "1-194".into(), reactor: "3-12".into(), label: String::new(), fuel_ualpha: 28_438e6 };
+        assert_eq!(jailed_rows(&[j])[0].plan.act, "migrate");
+        let a = PowerAsk { player: "1-1560".into(), name: "Wren".into(), need_mw: 9_000.0, substation: "4-3".into(), at_ms: 0.0, ..Default::default() };
+        assert_eq!(power_ask_rows(&[a.clone()], 1.0)[0].title, "Wren asks for power");
+        assert!(power_ask_rows(&[a], POWER_ASK_TTL_MS + 1.0).is_empty());
+    }
+
+    /// G1: the row an ask raises carries the ask it answers and the
+    /// station-wide power that lifts the asker by what they asked; it stands a
+    /// day; an answer clears it here.
+    #[test]
+    fn g1_power_ask_row_and_clear() {
+        let a = PowerAsk { player: "1-77001".into(), name: "Larch".into(), need_mw: 4_000.0, substation: "4-3".into(), at_ms: 0.0, event: "$ask1".into(), short_mw: 20_000.0, connections: 4_852 };
+        let r = &power_ask_rows(&[a.clone()], 1.0)[0];
+        assert_eq!((r.key.as_str(), r.title.as_str(), r.room), ("power-ask:1-77001", "Larch asks for power", Room::Industry));
+        assert_eq!(r.plan.args["ask_event"], json!("$ask1"));
+        assert_eq!(r.plan.args["add_mw"], json!(21_564_445.0));
+        assert_eq!(r.plan.args["short_mw"], json!(20_000.0));
+        assert_eq!(r.since_ms, Some(0.0));
+        assert!(!power_ask_rows(&[a.clone()], 23.0 * 3_600_000.0).is_empty(), "still there at 23 h");
+        let bare = PowerAsk { connections: 0, event: String::new(), short_mw: 0.0, ..a.clone() };
+        let b = &power_ask_rows(&[bare], 1.0)[0];
+        assert!(b.plan.args.get("add_mw").is_none() && b.plan.args.get("ask_event").is_none(), "nothing invented");
+
+        note_power_ask(a.clone());
+        assert!(power_asks().iter().any(|x| x.player == "1-77001"));
+        clear_power_ask("1-77001", "$other");
+        assert!(power_asks().iter().any(|x| x.player == "1-77001"), "an answer to another ask clears nothing");
+        clear_power_ask("1-77001", "$ask1");
+        assert!(!power_asks().iter().any(|x| x.player == "1-77001"));
+    }
+}
+
 // ── r24 S2 · Scope ───────────────────────────────────────────────────────────
 // SCOPE ▾ (Me · Armada · Guild ‹each› · Galaxy) sorts rows into "in" and
 // "outside"; it never removes a row from the count, and never touches a
@@ -1337,6 +2078,23 @@ pub fn row_scope(row: &NeedRow, primary: Option<&str>, team: &std::collections::
                 rs.me = primary == Some(o.as_str());
                 rs.armada = rs.me || team.contains(&o);
             }
+        }
+        // E (app round 5): the primary's own losses and deadlines are mine; an invitation also its guild's;
+        // a guild-mate's ask for power is the guild's and the armada's.
+        NeedKind::RentEnding | NeedKind::OverPower | NeedKind::WentOff | NeedKind::CmdShipDown | NeedKind::StructsLost
+        | NeedKind::Drained | NeedKind::ReactorJailed => {
+            rs.me = true;
+            rs.armada = true;
+        }
+        NeedKind::ChainInvite => {
+            rs.me = true;
+            rs.armada = true;
+            if let Some(g) = arg("guild_id") {
+                rs.guilds.push(g);
+            }
+        }
+        NeedKind::PowerAsk => {
+            rs.armada = true;
         }
     }
     rs

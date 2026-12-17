@@ -1,7 +1,14 @@
+pub mod access;
 pub mod achievements;
 pub mod agent_tasks;
 pub mod callsign;
 pub mod chain_codec;
+pub mod chain_acts; // R: signers (app round 5)
+pub mod r2_reads; // R2: reads (app round 5)
+pub mod r4_reads; // R4: reads (app round 5)
+pub mod siege_plan; // AS: the siege plan for a shut planet (app round 8)
+pub mod join_record; // G2: recorded joins → entry-station stayed (app round 5)
+pub mod device_activity; // G2: device activity history (app round 5)
 pub mod combat;
 pub mod native_signer;
 pub mod combat_lists;

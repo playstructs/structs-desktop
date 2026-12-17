@@ -1394,6 +1394,12 @@
        its guilds; one station opened; an act's preview, and the act signed against that preview's key. */
     grid: () => read('mcp_grid'),
     gridStations: () => read('mcp_grid_stations'),
+    /* Who may do what on a guild and its stations (access.rs). A change is previewed, then signed against that preview. */
+    access: guild => read('mcp_access',guild?{guild}:{}),
+    accessStation: (station,guild) => read('mcp_access_station',{station,...(guild?{guild}:{})}),
+    accessPlayer: (guild,player) => read('mcp_access_player',{guild,player}),
+    accessPreview: changes => read('mcp_access_preview',{changes}),
+    accessSet: (changes,reviewed) => read('mcp_access_set',{changes,reviewed}),
     /* What your power will do (power_outlook.rs): the four answers over the grid, the day ahead, each loss played out
        (as if an allocation carried other power, when asked), and what the market rented each of the last thirty days. */
     powerOverview: () => read('mcp_power_overview'),
@@ -1458,6 +1464,243 @@
     /* Planet names for the ids a screen shows: {names: {'2-223': 'Oymop Major'}} (an unnamed planet is left out). */
     planetNames: ids => read('mcp_planet_names', { ids }),
     /* Planets whose name contains the words typed: {found: [{planet_id, planet_name, owner, owner_name}]}. */
-    planetSearch: query => read('mcp_planet_names', { query })
+    planetSearch: query => read('mcp_planet_names', { query }),
+    // R2: reads (app round 5) — mcp/r2_reads.rs. Absent readings arrive as null, never 0.
+    /* Who holds a guild's token: {guild_id, denom, total, truncated, unresolved, holders: [{kind: player|guild|address, id?, name,
+       treasury, amount (base units, string), share, guild_id, guild_name, stance, member}]}. */
+    tokenHolders: guildId => read('mcp_token_holders', { guildId }),
+    /* Alpha in and out a day (UTC days, ualpha): {player, days, rows: [{day, start_ms, in_ualpha|null, out_ualpha|null, partial}]}. */
+    alphaDays: (player, days) => read('mcp_alpha_days', { ...(player ? { player } : {}), days: days || 14 }),
+    /* What each queued proof pays and whether its owner is dark: {proofs: {<task id>: {task_type, owner, owner_name, owner_dark, victim, payoff}}}. */
+    proofWorth: extra => read('mcp_proof_worth', extra && extra.length ? { extra } : {}),
+    /* Their raiders on our players, by name: {guild_id, from_ms, raiders: [{player_id, name, raids, landed, ore, last_ms}]}. */
+    guildRaiders: guild => read('mcp_guild_raiders', { guild }),
+    // G2: recorded reads (app round 5) — mcp/join_record.rs, mcp/device_activity.rs. Absent readings are null, never 0.
+    /* Who stayed per station of a guild, from the app's own join record: {guild_id, from_ms, since_ms, covered: {d7, d14},
+       entry_substation_id, stations: [{station, entry, d7: {joined, stayed, left, unread, pct|null}, d14: {…}}],
+       unplaced: {d7, d14}, replicants_left_out}. pct is null while a window is not covered or nobody joined there.
+       (mcp_devices carries each address's `activity`: {span_days, since_ms, days: [{start_ms, used|null, uses|null}]}.) */
+    entryStayed: guildId => read('mcp_entry_stayed', guildId ? { guildId } : {}),
+    // R4: reads (app round 5) — mcp/r4_reads.rs. Absent readings arrive as null, never 0.
+    /* The raid proof race on a planet: {planet_id, status: armed|arriving, raider: {player_id, fleet_id, ours}|null, owner, shield,
+       block_start_raid, height, age_blocks, difficulty_now, proof_bits, our_rate_hps, their_rate_hps, est_seconds_at_their_rate,
+       est_range_at_their_rate: [lo, hi], est_seconds_at_our_rate, est_range_at_our_rate, answer_window_seconds,
+       answer_basis: their_rate|our_rate|null, blocks_left, secs_per_block, read_at_ms}. raiderId: our planned lead (from arrival). */
+    raidRace: (planetId, raiderId) => read('mcp_raid_race', { planetId, ...(raiderId ? { raiderId } : {}) }),
+    /* Who guards whom across the roster: {players, team, edges: [{guard, guard_owner, guard_type, guard_ambit, guard_online, ward,
+       ward_owner, ward_type, ward_ambit, role: block|counter}], edges_total, unguarded: [{struct, owner, type, ambit}],
+       totals: {guards, block, counter, unguarded, unguarded_by_ambit}, height, age_ms}. */
+    guardWeb: () => read('mcp_guard_web', {}),
+    /* What each target's online weapons reach of our lead's fleet: {lead, lead_fleet, lead_ambits, rows: [{planet, owner, read,
+       fleet_home, hits|null, by_ambit, by_type: [{type, n}], cannons}]}. */
+    hitsUs: (lead, planets) => read('mcp_hits_us', { lead, planets }),
+    /* The targets one weapon reaches on a planet, with the rules' odds: {struct_type, weapon, damage, shots, charge, reaches, cannons,
+       cannon_fires_back, out_of_reach, targets: [{struct_id, owner, type_name, ambit, health, max_health, evade, expected_damage,
+       shots_to_kill, kills_now, blocked_by, guards, fires_back, effect: cmd|cannon|shield|null, shield_drop}]}. */
+    inReach: (planetId, structId, weapon) => read('mcp_in_reach', { planetId, structId, weapon: weapon || 'primary' }),
+    // AS: the siege plan (app round 8) — mcp/siege_plan.rs. Absent readings arrive as null, never 0.
+    /* A shut planet's siege for our lead (the primary when none is named): {planet_id, owner, shield, ore, open, why_open,
+       their_cmd: {struct_id, type_name, ambit, health, max_health, online, home, fleet_id}|null, their_charge,
+       guards: [{struct_id, type_name, ambit, health, max_health, online, blocks, order|null, why_not: away|offline|ambit|unblockable|null,
+       counters, counter|null, counter_reaches}], lead: {player_id, fleet_id, home, at_home, charge, cmd}|null, reaches,
+       shooter: {struct_id, type_name, ambit, weapon, damage, shots, charge, control, armour_piercing, reaches, hit_chance, certain}|null,
+       shots: [{n, at_blocks, at_seconds, hit, type_name, soaked, health_before, health_after, destroyed, back}], shots_total,
+       expected_shots, kills, charge_total, kill_blocks, kill_seconds, counters_first_shot, counters_total, attacker_dies_at_shot,
+       others: [{struct_id, type_name, ambit, weapon, shots, charge, kills, back_per_shot, dies_at_shot}],
+       their_answer: {struct_id, type_name, ambit, shots, charge, kills, kill_seconds, back_per_shot, dies_at_shot, target}|null,
+       rebuild: {range, build_charge, seconds_range, basis}|null, proof: {range, seconds_range, seconds_p50, basis}|null,
+       seized_seconds_range, rebuilt_seconds_range, exposed: {planet, ore, seconds_range, at_home}|null, signs, secs_per_block}. */
+    siegePlan: (planetId, lead) => read('mcp_siege_plan', { planetId, ...(lead ? { lead } : {}) }),
+    // C2: guild reads (app round 5).
+    /* Every guild's people from the Telemetry crawl (onboarding.rs terminal_onboarding, cached): {guilds: [{id, players,
+       replicants, active}]}; with no filter `players` counts humans only, `replicants` the replicant watermark's. */
+    guildPeople: () => read('terminal_onboarding', {}),
+    /* A Behaviour document whose fleet is a simulator fleet (validated, not saved): {base, profile, preview}. `fleet` is a
+       battle code (its player side is read) or units [{type, ambit}]. */
+    behaviourFromLayout: (fleet, base, id, label) => read('mcp_behaviour_from_layout', { ...(typeof fleet === 'string' ? { battle: fleet } : { units: fleet }), base: base || 'raider', id, label }),
+    // R: signers (app round 5) — mcp/chain_acts.rs. Every *Preview answers {ok, act, title, verb, tone, rows, problems,
+    // warnings, signs_as, messages, review_key, sign}; sign() signs exactly what was previewed (Shell.ticket's sign).
+    ...(() => {
+      const preview = (act, args) => read('mcp_chain_act_preview', { act, args }).then(p =>
+        Object.assign(p, { sign: () => read('mcp_chain_act_sign', { act, args, reviewed: p.review_key }) }));
+      const mine = player => (player ? { player } : {});
+      const mapAct = (player, action, args) => {
+        if (!/^1-\d{1,9}$/.test(String(player || ''))) throw new Error('An exact player ID is required.');
+        return read('mcp_struct_act', { player, exactPlayer: true, action, args });
+      };
+      return {
+        chainActPreview: preview,
+        async chainActSign(act, args, reviewed) {
+          if (!/^[0-9a-f]{64}$/.test(reviewed || '')) throw Error('Review it first.');
+          return read('mcp_chain_act_sign', { act, args, reviewed });
+        },
+        structTrashPreview: structId => preview('struct_trash', { struct_id: structId }),
+        structsPowerOffPreview: structIds => preview('struct_power_off', { struct_ids: structIds }),
+        playerPfpPreview: (pfp, player) => preview('player_pfp', { pfp, ...mine(player) }),
+        playerRenamePreview: (name, player) => preview('player_rename', { name, ...mine(player) }),
+        planetRenamePreview: (planet, name) => preview('planet_rename', { planet, name }),
+        stationPfpPreview: (station, pfp) => preview('station_pfp', { station, pfp }),
+        objectRightsPreview: (object, player, permissions) => preview('object_set_rights', { object, player, permissions: String(permissions) }),
+        addressGrantPreview: (address, permissions) => preview('address_grant', { address, permissions: String(permissions) }),
+        addressRevokeRightsPreview: (address, permissions) => preview('address_revoke_rights', { address, permissions: String(permissions) }),
+        addressSetRightsPreview: (address, permissions) => preview('address_set_rights', { address, permissions: String(permissions) }),
+        addressRevokePreview: address => preview('address_revoke', { address }),
+        primaryAddressPreview: address => preview('primary_address', { address }),
+        deviceApprovePreview: (code, activationId, manage, assets) => preview('address_register', { code, activation_id: activationId, manage: !!manage, assets: !!assets }),
+        guildConfiscatePreview: (guild, from, amount) => preview('guild_confiscate', { guild, from, amount: String(amount) }),
+        stationConnectPreview: (station, player) => preview('station_connect', { station, ...mine(player) }),
+        stationDisconnectPreview: player => preview('station_disconnect', mine(player)),
+        /* Devices: this player's addresses, and pairing a new device (the approving side). */
+        devices: player => read('mcp_devices', mine(player)),
+        deviceCodeCreate: () => read('mcp_device_code_create'),
+        devicePending: (code, activationId) => read('mcp_device_pending', { code, activationId }),
+        deviceCodeDeny: (code, activationId) => read('mcp_device_code_deny', { code, activationId }),
+        /* The map's own door (mcp_struct_act), signed as the owner: fleet home, scrap, power off several. */
+        fleetRetreat: (player, fleetId) => mapAct(player, 'retreat', { fleet_id: fleetId }),
+        fleetRecall: (player, fleetId) => mapAct(player, 'recall', { fleet_id: fleetId }),
+        structScrap: (owner, structId) => mapAct(owner, 'trash', { struct_id: structId }),
+        structsOff: (owner, structIds) => mapAct(owner, 'deactivate_batch', { struct_ids: structIds })
+      };
+    })(),
+    // G1: Ask the guild for power (matrix/power_ask.rs). A message in the guild room, not a chain act: nothing is signed.
+    ...{
+      /* What the ask says and where it goes ({player_id, name, rank, guild_id, guild_name, substation_id, share_mw,
+         connections, short_mw, room_id, room_name, open}); refuses in the backend's words (no guild room, Comms not signed in). */
+      powerAskPreview: () => read('mcp_power_ask_preview'),
+      powerAsk(needMw) {
+        if (!(Number(needMw) >= 1)) return Promise.reject(Error('Name the power to ask for.'));
+        return read('mcp_power_ask_send', { needMw: Math.round(Number(needMw)) });
+      },
+      /* {mine: your standing ask or its answer, or null; answerable: the asks this install may answer, as Needs you holds them}. */
+      powerAskState: () => read('mcp_power_ask_state'),
+      powerAskDone(eventId) {
+        if (!/^\$\S{1,254}$/.test(String(eventId || ''))) return Promise.reject(Error('That is not an ask.'));
+        return read('mcp_power_ask_done', { eventId });
+      },
+    },
+    // D2: Assets / Work / System gaps (app round 5).
+    ...(() => {
+      const WHO = /^(5|1)-\d{1,9}$/, PLANET = /^2-\d{1,9}$/;
+      return {
+        /* The planet a struct stands on, or a player holds, from the chain's own record (mcp_object_records, eight ids a
+           read): {<id>: <planet id>}. A struct not on a planet, a player with none, or one not read, is left out. */
+        async planetsOf(ids) {
+          const facts = await this.placesOf(ids), out = {};
+          for (const [id, f] of Object.entries(facts)) if (f.planet) out[id] = f.planet;
+          return out;
+        },
+        /* The same records with whose each is: {<id>: {planet|null, owner|null}} (a struct's owner; a player owns itself). */
+        async placesOf(ids) {
+          const want = [...new Set((ids || []).map(String).filter(id => WHO.test(id)))].slice(0, 48), out = {};
+          for (let i = 0; i < want.length; i += 8) {
+            const r = await read('mcp_object_records', { ids: want.slice(i, i + 8) });
+            for (const rec of (r && Array.isArray(r.records) ? r.records : [])) {
+              const s = rec && rec.record && (rec.record.Struct || rec.record.struct), pl = rec && rec.record && (rec.record.Player || rec.record.player);
+              if (s) out[rec.id] = { planet: PLANET.test(String(s.locationId || '')) && (s.locationType == null || /planet/i.test(String(s.locationType))) ? String(s.locationId) : null, owner: /^1-\d{1,9}$/.test(String(s.owner || '')) ? String(s.owner) : null };
+              else if (pl) out[rec.id] = { planet: PLANET.test(String(pl.planetId || '')) ? String(pl.planetId) : null, owner: rec.id };
+            }
+          }
+          return out;
+        },
+        /* The Cluster's record of work other players did for you (crew_pay.rs credits: each checked against the chain's
+           EventHashSuccess receipt): {credits: [{ts_ms, helper_player, object_id, category, difficulty, tx_hash, …}]}. */
+        workDoneForYou: () => read('crew_ledger', {}),
+      };
+    })(),
+    // R3: Energy backend gaps (app round 5).
+    ...(() => {
+      const ID = /^\d{1,2}-\d{1,9}$/;
+      return {
+        /* Burning Alpha into a generator (ticket_acts `infuse` with a generator): previewed, then signed as that preview's signer. */
+        generatorInfusePreview: (generator, alpha) => read('mcp_ticket_preview', { act: 'infuse', args: { generator, alpha } }),
+        generatorInfuse(generator, alpha, expectSigner) {
+          if (!/^5-\d{1,9}$/.test(String(generator || '')) || !(Number(alpha) > 0)) throw Error('A generator and an amount are needed.');
+          return read('mcp_ticket_sign', { act: 'infuse', args: { generator, alpha, ...(expectSigner ? { expect_signer: expectSigner } : {}) } });
+        },
+        /* One energy object's history (charts.rs `energy`): metric 'power' (a station's draw, an allocation's power, a reactor's,
+           an offer's sold load) or 'earned' (an offer, a day). values: one per slot, null where nothing was recorded; peak: the
+           highest reading or null; recorded: whether anything was. */
+        async energySeries(metric, subject, windowS, points) {
+          if (!ID.test(String(subject || ''))) throw Error('An object id is needed.');
+          const r = await read('terminal_chart_series', { series: [{ source: 'energy', metric, subject }], windowS, points });
+          const s = (r && r.series && r.series[0]) || {};
+          if (s.error) throw Error(s.error);
+          const values = Array.isArray(s.values) ? s.values.map(v => (typeof v === 'number' && Number.isFinite(v) ? v : null)) : [];
+          const seen = values.filter(v => v != null);
+          return { values, unit: s.unit || null, peak: seen.length ? Math.max(...seen) : null, last: seen.length ? seen[seen.length - 1] : null, recorded: seen.length > 0, window_s: windowS, step_ms: r && r.step_ms };
+        },
+        /* ADD rights by name on an object, keeping the rest (PermissionGrantOnObject) — LET <NAME> RENT. */
+        objectGrantPreview: (object, player, permissions) => read('mcp_chain_act_preview', { act: 'object_grant_rights', args: { object, player, permissions: String(permissions) } })
+          .then(p => Object.assign(p, { sign: () => read('mcp_chain_act_sign', { act: 'object_grant_rights', args: { object, player, permissions: String(permissions) }, reviewed: p.review_key }) })),
+        /* RENT: an open offer, or a guild-only one you were let into (the backend checks the right before signing);
+           plan.owner = who pays and holds it (you, or a guild you may spend for). */
+        async rentEnergy(plan, current = () => true) {
+          try {
+            const energy = await this.energy();
+            if (energy?.player_id !== plan.player || (energy.substation?.id !== plan.substation && !(plan.landing && plan.landing === plan.substation && /^4-\d{1,9}$/.test(plan.landing)))) throw Error('Account or destination changed. Reopen the rental review.');
+            const market = await this.energyMarket(), offer = market?.providers?.find(p => p.id === plan.provider);
+            if (!offer || !['openMarket', 'guildMarket'].includes(offer.policy) || ['rate_amount', 'rate_denom', 'capacity_min', 'capacity_max', 'duration_min', 'duration_max'].some(k => offer.provider?.[k] !== plan.terms[k])) throw Error('Published terms changed. Review the current offer.');
+            if (plan.owner != null && !/^(0|1)-\d{1,9}$/.test(String(plan.owner))) throw Error('A rental is paid for by a player or a guild.');
+            if (!current()) throw Error('Rental review closed.');
+          } catch (error) {
+            const refusal = new Error(String(error.message || error)); refusal.beforeSubmission = true; throw refusal;
+          }
+          return read('mcp_energy_rent', { providerId: plan.provider, capacity: plan.capacity, duration: plan.duration, ...(plan.landing ? { substationId: plan.landing } : {}), ...(plan.owner && plan.owner !== plan.player ? { ownerId: plan.owner } : {}) });
+        }
+      };
+    })(),
+    // Z (app round 5): a rally posted as the founder account of yours that answers for its guild, through that
+    // account's own Comms session (mcp_guild_command's `session_key`); in the guild you serve in it is postRally.
+    ...(() => ({
+      async postRallyAs(plan, current = () => true) {
+        if (!plan.sessionKey || plan.sessionKey === plan.guildId) return this.postRally(plan, current);
+        try {
+          if (!/^0-\d{1,9}#1-\d{1,9}$/.test(String(plan.sessionKey)) || String(plan.sessionKey).split('#')[0] !== plan.guildId) throw Error('Account or guild changed. Reopen the rally.');
+          const command = await this.guildCommand(plan.guildId);
+          if (command?.guild !== plan.guildId || command.session_key !== plan.sessionKey || command.me?.player !== plan.operator || command.me?.rights?.rally !== true) throw Error('Account or rally permission changed. Reopen the rally.');
+          const roster = await this.guildMembers(plan.guildId), member = roster?.members?.find(row => row.player_id === plan.member);
+          if (roster?.guild_id !== plan.guildId || !member?.under_attack || member.planet_id !== plan.planet || ['by', 'fleet', 'home'].some(key => (member.under_attack[key] ?? null) !== (plan.observedRaid?.[key] ?? null))) throw Error('Raid observation changed. Review the member again.');
+          if (window.ConsoleOpenRaidRally && window.ConsoleOpenRaidRally(command.rallies, plan.member, plan.planet, member.under_attack)) throw Error('An open rally already covers this raid.');
+          if (!current()) throw Error('Rally review closed.');
+        } catch (error) { const refusal = new Error(String(error.message || error)); refusal.beforeSubmission = true; throw refusal; }
+        return read('matrix_rally_post', { guild_id: plan.sessionKey, planet: plan.planet, member: plan.member, attacker: plan.attacker || null, fleet: plan.fleet || null, home: plan.home || null, asks: plan.asks, direct: !!plan.direct, words: plan.note || '' });
+      },
+    }))(),
+    // Z2 (app round 5): a rally answered, and its target claimed, as the founder account of yours that answers for its
+    // guild (mcp_guild_command's `session_key`, `0-16#1-5124`); in the guild you serve in each is updateRally.
+    // plan: { guildId, operator, sessionKey, eventId, roomId, frame } + { answer, on } | { release }.
+    ...(() => {
+      async function seat(S, plan, current, check) {
+        try {
+          if (!/^0-\d{1,9}#1-\d{1,9}$/.test(String(plan.sessionKey)) || String(plan.sessionKey).split('#')[0] !== plan.guildId || String(plan.sessionKey).split('#')[1] !== plan.operator) throw Error('Account or guild changed. Reopen the rally.');
+          const command = await S.guildCommand(plan.guildId);
+          if (command?.guild !== plan.guildId || command.session_key !== plan.sessionKey || command.me?.player !== plan.operator || command.signs_as?.id !== plan.operator) throw Error('Account or guild changed. Reopen the rally.');
+          const rally = (command.rallies || []).find(row => row.event_id === plan.eventId && (!plan.roomId || row.room_id === plan.roomId));
+          if (!rally || rally.closed || JSON.stringify(rally.rally) !== JSON.stringify(plan.frame)) throw Error('Rally changed or closed. Refresh coordination.');
+          check(rally);
+          if (!current()) throw Error('Rally review closed.');
+        } catch (error) { const refusal = new Error(String(error.message || error)); refusal.beforeSubmission = true; throw refusal; }
+      }
+      const spoke = (r, plan) => { if (!r || r.ok !== true || r.as !== plan.operator) throw Error('Rally acknowledgement unavailable.'); return r; };
+      return {
+        async answerRallyAs(plan, current = () => true) {
+          if (!plan.sessionKey || plan.sessionKey === plan.guildId) return this.updateRally(Object.assign({}, plan, { action: 'answer' }), current);
+          await seat(this, plan, current, rally => {
+            if (![':contributing:', ':cant:'].includes(plan.answer) || typeof plan.on !== 'boolean') throw Error('Unsupported response.');
+            const recorded = Array.isArray(rally.my_answers) ? rally.my_answers.includes(plan.answer) : rally.mine === plan.answer;
+            if (recorded === plan.on) throw Error('Your response changed. Reopen the rally.');
+          });
+          return spoke(await read('mcp_rally_answer_as', { guild_id: plan.sessionKey, event_id: plan.eventId, answer: plan.answer, on: plan.on }), plan);
+        },
+        async claimRaidAs(plan, current = () => true) {
+          if (!plan.sessionKey || plan.sessionKey === plan.guildId) return this.updateRally(Object.assign({}, plan, { action: 'claim', release: !!plan.release }), current);
+          await seat(this, plan, current, rally => {
+            if (plan.release) { if (rally.claim?.player !== plan.operator) throw Error('This claim is no longer yours.'); }
+            else if (!rally.rally?.asks?.includes('raid') || !rally.rally.home || (rally.claim && rally.claim.player !== plan.operator)) throw Error('Target is unavailable or claimed by another member.');
+          });
+          return spoke(await read('mcp_rally_claim_as', { guild_id: plan.sessionKey, event_id: plan.eventId, release: !!plan.release }), plan);
+        },
+      };
+    })()
   };
 })();

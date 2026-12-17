@@ -214,4 +214,15 @@
     matrix_disconnect: { ok: true },
     matrix_open_as: a => ({ player_id: a.playerId, window: 'chat-' + a.playerId }),
   });
+  /* G1: an ask for power in the guild's room and the follow-up that answered another one (matrix/power_ask.rs frames
+     ride on the message as `power_ask`). Put before Ashfall's own line, so no room's counts or order move. */
+  const LARCH = { id: '1-5102', name: 'Larch', tag: 'OH', pfp: null };
+  T[R.ash.room_id].unshift(
+    msg('ask0', ILEX, 'Ilex asks the guild for power · needs 2.0KW · station 4-9', 9, { power_ask: { v: 1, kind: 'ask', player: '1-322', need_mw: 2000000, short_mw: 0, station: '4-9' } }),
+    msg('done0', TERN, 'Power added for Ilex', 8, { power_ask: { v: 1, kind: 'done', ask: '$ask0', player: '1-322' } }),
+    msg('ask1', LARCH, 'Larch asks the guild for power · needs 10KW · station 4-3', 7, { power_ask: { v: 1, kind: 'ask', player: '1-5102', need_mw: 10000000, short_mw: 20000, station: '4-3' } }));
+  Object.assign(window.__FIX__, {
+    mcp_power_ask_state: { mine: null, answerable: [{ event_id: '$ask1', player_id: '1-5102', name: 'Larch', need_mw: 10000000, short_mw: 20000, substation_id: '4-3', at_ms: now - min, add_mw: 53911111112 }] },
+    mcp_power_ask_done: a => ({ ok: true, event_id: '$done1' }),
+  });
 })();

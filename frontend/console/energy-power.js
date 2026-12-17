@@ -129,7 +129,7 @@
       }).sort((a, b) => b.mw - a.mw);
       const rest = Math.max(0, src.capacity_mw - rows.reduce((n, x) => n + x.mw, 0));
       const out = more(rows, 'SOURCES', '#energy/power/infuse');
-      if (rest >= 1000) out.push({ key: 'own', name: rows.length ? 'Reactor bonus' : 'Your own', mw: rest });
+      if (rest >= 1000) out.push({ key: 'own', name: rows.length ? 'Spread bonus' : 'Your own', mw: rest });
       if (share > 0) out.push({ key: 'share', name: 'Station share', mw: share });
       return out;
     }
@@ -304,7 +304,7 @@
           else rows.push(opt(K.tight(K.L('INFUSE'), K.alpha(alphaFor(s.fix_mw, comm))), 'ONCE', 'INFUSE', '#energy/power/infuse/' + Math.ceil(alphaFor(s.fix_mw, comm)), 'primary'), opt('RENT ' + ws(s.fix_mw), null, 'RENT', '#energy/market'));
         }
         const renew = s.events.find(v => v.what === 'rental_in' && yours.has(v.object));
-        if (renew) rows.push(opt('RENEW ' + K.up(renew.name || 'THE RENTAL'), 'ENDS IN ' + when(renew.in_secs), 'RENEW', '#energy/offers/' + yours.get(renew.object).id));
+        if (renew) rows.push(opt('RENEW ' + K.up(renew.name || 'THE RENTAL'), 'ENDS IN ' + when(renew.in_secs), 'RENEW', () => Shell.open(yours.get(renew.object).id, 'extend')));
         if (s.events.some(v => v.what === 'build' && v.change_mw < 0)) rows.push(opt('HOLD THE BUILDS', ws(-s.events.filter(v => v.what === 'build').reduce((n, v) => n + v.change_mw, 0)), 'QUEUE', '#work/queue'));
         if (station) rows.push(opt('HOW MANY MORE FIT', null, 'SEE', ROUTE.station(s.id) + '/fit'));
         rows.push(opt('WHAT ONE LOSS WOULD DO', null, 'SEE', R.lose(s.id)));
@@ -328,11 +328,17 @@
         if (!d.losses.length) return [lead, K.empty('NOTHING HERE STANDS ON ONE THING')];
         const vals = [s.headroom_mw, ...d.losses.map(l => l.left_mw), 0], lo = Math.min(...vals), hi = Math.max(...vals);
         const name = l => { const w = l.kind === 'share' ? 'STATION SHARE' : l.kind === 'reactor' && l.name ? 'REACTOR ' + K.up(l.name) : l.name ? K.up(l.name) : l.from && isId(l.from, 4) ? K.up(G.stationTitle(stationOf(by, l.from)) || l.from) : LOSS[l.kind]; const n = K.tight(K.nm(w, sel && l.id === sel.id ? 'primary' : null), K.L(l.id, 'hint')); return n; };
-        const rows = [...d.losses.map(l => [name(l), lossBar(l.left_mw, lo, hi), W(l.left_mw, l.left_mw < 0 ? 'destructive' : null), l.routes ? (l.falls ? K.L(l.falls + ' OF ' + l.routes, 'warning') : K.L('NOTHING', 'hint')) : '—', l.dark ? K.L(K.num(l.dark), 'destructive') : '0']),
-          [K.L('NOTHING, AS NOW', 'hint'), lossBar(s.headroom_mw, lo, hi), W(s.headroom_mw), K.L('NOTHING', 'hint'), '0']];
-        const table = K.table([['IF YOU LOSE', 33], [station ? 'LEFT FOR EACH, OVER WHAT ONE NEEDS' : 'HEADROOM LEFT', 31], ['', 14], ['FALLS', 12], ['OFF', 10]], rows, { on: d.losses.indexOf(sel), label: 'Each loss and what it leaves', onRow: i => { if (d.losses[i]) Shell.go(R.lose(s.id, d.losses[i].id)); } });
+        /* YOU: whether your own structs stay on once the chain has let every allocation that has to fall go (what is
+           left, plus what fell). A player's own risk only: a station's players are counted under OFF. */
+        const you = s.kind === 'player', after = l => (Number(l.left_mw) || 0) + (l.steps || []).reduce((n, x) => n + (Number(x.power_mw) || 0), 0);
+        const youCell = v => (v >= 0 ? K.tight(K.L('ON', 'primary'), K.ic('success', 'sm', 'accent-primary')) : K.L('OFF', 'destructive'));
+        const rows = [...d.losses.map(l => [name(l), lossBar(l.left_mw, lo, hi), W(l.left_mw, l.left_mw < 0 ? 'destructive' : null), l.routes ? (l.falls ? K.L(l.falls + ' OF ' + l.routes, 'warning') : K.L('NOTHING', 'hint')) : '—', l.dark ? K.L(K.num(l.dark), 'destructive') : '0', ...(you ? [youCell(after(l))] : [])]),
+          [K.L('NOTHING, AS NOW', 'hint'), lossBar(s.headroom_mw, lo, hi), W(s.headroom_mw), K.L('NOTHING', 'hint'), '0', ...(you ? [youCell(Number(s.headroom_mw) || 0)] : [])]];
+        const table = K.table(you ? [['IF YOU LOSE', 30], ['HEADROOM LEFT', 27], ['', 13], ['FALLS', 11], ['OFF', 9], ['YOU', 10]] : [['IF YOU LOSE', 33], [station ? 'LEFT FOR EACH, OVER WHAT ONE NEEDS' : 'HEADROOM LEFT', 31], ['', 14], ['FALLS', 12], ['OFF', 10]], rows, { on: d.losses.indexOf(sel), label: 'Each loss and what it leaves', onRow: i => { if (d.losses[i]) Shell.go(R.lose(s.id, d.losses[i].id)); } });
         table.classList.add('en-lose');
-        const out = [lead, d.sources_unread && s.kind === 'player' ? K.alert('YOUR REACTORS AND GENERATORS COULD NOT BE READ', 'warning') : null, table].filter(Boolean);
+        const worst = you ? d.losses.reduce((m, l) => (m == null || after(l) < after(m) ? l : m), null) : null;
+        const worstLine = worst ? K.row(K.L('WORST FOR YOU', 'hint'), W(after(worst), after(worst) < 0 ? 'destructive' : 'primary'), K.L('LEFT', 'hint'), K.sp(), K.L(after(worst) >= 0 ? 'YOU STAY ON' : 'YOU GO OFFLINE', after(worst) >= 0 ? 'primary' : 'destructive')) : null;
+        const out = [lead, d.sources_unread && s.kind === 'player' ? K.alert('YOUR REACTORS AND GENERATORS COULD NOT BE READ', 'warning') : null, table, worstLine].filter(Boolean);
         if (sel) {
           const box = (n, what, sub, tone) => { const b = K.bx(K.tight(K.L(String(n), 'hint'), K.nm(what, tone)), K.L(sub, 'hint')); b.classList.add('en-step'); if (tone) b.classList.add('sx-hot'); return b; };
           const steps = sel.steps.slice(0, 7), over = sel.left_mw < 0 && !station;
@@ -358,9 +364,11 @@
     /* ── The market, cheapest first ──────────────────────────────────────── */
     const mostOf = p => { const t = p.provider || {}, l = known(t.station_available_mw) ? Number(t.station_available_mw) : null, max = Number(t.capacity_max) || 0; return l == null ? max : Math.min(max, l); };
     const buyable = (m, me) => (m && !m.unread && Array.isArray(m.providers) ? m.providers : []).filter(p => p.policy === 'openMarket' && p.provider && p.provider.open !== false && known(p.provider.alpha_per_kw_day) && Number(p.provider.alpha_per_kw_day) > 0 && (p.owner || {}).id !== me && mostOf(p) >= (Number(p.provider.capacity_min) || 1));
-    const offersOf = (m, me) => buyable(m, me).map(p => ({ id: p.id, name: Shell.named((p.owner || {}).name || '', (p.owner || {}).id) || p.id, mw: mostOf(p), price: Number(p.provider.alpha_per_kw_day), p })).sort((a, b) => a.price - b.price);
+    const offersOf = (m, me) => buyable(m, me).map(p => ({ id: p.id, name: (p.owner || {}).id ? G.nameWords(p.owner.id, p.owner.name && p.owner.name !== p.owner.id ? p.owner.name : null) : K.up((p.owner || {}).name || p.id), mw: mostOf(p), price: Number(p.provider.alpha_per_kw_day), p })).sort((a, b) => a.price - b.price);
     const lowest = (m, me) => offersOf(m, me)[0] || null;
-    const priceWord = v => (v >= 1e6 ? v / 1e6 + 'M' : v >= 1e3 ? v / 1e3 + 'K' : String(Number(v.toPrecision(3))));
+    /* Three figures at most, whatever the price divides into (16,363.6… → 16.4K), never the float's whole tail. */
+    const sig3 = v => Number(Number(v).toPrecision(3));
+    const priceWord = v => (!Number.isFinite(Number(v)) ? '—' : sig3(v) >= 1e6 ? sig3(sig3(v) / 1e6) + 'M' : sig3(v) >= 1e3 ? sig3(sig3(v) / 1e3) + 'K' : String(sig3(v)));
     /* Each offer a block: as wide as the power it gives, as high as its price, on a scale of tens (the dearest can be
        thousands of times the cheapest). `take` fills what is asked of one offer; `mine` is your own block among them. Widths are
        by square root once one offer would hide the rest: the figures are on the rows. */
@@ -415,11 +423,14 @@
       return K.sec('LOWEST PRICE ASKED · 30 D', box);
     }
     /* The same power, every way there is to get it. */
-    function ways(mw, offers, e) {
-      const kw = mw / 1e6, comm = (e.reactor && e.reactor.commission) || 0, a = alphaFor(mw, comm), cheap = offers.find(o => o.mw >= mw) || null, rows = [];
+    /* B2: a quote from every seller that can give all of it (three at most, cheapest first): what it costs a day. ASK
+       opens the ask ticket in place (room-energy.js askGuild) where the room hands its ctx over. */
+    function ways(mw, offers, e, ctx) {
+      const kw = mw / 1e6, comm = (e.reactor && e.reactor.commission) || 0, a = alphaFor(mw, comm), can = offers.filter(o => o.mw >= mw).slice(0, 3), rows = [];
       rows.push([K.L('INFUSE', 'primary'), K.tight(K.alpha(a), K.L('ONCE', 'hint')), K.link('OPEN', '#energy/power/infuse/' + Math.max(1, Math.ceil(a)), 'primary')]);
-      rows.push([cheap ? K.nm('RENT ' + K.up(cheap.name)) : 'RENT', cheap ? K.tight(K.alpha(Number((cheap.price * kw).toPrecision(3))), K.L('A DAY', 'hint')) : K.L('NO OFFER THAT BIG', 'hint'), cheap ? K.link('RENT', '#energy/market/' + cheap.id) : '—']);
-      rows.push(['ASK THE GUILD', '—', K.link('ASK', () => Shell.talk())]);
+      if (!can.length) rows.push(['RENT', K.L('NO OFFER THAT BIG', 'hint'), '—']);
+      for (const o of can) rows.push([K.nm('RENT ' + K.up(o.name)), K.tight(K.alpha(sig3(o.price * kw)), K.L('A DAY', 'hint')), K.link('RENT', '#energy/market/' + o.id)]);
+      rows.push(['ASK THE GUILD', '—', K.link('ASK', () => (h.askGuild && ctx ? h.askGuild(ctx, mw) : Shell.talk()))]);
       const s = flush(K.sec(ws(mw) + ', EVERY WAY', K.table([['', 40], ['COSTS', 40], ['', 20]], rows), K.L('REACTOR ALPHA COMES BACK', 'hint')));
       return s;
     }
@@ -431,39 +442,23 @@
         return { g: { ...o, by: byOf(o.stations) }, m, e, rented, banks };
       }, ({ g, m, e, rented, banks }) => {
         const me = g.player_id, offers = offersOf(m, me), from = g.sources.filter(s => s.kind === 'substation' && s.spare_mw > 0).sort((a, b) => b.spare_mw - a.spare_mw);
-        if (!from.length) return [marketViews('sell'), K.sec('NO STATION TO SELL FROM', K.L('POWER IS SOLD FROM A SUBSTATION OF YOURS', 'hint'), K.row(K.link('SELL THROUGH A NEW ONE', '#energy/offers/new'), K.sp(), K.btn('NEW SUBSTATION', 'primary', '#energy/stations/new')))];
+        if (!from.length) return [marketViews('sell'), K.sec('NO STATION TO SELL FROM', K.L('POWER IS SOLD FROM A SUBSTATION OF YOURS', 'hint'), K.row(K.link('SELL THROUGH A NEW ONE', '#energy/stations/new'), K.sp(), K.btn('NEW SUBSTATION', 'primary', '#energy/stations/new')))];
         /* Coins it can be priced in, each with what one is worth in Alpha: the guild bank's own ratio. */
         const coins = [{ denom: 'ualpha', name: 'ALPHA', worth: 1 }, ...((banks && !banks.unread && banks.banks) || []).filter(b => b && b.denom && Number(b.ratio) > 0).map(b => ({ denom: b.denom, name: K.up(b.token_name || b.tag || b.denom), worth: Number(b.ratio) }))];
-        const perDay = 86400 / (e.block_secs || 5.28), st = { src: from[0], mw: Math.min(from[0].spare_mw, 1e6), coin: coins[0], rate: 1, open: true, p: null };
-        const price = () => st.rate * st.coin.worth * perDay, blocks = d => Math.max(1, Math.round((d * 86400) / (e.block_secs || 5.28)));
-        const picture = holder(), side = holder(), status = K.col(), go = K.btn('SELL', 'primary', submit, true), figures = holder();
-        const args = () => ({ station: st.src.id, power_mw: st.mw, min_mw: Math.min(st.mw, 1000), rate: st.rate, denom: st.coin.denom, access: 'openMarket', min_blocks: 100, max_blocks: blocks(30) });
-        const run = follower(ctx, status, async () => (st.mw > 0 && st.rate > 0 ? S.gridPreview('offer', args()) : null), p => {
-          st.p = p && p.ok === true ? p : null; K.disable(go, !st.p); go.textContent = st.mw > 0 ? 'SELL ' + ws(st.mw) : 'SELL';
-          const x = p && p.effect && p.effect.station, kw = (st.mw || 0) / 1e6, line = offers.filter(o => o.price < price()).length + 1;
-          K.put(figures, K.sec('IF IT SELLS', K.kv('ALL OF IT', K.alpha(sig(price() * kw)), 'primary'), K.kv('HALF', K.alpha(sig((price() * kw) / 2))), K.L('WORTH A DAY, PAID IN ' + st.coin.name, 'hint'), K.kv('IN LINE', grid.tools.nth(line) + ' OF ' + (offers.length + 1), line === 1 ? 'primary' : null), x ? K.kv('EACH THERE', to2(x.share_mw, x.share_after_mw, worse(x.share_mw, x.share_after_mw))) : null, x && names(x.losing) ? K.kv('LOSE POWER', names(x.losing), 'destructive') : null));
+        /* The ONE new-offer form (room-energy.js offerForm): every field the offer takes, its effect on the station's own players beside it. */
+        const F = h.offerForm(g, { banks, e, from }), picture = holder(), side = holder(), status = K.col(), effect = K.col();
+        const run = follower(ctx, status, async () => { const a = F.args(); return a ? S.gridPreview('offer', a) : null; }, p => {
+          const line = offers.filter(o => o.price < F.price()).length + 1;
+          K.put(picture, depth(offers, { mine: { id: 'you', mw: F.st.max || 0, price: sig(F.price()) } }));
+          K.put(effect, ...(p ? [...grid.tools.effectRows(g, p), ...F.extra(p)] : []).map(x => K.kv(x[0], x[1], x[2])), p ? K.kv('IN LINE', grid.tools.nth(line) + ' OF ' + (offers.length + 1), line === 1 ? 'primary' : null) : null,
+            p && F.st.max > 0 ? K.kv('A DAY, ALL OF IT', K.alpha(sig(F.price() * (F.st.max / 1e6))), 'primary') : null);
           return p ? problems(p) : null;
         });
-        const show = () => { K.put(picture, depth(offers, { mine: { id: 'you', mw: st.mw || 0, price: price() } })); run(); };
-        function form() {
-          const amt = G.amount('Power', st.mw, v => { st.mw = v; show(); }), rate = K.entry('Price, whole coins', '1', String(st.rate), v => { st.rate = /^\d{1,9}$/.test(v.trim()) ? Number(v.trim()) : 0; show(); }), coin = K.el('select', 'sui-text-label');
-          for (const c of coins) { const o = K.el('option', null, c.name); o.value = c.denom; coin.append(o); } coin.value = st.coin.denom; coin.setAttribute('aria-label', 'Paid in');
-          coin.addEventListener('change', () => { st.coin = coins.find(c => c.denom === coin.value) || coins[0]; show(); tell(); });
-          const line = K.row(rate, coin); line.classList.add('en-amount', 'en-coin');
-          const match = o => { const t = o.p.provider, c = coins.find(x => x.denom === t.rate_denom); if (!c) return; st.coin = c; st.rate = Number(t.rate_amount) || 1; form(); show(); };
-          const that = K.col(), tell = () => K.put(that, K.kv('THAT IS', K.tight(K.alpha(sig(price())), K.L('KW · DAY', 'hint'))));
-          rate.field.addEventListener('input', tell); tell();
-          K.put(side, K.sec('YOUR OFFER', G.pickField(K.up(G.stationWords(stationOf(g.by, st.src.id))), 'Which station it sells from', a => G.panel({ title: 'SELL FROM', placeholder: 'FIND A STATION', anchor: a, current: st.src.id, filters: [], pick: id => { st.src = from.find(x => x.id === id); st.mw = Math.min(st.mw || 1e6, st.src.spare_mw); form(); show(); },
-            rows: from.map(x => ({ id: x.id, icon: 'transfers', name: K.up(G.stationWords(stationOf(g.by, x.id))), sub: [grid.tools.signerWord(g, x.signs_as) + ' SIGNS'], find: G.stationWords(stationOf(g.by, x.id)), right: [['CAN SELL', 'hint'], [W(x.spare_mw, 'primary')]] })) })),
-          amt, quick(amt, st.src.spare_mw), K.kv('CAN SELL', W(st.src.spare_mw)), K.L('PRICE · A KW, A BLOCK', 'hint'), line, offers.length ? K.chips(...offers.slice(0, 2).map(o => K.chip('MATCH ' + K.up(o.name), false, () => match(o)))) : null, that, K.row(K.sp(), go)), figures);
-        }
-        function submit() {
-          if (!st.p) return;
-          signIt(ctx, g, { act: 'offer', args: args(), p: st.p, title: 'Sell power', verb: go.textContent, done: 'OFFERED', rows: [['FROM', G.station(stationOf(g.by, st.src.id), 'primary')], ['UP TO', W(st.mw)], ['PRICE', K.num(st.rate) + ' ' + st.coin.name + ' A KW, A BLOCK'], ['THAT IS', K.tight(K.alpha(sig(price())), K.L('A KW, A DAY', 'hint'))], ['WHO CAN RENT', 'ANYONE'], ['FOR UP TO', '30 D'], ['CANCELLING COSTS', 'NOTHING']], after: () => Shell.go('#energy/offers') });
-        }
-        form(); show();
+        const go = K.btn('OPEN OFFER', 'primary', () => grid.tools.gridTicket(ctx, g, { title: 'OPEN AN OFFER', verb: 'OPEN OFFER', act: 'offer', done: 'OFFER OPEN', w: 400, rows: F.summary(), args: F.args, extra: F.extra, after: () => Shell.go('#energy/offers') }));
+        K.put(side, K.sec('NEW OFFER', ...F.fields(run).map(([k, v]) => kvw(k, v)), effect, status, K.row(K.sp(), go)));
+        run(true);
         const days = rented && !rented.unread && Array.isArray(rented.days) ? rented.days : null;
-        return [marketViews('sell'), two(K.grid('minmax(0, 1fr) 248px', K.stack(picture, K.sec('RENTED ACROSS THE MARKET · 30 D', days ? bars(days, ws, 'Power on rent across the whole market at the end of each day, thirty days') : K.empty('COULD NOT BE READ')), priceMonth()), side)), status, K.tight(K.link('MORE TERMS, OR ONLY YOUR GUILD', '#energy/offers/new'))];
+        return [marketViews('sell'), two(K.grid('minmax(0, 1fr) 260px', K.stack(picture, K.sec('RENTED ACROSS THE MARKET · 30 D', days ? bars(days, ws, 'Power on rent across the whole market at the end of each day, thirty days') : K.empty('COULD NOT BE READ')), priceMonth()), side))];
       }, 'READING THE MARKET');
     }
 

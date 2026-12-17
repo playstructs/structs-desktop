@@ -53,7 +53,7 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   /* the more menu of an object row */
   await click(w, d.querySelector('[data-ref="2-8812"] [aria-label="More for 2-8812"]'));
   const more = d.querySelector('[data-ref="2-8812"]').textContent;
-  check('the more menu holds the readings and the other verbs', /SHIELD62/.test(more) && /COPY ID/.test(more) && /WATCH LIVEMESSAGESDOSSIER/.test(more) && !/ITS ROOM/.test(more) && /PING ABOUT IT/.test(more), more);
+  check('the more menu holds the readings and the other verbs', /SHIELD62/.test(more) && /COPY ID/.test(more) && /WATCH LIVEMESSAGESOPEN ASHFALL(PING|$)/.test(more) && !/DOSSIER/.test(more) && !/ITS ROOM/.test(more) && /PING ABOUT IT/.test(more), more);
 
   /* sending */
   const before = calls(w, 'matrix_send').length;
@@ -1002,13 +1002,158 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   check('yours, in but not yet at its rank: what is still to come, and no taking it back', /JOININGTOTERNJOINS AS1-5410RANK5.*NEXTRANK AND RIGHTS/.test(words(w)) && !btn(w, 'WITHDRAW'), words(w));
   check('an answer is one quiet line', /INVITATION ACCEPTED ·/.test(text(w)) && !/Invitation accepted/.test(text(w)));
   w = await open2(sent, mine({ state: 'stuck', error: 'the entry station is full' })); await click(w, btn(w, 'RETRY'), 200);
-  check('yours, stuck: RETRY by its id; then the same card says who joined, with the way to change it', last(w, 'mcp_invite_admit').args.id === '$mine' && /JOINEDJOINED ASTERN · 1-5410RANK5/.test(words(w)) && [...card(w).querySelectorAll('a')].find(x => x.textContent === 'CHANGE').getAttribute('href') === '#guild/members/0-16/player/1-5410', words(w));
+  check('yours, stuck: RETRY by its id; then the same card says who joined, with the way to change it', last(w, 'mcp_invite_admit').args.id === '$mine' && /JOINEDJOINED ASTERN · 1-5410RANK5/.test(words(w)) && (() => { const a = [...card(w).querySelectorAll('a')].find(x => x.textContent === 'CHANGE'); if (!a) return false; const seen = []; const was = w.Shell.open; w.Shell.open = (...x) => { seen.push(x); }; a.click(); w.Shell.open = was; return seen.length === 1 && seen[0][0] === '1-5410' && seen[0][1] === 'guild'; })(), words(w));
   for (const st of ['withdrawn', 'expired']) {
     w = await open2(its, H => { H.offers.$ho1.state = st; });
     check('an invitation ' + st + ' says so and has nothing to press', words(w).includes(st.toUpperCase()) && !card(w).querySelector('a.sui-screen-btn'), words(w));
   }
   const N = w.ConsoleMenu.needRoute;
   check('needs you: an invitation opens the conversation; one with none, the guild\'s members', N({ kind: 'invite', plan: { args: { guild_id: '0-15', player_id: '1-61' } } }) === 'comms/dm/1-61' && N({ kind: 'invite', plan: { args: { guild_id: '0-16' } } }) === 'guild/members/0-16');
+}
+
+/* ── E (app round 5): what a message lets you sign, in place ─────────────────────────────────────────────────── */
+{
+  const profile = a => ({ entity: { Player: { id: a.player, substationId: a.player === '1-61' ? '4-4' : '4-1', guildId: a.player === '1-1204' ? '0-2' : '0-1' } } });
+  const fix = {
+    mcp_player_profile: profile,
+    mcp_grid_preview: a => ({ ok: true, review_key: 'a'.repeat(64), effect: { station: { share_mw: 2880000, share_after_mw: 9200000 }, source: { spare_mw: 25e9, spare_after_mw: 24.9e9 } }, problems: [] }),
+    mcp_grid_act: () => ({ ok: true }),
+    mcp_ticket_preview: a => ({ act: a.act, effect: [], signs_words: 'YOU · ONCE', signs_as: { id: '1-194', words: 'MARROW · 1-194' } }),
+    mcp_ticket_sign: () => ({ ok: true, result: { words: 'SENT 200 α TO SABLE' } }),
+    mcp_roster: { rows: [{ player_id: '1-194', role: 'primary' }] }, mcp_profiles_get: { profiles: [], assignments: [] },
+    terminal_guild_admin_preview: a => ({ ok: true, guild_id: a.guildId, action: a.action, signed_as: { player_id: '1-194' }, impact: { substation: '4-1', share_now_mw: 5000, share_after_mw: 4998 }, problems: [], warnings: [] }),
+    terminal_guild_admin: () => ({ ok: true, tx: 'ABC' }),
+    terminal_agreements: { bought: [{ id: '11-412', provider_id: '10-88', owner: '1-194', counterparty: '1-1204', capacity: 500000, start_block: 2612000, end_block: 2612466, blocks_remaining: 466, active: true, allocation_id: '6-412' }], sold: [] },
+    terminal_agreement_terms: a => ({ id: a.agreementId, owner: '1-194', capacity: '500000', rate: '1', denom: 'ualpha', end_block: '2612466' }),
+    terminal_extend_agreement: () => ({ state: 'confirmed' }),
+    terminal_change_agreement: () => ({ state: 'confirmed' }),
+    terminal_providers: { ok: true, owner: '1-194', providers: [{ id: '10-91', owner: '1-194', access: 'guildMarket' }] },
+    mcp_chain_act_preview: a => ({ ok: true, act: a.act, title: 'Rights', verb: 'SET', rows: [['RIGHTS', 'RENT FROM THIS OFFER']], problems: [], warnings: [], review_key: 'b'.repeat(64) }),
+    mcp_chain_act_sign: () => ({ ok: true, tx: 'TX1234567890' }),
+  };
+  const fl = w => [...w.document.querySelectorAll('.sx-float')];
+  /* The person card: Tern is short of power, so ADD POWER leads, then SEND; INVITE only for someone outside your guild. */
+  const w = await open({ hash: room('tern'), fix }); await settle(w, 120);
+  const dos = w.document.querySelector('[data-do="1-61"]');
+  check('E: the person card leads with ADD POWER when they are short of it, then SEND; their page is OPEN TERN', !!dos && /SHORT OF POWER/.test(dos.textContent) && [...dos.querySelectorAll('a.sui-screen-btn')].map(a => a.textContent).join('|') === 'ADD POWER|SEND' && !!act(w.document, 'OPEN TERN') && !/DOSSIER/.test(text(w)), dos && dos.textContent);
+  await click(w, act(dos, 'ADD POWER'), 150);
+  let tk = fl(w).at(-1);
+  type(w, tk.querySelector('input'), '6.4 KW'); await settle(w, 80);
+  const gp = last(w, 'mcp_grid_preview').args;
+  check('E: ADD POWER is the allocation from your spare to their station, previewed as typed', /ADD POWER FOR TERN/.test(tk.textContent) && /TOSTATION 4-4/.test(tk.textContent) && gp.act === 'allocate' && gp.args.source === '1-194' && gp.args.to === '4-4' && gp.args.power_mw === 6400000 && /EACH THERE/.test(tk.textContent) && w.location.hash === room('tern'), tk.textContent + JSON.stringify(gp));
+  await click(w, act(tk, 'ALLOCATE'), 120);
+  check('E: …and signs it, connected in the same act', last(w, 'mcp_grid_act').args.act === 'allocate' && /POWER ADDED/.test(fl(w).at(-1).textContent));
+  await click(w, act(fl(w).at(-1), 'DONE'));
+  await click(w, act(w.document.querySelector('[data-do="1-61"]'), 'SEND'), 120);
+  tk = fl(w).at(-1);
+  check('E: SEND on the person card is a ticket over the conversation, from you or the treasury', /SEND TO TERN/.test(tk.textContent) && /FROM/.test(tk.textContent) && !!act(tk, 'TREASURY') && /CANNOT BE TAKEN BACK/.test(tk.textContent), tk.textContent);
+  await click(w, act(tk, 'CANCEL'));
+  /* A person in another guild: INVITE. */
+  const wS = await open({ hash: room('sable'), fix }); await settle(wS, 150);
+  const sDo = wS.document.querySelector('[data-do="1-1204"]');
+  check('E: someone outside your guild can be invited from their card', !!sDo && !!act(sDo, 'INVITE') && !/ADD POWER/.test(sDo.textContent), sDo && sDo.textContent);
+  await click(wS, act(sDo, 'INVITE'), 150);
+  tk = fl(wS).at(-1);
+  check('E: INVITE names who, where they land, that they pay nothing', /INVITE SABLE/.test(tk.textContent) && /LANDS ON4-1/.test(tk.textContent) && /THEY PAYNOTHING/.test(tk.textContent) && last(wS, 'terminal_guild_admin_preview').args.action === 'invite' && last(wS, 'terminal_guild_admin_preview').args.args.player === '1-1204', tk.textContent);
+  await click(wS, act(tk, 'INVITE'), 120);
+  check('E: …signed as you for your guild', last(wS, 'terminal_guild_admin').args.action === 'invite' && last(wS, 'terminal_guild_admin').args.guildId === '0-1');
+  await click(wS, act(fl(wS).at(-1), 'DONE')); await settle(wS, 400);
+  /* The deal card lives on after RENT: 10-88 is rented, so the card is the rental with RENEW · SET POWER · END. */
+  const rental = wS.document.querySelector('[data-rental="11-412"]');
+  check('E: a rented offer\'s card becomes the rental: power arrived, ends in, RENEW · SET POWER · END', !!rental && /RENTED/.test(rental.textContent) && /500W ARRIVED/.test(rental.textContent) && /RENTAL11-412 · FOR YOU/.test(rental.textContent) && /ENDS IN41 MIN/.test(rental.textContent) && ['END', 'SET POWER', 'RENEW'].every(v => act(rental, v)), rental && rental.textContent);
+  await click(wS, act(rental, 'RENEW'), 150);
+  tk = fl(wS).at(-1);
+  check('E: RENEW from the message: blocks added, the new end, the cost, the term limit', /RENEW RENTAL 11-412/.test(tk.textContent) && /ADD BLOCKS/.test(tk.textContent) && /COSTS500/.test(tk.textContent) && /TERM LIMIT1,000 BLOCKS · TOO LONG/.test(tk.textContent), tk.textContent);
+  type(wS, tk.querySelector('input'), '400'); await settle(wS, 40);
+  check('E: …the term limit is checked as typed', /TERM LIMIT1,000 BLOCKS · FITS/.test(tk.textContent), tk.textContent);
+  await click(wS, act(tk, 'RENEW'), 150);
+  check('E: …and signs the renewal on the terms read', last(wS, 'terminal_extend_agreement').args.endBlock === '2612866', JSON.stringify(last(wS, 'terminal_extend_agreement')));
+  await click(wS, act(fl(wS).at(-1), 'DONE'), 400);
+  const rental2 = wS.document.querySelector('[data-rental="11-412"]');
+  await click(wS, act(rental2, 'SET POWER'), 150);
+  tk = fl(wS).at(-1);
+  type(wS, tk.querySelector('input'), '800 W'); await settle(wS, 40);
+  check('E: SET POWER: more than now is shut when the term would fall under the offer\'s minimum', /THE TERM WOULD FALL UNDER THE OFFER'S 100 BLOCKS/.test(tk.textContent) === false && /RUNS SHORTER/.test(tk.textContent), tk.textContent);
+  type(wS, tk.querySelector('input'), '250 W'); await settle(wS, 40);
+  await click(wS, act(tk, 'SET POWER'), 150);
+  check('E: …less power runs longer, signed as a capacity change', last(wS, 'terminal_change_agreement').args.action === 'capacity' && last(wS, 'terminal_change_agreement').args.value === '250000');
+  await click(wS, act(fl(wS).at(-1), 'DONE'), 400);
+  await click(wS, act(wS.document.querySelector('[data-rental="11-412"]'), 'END'), 150);
+  tk = fl(wS).at(-1);
+  check('E: END names the power you lose and the allocation that goes with it', /END RENTAL 11-412/.test(tk.textContent) && /YOU LOSE500W/.test(tk.textContent) && /ENDS WITH ITALLOCATION 6-412/.test(tk.textContent), tk.textContent);
+  await click(wS, act(tk, 'END RENTAL'), 150);
+  check('E: …and closes it', last(wS, 'terminal_change_agreement').args.action === 'close');
+  await click(wS, act(fl(wS).at(-1), 'DONE'), 120);
+  /* The rent ticket says it signs twice and where the power arrives. */
+  const wR = await open({ hash: room('sable'), fix: Object.assign({}, fix, { terminal_agreements: { bought: [], sold: [] } }) }); await settle(wR, 150);
+  await click(wR, act(wR.document.querySelector('[data-card="deal"]'), 'RENT'));
+  check('E: renting from a message lands it: two signatures, rent then connect, and where the power arrives', /SIGNSTWICE: RENT, THEN CONNECT/.test(fl(wR).at(-1).textContent) && /THEN100W ARRIVES AT 4-1/.test(fl(wR).at(-1).textContent), fl(wR).at(-1).textContent);
+  /* The seller's guild-only offer in a conversation with another player: LET <NAME> RENT. */
+  const R = wR.__MSG__.REFS, mineGuildOnly = Object.assign({}, R['10-91'], { owner: { id: '1-194', name: 'Marrow', tag: 'OH', pfp_attrs: null } });
+  const wG = await open({ hash: room('sable'), fix: Object.assign({}, fix, { matrix_refs: a => ({ refs: a.ids.map(id => (id === '10-91' ? mineGuildOnly : R[id])).filter(Boolean) }) }) }); await settle(wG, 150);
+  const shut = [...wG.document.querySelectorAll('[data-card="deal"]')].find(c => c.querySelector('[data-let-rent]'));
+  check('E: the seller sees LET SABLE RENT on their guild-only offer', !!shut && /WHO MAY RENTGUILD ONLY/.test(shut.textContent) && act(shut, 'LET SABLE RENT').dataset.letRent === '1-1204', shut && shut.textContent);
+  await click(wG, act(shut, 'LET SABLE RENT'), 150);
+  tk = fl(wG).at(-1);
+  const cp = last(wG, 'mcp_chain_act_preview').args;
+  check('E: …its ticket: who, what they may do, everyone else still shut; the rent right on that offer', /LET SABLE RENT/.test(tk.textContent) && /EVERYONE ELSESTILL GUILD ONLY/.test(tk.textContent) && cp.act === 'object_grant_rights' && cp.args.object === '10-91' && cp.args.player === '1-1204' && cp.args.permissions === '262144', tk.textContent + JSON.stringify(cp));
+  await click(wG, act(tk, 'LET SABLE RENT'), 150);
+  check('E: …signed exactly as reviewed', last(wG, 'mcp_chain_act_sign').args.reviewed === 'b'.repeat(64));
+  await click(wG, act(fl(wG).at(-1), 'DONE'));
+  /* Attach: a deal they can sign — your offers, a rank your guild sells, an amount of Alpha. */
+  type(wG, line(wG), '#'); await settle(wG, 200);
+  const pick = wG.document.querySelector('[data-open="attach"]');
+  check('E: the attach picker offers A DEAL THEY CAN SIGN: your offer, a rank for sale, an amount of Alpha', /A DEAL THEY CAN SIGN/.test(pick.textContent) && [...pick.querySelectorAll('[data-pick="10-91"]')].some(a => a.textContent.includes('OFFER')) && !!pick.querySelector('[data-deal="alpha"]'), pick.textContent);
+  await click(wG, pick.querySelector('[data-deal="alpha"]'));
+  const payRow = wG.document.querySelector('[data-pay]');
+  check('E: an amount rides the line until SEND signs it', !!payRow && /ATTACH · ALPHA/.test(payRow.textContent));
+  type(wG, payRow.querySelector('input'), '200'); type(wG, line(wG), 'for the tanks');
+  const sent = calls(wG, 'matrix_send').length;
+  key(wG, line(wG), 'Enter'); await settle(wG, 150);
+  tk = fl(wG).at(-1);
+  check('E: SEND with Alpha attached opens the send ticket first; nothing is posted yet', /SEND TO SABLE/.test(tk.textContent) && calls(wG, 'matrix_send').length === sent && tk.querySelector('input').value === '200', tk.textContent);
+  await settle(wG, 120);
+  await click(wG, act(tk, 'SEND'), 200);
+  const tsign = last(wG, 'mcp_ticket_sign');
+  await click(wG, act(fl(wG).at(-1), 'DONE'), 200);
+  const posted = calls(wG, 'matrix_send').slice(sent);
+  check('E: …PlayerSend signs, then the line goes', !!tsign && tsign.args.act === 'send' && tsign.args.args.to[0].player === '1-1204' && tsign.args.args.to[0].amount === 200000000 && posted.length === 1 && /for the tanks/.test(JSON.stringify(posted[0].args)) && !wG.document.querySelector('[data-pay]'), JSON.stringify(tsign && tsign.args) + JSON.stringify(posted.map(c => c.args)));
+  /* A guild named in a message: BUY RANK from its card. */
+  const N = w.ConsoleMenu && w.ConsoleMenu.needRoute;
+  check('E: no DOSSIER word is left in Messages', !/DOSSIER/.test(readFileSync(new URL('../../frontend/console/room-messages.js', import.meta.url), 'utf8').replace(/dataset\.dossier|data-dossier|Shell\.dossier|\.dossier\b/g, '')));
+}
+
+/* ── G1: an ask for power (Energy ▸ ASK THE GUILD) lands as a card; ADD POWER for whoever may add power ── */
+{
+  const KEY = 'e'.repeat(64);
+  const grid = { mcp_grid_preview: a => ({ ok: true, review_key: KEY, problems: [], effect: { station: { share_mw: 5000, share_after_mw: 15000 }, source: { spare_mw: 90000000000, spare_after_mw: 36000000000 } } }), mcp_grid_act: a => ({ ok: true }) };
+  const w = await open({ hash: room('ash'), extra: ['frontend/console/needs.js'], fix: grid }), d = w.document;
+  await settle(w, 120);
+  const card = d.querySelector('[data-event="$ask1"] [data-card="power_ask"]'), old = d.querySelector('[data-event="$ask0"] [data-card="power_ask"]');
+  const ct = card ? card.textContent : '';
+  check('G1 messages: the ask is its card: asks for power, what is needed, how short, the station', !!card && /ASKS FOR POWER/.test(ct) && /NEEDS10\.0KW/.test(ct) && /SHORT BY20W/.test(ct) && /STATION4-3/.test(ct), ct);
+  check('G1 messages: the card stands for the words: the body is not drawn as well', !/asks the guild for power/.test(d.querySelector('[data-event="$ask1"]').textContent) && !d.querySelector('[data-event="$ask1"] [data-ref="4-3"]'), d.querySelector('[data-event="$ask1"]').textContent);
+  check('G1 messages: where this player may add power (the ask is in their Needs you), the card carries ADD POWER', !!act(card, 'ADD POWER') && calls(w, 'mcp_power_ask_state').length >= 1);
+  check('G1 messages: an ask already answered says ANSWERED and offers nothing', !!old && /ANSWERED/.test(old.textContent) && !act(old, 'ADD POWER'), old && old.textContent);
+  const ev = [...d.querySelectorAll('#workspace [data-kind="event"]')].map(x => x.textContent).find(x => /POWER ADDED/.test(x)) || '';
+  check('G1 messages: the answer is a line: power added for whom, by whom', /^POWER ADDED FOR ILEX BY TERN · \d\d:\d\d$/.test(ev), ev);
+  await click(w, act(card, 'ADD POWER'), 150);
+  const tk = [...d.querySelectorAll('.sx-float')].at(-1), tt = tk ? tk.textContent.replace(/\s+/g, ' ') : '', pv = calls(w, 'mcp_grid_preview').at(-1);
+  check('G1 messages: ADD POWER opens the same prefilled ticket: who asked and when, to their station, sized on what lifts everyone there', /ADD POWER FOR LARCH/.test(tt) && /ASKED ?ASK THE GUILD · 1 MIN AGO/.test(tt) && /NEEDS ?10\.0KW · SHORT 20W/.test(tt) && /TO ?STATION 4-3/.test(tt) && !!pv && pv.args.act === 'allocate' && pv.args.args.to === '4-3' && pv.args.args.power_mw === 53911111112, tt + ' ' + JSON.stringify(pv && pv.args));
+  await click(w, act(tk, 'ALLOCATE'), 200);
+  const done_ = calls(w, 'mcp_power_ask_done').at(-1);
+  check('G1 messages: once power is added the ask is closed for everyone: the follow-up names the ask', calls(w, 'mcp_grid_act').length === 1 && !!done_ && done_.args.eventId === '$ask1' && /POWER ADDED/.test(tk.textContent), JSON.stringify(done_) + tk.textContent);
+
+  const w2 = await open({ hash: room('ash'), extra: ['frontend/console/needs.js'], fix: { ...grid, mcp_power_ask_state: { mine: null, answerable: [] } } });
+  await settle(w2, 120);
+  check('G1 messages: where this player may not add power, the card offers nothing', !act(w2.document.querySelector('[data-event="$ask1"] [data-card="power_ask"]'), 'ADD POWER'));
+  const w3 = await open({ hash: room('ash'), extra: ['frontend/console/needs.js'], fix: { ...grid, mcp_power_ask_done: () => { throw new Error('Comms is not connected — open Comms to sign in'); } } });
+  await settle(w3, 120);
+  await click(w3, act(w3.document.querySelector('[data-event="$ask1"] [data-card="power_ask"]'), 'ADD POWER'), 150);
+  const tk3 = [...w3.document.querySelectorAll('.sx-float')].at(-1);
+  await click(w3, act(tk3, 'ALLOCATE'), 200);
+  check('G1 messages: the power is added even when the follow-up cannot go, and it says the ask is still open', /POWER ADDED · ASK STILL OPEN: COMMS IS NOT CONNECTED/.test(tk3.textContent), tk3.textContent);
+  check('G1 messages: no markup from strings in the card', !/innerHTML|outerHTML|insertAdjacentHTML/.test(readFileSync(new URL('../../frontend/console/room-messages.js', import.meta.url), 'utf8')));
 }
 
 done();

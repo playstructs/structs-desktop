@@ -317,6 +317,8 @@ fn desktop_route(route: &str) -> bool {
         ["armada", rest @ ..] => match rest {
             ["roster"] | ["roster", "retune"] | ["replicate"] | ["replicate", "ceiling"] | ["behaviours"] | ["raids"]
             | ["orders", "revisions" | "standdown" | "targets" | "doctrine"] | ["orders", "doctrine", "versions"] => true,
+            // F (app round 5): Targets is Armada's own sub-tab.
+            ["targets"] => true,
             ["orders", "revisions", order] => super::order_book::def(order).is_some(),
             ["roster", player] | ["roster", "retune", player] => id(player, "1"),
             ["behaviours", behaviour] | ["behaviours", behaviour, "copy"] => name(behaviour),
@@ -347,7 +349,7 @@ fn desktop_route(route: &str) -> bool {
             }
             ["allocations", allocation] | ["stations", "new", "on", allocation] => id(allocation, "6"),
             ["stations", "guild", guild] => id(guild, "0"),
-            ["stations", station] | ["stations", station, "cap" | "players" | "close" | "fit"] => id(station, "4"),
+            ["stations", station] | ["stations", station, "cap" | "players" | "close" | "fit" | "access"] => id(station, "4"),
             // The graphs (console/energy-power.js): the flow with a route or the spare in hand, the day ahead, a loss played out.
             ["power", "spare"] | ["outlook"] | ["outlook", "lose"] | ["market", "sell"] => true,
             ["power", "route", route] => id(route, "6"),
@@ -362,11 +364,11 @@ fn desktop_route(route: &str) -> bool {
         // (letters, digits, `-`, `_`, `.`; never a segment of dots alone).
         ["assets", rest @ ..] => rest.len() <= 8 && rest.iter().all(|part| !part.is_empty() && part.len() <= 64
             && part.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.')) && part.bytes().any(|b| b != b'.')),
-        ["guild", sub @ ("command" | "members" | "token" | "diplomacy" | "inbox"), rest @ ..] => {
+        ["guild", sub @ ("command" | "members" | "access" | "token" | "diplomacy" | "inbox"), rest @ ..] => {
             let (scoped, rest) = match rest { [guild, rest @ ..] if id(guild, "0") => (true, rest), rest => (false, rest) };
             match (*sub, rest) {
                 (_, []) => true,
-                ("command", ["rally" | "plan" | "priority" | "found" | "founders" | "settings"] | ["plan", "publish"]
+                ("command", ["rally" | "plan" | "priority" | "found" | "founders" | "settings" | "hangar"] | ["plan", "publish"]
                     | ["settings", "identity" | "joining" | "money" | "grants" | "owner"]) => true,
                 // `guild/command/settings/0-N[/<panel>]` names the guild after the screen.
                 ("command", ["settings", guild]) | ("command", ["settings", guild, "identity" | "joining" | "money" | "grants" | "owner"]) if !scoped => id(guild, "0"),
@@ -377,6 +379,10 @@ fn desktop_route(route: &str) -> bool {
                 ("members", ["raid-unread" | "admit" | "invite" | "ranks" | "rank"]) => true,
                 ("members", ["station", station]) => id(station, "4"),
                 ("members", ["player" | "admit" | "invite", player]) => id(player, "1"),
+                // Who may do what (console/access.js): the guild's bars, its stations, who holds one by name.
+                ("access", ["stations" | "names" | "give"]) => true,
+                ("access", ["right", right]) => super::access::GUILD.iter().any(|x| x.key == *right),
+                ("access", ["player", player]) | ("access", ["give", player]) => id(player, "1"),
                 ("token", ["send" | "bank" | "buy"]) => true,
                 ("diplomacy", ["targets"]) => scoped,
                 ("inbox", ["code"]) => !scoped,
@@ -1009,7 +1015,8 @@ mod tests {
             "energy/grid/4-17/cap", "energy/grid/allocate", "energy/grid/allocate/4-17", "energy/grid/allocate/4-1?need=10300&for=1-4384", "energy/grid/allocate/4-1?for=1-4384", "energy/grid/guild", "energy/grid/guild/0-12", "energy/vault/to/1-61",
             "energy/allocations", "energy/allocations/6-17", "energy/allocations/new", "energy/allocations/new/4-1", "energy/allocations/new/4-1?need=10300&for=1-4384", "energy/allocations/new/from/0-9",
             "energy/stations", "energy/stations/4-17", "energy/stations/4-17/cap", "energy/stations/4-17/players", "energy/stations/4-17/close", "energy/stations/new", "energy/stations/new/from/1-61",
-            "energy/stations/new/on/6-17", "energy/stations/guild", "energy/stations/guild/0-12", "energy/stations/4-17/fit", "energy/allocations/new/4-1?give=33000",
+            "energy/stations/new/on/6-17", "energy/stations/guild", "energy/stations/guild/0-12", "energy/stations/4-17/fit", "energy/stations/4-17/access", "guild/access", "guild/access/0-9", "guild/access/0-9/stations", "guild/access/names", "guild/access/right/spend", "guild/access/0-9/right/mint", "guild/access/player/1-7", "guild/access/give", "guild/access/0-9/give/1-7",
+            "energy/allocations/new/4-1?give=33000",
             "energy/power/route/6-17", "energy/power/spare", "energy/outlook", "energy/outlook/4-17", "energy/outlook/0-9", "energy/outlook/lose", "energy/outlook/lose/1-194", "energy/outlook/lose/1-194/5-9", "energy/market/sell",
             "energy/market", "energy/market/10-8", "energy/market/shortfall", "energy/offers", "energy/offers/new", "energy/offers/10-8",
             "energy/offers/11-84", "energy/vault"]);
@@ -1023,7 +1030,7 @@ mod tests {
         assert_eq!(console_root("assets/send/to/1-61"), "assets");
         assert!(is_console_label("console-assets"));
         refuses(&["energy/allocations/4-1", "energy/allocations/new/6-1", "energy/allocations/new/4-1?go=1", "energy/allocations/new/from/5-1", "energy/stations/6-1", "energy/stations/4-1/delete",
-            "energy/stations/new/on/4-1", "energy/stations/guild/4-1", "energy/power/route/4-1", "energy/outlook/6-1", "energy/outlook/lose/1-194/9-1", "energy/outlook/lose/1-194/5-9/x"]);
+            "energy/stations/new/on/4-1", "energy/stations/guild/4-1", "energy/power/route/4-1", "energy/outlook/6-1", "energy/outlook/lose/1-194/9-1", "energy/outlook/lose/1-194/5-9/x", "guild/access/right/admin", "guild/access/right", "guild/access/player/4-1", "guild/access/x"]);
         refuses(&["energy/power/infuse/2.5", "energy/power/infuse/-1", "energy/power/infuse/1234567890123456", "energy/power/defuse",
             "energy/power/defuse/4-2", "energy/power/move/3-2/0-61", "energy/power/move/3-2/1-61/extra", "energy/grid/3-17",
             "energy/grid/4-17/other", "energy/grid/allocate/0-17", "energy/grid/allocate/4-1?need=x&for=1-4384", "energy/grid/allocate/4-1?for=2-4384", "energy/grid/allocate/4-1?go=1", "energy/grid/guild/4-12", "energy/market/11-8", "energy/offers/4-8",
@@ -1046,6 +1053,9 @@ mod tests {
             "guild/members/station/1-37", "guild/members/player", "guild/members/player/4-89", "guild/members/rank/1-89",
             "guild/token/mint", "guild/diplomacy/targets", "guild/inbox/0-12/extra", "guild/command/0-12/0-13", "guild/inbox/0-12/code", "guild/inbox/code/0-12", "guild/members/invite/0-12"]);
         accepts(&["guild/inbox/code", "guild/members/invite", "guild/members/0-12/invite/1-89", "guild/command/settings/0-12/owner"]);
+        // C (app round 5): the guild's hangar, drawn shut until the chain has one.
+        accepts(&["guild/command/hangar", "guild/command/0-12/hangar"]);
+        refuses(&["guild/command/hangar/1-89", "guild/members/hangar"]);
     }
 
     #[test]
@@ -1267,9 +1277,9 @@ mod tests {
     /// Messages, maps, the verbs of each object kind, where a need is fixed).
     #[test]
     fn every_menu_pick_is_a_console_route() {
-        accepts(&["armada", "armada/orders", "armada/roster", "armada/replicate", "armada/behaviours", "armada/raids",
+        accepts(&["armada", "armada/orders", "armada/roster", "armada/targets", "armada/replicate", "armada/behaviours", "armada/raids",
             "energy", "energy/power", "energy/outlook", "energy/allocations", "energy/stations", "energy/grid", "energy/market", "energy/offers", "energy/vault",
-            "guild", "guild/command", "guild/members", "guild/token", "guild/diplomacy", "guild/inbox",
+            "guild", "guild/command", "guild/members", "guild/access", "guild/token", "guild/token/send", "guild/diplomacy", "guild/inbox",
             "cluster", "cluster/queue", "cluster/cluster", "cluster/engine",
             "lab", "lab/stats", "lab/telemetry", "lab/grass", "lab/history", "lab/dossier", "lab/record", "lab/record/hulls", "lab/record/versus",
             "sim", "sim/challenges", "sim/record",
@@ -1299,7 +1309,7 @@ mod tests {
             "assets/history/1-9002", "assets/history/p/3", "assets/history/1-9002/p/2",
             "guild/command/settings", "guild/command/settings/joining", "guild/command/0-12/settings", "guild/command/0-12/settings/money",
             "guild/command/settings/0-12", "guild/command/settings/0-12/grants", "guild/command/founders", "guild/command/founders/1-4002",
-            "guild/command/0-12/founders/1-4002", "guild/token/buy", "guild/token/0-12/buy", "guild/token/bank",
+            "guild/command/0-12/founders/1-4002", "guild/token/buy", "guild/token/0-12/buy", "guild/token/bank", "guild/token/send", "guild/command/hangar",
             "sim/record", "sim/challenges/stale", "sim/challenges/finished",
             "comms/about/4-1", "comms/about/10-88/1-61", "comms/people/1-61", "comms/search/dockside", "comms/search/north%20ring",
             "lab/history/hour", "lab/history/acts", "lab/history/me", "lab/telemetry/leaving", "lab/telemetry/data/history",

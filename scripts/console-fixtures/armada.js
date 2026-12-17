@@ -220,6 +220,23 @@
         counts: { raidable: W.targets.length, picked: W.targets.filter(r => r.gate.picked).length, window_open: W.targets.filter(r => r.window.open).length, rivals: 2 },
         protected_not_listed: 0, rivals_first: W.loops.raid.rivals_first, min_score: 40, min_ore: 100, at_block: 2612440, scanned_at_ms: min(2), gaps: [{ key: 'odds', why: 'lands first n of 20, Expected ore, Loss and Net come from SimRaid runs (pass them back as sims)' }] };
     },
+    /* R4 (r4_reads.rs): what each target's online weapons reach of our lead's fleet; a planet not read is null. */
+    mcp_hits_us: a => {
+      const HITS = { '2-8840': { hits: 0, by_ambit: {}, by_type: [], cannons: 0 }, '2-8851': { hits: 1, by_ambit: { air: 1 }, by_type: [{ type: 'Starfighter', n: 1 }], cannons: 0 },
+        '2-7102': { hits: 2, by_ambit: { water: 2, land: 1 }, by_type: [{ type: 'Submersible', n: 1 }, { type: 'Battleship', n: 1 }], cannons: 1 } };
+      return { lead: a.lead, lead_fleet: '9-' + String(a.lead).slice(2), lead_ambits: ['space', 'land', 'water'], height: 2612440, age_ms: 900,
+        rows: (a.planets || []).map(p => HITS[p] ? Object.assign({ planet: p, owner: '1-4409', read: true, fleet_home: true }, HITS[p]) : { planet: p, owner: null, read: false, fleet_home: false, hits: null, by_ambit: {}, by_type: [], cannons: null }) };
+    },
+    /* R4: the raid race (r4_reads.rs race_reading), the planned lead's from arrival. */
+    mcp_raid_race: a => ({ planet_id: a.planetId, status: a.raiderId ? 'arriving' : 'armed', raider: a.raiderId ? { player_id: a.raiderId, fleet_id: '9-' + String(a.raiderId).slice(2), ours: true } : { player_id: '1-88', fleet_id: '9-88', ours: false },
+      owner: '1-4409', shield: 400, block_start_raid: a.raiderId ? 0 : 2612400, height: 2612440, age_blocks: a.raiderId ? null : 40, difficulty_now: a.raiderId ? null : 9, proof_bits: a.raiderId ? null : 36,
+      our_rate_hps: 1.2e9, their_rate_hps: a.raiderId ? 1.2e9 : null, est_seconds_at_their_rate: a.raiderId ? 64 : null, est_range_at_their_rate: a.raiderId ? [40, 90] : null,
+      est_seconds_at_our_rate: 64, est_range_at_our_rate: [40, 90], answer_window_seconds: a.raiderId ? 240 : 40, answer_basis: a.raiderId ? 'their_rate' : 'our_rate', blocks_left: a.raiderId ? 46 : 8, secs_per_block: 5.28, read_at_ms: Date.now() }),
+    /* R4: who guards whom across the roster (r4_reads.rs guard_web). */
+    mcp_guard_web: () => ({ players: 4, team: 4, edges_total: 31, height: 2612440, age_ms: 1200,
+      edges: [{ guard: '5-2', guard_owner: '1-194', guard_type: 'Starfighter', guard_ambit: 'space', guard_online: true, ward: '5-1', ward_owner: '1-194', ward_type: 'Command Ship', ward_ambit: 'space', role: 'block' }],
+      unguarded: [{ struct: '5-4', owner: '1-194', type: 'Ore Extractor', ambit: 'land', location_type: 'planet' }],
+      totals: { guards: 31, block: 12, counter: 19, unguarded: 6, unguarded_by_ambit: { space: 0, air: 2, land: 1, water: 3 } } }),
     mcp_war_bundle: () => ({ lists: { grudges: [], priority_guilds: [], allies: [], allied: [], partners: [], rival_guilds: [], yours: ['0-1'], protected_players: [] }, targets: [],
       expeditions: [{ raider_player: '1-9002', raider_index: 2, fleet_id: '9-9002', home_planet: '2-9002', target_planet: '2-8851', target_player: '1-4410', started_ms: min(9), hashing: true, siege_shots: 0, idle_rounds: 0, cmd_moves: 0, hunt: false, kills: 0, last_alive: [], returning: null, left_home: true, note: '' }],
       incidents: [], shot_budget: { used: 0, cap: 12 }, response: clone(W.loops.response), raid: clone(W.loops.raid), postures: ['cautious', 'opportunist', 'aggressive'] }),
@@ -228,15 +245,24 @@
       const planet = a.planetId || (a.fleetId === '9-9002' ? '2-8851' : null);
       if (planet !== '2-223' && planet !== '2-8851') return { snapshot: null, reason: 'no state for ' + (a.planetId || a.fleetId) };
       const mine = planet === '2-223';
-      const st = (id, type_name, side, destroyed) => ({ id, type_name, category: 'fleet', ambit: 'space', slot: 0, health: destroyed ? 0 : 3, max_health: 3, destroyed: !!destroyed, online: !destroyed, side, owner: side === 'defender' ? (mine ? YOU : '1-4410') : (mine ? '1-88' : '1-9002') });
-      return { generation: 1, snapshot: { planet_id: planet, owner: mine ? YOU : '1-4410', owner_name: mine ? 'You' : 'Cinder Deep', planetary_shield: mine ? 620 : 550, raid_status: 'ongoing', fleets: [], slots: {}, stored_ore: mine ? 120 : 640, struct_types: {},
-        structs: [st('5-1', 'Command Ship', 'defender'), st('5-2', 'Starfighter', 'defender'), st('5-3', 'Tank', 'defender', true), st('5-9', 'Battleship', 'attacker')] }, catalog: [] };
+      /* (F) the reading the defender's acts are drawn from (spectator.rs): types with draw (watts) and charges, the Command Ship offline, the owner over. */
+      const T_ = (type_name, category, x) => Object.assign({ type_name, class_name: type_name, class_abbreviation: type_name, category, build_draw: 0, build_charge: 1, activate_charge: 2, defend_change_charge: 1, counter_attack: 0 }, x || {});
+      const types = { 1: T_('Command Ship', 'fleet', { build_draw: 50, counter_attack: 2 }), 5: T_('Starfighter', 'fleet', { counter_attack: 1 }), 11: T_('Tank', 'fleet'), 3: T_('Battleship', 'fleet'), 14: T_('Ore Extractor', 'planet', { build_draw: 2600000 }), 15: T_('Ore Refinery', 'planet', { build_draw: 2400000 }) };
+      const st = (id, type_id, type_name, side, x) => Object.assign({ id, type_id, type_name, category: 'fleet', ambit: 'space', slot: 0, health: 3, max_health: 3, destroyed: false, built: true, online: true, side, is_command: false, protects: null, defending: false, owner: side === 'defender' ? (mine ? YOU : '1-4410') : (mine ? '1-88' : '1-9002') }, x || {});
+      return { generation: 1, snapshot: { planet_id: planet, owner: mine ? YOU : '1-4410', owner_name: mine ? 'You' : 'Cinder Deep', planetary_shield: mine ? 620 : 550, raid_status: 'ongoing', fleets: [], slots: {}, stored_ore: mine ? 120 : 640, struct_types: types,
+        owner_energy: mine ? '170.2M/166M' : '41M/80M', owner_overloaded: mine, owner_charge: 3, height: 2612440, block_start_raid: 2612400,
+        structs: [st('5-1', 1, 'Command Ship', 'defender', { is_command: true, online: !mine }), st('5-2', 5, 'Starfighter', 'defender'), st('5-3', 11, 'Tank', 'defender', { destroyed: true, health: 0, online: false }),
+          st('5-4', 14, 'Ore Extractor', 'defender', { category: 'planet', ambit: 'land' }), st('5-5', 15, 'Ore Refinery', 'defender', { category: 'planet', ambit: 'land' }), st('5-9', 3, 'Battleship', 'attacker')] }, catalog: [] };
     },
     mcp_raid_view_open: a => ({ ok: true, label: 'raidview-' + (a.planetId || a.fleetId) }),
     mcp_ticket_preview: a => {
       if (a.act === 'raid') {
+        /* The plan's own rows (war.rs plan_raid): Lead, Window, Proof, Home, Prize. */
+        const lead = W.rows.find(r => r.player_id === a.args.raider) || {};
         const out = { act: 'raid', planet: a.args.planet, raider: a.args.raider, fleet: '9-' + String(a.args.raider).slice(2), plan: { label: 'Raid ' + a.args.planet },
-          effect: [{ label: 'Travel', value: 'fleet leaves home' }, { label: 'Charge', value: '5 of 5', warn: false }, { label: 'Shield', value: '400 · ready in 6 min', warn: true }], signs: [{ msg: 'fleet_move', count: 1 }], signs_words: '1 fleet move', signatures: 1, signs_as: { id: a.args.raider }, gaps: [], built_at_block: 2612440 };
+          effect: [{ label: 'Lead', value: (lead.name || a.args.raider) + ' · online · charge 5 of 5' }, { label: 'Window', value: 'destroyed · until rebuilt' },
+            { label: 'Proof', value: '~1.2 G/s · done ~4–11 blocks after the send · 20–60 s · shield 400' }, { label: 'Home', value: (lead.planet_id || '—') + ' open while ' + (lead.fleet_id || '—') + ' is away · ' + (lead.ore || 0) + ' ore at risk' },
+            { label: 'Prize', value: '912 ore if it lands' }], signs: [['move', 1], ['raid proof', 1]], signs_words: 'move 1 · raid proof 1 · 2 signatures', signatures: 2, signs_as: { id: a.args.raider }, gaps: [], built_at_block: 2612440 };
         if (a.args.planet === '2-7102') out.refusal = { words: 'Raid 2-7102 not sent · no raider reaches water', code: 'no_reach' };
         return out;
       }
@@ -251,6 +277,10 @@
       if (a.act === 'raid_call_off') { W.raids = W.raids.filter(r => !(r.fleet_id === a.args.fleet && r.live)); return { ok: true, key: 'call_off:' + a.args.fleet, result: { words: 'Fleet ' + a.args.fleet + ' returning home' } }; }
       throw new Error('No sample sign for ' + a.act);
     },
+    /* R: signers — one preview, one sign (chain_acts.rs). */
+    mcp_chain_act_preview: a => ({ ok: true, act: a.act, title: 'Power off several', verb: 'POWER OFF ' + ((a.args.struct_ids || []).length), tone: 'destructive', rows: [['SIGNS AS', 'You · 1-194']], problems: [], warnings: [], signs_as: null, messages: [], review_key: 'a'.repeat(64) }),
+    mcp_chain_act_sign: a => ({ ok: true, act: a.act, tx: 'ABC', signed_as: '1-194' }),
+    mcp_struct_act: a => '[primary] ' + a.action + ' submitted — tx ABCDEF',
     mcp_protect: () => ({ protect_own: W.protect, words: W.protect ? 'Protect on' : 'Protect off' }),
     mcp_protect_set: a => { W.protect = a.protect_own; return { protect_own: W.protect, words: '' }; },
     mcp_doctrine: () => ({ private: true, guild_names: {}, version: clone(W.doctrine[0]), window: '14d', from_ms: min(20160), counts: {}, settings: { raid: clone(W.loops.raid), defend: clone(W.loops.defend), response: clone(W.loops.response) },

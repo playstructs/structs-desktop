@@ -12,7 +12,7 @@ const openIt = async w => { w.document.getElementById('sx-alerts').click(); awai
 let w = await start();
 check('the triangle counts the real rows', w.document.getElementById('sx-alerts').textContent.trim() === '3');
 let p = await openIt(w), t = txt(p);
-check('each need: a title, one line of detail, one act', /NEEDS YOU · 3/.test(t) && /RAID ON US · OYMOP MAJORKESTREL AT OYMOP MAJOR · SHIELD 40URGENTMAP2 MIN/.test(t) && /SUBSTATION · 4-7MIRA \+ 2 REPLICANTS HAVE NO POWER · STATION 4-7 · SHARE 1\.5KWFEED/.test(t) && /MIRA · 1-55ASKS TO JOIN ORBITAL HYDROREVIEW/.test(t), t);
+check('each need: a title, one line of detail, one act', /NEEDS YOU · 3/.test(t) && /RAID ON US · OYMOP MAJORKESTREL AT OYMOP MAJOR · SHIELD 40URGENTMAP2 MIN/.test(t) && /SUBSTATION · 4-7MIRA \+ 2 REPLICANTS HAVE NO POWER · STATION 4-7 · SHARE 1\.5KWFEED/.test(t) && /MIRA · 1-55ASKS TO JOIN ORBITAL HYDROAPPROVEDENY/.test(t), t);
 {
   const rows = [...p.querySelectorAll('a.sx-row')], raid = rows[0], dark = rows[1];
   check('the row itself is the link: one control, named in full', rows.length === 4 && raid.getAttribute('role') === 'button' && !raid.querySelector('a') && /^Urgent, Raid on us · Oymop Major, Kestrel at Oymop Major · shield 40, Oymop Major · 2-223, waiting 2 MIN, MAP$/.test(raid.getAttribute('aria-label')) && raid.title === 'Oymop Major · 2-223', raid.getAttribute('aria-label'));
@@ -33,7 +33,7 @@ check('each need: a title, one line of detail, one act', /NEEDS YOU · 3/.test(t
   check('people rows: a need naming a player ends with their message door, outside the row link', !!doors && !join.contains(doors) && doors.querySelector('a.door').getAttribute('aria-label') === 'Message Mira' && !doors.querySelector('.sx-planet-door'), doors && doors.textContent);
   const wh = await start(); wh.Shell.hideNames = () => true;
   const ph = await openIt(wh), th = txt(ph);
-  check('M-22: with names hidden the need shows the id, not the name', /1-55ASKS TO JOIN ORBITAL HYDROREVIEW/.test(th) && !/MIRA · 1-55/.test(th) && ph.querySelector('.sx-doors a.door').getAttribute('aria-label') === 'Message 1-55', th);
+  check('M-22: with names hidden the need shows the id, not the name', /1-55ASKS TO JOIN ORBITAL HYDROAPPROVEDENY/.test(th) && !/MIRA · 1-55/.test(th) && ph.querySelector('.sx-doors a.door').getAttribute('aria-label') === 'Message 1-55', th);
 }
 check('a status line is listed under the needs, not counted', /POWER92% USED · 1\.5KW FREEPOWER/.test(t), t);
 check('running: orders, proofs, raids', /ORDERS2 RUNNING · 1 HELD · 1 OFF · 1 BLOCKED/.test(t) && /PROOFS6 RUNNING · 545 WAITING/.test(t) && /RAIDS1 OUT · 1 ON US/.test(t), t);
@@ -46,9 +46,21 @@ check('a raid on us opens its planet on the map', calls(w, 'mcp_raid_view_open')
 await press(w, p, 'FEED');
 check('a dark substation goes to its place on the grid', w.location.hash === '#energy/stations/4-7' && !floats(w).length);
 p = await openIt(w);
-await press(w, p, 'REVIEW');
-check('a join request goes to the members of the guild that was asked', w.location.hash === '#guild/members/0-1');
-p = await openIt(w);
+// E: a join request opens its APPROVE ticket in place (the guild that was asked, the station it lands on).
+w.__FIX__.terminal_guild_admin_preview = a => ({ ok: true, guild_id: a.guildId, action: a.action, target: a.args.player, signed_as: { player_id: '1-194' }, impact: { substation: '4-1', share_now_mw: 5000, share_after_mw: 4998 }, problems: [], warnings: [] });
+await press(w, p, 'APPROVE'); await settle(w, 120);
+{
+  const tk = floats(w).at(-1), pv = calls(w, 'terminal_guild_admin_preview').at(-1);
+  check('E: APPROVE opens the approve ticket over the panel, prefilled from the row', !!pv && pv.args.guildId === '0-1' && pv.args.action === 'approve' && pv.args.args.player === '1-55' && pv.args.args.substation === '4-1' && /LET MIRA IN/.test(txt(tk)) && /LANDS ON4-1/.test(txt(tk)) && /COSTSNOTHING/.test(txt(tk)) && w.location.hash !== '#guild/members/0-1', txt(tk));
+  await press(w, tk, 'CANCEL'); await settle(w, 60);
+}
+p = floats(w)[0] || await openIt(w);
+await press(w, p, 'DENY'); await settle(w, 120);
+check('E: DENY beside it opens the deny ticket', calls(w, 'terminal_guild_admin_preview').at(-1).args.action === 'deny' && /TURN AWAY/.test(txt(floats(w).at(-1))), txt(floats(w).at(-1)));
+await press(w, floats(w).at(-1), 'CANCEL'); await settle(w, 60);
+for (const f of floats(w)) w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+await settle(w, 60);
+p = floats(w)[0] || await openIt(w);
 await press(w, p, 'POWER');
 check('the power line goes to power', w.location.hash === '#energy/power');
 p = await openIt(w);
@@ -164,7 +176,13 @@ check('route followed', w.location.hash === '#armada/orders/raid');
   check('W1: the row ends with that player\'s doors', p2.querySelector('.sx-doors a.door').getAttribute('aria-label') === 'Message BOLO');
   check('W1: someone else\'s player with no power leads to the fix: ADD POWER', row.dataset.verb === 'ADD POWER');
   await press(w2, p2, 'ADD POWER');
-  check('W1: the row lands on the fix: the station\'s allocate form, the watts needed and the player carried on the address', w2.location.hash === '#energy/allocations/new/4-1?need=7900&for=1-4384', w2.location.hash);
+  await settle(w2, 120);
+  {
+    /* E: the fix opens in place — the allocation from your spare to the player's station, sized on what brings them back. */
+    const tk = floats(w2).at(-1), pv = calls(w2, 'mcp_grid_preview').at(-1);
+    check('W1/E: the row opens the ADD POWER ticket in place: from you, to the player\'s station, prefilled on what brings them back', w2.location.hash === '#sim' && /ADD POWER FOR BOLO/.test(txt(tk)) && /TOSTATION 4-1/.test(txt(tk)) && !!pv && pv.args.act === 'allocate' && pv.args.args.to === '4-1' && pv.args.args.power_mw === 2640040000 && pv.args.args.source === '1-194' && !!tk.querySelector('input').value, txt(tk) + ' ' + JSON.stringify(pv && pv.args));
+    await press(w2, tk, 'CANCEL'); await settle(w2, 60);
+  }
   check('D12: a status line is not a need: tagged STATUS · 1 and drawn quiet, so the count (1) is what the needs are', /NEEDS YOU · 1/.test(t2) && /STATUS · 1/.test(t2) && p2.querySelectorAll('a.sx-row.sx-warn, a.sx-row.sx-bad').length === 1 && p2.querySelector('a.sx-row[data-status]').classList.contains('sx-quiet'), t2);
   const N = w2.ConsoleMenu.needRoute;
   const withDark = dark => ({ kind: 'dark', room: 'industry', plan: { act: 'feed', args: { substation_id: '4-1', dark } } });
@@ -203,6 +221,115 @@ check('route followed', w.location.hash === '#armada/orders/raid');
   w7.Shell.needs({ focus: 'hold' }); await settle(w7, 160);
   const at = w7.document.activeElement;
   check('R3 W10: asked for by name, the panel opens with the keys on HOLD ALL', !!at && /^HOLD ALL · STOPS \d+$/.test(at.textContent), at && at.textContent);
+}
+
+// ── E (app round 5): every row opens its prefilled ticket in place; the new kinds a loss or a deadline raises ──
+{
+  const NOW = Date.now();
+  const row = (kind, title, reason, plan, more) => Object.assign({ key: kind + ':x', kind, room: 'military', subject: { kind: 'planet', id: '2-223' }, title, reason, plan: Object.assign({ key: 'open', charge: null }, plan), since_ms: NOW - 60000 }, more || {});
+  const rows = [
+    row('response', 'Frigate 5-901 · 2-8812', 'under attack at 2-8812 · Response on advise', { label: 'Attack Frigate 5-901 · Starfighter 5-44 · HP 3 → 1 · charge Meridian 4 → 0', act: 'attack', args: { player: 'primary', attacker_id: '5-44', target_id: '5-901', weapon: 'primary' }, charge: { owner: 'Meridian', from: 4, to: 0 }, key: 'cmd-enter' }),
+    row('unguarded', 'Command Ship · 5-1', 'unguarded · Tank 5-812 offline', { label: 'Activate 5-812, then Guard', act: 'defend', args: { player: '1-194', defender_id: '5-812', protected_id: '5-1', activate: true } }),
+    row('rent_ending', "Sable's rental ends", '500.0KW · ends in 41 min · 11-412', { label: 'Renew', act: 'renew', args: { agreement_id: '11-412', provider_id: '10-88', capacity_mw: 500000, blocks_left: 466 } }, { room: 'industry' }),
+    row('went_off', '3 went off · 2-223', 'Ore Extractor 5-31 · Ore Refinery 5-32 · PDC 5-33', { label: 'Power on', act: 'power_on', args: { player: '1-194', planet_id: '2-223', struct_ids: ['5-31', '5-32', '5-33'] } }, { room: 'industry' }),
+    row('cmd_ship_down', '2-223 is open', 'Command Ship 5-1 offline', { label: 'Activate', act: 'activate', args: { player: '1-194', struct_id: '5-1', planet_id: '2-223' } }),
+    row('drained', '2-223 mined out', '0 left to mine · 412 stored', { label: 'Explore', act: 'explore', args: { player: '1-194', planet_id: '2-223' } }, { room: 'industry' }),
+    row('chain_invite', 'Tidewright invites you', 'from Grimsby', { label: 'Accept', act: 'accept', args: { guild_id: '0-2', proposer: '1-77', substation_id: '4-9' } }, { room: 'galaxy', subject: { kind: 'guild', id: '0-2', label: 'Tidewright' } }),
+    row('structs_lost', '4 structs lost', '2-223 · Rebuild losses off', { label: 'Rebuild', act: 'build', args: { player: '1-194', planet_id: '2-223', lost: [] } }),
+    row('reactor_jailed', 'Reactor 3-12 jailed', '28.44Kα infused · makes no power', { label: 'Move', act: 'migrate', args: { reactor_id: '3-12', player: '1-194' } }, { room: 'industry' }),
+    row('over_power', 'Over your power limit', '168.0MW of 166.0MW · short 2.0MW', { label: 'Infuse', act: 'infuse', args: { player: '1-194', short_mw: 2e9 } }, { room: 'industry' }),
+  ];
+  const fix = {
+    mcp_needs_you: { count: rows.length, rows, status: [] },
+    mcp_ticket_preview: a => ({ act: a.act, charge: { need: a.act === 'attack' ? 3 : a.act === 'defend' ? 1 : 2, has: 4 }, effect: [] }),
+    mcp_struct_act: a => ({ message: 'SENT ' + a.action }),
+    terminal_agreement_terms: a => ({ id: a.agreementId, owner: '1-194', capacity: '500000', rate: '1', denom: 'ualpha', end_block: '2590000' }),
+    terminal_extend_agreement: () => ({ state: 'confirmed' }),
+    terminal_guild_admin_preview: a => ({ ok: true, guild_id: a.guildId, action: a.action, signed_as: { player_id: '1-194' }, impact: { substation_after: '4-9', share_now_mw: 1500000, share_after_mw: 7600000, online_after: true }, problems: [], warnings: [] }),
+    terminal_guild_admin: a => ({ ok: true, tx: 'ABC' }),
+  };
+  const we = await start(fix);
+  let pe = await openIt(we); await settle(we, 80);
+  const te = txt(pe), verbs = [...pe.querySelectorAll('a.sx-row')].map(r => r.dataset.verb);
+  check('E: the new kinds are rows with their one verb', JSON.stringify(verbs) === JSON.stringify(['FIRE', 'GUARD', 'RENEW', 'POWER ON', 'ACTIVATE', 'EXPLORE', 'ACCEPT', 'REBUILD', 'MOVE', 'INFUSE']) && /TIDEWRIGHT INVITES YOU/.test(te) && /DECLINE/.test(te), JSON.stringify(verbs));
+  const open = async verb => { const f = floats(we); if (!f.length || !f[0].querySelector('a.sx-row')) pe = await openIt(we); else pe = f[0]; await press(we, pe, verb); await settle(we, 120); return floats(we).at(-1); };
+  const sign = async (tk, verb) => { await press(we, tk, verb); await settle(we, 120); const done = floats(we).at(-1); const out = txt(done); if ([...done.querySelectorAll('a')].some(a => a.textContent.trim() === 'DONE')) await press(we, done, 'DONE'); else if ([...done.querySelectorAll('a')].some(a => a.textContent.trim() === 'CANCEL')) await press(we, done, 'CANCEL'); await settle(we, 60); return out; };
+  let tk = await open('FIRE');
+  check('E: FIRE opens the counter shot, prefilled from the plan: shooter, target, weapon, health, the charge it empties', /FIRE ON FRIGATE 5-901/.test(txt(tk)) && /SHOOTER5-44/.test(txt(tk)) && /ITS HEALTH3 → 1/.test(txt(tk)) && /CHARGE3 · HAVE 4 · EMPTIES/.test(txt(tk)) && we.location.hash === '#sim', txt(tk));
+  let said = await sign(tk, 'FIRE');
+  const fire = calls(we, 'mcp_struct_act').at(-1);
+  check('E: …it signs StructAttack as the primary through the map\'s door', fire.args.action === 'attack' && fire.args.player === '1-194' && fire.args.exactPlayer === true && fire.args.args.attacker_id === '5-44' && fire.args.args.target_id === '5-901' && /SENT ATTACK/.test(said), JSON.stringify(fire.args) + said);
+  tk = await open('GUARD');
+  check('E: GUARD opens the guard ticket: the hull, what it protects, power on first', /GUARD COMMAND SHIP 5-1/.test(txt(tk)) && /GUARD5-812/.test(txt(tk)) && /FIRSTPOWER ON 5-812/.test(txt(tk)), txt(tk));
+  await sign(tk, 'GUARD');
+  const g = calls(we, 'mcp_struct_act').slice(-2).map(c => c.args.action + ':' + (c.args.args.struct_id || c.args.args.defender_id));
+  check('E: …powering the guard on first, then setting it to guard', g.join() === 'activate:5-812,defend:5-812', g.join());
+  tk = await open('RENEW');
+  check('E: RENEW opens the renewal with blocks to add, the new end and the cost', /RENEW SABLE'S RENTAL/.test(txt(tk)) && /RENTAL11-412/.test(txt(tk)) && /ENDS AFTERBLOCK 2,591,000/.test(txt(tk)) && /COSTS500/.test(txt(tk)) && tk.querySelector('input').value === '1000', txt(tk));
+  await sign(tk, 'RENEW');
+  check('E: …and signs AgreementDurationIncrease on the terms read', calls(we, 'terminal_extend_agreement').at(-1).args.endBlock === '2591000', JSON.stringify(calls(we, 'terminal_extend_agreement').at(-1)));
+  tk = await open('POWER ON');
+  check('E: the after-loss picker lists what went off, all ticked', tk.querySelectorAll('input[type=checkbox]').length === 3 && [...tk.querySelectorAll('input[type=checkbox]')].every(i => i.checked) && /PICKED3 OF 3/.test(txt(tk)), txt(tk));
+  const box = tk.querySelectorAll('input[type=checkbox]')[1]; box.checked = false; box.dispatchEvent(new we.Event('change'));
+  const before = calls(we, 'mcp_struct_act').length;
+  await sign(tk, 'POWER ON');
+  const on = calls(we, 'mcp_struct_act').slice(before).map(c => c.args.action + ':' + c.args.args.struct_id);
+  check('E: …POWER ON signs each one picked, in turn', on.join() === 'activate:5-31,activate:5-33', on.join());
+  tk = await open('ACTIVATE');
+  check('E: an open planet: ACTIVATE opens the power-on ticket for its Command Ship', /ACTIVATE COMMAND SHIP/.test(txt(tk)) && /POWER ONCOMMAND SHIP 5-1/.test(txt(tk)), txt(tk));
+  await sign(tk, 'POWER ON');
+  tk = await open('EXPLORE');
+  check('E: a mined-out planet: EXPLORE opens its ticket', /EXPLORE/.test(txt(tk)) && /THERE0 LEFT TO MINE · 412 STORED/.test(txt(tk)), txt(tk));
+  await sign(tk, 'EXPLORE');
+  check('E: …and signs PlanetExplore', calls(we, 'mcp_struct_act').at(-1).args.action === 'explore');
+  tk = await open('ACCEPT');
+  check('E: an invitation made anywhere: ACCEPT opens the one accept ticket: station, share swap, no fee, only you', /JOIN TIDEWRIGHT/.test(txt(tk)) && /STATION4-9/.test(txt(tk)) && /FEENONE/.test(txt(tk)) && /WHO MOVESONLY YOU/.test(txt(tk)) && calls(we, 'terminal_guild_admin_preview').at(-1).args.action === 'accept_invite', txt(tk));
+  await sign(tk, 'JOIN');
+  check('E: …signing it accepts as you', calls(we, 'terminal_guild_admin').at(-1).args.action === 'accept_invite' && calls(we, 'terminal_guild_admin').at(-1).args.guildId === '0-2');
+  pe = floats(we)[0] && floats(we)[0].querySelector('a.sx-row') ? floats(we)[0] : await openIt(we);
+  await press(we, pe, 'DECLINE'); await settle(we, 120);
+  check('E: DECLINE beside it opens the decline ticket', calls(we, 'terminal_guild_admin_preview').at(-1).args.action === 'decline_invite' && /DECLINE INVITATION/.test(txt(floats(we).at(-1))));
+  await press(we, floats(we).at(-1), 'CANCEL'); await settle(we, 60);
+  pe = floats(we)[0] && floats(we)[0].querySelector('a.sx-row') ? floats(we)[0] : await openIt(we);
+  await press(we, pe, 'MOVE'); await settle(we, 60);
+  check('E: a jailed reactor opens the move form for that reactor and you', we.location.hash === '#energy/power/move/3-12/1-194', we.location.hash);
+  pe = await openIt(we); await press(we, pe, 'REBUILD'); await settle(we, 60);
+  check('E: structs lost (Rebuild off) opens the map of the planet, where the slots are built', calls(we, 'mcp_raid_view_open').at(-1)?.args.planetId === '2-223');
+  /* A refusal from the mirror is shown in the ticket, with nothing to press. */
+  we.__FIX__.mcp_ticket_preview = () => ({ refusal: { words: 'Charge 1 of 3: not ripe' } });
+  pe = floats(we)[0] && floats(we)[0].querySelector('a.sx-row') ? floats(we)[0] : await openIt(we);
+  await press(we, pe, 'FIRE'); await settle(we, 120);
+  tk = floats(we).at(-1);
+  check('E: a refusal is shown in the backend\'s words, nothing to sign', /CHARGE 1 OF 3: NOT RIPE/.test(txt(tk)) && ![...tk.querySelectorAll('a')].some(a => a.textContent.trim() === 'FIRE'), txt(tk));
+  const N = we.ConsoleMenu.needRoute;
+  check('E: over the game each new kind has a screen: renew → the rental, accept → the inbox, ask → the allocate form', N(rows[2]) === 'energy/offers/11-412' && N(rows[6]) === 'guild/inbox/0-2' && N(rows[9]) === 'energy/power/infuse'
+    && N({ kind: 'power_ask', plan: { args: { substation_id: '4-3', player_id: '1-1560' } } }) === 'energy/allocations/new/4-3?for=1-1560' && N(rows[5]) === 'lab/dossier/2-223', [N(rows[2]), N(rows[6]), N(rows[5])].join());
+}
+
+/* ── G1: a guild-mate's ask for power (Energy ▸ ASK THE GUILD, posted in the guild room) ── */
+{
+  const NOW = Date.now(), KEY = 'f'.repeat(64);
+  const ask = { key: 'power-ask:1-5102', kind: 'power_ask', room: 'industry', subject: { kind: 'player', id: '1-5102', label: 'Larch' }, title: 'Larch asks for power', reason: 'needs 10KW · station 4-3', since_ms: NOW - 41 * 60000,
+    plan: { label: 'Add power', act: 'feed_player', args: { player_id: '1-5102', substation_id: '4-3', need_mw: 10000000, ask_event: '$ask1', add_mw: 53911111112, short_mw: 20000 }, key: 'open' } };
+  const fix = { mcp_needs_you: { count: 1, rows: [ask], status: [] }, mcp_grid_preview: () => ({ ok: true, review_key: KEY, problems: [], effect: { station: { share_mw: 5000, share_after_mw: 15000 } } }), mcp_grid_act: () => ({ ok: true }), mcp_power_ask_done: () => ({ ok: true, event_id: '$done1' }) };
+  let wg = await start(fix), pg = await openIt(wg), tg = txt(pg), rowg = pg.querySelector('a.sx-row');
+  check('G1 needs: the ask is a need: who asks for power, what they need, how long it has waited, ADD POWER', /LARCH ASKS FOR POWER/.test(tg) && /NEEDS 10KW · STATION 4-3/.test(tg) && /41 MIN/.test(rowg.textContent) && rowg.dataset.verb === 'ADD POWER', tg);
+  await press(wg, pg, 'ADD POWER'); await settle(wg, 120);
+  let tk = floats(wg).at(-1), pv = calls(wg, 'mcp_grid_preview').at(-1);
+  check('G1 needs: ADD POWER opens in place: when it was asked, what for, to their station, sized on what lifts everyone there', wg.location.hash === '#sim' && /ADD POWER FOR LARCH/.test(txt(tk)) && /ASKEDASK THE GUILD · 41 MIN AGO/.test(txt(tk)) && /NEEDS10\.0KW · SHORT 20W/.test(txt(tk)) && /TOSTATION 4-3/.test(txt(tk)) && !!pv && pv.args.args.to === '4-3' && pv.args.args.power_mw === 53911111112, txt(tk));
+  await press(wg, tk, 'ALLOCATE'); await settle(wg, 150);
+  check('G1 needs: once signed, the ask is closed for everyone (the follow-up names it)', calls(wg, 'mcp_grid_act').length === 1 && calls(wg, 'mcp_power_ask_done').at(-1)?.args.eventId === '$ask1' && /POWER ADDED/.test(txt(tk)), JSON.stringify(calls(wg, 'mcp_power_ask_done')) + txt(tk));
+  wg = await start({ ...fix, mcp_grid_act: () => { throw new Error('1-194 has 0W spare'); } }); pg = await openIt(wg);
+  await press(wg, pg, 'ADD POWER'); await settle(wg, 120); tk = floats(wg).at(-1);
+  await press(wg, tk, 'ALLOCATE'); await settle(wg, 150);
+  check('G1 needs: refused, the backend\'s words stay on the ticket and the ask stays open', /1-194 HAS 0W SPARE/.test(txt(tk)) && !calls(wg, 'mcp_power_ask_done').length, txt(tk));
+  /* A row from before the ask carried its event (none): power is added, nothing else is sent. */
+  const bare = { ...ask, plan: { ...ask.plan, args: { player_id: '1-5102', substation_id: '4-3', need_mw: 10000000 } } };
+  wg = await start({ ...fix, mcp_needs_you: { count: 1, rows: [bare], status: [] } }); pg = await openIt(wg);
+  await press(wg, pg, 'ADD POWER'); await settle(wg, 120); tk = floats(wg).at(-1);
+  check('G1 needs: with no station-wide figure the ticket starts on what they asked', calls(wg, 'mcp_grid_preview').at(-1)?.args.args.power_mw === 10000000);
+  await press(wg, tk, 'ALLOCATE'); await settle(wg, 150);
+  check('G1 needs: an ask with no event names nothing to close', calls(wg, 'mcp_grid_act').length === 1 && !calls(wg, 'mcp_power_ask_done').length);
 }
 
 done();

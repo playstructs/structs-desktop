@@ -133,3 +133,84 @@
       migrations: [], reactors: [], candidates: [], totals: { fuel_ualpha: 85159001349, capacity_mw: 166838161295, commission_mw: 0, defusing_ualpha: 500000000, dead_fuel_ualpha: 0, holders: 2 }, unbonding_secs: 345600, max_entries: 7, auto_infuse: { enabled: false, keep_grams: 60000, interval_secs: 360 }, ualpha_per_gram: 1000000 },
   });
 })();
+
+/* ── D (app round 5): stance (mcp_diplomacy lists, guild_combat.rs) and this install's device (mcp_devices). ── */
+(function () {
+  'use strict';
+  Object.assign(window.__FIX__, {
+    /* A vault names its owner (recipient.rs vault derivation): the replicant-free counterparty of the SENT row is Wren. */
+    mcp_send_lookup: (base => a => (String(a.query) === 'structs1tqm9l057me9pzcxfdw67raxfx8pfpn4fd4cut6' ? { query: a.query, hits: [{ kind: 'player', id: '1-682', name: 'Wren', guild_id: '0-7', guild_name: 'VitalityDAO', pfp: null, vault: a.query, address: a.query, via: 'vault', to: '1-682' }] } : base(a)))(window.__FIX__.mcp_send_lookup),
+    mcp_diplomacy: a => ({ guild: a.guild, window: a.window, lists: { yours: ['0-1'], allied: [{ guild_id: '0-9', kind: 'ally', label: 'Mad Scientists' }], rival_guilds: [{ guild_id: '0-7', label: 'VitalityDAO' }] }, rows: [] }),
+  });
+})();
+
+/* ── D2 (app round 5): TAKE BACK and INFUSE in place, and the record's work done for you.
+   mcp_infusions reactors/candidates and mcp_infusion_preview (tools/infusions.rs: {ok, refusal, warnings, op, player_id,
+   address, validator, amount_ualpha, facts}); mcp_infusion_defuse/_infuse; the generator's ticket preview (ticket_acts
+   `infuse`); crew_ledger credits (crew_pay.rs Credit); each object's record (mcp_object_records); matrix_refs player cards. ── */
+(function () {
+  'use strict';
+  const ME = '1-194', F = window.__FIX__;
+  const infusions = F.mcp_infusions;
+  F.mcp_infusions = a => Object.assign(JSON.parse(JSON.stringify(typeof infusions === 'function' ? infusions(a) : infusions)), {
+    reactors: [{ id: '3-1', moniker: 'Hydro One', commission: 0.04, jailed: false, is_our_guild: true, validator: 'structsvaloper13-1', status: 'BOND_STATUS_BONDED' },
+      { id: '3-3', moniker: 'Slow Loris', commission: 0.05, jailed: false, is_our_guild: false, validator: 'structsvaloper13-3', status: 'BOND_STATUS_BONDED' },
+      { id: '3-19', moniker: 'Dross', commission: 0.06, jailed: true, is_our_guild: false, validator: 'structsvaloper13-19', status: 'BOND_STATUS_UNBONDED' }],
+    candidates: [{ player_id: ME, name: 'Marklifer', alpha_ualpha: 2418250000, address: 'structs12wll0unjn6rzmjchnqy8e07txfeaf4w8y3x6ne' }] });
+  const facts = (op, amount) => op === 'infuse'
+    ? { balance_ualpha: 2418250000, balance_after_ualpha: 2418250000 - amount, net_mw: Math.round(amount * 0.96), commission: 0.04, capacity_mw: 166940967950, capacity_after_mw: 166940967950 + amount, load_mw: 141001002000, headroom_after_mw: 25939965950 + amount, stake_cap_headroom_ualpha: 900000000 }
+    : { capacity_mw: 166940967950, capacity_after_mw: 166940967950 - amount, load_mw: 141001002000, headroom_after_mw: 25939965950 - amount, net_mw: -amount, cooldown_secs: 1814400 };
+  F.mcp_infusion_preview = a => (a.op === 'infuse' && a.amountUalpha > 2418250000
+    ? { ok: false, refusal: 'that is ' + a.amountUalpha / 1e6 + ' but this player holds 2418.25 of liquid Alpha', warnings: [], op: a.op, player_id: ME, address: a.address, validator: 'structsvaloper1' + a.destinationId, amount_ualpha: a.amountUalpha, facts: {} }
+    : a.op === 'defuse' && a.amountUalpha > 2319001349
+      ? { ok: false, refusal: 'only 2319.001349 Alpha is infused there', warnings: [], op: a.op, player_id: ME, address: a.address, validator: 'structsvaloper1' + a.destinationId, amount_ualpha: a.amountUalpha, facts: {} }
+      : { ok: true, refusal: null, warnings: [], op: a.op, player_id: ME, player_name: 'Marklifer', hd_index: 0, address: a.address, validator: 'structsvaloper1' + a.destinationId, amount_ualpha: a.amountUalpha, facts: facts(a.op, a.amountUalpha) });
+  F.mcp_infusion_defuse = { ok: true, tx: 'D2F05E' };
+  F.mcp_infusion_infuse = { ok: true, tx: 'D21F05' };
+  const ticket = F.mcp_ticket_preview, signTicket = F.mcp_ticket_sign;
+  F.mcp_ticket_preview = a => (a.act === 'infuse' && a.args.generator
+    ? { act: 'infuse', plan: { label: 'Burn ' + a.args.alpha + 'α into ' + a.args.generator, key: 'cmd-enter' }, effect: [{ label: 'Alpha', value: '2,418.25 → ' + (2418.25 - a.args.alpha) + 'α' }], gain_mw: a.args.alpha * 2000, signs_words: 'infuse 1 · 1 signature', signs_as: { label: 'Marklifer', id: ME, index: 0, kind: 'primary', held: true, words: 'Marklifer · 1-194' } }
+    : ticket(a));
+  F.mcp_ticket_sign = a => (a.act === 'infuse' ? { ok: true, key: 'infuse-1', result: { words: 'Burned ' + a.args.alpha + 'α into Field Generator' }, steps: [] } : signTicket(a));
+  /* Work other players did for you: Tern refined on your planet (its record row is on page 1), and a proof for one of your
+     replicants' structs (not this record's). */
+  const at = iso => Date.parse(iso);
+  F.crew_ledger = a => ({ credits: [
+    { id: 'TX1|5-2358', ts_ms: at('2026-12-09T09:00:40Z'), room_id: '!tern:structs.test', helper_player: '1-61', object_id: '5-2358', category: 'refine', difficulty: 7, tx_hash: 'TX1', amount_base: 0, denom: 'ualpha', settled_at: null, settle_tx: null, paid_base: 0 },
+    { id: 'TX2|5-9', ts_ms: at('2026-12-11T10:00:00Z'), room_id: '!tern:structs.test', helper_player: '1-61', object_id: '5-9', category: 'mine', difficulty: 6, tx_hash: 'TX2', amount_base: 0, denom: 'ualpha', settled_at: null, settle_tx: null, paid_base: 0 }],
+    owed_base: 0, plan: [], spent_this_epoch: 0, unconfirmed: [] });
+  const RECORDS = { '5-2358': { Struct: { id: '5-2358', type: '14', owner: ME, locationType: 'planet', locationId: '2-223', operatingAmbit: 'land' } },
+    '5-9': { Struct: { id: '5-9', type: '14', owner: '1-271', locationType: 'planet', locationId: '2-4410', operatingAmbit: 'land' } },
+    '1-907': { Player: { id: '1-907', planetId: '2-61', guildId: '0-7' } }, '1-88': { Player: { id: '1-88', planetId: '2-4410', guildId: '0-9' } } };
+  F.mcp_object_records = a => ({ source: 'Configured chain LCD', records: (a.ids || []).map(id => (RECORDS[id] ? { id, path: '/structs/x/' + id, record: RECORDS[id], height: 4125000 } : { id, path: '/structs/x/' + id, error: 'object not found', absent: true })) });
+  F.matrix_refs = a => ({ refs: (a.ids || []).filter(id => id === '1-61').map(id => ({ id, kind: 'player', title: 'Tern', subtitle: '[OH] PID #1-61' })) });
+  /* A raid's other side is a player's primary address (structs-pg: seized/forfeited rows carry it as the counterparty). */
+  const lookup = F.mcp_send_lookup;
+  F.mcp_send_lookup = a => (String(a.query) === 'structs1marrow0000000000000000000000000000' ? { query: a.query, hits: [{ kind: 'player', id: '1-907', name: 'Marrow', guild_id: '0-7', guild_name: 'VitalityDAO', via: 'address', to: '1-907' }] }
+    : String(a.query) === 'structs1kestrel000000000000000000000000000' ? { query: a.query, hits: [{ kind: 'player', id: '1-88', name: 'Kestrel', guild_id: '0-9', guild_name: 'Mad Scientists', via: 'address', to: '1-88' }] } : lookup(a));
+})();
+
+/* ── AE (app round 8): every reactor at 4% (reactor_hooks.go), the owner's spread bonus (mcp_infusions `spread`) and each
+   reactor's room under the 30% stake cap (`stake`, query_reactor_stake_share.go). HYDRO ONE 3-1 takes 900 more, SLOW LORIS
+   3-3 has room, KILN 3-7 is at its cap, DROSS 3-19 is jailed. A preview says the spread bonus now and after. ── */
+(function () {
+  'use strict';
+  const F = window.__FIX__, base = F.mcp_infusions, prev = F.mcp_infusion_preview, POOL = 3570000000000;
+  const stake = (tokens, rn, rm) => ({ cap_active: true, cap_bps: 3000, tokens_ualpha: tokens, pool_ualpha: POOL, share: tokens / POOL, room_new_ualpha: rn, room_moved_ualpha: rm });
+  const ROOM = { '3-1': stake(1070000000000, 900000000, 630000000), '3-3': stake(412000000000, 940000000000, 658000000000), '3-7': stake(1071000000000, 0, 0), '3-19': stake(90000000000, 1100000000000, 800000000000) };
+  const PF = { '3-1': 2226241295, '3-3': 961920000 };
+  const summary = pf => { const live = Object.values(pf).filter(p => p > 0), s = live.reduce((n, p) => n + p, 0), q = live.reduce((n, p) => n + p * p, 0), b = s > 0 && q > 0 ? Math.floor(s * 0.5 * Math.min(1, Math.max(0, (s * s / q - 1) / 9))) : 0; return { base_mw: s, bonus_mw: b, pct: s > 0 ? b / s : 0, reactors: live.length, even: q > 0 ? s * s / q : 0 }; };
+  F.mcp_infusions = a => { const d = typeof base === 'function' ? base(a) : JSON.parse(JSON.stringify(base));
+    d.reactors = [...d.reactors.filter(r => r.id !== '3-19'), { id: '3-7', moniker: 'Kiln', commission: 0.04, jailed: false, is_our_guild: false, validator: 'structsvaloper13-7', status: 'BOND_STATUS_BONDED' }, ...d.reactors.filter(r => r.id === '3-19')]
+      .map(r => ({ ...r, commission: 0.04, primary_of: r.id === '3-1' ? ['0-1'] : [], stake: ROOM[r.id] }));
+    d.spread = { ...summary(PF), applied_mw: 128726655, max_bps: 5000, target_extra: 9, portfolio: PF };
+    return d; };
+  F.mcp_infusion_preview = a => {
+    const p = prev(a);
+    if (a.op !== 'infuse' || !p.ok) return p;
+    const gained = Math.floor(a.amountUalpha * 0.96), pf = { ...PF, [a.destinationId]: (PF[a.destinationId] || 0) + gained }, room = (ROOM[a.destinationId] || {}).room_new_ualpha;
+    const over = room != null && a.amountUalpha > room;
+    return { ...p, ok: !over, refusal: over ? 'reactor ' + a.destinationId + ' is at its stake cap: it can take ' + room / 1e6 + 'α more, not ' + a.amountUalpha / 1e6 + 'α' : null,
+      facts: { ...p.facts, commission_mw: a.amountUalpha - gained, stake_cap_headroom_ualpha: room, stake_cap_active: true, stake_cap_room_after_ualpha: room - a.amountUalpha, spread_before: summary(PF), spread_after: summary(pf) } };
+  };
+})();

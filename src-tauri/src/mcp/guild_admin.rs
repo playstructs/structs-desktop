@@ -1046,6 +1046,74 @@ pub async fn overview_as(signer: &Signer, guild_id: Option<String>) -> Result<Va
     }))
 }
 
+// ── AG (app round 8): Guild Settings rules, v0.23.0 ─────────────────────────
+//
+// Pure: what the chain refuses on a settings change, from the guild record
+// and the signer's standing alone (`msg_server_guild_update_entry_rank.go`
+// with `ValidateRankPurchaseSettings`, `..._bank_convert_*_fee.go`,
+// `types/ugc.go` for the name). `None` when nothing here refuses it.
+
+/// Pure: the settings rule that refuses `action`, if any (see above).
+pub fn settings_rule(action: &str, args: &Value, g: &Value, owner: bool, member: bool, my_rank: u64) -> Option<String> {
+    match action {
+        "entry_rank" => {
+            let rank = arg_u64(args, "rank").ok()?;
+            if !owner && member && my_rank > 0 && rank < my_rank {
+                return Some(format!("the entry rank cannot be better than your own rank ({my_rank})"));
+            }
+            let best = num(g.get("rankPurchaseMinimumRank")) as u64;
+            if best > 0 && rank < best {
+                return Some(format!("the entry rank cannot be better than the best rank sold ({best})"));
+            }
+            None
+        }
+        "convert_in_fee" | "convert_out_fee" => {
+            let fee = arg_str(args, "fee")?;
+            let wire: u128 = legacy_dec_wire(&fee).ok()?.parse().ok()?;
+            (wire >= 1_000_000_000_000_000_000).then(|| "a fee must be below 100%".to_string())
+        }
+        "name" => {
+            let n = arg_str(args, "name")?;
+            crate::mcp::guild_founding::name_refusal(&n).map(|why| format!("name: {why}"))
+        }
+        _ => None,
+    }
+}
+
+/// [`settings_rule`] plus the rules that need a read: a name another guild
+/// holds, and a primary reactor whose validator is jailed.
+#[allow(clippy::too_many_arguments)]
+async fn settings_refusals(client: &CosmosClient, guild_id: &str, g: &Value, _me: &str, owner: bool, member: bool, my_rank: u64, action: &str, args: &Value) -> Vec<String> {
+    let mut out: Vec<String> = settings_rule(action, args, g, owner, member, my_rank).into_iter().collect();
+    match action {
+        "name" if out.is_empty() => {
+            if let Some(n) = arg_str(args, "name") {
+                let key = crate::mcp::guild_founding::name_key(&n);
+                if let Ok(guilds) = client.infra_list("guild", "Guild").await {
+                    let taken = guilds.iter().find(|x| {
+                        let id = x.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                        let name = x.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                        id != guild_id && !name.trim().is_empty() && crate::mcp::guild_founding::name_key(name) == key
+                    });
+                    if let Some(x) = taken {
+                        out.push(format!("the name '{}' is taken by {}", n.trim(), x.get("id").and_then(|v| v.as_str()).unwrap_or("another guild")));
+                    }
+                }
+            }
+        }
+        "primary_reactor" => {
+            if let Some(r) = arg_str(args, "reactor") {
+                let rows = crate::mcp::guild_founding::reactors(client).await;
+                if rows.iter().any(|x| x.id == r.trim() && x.jailed) {
+                    out.push(format!("the validator of {} is jailed", r.trim()));
+                }
+            }
+        }
+        _ => {}
+    }
+    out
+}
+
 /// Check `action` without signing: the plan, plus every reason the chain
 /// would refuse that this can see (key bits certainly; standing, rank order
 /// and member/application state as warnings).
@@ -1185,6 +1253,11 @@ pub async fn preview_as(signer: &Signer, guild_id: Option<String>, action: &str,
         }
         "request" | "accept_invite" | "join" if member => problems.push(format!("you are already a member of {guild_id}")),
         _ => {}
+    }
+    // AG (app round 8): the settings rules v0.23.0 checks, refused here
+    // before a ticket can sign them (msg_server_guild_update_*.go).
+    for why in settings_refusals(&client, &guild_id, &g, &me, owner, member, my_rank, action, args).await {
+        problems.push(why);
     }
 
     // The routes in follow the guild's own policy: refuse what the chain
@@ -1579,5 +1652,20 @@ pub(crate) mod tests {
         ];
         assert_eq!(parse_object_grants(&rows, "0-1"), vec![("1-1".to_string(), 17_166_862)]);
     }
-}
 
+    // AG (app round 8): the settings rules a ticket is refused by.
+    #[test]
+    fn settings_rules_follow_v0_23() {
+        let g = json!({ "rankPurchaseMinimumRank": "50", "entryRank": "101" });
+        let rank = |r: u64| json!({ "rank": r });
+        assert!(settings_rule("entry_rank", &rank(60), &g, false, true, 4).is_none());
+        assert!(settings_rule("entry_rank", &rank(3), &g, false, true, 4).unwrap().contains("your own rank"));
+        assert!(settings_rule("entry_rank", &rank(3), &json!({}), true, true, 1).is_none(), "the owner has no floor");
+        assert!(settings_rule("entry_rank", &rank(40), &g, true, true, 1).unwrap().contains("best rank sold"));
+        assert!(settings_rule("convert_in_fee", &json!({ "fee": "0.03" }), &g, true, true, 1).is_none());
+        assert!(settings_rule("convert_out_fee", &json!({ "fee": "1" }), &g, true, true, 1).unwrap().contains("below 100%"));
+        assert!(settings_rule("name", &json!({ "name": "ab" }), &g, true, true, 1).is_some());
+        assert!(settings_rule("name", &json!({ "name": "The Outer Harbour" }), &g, true, true, 1).is_none());
+        assert!(settings_rule("pfp", &json!({ "pfp": "x" }), &g, true, true, 1).is_none());
+    }
+}

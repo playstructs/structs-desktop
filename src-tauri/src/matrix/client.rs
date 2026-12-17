@@ -73,6 +73,10 @@ pub struct Message {
     /// mcp/guild_invite.rs). Validated whole or absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub invite: Option<Value>,
+    /// G1: an ask for power, or the answer to one (`structs.power_ask`,
+    /// power_ask.rs). Validated whole or absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub power_ask: Option<Value>,
     /// Somebody changed this after sending it. Shown, never hidden: a message
     /// that quietly becomes different text is how a conversation gets
     /// rewritten under the people reading it.
@@ -1273,7 +1277,7 @@ fn gap_marker(room_id: &str, room: &Value) -> Message {
     Message {
         event_id: format!("gap:{}:{}", room_id, token),
         thread_root: None,
-        work: None, sim: None, ping: None, guild_plan: None, invite: None,
+        work: None, sim: None, ping: None, guild_plan: None, invite: None, power_ask: None,
         edited: false,
         reactions: Vec::new(),
         reply_to: None,
@@ -1499,6 +1503,7 @@ fn redact_message(gs: &mut GuildState, room_id: &str, event_id: &str) -> bool {
             m.kind = "notice";
             m.body = "message removed".to_string();
             m.guild_plan = None;
+            m.power_ask = None; // G1
             m.ping = None;
             m.work = None;
             m.sim = None;
@@ -1896,6 +1901,7 @@ fn render_event(ev: &Value, gs: &GuildState, room_id: &str, me: &str) -> Option<
         guild_plan,
         ping: if etype == "m.room.message" { super::ping::parse(&content) } else { None },
         invite: if etype == "m.room.message" { crate::mcp::guild_invite::parse(&content) } else { None },
+        power_ask: if etype == "m.room.message" && !redacted { super::power_ask::parse(&content) } else { None }, // G1
         edited: false,
         reactions: Vec::new(),
         reply_to,
@@ -3341,6 +3347,7 @@ pub fn start_sync(app: tauri::AppHandle, guild_id: String) {
                             crate::mcp::crew_submit::absorb_result_frames(&app, &guild_id, &room_id, &messages);
                         }
                         crate::mcp::guild_invite::on_messages(&app, &guild_id, &room_id, &messages);
+                        super::power_ask::on_messages(&guild_id, &room_id, &messages); // G1
                         let _ = crate::mcp::events::emit_matrix(&app, 
                             "matrix::timeline",
                             json!({
@@ -6890,6 +6897,28 @@ mod tests {
         assert!(m.ping.is_none() && serde_json::to_value(&m).unwrap().get("ping").is_none());
     }
 
+    /// G1: an ask for power is a message people read with a frame this app
+    /// routes to Needs you; a forged or redacted one carries no frame.
+    #[test]
+    fn g1_a_power_ask_message_carries_its_frame() {
+        let gs = GuildState::default();
+        let f = super::super::power_ask::ask_frame("1-5102", 10_000_000, 20_000, "4-3");
+        let ev = json!({
+            "type": "m.room.message", "event_id": "$ask", "sender": "@1-5102:h", "origin_server_ts": 1,
+            "content": { "msgtype": "m.text", "body": super::super::power_ask::body_for(&f, "Larch"), super::super::power_ask::KEY: f.clone() }
+        });
+        let m = render_event(&ev, &gs, "!g:h", "@1-61:h").expect("a message");
+        assert_eq!(m.power_ask.as_ref(), Some(&f));
+        assert_eq!(serde_json::to_value(&m).unwrap()["power_ask"]["station"], "4-3", "the window reads `power_ask` off the message");
+        let mut forged = ev.clone();
+        forged["content"][super::super::power_ask::KEY]["station"] = json!("2-4410");
+        let m = render_event(&forged, &gs, "!g:h", "@1-61:h").expect("still a message");
+        assert!(m.power_ask.is_none() && serde_json::to_value(&m).unwrap().get("power_ask").is_none());
+        let mut gone = ev.clone();
+        gone["unsigned"] = json!({ "redacted_because": {} });
+        assert!(render_event(&gone, &gs, "!g:h", "@1-61:h").map_or(true, |m| m.power_ask.is_none()));
+    }
+
     /// Backfilling must not destroy what arrived while it was running.
     ///
     /// Fetching a page of history is an await; sync keeps delivering through
@@ -6902,7 +6931,7 @@ mod tests {
     fn machine_lines_are_not_talk() {
         let msg = |ts: u64, kind: &'static str, work: bool| Message {
             event_id: format!("${ts}"),
-            thread_root: None, work: work.then(|| json!({ "kind": "found" })), sim: None, ping: None, guild_plan: None, invite: None, edited: false,
+            thread_root: None, work: work.then(|| json!({ "kind": "found" })), sim: None, ping: None, guild_plan: None, invite: None, power_ask: None, edited: false,
             reactions: Vec::new(), reply_to: None, reply_sender: None,
             reply_excerpt: None,
             sender: "@1-61:h".into(), sender_name: "JPEG".into(), sender_tag: None,
@@ -6919,7 +6948,7 @@ mod tests {
     fn a_backfill_keeps_what_arrived_during_it() {
         let msg = |id: &str, body: &str| Message {
             event_id: id.to_string(),
-            thread_root: None, work: None, sim: None, ping: None, guild_plan: None, invite: None, edited: false,
+            thread_root: None, work: None, sim: None, ping: None, guild_plan: None, invite: None, power_ask: None, edited: false,
             reactions: Vec::new(), reply_to: None, reply_sender: None,
             reply_excerpt: None,
             sender: "@1-61:h".into(), sender_name: "JPEG".into(), sender_tag: None,
@@ -7286,7 +7315,7 @@ mod tests {
             reply_sender: None,
             reply_excerpt: None,
             thread_root: None,
-            work: None, sim: None, ping: None, guild_plan: None, invite: None,
+            work: None, sim: None, ping: None, guild_plan: None, invite: None, power_ask: None,
             edited: false,
             mxc: None,
             width: None,

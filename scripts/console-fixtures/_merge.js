@@ -14,7 +14,9 @@
   'use strict';
   const ROOM_FILE = { armada: 'armada', spectator: 'armada', energy: ['energy', 'assets'], assets: ['assets', 'energy'], guild: 'guild', cluster: 'work', work: 'work', lab: 'intel', intel: 'intel',
     settings: 'system', system: 'system', comms: 'messages', messages: 'messages', map: 'map', sim: ['sim', 'shared'] };
-  const ORDER = ['armada', 'energy', 'assets', 'guild', 'messages', 'work', 'intel', 'system', 'map', 'sim', 'shared', 'base'];
+  /* A2: the object pages' sample (objects.js) answers on an object page (an address with @<id>) before the room's, and
+     otherwise after every room's: it wraps the answers before it for every id it does not name. */
+  const ORDER = ['armada', 'energy', 'assets', 'guild', 'messages', 'work', 'intel', 'system', 'map', 'sim', 'objects', 'shared', 'base'];
   const ALWAYS = { mcp_needs_you: 'shared', matrix_unread: 'messages' };
   const defs = {}, target = window.__FIX__;
   let file = 'base', loading = false;
@@ -23,8 +25,8 @@
   window.__FIXTURE__ = name => { file = name || 'base'; loading = !!name; };
   const root = () => (location.hash.replace(/^#\/?/, '').split('/')[0] || 'armada');
   function pick(command, not) {
-    const d = defs[command], mine = ROOM_FILE[root()];
-    for (const f of [ALWAYS[command]].concat(mine, ORDER)) if (f && f !== not && Object.prototype.hasOwnProperty.call(d, f)) return d[f];
+    const d = defs[command], mine = ROOM_FILE[root()], page = /(^|\/)@/.test(location.hash.replace(/^#\/?/, '')) ? 'objects' : null;
+    for (const f of [ALWAYS[command], page].concat(mine, ORDER)) if (f && f !== not && Object.prototype.hasOwnProperty.call(d, f)) return d[f];
   }
   window.__FIX__ = new Proxy(target, {
     set(t, k, v) { (defs[k] = defs[k] || {})[file] = v; t[k] = v; return true; },

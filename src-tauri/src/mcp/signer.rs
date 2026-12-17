@@ -553,17 +553,21 @@ pub async fn signer_for(verb: &str, object: &str) -> Result<Resolution, String> 
 }
 
 pub async fn signer_for_with(client: &CosmosClient, verb: &str, object: &str) -> Result<Resolution, String> {
-    let need = need_of(verb);
+    signer_for_need(client, &need_of(verb), object).await
+}
+
+/// The same answer for flags no verb names (Access: Admin and what is touched).
+pub async fn signer_for_need(client: &CosmosClient, need: &Need, object: &str) -> Result<Resolution, String> {
     let chain = owner_chain(client, object).await?;
     let held = held();
-    if let Some(r) = pick_owner(&need, &chain, &held) {
+    if let Some(r) = pick_owner(need, &chain, &held) {
         return Ok(r);
     }
     let mut rights = Vec::new();
     for h in candidates(&chain, &held, snapshot_guild) {
         rights.push(rights_of(client, &h.player_id, &chain).await);
     }
-    Ok(pick(&need, &chain, &held, &rights))
+    Ok(pick(need, &chain, &held, &rights))
 }
 
 /// The preview's signer and the one about to sign must be the same identity

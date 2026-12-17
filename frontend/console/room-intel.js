@@ -1,4 +1,4 @@
-/* Structs Desktop — Intel: game stats, telemetry, the GRASS stream, history, the dossier.
+/* Structs Desktop — Intel: game stats, telemetry, the GRASS stream, history.
  *
  * Routes (the root is `lab`, the rail calls it INTEL):
  *   #lab/stats[/galaxy|economy|engine|best]     game stats (mcp_game_stats_snapshot)
@@ -12,7 +12,7 @@
  *   #lab/history/hour                           what changed in the last hour
  *   #lab/history/acts                           every signed act and its result
  *   #lab/history/raid[/<planet>]                after action: one raid
- *   #lab/dossier[/<id>[/awards|hulls|versus]]   one page per object (dossier.js)  (also #lab/record…, #lab/lookup…)
+ *   (an object's page opens over any of these: #lab/history/@1-88 — shell.js; the old #lab/dossier… is rewritten there)
  *   #lab/sound, #lab/trace                      → #settings/sound
  *
  * Absent is not zero: a reading the backend did not send is drawn as —.
@@ -792,7 +792,7 @@
       if (!f) return void frame.replaceChildren(K.sec('FRAME', K.empty('PICK A FRAME')));
       const d = f.detail || {}, keys = Object.keys(d).filter(k => !SKIP.test(k) && d[k] != null && d[k] !== '' && typeof d[k] !== 'object' && !none(d[k])), planet = [d.planet_id, ...frameTokens(f)].find(t => PLANET.test(t || '')), id = frameId(f);
       const line = (name, value, t) => (String(value).length <= 12 ? K.kv(name, value, t) : (() => { const c = K.col(K.L(name, 'hint'), wrap(value, t)); c.classList.add('sx-flush'); return c; })());
-      const acts = chips(planet ? K.link('MAP', () => Shell.map(planet)) : null, OBJ.test(id || '') ? K.link('DOSSIER', () => Shell.dossier(id)) : null,
+      const acts = chips(planet ? K.link('MAP', () => Shell.map(planet)) : null, OBJ.test(id || '') ? K.link('OPEN', () => Shell.open(id)) : null,
         K.link('COPY', () => { try { navigator.clipboard.writeText(JSON.stringify(f, null, 1)); } catch (e) { /* no clipboard here */ } }));
       frame.replaceChildren(K.sec('FRAME', line('EVENT', eventName(f.category), HOT.has(f.category) ? 'destructive' : WARM.has(f.category) ? 'warning' : ''), line('AT', when(f.timestamp)),
         ...keys.map(k => line(fieldName(k), fieldValue(f, k, d[k]))), acts));
@@ -1130,8 +1130,8 @@
       const result = end ? K.B(K.raidEnd(end.status).result, end.outcome === 'landed' && end.side === 'us' || end.outcome !== 'landed' && end.side === 'them' ? 'solid' : end.side === 'neither' ? 'default' : 'destructive') : K.B(live ? 'UNDER WAY' : 'NO END YET', 'warning');
       const guildOf = g => (g ? K.link(gname(g), () => Shell.dossier(g), 'hint') : null);
       const back = head('HISTORY', '#lab/history', K.L('RAID'), who(raider), guildOf(raid && raid.raider_guild), K.L('ON', 'hint'), who(defender), guildOf(raid && raid.defender_guild), result);
-      if (!marks.length && !end && !fleets.length && !raid) return [head('HISTORY', '#lab/history', K.L('RAID'), where ? K.place(where, (names[where] || {}).name, { link: () => Shell.dossier(where), says: 'Dossier of ', room: true }) : K.L('—')), K.empty('NO RAID IN THE RECORD')];
-      const people = K.flow(K.L('PLANET', 'hint'), where ? K.place(where, (names[where] || {}).name, { link: () => Shell.dossier(where), says: 'Dossier of ', room: true }) : K.L('—'), owner && owner !== defender ? K.L('OWNER', 'hint') : null, owner && owner !== defender ? who(owner) : null,
+      if (!marks.length && !end && !fleets.length && !raid) return [head('HISTORY', '#lab/history', K.L('RAID'), where ? K.place(where, (names[where] || {}).name, { link: () => Shell.dossier(where), says: 'Open ', room: true }) : K.L('—')), K.empty('NO RAID IN THE RECORD')];
+      const people = K.flow(K.L('PLANET', 'hint'), where ? K.place(where, (names[where] || {}).name, { link: () => Shell.dossier(where), says: 'Open ', room: true }) : K.L('—'), owner && owner !== defender ? K.L('OWNER', 'hint') : null, owner && owner !== defender ? who(owner) : null,
         owner && owner !== defender && d.planet_owner_guild ? guildOf(d.planet_owner_guild) : null, raid && raid.fleet ? K.L('RAIDING FLEET', 'hint') : null, raid && raid.fleet ? K.el('span', 'sui-text-label in-id', raid.fleet) : null);
       /* Losses, both ways, by struct: a target destroyed, a blocker destroyed in front of a shot, and an attacker
          destroyed by the answer to its own volley (a counter, the planet's cannon). `ours` is the side in scope. */
@@ -1178,15 +1178,14 @@
   }
 
   /* ── The room ────────────────────────────────────────────────────────── */
-  /* Intel ▸ Dossier is dossier.js: one page per object. The addresses it replaced (#lab/record…, #lab/lookup…) are
-     its own to redirect. */
-  const OWNS = { growth: 'telemetry', network: 'telemetry', charts: 'stats', lookup: 'dossier', record: 'dossier', operations: 'history', sound: 'stats', trace: 'stats' };
+  /* An object's page is no tab of Intel: it opens over whatever room is in front (shell.js, dossier.js). */
+  const OWNS = { growth: 'telemetry', network: 'telemetry', charts: 'stats', operations: 'history', sound: 'stats', trace: 'stats' };
   /* The words History writes a line in, for the other pages that show the same lines (the dossier's RECENT). */
   window.IntelWords = { said, sentence, fold: foldLines, isAccess };
   Shell.register('lab', {
     title: 'Intel',
-    about: 'stats, telemetry, grass, history, dossier',
-    subs: [['stats', 'STATS'], ['telemetry', 'TELEMETRY'], ['grass', 'GRASS'], ['history', 'HISTORY'], ['dossier', 'DOSSIER']],
+    about: 'stats, telemetry, grass, history',
+    subs: [['stats', 'STATS'], ['telemetry', 'TELEMETRY'], ['grass', 'GRASS'], ['history', 'HISTORY']],
     owns: part => OWNS[part] || null,
     render(ctx) {
       const r = ctx.rest;
@@ -1194,9 +1193,7 @@
       if (ctx.sub === 'stats') return r[0] === 'charts' ? charts(ctx, r.slice(1)) : r[0] === 'contest' ? contest(ctx) : stats(ctx);
       if (ctx.sub === 'telemetry') return telemetry(ctx);
       if (ctx.sub === 'grass') return grass(ctx);
-      if (ctx.sub === 'history') return history(ctx);
-      if (!window.Dossier) return void ctx.host.append(K.failed('The dossier is not loaded.'));
-      return window.Dossier.page(ctx);
+      return history(ctx);
     },
   });
 })();

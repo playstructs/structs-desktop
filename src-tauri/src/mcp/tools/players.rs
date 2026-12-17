@@ -159,9 +159,36 @@ pub async fn struct_act_impl(
         // The action bar's Consume Alpha button (ConsumeAlphaOffcanvas →
         // MsgStructGeneratorInfuse).
         "generator_infuse",
+        // R: signers (app round 5) — the map window's fleet acts and the
+        // struct acts it lacked, the same narrow door: move, retreat and
+        // recall (FleetMove; the last two home), explore, scrap
+        // (MsgStructTrash) and power off several (MsgStructDeactivateBatch).
+        "fleet_move", "retreat", "recall", "explore", "trash", "deactivate_batch",
     ];
     if !ALLOWED.contains(&action.as_str()) {
         return Err(format!("'{action}' is not a struct action the map offers"));
+    }
+    // R: retreat / recall are a FleetMove to the owner's own planet, read
+    // fresh from the chain (Player.planetId; a move never changes it).
+    let (action, args) = if action == "retreat" || action == "recall" {
+        let fleet = args.get("fleet_id").and_then(|v| v.as_str()).map(str::trim).unwrap_or("").to_string();
+        let (_, at, home) = crate::mcp::chain_acts::fleet_home(&CosmosClient::new(), &fleet).await?;
+        let to = crate::mcp::chain_acts::home_destination(&at, &home)?;
+        ("fleet_move".to_string(), serde_json::json!({ "fleet_id": fleet, "destination_id": to }))
+    } else {
+        (action, args)
+    };
+    if action == "deactivate_batch" {
+        // One signer for the whole batch: every struct the snapshot knows must
+        // have the first one's owner (the chain checks each against it).
+        let ids = crate::mcp::chain_acts::batch_ids(&args).map_err(|e| format!("deactivate_batch: {e}"))?;
+        let owners: std::collections::BTreeSet<String> = ids
+            .iter()
+            .filter_map(|id| crate::mcp::perception::with_snapshot(|s| s.struct_row(id).map(|r| r.owner.clone())).flatten())
+            .collect();
+        if owners.len() > 1 {
+            return Err("deactivate_batch: these structs have different owners: power them off one owner at a time".into());
+        }
     }
     // The object picks the signer (`signer_for`, r24 A2): the acting
     // struct's owner, or for a build the player whose planet it is. The
@@ -181,6 +208,18 @@ pub async fn struct_act_impl(
         Err(_) => player,
     };
     let key = if primary.as_deref() == Some(resolved.as_str()) { "primary".to_string() } else { resolved };
+    // R: the primary's own move away from home passes the same home guard
+    // terminal_fleet_move applies (leaving arms our raid clock).
+    if action == "fleet_move" && key == "primary" {
+        let to = args.get("destination_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let home = crate::game_state::GAME_STATE.read().ok().and_then(|g| g.planet_id.clone()).unwrap_or_default();
+        if to != home {
+            if let Some(reason) = crate::mcp::policy::home_guard_block_reason() {
+                crate::mcp::feed::report(crate::mcp::feed::home_guard_line(format!("Move not sent · home guard · {reason}"), &to));
+                return Err(format!("BLOCKED — {reason}"));
+            }
+        }
+    }
     let client = CosmosClient::new();
     let out = execute(
         app,
@@ -218,6 +257,12 @@ pub fn acting_object(action: &str, args: &Value) -> Option<String> {
         "attack" => "attacker_id",
         "defend" | "defense_clear" => "defender_id",
         "build" => return None,
+        // R: a fleet's owner signs its move; an explore is the player's own.
+        "fleet_move" | "retreat" | "recall" => "fleet_id",
+        "explore" => return None,
+        "deactivate_batch" => {
+            return args.get("struct_ids").and_then(|v| v.as_array()).and_then(|a| a.first()).and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()).map(String::from)
+        }
         _ => "struct_id",
     };
     args.get(key).and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()).map(String::from)
@@ -1997,6 +2042,16 @@ pub(crate) fn build_virtual_msg(action: &str, args: &Value, player_id: &str) -> 
                 "activate": args.get("activate").and_then(|v| v.as_bool()).unwrap_or(true),
             }),
         )),
+        // R: signers (app round 5).
+        "trash" => {
+            let (t, v) = crate::mcp::chain_acts::trash_msg(&s("struct_id").ok_or("trash: struct_id required")?);
+            Ok((t.into(), v))
+        }
+        "deactivate_batch" => {
+            let ids = crate::mcp::chain_acts::batch_ids(args).map_err(|e| format!("deactivate_batch: {e}"))?;
+            let (t, v) = crate::mcp::chain_acts::power_off_msg(&ids);
+            Ok((t.into(), v))
+        }
         "generator_infuse" => Ok((
             "/structs.structs.MsgStructGeneratorInfuse".into(),
             json!({
@@ -2026,7 +2081,7 @@ pub(crate) fn build_virtual_msg(action: &str, args: &Value, player_id: &str) -> 
             json!({ "playerId": player_id, "name": s("name").unwrap_or_default() }),
         )),
         other => Err(format!(
-            "action '{}' not supported as a named action. Direct: explore, build, activate, deactivate, deploy, defend, attack, fleet_move, planet_update_name, build_cancel, defense_clear, stealth_activate, stealth_deactivate, storage_stash, storage_recall, generator_infuse, player_send, player_resume, player_update_name. PoW: mine, refine, raid, complete_build. For ANY other message use action \"tx\" {{type_url, msg}}.",
+            "action '{}' not supported as a named action. Direct: explore, build, activate, deactivate, deploy, defend, attack, fleet_move, planet_update_name, build_cancel, defense_clear, stealth_activate, stealth_deactivate, storage_stash, storage_recall, trash, deactivate_batch, generator_infuse, player_send, player_resume, player_update_name. PoW: mine, refine, raid, complete_build. For ANY other message use action \"tx\" {{type_url, msg}}.",
             other
         )),
     }
@@ -2523,8 +2578,30 @@ mod struct_act_tests {
             ("stealth_deactivate", json!({ "struct_id": "5-1" })),
             ("build_cancel", json!({ "struct_id": "5-1" })),
             ("generator_infuse", json!({ "struct_id": "5-1", "amount": "1000000ualpha" })),
+            ("fleet_move", json!({ "fleet_id": "9-1", "destination_id": "2-5" })),
+            ("explore", json!({})),
+            ("trash", json!({ "struct_id": "5-1" })),
+            ("deactivate_batch", json!({ "struct_ids": ["5-1", "5-2"] })),
         ] {
             assert!(build_virtual_msg(action, &args, "1-9").is_ok(), "{action} must build");
         }
+    }
+
+    #[test]
+    fn the_map_windows_new_acts_sign_as_their_object_owner() {
+        // R: signers (app round 5).
+        assert_eq!(acting_object("retreat", &json!({ "fleet_id": "9-4" })).as_deref(), Some("9-4"));
+        assert_eq!(acting_object("recall", &json!({ "fleet_id": "9-4" })).as_deref(), Some("9-4"));
+        assert_eq!(acting_object("fleet_move", &json!({ "fleet_id": "9-4" })).as_deref(), Some("9-4"));
+        assert_eq!(acting_object("explore", &json!({})), None);
+        assert_eq!(acting_object("trash", &json!({ "struct_id": "5-3" })).as_deref(), Some("5-3"));
+        assert_eq!(acting_object("deactivate_batch", &json!({ "struct_ids": ["5-7", "5-8"] })).as_deref(), Some("5-7"));
+        let (t, v) = build_virtual_msg("trash", &json!({ "struct_id": "5-3" }), "1-9").unwrap();
+        assert_eq!((t.as_str(), v["structId"].as_str()), ("/structs.structs.MsgStructTrash", Some("5-3")));
+        let (t, v) = build_virtual_msg("deactivate_batch", &json!({ "struct_ids": ["5-7", "5-8"] }), "1-9").unwrap();
+        assert_eq!(t, "/structs.structs.MsgStructDeactivateBatch");
+        assert_eq!(v["structId"], json!(["5-7", "5-8"]));
+        assert!(build_virtual_msg("deactivate_batch", &json!({ "struct_ids": ["5-7", "5-7"] }), "1-9").is_err());
+        assert!(build_virtual_msg("trash", &json!({}), "1-9").is_err());
     }
 }

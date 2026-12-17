@@ -26,7 +26,7 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
   check('L-10: with nothing queued, the page says what the engine did in the last day', /NO PROOFS QUEUED/.test(t) && /ENGINE · 24 HOURS/.test(t) && /SOLVED AN HOUR\s*2/.test(t) && /MEDIAN SOLVE\s*1 MIN/.test(t) && /AT\s*7 ZEROS/.test(t) && /RATE\s*2\.4 MH\/S/.test(t) && /GPU\s*38\s*CPU\s*3/.test(t), t);
   check('L-10: …by engine, with the way to the engine', byText(ws(w), 'ENGINE').getAttribute('href') === '#cluster/engine');
   const last = [...ws(w).querySelectorAll('.sx-sec')].find(x => x.firstChild.textContent === 'LAST DONE');
-  check('L-10: …and the last things done, each when, what, which object and who', !!last && last.querySelectorAll('.sx-when').length === 6 && /RECEIVED\s*5-914580\s*FROM\s*TERN/.test(last.textContent) && /LAST PASS\s*\d+ (S|MIN) AGO/.test(last.textContent), last && last.textContent);
+  check('L-10: …and the last things done, each when, what, which object and who', !!last && last.querySelectorAll('.sx-when').length === 6 && /RECEIVED\s*NEW CALDER\s*FROM\s*TERN/.test(last.textContent) && /LAST PASS\s*\d+ (S|MIN) AGO/.test(last.textContent), last && last.textContent);
   check('L-10: no stray count is drawn beside the filters when the list is empty', !/ALL\s*0\s*NO PROOFS/.test(t) && ![...ws(w).querySelector('.sx-chips').children].some(x => x.textContent === '0'));
   const quiet = await open('#cluster/queue', { mcp_work: Object.assign({}, work, { tasks: [], counts: { running: 0, waiting: 0, completed: 0 }, pow_stats: [] }), crew_links: Object.assign(await fixture({ __FIX__: base }, 'crew_links'), { feed: [], last_pass: null }) });
   check('L-10: an engine that solved nothing and a session with nothing done say so in a few words', /ENGINE · 24 HOURS\s*NO SOLVES RECORDED/.test(text(quiet)) && /LAST DONE\s*NOTHING THIS SESSION/.test(text(quiet)), text(quiet));
@@ -65,17 +65,17 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
   check('the queue counts come from the backend', /RUNNING\s*3\s*PROOFS/.test(t) && /WAITING\s*2/.test(t) && /SOLVED HERE\s*41\s*24 HOURS · THIS DEVICE/.test(t) && /SOLVED FOR OTHERS\s*92\s*THIS SESSION/.test(t), t.slice(0, 160));
   check('D14: every count on the queue says its reach: none is a bare SOLVED or a bare FOR OTHERS', [...ws(w).querySelectorAll('.sx-stat, .stat')].length >= 0 && !/WAITING\s*2\s*SOLVED\s*41/.test(t) && !/(^|[^D] )FOR OTHERS\s*92/.test(t), t.slice(0, 160));
   const rows = [...ws(w).querySelectorAll('tbody tr')];
-  check('active proofs are listed with stage, zeros and time left', rows.length === 5 && /RAID 2-8812.*HASHING.*9.*3 H$/.test(rows[1].textContent) && /12 MIN$/.test(rows[0].textContent) && /REFINE 5-32.*WAITING/.test(rows[3].textContent), rows.map(r => r.textContent).join(' | '));
-  check('a proof for a Cluster player names them, the rest are OWN', /MINE 5-44\s*TERN/.test(rows[2].textContent) && /MINE 5-31\s*OWN/.test(rows[0].textContent));
+  check('active proofs are listed with stage, zeros and time left', rows.length === 5 && /RAID · 2-8812.*HASHING.*9.*3 H$/.test(rows[1].textContent) && /12 MIN$/.test(rows[0].textContent) && /REFINE · OYMOP MAJOR.*WAITING/.test(rows[3].textContent) && rows[3].cells[0].firstChild.title === '5-32', rows.map(r => r.textContent).join(' | '));
+  check('a proof for a Cluster player names them, the rest are OWN', /MINE · NEGA HALVOR\s*TERN/.test(rows[2].textContent) && /MINE · OYMOP MAJOR\s*OWN/.test(rows[0].textContent));
   check('only the shared proof carries the message icon', !!rows[2].querySelector('a.door') && !rows[0].querySelector('a.door'));
   rows[2].querySelector('a.door').click(); await settle(w);
   check('the message icon opens Messages', w.location.hash === '#comms');
   await go(w, '#cluster/queue');
   await press(w, 'ALL');
-  check('ALL shows solved proofs too', ws(w).querySelectorAll('tbody tr').length === 6 && /MINE 5-29.*SOLVED.*DONE/.test(text(w)));
+  check('ALL shows solved proofs too', ws(w).querySelectorAll('tbody tr').length === 6 && /MINE · VOSSA PRIME.*SOLVED.*DONE/.test(text(w)));
   await press(w, 'ACTIVE');
   ws(w).querySelectorAll('tbody tr')[1].click(); await settle(w, 80);
-  check('a row opens its proof', w.location.hash === '#cluster/queue/task/2-8812' && /QUEUE\s*RAID 2-8812\s*HASHING/.test(text(w)), w.location.hash);
+  check('a row opens its proof page', w.location.hash === '#cluster/queue/proof/2-8812' && /QUEUE▸RAID · 2-8812/.test(text(w)) && /RAID · 2-8812\s*HASHING/.test(text(w)), w.location.hash + ' ' + text(w).slice(0, 120));
 
   await go(w, '#cluster/queue');
   await press(w, 'PAUSE HASHING');
@@ -101,7 +101,7 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
 }
 {
   const w = await open('#cluster/queue', { crew_links: refuse('no account') });
-  check('the queue still draws when the Cluster cannot be read', /MINE 5-44\s*OWN/.test(text(w)) && /FOR OTHERS\s*—/.test(text(w)), text(w).slice(0, 200));
+  check('the queue still draws when the Cluster cannot be read', /MINE · NEGA HALVOR\s*OWN/.test(text(w)) && /FOR OTHERS\s*—/.test(text(w)), text(w).slice(0, 200));
 }
 
 /* ── One proof ──────────────────────────────────────────────────────────── */
@@ -137,12 +137,12 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
 {
   const w = await open('#cluster/queue/finished');
   const t = text(w);
-  check('finished shows held proofs and the solve record', /MINE 5-29\s*MARROW\s*7 ZEROS/.test(t) && /GPU\s*38\s*1 MIN\s*7 MIN\s*7\s*2\.4 MH\/S/.test(t), t);
+  check('finished shows held proofs and the solve record', /MINE · VOSSA PRIME\s*MARROW\s*7 ZEROS/.test(t) && /GPU\s*38\s*1 MIN\s*7 MIN\s*7\s*2\.4 MH\/S/.test(t), t);
   check('a percentile the backend withheld is a dash', /CPU\s*3\s*640 MS\s*—/.test(t));
   check('the Cluster counts are the backend readings', /SENT FOR YOU\s*31\s*THIS SESSION/.test(t) && /SOLVED HERE\s*41\s*24 HOURS/.test(t) && /REFUSED\s*2/.test(t) && w.document.querySelectorAll('#workspace .sx-grid > .bx.sx-stat').length === 4, t);
   const rec = [...ws(w).querySelectorAll('.sx-sec')].find(s => /CLUSTER · LATELY/.test(s.firstChild.textContent)), lines = [...rec.lastChild.children].map(r => r.textContent.replace(/\s+/g, ' '));
-  check('the record is rows of when, what, which object and who', lines.length === 6 && /^\d+ S ?RECEIVED ?5-914580 ?FROM ?TERN$/.test(lines[0]) && /SOLVED ?5-51 ?FOR ?TERN$/.test(lines[1]) && /SENT ?5-31 ?TO ?CLUSTER$/.test(lines[2]) && /USED ?5-77 ?BY ?TERN$/.test(lines[4]) && /OWED ?5-12 ?TO ?ILEX ?2α$/.test(lines[5]), lines.join(' | '));
-  check('a refusal keeps the chain reason', /REFUSED ?5-12 ?FROM ?ILEX ?STRUCT IS OFFLINE$/.test(lines[3]) && !!rec.querySelector('.sui-badge.sui-mod-destructive'), lines[3]);
+  check('the record is rows of when, what, which object and who', lines.length === 6 && /^\d+ S ?RECEIVED ?NEW CALDER ?FROM ?TERN$/.test(lines[0]) && /SOLVED ?NEGA HALVOR ?FOR ?TERN$/.test(lines[1]) && /SENT ?OYMOP MAJOR ?TO ?CLUSTER$/.test(lines[2]) && /USED ?PROXIMA THRUN ?BY ?TERN$/.test(lines[4]) && /OWED ?OYMOP MAJOR ?TO ?ILEX ?2α$/.test(lines[5]), lines.join(' | '));
+  check('a refusal keeps the chain reason', /REFUSED ?OYMOP MAJOR ?FROM ?ILEX ?STRUCT IS OFFLINE$/.test(lines[3]) && !!rec.querySelector('.sui-badge.sui-mod-destructive'), lines[3]);
   check('no record row shows the backend sentence or a transaction hash', !/spent|contribution|8A909CFD|pheral/i.test(rec.textContent), rec.textContent);
   rec.querySelectorAll('a')[0].click(); await settle(w);
   check('a record object opens its dossier', /5-914580/.test(w.location.hash), w.location.hash);
@@ -172,7 +172,7 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
   {
     const box = [...ws(w).querySelectorAll('.sx-sec')].find(s => s.firstChild.textContent === 'THIS SESSION'), readings = box.querySelectorAll('.sx-kvs > .wk-over'), rows = [...box.lastChild.children].slice(1);
     check('the session box is five readings, not a grid of counters', readings.length === 5 && !/MH\/S|READY|STARTED|FREE/.test(box.textContent), box.textContent);
-    check('the session shows the last three records as rows', rows.length === 3 && /RECEIVED ?5-914580 ?FROM ?TERN/.test(rows[0].textContent) && !/spent|contribution/i.test(box.textContent), rows.map(r => r.textContent).join(' | '));
+    check('the session shows the last three records as rows', rows.length === 3 && /RECEIVED ?NEW CALDER ?FROM ?TERN/.test(rows[0].textContent) && !/spent|contribution/i.test(box.textContent), rows.map(r => r.textContent).join(' | '));
     const foot = [...ws(w).querySelectorAll('.ln')].find(r => byText(r, 'WORK ALONE'));
     check('the actions are the last row of the room and held to its bottom edge', foot.classList.contains('sx-end') && foot.parentElement.classList.contains('sx-fill-col') && !foot.nextElementSibling && !!byText(foot, 'BOUNTY'));
     check('bounty is one line of three readings', ws(w).querySelectorAll('.sx-sec')[3].firstChild.textContent === 'BOUNTY' && ws(w).querySelectorAll('.sx-sec')[3].querySelectorAll('.sx-kvs > .wk-over').length === 3);
@@ -190,7 +190,7 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
       && /\.wk-over > \.sui-text-label, \.wk-over > span, \.wk-over > \.ln \{ white-space: normal; overflow-wrap: break-word;/.test(css));
   }
   byText(ws(w), 'TERN').click(); await settle(w);
-  check('a player name opens their dossier', w.location.hash === '#lab/dossier/1-61', w.location.hash);
+  check('a player name opens their dossier', /\/@1-61$/.test(w.location.hash), w.location.hash);
 
   await go(w, '#cluster/cluster');
   const save = byText(ws(w), 'SAVE');
@@ -262,24 +262,41 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
 
 /* ── Who sends for whom ─────────────────────────────────────────────────── */
 {
-  const w = await open('#cluster/cluster/grants');
+  const w = await open('#cluster/cluster/grants'); await settle(w, 120);
   const t = text(w);
-  check('grants list players and the guild rank; GUILDS: the guild by its name, its id on the title', /TERN\s*GRANTED\s*88\s*80\s*REVOKE/.test(t) && /ILEX\s*GRANTED\s*212\s*190\s*REVOKE/.test(t) && /ORBITAL HYDRO\s*RANK 3 AND UP.*CLOSE/.test(t) && /TO GUILD ORBITAL HYDRO/.test(t) && [...w.document.querySelectorAll('#workspace [data-guild-said="0-1"]')].every(n => n.title === 'Orbital Hydro · 0-1') && w.document.querySelectorAll('#workspace [data-guild-said="0-1"]').length >= 2, t);
-  check('who you may send for is read from the chain answer', /YOU MAY SEND FOR.*TERN\s*GRANTED/.test(t) && /SIGNED\s*12 OF 120/.test(t));
+  check('D grants: each helper by name with the four hash rights read from the chain, by NAME or by RANK, and the guild rule; GUILDS by name', /TERN\s*ON\s*ON\s*ON\s*ON\s*NAME\s*CAN HASH\s*80\/88\s*REVOKE/.test(t) && /ILEX\s*OFF\s*ON\s*ON\s*OFF\s*NAME\s*CAN'T HASH\s*190\/212\s*REVOKE/.test(t) && /ORBITAL HYDRO\s*ON\s*ON\s*ON\s*ON\s*RANK 3 AND UP.*CLOSE/.test(t) && /BY RANK ORBITAL HYDRO/.test(t) && [...w.document.querySelectorAll('#workspace [data-guild-said="0-1"]')].every(n => n.title === 'Orbital Hydro · 0-1') && w.document.querySelectorAll('#workspace [data-guild-said="0-1"]').length >= 2, t);
+  check('D grants: the rights are read through the rights preview (nothing signed) and their devices', calls(w, 'mcp_chain_act_preview').some(c => c.args.act === 'object_set_rights' && c.args.args.object === '1-194' && c.args.args.player === '1-322' && c.args.args.permissions === '0') && calls(w, 'mcp_devices').some(c => c.args.player === '1-322') && calls(w, 'mcp_chain_act_sign').length === 0);
+  check('who you may send for is read from the chain answer, with whether this device can hash', /YOU MAY SEND FOR.*TERN\s*GRANTED/.test(t) && /THIS HOUR 12 OF 120 SIGNED/.test(t) && /THIS DEVICE\s*CAN HASH/.test(t));
+  /* One right on or off: its own ticket, the exact set of rights on your player with that one changed. */
+  ws(w).querySelector('[role=switch][aria-label^="RAID · ILEX"]').click(); await settle(w, 80);
+  check('D grants: an OFF right pressed grants that one kind of work, keeping the rest', /GRANT/.test(float(w).textContent) && /GIVES\s*RAID/.test(float(w).textContent) && /KEEPS\s*MINE · REFINE/.test(float(w).textContent) && JSON.stringify(calls(w, 'mcp_chain_act_preview').at(-1).args) === JSON.stringify({ act: 'object_set_rights', args: { object: '1-194', player: '1-322', permissions: String(2097152 + 4194304 + 8388608) } }), float(w) && float(w).textContent);
+  await sign(w, 'GRANT');
+  check('…signed as reviewed', calls(w, 'mcp_chain_act_sign').at(-1).args.act === 'object_set_rights' && calls(w, 'mcp_chain_act_sign').at(-1).args.reviewed === 'f'.repeat(64));
+  await press(w, 'DONE', float(w)); await settle(w, 120);
+  ws(w).querySelector('[role=switch][aria-label^="BUILD · TERN"]').click(); await settle(w, 80);
+  check('D grants: an ON right pressed takes that one kind back', /TAKE A GRANT/.test(float(w).textContent) && /TAKES\s*BUILD/.test(float(w).textContent) && calls(w, 'mcp_chain_act_preview').at(-1).args.args.permissions === String(2097152 + 4194304 + 8388608));
+  await press(w, 'CANCEL', float(w));
   await press(w, 'REVOKE');
-  check('revoke asks first', /REVOKE/.test(float(w).textContent) && calls(w, 'crew_revoke').length === 0);
+  check('revoke asks first, naming all four', /REVOKE/.test(float(w).textContent) && /BUILD · MINE · REFINE · RAID/.test(float(w).textContent) && calls(w, 'crew_revoke').length === 0);
   await sign(w, 'REVOKE');
   check('revoke names the player', calls(w, 'crew_revoke').length === 1 && calls(w, 'crew_revoke')[0].args.helperPlayerId === '1-61');
-  await press(w, 'DONE', float(w));
+  await press(w, 'DONE', float(w)); await settle(w, 80);
 
-  const field = ws(w).querySelector('input[aria-label="Player id"]');
-  field.value = '1-194'; await press(w, 'GRANT');
-  check('granting to yourself is stopped before a ticket', !float(w) && /ENTER ANOTHER PLAYER ID/.test(text(w)));
-  ws(w).querySelector('input[aria-label="Player id"]').value = 'tern'; await press(w, 'GRANT');
-  check('a name is not an id', !float(w) && calls(w, 'crew_grant').length === 0);
-  ws(w).querySelector('input[aria-label="Player id"]').value = ' 1-907 '; await press(w, 'GRANT'); await sign(w, 'GRANT');
+  const find = v => { const f = ws(w).querySelector('input[aria-label="Find a player"]'); f.value = v; f.dispatchEvent(new w.Event('input')); };
+  find('1-194'); await settle(w, 30); await press(w, 'GRANT');
+  check('granting to yourself is stopped before a ticket', !float(w) && /ENTER ANOTHER PLAYER/.test(text(w)));
+  find('tern'); await settle(w, 60); await press(w, 'GRANT');
+  check('a name found but not picked grants nothing', !float(w) && calls(w, 'crew_grant').length === 0 && /PICK A PLAYER FROM THE LIST/.test(text(w)));
+  find(' 1-907 '); await settle(w, 30); await press(w, 'GRANT'); 
+  check('D grants: all four chosen is the Cluster grant, by name', /LET\s*MARROW 1-907 SEND YOUR PROOFS/.test(float(w).textContent) && /GIVES\s*BUILD · MINE · REFINE · RAID/.test(float(w).textContent), float(w) && float(w).textContent);
+  await sign(w, 'GRANT');
   check('grant names the player', calls(w, 'crew_grant').length === 1 && calls(w, 'crew_grant')[0].args.helperPlayerId === '1-907');
-  await press(w, 'DONE', float(w));
+  await press(w, 'DONE', float(w)); await settle(w, 80);
+  find('1-907'); await settle(w, 30);
+  const boxFor = l => { const lab = [...ws(w).querySelectorAll('label')].find(n => n.textContent === l); return ws(w).querySelector('#' + lab.htmlFor); };
+  boxFor('BUILD').click(); boxFor('RAID').click(); await press(w, 'GRANT'); await settle(w, 60);
+  check('D grants: fewer kinds are that set of hash rights on your player, the rest kept', JSON.stringify(calls(w, 'mcp_chain_act_preview').at(-1).args) === JSON.stringify({ act: 'object_set_rights', args: { object: '1-194', player: '1-907', permissions: String(2097152 + 4194304) } }) && /GIVES\s*MINE · REFINE/.test(float(w).textContent), float(w) && float(w).textContent);
+  await press(w, 'CANCEL', float(w));
 
   await press(w, 'CLOSE'); await sign(w, 'CLOSE');
   const c = calls(w, 'crew_close_guild');
@@ -294,7 +311,7 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
   await press(w, 'REVOKE'); await sign(w, 'REVOKE');
   check('a refused revoke stays on the ticket', /INSUFFICIENT CHARGE TO SIGN/.test(float(w).textContent));
   const e = await open('#cluster/cluster/grants', { crew_list: { crews: [], player_id: '1-194', guild_id: '', perm_hash_all: 240 }, crew_links: { player_id: '1-194', guild_id: '', links: [], bus: {} } });
-  check('no grants is an empty state, and no guild means no guild control', (text(e).match(/NOBODY YET/g) || []).length === 2 && !/TO GUILD/.test(text(e)));
+  check('no grants is an empty state, and no guild means no guild control', (text(e).match(/NOBODY YET/g) || []).length === 2 && !/BY RANK/.test(text(e)));
 }
 
 /* ── Contributions ──────────────────────────────────────────────────────── */
@@ -338,7 +355,7 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
 {
   const w = await open('#cluster/cluster/bounty');
   const t = text(w);
-  check('bounty shows what is owed and to whom', /OWED · 2/.test(t) && /TERN\s*MINE\s*5-31\s*1\.75α\s*1\.75α/.test(t) && /ILEX\s*MINE\s*5-32\s*0\.5α\s*0\.25α/.test(t), t);
+  check('bounty shows what is owed and to whom', /OWED · 2/.test(t) && /TERN\s*MINE\s*OYMOP MAJOR\s*1\.75α\s*1\.75α/.test(t) && /ILEX\s*MINE\s*OYMOP MAJOR\s*0\.5α\s*0\.25α/.test(t), t);
   /* W2: the Cluster tab's count and this list say the same thing in the same words; an empty list is "from others", not "none offered". */
   check('the bounty list is others\' offers, counted', /OTHERS OFFER · 1/.test(t) && !/BOUNTIES IN THE CLUSTER/.test(t));
   const none = await open('#cluster/cluster/bounty', { crew_links: Object.assign(await fixture(w, 'crew_links'), { rates: [] }) });
@@ -438,7 +455,7 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
   check('the longest struct name is read whole, its id on the title', !!long && !long.classList.contains('el') && long.title === 'BUILD 5-50834');
   table.querySelectorAll('tbody tr')[1].click(); await settle(f, 80);
   const one = text(f);
-  check('a row opens that solve\'s own page', f.location.hash === '#cluster/queue/solved/9040' && /BUILD 5-50834\s*SOLVED/.test(one) && /AT1LEADING ZERO(?!S)/.test(one) && /TOOK9 MS/.test(one) && /ONGPU/.test(one)
+  check('a row opens that solve\'s own page', f.location.hash === '#cluster/queue/solved/9040' && /BUILD · PLANETARY DEFENSE CANNON\s*SOLVED/.test(one) && /AT1LEADING ZERO(?!S)/.test(one) && /TOOK9 MS/.test(one) && /ONGPU/.test(one)
     && /STRUCTPLANETARY DEFENSE CANNON/.test(one) && /FORLORRAINE-HAMILTON/.test(one) && /RANGE3,600 BLOCKS/.test(one) && /TRIED479K HASHES/.test(one), one);
   check('a solve too short to time has no rate of its own', /RATE—/.test(one));
   await go(f, '#cluster/queue/solved/1'); await settle(f, 60);
@@ -451,7 +468,101 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
   const crews = await fixture(q, 'crew_list'); crews.crews[0].granted = (crews.crews[0].granted || []).concat('1-271');
   const g2 = await open('#cluster/cluster/grants', { crew_list: crews });
   const row = [...g2.document.querySelectorAll('#workspace tbody tr')].find(r => /BEVERLY/.test(r.textContent));
-  check('T1: a grant to a replicant is to them by name; the act says whom', !!row && /^BEVERLY-MWANGIGRANTED/.test(row.textContent) && !/1-271/.test(row.textContent) && row.querySelector('a[aria-label]').getAttribute('aria-label') === 'Revoke BEVERLY-MWANGI 1-271', row && row.textContent);
-  check('§6: the grants table names its last column', [...g.document.querySelectorAll('#workspace thead th')].map(h => h.textContent).slice(0, 5).join('|') === 'WHO|HOW|SENT|USED|DO');
+  await settle(g2, 120);
+  check('T1: a grant to a replicant is to them by name; the act says whom', !!row && /^BEVERLY-MWANGI/.test(row.textContent) && !/1-271/.test(row.textContent) && [...row.querySelectorAll('a[aria-label]')].some(a => a.getAttribute('aria-label') === 'Revoke BEVERLY-MWANGI 1-271'), row && row.textContent);
+  check('§6 + D: the grants table names its columns: the four kinds of work apart', [...g.document.querySelectorAll('#workspace thead th')].map(h => h.textContent).slice(0, 8).join('|') === 'WHO|BUILD|MINE|REFINE|RAID|BY|THEIR DEVICE|USED');
 }
+
+/* ── D: one proof page, Finished with SUBMIT NOW, the decay strip (app round 5) ─────────────────────── */
+{
+  const w = await open('#cluster/queue/proof/5-29'); await settle(w, 80);
+  const t = text(w), steps = [...ws(w).querySelectorAll('[data-step]')];
+  check('D proof: the lifecycle strip HASHING ▸ SOLVED ▸ SUBMITTED ▸ ACCEPTED / REFUSED, the live step lit', steps.map(s => s.dataset.step).join('|') === 'HASHING|SOLVED|SUBMITTED|ACCEPTED / REFUSED' && /SUBMITTEDIN SIGNING · 3 AHEAD/.test(t) && steps[2].classList.contains('sx-on') && !steps[3].classList.contains('sx-on'), t.slice(0, 300));
+  check('D proof: why it is held, in the words of what holds it', /HELD · WHY\s*SIGNER\s*BUSY · 3 AHEAD\s*IN\s*4 BLOCKS/.test(t), t);
+  check('D proof: the difficulty decay strip with the engine\'s bar', !!ws(w).querySelector('svg.sx-chart[aria-label*="this engine solves 7 zeros"]') && /THIS ENGINE\s*SOLVES 7 ZEROS IN 1 MIN/.test(t));
+  check('D proof: the trail leads back through Finished', /^WorkQueueQUEUE▸FINISHED▸MINE · VOSSA PRIME/.test(t));
+  await press(w, 'SUBMIT NOW');
+  check('D proof: SUBMIT NOW opens a ticket saying how far it jumps and what it costs', /SUBMIT A PROOF/.test(float(w).textContent) && /JUMPS\s*3 AHEAD IN SIGNING/.test(float(w).textContent) && /NO CHARGE · NO ALPHA/.test(float(w).textContent) && calls(w, 'mcp_tx_mutate').length === 0);
+  await sign(w, 'SUBMIT NOW');
+  check('D proof: SUBMIT NOW moves that finish to the front of signing', JSON.stringify(calls(w, 'mcp_tx_mutate').at(-1).args) === JSON.stringify({ op: 'reorder', id: 'q3', newIndex: 0 }) && /FIRST IN SIGNING/.test(float(w).textContent));
+  await press(w, 'DONE', float(w)); await settle(w, 80);
+  check('…and the page reads again: now next in line, SUBMIT NOW shut with why', /IN SIGNING · 1 AHEAD/.test(text(w)) || /NEXT IN LINE/.test(text(w)) || /SUBMIT NOW · FIRST IN LINE/.test(text(w)), text(w).slice(0, 400));
+  const n = await open('#cluster/queue/proof/5-31'); await settle(n, 80);
+  check('D proof: an accepted finish lights ACCEPTED from the signing record', /ACCEPTED \/ REFUSEDACCEPTED · \d+ MIN AGO/.test(text(n)) && [...ws(n).querySelectorAll('[data-step]')][3].classList.contains('sx-on') && !byText(ws(n), 'SUBMIT NOW'), text(n).slice(0, 300));
+  const q = await open('#cluster/queue/proof/5-29', { mcp_tx_snapshot: { queue: { in_flight: null, immediate_queue: [], action_queue: [] }, history: [] } }); await settle(q, 80);
+  check('D proof: a held proof not in the signing queue says so, SUBMIT NOW shut with that reason', /SIGNING\s*NOT IN THE QUEUE/.test(text(q)) && /SUBMIT NOW · NOT IN THE SIGNING QUEUE/.test(text(q)), text(q).slice(0, 400));
+  const u = await open('#cluster/queue/proof/5-29', { mcp_tx_snapshot: refuse('queue bridge closed') }); await settle(u, 80);
+  check('D proof: an unread signing queue is said, and the page still draws', /SIGNING\s*NOT READ/.test(text(u)) && /SOLVED7 ZEROS/.test(text(u)));
+  const d = await open('#cluster/queue/proof/5-29'); await settle(d, 80);
+  await press(d, 'DROP');
+  check('D proof: DROP asks first, then cancels that queued finish', /DROP A FINISH/.test(float(d).textContent) && calls(d, 'mcp_tx_mutate').length === 0);
+  await sign(d, 'DROP');
+  check('…by its queue id', JSON.stringify(calls(d, 'mcp_tx_mutate').at(-1).args) === JSON.stringify({ op: 'cancel', id: 'q3' }));
+}
+{
+  const w = await open('#cluster/queue/finished'); await settle(w, 80);
+  const t = text(w);
+  check('D finished: each held proof says why it is held, with SUBMIT NOW', /MINE · VOSSA PRIME\s*MARROW\s*7 ZEROS\s*SIGNER BUSY · 3 AHEAD\s*\+1 ORE\s*SUBMIT NOW/.test(t), t);
+  check('D finished: the chain\'s refusals with their reasons', /REFUSED · 2/.test(t) && /REFINE · OYMOP MAJOR\s*WORK FAILURE · ANCHOR MOVED/.test(t) && /RAID · [A-Z0-9 -]+TOO LATE · ANOTHER FLEET WAS FIRST/.test(t), t);
+  await press(w, 'SUBMIT 1 HELD', ws(w));
+  check('D finished: SUBMIT 1 HELD lists what goes first', /SUBMIT HELD PROOFS/.test(float(w).textContent) && /MINE · VOSSA PRIME\s*FOR MARROW/.test(float(w).textContent));
+  await sign(w, 'SUBMIT 1');
+  check('…and moves each to the front', calls(w, 'mcp_tx_mutate').filter(c => c.args.op === 'reorder').length === 1);
+  const r = await open('#cluster/queue/finished', { mcp_tx_mutate: () => ({ ok: false, error: 'already sending' }) }); await settle(r, 80);
+  ws(r).querySelector('a[aria-label="Submit MINE · VOSSA PRIME now"]').click(); await settle(r, 60); await sign(r, 'SUBMIT NOW');
+  check('D finished: a refused move stays on the ticket in the backend words', /ALREADY SENDING/.test(float(r).textContent));
+}
+{
+  const w = await open('#cluster/queue'); await settle(w, 60);
+  check('D queue: why the slowest proof waits: the bar now, the bar this engine solves, when they meet, the decay strip', /WHY 2-8812 WAITS\s*9 ZEROS NEEDED NOW\s*THIS ENGINE SOLVES 7 ZEROS IN 1 MIN\s*THERE IN \d+ H/.test(text(w)) && !!ws(w).querySelector('svg.sx-chart'), text(w));
+}
+/* ── R2: what each proof pays, and OWNER DARK (mcp_proof_worth) ─────────── */
+{
+  const w = await open('#cluster/queue'); await settle(w, 60);
+  const row = id => { const r = [...ws(w).querySelectorAll('tbody tr')].find(x => x.textContent.includes(id) || (x.cells[0] && x.cells[0].firstChild && String(x.cells[0].firstChild.title || '').split(' · ')[0] === id)); return r ? r.textContent.replace(/\s+/g, ' ') : ''; };
+  const t = text(w);
+  check('R2 queue: WORTH is a column of the queue', /PROOFFORSTAGEWORTHZEROSNEXT/.test(t), t.slice(0, 300));
+  check('R2 queue: a mine pays an ore, a refine an Alpha, a raid the victim\'s stored ore, a build its struct', /\+1 ORE/.test(row('5-31')) && /\+1/.test(row('5-32')) && /α/.test(row('5-32')) && /212 ORE PRIZE/.test(row('KORRIN') || row('2-8812') || t) && /STARFIGHTER/.test(row('5-60')), [row('5-31'), row('5-32'), row('5-60')].join(' | '));
+  check('R2 queue: a proof whose owner is dark says OWNER DARK, with no time to wait for', /OWNER DARK/.test(row('5-44')) && !/1M/.test(row('5-44')) && calls(w, 'mcp_proof_worth').length >= 1, row('5-44'));
+  const f = await open('#cluster/queue', { mcp_proof_worth: refuse('the engine is restarting') }); await settle(f, 60);
+  check('R2 queue: a failed worth read leaves WORTH as —, the queue still draws', /PROOFFORSTAGEWORTH/.test(text(f)) && !/ORE PRIZE|OWNER DARK/.test(text(f)) && /MINE ·/.test(text(f)));
+  const p = await open('#cluster/queue/proof/2-8812'); await settle(p, 80);
+  const pay = [...ws(p).querySelectorAll('.sx-sec')].find(x => x.firstChild.textContent === 'PAYOFF');
+  check('R2 proof: PAYOFF says the prize, whom it is seized from and to whom', !!pay && /PAYS\s*212 ORE PRIZE/.test(pay.textContent) && /SEIZED FROM\s*MARROW/.test(pay.textContent) && /TO\s*MERIDIAN|TO\s*YOU/.test(pay.textContent), pay && pay.textContent);
+  const g = await open('#cluster/queue/finished', { mcp_proof_worth: { ok: true, proofs: { '5-29': { task_type: 'MINE', owner: '1-907', owner_name: 'Marrow', owner_dark: true, payoff: { ore: 1, worth_ualpha: 1000000 } } } },
+    mcp_tx_snapshot: { queue: [], history: [], paused: false } }); await settle(g, 80);
+  check('R2 finished: a held proof whose owner is dark is held because the owner is OFFLINE', /MARROW OFFLINE/.test(text(g)), text(g).slice(0, 500));
+}
+
+/* ── D2: a proof keyed by a struct is named by its planet (app round 5) ─────── */
+{
+  const w = await open('#cluster/queue'); await settle(w, 80);
+  const rows = [...ws(w).querySelectorAll('tbody tr')], t = text(w), asked = calls(w, 'mcp_object_records').flatMap(c => c.args.ids);
+  check('D2 queue: proofs are named by the planet their struct stands on, never the struct id', /MINE · OYMOP MAJOR/.test(t) && /BUILD · BRELL IV/.test(t) && !/MINE · 5-31|REFINE · 5-32|BUILD · 5-60/.test(t), rows.map(r => r.textContent).join(' | '));
+  check('D2 queue: the struct id stays on the cell title', rows[0].cells[0].firstChild.title === '5-31', rows[0].cells[0].firstChild.title);
+  check('D2 queue: a struct the Cluster already placed is not read from the chain', !asked.includes('5-44') && asked.includes('5-31') && asked.every(id => /^5-\d+$/.test(id)), JSON.stringify(asked));
+  await go(w, '#cluster/queue/finished'); await go(w, '#cluster/queue'); await settle(w, 80);
+  const again = calls(w, 'mcp_object_records').flatMap(c => c.args.ids);
+  check('D2 queue: each struct is read once, not on every redraw', again.filter(id => id === '5-31').length === 1, JSON.stringify(again));
+  const n = await open('#cluster/queue', { mcp_object_records: refuse('relay 1 is not answering') }); await settle(n, 80);
+  check('D2 queue: a struct whose planet cannot be read stays its id; the queue still draws', /MINE · 5-31/.test(text(n)) && /MINE · NEGA HALVOR/.test(text(n)), text(n).slice(0, 400));
+  const c = await open('#cluster/cluster'); await settle(c, 80);
+  const rec = [...ws(c).querySelectorAll('[data-struct]')].find(a => a.dataset.struct === '5-914580');
+  check('D2 cluster: the record says a struct by its planet, the struct on the title, and opens the struct', !!rec && rec.textContent === 'NEW CALDER' && /5-914580/.test(rec.title), rec && rec.title);
+}
+/* ── X3: a solve record's owner that no read names is named by its card (matrix_refs), the id kept on the title ── */
+{
+  const base = await (async () => { const w = await open('#cluster/queue'); return fixture(w, 'mcp_work', {}); })();
+  const work = Object.assign({}, base, { tasks: [], counts: { running: 0, waiting: 0, completed: 0 } });
+  const cards = { '1-4384': { id: '1-4384', kind: 'player', title: 'Wren' } };
+  const f = await open('#cluster/queue/finished', { mcp_work: work, matrix_refs: a => ({ refs: (a.ids || []).map(id => cards[id]).filter(Boolean) }) }); await settle(f, 120);
+  const table = [...f.document.querySelectorAll('#workspace .sx-sec')].find(s => /^SOLVED · LATEST 3/.test(s.textContent));
+  const owner = table && [...table.querySelectorAll('tbody a')].find(a => /1-4384/.test(a.title));
+  check('X3 Finished: the owner 1-4384 reads WREN, the id on its title', !!owner && owner.textContent === 'WREN' && owner.title === 'Wren · 1-4384' && !/1-4384/.test(table.textContent), table && table.textContent);
+  const asked = calls(f, 'matrix_refs').flatMap(c => c.args.ids);
+  check('X3 …each unnamed owner is asked once, never one a read already named', asked.filter(id => id === '1-4384').length === 1 && !asked.includes('1-271') && !asked.includes('1-2155'), JSON.stringify(asked));
+  const quiet = await open('#cluster/queue/finished', { mcp_work: work, matrix_refs: refuse('matrix is not signed in') }); await settle(quiet, 120);
+  check('X3 …no card to be had, the id stands', /REFINE · [^·]+1-43846640 MS/.test(text(quiet)), text(quiet).slice(-300));
+}
+
 done();

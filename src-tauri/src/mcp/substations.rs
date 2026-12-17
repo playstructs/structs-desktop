@@ -425,6 +425,10 @@ pub async fn table(client: &CosmosClient) -> Result<Vec<Value>, String> {
             // Ours to run: one of our accounts owns it, or owns the guild that does.
             "ours": held.contains(&st.owner) || guilds.contains(&st.owner),
         });
+        // R3: its picture as set (NAME · PICTURE opens with it); absent when none is set.
+        if let Some(pfp) = v.pointer("/Substation/pfp").or_else(|| listed.get("pfp")).and_then(|n| n.as_str()).map(str::trim).filter(|n| !n.is_empty()) {
+            row["pfp"] = json!(pfp);
+        }
         // A station that could not be read is listed with no figures: unread, never 0.
         if entity.is_some() {
             let more = json!({

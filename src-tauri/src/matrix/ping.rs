@@ -562,7 +562,8 @@ pub async fn matrix_rally_post(
         words.as_deref().unwrap_or(""),
     )?;
     let chain_guild = super::store::guild_of(&guild_id).to_string();
-    crate::mcp::guild_command::may_now(&chain_guild, crate::mcp::guild_command::Right::Rally)?;
+    // Z: the account the session speaks as (a founder's, in its own guild) is the one whose rank counts.
+    crate::mcp::guild_command::may_now_as(&chain_guild, super::store::player_of(&guild_id), crate::mcp::guild_command::Right::Rally)?;
     let guild = super::client::guild_room(&guild_id).map(|r| RallyRoom { object: super::client::is_object_room(&guild_id, &r.room_id), room: r.room_id });
     let dm = match (direct, f.pointer("/raid/member").and_then(|m| m.as_str())) {
         (true, Some(m)) => {

@@ -32,6 +32,8 @@
 //! never call `sync_game_state`, never touch `localStorage`, and cannot sign.
 
 pub mod rally_activity;
+// X3: one raid played back by the block it ended at.
+pub mod replay;
 
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -526,6 +528,20 @@ pub fn mcp_raid_view_open(
     let target = parse_target(planet_id.as_deref(), fleet_id.as_deref())?;
     open_map_window(&app, &target, struct_id.as_deref(), warning_route.as_deref()).map(|_| {
         serde_json::json!({ "ok": true, "label": label_for(target.key()), "target": target })
+    })
+}
+
+/// X3: a planet's map window opened on ONE raid, by the block its end was recorded at (the `block` of its
+/// `raid_status` row in `mcp_raid_log`): the window plays that raid back (map-window.js `?raid=`). A window
+/// already open on the planet is raised and told to play it.
+#[tauri::command(async)]
+pub fn mcp_raid_view_open_raid(app: tauri::AppHandle, planet_id: String, raid_block: u64) -> Result<Value, String> {
+    if raid_block == 0 {
+        return Err("A raid's end block is required.".into());
+    }
+    let target = parse_target(Some(&planet_id), None)?;
+    open_map_window_on(&app, &target, None, None, Some(raid_block)).map(|_| {
+        serde_json::json!({ "ok": true, "label": label_for(target.key()), "target": target, "raid_block": raid_block })
     })
 }
 
@@ -1164,6 +1180,27 @@ fn open_map_window(
     struct_id: Option<&str>,
     warning_route: Option<&str>,
 ) -> Result<tauri::WebviewWindow, String> {
+    open_map_window_on(app, target, struct_id, warning_route, None)
+}
+
+/// X3: the map window's address with the raid it plays back (`&raid=<end block>`), ahead of any `#struct=`.
+fn with_raid(url: String, raid_block: Option<u64>) -> String {
+    match raid_block {
+        None => url,
+        Some(b) => match url.find('#') {
+            Some(at) => format!("{}&raid={b}{}", &url[..at], &url[at..]),
+            None => format!("{url}&raid={b}"),
+        },
+    }
+}
+
+fn open_map_window_on(
+    app: &tauri::AppHandle,
+    target: &Target,
+    struct_id: Option<&str>,
+    warning_route: Option<&str>,
+    raid_block: Option<u64>,
+) -> Result<tauri::WebviewWindow, String> {
     use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
     if let Some(id) = struct_id {
@@ -1189,10 +1226,14 @@ fn open_map_window(
             w.eval(&format!("if (window.RaidView) {{ window.RaidView.showStruct({value}); }} else {{ location.hash = 'struct=' + {value}; }}"))
                 .map_err(|e| e.to_string())?;
         }
+        if let Some(b) = raid_block {
+            w.eval(&format!("if (window.replayRaid) window.replayRaid({b}); else window.pendingRaidReplay = {b};"))
+                .map_err(|e| e.to_string())?;
+        }
         return Ok(w);
     }
 
-    let url = window_url(target, &label, struct_id, warning_route);
+    let url = with_raid(window_url(target, &label, struct_id, warning_route), raid_block);
     // The work area of the display the window opens on, in logical points.
     let work_area = app.primary_monitor().ok().flatten().map(|m| {
         let size = m.work_area().size.to_logical::<f64>(m.scale_factor());
@@ -1874,6 +1915,10 @@ mod tests {
     fn a_map_window_opens_the_console_kit_page_never_the_bare_map_viewer() {
         let planet = parse_target(Some("2-1595"), None).unwrap();
         assert_eq!(window_url(&planet, &label_for(planet.key()), None, None), "console/map-window.html?planet=2-1595&label=raid-2-1595");
+        // X3: the raid a window plays back rides in the query, ahead of the struct it points at.
+        assert_eq!(with_raid(window_url(&planet, &label_for(planet.key()), None, None), Some(4410)), "console/map-window.html?planet=2-1595&label=raid-2-1595&raid=4410");
+        assert_eq!(with_raid("console/map-window.html?planet=2-1&label=raid-2-1#struct=5-8".into(), Some(7)), "console/map-window.html?planet=2-1&label=raid-2-1&raid=7#struct=5-8");
+        assert_eq!(with_raid("x?a=1".into(), None), "x?a=1");
         let fleet = parse_target(None, Some("9-61")).unwrap();
         assert_eq!(
             window_url(&fleet, &label_for(fleet.key()), Some("5-812"), None),

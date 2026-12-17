@@ -495,14 +495,100 @@ check('accounts shows who is playing, the replicants and the guild connections',
   const none = await boot({ ...opts, hash: '#settings/status', fix: { desktop_account_context: { ...acct, guild_id: '0-44' }, matrix_refs: () => ({ refs: [] }) } }); await settle(none, 60);
   check('T3 status: a guild nothing names shows its id', /GUILD0-44/.test(text(none)));
 }
-check('the address is shortened, never the key', /STRUCTS1…LLET/.test(text(w)));
+check('D accounts: THIS DEVICE is named, main, with every right; its address is never text', /THIS DEVICENAMETHIS (MAC|PC|COMPUTER|DEVICE)IS MAINYESMAYEVERY RIGHT/.test(text(w)) && !/STRUCTS1/i.test(text(w)) && !!find(w, 'COPY ITS ADDRESS') && /DEVICES · 2THIS (MAC|PC|COMPUTER|DEVICE)MAINPHONE3 D AGO/.test(text(w)), text(w).slice(0, 600));
+check('D2 accounts: every device that plays as you is listed on Accounts, under its own heading, with the way to manage them', [...ws(w).querySelectorAll('.sui-section-tag')].some(t => t.textContent === 'DEVICES · 2') && ws(w).querySelectorAll('a[data-device]').length === 2 && find(w, 'MANAGE DEVICES')?.getAttribute('href') === '#settings/accounts/devices' && !ws(w).querySelector('[data-door="DEVICES"]'), text(w).slice(-300));
 click(w, 'BACK UP NOW'); await settle(w);
 check('identity backup is a ticket with a clear verb', /BACK UP IDENTITY/.test(float(w).textContent) && !!find(w, 'SAVE KEY FILE', float(w)) && calls(w, 'desktop_account_export').length === 0);
 await sign(w, 'SAVE KEY FILE');
 check('the backup names the player', same(last(w, 'desktop_account_export'), { playerId: '1-194' }) && /SAVED TO DOWNLOADS/.test(float(w).textContent));
 click(w, 'DONE', float(w)); await settle(w);
-click(w, 'OTHER DEVICES'); await settle(w, 80);
-check('other devices opens in the game window', same(last(w, 'desktop_account_open'), { section: 'devices' }) && /OPENED IN THE GAME WINDOW/.test(text(w)));
+// ── D: Devices (app round 5) ──────────────────────────────────────────────────
+{
+  const acts = d => calls(d, 'mcp_chain_act_preview').map(c => c.args);
+  const devHash = '#settings/accounts/devices';
+  const cell = (d, row, col) => [...ws(d).querySelectorAll('tbody tr')][row].cells[col];
+  ws(w).querySelector('a[data-device]').click(); await settle(w, 120);
+  check('D accounts: a device row opens the devices page', w.location.hash === devHash && /ACCOUNTS▸DEVICES/.test(text(w)), w.location.hash);
+  w = await boot({ ...opts, hash: '#settings/accounts' }); await settle(w, 150);
+  ws(w).querySelector('[aria-label="Open your identity"]').click(); await settle(w, 80);
+  check('D2 accounts: your own row opens your page in place on its IDENTITY tab', /#settings\/accounts\/@1-194\/identity$/.test(w.location.hash), w.location.hash);
+  let d = await boot({ ...opts, hash: devHash }); await settle(d, 150);
+  check('D devices: each device by name, the main one locked to every right, no address as text', /DEVICES PLAY AS YOU2 DEVICES/.test(text(d)) && /DEVICELAST USEDPLAYS · HASHES/.test(text(d)) && /THIS (MAC|PC|COMPUTER|DEVICE)2 MIN AGOONONONMAINEVERY RIGHT/.test(text(d)) && /PHONE3 D AGOONOFFOFFEDITREMOVEMAKE MAIN/.test(text(d)) && !/STRUCTS1/i.test(text(d)), text(d));
+  check('D devices: the main device has no switch and no REMOVE', !cell(d, 0, 2).querySelector('[role=switch]') && !find(d, 'REMOVE', [...ws(d).querySelectorAll('tbody tr')][0]));
+  /* R2: the guild's record of each address: a kind of device (never a product name) and when it was last used; unread is —. */
+  check('R2 devices: an unnamed device goes by its kind from the guild, never a product', /PHONE3 D AGO/.test(text(d)) && !/IPHONE|ANDROID|CHROME|SAFARI/.test(text(d)));
+  { const v = await boot({ ...opts, hash: devHash, fix: { mcp_devices: { ok: true, player: '1-194', primary: 'structs1primary000000000000000000000000000', meta_error: 'the guild took too long to answer',
+      addresses: [{ address: 'structs1primary000000000000000000000000000', permissions: '33554431', rights: 'all', primary: true, this_install: true, label: null, last_used_ms: null },
+        { address: 'structs1phone0000000000000000000000000000', permissions: '1', rights: 'play', primary: false, this_install: false, label: null, last_used_ms: null },
+        { address: 'structs1tab00000000000000000000000000000', permissions: '1', rights: 'play', primary: false, this_install: false, label: 'TABLET', last_used_ms: null },
+        { address: 'structs1tab20000000000000000000000000000', permissions: '1', rights: 'play', primary: false, this_install: false, label: 'TABLET', last_used_ms: Date.now() - 3600000 }] } } }); await settle(v, 150);
+    check('G2 devices: a reading with no activity draws no strip', !/USED · LAST 14 D/.test(text(v)));
+    check('R2 devices: unread last use is —, never a time; no kind falls back to DEVICE n; two of a kind are numbered', /THIS (MAC|PC|COMPUTER|DEVICE)—ON/.test(text(v)) && /DEVICE 2—PART/.test(text(v)) && /TABLET—PART/.test(text(v)) && /TABLET 21 H AGOPART/.test(text(v)), text(v)); }
+  /* G2: each device's last 14 days from the app's own record: used, quiet, or a gap where nothing was observed (never a zero). */
+  { const strips = [...ws(d).querySelectorAll('[data-device]')], days = (r, k) => r.querySelectorAll('i[data-day="' + k + '"]').length;
+    const mineStrip = strips.find(r => /^THIS (MAC|PC|COMPUTER|DEVICE)/.test(r.dataset.device)), phone = strips.find(r => r.dataset.device === 'PHONE');
+    check('G2 devices: USED · LAST 14 D draws a strip per device by name, a day a mark', /USED · LAST 14 D/.test(text(d)) && strips.length === 2 && !!mineStrip && !!phone && strips.every(r => r.querySelectorAll('i').length === 14), strips.map(r => r.dataset.device).join());
+    check('G2 devices: a day used, a day quiet and a day not observed are told apart (a gap is not a zero)', days(mineStrip, 'used') === 7 && days(mineStrip, 'quiet') === 3 && days(mineStrip, 'gap') === 4 && days(phone, 'used') === 2 && days(phone, 'quiet') === 7 && days(phone, 'gap') === 5,
+      [days(mineStrip, 'used'), days(mineStrip, 'quiet'), days(mineStrip, 'gap'), days(phone, 'used'), days(phone, 'quiet'), days(phone, 'gap')].join());
+    check('G2 devices: each strip is labelled with what it shows', phone.querySelector('[role=img]').getAttribute('aria-label') === 'PHONE · USED 2 OF 9 DAYS OBSERVED' && /NOT OBSERVED$/.test(phone.querySelectorAll('i')[0].title));
+    check('G2 devices: the span is labelled, from its first day to today, with when recording began', /\d{1,2} [A-Z]{3}14 DAYS · RECORDED SINCE \d{1,2} [A-Z]{3}TODAY/.test(text(d)) && !/STRUCTS1/i.test(text(d)), text(d).slice(-400)); }
+  { const v = await boot({ ...opts, hash: devHash, fix: { mcp_devices: a => { const r = d.__FIX__.mcp_devices(a); r.addresses.forEach(x => x.activity.days.forEach(y => { y.used = null; y.uses = null; })); return r; } } }); await settle(v, 150);
+    check('G2 devices: nothing observed yet says NOT YET RECORDED with SINCE, no strip', /USED · LAST 14 DUSEDNOT YET RECORDED · SINCE \d{1,2} [A-Z]{3}/.test(text(v)) && !ws(v).querySelector('[data-device]'), text(v).slice(-300)); }
+  check('D devices: across your devices, counted by right', /MAY SEND YOUR ALPHA1MAY MANAGE DEVICES1PLAYS ONLY1/.test(text(d)));
+  // One right given: a grant of the whole group, its own ticket.
+  cell(d, 1, 3).querySelector('a').click(); await settle(d, 100);
+  check('D devices: an OFF right pressed previews a grant of that group (TRANSFER ASSETS = 240)', same(acts(d).at(-1), { act: 'address_grant', args: { address: 'structs1phone0000000000000000000000000000', permissions: '240' } }) && /GIVE A DEVICE A RIGHT/.test(float(d).textContent) && /GIVESTRANSFER ASSETS/.test(float(d).textContent) && !/STRUCTS1/i.test(float(d).textContent), float(d) && float(d).textContent);
+  await sign(d, 'GIVE');
+  check('D devices: GIVE signs exactly what was reviewed, then reads the devices again', same(last(d, 'mcp_chain_act_sign'), { act: 'address_grant', args: { address: 'structs1phone0000000000000000000000000000', permissions: '240' }, reviewed: 'e'.repeat(64) }) && /SIGNED/.test(float(d).textContent));
+  click(d, 'DONE', float(d)); await settle(d, 120);
+  check('…and the page was read again', calls(d, 'mcp_devices').length >= 2);
+  cell(d, 1, 2).querySelector('a').click(); await settle(d, 100);
+  check('D devices: an ON right pressed previews a revoke of that group (PLAYS · HASHES = play + the four hash rights)', same(acts(d).at(-1), { act: 'address_revoke_rights', args: { address: 'structs1phone0000000000000000000000000000', permissions: '15728641' } }) && /TAKE A RIGHT FROM A DEVICE/.test(float(d).textContent) && !!find(d, 'TAKE', float(d)));
+  click(d, 'CANCEL', float(d)); await settle(d, 60);
+  // Several changes at once: one set.
+  click(d, 'EDIT'); await settle(d, 60);
+  box(d, 'TRANSFER ASSETS').click(); box(d, 'MANAGE DEVICES').click(); await settle(d, 30);
+  check('D devices: the editor counts the changes', !!find(d, 'SAVE 2 CHANGES') && /2 CHANGES/.test(text(d)));
+  click(d, 'SAVE 2 CHANGES'); await settle(d, 100);
+  check('D devices: two changes saved are one set with the exact mask', same(acts(d).at(-1), { act: 'address_set_rights', args: { address: 'structs1phone0000000000000000000000000000', permissions: String(16252929 | 240 | 14) } }) && /\+ TRANSFER ASSETS · \+ MANAGE DEVICES/.test(float(d).textContent), JSON.stringify(acts(d).at(-1)));
+  click(d, 'CANCEL', float(d)); await settle(d, 60);
+  click(d, 'REMOVE'); await settle(d, 100);
+  check('D devices: REMOVE previews the address revoke, said by name', same(acts(d).at(-1), { act: 'address_revoke', args: { address: 'structs1phone0000000000000000000000000000' } }) && /REMOVEPHONE/.test(float(d).textContent) && /COMES TO YOUR VAULT/.test(float(d).textContent) && !/STRUCTS1/i.test(float(d).textContent));
+  click(d, 'CANCEL', float(d)); await settle(d, 60);
+  click(d, 'MAKE MAIN'); await settle(d, 100);
+  check('D devices: MAKE MAIN previews the primary address change', same(acts(d).at(-1), { act: 'primary_address', args: { address: 'structs1phone0000000000000000000000000000' } }) && /EVERY RIGHT/.test(float(d).textContent));
+  click(d, 'CANCEL', float(d)); await settle(d, 60);
+  // A refusal from the backend: the ticket says it and offers no verb.
+  d = await boot({ ...opts, hash: devHash, fix: { mcp_chain_act_preview: a => ({ ok: false, act: a.act, title: 'Remove an address', verb: 'REMOVE', tone: 'destructive', rows: [], problems: ['this install signs with that address: remove it from another device'], warnings: [], signs_as: null, messages: [], review_key: '' }) } }); await settle(d, 150);
+  click(d, 'REMOVE'); await settle(d, 100);
+  check('D devices: a refused preview is said in the backend words, with no verb to sign', /THIS INSTALL SIGNS WITH THAT ADDRESS/.test(float(d).textContent) && !find(d, 'REMOVE', float(d)) && calls(d, 'mcp_chain_act_sign').length === 0);
+  // Pairing a phone by code.
+  d = await boot({ ...opts, hash: devHash }); await settle(d, 150);
+  d.__SX_PAIR_MS__ = 20;
+  d.__FIX__.mcp_device_pending = (() => { let n = 0; return () => (++n < 2 ? { ok: true, waiting: true } : { ok: true, waiting: false, mine: true, address: 'structs1newdevice0000000000000000000000000', player_id: '1-194', device: { player_id: '1-194', address: 'structs1newdevice0000000000000000000000000', user_agent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' } }); })();
+  click(d, 'ADD A DEVICE'); await settle(d, 40);
+  check('D pair: ADD A DEVICE makes a code and shows it while it waits', calls(d, 'mcp_device_code_create').length === 1 && /CODEK7Q2-M9XD/.test(text(d)) && /WAITING FOR THE DEVICE/.test(text(d)), text(d).slice(-300));
+  await settle(d, 120);
+  check('D pair: the waiting device is found and named from its browser', calls(d, 'mcp_device_pending').length >= 2 && same(calls(d, 'mcp_device_pending')[0].args, { code: 'K7Q2-M9XD', activationId: 'act-1' }) && /FOUNDPHONE/.test(text(d)) && !/SAFARI|IPHONE|CHROME/.test(text(d)) && !/STRUCTS1/i.test(text(d)), text(d).slice(-400));
+  box(d, 'TRANSFER ASSETS').click();
+  const nm = [...ws(d).querySelectorAll('input')].find(i => i.getAttribute('aria-label') === 'Device name'); nm.value = 'Kitchen Phone'; nm.dispatchEvent(new d.Event('input'));
+  click(d, 'APPROVE DEVICE'); await settle(d, 100);
+  check('D pair: APPROVE previews AddressRegister with the code and the rights chosen', same(acts(d).at(-1), { act: 'address_register', args: { code: 'K7Q2-M9XD', activation_id: 'act-1', manage: false, assets: true } }) && /DEVICEKITCHEN PHONE/.test(float(d).textContent) && /TRANSFER ASSETSYES/.test(float(d).textContent) && !/STRUCTS1/i.test(float(d).textContent), float(d) && float(d).textContent);
+  await sign(d, 'APPROVE DEVICE');
+  check('D pair: approved, the device keeps the name it was given', last(d, 'mcp_chain_act_sign').act === 'address_register' && /DEVICE ADDED/.test(float(d).textContent) && JSON.parse(d.localStorage.getItem('structs.devices.names'))['structs1newdevice0000000000000000000000000'] === 'Kitchen Phone');
+  click(d, 'DONE', float(d)); await settle(d, 80);
+  d = await boot({ ...opts, hash: devHash }); await settle(d, 150);
+  d.__SX_PAIR_MS__ = 5000;
+  await go(d, devHash + '/add'); await settle(d, 60);
+  check('D pair: the /add address starts pairing once, and the address forgets the word', calls(d, 'mcp_device_code_create').length === 1 && d.location.hash === devHash);
+  click(d, 'CANCEL'); await settle(d, 60);
+  check('D pair: CANCEL withdraws the code', same(last(d, 'mcp_device_code_deny'), { code: 'K7Q2-M9XD', activationId: 'act-1' }) && !/K7Q2-M9XD/.test(text(d)));
+  d = await boot({ ...opts, hash: devHash, fix: { mcp_device_code_create: () => { throw new Error('no active guild'); } } }); await settle(d, 150);
+  click(d, 'ADD A DEVICE'); await settle(d, 60);
+  check('D pair: a code the guild will not make is said in the backend words, with TRY AGAIN', /NO ACTIVE GUILD/.test(text(d)) && !!find(d, 'TRY AGAIN'));
+  d = await boot({ ...opts, hash: devHash, fix: { mcp_devices: () => { throw new Error('lcd unreachable'); } } }); await settle(d, 150);
+  check('D devices: a failed read in the backend words with a retry', /LCD UNREACHABLE/.test(text(d)) && !!find(d, 'TRY AGAIN'));
+}
 w = await boot({ ...opts, hash: '#settings/accounts', fix: { desktop_account_export: () => { throw new Error('Export account keys from Console'); } } });
 await settle(w, 150);
 click(w, 'BACK UP NOW'); await settle(w); await sign(w, 'SAVE KEY FILE');
@@ -528,6 +614,55 @@ check('with nobody signed in accounts says so', /NO PLAYER SIGNED IN/.test(text(
   check('R3 Fix 6: read again, the launch readings are gone', reads > before && !/WAITING/.test(pills().join(' ')) && /BLOCK 4,203,259/.test(text(s3)) && new RegExp(n3 + ' OF ' + n3 + ' OK').test(text(s3)), text(s3).slice(0, 200));
   await go(s3, '#settings/status/agents'); await settle(s3, 150);
   check('R3 T5: the agent access page prints no address', !/127\.0\.0\.1|:8420|\bAT \d/.test(text(s3)), text(s3).slice(0, 300));
+}
+
+/* ── D2: Status always has CLUSTER and COMMS rows; Accounts lists the devices (app round 5) ─────────────────────── */
+{
+  const links = (o = {}) => ({ player_id: '1-194', guild_id: '0-1', helping: true, bus: { node_stalled: false, node_lag: 0 }, pherals: [{ player: '1-61' }, { player: '1-322' }],
+    cluster: { cluster: { id: '0-1', name: 'Orbital Hydro' }, work: { state: 'running' } }, ...o });
+  const comms = (state, o = {}) => ({ networks: [{ guild_id: '0-1', guild_name: 'Orbital Hydro', homeserver: 'https://matrix.oh.test', active: true, logged_in: state === 'live', user_id: '@1-194:oh.test', state, since_ms: NOW() - 300e3, reason: null, ...o }], selected: '0-1', profile: null, error: null });
+  const rowsOf = d => [...ws(d).querySelectorAll('tbody tr')].map(r => r.textContent);
+  let d = await boot({ ...opts, hash: '#settings/status', fix: { crew_links: links(), matrix_status: comms('live') } }); await settle(d, 120);
+  check('D2 status: CLUSTER and COMMS are rows of their own, in the Work room\'s and Comms\' words', rowsOf(d).some(r => /^CLUSTEROKIN SYNC · 2 IN THE CLUSTER/.test(r)) && rowsOf(d).some(r => /^COMMSOKCONNECTED/.test(r)) && rowsOf(d).length === 12, rowsOf(d).join(' | '));
+  check('D2 status: CLUSTER follows WORK and COMMS follows CLUSTER', (r => r.findIndex(x => /^WORK/.test(x)) + 1 === r.findIndex(x => /^CLUSTER/.test(x)) && r.findIndex(x => /^CLUSTER/.test(x)) + 1 === r.findIndex(x => /^COMMS/.test(x)))(rowsOf(d)), rowsOf(d).join(' | '));
+  check('D2 status: the count covers the added rows', /11 OF 12 OK · 1 NOT OK/.test(text(d)), text(d).slice(0, 300));
+  const healthy = JSON.parse(JSON.stringify(d.__FIX__.mcp_health)); healthy.verdict.parts = healthy.verdict.parts.map(p => (p.key === 'relay2' ? { ...p, state: 'ok', word: 'OK', words: ['20 reads this minute'], since_ms: undefined } : p));
+  Object.assign(healthy.verdict, { verdict: 'ok', word: 'OK', line: 'System OK', ok_of: '10 of 10 OK' });
+  d = await boot({ ...opts, hash: '#settings/status', fix: { mcp_health: healthy, crew_links: links(), matrix_status: comms('expired') } }); await settle(d, 120);
+  check('D2 status: an expired Comms session is not OK, and is said at the top', rowsOf(d).some(r => /^COMMSDEGRADEDSESSION EXPIRED · SIGNING IN AGAIN/.test(r)) && ws(d).querySelector('.sui-message-inline-alert')?.textContent === 'SYSTEM DEGRADED · COMMS' && /11 OF 12 OK · 1 NOT OK/.test(text(d)), text(d).slice(0, 400));
+  d = await boot({ ...opts, hash: '#settings/status', fix: { crew_links: links({ helping: false }), matrix_status: comms('connecting') } }); await settle(d, 120);
+  check('D2 status: Comms still signing in is WAITING; a device that does not contribute is ALONE', rowsOf(d).some(r => /^COMMSWAITINGCONNECTING/.test(r)) && rowsOf(d).some(r => /^CLUSTEROKALONE · NOT CONTRIBUTING TO ORBITAL HYDRO/.test(r)) && /10 OF 12 OK · 1 WAITING · 1 NOT OK/.test(text(d)), rowsOf(d).join(' | '));
+  d = await boot({ ...opts, hash: '#settings/status', fix: { crew_links: links({ bus: { node_stalled: true, node_lag: 45 } }), matrix_status: comms('live') } }); await settle(d, 120);
+  check('D2 status: a Cluster held back by its node is BEHIND', rowsOf(d).some(r => /^CLUSTERDEGRADEDBEHIND · 45 BLOCKS BEHIND/.test(r)), rowsOf(d).join(' | '));
+  const withPart = JSON.parse(JSON.stringify(d.__FIX__.mcp_health)); withPart.verdict.parts.splice(8, 0, { key: 'cluster', name: 'Cluster', group: 'work', state: 'ok', word: 'OK', words: ['in sync', '5 in the cluster'] }, { key: 'comms', name: 'Comms', group: 'uplink', state: 'ok', word: 'OK', words: ['connected'] });
+  d = await boot({ ...opts, hash: '#settings/status', fix: { mcp_health: withPart, crew_links: links(), matrix_status: comms('live') } }); await settle(d, 120);
+  check('D2 status: rows the backend already sends are not said twice', rowsOf(d).filter(r => /^CLUSTER/.test(r)).length === 1 && rowsOf(d).filter(r => /^COMMS/.test(r)).length === 1 && rowsOf(d).some(r => /5 IN THE CLUSTER/.test(r)), rowsOf(d).join(' | '));
+  d = await boot({ ...opts, hash: '#settings/status', fix: { matrix_status: comms('live', { state: 'signed_out', logged_in: false }) } }); await settle(d, 120);
+  check('D2 status: an unread Cluster leaves its row out; a signed-out Comms says so', !rowsOf(d).some(r => /^CLUSTER/.test(r)) && rowsOf(d).some(r => /^COMMSOKSIGNED OUT/.test(r)), rowsOf(d).join(' | '));
+  const many = { ok: true, player: '1-194', primary: 'structs1primary000000000000000000000000000', addresses: ['primary', 'b', 'c', 'd', 'e', 'f'].map((k, i) => ({ address: ('structs1' + k).padEnd(41, '0'), permissions: i ? '1' : '33554431', rights: i ? 'play' : 'all', primary: !i, this_install: i === 1, label: i > 1 ? 'PHONE' : null, last_used_ms: NOW() - i * 3600e3 })) };
+  d = await boot({ ...opts, hash: '#settings/accounts', fix: { mcp_devices: many } }); await settle(d, 150);
+  const devs = [...ws(d).querySelectorAll('a[data-device]')].map(a => a.textContent);
+  check('D2 accounts: the main device leads the list, then this one; past four the rest are counted', devs.length === 4 && /^MAIN DEVICEMAIN$/.test(devs[0]) && /^THIS (MAC|PC|COMPUTER|DEVICE)1 H AGO$/.test(devs[1]) && /DEVICES · 6/.test(text(d)) && /AND 2 MORE/.test(text(d)) && !/STRUCTS1/i.test(text(d)), devs.join(' | ') + ' ' + text(d).slice(-200));
+  d = await boot({ ...opts, hash: '#settings/accounts', fix: { mcp_devices: () => { throw new Error('the chain did not answer'); } } }); await settle(d, 150);
+  check('D2 accounts: unread devices fail in the backend words with a retry; the rest of Accounts draws', /THE CHAIN DID NOT ANSWER/.test(text(d)) && /IDENTITY BACKUP/.test(text(d)) && /GUILD CONNECTIONS/.test(text(d)), text(d).slice(-300));
+}
+
+// ── Z: the devices screen exported for a page that draws it in place; its own route unchanged ──
+{
+  const z = await boot({ ...opts, hash: '#settings/accounts/devices' }); await settle(z, 200);
+  check('Z the devices route still draws its own screen with its trail', !!ws(z).querySelector('nav.sx-trail') && /ACCOUNTS▸DEVICES|ACCOUNTS.*DEVICES/.test(ws(z).querySelector('nav.sx-trail').textContent) && /DEVICES PLAY AS/.test(text(z)), text(z).slice(0, 200));
+  check('Z window.ConsoleSystem.devices is exported', typeof z.ConsoleSystem?.devices === 'function');
+  const host = z.document.createElement('div'); z.document.body.append(host);
+  let alive = true, refreshed = 0;
+  z.ConsoleSystem.devices({ host, S: z.ConsoleServices, alive: () => alive, cleanup: () => {}, refresh: () => { refreshed++; } });
+  await settle(z, 200);
+  const before = z.location.hash;
+  check('Z …drawn into another host: the list and its acts, no trail, the address unchanged', /DEVICES PLAY AS/.test(host.textContent) && /MAKE MAIN/.test(host.textContent) && /ADD A DEVICE/.test(host.textContent) && !host.querySelector('nav.sx-trail') && z.location.hash === before, host.textContent.slice(0, 200));
+  [...host.querySelectorAll('a')].find(a => a.textContent === 'REMOVE').click(); await settle(z, 200);
+  await sign(z, 'REMOVE'); await settle(z, 200);
+  await sign(z, 'DONE'); await settle(z, 200);
+  check('Z …its acts sign in place and then ask the host to read again', last(z, 'mcp_chain_act_sign')?.act === 'address_revoke' && refreshed === 1, JSON.stringify(last(z, 'mcp_chain_act_sign')) + ' ' + refreshed);
+  alive = false;
 }
 
 done();

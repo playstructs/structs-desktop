@@ -14,7 +14,7 @@ const float = w => (w.document.querySelector('.sx-float') || { textContent: '' }
 /* ── Stats ── */
 let w = await open('#lab');
 let d = w.document;
-check('the room is Intel with its five tabs', d.querySelector('#workspace h1').textContent === 'Intel' && labels(w, '.sui-screen-nav-item').join(' ') === 'STATS TELEMETRY GRASS HISTORY DOSSIER');
+check('the room is Intel with its four tabs (an object\'s page is no tab: it opens over the room in front)', d.querySelector('#workspace h1').textContent === 'Intel' && labels(w, '.sui-screen-nav-item').join(' ') === 'STATS TELEMETRY GRASS HISTORY');
 check('overview reads the snapshot once', calls(w, 'mcp_game_stats_snapshot').length === 1);
 check('overview shows the galaxy readings', /ACTS PER BLOCK12NOW/.test(text(w)) && /ACTIVE TODAY456PLAYERS · REPLICANTS TOO/.test(text(w)) && /ACTIVE THIS HOUR61PLAYERS/.test(text(w)) && /RAIDS7LIVE/.test(text(w)) && /STRUCTS DESTROYED TODAY1,912/.test(text(w)), text(w));
 check('power is drawn in watts from milliwatts', /POWER DRAWN33\.0KW/.test(text(w)), text(w));
@@ -265,7 +265,7 @@ await click(w, 'MINE');
 check('mine keeps frames that name my exact id', /PLAYER 1-194REFINED/.test(text(w)) && /STRUCT 5-44/.test(text(w)) && !/KESTREL/.test(text(w)) && !/5-240228/.test(text(w)), text(w));
 await click(w, 'ALL');
 await click(w, '2,612,440PLANET 2-8812RAIDINITIATED · KESTREL');
-check('a picked frame is read out in plain words', /FRAMEEVENTRAID/.test(text(w)) && /FLEET9-880/.test(text(w)) && /PLANET2-8812/.test(text(w)) && /BLOCK2,612,440/.test(text(w)) && /PLAYERKESTREL · 1-88/.test(text(w)) && /MAPDOSSIERCOPY/.test(text(w)), text(w));
+check('a picked frame is read out in plain words', /FRAMEEVENTRAID/.test(text(w)) && /FLEET9-880/.test(text(w)) && /PLANET2-8812/.test(text(w)) && /BLOCK2,612,440/.test(text(w)) && /PLAYERKESTREL · 1-88/.test(text(w)) && /MAPOPENCOPY/.test(text(w)), text(w));
 await click(w, 'MAP');
 check('the frame opens its planet', calls(w, 'mcp_raid_view_open').some(c => c.args.planetId === '2-8812'));
 {
@@ -523,26 +523,28 @@ check('with no planet the newest raid is read', calls(w, 'viz_timeline').pop().a
 w = await open('#lab/history/raid/2-8840', { viz_timeline: refuse("unknown window '9d' (1h, 8h, 24h, 7d, 30d)") });
 check('an after-action refusal is shown', /UNKNOWN WINDOW/.test(text(w)));
 
-/* ── Dossier: Intel's fifth tab is one page per object (dossier.js; sx-dossier.test.mjs holds the page) ── */
+/* ── An object's page over Intel (dossier.js; sx-dossier.test.mjs and sx-objects.test.mjs hold the page) ── */
 {
   const dossier = (hash, fix) => boot({ hash, rooms: ['intel'], fixtures: ['intel'], fix: fix || {}, extra: ['frontend/console/dossier.js'] });
-  const tab = win => win.document.querySelector('.sui-screen-nav-item.sui-mod-active').textContent;
-  w = await dossier('#lab/dossier'); await settle(w, 140);
-  check('DOSSIER opens on your own player: name, title, n OF 33', tab(w) === 'DOSSIER' && calls(w, 'terminal_achievements')[0].args.player === '1-194' && /MERIDIANINDUSTRIALIST IV1-194.*AWARDS25 OF 33/.test(text(w)) && !!w.document.querySelector('#workspace .sx-dossier-ctl input'), text(w).slice(0, 200));
+  const tab = win => win.document.querySelector('#sx-main .sui-screen-nav-item.sui-mod-active').textContent;
+  w = await dossier('#lab/history'); await settle(w, 100);
+  await go(w, '#lab/dossier'); await settle(w, 200);
+  check('the old Intel ▸ Dossier address opens your own player over the screen in front: name, title, n OF 33', w.location.hash === '#lab/history/@1-194' && tab(w) === 'HISTORY' && calls(w, 'terminal_achievements')[0].args.player === '1-194' && /MERIDIANINDUSTRIALIST IV(2,418αOF10,000α)?1-194.*AWARDS25 OF 33/.test(text(w)), text(w).slice(0, 200));
   check('…with the room\'s own sample data alone (no shared file): every section drawn or said', !/NO SAMPLE DATA/.test(text(w)), (text(w).match(/NO SAMPLE DATA FOR \w+/g) || []).join());
-  for (const [old, now] of [['#lab/record', '#lab/dossier/1-194/awards'], ['#lab/record/1-88', '#lab/dossier/1-88/awards'], ['#lab/record/hulls/1-88', '#lab/dossier/1-88/hulls'], ['#lab/record/versus/1-88', '#lab/dossier/1-88/versus'],
-    ['#lab/lookup/object/2-8840', '#lab/dossier/2-8840'], ['#lab/lookup/object/1-88', '#lab/dossier/1-88'], ['#lab/lookup', '#lab/dossier']]) {
-    await go(w, old); await settle(w, 140);
-    check('the old address ' + old + ' opens the page at ' + now, w.location.hash === now && tab(w) === 'DOSSIER' && !!w.document.querySelector('#workspace .sx-dossier'), w.location.hash);
+  for (const [old, now] of [['#lab/record', '1-194/awards'], ['#lab/record/1-88', '1-88/awards'], ['#lab/record/hulls/1-88', '1-88/hulls'], ['#lab/record/versus/1-88', '1-88/versus'],
+    ['#lab/lookup/object/2-8840', '2-8840'], ['#lab/lookup/object/1-88', '1-88'], ['#lab/lookup', '1-194']]) {
+    await go(w, '#lab/history'); await settle(w, 60);
+    await go(w, old); await settle(w, 200);
+    check('the old address ' + old + ' opens the page over History at @' + now, w.location.hash === '#lab/history/@' + now && tab(w) === 'HISTORY' && !!w.document.querySelector('#workspace .sx-dossier'), w.location.hash);
   }
-  await go(w, '#lab/dossier/2-8840'); await settle(w, 140);
+  await go(w, '#lab/dossier/2-8840'); await settle(w, 200);
   check('a planet opens as a page: its name, its state, and the chain record shut behind its link at the foot', /KORRIN IIPLANET · OPEN/.test(text(w)) && /CHAIN RECORD$/.test(text(w)) && w.document.querySelector('.sx-dossier-chaindoor').getAttribute('aria-expanded') === 'false' && !w.document.querySelector('.sx-dossier-fields') && !w.document.querySelector('.sx-float'), text(w).slice(-80));
-  await go(w, '#lab/dossier/1-610'); await settle(w, 140);
+  await go(w, '#lab/dossier/1-610'); await settle(w, 200);
   check('an id that does not exist is said, and 1-61 is not matched inside it', /OBJECT NOT FOUND/.test(text(w)) && !/MARROW/.test(text(w)), text(w).slice(0, 200));
-  w = await dossier('#lab/dossier/1-88', { terminal_achievements: refuse('Connection changed while reading this service record. Refresh the record.') }); await settle(w, 140);
+  w = await dossier('#lab/dossier/1-88', { terminal_achievements: refuse('Connection changed while reading this service record. Refresh the record.') }); await settle(w, 200);
   check('a refused record is shown in the backend\'s words, in its own place; the player still stands', /CONNECTION CHANGED WHILE READING THIS SERVICE RECORD/.test(text(w)) && /KESTREL/.test(text(w)) && /OWNSKORRIN II/.test(text(w)), text(w).slice(0, 300));
-  const bare = await open('#lab/dossier');
-  check('without dossier.js the tab says so instead of drawing nothing', /THE DOSSIER IS NOT LOADED/.test(text(bare)));
+  const bare = await open('#lab/dossier/1-88');
+  check('without dossier.js an object\'s page says so instead of drawing nothing', /NO PAGE FOR PLAYER/.test(text(bare)), text(bare).slice(0, 200));
 }
 await go(w, '#lab/sound');
 check('the old sound route lands in settings', w.location.hash === '#settings/sound');

@@ -183,7 +183,7 @@
       btns.forEach(x => K.disable(x, false));
       if (!r.e && r.v !== false) opts.changed();
     }); btns.push(b); return b; };
-    const dossier = K.link('DOSSIER', () => Shell.dossier(v.guild)), words = mayWords(v.rights);
+    const dossier = K.link('OPEN ' + K.up(guildWords(v)), () => Shell.dossier(v.guild)), words = mayWords(v.rights);
     const top = K.tight(K.whole(guildWords(v)), K.L(v.guild, 'hint'), K.sp(), K.B(w[0], w[1]));
     const to = K.kv('TO', K.link(person(v.to, v.to_name), () => Shell.dossier(v.to))), rank = K.kv('RANK', String(v.rank)), may = words ? K.kv('MAY DO', words) : null;
     const ends = K.kv('ENDS', span(Number(v.ends_ms) - Date.now()));
@@ -196,7 +196,7 @@
     else if (v.state === 'stuck') body = [to, rank, may, K.alert(K.up(v.error || 'Not let in'), 'destructive'), K.tight(dossier), K.row(K.sp(), v.player ? null : withdraw(), act('RETRY', 'primary', () => S.inviteAdmit(v.guild, { id: v.id })))];
     else if (v.state === 'accepted') body = [v.mine ? to : null, K.kv(v.mine ? 'JOINS AS' : 'YOUR ACCOUNT', v.player || 'JOINING', v.player ? 'primary' : 'warning'), rank, may, v.player ? K.kv('NEXT', 'RANK AND RIGHTS', 'warning') : null, K.tight(dossier), v.mine && !v.player ? K.row(K.sp(), withdraw()) : null];
     else if (v.state === 'joined') body = [K.kv('JOINED AS', person(v.to, v.to_name) + (v.player && v.player !== v.to ? ' · ' + v.player : ''), 'primary'), rank, may, num(v.done_ms) ? K.kv('AT', clock(Number(v.done_ms))) : null,
-      K.tight(dossier, K.sp(), v.mine && PID.test(v.player || '') ? K.link('CHANGE', '#guild/members/' + v.guild + '/player/' + v.player) : null)];
+      K.tight(dossier, K.sp(), v.mine && PID.test(v.player || '') ? K.link('CHANGE', () => Shell.open(v.player, 'guild')) : null)];
     else body = [v.mine ? to : null, rank, K.tight(dossier)];
     return shell(v.state, top, ...body, status);
   }

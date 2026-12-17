@@ -19,6 +19,8 @@
  *   #sim/challenges/new[/<name or id>]    pick a player to challenge
  *   #sim/raid/<planet>[/<raider>]         test a raid on that planet: the simulator's own raid mode
  *                                         (frontend/simulator-raid.js: `structs.sim.raid` = {planet, raider?, at_ms})
+ *   #sim/siege/<planet>[/<raider>]        test a siege of a shut planet: their side as read, the siege's shots in order
+ *                                         (mcp_siege_plan), the simulator's raid mode, and RAID FOR REAL (THE siege ticket)
  */
 (function () {
   'use strict';
@@ -198,7 +200,7 @@
   function person(name, pid, t) {
     if (!pid) return el(name, t);
     name = Shell.named(name, pid); /* their id alone while names are hidden (M-22) */
-    const a = K.el('a', 'el'); a.href = '#'; a.title = K.up(name); a.dataset.dossier = pid; a.setAttribute('aria-label', 'Dossier: ' + K.up(name));
+    const a = K.el('a', 'el'); a.href = '#'; a.title = K.up(name); a.dataset.dossier = pid; a.setAttribute('aria-label', 'Open ' + K.up(name));
     a.append(K.L(K.up(name), t || 'accent'));
     a.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); Shell.dossier(pid); });
     return a;
@@ -361,10 +363,53 @@
           K.kv('POSTED', Number.isFinite(view.ts) ? K.ago(view.ts) + ' AGO' : '—'),
           ...seat),
         buttons.length ? K.row(...buttons) : null,
+        S.behaviourFromLayout ? K.row(K.btn('SAVE AS BEHAVIOUR', 'secondary', () => saveBehaviour(ctx, f, status))) : null,
         K.link('OPEN MESSAGES', '#comms'));
       const title = K.row(back(!can.length), K.L(K.up(said(f.name) || 'BATTLE')), K.sp(), K.B('SIMULATION', 'warning'));
       return [title, status, K.grid('minmax(0, 1fr) 210px', left, right)];
     }, 'READING THE BATTLE');
+  }
+
+  /* R4: SAVE AS BEHAVIOUR: the battle's fleet (its player side) becomes the fleet of a new Behaviour, the Raider's planet
+     rows kept (mcp_behaviour_from_layout builds and validates the document; Armada's own save stores it). */
+  async function saveBehaviour(ctx, f, status) {
+    const { S } = ctx;
+    const slug = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+    let label = (said(f.name) || 'Sim fleet').slice(0, 60);
+    const cell = () => { const l = K.L('…', 'hint'); l.classList.add('el'); return l; };
+    const set = (n, text, tone) => { n.textContent = text == null || text === '' ? '—' : text; n.className = 'sui-text-label el' + (tone ? ' sui-text-' + tone : ''); };
+    const fleetC = cell(), buildsC = cell(), blindC = cell(), nowC = cell();
+    let turn = 0;
+    async function preview() {
+      const mine = ++turn;
+      set(fleetC, '…', 'hint'); set(buildsC, '…', 'hint'); set(blindC, '…', 'hint'); set(nowC, '…', 'hint');
+      try {
+        const r = await S.behaviourFromLayout(f.battle, 'raider', slug(label) || 'sim-fleet', label);
+        if (mine !== turn) return;
+        const p = r && r.profile, rows = p && Array.isArray(p.loadout) ? p.loadout : [];
+        const fleetRows = rows.filter(e => e.target === 'fleet');
+        set(fleetC, fleetRows.length ? fleetRows.map(e => e.want + ' ' + K.up(e.type_name) + ' · ' + K.up(e.ambit)).join(', ') : '—');
+        set(buildsC, rows.filter(e => e.target === 'planet').map(e => K.up(e.type_name)).join(', ') || 'NOTHING');
+        const blind = r && r.preview && Array.isArray(r.preview.blind) ? r.preview.blind : [];
+        set(blindC, blind.length ? K.up(blind.join(', ')) : 'NONE', blind.length ? 'warning' : 'primary');
+        set(nowC, 'READY TO SAVE', 'primary');
+      } catch (e) { if (mine === turn) set(nowC, K.up(String((e && e.message) || e)), 'destructive'); }
+    }
+    const name = K.input('Behaviour name', 'NAME', label, v => { label = v.trim().slice(0, 60); clearTimeout(name.t); name.t = setTimeout(preview, 300); });
+    preview();
+    const ok = await Shell.ticket({
+      title: 'Save as behaviour', w: 380, verb: 'SAVE',
+      rows: [['NAME', name], ['FLEET', fleetC], ['PLANET', buildsC], ['BLIND IN', blindC], ['FROM', 'THE RAIDER BEHAVIOUR'], ['NOW', nowC]],
+      sign: async () => {
+        if (!slug(label)) throw Error('Give the Behaviour a name.');
+        const [arm, r] = await Promise.all([S.armada(true), S.behaviourFromLayout(f.battle, 'raider', slug(label), label)]);
+        const operator = arm && arm.primary && arm.primary.player_id, base = arm && (arm.profiles || []).find(p => p.id === (r && r.base));
+        if (!operator || !base || !r || !r.profile) throw Error('Behaviours unavailable. Try again.');
+        await S.saveProfile(base, r.profile, operator);
+        return { message: 'BEHAVIOUR SAVED · ' + K.up(label) };
+      },
+    });
+    if (ok && ctx.alive()) status.replaceChildren(K.alert('SAVED · ' + K.up(label), 'default', 'success'), K.link('BEHAVIOURS', '#armada/behaviours'));
   }
 
   /* Pick a player: the simulator opens with the battle addressed to them. */
@@ -458,13 +503,87 @@
     };
     const go = K.btn('OPEN IN THE SIMULATOR', 'primary', open);
     /* The raider by name where a search knows one (the id stays on the title); filled in when it answers. */
-    const raiderLink = raider ? K.link(raider, () => Shell.dossier(raider)) : null;
+    const raiderLink = raider ? K.link(raider, () => Shell.open(raider)) : null;
     if (raider) { raiderLink.title = raider; quiet(() => S.playerSearch(raider)).then(a => { const hit = ((a && a.results) || []).find(p => p && p.player_id === raider), name = hit && said(hit.username); if (name && name !== raider && ctx.alive()) raiderLink.firstChild.textContent = K.up(Shell.named(name, raider)); }); }
-    host.append(top, K.grid('minmax(0, 1fr) 210px', K.sec('RAID',
-      K.kv('PLANET', K.place(planet, null, { link: () => Shell.dossier(planet), says: 'Dossier of ', room: true })), K.kv('RAIDER', raider ? raiderLink : 'YOUR PICK'), K.kv('PLAYED IN', 'THE SIMULATOR', 'primary'), status, K.row(K.sp(), go)),
-      K.sec('DO', K.link('WATCH ON THE MAP', () => Shell.map(planet)), K.link('AFTER ACTION', '#lab/history/raid/' + planet))));
+    /* (F) Their side as last read (the planet's own reading): where their fleet is, the ore stored, the shield, what stands. */
+    const theirs = K.sec('THEIR SIDE', K.loading('READING THE PLANET'));
+    theirs.dataset.theirs = '1';
+    quiet(() => S.raidState(planet)).then(v => {
+      if (!ctx.alive()) return;
+      const s = v && v.snapshot, body = theirs.lastChild;
+      if (!s || !Array.isArray(s.structs)) { body.replaceChildren(K.empty(K.up((v && v.reason) || 'NOT READ'))); return; }
+      const cmd = s.structs.find(u => u.is_command && u.owner === s.owner), planetary = s.structs.filter(u => u.category === 'planet' && u.owner === s.owner && !u.destroyed).length;
+      const fleetWord = !cmd ? ['AWAY', 'warning'] : cmd.destroyed ? ['COMMAND SHIP DESTROYED', 'warning'] : cmd.online === false ? ['COMMAND SHIP OFFLINE', 'warning'] : ['HOME', ''];
+      body.replaceChildren(K.kv('FLEET', fleetWord[0], fleetWord[1]), K.kv('ORE STORED', s.stored_ore == null ? '—' : K.num(s.stored_ore), 'primary'), K.kv('SHIELD', s.planetary_shield == null ? '—' : K.num(s.planetary_shield)),
+        K.kv('PLANET STRUCTS', String(planetary)), s.fetched_at_ms ? K.kv('READ', K.ago(s.fetched_at_ms) + ' AGO', 'hint') : null);
+    });
+    /* RAID FOR REAL: THE raid ticket (Armada's), here over this page; signs FleetMove for the lead. */
+    const real = K.btn('RAID FOR REAL', 'destructive', async () => {
+      status.replaceChildren();
+      try { if (!window.ArmadaRaid) throw new Error('Armada is not loaded in this window.'); await window.ArmadaRaid.ticket(planet, { lead: raider || undefined }); }
+      catch (e) { if (ctx.alive()) status.replaceChildren(K.failed(e)); }
+    });
+    host.append(top, K.grid('minmax(0, 1fr) 210px', K.stack(K.sec('RAID',
+      K.kv('PLANET', K.place(planet, null, { link: () => Shell.open(planet), says: 'Open ', room: true })), K.kv('RAIDER', raiderLink || 'YOUR PICK'), K.kv('PLAYED IN', 'THE SIMULATOR', 'primary'), status, K.row(K.sp(), go)), theirs),
+      K.stack(K.row(K.sp(), real), K.sec('DO', K.link('WATCH ON THE MAP', () => Shell.map(planet)), K.link('AFTER ACTION', '#lab/history/raid/' + planet)))));
     /* The simulator opens when its button is pressed, never on arrival (W2: it opened by itself before the press). */
   }
+  /* AS: test a SIEGE (canvas Sim-Siege / Sim-Siege-Go): a shut planet, their side as last read (their Command Ship,
+     who blocks, what only counters, the ore, the shield, their rebuild), and the siege's shots in order — who took
+     each and what was left — from the siege plan (mcp_siege_plan), for this raider. PLAY AGAIN opens the simulator's
+     raid mode on the planet; RAID FOR REAL is THE siege ticket (Armada's), here. Every figure is the plan's; an unread
+     one is —. */
+  function siegeTest(ctx) {
+    const { host, S } = ctx, planet = ctx.rest[1], raider = PLAYER.test(ctx.rest[2] || '') ? ctx.rest[2] : null;
+    const top = K.row(K.back('CHALLENGES', '#sim/challenges'), K.L('TEST A SIEGE'), K.sp(), K.B('SIMULATION', 'warning'));
+    if (!PLANET.test(planet || '')) { host.append(top, K.empty('NO SUCH PLANET')); return; }
+    const status = K.col(), raiderLink = raider ? K.link(raider, () => Shell.open(raider)) : null, from = K.L('', 'hint');
+    if (raider) { raiderLink.title = raider; quiet(() => S.playerSearch(raider)).then(a => { const hit = ((a && a.results) || []).find(p => p && p.player_id === raider), name = hit && said(hit.username); if (name && name !== raider && ctx.alive()) raiderLink.firstChild.textContent = K.up(Shell.named(name, raider)); }); }
+    const play = K.btn('PLAY AGAIN', 'secondary', async () => {
+      K.disable(play, true); status.replaceChildren(K.loading('OPENING THE SIMULATOR'));
+      try { await handRaid(S, planet, raider); if (ctx.alive()) status.replaceChildren(K.alert('SIMULATOR OPENED ON ' + K.up(K.placeText(planet)), 'default', 'success')); }
+      catch (e) { if (ctx.alive()) status.replaceChildren(K.failed(e)); }
+      K.disable(play, false);
+    });
+    const real = K.btn('RAID FOR REAL', 'destructive', async () => {
+      status.replaceChildren();
+      try { if (!window.ArmadaRaid || !window.ArmadaRaid.siege) throw new Error('Armada is not loaded in this window.'); await window.ArmadaRaid.siege(planet, { lead: raider || undefined, foot: K.L('FROM THE SIMULATOR', 'hint') }); }
+      catch (e) { if (ctx.alive()) status.replaceChildren(K.failed(e)); }
+    });
+    const owner = K.L('—'), theirs = K.sec('THEIR SIDE', K.loading('READING THE SIEGE')), shots = K.sec('THE SIEGE', K.loading('READING THE SIEGE'));
+    theirs.dataset.theirs = '1'; shots.dataset.shots = '1';
+    const ship = t => { const n = K.structName(t || '', true); return !n || n === '—' ? K.up(t || '—') : n; };
+    const hp = u => (u && u.health != null ? u.health + '/' + (u.max_health == null ? '—' : u.max_health) : '—');
+    const range = r => (Array.isArray(r) && r.length === 2 ? (r[1] < 120 ? Math.round(r[0]) + '–' + Math.round(r[1]) + ' S' : Math.round(r[0] / 60) + '–' + Math.round(r[1] / 60) + ' MIN') : '—');
+    const draw = p => {
+      if (!ctx.alive()) return;
+      const c = p.their_cmd, g = Array.isArray(p.guards) ? p.guards : [], blocks = g.filter(x => x.blocks).sort((a, b) => (a.order || 0) - (b.order || 0)), only = g.filter(x => !x.blocks && x.online && x.why_not !== 'away' && (x.counter_reaches || []).length);
+      owner.textContent = isIdP(p.owner) ? K.up(Shell.named(K.places.owner && K.places.owner(planet) && K.places.owner(planet).id === p.owner ? K.places.owner(planet).name : '', p.owner)) || p.owner : '—';
+      if (p.lead && p.lead.home) from.textContent = '· FROM ' + K.up(K.placeText(p.lead.home));
+      K.put(theirs.lastChild,
+        p.age_ms != null ? K.tight(K.L('AS READ ' + K.span(Number(p.age_ms) / 1000) + ' AGO', 'hint')) : null,
+        K.kv('CMD SHIP', c ? [c.home ? 'HOME' : 'AWAY', K.up(c.ambit), hp(c)].join(' · ') : '—', c && c.online ? null : 'primary'),
+        K.kv('BLOCK', blocks.length ? ship(blocks[0].type_name) + ' ' + blocks.map(x => x.struct_id).join(' · ') : 'NOTHING', blocks.length ? 'warning' : 'primary'),
+        K.kv('COUNTERS ONLY', only.length ? only.map(x => ship(x.type_name) + ' · ' + K.up(x.ambit)).join(', ') : 'NOTHING'),
+        K.kv('ORE STORED', p.ore == null ? '—' : K.num(p.ore), 'primary'), K.kv('SHIELD', p.shield == null ? '—' : K.num(p.shield)),
+        K.kv('REBUILD', p.rebuild && p.rebuild.seconds_range ? '≈ ' + range(p.rebuild.seconds_range) : '—', 'warning'),
+        p.open ? K.alert('OPEN NOW · ' + K.up(String(p.why_open || '').replace(/_/g, ' ')), 'warning') : null);
+      const sh = p.shooter, list = Array.isArray(p.shots) ? p.shots : [];
+      if (!sh || !list.length) { shots.lastChild.replaceChildren(K.empty(p.open ? 'NO SIEGE NEEDED' : 'NOTHING OF YOURS REACHES ' + (c ? K.up(c.ambit) : 'IT'))); return; }
+      const head = K.tight(K.L(ship(sh.type_name) + ' AT THEIR CMD SHIP'), K.sp(), K.L((p.counters_first_shot == null ? '—' : p.counters_first_shot) + ' COUNTERS A SHOT', p.counters_first_shot ? 'warning' : 'primary'));
+      const table = K.table([['AT', 8], ['WHO TOOK IT', 30], ['AFTER', 14]], list.map(x => [K.clock(x.at_seconds), K.up((x.hit === (c && c.struct_id) ? 'CMD SHIP' : ship(x.type_name) + ' ' + x.hit) + (x.soaked ? ' · SOAKED' : '')),
+        K.L(x.destroyed ? 'DESTROYED' : x.health_before + ' → ' + x.health_after, x.destroyed ? 'primary' : null)]), { label: 'The siege, shot by shot' });
+      const foot = K.tight(K.L(p.kills ? 'CMD SHIP DESTROYED' + (p.kill_seconds != null ? ' AT ' + K.clock(p.kill_seconds) : '') : 'CMD SHIP STANDS', p.kills ? 'primary' : 'warning'), K.sp(),
+        p.proof && p.proof.seconds_range ? K.L('THEN PROOF ' + range(p.proof.seconds_range), 'hint') : null);
+      K.put(shots.lastChild, head, table, foot, p.attacker_dies_at_shot != null ? K.alert('YOUR ' + ship(sh.type_name) + ' DIES ON SHOT ' + p.attacker_dies_at_shot, 'destructive') : null);
+    };
+    Promise.resolve(S.siegePlan(planet, raider || undefined)).then(draw, e => { if (!ctx.alive()) return; theirs.lastChild.replaceChildren(K.failed(e)); shots.lastChild.replaceChildren(K.failed(e)); });
+    host.append(top, K.grid('minmax(0, 1fr) 230px', K.stack(K.sec('SIEGE',
+      K.kv('PLANET', K.place(planet, null, { link: () => Shell.open(planet), says: 'Open ', room: true })), K.kv('OWNER', owner), K.kv('RAIDER', raiderLink ? K.tight(raiderLink, from) : 'YOUR PICK'), K.kv('PLAYED IN', 'THE SIMULATOR', 'primary'), status), shots),
+      K.stack(K.row(play, K.sp(), real), theirs)));
+  }
+  const isIdP = id => typeof id === 'string' && /^1-\d{1,9}$/.test(id);
+
   /* The screen this one was reached from: this listener is added as the file loads, so it runs before Shell's
      own (added when the Console boots) draws the new screen. A raid's after-action page links here as plain
      "#sim": the raid it was showing is carried over from that. */
@@ -483,6 +602,7 @@
       if (ctx.rest[0] === 'battle') return battle(ctx);
       if (ctx.rest[0] === 'new') return pick(ctx);
       if (ctx.rest[0] === 'raid') return raidTest(ctx);
+      if (ctx.rest[0] === 'siege') return siegeTest(ctx);
       /* "TEST IN SIM" on a raid's after-action page: carry that raid over. */
       if (!ctx.rest.length && location.hash.replace(/^#\/?/, '') === 'sim') { const p = raidBehind(); if (p) { cameFrom = ''; Shell.go('#sim/raid/' + p); return; } }
       return challenges(ctx);

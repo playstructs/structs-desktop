@@ -63,7 +63,8 @@ pub const RIGHTS: &[(&str, u64)] = &[
     ("members", bits::GUILD_MEMBERSHIP),
     ("token", bits::GUILD_TOKEN_MINT | bits::GUILD_TOKEN_BURN | bits::TOKEN_TRANSFER),
     ("treasury", bits::TOKEN_TRANSFER),
-    ("stations", bits::GUILD_SUBSTATION_UPDATE | bits::PROVIDER_OPEN),
+    // On the guild: which station new members land on. The rest of it is on each station the guild owns ([`station_msgs`]).
+    ("stations", bits::GUILD_SUBSTATION_UPDATE),
     ("join_rules", bits::GUILD_JOIN_CONSTRAINTS_UPDATE),
     ("details", bits::UPDATE | bits::GUILD_ENDPOINT_UPDATE | bits::GUILD_UGC_UPDATE),
     ("admin", bits::ADMIN),
@@ -610,6 +611,38 @@ pub fn standing_msgs(guild: &str, player: &str, has_rank: u64, held: u64, rank: 
     out
 }
 
+/// What STATIONS is on a station itself: who is on it, its power, its cap and
+/// name. A right on the guild never reaches its stations, and choosing one as
+/// the entry asks for Connect on it too (`msg_server_guild_update_entry_substation_id.go`).
+pub const ON_STATIONS: u64 = bits::SUBSTATION_CONNECTION | bits::SOURCE_ALLOCATION | bits::UPDATE;
+
+/// Pure: the messages that give (or take back) STATIONS on each of the
+/// guild's own stations. `held`: what the player has on each.
+pub fn station_msgs(player: &str, held: &[(String, u64)], give: bool) -> Vec<(String, Value)> {
+    held.iter()
+        .filter_map(|(id, b)| {
+            let off = if give { ON_STATIONS & !b } else { ON_STATIONS & b };
+            (off != 0).then(|| {
+                let t = if give { "/structs.structs.MsgPermissionGrantOnObject" } else { "/structs.structs.MsgPermissionRevokeOnObject" };
+                (t.to_string(), json!({ "objectId": id, "playerId": player, "permissions": off.to_string() }))
+            })
+        })
+        .collect()
+}
+
+/// The stations a guild owns, and what `player` holds on each.
+async fn on_guild_stations(client: &CosmosClient, guild: &str, player: &str) -> Result<Vec<(String, u64)>, String> {
+    let mut out = Vec::new();
+    for s in client.infra_list("substation", "Substation").await? {
+        if str_at(&s, "/owner") == guild {
+            let id = str_at(&s, "/id").to_string();
+            let b = client.permission_value(&id, player).await?;
+            out.push((id, b));
+        }
+    }
+    Ok(out)
+}
+
 /// Whether `signer` may give `rank` and `rights` on the guild: the owner may
 /// anything; anyone else needs Admin, and every right they hand on.
 async fn may_give(client: &CosmosClient, g: &Value, signer: &Signer, entry: u64, rank: u64, rights: &[String]) -> Result<(), String> {
@@ -646,7 +679,15 @@ async fn member_plan(client: &CosmosClient, guild: &str, player: &str, rank: u64
     }
     let has = num(p.get("guildRank"));
     let held = client.permission_value(guild, player).await?;
-    let msgs = standing_msgs(guild, player, has, held, rank, &rights, add_only);
+    let mut msgs = standing_msgs(guild, player, has, held, rank, &rights, add_only);
+    // STATIONS reaches the guild's own stations only for its owner, who may
+    // give anything there; an admin of the guild has no say on them.
+    let (want, had) = (rights.iter().any(|r| r == "stations"), rights_in(held).iter().any(|r| r == "stations"));
+    let stations = if (want || had && !add_only) && str_at(&g, "/owner") == signer.player_id { on_guild_stations(client, guild, player).await? } else { Vec::new() };
+    if stations.len() > 40 {
+        why.push(format!("{guild} has {} stations: give them from Access", stations.len()));
+    }
+    msgs.extend(station_msgs(player, &stations, want));
     if !msgs.is_empty() && str_at(&g, "/owner") != signer.player_id {
         // Anything here needs Admin; what is handed on (or taken) needs holding.
         let touched: Vec<String> = RIGHTS.iter().filter(|(k, b)| rights.iter().any(|r| r == k) != (held & b == *b)).map(|(k, _)| k.to_string()).collect();
@@ -661,6 +702,7 @@ async fn member_plan(client: &CosmosClient, guild: &str, player: &str, rank: u64
         "ok": why.is_empty(), "problems": why, "guild": guild, "guild_name": guild_name(guild, &g), "player": player, "name": crate::mcp::feed::name_of(player),
         "signer": signer.player_id, "signer_label": if signer.is_primary() { crate::mcp::feed::name_of(&signer.player_id) } else { signer.label.clone() },
         "rank_now": has, "rank": rank, "rights_now": rights_in(held), "rights": rights, "entry_rank": entry, "messages": said(&msgs),
+        "stations": stations.iter().map(|(s, _)| s.clone()).collect::<Vec<_>>(),
     });
     Ok((signer, msgs, view))
 }
@@ -1832,6 +1874,16 @@ mod tests {
         assert!(parse(&wrap(answer_frame("accept", "$o", None))).is_some());
         assert!(parse(&wrap(answer_frame("accept", "$o", Some(&Claim { guild: "0-8".into(), ..c })))).is_none(), "a claim that does not hold never reaches the book");
         assert!(parse(&json!({ "body": "x" })).is_none());
+    }
+
+    #[test]
+    fn stations_is_given_on_the_stations_themselves() {
+        let has = [("4-1".to_string(), 0), ("4-2".to_string(), ON_STATIONS), ("4-3".to_string(), bits::UPDATE | bits::DELETE)];
+        let give = station_msgs("1-7", &has, true);
+        assert_eq!(give.iter().map(|m| m.1["objectId"].as_str().unwrap()).collect::<Vec<_>>(), ["4-1", "4-3"]);
+        assert_eq!(give[1].1["permissions"], (ON_STATIONS & !bits::UPDATE).to_string());
+        let take = station_msgs("1-7", &has, false);
+        assert_eq!(take[1].1["permissions"], bits::UPDATE.to_string(), "only what STATIONS gives is taken");
     }
 
     #[test]

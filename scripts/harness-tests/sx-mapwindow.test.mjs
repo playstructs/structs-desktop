@@ -54,6 +54,8 @@ function engine(w, more) {
 }
 const GATED = w => w.__CALLS__.filter(c => w.__MAPWINDOW__.GATED.includes(c.command)).map(c => c.command);
 const drawer = w => $(w, '.mw-drawer'), ticket = w => $(w, '.mw-ticket'), ticker = w => $(w, '#hud-ticker');
+/* (F) Press a control of the docked ticket (its verb shares a word with the door that opened it). */
+const tpress = async (w, label) => { const a = [...ticket(w).querySelectorAll('a, button')].find(n => n.textContent.trim() === label); if (!a) throw new Error('no ' + label + ' in the ticket: ' + words(w, ticket(w))); a.click(); await settle(w); };
 
 /* ── Your own planet, quiet: the default ─────────────────────────────── */
 let w = await boot();
@@ -69,11 +71,11 @@ check('the HUD is the game\'s Status Bar: three cells of its own class on one ro
 check('no Console kit on the map surface: sections, tables and chips are drawn only inside drawers', !$(w, '#mw-hud .sx-sec, #mw-hud .t, #mw-hud .sx-chip, #mw-over .sx-sec, #mw-over .t'));
 check('the place cell: the planet by NAME (the names read), yours in the player theme; the owner is not named here (they stand in a Player Chunk)', /^DOCKSIDE$/.test(words(w, cell(w, 'where')))
   && calls(w, 'mcp_planet_names').some(c => (c.args.ids || []).includes('2-223')) && theme(cell(w, 'where')) === 'player' && !$(w, '.mw-top [data-owner]') && !cell(w, 'where').querySelector('.sx-pp')
-  && $(w, '[data-place="2-223"]').dataset.named === '1' && $(w, '[data-place="2-223"]').getAttribute('aria-label') === 'Planet Dockside 2-223. Opens its dossier', words(w, cell(w, 'where')));
+  && $(w, '[data-place="2-223"]').dataset.named === '1' && $(w, '[data-place="2-223"]').getAttribute('aria-label') === 'Planet Dockside 2-223. Opens its page', words(w, cell(w, 'where')));
 check('…no id is shown, and nothing is the matter: no state badge', !/2-223|1-194/.test(words(w, $(w, '#mw-hud'))) && !$(w, '.mw-top .sui-badge'));
 check('the window\'s title names the place', w.document.title === 'Structs · Map · Dockside · 2-223', w.document.title);
 check('…the roster button is there; no way to move a fleet onto your own planet', !!control(w, 'Roster') && control(w, 'Roster').querySelector('.sui-icon-deployed-structs') && !control(w, 'Move your fleet here'));
-check('the tools cell: zoom, messages (no count), the log, the dossier; no PAUSE while nothing plays', ['Zoom in to the game\'s size', 'Messages', 'Battle log', 'Dossier'].every(l => cell(w, 'tools').contains(control(w, l)))
+check('the tools cell: zoom, messages (no count), the log, the dossier; no PAUSE while nothing plays', ['Zoom in to the game\'s size', 'Messages', 'Battle log', 'Open its page'].every(l => cell(w, 'tools').contains(control(w, l)))
   && !control(w, 'Pause the map') && words(w, cell(w, 'tools')) === '' && theme(cell(w, 'tools')) === 'player', words(w, cell(w, 'tools')));
 const reading = (w, k) => $(w, '.mw-top [data-reading="' + k + '"]');
 check('the readings: the game\'s shield component, secure, with no countdown', /img\/non_standard_icons\/shield_secure_player\.png$/.test(reading(w, 'shield').querySelector('.planetary-shield-symbol-wrapper img').src)
@@ -113,7 +115,7 @@ check('drawers are shut by default, the ticket is not there, the ticker is empty
 check('the ticker is the game\'s own piece', ticker(w).classList.contains('hud-ticker') && ticker(w).getAttribute('aria-live') === 'polite');
 
 /* Doors into the Console. */
-await press(w, 'Dossier');
+await press(w, 'Open its page');
 check('the dossier button asks the Console for the place\'s dossier', JSON.stringify(calls(w, 'open_console_window').at(-1).args) === '{"route":"lab/dossier/2-223"}');
 from(w, { type: 'rv-dossier', player: '1-194' }); await settle(w);
 check('…a Player Chunk\'s portrait opens that player\'s dossier, the planet its own', JSON.stringify(calls(w, 'open_console_window').at(-1).args) === '{"route":"lab/dossier/1-194"}' && ($(w, '[data-place="2-223"]').click(), true));
@@ -126,7 +128,7 @@ check('…a Player Chunk\'s portrait opens that player\'s dossier, the planet it
 {
   const sides = told.filter(t => t[0] === 'sides').at(-1)[1];
   check('on your own planet the owner (you) keeps the bottom-left Player Chunk: no viewer seat is asked for, and the portrait is named', sides.viewer === null && sides.def === 'player'
-    && sides.says.owner === 'Owner: Meridian of OH. Opens the dossier' && sides.says.viewer === '', JSON.stringify(sides));
+    && sides.says.owner === 'Owner: Meridian of OH. Opens their page' && sides.says.viewer === '', JSON.stringify(sides));
 }
 check('there is no way back into a Console map screen', !control(w, 'OPEN IN CONSOLE') && !control(w, 'FULL MAP') && !control(w, 'PANELS') && !calls(w, 'open_console_window').some(c => /^map/.test(c.args.route || '')));
 
@@ -225,7 +227,7 @@ check('no planet slots on the rail of a planet that is not yours', $$(w, '.mw-ra
 check('the Action Bars and the brackets are themed by relation: the owner\'s side friendly, the raider\'s hostile', told.some(t => t[0] === 'sides' && t[1].def === 'player' && t[1].atk === 'enemy'));
 {
   const sides = told.filter(t => t[0] === 'sides').at(-1)[1];
-  check('three parties (you watch a raid on a guild-mate): the portraits are named for the owner and the raider, each with their guild', sides.says.owner === 'Owner: Tern of OH. Opens the dossier' && sides.says.raider === 'Raider: Kestrel of TW. Opens the dossier'
+  check('three parties (you watch a raid on a guild-mate): the portraits are named for the owner and the raider, each with their guild', sides.says.owner === 'Owner: Tern of OH. Opens their page' && sides.says.raider === 'Raider: Kestrel of TW. Opens their page'
     && sides.viewer && sides.viewer.id === '1-194', JSON.stringify(sides));
 }
 check('the map is told how much of the window the HUD covers', told.some(t => t[0] === 'insets'));
@@ -244,7 +246,7 @@ check('no fleet is sent from this window: it may not sign, and has asked for not
 /* ── A raid on you ───────────────────────────────────────────────────── */
 w = await boot({ search: '?planet=2-224&label=raid-2-224' });
 told = engine(w); await settle(w, 1100);
-check('a raid on you: the raid cell in the enemy theme, RAID ON YOU, the raider by portrait and name, the clock', theme(cell(w, 'raid')) === 'enemy' && /^SHIELDS VULNERABLE RAID ON YOU KESTREL 14 BLOCKS$/.test(words(w, cell(w, 'raid')))
+check('a raid on you: the raid cell in the enemy theme, RAID ON YOU, the raider by portrait and name, the clock', theme(cell(w, 'raid')) === 'enemy' && /^SHIELDS VULNERABLE RAID ON YOU KESTREL RESPOND 14 BLOCKS$/.test(words(w, cell(w, 'raid')))
   && !!$(w, '[data-raider="1-88"]') && /Raider: Kestrel of TW/.test($(w, '[data-raider="1-88"]').getAttribute('aria-label')), words(w, cell(w, 'raid')));
 check('…your own cells stay yours', theme(cell(w, 'where')) === 'player' && theme(cell(w, 'readings')) === 'player' && !cell(w, 'where').querySelector('.sui-badge'));
 check('…the gate is open: the Command Ship reads Offline', words(w, reading(w, 'command')) === 'OFFLINE' && reading(w, 'command').dataset.state === 'offline' && !!reading(w, 'command').querySelector('.mw-ink-warning'));
@@ -252,7 +254,29 @@ check('…and the power reading is overloaded in the game\'s way: negative, the 
   && reading(w, 'power').querySelector('.energy-usage-net').classList.contains('sui-text-warning') && !!reading(w, 'power').querySelector('.sui-icon-energy-insufficient')
   && reading(w, 'power').dataset.suiCheatsheet === 'energy-supply-insufficient');
 check('…the raider\'s side is hostile', told.some(t => t[0] === 'sides' && t[1].def === 'player' && t[1].atk === 'enemy'));
-check('no deadline is drawn: the clock counts up', !/RESPOND|WITHIN|LEFT/.test(words(w, $(w, '#mw-hud'))));
+check('no deadline is drawn: the clock counts up', !/WITHIN|LEFT/.test(words(w, $(w, '#mw-hud'))));
+/* (F) RESPOND: opened once by the raid, beside the map: the stake, the race, then its three acts in order. */
+check('RESPOND opens by itself on a raid on you: the right-edge drawer, its door pressed', !drawer(w).hidden && drawer(w).classList.contains('mw-drawer-respond') && control(w, 'Respond').getAttribute('aria-pressed') === 'true');
+check('…the stake, the Command Ship offline, the power over, the charge, the race in blocks', /^RESPOND 412 ORE AT STAKE COMMAND SHIP OFFLINE POWER 4\.20 MW OVER CHARGE 3 OF 5 RACE IN BLOCKS KESTREL RAID 14 BLOCKS IN YOU CHARGE READY /.test(words(w, drawer(w))), words(w, drawer(w)));
+check('…steps: power off what frees enough, power on the Command Ship, guard it with a ship of yours', /1 POWER OFF 5 2\.00 KW · NO CHARGE POWER OFF 2 POWER ON CMD SHIP 2 CHARGE POWER ON 3 GUARD IT · TANK 1 CHARGE GUARD/.test(words(w, drawer(w))), words(w, drawer(w)));
+await press(w, 'POWER OFF'); await settle(w, 80);
+check('POWER OFF opens POWER OFF SEVERAL docked where the Action Bar stands: the picked structs ticked, what they free, the headroom after', !ticket(w).hidden && /^POWER OFF SEVERAL · COMMAND SHIP OFFLINE /.test(words(w, ticket(w)))
+  && /YOU ARE 4\.20 MW OVER AFTER 4\.20 MW OVER CMD SHIP NEEDS 50 W · NOT YET CHARGE NONE CANCEL POWER OFF 5$/.test(words(w, ticket(w))), words(w, ticket(w)));
+{ const ticks = $$(w, '.mw-ticket .mw-shed input'), n = ticks.filter(i => i.checked).length;
+  ticks.find(i => i.checked).click(); await settle(w, 40);
+  check('…a tick changes what goes off and the verb says how many', new RegExp('POWER OFF ' + (n - 1) + '$').test(words(w, ticket(w))), words(w, ticket(w)));
+  await press(w, 'POWER OFF ' + (n - 1)); await settle(w, 80);
+  const c = calls(w, 'mcp_struct_act').at(-1);
+  check('…it signs here: power off several as the owner (StructDeactivateBatch), nothing through the Console', c && c.args.action === 'deactivate_batch' && c.args.player === '1-194' && c.args.exactPlayer === true && c.args.args.struct_ids.length === n - 1
+    && ticket(w).hidden && !calls(w, 'open_console_window').length, JSON.stringify(c)); }
+await press(w, 'POWER ON'); await settle(w, 80);
+check('POWER ON: its ticket says the raid cannot win while the Command Ship is online, and what it costs', /^POWER ON · CMD SHIP YOU .* IT DRAWS 50 W THE RAID CAN'T WIN WHILE ONLINE YOUR FLEET CAN MOVE AGAIN CHARGE 2 · HAVE 3 · EMPTIES CANCEL POWER ON$/.test(words(w, ticket(w))), words(w, ticket(w)));
+[...ticket(w).querySelectorAll('a, button')].find(n => n.textContent.trim() === 'POWER ON').click(); await settle(w, 80);
+check('…signed here as the owner (StructActivate)', calls(w, 'mcp_struct_act').at(-1).args.action === 'activate' && calls(w, 'mcp_struct_act').at(-1).args.args.struct_id === '5-35');
+await press(w, 'GUARD'); await settle(w, 80);
+check('GUARD: blocks or counters, and the charge (StructDefenseSet)', /^GUARD · TANK PROTECTS CMD SHIP · LAND NOW GUARDS EXTRACTOR BLOCKS YES · BOTH IN LAND COUNTERS .* CHARGE 1 · HAVE 3 · EMPTIES/.test(words(w, ticket(w))), words(w, ticket(w)));
+[...ticket(w).querySelectorAll('a, button')].find(n => n.textContent.trim() === 'GUARD').click(); await settle(w, 80);
+check('…signed with the guard and its ward', JSON.stringify(calls(w, 'mcp_struct_act').at(-1).args.args) === '{"defender_id":"5-37","protected_id":"5-35"}');
 
 /* ── Vulnerable, no raid ─────────────────────────────────────────────── */
 w = await boot({ search: '?planet=2-225&label=raid-2-225' });
@@ -270,48 +294,162 @@ check('…the window\'s own tools stay the player\'s', theme(cell(w, 'tools')) =
 {
   const sides = told.filter(t => t[0] === 'sides').at(-1)[1];
   check('…you are given the bottom-left seat and the owner the other, hostile: the owner is always in a Player Chunk', sides.def === 'enemy' && sides.viewer && sides.viewer.id === '1-194' && sides.viewer.name === 'Meridian'
-    && sides.says.owner === 'Owner: Kestrel of TW. Opens the dossier' && sides.says.viewer === 'You: Meridian of OH. Opens the dossier' && sides.says.raider === '', JSON.stringify(sides));
+    && sides.says.owner === 'Owner: Kestrel of TW. Opens their page' && sides.says.viewer === 'You: Meridian of OH. Opens their page' && sides.says.raider === '', JSON.stringify(sides));
   check('…the Command Ship is away: the gate is open, and that is read', words(w, reading(w, 'command')) === 'AWAY');
 }
 check('…no log button with no events', !control(w, 'Battle log'));
-check('in the app\'s own window the move button is there on another\'s planet, and is not a toggle (no ticket here)', !!control(w, 'Move your fleet here') && !control(w, 'Move your fleet here').hasAttribute('aria-pressed') && GATED(w).length === 0);
+check('in the app\'s own window the move button is there on another\'s planet: it opens the ticket here', !!control(w, 'Move your fleet here') && control(w, 'Move your fleet here').getAttribute('aria-pressed') === 'false' && GATED(w).length === 0);
 
-/* ── The move, from the app's own window: the Console signs it ───────── */
+/* ── (F) The move, signed in the map window itself: THE raid ticket ──── */
 w = await boot({ search: '?planet=2-8840&label=raid-2-8840' });
 check('another\'s planet: the place cell carries the way to move your fleet there', !!control(w, 'Move your fleet here') && !!control(w, 'Move your fleet here').querySelector('.icon-fleet-tile'));
-await press(w, 'Move your fleet here'); await settle(w, 80);
-check('…it asks the Console for the planet\'s dossier with the move ticket open', JSON.stringify(calls(w, 'open_console_window').at(-1).args) === '{"route":"lab/dossier/2-8840/move"}');
-check('…and the window itself draws no ticket, reads no fleet, signs nothing', ticket(w).hidden && GATED(w).length === 0 && !calls(w, 'terminal_fleet_where').length && !calls(w, 'terminal_fleet_move').length && !calls(w, 'mcp_ticket_sign').length);
+await press(w, 'Move your fleet here'); await settle(w, 120);
+check('the ticket is docked bottom left, not a modal: a dialog in the drawers\' layer, the map still there; the Console is not opened', !ticket(w).hidden && ticket(w).getAttribute('role') === 'dialog' && !$(w, '.sx-scrim, .sx-modal')
+  && control(w, 'Move your fleet here').getAttribute('aria-pressed') === 'true' && !calls(w, 'open_console_window').length);
+check('…it is THE raid: lead, from and to, the target, ore to win, shield, their Command Ship, home exposed, the one place free, your Command Ship, no charge',
+  /^RAID SALTMARSH LEAD MERIDIAN VANTA-001 FROM · TO DOCKSIDE → SALTMARSH TARGET KESTREL \[TW\] ORE TO WIN 124 g SHIELD 28,000 THEIR COMMAND SHIP AWAY WHILE AWAY DOCKSIDE EXPOSED 412 ORE THE PLACE THERE FREE · 0 OF 1 YOUR COMMAND SHIP ONLINE MOVE CHARGE NONE THE RAID PROOF SIGNS ITSELF ON ARRIVAL CANCEL RAID$/.test(words(w, ticket(w))), words(w, ticket(w)));
+check('…places by name, never an id; it read only what a map window may', !/2-\d|9-\d|1-\d/.test(words(w, ticket(w))) && GATED(w).length === 0 && calls(w, 'mcp_roster').length >= 1);
+{ const sel = $(w, '.mw-ticket select'); sel.value = '1-271'; sel.dispatchEvent(new w.Event('change')); await settle(w, 120); }
+check('…another lead: its own fleet, from where it stands (Vanta-001 at Gullrock), home not exposed', /LEAD .* FROM · TO GULLROCK → SALTMARSH /.test(words(w, ticket(w))) && !/WHILE AWAY/.test(words(w, ticket(w))), words(w, ticket(w)));
+{ const sel = $(w, '.mw-ticket select'); sel.value = '1-194'; sel.dispatchEvent(new w.Event('change')); await settle(w, 120); }
+await tpress(w, 'RAID'); await settle(w, 120);
+{ const c = calls(w, 'mcp_struct_act').at(-1);
+  check('RAID signs the one FleetMove here, as the lead, with its fleet and this planet', c && c.args.action === 'fleet_move' && c.args.player === '1-194' && JSON.stringify(c.args.args) === '{"fleet_id":"9-194","destination_id":"2-8840"}'
+    && ticket(w).hidden && !calls(w, 'terminal_fleet_move').length && !calls(w, 'open_console_window').length, JSON.stringify(c)); }
+await press(w, 'Move your fleet here'); await settle(w, 120);
+key(w, 'Escape'); await settle(w);
+check('Escape shuts the ticket', ticket(w).hidden && calls(w, 'mcp_struct_act').filter(c => c.args.action === 'fleet_move').length === 1);
+await press(w, 'Move your fleet here'); await settle(w, 120); await press(w, 'CANCEL');
+check('…and so does CANCEL', ticket(w).hidden);
 w = await boot({ search: '?planet=2-8851&label=raid-2-8851' });
 check('a mined-out planet has no move button', /MINED OUT/.test(words(w, cell(w, 'where'))) && !control(w, 'Move your fleet here'), words(w, cell(w, 'where')));
 
-/* ── The move ticket, where the window may sign (the web dashboard's tab) ── */
+/* The web dashboard's tab signs the same way, and its doors open the Console in a tab. */
 w = await boot({ search: '?planet=2-8840', web: true });
-check('on the web dashboard the place cell carries the way to move your fleet there', !!control(w, 'Move your fleet here') && control(w, 'Move your fleet here').getAttribute('aria-pressed') === 'false' && !!control(w, 'Move your fleet here').querySelector('.icon-fleet-tile'));
-await press(w, 'Move your fleet here'); await settle(w, 120);
-check('the ticket is docked bottom left, not a modal: a dialog in the drawers\' layer, the map still there', !ticket(w).hidden && ticket(w).getAttribute('role') === 'dialog' && ticket(w).classList.contains('mw-ticket') && !$(w, '.sx-scrim, .sx-modal')
-  && control(w, 'Move your fleet here').getAttribute('aria-pressed') === 'true');
-check('…it says the move is a raid, the ore to win against the ore left exposed, and that home is left open', /^MOVE THE FLEET · RAID FLEET MERIDIAN FROM DOCKSIDE TO SALTMARSH THIS IS A RAID ON KESTREL ORE TO WIN 124 g ORE EXPOSED AT HOME 412 g DOCKSIDE OPEN WHILE THE FLEET IS AWAY CANCEL MOVE$/.test(words(w, ticket(w))), words(w, ticket(w)));
-check('…places by name, never an id', !/2-\d|9-\d|1-\d/.test(words(w, ticket(w))));
-await press(w, 'MOVE'); await settle(w, 120);
-check('MOVE signs the one move, after reading the fleet again', calls(w, 'terminal_fleet_move').length === 1 && calls(w, 'terminal_fleet_move')[0].args.destination === '2-8840' && calls(w, 'terminal_fleet_where').length === 2
-  && ticket(w).hidden && /Fleet 9-194 is moving/.test(ticker(w).textContent), ticker(w).textContent);
-await press(w, 'Move your fleet here'); await settle(w, 120);
-key(w, 'Escape'); await settle(w);
-check('Escape shuts the ticket', ticket(w).hidden && calls(w, 'terminal_fleet_move').length === 1);
-await press(w, 'Move your fleet here'); await settle(w, 120); await press(w, 'CANCEL');
-check('…and so does CANCEL', ticket(w).hidden);
 check('a browser tab watches for itself', calls(w, 'mcp_raid_view_watch').length === 1 && /^board:web-map/.test(calls(w, 'mcp_raid_view_watch')[0].args.label));
-await press(w, 'Dossier');
+await press(w, 'Open its page');
 check('…and its doors open the Console in a tab', w.opened.length === 1 && /console\/index\.html#lab\/dossier\/2-8840$/.test(w.opened[0][0]) && calls(w, 'open_console_window').length === 0, JSON.stringify(w.opened));
 w.Shell.map('2-223');
 check('…another place opens the same page in a tab of its own', /console\/map-window\.html\?planet=2-223$/.test(w.opened.at(-1)[0]));
 
-/* The move refused. */
-w = await boot({ search: '?planet=2-8812', web: true });
+/* The move refused, for its true reason: one visiting fleet a planet. */
+w = await boot({ search: '?planet=2-8812&label=raid-2-8812' });
 await press(w, 'Move your fleet here'); await settle(w, 120);
-check('a planet being raided refuses the move: one raid a planet', /^MOVE THE FLEET FLEET MERIDIAN FROM DOCKSIDE TO ASHFALL MOVE FLEET HERE NO · RAID LIVE RAIDER KESTREL \[TW\] CANCEL MOVE$/.test(words(w, ticket(w))), words(w, ticket(w)));
-check('…MOVE cannot be pressed', control(w, 'MOVE').getAttribute('aria-disabled') === 'true' && (control(w, 'MOVE').click(), calls(w, 'terminal_fleet_move').length === 0));
+check('a planet with a fleet there refuses the move: its one place is taken', /^MOVE THE FLEET LEAD .* FROM · TO DOCKSIDE → ASHFALL TARGET TERN \[OH\] MOVE HERE NO · A FLEET IS THERE ITS ONE PLACE KESTREL'S FLEET FREE AGAIN WHEN IT LEAVES CANCEL RAID$/.test(words(w, ticket(w))), words(w, ticket(w)));
+check('…its verb cannot be pressed', control(w, 'RAID').getAttribute('aria-disabled') === 'true' && (control(w, 'RAID').click(), !calls(w, 'mcp_struct_act').some(c => c.args.action === 'fleet_move')));
+
+/* (F) RETREAT on your raid, HOME after one, EXPLORE on a drained planet: each signs here. */
+w = await boot({ search: '?planet=2-8841&label=raid-2-8841' });
+await press(w, 'Retreat'); await settle(w, 120);
+check('RETREAT: the raid ends as retreated, no ore, the place freed, no charge; KEEP RAIDING puts it away', /^RETREAT · VANTA-001'S FLEET FLEET VANTA-001'S FLEET FROM · TO GULLROCK → WEIR THE RAID ENDS RETREATED ORE WON NONE THE PLACE THERE FREED CHARGE NONE KEEP RAIDING RETREAT$/.test(words(w, ticket(w))), words(w, ticket(w)));
+await tpress(w, 'RETREAT'); await settle(w, 120);
+check('…signed here as the raider, with its fleet (FleetMove home)', JSON.stringify(calls(w, 'mcp_struct_act').at(-1).args) === '{"player":"1-271","exactPlayer":true,"action":"retreat","args":{"fleet_id":"9-271"}}', JSON.stringify(calls(w, 'mcp_struct_act').at(-1)));
+w = await boot({ search: '?planet=2-8842&label=raid-2-8842' });
+await press(w, 'Bring your fleet home'); await settle(w, 120);
+check('HOME after the raid: from here to its home, its home shut again on landing', /^BRING THE FLEET HOME FLEET VANTA-001'S FLEET FROM · TO CINDER REACH → WEIR WEIR SHUT AGAIN ON LANDING CHARGE NONE CANCEL HOME$/.test(words(w, ticket(w))), words(w, ticket(w)));
+await tpress(w, 'HOME'); await settle(w, 120);
+check('…signed here (recall)', calls(w, 'mcp_struct_act').at(-1).args.action === 'recall' && calls(w, 'mcp_struct_act').at(-1).args.args.fleet_id === '9-271');
+w = await boot({ search: '?planet=2-223&label=raid-2-223', fix: { mcp_roster: { rows: [{ player_id: '1-194', role: 'primary', name: 'Meridian', charge: 8, planet_id: '2-223', fleet_id: '9-194', ore: 412, planet_ore: 0 }] } } });
+await settle(w, 200);
+check('a planet with nothing left in the ground says DRAINED and offers EXPLORE', /DRAINED/.test(words(w, cell(w, 'where'))) && !!control(w, 'Explore a new planet'), words(w, cell(w, 'where')));
+await press(w, 'Explore a new planet'); await settle(w, 80);
+check('EXPLORE says what it destroys: the planet structs, the fleet comes with you, the stored ore stays yours', /^EXPLORE · LEAVE DOCKSIDE PLANET STRUCTS 5 DESTROYED YOUR FLEET COMES WITH YOU STORED ORE 412 · STAYS YOURS GROUND EMPTY YES CHARGE NONE NAME CANCEL EXPLORE$/.test(words(w, ticket(w))), words(w, ticket(w)));
+{ const f = $(w, '.mw-ticket input'); f.value = 'Seafoam'; f.dispatchEvent(new w.Event('input')); }
+await tpress(w, 'EXPLORE'); await settle(w, 80);
+check('…signed here as the owner, with the name typed', JSON.stringify(calls(w, 'mcp_struct_act').at(-1).args) === '{"player":"1-194","exactPlayer":true,"action":"explore","args":{"name":"Seafoam"}}', JSON.stringify(calls(w, 'mcp_struct_act').at(-1)));
+
+/* (F) An Action Bar act waits here on its ticket: the verb signs it, CANCEL answers the map "not sent". */
+w = await boot({ search: '?planet=2-223&label=raid-2-223' });
+{ const got = []; frameOf(w).contentWindow.postMessage = m => got.push(m);
+  from(w, { structs: 'bridge', kind: 'invoke', id: 7, cmd: 'mcp_struct_act', args: { player: '1-194', exactPlayer: true, action: 'trash', args: { struct_id: '5-20' } } }); await settle(w, 80);
+  check('SCRAP from the Action Bar opens its ticket: destroyed for good, nothing back, the slot freed, the power freed, the build charge', /^SCRAP · ORB\. SHIELD DESTROYED FOR GOOD GIVES BACK NOTHING SLOT SPACE · FREE FREES 200 W CHARGE 1 · HAVE 8 · EMPTIES CANCEL SCRAP$/.test(words(w, ticket(w))) && !calls(w, 'mcp_struct_act').length, words(w, ticket(w)));
+  await press(w, 'CANCEL'); await settle(w, 40);
+  check('…CANCEL sends nothing and tells the map', !calls(w, 'mcp_struct_act').length && got.some(m => m.id === 7 && m.ok === false && m.error === 'Not sent.'));
+  from(w, { structs: 'bridge', kind: 'invoke', id: 8, cmd: 'mcp_struct_act', args: { player: '1-194', exactPlayer: true, action: 'attack', args: { attacker_id: '5-25', target_id: '5-20', weapon: 'primary' } } }); await settle(w, 80);
+  check('FIRE: the damage and what is left of the target, who blocks, the charge', /^FIRE · CMD SHIP → ORB\. SHIELD DAMAGE 2 · ORB\. SHIELD 3 → 1 BLOCKED BY NONE CHARGE 3 · HAVE 8 · EMPTIES/.test(words(w, ticket(w))), words(w, ticket(w)));
+  await tpress(w, 'FIRE'); await settle(w, 80);
+  check('…the verb signs it here, as pressed, and answers the map', calls(w, 'mcp_struct_act').length === 1 && calls(w, 'mcp_struct_act')[0].args.action === 'attack' && got.some(m => m.id === 8 && m.ok === true) && ticket(w).hidden); }
+
+/* ── R4: the raid race (mcp_raid_race) and IN REACH (mcp_in_reach) ──── */
+{
+  /* mcp_raid_race's real shape (r4_reads.rs race_reading): an enemy raider, their rate unknowable, so the window is measured at ours. */
+  const RACE = a => ({ planet_id: a.planetId, status: 'armed', raider: { player_id: '1-88', fleet_id: '9-88', ours: false }, owner: '1-194', shield: 620, block_start_raid: 2612426, height: 2612440,
+    age_blocks: 14, difficulty_now: 9, proof_bits: 36, our_rate_hps: 1.2e9, their_rate_hps: null, est_seconds_at_their_rate: null, est_range_at_their_rate: null,
+    est_seconds_at_our_rate: 64, est_range_at_our_rate: [40, 90], answer_window_seconds: 40, answer_basis: 'our_rate', blocks_left: 8, secs_per_block: 5.28, read_at_ms: Date.now() });
+  w = await boot({ search: '?planet=2-224&label=raid-2-224', fix: { mcp_raid_race: RACE } });
+  engine(w); await settle(w, 300);
+  check('R4 RESPOND: the race in seconds, the raider\'s proof at our rate (theirs is unknowable) against your three signs (3 blocks)',
+    /RACE · SECONDS AT OUR RATE 0 · 45 · 90 KESTREL 40–90 S YOU 16 S 1 POWER OFF/.test(words(w, drawer(w))) && calls(w, 'mcp_raid_race').some(c => c.args.planetId === '2-224' && !c.args.raiderId), words(w, drawer(w)));
+  { const fills = $$(w, '.mw-drawer [data-race] .mw-race-fill'); check('…the bars on one scale: theirs from 44% to the end, yours from 0', fills.length === 2 && fills[0].style.left === '44.4%' && fills[0].style.width === '55.6%' && parseFloat(fills[1].style.left) === 0 && fills[1].classList.contains('mod-you'), fills.map(f => f.style.cssText).join(' | ')); }
+  w = await boot({ search: '?planet=2-224&label=raid-2-224', fix: { mcp_raid_race: () => { throw new Error('Planet 2-224 unreadable: timeout'); } } });
+  engine(w); await settle(w, 300);
+  check('…the race unread: drawn in blocks, as before', /RACE IN BLOCKS KESTREL RAID 14 BLOCKS IN YOU CHARGE READY/.test(words(w, drawer(w))), words(w, drawer(w)));
+
+  /* Your raid: the chain's difficulty and when it lands at your rate, in the raid cell. */
+  w = await boot({ search: '?planet=2-8841&label=raid-2-8841', fix: { mcp_raid_race: a => Object.assign(RACE(a), { raider: { player_id: '1-271', fleet_id: '9-271', ours: true }, their_rate_hps: 1.2e9, est_seconds_at_their_rate: 64, est_range_at_their_rate: [40, 90], answer_basis: 'their_rate', difficulty_now: 9 }) } });
+  engine(w); await settle(w, 300);
+  check('R4 your raid: PROOF DIFFICULTY 9 · IN 40–90 S, the canvas\' words', /PROOF DIFFICULTY 9 · IN 40–90 S RETREAT$/.test(words(w, cell(w, 'raid'))), words(w, cell(w, 'raid')));
+
+  /* THE raid ticket: PROOF ON ARRIVAL and THEY CAN ANSWER FOR, from the race for the lead picked. */
+  w = await boot({ search: '?planet=2-8840&label=raid-2-8840', fix: { mcp_raid_race: a => Object.assign(RACE(a), { status: 'arriving', age_blocks: null, difficulty_now: null, proof_bits: null, raider: { player_id: a.raiderId, fleet_id: null, ours: true },
+    est_range_at_our_rate: a.raiderId === '1-271' ? [20, 50] : [40, 90], answer_window_seconds: a.raiderId === '1-271' ? 20 : 240, answer_basis: 'their_rate' }) } });
+  await press(w, 'Move your fleet here'); await settle(w, 160);
+  check('R4 the raid ticket: PROOF ON ARRIVAL ≈ 40–90 S · THEY CAN ANSWER FOR ≈ 4 MIN (for the lead, from arrival)', /MOVE CHARGE NONE PROOF ON ARRIVAL ≈ 40–90 S THEY CAN ANSWER FOR ≈ 4 MIN CANCEL RAID$/.test(words(w, ticket(w)))
+    && calls(w, 'mcp_raid_race').some(c => c.args.planetId === '2-8840' && c.args.raiderId === '1-194'), words(w, ticket(w)));
+  { const sel = $(w, '.mw-ticket select'); sel.value = '1-271'; sel.dispatchEvent(new w.Event('change')); await settle(w, 160); }
+  check('…another lead: its own race', /PROOF ON ARRIVAL ≈ 20–50 S THEY CAN ANSWER FOR ≈ 20 S/.test(words(w, ticket(w))) && calls(w, 'mcp_raid_race').some(c => c.args.raiderId === '1-271'), words(w, ticket(w)));
+
+  /* IN REACH: a weapon armed in the map opens it beside the map, with the rules' odds; a row opens FIRE's ticket. */
+  const REACH = a => ({ planet_id: a.planetId, owner: '1-88', struct_id: a.structId, struct_type: 'Stealth Bomber', struct_ambit: 'air', weapon: a.weapon, weapon_name: 'guidedWeaponry', damage: 2, shots: 1, charge: 5, control: 'guided',
+    reaches: ['land', 'water'], cannons: 1, cannon_fires_back: 1, out_of_reach: 3, height: 2612440, age_ms: 900,
+    targets: [{ struct_id: '5-801', owner: '1-88', type_name: 'Planetary Defense Cannon', ambit: 'land', health: 6, max_health: 6, hidden: false, evade: 0, expected_damage: 2, min_damage: 2, max_damage: 2, shots_to_kill: 3, kills_now: false, blocked_by: [], guards: [], fires_back: 1, effect: 'cannon', shield_drop: null },
+      { struct_id: '5-802', owner: '1-88', type_name: 'Ore Bunker', ambit: 'land', health: 6, max_health: 6, hidden: false, evade: 0.5, expected_damage: 1, min_damage: 2, max_damage: 2, shots_to_kill: 6, kills_now: false, blocked_by: [{ struct_id: '5-803', type_name: 'Tank' }], guards: [{ struct_id: '5-803', type_name: 'Tank', ambit: 'land' }], fires_back: 0, effect: 'shield', shield_drop: 40 }] });
+  w = await boot({ search: '?planet=2-8841&label=raid-2-8841', fix: { mcp_in_reach: REACH } });
+  engine(w); await settle(w, 200);
+  from(w, { type: 'rv-armed', struct: '5-271', action: 'attack', weapon: 'secondary' }); await settle(w, 120);
+  check('R4 IN REACH opens beside the map when a weapon is armed: its damage, the guards, the cannon firing back, shots to kill',
+    !drawer(w).hidden && drawer(w).classList.contains('mw-drawer-reach') && /^IN REACH · 2 DMG A SHOT GUARDS 1 EVERY SHOT PDC FIRES 1 BACK SHOTS TO KILL PLANETARY DEFENSE CANNON CANNON GOES BACK 1 3 ORE BUNKER BLOCKED SHIELD −40 50% 6 3 OUT OF REACH$/.test(words(w, drawer(w)))
+    && calls(w, 'mcp_in_reach').some(c => c.args.planetId === '2-8841' && c.args.structId === '5-271' && c.args.weapon === 'secondary'), words(w, drawer(w)));
+  check('…it does not take the keyboard from the map', !drawer(w).contains(w.document.activeElement));
+  await press(w, 'Fire at Planetary Defense Cannon'); await settle(w, 120);
+  check('…a target pressed opens FIRE\'s ticket here, as the weapon armed; nothing signs yet', !ticket(w).hidden && /^FIRE · /.test(words(w, ticket(w))) && !calls(w, 'mcp_struct_act').length, words(w, ticket(w)));
+  await tpress(w, 'FIRE'); await settle(w, 120);
+  { const c = calls(w, 'mcp_struct_act').at(-1); check('…the verb signs the attack with the armed weapon', !!c && c.args.action === 'attack' && c.args.args.attacker_id === '5-271' && c.args.args.target_id === '5-801' && c.args.args.weapon === 'secondary', JSON.stringify(c)); }
+  from(w, { type: 'rv-armed', struct: null, action: null }); await settle(w, 80);
+  check('…disarmed, IN REACH closes again', drawer(w).hidden || !drawer(w).classList.contains('mw-drawer-reach'));
+  w = await boot({ search: '?planet=2-8841&label=raid-2-8841', fix: { mcp_in_reach: () => { throw new Error('The galaxy is not read yet. Try again in a moment.'); } } });
+  engine(w); await settle(w, 200);
+  from(w, { type: 'rv-armed', struct: '5-271', action: 'attack', weapon: 'primary' }); await settle(w, 120);
+  check('…a refusal is said in the backend\'s words', /THE GALAXY IS NOT READ YET/i.test(words(w, drawer(w))), words(w, drawer(w)));
+}
+
+/* ── AS: a siege (mcp_siege_plan): the ladder drawer, the FIRE ticket into a guard, YOUR SIEGE in the raid cell ── */
+{
+  w = await boot({ search: '?planet=2-111076&label=raid-2-111076' });
+  engine(w); await settle(w, 200);
+  from(w, { type: 'rv-armed', struct: '5-2920', action: 'attack', weapon: 'primary' }); await settle(w, 160);
+  check('AS: a weapon armed at a shut planet opens the siege ladder: aim at their Command Ship, who soaks in order with shots, what cannot block, one shot, the others, the charge race',
+    /^WHO SOAKS THE SHOT · IN ORDER SHOTS AIM AT CMD SHIP 5-2207 · 6\/6 · LAND 1 TANK 5-2219 1\/3 NEXT 1 2 TANK 5-2231 3\/3 THEN 2 3 CMD SHIP 5-2207 6\/6 THEN 3 – PURSUIT FTR 5-2240 3\/3 AIR · NO A SHOT 2 DMG · ALWAYS HITS · 0 BACK OTHERS STEALTH BMR 1 BACK · TANK DIES CHARGE RACE · MIN 0 · 4 · 7 YOU · 6 × 5 ≈ 3 MIN YOUR PROOF 45–100 S THEM · 3 × 3 DIES ON 1ST ≈ 48 S THEY REBUILD 2–4 MIN$/.test(words(w, drawer(w)))
+    && calls(w, 'mcp_siege_plan').some(c => c.args.planetId === '2-111076' && /^1-\d+$/.test(c.args.lead)), words(w, drawer(w)));
+  { const fills = $$(w, '.mw-drawer .mw-race .mw-race-fill'); check('…the race on one scale (7 min): your shots from 0, their rebuild after their Command Ship dies', fills.length === 4 && parseFloat(fills[0].style.left) === 0 && fills[0].classList.contains('mod-you') && fills[3].classList.contains('mod-raider') && fills[3].style.left === fills[1].style.left, fills.map(f => f.className + ' ' + f.style.cssText).join(' | ')); }
+  await press(w, 'Fire at their Command Ship'); await settle(w, 120);
+  check('AS FIRE at their Command Ship: blocked by the first in line, what it takes, the Command Ship untouched, who is next, no counters, no planet cannon',
+    /^FIRE · .* → CMD SHIP 5-2207 BLOCKED BY TANK 5-2219 · FIRST IN LINE IT TAKES 2 · 1 → 0 · DESTROYED CMD SHIP 6 OF 6 · UNTOUCHED NEXT IN LINE TANK 5-2231 · 3 OF 3 COUNTERS ON YOU NONE PLANET CANNON NO · A FLEET TARGET CHARGE/.test(words(w, ticket(w))) && !calls(w, 'mcp_struct_act').length, words(w, ticket(w)));
+  await tpress(w, 'FIRE'); await settle(w, 120);
+  { const c = calls(w, 'mcp_struct_act').at(-1); check('…FIRE signs the attack on their Command Ship, here', !!c && c.args.action === 'attack' && c.args.args.attacker_id === '5-2920' && c.args.args.target_id === '5-2207', JSON.stringify(c)); }
+  w = await boot({ search: '?planet=2-111076&label=raid-2-111076', fix: { mcp_siege_plan: () => { throw new Error('The galaxy is not read yet. Try again in a moment.'); } } });
+  engine(w); await settle(w, 200);
+  from(w, { type: 'rv-armed', struct: '5-2920', action: 'attack', weapon: 'primary' }); await settle(w, 160);
+  check('…a siege plan that cannot be read is said in its words in the drawer', /THE GALAXY IS NOT READ YET/.test(words(w, drawer(w))), words(w, drawer(w)));
+  w = await boot({ search: '?planet=2-8841&label=raid-2-8841' });
+  engine(w); await settle(w, 200);
+  from(w, { type: 'rv-armed', struct: '5-271', action: 'attack', weapon: 'primary' }); await settle(w, 160);
+  check('…an open planet keeps IN REACH and reads no siege', /^IN REACH/.test(words(w, drawer(w))) && !calls(w, 'mcp_siege_plan').length, words(w, drawer(w)));
+  const base0 = w.__FIX__.mcp_raid_state;
+  w = await boot({ search: '?planet=2-111076&label=raid-2-111076', fix: { mcp_raid_state: a => { const v = base0(a); Object.assign(v.snapshot, { raid_status: 'initiated', raiding_fleet: '9-194', raider_id: '1-194', raider_name: 'Meridian', block_start_raid: 0, owner_defenses_secure: true }); return v; } } });
+  engine(w); await settle(w, 200);
+  check('AS your siege before their Command Ship dies: YOUR SIEGE · THEIR CMD SHIP UP · CLOCK NOT ARMED · RETREAT', /YOUR SIEGE THEIR CMD SHIP UP · CLOCK NOT ARMED RETREAT$/.test(words(w, cell(w, 'raid'))), words(w, cell(w, 'raid')));
+}
 
 /* ── The battle log on real-shaped lines (review of v0.3.12: T2) ─────── */
 w = await boot({ search: '?planet=2-105183&label=raid-2-105183' });
@@ -377,7 +515,7 @@ check('…no readings, no roster, no log, and no way to move a fleet there', !ce
 /* ── A raid of yours (your replicant's) ──────────────────────────────── */
 w = await boot({ search: '?planet=2-8841&label=raid-2-8841' });
 told = engine(w); await settle(w, 1100);
-check('your raid: the place in the enemy theme, the raid cell yours', theme(cell(w, 'where')) === 'enemy' && theme(cell(w, 'raid')) === 'player' && /^SHIELDS VULNERABLE YOUR RAID 21 BLOCKS PROOF DIFFICULTY \d+$/.test(words(w, cell(w, 'raid')))
+check('your raid: the place in the enemy theme, the raid cell yours', theme(cell(w, 'where')) === 'enemy' && theme(cell(w, 'raid')) === 'player' && /^SHIELDS VULNERABLE YOUR RAID 21 BLOCKS PROOF DIFFICULTY \d+ RETREAT$/.test(words(w, cell(w, 'raid')))
   && cell(w, 'raid').querySelector('.sui-badge').classList.contains('sui-mod-default'), words(w, cell(w, 'raid')));
 check('…no percentage: a proof has no partial progress', !/%/.test(words(w, $(w, '#mw-hud'))) && !$(w, '#mw-hud .sui-action-bar-progress-bar, #mw-hud .sx-bar'));
 check('…the seats stay where the app puts them (owner left, raider right); only the themes follow the relation', told.some(t => t[0] === 'sides' && t[1].def === 'enemy' && t[1].atk === 'player'));
@@ -428,7 +566,7 @@ check('the way back to a raid warning that opened the window is kept', !!$(w, '#
 /* ── Names hidden ────────────────────────────────────────────────────── */
 w = await boot({ search: '?planet=2-8812&label=raid-2-8812', stored: { 'structs.console.hide-names': '1' } });
 told = engine(w); await settle(w, 1100);
-check('with names hidden another player is their id alone, and no tag', /^ASHFALL$/.test(words(w, cell(w, 'where'))) && told.filter(t => t[0] === 'sides').at(-1)[1].says.owner === 'Owner: 1-61. Opens the dossier', words(w, cell(w, 'where')));
+check('with names hidden another player is their id alone, and no tag', /^ASHFALL$/.test(words(w, cell(w, 'where'))) && told.filter(t => t[0] === 'sides').at(-1)[1].says.owner === 'Owner: 1-61. Opens their page', words(w, cell(w, 'where')));
 w = await boot({ search: '?planet=2-111076&label=raid-2-111076', stored: { 'structs.console.hide-names': '1' } });
 check('…and an unnamed planet of theirs is its id, not their name', /^PLANET 2-111076$/.test(words(w, cell(w, 'where'))) && w.document.title === 'Structs · Map · Planet 2-111076', words(w, cell(w, 'where')) + ' | ' + w.document.title);
 
@@ -436,14 +574,14 @@ check('…and an unnamed planet of theirs is its id, not their name', /^PLANET 2
 w = await boot({ search: '?planet=2-111076&label=raid-2-111076' });
 told = engine(w); await settle(w, 1100);
 check('an unnamed planet is called by its owner in the place cell, the id on hover', /^TERN'S PLANET$/.test(words(w, cell(w, 'where'))) && $(w, '[data-place="2-111076"]').dataset.named === 'owner'
-  && $(w, '[data-place="2-111076"]').title === "Tern's planet 2-111076. Opens its dossier" && !/2-111076/.test(words(w, $(w, '#mw-hud'))), words(w, cell(w, 'where')));
+  && $(w, '[data-place="2-111076"]').title === "Tern's planet 2-111076. Opens its page" && !/2-111076/.test(words(w, $(w, '#mw-hud'))), words(w, cell(w, 'where')));
 check('…and in the window\'s title', w.document.title === "Structs · Map · Tern's planet", w.document.title);
 check('…a guild-mate\'s quiet planet: the player theme, one row, nothing about the Command Ship (online and home), shield and ore alone', theme(cell(w, 'where')) === 'player' && $$(w, '.mw-top .mw-line').length === 1
   && !reading(w, 'command') && !!reading(w, 'shield') && !!reading(w, 'ore') && !reading(w, 'power') && !$(w, '.mw-top .sui-badge') && !$(w, '.mw-top [data-owner]'));
 {
   const sides = told.filter(t => t[0] === 'sides').at(-1)[1];
   check('…you bottom left, the owner bottom right in the player theme (same guild), with nothing selected and no raid', sides.def === 'player' && sides.viewer && sides.viewer.id === '1-194'
-    && sides.says.owner === 'Owner: Tern of OH. Opens the dossier', JSON.stringify(sides));
+    && sides.says.owner === 'Owner: Tern of OH. Opens their page', JSON.stringify(sides));
 }
 await press(w, 'Roster');
 {
@@ -500,5 +638,29 @@ check('a destroyed or offline Command Ship is read in the app\'s word', ['OFFLIN
   check('no sentence explains anything, and no vendor is named', !/Everything said about|Nothing has been said|Claude|Anthropic|OpenAI/i.test(js.replace(/\/\*[\s\S]*?\*\//g, '')));
   const rust = read('src-tauri/src/mcp/raid_view.rs');
   check('the app opens this page for every map window', /pub const WINDOW_PAGE: &str = "console\/map-window\.html";/.test(rust));
+}
+
+/* ── X3: one raid played back (`?raid=<the block its end was recorded at>`) ── */
+{
+  const w = await boot({ search: '?planet=2-223&label=raid-2-223&raid=2600000' });
+  const told = engine(w, { _applyAttacks: p => told.push(['attacks', p]), _applySnapshot: p => told.push(['snap', p]), _state: { generation: 3, snapshot: { planet_id: '2-223', structs: [] } } });
+  await settle(w, 700);
+  check('X3 the window opened on a raid reads THAT raid by its end block', calls(w, 'mcp_raid_replay').length === 1 && JSON.stringify(calls(w, 'mcp_raid_replay')[0].args) === JSON.stringify({ planetId: '2-223', endBlock: 2600000 }), JSON.stringify(calls(w, 'mcp_raid_replay')));
+  const rc = cell(w, 'raid');
+  check('X3 …the raid cell says how it ended from your side (your planet raided: LOST), when, who raided whom, the ore', !!rc && rc.dataset.replay === '2600000' && /^LOST REPLAY · 2026-12-10 KESTREL RAIDED YOU ORE TAKEN 173/.test(words(w, rc)) && theme(rc) === 'enemy' && !/RAIDER WON/.test(words(w, rc)), words(w, rc));
+  check('X3 …the log drawer opens on that raid\'s rows alone', !drawer(w).hidden && /^THE RAID · 3/.test(words(w, drawer(w))) && drawer(w).querySelectorAll('.mw-log-row').length === 3 && !/MINING STARTED/.test(words(w, drawer(w))), words(w, drawer(w)).slice(0, 300));
+  const fed = told.filter(t => t[0] === 'attacks');
+  check('X3 …its shots are handed to the Map Viewer to play, in its generation', fed.length === 1 && fed[0][1].generation === 3 && fed[0][1].attacks.length === 1 && fed[0][1].attacks[0].attacker_id === '5-781', JSON.stringify(fed));
+  await settle(w, 1000);
+  check('X3 …once played, the board is laid back to what stands now', told.some(t => t[0] === 'snap' && t[1].generation === 3), JSON.stringify(told.map(t => t[0])));
+  await press(w, 'End the replay');
+  check('X3 END REPLAY: the cell goes, the log closes, the board is laid again', !cell(w, 'raid') && drawer(w).hidden && told.filter(t => t[0] === 'snap').length >= 2 && !w.MapWindow.state().replay);
+  w.replayRaid(2599000); await settle(w, 200);
+  check('X3 a raid the record does not hold: the backend\'s words with a retry, nothing played', /No raid ended at block 2599000/i.test(words(w, drawer(w))) && /NOT READ/.test(words(w, cell(w, 'raid'))) && told.filter(t => t[0] === 'attacks').length === 1, words(w, drawer(w)));
+}
+/* X3: a window opened without a raid plays none back. */
+{
+  const w = await boot();
+  check('X3 a window opened without a raid plays none back', calls(w, 'mcp_raid_replay').length === 0 && !cell(w, 'raid'));
 }
 done();

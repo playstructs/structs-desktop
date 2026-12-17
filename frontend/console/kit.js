@@ -910,6 +910,101 @@
     return out;
   }
 
-  window.Kit = { el, rowDoor, lv, lvs, agoWords, wide, nm, idWord, sentence, lineWords, add, name, heading, more, health, wattsPair, keepMarks, structName, STRUCT_SHORT, raidEnd, alphaText, P, L, T, D, U, LN, sp, B, ic, sic, btn, disable, chip, chips, link, back, row, tight, flow, whole, col, stack, bx, bxrow, grid, cols3, sec, kv, stat, bar, bat, charge, pp, ibox, door, planetDoor, personDoors, place, placeText, places, dot,
+  /* ── A: the object page's pieces (shell.js mounts the page; Obj.register supplies a kind's body) ──────────────
+     trail([{label, act}]) · objTabs(names, on, shut, go) · objHead({art, name, kind, line, right, doors}) · objActs(acts) */
+  /* ‹ ROSTER ▸ MERIDIAN ▸ DOCKSIDE. The chevron goes back one crumb (back()), each crumb but the last is pressed. */
+  function trail(crumbs, backAct) {
+    const r = el('nav', 'ln sx-trail'); r.setAttribute('aria-label', 'Trail');
+    const list = (crumbs || []).filter(Boolean);
+    if (backAct && list.length > 1) {
+      const b = wire(el('a', 'sui-nav-btn sx-trail-back'), backAct);
+      b.setAttribute('aria-label', 'Back to ' + String(list[list.length - 2].label || ''));
+      b.append(ic('chevron-left'));
+      r.append(b);
+    }
+    list.forEach((c, i) => {
+      if (i) r.append(L('▸', 'hint'));
+      const last = i === list.length - 1, text = up(c.label == null || c.label === '' ? '—' : c.label);
+      if (last) { const l = L(text); l.classList.add('el'); l.title = text; l.setAttribute('aria-current', 'page'); r.append(l); }
+      else { const a = link(text, c.act || '#'); a.classList.add('sx-trail-crumb'); a.title = text; r.append(a); }
+    });
+    return r;
+  }
+  /* The object's own tabs, under its heading. A tab in `shut` ({NAME: reason}) is drawn shut: pressed, it says why. */
+  function objTabs(names, on, shut, go) {
+    const r = el('div', 'sx-objtabs'), why = el('span', 'sui-text-label sui-text-hint sx-objtabs-why');
+    r.setAttribute('role', 'tablist');
+    for (const n of names || []) {
+      const reason = shut && shut[n], a = el('a', 'sui-screen-nav-item' + (n === on ? ' sui-mod-active' : ''), n);
+      a.setAttribute('role', 'tab'); a.setAttribute('aria-selected', String(n === on)); a.dataset.tab = n;
+      if (n === on) a.setAttribute('aria-current', 'page');
+      if (reason) {
+        a.href = '#'; a.classList.add('sx-shut'); a.setAttribute('aria-disabled', 'true'); a.title = up(reason); a.setAttribute('aria-label', n + ': ' + reason);
+        a.addEventListener('click', e => { e.preventDefault(); why.textContent = n + ' · ' + up(reason); if (window.Kit.say) window.Kit.say(n + ': ' + reason); });
+      } else if (typeof go === 'function') wire(a, () => go(n));
+      else a.href = go ? go(n) : '#';
+      r.append(a);
+    }
+    r.append(sp(), why);
+    return r;
+  }
+  /* The heading: the art, the NAME in the display face (an H2), its KIND under it in the accent display face, one line
+     of state; what leads elsewhere at the right. Returns the node; .kind and .line are the places filled later. */
+  function objHead(o) {
+    o = o || {};
+    const name = D(up(o.name == null ? '' : o.name)); name.classList.add('el', 'sx-objhead-name'); name.title = String(o.name == null ? '' : o.name); heading(name, 2);
+    const kind = el('div', 'ln sx-objhead-kind'), line = el('div', 'ln sx-objhead-line');
+    add(kind, [typeof o.kind === 'string' ? D(up(o.kind), 'accent') : o.kind]); add(line, o.line || []);
+    const text = el('div', 'col sx-objhead-id'); text.append(name, kind, line);
+    const doors = o.doors && o.doors.filter(Boolean).length ? add(el('span', 'sx-objhead-doors'), o.doors) : null;
+    const side = o.right || doors ? add(el('div', 'col sx-objhead-side'), [o.right, doors]) : null;
+    const h = add(el('div', 'sx-objhead'), [o.art, text, side]);
+    h.kind = kind; h.line = line; h.nameNode = name;
+    return h;
+  }
+  /* ACTIONS at the foot: [{label, act, tone, shut, name}] (or [label, act, tone]). The first open one is primary; a shut
+     act is drawn disabled with its true reason beside it. Every act opens its ticket over the page. */
+  function objActs(acts) {
+    const list = (acts || []).filter(Boolean).map(a => (Array.isArray(a) ? { label: a[0], act: a[1], tone: a[2] } : a));
+    if (!list.length) return null;
+    const line = el('div', 'ln sx-objacts'), why = [];
+    let first = true;
+    for (const a of list) {
+      const b = btn(a.label, a.tone || (first && !a.shut ? 'primary' : 'secondary'), a.shut ? null : a.act, !!a.shut);
+      if (!a.shut) first = false;
+      if (a.name) b.setAttribute('aria-label', a.name);
+      if (a.shut) { b.title = up(a.shut); b.setAttribute('aria-label', (a.name || a.label) + ': ' + a.shut); why.push(up(a.label) + ' · ' + up(a.shut)); }
+      b.dataset.act = a.key || a.label;
+      line.append(b);
+    }
+    if (why.length) { const w = L(why.join(' · '), 'hint'); w.classList.add('el', 'sx-objacts-why'); w.title = why.join(' · '); line.append(sp(), w); }
+    const s = sec('ACTIONS', line); s.classList.add('sx-objacts-sec'); s.dataset.sec = 'ACTIONS';
+    return s;
+  }
+
+  window.Kit = { el, rowDoor, trail, objTabs, objHead, objActs, lv, lvs, agoWords, wide, nm, idWord, sentence, lineWords, add, name, heading, more, health, wattsPair, keepMarks, structName, STRUCT_SHORT, raidEnd, alphaText, P, L, T, D, U, LN, sp, B, ic, sic, btn, disable, chip, chips, link, back, row, tight, flow, whole, col, stack, bx, bxrow, grid, cols3, sec, kv, stat, bar, bat, charge, pp, ibox, door, planetDoor, personDoors, place, placeText, places, dot,
     table, chk, radios, input, entry, field, step, card, alert, stepline, bars, loading, empty, failed, num, watts, ago, span, alpha, clock, up, put };
+
+  /* ── A2: a recorded series as a line ──────────────────────────────────────────────────────────────────────────
+     series(values, {h, color, label}) → the stepline of a series that may hold gaps: a slot never recorded is null,
+     never 0. The stretch before the first reading is left empty (time keeps its place); a gap after it carries the
+     last reading. Nothing recorded → null (the caller says so in words). */
+  function series(values, o) {
+    o = o || {};
+    const v = (values || []).map(x => (typeof x === 'number' && Number.isFinite(x) ? x : null));
+    const first = v.findIndex(x => x != null);
+    if (first < 0) return null;
+    const seen = v.filter(x => x != null), lo = Math.min(0, ...seen), hi = Math.max(...seen), span_ = hi - lo || 1;
+    const w = 200, h = o.h || 32, dx = w / v.length, y = x => Math.round(h - 2 - ((x - lo) / span_) * (h - 4));
+    let last = v[first], d = 'M' + Math.round(first * dx) + ' ' + y(last);
+    for (let i = first; i < v.length; i++) { if (v[i] != null) last = v[i]; d += 'V' + y(last) + 'H' + Math.round((i + 1) * dx); }
+    const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), p = document.createElementNS(NS, 'path');
+    svg.setAttribute('class', 'sx-chart sx-series'); svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h); svg.setAttribute('height', h);
+    svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('shape-rendering', 'crispEdges');
+    svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', o.label || 'Chart');
+    p.setAttribute('d', d); p.setAttribute('fill', 'none'); p.setAttribute('stroke', 'var(--' + (o.color || 'accent-primary') + ')'); p.setAttribute('stroke-width', '2');
+    svg.append(p);
+    return svg;
+  }
+  window.Kit.series = series;
 })();

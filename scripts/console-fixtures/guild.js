@@ -61,7 +61,7 @@
       ok: true, guild_id: '0-7', name: 'Tidewright', chain_name: '', owner: '1-700', levers: levers({ '*': 'not a member' }), names: { '1-700': 'Mole' },
       signed_as: { as: 'primary', player_id: ME, address: 'structs1you', founder: false }, endpoint: '', pfp: '', entry_rank: 101, entry_substation_id: '4-70', primary_reactor_id: '3-2',
       join_minimum: '0', bypass_by_request: 'member', bypass_by_invite: 'permissioned', convert_in_fee: '0.000000000000000000', convert_out_fee: '0.020000000000000000',
-      rank_sale: { base_price: '0', step_increase: '0', minimum_rank: '0', join_enabled: false }, member_count: 1204, officers: [{ player_id: '1-700', rank: 1 }], grants: [], rank_grants: [],
+      rank_sale: { base_price: '25000000', step_increase: '1000000', minimum_rank: '90', join_enabled: true }, member_count: 1204, officers: [{ player_id: '1-700', rank: 1 }], grants: [], rank_grants: [],
       permission_coverage: { direct: true, rank: true, applications: true, direct_error: null, rank_error: null, applications_error: null }, pending: [],
       me: { player_id: ME, member: false, rank: null, owner: false, direct_bits: [], rank_bits: [], admin: false, key_bits: ['play'] },
     },
@@ -229,6 +229,10 @@
     { guild_id: '0-6', totals: totals(1, 0, 5, 0), marks: [] },
   ];
 
+  /* diplomacy.rs `series`: one value a 6-hour slot over the fourteen days (null where there is no record: the first day). */
+  const BINS = Array.from({ length: 56 }, (_, i) => Math.floor(now - 14 * 86400000 + i * 21600000));
+  const series = id => { const k = { '0-12': [7, 9], '0-9': [2, 1], '0-31': [40, 36] }[id] || [0, 0];
+    return { ore_taken: BINS.map((b, i) => (i < 4 ? null : (i * k[0]) % 61)), ore_lost: BINS.map((b, i) => (i < 4 ? null : (i * k[1]) % 53)) }; };
   const founding = { state: null };
   const foundPreview = c => {
     const short = c.name === 'Poor Guild';
@@ -266,10 +270,16 @@
       if (a.guildId !== G) return { guild_id: a.guildId, height: 2612440, count: 1, dated: 1, members: [{ player_id: '1-700', name: 'Mole', tag: 'TW', pfp: null, last_action_block: 2612400, quiet_blocks: 40 }] }; return { guild_id: G, height: 2612440, block_secs: 6, count: members.length, dated: members.length - 1, members: copy(members) }; },
     terminal_guild_membership: a => Object.assign(copy(membership), { guild_id: a.guildId }),
     terminal_guild_inbox: inbox,
+    /* guild_membership.rs `doors`: invited by Tidewright and Dockside (the inbox), a request standing at Cinder Works,
+       Kelp Row open by stake, every other guild by request. */
     terminal_guild_door: a => (a.guildId === G
       ? { guild_id: G, policy, me: membership.me, doors: [], infused: null, impact: null, pending_elsewhere: 1 }
-      : { guild_id: a.guildId, policy: Object.assign({}, policy, { label: 'application', request: 'member' }), me: { player_id: ME, guild_id: G, member: false, owner: false, owns_own_guild: false, rank: null, can_invite: false, can_answer: false, can_kick: false, can_set_rank: false },
-        doors: [{ action: 'request', label: 'Ask to join', primary: true, enabled: true, why: null }, { action: 'rank', label: 'Buy a rank', primary: false, enabled: false, why: 'rank sale is closed to non-members' }], infused: null, impact: copy(impact), pending_elsewhere: 1 }),
+      : { guild_id: a.guildId, policy: Object.assign({}, policy, { label: a.guildId === '0-19' ? 'open' : 'application', request: 'member', direct_open: a.guildId === '0-19', minimum: a.guildId === '0-19' ? '500000000' : policy.minimum, entry_substation: a.guildId === '0-7' ? '4-70' : '4-120', rank_join: a.guildId === '0-7' }),
+        me: { player_id: ME, guild_id: G, member: false, owner: false, owns_own_guild: false, rank: null, can_invite: false, can_answer: false, can_kick: false, can_set_rank: false },
+        doors: ['0-7', '0-9'].includes(a.guildId) ? [{ action: 'accept_invite', label: 'Accept invite', primary: true, enabled: true, why: null }, { action: 'decline_invite', label: 'Decline', primary: false, enabled: true, why: null }]
+          : a.guildId === '0-12' ? [{ action: 'request_revoke', label: 'Withdraw request', primary: false, enabled: true, why: null }]
+          : a.guildId === '0-19' ? [{ action: 'join', label: 'Join', primary: true, enabled: true, why: null }, { action: 'request', label: 'Ask to join', primary: false, enabled: true, why: null }]
+          : [{ action: 'request', label: 'Ask to join', primary: true, enabled: true, why: null }, { action: 'rank', label: 'Buy a rank', primary: false, enabled: false, why: 'rank sale is closed to non-members' }], infused: null, impact: copy(impact), pending_elsewhere: 1 }),
     terminal_guild_admin_preview: preview,
     terminal_guild_admin: a => { const p = preview(a); if (!p.ok) throw 'refused: ' + p.problems.join('; '); return { ok: true, signed_as: p.signed_as, summary: p.summary, preview: p, tx: 'A1B2C3D4E5F60718293A' }; },
     terminal_rank_quote: a => (a.targetRank < 50
@@ -329,12 +339,194 @@
       : { query: a.query, hits: [], why: 'no player or guild is named ' + a.query }),
 
     mcp_diplomacy: a => ({ window: a.window || '14d', now_ms: now, from_ms: now - 14 * 86400000, bin_ms: 21600000, bins: [], block_ms: 6000, first_record_ms: now - 12.7 * 86400000, record_from_ms: now - 12.7 * 86400000, gap_until_ms: now - 12.7 * 86400000,
-      guilds: a.guild ? copy(dipGuilds.filter(g => g.guild_id === a.guild)).map(g => Object.assign(g, { series: {} })) : copy(dipGuilds), lists: combat() }),
+      ...(a.guild ? { bins: BINS } : {}), guilds: a.guild ? copy(dipGuilds.filter(g => g.guild_id === a.guild)).map(g => Object.assign(g, { series: series(g.guild_id) })) : copy(dipGuilds), lists: combat() }),
     mcp_war_targets: a => ({ rows: [
       { player: '1-2788', name: 'Kestrel', planet: '2-5851', guild: a.filter.guild, standing: 'rival', stored_ore: 912, shield: 3, defenders: 2, score: 61.3, window: { kind: 'cmd_offline', open: true, words: 'open · Command Ship offline' }, gate: { picked: true, blocked_by: null }, reach: { ambit: 'land', raiders: 3, of: 16 } },
       { player: '1-2790', name: 'Ember', planet: '2-8851', guild: a.filter.guild, standing: null, stored_ore: 310, shield: 9, defenders: 4, score: 22, window: { kind: 'absent', open: false, words: 'shut' }, gate: { picked: false, blocked_by: 'ore 310 · min 1,000' }, reach: { ambit: null, raiders: null, of: 16 } }],
       total: 27, page: a.page || 0, page_size: 25, pages: 2, sort: a.sort, counts: { raidable: 27, picked: 5, window_open: 8, rivals: 3 }, at_block: 2612440, scanned_at_ms: now - 240000, gaps: [] }),
     mcp_config_set: a => { const l = combat(), p = a.payload; l.rival_guilds = l.rival_guilds.filter(r => r.guild_id !== p.id); l.allied = l.allied.filter(r => r.guild_id !== p.id);
       if (p.standing === 'rival') l.rival_guilds.push({ guild_id: p.id, label: p.label }); else if (p.standing === 'ally' || p.standing === 'partner') l.allied.push({ guild_id: p.id, kind: p.standing }); return { ok: true, lists: l }; },
+  });
+
+  /* ── C (app round 5): the grid every guild page reads (mcp/power_grid.rs `mcp_grid_stations`), and the raided planet as
+     it stands for FIRE and GUARD (mcp_raid_state → spectator.rs snapshot). ── */
+  const OHG = { id: G, name: 'Orbital Hydro' }, TWG = { id: '0-7', name: 'Tidewright' };
+  const gst = (id, o) => Object.assign({ id, name: null, owner: '', owner_name: null, closing: false, entry_of: [], load_mw: 0, connection_max_mw: 0, dark: 0, guild_count: 1, guilds: [] }, o,
+    o.capacity_mw == null ? {} : { usable_mw: o.capacity_mw * 0.9 - (o.load_mw || 0), usable_total_mw: o.capacity_mw * 0.9, players_read: o.connections });
+  Object.assign(window.__FIX__, {
+    mcp_grid_stations: { ok: true, player_id: ME, sources: [], allocations: [], stations: [
+      gst('4-9', { name: 'OH Entry', owner: G, owner_name: 'Orbital Hydro', entry_of: [OHG], capacity_mw: 15000000, share_mw: 5000, connections: 3104, drawn_mw: 13000000, dark: 1, guilds: [Object.assign({ members: 3100, dark: 1 }, OHG)] }),
+      gst('4-8', { name: 'OH Elites', owner: G, owner_name: 'Orbital Hydro', capacity_mw: 9000000, share_mw: 500000, connections: 18, drawn_mw: 5700000, guilds: [Object.assign({ members: 18, dark: 0 }, OHG)] }),
+      gst('4-70', { name: 'TW Entry', owner: '0-7', owner_name: 'Tidewright', entry_of: [TWG], capacity_mw: 250000000, share_mw: 250000, connections: 1188, drawn_mw: 139000000, guilds: [Object.assign({ members: 1188, dark: 0 }, TWG), Object.assign({ members: 12, dark: 0 }, OHG)] })] },
+    mcp_raid_state: a => (a.planetId !== '2-223' ? { ok: false, reason: 'no raid reading for ' + (a.planetId || a.fleetId) } : { ok: true, snapshot: {
+      planet_id: '2-223', owner: ME, raider_id: '1-2788', owner_charge: 5, raider_charge: 2,
+      struct_types: { 1: { class_name: 'Command Ship', primary_weapon_ambits: 16, primary_weapon_damage: 2, primary_weapon_charge: 3, defend_change_charge: 1 }, 7: { class_name: 'Tank', primary_weapon_ambits: 4, primary_weapon_damage: 2, primary_weapon_charge: 3, defend_change_charge: 1 }, 9: { class_name: 'Frigate', primary_weapon_ambits: 24, primary_weapon_damage: 2 } },
+      structs: [{ id: '5-1', type_id: 1, owner: ME, side: 'defender', ambit: 'space', category: 'fleet', built: true, destroyed: false, health: 6 },
+        { id: '5-812', type_id: 7, owner: ME, side: 'defender', ambit: 'land', category: 'fleet', built: true, destroyed: false, health: 3, protects: null },
+        { id: '5-901', type_id: 9, owner: '1-2788', side: 'attacker', ambit: 'space', category: 'fleet', built: true, destroyed: false, health: 3 }] } }),
+  });
+})();
+
+/* ── C2 (app round 5): the reads the guild pages gained. Shapes: onboarding.rs `terminal_onboarding` (guilds[]: players
+   counts humans with no filter, replicants the watermark's), charts.rs `terminal_chart_series` source `stat` (fuel =
+   Alpha infused, capacity = power, per guild), tools/board_pages.rs `mcp_object_records` (a player's chain record, its
+   gridAttributes.ore = stored ore). Each wraps what another fixture set may already answer. ── */
+(function () {
+  'use strict';
+  const F = window.__FIX__;
+  const prevBoard = F.terminal_onboarding;
+  F.terminal_onboarding = a => {
+    const base = typeof prevBoard === 'function' ? prevBoard(a) : prevBoard || { guilds: [] };
+    const mine = [{ id: '0-7', name: 'Tidewright', tag: 'TW', status: 'ok', players: 64, replicants: 1140, active: 41 }, { id: '0-1', name: 'Orbital Hydro', tag: 'OH', status: 'ok', players: 2210, replicants: 2868, active: 640 }];
+    return Object.assign({}, base, { guilds: mine.concat(((base && base.guilds) || []).filter(g => !mine.some(m => m.id === g.id))) });
+  };
+  const prevSeries = F.terminal_chart_series;
+  F.terminal_chart_series = a => {
+    const reqs = a.series || [], n = a.points || 160, ours = reqs.some(q => q.source === 'stat' && q.subject === '0-7' && (q.metric === 'fuel' || q.metric === 'capacity'));
+    if (!ours) return typeof prevSeries === 'function' ? prevSeries(a) : prevSeries;
+    const values = q => Array.from({ length: n }, (_, i) => (i < 8 ? null : q.metric === 'fuel' ? 30600000000 + Math.round((1300000000 * (i - 8)) / (n - 9)) : 250000000));
+    return { start_ms: Date.now() - a.windowS * 1000, end_ms: Date.now(), step_ms: (a.windowS * 1000) / n, series: reqs.map(q => (q.source === 'stat' && q.subject === '0-7' ? { source: 'stat', metric: q.metric, subject: q.subject, unit: q.metric === 'fuel' ? 'alpha' : 'power', label: q.metric + ' · 0-7', values: values(q), samples: n } : { source: q.source, metric: q.metric, subject: q.subject, error: 'not recorded' })) };
+  };
+  const ORE = { '1-12': 880, '1-61': 96, '1-194': 412, '1-322': 210, '1-907': 64, '1-1560': 0, '1-702': 44, '1-3310': 0, '1-4127': 0, '1-455': 0, '1-5200': 31 };
+  const prevRecords = F.mcp_object_records;
+  F.mcp_object_records = a => {
+    const ids = a.ids || [];
+    if (!ids.some(id => /^1-\d+$/.test(id))) return typeof prevRecords === 'function' ? prevRecords(a) : prevRecords;
+    const other = typeof prevRecords === 'function' ? prevRecords({ ids: ids.filter(id => !/^1-\d+$/.test(id)) }) : null;
+    return { source: 'Configured chain LCD', records: ids.map(id => (!/^1-\d+$/.test(id) ? ((other && other.records) || []).find(r => r.id === id) || { id, path: '/structs/x/' + id, error: 'not found', absent: true }
+      : Object.prototype.hasOwnProperty.call(ORE, id) ? { id, path: '/structs/player/' + id, record: { Player: { id }, gridAttributes: { ore: String(ORE[id]), capacity: '0', load: '0' } }, height: 2612440 }
+      : { id, path: '/structs/player/' + id, error: 'rpc error: object not found', absent: true })) };
+  };
+  /* ticket_acts.rs `send` from your own vault to a player by id (the Assets room's act): who signs, or the refusal. */
+  const prevTicket = F.mcp_ticket_preview;
+  F.mcp_ticket_preview = a => {
+    if (!a || a.act !== 'send') return typeof prevTicket === 'function' ? prevTicket(a) : prevTicket;
+    const to = ((a.args && a.args.to) || [])[0] || {}, held = a.args.denom === 'ualpha' ? 2418000000 : a.args.denom === 'uguild.0-1' ? 4200000000 : 900000000;
+    const signer = { held: true, label: 'You', id: '1-194', index: 0, kind: 'primary', via: 'owner', words: 'You · 1-194 · your vault' };
+    const base = { act: 'send', signs: [{ msg: 'send', count: 1 }], signs_words: 'send 1 · 1 signature', signatures: 1, steps: [], built_at_block: 2612440, signs_as: signer, signs_as_list: [signer], signers: {},
+      plan: { label: 'Send ' + to.amount / 1e6 + ' to ' + to.player, key: 'cmd-enter' }, effect: [{ label: 'You', value: held / 1e6 + ' → ' + (held - to.amount) / 1e6 }], balance: held };
+    return to.amount > held ? Object.assign(base, { refusal: { words: 'Send not sent · ' + to.amount / 1e6 + ' of ' + held / 1e6 + ' held', code: 'balance' } }) : base;
+  };
+  const prevSign = F.mcp_ticket_sign;
+  F.mcp_ticket_sign = a => (a && a.act === 'send' ? { ok: true, key: 'send-1', result: { words: 'Sent ' + a.args.to[0].amount / 1e6 + ' to ' + a.args.to[0].player, block: 2612441, signed_at_block: 2612441 }, steps: [{ msg: 'send', done: true }] } : typeof prevSign === 'function' ? prevSign(a) : prevSign);
+})();
+
+/* ── C3 ── */
+(function () {
+  'use strict';
+  /* C3: this guild's members on their ONE player page (dossier.js + objects.js, loaded after intel.js and objects.js): the
+     roster's own people by the same ids, so a Members row opens THIS guild's Tern 1-61 at its GUILD tab (intel.js's sample
+     names 1-61 Marrow of Tidewright). On the merged page the object pages' sample wraps this answer in the Guild room.
+     Anyone not on this roster keeps the answer before this file. */
+  const F = window.__FIX__, G = '0-1', ME = '1-194', ORE = { '1-12': 880, '1-61': 96, '1-322': 210, '1-907': 64, '1-1560': 0, '1-702': 44, '1-3310': 0, '1-4127': 0, '1-455': 0, '1-5200': 31 };
+  const roster = F.terminal_guild_members, rosterOf = id => { if (id === ME) return null; const r = typeof roster === 'function' ? roster({ guildId: G }) : roster; return ((r && r.members) || []).find(x => x && x.player_id === id && x.rank != null) || OUT[id] || null; };
+  /* Who invited you to Tidewright (the inbox's proposer): named by their own record. */
+  const OUT = { '1-700': { player_id: '1-700', name: 'Mole', rank: 1, guild: '0-7', planet_id: '2-700', fleet_id: '9-700', substation_id: '4-70' } };
+  const entityOf = x => ({ Player: { id: x.player_id, index: x.player_id.slice(2), guildId: x.guild || G, guildRank: String(x.rank), substationId: x.substation_id || '', creator: 'structs1' + x.name.toLowerCase(),
+    primaryAddress: 'structs1' + x.name.toLowerCase(), planetId: x.planet_id || '', fleetId: x.fleet_id || '', name: x.name, pfpClientRenderAttributes: '' },
+    gridAttributes: { ore: String(ORE[x.player_id] || 0), capacity: '600000', load: '200000', structsLoad: '80000' }, playerInventory: { rocks: { denom: 'ualpha', amount: '0' } } });
+  /* The answer before this file. On the merged page this file loads before intel.js and shared.js, so theirs is found when
+     asked (_merge.js: a file reading while it loads gets the answer that is not its own). */
+  const before = (cmd, kept) => (typeof kept === 'function' ? kept : typeof window.__FIXTURE__ === 'function' ? (() => { window.__FIXTURE__('guild'); try { return F[cmd]; } finally { window.__FIXTURE__(''); } })() : null);
+  const prevProfile = F.mcp_player_profile, prevDetail = F.mcp_player_detail, notFound = () => { throw new Error('rpc error: object not found'); };
+  const elseProfile = a => { const f = before('mcp_player_profile', prevProfile); return typeof f === 'function' ? f(a) : prevProfile || notFound(); };
+  const elseDetail = a => { const f = before('mcp_player_detail', prevDetail); return typeof f === 'function' ? f(a) : prevDetail || notFound(); };
+  F.mcp_player_profile = a => { const x = rosterOf(a.player); if (!x) return elseProfile(a);
+    return { player_id: x.player_id, entity: entityOf(x), guild: x.guild ? { id: x.guild, guild_id: x.guild, name: 'Tidewright', tag: 'TW' } : { id: G, guild_id: G, name: 'Orbital Hydro', tag: 'OH' }, ore_stats: { player_id: x.player_id, mined: '0', seized: '0', forfeited: '0' }, planets_completed: { count: 0 }, raids_launched: { count: 0 }, activity: null, infusions: [], allocations: [] }; };
+  F.mcp_player_detail = a => { const x = rosterOf(a.player); if (!x) return elseDetail(a);
+    return { player_id: x.player_id, index: null, name: x.name, role: 'primary', entity: entityOf(x), struct_ids: [], struct_count: 0, structs_available: true, structs_error: null }; };
+})();
+
+/* ── Z2 (app round 5): Guild command for North Ring 0-16, read as your founder ASHFALL OPS (guild_command.rs signs_as,
+   session_key): no rally open by default; a test lays one on. ── */
+(function () {
+  'use strict';
+  const F = window.__FIX__, now = Date.now(), NR = '0-16', ASH = '1-5124';
+  const prev = F.mcp_guild_command;
+  F.mcp_guild_command = a => (a.guild !== NR ? (typeof prev === 'function' ? prev(a) : prev) : {
+    guild: NR, tip: 2612440, me: { player: ASH, rank: 1, rights: { rally: true, direct: false, publish: false, set_ladder: false } },
+    ladder: { set_ladder: 1, rally: 50, direct: 1, publish: 1, by: ASH, at_ms: now - 3600000 }, ladder_words: { rally: 'posting a rally: rank 50 and better', direct: 'directing the Cluster: rank 1', publish: 'publishing: rank 1' },
+    audience: { needs_you: 1, room_only: 0, members: 2 }, owner: ASH, rallies: [], rally_outcome: null, rally_room_id: '!nr:matrix.nr.test', rally_user_id: '@1-5124:matrix.nr.test',
+    signs_as: { label: 'Ashfall Ops', id: ASH, index: 3015, kind: 'founder' }, session_key: NR + '#' + ASH, draft: [], standings: [], priority: null, plans: [], answered: {}, log: [] });
+})();
+
+/* AG (app round 8): FOUND as one ticket (mcp/guild_founding.rs `preview` on route "existing"/"none": found → policy →
+   name → picture, the reactors with their jailed validators, the stations you may connect players to), the guild server
+   check (terminal_found_check_endpoint → guild_founding::check_endpoint) and your infusions (mcp_infusions,
+   tools/infusions.rs: every reactor with its validator's state, and what you have infused where). */
+(function () {
+  'use strict';
+  const F = window.__FIX__, ME = '1-194', G = '0-1', now = Date.now();
+  const copy = v => JSON.parse(JSON.stringify(v));
+  const REACTORS = [
+    { id: '3-1', moniker: 'Hydro Core', jailed: false, bonded: true, commission: 0.04, tokens: '1200000000000', guilds: [G], validator_fee: 0.05, website: '', owner: '1-1', infusers: 40, rank: 1, share: 0.5 },
+    { id: '3-2', moniker: 'Cinder', jailed: false, bonded: true, commission: 0.06, tokens: '900000000000', guilds: ['0-12'], validator_fee: 0.05, website: '', owner: '1-3', infusers: 22, rank: 2, share: 0.375 },
+    { id: '3-19', moniker: 'Dross', jailed: true, bonded: false, commission: 0.02, tokens: '300000000000', guilds: [], validator_fee: 0.1, website: '', owner: '1-9', infusers: 0, rank: 0, share: 0 },
+  ];
+  const sub = (id, name, access, cap, load, n) => ({ id, owner: access === 'owner' ? ME : '0-1', name, deleting: false, access, capacity_mw: cap, load_mw: load, connections: n,
+    share_now_mw: n ? (cap * 0.9 - load) / n : cap * 0.9 - load, each_mw: (cap * 0.9 - load) / (n + 5), here: id === '4-9', founder_ok: access === 'owner' });
+  const STATIONS = [sub('4-40', 'Vanta Yard', 'owner', 10000000, 800000, 182), sub('4-8', 'OH Elites', 'grant', 2000000, 1420000, 18), sub('4-9', 'OH Entry', 'none', 30000000, 28800000, 3104)];
+  const POLICY = { application: [['join_minimum', { amount: '18446744073709551615' }], ['bypass_request', { level: 'permissioned' }], ['bypass_invite', { level: 'permissioned' }]],
+    invite: [['join_minimum', { amount: '18446744073709551615' }], ['bypass_invite', { level: 'permissioned' }]], stake: [['join_minimum', { amount: '5000000' }], ['bypass_invite', { level: 'permissioned' }]], open: [['bypass_invite', { level: 'permissioned' }]] };
+  const LABEL = { founder_create: 'Create the founder', founder_fund: 'Fund the founder', founder_grant: 'Let the founder use your substation', found: 'Found the guild', policy: 'Set who may join', name: 'Name the guild', pfp: 'Set the guild\'s picture', controls: 'Give you the guild\'s controls' };
+  /* The primary owns no guild (Sable owns Orbital Hydro); `F.__found_owns` stands in for one that does. */
+  function foundPreview(c0) {
+    const c = Object.assign({ name: '', tag: '', members: 5, policy: 'application', stake_ualpha: 0, founder: '', reactor: '', substation: '', hosting: 'none', endpoint: '', logo: '' }, c0 || {});
+    const byNew = c.founder === 'new', owns = F.__found_owns || null, problems = [], warnings = [];
+    if (!c.name.trim()) problems.push('name the guild'); else if (c.name.trim().length < 3) problems.push('name: at least 3 characters');
+    if (owns && !byNew) problems.push('you own ' + owns + '; an owner cannot found another guild, but a founder can');
+    const reactor = REACTORS.find(r => r.id === (c.reactor || '3-1')) || null;
+    if (!reactor) problems.push('no reactor ' + c.reactor + ' on chain'); else if (reactor.jailed) problems.push('the validator of ' + reactor.id + ' is jailed');
+    const picked = /^4-/.test(c.substation) ? STATIONS.find(s => s.id === c.substation) || null : null;
+    if (/^4-/.test(c.substation)) {
+      if (!picked) problems.push('no substation ' + c.substation + ' on chain');
+      else if (byNew && picked.access !== 'owner') problems.push(picked.id + ': a founder can only be handed a substation you own');
+      else if (picked.access === 'none') problems.push(picked.id + ': you hold no substation_connection grant');
+    } else if (c.substation === 'none') warnings.push('no entry substation: joiners get no connection until you set one');
+    if (c.name === 'Poor Guild') problems.push('your vault holds 1.2α; founding needs 2α');
+    if (c.hosting === 'self' && !/^https:\/\/\S{8,}$/.test(c.endpoint)) problems.push('self-hosted: give the https URL your guild.json will be served from');
+    if (c.hosting !== 'self') warnings.push('no sign-up site: new players can only join from a client that already plays');
+    const route = c.substation === 'none' ? 'none' : /^4-/.test(c.substation) ? 'existing' : 'personal', grant = byNew && !!picked && picked.access === 'owner';
+    const ids = (byNew ? ['founder_create', 'founder_fund'].concat(grant ? ['founder_grant'] : []) : []).concat(['found', 'policy', 'name'], c.logo.trim() ? ['pfp'] : [], byNew ? ['controls'] : []);
+    return { ok: !problems.length, problems, warnings, issues: problems.map(t => ({ level: 'block', text: t, fix: 'identity' })).concat(warnings.map(t => ({ level: 'warn', text: t, fix: 'signup' }))),
+      choices: Object.assign({}, c, { tag: c.tag || 'DU', founder: c.founder || '' }),
+      founder: { player_id: ME, guild_id: G, rank: 3, owns, vault_ualpha: c.name === 'Poor Guild' ? '1200000' : '2418000000', replicants_stay: byNew ? 0 : 182, draw_mw: 141000, capacity_mw: 0, spare_mw: 0,
+        substation_now: '4-9', share_now_mw: 166000, moves: true, substation_after: picked ? picked.id : '', share_after_mw: picked ? picked.share_now_mw : 0, online_after: true, unpowered_steps: 0, by_founder: byNew,
+        primary: { guild_id: G, rank: 3, substation: '4-9', share_mw: 166000, draw_mw: 141000 },
+        founder_new: byNew ? { index: 3031, name: 'Vanta-031', fund_ualpha: '2000000', grant_substation: grant ? picked.id : '' } : null },
+      reactor: reactor ? copy(reactor) : null, reactors: copy(REACTORS),
+      substation: { choice: c.substation || 'new', picked: picked ? copy(picked) : null, options: copy(STATIONS) },
+      power: { members: 5, member_choices: [5, 10, 25, 50], p75_draw_mw: 2180000, headroom: 1.5, allocation_mw: 0, share_alone_mw: 0, share_full_mw: 0, infuse_ualpha: '0', route, route_auto: true, routes: {} },
+      cost: { founding_ualpha: '2000000', burned_ualpha: '1000000', collateral_ualpha: '1000000', infuse_ualpha: '0', total_ualpha: '2000000' },
+      treasury: { guild_id: '0-41', denom: 'uguild.0-41', vault_tokens: '1000000', collateral_ualpha: '1000000', convert_in_fee: '0', convert_out_fee: '0', capacity_mw: 0, join_minimum: 0, entry_rank: 101 },
+      policy: { actions: (POLICY[c.policy] || []).map(([action, args]) => ({ action, args })) },
+      steps: ids.map(id => ({ id, label: LABEL[id], status: 'pending', tx: '', error: '' })), guild_json: { guild: { schema_version: 1, id: '0-?', name: c.name } }, resuming: null };
+  }
+  const founding = { state: null, running: false };
+  Object.assign(F, {
+    terminal_found_plan_get: () => ({ label: '', state: copy(founding.state), running: !!founding.state && founding.running === true, queued: false }),
+    terminal_found_plan_preview: a => foundPreview(a.choices || {}),
+    terminal_found_plan_start: a => {
+      if (!founding.state) {
+        const p = foundPreview(a.choices || {});
+        if (!p.ok) throw 'refused: ' + p.problems.join('; ');
+        founding.state = { founder: ME, choices: p.choices, route: p.power.route, reactor_id: p.reactor.id, infuse_ualpha: 0, allocation_mw: 0, allocation_id: '', substation_id: /^4-/.test(p.choices.substation) ? p.choices.substation : '', guild_id: '',
+          steps: p.steps.map((s, i) => Object.assign({}, s, i ? {} : { status: 'running' })), started_ms: now, updated_ms: now };
+      }
+      founding.running = true;
+      return { label: '', state: copy(founding.state), running: true, queued: false };
+    },
+    terminal_found_plan_abandon: () => { founding.state = null; founding.running = false; return { ok: true }; },
+    terminal_found_check_endpoint: F.terminal_found_check_endpoint || (a => (/oh2/.test(a.endpoint) ? { ok: true, name: 'Orbital Hydro', tag: 'OH', guild_api: 'https://oh2.structs.test/api', grass: 'wss://oh2.structs.test/grass' } : { ok: false, why: 'fetch ' + a.endpoint + ': 404 Not Found' })),
+    /* Another area's fixture may already answer it in its own shape: that one stands. */
+    mcp_infusions: F.mcp_infusions || { player_id: ME, address: 'structs1you', guild_id: G, diversity_bonus_mw: 0,
+      infusions: [{ key: '3-1|structs1you', destination_type: 'reactor', destination_id: '3-1', destination_label: '3-1 · Hydro Core', guild_id: G, validator: 'structsvaloper1hydro', moniker: 'Hydro Core', validator_jailed: false, validator_status: 'BOND_STATUS_BONDED',
+        player_id: ME, player_name: 'You', hd_index: 0, address: 'structs1you', vault_held: false, fuel_ualpha: 28438000000, power_mw: 1250000, capacity_mw: 1200000, commission: 0.04, commission_mw: 50000, ratio: 1, defusing_ualpha: 0, dead: false, generator_disabled: false, reversible: true, destroyed: false }],
+      pending: [], migrations: [],
+      reactors: [{ id: '3-1', validator: 'structsvaloper1hydro', guild_id: G, is_our_guild: true, primary_of: [G], commission: 0.04, moniker: 'Hydro Core', jailed: false, status: 'BOND_STATUS_BONDED', stake_commission: 0.05, our_fuel_ualpha: 28438000000, infusers: 40, net_mw_per_gram: 2000 },
+        { id: '3-2', validator: 'structsvaloper1cinder', guild_id: '0-12', is_our_guild: false, primary_of: ['0-12'], commission: 0.06, moniker: 'Cinder', jailed: false, status: 'BOND_STATUS_BONDED', stake_commission: 0.05, our_fuel_ualpha: 0, infusers: 22, net_mw_per_gram: 1900 },
+        { id: '3-19', validator: 'structsvaloper1dross', guild_id: '', is_our_guild: false, primary_of: [], commission: 0.02, moniker: 'Dross', jailed: true, status: 'BOND_STATUS_UNBONDED', stake_commission: 0.1, our_fuel_ualpha: 0, infusers: 0, net_mw_per_gram: null }],
+      candidates: [{ player_id: ME, name: 'You', address: 'structs1you', hd_index: 0, alpha_ualpha: 2418000000, capacity_mw: 10000000, load_mw: 9200000 }],
+      totals: { fuel_ualpha: 28438000000, capacity_mw: 1200000, commission_mw: 50000, defusing_ualpha: 0, dead_fuel_ualpha: 0, holders: 1 }, unbonding_secs: 345600, max_entries: 7, auto_infuse: { enabled: true, keep_grams: 500, interval_secs: 600 }, ualpha_per_gram: 1000000 },
   });
 })();

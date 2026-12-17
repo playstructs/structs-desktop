@@ -76,7 +76,7 @@
 .mw-drawer .sui-page-body-screen, .mw-ticket .sui-page-body-screen { height: 100%; overflow: hidden; }
 .mw-drawer-body { box-sizing: border-box; height: 100%; display: flex; flex-direction: column; gap: var(--spacing-sm); padding: var(--spacing-sm) var(--spacing-md); overflow: hidden auto; }
 /* MESSAGES and ROSTER: the right edge, under the Status Bar's first row, a quarter of the window, never so narrow that a struct's name is cut. */
-.mw-drawer-messages, .mw-drawer-roster { inset-inline-end: var(--spacing-xs); top: calc(var(--mw-top) + var(--spacing-md)); bottom: var(--spacing-xs); width: 25%; min-width: min(280px, calc(100% - 2 * var(--spacing-xs))); }
+.mw-drawer-messages, .mw-drawer-roster, .mw-drawer-respond { inset-inline-end: var(--spacing-xs); top: calc(var(--mw-top) + var(--spacing-md)); bottom: var(--spacing-xs); width: 25%; min-width: min(280px, calc(100% - 2 * var(--spacing-xs))); }
 /* LOG: the foot of the window, in place of the bottom bars while it is read. */
 .mw-drawer-log { inset-inline: var(--spacing-xs); bottom: var(--spacing-xs); height: 30%; }
 .mw-head { flex: none; gap: var(--spacing-sm); }
@@ -117,3 +117,20 @@
 .mw-ticket { left: 0; bottom: 0; width: min(100%, 448px); }
 .mw-trow { flex: none; gap: var(--spacing-sm); min-height: 16px; }
 .mw-trow.mw-wrap, .mw-trow.mw-wrap > * { white-space: normal; }
+/* (F) The ticket's pickers (whose fleet, which guard) and the power-off list: the kit's label face, a line each. */
+.mw-pick { min-width: 0; max-width: 60%; background: var(--surface-default); color: var(--text-body); border: 1px solid var(--border); }
+.mw-shed { gap: var(--spacing-xs); max-height: 160px; overflow: hidden auto; }
+.mw-drawer-respond [data-step] { gap: var(--spacing-xs); border-top: 1px solid var(--border-subtle); padding-top: var(--spacing-xs); }
+.mw-drawer-respond [data-race] { gap: 2px; }
+
+/* R4: the RACE strip (the raider's proof window against your answer, seconds) and IN REACH beside the map. */
+.mw-race { min-height: 14px; gap: var(--spacing-sm); }
+.mw-race > .sui-text-label:first-child { flex: none; width: 74px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mw-race > .sui-text-label:last-child { flex: none; width: 66px; text-align: right; }
+.mw-race-bar { position: relative; flex: 1 1 0; min-width: 0; height: 6px; background: var(--surface-default); outline: 1px solid var(--border-subtle); }
+.mw-race-fill { position: absolute; top: 0; bottom: 0; }
+.mw-race-fill.mod-raider { background: var(--accent-destructive); }
+.mw-race-fill.mod-you { background: var(--accent-primary); }
+.mw-drawer-reach { inset-inline-end: var(--spacing-xs); top: calc(var(--mw-top) + var(--spacing-md)); width: 25%; min-width: min(280px, calc(100% - 2 * var(--spacing-xs))); max-height: calc(100% - var(--mw-top) - var(--spacing-md) - var(--spacing-xs)); }
+.mw-reach-row { display: block; min-height: 20px; }
+.mw-reach-row > .ln { min-height: 20px; }

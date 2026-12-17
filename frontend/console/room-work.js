@@ -4,10 +4,11 @@
  *   #cluster                         the first tab, the proof queue (what the rail's WORK opens)
  *   #cluster/queue                   proof queue
  *   #cluster/cluster                 the Cluster
- *   #cluster/queue/task/<id>         one proof, opened
- *   #cluster/queue/finished          solved proofs and the solve record
- *   #cluster/queue/solved/<n>        one solved proof from the record
- *   #cluster/cluster/grants          who may send proofs for whom (also #cluster/grants, links, bounty, share)
+ *   #cluster/queue/proof/<id>        one proof, its whole life (HASHING ▸ SOLVED ▸ SUBMITTED ▸ ACCEPTED/REFUSED), SUBMIT NOW
+ *                                    (#cluster/queue/task/<id> is the same page)
+ *   #cluster/queue/finished          held proofs (why, SUBMIT NOW, SUBMIT ALL), refusals, the solve record
+ *   #cluster/queue/solved/<n>        one solved proof from the record, on the same page
+ *   #cluster/cluster/grants          who may send proofs for whom: the four hash rights by name or by rank (also #cluster/grants)
  *   #cluster/cluster/links[/<room>]  contributions, and what one would take now
  *   #cluster/cluster/bounty[/<room>] bounty terms, what is owed, settle
  *   #cluster/engine                  hash engine
@@ -79,6 +80,9 @@
     if (!PLAYER.test(id)) return K.L(label);
     const a = K.link(label, () => Shell.dossier(id));
     a.classList.add('el'); a.title = id;
+    /* X3: an id no read named ("1-4384" on a solve record) is named by the same card read Energy uses (energy-grid.js
+       ConsoleGrid.named: matrix_refs, eight to a call, each id asked once), renamed in place when it arrives. */
+    if (!(name && name !== id) && window.ConsoleGrid && window.ConsoleGrid.named) window.ConsoleGrid.named(a, id, n => K.up(n || id));
     return a;
   }
   /* A table whose rows are PEOPLE: the row opens that person and ends with their doors. idOf(row) → a player id. */
@@ -88,7 +92,30 @@
   });
   /* A text field that takes the room left in its row instead of its own width. */
   const entry = K.entry;
-  const object = id => (OBJ.test(id || '') ? K.link(id, () => Shell.dossier(id)) : K.L(id || '—'));
+  /* D2: a proof keyed by a struct is named by the planet the struct stands on ("MINE · DOCKSIDE", never "MINE · 5-31").
+     Where a planet comes from: the Cluster's proofs (`planet`), the solve record (`planet_id`), and for the rest the chain's
+     record of the struct (S.planetsOf), asked once a session per struct (a struct that read nothing is asked again
+     after five minutes). A struct whose planet is not known yet stays its id. */
+  const STRUCT = /^5-\d{1,9}$/, PLANET = /^2-\d{1,9}$/;
+  const STRUCT_PLANET = new Map(), ASKED = new Map();
+  const planetOf = id => STRUCT_PLANET.get(String(id || '')) || null;
+  const notePlanet = (id, planet) => { if (STRUCT.test(String(id || '')) && PLANET.test(String(planet || ''))) STRUCT_PLANET.set(String(id), String(planet)); };
+  const ASK_AGAIN_MS = 300000, ASK_WAIT_MS = 4000;
+  async function placeStructs(ids) {
+    const now = Date.now(), want = [...new Set((ids || []).map(String).filter(id => STRUCT.test(id) && !STRUCT_PLANET.has(id) && !(now - (ASKED.get(id) || 0) < ASK_AGAIN_MS)))].slice(0, 24);
+    if (!want.length || !S.planetsOf) return;
+    for (const id of want) ASKED.set(id, now);
+    /* The screen never waits long for names: what has not answered in a few seconds is said by id this time. */
+    const ask = Promise.resolve().then(() => S.planetsOf(want)).then(m => { for (const [s, p] of Object.entries(m || {})) notePlanet(s, p); }, () => {});
+    await Promise.race([ask, new Promise(ok => setTimeout(ok, ASK_WAIT_MS))]);
+  }
+  /* A struct said by its planet's name where it is known (the struct id on the title); it opens the struct. */
+  const object = id => {
+    if (!OBJ.test(id || '')) return K.L(id || '—');
+    const planet = planetOf(id), a = K.link(planet ? K.up(K.placeText(planet)) : id, () => Shell.dossier(id));
+    if (planet) { a.title = K.placeText(planet) + ' · ' + id; a.dataset.struct = id; }
+    return a;
+  };
   /* A guild by its name where this install knows one (your own guild, the guilds it is connected to), the id on the
      title; a guild with no known name is its id. Read once; what was drawn before the names arrived is filled in. */
   const GUILDS = new Map();
@@ -198,15 +225,35 @@
 
   /* ── QUEUE ───────────────────────────────────────────────────────────── */
   const readQueue = async () => {
-    const [work, links] = await Promise.allSettled([S.operations(), S.cluster()]);
+    const [work, links, worthR] = await Promise.allSettled([S.operations(), S.cluster(), Promise.resolve().then(() => S.proofWorth())]);
     if (work.status === 'rejected') throw work.reason;
     const data = work.value;
     if (!data || !Array.isArray(data.tasks) || !data.counts) throw new Error('Proof queue unavailable.');
     const shared = new Map();
     const c = val(links);
     for (const p of (c && c.cluster && c.cluster.proofs) || []) shared.set(p.object, p);
-    return { data, shared, cluster: c };
+    /* R2: what each proof pays and whether its owner is dark (mcp_proof_worth); a failed read leaves WORTH as —. */
+    const w = val(worthR), worth = w && w.proofs && typeof w.proofs === 'object' ? w.proofs : {};
+    /* D2: every struct this screen names, by its planet. */
+    for (const p of (c && c.cluster && c.cluster.proofs) || []) notePlanet(p.object, p.planet);
+    for (const r of solvedRows(data)) notePlanet(r.object_id, r.planet_id);
+    for (const [id, x] of Object.entries(worth)) notePlanet(id, x && x.planet);
+    await placeStructs([...data.tasks.map(t => base(t.task_id)), ...((c && c.feed) || []).map(f => (said(f) || {}).thing), ...solvedRows(data).map(r => r.object_id)]);
+    return { data, shared, cluster: c, worth };
   };
+  /* R2: WORTH — a mine's ore, a refine's Alpha, a raid's prize (the victim's stored ore), a build's struct. */
+  function worthCell(w) {
+    const p = w && w.payoff;
+    if (!p) return K.L('—', 'hint');
+    if (p.no_ore) return K.L('NO ORE', 'warning');
+    if (fin(p.ore)) return K.L('+' + count(p.ore) + ' ORE', 'primary');
+    if (fin(p.alpha_ualpha)) return K.tight(K.L('+', 'primary'), K.alpha(Number(p.alpha_ualpha) / 1e6, 'primary'));
+    if ('prize_ore' in p) return fin(p.prize_ore) ? K.L(count(p.prize_ore) + ' ORE PRIZE', Number(p.prize_ore) > 0 ? 'primary' : 'hint') : K.L('—', 'hint');
+    if (p.struct_type) return K.L(K.up(K.structName(p.struct_type)), 'hint');
+    return K.L('—', 'hint');
+  }
+  /* A proof whose owner draws more than it has: the chain refuses its acts, so the finish waits on power. */
+  const dark = w => !!(w && w.owner_dark === true);
   const taskName = t => K.up((t.task_type || 'PROOF') + ' ' + t.task_id);
   const taskFor = (t, shared) => { const p = shared.get(t.task_id); return p && p.for ? person(p.for.player, p.for.name) : K.L('OWN', 'hint'); };
   const solved24 = data => (Array.isArray(data.pow_stats) ? data.pow_stats.reduce((n, r) => n + (Number(r.solves) || 0), 0) : null);
@@ -220,10 +267,10 @@
   }
 
   function queue(ctx) {
-    if (ctx.rest[0] === 'task' && ctx.rest[1]) return task(ctx, ctx.rest[1]);
+    if ((ctx.rest[0] === 'proof' || ctx.rest[0] === 'task') && ctx.rest[1]) return proof(ctx, ctx.rest[1]);
     if (ctx.rest[0] === 'finished') return finished(ctx);
-    if (ctx.rest[0] === 'solved') return solved(ctx, ctx.rest[1]);
-    live(ctx, readQueue, ({ data, shared, cluster }) => {
+    if (ctx.rest[0] === 'solved') return proof(ctx, null, ctx.rest[1] == null ? '' : ctx.rest[1]);
+    live(ctx, readQueue, ({ data, shared, cluster, worth }) => {
       const cfg = data.hash_config || {}, total = solved24(data);
       const stats = K.grid(4, K.stat('RUNNING', count(data.counts.running), 'PROOFS'), K.stat('WAITING', count(data.counts.waiting)),
         /* Two counts with different reaches, each named (D14): what THIS device's engine solved in a day (its solve
@@ -252,10 +299,17 @@
         if (recent.length) out.push(K.sec('LAST SOLVED', solvedTable(recent.slice(0, 6), names), K.tight(K.link('ALL ' + recent.length, hash('queue', 'finished')))));
         out.push(K.sec('LAST DONE', feed.length ? feed.slice(0, 6).map(f => recordRow(f, names)) : K.empty(cluster ? 'NOTHING THIS SESSION' : 'CLUSTER NOT READ'), cluster && cluster.last_pass ? K.kv('LAST PASS', K.ago(cluster.last_pass.at_ms) + ' AGO') : null));
       } else {
-        out.push(K.table([['TASK', 28], ['FOR', 22], ['STAGE', 18], ['ZEROS', 12], ['NEXT', 20]],
-          shown.map(t => [taskName(t), taskFor(t, shared), stage(t.status), count(t.current_difficulty), K.L(t.status === 'completed' ? 'DONE' : eta(t.eta), 'hint')]),
-          { doors: (r, i) => (shared.has(shown[i].task_id) ? messages() : null), onRow: i => Shell.go(hash('queue', 'task', shown[i].task_id)) }));
+        out.push(K.table([['PROOF', 26], ['FOR', 16], ['STAGE', 16], ['WORTH', 16], ['ZEROS', 10], ['NEXT', 16]],
+          shown.map(t => { const w = worth[t.task_id]; return [proofCell(t.task_type, base(t.task_id), t.target_id), taskFor(t, shared), dark(w) ? K.B('OWNER DARK', 'destructive') : stage(t.status), worthCell(w), count(t.current_difficulty), K.L(dark(w) ? '—' : t.status === 'completed' ? 'DONE' : eta(t.eta), 'hint')]; }),
+          { doors: (r, i) => (shared.has(shown[i].task_id) ? messages() : null), onRow: i => Shell.go(hash('queue', 'proof', shown[i].task_id)) }));
         if (list.length > shown.length) out.push(K.row(K.link('MORE', () => { ui.rows += 40; ctx.refresh(); })));
+        /* Why the slowest waits: the bar it needs now, the bar this engine solves, and when the decay brings them together. */
+        const engine = engineSolves(data), slow = list.filter(t => t.status !== 'completed' && fin(t.current_difficulty) && fin(t.difficulty_target) && Number(t.difficulty_target) > 1).sort((x, y) => y.current_difficulty - x.current_difficulty)[0];
+        if (slow && engine && Number(slow.current_difficulty) > engine.zeros) {
+          const n = blocksTo(engine.zeros, Number(slow.block_age), Number(slow.difficulty_target)), nm = proofName(slow.task_type, base(slow.task_id), slow.target_id);
+          out.push(K.sec('WHY ' + nm.replace(/^[A-Z]+ · /, '') + ' WAITS', K.tight(K.L(zeros(slow.current_difficulty) + ' NEEDED NOW', 'warning'), K.L('THIS ENGINE SOLVES ' + zeros(engine.zeros) + ' IN ' + dur(engine.took), 'hint'), K.L(n == null ? '' : n === 0 ? 'THERE NOW' : 'THERE IN ' + K.span(n * BLOCK_S), 'primary')),
+            decayChart(Number(slow.difficulty_target), Number(slow.block_age), { now: slow.current_difficulty, engine })));
+        }
       }
       const foot = K.row(K.link('FINISHED', hash('queue', 'finished')), K.sp());
       if (cfg.enabled !== false) foot.append(K.btn('PAUSE HASHING', 'secondary', () => pauseTicket(ctx, data.counts)));
@@ -264,53 +318,31 @@
     }, 'READING PROOFS', 5000);
   }
 
-  function task(ctx, id) {
-    const back = hash('queue');
-    live(ctx, readQueue, ({ data, shared }) => {
-      const t = data.tasks.find(x => x.task_id === id);
-      if (!t) return [head('QUEUE', back, id), K.empty('THIS PROOF IS NO LONGER QUEUED')];
-      const pct = /^\d+(\.\d+)?%$/.test(t.percent_complete || '') ? Number(t.percent_complete.slice(0, -1)) : null;
-      const subject = base(t.task_id), sharedRow = shared.get(t.task_id);
-      const diff = K.sec('DIFFICULTY', K.kv('NOW', zeros(t.current_difficulty)), K.kv('RANGE', count(t.difficulty_target) + ' BLOCKS'),
-        K.kv('AGE', count(t.block_age) + ' BLOCKS'), K.kv('STARTED AT BLOCK', count(t.block_start)), K.kv('BLOCKS LEFT', count(t.blocks_remaining)));
-      if (t.target_source) diff.lastChild.append(K.kv('RANGE FROM', K.up(t.target_source), 'warning'), K.kv('STARTED AGAIN', count(t.retunes)));
-      const prog = K.sec('PROGRESS', K.tight(K.L(t.status === 'completed' ? 'SOLVED' : pct == null ? '—' : t.percent_complete), K.sp(), K.L(t.status === 'completed' ? 'DONE' : eta(t.eta), 'hint')), K.bar(t.status === 'completed' ? 100 : pct || 0),
-        K.kv('IN THIS STAGE', t.state_since_ms > 0 ? K.ago(t.state_since_ms) : '—'));
-      if (t.result_exists) prog.lastChild.append(K.kv('SOLVED AT', zeros(t.result_difficulty), 'primary'));
-      const acts = K.sec('DO');
-      const body = acts.lastChild;
-      if (OBJ.test(subject)) body.append(K.link('OPEN ' + subject, () => Shell.dossier(subject)));
-      if (OBJ.test(t.target_id || '') && t.target_id !== subject) body.append(K.link('OPEN ' + t.target_id, () => Shell.dossier(t.target_id)));
-      if (/^2-\d{1,9}$/.test(t.target_id || '')) body.append(K.link('SHOW ON MAP', () => Shell.map(t.target_id)));
-      if (sharedRow) body.append(K.link('CLUSTER MESSAGES', () => Shell.talk()));
-      if (active(t) && !t.result_exists && t.run_id) {
-        body.append(K.link('CANCEL', () => Shell.ticket({
-          title: 'Cancel proof', verb: 'CANCEL PROOF', tone: 'destructive',
-          rows: [['task', taskName(t)], ['stage', K.up(t.status)], ['tried', K.num(t.iterations) + ' HASHES']],
-          sign: async () => { await S.stopProof(t.task_id, t.run_id); return { message: 'Proof cancelled' }; },
-        }).then(ok => { if (ok && ctx.alive()) Shell.go(back); }), 'destructive'));
-      }
-      return [
-        head('QUEUE', back, (t.task_type || 'PROOF') + ' ' + t.task_id, stage(t.status), K.sp(), sharedRow ? messages() : null),
-        K.grid(4, K.stat('FOR', sharedRow && sharedRow.for ? K.up(sharedRow.for.name || sharedRow.for.player) : 'OWN'), K.stat('NEEDS', count(t.current_difficulty), Number(t.current_difficulty) === 1 ? 'LEADING ZERO' : 'LEADING ZEROS'),
-          K.stat('TRIED', K.num(t.iterations), 'HASHES'), K.stat('RATE', fin(t.hashrate_per_ms) && t.hashrate_per_ms > 0 ? (t.hashrate_per_ms / 1000).toFixed(1) : '—', 'MH/S', 'primary')),
-        K.grid('minmax(0, 1fr) 210px', K.stack(diff, prog), acts),
-      ];
-    }, 'READING PROOF', 5000);
-  }
-
   function finished(ctx) {
-    live(ctx, readQueue, ({ data, shared, cluster }) => {
-      const done = data.tasks.filter(t => t.status === 'completed'), bus = (cluster && cluster.bus) || null, total = solved24(data);
+    live(ctx, readProof, ({ data, shared, cluster, tx, worth }) => {
+      const done = data.tasks.filter(t => t.status === 'completed'), bus = (cluster && cluster.bus) || null, total = solved24(data), txOk = tx && !tx.unread;
       /* Four figures, each under its own name (in a row the names were cut at 1280: "SOLVED HERE · 24 H"). */
       const refusedN = bus ? (Number(bus.refused_ceiling) || 0) + (Number(bus.refused_other) || 0) : null;
       const flow = K.grid(4, K.stat('SOLVED HERE', total == null ? '—' : count(total), '24 HOURS'), K.stat('HELD', count(data.counts.completed)),
         K.stat('SENT FOR YOU', bus ? count(bus.accepted_total) : '—', 'THIS SESSION', 'primary'), K.stat('REFUSED', refusedN == null ? '—' : count(refusedN), null, refusedN ? 'destructive' : null));
-      const out = [head('QUEUE', hash('queue'), 'FINISHED'), flow];
-      out.push(K.sec('SOLVED · HELD HERE', done.length
-        ? K.table([['TASK', 34], ['FOR', 26], ['SOLVED AT', 20], ['RESULT', 20]], done.map(t => [taskName(t), taskFor(t, shared), zeros(t.result_difficulty), K.B('SOLVED', 'solid')]),
-          { doors: (r, i) => (shared.has(done[i].task_id) ? messages() : null), onRow: i => Shell.go(hash('queue', 'task', done[i].task_id)) })
+      const out = [K.trail([{ label: 'QUEUE', act: hash('queue') }, { label: 'FINISHED' }], () => Shell.go(hash('queue'))), flow];
+      /* Each held proof: why it is held, and SUBMIT NOW where its finish waits behind others in signing. */
+      const held = done.map(t => ({ t, name: proofName(t.task_type, base(t.task_id), t.target_id), at: txOk ? inSigning(tx, base(t.task_id)) : null }));
+      const forWho = t => { const p = shared.get(t.task_id); return p && p.for ? K.up(Shell.named(p.for.name || p.for.player, p.for.player)) : 'YOU'; };
+      const ownerWord = w => K.up(Shell.named(w.owner_name || w.owner, w.owner) || w.owner || 'THE OWNER');
+      const whyHeld = h => (h.at ? (h.at.sending ? K.L('SENDING NOW', 'primary') : h.at.ahead ? K.L('SIGNER BUSY · ' + h.at.ahead + ' AHEAD', 'warning') : K.L('NEXT IN LINE', 'primary'))
+        : dark(worth[h.t.task_id]) ? K.L(ownerWord(worth[h.t.task_id]) + ' OFFLINE', 'destructive') : K.L(txOk ? 'NOT IN THE SIGNING QUEUE' : 'SIGNING NOT READ', 'warning'));
+      const ready = held.filter(h => h.at && !h.at.sending && h.at.ahead);
+      out.push(K.sec('SOLVED · HELD HERE', held.length
+        ? K.table([['PROOF', 26], ['FOR', 16], ['SOLVED AT', 12], ['WHY HELD', 22], ['WORTH', 12], ['', 12]], held.map(h => [proofCell(h.t.task_type, base(h.t.task_id), h.t.target_id), taskFor(h.t, shared), zeros(h.t.result_difficulty), whyHeld(h), worthCell(worth[h.t.task_id]),
+          h.at && !h.at.sending && h.at.ahead ? K.name(K.link('SUBMIT NOW', () => submitTicket(ctx, h.name, forWho(h.t), h.at)), 'Submit ' + h.name + ' now') : K.L(h.at ? '—' : 'WAITS', 'hint')]),
+          { doors: (r, i) => (shared.has(held[i].t.task_id) ? messages() : null), onRow: i => Shell.go(hash('queue', 'proof', held[i].t.task_id)) })
         : K.empty('NO SOLVED PROOFS HELD')));
+      /* The chain's refusals of finishes, from the signing record, with its reason. */
+      const refusals = txOk && Array.isArray(tx.history) ? tx.history.filter(x => x && x.outcome === 'failed' && /Complete$/.test(String(x.action || ''))) : [];
+      const workOf = a => { const m = /(OreMiner|OreRefinery|Build|Raid)Complete$/.exec(String(a || '')); return m ? { OreMiner: 'MINE', OreRefinery: 'REFINE', Build: 'BUILD', Raid: 'RAID' }[m[1]] : 'PROOF'; };
+      const objOf = x => (OBJ.test(x.player_id || '') && !PLAYER.test(x.player_id) ? x.player_id : String(x.context || '').split(':').pop());
+      if (refusals.length) out.push(K.sec('REFUSED · ' + refusals.length, K.table([['PROOF', 34], ['WHY', 46], ['WHEN', 20]], refusals.slice(0, 8).map(x => [proofCell(workOf(x.action), objOf(x)), K.whole(K.up(x.translated || 'BY THE CHAIN'), 'destructive'), K.L(x.ts_ms ? K.ago(x.ts_ms) + ' AGO' : '—', 'hint')]), { label: 'Finishes the chain refused' })));
       const stats = data.pow_stats;
       out.push(K.sec('SOLVES · 24 HOURS', !Array.isArray(stats) ? K.failed((stats && stats.error) || 'Solve record unavailable')
         : !stats.length ? K.empty('NO SOLVES RECORDED')
@@ -321,6 +353,14 @@
       if (recent.length) { const shown = recent.slice(0, ui.solved); out.push(K.sec('SOLVED · LATEST ' + count(recent.length), solvedTable(shown, names), recent.length > shown.length ? K.tight(K.link('MORE', () => { ui.solved += 25; ctx.refresh(); })) : null)); }
       const feed = (cluster && cluster.feed) || [];
       if (feed.length) out.push(K.sec('CLUSTER · LATELY', ...feed.slice(0, 8).map(f => recordRow(f, names))));
+      /* SUBMIT ALL: every held finish that waits behind others goes to the front, in its own order. */
+      const all = K.btn('SUBMIT ' + ready.length + ' HELD', 'primary', () => signed(ctx, {
+        title: 'Submit held proofs', verb: 'SUBMIT ' + ready.length,
+        rows: [...ready.slice(0, 6).map(h => [h.name, 'FOR ' + forWho(h.t), 'primary']), ready.length > 6 ? ['and', (ready.length - 6) + ' MORE'] : null,
+          held.length > ready.length ? ['left held', String(held.length - ready.length), 'warning'] : null, ['signs as', 'YOU'], ['costs', 'NO CHARGE · NO ALPHA']].filter(Boolean),
+        sign: async () => { for (const h of ready.slice().reverse()) await frontOf(h.at.item); return { message: ready.length + ' first in signing' }; },
+      }), !ready.length);
+      out.push(K.row(K.L('SOLVE RECORD · ' + count(recent.length), 'hint'), K.sp(), all));
       return out;
     }, 'READING PROOFS', 15000);
   }
@@ -330,29 +370,183 @@
   const solvedRows = data => (Array.isArray(data && data.pow_recent) ? data.pow_recent.filter(r => r && r.id != null && OBJ.test(r.object_id || '')) : []);
   /* What a solve was for: the work, then the planet by its name or the struct by its type; the id stays on the title. */
   function solvedName(r) {
-    const planet = /^2-\d{1,9}$/.test(r.object_id), what = planet ? K.placeText(r.object_id) : r.struct_type ? K.structName(r.struct_type) : r.object_id;
+    /* A build is said by what it builds; other work by its planet (the record's own, else the struct's). */
+    const planet = PLANET.test(r.object_id) ? r.object_id : /^build$/i.test(r.task_type || '') ? null : PLANET.test(r.planet_id || '') ? r.planet_id : planetOf(r.object_id);
+    const what = planet ? K.placeText(planet) : r.struct_type ? K.structName(r.struct_type) : r.object_id;
     const l = K.L(K.up((r.task_type || 'PROOF') + ' · ' + what)); l.classList.add('sx-whole'); l.title = K.up(r.task_type || 'proof') + ' ' + r.object_id;
     return l;
   }
   const solvedTable = (rows, names) => K.table([['WHEN', 16], ['SOLVED', 38], ['FOR', 22], ['ZEROS', 10], ['TOOK', 14]],
     rows.map(r => [K.L(K.ago(r.ts_ms) + ' AGO', 'hint'), solvedName(r), PLAYER.test(r.owner_id || '') ? person(r.owner_id, names && names.get(r.owner_id)) : K.L('—', 'hint'), count(r.difficulty), dur(r.duration_ms)]),
     { onRow: i => Shell.go(hash('queue', 'solved', String(rows[i].id))), label: 'Solved proofs, newest first' });
-  /* One solved proof, from the record. */
-  function solved(ctx, id) {
-    const back = hash('queue', 'finished');
-    ctx.load(readQueue, ({ data, cluster }) => {
-      const r = solvedRows(data).find(x => String(x.id) === String(id));
-      if (!r) return [head('FINISHED', back, 'SOLVED PROOF'), K.empty('NOT IN THE RECORD NOW')];
-      const names = namesIn(cluster), rate = fin(r.iterations) && fin(r.duration_ms) && Number(r.duration_ms) >= MEASURABLE_MS ? (Number(r.iterations) / Number(r.duration_ms) / 1000).toFixed(1) + ' MH/S' : '—';
-      const acts = K.sec('DO', K.link('OPEN ' + (/^2-\d{1,9}$/.test(r.object_id) ? K.up(K.placeText(r.object_id)) : r.object_id), () => Shell.dossier(r.object_id)),
-        /^2-\d{1,9}$/.test(r.planet_id || '') ? K.link('SHOW ON MAP', () => Shell.map(r.planet_id)) : null, PLAYER.test(r.owner_id || '') ? K.link('OWNER', () => Shell.dossier(r.owner_id)) : null);
-      return [head('FINISHED', back, (r.task_type || 'PROOF') + ' ' + r.object_id, K.B('SOLVED', 'solid')),
-        K.grid(4, K.stat('SOLVED', K.ago(r.ts_ms), 'AGO'), K.stat('AT', count(r.difficulty), Number(r.difficulty) === 1 ? 'LEADING ZERO' : 'LEADING ZEROS'), K.stat('TOOK', dur(r.duration_ms), null, 'primary'), K.stat('ON', K.up(r.engine || '—'))),
-        K.grid('minmax(0, 1fr) 210px', K.sec('PROOF', K.kv('WORK', K.up(r.task_type || '—')), K.kv('OBJECT', object(r.object_id)), r.struct_type ? K.kv('STRUCT', K.structName(r.struct_type)) : null,
-          /^2-\d{1,9}$/.test(r.planet_id || '') ? K.kv('PLANET', K.place(r.planet_id, null, { link: () => Shell.dossier(r.planet_id), says: 'Dossier of ', room: true })) : null,
-          K.kv('FOR', PLAYER.test(r.owner_id || '') ? person(r.owner_id, names.get(r.owner_id)) : '—'), K.kv('RANGE', fin(r.difficulty_target) ? count(r.difficulty_target) + ' BLOCKS' : '—'),
-          K.kv('TRIED', fin(r.iterations) ? K.num(r.iterations) + ' HASHES' : '—'), K.kv('RATE', rate)), acts)];
-    }, 'READING THE RECORD');
+  /* ── D: ONE PROOF (app round 5) ──────────────────────────────────────────
+     A proof's whole life on one page: HASHING ▸ SOLVED ▸ SUBMITTED ▸ ACCEPTED / REFUSED, why a solved one is held, the
+     difficulty it beat, and SUBMIT NOW. The signing queue (mcp_tx_snapshot) says where a solved proof's finish waits:
+     its item names the proof's object in its payload. SUBMIT NOW moves that item to the front (mcp_tx_mutate reorder):
+     it signs nothing new. */
+  const WORDS = { MINE: 'MINE', REFINE: 'REFINE', BUILD: 'BUILD', RAID: 'RAID' };
+  /* What a proof is, the work then the planet by its name (the struct id only when no planet is known for it). */
+  function proofName(type, id, target) {
+    const planet = /^2-\d{1,9}$/.test(target || '') ? target : /^2-\d{1,9}$/.test(id || '') ? id : planetOf(id);
+    return K.up((WORDS[K.up(type || '')] || type || 'PROOF') + ' · ' + (planet ? K.placeText(planet) : id || '—'));
+  }
+  /* The same name in a table cell, the object's id on its title. */
+  const proofCell = (type, id, target) => { const l = K.L(proofName(type, id, target)); if (id) l.title = id + (target && target !== id ? ' · ' + target : ''); return l; };
+  /* The finish of a proof in the signing queue: an item whose message is a *Complete naming that object exactly. */
+  const COMPLETE = /(OreMinerComplete|OreRefineryComplete|BuildComplete|RaidComplete)$/;
+  function inSigning(tx, id) {
+    const q = tx && tx.queue;
+    if (!q || !OBJ.test(id || '')) return null;
+    const quoted = '"' + id + '"', imm = Array.isArray(q.immediate_queue) ? q.immediate_queue : [], act = Array.isArray(q.action_queue) ? q.action_queue : [];
+    const busy = q.in_flight && q.in_flight.id ? 1 : 0;
+    if (q.in_flight && COMPLETE.test(q.in_flight.type_short || '') && String(q.in_flight.payload_preview || '').includes(quoted)) return { item: q.in_flight, sending: true, ahead: 0, index: -1 };
+    for (const [list, before] of [[imm, busy], [act, busy + imm.length]]) {
+      const i = list.findIndex(t => t && COMPLETE.test(t.type_short || '') && String(t.payload_preview || '').includes(quoted));
+      if (i >= 0) return { item: list[i], ahead: before + i, index: i, eta: q.etas && q.etas[list[i].id] };
+    }
+    return null;
+  }
+  /* The chain's answer to a finish, from the signing record: accepted, or refused and why. */
+  function verdict(tx, id) {
+    const hist = tx && Array.isArray(tx.history) ? tx.history : [];
+    return hist.find(x => x && /Complete$/.test(String(x.action || '')) && (x.player_id === id || String(x.context || '').split(':').pop() === id)) || null;
+  }
+  /* Leading zeros a proof needs at an age, over its decay range (hasher/difficulty.rs calculate_difficulty). */
+  function zerosAt(age, range) {
+    if (!(age > 1) || !(range > 1)) return 64;
+    return Math.max(1, 64 - Math.floor((63 * Math.log(age)) / Math.log(range) + 1e-9));
+  }
+  /* Blocks until the bar falls to `z` zeros, from `age`. */
+  function blocksTo(z, age, range) {
+    if (!(range > 1) || !fin(z)) return null;
+    const at = Math.ceil(Math.pow(range, (64 - z) / 63));
+    return Math.max(0, at - (Number(age) || 0));
+  }
+  const BLOCK_S = 5.28;
+  /* What this machine's engine solves, read from its day of solves: the median bar and how long it took. */
+  function engineSolves(data) {
+    const s = Array.isArray(data && data.pow_stats) ? [...data.pow_stats].sort((a, b) => b.solves - a.solves)[0] : null;
+    return s && fin(s.median_difficulty) ? { zeros: Number(s.median_difficulty), took: s.median_duration_ms, engine: K.up(s.engine || '') } : null;
+  }
+  /* The decay strip: zeros needed (falling) across the range, where the proof is now, the bar it was solved at and the
+     bar this engine solves. Drawn from the tokens. */
+  function decayChart(range, age, o) {
+    o = o || {};
+    const NS = 'http://www.w3.org/2000/svg', w = 300, h = 64, top = Math.max(12, (fin(o.now) ? Number(o.now) : 0) + 2);
+    const x = a => Math.round((Math.min(range, Math.max(0, a)) / range) * w), y = z => Math.round(4 + (1 - Math.min(top, z) / top) * (h - 8));
+    const svg = document.createElementNS(NS, 'svg'), line = (d, color, extra) => { const p = document.createElementNS(NS, 'path'); p.setAttribute('d', d); p.setAttribute('fill', 'none'); p.setAttribute('stroke', 'var(--' + color + ')'); p.setAttribute('stroke-width', '2'); if (extra) p.setAttribute('stroke-dasharray', extra); svg.append(p); };
+    svg.setAttribute('class', 'sx-chart'); svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h); svg.setAttribute('height', h); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('shape-rendering', 'crispEdges');
+    let d = '';
+    for (let i = 0; i <= 60; i++) { const a = Math.max(2, (range * i) / 60); d += (i ? 'L' : 'M') + x(a) + ' ' + y(zerosAt(a, range)); }
+    line(d, 'accent-secondary');
+    if (o.engine) line('M0 ' + y(o.engine.zeros) + 'H' + w, 'text-warning', '4 3');
+    if (fin(o.solved)) line('M0 ' + y(o.solved) + 'H' + w, 'accent-primary', '2 2');
+    if (fin(age)) line('M' + x(age) + ' 0V' + h, 'accent-primary');
+    const z = v => count(v) + (Number(v) === 1 ? ' zero' : ' zeros'), said = ['zeros needed over ' + count(range) + ' blocks', fin(age) ? 'now at block ' + count(age) + ', ' + z(o.now) : '', fin(o.solved) ? 'solved at ' + z(o.solved) : '', o.engine ? 'this engine solves ' + z(o.engine.zeros) : ''].filter(Boolean).join('; ');
+    svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', said);
+    const wrap = K.col(svg, K.tight(K.L('BLOCK 0', 'hint'), K.L('TOP ' + top + ' ZEROS', 'hint'), K.sp(), K.L(count(range), 'hint')));
+    wrap.style.alignSelf = 'stretch';
+    return wrap;
+  }
+  /* SUBMIT NOW: the held finish goes to the front of the signing queue. */
+  const txReorder = (id, index) => window.__TAURI__.core.invoke('mcp_tx_mutate', { op: 'reorder', id, newIndex: index });
+  async function frontOf(item) {
+    const r = await txReorder(item.id, 0);
+    if (!r || r.ok !== true) throw Error((r && (r.error || r.reason)) || 'The queue refused: it may already be sending');
+    return r;
+  }
+  function submitTicket(ctx, name, forWho, at) {
+    return signed(ctx, {
+      title: 'Submit a proof', verb: 'SUBMIT NOW',
+      rows: [['proof', name], ['for', forWho], ['jumps', at.ahead + ' AHEAD IN SIGNING', 'primary'], ['signs as', 'YOU'], ['costs', 'NO CHARGE · NO ALPHA']],
+      sign: async () => { await frontOf(at.item); return { message: 'First in signing' }; },
+    });
+  }
+  const readProof = async () => {
+    const [q, tx] = await Promise.all([readQueue(), Promise.resolve().then(() => S.transactionSnapshot()).catch(e => ({ unread: e }))]);
+    /* D2: the structs the chain refused finishes for, by their planets too. */
+    if (tx && !tx.unread && Array.isArray(tx.history)) await placeStructs(tx.history.filter(x => x && /Complete$/.test(String(x.action || ''))).map(x => (OBJ.test(x.player_id || '') && !PLAYER.test(x.player_id) ? x.player_id : String(x.context || '').split(':').pop())));
+    return { ...q, tx };
+  };
+  function proof(ctx, id, recId) {
+    const back = hash('queue');
+    live(ctx, readProof, ({ data, shared, cluster, tx, worth }) => {
+      const t = id ? data.tasks.find(x => x.task_id === id) : null, rec = recId != null ? solvedRows(data).find(x => String(x.id) === String(recId)) : null;
+      if (!t && !rec) return [K.trail([{ label: 'QUEUE', act: back }, recId != null ? { label: 'FINISHED', act: hash('queue', 'finished') } : null, { label: recId != null ? 'SOLVED PROOF' : id }], () => Shell.go(back)), K.empty(recId != null ? 'NOT IN THE RECORD NOW' : 'THIS PROOF IS NO LONGER QUEUED')];
+      const subj = t ? base(t.task_id) : rec.object_id, type = t ? t.task_type : rec.task_type, target = t ? t.target_id : rec.planet_id;
+      const name = rec && rec.struct_type && /^build$/i.test(rec.task_type || '') ? K.up('BUILD · ' + K.structName(rec.struct_type)) : proofName(type, subj, target), sharedRow = t ? shared.get(t.task_id) : null, names = namesIn(cluster);
+      const forId = sharedRow && sharedRow.for ? sharedRow.for.player : rec && PLAYER.test(rec.owner_id || '') ? rec.owner_id : null;
+      const forName = sharedRow && sharedRow.for ? sharedRow.for.name : forId ? names.get(forId) : null;
+      const forWho = forId ? K.up(Shell.named(forName || forId, forId)) : 'YOU';
+      const solvedNow = t ? t.status === 'completed' || t.result_exists : true, at = tx && !tx.unread ? inSigning(tx, subj) : null, said = tx && !tx.unread ? verdict(tx, subj) : null;
+      const accepted = said && said.outcome === 'success', refused = said && said.outcome === 'failed', heldHere = t ? solvedNow && !said : !!at;
+      const finished = solvedNow && (rec || t.status === 'completed');
+      const trail = K.trail([{ label: 'QUEUE', act: back }, finished ? { label: 'FINISHED', act: hash('queue', 'finished') } : null, { label: name }], () => Shell.go(finished ? hash('queue', 'finished') : back));
+      /* The lifecycle strip: the live step lit. */
+      const step = (label, value, lit, tone) => { const c = K.col(K.L(label, lit ? 'primary' : 'hint'), K.whole(value, tone || (lit ? '' : 'hint'))); c.classList.add('wk-over'); if (lit) c.classList.add('sx-on'); c.dataset.step = label; return c; };
+      const tried = t ? t.iterations : rec.iterations;
+      const sub = at ? (at.sending ? 'SENDING' : at.ahead ? 'IN SIGNING · ' + at.ahead + ' AHEAD' : 'IN SIGNING · NEXT') : said ? 'SENT' : heldHere ? 'HELD HERE' : '—';
+      const end = accepted ? 'ACCEPTED' + (said.ts_ms ? ' · ' + K.ago(said.ts_ms) + ' AGO' : '') : refused ? 'REFUSED · ' + K.up(said.translated || 'BY THE CHAIN') : '—';
+      const lit = accepted || refused ? 3 : solvedNow ? 2 : 0;
+      const strip = readings(4, step('HASHING', fin(tried) ? K.num(tried) + ' TRIED' : '—', lit === 0), step('SOLVED', solvedNow ? zeros(t ? t.result_difficulty : rec.difficulty) + (rec ? ' · ' + dur(rec.duration_ms) : '') : '—', solvedNow && !at && !said && lit !== 3),
+        step('SUBMITTED', sub, !!at && lit !== 3, at && at.ahead ? 'warning' : ''), step('ACCEPTED / REFUSED', end, lit === 3, refused ? 'destructive' : accepted ? 'primary' : ''));
+      const stateWord = refused ? ['REFUSED', 'destructive'] : accepted ? ['ACCEPTED', 'solid'] : at ? ['IN SIGNING', 'warning'] : heldHere ? ['SOLVED · HELD HERE', 'solid'] : solvedNow ? ['SOLVED', 'solid'] : null;
+      const title = K.row(K.L(name), stateWord ? K.B(stateWord[0], stateWord[1]) : stage(t.status), K.L(forId ? 'FOR ' + forWho : 'YOURS', 'hint'), K.sp(), sharedRow ? messages() : null);
+      const out = [trail, title, strip];
+      if (t) {
+        out.push(K.grid(4, K.stat('FOR', sharedRow && sharedRow.for ? K.up(sharedRow.for.name || sharedRow.for.player) : 'OWN'), K.stat('NEEDS', count(t.current_difficulty), Number(t.current_difficulty) === 1 ? 'LEADING ZERO' : 'LEADING ZEROS'),
+          K.stat('TRIED', K.num(t.iterations), 'HASHES'), K.stat('RATE', fin(t.hashrate_per_ms) && t.hashrate_per_ms > 0 ? (t.hashrate_per_ms / 1000).toFixed(1) : '—', 'MH/S', 'primary')));
+      } else {
+        const rate = fin(rec.iterations) && fin(rec.duration_ms) && Number(rec.duration_ms) >= MEASURABLE_MS ? (Number(rec.iterations) / Number(rec.duration_ms) / 1000).toFixed(1) + ' MH/S' : '—';
+        out.push(K.grid(4, K.stat('SOLVED', K.ago(rec.ts_ms), 'AGO'), K.stat('AT', count(rec.difficulty), Number(rec.difficulty) === 1 ? 'LEADING ZERO' : 'LEADING ZEROS'), K.stat('TOOK', dur(rec.duration_ms), null, 'primary'), K.stat('ON', K.up(rec.engine || '—'))));
+        out[out.length - 1].dataset.rate = rate;
+      }
+      /* Why a solved proof is held here, in the words of what holds it. */
+      const held = [];
+      if (heldHere) {
+        if (at && at.sending) held.push(['SIGNER', 'SENDING IT NOW', 'primary']);
+        else if (at) held.push(['SIGNER', at.ahead ? 'BUSY · ' + at.ahead + ' AHEAD' : 'NEXT IN LINE', at.ahead ? 'warning' : 'primary'], at.eta && Number.isFinite(at.eta.blocksRemaining) ? ['IN', at.eta.blocksRemaining + ' BLOCKS'] : null);
+        else if (tx && tx.unread) held.push(['SIGNING', 'NOT READ', 'warning']);
+        else held.push(['SIGNING', 'NOT IN THE QUEUE', 'warning']);
+        if (forId) held.push(['FOR', forWho]);
+      }
+      /* R2: the owner's power (dark: the chain refuses its acts) and what the proof pays, for a proof in the queue. */
+      const w = t ? worth[t.task_id] : null, ownerName = w && w.owner ? K.up(Shell.named(w.owner_name || w.owner, w.owner) || w.owner) : null;
+      if (heldHere && w && w.owner_dark != null) held.push([ownerName || 'OWNER', w.owner_dark ? 'OFFLINE' : 'ONLINE', w.owner_dark ? 'destructive' : 'primary']);
+      const pay = w && w.payoff && Object.keys(w.payoff).length ? K.sec('PAYOFF', K.kv('PAYS', worthCell(w)),
+        w.task_type === 'RAID' && w.victim ? K.kv('SEIZED FROM', person(w.victim, w.victim_name)) : null, w.task_type === 'RAID' && w.owner ? K.kv('TO', person(w.owner, w.owner_name)) : null,
+        w.payoff.no_ore ? K.kv('STORED ORE', 'NONE', 'warning') : null, w.owner_dark ? K.kv('OWNER', 'DARK', 'destructive') : null) : null;
+      const engine = engineSolves(data), range = t ? Number(t.difficulty_target) : Number(rec.difficulty_target);
+      const diff = K.sec('DIFFICULTY' + (t && t.target_source ? ' · RANGE FROM ' + K.up(t.target_source) : ''),
+        fin(range) && range > 1 ? decayChart(range, t ? Number(t.block_age) : null, { now: t ? t.current_difficulty : null, solved: solvedNow ? (t ? t.result_difficulty : rec.difficulty) : null, engine }) : null,
+        engine ? K.kv('THIS ENGINE', 'SOLVES ' + zeros(engine.zeros) + ' IN ' + dur(engine.took)) : null);
+      const facts = t ? K.sec('PROOF', K.kv('NOW', zeros(t.current_difficulty)), K.kv('RANGE', count(t.difficulty_target) + ' BLOCKS'), K.kv('AGE', count(t.block_age) + ' BLOCKS'), K.kv('STARTED AT BLOCK', count(t.block_start)),
+        K.kv('BLOCKS LEFT', count(t.blocks_remaining)), t.target_source ? K.kv('RANGE FROM', K.up(t.target_source), 'warning') : null, t.target_source ? K.kv('STARTED AGAIN', count(t.retunes)) : null,
+        t.result_exists ? K.kv('SOLVED AT', zeros(t.result_difficulty), 'primary') : null, K.kv('IN THIS STAGE', t.state_since_ms > 0 ? K.ago(t.state_since_ms) : '—'),
+        engine && !solvedNow && fin(t.block_age) ? K.kv('CHEAP IN', (n => (n == null ? '—' : n === 0 ? 'NOW' : K.span(n * BLOCK_S)))(blocksTo(engine.zeros, Number(t.block_age), Number(t.difficulty_target))), 'hint') : null)
+        : K.sec('PROOF', K.kv('WORK', K.up(rec.task_type || '—')), K.kv('OBJECT', object(rec.object_id)), rec.struct_type ? K.kv('STRUCT', K.structName(rec.struct_type)) : null,
+          /^2-\d{1,9}$/.test(rec.planet_id || '') ? K.kv('PLANET', K.place(rec.planet_id, null, { link: () => Shell.open(rec.planet_id), says: 'Open ', room: true })) : null,
+          K.kv('FOR', PLAYER.test(rec.owner_id || '') ? person(rec.owner_id, names.get(rec.owner_id)) : '—'), K.kv('RANGE', fin(rec.difficulty_target) ? count(rec.difficulty_target) + ' BLOCKS' : '—'),
+          K.kv('TRIED', fin(rec.iterations) ? K.num(rec.iterations) + ' HASHES' : '—'), K.kv('RATE', out[out.length - 1].dataset.rate));
+      const side = K.stack(held.length ? K.sec('HELD · WHY', ...held.filter(Boolean).map(x => K.kv(x[0], x[1], x[2]))) : null, refused ? K.sec('REFUSED', K.whole(K.up(said.translated || 'BY THE CHAIN'), 'destructive')) : null, pay, facts);
+      out.push(K.grid('minmax(0, 1fr) 230px', diff, side));
+      /* ACTIONS: what applies, a shut one with its true reason. */
+      const acts = [];
+      if (heldHere) acts.push(at && !at.sending && at.ahead ? { label: 'SUBMIT NOW', act: () => submitTicket(ctx, name, forWho, at) } : { label: 'SUBMIT NOW', shut: at && at.sending ? 'SENDING NOW' : at ? 'FIRST IN LINE' : 'NOT IN THE SIGNING QUEUE' });
+      if (at && !at.sending) acts.push({ label: 'DROP', tone: 'destructive', act: () => signed(ctx, { title: 'Drop a finish', verb: 'DROP', tone: 'destructive', rows: [['proof', name], ['for', forWho], ['the proof', 'NOT SENT', 'destructive']], sign: async () => { const r = await S.mutateTransaction('cancel', at.item.id); if (!r || r.ok !== true) throw Error((r && (r.error || r.reason)) || 'The queue refused: it may already be sending'); return { message: 'Dropped' }; } }) });
+      if (t && active(t) && !t.result_exists && t.run_id) {
+        acts.push({ label: 'CANCEL', tone: 'destructive', act: () => Shell.ticket({
+          title: 'Cancel proof', verb: 'CANCEL PROOF', tone: 'destructive',
+          rows: [['task', name], ['stage', K.up(t.status)], ['tried', K.num(t.iterations) + ' HASHES']],
+          sign: async () => { await S.stopProof(t.task_id, t.run_id); return { message: 'Proof cancelled' }; },
+        }).then(ok => { if (ok && ctx.alive()) Shell.go(back); }) });
+      }
+      const doors = K.row(OBJ.test(subj) ? K.link('OPEN ' + (/^2-/.test(subj) ? K.up(K.placeText(subj)) : subj), () => Shell.open(subj)) : null,
+        OBJ.test(t && t.target_id || '') && t.target_id !== subj ? K.link('OPEN ' + (/^2-/.test(t.target_id) ? K.up(K.placeText(t.target_id)) : t.target_id), () => Shell.open(t.target_id)) : null,
+        /^2-\d{1,9}$/.test(target || '') ? K.link('SHOW ON MAP', () => Shell.map(target)) : null, forId ? K.link('OWNER', () => Shell.open(forId)) : null, sharedRow ? K.link('CLUSTER MESSAGES', () => Shell.talk()) : null, K.sp());
+      out.push(doors, K.objActs(acts));
+      return out;
+    }, 'READING PROOF', 5000);
   }
 
   /* ── CLUSTER ─────────────────────────────────────────────────────────── */
@@ -366,6 +560,9 @@
     const [links, config, signing, ledger] = await Promise.allSettled([S.cluster(), S.clusterConfig(), S.clusterSigning(), S.clusterLedger()]);
     if (links.status === 'rejected') throw links.reason;
     if (!links.value || !links.value.player_id) throw new Error('Cluster unavailable. Account not returned.');
+    /* D2: the record's structs by their planets. */
+    for (const p of (links.value.cluster && links.value.cluster.proofs) || []) notePlanet(p.object, p.planet);
+    await placeStructs((links.value.feed || []).slice(0, 8).map(f => (said(f) || {}).thing));
     return { data: links.value, config, signing, ledger };
   }
   function contributeTicket(ctx, operator, original, on, name) {
@@ -470,7 +667,41 @@
     return undefined;
   }
 
-  /* Who may send proofs for whom. */
+  /* Who may send proofs for whom (D, app round 5): the chain grants build, mine, refine and raid apart. Each helper you
+     granted BY NAME carries four rights, each on or off through its own ticket (PermissionSetOnObject on your player,
+     with that one hash right changed); a helper BY RANK has them through your guild's rank rule, closed on the guild row.
+     Whether their device can use a right is read from their devices (the right must be on the signing key too). */
+  const HASH = [['BUILD', 1048576], ['MINE', 2097152], ['REFINE', 4194304], ['RAID', 8388608]];
+  const HASH_ALL = 15728640;
+  /* The chain's rights words (`rights_words`, mcp/chain_acts.rs) back into bits: what a preview says a player holds now. */
+  const RIGHT_BITS = { play: 1, admin: 2, update: 4, delete: 8, 'token transfer': 16, 'token infuse': 32, 'token migrate': 64, 'token defuse': 128, 'source allocation': 256, membership: 512, 'substation connection': 1024,
+    'allocation connection': 2048, 'token burn': 4096, 'token mint': 8192, endpoint: 16384, 'join rules': 32768, 'entry substation': 65536, 'provider withdraw': 131072, 'provider open': 262144, 'guild create': 524288,
+    'hash build': 1048576, 'hash mine': 2097152, 'hash refine': 4194304, 'hash raid': 8388608, 'names and pictures': 16777216 };
+  const bitsOfWords = w => { const t = String(w || '').trim().toLowerCase(); if (t === 'all') return 33554431; if (!t || t === 'none') return 0; return t.split(' · ').reduce((n, x) => n | (RIGHT_BITS[x.trim()] || 0), 0); };
+  /* What a helper holds on your player now, read through the rights preview's NOW (nothing is signed). */
+  async function heldOn(me, helper) {
+    const p = await S.objectRightsPreview(me, helper, 0);
+    const now = (Array.isArray(p && p.rows) ? p.rows : []).find(r => String(r[0]).toUpperCase() === 'NOW');
+    if (!now) throw Error('Rights not read');
+    return bitsOfWords(now[1]);
+  }
+  /* Which hash rights any of a player's devices carries. */
+  async function deviceHashes(player) {
+    const d = await S.devices(player);
+    return (d && Array.isArray(d.addresses) ? d.addresses : []).reduce((n, a) => n | (Number(a.permissions) || 0), 0) & HASH_ALL;
+  }
+  const workWords = bits => HASH.filter(h => bits & h[1]).map(h => h[0]).join(' · ') || 'NONE';
+  /* A rights change from the backend's preview, signed in place. */
+  async function rightsAct(ctx, note, read, o) {
+    note.replaceChildren(K.loading('CHECKING'));
+    let p;
+    try { p = await read(); } catch (e) { if (ctx.alive()) note.replaceChildren(K.failed(e)); return false; }
+    if (!ctx.alive()) return false;
+    note.replaceChildren();
+    const rows = [...o.rows, p.signs_as ? ['signs as', K.up(p.signs_as.index === 0 ? 'YOU' : p.signs_as.words || p.signs_as.label || '—')] : null, ['costs', 'NO CHARGE']].filter(Boolean);
+    if (p.ok !== true) { await Shell.ticket({ title: o.title, rows, refused: (p.problems || []).join(' · ') || 'REFUSED' }); return false; }
+    return signed(ctx, { title: o.title, verb: o.verb, tone: o.tone, note: (p.warnings || [])[0], rows, sign: async () => { const r = await p.sign(); if (!r || r.ok !== true) throw Error('Not confirmed.'); return { message: o.done || 'Signed' }; } });
+  }
   function grants(ctx) {
     ctx.load(async () => {
       const [l, c] = await Promise.all([S.cluster(), S.clusterCrews()]);
@@ -480,48 +711,119 @@
       const me = data.player_id, sentBy = new Map((data.pherals || []).map(p => [p.player, p])), linkOf = new Map((data.links || []).filter(l => l.kind === 'player').map(l => [l.subject, l])), known = namesIn(data);
       /* A player by name (T1: "1-271 TO 1-271"): the one a read carries, else the one this install knows them by. */
       const nameOf = (id, ...said) => said.find(n => n && n !== id) || known.get(id) || null, sayWho = id => { const n = nameOf(id); return n ? K.up(Shell.named(n, id)) + ' ' + id : id; };
+      const guildName = data.guild_id ? K.up(guildSaid(data.guild_id)) : '';
       const act = (kind, target, title, verb, rows, tone, extra) => signed(ctx, {
         title, verb, tone, rows,
         sign: async () => { await S.clusterContribute({ operator: me, kind, target, ...(extra || {}) }); return { message: title + ' sent' }; },
       });
+      const note = K.col();
+      /* Everyone who may send your proofs: by name (granted) or by rank (your guild's rule). */
       const mine = new Map();
-      for (const crew of crews) for (const p of crew.granted || []) if (!mine.has(p)) mine.set(p, 'GRANTED');
-      for (const l of linkOf.values()) if (l.they_can_help_me && l.they_can_help_me !== 'denied' && !mine.has(l.subject)) mine.set(l.subject, AUTH[l.they_can_help_me] || K.up(l.they_can_help_me));
-      const rows = [...mine].map(([p, how]) => {
+      for (const crew of crews) for (const p of crew.granted || []) if (!mine.has(p)) mine.set(p, 'name');
+      for (const l of linkOf.values()) if (l.they_can_help_me && l.they_can_help_me !== 'denied' && !mine.has(l.subject)) mine.set(l.subject, l.they_can_help_me === 'guild_rank' ? 'rank' : l.they_can_help_me === 'owner' ? 'owner' : 'name');
+      const people = [...mine];
+      const cells = new Map();
+      const rows = people.map(([p, by]) => {
         const s = sentBy.get(p), l = linkOf.get(p);
-        return [person(p, nameOf(p, s && s.name, l && l.name)), how, s ? count(s.sent) : '—', s ? count(s.spent) : '—',
-          K.name(K.link('REVOKE', () => act('revoke', p, 'Revoke', 'REVOKE', [['player', sayWho(p)], ['may send your proofs', 'NO', 'destructive']], 'destructive'), 'destructive'), 'Revoke ' + sayWho(p))];
+        const chips = HASH.map(h => { const c = K.col(K.L('…', 'hint')); c.dataset.right = h[0]; return c; });
+        const dev = K.col(K.L('…', 'hint'));
+        cells.set(p, { chips, dev, by });
+        return [person(p, nameOf(p, s && s.name, l && l.name)), ...chips, K.L(by === 'rank' ? 'RANK' : by === 'owner' ? 'OWNER' : 'NAME', 'hint'), dev, s ? count(s.spent) + '/' + count(s.sent) : '—',
+          by === 'name' ? K.name(K.link('REVOKE', () => act('revoke', p, 'Revoke', 'REVOKE', [['player', sayWho(p)], ['takes', 'BUILD · MINE · REFINE · RAID', 'destructive'], ['may send your proofs', 'NO', 'destructive']], 'destructive'), 'destructive'), 'Revoke ' + sayWho(p)) : K.L('—', 'hint')];
       });
       for (const crew of crews) {
         if (crew.guild_rank_open == null || !crew.guild_id) continue;
-        rows.push([guildObj(crew.guild_id), 'RANK ' + crew.guild_rank_open + ' AND UP', '—', '—',
+        rows.push([guildObj(crew.guild_id), ...HASH.map(() => K.B('ON', 'solid')), K.L('RANK ' + crew.guild_rank_open + ' AND UP', 'hint'), '—', '—',
           K.link('CLOSE', () => act('guild_close', crew.guild_id, 'Close to guild', 'CLOSE', [['guild', guildSaid(crew.guild_id, true)], ['may send your proofs', 'NO', 'destructive']], 'destructive'), 'destructive')]);
       }
-      const note = K.col();
-      const field = entry('Player id', '1-…', '');
-      const grant = K.btn('GRANT', 'secondary', () => {
-        const id = field.field.value.trim();
-        if (!PLAYER.test(id) || id === me) return void note.replaceChildren(K.alert('ENTER ANOTHER PLAYER ID · 1-…', 'warning'));
-        note.replaceChildren();
-        act('grant', id, 'Grant', 'GRANT', [['player', sayWho(id)], ['may send your proofs', 'YES', 'primary']]);
+      /* Each by-name helper's four rights and their device, read once each (a handful at most). */
+      const toggle = (p, h, cur) => {
+        const give = !(cur & h[1]), next = give ? cur | h[1] : cur & ~h[1], who = sayWho(p);
+        return rightsAct(ctx, note, () => S.objectRightsPreview(me, p, next), {
+          title: give ? 'Grant' : 'Take a grant', verb: give ? 'GRANT' : 'TAKE', tone: give ? 'primary' : 'destructive', done: give ? 'Granted' : 'Taken',
+          rows: [[give ? 'let' : 'stop', who + (give ? ' SEND YOUR ' : ' SENDING ') + h[0] + ' PROOFS', give ? 'primary' : 'destructive'], [give ? 'gives' : 'takes', h[0], give ? 'warning' : 'destructive'], ['keeps', workWords(next & ~h[1] & HASH_ALL)],
+            ['by', 'NAME · LASTS IF THEY LEAVE' + (guildName ? ' ' + guildName : '')], ['output', 'LANDS WITH YOU']],
+        });
+      };
+      Promise.resolve().then(async () => {
+        for (const [p, c] of [...cells].slice(0, 8)) {
+          const [held, dev] = await Promise.allSettled([c.by === 'name' ? heldOn(me, p) : Promise.resolve(HASH_ALL), deviceHashes(p)]);
+          if (!ctx.alive()) return;
+          const cur = held.status === 'fulfilled' ? held.value : null;
+          c.chips.forEach((node, i) => {
+            const h = HASH[i];
+            if (cur == null) return void node.replaceChildren(K.L('—', 'hint'));
+            const on = !!(cur & h[1]);
+            if (c.by !== 'name') return void node.replaceChildren(K.B(on ? 'ON' : 'OFF', on ? 'solid' : 'default'));
+            const a = K.link('', () => toggle(p, h, cur));
+            a.replaceChildren(on ? K.B('ON', 'solid') : K.B('OFF'));
+            a.setAttribute('role', 'switch'); a.setAttribute('aria-checked', String(on)); a.setAttribute('aria-label', h[0] + ' · ' + sayWho(p) + ' · ' + (on ? 'on' : 'off'));
+            node.replaceChildren(a);
+          });
+          const need = cur == null ? HASH_ALL : cur & HASH_ALL;
+          c.dev.replaceChildren(dev.status !== 'fulfilled' ? K.L('—', 'hint') : (dev.value & need) === need && need ? K.L('CAN HASH', 'primary') : K.L("CAN'T HASH", 'warning'));
+        }
       });
-      const t1 = K.sec('MAY SEND PROOFS FOR YOU', rows.length ? K.table([['WHO', 30], ['HOW', 22], ['SENT', 14], ['USED', 14], ['DO', 20]], rows, { label: 'Who may send proofs for you' }) : K.empty('NOBODY YET'));
-      const give = K.sec('GRANT', K.tight(K.L('TO A PLAYER', 'hint'), field, grant), note);
+      const t1 = K.sec('MAY SEND YOUR PROOFS', rows.length ? K.table([['WHO', 20], ['BUILD', 8], ['MINE', 8], ['REFINE', 8], ['RAID', 8], ['BY', 12], ['THEIR DEVICE', 14], ['USED', 10], ['', 12]], rows, { label: 'Who may send proofs for you' }) : K.empty('NOBODY YET'), note);
+      /* Grant by name: found by name (the Send picker's lookup), the four kinds chosen, one ticket. */
+      const gnote = K.col(), picked = { id: null, name: null, bits: HASH_ALL }, found = K.col(), chosen = K.col();
+      const pick = h => {
+        if (!PLAYER.test(h.id || '') || h.id === me) return void gnote.replaceChildren(K.alert('ENTER ANOTHER PLAYER', 'warning'));
+        gnote.replaceChildren(); found.replaceChildren();
+        Object.assign(picked, { id: h.id, name: h.name || null });
+        chosen.replaceChildren(K.tight(K.L(sayWho(h.id)), K.L(h.guild_name ? K.up(h.guild_name) : '', 'hint')));
+      };
+      let seq = 0;
+      const field = entry('Find a player', 'NAME OR ID', '', v => {
+        const q = v.trim(), my = ++seq;
+        picked.id = null; chosen.replaceChildren();
+        if (!q) return void found.replaceChildren();
+        if (PLAYER.test(q)) return void pick({ id: q, name: known.get(q) });
+        found.replaceChildren(K.loading('LOOKING'));
+        Promise.resolve().then(() => S.sendLookup(q)).then(r => {
+          if (my !== seq || !ctx.alive()) return;
+          const hits = ((r && r.hits) || []).filter(h => h.kind === 'player' && h.id !== me);
+          found.replaceChildren(...(hits.length ? hits.slice(0, 5).map(h => K.tight(K.link(K.up(Shell.named(h.name || h.id, h.id)), () => pick(h)), K.sp(), K.L(K.up(h.guild_name || ''), 'hint'))) : [K.L(K.up((r && r.why) || 'NOBODY FOUND'), 'warning')]));
+        }, e => { if (my === seq && ctx.alive()) found.replaceChildren(K.failed(e)); });
+      });
+      const boxes = HASH.map(h => K.chk(h[0], true, v => { picked.bits = v ? picked.bits | h[1] : picked.bits & ~h[1]; }));
+      const grant = K.btn('GRANT', 'secondary', async () => {
+        const id = picked.id;
+        if (!PLAYER.test(id || '') || id === me) { const typed = field.field.value.trim(); return void gnote.replaceChildren(K.alert(typed && typed !== me ? 'PICK A PLAYER FROM THE LIST' : 'ENTER ANOTHER PLAYER', 'warning')); }
+        if (!(picked.bits & HASH_ALL)) return void gnote.replaceChildren(K.alert('CHOOSE THE WORK', 'warning'));
+        gnote.replaceChildren();
+        const rowsFor = bits => [['let', sayWho(id) + ' SEND YOUR PROOFS', 'primary'], ['gives', workWords(bits), 'warning'], ['by', 'NAME · LASTS IF THEY LEAVE' + (guildName ? ' ' + guildName : '')], ['output', 'LANDS WITH YOU']];
+        /* All four: the Cluster's own grant (it keeps the grant on its list); fewer: that set of hash rights on your player. */
+        if ((picked.bits & HASH_ALL) === HASH_ALL) return act('grant', id, 'Grant', 'GRANT', rowsFor(HASH_ALL));
+        let cur;
+        try { cur = await heldOn(me, id); } catch (e) { if (ctx.alive()) gnote.replaceChildren(K.failed(e)); return; }
+        if (!ctx.alive()) return;
+        rightsAct(ctx, gnote, () => S.objectRightsPreview(me, id, (cur & ~HASH_ALL) | (picked.bits & HASH_ALL)), { title: 'Grant', verb: 'GRANT', rows: rowsFor(picked.bits), done: 'Granted' });
+      });
+      const give = K.sec('GRANT', K.tight(K.L('BY NAME', 'hint'), field, grant), found, chosen, K.tight(...boxes), gnote);
       if (data.guild_id) {
         let every = true, rank = 1;
         const open = K.btn('OPEN', 'secondary', () => act('guild_open', data.guild_id, 'Open to guild', 'OPEN',
-          [['guild', guildSaid(data.guild_id, true)], ['ranks', every ? 'EVERY RANK' : 'RANK ' + rank + ' AND UP'], ['may send your proofs', 'YES', 'primary']], 'primary', { rank: every ? null : rank }));
-        give.lastChild.append(K.tight(guildMark(K.L('TO GUILD ' + data.guild_id, 'hint'), data.guild_id, 'TO GUILD '), K.chk('EVERY RANK', true, v => { every = v; }), K.step(1, 'Rank', v => { rank = v; }, 1, 99), K.sp(), open));
+          [['guild', guildSaid(data.guild_id, true)], ['ranks', every ? 'EVERY RANK' : 'RANK ' + rank + ' AND UP'], ['gives', 'BUILD · MINE · REFINE · RAID', 'warning'], ['may send your proofs', 'YES', 'primary']], 'primary', { rank: every ? null : rank }));
+        give.lastChild.append(K.tight(guildMark(K.L('BY RANK ' + data.guild_id, 'hint'), data.guild_id, 'BY RANK '), K.chk('EVERY RANK', true, v => { every = v; }), K.step(1, 'Rank', v => { rank = v; }, 1, 99), K.sp(), open));
       }
+      /* Who you may send for, and whether THIS device can hash for them. */
       const theirs = (data.links || []).filter(l => l.kind === 'player' && l.i_can_help_them && l.i_can_help_them !== 'denied');
+      const myDev = K.L('…', 'hint');
+      Promise.resolve().then(() => S.devices()).then(d => {
+        if (!ctx.alive()) return;
+        const mineKey = (d && Array.isArray(d.addresses) ? d.addresses : []).find(a => a.this_install), bits = mineKey ? (Number(mineKey.permissions) || 0) & HASH_ALL : 0;
+        myDev.textContent = bits === HASH_ALL ? 'CAN HASH' : bits ? workWords(bits) : "CAN'T HASH";
+        myDev.className = 'sui-text-label sui-text-' + (bits === HASH_ALL ? 'primary' : 'warning');
+      }, () => { myDev.textContent = '—'; });
       const t2 = K.sec('YOU MAY SEND FOR', theirs.length
-        ? K.table([['WHO', 40], ['HOW', 30], ['CONTRIBUTION', 30]], theirs.map(l => [person(l.subject, nameOf(l.subject, l.name)), AUTH[l.i_can_help_them] || K.up(l.i_can_help_them), K.name(K.link('OPEN', hash('cluster', 'links', l.crew_id)), 'Open the contribution to ' + sayWho(l.subject))]), peopleRows(theirs, l => l.subject, l => nameOf(l.subject, l.name)))
-        : K.empty('NOBODY YET'));
+        ? K.table([['WHO', 34], ['BY', 22], ['CONTRIBUTION', 22], ['', 22]], theirs.map(l => [person(l.subject, nameOf(l.subject, l.name)), AUTH[l.i_can_help_them] || K.up(l.i_can_help_them), K.name(K.link('OPEN', hash('cluster', 'links', l.crew_id)), 'Open the contribution to ' + sayWho(l.subject)), '']), peopleRows(theirs, l => l.subject, l => nameOf(l.subject, l.name)))
+        : K.empty('NOBODY YET'), theirs.length ? K.kv('THIS DEVICE', myDev) : null);
       const bus = data.bus || {};
-      const right = K.stack(K.sec('THIS HOUR', K.kv('SIGNED', count(bus.signed_this_hour) + ' OF ' + count(bus.ceiling))),
-        K.sec('THIS SESSION', K.kv('SENT FOR YOU', count(bus.accepted_total), 'primary'), K.kv('REFUSED AT LIMIT', count(bus.refused_ceiling), bus.refused_ceiling ? 'warning' : null),
-          K.kv('REFUSED', count(bus.refused_other), bus.refused_other ? 'destructive' : null), K.kv('LAST', bus.last_frame_ms ? K.ago(bus.last_frame_ms) : '—'), K.kv('YOU SENT', count(data.reported))));
-      return [head('CLUSTER', hash('cluster'), 'WHO SENDS FOR WHOM'), K.grid('minmax(0, 1fr) 200px', K.stack(t1, t2), right), give];
+      const line = K.tight(K.L('THIS HOUR ' + count(bus.signed_this_hour) + ' OF ' + count(bus.ceiling) + ' SIGNED', 'hint'), K.L('SENT FOR YOU ' + count(bus.accepted_total), 'hint'),
+        K.L('REFUSED ' + count((Number(bus.refused_ceiling) || 0) + (Number(bus.refused_other) || 0)), bus.refused_other || bus.refused_ceiling ? 'warning' : 'hint'), K.L('YOU SENT ' + count(data.reported), 'hint'));
+      line.classList.add('sx-wrap');
+      return [K.trail([{ label: 'CLUSTER', act: hash('cluster') }, { label: 'WHO SENDS FOR WHOM' }], () => Shell.go(hash('cluster'))), line, t1, t2, give];
     }, 'READING PERMISSIONS');
   }
 
@@ -593,6 +895,7 @@
       if (room && !crew) throw new Error('This contribution no longer exists.');
       const ledger = await S.clusterLedger(crew ? crew.room_id : undefined);
       if (!ledger || !Array.isArray(ledger.credits) || !Array.isArray(ledger.unconfirmed)) throw new Error('Bounty records were not returned.');
+      await placeStructs(ledger.credits.slice(0, 30).map(x => x.object_id));
       return { data: l, crews: c.crews, crew, ledger };
     }, ({ data, crews, crew, ledger }) => {
       const me = data.player_id, out = [head('CLUSTER', hash('cluster'), 'BOUNTY')], known = namesIn(data);

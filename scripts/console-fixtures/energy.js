@@ -308,4 +308,142 @@
     mcp_ticket_sign: a => ({ ok: true, key: a.act + '-1', result: { words: 'Sent to ' + a.args.to[0].player, block: HEIGHT, signed_at_block: HEIGHT }, steps: [{ msg: 'send', done: true }], line: {} }),
     mcp_send_lookup: a => (/sable/i.test(a.query) ? { query: a.query, hits: [{ kind: 'player', id: '1-1204', name: 'Sable', guild_id: '0-7', guild_name: 'Tidewright', pfp: null, vault: null, address: null, via: 'name', to: '1-1204' }] } : { query: a.query, hits: [], why: 'nobody named ' + a.query }),
   });
+
+  /* ── Object pages (B, round 5): the reads and acts each kind's one page adds ── */
+  const sendTicket = window.__FIX__.mcp_ticket_preview, signTicket = window.__FIX__.mcp_ticket_sign;
+  const records = {
+    '10-7': { Provider: { id: '10-7', owner: '1-88', substationId: '4-40', rate: { denom: 'ualpha', amount: '1' }, accessPolicy: 'openMarket', providerCancellationPenalty: '0.200000000000000000', consumerCancellationPenalty: '0.100000000000000000',
+      capacityMinimum: '100000', capacityMaximum: '4000000', durationMinimum: '100', durationMaximum: '5000' } },
+    '4-12': { Substation: { id: '4-12', owner: ME, name: 'North Ring', creator: 'structs1you' }, gridAttributes: { capacity: '10000000', load: '2000000', connectionCount: '4' } },
+  };
+  Object.assign(window.__FIX__, {
+    mcp_object_records: a => ({ source: 'Configured chain LCD', records: a.ids.map(id => (records[id] ? { id, path: '/structs/x/' + id, record: records[id], height: HEIGHT } : { id, path: '/structs/x/' + id, error: 'object not found', absent: true })) }),
+    /* A generator's infusion is the ticket preview (ticket_acts.rs preview_infuse): its rows, its gain; the Alpha is burned. */
+    mcp_ticket_preview: a => (a.act === 'infuse' && a.args.generator
+      ? { act: 'infuse', plan: { label: 'Infuse ' + a.args.alpha + 'α → generator ' + a.args.generator, key: 'cmd-enter' }, effect: [{ label: 'Generator', value: a.args.generator + ' · no defuse' }, { label: 'Your power used', value: '9.2 KW of 10.0 KW → of 11.0 KW' }],
+        gain_mw: Math.round(a.args.alpha * 2000), signs_words: 'infuse 1 · 1 signature', signs_as: signer, steps: [{ msg: 'infuse', done: false, signs_as: signer }], ...(a.args.alpha > 2418 ? { refusal: { words: 'you hold 2,418α' } } : {}) }
+      : sendTicket(a)),
+    mcp_ticket_sign: a => (a.act === 'infuse' ? { ok: true, key: 'infuse-1', result: { words: 'Burned ' + a.args.alpha + 'α into ' + a.args.generator }, steps: [{ msg: 'infuse', done: true }] } : signTicket(a)),
+    /* The guild's own preview for its entry station (guild_admin.rs entry_substation). */
+    terminal_guild_admin_preview: a => ({ ok: true, guild_id: a.guildId, action: a.action, target: null, signed_as: signedAs, payload: { guildId: a.guildId, entrySubstationId: a.args.substation }, warnings: [], impact: null, summary: 'New members of ' + a.guildId + ' connect to ' + a.args.substation }),
+    terminal_guild_admin: { ok: true, tx: 'E1E2E3' },
+  });
+})();
+
+
+/* ── R3: energy history (charts.rs `energy`), a closing station's progress, a station's picture, an offer's penalties and
+   chosen renters, renting a guild-only offer and renting for the guild. ── */
+(function () {
+  'use strict';
+  const prices = window.__FIX__.terminal_chart_series, station = window.__FIX__.mcp_grid_station, preview = window.__FIX__.mcp_grid_preview;
+  /* What the stat store holds per subject: null = nothing recorded in that slot (before the first reading). */
+  const history = {
+    '4-12': i => (i < 12 ? null : [1000000, 2600000, 3900000, 3100000][i % 4]),
+    '6-3': () => 1500000,
+    '3-12': i => (i < 30 ? 1000000 : 1200000),
+    '10-31': i => (i < 2 ? null : 1840000000),
+    '6-9': () => null,
+  };
+  Object.assign(window.__FIX__, {
+    terminal_chart_series: a => {
+      const q = (a.series || [])[0] || {};
+      if (q.source !== 'energy') return prices(a);
+      const n = a.points || 24, step = (a.windowS * 1000) / n, now = Date.UTC(2026, 11, 17);
+      if (q.subject === '4-3') return { start_ms: now - a.windowS * 1000, end_ms: now, step_ms: step, series: [{ ...q, error: 'stat load 4-3: the guild could not be read', values: [] }] };
+      const f = history[q.subject] || (() => null), values = Array.from({ length: n }, (_, i) => f(i));
+      return { start_ms: now - a.windowS * 1000, end_ms: now, step_ms: step, series: [{ ...q, unit: q.metric === 'earned' ? 'ualpha' : 'power', label: q.metric, values, samples: values.filter(v => v != null).length, last: values[n - 1] }] };
+    },
+    mcp_grid_station: a => { const r = station(a); return a.station === '4-12' ? { ...r, station: { ...r.station, pfp: 'https://example.org/north-ring.png' } } : r; },
+    mcp_grid_preview: a => {
+      const r = preview(a);
+      if (a.act !== 'offer') return r;
+      const x = a.args || {};
+      r.effect.penalties = { owner: Number(x.provider_penalty) || 0, renter: Number(x.consumer_penalty) || 0 };
+      if (x.access === 'guildMarket') {
+        if (x.rank == null && !(x.players || []).length) r.problems.push('choose who may rent: ranks of your guild, or players by name');
+        r.effect.renters = { guild: '0-1', guild_name: 'Orbital Hydro', rank: x.rank === 'all' ? 1000000 : x.rank == null ? null : x.rank, reached: x.rank === 'all' ? 4 : x.rank == null ? null : 2,
+          players: (x.players || []).map(id => ({ id, name: id === '1-1204' ? 'Sable' : null })) };
+        if (r.steps.length) r.steps.push({ words: 'let them rent it', signs_as: r.steps[0].signs_as });
+      }
+      r.ok = !r.problems.length;
+      return r;
+    },
+  });
+})();
+
+/* G1: Ask the guild for power (matrix/power_ask.rs). The preview is the asker's own facts (the snapshot) and the guild
+   room the ask is posted to; send answers the event it posted; state is your standing ask (null) and the asks you may
+   answer (none here). */
+(function () {
+  'use strict';
+  Object.assign(window.__FIX__, {
+    mcp_power_ask_preview: { player_id: '1-194', name: 'Larch', rank: 101, guild_id: '0-1', guild_name: 'Orbital Hydro', substation_id: '4-3', share_mw: 5000, connections: 4852, short_mw: 20000,
+      room_id: '!guild:matrix.oh.test', room_name: '#orbital-hydro', open: null },
+    mcp_power_ask_send: a => ({ ok: true, event_id: '$ask1', at_ms: Date.now(), room_id: '!guild:matrix.oh.test', message: 'asked Orbital Hydro', need: a.needMw }),
+    mcp_power_ask_state: { mine: null, answerable: [] },
+  });
+})();
+
+/* ── AE (app round 8): every reactor at 4% (reactor_hooks.go ReactorInitialize), the owner's spread bonus (mcp_infusions
+   `spread`; a preview's spread_before / spread_after, types/reactor_diversity.go) and each reactor's stake share (`stake`,
+   query_reactor_stake_share.go: room under the 30% cap for new Alpha and for Alpha moved in). OH 3-12 is yours; CINDER
+   3-2 has room; KILN 3-7 is at its cap; BBB 3-40 is jailed. mcp_infusion_preview answers infuse, defuse, migrate and
+   cancel (KEEP IT IN) as tools/infusions.rs does, with its refusals in its own words. ── */
+(function () {
+  'use strict';
+  const ME = '1-194', F = window.__FIX__, base = F.mcp_infusions, POOL = 3570000000000, HAVE = 2418000000, STAKED = 50000000;
+  const stake = (tokens, rn, rm) => ({ cap_active: true, cap_bps: 3000, tokens_ualpha: tokens, pool_ualpha: POOL, share: tokens / POOL, room_new_ualpha: rn, room_moved_ualpha: rm });
+  const ROOM = { '3-12': stake(1066000000000, 5000000000, 3500000000), '3-2': stake(412000000000, 940000000000, 658000000000), '3-7': stake(1071000000000, 0, 0), '3-40': stake(100000000000, 1300000000000, 971000000000) };
+  const VAL = { '3-12': 'structsvaloper1aaa', '3-40': 'structsvaloper1bbb', '3-2': 'structsvaloper1ccc', '3-7': 'structsvaloper1ddd' };
+  const PF = { '3-12': 1200000 };
+  const extra = () => [{ id: '3-2', validator: VAL['3-2'], guild_id: '0-9', is_our_guild: false, primary_of: [], commission: 0.04, moniker: 'Cinder', jailed: false, status: 'BOND_STATUS_BONDED', stake_commission: 0.05, our_fuel_ualpha: 0, infusers: 31, net_mw_per_gram: 1070000, stake: ROOM['3-2'] },
+    { id: '3-7', validator: VAL['3-7'], guild_id: '0-7', is_our_guild: false, primary_of: [], commission: 0.04, moniker: 'Kiln', jailed: false, status: 'BOND_STATUS_BONDED', stake_commission: 0.05, our_fuel_ualpha: 0, infusers: 80, net_mw_per_gram: 960000, stake: ROOM['3-7'] }];
+  /* The chain's bonus: floor(S × 50% × min(1, (S²/Q − 1) / 9)) over post-commission reactor power. */
+  const summary = pf => { const live = Object.values(pf).filter(p => p > 0), s = live.reduce((n, p) => n + p, 0), q = live.reduce((n, p) => n + p * p, 0), b = s > 0 && q > 0 ? Math.floor(s * 0.5 * Math.min(1, Math.max(0, (s * s / q - 1) / 9))) : 0; return { base_mw: s, bonus_mw: b, pct: s > 0 ? b / s : 0, reactors: live.length, even: q > 0 ? s * s / q : 0 }; };
+  const after = deltas => { const pf = { ...PF }; for (const [id, d] of deltas) pf[id] = Math.max(0, (pf[id] || 0) + d); return summary(pf); };
+  /* On the merged page a file is handed the answer before its own as a function: then it is read when asked. */
+  const build = d => { const ids = new Set((d.reactors || []).map(r => r.id));
+    return { ...d, reactors: [...(d.reactors || []).map(r => ({ ...r, commission: 0.04, stake_commission: 0.05, stake: ROOM[r.id] || null })), ...extra().filter(r => !ids.has(r.id))], spread: { ...summary(PF), applied_mw: 100000, max_bps: 5000, target_extra: 9, portfolio: PF } }; };
+  F.mcp_infusions = typeof base === 'function' ? a => build(base(a)) : build(JSON.parse(JSON.stringify(base)));
+  const producing = id => id !== '3-40';
+  /* Your 3-12 position credits 1.2 KW for its 50 Alpha (its own recorded power); new Alpha anywhere is 1 KW an Alpha less 4%. */
+  const held = id => (id === '3-12' ? 1200000 / STAKED : 0.96);
+  const alpha = u => (u / 1e6).toLocaleString('en-US', { maximumFractionDigits: 6 }) + 'α';
+  F.mcp_infusion_preview = a => {
+    const id = a.destinationId, amount = a.amountUalpha, s0 = summary(PF), room = ROOM[id] || stake(0, null, null), warnings = [];
+    const out = (refusal, facts) => ({ ok: !refusal, refusal: refusal || null, warnings, op: a.op, player_id: ME, player_name: 'You', hd_index: 0, address: a.op === 'infuse' ? 'structs1vault194' : a.address, validator: VAL[id] || 'structsvaloper1aaa', amount_ualpha: amount, facts });
+    if (a.op === 'infuse') {
+      if (amount > HAVE) return out('that is ' + amount / 1e6 + ' but this player holds 2418 of liquid Alpha', {});
+      if (!producing(id)) warnings.push('reactor ' + id + '\'s validator is JAILED — infusions there produce ZERO energy until it is back in the active set');
+      const gained = producing(id) ? Math.floor(amount * 0.96) : 0, s1 = after([[id, gained]]), net = gained + s1.bonus_mw - s0.bonus_mw;
+      return out(amount > room.room_new_ualpha ? 'reactor ' + id + ' is at its stake cap: it can take ' + alpha(room.room_new_ualpha) + ' more, not ' + alpha(amount) : null,
+        { balance_ualpha: HAVE, balance_after_ualpha: HAVE - amount, gained_mw: gained, bonus_before_mw: s0.bonus_mw, bonus_after_mw: s1.bonus_mw, bonus_applied_mw: 100000, bonus_change_mw: s1.bonus_mw - s0.bonus_mw, net_mw: net, ratio: producing(id) ? 1 : 0,
+          commission_mw: (producing(id) ? amount : 0) - gained, commission: 0.04, capacity_mw: 10000000, capacity_after_mw: 10000000 + net, load_mw: 9200000, headroom_after_mw: 800000 + net, online_after: true,
+          stake_cap_headroom_ualpha: room.room_new_ualpha, spread_before: s0, spread_after: s1, stake_cap_active: true, stake_cap_room_after_ualpha: room.room_new_ualpha - amount });
+    }
+    if (a.op === 'defuse') {
+      const lost = Math.floor(amount * held(id)), s1 = after([[id, -lost]]), gone = lost + s0.bonus_mw - s1.bonus_mw;
+      return out(amount > STAKED ? 'only ' + alpha(STAKED) + ' is still removable here (' + alpha(STAKED) + ' staked, 0α already defusing)' : null,
+        { staked_ualpha: STAKED, already_defusing_ualpha: 0, base_lost_mw: lost, bonus_before_mw: s0.bonus_mw, bonus_after_mw: s1.bonus_mw, bonus_applied_mw: 100000, bonus_change_mw: s1.bonus_mw - s0.bonus_mw, capacity_lost_mw: gone,
+          spread_before: s0, spread_after: s1, capacity_mw: 10000000, capacity_after_mw: 10000000 - gone, load_mw: 9200000, headroom_after_mw: 800000 - gone, online_after: true, cooldown_secs: 345600 });
+    }
+    if (a.op === 'migrate') {
+      const to = a.targetId, tr = ROOM[to] || stake(0, null, null), lost = Math.floor(amount * held(id)), gained = producing(to) ? Math.floor(amount * 0.96) : 0, s1 = after([[id, -lost], [to, gained]]), net = gained - lost + s1.bonus_mw - s0.bonus_mw;
+      if (!producing(to)) warnings.push('reactor ' + to + '\'s validator is JAILED — moving there produces ZERO energy until it is back in the active set');
+      return out(amount > STAKED ? 'only ' + alpha(STAKED) + ' is movable here' : amount > tr.room_moved_ualpha ? 'reactor ' + to + ' is at its stake cap: it can take ' + alpha(tr.room_moved_ualpha) + ' more, not ' + alpha(amount) : null,
+        { staked_ualpha: STAKED, from_reactor: id, to_reactor: to, from_commission: 0.04, to_commission: 0.04, capacity_lost_mw: lost, capacity_gained_mw: gained, bonus_before_mw: s0.bonus_mw, bonus_after_mw: s1.bonus_mw, bonus_applied_mw: 100000,
+          bonus_change_mw: s1.bonus_mw - s0.bonus_mw, net_mw: net, spread_before: s0, spread_after: s1, stake_cap_active: true, stake_cap_headroom_ualpha: tr.room_moved_ualpha, stake_cap_room_after_ualpha: tr.room_moved_ualpha - amount,
+          capacity_mw: 10000000, capacity_after_mw: 10000000 + net, load_mw: 9200000, headroom_after_mw: 800000 + net, cooldown_secs: 345600 });
+    }
+    if (a.op === 'cancel') {
+      const jailed = !producing(id), gained = jailed ? 0 : Math.floor(amount * 0.96), s1 = after([[id, gained]]), net = gained + s1.bonus_mw - s0.bonus_mw, left = room.room_new_ualpha - amount;
+      return out(jailed ? 'reactor ' + id + ' is jailed: a defusion cannot be cancelled while it is' : left < 0 ? 'reactor ' + id + ' is at its stake cap: it can take ' + alpha(room.room_new_ualpha) + ' back, not ' + alpha(amount) + ' (over by ' + alpha(-left) + ')' : null,
+        { jailed, gained_mw: gained, bonus_before_mw: s0.bonus_mw, bonus_after_mw: s1.bonus_mw, bonus_applied_mw: 100000, bonus_change_mw: s1.bonus_mw - s0.bonus_mw, net_mw: net, ratio: jailed ? 0 : 1, commission: 0.04,
+          capacity_mw: 10000000, capacity_after_mw: 10000000 + net, load_mw: 9200000, headroom_after_mw: 800000 + net, spread_before: s0, spread_after: s1, stake_cap_active: true, stake_cap_headroom_ualpha: room.room_new_ualpha,
+          stake_cap_room_after_ualpha: left, over_cap_ualpha: left < 0 ? -left : null });
+    }
+    throw Error('unknown op \'' + a.op + '\' (infuse, defuse, migrate or cancel)');
+  };
+  F.mcp_infusion_infuse = a => ({ ok: true, tx: '(pending)', preview: F.mcp_infusion_preview({ op: 'infuse', destinationId: a.reactorId, amountUalpha: a.amountUalpha }) });
+  window.__AE__ = { ROOM, stake, summary };
 })();

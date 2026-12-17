@@ -29,7 +29,7 @@
   const HS = 'matrix.oh.test', now = Date.now(), min = 60000, HEAD = 2612440;
   const ME = '1-194', TERN = '1-61', KESTREL = '1-88', SABLE = '1-90', VANTA = '1-271', LORRAINE = '1-3301';
   Object.assign(window.__PLANET_NAMES__, { '2-223': 'Dockside', '2-224': 'Breakwater', '2-225': 'Lowtide', '2-226': 'Harbour Mouth', '2-8812': 'Ashfall',
-    '2-8840': 'Saltmarsh', '2-8841': 'Gullrock', '2-8842': 'Cinder Reach', '2-8851': 'Thresh' });
+    '2-8840': 'Saltmarsh', '2-8841': 'Gullrock', '2-8842': 'Cinder Reach', '2-8851': 'Thresh', '2-9001': 'Weir' });
   window.__PLANET_OWNERS__ = Object.assign(window.__PLANET_OWNERS__ || {}, { '2-111076': { id: TERN, name: 'Tern' }, '2-111090': { id: SABLE, name: 'Sable' },
     '2-105183': { id: LORRAINE, name: 'Lorraine-Hamilton' } });
 
@@ -45,7 +45,7 @@
     primary_weapon_charge: 0, secondary_weapon_charge: 0, move_charge: 0, defend_change_charge: 1, stealth_activate_charge: 0 };
   const type = (type_name, class_abbreviation, more) => Object.assign({ type_name, class_name: type_name, class_abbreviation, max_health: 3, category: 'fleet' }, NONE, more || {});
   const TYPES = {
-    1: type('Command Ship', 'CMD Ship', { max_health: 6, primary_weapon: 'guidedWeaponry', primary_weapon_control: 'guided', primary_weapon_ambits: 32, primary_weapon_charge: 3,
+    1: type('Command Ship', 'CMD Ship', { max_health: 6, build_draw: 50, primary_weapon: 'guidedWeaponry', primary_weapon_control: 'guided', primary_weapon_ambits: 32, primary_weapon_charge: 3, primary_weapon_damage: 2, primary_weapon_shots: 1,
       passive_weaponry: 'strongCounterAttack', counter_attack: 2, movable: true, move_charge: 3 }),
     3: type('Battleship', 'Battleship', { primary_weapon: 'unguidedWeaponry', primary_weapon_control: 'unguided', primary_weapon_ambits: 4 | 2, primary_weapon_charge: 5,
       secondary_weapon: 'guidedWeaponry', secondary_weapon_control: 'guided', secondary_weapon_ambits: 16, secondary_weapon_charge: 5, unit_defenses: 'signalJamming', counter_attack: 1 }),
@@ -205,8 +205,9 @@
       { attacker: KESTREL, defender: ME, fleet_id: '9-88', live: false, our_side: 'defender', planet_id: '2-223', seized_ore: 173, stale: false, status: 'raidSuccessful', updated_ms: now - 9 * min },
     ] },
     /* Who this install signs for (mcp_roster): you and your replicant. */
-    mcp_roster: { rows: [{ player_id: ME, role: 'primary', name: 'Meridian', charge: 8, load: 141000000, structs_load: 0, capacity: 166000000, connection_capacity: 0 },
-      { player_id: VANTA, role: 'raider', name: 'Vanta-001', charge: 5, load: 0, structs_load: 0, capacity: 1000, connection_capacity: 0 }] },
+    /* (F) with each one's fleet, home, stored ore (`ore`) and the ore still in its ground (`planet_ore`, roster_cache.rs). */
+    mcp_roster: { rows: [{ player_id: ME, role: 'primary', name: 'Meridian', charge: 8, load: 141000000, structs_load: 0, capacity: 166000000, connection_capacity: 0, planet_id: '2-223', fleet_id: '9-194', ore: 412, planet_ore: 900 },
+      { player_id: VANTA, role: 'raider', name: 'Vanta-001', charge: 5, load: 0, structs_load: 0, capacity: 1000, connection_capacity: 0, planet_id: '2-9001', fleet_id: '9-271', ore: 912, planet_ore: 300 }] },
     mcp_struct_act: a => '[primary] ' + a.action + ' submitted',
     mcp_raid_view_watch: args => ({ ok: true, label: args.label, target: args.fleetId ? { kind: 'fleet', fleet_id: args.fleetId } : { kind: 'planet', planet_id: args.planetId } }),
     mcp_raid_view_unwatch: { ok: true },
@@ -233,6 +234,18 @@
     terminal_fleet_where: a => ({ player: a.player, is_primary: a.player === ME, locally_held: true, fleet_id: '9-' + a.player.slice(2), at: '2-223', height: HEAD, home: '2-223', away: false }),
     terminal_fleet_move: a => 'Fleet 9-' + a.player.slice(2) + ' is moving to ' + a.destination + '\ntx ABCDEF',
   });
+  /* X3: one raid played back (raid_view/replay.rs mcp_raid_replay): KESTREL's raid on DOCKSIDE that ended at block
+     2600000 — the arrival, one shot, the end. Any other block: no raid ended there. */
+  window.__FIX__.mcp_raid_replay = a => {
+    if (a.planetId !== '2-223' || a.endBlock !== 2600000) throw new Error('No raid ended at block ' + a.endBlock + ' on this planet.');
+    return { planet_id: '2-223', from_block: 2599900, to_block: 2600000, fleet_id: '9-88', status: 'raidSuccessful', seized_ore: '173', partial: false,
+      players: { [KESTREL]: { name: 'Kestrel', pfp: null, tag: 'TW' }, [ME]: { name: 'Meridian', pfp: null, tag: 'OH' } },
+      rows: [
+        { time: '09:10:00', date: '2026-12-10', category: 'raid_status', kind: 'combat', detail: 'raid raidSuccessful by fleet 9-88 — seized 173 ore', actor: KESTREL, target: null, block: 2600000 },
+        { time: '09:05:00', date: '2026-12-10', category: 'struct_attack', kind: 'combat', detail: 'Battleship 5-781 → Command Ship 5-1 (ballistic), 2 dmg', actor: KESTREL, target: ME, block: 2599950 },
+        { time: '09:02:00', date: '2026-12-10', category: 'fleet_arrive', kind: 'movement', detail: 'fleet 9-88 arrived (onStation)', actor: KESTREL, target: null, block: 2599900 }],
+      attacks: [{ at_ms: now - 6 * 864e5, attacker_id: '5-781', attacker_type: 'Battleship', attacker_ambit: 'space', weapon: 'primaryWeapon', recoil: 0, shots: [{ targetStructId: '5-1', damageDealt: '2' }] }] };
+  };
   if (window.__BOARD_WEB__ !== true) for (const command of GATED) window.__FIX__[command] = refused('raid-2-223');
   window.__MAPWINDOW__ = { HS, ASH, T, GATED, msg, PLANETS, HEAD, ME, TERN, KESTREL, SABLE, VANTA, LORRAINE, LOG, unit };
 })();

@@ -109,3 +109,47 @@
     mcp_profiles_get: { profiles: [], assignments: [] },
   });
 })();
+
+/* ── D (app round 5): the signing queue a solved proof's finish waits in, its record, and the rights reads Grants uses. ──
+   mcp_tx_snapshot (board_pages.rs over the webview queue): items carry type_short and payload_preview (the message JSON,
+   cut at 240). mcp_chain_act_preview for object_set_rights answers NOW in the chain's rights words (chain_acts.rs). */
+(function () {
+  'use strict';
+  const now = Date.now();
+  const Q = { in_flight: { id: 'q0', type_short: 'StructBuildInitiate', payload_preview: '{"creator":"structs1x","playerId":"1-194"}', charge_cost: 1, attempts: 0 },
+    immediate_queue: [],
+    action_queue: [{ id: 'q1', type_short: 'StructOreRefineryComplete', payload_preview: '{"creator":"structs1x","structId":"5-77","proof":"0000"}', charge_cost: 0, attempts: 0 },
+      { id: 'q2', type_short: 'StructActivate', payload_preview: '{"creator":"structs1x","structId":"5-290"}', charge_cost: 2, attempts: 0 },
+      { id: 'q3', type_short: 'StructOreMinerComplete', payload_preview: '{"creator":"structs1x","structId":"5-29","proof":"0000000a","nonce":"91822"}', charge_cost: 0, attempts: 0 }],
+    etas: { q3: { blocksRemaining: 4, etaMs: 21000 } }, percents: {} };
+  const held = { '1-61': 'hash build · hash mine · hash refine · hash raid', '1-322': 'hash mine · hash refine', '1-271': 'play · hash build · hash mine · hash refine · hash raid', '1-907': 'none' };
+  const base = window.__FIX__.mcp_chain_act_preview;
+  Object.assign(window.__FIX__, {
+    mcp_tx_snapshot: () => ({ queue: JSON.parse(JSON.stringify(Q)), queue_error: null, names: {}, history_error: null, order_scope: null, history: [
+      { outcome: 'failed', action: '/structs.structs.MsgStructOreRefineryComplete', player_id: '1-194', context: 'proof:5-12', translated: 'work failure · anchor moved', ts_ms: now - 3600e3 },
+      { outcome: 'success', action: '/structs.structs.MsgStructOreMinerComplete', player_id: '1-194', context: 'proof:5-31', ts_ms: now - 600e3 },
+      { outcome: 'failed', action: '/structs.structs.MsgPlanetRaidComplete', player_id: '1-194', context: 'proof:2-8840', translated: 'too late · another fleet was first', ts_ms: now - 1860e3 }] }),
+    mcp_tx_mutate: a => { if (a.op === 'reorder') { const q = Q.action_queue, i = q.findIndex(t => t.id === a.id); if (i < 0) return { ok: false, error: 'not queued' }; q.unshift(q.splice(i, 1)[0]); return { ok: true }; } if (a.op === 'cancel') { Q.action_queue = Q.action_queue.filter(t => t.id !== a.id); return { ok: true }; } return { ok: true }; },
+    mcp_chain_act_preview: a => {
+      if (a.act !== 'object_set_rights') return base(a);
+      const now = held[a.args.player] || 'none';
+      return { ok: true, act: a.act, title: 'Set rights', verb: 'SET', tone: 'primary', rows: [['ON', a.args.object, ''], ['PLAYER', a.args.player, ''], ['NOW', now, ''], ['AFTER', a.args.permissions, '']], problems: a.args.permissions === '0' && now === 'none' ? ['it is so already'] : [], warnings: [],
+        signs_as: { held: true, label: 'You', id: '1-194', index: 0, kind: 'primary', right: 'Admin', via: 'owner', words: 'You · 1-194 · Admin' }, messages: [], review_key: 'f'.repeat(64) };
+    },
+    /* A helper's devices: Ilex's only device carries no hash right. */
+    mcp_devices: a => ({ ok: true, player: a.player || '1-194', primary: 'structs1p', addresses: a.player === '1-322'
+      ? [{ address: 'structs1ilex', permissions: '1', rights: 'play', primary: true, this_install: false }]
+      : [{ address: 'structs1p', permissions: '33554431', rights: 'all', primary: true, this_install: !a.player }] }),
+  });
+})();
+
+/* ── D2 (app round 5): each struct's own record (mcp_object_records, board_pages.rs: the LCD /structs/struct/{id} answer),
+   so a proof keyed by a struct is named by the planet it stands on. A struct with no record answers "not found". ── */
+(function () {
+  'use strict';
+  const ON = { '5-31': '2-223', '5-32': '2-223', '5-12': '2-223', '5-60': '2-4410', '5-29': '2-5512', '5-44': '2-61', '5-51': '2-61', '5-914580': '2-501', '5-77': '2-17' };
+  const prev = window.__FIX__.mcp_object_records;
+  window.__FIX__.mcp_object_records = a => ({ source: 'Configured chain LCD', records: (a.ids || []).map(id => (ON[id]
+    ? { id, path: '/structs/struct/' + id, record: { Struct: { id, type: '14', owner: '1-194', locationType: 'planet', locationId: ON[id], operatingAmbit: 'land', slot: '0' }, structAttributes: {}, gridAttributes: {} }, height: 2612440 }
+    : typeof prev === 'function' ? prev({ ids: [id] }).records[0] : { id, path: '/structs/struct/' + id, error: 'API returned 500 Internal Server Error: {"code":2, "message":"codespace structs code 1050: object not found", "details":[]}', absent: true })) });
+})();

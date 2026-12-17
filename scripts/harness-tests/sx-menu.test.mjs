@@ -52,9 +52,9 @@ check('a tab picked goes there in this window', w.location.hash === '#energy/sta
 await open(); await type('2-8812');
 check('an id is the object first, with its verbs', names().slice(0, 4).join(' | ') === 'Planet 2-8812 | Watch on the map | Messages | Raid history', names().slice(0, 4).join(' | '));
 await key({ key: 'Enter' });
-check('Enter opens the dossier page', w.location.hash === '#lab/dossier/2-8812' && !!d.querySelector('#workspace .sx-dossier') && !d.querySelector('.sx-float'));
+check('Enter opens the object\'s page in place', /\/@2-8812$/.test(w.location.hash) && !!d.querySelector('#workspace .sx-dossier') && !d.querySelector('.sx-float'));
 await open(); await type('2-8812'); await key({ key: '1', code: 'Digit1', altKey: true });
-check('⌥1 watches it on the map: the map window opens and the Console stays on the screen it was on', calls(w, 'mcp_raid_view_open').some(c => c.args.planetId === '2-8812') && w.location.hash === '#lab/dossier/2-8812' && !d.querySelector('#workspace iframe'), w.location.hash);
+check('⌥1 watches it on the map: the map window opens and the Console stays on the screen it was on', calls(w, 'mcp_raid_view_open').some(c => c.args.planetId === '2-8812') && /\/@2-8812$/.test(w.location.hash) && !d.querySelector('#workspace iframe'), w.location.hash);
 await go(w, '#armada');
 await open(); await type('1-3021'); await key({ key: '1', code: 'Digit1', altKey: true });
 check('messaging a player opens the conversation beside the room, not a route change', w.location.hash === '#armada' && !!d.getElementById('sx-dock'), w.location.hash);
@@ -63,7 +63,7 @@ w.Shell.undock();
 await open(); await type('ash');
 check('a name finds people', names().some(n => n === 'Asher 1-3021'));
 rows().find(r => r.querySelector('.sx-name').textContent === 'Asher 1-3021').click(); await settle(w, 60);
-check('…and a click opens the dossier page', w.location.hash === '#lab/dossier/1-3021' && !d.querySelector('.sx-float input'));
+check('…and a click opens their page in place', /\/@1-3021$/.test(w.location.hash) && !d.querySelector('.sx-float input'));
 
 // Pins.
 w.Shell.pin('Raid targets', '', '#armada/orders/targets');
@@ -72,7 +72,7 @@ check('Shell.pin puts a row under PINNED, after Stand down', names().includes('R
 await key({ key: '1', code: 'Digit1', altKey: true });
 check('⌥1 is Stand down', w.location.hash === '#armada/orders/standdown');
 await open(); await key({ key: '2', code: 'Digit2', altKey: true });
-check('…and ⌥2 the player\'s pin', w.location.hash === '#armada/orders/targets');
+check('…and ⌥2 the player\'s pin', ['#armada/orders/targets', '#armada/targets'].includes(w.location.hash), w.location.hash);
 M.unpin('armada/orders/targets');
 
 // Escape, the scrim.
@@ -140,7 +140,7 @@ check('L6: the menu in the Console is 600 layout px wide (the window allowing)',
   const find = async q => { await type(q); await settle(w, 300); return rows().map(r => [r.querySelector('.sx-name').textContent, r.dataset.route || '']); };
   const has = (list, name, route) => list.some(([n, r]) => n === name && r === route);
   await go(w, '#armada'); await open();
-  check('Intel\'s tab is DOSSIER, here and over the game', M.ROOMS.find(r => r.id === 'lab').subs.at(-1).join() === 'dossier,DOSSIER' && has(await find('dossier'), 'Open Intel ▸ Dossier', 'lab/dossier') && !(await find('record')).some(r => r[0] === 'Open Intel ▸ Record'));
+  check('Intel has no DOSSIER tab, here and over the game; "dossier" finds your own page', !M.ROOMS.find(r => r.id === 'lab').subs.some(x => x[0] === 'dossier') && has(await find('dossier'), 'Your page', 'lab/dossier') && !(await find('record')).some(r => r[0] === 'Open Intel ▸ Record'));
   const awards = await find('awards'), medals = await find('medals'), ribbons = await find('ribbons'), tally = await find('tally'), kills = await find('kills'), hulls = await find('hulls'), versus = await find('versus'), compare = await find('compare'), record = await find('record');
   check('record, awards, medals, ribbons alone open my own awards', [awards, medals, ribbons, record].every(l => has(l, 'Awards', 'lab/record')), JSON.stringify([awards, record]));
   check('tally, hulls, kills alone open my hull tally; versus and compare the versus view', [tally, hulls, kills].every(l => has(l, 'Hull tally', 'lab/record/hulls')) && [versus, compare].every(l => has(l, 'Versus', 'lab/record/versus')), JSON.stringify([tally, versus]));
@@ -151,11 +151,11 @@ check('L6: the menu in the Console is 600 layout px wide (the window allowing)',
   const vs = await find('versus 1-61');
   check('"versus 1-61" is the two of us', vs[0][0] === 'Versus · 1-61' && vs[0][1] === 'lab/dossier/1-61/versus', JSON.stringify(vs.slice(0, 2)));
   await key({ key: 'Enter' });
-  check('…and Enter opens it in this window', w.location.hash === '#lab/dossier/1-61/versus' && calls(w, 'open_console_window').length === 0, w.location.hash);
+  check('…and Enter opens it in this window, in place', /\/@1-61\/versus$/.test(w.location.hash) && calls(w, 'open_console_window').length === 0, w.location.hash);
   await go(w, '#armada'); await open();
   const obj = await find('1-3021');
   check('a player object row: Enter is the dossier; then Message, Send, Awards, Hulls, Versus by ⌥ number', obj.slice(0, 6).map(r => r.join(' ')).join(' | ') === 'Asher 1-3021 lab/dossier/1-3021 | Message comms/dm/1-3021 | Send assets/send/to/1-3021 | Awards lab/dossier/1-3021/awards | Hulls lab/dossier/1-3021/hulls | Versus lab/dossier/1-3021/versus'
-    && rows().slice(0, 6).map(r => (r.querySelector('.sx-key') || {}).textContent).join() === 'Dossier,⌥1,⌥2,⌥3,⌥4,⌥5', JSON.stringify(obj.slice(0, 6)));
+    && rows().slice(0, 6).map(r => (r.querySelector('.sx-key') || {}).textContent).join() === 'Open,⌥1,⌥2,⌥3,⌥4,⌥5', JSON.stringify(obj.slice(0, 6)));
   const before = calls(w, 'terminal_achievements').length;
   await find('1-777');
   check('a player whose record was not read keeps its own description', rows()[0].children[2].textContent === 'Player' && !rows()[0].dataset.standing && rows()[3].children[2].textContent === '', rows()[0].children[2].textContent);
@@ -170,11 +170,11 @@ check('L6: the menu in the Console is 600 layout px wide (the window allowing)',
   w.__FIX__.mcp_raid_state = open8840(false);
   let people = await find('kes');
   const from = people.findIndex(r => r[0] === 'Kestrel 1-88');
-  check('a found player: Message, Send, Awards, Hulls, Versus, Raid <planet>, Watch <planet> on the map', people.slice(from, from + 9).map(r => r.join(' ')).join(' | ') === 'Kestrel 1-88 lab/dossier/1-88 | Message comms/dm/1-88 | Send assets/send/to/1-88 | Awards lab/dossier/1-88/awards | Hulls lab/dossier/1-88/hulls | Versus lab/dossier/1-88/versus | Raid Korrin II armada/raid/2-8840 | Dossier of Korrin II lab/dossier/2-8840 | Watch Korrin II on the map map/2-8840', JSON.stringify(people.slice(from, from + 9)));
+  check('a found player: Message, Send, Awards, Hulls, Versus, Raid <planet>, Watch <planet> on the map', people.slice(from, from + 9).map(r => r.join(' ')).join(' | ') === 'Kestrel 1-88 lab/dossier/1-88 | Message comms/dm/1-88 | Send assets/send/to/1-88 | Awards lab/dossier/1-88/awards | Hulls lab/dossier/1-88/hulls | Versus lab/dossier/1-88/versus | Raid Korrin II lab/dossier/2-8840/move | Open Korrin II lab/dossier/2-8840 | Watch Korrin II on the map map/2-8840', JSON.stringify(people.slice(from, from + 9)));
   const raidRow = rows().find(r => r.querySelector('.sx-name').textContent === 'Raid Korrin II');
-  check('…the raid says the planet is open and what it holds, and leads to the Targets ticket', raidRow.children[2].textContent === 'Open · 124 ore' && raidRow.querySelector('.sx-key').textContent === '⌥6' && raidRow.classList.contains('sx-in') && calls(w, 'mcp_raid_state').at(-1).args.planetId === '2-8840');
+  check('…the raid says the planet is open and what it holds, and opens the raid ticket on the planet\'s page', raidRow.children[2].textContent === 'Open · 124 ore' && raidRow.querySelector('.sx-key').textContent === '⌥6' && raidRow.classList.contains('sx-in') && calls(w, 'mcp_raid_state').at(-1).args.planetId === '2-8840');
   await key({ key: '4', code: 'Digit4', altKey: true });
-  check('⌥4 opens Hulls in this window', w.location.hash === '#lab/dossier/1-88/hulls', w.location.hash);
+  check('⌥4 opens Hulls in this window, in place', /\/@1-88\/hulls$/.test(w.location.hash), w.location.hash);
   await go(w, '#armada'); await open();
   w.__FIX__.mcp_raid_state = open8840(true);
   people = await find('kes');
@@ -189,11 +189,11 @@ check('L6: the menu in the Console is 600 layout px wide (the window allowing)',
   const outside = (q, data) => M.rows(q, {}, data || {}).map(r => [r.name, r.route]);
   check('over the game: the same verbs, Hulls and Versus among them', has(outside('tally'), 'Hull tally', 'lab/record/hulls') && has(outside('compare'), 'Versus', 'lab/record/versus') && has(outside('awards'), 'Awards', 'lab/record')
     && outside('1-3021').map(r => r[0]).join() === '1-3021,Message,Send,Awards,Hulls,Versus' && outside('versus 1-61')[0].join(' ') === 'Versus · 1-61 lab/dossier/1-61/versus'
-    && outside('1-88', { facts: { player: '1-88', planet: '2-8840', open: true, ore: 124, allied: false } }).map(r => r.join(' ')).slice(6).join(' | ') === 'Raid Korrin II armada/raid/2-8840 | Dossier of Korrin II lab/dossier/2-8840 | Watch Korrin II on the map map/2-8840', JSON.stringify(outside('1-88', { facts: { player: '1-88', planet: '2-8840', open: true, ore: 124, allied: false } })));
+    && outside('1-88', { facts: { player: '1-88', planet: '2-8840', open: true, ore: 124, allied: false } }).map(r => r.join(' ')).slice(6).join(' | ') === 'Raid Korrin II lab/dossier/2-8840/move | Open Korrin II lab/dossier/2-8840 | Watch Korrin II on the map map/2-8840', JSON.stringify(outside('1-88', { facts: { player: '1-88', planet: '2-8840', open: true, ore: 124, allied: false } })));
   /* A planet with no name of its own, under its owner: "their planet" (never the owner's name again, never a bare id as the verb's object). */
   {
     const un = M.rows('1-88', {}, { facts: { player: '1-88', planet: '2-9001', open: true, ore: 5, allied: false } });
-    check('under a player an unnamed planet is "their planet", its id in the quiet words', un.some(r => r.name === 'Raid their planet' && r.route === 'armada/raid/2-9001') && un.some(r => r.name === 'Watch their planet on the map' && r.route === 'map/2-9001' && r.desc !== '2-9001') && un.some(r => r.name === 'Dossier of their planet' && r.route === 'lab/dossier/2-9001')
+    check('under a player an unnamed planet is "their planet", its id in the quiet words', un.some(r => r.name === 'Raid their planet' && r.route === 'lab/dossier/2-9001/move') && un.some(r => r.name === 'Watch their planet on the map' && r.route === 'map/2-9001' && r.desc !== '2-9001') && un.some(r => r.name === 'Open their planet' && r.route === 'lab/dossier/2-9001')
       && !un.some(r => /2-9001/.test(r.name)), JSON.stringify(un.map(r => [r.name, r.desc, r.route])));
     const own = M.rows('1-194', {}, { planet: '2-9001', facts: { player: '1-194', planet: '2-9001', open: false, allied: true } });
     check('…and your own is "your planet"', own.some(r => r.name === 'Watch your planet on the map'), JSON.stringify(own.map(r => r.name)));
@@ -212,13 +212,55 @@ check('the shell keeps no list of its own', !/menuRows|ConsoleDestinations/.test
   const rec = M.rows('rec', env, { people: [{ player_id: '1-501', username: 'Mirecurtain' }, { player_id: '1-502', username: 'Sparecrucible' }, { player_id: '1-503', username: 'Reckoner' }, { player_id: '1-504', username: 'Lorraine-Recamier' }] }).filter(r => r.group === 'PEOPLE' && !r.indent).map(r => r.name);
   check('R3 W10: a name that begins with what was typed goes before one that holds it inside', rec.join(' | ') === 'Reckoner 1-503 | Lorraine-Recamier 1-504 | Mirecurtain 1-501 | Sparecrucible 1-502', rec.join(' | '));
   const pl = M.rows('planet', env, { planet: '2-223' });
-  const di = pl.findIndex(r => r.route === 'lab/dossier/2-223'), mi = pl.findIndex(r => r.route === 'map/2-223');
-  check('R3 W10: "planet" offers your planet\'s DOSSIER as well as its map, the page first', di >= 0 && mi > di && /^Dossier of /.test(pl[di].name), pl.map(r => r.name + '→' + r.route).join(' | '));
+  const di = pl.findIndex(r => r.route === 'lab/dossier/2-223' && r.group === 'PLANETS'), mi = pl.findIndex(r => r.route === 'map/2-223');
+  check('R3 W10: "planet" offers your planet\'s DOSSIER as well as its map, the page first', di >= 0 && mi > di && pl[di].name === 'Oymop Major' && pl[di].key === 'Open', pl.map(r => r.name + '→' + r.route).join(' | '));
   const un = M.rows('1-88', env, { facts: { player: '1-88', planet: '2-112092', open: false, allied: false } });
   check('R3 W10: a player\'s planet rows never use the raw planet id as their words', un.filter(r => /planet/.test(r.name)).length === 2 && un.filter(r => /planet/.test(r.name)).every(r => !/2-112092/.test(r.name + ' ' + r.desc)), JSON.stringify(un.filter(r => /planet/.test(r.name))));
   const de = M.rows('deactivate', env, {});
-  check('R3 M1: "deactivate" finds the act, and a struct id offers it on the struct\'s page', de.some(r => r.name === 'Deactivate a struct' && r.route === 'lab/dossier') && M.rows('5-2300', env, {}).some(r => r.name === 'Activate or deactivate' && r.route === 'lab/dossier/5-2300'), de.map(r => r.name).join(' | '));
+  check('R3 M1: "deactivate" finds the act, and a struct id offers it on the struct\'s page', de.some(r => /^(Deactivate|Power off) a struct$/.test(r.name) && /^lab\/dossier/.test(r.route)) && M.rows('5-2300', env, {}).some(r => r.name === 'Power on or off' && r.route === 'lab/dossier/5-2300'), de.map(r => r.name).join(' | '));
   check('R3 W1: a guild-mate with no power routes to the station\'s allocate form with the watts and the player', M.needRoute({ kind: 'dark', plan: { args: { substation_id: '4-1', need_share_mw: 10270000, share_mw: 7361119, dark: [{ id: '1-4384', ours: false }] } } }) === 'energy/allocations/new/4-1?need=10270&for=1-4384' && M.needRoute({ kind: 'dark', plan: { args: { substation_id: '4-1', dark: [{ id: '1-271', ours: true }] } } }) === 'armada/roster/1-271');
+  /* C3: one page per player: a guild-mate with no power and no station is opened on their page, GUILD tab, over Guild ▸ Members. */
+  check('C3: a guild-mate with no power and no station opens their page at its GUILD tab, over the members', M.needRoute({ kind: 'dark', plan: { args: { dark: [{ id: '1-4384', ours: false }] } } }) === 'guild/members/@1-4384/guild', M.needRoute({ kind: 'dark', plan: { args: { dark: [{ id: '1-4384', ours: false }] } } }));
+  /* C3: ⌘K ▸ a player ▸ Send opens the ONE send ticket over the room shown (room-guild.js ConsoleSendTicket), never Assets. */
+  await go(w, '#armada'); await open();
+  await type('1-3021'); await settle(w, 300);
+  const sentTo = [], realSend = w.ConsoleSendTicket; w.ConsoleSendTicket = (id, name) => { sentTo.push(id + '|' + name); return Promise.resolve(false); };
+  await key({ key: '2', code: 'Digit2', altKey: true });
+  check('C3: ⌘K Send opens the send ticket over the room shown, by the player\'s id and name', sentTo.join() === '1-3021|Asher' && w.location.hash === '#armada' && !d.querySelector('.sx-float input'), sentTo.join() + ' ' + w.location.hash);
+  w.ConsoleSendTicket = realSend;
+}
+
+/* ── E (app round 5): the menu is the verb index ── */
+{
+  const env = { rooms: () => M.ROOMS };
+  const top = (q, data) => M.rows(q, env, data || { planet: '2-223' }).filter(r => r.group === 'ACTS').map(r => r.name + '→' + r.route);
+  const first = (q, data) => M.rows(q, env, data || { planet: '2-223' })[0];
+  check('E: "end" lists END A RENTAL, AN ALLOCATION, AN OFFER — never Send', /^End a rental/.test(first('end').name) && top('end').slice(0, 3).join(' | ') === 'End a rental→energy/offers | End an allocation→energy/allocations | End an offer→energy/offers' && !M.rows('end', env, {}).some(r => /send/i.test(r.name)), top('end').join(' | '));
+  check('E: "withdraw" finds the invitation, the request and the earnings — never Recall', top('withdraw').slice(0, 2).join(' | ') === 'Withdraw an invitation→guild/members/invite | Withdraw a request→guild/inbox' && top('withdraw').some(r => /^Collect earnings/.test(r)) && !top('withdraw').some(r => /Recall/.test(r)), top('withdraw').join(' | '));
+  check('E: "redeem" is the bank\'s Redeem, not Buy', top('redeem')[0] === 'Redeem guild tokens→guild/token/bank' && !top('redeem').some(r => /^Buy/.test(r)), top('redeem').join(' | '));
+  check('E: "reactor" offers every reactor act, not Infuse alone', ['Defuse', 'Cancel a defusion', 'Move an infusion', 'Restart a reactor', 'Primary reactor', 'Infuse'].every(n => top('reactor').some(r => r.startsWith(n + '→'))), top('reactor').join(' | '));
+  check('E: "move" offers the fleet first, then a struct, an infusion, players', top('move').slice(0, 3).join(' | ') === 'Move the fleet→map/2-223 | Move a struct→map/2-223 | Move an infusion→energy/power', top('move').join(' | '));
+  check('E: "activate" powers a struct on from your planet\'s page (not an empty page)', top('activate')[0] === 'Power on a struct→lab/dossier/2-223' && M.rows('activate', env, {})[0].route === 'lab/dossier', top('activate').join(' | '));
+  check('E: "war plan" is the War plan in Guild ▸ Command, not Raid targets', top('war plan')[0] === 'War plan→guild/command' && !top('war plan').some(r => /^Raid targets/.test(r)), top('war plan').join(' | '));
+  check('E: "power" never lists a struct\'s name; it lists the power acts', top('power').slice(0, 3).every(r => /^Power (on|off)/.test(r)) && ['Add power', 'Rent power', 'Sell power'].every(n => top('power').some(r => r.startsWith(n + '→'))), top('power').join(' | '));
+  /* Every v0.23 player act has words that reach the page that signs it. */
+  const WORDS = ['invite', 'approve', 'deny', 'kick', 'rank', 'access', 'build', 'mine', 'refine', 'scrap', 'stealth', 'fire', 'unguard', 'sell', 'renew', 'add power', 'connect', 'disconnect', 'new station', 'close station', 'cap', 'collect', 'defuse', 'found', 'owner', 'entry station', 'entry rank', 'accept', 'decline', 'buy in', 'buy rank', 'join by code', 'convert', 'seize', 'pay', 'devices', 'rename planet', 'fuel generator', 'hand over', 'who may rent', 'offer terms', 'move players', 'primary reactor', 'token fee', 'price rank'];
+  const none = WORDS.filter(q => !top(q).length);
+  check('E: every act a player signs is found by its plain words (' + WORDS.length + ' tried)', !none.length, none.join(', '));
+  /* What a verb acts on: under END A RENTAL each rental, under ACCEPT each invitation, under ADD POWER who is dark. */
+  const data = { planet: '2-223', E: { rentals: [{ id: '11-412', counterparty: '1-1204', counterparty_name: 'Sable', capacity: 500000, blocks_remaining: 466, active: true }], invites: [{ guild_id: '0-2', guild_name: 'Tidewright', proposer: '1-77' }] },
+    needs: { rows: [{ kind: 'dark', title: 'Wren · 1-1560', reason: 'has no power', plan: { args: { substation_id: '4-3', dark: [{ id: '1-1560', ours: false }], need_share_mw: 9000 } } }] } };
+  const er = M.rows('end rental', env, data), sub = er.find(r => r.indent);
+  check('E: under End a rental, each rental with its seller and power, opening its page', !!sub && sub.name === '11-412 · Sable · 500W' && sub.route === 'energy/offers/11-412' && sub.desc === '466 blocks left', JSON.stringify(sub));
+  const ac = M.rows('accept', env, data).find(r => r.indent);
+  check('E: under Accept an invitation, each invitation, opening the one accept ticket in the inbox', !!ac && ac.name === 'Tidewright · from 1-77' && ac.route === 'guild/inbox/0-2', JSON.stringify(ac));
+  const ap = M.rows('add power', env, data).find(r => r.indent);
+  check('E: under Add power, who is dark, opening the allocate form prefilled for them', !!ap && ap.route === 'energy/allocations/new/4-3?need=9&for=1-1560', JSON.stringify(ap));
+  /* The read is asked for once when the verb is typed (and not again while the menu is open). */
+  let asked = []; const d2 = { planet: '2-223', eRead: part => asked.push(part) };
+  M.rows('renew', env, d2); M.rows('accept', env, d2);
+  check('E: a verb\'s things are read when it is typed', asked.join() === 'rentals,invites', asked.join());
+  check('E: no verb names the old Dossier', !M.VERBS.some(v => /dossier/i.test(v.name + ' ' + v.desc)));
 }
 
 /* ── Over the game: Enter on an untouched menu opens the Console ── */

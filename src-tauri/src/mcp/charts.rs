@@ -216,6 +216,15 @@ const ACTIVITY_METRICS: &[(&str, &str, &str, &str)] = &[
     ("arrivals", "fleet_arrive", "fleet_owner", "fleet arrivals"),
     ("visitors", "fleet_arrive", "planet_owner", "fleets arriving at my planets"),
 ];
+/// R3 · Energy objects, from the stat store with the last value before the
+/// window carried in: `power` is what the object carries (a substation's draw,
+/// an allocation's power, a reactor's capacity, an offer's sold load, a
+/// rental's power); `earned` is an offer's earnings a day.
+const ENERGY_METRICS: &[(&str, &str, &str)] = &[
+    ("power", "power", "power"),
+    ("earned", "coin", "earned a day"),
+];
+
 /// Galaxy-wide activity: one metric per category, plus `all`. Categories
 /// are disjoint per event, so `all` is an honest sum.
 const TRAFFIC_ALL: &str = "all";
@@ -254,6 +263,7 @@ pub fn terminal_chart_catalog() -> Value {
             { "source": "telemetry", "label": "new players, by day", "subject": null, "metrics": list(crate::mcp::onboarding_history::METRICS) },
             { "source": "ledger", "label": "the record, by six hours", "subject": "scope", "metrics": list(LEDGER_METRICS) },
             { "source": "vault", "label": "a guild's vault", "subject": "guild", "metrics": list(VAULT_METRICS) },
+            { "source": "energy", "label": "an energy object", "subject": "id", "metrics": list(ENERGY_METRICS) },
         ],
         "windows": [21600, 86400, 604800, 2592000],
         "market_samples": lock(&MARKET).samples.len(),
@@ -428,8 +438,125 @@ async fn fetch_one(req: &SeriesReq, start_s: u64, end_s: u64, window_s: u64) -> 
             let rows = banks.get("history").and_then(|h| h.get(&gid)).and_then(|v| v.as_array()).cloned().unwrap_or_default();
             Ok((ring_samples(&rows, &req.metric), unit.to_string(), format!("{gid} {label}")))
         }
+        "energy" => {
+            let subject = req.subject.clone().unwrap_or_default();
+            let Some(otype) = object_type_of(&subject) else {
+                return Err(format!("{subject} is not an object id"));
+            };
+            match req.metric.as_str() {
+                "power" => {
+                    let Some(stat) = energy_stat(otype) else {
+                        return Err(format!("no power is recorded for a {otype}"));
+                    };
+                    let samples = seeded_stat(&client, stat, &subject, start_s, end_s, window_s).await?;
+                    Ok((samples, "power".to_string(), format!("power · {subject}")))
+                }
+                "earned" if otype == "provider" => {
+                    let p = client.infra_entity("provider", &subject).await?;
+                    let p = p.get("Provider").cloned().unwrap_or(Value::Null);
+                    let rate = parse_num(p.pointer("/rate/amount")).ok_or("the offer's rate could not be read")?;
+                    let denom = p.pointer("/rate/denom").and_then(|d| d.as_str()).unwrap_or("ualpha").to_string();
+                    let held_back = parse_num(p.get("providerCancellationPenalty")).unwrap_or(0.0);
+                    let load = seeded_stat(&client, "load", &subject, start_s, end_s, window_s).await?;
+                    let block_ms = crate::hasher::difficulty::ESTIMATED_BLOCK_TIME_MS;
+                    let now = crate::hasher::types::now_millis().min(end_s as f64 * 1000.0);
+                    let days = earned_by_day(&load, start_s as f64 * 1000.0, now, DAY_MS, rate * (1.0 - held_back.clamp(0.0, 1.0)) / block_ms);
+                    Ok((days, denom.clone(), format!("earned a day · {subject} · {denom}")))
+                }
+                "earned" => Err(format!("{subject} is not an offer")),
+                m => Err(format!("unknown energy metric {m}")),
+            }
+        }
         other => Err(format!("unknown source {other}")),
     }
+}
+
+/// R3 · Pure: which stat carries an energy object's power.
+fn energy_stat(object_type: &str) -> Option<&'static str> {
+    match object_type {
+        "substation" | "provider" => Some("load"),
+        "allocation" | "agreement" => Some("power"),
+        "reactor" => Some("capacity"),
+        _ => None,
+    }
+}
+
+/// R3: one object's stat samples over the window, with the last one recorded
+/// BEFORE it carried in at the window's start (samples move only on change, so
+/// a quiet object has none inside the window). Nothing recorded = no samples,
+/// never a zero.
+async fn seeded_stat(client: &crate::mcp::cosmos_client::CosmosClient, metric: &str, key: &str, start_s: u64, end_s: u64, window_s: u64) -> Result<Vec<(f64, f64)>, String> {
+    let read = |rows: &[Value]| -> Vec<(f64, f64)> {
+        rows.iter()
+            .filter_map(|r| Some((r.get("time").and_then(|v| v.as_str()).and_then(crate::mcp::raid_view::parse_guild_time)?, parse_num(r.get("value"))?)))
+            .collect()
+    };
+    let (bucket, _) = stat_bucket_for(window_s);
+    let mut rows = client.guild.stat_range(metric, key, start_s, end_s, bucket, 1000).await?;
+    if bucket.is_none() && rows.len() >= 1000 {
+        // A busy object: hourly means rather than the first thousand changes.
+        rows = client.guild.stat_range(metric, key, start_s, end_s, Some("1h"), 1000).await?;
+    }
+    let inside = read(&rows);
+    let before = if inside.first().is_some_and(|f| f.0 <= start_s as f64 * 1000.0) {
+        Vec::new()
+    } else {
+        // The last day with a change in the 30 days before, then its last raw change.
+        let from = start_s.saturating_sub(crate::mcp::guild_api::GuildApiClient::STAT_MAX_BUCKET_SECONDS - 86_400);
+        let days = read(&client.guild.stat_range(metric, key, from, start_s, Some("1d"), 1000).await.unwrap_or_default());
+        match days.last() {
+            Some(&(day_ms, mean)) => {
+                let d = (day_ms / 1000.0) as u64;
+                let raw = read(&client.guild.stat_range(metric, key, d, (d + 86_400).min(start_s), None, 1000).await.unwrap_or_default());
+                vec![raw.last().copied().unwrap_or((day_ms, mean))]
+            }
+            None => Vec::new(),
+        }
+    };
+    Ok(seed_window(&before, inside, start_s as f64 * 1000.0))
+}
+
+/// R3 · Pure: the window's samples with the last earlier one moved to its start.
+fn seed_window(before: &[(f64, f64)], mut inside: Vec<(f64, f64)>, start_ms: f64) -> Vec<(f64, f64)> {
+    if let Some(&(_, v)) = before.last() {
+        if inside.first().map_or(true, |f| f.0 > start_ms) {
+            inside.insert(0, (start_ms, v));
+        }
+    }
+    inside
+}
+
+/// R3 · Pure: what a load earns in each `step_ms` slot from `start_ms` to
+/// `now_ms`, at `per_ms` coin per unit of load per millisecond (the chain's
+/// rate × load × blocks, `provider_cache.go` Checkpoint). A slot not wholly
+/// covered by readings is `NaN` (drawn as no reading); the slot holding now
+/// counts up to now.
+fn earned_by_day(samples: &[(f64, f64)], start_ms: f64, now_ms: f64, step_ms: f64, per_ms: f64) -> Vec<(f64, f64)> {
+    let mut sorted = samples.to_vec();
+    sorted.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut out = Vec::new();
+    let mut a = start_ms;
+    while a < now_ms {
+        let b = (a + step_ms).min(now_ms);
+        let value = match sorted.first() {
+            Some(&(first, _)) if first <= a => {
+                let mut sum = 0.0;
+                for (i, &(t, v)) in sorted.iter().enumerate() {
+                    let next = sorted.get(i + 1).map_or(f64::INFINITY, |n| n.0);
+                    let (from, to) = (t.max(a), next.min(b));
+                    if to > from {
+                        sum += v * (to - from);
+                    }
+                }
+                sum * per_ms
+            }
+            _ => f64::NAN,
+        };
+        // Stamped inside its slot so a grid of the same step lands it there.
+        out.push((a + 1.0, value));
+        a += step_ms;
+    }
+    out
 }
 
 /// One rollup metric for one scope, a sample per six-hour slot. A slot the
@@ -644,6 +771,34 @@ pub fn terminal_chart_delete(name: String) -> Result<Value, String> {
 mod tests {
     use super::*;
 
+    // ── R3 ──
+    #[test]
+    fn r3_the_last_reading_before_the_window_starts_it() {
+        assert_eq!(seed_window(&[(5.0, 7.0)], vec![(20.0, 9.0)], 10.0), vec![(10.0, 7.0), (20.0, 9.0)]);
+        assert_eq!(seed_window(&[(5.0, 7.0)], vec![], 10.0), vec![(10.0, 7.0)], "a quiet object is its last value");
+        assert_eq!(seed_window(&[], vec![(20.0, 9.0)], 10.0), vec![(20.0, 9.0)], "never recorded before: unknown, not zero");
+        assert_eq!(seed_window(&[(5.0, 7.0)], vec![(10.0, 9.0)], 10.0), vec![(10.0, 9.0)]);
+        assert_eq!(energy_stat("substation"), Some("load"));
+        assert_eq!(energy_stat("allocation"), Some("power"));
+        assert_eq!(energy_stat("reactor"), Some("capacity"));
+        assert_eq!(energy_stat("planet"), None);
+    }
+
+    #[test]
+    fn r3_an_offer_earns_its_load_times_its_rate_by_the_day() {
+        let day = 100.0;
+        // 10 mW for the first half of day 0, 20 mW after; unknown before t = 0.
+        let s = vec![(0.0, 10.0), (50.0, 20.0)];
+        let d = earned_by_day(&s, 0.0, 250.0, day, 0.5);
+        assert_eq!(d.len(), 3);
+        assert_eq!(d[0], (1.0, (10.0 * 50.0 + 20.0 * 50.0) * 0.5));
+        assert_eq!(d[1].1, 20.0 * 100.0 * 0.5);
+        assert_eq!(d[2].1, 20.0 * 50.0 * 0.5, "today counts up to now");
+        let late = earned_by_day(&[(150.0, 10.0)], 0.0, 300.0, day, 1.0);
+        assert!(late[0].1.is_nan() && late[1].1.is_nan(), "a day before the first reading is no reading");
+        assert_eq!(late[2].1, 1000.0);
+    }
+
     #[test]
     fn observation_window_distinguishes_carried_values_from_new_samples() {
         let samples = [(10.0, 7.0), (20.0, 8.0), (30.0, 9.0)];
@@ -677,7 +832,7 @@ mod tests {
     fn the_catalogue_names_every_source() {
         let c = terminal_chart_catalog();
         let sources: Vec<&str> = c["sources"].as_array().unwrap().iter().map(|s| s["source"].as_str().unwrap()).collect();
-        assert_eq!(sources, vec!["stat", "galaxy", "bank", "market", "provider", "chain", "activity", "traffic", "telemetry", "ledger", "vault"]);
+        assert_eq!(sources, vec!["stat", "galaxy", "bank", "market", "provider", "chain", "activity", "traffic", "telemetry", "ledger", "vault", "energy"]);
         assert_eq!(c["sources"][0]["metrics"].as_array().unwrap().len(), STAT_METRICS.len());
         assert!(c["sources"][3]["metrics"].as_array().unwrap().iter().any(|m| m["metric"] == "best"));
     }

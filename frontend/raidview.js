@@ -1854,7 +1854,9 @@
         }
       }, EXECUTING_TIMEOUT_MS);
     }).catch(function (e) {
-      note(label + ' refused: ' + playerWords(e).slice(0, 160), 'sui-mod-destructive', { act: true, stays: true });
+      /* The map window's ticket was put away: nothing was sent, and that is not a refusal. */
+      if (String((e && e.message) || e) === 'Not sent.') note(label + ' · not sent', 'sui-mod-secondary', { act: true, ttl: NOTE_SENT_MS });
+      else note(label + ' refused: ' + playerWords(e).slice(0, 160), 'sui-mod-destructive', { act: true, stays: true });
       if (state.executing.get(player) === mine) state.executing.delete(player);
       refreshBar();
       throw e;
@@ -2508,6 +2510,16 @@
               { cost: st.defend_change_charge, expect: function (x) { return !!x && !x.protects; } });
           } else arm({ action: 'defend', struct: s, prompt: 'Select Struct', kind: 'friendly' });
         }, 'sui-mod-active-defense', s.defending)));
+    }
+    // Scrap (MsgStructTrash): any struct of ours that stands, built; it costs the type's build charge and frees
+    // the slot. In the map window the act waits on its ticket there; elsewhere it is sent as pressed, like the rest.
+    if (WIN) {
+      out.push(abilityBtn('icon-wreckage', 'Scrap',
+        { 'data-struct': s.id, 'data-action': 'trash' },
+        canAct(s, st.build_charge, null, false) ? { action: 'trash', active: null, onClick: function () {
+          act(s, 'trash', { struct_id: s.id }, 'Scrap ' + (s.type_name || s.id),
+            { cost: st.build_charge, expect: function (x) { return !x || !!x.destroyed; } });
+        } } : null));
     }
     if (equipped(st.power_generation)) {
       // ConsumeAlphaOffcanvas: an amount of Alpha to burn into the

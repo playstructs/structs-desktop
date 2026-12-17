@@ -343,8 +343,14 @@ pub fn owner_of(guild: &str) -> Option<String> {
 /// The guild's ladder: the newest frame its owner sent from the guild room,
 /// else the default.
 pub fn ladder_of(guild: &str) -> Ladder {
+    ladder_in(guild, &crate::matrix::store::key_for(guild, None))
+}
+
+/// Z: the ladder as the Comms session `key` (a founder account's, in a guild it
+/// owns or serves in) reads the guild room.
+fn ladder_in(guild: &str, key: &str) -> Ladder {
     let b = book(guild);
-    let room = guild_room_id(guild);
+    let room = crate::matrix::client::guild_room(key).map(|r| r.room_id);
     let owner = owner_of(guild);
     b.ladders
         .iter()
@@ -360,7 +366,18 @@ fn guild_room_id(guild: &str) -> Option<String> {
 
 /// May the primary do `r` in `guild` now (its on-chain rank, the ladder)?
 pub fn may_now(guild: &str, r: Right) -> Result<(), String> {
-    let me = primary().ok_or("no player signed in")?;
+    may_now_as(guild, None, r)
+}
+
+/// Z: may `player` (an account of this install speaking through its own Comms
+/// session; `None` = the primary) do `r` in `guild` now, by its on-chain rank
+/// against the ladder that session reads?
+pub fn may_now_as(guild: &str, player: Option<&str>, r: Right) -> Result<(), String> {
+    let me = match player {
+        Some(p) => p.to_string(),
+        None => primary().ok_or("no player signed in")?,
+    };
+    let key = crate::matrix::store::key_for(guild, player);
     let rank = match member_of(&me) {
         Some((g, rank)) if g == guild => rank,
         Some(_) => return Err("you are not a member of that guild".into()),
@@ -373,7 +390,7 @@ pub fn may_now(guild: &str, r: Right) -> Result<(), String> {
             None => Err("setting the ladder: the guild's owner is not read".into()),
         };
     }
-    may(&ladder_of(guild), r, rank)
+    may(&ladder_in(guild, &key), r, rank)
 }
 
 // ── G2–G5 · Rallies ─────────────────────────────────────────────────────────
@@ -579,7 +596,12 @@ pub fn rally_tally(reactors: &[(String, Vec<String>)], members: &BTreeMap<String
 /// The rallies in a guild room's cached timeline, newest first, with their
 /// claims, answers and whether they closed.
 fn rallies_live(guild: &str, room: Option<&str>) -> Vec<RallyView> {
-    let key = crate::matrix::store::key_for(guild, None);
+    rallies_live_in(guild, &crate::matrix::store::key_for(guild, None), room)
+}
+
+/// Z: the rallies as the Comms session `key` reads the guild room.
+fn rallies_live_in(guild: &str, key: &str, room: Option<&str>) -> Vec<RallyView> {
+    let key = key.to_string();
     let Some(room) = room else { return Vec::new() };
     let my_user = crate::matrix::session_for(&key).ok().map(|s| s.user_id).unwrap_or_default();
     let (_, msgs) = crate::matrix::client::timeline_of(&key, room, &my_user);
@@ -1487,10 +1509,10 @@ pub fn audience_of(room_players: Option<usize>, members: Option<usize>) -> Value
     }
 }
 
-async fn audience(guild: &str) -> Value {
+async fn audience_in(guild: &str, key: &str) -> Value {
     let members = crate::mcp::perception::with_snapshot(|s| s.players.values().filter(|r| str_of(r.get("guildId")).as_deref() == Some(guild)).count()).filter(|n| *n > 0);
-    let key = crate::matrix::store::key_for(guild, None);
-    let app = match (crate::matrix::session_for(&key), guild_room_id(guild)) {
+    let key = key.to_string();
+    let app = match (crate::matrix::session_for(&key), crate::matrix::client::guild_room(&key).map(|r| r.room_id)) {
         (Ok(s), Some(room)) => crate::matrix::client::members(&s, &room).await.ok().map(|rows| {
             rows.iter()
                 .filter_map(|r| r.get("player_id").and_then(|p| p.as_str()))
@@ -1516,27 +1538,64 @@ fn session() -> Result<(String, crate::matrix::store::Session, String), String> 
     Ok((guild, s, room))
 }
 
+/// Z: the founder account of this install that answers for `guild`: one that
+/// owns it, else one that serves in it (`signer::mcp_held_guilds`' rule).
+async fn founder_in(guild: &str) -> Option<crate::mcp::signer::Held> {
+    use crate::mcp::signer::{held, held_guilds_of, served_guilds, Kind};
+    let all = held();
+    let rows = crate::mcp::cosmos_client::CosmosClient::new().infra_list("guild", "Guild").await.unwrap_or_default();
+    let owned = held_guilds_of(&rows, &all);
+    pick_founder(guild, &owned.iter().map(|g| (g.guild_id.clone(), g.signer.held.clone())).collect::<Vec<_>>(), &served_guilds(&all, |pid| member_of(pid).map(|(g, _)| g), &owned.iter().map(|g| g.guild_id.clone()).collect::<Vec<_>>()))
+        .filter(|h| h.kind == Kind::Founder)
+}
+
+/// Z: pure — an owning founder first, else a serving one.
+pub fn pick_founder(guild: &str, owned: &[(String, crate::mcp::signer::Held)], serves: &[(String, crate::mcp::signer::Held)]) -> Option<crate::mcp::signer::Held> {
+    use crate::mcp::signer::Kind;
+    owned.iter().find(|(g, h)| g == guild && h.kind == Kind::Founder).or_else(|| serves.iter().find(|(g, _)| g == guild)).map(|(_, h)| h.clone())
+}
+
 /// Guild command's read (C1 1–5): the ladder (who may do what), your rights,
 /// the rallies with their tallies, the Cluster priority, the War plans with
 /// what each does for you, and the guild's Log.
 #[tauri::command]
 pub async fn mcp_guild_command(guild: Option<String>, rally_event: Option<String>) -> Result<Value, String> {
-    let (me, mine) = primary_guild()?;
-    let guild = guild.filter(|g| !g.is_empty()).unwrap_or(mine.clone());
-    if guild != mine {
-        return Err("Guild command reads the guild you serve in".into());
+    let mine = primary_guild().ok();
+    let guild = guild.map(|g| g.trim().to_string()).filter(|g| !g.is_empty()).or_else(|| mine.as_ref().map(|(_, g)| g.clone())).ok_or("no player signed in")?;
+    // Z: the guild you serve in, as you; else a guild a founder account of yours
+    // owns or serves in (mcp_held_guilds' rule), as that account.
+    let (me, founder) = match &mine {
+        Some((me, g)) if *g == guild => (me.clone(), None),
+        _ => {
+            let f = founder_in(&guild).await.ok_or("Guild command reads the guild you serve in, or one a founder account of yours owns or serves in")?;
+            (f.player_id.clone(), Some(f))
+        }
+    };
+    let key = crate::matrix::store::key_for(&guild, founder.as_ref().map(|f| f.player_id.as_str()));
+    if founder.is_some() {
+        let client = crate::mcp::cosmos_client::CosmosClient::new();
+        if let Ok(g) = client.infra_entity("guild", &guild).await {
+            if let Some(o) = str_of(g.get("owner")).or_else(|| str_of(g.pointer("/Guild/owner"))) {
+                if let Ok(mut m) = OWNERS.lock() {
+                    m.insert(guild.clone(), o);
+                }
+            }
+        }
     }
-    let ladder = ladder_of(&guild);
+    let ladder = ladder_in(&guild, &key);
     let my_rank = member_of(&me).and_then(|(_, r)| r);
+    // Z: in a founder's guild only the rally is posted as that account (its own
+    // session); directing the Cluster, a War plan and the ladder are the primary's
+    // acts in its own guild, so they are not offered there.
+    let own = founder.is_none();
     let rights: Value = json!({
         "rally": may(&ladder, Right::Rally, my_rank).is_ok(),
-        "direct": may(&ladder, Right::Direct, my_rank).is_ok(),
-        "publish": may(&ladder, Right::Publish, my_rank).is_ok(),
-        "set_ladder": owner_of(&guild).as_deref() == Some(me.as_str()),
+        "direct": own && may(&ladder, Right::Direct, my_rank).is_ok(),
+        "publish": own && may(&ladder, Right::Publish, my_rank).is_ok(),
+        "set_ladder": own && owner_of(&guild).as_deref() == Some(me.as_str()),
     });
-    let key = crate::matrix::store::key_for(&guild, None);
-    let room = guild_room_id(&guild);
-    let rallies: Vec<Value> = rallies_live(&guild, room.as_deref())
+    let room = crate::matrix::client::guild_room(&key).map(|r| r.room_id);
+    let rallies: Vec<Value> = rallies_live_in(&guild, &key, room.as_deref())
         .iter()
         .map(|r| {
             let reactors = crate::matrix::client::reactors_of(&key, &r.room_id, &r.event_id);
@@ -1555,7 +1614,7 @@ pub async fn mcp_guild_command(guild: Option<String>, rally_event: Option<String
     ).collect();
     let plans: Vec<Value> = published.iter()
         .map(|p| {
-            let reactors = crate::matrix::client::reactors_of(&key, guild_room_id(&guild).as_deref().unwrap_or(""), &p.event_id);
+            let reactors = crate::matrix::client::reactors_of(&key, room.as_deref().unwrap_or(""), &p.event_id);
             let members = members_by_user(&guild, reactors.iter().flat_map(|(_, w)| w.iter()));
             json!({ "version": p.version, "by": p.by, "by_name": crate::mcp::feed::name_of(&p.by), "at_ms": p.at_ms, "event_id": p.event_id, "room_id": p.room_id,
                     "lines": p.lines.iter().map(|l| json!({ "loop": l.loop_word(), "words": l.words(), "line": l })).collect::<Vec<_>>(),
@@ -1565,7 +1624,8 @@ pub async fn mcp_guild_command(guild: Option<String>, rally_event: Option<String
     let lists = crate::mcp::combat_lists::get();
     let now = now_millis();
     let raid = crate::mcp::auto_raid::get();
-    let draft = draft_lines(&lists, raid.min_ore, crate::mcp::crew_work::get().cap_pct, &guild, &crate::mcp::feed::name_of, now);
+    // Z: the draft and the standings are your own lists: none for a founder's guild.
+    let draft = if founder.is_some() { Vec::new() } else { draft_lines(&lists, raid.min_ore, crate::mcp::crew_work::get().cap_pct, &guild, &crate::mcp::feed::name_of, now) };
     let last = plans_of(&guild).into_iter().last();
     let draft: Vec<Value> = draft
         .iter()
@@ -1575,8 +1635,10 @@ pub async fn mcp_guild_command(guild: Option<String>, rally_event: Option<String
         "guild": guild,
         "tip": crate::mcp::perception::with_snapshot(|s| s.height).filter(|h| *h > 0),
         "draft": draft,
-        "standings": standings_words(&lists, &crate::mcp::feed::name_of, now),
-        "audience": audience(&guild).await,
+        "standings": if founder.is_some() { json!([]) } else { json!(standings_words(&lists, &crate::mcp::feed::name_of, now)) },
+        "audience": audience_in(&guild, &key).await,
+        "signs_as": founder.as_ref().map(|f| json!({ "label": if f.label.is_empty() { f.name.clone() } else { f.label.clone() }, "id": f.player_id, "index": f.index, "kind": "founder" })),
+        "session_key": key,
         "me": { "player": me, "rank": my_rank, "rights": rights },
         "ladder": ladder,
         "ladder_words": { "rally": ladder.words(Right::Rally), "direct": ladder.words(Right::Direct), "publish": ladder.words(Right::Publish) },
@@ -1596,13 +1658,7 @@ pub async fn mcp_guild_command(guild: Option<String>, rally_event: Option<String
 /// Raiding are posted by their acts only.
 #[tauri::command(async)]
 pub async fn mcp_rally_answer(event_id: String, answer: String, on: Option<bool>) -> Result<Value, String> {
-    if answer != CONTRIBUTING && answer != CANT {
-        return Err("Contributing and Can't are answered here; Defending and Raiding by their acts".into());
-    }
-    let (guild, s, room) = session()?;
-    crate::matrix::client::react(&s, &room, &event_id, &answer, on.unwrap_or(true)).await?;
-    crate::mcp::needs_you::nudge();
-    Ok(json!({ "ok": true, "guild": guild, "event_id": event_id, "answer": answer }))
+    rally_answer_in(None, event_id, answer, on).await
 }
 
 /// Raid ▸ on a rally: a claim on the target's one visitor slot. First claim
@@ -1610,12 +1666,100 @@ pub async fn mcp_rally_answer(event_id: String, answer: String, on: Option<bool>
 /// posts Raiding; the claimer's own Raid Ticket opens next, on their machine.
 #[tauri::command(async)]
 pub async fn mcp_rally_claim(event_id: String, release: Option<bool>) -> Result<Value, String> {
-    let (guild, s, room) = session()?;
-    let key = crate::matrix::store::key_for(&guild, None);
-    let me = primary().unwrap_or_default();
+    rally_claim_in(None, event_id, release).await
+}
+
+// ── Z2 (app round 5): answering and claiming a rally as a founder account ────
+//
+// `matrix_rally_post` posts as the account a Comms session key names
+// (`<guild>#<player>`, mcp_guild_command's `session_key`); answering and the
+// raid claim now take the same key and speak as that account, never the primary.
+
+/// Z2: a rally act's seat: the chain guild, the session key, the account it
+/// speaks as, its Comms session and the guild room.
+struct RallySeat {
+    guild: String,
+    key: String,
+    me: String,
+    session: crate::matrix::store::Session,
+    room: String,
+}
+
+/// Z2, pure: a session key as `(guild, player)`. `0-16` is the primary's own
+/// session in that guild; `0-16#1-5124` a founder account's.
+pub fn parse_seat_key(key: &str) -> Result<(String, Option<String>), String> {
+    let key = key.trim();
+    let guild = crate::matrix::store::guild_of(key);
+    let ok = |id: &str, kind: &str| id.split_once('-').is_some_and(|(k, n)| k == kind && !n.is_empty() && n.len() <= 9 && n.bytes().all(|b| b.is_ascii_digit()));
+    if !ok(guild, "0") {
+        return Err("that is not a guild's Comms account".into());
+    }
+    match crate::matrix::store::player_of(key) {
+        None => Ok((guild.to_string(), None)),
+        Some(p) if ok(p, "1") => Ok((guild.to_string(), Some(p.to_string()))),
+        Some(_) => Err("that is not a player".into()),
+    }
+}
+
+/// Z2, pure: why `player` may not answer or claim a rally in `guild`, or
+/// `None`. The account must be a founder account of this install (the key's
+/// speaker) and a member of the guild on chain. Answering and claiming need
+/// no rung of the ladder (it rules posting, directing and publishing).
+pub fn rally_seat_refusal(guild: &str, player: &str, founder: bool, member: Option<(String, Option<u64>)>) -> Option<String> {
+    if !founder {
+        return Some(format!("{player} is not a founder account of this install"));
+    }
+    match member {
+        None => Some(format!("{player}'s guild is not read yet")),
+        Some((g, _)) if g != guild => Some("that account is not a member of that guild".into()),
+        Some(_) => None,
+    }
+}
+
+/// Z2: the seat a rally act speaks from: `None` = the primary in the guild it
+/// serves in (as before); `Some(key)` = the account that session key names.
+fn rally_seat(session_key: Option<&str>) -> Result<RallySeat, String> {
+    let key = session_key.map(str::trim).filter(|k| !k.is_empty());
+    let parsed = key.map(parse_seat_key).transpose()?;
+    match parsed {
+        None | Some((_, None)) => {
+            let (me, guild) = primary_guild()?;
+            if let Some((g, None)) = &parsed {
+                if *g != guild {
+                    return Err("you are not a member of that guild".into());
+                }
+            }
+            let (guild, session, room) = session()?;
+            Ok(RallySeat { key: crate::matrix::store::key_for(&guild, None), guild, me, session, room })
+        }
+        Some((guild, Some(player))) => {
+            let founder = crate::mcp::signer::held().iter().any(|h| h.player_id == player && h.kind == crate::mcp::signer::Kind::Founder);
+            if let Some(why) = rally_seat_refusal(&guild, &player, founder, member_of(&player)) {
+                return Err(why);
+            }
+            let key = crate::matrix::store::key_for(&guild, Some(&player));
+            let session = crate::matrix::session_for(&key)?;
+            let room = crate::matrix::client::guild_room(&key).map(|r| r.room_id).ok_or("no guild room joined yet")?;
+            Ok(RallySeat { guild, key, me: player, session, room })
+        }
+    }
+}
+
+async fn rally_answer_in(session_key: Option<&str>, event_id: String, answer: String, on: Option<bool>) -> Result<Value, String> {
+    if answer != CONTRIBUTING && answer != CANT {
+        return Err("Contributing and Can't are answered here; Defending and Raiding by their acts".into());
+    }
+    let seat = rally_seat(session_key)?;
+    crate::matrix::client::react(&seat.session, &seat.room, &event_id, &answer, on.unwrap_or(true)).await?;
+    crate::mcp::needs_you::nudge();
+    Ok(json!({ "ok": true, "guild": seat.guild, "event_id": event_id, "answer": answer, "as": seat.me, "session_key": seat.key }))
+}
+
+async fn rally_claim_in(session_key: Option<&str>, event_id: String, release: Option<bool>) -> Result<Value, String> {
+    let RallySeat { guild, key, me, session: s, room } = rally_seat(session_key)?;
     if release.unwrap_or(false) {
         crate::matrix::client::react(&s, &room, &event_id, RAIDING, false).await?;
-        return Ok(json!({ "ok": true, "released": true }));
+        return Ok(json!({ "ok": true, "released": true, "as": me, "session_key": key }));
     }
     let reactors = crate::matrix::client::reactors_of(&key, &room, &event_id);
     let members = members_by_user(&guild, reactors.iter().flat_map(|(_, w)| w.iter()));
@@ -1624,11 +1768,24 @@ pub async fn mcp_rally_claim(event_id: String, release: Option<bool>) -> Result<
         if c.0 != me {
             return Err(format!("taken by {}", c.1));
         }
-        return Ok(json!({ "ok": true, "claim": { "player": c.0, "name": c.1 } }));
+        return Ok(json!({ "ok": true, "claim": { "player": c.0, "name": c.1 }, "as": me, "session_key": key }));
     }
     crate::matrix::client::react(&s, &room, &event_id, RAIDING, true).await?;
     crate::mcp::needs_you::nudge();
-    Ok(json!({ "ok": true, "claim": { "player": me, "name": crate::mcp::feed::name_of(&me) } }))
+    Ok(json!({ "ok": true, "claim": { "player": me, "name": crate::mcp::feed::name_of(&me) }, "as": me, "session_key": key }))
+}
+
+/// Z2: answer a rally (Contributing or Can't) as the account `guild_id` (a
+/// Comms session key, `<guild>#<player>`) speaks as.
+#[tauri::command(async, rename_all = "snake_case")]
+pub async fn mcp_rally_answer_as(guild_id: String, event_id: String, answer: String, on: Option<bool>) -> Result<Value, String> {
+    rally_answer_in(Some(&guild_id), event_id, answer, on).await
+}
+
+/// Z2: claim (or release) a rally's target as the account `guild_id` speaks as.
+#[tauri::command(async, rename_all = "snake_case")]
+pub async fn mcp_rally_claim_as(guild_id: String, event_id: String, release: Option<bool>) -> Result<Value, String> {
+    rally_claim_in(Some(&guild_id), event_id, release).await
 }
 
 /// A rally's answers, counted (members only; names only those who acted).
@@ -2249,5 +2406,48 @@ mod tests {
         // Nothing read, nothing printed: no ore, no hulls, no invented 0.
         let bare = payoff_line(&r, &Outcome { word: "attacker left".into(), at_ms: 2_000.0, ..Default::default() }, &t, &names, vec![]);
         assert_eq!(bare.words, "Rally \u{b7} Grell on Mirelle's 2-6377 \u{b7} attacker left");
+    }
+
+    // Z: guild command for a founder account's guild.
+    #[test]
+    fn a_founder_guild_is_read_as_the_founder_that_owns_it_else_one_serving_in_it() {
+        use crate::mcp::signer::{Held, Kind};
+        let h = |pid: &str, kind: Kind| Held { index: 7, player_id: pid.into(), address: String::new(), name: pid.into(), label: "ashfall".into(), kind };
+        let owned = vec![("0-16".to_string(), h("1-5124", Kind::Founder)), ("0-30".to_string(), h("1-271", Kind::Replicant))];
+        let serves = vec![("0-22".to_string(), h("1-5125", Kind::Founder))];
+        assert_eq!(pick_founder("0-16", &owned, &serves).map(|x| x.player_id), Some("1-5124".into()));
+        assert_eq!(pick_founder("0-22", &owned, &serves).map(|x| x.player_id), Some("1-5125".into()), "serving in it");
+        assert_eq!(pick_founder("0-30", &owned, &serves), None, "a replicant's guild is no founder's");
+        assert_eq!(pick_founder("0-9", &owned, &serves), None);
+    }
+
+    #[test]
+    fn a_founder_reads_the_ladder_through_its_own_session_key() {
+        assert_eq!(crate::matrix::store::key_for("0-16", Some("1-5124")), "0-16#1-5124");
+        // No room joined on that session: the default ladder, never another guild's.
+        assert_eq!(ladder_in("0-16", "0-16#1-5124"), Ladder::default());
+    }
+
+    /// Z2: a rally answer or claim speaks from the seat its session key names.
+    #[test]
+    fn z2_rally_seat_key_parses_the_guild_and_the_founder() {
+        assert_eq!(parse_seat_key("0-16#1-5124"), Ok(("0-16".into(), Some("1-5124".into()))));
+        assert_eq!(parse_seat_key(" 0-16 "), Ok(("0-16".into(), None)), "the primary's own session");
+        assert!(parse_seat_key("1-5124").is_err(), "a player is no guild");
+        assert!(parse_seat_key("0-16#2-77").is_err(), "a planet speaks as no one");
+        assert!(parse_seat_key("0-16#1-").is_err());
+        assert!(parse_seat_key("0-1234567890#1-5").is_err(), "whole ids only");
+        assert!(parse_seat_key("").is_err());
+    }
+
+    /// Z2: the account it speaks as must be a founder of this install and stand in the guild.
+    #[test]
+    fn z2_rally_seat_refuses_a_stranger_another_guild_and_an_unread_one() {
+        let m = |g: &str, r: Option<u64>| Some((g.to_string(), r));
+        assert_eq!(rally_seat_refusal("0-16", "1-5124", true, m("0-16", Some(3))), None);
+        assert_eq!(rally_seat_refusal("0-16", "1-5124", true, m("0-16", None)), None, "no rung is needed to answer");
+        assert_eq!(rally_seat_refusal("0-16", "1-5124", true, m("0-22", Some(1))).as_deref(), Some("that account is not a member of that guild"));
+        assert_eq!(rally_seat_refusal("0-16", "1-5124", true, None).as_deref(), Some("1-5124's guild is not read yet"));
+        assert_eq!(rally_seat_refusal("0-16", "1-5124", false, m("0-16", Some(1))).as_deref(), Some("1-5124 is not a founder account of this install"), "a replicant's session never answers");
     }
 }

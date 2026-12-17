@@ -13,7 +13,8 @@
  *   #settings/settings/strip         the strip over the game
  *   #settings/settings/menubar       the menu-bar menu
  *   #settings/sound[/cue/<id>]       the sound studio, one cue
- *   #settings/accounts               accounts and identity backup
+ *   #settings/accounts               accounts and identity backup; NAME · PORTRAIT opens your own page in place
+ *   #settings/accounts/devices[/add] every device that plays as you: rights, remove, make main, pair a new one
  *
  * Old routes still land: #settings/{interface,layouts,engine,prices,desktop-alerts,automation,access}.
  */
@@ -227,19 +228,70 @@
   /* A part that has not read anything yet ("no block yet", "no frame yet", "connecting") is WAITING, never OK. */
   const waiting = p => p.state === 'ok' && (p.words || []).some(w => /^no \S+(?: \S+)? yet$|^connecting$/i.test(String(w).trim()));
   const STATUS_EVERY_MS = 15000;
+  /* D2: the Cluster in the Work room's words (crew_links): IN SYNC with N in the Cluster, BEHIND when the node or the work
+     order holds it back, or ALONE while this device does not contribute. */
+  function clusterPart(cl) {
+    if (!cl || !cl.player_id) return null;
+    const c = cl.cluster || {}, bus = cl.bus || {}, name = (c.cluster && c.cluster.name) || '', n = Array.isArray(cl.pherals) ? cl.pherals.length : 0;
+    const part = (state, words) => ({ key: 'cluster', name: 'Cluster', group: 'work', state, word: state === 'ok' ? 'OK' : 'Degraded', words });
+    if (cl.helping !== true) return part('ok', ['alone', name ? 'not contributing to ' + name : 'not contributing']);
+    if (bus.node_stalled === true) return part('degraded', ['behind', Number.isFinite(Number(bus.node_lag)) && Number(bus.node_lag) > 0 ? Number(bus.node_lag).toLocaleString('en-US') + ' blocks behind' : 'node stalled']);
+    if (c.work && c.work.state === 'blocked') return part('degraded', ['behind', String(c.work.blocked_detail || c.work.blocked_by || 'blocked')]);
+    return part('ok', ['in sync', n ? n.toLocaleString('en-US') + ' in the cluster' : name ? 'with ' + name : 'contributing']);
+  }
+  /* D2: Comms as its session stands (matrix_status, the primary's identity): connected, connecting (WAITING), reconnecting,
+     an expired session being signed in again, or signed out. No Comms server for the guild: no row from here. */
+  function commsPart(cm) {
+    const net = cm && Array.isArray(cm.networks) ? cm.networks[0] : null;
+    if (!net) return null;
+    const part = (state, words) => ({ key: 'comms', name: 'Comms', group: 'uplink', state, word: state === 'ok' ? 'OK' : 'Degraded', words, since_ms: state === 'ok' ? undefined : net.since_ms || undefined });
+    const why = net.reason ? [String(net.reason)] : [];
+    switch (net.state) {
+      case 'live': return part('ok', ['connected']);
+      case 'connecting': return part('ok', ['connecting']);
+      case 'stalled': return part('degraded', ['reconnecting', ...why]);
+      case 'expired': return part('degraded', ['session expired', 'signing in again']);
+      case 'signed_out': return part('ok', ['signed out']);
+      default: return part('ok', [net.logged_in ? 'connected' : 'not signed in']);
+    }
+  }
+  /* The backend's parts with the Cluster and Comms rows in their places: its own Cluster row is kept (it counts the same
+     way); Comms is said from the session when that is read. The same array when nothing is added or changed. */
+  function withLinks(parts, cl, cm) {
+    const out = parts.slice(), at = key => out.findIndex(p => p.key === key);
+    let changed = false;
+    const cluster = at('cluster') < 0 ? clusterPart(cl) : null;
+    if (cluster) { const w = at('work'); out.splice(w < 0 ? out.length : w + 1, 0, cluster); changed = true; }
+    const comms = commsPart(cm);
+    if (comms) {
+      const i = at('comms');
+      if (i >= 0) { if (JSON.stringify(out[i].words) !== JSON.stringify(comms.words) || out[i].state !== comms.state) { out[i] = { ...out[i], ...comms }; changed = true; } }
+      else { const c = at('cluster'), w = at('work'), a = at('agent'); out.splice(c >= 0 ? c + 1 : w >= 0 ? w + 1 : a >= 0 ? a : out.length, 0, comms); changed = true; }
+    }
+    return changed ? out : parts;
+  }
+  /* The Cluster read asks the chain about each contribution: the page's own fifteen-second reread reuses it for a minute. */
+  let clusterSeen = null;
+  const clusterRead = ctx => (clusterSeen && Date.now() - clusterSeen.at < 60000 ? Promise.resolve(clusterSeen.v)
+    : soft(ctx.S.cluster(), null).then(v => { if (v) clusterSeen = { at: Date.now(), v }; return v; }));
   function status(ctx) {
     /* The page reads itself again while it is on show (the shell keeps the last drawing up meanwhile): a launch
        reading never stands for the session. Not while a ticket or the menu is over it, nor while the window is hidden. */
     const tick = setInterval(() => { if (ctx.alive() && !document.hidden && !(Shell.state && Shell.state.floats && Shell.state.floats.size)) ctx.refresh(); }, STATUS_EVERY_MS);
     ctx.cleanup(() => clearInterval(tick));
-    load(ctx, () => ctx.S.networkHealth(), (h, again) => {
-      const v = h && h.verdict;
-      if (!v || !Array.isArray(v.parts)) throw Error('Status readings unavailable');
+    load(ctx, () => Promise.all([ctx.S.networkHealth(), clusterRead(ctx), soft(ctx.S.commsStatus(), null)]), ([h, cl, cm], again) => {
+      const raw = h && h.verdict;
+      if (!raw || !Array.isArray(raw.parts)) throw Error('Status readings unavailable');
+      /* D2: CLUSTER and COMMS are always rows here. The backend lists them once the app has a Cluster or a Comms identity;
+         otherwise (and for Comms' own session state) the same reads the Work room and Comms make say it. */
+      const parts = withLinks(raw.parts, cl, cm), v = { ...raw, parts }, changed = parts !== raw.parts;
       const sick = v.parts.filter(p => p.state !== 'ok'), build = v.parts.find(p => p.key === 'build');
       const wait = v.parts.filter(waiting), okN = v.parts.length - sick.length - wait.length;
       const word = p => (waiting(p) ? 'WAITING' : K.up(p.word || p.state));
       /* "12 OF 12 OK" counts only parts that have a reading; the rest are said for what they are. */
-      const tally = wait.length ? okN + ' OF ' + v.parts.length + ' OK · ' + wait.length + ' WAITING' + (sick.length ? ' · ' + sick.length + ' NOT OK' : '') : K.up(v.ok_of || '');
+      const tally = wait.length || changed ? okN + ' OF ' + v.parts.length + ' OK' + (wait.length ? ' · ' + wait.length + ' WAITING' : '') + (sick.length ? ' · ' + sick.length + ' NOT OK' : '') : K.up(v.ok_of || '');
+      /* The line at the top is the backend's while its own parts are what is wrong; a row added here says itself. */
+      if (!raw.parts.some(p => p.state !== 'ok') && sick.length) v.line = 'System degraded · ' + sick.map(p => p.name).join(' · ');
       /* SAYS is read whole in its column (it wraps); the row under the pointer, or the one picked, is said again under the table. */
       const says = p => K.up(K.places.words((p.words || []).join(' · '))) || '—';
       const detail = K.el('div', 'sx-says');
@@ -792,13 +844,107 @@
   }
 
   /* ══ ACCOUNTS ═══════════════════════════════════════════════════════════ */
+  /* D (app round 5): a device is a key that plays as you. It is named, never drawn as an address: THIS COMPUTER for the
+     key this install signs with, the name given when it was added, else MAIN DEVICE / DEVICE 2, 3… in the chain's order.
+     Its rights are three groups (the webapp's two, and PLAYS · HASHES): each on or off is one grant or revoke, several
+     saved together are one set; the main device holds every right and is locked. */
+  const BIT = { play: 1, admin: 2, update: 4, del: 8, transfer: 16, infuse: 32, migrate: 64, defuse: 128, hash: 15728640 };
+  const ALL_RIGHTS = 33554431;
+  const GROUPS = [['plays', 'PLAYS · HASHES', BIT.play | BIT.hash], ['assets', 'TRANSFER ASSETS', BIT.transfer | BIT.infuse | BIT.migrate | BIT.defuse], ['manage', 'MANAGE DEVICES', BIT.admin | BIT.update | BIT.del]];
+  /* Permission values arrive as decimal strings (u64): every bit here is under 2^25, so a Number holds them exactly. */
+  const permsOf = d => { const n = Number(d && d.permissions); return Number.isFinite(n) && n >= 0 ? n : 0; };
+  const holds = (perms, g) => (perms & g[2]) === g[2];
+  const groupWords = perms => ((perms & ALL_RIGHTS) === ALL_RIGHTS ? 'EVERY RIGHT' : GROUPS.filter(g => holds(perms, g)).map(g => g[1]).join(' · ') || 'NO RIGHT');
+  const DEVICE_NAMES = 'structs.devices.names';
+  const savedNames = () => { try { const v = JSON.parse(localStorage.getItem(DEVICE_NAMES) || '{}'); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; } };
+  const saveName = (address, name) => { try { const v = savedNames(); v[address] = String(name).slice(0, 32); localStorage.setItem(DEVICE_NAMES, JSON.stringify(v)); } catch (e) { /* the device keeps its plain name */ } };
+  const thisMachine = () => { const ua = String((navigator && navigator.userAgent) || ''); return /Mac|darwin/i.test(ua) ? 'THIS COMPUTER' : /Windows|win32/i.test(ua) ? 'THIS COMPUTER' : /Linux/i.test(ua) ? 'THIS COMPUTER' : 'THIS DEVICE'; };
+  /* A browser's own description of itself, said as a kind of device (R2: plain words, never a product name; the same
+     reading as the backend's mcp/r2_reads.rs device_label). */
+  function agentName(ua) {
+    const u = String(ua || '');
+    if (!u) return '';
+    if (/iPad|Tablet/.test(u) || (/Android/.test(u) && !/Mobile/.test(u))) return 'TABLET';
+    if (/iPhone|iPod|Mobile|Android/.test(u)) return 'PHONE';
+    if (/Macintosh|Mac OS X|Windows|X11|Linux|CrOS/.test(u)) return 'COMPUTER';
+    return /Mozilla\/|AppleWebKit/.test(u) ? 'BROWSER' : '';
+  }
+  /* The name each address goes by on these screens (the address itself is only ever copied): this install's key, the
+     name given when it was added, else R2's kind of device from the guild's record (PHONE, PHONE 2…), else MAIN DEVICE
+     or DEVICE n. */
+  function deviceNames(list) {
+    const said = savedNames(), out = new Map(), kinds = new Map();
+    let n = 1;
+    for (const d of list) {
+      const own = said[d.address], kind = !d.this_install && !own && typeof d.label === 'string' && /^[A-Z]{3,12}$/.test(d.label) ? d.label : null;
+      if (kind) kinds.set(kind, (kinds.get(kind) || 0) + 1);
+      out.set(d.address, d.this_install ? thisMachine() : own ? K.up(own) : kind ? kind + (kinds.get(kind) > 1 ? ' ' + kinds.get(kind) : '') : d.primary ? 'MAIN DEVICE' : 'DEVICE ' + (++n));
+    }
+    return out;
+  }
+  /* When a device last acted, from the guild's record (R2): "3 D AGO", or — when it is not known. */
+  const lastUsed = d => { const t = Number(d && d.last_used_ms); return Number.isFinite(t) && t > 0 ? K.L(K.ago(t) + ' AGO', 'hint') : K.L('—', 'hint'); };
+  /* G2: each device's last 14 days from the app's own record (mcp_devices `activity`): a bar a day it was used (taller for
+     more uses seen), a flat mark a day it was seen quiet, and a dashed tick for a day not observed (a gap, never a zero). */
+  const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+  const dayWords = ms => { const d = new Date(Number(ms)); return Number(ms) > 0 && Number.isFinite(d.getTime()) ? d.getUTCDate() + ' ' + MONTHS[d.getUTCMonth()] : '—'; };
+  const daysOf = x => (x && x.activity && Array.isArray(x.activity.days) ? x.activity.days : null);
+  function usedStrip(name, days, tone) {
+    const b = K.el('div', 'sx-bars'), top = Math.max(1, ...days.map(d => Number(d.uses) || 0));
+    b.style.height = '12px'; b.style.flex = '1'; b.style.minWidth = '0';
+    let used = 0, seen = 0;
+    for (const d of days) {
+      const i = K.el('i'), n = Number(d.uses);
+      if (d.used == null) { i.style.height = '0'; i.style.background = 'transparent'; i.style.borderBottom = '1px dashed var(--border)'; i.title = dayWords(d.start_ms) + ' · NOT OBSERVED'; i.dataset.day = 'gap'; }
+      else if (d.used) { used++; seen++; i.style.height = Math.max(4, Math.round(((n || 1) / top) * 12)) + 'px'; i.style.background = 'var(--' + tone + ')'; i.title = dayWords(d.start_ms) + ' · USED' + (n > 1 ? ' ' + n + ' TIMES' : ''); i.dataset.day = 'used'; }
+      else { seen++; i.style.height = '1px'; i.style.background = 'var(--text-hint)'; i.title = dayWords(d.start_ms) + ' · NOT USED'; i.dataset.day = 'quiet'; }
+      b.append(i);
+    }
+    b.setAttribute('role', 'img'); b.setAttribute('aria-label', name + ' · USED ' + used + ' OF ' + seen + ' DAYS OBSERVED');
+    const n = K.L(name, 'hint'); n.classList.add('el'); n.style.width = '120px'; n.style.flex = 'none';
+    const r = K.row(n, b); r.style.minHeight = '14px'; r.dataset.device = name;
+    return r;
+  }
+  function usedSection(list, names) {
+    const withDays = list.filter(daysOf);
+    if (!withDays.length) return null;
+    const all = withDays.flatMap(daysOf), first = all.length ? Math.min(...all.map(d => Number(d.start_ms))) : null, since = Math.min(...withDays.map(x => Number(x.activity.since_ms) || Infinity));
+    if (!all.some(d => d.used != null)) return K.sec('USED · LAST 14 D', K.kv('USED', 'NOT YET RECORDED · SINCE ' + dayWords(Number.isFinite(since) ? since : null), 'hint'));
+    const span = Math.max(...withDays.map(x => daysOf(x).length)), late = Number.isFinite(since) && since > first;
+    return K.sec('USED · LAST 14 D', ...withDays.map(x => usedStrip(names.get(x.address) || 'DEVICE', daysOf(x), x.this_install ? 'accent-primary' : x.primary ? 'accent-secondary' : 'text-warning')),
+      K.tight(K.L(dayWords(first), 'hint'), K.sp(), K.L(span + ' DAYS' + (late ? ' · RECORDED SINCE ' + dayWords(since) : ''), 'hint'), K.sp(), K.L('TODAY', 'hint')));
+  }
+  const ADDRESS = /\bstructs1[0-9a-z]{8,}\b/;
+  /* A chain act from the backend's own preview (mcp_chain_act_preview), signed in place through the ticket. The rows
+     are the preview's, less what this screen says better itself (`drop`), with any address said by its device name. */
+  async function chainAct(ctx, note, read, o) {
+    fill(note, K.loading('CHECKING'));
+    let p;
+    try { p = await read(); } catch (e) { if (ctx.alive()) fill(note, K.alert(words(e), 'destructive')); return false; }
+    if (!ctx.alive()) return false;
+    fill(note);
+    const name = v => { const m = ADDRESS.exec(String(v == null ? '' : v)); return m ? (o.names && o.names.get(m[0])) || 'ANOTHER DEVICE' : v; };
+    const drop = new Set(['ADDRESS', 'DEVICE', 'NOW', 'AFTER', 'RIGHTS', 'ITS RIGHTS', ...(o.drop || [])]);
+    const theirs = (Array.isArray(p.rows) ? p.rows : []).filter(r => r && !drop.has(String(r[0]).toUpperCase())).map(r => [String(r[0]).toUpperCase() === 'SEND ASSETS' ? 'TRANSFER ASSETS' : r[0], name(r[1]), r[2] || '']);
+    const by = p.signs_as ? (p.signs_as.index === 0 ? thisMachine() : K.up(String(p.signs_as.words || p.signs_as.label || '')).replace(ADDRESS, 'ANOTHER DEVICE')) : null;
+    const rows = [...(o.rows || []), ...theirs, by ? ['SIGNS AS', by] : null, ['COSTS', 'NO CHARGE · NO ALPHA']].filter(Boolean);
+    if (p.ok !== true) { await Shell.ticket({ title: o.title || p.title, rows, refused: (p.problems || []).join(' · ') || 'REFUSED' }); return false; }
+    const done = await Shell.ticket({ title: o.title || p.title, verb: o.verb || p.verb || 'SIGN', tone: p.tone === 'destructive' || o.tone === 'destructive' ? 'destructive' : 'primary', note: (p.warnings || [])[0],
+      rows, sign: async () => { const r = await p.sign(); if (!r || r.ok !== true) throw Error((r && (r.error || r.reason)) || 'Not confirmed.'); if (o.signed) o.signed(r); return { message: o.done || 'SIGNED' }; } });
+    if (done && ctx.alive()) (o.after || ctx.refresh)();
+    return done;
+  }
+
   function accounts(ctx) {
+    if (ctx.rest[0] === 'devices') return devices(ctx);
     load(ctx, () => ctx.S.accountContext(), a => {
       if (!a || !a.player_id) return [K.empty('NO PLAYER SIGNED IN'), K.tight(K.link('OPEN THE GAME ACCOUNT', () => ctx.S.openAccount('account')))];
       const note = K.col();
       const open = section => async () => { fill(note, K.loading('OPENING')); try { await ctx.S.openAccount(section); if (ctx.alive()) fill(note, K.L('OPENED IN THE GAME WINDOW', 'primary')); } catch (e) { if (ctx.alive()) fill(note, K.alert(words(e), 'destructive')); } };
+      /* You: the row opens your own page in place, on its IDENTITY tab (your name and portrait, and what plays as you). */
       const me = K.bxrow(K.pp(null, 32), K.col(K.L(K.up(a.name || 'PLAYER') + ' ' + a.player_id), guildLabel(ctx, a, 'NO GUILD', 'hint')), K.sp(), K.B('PLAYING', 'solid'));
-      me.classList.add('sx-on'); me.style.minHeight = '40px';
+      me.classList.add('sx-on'); me.style.minHeight = '40px'; me.tabIndex = 0; me.setAttribute('role', 'button'); me.setAttribute('aria-label', 'Open your identity');
+      me.addEventListener('click', () => Shell.open(a.player_id, 'identity')); me.addEventListener('keydown', e => { if (e.key === 'Enter') Shell.open(a.player_id, 'identity'); });
       const reps = part(ctx, () => ctx.S.production(false), r => {
         const rows = r && Array.isArray(r.rows) ? r.rows.filter(x => x.role !== 'primary') : null;
         if (!rows) throw Error('Roster unavailable');
@@ -819,14 +965,160 @@
       const backup = K.btn('BACK UP NOW', 'primary', () => Shell.ticket({ title: 'Back up identity', verb: 'SAVE KEY FILE', rows: [['player', (a.name || '') + ' ' + a.player_id], ['saved to', 'DOWNLOADS'], ['holds', 'YOUR RECOVERY KEY', 'warning']],
         sign: async () => { await ctx.S.exportAccountKey(a.player_id); return { message: 'Saved to Downloads' }; } }));
       backup.style.alignSelf = 'stretch';
-      const copy = async () => { try { await navigator.clipboard.writeText(a.wallet_address); fill(note, K.L('COPIED', 'primary')); } catch (e) { fill(note, K.L('COULD NOT COPY', 'destructive')); } };
-      const addr = a.wallet_address ? String(a.wallet_address) : '';
-      return K.grid('minmax(0, 1fr) 250px', K.col(K.L('PLAYERS ON THIS DEVICE', 'hint'), me, reps, K.row(K.link('ADD A PLAYER', open('account')), K.sp(), K.link('USE ANOTHER DEVICE', open('devices'))), guilds),
-        K.stack(K.sec('IDENTITY BACKUP', K.kv('COVERS', K.up(a.name || a.player_id)), backup),
-          K.sec('THIS DEVICE', addr ? K.kv('ADDRESS', K.up(addr.length > 14 ? addr.slice(0, 8) + '…' + addr.slice(-4) : addr)) : null, addr ? K.tight(K.link('COPY ADDRESS', copy)) : null,
-            K.tight(K.link('OTHER DEVICES', open('devices'))), K.tight(K.link('ACCOUNT IN THE GAME', open('account'))), note)));
+      /* THIS DEVICE: its name, whether it is the main one, what it may do. The address is copied, never shown.
+         D2: and every device that plays as you, listed here (the main one marked, when each was last used); a row, or
+         MANAGE DEVICES, opens the devices page where rights, REMOVE and MAKE MAIN are. */
+      const DEVICE_ROWS = 4;
+      const device = part(ctx, () => ctx.S.devices(), d => {
+        const list = d && Array.isArray(d.addresses) ? d.addresses : null;
+        if (!list) throw Error('Devices unavailable');
+        const mine = list.find(x => x.this_install), perms = mine ? permsOf(mine) : null, names = deviceNames(list);
+        const copy = async () => { try { await navigator.clipboard.writeText(mine.address); fill(note, K.L('COPIED', 'primary')); } catch (e) { fill(note, K.L('COULD NOT COPY', 'destructive')); } };
+        const order = list.slice().sort((x, y) => (!!y.primary - !!x.primary) || (!!y.this_install - !!x.this_install));
+        const row = x => {
+          const n = K.L(names.get(x.address), x.this_install ? 'primary' : ''); n.classList.add('el');
+          const r = K.el('a', 'bx sx-row'); r.href = '#settings/accounts/devices'; r.style.alignSelf = 'stretch'; r.dataset.device = names.get(x.address);
+          r.setAttribute('aria-label', names.get(x.address) + (x.primary ? ', main device' : '') + ' · devices');
+          K.add(r, [n, K.sp(), x.primary ? K.B('MAIN', 'solid') : lastUsed(x)]);
+          return r;
+        };
+        const more = list.length - DEVICE_ROWS;
+        return [K.sec('THIS DEVICE', K.kv('NAME', thisMachine()), K.kv('IS MAIN', mine ? (mine.primary ? 'YES' : 'NO') : '—', mine && mine.primary ? 'primary' : ''),
+          K.kv('MAY', mine ? groupWords(perms) : 'NOT A DEVICE OF YOURS', mine ? '' : 'warning'), mine ? K.tight(K.link('COPY ITS ADDRESS', copy)) : null, note),
+        K.sec('DEVICES · ' + list.length, ...order.slice(0, DEVICE_ROWS).map(row), more > 0 ? K.L('AND ' + more + ' MORE', 'hint') : null,
+          K.tight(K.link('MANAGE DEVICES', '#settings/accounts/devices')))];
+      }, 'READING DEVICES');
+      return K.grid('minmax(0, 1fr) 250px', K.col(K.L('PLAYERS ON THIS DEVICE', 'hint'), me, reps, K.row(K.link('ADD A PLAYER', open('account')), K.sp(), K.link('ADD A DEVICE', '#settings/accounts/devices/add')), guilds),
+        K.stack(K.sec('IDENTITY BACKUP', K.kv('COVERS', K.up(a.name || a.player_id)), backup), device));
     }, 'READING ACCOUNT');
   }
+
+  /* Pairing a new device: the code is made here, the new device types it, and once it is waiting on the code this
+     install approves it (AddressRegister, signed with the device's own consent). Kept across redraws of the screen. */
+  const PAIR = { stage: 'idle' };
+  const PAIR_EVERY_MS = 3000;
+  /* inPlace (Z): drawn inside another page (your own player page's IDENTITY tab): no trail, no address of its own. */
+  function devices(ctx, inPlace) {
+    const sub = inPlace ? null : ctx.rest[1];
+    if (sub === 'add') { try { history.replaceState(history.state, '', '#settings/accounts/devices'); } catch (e) { /* the screen still draws */ } if (PAIR.stage === 'idle' || PAIR.stage === 'failed') PAIR.stage = 'start'; }
+    if (!inPlace) ctx.host.append(K.trail([{ label: 'ACCOUNTS', act: '#settings/accounts' }, { label: 'DEVICES' }], () => Shell.go('#settings/accounts')));
+    let editing = null;
+    load(ctx, () => Promise.all([ctx.S.devices(), soft(ctx.S.accountContext(), null)]), ([d, acct]) => {
+      const list = d && Array.isArray(d.addresses) ? d.addresses : null;
+      if (!list) throw Error('Devices unavailable');
+      const names = deviceNames(list), note = K.col(), me = list.find(x => x.this_install), who = K.up((acct && acct.name) || d.player || 'YOU');
+      const rightCell = (x, g) => {
+        if (x.primary) { const b = K.B('ON', 'solid'); b.title = 'MAIN · LOCKED'; return b; }
+        const on = holds(permsOf(x), g), part = !on && (permsOf(x) & g[2]) !== 0;
+        const a = K.link('', () => one(x, g, !on));
+        a.replaceChildren(on ? K.B('ON', 'solid') : part ? K.B('PART', 'warning') : K.B('OFF'));
+        a.setAttribute('role', 'switch'); a.setAttribute('aria-checked', String(on)); a.setAttribute('aria-label', g[1] + ' · ' + names.get(x.address) + ' · ' + (on ? 'on' : 'off'));
+        return a;
+      };
+      /* One right given or taken alone: its own ticket (PermissionGrantOnAddress / PermissionRevokeOnAddress). */
+      const one = (x, g, give) => chainAct(ctx, note, () => (give ? ctx.S.addressGrantPreview(x.address, g[2]) : ctx.S.addressRevokeRightsPreview(x.address, g[2])), {
+        names, title: give ? 'Give a device a right' : 'Take a right from a device', verb: give ? 'GIVE' : 'TAKE', tone: give ? 'primary' : 'destructive',
+        rows: [['DEVICE', names.get(x.address)], [give ? 'GIVES' : 'TAKES', g[1], give ? 'warning' : 'destructive'], ['KEEPS', groupWords(give ? permsOf(x) : permsOf(x) & ~g[2])], ['AFTER', groupWords(give ? permsOf(x) | g[2] : permsOf(x) & ~g[2])]] });
+      const remove = x => chainAct(ctx, note, () => ctx.S.addressRevokePreview(x.address), {
+        names, title: 'Remove a device', verb: 'REMOVE', tone: 'destructive', drop: ['THE ADDRESS'],
+        rows: [['REMOVE', names.get(x.address), 'destructive'], ['IT LOSES', 'EVERY RIGHT · NO LONGER PLAYS AS YOU', 'destructive'], ['ITS BALANCE', 'COMES TO YOUR VAULT']] });
+      const makeMain = x => chainAct(ctx, note, () => ctx.S.primaryAddressPreview(x.address), {
+        names, title: 'Make a device the main one', verb: 'MAKE MAIN', drop: ['FROM', 'TO'],
+        rows: [['MAKE MAIN', names.get(x.address), 'warning'], ['IT GETS', 'EVERY RIGHT', 'warning'], [list.find(y => y.primary) ? names.get(list.find(y => y.primary).address) : 'THE MAIN DEVICE', 'STAYS · KEEPS ITS RIGHTS'], ['BALANCE AND INFUSIONS', 'MOVE INTO YOUR VAULT']] });
+      const rows = list.map(x => {
+        const n = K.L(names.get(x.address), x.this_install ? 'primary' : ''); n.classList.add('el');
+        const doCell = x.primary ? K.tight(K.B('MAIN', 'solid'), K.L('EVERY RIGHT', 'hint'))
+          : K.tight(K.link('EDIT', () => { editing = x.address; draw(); }), K.link('REMOVE', () => remove(x), 'destructive'), K.link('MAKE MAIN', () => makeMain(x)));
+        return [n, lastUsed(x), ...GROUPS.map(g => rightCell(x, g)), doCell];
+      });
+      const body = K.col(), editor = K.col(), pairBox = K.col();
+      function draw() {
+        fill(body, K.table([['DEVICE', 22], ['LAST USED', 12], ['PLAYS · HASHES', 13], ['TRANSFER ASSETS', 13], ['MANAGE DEVICES', 13], ['', 27]], rows, { label: 'Devices that play as ' + who }));
+        const x = list.find(y => y.address === editing);
+        if (!x || x.primary) return void fill(editor);
+        /* Several changes saved at once are one signature (PermissionSetOnAddress); one alone is a grant or a revoke. */
+        const want = new Map(GROUPS.map(g => [g[0], holds(permsOf(x), g)])), count = K.L('', 'hint');
+        const save = K.btn('SAVE', 'primary', () => {
+          const changed = GROUPS.filter(g => want.get(g[0]) !== holds(permsOf(x), g));
+          if (changed.length === 1) return one(x, changed[0], want.get(changed[0][0]));
+          let next = permsOf(x);
+          for (const g of changed) next = want.get(g[0]) ? next | g[2] : next & ~g[2];
+          chainAct(ctx, note, () => ctx.S.addressSetRightsPreview(x.address, next), { names, title: "A device's rights", verb: 'SAVE ' + changed.length + ' CHANGES',
+            rows: [['DEVICE', names.get(x.address)], ['CHANGES', changed.map(g => (want.get(g[0]) ? '+ ' : '− ') + g[1]).join(' · '), 'warning'], ['SIGNS', 'ITS RIGHTS SET IN ONE'], ['AFTER', groupWords(next)]] });
+        }, true);
+        const touch = () => { const n = GROUPS.filter(g => want.get(g[0]) !== holds(permsOf(x), g)).length; count.textContent = n ? n + (n === 1 ? ' CHANGE' : ' CHANGES') : ''; K.put(save, n > 1 ? 'SAVE ' + n + ' CHANGES' : 'SAVE'); K.disable(save, !n); };
+        fill(editor, K.sec(names.get(x.address) + ' · RIGHTS', ...GROUPS.map(g => K.chk(g[1], want.get(g[0]), v => { want.set(g[0], v); touch(); })), K.row(K.link('CANCEL', () => { editing = null; draw(); }, 'hint'), count, K.sp(), save)));
+        touch();
+      }
+      draw();
+      pairing(ctx, pairBox, who);
+      const others = list.filter(y => !y.this_install);
+      const across = K.sec('ACROSS YOUR DEVICES', K.kv('MAY SEND YOUR ALPHA', String(list.filter(y => holds(permsOf(y), GROUPS[1])).length)), K.kv('MAY MANAGE DEVICES', String(list.filter(y => holds(permsOf(y), GROUPS[2])).length)),
+        K.kv('PLAYS ONLY', String(list.filter(y => holds(permsOf(y), GROUPS[0]) && !holds(permsOf(y), GROUPS[1]) && !holds(permsOf(y), GROUPS[2])).length)));
+      const acts = K.objActs([{ label: 'ADD A DEVICE', act: () => { if (PAIR.stage === 'idle' || PAIR.stage === 'failed') { PAIR.stage = 'start'; pairing(ctx, pairBox, who); } }, shut: PAIR.stage !== 'idle' && PAIR.stage !== 'failed' && PAIR.stage !== 'start' ? 'ONE AT A TIME' : null }]);
+      if (acts) acts.lastChild.firstChild.append(K.sp(), K.L('SIGNS AS ' + thisMachine(), 'hint'));
+      return [K.tight(K.L('DEVICES PLAY AS ' + who, 'hint'), K.sp(), K.L(list.length + (list.length === 1 ? ' DEVICE' : ' DEVICES') + (me ? '' : ' · NONE IS THIS ONE'), me ? 'hint' : 'warning')),
+        body, editor, pairBox, note, K.grid('minmax(0, 1fr) 216px', K.col(others.length ? null : K.empty('NO OTHER DEVICE YET'), usedSection(list, names)), across), acts];
+    }, 'READING DEVICES');
+  }
+  /* The pairing box, by stage: start → a code is made → waiting (read every few seconds) → found → approved or cancelled. */
+  function pairing(ctx, box, who) {
+    let timer = null;
+    ctx.cleanup(() => clearTimeout(timer));
+    const cancel = (label = 'CANCEL') => K.link(label, async () => {
+      const code = PAIR.code, act = PAIR.activation_id;
+      Object.assign(PAIR, { stage: 'idle', code: null, activation_id: null, device: null, error: null });
+      paint();
+      if (code) { try { await ctx.S.deviceCodeDeny(code, act); } catch (e) { /* the code runs out on its own */ } }
+    }, 'hint');
+    function paint() {
+      clearTimeout(timer);
+      if (!ctx.alive()) return;
+      const s = PAIR.stage;
+      if (s === 'idle') return void fill(box);
+      if (s === 'start') {
+        PAIR.stage = 'making'; fill(box, K.sec('ADD A DEVICE', K.loading('MAKING A CODE')));
+        Promise.resolve().then(() => ctx.S.deviceCodeCreate()).then(r => {
+          if (!r || !r.code || !r.activation_id) throw Error('The guild made no code');
+          Object.assign(PAIR, { stage: 'waiting', code: String(r.code), activation_id: String(r.activation_id) });
+          paint();
+        }, e => { Object.assign(PAIR, { stage: 'failed', error: words(e) }); paint(); });
+        return;
+      }
+      if (s === 'making') return;
+      if (s === 'failed') return void fill(box, K.sec('ADD A DEVICE', K.alert(PAIR.error || 'NO CODE', 'destructive'), K.row(cancel('CLOSE'), K.sp(), K.link('TRY AGAIN', () => { PAIR.stage = 'start'; paint(); }))));
+      if (s === 'waiting') {
+        fill(box, K.sec('ADD A DEVICE', K.kv('CODE', K.D(PAIR.code)), K.loading('WAITING FOR THE DEVICE', { quiet: true }), K.row(cancel(), K.sp())));
+        const code = PAIR.code;
+        timer = setTimeout(async () => {
+          try {
+            const r = await ctx.S.devicePending(PAIR.code, PAIR.activation_id);
+            if (!ctx.alive() || PAIR.code !== code || PAIR.stage !== 'waiting') return;
+            if (r && r.waiting === false) Object.assign(PAIR, { stage: 'found', device: r, name: agentName(r.device && r.device.user_agent) || 'NEW DEVICE', manage: false, assets: false });
+          } catch (e) { if (ctx.alive() && PAIR.code === code) Object.assign(PAIR, { stage: 'failed', error: words(e) }); }
+          paint();
+        }, Number(window.__SX_PAIR_MS__) > 0 ? Number(window.__SX_PAIR_MS__) : PAIR_EVERY_MS);
+        return;
+      }
+      if (s === 'found') {
+        const r = PAIR.device || {}, note = K.col();
+        if (r.mine === false) return void fill(box, K.sec('ADD A DEVICE', K.kv('FOUND', K.up(PAIR.name)), K.alert('IT ASKS TO PLAY AS ANOTHER PLAYER', 'destructive'), K.row(cancel('DENY'), K.sp())));
+        const nameField = K.input('Device name', 'NAME', PAIR.name, v => { PAIR.name = v.trim() || PAIR.name; });
+        const approve = K.btn('APPROVE DEVICE', 'primary', () => chainAct(ctx, note, () => ctx.S.deviceApprovePreview(PAIR.code, PAIR.activation_id, PAIR.manage, PAIR.assets), {
+          title: 'Add a device', verb: 'APPROVE DEVICE', names: new Map(r.address ? [[String(r.address), K.up(PAIR.name)]] : []), drop: ['PLAYER'],
+          rows: [['DEVICE', K.up(PAIR.name)], ['PLAYS AS', who], ['PLAYS · HASHES', 'YES']],
+          signed: () => { if (r.address) saveName(String(r.address), PAIR.name); Object.assign(PAIR, { stage: 'idle', code: null, activation_id: null, device: null }); }, done: 'DEVICE ADDED' }));
+        const plays = K.chk('PLAYS · HASHES', true, () => {}); plays.querySelector('input').disabled = true;
+        fill(box, K.sec('ADD A DEVICE', K.kv('FOUND', K.up(PAIR.name)), nameField, plays,
+          K.chk('TRANSFER ASSETS', PAIR.assets, v => { PAIR.assets = v; }), K.chk('MANAGE DEVICES', PAIR.manage, v => { PAIR.manage = v; }),
+          K.kv('ITS BALANCE', 'MOVES INTO YOUR VAULT'), K.kv('THE CODE', 'WORKS ONCE'), note, K.row(cancel(), K.sp(), approve)));
+      }
+    }
+    paint();
+  }
+
+  /* Z: the devices screen, for a page that draws it in place. ctx: {host, S, alive(), cleanup(fn), refresh()}. */
+  window.ConsoleSystem = Object.assign(window.ConsoleSystem || {}, { devices: ctx => devices(Object.assign({ rest: [] }, ctx), true) });
 
   Shell.register('settings', {
     title: 'System', about: 'Status, settings, sound, accounts',

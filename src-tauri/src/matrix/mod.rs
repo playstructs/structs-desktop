@@ -17,6 +17,7 @@ pub mod avatar;
 pub mod work;
 pub mod sim;
 pub mod ping; // P6-C
+pub mod power_ask; // G1: Ask the guild for power
 pub mod auth;
 pub mod client;
 pub mod directory;
@@ -2339,6 +2340,18 @@ pub async fn matrix_agreement_open(
     capacity: u64,
     duration: u64,
 ) -> Result<Value, String> {
+    agreement_open_for(app, provider_id, capacity, duration, None).await
+}
+
+/// R3: the same, for `owner` (a player or guild whose vault pays; absent =
+/// the signing player). The caller checks the signer may spend for it.
+pub async fn agreement_open_for(
+    app: tauri::AppHandle,
+    provider_id: String,
+    capacity: u64,
+    duration: u64,
+    owner: Option<String>,
+) -> Result<Value, String> {
     let provider_id = provider_id.trim().to_string();
     if refs::parse_id(&provider_id).map(|(k, _)| k) != Some(10) {
         return Err(format!("{} is not a provider", provider_id));
@@ -2382,6 +2395,10 @@ pub async fn matrix_agreement_open(
         "capacity": capacity.to_string(),
         "duration": duration.to_string(),
     });
+    let mut payload = payload;
+    if let Some(o) = owner.as_deref().map(str::trim).filter(|o| !o.is_empty()) {
+        payload["ownerId"] = json!(o);
+    }
     // Index 0 is the primary — the player themselves, not a virtual worker.
     let res = crate::mcp::tx_retry::sign_with_retry(
         &app,

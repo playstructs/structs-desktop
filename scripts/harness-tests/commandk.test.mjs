@@ -59,7 +59,7 @@ note();
 await m.type('stations');
 check('typing a tab\'s name finds it inside its room', m.names().join(' | ') === 'Open Energy ▸ Stations' && routes()[0] === 'energy/stations', m.names().join(' | '));
 await m.type('dossier');
-check('…in any room', row('Open Intel ▸ Dossier')?.dataset.route === 'lab/dossier');
+check('…your own page, in any room (Intel has no DOSSIER tab: a page opens over the room in front)', row('Your page')?.dataset.route === 'lab/dossier' && !row('Open Intel ▸ Dossier'));
 await m.type('energy');
 check('typing a room\'s name gives the room, then its tabs', m.names().slice(0, 5).join(' | ') === 'Open Energy | Open Energy ▸ Power | Open Energy ▸ Outlook | Open Energy ▸ Allocations | Open Energy ▸ Stations', m.names().join(' | '));
 note();
@@ -118,7 +118,7 @@ await m.type('ash');
 check('a name is looked up once, after a pause', m.calls('mcp_player_search').length === 1 && m.calls('mcp_player_search')[0].args.query === 'ash');
 check('PEOPLE: name and id, guild at the right, opening the dossier', row('Asher 1-3021')?.dataset.route === 'lab/dossier/1-3021' && desc('Asher 1-3021') === 'Player · Tidewright');
 const first = m.rows().findIndex(r => r.querySelector('.sx-name').textContent === 'Asher 1-3021');
-check('…the first person with what you can do: message, send, awards, hulls, versus, then their planet on the map', m.rows().slice(first + 1, first + 8).map(r => r.querySelector('.sx-name').textContent + '|' + r.dataset.route).join(' ') === 'Message|comms/dm/1-3021 Send|assets/send/to/1-3021 Awards|lab/dossier/1-3021/awards Hulls|lab/dossier/1-3021/hulls Versus|lab/dossier/1-3021/versus Dossier of their planet|lab/dossier/2-8812 Watch their planet on the map|map/2-8812'
+check('…the first person with what you can do: message, send, awards, hulls, versus, then their planet on the map', m.rows().slice(first + 1, first + 8).map(r => r.querySelector('.sx-name').textContent + '|' + r.dataset.route).join(' ') === 'Message|comms/dm/1-3021 Send|assets/send/to/1-3021 Awards|lab/dossier/1-3021/awards Hulls|lab/dossier/1-3021/hulls Versus|lab/dossier/1-3021/versus Open their planet|lab/dossier/2-8812 Watch their planet on the map|map/2-8812'
   && m.rows().slice(first + 1, first + 7).every(r => r.classList.contains('sx-in')) && m.rows()[first + 4].querySelector('.sx-key').textContent === '⌥4', m.rows().slice(first + 1, first + 7).map(r => r.dataset.route).join(' '));
 {
   /* The raid is offered only for a planet that is open, of a player who is no ally: what the menu read about the player in front. */
@@ -126,7 +126,7 @@ check('…the first person with what you can do: message, send, awards, hulls, v
     mcp_war_bundle: { lists: { grudges: [], allied: [], rival_guilds: [], yours: ['0-1'], protected_players: [] } }, desktop_account_context: { player_id: '1-194', guild_id: '0-1' } } });
   await open.type('ash');
   const raid = open.rows().find(r => r.querySelector('.sx-name').textContent === 'Raid their planet');
-  check('PEOPLE: a raidable, non-allied player\'s planet is offered as a raid, routed to the Targets ticket, before the map', raid?.dataset.route === 'armada/raid/2-8812' && raid.children[2].textContent === 'Open · 124 ore' && raid.querySelector('.sx-key').textContent === '⌥6'
+  check('PEOPLE: a raidable, non-allied player\'s planet is offered as a raid, its ticket on the planet\'s page, before the map', raid?.dataset.route === 'lab/dossier/2-8812/move' && raid.children[2].textContent === 'Open · 124 ore' && raid.querySelector('.sx-key').textContent === '⌥6'
     && raid.nextElementSibling.dataset.route === 'lab/dossier/2-8812' && raid.nextElementSibling.nextElementSibling.dataset.route === 'map/2-8812' && raid.nextElementSibling.nextElementSibling.querySelector('.sx-key').textContent === '⌥8', open.names().join(' | '));
   open.rows().filter(r => r.dataset.route).forEach(r => all.add(r.dataset.route));
   const ally = await overlay({ fix: { mcp_raid_state: a => ({ generation: 1, catalog: [], snapshot: { planet_id: a.planetId, planet_observed: true, owner: '1-3021', owner_defenses_secure: false, raid_status: '', stored_ore: 124, structs: [], fleets: [] } }),

@@ -39,7 +39,7 @@
   /* A field that takes the width its row gives it. SUI pads a focused input by 24px on the left; sized by its
      content box that padding ran the input out from under its own label, beneath SEND and the EVERYWHERE chip (L7). */
   const inp = (...a) => { const f = K.input(...a); f.style.minWidth = '0'; f.style.overflow = 'hidden'; f.field.style.minWidth = '0'; f.field.style.width = '100%'; f.field.style.boxSizing = 'border-box'; return f; };
-  const isLine = m => !!m && (m.local === 'note' || m.kind === 'event' || m.kind === 'guild_plan' || m.gone || (m.kind === 'notice' && m.body === 'message removed') || !!(m.work && m.work.kind !== 'offer') || !!(m.invite && m.invite.kind !== 'offer'));
+  const isLine = m => !!m && (m.local === 'note' || m.kind === 'event' || m.kind === 'guild_plan' || m.gone || (m.kind === 'notice' && m.body === 'message removed') || !!(m.work && m.work.kind !== 'offer') || !!(m.invite && m.invite.kind !== 'offer') || !!(m.power_ask && m.power_ask.kind === 'done'));
   const say = e => String((e && e.message) || e || 'Unavailable');
   const STALE_MS = 20000;
   /* Sim's own rule (room-sim.js): a battle nobody answered in a week is stale; a live invite's lobby waits 15 minutes. */
@@ -111,7 +111,7 @@
   function who(name, pid, t, self) {
     const text = K.up(nameOf(name, pid, self));
     if (!PLAYER_ID.test(pid || '')) return el1(text, t);
-    const a = K.el('a', 'el'); a.href = '#'; a.title = text; a.dataset.dossier = pid; a.setAttribute('aria-label', 'Dossier: ' + text);
+    const a = K.el('a', 'el'); a.href = '#'; a.title = text; a.dataset.dossier = pid; a.setAttribute('aria-label', 'Open ' + text);
     put(a, K.L(text, t));
     a.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); Shell.dossier(pid); });
     return a;
@@ -119,7 +119,7 @@
   function face(pid, own, size, name) {
     const p = pp(pid, own, size);
     if (!PLAYER_ID.test(pid || '')) return p;
-    const a = K.el('a'); a.href = '#'; a.dataset.dossier = pid; a.style.flex = 'none'; a.setAttribute('aria-label', 'Dossier: ' + K.up(nameOf(name, pid)));
+    const a = K.el('a'); a.href = '#'; a.dataset.dossier = pid; a.style.flex = 'none'; a.setAttribute('aria-label', 'Open ' + K.up(nameOf(name, pid)));
     put(a, p);
     a.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); Shell.dossier(pid); });
     return a;
@@ -450,9 +450,19 @@
     hint.hidden = true; css(hint, { gap: '0', border: '1px solid var(--border)', alignSelf: 'stretch' });
     pick.hidden = true; css(pick, { alignSelf: 'stretch', maxHeight: '190px', overflowY: 'auto' });
     let recall = -1, pseq = 0, first = null, byToken = false;
+    /* E: an amount of Alpha riding the line until SEND signs it ({amount, from}); only where the line goes to one person. */
+    let pay = null;
     const closePick = () => { pseq++; pick.hidden = true; pick.replaceChildren(); delete pick.dataset.open; first = null; byToken = false; };
     function paintTray() {
       tray.replaceChildren();
+      if (pay) {
+        const amt = inp('Amount of Alpha', 'α', pay.amount, v => { pay.amount = v; });
+        css(amt, { width: '84px', flex: 'none' });
+        const from = c.treasury && c.treasury() ? K.chips(K.chip('YOU', pay.from === 'you', () => { pay.from = 'you'; paintTray(); }), K.chip('TREASURY', pay.from === 'treasury', () => { pay.from = 'treasury'; paintTray(); })) : null;
+        const row = css(K.tight(K.L('ATTACH · ALPHA', 'hint'), amt, K.L('α', 'hint'), from, K.sp(), iconBtn('close', 'Remove the amount', () => { pay = null; paintTray(); })), { gap: 'var(--spacing-sm)', padding: '0 var(--spacing-sm)', flexWrap: 'wrap' });
+        row.dataset.pay = '1';
+        put(tray, row);
+      }
       if (!refs.length) return;
       put(tray, css(K.tight(K.L('ATTACHED', 'hint'), ...refs.map(id => {
         const card = (hub.refs.get(id) || {}).card;
@@ -507,7 +517,25 @@
           await refsFor(mineIds.concat(seen));
           if (!live()) return;
           out.replaceChildren();
-          if (!(group('MINE', mineIds) + group('RECENT', seen))) put(out, K.empty('NOTHING TO ATTACH'));
+          let n = group('MINE', mineIds) + group('RECENT', seen);
+          /* E: a deal they can sign: your offers, a rank your guild sells, an amount of Alpha (to one person). */
+          const [offers] = await Promise.all([S.energyProviders ? soft(() => S.energyProviders()) : null]);
+          if (!live()) return;
+          const offerIds = ((offers && offers.providers) || []).filter(x => x && /^10-\d{1,9}$/.test(x.id || '') && (!x.owner || x.owner === me)).map(x => x.id).filter(id => !refs.includes(id)).slice(0, 3);
+          await refsFor(offerIds);
+          if (!live()) return;
+          const deals = offerIds.map(id => row(id, 'OFFER')).filter(Boolean);
+          const gid = hub.me && hub.me.guild_id;
+          if (/^0-\d{1,9}$/.test(gid || '') && !refs.includes(gid) && (hub.refs.get(gid) || {}).card) { const r = row(gid, 'RANK FOR SALE'); if (r) { r.dataset.deal = 'rank'; deals.push(r); } }
+          if (c.payTo && c.payTo() && !pay) {
+            const a = K.el('a', 'ln'); a.href = '#'; a.dataset.deal = 'alpha'; a.setAttribute('aria-label', 'Attach an amount of Alpha');
+            css(a, { minHeight: '18px', gap: 'var(--spacing-sm)', padding: '0 var(--spacing-xs)', alignSelf: 'stretch' });
+            put(a, K.sic('alpha-matter'), el1('ALPHA'), K.sp(), K.L('AN AMOUNT', 'hint'));
+            a.addEventListener('click', e => { e.preventDefault(); if (byToken) i.value = i.value.replace(/(^|\s)#[^\s#]*$/, '$1'); closePick(); pay = { amount: '', from: 'you' }; paintTray(); const f = tray.querySelector('[data-pay] input'); if (f) f.focus(); });
+            deals.push(a);
+          }
+          if (deals.length) { put(out, K.L('A DEAL THEY CAN SIGN', 'hint'), ...deals); n += deals.length; }
+          if (!n) put(out, K.empty('NOTHING TO ATTACH'));
         } else if (/^\d{1,2}-\d{1,9}$/.test(q)) {
           await refsFor([q]);
           if (!live()) return;
@@ -555,6 +583,17 @@
     }
     const submit = () => {
       const v = i.value.trim();
+      /* E: with an amount attached, SEND opens its ticket; the line goes once the Alpha is sent. */
+      if (pay && !c.off && v[0] !== '/') {
+        const to = c.payTo && c.payTo(), amount = pay.amount, from = pay.from;
+        if (!to) { pay = null; paintTray(); return; }
+        return void Promise.resolve(ES.send(to.id, to.name, amount, from)).then(done => {
+          if (!done) return;
+          pay = null; paintTray();
+          if (!i.value.trim() && !refs.length) i.value = 'SENT ' + String(amount).trim() + ' α';
+          submit();
+        });
+      }
       if (c.off || (!v && !refs.length)) return;
       const cmd = /^\/(?:ref|attach)(?:\s+(.*))?$/i.exec(v);
       if (cmd) { i.value = ''; hints(); return void picker(cmd[1] || '', false); }
@@ -617,6 +656,196 @@
     } };
   }
 
+  /* ── E: what a message lets you sign, in place ─────────────────────────────────────────────────────────────────
+     A rental after RENT (renew, set power, end), the seller's LET <NAME> RENT on a guild-only offer, a person's
+     ADD POWER / SEND / INVITE, a rank bought from a guild card. Every act signs through Shell.ticket over the
+     conversation; nothing here navigates away. */
+  const ES = {};
+  const blockSecs = 5.28;
+  ES.lasts = blocks => (Number(blocks) > 0 ? K.span(Number(blocks) * blockSecs) : '—');
+  /* An agreement's cost: capacity (mW) × blocks × rate (base units per mW per block), exact. */
+  ES.cost = (terms, blocks) => { try { return window.EnergyMath ? BigInt(window.EnergyMath.cost(terms.capacity, blocks, terms.rate)) : BigInt(String(terms.capacity)) * BigInt(blocks) * BigInt(String(terms.rate)); } catch (e) { return null; } };
+  ES.coin = (base, denom) => (base == null ? '—' : /^ualpha$/.test(String(denom || 'ualpha')) ? K.alpha(Number(base) / 1e6).textContent : String(base) + ' ' + K.up(String(denom || '')));
+  ES.watts = text => { const m = /^\s*([\d.,]+)\s*(gw|mw|kw|w)?\s*$/i.exec(String(text || '')), n = m ? Number(m[1].replace(/,/g, '')) : NaN; return n > 0 ? Math.round(n * ({ gw: 1e12, mw: 1e9, kw: 1e6, w: 1e3 }[(m[2] || 'w').toLowerCase()])) : 0; };
+  const unconfirmed = (r, done) => ({ message: r && r.state === 'unconfirmed' ? 'UNCONFIRMED · ' + (r.reason || '') : done });
+  async function termsOr(title, id) { try { return await S.agreementTerms(id); } catch (e) { Shell.ticket({ title, rows: [], refused: say(e) }); return null; } }
+  /* RENEW: blocks added at the offer's rate, the new end — AgreementDurationIncrease. */
+  ES.renew = async (id, a, max) => {
+    const terms = await termsOr('RENEW RENTAL ' + id, id); if (!terms) return false;
+    let add = 1000;
+    const ends = K.L(''), cost = K.L(''), limit = K.L('');
+    const paint = () => {
+      const ok = Number.isSafeInteger(add) && add > 0, len = ok && a ? Number(a.end_block) - Number(a.start_block) + add : null;
+      ends.textContent = ok ? 'IN ' + ES.lasts((Number(a && a.blocks_remaining) || 0) + add) : '—';
+      cost.textContent = ok ? ES.coin(ES.cost(terms, add), terms.denom) : '—';
+      limit.textContent = max && len != null ? (len <= max ? max.toLocaleString('en-US') + ' BLOCKS · FITS' : max.toLocaleString('en-US') + ' BLOCKS · TOO LONG') : '—';
+    };
+    const field = K.input('Blocks to add', 'BLOCKS', String(add), v => { add = Math.round(Number(String(v).replace(/,/g, ''))); paint(); });
+    paint();
+    return Shell.ticket({ title: 'RENEW RENTAL ' + id, verb: 'RENEW', w: 320,
+      rows: [['RENTAL', id + ' · ' + K.watts(Number(terms.capacity)).textContent], ['ENDS NOW', 'IN ' + ES.lasts(a && a.blocks_remaining), 'warning'], ['ADD BLOCKS', field], ['ENDS AFTER', ends, 'primary'], ['COSTS', cost], max ? ['TERM LIMIT', limit] : null],
+      sign: async () => {
+        if (!(add > 0)) throw Error('Name the blocks to add.');
+        return unconfirmed(await S.extendAgreement(terms, (BigInt(String(terms.end_block)) + BigInt(add)).toString(), () => true), 'RENEWED');
+      } });
+  };
+  /* SET POWER: less runs longer at no cost, more runs shorter; more is shut when the term would fall under the
+     offer's minimum — AgreementCapacityDecrease / Increase. */
+  ES.setPower = async (id, a, min) => {
+    const terms = await termsOr('SET POWER · RENTAL ' + id, id); if (!terms) return false;
+    const now = Number(terms.capacity), left = Number(a && a.blocks_remaining) || 0;
+    let mw = Math.max(1000, Math.round(now / 2000) * 1000);
+    const ends = K.L(''), why = K.L('');
+    const leftAfter = () => (mw > 0 ? Math.floor((left * now) / mw) : 0);
+    const shut = () => (mw > now && min && leftAfter() < min ? 'THE TERM WOULD FALL UNDER THE OFFER\'S ' + min.toLocaleString('en-US') + ' BLOCKS' : '');
+    const paint = () => { ends.textContent = mw > 0 ? 'IN ' + ES.lasts(leftAfter()) : '—'; why.textContent = shut() || (mw > now ? 'RUNS SHORTER' : 'RUNS LONGER'); };
+    const field = K.input('Power', 'POWER · 250 W', K.watts(mw).textContent, v => { mw = ES.watts(v); paint(); });
+    paint();
+    return Shell.ticket({ title: 'SET POWER · RENTAL ' + id, verb: 'SET POWER', w: 320,
+      rows: [['NOW', K.watts(now).textContent + ' · ENDS IN ' + ES.lasts(left)], ['SET TO', field], ['ENDS AFTER', ends, 'primary'], ['COSTS', 'NOTHING MORE'], ['SO', why]],
+      sign: async () => {
+        if (!(mw > 0) || mw === now) throw Error('Name a different power.');
+        if (shut()) throw Error(shut());
+        return unconfirmed(await S.changeAgreement(terms, 'capacity', String(mw), () => true), mw > now ? 'MORE POWER' : 'LESS POWER');
+      } });
+  };
+  /* END: the power goes now, and the allocation with it — AgreementClose. */
+  ES.end = async (id, a) => {
+    const terms = await termsOr('END RENTAL ' + id, id); if (!terms) return false;
+    return Shell.ticket({ title: 'END RENTAL ' + id, verb: 'END RENTAL', tone: 'destructive',
+      rows: [['POWER', K.watts(Number(terms.capacity)).textContent], ['TIME LEFT UNUSED', ES.lasts(a && a.blocks_remaining)], ['YOU LOSE', K.watts(Number(terms.capacity)).textContent, 'warning'], a && a.allocation_id ? ['ENDS WITH IT', 'ALLOCATION ' + a.allocation_id] : null],
+      sign: async () => unconfirmed(await S.changeAgreement(terms, 'close', null, () => true), 'ENDED') });
+  };
+  /* LET <NAME> RENT: that player may rent this guild-only offer; everyone else stays shut — PermissionGrantOnObject
+     (the offer's rent right, by name, ADDED to whatever else they hold on it). */
+  ES.letRent = async (provider, pid, name) => {
+    const title = 'LET ' + K.up(name || pid) + ' RENT';
+    let p;
+    try { p = await S.objectGrantPreview(provider, pid, 262144); } catch (e) { return Shell.ticket({ title, rows: [], refused: say(e) }); }
+    const rows = [['OFFER', provider], ['WHO', K.up(name || pid) + (name && name !== pid ? ' · ' + pid : '')], ['MAY', 'RENT FROM THIS OFFER'], ['EVERYONE ELSE', 'STILL GUILD ONLY'], ['COSTS', 'NOTHING']]
+      .concat(((p && p.rows) || []).filter(r => Array.isArray(r) && r[0] != null).slice(0, 4).map(r => [r[0], r[1] == null ? '—' : String(r[1]), r[2] || null]));
+    if (!p || !p.ok) return Shell.ticket({ title, rows, refused: K.up(String(((p && p.problems) || [])[0] || 'Not possible.')) });
+    return Shell.ticket({ title, rows, verb: title, note: (p.warnings || [])[0] || null, sign: async () => { const r = await p.sign(); return { message: r && r.tx ? 'LET IN · ' + String(r.tx).slice(0, 10) : 'LET IN' }; } });
+  };
+  /* SEND Alpha to a person, from you (PlayerSend) or from a treasury you may spend (VaultSend). */
+  ES.send = async (pid, name, given, from0) => {
+    let me, ctx;
+    try { ctx = await S.accountContext(); me = ctx && ctx.player_id; if (!PLAYER_ID.test(me || '')) throw Error('Account unavailable.'); } catch (e) { return Shell.ticket({ title: 'SEND TO ' + K.up(name || pid), rows: [], refused: say(e) }); }
+    const guild = ctx.guild_id && /^0-\d{1,9}$/.test(ctx.guild_id) ? ctx.guild_id : null;
+    let amount = given || '', from = from0 === 'treasury' && guild ? 'treasury' : 'you', pv = null, turn = 0;
+    const lines = K.col();
+    const mk = () => { const base = Math.round(Number(String(amount).replace(/,/g, '')) * 1e6); if (!(base > 0)) return null; const to = [{ player: pid, amount: base }]; return from === 'treasury' ? { act: 'guild_send', args: { guild, denom: 'ualpha', to } } : { act: 'send', args: { from: me, denom: 'ualpha', to } }; };
+    async function read() {
+      const mine = ++turn, m = mk();
+      if (!m) { pv = null; return void lines.replaceChildren(); }
+      let p = null, err = null;
+      try { p = await S.previewTransfer(m.act, m.args); } catch (e) { err = e; }
+      if (mine !== turn) return;
+      pv = p && !p.refusal && !p.none_held ? { p, m } : null;
+      lines.replaceChildren(...(err ? [K.alert(K.up(say(err)))] : p && (p.refusal || p.none_held) ? [K.alert(K.up((p.refusal && p.refusal.words) || 'NO HELD KEY CAN SIGN THIS'))] : p ? [K.kv('SIGNS AS', K.up((p.signs_as && p.signs_as.words) || 'YOU'))] : []));
+    }
+    const field = K.input('Amount of Alpha', 'α', String(amount), v => { amount = v; read(); });
+    const pick = guild ? K.chips(K.chip('YOU', from === 'you', () => { from = 'you'; repaint(); }), K.chip('TREASURY', from === 'treasury', () => { from = 'treasury'; repaint(); })) : K.L('YOU');
+    function repaint() { if (pick.replaceChildren && guild) pick.replaceChildren(K.chip('YOU', from === 'you', () => { from = 'you'; repaint(); }), K.chip('TREASURY', from === 'treasury', () => { from = 'treasury'; repaint(); })); read(); }
+    read();
+    return Shell.ticket({ title: 'SEND TO ' + K.up(name || pid), verb: 'SEND', w: 320,
+      rows: [['AMOUNT · α', field], ['FROM', pick], ['TO', K.up(name || pid) + (name && name !== pid ? ' · ' + pid : '')], ['ARRIVES', 'AT ONCE · CANNOT BE TAKEN BACK', 'warning'], ['', lines]],
+      sign: async () => {
+        if (!pv) throw Error('Name the amount to send.');
+        const r = await S.sendTransfer({ act: pv.m.act, args: pv.m.args, preview: pv.p, operator: me }, () => true);
+        if (!r || r.ok !== true) throw Error((r && r.refusal && r.refusal.words) || 'Not confirmed.');
+        return { message: (r.result && r.result.words) || 'SENT' };
+      } });
+  };
+  /* INVITE a player to your guild: the rank and station they land on, that it costs them nothing — GuildMembershipInvite. */
+  ES.invite = async (pid, name) => {
+    let ctx, pv;
+    const title = 'INVITE ' + K.up(name || pid);
+    try { ctx = await S.accountContext(); if (!ctx || !/^0-\d{1,9}$/.test(ctx.guild_id || '')) throw Error('You are in no guild.'); pv = await S.guildPreview(ctx.guild_id, 'invite', { player: pid }); } catch (e) { return Shell.ticket({ title, rows: [], refused: say(e) }); }
+    const im = (pv && pv.impact) || {}, as = (pv && pv.signed_as) || {};
+    const rows = [['WHO', K.up(name || pid) + (name && name !== pid ? ' · ' + pid : '')], ['TO', K.up((hub.me && hub.me.guild_name) || ctx.guild_name || ctx.guild_id)], im.substation ? ['LANDS ON', im.substation] : null,
+      Number.isFinite(im.share_now_mw) && Number.isFinite(im.share_after_mw) ? ['EACH THERE', K.watts(im.share_now_mw).textContent + ' → ' + K.watts(im.share_after_mw).textContent] : null,
+      ['THEY PAY', 'NOTHING'], ['AS', as.player_id || ctx.player_id]];
+    if (!pv || pv.ok !== true) return Shell.ticket({ title, rows, refused: ((pv && pv.problems) || []).join('; ') || 'Refused.' });
+    return Shell.ticket({ title, rows, verb: 'INVITE', note: (pv.warnings || []).join(' · ') || null,
+      sign: async () => { await S.guildApply({ guildId: ctx.guild_id, operator: ctx.player_id, action: 'invite', args: { player: pid }, preview: pv }); return { message: 'INVITED' }; } });
+  };
+  /* ADD POWER for a person short of it: an allocation from your spare to the station they are on — AllocationCreate + Connect. */
+  ES.addPower = async (pid, name) => {
+    const title = 'ADD POWER FOR ' + K.up(name || pid);
+    let me, sid;
+    try {
+      const [ctx, prof] = await Promise.all([S.accountContext(), S.playerProfile(pid)]);
+      me = ctx && ctx.player_id;
+      const p = (prof && ((prof.entity && prof.entity.Player) || prof.player)) || {};
+      sid = /^4-\d{1,9}$/.test(p.substationId || '') ? p.substationId : '';
+      if (!PLAYER_ID.test(me || '')) throw Error('Account unavailable.');
+    } catch (e) { return Shell.ticket({ title, rows: [], refused: say(e) }); }
+    if (!sid) return Shell.ticket({ title, rows: [], refused: 'ON NO STATION' });
+    let mw = 0, pv = null, turn = 0;
+    const lines = K.col();
+    async function read() {
+      const mine = ++turn;
+      if (!(mw > 0)) { pv = null; return void lines.replaceChildren(); }
+      let r = null, err = null;
+      try { r = await S.gridPreview('allocate', { source: me, to: sid, power_mw: mw }); } catch (e) { err = e; }
+      if (mine !== turn) return;
+      pv = r;
+      const e = (r && r.effect) || {};
+      lines.replaceChildren(...[e.station ? K.kv('EACH THERE', K.watts(e.station.share_mw).textContent + ' → ' + K.watts(e.station.share_after_mw).textContent, 'primary') : null,
+        e.source ? K.kv('YOUR SPARE', K.watts(e.source.spare_mw).textContent + ' → ' + K.watts(e.source.spare_after_mw).textContent) : null,
+        ...((r && r.problems) || []).map(x => K.alert(K.up(x))), err ? K.alert(K.up(say(err))) : null].filter(Boolean));
+    }
+    const field = K.input('Power', 'POWER · 21.6 KW', '', v => { mw = ES.watts(v); read(); });
+    return Shell.ticket({ title, verb: 'ALLOCATE', w: 330,
+      rows: [['FROM', 'YOU · YOUR SPARE'], ['TO', 'STATION ' + sid], ['POWER', field], ['THEN', lines], ['SIGNS', 'TWICE: NEW, CONNECT']],
+      sign: async () => {
+        if (!pv || pv.ok !== true) throw Error(((pv && pv.problems) || ['Name the power to add.']).join('. '));
+        const r = await S.gridAct('allocate', { source: me, to: sid, power_mw: mw }, pv.review_key);
+        if (!r || r.ok !== true) throw Error((r && r.error) || 'Not confirmed.');
+        return { message: 'POWER ADDED' };
+      } });
+  };
+  /* BUY RANK on a guild that sells one (BUY IN from outside it): the best rank on sale, at most the price quoted —
+     GuildRankPurchase / GuildMembershipJoinByRankPurchase. */
+  ES.buyRank = async (gid, label) => {
+    const title = 'BUY RANK · ' + K.up(label || gid);
+    let me, q;
+    try {
+      const ctx = await S.accountContext(); me = ctx && ctx.player_id;
+      const first = await S.guildRankQuote(gid, 101), best = Number(first && first.minimum_rank) || 0;
+      if (!(best > 0)) throw Error('This guild sells no rank.');
+      q = best === 101 ? first : await S.guildRankQuote(gid, best);
+    } catch (e) { return Shell.ticket({ title, rows: [], refused: say(e) }); }
+    const token = K.up((q.denom_info && q.denom_info.display_name) || 'TOKENS'), units = v => (v == null ? '—' : (Number(v) / 1e6).toLocaleString('en-US', { maximumFractionDigits: 6 }));
+    const rows = [['GUILD', K.up(label || gid)], ['RANK', (q.current_rank == null ? '—' : q.current_rank) + ' → ' + q.target_rank, 'primary'], ['PRICE', units(q.price) + ' ' + token], ['AT MOST', units(q.price) + ' ' + token], ['YOU HOLD', units(q.balance) + ' ' + token],
+      !q.member && q.current_guild_id ? ['YOU LEAVE', q.current_guild_id, 'warning'] : null];
+    if (q.ok !== true) return Shell.ticket({ title, rows, refused: q.refusal || 'Refused.' });
+    return Shell.ticket({ title, rows, verb: q.member ? 'BUY RANK' : 'BUY IN',
+      sign: async () => { const r = await S.guildRankPurchase({ guildId: gid, operator: me, quote: q }); return { message: r && r.tx && r.tx !== '(pending)' ? 'SENT · ' + String(r.tx).slice(0, 12) : 'SENT' }; } });
+  };
+  /* A person's acts by relationship: ADD POWER first when they are short of it, then SEND, then INVITE when they are
+     outside your guild. The last line opens their one page here. */
+  function personDo(pid, name, card) {
+    if (!PLAYER_ID.test(pid || '') || pid === mineId()) return null;
+    const short = ((card && card.rows) || []).some(r => r && /short of power/i.test(String(r.state || '')));
+    const box = K.col(), acts = K.tight(), status = K.col();
+    const run = f => () => Promise.resolve().then(f).catch(e => fill(status, K.failed(e)));
+    put(acts, short ? K.btn('ADD POWER', 'primary', run(() => ES.addPower(pid, name))) : null, K.btn('SEND', short ? 'secondary' : 'primary', run(() => ES.send(pid, name))));
+    acts.style.flexWrap = 'wrap'; acts.style.gap = 'var(--spacing-sm)';
+    put(box, short ? K.L('SHORT OF POWER', 'warning') : null, acts, status);
+    /* INVITE when they are in no guild of yours (read once). */
+    Promise.all([S.accountContext(), S.playerProfile(pid)]).then(([ctx, prof]) => {
+      const p = (prof && ((prof.entity && prof.entity.Player) || prof.player)) || {};
+      if (!acts.isConnected && !box.parentNode) return;
+      if (ctx && /^0-\d{1,9}$/.test(ctx.guild_id || '') && p.guildId !== ctx.guild_id) put(acts, K.btn('INVITE', p.guildId ? 'secondary' : 'primary', run(() => ES.invite(pid, name))));
+    }).catch(() => { /* no invite offered */ });
+    const sec = K.sec('DO', box);
+    sec.dataset.do = pid;
+    return sec;
+  }
+  /* ── end E ── */
+
   /* ── The conversation: one component for the window, the dock and a thread ──
      o: {target, compact, alive(), at, thread, root, onThread(message), onRoom(room), nav(hash)} */
   function conversation(o) {
@@ -633,6 +862,9 @@
     const comp = composer({
       small: compact, ph: o.thread ? 'REPLY' : compact ? 'MESSAGE' : 'MESSAGE · # ATTACH · /HELP', off: !!t.unavailable,
       commands: o.thread ? null : COMMANDS, onSend: submit, onSpeakAs: o.onSpeakAs, nav,
+      /* E: the one person a direct conversation goes to (an amount of Alpha is sent to them), and whether a treasury may be spent from. */
+      payTo: () => { const pid = room && room.section === 'direct' && PLAYER_ID.test(room.player_id || '') ? room.player_id : PLAYER_ID.test(t.playerId || '') ? t.playerId : null; return pid && pid !== mineId() ? { id: pid, name: nameOf(((hub.refs.get(pid) || {}).card || {}).title || (room && room.name) || pid, pid) } : null; },
+      treasury: () => !!(hub.me && /^0-\d{1,9}$/.test(hub.me.guild_id || '')),
       complete: () => [...new Set(msgs.map(m => m.sender_name).filter(Boolean).concat(msgs.flatMap(m => idsIn(m.body))))],
       named: () => [...new Set(msgs.slice(-40).flatMap(m => idsIn(m.body)).reverse())],
       onEscape: () => { if (reply || editing) { reply = editing = null; comp.setChip(); return true; } return false; },
@@ -695,6 +927,24 @@
       for (const r of p.refs || []) { const c = hub.refs.get(r.id); put(b, line(K.L(K.up(r.kind), 'hint'), el1(K.up(c && c.card ? c.card.title : r.id)), K.sp(), K.link('OPEN', () => Shell.dossier(r.id)))); }
       for (const r of p.comparison || []) put(b, K.kv(K.up((idText(r.player_id) || nameOf('', r.player_id)) + (r.order_name ? ' · ' + r.order_name : '')), K.up(r.outcome || '—')));
       if (p.note) put(b, K.T(p.note));
+      return b;
+    }
+    /* G1: an ask for power (Energy ▸ ASK THE GUILD): who, what they need, where it lands. ADD POWER where this player may
+       add power for the guild (the ask stands in their Needs you), opening the same prefilled ticket; ANSWERED once a
+       follow-up closed it. */
+    function askCard(m) {
+      const f = m.power_ask, b = K.el('div', 'bx'); css(b, { marginTop: '2px', alignSelf: 'stretch', padding: 'var(--spacing-sm) var(--spacing-md)' });
+      b.dataset.card = 'power_ask';
+      const answered = msgs.some(x => x.power_ask && x.power_ask.kind === 'done' && x.power_ask.ask === m.event_id), slot = K.tight();
+      put(b, css(K.tight(K.ic('unpowered', 'sm', 'text-warning'), K.L('ASKS FOR POWER', 'warning'), K.sp(), answered ? K.B('ANSWERED') : slot), { minHeight: '18px' }),
+        K.kv('NEEDS', K.LN(K.watts(Number(f.need_mw)), 'primary')), Number(f.short_mw) > 0 ? K.kv('SHORT BY', K.LN(K.watts(Number(f.short_mw)), 'warning')) : null,
+        K.kv('STATION', K.link(f.station, () => Shell.open(f.station))));
+      if (!answered && !m.self && S.powerAskState) S.powerAskState().then(st => {
+        const a = alive() && st && Array.isArray(st.answerable) ? st.answerable.find(x => x && x.event_id === m.event_id) : null;
+        if (!a || !window.NeedsView || !window.NeedsView.addPower) return;
+        fill(slot, K.btn('ADD POWER', 'primary', () => window.NeedsView.addPower({ kind: 'power_ask', subject: { kind: 'player', id: a.player_id, label: a.name || whoOf(m) }, since_ms: a.at_ms,
+          plan: { label: 'Add power', act: 'feed_player', args: { player_id: a.player_id, substation_id: a.substation_id, need_mw: a.need_mw, short_mw: a.short_mw, add_mw: a.add_mw, ask_event: a.event_id } } })));
+      }).catch(() => {});
       return b;
     }
     function workCard(m) {
@@ -776,7 +1026,13 @@
       put(b, css(K.tight(K.ic('unpowered', 'sm', 'accent-secondary'), K.L('POWER OFFER'), owner ? who(card.owner.name || owner, owner, 'hint') : null, K.sp(), K.B(state[0], state[1])), { minHeight: '18px' }));
       if (!sound || !open) {
         for (const r of card.rows || []) put(b, reading(r));
-        put(b, K.tight(K.link('MARKET', () => nav('#energy/market/' + enc(card.id))), K.sp(), K.link('AGREEMENTS', () => nav('#energy/offers'))));
+        /* E: the seller's own guild-only offer in a conversation with someone: let that one player rent it. */
+        const other = room && room.section === 'direct' && PLAYER_ID.test(room.player_id || '') ? room.player_id : PLAYER_ID.test(t.playerId || '') ? t.playerId : null;
+        const mineOffer = owner && (owner === mineId() || owner === (hub.me && hub.me.player_id));
+        const otherName = other ? nameOf(((hub.refs.get(other) || {}).card || {}).title || (room && room.name) || other, other) : '';
+        const let_ = mineOffer && card.policy === 'guildMarket' && other && other !== owner ? K.btn('LET ' + K.up(otherName) + ' RENT', 'primary', () => ES.letRent(card.id, other, otherName)) : null;
+        if (let_) { let_.dataset.letRent = other; put(b, K.kv('WHO MAY RENT', 'GUILD ONLY', 'warning')); }
+        put(b, K.tight(K.link('MARKET', () => nav('#energy/market/' + enc(card.id))), K.sp(), K.link('AGREEMENTS', () => nav('#energy/offers')), let_));
         return b;
       }
       let watts = Math.ceil(p.capacity_min / 1000), dur = p.duration_min, land = null, ground = null;
@@ -792,9 +1048,11 @@
         if (total == null || !onto || !me) return;
         const secs = Number(ground.e.block_secs) || 0;
         Shell.ticket({ title: 'Rent power', verb: 'RENT',
-          rows: [['PROVIDER', card.id], owner ? ['FROM', K.up(nameOf(card.owner.name || owner, owner))] : null, ['POWER', K.watts(capacity)], ['BLOCKS', duration.toLocaleString('en-US')], secs ? ['LASTS', K.span(duration * secs)] : null, ['LANDS ON', onto], ['TOTAL', coin(total), 'primary']],
+          rows: [['PROVIDER', card.id], owner ? ['FROM', K.up(nameOf(card.owner.name || owner, owner))] : null, ['POWER', K.watts(capacity)], ['BLOCKS', duration.toLocaleString('en-US')], secs ? ['LASTS', K.span(duration * secs)] : null, ['LANDS ON', onto], ['TOTAL', coin(total), 'primary'],
+            /* E: renting is two acts, and the second lands the power. */
+            ['SIGNS', 'TWICE: RENT, THEN CONNECT'], ['THEN', K.watts(capacity).textContent + ' ARRIVES AT ' + onto, 'primary']],
           sign: async () => { const r = await S.rentEnergy(Object.assign({ player: me, substation: onto, provider: card.id, capacity, duration, terms: Object.fromEntries(terms.concat('rate_denom').map(k => [k, p[k]])) }, onto === ground.joined ? {} : { landing: onto }), alive); return { message: r.note || 'RENTED' + (r.agreement_id ? ' · ' + r.agreement_id : '') }; },
-        }).then(done => { if (done && alive()) fill(status, line(K.ic('success', 'sm', 'accent-primary'), K.L('RENTED · LANDS ON ' + onto, 'primary'), K.sp(), K.link('AGREEMENTS', () => nav('#energy/offers')))); });
+        }).then(done => { if (done && alive()) { fill(status, line(K.ic('success', 'sm', 'accent-primary'), K.L('RENTED · LANDS ON ' + onto, 'primary'), K.sp(), K.link('AGREEMENTS', () => nav('#energy/offers')))); readRental(); } });
       });
       function paint() {
         const total = cost(), short = total != null && p.rate_denom === 'ualpha' && ground && ground.e && Number.isFinite(Number(ground.e.wallet_g)) && Number(total) > Number(ground.e.wallet_g) * 1e6;
@@ -824,7 +1082,27 @@
           const joined = (e.substation && e.substation.id) || null, more = rows.map(s => (typeof s === 'string' ? s : s.owner === e.player_id ? s.id : null));
           ground = { e, joined, all: [joined].concat(more).filter((id, n, list) => /^4-\d{1,9}$/.test(id || '') && list.indexOf(id) === n) };
           paintWhere();
+          readRental();
         }).catch(e => { if (!alive()) return; ground = { failed: say(e) }; paintWhere(); });
+      }
+      /* E: once rented, the card is the rental: power arrived, ends in, and RENEW · SET POWER · END sign here. */
+      function readRental() {
+        const me = ground && ground.e && ground.e.player_id;
+        if (!me || !S.energyAgreements) return;
+        Promise.resolve().then(() => S.energyAgreements(me, true)).then(ag => {
+          const a = ((ag && ag.bought) || []).find(x => x && x.provider_id === card.id && x.active && (!x.owner || x.owner === me) && /^11-\d{1,9}$/.test(x.id || ''));
+          if (a && alive()) rented(a);
+        }).catch(() => { /* the card stays the offer */ });
+      }
+      function rented(a) {
+        const again = pr => Promise.resolve(pr).then(done => { if (done && alive()) readRental(); });
+        const end = K.btn('END', 'destructive', () => again(ES.end(a.id, a))), more = K.btn('SET POWER', 'secondary', () => again(ES.setPower(a.id, a, p.duration_min))), renew = K.btn('RENEW', 'primary', () => again(ES.renew(a.id, a, p.duration_max)));
+        b.dataset.rental = a.id;
+        fill(b, css(K.tight(K.ic('unpowered', 'sm', 'accent-secondary'), K.L('POWER OFFER'), owner ? who(card.owner.name || owner, owner, 'hint') : null, K.sp(), K.B('RENTED')), { minHeight: '18px' }),
+          K.kv(K.watts(Number(a.capacity)).textContent + ' ARRIVED', ground && ground.joined ? ground.joined : '—', 'primary'),
+          K.kv('RENTAL', a.id + ' · FOR YOU'),
+          K.kv('ENDS IN', ES.lasts(a.blocks_remaining), Number(a.blocks_remaining) * blockSecs < 3600 ? 'warning' : null),
+          K.tight(K.link('AGREEMENT', () => nav('#energy/offers/' + enc(a.id))), K.sp(), end, more, renew), status);
       }
       put(b, K.tight(K.L('CAPACITY · W', 'hint'), K.sp(), cap), K.tight(K.L('BLOCKS', 'hint'), K.sp(), blk), facts, where,
         K.tight(K.link('MARKET', () => nav('#energy/market/' + enc(card.id))), K.link('AGREEMENTS', () => nav('#energy/offers')), K.sp(), go), status);
@@ -832,7 +1110,7 @@
       return b;
     }
     function refActs(card) {
-      const id = card.id, more = [['DOSSIER', () => Shell.dossier(id)]];
+      const id = card.id, more = [['OPEN ' + K.up(refTitle(card, id).split(' ' + id).join('')), () => Shell.dossier(id)]];
       let verb = ['OPEN', () => Shell.dossier(id)];
       if (card.kind === 'planet' || card.kind === 'fleet') {
         verb = [card.kind === 'planet' ? 'WATCH' : 'VIEW', () => Shell.map(id)];
@@ -920,9 +1198,10 @@
       if (m.ping) wide.push(pingCard(m));
       if (m.work && m.work.kind === 'offer' && room) wide.push(workCard(m));
       if (m.sim && room) wide.push(simCard(m));
+      if (m.power_ask && m.power_ask.kind === 'ask' && room) wide.push(askCard(m)); // G1
       if (m.invite && m.invite.kind === 'offer' && room) wide.push(window.GuildInvites.offer(m.event_id, { alive, guild: m.invite.guild, answers: msgs.filter(x => x.invite && x.invite.offer === m.event_id).length }));
       let rows = 0;
-      for (const id of m.ping || m.invite ? [] : idsIn(m.body)) {
+      for (const id of m.ping || m.invite || m.power_ask ? [] : idsIn(m.body)) {
         const ref = hub.refs.get(id);
         if (!ref || !ref.card || rows >= 3) continue;
         rows++;
@@ -944,12 +1223,16 @@
         return b;
       }
       if (m.invite && m.invite.kind !== 'offer' && !m.gone) { const a = window.GuildInvites.answered(m.invite); return eventLine(a[0], a[1] + ' · ' + hhmm(m.ts), a[2]); }
+      if (m.power_ask && m.power_ask.kind === 'done' && !m.gone) { // G1: an ask answered
+        const asked = msgs.find(x => x.event_id === m.power_ask.ask);
+        return eventLine('success', 'POWER ADDED FOR ' + (asked ? whoOf(asked) : idText(m.power_ask.player) || nameOf('', m.power_ask.player)) + ' BY ' + whoOf(m) + ' · ' + hhmm(m.ts), 'primary');
+      }
       if (m.kind === 'guild_plan') return eventLine('guild', m.body + ' · ' + (m.sender_name || ''));
       if (machine(m)) return eventLine(m.work.kind === 'done' ? 'success' : 'computer', (m.work.kind === 'done' ? 'PROOF SENT BY ' + (PLAYER_ID.test(m.work.helper || '') ? idText(m.work.helper) || nameOf('', m.work.helper) : whoOf(m)) : 'PROOF FOUND BY ' + whoOf(m)) + ' · ' + m.work.task + ' ' + m.work.object + ' · ' + hhmm(m.ts), m.work.kind === 'done' ? 'primary' : 'hint');
       if (m.kind === 'event' || m.gone || (m.kind === 'notice' && m.body === 'message removed')) return eventLine(m.kind === 'event' ? 'info' : 'close', m.kind === 'event' ? m.body + ' · ' + hhmm(m.ts) : 'MESSAGE REMOVED · ' + hhmm(m.ts));
       /* A battle message is its card: the words around its link say what the card says. */
       const wide = [], said = m.sim ? '' : clean(m.body), body = m.kind === 'emote' ? '* ' + whoOf(m) + ' ' + said : said;
-      const text = m.ping || ((m.sim || m.invite) && room) ? null : K.T(body || '');
+      const text = m.ping || ((m.sim || m.invite || (m.power_ask && m.power_ask.kind === 'ask')) && room) ? null : K.T(body || '');
       if (text && m.kind === 'notice') text.style.color = 'var(--text-hint)';
       const ex = extras(m, wide);
       const run = prev && !isLine(prev) && prev.sender === m.sender && Math.abs(m.ts - prev.ts) < 300000 && dayOf(prev.ts) === dayOf(m.ts);
@@ -1538,7 +1821,9 @@
       const s = K.sec('DIRECT', person(pid, card, room && room.name, (room && room.pfp_attrs) || null));
       for (const r of (card && card.rows) || []) put(s.lastChild, reading(r));
       if (hub.known && presenceOf(pid)) put(s.lastChild, K.kv('SEEN', seenText(pid)));
-      put(side, s, K.sec('MORE', K.tight(K.link('CHALLENGE', () => S.challengePlayer(pid).catch(e => put(side, K.failed(e))))), K.tight(K.link('DOSSIER', () => Shell.dossier(pid)))));
+      /* E: the person's acts by relationship, then the way to their one page here (OPEN <NAME>). */
+      const named = nameOf([card && card.title, room && room.name].find(n => n && n !== pid) || pid, pid);
+      put(side, s, personDo(pid, named, card), K.sec('MORE', K.tight(K.link('CHALLENGE', () => S.challengePlayer(pid).catch(e => put(side, K.failed(e))))), K.tight(K.link('OPEN ' + K.up(named), () => Shell.dossier(pid)))));
       if (!card) refsFor([pid]).then(n => { if (n && ctx.alive()) sideColumn(ctx, side, room, target, view); });
       return;
     }
@@ -1857,7 +2142,8 @@
       /* The id is written whole on its own line: a number is never cut. */
       fill(right, K.sec('PLAYER', person(sel, c, p.username, p.pfp_attrs, 32, p.tag),
         ...((c && c.rows) || []).map(reading), hub.known && presenceOf(sel) ? K.kv('SEEN', seenText(sel)) : null, K.btn('MESSAGE', 'primary', () => ctx.go('#comms/dm/' + enc(sel))), status),
-        K.sec('MORE', K.tight(K.link('CHALLENGE', async () => { try { await S.challengePlayer(sel); } catch (e) { fill(status, K.failed(e)); } })), K.tight(K.link('DOSSIER', () => Shell.dossier(sel))), c && c.planet_id ? K.tight(K.link('WATCH PLANET', () => Shell.map(c.planet_id))) : null), you());
+        personDo(sel, name, c),
+        K.sec('MORE', K.tight(K.link('CHALLENGE', async () => { try { await S.challengePlayer(sel); } catch (e) { fill(status, K.failed(e)); } })), K.tight(K.link('OPEN ' + K.up(name), () => Shell.dossier(sel))), c && c.planet_id ? K.tight(K.link('WATCH PLANET', () => Shell.map(c.planet_id))) : null), you());
     }
     put(ctx.host, K.grid('minmax(0, 1fr) 210px', K.stack(K.tight(find, chips), out), right));
     ctx.cleanup(watch(name => { if (name === 'hub::presence') { paintChips(); if (people.length) paint(); card(); } }, ctx.alive));
@@ -1907,7 +2193,7 @@
       else put(out, K.tight(K.L(K.num(hits.length) + ' FOUND', 'hint'), K.sp(), next ? K.link('MORE', run) : null));
       const rooms = new Map(); for (const h of hits) rooms.set(where(h), (rooms.get(where(h)) || 0) + 1);
       const ids = idsIn(query).filter(id => (hub.refs.get(id) || {}).card);
-      fill(right, ...ids.slice(0, 1).map(id => { const c = hub.refs.get(id).card; return K.sec('OBJECTS', css(K.tight(K.ibox(String(c.icon || '').replace(/^icon-/, '') || 'unknown'), flush(el1(K.up(refTitle(c, id))), el1(K.up(hide.on ? c.kind : c.subtitle || ''), 'hint'))), { minHeight: '26px' }), /^(2|9)-/.test(id) ? K.tight(K.link('MESSAGES', () => ctx.go('#comms/object/' + enc(id)))) : null, K.tight(K.link('DOSSIER', () => Shell.dossier(id)))); }),
+      fill(right, ...ids.slice(0, 1).map(id => { const c = hub.refs.get(id).card; return K.sec('OBJECTS', css(K.tight(K.ibox(String(c.icon || '').replace(/^icon-/, '') || 'unknown'), flush(el1(K.up(refTitle(c, id))), el1(K.up(hide.on ? c.kind : c.subtitle || ''), 'hint'))), { minHeight: '26px' }), /^(2|9)-/.test(id) ? K.tight(K.link('MESSAGES', () => ctx.go('#comms/object/' + enc(id)))) : null, K.tight(K.link('OPEN ' + K.up(refTitle(c, id).split(' ' + id).join('')), () => Shell.dossier(id)))); }),
         rooms.size ? K.sec('WHERE', ...[...rooms].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([n, c]) => K.kv(K.up(n), String(c)))) : null);
     }
     async function run() {

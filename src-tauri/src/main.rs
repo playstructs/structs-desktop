@@ -201,6 +201,33 @@ fn main() {
             mcp::power_outlook::mcp_power_outlook,
             mcp::power_outlook::mcp_power_losses,
             mcp::power_outlook::mcp_power_rented,
+            mcp::access::mcp_access,
+            mcp::access::mcp_access_station,
+            mcp::access::mcp_access_player,
+            mcp::access::mcp_access_preview,
+            mcp::access::mcp_access_set,
+            // R: signers (app round 5)
+            mcp::chain_acts::mcp_chain_act_preview,
+            mcp::chain_acts::mcp_chain_act_sign,
+            mcp::chain_acts::mcp_devices,
+            mcp::chain_acts::mcp_device_code_create,
+            mcp::chain_acts::mcp_device_pending,
+            mcp::chain_acts::mcp_device_code_deny,
+            // R2: reads (app round 5)
+            mcp::r2_reads::mcp_token_holders,
+            mcp::r2_reads::mcp_alpha_days,
+            mcp::r2_reads::mcp_proof_worth,
+            mcp::r2_reads::mcp_guild_raiders,
+            // R4: reads (app round 5)
+            mcp::r4_reads::mcp_raid_race,
+            mcp::r4_reads::mcp_guard_web,
+            mcp::r4_reads::mcp_hits_us,
+            mcp::r4_reads::mcp_in_reach,
+            mcp::r4_reads::mcp_behaviour_from_layout,
+            // AS: the siege plan (app round 8)
+            mcp::siege_plan::mcp_siege_plan,
+            // G2: recorded joins (app round 5)
+            mcp::join_record::mcp_entry_stayed,
             mcp::energy_card::mcp_energy_share,
             mcp::energy_card::mcp_energy_keep,
             mcp::agreement_extension::terminal_agreement_terms,
@@ -455,6 +482,8 @@ fn main() {
             mcp::raid_view::mcp_raid_view_unwatch,
             mcp::raid_view::mcp_raid_state,
             mcp::raid_view::mcp_raid_log,
+            mcp::raid_view::replay::mcp_raid_replay, // X3: one raid played back
+            mcp::raid_view::mcp_raid_view_open_raid, // X3: the map window on one raid
             mcp::raid_view::rally_activity::mcp_rally_activity,
             mcp::tools::board_pages::mcp_config_set,
             mcp::tools::board_pages::mcp_callsign_get,
@@ -474,6 +503,11 @@ fn main() {
             mcp::feed::mcp_feed_mark_seen,
             mcp::feed::mcp_feed_open,
             mcp::needs_you::mcp_needs_you,
+            // G1: Ask the guild for power (app round 5)
+            matrix::power_ask::mcp_power_ask_preview,
+            matrix::power_ask::mcp_power_ask_send,
+            matrix::power_ask::mcp_power_ask_state,
+            matrix::power_ask::mcp_power_ask_done,
             mcp::command_windows::mcp_palette_overlay,
             mcp::command_windows::mcp_dossier_window,
             mcp::ticket::mcp_ticket_preview,
@@ -541,6 +575,9 @@ fn main() {
             mcp::guild_command::mcp_rally_answer,
             mcp::guild_command::mcp_rally_claim,
             mcp::guild_command::mcp_rally_tally,
+            // Z2 (app round 5): a rally answered and claimed as a founder account.
+            mcp::guild_command::mcp_rally_answer_as,
+            mcp::guild_command::mcp_rally_claim_as,
             mcp::guild_command::mcp_guild_priority_set,
             mcp::guild_command::mcp_war_plan_publish,
             mcp::guild_command::mcp_war_plan_preview,
@@ -985,6 +1022,9 @@ try {{
             mcp::grass_native::set_source(&mcp_config.grass_source);
             mcp::grass_native::init(app.handle().clone());
             mcp::history::init();
+            // G2: the join record and device activity, written down as the app sees them.
+            mcp::join_record::spawn();
+            mcp::device_activity::spawn();
             if let Some(cap) = mcp_config.tx_gate_cap {
                 mcp::tx_gate::set_cap(cap);
             }

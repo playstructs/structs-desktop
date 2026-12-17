@@ -55,6 +55,7 @@ const FEDERATED = [
   'frontend/console/menu.js',
   'frontend/console/menu-overlay.js',
   'frontend/console/dossier.js',
+  'frontend/console/objects.js',
   'frontend/console/needs.js',
   'frontend/console/room-armada.js',
   'frontend/console/room-energy.js',

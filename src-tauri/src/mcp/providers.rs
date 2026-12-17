@@ -112,7 +112,7 @@ pub fn plan(provider_id: &str, action: &str, args: &Value, limits: Limits) -> Re
             let policy = args.get("policy").and_then(|v| v.as_str()).unwrap_or("").trim();
             let (wire, said) = match policy {
                 "open" | "openMarket" => ("openMarket", "anyone"),
-                "guild" | "guildMarket" => ("guildMarket", "players granted access"),
+                "guild" | "guildMarket" => ("guildMarket", "your guild"),
                 "closed" | "closedMarket" => ("closedMarket", "nobody new"),
                 _ => return Err("policy is open, guild or closed".into()),
             };
@@ -131,6 +131,22 @@ pub fn plan(provider_id: &str, action: &str, args: &Value, limits: Limits) -> Re
         }),
         other => Err(format!("unknown provider action '{other}' (one of: {})", ACTIONS.join(", "))),
     }
+}
+
+/// "Guild only" asks every renter for ProviderOpen on the offer
+/// (`provider_cache.go` CanOpenAgreement): the policy alone lets nobody in. So
+/// the owner's guild is given it at every rank, in the same transaction.
+fn with_guild_rule(plan: &Plan, provider: &str, guild: &str, opens_to: u64) -> Vec<(String, Value)> {
+    let mut out = vec![(plan.type_url.to_string(), plan.payload.clone())];
+    if plan.payload["accessPolicy"] == "guildMarket" && !guild.is_empty() && opens_to != crate::mcp::ticket_acts::ANY_RANK {
+        out.push(("/structs.structs.MsgPermissionGuildRankSet".to_string(), crate::mcp::ticket_acts::guild_access_payload(provider, guild)));
+    }
+    out
+}
+
+/// The worst rank of `guild` that may rent a guild-only offer (0 = nobody).
+pub async fn opens_to(client: &CosmosClient, provider: &str, guild: &str) -> Result<u64, String> {
+    Ok(crate::mcp::access::reach(&crate::mcp::signer::rank_records(client, provider, guild).await?, bits::PROVIDER_OPEN))
 }
 
 /// The coins at a provider pool (`kind` = "earnings" | "collateral").
@@ -198,6 +214,8 @@ pub async fn list_as(signer: &Signer) -> Result<Value, String> {
         // What its station can still give: the chain refuses a rental above it
         // (`provider_cache.go` AgreementVerify, `exceeds_available`).
         let station_left = crate::mcp::substations::station_left(&client, &substation).await;
+        // Guild only, and to which rank: 0 is an offer nobody can rent, null one that was not read.
+        let reaches = if p.get("accessPolicy").and_then(|a| a.as_str()) == Some("guildMarket") { opens_to(&client, &id, &guild).await.ok() } else { None };
         out.push(json!({
             "id": id,
             "owner": owner,
@@ -207,6 +225,7 @@ pub async fn list_as(signer: &Signer) -> Result<Value, String> {
             "station_available_mw": station_left,
             "rate": p.get("rate"),
             "access": p.get("accessPolicy"),
+            "guild_reach": reaches.map(|r| r.min(1_000_000)),
             "capacity_min": num(p.get("capacityMinimum")) as u64,
             "capacity_max": num(p.get("capacityMaximum")) as u64,
             "duration_min": num(p.get("durationMinimum")) as u64,
@@ -259,6 +278,12 @@ pub async fn preview_as(signer: &Signer, provider_id: &str, action: &str, args: 
                 p.get("providerCancellationPenalty").and_then(|v| v.as_str()).unwrap_or("0")));
         }
     }
+    if action == "access" && plan.payload["accessPolicy"] == "guildMarket" {
+        let (guild, _) = crate::mcp::signer::guild_rank_of(&client, &me).await;
+        if guild.is_empty() {
+            problems.push("you are in no guild: nobody could rent it".into());
+        }
+    }
     if action == "access" && open.is_some_and(|count| count > 0) {
         warnings.push("open contracts keep running; the policy decides only who may open new ones".into());
     }
@@ -293,10 +318,17 @@ pub async fn execute_as(app: &tauri::AppHandle, signer: &Signer, provider_id: &s
     let p = client.infra_entity("provider", provider_id).await?;
     let plan = plan(provider_id, action, args, Limits::of(p.get("Provider").unwrap_or(&Value::Null)))?;
     let summary = plan.summary.clone();
+    let msgs = if action == "access" && plan.payload["accessPolicy"] == "guildMarket" {
+        let (guild, _) = crate::mcp::signer::guild_rank_of(&client, &signer.player_id).await;
+        let reach = opens_to(&client, provider_id, &guild).await?;
+        with_guild_rule(&plan, provider_id, &guild, reach)
+    } else {
+        vec![(plan.type_url.to_string(), plan.payload.clone())]
+    };
     let res = crate::mcp::feed::reported(
         "Provider",
         crate::mcp::feed::Severity::Notice,
-        crate::mcp::tx_retry::sign_once(app, signer.index, plan.type_url, plan.payload, format!("provider:{action}")),
+        async { crate::mcp::tx_retry::sign_once_coded_many(app, signer.index, msgs, format!("provider:{action}")).await.map_err(|(e, _)| e) },
         |_| {
             crate::mcp::feed::FeedLine::acting(summary.clone())
                 .about(crate::mcp::feed::Ref::new("provider", provider_id, None))
@@ -313,12 +345,75 @@ pub async fn execute_as(app: &tauri::AppHandle, signer: &Signer, provider_id: &s
     }))
 }
 
+// ── R3: may this player rent a guild-only offer? ─────────────────────────────
+
+/// R3 · Pure: whether `player` (at `rank` in its guild, if any) holds
+/// ProviderOpen on an offer — by name (`names`: player → flags on it) or by
+/// its guild's rank bar on it (`rank_rows`: (flags, worst rank)). The chain's
+/// `CanOpenAgreement` for guildMarket is exactly that permission check.
+pub fn may_rent_of(names: &[(String, u64)], rank_rows: &[(u64, u64)], player: &str, rank: Option<u64>) -> bool {
+    let by_name = names.iter().any(|(who, b)| who == player && b & bits::PROVIDER_OPEN != 0);
+    let by_rank = rank.is_some_and(|r| r > 0 && crate::mcp::access::reach(rank_rows, bits::PROVIDER_OPEN) >= r);
+    by_name || by_rank
+}
+
+/// R3: who may open a rental on `provider` now: `Ok(())`, or why not, in words.
+pub async fn may_rent(client: &CosmosClient, provider: &Value, provider_id: &str, player: &str) -> Result<(), String> {
+    let p = provider.get("Provider").unwrap_or(provider);
+    let policy = p.get("accessPolicy").and_then(|v| v.as_str()).unwrap_or("");
+    match policy {
+        "openMarket" => Ok(()),
+        "closedMarket" => Err(format!("{provider_id} is closed: nobody new may rent it")),
+        "guildMarket" => {
+            if p.get("owner").and_then(|v| v.as_str()) == Some(player) {
+                return Ok(());
+            }
+            let names = crate::mcp::guild_admin::walk(client, &format!("/structs/permission/object/{provider_id}"), "permissionRecords").await?;
+            let names = crate::mcp::guild_admin::parse_object_grants(&names, provider_id);
+            let (guild, rank) = crate::mcp::signer::guild_rank_of(client, player).await;
+            let rows = crate::mcp::signer::rank_records(client, provider_id, &guild).await?;
+            if may_rent_of(&names, &rows, player, rank) {
+                Ok(())
+            } else {
+                Err(format!("{provider_id} is for players its owner chose, and {player} is not one of them"))
+            }
+        }
+        other => Err(format!("{provider_id} has an access policy this app does not know ({other})")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn limits() -> Limits {
         Limits { capacity_min: 1000, capacity_max: 1_000_000, duration_min: 100, duration_max: 10_000 }
+    }
+
+    #[test]
+    fn r3_a_guild_only_offer_lets_in_the_chosen() {
+        let names = vec![("1-61".to_string(), bits::PROVIDER_OPEN), ("1-62".to_string(), bits::ADMIN)];
+        let rows = vec![(bits::PROVIDER_OPEN, 4u64)];
+        assert!(may_rent_of(&names, &[], "1-61", None), "by name");
+        assert!(!may_rent_of(&names, &[], "1-62", Some(1)), "another bit is not the right");
+        assert!(may_rent_of(&[], &rows, "1-9", Some(4)), "at the bar");
+        assert!(!may_rent_of(&[], &rows, "1-9", Some(5)), "under the bar");
+        assert!(!may_rent_of(&[], &rows, "1-9", None), "in no guild");
+        assert!(may_rent_of(&[], &[(bits::PROVIDER_OPEN, u64::MAX)], "1-9", Some(101)), "every member");
+    }
+
+    #[test]
+    fn guild_only_opens_the_offer_to_the_guild_as_well() {
+        let p = plan("10-5", "access", &json!({ "policy": "guild" }), limits()).unwrap();
+        let m = with_guild_rule(&p, "10-5", "0-9", 0);
+        assert_eq!(m.len(), 2);
+        assert_eq!((m[1].1["objectId"].as_str(), m[1].1["guildId"].as_str(), m[1].1["permission"].as_str()), (Some("10-5"), Some("0-9"), Some("262144")));
+        assert_eq!(with_guild_rule(&p, "10-5", "0-9", 101).len(), 2, "a rule some members fall outside of is widened");
+        assert_eq!(with_guild_rule(&p, "10-5", "0-9", u64::MAX).len(), 1, "open already");
+        assert_eq!(with_guild_rule(&plan("10-5", "access", &json!({ "policy": "open" }), limits()).unwrap(), "10-5", "0-9", 0).len(), 1);
+        for (t, p) in m {
+            crate::mcp::guild_admin::tests::assert_encodes(&t, &p);
+        }
     }
 
     #[test]

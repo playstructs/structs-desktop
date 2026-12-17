@@ -679,7 +679,9 @@ mod tests {
         assert_eq!(need_route("dark", "industry", "feed", &json!({ "substation_id": "4-1", "dark": [{ "id": "1-4384", "ours": false }, { "id": "1-9", "ours": false }] })), "guild/members/station/4-1");
         assert_eq!(need_route("dark", "industry", "feed", &json!({ "substation_id": "4-1", "dark": [{ "id": "1-271", "ours": true }, { "id": "1-272", "ours": true }] })), "energy/stations/4-1");
         assert_eq!(need_route("dark", "industry", "feed", &json!({ "substation_id": "4-1", "dark": [{ "id": "1-271", "ours": true }], "sources": [{ "from": "1-194", "kw": 2 }] })), "energy/stations/4-1");
-        assert!(MENU_JS.contains("'guild/members/player/' + dark[0].id") && MENU_JS.contains("'guild/members/station/' + args.substation_id") && MENU_JS.contains("'armada/roster/' + dark[0].id"));
+        // The Console opens a guild-mate on their one page (`guild/members/@<id>/guild`); the tray's
+        // `guild/members/player/<id>` is the same page: the Console rewrites it on arrival (room-guild.js, C3).
+        assert!(MENU_JS.contains("'guild/members/@' + dark[0].id + '/guild'") && MENU_JS.contains("'guild/members/station/' + args.substation_id") && MENU_JS.contains("'armada/roster/' + dark[0].id"));
         // Someone asking to join opens the guild they asked (the same rule as needRoute in menu.js).
         assert_eq!(need_route("join", "galaxy", "approve", &json!({ "guild_id": "0-18" })), "guild/members/0-18");
         assert!(MENU_JS.contains("'guild/members/' + args.guild_id"));

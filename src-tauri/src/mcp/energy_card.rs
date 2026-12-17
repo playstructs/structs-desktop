@@ -765,9 +765,10 @@ pub async fn mcp_energy_rent(
     capacity: u64,
     duration: u64,
     substation_id: Option<String>,
+    owner_id: Option<String>,
 ) -> Result<Value, String> {
     crate::mcp::tools::board_pages::require_trusted(&window)?;
-    mcp_energy_rent_impl(app, provider_id, capacity, duration, substation_id).await
+    mcp_energy_rent_for(app, provider_id, capacity, duration, substation_id, owner_id).await
 }
 
 /// Where rented power lands: the station asked for, else the one the player
@@ -784,11 +785,43 @@ pub fn landing_of(asked: Option<&str>, joined: Option<String>) -> Result<String,
 /// player is on. Connecting an allocation needs no permission from the
 /// destination, so any live substation is a legal landing.
 pub async fn mcp_energy_rent_impl(app: tauri::AppHandle, provider_id: String, capacity: u64, duration: u64, substation_id: Option<String>) -> Result<Value, String> {
-    let (pid, _, _) = primary()?;
+    mcp_energy_rent_for(app, provider_id, capacity, duration, substation_id, None).await
+}
+
+/// R3 · Pure: whose vault pays a rental: the asked owner (a player or a guild),
+/// else the signer. `Err` names an owner that is neither.
+pub fn rent_owner(asked: Option<&str>, me: &str) -> Result<String, String> {
+    match asked.map(str::trim).filter(|s| !s.is_empty()) {
+        None => Ok(me.to_string()),
+        Some(o) => match crate::mcp::types::ObjectId::parse(o).map(|x| x.kind) {
+            Ok(crate::mcp::types::ObjectKind::Player | crate::mcp::types::ObjectKind::Guild) => Ok(o.to_string()),
+            _ => Err(format!("'{o}' is not a player or a guild: a rental is paid for by one")),
+        },
+    }
+}
+
+/// R3: rent for `owner_id` (a player or guild whose vault pays and who holds
+/// the rental; absent = you). The chain asks the signer for Token transfer on
+/// that owner (`msg_server_agreement_open.go`), and a guild-only offer asks it
+/// for ProviderOpen on the offer (`providers::may_rent`): both are checked
+/// before anything is signed.
+pub async fn mcp_energy_rent_for(app: tauri::AppHandle, provider_id: String, capacity: u64, duration: u64, substation_id: Option<String>, owner_id: Option<String>) -> Result<Value, String> {
+    let (me, _, _) = primary()?;
+    let pid = rent_owner(owner_id.as_deref(), &me)?;
     let client = CosmosClient::new();
+    let offer = client.entity("provider", provider_id.trim()).await.map_err(|e| format!("provider {provider_id}: {e}"))?;
+    crate::mcp::providers::may_rent(&client, &offer, provider_id.trim(), &me).await?;
+    if pid != me {
+        match crate::mcp::signer::signer_for_with(&client, "treasury", &pid).await {
+            Ok(crate::mcp::signer::Resolution::Held(s)) if s.player_id() == me => {}
+            Ok(crate::mcp::signer::Resolution::Held(s)) => return Err(format!("only {} may spend for {pid}; you rent as yourself", s.held.name)),
+            Ok(r) => return Err(r.needs_words().unwrap_or_else(|| format!("you may not spend for {pid} (Token transfer on it)"))),
+            Err(e) => return Err(e),
+        }
+    }
     let joined = match substation_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         Some(_) => None,
-        None => client.query_entity("player", &pid).await.ok().map(|p| substation_of(&p)).filter(|s| is_substation(s)),
+        None => client.query_entity("player", &me).await.ok().map(|p| substation_of(&p)).filter(|s| is_substation(s)),
     };
     let my_sub = landing_of(substation_id.as_deref(), joined)?;
     if substation_id.is_some() {
@@ -800,7 +833,7 @@ pub async fn mcp_energy_rent_impl(app: tauri::AppHandle, provider_id: String, ca
     };
     let before = newest(&client, "agreement", "Agreement", agreement_of).await?.as_ref().and_then(id_of);
 
-    let opened = crate::matrix::matrix_agreement_open(app.clone(), provider_id.clone(), capacity, duration).await?;
+    let opened = crate::matrix::agreement_open_for(app.clone(), provider_id.clone(), capacity, duration, (pid != me).then(|| pid.clone())).await?;
 
     let found = wait_for(|| {
         let client = &client;
@@ -878,6 +911,9 @@ pub async fn mcp_energy_sell_impl(app: tauri::AppHandle, power_mw: f64, rate: u6
         return Err("sell at least 1KW".into());
     }
     let policy = access_policy(access.as_deref())?;
+    if policy == "guildMarket" && primary()?.1.is_empty() {
+        return Err("you are in no guild: nobody could rent it".into());
+    }
     if rate == 0 {
         return Err("the price must be at least 1 ualpha per mW per block".into());
     }
@@ -952,13 +988,34 @@ pub async fn mcp_energy_sell_impl(app: tauri::AppHandle, power_mw: f64, rate: u6
         "energy:sell:provider",
     )
     .await?;
+    // Guild only: the policy asks each renter for a right on the offer, so the
+    // guild is given it (`providers.rs` with_guild_rule). The receipt names no
+    // id: the new offer is the one of ours on the new station.
+    let mut opened = Ok(());
+    if policy == "guildMarket" {
+        let made = wait_for(|| {
+            let (client, pid, station) = (client.clone(), pid.clone(), substation.clone());
+            async move {
+                newest(&client, "provider", "Provider", |p| p.get("owner").and_then(|v| v.as_str()) == Some(pid.as_str()) && p.get("substationId").and_then(|v| v.as_str()) == Some(station.as_str())).await.ok().flatten()
+            }
+        })
+        .await
+        .as_ref()
+        .and_then(id_of);
+        opened = match made {
+            Some(id) => crate::mcp::tx_retry::sign_with_retry(&app, 0, "/structs.structs.MsgPermissionGuildRankSet", crate::mcp::ticket_acts::guild_access_payload(&id, &guild_id), "energy:sell:guild-access").await.map(|_| ()),
+            None => Err("the new offer has not appeared yet".into()),
+        };
+    }
     crate::mcp::feed::report(
         crate::mcp::feed::FeedLine::acting(format!("selling {} on {substation} at {rate} ualpha per mW·block", crate::mcp::tools::format::format_power(power_mw)))
             .about(crate::mcp::feed::Ref::new("substation", &substation, None))
             .sev(crate::mcp::feed::Severity::Notice),
     );
     invalidate();
-    Ok(json!({ "ok": true, "allocation_id": allocation, "substation_id": substation, "access": policy }))
+    Ok(json!({ "ok": true, "allocation_id": allocation, "substation_id": substation, "access": policy,
+        // The offer is open but its guild is not let in yet: said, and put right from the offer itself.
+        "guild_access_error": opened.err() }))
 }
 
 /// The card's switch: Infuse's (Keep me powered is its room rule).
@@ -973,6 +1030,16 @@ pub fn mcp_energy_keep(window: tauri::WebviewWindow, enabled: bool) -> Result<Va
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn r3_a_rental_is_paid_for_by_a_player_or_a_guild() {
+        assert_eq!(rent_owner(None, "1-9").unwrap(), "1-9");
+        assert_eq!(rent_owner(Some(" "), "1-9").unwrap(), "1-9");
+        assert_eq!(rent_owner(Some("0-3"), "1-9").unwrap(), "0-3");
+        assert_eq!(rent_owner(Some("1-61"), "1-9").unwrap(), "1-61");
+        assert!(rent_owner(Some("4-1"), "1-9").is_err());
+        assert!(rent_owner(Some("0-x"), "1-9").is_err());
+    }
 
     #[test]
     fn rented_power_lands_where_asked_else_where_the_player_is() {

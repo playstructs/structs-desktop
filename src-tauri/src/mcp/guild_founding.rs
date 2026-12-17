@@ -494,6 +494,12 @@ pub fn steps_for_choices(c: &Choices, route: &str, infuse_ualpha: u64, connect: 
     if !c.label.is_empty() && !c.share_controls {
         steps.retain(|s| s.id != "controls");
     }
+    // AG (app round 8): a picture given at founding is set on chain right
+    // after the name (MsgGuildUpdatePfp, no fee), not only in guild.json.
+    if !c.logo.trim().is_empty() {
+        let at = steps.iter().position(|s| s.id == "name").map(|i| i + 1).unwrap_or(steps.len());
+        steps.insert(at, Step { id: "pfp".into(), label: "Set the guild's picture".into(), status: "pending".into(), ..Default::default() });
+    }
     steps
 }
 
@@ -1614,6 +1620,14 @@ async fn run_one(app: &tauri::AppHandle, client: &CosmosClient, address: &str, s
             }
             guild_act(app, st, "name", &json!({ "name": st.choices.name.trim() })).await
         }
+        // AG (app round 8): the picture, once, after the name.
+        "pfp" => {
+            let g = client.query_entity("guild", &st.guild_id).await?;
+            if s(g.pointer("/Guild/pfp")) == st.choices.logo.trim() {
+                return Ok(String::new());
+            }
+            guild_act(app, st, "pfp", &json!({ "pfp": st.choices.logo.trim() })).await
+        }
         other => Err(format!("unknown step {other}")),
     }
 }
@@ -2117,5 +2131,15 @@ mod tests {
         // A file from an older build with fewer fields still loads.
         let old: FoundState = serde_json::from_str(r#"{"founder":"1-9","guild_id":"0-6"}"#).unwrap();
         assert_eq!(old.guild_id, "0-6");
+    }
+
+    // AG (app round 8): a picture named at founding is its own act, after the name.
+    #[test]
+    fn a_picture_is_set_after_the_name() {
+        let c = Choices { name: "Iron Tide".into(), logo: "https://x.test/crest.png".into(), ..Default::default() };
+        let ids = steps_for_choices(&c, "existing", 0, false, false).into_iter().map(|s| s.id).collect::<Vec<_>>();
+        assert_eq!(ids, vec!["found", "policy", "name", "pfp"]);
+        let none = Choices { name: "Iron Tide".into(), ..Default::default() };
+        assert_eq!(steps_for_choices(&none, "none", 0, false, false).len(), 3);
     }
 }

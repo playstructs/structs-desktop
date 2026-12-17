@@ -5,8 +5,9 @@
  * the panel is open. Under the rows: what is running, what just happened, and
  * the one switch that holds every Order.
  *
- * A row has ONE act: the screen that fixes it. Each line under RUNNING is its
- * own read; a read that fails hides its line and nothing else.
+ * A row has ONE act: the ticket that answers it, opened in place (E), or the
+ * screen that fixes it where the answer is a form or the map. Each line under
+ * RUNNING is its own read; a read that fails hides its line and nothing else.
  */
 (function () {
   'use strict';
@@ -27,6 +28,16 @@
     rally: ['beacon', 'accent-destructive', 'ANSWER'],
     war_plan: ['guild', 'text-warning', 'OPEN'],
     invite: ['guild', 'text-warning', 'REVIEW'],
+    /* E: the needs a loss or a deadline raises. */
+    rent_ending: ['transfers', 'text-warning', 'RENEW'],
+    over_power: ['unpowered', 'text-warning', 'INFUSE'],
+    went_off: ['alert', 'text-warning', 'POWER ON'],
+    cmd_ship_down: ['cmd-post', 'accent-destructive', 'ACTIVATE'],
+    structs_lost: ['wreckage', 'text-warning', 'REBUILD'],
+    drained: ['planet', 'text-warning', 'EXPLORE'],
+    reactor_jailed: ['unpowered', 'accent-destructive', 'MOVE'],
+    chain_invite: ['guild', 'text-warning', 'ACCEPT'],
+    power_ask: ['unpowered', 'text-warning', 'ADD POWER'],
   };
   const ROOM = { military: '#armada', industry: '#energy', galaxy: '#guild', system: '#settings', now: '#armada' };
   /* Where a status line's door leads in this window. */
@@ -48,12 +59,16 @@
     const open = route.startsWith('map/') ? () => toMap(route.slice(4)) : () => Shell.go('#' + route);
     if (said(row.route)) return ['attention', 'text-warning', 'FIX', open];
     if (row.kind === 'agent' && asking(row)) return [k[0], k[1], k[2], () => answer(row)];
+    /* E: the row's answer as its ticket, in place. */
+    const t = ticketOf(row);
+    if (t) return [k ? k[0] : 'attention', k ? k[1] : 'text-warning', t[0], async () => { await t[1](); after(); }];
+    if (row.kind === 'cmd_ship_down' && k) return [k[0], k[1], 'BUILD', open];
     /* FEED is said only where the row opens the station that is fed; a row that opens the player says OPEN. */
     if (row.kind === 'dark' && !route.startsWith('energy/')) return [k[0], k[1], 'OPEN', open];
     if (row.kind === 'dark' && route.startsWith('energy/allocations/new')) return [k[0], k[1], 'ADD POWER', open];
     /* REVIEW an invitation; one of yours that could not be carried out says RETRY (the backend's own word). */
     if (row.kind === 'invite') return [k[0], k[1], K.up(said(row.plan && row.plan.label) || k[2]), open];
-    if (k) return [k[0], k[1], route.startsWith('map/') ? 'MAP' : k[2], open];
+    if (k) return [k[0], k[1], route.startsWith('map/') && !['structs_lost', 'cmd_ship_down'].includes(row.kind) ? 'MAP' : k[2], open];
     return ['attention', 'text-warning', 'OPEN', open];
   }
   /* A question an agent or a policy is waiting on: the whole message and every choice, answered here. */
@@ -180,6 +195,247 @@
     return stamp(Number(line.t_ms)) + ' · ' + [who, said(line.words)].filter(Boolean).join(' ');
   }
 
+  /* ── E: each need's answer as its ticket, in place ─────────────────────────────────────────────────────────────
+     A row opens the ticket that answers it, prefilled from the row's own plan, over the panel (Shell.ticket): the
+     counter shot, the guard, the approve (DENY beside it), the power that brings a player back, the renewal, the
+     after-loss picker, the accept. A row whose answer is a form or a map still opens that screen. */
+  const invoke = (command, args) => {
+    const core = window.__TAURI__ && window.__TAURI__.core;
+    return core ? core.invoke(command, args || {}) : Promise.reject(new Error('Desktop connection unavailable.'));
+  };
+  const isId = (v, kind) => new RegExp('^' + kind + '-\\d{1,9}$').test(String(v || ''));
+  const argsOf = row => (row && row.plan && row.plan.args) || {};
+  const told = (r, fallback) => { const t = typeof r === 'string' ? r : r && (r.message || r.summary || r.words); return t && String(t).trim() ? String(t).split('\n')[0].slice(0, 90) : fallback; };
+  const errText = e => String((e && e.message) || e || 'Refused.');
+  async function meId() { const a = await S.accountContext(); if (!a || !isId(a.player_id, '1')) throw Error('Account unavailable.'); return a.player_id; }
+  /* The mirror's word on a struct act before it is signed: its charge, or its refusal. */
+  async function mirror(act, args) { try { return await S.previewTransfer(act, args); } catch (e) { return null; } }
+  function chargeRow(pv, plan) {
+    const c = pv && pv.charge, need = c && Number.isFinite(Number(c.need)) ? Number(c.need) : null, has = c && Number.isFinite(Number(c.has)) ? Number(c.has) : plan && plan.charge ? Number(plan.charge.from) : null;
+    return ['CHARGE', (need != null ? need + ' · ' : '') + 'HAVE ' + (has == null ? '—' : has) + ' · EMPTIES', need != null && has != null && has < need ? 'warning' : null];
+  }
+  const after = () => { if (Shell.refreshCounts) Shell.refreshCounts(); };
+  /* A struct act through the map's own door, the struct's owner signing. */
+  const structAct = (player, action, args) => invoke('mcp_struct_act', { player, exactPlayer: true, action, args: Object.assign({ player }, args) });
+
+  /* FIRE: the counter shot Response worked out (attacker, target, weapon) — StructAttack. */
+  async function fireTicket(row) {
+    const a = argsOf(row), player = a.player && a.player !== 'primary' ? a.player : await meId();
+    const args = { attacker_id: a.attacker_id, target_id: a.target_id, weapon: a.weapon || 'primary' };
+    const pv = await mirror('attack', Object.assign({ player }, args));
+    const hp = /HP (\d+) → (\d+)/.exec(said(row.plan.label)), target = said(row.title).split(' · ')[0] || a.target_id;
+    const rows = [['SHOOTER', a.attacker_id], ['TARGET', K.places.words(target) + (target.includes(a.target_id) ? '' : ' ' + a.target_id), 'destructive'], ['WEAPON', K.up(args.weapon)],
+      hp ? ['ITS HEALTH', hp[1] + ' → ' + hp[2]] : null, chargeRow(pv, row.plan)];
+    if (pv && pv.refusal) return Shell.ticket({ title: 'FIRE ON ' + K.places.words(target), rows, refused: said(pv.refusal.words) || String(pv.refusal) });
+    return Shell.ticket({ title: 'FIRE ON ' + K.places.words(target), rows, verb: 'FIRE', tone: 'destructive',
+      sign: async () => ({ message: told(await structAct(player, 'attack', args), 'FIRED') }) });
+  }
+  /* GUARD: a hull of yours set to guard the Command Ship (powered on first when it is off) — StructDefenseSet. */
+  async function guardTicket(row) {
+    const a = argsOf(row), player = a.player && a.player !== 'primary' ? a.player : await meId();
+    const args = { defender_id: a.defender_id, protected_id: a.protected_id };
+    const pv = await mirror('defend', Object.assign({ player }, args));
+    const rows = [['GUARD', a.defender_id], ['PROTECTS', 'COMMAND SHIP ' + a.protected_id, 'primary'], ['WAS GUARDING', 'NOTHING'],
+      a.activate ? ['FIRST', 'POWER ON ' + a.defender_id, 'warning'] : null, chargeRow(pv, row.plan)];
+    if (pv && pv.refusal) return Shell.ticket({ title: 'GUARD COMMAND SHIP ' + a.protected_id, rows, refused: said(pv.refusal.words) || String(pv.refusal) });
+    return Shell.ticket({ title: 'GUARD COMMAND SHIP ' + a.protected_id, rows, verb: 'GUARD',
+      sign: async () => {
+        if (a.activate) await S.structSwitch(player, a.defender_id, true);
+        return { message: told(await structAct(player, 'defend', args), 'GUARDING') };
+      } });
+  }
+  /* POWER ON one struct (a Command Ship that is off: its planet is open) — StructActivate. */
+  async function activateTicket(row) {
+    const a = argsOf(row), player = a.player || await meId();
+    const pv = await mirror('activate', { player, struct_id: a.struct_id });
+    const rows = [['POWER ON', 'COMMAND SHIP ' + a.struct_id], a.planet_id ? ['WHERE', K.places.words(a.planet_id)] : null, ['THEN', 'THE PLANET IS NO LONGER OPEN', 'primary'], chargeRow(pv, null)];
+    if (pv && pv.refusal) return Shell.ticket({ title: 'ACTIVATE COMMAND SHIP', rows, refused: said(pv.refusal.words) || String(pv.refusal) });
+    return Shell.ticket({ title: 'ACTIVATE COMMAND SHIP', rows, verb: 'POWER ON', sign: async () => ({ message: told(await S.structSwitch(player, a.struct_id, true), 'POWERED ON') }) });
+  }
+  /* The after-loss picker: what went off, ticked; POWER ON what you pick, one after another — StructActivate each. */
+  function powerOnTicket(row) {
+    const a = argsOf(row), ids = (Array.isArray(a.struct_ids) ? a.struct_ids : []).filter(id => isId(id, '5')).slice(0, 12);
+    const pick = new Set(ids), count = K.L('');
+    const paint = () => { count.textContent = pick.size + ' OF ' + ids.length; };
+    paint();
+    const list = K.col(...ids.map(id => K.chk(K.up(id), true, on => { if (on) pick.add(id); else pick.delete(id); paint(); })));
+    return Shell.ticket({
+      title: 'POWER ON · ' + K.places.words(a.planet_id || ''), w: 320,
+      rows: [['PICKED', count, 'primary'], ['STRUCTS', list], ['CHARGE', 'EACH EMPTIES IT', 'warning'], ['ORDER', 'ONE AFTER ANOTHER · STOPS AT THE FIRST REFUSAL']],
+      verb: 'POWER ON',
+      sign: async () => {
+        const player = a.player || await meId(), chosen = ids.filter(id => pick.has(id));
+        if (!chosen.length) throw Error('Pick a struct.');
+        let done = 0;
+        for (const id of chosen) {
+          try { await S.structSwitch(player, id, true); done++; } catch (e) { throw Error((done ? done + ' powered on, then: ' : '') + errText(e)); }
+        }
+        return { message: done + ' POWERED ON' };
+      },
+    });
+  }
+  /* APPROVE or DENY who asks to join, as the identity that holds Admit there — GuildMembershipRequestApprove / Deny. */
+  async function admitTicket(row, action) {
+    const a = argsOf(row), guild = said(a.guild) || said(a.guild_id), ids = (Array.isArray(a.player_ids) ? a.player_ids : []).filter(id => isId(id, '1'));
+    if (!isId(guild, '0') || !ids.length) return Shell.ticket({ title: 'LET IN', rows: [], refused: 'The request could not be read.' });
+    const me = await meId(), signer = isId(a.held_by, '1') && a.held_by !== me ? a.held_by : null;
+    const args = id => Object.assign({ player: id }, action === 'approve' && isId(a.substation_id, '4') ? { substation: a.substation_id } : {});
+    let pv;
+    try { pv = await S.guildPreview(guild, action, args(ids[0]), signer); } catch (e) { return Shell.ticket({ title: action === 'approve' ? 'LET IN' : 'TURN AWAY', rows: [], refused: errText(e) }); }
+    const who = personOf(row), im = (pv && pv.impact) || {}, as = (pv && pv.signed_as) || {};
+    const w = v => K.watts(v).textContent;
+    const rows = [['WHO', ids.length === 1 ? (who && said(who.label) ? who.label + ' · ' : '') + ids[0] : ids.length + ' PLAYERS'], ['JOINS', K.up(said(row.reason).replace(/^asks? to join\s*/i, '') || guild)],
+      action === 'approve' && (im.substation || a.substation_id) ? ['LANDS ON', im.substation || a.substation_id] : null,
+      action === 'approve' && Number.isFinite(im.share_now_mw) && Number.isFinite(im.share_after_mw) ? ['EACH THERE', w(im.share_now_mw) + ' → ' + w(im.share_after_mw)] : null,
+      ['COSTS', 'NOTHING'], ['AS', as.founder ? K.up(as.as || 'FOUNDER') + ' ' + (as.player_id || '') : as.player_id || me]];
+    const title = action === 'approve' ? (ids.length === 1 && who && said(who.label) ? 'LET ' + who.label + ' IN' : 'LET ' + ids.length + ' IN') : 'TURN AWAY';
+    if (!pv || pv.ok !== true) return Shell.ticket({ title, rows, refused: ((pv && pv.problems) || []).join('; ') || 'Refused.' });
+    return Shell.ticket({ title, rows, verb: action === 'approve' ? 'APPROVE' : 'DENY', tone: action === 'approve' ? null : 'destructive', note: (pv.warnings || []).join(' · ') || null,
+      sign: async () => {
+        let done = 0;
+        for (const id of ids) {
+          const p = id === ids[0] ? pv : await S.guildPreview(guild, action, args(id), signer);
+          try { await S.guildApply({ guildId: guild, operator: me, action, args: args(id), preview: p, signer }); done++; } catch (e) { throw Error((done ? done + ' done, then: ' : '') + errText(e)); }
+        }
+        return { message: (action === 'approve' ? 'LET IN · ' : 'TURNED AWAY · ') + done };
+      } });
+  }
+  /* ACCEPT (or DECLINE) an invitation: the one accept ticket — what you leave, where you land, the share swap; no fee. */
+  async function acceptTicket(row, action) {
+    const a = argsOf(row), guild = said(a.guild_id);
+    const title = action === 'accept_invite' ? 'JOIN ' + K.up(said(row.subject && row.subject.label) || guild) : 'DECLINE INVITATION';
+    if (!isId(guild, '0')) return Shell.ticket({ title, rows: [], refused: 'The invitation could not be read.' });
+    let pv, me;
+    try { me = await meId(); pv = await S.guildPreview(guild, action, {}); } catch (e) { return Shell.ticket({ title, rows: [], refused: errText(e) }); }
+    const im = (pv && pv.impact) || {}, w = v => K.watts(v).textContent;
+    const rows = [['GUILD', K.up(said(row.subject && row.subject.label) || guild)], a.proposer ? ['INVITED BY', a.proposer] : null];
+    if (action === 'accept_invite') {
+      if (im.substation_after || a.substation_id) rows.push(['STATION', im.substation_after || a.substation_id]);
+      if (Number.isFinite(im.share_now_mw) && Number.isFinite(im.share_after_mw)) rows.push(['SHARE', w(im.share_now_mw) + ' → ' + w(im.share_after_mw)]);
+      if (im.online_after === false) rows.push(['AFTER', 'SHORT OF POWER', 'destructive']);
+      rows.push(['FEE', 'NONE'], ['WHO MOVES', 'ONLY YOU']);
+    }
+    if (!pv || pv.ok !== true) return Shell.ticket({ title, rows, refused: ((pv && pv.problems) || []).join('; ') || 'Refused.' });
+    return Shell.ticket({ title, rows, verb: action === 'accept_invite' ? 'JOIN' : 'DECLINE', tone: action === 'accept_invite' ? null : 'destructive', note: (pv.warnings || []).join(' · ') || null,
+      sign: async () => { await S.guildApply({ guildId: guild, operator: me, action, args: {}, preview: pv }); return { message: action === 'accept_invite' ? 'JOINED' : 'DECLINED' }; } });
+  }
+  /* Power typed with its unit (21.6 KW, 9 W, 2 MW); a bare number is watts. Power on the chain is milliwatts. */
+  function parseWatts(text) {
+    const m = /^\s*([\d.,]+)\s*(gw|mw|kw|w)?\s*$/i.exec(String(text || '')), n = m ? Number(m[1].replace(/,/g, '')) : NaN;
+    if (!(n > 0)) return 0;
+    return Math.round(n * ({ gw: 1e12, mw: 1e9, kw: 1e6, w: 1e3 }[(m[2] || 'w').toLowerCase()]));
+  }
+  /* ADD POWER: a new allocation from your spare to the station the player is on, sized on what brings them back — AllocationCreate + Connect. */
+  async function addPowerTicket(row) {
+    const a = argsOf(row), dark = darkOf(row), who = personOf(row), sid = said(a.substation_id);
+    if (!isId(sid, '4')) return Shell.ticket({ title: 'ADD POWER', rows: [], refused: 'ON NO STATION' });
+    let me;
+    try { me = await meId(); } catch (e) { return Shell.ticket({ title: 'ADD POWER', rows: [], refused: errText(e) }); }
+    const start = Number(a.add_mw) > 0 ? Number(a.add_mw) : Number(a.need_mw) > 0 ? Number(a.need_mw) : 0;
+    let mw = start, pv = null, turn = 0;
+    const lines = K.col(), field = K.input('Power', 'POWER · 21.6 KW', start ? K.watts(start).textContent : '', v => { mw = parseWatts(v); read(); });
+    async function read() {
+      const mine = ++turn;
+      if (!(mw > 0)) { pv = null; return void lines.replaceChildren(); }
+      let r = null, err = null;
+      try { r = await S.gridPreview('allocate', { source: me, to: sid, power_mw: mw }); } catch (e) { err = e; }
+      if (mine !== turn) return;
+      pv = r;
+      const e = (r && r.effect) || {}, out = [];
+      if (e.station) out.push(K.kv('EACH THERE', K.tight(K.LN(K.watts(e.station.share_mw)), K.L('→', 'hint'), K.LN(K.watts(e.station.share_after_mw), 'primary'))));
+      if (e.source) out.push(K.kv('YOUR SPARE', K.tight(K.LN(K.watts(e.source.spare_mw)), K.L('→', 'hint'), K.LN(K.watts(e.source.spare_after_mw)))));
+      for (const x of (r && r.problems) || []) out.push(K.alert(K.up(x)));
+      if (err) out.push(K.alert(K.up(errText(err))));
+      lines.replaceChildren(...out);
+    }
+    read();
+    const name = who && said(who.label) ? who.label : dark.length === 1 ? dark[0].id : '';
+    return Shell.ticket({
+      title: 'ADD POWER' + (name ? ' FOR ' + name : ''), verb: 'ALLOCATE', w: 330,
+      rows: [
+        /* G1: an ask from ASK THE GUILD says when it was asked and what for. */
+        row.kind === 'power_ask' ? ['ASKED', 'ASK THE GUILD · ' + (row.since_ms ? K.ago(row.since_ms) + ' AGO' : '—')] : null,
+        row.kind === 'power_ask' && Number(a.need_mw) > 0 ? ['NEEDS', K.watts(Number(a.need_mw)).textContent + (Number(a.short_mw) > 0 ? ' · SHORT ' + K.watts(Number(a.short_mw)).textContent : ''), Number(a.short_mw) > 0 ? 'warning' : null] : null,
+        ['FROM', 'YOU · YOUR SPARE'], ['TO', 'STATION ' + sid], Number(a.need_share_mw) > 0 ? ['BRINGS BACK AT', 'EACH ' + K.watts(Number(a.need_share_mw)).textContent] : null, ['POWER', field], ['THEN', lines], ['SIGNS', 'TWICE: NEW, CONNECT']],
+      sign: async () => {
+        if (!pv || pv.ok !== true) throw Error(((pv && pv.problems) || ['Name the power to add.']).join('. '));
+        const r = await S.gridAct('allocate', { source: me, to: sid, power_mw: mw }, pv.review_key);
+        if (!r || r.ok !== true) throw Error((r && r.error) || 'Not confirmed.');
+        /* G1: answered — the ask closes for everyone who saw it (a follow-up in the guild room). The power is added
+           whether or not that message goes. */
+        if (row.kind === 'power_ask' && said(a.ask_event) && S.powerAskDone) {
+          try { await S.powerAskDone(said(a.ask_event)); } catch (e) { return { message: 'POWER ADDED · ASK STILL OPEN: ' + errText(e) }; }
+        }
+        return { message: 'POWER ADDED' };
+      },
+    });
+  }
+  /* FEED: the backend's sized Feed (the cheaper fix: sources it chose, what each gives) — AllocationCreate + Connect. */
+  async function feedTicket(row) {
+    let pv;
+    try { pv = await S.previewTransfer('feed', argsOf(row)); } catch (e) { return Shell.ticket({ title: 'FEED', rows: [], refused: errText(e) }); }
+    const rows = ((pv && pv.effect) || []).slice(0, 8).filter(e => e && said(e.label)).map(e => [K.up(e.label), K.up(String(e.value == null ? '—' : e.value)), e.warn ? 'warning' : null]);
+    if (pv && pv.signs_words) rows.push(['SIGNS', K.up(pv.signs_words)]);
+    const title = K.up(said(row.plan.label) || 'FEED');
+    if (pv && pv.refusal) return Shell.ticket({ title, rows, refused: said(pv.refusal.words) || 'Refused.' });
+    return Shell.ticket({ title, rows, verb: 'FEED', sign: async () => ({ message: told(await invoke('mcp_ticket_sign', { act: 'feed', args: argsOf(row) }), 'FED') }) });
+  }
+  /* RENEW a rental before it ends (expiry takes its allocation, and the power it feeds) — AgreementDurationIncrease. */
+  async function renewTicket(row) {
+    const a = argsOf(row), id = said(a.agreement_id);
+    let terms;
+    try { terms = await S.agreementTerms(id); } catch (e) { return Shell.ticket({ title: 'RENEW ' + id, rows: [], refused: errText(e) }); }
+    let add = 1000;
+    const cost = K.L(''), ends = K.L('');
+    const secs = 5.28;
+    const paint = () => {
+      const ok = Number.isSafeInteger(add) && add > 0;
+      let c = null;
+      try { c = ok ? (window.EnergyMath ? BigInt(window.EnergyMath.cost(terms.capacity, add, terms.rate)) : BigInt(String(terms.capacity)) * BigInt(add) * BigInt(String(terms.rate))) : null; } catch (e) { c = null; }
+      cost.textContent = c == null ? '—' : /ualpha/.test(String(terms.denom || 'ualpha')) ? K.alpha(Number(c) / 1e6).textContent : c.toString() + ' ' + K.up(String(terms.denom || ''));
+      ends.textContent = ok ? 'BLOCK ' + (Number(terms.end_block) + add).toLocaleString('en-US') + ' · ABOUT ' + K.span(add * secs) : '—';
+    };
+    const field = K.input('Blocks to add', 'BLOCKS', String(add), v => { add = Math.round(Number(String(v).replace(/,/g, ''))); paint(); });
+    paint();
+    return Shell.ticket({
+      title: 'RENEW ' + K.up(said(row.title).replace(/ ends$/i, '') || id), verb: 'RENEW', w: 320,
+      rows: [['RENTAL', id + ' · ' + K.watts(Number(terms.capacity)).textContent], ['ENDS NOW', 'BLOCK ' + Number(terms.end_block).toLocaleString('en-US'), 'warning'], ['ADD BLOCKS', field], ['ENDS AFTER', ends, 'primary'], ['COSTS', cost], ['FROM', 'YOU']],
+      sign: async () => {
+        if (!(add > 0)) throw Error('Name the blocks to add.');
+        const r = await S.extendAgreement(terms, (BigInt(String(terms.end_block)) + BigInt(add)).toString(), () => true);
+        return { message: r && r.state === 'unconfirmed' ? 'UNCONFIRMED · ' + (r.reason || '') : 'RENEWED' };
+      },
+    });
+  }
+  /* EXPLORE away from a mined-out planet — PlanetExplore. */
+  async function exploreTicket(row) {
+    const a = argsOf(row), player = a.player || await meId();
+    return Shell.ticket({ title: 'EXPLORE', rows: [['FROM', K.places.words(a.planet_id || '')], ['THERE', K.up(said(row.reason))], ['TO', 'A NEW PLANET']], verb: 'EXPLORE',
+      sign: async () => ({ message: told(await structAct(player, 'explore', {}), 'EXPLORED') }) });
+  }
+  /* The ticket a row opens in place, or null when its answer is a screen (a form, the map). */
+  function ticketOf(row) {
+    const a = argsOf(row), act = row.plan && row.plan.act;
+    if ((row.kind === 'response' || row.kind === 'raid_on_us') && act === 'attack' && isId(a.attacker_id, '5') && isId(a.target_id, '5')) return ['FIRE', () => fireTicket(row)];
+    if (row.kind === 'unguarded' && act === 'defend' && isId(a.defender_id, '5') && isId(a.protected_id, '5')) return ['GUARD', () => guardTicket(row)];
+    if (row.kind === 'join' && act === 'approve') return ['APPROVE', () => admitTicket(row, 'approve')];
+    if (row.kind === 'dark' && row.plan.key === 'cmd-enter' && Array.isArray(a.sources) && a.sources.length) return ['FEED', () => feedTicket(row)];
+    if (row.kind === 'dark' && darkOf(row).length === 1 && !darkOf(row)[0].ours && isId(a.substation_id, '4')) return ['ADD POWER', () => addPowerTicket(row)];
+    if (row.kind === 'power_ask' && isId(a.substation_id, '4')) return ['ADD POWER', () => addPowerTicket(row)];
+    if (row.kind === 'rent_ending' && isId(a.agreement_id, '11')) return ['RENEW', () => renewTicket(row)];
+    if (row.kind === 'went_off' && Array.isArray(a.struct_ids) && a.struct_ids.length) return ['POWER ON', () => powerOnTicket(row)];
+    if (row.kind === 'cmd_ship_down' && act === 'activate' && isId(a.struct_id, '5')) return ['ACTIVATE', () => activateTicket(row)];
+    if (row.kind === 'drained' && act === 'explore') return ['EXPLORE', () => exploreTicket(row)];
+    if (row.kind === 'chain_invite' && isId(a.guild_id, '0')) return ['ACCEPT', () => acceptTicket(row, 'accept_invite')];
+    return null;
+  }
+  /* A second answer beside the row: DENY beside APPROVE, DECLINE beside ACCEPT. */
+  function besideOf(row) {
+    if (row.kind === 'join' && row.plan && row.plan.act === 'approve') return ['DENY', () => admitTicket(row, 'deny')];
+    if (row.kind === 'chain_invite' && isId(argsOf(row).guild_id, '0')) return ['DECLINE', () => acceptTicket(row, 'decline_invite')];
+    return null;
+  }
+  /* ── end E ── */
   function view(fit, given, want) {
     let focusHold = !!(want && want.focus === 'hold');
     const head = K.heading(K.L('NEEDS YOU', 'warning'), 2), list = K.stack(), running = K.col(), recent = K.col(), status = K.col(), hold = K.row();
@@ -204,11 +460,14 @@
         const [icon, color, verb, act] = rowAct(r), who = personOf(r);
         const dark = darkTitle(r);
         const row = dark ? item(icon, color, dark, darkState(r), verb, act, fail, r.since_ms, darkOf(r).map(d => (darkName(d) ? darkName(d) + ' · ' : '') + d.id).join(', ')) : item(icon, color, shown(r.title || r.kind || 'NEEDS YOU', r), shown(reasonOf(r), r), verb, act, fail, r.since_ms);
-        if (!who) return row;
+        /* E: a second answer beside the row (DENY beside APPROVE, DECLINE beside ACCEPT). */
+        const two = besideOf(r), other = two ? K.btn(two[0], 'destructive', () => Promise.resolve().then(two[1]).then(after).catch(fail)) : null;
+        if (other) other.dataset.beside = two[0];
+        if (!who && !other) return row;
         /* A need that names a person: the row is still the way in, and it ends with that person's doors. */
-        const doors = K.add(K.el('span', 'sx-doors'), [K.personDoors(who.id, r.planet_id || (r.plan && r.plan.args && r.plan.args.planet_id), who.label)]);
+        const doors = who ? K.add(K.el('span', 'sx-doors'), [K.personDoors(who.id, r.planet_id || (r.plan && r.plan.args && r.plan.args.planet_id), who.label)]) : null;
         row.style.flex = '1'; row.style.minWidth = '0';
-        return K.tight(row, doors);
+        return K.tight(row, other, doors);
       });
       /* A status line is not a need: it is counted and tagged on its own (the badge counts needs alone), and it is
          drawn quiet, so two kinds of card are never taken for two needs. */
@@ -367,4 +626,6 @@
 
   if (Shell) Shell.needsView = view;
   window.NeedsView = view;
+  /* G1: the same ADD POWER ticket, opened from an ask's card in Messages (a row shaped as Needs you carries it). */
+  view.addPower = row => addPowerTicket(row);
 })();

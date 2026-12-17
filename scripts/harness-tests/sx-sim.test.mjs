@@ -11,6 +11,7 @@ const byLabel = (w, label) => [...ws(w).querySelectorAll('a')].find(x => x.textC
 const rowOf = (w, re) => [...ws(w).querySelectorAll('tbody tr')].find(tr => re.test(txt(tr)));
 
 let w = await start('#sim');
+const v0plan = a => w.__FIX__.mcp_siege_plan(a);
 await settle(w, 80);
 let t = text(w);
 check('the area has the two tabs its menu line promises; doctrine is not offered without a backend', [...w.document.querySelectorAll('.sui-screen-nav-item')].map(a => a.textContent).join() === 'CHALLENGES,RECORD');
@@ -70,6 +71,24 @@ check('and can be played again from there', calls(w, 'sim_challenge_open').at(-1
 await go(w, '#sim/challenges/battle/0-1/' + encodeURIComponent('!dm-tern:oh.test') + '/' + encodeURIComponent('$mirror')); await settle(w, 80);
 t = text(w);
 check('the talk in its thread is text, never markup', /TALK · 1/.test(t) && /No Command Ship rush this time\. <b>bold<\/b>/.test(ws(w).textContent) && !ws(w).querySelector('b'), t);
+/* R4: SAVE AS BEHAVIOUR: the battle's fleet becomes a Behaviour's fleet, through the ticket; Armada's own save stores it. */
+{
+  const saved = [];
+  w.__FIX__.mcp_config_set = a => { if (a.domain !== 'profile') throw new Error('unknown domain'); saved.push(a.payload); return { ok: true }; };
+  await press(w, ws(w), 'SAVE AS BEHAVIOUR'); await settle(w, 120);
+  const tk = floats(w).at(-1);
+  check('R4 SAVE AS BEHAVIOUR: a ticket: the name, the battle\'s fleet, the planet rows kept, where it is blind, ready', /SAVE AS BEHAVIOUR/.test(txt(tk)) && /FLEET1 COMMAND SHIP · LAND, 3 STARFIGHTER · SPACE, 2 SUBMERSIBLE · WATER/.test(txt(tk)) && /PLANETORE REFINERY/.test(txt(tk)) && /BLIND INAIR/.test(txt(tk)) && /NOWREADY TO SAVE/.test(txt(tk))
+    && calls(w, 'mcp_behaviour_from_layout').some(c => c.args.battle === 'BMirror' && c.args.base === 'raider' && c.args.id === 'mirror') && !saved.length, txt(tk));
+  const f = tk.querySelector('input[aria-label="Behaviour name"]'); f.value = 'Mirror Wall'; f.dispatchEvent(new w.Event('input')); await settle(w, 400);
+  await press(w, tk, 'SAVE'); await settle(w, 150);
+  check('R4 …SAVE stores it as a new Behaviour, named as typed, through Armada\'s save', saved.length === 1 && saved[0].action === 'save' && saved[0].id === 'mirror-wall' && saved[0].profile.label === 'Mirror Wall' && saved[0].profile.loadout[1].type_name === 'Starfighter', JSON.stringify(saved));
+  const done_ = [...floats(w).at(-1).querySelectorAll('a')].find(a => a.textContent.trim() === 'DONE'); if (done_) { done_.click(); await settle(w, 80); }
+  check('R4 …and the page says so, with the way to Behaviours', /SAVED · MIRROR WALL/.test(text(w)) && !!byLabel(w, 'BEHAVIOURS'), text(w));
+  w.__FIX__.mcp_behaviour_from_layout = () => { throw new Error('That battle code cannot be read.'); };
+  await press(w, ws(w), 'SAVE AS BEHAVIOUR'); await settle(w, 120);
+  check('R4 …a fleet the backend refuses is said in its words, in the ticket', /THAT BATTLE CODE CANNOT BE READ/.test(txt(floats(w).at(-1))), txt(floats(w).at(-1)));
+  const cancel = [...floats(w).at(-1).querySelectorAll('a')].find(a => a.textContent.trim() === 'CANCEL'); if (cancel) { cancel.click(); await settle(w, 80); }
+}
 await go(w, '#sim/challenges/battle/0-1/' + encodeURIComponent('!ops:oh.test') + '/' + encodeURIComponent('$gone')); await settle(w, 80);
 check('a battle that is gone says so, with a retry', /THAT CHALLENGE IS GONE/.test(text(w)) && /TRY AGAIN/.test(text(w)), text(w));
 
@@ -239,6 +258,31 @@ check('a refused play is shown', /SIMULATOR BUSY/.test(text(w)), text(w));
   v = await start('#sim/raid/2-8812', { simulator_open: () => { throw 'the simulator window could not be opened'; } }); await settle(v, 80);
   await press(v, ws(v), 'OPEN IN THE SIMULATOR');
   check('a simulator that will not open says so and leaves no note behind', /THE SIMULATOR WINDOW COULD NOT BE OPENED/.test(text(v)) && !v.localStorage.getItem('structs.sim.raid'));
+  /* (F) Their side as last read, and RAID FOR REAL: THE raid ticket (Armada's) over this page. */
+  v = await boot({ hash: '#sim/raid/2-223/1-9001', rooms: ['sim', 'armada'], fixtures: ['shared', 'sim', 'armada'], extra }); await settle(v, 150);
+  { const side = ws(v).querySelector('[data-theirs]');
+    check('THEIR SIDE: where their fleet is, the ore stored, the shield, the planet structs, from the planet\'s own reading', !!side && ['THEIR SIDE', 'FLEET', 'COMMAND SHIP OFFLINE', 'ORE STORED', '120', 'SHIELD', '620', 'PLANET STRUCTS'].every(x => side.textContent.includes(x)), txt(side)); }
+  [...ws(v).querySelectorAll('a, button')].find(x => x.textContent.trim() === 'RAID FOR REAL').click(); await settle(v, 150);
+  check('RAID FOR REAL opens THE raid ticket here, previewed for the named lead; nothing is signed yet', floats(v).length === 1 && /^RAID OYMOP MAJOR/.test(txt(floats(v)[0])) && floats(v)[0].querySelector('select[aria-label="Lead"]').value === '1-9001'
+    && JSON.stringify(calls(v, 'mcp_ticket_preview').at(-1).args) === '{"act":"raid","args":{"planet":"2-223","raider":"1-9001"}}' && !calls(v, 'mcp_ticket_sign').length && /^#sim\/raid/.test(v.location.hash), txt(floats(v)[0]));
+  /* AS: TEST A SIEGE (#sim/siege/<planet>/<raider>): their side as read, the siege's shots in order, PLAY AGAIN, RAID FOR REAL. */
+  v = await boot({ hash: '#sim/siege/2-8851/1-9001', rooms: ['sim', 'armada'], fixtures: ['shared', 'sim', 'armada'], extra }); await settle(v, 150);
+  { const side = ws(v).querySelector('[data-theirs]'), sh = ws(v).querySelector('[data-shots]');
+    check('AS: the siege test reads the siege plan for that planet and raider', calls(v, 'mcp_siege_plan').some(c => c.args.planetId === '2-8851' && c.args.lead === '1-9001') && /TEST A SIEGE/.test(text(v)) && /RAIDER1-9001· FROM 2-9001/.test(text(v)), text(v));
+    check('…THEIR SIDE as read: their Command Ship, who blocks, what only counters, ore, shield, their rebuild', !!side && /THEIR SIDEAS READ 40 S AGOCMD SHIPHOME · LAND · 6\/6BLOCKTANK 5-2219 · 5-2231COUNTERS ONLYPURSUIT FTR · AIRORE STORED610SHIELD88REBUILD≈ 2–4 MIN/.test(txt(side)), txt(side));
+    check('…the siege shot by shot: when, who took it (soaked), what was left', !!sh && /BATTLESHIP AT THEIR CMD SHIP0 COUNTERS A SHOT/.test(txt(sh)) && /0:12TANK 5-2219 · SOAKEDDESTROYED0:42TANK 5-2231 · SOAKED3 → 1/.test(txt(sh)) && /2:42CMD SHIPDESTROYEDCMD SHIP DESTROYED AT 2:42THEN PROOF 45–100 S/.test(txt(sh)), txt(sh));
+    check('…nothing opens by itself', calls(v, 'simulator_open').length === 0); }
+  [...ws(v).querySelectorAll('a, button')].find(x => x.textContent.trim() === 'PLAY AGAIN').click(); await settle(v, 120);
+  check('PLAY AGAIN opens the simulator\'s raid mode on that planet and raider', calls(v, 'simulator_open').length === 1 && JSON.parse(v.localStorage.getItem('structs.sim.raid')).planet === '2-8851');
+  [...ws(v).querySelectorAll('a, button')].find(x => x.textContent.trim() === 'RAID FOR REAL').click(); await settle(v, 200);
+  check('RAID FOR REAL opens THE siege ticket here for the named lead, from the simulator; nothing signed', floats(v).length === 1 && /^RAID 2-8851 · SIEGE/.test(txt(floats(v)[0])) && floats(v)[0].querySelector('select[aria-label="Lead"]').value === '1-9001'
+    && /FROM THE SIMULATOR/.test(txt(floats(v)[0])) && !calls(v, 'mcp_ticket_sign').length, txt(floats(v)[0]));
+  v = await boot({ hash: '#sim/siege/2-8851', rooms: ['sim'], fixtures: ['shared', 'sim'], extra, fix: { mcp_siege_plan: () => { throw new Error('The galaxy is not read yet. Try again in a moment.'); } } }); await settle(v, 120);
+  check('a siege plan that cannot be read says so in its words, both boxes', (text(v).match(/THE GALAXY IS NOT READ YET/g) || []).length === 2 && /RAIDERYOUR PICK/.test(text(v)), text(v));
+  v = await boot({ hash: '#sim/siege/2-8851/1-9001', rooms: ['sim'], fixtures: ['shared', 'sim'], extra, fix: { mcp_siege_plan: a => Object.assign(v0plan(a), { reaches: false, shooter: null, shots: [] }) } }); await settle(v, 120);
+  check('a raider that reaches nothing: NOTHING OF YOURS REACHES LAND', /NOTHING OF YOURS REACHES LAND/.test(text(v)), text(v));
+  v = await start('#sim/siege/9-1'); await settle(v, 60);
+  check('a siege link that names no planet opens nothing', /NO SUCH PLANET/.test(text(v)) && !calls(v, 'mcp_siege_plan').length);
   /* The after-action page's own link is plain "#sim": the raid it was showing is carried over from it. */
   v = await start('#sim/record'); await settle(v, 60);
   await go(v, '#lab/history/raid/2-5851'); await go(v, '#sim'); await settle(v, 120);

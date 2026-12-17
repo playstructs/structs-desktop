@@ -24,12 +24,12 @@
 
   /* The rail, as the rooms register themselves (sx-menu.test.mjs holds the two together). */
   const ROOMS = [
-    { id: 'armada', label: 'ARMADA', subs: [['orders', 'ORDERS'], ['roster', 'ROSTER'], ['replicate', 'REPLICATE'], ['behaviours', 'BEHAVIOURS'], ['raids', 'RAIDS']] },
+    { id: 'armada', label: 'ARMADA', subs: [['orders', 'ORDERS'], ['roster', 'ROSTER'], ['targets', 'TARGETS'], ['replicate', 'REPLICATE'], ['behaviours', 'BEHAVIOURS'], ['raids', 'RAIDS']] },
     { id: 'energy', label: 'ENERGY', subs: [['power', 'POWER'], ['outlook', 'OUTLOOK'], ['allocations', 'ALLOCATIONS'], ['stations', 'STATIONS'], ['market', 'MARKET'], ['offers', 'OFFERS']] },
     { id: 'assets', label: 'ASSETS', subs: [['holdings', 'HOLDINGS'], ['ore', 'ORE'], ['send', 'SEND'], ['sweep', 'SWEEP'], ['history', 'HISTORY']] },
-    { id: 'guild', label: 'GUILD', subs: [['command', 'COMMAND'], ['members', 'MEMBERS'], ['token', 'TOKEN'], ['diplomacy', 'DIPLOMACY'], ['inbox', 'INBOX']] },
+    { id: 'guild', label: 'GUILD', subs: [['command', 'COMMAND'], ['members', 'MEMBERS'], ['access', 'ACCESS'], ['token', 'TOKEN'], ['diplomacy', 'DIPLOMACY'], ['inbox', 'INBOX']] },
     { id: 'cluster', label: 'WORK', subs: [['queue', 'QUEUE'], ['cluster', 'CLUSTER'], ['engine', 'ENGINE']] },
-    { id: 'lab', label: 'INTEL', subs: [['stats', 'STATS'], ['telemetry', 'TELEMETRY'], ['grass', 'GRASS'], ['history', 'HISTORY'], ['dossier', 'DOSSIER']] },
+    { id: 'lab', label: 'INTEL', subs: [['stats', 'STATS'], ['telemetry', 'TELEMETRY'], ['grass', 'GRASS'], ['history', 'HISTORY']] },
     { id: 'sim', label: 'SIM', subs: [['challenges', 'CHALLENGES'], ['record', 'RECORD']] },
     { id: 'settings', label: 'SYSTEM', subs: [['status', 'STATUS'], ['settings', 'SETTINGS'], ['sound', 'SOUND'], ['accounts', 'ACCOUNTS']] },
   ];
@@ -51,9 +51,22 @@
     invite: 'guild/inbox',
   };
   const NEED_ROOM = { military: 'armada', industry: 'energy', galaxy: 'guild', system: 'settings', now: 'armada' };
+  /* E: where the needs a loss or a deadline raises are answered, where no ticket opens in place (the window over the game). */
+  function needRouteE(row, args) {
+    switch (row.kind) {
+      case 'rent_ending': return isId(args.agreement_id, 11) ? 'energy/offers/' + args.agreement_id : 'energy/offers';
+      case 'over_power': return 'energy/power/infuse';
+      case 'went_off': case 'cmd_ship_down': case 'structs_lost': case 'drained': return isId(args.planet_id, 2) ? (row.kind === 'structs_lost' || (row.kind === 'cmd_ship_down' && args.struct_id == null) ? 'map/' : 'lab/dossier/') + args.planet_id : 'armada';
+      case 'reactor_jailed': return isId(args.reactor_id, 3) ? 'energy/power/move/' + args.reactor_id + (isId(args.player, 1) ? '/' + args.player : '') : 'energy/power';
+      case 'chain_invite': return isId(args.guild_id, 0) ? 'guild/inbox/' + args.guild_id : 'guild/inbox';
+      case 'power_ask': return isId(args.substation_id, 4) ? 'energy/allocations/new/' + args.substation_id + (isId(args.player_id, 1) ? '?for=' + args.player_id : '') : 'energy/allocations/new';
+      default: return null;
+    }
+  }
   function needRoute(row) {
     const plan = (row && row.plan) || {}, args = plan.args || {};
     if (said(row && row.route)) return row.route.replace(/^#/, '');
+    const e = needRouteE(row, args); if (e) return e;   /* E */
     if (row.kind === 'raid_on_us' && plan.act === 'map' && isId(args.planet_id, 2)) return 'map/' + args.planet_id;
     if (row.kind === 'rally' && plan.act === 'map' && isId(args.planet, 2)) return 'map/' + args.planet;
     /* Someone asking to join opens the guild they asked, which may be a founder's and not the one you serve in. */
@@ -72,7 +85,7 @@
         const need = Math.round(Number(args.need_share_mw) / 1000);
         return 'energy/allocations/new/' + args.substation_id + '?' + (need > 0 ? 'need=' + need + '&' : '') + 'for=' + dark[0].id;
       }
-      if (dark.length === 1 && !sized) return dark[0].ours ? 'armada/roster/' + dark[0].id : 'guild/members/player/' + dark[0].id;
+      if (dark.length === 1 && !sized) return dark[0].ours ? 'armada/roster/' + dark[0].id : 'guild/members/@' + dark[0].id + '/guild';
       if (dark.length > 1 && !sized && dark.some(d => !d.ours) && isId(args.substation_id, 4)) return 'guild/members/station/' + args.substation_id;
       if (isId(args.substation_id, 4)) return 'energy/stations/' + args.substation_id;
     }
@@ -87,13 +100,14 @@
     2: ['Planet', id => [['Watch on the map', 'map/' + id], ['Messages', 'comms/object/' + id, 'talk'], ['Raid history', 'lab/history/raid/' + id]]],
     3: ['Reactor', () => []],
     4: ['Substation', id => [['Open in Energy', 'energy/stations/' + id]]],
-    5: ['Struct', id => [['Activate or deactivate', 'lab/dossier/' + id]]],
+    5: ['Struct', id => [['Power on or off', 'lab/dossier/' + id]]],
     6: ['Allocation', () => []],
     9: ['Fleet', id => [['Watch on the map', 'map/' + id], ['Messages', 'comms/object/' + id, 'talk']]],
     10: ['Provider', id => [['Open the offer', 'energy/market/' + id]]],
     11: ['Agreement', id => [['Open the agreement', 'energy/offers/' + id]]],
   };
-  /* An object's page: Intel ▸ Dossier (dossier.js). */
+  /* An object's page. The address is the one the app accepts from every window (lab/dossier/<id>); the Console
+     opens it in place over the room in front (shell.js rewrites it to #<room screen>/@<id>). */
   const dossier = id => 'lab/dossier/' + id;
   /* A player's dossier by the words a player types for its views. Alone a word is your own; with a name or an id
      after it ("awards meridian", "tally 1-61", "versus 1-61") it is that player's. */
@@ -123,37 +137,165 @@
   }
 
   const STAND_DOWN = { name: 'Stand down', desc: 'Armada ▸ Orders', route: 'armada/orders/standdown' };
-  /* The verbs. Each opens the screen where the act is previewed and signed (its ticket); the menu itself signs
-     nothing. `keys` are the other words a player types for it. `needs: true` opens the needs-you panel where
-     the host has one (HOLD ALL ORDERS lives there). `area` leaves a verb out when that area is absent. */
+  /* ── E: verbs ─────────────────────────────────────────────────────────────────────────────────────────────────
+     The verb index: every act a player signs, the plain words that find it, and the page or ticket that signs it.
+     Each opens the screen where the act is previewed and signed (its ticket); the menu itself signs nothing.
+     `keys` are the other words a player types for it; words match from the START of a word, so END never finds
+     SEND, WITHDRAW never finds RECALL and POWER never finds a struct's name. `needs: true` opens the needs-you panel
+     where the host has one (HOLD ALL ORDERS lives there). `area` leaves a verb out when that area is absent.
+     `planet: 'map'` opens the map of your planet once it is read, `planet: 'page'` your planet's one page (where its
+     structs' acts sign). `sub` lists, under the verb, the things it would act on (read only when the verb is typed). */
   const VERBS = [
     { name: 'Stand down', desc: 'Armada ▸ Orders · what stops, before it stops', route: 'armada/orders/standdown', keys: 'stop halt cease all orders' },
     { name: 'Hold all Orders', desc: 'Needs you ▸ Hold all Orders', route: 'armada/orders', needs: true, hold: true, keys: 'hold pause stop freeze' },
+    /* Military */
     { name: 'Guard', desc: 'Armada ▸ Orders ▸ Defend', route: 'armada/orders/defend', keys: 'defend defence defense protect planet fleet guards' },
-    { name: 'Raid targets', desc: 'Armada ▸ Orders ▸ Targets', route: 'armada/orders/targets', keys: 'targets picks war plan' },
+    { name: 'Stop guarding', desc: 'Your planet\'s map ▸ a struct ▸ Stop guarding', route: 'armada/roster', planet: 'map', keys: 'unguard stop guarding defense clear' },
+    { name: 'Raid targets', desc: 'Armada ▸ Orders ▸ Targets', route: 'armada/orders/targets', keys: 'targets picks' },
     { name: 'Protect a player', desc: 'Armada ▸ Orders ▸ Targets · never raided', route: 'armada/orders/targets', keys: 'protect never safe list spare' },
-    { name: 'Raid', desc: 'Armada ▸ Raids', route: 'armada/raids', keys: 'attack siege strike target' },
+    { name: 'Raid', desc: 'Armada ▸ Raids', route: 'armada/raids', keys: 'attack siege strike target seize ore finish complete' },
+    { name: 'Fire', desc: 'Your planet\'s map ▸ a struct ▸ Fire', route: 'armada/roster', planet: 'map', keys: 'shoot attack weapon', own: true },
+    { name: 'Build', desc: 'Your planet\'s map ▸ an empty slot ▸ Build', route: 'armada/roster', planet: 'map', keys: 'construct new struct', own: true },
+    { name: 'Cancel a build', desc: 'Your planet ▸ a struct ▸ Cancel build', route: 'lab/dossier', planet: 'page', keys: 'cancel build stop building', own: true },
+    { name: 'Finish a build', desc: 'Work ▸ Queue ▸ its proof', route: 'cluster/queue', keys: 'finish build complete proof', own: true },
+    { name: 'Mine', desc: 'Work ▸ Queue ▸ its proof', route: 'cluster/queue', keys: 'mining ore harvest proof', own: true },
+    { name: 'Refine', desc: 'Work ▸ Queue ▸ its proof', route: 'cluster/queue', keys: 'refining harvest proof', own: true },
+    { name: 'Power on a struct', desc: 'Your planet ▸ a struct ▸ Power on', route: 'lab/dossier', planet: 'page', keys: 'activate online switch on', own: true },
+    { name: 'Power off a struct', desc: 'Your planet ▸ a struct ▸ Power off', route: 'lab/dossier', planet: 'page', keys: 'deactivate offline switch off', own: true },
+    { name: 'Power off several', desc: 'Your planet ▸ Power off several · up to 65', route: 'lab/dossier', planet: 'page', keys: 'deactivate shed batch many all down', own: true },
+    { name: 'Scrap a struct', desc: 'Your planet ▸ a struct ▸ Scrap', route: 'lab/dossier', planet: 'page', keys: 'scrap trash destroy struct', own: true },
+    { name: 'Fuel a generator', desc: 'Your planet ▸ a generator ▸ Fuel', route: 'lab/dossier', planet: 'page', keys: 'fuel generator burn alpha', own: true },
+    { name: 'Rename your planet', desc: 'Your planet ▸ Rename', route: 'lab/dossier', planet: 'page', keys: 'rename name planet', own: true },
+    /* Acts that live on a row of a screen: the screen that holds the row (the map of your planet where it is known). */
+    { name: 'Recall a fleet', desc: 'Armada ▸ Roster ▸ a replicant', route: 'armada/roster', keys: 'recall return home call off retreat', own: true },
+    { name: 'Explore', desc: 'Armada ▸ Roster ▸ a replicant', route: 'armada/roster', keys: 'explore new planet depart leave', own: true },
+    { name: 'Move the fleet', desc: 'Map ▸ Move fleet', route: 'armada/roster', planet: 'map', keys: 'move fleet travel go destination', own: true },
+    { name: 'Move a struct', desc: 'Your planet\'s map ▸ a struct ▸ Move', route: 'armada/roster', planet: 'map', keys: 'move struct ambit deploy reposition', own: true },
+    { name: 'Stealth', desc: 'Your planet\'s map ▸ a struct ▸ Stealth', route: 'armada/roster', planet: 'map', keys: 'cloak hide uncloak stealth off', own: true },
     { name: 'Sweep', desc: 'Assets ▸ Sweep', route: 'assets/sweep', area: 'assets', keys: 'collect gather alpha replicants' },
-    { name: 'Send', desc: 'Assets ▸ Send', route: 'assets/send', area: 'assets', keys: 'alpha token give' },
-    { name: 'Holdings', desc: 'Assets', route: 'assets', area: 'assets', keys: 'alpha ore tokens balance vault what i hold' },
     { name: 'Replicate', desc: 'Armada ▸ Replicate', route: 'armada/replicate', keys: 'replicant new create grow' },
     { name: 'Contribute', desc: 'Work ▸ Cluster', route: 'cluster/cluster', keys: 'cluster in sync hash share work' },
+    /* Power */
+    { name: 'Infuse', desc: 'Energy ▸ Power ▸ Infuse', route: 'energy/power/infuse', keys: 'infuse reactor stake fuel alpha' },
+    { name: 'Defuse', desc: 'Energy ▸ Power ▸ a reactor ▸ Defuse', route: 'energy/power', keys: 'defuse unstake reactor infusion back', own: true },
+    { name: 'Cancel a defusion', desc: 'Energy ▸ Power ▸ a reactor', route: 'energy/power', keys: 'cancel defusion defuse end reactor', own: true },
+    { name: 'Move an infusion', desc: 'Energy ▸ Power ▸ a reactor ▸ Move', route: 'energy/power', keys: 'move infusion migrate reactor', own: true },
+    { name: 'Restart a reactor', desc: 'Energy ▸ Power ▸ a reactor', route: 'energy/power', keys: 'restart reactor jailed', own: true },
+    { name: 'Add power', desc: 'Energy ▸ Allocations ▸ Allocate', route: 'energy/allocations/new', keys: 'add power allocate give feed', sub: 'dark' },
+    { name: 'End a rental', desc: 'Energy ▸ Offers ▸ the rental', route: 'energy/offers', keys: 'end rental cancel rent close agreement', own: true, sub: 'rentals' },
+    { name: 'Renew a rental', desc: 'Energy ▸ Offers ▸ the rental', route: 'energy/offers', keys: 'renew extend rental agreement', own: true, sub: 'rentals' },
+    { name: 'Rent more or less', desc: 'Energy ▸ Offers ▸ the rental ▸ Set power', route: 'energy/offers', keys: 'rent more less power increase decrease rental', own: true, sub: 'rentals' },
+    { name: 'Set an allocation\'s power', desc: 'Energy ▸ Allocations ▸ an allocation', route: 'energy/allocations', keys: 'set power resize change allocation', own: true },
+    { name: 'Connect an allocation', desc: 'Energy ▸ Allocations ▸ an allocation ▸ Move', route: 'energy/allocations', keys: 'connect feed station allocation move', own: true },
+    { name: 'Disconnect an allocation', desc: 'Energy ▸ Allocations ▸ an allocation', route: 'energy/allocations', keys: 'disconnect allocation', own: true },
+    { name: 'Hand over an allocation', desc: 'Energy ▸ Allocations ▸ an allocation', route: 'energy/allocations', keys: 'hand over transfer give allocation', own: true },
+    { name: 'End an allocation', desc: 'Energy ▸ Allocations ▸ an allocation ▸ Stop', route: 'energy/allocations', keys: 'end stop revoke delete remove allocation', own: true },
+    { name: 'Open a station', desc: 'Energy ▸ Stations ▸ New', route: 'energy/stations/new', keys: 'new station create build substation' },
+    { name: 'Close a station', desc: 'Energy ▸ Stations ▸ a station ▸ Close', route: 'energy/stations', keys: 'close end delete remove station substation', own: true },
+    { name: 'Rename a station', desc: 'Energy ▸ Stations ▸ a station', route: 'energy/stations', keys: 'rename name station picture', own: true },
+    { name: 'Station cap', desc: 'Energy ▸ Stations ▸ a station ▸ Cap', route: 'energy/stations', keys: 'cap limit connection connections station', own: true },
+    { name: 'Connect a player', desc: 'Energy ▸ Stations ▸ a station ▸ Players', route: 'energy/stations', keys: 'connect player join station', own: true },
+    { name: 'Disconnect a player', desc: 'Energy ▸ Stations ▸ a station ▸ Players', route: 'energy/stations', keys: 'disconnect player leave station', own: true },
+    { name: 'Move players', desc: 'Energy ▸ Stations ▸ a station ▸ Players', route: 'energy/stations', keys: 'move players migrate station', own: true },
+    /* Market */
     { name: 'Rent power', desc: 'Energy ▸ Market', route: 'energy/market', keys: 'rent buy capacity offer' },
+    { name: 'Sell power', desc: 'Energy ▸ Market ▸ Sell', route: 'energy/market/sell', keys: 'sell offer provider spare' },
+    { name: 'End an offer', desc: 'Energy ▸ Offers ▸ your offer', route: 'energy/offers', keys: 'end close withdraw delete offer', own: true },
+    { name: 'Offer terms', desc: 'Energy ▸ Offers ▸ your offer', route: 'energy/offers', keys: 'offer terms size sizes minimum maximum term duration', own: true },
+    { name: 'Who may rent', desc: 'Energy ▸ Offers ▸ your offer', route: 'energy/offers', keys: 'who may rent guild only access offer open closed', own: true },
+    { name: 'Collect earnings', desc: 'Energy ▸ Offers ▸ your offer ▸ Collect', route: 'energy/offers', keys: 'collect earnings withdraw balance', own: true },
+    /* Holdings */
+    { name: 'Send', desc: 'Assets ▸ Send', route: 'assets/send', area: 'assets', keys: 'pay give alpha token' },
+    { name: 'Holdings', desc: 'Assets', route: 'assets', area: 'assets', keys: 'alpha ore tokens balance vault what i hold' },
+    { name: 'Send from the treasury', desc: 'Guild ▸ Token ▸ Send', route: 'guild/token/send', keys: 'pay from treasury vault guild send' },
+    { name: 'Buy guild tokens', desc: 'Guild ▸ Token ▸ Buy', route: 'guild/token/buy', keys: 'mint buy tokens token bank' },
+    { name: 'Redeem guild tokens', desc: 'Guild ▸ Token ▸ Bank ▸ Redeem', route: 'guild/token/bank', keys: 'redeem sell tokens cash out' },
+    { name: 'Convert tokens', desc: 'Guild ▸ Token ▸ Bank', route: 'guild/token/bank', keys: 'convert tokens token' },
+    { name: 'Seize tokens', desc: 'Guild ▸ Token ▸ Seize', route: 'guild/token', keys: 'seize confiscate burn', own: true },
+    /* Guild */
+    { name: 'Rally the guild', desc: 'Guild ▸ Command', route: 'guild/command', keys: 'rally call help defend' },
+    { name: 'War plan', desc: 'Guild ▸ Command ▸ War plan', route: 'guild/command', keys: 'war plan adopt', own: true },
+    { name: 'Found a guild', desc: 'Guild ▸ Command ▸ Found', route: 'guild/command/found', keys: 'found create new guild' },
+    { name: 'Rename the guild', desc: 'Guild ▸ Settings ▸ Identity', route: 'guild/command/settings/identity', keys: 'rename name guild emblem logo picture server endpoint' },
+    { name: 'Change the owner', desc: 'Guild ▸ Settings ▸ Owner', route: 'guild/command/settings/owner', keys: 'owner hand over guild change' },
+    { name: 'Primary reactor', desc: 'Guild ▸ Settings ▸ Money', route: 'guild/command/settings/money', keys: 'primary reactor guild' },
+    { name: 'Price a rank', desc: 'Guild ▸ Settings ▸ Money ▸ Rank price', route: 'guild/command/settings/money', keys: 'price rank sale sell rank', own: true },
+    { name: 'Token fees', desc: 'Guild ▸ Settings ▸ Money ▸ Fees', route: 'guild/command/settings/money', keys: 'token fee fees bank', own: true },
+    { name: 'Entry station', desc: 'Guild ▸ Settings ▸ Joining', route: 'guild/command/settings/joining', keys: 'entry station substation' },
+    { name: 'Entry rank', desc: 'Guild ▸ Settings ▸ Joining', route: 'guild/command/settings/joining', keys: 'entry rank', own: true },
+    { name: 'Infusion to join', desc: 'Guild ▸ Settings ▸ Joining', route: 'guild/command/settings/joining', keys: 'join minimum infusion invites skip requests skip policy', own: true },
+    { name: 'Set a rank', desc: 'Guild ▸ Members ▸ a member', route: 'guild/members', keys: 'rank promote demote', own: true },
+    { name: 'Access', desc: 'Guild ▸ Access', route: 'guild/access', keys: 'access rights permission permissions set grant let take back rank rights' },
+    /* Joining */
+    { name: 'Invite a player', desc: 'Guild ▸ Members ▸ Invite', route: 'guild/members/invite', keys: 'invite recruit' },
+    { name: 'Withdraw an invitation', desc: 'Guild ▸ Members ▸ Invite', route: 'guild/members/invite', keys: 'withdraw invite revoke invitation', own: true },
+    { name: 'Approve who asks', desc: 'Guild ▸ Members ▸ Admit', route: 'guild/members/admit', keys: 'approve admit requests let in' },
+    { name: 'Turn away who asks', desc: 'Guild ▸ Members ▸ Admit', route: 'guild/members/admit', keys: 'deny turn away reject requests', own: true },
+    { name: 'Remove a member', desc: 'Guild ▸ Members ▸ a member', route: 'guild/members', keys: 'remove member kick', own: true },
+    { name: 'Accept an invitation', desc: 'Guild ▸ Inbox', route: 'guild/inbox', keys: 'accept join invitation invited', own: true, sub: 'invites' },
+    { name: 'Decline an invitation', desc: 'Guild ▸ Inbox', route: 'guild/inbox', keys: 'decline refuse invite invitation', own: true, sub: 'invites' },
+    { name: 'Withdraw a request', desc: 'Guild ▸ Inbox', route: 'guild/inbox', keys: 'withdraw request', own: true },
+    { name: 'Ask to join a guild', desc: 'Guild ▸ Diplomacy ▸ a guild', route: 'guild/diplomacy', keys: 'ask join request', own: true },
+    { name: 'Join a guild', desc: 'Guild ▸ Diplomacy ▸ a guild', route: 'guild/diplomacy', keys: 'join', own: true },
+    { name: 'Buy in', desc: 'Guild ▸ Diplomacy ▸ a guild selling a rank', route: 'guild/diplomacy', keys: 'buy in join rank', own: true },
+    { name: 'Buy a rank', desc: 'Guild ▸ Token', route: 'guild/token', keys: 'buy rank', own: true },
+    { name: 'Join by code', desc: 'Guild ▸ Inbox ▸ Code', route: 'guild/inbox/code', keys: 'join by code sign up proxy' },
+    /* You */
+    { name: 'Rename yourself', desc: 'Your page ▸ Identity', route: 'lab/dossier', keys: 'rename name portrait picture avatar appearance layers identity', own: true },
+    { name: 'Devices', desc: 'System ▸ Accounts', route: 'settings/accounts', keys: 'device devices account accounts address wallet register link revoke remove primary main rights' },
+    /* Elsewhere */
     { name: 'What changed in the last hour', desc: 'Intel ▸ History', route: 'lab/history/hour', keys: 'changed recent hour news happened since' },
     { name: 'Text size', desc: 'System ▸ Settings', route: 'settings/settings/text', keys: 'font larger smaller bigger projector zoom' },
-    { name: 'Rally the guild', desc: 'Guild ▸ Command', route: 'guild/command', keys: 'rally call help defend' },
-    /* Acts that live on a row of a screen: the screen that holds the row (the map of your planet where it is known). */
-    { name: 'Recall a fleet', desc: 'Armada ▸ Roster ▸ a replicant', route: 'armada/roster', keys: 'recall return home call off withdraw retreat', own: true },
-    { name: 'Explore', desc: 'Armada ▸ Roster ▸ a replicant', route: 'armada/roster', keys: 'explore new planet depart leave', own: true },
-    { name: 'Move the fleet', desc: 'Map ▸ Move fleet', route: 'armada/roster', planet: true, keys: 'move fleet travel go destination', own: true },
-    { name: 'Deactivate a struct', desc: 'Intel ▸ Dossier ▸ a struct · type its id', route: 'lab/dossier', keys: 'deactivate activate switch off on offline online power struct', own: true },
-    { name: 'Infuse', desc: 'Energy ▸ Power ▸ Infuse', route: 'energy/power/infuse', keys: 'infuse reactor stake fuel alpha power' },
-    { name: 'Buy guild tokens', desc: 'Guild ▸ Token ▸ Buy', route: 'guild/token/buy', keys: 'mint buy tokens token bank redeem' },
     /* Your own dossier's views. (With no id the old addresses are the ones that name a view: each opens the page.) */
-    { name: 'Awards', desc: 'Intel ▸ Dossier ▸ Awards', route: 'lab/record', keys: 'record awards medals ribbons service', own: true },
-    { name: 'Hull tally', desc: 'Intel ▸ Dossier ▸ Hulls', route: 'lab/record/hulls', keys: 'tally hulls kills', own: true },
-    { name: 'Versus', desc: 'Intel ▸ Dossier ▸ Versus', route: 'lab/record/versus', keys: 'versus compare', own: true },
+    { name: 'Awards', desc: 'Your page ▸ Awards', route: 'lab/record', keys: 'record awards medals ribbons service', own: true },
+    { name: 'Hull tally', desc: 'Your page ▸ Hulls', route: 'lab/record/hulls', keys: 'tally hulls kills', own: true },
+    { name: 'Versus', desc: 'Your page ▸ Versus', route: 'lab/record/versus', keys: 'versus compare', own: true },
+    { name: 'Your page', desc: 'Your player', route: 'lab/dossier', keys: 'me my page profile dossier record identity name portrait', own: true },
   ];
+  /* Every word typed begins a word of `text` (its name and keys): "end rent" finds END A RENTAL, never SEND. */
+  const starts = (text, n) => { const words = String(text || '').toLowerCase().split(/[^a-z0-9α]+/).filter(Boolean); return n.split(/\s+/).filter(Boolean).every(part => words.some(w => w.startsWith(part))); };
+  /* Where a verb goes: the map or the page of your planet once it is read. */
+  const verbRoute = (v, data) => (v.planet === 'map' && isId(data.planet, 2) ? 'map/' + data.planet : v.planet === 'page' && isId(data.planet, 2) ? 'lab/dossier/' + data.planet : v.route);
+  /* The things a verb would act on, from what this window has read (a part not read yet is asked for once). */
+  function verbSubs(v, data) {
+    const E = data.E || {};
+    if (v.sub && v.sub !== 'dark' && typeof data.eRead === 'function') data.eRead(v.sub);
+    const list = Array.isArray(E[v.sub]) ? E[v.sub] : [];
+    if (v.sub === 'dark') return needRows(data.needs).filter(r => r.kind === 'dark').slice(0, 3).map(r => ({ name: K.places.words(said(r.title)) || 'A station', desc: K.places.words(said(r.reason)), route: needRoute(r) }));
+    if (v.sub === 'rentals') return list.slice(0, 3).map(a => ({ name: [a.id, said(a.counterparty_name) || said(a.counterparty), a.capacity != null ? K.watts(Number(a.capacity)).textContent : ''].filter(Boolean).join(' · '), desc: a.blocks_remaining != null ? Math.round(Number(a.blocks_remaining)).toLocaleString('en-US') + ' blocks left' : '', route: 'energy/offers/' + a.id }));
+    if (v.sub === 'invites') return list.slice(0, 3).map(i => ({ name: (said(i.guild_name) || i.guild_id) + (said(i.from_name) || said(i.proposer) ? ' · from ' + (said(i.from_name) || said(i.proposer)) : ''), desc: i.guild_id, route: 'guild/inbox/' + i.guild_id }));
+    return [];
+  }
+  /* The ACTS rows for what was typed: each verb whose words begin with what was typed, then the things it acts on. */
+  function verbRows(n, data, env, has, out) {
+    /* A verb NAMED by what was typed leads; then one whose name holds a word that begins it; then one found by its other words. */
+    const rank = v => (v.name.toLowerCase().startsWith(n) ? 0 : starts(v.name, n) ? 1 : 2);
+    const found = VERBS.filter(v => !(v.area && !has(v.area)) && starts(v.name + ' ' + v.keys, n)).map((v, i) => [rank(v), i, v]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
+    const rows = [];
+    for (const v of found) {
+      const route = verbRoute(v, data);
+      /* The screen itself is already a row (OPEN …): the verb adds nothing. */
+      if (!v.own && out.some(r => r.group !== 'ACTS' && r.route === route && !(v.needs && env.needs))) continue;
+      rows.push(Object.assign({ group: 'ACTS', name: v.name, desc: v.desc, route }, v.needs && env.needs ? { act: 'needs', hold: !!v.hold } : null));
+      for (const s of verbSubs(v, data)) rows.push({ group: 'ACTS', name: s.name, desc: s.desc, route: s.route, indent: true });
+    }
+    return rows;
+  }
+  /* The parts a verb's rows need, read once per menu while it is open (Console and over the game alike). */
+  function verbRead(part, data, paint) {
+    data.E = data.E || {}; data.Eat = data.Eat || {};
+    /* Read once a minute at most: the window over the game keeps its menu between showings. */
+    if (data.E[part] !== undefined && Date.now() - (data.Eat[part] || 0) < 60000) return;
+    data.E[part] = data.E[part] || null; data.Eat[part] = Date.now();
+    const soft = p => Promise.resolve().then(p).catch(() => []);
+    const me = () => (S.accountContext ? S.accountContext().then(a => (a && isId(a.player_id, 1) ? a.player_id : null)) : Promise.resolve(null));
+    let read = null;
+    if (part === 'rentals' && S.energyAgreements) read = () => me().then(pid => (pid ? S.energyAgreements(pid) : null)).then(r => ((r && r.bought) || []).filter(a => a && a.active && isId(a.id, 11)));
+    if (part === 'invites' && S.guildInbox) read = () => S.guildInbox().then(r => ((r && r.invites) || []).filter(i => i && isId(i.guild_id, 0)));
+    if (!read) { data.E[part] = []; return; }
+    soft(read).then(list => { data.E[part] = Array.isArray(list) ? list : []; if (paint) paint(); });
+  }
+  /* ── end E: verbs ── */
   /* The last few picks, newest first, kept where both windows read them. */
   const RECENT_KEY = 'structs.menu.recent';
   function recents() {
@@ -198,10 +340,11 @@
     /* These rows stand under the player: a planet with no name of its own is "their planet" here (yours, "your planet"), its id in the quiet words. */
     const given = (p && p.planet_name) || (f && f.name), real = (typeof given === 'string' && given.trim() && given.trim() !== planet) || !!K.places.name(planet);
     const name = real ? K.placeText(planet, given) : planet === own ? 'your planet' : 'their planet', out = [];
-    if (f && f.open && !f.allied) out.push(['Raid ' + name, 'armada/raid/' + planet, '', 'Open' + (f.ore != null ? ' · ' + Math.round(f.ore).toLocaleString('en-US') + ' ore' : '')]);
+    /* The raid is its ticket over the planet's page (the ONE raid ticket), opened in place. */
+    if (f && f.open && !f.allied) out.push(['Raid ' + name, moveRoute(planet), '', 'Open' + (f.ore != null ? ' · ' + Math.round(f.ore).toLocaleString('en-US') + ' ore' : '')]);
     /* The planet's page first (a map cannot be read by ear), then the map. The quiet words say the planet by name; its id is not a description. */
     const quiet = real ? '' : K.places.by(planet) || '';
-    out.push(['Dossier of ' + name, 'lab/dossier/' + planet, '', quiet || 'Planet']);
+    out.push(['Open ' + name, 'lab/dossier/' + planet, '', quiet || 'Planet']);
     out.push(['Watch ' + name + ' on the map', 'map/' + planet, '', quiet]);
     return out;
   }
@@ -229,27 +372,19 @@
       }
       /* Stand down is always at hand; the player's own pins follow it. */
       [STAND_DOWN].concat(pins().filter(p => p.route !== STAND_DOWN.route)).forEach((p, i) => push('PINNED', p.name, p.desc, p.route, { tone: 'text-warning', key: '⌥' + (i + 1), fixed: !i }));
-      for (const p of recents()) if (has(p.route.split('/')[0]) || ['comms', 'map', 'lab'].includes(p.route.split('/')[0])) push('RECENT', p.name, p.desc, p.route, { via: p.via });
+      for (const p of recents()) if (has(p.route.split('/')[0]) || ['comms', 'map', 'lab'].includes(p.route.split('/')[0]) || p.route[0] === '@') push('RECENT', p.name, p.desc, p.route, { via: p.via });
     }
 
     for (const room of rooms) {
       const name = 'Open ' + title(room.label), subs = room.subs || [];
       if (!n || hit(name)) push('OPEN', name, holds(room), room.id);
-      if (n) for (const [sid, label] of subs) if (hit(label) || hit(name + ' ' + label)) push('OPEN', name + ' ▸ ' + title(label), '', room.id + '/' + sid);
+      /* E: a tab by the start of its words ("end" never finds Assets ▸ Send). */
+      if (n) for (const [sid, label] of subs) if (starts(label, n) || starts(name + ' ' + label, n)) push('OPEN', name + ' ▸ ' + title(label), '', room.id + '/' + sid);
     }
 
-    /* Verbs: found by their name or by any of the words a player would use for them. */
+    /* Verbs: found by the words a player would use for them, each from the start of a word (E: verbs). */
     if (n) {
-      for (const v of VERBS) {
-        if (v.area && !has(v.area)) continue;
-        /* The name by any part of it; the other words by how they begin (every word typed begins one of them). */
-        const vocab = (v.name + ' ' + v.keys).toLowerCase().split(' ');
-        if (!(hit(v.name) || n.split(/\s+/).every(part => vocab.some(word => word.startsWith(part))))) continue;
-        /* The fleet is moved from the map of the place it stands: your planet's, once it has been read. */
-        const route = v.planet && isId(data.planet, 2) ? 'map/' + data.planet : v.route;
-        if (!v.own && out.some(r => r.route === route && !(v.needs && env.needs))) continue;   /* the screen itself is already a row */
-        push('ACTS', v.name, v.desc, route, v.needs && env.needs ? { act: 'needs', hold: !!v.hold } : null);
-      }
+      out.push(...verbRows(n, data, env, has, out));
       if (env.text && (hit('text size') || hit('larger') || hit('smaller') || hit('font') || hit('zoom') || hit('projector'))) {
         for (const size of env.text.sizes) push('ACTS', 'Text size: ' + (size === 'xlarge' ? 'Projector' : title(size)), env.text.now() === size ? 'Now' : '', null, { act: 'text', size });
       }
@@ -263,7 +398,8 @@
     const pn = id => K.placeText(id, null), pid = id => (K.places.name(id) ? ' · ' + id : '');
     if (!n || hit('map') || hit('planet') || hit('raid') || (isId(data.planet, 2) && K.places.name(data.planet) && hit(K.places.name(data.planet)))) {
       /* "planet" (or its name) is the planet itself first, its page, then the map of it. */
-      if (isId(data.planet, 2) && n && (hit('planet') || hit('dossier') || (K.places.name(data.planet) && hit(K.places.name(data.planet))))) push('PLANETS', 'Dossier of ' + (pn(data.planet) === data.planet ? 'your planet' : pn(data.planet)), 'Your planet', dossier(data.planet), { key: 'Dossier' });
+      /* (typed by its name, the planet search lists it as itself: one row) */
+      if (isId(data.planet, 2) && n && (hit('planet') || hit('dossier'))) push('PLANETS', pn(data.planet) === data.planet ? 'Your planet' : pn(data.planet), 'Your planet · its page', dossier(data.planet), { key: 'Open' });
       if (isId(data.planet, 2)) push('MAPS', 'Open ' + (pn(data.planet) === data.planet ? 'your planet' : pn(data.planet)), 'Your planet' + pid(data.planet), 'map/' + data.planet);
       for (const r of (data.raids || []).slice(0, 4)) push('MAPS', 'Watch ' + K.placeText(r.planet_id, r.planet_name), 'Raided' + (said(r.attacker) ? ' · ' + r.attacker : '') + pid(r.planet_id), 'map/' + r.planet_id, { tone: 'accent-destructive' });
     }
@@ -282,24 +418,24 @@
       /* A player's card carries the guild tag in its second line: "[OH] PID #1-61". */
       const tag = said(card && card.tag) || (o && said(o.tag)) || (/^\[([^\]]{1,12})\]/.exec(said(card && card.subtitle)) || [])[1] || '';
       const whose = [kind, kind !== 'Guild' && kind !== 'Player' && o && said(o.name) ? o.name : '', tag].filter(Boolean).join(' · ');
-      const head = [{ group: 'OBJECTS', name: named, desc: whose, route: dossier(typed), key: 'Dossier', player: kind === 'Player' ? typed : undefined }];
+      const head = [{ group: 'OBJECTS', name: named, desc: whose, route: dossier(typed), key: 'Open', player: kind === 'Player' ? typed : undefined }];
       /* A planet that is not yours: the move ticket on its dossier. */
       const list = verbs(typed).concat(kind === 'Player' ? placeVerbs(typed, data.facts, null, data.planet) : kind === 'Planet' && typed !== data.planet ? [['Move fleet here', moveRoute(typed)]] : []);
-      list.filter(v => has(v[1].split('/')[0]) || ['comms', 'map', 'lab'].includes(v[1].split('/')[0])).forEach(([name, route, via, desc], i) => head.push({ group: 'OBJECTS', name, desc: desc || (kind === 'Player' ? viewWords(typed, name) : ''), route, via: via === 'talk' ? via : undefined, indent: true, key: '⌥' + (i + 1) }));
+      list.filter(v => has(v[1].split('/')[0]) || ['comms', 'map', 'lab'].includes(v[1].split('/')[0]) || v[1][0] === '@').forEach(([name, route, via, desc], i) => head.push({ group: 'OBJECTS', name, desc: desc || (kind === 'Player' ? viewWords(typed, name) : ''), route, via: via === 'talk' ? via : undefined, indent: true, key: '⌥' + (i + 1) }));
       out.unshift(...head);
     }
 
     /* Guilds this app knows, by name or tag. */
     if (n.length >= 2 && !id) {
       for (const g of (data.guilds || []).filter(g => g && isId(g.guild_id, 0) && (said(g.name).toLowerCase().includes(n) || said(g.guild_tag).toLowerCase() === n)).slice(0, 3)) {
-        push('GUILDS', g.name + ' ' + g.guild_id, ['Guild', said(g.guild_tag)].filter(Boolean).join(' · '), dossier(g.guild_id), { key: 'Dossier' });
+        push('GUILDS', g.name + ' ' + g.guild_id, ['Guild', said(g.guild_tag)].filter(Boolean).join(' · '), dossier(g.guild_id), { key: 'Open' });
       }
     }
     /* Planets found by their name (mcp_planet_names): the planet, whose it is, and the way to its map. */
     if (n.length >= 2 && !id) {
       (data.planets || []).filter(p => p && isId(p.planet_id, 2) && said(p.planet_name)).slice(0, 4).forEach((p, i) => {
         const owner = hideNames() ? '' : said(p.owner_name) || said(p.owner);
-        push('PLANETS', p.planet_name, ['Planet', owner, p.planet_id].filter(Boolean).join(' · '), dossier(p.planet_id), { key: 'Dossier' });
+        push('PLANETS', p.planet_name, ['Planet', owner, p.planet_id].filter(Boolean).join(' · '), dossier(p.planet_id), { key: 'Open' });
         if (!i) push('PLANETS', 'Watch on the map', '', 'map/' + p.planet_id, { indent: true });
       });
     }
@@ -312,10 +448,10 @@
       if (!isId(pid, 1)) return;
       /* The guild by its name (the one the app knows it by), never a bare id when a name is known. */
       const gid = said(p.guild_id), known = gid && (data.guilds || []).find(g => g && g.guild_id === gid);
-      push('PEOPLE', hideNames() ? pid : (said(p.username) || said(p.name) || pid) + ' ' + pid, ['Player', said(p.guild_name) || said(known && known.name) || said(p.tag) || said(known && known.guild_tag) || gid].filter(Boolean).join(' · '), dossier(pid), { key: 'Dossier', player: pid });
+      push('PEOPLE', hideNames() ? pid : (said(p.username) || said(p.name) || pid) + ' ' + pid, ['Player', said(p.guild_name) || said(known && known.name) || said(p.tag) || said(known && known.guild_tag) || gid].filter(Boolean).join(' · '), dossier(pid), { key: 'Open', player: pid });
       if (i) return;
       /* The first person, with what can be done: message, send, the three views, then their planet (the raid when it is open to one). */
-      KIND[1][1](pid).concat(placeVerbs(pid, data.facts, p, data.planet)).filter(v => has(v[1].split('/')[0]) || ['comms', 'map', 'lab'].includes(v[1].split('/')[0]))
+      KIND[1][1](pid).concat(placeVerbs(pid, data.facts, p, data.planet)).filter(v => has(v[1].split('/')[0]) || ['comms', 'map', 'lab'].includes(v[1].split('/')[0]) || v[1][0] === '@')
         .forEach(([name, route, via, desc], j) => push('PEOPLE', name, desc || viewWords(pid, name), route, { via: via === 'talk' ? via : undefined, indent: true, key: '⌥' + (j + 1) }));
     });
     /* "awards meridian" · "tally 1-61" · "versus 1-61": that player's dossier, in that view, first in the list. */
@@ -324,7 +460,7 @@
       const who = isId(ask.rest, 1) ? [{ player_id: ask.rest }] : people.filter(p => isId(said(p.player_id) || said(p.id), 1)).slice(0, 3);
       out.unshift(...who.map(p => {
         const pid = said(p.player_id) || said(p.id), name = hideNames() ? '' : said(p.username) || said(p.name);
-        return { group: 'DOSSIER', name: ask.label + ' · ' + (name ? name + ' ' : '') + pid, desc: said(p.guild_name) || 'Intel ▸ Dossier', route: dossier(pid) + '/' + ask.view, player: pid };
+        return { group: 'PAGES', name: ask.label + ' · ' + (name ? name + ' ' : '') + pid, desc: said(p.guild_name) || 'Their page', route: dossier(pid) + '/' + ask.view, player: pid };
       }));
     }
     /* "move korrin" · "move fleet 2-8840": that planet's dossier with the move ticket open, first in the list. */
@@ -333,13 +469,13 @@
       const where = isId(mv.rest, 2) ? [{ planet_id: mv.rest }] : (data.planets || []).filter(p => p && isId(p.planet_id, 2) && said(p.planet_name)).slice(0, 3);
       out.unshift(...where.filter(p => p.planet_id !== data.planet).map(p => {
         const owner = hideNames() ? '' : said(p.owner_name);
-        return { group: 'DOSSIER', name: 'Move fleet here · ' + K.placeText(p.planet_id, p.planet_name, true), desc: ['Planet', owner].filter(Boolean).join(' · '), route: moveRoute(p.planet_id) };
+        return { group: 'PAGES', name: 'Move fleet here · ' + K.placeText(p.planet_id, p.planet_name, true), desc: ['Planet', owner].filter(Boolean).join(' · '), route: moveRoute(p.planet_id) };
       }));
     }
     /* An act NAMED by what was typed ("hold" → Hold all Orders) is what was asked for: the acts go above the screens
        that merely hold the letters ("Open Assets ▸ Holdings"). What was asked for by id or by a record word stays first. */
     if (n && out.some(r => r.group === 'ACTS' && r.name.toLowerCase().startsWith(n))) {
-      const lead = new Set(['OBJECTS', 'DOSSIER']), w = r => (lead.has(r.group) ? 0 : r.group === 'ACTS' ? 1 : 2);
+      const lead = new Set(['OBJECTS', 'PAGES']), w = r => (lead.has(r.group) ? 0 : r.group === 'ACTS' ? 1 : 2);
       return out.map((r, i) => [w(r), i, r]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
     }
     return out;
@@ -360,6 +496,8 @@
     const keys = K.el('div', 'sx-menu-keys'); keys.setAttribute('aria-hidden', 'true');
     let sel = 0, shown = [], seq = 0, alive = true;
     const live = () => alive && fit.isConnected;
+    /* E: a verb's things are read when the verb is typed. */
+    data.eRead = part => verbRead(part, data, () => { if (live()) paint(); });
 
     function paint() {
       shown = rows(field.field.value, env, data);
@@ -417,6 +555,8 @@
       /* "Hold all Orders" opens the panel with the keys on the act itself. */
       if (r.act === 'needs' && env.needs) return r.hold && env.holdAll ? env.holdAll() : env.needs();
       if (r.via === 'talk' && env.talk) return env.talk(r.route.split('/').pop());
+      /* C3: Send to a player opens the send ticket over the room shown (room-guild.js); the route stands where there is none. */
+      const to = /^assets\/send\/to\/(1-\d{1,9})$/.exec(r.route || ''); if (to && typeof window.ConsoleSendTicket === 'function') return window.ConsoleSendTicket(to[1], String((shown.slice(0, i).reverse().find(x => !x.indent && x.route === 'lab/dossier/' + to[1]) || {}).name || '').replace(/\s*1-\d+$/, '') || null);
       if (r.route && env.go) env.go(r.route);
     }
     const part = (read, put) => Promise.resolve().then(read).then(v => { if (live()) { put(v); paint(); } }).catch(() => { /* a part that cannot be read is left out */ });

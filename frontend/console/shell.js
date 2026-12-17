@@ -274,15 +274,17 @@
   }
 
   /* ── Router ──────────────────────────────────────────────────────────── */
-  function parse() {
+  /* The parts of the address, decoded, without its query. */
+  const rawParts = hash => String(hash == null ? location.hash : hash).replace(/^[^#]*#?\/?/, '').split('?')[0].split('/').filter(Boolean).map(p => { try { return decodeURIComponent(p); } catch (e) { return p; } });
+  function parse(given) {
     /* A route may carry a query (…/allocate/4-1?need=10300&for=1-4384): the parts are read without it (see query()). */
-    let parts = location.hash.replace(/^#\/?/, '').split('?')[0].split('/').filter(Boolean).map(p => { try { return decodeURIComponent(p); } catch (e) { return p; } });
+    let parts = given ? given.slice() : rawParts();
     if (!parts.length) parts = [localStorage.getItem('structs.console.last-room') || 'armada'];
     if (ALIAS[parts[0]]) parts = ALIAS[parts[0]].concat(parts.slice(1));
     /* Holdings and Send moved out of Energy: the old address opens the same screen in Assets. */
     if (parts[0] === 'energy' && parts[1] === 'vault' && rooms.has('assets')) {
       parts = parts[2] === 'to' && parts[3] ? ['assets', 'send', 'to', parts[3]] : ['assets'];
-      try { history.replaceState(history.state, '', '#' + parts.map(encodeURIComponent).join('/')); } catch (e) { /* the route still draws */ }
+      try { history.replaceState(history.state, '', '#' + parts.map(encodeURIComponent).join('/') + objTail); } catch (e) { /* the route still draws */ }
     }
     /* …and until the Assets area is in this build, its address opens the Vault tab that still holds them. */
     if (parts[0] === 'assets' && !rooms.has('assets') && rooms.has('energy')) parts = parts[1] === 'send' && parts[2] === 'to' && parts[3] ? ['energy', 'vault', 'to', parts[3]] : ['energy', 'vault'];
@@ -291,7 +293,7 @@
          address says so: the app reads this window's route back when it saves a layout. */
       const was = parts[0];
       parts = [rooms.has('armada') ? 'armada' : rooms.keys().next().value];
-      if (!RAIL.some(r => r[0] === was) && !['comms', 'map'].includes(was)) { try { history.replaceState(history.state, '', '#' + parts[0]); } catch (e) { /* the route still draws */ } }
+      if (!RAIL.some(r => r[0] === was) && !['comms', 'map'].includes(was)) { try { history.replaceState(history.state, '', '#' + parts[0] + objTail); } catch (e) { /* the route still draws */ } }
     }
     return parts;
   }
@@ -327,13 +329,200 @@
     if (parts[1]) openMap(parts[1], parts[2] === 'struct' ? parts[3] : null).catch(e => { say('Map: ' + String((e && e.message) || e)); main.fit.prepend(K.failed(e, null, true)); });
     return true;
   }
+  /* ── A: object pages ─────────────────────────────────────────────────────
+     ONE page per object, opened where you are: an `@<id>` part anywhere in the address mounts that object's page in
+     the room's content area, the rail and the sub-tab still lit.
+       #guild/members/@1-61            TERN's page over Guild ▸ Members
+       #armada/orders/targets/@2-8840/raids   SALTMARSH's RAIDS tab over Armada ▸ Orders ▸ Targets
+       #@1-88                          over the room last shown (the map window, a notification, ⌘K over the game)
+     Shell.open(id, tab) pushes the page; the crumbs are kept in history.state. A kind's page is supplied by
+     Obj.register(prefix, {tabs, render(ctx, id, tab)}). The old Intel ▸ Dossier addresses are rewritten once. */
+  const OBJ_ID = /^\d{1,2}-\d{1,9}$/;
+  const OBJ_KIND = { 0: 'guild', 1: 'player', 2: 'planet', 3: 'reactor', 4: 'substation', 5: 'struct', 6: 'allocation', 7: 'infusion', 8: 'address', 9: 'fleet', 10: 'provider', 11: 'agreement', 12: 'permission' };
+  const objKinds = new Map();
+  const objNames = new Map();
+  let objTail = '';
+  const Obj = {
+    /* Obj.register('2', {tabs: ['OVERVIEW', 'RAIDS', 'STRUCTS'], render(ctx, id, tab) {…}}). '*' is the page of any
+       kind nobody registered. The last to register a prefix wins. */
+    register(prefix, def) { prefix = String(prefix).replace(/-$/, ''); if (def && typeof def.render === 'function') objKinds.set(prefix, def); },
+    find(id) { const m = /^(\d{1,2})-/.exec(String(id || '')); return (m && objKinds.get(m[1])) || objKinds.get('*') || null; },
+    has(prefix) { return objKinds.has(String(prefix).replace(/-$/, '')); },
+    kindOf(id) { const m = /^(\d{1,2})-\d{1,9}$/.exec(String(id || '')); return m ? OBJ_KIND[Number(m[1])] || 'object' : null; },
+    /* A tab's address word: OVERVIEW → overview, AFTER ACTION → after-action. */
+    tabWord: name => String(name || '').trim().toLowerCase().replace(/\s+/g, '-'),
+    /* The name the page last gave an object in this window (its crumb), or ''. */
+    name: id => objNames.get(String(id)) || '',
+  };
+  window.Obj = Obj;
+  const enc = p => encodeURIComponent(p);
+  /* The address split at its object: {base: ['guild','members'], id, tab, extra}, or null. */
+  function objectOf(parts) {
+    const i = parts.findIndex(p => p[0] === '@' && p.length > 1);
+    return i < 0 ? null : { base: parts.slice(0, i), id: parts[i].slice(1), tab: parts[i + 1] || '', extra: parts.slice(i + 2) };
+  }
+  /* The room screen an object opens over when nothing says which: the last one this window showed. */
+  function lastBase() {
+    /* (only a room this window has: a route kept from a room that has since left opens the default room) */
+    const here = h => { const r = String(h || '').replace(/^#/, '').split(/[/?]/)[0]; return rooms.has(ALIAS[r] ? ALIAS[r][0] : r); };
+    if (state.base && here(state.base)) return state.base;
+    try { const b = localStorage.getItem('structs.console.last-route'); if (b && /^#[a-z]/.test(b) && !b.includes('/@') && here(b)) return b; } catch (e) { /* none kept */ }
+    let room = 'armada';
+    try { room = localStorage.getItem('structs.console.last-room') || 'armada'; } catch (e) { /* armada */ }
+    return '#' + (here('#' + room) ? room : rooms.has('armada') ? 'armada' : rooms.keys().next().value);
+  }
+  /* What the old Intel ▸ Dossier addresses name: {id, view, other, find, move}. */
+  const OLD_VIEWS = ['overview', 'awards', 'hulls', 'versus'];
+  function oldTarget(p) {
+    if (p[0] === 'record' && p[1] === 'lookup') p = p.slice(1);
+    if (p[0] === 'dossier') {
+      if (p[1] === 'find') return { find: p.slice(2).join('/') };
+      const view = OLD_VIEWS.includes(p[2]) ? p[2] : p[2] === 'move' ? 'move' : 'overview';
+      return { id: p[1] || null, view, other: view === 'versus' && p[3] ? p[3] : null };
+    }
+    if (p[0] === 'lookup') {
+      if (p[1] === 'find') return { find: p.slice(2).join('/') };
+      return { id: (p[1] === 'object' || p[1] === 'request' ? p[2] : p[1]) || null, view: 'overview' };
+    }
+    if (p[0] === 'record') {
+      const view = p[1] === 'hulls' ? 'hulls' : p[1] === 'versus' ? 'versus' : 'awards';
+      const ids = (view === 'awards' ? p.slice(1, 2) : p.slice(2, view === 'versus' ? 4 : 3)).filter(Boolean);
+      return { id: ids[ids.length - 1] || null, view, other: ids.length === 2 ? ids[0] : null };
+    }
+    return null;
+  }
+  /* An old address, or an object with no room before it, is rewritten once to the page over the room last shown.
+     True when the address changed. (`find` opens the menu with the words typed.) */
+  function objectAlias() {
+    const parts = rawParts();
+    let hash = null, find = null;
+    const root = ALIAS[parts[0]] ? ALIAS[parts[0]][0] : parts[0];
+    if (root === 'lab' && ['dossier', 'record', 'lookup'].includes(parts[1])) {
+      const t = oldTarget(parts.slice(1));
+      if (t && t.find != null) { hash = lastBase(); find = t.find; }
+      else if (t) hash = lastBase() + '/@' + enc(t.id || 'me') + (t.view && t.view !== 'overview' ? '/' + t.view : '') + (t.other ? '/' + enc(t.other) : '');
+    } else if (parts[0] && parts[0][0] === '@') hash = lastBase() + '/@' + parts.map(enc).join('/').slice(3);
+    if (hash == null) return false;
+    try { history.replaceState(history.state, '', hash); } catch (e) { location.hash = hash; return true; }
+    if (find != null) setTimeout(() => menu(find), 0);
+    return true;
+  }
+  /* The crumbs of the objects opened, from history.state when it is this page's; else this object alone. */
+  function objTrail(o) {
+    const st = history.state, list = st && Array.isArray(st.sxTrail) ? st.sxTrail.filter(c => c && OBJ_ID.test(String(c.id || ''))) : [];
+    if (list.length && list[list.length - 1].id === o.id) return list.map(c => ({ id: c.id, label: String(c.label || objNames.get(c.id) || '') }));
+    return [{ id: o.id, label: objNames.get(o.id) || '' }];
+  }
+  /* A tab may carry more after it (versus/1-61): each part is its own segment. */
+  const objHash = (base, id, tab) => base + '/@' + enc(id) + (tab ? '/' + String(tab).split('/').filter(Boolean).map(enc).join('/') : '');
+  const tabPath = tab => { const p = String(tab || '').split('/').filter(Boolean); return p.length ? [Obj.tabWord(p[0])].concat(p.slice(1)).join('/') : ''; };
+  /* Open an object's page where you are. tab: a tab word (awards, raids…). opts.replace keeps the history entry. */
+  function openObject(id, tab, opts) {
+    id = String(id == null ? '' : id).trim();
+    if (!OBJ_ID.test(id) && id !== 'me') return;
+    const parts = rawParts(), cur = objectOf(parts);
+    let base, trail;
+    if (cur && cur.base.length) { base = '#' + cur.base.map(enc).join('/'); trail = objTrail(cur); }
+    else { base = state.room && parts.length && parts[0] !== 'map' ? '#' + parts.map(enc).join('/') : lastBase(); trail = []; }
+    const at = trail.findIndex(c => c.id === id);
+    trail = at >= 0 ? trail.slice(0, at + 1) : trail.concat([{ id, label: objNames.get(id) || '' }]);
+    const hash = objHash(base, id, tabPath(tab));
+    try { history[opts && opts.replace ? 'replaceState' : 'pushState']({ sxTrail: trail, sxBase: base }, '', hash); } catch (e) { location.hash = hash; return; }
+    route();
+  }
+  /* The page: the trail at the head, then whatever the kind's page draws (heading, tabs, body, ACTIONS). */
+  function mountObject(ctx, o, base) {
+    /* @me: your own player, once the app says who that is. */
+    if (o.id === 'me') {
+      const wait = K.loading('READING');
+      ctx.host.append(wait);
+      Promise.resolve().then(() => S.accountContext()).then(me => {
+        if (!ctx.alive()) return;
+        const pid = me && /^1-\d{1,9}$/.test(String(me.player_id || '')) ? me.player_id : '';
+        if (!pid) return void wait.replaceWith(K.failed('No player selected.', route));
+        try { history.replaceState({ sxTrail: [{ id: pid, label: objNames.get(pid) || '' }], sxBase: base }, '', objHash(base, pid, tabPath(o.tab)) + (o.extra.length ? '/' + o.extra.map(enc).join('/') : '')); } catch (e) { return; }
+        route();
+      }, e => { if (ctx.alive()) wait.replaceWith(K.failed(e, route)); });
+      return;
+    }
+    const page = K.el('div', 'sx-obj'), trailSlot = K.el('div', 'col'), body = K.el('div', 'sx-obj-body');
+    page.dataset.id = o.id; page.dataset.kind = Obj.kindOf(o.id) || '';
+    page.append(trailSlot, body);
+    ctx.host.append(page);
+    let trail = objTrail(o);
+    /* The room's own crumbs: its tab, and the screen under the tab when the address names one (TARGETS). */
+    const def = rooms.get(state.room) || {}, subLabel = ((def.subs || []).find(s => s[0] === state.sub) || [])[1] || def.title || '';
+    const bp = rawParts(base), word = bp[2] && /^[a-z][a-z-]{1,20}$/.test(bp[2]) && !/^\d/.test(bp[2]) ? bp[2] : '';
+    const roomCrumbs = [{ label: K.up(subLabel), act: '#' + bp.slice(0, 2).map(enc).join('/') }].concat(word ? [{ label: K.up(word.replace(/-/g, ' ')), act: base }] : []);
+    const save = () => { try { history.replaceState({ sxTrail: trail, sxBase: base }, '', location.hash); } catch (e) { /* the crumbs stay on screen */ } };
+    const toCrumb = i => {
+      const c = trail[i];
+      trail = trail.slice(0, i + 1);
+      try { history.pushState({ sxTrail: trail, sxBase: base }, '', objHash(base, c.id, c.tab || '')); } catch (e) { return; }
+      route();
+    };
+    const paintTrail = () => {
+      const objs = trail.map((c, i) => ({ label: c.label || objNames.get(c.id) || c.id, act: i < trail.length - 1 ? () => toCrumb(i) : null }));
+      const all = roomCrumbs.concat(objs);
+      trailSlot.replaceChildren(K.trail(all, () => (trail.length > 1 ? toCrumb(trail.length - 2) : Shell.go(all[all.length - 2].act))));
+    };
+    save(); paintTrail();
+    const kindDef = Obj.find(o.id);
+    const obj = {
+      id: o.id, tab: Obj.tabWord(o.tab), extra: o.extra, kind: Obj.kindOf(o.id), base,
+      href: tab => objHash(base, o.id, tabPath(tab)),
+      /* The page names its object: the crumb and every later crumb that points back to it say the name. */
+      name(text) {
+        text = String(text == null ? '' : text).trim(); if (!text) return;
+        objNames.set(o.id, text);
+        const last = trail[trail.length - 1];
+        if (last && last.label !== text) { last.label = text; save(); paintTrail(); }
+      },
+      /* The tabs under the heading; pressing one keeps the crumbs. */
+      tabs(names, shut, on) {
+        const now = on || names.find(n => Obj.tabWord(n) === obj.tab) || names[0];
+        const t = K.objTabs(names, now, shut, n => obj.setTab(n));
+        for (const a of t.querySelectorAll('a[data-tab]:not(.sx-shut)')) a.href = obj.href(a.dataset.tab === names[0] ? '' : a.dataset.tab);
+        return t;
+      },
+      setTab(name) {
+        const w = Obj.tabWord(name), first = kindDef && Array.isArray(kindDef.tabs) && Obj.tabWord(kindDef.tabs[0]) === w;
+        last0().tab = first ? '' : w;
+        try { history.replaceState({ sxTrail: trail, sxBase: base }, '', obj.href(first ? '' : w)); } catch (e) { return; }
+        route();
+      },
+      /* A deep route's act (…/@2-8840/move), taken once: the address loses it, so a redraw does not open it again. */
+      take(word) {
+        if (obj.tab !== word) return false;
+        obj.tab = '';
+        try { history.replaceState({ sxTrail: trail, sxBase: base }, '', obj.href('')); } catch (e) { /* it may open again on a redraw */ }
+        /* (the address on show is this one now: a back/forward check must not take it for a step) */
+        state.shown = location.hash;
+        return true;
+      },
+      open: (id, tab) => openObject(id, tab),
+      /* The trail's own BACK. */
+      back: () => (trail.length > 1 ? toCrumb(trail.length - 2) : Shell.go(roomCrumbs[roomCrumbs.length - 1].act)),
+    };
+    const last0 = () => trail[trail.length - 1];
+    const octx = Object.assign({}, ctx, { host: body, obj, load: ctx.loadInto(body) });
+    if (!kindDef) { body.append(K.empty('NO PAGE FOR ' + (obj.kind ? K.up(obj.kind) : 'THIS ID'))); return; }
+    try { kindDef.render(octx, o.id, obj.tab); } catch (e) { body.append(K.failed(e, route)); }
+  }
+
   function route() {
     /* A map is a window of its own: the screen on show stays (on a cold start, the first screen is drawn). */
     if (mapRoute() && state.room) return;
+    objectAlias();
     /* The same screen read again (after an act, or by its own watch) is not a wait: what is on show stays put. */
     const again = state.shown === location.hash && !!state.room;
     state.shown = location.hash;
-    const parts = parse(), def = rooms.get(parts[0]);
+    /* An object's page stands over the room screen before its `@`: that screen's rail and tab stay lit. */
+    const objAt = objectOf(rawParts());
+    objTail = objAt ? location.hash.slice(location.hash.indexOf('/@')).split('?')[0] : '';
+    const parts = parse(objAt ? objAt.base : null), def = rooms.get(parts[0]);
+    objTail = '';
+    state.shown = location.hash;
     state.gen++;
     for (const f of state.cleanup.splice(0)) { try { f(); } catch (e) { /* a failed cleanup must not stop the route */ } }
     closeFloats();
@@ -344,6 +533,10 @@
     if (!subs.some(s => s[0] === sub)) { rest = parts.slice(1); sub = subs.length ? subs[0][0] : ''; if (def.owns && def.owns(parts[1])) { sub = def.owns(parts[1]); } }
     state.room = parts[0]; state.sub = sub;
     try { localStorage.setItem('structs.console.last-room', parts[0]); } catch (e) { /* private mode */ }
+    /* (A) The room screen this window shows (or shows an object over): where an object with no room opens. */
+    const base = objAt && objAt.base.length ? '#' + objAt.base.map(enc).join('/') : objAt ? '#' + parts.map(enc).join('/') : (location.hash.split('?')[0] || '#' + parts.map(enc).join('/'));
+    state.base = base;
+    try { localStorage.setItem('structs.console.last-route', base); } catch (e) { /* private mode */ }
     for (const a of rail.querySelectorAll('.sx-rail-item')) {
       if (a.dataset.room === parts[0]) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     }
@@ -383,9 +576,11 @@
       cleanup: f => state.cleanup.push(f),
       refresh: route,
       /* Draw a read: shows "reading", then the result of draw(data), or the failure with a retry. */
-      async load(read, draw, what) {
+      load: null,
+      /* (A) The same, into another place (an object's page body). */
+      loadInto: into => async (read, draw, what) => {
         const slot = K.col(K.loading(what, { retry: route })); slot.classList.add('sx-gap');
-        host.append(slot);
+        into.append(slot);
         try {
           const data = await read();
           if (gen !== state.gen) return;
@@ -397,7 +592,14 @@
         return slot;
       },
     };
-    try { def.render(ctx); } catch (e) { host.append(K.failed(e, route)); }
+    ctx.load = ctx.loadInto(host);
+    if (objAt) {
+      /* (A) The object's page, over this room screen. */
+      ctx.rest = [];
+      mountObject(ctx, objAt, base);
+    } else {
+      try { def.render(ctx); } catch (e) { host.append(K.failed(e, route)); }
+    }
     watchPrevious(host);
   }
 
@@ -743,7 +945,7 @@
      One list (menu.js), here in a float; the window over the game draws the
      same one alone. A pick is a route; the two acts that stay beside the room
      (needs-you, a conversation in the dock) are handed over as functions. */
-  function menu() {
+  function menu(words) {
     if (state.menuOpen) return;
     state.menuOpen = true;
     let mounted = null;
@@ -765,6 +967,8 @@
           counts: () => state.counts,
           needsData: state.needsData,
         });
+        /* (A) Opened with words already typed (an old find address). */
+        if (typeof words === 'string' && words && mounted && mounted.field) { mounted.field.value = words; mounted.field.dispatchEvent(new Event('input')); }
       },
     });
   }
@@ -795,8 +999,13 @@
     areas: () => railNow().map(r => r[0]),
     /* Is this area (or the map, or messages) loaded in this window? Shell.has('assets') */
     has: id => rooms.has(String(id)),
-    /* Supplied by rooms once they load. */
-    dossier(id) { Shell.go('#lab/dossier/' + encodeURIComponent(String(id == null ? '' : id).trim())); },
+    /* (A) An object's ONE page, opened where you are (see Object pages): Shell.open('1-61') · Shell.open('2-8840', 'raids').
+       Shell.dossier is the same door under its old name. */
+    open(id, tab, opts) { openObject(id, tab, opts); },
+    dossier(id, tab) { openObject(id, tab); },
+    /* The address of an object's page over the screen on show (for an href; pressing it should still call open()). */
+    objectHref(id, tab) { const cur = objectOf(rawParts()); const base = cur && cur.base.length ? '#' + cur.base.map(enc).join('/') : state.base || lastBase(); return objHash(base, String(id || ''), tabPath(tab)); },
+    Obj,
     /* A planet or a fleet on the map: its own window (see Maps, above). Shell.map('2-223') · Shell.map('2-223', '5-812') */
     map(target, structId) { return openMap(target, structId); },
     talk, objectRoom: id => talk(id),
@@ -828,6 +1037,9 @@
     if (booted) return;
     booted = true;
     build();
+    /* (A) Back and forward between object pages (pushState entries) route too, once: the hashchange that comes with
+       the same step routes first, and the step is then already on show. */
+    window.addEventListener('popstate', () => setTimeout(() => { if (location.hash !== state.shown) route(); }, 0));
     window.addEventListener('hashchange', route);
     window.addEventListener('resize', fitDock);
     document.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); menu(); } });

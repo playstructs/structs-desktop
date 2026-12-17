@@ -38,6 +38,12 @@ use crate::mcp::types::{ObjectId, ObjectKind};
 
 const ALLOC: &str = "$allocation";
 const STATION: &str = "$station";
+/// R3: the offer an earlier step made (its receipt is empty: the id rides in its EventProvider).
+const PROVIDER: &str = "$provider";
+/// R3: a `makes` "response type" that reads the made id from the transaction's typed event instead.
+const EVENT_PROVIDER: &str = "event:EventProvider";
+/// R3: the most players one offer names as renters at creation (one transaction).
+const RENTERS_MAX: usize = 20;
 /// The most players one move names (one transaction, one message).
 const MOVE_MAX: usize = 100;
 const SAFE_INTEGER: u64 = (1 << 53) - 1;
@@ -323,7 +329,42 @@ pub async fn station(id: &str, view: &str, find: &str, page: usize) -> Result<Va
             may.insert(act.into(), s.json());
         }
     }
-    Ok(json!({ "ok": true, "station": row, "fed_by": fed, "gives": gives, "players": players, "may": may }))
+    // R3: a closing station's progress, as the chain works it off (`substation_cache.go` ProcessDeletion).
+    let closing = if row["closing"] == true {
+        let to = client.query_entity("substation", id).await.ok()
+            .and_then(|v| v.pointer("/Substation/deletionMigrationSubstationId").or_else(|| v.pointer("/Substation/deletion_migration_substation_id")).and_then(|x| x.as_str()).map(String::from))
+            .unwrap_or_default();
+        let on = players.as_ref().map(|p| p["total"].as_u64().unwrap_or(0)).or_else(|| row["connections"].as_u64()).unwrap_or(0);
+        Some(closing_progress(on, gives.len() as u64, fed.len() as u64, &to))
+    } else {
+        None
+    };
+    Ok(json!({ "ok": true, "station": row, "fed_by": fed, "gives": gives, "players": players, "may": may, "closing": closing }))
+}
+
+/// R3: the rows the chain may work off in one block, across every station
+/// closing and every cascade queued (`types.GridCascadeBlockBudget`).
+pub const CLOSE_ROWS_A_BLOCK: u64 = 256;
+
+/// R3 · Pure: what is left of a closing station, in the chain's order — its
+/// players moved first, then what it gives on ends, then what feeds it ends
+/// (a rental is only detached) — and how many blocks that takes at the least.
+pub fn closing_progress(players: u64, gives: u64, fed: u64, to: &str) -> Value {
+    let steps = [("players", players), ("gives", gives), ("fed", fed)];
+    let now = steps.iter().find(|(_, n)| *n > 0).map(|(k, _)| *k).unwrap_or("finishing");
+    let mut seen_now = false;
+    let rows: Vec<Value> = steps.iter().map(|(k, n)| {
+        let state = if *n == 0 && !seen_now { "done" } else if !seen_now { seen_now = true; "now" } else { "waiting" };
+        json!({ "step": k, "left": n, "state": state })
+    }).collect();
+    let left = players + gives + fed;
+    json!({
+        "to": if to.is_empty() { Value::Null } else { json!(to) },
+        "to_name": if to.is_empty() { Value::Null } else { json!(owner_word(to)) },
+        "now": now, "steps": rows, "left": left, "per_block": CLOSE_ROWS_A_BLOCK,
+        // At the least: the budget is shared by every cascade queued.
+        "blocks_at_least": left.div_ceil(CLOSE_ROWS_A_BLOCK).max(1),
+    })
 }
 
 // ── Acts ─────────────────────────────────────────────────────────────────────
@@ -337,6 +378,8 @@ struct Step {
     bits: u64,
     /// What its receipt makes: (the token later steps name it by, response type, field, kind).
     makes: Option<(&'static str, &'static str, &'static str, ObjectKind)>,
+    /// R3: more messages signed in the SAME transaction by the same signer, after this one.
+    more: Vec<(&'static str, Value)>,
 }
 
 #[derive(Default)]
@@ -365,7 +408,7 @@ async fn who_signs(client: &CosmosClient, plan: &mut Plan, verb: &str, object: &
 }
 
 fn step(words: impl Into<String>, type_url: &'static str, payload: Value, signer: &signer::Signer, bits: u64) -> Step {
-    Step { words: words.into(), type_url, payload, signer: signer.clone(), bits, makes: None }
+    Step { words: words.into(), type_url, payload, signer: signer.clone(), bits, makes: None, more: Vec::new() }
 }
 
 /// The station record a destination must have: on chain and taking connections.
@@ -498,12 +541,127 @@ pub fn offer_refusal(most: u64, least: u64, rate: u64, shortest: u64, longest: u
 }
 
 #[allow(clippy::too_many_arguments)]
-fn offer_payload(station: &str, rate: u64, denom: &str, access: &str, least: u64, most: u64, shortest: u64, longest: u64) -> Value {
+fn offer_payload(station: &str, rate: u64, denom: &str, access: &str, least: u64, most: u64, shortest: u64, longest: u64, penalties: (&str, &str)) -> Value {
     json!({
         "substationId": station, "rate": { "denom": denom, "amount": rate.to_string() }, "accessPolicy": access,
-        "providerCancellationPenalty": "0", "consumerCancellationPenalty": "0",
+        // LegacyDec on the wire: the fraction × 10^18 as an integer string (`guild_admin::legacy_dec_wire`).
+        "providerCancellationPenalty": penalties.0, "consumerCancellationPenalty": penalties.1,
         "capacityMinimum": least.to_string(), "capacityMaximum": most.to_string(), "durationMinimum": shortest.to_string(), "durationMaximum": longest.to_string(),
     })
+}
+
+// ── R3: an offer's penalties and who may rent it, chosen at creation ─────────
+
+/// R3 · Pure: a cancellation penalty as asked (a fraction from 0 to 1, as a
+/// number or text; absent = none) in its LegacyDec wire form.
+pub fn penalty_arg(v: &Value, who: &str) -> Result<String, String> {
+    let text = match v {
+        Value::Null => return Ok("0".into()),
+        Value::Number(n) => match n.as_f64() {
+            Some(f) if f.is_finite() && f >= 0.0 => format!("{f:.6}"),
+            _ => return Err(format!("{who} penalty is a fraction from 0 to 1 (0.1 = 10%)")),
+        },
+        Value::String(s) if s.trim().is_empty() => return Ok("0".into()),
+        Value::String(s) => s.trim().to_string(),
+        _ => return Err(format!("{who} penalty is a fraction from 0 to 1 (0.1 = 10%)")),
+    };
+    crate::mcp::guild_admin::legacy_dec_wire(&text).map_err(|_| format!("{who} penalty is a fraction from 0 to 1 (0.1 = 10%)"))
+}
+
+/// R3 · Pure: a wire penalty back as a fraction, for the page.
+fn penalty_fraction(wire: &str) -> f64 {
+    wire.parse::<f64>().map(|w| w / 1e18).unwrap_or(0.0)
+}
+
+/// R3: who may rent a guild-only offer: a rank bar for the signer's guild
+/// (`u64::MAX` = every member, today's and later) and players by name.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Renters {
+    pub rank: Option<u64>,
+    pub players: Vec<String>,
+}
+
+/// R3 · Pure: the renters asked for (`rank`: a whole number from 1, or "all";
+/// `players`: player ids). The owner is left out: it may rent its own offer.
+pub fn renters_arg(args: &Value, me: &str) -> Result<Renters, String> {
+    let rank = match &args["rank"] {
+        Value::Null => None,
+        Value::String(s) if s.trim() == "all" => Some(crate::mcp::ticket_acts::ANY_RANK),
+        v => match v.as_u64().or_else(|| v.as_str()?.trim().parse().ok()) {
+            Some(r) if r >= 1 => Some(r),
+            _ => return Err("a rank is a whole number from 1, or every member".into()),
+        },
+    };
+    let mut players: Vec<String> = Vec::new();
+    for v in args["players"].as_array().into_iter().flatten() {
+        let id = v.as_str().unwrap_or("").trim().to_string();
+        if !is_id(&id, ObjectKind::Player) {
+            return Err(format!("'{id}' is not a player id (they look like 1-12)"));
+        }
+        if id != me && !players.contains(&id) {
+            players.push(id);
+        }
+    }
+    if players.len() > RENTERS_MAX {
+        return Err(format!("name at most {RENTERS_MAX} players; a rank reaches the rest"));
+    }
+    Ok(Renters { rank, players })
+}
+
+/// R3 · Pure: the messages that let `renters` rent `provider` — a rank bar on
+/// the offer for `guild` (PermissionGuildRankSet) and ProviderOpen by name for
+/// each player (PermissionGrantOnObject, which ADDS the bit and keeps the rest).
+pub fn renter_msgs(provider: &str, guild: &str, r: &Renters) -> Vec<(&'static str, Value)> {
+    let bit = bits::PROVIDER_OPEN.to_string();
+    let mut out = Vec::new();
+    if let (Some(rank), false) = (r.rank, guild.is_empty()) {
+        out.push(("/structs.structs.MsgPermissionGuildRankSet", json!({ "objectId": provider, "guildId": guild, "permission": bit, "rank": rank.to_string() })));
+    }
+    for p in &r.players {
+        out.push(("/structs.structs.MsgPermissionGrantOnObject", json!({ "objectId": provider, "playerId": p, "permissions": bit })));
+    }
+    out
+}
+
+/// R3 · Pure: the id a creation names in its own typed event
+/// (`structs.structs.<event>`), for a message whose response is empty
+/// (MsgProviderCreate answers MsgProviderResponse {}). Exactly one id of the
+/// kind, or none is trusted.
+fn made_by_event(record: &Value, hash: &str, event: &str, kind: ObjectKind) -> Result<String, String> {
+    let r = &record["tx_response"];
+    if r["txhash"].as_str() != Some(hash) || r["code"].as_u64() != Some(0) {
+        return Err("Unconfirmed transaction.".into());
+    }
+    let mut ids: Vec<String> = Vec::new();
+    for ev in r["events"].as_array().into_iter().flatten() {
+        if ev["type"].as_str().and_then(|t| t.rsplit('.').next()) != Some(event) {
+            continue;
+        }
+        for a in ev["attributes"].as_array().into_iter().flatten() {
+            let raw = a.get("value").cloned().unwrap_or(Value::Null);
+            let v = match &raw {
+                Value::String(s) => serde_json::from_str::<Value>(s).unwrap_or(raw.clone()),
+                other => other.clone(),
+            };
+            let id = v.get("id").and_then(|x| x.as_str()).map(String::from)
+                .or_else(|| v.as_object().and_then(|o| o.values().find_map(|x| x.get("id").and_then(|i| i.as_str()).map(String::from))));
+            if let Some(id) = id.filter(|i| is_id(i, kind)) {
+                if !ids.contains(&id) {
+                    ids.push(id);
+                }
+            }
+        }
+    }
+    match ids.as_slice() {
+        [one] => Ok(one.clone()),
+        [] => Err("Missing created ID.".into()),
+        _ => Err("Unexpected receipt.".into()),
+    }
+}
+
+/// R3 · Pure: a step's words with what is not made yet as "it".
+fn said(words: &str) -> String {
+    words.replace(ALLOC, "it").replace(STATION, "it").replace(PROVIDER, "it")
 }
 
 /// The message that makes an allocation, its id taken from its own receipt.
@@ -730,9 +888,18 @@ async fn plan(client: &CosmosClient, act: &str, args: &Value) -> Result<Plan, St
             let denom = text(args, "denom");
             let access = text(args, "access");
             p.problems.extend(offer_refusal(most, least, rate, shortest, longest, &denom));
-            if !matches!(access.as_str(), "openMarket" | "closedMarket") {
-                p.problems.push("anyone can rent it, or nobody yet".into());
+            if !matches!(access.as_str(), "openMarket" | "closedMarket" | "guildMarket") {
+                p.problems.push("anyone can rent it, players you choose, or nobody yet".into());
             }
+            // R3: both penalties as asked, 0–1 (`provider.go` SetProviderCancellationPenalty).
+            let (owner_pen, renter_pen) = match (penalty_arg(&args["provider_penalty"], "your"), penalty_arg(&args["consumer_penalty"], "a renter's")) {
+                (Ok(a), Ok(b)) => (a, b),
+                (a, b) => {
+                    p.problems.extend(a.err().into_iter().chain(b.err()));
+                    ("0".into(), "0".into())
+                }
+            };
+            p.effect.insert("penalties".into(), json!({ "owner": penalty_fraction(&owner_pen), "renter": penalty_fraction(&renter_pen) }));
             if let Some(v) = open_station(client, &mut p, &id).await {
                 let (cap, load) = reading(client, &id, true).await?;
                 p.effect.insert("left".into(), json!({ "left_mw": spare(cap, load) }));
@@ -743,7 +910,52 @@ async fn plan(client: &CosmosClient, act: &str, args: &Value) -> Result<Plan, St
                 p.effect.insert("station".into(), substations::shift(&v, &id, 0.0, most as f64, 0, &[], None));
             }
             if let Some(s) = who_signs(client, &mut p, "allocate", &id).await {
-                p.steps.push(step(format!("offer up to {} from {id}", watts(most as f64)), "/structs.structs.MsgProviderCreate", offer_payload(&id, rate, &denom, &access, least, most, shortest, longest), &s, bits::SOURCE_ALLOCATION));
+                let mut create = step(format!("offer up to {} from {id}", watts(most as f64)), "/structs.structs.MsgProviderCreate",
+                    offer_payload(&id, rate, &denom, &access, least, most, shortest, longest, (&owner_pen, &renter_pen)), &s, bits::SOURCE_ALLOCATION);
+                // R3 CHOSEN: guild-only lets nobody in by itself (`provider_cache.go` CanOpenAgreement asks
+                // ProviderOpen of each renter), so the same signer lets the chosen in right after it exists.
+                let mut let_in = None;
+                if access == "guildMarket" {
+                    match renters_arg(args, s.player_id()) {
+                        Err(e) => p.problems.push(e),
+                        Ok(r) => {
+                            let (guild, _) = signer::guild_rank_of(client, s.player_id()).await;
+                            if r.rank.is_some() && guild.is_empty() {
+                                p.problems.push(format!("{} is in no guild: choose renters by name", s.held.name));
+                            }
+                            if r.rank.is_none() && r.players.is_empty() {
+                                p.problems.push("choose who may rent: ranks of your guild, or players by name".into());
+                            }
+                            for id in &r.players {
+                                match client.query_entity("player", id).await {
+                                    Ok(v) if v.pointer("/Player/id").and_then(|x| x.as_str()) == Some(id.as_str()) => {}
+                                    Ok(_) => p.problems.push(format!("no player {id} on chain")),
+                                    Err(e) => p.problems.push(format!("could not read {id}: {e}")),
+                                }
+                            }
+                            let reached = r.rank.filter(|_| !guild.is_empty()).and_then(|rank| crate::mcp::access::members(&guild).map(|m| m.values().filter(|x| **x > 0 && **x <= rank).count()));
+                            p.effect.insert("renters".into(), json!({
+                                "guild": if guild.is_empty() { Value::Null } else { json!(guild) },
+                                "guild_name": if guild.is_empty() { Value::Null } else { json!(crate::guild_directory::guild_name(&guild)) },
+                                "rank": r.rank.map(|x| x.min(1_000_000)), "reached": reached,
+                                "players": r.players.iter().map(|id| json!({ "id": id, "name": crate::mcp::feed::name_of(id) })).collect::<Vec<_>>(),
+                            }));
+                            let mut msgs = renter_msgs(PROVIDER, &guild, &r).into_iter();
+                            if let Some((t, first)) = msgs.next() {
+                                let who: Vec<String> = r.rank.filter(|_| !guild.is_empty()).map(|k| if k == crate::mcp::ticket_acts::ANY_RANK { "every member".to_string() } else { format!("rank 1–{k}") }).into_iter()
+                                    .chain(r.players.iter().map(|id| crate::mcp::feed::name_of(id))).collect();
+                                let mut st = step(format!("let {} rent it", who.join(", ")), t, first, &s, bits::ADMIN | bits::PROVIDER_OPEN);
+                                st.more = msgs.collect();
+                                let_in = Some(st);
+                            }
+                        }
+                    }
+                }
+                if let_in.is_some() {
+                    create.makes = Some((PROVIDER, EVENT_PROVIDER, "id", ObjectKind::Provider));
+                }
+                p.steps.push(create);
+                p.steps.extend(let_in);
             }
         }
         "build_station" => {
@@ -927,7 +1139,7 @@ async fn plan(client: &CosmosClient, act: &str, args: &Value) -> Result<Plan, St
 /// Pure: what a signature commits to: the messages, in order, and who signs
 /// each. Power readings move with every block and are no part of it.
 fn review_key(act: &str, steps: &[Step]) -> String {
-    let said: Vec<Value> = steps.iter().map(|s| json!([s.type_url, s.payload, s.signer.player_id(), s.signer.index()])).collect();
+    let said: Vec<Value> = steps.iter().map(|s| json!([s.type_url, s.payload, s.more, s.signer.player_id(), s.signer.index()])).collect();
     hex::encode(Sha256::digest(json!([act, said]).to_string().as_bytes()))
 }
 
@@ -935,7 +1147,7 @@ fn answer(act: &str, p: &Plan) -> Value {
     json!({
         "ok": p.problems.is_empty() && !p.steps.is_empty(),
         "act": act, "title": p.title, "problems": p.problems, "warnings": p.warnings, "effect": p.effect,
-        "steps": p.steps.iter().map(|s| json!({ "words": s.words.replace(ALLOC, "it").replace(STATION, "it"), "signs_as": s.signer.json() })).collect::<Vec<_>>(),
+        "steps": p.steps.iter().map(|s| json!({ "words": said(&s.words), "signs_as": s.signer.json() })).collect::<Vec<_>>(),
         "review_key": review_key(act, &p.steps),
     })
 }
@@ -982,7 +1194,7 @@ fn goes_short(before: f64, after: f64) -> Option<f64> {
 fn filled(payload: &Value, made: &HashMap<&'static str, String>) -> Result<Value, String> {
     let mut out = payload.clone();
     for v in out.as_object_mut().into_iter().flat_map(|o| o.values_mut()) {
-        for token in [ALLOC, STATION] {
+        for token in [ALLOC, STATION, PROVIDER] {
             if v.as_str() == Some(token) {
                 *v = json!(made.get(token).ok_or("an earlier step did not say what it made")?);
             }
@@ -1004,20 +1216,30 @@ pub async fn execute(app: &tauri::AppHandle, act: &str, args: &Value, reviewed: 
     if review_key(act, &p.steps) != reviewed {
         return Err("What this would sign has changed. Review it again.".into());
     }
-    let words = p.steps.iter().map(|s| s.words.replace(ALLOC, "it").replace(STATION, "it")).collect::<Vec<_>>().join(", ");
+    let words = p.steps.iter().map(|s| said(&s.words)).collect::<Vec<_>>().join(", ");
     let about = crate::mcp::feed::Ref::of_id(&p.about);
     let mut made: HashMap<&'static str, String> = HashMap::new();
     let mut done = 0usize;
     let run = async {
         for s in &p.steps {
             let payload = filled(&s.payload, &made)?;
-            let tx = crate::mcp::tx_retry::sign_once(app, s.signer.index(), s.type_url, payload, format!("energy:{act}")).await?;
+            let tx = if s.more.is_empty() {
+                crate::mcp::tx_retry::sign_once(app, s.signer.index(), s.type_url, payload, format!("energy:{act}")).await?
+            } else {
+                // R3: one transaction, the same signer, every message filled in.
+                let mut msgs = vec![(s.type_url.to_string(), payload)];
+                for (t, v) in &s.more {
+                    msgs.push((t.to_string(), filled(v, &made)?));
+                }
+                crate::mcp::tx_retry::sign_once_coded_many(app, s.signer.index(), msgs, format!("energy:{act}")).await.map_err(|(e, _)| e)?
+            };
             // The last message needs no receipt; one that others stand on does.
             if s.makes.is_some() || done + 1 < p.steps.len() {
                 let hash = executed(&tx).await?;
                 if let Some((token, response, field, kind)) = s.makes {
                     let record = client.lcd_get(&format!("/cosmos/tx/v1beta1/txs/{hash}")).await.map_err(|e| format!("Check transaction {hash}: {e}"))?;
-                    made.insert(token, made_id(&record, &hash, response, field, kind).map_err(|e| format!("Check transaction {hash}: {e}"))?);
+                    let id = if response == EVENT_PROVIDER { made_by_event(&record, &hash, "EventProvider", kind) } else { made_id(&record, &hash, response, field, kind) };
+                    made.insert(token, id.map_err(|e| format!("Check transaction {hash}: {e}"))?);
                 }
             }
             done += 1;
@@ -1041,7 +1263,7 @@ pub async fn execute(app: &tauri::AppHandle, act: &str, args: &Value, reviewed: 
             _ => {}
         }
     }
-    let ids = json!({ "allocation": made.get(ALLOC), "station": made.get(STATION) });
+    let ids = json!({ "allocation": made.get(ALLOC), "station": made.get(STATION), "provider": made.get(PROVIDER) });
     match res {
         Ok(()) => Ok(json!({ "ok": true, "made": ids, "steps": done })),
         // Nothing landed: the act failed. Something did: say how far it got.
@@ -1127,7 +1349,8 @@ mod tests {
         for (m, l, r, a, b, d) in [(0, 0, 1, 1, 1, "ualpha"), (5, 9, 1, 1, 1, "ualpha"), (5, 1, 0, 1, 1, "ualpha"), (5, 1, 1, 9, 1, "ualpha"), (5, 1, 1, 1, 1, "uguild.0-1x"), (5, 1, 1, 1, 1, "")] {
             assert_eq!(offer_refusal(m, l, r, a, b, d).len(), 1, "{m} {l} {r} {a} {b} {d}");
         }
-        crate::mcp::guild_admin::tests::assert_encodes("/structs.structs.MsgProviderCreate", &offer_payload("4-1", 1, "uguild.0-1", "openMarket", 1000, 40_000_000, 682, 5455));
+        crate::mcp::guild_admin::tests::assert_encodes("/structs.structs.MsgProviderCreate", &offer_payload("4-1", 1, "uguild.0-1", "openMarket", 1000, 40_000_000, 682, 5455, ("0", "0")));
+        crate::mcp::guild_admin::tests::assert_encodes("/structs.structs.MsgProviderCreate", &offer_payload("4-1", 1, "ualpha", "guildMarket", 1000, 40_000_000, 682, 5455, (&penalty_arg(&json!(0.2), "your").unwrap(), &penalty_arg(&json!("0.1"), "a renter's").unwrap())));
     }
 
     #[test]
@@ -1210,6 +1433,77 @@ mod tests {
             println!("{act}: {}", preview(act, &args).await.unwrap());
         }
         println!("{}", station(&a.destination, "all", "", 0).await.unwrap()["fed_by"]);
+    }
+
+    // ── R3 ──
+    #[test]
+    fn r3_penalties_go_on_the_wire_as_legacy_dec() {
+        assert_eq!(penalty_arg(&Value::Null, "your").unwrap(), "0");
+        assert_eq!(penalty_arg(&json!(""), "your").unwrap(), "0");
+        assert_eq!(penalty_arg(&json!(0.1), "your").unwrap(), "100000000000000000");
+        assert_eq!(penalty_arg(&json!("0.25"), "your").unwrap(), "250000000000000000");
+        assert_eq!(penalty_arg(&json!(1), "your").unwrap(), "1000000000000000000");
+        for bad in [json!(1.5), json!(-0.1), json!("x"), json!("2"), json!(true)] {
+            assert!(penalty_arg(&bad, "your").is_err(), "{bad}");
+        }
+        assert!((penalty_fraction("100000000000000000") - 0.1).abs() < 1e-12);
+    }
+
+    #[test]
+    fn r3_chosen_renters_by_rank_and_by_name() {
+        let r = renters_arg(&json!({ "rank": 4, "players": ["1-61", "1-61", "1-9"] }), "1-9").unwrap();
+        assert_eq!(r, Renters { rank: Some(4), players: vec!["1-61".into()] }, "deduped, the owner left out");
+        assert_eq!(renters_arg(&json!({ "rank": "all" }), "1-9").unwrap().rank, Some(u64::MAX));
+        assert!(renters_arg(&json!({ "rank": 0 }), "1-9").is_err());
+        assert!(renters_arg(&json!({ "players": ["4-1"] }), "1-9").is_err(), "a station is no player");
+        let many: Vec<String> = (1..=21).map(|i| format!("1-{i}00")).collect();
+        assert!(renters_arg(&json!({ "players": many }), "1-9").is_err());
+        let m = renter_msgs(PROVIDER, "0-3", &r);
+        assert_eq!(m.len(), 2);
+        assert_eq!(m[0].0, "/structs.structs.MsgPermissionGuildRankSet");
+        assert_eq!((m[0].1["rank"].as_str(), m[0].1["permission"].as_str()), (Some("4"), Some("262144")));
+        assert_eq!((m[1].0, m[1].1["playerId"].as_str()), ("/structs.structs.MsgPermissionGrantOnObject", Some("1-61")));
+        assert_eq!(renter_msgs(PROVIDER, "", &r).len(), 1, "no guild, no rank bar");
+        let mut made = HashMap::new();
+        made.insert(PROVIDER, "10-7".to_string());
+        for (t, v) in &m {
+            let v = filled(v, &made).unwrap();
+            assert_eq!(v["objectId"], "10-7");
+            crate::mcp::guild_admin::tests::assert_encodes(t, &v);
+        }
+    }
+
+    #[test]
+    fn r3_the_new_offer_is_read_from_its_event() {
+        let ev = |id: &str| json!({ "type": "structs.structs.EventProvider", "attributes": [
+            { "key": "provider", "value": format!("{{\"id\":\"{id}\",\"index\":\"7\",\"substationId\":\"4-2\"}}") }, { "key": "msg_index", "value": "0" } ] });
+        let rec = |events: Vec<Value>| json!({ "tx_response": { "txhash": "AB", "code": 0, "events": events } });
+        assert_eq!(made_by_event(&rec(vec![json!({ "type": "message", "attributes": [] }), ev("10-7")]), "AB", "EventProvider", ObjectKind::Provider).unwrap(), "10-7");
+        assert!(made_by_event(&rec(vec![]), "AB", "EventProvider", ObjectKind::Provider).is_err());
+        assert!(made_by_event(&rec(vec![ev("10-7"), ev("10-8")]), "AB", "EventProvider", ObjectKind::Provider).is_err(), "two offers: trust neither");
+        assert!(made_by_event(&rec(vec![ev("10-7")]), "CD", "EventProvider", ObjectKind::Provider).is_err());
+        assert_eq!(said("let it rent $provider"), "let it rent it");
+    }
+
+    #[test]
+    fn r3_a_review_holds_to_the_messages_signed_with_it() {
+        let s = signed("1-1", Via::Owner);
+        let mut a = step("let them rent it", "/structs.structs.MsgPermissionGrantOnObject", json!({ "objectId": PROVIDER, "playerId": "1-2", "permissions": "262144" }), &s, 0);
+        let k = review_key("offer", &[a.clone()]);
+        a.more.push(("/structs.structs.MsgPermissionGrantOnObject", json!({ "objectId": PROVIDER, "playerId": "1-3", "permissions": "262144" })));
+        assert_ne!(k, review_key("offer", &[a]));
+    }
+
+    #[test]
+    fn r3_a_closing_station_works_off_players_then_what_it_gives_then_what_feeds_it() {
+        let c = closing_progress(300, 2, 1, "4-2");
+        assert_eq!(c["now"], "players");
+        assert_eq!((c["steps"][0]["state"].as_str(), c["steps"][1]["state"].as_str()), (Some("now"), Some("waiting")));
+        assert_eq!((c["left"].as_u64(), c["blocks_at_least"].as_u64()), (Some(303), Some(2)));
+        let c = closing_progress(0, 0, 3, "");
+        assert_eq!((c["now"].as_str(), c["steps"][0]["state"].as_str(), c["steps"][2]["state"].as_str()), (Some("fed"), Some("done"), Some("now")));
+        assert!(c["to"].is_null());
+        assert_eq!(closing_progress(0, 0, 0, "")["now"], "finishing");
     }
 
     #[test]

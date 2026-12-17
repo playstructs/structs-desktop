@@ -985,3 +985,76 @@ a.en-ask:hover > * { border-color: var(--border-accent, var(--accent-primary)); 
 #sx-root .en-safe .t td .sui-text-label { white-space: normal; }
 .en-coin > select { width: 104px; }
 .en-lose table.t td { vertical-align: middle; }
+
+/* ── Access (access.js): a right to a line, its bar cut where the ranks are. ── */
+.col.ac-grid { gap: 0; align-self: stretch; }
+.ac-line { display: grid; grid-template-columns: 176px minmax(0, 1fr) 72px 50px; column-gap: var(--spacing-md); align-items: center; min-height: 18px; border-bottom: 1px solid var(--border-subtle); }
+.ac-line > :last-child { justify-self: end; }
+.ac-line.ac-top { align-items: end; border-bottom-color: var(--border); }
+.ac-bands { display: grid; gap: 2px; min-width: 0; }
+.col.ac-head { gap: 0; min-width: 0; overflow: hidden; }
+.ac-band { display: block; box-sizing: border-box; height: 12px; border: 1px solid var(--border-subtle); }
+.ac-band.ac-on { background: var(--accent-primary); border-color: var(--accent-primary); }
+.ac-band.ac-new { background: var(--accent-secondary); border-color: var(--accent-secondary); }
+.ac-band.ac-gone { border: 1px dashed var(--accent-destructive); }
+a.ac-band { cursor: pointer; position: relative; }
+/* The target is the whole line's height, not the bar's. */
+a.ac-band::after { content: ''; position: absolute; inset: -4px 0; }
+a.ac-band:hover { border-color: var(--text-body); }
+.ac-rule { height: 1px; margin-top: 3px; align-self: stretch; background: var(--border); }
+.ln.ac-set { min-height: 22px; gap: var(--spacing-sm); flex-wrap: wrap; }
+select.ac-guild { width: 220px; min-width: 0; text-overflow: ellipsis; }
+.col.ac-dossier { gap: 0; align-self: stretch; }
+#sx-root table.t.ac-names td, #sx-root .ac-names table.t td, #sx-root .ac-names table.t th { white-space: normal; height: auto; }
+.ac-names table.t { table-layout: fixed; }
+.ac-names td .sui-text-label, .ac-names th .sui-text-label { white-space: normal; }
+.ac-line a { line-height: 14px; }
+/* Six tabs and the window's own doors share one line. */
+.sui-screen-nav-items:has(> .sui-screen-nav-item:nth-child(6)) { gap: var(--spacing-xs); }
+
+/* ── A: the object page (shell.js mount; kit.js trail · objTabs · objHead · objActs) ── */
+.sx-obj { display: flex; flex-direction: column; gap: var(--spacing-md); min-width: 0; flex: 1 1 auto; align-self: stretch; text-align: left; }
+.sx-obj-body { display: flex; flex-direction: column; gap: var(--spacing-md); min-width: 0; flex: 1 1 auto; }
+.ln.sx-trail { min-height: 20px; gap: var(--spacing-sm); flex-wrap: nowrap; min-width: 0; }
+.sx-trail > .sx-trail-back { padding: 0; flex: none; }
+.sx-trail > .sx-trail-crumb { flex: none; }
+.sx-trail > .el { min-width: 0; }
+.sx-objtabs { display: flex; align-items: center; gap: var(--spacing-sm); align-self: stretch; min-width: 0; border-bottom: 1px solid var(--border-subtle); }
+.sx-objtabs > .sui-screen-nav-item { padding: 2px var(--spacing-md); flex: none; }
+.sx-objtabs > .sui-screen-nav-item.sx-shut { opacity: 0.5; cursor: default; }
+.sx-objtabs-why { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sx-objhead { display: flex; align-items: stretch; gap: var(--spacing-lg); min-width: 0; }
+.sx-objhead > .pp { flex: none; }
+.sx-objhead-id { flex: 1; gap: 0; min-width: 0; justify-content: center; align-items: flex-start; }
+.sx-objhead-name { max-width: 100%; }
+.sx-objhead-kind:empty { display: none; }
+.sx-objhead-kind > .sui-text-display { flex: none; white-space: nowrap; }
+.sx-objhead-line { min-height: 18px; gap: var(--spacing-sm); flex-wrap: wrap; row-gap: var(--spacing-xs); }
+.sx-objhead-side { flex: none; gap: var(--spacing-sm); align-items: flex-end; justify-content: center; }
+.sx-objhead-doors { display: flex; gap: var(--spacing-sm); flex: none; }
+.ln.sx-objacts { gap: var(--spacing-md); flex-wrap: wrap; row-gap: var(--spacing-xs); min-height: 24px; }
+.sx-objacts > .sui-screen-btn { margin: 0; }
+.sx-objacts-why { flex: 0 1 auto; min-width: 0; }
+.sx-obj-foot { display: flex; flex-direction: column; gap: var(--spacing-sm); margin-top: auto; min-width: 0; }
+/* A: a picker in a ticket (whom to guard, what to fire on, a type to build, a station) takes the ticket's whole width,
+   under its label. */
+.sx-ticket-rows > .sui-data-card-body > .sx-ticket-row > .ob-pick { grid-column: 1 / -1; text-align: start; gap: 0; }
+.ob-pick > .sui-radio-container > label { white-space: normal; }
+select.ob-lead { width: 100%; min-width: 0; }
+/* A: a struct row's pick on a planet's STRUCTS tab: the SUI checkbox at half size (as Armada's roster draws it). */
+.ob-pickone.sui-checkbox-container { flex: none; display: block; width: 16px; height: 16px; }
+.ob-pickone > .sui-checkbox, .ob-pickone > .sui-checkbox-display { width: 16px; height: 16px; }
+.ob-pickone > .sui-checkbox { margin: 0; cursor: pointer; }
+.ob-pickone > .sui-checkbox-display { background-size: 100% 100%; image-rendering: pixelated; }
+.ob-pickone > label { display: none; }
+
+/* ── A2: the object pages' gaps (charts, the title's next rung, the portrait layers) ── */
+/* A day a series has no reading for keeps its place, drawn as nothing (absent is not zero). */
+.sx-bars > i[data-none] { visibility: hidden; }
+/* The title's next rung, under the title: 2,418 α OF 10,000 α. */
+.ln.sx-dossier-rung { gap: var(--spacing-sm); min-height: 0; }
+.ln.sx-dossier-rung:empty { display: none; }
+/* A portrait layer's row on IDENTITY: the stepper keeps its own width. */
+[data-layer] > .sui-input-stepper { flex: none; }
+[data-layer] > :first-child { flex: none; width: 96px; }
+[data-layer] > :nth-child(3) { flex: none; width: 48px; }

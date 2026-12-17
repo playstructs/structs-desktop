@@ -736,6 +736,11 @@ async fn board_invoke(
                 crate::mcp::raid_view::rally_activity::mcp_rally_activity(planet, from, to, page).await),
             _ => err_json("Planet, rally period and valid history page required.".into()),
         },
+        // X3: one raid played back (a read, like the log above).
+        "mcp_raid_replay" => match (s("planetId"), body.get("endBlock").and_then(|v| v.as_u64())) {
+            (Some(p), Some(b)) => from_result(crate::mcp::raid_view::replay::mcp_raid_replay(p, b).await),
+            _ => err_json("planetId and endBlock required".into()),
+        },
         "mcp_raid_log" => match s("planetId") {
             Some(p) => from_result(
                 crate::mcp::raid_view::mcp_raid_log(
@@ -746,8 +751,72 @@ async fn board_invoke(
             ),
             None => err_json("planetId required".into()),
         },
+        // R4: reads (app round 5) — mcp/r4_reads.rs. Reads only, as the raid state above.
+        "mcp_raid_race" => match s("planetId") {
+            Some(p) => from_result(crate::mcp::r4_reads::mcp_raid_race(p, s("raiderId")).await),
+            None => err_json("planetId required".into()),
+        },
+        "mcp_guard_web" => from_result(crate::mcp::r4_reads::mcp_guard_web().await),
+        "mcp_hits_us" => match (s("lead"), serde_json::from_value::<Vec<String>>(body["planets"].clone())) {
+            (Some(lead), Ok(planets)) => from_result(crate::mcp::r4_reads::mcp_hits_us(lead, planets).await),
+            _ => err_json("lead and planets required".into()),
+        },
+        "mcp_in_reach" => match (s("planetId"), s("structId")) {
+            (Some(p), Some(sid)) => from_result(crate::mcp::r4_reads::mcp_in_reach(p, sid, s("weapon")).await),
+            _ => err_json("planetId and structId required".into()),
+        },
+        "mcp_behaviour_from_layout" => from_result(
+            crate::mcp::r4_reads::mcp_behaviour_from_layout(
+                serde_json::from_value(body["units"].clone()).ok(),
+                s("battle"),
+                s("base"),
+                s("id").unwrap_or_default(),
+                s("label").unwrap_or_default(),
+            )
+            .await,
+        ),
+        // AS (app round 8): the siege plan for a shut planet — mcp/siege_plan.rs. A read, as the raid state above.
+        "mcp_siege_plan" => match s("planetId") {
+            Some(p) => from_result(crate::mcp::siege_plan::mcp_siege_plan(p, s("lead")).await),
+            None => err_json("planetId required".into()),
+        },
+        // G1 + G2 (app round 5): the guild power ask (posts into the guild room as the primary, as rallies do)
+        // and the entry-station join record (a read).
+        "mcp_power_ask_preview" => from_result(crate::matrix::power_ask::mcp_power_ask_preview().await),
+        "mcp_power_ask_send" => match body.get("needMw").and_then(|v| v.as_f64()) {
+            Some(n) => from_result(crate::matrix::power_ask::mcp_power_ask_send(n).await),
+            None => err_json("needMw required".into()),
+        },
+        "mcp_power_ask_state" => from_result(crate::matrix::power_ask::mcp_power_ask_state().await),
+        "mcp_power_ask_done" => match s("eventId") {
+            Some(e) => from_result(crate::matrix::power_ask::mcp_power_ask_done(e).await),
+            None => err_json("eventId required".into()),
+        },
+        "mcp_entry_stayed" => from_result(crate::mcp::join_record::mcp_entry_stayed(s("guildId")).await),
+        // R2: reads (app round 5) — mcp/r2_reads.rs. Reads only.
+        "mcp_token_holders" => match s("guildId") {
+            Some(g) => from_result(crate::mcp::r2_reads::mcp_token_holders(g).await),
+            None => err_json("guildId required".into()),
+        },
+        "mcp_alpha_days" => from_result(
+            crate::mcp::r2_reads::mcp_alpha_days(s("player"), body.get("days").and_then(|v| v.as_u64()).map(|n| n as u32)).await,
+        ),
+        "mcp_proof_worth" => {
+            use tauri::Manager;
+            from_result(crate::mcp::r2_reads::mcp_proof_worth(st.app.state::<Arc<TaskRegistry>>(), serde_json::from_value(body["extra"].clone()).ok()).await)
+        }
+        "mcp_guild_raiders" => match s("guild") {
+            Some(g) => from_result(crate::mcp::r2_reads::mcp_guild_raiders(g).await),
+            None => err_json("guild required".into()),
+        },
         // Opening a native window is meaningless over the web path: the window
         // would appear on the HOST's screen, not the remote viewer's.
+        // X3: the web copy opens the map page in a tab itself (objects.js replayRaid, `?raid=`); a native window is not its to open.
+        "mcp_raid_view_open_raid" => err_json(
+            "Spectator windows are native — they open on the machine running Structs, \
+             not in this browser. Open the raid there to watch it."
+                .into(),
+        ),
         "mcp_raid_view_open" => err_json(
             "Spectator windows are native — they open on the machine running Structs, \
              not in this browser. Open the raid there to watch it."
@@ -1208,9 +1277,42 @@ async fn board_invoke(
             Some(act) => from_result(crate::mcp::power_grid::preview(&act, body.get("args").unwrap_or(&Value::Null)).await),
             None => err_json("act required".into()),
         },
+        "mcp_access" => from_result(crate::mcp::access::guild(s("guild")).await),
+        "mcp_access_station" => match s("station") {
+            Some(id) => from_result(crate::mcp::access::station(&id, s("guild")).await),
+            None => err_json("which substation?".into()),
+        },
+        "mcp_access_player" => match (s("guild"), s("player")) {
+            (Some(g), Some(p)) => from_result(crate::mcp::access::player(&g, &p).await),
+            _ => err_json("a guild and a player are required".into()),
+        },
+        "mcp_access_preview" => from_result(crate::mcp::access::preview(body.get("changes").unwrap_or(&Value::Null)).await),
+        "mcp_access_set" => match s("reviewed") {
+            Some(key) => from_result(crate::mcp::access::execute(&st.app, body.get("changes").unwrap_or(&Value::Null), &key).await),
+            None => err_json("a reviewed change is required".into()),
+        },
         "mcp_grid_act" => match (s("act"), s("reviewed")) {
             (Some(act), Some(key)) => from_result(crate::mcp::power_grid::execute(&st.app, &act, body.get("args").unwrap_or(&Value::Null), &key).await),
             _ => err_json("a reviewed act is required".into()),
+        },
+        // R: signers (app round 5): the token is the operator, as for the grid acts.
+        "mcp_chain_act_preview" => match s("act") {
+            Some(act) => from_result(crate::mcp::chain_acts::preview(&act, body.get("args").unwrap_or(&Value::Null)).await),
+            None => err_json("act required".into()),
+        },
+        "mcp_chain_act_sign" => match (s("act"), s("reviewed")) {
+            (Some(act), Some(key)) => from_result(crate::mcp::chain_acts::execute(&st.app, &act, body.get("args").unwrap_or(&Value::Null), &key).await),
+            _ => err_json("a reviewed act is required".into()),
+        },
+        "mcp_devices" => from_result(crate::mcp::chain_acts::devices(s("player")).await),
+        "mcp_device_code_create" => from_result(crate::mcp::chain_acts::code_create().await),
+        "mcp_device_pending" => match (s("code"), s("activationId")) {
+            (Some(c), Some(a)) => from_result(crate::mcp::chain_acts::pending(&c, &a).await),
+            _ => err_json("code + activationId required".into()),
+        },
+        "mcp_device_code_deny" => match (s("code"), s("activationId")) {
+            (Some(c), Some(a)) => from_result(crate::mcp::chain_acts::code_deny(&c, &a).await),
+            _ => err_json("code + activationId required".into()),
         },
         "terminal_contribute_power" => match serde_json::from_value(body["plan"].clone()) {
             Ok(plan) => from_result(crate::mcp::contribution::contribute(&st.app, plan).await),
@@ -1225,12 +1327,13 @@ async fn board_invoke(
             .await,
         ),
         "mcp_energy_rent" => from_result(
-            crate::mcp::energy_card::mcp_energy_rent_impl(
+            crate::mcp::energy_card::mcp_energy_rent_for(
                 st.app.clone(),
                 s("providerId").unwrap_or_default(),
                 body.get("capacity").and_then(|v| v.as_u64()).unwrap_or(0),
                 body.get("duration").and_then(|v| v.as_u64()).unwrap_or(0),
                 s("substationId"),
+                s("ownerId"),
             )
             .await,
         ),
@@ -1910,6 +2013,15 @@ async fn board_invoke(
             Some(e) => from_result(crate::mcp::guild_command::mcp_rally_tally(e, s("guildId"), s("roomId"), s("userId")).await),
             None => err_json("eventId required".into()),
         },
+        // Z2 (app round 5): answering and claiming a rally as the founder account a session key names.
+        "mcp_rally_answer_as" => match (s("guild_id"), s("event_id"), s("answer")) {
+            (Some(g), Some(e), Some(a)) => from_result(crate::mcp::guild_command::mcp_rally_answer_as(g, e, a, flag("on")).await),
+            _ => err_json("guild_id, event_id and answer required".into()),
+        },
+        "mcp_rally_claim_as" => match (s("guild_id"), s("event_id")) {
+            (Some(g), Some(e)) => from_result(crate::mcp::guild_command::mcp_rally_claim_as(g, e, flag("release")).await),
+            _ => err_json("guild_id and event_id required".into()),
+        },
         "mcp_guild_priority_set" => match opt("item") {
             Some(i) => from_result(crate::mcp::guild_command::mcp_guild_priority_set(i, num("untilMs"), flag("undo")).await),
             None => err_json("item required".into()),
@@ -1990,7 +2102,9 @@ mod route_tests {
         "mcp_status", "mcp_tray_catalogue", "remote_image",
         "mcp_signer_for", "mcp_held_guilds", "mcp_ui_prefs", "mcp_ui_prefs_set",
         "mcp_grid", "mcp_grid_stations", "mcp_grid_station", "mcp_grid_preview", "mcp_grid_act",
+        "mcp_chain_act_preview", "mcp_chain_act_sign", "mcp_devices", "mcp_device_code_create", "mcp_device_pending", "mcp_device_code_deny",
         "mcp_power_overview", "mcp_power_outlook", "mcp_power_losses", "mcp_power_rented",
+        "mcp_access", "mcp_access_station", "mcp_access_player", "mcp_access_preview", "mcp_access_set",
         "terminal_guild_bank_quote", "terminal_guild_bank_convert", "mcp_founders", "mcp_founder_label",
         "mcp_invite_lookup", "mcp_invites", "mcp_invite_send", "mcp_invite_state", "mcp_invite_withdraw", "mcp_invite_decline", "mcp_invite_accept",
         "mcp_invite_prepare", "mcp_invite_accounts", "mcp_invite_discard", "mcp_invite_admit", "mcp_member_preview", "mcp_member_set",
@@ -2005,6 +2119,7 @@ mod route_tests {
         "matrix_rally_post", "mcp_guild_command", "mcp_rally_answer", "mcp_rally_claim", "mcp_rally_tally",
         "mcp_guild_priority_set", "mcp_war_plan_publish", "mcp_war_plan_preview", "mcp_war_plan_adopt",
         "mcp_war_plan_decline", "mcp_guild_ladder_set",
+        "mcp_rally_answer_as", "mcp_rally_claim_as", // Z2
         "mcp_doctrine", "mcp_doctrine_versions", "mcp_doctrine_decisions", "mcp_doctrine_save", "mcp_doctrine_restore", "mcp_doctrine_undo", "mcp_doctrine_replay", "mcp_doctrine_fights",
         "mcp_doctrine_by_us", "mcp_doctrine_pick_replay",
         "mcp_replicant_work", "mcp_replicant_work_open", "mcp_replicant_work_close",

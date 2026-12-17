@@ -383,6 +383,46 @@ impl GuildApiClient {
         serde_json::from_str(&text).map_err(|e| format!("Guild API JSON parse error: {e} (body: {text})"))
     }
 
+    // R: signers (app round 5) — a session-gated write, for device pairing.
+    /// `POST` / `PUT` / `DELETE` a session-gated route and return the whole
+    /// envelope. One login retry, exactly as `get` does.
+    pub(crate) async fn send_authed(&self, method: reqwest::Method, path: &str, body: Option<&Value>) -> Result<Value, String> {
+        match self.send_authed_once(method.clone(), path, body).await {
+            Err(e) if Self::is_auth_error(&e) => {
+                if crate::mcp::guild_auth::recover(self).await {
+                    self.send_authed_once(method, path, body).await
+                } else {
+                    Err(e)
+                }
+            }
+            other => other,
+        }
+    }
+
+    async fn send_authed_once(&self, method: reqwest::Method, path: &str, body: Option<&Value>) -> Result<Value, String> {
+        let url = self.build_url(path);
+        note_request(&url);
+        let mut req = http().request(method, &url);
+        if let Some(b) = body {
+            req = req.json(b);
+        }
+        let resp = req.send().await.map_err(|e| format!("Guild API HTTP error: {e}"))?;
+        let status = resp.status();
+        let text = resp.text().await.map_err(|e| format!("Guild API read error: {e}"))?;
+        if !status.is_success() {
+            return Err(format!("Guild API {} {}: {}", status.as_u16(), url, text));
+        }
+        let env: Value = serde_json::from_str(&text).map_err(|e| format!("Guild API JSON parse error: {e} (body: {text})"))?;
+        if env.get("success").and_then(Value::as_bool) != Some(true) {
+            let errors = env.get("errors").cloned().unwrap_or(Value::Null);
+            if errors.get("authentication_error").is_some() {
+                return Err("Guild API requires login — sign in via the Structs app first".into());
+            }
+            return Err(format!("the guild refused it: {}", envelope_error_text(&env).unwrap_or_else(|| errors.to_string())));
+        }
+        Ok(env)
+    }
+
     /// Whether an error from the client means "no session" — the guild's
     /// `authentication_error` envelope, or a bare 401.
     fn is_auth_error(e: &str) -> bool {
