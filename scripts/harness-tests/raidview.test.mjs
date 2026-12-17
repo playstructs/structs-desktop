@@ -9,7 +9,7 @@
 import { JSDOM } from 'jsdom';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, resolve } from 'node:path';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const harness = resolve(repo, 'frontend', '_harness_raid.html');
@@ -2188,6 +2188,39 @@ async function boot6c(qs, reduce) {
   check('framed, the bar under the board takes room only while it holds a notice', /html\[data-embed\] #rv-foot \{ padding: 0; border-top-width: 0; \}/.test(html));
   check('no number chip is styled over a unit', !/\.rv-ord/.test(html));
   RV._applySnapshot({ generation: st.generation, snapshot: Object.assign({}, was, { fetched_at_ms: Date.now() + 2000 }) });
+}
+
+/* Which structs idle.
+ *
+ * The game decides this from chain attributes (StructType.hasActiveLoopAnimation
+ * calls hasPlanetaryMining/Refinery/PowerGeneration), so it cannot be read off
+ * the source — but a loop can only play if its bundle ships. The folders under
+ * the game's active_loop are therefore the list, and ours must equal it exactly:
+ * a missing slug idles nothing, a surplus one requests a 404. Upstream added
+ * command_ship on 2026-12-08 and nothing here noticed.
+ */
+{
+  const dir = resolve(repo, 'structs-webapp/src/public/lottie/active_loop');
+  const bundles = readdirSync(dir, { withFileTypes: true })
+    .filter((e) => e.isDirectory()).map((e) => e.name).sort();
+  check('the game ships active-loop bundles', bundles.length > 0, bundles.join(', '));
+
+  // Just the literal, from the opening brace/bracket to its close.
+  const slugsOf = (text, open, close) => {
+    const from = text.indexOf(open);
+    if (from < 0) return ['<no ' + open + '>'];
+    const body = text.slice(from + open.length, text.indexOf(close, from));
+    return [...body.matchAll(/[a-z_]+/g)].map((m) => m[0]).sort();
+  };
+  const rv = readFileSync(resolve(repo, 'frontend/raidview.js'), 'utf8');
+  const idleTypes = slugsOf(rv, 'var IDLE_TYPES = {', '};');
+  check('Raid View idles exactly the structs the game has a bundle for',
+    idleTypes.join(',') === bundles.join(','), 'ours: ' + idleTypes.join(', '));
+
+  const cat = readFileSync(resolve(repo, 'frontend/sound-catalogue.js'), 'utf8');
+  const idleSlugs = slugsOf(cat, 'var IDLE_SLUGS = [', '];');
+  check('…and the ambient cue list mirrors it, as its comment claims',
+    idleSlugs.join(',') === bundles.join(','), 'ours: ' + idleSlugs.join(', '));
 }
 
 console.log(failures ? failures + ' failure(s)' : 'all checks passed');

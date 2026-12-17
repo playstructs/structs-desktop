@@ -72,7 +72,7 @@
   var STEALTH_SLUGS = ['stealth_bomber', 'submersible'];
   var INDUSTRY_SLUGS = ['ore_extractor', 'ore_refinery'];
   // Types the Map Viewer runs an idle loop for (raidview.js IDLE_TYPES).
-  var IDLE_SLUGS = ['field_generator', 'jamming_satellite', 'orbital_shield_generator', 'ore_bunker', 'ore_extractor', 'ore_refinery'];
+  var IDLE_SLUGS = ['command_ship', 'field_generator', 'jamming_satellite', 'orbital_shield_generator', 'ore_bunker', 'ore_extractor', 'ore_refinery'];
 
   var AMBITS = ['space', 'air', 'land', 'water'];
   var CLASSES = ['cannon', 'gatling', 'missile', 'torpedo'];

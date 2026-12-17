@@ -39,5 +39,31 @@ check('every id in the webapp game template is in frontend/index.html',
 // The one that broke startup, named so a future edit cannot drop it quietly.
 check('the right-hand nav container exists', local.has('menu-page-nav-right-items'));
 
+// The ids above come from the game template, but that template extends
+// base.html.twig, which owns the <head>: the stylesheets and the webfont. A
+// change there is invisible to the id check — webapp d6dafd1e asked Google for
+// Inter at four weights and ours still asked for one, so every 500/800 rule in
+// the new main.css would have been drawn with a synthesised face.
+console.log('\n— the page head (base.html.twig)');
+{
+  const base = readFileSync(root + '/structs-webapp/src/templates/base.html.twig', 'utf8');
+  const head = (src) => src.slice(0, src.indexOf('</head>'));
+  const links = (src) => [...head(src).matchAll(/<link\b[^>]*href="([^"{}]+)"[^>]*>/g)].map((m) => m[1]);
+
+  const theirs = links(base);
+  const mine = links(ours);
+  check('the webapp base template has head links to compare', theirs.length >= 4, `found ${theirs.length}`);
+
+  // Ours adds its own stylesheets; it must not be missing any of the game's.
+  const absent = theirs.filter((h) => !mine.includes(h));
+  check('every stylesheet and font the game asks for is on our page',
+    absent.length === 0, 'missing: ' + absent.join(', '));
+
+  // Called out by name: the weights decide whether the game's type renders.
+  const font = theirs.find((h) => h.includes('fonts.googleapis.com/css2'));
+  check('the webfont request matches the game exactly',
+    !!font && mine.includes(font), font ? 'want ' + font : 'the game no longer asks for a Google font');
+}
+
 console.log(failures ? `\n${failures} failure(s)` : '\nall passed');
 process.exit(failures ? 1 : 0);

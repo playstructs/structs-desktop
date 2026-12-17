@@ -3296,8 +3296,8 @@
    * behind combat: an active_loop is (re)started only while the queue is idle,
    * so it can never interleave with a fight. */
   var IDLE_TYPES = {
-    field_generator: 1, jamming_satellite: 1, orbital_shield_generator: 1,
-    ore_bunker: 1, ore_extractor: 1, ore_refinery: 1,
+    command_ship: 1, field_generator: 1, jamming_satellite: 1,
+    orbital_shield_generator: 1, ore_bunker: 1, ore_extractor: 1, ore_refinery: 1,
   };
   var idleAnims = {};
   function startIdle(s) {

@@ -109,5 +109,42 @@ function game({ saveFails = false, signupOk = true, mode = 'DEFAULT', hasMnemoni
   check('preview mode renders the real page', g.rendered.at(-1) === 'Auth/signupRecoveryKeyCreation' && g.log.length === 0);
 }
 
+// ── the webapp's own signup, which this module reaches into ────────────────
+// Every check above drives our fake router, so all of them would still pass if
+// the game renamed a screen — and the player would walk through the real
+// recovery-key pages and end up with an account whose key was saved to no file.
+// Pin the names to the game's own source instead. (d6dafd1e rewrote this whole
+// stretch and added a picture step in the middle of it.)
+{
+  console.log('\n— the game still names these screens');
+  const webapp = root + '/structs-webapp/src/js';
+  const authController = readFileSync(webapp + '/controllers/AuthController.js', 'utf8');
+  const skipped = src.slice(src.indexOf('var SKIPPED = {'), src.indexOf('var fallback'));
+  const pages = [...skipped.matchAll(/^\s{4}([A-Za-z]+):\s*true,/gm)].map((m) => m[1]);
+  check('the skip list is read from the module, not restated here', pages.length >= 5, pages.join(', '));
+  for (const page of pages) {
+    check(`Auth still routes ${page}()`, new RegExp('^\\s{2}' + page + '\\s*\\(', 'm').test(authController),
+      'the game renamed or dropped it — the recovery screens would render and no key file would be written');
+  }
+
+  // The hook only ever fires if signup still enters the stretch at a skipped
+  // page. SetUsername is the way in.
+  const setUsername = readFileSync(webapp + '/view_models/signup/SetUsernameViewModel.js', 'utf8');
+  const entry = /goto\('Auth',\s*'([A-Za-z]+)'\)/.exec(setUsername);
+  check('the name step still hands off to a screen we skip', !!entry && pages.includes(entry[1]),
+    entry ? entry[1] : 'no goto found');
+
+  // complete() reimplements what the Confirm screen's submit does. If the game
+  // starts doing more there, ours quietly does less.
+  const confirm = readFileSync(webapp + '/view_models/signup/RecoveryKeyConfirmationViewModel.js', 'utf8');
+  const submit = confirm.slice(confirm.indexOf('const submitBtnHandler'), confirm.indexOf('getSubmitBtn().addEventListener'));
+  check('Confirm still creates the account with authManager.signup(mnemonic)',
+    /authManager\.signup\(this\.gameState\.mnemonic\)/.test(submit));
+  check('…and still saves the game state itself', /this\.gameState\.save\(\)/.test(submit));
+  const awaited = [...submit.matchAll(/this\.(authManager|gameState)\.([A-Za-z]+)\(/g)].map((m) => m[1] + '.' + m[2]);
+  check('…and does nothing else to either that complete() would miss',
+    awaited.every((c) => ['authManager.signup', 'gameState.save'].includes(c)), awaited.join(', '));
+}
+
 console.log(failures ? `\n${failures} failure(s)` : '\nall checks passed');
 process.exit(failures ? 1 : 0);
