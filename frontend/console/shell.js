@@ -391,17 +391,74 @@
     }
     return null;
   }
-  /* An old address, or an object with no room before it, is rewritten once to the page over the room last shown.
-     True when the address changed. (`find` opens the menu with the words typed.) */
+  /* ── R10G: an object opened from OUTSIDE this window lands in its home room ──────────────────────────────────────
+     The map window, ⌘K over the game, the Comms windows and notifications hand an object over as #lab/dossier/<id>
+     (or #@<id>). Those open in the room that owns the kind, not over whatever room was last on screen:
+       player   → ARMADA ▸ TARGETS (a rival) · ARMADA ▸ ROSTER (you, your replicants) · GUILD ▸ MEMBERS (a guild-mate)
+       planet · fleet · struct → ARMADA        guild → GUILD ▸ DIPLOMACY (your own: the Guild room)
+       substation · allocation · offer · rental · reactor → ENERGY        device → SYSTEM ▸ ACCOUNTS
+     Inside the Console (a link or button pressed here, ⌘K in this window) an object still opens in place. */
+  let insideAt = 0;
+  const markInside = () => { insideAt = Date.now(); };
+  document.addEventListener('click', markInside, true);
+  const inside = () => Date.now() - insideAt < 1500;
+  const HOME_OF_KIND = { 2: '#armada', 5: '#armada', 9: '#armada', 3: '#energy/power', 7: '#energy/power', 4: '#energy/stations', 6: '#energy/allocations', 10: '#energy/market', 11: '#energy/offers', 8: '#settings/accounts' };
+  /* Only a room this window has; else the room last shown. */
+  const homeOr = h => { const r = String(h || '').replace(/^#/, '').split('/')[0]; return rooms.has(ALIAS[r] ? ALIAS[r][0] : r) ? h : lastBase(); };
+  const recordOf = async id => { const a = await S.objectRecords([id]), r = ((a && a.records) || []).find(x => x && x.id === id); return r && r.record && !r.error ? r.record : null; };
+  async function playerHome(id) {
+    /* F11: the three reads at once (one round trip, not two), so the home is known sooner and the screen on show is
+       kept the shorter while it is read. */
+    const soft = f => Promise.resolve().then(f).catch(() => null);
+    const [me, roster, rec] = await Promise.all([soft(() => S.accountContext()), soft(() => S.rosterNow()), soft(() => recordOf(id))]), mine = me && me.player_id;
+    if (id === 'me' || (mine && id === mine)) return '#armada/roster';
+    if (roster && Array.isArray(roster.rows) && roster.rows.some(r => r && r.player_id === id)) return '#armada/roster';
+    let gid = rec && rec.Player ? rec.Player.guildId : null;
+    if (gid == null) { const p = await Promise.resolve().then(() => S.playerProfile(id)).catch(() => null); gid = p && p.entity && p.entity.Player ? p.entity.Player.guildId : null; }
+    return me && /^0-\d{1,9}$/.test(String(me.guild_id || '')) && gid === me.guild_id ? '#guild/members' : '#armada/targets';
+  }
+  async function guildHome(id) {
+    const me = await Promise.resolve().then(() => S.accountContext()).catch(() => null);
+    return me && me.guild_id === id ? '#guild' : '#guild/diplomacy';
+  }
+  /* The home room of an object: a string now, or a promise of one (a player's and a guild's need a read). */
+  function homeOf(id) {
+    if (id === 'me') return '#armada/roster';
+    const m = /^(\d{1,2})-\d{1,9}$/.exec(String(id || '')), k = m ? Number(m[1]) : -1;
+    if (k === 1) return { wait: playerHome(id), now: '#armada/targets' };
+    if (k === 0) return { wait: guildHome(id), now: '#guild/diplomacy' };
+    return HOME_OF_KIND[k] || lastBase();
+  }
+  let homePending = '';
+  /* An old address, or an object with no room before it, is rewritten once: from outside to the object's home room
+     (R10G), from inside to the page over the room last shown. True when the address changed; 'wait' while the home is
+     being read (the route is drawn once it is). (`find` opens the menu with the words typed.) */
   function objectAlias() {
     const parts = rawParts();
-    let hash = null, find = null;
+    let hash = null, find = null, id = null, tail = '';
     const root = ALIAS[parts[0]] ? ALIAS[parts[0]][0] : parts[0];
     if (root === 'lab' && ['dossier', 'record', 'lookup'].includes(parts[1])) {
       const t = oldTarget(parts.slice(1));
       if (t && t.find != null) { hash = lastBase(); find = t.find; }
-      else if (t) hash = lastBase() + '/@' + enc(t.id || 'me') + (t.view && t.view !== 'overview' ? '/' + t.view : '') + (t.other ? '/' + enc(t.other) : '');
-    } else if (parts[0] && parts[0][0] === '@') hash = lastBase() + '/@' + parts.map(enc).join('/').slice(3);
+      else if (t) { id = t.id || 'me'; tail = '/@' + enc(id) + (t.view && t.view !== 'overview' ? '/' + t.view : '') + (t.other ? '/' + enc(t.other) : ''); }
+    } else if (parts[0] && parts[0][0] === '@') { id = parts[0].slice(1); tail = '/@' + parts.map(enc).join('/').slice(3); }
+    if (id != null) {
+      const home = inside() ? lastBase() : homeOf(id);
+      if (typeof home === 'string') hash = homeOr(home) + tail;
+      else {
+        const asked = location.hash;
+        if (homePending === asked) return 'wait';
+        homePending = asked;
+        const late = new Promise(res => setTimeout(() => res(home.now), 2500));
+        Promise.race([home.wait.catch(() => home.now), late]).then(h => {
+          if (homePending === asked) homePending = '';
+          if (location.hash !== asked) return;
+          try { history.replaceState(history.state, '', homeOr(h) + tail); } catch (e) { location.hash = homeOr(h) + tail; return; }
+          route();
+        });
+        return 'wait';
+      }
+    }
     if (hash == null) return false;
     try { history.replaceState(history.state, '', hash); } catch (e) { location.hash = hash; return true; }
     if (find != null) setTimeout(() => menu(find), 0);
@@ -513,7 +570,8 @@
   function route() {
     /* A map is a window of its own: the screen on show stays (on a cold start, the first screen is drawn). */
     if (mapRoute() && state.room) return;
-    objectAlias();
+    /* (R10G: an object from outside waits for its home room to be read; the screen on show stays until then.) */
+    if (objectAlias() === 'wait') return;
     /* The same screen read again (after an act, or by its own watch) is not a wait: what is on show stays put. */
     const again = state.shown === location.hash && !!state.room;
     state.shown = location.hash;
@@ -955,7 +1013,8 @@
       render(fit, close) {
         mounted = window.ConsoleMenu.mount(fit, {
           close,
-          go: r => Shell.go('#' + r),
+          /* (R10G: a pick here opens in place, as a press in this window does.) */
+          go: r => { markInside(); Shell.go('#' + r); },
           needs,
           holdAll: () => needs({ focus: 'hold' }),
           directory: true,

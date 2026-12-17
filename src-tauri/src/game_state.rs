@@ -34,8 +34,9 @@ pub struct GameStateSync {
 
 /// Milliwatts per watt. The chain counts power in MILLIWATTS; the webapp's
 /// player and struct-type figures (`load`, `structs_load`, `capacity`,
-/// `connection_capacity`, `passive_draw`) are divided by its ENERGY precision
-/// (1000) into WATTS before the game window pushes them here.
+/// `connection_capacity`, `passive_draw`, `build_draw`) are divided by its
+/// ENERGY precision (1000) into WATTS before the game window pushes them here
+/// (the Guild API keeps the raw milliwatts beside them as `*_p`).
 pub const MW_PER_W: f64 = 1000.0;
 
 impl GameStateSync {
@@ -53,6 +54,11 @@ impl GameStateSync {
         self.capacity_secondary = up(self.capacity_secondary);
         for t in self.struct_types.values_mut() {
             t.passive_draw = up(t.passive_draw);
+            // The build draw too: the mirror's `build_headroom`, the power
+            // outlook and the build preview weigh it against milliwatt load.
+            // Only the watt figure is multiplied; one already in milliwatts
+            // (`build_draw_mw`) is taken as it is, and wins when both came.
+            t.build_draw = t.build_draw_mw.take().or_else(|| t.build_draw.map(|w| w.saturating_mul(MW_PER_W as u64)));
         }
         self
     }
@@ -304,8 +310,15 @@ pub struct StructTypeInfo {
     pub default_cosmetic_model_number: Option<String>,
     #[serde(default)]
     pub default_cosmetic_name: Option<String>,
+    /// The build draw. Pushed by the game window as WATTS (the Guild API's
+    /// snake_case `build_draw`); milliwatts once `into_milliwatts` has run.
     #[serde(default)]
     pub build_draw: Option<u64>,
+    /// The build draw when its source gave MILLIWATTS (the Guild API's raw
+    /// `build_draw_p`, or the chain's camelCase `buildDraw`): taken as it is,
+    /// never multiplied. Folded into `build_draw` by `into_milliwatts`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build_draw_mw: Option<u64>,
     #[serde(default)]
     pub generating_rate: Option<u64>,
     #[serde(default)]
@@ -930,5 +943,41 @@ mod head_tests {
         assert_eq!(format_power(500_000.0), "0.5KW");
         // Absent stays absent — never a zero.
         assert_eq!(GameStateSync::default().into_milliwatts().load, None);
+    }
+
+    /// The webapp's `build_draw` is watts like `passive_draw` (TutorialStructTypes:
+    /// `build_draw` 50 beside `build_draw_p` 50000). Both cross as milliwatts.
+    #[test]
+    fn build_draw_becomes_milliwatts_too() {
+        let mut types = HashMap::new();
+        types.insert("1".to_string(), StructTypeInfo { id: 1, name: "Command Ship".into(), build_draw: Some(50), passive_draw: Some(50.0), ..Default::default() });
+        types.insert("14".to_string(), StructTypeInfo { id: 14, name: "Ore Extractor".into(), build_draw: Some(500), passive_draw: Some(500.0), ..Default::default() });
+        types.insert("99".to_string(), StructTypeInfo { id: 99, name: "Unsynced".into(), ..Default::default() });
+        let gs = GameStateSync { struct_types: types, ..Default::default() }.into_milliwatts();
+        assert_eq!(gs.struct_types["1"].build_draw, Some(50_000), "50 W Command Ship = 50,000 mW");
+        assert_eq!(gs.struct_types["1"].passive_draw, Some(50_000.0));
+        assert_eq!(gs.struct_types["14"].build_draw, Some(500_000), "500 W extractor = 500,000 mW");
+        assert_eq!(gs.struct_types["99"].build_draw, None, "absent stays absent");
+    }
+
+    /// Each source form the game window pushes, as JSON: the snake_case watt
+    /// figure is multiplied; a milliwatt figure (`build_draw_mw`, from the Guild
+    /// API's `build_draw_p` or the chain's camelCase `buildDraw`) is not.
+    #[test]
+    fn build_draw_converts_only_the_watt_form() {
+        let push = |ty: serde_json::Value| -> Option<u64> {
+            let mut t = serde_json::json!({ "id": 1, "name": "Command Ship", "build_difficulty": 0, "ore_mining_difficulty": 0, "ore_refining_difficulty": 0, "passive_draw": 50.0 });
+            t.as_object_mut().unwrap().extend(ty.as_object().unwrap().clone());
+            let gs: GameStateSync = serde_json::from_value(serde_json::json!({ "current_block_height": 1, "structs": {}, "struct_types": { "1": t } })).unwrap();
+            gs.into_milliwatts().struct_types["1"].build_draw
+        };
+        assert_eq!(push(serde_json::json!({ "build_draw": 50 })), Some(50_000), "snake_case watts × 1000");
+        assert_eq!(push(serde_json::json!({ "build_draw_mw": 50_000 })), Some(50_000), "camelCase buildDraw / build_draw_p milliwatts as they are");
+        assert_eq!(push(serde_json::json!({ "build_draw": 50, "build_draw_mw": 50_000 })), Some(50_000), "milliwatts win; never 50,000,000");
+        assert_eq!(push(serde_json::json!({ "build_draw_mw": 500_000 })), Some(500_000), "the 500 W extractor from the chain's buildDraw");
+        assert_eq!(push(serde_json::json!({})), None, "absent stays absent");
+        // Converted once: the milliwatt field is spent, nothing left to fold again.
+        let gs = GameStateSync { struct_types: HashMap::from([("1".to_string(), StructTypeInfo { build_draw_mw: Some(50_000), ..Default::default() })]), ..Default::default() }.into_milliwatts();
+        assert_eq!((gs.struct_types["1"].build_draw, gs.struct_types["1"].build_draw_mw), (Some(50_000), None));
     }
 }

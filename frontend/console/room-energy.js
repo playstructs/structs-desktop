@@ -99,11 +99,14 @@
     },
     /* What an agreement costs: capacity (mW) × blocks × rate (base units per mW per block), exact, in base units. */
     cost(capacityMw, blockCount, rateAmount) { return (whole(capacityMw) * whole(blockCount) * BigInt(String(rateAmount))).toString(); },
-    /* Where rented power can land: the station you are on first, then the ones you run, feed or have replicants on. */
-    async landing() {
+    /* Where rented power can land: the station you are on first, then the ones you run, feed or have replicants on.
+       R10E: never the seller's own station. A rental's allocation comes FROM it (keeper msg_server_agreement_open.go)
+       and the chain refuses landing it back there (source_destination_match), after the rent is paid. */
+    landsOn(rows, seller) { return (rows || []).filter(s => s && s.id && s.id !== seller); },
+    async landing(seller) {
       const [e, allocs, subs] = await Promise.all([S.energy(), soft(S.allocations()), soft(S.energySubstations())]);
       const joined = e.substation && e.substation.id;
-      return stationRows(subs, null, e, allocs).filter(s => !s.closing && (s.joined || s.run || s.fed || s.yours)).sort((a, b) => (b.id === joined) - (a.id === joined))
+      return this.landsOn(stationRows(subs, null, e, allocs).filter(s => !s.closing && (s.joined || s.run || s.fed || s.yours)), seller).sort((a, b) => (b.id === joined) - (a.id === joined))
         .map(s => ({ id: s.id, name: s.name || null, role: role(s), joined: s.id === joined, capacity_mw: s.capacity_mw, load_mw: s.load_mw, connections: s.connections, share_mw: s.share_mw, connection_max_mw: s.connection_max_mw }));
     },
   };
@@ -733,6 +736,11 @@
   const perDay = (v, t) => (!known(v) ? K.L('—') : G(Number(v) < 100 ? Number(Number(v).toPrecision(3)) : Math.round(Number(v)), t));
   /* What ending a rental early holds back, by offer (read once from its chain record, B2). */
   const PENALTY = new Map();
+  /* R10E: a rental never lands on the station that sells it (the chain refuses, source_destination_match, after
+     the rent is paid). With nowhere else to land, RENT is shut and the fix is to connect elsewhere. */
+  const NOT_SELLERS = ' · NOT THE SELLER\'S';
+  const noLanding = seller => K.col(K.alert('CANNOT LAND ON ' + seller + ' · THE SELLER\'S STATION', 'destructive'), K.L('CHAIN: SOURCE DESTINATION MATCH', 'hint'),
+    opt('CONNECT TO ANOTHER STATION', 'OR LAND IT ON ONE YOU RUN', 'STATIONS', '#energy/stations'));
   const shut = p => (p.policy === 'guildMarket' ? 'GUILD ONLY' : p.policy === 'closedMarket' || (p.provider && p.provider.open === false) ? 'CLOSED' : 'TERMS UNREAD');
   function market(ctx, rest) {
     ctx.load(async () => {
@@ -820,6 +828,9 @@
       const price30 = M.priceMonth();
       function quote(p) {
         const t = p.provider || {}, ok = forRent(p), left = leftOf(p), max = most(p);
+        /* R10E: this offer's landings leave out its own station; a landing there moves to the next one. */
+        const seller = t.substation_id || null, here = EnergyMath.landsOn(lands, seller);
+        if (!here.some(s => s.id === land)) land = (here[0] && here[0].id) || null;
         /* The form opens inside what can be rented: whole watts, never above what the station has left. */
         let watts = Math.max(Math.ceil((t.capacity_min || 0) / 1000), Math.min(Math.ceil((need || 0) / 1000), Math.floor(max / 1000))), dur = t.duration_min || 0;
         const facts = K.col(), price = K.col(), powerHint = K.tight(), blocksHint = K.tight(), go = K.btn('RENT', 'primary', submit);
@@ -851,7 +862,8 @@
           const badW = watts * 1000 < t.capacity_min || watts * 1000 > max, badB = dur < t.duration_min || dur > t.duration_max;
           K.put(powerHint, K.L('POWER · W', 'hint'), K.sp(), K.L(K.up(ws(t.capacity_min) + '–' + ws(max)), badW ? 'destructive' : 'hint'));
           K.put(blocksHint, K.L('BLOCKS', 'hint'), K.sp(), K.L(blocks(t.duration_min) + '–' + blocks(t.duration_max), badB ? 'destructive' : 'hint'));
-          K.put(facts, lands.length > 1 ? null : kvw('LANDS ON', land ? K.link(land, '#energy/stations/@' + land, 'primary') : K.L('NOT CONNECTED', 'destructive')),
+          K.put(facts, here.length > 1 ? null : kvw('LANDS ON', land ? K.tight(K.link(land, '#energy/stations/@' + land, 'primary'), seller ? K.L(NOT_SELLERS.slice(3), 'hint') : null) : K.L(seller && lands.length ? 'NOWHERE BUT ' + seller : 'NOT CONNECTED', 'destructive')),
+            !land && seller && lands.length ? noLanding(seller) : null,
             /* M3: what the offer's station can still give, beside what the offer advertises when that is more. */
             left != null ? kvw('STATION HAS LEFT', W(left, left < (Number(t.capacity_max) || 0) ? 'warning' : null)) : null,
             left != null && left < (Number(t.capacity_max) || 0) ? kvw('OFFER SAYS UP TO', W(t.capacity_max, 'hint')) : null,
@@ -867,9 +879,10 @@
           const cost = total(), capacity = watts * 1000, duration = dur, to = land, g = each();
           Shell.ticket({
             title: 'Rent · ' + ownerName(p), verb: 'RENT',
-            rows: [['PROVIDER', ownerName(p) + ' ' + p.id], ['POWER', W(capacity)], ['BLOCKS', blocks(duration)], ['LASTS', lasts(duration, secs)], ['LANDS ON', to],
+            rows: [['PROVIDER', ownerName(p) + ' ' + p.id], ['POWER', W(capacity)], ['BLOCKS', blocks(duration)], ['LASTS', lasts(duration, secs)], ['LANDS ON', to + (seller ? NOT_SELLERS : '')],
               g ? [to === mine ? 'YOUR SHARE' : 'EACH THERE', K.tight(W(g.now), K.L('→', 'hint'), W(g.after, 'primary'))] : null, ['TOTAL', coin(cost, t.rate_denom, t.denom_label, 'primary', t.denom_display)]].filter(Boolean),
             sign: async () => {
+              if (!to || to === seller) throw Error('Cannot land on ' + seller + ', the seller\'s station (source_destination_match). Pick another station.');
               try {
                 const r = await S.rentEnergy({ player: e.player_id, substation: to, provider: p.id, capacity, duration, terms: { ...t }, ...(to !== mine ? { landing: to } : {}) }, ctx.alive);
                 return { message: r.note || 'RENTED' + (r.agreement_id ? ' · ' + r.agreement_id : '') };
@@ -878,7 +891,7 @@
           }).then(done => { if (!ctx.alive()) return; if (done) ctx.refresh(); else if (refusal) paint(); });
         }
         show();
-        const landing = lands.length > 1 ? K.col(K.L('LANDS ON', 'hint'), ...K.radios('sx-land', lands.slice(0, 5).map(s => [s.id, s.id + ' · ' + role(s)]), land, id => { land = id; show(); })) : null;
+        const landing = here.length > 1 ? K.col(K.L('LANDS ON', 'hint'), ...K.radios('sx-land', here.slice(0, 5).map(s => [s.id, s.id + ' · ' + role(s)]), land, id => { land = id; show(); })) : null;
         const sec = K.sec('QUOTE · ' + ownerName(p), ok ? null : K.alert(shutWhy(p), 'warning'),
           powerHint, field('Capacity in watts', watts, v => { watts = Math.round(v); show(); }), blocksHint, field('Duration in blocks', dur, v => { dur = Math.round(v); show(); }), price, go, landing, facts,
           K.tight(p.owner && p.owner.id ? who(p.owner.id, p.owner.name, 'accent') : null, K.sp(), door(p.id, p.owner && p.owner.id)));
@@ -984,12 +997,21 @@
       return 'refused';
     }
     if (slot) slot.replaceChildren();
+    /* F11: END OFFER closes every rental first: each renter gets their unused collateral back plus your penalty
+       (blocks served × rate × power × your penalty), and only what is left drains to you (provider_cache.go Delete). */
+    const st = action === 'delete' && preview.settlement && typeof preview.settlement === 'object' ? preview.settlement : null;
+    const cs = (amt, t) => coin(amt, st.denom, null, t);
+    const settleRows = st ? [...(st.renters || []).map(r => [nameWords(r.owner) + ' · ' + r.agreement_id,
+      K.tight(W(r.capacity_mw), K.L('· UNUSED BACK', 'hint'), cs(r.unused_back), K.L('· PENALTY', 'hint'), cs(r.penalty, 'destructive')), 'warning']),
+      (st.renters || []).length ? ['PENALTY TO RENTERS', cs(st.penalty, 'destructive')] : null, (st.renters || []).length ? ['RENTERS GET BACK', cs(st.unused_back)] : null,
+      [(st.renters || []).length ? 'LEFT TO YOU ≈' : 'YOU GET', cs(st.keeps, 'primary')]].filter(Boolean) : null;
     return sign(ctx, {
       title: 'Offer ' + p.id, verb: { withdraw: 'COLLECT', delete: 'DELETE', access: 'SET' }[action] || 'SET', tone: action === 'delete' ? 'destructive' : 'primary',
       note: [preview.summary, ...(preview.warnings || [])].filter(Boolean).join(' '),
-      rows: [['OFFER', p.id], action === 'withdraw' ? ['COLLECTS', coins(preview.earnings, 'primary')] : null, action === 'delete' ? ['RETURNS', coins(preview.collateral)] : null,
+      rows: [['OFFER', p.id], action === 'withdraw' ? ['COLLECTS', coins(preview.earnings, 'primary')] : null,
         action === 'access' ? ['WHO CAN RENT', POLICY_WORDS[args.policy] || K.up(args.policy)] : null,
-        ['OPEN AGREEMENTS', known(preview.open_agreements) ? String(preview.open_agreements) : '—', action === 'delete' && preview.open_agreements ? 'destructive' : null], ...(extra || []).map(r => [r[0], r[1], 'warning']),
+        ['OPEN AGREEMENTS', known(preview.open_agreements) ? String(preview.open_agreements) : '—', action === 'delete' && preview.open_agreements ? 'destructive' : null],
+        ...(settleRows || (extra || []).map(r => [r[0], r[1], 'warning'])), action === 'delete' && !st ? ['LEFT TO YOU', 'UNREAD'] : null,
         action === 'delete' ? ['A NEW PRICE', 'ONLY BY A NEW OFFER'] : null, ['SIGNS AS', K.up((preview.signed_as && preview.signed_as.player_id) || '—')]].filter(Boolean),
       sign: async () => { const r = await S.changeProvider({ ...plan, preview }, ctx.alive); return { message: r.summary || 'DONE' }; },
     }, action === 'delete' ? after || (() => Shell.go('#energy/offers')) : null);
@@ -1121,7 +1143,9 @@
   async function rentTicket(ctx, card, e) {
     const t = card.provider || {}, secs = e.block_secs || 0, joined = e.substation && e.substation.id;
     let lands = [];
-    try { lands = await EnergyMath.landing(); } catch (err) { lands = []; }
+    const seller = t.substation_id || null;
+    let onSeller = false;
+    try { lands = await EnergyMath.landing(seller); onSeller = !!seller && joined === seller; } catch (err) { lands = []; }
     /* R3: FOR YOU, or FOR the guild you may spend for (AgreementOpen ownerId; its vault pays and it holds the rental). */
     const acct = await soft(S.accountContext()), gid = acct && !acct.unread && /^0-\d{1,9}$/.test(acct.guild_id || '') ? acct.guild_id : null;
     let owner = e.player_id;
@@ -1146,12 +1170,15 @@
     const hour = secs > 0 ? Math.round(3600 / secs) : null;
     const forWho = gid ? K.chips(...K.radios('en-rent-for', [[e.player_id, 'YOU'], [gid, K.up(acct.guild_name || gid)]], owner, v => { owner = v; show(); })) : null;
     show();
-    return settled(ctx, { title: 'RENT FROM ' + ownerName(card) + ' · OFFER ' + card.id, verb: 'RENT', w: 380,
+    /* R10E: on the seller's own station with nowhere else to land: refused here, before anything is paid. */
+    const refused = !lands.length && onSeller ? 'Cannot land on ' + seller + ', the seller\'s station (source_destination_match) · connect to another station first · nothing was paid' : null;
+    return settled(ctx, { title: 'RENT FROM ' + ownerName(card) + ' · OFFER ' + card.id, verb: 'RENT', w: 380, ...(refused ? { refused } : {}),
       rows: [forWho ? ['FOR', forWho] : null, card.policy === 'guildMarket' ? ['WHO MAY RENT', 'CHOSEN'] : null, ['POWER · W', K.col(wf, K.L(K.up(ws(t.capacity_min) + '–' + ws(max)), 'hint'))], ['BLOCKS', K.col(bf, K.chips(K.chip('SHORTEST', false, () => setB(t.duration_min)), hour && hour >= t.duration_min && hour <= t.duration_max ? K.chip('1 H', false, () => setB(hour)) : null, K.chip('LONGEST', false, () => setB(t.duration_max))))],
-        ['LANDS ON', lands.length ? sel : K.L('NOT CONNECTED', 'destructive')], ['', live], ['IF YOU END IT EARLY', 'BACK: UNUSED LESS ITS PENALTY'], ['SIGNS', 'YOU · TWICE (RENT, LAND IT)']].filter(Boolean),
+        ['LANDS ON', lands.length ? K.col(sel, seller ? K.L(NOT_SELLERS.slice(3), 'hint') : null) : onSeller ? K.col(K.L('NOWHERE BUT ' + seller, 'destructive'), K.link('CONNECT TO ANOTHER STATION', '#energy/stations', 'primary')) : K.L('NOT CONNECTED', 'destructive')], ['', live], ['IF YOU END IT EARLY', 'BACK: UNUSED LESS ITS PENALTY'], ['SIGNS', 'YOU · TWICE (RENT, LAND IT)']].filter(Boolean),
       sign: async () => {
         if (!fit()) throw Error('Outside the offer\'s terms.');
-        if (!land) throw Error('No station to land it on.');
+        if (!land) throw Error(onSeller ? 'Cannot land on ' + seller + ', the seller\'s station (source_destination_match). Connect to another station first.' : 'No station to land it on.');
+        if (land === seller) throw Error('Cannot land on ' + seller + ', the seller\'s station (source_destination_match). Pick another station.');
         const r = await S.rentEnergy({ player: e.player_id, substation: land, provider: card.id, capacity: watts * 1000, duration: dur, terms: { ...t }, ...(land !== joined ? { landing: land } : {}), ...(owner !== e.player_id ? { owner } : {}) }, ctx.alive);
         return { message: (r && r.note) || 'RENTED' + (r && r.agreement_id ? ' · ' + r.agreement_id : '') };
       } });

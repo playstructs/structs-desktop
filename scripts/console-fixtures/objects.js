@@ -13,18 +13,19 @@
   const F = window.__FIX__, copy = v => JSON.parse(JSON.stringify(v)), now = Date.now();
   Object.assign(window.__PLANET_NAMES__ || {}, { '2-223': 'Dockside', '2-5127': 'Tallow', '2-9001': 'Weir' });
   const T = {
-    1: { type_name: 'Command Ship', class_name: 'Command Ship', category: 'fleet', max_health: 6, movable: true, possible_ambit: 30, stealth_systems: false, build_charge: 1, build_draw: 50000, counter_attack: 0,
-      primary_weapon: 'guidedWeaponry', primary_weapon_label: 'Local Missile', primary_weapon_ambits: 16, primary_weapon_damage: 2, primary_weapon_shots: 1, primary_weapon_charge: 3, move_charge: 3, defend_change_charge: 1, stealth_activate_charge: 0 },
-    2: { type_name: 'Battleship', class_name: 'Battleship', category: 'fleet', max_health: 8, movable: false, possible_ambit: 16, stealth_systems: false, build_charge: 1, build_draw: 60000, counter_attack: 1,
-      primary_weapon: 'guidedWeaponry', primary_weapon_label: 'Missile Battery', primary_weapon_ambits: 24, primary_weapon_damage: 2, primary_weapon_shots: 1, primary_weapon_charge: 3, move_charge: 0, defend_change_charge: 1, stealth_activate_charge: 0 },
-    3: { type_name: 'Stealth Bomber', class_name: 'Stealth Bomber', category: 'fleet', max_health: 3, movable: false, possible_ambit: 8, stealth_systems: true, build_charge: 1, build_draw: 6000, counter_attack: 0,
+    1: { type_name: 'Command Ship', class_name: 'Command Ship', category: 'fleet', max_health: 6, movable: true, possible_ambit: 30, stealth_systems: false, build_charge: 1, build_draw: 50, counter_attack: 2, counter_attack_same_ambit: 2,
+      primary_weapon: 'guidedWeaponry', primary_weapon_label: 'Local Missile', primary_weapon_ambits: 32, primary_weapon_damage: 2, primary_weapon_shots: 1, primary_weapon_charge: 3, move_charge: 3, defend_change_charge: 1, stealth_activate_charge: 0 },
+    2: { type_name: 'Battleship', class_name: 'Battleship', category: 'fleet', max_health: 8, movable: false, possible_ambit: 16, stealth_systems: false, build_charge: 1, build_draw: 135, counter_attack: 1,
+      primary_weapon: 'unguidedWeaponry', primary_weapon_label: 'Bombardment', primary_weapon_ambits: 6, primary_weapon_armour_piercing: true, secondary_weapon: 'guidedWeaponry', secondary_weapon_label: 'Missile Battery', secondary_weapon_ambits: 16, secondary_weapon_damage: 2, secondary_weapon_shots: 1, secondary_weapon_charge: 5, primary_weapon_damage: 2, primary_weapon_shots: 1, primary_weapon_charge: 5, move_charge: 0, defend_change_charge: 1, stealth_activate_charge: 0 },
+    3: { type_name: 'Stealth Bomber', class_name: 'Stealth Bomber', category: 'fleet', max_health: 3, movable: false, possible_ambit: 8, stealth_systems: true, build_charge: 1, build_draw: 125, counter_attack: 0,
       primary_weapon: 'guidedWeaponry', primary_weapon_label: 'Guided Bombs', primary_weapon_ambits: 6, primary_weapon_damage: 2, primary_weapon_shots: 1, primary_weapon_charge: 5, move_charge: 0, defend_change_charge: 1, stealth_activate_charge: 1 },
-    4: { type_name: 'Ore Extractor', class_name: 'Ore Extractor', category: 'planet', max_health: 6, movable: false, possible_ambit: 4, stealth_systems: false, build_charge: 1, build_draw: 500000, primary_weapon: 'noActiveWeaponry', primary_weapon_ambits: 0 },
-    5: { type_name: 'Ore Refinery', class_name: 'Ore Refinery', category: 'planet', max_health: 6, movable: false, possible_ambit: 4, stealth_systems: false, build_charge: 1, build_draw: 400000, primary_weapon: 'noActiveWeaponry', primary_weapon_ambits: 0 },
-    6: { type_name: 'Cruiser', class_name: 'Cruiser', category: 'fleet', max_health: 6, movable: false, possible_ambit: 2, stealth_systems: false, build_charge: 1, build_draw: 60000, primary_weapon: 'guidedWeaponry', primary_weapon_label: 'Torpedo', primary_weapon_ambits: 2, primary_weapon_damage: 2, primary_weapon_shots: 1, primary_weapon_charge: 3, defend_change_charge: 1 },
-    7: { type_name: 'Tank', class_name: 'Tank', category: 'fleet', max_health: 3, movable: false, possible_ambit: 4, stealth_systems: false, build_charge: 1, build_draw: 30000, counter_attack: 1, primary_weapon: 'ballisticWeaponry', primary_weapon_ambits: 4, primary_weapon_damage: 1, primary_weapon_shots: 1, primary_weapon_charge: 3, defend_change_charge: 1 },
-    8: { type_name: 'Ore Bunker', class_name: 'Ore Bunker', category: 'planet', max_health: 6, possible_ambit: 4, build_charge: 1, build_draw: 40000, primary_weapon: 'noActiveWeaponry', primary_weapon_ambits: 0 },
-    9: { type_name: 'Planetary Defense Cannon', class_name: 'Defense Cannon', category: 'planet', max_health: 6, possible_ambit: 2, build_charge: 1, build_draw: 60000, counter_attack: 2, primary_weapon: 'noActiveWeaponry', primary_weapon_ambits: 0 },
+    4: { type_name: 'Ore Extractor', class_name: 'Ore Extractor', category: 'planet', max_health: 6, movable: false, possible_ambit: 4, stealth_systems: false, build_charge: 1, build_draw: 500, primary_weapon: 'noActiveWeaponry', primary_weapon_ambits: 0 },
+    5: { type_name: 'Ore Refinery', class_name: 'Ore Refinery', category: 'planet', max_health: 6, movable: false, possible_ambit: 4, stealth_systems: false, build_charge: 1, build_draw: 400, primary_weapon: 'noActiveWeaponry', primary_weapon_ambits: 0 },
+    6: { type_name: 'Cruiser', class_name: 'Cruiser', category: 'fleet', max_health: 6, movable: false, possible_ambit: 2, stealth_systems: false, build_charge: 1, build_draw: 110, primary_weapon: 'guidedWeaponry', primary_weapon_label: 'Torpedo', primary_weapon_ambits: 2, primary_weapon_damage: 2, primary_weapon_shots: 1, primary_weapon_charge: 3, defend_change_charge: 1 },
+    7: { type_name: 'Tank', class_name: 'Tank', category: 'fleet', max_health: 3, movable: false, possible_ambit: 4, stealth_systems: false, build_charge: 1, build_draw: 75, counter_attack: 1, counter_attack_same_ambit: 1, attack_reduction: 1, primary_weapon: 'ballisticWeaponry', primary_weapon_ambits: 4, primary_weapon_damage: 1, primary_weapon_shots: 1, primary_weapon_charge: 3, defend_change_charge: 1 },
+    8: { type_name: 'Ore Bunker', class_name: 'Ore Bunker', category: 'planet', max_health: 6, possible_ambit: 4, build_charge: 1, build_draw: 750, primary_weapon: 'noActiveWeaponry', primary_weapon_ambits: 0 },
+    10: { type_name: 'Orbital Shield Generator', class_name: 'Orbital Shield Generator', category: 'planet', max_health: 6, possible_ambit: 16, build_charge: 1, build_draw: 200, planetary_shield_contribution: 25, primary_weapon: 'noActiveWeaponry', primary_weapon_ambits: 0 },
+    9: { type_name: 'Planetary Defense Cannon', class_name: 'Defense Cannon', category: 'planet', max_health: 6, possible_ambit: 2, build_charge: 1, build_draw: 600, counter_attack: 0, primary_weapon: 'noActiveWeaponry', primary_weapon_ambits: 0 },
   };
   const u = (id, type_id, ambit, o) => Object.assign({ id, type_id, type_name: T[type_id].type_name, type_slug: '', category: T[type_id].category, owner: '1-194', ambit, slot: 0, health: T[type_id].max_health, max_health: T[type_id].max_health,
     destroyed: false, online: true, built: true, hidden: false, defending: false, defended: false, protects: null, is_command: false, side: 'defender' }, o);
@@ -39,8 +40,9 @@
     planet_id: '2-5127', planet_observed: true, local_owners: { '1-2917': 'Vanta-017' }, owner: '1-5127', owner_name: 'Brine', owner_pfp: null, planetary_shield: 80, block_start_raid: 2612300, raid_status: 'ongoing', raiding_fleet: '9-2917', fleets: ['9-2917'],
     slots: { space: 4, air: 4, land: 4, water: 4 }, open_planet_slots: {}, stored_ore: 312, owner_charge: 2, raider_charge: 3, owner_overloaded: false, owner_defenses_secure: false, height: 2612440, raider_id: '1-2917', raider_name: 'Vanta-017', fetched_at_ms: now, warning: null,
     structs: [u('5-2918', 1, 'space', { owner: '1-2917', is_command: true, side: 'attacker', defended: true }), u('5-2931', 3, 'air', { owner: '1-2917', side: 'attacker', hidden: true, defending: true, protects: '5-2918' }),
-      u('5-77', 4, 'land', { owner: '1-5127', defended: true }), u('5-78', 8, 'land', { owner: '1-5127', slot: 1 }), u('5-79', 7, 'land', { owner: '1-5127', protects: '5-77', defending: true }), u('5-80', 9, 'water', { owner: '1-5127' })],
-    struct_types: { 1: T[1], 3: T[3], 4: T[4], 7: T[7], 8: T[8], 9: T[9] },
+      u('5-77', 4, 'land', { owner: '1-5127', defended: true }), u('5-78', 8, 'land', { owner: '1-5127', slot: 1 }), u('5-79', 7, 'land', { owner: '1-5127', protects: '5-77', defending: true }), u('5-80', 9, 'water', { owner: '1-5127' }),
+      u('5-2940', 2, 'space', { owner: '1-2917', side: 'attacker', slot: 1, health: 3, max_health: 3 }), u('5-82', 10, 'space', { owner: '1-5127' })],
+    struct_types: { 1: T[1], 2: T[2], 3: T[3], 4: T[4], 7: T[7], 8: T[8], 9: T[9], 10: T[10] },
   };
   /* AS: THRESH 2-8851, GRIMSBY 1-8851's (Tidewright, a rival): shut — the Command Ship 5-2207 home and online in land,
      Tanks 5-2219 and 5-2231 guarding it, a Pursuit Fighter 5-2240 in air. The siege plan is _base.js's (mcp_siege_plan). */
@@ -53,7 +55,9 @@
   };
   Object.assign(window.__PLANET_NAMES__ || {}, { '2-8851': 'Thresh' });
   const CATALOG = [{ id: 20, name: 'Ore Bunker', category: 'planet', build_charge: 1, possible_ambit: 4, is_command: false }, { id: 21, name: 'Orbital Shield Generator', category: 'planet', build_charge: 1, possible_ambit: 16, is_command: false },
-    { id: 22, name: 'Jamming Satellite', category: 'planet', build_charge: 1, possible_ambit: 16, is_command: false }, { id: 23, name: 'Command Ship', category: 'fleet', build_charge: 1, possible_ambit: 30, is_command: true }];
+    { id: 22, name: 'Jamming Satellite', category: 'planet', build_charge: 1, possible_ambit: 16, is_command: false }, { id: 23, name: 'Command Ship', category: 'fleet', build_charge: 1, possible_ambit: 30, is_command: true },
+    { id: 3, name: 'Starfighter', category: 'fleet', build_charge: 1, possible_ambit: 16, is_command: false }, { id: 9, name: 'Tank', category: 'fleet', build_charge: 1, possible_ambit: 4, is_command: false },
+    { id: 5, name: 'Pursuit Fighter', category: 'fleet', build_charge: 1, possible_ambit: 8, is_command: false }];
   const prevState = F.mcp_raid_state;
   F.mcp_raid_state = a => {
     if (a.planetId === '2-223' || a.fleetId === '9-194') return { generation: 7, catalog: copy(CATALOG), snapshot: copy(DOCKSIDE) };
@@ -71,6 +75,7 @@
     '5-2918': card('5-2918', 'struct', '9-2917', VANTA, { type_name: 'Command Ship', ambit: 'space', health: 6, online: true, built: true }),
     '5-2931': card('5-2931', 'struct', '9-2917', VANTA, { type_name: 'Stealth Bomber', ambit: 'air', health: 3, online: true, built: true }),
     '5-79': card('5-79', 'struct', '2-5127', BRINE, { type_name: 'Tank', ambit: 'land', health: 3, online: true, built: true }),
+    '5-2940': card('5-2940', 'struct', '9-2917', VANTA, { type_name: 'Battleship', ambit: 'space', health: 3, online: true, built: true }),
     '9-194': card('9-194', 'fleet', null, ME, { away: false, location: '2-223', structs_text: '3 / 16', fleet_id: '9-194' }),
     '9-2917': card('9-2917', 'fleet', null, VANTA, { away: true, location: '2-5127', structs_text: '2 / 16', fleet_id: '9-2917' }),
   };
@@ -166,8 +171,12 @@
   /* The guild roster says how long a block is (terminal.rs `block_secs`). */
   const prevMembers = F.terminal_guild_members;
   if (typeof prevMembers === 'function') F.terminal_guild_members = a => { const v = prevMembers(a); if (v && v.block_secs == null) v.block_secs = 6; return v; };
+  /* The Behaviours catalogue (profile.rs CatalogType): draw is the PassiveDraw in milliwatts. */
+  const CAT_TYPES = [['Command Ship', 'fleet', ['water', 'land', 'air', 'space'], true, 50000, 6], ['Battleship', 'fleet', ['space'], false, 135000, 3], ['Stealth Bomber', 'fleet', ['air'], false, 125000, 3],
+    ['Tank', 'fleet', ['land'], false, 75000, 3], ['Starfighter', 'fleet', ['space'], false, 100000, 3], ['Ore Extractor', 'planet', ['water', 'land'], true, 500000, 6], ['Ore Refinery', 'planet', ['water', 'land'], true, 400000, 6]]
+    .map(([name, target, ambits, one_per_player, draw, max_health]) => ({ name, target, ambits, one_per_player, draw, max_health }));
   /* Behaviours (mcp_profiles_get) and what one changes (mcp_behaviour_preview); an assignment confirmed (mcp_config_set profile). */
-  if (!F.mcp_profiles_get) F.mcp_profiles_get = () => ({ profiles: [{ id: 'raider', label: 'Raider' }, { id: 'productive', label: 'Productive' }, { id: 'bait', label: 'Bait' }], assigned: { raider: 1 }, assignments: [{ player_id: '1-2917', profile: 'raider', role: 'raider' }], catalog: [], slots_per_ambit: 4 });
+  if (!F.mcp_profiles_get) F.mcp_profiles_get = () => ({ profiles: [{ id: 'raider', label: 'Raider' }, { id: 'productive', label: 'Productive' }, { id: 'bait', label: 'Bait' }], assigned: { raider: 1 }, assignments: [{ player_id: '1-2917', profile: 'raider', role: 'raider' }], catalog: CAT_TYPES, slots_per_ambit: 4 });
   if (!F.mcp_behaviour_preview) F.mcp_behaviour_preview = a => ({ ok: true, effect: [{ label: 'Builds', value: a.behaviour === 'productive' ? 'Ore Extractor · Ore Refinery' : 'Starfighter' }] });
   const prevSet = F.mcp_config_set;
   F.mcp_config_set = a => (a.domain === 'profile' ? { ok: true, activity: null, assigned: (a.payload || {}).id } : typeof prevSet === 'function' ? prevSet(a) : { ok: true });
@@ -302,4 +311,52 @@
     guild: NR, tip: 2612440, me: { player: ASH, rank: 1, rights: { rally: true, direct: false, publish: false, set_ladder: false } }, ladder: { set_ladder: 1, rally: 50, direct: 1, publish: 1, by: ASH, at_ms: now - 3600000 },
     audience: { needs_you: 1, room_only: 0, members: 2 }, owner: ASH, rallies: [], rally_room_id: '!nr:matrix.nr.test', rally_user_id: '@1-5124:matrix.nr.test',
     signs_as: { label: 'Ashfall Ops', id: ASH, index: 3015, kind: 'founder' }, session_key: NR + '#' + ASH, draft: [], standings: [], plans: [], answered: {}, log: [] });
+
+  /* ── F9 (app round 9): mcp_in_reach as r4_reads.rs resolves a shot (attack_context.go, v0.23.0) and mcp_build_preview. ──
+     TALLOW 2-5127: VANTA-017's Stealth Bomber 5-2931 (air, guided bombs 2, reaches land|water) and Battleship 5-2940 (space:
+     primary bombardment unguided 2, armour-piercing, land|water; secondary missiles guided 2, space). BRINE's Tank 5-79 (armour 1)
+     guards the Ore Extractor 5-77 in land, so it takes the WHOLE volley; one Defense Cannon fires 1 on whoever strikes a
+     planetary struct. Nothing of BRINE's counters into air or space. */
+  const clone = v => JSON.parse(JSON.stringify(v));
+  const tgt = (id, type_name, ambit, health, max_health, o) => Object.assign({ struct_id: id, owner: '1-5127', type_name, ambit, health, max_health, hidden: false, evade: 0, hit_chance: 1, evade_unit: 0, evade_jammed: 0,
+    blocker: null, lands_on: { struct_id: id, type_name, ambit, health, max_health }, armour: 0, pierced: false, damage: { min: 2, likely: 2, max: 2 }, likely_chance: 1, health_after: Math.max(0, health - 2), kill_chance: health <= 2 ? 1 : 0,
+    expected_damage: Math.min(2, health), min_damage: 2, max_damage: 2, shots_to_kill: Math.ceil(health / 2), kills_now: health <= 2, blocked_by: [], guards: [], counters: [], fires_back: 0, recoil: 0, cannon: null,
+    post_destruction: null, attacker_after: 3, attacker_dies: false, dies_before_firing: false, effect: null, shield_drop: null }, o || {});
+  const tank = { struct_id: '5-79', type_name: 'Tank', ambit: 'land', health: 3, max_health: 3 };
+  const REACH = {
+    '5-2931|primary': { weapon_name: 'guidedWeaponry', weapon_label: 'Guided Bombs', control: 'guided', armour_piercing: false, charge: 5, reaches: ['land', 'water'], targets: [
+      tgt('5-78', 'Ore Bunker', 'land', 6, 6, { cannon: 1, attacker_after: 2 }),
+      tgt('5-79', 'Tank', 'land', 3, 3, { armour: 1, damage: { min: 1, likely: 1, max: 1 }, health_after: 2, kill_chance: 0, expected_damage: 1, min_damage: 1, max_damage: 1, shots_to_kill: 3, kills_now: false }),
+      tgt('5-80', 'Planetary Defense Cannon', 'water', 6, 6, { cannon: 1, attacker_after: 2, effect: 'cannon' }),
+      tgt('5-77', 'Ore Extractor', 'land', 6, 6, { blocker: tank, lands_on: tank, armour: 1, damage: { min: 1, likely: 1, max: 1 }, health_after: 2, kill_chance: 0, expected_damage: 0, shots_to_kill: 6, kills_now: false,
+        blocked_by: [{ struct_id: '5-79', type_name: 'Tank' }], guards: [{ struct_id: '5-79', type_name: 'Tank', ambit: 'land' }], cannon: 1, attacker_after: 2 })] },
+    '5-2940|primary': { weapon_name: 'unguidedWeaponry', weapon_label: 'Bombardment', control: 'unguided', armour_piercing: true, charge: 5, reaches: ['land', 'water'], targets: [
+      tgt('5-79', 'Tank', 'land', 3, 3, { pierced: true, health_after: 1 }),
+      tgt('5-78', 'Ore Bunker', 'land', 6, 6, { cannon: 1, attacker_after: 2 }),
+      tgt('5-80', 'Planetary Defense Cannon', 'water', 6, 6, { cannon: 1, attacker_after: 2, effect: 'cannon' }),
+      tgt('5-77', 'Ore Extractor', 'land', 6, 6, { blocker: tank, lands_on: tank, pierced: true, health_after: 1, kill_chance: 0, expected_damage: 0, shots_to_kill: 5, kills_now: false,
+        blocked_by: [{ struct_id: '5-79', type_name: 'Tank' }], guards: [{ struct_id: '5-79', type_name: 'Tank', ambit: 'land' }], cannon: 1, attacker_after: 2 })] },
+    '5-2940|secondary': { weapon_name: 'guidedWeaponry', weapon_label: 'Missile Battery', control: 'guided', armour_piercing: false, charge: 5, reaches: ['space'], targets: [
+      tgt('5-82', 'Orbital Shield Generator', 'space', 6, 6, { cannon: 1, attacker_after: 2, effect: 'shield', shield_drop: 25 })] },
+  };
+  F.mcp_in_reach = a => {
+    const r = REACH[a.structId + '|' + (a.weapon || 'primary')];
+    if (!r || a.planetId !== '2-5127') throw new Error('Struct ' + a.structId + ' is not in the reading.');
+    const att = a.structId === '5-2931' ? { health: 3, max_health: 3, ambit: 'air' } : { health: 3, max_health: 3, ambit: 'space' };
+    return Object.assign({ planet_id: '2-5127', owner: '1-5127', struct_id: a.structId, struct_type: a.structId === '5-2931' ? 'Stealth Bomber' : 'Battleship', struct_ambit: att.ambit, attacker: att,
+      weapon: a.weapon || 'primary', damage: 2, shots: 1, guaranteed: 1, success: [1, 1], blockable: true, counterable: true, recoil: 0, cannons: 1, cannon_fires_back: 1, out_of_reach: 1, height: 2612440, age_ms: 900 }, clone(r));
+  };
+  /* mcp_build_preview (r4_reads.rs): MERIDIAN 1-194 at DOCKSIDE, fleet 9-194 home with its Command Ship 5-1 online; 25 kW spare.
+     VANTA-017's fleet is away on the raid. A Jamming Satellite is one a player. The charge is window.__CHARGE__. */
+  const BUILD = { 'Ore Bunker': [750000, 3600, 50, null], 'Orbital Shield Generator': [200000, 720, 25, null], 'Jamming Satellite': [600000, 2880, 12, 1], 'Starfighter': [100000, 250, null, null], 'Tank': [75000, 220, null, null], 'Pursuit Fighter': [60000, 215, null, null] };
+  F.mcp_build_preview = a => {
+    const b = BUILD[a.structType];
+    if (!b) throw new Error("Struct type '" + a.structType + "' is not known yet.");
+    const fleet = ['Starfighter', 'Tank', 'Pursuit Fighter'].includes(a.structType), has = window.__CHARGE__, refusals = [];
+    if (has < 1) refusals.push({ code: 'insufficient_charge', words: 'struct type (17) required charge of 1 for build, but player (' + a.player + ') only had ' + has });
+    if (a.player === '1-2917') refusals.push({ code: 'away', words: 'fleet (9-2917) cannot build while away' });
+    return { player: a.player, type_id: 17, type_name: a.structType, category: fleet ? 'fleet' : 'planet', place: fleet ? '9-194' : '2-223', ambit: a.ambit, slot: a.slot == null ? 0 : a.slot, free_slots: [a.slot == null ? 0 : a.slot], slots: 4,
+      draw_mw: b[0], passive_draw_mw: b[0], spare_mw: 25000000, online: true, build_limit: b[3], built: 0, charge: { need: 1, has, ready_at_block: 2612441 }, fleet_home: a.player !== '1-2917', command_online: true,
+      build_range: b[1], proof: { range: b[1], seconds_range: [120, 540], seconds_p50: 300, basis: 'our_rate' }, shield: b[2], max_health: 6, refusals, ok: !refusals.length, height: 2612440 };
+  };
 })();

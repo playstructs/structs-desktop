@@ -121,9 +121,18 @@ await pressIn(w, tk(w), 'DONE', 300);
 await open(w, '#lab/history/@5-2931', 400);
 check('your replicant\'s Stealth Bomber on a raid: HIDDEN, at Tallow, guarding its Command Ship, not blocking (not in space)', /STEALTH BOMBERSTRUCT · HIDDEN5-2931·VANTA-017'S FLEET· ATTALLOW· AIR/.test(txt(page(w))) && /IT GUARDSCOMMAND SHIPBLOCKSNO · NOT IN SPACE/.test(txt(page(w))), txt(page(w)).slice(0, 300));
 check('…STOP GUARDING, POWER OFF, REVEAL, FIRE (targets in reach), SCRAP', acts(w).map(b => b.textContent).join() === 'STOP GUARDING,POWER OFF,REVEAL,FIRE,SCRAP' && !act(w, 'FIRE').hasAttribute('aria-disabled') && /IN REACH4/.test(txt(page(w))));
-await press(w, act(w, 'FIRE'), 200);
-check('FIRE: the weapon, stealth dropping, where the hit lands and who stands in the way, the likely result', /WEAPONGUIDED BOMBS · 2 DAMAGESTEALTHFIRING REVEALS ITTHE HIT LANDS ONORE EXTRACTOR 5-77 · TANK BLOCKSLIKELYORE EXTRACTOR 6 → 4/.test(txt(tk(w))) && /CHARGE5 · HAVE 5 · EMPTIES/.test(txt(tk(w))), txt(tk(w)));
-{ const bunker = [...tk(w).querySelectorAll('input[type="radio"]')].find(i => /5-78/.test(i.parentElement.textContent)); bunker.checked = true; bunker.dispatchEvent(new w.Event('change')); }
+await press(w, act(w, 'FIRE'), 300);
+check('FIRE reads the shot from the chain rules (mcp_in_reach): the weapon it fires, from where it stands', last(w, 'mcp_in_reach') && JSON.stringify(last(w, 'mcp_in_reach').args) === JSON.stringify({ planetId: '2-5127', structId: '5-2931', weapon: 'primary' }), JSON.stringify(last(w, 'mcp_in_reach')));
+check('FIRE: the weapon, stealth dropping, the target, where it lands, the odds, what fires back, the cannon, you after, the charge',
+  /WEAPONGUIDED BOMBS · 2 DAMAGE · GUIDEDSTEALTHFIRING REVEALS ITTARGET/.test(txt(tk(w))) && /THE HIT LANDS ONORE BUNKER 5-78LIKELYORE BUNKER 6 → 4IT CONNECTSALWAYSFIRES BACKNONEPLANET CANNON1 ON YOUYOU AFTERSTEALTH BOMBER 3 → 2CHARGE5 · HAVE 5 · EMPTIES/.test(txt(tk(w))), txt(tk(w)));
+const pickT = id => { const i = [...tk(w).querySelectorAll('input[type="radio"]')].find(x => x.name.startsWith('fire-') && new RegExp(id + '\\b').test(x.parentElement.textContent)); i.checked = true; i.dispatchEvent(new w.Event('change')); };
+check('A1 …the target list says who blocks: the extractor shows its own health and its guard, never a hit it cannot take', /ORE EXTRACTOR 5-77 · LAND · 6 · TANK BLOCKS/.test(txt(tk(w))) && !/ORE EXTRACTOR 5-77 · LAND · 6 → 4/.test(txt(tk(w))), txt(tk(w)));
+pickT('5-77');
+check('A1 …a guarded target: the guard takes the WHOLE volley (after its armour), the target is untouched',
+  /THE HIT LANDS ONTANK 5-79 · GUARD · TAKES THE WHOLE VOLLEYLIKELYTANK 3 → 2 · ARMOUR −1 · ORE EXTRACTOR UNTOUCHED/.test(txt(tk(w))) && !/ORE EXTRACTOR 6 → 4/.test(txt(tk(w))), txt(tk(w)));
+pickT('5-79');
+check('A2 …armour comes off the whole volley: the Tank 3 → 2; a fleet target draws no cannon', /LIKELYTANK 3 → 2 · ARMOUR −1IT CONNECTS/.test(txt(tk(w))) && /PLANET CANNONNO · A FLEET TARGET/.test(txt(tk(w))) && /YOU AFTERSTEALTH BOMBER 3 → 3/.test(txt(tk(w))), txt(tk(w)));
+pickT('5-78');
 check('…picking another target says where that hit lands', /THE HIT LANDS ONORE BUNKER 5-78LIKELY/.test(txt(tk(w))));
 await pressIn(w, tk(w), 'FIRE', 300);
 check('…the target picked is the one fired on (signed as the replicant)', JSON.stringify(last(w, 'mcp_struct_act').args) === JSON.stringify({ player: '1-2917', action: 'attack', args: { player: '1-2917', attacker_id: '5-2931', target_id: '5-78', weapon: 'primary' }, exactPlayer: true }));
@@ -146,8 +155,8 @@ check('another player\'s struct: its page, and only WATCH', /TANKSTRUCT · ONLIN
 // ── A fleet's page ──────────────────────────────────────────────────────────
 await open(w, '#lab/history/@9-2917', 400);
 check('a replicant\'s fleet on a raid: FLEET · RAIDING at Tallow, the ore at stake, home open, the Command Ship, the hulls', /VANTA-017'S FLEETFLEET · RAIDING9-2917· ATTALLOW·VANTA-017YOURS/.test(txt(page(w))) && /ORE AT STAKE312/.test(txt(page(w)))
-  && /COMMAND SHIPCOMMAND SHIP 5-2918ONLINE/.test(txt(page(w))) && /HULLS · 2 · SLOTS 2 OF 16/.test(txt(page(w))), txt(page(w)).slice(0, 400));
-check('…ACTIONS: RECALL MOVE WATCH', acts(w).map(b => b.textContent).join() === 'RECALL,MOVE,WATCH');
+  && /COMMAND SHIPCOMMAND SHIP 5-2918ONLINE/.test(txt(page(w))) && /HULLS · 3 · SLOTS 2 OF 16/.test(txt(page(w))), txt(page(w)).slice(0, 400));
+check('…ACTIONS: RECALL MOVE BUILD WATCH; BUILD shut while the fleet is away', acts(w).map(b => b.textContent).join() === 'RECALL,MOVE,BUILD,WATCH' && act(w, 'BUILD').getAttribute('aria-disabled') === 'true' && /BUILD · FLEET AWAY/.test(txt($(w, '#workspace .sx-dossier-acts'))));
 await press(w, act(w, 'RECALL'), 300);
 check('RECALL on a raid: the raid ends, its proof is lost, the ore stays', /THE RAIDENDS · ITS PROOF IS LOST/.test(txt(tk(w))) && /ORE312 STAYS WITH THEM/.test(txt(tk(w))));
 await pressIn(w, tk(w), 'RECALL', 300);
@@ -155,6 +164,18 @@ check('…signed as the War call-off for that fleet', JSON.stringify(last(w, 'mc
 await pressIn(w, tk(w), 'DONE', 300);
 await open(w, '#lab/history/@9-194', 400);
 check('your fleet at home: RECALL shut, HOME ALREADY', act(w, 'RECALL').getAttribute('aria-disabled') === 'true' && /RECALL · HOME ALREADY/.test(txt($(w, '#workspace .sx-dossier-acts'))));
+// A5: a hull into the fleet, home with its Command Ship online.
+check('A5 your fleet at home with its Command Ship online: BUILD is open', !!act(w, 'BUILD') && !act(w, 'BUILD').hasAttribute('aria-disabled'));
+await press(w, act(w, 'BUILD'), 400);
+check('A5 BUILD A HULL: the ambit, the fleet types for it, previewed: draw vs spare, limit, charge, proof, what it needs, the chain\'s answer',
+  /BUILD A HULL · MERIDIAN'S FLEET/.test(txt(tk(w))) && /AMBITSPACEAIRLAND/.test(txt(tk(w))) && /WHERE9-194 · SPACE 1TYPESTARFIGHTER/.test(txt(tk(w))) && !/ORBITAL SHIELD/.test(txt(tk(w)))
+  && /IT DRAWS100WYOU HAVE25\.0KW SPAREBUILD LIMITNONECHARGE1 · HAVE 5 · EMPTIESTHE PROOF≈ 2 MIN–9 MIN AT OUR RATESHIELDNONENEEDSFLEET HOME · COMMAND SHIP ONTHE CHAINTAKES IT/.test(txt(tk(w)))
+  && last(w, 'mcp_build_preview').args.player === '1-194' && last(w, 'mcp_build_preview').args.structType === 'Starfighter' && last(w, 'mcp_build_preview').args.ambit === 'space', txt(tk(w)));
+{ const land = [...tk(w).querySelectorAll('input[type="radio"]')].find(i => i.name.startsWith('build-ambit-') && /LAND/.test(i.parentElement.textContent)); land.checked = true; land.dispatchEvent(new w.Event('change')); await settle(w, 200); }
+check('A5 …another ambit lists its own types and previews the first', /WHERE9-194 · LAND 1TYPETANK/.test(txt(tk(w))) && last(w, 'mcp_build_preview').args.structType === 'Tank' && last(w, 'mcp_build_preview').args.ambit === 'land', txt(tk(w)));
+await pressIn(w, tk(w), 'BUILD', 300);
+check('A5 …signed as StructBuildInitiate in the fleet slot', JSON.stringify(last(w, 'mcp_struct_act').args) === JSON.stringify({ player: '1-194', exactPlayer: true, action: 'build', args: { struct_type: 'Tank', ambit: 'land', slot: 0 } }), JSON.stringify(last(w, 'mcp_struct_act').args));
+await pressIn(w, tk(w), 'DONE', 300);
 
 // ── A planet: OVERVIEW · RAIDS · STRUCTS ─────────────────────────────────────
 await open(w, '#lab/history/@2-8840', 400);
@@ -166,6 +187,13 @@ check('…RAID opens the ONE raid ticket over the page: the lead picked, from wh
 await pressIn(w, tk(w), 'RAID', 400);
 check('…RAID signs the War raid with the lead picked', JSON.stringify(last(w, 'mcp_ticket_sign').args) === JSON.stringify({ act: 'raid', args: { planet: '2-8840', raider: '1-194' } }));
 await pressIn(w, tk(w), 'DONE', 300);
+{ const base = w.__FIX__.mcp_ticket_preview;
+  w.__FIX__.mcp_ticket_preview = a => (a.act === 'raid' ? Object.assign(base(a), { from: '2-8841', at_home: false, leaves_raid_at: '2-8841',
+    effect: [{ label: 'Leaves', value: '9-194 moves from 2-8841, not from home' }, { label: 'Ends', value: 'its raid on 2-8841 · leaving ends it as retreated', warn: true }] }) : base(a));
+  await press(w, acts(w)[0], 400);
+  check('F11 …a fleet away from home raids from where it is: FROM says so, the raid it heads there ends as retreated, nothing refused', /FROM2-8841 · NOT HOME/.test(txt(tk(w))) && /LEAVES9-194 MOVES FROM 2-8841, NOT FROM HOME/.test(txt(tk(w))) && /ENDSITS RAID ON 2-8841 · LEAVING ENDS IT AS RETREATED/.test(txt(tk(w))) && !/NOT SENT/.test(txt(tk(w))), txt(tk(w)));
+  await pressIn(w, tk(w), 'CANCEL', 300);
+  w.__FIX__.mcp_ticket_preview = base; }
 await press(w, tab(w, 'RAIDS'), 400);
 check('RAIDS: every raid on it, who, their guild, the result from YOUR side (your guild\'s raids WON / THEY HELD), the ore, a REPLAY each; NOW and what a raid takes', /RAIDS ON IT · 4WHENRAIDERGUILDRESULTOREDEC 12GANNET-012OHBWON912REPLAYDEC 10MERIDIANOHBWON388REPLAYDEC 8SABLEOHBTHEY HELD0REPLAY/.test(txt(page(w)))
   && !/RAIDER WON|DEFENDER WON|HELD OFF/.test(txt(page(w)))
@@ -216,7 +244,13 @@ await pressIn(w, $(w, '#workspace [data-empty="air-0"]'), 'BUILD', 300);
 check('BUILD in an empty slot where no type fits the ambit: the ticket says so, nothing to press', /BUILD IN AIR · SLOT 1/.test(txt(tk(w))) && /NO TYPE READ FOR THIS AMBIT/.test(txt(tk(w))) && ![...tk(w).querySelectorAll('a')].some(a => a.textContent === 'BUILD'));
 await pressIn(w, tk(w), 'CLOSE', 200);
 await pressIn(w, $(w, '#workspace [data-empty="space-2"]'), 'BUILD', 300);
-check('…in space: the types that fit it, no Alpha or ore, the charge, then the proof lands itself', /BUILD IN SPACE · SLOT 3/.test(txt(tk(w))) && /ORBITAL SHIELD GENERATOR/.test(txt(tk(w))) && /JAMMING SATELLITE/.test(txt(tk(w))) && !/ORE BUNKER/.test(txt(tk(w))) && /ALPHA · ORENONECHARGE1 · EMPTIESTHENA PROOF IN WORK/.test(txt(tk(w))), txt(tk(w)));
+check('A4 …in space: the types that fit it, previewed before signing: draw vs spare, limit, charge, proof time, shield, the chain\'s answer',
+  /BUILD IN SPACE · SLOT 3/.test(txt(tk(w))) && /ORBITAL SHIELD GENERATOR/.test(txt(tk(w))) && /JAMMING SATELLITE/.test(txt(tk(w))) && !/ORE BUNKER/.test(txt(tk(w)))
+  && /IT DRAWS200WYOU HAVE25\.0KW SPAREBUILD LIMITNONECHARGE1 · HAVE 5 · EMPTIESTHE PROOF≈ 2 MIN–9 MIN AT OUR RATESHIELD\+25NEEDSFLEET HOME · COMMAND SHIP ONTHE CHAINTAKES IT/.test(txt(tk(w)))
+  && JSON.stringify(last(w, 'mcp_build_preview').args) === JSON.stringify({ player: '1-194', structType: 'Orbital Shield Generator', ambit: 'space', slot: 2 }), txt(tk(w)));
+{ const jam = [...tk(w).querySelectorAll('input[type="radio"]')].find(i => /JAMMING/.test(i.parentElement.textContent)); jam.checked = true; jam.dispatchEvent(new w.Event('change')); await settle(w, 200); }
+check('A4 …a type with a build limit says so', /BUILD LIMIT1 · YOU HAVE 0/.test(txt(tk(w))) && /IT DRAWS600W/.test(txt(tk(w))), txt(tk(w)));
+{ const osg = [...tk(w).querySelectorAll('input[type="radio"]')].find(i => /ORBITAL/.test(i.parentElement.textContent)); osg.checked = true; osg.dispatchEvent(new w.Event('change')); await settle(w, 200); }
 await pressIn(w, tk(w), 'BUILD', 300);
 check('…in space: the first type that fits, signed as a build in that slot', JSON.stringify(last(w, 'mcp_struct_act').args) === JSON.stringify({ player: '1-194', exactPlayer: true, action: 'build', args: { struct_type: 'Orbital Shield Generator', ambit: 'space', slot: 2 } }), JSON.stringify(last(w, 'mcp_struct_act').args));
 await pressIn(w, tk(w), 'DONE', 300);
@@ -241,7 +275,7 @@ await pressIn(w, tk(w), 'MOVE', 300);
 check('…signed through the grid\'s own act with what was reviewed', JSON.stringify(last(w, 'mcp_grid_act').args) === JSON.stringify({ act: 'move_players', args: { station: '4-2', players: ['1-194'] }, reviewed: w.__RK__('move_players') }), JSON.stringify(last(w, 'mcp_grid_act').args));
 await pressIn(w, tk(w), 'DONE', 300);
 await open(w, '#lab/history/@1-2917/orders', 400);
-check('your replicant\'s ORDERS: the behaviour, its fleet at Tallow on a raid, every hull with its health', /BEHAVIOURRAIDER/.test(txt(page(w))) && /FLEETTALLOW/.test(txt(page(w))) && /RAIDUNDER WAY/.test(txt(page(w))) && /FLEET · 2 HULLSCOMMAND SHIP/.test(txt(page(w))), txt(page(w)).slice(0, 500));
+check('your replicant\'s ORDERS: the behaviour, its fleet at Tallow on a raid, every hull with its health', /BEHAVIOURRAIDER/.test(txt(page(w))) && /FLEETTALLOW/.test(txt(page(w))) && /RAIDUNDER WAY/.test(txt(page(w))) && /FLEET · 3 HULLSCOMMAND SHIP/.test(txt(page(w))), txt(page(w)).slice(0, 500));
 check('…RECALL open (it is away), EXPLORE shut with the true reason', !act(w, 'RECALL').hasAttribute('aria-disabled') && act(w, 'EXPLORE').getAttribute('aria-disabled') === 'true' && /EXPLORE · HAS A PLANET/.test(txt($(w, '#workspace .sx-dossier-acts'))));
 await open(w, '#lab/history/@1-4410/guild', 400);
 check('a guild-mate\'s GUILD tab: their rank, their rights by rank and by name; SET RANK SAVE RIGHTS RESET NAME REMOVE (their rank is below yours)', /RANK96/.test(txt(page(w))) && /MINT HARB—BY NAME− TAKE/.test(txt(page(w))) && /ADMIT AND REMOVE—\+ GIVE/.test(txt(page(w)))
@@ -326,7 +360,7 @@ check('A2 STRUCT: CHARGE PER ACT holds every act: POWER ON (the mirror\'s figure
 // Your replicant's ORDERS: proof, power, ore over a week, SET BEHAVIOUR.
 await open(w, '#lab/history/@1-2917/orders', 500);
 check('A2 ORDERS (replicant): PROOF 62%, POWER x OF y, ORE · 7 D +312', /PROOF62%/.test(txt(page(w))) && /POWER61.0KWOF693.8KW/.test(txt(page(w))) && /ORE · 7 D\+312/.test(txt(page(w))), txt(page(w)).slice(0, 700));
-check('A2 …ACTIONS: RECALL EXPLORE SET BEHAVIOUR OPEN THE FLEET OPEN MAP', acts(w).map(b => b.textContent).join() === 'RECALL,EXPLORE,SET BEHAVIOUR,OPEN THE FLEET,OPEN MAP', acts(w).map(b => b.textContent).join());
+check('A2 …ACTIONS: RECALL EXPLORE BUILD A HULL (shut: the fleet is away) SET BEHAVIOUR OPEN THE FLEET OPEN MAP', acts(w).map(b => b.textContent).join() === 'RECALL,EXPLORE,BUILD A HULL,SET BEHAVIOUR,OPEN THE FLEET,OPEN MAP' && act(w, 'BUILD A HULL').getAttribute('aria-disabled') === 'true', acts(w).map(b => b.textContent).join());
 await press(w, act(w, 'SET BEHAVIOUR'), 400);
 check('A2 SET BEHAVIOUR: what it holds now, the others to pick, what changes', /SET BEHAVIOUR · VANTA-017/.test(txt(tk(w))) && /NOWRAIDER/.test(txt(tk(w))) && /PRODUCTIVE/.test(txt(tk(w))) && /BUILDSORE EXTRACTOR/.test(txt(tk(w))), txt(tk(w)));
 await pressIn(w, tk(w), 'SET BEHAVIOUR', 600);
@@ -711,11 +745,86 @@ check('A2 …your own GUILD tab: your rights, read only; your one act is BUY A R
   check('Z …a list that cannot be read: the backend\'s words and a retry, on your page', /DEVICES UNAVAILABLE/i.test(txt(devs())) && /RETRY|TRY AGAIN/i.test(txt(devs())) && d.location.hash === '#lab/history/@1-194/identity', txt(devs()));
   d.__FIX__.mcp_devices = dev0;
 }
+// ── F9 (app round 9): FIRE's weapon choice and odds, the build preview's refusals, MOVE, POWER's draw ───────────
+{
+  const f = await start();
+  const ftk = () => [...f.document.querySelectorAll('.sx-float')].at(-1) || null;
+  const fpress = async (label, ms = 300) => { const b = [...f.document.querySelectorAll('#workspace .sx-dossier-acts .sui-screen-btn')].find(x => x.textContent.trim() === label); if (!b) throw Error('no ' + label); b.click(); await settle(f, ms); };
+  const radio = (prefix, re) => { const i = [...ftk().querySelectorAll('input[type="radio"]')].find(x => x.name.startsWith(prefix) && re.test(x.parentElement.textContent)); i.checked = true; i.dispatchEvent(new f.Event('change')); };
+  await go(f, '#lab/history/@5-2940'); await settle(f, 400);
+  const pg = txt(f.document.querySelector('#workspace .sx-obj'));
+  check('A3 a hull with two weapons: the page names both, each with its damage, reach and what is in reach', /WEAPONSPRIMARYBOMBARDMENTDAMAGE2 · 1 SHOTREACHESLAND · WATERIN REACH4SECONDARYMISSILE BATTERYDAMAGE2 · 1 SHOTREACHESSPACEIN REACH1/.test(pg) && /FIRE 15FIRE 25/.test(pg), pg.slice(-500));
+  await fpress('FIRE', 400);
+  check('A3 FIRE: a weapon to choose; primary first, its targets, an armour-piercing hit through the Tank', /WEAPON1 · BOMBARDMENT2 · MISSILE BATTERYIT DOESBOMBARDMENT · 2 DAMAGE · UNGUIDED · PIERCES ARMOUR/.test(txt(ftk())) && /LIKELYTANK 3 → 1 · ARMOUR PIERCED/.test(txt(ftk())), txt(ftk()));
+  radio('weapon-', /MISSILE BATTERY/); await settle(f, 300);
+  check('A3 …the secondary re-reads the shot for that weapon and lists what it reaches', calls(f, 'mcp_in_reach').at(-1).args.weapon === 'secondary' && /ORBITAL SHIELD GENERATOR 5-82 · SPACE · 6 → 4/.test(txt(ftk())) && !/TANK 5-79/.test(txt(ftk())) && /MISSILE BATTERY · 2 DAMAGE · GUIDED/.test(txt(ftk())), txt(ftk()));
+  await pressIn(f, ftk(), 'FIRE', 300);
+  check('A3 …and fires the weapon chosen', JSON.stringify(calls(f, 'mcp_struct_act').at(-1).args) === JSON.stringify({ player: '1-2917', action: 'attack', args: { player: '1-2917', attacker_id: '5-2940', target_id: '5-82', weapon: 'secondary' }, exactPlayer: true }), JSON.stringify(calls(f, 'mcp_struct_act').at(-1)));
+  await pressIn(f, ftk(), 'DONE', 300);
+  // Two weapons and a short battery: the mirror's refusal on the CHARGE row; FIRE answers it in those words and signs nothing.
+  f.__CHARGE__ = 2;
+  const sent = calls(f, 'mcp_struct_act').length;
+  await fpress('FIRE', 400);
+  check('A3 …short of charge: the refusal in the mirror\'s words on the ticket', /CHARGEATTACK 5-79 NOT SENT · CHARGE 2 OF 5 · BACK AT BLOCK 2,612,444/.test(txt(ftk())), txt(ftk()));
+  await pressIn(f, ftk(), 'FIRE', 300);
+  check('A3 …FIRE then says it and nothing is signed', calls(f, 'mcp_struct_act').length === sent && /NOT SENT · CHARGE 2 OF 5/.test(txt(ftk())), txt(ftk()));
+  await pressIn(f, ftk(), 'CANCEL', 200);
+  f.__CHARGE__ = 5;
+  // The odds cannot be read: the ticket says so in the backend's words and still lists what the page sees in reach.
+  const reach0 = f.__FIX__.mcp_in_reach;
+  f.__FIX__.mcp_in_reach = () => { throw new Error('The galaxy is not read yet. Try again in a moment.'); };
+  await go(f, '#lab/history/@5-2931'); await settle(f, 400);
+  await fpress('FIRE', 400);
+  check('A2 …odds unread: LIKELY says why, no guessed health; the targets still listed', /LIKELYNOT READ · THE GALAXY IS NOT READ YET/.test(txt(ftk())) && /ORE BUNKER 5-78 · LAND · 6/.test(txt(ftk())) && !/6 → 4/.test(txt(ftk())), txt(ftk()));
+  await pressIn(f, ftk(), 'CANCEL', 200);
+  f.__FIX__.mcp_in_reach = reach0;
+  // MOVE: only the Command Ship's local gun changes reach; its guard's block is lost when it leaves their ambit.
+  await go(f, '#lab/history/@5-1'); await settle(f, 400);
+  await fpress('MOVE', 300);
+  check('LOW MOVE: the Command Ship\'s gun then hits the new ambit only; the Battleship guarding it in space loses its block', /ITS GUN THEN HITSAIR ONLY/.test(txt(ftk())) && /BLOCKS LOSTBATTLESHIP 5-41/.test(txt(ftk())) && /CHARGE3 · HAVE 5 · EMPTIES/.test(txt(ftk())), txt(ftk()));
+  await pressIn(f, ftk(), 'CANCEL', 200);
+  check('LOW the POWER box: what it draws online is its PassiveDraw (the Behaviours catalogue), not a build figure', /POWERPOWERONDRAWS50WCHARGE4/.test(txt(f.document.querySelector('#workspace .sx-obj'))) && calls(f, 'mcp_profiles_get').length > 0, txt(f.document.querySelector('#workspace .sx-obj')).slice(0, 600));
+  // A4: a build the chain refuses: its words on THE CHAIN row; BUILD answers them and signs nothing.
+  await go(f, '#lab/history/@2-223/structs'); await settle(f, 500);
+  f.__CHARGE__ = 0;
+  await pressIn(f, f.document.querySelector('#workspace [data-empty="space-2"]'), 'BUILD', 400);
+  check('A4 …refused: the chain\'s own words', /THE CHAINSTRUCT TYPE \(17\) REQUIRED CHARGE OF 1 FOR BUILD, BUT PLAYER \(1-194\) ONLY HAD 0/.test(txt(ftk())), txt(ftk()));
+  const built = calls(f, 'mcp_struct_act').length;
+  await pressIn(f, ftk(), 'BUILD', 300);
+  check('A4 …BUILD signs nothing then', calls(f, 'mcp_struct_act').length === built && /ONLY HAD 0/.test(txt(ftk())));
+  await pressIn(f, ftk(), 'CANCEL', 200);
+  f.__CHARGE__ = 5;
+  // Without the preview command, the rules mirror's charge check and what the page holds.
+  const bp0 = f.__FIX__.mcp_build_preview;
+  f.__FIX__.mcp_build_preview = () => { throw new Error('Command mcp_build_preview not found'); };
+  await pressIn(f, f.document.querySelector('#workspace [data-empty="space-2"]'), 'BUILD', 400);
+  check('A4 …no preview served: the mirror\'s check (mcp_ticket_preview build) and the charge the page holds', calls(f, 'mcp_ticket_preview').some(c => c.args.act === 'build' && c.args.args.struct_type === 'Orbital Shield Generator') && /CHARGE1 · HAVE 4 · EMPTIES/.test(txt(ftk())) && /THE CHAINNOT CHECKED/.test(txt(ftk())), txt(ftk()));
+  await pressIn(f, ftk(), 'CANCEL', 200);
+  f.__FIX__.mcp_build_preview = bp0;
+}
 // ── No markup from strings; no vendor names; no DOSSIER word on screen ──────────
 {
   const fs = await import('node:fs');
   const src = ['frontend/console/objects.js', 'frontend/console/dossier.js'].map(f => fs.readFileSync(new URL('../../' + f, import.meta.url), 'utf8')).join('\n');
   check('no innerHTML / outerHTML / insertAdjacentHTML / document.write in the object pages', !/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(src));
   check('the word DOSSIER is on no page', ![...w.document.querySelectorAll('#workspace *')].some(n => n.children.length === 0 && /DOSSIER/.test(n.textContent)));
+}
+
+// ── R10G: EXPLORE's YOU ONLINE (PlanetExplore ReadinessCheck) and FIRE's line of reach (isReachable) ───────────────
+{
+  const recs = { '1-500': { Player: { id: '1-500', substationId: '4-9' }, gridAttributes: { capacity: '1000', load: '1500', structsLoad: '100' } }, '4-9': { gridAttributes: { connectionCapacity: '700' } },
+    '1-501': { Player: { id: '1-501', substationId: '' }, gridAttributes: { capacity: '1000', load: '1500', structsLoad: '0' } } };
+  const w = await start('#lab/history', { mcp_object_records: a => ({ records: (a.ids || []).map(id => (recs[id] ? { id, record: recs[id] } : { id, error: 'object not found', absent: true })) }) });
+  await settle(w, 200);
+  const O = w.ObjPages;
+  const on = await O.onlineNow('1-500'), off = await O.onlineNow('1-501'), unread = await O.onlineNow('1-502');
+  check('R10G onlineNow: load + structsLoad within capacity + the station share is online; past it, offline in the chain\'s words; unread is unread',
+    on.online === true && off.online === false && off.words === 'player (1-501) is offline due to power' && unread.online === null, JSON.stringify([on, off, unread]));
+  /* Breakwater-like reading: the owner 1-5 at home, the raider 1-7 first in line, 1-9 behind it. */
+  const u = (id, owner, category, side, ambit = 'land') => ({ id, owner, category, side, ambit, built: true, destroyed: false, hidden: false });
+  const snap = { owner: '1-5', raider_id: '1-7', structs: [u('5-1', '1-5', 'planet', 'defender'), u('5-2', '1-5', 'fleet', 'defender'), u('5-3', '1-7', 'fleet', 'attacker'), u('5-4', '1-9', 'fleet', 'attacker')] };
+  const S_ = id => snap.structs.find(x => x.id === id);
+  check('R10G inLine: the planet and its home fleet reach the first visiting fleet only', O.inLine(snap, S_('5-1'), S_('5-3')) && !O.inLine(snap, S_('5-1'), S_('5-4')) && O.inLine(snap, S_('5-2'), S_('5-3')) && !O.inLine(snap, S_('5-2'), S_('5-4')));
+  check('R10G inLine: the first visitor reaches the whole planet; one further back no planet struct', O.inLine(snap, S_('5-3'), S_('5-1')) && O.inLine(snap, S_('5-3'), S_('5-2')) && !O.inLine(snap, S_('5-4'), S_('5-1')) && !O.inLine(snap, S_('5-4'), S_('5-2')));
 }
 done();

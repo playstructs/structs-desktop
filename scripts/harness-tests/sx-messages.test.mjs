@@ -219,6 +219,27 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   await click(wR, act(wR.document.querySelector('[data-card="deal"]'), 'RENT'));
   await click(wR, act(wR.document.querySelector('.sx-float'), 'RENT'), 120);
   check('an offer that closed since the message is refused before anything is signed', /PUBLISHED TERMS CHANGED/.test(wR.document.querySelector('.sx-float').textContent) && !calls(wR, 'mcp_energy_rent').length && !calls(wR, 'matrix_agreement_open').length, wR.document.querySelector('.sx-float').textContent);
+  /* R10E: a rental never lands on the station that sells it (AgreementOpen makes its allocation FROM that station;
+     SubstationAllocationConnect refuses it there, source_destination_match, after the rent is paid). */
+  {
+    const sellsOn = st => ({ terminal_market: { providers: [Object.assign({}, w.__MSG__.REFS['10-88'], { provider: Object.assign({}, w.__MSG__.REFS['10-88'].provider, { substation_id: st }) })] } });
+    const wS = await open({ hash: room('sable'), fix: sellsOn('4-1') });
+    await settle(wS, 120);
+    let dl = wS.document.querySelector('[data-card="deal"]');
+    check('R10E messages: on the selling station, the landing is another station, never the seller\'s', !dl.querySelector('[data-landing]') && /LANDS ON4-15/.test(dl.textContent) && !/4-1 · JOINED/.test(dl.textContent), dl.textContent);
+    await click(wS, act(dl, 'RENT'));
+    const tS = wS.document.querySelector('.sx-float');
+    check('R10E messages: the ticket says it lands elsewhere, not on the seller\'s', /LANDS ON4-15 · NOT THE SELLER'S/.test(tS.textContent) && !calls(wS, 'mcp_energy_rent').length, tS.textContent);
+    await click(wS, act(tS, 'RENT'), 120);
+    const sg = last(wS, 'mcp_energy_rent');
+    check('R10E messages: redirected before paying, the rent signs onto the other station', sg && sg.args.substationId === '4-15', JSON.stringify(sg && sg.args));
+    const wN = await open({ hash: room('sable'), fix: Object.assign(sellsOn('4-1'), { terminal_substations: { ok: true, owner: '1-194', guild_id: '0-1', substations: [] } }) });
+    await settle(wN, 120);
+    dl = wN.document.querySelector('[data-card="deal"]');
+    check('R10E messages: nowhere but the seller\'s station: RENT shut, CONNECT TO ANOTHER STATION offered', /LANDS ONNOWHERE BUT 4-1/.test(dl.textContent) && !!act(dl, 'CONNECT TO ANOTHER STATION') && act(dl, 'RENT').getAttribute('aria-disabled') === 'true', dl.textContent);
+    await click(wN, act(dl, 'RENT'));
+    check('R10E messages: and nothing is signed', !wN.document.querySelector('.sx-float') && !calls(wN, 'mcp_energy_rent').length);
+  }
   /* with the Energy area loaded, its sum and its list of landing stations are the ones used */
   const wE = await open({ hash: '#comms/people' });
   wE.EnergyMath = { cost: (c, b, r) => (BigInt(c) * BigInt(b) * BigInt(r)).toString(), landing: async () => [{ id: '4-1', joined: true }, { id: '4-9', joined: false, role: 'FED' }] };

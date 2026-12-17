@@ -223,6 +223,7 @@ fn main() {
             mcp::r4_reads::mcp_guard_web,
             mcp::r4_reads::mcp_hits_us,
             mcp::r4_reads::mcp_in_reach,
+            mcp::r4_reads::mcp_build_preview, // F9: build preview
             mcp::r4_reads::mcp_behaviour_from_layout,
             // AS: the siege plan (app round 8)
             mcp::siege_plan::mcp_siege_plan,

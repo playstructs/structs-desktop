@@ -1282,6 +1282,8 @@ pub async fn preview_as(signer: &Signer, guild_id: Option<String>, action: &str,
             problems.push(format!("you own {own_guild}; hand it over before joining another guild"));
         }
     }
+    let mut moves: Option<Value> = None;
+    let mut lock_days: Option<u64> = None;
     // Direct join with a stake: count every infusion; the chain keeps the
     // ones on the guild's reactor and redelegates the rest (TokenMigrate).
     if action == "join" && !member && policy.direct_open() && policy.minimum > 0 {
@@ -1294,13 +1296,28 @@ pub async fn preview_as(signer: &Signer, guild_id: Option<String>, action: &str,
             ));
         }
         let reactor = g.get("primaryReactorId").and_then(|r| r.as_str()).unwrap_or("").to_string();
-        if found.iter().any(|(_, r, _)| *r != reactor) {
+        // R10G: what the join moves, infusion by infusion (msg_server_guild_membership_join.go,
+        // v0.23.0): one on the primary reactor, or on a reactor of this guild, stays; every other
+        // is redelegated to the primary reactor, ALL of its fuel (guildJoinInfusionFuel). Staking
+        // then holds the moved stake on that reactor: it can still be defused at any time, but it
+        // cannot be moved again for the redelegation wait (the unbonding period).
+        let mut moving: Vec<Value> = Vec::new();
+        for (id, r, fuel) in &found {
+            let stays = *r == reactor || {
+                let rg = client.infra_entity("reactor", r).await.ok().and_then(|v| v.pointer("/Reactor/guildId").and_then(|x| x.as_str()).map(str::to_string));
+                join_stays(r, &reactor, rg.as_deref(), &guild_id)
+            };
+            moving.push(join_move(id, r, *fuel, !stays, &reactor));
+        }
+        if moving.iter().any(|m| m["moves"] == true) {
             if let Some(why) = signer_lacks(&address, bits::TOKEN_MIGRATE, "token migrate").await {
                 problems.push(format!("{why} (infusions on other reactors move to {reactor})"));
             }
             warnings.push(format!("infusions on other reactors are redelegated to {reactor}"));
+            lock_days = unbonding_days(&client).await;
         }
         plan.payload["infusionId"] = json!(found.iter().map(|(id, _, _)| id.clone()).collect::<Vec<_>>());
+        moves = Some(json!({ "to": reactor, "infusions": moving }));
     }
     // What it does to power: the joiner's own, or everyone already on the
     // substation the new member lands on.
@@ -1349,7 +1366,38 @@ pub async fn preview_as(signer: &Signer, guild_id: Option<String>, action: &str,
         "message": plan.type_url.trim_start_matches("/structs.structs."),
         "payload": plan.payload,
         "impact": impact,
+        // R10G (join): each infusion with its fuel, whether it moves, where to; and the
+        // staking lock after a move, whole days (None when the parameter is unread).
+        "moves": moves,
+        "lock_days": lock_days,
     }))
+}
+
+/// F11 · Pure: whether a direct join leaves an infusion where it is
+/// (keeper v0.23.0 msg_server_guild_membership_join.go: `sourceReactor.GuildId
+/// != msg.GuildId && sourceReactor.Id != destinationReactor.Id` is what moves):
+/// on the guild's primary reactor, or on ANY reactor of the guild.
+fn join_stays(reactor: &str, primary: &str, reactor_guild: Option<&str>, guild: &str) -> bool {
+    reactor == primary || (!guild.is_empty() && reactor_guild == Some(guild))
+}
+
+/// R10G: one infusion of a direct join as the chain treats it: `amount` is its
+/// fuel in μα; `moves` = redelegated to `to` (the guild's primary reactor).
+fn join_move(id: &str, reactor: &str, fuel: u64, moves: bool, to: &str) -> Value {
+    json!({ "infusion": id, "reactor": reactor, "amount": fuel.to_string(), "moves": moves, "to": if moves { Some(to) } else { None } })
+}
+
+/// R10G: the staking `unbonding_time` in whole days (rounded up): how long a
+/// redelegated stake cannot be moved again. `None` when unread.
+async fn unbonding_days(client: &CosmosClient) -> Option<u64> {
+    let v = client.lcd_get("/cosmos/staking/v1beta1/params").await.ok()?;
+    days_of_unbonding(v.pointer("/params/unbonding_time").and_then(|x| x.as_str())?)
+}
+
+/// `"1814400s"` → 21. Pure.
+fn days_of_unbonding(text: &str) -> Option<u64> {
+    let secs: f64 = text.trim().trim_end_matches('s').parse().ok()?;
+    (secs > 0.0).then(|| (secs / 86_400.0).ceil() as u64)
 }
 
 /// Sign `action`. Re-runs the preview, refuses on any problem, and signs
@@ -1388,6 +1436,26 @@ pub async fn execute_as(app: &tauri::AppHandle, signer: &Signer, guild_id: Optio
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn f11_a_join_keeps_infusions_on_any_reactor_of_the_guild() {
+        assert!(join_stays("3-3", "3-3", None, "0-6"), "the primary reactor");
+        assert!(join_stays("3-9", "3-3", Some("0-6"), "0-6"), "another reactor of the guild");
+        assert!(!join_stays("3-1", "3-3", Some("0-2"), "0-6"), "another guild's reactor moves");
+        assert!(!join_stays("3-1", "3-3", None, "0-6"), "a reactor of no guild moves");
+        assert!(!join_stays("3-1", "3-3", Some(""), ""), "no guild id never matches");
+    }
+
+    #[test]
+    fn r10g_a_join_move_names_the_fuel_and_the_lock_reads_in_days() {
+        let m = join_move("3-1-structs1you", "3-1", 28_438_000_000, true, "3-3");
+        assert_eq!(m, json!({ "infusion": "3-1-structs1you", "reactor": "3-1", "amount": "28438000000", "moves": true, "to": "3-3" }));
+        assert!(join_move("3-3-structs1you", "3-3", 5, false, "3-3")["to"].is_null());
+        assert_eq!(days_of_unbonding("1814400s"), Some(21));
+        assert_eq!(days_of_unbonding("1814401s"), Some(22));
+        assert_eq!(days_of_unbonding("0s"), None);
+        assert_eq!(days_of_unbonding("soon"), None);
+    }
 
     #[test]
     fn bits_match_live_records() {

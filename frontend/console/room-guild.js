@@ -420,6 +420,8 @@
     const rows = [['GUILD', guildLine(o.gid)], ['AS', as.founder ? K.up(as.as || 'FOUNDER') + ' ' + (as.player_id || '') : as.player_id || o.me || '—']];
     if (pv.target) rows.push(['PLAYER', pv.target]);
     for (const r of o.rows || []) rows.push(r);
+    /* F9: rows only the preview can say (JOIN: the infusions the chain moves). */
+    if (typeof o.rowsFrom === 'function') for (const r of o.rowsFrom(pv) || []) if (r) rows.push(r);
     const im = pv.impact;
     if (im && im.substation) { rows.push(['STATION', im.substation]); if (im.share_now_mw != null) rows.push(['EACH MEMBER', powerShift(im.share_now_mw, im.share_after_mw)]); }
     else if (im) {
@@ -3271,7 +3273,30 @@
     }
     if (door0('request_revoke')) acts.push({ label: 'WITHDRAW REQUEST', tone: 'destructive', act: () => act('request_revoke', 'Withdraw your request', 'WITHDRAW', 'destructive', [d.asked && d.asked.since ? ['ASKED', since(d.asked.since)] : null, ['ENDS', 'YOUR REQUEST'], ['CHANGES', 'NOTHING ELSE']].filter(Boolean)) });
     const pol = e.policy || {}, im = e.impact || {};
-    if (door0('join')) acts.push({ label: 'JOIN', act: () => act('join', 'Join ' + name, 'JOIN', null, [['YOU JOIN AT', 'RANK ' + (pol.entry_rank == null ? '—' : pol.entry_rank)], ['STAKE ASKED', minimumNode(pol.minimum)], ['WHO MOVES', 'YOU ONLY'], leaveRow(d)].filter(Boolean)), shut: why(door0('join')) });
+    /* F9: JOIN names the infusions it moves. The chain keeps those on the guild's primary reactor and redelegates the rest
+       to it (msg_server_guild_membership_join.go, TokenMigrate); the preview carries their ids (`<reactor>-<address>`).
+       R10G: and, from guild_admin.rs `moves`, how much α each holds and that a moved one goes WHOLE; the moved stake can
+       still be defused, but not moved again for the redelegation wait (`lock_days`, the staking unbonding time). Only a
+       direct join with a join minimum moves anything. */
+    const joinMoves = pv => {
+      const mv = pv && pv.moves && Array.isArray(pv.moves.infusions) ? pv.moves.infusions.filter(m => m && /^3-\d{1,9}$/.test(m.reactor || '')) : null;
+      if (mv) {
+        const to = /^3-\d{1,9}$/.test(pv.moves.to || '') ? pv.moves.to : 'THEIR REACTOR', going = mv.filter(m => m.moves === true);
+        const total = going.reduce((a, m) => a + (Number(m.amount) || 0), 0), days = Number(pv.lock_days);
+        const a = (u, tail) => { const n = K.L(''); K.add(n, [alpha(u, null, { exact: true }), tail]); return n; };
+        return [['WHO MOVES', going.length ? 'YOU · ' + going.length + (going.length === 1 ? ' INFUSION' : ' INFUSIONS') : mv.length ? 'YOU · YOUR INFUSIONS STAY' : 'YOU ONLY', going.length ? 'warning' : null]]
+          .concat(mv.map(m => ['COUNTS', a(m.amount, ' IN ' + m.reactor + (m.moves === true ? ' → ' + to + ' · ALL OF IT' : ' · STAYS'))]))
+          .concat(going.length ? [['INFUSION MOVED', a(String(total), ' TO ' + to), 'warning'], ['THEN', 'ON ' + to + ' · NO MOVE' + (Number.isFinite(days) && days > 0 ? ' FOR ' + days + ' D' : ' FOR THE STAKING WAIT') + ' · DEFUSE ANY TIME']]
+            : [['INFUSION MOVED', 'NONE']]);
+      }
+      const ids = Array.isArray(pv && pv.payload && pv.payload.infusionId) ? pv.payload.infusionId.filter(x => typeof x === 'string') : [];
+      const to = (d.over && /^3-\d{1,9}$/.test(d.over.primary_reactor_id || '') ? d.over.primary_reactor_id : null) || ((pv.warnings || []).map(w => (/redelegated to (3-\d{1,9})/.exec(String(w)) || [])[1]).find(Boolean)) || null;
+      const rx = ids.map(x => (/^(3-\d{1,9})-/.exec(x) || [])[1]).filter(Boolean), moving = rx.filter(r => r !== to);
+      return [['WHO MOVES', !rx.length ? 'YOU ONLY' : moving.length ? 'YOU · ' + moving.length + (moving.length === 1 ? ' INFUSION' : ' INFUSIONS') : 'YOU · YOUR INFUSIONS STAY', moving.length ? 'warning' : null],
+        rx.length ? ['INFUSIONS', rx.map(r => (r === to ? r + ' STAYS' : r + ' → ' + (to || 'THEIR REACTOR'))).join(' · ')] : null];
+    };
+    if (door0('join')) acts.push({ label: 'JOIN', act: () => guildAct(ctx, slot, { gid: id, name, me, action: 'join', args: {}, title: 'Join ' + name, verb: 'JOIN', tone: null,
+      rows: [['YOU JOIN AT', 'RANK ' + (pol.entry_rank == null ? '—' : pol.entry_rank)], ['STAKE ASKED', minimumNode(pol.minimum)]], rowsFrom: pv => joinMoves(pv).concat([leaveRow(d)]) }), shut: why(door0('join')) });
     if (door0('request')) acts.push({ label: 'ASK TO JOIN', tone: acts.length ? 'secondary' : null, act: () => askTicket(ctx, slot, d, name), shut: why(door0('request')) });
     /* BUY IN: their own door when they show it; an invitation hides it (the doors stop at accept/decline), yet a guild
        that sells ranks to outsiders still takes the purchase, so it stays beside ACCEPT, shut by the same block. */
@@ -3306,7 +3331,9 @@
     const rows = [['YOU JOIN AT', 'RANK ' + (pol.entry_rank == null ? (d.over && d.over.entry_rank) || '—' : pol.entry_rank), 'primary'], ['THEIR ENTRY COST', 'NONE · NO STAKE ASKED'], ['WHO MOVES', 'YOU ONLY'],
       d.replicants ? ['REPLICANTS', K.num(d.replicants) + ' STAY' + (oldName ? ' IN ' + oldName : '')] : null, leaveRow(d),
       admin ? ['KEPT BY NAME', 'ADMIN ON ' + (oldName || myGuild), 'warning'] : null,
-      held ? ['YOU HOLD', unitsExact(exact(held, 'amount')) + ' ' + K.up(held.display_name || 'TOKENS') + ' · SEIZABLE ONCE YOU LEAVE', 'warning'] : null, ['YOUR INFUSION', 'STAYS WHERE IT IS']].filter(Boolean);
+      held ? ['YOU HOLD', unitsExact(exact(held, 'amount')) + ' ' + K.up(held.display_name || 'TOKENS') + ' · SEIZABLE ONCE YOU LEAVE', 'warning'] : null,
+      /* R10G: an accepted invitation moves no stake (GuildMembershipInviteApprove carries no infusion; only a direct join does). */
+      ['INFUSION MOVED', 'NONE · IT STAYS WHERE IT IS']].filter(Boolean);
     return guildAct(ctx, slot, { gid: id, name, me, action: 'accept_invite', args: {}, title: 'Accept ' + K.up(name) + '\'s invitation', verb: 'ACCEPT', rows });
   }
   /* BUY IN (GuildMembershipJoinByRankPurchase): the rank, its price off their curve in their token, the guild you leave. */

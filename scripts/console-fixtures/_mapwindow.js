@@ -18,6 +18,7 @@
  *   2-8812 Ashfall     Tern's, Kestrel raiding 2-8840 Saltmarsh  Kestrel's, vulnerable, fleet away
  *   2-8841 Gullrock    Kestrel's, Vanta-001 raiding   2-8842 Cinder Reach  Kestrel's, a raid just won
  *   2-8851 Thresh      Sable's, mined out      2-404 cannot be read      9-271 Vanta-001's fleet (at Gullrock)
+ *   2-8843 Shingle     Kestrel's, Vanta-001 raiding; Kestrel's fleet home, its Command Ship offline, a Tank guarding the extractor
  * Planets with no name of their own (most have none), called by their owner:
  *   2-111076 Tern's, quiet (a guild-mate's)    2-111090 Sable's, quiet (a stranger's)    2-111099 owner unknown: its id
  *   2-105183 LORRAINE-HAMILTON's (a stranger with a long callsign), quiet: its log holds one row of every kind the
@@ -29,10 +30,15 @@
   const HS = 'matrix.oh.test', now = Date.now(), min = 60000, HEAD = 2612440;
   const ME = '1-194', TERN = '1-61', KESTREL = '1-88', SABLE = '1-90', VANTA = '1-271', LORRAINE = '1-3301';
   Object.assign(window.__PLANET_NAMES__, { '2-223': 'Dockside', '2-224': 'Breakwater', '2-225': 'Lowtide', '2-226': 'Harbour Mouth', '2-8812': 'Ashfall',
-    '2-8840': 'Saltmarsh', '2-8841': 'Gullrock', '2-8842': 'Cinder Reach', '2-8851': 'Thresh', '2-9001': 'Weir' });
+    '2-8840': 'Saltmarsh', '2-8841': 'Gullrock', '2-8842': 'Cinder Reach', '2-8843': 'Shingle', '2-8851': 'Thresh', '2-9001': 'Weir' });
   window.__PLANET_OWNERS__ = Object.assign(window.__PLANET_OWNERS__ || {}, { '2-111076': { id: TERN, name: 'Tern' }, '2-111090': { id: SABLE, name: 'Sable' },
     '2-105183': { id: LORRAINE, name: 'Lorraine-Hamilton' } });
 
+  const POWER_RECORDS = {
+    [ME]: { Player: { id: ME, substationId: '4-12' }, gridAttributes: { capacity: '4000000', load: '5000000', structsLoad: '166000' } },
+    '4-12': { Substation: { id: '4-12' }, gridAttributes: { connectionCapacity: '2000000' } },
+  };
+  window.__POWER_RECORDS__ = POWER_RECORDS;
   const unit = (id, type_id, type_name, category, owner, ambit, slot, health, max_health, more) => Object.assign({
     id, type_id, type_name, type_slug: type_name.toLowerCase().replaceAll(' ', '_'), category, owner, ambit, slot, health, max_health,
     destroyed: false, online: true, built: true, hidden: false, defending: false, defended: false, protects: null, is_command: false,
@@ -119,6 +125,15 @@
     '2-8842': base({ planet_id: '2-8842', owner: KESTREL, owner_name: 'Kestrel', stored_ore: 0, owner_charge: 0, owner_defenses_secure: false,
       raid_status: 'raidSuccessful', raider_id: VANTA, raider_name: 'Vanta-001', raider_charge: 1, local_owners: { [VANTA]: 'Vanta-001' },
       block_start_raid: HEAD - 80, fleets: ['9-271'], structs: kestrelPlanet('62').concat(vantaFleet('62')) }),
+    /* M9: Vanta-001 raids KESTREL's SHINGLE. Kestrel's fleet is home but its Command Ship is offline (not shut, no siege);
+       its Tank 5-6387 guards the Ore Extractor 5-631 in land, its Battleship 5-6381 (signal jamming) stands in space. */
+    '2-8843': base({ planet_id: '2-8843', owner: KESTREL, owner_name: 'Kestrel', stored_ore: 300, owner_charge: 0, owner_defenses_secure: false,
+      raid_status: 'shieldsVulnerable', raiding_fleet: '9-271', raider_id: VANTA, raider_name: 'Vanta-001', raider_charge: 5, local_owners: { [VANTA]: 'Vanta-001' },
+      block_start_raid: HEAD - 10, fleets: ['9-88', '9-271'], structs: kestrelPlanet('63').map(u => (u.id === '5-631' ? Object.assign(u, { defended: true }) : u)).concat([
+        unit('5-6380', 1, 'Command Ship', 'fleet', KESTREL, 'space', 0, 6, 6, { is_command: true, online: false }),
+        unit('5-6381', 3, 'Battleship', 'fleet', KESTREL, 'space', 1, 3, 3),
+        unit('5-6387', 11, 'Tank', 'fleet', KESTREL, 'land', 0, 3, 3, { defending: true, protects: '5-631' }),
+      ], vantaFleet('63')) }),
     '2-111076': base({ planet_id: '2-111076', owner: TERN, owner_name: 'Tern', stored_ore: 1, owner_charge: 9, structs: [
       unit('5-900', 14, 'Ore Extractor', 'planet', TERN, 'land', 0, 3, 3),
       unit('5-901', 15, 'Ore Refinery', 'planet', TERN, 'land', 1, 3, 3),
@@ -215,6 +230,8 @@
     /* The planet's own record (mcp_object_records): its status is "active" until it is mined out ("complete"). */
     mcp_object_records: a => ({ source: 'Configured chain LCD', records: (a.ids || []).map(id => (PLANETS[id]
       ? { id, path: '/structs/planet/' + id, record: { Planet: { id, owner: PLANETS[id].owner, status: id === '2-8851' ? 'complete' : 'active' } }, height: HEAD, server_time: null }
+      /* R10G: your player's and its station's records (milliwatts): 5.166 kW drawn of 4 kW own + 2 kW share — online. */
+      : POWER_RECORDS[id] ? { id, path: '/structs/x/' + id, record: POWER_RECORDS[id], height: HEAD, server_time: null }
       : { id, path: '/structs/planet/' + id, error: 'API returned 500: object not found', absent: true })) }),
     mcp_inventory: () => ({ player: { player_id: ME, index: null, name: 'Meridian', address: 'structs1meridian', vault_address: 'structs1vault', pfp_attrs: null }, assets: [], bank_error: null }),
     matrix_state: { identities: { '0-1': { key: '0-1', phase: 'live', since_ms: now - 58 * min, as_player: null, user_id: '@' + ME + ':' + HS, capabilities: { read: true, send: true, rooms_on: HS, speaking_as: ME } } },
@@ -234,6 +251,47 @@
     terminal_fleet_where: a => ({ player: a.player, is_primary: a.player === ME, locally_held: true, fleet_id: '9-' + a.player.slice(2), at: '2-223', height: HEAD, home: '2-223', away: false }),
     terminal_fleet_move: a => 'Fleet 9-' + a.player.slice(2) + ' is moving to ' + a.destination + '\ntx ABCDEF',
   });
+  /* M9: mcp_in_reach as r4_reads.rs resolves each shot (shot_at, the chain's order: dodge, guards counter, the first
+     same-ambit guard blocks and takes the WHOLE volley, armour off the volley with a landed minimum of 1, the target's
+     counter, recoil, the planet's cannons). SHINGLE: Vanta-001's Battleship 5-6392 (unguided, land|water) and Starfighter
+     5-6391 (guided, space). Anywhere else the window knows the struct: nothing of another player's in reach. */
+  const piece = (id, type_name, ambit, health, max_health) => ({ struct_id: id, type_name, ambit, health, max_health });
+  const shot = (p, o) => Object.assign({ struct_id: p.struct_id, owner: KESTREL, type_name: p.type_name, ambit: p.ambit, health: p.health, max_health: p.max_health, hidden: false,
+    evade: 0, hit_chance: 1, evade_unit: 0, evade_jammed: 0, blocker: null, lands_on: p, armour: 0, pierced: false, damage: { min: 2, likely: 2, max: 2 }, likely_chance: 1,
+    health_after: Math.max(0, p.health - 2), kill_chance: p.health <= 2 ? 1 : 0, expected_damage: Math.min(2, p.health), min_damage: 2, max_damage: 2, shots_to_kill: Math.ceil(p.health / 2),
+    kills_now: p.health <= 2, blocked_by: [], guards: [], counters: [], fires_back: 0, recoil: 0, cannon: null, post_destruction: null, attacker_after: 3, attacker_dies: false,
+    dies_before_firing: false, effect: null, shield_drop: null }, o || {});
+  const TANK = piece('5-6387', 'Tank', 'land', 3, 3), EXTRACTOR = piece('5-631', 'Ore Extractor', 'land', 3, 3), KBS = piece('5-6381', 'Battleship', 'space', 3, 3);
+  const REACH = {
+    '5-6392|primary': { weapon_name: 'unguidedWeaponry', weapon_label: null, control: 'unguided', damage: 2, shots: 1, guaranteed: 1, success: null, charge: 5, reaches: ['land', 'water'], out_of_reach: 3, targets: [
+      shot(piece('5-632', 'Ore Bunker', 'water', 2, 3), { cannon: 1, attacker_after: 2 }),
+      shot(piece('5-630', 'Planetary Defense Cannon', 'land', 3, 3), { cannon: 1, attacker_after: 2, effect: 'cannon' }),
+      shot(TANK, { armour: 1, damage: { min: 1, likely: 1, max: 1 }, health_after: 2, kill_chance: 0, expected_damage: 1, min_damage: 1, max_damage: 1, shots_to_kill: 3, kills_now: false }),
+      shot(EXTRACTOR, { blocker: TANK, lands_on: TANK, armour: 1, damage: { min: 1, likely: 1, max: 1 }, health_after: 2, kill_chance: 0, expected_damage: 0, min_damage: 1, max_damage: 1, shots_to_kill: 6,
+        kills_now: false, blocked_by: [{ struct_id: '5-6387', type_name: 'Tank' }], guards: [{ struct_id: '5-6387', type_name: 'Tank', ambit: 'land' }], cannon: 1, attacker_after: 2 })] },
+    '5-6391|primary': { weapon_name: 'guidedWeaponry', weapon_label: null, control: 'guided', damage: 2, shots: 1, guaranteed: 1, success: null, charge: 3, reaches: ['space'], out_of_reach: 5, targets: [
+      shot(piece('5-6380', 'Command Ship', 'space', 6, 6), { shots_to_kill: 3, effect: 'cmd' }),
+      shot(KBS, { evade: 0.67, hit_chance: 0.33, evade_unit: 0.67, expected_damage: 0.66, kill_chance: 0, shots_to_kill: 7, counters: [{ struct_id: '5-6381', type_name: 'Battleship', damage: 1, when: 'after' }], fires_back: 1, attacker_after: 2 })] },
+  };
+  /* The siege plan's shooter (_base.js mcp_siege_plan, any shut planet): Battleship 5-2920 from space, unguided and
+     armour-piercing, into THRESH's ladder. The first Tank 5-2219 (1/3) stands in their Command Ship's ambit and takes the
+     whole volley; nothing of theirs reaches space, so nothing fires back. These structs are not on the window's map. */
+  const T1 = piece('5-2219', 'Tank', 'land', 1, 3), T2 = piece('5-2231', 'Tank', 'land', 3, 3);
+  const guard = (o) => Object.assign({ guards: [{ struct_id: '5-2219', type_name: 'Tank', ambit: 'land' }, { struct_id: '5-2231', type_name: 'Tank', ambit: 'land' }] }, o);
+  REACH['5-2920|primary'] = { struct_type: 'Battleship', struct_ambit: 'space', attacker: { health: 3, max_health: 3, ambit: 'space' }, weapon_name: 'unguidedWeaponry', weapon_label: null, control: 'unguided',
+    armour_piercing: true, damage: 2, shots: 1, guaranteed: 1, success: null, charge: 5, reaches: ['land', 'water'], cannons: 0, cannon_fires_back: null, out_of_reach: 1, targets: [
+      shot(T1, guard({ owner: '1-8851', pierced: true, health_after: 0, kill_chance: 1, shots_to_kill: 1, kills_now: true })),
+      shot(T2, guard({ owner: '1-8851', pierced: true, health_after: 1, shots_to_kill: 2 })),
+      shot(piece('5-2207', 'Command Ship', 'land', 6, 6), guard({ owner: '1-8851', blocker: T1, lands_on: T1, pierced: true, health_after: 0, kill_chance: 1, expected_damage: 0, shots_to_kill: 6, kills_now: false,
+        blocked_by: [{ struct_id: '5-2219', type_name: 'Tank' }, { struct_id: '5-2231', type_name: 'Tank' }], effect: 'cmd' }))] };
+  window.__FIX__.mcp_in_reach = a => {
+    const wk = a.weapon || 'primary', r = a.planetId === '2-8843' || a.structId === '5-2920' ? REACH[a.structId + '|' + wk] : null, p = PLANETS[a.planetId], u = p && p.structs.find(x => x.id === a.structId);
+    if (!r && !u) throw new Error('Struct ' + a.structId + ' is not in the reading.');
+    return Object.assign({ planet_id: a.planetId, owner: p ? p.owner : null, struct_id: a.structId, struct_type: u ? u.type_name : null, struct_ambit: u ? u.ambit : null,
+      attacker: { health: u ? u.health : null, max_health: u ? u.max_health : null, ambit: u ? u.ambit : null }, weapon: wk, weapon_name: null, weapon_label: null,
+      damage: 2, shots: 1, guaranteed: 1, success: null, charge: 3, control: 'guided', armour_piercing: false, blockable: true, counterable: true, recoil: 0, reaches: [],
+      cannons: p && p.owner === KESTREL ? 1 : 0, cannon_fires_back: p && p.owner === KESTREL ? 1 : null, targets: [], out_of_reach: p ? p.structs.length - 1 : 0, height: HEAD, age_ms: 900 }, copy(r || {}));
+  };
   /* X3: one raid played back (raid_view/replay.rs mcp_raid_replay): KESTREL's raid on DOCKSIDE that ended at block
      2600000 — the arrival, one shot, the end. Any other block: no raid ended there. */
   window.__FIX__.mcp_raid_replay = a => {

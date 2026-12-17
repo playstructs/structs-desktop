@@ -889,9 +889,21 @@
         rows: [['ON IT', K.num(s.connections || 0)]],
         extra: r => {
           const e = r.effect || {}, all = e.ends || [], fed = all.filter(y => !y.gives && !y.only_disconnects), rented = all.filter(y => y.only_disconnects), sold = all.filter(y => y.gives);
+          /* F11: each rental it sold ends, and its renter is paid the offer's penalty (blocks served × rate × power ×
+             the offer's penalty) plus their unused collateral, from the offer's pool (PrematureCloseByAllocation). */
+          const rentals = Array.isArray(e.sold_rentals) ? e.sold_rentals : [], totals = Array.isArray(e.sold_totals) ? e.sold_totals : [];
+          const money = (amt, denom, t) => (!known(amt) ? K.L('—') : denom === 'ualpha' || !denom ? K.alpha(Number(amt) / 1e6, t, { exact: true })
+            : K.L(K.num(Number(amt) / (/^u/.test(denom) ? 1e6 : 1)) + ' ' + (/^uguild\.(0-\d{1,9})$/.test(denom) ? 'TOKEN ' + denom.slice(7) : K.up(denom)), t));
+          const sum = (k, t) => (totals.length ? K.tight(...totals.map(x => money(x[k], x.denom, t))) : K.L('0'));
+          const plain = sold.length - rentals.length;
           return [['PLAYERS GO TO', to ? stationNode(g.by.get(to) || { id: to }) : 'NO STATION', to ? null : 'warning'], ['PLAYERS MOVED', K.num(e.players || 0)], e.movers_short_count ? ['NOT ENOUGH FOR', few(e.movers_short_count, 'PLAYER'), 'destructive'] : null,
             fed.length ? ['FEEDS IT · ENDS', fed.map(y => y.id + ' · ' + (known(y.power_mw) ? ws(y.power_mw) : '—') + ' BACK TO ' + (y.source === g.player_id ? 'YOU' : K.up(y.source_name || y.source || '—'))).join(', ')] : null,
-            rented.length ? ['RENTED IN · DETACHED, STILL BILLED', rented.map(y => y.id).join(', '), 'warning'] : null, sold.length ? ['SOLD FROM IT · ENDED', few(sold.length, 'ALLOCATION'), 'warning'] : null,
+            rented.length ? ['RENTED IN · DETACHED, STILL BILLED', rented.map(y => y.id).join(', '), 'warning'] : null,
+            plain > 0 ? ['SOLD FROM IT · ENDED', few(plain, 'ALLOCATION'), 'warning'] : null,
+            ...rentals.map(x => [K.up(x.owner_name || x.owner || '—') + ' · ' + x.agreement_id, x.unread ? K.L('NOT READ', 'warning')
+              : K.tight(W(x.capacity_mw), K.L('· ENDS · PENALTY', 'hint'), money(x.penalty, x.denom, 'destructive'), K.L('· UNUSED BACK', 'hint'), money(x.unused_back, x.denom)), 'warning']),
+            rentals.length ? ['PENALTY TO RENTERS', sum('penalty', 'destructive'), 'destructive'] : null, rentals.length ? ['RENTERS GET BACK', sum('unused_back')] : null,
+            rentals.length ? ['PAID FROM', [...new Set(rentals.map(x => x.provider_id).filter(Boolean))].map(id => 'OFFER ' + id).join(', ') || '—'] : null,
             ['CAN BE UNDONE', 'NO', 'destructive']].filter(Boolean);
         },
         fields: run => [['MOVE PLAYERS TO', stationSelect(g, '', [s.id], v => { to = v; run(true); }, 'Where its players go', 'NO STATION')]] });

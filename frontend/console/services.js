@@ -1511,6 +1511,11 @@
        rebuild: {range, build_charge, seconds_range, basis}|null, proof: {range, seconds_range, seconds_p50, basis}|null,
        seized_seconds_range, rebuilt_seconds_range, exposed: {planet, ore, seconds_range, at_home}|null, signs, secs_per_block}. */
     siegePlan: (planetId, lead) => read('mcp_siege_plan', { planetId, ...(lead ? { lead } : {}) }),
+    // F9: a build's preview (app round 9) — mcp/r4_reads.rs mcp_build_preview. Power in milliwatts; absent readings are null.
+    /* {player, type_id, type_name, category, place, ambit, slot, free_slots, slots, draw_mw, passive_draw_mw, spare_mw, online,
+       build_limit, built, charge: {need, has, ready_at_block}, fleet_home, command_online, build_range,
+       proof: {range, seconds_range, seconds_p50, basis}|null, shield, max_health, refusals: [{code, words}], ok, height}. */
+    buildPreview: (player, structType, ambit, slot) => read('mcp_build_preview', { player, structType, ambit, ...(slot == null ? {} : { slot }) }),
     // C2: guild reads (app round 5).
     /* Every guild's people from the Telemetry crawl (onboarding.rs terminal_onboarding, cached): {guilds: [{id, players,
        replicants, active}]}; with no filter `players` counts humans only, `replicants` the replicant watermark's. */

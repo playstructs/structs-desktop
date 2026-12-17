@@ -112,6 +112,8 @@ await settle(m, 120);
 const room = () => m.document.getElementById('workspace').textContent;
 check('merged: Armada reads its own orders', /DEFEND/.test(room()) && !/NO SUCH ORDER/.test(room()) && m.__WHO__('mcp_orders_status') === 'armada');
 for (const [hash, file, want] of [['#energy/power', 'energy', /HEADROOM/], ['#assets/sweep', 'assets', /SWEEP/], ['#settings/status/agents', 'system', /AGENT ACCESS/], ['#cluster/engine', 'work', /PROOFS AT ONCE/], ['#guild/members', 'guild', /MEMBER/], ['#lab/dossier', 'guild', /AWARDS\d+ OF 33/] /* an object's page opens over the room in front, and that room's data answers */, ['#comms', 'messages', /./], ['#sim', 'shared', /./]]) {
+  /* (R10G: a page opened from inside this window stays over the room in front: a press here comes first.) */
+  if (hash === '#lab/dossier') m.document.body.click();
   await go(m, hash); await settle(m, 150);
   check('merged: ' + hash + ' is answered by its own sample data', m.__WHO__('mcp_roster') === (file === 'intel' || file === 'map' ? 'armada' : file) && want.test(room()) && !/NO SAMPLE DATA|UNAVAILABLE/.test(room()), m.__WHO__('mcp_roster') + ' ' + room().slice(0, 160));
 }
@@ -495,6 +497,48 @@ check('merged: a command no room on screen answers still has an owner', (await g
   [...st.querySelectorAll('a')].find(a => a.textContent === 'CANCEL').click();
   check('R3 M1: cancelled, nothing was sent', (await sw) === false && r3.__CALLS__.filter(c => c.command === 'mcp_struct_act').length === 0);
   check('R3 Fix 6: the same screen read again keeps its place on the page', /const keepTop = again \? main\.body\.scrollTop : 0;/.test(src3));
+}
+
+/* R10G: an object handed over from OUTSIDE the Console (#lab/dossier/<id>, #@<id>: the map window, ⌘K over the game,
+   Comms, notifications) opens in its home room by kind; a press inside the Console still opens it in place. */
+{
+  const h = await boot({ hash: '#settings/status', rooms: ['armada', 'energy', 'guild', 'system'], extra: ['frontend/console/dossier.js', 'frontend/console/needs.js'], fixtures: ['shared', 'armada', 'energy', 'guild', 'system'],
+    fix: { mcp_object_records: a => ({ records: (a.ids || []).map(id => (id === '1-61' ? { id, record: { Player: { id, guildId: '0-1' } } } : id === '1-88' ? { id, record: { Player: { id, guildId: '0-7' } } } : { id, error: 'object not found', absent: true })) }),
+      mcp_roster: { rows: [{ player_id: '1-194', role: 'primary', name: 'You' }, { player_id: '1-271', role: 'raider', index: 1, name: 'Vanta-001' }] } } });
+  await settle(h, 1700);
+  const arrive = async (hash, ms = 300) => { h.location.hash = hash; await settle(h, ms); return h.location.hash.split('?')[0]; };
+  check('R10G from outside: a planet opens in ARMADA, not over the room last shown', (await arrive('#lab/dossier/2-8840')) === '#armada/@2-8840', h.location.hash);
+  check('R10G from outside: a fleet and a struct open in ARMADA', (await arrive('#lab/dossier/9-88')) === '#armada/@9-88' && (await arrive('#@5-41')) === '#armada/@5-41', h.location.hash);
+  check('R10G from outside: a substation, an allocation, an offer, a rental and a reactor open in ENERGY', (await arrive('#lab/dossier/4-12')) === '#energy/stations/@4-12' && (await arrive('#lab/dossier/6-3')) === '#energy/allocations/@6-3'
+    && (await arrive('#lab/dossier/10-2')) === '#energy/market/@10-2' && (await arrive('#lab/dossier/11-7')) === '#energy/offers/@11-7' && (await arrive('#lab/dossier/3-1')) === '#energy/power/@3-1', h.location.hash);
+  check('R10G from outside: a rival opens in ARMADA ▸ TARGETS, a view kept', (await arrive('#lab/dossier/1-88/awards', 500)) === '#armada/targets/@1-88/awards', h.location.hash);
+  check('R10G from outside: a guild-mate opens in GUILD ▸ MEMBERS', (await arrive('#lab/dossier/1-61', 500)) === '#guild/members/@1-61', h.location.hash);
+  check('R10G from outside: you and your replicant open in ARMADA ▸ ROSTER', (await arrive('#lab/dossier', 500)) === '#armada/roster/@me' || /^#armada\/roster\/@1-194/.test(h.location.hash), h.location.hash);
+  check('R10G …and your replicant', (await arrive('#lab/dossier/1-271', 500)) === '#armada/roster/@1-271', h.location.hash);
+  check('R10G from outside: another guild opens in GUILD ▸ DIPLOMACY, your own in the Guild room', (await arrive('#lab/dossier/0-7', 500)) === '#guild/diplomacy/@0-7' && (await arrive('#lab/dossier/0-1', 500)) === '#guild/@0-1', h.location.hash);
+  await arrive('#energy/power', 300);
+  h.document.body.click();
+  check('R10G inside: a press in this window opens the object in place, over the room in front', (await arrive('#lab/dossier/2-8840')) === '#energy/power/@2-8840', h.location.hash);
+}
+
+/* F11: no Dossier→page flip. While a handed-over object's home is read, the screen on show stays (a cold start draws
+   nothing); the page then mounts ONCE, in its home room. Never a lab/intel screen, never the object over another room. */
+{
+  const slow = { mcp_object_records: a => new Promise(r => setTimeout(() => r({ records: (a.ids || []).map(id => (id === '1-61' ? { id, record: { Player: { id, guildId: '0-1' } } } : { id, error: 'object not found', absent: true })) }), 400)),
+    mcp_roster: { rows: [{ player_id: '1-194', role: 'primary', name: 'You' }] } };
+  const watch = h => { const seen = [], ws = h.document.getElementById('workspace');
+    const snap = () => { const h1 = ws.querySelector('h1'), t = (h1 ? h1.textContent : '') + '|' + h.location.hash.split('?')[0]; if (seen[seen.length - 1] !== t) seen.push(t); };
+    new h.MutationObserver(snap).observe(ws, { childList: true, subtree: true }); snap(); return seen; };
+  for (const start of ['#settings/status', null]) {
+    const h = await boot({ hash: start || '#lab/dossier/1-61', rooms: ['armada', 'energy', 'guild', 'system'], extra: ['frontend/console/dossier.js', 'frontend/console/needs.js'], fixtures: ['shared', 'armada', 'energy', 'guild', 'system'], fix: slow });
+    const seen = watch(h);
+    if (start) { await settle(h, 1200); seen.length = 0; seen.push('System|' + start); h.location.hash = '#lab/dossier/1-61'; }
+    await settle(h, 1500);
+    const screens = seen.filter(x => x.split('|')[0]);
+    check('F11 ' + (start ? 'from a screen on show' : 'on a cold start') + ': the handed-over page mounts once, in its home room, with nothing between',
+      screens.filter(x => !x.startsWith('System|')).every(x => x === 'Guild|#guild/members/@1-61') && screens.some(x => x === 'Guild|#guild/members/@1-61')
+        && !seen.some(x => /^(Intel|Lab|Armada|Energy)\|/.test(x) || /#lab\/.*@|#settings\/status\/@/.test(x)) && (start ? seen[0] === 'System|' + start : true), seen.join('  ·  '));
+  }
 }
 
 done();

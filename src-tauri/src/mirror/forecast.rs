@@ -669,6 +669,37 @@ mod tests {
         assert_eq!((check(b, "capacity_exceeded").state, b.status), (CheckState::Blocked, Status::Blocked));
     }
 
+    /// The synced catalogue is watts (Command Ship 50 W, Ore Extractor 500 W);
+    /// the player's load and capacity are milliwatts. Read through the sync
+    /// boundary, the headroom weighs mW against mW: 50 W is 50,000 mW, never 50.
+    #[test]
+    fn build_headroom_weighs_synced_watts_as_milliwatts() {
+        use crate::game_state::{GameStateSync, StructTypeInfo};
+        let mut synced = std::collections::HashMap::new();
+        synced.insert("1".to_string(), StructTypeInfo { id: 1, name: "Command Ship".into(), build_draw: Some(50), passive_draw: Some(50.0), ..Default::default() });
+        synced.insert("14".to_string(), StructTypeInfo { id: 14, name: "Ore Extractor".into(), build_draw: Some(500), passive_draw: Some(500.0), ..Default::default() });
+        let types = crate::mirror::world::types_from_game_state(&GameStateSync { struct_types: synced, ..Default::default() }.into_milliwatts());
+        let (cmd, ext) = (&types["1"], &types["14"]);
+        assert_eq!((cmd.build_draw, cmd.passive_draw), (Some(50_000), Some(50_000)));
+        assert_eq!((ext.build_draw, ext.passive_draw), (Some(500_000), Some(500_000)));
+        let player = |structs_load: u64, capacity: u64| PlayerState {
+            id: "1-1".into(), load: Some(0), structs_load: Some(structs_load), capacity: Some(capacity), capacity_secondary: Some(0),
+            usable_primary: Some(crate::mirror::power::Usable { capacity, height: 999, inventory_complete: true }),
+            ..Default::default()
+        };
+        // An extractor building: its 500,000 mW build draw is in the load.
+        // 500,000 − 500,000 + 500,000 = 500,000 ≤ 520,000. (Watts read as mW
+        // would ask 999,500 and refuse a build the chain takes.)
+        let c = build_headroom(Some(&player(500_000, 520_000)), ext.build_draw, ext.passive_draw);
+        assert_eq!((c.state, c.exact), (CheckState::Met, true), "{}", c.detail);
+        // A Command Ship building beside a running extractor: 550,000 mW load.
+        let c = build_headroom(Some(&player(550_000, 560_000)), cmd.build_draw, cmd.passive_draw);
+        assert_eq!((c.state, c.exact), (CheckState::Met, true), "{}", c.detail);
+        // One milliwatt short of the load after completion: refused, certainly.
+        let c = build_headroom(Some(&player(550_000, 549_999)), cmd.build_draw, cmd.passive_draw);
+        assert_eq!((c.state, c.exact), (CheckState::Blocked, true), "{}", c.detail);
+    }
+
     #[test]
     fn unknown_draws_leave_the_build_uncertain() {
         let f = forecast(&world(), 50_000, &Options::default());

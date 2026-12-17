@@ -12,8 +12,9 @@
 //!      always hit; the rest roll `numerator/denominator`.
 //!   3. **Armour-piercing** weapons skip the reduction entirely.
 //!   4. **Counters** are gated on the defender's weapon reaching the
-//!      ATTACKER's ambit — same-ambit full value, cross-ambit halved, and
-//!      defenders take no counter-damage themselves.
+//!      ATTACKER's ambit (a local weapon reaching its own) — CounterAttackSameAmbit
+//!      when both stand in one ambit, CounterAttack otherwise, never halved —
+//!      and defenders take no counter-damage themselves.
 
 /// Ambit reach bits (Water=2, Land=4, Air=8, Space=16). Note this is the
 /// BITMASK encoding, not the message enum (water=1, land=2, air=3, space=4).
@@ -275,14 +276,10 @@ pub fn simulate(
     let expected_damage = landed * (1.0 - evade);
     let max_damage = after_reduction(shots as f64, weapon.damage, reduction).min(target_hp);
 
-    // Counter: same-ambit does full, cross-ambit halves (combat.md). Use whichever
-    // counter value the target type exposes; advisory only.
-    let counter_estimate = if same_ambit_as_attacker {
-        if defense.counter_same > 0 { defense.counter_same } else { defense.counter_cross }
-    } else {
-        let base = if defense.counter_cross > 0 { defense.counter_cross } else { defense.counter_same };
-        base / 2
-    };
+    // Counter: `GetCounterAttackDamage(sameAmbit)` — CounterAttackSameAmbit
+    // when both stand in one ambit, CounterAttack otherwise. Nothing is halved
+    // (keeper struct_type.go, v0.23.0). Advisory: reach is not checked here.
+    let counter_estimate = if same_ambit_as_attacker { defense.counter_same } else { defense.counter_cross };
 
     SimResult {
         reachable,
@@ -312,14 +309,14 @@ pub fn simulate(
 /// so this is purely "which ambits nobody covers". Attacking from one of these
 /// is, per the docs, "the single biggest combat lever".
 ///
-/// TWO ways an ambit is covered, and this took only weapon REACH until
-/// 2026-09-08 — which is optimistic in exactly the way that costs hulls. Live
-/// against beezhan (1-471) on 2026-08-18: our space Battleship hit their land
-/// Command Ship and took 1 counter, though not one of its nine defenders had a
-/// weapon reaching space. The counter came from their space-STANDING
-/// Battleships: a defender in the ATTACKER'S OWN ambit counters regardless of
-/// what its weapon reaches. So the rule is "an ambit they neither REACH nor
-/// OCCUPY".
+/// Covered = some counter-er's primary or secondary weapon reaches the ambit
+/// (a LOCAL weapon reaching its own ambit), with a counter value for it —
+/// `CanCounterTargetAmbit` (keeper struct_type.go, v0.23.0). The beezhan
+/// counter of 2026-08-18 (a space shot at a land Command Ship took 1 from
+/// space-standing Battleships) is this rule: the Battleship's SECONDARY
+/// reaches space (genesis ambits 16), so it counters there by reach. A hull
+/// standing in an ambit none of its weapons reach (a land SAM Launcher, an
+/// air Stealth Bomber) does not counter it.
 pub fn counter_free_ambits(threats: &[DefenderThreat]) -> u64 {
     AMBIT_BITS
         .iter()
@@ -352,30 +349,43 @@ pub struct DefenderThreat {
 }
 
 impl DefenderThreat {
-    /// Would this defender counter an attacker standing in `ambit_bit`?
-    ///
-    /// Two ways, and only the first was modelled until 2026-09-08: its WEAPON
-    /// reaches that ambit (cross-ambit), or it is STANDING in that ambit
-    /// itself (same-ambit counters are not weapon-reach-gated — the Command
-    /// Ship reaches nothing real and still counters same-ambit for 2).
+    /// Would this defender counter an attacker standing in `ambit_bit`? Its
+    /// weapons reach that ambit (a local weapon reaching where it stands — the
+    /// Command Ship's mask 32 reaches its own ambit) and it has a counter
+    /// value for it (`CanCounterAttack` → `CanCounterTargetAmbit`).
     pub fn covers(&self, ambit_bit: u64) -> bool {
-        (self.mask & ambit_bit != 0 && self.counter > 0)
-            || (self.ambit_bit == ambit_bit && self.counter_same > 0)
+        self.reaches(ambit_bit) && self.counter_for(ambit_bit) > 0
+    }
+
+    /// `StructType.CanCounterTargetAmbit(counterAmbit, targetAmbit)` (keeper
+    /// struct_type.go, v0.23.0): the primary and secondary reach, a LOCAL
+    /// weapon (bit 32) adding the counter-er's own ambit. Nothing else: a hull
+    /// standing in an ambit its weapons do not reach does not counter there.
+    pub fn reaches(&self, attacker_ambit_bit: u64) -> bool {
+        let mut m = self.mask;
+        if m & LOCAL_AMBIT != 0 {
+            m |= self.ambit_bit;
+        }
+        attacker_ambit_bit == 0 || m & attacker_ambit_bit != 0
+    }
+
+    /// `GetCounterAttackDamage(sameAmbit)`: CounterAttackSameAmbit when the
+    /// attacker stands in this defender's ambit, CounterAttack otherwise.
+    pub fn counter_for(&self, attacker_ambit_bit: u64) -> u64 {
+        if self.ambit_bit != 0 && self.ambit_bit == attacker_ambit_bit { self.counter_same } else { self.counter }
     }
 }
 
 /// Total counter damage an attacker in `attacker_ambit_bit` eats per landed
 /// shot: the SUM over the target and every armed defender.
 ///
-/// The gating is asymmetric, and the Command Ship is the proof:
-///   * **Same ambit** — counters fire regardless of weapon reach. The Command
-///     Ship's weapon mask (32) reaches no real ambit, yet it counters land
-///     attackers for 2 every time (measured repeatedly — it is the hardest
-///     counter in the game).
-///   * **Cross ambit** — gated on the counter-er's WEAPON reaching the
-///     attacker's ambit (a space Starfighter, reach space-only, defending a
-///     land target did nothing; a space Battleship, reach water+land, killed a
-///     land attacker with its counter).
+/// Each counter-er is gated on its weapon REACH alone (`CanCounterTargetAmbit`:
+/// primary | secondary ambits, a local weapon adding its own ambit) and deals
+/// `GetCounterAttackDamage(sameAmbit)`: CounterAttackSameAmbit when it stands
+/// in the attacker's ambit, CounterAttack otherwise (v0.23.0). The Command
+/// Ship's local gun reaches its own ambit, so it counters a same-ambit
+/// attacker for 2; a space Starfighter (reach space) defending a land target
+/// does nothing to a land attacker.
 ///
 /// Counter damage stacks across the target and every armed defender (measured:
 /// 2+1 killed a 3 HP Tank, 0+1+1 killed a 2 HP Battleship). The old model
@@ -383,19 +393,7 @@ impl DefenderThreat {
 /// misprices mixed defender sets (a Command Ship counters 2, an escort Tank 1)
 /// and priced the CMD's same-ambit counter at zero.
 pub fn counter_risk(threats: &[DefenderThreat], attacker_ambit_bit: u64) -> u64 {
-    threats
-        .iter()
-        .map(|t| {
-            let same = t.ambit_bit != 0 && t.ambit_bit == attacker_ambit_bit;
-            if same {
-                t.counter_same
-            } else if attacker_ambit_bit == 0 || t.mask & attacker_ambit_bit != 0 {
-                t.counter
-            } else {
-                0
-            }
-        })
-        .sum()
+    threats.iter().filter(|t| t.reaches(attacker_ambit_bit)).map(|t| t.counter_for(attacker_ambit_bit)).sum()
 }
 
 // ───────────────────────── planetary interceptor layer ──────────────────────
@@ -429,15 +427,16 @@ impl InterceptorNet {
 
     /// Fraction of guided volleys that still get through. Unguided ordnance
     /// "carries no guidance to jam and passes through untouched".
+    ///
+    /// ONE roll at the planet's stored rate (attack_context.go resolveEvasion).
+    /// The rate already compounds every interceptor the planet holds
+    /// (planet_cache.go LowOrbitBallisticsInterceptorNetworkRecalculate:
+    /// 1 − (2/3)^n), so it is never raised to the quantity again here.
     pub fn hit_factor(&self, control: WeaponControl, target_is_planetary: bool) -> f64 {
-        if !target_is_planetary || self.quantity == 0 || control == WeaponControl::Unguided {
+        if !target_is_planetary || self.quantity == 0 || control != WeaponControl::Guided {
             return 1.0;
         }
-        let evade = ratio(self.success_num, self.success_den);
-        if evade <= 0.0 {
-            return 1.0;
-        }
-        (1.0 - evade).powi(self.quantity as i32)
+        1.0 - ratio(self.success_num, self.success_den)
     }
 }
 
@@ -570,12 +569,14 @@ mod tests {
         assert!(!r.kills_expected);
     }
 
+    /// `GetCounterAttackDamage(sameAmbit)`: the same-ambit value or the
+    /// cross-ambit one, as the type says — nothing is halved (v0.23.0).
     #[test]
-    fn cross_ambit_counter_is_halved() {
+    fn counter_value_is_same_or_cross_never_halved() {
         let same = simulate(&w(1, 1, 1, 1, 1), 16, 5.0, &DefenseProfile::basic(0, 8, 4), true);
-        assert_eq!(same.counter_estimate, 8); // same-ambit → full
+        assert_eq!(same.counter_estimate, 8);
         let cross = simulate(&w(1, 1, 1, 1, 1), 16, 5.0, &DefenseProfile::basic(0, 8, 4), false);
-        assert_eq!(cross.counter_estimate, 2); // cross → 4/2
+        assert_eq!(cross.counter_estimate, 4);
     }
 
     /// Rate of fire decides sustained damage, because every fleet weapon in the
@@ -729,39 +730,37 @@ mod tests {
         assert_eq!(counter_free_ambits(&[]), 2 | 4 | 8 | 16);
     }
 
-    /* ── An ambit they neither REACH nor OCCUPY ───────────────────────────
+    /* ── Covered by REACH alone (CanCounterTargetAmbit, v0.23.0) ──────────
      *
-     * Measured against beezhan (1-471) on 2026-08-18. Their whole fleet's
-     * weapon reach was water|land|air — nothing reached SPACE — so stripping
-     * their land blockers from space was completely free. But attacking their
-     * Command Ship from space still took 1 counter, because three of their
-     * Battleships were STANDING in space: a same-ambit counter is not
-     * weapon-reach-gated. Modelling reach alone called space free and was
-     * wrong by exactly that hull.
+     * Measured against beezhan (1-471) on 2026-08-18: a space shot at their
+     * land Command Ship took 1 counter from Battleships standing in space. The
+     * genesis Battleship reaches water|land with its primary and SPACE with its
+     * secondary (ambits 6 | 16), so the chain's reach rule explains it; a hull
+     * standing in an ambit its weapons do not reach covers nothing there.
      */
     #[test]
-    fn a_defender_standing_in_an_ambit_covers_it_even_reaching_nothing_there() {
-        // Their fleet: reach water|land, but three hulls parked in space.
+    fn an_ambit_is_covered_by_weapon_reach_only() {
         let land_reacher = DefenderThreat { mask: 2 | 4, ambit_bit: 4, counter: 1, counter_same: 1 };
-        let space_stander = DefenderThreat { mask: 2 | 4, ambit_bit: 16, counter: 1, counter_same: 1 };
+        // A genesis Battleship standing in space: primary 6, secondary 16.
+        let battleship = DefenderThreat { mask: 6 | 16, ambit_bit: 16, counter: 1, counter_same: 1 };
+        // A land SAM Launcher (reach air|space): standing in land, it cannot counter there.
+        let sam = DefenderThreat { mask: 8 | 16, ambit_bit: 4, counter: 1, counter_same: 1 };
 
-        let reach_only = counter_free_ambits(&[land_reacher]);
-        assert_eq!(reach_only & 16, 16, "with nobody in space, space really is free");
+        assert_eq!(counter_free_ambits(&[land_reacher]) & 16, 16, "nobody reaches space");
+        let real = counter_free_ambits(&[land_reacher, battleship]);
+        assert_eq!(real & 16, 0, "the Battleship's secondary reaches space");
+        assert_eq!(real & 8, 8, "air is still free");
+        assert_eq!(counter_exposure(&[land_reacher, battleship], 16), 1);
+        assert!(!sam.covers(4), "standing in land without reaching it does not counter");
+        assert_eq!(counter_risk(&[sam], 4), 0);
+        assert_eq!(counter_risk(&[sam], 8), 1, "cross-ambit: CounterAttack");
 
-        let real = counter_free_ambits(&[land_reacher, space_stander]);
-        assert_eq!(real & 16, 0, "a hull STANDING in space covers space");
-        assert_eq!(real & 8, 8, "air is still free — nobody reaches it or stands in it");
-        assert_eq!(counter_exposure(&[land_reacher, space_stander], 16), 1, "exactly the one that was standing there");
-
-        // The Command Ship is the proof the two mechanisms are separate: its
-        // weapon mask reaches no real ambit, and it is still the hardest
-        // same-ambit counter in the game.
+        // The Command Ship's LOCAL gun reaches the ambit it stands in, and only that.
         let cmd = DefenderThreat { mask: 32, ambit_bit: 4, counter: 0, counter_same: 2 };
         assert_eq!(counter_free_ambits(&[cmd]) & 4, 0, "land, where it stands, is covered");
         assert_eq!(counter_free_ambits(&[cmd]) & 16, 16, "space, which it cannot touch, is not");
 
-        // And a defender with no counter value at all covers nothing, however
-        // far its weapon reaches (Mobile Artillery, unarmed planetary hulls).
+        // No counter value covers nothing, however far it reaches.
         let toothless = DefenderThreat { mask: 2 | 4 | 8 | 16, ambit_bit: 4, counter: 0, counter_same: 0 };
         assert_eq!(counter_free_ambits(&[toothless]), 2 | 4 | 8 | 16);
     }
@@ -775,9 +774,10 @@ mod tests {
         assert_eq!(net.hit_factor(WeaponControl::Unguided, true), 1.0);
         assert_eq!(net.hit_factor(WeaponControl::Guided, false), 1.0);
         assert!((net.hit_factor(WeaponControl::Guided, true) - 2.0 / 3.0).abs() < 1e-9);
-        // Each extra interceptor compounds.
-        let two = InterceptorNet { quantity: 2, success_num: 1, success_den: 3 };
-        assert!((two.hit_factor(WeaponControl::Guided, true) - (2.0f64 / 3.0).powi(2)).abs() < 1e-9);
+        // Two interceptors: the chain stores the compounded rate (1 − (2/3)²
+        // = 5/9) and rolls it ONCE; it is not raised to the quantity again.
+        let two = InterceptorNet { quantity: 2, success_num: 5, success_den: 9 };
+        assert!((two.hit_factor(WeaponControl::Guided, true) - 4.0 / 9.0).abs() < 1e-9);
         // No network, or a zero rate, changes nothing.
         assert_eq!(InterceptorNet::default().hit_factor(WeaponControl::Guided, true), 1.0);
     }
@@ -809,10 +809,9 @@ mod tests {
             // its cross value 1. Reach water|air.
             DefenderThreat { mask: 10, ambit_bit: 2, counter: 1, counter_same: 2 },
         ];
-        // Attacker on land: CMD counters SAME-ambit 2 despite its weapon mask
-        // (32) reaching nothing — same-ambit counters are not reach-gated
-        // (measured: every land attacker on a land CMD eats 2). Tank same-ambit
-        // 1. Destroyer can't reach land. Total 3.
+        // Attacker on land: the CMD's local gun (32) reaches land where it
+        // stands → same-ambit 2. Tank same-ambit 1. Destroyer can't reach
+        // land. Total 3.
         assert_eq!(counter_risk(&threats, 4), 3);
         // Attacker in water: Destroyer SAME-ambit (advanced) 2; others no.
         assert_eq!(counter_risk(&threats, 2), 2);

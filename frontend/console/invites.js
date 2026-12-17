@@ -159,7 +159,9 @@
     paint();
     const p = Shell.ticket({
       title: 'Join ' + name, verb: 'JOIN', w: 340,
-      rows: [['MEMBER OF', name, 'primary'], ['RANK', String(v.rank)], mayWords(v.rights) ? ['YOU MAY DO', mayWords(v.rights), 'primary'] : null],
+      /* R10G: neither way moves stake: your own account accepts (GuildMembershipInviteApprove), a new one is signed in
+         by proxy (GuildMembershipJoinProxy); only a direct join redelegates infusions. */
+      rows: [['MEMBER OF', name, 'primary'], ['RANK', String(v.rank)], mayWords(v.rights) ? ['YOU MAY DO', mayWords(v.rights), 'primary'] : null, ['INFUSION MOVED', 'NONE']],
       sign: async () => { await S.inviteAccept(v.id, mine, mine ? null : label || null); return { message: mine ? 'SENT' : 'ACCEPTED' }; },
     });
     foot(K.L('JOIN WITH', 'hint'), into, facts);

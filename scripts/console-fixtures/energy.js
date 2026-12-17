@@ -87,7 +87,9 @@
   function providerPreview(a) {
     const words = { withdraw: '10-31 pays out its earnings', delete: 'Delete 10-31', access: '10-31 sells to ' + ((a.args && a.args.policy) || '?'), capacity_max: 'Largest contract ' + (a.args && a.args.value) + ' mW' };
     return { ok: true, signed_as: signedAs, problems: [], warnings: a.action === 'delete' ? ['1 open agreement(s) close at the provider penalty'] : [], provider_id: a.providerId, action: a.action, summary: words[a.action] || a.action,
-      message: 'MsgProvider', payload: { providerId: a.providerId, ...(a.args || {}) }, earnings: provider.earnings, collateral: [], open_agreements: 1 };
+      message: 'MsgProvider', payload: { providerId: a.providerId, ...(a.args || {}) }, earnings: provider.earnings, collateral: [], open_agreements: 1,
+      /* F11: END OFFER pays each renter their unused collateral plus the provider's penalty, then drains the rest. */
+      settlement: a.action === 'delete' ? { denom: 'ualpha', height: 5000, renters: [{ agreement_id: '11-41', owner: '1-77', capacity_mw: 2000000, unused_back: '540000000', penalty: '60000000', paid: '600000000' }], unused_back: '540000000', penalty: '60000000', pools: '1900000000', keeps: '1300000000', short: false } : null };
   }
 
   const infusePreview = a => {
@@ -177,7 +179,10 @@
     if (act === 'offer') { const s = gridStations.find(y => y.id === a.station), left = s.usable_mw; if (a.power_mw > left) out.problems.push(a.station + ' has ' + left / 1e6 + 'KW left to give'); out.effect.left = { left_mw: left }; out.effect.station = shiftOf(a.station, -a.power_mw / 0.9); out.steps.push(step('offer it from ' + a.station, signer)); }
     if (act === 'name_station') out.steps.push(step('name ' + a.station, signer));
     if (act === 'move_players') { out.effect.station = shiftOf(a.station, 0, a.players.length); out.effect.movers_short = []; out.effect.from = [{ ...shiftOf('4-3', 0, -a.players.length), leaving: a.players.length }]; out.effect.unplaced = 0; out.steps.push(step('connect them', signer)); }
-    if (act === 'close_station') { out.effect.players = gridStations.find(y => y.id === a.station).connections; out.effect.ends = [{ id: '6-3', power_mw: 1500000, source: ME, source_name: 'You', gives: false, only_disconnects: false }, { id: '6-55', power_mw: 2000000, source: '4-40', source_name: null, gives: false, only_disconnects: true }]; if (a.to) out.effect.station = shiftOf(a.to, 0, 4); else out.warnings.push('4 players will be on no station'); out.steps.push(step('close ' + a.station, signer)); }
+    if (act === 'close_station') { out.effect.players = gridStations.find(y => y.id === a.station).connections; out.effect.ends = [{ id: '6-3', power_mw: 1500000, source: ME, source_name: 'You', gives: false, only_disconnects: false }, { id: '6-55', power_mw: 2000000, source: '4-40', source_name: null, gives: false, only_disconnects: true }, { id: '6-41', power_mw: 2000000, source: a.station, source_name: null, gives: true, only_disconnects: false }];
+      /* F11: the rental it sold ends; its renter is paid the offer's penalty and their unused collateral. */
+      out.effect.sold_rentals = [{ agreement_id: '11-41', allocation_id: '6-41', provider_id: '10-31', owner: '1-77', owner_name: 'Tern', capacity_mw: 2000000, denom: 'ualpha', unused_back: '540000000', penalty: '60000000' }];
+      out.effect.sold_totals = [{ denom: 'ualpha', penalty: '60000000', unused_back: '540000000' }]; if (a.to) out.effect.station = shiftOf(a.to, 0, 4); else out.warnings.push('4 players will be on no station'); out.steps.push(step('close ' + a.station, signer)); }
     if (out.problems.length) out.ok = false;
     return out;
   };

@@ -311,6 +311,7 @@ check('…it is THE raid: lead, from and to, the target, ore to win, shield, the
 check('…places by name, never an id; it read only what a map window may', !/2-\d|9-\d|1-\d/.test(words(w, ticket(w))) && GATED(w).length === 0 && calls(w, 'mcp_roster').length >= 1);
 { const sel = $(w, '.mw-ticket select'); sel.value = '1-271'; sel.dispatchEvent(new w.Event('change')); await settle(w, 120); }
 check('…another lead: its own fleet, from where it stands (Vanta-001 at Gullrock), home not exposed', /LEAD .* FROM · TO GULLROCK → SALTMARSH /.test(words(w, ticket(w))) && !/WHILE AWAY/.test(words(w, ticket(w))), words(w, ticket(w)));
+check('F11 …it moves from where it stands, and leaving the raid it heads there ends that raid as retreated', /LEAVING YOUR RAID ON GULLROCK ENDS · RETREATED/.test(words(w, ticket(w))) && !/MOVE HERE NO/.test(words(w, ticket(w))), words(w, ticket(w)));
 { const sel = $(w, '.mw-ticket select'); sel.value = '1-194'; sel.dispatchEvent(new w.Event('change')); await settle(w, 120); }
 await tpress(w, 'RAID'); await settle(w, 120);
 { const c = calls(w, 'mcp_struct_act').at(-1);
@@ -353,10 +354,17 @@ w = await boot({ search: '?planet=2-223&label=raid-2-223', fix: { mcp_roster: { 
 await settle(w, 200);
 check('a planet with nothing left in the ground says DRAINED and offers EXPLORE', /DRAINED/.test(words(w, cell(w, 'where'))) && !!control(w, 'Explore a new planet'), words(w, cell(w, 'where')));
 await press(w, 'Explore a new planet'); await settle(w, 80);
-check('EXPLORE says what it destroys: the planet structs, the fleet comes with you, the stored ore stays yours', /^EXPLORE · LEAVE DOCKSIDE PLANET STRUCTS 5 DESTROYED YOUR FLEET COMES WITH YOU STORED ORE 412 · STAYS YOURS GROUND EMPTY YES CHARGE NONE NAME CANCEL EXPLORE$/.test(words(w, ticket(w))), words(w, ticket(w)));
+check('EXPLORE says what it destroys: the planet structs, the fleet comes with you, the stored ore stays yours', /^EXPLORE · LEAVE DOCKSIDE PLANET STRUCTS 5 DESTROYED YOUR FLEET COMES WITH YOU STORED ORE 412 · STAYS YOURS GROUND EMPTY YES YOU ONLINE YES CHARGE NONE NAME CANCEL EXPLORE$/.test(words(w, ticket(w))), words(w, ticket(w)));
 { const f = $(w, '.mw-ticket input'); f.value = 'Seafoam'; f.dispatchEvent(new w.Event('input')); }
 await tpress(w, 'EXPLORE'); await settle(w, 80);
 check('…signed here as the owner, with the name typed', JSON.stringify(calls(w, 'mcp_struct_act').at(-1).args) === '{"player":"1-194","exactPlayer":true,"action":"explore","args":{"name":"Seafoam"}}', JSON.stringify(calls(w, 'mcp_struct_act').at(-1)));
+/* R10G: PlanetExplore's ReadinessCheck: an offline player is refused on the ticket, in the chain's words, nothing signs. */
+w = await boot({ search: '?planet=2-223&label=raid-2-223', fix: { mcp_roster: { rows: [{ player_id: '1-194', role: 'primary', name: 'Meridian', charge: 8, planet_id: '2-223', fleet_id: '9-194', ore: 412, planet_ore: 0 }] },
+  mcp_object_records: a => ({ records: (a.ids || []).map(id => (id === '1-194' ? { id, record: { Player: { id, substationId: '' }, gridAttributes: { capacity: '1000', load: '5000', structsLoad: '0' } } } : { id, error: 'object not found', absent: true })) }) } });
+await settle(w, 200);
+await press(w, 'Explore a new planet'); await settle(w, 80);
+check('R10G EXPLORE: an offline player is refused: YOU ONLINE NO, the chain\'s words, EXPLORE shut', /YOU ONLINE NO · OFFLINE DUE TO POWER/.test(words(w, ticket(w))) && /REFUSED player \(1-194\) is offline due to power/.test(words(w, ticket(w)))
+  && [...ticket(w).querySelectorAll('.sui-screen-btn')].find(b => b.textContent === 'EXPLORE').getAttribute('aria-disabled') === 'true', words(w, ticket(w)));
 
 /* (F) An Action Bar act waits here on its ticket: the verb signs it, CANCEL answers the map "not sent". */
 w = await boot({ search: '?planet=2-223&label=raid-2-223' });
@@ -366,9 +374,32 @@ w = await boot({ search: '?planet=2-223&label=raid-2-223' });
   await press(w, 'CANCEL'); await settle(w, 40);
   check('…CANCEL sends nothing and tells the map', !calls(w, 'mcp_struct_act').length && got.some(m => m.id === 7 && m.ok === false && m.error === 'Not sent.'));
   from(w, { structs: 'bridge', kind: 'invoke', id: 8, cmd: 'mcp_struct_act', args: { player: '1-194', exactPlayer: true, action: 'attack', args: { attacker_id: '5-25', target_id: '5-20', weapon: 'primary' } } }); await settle(w, 80);
-  check('FIRE: the damage and what is left of the target, who blocks, the charge', /^FIRE · CMD SHIP → ORB\. SHIELD DAMAGE 2 · ORB\. SHIELD 3 → 1 BLOCKED BY NONE CHARGE 3 · HAVE 8 · EMPTIES/.test(words(w, ticket(w))), words(w, ticket(w)));
+  check('FIRE at a struct the weapon cannot strike (your own): the rules\' reading lists it nowhere, so no health is guessed', /^FIRE · CMD SHIP → ORB\. SHIELD WEAPON GUIDED WEAPONRY · 2 DAMAGE · GUIDED TARGET ORB\. SHIELD · SPACE · 3 THE HIT LANDS ON ORB\. SHIELD LIKELY NOT IN REACH OF THIS WEAPON IT CONNECTS — FIRES BACK — PLANET CANNON — YOU AFTER — CHARGE 3 · HAVE 8 · EMPTIES/.test(words(w, ticket(w)))
+    && calls(w, 'mcp_in_reach').some(c => c.args.planetId === '2-223' && c.args.structId === '5-25' && c.args.weapon === 'primary'), words(w, ticket(w)));
   await tpress(w, 'FIRE'); await settle(w, 80);
   check('…the verb signs it here, as pressed, and answers the map', calls(w, 'mcp_struct_act').length === 1 && calls(w, 'mcp_struct_act')[0].args.action === 'attack' && got.some(m => m.id === 8 && m.ok === true) && ticket(w).hidden); }
+
+/* M9: the plain FIRE ticket reads the shot as the chain resolves it (mcp_in_reach), the same rows as the object page's FIRE. */
+w = await boot({ search: '?planet=2-8843&label=raid-2-8843' });
+{ const got = []; frameOf(w).contentWindow.postMessage = m => got.push(m);
+  const fire = async (id, attacker, target) => { from(w, { structs: 'bridge', kind: 'invoke', id, cmd: 'mcp_struct_act', args: { player: '1-271', exactPlayer: true, action: 'attack', args: { attacker_id: attacker, target_id: target, weapon: 'primary' } } }); await settle(w, 120); };
+  await fire(20, '5-6392', '5-631');
+  check('M9 FIRE into a guarded struct: the first guard in its ambit takes the WHOLE volley, armour off it, the target untouched, the planet cannon, what is left of you',
+    /^FIRE · BATTLESHIP → EXTRACTOR WEAPON UNGUIDED WEAPONRY · 2 DAMAGE · UNGUIDED TARGET EXTRACTOR · LAND · 3 THE HIT LANDS ON TANK · GUARD · TAKES THE WHOLE VOLLEY LIKELY TANK 3 → 2 · ARMOUR −1 · EXTRACTOR UNTOUCHED IT CONNECTS ALWAYS FIRES BACK NONE PLANET CANNON 1 ON YOU YOU AFTER BATTLESHIP 3 → 2 CHARGE 5 · HAVE 5 · EMPTIES SIGNED FOR VANTA-001 CANCEL FIRE$/.test(words(w, ticket(w)))
+    && calls(w, 'mcp_in_reach').some(c => c.args.planetId === '2-8843' && c.args.structId === '5-6392' && c.args.weapon === 'primary'), words(w, ticket(w)));
+  check('…never the old sum: no DAMAGE row, no 3 → 1 on the extractor', !/DAMAGE 2 ·|EXTRACTOR 3 → 1|BLOCKED BY/.test(words(w, ticket(w))), words(w, ticket(w)));
+  await press(w, 'CANCEL'); await settle(w, 40);
+  await fire(21, '5-6392', '5-632');
+  check('M9 FIRE that kills: 2 → 0 · DESTROYED, the cannon still fires', /THE HIT LANDS ON ORE BUNKER LIKELY ORE BUNKER 2 → 0 · DESTROYED IT CONNECTS ALWAYS FIRES BACK NONE PLANET CANNON 1 ON YOU YOU AFTER BATTLESHIP 3 → 2/.test(words(w, ticket(w))), words(w, ticket(w)));
+  await press(w, 'CANCEL'); await settle(w, 40);
+  await fire(22, '5-6391', '5-6381');
+  check('M9 FIRE at a dodger: the odds it connects and why, its counter after the volley, no cannon on a fleet target',
+    /^FIRE · STARFIGHTER → BATTLESHIP WEAPON GUIDED WEAPONRY · 2 DAMAGE · GUIDED TARGET BATTLESHIP · SPACE · 3 THE HIT LANDS ON BATTLESHIP LIKELY BATTLESHIP 3 → 1 IT CONNECTS 33% · IT DODGES GUIDED 67% FIRES BACK BATTLESHIP 1 AFTER PLANET CANNON NO · A FLEET TARGET YOU AFTER STARFIGHTER 3 → 2 CHARGE 3 · HAVE 5 · EMPTIES/.test(words(w, ticket(w))), words(w, ticket(w)));
+  await tpress(w, 'FIRE'); await settle(w, 80);
+  { const c = calls(w, 'mcp_struct_act').at(-1); check('…FIRE signs that shot here, as the raider', !!c && c.args.player === '1-271' && c.args.action === 'attack' && c.args.args.attacker_id === '5-6391' && c.args.args.target_id === '5-6381' && got.some(m => m.id === 22 && m.ok === true), JSON.stringify(c)); } }
+w = await boot({ search: '?planet=2-8843&label=raid-2-8843', fix: { mcp_in_reach: () => { throw new Error('The galaxy is not read yet. Try again in a moment.'); } } });
+from(w, { structs: 'bridge', kind: 'invoke', id: 23, cmd: 'mcp_struct_act', args: { player: '1-271', exactPlayer: true, action: 'attack', args: { attacker_id: '5-6392', target_id: '5-631', weapon: 'primary' } } }); await settle(w, 120);
+check('M9 …the odds unread: the backend\'s words, no health guessed', /THE HIT LANDS ON EXTRACTOR LIKELY NOT READ · The galaxy is not read yet\. Try again in a moment\. IT CONNECTS — FIRES BACK — PLANET CANNON — YOU AFTER — CHARGE 5/.test(words(w, ticket(w))) && !/→/.test(words(w, ticket(w)).replace(/^FIRE · \S+ → \S+/, '')), words(w, ticket(w)));
 
 /* ── R4: the raid race (mcp_raid_race) and IN REACH (mcp_in_reach) ──── */
 {
@@ -421,6 +452,12 @@ w = await boot({ search: '?planet=2-223&label=raid-2-223' });
   engine(w); await settle(w, 200);
   from(w, { type: 'rv-armed', struct: '5-271', action: 'attack', weapon: 'primary' }); await settle(w, 120);
   check('…a refusal is said in the backend\'s words', /THE GALAXY IS NOT READ YET/i.test(words(w, drawer(w))), words(w, drawer(w)));
+  /* R10G: from the back of the visitor line only the fleets next to it are in reach (isReachable), and an offline
+     owner is refused outright, in the chain's words. */
+  w = await boot({ search: '?planet=2-8841&label=raid-2-8841', fix: { mcp_in_reach: a => Object.assign(REACH(a), { targets: [], out_of_reach: 4, beyond_line: 3, reach_rule: 'neighbours', ready: false, refusal: 'player (1-194) is offline due to power' }) } });
+  engine(w); await settle(w, 200);
+  from(w, { type: 'rv-armed', struct: '5-271', action: 'attack', weapon: 'primary' }); await settle(w, 120);
+  check('R10G IN REACH: the refusal in the chain\'s words, nothing in reach, and what stands beyond the line', /REFUSED player \(1-194\) is offline due to power/.test(words(w, drawer(w))) && /NOTHING IN REACH/.test(words(w, drawer(w))) && /3 BEYOND · ONLY THE FLEETS NEXT TO YOURS/.test(words(w, drawer(w))), words(w, drawer(w)));
 }
 
 /* ── AS: a siege (mcp_siege_plan): the ladder drawer, the FIRE ticket into a guard, YOUR SIEGE in the raid cell ── */
@@ -433,10 +470,25 @@ w = await boot({ search: '?planet=2-223&label=raid-2-223' });
     && calls(w, 'mcp_siege_plan').some(c => c.args.planetId === '2-111076' && /^1-\d+$/.test(c.args.lead)), words(w, drawer(w)));
   { const fills = $$(w, '.mw-drawer .mw-race .mw-race-fill'); check('…the race on one scale (7 min): your shots from 0, their rebuild after their Command Ship dies', fills.length === 4 && parseFloat(fills[0].style.left) === 0 && fills[0].classList.contains('mod-you') && fills[3].classList.contains('mod-raider') && fills[3].style.left === fills[1].style.left, fills.map(f => f.className + ' ' + f.style.cssText).join(' | ')); }
   await press(w, 'Fire at their Command Ship'); await settle(w, 120);
-  check('AS FIRE at their Command Ship: blocked by the first in line, what it takes, the Command Ship untouched, who is next, no counters, no planet cannon',
-    /^FIRE · .* → CMD SHIP 5-2207 BLOCKED BY TANK 5-2219 · FIRST IN LINE IT TAKES 2 · 1 → 0 · DESTROYED CMD SHIP 6 OF 6 · UNTOUCHED NEXT IN LINE TANK 5-2231 · 3 OF 3 COUNTERS ON YOU NONE PLANET CANNON NO · A FLEET TARGET CHARGE/.test(words(w, ticket(w))) && !calls(w, 'mcp_struct_act').length, words(w, ticket(w)));
+  check('AS FIRE at their Command Ship reads as the plain FIRE (mcp_in_reach): the first in line takes the whole volley, armour pierced, the Command Ship untouched, who is next on the ladder, no counters, no planet cannon',
+    /^FIRE · BATTLESHIP 5-2920 → CMD SHIP 5-2207 WEAPON UNGUIDED WEAPONRY · 2 DAMAGE · UNGUIDED · PIERCES ARMOUR TARGET CMD SHIP 5-2207 · LAND · 6 THE HIT LANDS ON TANK 5-2219 · GUARD · TAKES THE WHOLE VOLLEY LIKELY TANK 5-2219 1 → 0 · DESTROYED · ARMOUR PIERCED · CMD SHIP 5-2207 UNTOUCHED NEXT IN LINE TANK 5-2231 · 3 OF 3 IT CONNECTS ALWAYS FIRES BACK NONE PLANET CANNON NO · A FLEET TARGET YOU AFTER BATTLESHIP 5-2920 3 → 3 CHARGE 5 · HAVE/.test(words(w, ticket(w)))
+    && !/BLOCKED BY|IT TAKES|COUNTERS ON YOU/.test(words(w, ticket(w))) && !calls(w, 'mcp_struct_act').length, words(w, ticket(w)));
   await tpress(w, 'FIRE'); await settle(w, 120);
   { const c = calls(w, 'mcp_struct_act').at(-1); check('…FIRE signs the attack on their Command Ship, here', !!c && c.args.action === 'attack' && c.args.args.attacker_id === '5-2920' && c.args.args.target_id === '5-2207', JSON.stringify(c)); }
+  /* A guard struck straight: no blocker, and next in line is the guard after it. */
+  w = await boot({ search: '?planet=2-111076&label=raid-2-111076' });
+  engine(w); await settle(w, 200);
+  from(w, { type: 'rv-armed', struct: '5-2920', action: 'attack', weapon: 'primary' }); await settle(w, 160);
+  from(w, { structs: 'bridge', kind: 'invoke', id: 30, cmd: 'mcp_struct_act', args: { player: '1-194', exactPlayer: true, action: 'attack', args: { attacker_id: '5-2920', target_id: '5-2219', weapon: 'primary' } } }); await settle(w, 160);
+  check('AS FIRE straight at the first guard: it takes the volley, 1 → 0, the next guard is next in line',
+    /THE HIT LANDS ON TANK 5-2219 LIKELY TANK 5-2219 1 → 0 · DESTROYED · ARMOUR PIERCED NEXT IN LINE TANK 5-2231 · 3 OF 3 IT CONNECTS ALWAYS/.test(words(w, ticket(w))) && !/TAKES THE WHOLE VOLLEY/.test(words(w, ticket(w))), words(w, ticket(w)));
+  /* The siege's shot unread: the ladder still says who is next, no health guessed. */
+  w = await boot({ search: '?planet=2-111076&label=raid-2-111076', fix: { mcp_in_reach: () => { throw new Error('The galaxy is not read yet. Try again in a moment.'); } } });
+  engine(w); await settle(w, 200);
+  from(w, { type: 'rv-armed', struct: '5-2920', action: 'attack', weapon: 'primary' }); await settle(w, 160);
+  await press(w, 'Fire at their Command Ship'); await settle(w, 120);
+  check('AS …the siege\'s shot unread: the backend\'s words, the ladder\'s next in line, no health guessed',
+    /THE HIT LANDS ON TANK 5-2219 · GUARD · FIRST IN LINE LIKELY NOT READ · The galaxy is not read yet\. Try again in a moment\. NEXT IN LINE TANK 5-2231 · 3 OF 3 IT CONNECTS — FIRES BACK — PLANET CANNON — YOU AFTER —/.test(words(w, ticket(w))), words(w, ticket(w)));
   w = await boot({ search: '?planet=2-111076&label=raid-2-111076', fix: { mcp_siege_plan: () => { throw new Error('The galaxy is not read yet. Try again in a moment.'); } } });
   engine(w); await settle(w, 200);
   from(w, { type: 'rv-armed', struct: '5-2920', action: 'attack', weapon: 'primary' }); await settle(w, 160);

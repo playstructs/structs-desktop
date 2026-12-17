@@ -483,11 +483,18 @@ fn station_events(net: &Net, station: &str, ends: &[(String, f64, String)], rows
     }).collect()
 }
 
+/// Each type's (build draw, passive draw) by name, both in milliwatts: the
+/// synced catalogue holds both in mW (`GameStateSync::into_milliwatts`), as
+/// does every load and capacity they are weighed against here.
+fn build_trades(types: &HashMap<String, crate::game_state::StructTypeInfo>) -> HashMap<String, (f64, f64)> {
+    types.values().filter_map(|ty| Some((ty.name.clone(), (ty.build_draw? as f64, ty.passive_draw?)))).collect()
+}
+
 /// Your builds that will finish today: each trades its build draw for its
 /// passive draw (`mirror/transition.rs`, the chain's own rule).
 async fn builds_of(me: &str, height: u64) -> Vec<Event> {
     let types: HashMap<String, (f64, f64)> = match crate::game_state::GAME_STATE.read() {
-        Ok(gs) => gs.struct_types.values().filter_map(|ty| Some((ty.name.clone(), (ty.build_draw? as f64, ty.passive_draw?)))).collect(),
+        Ok(gs) => build_trades(&gs.struct_types),
         Err(_) => return Vec::new(),
     };
     let owner = [me.to_string()];
@@ -818,6 +825,23 @@ pub async fn mcp_power_rented() -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The webapp syncs watts (Command Ship 50 W, Ore Extractor 500 W); the
+    /// outlook trades them against milliwatt shares, so both draws arrive in mW.
+    /// A build that finishes trades its build draw for its passive draw: net 0.
+    #[test]
+    fn build_trades_are_milliwatts() {
+        use crate::game_state::{GameStateSync, StructTypeInfo};
+        let mut types = HashMap::new();
+        types.insert("1".to_string(), StructTypeInfo { id: 1, name: "Command Ship".into(), build_draw: Some(50), passive_draw: Some(50.0), ..Default::default() });
+        types.insert("14".to_string(), StructTypeInfo { id: 14, name: "Ore Extractor".into(), build_draw: Some(500), passive_draw: Some(500.0), ..Default::default() });
+        let gs = GameStateSync { struct_types: types, ..Default::default() }.into_milliwatts();
+        let t = build_trades(&gs.struct_types);
+        assert_eq!(t["Command Ship"], (50_000.0, 50_000.0));
+        assert_eq!(t["Ore Extractor"], (500_000.0, 500_000.0));
+        let (b, p) = t["Ore Extractor"];
+        assert_eq!(b - p, 0.0, "never 500 − 500,000");
+    }
 
     fn e(id: &str, source: &str, dest: &str, kind: &str, power: f64) -> Edge {
         Edge { id: id.into(), source: source.into(), dest: dest.into(), kind: kind.into(), power }

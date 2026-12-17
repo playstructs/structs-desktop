@@ -492,6 +492,7 @@ check('make guild entry: signs the reviewed change', last(w, 'terminal_guild_adm
 await press(w, 'DONE', float(w));
 await press(w, 'CLOSE'); await settle(w, 320);
 check('close: what ends and who gets the power back; a rental is only detached', /FEEDS IT · ENDS6-3 · 1\.5KW BACK TO YOU/.test(ftext(w)) && /RENTED IN · DETACHED, STILL BILLED6-55/.test(ftext(w)) && /4 PLAYERS WILL BE ON NO STATION/.test(ftext(w)) && /CAN BE UNDONENO/.test(ftext(w)), ftext(w));
+check('F11 close: each rental it sold ends, its renter paid the penalty in α and their unused back, from the offer', /TERN · 11-412\.0KW· ENDS · PENALTY60α· UNUSED BACK540α/.test(ftext(w)) && /PENALTY TO RENTERS60α/.test(ftext(w)) && /RENTERS GET BACK540α/.test(ftext(w)) && /PAID FROMOFFER 10-31/.test(ftext(w)) && !/SOLD FROM IT · ENDED/.test(ftext(w)), ftext(w));
 await pickF(w, 'Where its players go', '4-61');
 check('close: where its players go is picked in the ticket', /PLAYERS GO TODOCKSIDE UNION ENTRY4-61/.test(ftext(w)) && last(w, 'mcp_grid_preview').args.to === '4-61', ftext(w));
 await signT(w, 'CLOSE IT');
@@ -820,6 +821,7 @@ check('who may rent: signs the policy', JSON.stringify(last(w, 'terminal_provide
 await press(w, 'DONE', float(w));
 await press(w, 'END OFFER');
 check('end offer: every rental it closes by name, open agreements in the backend words, and that a new price needs a new offer', /OPEN AGREEMENTS1/.test(ftext(w)) && /1-77 · 11-412\.0KW/.test(ftext(w)) && /A NEW PRICEONLY BY A NEW OFFER/.test(ftext(w)) && /close at the provider penalty/.test(ftext(w)), ftext(w));
+check('F11 end offer: each renter gets their unused back plus the penalty in α, and what is left to you, not the whole pool', /1-77 · 11-412\.0KW· UNUSED BACK540α· PENALTY60α/.test(ftext(w)) && /PENALTY TO RENTERS60α/.test(ftext(w)) && /RENTERS GET BACK540α/.test(ftext(w)) && /LEFT TO YOU ≈1,300α/.test(ftext(w)) && !/RETURNS/.test(ftext(w)), ftext(w));
 await press(w, 'CANCEL', float(w));
 w.__FIX__.terminal_provider_preview = a => ({ ok: false, problems: ['the smallest contract cannot be 0'], provider_id: a.providerId, action: a.action });
 await press(w, 'COLLECT');
@@ -1103,6 +1105,37 @@ for (const [from, to] of [['#energy/production', '#energy/power'], ['#energy/pro
   x = await open('#energy/power/infuse', PRIM); await settle(x, 300);
   const labels = [...x.document.querySelectorAll('#workspace input[name="sx-into"] ~ label')].map(l => l.textContent);
   check('X3 infuse INTO table: each reactor by its name and id, short enough for its column', labels.join(' | ') === 'GENERATOR 5-2300 | AAA 3-12 | CINDER 3-2 | KILN 3-7 | BBB 3-40', labels.join(' | '));
+}
+/* ── R10E: a rental never lands on the station that sells it. AgreementOpen makes the rental's allocation FROM the
+   offer's substation, and SubstationAllocationConnect refuses that same station (source_destination_match), after
+   the rent is paid: the landing leaves it out, and with nowhere else RENT is refused before anything is signed. ── */
+{
+  const M0 = w.__FIX__.terminal_market, onMine = { ...M0, providers: M0.providers.map(p => (p.id === '10-7' ? { ...p, provider: { ...p.provider, substation_id: '4-12' } } : p)) };
+  let r = await open('#energy/market', { terminal_market: onMine }); await settle(r, 200);
+  let rt = text(r);
+  check('R10E market: the seller\'s own station is no landing; the next one is picked', !/4-12 · JOINED/.test(rt) && /LANDS ON4-3 · ENTRY · GUILD4-9 · FED/.test(rt), rt.split('QUOTE')[1]);
+  await press(r, 'RENT 100W');
+  check('R10E market: the ticket says where it lands, and that it is not the seller\'s', /LANDS ON4-3 · NOT THE SELLER'S/.test(ftext(r)) && calls(r, 'mcp_energy_rent').length === 0, ftext(r));
+  await signT(r, 'RENT');
+  check('R10E market: a renter on the selling station is redirected, the landing sent with the rent', last(r, 'mcp_energy_rent') && last(r, 'mcp_energy_rent').substationId === '4-3', JSON.stringify(last(r, 'mcp_energy_rent')));
+  const M = r.EnergyMath;
+  check('R10E EnergyMath: landing(seller) leaves out the seller\'s station', (await M.landing('4-12')).map(x => x.id).join('|') === '4-3|4-9' && (await M.landing('4-40')).map(x => x.id).join('|') === '4-12|4-3|4-9' && M.landsOn([{ id: '4-2' }, { id: '4-5' }], '4-2').length === 1);
+  /* On the selling station with nowhere else to land: RENT is shut, the fix is to connect elsewhere. */
+  const S0 = w.__FIX__.terminal_substations, A0 = w.__FIX__.mcp_allocations;
+  const alone = { terminal_market: onMine, terminal_substations: { ...S0, substations: S0.substations.filter(x => x.id === '4-12') }, mcp_allocations: { ...A0, allocations: [], substations: (A0.substations || []).filter(x => x.id === '4-12') } };
+  r = await open('#energy/market', alone); await settle(r, 200);
+  rt = text(r);
+  check('R10E market: nowhere but the seller\'s station: RENT shut, CONNECT TO ANOTHER STATION offered', /NOWHERE BUT 4-12/.test(rt) && /CANNOT LAND ON 4-12 · THE SELLER'S STATION/.test(rt) && /CONNECT TO ANOTHER STATION/.test(rt) && btn(r, 'RENT 100W').hasAttribute('aria-disabled'), rt.split('QUOTE')[1]);
+  r = await open('#energy/market/@10-7', alone); await settle(r, 300);
+  await press(r, 'RENT'); await settle(r, 200);
+  check('R10E offer page: the rent ticket is refused before paying, in the chain\'s words, with the fix', /SOURCE_DESTINATION_MATCH/.test(ftext(r)) && /CONNECT TO ANOTHER STATION/.test(ftext(r)) && !find(float(r), 'a', 'RENT') && calls(r, 'mcp_energy_rent').length === 0, ftext(r));
+  /* With another station: the offer page's choice leaves the seller's out. */
+  r = await open('#energy/market/@10-7', { terminal_market: onMine }); await settle(r, 300);
+  await press(r, 'RENT'); await settle(r, 200);
+  const opts = [...float(r).querySelectorAll('select option')].map(o => o.value).join('|');
+  check('R10E offer page: the landing choice is every station but the seller\'s', opts === '4-3|4-9' && /NOT THE SELLER'S/.test(ftext(r)), opts + ' ' + ftext(r));
+  await signT(r, 'RENT');
+  check('R10E offer page: it signs onto the station chosen', last(r, 'mcp_energy_rent') && last(r, 'mcp_energy_rent').substationId === '4-3', JSON.stringify(last(r, 'mcp_energy_rent')));
 }
 const src = ['room-energy.js', 'energy-grid.js', 'energy-power.js'].map(f => readFileSync(new URL('../../frontend/console/' + f, import.meta.url), 'utf8')).join('\n');
 check('no markup from strings', !/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(src));

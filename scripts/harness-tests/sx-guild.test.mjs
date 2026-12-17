@@ -272,6 +272,7 @@ await press(w, 'ACCEPT');
   const f = float(w);
   check('guild page: ACCEPT opens THE one accept ticket: rank, no stake, who moves, what you leave and keep', /ACCEPT TIDEWRIGHT'S INVITATION/.test(f) && /YOU JOIN ATRANK 101/.test(f) && /THEIR ENTRY COSTNONE · NO STAKE ASKED/.test(f) && /WHO MOVESYOU ONLY/.test(f) && /YOU LEAVEORBITAL HYDRO 0-1 · RANK 3/.test(f)
     && /KEPT BY NAMEADMIN ON ORBITAL HYDRO 0-1/.test(f) && /YOU HOLD4,200 HYDRO · SEIZABLE ONCE YOU LEAVE/.test(f) && /YOUR POWER166W → 250W/.test(f) && !calls(w, 'terminal_guild_admin').length, f);
+  check('R10G guild page: ACCEPT moves no stake (InviteApprove): INFUSION MOVED NONE', /INFUSION MOVEDNONE · IT STAYS WHERE IT IS/.test(f), f);
 }
 await sign(w, 'ACCEPT');
 a = last(w, 'terminal_guild_admin').args;
@@ -309,6 +310,28 @@ check('guild page: JOIN shows the stake and that only you move', /JOIN/.test(flo
 await sign(w, 'JOIN');
 check('guild page: the join is signed', last(w, 'terminal_guild_admin').args.action === 'join' && last(w, 'terminal_guild_admin').args.guildId === '0-19');
 await finish(w);
+/* F9: a staked JOIN lists the infusions the chain moves (guild_admin.rs fills payload.infusionId; the rest go to their reactor). */
+w = await open('#guild/diplomacy/@0-19');
+{ const pv0 = w.__FIX__.terminal_guild_admin_preview; w.__FIX__.terminal_guild_admin_preview = a => { const v = pv0(a); if (a.action === 'join') { v.payload.infusionId = ['3-2-structs1you', '3-7-structs1you']; v.warnings = ['infusions on other reactors are redelegated to 3-7']; } return v; }; }
+await press(w, 'JOIN');
+check('F9 guild page: JOIN lists the infusions it moves: one redelegated to their reactor, one staying', /WHO MOVESYOU · 1 INFUSION/.test(float(w)) && /INFUSIONS3-2 → 3-7 · 3-7 STAYS/.test(float(w)), float(w));
+await press(w, 'CANCEL', '.sx-float');
+/* R10G: guild_admin.rs `moves`: each infusion's α, the one off their reactors moving WHOLE, the total moved, and the
+   staking wait it cannot move again for (lock_days) — never "locked until you defuse". */
+w = await open('#guild/diplomacy/@0-19');
+{ const pv0 = w.__FIX__.terminal_guild_admin_preview; w.__FIX__.terminal_guild_admin_preview = a => { const v = pv0(a); if (a.action === 'join') { v.payload.infusionId = ['3-1-structs1you', '3-3-structs1you'];
+  v.moves = { to: '3-3', infusions: [{ infusion: '3-1-structs1you', reactor: '3-1', amount: '28438000000', moves: true, to: '3-3' }, { infusion: '3-3-structs1you', reactor: '3-3', amount: '500000000', moves: false, to: null }, { infusion: '3-8-structs1you', reactor: '3-8', amount: '1200000000', moves: false, to: null }] }; v.lock_days = 21; } return v; }; }
+await press(w, 'JOIN');
+check('F11 guild page: JOIN keeps an infusion on ANOTHER of the guild\'s reactors (not only the primary) as STAYS, and moves only the outside one, in full', /COUNTS1,200\s*α IN 3-8 · STAYS/.test(float(w)) && /WHO MOVESYOU · 1 INFUSION/.test(float(w)) && /INFUSION MOVED28,438\s*α TO 3-3/.test(float(w)), float(w));
+{ const f = float(w);
+  check('R10G guild page: JOIN says how much α each infusion holds and that the outside one moves WHOLE to their reactor', /WHO MOVESYOU · 1 INFUSION/.test(f) && /COUNTS28,438\s*α IN 3-1 → 3-3 · ALL OF IT/.test(f) && /COUNTS500\s*α IN 3-3 · STAYS/.test(f), f);
+  check('R10G guild page: JOIN names the α moved and the redelegation wait: on their reactor, no move for 21 D, defusable', /INFUSION MOVED28,438\s*α TO 3-3/.test(f) && /THENON 3-3 · NO MOVE FOR 21 D · DEFUSE ANY TIME/.test(f) && !/LOCKED UNTIL/.test(f), f); }
+await press(w, 'CANCEL', '.sx-float');
+w = await open('#guild/diplomacy/@0-19');
+{ const pv0 = w.__FIX__.terminal_guild_admin_preview; w.__FIX__.terminal_guild_admin_preview = a => { const v = pv0(a); if (a.action === 'join') { v.moves = { to: '3-3', infusions: [] }; v.lock_days = null; } return v; }; }
+await press(w, 'JOIN');
+check('R10G guild page: a JOIN with nothing to move says INFUSION MOVED NONE and no wait', /INFUSION MOVEDNONE/.test(float(w)) && !/NO MOVE FOR/.test(float(w)), float(w));
+await press(w, 'CANCEL', '.sx-float');
 w = await open('#guild/diplomacy/@0-19');
 await press(w, 'ASK TO JOIN');
 check('guild page: ASK TO JOIN names where you land and who admits', /LANDS ON4-70/.test(float(w)) && /STAKENONE · REQUESTS SKIP IT/.test(float(w)) && /WHO ADMITSANY MEMBER/.test(float(w)) && last(w, 'terminal_guild_admin_preview').args.action === 'request', float(w));
@@ -1100,6 +1123,7 @@ w = await open('#guild/command/settings/0-16/owner');
   w = await open('#guild/inbox'); w.__INVITES__.listed = true; await go0(w, '#guild/diplomacy'); await go0(w, '#guild/inbox/0-15'); t = text(w);
   check('inbox: an invitation with a rank stands in the same list', /SLIPWAY0-15TERN5INVITED/.test(t) && /TIDEWRIGHT0-7MOLEENTRYINVITED/.test(t) && /YOU COME IN ATRANK 5YOU MAY DOMEMBERS · TOKEN · TREASURYJOIN WITHYOUR OWN OR A NEW ACCOUNT/.test(t), t);
   await press(w, 'JOIN'); check('inbox: JOIN asks which account, a new one first', /JOIN SLIPWAY/.test(float(w)) && w.document.querySelectorAll('.sx-float input[type=radio]').length === 2 && w.document.querySelector('.sx-float input[type=radio]').checked, float(w));
+  check('R10G inbox: joining by invitation moves no stake: INFUSION MOVED NONE', /INFUSION MOVEDNONE/.test(float(w)), float(w));
   await press(w, 'CANCEL', '.sx-float'); await press(w, 'DECLINE'); await sign(w, 'DECLINE');
   check('inbox: declining answers the invitation', last(w, 'mcp_invite_decline').args.id === '$ho1');
 

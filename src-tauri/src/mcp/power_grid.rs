@@ -1096,6 +1096,13 @@ async fn plan(client: &CosmosClient, act: &str, args: &Value) -> Result<Plan, St
                 ends.push(json!({ "id": a.id, "power_mw": power.get(&a.id), "source": a.source, "source_name": owner_word(&a.source), "gives": a.source == id, "only_disconnects": rented }));
             }
             p.effect.insert("ends".into(), json!(ends));
+            // F11: every rental this station sold ends with it, and each renter is
+            // paid the offer's early-end penalty plus their unused collateral, out of
+            // the offer's pool (keeper v0.23.0 substation_cache.go ProcessDeletion →
+            // AllocationCache.Destroy → agreement_cache.go PrematureCloseByAllocation).
+            let sold = sold_rentals(client, &edges, &id, crate::mcp::roster_cache::chain_height()).await;
+            p.effect.insert("sold_totals".into(), sold_totals(&sold));
+            p.effect.insert("sold_rentals".into(), json!(sold));
             if to == id {
                 p.problems.push("its players cannot go to the station that is closing".into());
             } else if !to.is_empty() {
@@ -1134,6 +1141,56 @@ async fn plan(client: &CosmosClient, act: &str, args: &Value) -> Result<Plan, St
         p.problems.extend(signer_lacks(&address, need, &bits::describe(need)).await);
     }
     Ok(p)
+}
+
+/// F11 · The rentals a closing station sold (its outgoing providerAgreement
+/// allocations; the agreement shares the allocation's index) and what each
+/// renter is paid when it ends early: their unused collateral and the offer's
+/// penalty, in the offer's denom. An unreadable one says so.
+async fn sold_rentals(client: &CosmosClient, edges: &[Alloc], station: &str, height: u64) -> Vec<Value> {
+    let mut offers: HashMap<String, Option<Value>> = HashMap::new();
+    let mut out = Vec::new();
+    for a in edges.iter().filter(|a| a.kind == "providerAgreement" && a.source == station) {
+        let Some((_, index)) = a.id.split_once('-') else { continue };
+        let agreement_id = format!("11-{index}");
+        let ag = client.infra_entity("agreement", &agreement_id).await.ok().map(|v| v.get("Agreement").cloned().unwrap_or(v));
+        let Some(ag) = ag.filter(|g| !text(g, "providerId").is_empty()) else {
+            out.push(json!({ "agreement_id": agreement_id, "allocation_id": a.id, "unread": true }));
+            continue;
+        };
+        let provider_id = text(&ag, "providerId");
+        if !offers.contains_key(&provider_id) {
+            let pv = client.infra_entity("provider", &provider_id).await.ok().map(|v| v.get("Provider").cloned().unwrap_or(v));
+            offers.insert(provider_id.clone(), pv);
+        }
+        let Some(pv) = offers.get(&provider_id).cloned().flatten() else {
+            out.push(json!({ "agreement_id": agreement_id, "allocation_id": a.id, "provider_id": provider_id, "owner": text(&ag, "owner"), "unread": true }));
+            continue;
+        };
+        let rate = pv.pointer("/rate/amount").map(|v| num(Some(v)) as u128).unwrap_or(0);
+        let denom = pv.pointer("/rate/denom").and_then(|d| d.as_str()).unwrap_or("ualpha").to_string();
+        let (unused, penalty) = crate::mcp::providers::early_end_payout(&ag, height, rate, crate::mcp::providers::dec18(pv.get("providerCancellationPenalty")));
+        out.push(json!({
+            "agreement_id": agreement_id, "allocation_id": a.id, "provider_id": provider_id, "owner": text(&ag, "owner"),
+            "owner_name": owner_word(&text(&ag, "owner")), "capacity_mw": num(ag.get("capacity")) as u64,
+            "denom": denom, "unused_back": unused.to_string(), "penalty": penalty.to_string(),
+        }));
+    }
+    out
+}
+
+/// F11 · Pure: the sold rentals' payouts added up per denom.
+fn sold_totals(sold: &[Value]) -> Value {
+    let mut by: Vec<(String, u128, u128)> = Vec::new();
+    for r in sold.iter().filter(|r| r.get("unread").is_none()) {
+        let d = text(r, "denom");
+        let n = |k: &str| text(r, k).parse::<u128>().unwrap_or(0);
+        match by.iter_mut().find(|x| x.0 == d) {
+            Some(x) => { x.1 += n("penalty"); x.2 += n("unused_back"); }
+            None => by.push((d, n("penalty"), n("unused_back"))),
+        }
+    }
+    json!(by.into_iter().map(|(d, p, u)| json!({ "denom": d, "penalty": p.to_string(), "unused_back": u.to_string() })).collect::<Vec<_>>())
 }
 
 /// Pure: what a signature commits to: the messages, in order, and who signs
@@ -1303,6 +1360,24 @@ pub async fn mcp_grid_act(app: tauri::AppHandle, window: tauri::WebviewWindow, a
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn f11_a_closing_station_prices_the_penalty_it_pays_each_renter() {
+        // An agreement 1000 mW at rate 2, blocks 100..600, offer penalty 10%; closed at 300.
+        let ag = json!({ "capacity": "1000", "startBlock": "100", "endBlock": "600" });
+        let (unused, penalty) = crate::mcp::providers::early_end_payout(&ag, 300, 2, crate::mcp::providers::dec18(Some(&json!("0.100000000000000000"))));
+        assert_eq!((unused, penalty), (600_000, 40_000));
+        let sold = vec![
+            json!({ "denom": "ualpha", "penalty": "40000", "unused_back": "600000" }),
+            json!({ "denom": "ualpha", "penalty": "5", "unused_back": "1" }),
+            json!({ "denom": "uguild.0-1", "penalty": "7", "unused_back": "0" }),
+            json!({ "agreement_id": "11-9", "unread": true }),
+        ];
+        let t = sold_totals(&sold);
+        assert_eq!(t[0], json!({ "denom": "ualpha", "penalty": "40005", "unused_back": "600001" }));
+        assert_eq!(t[1]["denom"], "uguild.0-1");
+        assert_eq!(t.as_array().unwrap().len(), 2, "an unread rental adds nothing");
+    }
 
     fn held(index: u32, id: &str, kind: Kind) -> Held {
         Held { index, player_id: id.into(), address: format!("structs1{index}"), name: id.into(), label: String::new(), kind }

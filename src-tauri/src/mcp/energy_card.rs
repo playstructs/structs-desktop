@@ -781,6 +781,37 @@ pub fn landing_of(asked: Option<&str>, joined: Option<String>) -> Result<String,
     }
 }
 
+/// R10E · Pure: the landing, checked against the offer's own station. The
+/// chain makes a rental's allocation FROM the seller's substation
+/// (`msg_server_agreement_open.go` NewAllocation(.., provider.GetSubstationId(), ..))
+/// and refuses connecting it back to that source
+/// (`msg_server_substation_allocation_connect.go`, `source_destination_match`),
+/// after the rent is already paid. So a landing on `seller` is refused here,
+/// before AgreementOpen is signed, in the chain's words and with the fix.
+pub fn rent_landing(asked: Option<&str>, joined: Option<String>, seller: &str) -> Result<String, String> {
+    let picked = asked.map(str::trim).is_some_and(|s| !s.is_empty());
+    let land = landing_of(asked, joined)?;
+    if !seller.is_empty() && land == seller {
+        return Err(seller_station_words(seller, picked));
+    }
+    Ok(land)
+}
+
+/// The refusal for a landing on the seller's own station. Pure.
+pub fn seller_station_words(seller: &str, picked: bool) -> String {
+    let chain = format!("allocation error on source ({seller}): source_destination_match");
+    if picked {
+        format!("rent not sent · {seller} sells this power, and a rental cannot land on the station it comes from ({chain}) · pick another station to land it on · nothing was paid")
+    } else {
+        format!("rent not sent · you are on {seller}, the station that sells this power, and a rental cannot land on the station it comes from ({chain}) · pick another station to land it on, or connect to another station first · nothing was paid")
+    }
+}
+
+/// The substation an offer sells from (`Provider.substationId`). Pure.
+pub fn offer_station(offer: &Value) -> String {
+    offer.get("Provider").unwrap_or(offer).get("substationId").and_then(|v| v.as_str()).unwrap_or("").to_string()
+}
+
 /// `substation_id` = where the rented power lands; absent, the substation the
 /// player is on. Connecting an allocation needs no permission from the
 /// destination, so any live substation is a legal landing.
@@ -823,7 +854,8 @@ pub async fn mcp_energy_rent_for(app: tauri::AppHandle, provider_id: String, cap
         Some(_) => None,
         None => client.query_entity("player", &me).await.ok().map(|p| substation_of(&p)).filter(|s| is_substation(s)),
     };
-    let my_sub = landing_of(substation_id.as_deref(), joined)?;
+    // R10E: never pay for power that cannot land: the seller's station is no landing.
+    let my_sub = rent_landing(substation_id.as_deref(), joined, &offer_station(&offer))?;
     if substation_id.is_some() {
         client.infra_entity("substation", &my_sub).await.map_err(|e| format!("substation {my_sub}: {e}"))?;
     }
@@ -1049,6 +1081,26 @@ mod tests {
         assert_eq!(landing_of(Some(""), Some("4-1".into())).unwrap(), "4-1");
         assert!(landing_of(Some("1-19"), Some("4-1".into())).is_err());
         assert!(landing_of(None, None).unwrap_err().contains("nowhere to land"));
+    }
+
+    #[test]
+    fn r10e_a_rental_never_lands_on_the_sellers_station() {
+        // On the selling station with no landing asked: refused before paying, with the fix.
+        let e = rent_landing(None, Some("4-2".into()), "4-2").unwrap_err();
+        assert!(e.contains("source_destination_match") && e.contains("allocation error on source (4-2)"), "{e}");
+        assert!(e.contains("connect to another station") && e.contains("nothing was paid"), "{e}");
+        // The seller's station asked for by name: refused, pick another.
+        let e = rent_landing(Some(" 4-2 "), Some("4-9".into()), "4-2").unwrap_err();
+        assert!(e.contains("pick another station") && !e.contains("you are on"), "{e}");
+        // Redirected: on the selling station, landing elsewhere, is fine.
+        assert_eq!(rent_landing(Some("4-9"), Some("4-2".into()), "4-2").unwrap(), "4-9");
+        // Another station's offer lands where the player is.
+        assert_eq!(rent_landing(None, Some("4-1".into()), "4-2").unwrap(), "4-1");
+        // An unread offer station checks nothing more than before.
+        assert_eq!(rent_landing(None, Some("4-2".into()), "").unwrap(), "4-2");
+        assert!(rent_landing(None, None, "4-2").unwrap_err().contains("nowhere to land"));
+        assert_eq!(offer_station(&serde_json::json!({ "Provider": { "substationId": "4-2" } })), "4-2");
+        assert_eq!(offer_station(&serde_json::json!({ "substationId": "4-7" })), "4-7");
     }
 
     #[test]

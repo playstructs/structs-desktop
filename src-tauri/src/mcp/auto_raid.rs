@@ -2100,15 +2100,16 @@ async fn dispatch_with(
     only: Option<&str>,
 ) -> Dispatch {
     let _ = cfg;
-    let mut raiders = idle_raiders(client).await;
-    if let Some(lead) = only {
-        raiders.retain(|(pid, _)| pid == lead);
-        if raiders.is_empty() {
-            return Dispatch::NoRaider(format!(
-                "{lead} is not an idle raider (a profile with `raids`, a live Command Ship, its fleet home on station, not on a raid)"
-            ));
-        }
-    }
+    // F11: a raider named by hand moves from wherever its fleet is, as the
+    // chain allows (named_raider); the loop's own pick still sends only idle
+    // raiders from home.
+    let mut raiders = match only {
+        Some(lead) => match named_raider(client, lead).await {
+            Ok(r) => vec![r],
+            Err(why) => return Dispatch::NoRaider(why),
+        },
+        None => idle_raiders(client).await,
+    };
     // A hunt with something standing goes to the raiders that can shoot it; a
     // bare planet whose raid is open needs only someone to arrive and prove it.
     if target.hunted && target.structs() > 0 {
@@ -2220,6 +2221,43 @@ async fn dispatch_with(
         };
     }
     Dispatch::OutOfReach(last)
+}
+
+/// F11 · A raider named by hand (the Raid Ticket). `MsgFleetMove` needs only
+/// the owner online and a Command Ship present and online
+/// (keeper v0.23.0 msg_server_fleet_move.go, `PlanetMoveReadinessCheck`), from
+/// any planet: the fleet need not be home. The app adds one rule of its own:
+/// no raid it supervises is live for this raider (leave that one first). A
+/// fleet sailing home from an ended raid may be sent on.
+async fn named_raider(client: &CosmosClient, lead: &str) -> Result<(String, u32), String> {
+    let idx = {
+        let reg = crate::mcp::virtual_players::REGISTRY.read().map_err(|_| "the raider registry is unreadable".to_string())?;
+        reg.players.iter().find(|p| p.player_id.as_deref() == Some(lead) && raids(p)).map(|p| p.index)
+    }
+    .ok_or_else(|| format!("{lead} is not a raider (a profile with `raids`)"))?;
+    let live = ACTIVE.lock().ok().and_then(|a| a.get(lead).filter(|e| e.returning.is_none()).map(|e| e.target_planet.clone()));
+    if let Some(at) = live {
+        return Err(format!("{lead} is raiding {at} (leave that raid first)"));
+    }
+    let pl = client.entity("player", lead).await.map_err(|e| format!("couldn't read {lead}: {e}"))?;
+    let fleet = pl.pointer("/Player/fleetId").and_then(|x| x.as_str()).unwrap_or("").to_string();
+    if fleet.is_empty() {
+        return Err(format!("{lead} has no fleet"));
+    }
+    let fl = client.entity("fleet", &fleet).await.map_err(|e| format!("couldn't read fleet {fleet}: {e}"))?;
+    let cmd = fl.pointer("/Fleet/commandStruct").and_then(|x| x.as_str()).unwrap_or("").to_string();
+    if cmd.is_empty() {
+        return Err(format!("fleet {fleet} has no Command Ship (no_command_struct)"));
+    }
+    let e = client.entity("struct", &cmd).await.map_err(|e| format!("couldn't read Command Ship {cmd}: {e}"))?;
+    let sa = e.get("structAttributes");
+    if crate::mcp::loop_util::parse_bool(sa.and_then(|x| x.get("isDestroyed"))) {
+        return Err(format!("fleet {fleet} has no Command Ship (no_command_struct)"));
+    }
+    if !crate::mcp::loop_util::parse_bool(sa.and_then(|x| x.get("isOnline"))) {
+        return Err(format!("Command Ship {cmd} is offline (command_offline)"));
+    }
+    Ok((lead.to_string(), idx))
 }
 
 /// Idle raiders, best first: role `Raider`, fleet on station at its own planet, Command

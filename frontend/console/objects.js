@@ -47,6 +47,27 @@
     return null;
   }
   const radioRow = (name, options, value, change) => { const c = K.col(...K.radios(name, options, value, change)); c.classList.add('ob-pick'); return c; };
+  /* F9: a ticket value the ticket repaints as its picks change. */
+  const slotL = () => { const n = K.el('span'); n.set = (text, tone) => { n.replaceChildren(K.L(K.up(String(text == null ? '\u2014' : text)), tone || null)); return n; }; return n; };
+  /* The snapshot's struct-type draws are WATTS (spectator.rs divides the chain's milliwatts); K.watts takes milliwatts. */
+  /* A weapon's ambit mask as the chain reads it (CanTargetAmbit): a LOCAL gun (bit 32) reaches where its struct stands. */
+  const localMask = (mask, ambit) => ((Number(mask) || 0) & 32 ? (Number(mask) || 0) | (MASK[ambit] || 0) : Number(mask) || 0);
+  const drawW = t => (num(t && t.build_draw) == null ? null : num(t.build_draw) * 1000);
+  /* The draw a built struct holds while online (PassiveDraw), from the Behaviours catalogue (profile.rs catalog: mW). */
+  const passiveOf = (cat, name) => { const c = (cat || []).find(x => x && String(x.name || '').toLowerCase() === String(name || '').toLowerCase()); return c && num(c.draw) != null ? num(c.draw) : null; };
+  /* Who a guard counters (CanCounterTargetAmbit): attackers in an ambit its primary or secondary reaches, a local gun its own;
+     with a counter value for it. */
+  const counterAmbits = (t, ambit) => (num(t && t.counter_attack) || num(t && t.counter_attack_same_ambit) ? ambitsOf(localMask((num(t.primary_weapon_ambits) || 0) | (num(t.secondary_weapon_ambits) || 0), ambit)) : []);
+  const pct = x => (num(x) == null ? '\u2014' : Math.round(num(x) * 100) + '%');
+  /* A struct's weapons, as the chain names them: primary and, when it has one, secondary. */
+  const NO_WEAPON = w => !said(w) || w === 'noActiveWeaponry';
+  const weaponWords = w => K.up(String(w || '').replace(/([a-z])([A-Z])/g, '$1 $2'));
+  function weaponsOf(t) {
+    const out = [];
+    if (!NO_WEAPON(t && t.primary_weapon)) out.push({ key: 'primary', name: said(t.primary_weapon_label) || weaponWords(t.primary_weapon), damage: num(t.primary_weapon_damage), shots: num(t.primary_weapon_shots) || 1, charge: num(t.primary_weapon_charge), ambits: num(t.primary_weapon_ambits) });
+    if (!NO_WEAPON(t && t.secondary_weapon)) out.push({ key: 'secondary', name: said(t.secondary_weapon_label) || weaponWords(t.secondary_weapon), damage: num(t.secondary_weapon_damage), shots: num(t.secondary_weapon_shots) || 1, charge: num(t.secondary_weapon_charge), ambits: num(t.secondary_weapon_ambits) });
+    return out;
+  }
 
   /* ── A2: recorded series (charts.rs through terminal_chart_series) ──────────
      A slot nothing was recorded in is null, never 0; a series that could not be read is null as a whole. */
@@ -186,6 +207,7 @@
     /* POWER ON's charge: the type's own figure, else the rules mirror's for this struct's owner. */
     R.def('powerOn', async () => { const w = await R.get('where'); const u = w && w.u; if (!u || !isId(u.owner, '1')) return null; if (num(w.t && w.t.activate_charge) != null) return num(w.t.activate_charge);
       const pv = await S.previewTransfer('activate', { player: u.owner, struct_id: id }); return charged(pv && pv.charge); });
+    R.def('cat', async () => { const r = await S.profiles(); return Array.isArray(r && r.catalog) ? r.catalog : []; });
     const HEAD = ['card?', 'where?', 'me?', 'roster?', 'chain?'];
     const facts = (c, w, me, rows) => {
       const u = w && w.u, snap = w && w.snap, t = (w && w.t) || {};
@@ -214,14 +236,14 @@
       });
       structActs(ui, f);
     }, ui.hero);
-    ui.body.append(ui.part('READING', HEAD.concat(['powerOn?']), (c, w, me, rows, rec, powerOn) => {
+    ui.body.append(ui.part('READING', HEAD.concat(['powerOn?', 'cat?']), (c, w, me, rows, rec, powerOn, cat) => {
       const f = facts(c, w, me, rows), u = f.u, t = f.t, snap = f.snap;
       if (!u) return k.cols('repeat(2, minmax(0, 1fr))', [k.sec('STRUCT', K.kv('AMBIT', K.up(f.ambit || '—')), K.kv('HEALTH', c && num(c.health) != null ? int(c.health) : '—'), K.kv('STATE', f.st || '—', stateTone(f.st)))], [k.sec('WHERE', K.empty(w ? 'NOT ON ITS PLACE' : 'PLACE NOT READ'))]);
       const hp = num(u.health), max = num(u.max_health) || num(t.max_health);
       const health = k.big('HEALTH', hp == null ? '—' : int(hp) + (max ? ' OF ' + int(max) : ''), hp != null && max && hp < max ? (hp * 3 <= max ? 'destructive' : 'warning') : null, max && hp != null ? K.health(hp, max, { width: 40 }) : null);
       const charge = chargeOf(snap, f.owner, f.me);
       const power = k.sec('POWER', K.kv(u.built ? 'POWER' : 'BUILDING', u.built ? (u.online ? 'ON' : 'OFF') : 'YES', u.online ? 'primary' : 'warning'),
-        num(t.build_draw) != null ? K.kv(u.built ? 'DRAWS' : 'DRAWS ONCE BUILT', K.watts(num(t.build_draw))) : null, K.kv('CHARGE', charge == null ? '—' : int(charge)));
+        K.kv(u.built ? 'DRAWS' : 'DRAWS ONCE BUILT', passiveOf(cat, typeName(snap, u)) == null ? '—' : K.watts(passiveOf(cat, typeName(snap, u)))), K.kv('CHARGE', charge == null ? '—' : int(charge)));
       const where = k.sec('WHERE', K.kv('AMBIT', K.up(u.ambit || '—')), K.kv(u.is_command ? 'SLOT' : 'SLOT', u.is_command ? 'COMMAND' : num(u.slot) != null && u.slot >= 0 ? String(u.slot + 1) : '—'),
         K.kv('ON', u.category === 'fleet' ? (f.mine ? 'YOUR FLEET' : 'A FLEET') : 'THE PLANET'));
       /* Who it guards, and who guards it: a guard BLOCKS a shot only in the ambit of what it guards; it COUNTERS when it has a counter-attack. */
@@ -232,29 +254,45 @@
       const guardBox = k.sec('GUARDS',
         K.kv('IT GUARDS', guarded ? k.to(guarded.id, sname(snap, guarded)) : 'NOTHING'),
         guarded ? K.kv('BLOCKS', guarded.ambit === u.ambit ? 'YES' : 'NO · NOT IN ' + K.up(guarded.ambit || ''), guarded.ambit === u.ambit ? 'primary' : 'hint') : null,
-        guarded && num(t.counter_attack) ? K.kv('COUNTERS', 'SHOTS FROM ' + K.up(ambitsOf(t.primary_weapon_ambits).join(' · ') || u.ambit)) : null,
+        guarded && counterAmbits(t, u.ambit).length ? K.kv('COUNTERS', 'SHOTS FROM ' + K.up(counterAmbits(t, u.ambit).join(' · '))) : null,
         k.ruled(K.tight(K.L('GUARDED BY', 'hint'), K.sp(), guards.length ? null : K.L('NOTHING'))),
         ...guards.slice(0, 4).map(g => K.tight(k.to(g.id, sname(snap, g)), K.sp(), K.L(guardWords(g), guardWords(g) === 'BLOCKS' ? 'primary' : 'hint'))));
-      const reach = ambitsOf(t.primary_weapon_ambits), targets = inReach(snap, u, t);
-      const weapon = said(t.primary_weapon_label) || said(t.primary_weapon) || '';
-      const weaponBox = weapon && weapon !== 'noActiveWeaponry' ? k.sec('WEAPON', K.kv('NAME', K.up(weapon.replace(/([a-z])([A-Z])/g, '$1 $2'))),
-        K.kv('DAMAGE', int(t.primary_weapon_damage) + ' · ' + int(t.primary_weapon_shots || 1) + ((num(t.primary_weapon_shots) || 1) === 1 ? ' SHOT' : ' SHOTS')),
-        K.kv('REACHES', reach.length ? K.up(reach.join(' · ')) : '—'), K.kv('IN REACH', targets.length ? int(targets.length) : 'NOTHING', targets.length ? 'primary' : 'hint'))
+      /* A3: each weapon the hull carries — its damage, what it reaches (a local gun: where it stands), and what is in reach now. */
+      const ws = weaponsOf(t), targets = inReach(snap, u, t);
+      const reachOf = wp => ambitsOf(localMask(wp.ambits, u.ambit));
+      const weaponBox = ws.length ? k.sec(ws.length > 1 ? 'WEAPONS' : 'WEAPON', ...ws.flatMap((wp, i) => [i ? k.ruled(K.kv(ws.length > 1 ? 'SECONDARY' : 'NAME', K.up(wp.name))) : K.kv(ws.length > 1 ? 'PRIMARY' : 'NAME', K.up(wp.name)),
+        K.kv('DAMAGE', int(wp.damage) + ' · ' + int(wp.shots) + (wp.shots === 1 ? ' SHOT' : ' SHOTS')), K.kv('REACHES', reachOf(wp).length ? K.up(reachOf(wp).join(' · ')) : '—'),
+        K.kv('IN REACH', inReach(snap, u, t, wp.key).length ? int(inReach(snap, u, t, wp.key).length) : 'NOTHING', inReach(snap, u, t, wp.key).length ? 'primary' : 'hint')]))
         : k.sec('WEAPON', K.empty('NONE'));
       const stealth = k.sec('STEALTH', K.kv('STEALTH', t.stealth_systems ? (u.hidden ? 'ON' : 'OFF') : 'NONE', u.hidden ? 'primary' : null), u.hidden ? K.kv('FIRING', 'REVEALS IT', 'warning') : null);
       /* Every act's charge: POWER ON (the type's activate charge), MOVE, GUARD, FIRE, STEALTH, and SCRAP (the chain
          charges a scrap what a build costs). */
       const per = [u.built ? null : ['BUILD', t.build_charge], u.built ? ['POWER ON', powerOn] : null, t.movable ? ['MOVE', t.move_charge] : null, u.category === 'fleet' ? ['GUARD', t.defend_change_charge] : null,
-        weapon && weapon !== 'noActiveWeaponry' ? ['FIRE', t.primary_weapon_charge] : null, t.stealth_systems ? [u.hidden ? 'REVEAL' : 'STEALTH', t.stealth_activate_charge] : null, ['SCRAP', t.build_charge]].filter(x => x && num(x[1]) != null);
+        ...ws.map(wp => [ws.length > 1 ? 'FIRE ' + (wp.key === 'primary' ? '1' : '2') : 'FIRE', wp.charge]), t.stealth_systems ? [u.hidden ? 'REVEAL' : 'STEALTH', t.stealth_activate_charge] : null, ['SCRAP', t.build_charge]].filter(x => x && num(x[1]) != null);
       const perBox = per.length ? k.sec('CHARGE PER ACT', ...per.map(([w, n]) => K.kv(w, int(n)))) : null;
       return k.cols('minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr)', [health, power, where], [guardBox, stealth], [weaponBox, perBox]);
     }));
   }
-  /* The enemy structs this one's weapon reaches now: on the other side, standing, not hidden, in a reached ambit. */
-  function inReach(snap, u, t) {
-    const reach = ambitsOf(t && t.primary_weapon_ambits);
-    if (!u || !reach.length || !snap) return [];
-    return (snap.structs || []).filter(x => x && !x.destroyed && x.built !== false && !x.hidden && x.side && u.side && x.side !== u.side && reach.includes(x.ambit));
+  /* The enemy structs one weapon reaches now (both weapons when none is named): on the other side, built, standing, in a
+     reached ambit; a hidden one only from its own ambit (CanAttack); and where the shooter stands lets it reach. */
+  function inReach(snap, u, t, weapon) {
+    if (!u || !snap || !t) return [];
+    const ws = weaponsOf(t).filter(wp => !weapon || wp.key === weapon);
+    const reach = new Set(ws.flatMap(wp => ambitsOf(localMask(wp.ambits, u.ambit))));
+    if (!reach.size) return [];
+    return (snap.structs || []).filter(x => x && !x.destroyed && x.built !== false && (!x.hidden || x.ambit === u.ambit) && x.side && u.side && x.side !== u.side && reach.has(x.ambit) && inLine(snap, u, x));
+  }
+  /* R10G: `isReachable` (struct_cache.go, v0.23.0) over the planet's reading. The planet's own structs and its owner's
+     fleet on station reach only the FIRST visiting fleet; that fleet reaches the whole planet; a fleet further back
+     only the fleets next to it. The first visitor is the raider the reading names, else the only visitor; with
+     several and none named the reading cannot tell, and nothing is left out. */
+  function inLine(snap, u, x) {
+    const owner = snap.owner, visitors = [...new Set((snap.structs || []).filter(y => y && y.category === 'fleet' && y.owner !== owner).map(y => y.owner))];
+    const head = (snap.raider_id && visitors.includes(snap.raider_id) ? snap.raider_id : null) || (visitors.length === 1 ? visitors[0] : null);
+    if (!head) return true;
+    if (u.category === 'planet' || u.owner === owner) return x.category === 'fleet' && x.owner === head;
+    if (u.owner === head) return true;
+    return x.category === 'fleet' && x.owner !== owner;
   }
   function structActs(ui, f) {
     const u = f.u, t = f.t, id = ui.id, snap = f.snap;
@@ -265,7 +303,7 @@
       return ui.acts([['CANCEL BUILD', () => structAct(ui, Object.assign({}, base, { title: 'CANCEL BUILD', act: 'build_cancel', args: { struct_id: id }, verb: 'CANCEL BUILD', tone: 'destructive', charge: 0,
         rows: [['STRUCT', who], ['FREES', K.up(u.ambit || '') + ' SLOT ' + (num(u.slot) != null ? u.slot + 1 : '—')], ['THE PROOF', 'STOPS']] }))]]);
     }
-    const weapon = said(t.primary_weapon) && t.primary_weapon !== 'noActiveWeaponry';
+    const weapon = weaponsOf(t).length > 0;
     const targets = inReach(snap, u, t);
     const acts = [];
     if (u.category === 'fleet') {
@@ -274,13 +312,15 @@
         : ['GUARD', () => guardTicket(ui, f, base)]);
     }
     if (t.movable) acts.push(['MOVE', () => moveTicket(ui, f, base)]);
-    acts.push(u.online ? ['POWER OFF', () => structAct(ui, Object.assign({}, base, { title: 'POWER OFF', act: 'deactivate', args: { struct_id: id }, verb: 'POWER OFF', tone: 'destructive', charge: 0,
-      rows: [['STRUCT', who], ['NOW', 'ONLINE'], ['AFTER', 'OFFLINE', 'warning'], num(t.build_draw) != null ? ['FREES', K.watts(num(t.build_draw))] : null] }))]
-      : ['POWER ON', () => structAct(ui, Object.assign({}, base, { title: 'POWER ON', act: 'activate', args: { struct_id: id }, verb: 'POWER ON',
-        rows: [['STRUCT', who], ['NOW', 'OFFLINE'], ['AFTER', 'ONLINE', 'primary'], num(t.build_draw) != null ? ['DRAWS', K.watts(num(t.build_draw))] : null] }))]);
+    /* POWER ON / OFF: what it holds while online is its PassiveDraw (struct_cache.go), not what it drew while building. */
+    const passive = async () => passiveOf(await ui.R.get('cat').catch(() => []), typeName(snap, u));
+    acts.push(u.online ? ['POWER OFF', async () => { const d = await passive(); if (!ui.alive()) return false; return structAct(ui, Object.assign({}, base, { title: 'POWER OFF', act: 'deactivate', args: { struct_id: id }, verb: 'POWER OFF', tone: 'destructive', charge: 0,
+      rows: [['STRUCT', who], ['NOW', 'ONLINE'], ['AFTER', 'OFFLINE', 'warning'], ['FREES', d == null ? '—' : K.watts(d)]] })); }]
+      : ['POWER ON', async () => { const d = await passive(); if (!ui.alive()) return false; return structAct(ui, Object.assign({}, base, { title: 'POWER ON', act: 'activate', args: { struct_id: id }, verb: 'POWER ON',
+        rows: [['STRUCT', who], ['NOW', 'OFFLINE'], ['AFTER', 'ONLINE', 'primary'], ['DRAWS', d == null ? '—' : K.watts(d)]] })); }]);
     if (t.stealth_systems) acts.push(u.hidden ? ['REVEAL', () => structAct(ui, Object.assign({}, base, { title: 'REVEAL', act: 'stealth_deactivate', args: { struct_id: id }, verb: 'REVEAL', charge: t.stealth_activate_charge, rows: [['STRUCT', who], ['STEALTH', 'ON → OFF', 'warning']] }))]
       : ['STEALTH ON', () => structAct(ui, Object.assign({}, base, { title: 'STEALTH ON', act: 'stealth_activate', args: { struct_id: id }, verb: 'STEALTH ON', charge: t.stealth_activate_charge, rows: [['STRUCT', who], ['STEALTH', 'OFF → ON', 'primary']] }))]);
-    if (weapon) acts.push(['FIRE', () => fireTicket(ui, f, base, targets), null, 'Fire ' + who, !u.online ? 'POWERED OFF' : !targets.length ? 'NOTHING IN REACH' : '']);
+    if (weapon) acts.push(['FIRE', () => fireTicket(ui, f, base), null, 'Fire ' + who, !u.online ? 'POWERED OFF' : !targets.length ? 'NOTHING IN REACH' : '']);
     acts.push(['SCRAP', () => scrapTicket(ui, f, base), 'destructive', 'Scrap ' + who, signable('trash') ? '' : NOT_YET]);
     ui.acts(acts);
   }
@@ -294,42 +334,110 @@
       const g = own.find(x => x.id === pick);
       picked.textContent = K.up(sname(snap, g) + ' ' + g.id);
       blocks.textContent = g.ambit === u.ambit ? 'YES' : 'NO · NOT IN ' + K.up(g.ambit || '');
-      counters.textContent = num(t.counter_attack) ? 'SHOTS FROM ' + K.up(ambitsOf(t.primary_weapon_ambits).join(' · ') || u.ambit || '') : 'NO';
+      counters.textContent = counterAmbits(t, u.ambit).length ? 'SHOTS FROM ' + K.up(counterAmbits(t, u.ambit).join(' · ')) : 'NO';
     };
     paint();
     const list = radioRow('guard-' + id, own.slice(0, 8).map(x => [x.id, K.up(sname(snap, x) + ' ' + x.id + ' · ' + (x.ambit || ''))]), pick, v => { pick = v; paint(); });
     return structAct(ui, Object.assign({}, base, { title: 'GUARD', act: 'defend', args: () => ({ defender_id: id, protected_id: pick }), verb: 'GUARD', charge: t.defend_change_charge,
       rows: [['GUARD', f.name + ' ' + id + ' · ' + K.up(u.ambit || '')], ['GUARDS NOW', 'NOTHING'], ['PICKED', picked], ['BLOCKS', blocks], ['COUNTERS', counters], ['GUARD WHOM', list]] }));
   }
+  /* MOVE: another ambit it may stand in. Only a LOCAL gun (the Command Ship's) changes what it reaches; a guard blocks
+     only in the ambit of what it guards, so the blocks this move ends are named (resolveBlock). */
   function moveTicket(ui, f, base) {
-    const u = f.u, t = f.t, id = ui.id;
+    const u = f.u, t = f.t, id = ui.id, snap = f.snap;
     const can = ambitsOf(t.possible_ambit).filter(a => a !== u.ambit);
     if (!can.length) return Shell.ticket({ title: 'MOVE', rows: [['STRUCT', f.name + ' ' + id]], refused: 'NO OTHER AMBIT IT CAN STAND IN' });
     let to = can[0];
-    const hits = K.L('');
-    const paint = () => { hits.textContent = K.up(to); };
+    const local = weaponsOf(t).some(wp => (Number(wp.ambits) || 0) & 32);
+    const all = (snap.structs || []).filter(x => x && !x.destroyed);
+    const ward = u.protects ? all.find(x => x.id === u.protects) : null;
+    const guards = all.filter(x => x.protects === id && x.online !== false);
+    const hits = slotL(), lost = slotL();
+    const paint = () => {
+      hits.set(K.up(to) + ' ONLY');
+      const gone = guards.filter(g => g.ambit === u.ambit && g.ambit !== to).map(g => sname(snap, g) + ' ' + g.id);
+      const own = ward && ward.ambit === u.ambit && ward.ambit !== to ? ['ITS OWN ON ' + sname(snap, ward) + ' ' + ward.id] : [];
+      const gain = ward && ward.ambit === to ? ['IT BLOCKS FOR ' + sname(snap, ward) + ' ' + ward.id] : [];
+      lost.set(gone.concat(own).length ? gone.concat(own).join(' · ') + (gain.length ? ' · ' + gain[0] : '') : gain.length ? 'NONE · ' + gain[0] : 'NONE', gone.length || own.length ? 'warning' : null);
+    };
     paint();
     const list = radioRow('move-' + id, can.map(a => [a, K.up(a)]), to, v => { to = v; paint(); });
     return structAct(ui, Object.assign({}, base, { title: 'MOVE THE ' + f.name, act: 'deploy', verb: 'MOVE', charge: t.move_charge,
       args: () => ({ struct_id: id, location_type: u.category === 'fleet' ? 'fleet' : 'planet', ambit: to, slot: 0 }),
-      rows: [['FROM', K.up(u.ambit || '—')], ['TO AMBIT', list], ['ITS WEAPON THEN HITS', hits], ['NEEDS', 'ITS FLEET\'S COMMAND SHIP ONLINE']] }));
+      rows: [['FROM', K.up(u.ambit || '—')], ['TO AMBIT', list], local ? ['ITS GUN THEN HITS', hits] : null, ['BLOCKS LOST', lost], ['NEEDS', 'ITS FLEET\'S COMMAND SHIP ONLINE']] }));
   }
-  function fireTicket(ui, f, base, targets) {
-    const u = f.u, t = f.t, id = ui.id, snap = f.snap;
-    const dmg = num(t.primary_weapon_damage) || 0;
-    let pick = targets[0].id;
-    const lands = K.L(''), likely = K.L('');
-    const guardOf = x => (snap.structs || []).find(g => g && !g.destroyed && g.protects === x.id);
+  /* FIRE (A1–A3): the weapon (primary or secondary), the target, and the shot as the chain resolves it (mcp_in_reach,
+     attack_context.go): whether it connects, the first same-ambit guard taking the WHOLE volley and the target nothing,
+     what lands after armour, the counters (by weapon reach), recoil, the planet's cannon, and what is left of the shooter.
+     The charge and a refusal are the rules mirror's (mcp_ticket_preview). Signed as the struct's owner, in place. */
+  async function fireTicket(ui, f, base) {
+    const u = f.u, t = f.t, id = ui.id, snap = f.snap, ws = weaponsOf(t);
+    const named = x => K.up((x && (K.structName(x.type_name || '') !== '—' ? K.structName(x.type_name) : x.type_name)) || '') + ' ' + ((x && x.struct_id) || '');
+    const typeCat = sid => { const x = (snap.structs || []).find(y => y && y.id === sid); return x ? x.category : ''; };
+    let weapon = (ws.find(wp => inReach(snap, u, t, wp.key).length) || ws[0]).key, reach = null, pv = null, pick = null, turn = 0;
+    const readReach = wk => (f.place ? S.inReach(f.place, id, wk).then(r => (r && Array.isArray(r.targets) ? r : { error: 'In reach unavailable.' }), e => ({ error: String((e && e.message) || e) })) : Promise.resolve({ error: 'Where it stands is not read.' }));
+    const readPv = (wk, target) => S.previewTransfer('attack', { player: f.owner, attacker_id: id, target_id: target || '', weapon: wk }).catch(() => null);
+    const local = wk => inReach(snap, u, t, wk).map(x => ({ struct_id: x.id, type_name: typeName(snap, x), ambit: x.ambit, health: x.health, max_health: x.max_health }));
+    const targetsOf = () => (reach && !reach.error ? reach.targets : local(weapon));
+    const load = async wk => { const mine = ++turn; const r = await readReach(wk); const list = r && !r.error ? r.targets : local(wk); const p = await readPv(wk, list[0] && list[0].struct_id); return mine === turn ? { r, p } : null; };
+    const first = await load(weapon);
+    if (!ui.alive() || !first) return false;
+    reach = first.r; pv = first.p;
+    const wRow = slotL(), tHold = K.el('span'), lands = slotL(), likely = slotL(), hits = slotL(), back = slotL(), cannon = slotL(), you = slotL(), charge = slotL();
+    const wp = () => ws.find(x => x.key === weapon) || ws[0];
+    /* (R10G: the in-reach reading's own readiness refusal — the shooter or its owner offline — when the preview has none.) */
+    const refusal = () => (pv && pv.refusal ? String(pv.refusal.words || pv.refusal) : reach && !reach.error && reach.ready === false && reach.refusal ? String(reach.refusal) : '');
     const paint = () => {
-      const x = targets.find(y => y.id === pick), g = guardOf(x), hp = num(x.health);
-      lands.textContent = K.up(sname(snap, x) + ' ' + x.id) + (g ? ' · ' + K.up(sname(snap, g)) + (g.ambit === x.ambit ? ' BLOCKS' : ' COUNTERS') : '');
-      likely.textContent = hp == null ? '—' : K.up(sname(snap, x)) + ' ' + int(hp) + ' → ' + int(Math.max(0, hp - dmg));
+      const w = wp(), r = reach && !reach.error ? reach : null, list = targetsOf(), x = list.find(y => y.struct_id === pick) || list[0] || null;
+      wRow.set(w.name + ' · ' + int(w.damage) + (w.shots > 1 ? ' × ' + w.shots : '') + ' DAMAGE' + (r && r.control && r.control !== '?' ? ' · ' + K.up(r.control) : '') + (r && r.armour_piercing ? ' · PIERCES ARMOUR' : ''));
+      const c = pv && pv.charge, need = charged(c) != null ? charged(c) : w.charge;
+      charge.set(refusal() || (need ? need + ' · HAVE ' + (num(c && c.has) == null ? '—' : int(c.has)) + ' · EMPTIES' : need === 0 ? 'NONE' : '—'), refusal() ? 'destructive' : c && num(c.has) != null && need && num(c.has) < need ? 'warning' : null);
+      if (!x) { [lands, likely, hits, back, cannon, you].forEach(n => n.set('—')); return; }
+      if (!r || x.lands_on == null) {
+        lands.set(named(x)); likely.set(reach && reach.error ? 'NOT READ · ' + reach.error : '—', 'hint'); [hits, back, cannon, you].forEach(n => n.set('—'));
+        return;
+      }
+      const on = x.lands_on, blocked = !!x.blocker;
+      lands.set(named(on) + (blocked ? ' · GUARD · TAKES THE WHOLE VOLLEY' : ''), blocked ? 'warning' : null);
+      const dmg = x.damage || {}, spread = num(dmg.min) != null && num(dmg.max) != null && dmg.min !== dmg.max ? ' · ' + dmg.min + '–' + dmg.max + ' DMG' : '';
+      likely.set(x.dies_before_firing ? 'NOTHING · THE COUNTERS KILL IT FIRST'
+        : named(on).replace(/ \S+$/, '') + ' ' + int(on.health) + ' → ' + int(x.health_after) + (x.health_after === 0 ? ' · DESTROYED' : '') + spread
+          + (x.pierced ? ' · ARMOUR PIERCED' : num(x.armour) ? ' · ARMOUR −' + x.armour : '') + (blocked ? ' · ' + named(x).replace(/ \S+$/, '') + ' UNTOUCHED' : '')
+          + (num(x.kill_chance) > 0 && num(x.kill_chance) < 1 ? ' · KILL ' + pct(x.kill_chance) : ''),
+        x.dies_before_firing ? 'destructive' : x.health_after === 0 ? 'primary' : null);
+      const why = [num(x.evade_unit) > 0 ? 'IT DODGES ' + K.up((r && r.control) || '') + ' ' + pct(x.evade_unit) : '', num(x.evade_jammed) > 0 ? 'JAMMED ' + pct(x.evade_jammed) : '',
+        num(r.shots) > 1 && num(r.guaranteed) < num(r.shots) ? int(r.guaranteed) + ' OF ' + int(r.shots) + ' SHOTS SURE' + (Array.isArray(r.success) ? ' · ' + r.success[0] + '/' + r.success[1] + ' EACH' : '') : ''].filter(Boolean);
+      hits.set((num(x.hit_chance) >= 1 ? 'ALWAYS' : pct(x.hit_chance)) + (why.length ? ' · ' + why.join(' · ') : ''), num(x.hit_chance) < 1 ? 'warning' : 'primary');
+      const cs = Array.isArray(x.counters) ? x.counters : [];
+      back.set(cs.length ? cs.map(cn => named(cn).replace(/ \S+$/, '') + ' ' + cn.damage + (cn.when === 'after' ? ' AFTER' : '')).join(' · ') : 'NONE', cs.length ? 'warning' : 'primary');
+      cannon.set(num(x.cannon) ? x.cannon + ' ON YOU' : typeCat(x.struct_id) === 'fleet' ? 'NO · A FLEET TARGET' : 'NONE', num(x.cannon) ? 'warning' : 'primary');
+      const a = r.attacker || {};
+      you.set(f.name + ' ' + int(a.health) + ' → ' + int(x.attacker_after) + (num(x.recoil) ? ' · RECOIL ' + x.recoil : '') + (x.attacker_dies ? ' · DESTROYED' : ''), x.attacker_dies ? 'destructive' : num(x.attacker_after) < num(a.health) ? 'warning' : null);
     };
-    paint();
-    const list = radioRow('fire-' + id, targets.slice(0, 8).map(x => [x.id, K.up(sname(snap, x) + ' ' + x.id + ' · ' + (x.ambit || '') + ' · ' + int(x.health) + ' → ' + int(Math.max(0, (num(x.health) || 0) - dmg)))]), pick, v => { pick = v; paint(); });
-    return structAct(ui, Object.assign({}, base, { title: 'FIRE · ' + f.name, act: 'attack', verb: 'FIRE', tone: 'destructive', charge: t.primary_weapon_charge,
-      args: () => ({ attacker_id: id, target_id: pick, weapon: 'primary' }),
-      rows: [['WEAPON', K.up(said(t.primary_weapon_label) || said(t.primary_weapon)) + ' · ' + int(dmg) + ' DAMAGE'], u.hidden ? ['STEALTH', 'FIRING REVEALS IT', 'warning'] : null, ['THE HIT LANDS ON', lands], ['LIKELY', likely], ['TARGET', list]] }));
+    const drawTargets = () => {
+      const list = targetsOf();
+      if (!list.some(y => y.struct_id === pick)) pick = list[0] ? list[0].struct_id : null;
+      /* R10G: nothing in reach because of where it stands (isReachable), said as the rule. */
+      const line = reach && !reach.error && Number(reach.beyond_line) > 0 ? (reach.reach_rule === 'neighbours' ? ' · ONLY THE FLEETS NEXT TO YOURS' : reach.reach_rule === 'first_visitor' ? ' · ONLY THE FIRST FLEET IN LINE' : '') : '';
+      if (!list.length) { tHold.replaceChildren(K.L('NOTHING IN REACH' + line, 'hint')); return; }
+      tHold.replaceChildren(radioRow('fire-' + id + '-' + weapon, list.slice(0, 8).map(y => [y.struct_id, named(y) + ' · ' + K.up(y.ambit || '') + ' · '
+        + (y.lands_on == null ? int(y.health) : y.blocker ? int(y.health) + ' · ' + named(y.blocker).replace(/ \S+$/, '') + ' BLOCKS' : int(y.health) + ' → ' + int(y.health_after))]), pick, v => { pick = v; paint(); }));
+    };
+    drawTargets(); paint();
+    const rowsBase = [['WEAPON', ws.length > 1 ? radioRow('weapon-' + id, ws.map(x => [x.key, K.up((x.key === 'primary' ? '1 · ' : '2 · ') + x.name)]), weapon, async v => {
+      weapon = v; const got = await load(v); if (!got || !ui.alive()) return; reach = got.r; pv = got.p; drawTargets(); paint(); }) : wRow]];
+    if (ws.length > 1) rowsBase.push(['IT DOES', wRow]);
+    const rows = rowsBase.concat([u.hidden ? ['STEALTH', 'FIRING REVEALS IT', 'warning'] : null, ['TARGET', tHold], ['THE HIT LANDS ON', lands], ['LIKELY', likely], ['IT CONNECTS', hits], ['FIRES BACK', back], ['PLANET CANNON', cannon], ['YOU AFTER', you], ['CHARGE', charge]]);
+    if (ws.length === 1 && refusal()) return Shell.ticket({ title: 'FIRE · ' + f.name, rows, w: 380, refused: refusal() });
+    const ok = await Shell.ticket({ title: 'FIRE · ' + f.name, rows, verb: 'FIRE', tone: 'destructive', w: 380,
+      sign: async () => {
+        if (refusal()) throw Error(refusal());
+        if (!pick) throw Error('Nothing in reach.');
+        const args = { player: f.owner, attacker_id: id, target_id: pick, weapon };
+        return { message: told(await invoke('mcp_struct_act', { player: f.owner, action: 'attack', args, exactPlayer: true }), 'SENT') };
+      } });
+    if (ok && ui.alive()) { (base.drop || []).forEach(k => ui.R.drop(k)); ui.reload(); }
+    return ok;
   }
   function scrapTicket(ui, f, base) {
     const u = f.u, id = ui.id;
@@ -428,6 +536,7 @@
     ui.acts([
       ['RECALL', () => recallTicket(ui, f), null, 'Recall the fleet home', !f.away ? 'HOME ALREADY' : cmdOff && !f.raiding ? 'COMMAND SHIP OFFLINE' : ''],
       ['MOVE', () => moveFleetTicket(ui, f), null, 'Move the fleet', cmdOff ? 'COMMAND SHIP OFFLINE' : ''],
+      ['BUILD', () => hullTicket(ui, Object.assign({ fleetId: id }, f)), null, 'Build a hull in the fleet', f.away ? 'FLEET AWAY' : !f.cmd ? 'NO COMMAND SHIP' : cmdOff ? 'COMMAND SHIP OFFLINE' : ''],
       watch,
     ]);
   }
@@ -456,7 +565,7 @@
     try { before = await S.fleetPosition(f.owner); } catch (e) { return Shell.ticket({ title, rows: [], refused: String((e && e.message) || e) }); }
     if (!ui.alive()) return false;
     const rows = [['FLEET', (f.ownerName ? f.ownerName + '\'S · ' : '') + int(f.hulls.length) + ' HULLS'], ['FROM', before && before.at ? K.placeText(before.at) : '—'], ['TO', K.placeText(dest) + (dest === f.home ? ' · HOME' : ''), 'primary'],
-      f.raiding ? ['THE RAID', 'ENDS', 'warning'] : null, ['NEEDS', 'COMMAND SHIP ONLINE'], ['CHARGE', 'NONE']];
+      f.raiding ? ['THE RAID', 'ENDS · RETREATED', 'warning'] : null, ['NEEDS', 'COMMAND SHIP ONLINE'], ['CHARGE', 'NONE']];
     if (before && before.at === dest) return Shell.ticket({ title, rows, refused: 'ALREADY THERE' });
     const ok = await Shell.ticket({ title, rows, verb,
       sign: async () => ({ message: told(await S.moveFleet({ player: f.owner, before, destination: dest }, () => ui.alive()), 'FLEET MOVING') }) });
@@ -516,7 +625,9 @@
       if (mine !== lead || !alive()) return;
       pv = p; status.textContent = '';
       const r = leads.find(x => x.player_id === mine) || {};
-      from.textContent = r.planet_id ? K.up(K.placeText(r.planet_id)) : '—';
+      /* F11: the fleet moves from wherever it is (FleetMove needs no home start); the preview says where. */
+      const at = p && isId(p.from || '', '2') ? p.from : r.planet_id;
+      from.textContent = at ? K.up(K.placeText(at)) + (p && p.at_home === false ? ' · NOT HOME' : '') : '—';
       exposed.textContent = r.planet_id ? K.up(K.placeText(r.planet_id)) + ' EXPOSED' + (num(r.ore) != null ? ' ' + int(r.ore) + ' ORE' : '') : '—';
       const kids = ((p && p.effect) || []).filter(e => e && said(e.label)).slice(0, 5).map(e => K.kv(K.up(e.label), K.up(typeof e.value === 'string' ? e.value : JSON.stringify(e.value))));
       if (err || (p && p.refusal)) kids.push(K.alert(K.up(String((p && p.refusal && (p.refusal.words || p.refusal)) || (err && err.message) || err)), 'destructive'));
@@ -794,7 +905,7 @@
           const t = typeOf(s, u), on = stateOf(u) === 'ONLINE';
           const pick = f.mine && on ? K.chk('', false, v => { if (v) picked.add(u.id); else picked.delete(u.id); K.disable(offBtn, !picked.size || !signable('powerOff')); }) : null;
           if (pick) { pick.classList.add('ob-pickone'); pick.querySelector('input').setAttribute('aria-label', 'Pick ' + sname(s, u) + ' ' + u.id); }
-          const r = K.tight(K.L(String(i + 1), 'hint'), pick, k.to(u.id, sname(s, u)), K.sp(), num(t.build_draw) != null ? K.LN(K.watts(num(t.build_draw)), 'hint') : null, num(u.max_health) ? K.health(u.health, u.max_health, { width: 14 }) : null, K.L(stateOf(u), stateTone(stateOf(u)) || 'hint'));
+          const r = K.tight(K.L(String(i + 1), 'hint'), pick, k.to(u.id, sname(s, u)), K.sp(), drawW(t) != null ? K.LN(K.watts(drawW(t)), 'hint') : null, num(u.max_health) ? K.health(u.health, u.max_health, { width: 14 }) : null, K.L(stateOf(u), stateTone(stateOf(u)) || 'hint'));
           r.classList.add('sx-dossier-struct'); r.dataset.struct = u.id; rows.push(r);
         } else {
           const r = K.tight(K.L(String(i + 1), 'hint'), K.L('EMPTY', 'hint'), K.sp(), f.mine ? K.link('BUILD', () => buildTicket(ui, s, f, a, i, catalog)) : null);
@@ -810,11 +921,11 @@
   }
   function powerOffTicket(ui, s, f, ids) {
     if (!ids.length) return null;
-    const draw = ids.reduce((n, sid) => { const u = (s.structs || []).find(x => x.id === sid); return n + (num(typeOf(s, u).build_draw) || 0); }, 0);
+    const draw = ids.reduce((n, sid) => { const u = (s.structs || []).find(x => x.id === sid); return n + (drawW(typeOf(s, u)) || 0); }, 0);
     return chainTicket(ui, { act: 'struct_power_off', args: { struct_ids: ids }, title: 'POWER OFF ' + ids.length, verb: 'POWER OFF', tone: 'destructive', drop: ['st', 'state'], done: 'POWERED OFF',
       rows: [['STRUCTS', K.up(ids.map(sid => sname(s, (s.structs || []).find(x => x.id === sid))).join(', '))], ['FREES', K.watts(draw)], ['IN ONE ACT', ids.length + (ids.length === 1 ? ' STRUCT' : ' STRUCTS')], ['CHARGE', 'NONE']] });
   }
-  /* BUILD in an empty slot: the types that fit the ambit, the charge, the power; the proof runs in Work and lands itself. */
+  /* BUILD in an empty planet slot (A4): the planet types that fit the ambit, each previewed before it is signed. */
   async function buildTicket(ui, s, f, ambit, slot, catalog) {
     if (!catalog) { try { const st = await S.raidState(ui.id); catalog = (st && st.catalog) || []; } catch (e) { catalog = []; } }
     if (!ui.alive()) return false;
@@ -824,17 +935,87 @@
     const title = 'BUILD IN ' + K.up(ambit) + ' · SLOT ' + (slot == null ? '—' : slot + 1);
     if (slot == null) return Shell.ticket({ title, rows: [], refused: K.up(ambit) + ' IS FULL' });
     if (!types.length) return Shell.ticket({ title, rows: [['WHERE', K.placeText(ui.id) + ' · ' + K.up(ambit)]], refused: 'NO TYPE READ FOR THIS AMBIT' });
-    let type = types[0].name;
-    const charge = K.L('');
-    const paint = () => { const t = types.find(x => x.name === type); charge.textContent = t && num(t.build_charge) != null ? int(t.build_charge) + ' · EMPTIES' : '—'; };
-    paint();
-    const list = radioRow('build-' + ui.id, types.slice(0, 10).map(t => [t.name, K.up(K.structName(t.name))]), type, v => { type = v; paint(); });
+    return buildFlow(ui, { title, player: f.owner, ambits: null, ambit, types: () => types, slot: () => slot, where: a => K.placeText(ui.id) + ' · ' + K.up(a) + ' ' + (slot + 1),
+      local: t => ({ draw: drawW(Object.values(s.struct_types || {}).find(x => String(x.type_name || '').toLowerCase() === String(t.name).toLowerCase())), have: chargeOf(s, f.owner, f.owner) }), drop: ['st', 'state'] });
+  }
+  /* BUILD A HULL (A5): a fleet type into a free fleet slot, the fleet home and its Command Ship online (BuildInitiateReadiness);
+     from the fleet page and the player's ORDERS. A fleet holds four slots an ambit. */
+  async function hullTicket(ui, f, catalog, drop) {
+    if (!catalog) { try { const st = await S.fleetState(f.fleetId); catalog = (st && st.catalog) || []; } catch (e) { catalog = []; } }
+    if (!ui.alive()) return false;
+    const title = 'BUILD A HULL · ' + (f.ownerName ? K.up(f.ownerName) + '\'S FLEET' : f.fleetId);
+    const fleetTypes = (catalog || []).filter(t => t && t.category === 'fleet' && !t.is_command);
+    const ambits = AMBITS.filter(a => fleetTypes.some(t => t.possible_ambit == null || ambitsOf(t.possible_ambit).includes(a)));
+    const why = !isId(f.fleetId, '9') ? 'NO FLEET' : f.away ? 'THE FLEET IS AWAY · IT BUILDS ONLY AT HOME' : !f.cmd ? 'NO COMMAND SHIP IN THE FLEET' : stateOf(f.cmd) !== 'ONLINE' ? 'ITS COMMAND SHIP IS OFFLINE' : !ambits.length ? 'NO HULL TYPE READ' : '';
+    if (why) return Shell.ticket({ title, rows: [['FLEET', f.fleetId || '—']], refused: why });
+    const used = a => new Set(f.hulls.filter(x => !x.is_command && x.ambit === a).map(x => num(x.slot)));
+    const freeSlot = a => [0, 1, 2, 3].find(i => !used(a).has(i));
+    return buildFlow(ui, { title, player: f.owner, ambits, ambit: ambits.find(a => freeSlot(a) != null) || ambits[0],
+      types: a => fleetTypes.filter(t => t.possible_ambit == null || ambitsOf(t.possible_ambit).includes(a)), slot: a => freeSlot(a), where: (a, sl) => f.fleetId + ' · ' + K.up(a) + ' ' + (sl == null ? '—' : sl + 1),
+      local: t => ({ draw: drawW(Object.values((f.snap && f.snap.struct_types) || {}).find(x => String(x.type_name || '').toLowerCase() === String(t.name).toLowerCase())), have: chargeOf(f.snap, f.owner, f.owner) }), drop: drop || ['state', 'card'] });
+  }
+  /* A build previewed before it is signed: mcp_build_preview (what it draws against your spare power, the build limit, the
+     charge, the proof's time, the shield, the fleet and Command Ship it needs, and the chain's refusal in its words); where
+     the app does not serve it, the rules mirror's charge check (mcp_ticket_preview) and what the page holds. */
+  async function buildFlow(ui, o) {
+    let ambit = o.ambit, type = null, res = null, turn = 0;
+    const wt = mw => (num(mw) == null ? '—' : K.watts(num(mw)).textContent);
+    const h = { where: slotL(), draws: slotL(), spare: slotL(), limit: slotL(), charge: slotL(), proof: slotL(), shield: slotL(), needs: slotL(), chain: slotL() };
+    const tHold = K.el('span');
+    const slotNow = () => (res && res.pv && num(res.pv.slot) != null ? num(res.pv.slot) : o.slot(ambit));
+    const refusal = () => (res && res.pv ? (res.pv.ok === false ? String(((res.pv.refusals || [])[0] || {}).words || 'Not possible.') : '') : res && res.gate && res.gate.refusal ? String(res.gate.refusal.words || res.gate.refusal) : '');
+    const read = async () => {
+      const mine = ++turn, t = o.types(ambit).find(x => x.name === type), sl = o.slot(ambit);
+      let out;
+      try { out = { pv: await S.buildPreview(o.player, type, ambit, sl == null ? undefined : sl) }; }
+      catch (e) { let gate = null; try { gate = await S.previewTransfer('build', { player: o.player, struct_type: type, ambit, slot: sl == null ? 0 : sl }); } catch (x) { gate = null; } out = { gate, local: t ? o.local(t) : {}, t }; }
+      if (mine !== turn || !ui.alive()) return;
+      res = out; paint();
+    };
+    const paint = () => {
+      const pv = res && res.pv;
+      h.where.set(o.where(ambit, slotNow()));
+      if (pv) {
+        const over = num(pv.spare_mw) != null && num(pv.draw_mw) != null && num(pv.draw_mw) > num(pv.spare_mw);
+        h.draws.set(wt(pv.draw_mw) + (num(pv.passive_draw_mw) != null && num(pv.passive_draw_mw) !== num(pv.draw_mw) ? ' · THEN ' + wt(pv.passive_draw_mw) : ''));
+        h.spare.set(num(pv.spare_mw) == null ? '—' : num(pv.spare_mw) < 0 ? wt(-num(pv.spare_mw)) + ' OVER · OFFLINE' : wt(pv.spare_mw) + ' SPARE', num(pv.spare_mw) != null && (num(pv.spare_mw) < 0 || over) ? 'destructive' : 'primary');
+        h.limit.set(num(pv.build_limit) ? pv.build_limit + ' · YOU HAVE ' + int(pv.built) : 'NONE', num(pv.build_limit) && num(pv.built) >= num(pv.build_limit) ? 'destructive' : null);
+        const c = pv.charge || {};
+        h.charge.set(num(c.need) ? c.need + ' · HAVE ' + (num(c.has) == null ? '—' : int(c.has)) + ' · EMPTIES' : 'NONE', num(c.has) != null && num(c.need) && num(c.has) < num(c.need) ? 'destructive' : null);
+        const q = pv.proof && Array.isArray(pv.proof.seconds_range) ? pv.proof.seconds_range : null;
+        h.proof.set(q ? '≈ ' + spanWords(q[0]) + '–' + spanWords(q[1]) + ' AT OUR RATE' : num(pv.build_range) ? 'RANGE ' + int(pv.build_range) + ' · RATE NOT MEASURED' : '—');
+        h.shield.set(num(pv.shield) ? '+' + int(pv.shield) : 'NONE', num(pv.shield) ? 'primary' : null);
+        h.needs.set((pv.fleet_home === false ? 'FLEET AWAY' : 'FLEET HOME') + ' · ' + (pv.command_online === true ? 'COMMAND SHIP ON' : pv.command_online === false ? 'COMMAND SHIP OFF' : 'NO COMMAND SHIP'), pv.fleet_home !== false && pv.command_online === true ? 'primary' : 'destructive');
+        const more = (pv.refusals || []).length - 1;
+        h.chain.set(pv.ok ? 'TAKES IT' : refusal() + (more > 0 ? ' · +' + more + ' MORE' : ''), pv.ok ? 'primary' : 'destructive');
+        return;
+      }
+      const l = (res && res.local) || {}, t = res && res.t, need = t && num(t.build_charge);
+      h.draws.set(l.draw == null ? '—' : wt(l.draw)); h.spare.set('—'); h.limit.set('—'); h.proof.set('—'); h.shield.set('—'); h.needs.set('FLEET HOME · COMMAND SHIP ON');
+      h.charge.set(need ? need + ' · HAVE ' + (l.have == null ? '—' : int(l.have)) + ' · EMPTIES' : need === 0 ? 'NONE' : '—', l.have != null && need && l.have < need ? 'destructive' : null);
+      h.chain.set(refusal() || 'NOT CHECKED', refusal() ? 'destructive' : 'hint');
+    };
+    const drawTypes = () => {
+      const list = o.types(ambit);
+      if (!list.some(x => x.name === type)) type = list[0] ? list[0].name : null;
+      tHold.replaceChildren(list.length ? radioRow('build-' + ui.id + '-' + ambit, list.slice(0, 12).map(t => [t.name, K.up(K.structName(t.name))]), type, v => { type = v; read(); }) : K.L('NO TYPE FOR ' + K.up(ambit), 'hint'));
+    };
+    drawTypes(); paint();
+    await read();
+    if (!ui.alive()) return false;
+    const aRow = o.ambits ? radioRow('build-ambit-' + ui.id, o.ambits.map(a => [a, K.up(a)]), ambit, v => { ambit = v; drawTypes(); read(); }) : null;
     const ok = await Shell.ticket({
-      title, verb: 'BUILD', w: 360,
-      rows: [['WHERE', K.placeText(ui.id) + ' · ' + K.up(ambit) + ' ' + (slot + 1)], ['TYPE', list], ['ALPHA · ORE', 'NONE'], ['CHARGE', charge], ['THEN', 'A PROOF IN WORK'], ['WHEN IT LANDS', 'SIGNED FOR YOU']],
-      sign: async () => ({ message: told(await S.submitPlanetBuild({ player: f.owner, type, ambit, slot }), 'BUILD STARTED') }),
+      title: o.title, verb: 'BUILD', w: 380,
+      rows: [aRow ? ['AMBIT', aRow] : null, ['WHERE', h.where], ['TYPE', tHold], ['IT DRAWS', h.draws], ['YOU HAVE', h.spare], ['BUILD LIMIT', h.limit], ['CHARGE', h.charge], ['THE PROOF', h.proof], ['SHIELD', h.shield], ['NEEDS', h.needs], ['THE CHAIN', h.chain], ['WHEN IT LANDS', 'SIGNED FOR YOU']],
+      sign: async () => {
+        if (!type) throw Error('No type picked.');
+        if (refusal()) throw Error(refusal());
+        const sl = slotNow();
+        if (sl == null) throw Error(K.up(ambit) + ' IS FULL');
+        return { message: told(await S.submitPlanetBuild({ player: o.player, type, ambit, slot: sl }), 'BUILD STARTED') };
+      },
     });
-    if (ok && ui.alive()) { ui.R.drop('st'); ui.R.drop('state'); ui.reload(); }
+    if (ok && ui.alive()) { (o.drop || []).forEach(k => ui.R.drop(k)); ui.reload(); }
     return ok;
   }
   function planetActs(ui, s, f) {
@@ -876,12 +1057,28 @@
     return chainTicket(ui, { act: 'planet_rename', args: () => ({ planet: ui.id, name: fl.value() }), title: 'RENAME ' + K.up(K.placeText(ui.id)), verb: 'RENAME', drop: ['st', 'state'], done: 'RENAMED', field: fl,
       rows: [['NOW', K.up(K.placeText(ui.id))], ['SEEN BY', 'EVERYONE'], ['CHARGE', 'NONE']] });
   }
+  /* R10G: PlanetExplore's ReadinessCheck refuses a player who is offline (player_cache.go: online while load + structsLoad
+     ≤ capacity + the station's connection share). Read from the player's and the station's chain records:
+     {online: true | false | null, words} — words are the chain's own refusal. */
+  async function onlineNow(pid) {
+    const recOf = async id => { const a = await S.objectRecords([id]), r = ((a && a.records) || []).find(x => x && x.id === id); return r && r.record && !r.error ? r.record : null; };
+    const rec = await recOf(pid).catch(() => null), g = (rec && rec.gridAttributes) || null, p = (rec && rec.Player) || {};
+    const words = 'player (' + pid + ') is offline due to power';
+    if (!g || num(g.capacity) == null || num(g.load) == null) return { online: null, words };
+    const sub = isId(p.substationId, '4') ? p.substationId : '';
+    const st = sub ? await recOf(sub).catch(() => null) : null, share = sub ? num(st && st.gridAttributes && st.gridAttributes.connectionCapacity) : 0;
+    if (share == null) return { online: null, words };
+    return { online: num(g.load) + (num(g.structsLoad) || 0) <= num(g.capacity) + share, words };
+  }
+  const onlineRow = o => ['YOU ONLINE', o.online === true ? 'YES' : o.online === false ? 'NO · OFFLINE DUE TO POWER' : 'NOT READ', o.online === true ? 'primary' : o.online === false ? 'destructive' : 'warning'];
   async function exploreTicket(ui, s, f) {
     const all = standing(s), visiting = Array.isArray(s.fleets) ? s.fleets.filter(x => x) : [];
     let can = false;
     try { can = await S.canExplore(f.owner); } catch (e) { can = false; }
+    const on = await onlineNow(f.owner);
     if (!ui.alive()) return false;
-    const rows = [['LEAVES', K.up(K.placeText(ui.id)) + ' · NO ORE LEFT'], ['DESTROYED', int(all.length) + ' PLANET STRUCTS', 'destructive'], ['SENT AWAY', int(visiting.length) + (visiting.length === 1 ? ' FLEET' : ' FLEETS')], ['YOUR FLEET', 'COMES ALONG'], ['NEW PLANET', 'FULL OF ORE', 'primary'], ['CHARGE', 'NONE']];
+    const rows = [['LEAVES', K.up(K.placeText(ui.id)) + ' · NO ORE LEFT'], ['DESTROYED', int(all.length) + ' PLANET STRUCTS', 'destructive'], ['SENT AWAY', int(visiting.length) + (visiting.length === 1 ? ' FLEET' : ' FLEETS')], ['YOUR FLEET', 'COMES ALONG'], onlineRow(on), ['NEW PLANET', 'FULL OF ORE', 'primary'], ['CHARGE', 'NONE']];
+    if (on.online === false) return Shell.ticket({ title: 'EXPLORE AWAY', rows, refused: on.words });
     if (!can) return Shell.ticket({ title: 'EXPLORE AWAY', rows, refused: 'THIS PLAYER CANNOT EXPLORE FROM HERE' });
     const ok = await Shell.ticket({ title: 'EXPLORE AWAY FROM ' + K.up(K.placeText(ui.id)), rows, verb: 'EXPLORE', tone: 'destructive', sign: async () => ({ message: told(await S.explorePlayer(f.owner), 'EXPLORING') }) });
     if (ok && ui.alive()) { ui.R.drop('st'); ui.R.drop('state'); ui.reload(); }
@@ -1574,11 +1771,12 @@
       (function visit(l) { for (const x of l || []) { if (x && x.words) flat.push(x); if (x && Array.isArray(x.lines)) visit(x.lines); } })(feed && feed.lines);
       flat.sort((a, b) => (b.t_ms || 0) - (a.t_ms || 0));
       const last = k.sec('LAST ACTS', ...(flat.length ? flat.slice(0, 5).map(l => { const w = K.L(''); K.places.say(w, k.histWords(String(l.words)), true); w.classList.add('el'); return K.tight(K.L(l.t_ms ? K.ago(l.t_ms) : '—', 'hint'), w); }) : [K.empty('NO ACTS HELD')]));
-      const f = { owner: id, ownerName: said(p.name) || id, mine: true, at, home, raiding, hulls, cmd: hulls.find(x => x.is_command) || null, away, snap };
+      const f = { owner: id, ownerName: said(p.name) || id, mine: true, at, home, raiding, hulls, cmd: hulls.find(x => x.is_command) || null, away, snap, fleetId };
       const cmdOff = !f.cmd || stateOf(f.cmd) !== 'ONLINE';
       ui.acts([
         ['RECALL', () => recallTicket(Object.assign({}, ui, { id: fleetId }), f), null, 'Recall the fleet', !fleetId ? 'NO FLEET' : !away ? 'FLEET HOME' : cmdOff && !raiding ? 'COMMAND SHIP OFFLINE' : ''],
         ['EXPLORE', () => exploreSelf(ui, id), null, 'Explore a new planet', home ? 'HAS A PLANET' : ''],
+        ['BUILD A HULL', () => hullTicket(ui, f, null, ['fleetState']), null, 'Build a hull in the fleet', !fleetId ? 'NO FLEET' : away ? 'FLEET AWAY' : !f.cmd ? 'NO COMMAND SHIP' : cmdOff ? 'COMMAND SHIP OFFLINE' : ''],
         r.yours && !r.self ? ['SET BEHAVIOUR', () => behaviourTicket(ui, id, said(p.name) || id)] : null,
         fleetId ? ['OPEN THE FLEET', () => Shell.open(fleetId)] : null,
         at ? ['OPEN MAP', () => Shell.map(at)] : null,
@@ -1625,8 +1823,10 @@
   async function exploreSelf(ui, playerId) {
     let can = false;
     try { can = await S.canExplore(playerId); } catch (e) { can = false; }
+    const on = await onlineNow(playerId);
     if (!ui.alive()) return false;
-    const rows = [['PLAYER', playerId], ['NEW PLANET', 'FULL OF ORE', 'primary'], ['CHARGE', 'NONE']];
+    const rows = [['PLAYER', playerId], onlineRow(on), ['NEW PLANET', 'FULL OF ORE', 'primary'], ['CHARGE', 'NONE']];
+    if (on.online === false) return Shell.ticket({ title: 'EXPLORE', rows, refused: on.words });
     if (!can) return Shell.ticket({ title: 'EXPLORE', rows, refused: 'THIS PLAYER CANNOT EXPLORE NOW' });
     const ok = await Shell.ticket({ title: 'EXPLORE', rows, verb: 'EXPLORE', sign: async () => ({ message: told(await S.explorePlayer(playerId), 'EXPLORING') }) });
     if (ok && ui.alive()) { ui.R.drop('profile'); ui.reload(); }
@@ -1727,7 +1927,7 @@
       rows: [['NOW', said(p.pfp) ? 'SET' : 'NONE'], ['SEEN BY', 'EVERYONE'], ['CHARGE', 'NONE']] });
   }
 
-  window.ObjPages = { struct, fleet, planet, playerTab, raidTicket, renameTicket, addPowerTicket, structAct, inReach, ambitsOf,
+  window.ObjPages = { struct, fleet, planet, playerTab, raidTicket, renameTicket, addPowerTicket, structAct, inReach, inLine, onlineNow, ambitsOf, hullTicket,
     /* The commands that sign the acts R's round adds (filled from R_api.md as they land; absent = NOT YET SIGNABLE). */
     signers: { trash: 'struct_trash', powerOff: 'struct_power_off', planetName: 'planet_rename', playerName: 'player_rename', pfp: 'player_pfp', layers: 'player_pfp_layers', rights: 'object_rights_change' }, chainTicket, recorded, spanWords,
     /* A3: your founder accounts' guilds, by guild id ({id, label, serves}): a player in one has an open GUILD tab. */

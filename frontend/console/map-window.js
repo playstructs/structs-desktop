@@ -1360,6 +1360,8 @@
         info.at = f.planet_id;
         const mine_ = (f.structs || []).filter(u => u.owner === lead.player_id && u.category === 'fleet' && !u.destroyed);
         info.ships = mine_.length; info.cmd = (f.structs || []).find(u => u.owner === lead.player_id && u.is_command) || null;
+        /* F11: it heads that planet's raid: moving off ends the raid as retreated (msg_server_fleet_move.go). */
+        info.heads = !!f.raiding_fleet && f.raiding_fleet === lead.fleet_id;
       }
     } catch (e) { /* the rows say what is unread */ }
     t.at[lead.player_id] = info;
@@ -1397,6 +1399,7 @@
     } else {
       if (raid) rows.push(['ORE TO WIN', ore(s.stored_ore, 'primary'), null, sprite('alpha-ore', true)], ['SHIELD', K.num(s.planetary_shield)], ['THEIR COMMAND SHIP', theirs, gate ? 'primary' : 'warning']);
       if (leaving) rows.push(['WHILE AWAY', K.up(K.placeText(home)) + ' EXPOSED' + (lead.ore != null ? ' ' + K.num(lead.ore) + ' ORE' : ''), 'warning']);
+      if (info.heads && at && at !== home) rows.push(['LEAVING', 'YOUR RAID ON ' + K.up(K.placeText(at)) + ' ENDS · RETREATED', 'warning']);
       rows.push(['THE PLACE THERE', 'FREE · 0 OF 1', 'primary'], ['YOUR COMMAND SHIP', cmdWord, cmdWord === 'ONLINE' ? 'primary' : 'warning'], ['MOVE CHARGE', 'NONE', 'primary']);
       const race = raid && t.race ? t.race[lead.player_id] : null, proof = race ? raceRange(race.est_range_at_our_rate) : '';
       if (raid && proof) rows.push(['PROOF ON ARRIVAL', '≈ ' + proof], ['THEY CAN ANSWER FOR', race.answer_window_seconds == null ? '—' : '≈ ' + K.span(race.answer_window_seconds), 'warning']);
@@ -1452,20 +1455,41 @@
     const field_ = K.entry('Name of the new planet', 'NAME', '', () => {});
     field_.field.maxLength = 25;
     openTicket({
-      kind: 'explore', door: 'explore', title: 'EXPLORE',
-      draw() {
+      kind: 'explore', door: 'explore', title: 'EXPLORE', online: null, reading: true,
+      /* R10G: PlanetExplore's ReadinessCheck refuses an offline player: read their power from the chain records. */
+      async load(t) { t.online = await onlineNow(s.owner); },
+      draw(t) {
+        const on = (t && t.online) || { online: null, words: '' };
         const lost = s.structs.filter(u => u.category === 'planet' && u.owner === s.owner && !u.destroyed).length;
         const guests = [...new Set(s.structs.filter(u => u.category === 'fleet' && u.owner !== s.owner).map(u => u.owner))];
         const home = s.structs.some(u => u.is_command && u.owner === s.owner);
         return { title: 'EXPLORE · LEAVE ' + K.up(K.placeText(s.planet_id)), verb: 'EXPLORE', tone: 'destructive',
           rows: [['PLANET STRUCTS', lost + ' DESTROYED', lost ? 'destructive' : 'hint'], guests.length ? ['VISITORS SENT HOME', guests.length + ' · ' + guests.map(p => K.up(nameOf(p))).join(', ')] : null,
             ['YOUR FLEET', home ? 'COMES WITH YOU' : 'NOT HOME', home ? 'primary' : 'destructive'], ['STORED ORE', K.num(s.stored_ore) + ' · STAYS YOURS', 'primary'],
-            ['GROUND EMPTY', drained(s) ? 'YES' : 'NOT READ', drained(s) ? 'primary' : 'warning'], ['CHARGE', 'NONE', 'primary'], row_('NAME', field_)], refused: !home };
+            ['GROUND EMPTY', drained(s) ? 'YES' : 'NOT READ', drained(s) ? 'primary' : 'warning'],
+            ['YOU ONLINE', on.online === true ? 'YES' : on.online === false ? 'NO · OFFLINE DUE TO POWER' : 'NOT READ', on.online === true ? 'primary' : on.online === false ? 'destructive' : 'warning'],
+            on.online === false ? ['REFUSED', on.words, 'destructive'] : null,
+            ['CHARGE', 'NONE', 'primary'], row_('NAME', field_)], refused: !home || on.online === false };
       },
       sign: () => structAct(s.owner, 'explore', field_.field.value.trim() ? { name: field_.field.value.trim() } : {}),
     });
   }
   const row_ = (k, node) => { const r = K.el('div', 'ln mw-trow'); r.append(K.L(k, 'hint'), K.sp(), node); return r; };
+  /* R10G: whether a player is online as the chain rules it (player_cache.go: load + structsLoad ≤ capacity + the
+     station's connection share), from their and their station's records. {online: true | false | null, words}: words
+     are the chain's own refusal. */
+  async function onlineNow(pid) {
+    const n = v => { const k = Number(v); return v == null || v === '' || !Number.isFinite(k) ? null : k; };
+    const recOf = async id => { const a = await S.objectRecords([id]), r = ((a && a.records) || []).find(x => x && x.id === id); return r && r.record && !r.error ? r.record : null; };
+    const words = 'player (' + pid + ') is offline due to power';
+    if (!PLAYER.test(String(pid || ''))) return { online: null, words };
+    const rec = await recOf(pid).catch(() => null), g = (rec && rec.gridAttributes) || null, p = (rec && rec.Player) || {};
+    if (!g || n(g.capacity) == null || n(g.load) == null) return { online: null, words };
+    const sub = /^4-\d{1,9}$/.test(String(p.substationId || '')) ? p.substationId : '';
+    const st = sub ? await recOf(sub).catch(() => null) : null, share = sub ? n(st && st.gridAttributes && st.gridAttributes.connectionCapacity) : 0;
+    if (share == null) return { online: null, words };
+    return { online: n(g.load) + (n(g.structsLoad) || 0) <= n(g.capacity) + share, words };
+  }
 
   /* ── POWER OFF SEVERAL: your online structs by draw, ticked, the headroom they give back ── */
   function shedTicket(picks) {
@@ -1494,9 +1518,9 @@
   const VERB = { activate: 'POWER ON', deactivate: 'POWER OFF', defend: 'GUARD', defense_clear: 'STOP GUARDING', deploy: 'MOVE', stealth_activate: 'STEALTH ON', stealth_deactivate: 'REVEAL',
     attack: 'FIRE', trash: 'SCRAP', build: 'BUILD', build_cancel: 'CANCEL BUILD', generator_infuse: 'CONSUME' };
   const HARSH = new Set(['deactivate', 'defense_clear', 'attack', 'trash', 'build_cancel', 'generator_infuse']);
-  /* AS: a shot into a siege's ladder (their Command Ship or one of its guards): who it lands on (the first guard
-     standing in the target's ambit, by id), who is next, and what it draws back, from the siege plan; null when the
-     target is not part of a siege the window holds. */
+  /* AS: a shot into a siege's ladder (their Command Ship or one of its guards): the target and the plan's first guard
+     in line, from the siege plan; null when the target is not part of a siege the window holds. The shot itself is
+     mcp_in_reach's (M9: drawAct), the ladder only says who is next. */
   function siegeFire(s, args) {
     const p = st.siege;
     if (!p || p.error || !p.their_cmd || !s || p.planet_id !== s.planet_id || !shutHere(s)) return null;
@@ -1505,15 +1529,25 @@
     if (!target) return null;
     /* A guard is not blocked for itself; it is struck straight. */
     const blocker = target.is_cmd ? guards[0] || null : null;
-    const next = target.is_cmd ? guards[1] || null : null;
-    const same = !!p.shooter && p.shooter.struct_id === args.attacker_id;
-    return { target, blocker, next, back: same ? p.counters_first_shot : null, dmg: same ? (Number(p.shooter.damage) || 0) * (Number(p.shooter.shots) || 1) : 0 };
+    return { target, blocker };
+  }
+  /* M9: a plain FIRE's shot as the chain resolves it (mcp_in_reach, r4_reads.rs shot_at): the armed weapon's reading
+     when the drawer already holds it, else read now. A refusal comes back as { error } in the backend's words. */
+  function fireReach(args) {
+    const s = st.snap, wk = args.weapon || 'primary';
+    if (!s) return Promise.resolve({ error: 'The planet is not read yet.' });
+    if (st.reach && st.reachKey === s.planet_id + '|' + args.attacker_id + '|' + wk) return Promise.resolve(st.reach);
+    return Promise.resolve(S.inReach(s.planet_id, args.attacker_id, wk)).then(r => (r && Array.isArray(r.targets) ? r : { error: 'In reach unavailable.' }), e => ({ error: String((e && e.message) || e) }));
   }
   function actTicket(player, action, args, reply) {
     const s = st.snap || { structs: [] };
     openTicket({
       kind: 'act', door: 'act', title: VERB[action] || K.up(action), reply, rows: null,
-      async load(t) { t.rosterRows = await roster().catch(() => []); },
+      async load(t) {
+        const fire = action === 'attack';
+        const [rows, reach] = await Promise.all([roster().catch(() => []), fire ? fireReach(args) : null]);
+        t.rosterRows = rows; if (fire) t.reach = reach;
+      },
       draw: t => drawAct(t, player, action, args),
       sign: async t => { const r = await structAct(player, action, args); if (t.reply) { const f = t.reply; t.reply = null; f(true, r); } return r; },
     });
@@ -1554,27 +1588,64 @@
       rows.push(['HIDDEN', 'FROM OTHER AMBITS', 'primary'], ['STILL HIT', 'FROM ' + AMB(u && u.ambit)], ['FIRING', 'REVEALS IT', 'warning'], chargeRow(ty.stealth_activate_charge, have));
     } else if (action === 'stealth_deactivate') {
       rows.push(['THEN', 'ANY AMBIT CAN HIT IT', 'warning'], chargeRow(ty.stealth_activate_charge, have));
-    } else if (action === 'attack' && siegeFire(s, args)) {
-      const sf = siegeFire(s, args), second = args.weapon === 'secondary', dmg = (Number(second ? ty.secondary_weapon_damage : ty.primary_weapon_damage) || 0) * (Number(second ? ty.secondary_weapon_shots : ty.primary_weapon_shots) || 1) || sf.dmg;
-      const hit = sf.blocker || sf.target, hp = hit.health == null ? null : Number(hit.health), after = hp == null || !dmg ? null : Math.max(0, hp - dmg);
-      title = 'FIRE · ' + shipName(u) + ' → ' + (sf.target.is_cmd ? 'CMD SHIP ' : shortType(sf.target.type_name) + ' ') + sf.target.struct_id;
-      if (sf.blocker) rows.push(['BLOCKED BY', shortType(sf.blocker.type_name) + ' ' + sf.blocker.struct_id + ' · FIRST IN LINE', 'warning']);
-      rows.push([sf.blocker ? 'IT TAKES' : 'DAMAGE', dmg ? dmg + (hp != null ? ' · ' + hp + ' → ' + after + (after === 0 ? ' · DESTROYED' : '') : '') : '—', after === 0 ? 'primary' : null]);
-      if (sf.blocker) rows.push([sf.target.is_cmd ? 'CMD SHIP' : shortType(sf.target.type_name), (sf.target.health == null ? '—' : sf.target.health) + ' OF ' + (sf.target.max_health == null ? '—' : sf.target.max_health) + ' · UNTOUCHED']);
-      if (sf.next) rows.push(['NEXT IN LINE', shortType(sf.next.type_name) + ' ' + sf.next.struct_id + ' · ' + (sf.next.health == null ? '—' : sf.next.health) + ' OF ' + (sf.next.max_health == null ? '—' : sf.next.max_health)]);
-      rows.push(['COUNTERS ON YOU', sf.back == null ? '—' : sf.back ? String(sf.back) : 'NONE', sf.back ? 'warning' : 'primary']);
-      rows.push(['PLANET CANNON', 'NO · A FLEET TARGET', 'primary']);
-      if (u && u.hidden) rows.push(['YOUR STEALTH', 'DROPS', 'warning']);
-      rows.push(chargeRow(second ? ty.secondary_weapon_charge : ty.primary_weapon_charge, have));
     } else if (action === 'attack') {
-      const tgt = find(args.target_id), second = args.weapon === 'secondary', dmg = (Number(second ? ty.secondary_weapon_damage : ty.primary_weapon_damage) || 0) * (Number(second ? ty.secondary_weapon_shots : ty.primary_weapon_shots) || 1);
-      const hp = tgt ? (tgt.health == null ? Number(tgt.max_health) || 0 : Number(tgt.health)) : null, blockers = tgt ? guardsOf(s, tgt).filter(g => g.ambit === tgt.ambit) : [], back = tgt ? Number(typeOf(tgt).counter_attack) || 0 : 0;
-      title = 'FIRE · ' + shipName(u) + ' → ' + shipName(tgt);
-      rows.push(['DAMAGE', dmg ? dmg + (hp != null ? ' · ' + shipName(tgt) + ' ' + hp + ' → ' + Math.max(0, hp - dmg) : '') : '—', dmg && hp != null && hp - dmg <= 0 ? 'primary' : null],
-        ['BLOCKED BY', blockers.length ? blockers.map(shipName).join(', ') : 'NONE', blockers.length ? 'warning' : 'primary']);
-      if (back) rows.push(['FIRES BACK', shipName(tgt) + ' ' + back + (u ? ' · ' + shipName(u) + ' ' + (u.health == null ? '—' : u.health) + ' → ' + Math.max(0, Number(u.health) - back) : ''), 'warning']);
-      if (u && u.hidden) rows.push(['YOUR STEALTH', 'DROPS', 'warning']);
-      rows.push(chargeRow(second ? ty.secondary_weapon_charge : ty.primary_weapon_charge, have));
+      /* M9: the shot as the chain resolves it (mcp_in_reach), read the same as the object page's FIRE (objects.js),
+         into a siege's ladder or not: whether it connects and why it may not, the first same-ambit guard taking the WHOLE
+         volley and the target nothing, what lands after armour (a landed volley does at least 1), the counters before and
+         after, recoil, the planet's cannon, and what is left of the shooter. In a siege the ladder adds who is next in line
+         (mcp_siege_plan). Unread, it says so and guesses no health. */
+      const sf = siegeFire(s, args), tgt = find(args.target_id), second = args.weapon === 'secondary', r = t.reach && !t.reach.error && Array.isArray(t.reach.targets) ? t.reach : null;
+      const x = r ? r.targets.find(y => y.struct_id === args.target_id) || null : null;
+      const n = v => { const k = Number(v); return v == null || v === '' || typeof v === 'boolean' || !Number.isFinite(k) ? null : k; };
+      const int = v => (n(v) == null ? '—' : String(Math.round(n(v))));
+      const pct = v => (n(v) == null ? '—' : Math.round(n(v) * 100) + '%');
+      /* A struct on the map by its own name; one the map does not hold (a siege's ladder) by its type and id. */
+      const who = (id, type) => { const v = id && find(id); return v ? shipName(v) : id ? shortType(type) + ' ' + id : '—'; };
+      const named = p => (p ? who(p.struct_id, p.type_name) : '—');
+      const tp = x || (sf && sf.target) || null, me = who(args.attacker_id, (r && r.struct_type) || (u && u.type_name));
+      const label = (r && (r.weapon_label || r.weapon_name)) || (second ? ty.secondary_weapon_label || ty.secondary_weapon : ty.primary_weapon_label || ty.primary_weapon) || (second ? 'SECONDARY' : 'PRIMARY');
+      const dmg = r ? r.damage : second ? ty.secondary_weapon_damage : ty.primary_weapon_damage, shots = n(r ? r.shots : second ? ty.secondary_weapon_shots : ty.primary_weapon_shots) || 1;
+      const fleetTarget = tgt ? tgt.category === 'fleet' : !!sf;   /* a siege's ladder is their Command Ship and its guards */
+      title = 'FIRE · ' + me + ' → ' + who(args.target_id, tp && tp.type_name);
+      rows.push(['WEAPON', K.up(String(label).replace(/([a-z])([A-Z])/g, '$1 $2')) + ' · ' + int(dmg) + (shots > 1 ? ' × ' + shots : '') + ' DAMAGE'
+        + (r && r.control && r.control !== '?' ? ' · ' + K.up(r.control) : '') + (r && r.armour_piercing ? ' · PIERCES ARMOUR' : '')]);
+      if (u && u.hidden) rows.push(['STEALTH', 'FIRING REVEALS IT', 'warning']);
+      const amb = (tp && tp.ambit) || (tgt && tgt.ambit);
+      rows.push(['TARGET', who(args.target_id, tp && tp.type_name) + (amb ? ' · ' + AMB(amb) : '') + ' · ' + int(tp ? tp.health : tgt && tgt.health)]);
+      /* The ladder after the struct this volley lands on: the next guard in line, then their Command Ship. */
+      const nextRow = hitId => {
+        const p = st.siege; if (!sf || !p || !hitId) return null;
+        const line = (p.guards || []).filter(g => g.blocks && (g.health == null || g.health > 0)).sort((a, b) => (a.order || 0) - (b.order || 0)), i = line.findIndex(g => g.struct_id === hitId);
+        const nx = i < 0 ? null : line[i + 1] || (p.their_cmd && p.their_cmd.struct_id !== args.target_id ? p.their_cmd : null);
+        return nx ? ['NEXT IN LINE', who(nx.struct_id, nx.type_name) + ' · ' + int(nx.health) + ' OF ' + int(nx.max_health)] : null;
+      };
+      if (!x || x.lands_on == null) {
+        const why = t.reach === undefined ? ['READING', 'hint'] : t.reach && t.reach.error ? ['NOT READ · ' + t.reach.error, 'hint'] : r && !x ? ['NOT IN REACH OF THIS WEAPON', 'warning'] : ['—', 'hint'];
+        /* Unread, a siege's ladder still knows its first guard in line (the plan's reading, not a guess). */
+        const hit = x ? named(x) : sf && sf.blocker ? who(sf.blocker.struct_id, sf.blocker.type_name) + ' · GUARD · FIRST IN LINE' : who(args.target_id, tp && tp.type_name);
+        rows.push(['THE HIT LANDS ON', hit], ['LIKELY', why[0], why[1]], nextRow(sf && (sf.blocker || sf.target).struct_id),
+          ['IT CONNECTS', '—'], ['FIRES BACK', '—'], ['PLANET CANNON', '—'], ['YOU AFTER', '—']);
+      } else {
+        const on = x.lands_on, blocked = !!x.blocker, d = x.damage || {}, spread = n(d.min) != null && n(d.max) != null && d.min !== d.max ? ' · ' + d.min + '–' + d.max + ' DMG' : '';
+        rows.push(['THE HIT LANDS ON', named(on) + (blocked ? ' · GUARD · TAKES THE WHOLE VOLLEY' : ''), blocked ? 'warning' : null]);
+        rows.push(['LIKELY', x.dies_before_firing ? 'NOTHING · THE COUNTERS KILL IT FIRST'
+          : named(on) + ' ' + int(on.health) + ' → ' + int(x.health_after) + (x.health_after === 0 ? ' · DESTROYED' : '') + spread
+            + (x.pierced ? ' · ARMOUR PIERCED' : n(x.armour) ? ' · ARMOUR −' + x.armour : '') + (blocked ? ' · ' + named(x) + ' UNTOUCHED' : '')
+            + (n(x.kill_chance) > 0 && n(x.kill_chance) < 1 ? ' · KILL ' + pct(x.kill_chance) : ''),
+          x.dies_before_firing ? 'destructive' : x.health_after === 0 ? 'primary' : null]);
+        rows.push(nextRow(on.struct_id));
+        const why = [n(x.evade_unit) > 0 ? 'IT DODGES ' + K.up(r.control || '') + ' ' + pct(x.evade_unit) : '', n(x.evade_jammed) > 0 ? 'JAMMED ' + pct(x.evade_jammed) : '',
+          n(r.shots) > 1 && n(r.guaranteed) < n(r.shots) ? int(r.guaranteed) + ' OF ' + int(r.shots) + ' SHOTS SURE' + (Array.isArray(r.success) ? ' · ' + r.success[0] + '/' + r.success[1] + ' EACH' : '') : ''].filter(Boolean);
+        rows.push(['IT CONNECTS', (n(x.hit_chance) >= 1 ? 'ALWAYS' : pct(x.hit_chance)) + (why.length ? ' · ' + why.join(' · ') : ''), n(x.hit_chance) < 1 ? 'warning' : 'primary']);
+        const cs = Array.isArray(x.counters) ? x.counters : [];
+        rows.push(['FIRES BACK', cs.length ? cs.map(c => named(c) + ' ' + c.damage + (c.when === 'after' ? ' AFTER' : '')).join(' · ') : 'NONE', cs.length ? 'warning' : 'primary']);
+        rows.push(['PLANET CANNON', n(x.cannon) ? x.cannon + ' ON YOU' : fleetTarget ? 'NO · A FLEET TARGET' : 'NONE', n(x.cannon) ? 'warning' : 'primary']);
+        const a = r.attacker || {};
+        rows.push(['YOU AFTER', me + ' ' + int(a.health) + ' → ' + int(x.attacker_after) + (n(x.recoil) ? ' · RECOIL ' + x.recoil : '') + (x.attacker_dies ? ' · DESTROYED' : ''),
+          x.attacker_dies ? 'destructive' : n(x.attacker_after) < n(a.health) ? 'warning' : null]);
+      }
+      const cost = n(second ? ty.secondary_weapon_charge : ty.primary_weapon_charge);
+      rows.push(chargeRow(cost != null ? cost : r && r.charge, have));
     } else if (action === 'trash') {
       rows.push(['DESTROYED', 'FOR GOOD', 'destructive'], ['GIVES BACK', 'NOTHING', 'warning'], ['SLOT', AMB(u && u.ambit) + ' · FREE']);
       if (u && u.online !== false && u.built !== false) rows.push(['FREES', W_(drawOf(u)), 'primary']);
@@ -1692,7 +1763,12 @@
     const guards = r.targets.reduce((n, t) => n + ((t.guards && t.guards.length) || 0), 0), away = s && !s.structs.some(u => u.owner === s.owner && u.category === 'fleet' && livingU(u));
     const facts = [K.kv('GUARDS', guards ? String(guards) : 'NONE' + (away ? ' · FLEET AWAY' : ''), guards ? 'warning' : 'primary')];
     if (r.cannon_fires_back) facts.push(K.kv('EVERY SHOT', 'PDC FIRES ' + r.cannon_fires_back + ' BACK', 'warning'));
-    if (!r.targets.length) return [...facts, K.empty('NOTHING IN REACH')];
+    /* R10G: the shooter refused outright (it or its owner offline), in the chain's words; and what stands beyond where
+       it may reach (isReachable: from home, the first fleet in line; from the back of the line, the fleets next to it). */
+    if (r.ready === false && r.refusal) facts.push(K.kv('REFUSED', String(r.refusal), 'destructive'));
+    const lineWords = r.reach_rule === 'neighbours' ? 'ONLY THE FLEETS NEXT TO YOURS' : r.reach_rule === 'first_visitor' ? 'ONLY THE FIRST FLEET IN LINE' : '';
+    const beyond = Number(r.beyond_line) > 0 && lineWords ? K.tight(K.L(r.beyond_line + ' BEYOND · ' + lineWords, 'hint')) : null;
+    if (!r.targets.length) return [...facts, K.empty('NOTHING IN REACH'), beyond];
     const EFFECT = { cmd: ['RAID WINDOW', 'primary'], cannon: ['CANNON GOES', 'primary'] };
     const rows = r.targets.slice(0, 12).map(t => {
       const eff = t.effect === 'shield' ? ['SHIELD −' + (t.shield_drop || ''), 'primary'] : EFFECT[t.effect] || null;
@@ -1704,7 +1780,7 @@
       if (go) { go.replaceChildren(line); go.setAttribute('aria-label', 'Fire at ' + (t.type_name || t.struct_id)); go.classList.add('mw-reach-row'); return go; }
       return line;
     });
-    return [...facts, K.tight(K.sp(), K.L('SHOTS TO KILL', 'hint')), ...rows, r.out_of_reach ? K.tight(K.L(r.out_of_reach + ' OUT OF REACH', 'hint')) : null];
+    return [...facts, K.tight(K.sp(), K.L('SHOTS TO KILL', 'hint')), ...rows, r.out_of_reach ? K.tight(K.L(r.out_of_reach + ' OUT OF REACH', 'hint')) : null, beyond];
   }
   function ownerOfStruct(s, sid) { const u = s.structs.find(x => x.id === sid); return (u && u.owner) || st.me; }
 

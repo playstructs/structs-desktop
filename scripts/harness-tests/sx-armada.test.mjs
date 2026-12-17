@@ -217,7 +217,8 @@ check('THE raid ticket: lead picker, from, the target with its guild (rival), or
 check('R4 …the proof and the answer window are the race for this lead, from arrival (mcp_raid_race)', calls(w, 'mcp_raid_race').some(c => c.args.planetId === '2-8840' && c.args.raiderId === '1-9001'), JSON.stringify(calls(w, 'mcp_raid_race').map(c => c.args)));
 check('…previewed for the lead before anything is signed; the preview\'s own words beside it', JSON.stringify(last(w, 'mcp_ticket_preview').args) === '{"act":"raid","args":{"planet":"2-8840","raider":"1-9001"}}' && /SIGNSMOVE 1 · RAID PROOF 1 · 2 SIGNATURES/.test(ftext(w)) && /READY TO SEND/.test(ftext(w)) && !calls(w, 'mcp_ticket_sign').length, ftext(w));
 { const sel = float(w).querySelector('select[aria-label="Lead"]'); sel.value = '1-9002'; sel.dispatchEvent(new w.Event('change')); await settle(w, 80); }
-check('another lead is previewed again for it', JSON.stringify(last(w, 'mcp_ticket_preview').args) === '{"act":"raid","args":{"planet":"2-8840","raider":"1-9002"}}' && /FROM2-9002/.test(ftext(w)), ftext(w));
+check('another lead is previewed again for it', JSON.stringify(last(w, 'mcp_ticket_preview').args) === '{"act":"raid","args":{"planet":"2-8840","raider":"1-9002"}}' && /FROM2-7001 · NOT HOME/.test(ftext(w)), ftext(w));
+check('F11: a lead away from home is not refused: it moves from where it is, and leaving the raid it heads ends it as retreated', /LEAVES9-9002 MOVES FROM 2-7001, NOT FROM HOME/.test(ftext(w)) && /ENDSITS RAID ON 2-7001 · LEAVING ENDS IT AS RETREATED/.test(ftext(w)) && /READY TO SEND/.test(ftext(w)), ftext(w));
 said = await sign(w, 'RAID');
 check('the ticket signs that raid, for the lead picked', JSON.stringify(last(w, 'mcp_ticket_sign').args) === '{"act":"raid","args":{"planet":"2-8840","raider":"1-9002"}}' && /RAID ON 2-8840 SENT|RAID ON KORRIN II SENT/.test(said), said);
 await press(w, 'ALL 3');

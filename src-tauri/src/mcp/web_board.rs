@@ -761,6 +761,11 @@ async fn board_invoke(
             (Some(lead), Ok(planets)) => from_result(crate::mcp::r4_reads::mcp_hits_us(lead, planets).await),
             _ => err_json("lead and planets required".into()),
         },
+        // F9: build preview (a read).
+        "mcp_build_preview" => match (s("player"), s("structType"), s("ambit")) {
+            (Some(p), Some(t), Some(a)) => from_result(crate::mcp::r4_reads::mcp_build_preview(p, t, a, body.get("slot").and_then(|v| v.as_u64())).await),
+            _ => err_json("player, structType and ambit required".into()),
+        },
         "mcp_in_reach" => match (s("planetId"), s("structId")) {
             (Some(p), Some(sid)) => from_result(crate::mcp::r4_reads::mcp_in_reach(p, sid, s("weapon")).await),
             _ => err_json("planetId and structId required".into()),

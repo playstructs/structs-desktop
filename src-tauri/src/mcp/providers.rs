@@ -160,6 +160,98 @@ async fn pool(client: &CosmosClient, provider_id: &str, kind: &str) -> Vec<Value
     client.bank_balances(addr).await.unwrap_or_default()
 }
 
+/// F11 · Pure: a chain fraction (LegacyDec) in 18-decimal fixed point. The LCD
+/// writes it as "0.100000000000000000"; a bare integer above 1 is the raw wire
+/// form (already scaled by 10^18). Anything unreadable is 0.
+pub fn dec18(v: Option<&Value>) -> u128 {
+    const ONE: u128 = 1_000_000_000_000_000_000;
+    let text = match v {
+        Some(Value::String(s)) => s.trim().to_string(),
+        Some(Value::Number(n)) => n.to_string(),
+        _ => return 0,
+    };
+    let (int, frac) = text.split_once('.').unwrap_or((text.as_str(), ""));
+    let Ok(i) = int.parse::<u128>() else { return 0 };
+    if frac.is_empty() {
+        return if i > 1 { i } else { i * ONE };
+    }
+    let digits: String = frac.chars().take(18).collect();
+    let Ok(f) = format!("{digits:0<18}").parse::<u128>() else { return 0 };
+    i.saturating_mul(ONE).saturating_add(f)
+}
+
+/// F11 · Pure: `n × fraction`, truncated, with the fraction in 18-decimal fixed
+/// point (`LegacyDec.Mul(...).TruncateInt()` on an integer `n`), split so it
+/// never overflows.
+pub fn times_dec18(n: u128, f18: u128) -> u128 {
+    const ONE: u128 = 1_000_000_000_000_000_000;
+    (n / ONE).saturating_mul(f18).saturating_add((n % ONE).saturating_mul(f18) / ONE)
+}
+
+/// F11 · Pure: what one rental is paid when its provider ends it early
+/// (keeper v0.23.0 agreement_cache.go `PayoutProviderCancellationPenaltyAndReturnCollateral`):
+/// the renter's unused collateral (blocks left × rate × capacity) and the
+/// provider's penalty (blocks served × rate × capacity × the provider
+/// penalty, truncated). Both come out of the provider's collateral pool.
+/// Returns (unused, penalty) in the rate's base units.
+pub fn early_end_payout(agreement: &Value, height: u64, rate: u128, provider_penalty18: u128) -> (u128, u128) {
+    let n = |k: &str| num(agreement.get(k)) as u64;
+    let (cap, start, end) = (n("capacity") as u128, n("startBlock"), n("endBlock"));
+    let from = height.max(start);
+    let remaining = end.saturating_sub(from) as u128;
+    let to = height.min(end);
+    let past = to.saturating_sub(start) as u128;
+    let unused = remaining.saturating_mul(rate).saturating_mul(cap);
+    let penalty = times_dec18(past.saturating_mul(rate).saturating_mul(cap), provider_penalty18);
+    (unused, penalty)
+}
+
+/// F11 · Pure: the whole END OFFER settlement (keeper v0.23.0 provider_cache.go
+/// `Delete`): every rental is closed by the provider first — each renter gets
+/// their unused collateral back plus the provider's penalty — and only then
+/// do both pools drain to the owner (`drainPoolsToOwner`). `pools` is what the
+/// collateral and earnings pools hold now in the rate's denom.
+pub fn delete_settlement(rows: &[Value], height: u64, rate: u128, provider_penalty18: u128, pools: u128, denom: &str) -> Value {
+    let mut renters = Vec::new();
+    let (mut unused_sum, mut penalty_sum) = (0u128, 0u128);
+    for a in rows {
+        let (unused, penalty) = early_end_payout(a, height, rate, provider_penalty18);
+        unused_sum = unused_sum.saturating_add(unused);
+        penalty_sum = penalty_sum.saturating_add(penalty);
+        renters.push(json!({
+            "agreement_id": a.get("id"),
+            "owner": a.get("owner"),
+            "capacity_mw": num(a.get("capacity")) as u64,
+            "unused_back": unused.to_string(),
+            "penalty": penalty.to_string(),
+            "paid": unused.saturating_add(penalty).to_string(),
+        }));
+    }
+    let owed = unused_sum.saturating_add(penalty_sum);
+    json!({
+        "denom": denom,
+        "height": height,
+        "renters": renters,
+        "unused_back": unused_sum.to_string(),
+        "penalty": penalty_sum.to_string(),
+        "pools": pools.to_string(),
+        "keeps": pools.saturating_sub(owed).to_string(),
+        "short": owed > pools,
+    })
+}
+
+/// F11 · The base units of `denom` in a coin list.
+pub fn coins_of(list: &[Value], denom: &str) -> u128 {
+    list.iter()
+        .filter(|c| c.get("denom").and_then(|d| d.as_str()) == Some(denom))
+        .map(|c| match c.get("amount") {
+            Some(Value::String(s)) => s.parse::<u128>().unwrap_or(0),
+            Some(Value::Number(n)) => n.as_u64().unwrap_or(0) as u128,
+            _ => 0,
+        })
+        .sum()
+}
+
 /// Every provider row (a few dozen galaxy-wide).
 async fn all_providers(client: &CosmosClient) -> Result<Vec<Value>, String> {
     client.infra_list("provider", "Provider").await
@@ -265,17 +357,29 @@ pub async fn preview_as(signer: &Signer, provider_id: &str, action: &str, args: 
     }
     let earnings = pool(&client, provider_id, "earnings").await;
     let collateral = pool(&client, provider_id, "collateral").await;
-    let open = match client.lcd_rows(&format!("/structs/agreement_by_provider/{provider_id}"), "Agreement").await {
-        Ok(rows) => Some(rows.len()),
+    let rows = match client.lcd_rows(&format!("/structs/agreement_by_provider/{provider_id}"), "Agreement").await {
+        Ok(rows) => Some(rows),
         Err(e) => {
             warnings.push(format!("Open agreement count unavailable: {e}"));
             None
         }
     };
+    let open = rows.as_ref().map(|r| r.len());
+    // F11: what END OFFER pays each renter and what is left to the owner.
+    let mut settlement = Value::Null;
     if action == "delete" {
         if let Some(count) = open.filter(|count| *count > 0) {
             warnings.push(format!("{count} open contract(s) close now, at your cancellation penalty ({})",
                 p.get("providerCancellationPenalty").and_then(|v| v.as_str()).unwrap_or("0")));
+        }
+        if let Some(rows) = rows.as_ref() {
+            let denom = p.pointer("/rate/denom").and_then(|d| d.as_str()).unwrap_or("ualpha");
+            let rate = p.pointer("/rate/amount").map(|v| num(Some(v)) as u128).unwrap_or(0);
+            let height = crate::mcp::roster_cache::chain_height();
+            let pools = coins_of(&collateral, denom).saturating_add(coins_of(&earnings, denom));
+            if height > 0 {
+                settlement = delete_settlement(rows, height, rate, dec18(p.get("providerCancellationPenalty")), pools, denom);
+            }
         }
     }
     if action == "access" && plan.payload["accessPolicy"] == "guildMarket" {
@@ -300,6 +404,7 @@ pub async fn preview_as(signer: &Signer, provider_id: &str, action: &str, args: 
         "earnings": earnings,
         "collateral": collateral,
         "open_agreements": open,
+        "settlement": settlement,
     }))
 }
 
@@ -455,6 +560,42 @@ mod tests {
     fn only_provider_ids_are_accepted() {
         assert!(plan("4-5", "delete", &json!({}), limits()).is_err());
         assert_eq!(plan("10-8", "delete", &json!({}), limits()).unwrap().key_bits, bits::DELETE);
+    }
+
+    #[test]
+    fn f11_end_offer_pays_each_renter_unused_and_penalty_then_the_owner_keeps_the_rest() {
+        // 1000 mW at rate 2 from block 100 to 600; now 300: 200 served, 300 left.
+        let rows = [
+            json!({ "id": "11-1", "owner": "1-7", "capacity": "1000", "startBlock": "100", "endBlock": "600" }),
+            json!({ "id": "11-2", "owner": "1-8", "capacity": "500", "startBlock": "250", "endBlock": "280" }),
+        ];
+        let p18 = dec18(Some(&json!("0.250000000000000000")));
+        assert_eq!(p18, 250_000_000_000_000_000);
+        let (unused, penalty) = early_end_payout(&rows[0], 300, 2, p18);
+        assert_eq!(unused, 300 * 2 * 1000);
+        assert_eq!(penalty, 200 * 2 * 1000 / 4);
+        // Ended already: no unused, the penalty stops at its end block.
+        let (unused2, penalty2) = early_end_payout(&rows[1], 300, 2, p18);
+        assert_eq!((unused2, penalty2), (0, 30 * 2 * 500 / 4));
+        let s = delete_settlement(&rows, 300, 2, p18, 1_000_000, "ualpha");
+        assert_eq!(s["unused_back"], "600000");
+        assert_eq!(s["penalty"], (100_000 + 7_500).to_string());
+        assert_eq!(s["keeps"], (1_000_000 - 600_000 - 107_500).to_string());
+        assert_eq!(s["renters"][0]["paid"], "700000");
+        assert_eq!(s["short"], false);
+        assert_eq!(delete_settlement(&rows, 300, 2, p18, 10, "ualpha")["keeps"], "0");
+    }
+
+    #[test]
+    fn f11_chain_fractions_read_in_either_form_and_truncate() {
+        assert_eq!(dec18(Some(&json!("0"))), 0);
+        assert_eq!(dec18(Some(&json!("1"))), 1_000_000_000_000_000_000);
+        assert_eq!(dec18(Some(&json!("100000000000000000"))), 100_000_000_000_000_000);
+        assert_eq!(dec18(Some(&json!("0.1"))), 100_000_000_000_000_000);
+        assert_eq!(dec18(None), 0);
+        assert_eq!(times_dec18(7, 500_000_000_000_000_000), 3, "truncates");
+        assert_eq!(times_dec18(u64::MAX as u128 * 1_000_000, 1_000_000_000_000_000_000), u64::MAX as u128 * 1_000_000, "no overflow");
+        assert_eq!(coins_of(&[json!({ "denom": "ualpha", "amount": "12" }), json!({ "denom": "x", "amount": "5" }), json!({ "denom": "ualpha", "amount": 3 })], "ualpha"), 15);
     }
 
     #[test]

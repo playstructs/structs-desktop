@@ -264,6 +264,12 @@
             { label: 'Proof', value: '~1.2 G/s · done ~4–11 blocks after the send · 20–60 s · shield 400' }, { label: 'Home', value: (lead.planet_id || '—') + ' open while ' + (lead.fleet_id || '—') + ' is away · ' + (lead.ore || 0) + ' ore at risk' },
             { label: 'Prize', value: '912 ore if it lands' }], signs: [['move', 1], ['raid proof', 1]], signs_words: 'move 1 · raid proof 1 · 2 signatures', signatures: 2, signs_as: { id: a.args.raider }, gaps: [], built_at_block: 2612440 };
         if (a.args.planet === '2-7102') out.refusal = { words: 'Raid 2-7102 not sent · no raider reaches water', code: 'no_reach' };
+        /* F11: a lead whose fleet is away moves from where it is; leaving a raid it heads ends that raid (war.rs plan_raid). */
+        out.from = lead.planet_id || null; out.home = lead.planet_id || ''; out.at_home = true; out.leaves_raid_at = null;
+        if (a.args.raider === '1-9002') {
+          Object.assign(out, { from: '2-7001', at_home: false, leaves_raid_at: '2-7001' });
+          out.effect.splice(1, 0, { label: 'Leaves', value: out.fleet + ' moves from 2-7001, not from home' }, { label: 'Ends', value: 'its raid on 2-7001 · leaving ends it as retreated', warn: true });
+        }
         return out;
       }
       if (a.act === 'raid_call_off') {

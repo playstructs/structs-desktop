@@ -1424,7 +1424,12 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
               class_abbreviation: pickStr(t, 'class_abbreviation', 'classAbbreviation'),
               default_cosmetic_model_number: pickStr(t, 'default_cosmetic_model_number', 'defaultCosmeticModelNumber'),
               default_cosmetic_name: pickStr(t, 'default_cosmetic_name', 'defaultCosmeticName'),
-              build_draw: pickNum(t, 'build_draw', 'buildDraw'),
+              // M9: the build draw in the unit its source gives. The Guild API's snake_case
+              // `build_draw` is WATTS (beside its raw `build_draw_p`, mW); the chain's camelCase
+              // `buildDraw` is MILLIWATTS. Milliwatts cross as `build_draw_mw`, taken as they
+              // are; only the watt figure is multiplied (game_state.rs `into_milliwatts`).
+              build_draw: buildDrawMw(t) == null ? num(t.build_draw) : null,
+              build_draw_mw: buildDrawMw(t),
               generating_rate: pickNum(t, 'generating_rate', 'generatingRate'),
               primary_weapon_label: pickStr(t, 'primary_weapon_label', 'primaryWeaponLabel'),
               primary_weapon_description: pickStr(t, 'primary_weapon_description', 'primaryWeaponDescription'),
@@ -1456,6 +1461,15 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
         function pickNum(obj, snake, camel) {
           var v = obj[snake] != null ? obj[snake] : obj[camel];
           return v != null ? Number(v) : null;
+        }
+        // M9: a struct type's build draw in milliwatts when its source says it in milliwatts
+        // (`build_draw_p`, or camelCase `buildDraw` with no snake_case watt figure); else null.
+        // A fractional watt figure is brought to whole milliwatts here: Rust holds the watt field
+        // as a whole number, and one it cannot read would drop the whole push.
+        function buildDrawMw(t) {
+          if (t.build_draw_p != null) return Number(t.build_draw_p);
+          if (t.build_draw != null) { var w = Number(t.build_draw); return Number.isInteger(w) ? null : Math.round(w * 1000); }
+          return t.buildDraw != null ? Number(t.buildDraw) : null;
         }
         // String variant.
         function pickStr(obj, snake, camel) {

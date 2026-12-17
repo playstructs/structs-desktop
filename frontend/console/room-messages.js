@@ -1048,10 +1048,10 @@
         if (total == null || !onto || !me) return;
         const secs = Number(ground.e.block_secs) || 0;
         Shell.ticket({ title: 'Rent power', verb: 'RENT',
-          rows: [['PROVIDER', card.id], owner ? ['FROM', K.up(nameOf(card.owner.name || owner, owner))] : null, ['POWER', K.watts(capacity)], ['BLOCKS', duration.toLocaleString('en-US')], secs ? ['LASTS', K.span(duration * secs)] : null, ['LANDS ON', onto], ['TOTAL', coin(total), 'primary'],
+          rows: [['PROVIDER', card.id], owner ? ['FROM', K.up(nameOf(card.owner.name || owner, owner))] : null, ['POWER', K.watts(capacity)], ['BLOCKS', duration.toLocaleString('en-US')], secs ? ['LASTS', K.span(duration * secs)] : null, ['LANDS ON', onto + (ground.seller ? ' · NOT THE SELLER\'S' : '')], ['TOTAL', coin(total), 'primary'],
             /* E: renting is two acts, and the second lands the power. */
             ['SIGNS', 'TWICE: RENT, THEN CONNECT'], ['THEN', K.watts(capacity).textContent + ' ARRIVES AT ' + onto, 'primary']],
-          sign: async () => { const r = await S.rentEnergy(Object.assign({ player: me, substation: onto, provider: card.id, capacity, duration, terms: Object.fromEntries(terms.concat('rate_denom').map(k => [k, p[k]])) }, onto === ground.joined ? {} : { landing: onto }), alive); return { message: r.note || 'RENTED' + (r.agreement_id ? ' · ' + r.agreement_id : '') }; },
+          sign: async () => { if (onto === ground.seller) throw Error('Cannot land on ' + onto + ', the seller\'s station (source_destination_match). Pick another station.'); const r = await S.rentEnergy(Object.assign({ player: me, substation: onto, provider: card.id, capacity, duration, terms: Object.fromEntries(terms.concat('rate_denom').map(k => [k, p[k]])) }, onto === ground.joined ? {} : { landing: onto }), alive); return { message: r.note || 'RENTED' + (r.agreement_id ? ' · ' + r.agreement_id : '') }; },
         }).then(done => { if (done && alive()) { fill(status, line(K.ic('success', 'sm', 'accent-primary'), K.L('RENTED · LANDS ON ' + onto, 'primary'), K.sp(), K.link('AGREEMENTS', () => nav('#energy/offers')))); readRental(); } });
       });
       function paint() {
@@ -1070,17 +1070,23 @@
         if (ground.failed) return void fill(where, K.failed(ground.failed, () => { ground = null; paintWhere(); readGround(); }, true));
         const joined = ground.joined, all = ground.all;
         if (!all.includes(land)) land = all[0] || null;
-        if (!all.length) fill(where, K.kv('LANDS ON', 'NOT CONNECTED', 'destructive'));
+        /* R10E: the seller's own station is never a landing; on it with nowhere else, the fix is to connect elsewhere. */
+        if (!all.length && ground.seller && joined === ground.seller) fill(where, K.kv('LANDS ON', 'NOWHERE BUT ' + ground.seller, 'destructive'), K.tight(K.L('THE SELLER\'S STATION', 'hint'), K.sp(), K.link('CONNECT TO ANOTHER STATION', () => nav('#energy/stations'))));
+        else if (!all.length) fill(where, K.kv('LANDS ON', 'NOT CONNECTED', 'destructive'));
         else if (all.length === 1) fill(where, K.kv('LANDS ON', K.link(all[0], () => nav('#energy/stations/' + all[0]), 'primary')));
         else { const pick = K.chips(...all.slice(0, 6).map(id => K.chip(id + (id === joined ? ' · JOINED' : ''), id === land, () => { land = id; paintWhere(); paint(); }))); pick.dataset.landing = '1'; fill(where, K.L('LANDS ON', 'hint'), pick); }
         paint();
       }
+      /* R10E: the station the offer sells from (its card, else the Market's row): a rental can never land there. */
+      const STATION = /^4-\d{1,9}$/;
+      const sellerOf = () => (STATION.test(p.substation_id || '') ? Promise.resolve(p.substation_id) : Promise.resolve().then(() => (S.energyMarket ? S.energyMarket() : null)).catch(() => null)
+        .then(m => { const o = m && Array.isArray(m.providers) ? m.providers.find(x => x && x.id === card.id) : null, id = o && o.provider && o.provider.substation_id; return STATION.test(id || '') ? id : null; }));
       function readGround() {
-        const stations = EM && typeof EM.landing === 'function' ? EM.landing().then(rows => rows.map(s => s.id)) : S.energySubstations().catch(() => null).then(subs => ((subs && subs.substations) || []).filter(s => !s.closing).map(s => ({ id: s.id, owner: s.owner })));
-        Promise.all([S.energy(), stations]).then(([e, rows]) => {
+        const read = sellerOf().then(seller => Promise.all([seller, S.energy(), EM && typeof EM.landing === 'function' ? EM.landing(seller).then(rows => rows.map(s => s.id)) : S.energySubstations().catch(() => null).then(subs => ((subs && subs.substations) || []).filter(s => !s.closing).map(s => ({ id: s.id, owner: s.owner })))]));
+        read.then(([seller, e, rows]) => {
           if (!alive()) return;
           const joined = (e.substation && e.substation.id) || null, more = rows.map(s => (typeof s === 'string' ? s : s.owner === e.player_id ? s.id : null));
-          ground = { e, joined, all: [joined].concat(more).filter((id, n, list) => /^4-\d{1,9}$/.test(id || '') && list.indexOf(id) === n) };
+          ground = { e, joined, seller, all: [joined].concat(more).filter((id, n, list) => STATION.test(id || '') && id !== seller && list.indexOf(id) === n) };
           paintWhere();
           readRental();
         }).catch(e => { if (!alive()) return; ground = { failed: say(e) }; paintWhere(); });

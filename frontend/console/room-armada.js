@@ -1080,6 +1080,8 @@
         if (mine !== turn) return;
         if (!p || p.act !== 'raid' || p.planet !== planetId || p.raider !== who.player_id || !Array.isArray(p.effect)) throw Error('Raid preview does not match this target.');
         pv = p;
+        /* F11: the fleet moves from wherever it is (FleetMove needs no home start); the preview says where. */
+        if (/^2-\d{1,9}$/.test(p.from || '')) set(from, K.up(K.placeText(p.from)) + (p.at_home === false ? ' · NOT HOME' : ''), p.at_home === false ? 'warning' : null);
         const eff = label => (p.effect.find(e => String(e.label).toLowerCase() === label) || null);
         const home = eff('home'), pr = eff('proof');
         const ore = who.err || who.ore == null ? null : who.ore;

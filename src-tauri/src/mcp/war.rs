@@ -688,6 +688,11 @@ pub struct RaiderFacts {
     pub home: String,
     /// Fleet home and on station (`None` = unread).
     pub at_home: Option<bool>,
+    /// F11: the planet the fleet is at now (empty = unread).
+    pub at: String,
+    /// F11: the fleet heads the raid queue at `at` (moving off ends that raid
+    /// as retreated, msg_server_fleet_move.go).
+    pub heads_raid_at: Option<String>,
     /// Power short by this many mW (`> 0` = dark).
     pub short_mw: Option<f64>,
     pub charge: Option<u64>,
@@ -847,9 +852,6 @@ pub fn plan_raid(t: &TargetFacts, r: &RaiderFacts, x: &PlanCtx, sim: Option<&Val
     if let Some(short) = r.short_mw.filter(|s| *s > 0.0) {
         refuse(&mut p, format!("{} dark · needs {}", r.name, crate::mcp::ticket_acts::kw(short)), "dark");
     }
-    if r.at_home == Some(false) {
-        refuse(&mut p, format!("{}'s fleet {} is not home on station", r.name, r.fleet), "not_home");
-    }
     if let Some(fid) = &t.occupied_by {
         refuse(&mut p, format!("one visitor · fleet {fid} is there"), "occupied");
     }
@@ -872,6 +874,15 @@ pub fn plan_raid(t: &TargetFacts, r: &RaiderFacts, x: &PlanCtx, sim: Option<&Val
     };
     p.effect.push(eff("Lead", lead));
     p.gaps.push(gap("next", "the app keeps no follow-up raider for a slot"));
+    // F11: FleetMove goes from wherever the fleet is (the chain needs only the
+    // owner online and a Command Ship present and online), not only from home.
+    if r.at_home == Some(false) {
+        let from = if r.at.is_empty() { "away".to_string() } else { format!("from {}", r.at) };
+        p.effect.push(eff("Leaves", format!("{} moves {from}, not from home", r.fleet)));
+        if let Some(at) = &r.heads_raid_at {
+            p.effect.push(eff_warn("Ends", format!("its raid on {at} · leaving ends it as retreated")));
+        }
+    }
 
     // ── Window ──
     let owner = if t.owner_name.is_empty() { t.owner.clone() } else { t.owner_name.clone() };
@@ -1165,6 +1176,16 @@ async fn raider_facts(client: &CosmosClient, raider: &str, cmd_ambit: &str) -> R
             let here = f.get("locationId").and_then(|x| x.as_str()).unwrap_or("");
             let st = f.get("status").and_then(|x| x.as_str()).unwrap_or("");
             r.at_home = Some(here == r.home && st == "onStation");
+            r.at = here.to_string();
+            // F11: is it the raider at the head of that planet's queue?
+            if !here.is_empty() && here != r.home {
+                if let Ok(pl) = client.entity("planet", here).await {
+                    let start = pl.pointer("/Planet/locationListStart").and_then(|x| x.as_str()).unwrap_or("");
+                    if start == r.fleet {
+                        r.heads_raid_at = Some(here.to_string());
+                    }
+                }
+            }
         }
     }
     if let Some(all) = raider_hulls_all() {
@@ -1211,6 +1232,11 @@ async fn preview_raid(args: &Value) -> Result<Value, String> {
     extra.insert("planet".into(), json!(t.planet));
     extra.insert("raider".into(), json!(r.id));
     extra.insert("fleet".into(), json!(r.fleet));
+    // F11: where the fleet moves from (not only home), and the raid it ends by leaving.
+    extra.insert("from".into(), json!(if r.at.is_empty() { None } else { Some(&r.at) }));
+    extra.insert("home".into(), json!(r.home));
+    extra.insert("at_home".into(), json!(r.at_home));
+    extra.insert("leaves_raid_at".into(), json!(r.heads_raid_at));
     if let Some(c) = p.charge {
         extra.insert("charge".into(), c);
     }
@@ -1921,6 +1947,28 @@ mod tests {
         let mut t = halcyon();
         t.occupied_by = Some("9-77".into());
         assert_eq!(plan_raid(&t, &tollan(), &pctx(), None).refusal.unwrap().0, "Raid 2-8812 not sent · one visitor · fleet 9-77 is there");
+    }
+
+    #[test]
+    fn f11_a_raid_goes_from_wherever_the_fleet_is_and_says_what_it_leaves() {
+        // Chain v0.23.0 FleetMove: any planet, owner online, Command Ship present and online.
+        let mut r = tollan();
+        r.at_home = Some(false);
+        r.at = "2-7001".into();
+        let p = plan_raid(&halcyon(), &r, &pctx(), None);
+        assert!(p.refusal.is_none(), "{:?}", p.refusal);
+        let leaves = p.effect.iter().find(|e| e["label"] == "Leaves").unwrap();
+        assert_eq!(leaves["value"], "9-4219 moves from 2-7001, not from home");
+        assert!(p.effect.iter().all(|e| e["label"] != "Ends"));
+        r.heads_raid_at = Some("2-7001".into());
+        let p = plan_raid(&halcyon(), &r, &pctx(), None);
+        assert_eq!(p.effect.iter().find(|e| e["label"] == "Ends").unwrap()["value"], "its raid on 2-7001 · leaving ends it as retreated");
+        // A visitor already there still refuses: one fleet a planet (capacity 1 + locationListExtra, 0 live).
+        let mut t = halcyon();
+        t.occupied_by = Some("9-77".into());
+        assert_eq!(plan_raid(&t, &r, &pctx(), None).refusal.unwrap().1, "occupied");
+        // Home: no Leaves row.
+        assert!(plan_raid(&halcyon(), &tollan(), &pctx(), None).effect.iter().all(|e| e["label"] != "Leaves"));
     }
 
     #[test]

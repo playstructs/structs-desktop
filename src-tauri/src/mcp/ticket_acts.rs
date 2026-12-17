@@ -166,7 +166,9 @@ pub enum Op {
     GeneratorInfuse { struct_id: String, ualpha: u64 },
     /// Guild treasury stake (`MsgReactorInfuse` with the guild as owner).
     Stake { guild: String, ualpha: u64 },
-    Rent { provider: String, mw: u64, blocks: u64 },
+    /// R10E: `landing` = the station asked for (None = the one you are on);
+    /// never the seller's own (energy_card::rent_landing refuses it before paying).
+    Rent { provider: String, mw: u64, blocks: u64, landing: Option<String> },
     /// The connect the Rent opens: signed by the Rent call once the
     /// agreement's allocation appears.
     RentConnect,
@@ -1263,6 +1265,11 @@ async fn vault_balance(client: &CosmosClient, owner: &str, denom: &str) -> Optio
     )
 }
 
+/// R10E · The rental's landing station from the args (`landing` / `substation_id`), if asked.
+fn rent_landing_arg(args: &Value) -> Option<String> {
+    Some(s(args, &["landing", "substation_id", "substationId"])).map(|l| l.trim().to_string()).filter(|l| !l.is_empty())
+}
+
 async fn preview_rent(args: &Value) -> Result<Preview, String> {
     let provider = s(args, &["provider", "provider_id"]);
     let mw = (f(args, &["watts"]).map(|w| w * 1000.0).or_else(|| f(args, &["capacity", "power_mw"])).unwrap_or(0.0)).round() as u64;
@@ -1279,7 +1286,7 @@ async fn preview_rent(args: &Value) -> Result<Preview, String> {
     let mut pv = Preview {
         plan: format!("Rent {} · {label} · {} blocks · {price}", kw(mw as f64), group(blocks)),
         key: "cmd-enter",
-        steps: vec![todo(Op::Rent { provider: provider.clone(), mw, blocks }), todo(Op::RentConnect)],
+        steps: vec![todo(Op::Rent { provider: provider.clone(), mw, blocks, landing: rent_landing_arg(args) }), todo(Op::RentConnect)],
         ..Default::default()
     };
     pv.effect.push(eff("Cost", format!("{} × {} blocks × {} = {price}", kw(mw as f64), group(blocks), t.rate)));
@@ -1308,17 +1315,33 @@ async fn preview_rent(args: &Value) -> Result<Preview, String> {
         }
         Some(Access::Open) => {}
     }
+    let asked = rent_landing_arg(args);
+    if let Some(l) = asked.as_deref().filter(|l| !is_kind(l, ObjectKind::Substation)) {
+        pv = pv.refuse(format!("Rent not sent · '{l}' is not a substation id (they look like 4-12)"), "no_substation");
+    }
     if let Ok(r) = reading(&client, &pid).await {
-        if !is_kind(&r.substation, ObjectKind::Substation) {
-            pv = pv.refuse("Rent not sent · you are on no substation".into(), "no_substation");
-        } else {
-            // A rental lands on your substation, split over its connections (§8d 41).
-            let n = r.connections.max(1) as f64;
-            let slice = 0.9 * mw as f64 / n;
-            let after = r.shifted(slice);
-            let (b, a) = kw_pair(r.share, r.share + slice);
-            pv.effect.push(eff("Lands on", format!("{} · share {b} → {a}", r.substation)));
-            pv.effect.push(used_row("Your power used", &r, &after));
+        // R10E: the rental's allocation comes FROM the offer's station, and the
+        // chain refuses landing it back there (source_destination_match) after
+        // the rent is paid: the seller's station is never a landing.
+        let joined = is_kind(&r.substation, ObjectKind::Substation).then(|| r.substation.clone());
+        match crate::mcp::energy_card::rent_landing(asked.as_deref(), joined, &t.substation) {
+            Err(why) if why.contains("source_destination_match") => {
+                let land = asked.clone().unwrap_or_else(|| r.substation.clone());
+                pv.effect.push(eff("Lands on", format!("{land} · the seller's own station")));
+                pv = pv.refuse(format!("Rent not sent · {land} sells this power: it cannot land there (allocation error on source ({land}): source_destination_match) · pick another station to land it on, or connect to another station first"), "seller_station");
+            }
+            Err(_) if asked.is_some() => {}
+            Err(_) => pv = pv.refuse("Rent not sent · you are on no substation".into(), "no_substation"),
+            Ok(land) if land == r.substation => {
+                // A rental lands on your substation, split over its connections (§8d 41).
+                let n = r.connections.max(1) as f64;
+                let slice = 0.9 * mw as f64 / n;
+                let after = r.shifted(slice);
+                let (b, a) = kw_pair(r.share, r.share + slice);
+                pv.effect.push(eff("Lands on", format!("{land} · not the seller's · share {b} → {a}")));
+                pv.effect.push(used_row("Your power used", &r, &after));
+            }
+            Ok(land) => pv.effect.push(eff("Lands on", format!("{land} · not the seller's"))),
         }
         if t.denom == "ualpha" {
             if let Some(bal) = vault_balance(&client, &pid, "ualpha").await {
@@ -2589,9 +2612,9 @@ async fn run_step(app: &tauri::AppHandle, client: &CosmosClient, ctx: &mut Ctx, 
             let plan = crate::mcp::guild_treasury::plan(guild, &who, "stake", &json!({ "amount": ualpha }), &gp.reactor_validator)?;
             sign_with(app, &sg, plan.type_url, plan.payload, "ticket:feed:stake").await?;
         }
-        Op::Rent { provider, mw, blocks } => {
+        Op::Rent { provider, mw, blocks, landing } => {
             only_you(&sg, "rent")?;
-            let v = crate::mcp::energy_card::mcp_energy_rent_impl(app.clone(), provider.clone(), *mw, *blocks, None).await?;
+            let v = crate::mcp::energy_card::mcp_energy_rent_impl(app.clone(), provider.clone(), *mw, *blocks, landing.clone()).await?;
             ctx.rent = Some(v);
         }
         Op::RentConnect => {
@@ -2828,7 +2851,7 @@ async fn rebuild_steps(pv: &Value, act: &str, args: &Value) -> Result<Vec<Step>,
             let provider = s(args, &["provider", "provider_id"]);
             let mw = (f(args, &["watts"]).map(|w| w * 1000.0).or_else(|| f(args, &["capacity", "power_mw"])).unwrap_or(0.0)).round() as u64;
             let blocks = f(args, &["duration_blocks", "duration"]).unwrap_or(0.0).round() as u64;
-            vec![todo(Op::Rent { provider, mw, blocks }), todo(Op::RentConnect)]
+            vec![todo(Op::Rent { provider, mw, blocks, landing: rent_landing_arg(args) }), todo(Op::RentConnect)]
         }
         "infuse" => {
             let generator = s(args, &["generator", "struct_id"]);
@@ -3444,7 +3467,7 @@ mod tests {
         assert!(rent_refusal(&t, 1_000_000, 600).is_none());
         assert_eq!(rent_refusal(&t, 500_000, 600).unwrap(), "1KW at least");
         assert_eq!(rent_refusal(&t, 1_000_000, 50).unwrap(), "100 blocks at least");
-        let st = vec![todo(Op::Rent { provider: "10-4".into(), mw: 1_000_000, blocks: 600 }), todo(Op::RentConnect)];
+        let st = vec![todo(Op::Rent { provider: "10-4".into(), mw: 1_000_000, blocks: 600, landing: None }), todo(Op::RentConnect)];
         assert_eq!(signs_words(&st), "rent 1 · connect 1 · 2 signatures");
     }
 
