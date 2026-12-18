@@ -171,7 +171,7 @@ check('A5 your fleet at home with its Command Ship online: BUILD is open', !!act
 await press(w, act(w, 'BUILD'), 400);
 check('A5 BUILD A HULL: the ambit, the fleet types for it, previewed: draw vs spare, limit, charge, proof, what it needs, the chain\'s answer',
   /BUILD A HULL · MERIDIAN'S FLEET/.test(txt(tk(w))) && /AMBITSPACEAIRLAND/.test(txt(tk(w))) && /WHERE9-194 · SPACE 1TYPESTARFIGHTER/.test(txt(tk(w))) && !/ORBITAL SHIELD/.test(txt(tk(w)))
-  && /IT DRAWS100WYOU HAVE25\.0KW SPAREBUILD LIMITNONECHARGE1 · HAVE 5 · EMPTIESTHE PROOF≈ 2 MIN–9 MIN AT OUR RATESHIELDNONENEEDSFLEET HOME · COMMAND SHIP ONTHE CHAINTAKES IT/.test(txt(tk(w)))
+  && /IT DRAWS100WYOU HAVE25\.0KW SPAREBUILD LIMITNONECHARGE1 · HAVE 5 · EMPTIESTHE PROOF~2 MIN TO 9 MIN AT OUR RATESHIELDNONENEEDSFLEET HOME · COMMAND SHIP ONTHE CHAINTAKES IT/.test(txt(tk(w)))
   && last(w, 'mcp_build_preview').args.player === '1-194' && last(w, 'mcp_build_preview').args.structType === 'Starfighter' && last(w, 'mcp_build_preview').args.ambit === 'space', txt(tk(w)));
 { const land = [...tk(w).querySelectorAll('input[type="radio"]')].find(i => i.name.startsWith('build-ambit-') && /LAND/.test(i.parentElement.textContent)); land.checked = true; land.dispatchEvent(new w.Event('change')); await settle(w, 200); }
 check('A5 …another ambit lists its own types and previews the first', /WHERE9-194 · LAND 1TYPETANK/.test(txt(tk(w))) && last(w, 'mcp_build_preview').args.structType === 'Tank' && last(w, 'mcp_build_preview').args.ambit === 'land', txt(tk(w)));
@@ -185,7 +185,7 @@ check('a rival\'s planet: its three tabs, MOVE FLEET HERE · RAID with the prize
 await press(w, acts(w)[0], 400);
 check('…RAID opens the ONE raid ticket over the page: the lead picked, from where, target, ore to win, shield, their Command Ship, home exposed, no move charge, what the raid says',
   /RAID KORRIN II/.test(txt(tk(w))) && !!tk(w).querySelector('select.ob-lead') && /FROMDOCKSIDETARGETKESTRELORE TO WIN124SHIELD80THEIR COMMAND SHIPAWAYWHILE AWAYDOCKSIDE EXPOSED 412 OREMOVE CHARGENONE/.test(txt(tk(w)))
-  && /PROOF ON ARRIVAL≈ 40–90 S/.test(txt(tk(w))) && w.location.hash === '#lab/history/@2-8840', txt(tk(w)));
+  && /PROOF ON ARRIVAL~40 TO 90 S/.test(txt(tk(w))) && w.location.hash === '#lab/history/@2-8840', txt(tk(w)));
 await pressIn(w, tk(w), 'RAID · 124 ORE · NO CHARGE', 400);
 check('…RAID signs the War raid with the lead picked', JSON.stringify(last(w, 'mcp_ticket_sign').args) === JSON.stringify({ act: 'raid', args: { planet: '2-8840', raider: '1-194' } }));
 await pressIn(w, tk(w), 'DONE', 300);
@@ -248,7 +248,7 @@ await pressIn(w, tk(w), 'CLOSE', 200);
 await pressIn(w, $(w, '#workspace [data-empty="space-2"]'), 'BUILD', 300);
 check('A4 …in space: the types that fit it, previewed before signing: draw vs spare, limit, charge, proof time, shield, the chain\'s answer',
   /BUILD IN SPACE · SLOT 3/.test(txt(tk(w))) && /ORBITAL SHIELD GENERATOR/.test(txt(tk(w))) && /JAMMING SATELLITE/.test(txt(tk(w))) && !/ORE BUNKER/.test(txt(tk(w)))
-  && /IT DRAWS200WYOU HAVE25\.0KW SPAREBUILD LIMITNONECHARGE1 · HAVE 5 · EMPTIESTHE PROOF≈ 2 MIN–9 MIN AT OUR RATESHIELD\+25NEEDSFLEET HOME · COMMAND SHIP ONTHE CHAINTAKES IT/.test(txt(tk(w)))
+  && /IT DRAWS200WYOU HAVE25\.0KW SPAREBUILD LIMITNONECHARGE1 · HAVE 5 · EMPTIESTHE PROOF~2 MIN TO 9 MIN AT OUR RATESHIELD\+25NEEDSFLEET HOME · COMMAND SHIP ONTHE CHAINTAKES IT/.test(txt(tk(w)))
   && JSON.stringify(last(w, 'mcp_build_preview').args) === JSON.stringify({ player: '1-194', structType: 'Orbital Shield Generator', ambit: 'space', slot: 2 }), txt(tk(w)));
 { const jam = [...tk(w).querySelectorAll('input[type="radio"]')].find(i => /JAMMING/.test(i.parentElement.textContent)); jam.checked = true; jam.dispatchEvent(new w.Event('change')); await settle(w, 200); }
 check('A4 …a type with a build limit says so', /BUILD LIMIT1 · YOU HAVE 0/.test(txt(tk(w))) && /IT DRAWS600W/.test(txt(tk(w))), txt(tk(w)));
@@ -345,7 +345,7 @@ check('A2 …what goes out by name: your structs, then each allocation by where 
 }
 // The fleet page on a raid: the proof, the answer window, the raid's log.
 await open(w, '#lab/history/@9-2917', 500);
-check('A2 FLEET: RAID PROOF 62% (the raid clock against the median wait), DONE IN ~40 S, ANSWERS FOR ≈ 22 S (a warning under a minute)', /RAID PROOF62%DONE IN~40 SANSWERS FOR≈ 22 S/.test(txt(page(w))) && last(w, 'mcp_raid_race').args.planetId === '2-5127', txt(page(w)).slice(0, 600));
+check('A2 FLEET: RAID PROOF 62% (the raid clock against the median wait), DONE IN ~40 S, ANSWERS FOR ~22 S (a warning under a minute)', /RAID PROOF62%DONE IN~40 SANSWERS FOR~22 S/.test(txt(page(w))) && last(w, 'mcp_raid_race').args.planetId === '2-5127', txt(page(w)).slice(0, 600));
 check('A2 …THE RAID: when it opened, kills each way, the last lines of the planet\'s log', /THE RAIDOPENED07:20KILLS1LOST1/.test(txt(page(w))) && /WATCH ON THE MAP/.test(txt(page(w))), txt($(w, '#workspace [data-sec="THE RAID"]')));
 // A planet: the owner's power, mining left, ore stored over a week.
 await open(w, '#lab/history/@2-223', 500);
@@ -461,7 +461,7 @@ check('A2 …your own GUILD tab: your rights, read only; your one act is BUY A R
   await open(g, '#lab/history/@1-4410/guild', 600);
   check('A3 GANNET: POWER from the roster (POWERED · SPARE), HOME planet and fleet, the raid on their planet (RAIDED BY · FLEET · SEEN)', /STATEPOWEREDSPARE4W/.test(txt(sec('POWER'))) && /PLANETVOSSA PRIMEFLEETGANNET-012 FLEET/.test(txt(sec('HOME')))
     && /RAIDED BYKESTRELFLEETKESTREL FLEETSEEN2 MIN AGO/.test(txt(sec('UNDER ATTACK'))), txt(page(g)).slice(0, 700));
-  check('A3 …the LADDER they reach by rank: POST A RALLY yes (rank 100 and better), DIRECT THE CLUSTER and PUBLISH A PLAN no', /POST A RALLYYES · RANK 1–100DIRECT THE CLUSTERNO · RANK 1–3PUBLISH A PLANNO · RANK 1–3/.test(txt(sec('LADDER'))), txt(sec('LADDER')));
+  check('A3 …the LADDER they reach by rank: POST A RALLY yes (rank 100 and better), DIRECT THE CLUSTER and PUBLISH A PLAN no', /POST A RALLYYES · RANK 1 TO 100DIRECT THE CLUSTERNO · RANK 1 TO 3PUBLISH A PLANNO · RANK 1 TO 3/.test(txt(sec('LADDER'))), txt(sec('LADDER')));
   check('A3 …their rights on each of the guild\'s stations, by rank and by name; TAKE BACK where they hold one by name', /OH ENTRY—CONNECTTAKE BACK/.test(txt(sec('STATIONS'))) && /OH ELITES——/.test(txt(sec('STATIONS'))), txt(sec('STATIONS')));
   check('A3 …no OWNER or ADMIN badge on a plain member', !$(g, '#workspace [data-badge]'));
   await pressIn(g, sec('HOME'), 'GANNET-012 FLEET', 400);
@@ -532,7 +532,7 @@ check('A2 …your own GUILD tab: your rights, read only; your one act is BUY A R
   await open(g, '#lab/history/@1-5130/guild', 700);
   check('A3 FOUNDER: QUILL of North Ring (your founder ASHFALL OPS owns it): the GUILD tab is open and says who signs', !tab(g, 'GUILD').classList.contains('sx-shut') && /IN NORTH RINGSIGNS ASASHFALL OPS/.test(txt(sec('IN THE GUILD'))), txt(page(g)).slice(0, 500));
   check('A3 …SHORT OF POWER · SHORT BY; their station rights on NR ENTRY; Z: North Ring\'s LADDER read as the founder (rank 101 reaches none of it); no raid', /STATESHORT OF POWERSHORT BY2W/.test(txt(sec('POWER'))) && /NR ENTRYCONNECTCONNECT · GIVE POWERTAKE BACK/.test(txt(sec('STATIONS')))
-    && /POST A RALLYNO · RANK 1–50DIRECT THE CLUSTERNO · RANK 1PUBLISH A PLANNO · RANK 1/.test(txt(sec('LADDER'))) && last(g, 'mcp_guild_command').args.guild === '0-16' && !sec('UNDER ATTACK'), txt(page(g)).slice(0, 900));
+    && /POST A RALLYNO · RANK 1 TO 50DIRECT THE CLUSTERNO · RANK 1PUBLISH A PLANNO · RANK 1/.test(txt(sec('LADDER'))) && last(g, 'mcp_guild_command').args.guild === '0-16' && !sec('UNDER ATTACK'), txt(page(g)).slice(0, 900));
   check('A3 …SET RANK as the founder; CHANGE THE OWNER is a door (the founder owns it)', /SET RANK · AS ASHFALL OPS/.test(txt(sec('SET RANK'))) && /CHANGE THE OWNER/.test(txt(sec('IN THE GUILD'))), txt(sec('IN THE GUILD')));
   await typeIn(g, sec('SET RANK'), 'New rank for QUILL', '50', 300);
   await press(g, act(g, 'SET RANK'), 500);
@@ -589,9 +589,9 @@ check('A2 …your own GUILD tab: your rights, read only; your one act is BUY A R
   const t1 = txt(p1);
   check('AS: a rival\'s planet whose Command Ship is home is PLANET · SHUT', /PLANET · SHUT/.test(txt($(s1, '#workspace .sx-dossier-hero'))), txt($(s1, '#workspace .sx-dossier-hero')).slice(0, 200));
   check('…the siege plan is read for our raider (a raider of ours first)', calls(s1, 'mcp_siege_plan').some(c => c.args.planetId === '2-8851' && c.args.lead === '1-2917'), JSON.stringify(calls(s1, 'mcp_siege_plan').map(c => c.args)));
-  check('…THE RACE beside the readings: us seized, them rebuilt, home open, in minutes from arrival', /THE RACE · MINUTES FROM ARRIVALUSSEIZED≈ 3:52THEMREBUILT5–7 MINWEIROPEN≈ 4 MINMIN/.test(t1) && /SHIELD88SHUT/.test(t1), t1.slice(0, 600));
-  check('…the SIEGE box: their Command Ship, who soaks 1st and 2nd, what only counters, their rebuild', /SIEGE · KILL THEIR COMMAND SHIPTHEIR CMD SHIPLAND · ONLINE.*6 OF 61TANK 5-2219SOAKS 1ST.*1 OF 32TANK 5-2231SOAKS 2ND.*3 OF 3–PURSUIT FTR 5-2240COUNTERS AIR.*THEIR REBUILD≈ 2–4 MIN/.test(t1), t1);
-  check('…our side: the lead with its charge, what it reaches, the counters it draws, shots to kill, home left open', /OUR LEADVANTA-017.*REACHES LANDBATTLESHIP · SPACECOUNTERS ON US0 A SHOTTO KILL IT6 SHOTS × 5 ≈ 3 MINWHILE AWAYWEIR · 912 ORE OPEN/.test(t1) && !!p1.querySelector('[data-siege="ours"] .sui-battery'), t1);
+  check('…THE RACE beside the readings: us seized, them rebuilt, home open, in minutes from arrival', /THE RACE · MINUTES FROM ARRIVALUSSEIZED~3:52THEMREBUILT5 TO 7 MINWEIROPEN~4 MINMIN/.test(t1) && /SHIELD88SHUT/.test(t1), t1.slice(0, 600));
+  check('…the SIEGE box: their Command Ship, who soaks 1st and 2nd, what only counters, their rebuild', /SIEGE · KILL THEIR COMMAND SHIPTHEIR CMD SHIPLAND · ONLINE.*6 OF 61TANK 5-2219SOAKS 1ST.*1 OF 32TANK 5-2231SOAKS 2ND.*3 OF 3–PURSUIT FTR 5-2240COUNTERS AIR.*THEIR REBUILD~2 TO 4 MIN/.test(t1), t1);
+  check('…our side: the lead with its charge, what it reaches, the counters it draws, shots to kill, home left open', /OUR LEADVANTA-017.*REACHES LANDBATTLESHIP · SPACECOUNTERS ON US0 A SHOTTO KILL IT6 SHOTS × 5 ~3 MINWHILE AWAYWEIR · 912 ORE OPEN/.test(t1) && !!p1.querySelector('[data-siege="ours"] .sui-battery'), t1);
   check('…the acts: SIEGE with the prize (primary: it destroys nothing of ours), TEST IN SIM, WATCH', acts(s1).map(b => b.textContent).join() === 'SIEGE · 610 ORE,TEST IN SIM,WATCH' && act(s1, 'SIEGE · 610 ORE').classList.contains('sui-mod-primary'), acts(s1).map(b => b.textContent).join());
   await press(s1, act(s1, 'SIEGE · 610 ORE'), 300);
   check('SIEGE opens THE siege ticket over the page, read for the same lead', /^RAID THRESH · SIEGE/.test(txt(tk(s1))) && /GUARDS2 TANKS BLOCK · PURSUIT FTR COUNTERS AIR/.test(txt(tk(s1))) && /THENSHOTS AND PROOF SIGN THEMSELVES/.test(txt(tk(s1))) && tk(s1).querySelector('select[aria-label="Lead"]').value === '1-2917', txt(tk(s1)));
@@ -760,7 +760,7 @@ check('A2 …your own GUILD tab: your rights, read only; your one act is BUY A R
   const radio = (prefix, re) => { const i = [...ftk().querySelectorAll('input[type="radio"]')].find(x => x.name.startsWith(prefix) && re.test(x.parentElement.textContent)); i.checked = true; i.dispatchEvent(new f.Event('change')); };
   await go(f, '#lab/history/@5-2940'); await settle(f, 400);
   const pg = txt(f.document.querySelector('#workspace .sx-obj'));
-  check('A3 a hull with two weapons (#79): ONE table under the readings, a row each: slot, weapon, shots, charge, reach, in reach; FIRE carries the charge', /WEAPONS · 2SLOTWEAPONSHOTSCHARGEREACHESIN REACHPRIMARYBOMBARDMENT1 × 25LAND · WATER4SECONDARYMISSILE BATTERY1 × 25SPACE1/.test(pg) && /ACTIONSGUARD · 1POWER OFFFIRE · 5SCRAP · 1/.test(pg) && !/CHARGE PER ACT/.test(pg), pg.slice(-500));
+  check('A3 a hull with two weapons (#79): ONE table under the readings, a row each: slot, weapon, shots, charge, reach, in reach; FIRE carries the charge', /WEAPONS · 2SLOTWEAPONSHOTSCHARGEREACHESIN REACHPRIMARYBOMBARDMENT1 TIMES 25LAND · WATER4SECONDARYMISSILE BATTERY1 TIMES 25SPACE1/.test(pg) && /ACTIONSGUARD · 1POWER OFFFIRE · 5SCRAP · 1/.test(pg) && !/CHARGE PER ACT/.test(pg), pg.slice(-500));
   await fpress('FIRE', 400);
   check('A3 FIRE: a weapon to choose; primary first, its targets, an armour-piercing hit through the Tank', /WEAPON1 · BOMBARDMENT · 52 · MISSILE BATTERY · 5IT DOESBOMBARDMENT · 2 DAMAGE · UNGUIDED · PIERCES ARMOUR/.test(txt(ftk())) && /TANK 5-79 · LAND · SURE · 3 → 1/.test(txt(ftk())), txt(ftk()));
   radio('weapon-', /MISSILE BATTERY/); await settle(f, 300);

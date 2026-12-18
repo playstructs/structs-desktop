@@ -68,8 +68,8 @@ check('holdings D1: nothing adds spent Alpha to what is held', !/HELD AND INFUSE
   const sends = [...ws(w).querySelectorAll('a')].filter(a => /^SEND( FROM)?$/.test(a.textContent) && !a.classList.contains('sui-screen-btn')), labels = sends.map(a => a.getAttribute('aria-label'));
   check('holdings §6: no link is named just SEND: each says what it sends, or from whom', sends.length >= 5 && labels.every(l => l && l.length > 5) && new Set(labels).size === labels.length && labels.includes('Send alpha') && labels.includes('Send bleep') && labels.includes('Send from Beverly-Mwangi') && labels.includes('Send carrot from the Redacted Club treasury'), labels.join('|'));
 }
-check('holdings M3: each infusion of the player’s own, the biggest first; a generator’s Alpha never comes back, a reactor’s can be taken back', /FIELD GENERATOR5-230081,813α163\.6MWACTIVENEVERREACTOR HYDRO ONE3-12,319\.001349α2\.2MWACTIVETAKE BACKREACTOR SLOW LORIS3-31,002α961\.9KWACTIVETAKE BACK/.test(t) && !hrefs(w).some(h => /defuse|infuse/.test(h)) && !!ws(w).querySelector('a[aria-label="Take back from reactor hydro one 3-1"]'), t.slice(t.indexOf('INFUSED · ')));
-check('holdings M3: the replicants’ infusions are one row', /REPLICANTS · 125α24\.0KW1 INFUSION—/.test(t), t.slice(t.indexOf('INFUSED · ')));
+check('holdings M3: each infusion of the player\'s own, the biggest first; a generator\'s Alpha never comes back, a reactor\'s can be taken back', /FIELD GENERATOR5-230081,813α163\.6MWACTIVENEVERREACTOR HYDRO ONE3-12,319\.001349α2\.2MWACTIVETAKE BACKREACTOR SLOW LORIS3-31,002α961\.9KWACTIVETAKE BACK/.test(t) && !hrefs(w).some(h => /defuse|infuse/.test(h)) && !!ws(w).querySelector('a[aria-label="Take back from reactor hydro one 3-1"]'), t.slice(t.indexOf('INFUSED · ')));
+check('holdings M3: the replicants\' infusions are one row', /REPLICANTS · 125α24\.0KW1 INFUSION—/.test(t), t.slice(t.indexOf('INFUSED · ')));
 {
   const un = await open('#assets', { mcp_infusions: refuse('could not read the infusions') });
   check('holdings M3: unread infusions are a failure in the backend words; the rest still draws', /INFUSEDCOULD NOT READ THE INFUSIONS/.test(text(un)) && /240,402\.039988α/.test(text(un)), text(un));
@@ -123,11 +123,11 @@ check('ore D10: or by id', ws(w).querySelectorAll('tbody tr').length === 1 && /B
   const big = await open('#assets/ore', { mcp_roster: { ...base, rows: [base.rows[0], ...many] } });
   const bt = text(big);
   check('ore D10: 2,475 hold ore on the tile and on the list', /2,475 HOLD ORE/.test(bt) && /HOLD ORE · 2,475/.test(bt) && !!btn(big, 'EITHER · 2,801') && !/ORE · 2801/.test(bt), bt.slice(0, 400));
-  check('ore D10: the list is paged, 25 a page, and says where it is', ws(big).querySelectorAll('tbody tr').length === 25 && /1–25 OF 2,475/.test(bt) && !!btn(big, 'NEXT') && !btn(big, 'PREVIOUS'), bt.slice(-300));
+  check('ore D10: the list is paged, 25 a page, and says where it is', ws(big).querySelectorAll('tbody tr').length === 25 && /1 TO 25 OF 2,475/.test(bt) && !!btn(big, 'NEXT') && !btn(big, 'PREVIOUS'), bt.slice(-300));
   await press(big, 'NEXT');
-  check('ore D10: NEXT turns the page', /26–50 OF 2,475/.test(text(big)) && /REP-0025/.test(text(big)) && !/REP-0024 /.test(text(big)) && !!btn(big, 'PREVIOUS'), text(big).slice(-300));
+  check('ore D10: NEXT turns the page', /26 TO 50 OF 2,475/.test(text(big)) && /REP-0025/.test(text(big)) && !/REP-0024 /.test(text(big)) && !!btn(big, 'PREVIOUS'), text(big).slice(-300));
   await type(big, 'Find a replicant', 'rep-24', 60);
-  check('ore D10: a find starts again at the first page', /ORE75 OF 2,475SHOW/.test(text(big)) && /1–25 OF 75/.test(text(big)), text(big).slice(0, 400));
+  check('ore D10: a find starts again at the first page', /ORE75 OF 2,475SHOW/.test(text(big)) && /1 TO 25 OF 75/.test(text(big)), text(big).slice(0, 400));
 }
 check('ore: who holds it, most first, with the refine time written one way', /MAUREEN-WALKER 1-27533419 MINBEVERLY-MWANGI 1-2711493—/.test(t) && t.indexOf('MAUREEN') < t.indexOf('BEVERLY'), t);
 {
@@ -225,7 +225,7 @@ check('send: a recent recipient is taken', /TOTIDEWRIGHT 1-88/.test(text(w)), te
   check('send §4: CLEAR empties who, what and how much, and stays on Send', c.location.hash === '#assets/send' && /TONOBODY CHOSEN/.test(text(c)) && ws(c).querySelector('input[aria-label="Amount"]').value === '', c.location.hash + ' ' + text(c).slice(0, 200));
   // A treasury of a guild whose name is Hangul: the name whole, in its own letters, beside the word TREASURY.
   const h = await open('#assets/send/from/0-12/asset/uguild.0-12');
-  check('send §4: a Hangul guild’s treasury is named whole', [...ws(h).querySelectorAll('.as-name')].some(n => n.textContent === '우주상사') && /FROM우주상사TREASURY/.test(text(h)) && /HELD2 WON/.test(text(h)), text(h));
+  check('send §4: a Hangul guild\'s treasury is named whole', [...ws(h).querySelectorAll('.as-name')].some(n => n.textContent === '우주상사') && /FROM우주상사TREASURY/.test(text(h)) && /HELD2 WON/.test(text(h)), text(h));
 }
 w = await open('#assets/send/from/1-271/to/1-1204');
 t = text(w);
@@ -320,7 +320,7 @@ w = await open('#assets/history');
 t = text(w);
 check('history: whose record it is', /RECORD OFMARKLIFER 1-194/.test(t) && last(w, 'mcp_inventory_history').page === 1, t);
 // D6: a sweep arrives from the replicant's VAULT (v0.22), not its signing address; the backend now names both.
-check('history D6: the fixture is the live shape: a sweep’s counterparty is a vault no signing address matches', !Object.keys(w.__ASSETS_SIGNING_ONLY__).includes(w.__FIX__.mcp_inventory_history({}).rows[0].counterparty));
+check('history D6: the fixture is the live shape: a sweep\'s counterparty is a vault no signing address matches', !Object.keys(w.__ASSETS_SIGNING_ONLY__).includes(w.__FIX__.mcp_inventory_history({}).rows[0].counterparty));
 check('history: a credit from a held replicant is a sweep, named', /SWEPT\+1αBEVERLY-MWANGI 1-271/.test(t) && /SWEPT\+1\.25αGREG-EASTWOOD 1-1535/.test(t), t);
 {
   // What v0.3.3 answered: signing addresses only. Every sweep read as RECEIVED from a raw address, and SWEPT counted 0.
@@ -339,7 +339,7 @@ check('history D8: the kind chips carry no count of the loaded page', [...ws(w).
 {
   const cells = [...ws(w).querySelectorAll('tbody tr')].map(r => r.firstChild), first = cells[0].querySelector('.sui-text-label');
   check('history D8: WHEN is a real time, never "1 D AGO" down the column', cells[0].textContent === at('2026-12-12T04:41:19.794Z') && cells[2].textContent === at('2026-12-11T21:10:02.100Z') && cells.every(c => !/ AGO$/.test(c.textContent)) && new Set(cells.map(c => c.textContent)).size >= 6, cells.map(c => c.textContent).join('|'));
-  check('history D8: how long ago and the block are on the cell’s title; BLOCK is no column', /ago · block 4,124,901$/.test(first.title) && [...ws(w).querySelectorAll('thead th')].map(h => h.textContent).filter(Boolean).join('|') === 'WHEN|WHAT|AMOUNT|WITH', first.title);
+  check('history D8: how long ago and the block are on the cell\'s title; BLOCK is no column', /ago · block 4,124,901$/.test(first.title) && [...ws(w).querySelectorAll('thead th')].map(h => h.textContent).filter(Boolean).join('|') === 'WHEN|WHAT|AMOUNT|WITH', first.title);
   const many = await open('#assets/history', { mcp_inventory_history: a => ({ ...w.__FIX__.mcp_inventory_history(a), rows: Array.from({ length: 100 }, (_, i) => ({ ...w.__FIX__.mcp_inventory_history({}).rows[0], id: String(i), time: '2026-12-13 ' + String(Math.floor(i / 10)).padStart(2, '0') + ':' + String((i % 10) * 5).padStart(2, '0') + ':00+00' })) }) });
   check('history D8: every row of the page is shown (no "40 OF 100"), each with its own time', ws(many).querySelectorAll('tbody tr').length === 100 && /100 ROWS ON THIS PAGE/.test(text(many)) && !/40 OF/.test(text(many)) && new Set([...ws(many).querySelectorAll('tbody tr')].map(r => r.firstChild.textContent)).size === 100);
 }

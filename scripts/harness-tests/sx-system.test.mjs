@@ -62,7 +62,7 @@ check('…and CHECK AGAIN asks', calls(w, 'check_for_update').length === 2);
   check('a backend that still says Command build is read as BUILD', !/COMMAND BUILD/.test(text(old)) && [...ws(old).querySelectorAll('tbody tr')].at(-1).firstChild.textContent === 'BUILD');
   const r1 = ws(old).querySelectorAll('tbody tr')[1];
   r1.dispatchEvent(new old.MouseEvent('mouseenter'));
-  check('a long reading is whole under the table and the verdict is the backend’s own', ws(old).querySelector('.sx-says').textContent === 'RELAY 1OK323 BLOCKS BEHIND' && !!r1.querySelector('td .sx-whole') && !r1.querySelector('td .el'));
+  check('a long reading is whole under the table and the verdict is the backend\'s own', ws(old).querySelector('.sx-says').textContent === 'RELAY 1OK323 BLOCKS BEHIND' && !!r1.querySelector('td .sx-whole') && !r1.querySelector('td .el'));
 }
 w = await boot({ ...opts, hash: '#settings/status', fix: { mcp_health: () => { throw new Error('Watchdog unavailable'); } } });
 await settle(w, 80);
@@ -444,9 +444,9 @@ check('the menu-bar builder writes no markup from strings', !/innerHTML|insertAd
 w = await boot({ ...opts, hash: '#settings/sound' });
 await settle(w, 120);
 const chipOn = () => ws(w).querySelector('.sx-chip[aria-pressed="true"]').textContent;
-check('L-08: sound opens on every sound, with the filter on screen saying how many each keeps', /^ALL · \d+$/.test(chipOn()) && Number(chipOn().slice(6)) > 100 && !!find(w, 'WITH A FILE OR A SETTING · 3') && ws(w).querySelectorAll('tbody tr').length === 10 && new RegExp('1–10 OF ' + chipOn().slice(6)).test(text(w)) && /PAGE 1 OF \d+/.test(text(w)), text(w).slice(0, 200));
+check('L-08: sound opens on every sound, with the filter on screen saying how many each keeps', /^ALL · \d+$/.test(chipOn()) && Number(chipOn().slice(6)) > 100 && !!find(w, 'WITH A FILE OR A SETTING · 3') && ws(w).querySelectorAll('tbody tr').length === 10 && new RegExp('1 TO 10 OF ' + chipOn().slice(6)).test(text(w)) && /PAGE 1 OF \d+/.test(text(w)), text(w).slice(0, 200));
 click(w, 'WITH A FILE OR A SETTING · 3'); await settle(w);
-check('sound lists the cues that have a file, with volume and state', chipOn() === 'WITH A FILE OR A SETTING · 3' && ws(w).querySelectorAll('tbody tr').length === 3 && /KLAXON\.WAV/.test(text(w)) && /CLICK\.WAV.*OFF/.test(text(w)) && /LOST\.MP3/.test(text(w)) && /1–3 OF 3/.test(text(w)));
+check('sound lists the cues that have a file, with volume and state', chipOn() === 'WITH A FILE OR A SETTING · 3' && ws(w).querySelectorAll('tbody tr').length === 3 && /KLAXON\.WAV/.test(text(w)) && /CLICK\.WAV.*OFF/.test(text(w)) && /LOST\.MP3/.test(text(w)) && /1 TO 3 OF 3/.test(text(w)));
 check('the mix is read', /MASTER100/.test(text(w)) && /MUSIC40/.test(text(w)) && /EFFECTS80/.test(text(w)) && !box(w, 'MUTE').checked);
 click(w, 'MUSIC up'); await settle(w, 120);
 check('a volume saves as a fraction and is read again', same(last(w, 'sound_config_set'), { patch: { music_volume: 0.5 } }) && /MUSIC50/.test(text(w)));

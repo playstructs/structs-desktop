@@ -632,10 +632,9 @@
      approximation is "~1 MIN" (≈ drew as a dash), a count "3×" is "3 TIMES". A range a screen builds is written
      K.range(a, b): "250 W TO 3.2 KW" (an en dash between figures read as an id). */
   const glyphs = s => s.replace(/[\u2018\u2019\u201b\u2032]/g, "'").replace(/[\u201c\u201d\u201f\u2033]/g, '"').replace(/\u2248\s*/g, '~')
-    .replace(/(\d)\s*\u00d7(?![\d\w])/g, '$1 TIMES');
-  /* (In the Messages window for now: the Console's suites still pin the old glyphs — see the window's report.) */
-  const glyphsHere = () => !!(document.body && document.body.dataset && document.body.dataset.window === 'messages');
-  const up = s => { const u = String(s == null ? '' : s).toUpperCase().replace(/\u0391/g, '\u03b1').replace(/\u039c/g, '\u03bc'); return glyphsHere() ? glyphs(u) : u; };
+    .replace(/(\d)\s*\u00d7(?![\d\w])/g, '$1 TIMES').replace(/(\d[\d.,]*\s*[A-Za-z\u03b1\u03bc%]{0,3})\s*\u2013\s*(?=[~\d])/g, '$1 TO ');
+  const GLYPH_TEST = /[\u2018\u2019\u201b\u2032\u201c\u201d\u201f\u2033\u2248\u00d7]|\d\s*[A-Za-z\u03b1\u03bc%]{0,3}\s*\u2013\s*[~\d]/;
+  const up = s => glyphs(String(s == null ? '' : s).toUpperCase().replace(/\u0391/g, '\u03b1').replace(/\u039c/g, '\u03bc'));
   const range = (a, b) => up(String(a == null ? '' : a).trim() + ' TO ' + String(b == null ? '' : b).trim());
   /* replaceChildren that flattens and drops empty children (the native one prints "null"). */
   function put(node, ...kids) { node.replaceChildren(); return add(node, kids); }
@@ -681,6 +680,8 @@
   function keepMarks(root) {
     if (!root || (root.nodeType !== 1 && root.nodeType !== 3)) return;
     wide(root);
+    keepGlyphs(root);
+    keepIds(root);
     if (root.nodeType === 1 && !MARKS.test(root.textContent)) return;
     const texts = [];
     if (root.nodeType === 3) texts.push(root);
@@ -694,7 +695,22 @@
       for (const part of parts) { if (part === '\u03b1' || part === '\u03bc') frag.append(el('span', 'sx-a', part)); else if (part) frag.append(document.createTextNode(part)); }
       p.replaceChild(frag, t);
     }
-    keepIds(root);
+  }
+  /* Text in the pixel face (labels, headers, badges, buttons, section tags) only uses characters that face draws, however
+     it got there (a backend string, a figure a room wrote by hand): glyphs() above. Prose in the body face is left as written. */
+  const PIXEL = '.sui-text-display, .sui-text-header, .sui-text-label, .sui-text-label-block, .sui-badge, .sui-section-tag, .sui-screen-btn, .sui-panel-btn, h1';
+  function keepGlyphs(root) {
+    if (!root || (root.nodeType !== 1 && root.nodeType !== 3)) return;
+    if (!GLYPH_TEST.test(root.textContent || '')) return;
+    const texts = [];
+    if (root.nodeType === 3) texts.push(root);
+    else { const w = document.createTreeWalker(root, 4); let n; while ((n = w.nextNode())) texts.push(n); }
+    for (const t of texts) {
+      const p = t.parentNode;
+      if (!p || p.nodeType !== 1 || !GLYPH_TEST.test(t.nodeValue) || /^(SCRIPT|STYLE|TEXTAREA|INPUT|TITLE|OPTION)$/.test(p.tagName) || p.isContentEditable || !p.closest(PIXEL)) continue;
+      const v = glyphs(t.nodeValue);
+      if (v !== t.nodeValue) t.nodeValue = v;
+    }
   }
   /* An id (2-8812, 11-412) is one word: it never breaks at its hyphen, wherever the text around it wraps (owner rule:
      names and ids are never cut or wrapped). Its text nodes are split so the id sits in a span that does not wrap. */

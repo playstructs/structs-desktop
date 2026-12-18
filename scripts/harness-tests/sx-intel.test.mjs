@@ -175,9 +175,9 @@ check('a join week opens its players, each a door to the dossier', /JOINED 2026-
 await go(w, '#lab/telemetry/leaving');
 check('quiet shows how far they got', /QUIET 7 DAYS · 264/.test(text(w)) && /NOT STARTED46/.test(text(w)) && /MARLOW 1-9601/.test(text(w)), text(w));
 check('L-09: the page speaks of a state, in no alarm colour', w.document.querySelector('a[aria-current="true"]').textContent === 'QUIET' && !/LEAVING|NO ACTION|NEVER|GONE|\bLEFT\b|ACTIVATED/.test(text(w)) && !w.document.querySelector('#workspace .sui-text-destructive, #workspace .sui-text-warning'), text(w));
-check('L-09: quiet players are charted by how far they got, and the list says how many it shows', !!w.document.querySelector('#workspace .sx-bars[aria-label="Quiet players by the last first they reached"]') && /1–\d+ OF \d+/.test(text(w)), text(w));
+check('L-09: quiet players are charted by how far they got, and the list says how many it shows', !!w.document.querySelector('#workspace .sx-bars[aria-label="Quiet players by the last first they reached"]') && /1 TO \d+ OF \d+/.test(text(w)), text(w));
 [...w.document.querySelectorAll('[role="button"]')].find(x => /^REFINED AND RAIDED/.test(x.textContent)).click(); await settle(w, 60);
-check('a bucket lists its players', /REFINED AND RAIDED · 12/.test(text(w)) && /1–1 OF 1 LISTED · 12 IN ALL/.test(text(w)) && /CORSAIR 1-7001SN CORP/.test(text(w)) && /CORSAIR 1-7001/.test(text(w)), text(w));
+check('a bucket lists its players', /REFINED AND RAIDED · 12/.test(text(w)) && /1 TO 1 OF 1 LISTED · 12 IN ALL/.test(text(w)) && /CORSAIR 1-7001SN CORP/.test(text(w)) && /CORSAIR 1-7001/.test(text(w)), text(w));
 {
   /* REVIEW_2 D17: the list of a group is capped at 200; the group is 307. */
   const base = JSON.parse(JSON.stringify(w.__FIX__.terminal_onboarding)), left = base.segments[0].left;
@@ -185,7 +185,7 @@ check('a bucket lists its players', /REFINED AND RAIDED · 12/.test(text(w)) && 
   left.who.never_acted = Array.from({ length: 200 }, (_, i) => ({ player_id: '1-' + (9000 + i), name: 'Quiet-' + i, guild_id: i % 2 ? '0-5' : '0-77', joined_ms: Date.now() - 20 * 86400000, last_ms: null }));
   const cap = await open('#lab/telemetry/leaving', { terminal_onboarding: base }), t = text(cap);
   check('D17: the header is the real total, not the 200 the list is capped at', /NOT STARTED · 307/.test(t) && !/NOT STARTED · 200/.test(t), t);
-  check('D17: the foot says how many are listed of how many', /1–40 OF 200 LISTED · 307 IN ALL/.test(t), t);
+  check('D17: the foot says how many are listed of how many', /1 TO 40 OF 200 LISTED · 307 IN ALL/.test(t), t);
   check('D17: a column with no reading in any row is left out', !/LAST SEEN/.test(t) && /PLAYERGUILDJOINED/.test(t), t);
   check('a guild is named where the answer names it, else its id', /QUIET-1 1-9001SN CORP/.test(t) && /QUIET-0 1-90000-77/.test(t), t);
   {
@@ -587,7 +587,7 @@ check('the old trace route lands in settings', w.location.hash === '#settings/so
   const stay = await open('#lab/telemetry/stay', { terminal_onboarding: tel, matrix_refs: refs });
   let t = text(stay);
   check('R3 D7: Stay shows both counts of who is here, each named: everyone (summed to each window) and those who refined and raided', /HERE · EVERYONETODAY27 DAYS1430 DAYS56/.test(t) && /HERE · REFINED AND RAIDEDTODAY17 DAYS930 DAYS18/.test(t), t);
-  check('R3 D15: the list under a count of 18 holds all 18 (20 a page, MORE beyond), and says so', stay.document.querySelectorAll('#workspace a[title], #workspace tbody tr').length > 0 && (t.match(/LORRAINE-HAMILTON-\d+ 1-7/g) || []).length === 17 && /REFINED AND RAIDED · HERE IN 30 DAYS · 18/.test(t) && /1–18 OF 18/.test(t), t);
+  check('R3 D15: the list under a count of 18 holds all 18 (20 a page, MORE beyond), and says so', stay.document.querySelectorAll('#workspace a[title], #workspace tbody tr').length > 0 && (t.match(/LORRAINE-HAMILTON-\d+ 1-7/g) || []).length === 17 && /REFINED AND RAIDED · HERE IN 30 DAYS · 18/.test(t) && /1 TO 18 OF 18/.test(t), t);
   check('R3 §6: no table has a column with no heading', ['#lab/telemetry', '#lab/telemetry/stay'].length === 2 && [...stay.document.querySelectorAll('#workspace thead tr')].every(r => [...r.children].slice(0, -1).every(x => x.textContent.trim() !== '')), [...stay.document.querySelectorAll('#workspace thead th')].map(x => x.textContent).join('/'));
   check('R3: the DATA box has short labels under LEFT OUT (nothing to cut)', /DATASERVERS HEARD\d OF \dLEFT OUTREPLICANTS[\d,]+TEST ACCOUNTS\d+DATA HEALTH/.test(t) && !/LEFT OUT\d/.test(t), t);
   const quiet = await open('#lab/telemetry/leaving', { terminal_onboarding: tel, matrix_refs: refs });

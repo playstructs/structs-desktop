@@ -631,7 +631,8 @@
         ['AGAINST', up(who)],
         ['LINE', c ? up(c.text === 'Direct' ? 'Direct' : c.text === 'Connected' ? 'Relayed' : c.text) : '—', c ? (c.state === 'bad' ? 'destructive' : c.state === 'warn' ? 'warning' : 'primary') : null],
         ['RULES', up(battleName()) + ' · ' + ((ctx.block_ms || 4000) / 1000) + ' S'],
-        ['RECORD', sc.you + ' – ' + sc.them],
+        /* A score, not a range: the pixel face has no dash between figures (it read as an id), and "TO" would misread it. */
+        ['RECORD', sc.you + ' : ' + sc.them],
       ];
     }
 

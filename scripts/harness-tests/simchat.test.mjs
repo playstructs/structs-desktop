@@ -909,7 +909,7 @@ async function win(s) {
   check('the host\'s start begins the battle here, the board replaying its ticks', sw.Simulator.screen() === 'battle' && rh instanceof sw.SimLive.RemoteHost);
   await tick(3200);
   check('left: you, the clock, the match\'s facts', /YOU/.test(s.left()) && /AGAINSTJPEG/.test(text($('live-facts'))) && /RULESSPEARPOINT · 4 S/.test(text($('live-facts')))
-    && /RECORD0 – 0/.test(text($('live-facts'))) && /BLOCK \d+ · 4 S/.test(s.left()), s.left());
+    && /RECORD0 : 0/.test(text($('live-facts'))) && /BLOCK \d+ · 4 S/.test(s.left()), s.left());
   check('…no pause for a battle between two: Offer a draw and Resign', !$('pause') && text($('draw')) === 'OFFER A DRAW' && text($('end')) === 'RESIGN');
   check('right: the opponent, and the conversation beside the battle', /JPEG/.test(text($('sim-right-top').querySelector('.sim-who'))) && tabNames().join(' ') === 'JPEG LOG FLEET'
     && /gl/.test(text($('sim-right-top'))) && !!$('match-composer').closest('#sim-right-foot'));

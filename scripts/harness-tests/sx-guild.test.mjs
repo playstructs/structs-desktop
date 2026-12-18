@@ -52,7 +52,7 @@ check('R4 #100 command: the guild head carries no message icon of its own', !w.d
   await settle(wr, 80);
   const live = secText(wr, 'LIVE NOW');
   check('R2 live now: each raided planet\'s race is read once by its planet', calls(wr, 'mcp_raid_race').map(c => c.args.planetId).sort().join(',') === '2-1560,2-8812', JSON.stringify(calls(wr, 'mcp_raid_race').map(c => c.args)));
-  check('R2 live now: their proof at our rate, said so, and the answer window', /BY KESTREL PROOF 38 S–2 MIN AT OUR RATE · ANSWERS FOR ≈ 38 S/.test(live), live);
+  check('R2 live now: their proof at our rate, said so, and the answer window', /BY KESTREL PROOF 38 S TO 2 MIN AT OUR RATE · ANSWERS FOR ~38 S/.test(live), live);
   check('R2 live now: an answer window under a minute is a warning', !!wr.document.querySelector('#workspace [data-race="2-8812"].sui-text-warning, #workspace [data-race="2-8812"] .sui-text-warning') || /warning/.test((wr.document.querySelector('#workspace [data-race="2-8812"]') || {}).className || ''));
   check('R2 live now: a planet with no race reading draws nothing, never 0', !/LORRAINE-HAMILTON[^]*?PROOF/.test(live.split('BY GRELL')[1] ? 'LORRAINE-HAMILTON BY GRELL' + live.split('BY GRELL')[1].split('RALLY')[0] : '') && !/ 0 S/.test(live), live);
 }
@@ -382,14 +382,14 @@ check('guild page: your own guild\'s page is the guild room\'s page', !!w.docume
 /* ── Members ─────────────────────────────────────────────────────────── */
 w = await open('#guild/members');
 t = text(w);
-check('members: the roster with rank, headroom and when last seen', /SABLE 1-12/.test(t) && /500W/.test(t) && /YOU 1-194/.test(t) && /1–12 OF 12/.test(t) && /ALL 12/.test(t) && /OFFICERS 6/.test(t) && /NO POWER 1/.test(t) && /RAIDED 2/.test(t), t.slice(0, 400));
+check('members: the roster with rank, headroom and when last seen', /SABLE 1-12/.test(t) && /500W/.test(t) && /YOU 1-194/.test(t) && /1 TO 12 OF 12/.test(t) && /ALL 12/.test(t) && /OFFICERS 6/.test(t) && /NO POWER 1/.test(t) && /RAIDED 2/.test(t), t.slice(0, 400));
 check('members: each row carries the message icon', w.document.querySelectorAll('#workspace td.sx-door a.door:not(.sx-planet-door)').length === 12);
 /* R4 #46: a member whose rank is not below yours can never be picked, and the row says so before anything is pressed. */
 { const box = id => w.document.querySelector('#workspace input.gd-pick[data-pick="' + id + '"]'), nameOf = id => box(id).parentElement.querySelector('.sui-text-label');
   check('R4 #46 members: an unpickable row (Tern, rank 3 like yours; Sable, the owner) has its box sui-mod-disabled and its name in the disabled tone; a pickable one does not', box('1-61').disabled && box('1-61').classList.contains('sui-mod-disabled') && nameOf('1-61').classList.contains('sui-text-disabled')
     && box('1-12').classList.contains('sui-mod-disabled') && !box('1-1560').disabled && !box('1-1560').classList.contains('sui-mod-disabled') && !nameOf('1-1560').classList.contains('sui-text-disabled') && nameOf('1-194').classList.contains('sui-text-primary')); }
 check('people rows: a member whose planet is known also carries the map door, before the message icon', (n => n > 0 && n <= 12)(w.document.querySelectorAll('#workspace td.sx-door a.sx-planet-door').length) && [...w.document.querySelectorAll('#workspace td.sx-door .sx-doors')].every(d => d.lastChild.matches('a.door:not(.sx-planet-door)')), w.document.querySelectorAll('#workspace td.sx-door a.sx-planet-door').length);
-check('members: who is waiting, who is invited, and the rank rules', /WAITING · 2/.test(t) && /OSPREY 1-5102/.test(t) && /INVITED · 1/.test(t) && /REED 1-6001/.test(t) && /RALLYRANK 1–5/.test(t) && /ENTRY RANK101/.test(t) && !/null|undefined/.test(t));
+check('members: who is waiting, who is invited, and the rank rules', /WAITING · 2/.test(t) && /OSPREY 1-5102/.test(t) && /INVITED · 1/.test(t) && /REED 1-6001/.test(t) && /RALLYRANK 1 TO 5/.test(t) && /ENTRY RANK101/.test(t) && !/null|undefined/.test(t));
 check('members: an unread member draws dashes', /PELL 1-5300———/.test(text(w)), text(w).slice(0, 300));
 /* T-07/T-09: how long a member has been quiet is a count of blocks, in full: no "BL", no "31K". */
 /* §9 T-09: "QUIET BLOCKS 63,457" read as a count. Round 3 (T3: "QUIET FOR 3,322,867 BLOCKS"): the roster now says how long a block is
@@ -398,29 +398,29 @@ check('members: quiet is a length of time where the roster carries the block tim
 /* W2 "1-1 SPARE -25W": a member drawing more than they have is SHORT by the difference, never a negative spare. */
 check('members: no spare is ever negative: short says by how much', ![...w.document.querySelectorAll('#workspace tbody td[data-col="SPARE"]')].some(c => /^[-−]/.test(c.textContent.trim())) && /SHORT 3W/.test(t));
 await type(w, 'Find a member', '1-3310');
-check('members: finding by id matches the exact id only', /BRINE 1-3310/.test(text(w)) && /1–1 OF 1/.test(text(w)) && /SHORT 3W/.test(text(w)));
+check('members: finding by id matches the exact id only', /BRINE 1-3310/.test(text(w)) && /1 TO 1 OF 1/.test(text(w)) && /SHORT 3W/.test(text(w)));
 await type(w, 'Find a member', '');
 await press(w, 'RAIDED 2');
-check('members: the attacked filter', /1–2 OF 2/.test(text(w)) && /MARROW 1-907\s*RAID/.test(text(w)));
+check('members: the attacked filter', /1 TO 2 OF 2/.test(text(w)) && /MARROW 1-907\s*RAID/.test(text(w)));
 {
   /* The roster arrives whole (5,078 rows in one read on the live guild): FIND runs over all of it, not the ten on screen. */
   const big = { guild_id: '0-1', height: 4117004, count: 5078, dated: 5078, members: Array.from({ length: 5078 }, (_, i) => ({ player_id: '1-' + (2000 + i), name: i === 4321 ? 'Reginald-Bennett-Longname' : 'Member-' + i, tag: 'OH', pfp: null, rank: 101, headroom_mw: 2660615, online: true, planet_id: '2-' + (9000 + i), fleet_id: '9-' + (2000 + i), substation_id: '4-1', last_action_block: 4092835, quiet_blocks: i === 4321 ? 4117003 : 24169 })) };
   let wb = await open('#guild/members', { terminal_guild_members: big });
   const heads = [...wb.document.querySelectorAll('#workspace table.t thead th')].map(h => h.textContent).filter(Boolean);
-  check('members: the table is member, rank, spare power and quiet blocks', heads.join('|') === 'MEMBER|RANK ▲|SPARE|PLANET|ORE|QUIET FOR' && /1–15 OF 5,078/.test(text(wb)) && /PAGE 1 OF 339/.test(text(wb)), heads.join('|'));
+  check('members: the table is member, rank, spare power and quiet blocks', heads.join('|') === 'MEMBER|RANK ▲|SPARE|PLANET|ORE|QUIET FOR' && /1 TO 15 OF 5,078/.test(text(wb)) && /PAGE 1 OF 339/.test(text(wb)), heads.join('|'));
   /* W-17: the page is as long as the window is tall. The room's body is measured; a row is 21 layout px. */
   const tall = h => Object.defineProperty(wb.document.querySelector('#workspace .sx-grid').closest('.sx-body') || wb.document.getElementById('workspace'), 'clientHeight', { configurable: true, get: () => h });
   tall(600); wb.dispatchEvent(new wb.Event('resize')); await settle(wb, 160);
-  check('members: a tall window lists more rows (W-17)', wb.document.querySelectorAll('#workspace tbody tr').length === 21 && /1–21 OF 5,078/.test(text(wb)) && /PAGE 1 OF 242/.test(text(wb)), text(wb).slice(0, 200));
+  check('members: a tall window lists more rows (W-17)', wb.document.querySelectorAll('#workspace tbody tr').length === 21 && /1 TO 21 OF 5,078/.test(text(wb)) && /PAGE 1 OF 242/.test(text(wb)), text(wb).slice(0, 200));
   tall(300); wb.dispatchEvent(new wb.Event('resize')); await settle(wb, 160);
-  check('members: a short window lists fewer, never under six (W-17)', wb.document.querySelectorAll('#workspace tbody tr').length === 7 && /1–7 OF 5,078/.test(text(wb)), text(wb).slice(0, 200));
+  check('members: a short window lists fewer, never under six (W-17)', wb.document.querySelectorAll('#workspace tbody tr').length === 7 && /1 TO 7 OF 5,078/.test(text(wb)), text(wb).slice(0, 200));
   await press(wb, 'NEXT');
-  check('members: the next page follows the page size', /8–14 OF 5,078/.test(text(wb)) && /PAGE 2 OF 726/.test(text(wb)));
+  check('members: the next page follows the page size', /8 TO 14 OF 5,078/.test(text(wb)) && /PAGE 2 OF 726/.test(text(wb)));
   wb = await open('#guild/members', { terminal_guild_members: big });
   const n = wb.__CALLS__.length;
   await type(wb, 'Find a member', 'longname');
   const rows = [...wb.document.querySelectorAll('#workspace tbody tr')];
-  check('members: FIND reaches a member far past the first page', rows.length === 1 && /REGINALD-BENNETT-LONGNAME 1-6321/.test(rows[0].textContent) && /1–1 OF 1/.test(text(wb)) && /ALL 1OFFICERS/.test(text(wb)), text(wb).slice(0, 200));
+  check('members: FIND reaches a member far past the first page', rows.length === 1 && /REGINALD-BENNETT-LONGNAME 1-6321/.test(rows[0].textContent) && /1 TO 1 OF 1/.test(text(wb)) && /ALL 1OFFICERS/.test(text(wb)), text(wb).slice(0, 200));
   check('members: FIND filters what was read, it asks the backend nothing (only the shown rows\' stored ore is read)', wb.__CALLS__.slice(n).every(c => c.command === 'mcp_object_records'), wb.__CALLS__.slice(n).map(c => c.command).join());
   const name = rows[0].querySelector('th .sui-text-label'), seen = rows[0].lastChild.previousSibling;
   check('members: a long name gives way with an ellipsis and keeps its full words', name.classList.contains('el') && name.title === 'Reginald-Bennett-Longname 1-6321');
@@ -428,7 +428,7 @@ check('members: the attacked filter', /1–2 OF 2/.test(text(w)) && /MARROW 1-90
   await type(wb, 'Find a member', '9-6321');
   check('members: FIND by fleet id is exact across the whole roster', wb.document.querySelectorAll('#workspace tbody tr').length === 1 && /1-6321/.test(text(wb)));
   await type(wb, 'Find a member', 'member-50');
-  check('members: a broad FIND pages through every match', /1–15 OF 89/.test(text(wb)), text(wb).slice(0, 120));
+  check('members: a broad FIND pages through every match', /1 TO 15 OF 89/.test(text(wb)), text(wb).slice(0, 120));
 }
 let went = []; w.Shell.go = h => went.push(h);
 w.document.querySelector('#workspace td.sx-door a.door:not(.sx-planet-door)').click();
@@ -486,7 +486,7 @@ check('admit: a failed queue read is shown', /NO GUILD LOGIN/.test(text(w)));
 /* ── Ranks, buying a rank ────────────────────────────────────────────── */
 w = await open('#guild/members/ranks');
 t = text(w);
-check('ranks: who may do what, officers, admins', tab(w) === 'MEMBERS' && /POST A RALLYRANK 1–5/.test(t) && /PUBLISH A PLANRANK 1–3/.test(t) && /OFFICERS · 15/.test(t) && /ADMINS · 10/.test(t) && /SABLE 1-12\s*OWNER/.test(t) && /TERN 1-61\s*ADMIN/.test(t));
+check('ranks: who may do what, officers, admins', tab(w) === 'MEMBERS' && /POST A RALLYRANK 1 TO 5/.test(t) && /PUBLISH A PLANRANK 1 TO 3/.test(t) && /OFFICERS · 15/.test(t) && /ADMINS · 10/.test(t) && /SABLE 1-12\s*OWNER/.test(t) && /TERN 1-61\s*ADMIN/.test(t));
 {
   /* D15 (round 3): "OFFICERS · 15" and "ADMINS · 10" listed eight rows and no way to the rest. Every one is a row now, in a box that scrolls. */
   const boxes = [...w.document.querySelectorAll('#workspace .sx-sec')], off = boxes.find(b => /^OFFICERS · /.test(b.textContent)), adm = boxes.find(b => /^ADMINS · /.test(b.textContent));
@@ -826,7 +826,7 @@ const sale = acts.find(x => x.action === 'rank_sale');
 check('settings: SAVE MONEY names the three changes', /^SAVE MONEY · 3 CHANGES/.test(t) && acts.map(x => x.action).join() === 'convert_in_fee,rank_sale,primary_reactor', t);
 check('settings: the rank sale is previewed whole: base, step, best rank, who may buy in', !!sale && sale.args.base === 30000000 && sale.args.step === 1000000 && sale.args.minimum_rank === 40 && sale.args.join_enabled === true, JSON.stringify(sale));
 check('settings: fee in says what 1 α buys before and after', /FEE IN · 1% →\s*2%\s*1 α BUYS 14\.487 → 14\.341 HYDRO/.test(t), t);
-check('settings: non-members buying in: anyone, where they land, what the rank gives and costs', /NON-MEMBERS BUY IN · OFF →\s*ON\s*ANYONE · NO INVITE, NO STAKE/.test(t) && /THEY LAND\s*RANK 101–40 · OH ENTRY 4-9/.test(t) && /RANK 40 GIVES\s*NO RIGHT/.test(t) && /101 → 40 COSTS\s*3,660 HYDRO · TO THE TREASURY/.test(t), t);
+check('settings: non-members buying in: anyone, where they land, what the rank gives and costs', /NON-MEMBERS BUY IN · OFF →\s*ON\s*ANYONE · NO INVITE, NO STAKE/.test(t) && /THEY LAND\s*RANK 101 TO 40 · OH ENTRY 4-9/.test(t) && /RANK 40 GIVES\s*NO RIGHT/.test(t) && /101 → 40 COSTS\s*3,660 HYDRO · TO THE TREASURY/.test(t), t);
 check('settings: a new primary reactor moves staked joins; your infusions stay', /PRIMARY REACTOR · 3-1 →\s*CINDER 3-2\s*STAKED JOINS MOVE THERE/.test(t) && /MEMBERS' INFUSIONS\s*STAY · YOURS 28,438 α IN 3-1/.test(t) && /SAVE 3/.test(t), t);
 await sign(w, 'SAVE 3');
 check('settings: SAVE 3 signs each change in turn', calls(w, 'terminal_guild_admin').map(c => c.args.action).join() === 'convert_in_fee,rank_sale,primary_reactor' && /SAVED 3/.test(float(w)), float(w));
@@ -851,7 +851,7 @@ check('settings: SAVE JOINING · 4 CHANGES', /^SAVE JOINING · 4 CHANGES/.test(t
 check('settings: the stake binds direct joins, the invited skip it, and it moves to the primary', /STAKE TO JOIN · NEVER →\s*500α\s*DIRECT JOINS · INVITED SKIP IT/.test(t) && /THEIR STAKE MOVES TO\s*HYDRO CORE 3-1 · THE PRIMARY/.test(t), t);
 check('settings: who may invite to any member, and the invitation already sent', /WHO MAY INVITE · BY RIGHT →\s*ANY MEMBER\s*EVERY MEMBER MAY · 5,078/.test(t) && /SENT ALREADY\s*REED'S INVITATION STANDS/.test(t), t);
 check('settings: closing requests strands those who asked, by name', /WHO MAY ADMIT · BY RIGHT →\s*CLOSED\s*NONE MAY ASK · OSPREY AND FLINT STRANDED/.test(t), t);
-check('settings: a better entry rank: what joiners get, who they outrank, and what rank 50 then costs', /ENTRY RANK · 101 →\s*60\s*JOINERS LAND AT 60 · NO RIGHT AT 60/.test(t) && /MEMBERS AT 61–101\s*5 KEEP THEIR RANK · NEWCOMERS OUTRANK THEM/.test(t) && /RANK 50, BOUGHT\s*2,550 → 295 HYDRO/.test(t), t);
+check('settings: a better entry rank: what joiners get, who they outrank, and what rank 50 then costs', /ENTRY RANK · 101 →\s*60\s*JOINERS LAND AT 60 · NO RIGHT AT 60/.test(t) && /MEMBERS AT 61 TO 101\s*5 KEEP THEIR RANK · NEWCOMERS OUTRANK THEM/.test(t) && /RANK 50, BOUGHT\s*2,550 → 295 HYDRO/.test(t), t);
 await sign(w, 'SAVE 4');
 a = calls(w, 'terminal_guild_admin').map(c => c.args);
 check('settings: SAVE 4 signs them in turn, each as previewed', a.map(x => x.action).join() === 'join_minimum,bypass_invite,bypass_request,entry_rank' && a[0].args.amount === 500000000 && a[1].args.level === 'member' && a[2].args.level === 'closed' && a[3].args.rank === 60 && /SAVED 4/.test(float(w)), JSON.stringify(a.map(x => x.args)));
@@ -967,32 +967,32 @@ check('held guild: from any member to by right: how many stop, who holds it by n
   const move = async (x, key, i) => { bands(x, key)[i].click(); await settle(x, 40); }, word = (x, key) => bar(x, key).children[2].textContent, asked = x => last(x, 'mcp_access_set').args;
   let x = await open('#guild/access'), xt = text(x);
   check('access: a tab of its own, each rank band with how many are in it', tab(x) === 'ACCESS' && /RANKPLAYERS112-324-516-501151–?-?1015,063/.test(xt.replace(/–/g, '-').replace('151-1015', '151-1015')) || /5,063/.test(xt), xt.slice(0, 300));
-  check('access: a bar reaches down as far as its rule; the words say the rank', on(x, 'spend') === 3 && word(x, 'spend') === '1–5' && on(x, 'seize') === 0 && word(x, 'seize') === 'NOBODY');
-  check('access: a right that needs another reaches no further than it (making tokens also spends)', word(x, 'mint') === '1–5' && bar(x, 'mint').children[2].classList.contains('sui-text-warning'));
+  check('access: a bar reaches down as far as its rule; the words say the rank', on(x, 'spend') === 3 && word(x, 'spend') === '1 TO 5' && on(x, 'seize') === 0 && word(x, 'seize') === 'NOBODY');
+  check('access: a right that needs another reaches no further than it (making tokens also spends)', word(x, 'mint') === '1 TO 5' && bar(x, 'mint').children[2].classList.contains('sui-text-warning'));
   check('access: the guild\'s own thresholds are in the same list, and only its owner moves them', word(x, 'rally') !== '' && bands(x, 'rally').every(b => b.tagName === 'SPAN') && bands(x, 'spend').every(b => b.tagName === 'A'));
   await move(x, 'members', 3); await move(x, 'power', 3);
-  check('access: a moved bar waits, in its own colour, and nothing is read or signed yet', word(x, 'members') === '1–50' && bands(x, 'members')[3].classList.contains('ac-new') && /2 CHANGES/.test(text(x)) && !calls(x, 'mcp_access_preview').length);
+  check('access: a moved bar waits, in its own colour, and nothing is read or signed yet', word(x, 'members') === '1 TO 50' && bands(x, 'members')[3].classList.contains('ac-new') && /2 CHANGES/.test(text(x)) && !calls(x, 'mcp_access_preview').length);
   await go(x, '#guild/access/stations');
   check('access: what is moved is kept from page to page', /2 CHANGES/.test(text(x)));
   await move2(x);
-  async function move2(y) { const row = y.document.querySelector('#workspace .ac-set[data-right="connect"]'); [...row.querySelectorAll('a')].find(a => a.textContent === '1–50').click(); await settle(y, 40); }
+  async function move2(y) { const row = y.document.querySelector('#workspace .ac-set[data-right="connect"]'); [...row.querySelectorAll('a')].find(a => a.textContent === '1 TO 50').click(); await settle(y, 40); }
   check('access: one press sets a right on every station of the guild; one that is so already is not a change', /4 CHANGES/.test(text(x)), text(x).slice(0, 200));
   await press(x, 'REVIEW'); await settle(x, 80);
   const sent = last(x, 'mcp_access_preview').args.changes;
   check('access: the review asks for exactly what was moved', JSON.stringify(sent.map(c => [c.object, c.right, c.rank])) === '[["0-1","members",50],["0-1","power",50],["4-3","connect",50],["4-40","connect",50]]', JSON.stringify(sent));
-  check('access: the ticket says from and to, who gains it, and one signature', /ADMIT AND REMOVE1–5 → 1–50/.test(float(x)) && /CONNECT PLAYERS · OH ENTRY1–5 → 1–50/.test(float(x)) && /MORE MAYILEX/.test(float(x)) && /SIGNSYOU · ONCE/.test(float(x)) && !calls(x, 'mcp_access_set').length, float(x));
+  check('access: the ticket says from and to, who gains it, and one signature', /ADMIT AND REMOVE1 TO 5 → 1 TO 50/.test(float(x)) && /CONNECT PLAYERS · OH ENTRY1 TO 5 → 1 TO 50/.test(float(x)) && /MORE MAYILEX/.test(float(x)) && /SIGNSYOU · ONCE/.test(float(x)) && !calls(x, 'mcp_access_set').length, float(x));
   await sign(x, 'SET'); await finish(x);
   check('access: it signs what was reviewed, and nothing waits after', asked(x).reviewed === 'd'.repeat(64) && asked(x).changes.length === 4 && !/CHANGES/.test(text(x)), text(x).slice(0, 200));
 
   x = await open('#guild/access'); await move(x, 'spend', 2);
-  check('access: pressing the last rank it reaches draws it back by one', word(x, 'spend') === '1–3' && bands(x, 'spend')[2].classList.contains('ac-gone'));
-  await press(x, 'DISCARD'); check('access: discard puts every bar back', word(x, 'spend') === '1–5' && !/CHANGE/.test(text(x)));
+  check('access: pressing the last rank it reaches draws it back by one', word(x, 'spend') === '1 TO 3' && bands(x, 'spend')[2].classList.contains('ac-gone'));
+  await press(x, 'DISCARD'); check('access: discard puts every bar back', word(x, 'spend') === '1 TO 5' && !/CHANGE/.test(text(x)));
   await move(x, 'spend', 4); await press(x, 'REVIEW'); await settle(x, 80);
-  check('access: everyone is said as everyone, sent as every rank there will be, and warned of', last(x, 'mcp_access_preview').args.changes[0].rank === 'all' && /SPEND THE TREASURY1–5 → EVERYONE/.test(float(x)) && /Anyone who joins gets this/.test(float(x)), float(x));
+  check('access: everyone is said as everyone, sent as every rank there will be, and warned of', last(x, 'mcp_access_preview').args.changes[0].rank === 'all' && /SPEND THE TREASURY1 TO 5 → EVERYONE/.test(float(x)) && /Anyone who joins gets this/.test(float(x)), float(x));
 
   const shut = a => ({ ...w0.__FIX__.mcp_access(a), setter: { none_held: true, who_can: '1-12', who_name: 'Sable', words: 'needs Sable (Admin on 0-1)' } });
   x = await open('#guild/access', { mcp_access: shut }); xt = text(x);
-  check('access: somebody who cannot set it sees what they may do, why, and who can give the rest', bands(x, 'spend').every(b => b.tagName === 'SPAN') && /YOU MAY · 6/.test(xt) && /JOIN RULESRANK 1–5/.test(xt) && /WHO CAN GIVE ITSABLE 1-12OWNER/.test(xt), xt.slice(-500));
+  check('access: somebody who cannot set it sees what they may do, why, and who can give the rest', bands(x, 'spend').every(b => b.tagName === 'SPAN') && /YOU MAY · 6/.test(xt) && /JOIN RULESRANK 1 TO 5/.test(xt) && /WHO CAN GIVE ITSABLE 1-12OWNER/.test(xt), xt.slice(-500));
   x = await open('#guild/access', { mcp_access: () => { throw 'the guild could not be read: timeout'; } });
   check('access: an unread guild says so with a retry, never as nobody', /COULD NOT BE READ: TIMEOUT/.test(text(x)) && !/NOBODY/.test(text(x)) && !!by(x, '#workspace a', 'TRY AGAIN'));
   x = await open('#guild/access', { mcp_access: a => ({ ...w0.__FIX__.mcp_access(a), ranks: null }) });
@@ -1371,7 +1371,7 @@ for (const h of ['#guild', '#guild/command/rally', '#guild/command/rally/%24r1',
   /* W2: the plan page was one line, "NO WAR PLAN"; priority said "NO PRIORITY" and "NOT SET" both. */
   const bare = { mcp_guild_command: a => Object.assign(w0.__FIX__.mcp_guild_command(a), { plans: [], priority: null }) };
   const wp = await open('#guild/command/plan', bare);
-  check('plan: with none published the page holds its state, who publishes and the war as it stands (W2)', /WAR PLANNOT PUBLISHED/.test(text(wp)) && /PUBLISHESRANK 1–3/.test(text(wp)) && /YOUMAY PUBLISH/.test(text(wp)) && /WAR · WHOLE GUILD · SINCE/.test(text(wp)) && /OUR RAIDS1,123/.test(text(wp)) && !/NO WAR PLAN/.test(text(wp)), text(wp).slice(0, 400));
+  check('plan: with none published the page holds its state, who publishes and the war as it stands (W2)', /WAR PLANNOT PUBLISHED/.test(text(wp)) && /PUBLISHESRANK 1 TO 3/.test(text(wp)) && /YOUMAY PUBLISH/.test(text(wp)) && /WAR · WHOLE GUILD · SINCE/.test(text(wp)) && /OUR RAIDS1,123/.test(text(wp)) && !/NO WAR PLAN/.test(text(wp)), text(wp).slice(0, 400));
   check('plan: the war box there is measured by its own column', !!wp.document.querySelector('#workspace .gd-main .gd-war .gd-tiles'));
   const wq = await open('#guild/command/priority', bare);
   check('priority: an empty list says so once (W2)', /NO PRIORITY/.test(text(wq)) && !/NOT SET/.test(text(wq)), text(wq));

@@ -475,7 +475,7 @@ p = await open(w, '#lab/dossier/4-12'); t = txt(p);
 check('a substation: its name, SUBSTATION as its kind, whose it is, power as the first reading, connections', p.querySelector('.sx-dossier-name[role="heading"]').textContent === 'NORTH RING' && txt(kind(w)) === 'SUBSTATION' && kind(w).classList.contains('sui-text-accent') && /^4-12 ?· OWNER ?MERIDIAN ?YOURS$/.test(state(w)) && /^POWER1\.5KWOF2\.7KWSPARE1\.2KW$/.test(txt(sec(w, 'POWER'))) && /^CONNECTIONS108CONNECTEDEACH GETS25W$/.test(txt(sec(w, 'CONNECTIONS')))
   && acts(w).join() === 'OPEN IN ENERGY,ADD POWER,OWNER MERIDIAN', state(w) + ' / ' + txt(sec(w, 'POWER')));
 check('…its chain record is shut behind the link at the end of ACTIONS', !p.querySelector('.sx-dossier-chain') && actBox(w).querySelector('.sx-dossier-acts').lastElementChild.classList.contains('sx-dossier-chaindoor') && secs(w).join() === 'POWER,CONNECTIONS,GUILDS ON IT,WHO MAY,OWNER,ACTIONS');
-check('…who may do what on it, what you may, and the way to its Access', /^WHO MAYCONNECTRANK 1–50GIVE ITS POWERRANK 1CAP AND NAMENOBODYBY NAME0YOU MAY1 OF 4ACCESS$/.test(txt(sec(w, 'WHO MAY'))) && [...sec(w, 'WHO MAY').querySelectorAll('a')].at(-1).getAttribute('href') === '#energy/stations/4-12/access', txt(sec(w, 'WHO MAY')));
+check('…who may do what on it, what you may, and the way to its Access', /^WHO MAYCONNECTRANK 1 TO 50GIVE ITS POWERRANK 1CAP AND NAMENOBODYBY NAME0YOU MAY1 OF 4ACCESS$/.test(txt(sec(w, 'WHO MAY'))) && [...sec(w, 'WHO MAY').querySelectorAll('a')].at(-1).getAttribute('href') === '#energy/stations/4-12/access', txt(sec(w, 'WHO MAY')));
 check('…and the guilds that live on it', /^GUILDS ON IT · 2ENTRY OFNO GUILDTIDEWRIGHT61OUTER HARBOUR1 OFF40NO GUILD7$/.test(txt(sec(w, 'GUILDS ON IT'))), txt(sec(w, 'GUILDS ON IT')));
 {
   const n = await start({ terminal_guild_banks: { at_ms: Date.now(), height: 1, banks: [{ guild_id: '0-2', name: 'Tidewright', tag: 'TW', token_name: '', denom: 'uguild.0-2', supply: 0, collateral: 0, ratio: null }] } });
@@ -492,7 +492,7 @@ check('a fleet (objects.js): FLEET · AWAY, where, whose, home open while away; 
 await press(w, p, 'WATCH');
 check('a fleet opens on the map by fleet id', last(w, 'mcp_raid_view_open')?.args.fleetId === '9-88' || w.location.hash === '#map/9-88');
 p = await open(w, '#lab/dossier/10-3');
-check('a provider: rate, range, access', /OPEN/.test(state(w)) && /^OFFERRATE12 μαPOWER100W – 5KWFOR1H – 10DACCESSOPEN$/i.test(txt(sec(w, 'OFFER'))), txt(sec(w, 'OFFER')));
+check('a provider: rate, range, access', /OPEN/.test(state(w)) && /^OFFERRATE12 μαPOWER100W TO 5KWFOR1H TO 10DACCESSOPEN$/i.test(txt(sec(w, 'OFFER'))), txt(sec(w, 'OFFER')));
 p = await open(w, '#lab/dossier/11-3');
 check('an agreement: provider, power, blocks left', /^POWER500WPROVIDER10-3$/.test(txt(sec(w, 'POWER'))) && /^ENDSAT BLOCK2,613,040BLOCKS LEFT600$/.test(txt(sec(w, 'ENDS'))), txt(p));
 p = await open(w, '#lab/dossier/3-12');

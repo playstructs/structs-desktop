@@ -166,7 +166,8 @@
     /* A shut button says why in its name (an accessible name, not a line of text). */
     const name = plain(K.up(opts.off && opts.why ? (opts.said || label) + ' · ' + opts.why : opts.said || label));
     a.href = '#'; a.setAttribute('role', 'button'); a.setAttribute('aria-label', name); a.title = name;
-    a.append(K.ic(icon, 'md'));
+    /* energy, alpha and the ambits are SUI sprites, not Structicons (a Structicon of that name draws nothing). */
+    a.append(SPRITE.has(icon) ? K.sic(icon) : K.ic(icon, 'md'));
     a.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); if (!a.hasAttribute('aria-disabled')) act(e); });
     if (opts.off) K.disable(a, true);
     if (opts.key) a.dataset.act = opts.key;

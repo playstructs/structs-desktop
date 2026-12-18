@@ -367,7 +367,7 @@ w = await boot({ search: '?planet=2-223&label=raid-2-223', fix: { mcp_roster: { 
   mcp_object_records: a => ({ records: (a.ids || []).map(id => (id === '1-194' ? { id, record: { Player: { id, substationId: '' }, gridAttributes: { capacity: '1000', load: '5000', structsLoad: '0' } } } : { id, error: 'object not found', absent: true })) }) } });
 await settle(w, 200);
 await press(w, 'Explore a new planet'); await settle(w, 80);
-check('R10G EXPLORE: an offline player is refused: YOU ONLINE NO, the chain\'s words, EXPLORE shut', /YOU ONLINE NO · OFFLINE DUE TO POWER/.test(words(w, ticket(w))) && /REFUSED player \(1-194\) is offline due to power/.test(words(w, ticket(w)))
+check('R10G EXPLORE: an offline player is refused: YOU ONLINE NO, the chain\'s words, EXPLORE shut', /YOU ONLINE NO · OFFLINE DUE TO POWER/.test(words(w, ticket(w))) && /REFUSED player \( ?1-194 ?\) is offline due to power/.test(words(w, ticket(w)))
   && [...ticket(w).querySelectorAll('.sui-screen-btn')].find(b => b.textContent === 'EXPLORE').getAttribute('aria-disabled') === 'true', words(w, ticket(w)));
 
 /* (F) An Action Bar act waits here on its ticket: the verb signs it, CANCEL answers the map "not sent". */
@@ -414,7 +414,7 @@ check('M9 …the odds unread: the backend\'s words, no health guessed', /THE HIT
   w = await boot({ search: '?planet=2-224&label=raid-2-224', fix: { mcp_raid_race: RACE } });
   engine(w); await settle(w, 300);
   check('R4 RESPOND: the race in seconds, the raider\'s proof at our rate (theirs is unknowable) against your three signs (3 blocks)',
-    /RACE · SECONDS AT OUR RATE 0 · 45 · 90 KESTREL 40–90 S YOU 16 S 1 POWER OFF/.test(words(w, drawer(w))) && calls(w, 'mcp_raid_race').some(c => c.args.planetId === '2-224' && !c.args.raiderId), words(w, drawer(w)));
+    /RACE · SECONDS AT OUR RATE 0 · 45 · 90 KESTREL 40 TO 90 S YOU 16 S 1 POWER OFF/.test(words(w, drawer(w))) && calls(w, 'mcp_raid_race').some(c => c.args.planetId === '2-224' && !c.args.raiderId), words(w, drawer(w)));
   { const fills = $$(w, '.mw-drawer [data-race] .mw-race-fill'); check('…the bars on one scale: theirs from 44% to the end, yours from 0', fills.length === 2 && fills[0].style.left === '44.4%' && fills[0].style.width === '55.6%' && parseFloat(fills[1].style.left) === 0 && fills[1].classList.contains('mod-you'), fills.map(f => f.style.cssText).join(' | ')); }
   w = await boot({ search: '?planet=2-224&label=raid-2-224', fix: { mcp_raid_race: () => { throw new Error('Planet 2-224 unreadable: timeout'); } } });
   engine(w); await settle(w, 300);
@@ -423,16 +423,16 @@ check('M9 …the odds unread: the backend\'s words, no health guessed', /THE HIT
   /* Your raid: the chain's difficulty and when it lands at your rate, in the raid cell. */
   w = await boot({ search: '?planet=2-8841&label=raid-2-8841', fix: { mcp_raid_race: a => Object.assign(RACE(a), { raider: { player_id: '1-271', fleet_id: '9-271', ours: true }, their_rate_hps: 1.2e9, est_seconds_at_their_rate: 64, est_range_at_their_rate: [40, 90], answer_basis: 'their_rate', difficulty_now: 9 }) } });
   engine(w); await settle(w, 300);
-  check('R4 your raid: PROOF DIFFICULTY 9 · IN 40–90 S, the canvas\' words', /PROOF DIFFICULTY 9 · IN 40–90 S RETREAT$/.test(words(w, cell(w, 'raid'))), words(w, cell(w, 'raid')));
+  check('R4 your raid: PROOF DIFFICULTY 9 · IN 40 TO 90 S, the canvas\' words', /PROOF DIFFICULTY 9 · IN 40 TO 90 S RETREAT$/.test(words(w, cell(w, 'raid'))), words(w, cell(w, 'raid')));
 
   /* THE raid ticket: PROOF ON ARRIVAL and THEY CAN ANSWER FOR, from the race for the lead picked. */
   w = await boot({ search: '?planet=2-8840&label=raid-2-8840', fix: { mcp_raid_race: a => Object.assign(RACE(a), { status: 'arriving', age_blocks: null, difficulty_now: null, proof_bits: null, raider: { player_id: a.raiderId, fleet_id: null, ours: true },
     est_range_at_our_rate: a.raiderId === '1-271' ? [20, 50] : [40, 90], answer_window_seconds: a.raiderId === '1-271' ? 20 : 240, answer_basis: 'their_rate' }) } });
   await press(w, 'Move your fleet here'); await settle(w, 160);
-  check('R4 the raid ticket: PROOF ON ARRIVAL ≈ 40–90 S · THEY CAN ANSWER FOR ≈ 4 MIN (for the lead, from arrival)', /MOVE CHARGE NONE PROOF ON ARRIVAL ≈ 40–90 S THEY CAN ANSWER FOR ≈ 4 MIN CANCEL RAID · 124 ORE · NO CHARGE$/.test(words(w, ticket(w)))
+  check('R4 the raid ticket: PROOF ON ARRIVAL ~40 TO 90 S · THEY CAN ANSWER FOR ~4 MIN (for the lead, from arrival)', /MOVE CHARGE NONE PROOF ON ARRIVAL ~40 TO 90 S THEY CAN ANSWER FOR ~4 MIN CANCEL RAID · 124 ORE · NO CHARGE$/.test(words(w, ticket(w)))
     && calls(w, 'mcp_raid_race').some(c => c.args.planetId === '2-8840' && c.args.raiderId === '1-194'), words(w, ticket(w)));
   { const sel = $(w, '.mw-ticket select'); sel.value = '1-271'; sel.dispatchEvent(new w.Event('change')); await settle(w, 160); }
-  check('…another lead: its own race', /PROOF ON ARRIVAL ≈ 20–50 S THEY CAN ANSWER FOR ≈ 20 S/.test(words(w, ticket(w))) && calls(w, 'mcp_raid_race').some(c => c.args.raiderId === '1-271'), words(w, ticket(w)));
+  check('…another lead: its own race', /PROOF ON ARRIVAL ~20 TO 50 S THEY CAN ANSWER FOR ~20 S/.test(words(w, ticket(w))) && calls(w, 'mcp_raid_race').some(c => c.args.raiderId === '1-271'), words(w, ticket(w)));
 
   /* IN REACH: a weapon armed in the map opens it beside the map, with the rules' odds; a row opens FIRE's ticket. */
   const REACH = a => ({ planet_id: a.planetId, owner: '1-88', struct_id: a.structId, struct_type: 'Stealth Bomber', struct_ambit: 'air', weapon: a.weapon, weapon_name: 'guidedWeaponry', damage: 2, shots: 1, charge: 5, control: 'guided',
@@ -461,7 +461,7 @@ check('M9 …the odds unread: the backend\'s words, no health guessed', /THE HIT
   w = await boot({ search: '?planet=2-8841&label=raid-2-8841', fix: { mcp_in_reach: a => Object.assign(REACH(a), { targets: [], out_of_reach: 4, beyond_line: 3, reach_rule: 'neighbours', ready: false, refusal: 'player (1-194) is offline due to power' }) } });
   engine(w); await settle(w, 200);
   from(w, { type: 'rv-armed', struct: '5-271', action: 'attack', weapon: 'primary' }); await settle(w, 120);
-  check('R10G IN REACH: the refusal in the chain\'s words, nothing in reach, and what stands beyond the line', /REFUSED player \(1-194\) is offline due to power/.test(words(w, drawer(w))) && /NOTHING IN REACH/.test(words(w, drawer(w))) && /3 BEYOND · ONLY THE FLEETS NEXT TO YOURS/.test(words(w, drawer(w))), words(w, drawer(w)));
+  check('R10G IN REACH: the refusal in the chain\'s words, nothing in reach, and what stands beyond the line', /REFUSED player \( ?1-194 ?\) is offline due to power/.test(words(w, drawer(w))) && /NOTHING IN REACH/.test(words(w, drawer(w))) && /3 BEYOND · ONLY THE FLEETS NEXT TO YOURS/.test(words(w, drawer(w))), words(w, drawer(w)));
 }
 
 /* ── AS: a siege (mcp_siege_plan): the ladder drawer, the FIRE ticket into a guard, YOUR SIEGE in the raid cell ── */
@@ -470,7 +470,7 @@ check('M9 …the odds unread: the backend\'s words, no health guessed', /THE HIT
   engine(w); await settle(w, 200);
   from(w, { type: 'rv-armed', struct: '5-2920', action: 'attack', weapon: 'primary' }); await settle(w, 160);
   check('AS: a weapon armed at a shut planet opens the siege ladder: aim at their Command Ship, who soaks in order with shots, what cannot block, one shot, the others, the charge race',
-    /^WHO SOAKS THE SHOT · IN ORDER SHOTS AIM AT CMD SHIP 5-2207 · 6\/6 · LAND 1 TANK 5-2219 1\/3 NEXT 1 2 TANK 5-2231 3\/3 THEN 2 3 CMD SHIP 5-2207 6\/6 THEN 3 – PURSUIT FTR 5-2240 3\/3 AIR · NO A SHOT 2 DMG · ALWAYS HITS · 0 BACK OTHERS STEALTH BMR 1 BACK · TANK DIES CHARGE RACE · MIN 0 · 4 · 7 YOU · 6 × 5 ≈ 3 MIN YOUR PROOF 45–100 S THEM · 3 × 3 DIES ON 1ST ≈ 48 S THEY REBUILD 2–4 MIN$/.test(words(w, drawer(w)))
+    /^WHO SOAKS THE SHOT · IN ORDER SHOTS AIM AT CMD SHIP 5-2207 · 6\/6 · LAND 1 TANK 5-2219 1\/3 NEXT 1 2 TANK 5-2231 3\/3 THEN 2 3 CMD SHIP 5-2207 6\/6 THEN 3 – PURSUIT FTR 5-2240 3\/3 AIR · NO A SHOT 2 DMG · ALWAYS HITS · 0 BACK OTHERS STEALTH BMR 1 BACK · TANK DIES CHARGE RACE · MIN 0 · 4 · 7 YOU · 6 TIMES 5 ~3 MIN YOUR PROOF 45 TO 100 S THEM · 3 TIMES 3 DIES ON 1ST ~48 S THEY REBUILD 2 TO 4 MIN$/.test(words(w, drawer(w)))
     && calls(w, 'mcp_siege_plan').some(c => c.args.planetId === '2-111076' && /^1-\d+$/.test(c.args.lead)), words(w, drawer(w)));
   { const fills = $$(w, '.mw-drawer .mw-race .mw-race-fill'); check('…the race on one scale (7 min): your shots from 0, their rebuild after their Command Ship dies', fills.length === 4 && parseFloat(fills[0].style.left) === 0 && fills[0].classList.contains('mod-you') && fills[3].classList.contains('mod-raider') && fills[3].style.left === fills[1].style.left, fills.map(f => f.className + ' ' + f.style.cssText).join(' | ')); }
   await press(w, 'Fire at their Command Ship'); await settle(w, 120);

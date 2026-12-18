@@ -83,6 +83,8 @@
     const value = ratio ? 'LOAD ' + ratio[1] + (ratio[2] === '—' ? '' : ' · CAP ' + ratio[2]) : r.value;
     const row = K.tight(K.L(K.up(r.label), 'hint'), K.sp(), a == null ? K.L(K.up(value), tone) : K.alpha(a));
     row.firstChild.style.flex = 'none'; row.lastChild.style.marginLeft = 'auto'; row.style.flexWrap = 'wrap'; row.style.columnGap = 'var(--spacing-sm)'; row.dataset.fact = String(r.label || '').toLowerCase();
+    /* A long value (LOAD 9.2KW · CAP 2.88KW) wraps between its words in a narrow column; it was cut at the edge. */
+    if (a == null) { row.lastChild.classList.add('ms-wrap'); row.lastChild.style.textAlign = 'end'; }
     if (!r.state) return row;
     row.dataset.state = String(r.state);
     /* The state is words in its tone, under the reading, and wraps in a narrow column (a badge cannot, and ran past it). */
