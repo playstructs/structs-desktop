@@ -177,7 +177,7 @@
         askTile('HEADROOM', K.watts(e.headroom_mw), 'OF ' + ws(e.supply_mw), R.outlook(me), e.headroom_mw < 0 ? 'destructive' : null),
         soon ? askTile('RUNS SHORT', soon.short_in_secs > 0 ? when(soon.short_in_secs) : 'NOW', K.up(placeName(g.by, soon)), R.outlook(soon.id), soon.short_in_secs > 0 ? 'warning' : 'destructive') : askTile('RUNS SHORT', 'NOT TODAY', 'NOTHING SCHEDULED TO', R.outlook()),
         worst ? askTile('ONE LOSS TAKES', K.num(worst.dark), worst.dark === 1 ? 'PLAYER DOWN' : 'PLAYERS DOWN', R.lose(worst.subject.id, worst.id), 'destructive') : o.sources_unread ? askTile('ONE LOSS TAKES', '—', 'SOURCES UNREAD', R.lose(), 'warning') : askTile('ONE LOSS TAKES', 'NOBODY', 'DOWN WITH IT', R.lose()),
-        low ? askTile('SELLS FROM', priceWord(low.price) + 'α', 'A KW, A DAY', '#energy/market/sell', 'primary') : askTile('SELLS FROM', '—', 'NO OFFERS TO MATCH', '#energy/market/sell'));
+        low ? askTile('SELLS FROM', priceWord(low.price), 'A KW, A DAY', '#energy/market/sell', 'primary') : askTile('SELLS FROM', '—', 'NO OFFERS TO MATCH', '#energy/market/sell'));
 
       function outsOf(s) {
         const mine = g.allocations.filter(a => a.source === s.id).sort((a, b) => b.power_mw - a.power_mw), gone = (o.gone || []).filter(x => x.source === s.id);
@@ -223,7 +223,7 @@
         const rows = [], row = (use, takes, gets, tone, verb, to) => rows.push([use, takes, K.L(gets, tone), K.link(verb, to, tone === 'primary' ? 'primary' : 'accent')]);
         if (soon && soon.kind === 'substation' && soon.fix_mw > 0) row('KEEP ' + K.up(placeName(g.by, soon)) + ' ON', W(soon.fix_mw), few(soon.players, 'PLAYER') + ' PAST TODAY', 'primary', 'GIVE', R.give(soon.id, soon.fix_mw));
         for (const s of g.stations.filter(x => (x.ours || x.id === o.home) && x.dark > 0).sort((a, b) => b.dark - a.dark).slice(0, 2)) row('BRING BACK ' + K.up(G.stationTitle(s) || s.id), '—', few(s.dark, 'PLAYER') + ' OFF NOW', null, 'GIVE', ROUTE.into(s.id) + '?need=' + Math.ceil(Number(s.dark_need_mw) / 1000));
-        row('SELL IT', 'ANY', low ? 'FROM ' + low.price.toLocaleString('en-US', { maximumSignificantDigits: 3 }) + ' ALPHA A KW, A DAY' : 'NO PRICE TO MATCH', null, 'SELL', '#energy/market/sell');
+        row('SELL IT', 'ANY', low ? 'FROM ' + K.alphaWord(Number(Number(low.price).toPrecision(3))) + ' A KW, A DAY' : 'NO PRICE TO MATCH', null, 'SELL', '#energy/market/sell');
         const en = rep && !rep.unread ? rep.energy : null;
         if (en && known(en.supportable_more)) row('MORE REPLICANTS', '—', K.num(en.supportable_more) + ' FIT ALREADY', null, 'REPLICATE', '#armada/replicate');
         if (worst && worst.left_mw < 0 && worst.subject.id === src.id) { const all = worst.power_mw; row('COVER LOSING ' + K.up(worst.name || worst.kind), W(all), few(worst.dark, 'PLAYER') + ' STAY ON' + (spareAll < all ? ' · ' + ws(all - spareAll) + ' SHORT' : ''), spareAll < all ? 'warning' : 'primary', 'SEE WHY', R.lose(worst.subject.id, worst.id)); }
@@ -392,7 +392,8 @@
     const lowest = (m, me) => offersOf(m, me)[0] || null;
     /* Three figures at most, whatever the price divides into (16,363.6… → 16.4K), never the float's whole tail. */
     const sig3 = v => Number(Number(v).toPrecision(3));
-    const priceWord = v => (!Number.isFinite(Number(v)) ? '—' : sig3(v) >= 1e6 ? sig3(sig3(v) / 1e6) + 'M' : sig3(v) >= 1e3 ? sig3(sig3(v) / 1e3) + 'K' : String(sig3(v)));
+    /* A price is Alpha a KW a day: grams, as a reading ("1.20kg", "250mg"). */
+    const priceWord = v => (!Number.isFinite(Number(v)) ? '—' : K.alphaWord(sig3(v)));
     /* Each offer a block: as wide as the power it gives, as high as its price, on a scale of tens (the dearest can be
        thousands of times the cheapest). `take` fills what is asked of one offer; `mine` is your own block among them. Widths are
        by square root once one offer would hide the rest: the figures are on the rows. */
@@ -407,7 +408,7 @@
         let run = 0;
         list.forEach((o, i) => {
           const a = Math.round(X0 + run * sx), wide = Math.max(3, Math.round(size(o.mw) * sx) - 2), top = y(o.price), c = o.you ? ON : SIDE;
-          const b = svg('rect', { x: a + 1, y: top, width: wide, height: bot - top, fill: c, 'fill-opacity': o.you ? 0.5 : 0.25 }, o.name + ', up to ' + ws(o.mw) + ', ' + priceWord(o.price) + ' Alpha a KW a day');
+          const b = svg('rect', { x: a + 1, y: top, width: wide, height: bot - top, fill: c, 'fill-opacity': o.you ? 0.5 : 0.25 }, o.name + ', up to ' + ws(o.mw) + ', ' + priceWord(o.price) + ' of Alpha a KW a day');
           if (onPick && !o.you) { b.classList.add('en-band'); b.addEventListener('click', () => onPick(o)); }
           marks.push(b, svg('rect', { x: a + 1, y: top, width: wide, height: 2, fill: c }));
           if (take && take.mw > 0 && take.id === o.id) marks.push(svg('rect', { x: a + 1, y: top, width: Math.max(2, Math.round(wide * (size(Math.min(take.mw, o.mw)) / size(o.mw)))), height: bot - top, fill: ON, 'fill-opacity': 0.6, 'pointer-events': 'none' }));
@@ -443,7 +444,7 @@
     /* The price the market has asked, as the app has sampled it: filled in when it has been read. */
     function priceMonth() {
       const box = holder(); K.put(box, K.loading('READING PRICES'));
-      S.chartSeries([{ source: 'market', metric: 'best' }], 2592000).then(r => { const s = ((r && r.series) || [])[0]; K.put(box, s && !s.error ? month(s.values || [], v => priceWord(v) + 'α', 'The lowest price asked, thirty days') : K.empty('PRICES COULD NOT BE READ')); }, () => K.put(box, K.empty('PRICES COULD NOT BE READ')));
+      S.chartSeries([{ source: 'market', metric: 'best' }], 2592000).then(r => { const s = ((r && r.series) || [])[0]; K.put(box, s && !s.error ? month(s.values || [], v => priceWord(v), 'The lowest price asked, thirty days') : K.empty('PRICES COULD NOT BE READ')); }, () => K.put(box, K.empty('PRICES COULD NOT BE READ')));
       return K.sec('LOWEST PRICE ASKED · 30 D', box);
     }
     /* The same power, every way there is to get it. */

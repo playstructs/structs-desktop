@@ -3,6 +3,7 @@
 // ranks to outsiders; the HUMAN count and fourteen-day sparks on another guild's tiles; the ORE column on the roster;
 // SEND and ASK as tickets in place.
 import { boot, text, calls, settle, check, done } from './_sx.mjs';
+import { readFileSync } from 'node:fs';
 
 const open = (hash, fix) => boot({ hash, rooms: ['guild'], fixtures: ['guild'], fix });
 const by = (w, sel, label) => [...w.document.querySelectorAll(sel)].find(n => n.textContent.trim() === label);
@@ -101,48 +102,50 @@ w = await open('#guild/members', { mcp_object_records: () => { throw 'LCD unreac
 await settle(w, 200);
 check('members: a failed ore read is —, with the reason on its title', oreOf('1-12') === '—' && w.document.querySelector('#workspace [data-ore="1-12"]').title === 'LCD unreachable');
 
-/* ── 6. SEND to a member: the ONE send ticket in place, by id (C3: the player page's SEND and ⌘K Send open it) ── */
-w = await open('#guild/members');
+/* ── 6. SEND to a member: the ONE send ticket in place, by id (C3: the player page's SEND and ⌘K Send open it) ──
+   10x: the ticket is room-messages.js ES.send (window.ConsoleSendTicket), the same one Messages opens: the Console loads
+   it after this room, so the guild room's page boots with it here. */
+const openS = (hash, fix) => boot({ hash, rooms: ['guild', 'messages'], fixtures: ['guild'], fix });
+const commit = w => [...w.document.querySelectorAll('.sx-float a.sui-screen-btn.sui-mod-primary')].pop();
+w = await openS('#guild/members');
 await settle(w, 150);
 w.ConsoleSendTicket('1-61', 'Tern');
-await settle(w, 150);
+await settle(w, 200);
 let f = float(w);
-check('member SEND: a ticket over the room shown, never the Assets room', w.location.hash === '#guild/members' && /SEND TO TERN 1-61/.test(f) && /TO TERN 1-61/.test(f) && /HELD2,418 ALPHA/.test(f) && !calls(w, 'mcp_send_lookup').length, w.location.hash + ' ' + f);
+check('member SEND: the shared ticket over the room, never the Assets room: SEND ALPHA TO TERN, the amount, FROM with what each holds', w.location.hash === '#guild/members' && /SEND ALPHA TO TERN/.test(f) && /TOTERN1-61/.test(f) && /YOU2,418g/.test(f) && /ORBITAL HYDRO TREASURY2,400g/.test(f) && !calls(w, 'mcp_send_lookup').length, w.location.hash + ' ' + f);
+check('member SEND: the unit after the field (g), the coins you hold named over it (ALPHA, HYDRO, TIDE); quick amounts; the commit shut until an amount', w.document.querySelector('.sx-float .ms-send-unit').textContent === 'g' && w.document.querySelector('.sx-float .ms-send-coins').textContent === 'ALPHAHYDROTIDE' && [...w.document.querySelectorAll('.sx-float [data-quick]')].map(c => c.dataset.quick).join(' ') === '10g 100g 1kg MAX' && commit(w).getAttribute('aria-disabled') === 'true' && /NAME AN AMOUNT/.test(f), f);
 await typeIn(w, '.sx-float', 'Amount to send', '5');
 f = float(w);
 const pv = last(w, 'mcp_ticket_preview');
-check('member SEND: the Assets room\'s preview, to the player id', pv.args.act === 'send' && pv.args.args.from === '1-194' && pv.args.args.denom === 'ualpha' && pv.args.args.to[0].player === '1-61' && pv.args.args.to[0].amount === 5000000 && /SIGNSSEND 1 · 1 SIGNATURE/.test(f) && /SIGNS ASYOU · 1-194 · YOUR VAULT/.test(f), JSON.stringify(pv.args) + ' ' + f);
-/* R4 #53: the amount on its own row, the picked coin's unit after it; the commit carries the plan. */
-{ const amt = w.document.querySelector('.sx-float .gd-amount');
-  check('R4 #53 member SEND: the amount stands on its own row ending with the picked unit, the commit reads the plan', !!amt && amt.textContent.trim() === 'ALPHA' && !!amt.querySelector('input[aria-label="Amount to send"]')
-    && !![...w.document.querySelectorAll('.sx-float a.sui-screen-btn.sui-mod-primary')].find(b => b.textContent === 'SEND 5 ALPHA TO TERN'), f); }
-await press(w, 'SEND 5 ALPHA TO TERN', '.sx-float');
+check('member SEND: the backend\'s preview, to the player id, from you', pv.args.act === 'send' && pv.args.args.from === '1-194' && pv.args.args.denom === 'ualpha' && pv.args.args.to[0].player === '1-61' && pv.args.args.to[0].amount === 5000000 && /SIGNS ASYOU · 1-194 · YOUR VAULT/.test(f) && /LEAVES2,413g/.test(f), JSON.stringify(pv.args) + ' ' + f);
+check('member SEND: the commit carries the plan', !!commit(w) && commit(w).textContent === 'SEND 5g TO TERN' && commit(w).getAttribute('aria-disabled') !== 'true', commit(w) && commit(w).textContent);
+await press(w, 'SEND 5g TO TERN', '.sx-float');
 await settle(w, 150);
 const sent = last(w, 'mcp_ticket_sign');
 check('member SEND: signed in place, the amount and the player as checked', !!sent && sent.args.act === 'send' && sent.args.args.to[0].player === '1-61' && sent.args.args.to[0].amount === 5000000 && /SENT 5 TO 1-61/.test(float(w)) && w.location.hash === '#guild/members', float(w));
-w = await open('#guild/members');
+w = await openS('#guild/members');
 await settle(w, 150);
-w.ConsoleSendTicket('1-61', 'Tern'); await settle(w, 150);
+w.ConsoleSendTicket('1-61', 'Tern'); await settle(w, 200);
 await typeIn(w, '.sx-float', 'Amount to send', '99999');
-check('member SEND: more than is held is said before anything is checked', /MORE THAN IS HELD/.test(float(w)));
-const radio = (l => l && (l.querySelector('input') || w.document.getElementById(l.htmlFor)))([...w.document.querySelectorAll('.sx-float label')].find(n => n.textContent.trim() === 'TIDE'));
-radio.checked = true; radio.dispatchEvent(new w.Event('change', { bubbles: true })); await settle(w, 320);
-check('member SEND: another coin you hold can be chosen', /HELD900 TIDE/.test(float(w)), float(w));
+check('member SEND: more than is held is said before anything is checked, and the commit stays shut', /LEAVESMORE THAN YOU HOLD/.test(float(w)) && commit(w).getAttribute('aria-disabled') === 'true' && !calls(w, 'mcp_ticket_preview').some(c => c.args.act === 'send'), float(w));
+const tide = [...w.document.querySelectorAll('.sx-float .ms-send-coins a')].find(a => a.textContent.trim() === 'TIDE');
+tide.click(); await settle(w, 320);
+check('member SEND: another coin you hold can be chosen: FROM and the title follow it; the figure typed stays and is checked again in that coin (r8 R7-9)', /YOU900 TIDE/.test(float(w)) && /SEND TIDE TO TERN/.test(float(w)) && w.document.querySelector('.sx-float input[aria-label="Amount to send"]').value === '99999' && /LEAVESMORE THAN YOU HOLD/.test(float(w)) && w.document.querySelector('.sx-float .ms-send-unit').textContent === 'TIDE', float(w));
+check('r3 R3-5: a source that holds none of the coin picked says NONE and is shut (the treasury holds no TIDE)', /ORBITAL HYDRO TREASURYNONE/.test(float(w)) && w.document.querySelector('.sx-float [data-from="0-1"] input').disabled, float(w));
 await typeIn(w, '.sx-float', 'Amount to send', '2');
-check('R4 #53 member SEND: the unit follows the coin picked, and so does the commit', w.document.querySelector('.sx-float .gd-amount').textContent.trim() === 'TIDE' && !![...w.document.querySelectorAll('.sx-float a.sui-mod-primary')].find(b => b.textContent === 'SEND 2 TIDE TO TERN'), float(w));
-check('member SEND: the token goes by its own denom', last(w, 'mcp_ticket_preview').args.args.denom === 'uguild.0-7' && last(w, 'mcp_ticket_preview').args.args.to[0].amount === 2000000);
-w = await open('#guild/members', { mcp_ticket_preview: a => ({ act: a.act, refusal: { words: 'Send not sent · this device may not move coins', code: 'rights' } }) });
+check('member SEND: the plan follows the coin picked', commit(w).textContent === 'SEND 2 TIDE TO TERN' && last(w, 'mcp_ticket_preview').args.args.denom === 'uguild.0-7' && last(w, 'mcp_ticket_preview').args.args.to[0].amount === 2000000, commit(w).textContent);
+w = await openS('#guild/members', { mcp_ticket_preview: a => ({ act: a.act, refusal: { words: 'Send not sent · this device may not move coins', code: 'rights' } }) });
 await settle(w, 150);
-w.ConsoleSendTicket('1-61', 'Tern'); await settle(w, 150);
+w.ConsoleSendTicket('1-61', 'Tern'); await settle(w, 200);
 await typeIn(w, '.sx-float', 'Amount to send', '1');
-check('member SEND: a refusal is said in the backend\'s own words', /SEND NOT SENT · THIS DEVICE MAY NOT MOVE COINS/.test(float(w)) && !calls(w, 'mcp_ticket_sign').length, float(w));
-check('member SEND: the ticket opener is shared for other pages', typeof w.ConsoleSendTicket === 'function');
-/* R4 #53 with the longest names: the plan keeps to what a button holds; the name stays whole on the TO row. */
-w = await open('#guild/members');
+check('member SEND: a refusal is said in the backend\'s own words and nothing signs', /SEND NOT SENT · THIS DEVICE MAY NOT MOVE COINS/.test(float(w)) && commit(w).getAttribute('aria-disabled') === 'true' && !calls(w, 'mcp_ticket_sign').length, float(w));
+check('member SEND: the ticket opener is shared for other pages, and this room draws none of its own', typeof w.ConsoleSendTicket === 'function' && !/function sendTicket/.test(readFileSync(new URL('../../frontend/console/room-guild.js', import.meta.url), 'utf8')));
+/* The longest names: the plan keeps to what a button holds; the name stays whole on the TO row. */
+w = await openS('#guild/members');
 await settle(w, 150);
-w.ConsoleSendTicket('1-73', 'Reginald-Bennett-Longname'); await settle(w, 150);
+w.ConsoleSendTicket('1-73', 'Reginald-Bennett-Longname'); await settle(w, 200);
 await typeIn(w, '.sx-float', 'Amount to send', '1234.5');
-check('R4 #53 member SEND to a long name: the commit says the amount and coin, the TO row the whole name', !![...w.document.querySelectorAll('.sx-float a.sui-mod-primary')].find(b => b.textContent === 'SEND 1,234.5 ALPHA') && /TOREGINALD-BENNETT-LONGNAME 1-73/.test(float(w)), float(w));
+check('member SEND to a long name: the commit says the amount, the TO row the whole name', commit(w).textContent === 'SEND 1,234.5g' && /TOREGINALD-BENNETT-LONGNAME1-73/.test(float(w)), float(w));
 
 /* ── 7. No address as text anywhere on the founders page ── */
 w = await open('#guild/command/founders');

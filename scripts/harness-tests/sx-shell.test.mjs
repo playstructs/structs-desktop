@@ -39,7 +39,7 @@ let pressed = 0;
 const r = w.Shell.ticket({ title: 'Mint', verb: 'MINT', rows: [['power', w.Kit.watts(1500), 'warning'], null], refused: 'Mint not sent · 9000α of 2.4Kα', sign: async () => { pressed++; } });
 await settle(w);
 const fl = d.querySelector('.sx-float');
-check('a refused ticket shows the refusal in its own words', /MINT NOT SENT · 9000α OF 2\.4Kα/.test(fl.textContent));
+check('a refused ticket shows the refusal in its own words (an α figure the backend still writes is said in grams)', /MINT NOT SENT · 9,000g OF 2\.40kg/.test(fl.textContent), fl.textContent);
 check('a refused ticket has no verb, only close', ![...fl.querySelectorAll('a')].some(a => a.textContent === 'MINT') && [...fl.querySelectorAll('a')].some(a => a.textContent === 'CLOSE'));
 check('a reading with its unit sits in a ticket row as a label', fl.querySelector('.sui-text-label.sui-text-warning .sui-unit')?.textContent === 'W');
 [...fl.querySelectorAll('a')].find(a => a.textContent === 'CLOSE').click();
@@ -355,17 +355,35 @@ check('merged: a command no room on screen answers still has an owner', (await g
   a.Shell.textSize('medium');
 
   // ── Review round 2 (2026-12-12) ──
-  // T-01: the α mark never takes a label's capitals, wherever the text came from
+  // T-01 → grams (owner 2026-12-18): an α figure, wherever the text came from, is said in grams, and the gram unit never
+  // takes a label's capitals (MG would be mg or Mg)
   const ws2 = da.getElementById('workspace');
   const raw = K.L('IT CAN TAKE 9.08Kα MORE, NOT 181.29KΑ'); ws2.append(raw);
   const late = K.L('x'); ws2.append(late); late.textContent = 'swept 4α from 4 players';
   const alert2 = K.failed(new Error('reactor 3-1 is at its stake cap: it can take 9.08Kα more')); ws2.append(alert2);
   await settle(a, 30);
-  const marks = n => [...n.querySelectorAll('.sx-a')].map(x => x.textContent).join('');
-  check('T-01: a lower-case α inside a capitalised label is kept in its own span (CSS would draw it Α)', marks(raw) === 'αα' && raw.textContent === 'IT CAN TAKE 9.08Kα MORE, NOT 181.29Kα' && /\.sx-a \{ text-transform: none/.test(css), raw.textContent);
-  check('T-01: …also when the text is set after the node was built, and in a refusal', marks(late) === 'α' && late.textContent === 'swept 4α from 4 players' && marks(alert2) === 'α');
-  check('T-01: K.alpha keeps one mark, and a name in Greek capitals is left alone', K.alpha(5).querySelectorAll('.sx-a').length === 1 && (() => { const n = K.L('ΑΘΗΝΑ'); ws2.append(n); K.keepMarks(n); return n.textContent === 'ΑΘΗΝΑ' && !n.querySelector('.sx-a'); })());
-  check('D16: an Alpha amount that rounds to nothing is 0, never -0', K.alpha(-0.0000001).textContent === '0α' && K.alpha(-0).textContent === '0α' && K.alpha(-0.0004).textContent === '0α' && K.alpha(-2.5).textContent === '-2.5α' && K.num(-0.2) === '0' && K.alphaText('-0α').textContent === '0α');
+  const marks = n => [...n.querySelectorAll('small.sui-unit.sx-g')].map(x => x.textContent).join(',');
+  check('T-01: an α figure inside a capitalised label is said in grams, its unit in its own case-keeping small type', marks(raw) === 'kg,kg' && raw.textContent === 'IT CAN TAKE 9.08kg MORE, NOT 181.29kg' && !/\u03b1|\u0391/.test(raw.textContent) && /\.sui-unit\.sx-g \{ text-transform: none/.test(css), raw.textContent);
+  check('T-01: …also when the text is set after the node was built, and in a refusal', marks(late) === 'g' && late.textContent === 'swept 4g from 4 players' && marks(alert2) === 'kg' && /9\.08kg/.test(alert2.textContent), late.textContent + ' | ' + alert2.textContent);
+  check('T-01: K.alpha draws one unit, and a name in Greek capitals is left alone', K.alpha(5).querySelectorAll('.sx-g').length === 1 && K.alpha(5).textContent === '5g' && (() => { const n = K.L('ΑΘΗΝΑ'); ws2.append(n); K.keepMarks(n); return n.textContent === 'ΑΘΗΝΑ' && !n.querySelector('.sx-a, .sx-g'); })());
+  check('D16: an Alpha amount that rounds to nothing is 0, never -0', K.alpha(-0.0000001).textContent === '0g' && K.alpha(-0).textContent === '0g' && K.alpha(-0.0004).textContent === '-400\u00b5g' && K.alpha(-2.5).textContent === '-2.50g' && K.num(-0.2) === '0' && K.alphaText('-0α').textContent === '0g', [K.alpha(-0.0000001).textContent, K.alpha(-0.0004).textContent, K.alpha(-2.5).textContent, K.alphaText('-0α').textContent].join(' '));
+  /* The gram ladder in the kit: µg · mg · g · kg · Mg boundaries, truncated readings, exact spellings, the case kept. */
+  {
+    const r = (v, o) => K.alphaWord(v, o), u = (v, o) => K.gramsWord(v, o);
+    check('grams: the reading ladder at each boundary (truncated, never rounded up; ".00" dropped, "1.20" kept)',
+      u(0) === '0g' && u(1) === '1\u00b5g' && u(999) === '999\u00b5g' && u(1000) === '1mg' && u(5460) === '5.46mg' && u(309000) === '309mg' && u(999999) === '999.99mg'
+      && u(1e6) === '1g' && u(1.5e6) === '1.50g' && u(999e6) === '999g' && u(999999999) === '999.99g' && u(1e9) === '1kg' && u(1.2e9) === '1.20kg' && u('240430000000') === '240.43kg'
+      && u(1e12) === '1Mg' && u('1000000000000000') === '1Gg' && r(1.25) === '1.25g' && r(1250) === '1.25kg' && u(1.5e6, { signed: true }) === '+1.50g' && u(-5e6) === '-5g',
+      [u(999999), u(999999999), u(1.2e9), u(1e12)].join(' '));
+    check('grams: exact keeps every digit (grouped grams; mg / µg below a gram) and never rounds',
+      u('2418250000', { exact: true }) === '2,418.25g' && u(1.2e9, { exact: true }) === '1,200g' && u(250000, { exact: true }) === '250mg' && u(1500, { exact: true }) === '1.5mg' && u(1, { exact: true }) === '1\u00b5g'
+      && u('123456789012345678', { exact: true }) === '123,456,789,012.345678g' && r('0.5', { exact: true }) === '500mg' && r(1.15, { exact: true }) === '1.15g' && u(999999, { exact: true }) === '999.999mg',
+      [u('2418250000', { exact: true }), u('123456789012345678', { exact: true }), r(1.15, { exact: true })].join(' '));
+    const mg = K.L(''); mg.append(K.grams(5000)); const big = K.L(''); big.append(K.grams(5e12));
+    check('grams: Mg (megagram) and mg (milligram) keep their case through K.up and the capitalised label',
+      mg.querySelector('.sx-g').textContent === 'mg' && big.querySelector('.sx-g').textContent === 'Mg' && K.up('send 5mg and 5Mg and 1.25kg') === 'SEND 5mg AND 5Mg AND 1.25kg' && K.up('SEND 25α TO TERN') === 'SEND 25g TO TERN', K.up('send 5mg and 5Mg and 1.25kg'));
+    check('grams: K.alphaText reads a figure in grams or an older α one into the same node', K.alphaText('240.43kg').querySelector('.sx-g').textContent === 'kg' && K.alphaText('3.51Kα').textContent === '3.51kg' && K.alphaText('1,200α').textContent === '1,200g' && K.alphaText('12\u00b5g').textContent === '12\u00b5g' && !K.alphaText('ONLINE').classList.contains('sx-alpha'));
+  }
   // L12 / A2: health says its state by colour and always carries its number
   const full = K.health(3, 3), hurt = K.health(2, 3), bad = K.health(1, 3), none = K.health(null, 3);
   const fill = n => n.querySelector('.sui-progress-bar-fill').style.backgroundColor;
@@ -533,7 +551,7 @@ check('merged: a command no room on screen answers still has an owner', (await g
   const host = d3.getElementById('workspace'), g = K.L('우주상사 · BUROCRACIA GALÁCTICA · SN CORP 242α');
   host.append(g); await settle(r3, 30);
   const wides = [...g.querySelectorAll('.sx-wide')].map(n => n.textContent);
-  check('R3 §4: letters the pixel face lacks are set in a readable face, a word at a time, by the kit itself', wides.join('|') === '우주상사|GALÁCTICA' && g.textContent === '우주상사 · BUROCRACIA GALÁCTICA · SN CORP 242α' && g.querySelector('.sx-a').textContent === 'α' && /\.sx-wide \{[^}]*font-size: 1\.5em/.test(css3) && K.nm('Ёж').querySelector('.sx-wide').textContent === 'Ёж', wides.join('|'));
+  check('R3 §4: letters the pixel face lacks are set in a readable face, a word at a time, by the kit itself', wides.join('|') === '우주상사|GALÁCTICA' && g.textContent === '우주상사 · BUROCRACIA GALÁCTICA · SN CORP 242g' && g.querySelector('.sx-g').textContent === 'g' && /\.sx-wide \{[^}]*font-size: 1\.5em/.test(css3) && K.nm('Ёж').querySelector('.sx-wide').textContent === 'Ёж', wides.join('|'));
   check('R3: K.agoWords', K.agoWords(Date.now() - 5000) === 'JUST NOW' && K.agoWords(Date.now() - 20 * 60000) === '20 MIN AGO' && K.agoWords(0) === '—');
   const names3 = { '1-1985': { name: 'Cheryl-Ashworth' }, '5-50753': { type: 'Tank' }, '5-50834': { type: 'High Altitude Interceptor' }, '2-111085': { owner: '1-303', owner_name: 'Trendy' }, '9-194': { owner: '1-194', owner_name: 'Marklifer' } };
   const s1 = K.sentence('Defend 1-1985: set 5-50753 → 5-50834 (additional counter mass)', null, names3), s2 = K.sentence('1-2155 recalled from 2-111085 · fleet 9-194 · swept 7α from 7 player(s)', null, names3);

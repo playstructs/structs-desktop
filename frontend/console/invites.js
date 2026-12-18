@@ -19,7 +19,8 @@
   const PID = /^1-\d{1,9}$/;
   const settle = p => Promise.resolve(p).then(v => ({ v }), e => ({ e }));
   const num = v => (v != null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
-  const alpha = (u, tone) => K.alpha(num(u) == null ? null : num(u) / 1e6, tone);
+  /* (A ticket spells what moves: every digit.) */
+  const alpha = (u, tone) => K.grams(num(u) == null ? null : u, tone, { exact: true });
   /* A person's name as it may be shown, then their id. */
   const person = (id, name) => { const n = Shell.named(name, id); return K.up(n && n !== id ? n : id || '—'); };
   const withId = (id, name) => { const n = person(id, name); return n === K.up(id || '—') ? n : n + ' ' + id; };

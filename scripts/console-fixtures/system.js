@@ -20,11 +20,11 @@
       { row: 'power_used', label: 'Power used ≥ 90%', group: 'Power and guild', opens: 'Energy · Power', dests: { os: { on: false, allowed: true, locked: false }, alert: { on: true, allowed: true, locked: false }, feed: { on: true, allowed: true, locked: true }, hud: { on: false, allowed: false, locked: false } }, cue: null, mute_until_ms: null },
     ], cues: [{ id: 'alert.alarm', label: 'Alarm' }, { id: 'alert.low', label: 'Low' }], permission: true },
     /* mcp_board_prices as it answers: the chain prices ore; every struct and charge carries the same `gap` sentence until a price is set. */
-    prices: [{ alpha: 1.0, at_ms: 1, item: 'ore', name: 'Ore', source: 'chain · one refine turns 1 ore into 1 α' },
-      { alpha: null, at_ms: null, gap: 'no chain price: a build costs charge, power and a proof, no α', item: 'struct:3', name: 'Starfighter', source: null, type_id: 3 },
+    prices: [{ alpha: 1.0, at_ms: 1, item: 'ore', name: 'Ore', source: 'chain · one refine turns 1 ore into 1g of Alpha' },
+      { alpha: null, at_ms: null, gap: 'no chain price: a build costs charge, power and a proof, no Alpha', item: 'struct:3', name: 'Starfighter', source: null, type_id: 3 },
       { alpha: 12.5, at_ms: 5, item: 'struct:4', name: 'Tank', source: 'Set by you', type_id: 4 },
-      { alpha: null, at_ms: null, gap: 'no chain price: a build costs charge, power and a proof, no α', item: 'struct:14', name: 'Ore Extractor', source: null, type_id: 14 },
-      { alpha: null, at_ms: null, gap: 'no α price: charge refills one a block', item: 'charge', name: 'Charge', source: null }],
+      { alpha: null, at_ms: null, gap: 'no chain price: a build costs charge, power and a proof, no Alpha', item: 'struct:14', name: 'Ore Extractor', source: null, type_id: 14 },
+      { alpha: null, at_ms: null, gap: 'no Alpha price: charge refills one a block', item: 'charge', name: 'Charge', source: null }],
     layouts: { revision: 7, startup_layout: 'War', current_label: 'console-1', layouts: [
       { name: 'War', windows: [{ label: 'console-1', route: 'armada/raids', x: 0, y: 0, width: 1400, height: 900, maximized: false }, { label: 'console-2', route: 'comms', x: 1400, y: 0, width: 600, height: 900, maximized: false }] },
       { name: 'Quiet', windows: [{ label: 'console-1', route: 'energy', x: 0, y: 0, width: 1400, height: 900, maximized: false }] } ],

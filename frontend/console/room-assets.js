@@ -49,7 +49,7 @@
   /* A line the backend wrote as a sentence, in the label face (capitals come from the face), whole: an optional
      plural it left open ("7 player(s)") is closed by its number, the rule History uses (written here: that helper
      is History's own). */
-  const plural = text => String(text == null ? '' : text).replace(/(\d[\d,.]*)(\s*[α]?\s+)((?:[A-Za-z/:'-]+ ){0,2}?)([A-Za-z]+)\((s|es)\)/g, (m, n, gap, mid, word, tail) => n + gap + mid + word + (Number(n.replace(/,/g, '')) === 1 ? '' : tail)).replace(/\((s|es)\)/g, '$1');
+  const plural = text => String(text == null ? '' : text).replace(/(\d[\d,.]*)(\s*(?:\u00b5g|mg|kg|Mg|g)?\s+)((?:[A-Za-z/:'-]+ ){0,2}?)([A-Za-z]+)\((s|es)\)/g, (m, n, gap, mid, word, tail) => n + gap + mid + word + (Number(n.replace(/,/g, '')) === 1 ? '' : tail)).replace(/\((s|es)\)/g, '$1');
   function logLine(words) {
     const l = K.whole('');
     K.places.say(l, plural(words), true);
@@ -70,7 +70,9 @@
     return (neg ? '-' : '') + whole + (frac ? '.' + frac : '');
   }
   /* What was typed, in base units (a string, exact), or null. */
-  function baseOf(text, exp) {
+  function baseOf(text, exp, a) {
+    /* Alpha is typed in grams and may carry its unit ("1.5kg", "250mg"): read exactly by StructsUnits.parseGrams. */
+    if (a && a.denom === 'ualpha' && window.StructsUnits && /[a-z\u00b5\u03bc]\s*$/i.test(String(text || '').trim())) { const u = window.StructsUnits.parseGrams(text); return u != null && u > 0 ? BigInt(u) : null; }
     const m = /^(\d+)(?:\.(\d+))?$/.exec(String(text).trim().replace(/,/g, ''));
     if (!m || (m[2] || '').length > exp) return null;
     const n = BigInt(m[1]) * 10n ** BigInt(exp) + BigInt((m[2] || '').padEnd(exp, '0') || '0');
@@ -84,20 +86,19 @@
   const alpha = (v, tone) => K.alpha(v, tone, { exact: true });
   /* The same figure for a stat's display face: no label face of its own. */
   const face = node => { node.className = node.classList.contains('sx-alpha') ? 'sx-alpha' : ''; return node; };
-  /* Alpha on a tile's display face: every digit while it fits the face (12 characters), else the short figure with
-     the exact one on its title. The rows under a tile always carry the exact amounts. */
+  /* Alpha on a tile's display face: every digit while it fits the face (12 characters with its unit), else the
+     reading ("327.41kg": two decimals, truncated — what is held is cut down, never rounded up) with the exact figure
+     on its title. The rows under a tile always carry the exact amounts. */
   function tile(v) {
-    const exact = alpha(v), fits = exact.firstChild.textContent.length <= 12;
-    if (fits) return face(exact);
-    /* Too long for the face: whole Alpha with every digit of it ("327,418α"), never a rounded "327Kα"; what is
-       held is cut down, not rounded up. The exact figure is on the title. */
-    const whole = alpha(Math.trunc(Number(v))), node = face(whole.firstChild.textContent.length <= 12 ? whole : K.alpha(v));
-    node.title = exact.firstChild.textContent + ' Alpha';
+    const exact = alpha(v);
+    if (exact.textContent.length <= 12) return face(exact);
+    const node = face(K.alpha(v));
+    node.title = exact.textContent + ' of Alpha';
     return node;
   }
   /* An amount with its unit beside it: Alpha through K.alpha, a token with its name. */
   function amount(base, a, tone) {
-    if (a.denom === 'ualpha') return known(base) ? alpha(Number(base) / 1e6, tone) : K.L('—');
+    if (a.denom === 'ualpha') return known(base) ? K.grams(base, tone, { exact: true }) : K.L('—');
     const u = units(base, expOf(a));
     return K.L(u === '—' ? u : u + ' ' + nameOf(a), tone);
   }
@@ -548,7 +549,7 @@
     ctx.cleanup(() => { seq = -1; clearTimeout(timer); });
     function changed() {
       if (seq < 0) return;
-      const mineSeq = ++seq, a = asset(), base = a ? baseOf(text, expOf(a)) : null;
+      const mineSeq = ++seq, a = asset(), base = a ? baseOf(text, expOf(a), a) : null;
       clearTimeout(timer);
       preview = null; plan = null;
       K.disable(go, true);
@@ -584,7 +585,7 @@
       const left = (big(a.amount) || 0n) - mk.total, one = mk.rows.length === 1 ? mk.rows[0].hit : null, st = one ? stanceOf(one) : null;
       const rival = mk.rows.some(r => (stanceOf(r.hit) || [])[0] === 'RIVAL'), away = mk.rows.some(r => outside(r.hit));
       /* R4 #43: a Send cannot be undone, so it keeps its ticket; the ticket's commit carries the plan the form's button
-         showed (SEND 75 α TO 3), not a bare SEND. R4 #44: to an address outside the game the one fact that matters is
+         showed (SEND 75g TO 3), not a bare SEND. R4 #44: to an address outside the game the one fact that matters is
          that it comes back only if they send it, said in the warning colour. */
       sign(ctx, {
         title: String((p.plan && p.plan.label) || 'Send').replace(/\bstructs1[0-9a-z]{8,}\b/gi, 'outside the game'), verb: K.up(go.textContent.replace(/\s+/g, ' ').trim()) || 'SEND', tone: rival ? 'destructive' : null,
@@ -656,7 +657,7 @@
     /* Who it goes to: found as it is typed, picked from a list, and echoed back in full (an outside address never as text). */
     function choose(hit) {
       to = hit;
-      const st = stanceOf(hit), a = asset(), base = () => (a ? baseOf(text, expOf(a)) : null);
+      const st = stanceOf(hit), a = asset(), base = () => (a ? baseOf(text, expOf(a), a) : null);
       const add = K.link('ADD ANOTHER RECIPIENT', () => {
         const b = base();
         if (!to || b == null) return void status.replaceChildren(K.alert('AN AMOUNT FOR ' + whoOf(to) + ' FIRST', 'warning'));

@@ -205,14 +205,14 @@ fn at(h: u64, exec: u64) -> String {
 
 fn projection_line(p: &crate::mirror::project::Projection, exec: u64) -> String {
     let mut s = format!(
-        "  {} on {}: {} buried, {} stored → {} mines, {} refines, +{} alpha",
+        "  {} on {}: {} buried, {} stored → {} mines, {} refines, +{} Alpha",
         p.player,
         p.planet,
         p.buried_ore,
         p.stored_ore,
         p.mines,
         p.refines,
-        p.ualpha / crate::mirror::transition::UALPHA_PER_REFINE
+        crate::mcp::tools::format::grams(p.ualpha as i128)
     );
     if let Some(h) = p.depleted_at {
         s.push_str(&format!("; dry {}", at(h, exec)));
@@ -361,10 +361,10 @@ pub fn render_lab(outcomes: &[crate::mirror::lab::Outcome]) -> String {
         "Design lab — the current world played forward under each rule set (mechanical effect only: players complete each proof the moment it ripens; adaptation not modelled)\n",
     );
     for o in outcomes {
-        let alpha = o.ualpha / crate::mirror::transition::UALPHA_PER_REFINE;
+        let alpha = crate::mcp::tools::format::grams(o.ualpha as i128);
         let blocks = |b: Option<u64>| b.map(|b| format!("{b} blocks {}", eta(b))).unwrap_or_else(|| "—".into());
         out.push_str(&format!(
-            "  {}: {} players → {} mines, {} refines, +{alpha} alpha; {} explore-ready, median {} / p90 {}{}\n",
+            "  {}: {} players → {} mines, {} refines, +{alpha} Alpha; {} explore-ready, median {} / p90 {}{}\n",
             o.scenario.name,
             o.players,
             o.mines,

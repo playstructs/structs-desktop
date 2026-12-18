@@ -409,7 +409,7 @@
       const ok = Number.isSafeInteger(add) && add > 0;
       let c = null;
       try { c = ok ? (window.EnergyMath ? BigInt(window.EnergyMath.cost(terms.capacity, add, terms.rate)) : BigInt(String(terms.capacity)) * BigInt(add) * BigInt(String(terms.rate))) : null; } catch (e) { c = null; }
-      cost.textContent = c == null ? '—' : /ualpha/.test(String(terms.denom || 'ualpha')) ? K.alpha(Number(c) / 1e6).textContent : c.toString() + ' ' + K.up(String(terms.denom || ''));
+      cost.textContent = c == null ? '—' : /ualpha/.test(String(terms.denom || 'ualpha')) ? K.gramsWord(c) : c.toString() + ' ' + K.up(String(terms.denom || ''));
       ends.textContent = ok ? 'BLOCK ' + (Number(terms.end_block) + add).toLocaleString('en-US') + ' · ABOUT ' + K.span(add * secs) : '—';
     };
     const field = K.input('Blocks to add', 'BLOCKS', String(add), v => { add = Math.round(Number(String(v).replace(/,/g, ''))); paint(); });

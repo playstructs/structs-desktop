@@ -87,11 +87,11 @@ pub fn whole(x: f64) -> String {
     }
 }
 
-/// Whole α on the game's Alpha ladder with a real minus: `2220` → `2.22Kα`,
-/// `-120` → `−120α`. Pure.
+/// Whole Alpha (grams) as a gram reading with a real minus: `2220` →
+/// `2.22kg`, `-120` → `−120g`. Pure.
 pub fn alpha_words(x: f64) -> String {
     let a = crate::mcp::tools::format::format_alpha_whole(x.abs());
-    if x < 0.0 && a != "0α" { format!("{MINUS}{a}") } else { a }
+    if x < 0.0 && a != "0g" { format!("{MINUS}{a}") } else { a }
 }
 
 /// A wait in time per §8c: under 60 s whole seconds, from 60 s minutes to
@@ -178,9 +178,9 @@ static PRICES: LazyLock<RwLock<PricesFile>> =
 /// The chain's ore → α: `StructCache.OreRefine` decrements stored ore by 1 and
 /// `DepositRefinedAlpha` mints 1,000,000 ualpha (= 1 α).
 pub const ORE_ALPHA: f64 = 1.0;
-const ORE_SOURCE: &str = "chain · one refine turns 1 ore into 1 α";
-const STRUCT_GAP: &str = "no chain price: a build costs charge, power and a proof, no α";
-const CHARGE_GAP: &str = "no α price: charge refills one a block";
+const ORE_SOURCE: &str = "chain · one refine turns 1 ore into 1g of Alpha";
+const STRUCT_GAP: &str = "no chain price: a build costs charge, power and a proof, no Alpha";
+const CHARGE_GAP: &str = "no Alpha price: charge refills one a block";
 
 /// The table's rows. Pure: `types` = `(type id, name)`.
 pub fn price_rows(types: &[(u64, String)], set: &PricesFile, now: f64) -> Vec<Value> {
@@ -246,7 +246,7 @@ pub(crate) fn board_prices_set_impl(
     let key = price_item(&item, &types).ok_or_else(|| format!("'{item}' is not a struct type (ore and charge have no settable price)"))?;
     if let Some(a) = alpha {
         if !a.is_finite() || a < 0.0 {
-            return Err("a price is 0 α or more".into());
+            return Err("a price is 0g or more".into());
         }
     }
     let actor = feed::acting_actor().as_str().to_string();
@@ -1246,15 +1246,30 @@ async fn preview_raid(args: &Value) -> Result<Value, String> {
     Ok(plan_json("raid", &p.plan, "cmd-enter", p.effect, &p.signs, p.refusal, extra))
 }
 
-/// The number a value starts with (`~2,220 α …` → 2220, `~−290 α` → −290). Pure.
+/// The number a value starts with, in grams of Alpha (`~2,220g …` → 2220,
+/// `~2.22kg` → 2220, `~−290g` → −290, a bare `~2,220 …` → 2220). Pure.
 pub fn lead_number(v: &str) -> Option<f64> {
     let t = v.trim().trim_start_matches('~');
     let (neg, t) = match t.strip_prefix(MINUS).or_else(|| t.strip_prefix('-')) {
         Some(r) => (true, r),
         None => (false, t),
     };
-    let n: f64 = t.split(' ').next()?.replace(',', "").parse().ok()?;
-    Some(if neg { -n } else { n })
+    let word = t.split(' ').next()?;
+    let cut = word.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == ',')).unwrap_or(word.len());
+    let (digits, unit) = word.split_at(cut);
+    let scale = match unit {
+        "" | "g" => 1.0,
+        "\u{b5}g" => 1e-6,
+        "mg" => 1e-3,
+        "kg" => 1e3,
+        "Mg" => 1e6,
+        "Gg" => 1e9,
+        "Tg" => 1e12,
+        "Pg" => 1e15,
+        _ => return None,
+    };
+    let n: f64 = digits.replace(',', "").parse().ok()?;
+    Some(if neg { -n * scale } else { n * scale })
 }
 
 /// The bulk plan from per-pair plans. Pure.
@@ -2026,7 +2041,7 @@ mod tests {
         assert_eq!(label, "Raid 3 planets · 3 raiders");
         assert_eq!(signs_words(&signs), "move 3 · attack 6 · raid proof 3 · 12 signatures");
         let get = |l: &str| effect.iter().find(|e| e["label"] == l).and_then(|e| e["value"].as_str()).unwrap().to_string();
-        assert_eq!(get("Net"), "~3.11Kα");
+        assert_eq!(get("Net"), "~3.11kg");
         assert_eq!(get("Home"), "3 windows open while away · 2-5520 · 2-5602 · 2-5611 · 0 ore at risk");
         assert_eq!(get("Raid order"), "blocked by raids · 3 in flight, max 2 · until one ends");
         // A refused pair refuses the Ticket, naming its planet.
@@ -2042,7 +2057,7 @@ mod tests {
             "losses": [{ "side": "attacker", "type": "Starfighter", "in": 8, "count": 8, "alpha": 120.0 }, { "side": "defender", "type": "Frigate", "in": 1, "count": 1 }] });
         let (rows, gaps) = net_rows(&sim, 3_900.0);
         assert_eq!(rows[0]["value"], "lands first in 12 of 20");
-        assert_eq!(rows[1]["value"], "~2.22Kα · ~2,340 ore expected · 3,900 if it lands · loses 1 Starfighter in 8 of 20 (\u{2212}120α)");
+        assert_eq!(rows[1]["value"], "~2.22kg · ~2,340 ore expected · 3,900 if it lands · loses 1 Starfighter in 8 of 20 (\u{2212}120g)");
         assert!(gaps.is_empty());
         let (rows, gaps) = net_rows(&json!({ "lands_first": 3, "of": 20, "expected_ore": 585.0, "gaps": [{ "key": "net_alpha", "why": "no price for Starfighter" }] }), 3_900.0);
         assert_eq!(rows[1]["label"], "Expected ore");
@@ -2112,8 +2127,12 @@ mod tests {
         assert_eq!(span_words(11, 13, 5.9), "~65–77 s");
         assert_eq!(span_words(27, 29, 5.28), "~2.5 min");
         assert_eq!(span_words(27, 40, 5.28), "~2.5–3.5 min");
-        assert_eq!(lead_number("~\u{2212}290 α · x"), Some(-290.0));
-        assert_eq!(lead_number("~2,220 α"), Some(2220.0));
+        assert_eq!(lead_number("~\u{2212}290g · x"), Some(-290.0));
+        assert_eq!(lead_number("~2,220g"), Some(2220.0));
+        assert_eq!(lead_number("~2.22kg · ~2,340 ore expected"), Some(2220.0));
+        assert_eq!(lead_number("~2,220 ore"), Some(2220.0));
+        assert_eq!(lead_number("~3 hulls"), Some(3.0));
+        assert_eq!(lead_number("~2.22Kα"), None, "the old mark is no gram unit");
         assert_eq!(span_words(6, 6, 5.9), "~35 s");
         assert_eq!(rate_words(6.2e6), "6.2 MH/s");
         assert_eq!(whole(-290.4), "\u{2212}290");

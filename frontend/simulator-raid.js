@@ -204,7 +204,7 @@
     if (num(r.expected_ore) != null) out.push(K.kv('ORE EXPECTED', approx(r.expected_ore)));
     if (V.snap && num(V.snap.stored_ore)) out.push(K.kv('A LANDING', commas(V.snap.stored_ore)));
     lossWords(r).forEach(function (w) { out.push(K.L(up(w), 'warning')); });
-    if (num(r.net_alpha) != null) out.push(K.kv('NET', approx(r.net_alpha) + ' α', r.net_alpha < 0 ? 'destructive' : null));
+    if (num(r.net_alpha) != null) out.push(K.kv('NET', (r.net_alpha < 0 ? MINUS : '~') + K.alphaWord(Math.round(Math.abs(r.net_alpha))), r.net_alpha < 0 ? 'destructive' : null));
     return out;
   }
   function stoppedBy(run) {

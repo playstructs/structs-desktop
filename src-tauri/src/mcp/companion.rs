@@ -215,38 +215,21 @@ pub struct Note {
     pub door: &'static str,
 }
 
-/// The day's α net in the menu bar's words (Y1 note 1): `+140 α today`,
-/// `−480 α today`; an em dash until the record has been read, never a zero
-/// it has not earned. No hourly rate: the day's α came in waves, so ÷ 24 h
-/// would describe a flow that never happened. Pure.
+/// The day's Alpha net in the menu bar's words (Y1 note 1), in grams:
+/// `+140g today`, `−480g today`, `+1.94kg today`; an em dash until the
+/// record has been read (`—g today`), never a zero it has not earned. No
+/// hourly rate: the day's Alpha came in waves, so ÷ 24 h would describe a
+/// flow that never happened. Pure.
 pub fn day_net_words(state: &Value) -> String {
+    use crate::mcp::tools::format as f;
     match state.get("alpha_today").and_then(|v| v.as_f64()) {
         Some(u) => {
-            let a = u / 1_000_000.0;
-            let sign = if a >= 0.05 { "+" } else if a <= -0.05 { "\u{2212}" } else { "" };
-            format!("{sign}{} \u{3b1} today", whole_alpha(a.abs()))
+            let u = f::ualpha_of(u);
+            let sign = if u > 0 { "+" } else if u < 0 { "\u{2212}" } else { "" };
+            format!("{sign}{} today", f::grams(u.abs()))
         }
-        None => "\u{2014} \u{3b1} today".into(),
+        None => "\u{2014}g today".into(),
     }
-}
-
-/// `140`, `1,946`, `1.6`: whole α with thousands separators, one decimal
-/// under ten.
-fn whole_alpha(a: f64) -> String {
-    if a < 10.0 {
-        let t = format!("{:.1}", a);
-        return t.trim_end_matches('0').trim_end_matches('.').to_string();
-    }
-    let n = a.round() as u64;
-    let digits = n.to_string();
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
 }
 
 /// The armada's α net over the last 24 h (refined + received − infused −
@@ -504,7 +487,7 @@ fn tray_slot() -> &'static Mutex<Option<TrayIcon>> {
 }
 
 /// The menu-bar line for a state. Pure, so the wording is testable (Y1
-/// note 1): the verdict word, then the day's α net, `Degraded · +140 α
+/// note 1): the verdict word, then the day's Alpha net, `Degraded · +140g
 /// today`; while the verdict is OK the title is the net alone. The menu's
 /// first row carries the verdict's parts and Needs you its count, so the
 /// title adds no mark.
@@ -870,11 +853,12 @@ mod tests {
 
     #[test]
     fn a_read_net_is_the_days_alpha_in_the_menu_bar() {
-        assert_eq!(tray_title(&json!({ "alpha_today": 140_000_000.0 })).trim(), "+140 \u{3b1} today");
-        assert_eq!(tray_title(&json!({ "alpha_today": -480_000_000.0 })).trim(), "\u{2212}480 \u{3b1} today");
-        assert_eq!(tray_title(&json!({ "alpha_today": 1_946_400_000.0 })).trim(), "+1,946 \u{3b1} today");
-        assert_eq!(tray_title(&json!({ "alpha_today": 1_600_000.0 })).trim(), "+1.6 \u{3b1} today");
-        assert_eq!(tray_title(&json!({ "alpha_today": 0.0 })).trim(), "0 \u{3b1} today");
+        assert_eq!(tray_title(&json!({ "alpha_today": 140_000_000.0 })).trim(), "+140g today");
+        assert_eq!(tray_title(&json!({ "alpha_today": -480_000_000.0 })).trim(), "\u{2212}480g today");
+        assert_eq!(tray_title(&json!({ "alpha_today": 1_946_400_000.0 })).trim(), "+1.94kg today");
+        assert_eq!(tray_title(&json!({ "alpha_today": 1_600_000.0 })).trim(), "+1.60g today");
+        assert_eq!(tray_title(&json!({ "alpha_today": 250_000.0 })).trim(), "+250mg today");
+        assert_eq!(tray_title(&json!({ "alpha_today": 0.0 })).trim(), "0g today");
         assert!(!tray_title(&json!({ "alpha_per_hour": 95_000_000.0 })).contains("/ h"), "no hourly rate");
     }
 
@@ -889,7 +873,7 @@ mod tests {
         let bad = tray_title(&json!({ "alpha_today": 140_000_000.0, "verdict": "stopped", "trouble": "System stopped \u{b7} signer link", "needs": 3 }));
         assert_eq!(working, idle, "contributing is not a mark");
         assert_eq!(three, idle, "the count is the menu's row, not the title's");
-        assert_eq!(bad.trim(), "Stopped \u{b7} +140 \u{3b1} today");
+        assert_eq!(bad.trim(), "Stopped \u{b7} +140g today");
         assert!(!bad.contains('!'));
     }
 

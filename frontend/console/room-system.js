@@ -575,8 +575,7 @@
       const from = r => K.up(String(r.source || '—').split(' · ')[0]);
       const settable = r => /^struct:\d+$/.test(r.item);
       const priced = d.rows.filter(r => r.alpha != null), bare = d.rows.filter(r => r.alpha == null);
-      /* "NO α PRICE": the mark keeps its case inside the capitals. */
-      const noPrice = () => { const l = K.L('NO ', 'hint'), a = K.el('span', 'sx-a', '\u03b1'); a.setAttribute('aria-hidden', 'true'); l.append(a, ' PRICE'); l.setAttribute('aria-label', 'No Alpha price'); return l; };
+      const noPrice = () => K.L('NO ALPHA PRICE', 'hint');
       const body = K.col(), edit = K.col();
       function pick(r) {
         on = r.item;

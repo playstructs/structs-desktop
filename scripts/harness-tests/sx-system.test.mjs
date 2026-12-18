@@ -297,19 +297,19 @@ check('a bundle that could not be saved says why', /DISK IS FULL/.test(text(w)))
 w = await boot({ ...opts, hash: '#settings/prices' });
 await settle(w, 120);
 const pr = () => [...ws(w).querySelectorAll('tbody tr')].map(r => r.textContent);
-check('X-10: priced items are rows; the unpriced are one row that counts them', pr().join('|') === 'ORE1αCHAIN|TANK12.5αSET BY YOU|NO α PRICE3 ITEMSSHOW', pr().join('|'));
+check('X-10: priced items are rows; the unpriced are one row that counts them', pr().join('|') === 'ORE1gCHAIN|TANK12.5gSET BY YOU|NO ALPHA PRICE3 ITEMSSHOW', pr().join('|'));
 check('X-10: the backend\'s sentence is printed nowhere', !/NO CHAIN PRICE|A BUILD COSTS|ONE REFINE TURNS|REFILLS/.test(text(w)), text(w));
-check('X-10: a price is opened at once: there is no empty CHOOSE AN ITEM', !/CHOOSE AN ITEM/.test(text(w)) && /OREPRICE1αFROMCHAINSET BYTHE GAME/.test(text(w)) && !ws(w).querySelector('input'), text(w));
-check('T-01: every price carries the Alpha mark, which keeps its case', [...ws(w).querySelectorAll('.sx-alpha')].length >= 3 && [...ws(w).querySelectorAll('.sx-a')].every(a => a.textContent === 'α'));
+check('X-10: a price is opened at once: there is no empty CHOOSE AN ITEM', !/CHOOSE AN ITEM/.test(text(w)) && /OREPRICE1gFROMCHAINSET BYTHE GAME/.test(text(w)) && !ws(w).querySelector('input'), text(w));
+check('T-01: every price is in grams, its unit in small type that keeps its case', [...ws(w).querySelectorAll('.sx-alpha')].length >= 3 && [...ws(w).querySelectorAll('.sx-alpha')].every(a => a.querySelector('small.sui-unit.sx-g') && /^(\u00b5g|mg|g|kg|Mg)$/.test(a.querySelector('.sx-g').textContent)) && !/\u03b1/.test(text(w)));
 ws(w).querySelector('tr[data-fold]').click(); await settle(w);
-check('X-10: the fold opens to the items with no price', pr().join('|') === 'ORE1αCHAIN|TANK12.5αSET BY YOU|NO α PRICE3 ITEMSHIDE|STARFIGHTER—SET ONE|ORE EXTRACTOR—SET ONE|CHARGE—' && ws(w).querySelector('tr[data-fold]').getAttribute('aria-expanded') === 'true', pr().join('|'));
+check('X-10: the fold opens to the items with no price', pr().join('|') === 'ORE1gCHAIN|TANK12.5gSET BY YOU|NO ALPHA PRICE3 ITEMSHIDE|STARFIGHTER—SET ONE|ORE EXTRACTOR—SET ONE|CHARGE—' && ws(w).querySelector('tr[data-fold]').getAttribute('aria-expanded') === 'true', pr().join('|'));
 ws(w).querySelectorAll('tbody tr')[3].click(); await settle(w);
 const price = ws(w).querySelector('input[aria-label="Alpha for Starfighter"]');
 check('an item with no price says so as a state', /STARFIGHTERNOWNO PRICE/.test(text(w)));
 price.value = '-2'; click(w, 'SAVE'); await settle(w, 80);
 check('a negative price never reaches the backend', /ENTER ZERO ALPHA OR MORE/.test(text(w)) && calls(w, 'mcp_board_prices_set').length === 0);
 price.value = '125.5'; click(w, 'SAVE'); await settle(w, 150);
-check('a price saves for its item and is read again', same(last(w, 'mcp_board_prices_set'), { item: 'struct:3', alpha: 125.5 }) && /STARFIGHTER125\.5αSET BY YOU/.test(text(w)) && /NO α PRICE2 ITEMS/.test(text(w)), text(w));
+check('a price saves for its item and is read again', same(last(w, 'mcp_board_prices_set'), { item: 'struct:3', alpha: 125.5 }) && /STARFIGHTER125\.5gSET BY YOU/.test(text(w)) && /NO ALPHA PRICE2 ITEMS/.test(text(w)), text(w));
 [...ws(w).querySelectorAll('tbody tr')].find(r => /^TANK/.test(r.textContent)).click(); await settle(w); click(w, 'CLEAR'); await settle(w, 150);
 check('clear sends no price, not zero', same(last(w, 'mcp_board_prices_set'), { item: 'struct:4', alpha: null }));
 

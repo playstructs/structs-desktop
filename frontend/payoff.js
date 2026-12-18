@@ -2,7 +2,7 @@
 //
 // One after-action grammar for both sides of a raid: ore taken (and where it
 // goes) · broke, by our fire · his own act · power · what it cost. Ore is shown
-// as ore, never priced in α (CANON r6: it becomes α only through a refinery).
+// as ore, never priced in Alpha (CANON r6: it becomes Alpha only through a refinery).
 // Every hour that comes from blocks wears `~`; a measure the record does not
 // hold is absent, never 0.
 //
@@ -104,9 +104,11 @@
     if (n == null) return null;
     return commas(n) + ' ore taken' + (emptied ? SEP + (whose || 'his') + ' store emptied' : '');
   }
-  /* `about 1 α a day at this hash`: one Refinery refines one ore a proof, about one a
+  /* Alpha in grams, the game's unit (units.js StructsUnits; 1 Alpha = 1 g): `1g`, `1.20kg`. */
+  function grams(n) { var U = window.StructsUnits, r = Math.round(Math.abs(Number(n))) || 0; return U && U.fmtGramsOfAlpha ? U.fmtGramsOfAlpha(r) : r.toLocaleString('en-US') + 'g'; }
+  /* `about 1g of Alpha a day at this hash`: one Refinery refines one ore a proof, about one a
    * day at Harvest's bar (CANON r6/r10). Absent with no refinery read. */
-  function pace(refineries) { var r = num(refineries); return r == null || r <= 0 ? null : 'about ' + commas(r) + ' α a day at this hash'; }
+  function pace(refineries) { var r = num(refineries); return r == null || r <= 0 ? null : 'about ' + grams(r) + ' of Alpha a day at this hash'; }
   function queue(ore, refineries) {
     var n = num(ore);
     if (n == null) return null;
@@ -368,7 +370,7 @@
         s1.appendChild(el('p', 'xs p1-queue', q));
         var cw = clears(m.queue_now, m.refineries);
         var row = s1.appendChild(el('p', 'xs hint'));
-        put(row, [m.refineries ? '1 ore → 1 α a proof' + SEP : '', cw || '', cw ? NB : '']);
+        put(row, [m.refineries ? '1 ore → 1g of Alpha a proof' + SEP : '', cw || '', cw ? NB : '']);
         row.appendChild(door('Refining pace', function () { var C = window.Command; if (C && C.go) C.go('power', 'harvest'); }, 'Refining pace, Industry'));
         if (m.queue_now) s1.appendChild(el('p', 'pill warn wrap p1-raidable', 'raidable: ' + (m.raider_name || 'he') + ' now holds ' + commas(m.queue_now) + ' ore'));
       } else s1.appendChild(el('p', 'xs hint', 'queue not read'));

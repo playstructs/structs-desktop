@@ -73,15 +73,18 @@ pub fn group(n: u64) -> String {
     crate::mcp::ticket::fmt_block(n)
 }
 
-/// ualpha → `4.78Kα`: Alpha on the game's ladder (μα/mα/α/Kα/Tα). The label
-/// carries the α, so text never appends another.
+/// ualpha → `4,778.5g`: a ticket spells Alpha EXACTLY, in grams (1 ualpha =
+/// 1 µg; `250mg` below a gram). The unit carries the Alpha, so text never
+/// appends another.
 pub fn alpha(ualpha: f64) -> String {
-    crate::mcp::tools::format::format_alpha(ualpha.max(0.0))
+    use crate::mcp::tools::format as f;
+    f::grams_exact(f::ualpha_of(ualpha.max(0.0)))
 }
 
-/// `before → after` Alpha on one shared unit: `4.82 → 4.72Kα`.
+/// `before → after` Alpha, exact, the unit written once: `4,820 → 4,720g`.
 fn alpha_arrow(before: f64, after: f64) -> String {
-    let (b, a) = crate::mcp::tools::format::alpha_pair(before.max(0.0), after.max(0.0));
+    use crate::mcp::tools::format as f;
+    let (b, a) = f::alpha_pair_exact(f::ualpha_of(before.max(0.0)), f::ualpha_of(after.max(0.0)));
     format!("{b} → {a}")
 }
 
@@ -1108,7 +1111,7 @@ fn sell_label(a: &SellArgs, guild: &str) -> String {
         Access::Open => "open market".to_string(),
         Access::Guild => format!("{} only", guild_word(guild)),
     };
-    format!("{} · {who} · {} α/kW·block", kw(a.mw as f64), a.rate)
+    format!("{} · {who} · {}g/kW·block", kw(a.mw as f64), a.rate)
 }
 
 async fn preview_sell(args: &Value) -> Result<Preview, String> {
@@ -1140,7 +1143,7 @@ async fn preview_sell(args: &Value) -> Result<Preview, String> {
         pv = pv.refuse("Sell not sent · 1KW at least".into(), "below_minimum");
     }
     if a.rate == 0 && facts.provider.is_none() {
-        pv = pv.refuse("Sell not sent · the rate is 1 α/kW·block at least".into(), "rate_zero");
+        pv = pv.refuse("Sell not sent · the rate is 1g/kW·block at least".into(), "rate_zero");
     }
     pv.steps = sell_steps(&facts, a.mw, a.access, a.rate, a.blocks);
     if pv.steps.iter().all(|s| s.done) && pv.refusal.is_none() {
@@ -1431,7 +1434,7 @@ async fn preview_infuse(args: &Value) -> Result<Preview, String> {
             }
         }
         if ualpha == 0 {
-            pv = pv.refuse("Infuse not sent · 0α".into(), "zero");
+            pv = pv.refuse("Infuse not sent · 0g".into(), "zero");
         }
         return Ok(pv);
     }
@@ -1447,7 +1450,7 @@ async fn preview_infuse(args: &Value) -> Result<Preview, String> {
     pv.extra.insert("reactor".into(), json!({ "id": reactor, "commission": commission }));
     pv.extra.insert("gain_mw".into(), json!(gain));
     if ualpha == 0 {
-        pv = pv.refuse("Infuse not sent · 0α".into(), "zero");
+        pv = pv.refuse("Infuse not sent · 0g".into(), "zero");
     }
     if reactor.is_empty() {
         pv = pv.refuse("Infuse not sent · no reactor".into(), "no_reactor");
@@ -1671,7 +1674,7 @@ async fn preview_feed(args: &Value) -> Result<Preview, String> {
 }
 
 /// Follow-up: the Needs-you dark row's sized Feed (DESIGN §3a `Feed North Ring
-/// +90.6 kW · 8 kW Dockside · 86 α from you ⌘↵`): the plan words, the args that
+/// +90.6 kW · 8 kW Dockside · 86g from you ⌘↵`): the plan words, the args that
 /// sign them (`proposal` + the row's own) and the substation's name. Two
 /// previews: the open one sizes, the sized one words it. `None` when nothing
 /// is proposed or the sized Feed would be refused.
@@ -1713,8 +1716,8 @@ pub fn proposal(options: &[Value], dark_mw: f64, me: &str, births_ualpha: Option
 /// The Feed's plan and result words (§5c Feed Ticket). Pure.
 /// Dark only: `Feed North Ring +8 kW · from Dockside` → `North Ring · 4-7 +8 kW
 /// · from Dockside`; with births: `Feed North Ring +90.6 kW · 8 kW Dockside ·
-/// 86 α from you` → `North Ring · 4-7 +90.6 kW · 8 kW from Dockside · infused
-/// 86 α from you`.
+/// 86g from you` → `North Ring · 4-7 +90.6 kW · 8 kW from Dockside · infused
+/// 86g from you`.
 pub fn feed_words(short: &str, label: &str, total_mw: f64, payers: &[(f64, String, bool)], births: Option<(f64, String)>) -> (String, String) {
     let mut plan = Vec::new();
     let mut result = Vec::new();
@@ -1910,7 +1913,7 @@ pub fn guild_send_steps(guild: &str, to: &[(String, u64)], denom: &str) -> Vec<S
     to.iter().filter(|(_, a)| *a > 0).map(|(p, a)| todo(Op::GuildSend { guild: guild.to_string(), to: p.clone(), amount: *a, denom: denom.to_string() })).collect()
 }
 
-/// `Send 40 α · Orrin · from Orbital Hydro treasury`: the guild's vault
+/// `Send 40g · Orrin · from Orbital Hydro treasury`: the guild's vault
 /// before → after, each recipient's gain; refused when the vault is short or
 /// a recipient is not an owner the chain can pay (a player or a guild).
 async fn preview_guild_send(args: &Value) -> Result<Preview, String> {
@@ -2052,14 +2055,14 @@ pub fn mint_preview(guild: &str, b: &BankFacts, ualpha: u64, tokens: u64) -> Pre
         pv.effect.push(eff("Supply", format!("{} → {}", amount_num(sup), amount_num(sup + t))));
     }
     if let (Some(c), Some(sup)) = (b.collateral, b.supply) {
-        // µα per base unit = α per whole token, on the Alpha ladder.
+        // µg per base unit = grams per whole token, exact.
         let per = |c: f64, s: f64| (s > 0.0).then(|| c / s * UALPHA);
         let words = match (per(c, sup), per(c + u, sup + t)) {
             (Some(w), Some(n)) => alpha_arrow(w, n),
             (w, n) => format!("{} → {}", w.map(alpha).unwrap_or_else(|| "none".into()), n.map(alpha).unwrap_or_else(|| "none".into())),
         };
         let (was, now) = (per(c, sup).map(alpha), per(c + u, sup + t).map(alpha));
-        // The label is never `α …`: a dt is set in caps, and an uppercased α reads as A.
+        // The label is never `α …`: a dt is set in caps (the unit keeps its case only in the value).
         let mut row = eff("Price", format!("{words} per token"));
         if was != now && sup > 0.0 {
             row["warn"] = json!(true);
@@ -2067,7 +2070,7 @@ pub fn mint_preview(guild: &str, b: &BankFacts, ualpha: u64, tokens: u64) -> Pre
         pv.effect.push(row);
     }
     if ualpha == 0 || tokens == 0 {
-        return pv.refuse("Mint not sent · both the α in and the tokens out are needed".into(), "zero");
+        return pv.refuse("Mint not sent · both the Alpha in and the tokens out are needed".into(), "zero");
     }
     if let Some(v) = b.vault_ualpha {
         if u > v {
@@ -2244,7 +2247,7 @@ pub fn fund_preview(a: &FundArgs, target_name: &str, target_balance: Option<f64>
         pv.effect.push(eff("Stake", format!("{} of the {target} treasury", alpha(st as f64))));
     }
     if a.ualpha == 0 {
-        return pv.refuse(format!("Fund {target} not sent · 0α"), "zero");
+        return pv.refuse(format!("Fund {target} not sent · 0g"), "zero");
     }
     if a.from == a.guild {
         return pv.refuse(format!("Fund {target} not sent · a treasury never funds itself"), "same");
@@ -2923,7 +2926,7 @@ async fn rebuild_steps(pv: &Value, act: &str, args: &Value) -> Result<Vec<Step>,
     })
 }
 
-/// The result's words (`Offering 1KW · open market · 1 α/kW·block`) and
+/// The result's words (`Offering 1KW · open market · 1g/kW·block`) and
 /// its feed line (the same words, lower-cased verb, after the actor).
 fn result_line(act: &str, args: &Value, pv: &Value, ctx: &Ctx, block: u64) -> (String, FeedLine) {
     let me = ctx.me.clone();
@@ -2999,8 +3002,8 @@ fn result_line(act: &str, args: &Value, pv: &Value, ctx: &Ctx, block: u64) -> (S
             (format!("Removed {} from guild", feed::name_of(&p)), format!("removed {} from guild", feed::name_of(&p)))
         }
         "mint" | "fund" => {
-            // `Minted 20 Ashfall tokens · 20 α from the treasury` ·
-            // `Funded Tidewright 100 α · from your vault`.
+            // `Minted 20 Ashfall tokens · 20g from the treasury` ·
+            // `Funded Tidewright 100g · from your vault`.
             let rest = after_verb(&plan);
             subject = Some(Ref::new("guild", &s(args, &["guild", "guild_id"]), None));
             let done = if act == "mint" { "Minted" } else { "Funded" };
@@ -3209,8 +3212,8 @@ mod tests {
         assert_eq!(plan, "Feed North Ring +8KW · from Dockside");
         assert_eq!(result, "North Ring · 4-7 +8KW · from Dockside");
         let (plan, result) = feed_words("North Ring", "North Ring · 4-7", 90.56e6, &dark, Some((86e6, "you".into())));
-        assert_eq!(plan, "Feed North Ring +90.56KW · 8KW Dockside · 86α from you");
-        assert_eq!(result, "North Ring · 4-7 +90.56KW · 8KW from Dockside · infused 86α from you");
+        assert_eq!(plan, "Feed North Ring +90.56KW · 8KW Dockside · 86g from you");
+        assert_eq!(result, "North Ring · 4-7 +90.56KW · 8KW from Dockside · infused 86g from you");
         // A rental's slice reads to two places (§8c Rent branch), one unit
         // for the pair, written once.
         assert_eq!(kw_pair(1.5e6, 1.5e6 + 0.9e6 / 24.0), ("1.5".to_string(), "1.54KW".to_string()));
@@ -3246,8 +3249,8 @@ mod tests {
     #[test]
     fn a_rent_result_says_when_it_ends() {
         // Follow-up: the UI no longer computes `to 08:13`.
-        assert_eq!(rent_until("1KW · Ridgeline · 10-4 · 600 blocks · 600α", 600, "08:13"), "1KW · Ridgeline · 10-4 · 600 blocks to 08:13 · 600α");
-        assert_eq!(rent_until("1KW · 1,200 blocks · 1.2Kα", 1200, "09:00"), "1KW · 1,200 blocks to 09:00 · 1.2Kα");
+        assert_eq!(rent_until("1KW · Ridgeline · 10-4 · 600 blocks · 600g", 600, "08:13"), "1KW · Ridgeline · 10-4 · 600 blocks to 08:13 · 600g");
+        assert_eq!(rent_until("1KW · 1,200 blocks · 1,200g", 1200, "09:00"), "1KW · 1,200 blocks to 09:00 · 1,200g");
         assert_eq!(rent_until("1KW · 600 blocks", 600, ""), "1KW · 600 blocks");
     }
 
@@ -3393,7 +3396,7 @@ mod tests {
             st[0].op,
             Op::SendMany { from: None, to: vec![("1-529".into(), 24_000_000), ("1-874".into(), 12_000_000), ("1-640".into(), 6_000_000)], denom: "ualpha".into() }
         );
-        let pv = Preview { plan: "Send 42 α · Quell, Ilse, Pike".into(), key: "cmd-enter", steps: st, ..Default::default() }.to_json("send", 9);
+        let pv = Preview { plan: "Send 42g · Quell, Ilse, Pike".into(), key: "cmd-enter", steps: st, ..Default::default() }.to_json("send", 9);
         assert_eq!(pv["signatures"], 1);
         assert_eq!(pv["signs_words"], "send to 3 · 1 signature");
         assert_eq!(pv["steps"].as_array().unwrap().len(), 1);
@@ -3462,7 +3465,7 @@ mod tests {
     #[test]
     fn rent_prices_whole_alpha_per_kw_block() {
         assert_eq!(rent_cost(1_000_000, 600, 1), 600_000_000.0);
-        assert_eq!(alpha(rent_cost(1_000_000, 600, 1)), "600α");
+        assert_eq!(alpha(rent_cost(1_000_000, 600, 1)), "600g");
         let t = ProviderTerms { owner: "1-1".into(), substation: "4-1".into(), denom: "ualpha".into(), rate: 1, access: Some(Access::Open), cap_min: 1_000_000, cap_max: 5_000_000, dur_min: 100, dur_max: 50_000 };
         assert!(rent_refusal(&t, 1_000_000, 600).is_none());
         assert_eq!(rent_refusal(&t, 500_000, 600).unwrap(), "1KW at least");
@@ -3473,15 +3476,17 @@ mod tests {
 
     #[test]
     fn words_follow_the_fixtures() {
-        assert_eq!(alpha(4_778_500_000.0), "4.78Kα");
-        assert_eq!(alpha(86_000_000.0), "86α");
-        assert_eq!(alpha(1_500_000.0), "1.5α");
-        assert_eq!(alpha(14_644_000_000.0), "14.64Kα");
-        assert_eq!(alpha(17_012_000_000.0), "17.01Kα");
+        assert_eq!(alpha(4_778_500_000.0), "4,778.5g");
+        assert_eq!(alpha(86_000_000.0), "86g");
+        assert_eq!(alpha(1_500_000.0), "1.5g");
+        assert_eq!(alpha(500_000.0), "500mg", "below a gram, still exact");
+        assert_eq!(alpha(-5.0), "0g", "a ticket never spells a negative");
+        assert_eq!(alpha(14_644_000_000.0), "14,644g");
+        assert_eq!(alpha(17_012_000_000.0), "17,012g");
         assert_eq!(kw(1_440_000.0), "1.44KW");
         assert_eq!(kw(14_697_700_000.0), "14.7MW");
         assert_eq!(kw(0.0), "0W");
-        // Infuse 1.5α at 4% → +1.44KW; 92% → 85% on the fixture.
+        // Infuse 1.5g at 4% → +1.44KW; 92% → 85% on the fixture.
         let gain = crate::mcp::tools::infusions::capacity_gain_mw(1_500_000.0, 0.04);
         assert_eq!(kw(gain), "1.44KW");
         let r = Reading { capacity: 16.9e6, load: 0.0, structs_load: 16.9e6, share: 1.5e6, ..Default::default() };
@@ -3575,11 +3580,11 @@ mod tests {
         assert_eq!(key, "mint@0-18", "Mint signs on the guild named, never the primary's");
         pv.signers = vec![Some((key, founder("1-5124", "Ashfall Ops", 3015, "0-18", "mint")))];
         let j = pv.to_json("mint", 2_591_340);
-        assert_eq!(j["plan"]["label"], "Mint 20 Ashfall tokens · 20α from the treasury");
+        assert_eq!(j["plan"]["label"], "Mint 20 Ashfall tokens · 20g from the treasury");
         assert_eq!(j["plan"]["key"], "cmd-enter", "no Undo returns a mint");
         assert_eq!(
             effect_words(&j),
-            vec!["Ashfall treasury: 40 → 20α · 60 → 80 tokens", "Collateral: 60 → 80α", "Supply: 60 → 80", "Price: 1 → 1α per token"]
+            vec!["Ashfall treasury: 40 → 20g · 60 → 80 tokens", "Collateral: 60 → 80g", "Supply: 60 → 80", "Price: 1 → 1g per token"]
         );
         assert!(j["effect"].as_array().unwrap().iter().all(|e| e.get("warn").is_none()), "the price holds: nothing amber");
         assert_eq!(j["signs_words"], "mint 1 · 1 signature");
@@ -3597,16 +3602,16 @@ mod tests {
     fn a_mint_that_moves_the_price_or_overspends_says_so() {
         let j = mint_preview("0-18", &ashfall_bank(), 20_000_000, 40_000_000).to_json("mint", 1);
         let per = j["effect"].as_array().unwrap().iter().find(|e| e["label"] == "Price").unwrap().clone();
-        assert_eq!(per["value"], "1 → 0.8α per token");
+        assert_eq!(per["value"], "1g → 800mg per token");
         assert_eq!(per["warn"], true, "a moved price is amber, so the plan draws plain");
         let j = mint_preview("0-18", &ashfall_bank(), 50_000_000, 50_000_000).to_json("mint", 1);
-        assert_eq!(j["refusal"]["words"], "Mint not sent · 50α of 40α in the treasury");
+        assert_eq!(j["refusal"]["words"], "Mint not sent · 50g of 40g in the treasury");
         let j = mint_preview("0-18", &ashfall_bank(), 0, 10_000_000).to_json("mint", 1);
         assert_eq!(j["refusal"]["code"], "zero");
         // A bank nobody read draws no invented collateral, supply or price.
         let bare = BankFacts { name: "Ashfall".into(), ..Default::default() };
         let j = mint_preview("0-18", &bare, 20_000_000, 20_000_000).to_json("mint", 1);
-        assert_eq!(effect_words(&j), vec!["Ashfall treasury: −20α · +20 tokens"]);
+        assert_eq!(effect_words(&j), vec!["Ashfall treasury: −20g · +20 tokens"]);
     }
 
     fn g1_purses() -> Vec<Purse> {
@@ -3646,8 +3651,8 @@ mod tests {
         assert_eq!(key, "send@1-195");
         pv.signers = vec![Some((key, mine.res.clone().unwrap()))];
         let j = pv.to_json("fund", 2_591_340);
-        assert_eq!(j["plan"]["label"], "Fund Tidewright 100α · from your vault");
-        assert_eq!(effect_words(&j), vec!["Tidewright treasury: 0 → 100α", "You: 4.82 → 4.72Kα"]);
+        assert_eq!(j["plan"]["label"], "Fund Tidewright 100g · from your vault");
+        assert_eq!(effect_words(&j), vec!["Tidewright treasury: 0 → 100g", "You: 4,820 → 4,720g"]);
         assert_eq!(j["signs_words"], "send 1 · 1 signature");
         assert_eq!(j["signs_as"]["words"], "Vesk · 1-195 · your vault");
         // The message is the vault send from the purse that pays.
@@ -3664,8 +3669,8 @@ mod tests {
         let key = pv.steps[0].op.signs_for("1-195", "0-1").map(|(v, o)| signer_key(v, &o)).unwrap();
         assert_eq!(key, "guild_send@0-17", "a treasury signs by its Treasury right, as the guild-vault send");
         let j = pv.to_json("fund", 1);
-        assert_eq!(j["plan"]["label"], "Fund Tidewright 100α · from Lantern treasury");
-        assert_eq!(effect_words(&j), vec!["Tidewright treasury: 0 → 100α", "Lantern treasury: 250 → 150α"]);
+        assert_eq!(j["plan"]["label"], "Fund Tidewright 100g · from Lantern treasury");
+        assert_eq!(effect_words(&j), vec!["Tidewright treasury: 0 → 100g", "Lantern treasury: 250 → 150g"]);
         // Corvane's guild's money to a guild you own: the amber row.
         let a = fund_args(&json!({ "guild": "0-16", "alpha": 100, "from": "0-1" }), "1-195").unwrap();
         let oh = purses.iter().find(|p| p.id == "0-1").unwrap();
@@ -3677,7 +3682,7 @@ mod tests {
         let a = fund_args(&json!({ "guild": "0-16", "alpha": 100, "from": "0-18" }), "1-195").unwrap();
         let ash = purses.iter().find(|p| p.id == "0-18").unwrap();
         let j = fund_preview(&a, "Tidewright", Some(0.0), ash, "1-195").to_json("fund", 1);
-        assert_eq!(j["refusal"]["words"], "Fund Tidewright 100α not sent · 40α in Ashfall treasury");
+        assert_eq!(j["refusal"]["words"], "Fund Tidewright 100g not sent · 40g in Ashfall treasury");
     }
 
     #[test]

@@ -119,9 +119,10 @@
     if (kind === '5') return (n.type ? K.structName(n.type) + ' ' : '') + id;
     return id;
   }
-  const WORD_IN = /(\d[\d,]*(?:\.\d+)?)\s*([KMB])?\s*α|(?<![\w.-])(\d{1,2}-\d{1,9})(?![\w-])/gi, SCALE = { K: 1e3, M: 1e6, B: 1e9 };
+  /* An Alpha amount is grams ("25g", "1.20kg"; an older line's "25α" is read as grams first), or an id. */
+  const WORD_IN = /(\d[\d,]*(?:\.\d+)?)\s?(\u00b5g|\u03bcg|mg|kg|Mg|Gg|Tg|Pg|g)(?![A-Za-z\u00b5\u03bc])|(?<![\w.-])(\d{1,2}-\d{1,9})(?![\w-])/g;
   function read(text, t, names, arrows) {
-    const src = said(plain(text == null || text === '' ? '—' : text, arrows)), out = whole('', t);
+    const src = said(plain(text == null || text === '' ? '—' : K.gramsIn(text), arrows)), out = whole('', t);
     let at = 0, m;
     out.textContent = '';
     WORD_IN.lastIndex = 0;
@@ -134,7 +135,7 @@
         const there = m[3].startsWith('5-') ? src.toUpperCase().includes(w.slice(0, -m[3].length).trim() || lead) : new RegExp('(^|[^\\w-])' + esc + "(?!'S PLANET|[\\w-])", 'i').test(src);
         out.append(w !== m[3] && !/^\d/.test(lead) && there ? m[3] : w);
       }
-      else out.append(K.alpha(Number(m[1].replace(/,/g, '')) * (SCALE[(m[2] || '').toUpperCase()] || 1), t));
+      else out.append(K.alphaText(m[1] + m[2], t));
       at = m.index + m[0].length;
     }
     out.append(src.slice(at));

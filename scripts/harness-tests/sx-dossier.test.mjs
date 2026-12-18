@@ -204,7 +204,7 @@ p = await open(w, '#lab/dossier'); t = txt(p);
 check('with no id the old address opens your own player\'s page', calls(w, 'mcp_player_profile').at(-1).args.player === '1-194' && at(w, '1-194') && !p.querySelector('.sx-dossier-ctl'));
 check('your own heading: name, title, YOU, power, last act; one door (your planet)', name(w).textContent === 'MERIDIAN' && txt(kind(w)) === 'INDUSTRIALIST IV' && /1-194.*OUTER HARBOUR.*RANK 4.*YOU.*POWERED.*· CHARGE SPENT 8 MIN AGO/.test(state(w))
   && [...p.querySelectorAll('.sx-dossier-doors a')].map(a => a.getAttribute('aria-label')).join() === 'Map of Oymop Major' && txt(p.querySelector('.sx-dossier-count')) === 'AWARDS25 OF 33', state(w));
-check('your own HOLDINGS: ALPHA (by K.alpha), ORE STORED, RAIDS WON, STRUCTS', [...sec(w, 'HOLDINGS').querySelectorAll('.sx-dossier-reading')].map(x => txt(x)).join(' | ') === 'ALPHA2,418α | ORE STOREDOYMOP MAJOR412 | RAIDS WON12OF 19 | STRUCTS8 IN THE FLEET14' && !!sec(w, 'HOLDINGS').querySelector('[data-reading="ALPHA"] .sui-text-display .sx-alpha .sx-a'), [...sec(w, 'HOLDINGS').querySelectorAll('.sx-dossier-reading')].map(x => txt(x)).join(' | '));
+check('your own HOLDINGS: ALPHA (by K.alpha), ORE STORED, RAIDS WON, STRUCTS', [...sec(w, 'HOLDINGS').querySelectorAll('.sx-dossier-reading')].map(x => txt(x)).join(' | ') === 'ALPHA2.41kg | ORE STOREDOYMOP MAJOR412 | RAIDS WON12OF 19 | STRUCTS8 IN THE FLEET14' && !!sec(w, 'HOLDINGS').querySelector('[data-reading="ALPHA"] .sui-text-display .sx-alpha .sx-g'), [...sec(w, 'HOLDINGS').querySelectorAll('.sx-dossier-reading')].map(x => txt(x)).join(' | '));
 check('your own columns: [STANDING] · [HOLDINGS, OWNS] · [TOP AWARDS, RECENT]; no BETWEEN YOU', [...p.querySelectorAll('.sx-dossier-cols > .sx-dossier-col')].map(c => [...c.querySelectorAll('.sx-sec[data-sec]')].map(s => s.dataset.sec).join('+')).join(' | ') === 'STANDING | HOLDINGS+ALPHA AND ORE+OWNS | TOP AWARDS+RECENT'
   && /^OWNSOYMOP MAJORSECURESHIELD71COMMAND SHIPHOMEFLEETHOMESLOTS8 OF 16STRUCTS14/.test(txt(sec(w, 'OWNS'))), secs(w).join() + ' ' + txt(sec(w, 'OWNS')));
 check('your own acts: your name, your portrait, power to your station, your planet on the map; nothing against yourself', acts(w).join() === 'RENAME,PORTRAIT,ADD POWER,OPEN ON MAP' && tabsOf(w)[1].getAttribute('href').endsWith('/@1-194/awards'), acts(w).join());
@@ -267,8 +267,8 @@ const chosen = () => P().querySelector('.sx-dossier-chosen');
   check('…and no rule for a dossier or award class the page does not draw', !unused.length, unused.join());
   check('…and the page\'s own rules set no type size, round no corner and cast no shadow', !/font-size|border-radius|box-shadow/.test(own));
   arow('alpha_refined').click(); await settle(w, 80);
-  check('pressing a row chooses it; Alpha figures by K.alpha, NEXT AT in α', chosen().dataset.key === 'alpha_refined' && /^ALPHA REFINED38αIIINDUSTRYNEXT AT100αYOU2,418αIV$/.test(txt(chosen())) && arow('alpha_refined').classList.contains('sx-on') && arow('alpha_refined').getAttribute('aria-pressed') === 'true' && !arow('cmd_kills').classList.contains('sx-on')
-    && !!chosen().querySelector('.sx-dossier-reading .sui-text-display .sx-alpha .sx-a') && !!arow('alpha_refined').querySelector('.sx-alpha .sx-a') && arow('alpha_refined').getAttribute('aria-label') === 'Alpha refined: 38α, tier 2 of 6' && at(w, '1-88/awards'), txt(chosen()));
+  check('pressing a row chooses it; Alpha figures by K.alpha, NEXT AT in grams', chosen().dataset.key === 'alpha_refined' && /^ALPHA REFINED38gIIINDUSTRYNEXT AT100gYOU2\.41kgIV$/.test(txt(chosen())) && arow('alpha_refined').classList.contains('sx-on') && arow('alpha_refined').getAttribute('aria-pressed') === 'true' && !arow('cmd_kills').classList.contains('sx-on')
+    && !!chosen().querySelector('.sx-dossier-reading .sui-text-display .sx-alpha .sx-g') && !!arow('alpha_refined').querySelector('.sx-alpha .sx-g') && arow('alpha_refined').getAttribute('aria-label') === 'Alpha refined: 38g, tier 2 of 6' && at(w, '1-88/awards'), txt(chosen()));
   arow('planets_drained').click(); await settle(w, 80);
   check('…pressing an award not held chooses it too: NOT YET and what it takes', chosen().dataset.key === 'planets_drained' && /^PLANETS DRAINED DRY0NOT YETINDUSTRYNEXT AT1YOU1I$/.test(txt(chosen())) && arow('planets_drained').getAttribute('aria-pressed') === 'true', txt(chosen()));
   P().querySelector('.sx-dossier-ambit[data-key="damage_from_land"]').click(); await settle(w, 80);
@@ -281,7 +281,7 @@ p = await open(w, '#lab/dossier/1-4410/awards');
 {
   check('each player\'s page opens on that player\'s top award', chosen().dataset.key === 'ore_seized');
   check('COMBAT NOT RECORDED: absence is not zero. A counter never read is a row that says —; one read at zero says 0', arow('kills').dataset.state === 'unknown' && txt(arow('kills')) === 'KILLS—' && arow('kills').getAttribute('aria-label') === 'Structs destroyed: not recorded'
-    && arow('alpha_infused').dataset.state === 'none' && txt(arow('alpha_infused')) === 'INFUSED0α' && txt(arow('ore_seized')) === 'SEIZED5,200III', txt(arow('kills')));
+    && arow('alpha_infused').dataset.state === 'none' && txt(arow('alpha_infused')) === 'INFUSED0g' && txt(arow('ore_seized')) === 'SEIZED5,200III', txt(arow('kills')));
   check('…a family never read says so in its tag; one with nothing held says 0 OF m', ['raid', 'econ', 'war', 'gun', 'def', 'build'].map(k => k + ':' + fam(k).dataset.state).join() === 'raid:held,econ:held,war:unknown,gun:unknown,def:unknown,build:unknown' && acol(1).querySelector('.sx-dossier-family').dataset.family === 'raid'
     && tag(fam('war')) === 'DESTRUCTION · NOT RECORDED' && tag(fam('raid')) === 'RAIDING II · 3 OF 3' && tag(fam('econ')) === 'INDUSTRY I · 2 OF 4'
     && arows(fam('gun')).map(x => txt(x)).join() === 'DEALT—,SHOTS—,SMART—,BALLISTIC—' && [...fam('gun').querySelectorAll('.sx-dossier-ambit')].map(x => txt(x) + ':' + x.dataset.state).join() === '—:unknown,—:unknown,—:unknown,—:unknown', ['raid', 'econ', 'war', 'gun', 'def', 'build'].map(k => tag(fam(k))).join(' | '));
@@ -291,7 +291,7 @@ p = await open(w, '#lab/dossier/1-707/awards');
 {
   const order = [...P().querySelectorAll('.sx-dossier-family:not([data-family="feat"])')].map(b => b.dataset.family);
   check('an industrial player (10 of 33): Industry leads the left column; the families with nothing held are boxes of quiet rows', acol(1).querySelector('.sx-dossier-family').dataset.family === 'econ' && order.slice().sort().join() === 'build,def,econ,gun,raid,war'
-    && arows(fam('econ')).map(x => txt(x)).join() === 'REFINED135αIII,DRAINED27IV,EXTRACTED136I,INFUSED0α' && tag(fam('raid')) === 'RAIDING · 0 OF 3' && fam('raid').dataset.state === 'none' && arows(fam('raid')).map(x => txt(x)).join() === 'WON0,LAUNCHED0,SEIZED0'
+    && arows(fam('econ')).map(x => txt(x)).join() === 'REFINED135gIII,DRAINED27IV,EXTRACTED136I,INFUSED0g' && tag(fam('raid')) === 'RAIDING · 0 OF 3' && fam('raid').dataset.state === 'none' && arows(fam('raid')).map(x => txt(x)).join() === 'WON0,LAUNCHED0,SEIZED0'
     && P().querySelectorAll('a.sx-dossier-award[data-state="earned"], a.sx-dossier-award[data-state="max"]').length === 9 && chosen().dataset.key === 'planets_drained', arows(fam('econ')).map(x => txt(x)).join() + ' / ' + tag(fam('raid')));
   check('…a zero is never large: no display face in any family box', !P().querySelector('.sx-dossier-family .sui-text-display'));
   check('…the Gunnery row with two ambits fired from: all four on it, the zeros quiet', [...P().querySelectorAll('.sx-dossier-from .sx-dossier-ambit')].map(x => txt(x) + ':' + x.dataset.state).join() === '2:none,0:none,15:earned,0:none' && tag(fam('gun')) === 'GUNNERY I · 3 OF 8');
@@ -328,7 +328,7 @@ p = await open(w, '#lab/dossier/1-88/versus');
     && !p.querySelector('.sx-award-verdict .sui-badge') && !p.querySelector('.sx-award-verdict .bx') && p.querySelector('.sx-objtabs .sui-mod-active').dataset.tab === 'VERSUS' && txt(kind(w)) === 'RAIDER IV');
   plain(w, 'versus');
   const rows = [...p.querySelectorAll('.sx-award-vs[data-family]')];
-  check('…six like-for-like rows on the defining counters, figure and tier each side, the leader marked', rows.map(r => r.dataset.family + ':' + r.dataset.leader).join() === 'raid:b,war:b,gun:b,def:even,econ:a,build:a' && txt(rows[0]) === '12IIRAIDINGRAIDS WONIV264' && txt(rows[4]) === '2,418αIVINDUSTRYALPHA REFINEDII38α'
+  check('…six like-for-like rows on the defining counters, figure and tier each side, the leader marked', rows.map(r => r.dataset.family + ':' + r.dataset.leader).join() === 'raid:b,war:b,gun:b,def:even,econ:a,build:a' && txt(rows[0]) === '12IIRAIDINGRAIDS WONIV264' && txt(rows[4]) === '2.41kgIVINDUSTRYALPHA REFINEDII38g'
     && rows[0].querySelector('.sx-award-side[data-flip]').dataset.lead === 'true' && rows[0].querySelector('.sx-award-side:not([data-flip])').dataset.lead === 'false' && !rows[3].querySelector('[data-lead="true"]'), rows.map(r => txt(r)).join(' | '));
   check('…each side by name and title', txt(p.querySelector('.sx-award-vs.sx-head')) === 'YOUINDUSTRIALIST IVSTANDING · YOU ALONEKESTRELRAIDER IV');
   {
@@ -352,14 +352,14 @@ check('VERSUS on your own: the players whose dossier you opened, each a door to 
 p = await open(w, '#lab/dossier/0-2'); t = txt(p);
 check('a guild\'s heading: name, RIVAL GUILD as its kind in the alarm tone, id and tag, INVITED YOU, how it is joined; doors', name(w).textContent === 'TIDEWRIGHT' && txt(kind(w)) === 'RIVAL GUILD' && kind(w).classList.contains('sui-text-display') && kind(w).classList.contains('sui-text-destructive')
   && /^0-2 ?· \[TW\] ?INVITED YOU ?BY INVITE$/.test(state(w)) && [...p.querySelectorAll('.sx-dossier-doors a')].map(a => a.getAttribute('aria-label')).join() === 'Message Tidewright,Members' && !p.querySelector('.sx-dossier-views a') && p.querySelector('.sx-dossier-head > .pp.sx-dossier-mark').style.width === '56px', state(w));
-check('STRENGTH: four readings across the room, each a tagged box', [...p.querySelectorAll('[data-sec="STRENGTH"] .sx-dossier-big')].map(x => txt(x)).join(' | ') === 'MEMBERS1,204 | PLANETS988 | ALPHA IN REACTORS31.9Kα | POWER250MW' && [...p.querySelectorAll('[data-sec="STRENGTH"] .sx-dossier-big')].every(b => isBox(b) && b.querySelectorAll('.sui-text-display').length === 1)
+check('STRENGTH: four readings across the room, each a tagged box', [...p.querySelectorAll('[data-sec="STRENGTH"] .sx-dossier-big')].map(x => txt(x)).join(' | ') === 'MEMBERS1,204 | PLANETS988 | ALPHA IN REACTORS31.90kg | POWER250MW' && [...p.querySelectorAll('[data-sec="STRENGTH"] .sx-dossier-big')].every(b => isBox(b) && b.querySelectorAll('.sui-text-display').length === 1)
   && p.querySelector('[data-sec="STRENGTH"]').getAttribute('aria-label') === 'Strength', txt(p.querySelector('[data-sec="STRENGTH"]')));
 check('BETWEEN YOU: US and THEM across the room, ore large, the stance between; Diplomacy\'s figures', /^BETWEEN YOU · 14 DUSORE TAKEN1,912RAIDS WON7 OF 12· KILLS41RIVALAFTER ACTION377ORE TAKENTHEMRAIDS WON3 OF 9· KILLS17$/.test(txt(sec(w, 'BETWEEN YOU'))) && sec(w, 'BETWEEN YOU').querySelectorAll('.sui-text-display').length === 2, txt(sec(w, 'BETWEEN YOU')));
 check('LEADERSHIP: the owner by NAME, then the officers, each a door to their page', /^LEADERSHIPMARROWOWNERKESTRELRANK 3TIDEMARKRANK 4ALL 3 OFFICERS$/.test(txt(sec(w, 'LEADERSHIP'))) && sec(w, 'LEADERSHIP').querySelector('a').getAttribute('href').endsWith('/@1-61'), txt(sec(w, 'LEADERSHIP')));
 check('SUBSTATIONS: where the guild lives, its ENTRY first and named by what it is, its owner, its members there, what each gets', /^SUBSTATIONS · 2SUBSTATIONISOWNERMEMBERSEACHLOADSTATETIDEWRIGHT ENTRY4-5ENTRYMARROW1,1887\.6KW64%OKFEEDNORTH RING4-12MEMBERSYOU6125W56%OKFEED$/.test(txt(sec(w, 'SUBSTATIONS'))), txt(sec(w, 'SUBSTATIONS')));
 check('…somebody else\'s dark member on a station is not said as this guild\'s', !/OFF/.test(txt(sec(w, 'SUBSTATIONS'))));
 check('ABOUT: its reactor and the fees it takes, only what it has', /^ABOUTREACTOR3-40FEE TO CASH OUT2%$/.test(txt(sec(w, 'ABOUT'))), txt(sec(w, 'ABOUT')));
-check('IF YOU JOIN (where you land, the rank, what you leave) and TOKEN (with what you hold)', /^IF YOU JOINSTATEBY INVITEBY REQUESTCLOSEDBY INVITEBY GRANTSTAKE TO JOIN40αLANDS ONTIDEWRIGHT ENTRY4-5.*YOUR RANK→ 101YOU LEAVEOUTER HARBOUR$/.test(txt(sec(w, 'IF YOU JOIN'))) && /^TOKEN · TIDESUPPLY48,000EACH TIDE0\.021αYOU HOLD300$/.test(txt(sec(w, 'TOKEN'))), txt(sec(w, 'IF YOU JOIN')) + ' / ' + txt(sec(w, 'TOKEN')));
+check('IF YOU JOIN (where you land, the rank, what you leave) and TOKEN (with what you hold)', /^IF YOU JOINSTATEBY INVITEBY REQUESTCLOSEDBY INVITEBY GRANTSTAKE TO JOIN40gLANDS ONTIDEWRIGHT ENTRY4-5.*YOUR RANK→ 101YOU LEAVEOUTER HARBOUR$/.test(txt(sec(w, 'IF YOU JOIN'))) && /^TOKEN · TIDESUPPLY48,000EACH TIDE21mgYOU HOLD300$/.test(txt(sec(w, 'TOKEN'))), txt(sec(w, 'IF YOU JOIN')) + ' / ' + txt(sec(w, 'TOKEN')));
 {
   const tm = () => sec(w, 'TOP MEMBERS');
   check('TOP MEMBERS: a switch only for the orders the data has', [...tm().querySelectorAll('.sx-chip')].map(c => c.textContent).join() === 'HELD AND INFUSED,RANK' && tm().dataset.order === 'alpha' && !/AWARDS/.test(txt(tm())) && /ALL 1,204 MEMBERS$/.test(txt(tm())), txt(tm()));
@@ -492,7 +492,7 @@ check('a fleet (objects.js): FLEET · AWAY, where, whose, home open while away; 
 await press(w, p, 'WATCH');
 check('a fleet opens on the map by fleet id', last(w, 'mcp_raid_view_open')?.args.fleetId === '9-88' || w.location.hash === '#map/9-88');
 p = await open(w, '#lab/dossier/10-3');
-check('a provider: rate, range, access', /OPEN/.test(state(w)) && /^OFFERRATE12 μαPOWER100W TO 5KWFOR1H TO 10DACCESSOPEN$/i.test(txt(sec(w, 'OFFER'))), txt(sec(w, 'OFFER')));
+check('a provider: rate, range, access', /OPEN/.test(state(w)) && /^OFFERRATE12g \/ KW \/ BLOCKPOWER100W TO 5KWFOR1H TO 10DACCESSOPEN$/.test(txt(sec(w, 'OFFER'))), txt(sec(w, 'OFFER')));
 p = await open(w, '#lab/dossier/11-3');
 check('an agreement: provider, power, blocks left', /^POWER500WPROVIDER10-3$/.test(txt(sec(w, 'POWER'))) && /^ENDSAT BLOCK2,613,040BLOCKS LEFT600$/.test(txt(sec(w, 'ENDS'))), txt(p));
 p = await open(w, '#lab/dossier/3-12');
@@ -678,7 +678,7 @@ check('not an id', /NOT AN OBJECT ID/.test(txt(p)));
 {
   /* T2: the same alert four times is one row with its count, after the deeds. */
   const now = Date.now(), alert = (i, ago) => ({ id: 'a' + i, t_ms: now - ago, actor: 'REGISTRY', severity: 'notice', subject: { kind: 'player', id: '1-194' }, words: 'alert · Power utilization crossed 80% — now at 8' + i + '% (141.0' + i + 'MW/166.95MW)' });
-  const lines = [alert(4, 17 * 60000), alert(3, 7 * 3600000), alert(2, 23 * 3600000), alert(1, 86400000), { id: 'd1', t_ms: now - 2 * 86400000, actor: 'ORDER', order: 'Sweep', subject: { kind: 'player', id: '1-194' }, words: 'swept 7α from 7 player(s) to you' }];
+  const lines = [alert(4, 17 * 60000), alert(3, 7 * 3600000), alert(2, 23 * 3600000), alert(1, 86400000), { id: 'd1', t_ms: now - 2 * 86400000, actor: 'ORDER', order: 'Sweep', subject: { kind: 'player', id: '1-194' }, words: 'swept 7g from 7 player(s) to you' }];
   const w = await start({ mcp_feed_lines: () => ({ lines, names: {} }) });
   await open(w, '#lab/dossier/1-194', 300);
   const rows = [...sec(w, 'RECENT').querySelectorAll('[data-times]')];

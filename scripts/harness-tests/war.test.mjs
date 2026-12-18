@@ -59,12 +59,12 @@ for (const seat of ['commander', 'defender']) {
   rw.close();
 }
 
-// Net / Loss never read "−0 α": -0 and anything that rounds to 0 is 0.
+// Net / Loss never read "−0g": -0 and anything that rounds to 0 is 0. Alpha is grams (units.js).
 console.log('— no negative zero');
 const dom = new JSDOM('<!doctype html><body></body>', { runScripts: 'outside-only', url: 'https://tauri.localhost/simulator.html' });
 const w = dom.window;
 w.addEventListener('error', (e) => errors.push(String(e.message)));
-for (const f of ['sref.js', 'war.js']) w.eval(readFileSync(resolve(repo, 'frontend', f), 'utf8'));
+for (const f of ['units.js', 'sref.js', 'war.js']) w.eval(readFileSync(resolve(repo, 'frontend', f), 'utf8'));
 check('war.js loads on its own, as the Simulator loads it', !!(w.War && w.War.nums && w.WarSim));
 {
   const N = w.War.nums;
@@ -74,11 +74,11 @@ check('war.js loads on its own, as the Simulator loads it', !!(w.War && w.War.nu
   const lp = w.WarSim.lossParts({ lands_first: 3, of: 20, losses: [{ side: 'attacker', in: 3, count: 3, type: 'Starfighter', alpha: 0.2 }] });
   const host = w.document.createElement('div');
   lp.forEach((p) => host.appendChild(typeof p === 'string' ? w.document.createTextNode(p) : p));
-  check('Loss column: a loss that rounds to nothing reads `0 α`, never `−0 α`', /· 0 α$/.test(fold(host.textContent)) && !/−0/.test(host.textContent), fold(host.textContent));
+  check('Loss column: a loss that rounds to nothing reads `0g`, never `−0g`', /· 0g$/.test(fold(host.textContent)) && !/−0/.test(host.textContent), fold(host.textContent));
   const lp2 = w.WarSim.lossParts({ lands_first: 3, of: 20, losses: [{ side: 'attacker', in: 3, count: 3, type: 'Starfighter', alpha: 120 }] });
   const host2 = w.document.createElement('div');
   lp2.forEach((p) => host2.appendChild(typeof p === 'string' ? w.document.createTextNode(p) : p));
-  check('…and a real loss still reads `−120 α`', /· −120 α$/.test(fold(host2.textContent)), fold(host2.textContent));
+  check('…and a real loss still reads `−120g`, its unit in small type that keeps its case', /· −120g$/.test(fold(host2.textContent)) && host2.querySelector('small.sui-unit.sx-g').textContent === 'g', fold(host2.textContent));
 }
 dom.window.close();
 

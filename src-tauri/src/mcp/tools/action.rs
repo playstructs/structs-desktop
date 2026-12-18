@@ -875,7 +875,7 @@ async fn action_found_guild(app_handle: &tauri::AppHandle, args: &Value) -> Vec<
         crate::mcp::guild_economy::found_guild(app_handle, &reactor, &endpoint, &sub).await
     } else {
         crate::mcp::guild_economy::preview_found_guild(&reactor, &endpoint, &sub).await.map(|mut p| {
-            p["note"] = json!("preview only — send confirm:true to found the guild (spends 2 Alpha, 1 burned)");
+            p["note"] = json!("preview only — send confirm:true to found the guild (spends 2g of Alpha, 1g burned)");
             p
         })
     };

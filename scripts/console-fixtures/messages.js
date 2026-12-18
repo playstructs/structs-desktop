@@ -70,7 +70,7 @@
   const REFS = {
     '2-8812': { id: '2-8812', kind: 'planet', icon: 'icon-planet', title: 'Ashfall 2-8812', subtitle: 'Owned by [CW] Kestrel', rows: [{ label: 'Shield', value: '62' }, { label: 'Ore', value: '418g' }, { label: 'Structs', value: '9/16' }, { label: 'Status', value: 'underRaid' }],
       owner: { id: '1-88', name: 'Kestrel', tag: 'CW', pfp_attrs: null }, shield: 62, ore_text: '418g', structs_text: '9 / 16', raided: true, planet_id: '2-8812', actions: [{ key: 'watch_planet', label: 'Watch', icon: 'icon-planet' }] },
-    '1-61': { id: '1-61', kind: 'player', icon: 'icon-member', title: 'Tern', subtitle: '[OH] PID #1-61', pfp_attrs: PFP, rows: [{ label: 'Alpha', value: '1.2K\u03b1' }, /* matrix/refs.rs energy_row: draw over own capacity + the station's share carries the state. */ { label: 'Energy', value: '9.2KW/2.88KW', state: 'short of power' }], charge: 40, planet_id: '2-61', fleet_id: '9-61', actions: [{ key: 'message', label: 'Message', icon: 'icon-member' }] },
+    '1-61': { id: '1-61', kind: 'player', icon: 'icon-member', title: 'Tern', subtitle: '[OH] PID #1-61', pfp_attrs: PFP, rows: [{ label: 'Alpha', value: '1.20kg' }, /* matrix/refs.rs energy_row: draw over own capacity + the station's share carries the state. */ { label: 'Energy', value: '9.2KW/2.88KW', state: 'short of power' }], charge: 40, planet_id: '2-61', fleet_id: '9-61', actions: [{ key: 'message', label: 'Message', icon: 'icon-member' }] },
     '1-322': { id: '1-322', kind: 'player', icon: 'icon-member', title: 'Ilex', subtitle: '[OH] Orbital Hydro', pfp_attrs: PFP, rows: [{ label: 'Alpha', value: '88' }, { label: 'Energy', value: '1.1 kW' }], charge: 3, planet_id: '2-322', fleet_id: '', actions: [] },
     '4-4': { id: '4-4', kind: 'substation', icon: 'icon-beacon', title: 'North Ring', subtitle: 'Power distribution', rows: [{ label: 'Capacity', value: '9.6 kW' }, { label: 'Load', value: '9.2 kW' }, { label: 'Connections', value: '41' }], capacity_mw: 9600000, load_mw: 9200000, capacity_text: '9.6 kW', load_text: '9.2 kW', connections: 41 },
     /* Offers as the app names them: capacity in milliwatts, the rate in base units per milliwatt per block. */
@@ -81,7 +81,7 @@
       owner: { id: '1-61', name: 'Tern', tag: 'OH', pfp_attrs: PFP }, policy: 'openMarket', provider: { rate_amount: 7, rate_denom: 'uguild.0-1', denom_label: 'eep', capacity_min: 1000, capacity_max: 9000000000000, duration_min: 100, duration_max: 1000000, open: true }, actions: [] },
     '10-91': { id: '10-91', kind: 'provider', icon: 'icon-transfers', title: 'Provider 10-91', subtitle: 'From 1-322', rows: [{ label: 'Rate', value: '2 ualpha / mW / block' }, { label: 'Market', value: 'guildMarket' }],
       owner: { id: '1-322', name: 'Ilex', tag: 'OH', pfp_attrs: null }, policy: 'guildMarket', provider: { rate_amount: 2, rate_denom: 'ualpha', denom_label: 'ualpha', capacity_min: 1000, capacity_max: 5000, duration_min: 100, duration_max: 1000, open: false }, actions: [] },
-    '1-194': { id: '1-194', kind: 'player', icon: 'icon-member', title: 'Marrow', subtitle: '[OH] PID #1-194', pfp_attrs: face(4), rows: [{ label: 'Alpha', value: '240.43K\u03b1' }], planet_id: '2-223', fleet_id: '9-194', actions: [] },
+    '1-194': { id: '1-194', kind: 'player', icon: 'icon-member', title: 'Marrow', subtitle: '[OH] PID #1-194', pfp_attrs: face(4), rows: [{ label: 'Alpha', value: '240.43kg' }], planet_id: '2-223', fleet_id: '9-194', actions: [] },
     '2-223': { id: '2-223', kind: 'planet', icon: 'icon-planet', title: 'Oymop Major', planet_name: 'Oymop Major', subtitle: 'Owned by [OH] Marrow', rows: [], owner: { id: '1-194', name: 'Marrow', tag: 'OH', pfp_attrs: null }, shield: 100, ore_text: '0g', raided: false, planet_id: '2-223', actions: [] },
     '9-194': { id: '9-194', kind: 'fleet', icon: 'icon-fleet-tile', title: 'Fleet 9-194', subtitle: 'Of [OH] Marrow', rows: [], owner: { id: '1-194', name: 'Marrow', tag: 'OH', pfp_attrs: null }, away: false, location: '2-223', fleet_id: '9-194', actions: [] },
     '2-61': { id: '2-61', kind: 'planet', icon: 'icon-planet', title: 'Nega Halvor', planet_name: 'Nega Halvor', subtitle: 'Owned by [OH] Tern', rows: [], owner: { id: '1-61', name: 'Tern', tag: 'OH', pfp_attrs: PFP }, shield: 80, ore_text: '12g', raided: false, planet_id: '2-61', actions: [] },
@@ -137,8 +137,8 @@
   Object.assign(T, AT);
   Object.assign(REFS, {
     '1-88': { id: '1-88', kind: 'player', icon: 'icon-member', title: 'Kestrel', subtitle: '[CW] PID #1-88', pfp_attrs: null, rows: [], planet_id: '2-8812', fleet_id: '9-88', actions: [] },
-    '1-303': { id: '1-303', kind: 'player', icon: 'icon-member', title: 'Trendy', subtitle: '[REKT] PID #1-303', pfp_attrs: TRENDY.pfp, rows: [{ label: 'Alpha', value: '12α' }], planet_id: '2-111085', fleet_id: '9-303', actions: [] },
-    '1-195': { id: '1-195', kind: 'player', icon: 'icon-member', title: 'Reactin', subtitle: '[OH] PID #1-195', pfp_attrs: REACTIN.pfp, rows: [{ label: 'Alpha', value: '4.1Kα' }], planet_id: '2-195', fleet_id: '9-195', actions: [] },
+    '1-303': { id: '1-303', kind: 'player', icon: 'icon-member', title: 'Trendy', subtitle: '[REKT] PID #1-303', pfp_attrs: TRENDY.pfp, rows: [{ label: 'Alpha', value: '12g' }], planet_id: '2-111085', fleet_id: '9-303', actions: [] },
+    '1-195': { id: '1-195', kind: 'player', icon: 'icon-member', title: 'Reactin', subtitle: '[OH] PID #1-195', pfp_attrs: REACTIN.pfp, rows: [{ label: 'Alpha', value: '4.10kg' }], planet_id: '2-195', fleet_id: '9-195', actions: [] },
     '1-4410': { id: '1-4410', kind: 'player', icon: 'icon-member', title: KILGORE.name, subtitle: '[GLN] PID #1-4410', pfp_attrs: null, rows: [], planet_id: '', fleet_id: '', actions: [] },
     /* matrix/refs.rs player_card: a player with no name is titled by the id; with no guild the sub-line is "PID #<id>". */
     '1-777': { id: '1-777', kind: 'player', icon: 'icon-member', title: '1-777', subtitle: 'PID #1-777', pfp_attrs: null, rows: [], planet_id: '', fleet_id: '', actions: [] },
@@ -280,14 +280,14 @@
   const REFS = {
     '2-6100': { id: '2-6100', kind: 'planet', icon: 'icon-planet', title: 'Planet 2-6100', planet_name: null, subtitle: 'Owned by [OH] Lorraine-Hamilton', rows: [{ label: 'Shield', value: '62' }, { label: 'Ore', value: '418g' }, { label: 'Structs', value: '7/16' }, { label: 'Status', value: 'underRaid' }],
       owner: { id: '1-172', name: 'Lorraine-Hamilton', tag: 'OH', pfp_attrs: LH.pfp }, shield: 62, ore_text: '418g', structs_text: '7 / 16', raided: true, planet_id: '2-6100', actions: [] },
-    '1-172': { id: '1-172', kind: 'player', icon: 'icon-member', title: 'Lorraine-Hamilton', subtitle: '[OH] PID #1-172', pfp_attrs: LH.pfp, rows: [{ label: 'Alpha', value: '88\u03b1' }, { label: 'Energy', value: '1.1KW/2.88KW' }], planet_id: '2-6100', fleet_id: '9-172', guild_id: '0-1', actions: [] },
+    '1-172': { id: '1-172', kind: 'player', icon: 'icon-member', title: 'Lorraine-Hamilton', subtitle: '[OH] PID #1-172', pfp_attrs: LH.pfp, rows: [{ label: 'Alpha', value: '88g' }, { label: 'Energy', value: '1.1KW/2.88KW' }], planet_id: '2-6100', fleet_id: '9-172', guild_id: '0-1', actions: [] },
     '1-88c': null,
     '5-3311': { id: '5-3311', kind: 'struct', icon: 'icon-cmd-post', title: 'Planetary Defense Cannon', subtitle: '5-3311 · [CW] Kestrel', rows: [{ label: 'Work', value: 'Idle' }, { label: 'Health', value: '1' }, { label: 'Ambit', value: 'land' }, { label: 'Location', value: '2-8840' }],
       owner: '1-88', owner_ref: { id: '1-88', name: 'Kestrel', tag: 'CW', pfp_attrs: null }, planet_id: '2-8840', type_name: 'Planetary Defense Cannon', ambit: 'land', health: 1, max_health: 3, category: 'planet', built: true, online: true, destroyed: false, work_text: 'Idle', actions: [] },
     /* Our raid on a rival's planet: its Command Ship is down (our opening). */
     '2-5127': { id: '2-5127', kind: 'planet', icon: 'icon-planet', title: 'Tallow', planet_name: 'Tallow', subtitle: 'Owned by [CW] Kestrel', rows: [{ label: 'Shield', value: '80' }, { label: 'Ore', value: '312g' }],
       owner: { id: '1-88', name: 'Kestrel', tag: 'CW', pfp_attrs: null }, shield: 80, ore_text: '312g', structs_text: '6 / 16', raided: true, planet_id: '2-5127', actions: [] },
-    '0-44': { id: '0-44', kind: 'guild', icon: 'icon-guild', title: '우주상사 Interstellar Trading', subtitle: '[WJ] 0-44', tag: 'WJ', comms: true, site: null, stats: { members_text: '1,204', alpha_text: '3.2M\u03b1', capacity_text: '41.2MW', planets_text: '988' }, owner: { id: '1-5', name: 'Ondal', tag: 'WJ', pfp_attrs: null }, rows: [{ label: 'Owner', value: '[WJ] Ondal' }], actions: [] },
+    '0-44': { id: '0-44', kind: 'guild', icon: 'icon-guild', title: '우주상사 Interstellar Trading', subtitle: '[WJ] 0-44', tag: 'WJ', comms: true, site: null, stats: { members_text: '1,204', alpha_text: '3.20Mg', capacity_text: '41.2MW', planets_text: '988' }, owner: { id: '1-5', name: 'Ondal', tag: 'WJ', pfp_attrs: null }, rows: [{ label: 'Owner', value: '[WJ] Ondal' }], actions: [] },
     '10-31': { id: '10-31', kind: 'provider', icon: 'icon-transfers', title: 'Provider 10-31', subtitle: 'From [TW] Sable', rows: [{ label: 'Rate', value: '1 ualpha / mW / block' }, { label: 'Capacity', value: '250W – 3.2KW' }, { label: 'Duration', value: '1,000 – 10K blocks' }, { label: 'Market', value: 'openMarket' }],
       owner: { id: '1-1204', name: 'Sable', tag: 'TW', pfp_attrs: null }, policy: 'openMarket', provider: { rate_amount: 1, rate_denom: 'ualpha', denom_label: 'ualpha', capacity_min: 250000, capacity_max: 3200000, capacity_min_text: '250W', capacity_max_text: '3.2KW', duration_min: 1000, duration_max: 10000, duration_min_text: '1h', duration_max_text: '15h', open: true }, actions: [] },
   };
@@ -354,4 +354,87 @@
   wrap('terminal_agreements', () => ({ bought: C.rented ? [{ id: '11-412', provider_id: '10-31', owner: '1-194', counterparty: '1-1204', capacity: 500000, start_block: 2611112, end_block: 2612000, blocks_remaining: 888, active: true, allocation_id: '6-412' }] : [], sold: [] }));
   wrap('terminal_agreement_terms', a => ({ id: a.agreementId, owner: '1-194', capacity: '500000', rate: '1', denom: 'ualpha', start_block: '2611112', end_block: '2612000' }));
   wrap('mcp_player_profile', (a, prev) => (a.player === '1-1204' || a.player === '1-88' ? { entity: { Player: { id: '1-1204', guildId: '0-2', substationId: '4-9' } } } : prev === undefined ? { entity: { Player: { id: a.player, guildId: '0-1', substationId: '4-1' } } } : call(prev, a)));
+})();
+/* 10x list — builder L (the conversation list): one long, realistic room for grouping and reading length. Runs of
+   one author inside and past seven minutes, a 300-character message, a run of four joins, a mixed run of joins, a
+   rename and a topic change, a reply, an edit. Switched on by `list_scene: true` in a test's `fix`, or `?list=1` on
+   the harness page; nothing here moves another suite's rooms, counts or reads. */
+(function () {
+  'use strict';
+  if (typeof window.__FIXTURE__ === 'function') return;
+  const F = window.__FIX__, M = window.__MSG__, HS = M.HS, now = Date.now(), min = 60000;
+  const on = () => !!F.list_scene || /[?&]list=1(?:&|$)/.test((window.location && window.location.search) || '');
+  const face = head => JSON.stringify({ background: 3, arms: 1, body: 3, neck: 1, head });
+  const LH = { id: '1-172', name: 'Lorraine-Hamilton', tag: 'OH', pfp: face(6) }, TERN = { id: '1-61', name: 'Tern', tag: 'OH', pfp: face(1) }, ILEX = { id: '1-322', name: 'Ilex', tag: 'OH', pfp: face(3) };
+  const CHAT = { id: '1-2210', name: 'Chatrbocks', tag: 'OH', pfp: face(2) }, WREN = { id: '1-405', name: 'Wren', tag: 'OH', pfp: null }, SABLE = { id: '1-1204', name: 'Sable', tag: 'TW', pfp: null };
+  const BOT = { id: '1-9', name: 'OrbitalHydro Bot', tag: 'OH', pfp: null }, YOU = { id: '1-194', name: 'Marrow', tag: 'OH', pfp: face(4) };
+  const room = M.room('long', 'Dockside Watch', 'local', { canonical_alias: '#dockside:' + HS, topic: 'Who holds Dockside tonight', members: 46, unread: 0 });
+  const LONG = 'Count on me for North Ring until the refinery cycle ends, then I hand over to Wren. If Kestrel brings the starfighters back before that, call it here and I will pull my fleet home first; I would rather lose the slot than the planet. Ore is at 418g and climbing, so the next raid will be worth stopping.';
+  const lines = [
+    M.msg('l1', BOT, 'joined', 95, { kind: 'event' }), M.msg('l2', BOT, 'named the room \u201cDockside Watch\u201d', 95, { kind: 'event' }), M.msg('l3', BOT, 'changed the topic', 95, { kind: 'event' }), M.msg('l4', CHAT, 'joined', 94, { kind: 'event' }),
+    M.msg('l5', TERN, 'Dockside is ours for the night.', 60),
+    M.msg('l6', TERN, 'Two water fleets on station, one more coming.', 59),
+    M.msg('l7', TERN, 'Shield at 62. Proof is ours if anyone starts it.', 57, { edited: true }),
+    M.msg('l8', LH, LONG, 55),
+    M.msg('l9', YOU, 'I can start the proof.', 54, { reply_to: '$l7', reply_sender: 'Tern', reply_excerpt: 'Shield at 62. Proof is ours if anyone starts it.' }),
+    M.msg('l10', YOU, 'Running now.', 53),
+    M.msg('l11', TERN, 'Good. Ping me when it lands.', 44),
+    M.msg('l12', ILEX, 'joined', 40, { kind: 'event' }), M.msg('l13', SABLE, 'joined', 40, { kind: 'event' }), M.msg('l14', WREN, 'joined', 39, { kind: 'event' }), M.msg('l15', CHAT, 'joined', 39, { kind: 'event' }),
+    M.msg('l16', ILEX, 'Evening. Who has the slot?', 30),
+    M.msg('l17', ILEX, 'Never mind, I see it.', 29, { reactions: [{ key: ':okay:', count: 2, mine: false, who: ['Tern', 'Wren'] }] }),
+    M.msg('l18', ILEX, 'Eight minutes later: still quiet.', 21),
+    M.msg('l19', WREN, 'Quiet here too.', 4),
+  ];
+  const SCENE = {}, seen = {};
+  const wrap = (name, scene) => { SCENE[name] = scene; seen[name] = F[name]; };
+  const core = window.__TAURI__ && window.__TAURI__.core, door = core && core.invoke;
+  if (door) core.invoke = (command, args) => {
+    if (!on() || !SCENE[command] || F[command] !== seen[command]) return door.call(core, command, args);
+    window.__CALLS__.push({ command, args: args || {} });
+    try { return Promise.resolve(SCENE[command](args || {}, F[command])); } catch (e) { return Promise.reject(e); }
+  };
+  const clone = v => JSON.parse(JSON.stringify(v));
+  const call = (prev, a) => { if (prev === undefined) throw new Error('No sample data'); return typeof prev === 'function' ? prev(a) : clone(prev); };
+  wrap('matrix_rooms', (a, prev) => { const r = call(prev, a); if (a.guildId === '0-1') { r.rooms = r.rooms.concat([clone(room)]); r.activity = Object.assign({}, r.activity, M.activityOf({ [room.room_id]: lines })); } return r; });
+  wrap('matrix_timeline', (a, prev) => (a.roomId === room.room_id ? clone({ room, messages: lines, seen: null }) : call(prev, a)));
+  window.__LIST__ = { room, lines, LONG };
+})();
+/* 10x panels — builder P (the conversations, the context column, the SEND ticket): what you can send from and what a
+   send would do, in the backend's shapes. mcp_inventory (tools/board_pages.rs: your vault's coins, exact amounts as
+   strings), mcp_alpha_stores (industry.rs: each treasury one of your identities can spend, its vault Alpha and who signs),
+   mcp_ticket_preview / mcp_ticket_sign for send and guild_send (ticket_acts.rs: plan, effect, balance, refusal,
+   signs_as). Each answers only where nothing earlier (another fixture, a test's `fix`) already does. */
+(function () {
+  'use strict';
+  const F = window.__FIX__, has = k => { try { return !!F[k]; } catch (e) { return false; } };
+  const ME = '1-194', names = { '1-61': 'Tern', '1-88': 'Kestrel', '1-1204': 'Sable', '1-172': 'Lorraine-Hamilton', '1-322': 'Ilex' };
+  const held = { you: { ualpha: 2418500000, 'uguild.0-7': 900000000 }, '0-1': { ualpha: 12400000000 } };
+  const coin = (denom, amount, info) => Object.assign({ denom, amount, amount_exact: String(amount), sendable: true, base_name: null, display_name: null, exponent: 6, guild_id: null, guild_tag: null }, info || {});
+  if (!has('mcp_inventory')) F.mcp_inventory = a => ({ player: { player_id: a.player || ME, index: null, name: 'Marrow', address: 'structs1marrow', vault_address: 'structs1vault194', pfp_attrs: null },
+    assets: [coin('ualpha', held.you.ualpha, { display_name: 'Alpha' }), coin('uguild.0-7', held.you['uguild.0-7'], { display_name: 'Tide', guild_id: '0-7', guild_tag: 'TW' }), { denom: 'ore', amount: 418, sendable: false, display_name: 'Ore', base_name: 'g', exponent: 0 }], bank_error: null });
+  if (!has('mcp_alpha_stores')) F.mcp_alpha_stores = () => ({ guilds: [
+    { guild_id: '0-1', name: 'Orbital Hydro', owner: ME, owner_name: 'Marrow', role: 'owner', vault_ualpha: held['0-1'].ualpha, signs_as: { id: ME, words: 'Marrow · 1-194 · owner' }, vault_tokens: '0', token_denom: 'uguild.0-1', assets: [{ denom: 'ualpha', amount: String(held['0-1'].ualpha), sendable: true, display_name: 'Alpha', exponent: 6 }] },
+    { guild_id: '0-15', name: 'Kilgore Crabla', owner: '1-900', owner_name: 'Kilgore', role: 'member', rank: 4, vault_ualpha: 800000000, none_held: { object: '0-15', who_can: '1-900', right: 'spend the treasury' } }] });
+  const words = (denom, base) => (denom === 'ualpha' ? (base / 1e6).toLocaleString('en-US') + 'g' : (base / 1e6).toLocaleString('en-US') + ' TIDE');
+  /* Answered at the door, as the cards scene above answers its raid preview: a send or guild_send preview is ours
+     while nothing set the command again after this file loaded; every other act goes on to the answers before it. */
+  const sendPreview = a => {
+    const args = a.args || {}, to = (args.to || [])[0] || {}, denom = args.denom || 'ualpha', amount = Number(to.amount) || 0, who = names[to.player] || to.player;
+    const purse = a.act === 'guild_send' ? held[args.guild] || {} : held.you, bal = purse[denom] || 0, from = a.act === 'guild_send' ? 'Orbital Hydro treasury' : 'You';
+    const pv = { act: a.act, plan: { label: 'Send ' + words(denom, amount) + ' · ' + who + (a.act === 'guild_send' ? ' · from ' + from : ''), key: 'cmd-enter' }, effect: [{ label: from, value: words(denom, bal) + ' → ' + words(denom, bal - amount) }, { label: who, value: '+' + words(denom, amount) }],
+      balance: bal, signs_as: { id: ME, words: a.act === 'guild_send' ? 'Marrow · 1-194 · for the treasury' : 'Marrow · 1-194 · your vault' }, signs_words: 'send 1 · 1 signature', steps: [{ msg: a.act, done: false }] };
+    if (!amount) pv.refusal = { words: 'Send to ' + who + ' not sent · 0', code: 'zero' };
+    else if (amount > bal) pv.refusal = { words: 'Send not sent · ' + words(denom, amount) + ' of ' + words(denom, bal) + ' held', code: 'balance' };
+    return pv;
+  };
+  const seenPreview = F.mcp_ticket_preview, core = window.__TAURI__ && window.__TAURI__.core, door = core && core.invoke;
+  /* The Ore Extractor a MINE call hashes for (the cards scene's 5-301), its card as matrix_refs answers one. */
+  const EXTRACTOR = { id: '5-301', kind: 'struct', icon: 'icon-ore-extractor', title: 'Ore Extractor', subtitle: '5-301 · [OH] Lorraine-Hamilton', rows: [], owner: '1-172', owner_ref: { id: '1-172', name: 'Lorraine-Hamilton', tag: 'OH', pfp_attrs: null }, planet_id: '2-6100', type_name: 'Ore Extractor', ambit: 'land', category: 'planet', built: true, online: true, destroyed: false, actions: [] };
+  if (door) core.invoke = (command, args) => {
+    if (command === 'matrix_refs' && args && (args.ids || []).includes('5-301')) return Promise.resolve(door.call(core, command, args)).then(r => { const refs = (r && r.refs) || []; return Object.assign({}, r, { refs: refs.some(c => c && c.id === '5-301') ? refs : refs.concat([JSON.parse(JSON.stringify(EXTRACTOR))]) }); });
+    if (command !== 'mcp_ticket_preview' || !args || (args.act !== 'send' && args.act !== 'guild_send') || F.mcp_ticket_preview !== seenPreview || window.__FIXTURE__) return door.call(core, command, args);
+    window.__CALLS__.push({ command, args });
+    try { return Promise.resolve(sendPreview(args)); } catch (e) { return Promise.reject(e); }
+  };
+  if (!has('mcp_ticket_sign')) F.mcp_ticket_sign = a => ({ ok: true, key: a.act + '-1', result: { words: 'Sent ' + words(a.args.denom || 'ualpha', Number(a.args.to[0].amount)) + ' to ' + (names[a.args.to[0].player] || a.args.to[0].player) }, steps: [{ msg: a.act, done: true }], line: {} });
 })();

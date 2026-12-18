@@ -15,12 +15,14 @@ const SCRIPTS = [...PAGE.matchAll(/<script src="([^"]+)"/g)].map(m => m[1]).map(
 const BODY = /<body([^>]*)>/.exec(PAGE)[1];
 const HS = 'matrix.oh.test', ME = '@1-194:' + HS, rid = n => '!' + n + ':' + HS, enc = encodeURIComponent;
 
-async function win({ hash = '#comms', search = '', fix = {}, width = 0, stored = {}, ms = 120 } = {}) {
+async function win({ hash = '#comms', search = '', fix = {}, width = 0, stored = {}, ms = 120, small = false } = {}) {
   const dom = new JSDOM('<!doctype html><body' + BODY + '><div id="sx-root"></div></body>', { url: 'https://app.test/console/messages.html' + search + hash, runScripts: 'outside-only', pretendToBeVisual: true });
   const w = dom.window;
   for (const k of Object.keys(stored)) w.localStorage.setItem(k, stored[k]);
   /* The window's width in layout px (jsdom lays nothing out): what the frame measures. */
   w.__WIDTH__ = width;
+  /* A window under 1152 px (the window's own media query), for the fold of the context column. */
+  if (small) w.matchMedia = q => ({ matches: /max-width: 1151px/.test(q), media: q, addEventListener() {}, removeEventListener() {} });
   Object.defineProperty(w.HTMLElement.prototype, 'clientWidth', { configurable: true, get() { return this.id === 'workspace' ? w.__WIDTH__ : 0; } });
   w.eval(read('scripts/console-fixtures/_base.js'));
   w.eval(read('scripts/console-fixtures/messages.js'));
@@ -90,7 +92,7 @@ const withRooms = (...extra) => ({ matrix_rooms: a => JSON.parse(JSON.stringify(
   check('…a short one keeps its @ count', /@1/.test(words(row('tern'))) || !!row('tern').querySelector('.sui-badge'));
   check('rivals are red in DIRECT (a grudge: Kestrel)', cls(row('kestrel').querySelector('.mw-name'), 'destructive') && row('kestrel').dataset.rival === '1' && !row('tern').dataset.rival, row('kestrel').outerHTML.slice(0, 200));
   check('a person\'s row carries their presence dot', !!row('tern').querySelector('.dot.sx-here'));
-  check('room state is words under the name, never a box: invited, muted', /INVITED · FROM TERN/.test(words(row('war'))) && !row('war').querySelector('.sui-badge'));
+  check('room state is words on the row\'s title, never a box and never a second line (10x: one line per conversation): invited, muted', /INVITED · FROM TERN/.test(row('war').title) && !/INVITED/.test(words(row('war'))) && !row('war').querySelector('.sui-badge') && !row('war').querySelector('.mw-meta') && row('war').dataset.invited === '1', row('war').title);
   check('machine rooms are not listed', !/WORK BUS/.test(words(list)));
   const fold = $(v, '[data-cat="guild:rooms"]');
   await click(v, fold);
@@ -106,7 +108,8 @@ const withRooms = (...extra) => ({ matrix_rooms: a => JSON.parse(JSON.stringify(
 {
   const w = await win({ hash: room('guild') });
   const head = $(w, '.mw-talk .mw-head');
-  check('the head: the room\'s name over its topic line', /^#ORBITAL HYDRO/.test(words(head.querySelector('[data-head]'))) && words(head.querySelector('[data-topic]')) === 'GUILD CHANNEL', words(head));
+  check('the head: the room\'s name, its topic and how many are in it beside it (10x)', /^#ORBITAL HYDRO/.test(words(head.querySelector('[data-head]'))) && words(head.querySelector('[data-topic]')) === 'GUILD CHANNEL · 5,078 MEMBERS', words(head));
+  check('…each act is an icon with its word and its name (10x): PING, MUTE, ROOM', ['Ping', 'Run this room'].every(l => label(w, l) && label(w, l).title === l && !!label(w, l).querySelector('.sui-icon-md')) && words(label(w, 'Ping')) === 'PING' && words(label(w, 'Run this room')) === 'ROOM', words(head));
   check('…its acts: PING, MUTED (a switch: the plain word MUTE while not muted, no badge), the room\'s menu', !!label(w, 'Ping') && !!label(w, 'Run this room') && head.querySelector('.mw-mute').getAttribute('aria-pressed') === 'false' && head.querySelector('.mw-mute').textContent === 'MUTE' && !head.querySelector('.mw-mute .sui-badge'));
   await click(w, head.querySelector('.mw-mute'), 120);
   check('MUTED mutes the room and then shows its own state', last(w, 'matrix_mute').args.muted === true && $(w, '.mw-head .mw-mute').getAttribute('aria-pressed') === 'true' && !!$(w, '.mw-head .mw-mute .sui-badge.sui-mod-solid'));
@@ -117,7 +120,7 @@ const withRooms = (...extra) => ({ matrix_rooms: a => JSON.parse(JSON.stringify(
   await click(t, label(t, 'Run this room'), 150);
   check('the room\'s menu runs the room (members, settings)', decodeURIComponent(t.location.hash) === '#comms/0-1/' + rid('trade') + '/manage');
   const o = await win({ hash: room('ash') });
-  check('an object\'s room says what it is about on the topic line, its id on the title', words($(o, '.mw-head [data-topic]')) === 'PLANET' && $(o, '.mw-head [data-topic]').title === 'PLANET · 2-8812', words($(o, '.mw-head')));
+  check('an object\'s room says what it is about on the topic line, its id on the title', words($(o, '.mw-head [data-topic]')) === 'PLANET · 31 MEMBERS' && $(o, '.mw-head [data-topic]').title === 'PLANET · 31 MEMBERS · 2-8812', words($(o, '.mw-head')));
 }
 
 /* ── The conversation: the unread line, NAMED YOU, sides, action lines, the line ── */
@@ -135,7 +138,7 @@ const withRooms = (...extra) => ({ matrix_rooms: a => JSON.parse(JSON.stringify(
   check('in this window the line has no SPEAKING AS of its own (the portrait at the top says who you are); its face stays', !$(w, '.mw-talk [data-speaking]') && !!$(w, '.mw-talk [data-speaker="1-194"]') && !/SPEAKING AS/.test(words($(w, '.mw-talk'))));
   const wing = await win({ hash: room('wing') });
   const acts = $$(wing, '.mw-talk [data-kind="event"]').map(words);
-  check('what the room\'s own lines say is an action line, IRC\'s "* …", with no author', acts.length >= 2 && acts.every(a => a.startsWith('* ')) && acts.some(a => /^\* 3 JOINED · ILEX, SABLE, WREN/.test(a)), acts.join(' | '));
+  check('what the room\'s own lines say is an action line, IRC\'s "* …", with no author', acts.length >= 2 && acts.every(a => a.startsWith('* ')) && ['ILEX', 'SABLE', 'WREN', 'TERN'].every(n => acts.some(a => a.includes(n))) && !$(wing, '.mw-talk [data-kind="event"] .ms-author'), acts.join(' | '));
   /* typing */
   const f = field(w);
   f.value = 'Holding'; f.dispatchEvent(new w.Event('input', { bubbles: true })); await settle(w, 30);
@@ -154,7 +157,7 @@ const withRooms = (...extra) => ({ matrix_rooms: a => JSON.parse(JSON.stringify(
   const now = $(w, '.mw-ctx [data-now]'), rows = $$(w, '.mw-ctx [data-raid]');
   check('NOW: the live raids that are ours or against us, and those on this room\'s members', !!now && !now.hidden && rows.map(r => r.dataset.raid).sort().join(' ') === '2-223 2-61 2-8812', rows.map(r => r.dataset.raid).join(' '));
   const ours = $(w, '[data-raid="2-8812"]'), theirs = $(w, '[data-raid="2-223"]'), mate = $(w, '[data-raid="2-61"]');
-  check('…ours teal, against us red, by the planet\'s name, with how long its state has stood', ours.dataset.side === 'ours' && cls(ours, 'primary') && theirs.dataset.side === 'theirs' && cls(theirs, 'destructive') && /OYMOP MAJOR/.test(words(theirs)) && /NEGA HALVOR/.test(words(mate)) && /\d+ MIN|\d+ S/.test(words(theirs)), words(now));
+  check('…ours teal, against us red, by the planet\'s name, with how long its state has stood', ours.dataset.side === 'ours' && !!ours.querySelector('.mw-verb.mw-ours') && theirs.dataset.side === 'theirs' && !!theirs.querySelector('.mw-verb.mw-warn-t') && /OYMOP MAJOR/.test(words(theirs)) && /NEGA HALVOR/.test(words(mate)) && /\d+ MIN|\d+ S/.test(words(theirs)), words(now));
   check('…a raid nobody here is in is not listed, nor an ended one', !$(w, '[data-raid="2-3000"]') && !$(w, '[data-raid="2-7102"]'));
   check('…the time is elapsed, said as such (a bare "3 MIN" read as time left), and never breaks from its unit', [ours, theirs, mate].every(r => / AGO$/.test(words(r.querySelector('.mw-age')))), [ours, theirs, mate].map(words).join(' | '));
   check('…a raid on a planet of ours leads to RESPOND, as its room\'s head does; others open the map', theirs.dataset.respond === '2-223' && !ours.dataset.respond && !mate.dataset.respond);
@@ -167,7 +170,10 @@ const withRooms = (...extra) => ({ matrix_rooms: a => JSON.parse(JSON.stringify(
   check('…grouped by the room\'s own ranks, mIRC\'s prefixes: owners @, moderators +, then members', /OWNERS · 1/.test(txt) && /MODERATORS · 1/.test(txt) && /MEMBERS · 4/.test(txt) && $(w, '[data-nick="1-194"]').dataset.rank === 'owner' && $(w, '[data-nick="1-322"]').dataset.rank === 'moderator' && /@MARROW/.test(words($(w, '[data-nick="1-194"]'))) && /\+ILEX/.test(words($(w, '[data-nick="1-322"]'))), txt);
   check('…you are marked YOU, someone away says AWAY, presence is a dot', /YOU$/.test(words($(w, '[data-nick="1-194"]'))) && /AWAY$/.test(words($(w, '[data-nick="1-322"]'))) && !!$(w, '[data-nick="1-61"] .dot.sx-here'));
   check('…rivals red; the longest callsign is whole', $(w, '[data-nick="1-88"]').dataset.rival === '1' && cls($(w, '[data-nick="1-88"] .mw-name'), 'destructive') && /LORRAINE-HAMILTON/.test(words($(w, '[data-nick="1-172"]'))));
-  check('…who is offline is not listed while presence is known; the total opens the room\'s members', !$(w, '[data-nick="1-1204"]') && /ALL 6$/.test(txt));
+  check('…who is offline is not listed while presence is known; ALL MEMBERS opens the room\'s members', !$(w, '[data-nick="1-1204"]') && /ALL MEMBERS$/.test(txt));
+  check('review #14: one count for the room: how many are here OF the room\'s own member count (the header\'s), no second total', /^HERE · 5 OF 5,078/.test(txt) && !/ALL \d/.test(txt), txt);
+  check('r2 N4 / r3 R3-7, R3-8: the planet is in its owner\'s colour (a rival\'s red, ours and a guild-mate\'s never red), its name the full width and kept together; the age at the end of the verb\'s line (two lines a row)', cls(ours.querySelector('.mw-now-head'), 'destructive') && !cls(theirs.querySelector('.mw-now-head'), 'destructive') && !cls(mate.querySelector('.mw-now-head'), 'destructive') && [ours, theirs, mate].every(r => !!r.querySelector('.mw-now-said > .mw-age') && !r.querySelector('.mw-now-head .mw-age') && !!r.querySelector('.mw-now-head .mw-place')), [ours, theirs, mate].map(r => r.querySelector('.mw-now-head').innerHTML.slice(0, 120)).join(' | '));
+  check('review #15: NOW names the planet (its room\'s name where the map has none, the id on its title) and says what it is', /YOUR RAID/.test(words(ours)) && /RAID ON YOU/.test(words(theirs)) && /RAID ON GUILD/.test(words(mate)) && !/^2-8812/.test(words(ours)) && /2-8812/.test(ours.title), [ours, theirs, mate].map(words).join(' | ') + ' ' + ours.title);
   check('the pinned message stays under the people', /PINNED · 1/.test(words($(w, '.mw-ctx'))));
 
   /* A direct conversation with a rival: their raids, their stance, the enemy theme */
@@ -259,7 +265,7 @@ const withRooms = (...extra) => ({ matrix_rooms: a => JSON.parse(JSON.stringify(
   check('at 640 the rail folds into the foot of the conversations, with the same doors', host.classList.contains('mw-no-rail') && !$(w, '.mw-foot').hidden && $$(w, '.mw-foot .mw-rail-it').map(a => a.dataset.rail).join(' ') === 'dm guild galaxy add');
   const css = read('frontend/console/kit.css'), block = css.slice(css.indexOf('/* ── Messages window'));
   check('the layout px match the design (rail 52 = the design\'s 44 plus SUI\'s panel frame, its list with no scrollbar; conversations 192, context 172), nothing scrolls sideways', /\.mw-guilds \{ width: 52px; \}/.test(block) && /\.mw-guilds \.mw-scroll \{ scrollbar-width: none; \}/.test(block) && /\.mw-list \{ width: 192px; \}/.test(block) && /\.mw-ctx \{ width: 172px; \}/.test(block) && /#workspace\.mw-frame \{[^}]*overflow: hidden/.test(block) && /\.mw-name \{[^}]*overflow-wrap: break-word/.test(block));
-  check('every rule of the window is scoped to its own page (map-window.css has mw- classes of its own)', block.split('\n').filter(l => /^\s*[.#a-z]/.test(l) && /\{/.test(l)).every(l => /^(html\[data-text="medium"\] )?body\[data-window="messages"\]/.test(l.trim())));
+  check('every rule of the window is scoped to its own page (map-window.css has mw- classes of its own)', block.split('\n').filter(l => /^\s*[.#a-z]/.test(l) && /\{/.test(l)).every(l => /^(html\[data-text="(medium|large|small|xlarge)"\] )?body\[data-window="messages"\]/.test(l.trim())));
   /* The longest names: an unnamed planet's room is its owner's, a guild named in Hangul */
   const A = MSG.ACCOUNT, data = JSON.stringify({ rooms: A.rooms, activity: A.activity() });
   const l = await win({ hash: room('guild'), fix: { matrix_rooms: a => Object.assign({ guild_id: a.guildId, rally_room_id: rid('guild') }, JSON.parse(data)) }, ms: 300 });
@@ -271,8 +277,14 @@ const withRooms = (...extra) => ({ matrix_rooms: a => JSON.parse(JSON.stringify(
 /* ── Review round 2 and 3: the panel's and the players' findings ─────────── */
 {
   const css = read('frontend/console/kit.css'), block = css.slice(css.indexOf('/* ── Messages window'));
-  /* #2: a bigger window never draws a narrower conversation */
-  check('#2 the window\'s own scale step: ×1.25 between 1152 and 1500 px at Medium (1280×800 lays out 1024 wide); the Console\'s tiers untouched', /@media \(min-width: 1152px\) and \(max-width: 1499px\)[^{]*\{\s*html\[data-text="medium"\] body\[data-window="messages"\] \{ --sx-scale: 1\.25; \}/.test(block) && /html \{ --sx-tier: 1; --sx-size: 0\.75;/.test(css));
+  /* #2 / 10x: the window's own step, so the layout is 900–1100 px wide whatever the window */
+  const steps = [...block.matchAll(/@media \(min-width: (\d+)px\) and \(min-height: (\d+)px\) \{ body\[data-window="messages"\] \{ --mw-step: ([\d.]+); \} \}/g)].map(m => [+m[1], +m[2], +m[3]]);
+  const stepAt = (w, h) => steps.filter(([mw, mh]) => w >= mw && h >= mh).reduce((a, x) => Math.max(a, x[2]), 1);
+  check('10x the window\'s own scale step: ×2 from 2160 wide, ×1.75 from 1800 (the Console\'s 1080p step), ×1.5 from 1350, ×1.25 from 1152, ×1 below; height does not cancel it below 1000 (1920×994 is ×1.75)', stepAt(1920, 994) === 1.75 && stepAt(2200, 1100) === 2 && stepAt(1440, 900) === 1.5 && stepAt(1280, 800) === 1.25 && stepAt(1024, 640) === 1 && stepAt(2880, 1600) === 3 && stepAt(3840, 2100) === 4, JSON.stringify(steps));
+  check('10x every step lays out 900–1100 px wide at the sizes players run (1920×994, 1440×900, 1280×800, 1024×640, 4K)', [[1920, 994], [1440, 900], [1280, 800], [1024, 640], [2880, 1600], [3840, 2100]].every(([w, h]) => w / stepAt(w, h) >= 900 && w / stepAt(w, h) <= 1100));
+  check('10x the player\'s TEXT SIZE multiplies the step, never under ×1; the Console\'s tiers untouched', /body\[data-window="messages"\] \{ --mw-step: 1; --mw-text: 1; --sx-scale: max\(1, calc\(var\(--mw-step\) \* var\(--mw-text\)\)\);/.test(block) && /html\[data-text="large"\] body\[data-window="messages"\] \{ --mw-text: 1\.3333; \}/.test(block) && /html\[data-text="small"\] body\[data-window="messages"\] \{ --mw-text: 0\.6667; \}/.test(block) && /html \{ --sx-tier: 1; --sx-size: 0\.75;/.test(css) && !/--sx-scale: 1\.25/.test(block));
+  check('10x the conversation is drawn in screen pixels (16 words, 16 author, 12 times and quiet lines, 40 faces), the words in a block no wider than a line reads', /\.ms-prose \{[^}]*font-size: calc\(16px \/ var\(--mw-step\)\)[^}]*max-width: 68ch/.test(block) && /\.ms-time \{ font-size: calc\(12px \/ var\(--mw-step\)\)/.test(block) && /\.ms-gut \.pp \{ width: calc\(40 \* var\(--mw-px\)\)/.test(block) && /\.ms-log > \.ms-act \.sui-text-label \{ font-size: calc\(12px \/ var\(--mw-step\)\)/.test(block));
+  check('10x a message\'s acts are a bar shown on pointer or keyboard focus (never a click\'s leftover focus), never a standing column', /\.ms-tools \{[^}]*position: absolute[^}]*opacity: 0/.test(block) && /\.ms-msg:hover > \.ms-tools, body\[data-window="messages"\] \.ms-msg:has\(:focus-visible\) > \.ms-tools/.test(block) && /\.ms-cont:hover \.ms-gut::before, body\[data-window="messages"\] \.ms-cont:has\(:focus-visible\) \.ms-gut::before \{ visibility: visible; \}/.test(block) && !/\.ms-msg:focus-within > \.ms-tools/.test(block));
   /* #7, #15, #17 */
   check('#7 a short conversation sits on the line (bottom-anchored)', /\.mw-talk \[role="log"\] > :first-child \{ margin-top: auto; \}/.test(block));
   check('#15 a NOW age never breaks from its unit', /\.mw-age \{ flex: none; white-space: nowrap; \}/.test(block));
@@ -285,10 +297,15 @@ const withRooms = (...extra) => ({ matrix_rooms: a => JSON.parse(JSON.stringify(
   check('#4 an author\'s name wraps between its words, never an ellipsis', !!author && !author.classList.contains('el') && author.classList.contains('ms-wrap') && !author.querySelector('.el'));
   /* #16 one line per row; a long name drops its count */
   const og = $(w, '.mw-list [data-room="' + rid('guild') + '"]'), cl = $(w, '.mw-list [data-room="' + rid('cluster') + '"]');
+  check('r8 R7-16 / R8-4: an unread count is the unread style (the body colour), not guild teal (@ stays amber); every NOW row is the column\'s width (one age column)', /\.mw-ch-top > \.sui-badge\.sui-mod-default \{ color: var\(--text-body\); border-color: currentColor; \}/.test(readFileSync(new URL('../../frontend/console/kit.css', import.meta.url), 'utf8')) && /\.mw-now \{ align-self: stretch; box-sizing: border-box; \}/.test(readFileSync(new URL('../../frontend/console/kit.css', import.meta.url), 'utf8')));
+  { const k = read('frontend/console/kit.css'), mwSrc = read('frontend/console/messages-window.js');
+    check('r9 N4 / N5: a conversation name takes a second line before it shrinks, and only a word too wide steps the whole list; a HERE name that steps steps its list; NOW\'s stance at the list\'s label size', /shape\(name\.querySelector\('\.sui-text-label'\) \|\| name\)\.broken/.test(mwSrc) && /\.mw-col:has\(\.mw-ch\.mw-ch-small\) \.mw-ch/.test(k) && /\[data-people\]:has\(\.mw-nick\.mw-long\) \.mw-nick \.mw-name/.test(k) && /\.mw-now \.mw-now-said > \.mw-verb \{ font-size: var\(--mw-list\);/.test(k)); }
+  { const k = read('frontend/console/kit.css');
+    check('r10 N11 / N12: when HERE\'s names step down its own labels step with them (a name never below its list\'s labels); NOW\'s age is no longer 8 px at the x1.25 step', /\[data-people\]:has\(\.mw-nick\.mw-long\) \.sui-data-card-body \.mw-hint/.test(k) && !/max-width: 1349px\) \{ body\[data-window="messages"\] \.mw-now-said > \.mw-verb, body\[data-window="messages"\] \.mw-now-said > \.mw-age/.test(k)); }
   check('#16 a short name is one line with its count', cl.querySelector('.mw-name').classList.contains('mw-one') && !!cl.querySelector('.sui-badge'));
   await go(w, room('cluster'));
   const og2 = $(w, '.mw-list [data-room="' + rid('ops') + '"]'), ln = $(w, '.mw-list [data-room="' + rid('kilgore') + '"]');
-  check('#16 …a long one with unread is drawn without its count (the rail carries it), amber when it named you; only a name too long for the column wraps', !og2.querySelector('.sui-badge') && og2.querySelector('.mw-name').classList.contains('mw-one') && cls(og2.querySelector('.mw-name'), 'primary') && !ln.querySelector('.sui-badge') && cls(ln.querySelector('.mw-name'), 'warning') && !ln.querySelector('.mw-name').classList.contains('mw-one'), og2.outerHTML.slice(0, 200));
+  check('#16 …a long one with unread is drawn without its count (the rail carries it), amber when it named you; only a name too long for the column wraps', !og2.querySelector('.sui-badge') && og2.querySelector('.mw-name').classList.contains('mw-one') && !cls(og2.querySelector('.mw-name'), 'primary') && !cls(og2.querySelector('.mw-name'), 'hint') /* r6 R6-10: unread is bright (not hint), never teal: teal is a guild-mate */ && !ln.querySelector('.sui-badge') && cls(ln.querySelector('.mw-name'), 'warning') && !ln.querySelector('.mw-name').classList.contains('mw-one'), og2.outerHTML.slice(0, 200));
   /* #21 EARLIER rides in the first day divider */
   const dv = $(w, '.mw-talk [data-earlier]');
   check('#21 EARLIER rides in the first day\'s divider: one header, not two', !!dv && /^EARLIER·/.test(words(dv)) && !$$(w, '.mw-talk .ln').some(l => words(l) === 'EARLIER'), dv && words(dv));
@@ -308,6 +325,181 @@ const withRooms = (...extra) => ({ matrix_rooms: a => JSON.parse(JSON.stringify(
   const k = await win({ hash: room('kestrel') });
   await settle(k, 200);
   check('players #23 a rival\'s DM is in the list (red) and opens in the enemy theme', $(k, '.mw-list [data-room="' + rid('kestrel') + '"]').dataset.rival === '1' && $(k, '.mw-talk').classList.contains('sui-theme-enemy') && !$(k, '.mw-talk').classList.contains('sui-theme-player'));
+}
+
+/* ── 10x panels: one line per conversation, the context column (CHAT_10X_SPEC) ───────────────────────────── */
+{
+  const w = await win({ hash: room('guild'), width: 960 });
+  await settle(w, 150);
+  const host = $(w, '#workspace'), row = n => $(w, '.mw-list [data-room="' + rid(n) + '"]');
+  check('10x a full-size layout (900–1100 px) gives the conversations and the context their wider measure', host.classList.contains('mw-roomy'));
+  const css = read('frontend/console/kit.css'), block = css.slice(css.indexOf('/* ── Messages window, the panels'));
+  check('10x …224 each, in its own scoped block; a name 16 screen px at ×2 and up, 12 below; faces in screen px', /\.mw-frame\.mw-roomy \.mw-list \{ width: 224px; \}/.test(block) && /\.mw-frame\.mw-roomy \.mw-ctx \{ width: 224px; \}/.test(block) && /--mw-name: calc\(16px \/ var\(--mw-step\)\)/.test(block) && /--mw-name: calc\(12px \/ var\(--mw-step\)\)/.test(block) && block.split('\n').filter(l => /^\s*[.#a-z]/.test(l) && /\{/.test(l)).every(l => /^body\[data-window="messages"\]/.test(l.trim())));
+  check('review #2/#17: a name in the list is never clipped (an id cut reads as another object): it wraps between words, one size under the authors\' (12 screen px)', /\.mw-ch \.mw-name\.mw-one, body\[data-window="messages"\] \.mw-ch \.mw-name\.mw-one > \.sui-text-label \{ white-space: normal; overflow: visible; text-overflow: clip/.test(block) && /--mw-list: calc\(12px \/ var\(--mw-step\)\)/.test(block) && !!row('ash').querySelector('.mw-name .sx-id'));
+  const tern = row('tern');
+  check('r4 R4-2/R4-5 · r5 R5-3: in HERE a name that does not fit steps down (measured, not counted), then drops its YOU/AWAY, and stays beside its face; names in their side colour (you the accent, a rival red, a guild-mate teal)', !!$(w, '[data-nick="1-172"]').ccFit && $(w, '[data-nick="1-172"]').ccFit.steps.join() === 'mw-notail,mw-long,mw-tight,mw-noface' /* r10 N11: size and the dot's gap before the faces */ && !$(w, '[data-nick="1-172"]').classList.contains('mw-long') /* r5 R5-3: measured (no layout here: its own size), never counted */ && cls($(w, '[data-nick="1-194"] .mw-name'), 'accent') && cls($(w, '[data-nick="1-88"] .mw-name'), 'destructive') && cls($(w, '[data-nick="1-61"] .mw-name'), 'primary') && /\.mw-nick \{ flex-wrap: nowrap; \}/.test(block) && /\.mw-nick\.mw-long \.mw-name/.test(block), ['1-172', '1-61', '1-194', '1-88'].map(id => { const n = $(w, '[data-nick="' + id + '"]'); return id + ':' + (n ? n.className + ' ' + (n.querySelector('.mw-name') || {}).outerHTML : 'none'); }).join(' | ').slice(0, 900));
+  check('10x a person\'s row is one line: their face with the presence dot on its corner, the name, the count', !!tern.querySelector('.mw-ch-top > .mw-lead.mw-lead-face > .pp') && !!tern.querySelector('.mw-lead-face > .dot') && !tern.querySelector('.mw-meta') && tern.children.length === 1, tern.outerHTML.slice(0, 300));
+  check('10x a room\'s row leads with its own # (no mark beside it); an object\'s with its mark', /^#/.test(row('cluster').querySelector('.mw-name').textContent) && !row('cluster').querySelector('.mw-lead') && !!row('ash').querySelector('.mw-lead .icon-planet'));
+  check('10x what a row is besides its name is on its title (read on hover), the same on the name; the headers are quiet (hint, small)', /2-8812/.test(row('ash').title) && /INVITED · FROM TERN/.test(row('war').title) && row('ash').querySelector('.mw-name').title === row('ash').title && !row('ash').querySelector('.mw-meta') && $$(w, '.mw-list .mw-cat .mw-cat-name').length >= 3);
+  /* The room's context: NOW, who is here by rank with their faces, the topic, the pins. */
+  const ctx = $(w, '.mw-ctx'), order = $$(w, '.mw-ctx .mw-fit > .sx-sec').map(s => s.dataset.now ? 'NOW' : s.dataset.people ? 'PEOPLE' : s.dataset.roomTopic ? 'TOPIC' : /^PINNED/.test(s.textContent) ? 'PINS' : '?');
+  check('10x the room\'s context: NOW, who is here by rank, the pins (r2 N11: the topic is said once, in the head)', order.join(' ') === 'NOW PEOPLE PINS' && !$(w, '.mw-ctx [data-room-topic]'), order.join(' ') + ' ' + words(ctx).slice(0, 200));
+  check('10x …each person with a face and a presence dot', $$(w, '.mw-ctx .mw-nick').every(n => !!n.querySelector('.pp')) && /\.mw-nick > \.pp, body\[data-window="messages"\] \.mw-nick > a > \.pp \{ width: calc\(32 \* var\(--mw-px\)\)/.test(block));
+  const o = await win({ hash: room('ash'), width: 960 }); await settle(o, 150);
+  check('10x an object\'s room has no TOPIC section either', !$(o, '.mw-ctx [data-room-topic]'));
+  /* A direct conversation: the person card and ONE stack of acts. */
+  const t = await win({ hash: '#comms/dm/1-61', width: 960 }); await settle(t, 200);
+  check('r4 R4-5: one side rule: a guild-mate\'s name in the person card is teal (TERN [OH])', !!t.document.querySelector('.mw-ctx .ms-who .sui-text-primary'), t.document.querySelector('.mw-ctx .ms-who') && t.document.querySelector('.mw-ctx .ms-who').innerHTML.slice(0, 200));
+  await click(t, $(t, '.mw-ctx [data-do] [data-act="send"]'), 250);
+  { const tt = [...t.document.querySelectorAll('.sx-float')].pop();
+    check('r4 R4-5: …and on the ticket\'s TO row (a guild-mate teal, never plain)', !!tt && tt.querySelector('.ms-send-to').dataset.stance === 'primary', tt && tt.querySelector('.ms-send-to').outerHTML);
+    check('r4 R4-12: ARRIVES never starts a line with a dot: AT ONCE, CANNOT BE TAKEN BACK', !!tt && /ARRIVESAT ONCE, CANNOT BE TAKEN BACK/.test(tt.textContent) && !/· CANNOT/.test(tt.textContent), tt && tt.textContent); }
+  const sides = $$(t, '.mw-ctx .sx-sec > .sui-section-tag').map(x => x.textContent);
+  check('10x a direct conversation\'s context: NOW, the person card (DIRECT), then ONE ACTIONS stack — no DO, no MORE', sides.filter(x => x !== 'NOW').join(' ') === 'DIRECT ACTIONS' && !!$(t, '.mw-ctx .ms-who') && $$(t, '.mw-ctx [data-do] a.ms-act').length >= 3, sides.join(' '));
+  const k = await win({ hash: '#comms/dm/1-88', fix: withRooms(), width: 960 }); await settle(k, 250);
+  check('r2 N1/N3: a person\'s name never breaks inside a word (it goes under the portrait when it does not fit beside it); an act\'s words fit their button at ×1 and wrap only between words', /\.ms-who \{ flex-wrap: wrap;/.test(block) && /\.ms-who > \.sx-flush \{ flex: 1 1 auto !important; min-width: min-content; \}/.test(block) && /\.ms-who \.ms-wrap, body\[data-window="messages"\] \.ms-who \.ms-wrap \.sui-text-label \{ overflow-wrap: normal;/.test(block) && /\.ms-act-words \{ white-space: normal; overflow-wrap: normal; word-break: keep-all;/.test(block));
+  check('10x a rival is never offered INVITE', !$(k, '.mw-ctx [data-do] [data-act="invite"]') && !!$(k, '.mw-ctx [data-do] [data-act="send"]'));
+  await click(k, $(k, '.mw-ctx [data-do] [data-act="send"]'), 250);
+  const kt = [...k.document.querySelectorAll('.sx-float')].pop();
+  check('r4 R4-5: a rival\'s name in the person card is red; NOW says RAID ON GUILD in their room too (one name for one raid)', !!k.document.querySelector('.mw-ctx .ms-who .sui-text-destructive') && !/THEIR RAID/.test(k.document.querySelector('.mw-ctx').textContent) && /RAID ON GUILD/.test(k.document.querySelector('.mw-ctx [data-now]').textContent), k.document.querySelector('.mw-ctx').textContent.slice(0, 200));
+  check('r3 R3-3: the SEND ticket to a rival draws their name in rival red on its TO row, never our teal', !!kt && kt.querySelector('.ms-send-to').dataset.stance === 'destructive' && !!kt.querySelector('.ms-send-to .sui-text-destructive') && !kt.querySelector('.ms-send-to .sui-text-primary'), kt && kt.querySelector('.ms-send-to').outerHTML);
+}
+
+/* ── Round 2 (review_10x_r1): the head never overdraws, quiet lines never cut, the small window folds ── */
+{
+  const css = read('frontend/console/kit.css'), block = css.slice(css.indexOf('/* ── Messages window'));
+  const k = await win({ hash: room('kestrel'), width: 1000 });
+  await settle(k, 200);
+  const head = $(k, '.mw-talk .mw-head'), ch = label(k, 'Challenge KESTREL');
+  check('R2 #1 the head\'s CHALLENGE repeats ACTIONS ▸ CHALLENGE: drawn only while the context column is folded', !!ch && ch.classList.contains('mw-act-dup') && /\.mw-frame:not\(\.mw-no-ctx\):not\(\.mw-wide\) \.mw-act-dup \{ display: none; \}/.test(block));
+  check('R2 #1 the name and topic wrap in their own part (min-width 0, the acts never shrink): nothing is drawn under the acts', /\.mw-head-left \{ display: flex; flex-direction: column;[^}]*flex: 1 1 auto; min-width: 0;/.test(block) && /\.mw-head > \.sui-screen-nav-right \{ flex: none; \}/.test(block) && /\.mw-head \.mw-topic \{ display: block;[^}]*white-space: normal/.test(block) && !head.querySelector('[data-topic]').classList.contains('el'));
+  check('R2 #1 an id in the topic is one piece (.sx-id), and the topic says it whole', words(head.querySelector('[data-topic]')) === '1-88 · [CW] · RIVAL · RAIDING OYMOP MAJOR' && [...head.querySelectorAll('[data-topic] .sx-id')].some(x => x.textContent === '1-88'), words(head.querySelector('[data-topic]')));
+  const s = await win({ hash: room('kestrel'), width: 1000, small: true });
+  await settle(s, 200);
+  const sh = $(s, '#workspace'), fold = label(s, 'Show their profile');
+  check('R2 #16 under 1152 px the context column folds behind the head\'s PROFILE act (the conversation keeps its width)', sh.classList.contains('mw-small') && sh.classList.contains('mw-no-ctx') && !!fold && fold.classList.contains('mw-act-fold') && fold.querySelector('.mw-act-word').textContent === 'PROFILE' && /\.mw-frame\.mw-small \.mw-act\.mw-act-fold \{ display: inline-flex; \}/.test(block));
+  await click(s, fold, 120);
+  check('R2 #16 …PROFILE opens it again, and closes it', !sh.classList.contains('mw-no-ctx') && label(s, 'Hide their profile').getAttribute('aria-pressed') === 'true');
+  await click(s, label(s, 'Hide their profile'), 120);
+  check('R2 #16 …closed', sh.classList.contains('mw-no-ctx'));
+  const g = await win({ hash: room('guild'), width: 1000, small: true });
+  check('R2 #16 a room folds who is here behind PEOPLE', !!label(g, 'Show who is here') && label(g, 'Show who is here').querySelector('.mw-act-word').textContent === 'PEOPLE');
+  const wg = await win({ hash: room('wing'), width: 1000 });
+  await settle(wg, 150);
+  const acts = $$(wg, '.mw-talk [data-kind="event"]');
+  check('R2 #3 a quiet line wraps and never cuts a name: no ellipsis, no slice', acts.length >= 2 && acts.every(a => !a.querySelector('.el') && !!a.querySelector('.ms-wrap')) && /\.ms-log > \.ms-act \{[^}]*white-space: normal/.test(block) && /\.ms-log > \* \{ flex-shrink: 0; \}/.test(block) && !/slice\(0, 90\)/.test(read('frontend/console/room-messages.js')));
+  check('R2 #7 / R4-1 / R5-1 the hover bar only ever appears in a margin every message keeps free at its right (lines wrap short of it at rest): showing it changes no layout and covers no word', /\.ms-msg > \.ms-text \{ padding-inline-end: 64px; box-sizing: border-box; \}/.test(block) && /\.ms-tools \{[^}]*position: absolute; top: 0;[^}]*padding: 0;/.test(block) && /a\.ms-tool \{[^}]*width: 20px; height: 20px;/.test(block) && !/:hover[^{]*\{[^}]*(padding|float)/.test(block.slice(block.indexOf('.ms-tools'))));
+  check('R2 #5 a chip with no room for its verb\'s words beside its name keeps them, on a row of its own (icon-only never)', /\.ms-text \.cc-chip\.cc-tight \{ flex-wrap: wrap; \}/.test(block) && /\.ms-text \.cc-chip\.cc-tight \.cc-verb > \.cc-verb-words \{ display: inline; \}/.test(block));
+}
+
+/* ── Round 3 (review_10x_r2): the head on a first visit, its fit rule, MUTE as an act, the pressed fold ── */
+{
+  const css = read('frontend/console/kit.css'), block = css.slice(css.indexOf('/* ── Messages window'));
+  /* N2: a first visit to a DM whose card has not been read yet */
+  const n = await win({ hash: room('tern'), width: 1000 });
+  await settle(n, 150);
+  check('R3 N2 the head of a DM names their guild and offers their map once their card is read', !!$(n, '.mw-head') && /^1-61 · \[OH\]$/.test(words($(n, '.mw-head [data-topic]'))) && !!$$(n, '.mw-head a').find(a => /^Map of /.test(a.getAttribute('aria-label') || '')), words($(n, '.mw-head')));
+  const before = calls(n, 'matrix_refs').filter(c => (c.args.ids || []).includes('1-88')).length;
+  await click(n, $(n, '.mw-list [data-room="' + rid('kestrel') + '"]'), 250);
+  check('R3 N2 …on a first visit (no card yet) the head reads it and is drawn again when it lands: guild tag and MAP', calls(n, 'matrix_refs').filter(c => (c.args.ids || []).includes('1-88')).length >= Math.max(1, before) && /^1-88 · \[CW\] · RIVAL/.test(words($(n, '.mw-head [data-topic]'))) && !!$$(n, '.mw-head a').find(a => /^Map of /.test(a.getAttribute('aria-label') || '')), words($(n, '.mw-head')));
+  /* N7: MUTE is an act with its icon and word; MUTED is pressed with its badge */
+  const g = await win({ hash: room('guild'), width: 1000 });
+  const mute = $(g, '.mw-head .mw-mute');
+  check('R3 N7 MUTE is a head act like the others: its icon and its word (the word gives way with theirs)', mute.classList.contains('mw-act') && !!mute.querySelector('.sui-icon-md.icon-signal-jam') && !!mute.querySelector('.mw-act-word') && mute.textContent === 'MUTE');
+  const t = await win({ hash: room('trade'), width: 1000 });
+  const muted = $(t, '.mw-head .mw-mute');
+  check('R3 N7 …muted, it is pressed (SUI active) and says MUTED on its solid badge, which never drops', muted.getAttribute('aria-pressed') === 'true' && muted.classList.contains('sui-mod-active') && !!muted.querySelector('.sui-badge.sui-mod-solid') && !muted.querySelector('.mw-act-word'));
+  /* N10: the fold act shows it is pressed */
+  const s = await win({ hash: room('guild'), width: 1000, small: true });
+  await click(s, label(s, 'Show who is here'), 120);
+  check('R3 N10 PEOPLE / PROFILE wears SUI\'s active look while its column is open', label(s, 'Hide who is here').classList.contains('sui-mod-active') && /\.mw-head a\.mw-act\.sui-mod-active \{ color: var\(--accent-primary-active\); border-bottom: 2px solid var\(--accent-primary-active\);/.test(block));
+  /* N8: the fit rule */
+  const src = read('frontend/console/messages-window.js');
+  check('R3 N8 / R4-11 the head keeps its name on one line where it can: the acts\' words drop first (also when the topic would wrap), then the name steps down to 16, then 12, and only then wraps', /nav\.classList\.add\('mw-head-small'\);\s*if \(bad\(\)\) \{\s*nav\.classList\.remove\('mw-head-small'\); nav\.classList\.add\('mw-terse'\);\s*if \(crowded\(\)\) nav\.classList\.add\('mw-head-small'\);\s*if \(crowded\(\)\) nav\.classList\.add\('mw-head-smaller'\);/.test(src) && /\.mw-head\.mw-head-small \.mw-head-name \{ font-size: max\(8px, calc\(16px \/ var\(--mw-step\)\)\)/.test(block));
+  check('R3 a member count in the topic never splits from its number', !!$(g, '.mw-head [data-topic] .sx-id') && $(g, '.mw-head [data-topic] .sx-id').textContent === '5,078 MEMBERS');
+}
+
+/* ── Round 4 (review_10x_r3): the head's last fit step, separators that never dangle, the bar after a chip ── */
+{
+  const css = read('frontend/console/kit.css'), block = css.slice(css.indexOf('/* ── Messages window')), src = read('frontend/console/messages-window.js');
+  check('R4 N8 a name still too wide at 16 steps down once more, to the chrome\'s 12, before it may wrap', /\.mw-head\.mw-head-smaller \.mw-head-name \{ font-size: max\(8px, calc\(12px \/ var\(--mw-step\)\)\)/.test(block));
+  const k = await win({ hash: room('kestrel'), width: 1000 });
+  await settle(k, 200);
+  const tp = $(k, '.mw-head [data-topic]');
+  const glued = [...tp.querySelectorAll('.mw-glue')], texts = [...tp.childNodes].filter(n => n.nodeType === 3).map(n => n.nodeValue);
+  check('R3-10 / R4-12 / N3 a separator rides in a glue with what follows it (no line ends on "·"); one that would start a line is hidden by the shared pass (ChatCards.dots), its word held at the line start', glued.length === 3 && glued.every(g => g.firstChild.classList.contains('mw-dot') && /^\u00b7\u00a0$/.test(g.firstChild.textContent)) && tp.querySelectorAll('.mw-dot').length === 3 && /\.mw-topic \.mw-glue \{ white-space: nowrap; \}/.test(block) && /\.mw-topic \.mw-dot-off \{ display: none; \}/.test(block) && /ChatCards\.dots\(topic, '\.mw-dot', 'mw-dot-off', 'cc-break'\)/.test(src), tp.innerHTML);
+  check('R3-7 a place in the topic is one whole piece with its verb ("RAIDING OYMOP MAJOR" never splits)', [...tp.querySelectorAll('.sx-id')].some(x => x.textContent === 'RAIDING OYMOP MAJOR') && words(tp) === '1-88 · [CW] · RIVAL · RAIDING OYMOP MAJOR', words(tp));
+  const g = await win({ hash: room('guild'), width: 1000 });
+  check('R3-10 …and in a room\'s topic ("GUILD CHANNEL" then "· 5,078 MEMBERS" whole)', words($(g, '.mw-head [data-topic] .mw-glue')) === '\u00b7 5,078 MEMBERS');
+  check('R3-12 / R5-14 the bar never touches the previous row\'s chip: it sits at its own row\'s top, in the free margin no chip reaches', /\.ms-tools \{[^}]*top: 0;/.test(block) && !/\.ms-first > \.ms-tools \{/.test(block) && !/cc-unit:first-child\) > \.ms-tools/.test(block));
+}
+
+/* ── Round 5 (review_10x_r4): one side rule for authors; quiet lines start at the text column ── */
+{
+  const css = read('frontend/console/kit.css'), block = css.slice(css.indexOf('/* ── Messages window'));
+  const tone = n => (n ? ((n.querySelector('.sui-text-label') || n).className.match(/sui-text-(primary|destructive|accent)/) || [null, 'plain'])[1] : 'none');
+  const g = await win({ hash: room('guild'), width: 1000 });
+  await settle(g, 150);
+  check('R4-5 a guild-mate author is teal (TERN, ILEX [OH]); you are YOU in the accent', tone($(g, '[data-event="$g1"] .ms-author')) === 'primary' && tone($(g, '[data-event="$g2"] .ms-author')) === 'primary' && tone($(g, '[data-event="$g3"] .ms-head > :first-child')) === 'accent');
+  const sb = await win({ hash: room('sable'), width: 1000 });
+  await settle(sb, 150);
+  check('R4-5 anyone else (SABLE [TW], not ours, not a rival) is plain', tone($(sb, '[data-event="$s1"] .ms-author')) === 'plain', tone($(sb, '[data-event="$s1"] .ms-author')));
+  const k = await win({ hash: room('kestrel'), width: 1000 });
+  await settle(k, 200);
+  check('R4-5 a rival author is red', tone($(k, '[data-event="$ke1"] .ms-author')) === 'destructive');
+  check('R4-18 a quiet line\'s icon sits in the faces\' gutter, so its words (and their second line) start at the text column', /\.ms-log > \.ms-act > \.sui-icon \{[^}]*margin-inline: calc\(\(40 \* var\(--mw-px\) - 16px\) \/ 2\) calc\(\(40 \* var\(--mw-px\) - 16px\) \/ 2 \+ 12 \* var\(--mw-px\) - var\(--spacing-sm\)\)/.test(block) && /\.ms-log > \.ms-act \{ flex-wrap: nowrap;/.test(block));
+}
+
+/* ── Round 6 (review_10x_r5): hover changes nothing; a folded column still says what is live ── */
+{
+  const k = await win({ hash: room('kestrel'), width: 1000, small: true });
+  await settle(k, 250);
+  const fold = label(k, 'Show their profile');
+  check('R5-13 folded away, the PROFILE act carries a yellow count of what is live now (the NOW box\'s raids)', !!fold && !!fold.querySelector('.mw-fold-n.sui-mod-warning') && +fold.dataset.live >= 1 && /RAIDS? NOW/.test(fold.title) && /^\d+$/.test(fold.querySelector('.mw-fold-n').textContent), fold && fold.outerHTML.slice(0, 300));
+  const src = read('frontend/console/room-messages.js');
+  check('R5-1 the bar holds three acts at most (react, reply, the menu), so its margin is three buttons wide; THREAD is in the menu', !/'combat-log', 'Thread from '/.test(src) && /items\.push\(K\.link\('THREAD'/.test(src));
+}
+
+/* ── Round 7 (review_10x_r6): an author whole on one line, the bar scaled like the chrome, the fold count ── */
+{
+  const css = read('frontend/console/kit.css'), block = css.slice(css.indexOf('/* ── Messages window')), src = read('frontend/console/room-messages.js');
+  check('R6-3 a message head that would break its author steps down (ChatCards.fitDown): name a size smaller, then the rank tag to the name\'s title, then the time under the name', /fitDown\(head, \['ms-head-small', 'ms-head-notag', 'ms-head-stack'\]/.test(src) && /\.ms-head\.ms-head-small > \.ms-author > \.sui-text-label[^{]*\{ font-size: calc\(12px \/ var\(--mw-step\)\); \}/.test(block) && /\.ms-head\.ms-head-notag > \.ms-tag \{ display: none; \}/.test(block) && /\.ms-head\.ms-head-stack > :first-child \{ flex: 1 0 100%; \}/.test(block));
+  const g = await win({ hash: room('guild'), width: 1000 });
+  await settle(g, 150);
+  const a1 = $(g, '[data-event="$g1"] .ms-author');
+  check('R6-3 …the rank tag is on the author\'s title, so dropping it loses nothing', !!a1 && /\[OH\]$/.test(a1.title) && !!$(g, '[data-event="$g1"] .ms-head > .ms-tag'), a1 && a1.title);
+  check('R6-12 the hover bar is sized like the rest of the chrome (20-px buttons with the window\'s own icons), inside a 64-px margin, so it scales with the window', /a\.ms-tool \{[^}]*width: 20px; height: 20px;/.test(block) && !/\.ms-tools \{ --icon-sm/.test(block));
+  check('R6-13 the fold count shows only while folded, and counts only our trouble (never our own raid)', /\.mw-frame:not\(\.mw-no-ctx\) \.mw-fold-n \{ display: none; \}/.test(block) && /\(rows \|\| \[\]\)\.filter\(r => r\.our_side !== 'attacker'\)\.length/.test(read('frontend/console/messages-window.js')));
+  check('R6-6 / N3 an event line\'s "·" that would start a line is hidden by the shared pass, its word held at the line start (no indent, no reflow)', /ChatCards\.dots\(n, '\.ms-dot', 'ms-dot-off', 'cc-break'\)/.test(src) && /\.ms-act \.ms-dot-off \{ display: none; \}/.test(block) && /\.ms-glue\.cc-break::before, body\[data-window="messages"\] \.mw-glue\.cc-break::before \{ content: '\\A'; white-space: pre; \}/.test(block));
+}
+
+/* ── Round 8 (review_10x_r7): one NOW list, act names kept, every run timed, the whole quote ── */
+{
+  const src = read('frontend/console/messages-window.js'), rm = read('frontend/console/room-messages.js');
+  check('R7-4 the folded count is exactly NOW\'s rows for this conversation, less our own raids (one list for both)', /function nowRows\(raids, room, pid\)/.test(src) && /const rows = nowRows\(raids, room, pid\);\s*foldCount\(null, rows\);/.test(src) && /foldCount\(fold, nowRows\(st\.raids, room, pid\)\)/.test(src) && /\(rows \|\| \[\]\)\.filter\(r => r\.our_side !== 'attacker'\)\.length/.test(src));
+  const t = await win({ hash: room('tern'), width: 1000, small: true });
+  await settle(t, 250);
+  const raids = (t.__FIX__.mcp_raids && (typeof t.__FIX__.mcp_raids === 'function' ? t.__FIX__.mcp_raids({}) : t.__FIX__.mcp_raids)) || {};
+  const want = ((raids.raids) || []).filter(r => r && r.live && /^2-\d{1,9}$/.test(r.planet_id || '') && (r.attacker === '1-61' || r.defender === '1-61')).slice(0, 4).filter(r => r.our_side !== 'attacker').length;
+  const fold = label(t, 'Show their profile');
+  check('R7-4 …TERN folded: the PROFILE count matches what TERN\'s NOW holds', !!fold && want >= 1 && String(want) === (fold.dataset.live || ''), 'want ' + want + ' got ' + (fold && fold.dataset.live));
+  check('R7-7 the act names give way only when the name\'s first step down is not enough (or the topic would take a third line; a second topic line comes first)', /const bad = \(\) => crowded\(\) \|\| lines\(topic\) > 2;/.test(src) && /if \(bad\(\)\) \{\s*nav\.classList\.add\('mw-head-small'\);/.test(src));
+  check('R7-13 the header\'s map act is named by the planet\'s name once known', /mapAct\.setAttribute\('aria-label', said\(\)\)/.test(src));
+  check('R7-10 every event run carries its time (a run of one kind too)', /\+ \(names\.length > 4 \? ' \+' \+ \(names\.length - 4\) : ''\) \+ ' · ' \+ hhmm\(run\[run\.length - 1\]\.ts\);/.test(rm));
+  const g = await win({ hash: room('guild'), width: 1000 });
+  await settle(g, 150);
+  const q = $(g, '[data-event="$g2"] .ms-quote');
+  check('R7-14 a reply quote that is cut keeps its whole text on its title', !!q && q.title === 'TERN North Ring is full.', q && q.title);
+}
+
+/* ── Round 9 (review_10x_r8): the count NOW draws, the id beside the person, the caret with its word, dots that keep their place ── */
+{
+  const css = read('frontend/console/kit.css'), block = css.slice(css.indexOf('/* ── Messages window')), src = read('frontend/console/messages-window.js');
+  check('R7-4 (rest) NOW sets the folded count from the rows it draws, every time it draws (its people may arrive after the head)', /foldCount\(null, rows\);/.test(src));
+  const k = await win({ hash: room('kestrel'), width: 1000 });
+  await settle(k, 200);
+  check('R8-3 the person\'s id sits beside the person, first in the topic, never after a place', /^1-88 · /.test(words($(k, '.mw-head [data-topic]'))));
+  check('R8-2 / N3 a line-start "·" is taken out with its word held at the line start (cc-break), so nothing indents and no word moves up dotless', /\.ms-act \.ms-dot-off \{ display: none; \}/.test(block) && /\.mw-topic \.mw-dot-off \{ display: none; \}/.test(block) && /\.mw-glue\.cc-break::before/.test(block));
 }
 
 /* ── The Console reaches the window ─────────────────────────────────────── */

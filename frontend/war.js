@@ -115,7 +115,15 @@
   function idSpan(id) { return el('span', 'id', str(id)); }
   function cur(u) { return el('span', 'cur', u); }
   function val(parts, cls) { return put(el('span', 'val' + (cls ? ' ' + cls : '')), parts); }
-  function alphaVal(n, cls) { return val([approx(n) + ' ', cur('α')], cls); }
+  /* Alpha in grams, the game's unit (units.js StructsUnits; 1 Alpha = 1 g): a whole figure's reading and its
+     unit apart, so the unit sits tight on it in small type: `~2.22kg`, `−20g`, `0g`. */
+  function gramParts(n) {
+    var U = window.StructsUnits, a = whole(Math.abs(Number(n)));
+    return (U && U.gramsPartsOfAlpha && U.gramsPartsOfAlpha(a)) || (window.Kit && window.Kit.alphaWord ? { value: window.Kit.alphaWord(a).replace(/[^\d.,]+$/, ''), unit: window.Kit.alphaWord(a).replace(/^[\d.,]+/, '') } : { value: commas(a), unit: 'g' });
+  }
+  /* (The unit keeps its case inside capitalised lines: kit.css .sx-g. Mg is never mg.) */
+  function gramVal(lead, n, cls) { var p = gramParts(n), u = el('small', 'cur sui-unit sx-g', p.unit); return val([lead + p.value, u], cls); }
+  function alphaVal(n, cls) { var r = whole(n); return gramVal(r < 0 ? MINUS : r === 0 ? '' : '~', r, cls); }
   function nw(parts) { return put(el('span', 'nw'), parts); }
   function words(n) { return n ? n.textContent.replace(/[\s ]+/g, ' ').trim() : ''; }
   var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -269,7 +277,7 @@
   function attackerLosses(sim) {
     return ((sim && sim.losses) || []).filter(function (l) { return l && str(l.side || 'attacker') === 'attacker' && num(l.in); });
   }
-  /* `1 Starfighter · 8 of 20 · −120 α` (Loss column) from the same runs. */
+  /* `1 Starfighter · 8 of 20 · −120g` (Loss column) from the same runs. */
   function lossParts(sim) {
     if (!sim || sim.lands_first == null) return null;
     var ls = attackerLosses(sim);
@@ -280,7 +288,7 @@
       var per = Math.max(1, Math.round((num(l.count) || 1) / Math.max(1, num(l.in))));
       var type = str(l.type || 'hull');
       out.push(per + ' ' + type + (per === 1 ? '' : 's') + SEP, val(num(l.in) + ' of ' + (num(sim.of) || RUNS)));
-      if (num(l.alpha) != null) { out.push(SEP); out.push(val([loss(l.alpha) + ' ', cur('α')])); }
+      if (num(l.alpha) != null) { out.push(SEP); var lr = whole(Math.abs(Number(l.alpha))); out.push(gramVal(lr ? MINUS : '', lr)); }
     });
     return out;
   }
@@ -1212,7 +1220,7 @@
       b.setAttribute('aria-label', 'Call off raid ' + lr.planet + (lr.lead ? ', frees ' + nameOf(lr.lead) : ''));
       if (Tk() && Tk().hold) Tk().hold(b, function () { callOff({ fleet: lr.fleet, planet: lr.planet }); });
       var s2 = lev.appendChild(el('span', 's2'));
-      if (sim && num(sim.net_alpha) != null) s2.appendChild(nw(['Net ', val([approx(num(sim.net_alpha)) + ARROW + '0 ', cur('α')])]));
+      if (sim && num(sim.net_alpha) != null) s2.appendChild(nw(['Net ', alphaVal(num(sim.net_alpha)), ARROW, gramVal('', 0)]));
       var hulls = ((snap && snap.structs) || []).filter(function (s) { return s.side === 'attacker' && !s.destroyed && !s.is_command; });
       if (hulls.length) {
         if (s2.childNodes.length) s2.appendChild(doc.createTextNode(SEP));

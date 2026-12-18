@@ -107,7 +107,7 @@
   const loops = { sweep: { enabled: true, interval_secs: 900, min_send_alpha: 5, keep_reserve_alpha: 500, min_charge: 8, max_sends_per_scan: 25, include_bait: false, dry_run: false },
     infuse: { enabled: true, keep_grams: 500, interval_secs: 600, target_builds: 0, keep_powered_migrated: true } };
   const sendPreview = a => {
-    const row = a.args.to[0], exp = 1e6, bal = a.args.denom === 'ualpha' ? 2418000000 : 4200000000, unit = a.args.denom === 'ualpha' ? 'α' : ' Hydro';
+    const row = a.args.to[0], exp = 1e6, bal = a.args.denom === 'ualpha' ? 2418000000 : 4200000000, unit = a.args.denom === 'ualpha' ? 'g' : ' Hydro';
     const out = { act: a.act, plan: { label: 'Send ' + row.amount / exp + unit + ' · ' + row.player, key: 'cmd-enter' }, effect: [{ label: 'You', value: bal / exp + ' → ' + (bal - row.amount) / exp + unit }, { label: row.player, value: '+' + row.amount / exp + unit }],
       signs: [{ msg: 'send', count: 1 }], signs_words: 'send 1 · 1 signature', signatures: 1, steps: [{ msg: 'send', done: false, signs_as: signer }], built_at_block: HEIGHT, signs_as: signer, signs_as_list: [signer], signers: { 'send@1-194': signer }, balance: bal };
     if (row.amount > bal) out.refusal = { words: 'Send not sent · ' + row.amount / exp + ' of ' + bal / exp + ' held', code: 'balance' };
@@ -325,10 +325,10 @@
     mcp_object_records: a => ({ source: 'Configured chain LCD', records: a.ids.map(id => (records[id] ? { id, path: '/structs/x/' + id, record: records[id], height: HEIGHT } : { id, path: '/structs/x/' + id, error: 'object not found', absent: true })) }),
     /* A generator's infusion is the ticket preview (ticket_acts.rs preview_infuse): its rows, its gain; the Alpha is burned. */
     mcp_ticket_preview: a => (a.act === 'infuse' && a.args.generator
-      ? { act: 'infuse', plan: { label: 'Infuse ' + a.args.alpha + 'α → generator ' + a.args.generator, key: 'cmd-enter' }, effect: [{ label: 'Generator', value: a.args.generator + ' · no defuse' }, { label: 'Your power used', value: '9.2 KW of 10.0 KW → of 11.0 KW' }],
-        gain_mw: Math.round(a.args.alpha * 2000), signs_words: 'infuse 1 · 1 signature', signs_as: signer, steps: [{ msg: 'infuse', done: false, signs_as: signer }], ...(a.args.alpha > 2418 ? { refusal: { words: 'you hold 2,418α' } } : {}) }
+      ? { act: 'infuse', plan: { label: 'Infuse ' + a.args.alpha + 'g → generator ' + a.args.generator, key: 'cmd-enter' }, effect: [{ label: 'Generator', value: a.args.generator + ' · no defuse' }, { label: 'Your power used', value: '9.2 KW of 10.0 KW → of 11.0 KW' }],
+        gain_mw: Math.round(a.args.alpha * 2000), signs_words: 'infuse 1 · 1 signature', signs_as: signer, steps: [{ msg: 'infuse', done: false, signs_as: signer }], ...(a.args.alpha > 2418 ? { refusal: { words: 'you hold 2,418g' } } : {}) }
       : sendTicket(a)),
-    mcp_ticket_sign: a => (a.act === 'infuse' ? { ok: true, key: 'infuse-1', result: { words: 'Burned ' + a.args.alpha + 'α into ' + a.args.generator }, steps: [{ msg: 'infuse', done: true }] } : signTicket(a)),
+    mcp_ticket_sign: a => (a.act === 'infuse' ? { ok: true, key: 'infuse-1', result: { words: 'Burned ' + a.args.alpha + 'g into ' + a.args.generator }, steps: [{ msg: 'infuse', done: true }] } : signTicket(a)),
     /* The guild's own preview for its entry station (guild_admin.rs entry_substation). */
     terminal_guild_admin_preview: a => ({ ok: true, guild_id: a.guildId, action: a.action, target: null, signed_as: signedAs, payload: { guildId: a.guildId, entrySubstationId: a.args.substation }, warnings: [], impact: null, summary: 'New members of ' + a.guildId + ' connect to ' + a.args.substation }),
     terminal_guild_admin: { ok: true, tx: 'E1E2E3' },
@@ -413,7 +413,7 @@
   const producing = id => id !== '3-40';
   /* Your 3-12 position credits 1.2 KW for its 50 Alpha (its own recorded power); new Alpha anywhere is 1 KW an Alpha less 4%. */
   const held = id => (id === '3-12' ? 1200000 / STAKED : 0.96);
-  const alpha = u => (u / 1e6).toLocaleString('en-US', { maximumFractionDigits: 6 }) + 'α';
+  const alpha = u => (u / 1e6).toLocaleString('en-US', { maximumFractionDigits: 6 }) + 'g';
   F.mcp_infusion_preview = a => {
     const id = a.destinationId, amount = a.amountUalpha, s0 = summary(PF), room = ROOM[id] || stake(0, null, null), warnings = [];
     const out = (refusal, facts) => ({ ok: !refusal, refusal: refusal || null, warnings, op: a.op, player_id: ME, player_name: 'You', hd_index: 0, address: a.op === 'infuse' ? 'structs1vault194' : a.address, validator: VAL[id] || 'structsvaloper1aaa', amount_ualpha: amount, facts });
@@ -428,7 +428,7 @@
     }
     if (a.op === 'defuse') {
       const lost = Math.floor(amount * held(id)), s1 = after([[id, -lost]]), gone = lost + s0.bonus_mw - s1.bonus_mw;
-      return out(amount > STAKED ? 'only ' + alpha(STAKED) + ' is still removable here (' + alpha(STAKED) + ' staked, 0α already defusing)' : null,
+      return out(amount > STAKED ? 'only ' + alpha(STAKED) + ' is still removable here (' + alpha(STAKED) + ' staked, 0g already defusing)' : null,
         { staked_ualpha: STAKED, already_defusing_ualpha: 0, base_lost_mw: lost, bonus_before_mw: s0.bonus_mw, bonus_after_mw: s1.bonus_mw, bonus_applied_mw: 100000, bonus_change_mw: s1.bonus_mw - s0.bonus_mw, capacity_lost_mw: gone,
           spread_before: s0, spread_after: s1, capacity_mw: 10000000, capacity_after_mw: 10000000 - gone, load_mw: 9200000, headroom_after_mw: 800000 - gone, online_after: true, cooldown_secs: 345600 });
     }

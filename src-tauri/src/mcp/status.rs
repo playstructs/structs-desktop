@@ -929,17 +929,17 @@ mod tests {
         };
         // Y1 note 1: the verdict word, then the day's α net.
         let (t, row) = title(&canon());
-        assert_eq!(t.trim(), "Degraded \u{b7} +140 \u{3b1} today");
+        assert_eq!(t.trim(), "Degraded \u{b7} +140g today");
         assert_eq!(row.as_deref(), Some("System degraded \u{b7} relay 2"));
         let mut i = canon();
         i.link_down = true;
         let (t, row) = title(&i);
-        assert_eq!(t.trim(), "Stopped \u{b7} +140 \u{3b1} today");
+        assert_eq!(t.trim(), "Stopped \u{b7} +140g today");
         assert_eq!(row.as_deref(), Some("System stopped \u{b7} signer link"));
         let mut i = canon();
         i.relay2_failover_recent = false;
         let (t, row) = title(&i);
-        assert_eq!(t.trim(), "+140 \u{3b1} today", "OK: the net alone, no mark");
+        assert_eq!(t.trim(), "+140g today", "OK: the net alone, no mark");
         assert_eq!(row, None);
     }
 

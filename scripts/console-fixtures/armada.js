@@ -28,7 +28,7 @@
       order('harvest', 'Harvest', 'industry', { scope: '8 replicants', budget: { used: 31, limit: 40, unit: 'acts/h' }, last_act: { t_ms: min(1), words: 'Vanta-018 refined ore on 2-9018' } }),
       order('build', 'Build', 'industry', { budget: { used: 4, limit: 60, unit: 'signed/h' }, spends_charge: true, last_act: { t_ms: min(8), words: 'began Refinery on 2-9022' } }),
       order('infuse', 'Infuse', 'industry', { state: 'holding', on: false, hold: { at_ms: min(118), by: 'YOU', scope: 'ids', was_on: true }, budget: { used: 0, limit: 4, unit: 'infuses/h' } }),
-      order('sweep', 'Sweep', 'industry', { scope: 'all 14 → You', budget: { used: 2, limit: 120, unit: 'sends/h' }, last_act: { t_ms: min(64), words: 'sent 30 α' } }),
+      order('sweep', 'Sweep', 'industry', { scope: 'all 14 → You', budget: { used: 2, limit: 120, unit: 'sends/h' }, last_act: { t_ms: min(64), words: 'sent 30g' } }),
       order('replicate', 'Replicate', 'industry', { scope: '14 of 20 ceiling', waits: 'room for 2', budget: { used: 0, limit: null, unit: 'births/h' } }),
       order('cluster_work', 'Contribute', 'industry', { scope: 'Orbital Hydro', budget: { used: 7, limit: 20, unit: 'proofs/h' } }),
       order('cluster_sign', 'Co-sign', 'industry', { state: 'holding', on: false, budget: { used: 0, limit: 30, unit: 'signs/h' } }),

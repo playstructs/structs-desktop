@@ -56,7 +56,7 @@
   function amt(v, denom, t) {
     if (!fin(v)) return K.L('—', t);
     const x = Number(v);
-    return denom === 'ualpha' ? K.alpha(x / 1e6, t, { exact: true }) : K.L(x.toLocaleString('en-US', { maximumFractionDigits: 6 }) + ' ' + K.up(denom || ''), t);
+    return denom === 'ualpha' ? K.grams(v, t, { exact: true }) : K.L(x.toLocaleString('en-US', { maximumFractionDigits: 6 }) + ' ' + K.up(denom || ''), t);
   }
   /* How long a solve took: under a minute to the tenth of a second, then the one way time is written. */
   function dur(ms) {
@@ -908,7 +908,7 @@
       else {
         const before = { ...crew.pay }, fields = new Map(), note = K.col();
         let auto = before.enabled === true;
-        /* #60: Alpha terms are typed in α, the unit OTHERS OFFER is written in (the chain keeps micro-Alpha: converted
+        /* #60: Alpha terms are typed in grams, the unit OTHERS OFFER is written in (the chain keeps micro-Alpha: converted
            on save). A guild token's terms stay in its own base unit, named on the tag. ROUND · SECONDS is a plain number. */
         const inAlpha = before.denom === 'ualpha', shown = key => inAlpha && key !== 'epoch_secs';
         const toField = (key, v) => (shown(key) && fin(v) ? String(Number((Number(v) / 1e6).toFixed(6))) : v);
@@ -919,7 +919,7 @@
           f.field.inputMode = 'decimal';
           fields.set(key, f.field);
           let mark = null;
-          if (shown(key)) { mark = K.L('\u03b1'); mark.classList.add('sx-a'); mark.setAttribute('aria-hidden', 'true'); }
+          if (shown(key)) { mark = K.LN(K.el('small', 'sui-unit sx-g', 'g'), 'hint'); mark.setAttribute('aria-label', 'grams'); }
           left.lastChild.append(K.tight(K.L(label, 'hint'), f, mark));
         }
         left.lastChild.append(K.chk('SEND AUTOMATICALLY', auto, v => { auto = v; }), K.kv('THIS ROUND', amt(ledger.spent_this_epoch, before.denom)), note,
@@ -928,7 +928,7 @@
             for (const [key, label] of TERMS) {
               const raw = fields.get(key).value.trim(), typed = Number(raw);
               if (raw === '' || !Number.isFinite(typed) || typed < 0 || (key === 'epoch_secs' && (!Number.isInteger(typed) || typed < 1))) return void note.replaceChildren(K.alert(label + ' · ENTER A NUMBER', 'warning'));
-              /* A field left as it was drawn keeps the stored figure exactly (no rounding through α). */
+              /* A field left as it was drawn keeps the stored figure exactly (no rounding through grams). */
               const v = raw === String(toField(key, before[key])) ? before[key] : toBase(key, typed);
               after[key] = v;
               if (v !== before[key]) rows.push([label, shown(key) ? K.tight(amt(before[key], before.denom), K.L('→'), amt(v, before.denom, 'primary')) : before[key] + ' → ' + v, 'primary']);

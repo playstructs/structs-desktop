@@ -526,7 +526,7 @@ mod tests {
     fn a_player_who_never_opened_the_screen_keeps_the_days_alpha_and_the_three_readings() {
         let s = TraySettings::default();
         assert_eq!((s.title.as_str(), s.items.join(" ").as_str()), ("alpha_today", "power_used replicants cluster"));
-        assert_eq!(title(&busy(), &s).as_deref(), Some(" +10,792 \u{3b1} today"));
+        assert_eq!(title(&busy(), &s).as_deref(), Some(" +10.79kg today"));
         let quiet = json!({ "verdict": "ok", "trouble": "", "needs": 0, "power_used_pct": 84, "replicants": 3038, "cluster_in_sync": true, "cluster_to": "1-271" });
         assert_eq!(texts(&plan(&quiet, &s, None)), ["Nothing needs you", "-", "Power used 84%", "Replicants 3,038", "Cluster in sync \u{b7} to 1-271", "-",
             "Open Game", "Open Console", "Open Messages", "Open > Armada Energy Assets Guild Work Intel Sim System", "-", "Quit"]);
@@ -618,7 +618,7 @@ mod tests {
     fn every_reading_says_its_figure() {
         let st = busy();
         let say = |id: &str| words(id, &st).unwrap();
-        assert_eq!(say("alpha_today"), "+10,792 \u{3b1} today");
+        assert_eq!(say("alpha_today"), "+10.79kg today");
         assert_eq!(say("alpha"), format!("Alpha held {}", crate::mcp::tools::format::format_alpha_whole(7546.0)));
         assert_eq!(say("alpha_hour"), format!("Alpha an hour {}", crate::mcp::tools::format::format_alpha(95e6)));
         assert_eq!(say("needs_you"), "Needs you \u{b7} 2");

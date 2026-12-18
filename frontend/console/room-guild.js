@@ -62,19 +62,20 @@
   const enc = encodeURIComponent;
   const caps = K.up;
   const raw = (text, tone) => K.L(text == null ? '—' : String(text), tone);
-  /* An Alpha amount, given in μAlpha: the figure and the mark, written one way (K.alpha). */
+  /* An Alpha amount, given in μAlpha: in grams, written one way (K.grams; exact for digit strings and BigInt). */
   function alpha(u, tone, opts) {
-    const ok = u != null && u !== '' && Number.isFinite(Number(u));
-    return K.alpha(ok ? Number(u) / 1e6 : null, tone, opts);
+    const ok = typeof u === 'bigint' || (u != null && u !== '' && Number.isFinite(Number(u)));
+    return K.grams(ok ? u : null, tone, opts);
   }
-  /* A tile whose figure is Alpha: the mark sits on the figure, not as a second word under it. */
+  /* A tile whose figure is Alpha: grams on the figure ("2.41kg"), not a second word under it. */
   function alphaStat(title, u, tone) {
-    const ok = u != null && u !== '' && Number.isFinite(Number(u)), n = Number(u) / 1e6;
-    const words = !ok ? '—' : Math.abs(n) < 1000 && n % 1 ? n.toLocaleString('en-US', { maximumFractionDigits: 3 }) : K.num(n);
-    const b = K.stat(title, words, null, tone), d = b.querySelector('.sui-text-display');
-    if (ok && d) { const m = K.el('span', 'sx-a', '\u03b1'); m.setAttribute('aria-hidden', 'true'); d.append(m); d.setAttribute('role', 'text'); d.setAttribute('aria-label', words + ' Alpha'); }
+    const g = K.grams(u), ok = g.querySelector('.sx-g');
+    const b = K.stat(title, ok ? g.firstChild.nodeValue : '—', null, tone), d = b.querySelector('.sui-text-display');
+    if (ok && d) { d.append(ok); d.setAttribute('role', 'text'); d.setAttribute('aria-label', g.getAttribute('aria-label')); }
     return b;
   }
+  /* An Alpha amount in a line of words, given in μAlpha: every digit, in grams ("2,418.25g"). */
+  const gw = v => K.gramsWord(v, { exact: true });
   /* Base units (six places) to a reading. Exact for strings. */
   function units(v) {
     if (!(typeof v === 'string' ? /^-?\d+$/.test(v) : Number.isFinite(v))) return '—';
@@ -904,7 +905,7 @@
   /* AG (round 8, canvas Guild-Found): FOUND is one ticket, MsgGuildCreate and the acts after it (mcp/guild_founding.rs
      plan, route "existing" or "none": found → policy → name → picture). Who signs (an owner is refused: it cannot leave
      its guild), the guild it leaves, the reactor (a jailed validator is refused), the entry station (one you may connect
-     players to), the guild server, the 2 α fee, what you keep, and the acts that follow with no fee. Every pick re-reads
+     players to), the guild server, the 2g fee, what you keep, and the acts that follow with no fee. Every pick re-reads
      the backend's preview; the verb signs only a plan the backend passed. `here`: opened by #guild/command/found. */
   const ACCESS_WORD = { owner: 'YOURS', grant: 'BY GRANT', rank: 'BY RANK' };
   const POLICY_ACT = { join_minimum: 'STAKE', bypass_invite: 'INVITES', bypass_request: 'REQUESTS' };
@@ -934,7 +935,7 @@
     const owners = [];
     if (GID.test(f0.owns || '')) { learn(f0.owns); owners.push(label(pid, me.name) + ' · OWNS ' + K.up(guildWords(f0.owns))); }
     for (const h of (held.v && held.v.guilds) || []) { const sa = h.signs_as; if (sa && sa.kind === 'founder' && PID.test(sa.id || '') && GID.test(h.guild_id || '')) { learn(h.guild_id, h.name); owners.push(label(sa.id, sa.label) + ' · OWNS ' + K.up(guildWords(h.guild_id))); } }
-    const accounts = (GID.test(f0.owns || '') ? [] : [['you', label(pid, me.name) + ' · ' + units(f0.vault_ualpha) + ' α']]).concat([['new', 'A NEW FOUNDER · FUNDED BY YOU']]);
+    const accounts = (GID.test(f0.owns || '') ? [] : [['you', label(pid, me.name) + ' · ' + gw(f0.vault_ualpha)]]).concat([['new', 'A NEW FOUNDER · FUNDED BY YOU']]);
     /* Readings the picks change, painted from each preview. */
     const leaves = fill(), fee = fill(), keep = fill(), moves = fill(), acts = fill(), checks = fill(), stationBox = fill(), stakeBox = fill();
     const stations = () => {
@@ -942,17 +943,17 @@
       if (c.substation !== 'none' && !list.some(s => s.id === c.substation)) c.substation = (list[0] || {}).id || 'none';
       put(stationBox, ...K.radios('gf-station', list.map(s => [s.id, sWords(s)]).concat([['none', 'NONE']]), c.substation, id => { c.substation = id; read(); }));
     };
-    const stake = () => put(stakeBox, c.policy === 'stake' ? input('Stake to join', 'α TO JOIN', '', v => { try { c.stake_ualpha = v.trim() ? toBase(v) : 0; } catch (e) { c.stake_ualpha = 0; } read(); }) : null);
+    const stake = () => put(stakeBox, c.policy === 'stake' ? input('Stake to join, in grams', 'GRAMS TO JOIN', '', v => { try { c.stake_ualpha = v.trim() ? toBase(v) : 0; } catch (e) { c.stake_ualpha = 0; } read(); }) : null);
     const ours = new Map();
     for (const x of (infs.v && Array.isArray(infs.v.infusions) ? infs.v.infusions : [])) if (x && x.player_id === pid && /^3-\d{1,9}$/.test(x.destination_id || '') && Number(x.fuel_ualpha) > 0) ours.set(x.destination_id, (ours.get(x.destination_id) || 0) + Number(x.fuel_ualpha));
     function paint() {
       const f = pv.founder || {}, cost = pv.cost || {}, byNew = c.founder === 'new';
       put(leaves, byNew ? K.L('NONE · A NEW ACCOUNT' + (f.founder_new && f.founder_new.name ? ' · ' + K.up(f.founder_new.name) : '')) : GID.test(f.guild_id || '') ? K.tight(guildLine(f.guild_id), K.L('· RANK ' + (f.rank == null ? '—' : f.rank))) : K.L('NO GUILD'));
-      put(fee, K.tight(alpha(cost.total_ualpha, 'primary'), K.L('OF'), alpha(f.vault_ualpha)), K.L('1 BURNED · 1 BACKS ITS TOKEN', 'hint'));
+      put(fee, K.tight(alpha(cost.total_ualpha, 'primary', { exact: true }), K.L('OF'), alpha(f.vault_ualpha, null, { exact: true })), K.L('1 BURNED · 1 BACKS ITS TOKEN', 'hint'));
       if (byNew) put(keep, K.L('YOUR GUILD, RANK AND STATION'));
       else {
         const top = [...ours.entries()].sort((a, b) => b[1] - a[1])[0], direct = home.v && home.v.me && Array.isArray(home.v.me.direct_bits) ? home.v.me.direct_bits : [];
-        const parts = [!f.moves && STN.test(f.substation_now || '') ? f.substation_now : null, top ? units(String(top[1])) + ' α IN ' + top[0] : null,
+        const parts = [!f.moves && STN.test(f.substation_now || '') ? f.substation_now : null, top ? gw(String(top[1])) + ' IN ' + top[0] : null,
           direct.length && GID.test(f.guild_id || '') ? K.up(gname(f.guild_id) || f.guild_id) + ' ' + permWords(direct.join(' + ')) + ' BY NAME' : null].filter(Boolean);
         put(keep, K.L(parts.length ? parts.join(' · ') : '—'));
       }
@@ -989,7 +990,7 @@
     stations(); stake(); paint(); read();
     ctx.cleanup(() => clearTimeout(timer));
     const signed = await Shell.ticket({
-      title: 'Found a guild', verb: 'FOUND · ' + units((pv.cost && pv.cost.founding_ualpha) || '2000000') + ' α', w: 440,
+      title: 'Found a guild', verb: 'FOUND · ' + gw((pv.cost && pv.cost.founding_ualpha) || '2000000'), w: 440,
       rows: [['SIGNS AS', who], owners.length ? ['AN OWNER · REFUSED', owners.slice(0, 3).join(' · '), 'warning'] : null, ['IT LEAVES', leaves], ['IT BECOMES', 'OWNER · RANK 1 · EVERY RIGHT', 'primary'],
         ['REACTOR', rpick], jailed.length ? ['JAILED · REFUSED', jailed.slice(0, 3).map(rName).join(' · '), 'warning'] : null, ['ENTRY STATION', stationBox], ['GUILD SERVER', server],
         ['CHAIN FEE', fee], ['YOU KEEP', keep], ['WHO MOVES', moves], ['THEN · NO FEE', then], ['CHECKS', checks]],
@@ -1246,7 +1247,7 @@
         let stake = '', never = false, req = g.bypass_by_request, inv = g.bypass_by_invite, rank = Number(g.entry_rank) || 101, station = '';
         const entryNow = Number(g.entry_rank) || 101, sale = g.rank_sale || {}, best = Number(sale.minimum_rank) || 0, ms = d.membership && d.membership.v && d.membership.v.guild_id === g.guild_id ? d.membership.v : null;
         const members = (d.roster && d.roster.members) || null, owned = ((d.stations.v && d.stations.v.substations) || []).filter(x => x && x.owner === g.guild_id && STN.test(x.id || ''));
-        const minWords = v => (v == null || v === '' ? '—' : String(v) === U64MAX ? 'NEVER' : String(v) === '0' ? 'NONE' : units(String(v)) + ' α');
+        const minWords = v => (v == null || v === '' ? '—' : String(v) === U64MAX ? 'NEVER' : String(v) === '0' ? 'NONE' : gw(String(v)));
         tabWord = 'JOINING';
         /* Who may admit or invite at "by right": members whose rank carries Membership, and holders by name. */
         const memberRank = Math.max(0, ...(g.rank_grants || []).filter(r => (r.labels || []).includes('membership')).map(r => Number(r.rank) || 0));
@@ -1333,7 +1334,7 @@
             const f = feeArg(fin);
             if (rateE18(f) === rateE18(g.convert_in_fee)) throw Error('Fee in is ' + pct(g.convert_in_fee) + ' now.');
             const a = convertMath(bank, g.convert_in_fee, 1000000), b = convertMath(bank, f, 1000000);
-            out.push({ action: 'convert_in_fee', args: { fee: f }, label: 'FEE IN · ' + pct(g.convert_in_fee) + ' →', to: pct(f), hit: a && b ? '1 α BUYS ' + tok(a.tokens) + ' → ' + tok(b.tokens) + ' ' + TOKEN : 'NO BANK RATE YET' });
+            out.push({ action: 'convert_in_fee', args: { fee: f }, label: 'FEE IN · ' + pct(g.convert_in_fee) + ' →', to: pct(f), hit: a && b ? '1g BUYS ' + tok(a.tokens) + ' → ' + tok(b.tokens) + ' ' + TOKEN : 'NO BANK RATE YET' });
           }
           if (fout.trim() && lever('convert_out_fee')) {
             const f = feeArg(fout);
@@ -1341,7 +1342,7 @@
             const a = redeemMath(bank, g.convert_out_fee, 1000000000), b = redeemMath(bank, f, 1000000000), h = d.holders && d.holders.v && Array.isArray(d.holders.v.holders) ? d.holders.v.holders : null;
             const mem = h ? h.filter(x => x && x.kind === 'player' && x.member === true && /^\d+$/.test(String(x.amount || ''))).sort((x, y) => (BigInt(y.amount) > BigInt(x.amount) ? 1 : -1)) : null;
             const sum = mem ? mem.reduce((s, x) => s + BigInt(x.amount), 0n) : null;
-            out.push({ action: 'convert_out_fee', args: { fee: f }, label: 'FEE OUT · ' + pct(g.convert_out_fee) + ' →', to: pct(f), hit: a && b ? '1,000 REDEEMED · ' + tok(a.net) + ' α → ' + tok(b.net) + ' α' : 'NO BANK RATE YET',
+            out.push({ action: 'convert_out_fee', args: { fee: f }, label: 'FEE OUT · ' + pct(g.convert_out_fee) + ' →', to: pct(f), hit: a && b ? '1,000 REDEEMED · ' + gw(a.net.toString()) + ' → ' + gw(b.net.toString()) : 'NO BANK RATE YET',
               rows: mem ? [['HELD BY MEMBERS', tok(sum) + (mem.length ? ' · ' + mem.slice(0, 2).map(x => (x.id === meOf(g) || x.id === g.operator ? 'YOU' : K.up(Shell.named(x.name, x.id) || x.id)) + ' ' + tok(x.amount)).join(' · ') : '')]] : [] });
           }
           const typed = base.trim() || step.trim();
@@ -1364,7 +1365,7 @@
           if (reactor && reactor !== rid && lever('primary_reactor')) {
             const mine = d.reactors && d.reactors.v && Array.isArray(d.reactors.v.infusions) ? d.reactors.v.infusions.filter(x => x && x.destination_id === rid && Number(x.fuel_ualpha) > 0).reduce((s, x) => s + Number(x.fuel_ualpha), 0) : 0;
             out.push({ action: 'primary_reactor', args: { reactor }, label: 'PRIMARY REACTOR · ' + (rid || '—') + ' →', to: rxName(reactor), hit: 'STAKED JOINS MOVE THERE',
-              rows: [['MEMBERS\' INFUSIONS', 'STAY' + (mine ? ' · YOURS ' + units(String(mine)) + ' α IN ' + rid : '')]] });
+              rows: [['MEMBERS\' INFUSIONS', 'STAY' + (mine ? ' · YOURS ' + gw(String(mine)) + ' IN ' + rid : '')]] });
           }
           return out;
         };
@@ -1385,7 +1386,7 @@
           .filter((x, i, a) => x && a.indexOf(x) === i).slice(0, 4);
         const rname = rid ? (rxs.find(x => x.id === rid) || {}).moniker : null;
         const nowLink = rid ? (a => { a.title = (rname ? K.up(rname) + ' · ' : '') + rid; return a; })(K.link(rname && String(rname).trim() ? K.up(String(rname).trim()) : rid, () => Shell.open(rid))) : '—';
-        const picks = pickable.length ? K.radios('gs-reactor', pickable.map(x => [x.id, rxName(x.id) + (ours.has(x.id) ? ' · YOURS ' + units(String(ours.get(x.id))) + ' α' : '')]), rid, id => { reactor = id; })
+        const picks = pickable.length ? K.radios('gs-reactor', pickable.map(x => [x.id, rxName(x.id) + (ours.has(x.id) ? ' · YOURS ' + gw(String(ours.get(x.id))) : '')]), rid, id => { reactor = id; })
           : [input('Reactor', 'REACTOR ID', '', v => { reactor = v.trim(); if (reactor && !/^3-\d{1,9}$/.test(reactor)) reactor = rid; })];
         const power = K.sec('PRIMARY REACTOR', K.kv('NOW', nowLink), rname && String(rname).trim() ? K.tight(K.sp(), K.L(rid, 'hint')) : null, ...picks,
           jailedR.length ? K.kv('JAILED', jailedR.slice(0, 2).map(x => rxName(x.id)).join(' · '), 'warning') : null, K.row(K.sp(), set('primary_reactor', 'Primary reactor', 'Pick another reactor.')));
@@ -1463,7 +1464,7 @@
     draw(); said();
     const you = K.sec('AND YOU', K.radios('go-stay', [['stay', 'STAY ON'], ['down', 'STEP DOWN']], 'stay', v => { stay = v === 'stay'; said(); }), after, go, status); you.classList.add('gd-after');
     const page = K.grid('minmax(0, 1fr) 270px', K.stack(d.goes.e ? K.failed(d.goes.e, ctx.refresh) : null, d.roster ? K.sec('NEW OWNER', field, out, facts) : K.sec('NEW OWNER', K.failed(d.rosterError || 'Guild roster could not be verified.', ctx.refresh))),
-      K.stack(K.sec('GOES WITH IT', K.kv('TREASURY', alpha(goes.treasury_ualpha)), K.kv('STAKE', alpha(goes.stake_ualpha)), kvw('STATIONS', Array.isArray(goes.stations) ? goes.stations.join(', ') || 'NONE' : '—'), K.kv('MEMBERS', goes.members == null ? '—' : K.num(goes.members))), you));
+      K.stack(K.sec('GOES WITH IT', K.kv('TREASURY', alpha(goes.treasury_ualpha, null, { exact: true })), K.kv('STAKE', alpha(goes.stake_ualpha, null, { exact: true })), kvw('STATIONS', Array.isArray(goes.stations) ? goes.stations.join(', ') || 'NONE' : '—'), K.kv('MEMBERS', goes.members == null ? '—' : K.num(goes.members))), you));
     page.classList.add('gd-two'); page.dataset.owner = name;
     return page;
   }
@@ -1825,88 +1826,9 @@
     return (PID.test(d.g.owner || '') && d.g.owner !== not ? [I.person(d.g.owner, d.g.founder && ownsIt(d.g) ? d.g.founder.label : playerName(d, d.g.owner))] : []).concat(list);
   }
   /* ── C2: SEND to one player, in place ─────────────────────────────────────
-     The Assets room's own path (its preview, then sendTransfer), by the player's id: no lookup by words, so an id
-     never comes back as "nobody named". What you hold, the coin, the amount; the backend's preview says who signs, or
-     its refusal in its own words; nothing is sent until the verb. */
-  const coinExp = a => (a.denom === 'ualpha' ? 6 : Number.isInteger(a.exponent) ? a.exponent : /^u/.test(a.denom || '') ? 6 : 0);
-  const coinWord = a => (a.denom === 'ualpha' ? 'ALPHA' : K.up(a.display_name || a.guild_tag || a.denom || '—'));
-  const coinHeld = a => { try { return BigInt(String(a.amount_exact != null ? a.amount_exact : Math.round(Number(a.amount) || 0))); } catch (e) { return null; } };
-  function coinBase(text, exp) {
-    const m = /^(\d+)(?:\.(\d+))?$/.exec(String(text || '').trim().replace(/,/g, ''));
-    if (!m || (m[2] || '').length > exp) return null;
-    const n = BigInt(m[1]) * 10n ** BigInt(exp) + BigInt((m[2] || '').padEnd(exp, '0') || '0');
-    return n > 0n && n <= BigInt(Number.MAX_SAFE_INTEGER) ? n : null;
-  }
-  function coinWords(n, a) {
-    const exp = coinExp(a), d = 10n ** BigInt(exp), frac = exp ? (n % d).toString().padStart(exp, '0').replace(/0+$/, '') : '';
-    return (n / d).toLocaleString('en-US') + (frac ? '.' + frac : '') + ' ' + coinWord(a);
-  }
-  async function sendTicket(ctx, to, name) {
-    const alive = () => !ctx || !ctx.alive || ctx.alive();
-    const whom = label(to, name || Shell.named(null, to));
-    let me, held;
-    try {
-      const acct = await S.accountContext(); me = acct && acct.player_id;
-      if (!PID.test(me || '')) throw Error('Your player could not be read.');
-      const inv = await S.transferInventory(me);
-      held = ((inv && inv.assets) || []).filter(a => a && a.sendable && !a.retained && (coinHeld(a) || 0n) > 0n);
-    } catch (e) { return alive() ? Shell.ticket({ title: 'Send to ' + whom, rows: [['TO', whom, 'primary']], refused: words(e) }) : false; }
-    if (!alive()) return false;
-    if (!held.length) return Shell.ticket({ title: 'Send to ' + whom, rows: [['TO', whom, 'primary']], refused: 'NOTHING TO SEND' });
-    let denom = (held.find(a => a.denom === 'ualpha') || held[0]).denom, text = '', pv = null, pvKey = '', seq = 0, timer = null;
-    const has = K.col(), check = K.col(), coin = () => held.find(a => a.denom === denom);
-    const want = () => { const a = coin(); return a ? coinBase(text, coinExp(a)) : null; };
-    const argsFor = (a, n) => ({ from: me, denom: a.denom, to: [{ player: to, amount: Number(n) }] });
-    async function preview() {
-      const a = coin(), n = want(), mine = ++seq;
-      pv = null;
-      if (!a || n == null) return put(check, text.trim() ? K.L('ENTER AN AMOUNT', 'warning') : null);
-      if (n > (coinHeld(a) || 0n)) return put(check, K.alert('MORE THAN IS HELD', 'warning'));
-      put(check, K.loading('CHECKING'));
-      const key = a.denom + ':' + n;
-      try {
-        const p = await S.previewTransfer('send', argsFor(a, n));
-        if (mine !== seq || !alive()) return;
-        if (p.refusal || p.none_held) return put(check, K.alert(K.up((p.refusal && p.refusal.words) || (p.none_held && p.none_held.words) || 'NO HELD KEY CAN SIGN THIS'), 'destructive'));
-        pv = p; pvKey = key;
-        put(check, K.kv('SIGNS', K.up(p.signs_words || '—')), K.kv('SIGNS AS', K.up((p.signs_as && p.signs_as.words) || 'YOU')));
-      } catch (e) { if (mine === seq && alive()) put(check, K.failed(e)); }
-    }
-    /* R4 #53: the amount stands on its own row and ends with the unit of the coin picked (never beside another coin's
-       radio); the send keeps its ticket (it cannot be undone) and its commit carries the plan: SEND 500 MOOR TO TERN. */
-    const unit = K.L('', 'hint'), field = input('Amount to send', 'AMOUNT', '', v => { text = v; changed(); }), amount = K.tight(field, unit);
-    amount.classList.add('gd-amount');
-    const shown = K.up(Shell.named(name, to) || to);
-    const verb = () => { const a = coin(), n = want(); if (!a || n == null) return 'SEND'; const w0 = 'SEND ' + coinWords(n, a); return (w0 + ' TO ' + shown).length <= 34 ? w0 + ' TO ' + shown : w0; };
-    const commit = () => { const t = field.closest ? field.closest('.sx-ticket') : null; return t ? [...t.querySelectorAll('a.sui-screen-btn.sui-mod-primary')].pop() : null; };
-    const changed = () => {
-      clearTimeout(timer); const a = coin(); put(has, K.L(a ? coinWords(coinHeld(a) || 0n, a) : '—', 'hint'));
-      unit.textContent = a ? coinWord(a) : '';
-      const go = commit(); if (go && /^SEND\b/.test(go.textContent)) go.textContent = verb();
-      timer = setTimeout(preview, 220);
-    };
-    const pick = held.length > 1 ? K.col(...K.radios('gd-send-coin', held.map(a => [a.denom, coinWord(a)]), denom, v => { denom = v; changed(); })) : K.L(coinWord(held[0]), 'primary');
-    changed();
-    const signed = await Shell.ticket({
-      title: 'Send to ' + whom, verb: 'SEND', w: 420,
-      rows: [['TO', whom, 'primary'], ['WHAT', pick], ['HELD', has], ['AMOUNT', amount], ['CHECK', check], ['CANNOT BE UNDONE', '', 'warning']],
-      sign: async () => {
-        clearTimeout(timer);
-        const a = coin(), n = want();
-        if (!a || n == null) throw Error('Enter an amount.');
-        if (!pv || pvKey !== a.denom + ':' + n) await preview();
-        if (!pv) throw Error('The send was not checked: ' + (check.textContent || 'try again'));
-        const r = await S.sendTransfer({ act: 'send', args: argsFor(a, n), preview: pv, operator: me }, alive);
-        if (!r || r.ok !== true) throw Error((r && r.refusal && r.refusal.words) || 'Not confirmed.');
-        return { message: (r.result && r.result.words) || 'SENT ' + coinWords(n, a) };
-      },
-    });
-    clearTimeout(timer); seq = -1;
-    if (signed && ctx && ctx.refresh && alive()) ctx.refresh();
-    return signed;
-  }
-  /* Any page may open the same ticket over itself (a player's page, a card): ConsoleSendTicket('1-61', 'Tern'). */
-  window.ConsoleSendTicket = (to, name, ctx) => (PID.test(String(to || '')) ? sendTicket(ctx || null, String(to), name || null) : Promise.resolve(false));
+     The ONE send ticket is room-messages.js ES.send, opened over any page as window.ConsoleSendTicket(to, name, ctx):
+     from you or a treasury you sign for, the coin, the amount with its unit and quick amounts, what it leaves, the
+     plan on its commit (Messages and the Console load it; this room no longer draws one of its own). */
 
   const LEVEL = { closed: 'CLOSED', permissioned: 'BY GRANT', member: 'ANY MEMBER' };
   const U64MAX = '18446744073709551615';
@@ -2922,7 +2844,7 @@
     }
     if (load != null && load >= 90 && can(g, 'entry_substation').ok) asks.push(askRow('transfers', K.up(G.stationTitle(st) || st.id) + ' ' + Math.round(load) + '% FULL', st.share_mw != null ? 'NEW MEMBERS LAND ON ' + K.up(K.watts(st.share_mw).textContent) : 'THE ENTRY STATION', 'MOVE ENTRY', () => moveEntryTicket(ctx, g, gridRows(d))));
     if (waitingN) asks.push(askRow('guild', K.num(waitingN) + (waitingN === 1 ? ' WAITS TO JOIN' : ' WAIT TO JOIN'), admitL.ok ? 'YOU MAY ADMIT · ' + (LEVEL[g.bypass_by_request] || '—') : admitL.why, 'ADMIT', scope('members', R, 'admit')));
-    if (d.owned && bank) asks.push(askRow('send-alpha', 'BANK ' + (bank.collateral == null ? '—' : units(String(Math.round(Number(bank.collateral)))) + ' α'), units(exact(bank, 'supply')) + ' ' + coin + ' MADE', 'MINT', scope('token', R)));
+    if (d.owned && bank) asks.push(askRow('send-alpha', 'BANK ' + (bank.collateral == null ? '—' : gw(String(Math.round(Number(bank.collateral))))), units(exact(bank, 'supply')) + ' ' + coin + ' MADE', 'MINT', scope('token', R)));
     const fromYou = K.sec((d.owned ? 'WAITS ON YOU · ' : 'FROM YOU · ') + asks.length, asks.length ? asks : state(d.owned ? 'NOTHING WAITS' : 'NOTHING ASKED OF YOU', 'solid'));
     fromYou.dataset.sec = 'FROM YOU';
 
@@ -3362,7 +3284,7 @@
     const pol = e.policy || {};
     /* F9: JOIN names the infusions it moves. The chain keeps those on the guild's primary reactor and redelegates the rest
        to it (msg_server_guild_membership_join.go, TokenMigrate); the preview carries their ids (`<reactor>-<address>`).
-       R10G: and, from guild_admin.rs `moves`, how much α each holds and that a moved one goes WHOLE; the moved stake can
+       R10G: and, from guild_admin.rs `moves`, how much Alpha each holds and that a moved one goes WHOLE; the moved stake can
        still be defused, but not moved again for the redelegation wait (`lock_days`, the staking unbonding time). Only a
        direct join with a join minimum moves anything. */
     const joinMoves = pv => {

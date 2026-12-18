@@ -2061,8 +2061,8 @@ mod tests {
     #[test]
     fn display_alpha_grams_convert_to_ualpha() {
         // A 59,000 g balance (the Guild API's floored display form) must land
-        // on the Kg rung of the shared alpha ladder, not the mg rung: 5.9e10
-        // ualpha renders as "59Kg" exactly like Team Ops' alpha_ualpha.
+        // on the kg rung of the shared gram ladder, not the mg rung: 5.9e10
+        // ualpha renders as "59kg" exactly like Team Ops' alpha_ualpha.
         let row = json!({ "alpha": "59000" });
         assert_eq!(display_alpha_to_ualpha(num(row.get("alpha"))), 5.9e10);
     }

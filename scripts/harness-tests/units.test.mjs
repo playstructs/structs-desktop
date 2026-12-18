@@ -23,14 +23,31 @@ const U = g.StructsUnits;
 
 console.log('\n— printing');
 // ualpha is MICROGRAMS: 1 g of Alpha is 1e6 ualpha, so "Alpha" and "gram" name
-// the same unit. These are the strings the HUD prints.
+// the same unit. The owner's rule (2026-12-18): Alpha is said in grams, as the
+// game's NumberFormatter.formatGrams does — the pixel faces have no α. The
+// game's scaled() over the µg ladder: whole µg below 1000, otherwise two
+// decimals TRUNCATED on the largest rung, a ".00" dropped ("1.20" kept).
+const MU = '\u00b5';
 for (const [raw, want] of [
-  // The owner's spec: alpha's own unit, so it never reads as ore's grams.
-  [9.4e9, '9.4Kα'], [2.5e6, '2.5α'], [1e3, '1mα'], [0, '0α'], [1e18, '1Tα'],
-  [1, '1μα'], [500, '0.5mα'], [5e4, '50mα'], [1e6, '1α'], [1.5e6, '1.5α'], [1e9, '1Kα'], [-2.25e6, '-2.25α'],
+  [0, '0g'], [1, '1' + MU + 'g'], [12, '12' + MU + 'g'], [500, '500' + MU + 'g'], [999, '999' + MU + 'g'],
+  [1e3, '1mg'], [5460, '5.46mg'], [5e4, '50mg'], [309000, '309mg'], [999999, '999.99mg'],
+  [1e6, '1g'], [1.5e6, '1.50g'], [2.5e6, '2.50g'], [999e6, '999g'], [999999999, '999.99g'],
+  [1e9, '1kg'], [1.2e9, '1.20kg'], [1.25e9, '1.25kg'], [9.4e9, '9.40kg'], ['240430000000', '240.43kg'],
+  [1e12, '1Mg'], ['1000000000000000', '1Gg'], [1e18, '1Tg'], [-2.25e6, '-2.25g'], ['2418250000', '2.41kg'],
 ]) {
-  check(`${raw} ualpha reads as ${want}`, U.fmtAlpha(raw) === want, U.fmtAlpha(raw));
+  check(`${raw} ualpha reads as ${want}`, U.fmtAlpha(raw) === want && U.fmtGrams(raw) === want, U.fmtAlpha(raw));
 }
+for (const [raw, want] of [
+  [0, '0g'], [1, '1' + MU + 'g'], [999, '999' + MU + 'g'], [1500, '1.5mg'], [250000, '250mg'], [999999, '999.999mg'],
+  [1e6, '1g'], [1.2e9, '1,200g'], ['2418250000', '2,418.25g'], ['123456789012345678', '123,456,789,012.345678g'], [-5e5, '-500mg'],
+]) {
+  check(`${raw} ualpha exactly is ${want}`, U.fmtGrams(raw, { exact: true }) === want, U.fmtGrams(raw, { exact: true }));
+}
+check('a change is signed as the game signs it', U.fmtGrams(1.2e9, { signed: true }) === '+1.20kg' && U.fmtGrams(0, { signed: true }) === '+0g' && U.fmtGrams(-5e6, { signed: true }) === '-5g');
+check('Mg (megagram) and mg (milligram) never collide', U.fmtGrams(5e12) === '5Mg' && U.fmtGrams(5e3) === '5mg');
+check('from whole Alpha, exactly: 1.15 is 1,150,000 µg (not 1,149,999)', U.fmtGramsOfAlpha(1.15, { exact: true }) === '1.15g' && U.fmtGramsOfAlpha('0.5', { exact: true }) === '500mg' && U.fmtGramsOfAlpha(1200) === '1.20kg' && U.fmtGramsOfAlpha('2418.25', { exact: true }) === '2,418.25g');
+check('an α figure in text is said in grams', U.gramsInText('SEND 25α TO TERN') === 'SEND 25g TO TERN' && U.gramsInText('it can take 9.08Kα more') === 'it can take 9.08kg more' && U.gramsInText('1,200α') === '1,200g' && U.gramsInText('1,999,999α and 1,234α') === '1,999,999g and 1,234g' && U.gramsInText('50mα') === '50mg' && U.gramsInText('−120 α') === '−120g' && U.gramsInText('ΑΘΗΝΑ') === 'ΑΘΗΝΑ',
+  U.gramsInText('SEND 25α TO TERN'));
 for (const [raw, want] of [
   // The owner's spec examples, then the top rung: ÷1e18 like the database (no GW).
   [0, '0W'], [50, '50mW'], [999, '1W'], [25000, '25W'], [1e6, '1KW'], [951e6, '951KW'], [2.5e9, '2.5MW'], [-2.5e9, '-2.5MW'],
@@ -45,15 +62,19 @@ console.log('\n— reading back');
 // screen can be pasted into the Pay window.
 for (const [text, want] of [
   ['2.5', 2.5e6],        // bare number means grams — what "Alpha" names
+  ['9.4kg', 9.4e9],
   ['9.4Kg', 9.4e9],      // a gram label copied off an older screen
-  ['9.4Kα', 9.4e9],
+  ['9.4Kα', 9.4e9],      // and an α one
   ['9.4Ka', 9.4e9],      // the same in plain letters
   ['50mα', 5e4],
   ['500mg', 5e5],
+  ['12\u00b5g', 12],     // micrograms: µ, μ or u
+  ['12\u03bcg', 12],
+  ['12ug', 12],
+  ['0.1', 1e5],          // exact: no float on the way
   ['2.5 g', 2.5e6],      // a space is not a syntax error
   ['1,000', 1e9],        // nor is a thousands separator
-  ['1Tg', 1e18],
-  ['1Tα', 1e18],
+  ['1Gg', 1e15],
 ]) {
   check(`${JSON.stringify(text)} is ${want} ualpha`, U.parseAlpha(text) === want,
     String(U.parseAlpha(text)));
@@ -61,7 +82,7 @@ for (const [text, want] of [
 
 // Junk must be null, never 0. A form that reads junk as zero looks ready to
 // send when nothing usable was typed.
-for (const bad of ['junk', '', '   ', 'Kg', 'Kα', '1 banana', null, undefined]) {
+for (const bad of ['junk', '', '   ', 'Kg', 'Kα', '1 banana', null, undefined, '1.0000001', '1.5ug', '1Tg']) {
   check(`${JSON.stringify(bad)} is unreadable, not zero`, U.parseAlpha(bad) === null,
     String(U.parseAlpha(bad)));
 }
@@ -78,20 +99,19 @@ for (const raw of [1, 1e3, 2.5e6, 9.4e9, 1e12]) {
   check(`${raw} survives print → parse`, back === raw, `${U.fmtAlpha(raw)} → ${back}`);
 }
 
-// But printing is LOSSY: two decimals on a 1000x ladder means 999μg prints as
-// "1mg", and reading that back gives 1000. So a player who pastes their shown
-// balance to send everything can ask for very slightly more than they hold.
-//
-// That is a display ladder working as intended, not a bug to round away — and
-// it is safe because it is caught where it matters: `mcp_transfer_preview`
+// But a READING is lossy: two decimals on a 1000x ladder means 999,999µg reads
+// "999.99mg", and reading that back gives 999,990. The game truncates, so a
+// pasted reading never asks for MORE than there is (the old rounding ladder
+// could). An over-send is still caught where it matters: `mcp_transfer_preview`
 // answers "balance is X, short by Y", and `mcp_transfer_execute` re-runs that
-// preview server-side, so the over-send is refused and named rather than
-// silently clamped.
+// preview server-side, so it is refused and named rather than silently clamped.
+// The exact spelling (tickets, balances spelled out) does round-trip.
 {
-  const back = U.parseAlpha(U.fmtAlpha(999));
-  check('a value between rungs does NOT round-trip', back !== 999, String(back));
-  check('…and the error is display rounding, so it stays under 1%',
-    Math.abs(back - 999) / 999 < 0.01, `${999} → ${back}`);
+  const back = U.parseAlpha(U.fmtAlpha(999999));
+  check('a value between rungs does NOT round-trip', back !== 999999, String(back));
+  check('…it is cut down, never up, and stays under 1%',
+    back < 999999 && Math.abs(back - 999999) / 999999 < 0.01, `${999999} → ${back}`);
+  check('…while the exact spelling comes back to the µg', [1, 999999, 2418250000, 1500].every((v) => U.parseAlpha(U.fmtGrams(v, { exact: true })) === v));
   const pages = readFileSync(root + '/src-tauri/src/mcp/tools/board_pages.rs', 'utf8');
   check('…which the preview refuses rather than the window guessing',
     /problems\.push\(format!\("balance is \{balance\}/.test(pages));
@@ -179,7 +199,15 @@ console.log('\n— the same ladder in both languages');
     }
     return steps.map((m) => [Number(m[1]), Number(m[2]), m[3]]);
   };
-  for (const [kind, fn] of [['alpha', 'format_alpha'], ['ore', 'format_ore'], ['power', 'format_power']]) {
+  // Alpha is grams on BOTH sides now: the unit table (MASS_UNITS) must be the same, rung for rung.
+  {
+    const m = /pub const MASS_UNITS: \[&str; \d+\] = \[([^\]]*)\]/.exec(rs);
+    const rust = m ? [...m[1].matchAll(/"([^"]*)"/g)].map((x) => x[1].replace(/\\u\{([0-9a-f]+)\}/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))) : null;
+    check('alpha: Rust and JS agree on the gram ladder (MASS_UNITS)', !!rust && JSON.stringify(rust) === JSON.stringify(U.MASS_UNITS), `rust ${JSON.stringify(rust)} vs js ${JSON.stringify(U.MASS_UNITS)}`);
+    check('…and on the plain zero and the ".00" rule (Rust doc: `1g`, `1.50g`, `1.20kg`, zero `0g`)', /exact zero is `0g`/.test(rs) && U.fmtGrams(1e6) === '1g' && U.fmtGrams(1.5e6) === '1.50g');
+  }
+  check('ore: Rust and JS both count it on the gram ladder (format_ore → grams)', /pub fn format_ore\([^)]*\) -> String \{\s*grams\(/.test(rs) && U.fmtOre(1500) === '1.50kg' && U.fmtOre(0) === '0g' && U.fmtOre(999) === '999g' && U.fmtOre(null) === '\u2014', U.fmtOre(1500));
+  for (const [kind, fn] of [['power', 'format_power']]) {
     const rust = ladderOf(fn);
     const js = U.SCALES[kind];
     check(`${kind}: Rust and JS agree on the ladder`,
@@ -372,6 +400,32 @@ console.log('\n— portrait layer counts match the art that ships');
   check('every class it emits is styled in the shared sheet',
     unstyled.length === 0,
     unstyled.join(', ') + ' — styled in one window only, so the other renders it bare');
+}
+
+// ── No window writes the α mark (owner 2026-12-18: Alpha is grams) ──────────
+// Only the formatter (units.js) and the kit's twin and observer (console/kit.js)
+// may name α, and only to READ an older figure into grams. Comments are free.
+{
+  const strip = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').map((l) => l.replace(/(^|[^:'"\\])\/\/.*$/, '$1')).join('\n');
+  const files = [
+    ...readdirSync(root + '/frontend').filter((x) => /\.js$/.test(x) && !x.startsWith('_')).map((x) => 'frontend/' + x),
+    ...readdirSync(root + '/frontend/console').filter((x) => /\.js$/.test(x)).map((x) => 'frontend/console/' + x),
+  ].filter((f) => !/\/(units|console\/kit)\.js$/.test(f) && f !== 'frontend/console/kit.js');
+  const offenders = files.filter((f) => /\u03b1|\\u03b1/i.test(strip(readFileSync(root + '/' + f, 'utf8'))));
+  check('no window writes α: every Alpha figure goes through the gram formatter', offenders.length === 0, offenders.join(', '));
+}
+
+// The kit's twin (console/kit.js, for windows that load no units.js: the ⌘K menu) gives the same answers.
+{
+  const { JSDOM } = await import('jsdom');
+  const dom = new JSDOM('<!doctype html><body></body>', { runScripts: 'outside-only' });
+  dom.window.eval(readFileSync(root + '/frontend/console/kit.js', 'utf8'));
+  const K = dom.window.Kit;
+  const vals = [0, 1, 12, 999, 1000, 5460, 309000, 999999, 1e6, 1.5e6, 999e6, 999999999, 1e9, 1.2e9, '2418250000', '240430000000', 1e12, '123456789012345678', -2.25e6, -5e5];
+  const bad = [];
+  for (const v of vals) for (const o of [{}, { exact: true }, { signed: true }]) if (K.gramsWord(v, o) !== U.fmtGrams(v, o)) bad.push(v + JSON.stringify(o) + ' kit ' + K.gramsWord(v, o) + ' units ' + U.fmtGrams(v, o));
+  for (const t of ['SEND 25α TO TERN', '1,200α', '50mα', '−120 α', 'ΑΘΗΝΑ', '3.51Kα more']) if (K.gramsIn(t) !== U.gramsInText(t)) bad.push(t);
+  check('the kit\'s twin of the gram formatter agrees with units.js', !dom.window.StructsUnits && bad.length === 0, bad.join(' | '));
 }
 
 console.log(failures ? `\n${failures} failing check(s)` : '\nall checks passed');

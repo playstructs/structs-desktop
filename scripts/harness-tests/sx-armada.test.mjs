@@ -309,12 +309,12 @@ check('restoring a version goes through the ticket', JSON.stringify(last(w, 'mcp
 /* ── Roster ───────────────────────────────────────────────────────────── */
 w = await open('#armada/roster');
 check('D-05, T-06: the roster counts each behaviour by its own name (DECOY) and who is in trouble, in its own words', /ALL 14PRODUCTIVE 8RAIDER 4DECOY 2IN TROUBLE 5/.test(text(w)) && !/NEEDS YOU|BAIT/.test(text(w)), text(w).slice(0, 200));
-check('M-16: a row is the real reading: behaviour, planet, alpha, ore, structs, health, power, state', /VANTA-018PRODUCTIVE2-90186α3613 OF 31WMINE OPEN/.test(text(w)) && /VANTA-021PRODUCTIVE2-9021——0—UNREAD/.test(text(w)) && /VANTA-003RAIDER2-90034\.5α3711 LOST5WIDLE/.test(text(w)), text(w));
+check('M-16: a row is the real reading: behaviour, planet, alpha, ore, structs, health, power, state', /VANTA-018PRODUCTIVE2-90186g3613 OF 31WMINE OPEN/.test(text(w)) && /VANTA-021PRODUCTIVE2-9021——0—UNREAD/.test(text(w)) && /VANTA-003RAIDER2-90034\.50g3711 LOST5WIDLE/.test(text(w)), text(w));
 check('M-16: health is a bar from the replicant\'s own structs; one with none read is a dash', all(w, 'tbody tr', ws(w))[5].querySelector('.sx-health .sui-progress-bar').getAttribute('aria-label') === 'Health 2 of 3, damaged' && all(w, 'tbody tr', ws(w))[5].querySelector('.sx-health').title === 'DAMAGED · 1 DAMAGED'
   && all(w, 'tbody tr', ws(w))[5].querySelector('.sx-health').textContent === '2 OF 3' && !ws(w).querySelector('.ar-hp')
   && JSON.stringify(last(w, 'mcp_armada_structs').args.filter.hull_group).includes('"view":"owners"') && last(w, 'mcp_armada_structs').args.filter.hull_group.owners.length === 14);
-check('M-16: the totals of everything that matches sit under the rows', /TOTAL · 14108\.1α48273 HURT27W/.test(ws(w).querySelector('tfoot').textContent), ws(w).querySelector('tfoot').textContent);
-check('T-01: every Alpha amount is the kit\'s one form', all(w, 'tbody tr', ws(w))[0].querySelectorAll('.sx-alpha').length === 1 && all(w, '.sx-alpha', ws(w)).every(n => /^[\d.,KMB]+α$/.test(n.textContent) || n.textContent === '—') && !/Α|ALPHA\d|\dALPHA/.test(text(w).replace('PLANETALPHAORE', '')));
+check('M-16: the totals of everything that matches sit under the rows', /TOTAL · 14108\.10g48273 HURT27W/.test(ws(w).querySelector('tfoot').textContent), ws(w).querySelector('tfoot').textContent);
+check('T-01: every Alpha amount is the kit\'s one form', all(w, 'tbody tr', ws(w))[0].querySelectorAll('.sx-alpha').length === 1 && all(w, '.sx-alpha', ws(w)).every(n => /^[\d.,]+(\u00b5g|mg|g|kg|Mg|Gg|Tg|Pg)$/.test(n.textContent) && !!n.querySelector('small.sui-unit.sx-g') || n.textContent === '—') && !/Α|ALPHA\d|\dALPHA/.test(text(w).replace('PLANETALPHAORE', '')));
 { /* M-16: headings sort; pressing again turns the order round. */
   const th = k => ws(w).querySelector('th[data-sort=' + k + ']'), first = () => all(w, 'tbody tr', ws(w))[0].textContent;
   th('ore').click(); await settle(w);
@@ -337,7 +337,7 @@ check('T-01: every Alpha amount is the kit\'s one form', all(w, 'tbody tr', ws(w
 { /* An app that does not serve the totals yet leaves those columns as dashes. */
   const old = await open('#armada/roster'); old.__ARMADA__.noOwnerTotals = true;
   await go(old, '#armada/roster/1-9001'); await go(old, '#armada/roster');
-  check('M-16: no struct totals from the app: dashes, never zeroes', /VANTA-018PRODUCTIVE2-90186α36—1WMINE OPEN/.test(text(old)) && /TOTAL · 14108\.1α482—27W/.test(text(old)) && !/IN TROUBLE 5/.test(text(old)) && /IN TROUBLE 2/.test(text(old)), text(old)); }
+  check('M-16: no struct totals from the app: dashes, never zeroes', /VANTA-018PRODUCTIVE2-90186g36—1WMINE OPEN/.test(text(old)) && /TOTAL · 14108\.10g482—27W/.test(text(old)) && !/IN TROUBLE 5/.test(text(old)) && /IN TROUBLE 2/.test(text(old)), text(old)); }
 check('the battery follows the game\'s five levels', all(w, 'tbody tr', ws(w))[0].querySelectorAll('.sui-battery-chunk.sui-mod-filled').length === 5 && all(w, 'tbody tr', ws(w))[2].querySelectorAll('.sui-battery-chunk.sui-mod-filled').length === 1);
 check('a page is what the room shows: every row of it carries the message icon', /1 TO 14 OF 14/.test(text(w)) && all(w, 'td.sx-door .door:not(.sx-planet-door)', ws(w)).length === 14);
 check('people rows: a roster row ends with the map of that replicant\'s planet (absent with no planet) and the message door', all(w, 'td.sx-door .sx-planet-door', ws(w)).length === 13 && all(w, 'td.sx-door .sx-planet-door[data-planet="2-9001"]', ws(w)).length === 1 && /^Map of Vanta-001/.test(all(w, 'td.sx-door .sx-planet-door[data-planet="2-9001"]', ws(w))[0].getAttribute('aria-label')), all(w, 'td.sx-door .sx-planet-door', ws(w)).length);
@@ -364,7 +364,7 @@ check('each checkbox names its replicant', all(w, 'input[data-id="1-9044"]')[0].
 { /* The real roster is thousands long. */
   const big = await open('#armada/roster', { mcp_roster: () => ({ rows: [{ index: null, player_id: '1-194', name: 'You', role: 'primary' }].concat(Array.from({ length: 3038 }, (_, i) => ({ index: i + 1, player_id: '1-' + (20000 + i), name: 'Row-' + i, role: i % 9 ? 'productive' : 'bait', planet_id: '2-' + (20000 + i), fleet_id: '9-' + (20000 + i), alpha_ualpha: 1e6, ore: 1, load: 1, capacity: 2, structs_load: 1, charge: 3, pfp_attrs: null, err: null }))) }) });
   check('3,038 replicants: one page of rows is built', /1 TO 15 OF 3,038/.test(text(big)) && all(big, 'tbody tr', ws(big)).length === 15, text(big).slice(0, 200));
-  check('M-16: and the totals are of all 3,038', /TOTAL · 3,0383,038α3,038/.test(big.document.querySelector('tfoot').textContent), big.document.querySelector('tfoot').textContent);
+  check('M-16: and the totals are of all 3,038', /TOTAL · 3,0383\.03kg3,038/.test(big.document.querySelector('tfoot').textContent), big.document.querySelector('tfoot').textContent);
   await press(big, '100');
   check('M-16: a hundred to a page', /1 TO 100 OF 3,038/.test(text(big)) && all(big, 'tbody tr', ws(big)).length === 100);
 }
@@ -385,12 +385,12 @@ check('D13: picking the behaviour they all hold already changes nothing: it says
 box(w, 'PRODUCTIVE').click(); await settle(w);
 check('what changes is the backend\'s preview for those ids', JSON.stringify(last(w, 'mcp_behaviour_preview').args) === '{"ids":["1-9160","1-9161"],"behaviour":"productive"}' && /RAIDERS4 TO 6/.test(text(w)) && /NEEDS2 COMMAND SHIPS/.test(text(w)) && !ws(w).querySelector('[data-act=set-behaviour]').hasAttribute('aria-disabled'), text(w));
 box(w, 'RAIDER').click(); await settle(w);
-check('M-17: the preview prices what it can: the draw now, the whole build\'s draw from the catalogue, the Alpha on them; the Alpha cost is a dash', /DRAW NOW0WWHOLE BUILD610WALPHA ON THEM40\.5αALPHA COST—/.test(text(w)), text(w));
+check('M-17: the preview prices what it can: the draw now, the whole build\'s draw from the catalogue, the Alpha on them; the Alpha cost is a dash', /DRAW NOW0WWHOLE BUILD610WALPHA ON THEM40\.50gALPHA COST—/.test(text(w)), text(w));
 check('choosing another behaviour previews again', last(w, 'mcp_behaviour_preview').args.behaviour === 'raider');
 check('T4: the act has one name, SET BEHAVIOUR, on the link that leads here, the heading, the button and the ticket (never RETUNE)', !/RETUNE/.test(text(w)) && !!ctl(w, 'SET BEHAVIOUR · 2'));
 await press(w, 'SET BEHAVIOUR · 2');
 check('set behaviour waits on the ticket', /BECOMERAIDER/.test(ftext(w)) && !/RETUNE/.test(ftext(w)) && !calls(w, 'mcp_config_set').length);
-check('M-17, W-10: the ticket carries the preview and the knock-on, every value whole', /RAIDERS4 TO 6/.test(ftext(w)) && /NEEDS2 COMMAND SHIPS/.test(ftext(w)) && /DRAW NOW0WWHOLE BUILD610WALPHA ON THEM40\.5αALPHA COST—/.test(ftext(w)) && !/…/.test(ftext(w)) && all(w, '.sx-ticket-value', float(w)).length >= 5, ftext(w));
+check('M-17, W-10: the ticket carries the preview and the knock-on, every value whole', /RAIDERS4 TO 6/.test(ftext(w)) && /NEEDS2 COMMAND SHIPS/.test(ftext(w)) && /DRAW NOW0WWHOLE BUILD610WALPHA ON THEM40\.50gALPHA COST—/.test(ftext(w)) && !/…/.test(ftext(w)) && all(w, '.sx-ticket-value', float(w)).length >= 5, ftext(w));
 said = await sign(w, 'SET BEHAVIOUR · 2');
 const assigns = calls(w, 'mcp_config_set').map(c => c.args);
 check('each replicant is assigned once', assigns.length === 2 && assigns.every(a => a.domain === 'profile' && a.payload.action === 'assign' && a.payload.id === 'raider') && assigns.map(a => a.payload.player).join() === '1-9160,1-9161' && /2 SET TO RAIDER/.test(said), JSON.stringify(assigns));

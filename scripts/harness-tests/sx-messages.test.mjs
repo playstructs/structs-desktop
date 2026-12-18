@@ -48,7 +48,7 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   check('the list names rooms and people', /#ORBITAL HYDRO/.test(lt) && /ASHFALL 2-8812/.test(lt) && /TERN/.test(lt) && /#WAR ROOM/.test(lt), lt);
   check('machine rooms are not listed', !/WORK BUS/.test(lt));
   check('unread rooms carry their count', /^#CLUSTER ?6$/.test(words(row('cluster'))), words(row('cluster')));
-  check('the room is named with its topic and its acts', /^#ORBITAL HYDRO ?GUILD CHANNEL ?MUTE$/.test(words(d.querySelector('.mw-head'))), words(d.querySelector('.mw-head')));
+  check('the room is named with its topic and its acts', /^#ORBITAL HYDRO ?GUILD CHANNEL · 5,078 MEMBERS ?(PEOPLE\d*)? ?PING ?MUTE ?ROOM$/.test(words(d.querySelector('.mw-head'))), words(d.querySelector('.mw-head')));
   check('messages are drawn with who said them', /TERNOH/.test(g) && /North Ring is full/.test(g) && /Two starfighters on station/.test(g));
   check('a run from one sender is collapsed under one name', d.querySelector('[data-event="$g1b"]').textContent === 'Water fleets only.');
   check('your own message says YOU, once, and not your name as well', /^YOU\d\d:\d\d/.test(d.querySelector('[data-event="$g3"]').textContent) && !/MARROW/.test(d.querySelector('[data-event="$g3"]').textContent), d.querySelector('[data-event="$g3"]').textContent);
@@ -69,9 +69,9 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   check('an image only ever comes from the desktop app as data', last(w, 'matrix_media').args.mxc === 'mxc://' + HS + '/shield' && [...d.querySelectorAll('[data-event="$g7"] img')].find(n => !n.closest('.pp')).src.startsWith('data:image/png'));
 
   /* the more menu of an object row */
-  await click(w, d.querySelector('[data-ref="2-8812"] [aria-label="More for 2-8812"]'));
+  await click(w, d.querySelector('[data-ref="2-8812"] [aria-label^="More for ASHFALL"]'));
   const more = d.querySelector('[data-ref="2-8812"]').textContent;
-  check('the more menu holds the readings and the other verbs', /SHIELD62/.test(more) && /COPY ID/.test(more) && /OPEN ASHFALL/.test(more) && /MESSAGES/.test(more) && !/DOSSIER/.test(more) && !/ITS ROOM/.test(more) && /PING ABOUT IT/.test(more), more);
+  check('the more menu holds the readings and the other verbs', /SHIELD62/.test(more) && /COPY ID/.test(more) && /OPEN ASHFALL/.test(more) && /ROOM/.test(more) && !/DOSSIER/.test(more) && !/ITS ROOM/.test(more) && /PING ABOUT IT/.test(more), more);
 
   /* sending */
   const before = calls(w, 'matrix_send').length;
@@ -143,7 +143,7 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   type(w, line(w), '/wh'); key(w, line(w), 'Tab');
   check('tab completes a command', line(w).value === '/whois ');
   await say(w, line(w), '/whois 1-61');
-  check('a command answers only to you, and sends nothing', /ONLY YOU SEE THIS/.test(text(w)) && /Tern · \[OH\] PID #1-61 · Alpha 1\.2K\u03b1/.test(text(w)) && calls(w, 'matrix_send').length === sends);
+  check('a command answers only to you, and sends nothing', /ONLY YOU SEE THIS/.test(text(w)) && /Tern · \[OH\] PID #1-61 · Alpha 1\.20kg/.test(text(w)) && calls(w, 'matrix_send').length === sends);
   await say(w, line(w), '/nope');
   check('an unknown command is refused, not sent', /Unknown command \/nope/.test(text(w)) && calls(w, 'matrix_send').length === sends);
   key(w, line(w), 'ArrowUp');
@@ -179,12 +179,52 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
 
 /* (Cards — a Cluster call, a battle, a deal, an offer to rent — are drawn by chat-cards.js: sx-chat-cards.) */
 
+/* ── 10x: the conversation list (CHAT_10X_SPEC) — grouping, reading length, the hover bar, event runs ─────────── */
+{
+  const w = await open({ hash: room('long'), fix: { list_scene: true } }), d = w.document;
+  await settle(w, 200);
+  const L = w.__LIST__, ev = id => d.querySelector('[data-event="' + id + '"]');
+  const first = id => ev(id) && ev(id).classList.contains('ms-first'), cont = id => ev(id) && ev(id).classList.contains('ms-cont');
+  check('10x one author\'s messages within seven minutes are one group: a face and a name once, then words only', first('$l5') && cont('$l6') && cont('$l7') && !!ev('$l5').querySelector('.ms-head') && !ev('$l6').querySelector('.ms-head') && !ev('$l6').querySelector('.pp') && ev('$l6').querySelector('.ms-prose').textContent === 'Two water fleets on station, one more coming.');
+  check('10x …past seven minutes the same author starts a new group (Ilex at 30, 29, then 21 minutes ago)', first('$l16') && cont('$l17') && first('$l18'));
+  check('10x …and never across an event line or a day (the joins break Tern\'s run from Ilex\'s)', first('$l16') && first('$l11'));
+  check('10x a later line keeps its time in the gutter, drawn from an attribute so its words stay its words', /^\d\d:\d\d$/.test(ev('$l6').querySelector('.ms-gut').dataset.time) && !/\d\d:\d\d/.test(ev('$l6').textContent) && !!ev('$l6').querySelector('.ms-gut').title);
+  check('10x the first line: face, name by side, rank tag and the time beside the name (not at the far right)', (h => !!h && h.children[0].classList.contains('ms-author') && /^TERN$/.test(h.children[0].textContent) && h.children[1].textContent === 'OH' && h.children[2].classList.contains('ms-time') && !h.querySelector('.sp'))(ev('$l5').querySelector('.ms-head')) && !!ev('$l5').querySelector('.ms-gut .pp'));
+  check('10x a long message is drawn whole, as typed, in the reading face (sentence case, no cut)', ev('$l8').querySelector('.ms-prose').textContent === L.LONG && L.LONG.length >= 300 && ev('$l8').querySelector('.ms-prose').classList.contains('sui-text-tiny') && !ev('$l8').querySelector('.ms-prose').classList.contains('el'));
+  check('10x a later line that was edited says so after its words', /EDITED$/.test(ev('$l7').querySelector('.ms-prose').textContent));
+  check('10x what a message answers sits above its words', (n => n.querySelector('.ms-quote') && n.querySelector('.ms-quote').compareDocumentPosition(n.querySelector('.ms-prose')) & 4)(ev('$l9')));
+  /* The hover bar */
+  check('10x no standing column of menus: the acts are one bar per message, outside its head', !d.querySelector('.ms-head [aria-label^="Actions for"]') && d.querySelectorAll('.ms-msg > .ms-tools').length === d.querySelectorAll('.ms-msg').length);
+  const bar = ev('$l5').querySelector('.ms-tools'), tl = [...bar.querySelectorAll('a')].map(a => a.getAttribute('aria-label'));
+  check('10x the bar: react, reply, and the menu that holds the rest (thread, pin, edit, delete) — each with its name', tl.join('|') === 'Add a reaction|Reply to Tern|Actions for the message from Tern' && [...bar.querySelectorAll('a')].every(a => a.title && a.getAttribute('role') === 'button'), tl.join('|'));
+  check('10x a message that has reactions keeps its + beside them, not on the bar', !ev('$l17').querySelector('.ms-tools [aria-label="Add a reaction"]') && !!ev('$l17').querySelector('.rx[aria-label="Add a reaction"]'));
+  await click(w, ev('$l5').querySelector('[aria-label="Add a reaction"]'));
+  check('10x REACT on the bar opens the quick reactions under the message, and the bar stays up', ev('$l5').querySelectorAll('.rx').length >= 8 && ev('$l5').querySelector('.ms-tools').classList.contains('ms-on'));
+  await click(w, ev('$l5').querySelector('.rx'));
+  check('10x …picking one sends it', last(w, 'matrix_react') && last(w, 'matrix_react').args.eventId === '$l5' && last(w, 'matrix_react').args.on === true);
+  await click(w, ev('$l11').querySelector('[aria-label="Reply to Tern"]'));
+  check('10x REPLY on the bar puts what it answers above the line', /REPLY TOTERN/.test(text(w)));
+  await click(w, ev('$l11').querySelector('[aria-label^="Actions for"]'));
+  check('10x the menu opens its acts under the message (keyboard and pointer alike), the bar marks it open', !!act(ev('$l11'), 'PIN') === false && !!act(ev('$l11'), 'REPLY') && ev('$l11').querySelector('[aria-label^="Actions for"]').getAttribute('aria-expanded') === 'true');
+  /* Event runs */
+  const lines = [...d.querySelectorAll('#workspace [data-kind="event"]')];
+  const four = lines.find(x => x.dataset.event === '$l12');
+  check('10x a run of four joins is one line, each named', !!four && /^\* 4 JOINED · ILEX, SABLE, WREN, CHATRBOCKS · \d\d:\d\d$/.test(four.textContent.replace(/\u00a0/g, ' ')) && !ev('$l13'), four && four.textContent);
+  const mixed = lines.find(x => x.dataset.event === '$l1');
+  check('10x / R5-8 / R6-6 a mixed run too long for one short line is said in short ("2 JOINED · ROOM NAMED · TOPIC SET"), its caret glued to its last word (R8-5), every "·" glued to what follows, every line a press away', !!mixed && /^\* 2 JOINED · ROOM NAMED · TOPIC SET · \d\d:\d\d$/.test(mixed.textContent.replace(/\u00a0/g, ' ').trim()) && mixed.dataset.events === '4' && mixed.getAttribute('aria-expanded') === 'false' && !ev('$l2') && !mixed.querySelector('.sp') && !!mixed.querySelector('.ms-wrap > .ms-glue:last-child > .sui-icon:last-child') && mixed.querySelectorAll('.ms-glue > .ms-dot').length === 3 && /ORBITALHYDRO BOT, CHATRBOCKS JOINED · ORBITALHYDRO BOT NAMED THE ROOM "DOCKSIDE WATCH", CHANGED THE TOPIC/.test(mixed.querySelector('.sui-text-label').title), mixed && mixed.textContent);
+  await click(w, mixed);
+  check('10x …pressing it shows each line, pressing again folds them', d.querySelectorAll('#workspace .ms-each').length === 4 && /ORBITALHYDRO BOT CHANGED THE TOPIC/.test(text(w)));
+  await click(w, d.querySelector('#workspace [data-events="4"]'));
+  check('10x …folded again', !d.querySelector('#workspace .ms-each'));
+}
+
+
 /* ── Routes: a message, an object, a player ──────────────────────────────── */
 {
   const w = await open({ hash: room('guild', '/event/' + enc('$g1')) }), d = w.document;
   const cx = last(w, 'matrix_message_context').args;
   check('a room that named you says so', /^TERN ?@1$/.test(d.querySelector('.mw-list [data-room="' + rid('tern') + '"]').textContent.trim()));
-  check('a link to a message opens the room at it', cx.eventId === '$g1' && cx.roomId === rid('guild') && cx.expectedActor === ME && /AROUND/.test(text(w)) && !!d.querySelector('[data-event="$g1"]').style.background);
+  check('a link to a message opens the room at it', cx.eventId === '$g1' && cx.roomId === rid('guild') && cx.expectedActor === ME && /AROUND/.test(text(w)) && d.querySelector('[data-event="$g1"]').classList.contains('ms-at'));
   await click(w, act(d, 'LATEST'), 100);
   check('latest returns to the live room', /Eyes on the shield\./.test(text(w)));
 
@@ -383,13 +423,16 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   check('the people here are drawn with their portraits, by rank (you own the room, Ilex moderates)', heads(here) === '4,3,6,1' && /MARROW/.test(here.textContent), heads(here) + ' ' + here.textContent);
 
   await go(w, room('wing')); await settle(w, 120);
-  const lines = [...d.querySelectorAll('#workspace [data-kind="event"]')].map(x => x.textContent);
-  check('people who joined one after another are one line, each named', lines[0] === '* 3 JOINED · ILEX, SABLE, WREN' && d.querySelector('[data-event="$wj1"]').dataset.count === '3' && !d.querySelector('[data-event="$wj2"]'), lines.join(' | '));
-  check('one person coming or going is named', /^\* SABLE LEFT · \d\d:\d\d$/.test(lines[1]) && /^\* TERN JOINED · \d\d:\d\d$/.test(lines[2]), lines.join(' | '));
+  const lines = [...d.querySelectorAll('#workspace [data-kind="event"]')].map(x => x.textContent.replace(/\u00a0/g, ' ').trim());
+  /* The three joins and the leave are one run unless midnight falls between them (the fixture is stamped from now). */
+  const wingT = w.__MSG__.T[rid('wing')].slice(0, 4), sameDay = new Set(wingT.map(m => new Date(m.ts).toDateString())).size === 1, all = lines.join(' | ');
+  check('people who joined one after another are one line, each named', sameDay ? /^\* ILEX, SABLE, WREN JOINED · SABLE LEFT · \d\d:\d\d$/.test(lines[0].replace(/\u00a0/g, ' ').trim()) && d.querySelector('[data-event="$wj1"]').dataset.events === '4' && !d.querySelector('[data-event="$wj2"]')
+    : /ILEX/.test(all) && /SABLE/.test(all) && /WREN/.test(all) && /SABLE LEFT/.test(all) && lines.length <= 4, all);
+  check('one person coming or going is named', /^\* TERN JOINED · \d\d:\d\d$/.test(lines[lines.length - 1]), all);
   check('no membership line is left without a name', !lines.some(x => /^\* (JOINED|LEFT)\b/.test(x)), lines.join(' | '));
   w.__EMIT__('matrix::timeline', { guild_id: '0-1', room_id: rid('wing'), messages: [{ event_id: '$wj5', sender: '@1-322:' + HS, sender_name: 'Ilex', player_id: '1-322', body: 'joined', kind: 'event', self: false, ts: Date.now() }] });
   await settle(w, 60);
-  check('one who joins live extends the line', [...d.querySelectorAll('#workspace [data-kind="event"]')].pop().textContent === '* 2 JOINED · TERN, ILEX');
+  check('one who joins live extends the line', [...d.querySelectorAll('#workspace [data-kind="event"]')].pop().textContent.replace(/\u00a0/g, ' ').replace(/ · \d\d:\d\d$/, '') === '* 2 JOINED · TERN, ILEX');
 
   await go(w, '#comms/people'); await settle(w, 250);
   const rows = [...d.querySelectorAll('#workspace tbody tr')];
@@ -414,7 +457,7 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   /* The second conversation with Sable was never spoken in: it is folded under QUIET until that is pressed. */
   check('a second, empty conversation with one player is folded under QUIET', !d.querySelector('[data-room="' + rid('sable2') + '"]') && /QUIET ?2/.test(d.querySelector('#workspace .mw-list [data-quiet]').textContent));
   await click(w, d.querySelector('#workspace .mw-list [data-quiet]'));
-  check('two conversations with one player are told apart by when they were made', /^MADE [A-Z]{3} \d{1,2}$/.test(hint('sable')) && /^MADE [A-Z]{3} \d{1,2}$/.test(hint('sable2')) && hint('sable') !== hint('sable2') && d.querySelector('[data-room="' + rid('sable2') + '"] .mw-name').textContent === 'SABLE' && d.querySelector('[data-room="' + rid('sable2') + '"] .mw-meta').textContent === hint('sable2') + ' · NO MESSAGES', hint('sable') + ' / ' + hint('sable2'));
+  check('two conversations with one player are told apart by when they were made', /^MADE [A-Z]{3} \d{1,2}$/.test(hint('sable')) && /^MADE [A-Z]{3} \d{1,2}$/.test(hint('sable2')) && hint('sable') !== hint('sable2') && d.querySelector('[data-room="' + rid('sable2') + '"] .mw-name').textContent === 'SABLE' && d.querySelector('[data-room="' + rid('sable2') + '"] .mw-meta').textContent === hint('sable2') && /NO MESSAGES/.test(d.querySelector('[data-room="' + rid('sable2') + '"]').title), hint('sable') + ' / ' + hint('sable2'));
   check('two players with one name are told apart by id', hint('tern') === '1-61' && hint('sable3') === '1-9914');
   await click(w, d.querySelector('.mw-guilds [data-rail="guild"]'), 150);
   check('a conversation with a name of its own carries no hint', !d.querySelector('[data-room="' + rid('cluster') + '"]').dataset.apart);
@@ -496,7 +539,7 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   check('a name in a People row opens that player\u2019s dossier', dossiers.join() === '1-61');
   await go(w, '#comms/people/1-61'); await settle(w, 300);
   const card = d.querySelector('#workspace .sx-grid > :last-child .sx-sec');
-  check('the detail writes the id whole and Alpha one way', [...card.querySelectorAll('.sui-text-label')].some(l => l.textContent === '1-61' && !l.classList.contains('el')) && card.querySelector('.sx-alpha').getAttribute('aria-label') === '1,200 Alpha' && card.querySelector('.sx-alpha .sx-a').textContent === '\u03b1' && !/PID #/.test(card.textContent), card.textContent);
+  check('the detail writes the id whole and Alpha one way', [...card.querySelectorAll('.sui-text-label')].some(l => /^1-61( \u00b7\u00a0\[OH\])?$/.test(l.textContent) && !l.classList.contains('el')) /* r9 N9: id, then tag, as the header */ && card.querySelector('.sx-alpha').getAttribute('aria-label') === '1.20 kilograms' && card.querySelector('.sx-alpha small.sui-unit.sx-g').textContent === 'kg' && !/\u03b1/.test(card.textContent) && !/PID #/.test(card.textContent), card.textContent);
   check('and when they were seen, from the chat service', /SEENNOW/.test(card.textContent));
   const noSeen = await open({ hash: '#comms/people', fix: { matrix_presence: { sharing: true, status: null, known: false, presence: {} } } });
   await settle(noSeen, 250);
@@ -670,13 +713,14 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   await click(w, d.querySelector('.mw-guilds [data-rail="galaxy"]'), 150);
   check('two rooms of one name are told apart by the chat service each is on (W4)', row(rid('proofs')).dataset.apart === 'SN.TEST' && row('!proofs2:matrix.rekt.test').dataset.apart === 'REKT.TEST', row(rid('proofs')).dataset.apart + ' / ' + row('!proofs2:matrix.rekt.test').dataset.apart);
   w = await open({ hash: '#comms', fix: { matrix_rooms: a => JSON.parse(JSON.stringify({ guild_id: a.guildId, rooms: Object.values(R).concat([blank('u5', { joined: false, invited: true, invited_by: 'Tern' })]), rally_room_id: null })) } });
-  check('an unnamed room you were asked into is named for who asked (W4)', w.document.querySelector('[data-room="' + rid('u5') + '"] .mw-name').title === '#ROOM FROM TERN');
+  check('an unnamed room you were asked into is named for who asked (W4)', w.document.querySelector('[data-room="' + rid('u5') + '"] .mw-name').textContent === '#ROOM FROM TERN' && w.document.querySelector('[data-room="' + rid('u5') + '"] .mw-name').title.startsWith('#ROOM FROM TERN'));
 
   /* L5: the person card cut ENERGY to "E…" to fit "7.5KW/5.76KW", and a draw over the limit had no state. */
   w = await open({ hash: room('tern') }); await settle(w, 120); d = w.document;
   const fact = d.querySelector('#workspace [data-fact="energy"]');
-  check('a card\'s label is never the part that gives way (L5)', !!fact && fact.firstChild.textContent === 'ENERGY' && !fact.firstChild.classList.contains('el') && /^(none|0 0 auto)$/.test(fact.firstChild.style.flex) && fact.style.flexWrap === 'wrap', fact && fact.outerHTML);
-  check('a draw over what the player can power carries its state, in our trouble\u2019s yellow for a guild-mate, the load and the cap named (L5 · #9)', fact.dataset.state === 'short of power' && fact.lastChild.classList.contains('sui-text-warning') && fact.lastChild.textContent === 'LOAD 9.2KW · CAP 2.88KW' && !fact.nextElementSibling.querySelector('.sui-badge') && fact.nextElementSibling.textContent === 'SHORT OF POWER' && fact.nextElementSibling.querySelector('.ms-wrap'), fact.parentElement.textContent);
+  check('a card\'s label is never the part that gives way (L5)', !!fact && fact.firstChild.textContent === 'LOAD' && !fact.firstChild.classList.contains('el') && /^(none|0 0 auto)$/.test(fact.firstChild.style.flex) && fact.style.flexWrap === 'wrap', fact && fact.outerHTML);
+  check('a draw over what the player can power carries its state, in our trouble\u2019s yellow for a guild-mate, the load and the cap named (L5 · #9)', fact.dataset.state === 'short of power' && fact.lastChild.classList.contains('sui-text-warning') && fact.lastChild.textContent === '9.2KW' && fact.nextElementSibling.dataset.fact === 'cap' && fact.nextElementSibling.textContent === 'CAP2.88KW' && !fact.nextElementSibling.nextElementSibling.querySelector('.sui-badge') && fact.nextElementSibling.nextElementSibling.textContent === 'SHORT OF POWER' && fact.nextElementSibling.nextElementSibling.querySelector('.ms-wrap'), fact.parentElement.textContent);
+  check('review #11: ENERGY is two readings, each whole on its own line (LOAD, CAP), the state under them', [...fact.parentElement.querySelectorAll('[data-fact="energy"], [data-fact="cap"]')].map(r => r.textContent).join(' | ') === 'LOAD9.2KW | CAP2.88KW', fact.parentElement.textContent);
   const alphaFact = d.querySelector('#workspace [data-fact="alpha"]');
   check('a row with no state is drawn plain (L5)', !!alphaFact && !alphaFact.dataset.state && !alphaFact.nextElementSibling.querySelector('.sui-badge'));
 
@@ -705,20 +749,20 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   await click(w, fold());
   check('pressed, it opens and says so; the choice is kept on this machine', fold().getAttribute('aria-expanded') === 'true' && quiet.every(n => !!row(n) && !!row(n).dataset.quiet) && w.localStorage.getItem('structs.console.quiet-open') === '1');
   check('nothing was left or deleted by folding', !calls(w, 'matrix_leave').length && !calls(w, 'matrix_membership').length);
-  check('a battle room from OCT 8 no longer says LIVE: it is STALE (W9)', nm('live1') === '#BATTLE · SPEARPOINT' && !/LIVE/.test(row('live1').textContent) && /STALE/.test(meta('live1')) && row('live1').dataset.quiet === 'stale', nm('live1') + ' | ' + meta('live1'));
+  check('a battle room from OCT 8 no longer says LIVE: it is STALE (W9)', nm('live1') === '#BATTLE · SPEARPOINT' && !/LIVE/.test(row('live1').textContent) && /STALE/.test(row('live1').title) && row('live1').dataset.quiet === 'stale', nm('live1') + ' | ' + row('live1').title);
   check('a room with unread, a pinned room and the guild\'s own are never folded', !row('cluster').dataset.quiet && !row('proofs').dataset.quiet && !row('guild').dataset.quiet);
   const hints = ns => ns.map(n => row(n).dataset.apart || '');
   check('the two stale battle rooms and the four empty rooms are each told apart', new Set(hints(['live1', 'live2'])).size === 2 && hints(['live1', 'live2']).every(Boolean) && new Set(hints(['e1', 'e2', 'e3', 'e4'])).size === 4, hints(['live1', 'live2', 'e1', 'e2', 'e3', 'e4']).join(' / '));
   check('every row in the list is one room, once', (() => { const ids = [...d.querySelectorAll('#workspace .mw-list [data-room]')].map(a => a.dataset.room); return new Set(ids).size === ids.length; })());
 
   /* 3 · rooms named by id */
-  check('your own fleet\'s room is YOUR FLEET; the id stays under it and on its title', nm('fleet') === 'YOUR FLEET' && /FLEET 9-194/.test(meta('fleet')) && /9-194/.test(row('fleet').querySelector('.mw-name').title), nm('fleet') + ' | ' + meta('fleet'));
-  check('a fleet is its owner\'s', nm('fleet172') === 'LORRAINE-HAMILTON\'S FLEET' && /FLEET 9-172/.test(meta('fleet172')));
+  check('your own fleet\'s room is YOUR FLEET; the id is on its title (10x: one line per conversation)', nm('fleet') === 'YOUR FLEET' && /FLEET 9-194/.test(row('fleet').title) && !meta('fleet') && /9-194/.test(row('fleet').querySelector('.mw-name').title), nm('fleet') + ' | ' + row('fleet').title);
+  check('a fleet is its owner\'s', nm('fleet172') === 'LORRAINE-HAMILTON\'S FLEET' && /FLEET 9-172/.test(row('fleet172').title));
   check('a fleet whose owner has no name keeps its id (no name is made up)', nm('fleet1') === 'FLEET 9-1' && !/9-1/.test(meta('fleet1')));
-  check('an unnamed planet is its owner\'s, by one rule, whichever read knew the owner', nm('planet') === 'GRAHAM-EDWARDS\'S PLANET' && nm('planet2') === 'MARILYN-FENWICK\'S PLANET' && /PLANET 2-22432/.test(meta('planet')) && /PLANET 2-39322/.test(meta('planet2')), nm('planet') + ' | ' + nm('planet2'));
+  check('an unnamed planet is its owner\'s, by one rule, whichever read knew the owner', nm('planet') === 'GRAHAM-EDWARDS\'S PLANET' && nm('planet2') === 'MARILYN-FENWICK\'S PLANET' && /PLANET 2-22432/.test(row('planet').title) && /PLANET 2-39322/.test(row('planet2').title), nm('planet') + ' | ' + nm('planet2'));
   check('the names arrived after the list was first drawn (one read of planet names, cards for the rest)', calls(w, 'mcp_planet_names').some(c => (c.args.ids || []).includes('2-39322')) && calls(w, 'matrix_refs').some(c => c.args.ids.includes('9-172')));
   const mine = d.querySelector('#workspace .mw-list [data-home="2-223"]');
-  check('your own planet\'s room is in the list when it exists and you are not in it (P6)', !!mine && mine.querySelector('.mw-name').textContent === 'OYMOP MAJOR' && /PLANET 2-223 · NOT JOINED/.test(mine.textContent), mine && mine.textContent);
+  check('your own planet\'s room is in the list when it exists and you are not in it (P6)', !!mine && mine.querySelector('.mw-name').textContent === 'OYMOP MAJOR' && /PLANET 2-223 · NOT JOINED/.test(mine.title), mine && mine.title);
   check('finding it made and joined nothing', !calls(w, 'matrix_object_room_create').length && !calls(w, 'matrix_join').length);
   await click(w, mine, 150);
   check('it opens the planet\'s conversation', w.location.hash === '#comms/object/2-223' && !calls(w, 'matrix_object_room_create').length);
@@ -735,14 +779,14 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   /* 4 · the person beside a direct conversation */
   await go(w, '#comms/0-1/' + enc(rid('reactin'))); await settle(w, 250);
   const side = () => d.querySelector('#workspace [data-person]'), count = (t, re) => (t.match(re) || []).length;
-  check('the person is drawn once: portrait, name, guild, and the id a single quiet line (W2: "1-195 / 1-195 / 1-195")', !!side() && side().dataset.person === '1-195' && side().textContent === 'REACTIN[OH]1-195' && !!side().querySelector('.pp') && count(side().closest('.sx-sec').textContent, /1-195/g) === 1 && count(side().closest('.sx-sec').textContent, /REACTIN/g) === 1, side() && side().closest('.sx-sec').textContent);
+  check('the person is drawn once: portrait, name, guild, and the id a single quiet line (W2: "1-195 / 1-195 / 1-195")', !!side() && side().dataset.person === '1-195' && side().textContent === 'REACTIN1-195 \u00b7\u00a0[OH]' /* r9 N9: id, then tag */ && !!side().querySelector('.pp') && count(side().closest('.sx-sec').textContent, /1-195/g) === 1 && count(side().closest('.sx-sec').textContent, /REACTIN/g) === 1, side() && side().closest('.sx-sec').textContent);
   check('the battle inside is 66 D OLD · STALE, by the rule the list uses', /66 D OLDSTALE/.test(d.querySelector('#workspace [data-card="sim"]').textContent) && d.querySelector('#workspace [data-card="sim"]').dataset.sim === 'stale');
   await go(w, '#comms/0-1/' + enc(rid('nameless'))); await settle(w, 250);
   check('a player known only by an id shows it once, not as name, tag and sub-line', side().dataset.person === '1-777' && count(side().closest('.sx-sec').textContent, /1-777/g) === 1 && count(d.querySelector('#workspace [data-head]').parentElement.textContent, /1-777/g) === 1, side().closest('.sx-sec').textContent + ' | ' + d.querySelector('#workspace [data-head]').parentElement.textContent);
   await go(w, '#comms/0-1/' + enc(rid('kilgore'))); await settle(w, 250);
-  check('a long name wraps in the card; the guild is its own line', side().textContent === 'KILGORE CRABLA – GUILD OF THE LONG NAME[GLN]1-4410' && !side().querySelector('.el') && side().querySelectorAll('.ms-wrap').length >= 2);
+  check('a long name wraps in the card; the id and tag are its quiet line (id first, as the header)', side().textContent === 'KILGORE CRABLA – GUILD OF THE LONG NAME1-4410 \u00b7\u00a0[GLN]' && !side().querySelector('.el') && side().querySelectorAll('.ms-wrap').length >= 2);
   await go(w, '#comms/people/1-61'); await settle(w, 300);
-  check('People draws its picked player the same way', !!side() && side().textContent === 'TERN[OH]1-61' && count(side().closest('.sx-sec').textContent, /TERN/g) === 1, side() && side().closest('.sx-sec').textContent);
+  check('People draws its picked player the same way', !!side() && side().textContent === 'TERN1-61 \u00b7\u00a0[OH]' && count(side().closest('.sx-sec').textContent, /TERN/g) === 1, side() && side().closest('.sx-sec').textContent);
 }
 
 /* ── Round 3: People sized to the pane ───────────────────────────────────── */
@@ -886,7 +930,7 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
     mcp_grid_preview: a => ({ ok: true, review_key: 'a'.repeat(64), effect: { station: { share_mw: 2880000, share_after_mw: 9200000 }, source: { spare_mw: 25e9, spare_after_mw: 24.9e9 } }, problems: [] }),
     mcp_grid_act: () => ({ ok: true }),
     mcp_ticket_preview: a => ({ act: a.act, effect: [], signs_words: 'YOU · ONCE', signs_as: { id: '1-194', words: 'MARROW · 1-194' } }),
-    mcp_ticket_sign: () => ({ ok: true, result: { words: 'SENT 200 α TO SABLE' } }),
+    mcp_ticket_sign: () => ({ ok: true, result: { words: 'SENT 200g TO SABLE' } }),
     mcp_roster: { rows: [{ player_id: '1-194', role: 'primary' }] }, mcp_profiles_get: { profiles: [], assignments: [] },
     terminal_guild_admin_preview: a => ({ ok: true, guild_id: a.guildId, action: a.action, signed_as: { player_id: '1-194' }, impact: { substation: '4-1', share_now_mw: 5000, share_after_mw: 4998 }, problems: [], warnings: [] }),
     terminal_guild_admin: () => ({ ok: true, tx: 'ABC' }),
@@ -894,7 +938,20 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   const fl = w => [...w.document.querySelectorAll('.sx-float')], tkt = w => fl(w).at(-1);
   const w = await open({ hash: room('tern'), fix }); await settle(w, 150);
   const dos = w.document.querySelector('[data-do="1-61"]');
-  check('E: the person card leads with ADD POWER when they are short of it, then SEND (the reading above says SHORT OF POWER once)', !!dos && !/SHORT OF POWER/.test(dos.textContent) && [...dos.querySelectorAll('a.sui-screen-btn')].map(a => a.textContent).join('|') === 'ADD POWER|SEND', dos && dos.textContent);
+  check('10x: the person\'s acts are ONE ACTIONS stack (no DO / MORE split): ADD POWER leads when they are short of it, then SEND ALPHA, CHALLENGE, GAME PROFILE', !!dos && /^ACTIONS/.test(dos.textContent) && !/SHORT OF POWER/.test(dos.textContent) && [...dos.querySelectorAll('a.sui-screen-btn')].map(a => a.textContent).join('|') === 'ADD POWER|SEND ALPHA|CHALLENGE|GAME PROFILE' && !/^(DO|MORE)/m.test([...w.document.querySelectorAll('.mw-ctx .sui-section-tag')].map(t => t.textContent).join('\n')), dos && dos.textContent);
+  check('10x: …each a full-width screen button with its icon and its plan; only the first is primary; each says what it does to a reader', [...dos.querySelectorAll('a.ms-act')].every(a => !!a.querySelector('.sui-icon') && !!a.getAttribute('aria-label')) && [...dos.querySelectorAll('a.sui-mod-primary')].map(a => a.dataset.act).join() === 'add-power' && dos.querySelector('[data-act="send"]').getAttribute('aria-label') === 'Send Alpha to TERN' && !!dos.querySelector('[data-act="send"] .icon-send-alpha') && !!dos.querySelector('[data-act="profile"] .icon-link-out'), dos && dos.innerHTML.slice(0, 300));
+  check('10x: the person card: portrait large, name, guild tag, id, presence', !!w.document.querySelector('.mw-ctx .ms-who .pp') && w.document.querySelector('.mw-ctx .ms-who .pp').style.width === '56px' && /TERN/.test(w.document.querySelector('.mw-ctx .ms-who').textContent) && /1-61/.test(w.document.querySelector('.mw-ctx .ms-who').textContent) && !!w.document.querySelector('.mw-ctx .ms-who [data-seen]'), w.document.querySelector('.mw-ctx .ms-who') && w.document.querySelector('.mw-ctx .ms-who').textContent);
+  {
+    const wQ = await open({ hash: room('tern'), fix }); await settle(wQ, 150);
+    const q = wQ.document.querySelector('[data-do="1-61"]');
+    await click(wQ, act(q, 'GAME PROFILE'), 80);
+    check('10x / r4 R4-13: GAME PROFILE (never OPEN PROFILE beside the head\'s PROFILE) opens their one page (in the Console)', !!last(wQ, 'open_console_window') && last(wQ, 'open_console_window').args.route === 'lab/dossier/1-61', JSON.stringify(last(wQ, 'open_console_window')));
+    await click(wQ, act(q, 'CHALLENGE'), 80);
+    check('10x: CHALLENGE opens a battle with them in the simulator', !!last(wQ, 'sim_address_open') && last(wQ, 'sim_address_open').args.playerId === '1-61', JSON.stringify(last(wQ, 'sim_address_open')));
+    const wR = await open({ hash: '#comms/dm/1-88', fix }); await settle(wR, 250);
+    const r = wR.document.querySelector('[data-do="1-88"]');
+    check('review #13 / r5 R5-11: one fixed order (SEND ALPHA, CHALLENGE, GAME PROFILE); toward a rival CHALLENGE is the primary, SEND ALPHA secondary; no INVITE', !!r && [...r.querySelectorAll('a.sui-screen-btn')].map(a => a.textContent).join('|') === 'SEND ALPHA|CHALLENGE|GAME PROFILE' && [...r.querySelectorAll('a.sui-mod-primary')].map(a => a.dataset.act).join() === 'challenge', r && r.textContent);
+  }
   await click(w, act(dos, 'ADD POWER'), 150);
   let tk = tkt(w);
   check('E: ADD POWER is a ticket over the conversation, to their station; nothing leaves the window', !!tk && /ADD POWER FOR TERN/.test(tk.textContent) && /TOSTATION 4-4/.test(tk.textContent) && !calls(w, 'open_console_window').length, tk && tk.textContent);
@@ -906,22 +963,63 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   await click(w, act(tkt(w), 'CLOSE') || act(tkt(w), 'DONE') || tkt(w), 60);
   const wS = await open({ hash: room('sable'), fix }); await settle(wS, 150);
   const sDo = wS.document.querySelector('[data-do="1-1204"]');
-  check('E: someone outside your guild can be invited from their card', !!sDo && !!act(sDo, 'INVITE') && !/ADD POWER/.test(sDo.textContent), sDo && sDo.textContent);
+  check('E: someone outside your guild can be invited from their card (INVITE before CHALLENGE in the one stack)', !!sDo && !!act(sDo, 'INVITE') && !/ADD POWER/.test(sDo.textContent) && [...sDo.querySelectorAll('a.sui-screen-btn')].map(a => a.textContent).join('|') === 'SEND ALPHA|INVITE|CHALLENGE|GAME PROFILE', sDo && sDo.textContent);
   await click(wS, act(sDo, 'INVITE'), 150);
   tk = tkt(wS);
   check('E: INVITE names who, where they land, that they pay nothing', !!tk && /INVITE SABLE/.test(tk.textContent) && /LANDS ON4-1/.test(tk.textContent) && /THEY PAYNOTHING/.test(tk.textContent), tk && tk.textContent);
   await click(wS, act(tk, 'INVITE'), 200);
   check('E: …signed as you for your guild, here', last(wS, 'terminal_guild_admin') && last(wS, 'terminal_guild_admin').args.action === 'invite' && last(wS, 'terminal_guild_admin').args.guildId === '0-1' && !calls(wS, 'open_console_window').length);
   const wP = await open({ hash: room('sable'), fix }); await settle(wP, 150);
-  await click(wP, act(wP.document.querySelector('[data-do="1-1204"]'), 'SEND'), 150);
+  await click(wP, act(wP.document.querySelector('[data-do="1-1204"]'), 'SEND ALPHA'), 150);
   tk = tkt(wP);
-  check('E: SEND on the person card is a ticket over the conversation', !!tk && /SEND TO SABLE/.test(tk.textContent) && /FROM/.test(tk.textContent), tk && tk.textContent);
-  type(wP, tk.querySelector('input'), '200'); await settle(wP, 100);
-  await click(wP, act(tk, 'SEND'), 200);
+  check('E: SEND on the person card is a ticket over the conversation', !!tk && /SEND ALPHA TO SABLE/.test(tk.textContent) && /FROM/.test(tk.textContent), tk && tk.textContent);
+  /* 10x SEND: the amount a proper field with the α unit after it and quick amounts; FROM a radio per source with
+     what it holds; LEAVES live; the plan on the commit, shut with its reason until the amount is valid. */
+  const amt = tk.querySelector('input[aria-label="Amount to send"]'), commit = () => [...tk.querySelectorAll('a.sui-screen-btn.sui-mod-primary')].pop();
+  check('10x SEND / r3 R3-5: AMOUNT is its own field, the gram unit after it; the coins you hold named over it (ALPHA · TIDE), quick amounts 10g · 100g · 1kg · MAX', !!amt && amt === tk.querySelector('input') && tk.querySelector('.ms-send-unit').textContent === 'g' && tk.querySelector('.ms-send-coins').textContent === 'ALPHATIDE' && [...tk.querySelectorAll('[data-quick]')].map(c => c.dataset.quick).join(' ') === '10g 100g 1kg MAX', tk.querySelector('.ms-send-amount') && tk.querySelector('.ms-send-amount').textContent);
+  check('10x SEND: FROM is a radio per source with what each holds (you, the treasury you sign for; never one you cannot spend)', [...tk.querySelectorAll('[data-from]')].map(r => r.dataset.from).join() === 'you,0-1' && /YOU2,418\.5g/.test(tk.querySelector('[data-from="you"]').textContent) && /ORBITAL HYDRO TREASURY12,400g/.test(tk.querySelector('[data-from="0-1"]').textContent) && tk.querySelector('[data-from="you"] input').checked && !tk.querySelector('[data-from="0-15"]'), tk.querySelector('.ms-send-from') && tk.querySelector('.ms-send-from').textContent);
+  check('review #4/#10/#23: the field has no placeholder (a lone pixel 0 read as an icon); SIGNS AS has its own row from the start (— until checked); their face is in the title tab, not on the TO row', amt.placeholder === '' && [...tk.querySelectorAll('.sx-ticket-row')].some(r => /^SIGNS\sAS\u2014$/.test(r.textContent) && r.style.display !== 'none') /* r9 N7: the row always stands (— until an amount), so ARRIVES never moves */ && !!tk.querySelector('.sui-section-tag.ms-send-tag > .pp') && !tk.querySelector('.ms-send-to .pp'), tk.textContent);
+  check('r2 N9: CANNOT BE TAKEN BACK is one piece that never leaves BACK alone; the coin chips are one height (CSS)', !!tk.querySelector('.ms-nowrap') && tk.querySelector('.ms-nowrap').textContent === 'CANNOT BE TAKEN BACK');
+  check('r3 R3-3: TO is in the window\'s colour for who they are (Sable serves a rival guild: never our teal)', tk.querySelector('.ms-send-to').dataset.stance !== 'primary' && !tk.querySelector('.ms-send-to .sui-text-primary'), tk.querySelector('.ms-send-to').outerHTML);
+  check('r3 R3-4: the typed amount is drawn as typed, in the reading face (1mg is not 1Mg)', amt.classList.contains('sui-text-tiny') && amt.classList.contains('ms-send-typed') && !amt.classList.contains('sui-text-label'));
+  type(wP, amt, '1MG'); await settle(wP, 60);
+  check('r3 R3-4: MG is asked about, never guessed (mg or Mg); KG and G are read whatever their case', /MG IS mg \(MILLIGRAMS\) OR Mg \(MEGAGRAMS\)/.test(tk.textContent) && commit().getAttribute('aria-disabled') === 'true', tk.textContent);
+  { const mg = tk.querySelector('[data-mg]'), us = mg ? [...mg.querySelectorAll('small.sui-unit.sx-g')].map(x => x.textContent) : [];
+    check('r4 R4-3: the MG question draws mg and Mg in the unit\'s own type, their case kept (the label face capitalises the rest)', us.join(' ') === 'mg Mg', mg && mg.innerHTML); }
+  type(wP, amt, '1.5kg'); await settle(wP, 60);
+  check('r4 R4-8: a typed amount that carries its unit ("1.5kg") is not followed by a second g', tk.querySelector('.ms-send-unit').hidden === true);
+  type(wP, amt, '0.001KG'); await settle(wP, 350);
+  check('r4 R4-10: …checked, then a new figure: the commit stays open and SIGNS AS keeps its answer while the new one is asked for (no flicker)', (type(wP, amt, '0.002KG'), commit().getAttribute('aria-disabled') !== 'true' && /SIGNS\sASMARROW/.test(tk.textContent)), tk.textContent);
+  await settle(wP, 350);
+  type(wP, amt, '0.001KG'); await settle(wP, 350);
+  check('r3 R3-4: …0.001KG is 1g', commit().textContent === 'SEND 1g TO SABLE', commit().textContent);
+  type(wP, amt, '');  await settle(wP, 60);
+  check('10x SEND: with no amount the commit is shut and says why; LEAVES is what you hold', !!commit() && commit().getAttribute('aria-disabled') === 'true' && commit().textContent === 'SEND' && /NAME AN AMOUNT/.test(tk.textContent) && /LEAVES2,418\.5g/.test(tk.textContent) && /ARRIVESAT ONCE, CANNOT BE TAKEN BACK/.test(tk.textContent), tk.textContent);
+  type(wP, amt, '99999'); await settle(wP, 80);
+  check('10x SEND: more than you hold is said on LEAVES and the commit stays shut, before anything is checked', /LEAVESMORE THAN YOU HOLD/.test(tk.textContent) && commit().getAttribute('aria-disabled') === 'true' && !calls(wP, 'mcp_ticket_preview').some(c => c.args.args && c.args.args.to && c.args.args.to[0].amount === 99999000000), tk.textContent);
+  check('r9 N6: the figure keeps the prompt\'s inset focused or not, and the unit the same inset at the far end', /\.ms-send-line > \.ms-send-field > input \{ padding-inline-end: 64px; padding-left: 24px; \}/.test(readFileSync(new URL('../../frontend/console/kit.css', import.meta.url), 'utf8')));
+  check('r8 R7-9: the unit sits inside the amount field, on its rule (one framed field, not a bare rule with a unit floating over it)', !!amt.closest('.ms-send-field') && !!amt.closest('.ms-send-field').querySelector('.ms-send-unit'));
+  await click(wP, tk.querySelector('[data-quick="100g"]'), 20);
+  { const row = [...tk.querySelectorAll('.sx-ticket-row')].find(r => /^SIGNS\sAS/.test(r.textContent));
+    check('r7 R7-9: a valid amount reserves the SIGNS AS row at once (CHECKING until the signer answers); a quick amount leaves the keys in AMOUNT', !!row && row.style.display !== 'none' && /CHECKING|MARROW/.test(row.textContent) && wP.document.activeElement === amt, row && row.textContent); }
+  await settle(wP, 330);
+  check('10x SEND: a quick amount fills the field; LEAVES follows; the commit carries the plan once the backend checked it', amt.value === '100' && /LEAVES2,318\.5g/.test(tk.textContent) && commit().textContent === 'SEND 100g TO SABLE' && commit().getAttribute('aria-disabled') !== 'true' && /SIGNS\sASMARROW · 1-194/.test(tk.textContent), commit().textContent + ' ' + tk.textContent);
+  await click(wP, tk.querySelector('[data-quick="MAX"]'), 350);
+  check('10x SEND: MAX is all of it, every digit; it leaves 0g', amt.value === '2,418.5' && /LEAVES0g/.test(tk.textContent) && tk.querySelector('[data-fact]') === null && tk.querySelector('.ms-send-amount').parentElement && [...tk.querySelectorAll('.sx-ticket-value')].some(v => v.textContent === '0g' && v.classList.contains('sui-text-warning')) && commit().textContent === 'SEND 2,418.5g TO SABLE', amt.value + ' ' + commit().textContent);
+  const tr = tk.querySelector('[data-from="0-1"] input'); tr.checked = true; tr.dispatchEvent(new wP.Event('change', { bubbles: true })); await settle(wP, 350);
+  check('10x SEND: from the treasury it is a VaultSend from that guild, checked as typed; the unit is g only (the treasury holds no other coin)', last(wP, 'mcp_ticket_preview').args.act === 'guild_send' && last(wP, 'mcp_ticket_preview').args.args.guild === '0-1' && tk.querySelector('.ms-send-unit').textContent === 'g' && !!tk.querySelector('.ms-send-unit small.sui-unit.sx-g'), JSON.stringify(last(wP, 'mcp_ticket_preview').args));
+  const you = tk.querySelector('[data-from="you"] input'); you.checked = true; you.dispatchEvent(new wP.Event('change', { bubbles: true })); await settle(wP, 50);
+  type(wP, amt, '1.5kg'); await settle(wP, 350);
+  check('grams: an amount typed with its unit is read exactly (1.5kg is 1,500g); the plan says it in grams', last(wP, 'mcp_ticket_preview').args.args.to[0].amount === 1500000000 && commit().textContent === 'SEND 1,500g TO SABLE', commit().textContent);
+  type(wP, amt, '250mg'); await settle(wP, 350);
+  check('grams: …below a gram too (250mg)', last(wP, 'mcp_ticket_preview').args.args.to[0].amount === 250000 && commit().textContent === 'SEND 250mg TO SABLE', commit().textContent);
+  type(wP, amt, '200'); await settle(wP, 350);
+  await click(wP, commit(), 200);
   const ts = last(wP, 'mcp_ticket_sign');
   check('E: …PlayerSend signs in place', !!ts && ts.args.act === 'send' && ts.args.args.to[0].player === '1-1204' && ts.args.args.to[0].amount === 200000000, JSON.stringify(ts && ts.args));
   check('E: no DOSSIER word is left in Messages', !/DOSSIER/.test(readFileSync(new URL('../../frontend/console/room-messages.js', import.meta.url), 'utf8').replace(/dataset\.dossier|data-dossier|Shell\.dossier|K\.dossier/g, '')));
   check('no markup from strings in Messages or its window', !/innerHTML|outerHTML|insertAdjacentHTML/.test(readFileSync(new URL('../../frontend/console/room-messages.js', import.meta.url), 'utf8') + readFileSync(new URL('../../frontend/console/messages-window.js', import.meta.url), 'utf8')));
 }
+
 
 done();

@@ -761,7 +761,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
         title: function() { return 'Alpha Matter Sent'; },
         format: function(d) {
           var amount = d.amount || (d.detail && d.detail.amount) || '?';
-          return 'You sent ' + formatUnit(amount, 'ualpha') + ' Alpha Matter';
+          return 'You sent ' + formatUnit(amount, 'ualpha') + ' of Alpha Matter';
         },
         filter: function(d, ctx) {
           if (!ctx) return false;
@@ -776,7 +776,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
         format: function(d) {
           var amount = d.amount || (d.detail && d.detail.amount) || '?';
           var from = d.counterparty || (d.detail && d.detail.counterparty) || 'unknown';
-          return 'You received ' + formatUnit(amount, 'ualpha') + ' Alpha Matter from ' + from;
+          return 'You received ' + formatUnit(amount, 'ualpha') + ' of Alpha Matter from ' + from;
         },
         filter: function(d, ctx) {
           if (!ctx) return false;

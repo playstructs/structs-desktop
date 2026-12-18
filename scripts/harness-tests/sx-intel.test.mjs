@@ -48,13 +48,13 @@ await go(w, '#lab/stats/galaxy');
 check('galaxy counts', /PLAYERS5,078/.test(text(w)) && /GUILDS41/.test(text(w)) && /FLEETS3,790212 AWAY/.test(text(w)) && /DESTROYED1,912STRUCTS · TODAY/.test(text(w)), text(w));
 check('ours against the chain', /OURS \/ BLOCK325%/.test(text(w)), text(w));
 await go(w, '#lab/stats/economy');
-check('economy readings: a short number with its unit on the line under it', /ORE IN GROUND1\.2MORE/.test(text(w)) && /STORED ORE88\.0KORE · AT RISK/.test(text(w)) && /ALPHA IN REACTORS4\.1MαGALAXY/.test(text(w)) && /GRID41\.0KW · DRAWN 33\.0KW/.test(text(w)), text(w));
+check('economy readings: a short number with its unit on the line under it', /ORE IN GROUND1\.2MORE/.test(text(w)) && /STORED ORE88\.0KORE · AT RISK/.test(text(w)) && /ALPHA IN REACTORS4\.10MgGALAXY/.test(text(w)) && /GRID41\.0KW · DRAWN 33\.0KW/.test(text(w)), text(w));
 {
   const tiles = [...d.querySelectorAll('.sx-stat')].map(b => b.querySelector('.sui-text-display').textContent);
   check('the economy tiles sit four across the whole room, outside the side column', tiles.length === 4 && d.querySelector('.sx-stat').parentElement.parentElement.querySelectorAll('.sx-sec').length > 2 && !d.querySelector('.sx-stat').closest('.sx-grid').parentElement.closest('.sx-grid'));
   const real = await open('#lab/stats/economy', { mcp_game_stats_snapshot: Object.assign({}, w.__FIX__.mcp_game_stats_snapshot, { totals: Object.assign({}, w.__FIX__.mcp_game_stats_snapshot.totals, { ground_ore: 17219, stored_ore: 90554, total_alpha: 22664000000, player_capacity: 187465397017, structs_draw: 40150375000 }) }) });
   const shown = [...real.document.querySelectorAll('.sx-stat')].map(b => b.querySelector('.sui-text-display').textContent);
-  check('live-sized figures stay within six characters so no tile clips', shown.join('|') === '17.2K|90.6K|22.7Kα|187' && /GRID187MW · DRAWN 40\.2MW/.test(text(real)) && !real.document.querySelector('.sx-stat-long'), shown.join('|'));
+  check('live-sized figures stay short so no tile clips (Alpha in grams: two decimals, its unit in small type)', shown.join('|') === '17.2K|90.6K|22.66kg|187' && /GRID187MW · DRAWN 40\.2MW/.test(text(real)) && !real.document.querySelector('.sx-stat-long'), shown.join('|'));
 }
 check('ore and raid pressure', /WITH ORE4,100PLANETS6,120/.test(text(w)) && /FLEETS AWAY212/.test(text(w)));
 check('live raids are listed, finished ones are not', /RAIDS NOW · 1/.test(text(w)) && /2-88121-881-194INITIATED/.test(text(w)) && !/2-4410/.test(text(w)), text(w));
@@ -63,17 +63,17 @@ check('a raid row opens its map', calls(w, 'mcp_raid_view_open').some(c => c.arg
 await go(w, '#lab/stats/engine');
 check('engine stages', /QUEUED14TO SIGN/.test(text(w)) && /IN FLIGHT5OF 16/.test(text(w)) && /WAITING31PROOFS/.test(text(w)) && /SIGNING5 OF 16/.test(text(w)), text(w));
 await go(w, '#lab/stats/best');
-check('best guilds join their capacity by exact id', /PLANETS DONE/.test(text(w)) && /CINDER WORKS21264012\.5KW1\.4M/.test(text(w)), text(w));
+check('best guilds join their capacity by exact id', /PLANETS DONE/.test(text(w)) && /CINDER WORKS21264012\.5KW1\.40Mg/.test(text(w)), text(w));
 {
   const snap = JSON.parse(JSON.stringify(w.__FIX__.mcp_game_stats_snapshot));
   snap.guilds.forEach(g => { g.planets_complete = 0; });
   let b = await open('#lab/stats/best', { mcp_game_stats_snapshot: snap });
-  check('planets nobody counted are not drawn as a column of zeros', !/PLANETS DONE/.test(text(b)) && /CINDER WORKS21212\.5KW1\.4M/.test(text(b)), text(b));
+  check('planets nobody counted are not drawn as a column of zeros', !/PLANETS DONE/.test(text(b)) && /CINDER WORKS21212\.5KW1\.40Mg/.test(text(b)), text(b));
   snap.guilds[0].planets_complete = null; snap.guilds[1].planets_complete = 590; snap.guilds[2].planets_complete = 0;
   b = await open('#lab/stats/best', { mcp_game_stats_snapshot: snap });
   check('one uncounted guild is a dash beside counted ones, a counted zero stays zero', /CINDER WORKS212—12\.5KW/.test(text(b)) && /OUTER HARBOUR188590/.test(text(b)) && /YOU 1-194OUTER HARBOUR/.test(text(b)) && !/ORBITAL HYDRO/.test(text(b)) && /TIDEWRIGHT600/.test(text(b)), text(b));
 }
-check('best players by alpha, own row marked', /#1KESTREL 1-88CINDER WORKS912K/.test(text(w)) && [...d.querySelectorAll('.sui-text-primary')].some(x => /YOU 1-194/.test(x.textContent)), text(w));
+check('best players by alpha, own row marked', /#1KESTREL 1-88CINDER WORKS912kg/.test(text(w)) && [...d.querySelectorAll('.sui-text-primary')].some(x => /YOU 1-194/.test(x.textContent)), text(w));
 {
   /* People rows (owner decision) and M-22. */
   const rows = [...d.querySelectorAll('#workspace .sx-sec')].find(x => /^BEST PLAYERS/.test(x.textContent)).querySelectorAll('tbody tr');
@@ -243,10 +243,10 @@ check('each health read fails on its own', /WATCHDOG NOT STARTED/.test(text(w)) 
 
 /* ── GRASS ── */
 w = await open('#lab/grass');
-check('the stream reads its backlog newest first', calls(w, 'mcp_grass_recent')[0].args.limit === 300 && /2,612,440PLANET 2-8812RAIDINITIATED · KESTREL.*2,612,440KESTRELSENT-100α.*2,612,440PLAYER 1-194REFINED\+4α/.test(text(w)), text(w));
+check('the stream reads its backlog newest first', calls(w, 'mcp_grass_recent')[0].args.limit === 300 && /2,612,440PLANET 2-8812RAIDINITIATED · KESTREL.*2,612,440KESTRELSENT-100g.*2,612,440PLAYER 1-194REFINED\+4g/.test(text(w)), text(w));
 check('frames are worded from their detail', /FLEET 9-61FLEET LEFTTO PLANET 2-8812/.test(text(w)) && /STRUCT 5-240228STRUCT STATEONLINE → DESTROYED/.test(text(w)) && /STRUCT 5-44STRUCT HEALTH6 → 4/.test(text(w)), text(w));
 check('stream health', /STATECONNECTED/.test(text(w)) && /THIS MINUTE412/.test(text(w)) && /DROPPED0/.test(text(w)) && /RECONNECTS1/.test(text(w)));
-check('alpha seen by frame, each amount with its mark', /ALPHA BY FRAME/.test(text(w)) && /IN4α/.test(text(w)) && /OUT100α/.test(text(w)) && w.document.querySelectorAll('#workspace .sx-alpha').length >= 4, text(w));
+check('alpha seen by frame, each amount with its mark', /ALPHA BY FRAME/.test(text(w)) && /IN4g/.test(text(w)) && /OUT100g/.test(text(w)) && w.document.querySelectorAll('#workspace .sx-alpha').length >= 4, text(w));
 w.__EMIT__('grass-event', { category: 'block', subject: 'consensus', detail: { height: 2612441 }, timestamp: Date.now() });
 await settle(w, 700);
 check('a live frame arrives at the top', /LIVE0\.1 \/ S/.test(text(w)) && text(w).indexOf('CONSENSUSBLOCKBLOCK 2,612,441') < text(w).indexOf('PLANET 2-8812') && text(w).indexOf('CONSENSUSBLOCKBLOCK 2,612,441') > 0, text(w));
@@ -273,7 +273,7 @@ check('the frame opens its planet', calls(w, 'mcp_raid_view_open').some(c => c.a
   const I = w.__INTEL__, live = await open('#lab/grass', { mcp_grass_recent: { events: I.liveFrames, categories: [], lookups: I.lookups } });
   const t = text(live), cells = [...live.document.querySelectorAll('#workspace tbody th, #workspace tbody td')];
   check('L-02: a subject is named where the stream knows the name', /HUGH-FENWICKLAST ACTION/.test(t) && /HUGH-FENWICKLOAD/.test(t) && /MARKLIFERRECEIVED/.test(t) && /GREG-EASTWOOD \(1-1535\)ACT SETTLED/.test(t) && /HIGH ALTITUDE INTERCEPTOR 5-941348BUILD STARTED/.test(t), t);
-  check('L-02: backend field names are plain words, with the reading not the field name', /LAST ACTIONBLOCK 4,124,901/.test(t) && /LOAD3\.9KW → 4\.6KW/.test(t) && /RECEIVED\+1αFROM SALLY-PATEL/.test(t) && /ACT SETTLEDVAULT SEND · SUCCEEDED/.test(t) && !/ATTRIBUTE|STRUCTSLOAD|LASTACTION|UALPHA|\/STRUCTS|TX SETTLED|VALUE/.test(t), t);
+  check('L-02: backend field names are plain words, with the reading not the field name', /LAST ACTIONBLOCK 4,124,901/.test(t) && /LOAD3\.9KW → 4\.6KW/.test(t) && /RECEIVED\+1gFROM SALLY-PATEL/.test(t) && /ACT SETTLEDVAULT SEND · SUCCEEDED/.test(t) && !/ATTRIBUTE|STRUCTSLOAD|LASTACTION|UALPHA|\/STRUCTS|TX SETTLED|VALUE/.test(t), t);
   check('X-18: block numbers are one format, and a settled act has its block', (t.match(/4,124,901/g) || []).length >= 4 && !/4124901|4124899/.test(t) && !/—HIGH ALTITUDE|—GREG/.test(t), t);
   check('X-18: no cell is cut: each wraps between words', cells.length > 0 && cells.every(c => c.style.whiteSpace === 'normal') && !cells.some(c => c.querySelector('.el')) && live.document.querySelector('#workspace table').style.tableLayout === 'fixed');
   await click(live, [...live.document.querySelectorAll('tr[tabindex]')].find(r => /ACT SETTLED/.test(r.textContent)).textContent.trim());
@@ -300,10 +300,10 @@ check('the frame opens its planet', calls(w, 'mcp_raid_view_open').some(c => c.a
   check('T-05: the subject of a transfer is whose inventory it is', rows[0][1] === 'BEVERLY-MWANGI (1-2155)' && rows[1][1] === 'BEVERLY-MWANGI (1-2155)' && rows[4][1] === 'ORBITAL HYDRO', JSON.stringify(rows.map(r => r[1])));
   check('T-05: you are YOU, never PRIMARY', rows[2][1] === 'YOU' && !/PRIMARY/.test(t) && /TO YOU/.test(rows[0][3]), JSON.stringify(rows[2]) + rows[0][3]);
   check('T-05: an address nobody is known behind is shown short, as an address', /^STRUCTS1ZZZ…Q9K2$/.test(rows[3][1]), rows[3][1]);
-  check('T-05: the amount carries the asset by its name: Alpha by its mark, a guild token by its own', /^-4α/.test(rows[0][3]) && /\+2 BLEEP/.test(rows[4][3]), rows[0][3] + '|' + rows[4][3]);
+  check('T-05: the amount carries the asset by its name: Alpha in grams, a guild token by its own', /^-4g/.test(rows[0][3]) && /\+2 BLEEP/.test(rows[4][3]), rows[0][3] + '|' + rows[4][3]);
   const named = await open('#lab/grass', { mcp_grass_recent: { events: frames, categories: [], lookups: { players: {}, structs: {}, guilds: {}, addresses: { [mine]: 'Marklifer (1-194)', [rep]: 'Beverly-Mwangi (1-2155)' }, denoms: {} } } });
   await settle(named, 700);
-  check('T-05: the backend now labels your address by your name and id (enrich.rs): it still reads YOU', [...named.document.querySelectorAll('#workspace tbody tr')][2].children[1].textContent === 'YOU' && /-4αTO YOU/.test(text(named)) && !/UALPHA/i.test(text(named)), text(named));
+  check('T-05: the backend now labels your address by your name and id (enrich.rs): it still reads YOU', [...named.document.querySelectorAll('#workspace tbody tr')][2].children[1].textContent === 'YOU' && /-4gTO YOU/.test(text(named)) && !/UALPHA/i.test(text(named)), text(named));
   await click(g, [...g.document.querySelectorAll('tr[tabindex]')][1].textContent.trim());
   const card = [...g.document.querySelectorAll('#workspace .sx-sec')].find(x => /^FRAME/.test(x.textContent)).textContent;
   check('T-05: the FRAME card names the asset and the address too', /ASSETALPHA/.test(card) && /ADDRESSBEVERLY-MWANGI \(1-2155\)/.test(card) && !/UALPHA|PRIMARY/i.test(card), card);
@@ -326,14 +326,14 @@ check('a refused switch is shown and nothing changes', /MAY NOT SIGN OR CHANGE S
 /* ── History ── */
 w = await open('#lab/history');
 check('history is my own by default', calls(w, 'mcp_feed_lines')[0].args.scope === 'me' && calls(w, 'mcp_feed_lines')[0].args.limit === 200);
-check('lines read when, by, what and where', /THEMKESTREL RAIDED MARKLIFER · PLANET 2-8812 · TANK 5-44 · HP 6 → 4 · 0 ORE TAKENKESTRELAFTER ACTION/i.test(text(w)) && /HARVESTREFINED 44α ON ASHFALL44αHARVEST/i.test(text(w)) && /5 LINES/i.test(text(w)), text(w));
+check('lines read when, by, what and where', /THEMKESTREL RAIDED MARKLIFER · PLANET 2-8812 · TANK 5-44 · HP 6 → 4 · 0 ORE TAKENKESTRELAFTER ACTION/i.test(text(w)) && /HARVESTREFINED 44g ON ASHFALL44gHARVEST/i.test(text(w)) && /5 LINES/i.test(text(w)), text(w));
 check('quiet lines stay out', !/QUIET ROUTING LINE/i.test(text(w)));
 {
   /* REVIEW_2 T2: the sentences the backend writes, as they are on a live account. */
   const raw = ['swept 4α from 4 player(s) to you', 'swept 1α from 1 player(s) to you', '1 build completion(s) started · 0 build(s) initiated', '2 build completion(s) started · 1 build(s) initiated', 'launched 3 of 3 player(s)', 'Vanta-017 → cleared (falls back to its role)', '5 virtual player(s) now grant 1-194 full control'];
   const p2 = await open('#lab/history', { mcp_feed_lines: { lines: raw.map((words, i) => ({ id: 'p' + i, t_ms: Date.now() - (i + 1) * 3600000, actor: 'ORDER', order: 'Order ' + i, words })), names: {} } });
   const said = [...p2.document.querySelectorAll('#workspace tbody td:nth-child(3) .sx-whole')].map(x => x.textContent.toLowerCase());
-  check('T2: an open plural is closed by its number', said.join('|') === 'swept 4α from 4 players to you|swept 1α from 1 player to you|1 build completion started · 0 builds initiated|2 build completions started · 1 build initiated|launched 3 of 3 players|vanta-017 → its role|5 replicants now grant 1-194 full control', said.join('|'));
+  check('T2: an open plural is closed by its number', said.join('|') === 'swept 4g from 4 players to you|swept 1g from 1 player to you|1 build completion started · 0 builds initiated|2 build completions started · 1 build initiated|launched 3 of 3 players|vanta-017 → its role|5 replicants now grant 1-194 full control', said.join('|'));
   check('T2: nothing is left of the log\'s own punctuation', !/\(S\)|\(ES\)|FALLS BACK/i.test(text(p2)), text(p2));
 }
 {
@@ -347,7 +347,7 @@ check('quiet lines stay out', !/QUIET ROUTING LINE/i.test(text(w)));
   check('T12: the two filter groups are named and share no word', /SHOWALLRAIDSORDERSGUILD ACTSAGENTBY HANDACCESS/.test(text(w)) && /WHOSEMINEARMADAOUR GUILD/.test(text(w)) && !/\bYOU\b.*\bME\b/.test(bar), text(w));
 }
 check('L-02: a routine line is the body colour; only a warning is amber and a raid on us red', !w.document.querySelector('#workspace table .sui-text-warning') && [...w.document.querySelectorAll('.sui-text-destructive')].some(x => /KESTREL RAIDED/i.test(x.textContent)) && [...w.document.querySelectorAll('#workspace td .sui-text-label.sx-whole')].some(x => /insufficient charge/i.test(x.textContent) && !/sui-text-(warning|destructive)/i.test(x.className)));
-check('T-01: an amount of Alpha in a line is drawn with its mark, and again in its own column', [...w.document.querySelectorAll('#workspace td .sx-alpha')].filter(x => x.getAttribute('aria-label') === '44 Alpha').length === 2);
+check('T-01: an amount of Alpha in a line is drawn in grams (its unit in small type), and again in its own column', [...w.document.querySelectorAll('#workspace td .sx-alpha')].filter(x => /^44 grams/.test(x.getAttribute('aria-label') || '') && x.querySelector('small.sui-unit.sx-g')).length === 2);
 await click(w, 'ORDERS');
 check('orders asks the backend for order lines', calls(w, 'mcp_feed_lines').pop().args.actor === 'ORDER' && /1 LINE(?!S)/i.test(text(w)));
 await click(w, 'RAIDS');
@@ -379,8 +379,8 @@ check('older pages by time', calls(w, 'mcp_feed_lines').pop().args.until_ms === 
   const h = await open('#lab/history', { mcp_feed_lines: serve });
   const rowsOf = () => [...h.document.querySelectorAll('#workspace tbody tr')].map(r => r.textContent);
   let t = text(h);
-  check('W-04: forty-five sweeps are one row with their count and when the last was', rowsOf().filter(r => /SWEPT/i.test(r)).length === 1 && /LAST (?:[A-Z]{3} \d+ )?\d\d:\d\dSWEEPSWEPT 25α FROM 25 PLAYERS TO YOU · 587 STILL OVER THRESHOLD×45/i.test(t), t);
-  check('W-04: the fold shows the Alpha its lines moved, summed, by K.alpha, and over how many lines', /×451,147αIN 45SWEEPSHOW 45/i.test(t) && !/PLAYER\(S\)/i.test(t), t);
+  check('W-04: forty-five sweeps are one row with their count and when the last was', rowsOf().filter(r => /SWEPT/i.test(r)).length === 1 && /LAST (?:[A-Z]{3} \d+ )?\d\d:\d\dSWEEPSWEPT 25g FROM 25 PLAYERS TO YOU · 587 STILL OVER THRESHOLD×45/i.test(t), t);
+  check('W-04: the fold shows the Alpha its lines moved, summed, by K.alpha, and over how many lines', /×451\.14kgIN 45SWEEPSHOW 45/.test(t) && !/PLAYER\(S\)/i.test(t), t);
   check('M1: a raid of ours names whose planet it was', /RAID ON TRENDY · KORRIN II LANDED · 273 ORE TAKEN/i.test(t) && /TRENDY · KORRIN II2-8840AFTER ACTION/i.test(t) && [...h.document.querySelectorAll('#workspace [title]')].some(n => /2-8840/.test(n.title)), t);
   check('W-04: an alert printed twice in a second is one line, and the same alert hours apart folds', rowsOf().filter(r => /POWER UTILIZATION/i.test(r)).length === 1 && /SYSTEMALERT · POWER UTILIZATION CROSSED 80% — NOW AT 84% \(141\.01MW\/166\.95MW\)×2/i.test(t) && !/REGISTRY/i.test(t), t);
   check('W-04: the raid is not under the routine lines: it is drawn first', /RAIDS · LATEST/i.test(t) && t.toUpperCase().indexOf('RAID ON TRENDY · KORRIN II LANDED') < t.toUpperCase().indexOf('SWEPT') && rowsOf().filter(r => /RAID ON TRENDY/i.test(r)).length === 1 && /KORRIN II LANDED · 273 ORE TAKEN.*?AFTER ACTION/i.test(t), t);
@@ -388,7 +388,7 @@ check('older pages by time', calls(w, 'mcp_feed_lines').pop().args.until_ms === 
   check('W-04: the web board going on and off is one row in All', rowsOf().filter(r => /WEB BOARD/i.test(r)).length === 1 && /TURNED THE WEB BOARD ON×6/i.test(t), t);
   check('the count says lines and rows', /57 LINES IN 7 ROWS/i.test(t), t);
   await click(h, rowsOf().find(r => /SWEPT/i.test(r)).trim());
-  check('W-04: a folded row opens to its lines, each with its time and its Alpha', rowsOf().filter(r => /SWEPT/i.test(r)).length === 46 && /HIDE/i.test(text(h)) && /SWEPT 26α FROM 25 PLAYERS TO YOU · 582 STILL OVER THRESHOLD26α/i.test(text(h)), text(h));
+  check('W-04: a folded row opens to its lines, each with its time and its Alpha', rowsOf().filter(r => /SWEPT/i.test(r)).length === 46 && /HIDE/i.test(text(h)) && /SWEPT 26g FROM 25 PLAYERS TO YOU · 582 STILL OVER THRESHOLD26g/i.test(text(h)), text(h));
   await click(h, rowsOf().find(r => /×45/i.test(r)).trim());
   check('…and closes again', rowsOf().filter(r => /SWEPT/i.test(r)).length === 1);
   check('M-21: an act with a way back says UNDO', /SWITCHED ORDER HARVEST OFFHARVESTUNDO/i.test(text(h)) && /SET GUARD · TANK 5-44 GUARDS 5-31TANK5-44UNDO/i.test(text(h)), text(h));
@@ -460,7 +460,7 @@ check('older pages by time', calls(w, 'mcp_feed_lines').pop().args.until_ms === 
   await click(bare, 'ALL');
   const own = await open('#lab/operations/player/1-194', { mcp_feed_lines: a => ({ lines: [{ id: 'x', t_ms: now, actor: 'ORDER', order: 'Sweep', subject: { kind: 'player', id: '1-194' }, words: 'swept 1,227α from 182 player(s) to you' }, { id: 'y', t_ms: now - 400000, actor: 'ORDER', order: 'Sweep', subject: { kind: 'player', id: '1-194' }, words: 'swept 20α from 3 player(s) to you' }], names: { '1-194': { name: 'Marklifer' } } }) });
   check('R3 W4: your own history is headed YOURS, the id on its title', /HISTORYYOURS/.test(text(own)) && !/HISTORY1-194/.test(text(own)) && [...own.document.querySelectorAll('#workspace [title="1-194"]')].length > 0, text(own));
-  check('R3 W4: a folded sum stands over its count in its own cell', !!own.document.querySelector('#workspace td .in-sum') && /1,247αIN 2/.test(text(own)) && /2 LINES IN 1 ROW(?!S)/.test(text(own)), text(own));
+  check('R3 W4: a folded sum stands over its count in its own cell', !!own.document.querySelector('#workspace td .in-sum') && /1\.24kgIN 2/.test(text(own)) && /2 LINES IN 1 ROW(?!S)/.test(text(own)), text(own));
   const other = await open('#lab/operations/player/1-303', { mcp_feed_lines: a => ({ lines: [], names: { '1-303': { name: 'Trendy' } } }) });
   check('R3 T1: another player\'s history is headed by their name', /HISTORYTRENDY/.test(text(other)), text(other));
 }
@@ -534,7 +534,7 @@ check('an after-action refusal is shown', /UNKNOWN WINDOW/.test(text(w)));
   const tab = win => win.document.querySelector('#sx-main .sui-screen-nav-item.sui-mod-active').textContent;
   w = await dossier('#lab/history'); await settle(w, 100);
   await go(w, '#lab/dossier'); await settle(w, 200);
-  check('the old Intel ▸ Dossier address opens your own player over the screen in front: name, title, n OF 33', w.location.hash === '#lab/history/@1-194' && tab(w) === 'HISTORY' && calls(w, 'terminal_achievements')[0].args.player === '1-194' && /MERIDIANINDUSTRIALIST IV(2,418αOF10,000α)?1-194.*AWARDS25 OF 33/.test(text(w)), text(w).slice(0, 200));
+  check('the old Intel ▸ Dossier address opens your own player over the screen in front: name, title, n OF 33', w.location.hash === '#lab/history/@1-194' && tab(w) === 'HISTORY' && calls(w, 'terminal_achievements')[0].args.player === '1-194' && /MERIDIANINDUSTRIALIST IV(2\.41kgOF10kg)?1-194.*AWARDS25 OF 33/.test(text(w)), text(w).slice(0, 200));
   check('…with the room\'s own sample data alone (no shared file): every section drawn or said', !/NO SAMPLE DATA/.test(text(w)), (text(w).match(/NO SAMPLE DATA FOR \w+/g) || []).join());
   for (const [old, now] of [['#lab/record', '1-194/awards'], ['#lab/record/1-88', '1-88/awards'], ['#lab/record/hulls/1-88', '1-88/hulls'], ['#lab/record/versus/1-88', '1-88/versus'],
     ['#lab/lookup/object/2-8840', '2-8840'], ['#lab/lookup/object/1-88', '1-88'], ['#lab/lookup', '1-194']]) {
@@ -575,7 +575,7 @@ check('the old trace route lands in settings', w.location.hash === '#settings/so
   check('R3 D1/D2: Best says what each Alpha column counts', heads.includes('ALPHA IN REACTORS') && heads.includes('ALPHA · HELD AND INFUSED') && !heads.includes('ALPHA HELD') && !heads.includes('ALPHA INFUSED') && heads.filter(x => x === '').length <= 1, heads.join('/'));
   check('R3 T4: a guild is called by its card\'s name in both tables; a name the pixel face cannot draw is set in the reading face', /CELESTINE SLOTH SOCIETY212/.test(text(best)) && /KESTREL 1-88CELESTINE SLOTH SOCIETY/.test(text(best)) && !/CINDER WORKS/.test(text(best)) && [...best.document.querySelectorAll('#workspace td .gd-name')].some(x => x.textContent === '별빛 길드'), text(best));
   const eco = await open('#lab/stats/economy');
-  check('R3 D2: the galaxy\'s Alpha tile says it counts reactors', /ALPHA IN REACTORS4\.1MαGALAXY/.test(text(eco)) && !/ALPHA INFUSED/.test(text(eco)));
+  check('R3 D2: the galaxy\'s Alpha tile says it counts reactors', /ALPHA IN REACTORS4\.10MgGALAXY/.test(text(eco)) && !/ALPHA INFUSED/.test(text(eco)));
 
   /* D7 + D15: who is here, each count with whom it counts; the list is not cut at eight. */
   const tel = JSON.parse(JSON.stringify(w.__FIX__.terminal_onboarding)), seg = tel.segments[0];

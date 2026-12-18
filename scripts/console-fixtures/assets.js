@@ -45,7 +45,7 @@
   const sweepEntries = [{ player_id: '1-271', index: 1, name: 'Beverly-Mwangi', amount_ualpha: '40500000000', alpha_before: 40500 }, { player_id: '1-1535', index: 40, name: 'Greg-Eastwood', amount_ualpha: '1250000', alpha_before: 1.25 }];
   const balances = { [ME + '|ualpha']: 240402039988, [ME + '|uguild.0-1']: 535160, '1-271|ualpha': 40500000000, '0-10|uguild.0-10': 1000000, '0-11|uguild.0-11': 1000000, '0-11|ualpha': 2500000, '0-12|uguild.0-12': 2000000, '0-13|uguild.0-13': 3000000 };
   const names = { '1-1204': 'Sable', '1-271': 'Beverly-Mwangi', '1-2395': 'Vernon-Fenwick', '1-88': 'Tidewright' };
-  const words = (denom, base) => (denom === 'ualpha' ? base / 1e6 + 'α' : base / 1e6 + ' ' + ((denoms[denom] || {}).display_name || denom));
+  const words = (denom, base) => (denom === 'ualpha' ? base / 1e6 + 'g' : base / 1e6 + ' ' + ((denoms[denom] || {}).display_name || denom));
   const infusion = (type, id, label, pid, name, fuel, cap, commission, ratio, reversible, more) => ({ key: id + '|' + pid, destination_type: type, destination_id: id, destination_label: label, guild_id: type === 'reactor' ? '0-1' : '', validator: type === 'reactor' ? 'structsvaloper1' + id : '',
     moniker: '', validator_jailed: false, validator_status: type === 'reactor' ? 'BOND_STATUS_BONDED' : '', player_id: pid, player_name: name, hd_index: 0, address: 'structs1' + pid, vault_held: true, fuel_ualpha: fuel, power_mw: cap, capacity_mw: cap, commission, commission_mw: 0, ratio,
     defusing_ualpha: 0, dead: false, generator_disabled: false, reversible, destroyed: false, holder_grid: { capacity_mw: 166940967950, load_mw: 141001002000, structs_load_mw: 6530000, capacity_secondary_mw: 0, allocatable_mw: 25939965950 }, ...more });
@@ -113,9 +113,9 @@
       : { mode: 'execute', job_id: 'sweep-1797050000000', accepted: a.request.plan.length, skipped_stale: 0, skipped_players: [] }),
     mcp_latest_sweep: null,
     mcp_feed_lines: a => (a.actor === 'ORDER Sweep'
-      ? { lines: [{ actor: 'ORDER', door: { id: 'Sweep', kind: 'order', label: 'Order' }, id: 'fl-1', order: 'Sweep', refs: [{ id: ME, kind: 'player' }], severity: 'notice', subject: { id: 'Sweep', kind: 'order', label: 'Sweep' }, t_ms: Date.now() - 600000, words: 'swept 25α from 25 player(s) to you · 499 still over threshold' }] }
-      : { lines: [{ actor: 'YOU', id: 'fl-9', severity: 'notice', subject: { id: '1-88', kind: 'player', label: 'Tidewright' }, refs: [{ id: '1-88', kind: 'player', label: 'Tidewright' }], t_ms: Date.now() - 7200000, words: 'sent 12.5α to Tidewright' },
-        { actor: 'ORDER', id: 'fl-1', order: 'Sweep', refs: [{ id: ME, kind: 'player' }], severity: 'notice', subject: { id: 'Sweep', kind: 'order', label: 'Sweep' }, t_ms: Date.now() - 600000, words: 'swept 25α from 25 player(s) to you · 499 still over threshold' }] }),
+      ? { lines: [{ actor: 'ORDER', door: { id: 'Sweep', kind: 'order', label: 'Order' }, id: 'fl-1', order: 'Sweep', refs: [{ id: ME, kind: 'player' }], severity: 'notice', subject: { id: 'Sweep', kind: 'order', label: 'Sweep' }, t_ms: Date.now() - 600000, words: 'swept 25g from 25 player(s) to you · 499 still over threshold' }] }
+      : { lines: [{ actor: 'YOU', id: 'fl-9', severity: 'notice', subject: { id: '1-88', kind: 'player', label: 'Tidewright' }, refs: [{ id: '1-88', kind: 'player', label: 'Tidewright' }], t_ms: Date.now() - 7200000, words: 'sent 12.5g to Tidewright' },
+        { actor: 'ORDER', id: 'fl-1', order: 'Sweep', refs: [{ id: ME, kind: 'player' }], severity: 'notice', subject: { id: 'Sweep', kind: 'order', label: 'Sweep' }, t_ms: Date.now() - 600000, words: 'swept 25g from 25 player(s) to you · 499 still over threshold' }] }),
     mcp_ticket_preview: preview,
     mcp_ticket_sign: a => ({ ok: true, key: a.act + '-1', result: { words: 'Sent to ' + (names[a.args.to[0].player] || a.args.to[0].player), block: HEIGHT, signed_at_block: HEIGHT }, steps: [{ msg: 'send', done: true }], line: {} }),
     mcp_send_lookup: lookup,
@@ -169,9 +169,9 @@
   F.mcp_infusion_infuse = { ok: true, tx: 'D21F05' };
   const ticket = F.mcp_ticket_preview, signTicket = F.mcp_ticket_sign;
   F.mcp_ticket_preview = a => (a.act === 'infuse' && a.args.generator
-    ? { act: 'infuse', plan: { label: 'Burn ' + a.args.alpha + 'α into ' + a.args.generator, key: 'cmd-enter' }, effect: [{ label: 'Alpha', value: '2,418.25 → ' + (2418.25 - a.args.alpha) + 'α' }], gain_mw: a.args.alpha * 2000, signs_words: 'infuse 1 · 1 signature', signs_as: { label: 'Marklifer', id: ME, index: 0, kind: 'primary', held: true, words: 'Marklifer · 1-194' } }
+    ? { act: 'infuse', plan: { label: 'Burn ' + a.args.alpha + 'g into ' + a.args.generator, key: 'cmd-enter' }, effect: [{ label: 'Alpha', value: '2,418.25 → ' + (2418.25 - a.args.alpha) + 'g' }], gain_mw: a.args.alpha * 2000, signs_words: 'infuse 1 · 1 signature', signs_as: { label: 'Marklifer', id: ME, index: 0, kind: 'primary', held: true, words: 'Marklifer · 1-194' } }
     : ticket(a));
-  F.mcp_ticket_sign = a => (a.act === 'infuse' ? { ok: true, key: 'infuse-1', result: { words: 'Burned ' + a.args.alpha + 'α into Field Generator' }, steps: [] } : signTicket(a));
+  F.mcp_ticket_sign = a => (a.act === 'infuse' ? { ok: true, key: 'infuse-1', result: { words: 'Burned ' + a.args.alpha + 'g into Field Generator' }, steps: [] } : signTicket(a));
   /* Work other players did for you: Tern refined on your planet (its record row is on page 1), and a proof for one of your
      replicants' structs (not this record's). */
   const at = iso => Date.parse(iso);
@@ -210,7 +210,7 @@
     if (a.op !== 'infuse' || !p.ok) return p;
     const gained = Math.floor(a.amountUalpha * 0.96), pf = { ...PF, [a.destinationId]: (PF[a.destinationId] || 0) + gained }, room = (ROOM[a.destinationId] || {}).room_new_ualpha;
     const over = room != null && a.amountUalpha > room;
-    return { ...p, ok: !over, refusal: over ? 'reactor ' + a.destinationId + ' is at its stake cap: it can take ' + room / 1e6 + 'α more, not ' + a.amountUalpha / 1e6 + 'α' : null,
+    return { ...p, ok: !over, refusal: over ? 'reactor ' + a.destinationId + ' is at its stake cap: it can take ' + room / 1e6 + 'g more, not ' + a.amountUalpha / 1e6 + 'g' : null,
       facts: { ...p.facts, commission_mw: a.amountUalpha - gained, stake_cap_headroom_ualpha: room, stake_cap_active: true, stake_cap_room_after_ualpha: room - a.amountUalpha, spread_before: summary(PF), spread_after: summary(pf) } };
   };
 })();

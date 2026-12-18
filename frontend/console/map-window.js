@@ -1662,7 +1662,7 @@
       rows.push(['THE BUILD', 'LOST', 'destructive'], ['SLOT', AMB(u && u.ambit) + ' · FREE'], u ? ['STOPS DRAWING', W_(drawOf(u))] : null, ['CHARGE', 'NONE', 'primary']);
     } else if (action === 'generator_infuse') {
       const ua = Number(String(args.amount || '').replace(/ualpha$/, '')) || 0;
-      rows.push(['ALPHA', ua ? K.alpha(ua / 1e6) : '—'], ['INTO', shipName(u)], ['GIVES BACK', 'NOTHING', 'warning'], ['CHARGE', 'NONE', 'primary']);
+      rows.push(['ALPHA', ua ? K.grams(ua) : '—'], ['INTO', shipName(u)], ['GIVES BACK', 'NOTHING', 'warning'], ['CHARGE', 'NONE', 'primary']);
     }
     if (player !== s.owner && player !== st.me) rows.push(['SIGNED FOR', K.up(nameOf(player))]);
     return { title, rows, verb, tone: HARSH.has(action) ? 'destructive' : null, cancel: action === 'build_cancel' ? 'KEEP BUILDING' : 'CANCEL' };

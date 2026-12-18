@@ -51,7 +51,7 @@
   }
   /* Alpha, always through K.alpha: A takes ualpha, G takes Alpha. Exact unless told otherwise. */
   /* A figure that rounds to nothing is 0, never "-0" (K.alpha prints the sign of a negative zero). */
-  const A = (u, t, exact) => (known(u) ? K.alpha(Number(u) / 1e6, t, exact === false ? null : { exact: true }) : K.L('—'));
+  const A = (u, t, exact) => (known(u) ? K.grams(u, t, exact === false ? null : { exact: true }) : K.L('—'));
   const G = (g, t, exact) => (known(g) ? K.alpha(g, t, exact === false ? null : { exact: true }) : K.L('—'));
   /* The same figure for a button or a stat's display face: no label face of its own. */
   const plain = node => { node.className = node.classList.contains('sx-alpha') ? 'sx-alpha' : ''; return node; };
@@ -627,7 +627,7 @@
         sp && known(sp.max_bps) && known(sp.target_extra) ? K.row(K.L('SPREAD BONUS', 'hint'), K.sp(), K.L('+' + (Number(sp.max_bps) / 100) + '% AT ' + K.num(Number(sp.target_extra) + 1) + ' EVEN', 'hint')) : null));
       drawInto();
       /* The acts lead the form, so they are in reach however long the lists under them are. */
-      const out = [K.row(K.L('ALPHA', 'hint'), amountField, haveBox, K.sp(), K.btn('CANCEL', 'secondary', '#energy/power'), go),
+      const out = [K.row(K.L('ALPHA', 'hint'), amountField, K.LN(K.el('small', 'sui-unit sx-g', 'g'), 'hint'), haveBox, K.sp(), K.btn('CANCEL', 'secondary', '#energy/power'), go),
         status, two(K.grid('minmax(0, 1.2fr) minmax(0, 1fr)', intoSec, after))];
       out.push(...infused(ctx, d));
       run(true);
@@ -1580,7 +1580,7 @@
         const coin_ = K.el('select', 'sui-text-label');
         for (const c of coinsOf) { const o = K.el('option', null, c.name); o.value = c.denom; coin_.append(o); }
         coin_.value = st.coin.denom; coin_.setAttribute('aria-label', 'Paid in');
-        const day_ = K.col(), tell = () => K.put(day_, perDay_ ? K.L('A KW, A DAY ' + K.alpha(Number((F.price()).toPrecision(4))).textContent, 'hint') : null);
+        const day_ = K.col(), tell = () => K.put(day_, perDay_ ? K.L('A KW, A DAY ' + K.alphaWord(Number((F.price()).toPrecision(4))), 'hint') : null);
         coin_.addEventListener('change', () => { st.coin = coinsOf.find(c => c.denom === coin_.value) || coinsOf[0]; tell(); run(true); });
         const price = K.entry('Price, whole coins a KW a block', '1', String(st.rate), v => { st.rate = /^\d{1,12}$/.test(v.trim()) ? Number(v.trim()) : 0; tell(); run(); });
         const minA = window.ConsoleGrid.amount('Smallest rental', st.min, v => { st.min = v || 0; run(); }), maxA = window.ConsoleGrid.amount('Largest rental', st.max, v => { st.max = v || 0; run(); });

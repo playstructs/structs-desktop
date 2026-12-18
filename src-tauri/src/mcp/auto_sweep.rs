@@ -242,7 +242,7 @@ async fn scan(app: &tauri::AppHandle, cfg: &AutoSweepConfig, run: &LoopRun) {
 
     if entries.is_empty() {
         run.blocked(format!(
-            "no player is holding {} Alpha or more with {}+ charge",
+            "no player is holding {}g or more with {}+ charge",
             cfg.min_send_alpha, cfg.min_charge
         ));
         return;

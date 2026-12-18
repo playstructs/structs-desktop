@@ -35,7 +35,7 @@ check('R4 #100 command: the guild head carries no message icon of its own', !w.d
   check('R4 #45 LIVE NOW on a member: RALLY primary, WATCH secondary, both screen buttons; the answered one is its tally', r('RALLY').classList.contains('sui-screen-btn') && r('RALLY').classList.contains('sui-mod-primary') && r('WATCH').classList.contains('sui-mod-secondary') && !by(w, '#workspace [data-live="1-907"] a', 'RALLY') && /ANSWERED/.test(w.document.querySelector('#workspace [data-sec="LIVE NOW"]').textContent)); }
 {
   const tiles = w.document.querySelector('#workspace [data-tiles="room"]'), tt = tiles ? tiles.textContent : '';
-  check('command: four tiles: war, power, treasury, people', !!tiles && tiles.children.length === 4 && /^WAR · 14 D\+1,123OREPRODUCTION −10 H/.test(tt) && /POWER · ENTRY96%1 SHORT/.test(tt) && /TREASURY2,400α64,000 HYDRO/.test(tt) && /PEOPLE5,0782 WAITING/.test(tt), tt);
+  check('command: four tiles: war, power, treasury, people', !!tiles && tiles.children.length === 4 && /^WAR · 14 D\+1,123OREPRODUCTION −10 H/.test(tt) && /POWER · ENTRY96%1 SHORT/.test(tt) && /TREASURY2\.40kg64,000 HYDRO/.test(tt) && /PEOPLE5,0782 WAITING/.test(tt), tt);
   check('command: the war tile nets ore and production hours from the fourteen days (ore 14,902 taken, 13,779 lost)', /\+1,123/.test(tt) && /−10 H/.test(tt));
 }
 {
@@ -227,12 +227,12 @@ const fradio = async (w, label, ms = 260) => { const l = [...w.document.querySel
 w = await open('#guild/command/found'); await settle(w, 300);
 t = float(w);
 check('found: the ticket opens in place over Your guilds', /YOUR GUILDS/.test(text(w)) && /^FOUND A GUILD/.test(t) && w.location.hash === '#guild/command/found', t.slice(0, 80));
-check('found: signs as you or a new founder; a founder account that owns a guild is refused', /SIGNS AS\s*YOU 1-194 · 2,418 α\s*A NEW FOUNDER · FUNDED BY YOU/.test(t) && /AN OWNER · REFUSED\s*ASHFALL OPS 1-5124 · OWNS NORTH RING 0-16/.test(t), t);
+check('found: signs as you or a new founder; a founder account that owns a guild is refused', /SIGNS AS\s*YOU 1-194 · 2,418g\s*A NEW FOUNDER · FUNDED BY YOU/.test(t) && /AN OWNER · REFUSED\s*ASHFALL OPS 1-5124 · OWNS NORTH RING 0-16/.test(t), t);
 check('found: the guild it leaves and what it becomes', /IT LEAVES\s*ORBITAL HYDRO\s*0-1\s*· RANK 3/.test(t) && /IT BECOMES\s*OWNER · RANK 1 · EVERY RIGHT/.test(t), t);
 check('found: the live reactors to pick, the jailed one refused and not offered', /REACTOR\s*HYDRO CORE 3-1 · LIVE\s*CINDER 3-2 · LIVE/.test(t) && /JAILED · REFUSED\s*DROSS 3-19/.test(t) && ![...w.document.querySelectorAll('.sx-float label')].some(l => /3-19/.test(l.textContent)), t);
 check('found: entry stations you may connect players to, yours first; one you hold no right on is not offered', /ENTRY STATION\s*VANTA YARD 4-40 · YOURS · 8% LOADED\s*OH ELITES 4-8 · BY GRANT · 71% LOADED\s*NONE/.test(t) && !/OH ENTRY 4-9/.test(t), t);
-check('found: the 2 α chain fee of what you hold, and FOUND · 2 α', /CHAIN FEE\s*2\s*α\s*OF\s*2,418\s*α\s*1 BURNED · 1 BACKS ITS TOKEN/.test(t) && !!by(w, '.sx-float a', 'FOUND · 2 α'), t);
-check('found: what you keep and who moves, from the backend and your infusions', /YOU KEEP\s*28,438 α IN 3-1 · ORBITAL HYDRO ADMIN \+ MEMBERSHIP BY NAME/.test(t) && /WHO MOVES\s*ONLY YOU · 182 REPLICANTS STAY · OFF 4-9 TO 4-40/.test(t), t);
+check('found: the 2g chain fee of what you hold, and FOUND · 2g', /CHAIN FEE\s*2g\s*OF\s*2,418g\s*1 BURNED · 1 BACKS ITS TOKEN/.test(t) && !!by(w, '.sx-float a', 'FOUND · 2g'), t);
+check('found: what you keep and who moves, from the backend and your infusions', /YOU KEEP\s*28,438g IN 3-1 · ORBITAL HYDRO ADMIN \+ MEMBERSHIP BY NAME/.test(t) && /WHO MOVES\s*ONLY YOU · 182 REPLICANTS STAY · OFF 4-9 TO 4-40/.test(t), t);
 check('found: then, with no fee, the acts the backend plans after founding', /THEN · NO FEE/.test(t) && /STAKE · REQUESTS · INVITES · NAME/.test(t), t);
 a = last(w, 'terminal_found_plan_preview').args.choices;
 check('found: the preview is asked with the picks: you, the live reactor, your own station, no server', a.founder === 'you' && a.reactor === '3-1' && a.substation === '4-40' && a.hosting === 'none', JSON.stringify(a));
@@ -244,10 +244,10 @@ check('found: the picture is an act of its own after the name', /STAKE · INVITE
 await fradio(w, 'A NEW FOUNDER · FUNDED BY YOU');
 t = float(w);
 check('found: a new founder leaves nothing, you stay, and only a station you own can be handed it', /IT LEAVES\s*NONE · A NEW ACCOUNT · VANTA-031/.test(t) && /WHO MOVES\s*ONLY THE NEW FOUNDER · YOU STAY/.test(t) && /YOU KEEP\s*YOUR GUILD, RANK AND STATION/.test(t) && !/OH ELITES 4-8/.test(t) && /YOUR CONTROLS/.test(t), t);
-await fradio(w, 'YOU 1-194 · 2,418 α');
+await fradio(w, 'YOU 1-194 · 2,418g');
 await fradio(w, 'CINDER 3-2 · LIVE');
 check('found: nothing is signed before the verb', !calls(w, 'terminal_found_plan_start').length);
-await sign(w, 'FOUND · 2 α');
+await sign(w, 'FOUND · 2g');
 a = last(w, 'terminal_found_plan_start').args.choices;
 check('found: FOUND starts the plan with every pick', a.name === 'Dockside Union' && a.reactor === '3-2' && a.substation === '4-40' && a.founder === 'you' && a.policy === 'invite' && a.logo === 'https://dock.test/crest.png' && /FOUNDING STARTED/.test(float(w)), JSON.stringify(a) + float(w));
 await finish(w);
@@ -258,16 +258,16 @@ t = float(w);
 check('found: an owner cannot leave its guild: you are refused, and a new founder signs', !/SIGNS AS\s*YOU 1-194/.test(t) && /AN OWNER · REFUSED\s*YOU 1-194 · OWNS ORBITAL HYDRO 0-1/.test(t) && last(w, 'terminal_found_plan_preview').args.choices.founder === 'new', t);
 w = await open('#guild/command/found'); await settle(w, 300);
 await ftype(w, 'Guild name', 'Poor Guild');
-check('found: a blocked plan says why in the backend\'s words', /YOUR VAULT HOLDS 1\.2α; FOUNDING NEEDS 2α/.test(float(w)), float(w));
-await sign(w, 'FOUND · 2 α');
-check('found: and FOUND signs nothing', !calls(w, 'terminal_found_plan_start').length && /YOUR VAULT HOLDS 1\.2α/.test(float(w)));
+check('found: a blocked plan says why in the backend\'s words', /YOUR VAULT HOLDS 1\.2g; FOUNDING NEEDS 2g/.test(float(w)), float(w));
+await sign(w, 'FOUND · 2g');
+check('found: and FOUND signs nothing', !calls(w, 'terminal_found_plan_start').length && /YOUR VAULT HOLDS 1\.2g/.test(float(w)));
 w = await open('#guild/command/found'); await settle(w, 300);
 await press(w, 'CANCEL', '.sx-float');
 check('found: CANCEL leaves Your guilds standing, at its own address', !float(w) && w.location.hash === '#guild/command/founders' && /YOUR GUILDS/.test(text(w)), w.location.hash);
 await press(w, 'FOUND A GUILD'); await settle(w, 300);
 check('found: FOUND A GUILD opens the ticket again, in place', /SIGNS AS/.test(float(w)) && w.location.hash === '#guild/command/founders');
 w = await open('#guild/command/found', { terminal_found_plan_preview: () => { throw 'the chain could not be read: timeout'; } }); await settle(w, 300);
-check('found: a preview that cannot be read is said, and nothing can be signed', /THE CHAIN COULD NOT BE READ: TIMEOUT/.test(float(w)) && !by(w, '.sx-float a', 'FOUND · 2 α'), float(w));
+check('found: a preview that cannot be read is said, and nothing can be signed', /THE CHAIN COULD NOT BE READ: TIMEOUT/.test(float(w)) && !by(w, '.sx-float a', 'FOUND · 2g'), float(w));
 
 /* ── Another guild: ONE page, in place under Diplomacy (C, round 5) ─────── */
 w = await open('#guild/0-7');
@@ -276,7 +276,7 @@ t = text(w);
 check('guild page: an old address of another guild lands on its page in place under Diplomacy', w.location.hash === '#guild/diplomacy/@0-7' && tab(w) === 'DIPLOMACY' && !!w.document.querySelector('#workspace .sx-obj[data-kind="guild"]') && !calls(w, 'mcp_guild_command').length, w.location.hash);
 check('guild page: the heading: name, stance, tag, the invitation, the owner', /DIPLOMACY▸TIDEWRIGHT/.test(t) && /TIDEWRIGHTALLY GUILD0-7 · \[TIDE\]INVITED YOUOWNERMOLE/.test(t), t.slice(0, 200));
 check('guild page: five tabs, the overview open', [...w.document.querySelectorAll('#workspace .sx-objtabs a[data-tab]')].map(a => a.dataset.tab).join('|') === 'OVERVIEW|MEMBERS|STATIONS|BETWEEN US|TOKEN' && w.document.querySelector('#workspace .sx-objtabs .sui-mod-active').dataset.tab === 'OVERVIEW');
-check('guild page: its strength in four tiles', /MEMBERS1,204(64 HUMAN)?PLANETS311ALPHA INFUSED40,000α(\+4% · 14 D)?POWER250.0KWENTRY 62%/.test(t), t);
+check('guild page: its strength in four tiles', /MEMBERS1,204(64 HUMAN)?PLANETS311ALPHA INFUSED40kg(\+4% · 14 D)?POWER250.0KWENTRY 62%/.test(t), t);
 {
   const join = secText(w, 'IF YOU JOIN');
   check('guild page: ONE "if you join": accepting costs nothing, your rank, the station share, the guild you leave, only you move', /IF YOU JOIN ACCEPTING NO FEE · NO STAKE YOUR RANK 3 → 101 STATION SHARE 166 ?W → 250 ?W YOU LEAVE ORBITAL HYDRO 0-1 ONLY YOU MOVE 0 STAY/.test(join), join);
@@ -311,7 +311,7 @@ check('guild page: STATIONS: where they live, the entry first', /STATIONS · 1/.
 w = await open('#guild/diplomacy/@0-7/members'); await settle(w, 120);
 check('guild page: MEMBERS: their roster by rank, a name opens their page', /MEMBERRANKQUIET FORMOLE 1-700—40 BLOCKS/.test(text(w)), text(w));
 w = await open('#guild/diplomacy/@0-7/token');
-check('guild page: TOKEN: their bank and its fees', /THEIR BANKSUPPLY40,000IN THE BANK1,000αEACH0.025αFEE IN0%FEE OUT2%BUY TIDE/.test(text(w)), text(w));
+check('guild page: TOKEN: their bank and its fees', /THEIR BANKSUPPLY40,000IN THE BANK1kgEACH25mgFEE IN0%FEE OUT2%BUY TIDE/.test(text(w)), text(w));
 /* A request you sent: the page says so, and WITHDRAW REQUEST ends it. */
 w = await open('#guild/diplomacy/@0-12');
 t = text(w);
@@ -328,38 +328,38 @@ check('R4 #47 guild page BETWEEN US: their side (raiders on us, their hangar) is
 /* An open guild: JOIN now with the stake, or ASK. */
 w = await open('#guild/diplomacy/@0-19');
 t = text(w);
-check('guild page: an open guild: JOIN NOW with its stake, ASK with none', /JOIN NOWSTAKE500αLANDS ATRANK 101JOIN · 500αASKSTAKENONEADMITSANY MEMBERASK TO JOIN/.test(t), t);
+check('guild page: an open guild: JOIN NOW with its stake, ASK with none', /JOIN NOWSTAKE500gLANDS ATRANK 101JOIN · 500gASKSTAKENONEADMITSANY MEMBERASK TO JOIN/.test(t), t);
 /* R4 #51: two ways in, two cards side by side, each with its tag, rows and button; what both share stays in IF YOU JOIN, and
    ACTIONS no longer repeats them. */
 { const ways = w.document.querySelector('#workspace [data-ways]'), join = sec(w, 'IF YOU JOIN');
   check('R4 #51 guild page: JOIN NOW and ASK are two cards side by side, the join\'s button primary with its stake on it, ASK secondary', !!ways && ways.dataset.ways === '2' && ways.children.length === 2
-    && by(w, '#workspace [data-sec="JOIN NOW"] a', 'JOIN · 500α').classList.contains('sui-mod-primary') && by(w, '#workspace [data-sec="ASK"] a', 'ASK TO JOIN').classList.contains('sui-mod-secondary'), ways ? ways.textContent : 'no ways');
+    && by(w, '#workspace [data-sec="JOIN NOW"] a', 'JOIN · 500g').classList.contains('sui-mod-primary') && by(w, '#workspace [data-sec="ASK"] a', 'ASK TO JOIN').classList.contains('sui-mod-secondary'), ways ? ways.textContent : 'no ways');
   check('R4 #51 guild page: IF YOU JOIN keeps only what both share; ACTIONS keeps only what is not a way in', !/JOIN NOW|OR ASK/.test(join.textContent) && /YOUR RANK3 → 101/.test(join.textContent) && /YOU LEAVE/.test(join.textContent) && secText(w, 'ACTIONS') === 'ACTIONS SET STANCE', secText(w, 'ACTIONS')); }
-await press(w, 'JOIN · 500α');
-check('guild page: JOIN shows the stake and that only you move', /JOIN/.test(float(w)) && /STAKE ASKED500α/.test(float(w)) && /WHO MOVESYOU ONLY/.test(float(w)) && last(w, 'terminal_guild_admin_preview').args.action === 'join', float(w));
+await press(w, 'JOIN · 500g');
+check('guild page: JOIN shows the stake and that only you move', /JOIN/.test(float(w)) && /STAKE ASKED500g/.test(float(w)) && /WHO MOVESYOU ONLY/.test(float(w)) && last(w, 'terminal_guild_admin_preview').args.action === 'join', float(w));
 await sign(w, 'JOIN');
 check('guild page: the join is signed', last(w, 'terminal_guild_admin').args.action === 'join' && last(w, 'terminal_guild_admin').args.guildId === '0-19');
 await finish(w);
 /* F9: a staked JOIN lists the infusions the chain moves (guild_admin.rs fills payload.infusionId; the rest go to their reactor). */
 w = await open('#guild/diplomacy/@0-19');
 { const pv0 = w.__FIX__.terminal_guild_admin_preview; w.__FIX__.terminal_guild_admin_preview = a => { const v = pv0(a); if (a.action === 'join') { v.payload.infusionId = ['3-2-structs1you', '3-7-structs1you']; v.warnings = ['infusions on other reactors are redelegated to 3-7']; } return v; }; }
-await press(w, 'JOIN · 500α');
+await press(w, 'JOIN · 500g');
 check('F9 guild page: JOIN lists the infusions it moves: one redelegated to their reactor, one staying', /WHO MOVESYOU · 1 INFUSION/.test(float(w)) && /INFUSIONS3-2 → 3-7 · 3-7 STAYS/.test(float(w)), float(w));
 await press(w, 'CANCEL', '.sx-float');
-/* R10G: guild_admin.rs `moves`: each infusion's α, the one off their reactors moving WHOLE, the total moved, and the
+/* R10G: guild_admin.rs `moves`: each infusion's Alpha, the one off their reactors moving WHOLE, the total moved, and the
    staking wait it cannot move again for (lock_days) — never "locked until you defuse". */
 w = await open('#guild/diplomacy/@0-19');
 { const pv0 = w.__FIX__.terminal_guild_admin_preview; w.__FIX__.terminal_guild_admin_preview = a => { const v = pv0(a); if (a.action === 'join') { v.payload.infusionId = ['3-1-structs1you', '3-3-structs1you'];
   v.moves = { to: '3-3', infusions: [{ infusion: '3-1-structs1you', reactor: '3-1', amount: '28438000000', moves: true, to: '3-3' }, { infusion: '3-3-structs1you', reactor: '3-3', amount: '500000000', moves: false, to: null }, { infusion: '3-8-structs1you', reactor: '3-8', amount: '1200000000', moves: false, to: null }] }; v.lock_days = 21; } return v; }; }
-await press(w, 'JOIN · 500α');
-check('F11 guild page: JOIN keeps an infusion on ANOTHER of the guild\'s reactors (not only the primary) as STAYS, and moves only the outside one, in full', /COUNTS1,200\s*α IN 3-8 · STAYS/.test(float(w)) && /WHO MOVESYOU · 1 INFUSION/.test(float(w)) && /INFUSION MOVED28,438\s*α TO 3-3/.test(float(w)), float(w));
+await press(w, 'JOIN · 500g');
+check('F11 guild page: JOIN keeps an infusion on ANOTHER of the guild\'s reactors (not only the primary) as STAYS, and moves only the outside one, in full', /COUNTS1,200g IN 3-8 · STAYS/.test(float(w)) && /WHO MOVESYOU · 1 INFUSION/.test(float(w)) && /INFUSION MOVED28,438g TO 3-3/.test(float(w)), float(w));
 { const f = float(w);
-  check('R10G guild page: JOIN says how much α each infusion holds and that the outside one moves WHOLE to their reactor', /WHO MOVESYOU · 1 INFUSION/.test(f) && /COUNTS28,438\s*α IN 3-1 → 3-3 · ALL OF IT/.test(f) && /COUNTS500\s*α IN 3-3 · STAYS/.test(f), f);
-  check('R10G guild page: JOIN names the α moved and the redelegation wait: on their reactor, no move for 21 D, defusable', /INFUSION MOVED28,438\s*α TO 3-3/.test(f) && /THENON 3-3 · NO MOVE FOR 21 D · DEFUSE ANY TIME/.test(f) && !/LOCKED UNTIL/.test(f), f); }
+  check('R10G guild page: JOIN says how much Alpha each infusion holds and that the outside one moves WHOLE to their reactor', /WHO MOVESYOU · 1 INFUSION/.test(f) && /COUNTS28,438g IN 3-1 → 3-3 · ALL OF IT/.test(f) && /COUNTS500g IN 3-3 · STAYS/.test(f), f);
+  check('R10G guild page: JOIN names the Alpha moved and the redelegation wait: on their reactor, no move for 21 D, defusable', /INFUSION MOVED28,438g TO 3-3/.test(f) && /THENON 3-3 · NO MOVE FOR 21 D · DEFUSE ANY TIME/.test(f) && !/LOCKED UNTIL/.test(f), f); }
 await press(w, 'CANCEL', '.sx-float');
 w = await open('#guild/diplomacy/@0-19');
 { const pv0 = w.__FIX__.terminal_guild_admin_preview; w.__FIX__.terminal_guild_admin_preview = a => { const v = pv0(a); if (a.action === 'join') { v.moves = { to: '3-3', infusions: [] }; v.lock_days = null; } return v; }; }
-await press(w, 'JOIN · 500α');
+await press(w, 'JOIN · 500g');
 check('R10G guild page: a JOIN with nothing to move says INFUSION MOVED NONE and no wait', /INFUSION MOVEDNONE/.test(float(w)) && !/NO MOVE FOR/.test(float(w)), float(w));
 await press(w, 'CANCEL', '.sx-float');
 w = await open('#guild/diplomacy/@0-19');
@@ -519,9 +519,9 @@ check('buy rank: the purchase is capped at the quoted price', a.guildId === '0-1
 /* ── Token ───────────────────────────────────────────────────────────── */
 w = await open('#guild/0-1/treasury');
 t = text(w);
-check('token: the old treasury link opens the token tab with supply, bank and treasury', tab(w) === 'TOKEN' && /SUPPLY120,000HYDRO/.test(t) && /IN THE BANK8,200α/.test(t) && /EACH HYDRO0\.068α/.test(t) && /TREASURY2,400α64,000 HYDRO/.test(t), t.slice(0, 300));
-/* T-01: Alpha is the figure and the small α, never a capital Α and never the unit twice. */
-check('token: Alpha is written one way (T-01)', !/\u0391/.test(t) && !/α\s*ALPHA/.test(t) && [...w.document.querySelectorAll('#workspace .sx-a')].every(n => n.textContent === 'α' && n.getAttribute('aria-hidden') === 'true') && w.document.querySelectorAll('#workspace .sx-a').length >= 3);
+check('token: the old treasury link opens the token tab with supply, bank and treasury', tab(w) === 'TOKEN' && /SUPPLY120,000HYDRO/.test(t) && /IN THE BANK8\.20kg/.test(t) && /EACH HYDRO68mg/.test(t) && /TREASURY2\.40kg64,000 HYDRO/.test(t), t.slice(0, 300));
+/* T-01 (grams): Alpha is the figure and its gram unit in small type that keeps its case; never α, never Α, never the unit twice. */
+check('token: Alpha is written one way (T-01)', !/[\u0391\u03b1]/.test(t) && !/(\u00b5g|mg|kg|Mg|\dg)\s*ALPHA/.test(t) && [...w.document.querySelectorAll('#workspace small.sui-unit.sx-g')].every(n => /^(\u00b5g|mg|g|kg|Mg|Gg|Tg|Pg)$/.test(n.textContent)) && w.document.querySelectorAll('#workspace small.sui-unit.sx-g').length >= 3, t.slice(0, 300));
 check('token: minted and burned by hour, newest first', /2026-12-10 11:005,000/.test(t) && /−120/.test(t) && t.indexOf('2026-12-10') < t.indexOf('2026-12-09'));
 check('token: the bank\'s fees and the ways in and out', /FEE IN1%/.test(t) && /FEE OUT5%/.test(t) && [...w.document.querySelectorAll('#workspace a')].some(x => x.textContent === 'BUY' && x.getAttribute('href') === '#guild/token/0-1/buy') && !!by(w, '#workspace a', 'REDEEM'));
 await type(w, 'Alpha from the treasury', '100'); await type(w, 'HYDRO to make', '5000');
@@ -542,12 +542,12 @@ check('token: mint signs as the previewed signer', a.act === 'mint' && a.args.ex
   check('token: millions of tokens to one Alpha are shortened', /ONE ALPHA BUYS3\.0MHYDRO/.test(text(wt)), text(wt).slice(0, 200));
   Object.assign(live.banks[0], { collateral: 1000000, collateral_exact: '1000000', supply: 1000000, supply_exact: '1000000', ratio: 1 });
   wt = await open('#guild/token', { terminal_guild_banks: live });
-  check('token: a rate of a hundredth or more stays Alpha per token', /EACH HYDRO1α/.test(text(wt)) && !/ONE ALPHA BUYS/.test(text(wt)), text(wt).slice(0, 200));
+  check('token: a rate of a hundredth or more stays Alpha per token', /EACH HYDRO1g/.test(text(wt)) && !/ONE ALPHA BUYS/.test(text(wt)), text(wt).slice(0, 200));
 }
 w = await open('#guild/token');
 await type(w, 'Alpha from the treasury', '9000'); await type(w, 'HYDRO to make', '1');
 await press(w, 'MINT');
-check('token: a refused mint shows the refusal on the ticket', /MINT NOT SENT · 9000α OF 2\.4Kα/.test(float(w)));
+check('token: a refused mint shows the refusal on the ticket', /MINT NOT SENT · 9,000g OF 2,400g/.test(float(w)), float(w));
 check('token: and has nothing to press', !by(w, '.sx-float a', 'MINT') && !calls(w, 'mcp_ticket_sign').length);
 w = await open('#guild/token');
 await type(w, 'Alpha from the treasury', 'lots'); await press(w, 'MINT');
@@ -571,7 +571,7 @@ check('send: nobody found says why', /NO PLAYER OR GUILD IS NAMED ZZZ/.test(text
 
 w = await open('#guild/token/bank');
 t = text(w);
-check('bank: what you hold, what you have, and the bank over time', /YOU HOLD4,200 HYDRO/.test(t) && /YOU HAVE2,418α/.test(t) && /YOU2,418α/.test(t) && /NORTH RING—/.test(t) && /THEN6,000α/.test(t) && /NOW8,200α/.test(t) && !!w.document.querySelector('#workspace svg.sx-chart'), t);
+check('bank: what you hold, what you have, and the bank over time', /YOU HOLD4,200 HYDRO/.test(t) && /YOU HAVE2\.41kg/.test(t) && /YOU2\.41kg/.test(t) && /NORTH RING—/.test(t) && /THEN6kg/.test(t) && /NOW8\.20kg/.test(t) && !!w.document.querySelector('#workspace svg.sx-chart'), t);
 await type(w, 'HYDRO to redeem', '1000');
 /* F2: the redemption's floor opens on what the bank pays (minAmountAlpha must be above 0 on the chain). */
 check('bank: the least Alpha you accept opens on the quote (F2)', w.document.querySelector('#workspace input[aria-label="Least Alpha you accept"]').value === '64.916666');
@@ -580,9 +580,9 @@ check('bank: an empty floor is refused by its own name (F2)', /ENTER LEAST ALPHA
 await type(w, 'Least Alpha you accept', '60');
 /* D-12: the chain pays floor(tokens × collateral ÷ supply) less ceil(fee × that). 1,000 Hydro of 120,000 against
    8,200 Alpha is 68.333333; the 5% fee out is 3.416667 (rounded up); the player gets 64.916666, not "about 68". */
-check('bank: a redemption shows its share, the fee out and what you get (D-12)', /SHARE OF THE BANK68\.333333α/.test(text(w)) && /FEE OUT · 5%3\.416667α/.test(text(w)) && /YOU GET64\.916666α/.test(text(w)) && !/ABOUT/.test(text(w)), text(w));
+check('bank: a redemption shows its share, the fee out and what you get (D-12)', /SHARE OF THE BANK68\.333333g/.test(text(w)) && /FEE OUT · 5%3\.416667g/.test(text(w)) && /YOU GET64\.916666g/.test(text(w)) && !/ABOUT/.test(text(w)), text(w));
 await press(w, 'REDEEM');
-check('bank: the ticket carries the bank\'s own figures, fee and floor', last(w, 'terminal_guild_bank_quote').args.act === 'redeem' && last(w, 'terminal_guild_bank_quote').args.amount === 1000000000 && /FEE OUT · 5%\s*3\.416667α/.test(float(w)) && /YOU GET\s*64\.916666α/.test(float(w)) && /AT LEAST\s*60α/.test(float(w)) && !/ABOVE THE ESTIMATE/.test(float(w)) && !calls(w, 'terminal_guild_bank_redeem').length, float(w));
+check('bank: the ticket carries the bank\'s own figures, fee and floor', last(w, 'terminal_guild_bank_quote').args.act === 'redeem' && last(w, 'terminal_guild_bank_quote').args.amount === 1000000000 && /FEE OUT · 5%\s*3\.416667g/.test(float(w)) && /YOU GET\s*64\.916666g/.test(float(w)) && /AT LEAST\s*60g/.test(float(w)) && !/ABOVE THE ESTIMATE/.test(float(w)) && !calls(w, 'terminal_guild_bank_redeem').length, float(w));
 await sign(w, 'REDEEM');
 a = last(w, 'terminal_guild_bank_redeem').args;
 check('bank: redeeming signs the tokens and the least Alpha', a.denom === 'uguild.0-1' && a.amount === 1000000000 && a.minAmountAlpha === 60000000 && a.player === '1-194' && /REDEEMED · FEEDBEEF0011/.test(float(w)));
@@ -593,7 +593,7 @@ check('bank: a floor the fee puts out of reach is marked before it is signed (D-
 w = await open('#guild/token/bank', { terminal_guild_bank_quote: () => { throw 'unknown command'; } });
 await type(w, 'HYDRO to redeem', '1000'); await type(w, 'Least Alpha you accept', '60');
 await press(w, 'REDEEM');
-check('bank: with no quote from the backend the ticket still shows the fee, by the same rule', /FEE OUT · 5%\s*3\.416667α/.test(float(w)) && /YOU GET\s*64\.916666α/.test(float(w)));
+check('bank: with no quote from the backend the ticket still shows the fee, by the same rule', /FEE OUT · 5%\s*3\.416667g/.test(float(w)) && /YOU GET\s*64\.916666g/.test(float(w)));
 w = await open('#guild/token/bank');
 await type(w, 'HYDRO to redeem', '9000'); await type(w, 'Least Alpha you accept', '60');
 await press(w, 'REDEEM'); await sign(w, 'REDEEM');
@@ -699,10 +699,10 @@ check('inbox: a failed read is shown', /PRIMARY IDENTITY NOT SYNCED YET/.test(te
 /* ── Buying the guild's token (M-05) ─────────────────────────────────── */
 w = await open('#guild/token/buy');
 t = text(w);
-check('buy: pay with Alpha or with another guild\'s token you hold', /BUY HYDRO/.test(t) && /PAY WITHALPHATIDE/.test(t) && /YOU HOLD2,418α/.test(t) && /FEE IN · 1%—/.test(t));
+check('buy: pay with Alpha or with another guild\'s token you hold', /BUY HYDRO/.test(t) && /PAY WITHALPHATIDE/.test(t) && /YOU HOLD2,418g/.test(t) && /FEE IN · 1%—/.test(t));
 await type(w, 'Amount to pay', '100');
 /* BankConvert: fee = ceil(1% × 100 Alpha) = 1; 99 Alpha buys floor(99 × 120,000 ÷ 8,200) = 1,448.780487 Hydro. */
-check('buy: the fee in comes off first, then the bank\'s rate', /FEE IN · 1%1α/.test(text(w)) && /BUYS WITH99α/.test(text(w)) && /YOU GET1,448\.78 HYDRO/.test(text(w)), text(w));
+check('buy: the fee in comes off first, then the bank\'s rate', /FEE IN · 1%1g/.test(text(w)) && /BUYS WITH99g/.test(text(w)) && /YOU GET1,448\.78 HYDRO/.test(text(w)), text(w));
 /* F2 (review 2): the chain refuses a buy whose least-you-accept is 0 (msg_server_guild_bank_convert.go: minAmountToken
    must_be_positive). The field opens on the quote; emptied, the refusal names that field, not "amount". */
 const leastBuy = () => w.document.querySelector('#workspace input[aria-label="Least HYDRO you accept"]');
@@ -724,7 +724,7 @@ await type(w, 'Amount to pay', '100');
 await type(w, 'Least HYDRO you accept', '1400');
 await press(w, 'BUY');
 a = last(w, 'terminal_guild_bank_quote').args;
-check('buy: the ticket is the bank\'s own quote: pays, fee, gets, floor', a.act === 'convert' && a.guildId === '0-1' && a.amount === 100000000 && /BUY HYDRO/.test(float(w)) && /PAYS\s*100α/.test(float(w)) && /FEE IN · 1%\s*1α/.test(float(w)) && /YOU GET\s*1,448\.78 HYDRO/.test(float(w)) && /AT LEAST\s*1,400 HYDRO/.test(float(w)) && /CANNOT BE UNDONE/.test(float(w)) && !calls(w, 'terminal_guild_bank_convert').length, float(w));
+check('buy: the ticket is the bank\'s own quote: pays, fee, gets, floor', a.act === 'convert' && a.guildId === '0-1' && a.amount === 100000000 && /BUY HYDRO/.test(float(w)) && /PAYS\s*100g/.test(float(w)) && /FEE IN · 1%\s*1g/.test(float(w)) && /YOU GET\s*1,448\.78 HYDRO/.test(float(w)) && /AT LEAST\s*1,400 HYDRO/.test(float(w)) && /CANNOT BE UNDONE/.test(float(w)) && !calls(w, 'terminal_guild_bank_convert').length, float(w));
 await sign(w, 'BUY');
 a = last(w, 'terminal_guild_bank_convert').args;
 check('buy: Alpha in is signed with the guild, the Alpha and the least tokens', a.guildId === '0-1' && a.amount === 100000000 && a.minAmountToken === 1400000000 && a.fromDenom === undefined && a.player === '1-194' && /BOUGHT · C0FFEE001122/.test(float(w)));
@@ -733,10 +733,10 @@ await radio(w, 'TIDE'); await type(w, 'Amount to pay', '100', 120);
 /* Token to token: Tidewright redeems 100 Tide (2.5 Alpha, its 2% fee out = 0.05), Hydro's 1% fee in on the 2.45 left
    (0.0245), and 2.4255 Alpha buys 35.495121 Hydro. */
 t = text(w);
-check('buy: another guild\'s token is redeemed at its bank, then converted at this one', /YOU HOLD900 TIDE/.test(t) && /ITS BANK PAYS2\.5α/.test(t) && /ITS FEE OUT · 2%0\.05α/.test(t) && /FEE IN · 1%0\.0245α/.test(t) && /BUYS WITH2\.4255α/.test(t) && /YOU GET35\.495 HYDRO/.test(t), t);
+check('buy: another guild\'s token is redeemed at its bank, then converted at this one', /YOU HOLD900 TIDE/.test(t) && /ITS BANK PAYS2\.5g/.test(t) && /ITS FEE OUT · 2%50mg/.test(t) && /FEE IN · 1%24\.5mg/.test(t) && /BUYS WITH2\.4255g/.test(t) && /YOU GET35\.495 HYDRO/.test(t), t);
 await type(w, 'Least HYDRO you accept', '35'); await press(w, 'BUY');
 a = last(w, 'terminal_guild_bank_quote').args;
-check('buy: the token-to-token quote names both guilds', a.act === 'convert_token' && a.guildId === '0-1' && a.fromGuildId === '0-7' && /PAYS\s*100 TIDE/.test(float(w)) && /ITS FEE OUT\s*0\.05α/.test(float(w)) && /YOU GET\s*35\.495 HYDRO/.test(float(w)));
+check('buy: the token-to-token quote names both guilds', a.act === 'convert_token' && a.guildId === '0-1' && a.fromGuildId === '0-7' && /PAYS\s*100 TIDE/.test(float(w)) && /ITS FEE OUT\s*50mg/.test(float(w)) && /YOU GET\s*35\.495 HYDRO/.test(float(w)));
 await sign(w, 'BUY');
 a = last(w, 'terminal_guild_bank_convert').args;
 check('buy: token in is signed with the token that pays', a.fromDenom === 'uguild.0-7' && a.amount === 100000000 && a.minAmountToken === 35000000 && a.guildId === '0-1');
@@ -799,12 +799,12 @@ check('settings: a change the backend refuses is said on the ticket, and there i
 
 w = await open('#guild/command/settings/money');
 t = text(w);
-check('settings: money shows the fees, the rank sale in tokens and the reactor by name, the jailed one apart', /BANK FEESFEE IN1%/.test(t) && /FEE OUT5%/.test(t) && /RANK SALENOWRANK 50 AND WORSEBASE25 HYDROSTEP1 HYDRO/.test(t) && /PRIMARY REACTORNOWHYDRO CORE3-1/.test(t) && /HYDRO CORE 3-1 · YOURS 28,438 α/.test(t) && /JAILEDDROSS 3-19/.test(t) && ![...w.document.querySelectorAll('#workspace label')].some(l => /3-19/.test(l.textContent)), t);
+check('settings: money shows the fees, the rank sale in tokens and the reactor by name, the jailed one apart', /BANK FEESFEE IN1%/.test(t) && /FEE OUT5%/.test(t) && /RANK SALENOWRANK 50 AND WORSEBASE25 HYDROSTEP1 HYDRO/.test(t) && /PRIMARY REACTORNOWHYDRO CORE3-1/.test(t) && /HYDRO CORE 3-1 · YOURS 28,438g/.test(t) && /JAILEDDROSS 3-19/.test(t) && ![...w.document.querySelectorAll('#workspace label')].some(l => /3-19/.test(l.textContent)), t);
 await type(w, 'Fee out, per cent', '2.5');
 await setBy(w, 'Fee out');
 a = last(w, 'terminal_guild_admin_preview').args;
 t = float(w);
-check('settings: a fee is previewed as the fraction the chain keeps, before and after, and what 1,000 redeem for', a.action === 'convert_out_fee' && a.args.fee === '0.025' && a.guildId === '0-1' && /FEE OUT · 5% →\s*2\.5%\s*1,000 REDEEMED · 64\.916 α → 66\.624 α/.test(t) && /HELD BY MEMBERS\s*15,700 · TERN 9,400 · YOU 4,200/.test(t) && /BOTH FEES STAY\s*IN THE BANK, BEHIND HYDRO/.test(t) && !calls(w, 'terminal_guild_admin').length, t);
+check('settings: a fee is previewed as the fraction the chain keeps, before and after, and what 1,000 redeem for', a.action === 'convert_out_fee' && a.args.fee === '0.025' && a.guildId === '0-1' && /FEE OUT · 5% →\s*2\.5%\s*1,000 REDEEMED · 64\.916666g → 66\.624999g/.test(t) && /HELD BY MEMBERS\s*15,700 · TERN 9,400 · YOU 4,200/.test(t) && /BOTH FEES STAY\s*IN THE BANK, BEHIND HYDRO/.test(t) && !calls(w, 'terminal_guild_admin').length, t);
 check('settings: the ticket signs as you, admin by name', /SIGNS\s*YOU · ADMIN BY NAME · 1 ACT/.test(t), t);
 await sign(w, 'SAVE 1');
 a = last(w, 'terminal_guild_admin').args;
@@ -825,9 +825,9 @@ const acts = calls(w, 'terminal_guild_admin_preview').map(c => c.args);
 const sale = acts.find(x => x.action === 'rank_sale');
 check('settings: SAVE MONEY names the three changes', /^SAVE MONEY · 3 CHANGES/.test(t) && acts.map(x => x.action).join() === 'convert_in_fee,rank_sale,primary_reactor', t);
 check('settings: the rank sale is previewed whole: base, step, best rank, who may buy in', !!sale && sale.args.base === 30000000 && sale.args.step === 1000000 && sale.args.minimum_rank === 40 && sale.args.join_enabled === true, JSON.stringify(sale));
-check('settings: fee in says what 1 α buys before and after', /FEE IN · 1% →\s*2%\s*1 α BUYS 14\.487 → 14\.341 HYDRO/.test(t), t);
+check('settings: fee in says what 1g buys before and after', /FEE IN · 1% →\s*2%\s*1g BUYS 14\.487 → 14\.341 HYDRO/.test(t), t);
 check('settings: non-members buying in: anyone, where they land, what the rank gives and costs', /NON-MEMBERS BUY IN · OFF →\s*ON\s*ANYONE · NO INVITE, NO STAKE/.test(t) && /THEY LAND\s*RANK 101 TO 40 · OH ENTRY 4-9/.test(t) && /RANK 40 GIVES\s*NO RIGHT/.test(t) && /101 → 40 COSTS\s*3,660 HYDRO · TO THE TREASURY/.test(t), t);
-check('settings: a new primary reactor moves staked joins; your infusions stay', /PRIMARY REACTOR · 3-1 →\s*CINDER 3-2\s*STAKED JOINS MOVE THERE/.test(t) && /MEMBERS' INFUSIONS\s*STAY · YOURS 28,438 α IN 3-1/.test(t) && /SAVE 3/.test(t), t);
+check('settings: a new primary reactor moves staked joins; your infusions stay', /PRIMARY REACTOR · 3-1 →\s*CINDER 3-2\s*STAKED JOINS MOVE THERE/.test(t) && /MEMBERS' INFUSIONS\s*STAY · YOURS 28,438g IN 3-1/.test(t) && /SAVE 3/.test(t), t);
 await sign(w, 'SAVE 3');
 check('settings: SAVE 3 signs each change in turn', calls(w, 'terminal_guild_admin').map(c => c.args.action).join() === 'convert_in_fee,rank_sale,primary_reactor' && /SAVED 3/.test(float(w)), float(w));
 w = await open('#guild/command/settings/money');
@@ -848,7 +848,7 @@ await type(w, 'Alpha infused to join', '500'); await radio(w, 'MEMBERS');
 await setBy(w, 'Stake to join');
 t = float(w);
 check('settings: SAVE JOINING · 4 CHANGES', /^SAVE JOINING · 4 CHANGES/.test(t) && calls(w, 'terminal_guild_admin_preview').map(c => c.args.action).join() === 'join_minimum,bypass_invite,bypass_request,entry_rank' && !!by(w, '.sx-float a', 'SAVE 4'), t);
-check('settings: the stake binds direct joins, the invited skip it, and it moves to the primary', /STAKE TO JOIN · NEVER →\s*500α\s*DIRECT JOINS · INVITED SKIP IT/.test(t) && /THEIR STAKE MOVES TO\s*HYDRO CORE 3-1 · THE PRIMARY/.test(t), t);
+check('settings: the stake binds direct joins, the invited skip it, and it moves to the primary', /STAKE TO JOIN · NEVER →\s*500g\s*DIRECT JOINS · INVITED SKIP IT/.test(t) && /THEIR STAKE MOVES TO\s*HYDRO CORE 3-1 · THE PRIMARY/.test(t), t);
 check('settings: who may invite to any member, and the invitation already sent', /WHO MAY INVITE · BY RIGHT →\s*ANY MEMBER\s*EVERY MEMBER MAY · 5,078/.test(t) && /SENT ALREADY\s*REED'S INVITATION STANDS/.test(t), t);
 check('settings: closing requests strands those who asked, by name', /WHO MAY ADMIT · BY RIGHT →\s*CLOSED\s*NONE MAY ASK · OSPREY AND FLINT STRANDED/.test(t), t);
 check('settings: a better entry rank: what joiners get, who they outrank, and what rank 50 then costs', /ENTRY RANK · 101 →\s*60\s*JOINERS LAND AT 60 · NO RIGHT AT 60/.test(t) && /MEMBERS AT 61 TO 101\s*5 KEEP THEIR RANK · NEWCOMERS OUTRANK THEM/.test(t) && /RANK 50, BOUGHT\s*2,550 → 295 HYDRO/.test(t), t);
@@ -949,11 +949,11 @@ check('held guild: and signed as the founder, one act each', a.map(x => x.action
 await finish(w);
 await go(w, '#guild/command/settings/0-16/joining');
 t = text(w);
-check('held guild: joining as it stands: a stake, members admit, invites closed', /STAKE TO JOINNOW5α/.test(t) && w.document.querySelector('#workspace input[name=gs-req]:checked').nextElementSibling.nextElementSibling.textContent === 'MEMBERS' && w.document.querySelector('#workspace input[name=gs-inv]:checked').nextElementSibling.nextElementSibling.textContent === 'CLOSED');
+check('held guild: joining as it stands: a stake, members admit, invites closed', /STAKE TO JOINNOW5g/.test(t) && w.document.querySelector('#workspace input[name=gs-req]:checked').nextElementSibling.nextElementSibling.textContent === 'MEMBERS' && w.document.querySelector('#workspace input[name=gs-inv]:checked').nextElementSibling.nextElementSibling.textContent === 'CLOSED');
 await type(w, 'Alpha infused to join', '12.5');
 await setBy(w, 'Stake to join');
 a = last(w, 'terminal_guild_admin_preview').args;
-check('held guild: the stake to join is previewed in base units; no invite skips it while invites are closed', a.action === 'join_minimum' && a.args.amount === 12500000 && /STAKE TO JOIN · 5 α →\s*12\.5α\s*DIRECT JOINS · ADMITTED SKIP IT/.test(float(w)), float(w));
+check('held guild: the stake to join is previewed in base units; no invite skips it while invites are closed', a.action === 'join_minimum' && a.args.amount === 12500000 && /STAKE TO JOIN · 5g →\s*12\.5g\s*DIRECT JOINS · ADMITTED SKIP IT/.test(float(w)), float(w));
 w = await open('#guild/command/settings/0-16/joining');
 { const l = [...w.document.querySelectorAll('#workspace label')].filter(n => n.textContent === 'BY RIGHT')[1]; const i = w.document.getElementById(l.htmlFor); i.checked = true; i.dispatchEvent(new w.Event('change', { bubbles: true })); await settle(w); }
 await setBy(w, 'Who may admit');
@@ -1124,12 +1124,12 @@ w = await open('#guild/command/settings/0-16/owner');
   /* ── Changing the owner ── */
   const pick = async (x, n) => { [...x.document.querySelectorAll('#workspace .hd-rows a.sui-result-row')].find(b => b.textContent.includes(n)).click(); await settle(x, 80); };
   w = await open('#guild/command/settings/0-16/owner'); t = text(w);
-  check('owner: what goes with it, the members to pick from, and what becomes of you', /NEW OWNER/.test(t) && /QUILL 1-5130/.test(t) && !/ASHFALL OPS 1-5124RANK 1PICK/.test(t) && /GOES WITH ITTREASURY6,410αSTAKE900αSTATIONS4-160MEMBERS4/.test(t) && /ASHFALL OPS 1-5124RANK 1 → 2/.test(t) && shut(btn(w, 'CHANGE THE OWNER')), t);
+  check('owner: what goes with it, the members to pick from, and what becomes of you', /NEW OWNER/.test(t) && /QUILL 1-5130/.test(t) && !/ASHFALL OPS 1-5124RANK 1PICK/.test(t) && /GOES WITH ITTREASURY6,410gSTAKE900gSTATIONS4-160MEMBERS4/.test(t) && /ASHFALL OPS 1-5124RANK 1 → 2/.test(t) && shut(btn(w, 'CHANGE THE OWNER')), t);
   await radio(w, 'STEP DOWN'); check('owner: stepping down is the entry rank, and your rights', /RANK 1 → 101YOUR RIGHTSLOST/.test(text(w)), text(w)); await radio(w, 'STAY ON');
   btn(w, 'CHANGE THE OWNER').click(); await settle(w); check('owner: pressing it shut does nothing', !float(w) && !calls(w, 'mcp_owner_preview').length);
   await pick(w, '1-5130'); check('owner: a member who owns no guild can be picked', /OWNS NO GUILD/.test(text(w)) && !shut(btn(w, 'CHANGE THE OWNER')));
   await press(w, 'CHANGE THE OWNER'); let k = float(w);
-  check('owner ticket: from, to, what goes, both ranks, who keeps your rights', /CHANGE THE OWNER/.test(k) && /FROMASHFALL-OPS/.test(k) && /TOQUILL 1-5130/.test(k) && /TREASURY6,410α/.test(k) && /RANK · 1-5130101 → 1/.test(k) && /RANK · ASHFALL-OPS1 → 2/.test(k) && /YOUR RIGHTSKEPT BY MARROW/.test(k) && /CANNOT BE UNDONE/.test(k), k);
+  check('owner ticket: from, to, what goes, both ranks, who keeps your rights', /CHANGE THE OWNER/.test(k) && /FROMASHFALL-OPS/.test(k) && /TOQUILL 1-5130/.test(k) && /TREASURY6,410g/.test(k) && /RANK · 1-5130101 → 1/.test(k) && /RANK · ASHFALL-OPS1 → 2/.test(k) && /YOUR RIGHTSKEPT BY MARROW/.test(k) && /CANNOT BE UNDONE/.test(k), k);
   { const to = [...w.document.querySelectorAll('.sx-float .sx-ticket-row')].find(r => /^TO/.test(r.textContent.trim()));
     check('R4 #105 owner ticket: the new owner (your own officer) is neutral; only the commit is destructive', !!to && !to.querySelector('.sui-text-destructive') && !!w.document.querySelector('.sx-float a.sui-screen-btn.sui-mod-destructive'), to ? to.innerHTML : 'no TO row'); }
   const go = () => btn(w, 'CHANGE THE OWNER', '.sx-float'), name = v => { const n = w.document.querySelector('.sx-float input'); n.value = v; n.dispatchEvent(new w.Event('input', { bubbles: true })); };
@@ -1197,7 +1197,7 @@ check('held guild: removing a member is previewed as the founder', !!a && a.acti
 /* ── Founder accounts (M-09) ─────────────────────────────────────────── */
 w = await open('#guild/command/founders');
 t = text(w);
-check('your guilds: the one you serve in and every one you own, side by side, with its owner', /YOUR GUILDS3/.test(t) && /ORBITAL HYDRO0-1—5,0782,400αSABLE/.test(t) && /NORTH RING0-16———ASHFALL OPS/.test(t) && /우주상사0-22———PAUL-SANDERS/.test(t), t);
+check('your guilds: the one you serve in and every one you own, side by side, with its owner', /YOUR GUILDS3/.test(t) && /ORBITAL HYDRO0-1—5,0782\.40kgSABLE/.test(t) && /NORTH RING0-16———ASHFALL OPS/.test(t) && /우주상사0-22———PAUL-SANDERS/.test(t), t);
 check('your guilds: the picked one, the account that owns it, and the way in', /SIGNS ASASHFALL-OPS/.test(t) && by(w, '#workspace a', 'SWITCH TO IT').getAttribute('href') === '#guild/command/0-16');
 check('your guilds: holdings are on Assets, not repeated here', by(w, '#workspace a', 'HOLDINGS').getAttribute('href') === '#assets/holdings');
 went = []; w.Shell.go = h => went.push(h);

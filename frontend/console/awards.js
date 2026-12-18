@@ -17,7 +17,7 @@
  *   A.remember(id, ach) · A.cached(id)   the records already read in this window (the menu never reads one)
  *
  * `key` is a counter of terminal_achievements (src-tauri/src/mcp/achievements.rs). A ladder is in the units the
- * Console DISPLAYS: ore as its plain count (the counter's own unit), Alpha in α (the counter is μAlpha: `scale`).
+ * Console DISPLAYS: ore as its plain count (the counter's own unit), Alpha in grams (the counter is μAlpha = µg: `scale`).
  * A feat has one rung. `short` is what fits on a row; `name` is the whole name.
  */
 (function () {

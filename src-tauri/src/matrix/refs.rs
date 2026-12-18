@@ -848,7 +848,7 @@ mod tests {
             "Player": { "name": "JPEG" },
             "playerInventory": { "rocks": { "amount": "106000000", "denom": "ualpha" } }
         });
-        assert_eq!(player_card("1-61", &v)["rows"][0]["value"], "106α");
+        assert_eq!(player_card("1-61", &v)["rows"][0]["value"], "106g");
     }
 
     #[test]

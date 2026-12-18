@@ -916,7 +916,7 @@
           /* F11: each rental it sold ends, and its renter is paid the offer's penalty (blocks served × rate × power ×
              the offer's penalty) plus their unused collateral, from the offer's pool (PrematureCloseByAllocation). */
           const rentals = Array.isArray(e.sold_rentals) ? e.sold_rentals : [], totals = Array.isArray(e.sold_totals) ? e.sold_totals : [];
-          const money = (amt, denom, t) => (!known(amt) ? K.L('—') : denom === 'ualpha' || !denom ? K.alpha(Number(amt) / 1e6, t, { exact: true })
+          const money = (amt, denom, t) => (!known(amt) ? K.L('—') : denom === 'ualpha' || !denom ? K.grams(amt, t, { exact: true })
             : K.L(K.num(Number(amt) / (/^u/.test(denom) ? 1e6 : 1)) + ' ' + (/^uguild\.(0-\d{1,9})$/.test(denom) ? 'TOKEN ' + denom.slice(7) : K.up(denom)), t));
           const sum = (k, t) => (totals.length ? K.tight(...totals.map(x => money(x[k], x.denom, t))) : K.L('0'));
           const plain = sold.length - rentals.length;

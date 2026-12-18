@@ -64,6 +64,9 @@
   function str(v) { return v == null ? '' : String(v); }
   function num(v) { var n = Number(v); return v == null || v === '' || !isFinite(n) ? null : n; }
   function commas(n) { return Math.round(Number(n)).toLocaleString('en-US'); }
+  /* Alpha in grams, the game's unit (units.js StructsUnits; 1 Alpha = 1 g), as a reading of the whole figure:
+     `2.22kg`, `-20g`, `0g`. */
+  function grams(n) { var U = window.StructsUnits, r = Math.round(Number(n)) || 0; return U && U.fmtGramsOfAlpha ? U.fmtGramsOfAlpha(r) : r.toLocaleString('en-US') + 'g'; }
   function amb(s) { return str(s && s.ambit).toLowerCase(); }
   function isTerminal(st) { return !!TERMINAL[st]; }
   function controlled(pid) { var c = S().controlled; return !!(pid && c && c[pid]); }
@@ -582,7 +585,7 @@
     }
   }
   /* Board prices (mcp_board_prices rows {item, alpha}), read the way
-   * SimRaid's price book reads them: ore → α, and a struct by `struct:<type
+   * SimRaid's price book reads them: ore → Alpha, and a struct by `struct:<type
    * id>` or its type name. */
   function orePrice() {
     var hit = (ext.prices || []).filter(function (r) {
@@ -756,11 +759,11 @@
     return {
       shooter: shooter, target: g.cs, label: shotLabel(sn, g.cs, shooter), ready: readyAt(shooter.owner, shotCost(shooter)),
       price: 'locks the window' + SEP + 'lands first ' + o.n + NB + '→' + NB + after.n + ' of ' + after.of
-        + SEP + 'Net ~' + commas(o.net) + NB + '→' + NB + '~' + commas(after.net) + ' α',
+        + SEP + 'Net ~' + grams(o.net) + NB + '→' + NB + '~' + grams(after.net),
     };
   }
   /* Defender: one shot at the raider's Command Ship (or first at its
-   * same-ambit blocker), as Response fires it; priced as the α at risk it
+   * same-ambit blocker), as Response fires it; priced as the Alpha at risk it
    * saves less the shooter, should the counter kill it. */
   function defendLever(sn, o) {
     var cs = atkCS(sn);
@@ -789,12 +792,12 @@
     var auto = !!(R && R.on && R.autonomy === 'auto');
     if (auto) bits.push('or Response fires it by ~' + commas(Math.max(ready || height(), height()) + RESPONSE_SCAN_BLOCKS));
     bits.push(hAfter === 0 && target === cs ? 'ends the raid' : 'lands ' + o.n + NB + '→' + NB + after.n + ' of ' + after.of);
-    bits.push('Net ~' + commas(net) + ' α');
+    bits.push('Net ~' + grams(net));
     return {
       shooter: shooter, target: target, label: shotLabel(sn, target, shooter), ready: ready, price: bits.join(SEP),
       counter: counter ? 'countered' + SEP + word(shooter, sn) + ' HP ' + sh + NB + '→' + NB + shAfter : null,
       // An advise (or unknown-off) Response waits: what waiting costs, unsigned.
-      waiting: R && !auto ? 'waiting' + SEP + '~' + commas(o.atRisk) + ' α at risk' : null,
+      waiting: R && !auto ? 'waiting' + SEP + '~' + grams(o.atRisk) + ' at risk' : null,
     };
   }
 
@@ -877,7 +880,7 @@
   /* The raid's end (r24 6A, P1:1 = S2:4's grammar): the band, the head, then the
    * payoff as three beats in CANON's order (ore taken · the contest while one runs ·
    * the one Next line), Broke · by our fire, and his own act in its own group. Ore
-   * is ore: never priced in α (CANON r6). Focus lands once on `After action ›`. */
+   * is ore: never priced in Alpha (CANON r6). Focus lands once on `After action ›`. */
   function endBand(sn, seat, box) {
     var e = mem.ended, st = e.status;
     var won = st === 'raidSuccessful';
@@ -1093,7 +1096,7 @@
         words.push('done ~' + commas(pr.done.from) + '–' + commas(pr.done.to));
         words.push('in ' + waitRange(Math.max(0, pr.done.from - pr.h), Math.max(0, pr.done.to - pr.h)));
       }
-      if (net != null) words.push('Net ~' + commas(net) + ' α');
+      if (net != null) words.push('Net ~' + grams(net));
       pl.appendChild(line('w', words));
     }
 

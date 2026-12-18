@@ -10,11 +10,11 @@
  *                       // (null when a gap stops the runs)
  *     of,               // runs (opts.runs, default 20)
  *     expected_ore?,    // lands_first ÷ of × stored ore (a landing takes all)
- *     net_alpha?,       // seat 'attacker': expected_ore × ore α − priced attacker losses
- *     at_risk_alpha?,   // seat 'defender': lands_first ÷ of × stored ore × ore α
+ *     net_alpha?,       // seat 'attacker': expected_ore × ore Alpha − priced attacker losses
+ *     at_risk_alpha?,   // seat 'defender': lands_first ÷ of × stored ore × ore Alpha
  *     losses: [{ side, type, type_id, in, count, alpha_each?, alpha? }],
  *                       // in = runs that lost at least one; count = total lost;
- *                       // alpha = count ÷ of × alpha_each (expected α per raid)
+ *                       // alpha = count ÷ of × alpha_each (expected Alpha per raid)
  *     runs: [{ run, result, block, stopped_by, shots, lost:[{id,type,side}], ore,
  *              destroyed:[{id,type,block,side}], erased:[{id,type,work,blocks}],
  *              hp:{id: health}, shut_at, rules }],
@@ -53,7 +53,7 @@
  *     hash_rate: H/s,       // the raid proof's rate (raid task status)
  *     block_secs: 5.28,     // seconds a block
  *     horizon: blocks,      // default 3 × shield, at least 60
- *     prices: { ore: α, structs: { 'Starfighter' | 3 | 'struct:3': α } }
+ *     prices: { ore: Alpha, structs: { 'Starfighter' | 3 | 'struct:3': Alpha } }
  *           | [{ item: 'ore' | type name | 'struct:3', alpha }],   // mcp_board_prices rows
  *     types: [...],         // struct-type catalogue; default SimulatorTypes.types
  *     defender: { mode: 'human' | 'auto' | 'absent', p_awake, median,

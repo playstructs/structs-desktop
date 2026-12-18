@@ -170,7 +170,7 @@ fn kw(mw: f64) -> String {
     crate::mcp::tools::format::format_power(mw)
 }
 
-/// WHOLE α → the game's Alpha ladder (`42α`, `17.01Kα`); the label carries α.
+/// WHOLE Alpha (grams) → a gram reading (`42g`, `17.01kg`); the unit carries the Alpha.
 fn alpha(g: f64) -> String {
     crate::mcp::tools::format::format_alpha_whole(g)
 }
@@ -470,7 +470,7 @@ pub struct StatusLine {
     pub door: crate::mcp::feed::Door,
 }
 
-/// Power at 90% used or more: `92% used · 42α under reserve` (or
+/// Power at 90% used or more: `92% used · 42g under reserve` (or
 /// `· 1.5 kW free` when the wallet is above the reserve or unread), the
 /// owner's face, `Power ›`, no plan: nothing is infused from the reserve,
 /// and a rent is offered only where it would clear the shortfall (B13).
@@ -1566,7 +1566,7 @@ pub struct Jailed {
     pub fuel_ualpha: f64,
 }
 
-/// `Reactor 3-12 jailed · 28,438α infused · makes no power` → MOVE the infusion. Pure.
+/// `Reactor 3-12 jailed · 28.43kg infused · makes no power` → MOVE the infusion. Pure.
 pub fn jailed_rows(list: &[Jailed]) -> Vec<NeedRow> {
     list.iter()
         .filter(|j| !j.reactor.is_empty() && j.fuel_ualpha > 0.0)
@@ -2307,7 +2307,7 @@ mod tests {
             reserve_g: 500.0,
         };
         let l = power_status(&p).unwrap();
-        assert_eq!(l.words, "92% used · 42α under reserve");
+        assert_eq!(l.words, "92% used · 42g under reserve");
         assert_eq!(l.title, "Power · Vesk · 1-195");
         assert_eq!((l.subject.kind.as_str(), l.subject.id.as_str(), l.subject.label.as_deref()), ("player", "1-195", Some("Vesk")), "the owner's face");
         assert_eq!((l.door.label.as_str(), l.door.kind.as_str(), l.door.id.as_str()), ("Power", "section", "power"));
@@ -2510,7 +2510,7 @@ mod tests {
         // Follow-up (DESIGN §3a): sized, the row prints what ⌘↵ signs, under the name.
         let sized = DarkSub {
             sized: Some((
-                "Feed North Ring +90.56KW · 8KW Dockside · 86α from you".into(),
+                "Feed North Ring +90.56KW · 8KW Dockside · 86g from you".into(),
                 json!({ "sources": [{ "from": "4-9", "kw": 8.0 }], "births": { "player": "1-195", "alpha": 86.0 } }),
                 "North Ring".into(),
             )),
@@ -2518,7 +2518,7 @@ mod tests {
         };
         let z = &dark_rows(&[sized])[0];
         assert_eq!(z.title, "North Ring · 4-7");
-        assert_eq!((z.plan.label.as_str(), z.plan.key), ("Feed North Ring +90.56KW · 8KW Dockside · 86α from you", "cmd-enter"));
+        assert_eq!((z.plan.label.as_str(), z.plan.key), ("Feed North Ring +90.56KW · 8KW Dockside · 86g from you", "cmd-enter"));
         assert_eq!(z.plan.args["substation_id"], "4-7");
         assert_eq!(z.plan.args["sources"][0]["from"], "4-9");
         assert_eq!(z.plan.args["births"]["alpha"], 86.0);

@@ -253,7 +253,7 @@
     { name: 'Your page', desc: 'Your player', route: 'lab/dossier', keys: 'me my page profile dossier record identity name portrait', own: true },
   ];
   /* Every word typed begins a word of `text` (its name and keys): "end rent" finds END A RENTAL, never SEND. */
-  const starts = (text, n) => { const words = String(text || '').toLowerCase().split(/[^a-z0-9α]+/).filter(Boolean); return n.split(/\s+/).filter(Boolean).every(part => words.some(w => w.startsWith(part))); };
+  const starts = (text, n) => { const words = String(text || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean); return n.split(/\s+/).filter(Boolean).every(part => words.some(w => w.startsWith(part))); };
   /* Where a verb goes: the map or the page of your planet once it is read. */
   const verbRoute = (v, data) => (v.planet === 'map' && isId(data.planet, 2) ? 'map/' + data.planet : v.planet === 'page' && isId(data.planet, 2) ? 'lab/dossier/' + data.planet : v.route);
   /* The things a verb would act on, from what this window has read (a part not read yet is asked for once). */

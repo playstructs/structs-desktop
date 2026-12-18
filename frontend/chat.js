@@ -421,7 +421,11 @@
     }
     if (r.alpha) {
       var al = el('div', 'sui-resource');
-      al.appendChild(el('span', null, r.alpha));
+      // Grams, as the HUD writes them: the figure, then its unit in small type ("7.54<small>kg</small>").
+      var gm = /^(.*?\d)(\u00b5g|mg|kg|Mg|Gg|Tg|Pg|g)$/.exec(String(r.alpha));
+      var av = el('span', null, gm ? gm[1] : r.alpha);
+      if (gm) { var gu = el('small', 'sui-unit', gm[2]); gu.style.textTransform = 'none'; av.appendChild(gu); }
+      al.appendChild(av);
       al.appendChild(icon('sui-icon-alpha-matter'));
       box.appendChild(al);
     }

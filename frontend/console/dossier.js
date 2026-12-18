@@ -37,8 +37,8 @@
   const named = (name, id, own) => (Shell.named ? Shell.named(name || '', id, own) : name || id);
   /* Where Send lives: the Assets area once it is there, the old Vault tab until then. Either way it carries who to. */
   const sendTo = id => ((Shell.has && Shell.has('assets')) || (Shell.areas && Shell.areas().includes('assets')) ? '#assets/send/to/' : '#energy/vault/to/') + encodeURIComponent(id);
-  /* A2: SEND opens the ONE send ticket over the page (room-guild.js ConsoleSendTicket), never another room. Without it
-     (a window that loads no Guild room) the Send screen is the only way left. */
+  /* A2: SEND opens the ONE send ticket over the page (room-messages.js ConsoleSendTicket), never another room. Without it
+     (a window that loads no Messages code) the Send screen is the only way left. */
   const sendHere = (ui, id, name) => (typeof window.ConsoleSendTicket === 'function' ? window.ConsoleSendTicket(id, name || null, ui && ui.ctx) : Shell.go(sendTo(id)));
   /* The shell owns both doors: the map and the conversation beside the room. */
   const toMap = async id => Shell.map(id);
@@ -696,12 +696,11 @@
   }
   /* A count of five digits and more is shortened to what a row holds: 28,410 is 28.4K. */
   const fitNum = v => (Math.abs(v) >= 1e5 ? K.num(v) : Math.abs(v) >= 1e4 ? (v / 1e3).toFixed(1).replace(/\.0$/, '') + 'K' : int(v));
-  /* An award's figure in a row: shortened, Alpha with its mark; — when it was never read. */
+  /* An award's figure in a row: shortened, Alpha in grams (a reading: "28.41kg"); — when it was never read. */
   function fitFigure(e, t) {
     if (e.unknown) return K.L('—', 'hint');
     if (e.row.fmt !== 'alpha') return K.L(fitNum(e.value), t);
-    const v = Number(e.value) / (e.row.scale || 1e6);
-    return Math.abs(v) >= 1e4 ? K.alphaText(fitNum(v) + 'α', t) : K.alpha(v, t);
+    return K.alpha(Number(e.value) / (e.row.scale || 1e6), t);
   }
   /* A figure in the display face. */
   function bigFigure(value, row, t) {
@@ -1336,7 +1335,7 @@
       } else if (kind === 'provider' && c) {
         const p = c.provider || {};
         badges.push(p.open ? K.B('OPEN') : K.B('CLOSED', 'warning'));
-        a.push(sec('OFFER', K.kv('RATE', num(p.rate_amount) == null ? '—' : K.num(p.rate_amount) + ' ' + K.up(p.denom_label || p.rate_denom || '')), K.kv('POWER', K.up([p.capacity_min_text, p.capacity_max_text].filter(said).join(' – ') || '—')),
+        a.push(sec('OFFER', K.kv('RATE', num(p.rate_amount) == null ? '—' : p.rate_denom === 'ualpha' ? K.alphaWord(p.rate_amount) + ' / KW / BLOCK' : K.num(p.rate_amount) + ' ' + K.up(p.denom_label || p.rate_denom || '')), K.kv('POWER', K.up([p.capacity_min_text, p.capacity_max_text].filter(said).join(' – ') || '—')),
           K.kv('FOR', K.up([p.duration_min_text, p.duration_max_text].filter(said).join(' – ') || '—')), said(c.policy) ? K.kv('ACCESS', K.up(c.policy)) : null));
         acts.push(['OPEN IN THE MARKET', '#energy/market/' + encodeURIComponent(id)]);
       } else if (kind === 'reactor') {

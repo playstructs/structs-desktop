@@ -240,7 +240,7 @@ check('route followed', w.location.hash === '#armada/orders/raid');
     row('drained', '2-223 mined out', '0 left to mine · 412 stored', { label: 'Explore', act: 'explore', args: { player: '1-194', planet_id: '2-223' } }, { room: 'industry' }),
     row('chain_invite', 'Tidewright invites you', 'from Grimsby', { label: 'Accept', act: 'accept', args: { guild_id: '0-2', proposer: '1-77', substation_id: '4-9' } }, { room: 'galaxy', subject: { kind: 'guild', id: '0-2', label: 'Tidewright' } }),
     row('structs_lost', '4 structs lost', '2-223 · Rebuild losses off', { label: 'Rebuild', act: 'build', args: { player: '1-194', planet_id: '2-223', lost: [] } }),
-    row('reactor_jailed', 'Reactor 3-12 jailed', '28.44Kα infused · makes no power', { label: 'Move', act: 'migrate', args: { reactor_id: '3-12', player: '1-194' } }, { room: 'industry' }),
+    row('reactor_jailed', 'Reactor 3-12 jailed', '28.43kg infused · makes no power', { label: 'Move', act: 'migrate', args: { reactor_id: '3-12', player: '1-194' } }, { room: 'industry' }),
     row('over_power', 'Over your power limit', '168.0MW of 166.0MW · short 2.0MW', { label: 'Infuse', act: 'infuse', args: { player: '1-194', short_mw: 2e9 } }, { room: 'industry' }),
   ];
   const fix = {

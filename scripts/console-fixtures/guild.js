@@ -201,15 +201,15 @@
     const base = { act: a.act, signs: [{ msg: a.act === 'mint' ? 'mint' : 'send', count: 1 }], signs_words: (a.act === 'mint' ? 'mint' : 'send') + ' 1 · 1 signature', signatures: 1, steps: [], built_at_block: 2612440, signs_as: signer, signs_as_list: [signer], signers: {} };
     if (a.act === 'mint') {
       const over = args.ualpha > 2400000000;
-      return Object.assign(base, { plan: { label: 'Mint ' + args.amount_token / 1e6 + ' Hydro · ' + args.ualpha / 1e6 + 'α from the treasury', key: 'cmd-enter' },
-        effect: [{ label: 'Orbital Hydro treasury', value: '2.4Kα → ' + (2400 - args.ualpha / 1e6) + 'α' }, { label: 'Supply', value: '120,000 → ' + (120000 + args.amount_token / 1e6).toLocaleString('en-US') }, { label: 'Price', value: '0.068 → 0.066α per token', warn: true }] },
-      over ? { refusal: { words: 'Mint not sent · ' + args.ualpha / 1e6 + 'α of 2.4Kα in the Orbital Hydro treasury', code: 'balance' } } : {});
+      return Object.assign(base, { plan: { label: 'Mint ' + args.amount_token / 1e6 + ' Hydro · ' + args.ualpha / 1e6 + 'g from the treasury', key: 'cmd-enter' },
+        effect: [{ label: 'Orbital Hydro treasury', value: '2,400 → ' + (2400 - args.ualpha / 1e6).toLocaleString('en-US') + 'g' }, { label: 'Supply', value: '120,000 → ' + (120000 + args.amount_token / 1e6).toLocaleString('en-US') }, { label: 'Price', value: '0.068 → 0.066g per token', warn: true }] },
+      over ? { refusal: { words: 'Mint not sent · ' + (args.ualpha / 1e6).toLocaleString('en-US') + 'g of 2,400g in the Orbital Hydro treasury', code: 'balance' } } : {});
     }
     if (a.act === 'fund') {
       const options = [{ id: ME, kind: 'vault', name: 'You', balance_ualpha: 2418000000, foreign: false, owner_name: null, can_pay: true, signs_as: Object.assign({ held: true }, signer) },
         { id: '0-16', kind: 'treasury', name: 'North Ring', balance_ualpha: null, foreign: false, owner_name: 'Sable', can_pay: false, none_held: { none_held: true, object: '0-16', who_can: '1-12', who_name: 'Sable', right: 'Treasury', words: 'needs Sable (Treasury on 0-16)' } }];
-      return Object.assign(base, { plan: { label: 'Fund Orbital Hydro ' + (args.ualpha || 0) / 1e6 + 'α · from your vault', key: 'cmd-enter' }, effect: [{ label: 'Orbital Hydro treasury', value: '2.4Kα → ' + (2400 + (args.ualpha || 0) / 1e6) + 'α' }, { label: 'You', value: '2.42Kα → ' + (2418 - (args.ualpha || 0) / 1e6) + 'α' }],
-        from: ME, can_pay: 1, options }, args.ualpha ? {} : { refusal: { words: 'Fund Orbital Hydro not sent · 0α', code: 'zero' } });
+      return Object.assign(base, { plan: { label: 'Fund Orbital Hydro ' + (args.ualpha || 0) / 1e6 + 'g · from your vault', key: 'cmd-enter' }, effect: [{ label: 'Orbital Hydro treasury', value: '2,400 → ' + (2400 + (args.ualpha || 0) / 1e6) + 'g' }, { label: 'You', value: '2,418 → ' + (2418 - (args.ualpha || 0) / 1e6) + 'g' }],
+        from: ME, can_pay: 1, options }, args.ualpha ? {} : { refusal: { words: 'Fund Orbital Hydro not sent · 0g', code: 'zero' } });
     }
     const to = (args.to || [])[0] || {};
     return Object.assign(base, { plan: { label: 'Send ' + to.amount / 1e6 + ' · ' + to.to + ' · from Orbital Hydro treasury', key: 'cmd-enter' }, effect: [{ label: 'Orbital Hydro treasury', value: '64,000 → ' + (64000 - to.amount / 1e6).toLocaleString('en-US') }, { label: 'Tern', value: '+' + to.amount / 1e6 }], balance: 64000000000 });
@@ -236,8 +236,8 @@
   const founding = { state: null };
   const foundPreview = c => {
     const short = c.name === 'Poor Guild';
-    return { ok: !short, problems: short ? ['your vault holds 1.2α; founding needs 21.12α'] : [], warnings: [],
-      issues: short ? [{ level: 'block', text: 'your vault holds 1.2α; founding needs 21.12α', fix: 'vault' }] : [{ level: 'warn', text: 'no guild server named: members find you by id', fix: 'signup' }],
+    return { ok: !short, problems: short ? ['your vault holds 1.2g; founding needs 21.12g'] : [], warnings: [],
+      issues: short ? [{ level: 'block', text: 'your vault holds 1.2g; founding needs 21.12g', fix: 'vault' }] : [{ level: 'warn', text: 'no guild server named: members find you by id', fix: 'signup' }],
       choices: Object.assign({ tag: (c.tag || 'DOCK'), members: 5, policy: 'application', hosting: 'none' }, c),
       founder: { player_id: ME, guild_id: G, rank: 3, owns: null, vault_ualpha: short ? '1200000' : '2418000000', replicants_stay: 182, draw_mw: 141000, capacity_mw: 0, spare_mw: 0, substation_now: '4-9', share_now_mw: 166000, moves: true, substation_after: 'new', share_after_mw: 16350000, online_after: true, unpowered_steps: 0, by_founder: false, primary: { guild_id: G, rank: 3, substation: '4-9', share_mw: 166000, draw_mw: 141000 }, founder_new: null },
       reactor: { id: '3-1', moniker: 'val', jailed: false, bonded: true, commission: 0.04, tokens: '1.2e12', guilds: [G], validator_fee: 0.05, website: '', owner: '1-1', infusers: 40, rank: 1, share: 0.3 }, reactors: [],
@@ -326,7 +326,7 @@
       { bucket: '2026-12-10T11:00:00Z', minted: 5000000000, burned: 0, infused: 0, supply: 120000000000, minted_exact: '5000000000', burned_exact: '0', infused_exact: '0', supply_exact: '120000000000' }] }),
     mcp_alpha_stores: { guilds: [store] },
     mcp_ticket_preview: ticket,
-    mcp_ticket_sign: a => ({ ok: true, key: a.act + '-1', result: { words: a.act === 'mint' ? 'Minted ' + a.args.amount_token / 1e6 + ' Hydro' : a.act === 'fund' ? 'Funded Orbital Hydro ' + a.args.ualpha / 1e6 + 'α' : 'Sent from Orbital Hydro treasury', block: 2612441, signed_at_block: 2612441 }, steps: [{ msg: 'send', done: true }] }),
+    mcp_ticket_sign: a => ({ ok: true, key: a.act + '-1', result: { words: a.act === 'mint' ? 'Minted ' + a.args.amount_token / 1e6 + ' Hydro' : a.act === 'fund' ? 'Funded Orbital Hydro ' + a.args.ualpha / 1e6 + 'g' : 'Sent from Orbital Hydro treasury', block: 2612441, signed_at_block: 2612441 }, steps: [{ msg: 'send', done: true }] }),
     mcp_signer_for: Object.assign({ held: true }, signer, { right: null, via: 'owner', words: 'You · 1-194 · your vault' }),
     mcp_inventory: a => ({ player: { player_id: a.player, index: null, name: 'You', address: 'structs1you', vault_address: 'structs1vault', pfp_attrs: null }, assets: [
       { denom: 'ualpha', amount: 2418000000, amount_exact: '2418000000', sendable: true, base_name: 'μg Alpha', display_name: 'Alpha', exponent: 6, guild_id: '', guild_tag: '' },
@@ -483,7 +483,7 @@
       else if (byNew && picked.access !== 'owner') problems.push(picked.id + ': a founder can only be handed a substation you own');
       else if (picked.access === 'none') problems.push(picked.id + ': you hold no substation_connection grant');
     } else if (c.substation === 'none') warnings.push('no entry substation: joiners get no connection until you set one');
-    if (c.name === 'Poor Guild') problems.push('your vault holds 1.2α; founding needs 2α');
+    if (c.name === 'Poor Guild') problems.push('your vault holds 1.2g; founding needs 2g');
     if (c.hosting === 'self' && !/^https:\/\/\S{8,}$/.test(c.endpoint)) problems.push('self-hosted: give the https URL your guild.json will be served from');
     if (c.hosting !== 'self') warnings.push('no sign-up site: new players can only join from a client that already plays');
     const route = c.substation === 'none' ? 'none' : /^4-/.test(c.substation) ? 'existing' : 'personal', grant = byNew && !!picked && picked.access === 'owner';

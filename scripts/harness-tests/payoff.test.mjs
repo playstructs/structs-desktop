@@ -35,7 +35,7 @@ const calls = (cmd) => invokes.filter((c) => c.cmd === cmd);
 console.log('— the words (pure; the landing band and the cards share them)');
 const W = w.Payoff.words;
 check('`3,900 ore taken · his store emptied` (ore is ore: never priced in α)', W.oreTaken(3900, true, 'his') === '3,900 ore taken · his store emptied');
-check('`4,033 ore to refine · about 1 α a day at this hash`', W.queue(4033, 1) === '4,033 ore to refine · about 1 α a day at this hash', W.queue(4033, 1));
+check('`4,033 ore to refine · about 1g of Alpha a day at this hash`', W.queue(4033, 1) === '4,033 ore to refine · about 1g of Alpha a day at this hash', W.queue(4033, 1));
 check('…no refinery read: the pace is absent, never invented', W.queue(4033, null) === '4,033 ore to refine' && W.pace(0) === null);
 check('`~11 h of refining lost · he took his Refinery offline at 375` (6,710 blocks at 5.9 s)',
   W.ownAct({ kv: { blocks: 6710, block_ms: 5900, type: 'Ore Refinery', work: 'refining', at: 2591375, destroyed: false } }) === '~11 h of refining lost · he took his Refinery offline at 375');

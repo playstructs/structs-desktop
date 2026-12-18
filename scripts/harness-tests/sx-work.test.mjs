@@ -141,7 +141,7 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
   check('a percentile the backend withheld is a dash', /CPU\s*3\s*640 MS\s*—/.test(t));
   check('the Cluster counts are the backend readings', /SENT FOR YOU\s*31\s*THIS SESSION/.test(t) && /SOLVED HERE\s*41\s*24 HOURS/.test(t) && /REFUSED\s*2/.test(t) && w.document.querySelectorAll('#workspace .sx-grid > .bx.sx-stat').length === 4, t);
   const rec = [...ws(w).querySelectorAll('.sx-sec')].find(s => /CLUSTER · LATELY/.test(s.firstChild.textContent)), lines = [...rec.lastChild.children].map(r => r.textContent.replace(/\s+/g, ' '));
-  check('the record is rows of when, what, which object and who', lines.length === 6 && /^\d+ S ?RECEIVED ?NEW CALDER ?FROM ?TERN$/.test(lines[0]) && /SOLVED ?NEGA HALVOR ?FOR ?TERN$/.test(lines[1]) && /SENT ?OYMOP MAJOR ?TO ?CLUSTER$/.test(lines[2]) && /USED ?PROXIMA THRUN ?BY ?TERN$/.test(lines[4]) && /OWED ?OYMOP MAJOR ?TO ?ILEX ?2α$/.test(lines[5]), lines.join(' | '));
+  check('the record is rows of when, what, which object and who', lines.length === 6 && /^\d+ S ?RECEIVED ?NEW CALDER ?FROM ?TERN$/.test(lines[0]) && /SOLVED ?NEGA HALVOR ?FOR ?TERN$/.test(lines[1]) && /SENT ?OYMOP MAJOR ?TO ?CLUSTER$/.test(lines[2]) && /USED ?PROXIMA THRUN ?BY ?TERN$/.test(lines[4]) && /OWED ?OYMOP MAJOR ?TO ?ILEX ?2g$/.test(lines[5]), lines.join(' | '));
   check('a refusal keeps the chain reason', /REFUSED ?OYMOP MAJOR ?FROM ?ILEX ?STRUCT IS OFFLINE$/.test(lines[3]) && !!rec.querySelector('.sui-badge.sui-mod-destructive'), lines[3]);
   check('no record row shows the backend sentence or a transaction hash', !/spent|contribution|8A909CFD|pheral/i.test(rec.textContent), rec.textContent);
   rec.querySelectorAll('a')[0].click(); await settle(w);
@@ -154,7 +154,7 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
   const t = text(w);
   check('everyone this machine works with is listed', /TERN\s*1 NOW\s*57\s*88\s*HASHING/.test(t) && /MARROW\s*—\s*35/.test(t) && /ILEX\s*—\s*—\s*212/.test(t), t);
   check('session readings and Orders come from the backend', /SOLVED FOR OTHERS\s*92/.test(t) && /SENT FOR YOU\s*31/.test(t) && /HASHING\s*\d/.test(t) && /LAST PASS\s*\d+ (S|MIN)/.test(t) && /REFUSED\s*2/.test(t) && /WORK ORDER\s*RUNNING/.test(t) && /SIGN ORDER\s*HOLDING/.test(t));
-  check('what is owed is summed from unsettled credits', /OWED\s*2α/.test(t));
+  check('what is owed is summed from unsettled credits', /OWED\s*2g/.test(t));
   {
     /* REVIEW_2 D14 + A4. */
     const sess = [...ws(w).querySelectorAll('.sx-sec')].find(x => x.firstChild.textContent === 'THIS SESSION');
@@ -321,7 +321,7 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
 /* ── Contributions ──────────────────────────────────────────────────────── */
 {
   const w = await open('#cluster/cluster/links');
-  check('contributions are listed with their bounty', /ORBITAL HYDRO\s*ORBITAL HYDRO\s*ON\s*0\.00025α/.test(text(w)) && /TERN\s*TERN\s*ON\s*—/.test(text(w)), text(w));
+  check('contributions are listed with their bounty', /ORBITAL HYDRO\s*ORBITAL HYDRO\s*ON\s*250\u00b5g/.test(text(w)) && /TERN\s*TERN\s*ON\s*—/.test(text(w)), text(w));
   {
     /* T1 (round 3): "1-271 TO 1-271". A contribution stored under a replicant's id is named for the replicant; the id is on the title. */
     const row = [...ws(w).querySelectorAll('tbody tr')].find(r => /BEVERLY/.test(r.textContent)), who = row && row.querySelector('td a.el');
@@ -359,17 +359,17 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
 {
   const w = await open('#cluster/cluster/bounty');
   const t = text(w);
-  check('bounty shows what is owed and to whom', /OWED · 2/.test(t) && /TERN\s*MINE\s*OYMOP MAJOR\s*1\.75α\s*1\.75α/.test(t) && /ILEX\s*MINE\s*OYMOP MAJOR\s*0\.5α\s*0\.25α/.test(t), t);
+  check('bounty shows what is owed and to whom', /OWED · 2/.test(t) && /TERN\s*MINE\s*OYMOP MAJOR\s*1\.75g\s*1\.75g/.test(t) && /ILEX\s*MINE\s*OYMOP MAJOR\s*500mg\s*250mg/.test(t), t);
   /* W2: the Cluster tab's count and this list say the same thing in the same words; an empty list is "from others", not "none offered". */
   check('the bounty list is others\' offers, counted', /OTHERS OFFER · 1/.test(t) && !/BOUNTIES IN THE CLUSTER/.test(t));
   const none = await open('#cluster/cluster/bounty', { crew_links: Object.assign(await fixture(w, 'crew_links'), { rates: [] }) });
   check('with none from others it says so, without denying your own', /OTHERS OFFER · 0\s*NO BOUNTY FROM OTHERS/.test(text(none)) && !/NO BOUNTIES OFFERED/.test(text(none)));
   check('a settled credit is not owed', !/5-12/.test(t));
-  check('bounties offered in the Cluster are listed', /MARROW\s*0\.0004α\s*2α/.test(t));
-  /* #60: Alpha terms are typed in α, the unit OTHERS OFFER is in (250 μα = 0.00025 α); ROUND · SECONDS stays a number. */
-  check('#60 the terms are the contribution\'s own, in α', ws(w).querySelector('input[aria-label="PER DIFFICULTY"]').value === '0.00025' && ws(w).querySelector('input[aria-label="LIMIT EACH"]').value === '5' && ws(w).querySelector('input[aria-label="ROUND · SECONDS"]').value === '3600' && /TERMS/.test(t) && !/MICRO ALPHA/.test(t), t);
+  check('bounties offered in the Cluster are listed', /MARROW\s*400\u00b5g\s*2g/.test(t));
+  /* #60: Alpha terms are typed in grams, the unit OTHERS OFFER is in (250 µg = 0.00025 g); ROUND · SECONDS stays a number. */
+  check('#60 the terms are the contribution\'s own, in grams', ws(w).querySelector('input[aria-label="PER DIFFICULTY"]').value === '0.00025' && ws(w).querySelector('input[aria-label="LIMIT EACH"]').value === '5' && ws(w).querySelector('input[aria-label="ROUND · SECONDS"]').value === '3600' && /TERMS/.test(t) && !/MICRO ALPHA/.test(t), t);
   await press(w, 'SETTLE 2');
-  check('settling shows who is sent what before anything moves', /1-61\s*1\.75α/.test(float(w).textContent) && /1-322\s*0\.25α/.test(float(w).textContent) && calls(w, 'crew_settle').length === 0, float(w).textContent);
+  check('settling shows who is sent what before anything moves', /1-61\s*1\.75g/.test(float(w).textContent) && /1-322\s*250mg/.test(float(w).textContent) && calls(w, 'crew_settle').length === 0, float(w).textContent);
   await sign(w, 'SEND');
   check('settle names the contribution', calls(w, 'crew_settle').length === 1 && calls(w, 'crew_settle')[0].args.roomId === ROOM && /2 SENT/.test(float(w).textContent));
   await press(w, 'DONE', float(w));
@@ -381,7 +381,7 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
   check('a term that is not a number is stopped', !float(w) && /PER DIFFICULTY · ENTER A NUMBER/.test(text(w)));
   ws(w).querySelector('input[aria-label="PER DIFFICULTY"]').value = '0.0003';
   await press(w, 'SAVE TERMS');
-  check('changed terms are shown before saving, in α', /PER DIFFICULTY\s*0\.00025α\s*→\s*0\.0003α/.test(float(w).textContent) && calls(w, 'crew_reward_edit').length === 0, float(w).textContent);
+  check('changed terms are shown before saving, in grams', /PER DIFFICULTY\s*250\u00b5g\s*→\s*300\u00b5g/.test(float(w).textContent) && calls(w, 'crew_reward_edit').length === 0, float(w).textContent);
   await sign(w, 'SAVE TERMS');
   const e = calls(w, 'crew_reward_edit');
   check('terms are saved with what they were and what they become', e.length === 1 && e[0].args.edit.operator === '1-194' && e[0].args.edit.room === ROOM && e[0].args.edit.before.rate_per_difficulty === 250 && e[0].args.edit.after.rate_per_difficulty === 300 && e[0].args.edit.after.enabled === true, JSON.stringify(e));
@@ -532,7 +532,7 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
   const row = id => { const r = [...ws(w).querySelectorAll('tbody tr')].find(x => x.textContent.includes(id) || (x.cells[0] && x.cells[0].firstChild && String(x.cells[0].firstChild.title || '').split(' · ')[0] === id)); return r ? r.textContent.replace(/\s+/g, ' ') : ''; };
   const t = text(w);
   check('R2 queue: WORTH is a column of the queue', /PROOFFORSTAGEWORTHZEROSNEXT/.test(t), t.slice(0, 300));
-  check('R2 queue: a mine pays an ore, a refine an Alpha, a raid the victim\'s stored ore, a build its struct', /\+1 ORE/.test(row('5-31')) && /\+1/.test(row('5-32')) && /α/.test(row('5-32')) && /212 ORE PRIZE/.test(row('KORRIN') || row('2-8812') || t) && /STARFIGHTER/.test(row('5-60')), [row('5-31'), row('5-32'), row('5-60')].join(' | '));
+  check('R2 queue: a mine pays an ore, a refine an Alpha, a raid the victim\'s stored ore, a build its struct', /\+1 ORE/.test(row('5-31')) && /\+1g/.test(row('5-32')) && !/\u03b1/.test(row('5-32')) && /212 ORE PRIZE/.test(row('KORRIN') || row('2-8812') || t) && /STARFIGHTER/.test(row('5-60')), [row('5-31'), row('5-32'), row('5-60')].join(' | '));
   check('R2 queue: a proof whose owner is dark says OWNER DARK, with no time to wait for', /OWNER DARK/.test(row('5-44')) && !/1M/.test(row('5-44')) && calls(w, 'mcp_proof_worth').length >= 1, row('5-44'));
   const f = await open('#cluster/queue', { mcp_proof_worth: refuse('the engine is restarting') }); await settle(f, 60);
   check('R2 queue: a failed worth read leaves WORTH as —, the queue still draws', /PROOFFORSTAGEWORTH/.test(text(f)) && !/ORE PRIZE|OWNER DARK/.test(text(f)) && /MINE ·/.test(text(f)));

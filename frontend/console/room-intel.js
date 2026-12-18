@@ -30,12 +30,13 @@
   const int = v => (fin(v) ? Math.round(Number(v)).toLocaleString('en-US') : '—');
   const big = v => (fin(v) ? K.num(v) : '—');
   const short = v => (fin(v) && Math.abs(Number(v)) >= 10000 && Math.abs(Number(v)) < 1e5 ? (Number(v) / 1e3).toFixed(1) + 'K' : big(v));
-  /* An Alpha amount that arrives in μAlpha: the figure and the α mark (K.alpha), or — when there is no reading. */
-  const alpha = (u, t) => (fin(u) ? K.alpha(Number(u) / 1e6, t) : '—');
-  /* A tile whose large figure is Alpha: the display number, then the mark that keeps its case. */
+  /* An Alpha amount that arrives in μAlpha: in grams (K.grams), or — when there is no reading. */
+  const alpha = (u, t) => (fin(u) ? K.grams(u, t) : '—');
+  /* A tile whose large figure is Alpha (v in Alpha = grams): the display number, then its unit in small type. */
   function alphaStat(label, v, sub, t) {
-    const b = K.stat(label, fin(v) ? short(v) : '—', sub, t);
-    if (fin(v)) { const m = K.el('span', 'sx-a', '\u03b1'); m.setAttribute('aria-hidden', 'true'); b.children[1].append(m); b.children[1].setAttribute('aria-label', short(v) + ' Alpha'); }
+    const g = fin(v) ? K.alpha(v) : null, unit = g && g.querySelector('.sx-g');
+    const b = K.stat(label, unit ? g.firstChild.nodeValue : '—', sub, t);
+    if (unit) { b.children[1].append(unit); b.children[1].setAttribute('aria-label', g.getAttribute('aria-label')); }
     return b;
   }
   /* A power reading (milliwatts) as a short number and its unit, for a tile that shows the unit under the number.
@@ -86,7 +87,7 @@
   const head = (backText, backHash, ...kids) => K.row(K.back(backText, backHash), ...kids);
   /* A bar with its name and figure over it. The name is read whole: a long one (a guild's) wraps under itself and the
      figure keeps to the line's end. A name the pixel face cannot draw (Hangul, kana) is set in the reading face. */
-  const PIXEL = /^[\u0020-\u024f\u2010-\u2027\u03b1\u03bc]*$/;
+  const PIXEL = /^[\u0020-\u024f\u2010-\u2027\u03bc]*$/;
   const meter = (name, value, pct, color) => {
     const n = PIXEL.test(String(name)) ? K.whole(name) : (t => { t.classList.add('gd-name'); t.title = String(name); return t; })(K.T(String(name)));
     const top = K.tight(n, K.sp(), K.L(value, 'hint')); top.classList.add('in-meter');
@@ -881,13 +882,21 @@
   const lineTone = l => (onUs(l) ? 'destructive' : l.severity === 'important' ? 'warning' : '');
   /* The backend writes each line as a sentence. Its internal words are put the way the Console says them. */
   /* An optional plural the backend left open, "4 player(s)", is closed by its number: 1 PLAYER, 4 PLAYERS. */
-  const plural = text => text.replace(/(\d[\d,.]*)(\s*[α]?\s+)((?:[A-Za-z/:'-]+ ){0,2}?)([A-Za-z]+)\((s|es)\)/g, (m, n, gap, mid, word, tail) => n + gap + mid + word + (Number(n.replace(/,/g, '')) === 1 ? '' : tail)).replace(/\((s|es)\)/g, '$1');
+  const plural = text => text.replace(/(\d[\d,.]*)(\s*(?:\u00b5g|mg|kg|Mg|g)?\s+)((?:[A-Za-z/:'-]+ ){0,2}?)([A-Za-z]+)\((s|es)\)/g, (m, n, gap, mid, word, tail) => n + gap + mid + word + (Number(n.replace(/,/g, '')) === 1 ? '' : tail)).replace(/\((s|es)\)/g, '$1');
   const SAY = [[/ → cleared[;,]? \(?falls back to its role(?:'s built-in)?\)?/gi, ' → its role'], [/\bvirtual player(s?)\b/gi, 'Replicant$1'], [/\bprofile\b/gi, 'behaviour'], [/\btx\b/gi, 'signing'], [/\bcrew\b/gi, 'Cluster'], [/\bpherals?\b/gi, 'Cluster member'], [/\bweb dashboard\b/gi, 'web board']];
   const said = text => SAY.reduce((t, [re, to]) => t.replace(re, to), plural(String(text == null ? '' : text)));
-  const ALPHA_IN = /(\d[\d,]*(?:\.\d+)?)\s*([KMB])?\s*α/gi, SCALE = { K: 1e3, M: 1e6, B: 1e9 };
-  const alphaOf = m => Number(m[1].replace(/,/g, '')) * (SCALE[(m[2] || '').toUpperCase()] || 1);
+  /* An Alpha amount in a line's words is grams ("25g", "1.20kg"; an older line's "25α" is read as grams first). */
+  const GRAMS = '(\\d[\\d,]*(?:\\.\\d+)?)\\s?(\\u00b5g|\\u03bcg|mg|kg|Mg|Gg|Tg|Pg|g)(?![A-Za-z\\u00b5\\u03bc])';
+  const ALPHA_IN = new RegExp(GRAMS, 'g');
+  const alphaOf = m => { const u = window.StructsUnits ? window.StructsUnits.parseGrams(m[1] + m[2]) : null; return u == null ? NaN : u / 1e6; };
   /* The Alpha a line says it moved: the first amount in its words. */
-  function moved(l) { ALPHA_IN.lastIndex = 0; const m = ALPHA_IN.exec(String((l && l.words) || '')); return m && Number.isFinite(alphaOf(m)) ? alphaOf(m) : null; }
+  /* (Ore is grams too: a figure followed by "ore" is not Alpha.) */
+  function moved(l) {
+    const src = K.gramsIn(String((l && l.words) || '')); let m;
+    ALPHA_IN.lastIndex = 0;
+    while ((m = ALPHA_IN.exec(src))) if (!/^\s*(?:of\s+)?(?:alpha\s+)?ore\b/i.test(src.slice(m.index + m[0].length)) && Number.isFinite(alphaOf(m))) return alphaOf(m);
+    return null;
+  }
   /* Who is behind an id, from the names the backend sent with the lines (feed.rs names_for): a player by name, a
      planet or fleet by its owner, a struct by what it is, a guild by name. The id is kept where it tells two
      things apart (a planet, a struct); a bare id is shown only when nothing is known. */
@@ -902,17 +911,17 @@
     if (kind === '5') return (n.type ? K.structName(n.type) + ' ' : '') + id;
     return id;
   }
-  /* A line's words in the label face, whole (it wraps; nothing is cut): every Alpha amount is drawn by K.alpha and
+  /* A line's words in the label face, whole (it wraps; nothing is cut): every Alpha amount is drawn in grams (K.alphaText) and
      every id says who is behind it. The sentence as the backend wrote it is the title. */
-  const WORD_IN = /(\d[\d,]*(?:\.\d+)?)\s*([KMB])?\s*α|(?<![\w.-])(\d{1,2}-\d{1,9})(?![\w-])/gi;
+  const WORD_IN = new RegExp(GRAMS + '|(?<![\\w.-])(\\d{1,2}-\\d{1,9})(?![\\w-])', 'g');
   function sentence(text, t, names) {
-    const src = said(text), out = K.whole('', t); let at = 0, m;
+    const src = said(K.gramsIn(text)), out = K.whole('', t); let at = 0, m;
     out.textContent = '';
     WORD_IN.lastIndex = 0;
     while ((m = WORD_IN.exec(src))) {
       out.append(src.slice(at, m.index));
       if (m[3]) { const w = idWord(m[3], names), lead = w.split(' · ')[0]; whole(out, w !== m[3] && !/^\d/.test(lead) && src.toUpperCase().includes(m[3].startsWith('5-') ? w.slice(0, -m[3].length).trim() : lead) ? m[3] : w); }
-      else out.append(K.alpha(alphaOf(m), t));
+      else out.append(K.alphaText(m[1] + m[2], t));
       at = m.index + m[0].length;
     }
     out.append(src.slice(at));

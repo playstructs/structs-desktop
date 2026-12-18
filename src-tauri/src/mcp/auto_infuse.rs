@@ -441,7 +441,7 @@ mod tests {
 
     #[test]
     fn its_line_is_order_infuse_with_power_as_its_door() {
-        let l = infuse_line("infused 1.5α into reactor 3-14".into(), "1-195");
+        let l = infuse_line("infused 1.50g into reactor 3-14".into(), "1-195");
         assert_eq!((l.actor, l.order.as_deref()), (crate::mcp::feed::Actor::Order, Some("Infuse")));
         assert!(l.refs.iter().any(|r| r.id == "1-195"));
     }

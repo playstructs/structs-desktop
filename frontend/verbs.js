@@ -25,7 +25,7 @@
 //                                 charged act); a verb whose cost is above it dims
 //                chargeWho:'Vesk' the battery's owner, for the reason words
 //                agreements:n, agreementEnds:'‹time›'   a provider's open agreements
-//                infused:n        α this viewer has infused in a reactor
+//                infused:n        Alpha this viewer has infused in a reactor
 //                isCommand        the struct is a Command Ship (Move; Deactivate under ⋯)
 //                stealth          the struct's type has stealth systems
 //                gate: { csOffline, fleetAway, blocker, canMove, canAttack }
@@ -293,7 +293,7 @@
       var n = Number(st.agreements);
       return n + (n === 1 ? ' agreement' : ' agreements') + (st.agreementEnds ? ' · ends ' + st.agreementEnds : '');
     }
-    if (kind === 'reactor' && v.key === 'defuse' && st.infused != null && !(Number(st.infused) > 0)) return '0 α infused';
+    if (kind === 'reactor' && v.key === 'defuse' && st.infused != null && !(Number(st.infused) > 0)) return '0g infused';
     if (v.charge && st.charge != null && isFinite(Number(st.charge)) && Number(st.charge) < v.charge) {
       var lvl = chargeLevel(Number(st.charge));
       return 'charge ' + (st.chargeWho ? st.chargeWho + ' ' : '') + lvl + ' of 5';

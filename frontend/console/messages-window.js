@@ -91,9 +91,53 @@
   }
   function layoutOf(f) {
     const w = f.host.clientWidth || 9999, wide = f.host.classList.contains('mw-wide');
-    f.host.classList.toggle('mw-no-ctx', !wide && w < 800 && !f.thread);
+    /* A small window (under 1152 px, drawn at ×1) keeps the conversation readable: the context column folds behind
+       the head's PEOPLE / PROFILE act (Discord's member list), opened again by it. */
+    const small = typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 1151px)').matches;
+    f.host.classList.toggle('mw-small', small);
+    const hadCtx = !f.host.classList.contains('mw-no-ctx');
+    f.host.classList.toggle('mw-no-ctx', !wide && (w < 800 || (small && !f.ctxOpen)) && !f.thread);
+    /* A column that just came back was measured while hidden: its fitted names (ChatCards.fitDown) measure again now. */
+    if (!hadCtx && !f.host.classList.contains('mw-no-ctx') && window.ChatCards && window.ChatCards.refit) setTimeout(() => window.ChatCards.refit(), 0);
     f.host.classList.toggle('mw-no-rail', w < 660);
+    /* A full-size layout (the window's own scale keeps it 900–1100 px wide): the conversations and the context take
+       their wider measure. */
+    f.host.classList.toggle('mw-roomy', w >= 900 && w < 9999);
     if (f.foot) f.foot.hidden = w >= 660;
+    fitHead(f);
+  }
+  /* The head's acts keep their words while the name has the room for one line beside them; when it would not, the
+     words give way (each act keeps its icon, its name and its title). */
+  function fitHead(f) {
+    const nav = f.talk && f.talk.top.querySelector('.mw-head'), name = nav && nav.querySelector('[data-head]');
+    if (!nav || !name || f.talk.top.hidden) return;
+    const left = nav.querySelector('.mw-head-left'), topic = nav.querySelector('[data-topic]');
+    const wraps = n => { if (!n) return false; const lh = parseFloat(getComputedStyle(n).lineHeight) || 0; return lh > 0 && n.offsetHeight > lh * 1.5; };
+    const crowded = () => nav.scrollWidth > nav.clientWidth + 1 || (left && left.scrollWidth > left.clientWidth + 1) || wraps(name);
+    /* The name keeps one line, and the acts keep their names, wherever both can (R7-7): first the name steps down a
+       size with the names kept; only if that is not enough do the names give way to icons (the name back at its own
+       size), then the name steps down again, then to the chrome's size; only then may it wrap. The topic may take a
+       second line before anything gives way; a third line makes the names give way (R4-11). */
+    const lines = n => { if (!n) return 0; const lh = parseFloat(getComputedStyle(n).lineHeight) || 0; return lh > 0 ? Math.round(n.offsetHeight / lh) : 0; };
+    const bad = () => crowded() || lines(topic) > 2;
+    nav.classList.remove('mw-terse', 'mw-head-small', 'mw-head-smaller');
+    dots(topic);
+    if (bad()) {
+      nav.classList.add('mw-head-small');
+      if (bad()) {
+        nav.classList.remove('mw-head-small'); nav.classList.add('mw-terse');
+        if (crowded()) nav.classList.add('mw-head-small');
+        if (crowded()) nav.classList.add('mw-head-smaller');
+      }
+    }
+    dots(topic);
+  }
+  /* A separator that a line break left at the start of a line is not drawn (it would read as a list bullet). */
+  function dots(topic) {
+    if (!topic || !topic.offsetWidth) return;
+    /* The shared pass (ChatCards.dots): a dot that would start a line is hidden and its word held at the line's start,
+       with no reflow and no indent; a dot in mid-line is never touched. */
+    if (window.ChatCards && window.ChatCards.dots) window.ChatCards.dots(topic, '.mw-dot', 'mw-dot-off', 'cc-break');
   }
 
   /* ── The rail ─────────────────────────────────────────────────────────── */
@@ -171,7 +215,8 @@
   function cat(f, key, label, n) {
     const shut = folded.has(key), a = K.el('a', 'mw-cat'); a.href = '#'; a.dataset.cat = key; a.setAttribute('role', 'button');
     a.setAttribute('aria-expanded', String(!shut)); a.setAttribute('aria-label', label + ', ' + n + ', ' + (shut ? 'show' : 'hide'));
-    put(a, K.ic(shut ? 'caret-right' : 'caret-down', 'sm', 'text-hint'), K.L(label, 'hint'), K.sp(), K.L(String(n), 'hint'));
+    /* A quiet header: the caret, the group's name and its count in the hint tone, small. */
+    put(a, K.ic(shut ? 'caret-right' : 'caret-down', 'sm', 'text-hint'), K.el('span', 'sui-text-label mw-cat-name', label), K.sp(), K.el('span', 'sui-text-label mw-cat-n', String(n)));
     a.addEventListener('click', e => {
       e.preventDefault();
       if (folded.has(key)) folded.delete(key); else folded.add(key);
@@ -187,31 +232,44 @@
     const card = obj ? (hub.refs.get(obj) || {}).card : null, raided = !!(card && card.kind === 'planet' && card.raided);
     const a = K.el('a', 'mw-ch'); a.href = '#'; a.dataset.room = room.room_id;
     if (on) { a.setAttribute('aria-current', 'true'); a.classList.add('mw-on'); }
+    /* One line per conversation: what it is (a person's face with their presence on its corner, an object's mark, a
+       room's #), its name, its count. */
     const st0 = direct && hub.known ? M.presenceOf(room.player_id) : null;
-    const lead = direct ? K.dot(st0 || 'off') : obj ? K.ic(obj[0] === '2' ? 'planet' : 'fleet-tile', 'sm', raided ? 'accent-destructive' : on ? 'accent-primary' : 'text-hint') : null;
-    if (direct && !hub.known) lead.classList.add('mw-dot-none');
-    /* A row is one line (the design's ch()). A long name has no room for a count beside it: it is drawn without one
-       (the rail carries the count), amber when it named you. Only a name too long for the column at all wraps, between
-       its words — it is never cut. */
+    const lead = K.el('span', 'mw-lead');
+    if (direct) {
+      const d = K.dot(st0 || 'off'); if (!hub.known) d.classList.add('mw-dot-none');
+      put(lead, M.pp(room.player_id, room.pfp_attrs || null, 16), d);
+      lead.classList.add('mw-lead-face');
+    } else if (obj) put(lead, K.ic(obj[0] === '2' ? 'planet' : 'fleet-tile', 'sm', raided ? 'accent-destructive' : on ? 'accent-primary' : 'text-hint'));
+    /* A long name has no room for a count beside it: it is drawn without one (the rail carries the count), amber when
+       it named you. Only a name too long for the column at all wraps, between its words — it is never cut. */
     const long = full.length > 13 && (n > 0 || !!room.mention), amber = !!room.mention && long && !on;
-    const tone = them ? 'destructive' : raided ? 'destructive' : amber ? 'warning' : on || n ? 'primary' : room.muted || quiet ? 'hint' : null;
+    /* A person's row is in their side's colour (teal means a guild-mate, as everywhere); unread is the count beside it. */
+    const tone = them ? 'destructive' : raided ? 'destructive' : amber ? 'warning' : direct ? (M.sideTone(room.player_id) || (room.muted || quiet ? 'hint' : null)) : room.muted || quiet ? 'hint' : on || n ? null : 'hint';
     const name = M.wrap1(full, tone); name.classList.add('mw-name');
     if (full.length <= 16) name.classList.add('mw-one');
-    name.title = obj && !full.includes(obj) ? full + ' · ' + obj : full;
     const invited = room.invited && !room.joined;
     const badge = invited || long ? null : room.mention ? K.B('@' + (n || 1), 'warning') : n ? K.B(n > 99 ? '99+' : String(n)) : null;
-    const top = css(K.tight(lead, name, badge), { gap: 'var(--spacing-xs)', alignItems: 'flex-start' });
+    /* (A room's own # stands where a face or a mark stands.) */
+    const top = K.tight(lead.firstChild ? lead : null, name, badge);
     top.classList.add('mw-ch-top');
     put(a, top);
-    /* What tells two of one name apart and the room's state, small, under the name (state is words, not a box). */
-    const meta = [apart, obj && !full.includes(obj) ? (obj[0] === '2' ? 'PLANET ' : 'FLEET ') + obj : '', invited ? 'INVITED' + (room.invited_by ? ' · FROM ' + K.up(M.nameOf(room.invited_by)) : '') : '', room.muted ? 'MUTED' : '', quiet === 'stale' ? 'STALE' : quiet === 'empty' ? 'NO MESSAGES' : ''].filter(Boolean).join(' · ');
-    if (meta) put(a, K.el('span', 'sui-text-tiny mw-meta' + (invited ? ' mw-warn' : ''), meta));
+    /* What the row is besides its name (its object's id, who invited you, muted, stale) is on its title, read on
+       hover; only what tells two rows of one name apart stays under it. */
+    const meta = [obj && !full.includes(obj) ? (obj[0] === '2' ? 'PLANET ' : 'FLEET ') + obj : '', invited ? 'INVITED' + (room.invited_by ? ' · FROM ' + K.up(M.nameOf(room.invited_by)) : '') : '', room.muted ? 'MUTED' : '', quiet === 'stale' ? 'STALE' : quiet === 'empty' ? 'NO MESSAGES' : ''].filter(Boolean).join(' · ');
+    a.title = [full, apart, meta].filter(Boolean).join(' · ');
+    name.title = a.title;
+    if (apart) put(a, K.el('span', 'sui-text-tiny mw-meta', apart));
     if (apart) a.dataset.apart = apart;
     if (quiet) a.dataset.quiet = quiet;
+    if (invited) a.dataset.invited = '1';
     if (them) a.dataset.rival = '1';
-    a.setAttribute('aria-label', [full, invited ? 'invited' : '', them ? 'rival' : '', room.mention ? 'named you' : '', n ? n + ' unread' : '', room.muted ? 'muted' : '', quiet === 'stale' ? 'stale' : quiet === 'empty' ? 'no messages' : ''].filter(Boolean).join(', '));
+    a.setAttribute('aria-label', [full, invited ? 'invited' + (room.invited_by ? ' by ' + K.up(M.nameOf(room.invited_by)) : '') : '', them ? 'rival' : '', room.mention ? 'named you' : '', n ? n + ' unread' : '', room.muted ? 'muted' : '', quiet === 'stale' ? 'stale' : quiet === 'empty' ? 'no messages' : ''].filter(Boolean).join(', '));
     a.addEventListener('click', e => { e.preventDefault(); f.ctx.go(M.roomHash(room)); });
     a.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); f.ctx.go(M.roomHash(room)); } });
+    /* A name too long for one line takes a second (the list keeps one size); only a word wider than the column steps
+       down, and the whole list with it (measured: ChatCards.fitDown, ChatCards.shape). */
+    if (window.ChatCards && window.ChatCards.fitDown) window.ChatCards.fitDown(a, ['mw-ch-small'], () => !!window.ChatCards.shape && window.ChatCards.shape(name.querySelector('.sui-text-label') || name).broken);
     return a;
   }
   /* Your own planet's room, where one exists that you have not joined (found by a read, never made by it). */
@@ -219,8 +277,11 @@
     const id = (hub.me && hub.me.planet_id) || ((hub.refs.get(M.mineId()) || {}).card || {}).planet_id || '', r = id && hub.homeRoom && hub.homeRoom.key === hub.key + ' ' + id ? hub.homeRoom.room : null;
     if (!r || hub.rooms.some(x => x.room_id === r.room_id && (x.joined || x.invited))) return null;
     const a = K.el('a', 'mw-ch'); a.href = '#'; a.dataset.home = id;
-    const full = K.up(M.objectName(id)), name = M.wrap1(full); name.classList.add('mw-name'); name.title = full.includes(id) ? full : full + ' · ' + id;
-    put(a, css(K.tight(K.ic('planet', 'sm', 'text-hint'), name), { gap: 'var(--spacing-xs)' }), K.el('span', 'sui-text-tiny mw-meta', (full.includes(id) ? '' : 'PLANET ' + id + ' · ') + 'NOT JOINED'));
+    const full = K.up(M.objectName(id)), name = M.wrap1(full, 'hint'); name.classList.add('mw-name');
+    a.title = name.title = (full.includes(id) ? full : full + ' · PLANET ' + id) + ' · NOT JOINED';
+    const lead = K.el('span', 'mw-lead'); put(lead, K.ic('planet', 'sm', 'text-hint'));
+    const top = K.tight(lead, name); top.classList.add('mw-ch-top');
+    put(a, top);
     a.setAttribute('aria-label', full + ', your planet, not joined');
     a.addEventListener('click', e => { e.preventDefault(); f.ctx.go('#comms/object/' + enc(id)); });
     a.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); f.ctx.go('#comms/object/' + enc(id)); } });
@@ -264,39 +325,74 @@
   }
 
   /* ── The conversation's head ──────────────────────────────────────────── */
-  function navAct(icon, label, act) {
+  /* A head act: its icon and its word (the word gives way on a narrow conversation; the name stays on it). */
+  function navAct(icon, label, act, word) {
     const a = K.el('a', 'sui-screen-nav-close mw-act'); a.href = '#'; a.setAttribute('role', 'button'); a.setAttribute('aria-label', label); a.title = label;
-    put(a, K.el('i', 'sui-icon-md icon-' + icon));
+    put(a, K.el('i', 'sui-icon-md icon-' + icon), word ? K.el('span', 'sui-text-label mw-act-word', word) : null);
     a.addEventListener('click', e => { e.preventDefault(); act(); });
     return a;
   }
-  function topicOf(room, target) {
-    if (!room && !target) return '';
+  /* The head's topic as its pieces: each part a list of segments, {t} words that may wrap, {w} a whole piece (a tag, a
+     place, an id, a count) that moves to the next line whole. */
+  function topicParts(room, target) {
+    if (!room && !target) return [];
     const pid = (room && room.section === 'direct' && room.player_id) || target.playerId;
     if (pid) {
       const card = (hub.refs.get(pid) || {}).card, tag = card && !M.hidden() ? M.guildOf(card) : '';
-      const raiding = (st.raids || []).filter(r => r && r.live && r.attacker === pid).map(r => 'RAIDING ' + K.up(K.placeText(r.planet_id)));
-      return [M.hidden() ? '' : tag, M.rival(pid) ? 'RIVAL' : '', ...raiding.slice(0, 1), M.idText(pid) && !M.roomName(room || {}).includes(pid) ? pid : ''].filter(Boolean).join(' · ');
+      const live = (st.raids || []).find(r => r && r.live && r.attacker === pid);
+      /* Their id first, beside their name: after a place it read as the place's (R8-3). */
+      return [M.idText(pid) && !M.roomName(room || {}).includes(pid) ? [{ w: pid }] : null, tag ? [{ w: tag }] : null, M.rival(pid) ? [{ t: 'RIVAL' }] : null,
+        live ? [{ w: 'RAIDING ' + K.up(K.placeText(live.planet_id)) }] : null].filter(Boolean);
     }
     /* An object's room: what it is about (its subject card under the head says which, by name; the id is on the title). */
     const obj = room && !M.hidden() ? M.aboutOf(room) : target.objectId || '';
-    if (obj) return obj[0] === '2' ? 'PLANET' : 'FLEET';
-    return room && room.topic ? K.up(String(room.topic)) : room && room.members ? K.num(room.members) + (Number(room.members) === 1 ? ' MEMBER' : ' MEMBERS') : '';
+    /* What it is about (its topic, or the kind of object it is), then how many are in it. */
+    const count = room && Number(room.members) > 0 ? K.num(room.members) + (Number(room.members) === 1 ? ' MEMBER' : ' MEMBERS') : '';
+    return [obj ? [{ t: obj[0] === '2' ? 'PLANET' : 'FLEET' }] : room && room.topic ? [{ t: K.up(String(room.topic)) }] : null, count ? [{ w: count }] : null].filter(Boolean);
+  }
+  const topicOf = (room, target) => topicParts(room, target).map(p => p.map(x => x.t || x.w).join('')).join(' · ');
+  /* The topic drawn: a whole piece is one .sx-id; a separator rides with the piece after it, so a line never ends on "·". */
+  function topicNode(parts) {
+    const topic = K.el('span', 'sui-text-tiny sui-text-hint mw-topic');
+    parts.forEach((part, i) => {
+      const segs = part.map(x => (x.w ? K.el('span', 'sx-id', x.w) : document.createTextNode(x.t)));
+      if (i) {
+        topic.append(document.createTextNode(' '));
+        /* Every dot rides in a glue with what follows it: a whole piece, or the first word of the words after it. */
+        const dot = K.el('span', 'mw-dot', '\u00b7\u00a0'), glue = K.el('span', 'mw-glue');
+        if (part[0].w) glue.append(dot, segs.shift());
+        else { const t = segs[0].nodeValue, m = /^(\S+)([\s\S]*)$/.exec(t) || [t, t, '']; glue.append(dot, m[1]); if (m[2]) segs[0].nodeValue = m[2]; else segs.shift(); }
+        topic.append(glue);
+      }
+      topic.append(...segs);
+    });
+    return topic;
   }
   function paintHead(f, room, target) {
     const said = room ? M.roomName(room) : K.up(target.playerId ? M.nameOf(target.name, target.playerId) : target.name || '');
     const pid = (room && room.section === 'direct' && room.player_id) || target.playerId, them = !!pid && M.rival(pid);
     const name = M.wrap1(said, them ? 'destructive' : 'primary'); name.dataset.head = '1'; name.classList.add('mw-head-name');
-    const topic = M.el1(topicOf(room, target), 'hint'), about = room && !M.hidden() ? M.aboutOf(room) : target.objectId || ''; topic.classList.remove('sui-text-label'); topic.classList.add('sui-text-tiny', 'mw-topic'); topic.dataset.topic = '1'; if (about) topic.title = topic.textContent + ' · ' + about;
-    const left = K.col(name, topic.textContent ? topic : null); left.classList.add('sx-flush', 'mw-head-left');
+    /* The topic wraps under the name (never cut, never under the acts); an id in it is one piece (.sx-id). */
+    const said2 = topicOf(room, target), topic = topicNode(topicParts(room, target)), about = room && !M.hidden() ? M.aboutOf(room) : target.objectId || '';
+    topic.dataset.topic = '1'; topic.title = said2 + (about ? ' · ' + about : '');
+    const left = K.col(name, said2 ? topic : null); left.classList.add('sx-flush', 'mw-head-left');
     const acts = K.el('div', 'sui-screen-nav-right');
     if (pid && PLAYER.test(pid)) {
       const card = (hub.refs.get(pid) || {}).card;
-      put(acts, navAct('smart-weapon', 'Challenge ' + K.up(M.nameOf((card && card.title) || said, pid)), () => S.challengePlayer(pid).catch(e => put(f.talk.fit, K.failed(e)))));
-      if (card && /^2-\d{1,9}$/.test(card.planet_id || '')) put(acts, navAct('planet', 'Map of ' + K.up(M.objectName(card.planet_id)), () => Shell.map(card.planet_id)));
+      /* CHALLENGE is in the context column's ACTIONS: the head carries it only while that column is folded away. */
+      const ch = navAct('smart-weapon', 'Challenge ' + K.up(M.nameOf((card && card.title) || said, pid)), () => S.challengePlayer(pid).catch(e => put(f.talk.fit, K.failed(e))), 'CHALLENGE');
+      ch.classList.add('mw-act-dup'); put(acts, ch);
+      if (card && /^2-\d{1,9}$/.test(card.planet_id || '')) {
+        /* Named by the planet's own name once it is known (never "Map of PLANET 2-8812" while a name exists). */
+        const said = () => { const pc = (hub.refs.get(card.planet_id) || {}).card, known = M.objectName(card.planet_id); return 'Map of ' + K.up(pc && (pc.planet_name || (!/^planet 2-/i.test(pc.title || '') && pc.title)) || known); };
+        const mapAct = navAct('planet', said(), () => Shell.map(card.planet_id), 'MAP');
+        put(acts, mapAct);
+        const rename = () => { mapAct.setAttribute('aria-label', said()); mapAct.title = said(); };
+        Promise.all([K.places && K.places.need ? K.places.need([card.planet_id]) : null, M.refsFor ? M.refsFor([card.planet_id]) : null]).then(rename, rename);
+      }
     }
     if (room && room.joined) {
-      if (room.section !== 'direct') put(acts, navAct('attention', 'Ping', () => st.view && st.view.ping()));
+      if (room.section !== 'direct') put(acts, navAct('attention', 'Ping', () => st.view && st.view.ping(), 'PING'));
       /* MUTED is a switch. While the room is muted it says so (the badge); while it is not, the act is the plain word
          MUTE — a badge reading MUTED on a room that is not muted was read as its state. */
       if (!room.invited) {
@@ -304,17 +400,30 @@
           try { const x = await S.commsMute({ network: hub.net, roomId: room.room_id, before: !!room.muted, muted: !room.muted }); room.muted = x.muted; paintHead(f, room, target); paintList(f); }
           catch (e) { put(f.talk.fit, K.failed(e)); }
         };
-        const m = room.muted ? K.chip('MUTED', true, flip) : K.link('MUTE', flip);
-        m.setAttribute('role', 'button'); m.setAttribute('aria-pressed', String(!!room.muted)); m.setAttribute('aria-label', room.muted ? 'Muted' : 'Mute');
+        /* An act like the others: its icon and its word (the word gives way with theirs); while muted, the solid badge. */
+        const m = navAct('signal-jam', room.muted ? 'Muted' : 'Mute', flip, room.muted ? null : 'MUTE');
+        if (room.muted) { put(m, K.B('MUTED', 'solid')); m.classList.add('sui-mod-active'); }
+        m.setAttribute('aria-pressed', String(!!room.muted));
         m.dataset.muted = room.muted ? '1' : '0'; m.classList.add('mw-mute');
         put(acts, m);
       }
-      put(acts, navAct('menu', 'Run this room', () => f.ctx.go(M.roomHash(room, 'manage'))));
+      put(acts, navAct('menu', 'Run this room', () => f.ctx.go(M.roomHash(room, 'manage')), 'ROOM'));
+    }
+    /* On a small window the context column folds: this act opens it again (and closes it). */
+    if (pid || (room && room.joined)) {
+      const fold = navAct('member', (f.ctxOpen ? 'Hide ' : 'Show ') + (pid ? 'their profile' : 'who is here'), () => { f.ctxOpen = !f.ctxOpen; layoutOf(f); paintHead(f, room, target); }, pid ? 'PROFILE' : 'PEOPLE');
+      fold.classList.add('mw-act-fold'); fold.classList.toggle('sui-mod-active', !!f.ctxOpen); fold.setAttribute('aria-pressed', String(!!f.ctxOpen)); acts.prepend(fold);
+      /* Folded away, what is live now must still be seen: a count of its raids rides on the act (our trouble, yellow). */
+      /* Exactly the rows the NOW box draws for this conversation, less our own raids (our trouble only); NOW sets it
+         again from the rows it draws (its people may arrive after the head is painted). */
+      fold.dataset.base = fold.title;
+      foldCount(fold, nowRows(st.raids, room, pid));
     }
     const nav = K.el('div', 'sui-screen-nav mw-head');
     put(nav, left, acts);
     f.talk.top.hidden = false;
     fill(f.talk.top, nav);
+    fitHead(f);
     /* The enemy theme on the panel AND its own pieces: the window's body is in the player theme, and SUI's themed
        frame rules only win over it when the piece itself carries the class (div.sui-panel-chunk.sui-theme-enemy). */
     const p = f.talk.panel;
@@ -322,26 +431,53 @@
   }
 
   /* ── The context column ───────────────────────────────────────────────── */
+  /* The folded column's count: what NOW draws, less our own raids. */
+  function foldCount(fold, rows) {
+    fold = fold || document.querySelector('.mw-head .mw-act-fold');
+    if (!fold) return;
+    const live = (rows || []).filter(r => r.our_side !== 'attacker').length, base = fold.dataset.base || fold.title;
+    const old = fold.querySelector('.mw-fold-n'); if (old) old.remove();
+    fold.title = base; delete fold.dataset.live;
+    if (!live) return;
+    const b = K.B(String(live), 'warning'); b.classList.add('mw-fold-n'); b.setAttribute('aria-hidden', 'true'); put(fold, b);
+    fold.title = base + ' · ' + live + (live === 1 ? ' RAID NOW' : ' RAIDS NOW'); fold.dataset.live = String(live);
+  }
+  /* What NOW lists for a conversation: one list for the box and for the folded column's count. */
+  function nowRows(raids, room, pid) {
+    const members = room ? st.members.get(room.room_id) : null, mates = new Set(((members && members.list) || []).filter(m => !m.is_self).map(m => m.player_id).filter(Boolean));
+    return (raids || []).filter(r => r && r.live && /^2-\d{1,9}$/.test(r.planet_id || '') && (pid ? r.attacker === pid || r.defender === pid : r.our_side !== 'none' || mates.has(r.defender))).slice(0, 4);
+  }
   function now(room, pid) {
     const sec = K.sec('NOW', K.loading('READING')); sec.dataset.now = '1'; sec.hidden = true;
     readRaids().then(raids => {
       if (!sec.isConnected && !sec.parentNode) return;
-      const members = room ? st.members.get(room.room_id) : null, mates = new Set(((members && members.list) || []).filter(m => !m.is_self).map(m => m.player_id).filter(Boolean));
-      const rows = (raids || []).filter(r => r && r.live && /^2-\d{1,9}$/.test(r.planet_id || '') && (pid ? r.attacker === pid || r.defender === pid : r.our_side !== 'none' || mates.has(r.defender))).slice(0, 4);
+      const rows = nowRows(raids, room, pid);
+      foldCount(null, rows);
       if (!rows.length) { sec.remove(); return; }
       K.places.need(rows.map(r => r.planet_id)).catch(() => {}).then(() => {
         const lines = rows.map(r => {
-          const ours = r.our_side === 'attacker', t = ours ? 'primary' : 'destructive';
+          const ours = r.our_side === 'attacker';
           const a = K.el('a', 'mw-now'); a.href = '#'; a.dataset.raid = r.planet_id; a.dataset.side = ours ? 'ours' : 'theirs'; a.setAttribute('role', 'button');
-          const place = K.up(K.placeText(r.planet_id));
+          /* The planet by its name (its room's name where the map knows none), its id on the title; then what it is. */
+          const named = K.placeText(r.planet_id), roomOf = named === r.planet_id ? hub.rooms.find(x => M.aboutOf(x) === r.planet_id) : null;
+          const place = K.up(named !== r.planet_id ? named : roomOf ? M.roomName(roomOf) : 'PLANET ' + r.planet_id);
+          /* (One name for one raid, in every room: a raid on a guild-mate is RAID ON GUILD wherever it is read.) */
+          const verb = ours ? 'YOUR RAID' : r.our_side === 'defender' || r.our_side === 'both' ? 'RAID ON YOU' : 'RAID ON GUILD';
+          a.title = place.includes(r.planet_id) ? place : place + ' · ' + r.planet_id;
           /* The time is how long the raid's state has stood, said as elapsed ("3 MIN AGO"): a bare "3 MIN" read as time left. */
           const age = r.updated_ms ? K.ago(Number(r.updated_ms)) + ' AGO' : '';
           /* A raid on a planet of yours leads to RESPOND (the Raids page's acts), as its room's head does; any other to the map. */
           const respond = r.our_side === 'defender' || r.our_side === 'both';
           a.setAttribute('aria-label', (ours ? 'Our raid on ' : 'Raid on ') + place + (age ? ', ' + age : '') + (respond ? ', respond' : ''));
           if (respond) a.dataset.respond = r.planet_id;
-          /* The place over its time: the column is narrow, and neither is ever cut or broken. */
-          const lines = K.col(M.wrap1(place, t), age ? (l => { l.classList.add('mw-age'); return l; })(K.el('span', 'sui-text-tiny ' + (ours ? 'mw-ours' : 'mw-warn-t'), age)) : null);
+          /* Two lines: the planet the column's full width, in its owner's colour (a rival's red; ours and a guild-mate's
+             plain), a two-word name kept together; under it the stance in its colour (YOUR RAID teal, a raid on us
+             yellow) and the age at that line's end. */
+          const name = M.wrap1(place, ours ? 'destructive' : null); name.classList.add('mw-place');
+          const head = K.tight(name); head.classList.add('mw-now-head');
+          const said = K.tight(K.el('span', 'sui-text-tiny mw-verb ' + (ours ? 'mw-ours' : 'mw-warn-t'), verb), K.sp(), age ? (l => { l.classList.add('mw-age'); return l; })(K.el('span', 'sui-text-tiny mw-hint', age)) : null);
+          said.classList.add('mw-now-said');
+          const lines = K.col(head, said);
           lines.classList.add('sx-flush'); lines.style.flex = '1 1 0';
           put(a, K.ic('raid', 'sm', ours ? 'accent-primary' : 'accent-destructive'), lines);
           a.addEventListener('click', e => { e.preventDefault(); if (respond) Shell.go('#armada/raids/planet/' + enc(r.planet_id)); else Shell.map(r.planet_id); });
@@ -365,19 +501,27 @@
       const power = m => (users[m.user_id] != null ? Number(users[m.user_id]) : base);
       const here = m => !!m.presence && m.presence.state !== 'offline';
       const on = all.filter(here);
-      sec.firstChild.textContent = hub.known ? 'HERE · ' + K.num(on.length) : 'PEOPLE · ' + K.num(all.length);
+      /* One count for the room: the header's member count (the room's own), and how many of them are here. The list
+         read may hold fewer than all of them, so ALL MEMBERS carries no figure of its own. */
+      const total = Number(room.members) > 0 ? Number(room.members) : all.length;
+      sec.firstChild.textContent = hub.known ? 'HERE · ' + K.num(on.length) + ' OF ' + K.num(total) : 'MEMBERS · ' + K.num(total);
       const rank = m => (!lv ? 0 : power(m) >= 100 ? 2 : power(m) >= 50 ? 1 : 0);
       const sorted = list => list.slice().sort((a, b) => ((here(b) ? 1 : 0) - (here(a) ? 1 : 0)) || String(a.name || '').localeCompare(String(b.name || '')));
       const nick = m => {
         const pid = m.player_id || null, r = rank(m), away = !!m.presence && m.presence.state === 'unavailable', off = hub.known && !here(m), them = M.rival(pid);
         const prefix = r === 2 ? '@' : r === 1 ? '+' : '';
-        const t = them ? 'destructive' : m.is_self ? 'accent' : off || away ? 'hint' : r === 2 ? 'primary' : null;
+        /* Their side's colour (the one rule: a rival red, a guild-mate teal, you the accent, anyone else plain); presence is the dot and AWAY. */
+        const t = m.is_self ? 'accent' : M.sideTone(pid, m.tag);
         const said = prefix + K.up(m.is_self ? M.nameOf(m.name, pid, true) : M.nameOf(m.name, pid));
         const name = m.is_self || !PLAYER.test(pid || '') ? M.wrap1(said, t) : (a => { a.classList.remove('el'); a.classList.add('ms-wrap'); if (a.firstChild && a.firstChild.classList) { a.firstChild.classList.add('ms-wrap'); if (prefix) a.firstChild.textContent = said; } return a; })(M.who(m.name, pid, t));
         name.classList.add('mw-name');
         const tail = m.is_self ? 'YOU' : away ? 'AWAY' : '';
         const n = css(K.tight(hub.known ? K.dot(here(m) ? (away ? 'away' : 'here') : 'off') : null, m.is_self ? M.pp(pid, m.pfp_attrs, 16) : M.face(pid, m.pfp_attrs, 16, m.name), name, tail ? K.el('span', 'sui-text-tiny mw-hint', tail) : null), { gap: 'var(--spacing-xs)', minHeight: '16px', alignItems: 'flex-start' });
-        n.classList.add('mw-nick'); n.dataset.nick = pid || ''; if (them) n.dataset.rival = '1'; if (r) n.dataset.rank = r === 2 ? 'owner' : 'moderator';
+        /* A long name steps down a size and stays beside its face (it breaks only at its hyphen, there). */
+        /* A name that does not fit beside its face steps down a size, then gives up its YOU / AWAY word (kept on the
+           row's title) before it would break: measured after layout (ChatCards.fitDown), never by its letter count. */
+        n.classList.add('mw-nick'); n.dataset.nick = pid || ''; if (tail) n.title = said + ' · ' + tail;
+        if (window.ChatCards && window.ChatCards.fitDown) window.ChatCards.fitDown(n, ['mw-notail', 'mw-long', 'mw-tight', 'mw-noface'], row => { const nm = row.querySelector('.mw-name'), id = nm && (nm.querySelector('.sx-id') || nm.querySelector('.sui-text-label') || nm); return !!nm && (id.scrollWidth > nm.clientWidth + 1 || window.ChatCards.tallerThan(id, 1)); }); if (them) n.dataset.rival = '1'; if (r) n.dataset.rank = r === 2 ? 'owner' : 'moderator';
         return n;
       };
       const groups = lv ? [['OWNERS', all.filter(m => rank(m) === 2)], ['MODERATORS', all.filter(m => rank(m) === 1)], ['MEMBERS', all.filter(m => rank(m) === 0)]] : [['MEMBERS', all]];
@@ -388,7 +532,7 @@
         body.push(K.el('span', 'sui-text-tiny mw-hint mw-group', label + ' · ' + K.num(list.length)), ...shown.map(nick));
       }
       if (!all.length) body.push(K.empty('NOBODY HERE'));
-      body.push(css(K.tight(K.link('ALL ' + K.num(all.length), () => f.ctx.go(M.roomHash(room, 'manage')))), { minHeight: '16px' }));
+      body.push(css(K.tight(K.link('ALL MEMBERS', () => f.ctx.go(M.roomHash(room, 'manage')))), { minHeight: '16px' }));
       fill(sec.lastChild, ...body);
       if (f.paintNow) f.paintNow();
     }).catch(e => { if (sec.isConnected) fill(sec.lastChild, K.failed(e)); });
@@ -417,6 +561,8 @@
     }
     side.replaceChildren();
     if (!room || !room.joined) return;
+    /* NOW, who is here by rank, what is pinned. */
+    /* (The topic is the head's: said once, there.) */
     const draw = () => { const n = now(room, null); side.replaceChildren(n, people(f, room)); const p = pins(f, room); if (p) put(side, p); };
     f.paintNow = () => { const old = side.querySelector('[data-now]'), n = now(room, null); if (old) old.replaceWith(n); else side.prepend(n); f.paintNow = null; };
     draw();
@@ -433,6 +579,8 @@
     put(ctx.host, rail.panel, list.panel, talk.panel, side.panel);
     const f = { ctx, host: ctx.host, rail, list: listBody, foot, talk, side, thread: false, paintNow: null };
     const lay = () => layoutOf(f);
+    /* The pixel faces arrive after the first paint: the head is measured again once they have. */
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (ctx.alive()) fitHead(f); }).catch(() => {});
     if (window.ResizeObserver) { const ro = new ResizeObserver(lay); ro.observe(ctx.host); ctx.cleanup(() => ro.disconnect()); }
     window.addEventListener('resize', lay); ctx.cleanup(() => window.removeEventListener('resize', lay));
     lay();
@@ -482,6 +630,10 @@
       st.view = view;
       ctx.cleanup(() => { view.destroy(); if (threadView) threadView.destroy(); if (st.view === view) { st.view = null; st.room = null; } report(); });
       paintHead(f, room, target);
+      /* A person's head names their guild and offers their map from their card: on a first visit that card is read
+         now, and the head is drawn again when it lands. */
+      const who = (room && room.section === 'direct' && room.player_id) || target.playerId;
+      if (who && PLAYER.test(who) && !((M.hub.refs.get(who) || {}).card) && M.refsFor) M.refsFor([who]).then(() => { if (ctx.alive() && st.view === view) paintHead(f, view.room(), target); }).catch(() => {});
       const warn = M.stalled();
       fill(f.talk.fit, warn ? K.row(warn, K.sp(), K.btn('RECONNECT', 'secondary', () => ctx.go('#comms/identity/connection'))) : '', view.node);
       if (room && room.invited && !room.joined) view.node.prepend(M.invitation(ctx, room));

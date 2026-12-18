@@ -568,26 +568,73 @@
     const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
     return s < 60 ? 'JUST NOW' : span(s) + ' AGO';
   }
-  /* ONE way to write Alpha, everywhere: the figure, then the α mark, which never takes the label's capitals
-     (a capital Α is a different letter to a reader, a search and a screen reader). v is in Alpha, not μAlpha.
-     opts.exact keeps every digit; otherwise large figures shorten as K.num does. */
-  function alpha(v, t, opts) {
-    const n = Number(v), ok = v != null && v !== '' && Number.isFinite(n);
-    /* (A figure that rounds to nothing is 0, never "-0".) */
-    const words = (!ok ? '—' : opts && opts.exact ? n.toLocaleString('en-US', { maximumFractionDigits: 6 }) : Math.abs(n) < 1000 && n % 1 ? n.toLocaleString('en-US', { maximumFractionDigits: 3 }) : num(n)).replace(/^[-\u2212](0(?:\.0+)?)$/, '$1');
-    const out = el('span', 'sui-text-label sx-alpha' + (t ? ' sui-text-' + t : ''), words);
-    if (ok) { const m = el('span', 'sx-a', '\u03b1'); m.setAttribute('aria-hidden', 'true'); out.append(m); out.setAttribute('aria-label', words + ' Alpha'); out.setAttribute('role', 'text'); }
+  /* ── ALPHA, IN GRAMS ── ONE way to write it, everywhere (owner 2026-12-18; the game's own NumberFormatter.formatGrams):
+     1 Alpha = 1 g, 1 ualpha = 1 µg. The figure, then its unit in the game's small type (<small class="sui-unit">) that keeps
+     its case: "1.25kg", "309mg", "12µg" — Mg (megagram) never reads as mg. The pixel face has no α; no screen draws it.
+     The arithmetic is units.js (StructsUnits.fmtGrams & co.); a window that does not load it (the ⌘K menu, the simulator)
+     uses the exact twin below, which units.test.mjs holds to the same answers.
+       K.alpha(v, t, {exact, signed})   v in Alpha (= grams; a number or a decimal string)
+       K.grams(u, t, {exact, signed})   u in ualpha (= µg; a number, digit string or BigInt)
+       K.alphaWord(v, opts) / K.gramsWord(u, opts)   the same as one string ("25g"), for a verb or a ticket row
+       K.alphaText(text, t)             a figure the backend wrote ("3.51Kα", "240.43kg") as the same node
+       K.gramsIn(text)                  every "<figure>α" in a string, as grams
+     Reading (default): two decimals TRUNCATED on the largest rung that fits, ".00" dropped. exact: every digit
+     ("2,418.25g", "250mg", "1µg"), never rounded. */
+  const MASS = window.StructsUnits && window.StructsUnits.gramsInText ? window.StructsUnits : (function () {
+    const UNITS = ['\u00b5g', 'mg', 'g', 'kg', 'Mg', 'Gg', 'Tg', 'Pg'], K3 = 1000n, G = K3 * K3;
+    const micro = v => { if (typeof v === 'bigint') return v; if (v == null || v === '' || typeof v === 'boolean') return null; const t = String(v).trim().replace(/,/g, ''); if (/^[-+]?\d+$/.test(t)) return BigInt(t.replace(/^\+/, '')); const n = Number(t); return Number.isFinite(n) ? BigInt(Math.round(n)) : null; };
+    const microOfAlpha = v => {
+      if (typeof v === 'bigint') return v * G;
+      if (v == null || v === '' || typeof v === 'boolean') return null;
+      const t = typeof v === 'number' ? (Number.isFinite(v) ? String(v) : '') : String(v).trim().replace(/,/g, '');
+      if (/e/i.test(t)) { const n = Number(t); return Number.isFinite(n) ? BigInt(Math.round(n * 1e6)) : null; }
+      const m = /^([-+]?)(\d*)(?:\.(\d*))?$/.exec(t);
+      if (!m || (!m[2] && !m[3])) return null;
+      const u = BigInt(m[2] || '0') * G + BigInt(((m[3] || '') + '000000').slice(0, 6));
+      return m[1] === '-' ? -u : u;
+    };
+    const group = d => String(d).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    const parts = (u, o) => {
+      o = o || {};
+      if (u == null) return null;
+      const neg = u < 0n, m = neg ? -u : u, sign = neg ? '-' : o.signed ? '+' : '';
+      if (m === 0n) return { value: (o.signed ? '+' : '') + '0', unit: 'g' };
+      if (o.exact) {
+        if (m < K3) return { value: sign + m, unit: UNITS[0] };
+        const base = m < G ? K3 : G, frac = m % base;
+        return { value: sign + group(m / base) + (frac ? '.' + String(frac).padStart(String(base).length - 1, '0').replace(/0+$/, '') : ''), unit: base === G ? 'g' : 'mg' };
+      }
+      let r = 0;
+      while (r < UNITS.length - 1 && m >= K3 ** BigInt(r + 1)) r++;
+      if (!r) return { value: sign + m, unit: UNITS[0] };
+      const h = m / 10n ** BigInt(3 * r - 2), w = h / 100n, f = h % 100n;
+      return { value: sign + (f ? w + '.' + String(f).padStart(2, '0') : String(w)), unit: UNITS[r] };
+    };
+    const FIG = /(^|[^\w.])([-\u2212+]?)(\d[\d,]*(?:\.\d+)?|\.\d+)\s?([KkMBTm\u03bc\u00b5u]?)\s?[\u03b1\u0391](?![A-Za-z\u0391-\u03c9])/g;
+    const SC = { '': [1n, 1n], K: [K3, 1n], k: [K3, 1n], M: [G, 1n], B: [G * K3, 1n], T: [G * G, 1n], m: [1n, K3], '\u03bc': [1n, G], '\u00b5': [1n, G], u: [1n, G] };
+    const gramsInText = text => { const s = String(text == null ? '' : text); return !/[\u03b1\u0391]/.test(s) ? s : s.replace(FIG, (all, lead, sign, fig, pre) => { const u = microOfAlpha(fig), sc = SC[pre]; if (u == null || !sc) return all; const p = parts(u * sc[0] / sc[1], pre ? undefined : { exact: true }); return lead + (p.value === '0' ? '' : sign) + p.value + p.unit; }); };
+    return { MASS_UNITS: UNITS, gramsParts: (u, o) => parts(micro(u), o), gramsPartsOfAlpha: (v, o) => parts(microOfAlpha(v), o), gramsInText };
+  })();
+  const MASS_NAME = { '\u00b5g': 'micrograms', mg: 'milligrams', g: 'grams', kg: 'kilograms', Mg: 'megagrams', Gg: 'gigagrams', Tg: 'teragrams', Pg: 'petagrams' };
+  /* The node: the figure, then the unit in small type. (A figure that rounds to nothing is 0, never "-0".) */
+  function massNode(p, t, of) {
+    const out = el('span', 'sui-text-label sx-alpha' + (t ? ' sui-text-' + t : ''), p ? p.value.replace(/^[-\u2212](0(?:\.0+)?)$/, '$1') : '\u2014');
+    if (p) { out.append(el('small', 'sui-unit sx-g', p.unit)); out.setAttribute('aria-label', out.firstChild.nodeValue + ' ' + (MASS_NAME[p.unit] || p.unit) + (of == null ? ' of Alpha' : of)); out.setAttribute('role', 'text'); }
     return out;
   }
-  /* A figure the backend already wrote with its mark ("3.51Kα"): the same node K.alpha makes, so the mark keeps its case.
-     Text with no mark is returned as a plain label. */
+  const alpha = (v, t, opts) => massNode(MASS.gramsPartsOfAlpha(v, opts), t);
+  const grams = (u, t, opts) => massNode(MASS.gramsParts(u, opts), t);
+  const said = p => (p ? p.value + p.unit : '\u2014');
+  const alphaWord = (v, opts) => said(MASS.gramsPartsOfAlpha(v, opts));
+  const gramsWord = (u, opts) => said(MASS.gramsParts(u, opts));
+  const gramsIn = text => MASS.gramsInText(text);
+  /* A gram figure in text: "1.25kg", "-309 mg". Case-sensitive on purpose: MG and Mg and mg are three answers. */
+  const MASS_FIG = '(\\d[\\d,]*(?:\\.\\d+)?)\\s?(\\u00b5g|\\u03bcg|mg|kg|Mg|Gg|Tg|Pg|g)(?![A-Za-z\\u00b5\\u03bc])';
+  /* A figure the backend already wrote ("3.51Kα", "240.43kg", "+2g"): the same node K.alpha makes. Other text is a plain label. */
   function alphaText(text, t) {
-    const raw = String(text == null ? '' : text).trim(), m = /^(.*?)\s*[\u03b1\u0391]$/.exec(raw);
-    if (!m) return L(raw || '—', t);
-    const out = el('span', 'sui-text-label sx-alpha' + (t ? ' sui-text-' + t : ''), m[1].replace(/^[-\u2212](0(?:\.0+)?)$/, '$1'));
-    const mark = el('span', 'sx-a', '\u03b1'); mark.setAttribute('aria-hidden', 'true');
-    out.append(mark); out.setAttribute('aria-label', m[1] + ' Alpha'); out.setAttribute('role', 'text');
-    return out;
+    const raw = gramsIn(String(text == null ? '' : text).trim()), m = new RegExp('^([-\\u2212+]?)' + MASS_FIG + '$').exec(raw);
+    if (!m) return L(raw || '\u2014', t);
+    return massNode({ value: m[1] + m[2], unit: m[3] === '\u03bcg' ? '\u00b5g' : m[3] }, t, '');
   }
   function clock(seconds) {
     const s = Math.max(0, Math.round(Number(seconds) || 0));
@@ -634,15 +681,21 @@
   const glyphs = s => s.replace(/[\u2018\u2019\u201b\u2032]/g, "'").replace(/[\u201c\u201d\u201f\u2033]/g, '"').replace(/\u2248\s*/g, '~')
     .replace(/(\d)\s*\u00d7(?![\d\w])/g, '$1 TIMES').replace(/(\d[\d.,]*\s*[A-Za-z\u03b1\u03bc%]{0,3})\s*\u2013\s*(?=[~\d])/g, '$1 TO ');
   const GLYPH_TEST = /[\u2018\u2019\u201b\u2032\u201c\u201d\u201f\u2033\u2248\u00d7]|\d\s*[A-Za-z\u03b1\u03bc%]{0,3}\s*\u2013\s*[~\d]/;
-  const up = s => glyphs(String(s == null ? '' : s).toUpperCase().replace(/\u0391/g, '\u03b1').replace(/\u039c/g, '\u03bc'));
+  /* A gram unit after its figure keeps its case through the capitals ("1.25kg", never "1.25KG": MG would be mg or Mg),
+     and any α figure that reaches a label is said in grams first. */
+  const UNIT_SPLIT = new RegExp('(\\d\\s?(?:\\u00b5g|\\u03bcg|mg|kg|Mg|Gg|Tg|Pg|g)(?![A-Za-z\\u00b5\\u03bc]))');
+  const capsKeepUnits = s => s.split(UNIT_SPLIT).map((part, i) => (i % 2 ? part : part.toUpperCase())).join('');
+  const up = s => glyphs(capsKeepUnits(gramsIn(String(s == null ? '' : s))).replace(/\u0391/g, '\u03b1').replace(/\u039c/g, '\u03bc'));
   const range = (a, b) => up(String(a == null ? '' : a).trim() + ' TO ' + String(b == null ? '' : b).trim());
   /* replaceChildren that flattens and drops empty children (the native one prints "null"). */
   function put(node, ...kids) { node.replaceChildren(); return add(node, kids); }
 
-  /* α and μ never take a label's capitals. The label face is capitalised by CSS, so a lower-case α in ANY text
-     (a backend refusal, a figure a room wrote by hand, textContent set after the node was built) would be drawn
-     as a capital Α. Every such mark, wherever it lands in this window, is put in its own span that keeps its case. */
-  const MARKS = /[\u03b1\u03bc\u0391]/;
+  /* Alpha is said in grams and its unit keeps its case, wherever text lands in this window (a backend refusal, a figure a room
+     wrote by hand, textContent set after the node was built). The label face is capitalised by CSS, so: an α figure becomes
+     grams ("25α" → "25g"), a lone α the word ALPHA, and every gram unit after a figure is put in the game's small unit type
+     (kit.css .sx-g keeps its case: "1.25kg", never "1.25KG"). μ elsewhere keeps its case in a span of its own. */
+  const MARKS = /[\u03b1\u03bc\u0391]|\d\s?(?:\u00b5g|\u03bcg|mg|kg|Mg|Gg|Tg|Pg|g)(?![A-Za-z\u00b5\u03bc])/;
+  const MASS_SPLIT = new RegExp(MASS_FIG, 'g');
   /* Letters the pixel faces cannot draw (Hangul, kana, Cyrillic, an accented Á): the system's face draws them, and
      at the label's 8px that cannot be read. Each WORD that holds one is put in a span drawn at a size that can
      (kit.css .sx-wide). Automatic, in the same pass; K.wide(node) does it for a node made out of sight. */
@@ -688,11 +741,24 @@
     else { const w = document.createTreeWalker(root, 4); let n; while ((n = w.nextNode())) texts.push(n); }
     for (const t of texts) {
       const p = t.parentNode;
-      if (!p || p.nodeType !== 1 || !MARKS.test(t.nodeValue) || p.classList.contains('sx-a') || /^(SCRIPT|STYLE|TEXTAREA|INPUT|TITLE|OPTION)$/.test(p.tagName) || p.isContentEditable) continue;
+      if (!p || p.nodeType !== 1 || !MARKS.test(t.nodeValue) || p.classList.contains('sx-a') || p.classList.contains('sx-g') || /^(SCRIPT|STYLE|TEXTAREA|INPUT|TITLE|OPTION|SELECT)$/.test(p.tagName) || p.isContentEditable) continue;
       /* A capital Α straight after a figure or its K/M/B is the mark, upper-cased somewhere on the way here. */
-      const parts = t.nodeValue.replace(/([\d.,KMB])\u0391/g, '$1\u03b1').split(/([\u03b1\u03bc])/), frag = document.createDocumentFragment();
-      if (parts.length < 2) continue;
-      for (const part of parts) { if (part === '\u03b1' || part === '\u03bc') frag.append(el('span', 'sx-a', part)); else if (part) frag.append(document.createTextNode(part)); }
+      const src = gramsIn(t.nodeValue.replace(/([\d.,KMB])\u0391/g, '$1\u03b1')).replace(/(^|[^\u0370-\u03ff])\u03b1(?![\u0370-\u03ffA-Za-z])/g, '$1Alpha');
+      /* Only the capitalised faces need the unit kept apart; prose (a message, a reason) keeps its own case. */
+      if (!p.closest(PIXEL)) { if (src !== t.nodeValue) t.nodeValue = src; continue; }
+      const frag = document.createDocumentFragment();
+      let at = 0, m, cut = false;
+      MASS_SPLIT.lastIndex = 0;
+      const plain = text => { for (const part of text.split(/(\u03bc)/)) { if (part === '\u03bc') { frag.append(el('span', 'sx-a', part)); cut = true; } else if (part) frag.append(document.createTextNode(part)); } };
+      while ((m = MASS_SPLIT.exec(src))) {
+        const u = m.index + m[0].length - m[2].length;
+        plain(src.slice(at, u));
+        frag.append(el('small', 'sui-unit sx-g', m[2]));
+        at = u + m[2].length; cut = true;
+      }
+      if (!cut && at === 0) { plain(src); }
+      else if (at < src.length) plain(src.slice(at));
+      if (!cut) { if (src !== t.nodeValue) t.nodeValue = src; continue; }
       p.replaceChild(frag, t);
     }
   }
@@ -714,15 +780,16 @@
   }
   /* An id (2-8812, 11-412) is one word: it never breaks at its hyphen, wherever the text around it wraps (owner rule:
      names and ids are never cut or wrapped). Its text nodes are split so the id sits in a span that does not wrap. */
-  const AN_ID = /(?:^|[^\w-])((?:10|11|[0-59])-\d{1,9})(?![\w-])/g;
+  /* An id, or any hyphenated word (LORRAINE-HAMILTON, VANTA-017): one word that never breaks at its hyphen. */
+  const AN_ID = /(?:^|[^\w-])((?:10|11|[0-59])-\d{1,9}|[A-Za-z0-9\u00c0-\u024f]+(?:-[A-Za-z0-9\u00c0-\u024f]+)+(?:['\u2019][Ss](?![\w]))?)(?![\w-])/g;
   function keepIds(root) {
     if (!root || (root.nodeType !== 1 && root.nodeType !== 3)) return;
     const texts = [];
     if (root.nodeType === 3) texts.push(root);
-    else { if (!/\d-\d/.test(root.textContent)) return; const w = document.createTreeWalker(root, 4); let n; while ((n = w.nextNode())) texts.push(n); }
+    else { if (!/\w-\w/.test(root.textContent)) return; const w = document.createTreeWalker(root, 4); let n; while ((n = w.nextNode())) texts.push(n); }
     for (const t of texts) {
       const p = t.parentNode, src = t.nodeValue;
-      if (!p || p.nodeType !== 1 || !/\d-\d/.test(src) || p.classList.contains('sx-id') || /^(SCRIPT|STYLE|TEXTAREA|INPUT|TITLE|OPTION)$/.test(p.tagName) || p.isContentEditable) continue;
+      if (!p || p.nodeType !== 1 || !/\w-\w/.test(src) || p.classList.contains('sx-id') || /^(SCRIPT|STYLE|TEXTAREA|INPUT|TITLE|OPTION)$/.test(p.tagName) || p.isContentEditable) continue;
       const frag = document.createDocumentFragment();
       let at = 0, m;
       AN_ID.lastIndex = 0;
@@ -934,9 +1001,9 @@
      ({id: {name, owner, owner_name, type}}, feed.rs names_for). ONE wording for every place that prints such a line
      (Intel ▸ History, the needs-you panel, an Order's log, the map's log):
        K.idWord('1-1985', names)            'CHERYL-ASHWORTH' · a struct 'TANK 5-50753' · a planet by name or its owner
-       K.sentence(line.words, tone, names)  a label that wraps: every id by name, every Alpha amount by K.alpha;
+       K.sentence(line.words, tone, names)  a label that wraps: every id by name, every Alpha amount in grams (K.alpha's node);
                                             the sentence as it was written is its title. */
-  const LINE_PLURAL = text => text.replace(/(\d[\d,.]*)(\s*[\u03b1]?\s+)((?:[A-Za-z/:'-]+ ){0,2}?)([A-Za-z]+)\((s|es)\)/g, (m, n, gap, mid, word, tail) => n + gap + mid + word + (Number(n.replace(/,/g, '')) === 1 ? '' : tail)).replace(/\((s|es)\)/g, '$1');
+  const LINE_PLURAL = text => text.replace(/(\d[\d,.]*)(\s*(?:\u00b5g|mg|kg|Mg|g)?\s+)((?:[A-Za-z/:'-]+ ){0,2}?)([A-Za-z]+)\((s|es)\)/g, (m, n, gap, mid, word, tail) => n + gap + mid + word + (Number(n.replace(/,/g, '')) === 1 ? '' : tail)).replace(/\((s|es)\)/g, '$1');
   const LINE_SAY = [[/ → cleared[;,]? \(?falls back to its role(?:'s built-in)?\)?/gi, ' → its role'], [/\bvirtual player(s?)\b/gi, 'Replicant$1'], [/\bprofile\b/gi, 'behaviour'], [/\btx\b/gi, 'signing'], [/\bcrew\b/gi, 'Cluster'], [/\bpherals?\b/gi, 'Cluster member'], [/\bweb dashboard\b/gi, 'web board']];
   const lineWords = text => LINE_SAY.reduce((t, [re, to]) => t.replace(re, to), LINE_PLURAL(String(text == null ? '' : text)));
   function idWord(id, names) {
@@ -951,9 +1018,9 @@
     if (kind === '5') return (n.type ? structName(n.type) + ' ' : '') + id;
     return id;
   }
-  const LINE_IN = /(\d[\d,]*(?:\.\d+)?)\s*([KMB])?\s*\u03b1|(?<![\w.-])(\d{1,2}-\d{1,9})(?![\w-])/gi, LINE_SCALE = { K: 1e3, M: 1e6, B: 1e9 };
+  const LINE_IN = new RegExp(MASS_FIG + '|(?<![\\w.-])(\\d{1,2}-\\d{1,9})(?![\\w-])', 'g');
   function sentence(text, t, names) {
-    const src = lineWords(text), out = whole('', t), ids = [];
+    const src = lineWords(gramsIn(text)), out = whole('', t), ids = [];
     out.textContent = '';
     let at = 0, m;
     LINE_IN.lastIndex = 0;
@@ -965,7 +1032,7 @@
         const lead = m[3].startsWith('5-') ? w.slice(0, -m[3].length).trim() : w;
         out.append(w !== m[3] && lead && src.toUpperCase().includes(lead) ? m[3] : w);
         if (w !== m[3]) ids.push(w + ' \u00b7 ' + m[3]);
-      } else { const v = Number(m[1].replace(/,/g, '')) * (LINE_SCALE[(m[2] || '').toUpperCase()] || 1); out.append(Number.isFinite(v) ? alpha(v, t) : m[0]); }
+      } else out.append(massNode({ value: m[1], unit: m[2] === '\u03bcg' ? '\u00b5g' : m[2] }, t, ''));
       at = m.index + m[0].length;
     }
     out.append(src.slice(at));
@@ -1069,7 +1136,7 @@
     return c;
   }
 
-  window.Kit = { el, rowDoor, opt, tick, trail, objTabs, objHead, objActs, lv, lvs, agoWords, wide, nm, idWord, sentence, lineWords, add, name, heading, more, health, wattsPair, keepMarks, structName, STRUCT_SHORT, raidEnd, raidTone, alphaText, P, L, T, D, U, LN, sp, B, ic, sic, btn, disable, chip, chips, link, back, row, tight, flow, whole, col, stack, bx, bxrow, grid, cols3, sec, kv, stat, bar, bat, charge, pp, ibox, door, planetDoor, personDoors, place, placeText, places, dot,
+  window.Kit = { el, rowDoor, opt, tick, trail, objTabs, objHead, objActs, lv, lvs, agoWords, wide, nm, idWord, sentence, lineWords, add, name, heading, more, health, wattsPair, keepMarks, structName, STRUCT_SHORT, raidEnd, raidTone, alphaText, grams, alphaWord, gramsWord, gramsIn, P, L, T, D, U, LN, sp, B, ic, sic, btn, disable, chip, chips, link, back, row, tight, flow, whole, col, stack, bx, bxrow, grid, cols3, sec, kv, stat, bar, bat, charge, pp, ibox, door, planetDoor, personDoors, place, placeText, places, dot,
     table, chk, radios, input, entry, field, step, card, alert, stepline, bars, loading, empty, failed, num, watts, ago, span, alpha, clock, up, range, put };
 
   /* ── A2: a recorded series as a line ──────────────────────────────────────────────────────────────────────────

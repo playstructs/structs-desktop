@@ -76,7 +76,7 @@ function apply(w, snap) {
   check('…named with its blocks and the done range', bar && bar.getAttribute('aria-label')
     === 'Raid clock 16 of 29 blocks; proof done between blocks 2,591,381 and 2,591,383', bar && bar.getAttribute('aria-label'));
   check('…and prints "16 of 29 blocks"', /16 of 29 blocks/.test(text(bar)));
-  check('Net from the Simulator\'s runs, on the proof line', /Net ~2,340 α/.test(text(pl)), text(pl));
+  check('Net from the Simulator\'s runs, on the proof line', /Net ~2\.34kg/.test(text(pl)), text(pl));
   const pill = box.querySelector('.pill');
   check('the threat names what races: his Command Ship can reactivate', pill && pill.classList.contains('them')
     && /Halcyon's Command Ship can reactivate · charge 5 of 5/.test(text(pill)), text(pill));
@@ -93,7 +93,7 @@ function apply(w, snap) {
   check('…its plan names target, shooter, HP and the battery it empties',
     btn && text(btn).startsWith('Attack Command Ship 5-33138 · Starfighter 2, 5-40212 · HP 2' + NB + '→' + NB + '0 · charge Tollan-3 5' + NB + '→' + NB + '0'), text(btn));
   check('…priced right after it: locks the window, 12 → 20 of 20, Net',
-    /locks the window · lands first 12 → 20 of 20 · Net ~2,340 → ~3,780 α/.test(text(lev)), text(lev));
+    /locks the window · lands first 12 → 20 of 20 · Net ~2\.34kg → ~3\.78kg/.test(text(lev)), text(lev));
   check('no Call off without a way to sign it from this window', !/Call off/.test(both(w)));
   const L = box.querySelector('.sb-l'), R = box.querySelector('.sb-r');
   const sideLines = (n) => Array.from(n.children).map(text).join(' / ');
