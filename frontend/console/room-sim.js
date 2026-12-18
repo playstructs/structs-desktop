@@ -46,6 +46,9 @@
   /* A loss by walking away is a FORFEIT (matrix/sim.rs verdict): said as that, so "LOST · 00:11 · SHIPS LOST 0 OF 9" is not a riddle. */
   const forfeit = o => !!o && (o.forfeit === true || said(o.verdict) === 'Forfeit');
   const resultWord = (w, o) => (w === 'won' ? 'WON' : w === 'draw' ? 'DRAW' : forfeit(o) ? 'FORFEIT' : 'LOST');
+  /* #83 #84: ONE component for a result of yours wherever it is drawn (the list's cell, the last battles, the record):
+     a badge, WON solid, DRAW plain, LOST and FORFEIT red. A battle that holds no result of yours is hint text. */
+  const resultBadge = (w, o) => K.B(resultWord(w, o), w === 'won' ? 'solid' : w === 'draw' ? 'default' : 'destructive');
   /* ONE answer to "does this battle carry a result of yours, and which": the list's cell, the count over the
      finished list and the record all read it (D16: the count said 5 where four rows showed a result, because it
      counted a run of yours on a live battle that the row itself showed as EXPIRED). A live battle's result is its
@@ -147,7 +150,7 @@
       const live = v.live || {}, state = said(live.state), can = roles(v);
       if (state === 'ended') {
         const res = resultOf(r);
-        if (res) return ['done', res.verdict === 'won' ? K.B('WON', 'solid') : K.B('LOST', 'destructive')];
+        if (res) return ['done', resultBadge(res.verdict, res.outcome)];
         return ['done', said(live.winner_name) ? el(live.winner_name + ' WON', 'hint') : K.L('ENDED', 'hint')];
       }
       if (state === 'cancelled') return ['done', K.L('CANCELLED', 'hint')];
@@ -157,13 +160,14 @@
       return ['done', K.L('EXPIRED', 'hint')];
     }
     const res = resultOf(r);
-    if (res) return ['done', res.verdict === 'won' ? K.B('WON', 'solid') : res.verdict === 'draw' ? K.B('DRAW') : K.B(resultWord('lost', res.outcome), 'destructive')];
+    if (res) return ['done', resultBadge(res.verdict, res.outcome)];
     /* A run of yours that carries no verdict is a run, not a result. */
     if (mine) return ['done', K.L('PLAYED', 'hint')];
     if (v.author && v.author.self) {
       /* One you sent: answered when anyone else has run it. */
       const theirs = (Array.isArray(v.ladder) ? v.ladder : []).filter(x => x && x.sender !== v.me), best = theirs[0];
-      if (best) return ['done', el((said(best.name) || 'ANSWERED') + ' · ' + (said(best.outcome && best.outcome.verdict) || '—') + (theirs.length > 1 ? ' +' + (theirs.length - 1) : ''), 'primary')];
+      /* Their run is not a result of yours: hint text, never your teal. */
+      if (best) return ['done', el((said(best.name) || 'ANSWERED') + ' · ' + (said(best.outcome && best.outcome.verdict) || '—') + (theirs.length > 1 ? ' +' + (theirs.length - 1) : ''), 'hint')];
       return age > STALE_MS ? ['stale', K.L('NO ANSWER', 'hint')] : ['open', K.L('SENT', 'hint')];
     }
     return age > STALE_MS ? ['stale', K.L('NOT PLAYED', 'hint')] : ['open', K.link('PLAY', () => act(r, 'practice'), 'primary')];
@@ -291,11 +295,10 @@
       if (!data.signedIn) return K.row(K.empty('MESSAGES IS SIGNED OUT'), K.sp(), K.link('SIGN IN', '#comms'));
       const rec = record(data);
       if (!rec.played) return [K.empty('NO BATTLES PLAYED'), K.row(K.link('CHALLENGES', '#sim/challenges'))];
-      const tone = { won: 'primary', lost: 'destructive', draw: null };
       /* LOST is the result; the ships that went down are SHIPS LOST. */
       const table = K.table([['BATTLE', 22], ['AGAINST', 22], ['FLEETS', 10], ['RESULT', 12], ['TIME', 10], ['SHIPS LOST', 12], ['WHEN', 12]], rec.rows.map(x => {
         const o = x.outcome || {};
-        return [el(x.name), x.against ? person(x.against, /^1-\d{1,9}$/.test(x.pid || '') ? x.pid : null) : '—', x.fleet, K.L(resultWord(x.verdict, x.outcome), tone[x.verdict]), said(o.time) || '—', o.lost == null ? '—' : o.lost + (o.fielded == null ? '' : ' OF ' + o.fielded), x.ts ? K.ago(x.ts) : '—'];
+        return [el(x.name), x.against ? person(x.against, /^1-\d{1,9}$/.test(x.pid || '') ? x.pid : null) : '—', x.fleet, resultBadge(x.verdict, x.outcome), said(o.time) || '—', o.lost == null ? '—' : o.lost + (o.fielded == null ? '' : ' OF ' + o.fielded), x.ts ? K.ago(x.ts) : '—'];
       }), { onRow: i => { if (rec.rows[i].hash) Shell.go(rec.rows[i].hash); }, doors: (r, i) => (/^1-\d{1,9}$/.test(rec.rows[i].pid || '') ? K.personDoors(rec.rows[i].pid, null, rec.rows[i].against) : null) });
       return [tally(rec), table,
         data.unread ? K.alert(K.num(data.unread) + (data.unread === 1 ? ' CONVERSATION' : ' CONVERSATIONS') + ' NOT READ', 'warning') : null];
@@ -575,7 +578,8 @@
         K.L(x.destroyed ? 'DESTROYED' : x.health_before + ' → ' + x.health_after, x.destroyed ? 'primary' : null)]), { label: 'The siege, shot by shot' });
       const foot = K.tight(K.L(p.kills ? 'CMD SHIP DESTROYED' + (p.kill_seconds != null ? ' AT ' + K.clock(p.kill_seconds) : '') : 'CMD SHIP STANDS', p.kills ? 'primary' : 'warning'), K.sp(),
         p.proof && p.proof.seconds_range ? K.L('THEN PROOF ' + range(p.proof.seconds_range), 'hint') : null);
-      K.put(shots.lastChild, head, table, foot, p.attacker_dies_at_shot != null ? K.alert('YOUR ' + ship(sh.type_name) + ' DIES ON SHOT ' + p.attacker_dies_at_shot, 'destructive') : null);
+      /* #85: what changes the plan is said first, as the alert at the top of the card, not under the table. */
+      K.put(shots.lastChild, p.attacker_dies_at_shot != null ? K.alert('YOUR ' + ship(sh.type_name) + ' DIES ON SHOT ' + p.attacker_dies_at_shot, 'warning') : null, head, table, foot);
     };
     Promise.resolve(S.siegePlan(planet, raider || undefined)).then(draw, e => { if (!ctx.alive()) return; theirs.lastChild.replaceChildren(K.failed(e)); shots.lastChild.replaceChildren(K.failed(e)); });
     host.append(top, K.grid('minmax(0, 1fr) 230px', K.stack(K.sec('SIEGE',

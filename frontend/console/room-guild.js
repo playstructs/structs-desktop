@@ -431,7 +431,7 @@
     }
     const problems = pv.problems || [], refused = pv.ok !== true;
     const signed = await Shell.ticket({
-      title: o.title, rows, verb: o.verb, tone: o.tone || null, refused: refused ? problems.join('; ') || 'Refused.' : null,
+      title: o.title, rows, groups: o.groups, w: o.w, verb: o.verb, tone: o.tone || null, refused: refused ? problems.join('; ') || 'Refused.' : null,
       note: [pv.summary, ...(pv.warnings || [])].filter(Boolean).join(' · ') || null,
       sign: async () => {
         const r = await S.guildApply({ guildId: o.gid, operator: o.operator || o.me, action: o.action, args: o.args || {}, preview: pv, before: o.before, signer: o.signer || null });
@@ -621,6 +621,22 @@
       table, w.fought.length > order.length ? K.tight(K.link('ALL ' + w.fought.length + ' GUILDS FOUGHT', '#guild/diplomacy')) : null);
   }
 
+  /* R4 #52: THE rally composer, on the POST A RALLY page and on the RALLY ticket over LIVE NOW alike: what the rally
+     calls for, any of the three (structs_comms rally `asks`: raid · contribute · watch; guild_command.rs rally_rows reads
+     each), as checkboxes. RAID names the raider's home and is shut while no home is known. */
+  function rallyCalls(asks) {
+    const raid = K.chk('RAID THEIR HOME', !!asks.raid, on => { asks.raid = on; }), input_ = raid.querySelector('input'), words_ = raid.querySelector('label');
+    input_.dataset.ask = 'raid';
+    const one = (k, label) => { const c = K.chk(label, !!asks[k], on => { asks[k] = on; }); c.querySelector('input').dataset.ask = k; return c; };
+    const home = h => {
+      const ok = PLN.test(h || '');
+      words_.textContent = ok ? 'RAID ' + K.up(K.placeText(h, null, true)) : 'RAID THEIR HOME';
+      input_.disabled = !ok; raid.classList.toggle('sui-mod-disabled', !ok);
+      if (!ok) { input_.checked = false; asks.raid = false; }
+    };
+    return { boxes: [raid, one('contribute', 'CONTRIBUTE'), one('watch', 'WATCH')], home };
+  }
+  const chosenAsks = asks => ['raid', 'contribute', 'watch'].filter(k => asks[k]);
   function rallyPost(ctx, R, d) {
     const cmd = d.cmd, rights = cmd.me.rights || {}, back = scope('command', R);
     const top = head('COMMAND', back, 'POST A RALLY');
@@ -631,19 +647,17 @@
     if (!raids.length) return K.stack(top, K.empty('NO RAID UNANSWERED'));
     const want = R.rest[1] === 'for' ? R.rest[2] : null;
     let member = raids.find(m => m.player_id === want) || raids[0], direct = false, note = '';
-    const asks = { raid: false, contribute: false, watch: true };
-    const raidBox = K.chk('RAID THEIR HOME', false, on => { asks.raid = on; }), raidInput = raidBox.querySelector('input');
+    const asks = { raid: false, contribute: false, watch: true }, calls = rallyCalls(asks);
     const facts = fill();
     function describe() {
       const raid = member.under_attack || {};
       put(facts, K.kv('PLANET', place(member.planet_id)), K.kv('RAIDED BY', K.link(K.up(raid.by_name || raid.by || '—'), () => raid.by && Shell.dossier(raid.by), 'destructive')), K.kv('THEIR HOME', PLN.test(raid.home || '') ? place(raid.home) : '—'));
-      raidInput.disabled = !raid.home;
-      if (!raid.home) { raidInput.checked = false; asks.raid = false; }
+      calls.home(raid.home);
     }
     describe();
     const c1 = K.sec('ABOUT', K.radios('gr-about', raids.slice(0, 8).map(m => [m.player_id, label(m.planet_id, m.name)]), member.player_id, id => { member = raids.find(m => m.player_id === id); describe(); }), facts);
     c1.classList.add('sx-flush');
-    const c2 = K.sec('CALL FOR', raidBox, K.chk('CONTRIBUTE', false, on => { asks.contribute = on; }), K.chk('WATCH', true, on => { asks.watch = on; }));
+    const c2 = K.sec('CALL FOR', ...calls.boxes);
     c2.classList.add('sx-flush');
     const hears = K.sec('WHO HEARS', K.radios('gr-hears', [['room', 'GUILD ROOM'], ['direct', 'ROOM AND MEMBER']], 'room', id => { direct = id === 'direct'; }));
     hears.classList.add('sx-flush');
@@ -652,7 +666,7 @@
     const field = input('Note', 'NOTE', '', v => { note = v; }); field.style.flex = '1'; field.field.maxLength = 280;
     const slot = K.col();
     const post = K.btn('POST RALLY', 'primary', () => {
-      const raid = member.under_attack || {}, chosen = Object.keys(asks).filter(k => asks[k]);
+      const raid = member.under_attack || {}, chosen = chosenAsks(asks);
       if (!chosen.length) { put(slot, K.alert('CHOOSE WHAT THE RALLY CALLS FOR', 'warning')); return; }
       put(slot);
       const plan = { guildId: d.g.guild_id, operator: cmd.me.player, member: member.player_id, planet: member.planet_id, attacker: raid.by, fleet: raid.fleet, home: raid.home, observedRaid: raid, asks: chosen, note: note.trim(), direct };
@@ -1438,7 +1452,8 @@
         const x = await settle(S.inviteLookup(gid, text)); if (at !== seq || !ctx.alive()) return;
         const h = x.v && (x.v.hits || []).find(y => !y.member);
         if (!h) return put(out, x.e ? K.failed(x.e) : K.L(K.up((x.v && x.v.why) || 'Nobody found'), 'warning'));
-        put(out, I.rows(I.pickRow({ name: I.person(h.player, h.name), sub: h.player + (h.guild_name ? ' · ' + h.guild_name : ''), pfp: h.pfp || null, bad: true })), K.alert('NOT A MEMBER', 'warning'),
+        /* R4 #104: the name stays neutral (they may be of your own home guild); the alert carries NOT A MEMBER. */
+        put(out, I.rows(I.pickRow({ name: I.person(h.player, h.name), sub: h.player + (h.guild_name ? ' · ' + h.guild_name : ''), pfp: h.pfp || null })), K.alert('NOT A MEMBER', 'warning'),
           h.can === 'ask' ? K.row(K.sp(), K.btn('INVITE ' + I.person(h.player, h.name) + ' FIRST', 'primary', scope('members', R0, 'invite', h.player))) : null);
       }, 300);
     });
@@ -1692,14 +1707,15 @@
       const pickBox = m => {
         const why = notPickable(m), b = K.el('input'); b.type = 'checkbox'; b.className = 'gd-pick'; b.checked = st.picked.has(m.player_id); b.dataset.pick = m.player_id;
         b.setAttribute('aria-label', 'Pick ' + label(m.player_id, m.name) + (why ? ': ' + why : ''));
-        if (why) { b.disabled = true; b.title = why; }
+        /* R4 #46: a row that can never be picked shows it before anything is pressed: the box in SUI's disabled face. */
+        if (why) { b.disabled = true; b.title = why; b.classList.add('sui-mod-disabled'); b.setAttribute('aria-disabled', 'true'); }
         b.addEventListener('click', e => e.stopPropagation());
         b.addEventListener('change', () => { if (b.checked) st.picked.add(m.player_id); else st.picked.delete(m.player_id); paintBulk(); });
         return b;
       };
       const cols = [['MEMBER', 38], ['RANK', 8], ['SPARE', 14], ['PLANET', 11], ['ORE', 11], [dark ? 'STATION' : 'QUIET FOR', 18]];
       const table = shown.length ? K.table(cols, shown.map(m => [
-        K.add(K.el('span', 'ln sx-tight'), [pickBox(m), memberName(m, m.player_id === meOf(g) ? 'primary' : null), m.under_attack ? K.B('RAID', 'destructive') : null]),
+        K.add(K.el('span', 'ln sx-tight'), [pickBox(m), memberName(m, m.player_id === meOf(g) ? 'primary' : notPickable(m) ? 'disabled' : null), m.under_attack ? K.B('RAID', 'destructive') : null]),
         m.rank == null ? '—' : String(m.rank),
         m.headroom_mw == null ? (m.online === false ? K.L('SHORT', 'destructive') : '—') : spare(m.headroom_mw),
         m.under_attack ? K.L('RAIDED', 'destructive') : PLN.test(m.planet_id || '') ? K.L('SAFE', 'hint') : '—',
@@ -1856,13 +1872,24 @@
         put(check, K.kv('SIGNS', K.up(p.signs_words || '—')), K.kv('SIGNS AS', K.up((p.signs_as && p.signs_as.words) || 'YOU')));
       } catch (e) { if (mine === seq && alive()) put(check, K.failed(e)); }
     }
-    const changed = () => { clearTimeout(timer); const a = coin(); put(has, K.L(a ? coinWords(coinHeld(a) || 0n, a) : '—', 'hint')); timer = setTimeout(preview, 220); };
+    /* R4 #53: the amount stands on its own row and ends with the unit of the coin picked (never beside another coin's
+       radio); the send keeps its ticket (it cannot be undone) and its commit carries the plan: SEND 500 MOOR TO TERN. */
+    const unit = K.L('', 'hint'), field = input('Amount to send', 'AMOUNT', '', v => { text = v; changed(); }), amount = K.tight(field, unit);
+    amount.classList.add('gd-amount');
+    const shown = K.up(Shell.named(name, to) || to);
+    const verb = () => { const a = coin(), n = want(); if (!a || n == null) return 'SEND'; const w0 = 'SEND ' + coinWords(n, a); return (w0 + ' TO ' + shown).length <= 34 ? w0 + ' TO ' + shown : w0; };
+    const commit = () => { const t = field.closest ? field.closest('.sx-ticket') : null; return t ? [...t.querySelectorAll('a.sui-screen-btn.sui-mod-primary')].pop() : null; };
+    const changed = () => {
+      clearTimeout(timer); const a = coin(); put(has, K.L(a ? coinWords(coinHeld(a) || 0n, a) : '—', 'hint'));
+      unit.textContent = a ? coinWord(a) : '';
+      const go = commit(); if (go && /^SEND\b/.test(go.textContent)) go.textContent = verb();
+      timer = setTimeout(preview, 220);
+    };
     const pick = held.length > 1 ? K.col(...K.radios('gd-send-coin', held.map(a => [a.denom, coinWord(a)]), denom, v => { denom = v; changed(); })) : K.L(coinWord(held[0]), 'primary');
-    const field = input('Amount to send', 'AMOUNT', '', v => { text = v; changed(); });
     changed();
     const signed = await Shell.ticket({
-      title: 'Send to ' + whom, verb: 'SEND', w: 320,
-      rows: [['TO', whom, 'primary'], ['WHAT', pick], ['HELD', has], ['AMOUNT', field], ['CHECK', check], ['CANNOT BE UNDONE', '', 'warning']],
+      title: 'Send to ' + whom, verb: 'SEND', w: 420,
+      rows: [['TO', whom, 'primary'], ['WHAT', pick], ['HELD', has], ['AMOUNT', amount], ['CHECK', check], ['CANNOT BE UNDONE', '', 'warning']],
       sign: async () => {
         clearTimeout(timer);
         const a = coin(), n = want();
@@ -1922,10 +1949,13 @@
     const g = d.g, gid = g.guild_id, entry = Number(g.entry_rank) || 101, rankL = can(g, 'set_rank'), inviteL = can(g, 'invite'), name = gname(gid) || gid;
     const why = ownsIt(g) || rankL.ok ? null : rankL.why, closed = g.bypass_by_invite === 'closed', next = { rank: entry, rights: [] };
     let sel = null, code = null, text = '', seq = 0, timer = null, station = '';
-    const out = fill(), does = fill(), status = fill(), terms = K.stack();
+    /* R4 #102: the act comes last in the right column, after RANK and MAY DO, which change it; INVITATION (what does not
+       change with rank or rights) stays at the left under WHO. */
+    const out = fill(), does = fill(), status = fill(), boxes = K.stack(), act = fill(), terms = K.stack(boxes, act, status);
+    act.classList.add('gd-inviteact');
     ctx.cleanup(() => clearTimeout(timer));
     const top = K.stack(guildSwitch(R, g, [K.back('MEMBERS', scope('members', R)), K.L('INVITE A PLAYER')]));
-    const paintTerms = () => put(terms, I.rankBox({ rank: next.rank, entry, shut: why, change: v => { next.rank = v; draw(); }, better: n => aboveThem(d, n, sel && sel.player) }), I.rightsBox({ rights: next.rights, shut: why, change: v => { next.rights = v; draw(); } }));
+    const paintTerms = () => put(boxes, I.rankBox({ rank: next.rank, entry, shut: why, change: v => { next.rank = v; draw(); }, better: n => aboveThem(d, n, sel && sel.player) }), I.rightsBox({ rights: next.rights, shut: why, change: v => { next.rights = v; draw(); } }));
     const rankWord = () => (next.rank === entry ? next.rank + ' · ENTRY' : String(next.rank)), rows = (...more) => [['GUILD', guildLine(gid)], ...more, ['RANK', rankWord(), 'primary'], I.mayWords(next.rights) ? ['MAY DO', I.mayWords(next.rights), 'primary'] : null, ['AS', g.founder ? label(g.founder.id, g.founder.label) : meOf(g)]];
     const admins = () => { if (next.rights.includes('admin')) I.foot(I.warn()); };
     const run = async (o, then) => { const p = Shell.ticket(o); admins(); const ok = await p; if (ok && ctx.alive()) Shell.go(then || scope('members', R)); };
@@ -1936,20 +1966,20 @@
       put(status);
       if (code) {
         const c = code, who2 = I.withId(c.holder, c.holder_name);
-        return put(does, K.sec('LET THEM IN', K.kv('RANK', rankWord(), 'primary'), I.mayWords(next.rights) ? kvw('MAY DO', I.mayWords(next.rights), 'primary') : null, K.kv('OWNER', 'UNCHANGED'), c.why ? K.alert(K.up(c.why), 'destructive') : c.player ? K.alert(K.up(c.player + ' is in already'), 'default') : null,
-          stretch(K.btn('LET ' + I.person(c.holder, c.holder_name) + ' IN', 'primary', () => run({ title: 'Let them in', verb: 'LET IN', rows: rows(['NEW ACCOUNT OF', who2]), sign: async () => { const x = await S.inviteAdmit(gid, { code: text, rank: next.rank, rights: next.rights }); return { message: 'IN · ' + ((x && x.player) || '') }; } }), c.ok !== true || !!c.player))));
+        put(act, stretch(K.btn('LET ' + I.person(c.holder, c.holder_name) + ' IN', 'primary', () => run({ title: 'Let them in', verb: 'LET IN', rows: rows(['NEW ACCOUNT OF', who2]), sign: async () => { const x = await S.inviteAdmit(gid, { code: text, rank: next.rank, rights: next.rights }); return { message: 'IN · ' + ((x && x.player) || '') }; } }), c.ok !== true || !!c.player)));
+        return put(does, K.sec('LET THEM IN', K.kv('RANK', rankWord(), 'primary'), I.mayWords(next.rights) ? kvw('MAY DO', I.mayWords(next.rights), 'primary') : null, K.kv('OWNER', 'UNCHANGED'), c.why ? K.alert(K.up(c.why), 'destructive') : c.player ? K.alert(K.up(c.player + ' is in already'), 'default') : null));
       }
-      if (!sel) return put(does, K.sec('INVITATION', K.kv('JOINS WITH', closed ? 'A NEW ACCOUNT' : 'THEIR OWN CHOICE'), K.kv('STANDS', '7 D'), K.kv('SENT IN', 'MESSAGES'), connect(), stretch(K.btn('INVITE', 'primary', () => {}, true))));
+      if (!sel) { put(act, stretch(K.btn('INVITE', 'primary', () => {}, true))); return put(does, K.sec('INVITATION', K.kv('JOINS WITH', closed ? 'A NEW ACCOUNT' : 'THEIR OWN CHOICE'), K.kv('STANDS', '7 D'), K.kv('SENT IN', 'MESSAGES'), connect())); }
       const h = sel, n = I.person(h.player, h.name);
       if (h.can === 'member') {
         const was = I.known(h.rights), gives = next.rights.filter(x => !was.includes(x)), takes = was.filter(x => !next.rights.includes(x));
-        return put(does, K.sec('A MEMBER ALREADY', K.kv('RANK', h.rank === next.rank ? String(h.rank) : h.rank + ' → ' + next.rank, 'primary'), gives.length ? kvw('GIVES', I.mayWords(gives), 'primary') : null, takes.length ? kvw('TAKES BACK', I.mayWords(takes), 'warning') : null, why ? K.L(why, 'warning') : null,
-          stretch(K.btn('SET RANK AND RIGHTS', 'primary', async () => { put(status, K.loading('READING')); const x = await settle(I.setMember({ guild: gid, player: h.player, rank: next.rank, rights: next.rights })); if (!ctx.alive()) return; put(status, x.e ? K.failed(x.e) : null); if (x.v) openMember(R, h.player); }, !!why || (h.rank === next.rank && !gives.length && !takes.length)))));
+        put(act, stretch(K.btn('SET RANK AND RIGHTS', 'primary', async () => { put(status, K.loading('READING')); const x = await settle(I.setMember({ guild: gid, player: h.player, rank: next.rank, rights: next.rights })); if (!ctx.alive()) return; put(status, x.e ? K.failed(x.e) : null); if (x.v) openMember(R, h.player); }, !!why || (h.rank === next.rank && !gives.length && !takes.length))));
+        return put(does, K.sec('A MEMBER ALREADY', K.kv('RANK', h.rank === next.rank ? String(h.rank) : h.rank + ' → ' + next.rank, 'primary'), gives.length ? kvw('GIVES', I.mayWords(gives), 'primary') : null, takes.length ? kvw('TAKES BACK', I.mayWords(takes), 'warning') : null, why ? K.L(why, 'warning') : null));
       }
       const open = h.can === 'ask' && (inviteL.ok || (closed && can(g, 'join_proxy').ok));
-      put(does, K.sec('INVITATION', h.can === 'ask' ? [K.kv('JOINS WITH', closed ? 'A NEW ACCOUNT' : 'THEIR OWN CHOICE'), K.kv('STANDS', '7 D'), K.kv('SENT IN', 'MESSAGES'), connect(), open ? null : K.L(inviteL.why, 'warning')] : K.alert(K.up(h.why || 'Cannot be invited'), 'destructive'),
-        stretch(K.btn('INVITE ' + n, 'primary', () => run({ title: 'Invite player', verb: 'INVITE', rows: rows(['PLAYER', I.withId(h.player, h.name)], station ? ['STATION', station] : null).filter(Boolean),
-          sign: async () => { const x = await S.inviteSend({ guild: gid, to: h.player, rank: next.rank, rights: next.rights, station: station || null }); return { message: x && x.told === false ? 'INVITED · NOT TOLD IN MESSAGES' : 'INVITED' }; } }), !open))));
+      put(does, K.sec('INVITATION', h.can === 'ask' ? [K.kv('JOINS WITH', closed ? 'A NEW ACCOUNT' : 'THEIR OWN CHOICE'), K.kv('STANDS', '7 D'), K.kv('SENT IN', 'MESSAGES'), connect(), open ? null : K.L(inviteL.why, 'warning')] : K.alert(K.up(h.why || 'Cannot be invited'), 'destructive')));
+      put(act, stretch(K.btn('INVITE ' + n, 'primary', () => run({ title: 'Invite player', verb: 'INVITE', rows: rows(['PLAYER', I.withId(h.player, h.name)], station ? ['STATION', station] : null).filter(Boolean),
+          sign: async () => { const x = await S.inviteSend({ guild: gid, to: h.player, rank: next.rank, rights: next.rights, station: station || null }); return { message: x && x.told === false ? 'INVITED · NOT TOLD IN MESSAGES' : 'INVITED' }; } }), !open)));
     }
     const choose = h => {
       sel = h;
@@ -1974,7 +2004,7 @@
     const asked = PID.test(R.rest[1] || '') ? R.rest[1] : '', field = input('Who to invite', 'NAME, ID, ADDRESS OR CODE', asked, v => { text = v.trim(); look(300); });
     paintTerms(); draw();
     if (asked) { text = asked; look(0); }
-    const page = K.grid('minmax(0, 1fr) 312px', K.stack(K.sec('WHO', field, out), does, status), terms);
+    const page = K.grid('minmax(0, 1fr) 312px', K.stack(K.sec('WHO', field, out), does), terms);
     page.classList.add('gd-two');
     return K.stack(top, page);
   }
@@ -2807,7 +2837,8 @@
     const badge = d.owned ? null : K.B(g.me.owner ? 'OWNER' : (g.me.rank == null ? 'MEMBER' : 'RANK ' + g.me.rank) + (g.me.admin ? ' · ADMIN' : ''), 'solid');
     const ownerName = g.founder && ownsIt(g) ? g.founder.label : playerName(d, g.owner) || (g.names && g.names[g.owner]);
     const head = guildSwitch(R, g, null, badge, d.owned && !ownsIt(g) && g.me && g.me.rank != null ? K.B('RANK ' + g.me.rank, 'solid') : null, !ownsIt(g) && PID.test(g.owner || '') ? [K.L('OWNER', 'hint'), K.link(K.up(Shell.named(ownerName, g.owner) || g.owner), () => Shell.open(g.owner))] : null,
-      K.sp(), door('Guild messages', '', d.owned ? gid : guildRoom(d), d.owned ? g.owner : undefined), K.link('SETTINGS', scope('command', R, 'settings')), K.link('HANGAR', scope('command', R, 'hangar')), g.held && g.held.size ? null : K.link('FOUND A GUILD', '#guild/command/found'));
+      /* R4 #100: the guild's messages are the window's own message icon (nav-right); the head draws no second one. */
+      K.sp(), K.link('SETTINGS', scope('command', R, 'settings')), K.link('HANGAR', scope('command', R, 'hangar')), g.held && g.held.size ? null : K.link('FOUND A GUILD', '#guild/command/found'));
     /* WAR · 14 D: the ore net and the production net, from the same fourteen days. */
     const w = d.w, bms = d.war.v && d.war.v.block_ms;
     const took = w ? w.sum(t => t.ore_taken_g) : null, lost = w ? w.sum(t => t.ore_lost_g) : null;
@@ -2830,12 +2861,15 @@
       const rows = raids.slice(0, 3).map(m => {
         const raid = m.under_attack || {}, you = m.player_id === me, rally = cmd ? coveredBy(d, m) : null, total = rally && rally.tally && Number.isFinite(rally.tally.total) ? rally.tally.total : null;
         const canRally = !!cmd && rights.rally === true && !!cmd.rally_room_id;
-        const rallyAct = rally ? K.link((total == null ? '—' : K.num(total)) + ' ANSWERED', rallyHash(R, rally), 'warning') : canRally ? K.link('RALLY', () => rallyTicket(ctx, R, d, m), 'destructive') : null;
+        /* R4 #45: the answers to the raid running now are screen buttons on the raid itself; the one to press first is
+           primary (FIRE on your own planet, else RALLY), the rest secondary. A rally already posted is its tally. */
+        const lead = you ? 'FIRE' : 'RALLY', B = (label, act) => { const b = K.btn(label, label === lead ? 'primary' : 'secondary', act); b.classList.add('gd-livebtn'); return b; };
+        const rallyAct = rally ? K.link((total == null ? '—' : K.num(total)) + ' ANSWERED', rallyHash(R, rally), 'warning') : canRally ? B('RALLY', () => rallyTicket(ctx, R, d, m)) : null;
         /* Z2: in a founder's guild the row answers and claims the rally itself, as that founder. */
         const f = rally && as ? rally.rally || {} : null, claimer = f && rally.claim ? rally.claim.player : null;
-        const asActs = f ? [mine(rally, ':contributing:') ? null : K.link('ANSWER', () => answerRally(ctx, d, rally, { action: 'answer', answer: ':contributing:', on: true })),
+        const asActs = f ? [mine(rally, ':contributing:') ? null : B('ANSWER', () => answerRally(ctx, d, rally, { action: 'answer', answer: ':contributing:', on: true })),
           (f.asks || []).includes('raid') && PLN.test(f.home || '') && (!claimer || claimer === as.me.player)
-            ? K.link(claimer ? 'RELEASE' : 'CLAIM', () => answerRally(ctx, d, rally, { action: 'claim', release: !!claimer }), claimer ? null : 'destructive') : null] : [];
+            ? B(claimer ? 'RELEASE' : 'CLAIM', () => answerRally(ctx, d, rally, { action: 'claim', release: !!claimer })) : null] : [];
         /* R2 → R4: the raid proof race on this planet (S.raidRace, mcp_raid_race): when their proof could land, and how long
            the defenders have to answer. An enemy's rate is unknown, so it is measured at ours and said so. */
         const race = K.L('', 'hint'); race.dataset.race = m.planet_id;
@@ -2848,8 +2882,11 @@
           const now = K.L(K.up(said.join(' · ')), fin(x.answer_window_seconds) && Number(x.answer_window_seconds) < 60 ? 'warning' : 'hint');
           now.dataset.race = m.planet_id; race.replaceWith(now);
         }).catch(() => { /* no race reading: nothing is drawn */ });
-        const r = K.flow(you ? K.L('YOU', 'primary') : K.link(K.up(Shell.named(m.name, m.player_id)), () => Shell.open(m.player_id)), place(m.planet_id, null, true), K.L('BY', 'hint'), raid.by ? K.link(K.up(Shell.named(raid.by_name, raid.by) || raid.by), () => Shell.open(raid.by), 'destructive') : K.L('—', 'destructive'), race, K.sp(),
-          rallyAct, ...asActs, you ? K.link('FIRE', () => fireTicket(ctx, m)) : null, you ? K.link('GUARD', () => guardTicket(ctx, m)) : K.link('WATCH', () => Shell.map(m.planet_id)));
+        /* Who, where, by whom and the race on the first line; the answers on their own line under it, at its end. */
+        const who1 = K.flow(you ? K.L('YOU', 'primary') : K.link(K.up(Shell.named(m.name, m.player_id)), () => Shell.open(m.player_id)), place(m.planet_id, null, true), K.L('BY', 'hint'), raid.by ? K.link(K.up(Shell.named(raid.by_name, raid.by) || raid.by), () => Shell.open(raid.by), 'destructive') : K.L('—', 'destructive'), K.sp(), race);
+        const acts1 = K.flow(K.sp(), rallyAct, ...asActs, you ? B('FIRE', () => fireTicket(ctx, m)) : null, you ? B('GUARD', () => guardTicket(ctx, m)) : B('WATCH', () => Shell.map(m.planet_id)));
+        acts1.classList.add('gd-liveacts');
+        const r = K.col(who1, acts1); r.classList.add('gd-live');
         r.dataset.live = m.player_id;
         return r;
       });
@@ -2891,7 +2928,8 @@
 
     /* ACTIONS: each opens its screen or its ticket; one you may not take is shut with its true reason. */
     const inviteL = can(g, 'invite'), proxyL = can(g, 'join_proxy');
-    const acts = [{ label: 'ADMIT' + (waitingN ? ' ' + waitingN : ''), act: () => Shell.go(scope('members', R, 'admit')), shut: admitL.ok ? (waitingN === 0 ? 'NO ONE WAITING' : null) : admitL.why },
+    /* R4 #45: while a raid runs, its buttons in LIVE NOW are the page's first act: every ACTIONS button is secondary. */
+    const acts = [{ label: 'ADMIT' + (waitingN ? ' ' + waitingN : ''), act: () => Shell.go(scope('members', R, 'admit')), shut: admitL.ok ? (waitingN === 0 ? 'NO ONE WAITING' : null) : admitL.why, tone: live ? 'secondary' : null },
       { label: 'INVITE', act: () => Shell.go(scope('members', R, 'invite')), shut: inviteL.ok || proxyL.ok ? null : inviteL.why, tone: 'secondary' }];
     if (cmd && !as) acts.push({ label: 'POST RALLY', act: () => Shell.go(scope('command', R, 'rally')), shut: rights.rally === true ? (cmd.rally_room_id ? null : 'GUILD ROOM NOT JOINED') : K.up((cmd.ladder_words && cmd.ladder_words.rally) || 'NOT YOUR RANK'), tone: 'secondary' },
       { label: 'PRIORITY', act: () => Shell.go(scope('command', R, 'priority')), tone: 'secondary' }, { label: 'WAR PLAN', act: () => Shell.go(scope('command', R, 'plan')), tone: 'secondary' });
@@ -2908,16 +2946,18 @@
   /* RALLY from LIVE NOW: the raid prefilled, what to call for, who hears it; a guild message, nothing signed on chain. */
   function rallyTicket(ctx, R, d, m) {
     const raid = m.under_attack || {}, cmd = d.cmd, au = cmd.audience || {};
-    let calls = raid.home ? 'raid' : 'watch';
-    const pick = K.col(...K.radios('gl-call', (raid.home ? [['raid', 'RAID THEIR HOME']] : []).concat([['watch', 'WATCH']]), calls, v => { calls = v; }));
+    const asks = { raid: PLN.test(raid.home || ''), contribute: false, watch: true }, calls = rallyCalls(asks);
+    calls.home(raid.home);
+    const pick = K.col(...calls.boxes);
     return confirm(ctx, {
-      title: 'Rally the guild', verb: 'POST RALLY', tone: 'destructive', w: 340,
+      title: 'Rally the guild', verb: 'POST RALLY', w: 340,
       rows: [['ABOUT', label(m.player_id, m.name) + ' · ' + K.placeText(m.planet_id, null, true)], ['RAIDED BY', raid.by ? label(raid.by, raid.by_name) : '—', 'destructive'], ['CALL FOR', pick],
         raid.home ? ['THEIR HOME', K.placeText(raid.home, null, true)] : null, ['WHO HEARS', 'GUILD ROOM' + (au.members == null ? '' : ' · ' + K.num(au.members))], au.needs_you == null ? null : ['IN NEEDS YOU', K.num(au.needs_you), 'primary'],
         cmd.signs_as ? postsAs(cmd) : null, ['SIGNS', 'NOTHING · A GUILD MESSAGE']],
       sign: async () => {
-        const asks = calls === 'raid' ? ['raid', 'watch'] : ['watch'];
-        const plan = { guildId: d.g.guild_id, operator: cmd.me.player, member: m.player_id, planet: m.planet_id, attacker: raid.by, fleet: raid.fleet, home: raid.home, observedRaid: raid, asks, note: '', direct: false };
+        const chosen = chosenAsks(asks);
+        if (!chosen.length) throw Error('Choose what the rally calls for.');
+        const plan = { guildId: d.g.guild_id, operator: cmd.me.player, member: m.player_id, planet: m.planet_id, attacker: raid.by, fleet: raid.fleet, home: raid.home, observedRaid: raid, asks: chosen, note: '', direct: false };
         /* Z2: in a founder's guild the rally goes out through that account's own session. */
         const r = cmd.signs_as ? await S.postRallyAs(Object.assign(plan, { sessionKey: cmd.session_key })) : await S.postRally(plan);
         if (!r || !Array.isArray(r.posted) || !r.posted.length) throw Error('Posting acknowledgement incomplete.');
@@ -2990,10 +3030,21 @@
       args: () => ({ defender_id: guard.id, protected_id: ship.id }), rows: [['GUARD', pick], ['PROTECTS', structWords(snap, ship), 'primary'], ['WAS GUARDING', was]] });
   }
 
+  /* R4 #54: acts the running chain lacks are drawn shut (sui-mod-disabled) with the NEXT CHAIN badge right beside them,
+     in place of the reason repeated after each at the row's far end. */
+  function nextChain(sec) {
+    const line = sec && sec.querySelector('.sx-objacts');
+    if (!line) return sec;
+    const why = line.querySelector('.sx-objacts-why');
+    if (why) { const gap = why.previousElementSibling; why.remove(); if (gap && gap.classList.contains('sp')) gap.remove(); }
+    const shut = [...line.querySelectorAll('.sui-screen-btn[aria-disabled="true"]')], last = shut[shut.length - 1];
+    if (last) { const b = K.B('NEXT CHAIN', 'warning'); b.dataset.next = 'chain'; last.after(b); }
+    return sec;
+  }
   /* ── The hangar: not on this chain (v0.23.0). Drawn shut, NEXT CHAIN. ── */
   function hangar(ctx, R) {
     const back = scope('command', R);
-    const acts = K.objActs([{ label: 'BUY', shut: 'NEXT CHAIN' }, { label: 'SELL', shut: 'NEXT CHAIN' }, { label: 'SET PRICES', shut: 'NEXT CHAIN' }, { label: 'MOVE STATION', shut: 'NEXT CHAIN' }]);
+    const acts = nextChain(K.objActs([{ label: 'BUY', shut: 'NEXT CHAIN' }, { label: 'SELL', shut: 'NEXT CHAIN' }, { label: 'SET PRICES', shut: 'NEXT CHAIN' }, { label: 'MOVE STATION', shut: 'NEXT CHAIN' }]));
     ctx.host.append(K.stack(head('COMMAND', back, 'HANGAR', K.B('NEXT CHAIN', 'warning')), K.sec('HANGAR', state('NEXT CHAIN', 'warning')), acts));
   }
 
@@ -3070,8 +3121,8 @@
     else if (word === 'stations') body = otherStations(d);
     else if (word === 'between-us') body = otherBetween(ctx, d, one, bms, name);
     else if (word === 'token' && bank) body = otherToken(d, bank);
-    else body = otherOverview(ctx, d, t, bms);
-    const foot = K.el('div', 'sx-obj-foot'); K.add(foot, [otherActs(ctx, d, slot, name)]);
+    else body = otherOverview(ctx, d, t, bms, slot, name);
+    const foot = K.el('div', 'sx-obj-foot'); K.add(foot, [otherActs(ctx, d, slot, name, word === 'overview' || !['members', 'stations', 'between-us', 'token'].includes(word))]);
     return [headNode, tabs, body, slot, foot];
   }
   function otherTiles(ctx, d) {
@@ -3150,7 +3201,31 @@
     return [...count].sort((a, b) => b[1] - a[1]).map(([id, n]) => ({ id, name: named.get(id) || null, raids: n, ore: null }));
   }
   const raiderLine = (ctx, x) => K.tight(K.link(label(x.id, x.name), () => ctx.obj.open(x.id), 'destructive'), K.sp(), K.L(x.raids + (x.raids === 1 ? ' RAID' : ' RAIDS') + (x.ore == null ? '' : ' · ' + K.num(x.ore) + ' ORE'), 'hint'));
-  function otherOverview(ctx, d, t, bms) {
+  /* R4 #51: the ways in when neither an invitation nor a request stands: JOIN NOW and ASK, each its own card with its
+     tag, its own rows and its own button (what both share stays under IF YOU JOIN). */
+  const doorOf = (d, a) => ((d.entry && Array.isArray(d.entry.doors) ? d.entry.doors : []).find(x => x && x.action === a) || null);
+  const waysOpen = d => !d.offer && !doorOf(d, 'accept_invite') && !d.asked && !doorOf(d, 'request_revoke') && !!(doorOf(d, 'join') || doorOf(d, 'request'));
+  function wayCards(ctx, d, slot, name) {
+    if (!waysOpen(d)) return null;
+    const pol = (d.entry && d.entry.policy) || {}, shutWhy = dr => (dr && dr.enabled !== true ? K.up(dr.why || 'NOT OPEN TO YOU') : null);
+    const card = (tag, rows, label, mod, act, why) => {
+      const b = stretch(K.btn(label, mod, why ? null : act, !!why)); b.dataset.way = tag;
+      if (why) { b.title = why; b.setAttribute('aria-label', label + ': ' + why); }
+      const s = K.sec(tag, ...rows, K.sp(), b, why ? K.L(why, 'warning') : null); s.classList.add('gd-way'); s.dataset.sec = tag;
+      return s;
+    };
+    const cards = [];
+    const jd = doorOf(d, 'join'), rd = doorOf(d, 'request');
+    if (jd) {
+      const stake = minimumNode(pol.minimum), words_ = stake.textContent.trim(), free = !words_ || words_ === 'NONE ASKED' || words_ === '—' || words_ === 'NEVER';
+      cards.push(card('JOIN NOW', [K.kv('STAKE', stake, free ? null : 'warning'), K.kv('LANDS AT', 'RANK ' + (pol.entry_rank == null ? (d.over && d.over.entry_rank) || '—' : pol.entry_rank))],
+        free ? 'JOIN' : 'JOIN · ' + words_, 'primary', () => joinTicket(ctx, slot, d, name), shutWhy(jd)));
+    }
+    if (rd) cards.push(card('ASK', [K.kv('STAKE', 'NONE', 'primary'), K.kv('ADMITS', LEVEL[pol.request] || '—')], 'ASK TO JOIN', jd ? 'secondary' : 'primary', () => askTicket(ctx, slot, d, name), shutWhy(rd)));
+    const g = K.grid(cards.length, ...cards); g.classList.add('gd-ways'); g.dataset.ways = String(cards.length);
+    return g;
+  }
+  function otherOverview(ctx, d, t, bms, slot, name) {
     const id = d.id, e = d.entry || {}, pol = e.policy || {}, im = e.impact || null, o = d.over || {}, G = window.ConsoleGrid;
     const homes = G && gridRows({ grid: d.grid }) ? G.ofGuild(gridRows({ grid: d.grid }), id) : [], land = homes.find(x => x.entry) || null;
     const one = d.one.v && Array.isArray(d.one.v.guilds) ? d.one.v.guilds.find(x => x.guild_id === id) : null;
@@ -3167,7 +3242,7 @@
     left.dataset.sec = t ? 'BETWEEN US' : 'WHERE YOU WOULD LAND';
     const out = K.grid('minmax(0, 1fr) 236px', left, ifYouJoin(ctx, d, im));
     out.classList.add('gd-two');
-    return K.stack(otherTiles(ctx, d), out);
+    return K.stack(otherTiles(ctx, d), out, wayCards(ctx, d, slot, name));
   }
   /* IF YOU JOIN: the way in, the rank you land at, the station share now and after, the guild you leave, and that
      only you move. */
@@ -3178,11 +3253,8 @@
     const ways = [];
     if (d.offer || has('accept_invite')) ways.push(K.tight(K.L('ACCEPTING', 'primary'), K.sp(), K.L('NO FEE · NO STAKE', 'hint')));
     else if (d.asked || has('request_revoke')) ways.push(K.tight(K.L('YOUR REQUEST', 'warning'), K.sp(), K.L(d.asked && d.asked.since ? 'ASKED ' + since(d.asked.since) : 'ASKED', 'hint')), K.kv('ADMITS', LEVEL[pol.request] || '—'));
-    else {
-      if (has('join')) ways.push(K.tight(K.L('JOIN NOW', 'primary'), K.sp(), K.L('STAKE', 'hint'), minimumNode(pol.minimum)));
-      if (has('request')) ways.push(K.tight(K.L(has('join') ? 'OR ASK' : 'ASK', 'primary'), K.sp(), K.L('NO STAKE', 'hint')));
-      if (!ways.length) ways.push(state(e.me && e.me.member ? 'YOU SERVE HERE' : 'NO WAY IN', 'default'));
-    }
+    /* R4 #51: JOIN NOW and ASK are their own cards under this one (wayCards); here only what both ways share. */
+    else if (!has('join') && !has('request')) ways.push(state(e.me && e.me.member ? 'YOU SERVE HERE' : 'NO WAY IN', 'default'));
     /* C2: OR BUY IN whenever they sell ranks to players outside the guild (joinByRankPurchaseEnabled), invited or not:
        the best rank they sell (else their entry rank) and its price off their curve. */
     const buyRank = sellsIn(d) ? Number(o.rank_sale && o.rank_sale.minimum_rank) || Number(pol.entry_rank != null ? pol.entry_rank : o.entry_rank) || null : null;
@@ -3223,18 +3295,20 @@
     chart.dataset.sec = 'ORE A DAY';
     const raiders = raidersOnUs(one, d);
     const shared = sharedStations(d);
-    const left = K.stack(chart, K.sec('THEIR RAIDERS ON US', raiders.length ? raiders.slice(0, 4).map(x => raiderLine(ctx, x)) : K.empty('NONE')), shared);
+    const left = K.stack(chart, them(K.sec('THEIR RAIDERS ON US', raiders.length ? raiders.slice(0, 4).map(x => raiderLine(ctx, x)) : K.empty('NONE'))), shared);
     const raidsOn = t ? Number(t.raids_on && t.raids_on.total) || 0 : 0, since = stanceSince(d);
     const stance = K.sec('STANCE', K.tight(K.L('YOURS', 'hint'), K.sp(), stanceBadge(d.stance, t || {}), K.link('CHANGE', () => stanceTicket(ctx, d, name))),
       K.tight(K.L('THEIRS', 'hint'), K.sp(), K.L(raidsOn ? 'RAIDS US · ' + K.num(raidsOn) : 'QUIET', raidsOn ? 'destructive' : null)),
       since ? K.L('SET BY YOU · ' + K.ago(since) + ' AGO', 'hint') : null);
     stance.dataset.sec = 'STANCE';
     const ways = d.offer || d.invited ? K.kv('THEY INVITED YOU', d.offer && d.offer.rank != null ? 'RANK ' + d.offer.rank : 'ENTRY', 'warning') : d.asked ? K.kv('YOU ASKED', since_(d.asked.since), 'warning') : null;
-    const right = K.stack(t ? K.sec('BETWEEN US · 14 D', ...usThem(t, bms)) : null, stance, ways ? K.sec('JOINING', ways) : null, K.sec('THEIR HANGAR', state('NEXT CHAIN', 'warning')));
+    const right = K.stack(t ? K.sec('BETWEEN US · 14 D', ...usThem(t, bms)) : null, stance, ways ? K.sec('JOINING', ways) : null, them(K.sec('THEIR HANGAR', state('NEXT CHAIN', 'warning'))));
     const out = K.grid('minmax(0, 1fr) 236px', left, right); out.classList.add('gd-two'); out.dataset.between = t ? 'raids' : 'stance';
     return out;
   }
   const since_ = text => since(text);
+  /* Their side of a page in the game's enemy theme: the card's tag in the enemy's inverted pair (R4 #47, colour by side). */
+  const them = sec => { sec.classList.add('sui-theme-enemy', 'gd-them'); return sec; };
   /* When you set your stance on a guild: your lists keep the time (combat_lists.rs: allied[] and rival_guilds[] carry since_ms). */
   function stanceSince(d) {
     const l = d.lists || {}, hit = [].concat(Array.isArray(l.allied) ? l.allied : [], Array.isArray(l.rival_guilds) ? l.rival_guilds : []).find(x => x && typeof x === 'object' && x.guild_id === d.id);
@@ -3260,8 +3334,9 @@
     return out;
   }
   /* ACTIONS: ACCEPT · DECLINE · ASK TO JOIN · WITHDRAW REQUEST · JOIN · BUY IN · SET STANCE, each a ticket in place. */
-  function otherActs(ctx, d, slot, name) {
+  function otherActs(ctx, d, slot, name, overview) {
     const id = d.id, e = d.entry || {}, doors = Array.isArray(e.doors) ? e.doors : [], door0 = a => doors.find(x => x && x.action === a) || null, me = d.me.player_id || (e.me && e.me.player_id) || null;
+    const carded = !!overview && waysOpen(d);
     const act = (action, title, verb, tone, rows) => guildAct(ctx, slot, { gid: id, name, me, action, args: {}, title, verb, tone, rows });
     const acts = [], why = dr => (dr && dr.enabled !== true ? K.up(dr.why || 'NOT OPEN TO YOU') : null);
     if (d.offer) {
@@ -3272,7 +3347,19 @@
       acts.push({ label: 'DECLINE', tone: 'destructive', act: () => act('decline_invite', 'Decline the invitation', 'DECLINE', 'destructive', [d.invited && PID.test(d.invited.proposer || '') ? ['FROM', nameNow(d.invited.proposer) + (nameNow(d.invited.proposer) === d.invited.proposer ? '' : ' ' + d.invited.proposer)] : null, ['ENDS', 'THIS INVITATION'], ['CHANGES', 'NOTHING ELSE']].filter(Boolean)) });
     }
     if (door0('request_revoke')) acts.push({ label: 'WITHDRAW REQUEST', tone: 'destructive', act: () => act('request_revoke', 'Withdraw your request', 'WITHDRAW', 'destructive', [d.asked && d.asked.since ? ['ASKED', since(d.asked.since)] : null, ['ENDS', 'YOUR REQUEST'], ['CHANGES', 'NOTHING ELSE']].filter(Boolean)) });
-    const pol = e.policy || {}, im = e.impact || {};
+    if (door0('join') && !carded) acts.push({ label: 'JOIN', act: () => joinTicket(ctx, slot, d, name), shut: why(door0('join')) });
+    if (door0('request') && !carded) acts.push({ label: 'ASK TO JOIN', tone: acts.length ? 'secondary' : null, act: () => askTicket(ctx, slot, d, name), shut: why(door0('request')) });
+    /* BUY IN: their own door when they show it; an invitation hides it (the doors stop at accept/decline), yet a guild
+       that sells ranks to outsiders still takes the purchase, so it stays beside ACCEPT, shut by the same block. */
+    if (door0('rank')) acts.push({ label: 'BUY IN', tone: 'secondary', act: () => buyInTicket(ctx, d, name), shut: why(door0('rank')) });
+    else if (sellsIn(d)) acts.push({ label: 'BUY IN', tone: 'secondary', act: () => buyInTicket(ctx, d, name), shut: why(door0('accept_invite') || door0('join') || door0('request')) });
+    acts.push({ label: 'SET STANCE', tone: 'secondary', act: () => stanceTicket(ctx, d, name) });
+    return K.objActs(acts);
+  }
+  /* JOIN (GuildMembershipJoin), from the JOIN NOW card or ACTIONS: the rank, the stake asked, and what the preview says moves. */
+  function joinTicket(ctx, slot, d, name) {
+    const id = d.id, e = d.entry || {}, me = d.me.player_id || (e.me && e.me.player_id) || null;
+    const pol = e.policy || {};
     /* F9: JOIN names the infusions it moves. The chain keeps those on the guild's primary reactor and redelegates the rest
        to it (msg_server_guild_membership_join.go, TokenMigrate); the preview carries their ids (`<reactor>-<address>`).
        R10G: and, from guild_admin.rs `moves`, how much α each holds and that a moved one goes WHOLE; the moved stake can
@@ -3295,15 +3382,8 @@
       return [['WHO MOVES', !rx.length ? 'YOU ONLY' : moving.length ? 'YOU · ' + moving.length + (moving.length === 1 ? ' INFUSION' : ' INFUSIONS') : 'YOU · YOUR INFUSIONS STAY', moving.length ? 'warning' : null],
         rx.length ? ['INFUSIONS', rx.map(r => (r === to ? r + ' STAYS' : r + ' → ' + (to || 'THEIR REACTOR'))).join(' · ')] : null];
     };
-    if (door0('join')) acts.push({ label: 'JOIN', act: () => guildAct(ctx, slot, { gid: id, name, me, action: 'join', args: {}, title: 'Join ' + name, verb: 'JOIN', tone: null,
-      rows: [['YOU JOIN AT', 'RANK ' + (pol.entry_rank == null ? '—' : pol.entry_rank)], ['STAKE ASKED', minimumNode(pol.minimum)]], rowsFrom: pv => joinMoves(pv).concat([leaveRow(d)]) }), shut: why(door0('join')) });
-    if (door0('request')) acts.push({ label: 'ASK TO JOIN', tone: acts.length ? 'secondary' : null, act: () => askTicket(ctx, slot, d, name), shut: why(door0('request')) });
-    /* BUY IN: their own door when they show it; an invitation hides it (the doors stop at accept/decline), yet a guild
-       that sells ranks to outsiders still takes the purchase, so it stays beside ACCEPT, shut by the same block. */
-    if (door0('rank')) acts.push({ label: 'BUY IN', tone: 'secondary', act: () => buyInTicket(ctx, d, name), shut: why(door0('rank')) });
-    else if (sellsIn(d)) acts.push({ label: 'BUY IN', tone: 'secondary', act: () => buyInTicket(ctx, d, name), shut: why(door0('accept_invite') || door0('join') || door0('request')) });
-    acts.push({ label: 'SET STANCE', tone: 'secondary', act: () => stanceTicket(ctx, d, name) });
-    return K.objActs(acts);
+    return guildAct(ctx, slot, { gid: id, name, me, action: 'join', args: {}, title: 'Join ' + name, verb: 'JOIN', tone: null,
+      rows: [['YOU JOIN AT', 'RANK ' + (pol.entry_rank == null ? '—' : pol.entry_rank)], ['STAKE ASKED', minimumNode(pol.minimum)]], rowsFrom: pv => joinMoves(pv).concat([leaveRow(d)]) });
   }
   /* ASK TO JOIN (GuildMembershipRequest), the one ticket from every entry: the station you would land on, no stake,
      who admits you. A door the guild shows shut is refused with its own reason; else the backend's preview decides. */
@@ -3328,13 +3408,14 @@
     let held = null;
     if (myGuild && me) { const inv = await settle(S.transferInventory(me)); const a = inv.v && Array.isArray(inv.v.assets) ? inv.v.assets.find(x => x.denom === 'uguild.' + myGuild && !x.retained) : null; held = a && Number(exact(a, 'amount')) > 0 ? a : null; }
     if (!ctx.alive()) return false;
-    const rows = [['YOU JOIN AT', 'RANK ' + (pol.entry_rank == null ? (d.over && d.over.entry_rank) || '—' : pol.entry_rank), 'primary'], ['THEIR ENTRY COST', 'NONE · NO STAKE ASKED'], ['WHO MOVES', 'YOU ONLY'],
-      d.replicants ? ['REPLICANTS', K.num(d.replicants) + ' STAY' + (oldName ? ' IN ' + oldName : '')] : null, leaveRow(d),
-      admin ? ['KEPT BY NAME', 'ADMIN ON ' + (oldName || myGuild), 'warning'] : null,
-      held ? ['YOU HOLD', unitsExact(exact(held, 'amount')) + ' ' + K.up(held.display_name || 'TOKENS') + ' · SEIZABLE ONCE YOU LEAVE', 'warning'] : null,
+    const rows = [['YOU JOIN AT', 'RANK ' + (pol.entry_rank == null ? (d.over && d.over.entry_rank) || '—' : pol.entry_rank), 'primary'], ['THEIR ENTRY COST', 'NONE · NO STAKE ASKED'], ['WHO MOVES', 'YOU ONLY']];
+    /* R4 #48: what you lose and what stays stand under their own tags; only the losses carry the warning tone. */
+    const lose = [leaveRow(d), held ? ['YOU HOLD', unitsExact(exact(held, 'amount')) + ' ' + K.up(held.display_name || 'TOKENS') + ' · SEIZABLE ONCE YOU LEAVE', 'warning'] : null].filter(Boolean);
+    const stays = [d.replicants ? ['REPLICANTS', K.num(d.replicants) + ' STAY' + (oldName ? ' IN ' + oldName : '')] : null,
+      admin ? ['KEPT BY NAME', 'ADMIN ON ' + (oldName || myGuild)] : null,
       /* R10G: an accepted invitation moves no stake (GuildMembershipInviteApprove carries no infusion; only a direct join does). */
       ['INFUSION MOVED', 'NONE · IT STAYS WHERE IT IS']].filter(Boolean);
-    return guildAct(ctx, slot, { gid: id, name, me, action: 'accept_invite', args: {}, title: 'Accept ' + K.up(name) + '\'s invitation', verb: 'ACCEPT', rows });
+    return guildAct(ctx, slot, { gid: id, name, me, action: 'accept_invite', args: {}, title: 'Accept ' + K.up(name) + '\'s invitation', verb: 'ACCEPT', rows, groups: [['YOU LOSE', lose], ['STAYS', stays]], w: 380 });
   }
   /* BUY IN (GuildMembershipJoinByRankPurchase): the rank, its price off their curve in their token, the guild you leave. */
   async function buyInTicket(ctx, d, name) {

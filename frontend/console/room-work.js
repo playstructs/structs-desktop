@@ -455,10 +455,12 @@
     if (!r || r.ok !== true) throw Error((r && (r.error || r.reason)) || 'The queue refused: it may already be sending');
     return r;
   }
-  function submitTicket(ctx, name, forWho, at) {
+  /* `state`: the live readings the finish rests on (HELD · WHY's own rows: the owner ONLINE, blocks left), repeated as
+     state on the ticket; never hypotheticals of what might refuse it (#58). */
+  function submitTicket(ctx, name, forWho, at, state) {
     return signed(ctx, {
       title: 'Submit a proof', verb: 'SUBMIT NOW',
-      rows: [['proof', name], ['for', forWho], ['jumps', at.ahead + ' AHEAD IN SIGNING', 'primary'], ['signs as', 'YOU'], ['costs', 'NO CHARGE · NO ALPHA']],
+      rows: [['proof', name], ['for', forWho], ['jumps', at.ahead + ' AHEAD IN SIGNING', 'primary'], ...(state || []).filter(Boolean), ['signs as', 'YOU'], ['costs', 'NO CHARGE · NO ALPHA']],
       sign: async () => { await frontOf(at.item); return { message: 'First in signing' }; },
     });
   }
@@ -532,10 +534,11 @@
       out.push(K.grid('minmax(0, 1fr) 230px', diff, side));
       /* ACTIONS: what applies, a shut one with its true reason. */
       const acts = [];
-      if (heldHere) acts.push(at && !at.sending && at.ahead ? { label: 'SUBMIT NOW', act: () => submitTicket(ctx, name, forWho, at) } : { label: 'SUBMIT NOW', shut: at && at.sending ? 'SENDING NOW' : at ? 'FIRST IN LINE' : 'NOT IN THE SIGNING QUEUE' });
-      if (at && !at.sending) acts.push({ label: 'DROP', tone: 'destructive', act: () => signed(ctx, { title: 'Drop a finish', verb: 'DROP', tone: 'destructive', rows: [['proof', name], ['for', forWho], ['the proof', 'NOT SENT', 'destructive']], sign: async () => { const r = await S.mutateTransaction('cancel', at.item.id); if (!r || r.ok !== true) throw Error((r && (r.error || r.reason)) || 'The queue refused: it may already be sending'); return { message: 'Dropped' }; } }) });
+      const live = held.filter(x => x && x[0] !== 'SIGNER' && x[0] !== 'FOR');
+      if (heldHere) acts.push(at && !at.sending && at.ahead ? { label: 'SUBMIT NOW', act: () => submitTicket(ctx, name, forWho, at, live) } : { label: 'SUBMIT NOW', shut: at && at.sending ? 'SENDING NOW' : at ? 'FIRST IN LINE' : 'NOT IN THE SIGNING QUEUE' });
+      if (at && !at.sending) acts.push({ label: 'DROP', tone: 'destructive', apart: true, act: () => signed(ctx, { title: 'Drop a finish', verb: 'DROP', tone: 'destructive', rows: [['proof', name], ['for', forWho], ['the proof', 'NOT SENT', 'destructive']], sign: async () => { const r = await S.mutateTransaction('cancel', at.item.id); if (!r || r.ok !== true) throw Error((r && (r.error || r.reason)) || 'The queue refused: it may already be sending'); return { message: 'Dropped' }; } }) });
       if (t && active(t) && !t.result_exists && t.run_id) {
-        acts.push({ label: 'CANCEL', tone: 'destructive', act: () => Shell.ticket({
+        acts.push({ label: 'CANCEL', tone: 'destructive', apart: true, act: () => Shell.ticket({
           title: 'Cancel proof', verb: 'CANCEL PROOF', tone: 'destructive',
           rows: [['task', name], ['stage', K.up(t.status)], ['tried', K.num(t.iterations) + ' HASHES']],
           sign: async () => { await S.stopProof(t.task_id, t.run_id); return { message: 'Proof cancelled' }; },
@@ -733,7 +736,7 @@
       });
       for (const crew of crews) {
         if (crew.guild_rank_open == null || !crew.guild_id) continue;
-        rows.push([guildObj(crew.guild_id), ...HASH.map(() => K.B('ON', 'solid')), K.L('RANK ' + crew.guild_rank_open + ' AND UP', 'hint'), '—', '—',
+        rows.push([guildObj(crew.guild_id), ...HASH.map(h => K.tick(true, h[0] + ' · GUILD ' + crew.guild_id + ' · on by rank')), K.L('RANK ' + crew.guild_rank_open + ' AND UP', 'hint'), '—', '—',
           K.link('CLOSE', () => act('guild_close', crew.guild_id, 'Close to guild', 'CLOSE', [['guild', guildSaid(crew.guild_id, true)], ['may send your proofs', 'NO', 'destructive']], 'destructive'), 'destructive')]);
       }
       /* Each by-name helper's four rights and their device, read once each (a handful at most). */
@@ -754,11 +757,11 @@
             const h = HASH[i];
             if (cur == null) return void node.replaceChildren(K.L('—', 'hint'));
             const on = !!(cur & h[1]);
-            if (c.by !== 'name') return void node.replaceChildren(K.B(on ? 'ON' : 'OFF', on ? 'solid' : 'default'));
-            const a = K.link('', () => toggle(p, h, cur));
-            a.replaceChildren(on ? K.B('ON', 'solid') : K.B('OFF'));
-            a.setAttribute('role', 'switch'); a.setAttribute('aria-checked', String(on)); a.setAttribute('aria-label', h[0] + ' · ' + sayWho(p) + ' · ' + (on ? 'on' : 'off'));
-            node.replaceChildren(a);
+            /* #59: the same control the grant ticket uses (a checkbox), never a badge; a press opens that one right's
+               ticket and the box keeps the chain's state until the re-read. By rank or owner: read only. */
+            const box = K.tick(on, h[0] + ' · ' + sayWho(p) + ' · ' + (on ? 'on' : 'off'), c.by === 'name' ? () => toggle(p, h, cur) : null, true);
+            box.dataset.on = String(on);
+            node.replaceChildren(box);
           });
           const need = cur == null ? HASH_ALL : cur & HASH_ALL;
           c.dev.replaceChildren(dev.status !== 'fulfilled' ? K.L('—', 'hint') : (dev.value & need) === need && need ? K.L('CAN HASH', 'primary') : K.L("CAN'T HASH", 'warning'));
@@ -905,21 +908,30 @@
       else {
         const before = { ...crew.pay }, fields = new Map(), note = K.col();
         let auto = before.enabled === true;
-        left = K.sec('TERMS · ' + denomName(before.denom));
+        /* #60: Alpha terms are typed in α, the unit OTHERS OFFER is written in (the chain keeps micro-Alpha: converted
+           on save). A guild token's terms stay in its own base unit, named on the tag. ROUND · SECONDS is a plain number. */
+        const inAlpha = before.denom === 'ualpha', shown = key => inAlpha && key !== 'epoch_secs';
+        const toField = (key, v) => (shown(key) && fin(v) ? String(Number((Number(v) / 1e6).toFixed(6))) : v);
+        const toBase = (key, v) => (shown(key) ? Math.round(v * 1e6) : v);
+        left = K.sec(inAlpha ? 'TERMS' : 'TERMS · ' + denomName(before.denom));
         for (const [key, label] of TERMS) {
-          const f = entry(label, '0', before[key]);
+          const f = entry(label, '0', toField(key, before[key]));
           f.field.inputMode = 'decimal';
           fields.set(key, f.field);
-          left.lastChild.append(K.tight(K.L(label, 'hint'), f));
+          let mark = null;
+          if (shown(key)) { mark = K.L('\u03b1'); mark.classList.add('sx-a'); mark.setAttribute('aria-hidden', 'true'); }
+          left.lastChild.append(K.tight(K.L(label, 'hint'), f, mark));
         }
         left.lastChild.append(K.chk('SEND AUTOMATICALLY', auto, v => { auto = v; }), K.kv('THIS ROUND', amt(ledger.spent_this_epoch, before.denom)), note,
           K.tight(K.sp(), K.btn('SAVE TERMS', 'secondary', () => {
             const after = { ...before, enabled: auto }, rows = [['contribution', crew.name || crew.scope || '—']];
             for (const [key, label] of TERMS) {
-              const raw = fields.get(key).value.trim(), v = Number(raw);
-              if (raw === '' || !Number.isFinite(v) || v < 0 || (key === 'epoch_secs' && (!Number.isInteger(v) || v < 1))) return void note.replaceChildren(K.alert(label + ' · ENTER A NUMBER', 'warning'));
+              const raw = fields.get(key).value.trim(), typed = Number(raw);
+              if (raw === '' || !Number.isFinite(typed) || typed < 0 || (key === 'epoch_secs' && (!Number.isInteger(typed) || typed < 1))) return void note.replaceChildren(K.alert(label + ' · ENTER A NUMBER', 'warning'));
+              /* A field left as it was drawn keeps the stored figure exactly (no rounding through α). */
+              const v = raw === String(toField(key, before[key])) ? before[key] : toBase(key, typed);
               after[key] = v;
-              if (v !== before[key]) rows.push([label, before[key] + ' → ' + v, 'primary']);
+              if (v !== before[key]) rows.push([label, shown(key) ? K.tight(amt(before[key], before.denom), K.L('→'), amt(v, before.denom, 'primary')) : before[key] + ' → ' + v, 'primary']);
             }
             if (after.enabled !== before.enabled) rows.push(['send automatically', after.enabled ? 'ON' : 'OFF', after.enabled ? 'warning' : null]);
             if (rows.length === 1) return void note.replaceChildren(K.alert('NOTHING CHANGED', 'default', 'info'));
@@ -999,7 +1011,8 @@
         if (!gpu || onCpu) devices.lastChild.append(dev(fin(machine.cpu_threads) ? 'CPU × ' + machine.cpu_threads : 'CPU', running.length + ' TASKS', load, cfg.enabled === false ? 'OFF' : running.length ? 'RUNNING' : 'IDLE', 'warning'));
       }
       const rate = running.reduce((n, t) => n + (Number(t.hashrate) > 0 ? Number(t.hashrate) : 0), 0);
-      const now = K.sec('NOW', K.grid(2, K.kv('RATE', rate > 0 ? mhs(rate / 1000) : '—', 'primary'), K.kv('NEXT PROOF ON', K.up(cfg.effective_engine || '—')),
+      /* #61: the rate on CPU is the fallback's (a fraction of the GPU's): warning while on CPU, as WAITING is. */
+      const now = K.sec('NOW', K.grid(2, K.kv('RATE', rate > 0 ? mhs(rate / 1000) : '—', onCpu ? 'warning' : 'primary'), K.kv('NEXT PROOF ON', K.up(cfg.effective_engine || '—')),
         K.kv('RUNNING', machine ? count(running.length) + ' OF ' + count(cfg.max_concurrent) : '—'), K.kv('START AT', zeros(cfg.difficulty_start)),
         K.kv('WAITING', machine ? count(waiting.length) : '—', waiting.length ? 'warning' : null)));
       const stats = ops && ops.pow_stats;

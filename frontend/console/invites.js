@@ -32,7 +32,8 @@
     const a = K.el(o.act ? 'a' : 'div', 'sui-result-row'), left = K.el('div', 'sui-result-row-left-section'), pic = K.el('div', 'sui-result-row-portrait'), info = K.el('div', 'sui-result-row-player-info');
     if (o.pfp) { const f = K.el('div', 'sui-result-row-portrait-image'); f.append(K.pp(o.pfp, 44)); pic.append(f); } else { const g = K.el('div', 'sui-result-row-portrait-icon'); g.append(K.ic(o.icon || 'member', 'md')); pic.append(g); }
     info.append(K.L(K.up(o.name), o.bad ? 'destructive' : o.on ? 'primary' : null), K.L(K.up(o.sub || ''), 'hint'));
-    left.append(pic, info, o.bad ? K.ic('alert', 'sm', 'accent-destructive') : o.on ? K.ic('success', 'sm', 'accent-primary') : K.L(o.end || 'PICK', 'accent'));
+    /* A row that cannot be pressed offers no PICK (R4 #104: its state is said by the alert under it). */
+    left.append(pic, info, o.bad ? K.ic('alert', 'sm', 'accent-destructive') : o.on ? K.ic('success', 'sm', 'accent-primary') : o.act || o.end ? K.L(o.end || 'PICK', 'accent') : null);
     a.append(left);
     if (o.on) a.setAttribute('aria-current', 'true');
     if (o.act) { a.href = '#'; a.setAttribute('role', 'button'); a.setAttribute('aria-label', 'Pick ' + o.name + (o.sub ? ', ' + o.sub : '')); a.addEventListener('click', e => { e.preventDefault(); o.act(); }); }
@@ -105,6 +106,8 @@
     const p = Shell.ticket({
       title: o.title || 'Rank and rights', verb: o.verb || 'SET', tone: o.tone || null, w: 340, refused,
       rows: [['GUILD', guildWords(pv)], ['MEMBER', withId(pv.player, pv.name)], pv.rank !== pv.rank_now ? ['RANK', pv.rank_now + ' → ' + pv.rank, 'primary'] : ['RANK', String(pv.rank)],
+        /* What the rank change loses and gains, grouped (BY RANK · ON STATIONS · LADDER) as the page weighed it. */
+        ...(pv.rank !== pv.rank_now && Array.isArray(o.weighs) ? o.weighs : []),
         gives.length ? ['GIVES', mayWords(gives), 'primary'] : null, takes.length ? ['TAKES BACK', mayWords(takes), 'warning'] : null, ['SIGNED BY', person(pv.signer, pv.signer_label)]],
       sign: async () => { await S.memberSet({ guild: o.guild, player: o.player, rank: o.rank, rights: o.rights, reviewed: pv.messages }); return { message: 'SENT' }; },
     });
@@ -124,7 +127,8 @@
     const refused = pv.ok === true ? null : (pv.problems || []).join('; ') || 'Refused.';
     const p = Shell.ticket({
       title: 'Change the owner', verb: 'CHANGE THE OWNER', tone: 'destructive', w: 340, refused,
-      rows: [['GUILD', name], ['FROM', from], ['TO', withId(pv.holder, pv.holder_name), 'destructive'], pv.account.player !== pv.holder ? ['ACCOUNT', pv.account.player, 'primary'] : null,
+      /* R4 #105: the new owner is your own officer: neutral; the destructive commit carries the weight. */
+      rows: [['GUILD', name], ['FROM', from], ['TO', withId(pv.holder, pv.holder_name)], pv.account.player !== pv.holder ? ['ACCOUNT', pv.account.player, 'primary'] : null,
         ['TREASURY', alpha(goes.treasury_ualpha, 'warning')], ['STAKE', alpha(goes.stake_ualpha, 'warning')], ['STATIONS', Array.isArray(goes.stations) ? goes.stations.join(', ') || 'NONE' : '—', 'warning'],
         pv.account.rank !== 1 ? ['RANK · ' + pv.account.player, pv.account.rank + ' → 1'] : null, pv.old_rank != null && pv.old_rank !== pv.old_after ? ['RANK · ' + from, pv.old_rank + ' → ' + pv.old_after] : null,
         ['YOUR RIGHTS', yours.length ? 'KEPT BY ' + yours.join(', ') : 'LOST', 'warning'],

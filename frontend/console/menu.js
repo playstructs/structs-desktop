@@ -276,7 +276,9 @@
       const route = verbRoute(v, data);
       /* The screen itself is already a row (OPEN …): the verb adds nothing. */
       if (!v.own && out.some(r => r.group !== 'ACTS' && r.route === route && !(v.needs && env.needs))) continue;
-      rows.push(Object.assign({ group: 'ACTS', name: v.name, desc: v.desc, route }, v.needs && env.needs ? { act: 'needs', hold: !!v.hold } : null));
+      /* #94: Hold all Orders is the board's destructive act: red, with its plan (how many it stops), as the HOLD ALL button says. */
+      const plan = v.hold ? { tone: 'accent-destructive', desc: (typeof data.stops === 'number' ? 'Stops ' + data.stops + ' · ' : '') + 'Needs you ▸ Hold all', stops: data.stops } : null;
+      rows.push(Object.assign({ group: 'ACTS', name: v.name, desc: v.desc, route }, plan, v.needs && env.needs ? { act: 'needs', hold: !!v.hold } : null));
       for (const s of verbSubs(v, data)) rows.push({ group: 'ACTS', name: s.name, desc: s.desc, route: s.route, indent: true });
     }
     return rows;
@@ -348,6 +350,25 @@
     out.push(['Watch ' + name + ' on the map', 'map/' + planet, '', quiet]);
     return out;
   }
+
+  /* #93: a row that names an object is coloured by side: you and yours teal (primary), rivals red (destructive), anyone
+     else body text. data.side = {me, guild, mine: Set (your roster), yours: Set (your guilds), rivals: Set (players you
+     hold a grudge on), rivalGuilds: Set}; absent while it is read (then no one is yours or a rival yet: body text). */
+  function sideTone(id, guild, data) {
+    const s = data.side, kind = String(id || '').split('-')[0];
+    if (kind === '2') {
+      if (id === data.planet) return 'accent-primary';
+      const p = (data.planets || []).find(x => x && x.planet_id === id), owner = p && said(p.owner);
+      return isId(owner, 1) ? sideTone(owner, said(p.owner_guild_id) || null, data) : 'text-body';
+    }
+    if (kind !== '1' && kind !== '0') return null;
+    if (!s) return 'text-body';
+    if (kind === '0') return guild === s.guild || s.yours.has(id) || id === s.guild ? 'accent-primary' : s.rivalGuilds.has(id) ? 'accent-destructive' : 'text-body';
+    const g = guild || said(((data.people || []).find(p => p && (said(p.player_id) || said(p.id)) === id) || {}).guild_id);
+    if (id === s.me || s.mine.has(id) || (g && (g === s.guild || s.yours.has(g)))) return 'accent-primary';
+    return s.rivals.has(id) || (g && s.rivalGuilds.has(g)) ? 'accent-destructive' : 'text-body';
+  }
+  const OBJECT_ROUTE = /^(?:lab\/dossier\/|@)(\d{1,2}-\d{1,9})(?:\/|$)/;
 
   /* The rows for what is typed. `data` is what has been read so far:
      {needs, unread, planet, raids, people}; each part may be absent. */
@@ -428,7 +449,7 @@
     /* Guilds this app knows, by name or tag. */
     if (n.length >= 2 && !id) {
       for (const g of (data.guilds || []).filter(g => g && isId(g.guild_id, 0) && (said(g.name).toLowerCase().includes(n) || said(g.guild_tag).toLowerCase() === n)).slice(0, 3)) {
-        push('GUILDS', g.name + ' ' + g.guild_id, ['Guild', said(g.guild_tag)].filter(Boolean).join(' · '), dossier(g.guild_id), { key: 'Open' });
+        push('GUILDS', g.name + ' ' + g.guild_id, ['Guild', said(g.guild_tag)].filter(Boolean).join(' · '), dossier(g.guild_id), { key: 'Open', guild: g.guild_id });
       }
     }
     /* Planets found by their name (mcp_planet_names): the planet, whose it is, and the way to its map. */
@@ -448,7 +469,7 @@
       if (!isId(pid, 1)) return;
       /* The guild by its name (the one the app knows it by), never a bare id when a name is known. */
       const gid = said(p.guild_id), known = gid && (data.guilds || []).find(g => g && g.guild_id === gid);
-      push('PEOPLE', hideNames() ? pid : (said(p.username) || said(p.name) || pid) + ' ' + pid, ['Player', said(p.guild_name) || said(known && known.name) || said(p.tag) || said(known && known.guild_tag) || gid].filter(Boolean).join(' · '), dossier(pid), { key: 'Open', player: pid });
+      push('PEOPLE', hideNames() ? pid : (said(p.username) || said(p.name) || pid) + ' ' + pid, ['Player', said(p.guild_name) || said(known && known.name) || said(p.tag) || said(known && known.guild_tag) || gid].filter(Boolean).join(' · '), dossier(pid), { key: 'Open', player: pid, guild: gid || undefined });
       if (i) return;
       /* The first person, with what can be done: message, send, the three views, then their planet (the raid when it is open to one). */
       KIND[1][1](pid).concat(placeVerbs(pid, data.facts, p, data.planet)).filter(v => has(v[1].split('/')[0]) || ['comms', 'map', 'lab'].includes(v[1].split('/')[0]) || v[1][0] === '@')
@@ -474,6 +495,13 @@
     }
     /* An act NAMED by what was typed ("hold" → Hold all Orders) is what was asked for: the acts go above the screens
        that merely hold the letters ("Open Assets ▸ Holdings"). What was asked for by id or by a record word stays first. */
+    /* #93: an object's row (a player, a guild, a planet) is coloured by side; an indented act under it keeps its own. */
+    for (const r of out) {
+      if (r.tone || r.indent) continue;
+      const m = OBJECT_ROUTE.exec(r.route || ''), id = r.player || (m && m[1]) || (r.group === 'GUILDS' && r.guild) || null;
+      const t = id ? sideTone(id, r.guild || null, data) : null;
+      if (t) { r.tone = t; r.side = t === 'accent-primary' ? 'yours' : t === 'accent-destructive' ? 'rival' : 'neutral'; }
+    }
     if (n && out.some(r => r.group === 'ACTS' && r.name.toLowerCase().startsWith(n))) {
       const lead = new Set(['OBJECTS', 'PAGES']), w = r => (lead.has(r.group) ? 0 : r.group === 'ACTS' ? 1 : 2);
       return out.map((r, i) => [w(r), i, r]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
@@ -529,7 +557,8 @@
         row.addEventListener('click', () => run(i));
         list.append(row);
       });
-      keys.replaceChildren(K.L('↵ OPEN', 'hint'), K.L('⌥P ' + (shown[sel] && canPin(shown[sel]) && isPinned(shown[sel]) ? 'UNPIN' : 'PIN'), shown[sel] && canPin(shown[sel]) ? 'accent' : 'hint'), K.sp(), K.L('ESC CLOSE', 'hint'));
+      const at = shown[sel], enter = at && at.hold ? '↵ HOLD ALL' + (typeof at.stops === 'number' ? ' · STOPS ' + at.stops : '') : '↵ OPEN';
+      keys.replaceChildren(K.L(enter, at && at.hold ? 'destructive' : 'hint'), K.L('⌥P ' + (shown[sel] && canPin(shown[sel]) && isPinned(shown[sel]) ? 'UNPIN' : 'PIN'), shown[sel] && canPin(shown[sel]) ? 'accent' : 'hint'), K.sp(), K.L('ESC CLOSE', 'hint'));
       if (!shown.length) { const none = data.searching ? K.loading('SEARCHING', { quiet: true }) : K.empty('NOTHING BY THAT NAME'); none.setAttribute('role', 'status'); list.append(none); }
       const on = list.querySelector('.sx-on');
       if (on) field.field.setAttribute('aria-activedescendant', on.id); else field.field.removeAttribute('aria-activedescendant');
@@ -564,6 +593,17 @@
       part(() => S.needsYou(), v => { data.needs = v; });
       if (S.unread) part(() => S.unread(), v => { data.unread = Number(v && v.count) || 0; });
       if (S.rosterNow) part(() => S.rosterNow(), v => { const me = ((v && v.rows) || []).find(r => r && r.role === 'primary'); data.planet = me && isId(me.planet_id, 2) ? me.planet_id : null; });
+      /* #93: whose side each name is on: you, your roster and your guilds; the players and guilds you hold as rivals.
+         Read in the Console only: the window over the game may not read the account (require_trusted), and asks only
+         what opening a screen needs; there a name whose side is unknown is body text. */
+      if (env.needs && S.accountContext && S.combatRelationships) part(() => Promise.all([S.accountContext(), S.combatRelationships().catch(() => null), S.rosterNow ? S.rosterNow().catch(() => null) : null]), ([me, war, roster]) => {
+        const l = (war && war.lists) || {};
+        data.side = { me: me && isId(me.player_id, 1) ? me.player_id : '', guild: me && isId(me.guild_id, 0) ? me.guild_id : '',
+          mine: new Set(((roster && roster.rows) || []).map(r => r && r.player_id).filter(x => isId(x, 1))), yours: new Set((l.yours || []).filter(x => isId(x, 0))),
+          rivals: new Set((l.grudges || []).filter(g => g && isId(g.player_id, 1) && !g.expired).map(g => g.player_id)), rivalGuilds: new Set((l.rival_guilds || []).map(g => g && g.guild_id).filter(x => isId(x, 0))) };
+      });
+      /* #94: how many Orders HOLD ALL would stop (those not already holding), for its row's plan. */
+      if (env.needs && S.orders) part(() => S.orders(), v => { const o = (v && Array.isArray(v.orders)) ? v.orders : null; data.stops = o ? o.filter(x => x && x.id && x.state !== 'holding').length : undefined; });
       part(() => raidsOnUs(), v => { data.raids = v; });
       if (S.guildConnections) part(() => S.guildConnections(), v => { data.guilds = Array.isArray(v) ? v : []; });
     }

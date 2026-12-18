@@ -147,15 +147,20 @@ await signT(w, 'DEFUSE');
 check('reactor DEFUSE: signs the defuse', JSON.stringify(last(w, 'mcp_infusion_defuse')) === '{"address":"structs1you","reactorId":"3-12","amountUalpha":50000000}', JSON.stringify(last(w, 'mcp_infusion_defuse')));
 await press(w, 'DONE', float(w));
 t = text(w);
-check('reactor page: yours in it, its 4%, your spread bonus, what comes back, every act', /AAAREACTOR3-12/.test(t) && /ACTIVE/.test(t) && /GIVES YOU1\.2KW/.test(t) && /INFUSED50α/.test(t) && /COMMISSION4% · 50W/.test(t) && /SPREAD BONUS\+0% · 1 REACTOR/.test(t) && /COMING BACK · 1/.test(t) && /POWER IT GAVE1\.9KW/.test(t) && /ACTIONSINFUSEDEFUSEMOVEKEEP 2 IN/.test(t) && !/AT ITS CAP/.test(t), t);
-check('reactor page AE: the reactor\'s share of all against the cap, and the room for new Alpha and for Alpha moved in', /THE REACTORALL INFUSED1\.1MαOF ALL · CAP29\.86% · 30%ROOM · NEW ALPHA5,000αROOM · MOVED IN3,500α/.test(t), t);
+check('reactor page: yours in it, its 4%, your spread bonus, what comes back, every act', /AAAREACTOR3-12/.test(t) && /ACTIVE/.test(t) && /GIVES YOU1\.2KW/.test(t) && /INFUSED50α/.test(t) && /COMMISSION4% · 50W/.test(t) && /SPREAD BONUS\+0%YOUR REACTORS1TO YOU1\.2KW/.test(t) && /COMING BACK · 1/.test(t) && /POWER IT GAVE1\.9KW/.test(t) && /ACTIONSINFUSEDEFUSEMOVEKEEP 2 IN/.test(t) && !/AT ITS CAP/.test(t), t);
+check('reactor page AE: the reactor\'s share of all against the cap, and the room for new Alpha and for Alpha moved in', /THE REACTORALL INFUSED1\.1MαOF ALL ALPHA29\.86%ITS CAP30%ROOM · NEW ALPHA5,000αROOM · MOVED IN3,500α/.test(t), t);
 await press(w, 'MOVE');
 let ft = ftext(w);
 check('reactor MOVE AE: half by default, the best destination first, each with its bonus and room, refusals said', /HOW MUCHHALF · 25ALL · 50WHICH REACTOR · ALL 4%CINDER 3-2 · \+0\.3% · ROOM 658,000αKILN 3-7 · AT ITS CAP · REFUSEDBBB 3-40 · JAILED · GIVES NOTHING/.test(ft) && last(w, 'mcp_infusion_preview').op === 'migrate' && last(w, 'mcp_infusion_preview').targetId === '3-2' && last(w, 'mcp_infusion_preview').amountUalpha === 25000000, ft);
 check('reactor MOVE AE: the power after is the backend\'s, with the spread bonus, the room there, and all of it instead', /MOVES25α· HALF/.test(ft) && /TOCINDER 3-2/.test(ft) && /WAITNONE · IT KEEPS GIVING/.test(ft) && /YOUR REACTORS1\.3KW→24\.8KW/.test(ft) && /SPREAD BONUS\+0%→\+0\.3% · 2 REACTORS/.test(ft) && /USABLE10\.0KW→33\.5KW/.test(ft) && /ROOM IN CINDER658,000α→657,975α/.test(ft) && /ALL OF IT INSTEAD48\.1KW · \+0% · 1 REACTOR/.test(ft) && /MOVE IT AGAINNOT FROM CINDER FOR 4 D/.test(ft), ft);
-await pickR(w, 'KILN 3-7');
-check('reactor MOVE AE: a reactor at its cap is refused in the backend words', last(w, 'mcp_infusion_preview').targetId === '3-7' && /REACTOR 3-7 IS AT ITS STAKE CAP: IT CAN TAKE 0α MORE, NOT 25α/.test(ftext(w)), ftext(w));
-await pickR(w, 'CINDER 3-2');
+{
+  // R4 #34: a reactor at its cap refuses Alpha moved in: its radio is shut (SUI greys its label), its reason beside its name;
+  // a jailed one still takes the move and gives nothing, so it stays open with its reason.
+  const r = starts => [...float(w).querySelectorAll('input[name=en-move-to]')].find(x => x.closest('.sui-radio-container').textContent.startsWith(starts));
+  check('reactor MOVE R4 #34: the one at its cap is a shut radio, the jailed one open, the best picked', r('KILN 3-7').disabled && r('KILN 3-7').getAttribute('aria-disabled') === 'true' && !r('BBB 3-40').disabled && r('CINDER 3-2').checked && !r('CINDER 3-2').disabled, ftext(w));
+  r('KILN 3-7').click(); await settle(w, 320);
+  check('reactor MOVE R4 #34: pressing the shut one picks nothing', last(w, 'mcp_infusion_preview').targetId === '3-2', JSON.stringify(last(w, 'mcp_infusion_preview')));
+}
 await signT(w, 'MOVE IT');
 check('reactor MOVE: signs the migrate with its amount', JSON.stringify(last(w, 'mcp_infusion_migrate')) === '{"address":"structs1you","fromReactorId":"3-12","toReactorId":"3-2","amountUalpha":25000000}', JSON.stringify(last(w, 'mcp_infusion_migrate')));
 await press(w, 'DONE', float(w));
@@ -175,6 +180,9 @@ await press(w, 'CANCEL', float(w));
   const dark = d => ({ ...d, reactors: d.reactors.map(r => (r.id === '3-12' ? { ...r, status: 'BOND_STATUS_UNBONDED' } : r)) });
   const dw = await open('#energy/power/@3-12', { mcp_infusions: () => dark(w.__FIX__.mcp_infusions) });
   check('reactor out of the set: RESTART leads, anyone may sign it', /OUT OF SET · UNJAILED/.test(text(dw)) && /ACTIONSRESTART/.test(text(dw)), text(dw));
+  // R4 #35: dark, it gives you nothing now: TO YOU says 0, in warning, and what a restart brings back is a quiet row.
+  check('reactor out of the set R4 #35: TO YOU is 0, ON RESTART says what comes back', /GIVES YOU0W/.test(text(dw)) && /TO YOU0WON RESTART1\.2KW/.test(text(dw)) && !/TO YOU1\.2KW/.test(text(dw)), text(dw));
+  check('reactor jailed R4 #35: the same while jailed', /TO YOU0WON RESTART1\.2KW/.test(text(jw)), text(jw));
   await press(dw, 'RESTART'); await signT(dw, 'RESTART');
   check('reactor RESTART: signs for that reactor', last(dw, 'mcp_infusion_restart').reactorId === '3-12');
   /* AE: a reactor at its cap (others took the last of its room): INFUSE shut, MOVE PART OUT leads, KEEP IT IN refused with the chain's reason. */
@@ -182,7 +190,7 @@ await press(w, 'CANCEL', float(w));
   const fullPv = a => { const p = w.__FIX__.mcp_infusion_preview(a); return a.op === 'cancel' ? { ...p, ok: false, refusal: 'reactor 3-12 is at its stake cap: it can take 0α back, not 2α (over by 2α)', facts: { ...p.facts, stake_cap_headroom_ualpha: 0, stake_cap_room_after_ualpha: -2000000, over_cap_ualpha: 2000000 } } : p; };
   const cw = await open('#energy/power/@3-12', { mcp_infusions: () => full(w.__FIX__.mcp_infusions), mcp_infusion_preview: fullPv });
   const ct = text(cw);
-  check('reactor at its cap: the badge, OF ALL at the cap, no room, INFUSE shut and MOVE PART OUT leading', /ACTIVEAT ITS CAP/.test(ct) && /OF ALL · CAP30\.00% · 30%ROOM · NEW ALPHA0 · AT ITS CAPROOM · MOVED IN0/.test(ct) && /ACTIONSINFUSEMOVE PART OUTDEFUSEKEEP 2 IN/.test(ct) && btn(cw, 'INFUSE').hasAttribute('aria-disabled') && /INFUSE · AT ITS CAP/.test(ct) && btn(cw, 'MOVE PART OUT').classList.contains('sui-mod-primary'), ct);
+  check('reactor at its cap: the badge, OF ALL at the cap, no room, INFUSE shut and MOVE PART OUT leading', /ACTIVEAT ITS CAP/.test(ct) && /OF ALL ALPHA30\.00%ITS CAP30%ROOM · NEW ALPHA0 · AT ITS CAPROOM · MOVED IN0/.test(ct) && /ACTIONSINFUSEMOVE PART OUTDEFUSEKEEP 2 IN/.test(ct) && btn(cw, 'INFUSE').hasAttribute('aria-disabled') && /INFUSE · AT ITS CAP/.test(ct) && btn(cw, 'MOVE PART OUT').classList.contains('sui-mod-primary'), ct);
   await press(cw, 'KEEP 2 IN'); await settle(cw, 60);
   const cft = ftext(cw);
   check('reactor at its cap: KEEP IT IN is refused before anything signs, with where the Alpha goes instead', /REACTOR 3-12 IS AT ITS STAKE CAP: IT CAN TAKE 0α BACK, NOT 2α \(OVER BY 2α\)/.test(cft) && /ROOM UNDER ITS CAP0/.test(cft) && /KEEP 2 INREFUSED · OVER BY 2α/.test(cft) && /IN 4 DIT LANDS IN YOUR VAULT/.test(cft) && /THEN INTO CINDER 3-2\+2\.1KW · \+5%/.test(cft) && /SIGNSNOTHING/.test(cft) && !btn(cw, 'KEEP IT IN', float(cw)) && calls(cw, 'mcp_infusion_cancel_defusion').length === 0, cft);
@@ -234,6 +242,8 @@ check('infuse: failure state', /PRIMARY IDENTITY NOT SYNCED YET/.test(text(w)));
   const nt = text(n);
   check('newer player: what powers you, what you draw, that you are off, and nothing of your own', /YOUR POWER5WSHARE OF 4-3/.test(nt) && /YOU DRAW25W/.test(nt) && /YOU AREOFFLINESHORT 20W/.test(nt) && /YOUR OWN0WNOTHING INFUSED/.test(nt), nt);
   check('newer player: 1 KW, every way, each with its cost and what you get', /1\.0KW, EVERY WAY/.test(nt) && /INFUSE1\.1αONCE1\.0KW · ALL YOURSINFUSE/.test(nt) && /ASK THE GUILDFREEAN OFFICER DECIDESASK/.test(nt) && /RENT682αAN HOUR0\.2W · 4,852 SHARE ITMARKET/.test(nt) && /GENERATORNONE OF YOURS/.test(nt), nt);
+  // R4 #27: the fact first (offline, by how much), then the two figures that make it.
+  check('newer player R4 #27: YOU ARE OFFLINE leads, then YOUR POWER and YOU DRAW', [...n.document.querySelectorAll('#workspace .sx-stat')].slice(0, 4).map(b => b.firstChild.textContent).join('|') === 'YOU ARE|YOUR POWER|YOU DRAW|YOUR OWN', nt);
   check('newer player: where your power comes from', /WHERE YOUR POWER COMES FROM/.test(nt) && /4-3 SHARE5WSHARED BY 4,852/.test(nt) && calls(n, 'terminal_market').length === 1, nt);
 }
 
@@ -264,8 +274,14 @@ check('infuse: failure state', /PRIMARY IDENTITY NOT SYNCED YET/.test(text(w)));
   n = await open('#energy/power', { ...NEWER, mcp_power_ask_preview: { ...w.__FIX__.mcp_power_ask_preview, open: { event_id: '$ask1', need_mw: 1000000, at_ms: AGO } } });
   await press(n, 'ASK'); await settle(n, 120);
   check('G1 ask: a standing ask is on the ticket, and the verb is ASK AGAIN (a newer ask replaces it)', /ASKED ?41 MIN AGO · 1\.0KW/.test(ftext(n)) && !!btn(n, 'ASK AGAIN', float(n)), ftext(n));
-  n = await open('#energy/power', { ...NEWER, mcp_power_ask_state: { mine: { event_id: '$ask1', need_mw: 1000000, at_ms: AGO, done_by: '1-61', done_by_name: 'Tern', done_at_ms: Date.now() - 5 * 60000 }, answerable: [] } });
+  n = await open('#energy/power', { ...NEWER, mcp_power_ask_state: { mine: { event_id: '$ask1', need_mw: 1000000, short_mw: 30000, at_ms: AGO, done_by: '1-61', done_by_name: 'Tern', done_at_ms: Date.now() - 5 * 60000 }, answerable: [] } });
   check('G1 ask: answered, it says by whom', /ANSWERED BY TERN · 5 MIN AGO/.test(text(n)), text(n));
+  // R4 #28: the answer is on the share row, beside what it gives you now, and the cards read the same live figures: still
+  // short after it, YOU ARE says how short you were when you asked.
+  {
+    const share = [...n.document.querySelectorAll('#workspace tbody tr')].find(r => /4-3 SHARE/.test(r.textContent));
+    check('G1 ask R4 #28: the share row carries the answer; the cards agree with it', !!share && share.textContent === '4-3 SHARE5WANSWERED BY TERN · 5 MIN AGO' && /YOU AREOFFLINESHORT 20W · WAS 30WYOUR POWER5W/.test(text(n)), share && share.textContent);
+  }
 
   n = await open('#energy/power', { ...NEWER, mcp_power_ask_preview: refuse('no guild room joined yet') });
   await press(n, 'ASK'); await settle(n, 120);
@@ -295,7 +311,14 @@ t = text(w);
 check('allocations: what is given, what is spare, and what feeds nobody', tab(w) === 'ALLOCATIONS' && /GIVEN OUT11\.0MW4 ALLOCATIONS/.test(t) && /SPARE89\.1MW5 SOURCES/.test(t) && /FEEDS NOBODY500\.0KW1 ALLOCATION/.test(t) && /FROM OTHERS2\.0KW35 MIN LEFT/.test(t), t.slice(0, 260));
 check('allocations: each is under the source that pays for it, with what that source has left', /YOU 1-194HAS8\.0KWGIVEN2\.0KWSPARE6\.0KW/.test(t) && /DOCKSIDE UNION 0-9HAS91\.7MWGIVEN11\.0MWSPARE80\.7MW/.test(t), t);
 check('allocations: in the order they would fall, where each goes, its kind', /1ST6-31\.5KWNORTH RING4-12YOURSDYNAMIC/.test(t) && /2ND6-9500WLORRAINE-HAMILTON’S STATION4-9우주상사STATIC/.test(t), t);
-check('allocations: one that feeds nobody says so and offers CONNECT', /2ND6-322500\.0KWNOT CONNECTEDDYNAMICCONNECT/.test(t), t);
+// R4 #36: what feeds nobody stands above every source in its own box (warning: our own trouble), with its CONNECT, and is not
+// repeated as one more row of its source's list.
+{
+  const box = [...w.document.querySelectorAll('#workspace .sx-sec.en-warn')].find(b => /^FEEDS NOBODY/.test(b.textContent));
+  const first = w.document.querySelector('#workspace .sx-sec.en-warn, #workspace .bx.en-block');
+  check('allocations R4 #36: one that feeds nobody is lifted into its own box, first, with CONNECT', !!box && first === box && /^FEEDS NOBODY · 16-322500\.0KWFROMDOCKSIDE UNION 0-9FALLS 2NDNOT CONNECTEDCONNECT$/.test(box.textContent) && !!find(box, 'a', 'CONNECT') && !/6-322/.test([...w.document.querySelectorAll('#workspace .bx.en-block')].map(b => b.textContent).join('')), t);
+  check('allocations R4 #36: its box is drawn in the warning colour', /\.sx-sec\.en-warn > \.sui-section-tag \{ background-color: var\(--text-warning\); \}/.test(css));
+}
 check('allocations: a station with no name is called by the guild it is the entry of', /DOCKSIDE UNION ENTRY4-61/.test(t));
 check('allocations: what others send you is apart, with when it ends', /FROM OTHERS.*—6-552\.0KWFROMFAR DOCK4-40NORTH RING4-12YOURSAGREEMENTENDS 35 MIN/.test(t), t);
 check('allocations: a replicant that gives nothing is not a block of its own', !/VANTA-018/.test(t));
@@ -309,6 +332,7 @@ check('allocations: none says so', /NO ALLOCATIONS/.test(text(w)) && /FEEDS NOBO
 w = await open('#energy/allocations/new'); await settle(w, 320);
 t = text(w);
 check('new allocation: from you, to nowhere yet, dynamic', /FROMYOU 1-194HAS8\.0KW/.test(t) && /TONO DESTINATIONFEEDSNOBODY/.test(t) && w.document.querySelector('#workspace tr.sx-on').textContent.startsWith('DYNAMIC') && btn(w, 'ALLOCATE').hasAttribute('aria-disabled'), t);
+check('new allocation R4 #37: a kind the source cannot have is a shut radio', [...w.document.querySelectorAll('#workspace input[name=en-kind]')].map(i => i.closest('.sui-radio-container').textContent + (i.disabled ? '!' : '')).join('|') === 'DYNAMIC|STATIC|AUTOMATED!', text(w));
 check('new allocation: the four kinds side by side, and why one cannot be had', /STATICWHAT YOU SET, ONCENONOYES/.test(t) && /AUTOMATEDIT GIVES 2\.0KW ALREADY/.test(t) && /AGREEMENTRENT IN THE MARKET/.test(t), t);
 check('new allocation: a figure and its unit, no stepper', !w.document.querySelector('#workspace .sui-input-stepper') && [...w.document.querySelectorAll('#workspace select[aria-label="Power, unit"] option')].map(o => o.textContent).join() === 'W,KW,MW,GW');
 await amountIs(w, '2.5 kw');
@@ -329,9 +353,16 @@ await openPick(w, 'Where the power comes from');
 check('new allocation: a guild\'s treasury and a station are sources too, each with who signs', /DOCKSIDE UNION 0-9TREASURY · DOCKMASTER SIGNSSPARE80\.7MW/.test(ftext(w)) && /NORTH RING 4-12SUBSTATION · YOU SIGNSSPARE7\.0KW/.test(ftext(w)) && /VANTA-018 1-271REPLICANT/.test(ftext(w)), ftext(w));
 await pickRow(w, '0-18');
 check('new allocation: a guild source\'s static is stopped by its owner, and automated is open when it gives nothing', /STATICWHAT YOU SET, ONCENOITS OWNERYES/.test(text(w)) && /AUTOMATEDALL ITS SOURCE HASFOLLOWSITS OWNERYES/.test(text(w)), text(w));
-[...w.document.querySelectorAll('#workspace a.sx-row-door')].find(a => /^AUTOMATED/.test(a.textContent)).click(); await settle(w, 360);
+// R4 #37: KIND is picked by SUI's radio in each row's first cell; an agreement (made by renting) has none.
+{
+  const kinds = [...w.document.querySelectorAll('#workspace input[name=en-kind]')].map(i => i.closest('.sui-radio-container').textContent + (i.checked ? '*' : '') + (i.disabled ? '!' : ''));
+  check('new allocation R4 #37: a radio for each kind it can be, none for an agreement', kinds.join('|') === 'DYNAMIC*|STATIC|AUTOMATED' && !!w.document.querySelector('#workspace .en-kind-none') && !w.document.querySelector('#workspace a.sx-row-door'), kinds.join('|'));
+}
+[...w.document.querySelectorAll('#workspace input[name=en-kind]')].find(i => i.closest('.sui-radio-container').textContent === 'AUTOMATED').click(); await settle(w, 360);
 check('new allocation: automated has no figure to type', !w.document.querySelector('#workspace input[aria-label="Power"]') && /ALL IT HAS/.test(text(w)) && JSON.stringify(last(w, 'mcp_grid_preview').args) === '{"source":"0-18","kind":"automated","to":"4-9"}' && !!btn(w, 'ALLOCATE ALL'), JSON.stringify(last(w, 'mcp_grid_preview').args));
 await press(w, 'ALLOCATE ALL');
+// R4 #38: the ticket names whose the station is in the TO card's own two rows (OWNER, then ENTRY OF or GUILD).
+check('new allocation R4 #38: the ticket\'s owner and guild are the TO card\'s', /TOLORRAINE-HAMILTON’S STATION4-9OWNERLORRAINE-HAMILTONGUILD우주상사/.test(ftext(w)), ftext(w));
 check('new allocation: the ticket names both ends, the kind, who signs and each step', /FROMLOW TIDE 0-18/.test(ftext(w)) && /KINDAUTOMATED/.test(ftext(w)) && /TOLORRAINE-HAMILTON’S STATION4-9/.test(ftext(w)) && /SIGNSTIDEKEEPER · TWICE/.test(ftext(w)) && /STEP 1MAKE A AUTOMATED ALLOCATIONSTEP 2CONNECT IT TO 4-9/.test(ftext(w)) && calls(w, 'mcp_grid_act').length === 0, ftext(w));
 await signT(w, 'ALLOCATE ALL');
 check('new allocation: signs exactly what was previewed, against its key', JSON.stringify(last(w, 'mcp_grid_act')) === JSON.stringify({ act: 'allocate', args: { source: '0-18', kind: 'automated', to: '4-9' }, reviewed: KEY }), JSON.stringify(last(w, 'mcp_grid_act')));
@@ -371,7 +402,7 @@ check('set power: previewed as it is typed, what each player there keeps', last(
 await signT(w, 'SET POWER');
 check('set power: signs the reviewed power against its key', JSON.stringify(last(w, 'mcp_grid_act')) === JSON.stringify({ act: 'set_power', args: { allocation: '6-3', power_mw: 2000000 }, reviewed: KEY }), JSON.stringify(last(w, 'mcp_grid_act')));
 w = await open('#energy/allocations/@6-3'); await press(w, 'STOP IT');
-check('stop: the ticket says what each player there is left with, and that it cannot be undone', /STOP 6-3/.test(ftext(w)) && /YOUR SPARE6\.0KW→7\.5KW/.test(ftext(w)) && /EACH ONNORTH RING4-121\.5KW→/.test(ftext(w)) && /CAN BE UNDONENO/.test(ftext(w)), ftext(w));
+check('stop: the ticket says what each player there is left with, and that it cannot be undone', /STOP 6-3/.test(ftext(w)) && /YOUR SPARE6\.0KW→7\.5KW/.test(ftext(w)) && /EACH ONNORTH RING4-121\.5KW→/.test(ftext(w)) && /CANNOT BE UNDONESIGNS/.test(ftext(w)) && /CANNOT BE UNDONE/.test(ftext(w)) && [...float(w).querySelectorAll('.sx-ticket-row')].some(r => r.textContent === 'CANNOT BE UNDONE' && r.querySelector('.sui-text-destructive')), ftext(w));
 await signT(w, 'STOP IT');
 check('stop: signs it', last(w, 'mcp_grid_act').act === 'stop' && last(w, 'mcp_grid_act').args.allocation === '6-3');
 w = await open('#energy/allocations/@6-3'); await press(w, 'MOVE'); await pickF(w, 'To which station', '4-61');
@@ -441,6 +472,13 @@ w = await open('#energy/stations/@4-3/players'); await settle(w, 200);
 t = text(w);
 check('players: opens on those with no power, asking the backend for that page', tab(w) === 'STATIONS' && w.document.querySelector('.sx-objtabs a[aria-current="page"]').textContent === 'PLAYERS' && last(w, 'mcp_grid_station').view === 'dark' && w.document.querySelector('#workspace .sx-sec.sx-bad .sui-section-tag').textContent === 'ON IT · 4,852' && /BOLOORBITAL HYDRO10\.3KW5WOFF/.test(t), t);
 check('players: not yours to manage, nobody can be disconnected and nobody connected', !btn(w, 'DISCONNECT') && !btn(w, 'CONNECT PLAYERS') && !!btn(w, 'CONNECT YOU'), t);
+{
+  // R4 #40: your own guild's players carry its name in teal; another guild's stays the plain door colour.
+  const g4 = r => [...r.document.querySelectorAll('#workspace tbody tr')].map(tr => tr.cells[1] && tr.cells[1].querySelector('.sui-text-label')).filter(Boolean);
+  check('players R4 #40: your guild in teal', g4(w).length && g4(w).every(l => l.textContent === 'ORBITAL HYDRO' && l.classList.contains('sui-text-primary')), text(w));
+  const ow = await open('#energy/stations/@4-3/players', { mcp_grid_station: a => { const r = w.__FIX__.mcp_grid_station(a); return { ...r, players: { ...r.players, rows: r.players.rows.map(x => ({ ...x, guild: { id: '0-7', name: 'Tidewright' } })) } }; } }); await settle(ow, 200);
+  check('players R4 #40: another guild is not teal', g4(ow).length && g4(ow).every(l => l.textContent === 'TIDEWRIGHT' && !l.classList.contains('sui-text-primary')), text(ow));
+}
 await press(w, 'ALL 4,852');
 check('players: ALL asks for everyone', last(w, 'mcp_grid_station').view === 'all');
 await press(w, 'CONNECT YOU');
@@ -491,7 +529,7 @@ await signT(w, 'MAKE IT THE ENTRY');
 check('make guild entry: signs the reviewed change', last(w, 'terminal_guild_admin').action === 'entry_substation' && last(w, 'terminal_guild_admin').args.substation === '4-12');
 await press(w, 'DONE', float(w));
 await press(w, 'CLOSE'); await settle(w, 320);
-check('close: what ends and who gets the power back; a rental is only detached', /FEEDS IT · ENDS6-3 · 1\.5KW BACK TO YOU/.test(ftext(w)) && /RENTED IN · DETACHED, STILL BILLED6-55/.test(ftext(w)) && /4 PLAYERS WILL BE ON NO STATION/.test(ftext(w)) && /CAN BE UNDONENO/.test(ftext(w)), ftext(w));
+check('close: what ends and who gets the power back; a rental is only detached', /FEEDS IT · ENDS6-3 · 1\.5KW BACK TO YOU/.test(ftext(w)) && /RENTED IN · DETACHED, STILL BILLED6-55/.test(ftext(w)) && /4 PLAYERS WILL BE ON NO STATION/.test(ftext(w)) && /CANNOT BE UNDONE/.test(ftext(w)) && [...float(w).querySelectorAll('.sx-ticket-row')].some(r => r.textContent === 'CANNOT BE UNDONE' && r.querySelector('.sui-text-destructive')) && [...float(w).querySelectorAll('.sx-ticket-row')].at(-1).textContent === 'CANNOT BE UNDONE', ftext(w));
 check('F11 close: each rental it sold ends, its renter paid the penalty in α and their unused back, from the offer', /TERN · 11-412\.0KW· ENDS · PENALTY60α· UNUSED BACK540α/.test(ftext(w)) && /PENALTY TO RENTERS60α/.test(ftext(w)) && /RENTERS GET BACK540α/.test(ftext(w)) && /PAID FROMOFFER 10-31/.test(ftext(w)) && !/SOLD FROM IT · ENDED/.test(ftext(w)), ftext(w));
 await pickF(w, 'Where its players go', '4-61');
 check('close: where its players go is picked in the ticket', /PLAYERS GO TODOCKSIDE UNION ENTRY4-61/.test(ftext(w)) && last(w, 'mcp_grid_preview').args.to === '4-61', ftext(w));
@@ -527,7 +565,25 @@ check('guild grid: the old route reads the guild’s substations', w.location.ha
     && [...g.document.querySelectorAll('#workspace a.en-ask')].map(a => a.getAttribute('href')).join(' ') === '#energy/outlook/1-194 #energy/outlook/4-12 #energy/outlook/lose/1-194/5-2300 #energy/market/sell', gt.slice(0, 260));
   check('flow: what comes in, a source that can be destroyed, and where it goes', /FIELD GENERATOR6\.7KWCAN BE DESTROYED/.test(gt) && /STATION SHARE1\.5KW/.test(gt) && /YOUR STRUCTS7\.2KW/.test(gt) && !!band(g, 'North Ring'), gt);
   check('flow: the spare is what can go without turning your own structs off, not the chain\'s larger figure', /SPARE800W/.test(gt) && !/6\.0KW/.test(gt), gt);
-  check('flow: what is worth doing carries its act, sized', hrefs(g).includes('#energy/allocations/new/4-12?give=1556') && hrefs(g).includes('#energy/power/route/6-3') && /SO ONE LOSS TAKES NOBODY, NOT 2/.test(gt));
+  check('flow: what is worth doing carries its act, sized', hrefs(g).includes('#energy/allocations/new/4-12?give=1556') && hrefs(g).includes('#energy/power/route/6-3') && hrefs(g).includes('#energy/outlook/lose/1-194/3-12'));
+  // R4 #23: worst first, by the players each takes off; a risk is worded as one (what a loss WOULD take) with SEE and LOWER.
+  {
+    const rows = x => [...x.document.querySelectorAll('#workspace .en-move')].map(r => r.textContent);
+    let r = rows(g);
+    check('flow R4 #23: the four on North Ring lead the two a reactor loss would take; the risk is said as a risk', /^GIVE NORTH RING 1\.6KWSHORT IN 35 MIN · 4 PLAYERSGIVE$/.test(r[0]) && r[1] === 'REACTOR AAA LOSS TAKES 2LOWER NORTH RING 400W · 0 OFFSEELOWER', r.join(' | '));
+    const few_ = await open('#energy', { mcp_power_overview: { ...w.__FIX__.mcp_power_overview, soonest: { ...w.__FIX__.mcp_power_overview.soonest, players: 1 } } });
+    r = rows(few_);
+    check('flow R4 #23: …and when the shortfall takes fewer, the loss leads', r[0] === 'REACTOR AAA LOSS TAKES 2LOWER NORTH RING 400W · 0 OFFSEELOWER' && /^GIVE NORTH RING/.test(r[1]), r.join(' | '));
+  }
+  // R4 #22: every source's words are stacked, its name over its figure, and the name is read whole (it wraps between its
+  // words, never cut at the left edge); the rooms keep the labels apart. The longest generator type is in the fixture.
+  {
+    const I = w.__FIX__.mcp_infusions, long = await open('#energy', { mcp_infusions: { ...I, infusions: I.infusions.map(h => (h.destination_type === 'struct' ? { ...h, destination_label: '5-2300 · Continental Power Plant' } : h)) } });
+    const ins = [...long.document.querySelectorAll('#workspace .en-at .en-in')];
+    const tops = ins.map(n => parseFloat(n.parentElement.style.top));
+    check('flow R4 #22: each source is its name over its figure, the longest name whole', ins.length >= 3 && ins.every(n => n.classList.contains('col') && n.classList.contains('en-stack')) && ins.some(n => n.firstChild.textContent === 'CONTINENTAL POWER PLANT') && /\.en-at \.en-in\.en-stack > :first-child \{ white-space: normal; overflow: visible; text-overflow: clip;/.test(css), ins.map(n => n.textContent).join(' | '));
+    check('flow R4 #22: the source labels never overlap (each room holds its lines)', tops.every((t, i) => i === 0 || t - tops[i - 1] >= 30), tops.join(','));
+  }
   check('flow: the page keeps who is offline, the replicants and Infuse', /OFFLINE NOW/.test(gt) && /REPLICANTS · THEIR OWN LOAD/.test(gt) && !!btn(g, 'HOLD INFUSE'));
   await press(g, 'DOCKSIDE UNION');
   check('flow: a guild treasury you run has its own flow', /ITS STAKE91\.7MW/.test(text(g)) && /NOT CONNECTED500\.0KW/.test(text(g)), text(g).slice(0, 600));
@@ -538,10 +594,27 @@ check('guild grid: the old route reads the guild’s substations', w.location.ha
   await press(g, 'SET 1.1KW'); check('a route: nothing is signed before the ticket', calls(g, 'mcp_grid_act').length === 0 && !!float(g));
   await signT(g, 'SET 1.1KW');
   check('a route: the ticket signs that power on that allocation', last(g, 'mcp_grid_act').act === 'set_power' && JSON.stringify(last(g, 'mcp_grid_act').args) === '{"allocation":"6-3","power_mw":1100000}', JSON.stringify(last(g, 'mcp_grid_act')));
+  // R4 #24: STOP IT is the heaviest act on a route: a destructive button in the row of acts, carrying what it takes down; its
+  // ticket stays (it cannot be undone) and says so above who signs.
+  g = await open('#energy/power/route/6-3'); await settle(g, 300);
+  {
+    const stop = btn(g, 'STOP IT · 1.5KW'), row = stop && stop.parentElement;
+    check('a route R4 #24: STOP IT is a destructive button beside CANCEL, with the power it takes', !!stop && stop.classList.contains('sui-screen-btn') && stop.classList.contains('sui-mod-destructive') && !!find(row, 'a', 'CANCEL') && stop.nextElementSibling === find(row, 'a', 'CANCEL'), stop && row.textContent);
+    await press(g, 'STOP IT · 1.5KW');
+    check('a route R4 #24: its ticket says it cannot be undone, in red, above who signs', /STOP 6-3/i.test(ftext(g)) && /CANNOT BE UNDONESIGNS/.test(ftext(g)) && calls(g, 'mcp_grid_act').length === 0, ftext(g));
+    await press(g, 'CANCEL', float(g));
+  }
   g = await open('#energy/power/route/6-3'); await press(g, '4');
   check('a route can be split, and says how often that signs', /SPLIT 6-3/.test(ftext(g)) && /EACH PART375W/.test(ftext(g)) && /7 TIMES/.test(ftext(g)), ftext(g));
 
   const lost = { ...g.__FIX__.mcp_power_overview, gone: [{ id: '6-210', source: '1-194', destination: '4-40', kind: 'dynamic', power_mw: 139900000, at_ms: Date.now() - 480000 }, { id: '6-211', source: '1-194', destination: '4-61', kind: 'dynamic', power_mw: 300000, at_ms: Date.now() - 480000 }] };
+  {
+    // R4 #25: once something fell the tiles read from the loss to its cause: NO POWER, FELL, SINCE, and HEADROOM last.
+    const darkOn = { ...lost, grid: { ...lost.grid, stations: lost.grid.stations.map(x => (x.id === '4-40' ? { ...x, dark: 182 } : x.id === '4-61' ? { ...x, dark: 108 } : x)) } };
+    const fw = await open('#energy', { mcp_power_overview: darkOn });
+    const tiles = [...fw.document.querySelectorAll('#workspace a.en-ask')].map(a => a.textContent);
+    check('flow R4 #25: after a loss the tiles run NO POWER, FELL, SINCE, HEADROOM', tiles.length === 4 && tiles[0] === 'NO POWER290PLAYERS' && tiles[1] === 'FELL2ALLOCATIONS' && tiles[2] === 'SINCE8 MINAGO' && /^HEADROOM800W/.test(tiles[3]), tiles.join(' | '));
+  }
   g = await open('#energy', { mcp_power_overview: lost }); await press(g, 'PUT THEM BACK');
   check('after a loss: the small one comes back whole, the big one with what is left', JSON.stringify(last(g, 'mcp_grid_preview').args.items) === '[{"source":"1-194","to":"4-40","power_mw":500000},{"source":"1-194","to":"4-61","power_mw":300000}]', JSON.stringify(last(g, 'mcp_grid_preview')));
   g = await open('#energy', { mcp_power_overview: refuse('the grid was not read') });
@@ -854,6 +927,11 @@ w = await open('#energy/offers/@11-41');
 check('a sold rental: nothing for you to change on it', /RENTAL 11-41/.test(text(w)) && !btn(w, 'EXTEND') && !btn(w, 'SET POWER') && !btn(w, 'CLOSE'), text(w));
 w = await open('#energy/offers/@11-40');
 await press(w, 'SET POWER'); await typeF(w, 'Power in watts', 4000);
+{
+  // R4 #31: MORE and LESS are one pair of SUI radios, following the figure typed.
+  const pr = [...float(w).querySelectorAll('input[name=en-moreless]')].map(i => i.closest('.sui-radio-container').textContent + (i.checked ? '*' : '') + (i.disabled ? '!' : ''));
+  check('rental power R4 #31: MORE and LESS are one pair of radios, MORE ticked for more power', pr.length === 2 && /^MORE · .+\*$/.test(pr[0]) && /^LESS · /.test(pr[1]) && !float(w).querySelector('.en-moreless .sx-chip'), pr.join('|'));
+}
 check('rental power: the time left rescales by the chain rule, costing nothing', /POWER2\.0KW→4\.0KW/.test(ftext(w)) && /LASTS400→200 BLOCKS/.test(ftext(w)) && /TIDEWRIGHT’S SHORTEST100 BLOCKS · 200 CLEARS IT/.test(ftext(w)) && /PER BLOCK6α→12α/.test(ftext(w)) && /COSTSNOTHING · SAME 2,400α COLLATERAL/.test(ftext(w)) && /MOST IT TAKES NOW4\.0KW · THEN 200 BLOCKS/.test(ftext(w)) && /ITS STATION81\.0KW FREE · NEEDS 2\.0KW/.test(ftext(w)) && /SIGNSYOU · ONCE \(MORE POWER\)/.test(ftext(w)) && calls(w, 'terminal_change_agreement').length === 0, ftext(w));
 await signT(w, 'SET POWER');
 check('rental power: signs the new capacity in milliwatts on the reviewed terms', last(w, 'terminal_change_agreement').action === 'capacity' && last(w, 'terminal_change_agreement').value === '4000000' && /GROWN/.test(ftext(w)), JSON.stringify(last(w, 'terminal_change_agreement')));
@@ -861,6 +939,8 @@ await press(w, 'DONE', float(w));
 {
   const short_ = await open('#energy/offers/@11-40', { terminal_market: { ...w.__FIX__.terminal_market, providers: w.__FIX__.terminal_market.providers.map(p => (p.id === '10-7' ? { ...p, provider: { ...p.provider, duration_min: 5300 } } : p)) } });
   await press(short_, 'SET POWER'); await typeF(short_, 'Power in watts', 4000); await signT(short_, 'SET POWER');
+  const pr = [...float(short_).querySelectorAll('input[name=en-moreless]')].map(i => i.closest('.sui-radio-container').textContent + (i.disabled ? '!' : ''));
+  check('rental power R4 #31: with no more to be had, MORE is the same radio, shut, saying why', pr[0] === 'MORE · EXTEND FIRST!' && /^LESS · [^!]+$/.test(pr[1]), pr.join('|'));
   check('rental power: refused when the term would fall under the offer\'s shortest', /UNDER TIDEWRIGHT’S SHORTEST \(5,300 BLOCKS\)\. EXTEND FIRST/.test(ftext(short_)) && /MORE · EXTEND FIRST/.test(ftext(short_)) && /MOST IT TAKES NOWNO MORE · EXTEND FIRST/.test(ftext(short_)) && calls(short_, 'terminal_change_agreement').length === 0, ftext(short_));
 }
 {

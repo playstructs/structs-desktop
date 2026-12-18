@@ -639,11 +639,12 @@
     ui.when(HEAD.concat(['planet?']), (profile, me, war, detail, guilds, snap) => {
       if (!profile) return;
       const p = entityOf(profile), g = guildOf(profile, guilds), rel = relation(id, p, me, war, detail), planetId = isId(p.planetId, '2') ? p.planetId : '', pname = planetId ? ownPlace(planetId, rel.self) : '';
-      /* Your own page: your name and portrait, power to your station, your planet on the map. Each opens its ticket here. */
+      /* Your own page: your name and portrait, power to your station, your planet on the map. Each opens its ticket here.
+         (A replicant's message door is the heading's; no MESSAGE act repeats it.) */
       if (rel.self || rel.yours) {
         const O = X();
         return ui.acts([O ? ['RENAME', () => O.renameTicket(ui, p), null, 'Rename', O.signers && O.signers.playerName ? '' : 'NOT YET SIGNABLE'] : null, O ? ['PORTRAIT', () => ui.ctx.obj.setTab('identity')] : null, O && rel.self ? ['ADD POWER', () => O.addPowerTicket(ui, id)] : null,
-          rel.yours && !rel.self ? ['MESSAGE', () => message(id)] : null, planetId ? ['OPEN ON MAP', () => toMap(planetId), null, 'Map of ' + pname] : null]);
+          planetId ? ['OPEN ON MAP', () => toMap(planetId), null, 'Map of ' + pname] : null]);
       }
       const lists = rel.lists, grudge = lists && Array.isArray(lists.grudges) ? lists.grudges.find(x => x && x.player_id === id) || null : null;
       const isProtected = lists && Array.isArray(lists.protected_players) ? lists.protected_players.includes(id) : null;
@@ -878,14 +879,17 @@
       if (lead.even) verdict.append(K.D('· ' + lead.even + ' EVEN', 'hint'));
       if (lead.unknown) verdict.append(K.L('· ' + lead.unknown + ' NOT RECORDED', 'hint'));
       const line = (cls, ...cells) => K.add(K.el('div', 'sx-award-vs ' + (cls || '')), cells);
-      const who = (name, ach, attrs, flip) => { const t = K.col(K.L(name, flip ? null : 'primary'), K.L(A.title(ach) || '—', 'hint')); t.classList.add('sx-flush'); const s = K.el('div', 'ln sx-award-side'); if (flip) s.dataset.flip = '1'; K.add(s, flip ? [face(attrs, 24), t, K.sp()] : [K.sp(), t, face(attrs, 24)]); return s; };
+      /* You against them: your column in the accent, theirs in the alarm tone (their name, their winning marks, figures
+         and pips), so the like-for-like reads as you versus them. Two other players are both drawn plain. */
+      const rival = !!beside.you, tone = (flip, t) => (flip && rival ? 'destructive' : t);
+      const who = (name, ach, attrs, flip) => { const t = K.col(K.L(name, flip ? (rival ? 'destructive' : null) : 'primary'), K.L(A.title(ach) || '—', 'hint')); t.classList.add('sx-flush'); const s = K.el('div', 'ln sx-award-side'); if (flip) s.dataset.flip = '1'; K.add(s, flip ? [face(attrs, 24), t, K.sp()] : [K.sp(), t, face(attrs, 24)]); return s; };
       const head = line('sx-head', who(L, beside.ach, beside.you ? null : lp.pfpClientRenderAttributes, false), K.tight(K.sp(), K.L(beside.you ? 'STANDING · YOU ALONE' : 'STANDING', 'hint'), K.sp()), who(R, a, hidden() ? null : p.pfpClientRenderAttributes, true));
       const side = (s, win, flip) => {
-        const mark = win ? K.ic(flip ? 'caret-right' : 'caret-left', 'sm', 'accent-primary') : K.el('span', 'sx-award-nomark');
+        const mark = win ? K.ic(flip ? 'caret-right' : 'caret-left', 'sm', flip && rival ? 'accent-destructive' : 'accent-primary') : K.el('span', 'sx-award-nomark');
         /* No tier is said quietly: a 0 (or —) in the label face, never a large one. */
-        const numeral = s.unknown || !s.tier ? K.L(s.roman, 'hint') : K.D(s.roman, win ? 'primary' : null); numeral.classList.add('sx-award-vs-num');
-        const fig = A.figure(s.value, s.counter, win ? 'primary' : s.unknown || !s.value ? 'hint' : null); fig.classList.add('sx-award-vs-fig');
-        const c = K.el('div', 'ln sx-award-side'); if (flip) c.dataset.flip = '1'; c.dataset.tier = s.unknown ? '' : String(s.tier); c.dataset.lead = String(!!win);
+        const numeral = s.unknown || !s.tier ? K.L(s.roman, 'hint') : K.D(s.roman, win ? tone(flip, 'primary') : null); numeral.classList.add('sx-award-vs-num');
+        const fig = A.figure(s.value, s.counter, win ? tone(flip, 'primary') : s.unknown || !s.value ? 'hint' : null); fig.classList.add('sx-award-vs-fig');
+        const c = K.el('div', 'ln sx-award-side'); if (flip) c.dataset.flip = '1'; if (flip && rival) c.classList.add('ds-rival'); c.dataset.tier = s.unknown ? '' : String(s.tier); c.dataset.lead = String(!!win);
         K.add(c, flip ? [mark, numeral, A.pips(s.unknown ? 0 : s.tier, 6), fig, K.sp()] : [K.sp(), fig, A.pips(s.unknown ? 0 : s.tier, 6), numeral, mark]);
         return c;
       };

@@ -167,8 +167,10 @@ check('send: previewed as it is typed, in base units, from the primary', JSON.st
 check('send: who signs is shown before the ticket', /SIGNSSEND 1 · 1 SIGNATURE/.test(t) && /SIGNS ASYOU · 1-194/.test(t), t);
 await press(w, 'SEND 12.5α TO SABLE');
 let f = ftext(w);
-check('send: the ticket echoes who, guild, stance (a rival loud), from, amount, what is left; no address, no charge', /TOSABLE 1-1204/.test(f) && /GUILDVITALITYDAO/.test(f) && /STANCERIVAL/.test(f) && !/structs1/i.test(f) && float(w).querySelector('a.sui-mod-destructive')?.textContent === 'SEND' && /FROMYOU 1-194/.test(f) && /AMOUNT12\.5α/.test(f) && /LEAVES240,389\.539988α/.test(f) && !/CHARGE/.test(f), f);
-await press(w, 'SEND', float(w));
+check('send: the ticket echoes who, guild, stance (a rival loud), from, amount, what is left; no address, no charge', /TOSABLE 1-1204/.test(f) && /GUILDVITALITYDAO/.test(f) && /STANCERIVAL/.test(f) && !/structs1/i.test(f) && float(w).querySelector('a.sui-mod-destructive')?.textContent === 'SEND 12.5α TO SABLE' && /FROMYOU 1-194/.test(f) && !/ONLY IF THEY SEND IT/.test(f) && /AMOUNT12\.5α/.test(f) && /LEAVES240,389\.539988α/.test(f) && !/CHARGE/.test(f), f);
+// R4 #43: a send cannot be undone, so the ticket stays; its commit carries the form's plan, never a bare SEND.
+check('send R4 #43: the ticket keeps the plan on its commit', !find(float(w), 'a', 'SEND') && !!btn(w, 'SEND 12.5α TO SABLE', float(w)), f);
+await press(w, 'SEND 12.5α TO SABLE', float(w));
 check('send: signs the previewed plan', last(w, 'mcp_ticket_sign').act === 'send' && last(w, 'mcp_ticket_sign').args.to[0].amount === 12500000 && last(w, 'mcp_ticket_sign').args.expect_signer === '1-194' && /SENT TO SABLE/.test(ftext(w)), ftext(w));
 
 w = await open('#assets/send/to/1-1204');
@@ -237,7 +239,7 @@ await type(w, 'Amount', '0.25');
 check('send: from a treasury: previewed as a treasury send, signed by the founder', last(w, 'mcp_ticket_preview').act === 'guild_send' && last(w, 'mcp_ticket_preview').args.guild === '0-10' && last(w, 'mcp_ticket_preview').args.to[0].amount === 250000 && /SIGNS ASWILBUR-HOWARD · 1-579 · YOUR FOUNDER ACCOUNT · TREASURY/.test(text(w)), text(w));
 check('send: a treasury send spends no charge', !/CHARGE/.test(text(w)));
 await press(w, 'SEND 0.25 CARROT TO SABLE');
-await press(w, 'SEND', float(w));
+await press(w, 'SEND 0.25 CARROT TO SABLE', float(w));
 check('send: the treasury send signs with the founder expected', last(w, 'mcp_ticket_sign').act === 'guild_send' && last(w, 'mcp_ticket_sign').args.expect_signer === '1-579');
 w = await open('#assets/send');
 await press(w, 'TREASURY · 4');
@@ -257,6 +259,9 @@ await type(w, 'Amount', '1');
   check('send 9: Alpha to the same address is still a send, out of the game', btn(o, 'SEND 0.5α OUT OF THE GAME') && !btn(o, 'SEND 0.5α OUT OF THE GAME').hasAttribute('aria-disabled') && JSON.stringify(last(o, 'mcp_ticket_preview').args.to) === JSON.stringify([{ player: 'structs1outsideoutsideoutsideoutsideoutside00', amount: 500000 }]), text(o));
   await press(o, 'SEND 0.5α OUT OF THE GAME');
   check('D send outside: the ticket names it outside the game, never the address', /TOAN ADDRESS OUTSIDE THE GAME/.test(ftext(o)) && !/structs1/i.test(ftext(o)), ftext(o));
+  // R4 #44: the one send that cannot come back: said in the warning colour; the guild-token line (moot with Alpha) is not on it.
+  const back = [...float(o).querySelectorAll('.sx-ticket-row')].find(r => /^BACK/.test(r.textContent));
+  check('send R4 #44: out of the game, the ticket says it comes back only if they send it, in warning, and the commit carries the plan', !!back && back.textContent === 'BACKONLY IF THEY SEND IT' && !!back.querySelector('.sui-text-warning') && !/GUILD TOKENS/.test(ftext(o)) && !!btn(o, 'SEND 0.5α OUT OF THE GAME', float(o)), ftext(o));
   const x = await open('#assets/send');
   await press(x, 'OUTSIDE THE GAME');
   await type(x, 'Address outside the game', 'structs1outsideoutsideoutsideoutsideoutside00');
@@ -273,7 +278,7 @@ await type(w, 'Amount', '1');
   check('D send many: previewed as ONE send to both', JSON.stringify(last(m, 'mcp_ticket_preview')) === JSON.stringify({ act: 'send', args: { from: '1-194', denom: 'ualpha', to: [{ player: '1-1204', amount: 40000000 }, { player: '1-2395', amount: 25000000 }] } }), JSON.stringify(last(m, 'mcp_ticket_preview')));
   await press(m, 'SEND 65α TO 2');
   check('D send many: the ticket lists each with its amount, the rival flagged', /SABLE 1-1204 · RIVAL40α/.test(ftext(m)) && /VERNON-FENWICK 1-239525α/.test(ftext(m)) && /TOTAL65α/.test(ftext(m)), ftext(m));
-  await press(m, 'SEND', float(m));
+  await press(m, 'SEND 65α TO 2', float(m));
   check('D send many: signs both in the one plan', last(m, 'mcp_ticket_sign').args.to.length === 2);
   const r = await open('#assets/send/to/1-1204');
   await type(r, 'Amount', '1'); await press(r, 'ADD ANOTHER RECIPIENT'); await press(r, 'TAKE OFF');

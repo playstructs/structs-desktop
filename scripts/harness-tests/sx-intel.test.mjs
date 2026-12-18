@@ -432,7 +432,10 @@ check('older pages by time', calls(w, 'mcp_feed_lines').pop().args.until_ms === 
   const serve = a => { seen.push(a); let out = defend.concat([one, raidLine]); if (a.kind === 'raid') out = out.filter(l => l.order === 'Raid'); if (a.since_ms) out = out.filter(l => l.t_ms >= a.since_ms); return { lines: JSON.parse(JSON.stringify(out)), names }; };
   const raids = { raids: [{ planet_id: '2-111085', planet_name: null, fleet_id: '9-2155', status: 'attackerRetreated', updated_ms: now - 2 * 86400000, seized_ore: 0, defender: '1-303', attacker: '1-2155', our_side: 'attacker', live: false },
     { planet_id: '2-95905', fleet_id: '9-2155', status: 'raidSuccessful', updated_ms: now - 3 * 86400000, seized_ore: 273, defender: '1-303', attacker: '1-2155', our_side: 'attacker', live: false },
-    { planet_id: '2-7', fleet_id: '9-9', status: 'raidSuccessful', updated_ms: now - 1000, seized_ore: 5, defender: '1-8', attacker: '1-9', our_side: 'none', live: false }] };
+    { planet_id: '2-7', fleet_id: '9-9', status: 'raidSuccessful', updated_ms: now - 1000, seized_ore: 5, defender: '1-8', attacker: '1-9', our_side: 'none', live: false },
+    /* #62: raids on us: one they won (ours lost), one we held. */
+    { planet_id: '2-8001', fleet_id: '9-88', status: 'raidSuccessful', updated_ms: now - 4 * 86400000, seized_ore: 40, defender: '1-303', attacker: '1-88', our_side: 'defender', live: false },
+    { planet_id: '2-8002', fleet_id: '9-88', status: 'attackerDefeated', updated_ms: now - 5 * 86400000, seized_ore: 0, defender: '1-303', attacker: '1-88', our_side: 'defender', live: false }] };
   const h = await open('#lab/history/armada/hour', { mcp_feed_lines: serve, mcp_raids: raids });
   const sent = seen[seen.length - 1];
   let t = text(h);
@@ -446,12 +449,14 @@ check('older pages by time', calls(w, 'mcp_feed_lines').pop().args.until_ms === 
   await click(h, 'RAIDS');
   t = text(h);
   check('R3 fix-first 10: RAIDS under ARMADA asks for raid lines before the page is cut, and the Raid Order\'s own line is one', seen[seen.length - 1].kind === 'raid' && seen[seen.length - 1].scope === 'armada' && /GRAHAM-EDWARDS RECALLED FROM/i.test(t) && !/NOTHING RECORDED YET/i.test(t), t);
-  check('R3 fix-first 10: the raids the app holds are listed with it, by name, each opening its after-action report', /ARMADA RAIDS HELD · 2/.test(t) && /GRAHAM-EDWARDSTRENDY/.test(t) && /RAIDER WON273/.test(t) && !/2-7\b/.test(h.document.querySelector('[data-sec="RAIDS HELD"]').textContent) && calls(h, 'mcp_raids').length >= 1, t);
+  check('R3 fix-first 10: the raids the app holds are listed with it, by name, each opening its after-action report', /ARMADA RAIDS HELD · 4/.test(t) && /GRAHAM-EDWARDSTRENDY/.test(t) && /RAIDER WON273/.test(t) && !/2-7\b/.test(h.document.querySelector('[data-sec="RAIDS HELD"]').textContent) && calls(h, 'mcp_raids').length >= 1, t);
+  { const res = [...h.document.querySelectorAll('[data-sec="RAIDS HELD"] tbody tr')].map(tr => { const c = tr.children[4].querySelector('.sui-text-label') || tr.children[4]; return c.textContent + ':' + ((/sui-text-(primary|destructive)/.exec(c.className) || [])[1] || 'plain'); });
+    check('#62 RESULT is coloured by whose side won: our win primary (attacking or defending), theirs destructive, no winner plain', res.join('|') === 'RAIDER WITHDREW:plain|RAIDER WON:primary|RAIDER WON:destructive|DEFENDER WON:primary', res.join('|')); }
   h.document.querySelector('[data-sec="RAIDS HELD"] tbody tr').click(); await settle(h, 80);
   check('R3 fix-first 10: a held raid opens its report', /#lab\/history\/raid\/2-111085$/.test(h.location.hash));
   const bare = await open('#lab/history/guild', { mcp_feed_lines: a => ({ lines: [], names: {} }), mcp_raids: raids });
   await click(bare, 'RAIDS');
-  check('R3 fix-first 10: with no raid line in the record OUR GUILD still shows the armada\'s raids, not NOTHING RECORDED YET', /ARMADA RAIDS HELD · 2/.test(text(bare)) && !/NOTHING RECORDED YET/i.test(text(bare)), text(bare));
+  check('R3 fix-first 10: with no raid line in the record OUR GUILD still shows the armada\'s raids, not NOTHING RECORDED YET', /ARMADA RAIDS HELD · 4/.test(text(bare)) && !/NOTHING RECORDED YET/i.test(text(bare)), text(bare));
   await click(bare, 'ALL');
   const own = await open('#lab/operations/player/1-194', { mcp_feed_lines: a => ({ lines: [{ id: 'x', t_ms: now, actor: 'ORDER', order: 'Sweep', subject: { kind: 'player', id: '1-194' }, words: 'swept 1,227α from 182 player(s) to you' }, { id: 'y', t_ms: now - 400000, actor: 'ORDER', order: 'Sweep', subject: { kind: 'player', id: '1-194' }, words: 'swept 20α from 3 player(s) to you' }], names: { '1-194': { name: 'Marklifer' } } }) });
   check('R3 W4: your own history is headed YOURS, the id on its title', /HISTORYYOURS/.test(text(own)) && !/HISTORY1-194/.test(text(own)) && [...own.document.querySelectorAll('#workspace [title="1-194"]')].length > 0, text(own));

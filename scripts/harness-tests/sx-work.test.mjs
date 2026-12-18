@@ -264,16 +264,20 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
 {
   const w = await open('#cluster/cluster/grants'); await settle(w, 120);
   const t = text(w);
-  check('D grants: each helper by name with the four hash rights read from the chain, by NAME or by RANK, and the guild rule; GUILDS by name', /TERN\s*ON\s*ON\s*ON\s*ON\s*NAME\s*CAN HASH\s*80\/88\s*REVOKE/.test(t) && /ILEX\s*OFF\s*ON\s*ON\s*OFF\s*NAME\s*CAN'T HASH\s*190\/212\s*REVOKE/.test(t) && /ORBITAL HYDRO\s*ON\s*ON\s*ON\s*ON\s*RANK 3 AND UP.*CLOSE/.test(t) && /BY RANK ORBITAL HYDRO/.test(t) && [...w.document.querySelectorAll('#workspace [data-guild-said="0-1"]')].every(n => n.title === 'Orbital Hydro · 0-1') && w.document.querySelectorAll('#workspace [data-guild-said="0-1"]').length >= 2, t);
+  /* #59: each right is a checkbox (the grant ticket's own control), never an ON/OFF badge. */
+  const rights = who => [...ws(w).querySelectorAll('.sx-tick input')].filter(i => i.getAttribute('aria-label').includes(' · ' + who)).map(i => (i.checked ? 'Y' : 'N') + (i.disabled ? '-' : '')).join('');
+  check('#59 grants: the four rights are checkboxes read from the chain; by rank they are read only', rights('TERN') === 'YYYY' && rights('ILEX') === 'NYYN' && rights('GUILD 0-1') === 'Y-Y-Y-Y-' && !ws(w).querySelector('table .sui-badge'), rights('TERN') + ' ' + rights('ILEX') + ' ' + rights('GUILD 0-1'));
+  check('D grants: each helper by name with the four hash rights read from the chain, by NAME or by RANK, and the guild rule; GUILDS by name', /TERN\s*NAME\s*CAN HASH\s*80\/88\s*REVOKE/.test(t) && /ILEX\s*NAME\s*CAN'T HASH\s*190\/212\s*REVOKE/.test(t) && /ORBITAL HYDRO\s*RANK 3 AND UP.*CLOSE/.test(t) && /BY RANK ORBITAL HYDRO/.test(t) && [...w.document.querySelectorAll('#workspace [data-guild-said="0-1"]')].every(n => n.title === 'Orbital Hydro · 0-1') && w.document.querySelectorAll('#workspace [data-guild-said="0-1"]').length >= 2, t);
   check('D grants: the rights are read through the rights preview (nothing signed) and their devices', calls(w, 'mcp_chain_act_preview').some(c => c.args.act === 'object_set_rights' && c.args.args.object === '1-194' && c.args.args.player === '1-322' && c.args.args.permissions === '0') && calls(w, 'mcp_devices').some(c => c.args.player === '1-322') && calls(w, 'mcp_chain_act_sign').length === 0);
   check('who you may send for is read from the chain answer, with whether this device can hash', /YOU MAY SEND FOR.*TERN\s*GRANTED/.test(t) && /THIS HOUR 12 OF 120 SIGNED/.test(t) && /THIS DEVICE\s*CAN HASH/.test(t));
   /* One right on or off: its own ticket, the exact set of rights on your player with that one changed. */
-  ws(w).querySelector('[role=switch][aria-label^="RAID · ILEX"]').click(); await settle(w, 80);
+  const box = ws(w).querySelector('.sx-tick input[aria-label^="RAID · ILEX"]'); box.checked = true; box.dispatchEvent(new w.Event('change')); await settle(w, 80);
+  check('#59 …the box keeps the chain state while its ticket is open', box.checked === false);
   check('D grants: an OFF right pressed grants that one kind of work, keeping the rest', /GRANT/.test(float(w).textContent) && /GIVES\s*RAID/.test(float(w).textContent) && /KEEPS\s*MINE · REFINE/.test(float(w).textContent) && JSON.stringify(calls(w, 'mcp_chain_act_preview').at(-1).args) === JSON.stringify({ act: 'object_set_rights', args: { object: '1-194', player: '1-322', permissions: String(2097152 + 4194304 + 8388608) } }), float(w) && float(w).textContent);
   await sign(w, 'GRANT');
   check('…signed as reviewed', calls(w, 'mcp_chain_act_sign').at(-1).args.act === 'object_set_rights' && calls(w, 'mcp_chain_act_sign').at(-1).args.reviewed === 'f'.repeat(64));
   await press(w, 'DONE', float(w)); await settle(w, 120);
-  ws(w).querySelector('[role=switch][aria-label^="BUILD · TERN"]').click(); await settle(w, 80);
+  { const b = ws(w).querySelector('.sx-tick input[aria-label^="BUILD · TERN"]'); b.checked = false; b.dispatchEvent(new w.Event('change')); await settle(w, 80); }
   check('D grants: an ON right pressed takes that one kind back', /TAKE A GRANT/.test(float(w).textContent) && /TAKES\s*BUILD/.test(float(w).textContent) && calls(w, 'mcp_chain_act_preview').at(-1).args.args.permissions === String(2097152 + 4194304 + 8388608));
   await press(w, 'CANCEL', float(w));
   await press(w, 'REVOKE');
@@ -362,7 +366,8 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
   check('with none from others it says so, without denying your own', /OTHERS OFFER · 0\s*NO BOUNTY FROM OTHERS/.test(text(none)) && !/NO BOUNTIES OFFERED/.test(text(none)));
   check('a settled credit is not owed', !/5-12/.test(t));
   check('bounties offered in the Cluster are listed', /MARROW\s*0\.0004α\s*2α/.test(t));
-  check('the terms are the contribution\'s own', ws(w).querySelector('input[aria-label="PER DIFFICULTY"]').value === '250' && /TERMS · MICRO ALPHA/.test(t));
+  /* #60: Alpha terms are typed in α, the unit OTHERS OFFER is in (250 μα = 0.00025 α); ROUND · SECONDS stays a number. */
+  check('#60 the terms are the contribution\'s own, in α', ws(w).querySelector('input[aria-label="PER DIFFICULTY"]').value === '0.00025' && ws(w).querySelector('input[aria-label="LIMIT EACH"]').value === '5' && ws(w).querySelector('input[aria-label="ROUND · SECONDS"]').value === '3600' && /TERMS/.test(t) && !/MICRO ALPHA/.test(t), t);
   await press(w, 'SETTLE 2');
   check('settling shows who is sent what before anything moves', /1-61\s*1\.75α/.test(float(w).textContent) && /1-322\s*0\.25α/.test(float(w).textContent) && calls(w, 'crew_settle').length === 0, float(w).textContent);
   await sign(w, 'SEND');
@@ -374,9 +379,9 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
   ws(w).querySelector('input[aria-label="PER DIFFICULTY"]').value = 'lots';
   await press(w, 'SAVE TERMS');
   check('a term that is not a number is stopped', !float(w) && /PER DIFFICULTY · ENTER A NUMBER/.test(text(w)));
-  ws(w).querySelector('input[aria-label="PER DIFFICULTY"]').value = '300';
+  ws(w).querySelector('input[aria-label="PER DIFFICULTY"]').value = '0.0003';
   await press(w, 'SAVE TERMS');
-  check('changed terms are shown before saving', /PER DIFFICULTY\s*250 → 300/.test(float(w).textContent) && calls(w, 'crew_reward_edit').length === 0, float(w).textContent);
+  check('changed terms are shown before saving, in α', /PER DIFFICULTY\s*0\.00025α\s*→\s*0\.0003α/.test(float(w).textContent) && calls(w, 'crew_reward_edit').length === 0, float(w).textContent);
   await sign(w, 'SAVE TERMS');
   const e = calls(w, 'crew_reward_edit');
   check('terms are saved with what they were and what they become', e.length === 1 && e[0].args.edit.operator === '1-194' && e[0].args.edit.room === ROOM && e[0].args.edit.before.rate_per_difficulty === 250 && e[0].args.edit.after.rate_per_difficulty === 300 && e[0].args.edit.after.enabled === true, JSON.stringify(e));
@@ -417,6 +422,8 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
   const cpu = { enabled: true, engine_pref: 'auto', effective_engine: 'cpu', gpu_available: false, difficulty_start: 8, max_concurrent: 4, auto_tune: true };
   const w = await open('#cluster/engine', { mcp_config_bundle: { hash: cpu }, list_hash_tasks: { engine: 'cpu', gpu_available: false, active_tasks: 1, cpu_threads: 7, cpu_total_cores: 8, tasks: [{ task_id: '5-31', status: 'running', hashrate: 40 }] } });
   const t = text(w);
+  { const rate = [...ws(w).querySelectorAll('.sx-kv, .ln')].map(r => r.querySelector(':scope > .sui-text-label:last-child')).find(v => v && /MH\/S/.test(v.textContent) && v.parentElement.textContent.startsWith('RATE'));
+    check('#61 engine: on CPU the rate is the fallback\'s, in warning', !!rate && rate.classList.contains('sui-text-warning'), rate && rate.outerHTML); }
   check('a GPU that is not ready is said plainly', /GPU NOT READY · HASHING ON CPU/.test(t) && /GPU\s*NOT READY\s*OFF/.test(t) && /CPU × 7\s*1 TASKS\s*RUNNING/.test(t), t);
   const r = await open('#cluster/engine', { mcp_config_set: refuse('Engine settings changed. Reload before saving.') });
   ws(r).querySelector('button[aria-label="More"]').click(); await settle(r); await press(r, 'SAVE');
@@ -481,7 +488,10 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
   check('D proof: why it is held, in the words of what holds it', /HELD · WHY\s*SIGNER\s*BUSY · 3 AHEAD\s*IN\s*4 BLOCKS/.test(t), t);
   check('D proof: the difficulty decay strip with the engine\'s bar', !!ws(w).querySelector('svg.sx-chart[aria-label*="this engine solves 7 zeros"]') && /THIS ENGINE\s*SOLVES 7 ZEROS IN 1 MIN/.test(t));
   check('D proof: the trail leads back through Finished', /^WorkQueueQUEUE▸FINISHED▸MINE · VOSSA PRIME/.test(t));
+  { const acts = [...ws(w).querySelectorAll('.sx-objacts > .sui-screen-btn')], drop = acts.at(-1);
+    check('#57 proof: DROP stands apart at the far end of ACTIONS, destructive, never beside SUBMIT NOW', drop.textContent === 'DROP' && drop.classList.contains('sui-mod-destructive') && drop.classList.contains('sx-objacts-loss') && drop.previousElementSibling.classList.contains('sp') && acts[0].textContent === 'SUBMIT NOW' && acts[0].classList.contains('sui-mod-primary'), acts.map(a => a.textContent + ':' + a.className).join(' | ')); }
   await press(w, 'SUBMIT NOW');
+  check('#58 proof: the submit ticket repeats the live state it rests on, never hypotheticals', /IN\s*4 BLOCKS/.test(float(w).textContent) && !/REFUSED IF/.test(float(w).textContent), float(w).textContent);
   check('D proof: SUBMIT NOW opens a ticket saying how far it jumps and what it costs', /SUBMIT A PROOF/.test(float(w).textContent) && /JUMPS\s*3 AHEAD IN SIGNING/.test(float(w).textContent) && /NO CHARGE · NO ALPHA/.test(float(w).textContent) && calls(w, 'mcp_tx_mutate').length === 0);
   await sign(w, 'SUBMIT NOW');
   check('D proof: SUBMIT NOW moves that finish to the front of signing', JSON.stringify(calls(w, 'mcp_tx_mutate').at(-1).args) === JSON.stringify({ op: 'reorder', id: 'q3', newIndex: 0 }) && /FIRST IN SIGNING/.test(float(w).textContent));

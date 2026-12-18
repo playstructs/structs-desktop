@@ -57,8 +57,7 @@ await open(); await type('2-8812'); await key({ key: '1', code: 'Digit1', altKey
 check('⌥1 watches it on the map: the map window opens and the Console stays on the screen it was on', calls(w, 'mcp_raid_view_open').some(c => c.args.planetId === '2-8812') && /\/@2-8812$/.test(w.location.hash) && !d.querySelector('#workspace iframe'), w.location.hash);
 await go(w, '#armada');
 await open(); await type('1-3021'); await key({ key: '1', code: 'Digit1', altKey: true });
-check('messaging a player opens the conversation beside the room, not a route change', w.location.hash === '#armada' && !!d.getElementById('sx-dock'), w.location.hash);
-w.Shell.undock();
+check('messaging a player opens the Messages window at their conversation, not a route change', w.location.hash === '#armada' && !d.getElementById('sx-dock') && calls(w, 'matrix_open').some(c => c.args.route === 'comms/dm/1-3021'), w.location.hash + ' ' + JSON.stringify(calls(w, 'matrix_open').map(c => c.args)));
 
 await open(); await type('ash');
 check('a name finds people', names().some(n => n === 'Asher 1-3021'));
@@ -209,6 +208,17 @@ check('the shell keeps no list of its own', !/menuRows|ConsoleDestinations/.test
   const env = { rooms: () => M.ROOMS, needs() {}, holdAll() {} };
   const hold = M.rows('hold', env, {});
   check('R3 W10: "hold" is Hold all Orders first, above the screens that only hold the letters', hold[0].name === 'Hold all Orders' && hold[0].act === 'needs' && hold[0].hold === true && hold.findIndex(r => r.name === 'Open Assets ▸ Holdings') > 0, hold.slice(0, 4).map(r => r.name).join(' | '));
+  /* #94: Hold all Orders carries its plan and is red, as the board's HOLD ALL · STOPS n button. */
+  const h11 = M.rows('hold', env, { stops: 11 })[0];
+  check('#94 Hold all Orders is red and carries its plan (how many it stops)', h11.tone === 'accent-destructive' && h11.desc === 'Stops 11 · Needs you ▸ Hold all' && h11.stops === 11 && M.rows('hold', env, {})[0].desc === 'Needs you ▸ Hold all', JSON.stringify(h11));
+  /* #93: a name is coloured by side: rivals red, you and yours teal, anyone else body text; rooms keep theirs. */
+  const side = { me: '1-194', guild: '0-1', mine: new Set(['1-271']), yours: new Set(['0-1']), rivals: new Set(['1-88']), rivalGuilds: new Set(['0-9']) };
+  const sd = M.rows('xx', env, { side, people: [{ player_id: '1-88', username: 'Kestrel', guild_id: '0-9' }, { player_id: '1-3021', username: 'Asher', guild_id: '0-7' }, { player_id: '1-501', username: 'Ama', guild_id: '0-1' }, { player_id: '1-900', username: 'Abel-Torres-Lindqvist', guild_id: '0-12' }],
+    guilds: [{ guild_id: '0-9', name: 'Cinder Works' }, { guild_id: '0-1', name: 'Orbital Hydro', guild_tag: 'A' }] });
+  const gd = M.rows('in', env, { side, guilds: [{ guild_id: '0-9', name: 'Cinder Works' }, { guild_id: '0-1', name: 'Orbital Hydro Inc' }] });
+  const toneOf = name => (sd.concat(gd).find(r => r.name.startsWith(name) && !r.indent) || {}).tone;
+  check('#93 rows are coloured by side: a rival red, a guild-mate teal, anyone else body text', toneOf('Kestrel') === 'accent-destructive' && toneOf('Ama') === 'accent-primary' && toneOf('Asher') === 'text-body' && toneOf('Abel-Torres-Lindqvist') === 'text-body' && toneOf('Cinder Works') === 'accent-destructive' && toneOf('Orbital Hydro') === 'accent-primary' && !M.rows('', env, { side }).find(r => r.name === 'Open Armada').tone, sd.concat(gd).map(r => r.name + ':' + r.tone).join(' | '));
+  { const rw = M.rows('', env, { side }); check('#93 …the same rule holds before a search (an object row with no side read yet is body text, never teal)', M.rows('1-88', env, {}).find(r => r.group === 'OBJECTS' && !r.indent).tone === 'text-body' && M.rows('1-88', env, { side }).find(r => r.group === 'OBJECTS' && !r.indent).tone === 'accent-destructive', rw.map(r => r.name + ':' + r.tone).join(' | ')); }
   const rec = M.rows('rec', env, { people: [{ player_id: '1-501', username: 'Mirecurtain' }, { player_id: '1-502', username: 'Sparecrucible' }, { player_id: '1-503', username: 'Reckoner' }, { player_id: '1-504', username: 'Lorraine-Recamier' }] }).filter(r => r.group === 'PEOPLE' && !r.indent).map(r => r.name);
   check('R3 W10: a name that begins with what was typed goes before one that holds it inside', rec.join(' | ') === 'Reckoner 1-503 | Lorraine-Recamier 1-504 | Mirecurtain 1-501 | Sparecrucible 1-502', rec.join(' | '));
   const pl = M.rows('planet', env, { planet: '2-223' });

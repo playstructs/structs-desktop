@@ -111,12 +111,16 @@ const m = await boot({ hash: '#armada/orders/defend', rooms: ['armada', 'energy'
 await settle(m, 120);
 const room = () => m.document.getElementById('workspace').textContent;
 check('merged: Armada reads its own orders', /DEFEND/.test(room()) && !/NO SUCH ORDER/.test(room()) && m.__WHO__('mcp_orders_status') === 'armada');
-for (const [hash, file, want] of [['#energy/power', 'energy', /HEADROOM/], ['#assets/sweep', 'assets', /SWEEP/], ['#settings/status/agents', 'system', /AGENT ACCESS/], ['#cluster/engine', 'work', /PROOFS AT ONCE/], ['#guild/members', 'guild', /MEMBER/], ['#lab/dossier', 'guild', /AWARDS\d+ OF 33/] /* an object's page opens over the room in front, and that room's data answers */, ['#comms', 'messages', /./], ['#sim', 'shared', /./]]) {
+for (const [hash, file, want] of [['#energy/power', 'energy', /HEADROOM/], ['#assets/sweep', 'assets', /SWEEP/], ['#settings/status/agents', 'system', /AGENT ACCESS/], ['#cluster/engine', 'work', /PROOFS AT ONCE/], ['#guild/members', 'guild', /MEMBER/], ['#lab/dossier', 'guild', /AWARDS\d+ OF 33/] /* an object's page opens over the room in front, and that room's data answers */, ['#sim', 'shared', /./]]) {
   /* (R10G: a page opened from inside this window stays over the room in front: a press here comes first.) */
   if (hash === '#lab/dossier') m.document.body.click();
   await go(m, hash); await settle(m, 150);
   check('merged: ' + hash + ' is answered by its own sample data', m.__WHO__('mcp_roster') === (file === 'intel' || file === 'map' ? 'armada' : file) && want.test(room()) && !/NO SAMPLE DATA|UNAVAILABLE/.test(room()), m.__WHO__('mcp_roster') + ' ' + room().slice(0, 160));
 }
+/* #comms is no Console screen any more: the Console opens the Messages window there and stays on a room of its own. */
+{ const before = m.__CALLS__.filter(c => c.command === 'matrix_open').length; await go(m, '#comms/dm/1-61'); await settle(m, 150);
+  const o = m.__CALLS__.filter(c => c.command === 'matrix_open');
+  check('merged: #comms opens the Messages window at that conversation; the Console leaves #comms', o.length === before + 1 && o[o.length - 1].args.route === 'comms/dm/1-61' && !/^#comms/.test(m.location.hash), m.location.hash); }
 check('merged: the count on the alert icon has one source in every room', m.__WHO__('mcp_needs_you') === 'shared');
 check('merged: a command no room on screen answers still has an owner', (await go(m, '#lab'), m.__WHO__('mcp_roster') === 'armada'));
 
@@ -441,6 +445,58 @@ check('merged: a command no room on screen answers still has an owner', (await g
   check('R3 Fix 2: every label is whole in the page (twelve rows, the longest realistic names)', body.querySelectorAll('.sx-ticket-row').length === 12 && [...body.querySelectorAll('.sx-ticket-label')].map(l => l.textContent).join('|') === names.map(n => n.toUpperCase()).join('|'));
   check('R3 Fix 2: the rows scroll in a lane of their own; CANCEL and the verb are outside the scroller', /\.sx-ticket > \.sx-fit > \.sx-ticket-rows > \.sui-data-card-body \{[^}]*overflow: hidden auto; scrollbar-gutter: stable/.test(css3) && /\.sx-ticket > \.sx-fit > \.ln, \.sx-ticket > \.sx-fit > \.col \{ flex: none; \}/.test(css3) && !body.contains([...fl.querySelectorAll('a')].find(a => a.textContent === 'HOLD ALL')) && /const grow = \(\) =>/.test(src3));
   [...fl.querySelectorAll('a')].find(a => a.textContent === 'CANCEL').click(); await tk;
+  // R4 shared kit: grouped ticket rows (TARGET · PLAN · RACE · COST), a lead above them, an option box, a right in a cell
+  {
+    const pick = K.col(K.input('Power', 'POWER', '21.6 KW'));
+    const g = r3.Shell.ticket({ title: 'Raid Korrin II', label: 'Raid', lead: pick, rows: [['target', 'LORRAINE-HAMILTON\'S PLANET · CINDER WORKS', 'destructive']],
+      groups: [['PLAN', [['fleet', 'HIGH ALTITUDE INTERCEPTOR × 3']]], ['RACE', [['their proof', '40–90 S'], ['yours', '18 S', 'primary']]], ['COST', [['charge', 'NO CHARGE']]], ['EMPTY', [null]]],
+      verb: 'RAID · 124 ORE', sign: async () => ({ message: 'sent' }) });
+    await settle(r3, 120);
+    const gf = d3.querySelector('.sx-float.sx-ticket') || d3.querySelector('.sx-float'), lane = gf.querySelector('.sx-ticket-lane');
+    check('R4 ticket groups: each group is its own tagged card after the first, in one lane that scrolls; an empty group is left out', !!lane && [...lane.querySelectorAll(':scope > .sx-ticket-rows > .sui-section-tag')].map(t => t.textContent).join('|') === 'RAID KORRIN II|PLAN|RACE|COST' && /\.sx-ticket > \.sx-fit > \.sx-ticket-lane \{[^}]*overflow: hidden auto/.test(css3), lane && lane.textContent);
+    check('R4 ticket groups: the lead stands above the cards, its field takes the keys; the dialog is named by label', gf.querySelector('.sx-fit').firstElementChild === pick && pick.classList.contains('sx-ticket-lead') && d3.activeElement === pick.querySelector('input') && gf.getAttribute('aria-label') === 'Raid');
+    check('R4 ticket groups: taller than the same ticket ungrouped (its estimate counts every group)', parseFloat(gf.style.height) > 150 + 18 * 4, gf.style.height);
+    [...gf.querySelectorAll('a')].find(a => a.textContent === 'CANCEL').click(); await g;
+    const two = r3.Shell.ticket({ title: 'A', rows: [['x', '1']], groups: [['B', [['y', '2']]]], gcols: 2, verb: 'GO', sign: async () => ({}) });
+    await settle(r3, 60);
+    const l2 = d3.querySelector('.sx-float .sx-ticket-lane');
+    check('R4 ticket groups: gcols lays the cards across', l2.classList.contains('sx-ticket-cols') && l2.style.gridTemplateColumns === 'repeat(2, minmax(0, 1fr))');
+    [...d3.querySelectorAll('.sx-float a')].find(a => a.textContent === 'CANCEL').click(); await two;
+    const plain = r3.Shell.ticket({ title: 'Plain', rows: [K.grid(2, K.L('HARVEST'), K.L('BUILD')), ['x', '1']], verb: 'GO', sign: async () => ({}) });
+    await settle(r3, 60);
+    const pf = d3.querySelector('.sx-float');
+    check('R4 ticket: a row may be a node of its own (full width); no groups → no lane, as before', !pf.querySelector('.sx-ticket-lane') && !!pf.querySelector('.sx-ticket-rows > .sui-data-card-body > .sx-grid') && pf.querySelectorAll('.sx-ticket-row').length === 1);
+    [...pf.querySelectorAll('a')].find(a => a.textContent === 'CANCEL').click(); await plain;
+    let ran = 0;
+    const o = K.opt('CHEAPER · MOVE TO VANTA YARD STATION', '691 KW EACH · NO NEW POWER', ['ASK · MOVE', () => { ran++; }]);
+    check('R4 K.opt: name, what it costs, then the act on a line of its own; the text wraps', o.classList.contains('sx-opt') && o.children.length === 3 && o.lastElementChild.classList.contains('sx-opt-act') && o.lastElementChild.textContent === 'ASK · MOVE' && /\.bx\.sx-opt > \.sx-opt-text \{ white-space: normal/.test(css3));
+    o.querySelector('a').click(); await settle(r3, 10);
+    check('R4 K.opt: its act runs', ran === 1);
+    let got = null;
+    const t1 = K.tick(false, 'RAID · TERN', v => { got = v; }, true), t2 = K.tick(true, 'BUILD · BY RANK');
+    const i1 = t1.querySelector('input'); i1.checked = true; i1.dispatchEvent(new r3.Event('change'));
+    check('R4 K.tick: a half-size checkbox named for its cell; a held one keeps its drawn state and reports the press; no act → shut', t1.classList.contains('sx-tick') && i1.getAttribute('aria-label') === 'RAID · TERN' && got === true && i1.checked === false && t2.querySelector('input').disabled && t2.querySelector('input').checked);
+    const acts = K.objActs([{ label: 'SUBMIT NOW', act: () => {} }, { label: 'DROP', tone: 'destructive', apart: true, act: () => {} }, { label: 'FIRST', act: () => {} }, { label: 'MOVE', shut: 'NOT YOURS' }]);
+    const bs = [...acts.querySelectorAll('.sui-screen-btn')].map(b => b.textContent);
+    check('R4 K.objActs: an act marked apart stands at the far end after the reasons, never in the group; the first open act stays primary', bs.join('|') === 'SUBMIT NOW|FIRST|MOVE|DROP' && acts.querySelector('.sx-objacts-loss').textContent === 'DROP' && acts.querySelector('.sui-mod-primary').textContent === 'SUBMIT NOW', bs.join('|'));
+    { let amt = '5';
+      const vf = K.input('Amount', 'AMOUNT', amt, v => { amt = v; });
+      const vt = r3.Shell.ticket({ title: 'Send', rows: [['amount', vf]], verbOf: () => 'SEND ' + amt + ' ALPHA TO TERN', verb: 'SEND', sign: async () => ({}) });
+      await settle(r3, 30);
+      const vfl = d3.querySelector('.sx-float'), commit = () => [...vfl.querySelectorAll('.sui-screen-btn')].at(-1).textContent;
+      const before = commit(); vf.field.value = '12'; vf.field.dispatchEvent(new r3.Event('input', { bubbles: true })); await settle(r3, 10);
+      check('R4 ticket verbOf: the commit carries the plan and follows the fields', before === 'SEND 5 ALPHA TO TERN' && commit() === 'SEND 12 ALPHA TO TERN', before + ' / ' + commit());
+      [...vfl.querySelectorAll('a')].find(a => a.textContent === 'CANCEL').click(); await vt; }
+    { const kt = r3.Shell.ticket({ title: 'Cancel build', rows: [['x', '1']], cancel: 'KEEP BUILDING', verb: 'CANCEL BUILD', tone: 'destructive', sign: async () => ({}) });
+      await settle(r3, 30);
+      const keep = [...d3.querySelectorAll('.sx-float a')].find(a => a.textContent === 'KEEP BUILDING');
+      check('R4 ticket cancel: the dismiss link takes the words it is given', !!keep);
+      keep.click(); await kt; }
+    check('R4 kit.css: a card in the enemy theme wears the enemy tag', /\.sui-theme-enemy \.sui-section-tag \{ background-color: var\(--surface-enemy-inverted\); color: var\(--text-enemy-inverted\); \}/.test(css3));
+    { const rr = K.radios('r4', [['a', 'AIR'], ['l', 'LAND', { disabled: true }], ['w', 'WATER']], 'a');
+      check('R4 K.radios: an entry can be drawn shut; the rest as before', rr.length === 3 && rr[1].querySelector('input').disabled && !rr[0].querySelector('input').disabled && rr[0].querySelector('input').checked && rr[1].querySelector('label').textContent === 'LAND'); }
+    check('R4 K.raidTone: by whose side won', K.raidTone('raidSuccessful', 'attacker') === 'primary' && K.raidTone('raidSuccessful', 'defender') === 'destructive' && K.raidTone('attackerDefeated', 'defender') === 'primary' && K.raidTone('attackerDefeated', 'attacker') === 'destructive' && K.raidTone('attackerRetreated', 'attacker') === '' && K.raidTone('raidSuccessful', 'both') === '');
+  }
   // focus goes back to what was pressed, even when the browser gave it no focus (WebKit)
   const opener = K.btn('OPEN IT', 'primary', () => r3.Shell.float({ w: 200, h: 100, render(fit) { fit.append(K.L('X')); } }));
   d3.getElementById('workspace').append(opener);

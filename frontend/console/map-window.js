@@ -652,7 +652,8 @@
       const age = Number(s.block_start_raid) > 0 && st.height >= Number(s.block_start_raid) ? st.height - Number(s.block_start_raid) : null;
       /* AS: your siege before their Command Ship dies: the raid clock is not armed yet. */
       if (ours && age == null && s.owner_defenses_secure === true) kids.push(K.L(st.narrow ? 'CLOCK NOT ARMED' : 'THEIR CMD SHIP UP · CLOCK NOT ARMED', 'warning'));
-      if (age != null) kids.push(res([glyph('in-progress'), K.L(K.num(age) + ' BLOCKS', 'primary')], 'Raid clock: ' + age + ' blocks', null, { 'data-sui-tooltip': 'Raid clock', 'data-reading': 'clock' }));
+      /* #96: the clock runs against you on a raid on you: it and its glyph are warning there; teal on a raid of yours. */
+      if (age != null) kids.push(res([glyph('in-progress', onUs ? 'warning' : null), K.L(K.num(age) + ' BLOCKS', onUs ? 'warning' : 'primary')], 'Raid clock: ' + age + ' blocks', null, { 'data-sui-tooltip': 'Raid clock', 'data-reading': 'clock' }));
       /* The seat that is hashing sees what its proof must show now: leading zeros, falling as the raid ages. */
       if (ours && age != null && s.owner_defenses_secure === false) {
         /* R4: the chain's own integer difficulty and when the proof lands at our rate (mcp_raid_race), else the estimate here. */
@@ -1405,7 +1406,9 @@
       if (raid && proof) rows.push(['PROOF ON ARRIVAL', '≈ ' + proof], ['THEY CAN ANSWER FOR', race.answer_window_seconds == null ? '—' : '≈ ' + K.span(race.answer_window_seconds), 'warning']);
       else if (raid) rows.push(['THE RAID PROOF', 'SIGNS ITSELF ON ARRIVAL']);
     }
-    return { title: raid && !no ? 'RAID ' + K.up(K.placeText(destination)) : 'MOVE THE FLEET', rows, verb: raid ? 'RAID' : 'MOVE', tone: raid ? 'destructive' : null, refused: !!no };
+    /* The raid is our act: its plan on the commit, in the primary tone (RAID · 124 ORE · NO CHARGE; a FleetMove is not charged). */
+    const oreN = Number(s.stored_ore), raidVerb = 'RAID' + (s.stored_ore != null && Number.isFinite(oreN) ? ' · ' + K.num(oreN) + ' ORE' : '') + ' · NO CHARGE';
+    return { title: raid && !no ? 'RAID ' + K.up(K.placeText(destination)) : 'MOVE THE FLEET', rows, verb: raid && !no ? raidVerb : raid ? 'RAID' : 'MOVE', tone: null, refused: !!no };
   }
 
   /* ── RETREAT (a raid of yours, live here) and HOME (your fleet, here after it) ── */

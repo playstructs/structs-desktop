@@ -83,8 +83,10 @@
       return a;
     }
     /* One thing worth doing: what, why, and the press that does it. */
-    function move(icon, what, why, verb, to, tone) {
-      const r = K.row(K.ic(icon, 'sm', tone === 'warning' ? 'text-warning' : 'accent-secondary'), what && what.nodeType ? what : K.L(what), why ? K.L(why, 'hint') : null, K.sp(), K.link(verb, to, tone === 'warning' ? 'primary' : 'accent'));
+    function move(icon, what, why, verb, to, tone, before) {
+      const whyL = why ? K.L(why, 'hint') : null;
+      if (whyL) whyL.title = why;
+      const r = K.row(K.ic(icon, 'sm', tone === 'warning' ? 'text-warning' : 'accent-secondary'), what && what.nodeType ? what : K.L(what), whyL, K.sp(), before || null, K.link(verb, to, tone === 'warning' ? 'primary' : 'accent'));
       r.classList.add('en-move');
       return r;
     }
@@ -95,8 +97,11 @@
     function flow({ ins, outs, total, title, pick, onPick }) {
       return chart('Where your power goes: ' + ins.map(x => x.name + ' ' + ws(x.mw)).join(', ') + ' in; ' + outs.map(x => x.name + (x.lost ? ' lost' : ' ' + ws(x.mw))).join(', ') + ' out', w => {
         const narrow = w < 560, XL = narrow ? 132 : 186, XR = w - (narrow ? 176 : 228), mid = (XL + XR) / 2, X1 = Math.round(mid - 48), X2 = X1 + 96, top = Math.max(1, ins.reduce((n, x) => n + x.mw, 0), outs.reduce((n, x) => n + (x.lost ? 0 : x.mw), 0)), px = v => Math.max(3, Math.round((v / top) * 132));
-        const place = list => { let y = 4; return list.map(x => { const t = x.lost ? 8 : px(x.mw), tall = t >= 40, room = Math.max(t, tall ? 48 : 18), o = { x, t, y: y + (room - t) / 2, c: y + room / 2, tall }; y += room + (narrow ? 2 : 3); return o; }); };
-        const L_ = place(ins), R_ = place(outs), H = Math.max(120, (L_.length ? L_.at(-1).c + Math.max(L_.at(-1).t / 2, 9) : 0), (R_.length ? R_.at(-1).c + Math.max(R_.at(-1).t / 2, 9) : 0)) + 4;
+        /* R4 #22: a source's words are stacked whatever its band: its name (two lines at most, broken between words),
+           its figure under it, then its hint. Its room is as tall as those lines, so no label is cut at the left edge. */
+        const LH = 16, nameLines = x => Math.min(2, Math.max(1, Math.ceil((K.up(x.name).length * 9.3) / (XL - 8)))), inLines = x => nameLines(x) + (x.lost ? 0 : 1) + (x.sub ? 1 : 0);
+        const place = (list, side) => { let y = 4; return list.map(x => { const t = x.lost ? 8 : px(x.mw), tall = t >= 40, lines = side === 'in' ? inLines(x) : 0, room = side === 'in' ? Math.max(t, lines * LH + 2) : Math.max(t, tall ? 48 : 18), o = { x, t, y: y + (room - t) / 2, c: y + room / 2, tall, lines, room }; y += room + (narrow ? 2 : 3); return o; }); };
+        const L_ = place(ins, 'in'), R_ = place(outs), H = Math.max(120, (L_.length ? L_.at(-1).c + Math.max(L_.at(-1).t / 2, L_.at(-1).room / 2, 9) : 0), (R_.length ? R_.at(-1).c + Math.max(R_.at(-1).t / 2, 9) : 0)) + 4;
         const inner = list => list.reduce((n, o) => n + (o.x.lost ? 2 : o.t), 0), nodeH = Math.max(64, inner(L_), inner(R_)), ny = Math.max(2, (H - nodeH) / 2), marks = [], labels = [];
         const band = (x0, y0, x1, y1, t, o) => {
           const a = x0 + 18, b = x1 - 18, on = o.key === pick, lost = o.lost, p = svg('path', { d: 'M' + x0 + ' ' + y0 + 'H' + a + 'L' + b + ' ' + y1 + 'H' + x1 + 'V' + (y1 + t) + 'H' + b + 'L' + a + ' ' + (y0 + t) + 'H' + x0 + 'Z', 'shape-rendering': 'auto',
@@ -112,8 +117,8 @@
         const num = K.add(K.D(''), [K.watts(total)]); num.style.lineHeight = '22px';
         const centre = K.col(title, num); centre.classList.add('en-centre');
         labels.push(at(X1 + 48, ny + nodeH / 2 - 20, centre, { mid: true }));
-        const words = (o, tone) => { const n = K.nm(K.up(o.x.name), o.x.lost ? 'destructive' : o.x.key === pick ? 'primary' : tone), v = o.x.lost ? null : W(o.x.mw, o.x.spare ? 'primary' : 'hint'); n.title = o.x.name; return o.tall ? K.col(n, v, o.x.sub ? K.L(o.x.sub, o.x.subTone || 'hint') : null) : K.tight(n, v); };
-        for (const o of L_) { const n = words(o); n.classList.add('en-in'); labels.push(at(w - XL + 6, o.c - (o.tall ? (o.x.sub ? 24 : 16) : 8), n, { end: true, w: XL - 8 })); }
+        const words = (o, tone, stack) => { const n = K.nm(K.up(o.x.name), o.x.lost ? 'destructive' : o.x.key === pick ? 'primary' : tone), v = o.x.lost ? null : W(o.x.mw, o.x.spare ? 'primary' : 'hint'); n.title = o.x.name; return o.tall || stack ? K.col(n, v, o.x.sub ? K.L(o.x.sub, o.x.subTone || 'hint') : null) : K.tight(n, v); };
+        for (const o of L_) { const n = words(o, null, true); n.classList.add('en-in', 'en-stack'); labels.push(at(w - XL + 6, o.c - (o.lines * LH) / 2, n, { end: true, w: XL - 8 })); }
         for (const o of R_) { const a = o.x.act ? K.tight(...[].concat(o.x.act)) : null, n = words(o); n.classList.add('en-out'); labels.push(at(XR + 8, o.c - (o.tall ? (o.x.sub ? 24 : 16) : 8), n, { w: w - XR - 8 - (a ? (o.x.acts || 66) : 0) })); if (a) labels.push(at(0, o.c - 8, a, { end: true })); }
         return { h: Math.round(H), marks, labels };
       }, { group: true });
@@ -157,8 +162,18 @@
       /* What can really be given: from you, no more than leaves your own structs on. */
       const canGive = s => (s.primary ? Math.max(0, Math.min(s.spare_mw, e.headroom_mw)) : s.spare_mw), spareAll = canGive(src);
 
-      /* The four questions, each a door to its page. */
-      const tiles = K.grid(G4,
+      /* The four questions, each a door to its page. R4 #25: once something of yours fell, the tiles read from the loss to
+         its cause: who has no power, what fell, since when, and the headroom (high only because the load fell) last. */
+      const fell = Array.isArray(o.gone) ? o.gone : [];
+      const fellTiles = () => {
+        const fedBy = [...new Set(fell.map(x => x.destination).filter(Boolean))].map(id => g.by.get(id)).filter(s => s && known(s.dark)), off = fedBy.reduce((n, s) => n + Number(s.dark), 0);
+        const at = fell.map(x => Number(x.at_ms) || 0).filter(v => v > 0), first = at.length ? Math.min(...at) : 0;
+        return K.grid(G4, askTile('NO POWER', fedBy.length ? K.num(off) : '—', off === 1 ? 'PLAYER' : 'PLAYERS', R.lose(me), off ? 'destructive' : null),
+          askTile('FELL', K.num(fell.length), fell.length === 1 ? 'ALLOCATION' : 'ALLOCATIONS', ROUTE.all, 'destructive'),
+          askTile('SINCE', first ? K.ago(first) : '—', first ? 'AGO' : null, R.outlook(me), 'warning'),
+          askTile('HEADROOM', K.watts(e.headroom_mw), 'OF ' + ws(e.supply_mw), R.outlook(me), e.headroom_mw < 0 ? 'destructive' : null));
+      };
+      const tiles = fell.length ? fellTiles() : K.grid(G4,
         askTile('HEADROOM', K.watts(e.headroom_mw), 'OF ' + ws(e.supply_mw), R.outlook(me), e.headroom_mw < 0 ? 'destructive' : null),
         soon ? askTile('RUNS SHORT', soon.short_in_secs > 0 ? when(soon.short_in_secs) : 'NOW', K.up(placeName(g.by, soon)), R.outlook(soon.id), soon.short_in_secs > 0 ? 'warning' : 'destructive') : askTile('RUNS SHORT', 'NOT TODAY', 'NOTHING SCHEDULED TO', R.outlook()),
         worst ? askTile('ONE LOSS TAKES', K.num(worst.dark), worst.dark === 1 ? 'PLAYER DOWN' : 'PLAYERS DOWN', R.lose(worst.subject.id, worst.id), 'destructive') : o.sources_unread ? askTile('ONE LOSS TAKES', '—', 'SOURCES UNREAD', R.lose(), 'warning') : askTile('ONE LOSS TAKES', 'NOBODY', 'DOWN WITH IT', R.lose()),
@@ -184,17 +199,24 @@
             gone.length ? putBack(ctx, g, { ...src, spare_mw: canGive(src) }, gone) : null, worth()));
       }
       /* What is worth doing, the most pressing first: only what the figures above bear out. */
+      /* R4 #23: worst first. Each row weighs the players it takes off (those off now before those that would be), and a
+         risk is worded as one: what a loss WOULD take, with the change that makes it safe. */
       function worth() {
-        const rows = [], yours = s => s.ours || s.id === o.home;
-        if (soon && soon.kind === 'substation' && soon.fix_mw > 0) rows.push(move('alert', K.L('GIVE ' + K.up(placeName(g.by, soon)) + ' ' + ws(soon.fix_mw)), 'SHORT ' + (soon.short_in_secs > 0 ? 'IN ' + when(soon.short_in_secs) : 'NOW') + ' · ' + few(soon.players, 'PLAYER'), 'GIVE', R.give(soon.id, soon.fix_mw), 'warning'));
-        else if (soon) rows.push(move('alert', K.up(placeName(g.by, soon)) + ' RUN' + (soon.kind === 'player' ? '' : 'S') + ' SHORT', soon.short_in_secs > 0 ? 'IN ' + when(soon.short_in_secs) : 'NOW', 'SEE WHY', R.outlook(soon.id), 'warning'));
-        if (o.fix) rows.push(move('alert', 'TAKE ' + ws(o.fix.remedy.less_mw) + ' OFF ' + K.up(G.stationTitle(stationOf(g.by, o.fix.remedy.destination)) || o.fix.remedy.destination), 'SO ONE LOSS TAKES ' + (o.fix.remedy.dark_after ? K.num(o.fix.remedy.dark_after) : 'NOBODY') + ', NOT ' + K.num(o.fix.loss.dark), 'LOWER', R.route(o.fix.remedy.allocation), 'warning'));
-        for (const s of g.stations.filter(s => yours(s) && s.dark > 0 && !(soon && soon.id === s.id)).sort((a, b) => b.dark - a.dark).slice(0, 2)) rows.push(move('alert', K.L(K.up(G.stationTitle(s) || s.id) + ' HAS ' + K.num(s.dark) + ' OFF'), 'THEY NEED ' + ws(s.dark_need_mw) + ' EACH', 'ADD POWER', ROUTE.into(s.id) + '?need=' + Math.ceil(Number(s.dark_need_mw) / 1000), 'warning'));
+        const rows = [], yours = s => s.ours || s.id === o.home, add = (players, now, node) => rows.push({ players: Number(players) || 0, now: now ? 1 : 0, node });
+        if (soon && soon.kind === 'substation' && soon.fix_mw > 0) add(soon.players, !(soon.short_in_secs > 0), move('alert', K.L('GIVE ' + K.up(placeName(g.by, soon)) + ' ' + ws(soon.fix_mw)), 'SHORT ' + (soon.short_in_secs > 0 ? 'IN ' + when(soon.short_in_secs) : 'NOW') + ' · ' + few(soon.players, 'PLAYER'), 'GIVE', R.give(soon.id, soon.fix_mw), 'warning'));
+        else if (soon) add(soon.players, !(soon.short_in_secs > 0), move('alert', K.up(placeName(g.by, soon)) + ' RUN' + (soon.kind === 'player' ? '' : 'S') + ' SHORT', soon.short_in_secs > 0 ? 'IN ' + when(soon.short_in_secs) : 'NOW', 'SEE WHY', R.outlook(soon.id), 'warning'));
+        if (o.fix) {
+          const l = o.fix.loss || {}, r = o.fix.remedy, what = l.kind === 'share' ? 'STATION SHARE' : l.kind === 'reactor' ? 'REACTOR' + (l.name ? ' ' + K.up(l.name) : '') : l.name ? K.up(l.name) : LOSS[l.kind] || 'ONE';
+          add(l.dark, false, move('alert', K.L(what + ' LOSS TAKES ' + K.num(l.dark), 'warning'), 'LOWER ' + K.up(G.stationTitle(stationOf(g.by, r.destination)) || r.destination) + ' ' + ws(r.less_mw) + ' · ' + K.num(r.dark_after || 0) + ' OFF', 'LOWER', R.route(r.allocation), 'warning',
+            K.link('SEE', R.lose((o.fix.subject && o.fix.subject.id) || me, l.id))));
+        }
+        for (const s of g.stations.filter(s => yours(s) && s.dark > 0 && !(soon && soon.id === s.id)).sort((a, b) => b.dark - a.dark).slice(0, 2)) add(s.dark, true, move('alert', K.L(K.up(G.stationTitle(s) || s.id) + ' HAS ' + K.num(s.dark) + ' OFF'), 'THEY NEED ' + ws(s.dark_need_mw) + ' EACH', 'ADD POWER', ROUTE.into(s.id) + '?need=' + Math.ceil(Number(s.dark_need_mw) / 1000), 'warning'));
         const idle = g.allocations.filter(a => a.yours && !a.destination);
-        if (idle.length) rows.push(move('transfers', 'CONNECT ' + (idle.length === 1 ? idle[0].id : few(idle.length, 'ALLOCATION')), ws(idle.reduce((n, a) => n + (a.power_mw || 0), 0)) + ' FEEDS NOBODY', 'CONNECT', idle.length === 1 ? ROUTE.one(idle[0].id) : ROUTE.all));
+        if (idle.length) add(0, false, move('transfers', 'CONNECT ' + (idle.length === 1 ? idle[0].id : few(idle.length, 'ALLOCATION')), ws(idle.reduce((n, a) => n + (a.power_mw || 0), 0)) + ' FEEDS NOBODY', 'CONNECT', idle.length === 1 ? ROUTE.one(idle[0].id) : ROUTE.all));
         const days = rented && !rented.unread && Array.isArray(rented.days) ? rented.days : null, lately = days ? days.slice(-7).reduce((n, v) => n + v, 0) / 7 : 0;
-        if (low && lately > 1000 && spareAll > 1e6) rows.push(move('transfers', 'SELL SOME OF YOUR SPARE', ws(lately) + ' A DAY WAS RENTED THIS WEEK', 'SELL', '#energy/market/sell'));
-        return K.sec('WORTH DOING', ...(rows.length ? rows.slice(0, 5) : [K.empty('NOTHING NEEDS DOING')]));
+        if (low && lately > 1000 && spareAll > 1e6) add(0, false, move('transfers', 'SELL SOME OF YOUR SPARE', ws(lately) + ' A DAY WAS RENTED THIS WEEK', 'SELL', '#energy/market/sell'));
+        const order = rows.map((x, i) => ({ ...x, i })).sort((a, b) => b.players - a.players || b.now - a.now || a.i - b.i).map(x => x.node);
+        return K.sec('WORTH DOING', ...(order.length ? order.slice(0, 5) : [K.empty('NOTHING NEEDS DOING')]));
       }
       /* What the spare could do, side by side in what each takes and gives back. */
       function sparePanel() {
@@ -242,8 +264,10 @@
       const left = K.sec((s ? K.up(G.stationTitle(s) || s.id) + ' · ' : '') + a.id, amt || K.kv('POWER', W(a.power_mw)), amt ? quick(amt, max) : null,
         a.can_move ? kvw('MOVE TO', (() => { const l = K.link('CHOOSE', () => moveTo(l)); return l; })()) : null, a.can_power && s ? kvw('SPLIT IN', K.tight(...[2, 4, 8].map(n => K.name(K.link(String(n), () => split(n)), 'Split in ' + n)))) : null);
       run(true);
-      return K.stack(two(K.grid(3, left, then, risk)), status, K.row(K.link('OPEN ' + a.id, ROUTE.one(a.id)), a.can_stop ? K.link('STOP IT', () => ask(ctx, g, 'stop', { allocation: a.id }, q => ({ title: 'Stop ' + a.id, verb: 'STOP', tone: 'destructive', done: 'STOPPED', rows: [['POWER', W(a.power_mw)], ...grid.tools.effectRows(g, q)], after: () => Shell.go('#energy/power') })), 'destructive') : null,
-        K.sp(), K.btn('CANCEL', 'secondary', '#energy/power'), amt ? go : null));
+      /* R4 #24: STOP IT is the heaviest act here: a destructive button in the row of acts, carrying what it takes down.
+         It cannot be undone, so its ticket stays and says so above who signs (R4 #39). */
+      const stopIt = a.can_stop ? K.btn('STOP IT · ' + ws(a.power_mw || 0), 'destructive', () => ask(ctx, g, 'stop', { allocation: a.id }, q => ({ title: 'Stop ' + a.id, verb: 'STOP IT', tone: 'destructive', done: 'STOPPED', rows: [['POWER', W(a.power_mw)], ...grid.tools.effectRows(g, q), grid.tools.undone], after: () => Shell.go('#energy/power') }))) : null;
+      return K.stack(two(K.grid(3, left, then, risk)), status, K.row(K.link('OPEN ' + a.id, ROUTE.one(a.id)), K.sp(), stopIt, K.btn('CANCEL', 'secondary', '#energy/power'), amt ? go : null));
     }
 
     /* What a loss took down, put back at what its source can give now: the smaller ones whole, the biggest as much as is left. */

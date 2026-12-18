@@ -216,7 +216,7 @@ p = await open(w, '#lab/dossier/1-4410'); t = txt(p);
 check('a replicant: REPLICANT OF its owner, and COMBAT NOT RECORDED in place of the count', /1-4410.*OUTER HARBOUR.*RANK 96.*REPLICANT ?OF ?YOU.*POWERED/.test(state(w)) && txt(p.querySelector('.sx-dossier-side [data-unread]')) === 'COMBAT NOT RECORDED' && p.querySelector('.sx-dossier-side [data-unread]').classList.contains('sui-badge') && !p.querySelector('.sx-dossier-count'), state(w));
 check('…the standing: read where the ledger has it, a dash where combat was never read (dim), never a zero', [...p.querySelectorAll('.sx-dossier-fam')].map(f => f.querySelector('.sx-dossier-num').textContent + ':' + f.dataset.state).join() === 'II:held,—:unknown,—:unknown,—:unknown,I:held,—:unknown' && txt(kind(w)) === 'RAIDER II'
   && [...p.querySelectorAll('.sx-dossier-fam[data-state="unknown"]')].every(f => [...f.querySelectorAll('.sui-text-label')].every(l => l.classList.contains('sui-text-hint'))));
-check('…KILLS says NOT RECORDED, and the acts are your own on it (rename, portrait, message)', /KILLSNOT RECORDED—/.test(t) && acts(w).join() === 'RENAME,PORTRAIT,MESSAGE,OPEN ON MAP' && !acts(w).some(a => /WAR PLAN|NEVER RAID/.test(a)) && /^BETWEEN YOUREPLICANT/.test(txt(sec(w, 'BETWEEN YOU'))), acts(w).join());
+check('…KILLS says NOT RECORDED, and the acts are your own on it (rename, portrait); no MESSAGE act (#65: the heading\'s door is the one way to message)', /KILLSNOT RECORDED—/.test(t) && acts(w).join() === 'RENAME,PORTRAIT,OPEN ON MAP' && !acts(w).some(a => /WAR PLAN|NEVER RAID/.test(a)) && /^BETWEEN YOUREPLICANT/.test(txt(sec(w, 'BETWEEN YOU'))), acts(w).join());
 
 // ── AWARDS: a box a family ───────────────────────────────────────────────────
 p = await open(w, '#lab/dossier/1-88/awards');
@@ -331,10 +331,19 @@ p = await open(w, '#lab/dossier/1-88/versus');
   check('…six like-for-like rows on the defining counters, figure and tier each side, the leader marked', rows.map(r => r.dataset.family + ':' + r.dataset.leader).join() === 'raid:b,war:b,gun:b,def:even,econ:a,build:a' && txt(rows[0]) === '12IIRAIDINGRAIDS WONIV264' && txt(rows[4]) === '2,418αIVINDUSTRYALPHA REFINEDII38α'
     && rows[0].querySelector('.sx-award-side[data-flip]').dataset.lead === 'true' && rows[0].querySelector('.sx-award-side:not([data-flip])').dataset.lead === 'false' && !rows[3].querySelector('[data-lead="true"]'), rows.map(r => txt(r)).join(' | '));
   check('…each side by name and title', txt(p.querySelector('.sx-award-vs.sx-head')) === 'YOUINDUSTRIALIST IVSTANDING · YOU ALONEKESTRELRAIDER IV');
+  {
+    // #64: you against them: your column in the accent, theirs in the alarm tone (name, winning figure and numeral, pips).
+    const theirs = rows[0].querySelector('.sx-award-side[data-flip]'), yours = rows[4].querySelector('.sx-award-side:not([data-flip])');
+    const head = p.querySelector('.sx-award-vs.sx-head');
+    check('#64 VERSUS: their column draws red (their name, a winning figure and numeral, the rival class on every side of theirs); yours teal', theirs.classList.contains('ds-rival') && !!theirs.querySelector('.sx-award-vs-fig.sui-text-destructive') && !!theirs.querySelector('.sx-award-vs-num.sui-text-destructive')
+      && !theirs.querySelector('.sui-text-primary') && !!yours.querySelector('.sx-award-vs-fig.sui-text-primary') && !yours.classList.contains('ds-rival')
+      && rows.every(r => r.querySelector('.sx-award-side[data-flip]').classList.contains('ds-rival')) && !!head.querySelector('[data-flip] .sui-text-destructive') && /KESTREL/.test(txt(head.querySelector('[data-flip] .sui-text-destructive'))), rows.map(r => r.innerHTML.length).join());
+  }
   check('…then head to head with what the data has: raids won and ore each way, the last one (no pair-level kills)', /^HEAD TO HEAD · YOUR ARMADA · 5 RAIDS1 OF 2RAIDS WON1 OF 3912ORE TAKEN212LAST2-8812 · UNDER WAYAFTER ACTION$/.test(txt(sec(w, 'HEAD TO HEAD'))) && !/KILLS/.test(txt(sec(w, 'HEAD TO HEAD'))), txt(sec(w, 'HEAD TO HEAD')));
   check('…and SWAP SIDES', [...p.querySelectorAll('a')].find(a => a.textContent === 'SWAP SIDES').getAttribute('href').endsWith('/@1-194/versus/1-88'));
 }
 p = await open(w, '#lab/dossier/1-88/versus/1-4410');
+check('#64 …two other players: neither column is drawn as a rival', !p.querySelector('.ds-rival'));
 check('VERSUS takes any two players; with a third party on the left there is no head to head', /^LEVEL|LEADS/.test(txt(p.querySelector('.sx-award-verdict'))) && /GANNET-012RAIDER II/.test(txt(p.querySelector('.sx-award-vs.sx-head'))) && !sec(w, 'HEAD TO HEAD') && /NOT RECORDED/.test(txt(p.querySelector('.sx-award-verdict'))), txt(p.querySelector('.sx-award-verdict')));
 p = await open(w, '#lab/dossier/1-194/versus');
 check('VERSUS on your own: the players whose dossier you opened, each a door to the two of you', [...sec(w, 'VERSUS').querySelectorAll('a')].some(a => a.textContent === 'KESTREL' && a.getAttribute('href').endsWith('/@1-88/versus')), txt(sec(w, 'VERSUS')));

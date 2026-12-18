@@ -1,0 +1,1056 @@
+/* Structs Desktop — the game objects inside a conversation: the CHIP and the CARD.
+ *
+ * A message that names an object (or carries a rally, a Cluster call, a battle, an ask for power) gets one row
+ * under it: the CHIP. It is the object's own game art on a tile, its name with one reading, the computed plan on a
+ * screen button (one verb) and the "more" menu door. Pressing the chip opens it in place into the CARD: the art band
+ * (a raid's face-off, a fleet's hulls, a producer's portrait, the faces of who answered), the alert line, labelled
+ * panel buttons and one full-width plan button whose label breaks verb / cost. Chips are live: what they read is
+ * read again while they are on screen and they repaint in place.
+ *
+ *   const C = ChatCards.context(ctx)       one per conversation (room-messages.js conversation())
+ *   C.unit(card, readAt, key)              an object named in a message (a refs card)
+ *   C.ping(m) · C.rally(m) · C.work(m) · C.sim(m) · C.ask(m)     what a message carries
+ *   C.unfurl(m) → ids                      the NEW objects a message draws (≤ 3, none already on screen)
+ *   C.bare(m) → bool                       the message is only ids that unfurl: its body is not drawn
+ *   ChatCards.refresh()                    read what live chips show again, now
+ *
+ * Everything a stranger wrote (names, notes, battle names) goes in through the kit's builders (textContent).
+ * To add an ability to a kind: one menu item in its `more` list and one branch where it is acted on. */
+(function () {
+  'use strict';
+  const K = window.Kit, S = window.ConsoleServices, Shell = window.Shell;
+  const el = K.el, put = (n, ...kids) => K.add(n, kids), fill = (n, ...kids) => { n.replaceChildren(); return K.add(n, kids); };
+  const css = (n, s) => { Object.assign(n.style, s); return n; };
+  const say = e => String((e && e.message) || e || 'Unavailable');
+  const PLAYER = /^1-\d{1,9}$/, PLANET = /^2-\d{1,9}$/, FLEET = /^9-\d{1,9}$/, STATION = /^4-\d{1,9}$/, ANY = /^(?:10|11|[0-59])-\d{1,9}$/;
+  const AMBITS = ['space', 'air', 'land', 'water'];
+  const BLOCK_SECS = 5.28;
+  const SIM_STALE_MS = 7 * 86400000, SIM_FRESH_MS = 900000;
+
+  /* ── What has been read: one entry a key, read again after its time, shared by every chip on screen ── */
+  const memo = new Map();
+  let bumpTimer = 0;
+  function want(key, ttl, read) {
+    const m = memo.get(key);
+    if (m && (m.p || Date.now() - m.at < ttl)) return m;
+    const e = { at: m ? m.at : 0, p: null, v: m ? m.v : undefined, err: null };
+    e.p = Promise.resolve().then(read).then(v => { e.v = v; e.err = null; }, err => { e.err = err; }).then(() => { e.at = Date.now(); e.p = null; bump(); });
+    memo.set(key, e);
+    return e;
+  }
+  const drop = prefix => { for (const k of [...memo.keys()]) if (k === prefix || k.startsWith(prefix + ':')) memo.delete(k); };
+  /* Units on screen: each can paint itself again (`units`); the ones whose object is read again while shown (`live`).
+     One that has left the page is forgotten. */
+  const units = new Set(), live = new Set();
+  const gone = u => (!u.node.isConnected && Date.now() - u.born > 2000) || !u.ctx.alive();
+  function bump() { if (bumpTimer) return; bumpTimer = setTimeout(() => { bumpTimer = 0; for (const u of [...units]) { if (gone(u)) { units.delete(u); live.delete(u); continue; } try { u.paint(); } catch (e) { /* one unit must not stop the others */ } } }, 0); }
+  const byKey = key => [...units].filter(u => u.key === key && !gone(u));
+  /* State that outlives a redraw of the conversation: which units are open, whose menu is out, a rent form's figures. */
+  const OPEN = new Set(), MENU = new Set(), FORM = new Map();
+
+  /* Every 20 s while a chip is on screen: the objects again (the snapshot answers planets, structs, fleets), a raided
+     planet's raid again. A rally hears its own reactions (a claim is one). */
+  let tick = 0;
+  function ticking() {
+    if (tick || !live.size) return;
+    tick = setInterval(() => { if (!live.size) { clearInterval(tick); tick = 0; return; } if (typeof document !== 'undefined' && document.hidden) return; refresh(); }, 20000);
+  }
+  async function refresh() {
+    const byCtx = new Map();
+    for (const u of [...live]) { if (gone(u)) { live.delete(u); units.delete(u); continue; } if (!u.id) continue; { if (!byCtx.has(u.ctx)) byCtx.set(u.ctx, new Set()); byCtx.get(u.ctx).add(u.id); } }
+    for (const k of [...memo.keys()]) if (/^(snap|race|hulls|needs|cmd|work):/.test(k)) memo.delete(k);
+    for (const [ctx, ids] of byCtx) {
+      try {
+        const r = await S.objectSummaries([...ids].slice(0, 24)), got = (r && r.refs) || [];
+        for (const c of got) if (c && c.id && ctx.store) ctx.store(c.id, c);
+      } catch (e) { /* the chips keep what they read last */ }
+    }
+    bump();
+  }
+  let heard = false;
+  function hear() {
+    if (heard) return;
+    const ev = window.__TAURI__ && window.__TAURI__.event;
+    if (!ev || !ev.listen) return;
+    heard = true;
+    ev.listen('matrix::reactions', e => { const p = (e && e.payload) || {}; if ([...units].some(u => u.event && u.event === p.event_id)) { drop('cmd'); drop('needs'); bump(); } });
+  }
+
+  /* ── Art: the game's own, as the map and the raid view draw it ─────────────── */
+  function base() {
+    const A = window.ConsoleAwards;
+    return A && typeof A.artBase === 'function' ? A.artBase().replace(/structs\/$/, '') : '../img/';
+  }
+  function img(src, alt) { const i = el('img'); i.alt = alt || ''; i.src = src; i.addEventListener('error', () => i.remove()); return i; }
+  const slugOf = type => { const A = window.ConsoleAwards; return A && typeof A.artSlug === 'function' ? A.artSlug(type) : ''; };
+  /* Health as the map's pips: n of m, filled in the health colour. */
+  function pips(n, m) {
+    const p = el('span', 'cc-pips'), max = Math.min(12, Number(m) || 0), now = Math.max(0, Number(n) || 0);
+    p.setAttribute('role', 'img'); p.setAttribute('aria-label', 'Health ' + now + ' of ' + max);
+    for (let i = 0; i < max; i++) p.append(el('span', 'cc-pip' + (i < now ? ' cc-on' : '')));
+    return p;
+  }
+  const sideTone = side => (side === 'them' ? 'destructive' : side === 'us' || side === 'mate' ? 'primary' : null);
+  const sideColor = side => (side === 'them' ? 'accent-destructive' : side === 'us' || side === 'mate' ? 'accent-primary' : 'accent-secondary');
+  function frame(size, side, label) {
+    const s = el('span', 'cc-tile' + (side === 'them' ? ' cc-them' : ''));
+    s.style.width = s.style.height = size + 'px';
+    if (label) { s.setAttribute('role', 'img'); s.setAttribute('aria-label', label); }
+    return s;
+  }
+  /* A struct still on its ambit's tile, ringed by its side, its health over it. */
+  function still(type, ambit, side, hp, size) {
+    const name = K.structName(type), s = frame(size || 40, side, name), slug = slugOf(type), B = base();
+    if (AMBITS.includes(ambit)) s.append(img(B + 'tiles/' + ambit + '/' + ambit + '-2-2-middle-middle.png'));
+    if (slug) s.append(img(B + 'structs/' + slug + '/' + slug + '-struct-base.png', name)); else s.append(K.ic('deploy', 'md', sideColor(side)));
+    if (side === 'them' || side === 'us' || side === 'mate') s.append(img(B + 'focus/focus-' + (side === 'them' ? 'enemy' : 'friendly') + '.png'));
+    if (hp && Number(hp.m) > 0) s.append(pips(hp.n, hp.m));
+    s.dataset.still = slug || 'none';
+    return s;
+  }
+  function glyph(icon, side, size, label) { const s = frame(size || 40, side, label); s.append(K.ic(icon, size >= 40 ? 'lg' : 'md', sideColor(side))); return s; }
+  function face(ctx, pid, attrs, side, size, label) { const s = frame(size || 40, side, label); s.append(ctx.pp(pid, attrs, size || 40)); s.classList.add('cc-face'); return s; }
+  /* The planet's shield symbol as the HUD draws it: secure, vulnerable (open to a raid), breached (a raid won). */
+  function shield(state, side, size, label) {
+    const s = frame(size || 40, side, label);
+    s.append(img(base() + 'non_standard_icons/shield_' + state + '_' + (side === 'them' ? 'raid_enemy' : 'player') + '.png', 'Shield ' + state));
+    s.classList.add('cc-shield');
+    return s;
+  }
+
+  /* ── Pieces ─────────────────────────────────────────────────────────────── */
+  const SPRITE = new Set(['energy', 'attention', 'alpha-matter', 'alpha-ore', 'space', 'air', 'land', 'water']);
+  /* One reading as the game's Resource writes it: its icon, then the value. */
+  function res(icon, value, tone, label) {
+    const r = el('span', 'cc-res');
+    if (icon) r.append(SPRITE.has(icon) ? K.sic(icon) : K.ic(icon, 'sm', tone === 'destructive' ? 'accent-destructive' : tone === 'primary' ? 'accent-primary' : tone === 'warning' ? 'text-warning' : 'accent-secondary'));
+    r.append(value && value.nodeType ? value : K.L(plain(K.up(value == null || value === '' ? '—' : value)), tone || null));
+    r.setAttribute('role', 'group'); r.setAttribute('aria-label', K.up((label ? label + ' ' : '') + (value && value.nodeType ? value.textContent : value)));
+    return r;
+  }
+  /* Glyphs the pixel face draws: a curly apostrophe is written straight, and ranges / approximations are written in
+     words (TO, IN, TIMES), never – ≈ × →, which the face does not have. */
+  const plain = t => String(t == null ? '' : t).replace(/[\u2018\u2019]/g, "'");
+  /* The name on one line: it breaks only between words, never at a hyphen inside one (LORRAINE-HAMILTON'S). */
+  function title(name, id, tone) {
+    const t = el('span', 'cc-title'), n = K.L('', tone || null), words = plain(K.up(name || id || '—')).split(' ');
+    words.forEach((w, i) => { if (i) n.append(document.createTextNode(' ')); n.append(el('span', 'cc-w', w)); });
+    n.classList.add('cc-name'); n.title = plain(K.up(name || id || ''));
+    put(t, n);
+    /* The id beside the name, unless the name already says it (as a whole id, never a prefix: 1-195 is not 1-1950). */
+    if (id && !new RegExp('(^|[^\\w-])' + id.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&') + '(?![\\w-])').test(String(name || ''))) put(t, K.L(id, 'hint'));
+    return t;
+  }
+  /* The chip's one verb: the first line of the same plan the card's button carries. Its icon stays when the chip is
+     too narrow for the words beside the name (cc-tight); the words stay on its name and title. */
+  function verb(label, act, mod, icon) {
+    const words = plain(K.up(label)), b = K.btn('', mod || 'primary', act);
+    b.classList.add('cc-verb'); b.setAttribute('aria-label', words); b.title = words;
+    if (icon) b.append(K.ic(icon, 'sm'));
+    b.append(el('span', 'cc-verb-words', words));
+    return b;
+  }
+  /* The first `n` parts of a plan (its verb line); the rest goes under it on the card's button. */
+  const said = label => plain(K.up(K.places && typeof K.places.words === 'function' ? K.places.words(label) : label));
+  const verbOf = (label, n) => said(label).split(' · ').slice(0, n || 1).join(' · ');
+  function menuDoor(id, act) {
+    const a = el('a', 'door cc-door'); a.href = '#'; a.setAttribute('role', 'button'); a.setAttribute('aria-label', 'More for ' + id);
+    a.append(K.ic('menu', 'md', 'accent-secondary'));
+    a.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); act(); });
+    return a;
+  }
+  /* A labelled Panel Button, as the map's action bar draws one (never the red offence glow: that is for THEM). */
+  function panel(icon, label, act, opts) {
+    opts = opts || {};
+    const c = el('div', 'cc-pb'), a = el('a', 'sui-panel-btn sui-mod-' + (opts.on ? 'active-defense' : 'default'));
+    /* A shut button says why in its name (an accessible name, not a line of text). */
+    const name = plain(K.up(opts.off && opts.why ? (opts.said || label) + ' · ' + opts.why : opts.said || label));
+    a.href = '#'; a.setAttribute('role', 'button'); a.setAttribute('aria-label', name); a.title = name;
+    a.append(K.ic(icon, 'md'));
+    a.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); if (!a.hasAttribute('aria-disabled')) act(e); });
+    if (opts.off) K.disable(a, true);
+    if (opts.key) a.dataset.act = opts.key;
+    const l = el('span', 'sui-text-tiny cc-pb-label', plain(K.up(label)));
+    c.append(a, l);
+    return c;
+  }
+  /* The plan on one full-width button: the verb on its first line, what it costs or leaves behind under it. */
+  function plan(label, act, opts) {
+    opts = opts || {};
+    /* A plan the backend wrote names planets by id: they are said by name here. opts.n: parts on the verb line. */
+    const all = said(label).split(' · '), n = opts.n || 1, parts = [all.slice(0, n).join(' · ')].concat(all.slice(n)), a = el('a', 'sui-screen-btn sui-mod-' + (opts.mod || 'primary') + ' cc-plan');
+    a.setAttribute('role', 'button'); a.href = '#'; a.setAttribute('aria-label', parts.join(' · '));
+    if (opts.key) a.dataset.act = opts.key;
+    if (opts.icon) a.append(K.ic(opts.icon, 'sm'));
+    const words = el('span', 'cc-plan-words');
+    words.append(el('span', 'cc-plan-verb', parts[0]));
+    if (parts.length > 1) words.append(el('span', 'sui-text-tiny cc-plan-rest', parts.slice(1).join(' · ')));
+    a.append(words);
+    a.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); if (!a.hasAttribute('aria-disabled') && act) act(e); });
+    if (opts.off) K.disable(a, true);
+    return a;
+  }
+  function alertLine(text, tone, icon) {
+    const a = el('div', 'sui-planet-card-alert cc-alert');
+    a.append(K.ic(icon || 'alert', 'md', tone === 'destructive' ? 'accent-destructive' : tone === 'primary' ? 'accent-primary' : 'text-warning'), K.L(plain(K.up(text)), tone || 'warning'));
+    a.dataset.alert = tone || 'warning';
+    return a;
+  }
+  const props = (...kids) => { const p = el('div', 'cc-props'); put(p, kids); return p.childNodes.length ? p : null; };
+  const lv = (label, value, tone) => { const r = el('span', 'cc-lv'); r.append(K.L(K.up(label), 'hint'), value && value.nodeType ? value : K.L(K.up(value == null || value === '' ? '—' : value), tone || null)); return r; };
+  const bandRow = (...kids) => { const b = el('div', 'cc-band'); put(b, kids); return b; };
+  const ago = at => (at ? K.ago(at) : '—');
+  const watts = mw => K.watts(Number(mw)).textContent;
+  /* A length of time a renter can add up: minutes under an hour, hours and minutes under a day (1 H 28 MIN), then
+     K.span. A clock (1:20) for a raid's proof under an hour. Rentals are counted at the chain's 5.28 s a block, the
+     same figure the EXTEND ticket uses, so the card and the ticket agree. */
+  function span(secs) {
+    const t = Math.max(0, Math.round(Number(secs) || 0));
+    if (t < 60) return t + ' S';
+    if (t < 3600) return Math.round(t / 60) + ' MIN';
+    if (t < 86400) { const h = Math.floor(t / 3600), m = Math.round((t % 3600) / 60); return m === 60 ? (h + 1) + ' H' : m ? h + ' H ' + m + ' MIN' : h + ' H'; }
+    return K.span(t);
+  }
+  const lasts = (blocks, secs) => (Number(blocks) > 0 ? span(Number(blocks) * (secs || BLOCK_SECS)) : '—');
+  const clock = secs => (Number(secs) < 3600 ? K.clock(secs) : span(secs));
+  function inMenu(items) {
+    const c = el('div', 'cc-menu');
+    for (const [label, act, t] of items) {
+      const a = el('a', 'ln cc-menu-row'); a.href = '#'; a.setAttribute('role', 'button');
+      put(a, K.L(K.up(label), t || null), K.sp(), K.ic('chevron-right', 'sm', 'accent-secondary'));
+      a.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); act(); });
+      c.append(a);
+    }
+    return c;
+  }
+
+  /* ── A chip keeps to one line: when its name would wrap (or a word not fit), the verb shows only its icon ──
+     Measured after layout (a ResizeObserver); it widens back past the width it tightened at, with a margin, so the
+     two states never chase each other. Nothing to measure in a page with no layout: the words stay. */
+  const lineOf = n => { try { return parseFloat(getComputedStyle(n).lineHeight) || 16; } catch (e) { return 16; } };
+  const crowded = c => { const n = c.querySelector('.cc-name'); if (!n) return false; const h = n.offsetHeight; /* layout px, not the window's scale */ return h > lineOf(n) * 1.5 || n.scrollWidth > n.clientWidth + 1; };
+  function fit(c, u) {
+    const w = c.clientWidth;
+    if (!w) return;
+    if (c.classList.contains('cc-tight')) {
+      if (w <= (c.ccTightAt || 0) + 24) return;
+      c.classList.remove('cc-tight');
+      if (crowded(c)) { c.classList.add('cc-tight'); return; }
+      c.ccTightAt = 0; if (u) u.tight = 0;
+      return;
+    }
+    if (crowded(c)) { c.classList.add('cc-tight'); c.ccTightAt = w; if (u) u.tight = w; }
+  }
+  const sizes = typeof ResizeObserver === 'function' ? new ResizeObserver(list => { for (const e of list) if (e.target.isConnected) fit(e.target, e.target.ccUnit); }) : null;
+  function fitLater(c, u) {
+    c.ccUnit = u;
+    if (u.chipEl && sizes) { try { sizes.unobserve(u.chipEl); } catch (e) { /* gone */ } }
+    u.chipEl = c;
+    if (sizes) { try { sizes.observe(c); } catch (e) { /* no measuring */ } }
+  }
+
+  /* ── One unit: the chip, opened in place into the card ─────────────────────
+     spec: {key, id?, kind, event?, chip(u) → {tile, name, id, tone, read, verb, doors, them}, card(u) → nodes,
+            menu(u) → [[label, act, tone]], readings(u) → nodes for the menu, live: bool, keepOpen} */
+  function unit(ctx, spec) {
+    const node = el('div', 'cc-unit');
+    if (spec.id) node.dataset.ref = spec.id;
+    if (spec.card) node.dataset.card = spec.cardKind || spec.kind;
+    node.dataset.kind = spec.kind;
+    const u = { node, ctx, id: spec.id || null, event: spec.event || null, born: Date.now(), key: spec.key, open: () => OPEN.has(spec.key) };
+    let built = null;
+    u.toggle = on => {
+      const opening = on == null ? !OPEN.has(spec.key) : on;
+      if (opening) OPEN.add(spec.key); else OPEN.delete(spec.key);
+      built = null; u.paint(true);
+      /* An opened card is brought into view, as little as it takes (its plan button included). */
+      if (opening && node.scrollIntoView) { try { node.scrollIntoView({ block: 'nearest' }); } catch (e) { /* no scrolling here */ } }
+    };
+    u.paint = force => {
+      const open = OPEN.has(spec.key) && !!spec.card;
+      /* An open card that holds a form (an offer's figures) or a read in flight paints itself; the timer leaves it be. */
+      if (open && built && spec.keepOpen && !force) { if (spec.update) spec.update(u); return; }
+      node.classList.toggle('cc-open', open);
+      const kids = [];
+      let chipEl = null;
+      if (open) {
+        const c = el('div', 'cc-card'), head = el('div', 'cc-head'), d = spec.chip(u);
+        if (d.them) c.classList.add('cc-them');
+        const fold = el('a', 'door cc-door'); fold.href = '#'; fold.setAttribute('role', 'button'); fold.setAttribute('aria-label', 'Fold back to the row'); fold.setAttribute('aria-expanded', 'true');
+        fold.append(K.ic('chevron-up', 'md', 'accent-secondary'));
+        fold.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); u.toggle(false); });
+        const words = el('div', 'cc-words'); put(words, title(d.name, d.id, d.tone), d.sub ? K.L(plain(K.up(d.sub)), 'hint') : null);
+        put(head, d.small || d.tile, words, spec.menu ? menuDoor(spec.id || spec.kind, () => { if (MENU.has(spec.key)) MENU.delete(spec.key); else MENU.add(spec.key); u.paint(true); }) : null, fold);
+        put(c, head, spec.card(u));
+        kids.push(c);
+        built = c;
+      } else {
+        built = null;
+        const d = spec.chip(u), c = el('div', 'cc-chip' + (d.them ? ' cc-them' : ''));
+        const main = el('div', 'cc-main'); put(main, title(d.name, d.id, d.tone), d.read || null);
+        const acts = el('div', 'cc-acts');
+        put(acts, d.doors || null, d.verb || null, spec.menu ? menuDoor(spec.id || spec.kind, () => { if (MENU.has(spec.key)) MENU.delete(spec.key); else MENU.add(spec.key); u.paint(true); }) : null);
+        put(c, d.tile, main, acts);
+        if (u.tight) { c.classList.add('cc-tight'); c.ccTightAt = u.tight; }
+        chipEl = c;
+        if (spec.card) {
+          c.classList.add('cc-opens'); main.setAttribute('aria-expanded', 'false');
+          c.addEventListener('click', e => { if (e.target.closest('a,button,input,label')) return; u.toggle(true); });
+          main.tabIndex = 0; main.setAttribute('role', 'button'); main.setAttribute('aria-label', 'Open ' + K.up(d.name || d.id || spec.kind));
+          main.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); u.toggle(true); } });
+        }
+        kids.push(c);
+      }
+      node.classList.toggle('cc-them', !!(kids[0] && kids[0].classList.contains('cc-them')));
+      if (spec.menu && MENU.has(spec.key)) {
+        const m = el('div', 'cc-more');
+        put(m, spec.readings ? spec.readings(u) : null, spec.readAt ? K.tight(K.L('READ ' + ago(spec.readAt()) + ' AGO', 'hint'), K.sp(), spec.id ? K.link('COPY ID', () => { try { navigator.clipboard.writeText(spec.id); } catch (e) { /* no clipboard */ } }) : null) : null, inMenu(spec.menu(u)));
+        kids.push(m);
+      }
+      /* Painted again with nothing changed, it is left as it is (the keys stay where they were). */
+      const sig = (open ? 'o' : 'c') + kids.map(k => k.textContent + '#' + k.querySelectorAll('*').length + '#' + k.querySelectorAll('[aria-disabled],.cc-them,.cc-on,.sui-mod-solid').length + (k.classList.contains('cc-them') ? 'r' : '') + '#' + [...k.querySelectorAll('[aria-label]')].map(n => n.getAttribute('aria-label')).join(',') + '#' + [...k.querySelectorAll('img')].map(i => i.getAttribute('src')).join(',')).join('|');
+      if (!force && sig === u.sig) return;
+      u.sig = sig;
+      fill(node, kids);
+      /* Measured once it is on the page (a chip that was not put in is never watched). */
+      if (chipEl) fitLater(chipEl, u);
+    };
+    u.paint(true);
+    units.add(u);
+    if (spec.live !== false) { live.add(u); ticking(); }
+    if (spec.event) hear();
+    return node;
+  }
+
+  /* ── Per conversation ────────────────────────────────────────────────────── */
+  function context(ctx) {
+    const nav = ctx.nav || (h => Shell.go(h));
+    const card0 = id => { const r = ctx.ref(id); return r && r.card; };
+    /* A planet said by its name, as the conversation list says it: the name its card carries ("Ashfall 2-8812" →
+       ASHFALL), else the one the planet book knows, else "<OWNER>'S PLANET"; the id only when none is known. */
+    const asked = new Set();
+    function placeName(id) {
+      id = String(id || '');
+      if (!PLANET.test(id)) return id;
+      const book = K.placeText(id);
+      if (book !== id) return book;
+      const c = card0(id);
+      /* Not known yet: the planet book and the card are asked once, and the chips repaint when either answers. */
+      if (!asked.has(id)) {
+        asked.add(id);
+        if (K.places && typeof K.places.need === 'function') Promise.resolve(K.places.need([id])).then(() => bump()).catch(() => {});
+        if (!c) ctx.refsFor([id]).then(n => { if (n) bump(); }).catch(() => {});
+      }
+      const t = c ? String(ctx.refTitle(c, id) || '') : '';
+      const n = t.replace(new RegExp('\\s*' + id + '$'), '').trim();
+      return n && !/^planet$/i.test(n) ? n : id;
+    }
+    const place = id => plain(K.up(placeName(id)));
+    /* Where you stand in the Cluster, read as Work ▸ Cluster reads it (S.cluster, crew_links): IN SYNC only while you
+       contribute and your node keeps up; BEHIND when it is stalled or blocked; ALONE when you do not contribute. null
+       until read (and never claimed then). */
+    function cluster() {
+      const e = want('cluster', 30000, () => (S.cluster ? S.cluster() : null)), d = e.v;
+      if (!d || e.err) return null;
+      if (d.helping !== true) return 'ALONE';
+      const c = d.cluster || {}, bus = d.bus || {};
+      return bus.node_stalled === true || (c.work && c.work.state === 'blocked') ? 'BEHIND' : 'IN SYNC';
+    }
+    /* The ONE raid ticket (objects.js raidTicket), signed in place; where that file is not loaded, the planet's map. */
+    const raidOn = pid => (window.ObjPages && typeof window.ObjPages.raidTicket === 'function' ? window.ObjPages.raidTicket(null, pid) : Shell.map(pid));
+    /* The name, the id quiet beside it. */
+    const placeWithId = id => { const n = place(id), r = el('span', 'cc-title'); r.append(K.L(n)); if (n !== id) r.append(K.L(id, 'hint')); return r; };
+    const me = () => ctx.me() || '';
+    const acct = () => ctx.account() || {};
+    const lists = () => { const e = want('lists', 60000, () => (S.combatRelationships ? S.combatRelationships() : null)); return (e.v && e.v.lists) || null; };
+    const grudge = pid => { const l = lists(); return l && Array.isArray(l.grudges) ? l.grudges.find(g => g && g.player_id === pid && !g.expired) || null : null; };
+    /* Whose side a player is on: you, your guild, a rival (a grudge, a rival guild), or nobody's. */
+    function sideOfPlayer(pid, guildId, tag) {
+      if (!PLAYER.test(pid || '')) return '';
+      if (pid === me() || (acct().player_id && pid === acct().player_id)) return 'us';
+      const mine = acct().guild_id, myCard = card0(me()), myTag = myCard ? ctx.guildOf(myCard) : '';
+      if (guildId && mine && guildId === mine) return 'mate';
+      if (!guildId && tag && myTag && ('[' + tag + ']' === myTag || myTag.startsWith('[' + tag + ']'))) return 'mate';
+      const l = lists();
+      if (l && (grudge(pid) || (guildId && (l.rival_guilds || []).some(r => (r && (r.guild_id || r)) === guildId)))) return 'them';
+      return '';
+    }
+    function sideOfOwner(owner) {
+      const pid = owner && owner.id, pc = pid && card0(pid);
+      if (pid && !pc && PLAYER.test(pid)) ctx.refsFor([pid]).then(n => { if (n) bump(); }).catch(() => {});
+      return sideOfPlayer(pid, pc && pc.guild_id, owner && owner.tag);
+    }
+    const ownerName = owner => (owner && owner.id ? K.up(ctx.nameOf(owner.name || owner.id, owner.id)) : '');
+    const joinedHere = () => ctx.joined() && !ctx.thread;
+    const pingAbout = id => ['PING ABOUT IT', () => ctx.ping('status', id)];
+
+    /* ── objects named in a message ── */
+    function planetSpec(card, readAt, key) {
+      const id = card.id, raided = !!card.raided;
+      const snapE = () => (raided ? want('snap:' + id, 20000, () => S.raidState(id)) : null);
+      const raceE = () => (raided ? want('race:' + id, 20000, () => S.raidRace(id)) : null);
+      const snap = () => { const e = snapE(); return e && e.v && e.v.snapshot ? e.v.snapshot : null; };
+      const race = () => { const e = raceE(); return e && e.v && !e.err ? e.v : null; };
+      const name = () => ctx.refTitle(card, id);
+      const side = () => sideOfOwner(card.owner);
+      /* Ours when the raiding fleet is yours: the race says so, else the raider is you. */
+      const ours = () => { const r = race(), s = snap(); return !!((r && r.raider && r.raider.ours) || (s && s.raider_id && s.raider_id === me())); };
+      const why = () => { const s = snap(); if (!s || s.owner_defenses_secure !== false) return null; return s.simraid && s.simraid.defender_fleet_away ? 'FLEET AWAY' : 'CMD SHIP DOWN'; };
+      const raider = () => { const s = snap(); return s && s.raider_id ? (s.raider_id === me() ? 'YOU' : K.up(ctx.nameOf(s.raider_name || s.raider_id, s.raider_id))) : ''; };
+      /* Why it is open is an opening when the planet is theirs (teal), our own trouble when it is ours or a mate's. */
+      const whyTone = () => (side() === 'them' ? 'primary' : 'warning');
+      const raidWord = () => (raider() === 'YOU' ? 'YOUR RAID' : raider() ? raider() + ' RAIDING' : ours() ? 'OUR RAID' : 'RAIDED');
+      const eta = () => { const r = race(); if (!r) return null; const v = ours() ? r.est_seconds_at_our_rate : r.est_seconds_at_their_rate; return Number.isFinite(Number(v)) && v != null ? Number(v) : null; };
+      function tile(size) {
+        const s = snap(), sd = side();
+        if (s) return shield(s.raid_status === 'raidSuccessful' ? 'breached' : s.owner_defenses_secure === false ? 'vulnerable' : 'secure', sd, size, 'Planet ' + name());
+        return glyph('planet', raided ? 'them' : sd, size, 'Planet ' + name());
+      }
+      const watchPlan = () => 'WATCH · ' + name();
+      /* RALLY: a raid on yours or a guild-mate's, when your rank may rally and no rally covers it yet: the Console's own
+         rally ticket (objects.js rallyTicket, POST RALLY to the guild room), on the member row the roster reads. */
+      const gid = String(ctx.guild || '').split('#')[0];
+      function rallyPanel() {
+        const sd = side(), ownerId = card.owner && card.owner.id;
+        if (!raided || !(sd === 'us' || sd === 'mate') || !/^0-\d{1,9}$/.test(gid) || !PLAYER.test(ownerId || '') || !window.ObjPages || typeof window.ObjPages.rallyTicket !== 'function') return null;
+        const c = want('cmd:' + gid, 15000, () => S.guildCommand(gid)).v;
+        if (!c || !c.me || !c.me.rights || c.me.rights.rally !== true || !c.rally_room_id) return null;
+        if ((c.rallies || []).some(r => r && !r.closed && r.rally && r.rally.raid && r.rally.raid.planet === id)) return null;
+        const roster = want('members:' + gid, 30000, () => S.guildMembers(gid)).v, row = roster && Array.isArray(roster.members) ? roster.members.find(x => x && x.player_id === ownerId) : null;
+        if (!row || !row.under_attack) return null;
+        const go = () => Promise.resolve(window.ObjPages.rallyTicket(null, gid, c, Object.assign({}, row, { planet_id: id }), ownerName(card.owner))).then(done => { if (done && ctx.alive()) { drop('cmd'); bump(); } });
+        return panel('raid', 'RALLY', go, { key: 'rally', said: 'Rally the guild to ' + name() });
+      }
+      function read() {
+        if (raided && ours()) return res('raid', raidWord(), 'primary', 'raid');
+        const w = why();
+        if (raided && w) return res(w === 'FLEET AWAY' ? 'fleet-tile' : 'cmd-post', w, whyTone(), 'open because');
+        if (raided) { const r = res('raid', 'RAIDED', 'destructive', 'state'); r.append(K.L(' · SHIELD ' + K.num(card.shield), 'hint')); return r; }
+        return Number.isFinite(Number(card.shield)) ? res('planetary-shield', 'SHIELD ' + K.num(card.shield), null, 'shield') : null;
+      }
+      return {
+        key, id, kind: 'planet', cardKind: 'planet', readAt: () => readAt,
+        chip: () => ({ tile: tile(40), small: tile(32), name: name(), id, tone: side() === 'them' ? 'destructive' : null, them: side() === 'them', sub: [ownerName(card.owner), card.owner && card.owner.tag ? '[' + card.owner.tag + ']' : ''].filter(Boolean).join(' · '),
+          read: read(), verb: verb(verbOf(watchPlan()), () => Shell.map(id), 'primary', 'detected') }),
+        card: () => {
+          const s = snap(), out = [];
+          if (raided && s) {
+            /* The face-off: the raider and his hulls (ringed by his side) against the planet and why it is open. */
+            /* Three columns that never wrap: the stills at the design's 32, the side labels may take two lines. */
+            const rs = ours() ? 'us' : 'them', hulls = (s.structs || []).filter(x => x && x.category === 'fleet' && x.owner === s.raider_id && !x.destroyed).slice(0, 2);
+            const left = el('div', 'cc-side'); put(left, K.L(raider() || 'RAIDER', sideTone(rs)), put(el('div', 'cc-tiles'), face(ctx, s.raider_id, s.raider_pfp, rs, 32, 'Raider ' + raider()), hulls.map(h => still(h.type_name, h.ambit, rs, { n: h.health, m: h.max_health }, 32))));
+            const mid = el('div', 'cc-mid'); put(mid, K.ic('raid', 'md', sideColor(rs)), K.L('RAIDING', sideTone(rs)));
+            const right = el('div', 'cc-side cc-right'), w = why(), box = el('span', 'cc-tile cc-gap' + (w ? (whyTone() === 'primary' ? ' cc-open' : ' cc-warn') : ''));
+            box.style.width = box.style.height = '32px';
+            if (w) { box.setAttribute('role', 'img'); box.setAttribute('aria-label', w); box.append(K.ic(w === 'FLEET AWAY' ? 'fleet-tile' : 'cmd-post', 'md', whyTone() === 'primary' ? 'accent-primary' : 'text-warning')); }
+            put(right, K.L(plain(K.up(name())), sideTone(side())), put(el('div', 'cc-tiles'), tile(32), w ? box : null));
+            const band = bandRow(left, mid, right); band.classList.add('cc-faceoff');
+            out.push(band);
+          }
+          if (raided) { const t = eta(), who = raider(); out.push(alertLine(raidWord() + (t != null ? ' · PROOF IN ' + clock(t) : ''), ours() ? 'primary' : 'destructive', 'raid')); }
+          const w = why();
+          out.push(props(w ? res(w === 'FLEET AWAY' ? 'fleet-tile' : 'cmd-post', w, whyTone(), 'open because') : null,
+            card.ore_text ? res('alpha-ore', K.up(card.ore_text) + (raided ? ' AT STAKE' : ''), null, 'ore') : null,
+            Number.isFinite(Number(card.shield)) ? res('planetary-shield', String(K.num(card.shield)), null, 'shield') : null,
+            card.structs_text ? res('deploy', K.up(card.structs_text), null, 'structs') : null));
+          const acts = el('div', 'cc-actrow');
+          put(acts, panel('link-out', 'OPEN', () => Shell.dossier(id), { said: 'Open ' + name() }),
+            ctx.own() !== id ? panel('phone', 'MESSAGES', () => nav('#comms/object/' + encodeURIComponent(id))) : null,
+            joinedHere() ? panel('attention', 'PING', () => ctx.ping('status', id)) : null, rallyPanel(),
+            put(el('div', 'cc-planwrap'), plan(watchPlan(), () => Shell.map(id), { icon: 'detected', key: 'watch' })));
+          out.push(acts);
+          return out;
+        },
+        menu: () => [['OPEN ' + K.up(name().split(' ' + id).join('')), () => Shell.dossier(id)]].concat(ctx.own() !== id ? [['MESSAGES', () => nav('#comms/object/' + encodeURIComponent(id))]] : [], joinedHere() ? [pingAbout(id)] : []),
+        readings: () => (card.rows || []).map(ctx.reading),
+      };
+    }
+    function fleetSpec(card, readAt, key) {
+      const id = card.id, owner = card.owner || {};
+      const hullsE = () => want('hulls:' + id, 30000, () => S.fleetState(id));
+      const name = () => (ctx.fleetSaid(id) || 'FLEET');
+      const side = () => sideOfOwner(owner);
+      const hulls = () => { const e = hullsE(), s = e.v && e.v.snapshot; return s ? (s.structs || []).filter(x => x && x.category === 'fleet' && x.owner === owner.id && !x.destroyed) : null; };
+      const at = () => (card.location ? place(card.location) : '');
+      const viewPlan = () => 'VIEW · ' + (at() || 'ON THE MAP');
+      const read = () => res(card.away ? 'move' : 'fleet-tile', card.away ? 'AWAY' + (at() ? ' · ' + at() : '') : 'ON STATION' + (at() ? ' · ' + at() : ''), card.away && side() === 'us' ? 'warning' : null, 'where');
+      return {
+        key, id, kind: 'fleet', cardKind: 'fleet', readAt: () => readAt,
+        chip: () => ({ tile: glyph('fleet-tile', side(), 40, name()), small: glyph('fleet-tile', side(), 32, name()), name: name(), id, tone: side() === 'them' ? 'destructive' : null, them: side() === 'them', sub: ownerName(owner),
+          read: read(), verb: verb(verbOf(viewPlan()), () => Shell.map(id), 'primary', 'detected') }),
+        card: () => {
+          const hs = hulls(), e = hullsE(), out = [];
+          if (hs && hs.length) {
+            const row = el('div', 'cc-hulls');
+            for (const h of hs.slice(0, 6)) { const c = el('div', 'cc-hull'), i = K.L(h.id, 'hint'); i.classList.add('sx-id'); put(c, still(h.type_name, h.ambit, side(), { n: h.health, m: h.max_health }, 40), i); if (!h.built) c.append(K.L('BUILDING', 'warning')); row.append(c); }
+            out.push(row);
+          } else if (!e.v && !e.err) out.push(K.loading('READING'));
+          const cmd = hs ? hs.find(h => /command ship/i.test(h.type_name || '')) : null;
+          out.push(props(cmd ? res('cmd-post', 'CMD SHIP ' + (cmd.online ? 'ONLINE' : 'OFFLINE'), cmd.online ? 'primary' : 'warning', 'command ship') : null, read(), hs ? res('deploy', hs.length + (hs.length === 1 ? ' HULL' : ' HULLS'), null, 'hulls') : null));
+          const acts = el('div', 'cc-actrow');
+          put(acts, panel('link-out', 'OPEN', () => Shell.dossier(id)), ctx.own() !== id ? panel('phone', 'MESSAGES', () => nav('#comms/object/' + encodeURIComponent(id))) : null,
+            joinedHere() ? panel('attention', 'PING', () => ctx.ping('status', id)) : null, put(el('div', 'cc-planwrap'), plan(viewPlan(), () => Shell.map(id), { icon: 'detected', key: 'view' })));
+          out.push(acts);
+          return out;
+        },
+        menu: () => [['OPEN ' + K.up(name()), () => Shell.dossier(id)]].concat(ctx.own() !== id ? [['MESSAGES', () => nav('#comms/object/' + encodeURIComponent(id))]] : [], joinedHere() ? [pingAbout(id)] : []),
+        readings: () => (card.rows || []).map(ctx.reading),
+      };
+    }
+    function structSpec(card, readAt, key) {
+      const id = card.id, type = card.type_name || card.title, ownerId = card.owner && typeof card.owner === 'object' ? card.owner.id : card.owner;
+      const owner = card.owner_ref || (card.owner && typeof card.owner === 'object' ? card.owner : { id: ownerId });
+      const side = () => sideOfOwner(owner);
+      const hp = () => (Number(card.max_health) > 0 && card.health != null ? { n: card.health, m: card.max_health } : null);
+      const read = () => (card.destroyed ? res('wreckage', 'DESTROYED', 'destructive', 'state') : card.work_text ? res('in-progress', card.work_text, null, 'work') : null);
+      const mapPlan = () => 'OPEN ON MAP · ' + place(card.planet_id);
+      return {
+        key, id, kind: 'struct', cardKind: 'struct', readAt: () => readAt,
+        chip: () => ({ tile: still(type, card.ambit, side(), hp(), 40), small: still(type, card.ambit, side(), hp(), 32), name: K.structName(type), id, tone: side() === 'them' ? 'destructive' : null, them: side() === 'them',
+          sub: [ownerName(owner), card.ambit ? K.up(card.ambit) : ''].filter(Boolean).join(' · '), read: read(), verb: PLANET.test(card.planet_id || '') ? verb(verbOf(mapPlan()), () => Shell.map(card.planet_id), 'secondary', 'planet') : verb('OPEN', () => Shell.dossier(id), 'secondary', 'link-out') }),
+        card: () => {
+          const h = hp(), acts = el('div', 'cc-actrow');
+          put(acts, panel('link-out', 'OPEN', () => Shell.dossier(id)), joinedHere() ? panel('attention', 'PING', () => ctx.ping('status', id)) : null,
+            PLANET.test(card.planet_id || '') ? put(el('div', 'cc-planwrap'), plan(mapPlan(), () => Shell.map(card.planet_id), { icon: 'planet', key: 'map', mod: 'secondary' })) : null);
+          return [bandRow(still(type, card.ambit, side(), h, 56), put(el('div', 'cc-col'), lv('HEALTH', h ? K.health(h.n, h.m) : card.health != null ? String(card.health) : '—'), lv('WORK', K.up(card.work_text || '—'), card.destroyed ? 'destructive' : null),
+            card.ambit ? lv('AMBIT', K.up(card.ambit)) : null, PLANET.test(card.planet_id || '') ? lv('AT', place(card.planet_id)) : null)), acts];
+        },
+        menu: () => [['OPEN ' + K.structName(type), () => Shell.dossier(id)]].concat(PLANET.test(card.planet_id || '') ? [['WATCH PLANET', () => Shell.map(card.planet_id)]] : [], joinedHere() ? [pingAbout(id)] : []),
+        readings: () => (card.rows || []).map(ctx.reading),
+      };
+    }
+    function playerSpec(card, readAt, key) {
+      const id = card.id, name = () => K.up(ctx.refTitle(card, id));
+      const side = () => sideOfPlayer(id, card.guild_id, (/^\[([^\]]+)\]/.exec(card.subtitle || '') || [])[1]);
+      const short = (card.rows || []).some(r => r && /short of power/i.test(String(r.state || '')));
+      const g = () => grudge(id);
+      const tag = () => (ctx.masked(id) ? '' : ctx.guildOf(card));
+      function read() {
+        const gr = g();
+        if (gr && Number(gr.attacks) > 0) return res('raid', 'ATTACKED YOU ' + K.num(gr.attacks) + (Number(gr.attacks) === 1 ? ' TIME' : ' TIMES'), 'destructive', 'attacks on you');
+        const p = ctx.presence(id);
+        if (p === 'here') return res('member', 'ONLINE', 'primary', 'now');
+        if (short) return res('unpowered', 'SHORT OF POWER', 'warning', 'energy');
+        return tag() ? res('guild', tag(), null, 'guild') : p === 'away' ? res('member', 'AWAY', 'warning', 'now') : null;
+      }
+      const dm = () => nav('#comms/dm/' + encodeURIComponent(id));
+      const doors = () => put(el('span', 'cc-doors'), id !== me() ? K.planetDoor(card.planet_id) : null, id !== me() ? K.door('', null, dm, 'Message ' + name()) : null);
+      return {
+        key, id, kind: 'player', cardKind: 'player', readAt: () => readAt,
+        chip: () => ({ tile: face(ctx, id, card.pfp_attrs, side(), 40, name()), small: face(ctx, id, card.pfp_attrs, side(), 32, name()), name: name(), id: ctx.idText(id) && name() !== id ? id : '', tone: side() === 'them' ? 'destructive' : null, them: side() === 'them',
+          sub: [tag(), side() === 'them' ? 'RIVAL' : side() === 'mate' ? 'GUILD' : ''].filter(Boolean).join(' · '), read: read(), doors: doors() }),
+        card: () => {
+          const gr = g(), p = ctx.presence(id), rows = el('div', 'cc-col');
+          /* What the grudge counts: attacks on you and your replicants the defence saw (shots too, not only raids). */
+          const hs = side() === 'them' && PLANET.test(card.planet_id || '') ? want('snap:' + card.planet_id, 20000, () => S.raidState(card.planet_id)).v : null, hsnap = hs && hs.snapshot;
+          /* Their home is open (Command Ship down or fleet away): our opening, in teal. */
+          const homeOpen = !!hsnap && hsnap.owner_defenses_secure === false;
+          const homeNode = PLANET.test(card.planet_id || '') ? placeWithId(card.planet_id) : null;
+          if (homeNode && homeOpen) homeNode.append(K.L('OPEN', 'primary'));
+          put(rows, gr && Number(gr.attacks) > 0 ? lv('ATTACKS ON YOU', K.num(gr.attacks) + (gr.first_seen_ms ? ' · SINCE ' + K.ago(gr.first_seen_ms) : ''), 'destructive') : null,
+            p ? lv('NOW', p === 'here' ? 'ONLINE' : p === 'away' ? 'AWAY' : 'OFFLINE', p === 'here' ? 'primary' : null) : null,
+            homeNode ? lv('HOME', homeNode) : null,
+            short ? lv('ENERGY', 'SHORT OF POWER', 'warning') : null);
+          const acts = el('div', 'cc-actrow'), status = el('div', 'cc-status');
+          const run = f => () => Promise.resolve().then(f).catch(e => fill(status, K.failed(e)));
+          if (id !== me()) {
+            put(acts, panel('phone', 'MESSAGE', dm, { said: 'Message ' + name() }),
+              short ? panel('unpowered', 'ADD POWER', run(() => ctx.es.addPower(id, ctx.nameOf(card.title, id))), { key: 'add-power' }) : null,
+              panel('send-alpha', 'SEND', run(() => ctx.es.send(id, ctx.nameOf(card.title, id))), { key: 'send' }));
+            /* INVITE when they are in no guild of yours (one read). */
+            const inv = want('profile:' + id, 120000, () => S.playerProfile(id)), pr = inv.v && ((inv.v.entity && inv.v.entity.Player) || inv.v.player);
+            if (pr && side() !== 'them' && /^0-\d{1,9}$/.test(acct().guild_id || '') && pr.guildId !== acct().guild_id) acts.append(panel('guild', 'INVITE', run(() => ctx.es.invite(id, ctx.nameOf(card.title, id))), { key: 'invite' }));
+            put(acts, PLANET.test(card.planet_id || '') ? put(el('div', 'cc-planwrap'), plan('MAP · ' + place(card.planet_id), () => Shell.map(card.planet_id), { icon: 'planet', key: 'map', mod: 'secondary' })) : null);
+          }
+          return [bandRow(face(ctx, id, card.pfp_attrs, side(), 56, name()), rows), acts, status];
+        },
+        keepOpen: false,
+        menu: () => [['OPEN ' + name(), () => Shell.dossier(id)]].concat(id !== me() ? [['MESSAGE', dm]] : [], PLANET.test(card.planet_id || '') ? [['WATCH PLANET', () => Shell.map(card.planet_id)]] : [], joinedHere() ? [pingAbout(id)] : []),
+        readings: () => (card.rows || []).map(ctx.reading),
+      };
+    }
+    function guildSpec(card, readAt, key) {
+      const id = card.id, st = card.stats || {}, name = () => K.up(card.title || id);
+      const l = () => lists(), side = () => (acct().guild_id === id ? 'mate' : l() && (l().rival_guilds || []).some(r => (r && (r.guild_id || r)) === id) ? 'them' : '');
+      return {
+        key, id, kind: 'guild', cardKind: 'guild', readAt: () => readAt,
+        chip: () => ({ tile: glyph('guild', side(), 40, name()), small: glyph('guild', side(), 32, name()), name: name(), id: (card.tag ? '[' + card.tag + '] ' : '') + id, tone: side() === 'them' ? 'destructive' : null, them: side() === 'them',
+          sub: side() === 'them' ? 'RIVAL GUILD' : side() === 'mate' ? 'YOUR GUILD' : '', read: st.members_text ? res('member', st.members_text + ' MEMBERS', null, 'members') : null, verb: verb('OPEN', () => Shell.dossier(id), 'secondary', 'link-out') }),
+        card: () => {
+          const acts = el('div', 'cc-actrow');
+          put(acts, card.site && S.openUrl ? panel('link-out', 'SITE', () => S.openUrl(card.site)) : null, put(el('div', 'cc-planwrap'), plan('OPEN · ' + name(), () => Shell.dossier(id), { icon: 'guild', key: 'open', mod: 'secondary' })));
+          return [props(st.members_text ? res('member', st.members_text, null, 'members') : null, st.planets_text ? res('planet', st.planets_text + ' PLANETS', null, 'planets') : null,
+            st.alpha_text ? res('alpha-matter', K.alphaText(st.alpha_text), null, 'alpha') : null, st.capacity_text ? res('energy', st.capacity_text, null, 'power') : null), acts];
+        },
+        menu: () => [['OPEN ' + name(), () => Shell.dossier(id)]].concat(joinedHere() ? [pingAbout(id)] : []),
+        readings: () => (card.rows || []).map(ctx.reading),
+      };
+    }
+    function plainSpec(card, readAt, key) {
+      const id = card.id, name = () => K.up(ctx.refTitle(card, id));
+      const icon = String(card.icon || 'icon-unknown').replace(/^icon-/, '');
+      const read = card.kind === 'substation' && card.load_text ? res('energy', K.up(card.load_text) + ' OF ' + K.up(card.capacity_text || '—'), null, 'load') : card.subtitle && !ctx.hidden() ? res(null, card.subtitle, 'hint') : null;
+      return {
+        key, id, kind: card.kind || 'object', live: false, readAt: () => readAt,
+        chip: () => ({ tile: glyph(icon, '', 40, name()), name: name(), id, read, verb: verb('OPEN', () => Shell.dossier(id), 'secondary', 'link-out') }),
+        menu: () => [['OPEN ' + name(), () => Shell.dossier(id)]].concat(joinedHere() ? [pingAbout(id)] : []),
+        readings: () => (card.rows || []).map(ctx.reading),
+      };
+    }
+
+    /* ── An offer (a provider): the chip prices the plan; the card is the rent form; once rented, the rental ── */
+    function offerSpec(card, readAt, key) {
+      const id = card.id, p = card.provider || {}, owner = card.owner || {};
+      const int = v => (Number.isSafeInteger(v) && v >= 0 ? v : null), TERMS = ['rate_amount', 'capacity_min', 'capacity_max', 'duration_min', 'duration_max'];
+      const sound = TERMS.every(k => int(p[k]) != null) && !!p.rate_denom && p.capacity_min <= p.capacity_max && p.duration_min <= p.duration_max;
+      const open = card.policy ? card.policy === 'openMarket' && p.open !== false : !!p.open;
+      const state = open ? ['OPEN', 'default'] : card.policy === 'guildMarket' ? ['GUILD ONLY', 'warning'] : ['CLOSED', 'warning'];
+      const micro = /^u/.test(p.rate_denom || '');
+      const f = FORM.get(key) || { watts: Math.ceil((p.capacity_min || 0) / 1000), dur: p.duration_min, land: null };
+      FORM.set(key, f);
+      const EM = () => window.EnergyMath;
+      const mw = () => (Number.isSafeInteger(f.watts) && f.watts > 0 ? f.watts * 1000 : null);
+      const fits = () => mw() != null && mw() >= p.capacity_min && mw() <= p.capacity_max && Number.isSafeInteger(f.dur) && f.dur >= p.duration_min && f.dur <= p.duration_max;
+      const cost = () => { if (!fits()) return null; try { return EM() && typeof EM().cost === 'function' ? BigInt(EM().cost(mw(), f.dur, p.rate_amount)) : BigInt(p.rate_amount) * BigInt(mw()) * BigInt(f.dur); } catch (e) { return null; } };
+      const coinText = c => (c == null ? '—' : p.rate_denom === 'ualpha' ? K.alpha(Number(c / 1000000n) + Number(c % 1000000n) / 1e6, null, { exact: c <= BigInt(Number.MAX_SAFE_INTEGER) }).textContent
+        : (micro ? c / 1000000n : c).toLocaleString('en-US') + (micro && c % 1000000n ? '.' + String(c % 1000000n).padStart(6, '0').replace(/0+$/, '') : '') + ' ' + K.up(p.denom_label || p.rate_denom || ''));
+      const coin = (c, tone) => (p.rate_denom === 'ualpha' && c != null ? K.alpha(Number(c / 1000000n) + Number(c % 1000000n) / 1e6, tone, { exact: c <= BigInt(Number.MAX_SAFE_INTEGER) }) : K.L(coinText(c), tone));
+      /* The rate as players say it: per kW per block (base units per mW per block × 1,000,000 mW / 1,000,000 base). */
+      const rate = () => (int(p.rate_amount) == null ? '—' : p.rate_denom === 'ualpha' ? K.num(p.rate_amount) + '\u03b1 / KW / BLOCK' : K.num(p.rate_amount) + ' ' + K.up(p.denom_label || p.rate_denom) + ' / KW / BLOCK');
+      const who = () => ownerName(owner) || 'OFFER';
+      const side = () => sideOfOwner(owner);
+      const mineOffer = () => owner.id && (owner.id === me() || owner.id === acct().player_id);
+      const other = () => ctx.directTo();
+      /* Where it lands: the station you are joined to first, then the ones you own; never the seller's (R10E). */
+      const groundE = () => want('ground:' + id, 30000, async () => {
+        const seller = STATION.test(p.substation_id || '') ? p.substation_id : await Promise.resolve().then(() => (S.energyMarket ? S.energyMarket() : null)).catch(() => null)
+          .then(m => { const o = m && Array.isArray(m.providers) ? m.providers.find(x => x && x.id === id) : null, sid = o && o.provider && o.provider.substation_id; return STATION.test(sid || '') ? sid : null; });
+        const [e, rows] = await Promise.all([S.energy(), EM() && typeof EM().landing === 'function' ? EM().landing(seller).then(r => r.map(s => s.id)) : S.energySubstations().catch(() => null).then(subs => ((subs && subs.substations) || []).filter(s => !s.closing).map(s => ({ id: s.id, owner: s.owner })))]);
+        const joined = (e.substation && e.substation.id) || null, more = rows.map(s => (typeof s === 'string' ? s : s.owner === e.player_id ? s.id : null));
+        return { e, joined, seller, all: [joined].concat(more).filter((x, n, list) => STATION.test(x || '') && x !== seller && list.indexOf(x) === n) };
+      });
+      const ground = () => { const g = groundE(); return g.v || null; };
+      const rentalE = () => { const g = ground(), pid = g && g.e && g.e.player_id; return pid && S.energyAgreements ? want('rental:' + id + ':' + pid, 30000, () => S.energyAgreements(pid, true)) : null; };
+      const rental = () => { const r = rentalE(), pid = ground() && ground().e.player_id; return r && r.v ? ((r.v.bought || []).find(x => x && x.provider_id === id && x.active && (!x.owner || x.owner === pid) && /^11-\d{1,9}$/.test(x.id || '')) || null) : null; };
+      const termsE = a => want('terms:' + a.id, 60000, () => S.agreementTerms(a.id));
+      const land = () => { const g = ground(); if (!g || !g.all.length) return null; if (!g.all.includes(f.land)) f.land = g.all[0]; return f.land; };
+      const secs = () => { const g = ground(); return (g && Number(g.e.block_secs)) || BLOCK_SECS; };
+      /* The plan, one string for the chip's verb and the card's button: RENT 250W · 250α over 1 H · INTO <STATION>. */
+      const planText = () => 'RENT ' + (mw() != null ? watts(mw()) : '—') + ' · ' + coinText(cost()) + ' · ' + lasts(f.dur, secs()) + (land() ? ' · INTO ' + place(land()) : '');
+      const range = (a, b) => a + ' TO ' + b;
+      const shortBy = () => { const g = ground(), total = cost(); return !!g && total != null && p.rate_denom === 'ualpha' && Number.isFinite(Number(g.e.wallet_g)) && Number(total) > Number(g.e.wallet_g) * 1e6; };
+      /* RENT: the figures are set in its ticket (capacity in watts, blocks, where it lands), priced as they are typed; the
+         rent and the connect sign there. Every act signs in place, in whichever window draws the card. */
+      function rentTicket(status) {
+        const g = ground(), mine = g && g.e && g.e.player_id;
+        if (!g || !mine) return;
+        const sx = Number(g.e.block_secs) || 0, lastsN = K.L(''), totalN = K.L(''), haveN = el('span'), whereN = el('span'), wrong = el('span');
+        const capF = K.input('Capacity in watts', '', String(f.watts), v => { f.watts = Math.round(Number(String(v).replace(/,/g, ''))); paint(); });
+        const blkF = K.input('Blocks', '', String(f.dur), v => { f.dur = Math.round(Number(String(v).replace(/,/g, ''))); paint(); });
+        for (const x of [capF, blkF]) { x.style.minWidth = '0'; x.field.style.minWidth = '0'; x.field.style.width = '100%'; x.field.style.boxSizing = 'border-box'; }
+        const capRow = put(el('span', 'cc-unitfield'), capF, K.L('W', 'hint'));
+        function paintWhere() {
+          const all = g.all, at = land();
+          if (!all.length) return void fill(whereN, K.L(g.seller && g.joined === g.seller ? 'NOWHERE BUT ' + g.seller : 'NOT CONNECTED', 'destructive'));
+          if (all.length === 1) return void fill(whereN, K.L(place(all[0]), 'primary'));
+          const pick = K.chips(...all.slice(0, 6).map(x => K.chip(place(x) + (x === g.joined ? ' · JOINED' : ''), x === at, () => { f.land = x; paint(); })));
+          pick.dataset.landing = '1'; pick.classList.add('cc-landing');
+          fill(whereN, pick);
+        }
+        function paint() {
+          const total = cost(), short = total != null && p.rate_denom === 'ualpha' && Number.isFinite(Number(g.e.wallet_g)) && Number(total) > Number(g.e.wallet_g) * 1e6;
+          lastsN.textContent = Number.isSafeInteger(f.dur) && f.dur > 0 ? lasts(f.dur, sx || BLOCK_SECS) : '—';
+          fill(totalN, coin(total, 'primary'));
+          /* Not enough Alpha is our own trouble: the warning colour, never the rivals' red. */
+          fill(haveN, short ? K.alpha(Number(g.e.wallet_g), 'warning') : null);
+          fill(wrong, fits() ? null : K.L('POWER ' + range(watts(p.capacity_min), watts(p.capacity_max)) + ' · BLOCKS ' + range(p.duration_min.toLocaleString('en-US'), p.duration_max.toLocaleString('en-US')), 'warning'));
+          paintWhere();
+        }
+        paint();
+        Shell.ticket({ title: 'Rent power', verb: 'RENT', w: 340,
+          rows: [['PROVIDER', id], owner.id ? ['FROM', K.up(ctx.nameOf(owner.name || owner.id, owner.id))] : null, ['CAPACITY', capRow], ['BLOCKS', blkF], ['', wrong], ['LASTS', lastsN], ['LANDS ON', whereN], ['TOTAL', totalN], ['YOU HAVE', haveN],
+            ['SIGNS', 'TWICE: RENT, THEN CONNECT']],
+          sign: async () => {
+            const capacity = mw(), duration = f.dur, onto = land();
+            if (!fits()) throw Error('Name a capacity of ' + range(watts(p.capacity_min), watts(p.capacity_max)) + ' and ' + range(p.duration_min, p.duration_max) + ' blocks.');
+            if (!onto) throw Error('No station to land it on.');
+            if (onto === g.seller) throw Error('Cannot land on ' + onto + ', the seller\'s station (source_destination_match). Pick another station.');
+            const r = await S.rentEnergy(Object.assign({ player: mine, substation: onto, provider: id, capacity, duration, terms: Object.fromEntries(TERMS.concat('rate_denom').map(k => [k, p[k]])) }, onto === g.joined ? {} : { landing: onto }), ctx.alive);
+            return { message: r.note || 'RENTED' + (r.agreement_id ? ' · ' + r.agreement_id : '') };
+          },
+        }).then(done => { if (done && ctx.alive()) { if (status) fill(status, K.tight(K.ic('success', 'sm', 'accent-primary'), K.L('RENTED', 'primary'), K.sp(), K.link('AGREEMENTS', () => nav('#energy/offers')))); drop('rental'); bump(); } });
+      }
+      const letRent = () => { const o = other(); if (!(mineOffer() && card.policy === 'guildMarket' && o && o !== owner.id)) return null; const n = ctx.nameOf((card0(o) || {}).title || (ctx.room() && ctx.room().name) || o, o); return { id: o, name: n }; };
+      const letPlan = lr => 'LET ' + K.up(lr.name) + ' RENT · GUILD ONLY STAYS';
+      const extendPlan = a => { const t = termsE(a).v, c = t ? ctx.es.cost(t, 1000) : null; return 'EXTEND · +' + lasts(1000) + ' · ' + (c == null ? '—' : ctx.es.coin(c, t.denom)); };
+      function chip() {
+        const a = rental(), lr = letRent();
+        let v = null, read = res('alpha-matter', rate(), null, 'rate');
+        if (a) { read = res('energy', watts(a.capacity) + ' · ENDS IN ' + lasts(a.blocks_remaining), Number(a.blocks_remaining) * BLOCK_SECS < 3600 ? 'warning' : 'primary', 'rental'); v = verb(verbOf(extendPlan(a)), () => extend(a), 'primary', 'in-progress'); }
+        else if (lr) { v = verb(verbOf(letPlan(lr)), () => ctx.es.letRent(id, lr.id, lr.name), 'primary', 'key'); v.dataset.letRent = lr.id; }
+        /* One press: the RENT ticket, its figures at the offer's least (or the last set here); it waits for where the
+           power lands to be read. */
+        /* Your own offer: its state, not a rent (you do not rent from yourself). */
+        else if (mineOffer()) { v = K.B(state[0], state[1]); }
+        else if (open && sound) {
+          v = verb(verbOf(planText(), 2), () => rentTicket(null), 'primary', 'transfers'); v.dataset.act = 'rent';
+          if (!ground()) K.disable(v, true);
+          /* More than you hold: the verb is shut and says why (in its name), instead of opening a ticket that fails. */
+          else if (shortBy()) { K.disable(v, true); const why = verbOf(planText(), 2) + ' · YOU HAVE ' + K.alpha(Number(ground().e.wallet_g)).textContent; v.title = why; v.setAttribute('aria-label', why); v.dataset.short = '1'; }
+        }
+        else if (owner.id && owner.id !== me()) v = verb('ASK ' + who(), () => nav('#comms/dm/' + encodeURIComponent(owner.id)), 'secondary', 'phone');
+        if (!open) { const b = K.B(state[0], state[1]); read = put(el('span', 'cc-res'), read, b); }
+        const station = ground() && ground().joined ? place(ground().joined) : '';
+        return { tile: glyph(a ? 'transfers' : 'unpowered', side(), 40, 'Offer ' + id), small: glyph(a ? 'transfers' : 'unpowered', side(), 32, 'Offer ' + id), name: a ? 'RENTAL ' + a.id : who() + "'S OFFER", id: a ? '' : id, tone: side() === 'them' ? 'destructive' : null,
+          them: side() === 'them', sub: a ? 'FROM ' + who() + (station ? ' · INTO ' + station : '') : 'POWER OFFER', read, verb: v };
+      }
+      function extend(a) { return Promise.resolve(ctx.es.renew(a.id, a, p.duration_max)).then(done => { if (done && ctx.alive()) { drop('rental'); drop('terms'); bump(); } }); }
+      let u0 = null;
+      function rentedCard(a) {
+        const g = ground(), total = Number(a.end_block) - Number(a.start_block), left = Number(a.blocks_remaining) || 0;
+        const status = el('div', 'cc-status'), acts = el('div', 'cc-actrow');
+        const again = f2 => Promise.resolve().then(f2).then(done => { if (done && ctx.alive()) { drop('rental'); drop('terms'); bump(); } });
+        put(acts, panel('energy', 'SET POWER', () => again(() => ctx.es.setPower(a.id, a, p.duration_min)), { key: 'set-power' }), panel('close', 'END', () => again(() => ctx.es.end(a.id, a)), { key: 'end' }),
+          panel('link-out', 'AGREEMENT', () => nav('#energy/offers/' + encodeURIComponent(a.id))),
+          put(el('div', 'cc-planwrap'), plan(extendPlan(a), () => extend(a), { icon: 'in-progress', key: 'extend' })));
+        const station = g && g.joined ? place(g.joined) : '—';
+        const band = put(el('div', 'cc-col cc-grow'), K.tight(K.L(who(), 'hint'), K.ic('chevron-right', 'sm', 'text-hint'), K.L(station, 'primary'), K.sp(), K.L(watts(a.capacity) + ' ARRIVED', 'primary')),
+          K.tight(K.L('ENDS IN', 'hint'), K.sp(), K.L(lasts(left), left * BLOCK_SECS < 3600 ? 'warning' : null)), total > 0 ? K.bar(Math.round(left / total * 100)) : null);
+        return [bandRow(face(ctx, owner.id, owner.pfp_attrs, side(), 40, who()), band), props(res('transfers', 'RENTAL ' + a.id + ' · FOR YOU', null, 'rental')), acts, status];
+      }
+      /* The offer: the seller's face with what they can give, for how long, at what rate; where it lands; the plan. */
+      function offerCard() {
+        const status = el('div', 'cc-status'), out = [];
+        const span = p.duration_min != null ? range(lasts(p.duration_min, secs()), lasts(p.duration_max, secs())) : '—';
+        out.push(bandRow(face(ctx, owner.id, owner.pfp_attrs, side(), 48, who()), put(el('div', 'cc-col cc-grow'),
+          lv('CAN GIVE', p.capacity_min != null ? range(watts(p.capacity_min), watts(p.capacity_max)) : '—'), lv('TERM', span), lv('RATE', rate()))));
+        const acts = el('div', 'cc-actrow');
+        put(acts, panel('link-out', 'MARKET', () => nav('#energy/market/' + encodeURIComponent(id))), panel('transfers', 'AGREEMENTS', () => nav('#energy/offers')),
+          owner.id && owner.id !== me() ? panel('phone', 'ASK ' + who(), () => nav('#comms/dm/' + encodeURIComponent(owner.id)), { said: 'Message ' + who() }) : null);
+        if (!open || !sound) {
+          out.push(props(res(null, K.B(state[0], state[1]))));
+          const lr = letRent();
+          if (lr) { out.push(K.kv('WHO MAY RENT', 'GUILD ONLY', 'warning')); put(acts, put(el('div', 'cc-planwrap'), (b => { b.dataset.letRent = lr.id; return b; })(plan(letPlan(lr), () => ctx.es.letRent(id, lr.id, lr.name), { key: 'let-rent', icon: 'key' })))); }
+          out.push(acts);
+          return out;
+        }
+        const ge = groundE(), g = ge.v;
+        out.push(props(g ? res('transfers', land() ? 'INTO ' + place(land()) : g.seller && g.joined === g.seller ? 'NOWHERE BUT ' + g.seller : 'NOT CONNECTED', land() ? null : 'destructive', 'lands on') : ge.err ? null : res('transfers', 'READING', 'hint', 'lands on')));
+        if (!g && ge.err) out.push(K.failed(say(ge.err), () => { drop('ground:' + id); bump(); }, true));
+        if (!mineOffer()) {
+          const b = plan(planText(), () => rentTicket(status), { icon: 'transfers', key: 'rent', n: 2, off: !g || cost() == null || shortBy() });
+          if (shortBy()) { const why = 'YOU HAVE ' + K.alpha(Number(g.e.wallet_g)).textContent; b.title = why; out.push(props(res('alpha-matter', why, 'warning', 'you have'))); }
+          put(acts, put(el('div', 'cc-planwrap'), b));
+        } else out.push(props(res(null, K.B(state[0], state[1]))));
+        out.push(acts, status);
+        return out;
+      }
+      const spec = {
+        key, id, kind: 'offer', cardKind: 'deal', readAt: () => readAt,
+        chip: u => { u0 = u; return chip(); },
+        card: u => { u0 = u; const a = rental(); if (a) { u.node.dataset.rental = a.id; return rentedCard(a); } delete u.node.dataset.rental; return offerCard(); },
+        menu: () => { const a = rental(); return (a ? [['SET POWER', () => ctx.es.setPower(a.id, a, p.duration_min)], ['END', () => ctx.es.end(a.id, a), 'destructive'], ['AGREEMENT', () => nav('#energy/offers/' + encodeURIComponent(a.id))]] : [])
+          .concat([['MARKET', () => nav('#energy/market/' + encodeURIComponent(id))], ['AGREEMENTS', () => nav('#energy/offers')]], owner.id && owner.id !== me() ? [['ASK ' + who(), () => nav('#comms/dm/' + encodeURIComponent(owner.id))]] : [], joinedHere() ? [pingAbout(id)] : []); },
+        readings: () => (card.rows || []).map(ctx.reading),
+      };
+      /* An open offer reads where its power would land (and whether it is already yours) as soon as it is drawn. */
+      if (open && sound) { groundE(); }
+      return spec;
+    }
+
+    function specOf(card, readAt, key) {
+      switch (card.kind) {
+        case 'planet': return planetSpec(card, readAt, key);
+        case 'fleet': return fleetSpec(card, readAt, key);
+        case 'struct': return structSpec(card, readAt, key);
+        case 'player': return playerSpec(card, readAt, key);
+        case 'guild': return guildSpec(card, readAt, key);
+        case 'provider': return offerSpec(card, readAt, key);
+        default: return plainSpec(card, readAt, key);
+      }
+    }
+    function objectUnit(card, readAt, key) {
+      const k = (key || '') + '|' + card.id, spec = specOf(card, readAt, k);
+      /* A chip reads its card from the hub each time it paints, so a re-read card shows at once. */
+      const fresh = () => { const r = ctx.ref(card.id); return (r && r.card) || card; };
+      const live0 = spec.chip, card1 = spec.card;
+      spec.chip = u => { const c = fresh(); if (c !== card) { const s2 = specOf(c, (ctx.ref(card.id) || {}).at || readAt, k); return s2.chip(u); } return live0(u); };
+      if (card1) spec.card = u => { const c = fresh(); if (c !== card) { const s2 = specOf(c, (ctx.ref(card.id) || {}).at || readAt, k); return s2.card ? s2.card(u) : []; } return card1(u); };
+      return unit(ctx, spec);
+    }
+
+    /* ── What a message carries ── */
+    const PINGS = {
+      raid_warning: ['raid', 'RAID WARNING', 'destructive'], need_power: ['unpowered', 'NEED POWER', 'warning'], cluster_call: ['computer', 'CLUSTER CALL', 'primary'],
+      target: ['smart-weapon', 'TARGET', null], status: ['okay', 'STATUS', null],
+    };
+    function pingUnit(m) {
+      const p = m.ping, def = PINGS[p.kind] || PINGS.status, sid = p.subject && p.subject.id, key = m.event_id + '|ping';
+      const sub = () => { const c = sid && card0(sid); return c ? K.up(ctx.refTitle(c, sid)) : sid || ''; };
+      /* A station's need opens that station; a planet or fleet is watched; the rest open their page. */
+      const act = () => (sid && /^(2|9)-/.test(sid) ? ['WATCH', () => Shell.map(sid)] : STATION.test(sid || '') ? ['OPEN', () => (Shell.open ? Shell.open(sid) : Shell.dossier(sid))] : p.kind === 'need_power' ? ['OPEN', () => nav('#energy')] : p.kind === 'cluster_call' ? ['OPEN', () => nav('#cluster/cluster')] : sid ? ['OPEN', () => Shell.dossier(sid)] : null);
+      const from = m.player_id || ((/^@(1-\d{1,9}):/.exec(String(m.sender || '')) || [])[1]) || '';
+      return unit(ctx, {
+        key, kind: 'ping', cardKind: 'ping', live: false,
+        chip: () => { const a = act(), raided = sid && (card0(sid) || {}).raided;
+          /* The note is the pinger's own line: it rides on the chip, read whole (a stranger's words, as text). */
+          const read = put(el('span', 'cc-col'), sid ? res(null, sub() + (raided ? ' · RAIDED' : ''), raided ? 'destructive' : 'hint') : null, p.note ? K.T(p.note) : null);
+          return { tile: glyph(def[0], def[2] === 'destructive' ? 'them' : '', 40, def[1]), small: glyph(def[0], def[2] === 'destructive' ? 'them' : '', 32, def[1]), name: def[1], tone: def[2],
+            read: read.childNodes.length ? read : null, verb: a ? verb(verbOf(a[0] + (sid ? ' · ' + sub() : '')), a[1], a[0] === 'WATCH' ? 'primary' : 'secondary', a[0] === 'WATCH' ? 'detected' : 'link-out') : null }; },
+        card: () => {
+          const out = [];
+          for (const r of p.refs || []) { const c = card0(r.id); out.push(K.tight(K.L(K.up(r.kind), 'hint'), K.L(K.up(c ? ctx.refTitle(c, r.id) : r.id)), K.sp(), K.link('OPEN', () => Shell.dossier(r.id)))); }
+          for (const r of p.comparison || []) out.push(K.kv(K.up((ctx.idText(r.player_id) || ctx.nameOf('', r.player_id)) + (r.order_name ? ' · ' + r.order_name : '')), K.up(r.outcome || '—')));
+          const a = act();
+          if (a) out.push(put(el('div', 'cc-actrow'), put(el('div', 'cc-planwrap'), plan(a[0] + (sid ? ' · ' + sub() : ''), a[1], { icon: a[0] === 'WATCH' ? 'detected' : 'link-out', mod: a[0] === 'WATCH' ? 'primary' : 'secondary' }))));
+          return out;
+        },
+        menu: () => (sid ? [['OPEN ' + sub(), () => Shell.dossier(sid)]] : []).concat(PLAYER.test(from) && from !== me() ? [['MESSAGE ' + K.up(ctx.whoOf(m)), () => nav('#comms/dm/' + encodeURIComponent(from))]] : [], joinedHere() && sid ? [pingAbout(sid)] : []),
+      });
+    }
+    /* A rally: the member's own plan (Needs you computes it), who holds the slot, who answered. */
+    function rallyUnit(m) {
+      const f = m.ping, raid = f.raid || {}, planet = raid.planet, home = f.home, key = m.event_id + '|rally', guild = String(ctx.guild || '').split('#')[0];
+      const needsE = () => want('needs', 15000, () => S.needsYou());
+      const cmdE = () => (/^0-\d{1,9}$/.test(guild) ? want('cmd:' + guild, 15000, () => S.guildCommand(guild)) : null);
+      const raceE = () => (PLANET.test(planet || '') ? want('race:' + planet, 20000, () => S.raidRace(planet)) : null);
+      const row = () => { const e = needsE(); return e.v && Array.isArray(e.v.rows) ? e.v.rows.find(r => r && r.key === 'rally:' + m.event_id) || null : null; };
+      const rally = () => { const e = cmdE(); return e && e.v && Array.isArray(e.v.rallies) ? e.v.rallies.find(r => r && r.event_id === m.event_id) || null : null; };
+      const cmd = () => { const e = cmdE(); return (e && e.v) || null; };
+      const pname = () => place(planet || '');
+      const hname = () => (PLANET.test(home || '') ? place(home) : '');
+      const attacker = () => { const c = raid.attacker && card0(raid.attacker); return raid.attacker ? K.up(ctx.nameOf(c ? c.title : raid.attacker, raid.attacker)) : ''; };
+      const claim = () => { const r = rally(); return r && r.claim ? r.claim : null; };
+      const taken = () => { const c = claim(); if (!c) return null; return c.player === me() || c.player === acct().player_id ? 'YOURS · YOU HOLD THE SLOT' : 'TAKEN BY ' + K.up(ctx.nameOf(c.name || c.player, c.player)); };
+      const total = () => { const r = rally(); return r && r.tally && Number.isFinite(Number(r.tally.total)) ? Number(r.tally.total) : null; };
+      const mine = key2 => { const r = rally(); return !!r && (Array.isArray(r.my_answers) ? r.my_answers.includes(key2) : r.mine === key2); };
+      const status = el('div', 'cc-status');
+      /* As the account Guild command reads as (a founder's guild posts through that account's own session). */
+      const rplan = (r, c) => ({ guildId: guild, operator: c.me.player, sessionKey: c.signs_as ? c.session_key : null, eventId: r.event_id, roomId: r.room_id, frame: r.rally });
+      function answer(answerKey, label) {
+        const r = rally(), c = cmd();
+        if (!r || !c || !c.me) return Shell.ticket({ title: 'ANSWER THE RALLY', rows: [], refused: 'RALLY NOT READ YET' });
+        return Shell.ticket({ title: 'ANSWER THE RALLY', verb: 'ANSWER', w: 340,
+          rows: [['ABOUT', pname()], attacker() ? ['RAIDED BY', attacker(), 'destructive'] : null, ['ANSWER', label, 'primary'], ['SIGNS', 'NOTHING · A GUILD MESSAGE']],
+          sign: async () => { const x = await (S.answerRallyAs ? S.answerRallyAs(Object.assign(rplan(r, c), { answer: answerKey, on: true })) : S.updateRally(Object.assign(rplan(r, c), { action: 'answer', answer: answerKey, on: true }))); if (!x || x.ok !== true) throw Error('Rally acknowledgement unavailable.'); return { message: 'ANSWER RECORDED' }; },
+        }).then(done => { if (done && ctx.alive()) { drop('cmd'); drop('needs'); bump(); } });
+      }
+      function claimIt(release) {
+        const r = rally(), c = cmd();
+        if (!r || !c || !c.me) return Shell.ticket({ title: 'CLAIM THE TARGET', rows: [], refused: 'RALLY NOT READ YET' });
+        return Shell.ticket({ title: release ? 'RELEASE THE TARGET' : 'CLAIM THE TARGET', verb: release ? 'RELEASE' : 'CLAIM', w: 340,
+          rows: [['TARGET', hname() || '—', release ? 'warning' : 'primary'], attacker() ? ['THEIR FLEET', 'AWAY ON ' + pname(), 'primary'] : null, release ? null : ['YOUR HOME', 'OPENS WHILE YOUR FLEET IS AWAY', 'warning'], ['SIGNS', 'NOTHING · A GUILD MESSAGE']],
+          sign: async () => { const x = await (S.claimRaidAs ? S.claimRaidAs(Object.assign(rplan(r, c), { release: !!release })) : S.updateRally(Object.assign(rplan(r, c), { action: 'claim', release: !!release }))); if (!x || x.ok !== true) throw Error('Rally acknowledgement unavailable.'); return { message: release ? 'CLAIM RELEASED' : 'TARGET CLAIMED' }; },
+        }).then(done => { if (done && ctx.alive()) { drop('cmd'); drop('needs'); bump(); } });
+      }
+      /* The plan: Needs you's own words when it has a row for this rally; else what the rally lets anyone do (watch). */
+      function thePlan() {
+        const r = row(), a = r && r.plan && r.plan.act, c0 = claim(), mineSlot = !!c0 && (c0.player === me() || c0.player === acct().player_id);
+        /* Yours: the slot is held, now the raid itself (the Console's raid ticket on their home). RELEASE is a panel. */
+        if (mineSlot && PLANET.test(home || '')) return { label: 'RAID ' + hname() + ' · YOUR FLEET MOVES · YOUR HOME OPENS', chip: 'RAID ' + hname(), run: () => raidOn(home), icon: 'raid', key: 'raid' };
+        /* The claim says its target first, as the game says it: RAID <THEIR HOME> · CLAIMS THE SLOT · YOUR HOME OPENS
+           (Needs you's own words, its "Raid <raider> · <home>" said by the home's name). The chip's verb is the first part. */
+        const mk = o => Object.assign(o, { chip: o.done ? null : verbOf(o.label) });
+        if (a === 'rally_claim') { const parts = said(r.plan.label).split(' · '); return mk({ label: ['RAID ' + (hname() || parts[1] || 'THEIR HOME')].concat(parts.slice(2)).join(' · '), run: () => claimIt(false), icon: 'raid', key: 'claim' }); }
+        /* In sync, your Cluster takes the hash ask by itself (rally_rows says so): the state, not a button. */
+        if (a === 'rally_answer') return mk({ label: r.plan.label, run: () => answer(':contributing:', 'CONTRIBUTING'), icon: 'computer', key: 'contribute', done: mine(':contributing:') || cluster() === 'IN SYNC', state: cluster() === 'IN SYNC' ? 'IN SYNC · CONTRIBUTING' : 'CONTRIBUTING' });
+        const c = claim();
+        if (c && (c.player === me() || c.player === acct().player_id)) return mk({ label: 'RELEASE · ' + (hname() || 'THE TARGET') + ' · THE SLOT OPENS', run: () => claimIt(true), icon: 'raid', key: 'release', mod: 'secondary' });
+        return mk({ label: 'WATCH · ' + pname(), run: () => Shell.map(planet), icon: 'detected', key: 'watch' });
+      }
+      function read() {
+        const t = taken(), n = total();
+        if (t) return res('raid', t, 'primary', 'raid');
+        return n != null ? res('member', n + ' ANSWERED', 'primary', 'answered') : home ? res('planet', 'RAID · ' + hname(), null, 'raid') : null;
+      }
+      const doors = () => { const r = row(), d = r && r.plan && r.plan.args && Array.isArray(r.plan.args.doors) ? r.plan.args.doors : []; return d; };
+      return unit(ctx, {
+        key, kind: 'rally', cardKind: 'ping', event: m.event_id,
+        chip: () => { const pl = thePlan();
+          /* The rally is our guild's: its tile in our tone; the raid it answers is red in its alert. */
+          return { tile: glyph('raid', 'mate', 40, 'Rally'), small: glyph('raid', 'mate', 32, 'Rally'), name: 'RALLY · ' + pname(), sub: [K.up(ctx.whoOf(m)), attacker() ? attacker() + ' RAIDING' : ''].filter(Boolean).join(' · '),
+            read: read(), verb: pl.done ? K.B(pl.state || 'CONTRIBUTING', 'solid') : pl.chip ? (b => { b.dataset.act = pl.key; return b; })(verb(pl.chip, pl.run, pl.mod || 'primary', pl.icon)) : null }; },
+        card: () => {
+          const r = rally(), out = [], faces = el('div', 'cc-faces');
+          const names = r && r.tally && Array.isArray(r.tally.keys) ? [...new Set(r.tally.keys.filter(k => k && k.key !== ':cant:').flatMap(k => k.names || []))] : [];
+          for (const n of names.slice(0, 14)) { const fo = ctx.faceOf(n); const s = el('span', 'cc-facebox'); s.append(ctx.pp(fo && fo.pid, fo && fo.attrs, 20)); s.title = K.up(n); s.setAttribute('aria-label', K.up(n)); faces.append(s); }
+          if (names.length) out.push(faces);
+          const t = taken(), n = total();
+          out.push(K.tight(n != null ? K.L(n + ' ANSWERED', 'primary') : null, K.sp(), home ? K.L(hname() + ' SLOT', 'hint') : null, home ? K.L(t ? (claim() && (claim().player === me()) ? 'YOURS' : 'TAKEN') : 'OPEN', 'primary') : null));
+          const re = raceE(), rv = re && re.v && !re.err ? re.v : null, est = rv && Number.isFinite(Number(rv.est_seconds_at_their_rate)) && rv.est_seconds_at_their_rate != null ? Number(rv.est_seconds_at_their_rate) : null;
+          out.push(alertLine((attacker() ? attacker() + ' RAIDING ' : 'RAID ON ') + pname() + (est != null ? ' · PROOF IN ' + clock(est) : ''), 'destructive', 'raid'));
+          if (t) out.push(props(res('raid', t, 'primary', 'raid')));
+          if (f.note) out.push(K.T(f.note));
+          const pl = thePlan(), acts = el('div', 'cc-actrow');
+          const held = !!claim() && (claim().player === me() || claim().player === acct().player_id);
+          if (held) acts.append(panel('raid', 'RELEASE', () => claimIt(true), { key: 'release', said: 'Release ' + hname() }));
+          for (const d of doors()) {
+            if (held && d.act === 'rally_answer' && d.answer === ':cant:') continue;
+            if (d.act === 'map') acts.append(panel('detected', 'WATCH', () => Shell.map(d.planet || planet), { key: 'watch' }));
+            else if (d.act === 'rally_answer' && d.answer === ':contributing:' && pl.key !== 'contribute') acts.append(panel('computer', 'CONTRIBUTE', () => answer(':contributing:', 'CONTRIBUTING'), { key: 'contribute', on: mine(':contributing:'), off: !!d.dim && !claim(), why: d.dim }));
+            else if (d.act === 'rally_answer' && d.answer === ':cant:') acts.append(panel('blocked', "CAN'T", () => answer(':cant:', "CAN'T"), { key: 'cant', on: !!d.pressed }));
+          }
+          if (pl.key !== 'watch' && !doors().some(d => d.act === 'map')) acts.append(panel('detected', 'WATCH', () => Shell.map(planet), { key: 'watch' }));
+          /* In sync, the answer still counts in the guild's tally: CONTRIBUTE stays as a panel. */
+          if (pl.done && pl.state && pl.key === 'contribute' && !mine(':contributing:')) acts.append(panel('computer', 'CONTRIBUTE', () => answer(':contributing:', 'CONTRIBUTING'), { key: 'contribute' }));
+          put(acts, put(el('div', 'cc-planwrap'), pl.done ? put(el('div', 'cc-col'), K.B(pl.state || 'CONTRIBUTING', 'solid')) : plan(pl.label, pl.run, { icon: pl.icon, key: pl.key, mod: pl.mod })));
+          out.push(acts, status);
+          return out;
+        },
+        menu: () => [['WATCH ' + pname(), () => Shell.map(planet)], ['OPEN ' + pname(), () => Shell.dossier(planet)]].concat(home ? [['OPEN ' + hname(), () => Shell.dossier(home)]] : [], [['GUILD COMMAND', () => nav('#guild')]]),
+      });
+    }
+    /* A Cluster call: the proof, whether it still runs, CONTRIBUTE — and once you are in, the state replaces the button. */
+    function workUnit(m) {
+      const w = m.work, key = m.event_id + '|work', room = ctx.room();
+      const stE = () => want('work:' + w.object + ':' + w.task + ':' + w.block_start, 20000, () => S.workStatus(w));
+      const st = FORM.get(key) || { joined: '', err: '' };
+      FORM.set(key, st);
+      const runs = () => { const e = stE(); if (!e.v && !e.err) return null; if (e.err || !e.v || !e.v.known) return 'unknown'; return e.v.live && Number(e.v.current) === Number(w.block_start) ? 'open' : 'moved'; };
+      const inSync = () => cluster() === 'IN SYNC';
+      /* What the proof is for: a fleet by whose it is, a struct by its type, then the id. */
+      const objName = () => { const c = card0(w.object); if (!c) return w.object; if (c.kind === 'fleet') return K.up(ctx.fleetSaid(w.object) || 'FLEET') + ' ' + w.object; if (c.kind === 'struct') return K.structName(c.type_name || c.title) + ' ' + w.object; return K.up(ctx.refTitle(c, w.object)); };
+      const target = () => { if (!w.target) return ''; const c = card0(w.target); return c ? K.up(ctx.refTitle(c, w.target)) : place(w.target); };
+      async function go() {
+        st.err = ''; st.busy = true; bump();
+        try { const r = await S.acceptWork(ctx.guild, room.room_id, m.event_id, w); st.joined = r && r.already ? 'ALREADY CONTRIBUTING' : 'CONTRIBUTING'; }
+        catch (e) { st.err = say(e); }
+        st.busy = false;
+        for (const u of byKey(key)) u.paint(true);
+      }
+      const badge = () => { const r = runs(); return r == null ? null : r === 'open' ? K.B('OPEN') : r === 'moved' ? K.B('MOVED ON', 'warning') : K.B('UNKNOWN'); };
+      /* CONTRIBUTING only while the proof runs: a call that moved on is not being hashed. Your own call asks the others. */
+      const state = () => (m.self ? 'YOUR CALL' : runs() !== 'open' ? (st.joined && runs() == null ? st.joined : '') : st.joined ? st.joined : inSync() ? 'IN SYNC · CONTRIBUTING' : '');
+      /* Whose proof it is, then where: HASHES LORRAINE-HAMILTON'S FLEET'S RAID PROOF ON KORRIN II. */
+      const owner = () => { const c = card0(w.object); return c && c.kind === 'fleet' ? K.up(ctx.fleetSaid(w.object) || 'FLEET ' + w.object) : objName(); };
+      const workPlan = () => 'CONTRIBUTE · HASHES ' + owner() + "'S " + K.up(w.task) + ' PROOF' + (target() ? ' ON ' + target() : '');
+      return unit(ctx, {
+        key, kind: 'work', cardKind: 'work',
+        chip: () => {
+          const s = state(), r = runs();
+          const v = s ? K.L(s, 'primary') : verb(verbOf(workPlan()), go, 'primary', 'computer');
+          if (!s && (r === 'moved' || st.busy)) { K.disable(v, true); if (r === 'moved') { v.title = 'CONTRIBUTE · THE PROOF MOVED ON'; v.setAttribute('aria-label', v.title); } }
+          const read = put(el('span', 'cc-res'), K.ic('computer', 'sm', 'accent-primary'), K.L(K.up(w.task) + ' PROOF' + (target() ? ' ON ' + target() : ''), null), badge());
+          const c = { tile: glyph('computer', 'mate', 40, 'Cluster call'), small: glyph('computer', 'mate', 32, 'Cluster call'), name: 'CLUSTER CALL', sub: K.up(w.task) + ' · ' + objName(), read, verb: v };
+          if (st.err) c.read = put(el('span', 'cc-col'), read, K.L(K.up(st.err).slice(0, 80), 'destructive'));
+          return c;
+        },
+        card: () => {
+          /* (The proof and whose it is are the card's sub-line: not said twice.) */
+          const cs = cluster(), s = state(), out = [props(w.target ? res('planet', target(), null, 'target') : null, badge(), cs && !m.self ? res('computer', cs, cs === 'IN SYNC' ? 'primary' : cs === 'BEHIND' ? 'warning' : null, 'cluster') : null)];
+          if (st.err) out.push(K.failed(st.err));
+          const acts = el('div', 'cc-actrow');
+          put(acts, panel('link-out', 'CLUSTER', () => nav('#cluster/cluster')),
+            put(el('div', 'cc-planwrap'), s ? put(el('div', 'cc-col'), K.B(s, 'solid')) : plan(workPlan(), go, { icon: 'computer', key: 'contribute', off: runs() === 'moved' || st.busy })));
+          out.push(acts);
+          return out;
+        },
+        menu: () => [['THE CLUSTER', () => nav('#cluster/cluster')], ['OPEN ' + objName(), () => Shell.dossier(w.object)]].concat(w.target ? [['WATCH ' + target(), () => Shell.map(w.target)]] : []),
+      });
+    }
+    /* A battle: its state as Sim lists it (W3), OPEN reads it and offers the roles. */
+    function simUnit(m) {
+      const f = m.sim, key = m.event_id + '|sim', room = ctx.room(), out0 = f.outcome;
+      const age = Date.now() - Number(m.ts), old = f.kind !== 'result' && Number.isFinite(age) && age > SIM_STALE_MS;
+      const stateOf = f.kind === 'result' ? ['RESULT', 'default', 'result'] : old ? ['STALE', 'default', 'stale'] : f.kind === 'invite' ? (age <= SIM_FRESH_MS ? ['LIVE', 'warning', 'live'] : ['INVITE', 'default', 'invite']) : ['SIMULATION', 'warning', 'challenge'];
+      const st = FORM.get(key) || { view: null, err: '', busy: false, opened: '' };
+      FORM.set(key, st);
+      const labels = { practice: 'PRACTICE', guest: 'JOIN', watch: 'WATCH' };
+      async function read() {
+        st.busy = true; st.err = ''; OPEN.add(key); repaint();
+        try { st.view = await S.simulation(ctx.guild, room.room_id, m.thread_root || m.event_id); } catch (e) { st.err = say(e); }
+        st.busy = false; repaint();
+      }
+      const repaint = () => { for (const u of byKey(key)) u.toggle(OPEN.has(key)); };
+      async function role(r, btn) {
+        K.disable(btn, true);
+        try { await S.openSimulation(st.view, r, ctx.alive); st.opened = 'SIMULATOR OPENED'; } catch (e) { st.err = say(e); }
+        repaint();
+      }
+      const openBtn = () => { const b = verb(old ? 'SEE BATTLE' : 'OPEN', read, old ? 'secondary' : 'primary', 'smart-weapon'); if (st.busy) K.disable(b, true); return b; };
+      const from = m.player_id || ((/^@(1-\d{1,9}):/.exec(String(m.sender || '')) || [])[1]) || '';
+      const node = unit(ctx, {
+        key, kind: 'sim', cardKind: 'sim', live: false,
+        chip: () => ({ tile: glyph('smart-weapon', '', 40, 'Battle'), small: glyph('smart-weapon', '', 32, 'Battle'), name: f.name || 'BATTLE', sub: (f.kind === 'result' ? 'RESULT' : f.kind === 'invite' ? 'INVITE' : 'CHALLENGE') + ' · ' + K.up(f.difficulty || '—'),
+          read: put(el('span', 'cc-res'), Array.isArray(f.units) ? K.L(f.units.join(' V '), null) : null, old ? K.L(K.ago(Number(m.ts)) + ' OLD', 'hint') : null, K.B(stateOf[0], stateOf[1])), verb: st.view ? null : openBtn() }),
+        card: () => {
+          const out = [props(Array.isArray(f.units) ? res('smart-weapon', f.units.join(' V '), null, 'units') : null, res(null, K.up(f.difficulty || '—'), f.difficulty === 'hard' ? 'warning' : null, 'rules'))];
+          out.push(K.kv(f.kind === 'result' ? 'RESULT' : f.kind === 'invite' ? 'INVITE' : 'CHALLENGE', K.up(f.difficulty || '—')));
+          if (out0) out.push(K.kv(K.up(out0.verdict || 'RESULT'), K.up((out0.time || '—') + ' · LOST ' + K.num(out0.lost)), out0.winner === 'player' ? 'primary' : 'destructive'));
+          const v = st.view, acts = el('div', 'cc-actrow');
+          if (st.busy) out.push(K.loading('READING'));
+          if (v) {
+            const roles = window.ConsoleSimulationRoles ? window.ConsoleSimulationRoles(v) : [], best = (v.ladder || [])[0];
+            if (v.live && v.live.state) out.push(K.kv('MATCH', K.up(v.live.state)));
+            if (best) out.push(K.kv('BEST', K.up(ctx.nameOf(best.name || best.sender, best.player_id, best.sender === v.me) + ' · ' + ((best.outcome && best.outcome.time) || '—'))));
+            if (!roles.length) out.push(K.empty('NOT OPEN TO YOU'));
+            for (const r of roles) { const b = verb(labels[r], () => role(r, b)); acts.append(b); }
+          } else put(acts, put(el('div', 'cc-planwrap'), plan((old ? 'SEE BATTLE' : 'OPEN') + ' · ' + K.up(f.name || 'BATTLE'), read, { icon: 'smart-weapon', key: 'open', mod: old ? 'secondary' : 'primary', off: st.busy })));
+          out.push(acts);
+          if (st.opened) out.push(K.tight(K.ic('success', 'sm', 'accent-primary'), K.L(st.opened, 'primary')));
+          if (st.err) out.push(K.failed(st.err));
+          return out;
+        },
+        menu: () => [[old ? 'SEE BATTLE' : 'OPEN ' + K.up(f.name || 'BATTLE'), read]].concat(PLAYER.test(from) && from !== me() ? [['MESSAGE ' + K.up(ctx.whoOf(m)), () => nav('#comms/dm/' + encodeURIComponent(from))]] : []),
+      });
+      node.dataset.sim = stateOf[2];
+      return node;
+    }
+    /* G1: an ask for power: who, what they need, where it lands; ADD POWER where you may add it; ANSWERED once closed. */
+    function askUnit(m) {
+      const a = m.power_ask, key = m.event_id + '|ask';
+      const answered = () => (ctx.msgs() || []).some(x => x.power_ask && x.power_ask.kind === 'done' && x.power_ask.ask === m.event_id);
+      const stE = () => (!answered() && !m.self && S.powerAskState ? want('askstate', 20000, () => S.powerAskState()) : null);
+      const mine = () => { const e = stE(); return e && e.v && Array.isArray(e.v.answerable) ? e.v.answerable.find(x => x && x.event_id === m.event_id) || null : null; };
+      /* ADD POWER: Needs you's own prefilled ticket where needs.js is loaded, else the player card's (ES.addPower). */
+      const add = () => { const x = mine(); if (!x) return null;
+        if (!window.NeedsView || !window.NeedsView.addPower) return () => ctx.es.addPower(x.player_id, x.name || ctx.whoOf(m));
+        return () => window.NeedsView.addPower({ kind: 'power_ask', subject: { kind: 'player', id: x.player_id, label: x.name || ctx.whoOf(m) }, since_ms: x.at_ms,
+          plan: { label: 'Add power', act: 'feed_player', args: { player_id: x.player_id, substation_id: x.substation_id, need_mw: x.need_mw, short_mw: x.short_mw, add_mw: x.add_mw, ask_event: x.event_id } } }); };
+      return unit(ctx, {
+        key, kind: 'power_ask', cardKind: 'power_ask',
+        chip: () => { const go = add();
+          return { tile: glyph('unpowered', 'mate', 40, 'Asks for power'), small: glyph('unpowered', 'mate', 32, 'Asks for power'), name: 'ASKS FOR POWER', tone: 'warning', sub: K.up(ctx.whoOf(m)),
+            read: put(el('span', 'cc-res'), K.sic('energy'), K.L('NEEDS ' + watts(a.need_mw), 'primary'), Number(a.short_mw) > 0 ? K.L(' · SHORT BY ' + watts(a.short_mw), 'warning') : null),
+            verb: answered() ? K.B('ANSWERED') : go ? verb('ADD POWER', go, 'primary', 'unpowered') : null }; },
+        card: () => {
+          const go = add();
+          return [K.kv('NEEDS', K.LN(K.watts(Number(a.need_mw)), 'primary')), Number(a.short_mw) > 0 ? K.kv('SHORT BY', K.LN(K.watts(Number(a.short_mw)), 'warning')) : null,
+            K.kv('STATION', K.link(a.station, () => Shell.open(a.station))),
+            put(el('div', 'cc-actrow'), panel('beacon', 'STATION', () => Shell.open(a.station)), put(el('div', 'cc-planwrap'), answered() ? K.B('ANSWERED') : go ? plan('ADD POWER · ' + watts(a.need_mw) + ' · ' + place(a.station), go, { icon: 'unpowered', key: 'add-power' }) : null))];
+        },
+        menu: () => [['STATION ' + place(a.station), () => Shell.open(a.station)]].concat(PLAYER.test(a.player || '') && a.player !== me() ? [['MESSAGE ' + K.up(ctx.whoOf(m)), () => nav('#comms/dm/' + encodeURIComponent(a.player))]] : []),
+      });
+    }
+
+    /* ── The unfurl rules (approved 2026-09-29) ── */
+    const idsIn = text => { const out = [], re = /(^|[^\w-])((?:10|11|[0-59])-\d{1,9})(?![\w-])/g; let x; while ((x = re.exec(String(text || '')))) { if (!out.includes(x[2])) out.push(x[2]); re.lastIndex = x.index + x[0].length; } return out; };
+    const machine = m => !!(m && m.work && m.work.kind !== 'offer');
+    const WINDOW_MS = 15 * 60000;
+    /* What a message unfurls: each NEW object it names (not the room's own, not one named in the eight messages or
+       fifteen minutes above), three at most; never for a machine line or a message whose frame is its card. */
+    function unfurl(m) {
+      if (!m || machine(m) || m.ping || m.invite || m.power_ask || m.sim) return [];
+      const all = (ctx.msgs() || []).filter(x => x && !x.local && !machine(x)).sort((a, b) => a.ts - b.ts), i = all.indexOf(m), above = new Set();
+      for (let j = i - 1, n = 0; j >= 0 && n < 8; j--, n++) { if (Math.abs(Number(m.ts) - Number(all[j].ts)) > WINDOW_MS) break; for (const id of idsIn(all[j].body)) above.add(id); }
+      const own = ctx.own();
+      return idsIn(m.body).filter(id => id !== own && !above.has(id) && card0(id)).slice(0, 3);
+    }
+    /* A message that is only ids, each of which unfurls, is said by its chips alone. */
+    function bare(m) {
+      const body = String((m && m.body) || '').trim();
+      if (!body || !/^(?:(?:10|11|[0-59])-\d{1,9}[\s,;·]*)+$/.test(body)) return false;
+      const ids = idsIn(body), drawn = unfurl(m);
+      return ids.length > 0 && ids.length <= 3 && ids.every(id => drawn.includes(id));
+    }
+
+    return {
+      unit: objectUnit,
+      ping: m => (m.ping && m.ping.kind === 'rally' ? rallyUnit(m) : pingUnit(m)),
+      rally: rallyUnit, work: workUnit, sim: simUnit, ask: askUnit,
+      unfurl, bare,
+    };
+  }
+
+  window.ChatCards = { context, refresh, lasts, span, _memo: memo, _open: OPEN };
+})();

@@ -6,16 +6,18 @@ const start = (fix, fixtures = ['shared']) => boot({ hash: '#sim', rooms: ['sim'
 const floats = w => [...w.document.querySelectorAll('.sx-float')];
 const txt = n => (n ? n.textContent.replace(/\s+/g, ' ').trim() : '');
 // An act by its words, or a need by the verb its row carries (the whole row is the link).
-const press = async (w, root, label) => { const a = [...root.querySelectorAll('a')].find(x => x.textContent.trim() === label) || [...root.querySelectorAll('a.sx-row')].find(x => x.dataset.verb === label); if (!a) throw Error('no action ' + label + ' in: ' + txt(root)); a.click(); await settle(w, 60); };
+const press = async (w, root, label) => { const a = [...root.querySelectorAll('a')].find(x => x.textContent.trim() === label) || [...root.querySelectorAll('a[data-verb]')].find(x => x.dataset.verb === label); if (!a) throw Error('no action ' + label + ' in: ' + txt(root)); a.click(); await settle(w, 60); };
 const openIt = async w => { w.document.getElementById('sx-alerts').click(); await settle(w, 100); return floats(w)[0]; };
 
 let w = await start();
 check('the triangle counts the real rows', w.document.getElementById('sx-alerts').textContent.trim() === '3');
 let p = await openIt(w), t = txt(p);
-check('each need: a title, one line of detail, one act', /NEEDS YOU · 3/.test(t) && /RAID ON US · OYMOP MAJORKESTREL AT OYMOP MAJOR · SHIELD 40URGENTMAP2 MIN/.test(t) && /SUBSTATION · 4-7MIRA \+ 2 REPLICANTS HAVE NO POWER · STATION 4-7 · SHARE 1\.5KWFEED/.test(t) && /MIRA · 1-55ASKS TO JOIN ORBITAL HYDROAPPROVEDENY/.test(t), t);
+check('each need: a title, one line of detail, one act', /NEEDS YOU · 3/.test(t) && /RAID ON US · OYMOP MAJORKESTREL AT OYMOP MAJOR · SHIELD 40MAPURGENT2 MIN/.test(t) && /SUBSTATION · 4-7MIRA \+ 2 REPLICANTS HAVE NO POWER · STATION 4-7 · SHARE 1\.5KWFEED/.test(t) && /MIRA · 1-55ASKS TO JOIN ORBITAL HYDROAPPROVEDENY/.test(t), t);
 {
-  const rows = [...p.querySelectorAll('a.sx-row')], raid = rows[0], dark = rows[1];
-  check('the row itself is the link: one control, named in full', rows.length === 4 && raid.getAttribute('role') === 'button' && !raid.querySelector('a') && /^Urgent, Raid on us · Oymop Major, Kestrel at Oymop Major · shield 40, Oymop Major · 2-223, waiting 2 MIN, MAP$/.test(raid.getAttribute('aria-label')) && raid.title === 'Oymop Major · 2-223', raid.getAttribute('aria-label'));
+  const rows = [...p.querySelectorAll('a.sx-row')], raid = p.querySelector('.sx-row.sx-urgent'), dark = rows[0], go = raid && raid.querySelector('a.sui-screen-btn');
+  check('the row itself is the link: one control, named in full', rows.length === 3 && rows.every(r => r.getAttribute('role') === 'button' && !r.querySelector('a')), rows.length);
+  /* #86: the urgent act is a real button inside its row (the panel's one primary), the row a box, never a link around it; URGENT and the age under it. */
+  check('#86 the urgent need\'s act is the panel\'s primary button, named in full, in a row that is not a link', !!go && raid.tagName === 'DIV' && raid.querySelectorAll('a').length === 1 && go.classList.contains('sui-mod-primary') && go.textContent === 'MAP' && /^Urgent, Raid on us · Oymop Major, Kestrel at Oymop Major · shield 40, Oymop Major · 2-223, waiting 2 MIN, MAP$/.test(go.getAttribute('aria-label')) && raid.title === 'Oymop Major · 2-223' && /^URGENT2 MIN$/.test(go.parentElement.lastChild.textContent), go && go.getAttribute('aria-label'));
   check('severity is marked: urgent rows are set off from the rest', raid.classList.contains('sx-bad') && /URGENT/.test(raid.textContent) && dark.classList.contains('sx-warn') && !/URGENT/.test(dark.textContent));
   check('a row with no start time shows no age', !/MIN|\d S\b/.test(dark.textContent), dark.textContent);
   const one = { key: 'dark:4-1', kind: 'dark', room: 'industry', subject: { kind: 'substation', id: '4-1' }, title: 'Substation · 4-1', reason: 'share 7.38KW · 1-4384 dark', plan: { label: 'Feed 4-1', act: 'feed', args: { substation_id: '4-1' }, key: 'open' } };
@@ -71,8 +73,10 @@ check('ALL EVENTS goes to history', w.location.hash === '#lab/history');
 p = await openIt(w);
 await press(w, p, 'HOLD ALL · STOPS 3');
 let ticket = floats(w).at(-1);
-check('holding everything is a ticket that names the orders', /HOLD ALL ORDERS/.test(txt(ticket)) && /STOPS3 ORDERS/.test(txt(ticket)) && /HARVESTHOLDS/.test(txt(ticket)) && /BUILDHOLDS/.test(txt(ticket)) && /RAIDHOLDS/.test(txt(ticket)) && !/(SWEEP|PATROL)HOLDS/.test(txt(ticket)) && /KEEPS ITS STATE2 ORDERS · SWEEP · PATROL/.test(txt(ticket)) && /STILL RUNSACTS YOU PRESS · AGENT ACTS/.test(txt(ticket)) && calls(w, 'mcp_orders_hold').length === 0, txt(ticket));
-await press(w, ticket, 'HOLD ALL'); await settle(w, 120);
+/* #89: HOLDS · 3 with the names in body text, two columns; no column of identical HOLDS; the verb carries the count. */
+{ const names = ticket.querySelector('.sx-hold-names'), tags = [...ticket.querySelectorAll('.sui-section-tag')].map(x => x.textContent);
+  check('#89 holding everything: HOLDS · 3, each Order by name in two columns, then what keeps its state and what still runs', ticket.getAttribute('aria-label') === 'Hold all Orders' && tags.join('|') === 'HOLDS · 3|KEEPS ITS STATE · 2|STILL RUNS' && !!names && names.style.gridTemplateColumns === 'repeat(2, minmax(0, 1fr))' && [...names.children].map(x => x.textContent).join('|') === 'HARVEST|BUILD|RAID' && ![...names.children].some(x => /sui-text-(warning|hint)/.test(x.className)) && !/HOLDS(HARVEST|BUILD|RAID)|(HARVEST|BUILD|RAID)HOLDS/.test(txt(ticket)) && !/(SWEEP|PATROL)\s*\|/.test([...names.children].map(x => x.textContent).join('|')) && /KEEPS ITS STATE · 2SWEEP · PATROL/.test(txt(ticket)) && /STILL RUNSACTS YOU PRESS · AGENT ACTS/.test(txt(ticket)) && calls(w, 'mcp_orders_hold').length === 0, txt(ticket)); }
+await press(w, ticket, 'HOLD ALL · STOPS 3'); await settle(w, 120);
 check('each running order is held in turn', calls(w, 'mcp_orders_hold').map(c => c.args.scope.ids.join()).join(' ') === 'harvest build raid', JSON.stringify(calls(w, 'mcp_orders_hold')));
 check('the ticket says what landed', /3 ORDERS HELD/.test(txt(floats(w).at(-1))), txt(floats(w).at(-1)));
 await press(w, floats(w).at(-1), 'DONE'); await settle(w, 80);
@@ -83,7 +87,7 @@ check('running is read again after the hold; nothing is left to hold', /ORDERS0 
 w = await start({ mcp_orders_hold: a => { if (a.scope.ids[0] === 'build') throw new Error('signer paused'); return { held: a.scope.ids, newly: a.scope.ids }; } });
 p = await openIt(w);
 await press(w, p, 'HOLD ALL · STOPS 3');
-await press(w, floats(w).at(-1), 'HOLD ALL'); await settle(w, 120);
+await press(w, floats(w).at(-1), 'HOLD ALL · STOPS 3'); await settle(w, 120);
 check('a refusal is shown with what was already held', /1 HELD, THEN: SIGNER PAUSED/.test(txt(floats(w).at(-1))), txt(floats(w).at(-1)));
 
 // each running read is optional
@@ -250,9 +254,9 @@ check('route followed', w.location.hash === '#armada/orders/raid');
   };
   const we = await start(fix);
   let pe = await openIt(we); await settle(we, 80);
-  const te = txt(pe), verbs = [...pe.querySelectorAll('a.sx-row')].map(r => r.dataset.verb);
+  const te = txt(pe), verbs = [...pe.querySelectorAll('.sx-row[data-verb]')].map(r => r.dataset.verb);
   check('E: the new kinds are rows with their one verb', JSON.stringify(verbs) === JSON.stringify(['FIRE', 'GUARD', 'RENEW', 'POWER ON', 'ACTIVATE', 'EXPLORE', 'ACCEPT', 'REBUILD', 'MOVE', 'INFUSE']) && /TIDEWRIGHT INVITES YOU/.test(te) && /DECLINE/.test(te), JSON.stringify(verbs));
-  const open = async verb => { const f = floats(we); if (!f.length || !f[0].querySelector('a.sx-row')) pe = await openIt(we); else pe = f[0]; await press(we, pe, verb); await settle(we, 120); return floats(we).at(-1); };
+  const open = async verb => { const f = floats(we); if (!f.length || !f[0].querySelector('.sx-row[data-verb]')) pe = await openIt(we); else pe = f[0]; await press(we, pe, verb); await settle(we, 120); return floats(we).at(-1); };
   const sign = async (tk, verb) => { await press(we, tk, verb); await settle(we, 120); const done = floats(we).at(-1); const out = txt(done); if ([...done.querySelectorAll('a')].some(a => a.textContent.trim() === 'DONE')) await press(we, done, 'DONE'); else if ([...done.querySelectorAll('a')].some(a => a.textContent.trim() === 'CANCEL')) await press(we, done, 'CANCEL'); await settle(we, 60); return out; };
   let tk = await open('FIRE');
   check('E: FIRE opens the counter shot, prefilled from the plan: shooter, target, weapon, health, the charge it empties', /FIRE ON FRIGATE 5-901/.test(txt(tk)) && /SHOOTER5-44/.test(txt(tk)) && /ITS HEALTH3 → 1/.test(txt(tk)) && /CHARGE3 · HAVE 4 · EMPTIES/.test(txt(tk)) && we.location.hash === '#sim', txt(tk));
@@ -286,18 +290,18 @@ check('route followed', w.location.hash === '#armada/orders/raid');
   check('E: an invitation made anywhere: ACCEPT opens the one accept ticket: station, share swap, no fee, only you', /JOIN TIDEWRIGHT/.test(txt(tk)) && /STATION4-9/.test(txt(tk)) && /FEENONE/.test(txt(tk)) && /WHO MOVESONLY YOU/.test(txt(tk)) && calls(we, 'terminal_guild_admin_preview').at(-1).args.action === 'accept_invite', txt(tk));
   await sign(tk, 'JOIN');
   check('E: …signing it accepts as you', calls(we, 'terminal_guild_admin').at(-1).args.action === 'accept_invite' && calls(we, 'terminal_guild_admin').at(-1).args.guildId === '0-2');
-  pe = floats(we)[0] && floats(we)[0].querySelector('a.sx-row') ? floats(we)[0] : await openIt(we);
+  pe = floats(we)[0] && floats(we)[0].querySelector('.sx-row[data-verb]') ? floats(we)[0] : await openIt(we);
   await press(we, pe, 'DECLINE'); await settle(we, 120);
   check('E: DECLINE beside it opens the decline ticket', calls(we, 'terminal_guild_admin_preview').at(-1).args.action === 'decline_invite' && /DECLINE INVITATION/.test(txt(floats(we).at(-1))));
   await press(we, floats(we).at(-1), 'CANCEL'); await settle(we, 60);
-  pe = floats(we)[0] && floats(we)[0].querySelector('a.sx-row') ? floats(we)[0] : await openIt(we);
+  pe = floats(we)[0] && floats(we)[0].querySelector('.sx-row[data-verb]') ? floats(we)[0] : await openIt(we);
   await press(we, pe, 'MOVE'); await settle(we, 60);
   check('E: a jailed reactor opens the move form for that reactor and you', we.location.hash === '#energy/power/move/3-12/1-194', we.location.hash);
   pe = await openIt(we); await press(we, pe, 'REBUILD'); await settle(we, 60);
   check('E: structs lost (Rebuild off) opens the map of the planet, where the slots are built', calls(we, 'mcp_raid_view_open').at(-1)?.args.planetId === '2-223');
   /* A refusal from the mirror is shown in the ticket, with nothing to press. */
   we.__FIX__.mcp_ticket_preview = () => ({ refusal: { words: 'Charge 1 of 3: not ripe' } });
-  pe = floats(we)[0] && floats(we)[0].querySelector('a.sx-row') ? floats(we)[0] : await openIt(we);
+  pe = floats(we)[0] && floats(we)[0].querySelector('.sx-row[data-verb]') ? floats(we)[0] : await openIt(we);
   await press(we, pe, 'FIRE'); await settle(we, 120);
   tk = floats(we).at(-1);
   check('E: a refusal is shown in the backend\'s words, nothing to sign', /CHARGE 1 OF 3: NOT RIPE/.test(txt(tk)) && ![...tk.querySelectorAll('a')].some(a => a.textContent.trim() === 'FIRE'), txt(tk));

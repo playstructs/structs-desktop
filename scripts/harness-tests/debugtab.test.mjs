@@ -218,11 +218,12 @@ async function boot(opts = {}) {
   t.d.getElementById('nav-item-fleet').classList.add('sui-mod-active');
   t.d.getElementById('nav-item-account').classList.add('sui-mod-active');
   t.tab().click();
-  await until(() => t.root() && /All running/.test(words(t.root())) && /0\.1\.524/.test(words(t.root())) && /On/.test(words(t.root())));
+  await until(() => t.root() && /1 connecting/.test(words(t.root())) && /0\.1\.524/.test(words(t.root())) && /On/.test(words(t.root())));
   const page = words(t.root());
   check('opening it marks it active and clears both nav groups', t.tab().classList.contains('sui-mod-active') && !t.d.querySelector('#nav-item-fleet.sui-mod-active, #nav-item-account.sui-mod-active'));
   check('it replaces the webapp\'s page in the menu body', t.root().parentNode === t.d.getElementById('menu-page-body-content') && !t.d.getElementById('webapp-page'));
-  check('status line: ALL RUNNING (a solid badge) and the app version', t.rows()[0] === 'All running Structs Desktop 0.1.524' && !!t.root().querySelector('.sui-badge.sui-mod-solid'), t.rows()[0]);
+  /* #92: the verdict is ok but Messages is still connecting: the head badge names it, never ALL RUNNING over it. */
+  check('#92 status line: a connection not live yet is named on the head badge (warning), with the app version', t.rows()[0] === '1 connecting Structs Desktop 0.1.524' && t.root().querySelector('.sui-badge').classList.contains('sui-mod-warning') && !t.root().querySelector('.sui-badge.sui-mod-solid'), t.rows()[0]);
   check('sections, in the design\'s order: YOU · CONNECTIONS · AGENT ACCESS', [...t.root().querySelectorAll('.sui-section-tag')].map(words).join(' · ') === 'You · Connections · Agent access');
   check('YOU: player, address, guild, planet, block', ['Player ' + HOSTILE + ' 1-194', 'Address structs1q8…f2a Copy', 'Guild Orbital Hydro 0-1', 'Planet Dockside 2-223', 'Block 2,612,440'].every((r) => t.rows().includes(r)), t.rows().join(' | '));
   check('…a player\'s own name is text, never markup', !t.w.__PWN__ && !t.root().querySelector('img'));
@@ -317,6 +318,9 @@ async function boot(opts = {}) {
   check('…and on its connection: the app\'s own words, amber or red', t.rows().includes('Guild service login failing · reads on relay 1') && t.rows().includes('Chain node stalled · 40 blocks behind')
     && t.root().querySelector('[data-system-conn="relay2"]').classList.contains('sui-mod-warning') && t.root().querySelector('[data-system-conn="relay1"]').classList.contains('sui-mod-destructive')
     && t.rows().includes('Game stream Unavailable') && t.rows().includes('Messages Signed out'), t.rows().join(' | '));
+  /* #92: every connection live → ALL RUNNING, solid (and only then). */
+  t.listeners['status-changed'][0]({ payload: STATUS({ parts: STATUS().parts.map(p => (p.key === 'comms' ? Object.assign({}, p, { words: ['3 rooms'] }) : p)) }) });
+  check('#92 every connection live: ALL RUNNING, solid', t.rows()[0] === 'All running Structs Desktop 0.1.524' && !!t.root().querySelector('.sui-badge.sui-mod-solid'), t.rows()[0]);
 
   console.log('\n— leaving');
   t.d.getElementById('nav-item-guild').click();   // the human leaves

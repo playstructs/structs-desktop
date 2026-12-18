@@ -868,7 +868,11 @@
   }
 
   /* ── The ticket: every act that signs goes through one panel ────────────
-     opts: {title, rows: [[k, v, tone]], verb, tone, note, refused, sign: async () => result}.
+     opts: {title, rows: [[k, v, tone]], verb, tone, note, refused, sign: async () => result,
+            groups?: [[tag, rows]] (more tagged cards after the first: TARGET · PLAN · RACE · COST), gcols?: n (cards across),
+            verbOf?: () => words (the commit's label, read again on each input/change in the ticket), cancel?: the dismiss link's words,
+            lead?: node (what stands above the rows: the pick, when the pick is the choice), label?: the dialog's name
+            when the first card's tag is not it}. A row may be a node (full width; dataset.lines its height in lines).
      Nothing is sent until the player presses the verb; a refusal stays on the
      ticket in its own words. `refused` is a preview the backend already turned
      down: its words are shown and there is no verb to press. Resolves true when signed. */
@@ -885,9 +889,22 @@
   function ticketHeight(opts) {
     const per = Math.max(18, Math.round(30 * ((opts.w || 300) / 300)));
     /* A row is as tall as the taller of its two sides: the value beside its label, or the label wrapped in its 45%. */
-    const lines = (opts.rows || []).filter(Boolean).reduce((n, r) => { const k = String(r[0] == null ? '' : r[0]).length, v = String(r[1] && r[1].nodeType ? r[1].textContent : r[1] == null ? '' : r[1]).length; return n + Math.max(1, Math.ceil(v / Math.max(8, per - Math.min(k, 13))), Math.ceil(k / 13)); }, 0);
+    const lines = (opts.rows || []).filter(Boolean).reduce((n, r) => { if (r.nodeType) return n + (Number(r.dataset && r.dataset.lines) || Math.max(1, Math.ceil(String(r.textContent || '').length / per))); const k = String(r[0] == null ? '' : r[0]).length, v = String(r[1] && r[1].nodeType ? r[1].textContent : r[1] == null ? '' : r[1]).length; return n + Math.max(1, Math.ceil(v / Math.max(8, per - Math.min(k, 13))), Math.ceil(k / 13)); }, 0);
     const note = opts.note ? 14 + Math.ceil(String(opts.note).length / 52) * 12 : 0, refused = opts.refused ? 34 + Math.ceil(String((opts.refused && opts.refused.message) || opts.refused).length / 40) * 8 : 0;
-    return Math.max(150, 132 + lines * 18 + note + refused);
+    /* Each further group is its own tagged card (its tag and padding ~30), its rows counted as the first card's are;
+       laid gcols across, the groups' rows share the height. A lead (the pick) is ~40 more. */
+    const groups = ticketGroups(opts), gcols = Math.max(1, Number(opts.gcols) || 1);
+    const more = groups.length ? Math.ceil(groups.reduce((n, g) => n + ticketHeight({ w: (opts.w || 300) / gcols, rows: g[1] }) - 132 + 30, 0) / gcols) : 0;
+    return Math.max(150, 132 + lines * 18 + note + refused + more + (opts.lead ? 40 : 0));
+  }
+  /* opts.groups: [[tag, rows], …] — more cards after the first, each tagged (TARGET · PLAN · RACE · COST). */
+  const ticketGroups = opts => (Array.isArray(opts.groups) ? opts.groups.filter(g => Array.isArray(g) && Array.isArray(g[1]) && g[1].some(Boolean)) : []);
+  /* One tagged card of ticket rows. */
+  function ticketCard(title, rows, note) {
+    /* A row may be a node of its own (names in two columns, a line of words): it takes the card's whole width. */
+    const card = K.sec(K.up(title), ...(rows || []).filter(Boolean).map(r => r.nodeType ? r : ticketRow(K.kv(K.up(r[0]), r[1] && r[1].nodeType ? r[1] : K.up(r[1]), r[2]))), note ? K.P(note) : null);
+    card.classList.add('sx-ticket-rows');
+    return card;
   }
   function ticket(opts) {
     return new Promise(resolve => {
@@ -896,7 +913,7 @@
         /* Tall enough for its rows as they wrap (a value is never cut); past the window's height the rows scroll
            and the verb stays in view. opts.w widens a ticket whose values are long. */
         w: opts.w || 300, h: ticketHeight(opts), scrim: true,
-        label: String(opts.title || 'Confirm'),
+        label: String(opts.label || opts.title || 'Confirm'),
         onClose: () => resolve(done),
         render(fit, close) {
           const status = K.col();
@@ -909,21 +926,37 @@
               /* What the backend says it did, a planet in its words said by name (K.places.words). */
               const told = K.places.words((r && (r.message || r.summary)) || 'sent');
               status.replaceChildren(K.alert(K.up(told), 'default', 'success'));
-              say(String(opts.title || '') + ': ' + told);
+              say(String(opts.label || opts.title || '') + ': ' + told);
               go.replaceWith(K.btn('DONE', 'secondary', close));
             } catch (e) {
               status.replaceChildren(K.failed(e));
-              say(String(opts.title || '') + ' refused: ' + String((e && e.message) || e));
+              say(String(opts.label || opts.title || '') + ' refused: ' + String((e && e.message) || e));
               K.disable(go, false);
             }
           });
-          const card = K.sec(K.up(opts.title), ...(opts.rows || []).filter(Boolean).map(r => ticketRow(K.kv(K.up(r[0]), r[1] && r[1].nodeType ? r[1] : K.up(r[1]), r[2]))), opts.note ? K.P(opts.note) : null);
-          card.classList.add('sx-ticket-rows');
+          /* opts.verbOf(): the commit's words read again on every input and change in the ticket (the plan on the
+             commit follows the fields: SEND 5 ALPHA TO TERN). */
+          if (typeof opts.verbOf === 'function') {
+            const relabel = () => { if (!go.isConnected) return; let t = null; try { t = opts.verbOf(); } catch (e) { t = null; } if (t && go.textContent !== String(t)) go.textContent = String(t); };
+            fit.addEventListener('input', relabel); fit.addEventListener('change', relabel); setTimeout(relabel, 0);
+          }
+          const first = ticketCard(opts.title, opts.rows, opts.note), groups = ticketGroups(opts);
+          /* Grouped rows (opts.groups): each group its own tagged card, all in one lane that scrolls as a whole,
+             opts.gcols across. opts.lead (a node: the pick, when the pick is the choice) stands above them. */
+          let card = first;
+          if (groups.length) {
+            card = K.col(first, ...groups.map(g => ticketCard(g[0], g[1])));
+            card.classList.add('sx-ticket-lane');
+            const gcols = Math.max(1, Number(opts.gcols) || 1);
+            if (gcols > 1) { card.classList.add('sx-ticket-cols'); card.style.gridTemplateColumns = 'repeat(' + gcols + ', minmax(0, 1fr))'; }
+          }
+          const lead = opts.lead && opts.lead.nodeType ? opts.lead : null;
+          if (lead) lead.classList.add('sx-ticket-lead');
           fit.parentElement.classList.add('sx-ticket');
           /* The estimate of its height is only that: once laid out, a ticket whose rows do not all show grows to
              hold them (up to the window), and stays centred. Past the window the rows scroll in their own lane. */
           const grow = () => {
-            const body = card.querySelector(':scope > .sui-data-card-body'), wrap = fit.closest('.sx-float'), root = $('sx-root');
+            const body = groups.length ? card : card.querySelector(':scope > .sui-data-card-body'), wrap = fit.closest('.sx-float'), root = $('sx-root');
             if (!body || !wrap || !wrap.isConnected) return;
             const short = body.scrollHeight - body.clientHeight;
             if (!(short > 0)) return;
@@ -935,17 +968,17 @@
           if (opts.refused) {
             const shut = K.btn('CLOSE', 'secondary', close);
             status.append(K.alert(opts.refused === true ? 'REFUSED' : K.up(String((opts.refused && opts.refused.message) || opts.refused)), 'destructive'));
-            say(String(opts.title || '') + ' refused' + (opts.refused === true ? '' : ': ' + String((opts.refused && opts.refused.message) || opts.refused)));
-            fit.append(card, status, K.sp(), K.row(K.sp(), shut));
+            say(String(opts.label || opts.title || '') + ' refused' + (opts.refused === true ? '' : ': ' + String((opts.refused && opts.refused.message) || opts.refused)));
+            fit.append(...(lead ? [lead] : []), card, status, K.sp(), K.row(K.sp(), shut));
             shut.focus();
             return;
           }
-          const cancel = K.link('CANCEL', close);
-          fit.append(card, status, K.sp(), K.row(cancel, K.sp(), go));
+          const cancel = K.link(opts.cancel || 'CANCEL', close);
+          fit.append(...(lead ? [lead] : []), card, status, K.sp(), K.row(cancel, K.sp(), go));
           /* The keys never start on the act that signs: they start in the ticket's first field, else on CANCEL
              (Enter there puts the ticket away; the verb is a deliberate Tab on). */
-          const first = card.querySelector('input:not([type="hidden"]), select, textarea');
-          (first || cancel).focus();
+          const field = (lead && lead.querySelector('input:not([type="hidden"]), select, textarea')) || card.querySelector('input:not([type="hidden"]), select, textarea');
+          (field || cancel).focus();
         },
       });
     });

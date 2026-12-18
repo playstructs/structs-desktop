@@ -105,6 +105,7 @@ html.sx-menu-only { --sx-size: 1; }
 .bx.sx-quiet { border-color: var(--border-subtle); }
 .bx.sx-warn { border-color: var(--text-warning); }
 .bx.sx-bad { border-color: var(--accent-destructive); }
+.bx.sx-urgent .sui-screen-btn { margin: 0; }
 .col { display: flex; flex-direction: column; min-width: 0; gap: var(--spacing-xs); }
 .col.sx-gap { gap: var(--spacing-md); }
 .col.sx-flush { gap: 0; }
@@ -119,6 +120,8 @@ html.sx-menu-only { --sx-size: 1; }
 .sx-sec.sx-flush > .sui-data-card-body > .ln:last-child { margin-block-end: var(--spacing-sm); }
 .sx-sec.sx-bad > .sui-section-tag { background-color: var(--accent-destructive); }
 .sx-sec.sx-bad > .sui-data-card-body { border-color: var(--accent-destructive); }
+/* A card inside the enemy theme wears the enemy's tag (colour by side; SUI themes the tag only for the player). */
+.sui-theme-enemy .sui-section-tag { background-color: var(--surface-enemy-inverted); color: var(--text-enemy-inverted); }
 .el { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .sx-body-text { color: var(--text-body); white-space: normal; }
 
@@ -367,6 +370,8 @@ a.bx.sx-row:hover { background: var(--surface-default); }
 /* Integration pass (2026-12-12): nothing runs off the edge of a narrow room.
    A reading read whole (K.whole): it wraps, in a row or in a table cell; a number is never cut. */
 .sx-whole { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
+/* An id never breaks at its hyphen (kit.js keepIds). */
+.sx-id { white-space: nowrap; overflow-wrap: normal; }
 .t td:has(> .sx-whole), .t th:has(> .sx-whole) { white-space: normal; height: auto; padding-top: 2px; padding-bottom: 2px; }
 /* A line of readings that wraps (K.flow). */
 .ln.sx-wrap { flex-wrap: wrap; row-gap: var(--spacing-xs); }
@@ -380,6 +385,11 @@ a.bx.sx-row:hover { background: var(--surface-default); }
 /* System: a way-in row whose state does not fit beside its name puts the state on a line of its own, whole. */
 .bx.sx-row.sx-door-row { flex-wrap: wrap; height: auto; row-gap: 0; padding-top: 2px; padding-bottom: 2px; }
 .bx.sx-row.sx-door-row > .sui-text-label:not(:first-child) { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
+/* System ▸ Switches (#99): one checkbox per switch; its name wraps (never cut), what it is set to keeps its words at the right. */
+.ln.sy-switch-row { min-height: 32px; gap: var(--spacing-sm); }
+.ln.sy-switch-row > .sy-switch { flex: 0 1 auto; min-width: 0; }
+.sy-switch label { white-space: normal; overflow-wrap: normal; }
+.ln.sy-switch-row > .sy-switch-set { flex: none; }
 /* A table wider than its room gives up the map doors first (K.table marks it). */
 .sx-no-planet .sx-planet-door { display: none; }
 /* The doors keep to the row's end: a row with one door lines up with the rows that have two. */
@@ -413,6 +423,25 @@ a.bx.sx-row.sx-door-row { padding-inline-end: 18px; }
 .sx-ticket-rows > .sui-data-card-body > :not(.sx-ticket-row) { grid-column: 1 / -1; }
 .sx-ticket-row > .sp { display: none; }
 .sx-ticket > .sx-fit > .sx-ticket-rows > .sui-data-card-body { flex: 0 1 auto; min-height: 0; overflow: hidden auto; scrollbar-gutter: stable; }
+.sx-ticket > .sx-fit > .sx-ticket-lead { flex: none; }
+/* Grouped ticket rows (Shell.ticket groups): the tagged cards in one lane that scrolls as a whole; each card as tall as its rows. */
+.sx-ticket > .sx-fit > .sx-ticket-lane { flex: 0 1 auto; min-height: 48px; overflow: hidden auto; scrollbar-gutter: stable; gap: var(--spacing-sm); align-items: stretch; }
+.sx-ticket > .sx-fit > .sx-ticket-lane.sx-ticket-cols { display: grid; column-gap: var(--spacing-md); align-items: start; }
+.sx-ticket-lane > .sx-ticket-rows { flex: none; min-width: 0; }
+.sx-ticket-lane > .sx-ticket-rows > .sui-data-card-body { overflow: visible; padding-block: var(--spacing-sm); }
+/* An option box (K.opt): its name, what it costs or changes, then its act on a line of its own, so a long line never runs under the act. */
+.bx.sx-opt { gap: 0; padding: var(--spacing-xs) var(--spacing-md); white-space: normal; align-items: stretch; }
+.bx.sx-opt > .sx-opt-text { white-space: normal; overflow-wrap: break-word; min-width: 0; }
+.bx.sx-opt > .ln.sx-opt-act { min-height: 16px; gap: var(--spacing-md); flex-wrap: wrap; }
+/* A right in a table cell (K.tick): the SUI checkbox at half size, so it sits in a row's height. */
+.sx-tick.sui-checkbox-container { flex: none; display: block; width: 16px; height: 16px; }
+.sx-tick > .sui-checkbox, .sx-tick > .sui-checkbox-display { width: 16px; height: 16px; }
+.sx-tick > .sui-checkbox { margin: 0; cursor: pointer; }
+.sx-tick > .sui-checkbox:disabled { cursor: default; }
+.sx-tick > .sui-checkbox-display { background-size: 100% 100%; image-rendering: pixelated; }
+.sx-tick > label { display: none; }
+/* ACTIONS: an act that destroys work stands apart, at the far end (K.objActs). */
+.sx-objacts > .sx-objacts-loss { margin-inline-start: var(--spacing-xl); }
 /* The way into a table row is a button in its first cell (K.rowDoor); the row itself stays a row. */
 .sx-row-door { display: inline-flex; align-items: center; gap: var(--spacing-sm); min-width: 0; max-width: 100%; cursor: pointer; }
 .t tbody tr.sx-row-acts { cursor: pointer; }
@@ -1058,3 +1087,260 @@ select.ob-lead { width: 100%; min-width: 0; }
 [data-layer] > .sui-input-stepper { flex: none; }
 [data-layer] > :first-child { flex: none; width: 96px; }
 [data-layer] > :nth-child(3) { flex: none; width: 48px; }
+/* ── Record (dossier.js, objects.js, awards.js), round 4 · prefix ds- ── */
+/* VERSUS: the rival's column draws in the alarm tone, pips included (you are the accent). */
+.sx-award-side.ds-rival > .sx-award-pips > i.sx-on { background: var(--accent-destructive); }
+/* An id in a ticket value never breaks across lines (GANNET-012, 5-2219); the words around it wrap. */
+.ds-id { white-space: nowrap; }
+/* A label over a value that wraps whole (a rank change's rights, by group): never cut, never past its box. */
+.col.ds-kvw { align-self: stretch; min-width: 0; }
+.ds-wrap { white-space: normal; overflow-wrap: break-word; min-width: 0; text-align: start; }
+.sx-ticket-value .ds-kvw, .sx-ticket-value .ds-wrap { text-align: end; }
+
+/* ── Guild, port round 4 (2026-12-17): room-guild.js · invites.js, prefix gd- ─────────────────────────────── */
+/* LIVE NOW: a raid is two lines, who · where · by whom · the race over its answers, which are screen buttons at the
+   line's end (they wrap under each other before anything is cut). */
+.gd-live { gap: 0; padding-block: 1px; min-width: 0; }
+.gd-live + .gd-live { border-top: 1px solid var(--border-subtle); margin-top: var(--spacing-xs); padding-top: var(--spacing-xs); }
+.ln.gd-liveacts { justify-content: flex-end; column-gap: var(--spacing-sm); min-height: 20px; }
+.gd-liveacts > .sui-screen-btn { margin: 0; flex: none; }
+/* A member row that can never be picked: its box shut. */
+.gd-pick:disabled { cursor: not-allowed; }
+/* Their side of a page: the card's tag in the enemy's inverted pair (sui.css draws no enemy section tag). */
+.sx-sec.gd-them > .sui-section-tag { background-color: var(--surface-enemy-inverted); color: var(--text-enemy-inverted); }
+/* JOIN NOW and ASK, side by side: each card's button at its own foot. */
+.sx-grid.gd-ways { align-items: stretch; }
+.gd-way > .sui-data-card-body { flex: 1 1 auto; }
+.gd-way > .sui-data-card-body > .sui-screen-btn { margin: var(--spacing-xs) 0 0; white-space: normal; }
+/* A send's amount and the picked coin's unit after it, on their own row. */
+.ln.gd-amount { gap: var(--spacing-sm); min-width: 0; }
+.ln.gd-amount > .sui-input-text { flex: 1 1 auto; min-width: 0; }
+.ln.gd-amount > .sui-text-label { flex: none; }
+/* Inviting: the act at the foot of the right column, after RANK and MAY DO. */
+.gd-inviteact > .sui-screen-btn { margin: 0; white-space: normal; }
+
+/* ── Energy, round 4 (2026-12-17): room-energy.js, energy-power.js, energy-grid.js, prefix en- ── */
+/* A source on the flow: its name over its figure, the name broken between its words (two lines at most), never cut. */
+.en-at .en-in.en-stack > :first-child { white-space: normal; overflow: visible; text-overflow: clip; text-align: end; overflow-wrap: normal; }
+/* A thing worth doing: what it is is read whole; only its quiet reason gives way (its words on its title). */
+.ln.en-move > .sui-text-label:not(.sui-text-hint) { flex-shrink: 0; overflow: visible; }
+.ln.en-move > a { flex: none; }
+/* Our own trouble in its own box: the warning colour on the card's tag and border (sui.css draws no warning tag). */
+.sx-sec.en-warn > .sui-section-tag { background-color: var(--text-warning); }
+.sx-sec.en-warn > .sui-data-card-body { border-color: var(--text-warning); }
+/* An allocation that feeds nobody: one line that wraps whole words, its CONNECT kept at the end. */
+.ln.en-loose { row-gap: 0; min-height: 22px; }
+.ln.en-loose > a:last-child { flex: none; }
+/* KIND's radios in a table cell: the label is the kind's name, read whole; an agreement's name stands where its label would. */
+.t td > .sui-radio-container.en-kind { white-space: nowrap; }
+.t td > .en-kind-none { padding-inline-start: 24px; }
+/* MORE / LESS: one pair of radios, the second onto the next line before either is cut. */
+.ln.en-moreless { gap: 0 var(--spacing-md); align-self: stretch; }
+.ln.en-moreless > .sui-radio-container > label { white-space: normal; }
+/* A shut radio: SUI greys its label; it is not pressed. */
+.sui-radio-container.en-kind > .sui-radio:disabled ~ label, .en-moreless .sui-radio:disabled ~ label, .sui-radio[name="en-move-to"]:disabled ~ label { cursor: not-allowed; }
+
+/* ── Armada, round 4 (2026-12-17): room-armada.js, prefix ar- ── */
+/* #14 #21: a finished raid's outcome: the badge in a slot of its own width so the role words (RAIDING, DEFENDING) line up. */
+.ln.ar-outcome { gap: var(--spacing-sm); flex-wrap: wrap; row-gap: 0; min-width: 0; }
+.ar-outcome > .ar-outcome-slot { display: inline-flex; flex: none; min-width: 58px; }
+.ar-outcome > .sui-text-label { flex: none; white-space: nowrap; }
+.t td:has(> .ar-outcome), .ar-kv > .ar-v:has(> .ar-outcome) { white-space: normal; height: auto; }
+.ar-kv > .ar-v > .ar-outcome { display: inline-flex; justify-content: flex-end; }
+/* #17: the block said once, in its alert, and the way out (DOCTRINE) beside it. */
+.ln.ar-block { align-items: center; gap: var(--spacing-md); align-self: stretch; }
+.ln.ar-block > .sui-message-inline-alert { flex: 1 1 0; min-width: 0; }
+.ln.ar-block > .sui-screen-btn { flex: none; margin: 0; }
+/* #15: the RESPOND card's step is its button, the width of the card; what it does under it. */
+.sx-sec[data-respond] .sui-screen-btn.ar-step-btn { align-self: stretch; margin: var(--spacing-xs) 0 0; white-space: normal; text-align: center; }
+.sx-sec[data-respond] [data-step].ln { min-height: 16px; gap: var(--spacing-sm); }
+.ar-kv > .ar-v > .ln.sx-tight { display: inline-flex; gap: var(--spacing-xs); vertical-align: middle; }
+/* #18: Defend's guard cell: the hull's name, then its health as the battery at the cell's end (a chunk a point). */
+.t td > .ln.ar-guard { flex-wrap: wrap; row-gap: 0; column-gap: var(--spacing-xs); align-items: center; }
+.t td:has(> .ar-guard) { white-space: normal; height: auto; padding-top: 2px; padding-bottom: 2px; }
+.ar-guard > .ar-health { flex: none; margin-inline-start: auto; gap: var(--spacing-xs); align-items: center; }
+.ar-hbat.sui-battery { flex: none; }
+@container sx-room (max-width: 780px) {
+  .sx-grid.ar-order.ar-order-defend { grid-template-columns: minmax(0, 1fr) 204px !important; }
+  .sx-grid.ar-order.ar-order-defend > .ar-order-set { grid-row: auto; }
+}
+@container sx-room (max-width: 440px) {
+  .sx-grid.ar-order.ar-order-defend { grid-template-columns: minmax(0, 1fr) !important; }
+}
+/* #20: the siege ticket's PLAN · RACE · COST, each its own tagged card across the ticket under the target's rows. */
+select.ar-lead { max-width: 100%; min-width: 0; }
+/* ── Chat cards (2026-12-17): chat-cards.js, prefix cc- ─────────────────────────────────────────────────────────
+   The CHIP: the object's art tile · its name over one reading · the plan on a screen button · the menu door. It
+   wraps rather than cuts: the name breaks between words, and the acts drop under it, kept to the right, before the
+   name would be cut. The CARD is the chip opened in place: the art band, the alert line, labelled panel buttons and
+   one full-width plan button whose label breaks verb / cost. Teal = you and yours, red = them. */
+.cc-unit { display: flex; flex-direction: column; align-self: stretch; min-width: 0; margin-top: 2px; max-width: 480px; }
+.cc-chip, .cc-card { box-sizing: border-box; min-width: 0; border: 1px solid var(--border); background: var(--surface-default); }
+.cc-chip { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--spacing-xs) var(--spacing-md); padding: var(--spacing-xs); }
+.cc-chip.cc-opens { cursor: pointer; }
+.cc-chip.cc-opens:hover, .cc-chip.cc-opens:focus-within { background: var(--surface-player-highlight); }
+.cc-chip.cc-opens:active { border-color: var(--accent-primary); }
+.cc-chip.cc-them.cc-opens:active { border-color: var(--accent-destructive); }
+.cc-chip.cc-them, .cc-card.cc-them { border-color: var(--accent-destructive); }
+.cc-main { display: flex; flex-direction: column; gap: 2px; flex: 1 1 120px; min-width: 0; }
+.cc-main:focus-visible { outline: 1px solid var(--accent-primary); }
+.cc-title { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--spacing-sm); min-width: 0; }
+.cc-title > .sui-text-label, .cc-res > .sui-text-label, .cc-lv > .sui-text-label, .cc-alert > .sui-text-label { white-space: normal; overflow-wrap: break-word; min-width: 0; }
+/* #1: the name breaks only between its words (a word, hyphen and all, is one piece); the id is one piece too. */
+.cc-name > .cc-w { white-space: nowrap; }
+/* Too narrow for the verb's words beside the name: the verb keeps its icon (its words stay on its name and title). */
+.cc-chip.cc-tight .cc-verb > .cc-verb-words { display: none; }
+.cc-chip.cc-tight .cc-verb { padding: 0 var(--spacing-sm); }
+.cc-acts { display: flex; align-items: center; gap: var(--spacing-sm); flex: none; margin-left: auto; }
+.cc-acts > .sui-screen-btn, .cc-actrow > .sui-screen-btn { margin: 0; white-space: nowrap; gap: var(--spacing-xs); }
+.cc-acts > .sui-badge { white-space: nowrap; }
+.cc-doors { display: inline-flex; align-items: center; gap: var(--spacing-sm); }
+.cc-door, .cc-doors > .door { min-width: 16px; min-height: 16px; justify-content: center; }
+.cc-res { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-xs); min-width: 0; }
+.cc-res > .sui-icon, .cc-res > .sui-badge { flex: none; }
+/* The art: a still on its ambit's tile, a portrait, a shield, a glyph; pixel-sharp, framed square. */
+.cc-tile { position: relative; flex: none; box-sizing: border-box; overflow: hidden; display: inline-flex; align-items: center; justify-content: center; outline: 1px solid var(--border); background: var(--surface-default); image-rendering: pixelated; }
+.cc-tile > img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; max-width: none; image-rendering: pixelated; }
+.cc-tile.cc-them { outline-color: var(--accent-destructive); }
+.cc-tile.cc-face > .pp { outline: 0; }
+.cc-tile.cc-shield > img { left: 10%; top: 25%; width: 80%; height: 50%; }
+.cc-tile.cc-warn { outline: 1px dashed var(--text-warning); background: none; }
+.cc-tile.cc-open { outline: 1px dashed var(--accent-primary); background: none; }
+.cc-pips { position: absolute; left: 25%; right: 25%; top: 2px; z-index: 1; display: flex; gap: 1px; padding: 1px; background: var(--border-neutral-dark); }
+.cc-pip { flex: 1 1 0; height: 3px; background: var(--struct-health-bar-damage); }
+.cc-pip.cc-on { background: var(--struct-health-bar-health); }
+/* The menu, in flow under the chip or the card. */
+.cc-more { display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--border); border-top: 0; padding: var(--spacing-xs) var(--spacing-sm); }
+/* #20: the menu hangs from its chip, in the chip's own edge colour (red under a rival's). */
+.cc-unit.cc-them > .cc-more { border-color: var(--accent-destructive); }
+.cc-menu { display: flex; flex-direction: column; align-self: stretch; background: var(--surface-default); }
+a.cc-menu-row { min-height: 20px; padding: 0 var(--spacing-sm); border-top: 1px solid var(--border-subtle); text-decoration: none; }
+/* The card. */
+.cc-card { display: flex; flex-direction: column; gap: var(--spacing-sm); padding: var(--spacing-sm); }
+.cc-head { display: flex; align-items: center; gap: var(--spacing-md); }
+.cc-words { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; }
+.cc-words > .sui-text-label { white-space: normal; }
+.cc-band { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--spacing-sm) var(--spacing-md); align-self: stretch; }
+/* #3: the raid face-off keeps its three columns (them · the raid · us) on one row; a side's label may take two lines. */
+.cc-band.cc-faceoff { flex-wrap: nowrap; align-items: flex-end; gap: var(--spacing-sm); }
+.cc-band.cc-faceoff > .cc-side { flex: 0 1 auto; min-width: 0; }
+.cc-band.cc-faceoff > .cc-mid { flex: none; }
+.cc-band.cc-faceoff .cc-tiles { flex-wrap: nowrap; }
+.cc-side { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cc-side.cc-right { align-items: flex-end; }
+.cc-tiles, .cc-faces { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-xs); }
+/* #5: hulls spaced across the band, each its own column (its id under it, BUILDING under that), tops aligned. */
+.cc-hulls { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--spacing-sm); }
+.cc-mid { display: flex; flex-direction: column; align-items: center; }
+.cc-hull { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.cc-facebox { display: inline-flex; }
+.cc-col { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cc-grow { flex: 1 1 140px; }
+.cc-lv { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--spacing-sm); min-width: 0; }
+.cc-lv > :last-child { margin-left: auto; text-align: end; }
+.cc-alert { justify-content: flex-start; }
+.cc-props { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-xs) var(--spacing-lg); }
+/* Labelled Panel Buttons, then the plan, which takes the rest of the line (and its own line when there is none). */
+.cc-actrow { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 2px; }
+.cc-pb { display: flex; flex-direction: column; align-items: center; gap: 2px; width: auto; min-width: 56px; max-width: 96px; flex: none; }
+/* #5: a label is never cut and never runs into its neighbour: a long word widens its button, words wrap. */
+.cc-pb-label { color: var(--text-hint); white-space: normal; text-align: center; overflow-wrap: normal; word-break: keep-all; }
+.cc-actrow { column-gap: var(--spacing-sm); }
+.cc-planwrap { display: flex; flex-direction: column; flex: 1 1 140px; min-width: 0; align-self: center; margin-left: var(--spacing-xs); }
+a.sui-screen-btn.cc-plan { margin: 0; align-self: stretch; justify-content: flex-start; gap: var(--spacing-sm); height: auto; min-height: 40px; padding-top: 2px; padding-bottom: 2px; white-space: normal; }
+.cc-plan-words { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+.cc-plan-verb, .cc-plan-rest { white-space: normal; text-align: start; }
+/* An offer's figures: each field takes its share of the line; the stations it may land on stack before they overflow (#6). */
+.cc-form { display: flex; flex-wrap: wrap; gap: var(--spacing-sm) var(--spacing-md); }
+.cc-lv.cc-in { flex: 1 1 120px; align-items: center; }
+.cc-field { flex: 1 1 0; }
+.cc-landing { flex-wrap: wrap; }
+.cc-status { display: flex; flex-direction: column; gap: 2px; }
+/* The RENT ticket's capacity: the number, then its unit (250 W). */
+.cc-unitfield { display: flex; align-items: center; gap: var(--spacing-sm); min-width: 0; }
+.cc-unitfield > :first-child { flex: 1 1 0; min-width: 0; }
+
+/* ── Messages window (2026-12-17): messages.html · messages-window.js, prefix mw- ───────────────────────────────
+   The Console's frame holds four columns and nothing else: rail 44 · conversations 192 · the conversation · context
+   172 (layout px at 840 wide). The context column gives way first (< 800), then the rail folds into the foot of the
+   conversations (< 660). Scoped to the window's own body: map-window.css has mw- classes of its own. */
+body[data-window="messages"] #sx-frame > .sx-body { flex: 1 1 0; min-width: 0; height: 100%; }
+body[data-window="messages"] #workspace.mw-frame { flex-direction: row; gap: var(--spacing-xs); padding: 0; height: 100%; min-height: 0; overflow: hidden; }
+body[data-window="messages"] .mw-col { flex: none; min-width: 0; height: 100%; }
+body[data-window="messages"] .mw-col > .sui-panel-chunk { min-width: 0; min-height: 0; }
+body[data-window="messages"] .mw-col .sui-screen { min-width: 0; }
+body[data-window="messages"] .mw-mid { flex: 1 1 0; min-height: 0; }
+/* The rail holds 32px doors: SUI's panel frame takes ~20px of its width, and its list scrolls with no bar of its own. */
+body[data-window="messages"] .mw-guilds { width: 52px; }
+body[data-window="messages"] .mw-guilds .mw-scroll { scrollbar-width: none; }
+body[data-window="messages"] .mw-guilds .mw-scroll::-webkit-scrollbar { display: none; }
+body[data-window="messages"] .mw-list { width: 192px; }
+body[data-window="messages"] .mw-talk { flex: 1 1 0; }
+body[data-window="messages"] .mw-ctx { width: 172px; }
+body[data-window="messages"] .mw-ctx.mw-thread { width: 226px; }
+body[data-window="messages"] .mw-frame.mw-no-ctx .mw-ctx, body[data-window="messages"] .mw-frame.mw-wide .mw-ctx, body[data-window="messages"] .mw-frame.mw-no-rail .mw-guilds { display: none; }
+body[data-window="messages"] .mw-scroll { height: 100%; overflow: hidden auto; }
+body[data-window="messages"] .mw-fit { box-sizing: border-box; min-height: 100%; display: flex; flex-direction: column; gap: var(--spacing-sm); padding: var(--spacing-sm) var(--spacing-xs); }
+body[data-window="messages"] .mw-talk .mw-fit { padding: var(--spacing-sm) var(--spacing-md); }
+/* The conversation is bottom-anchored with its line under it: its column does not scroll, the conversation does. */
+body[data-window="messages"] .mw-talk.mw-fill .mw-scroll { overflow: hidden; }
+body[data-window="messages"] .mw-talk.mw-fill .mw-fit { height: 100%; min-height: 0; }
+/* The rail: one door per part of the list, its unread count under it. */
+body[data-window="messages"] .mw-guilds .mw-fit { align-items: center; gap: var(--spacing-md); padding: var(--spacing-sm) 0; }
+body[data-window="messages"] .mw-rail-it { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; width: 32px; min-height: 36px; box-sizing: border-box; border-inline-start: 2px solid transparent; text-decoration: none; }
+body[data-window="messages"] .mw-rail-it[aria-current="page"] { border-inline-start-color: var(--accent-primary); background: var(--surface-player-highlight); }
+body[data-window="messages"] .mw-rail-it:hover, body[data-window="messages"] .mw-rail-it:focus-visible { background: var(--surface-default); }
+body[data-window="messages"] .mw-n { color: var(--accent-primary); white-space: nowrap; }
+body[data-window="messages"] .mw-n.mw-at { color: var(--text-warning); }
+body[data-window="messages"] .mw-rail-rule { width: 24px; border-top: 1px solid var(--border-subtle); }
+/* Folded on a narrow window: the rail's doors in one row at the foot of the conversations. */
+body[data-window="messages"] .mw-foot { display: flex; flex-wrap: wrap; gap: var(--spacing-xs); padding-top: var(--spacing-sm); border-top: 1px solid var(--border-subtle); }
+body[data-window="messages"] .mw-foot .mw-rail-it { min-height: 28px; }
+body[data-window="messages"] .mw-list-body { flex: 1 1 auto; min-height: 0; gap: var(--spacing-xs); }
+/* Who you speak as, at the top of the conversations. */
+body[data-window="messages"] .mw-me { display: flex; align-items: center; gap: var(--spacing-sm); padding-bottom: var(--spacing-sm); border-bottom: 1px solid var(--border-subtle); text-decoration: none; flex: none; }
+body[data-window="messages"] .mw-hint { color: var(--text-hint); }
+/* Categories and conversation rows. A name is never cut: it wraps between its words. */
+body[data-window="messages"] .mw-cat { display: flex; align-items: center; gap: var(--spacing-xs); min-height: 16px; margin-top: var(--spacing-sm); text-decoration: none; flex: none; }
+body[data-window="messages"] .mw-cat:first-child { margin-top: 0; }
+body[data-window="messages"] .mw-ch { display: flex; flex-direction: column; gap: 0; min-height: 16px; padding: 1px 2px; border-inline-start: 2px solid transparent; text-decoration: none; flex: none; }
+body[data-window="messages"] .mw-ch:hover, body[data-window="messages"] .mw-ch:focus-visible { background: var(--surface-default); }
+body[data-window="messages"] .mw-ch.mw-on { background: var(--surface-player-highlight); border-inline-start-color: var(--accent-primary); }
+body[data-window="messages"] .mw-ch-top { min-height: 14px; }
+body[data-window="messages"] .mw-ch-top > .dot, body[data-window="messages"] .mw-ch-top > .sui-icon { margin-top: 1px; }
+body[data-window="messages"] .mw-ch-top > .sui-badge { flex: none; }
+body[data-window="messages"] .mw-dot-none { visibility: hidden; }
+body[data-window="messages"] .mw-name { flex: 1 1 0; min-width: 0; white-space: normal; overflow-wrap: break-word; }
+body[data-window="messages"] .mw-meta { color: var(--text-hint); padding-inline-start: calc(12px + var(--spacing-xs)); white-space: normal; overflow-wrap: break-word; }
+body[data-window="messages"] .mw-meta.mw-warn { color: var(--text-warning); }
+/* The conversation's head: its name over its topic, the room's acts at the right. */
+body[data-window="messages"] .mw-head { align-items: center; min-height: 28px; }
+body[data-window="messages"] .mw-head-left { flex: 1 1 0; min-width: 0; padding: 2px var(--spacing-md); }
+body[data-window="messages"] .mw-head-name { flex: none; }
+body[data-window="messages"] .mw-topic { color: var(--text-hint); display: block; }
+body[data-window="messages"] .mw-head .sui-screen-nav-right { flex: none; align-items: center; gap: var(--spacing-xs); padding-inline-end: var(--spacing-xs); }
+body[data-window="messages"] .mw-mute { flex: none; }
+/* What happened, as IRC writes it ("* PIKE TOOK THE SLOT"), and a message that names you. */
+body[data-window="messages"] .ms-act { min-height: 14px; }
+body[data-window="messages"] .ms-named { background: var(--surface-player-highlight); padding: var(--spacing-xs); margin-inline: calc(-1 * var(--spacing-xs)); }
+/* A short conversation sits on the line, as every chat does: the first thing in the log takes the space above it. */
+body[data-window="messages"] .mw-talk [role="log"] > :first-child { margin-top: auto; }
+/* Ages never break from their unit; a name that fits stays on one line. */
+body[data-window="messages"] .mw-age { flex: none; white-space: nowrap; }
+body[data-window="messages"] .mw-ours { color: var(--accent-primary); }
+body[data-window="messages"] .mw-warn-t { color: var(--text-warning); }
+body[data-window="messages"] .mw-name.mw-one { white-space: nowrap; overflow-wrap: normal; }
+body[data-window="messages"] .ms-author { flex: 0 1 auto; }
+/* The window's scale (its own, the Console's tiers are untouched): between 1152 and 1500 px the Console's Medium step
+   (×1.5) made a bigger window draw a NARROWER conversation than a 1024 one at ×1. Here that band draws at ×1.25,
+   so 1280×800 lays out 1024 px wide and the four columns hold. Large, Small and Projector are as everywhere. */
+@media (min-width: 1152px) and (max-width: 1499px), (min-height: 1024px) and (min-width: 1000px) and (max-width: 1499px) {
+  html[data-text="medium"] body[data-window="messages"] { --sx-scale: 1.25; }
+}
+/* The context column: what is live now, and who is here by rank. */
+body[data-window="messages"] .mw-now { display: flex; align-items: flex-start; gap: var(--spacing-xs); min-height: 16px; text-decoration: none; }
+body[data-window="messages"] .mw-now:hover, body[data-window="messages"] .mw-now:focus-visible { background: var(--surface-default); }
+body[data-window="messages"] .mw-group { display: block; margin-top: 2px; }
+body[data-window="messages"] .mw-nick > .pp { margin-top: 1px; }
+body[data-window="messages"] .mw-nick > .dot { margin-top: 5px; }
+body[data-window="messages"] .mw-ctx .sx-sec > .sui-data-card-body { padding: var(--spacing-sm); gap: 2px; }

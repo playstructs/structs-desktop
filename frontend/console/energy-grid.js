@@ -232,6 +232,8 @@
     const to2 = (a, b, t) => K.tight(W(a), K.L('→', 'hint'), W(b, t));
     const worse = (a, b) => (b < a ? 'warning' : b > a ? 'primary' : null);
     const nth = n => (n == null ? '—' : n + (n % 100 > 10 && n % 100 < 14 ? 'TH' : ['TH', 'ST', 'ND', 'RD'][n % 10] || 'TH'));
+    /* R4 #39/#42: what cannot be undone is said once, in red, as its own row: above who signs, or right above the verb. */
+    const undone = ['', 'CANNOT BE UNDONE', 'destructive'];
 
     /* ── One reading, for every screen here ── */
     async function read(extra) {
@@ -347,8 +349,21 @@
         function paint() {
           chips.replaceChildren(K.chips(...[['all', 'ALL ' + g.allocations.length], idle.length ? ['idle', 'NOT CONNECTED ' + idle.length] : null, theirs.length ? ['rented', 'FROM OTHERS ' + theirs.length] : null].filter(Boolean).map(([id, w]) => K.chip(w, id === scope, () => { scope = id; paint(); }))));
           const out = [];
+          /* R4 #36: what feeds nobody stands above every source, in its own box with its CONNECT (the Stations page's
+             NO POWER pattern, in the warning colour: it is our own trouble). It is not repeated in its source's list. */
+          const loose = scope === 'rented' ? [] : idle.filter(a => hit(a, g.sources.find(s => s.id === a.source)));
+          if (loose.length) {
+            const box = K.sec('FEEDS NOBODY · ' + loose.length, ...loose.map(a => {
+              const s = g.sources.find(x => x.id === a.source), line = K.flow(K.link(a.id, ROUTE.one(a.id)), known(a.power_mw) ? W(a.power_mw) : K.L('—'), K.L('FROM', 'hint'), K.nm(s ? sourceWords(g, s) : a.source),
+                a.falls ? K.L('FALLS ' + nth(a.falls), 'hint') : null, K.L('NOT CONNECTED', 'warning'), K.sp(), K.link('CONNECT', ROUTE.one(a.id), 'primary'));
+              line.classList.add('en-loose');
+              return line;
+            }));
+            box.classList.add('en-warn');
+            out.push(box);
+          }
           for (const s of scope === 'rented' ? [] : g.sources) {
-            const rows = given.filter(a => a.source === s.id && (scope !== 'idle' || !a.destination) && hit(a, s)).sort((a, b) => a.falls - b.falls);
+            const rows = scope === 'idle' ? [] : given.filter(a => a.source === s.id && a.destination && hit(a, s)).sort((a, b) => a.falls - b.falls);
             /* A source that gives nothing is on the page while it could: a replicant only once it does. */
             if (!rows.length && (scope !== 'all' || find || !(s.primary || (s.kind !== 'player' && s.spare_mw > 0)))) continue;
             const p = s.capacity_mw > 0 ? (s.load_mw / s.capacity_mw) * 100 : 0, w = K.el('div', 'en-bar'); w.append(K.bar(Math.min(100, p), p > 90 ? 'text-warning' : null));
@@ -373,26 +388,34 @@
     /* The four kinds, by what you may do with each afterwards. */
     function kindTable(src, kind, pick) {
       const g = src && (src.kind === 'guild' || !!src.guild), yes = () => K.L('YES', 'primary'), stop = () => (g ? K.L('ITS OWNER', 'warning') : K.L('NO', 'destructive')), busy = src && src.load_mw > 0;
-      const name = (k, off) => { const c = K.tight(K.L(KIND[k], k === kind ? 'primary' : off ? 'hint' : null)); if (k === kind) c.append(K.ic('success', 'sm', 'accent-primary')); return c; };
+      /* R4 #37: the pick is SUI's radio in each row's first cell; one the source cannot have is a shut radio, and an
+         agreement (made only by renting) has none, its name in the label's place, quiet. */
+      const name = (k, shut) => {
+        if (k === 'providerAgreement') { const c = K.tight(K.L(KIND[k], 'hint')); c.classList.add('en-kind-none'); return c; }
+        const r = K.chk(KIND[k], k === kind, on => { if (on) pick(k); }, 'radio', 'en-kind');
+        r.classList.add('en-kind');
+        if (shut) { const i = r.querySelector('input'); i.disabled = true; i.setAttribute('aria-disabled', 'true'); }
+        return r;
+      };
       const rows = [[name('dynamic'), 'WHAT YOU SET', yes(), yes(), yes()], [name('static'), 'WHAT YOU SET, ONCE', K.L('NO', 'destructive'), stop(), yes()],
         [name('automated', busy), busy ? K.L('IT GIVES ' + ws(src.load_mw) + ' ALREADY', 'warning') : 'ALL ITS SOURCE HAS', busy ? '—' : 'FOLLOWS', busy ? '—' : stop(), busy ? '—' : yes()],
-        [name('providerAgreement', true), K.link('RENT IN THE MARKET', '#energy/market'), '—', 'BY TERM', yes()]];
+        [name('providerAgreement'), K.link('RENT IN THE MARKET', '#energy/market'), '—', 'BY TERM', yes()]];
       const ids = ['dynamic', 'static', busy ? null : 'automated', null];
       const t = K.table([['KIND', 22], ['POWER', 34], ['CHANGE IT', 15], ['STOP IT', 15], ['MOVE IT', 14]], rows, { on: ids.indexOf(kind), label: 'Kind' });
       [...t.querySelectorAll('tbody tr')].forEach((tr, i) => {
         const k = ids[i]; if (!k) return;
-        const cell = tr.cells[0], b = K.rowDoor([...cell.childNodes], () => pick(k), KIND[k] + (k === kind ? ', chosen' : ''));
-        b.setAttribute('aria-pressed', String(k === kind)); cell.append(b); tr.classList.add('sx-row-acts');
-        tr.addEventListener('click', e => { if (!e.target.closest('a,button')) pick(k); });
+        tr.addEventListener('click', e => { if (!e.target.closest('a,button,input,label')) pick(k); });
       });
       return flush(K.sec('KIND', t));
     }
     const sourceCard = (g, src, mw, open) => K.sec('FROM', pickField(src ? sourceWords(g, src) : 'CHOOSE', 'Where the power comes from', open),
       ...(src ? [bar2(src.capacity_mw > 0 ? (src.load_mw / src.capacity_mw) * 100 : 0, src.capacity_mw > 0 ? ((mw || 0) / src.capacity_mw) * 100 : 0), K.kv('HAS', W(src.capacity_mw)), K.kv('GIVEN OUT', W(src.load_mw)), mw > 0 ? K.kv('THIS', W(mw, 'primary')) : null,
         K.kv(mw > 0 ? 'SPARE AFTER' : 'SPARE', W(Math.max(0, src.spare_mw - (mw || 0)), mw > src.spare_mw ? 'destructive' : 'primary')), src.signs_as && src.signs_as.id !== g.player_id ? kvw('SIGNS', signerWord(g, src.signs_as)) : null] : [K.empty('NOTHING CHOSEN')]));
+    /* R4 #38: whose a station is, as ONE pair of rows, so the TO card and the ticket over it name the same owner and guild. */
+    const whose = (g, s) => [['OWNER', ownerNode(s, g.player_id)], (s.entry_of || []).length ? ['ENTRY OF', guild(s.entry_of[0])] : guildsOn(s).length ? ['GUILD', guildCell(s)] : null].filter(Boolean);
     function stationCard(g, s, open, { none, label } = {}) {
       const body = !s ? [K.kv('FEEDS', 'NOBODY', 'warning'), K.kv('CONNECT', 'ANY TIME')]
-        : [kvw('OWNER', ownerNode(s, g.player_id)), (s.entry_of || []).length ? kvw('ENTRY OF', guild(s.entry_of[0])) : guildsOn(s).length ? kvw('GUILD', guildCell(s)) : null, K.kv('ON IT', K.num(s.connections || 0) + (s.yours ? ' · ' + K.num(s.yours) + ' YOURS' : '')), K.kv('EACH GETS', W(s.share_mw)), s.dark > 0 ? K.kv('NO POWER', few(s.dark, 'PLAYER'), 'destructive') : null];
+        : [...whose(g, s).map(([k, v]) => kvw(k, v)), K.kv('ON IT', K.num(s.connections || 0) + (s.yours ? ' · ' + K.num(s.yours) + ' YOURS' : '')), K.kv('EACH GETS', W(s.share_mw)), s.dark > 0 ? K.kv('NO POWER', few(s.dark, 'PLAYER'), 'destructive') : null];
       return K.sec(label || 'TO', pickField(s ? K.up(stationWords(s)) : none || 'NO DESTINATION', 'Where the power goes', open), ...body);
     }
     function quick(amt, can, extra) {
@@ -469,7 +492,7 @@
           if (!p) return;
           const e = p.effect || {};
           signIt(ctx, g, { act: 'allocate', args: args(), p, title: 'New allocation', verb: go.textContent, done: 'ALLOCATED',
-            rows: [['FROM', sourceWords(g, st.src)], ['POWER', st.kind === 'automated' ? 'ALL IT HAS' : W(st.mw, 'primary')], e.grows ? null : ['KIND', KIND[st.kind]], ['TO', s ? stationNode(s, 'primary') : 'NO DESTINATION', s ? null : 'warning'], s ? ['OWNER', ownerNode(s, g.player_id)] : null, ...effectRows(g, p)],
+            rows: [['FROM', sourceWords(g, st.src)], ['POWER', st.kind === 'automated' ? 'ALL IT HAS' : W(st.mw, 'primary')], e.grows ? null : ['KIND', KIND[st.kind]], ['TO', s ? stationNode(s, 'primary') : 'NO DESTINATION', s ? null : 'warning'], ...(s ? whose(g, s) : []), ...effectRows(g, p)],
             after: () => Shell.go(ROUTE.all) });
         }
         all(); reach(true);
@@ -503,7 +526,7 @@
       const fields = o.fields ? o.fields(run) : [];
       run(true);
       return Shell.ticket({ title: o.title, verb: o.verb, tone: o.tone, w: o.w || 360,
-        rows: [...(o.rows || []), ...fields, ['AFTER', effect], ['', status]].filter(Boolean),
+        rows: [...(o.rows || []), ...fields, ['AFTER', effect], ['', status], o.undone ? undone : null].filter(Boolean),
         sign: async () => {
           if (half) throw Error(half);
           if (!p) throw Error(said || 'Nothing to sign yet.');
@@ -625,7 +648,7 @@
             rows: [['FROM', stationNode(s)], ['ITS POWER', W(a.power_mw)], ...effectRows(g, p), ['STILL TAKEN FROM', src ? sourceWords(g, src) : a.source, 'warning'], ['FEEDS', 'NOBODY UNTIL CONNECTED', 'warning']] })),
           'hand-over': () => handOverTicket(ctx, g, a, acct, s),
           stop: () => ask(ctx, g, 'stop', { allocation: a.id }, p => ({ title: 'STOP ' + a.id, verb: 'STOP IT', tone: 'destructive', done: 'STOPPED',
-            rows: [['ENDS', a.id + ' · ' + ws(a.power_mw || 0)], s ? ['FED', stationNode(s)] : null, ...effectRows(g, p), ['CAN BE UNDONE', 'NO', 'destructive']], after: () => obj.back() })),
+            rows: [['ENDS', a.id + ' · ' + ws(a.power_mw || 0)], s ? ['FED', stationNode(s)] : null, ...effectRows(g, p), undone], after: () => obj.back() })),
         };
         const acts = K.objActs([
           a.can_power ? { label: 'SET POWER', act: T['set-power'] } : null,
@@ -736,10 +759,11 @@
             .filter(Boolean).map(([v, w]) => K.chip(w, v === viewP, () => { viewP = v; page = 0; bar(); turn(); }))));
           const off = x => (!(may.players || x.yours) || x.id === me ? '—' : K.name(K.link('DISCONNECT', () => chainAct(ctx, () => S.stationDisconnectPreview(x.id), {
             rows: [['PLAYER', K.up((Shell.named(x.name, x.id, x.yours) || x.id) + ' ' + x.id)], ['FROM', K.up(title + ' ' + id)], ['THEY DRAW', W(x.draw_mw)], ['THEIR OWN POWER', W(x.own_mw)]], done: 'DISCONNECTED' }), 'destructive'), 'Disconnect ' + (x.name || x.id)));
+          /* R4 #40: your own guild's players carry its name in teal, as the DISCONNECT you may press on them sets them apart. */
           function draw(pl) {
             if (!pl) return K.put(list, K.empty('NOT READ YET'));
             const from = pl.page * pl.per;
-            K.put(list, pl.rows.length ? K.table([['PLAYER', 32], ['GUILD', 24], ['DRAWS', 13], ['GETS', 13], ['STATE', 18]], pl.rows.map(x => [who(x.id, x.name, 'accent', x.yours), x.yours ? K.L('YOURS', 'hint') : x.guild ? guild(x.guild) : K.L('NO GUILD', 'hint'), W(x.draw_mw), W(x.takes_mw, 'primary'),
+            K.put(list, pl.rows.length ? K.table([['PLAYER', 32], ['GUILD', 24], ['DRAWS', 13], ['GETS', 13], ['STATE', 18]], pl.rows.map(x => [who(x.id, x.name, 'accent', x.yours), x.yours ? K.L('YOURS', 'hint') : x.guild ? guild(x.guild, gid && x.guild.id === gid ? 'primary' : null) : K.L('NO GUILD', 'hint'), W(x.draw_mw), W(x.takes_mw, 'primary'),
               K.tight(x.needs_mw != null ? K.B('OFF', 'destructive') : K.B('ONLINE'), off(x))]), { label: 'Players on ' + id }) : K.empty(find ? 'NO MATCH' : 'NOBODY ON IT'),
               K.row(pl.total ? K.L(K.num(from + 1) + '–' + K.num(from + pl.rows.length) + ' OF ' + K.num(pl.total), 'hint') : null, K.L('WHO MAY CONNECT', 'hint'), K.link('ACCESS', () => obj.setTab('ACCESS')), K.sp(),
                 pl.page > 0 ? K.link('PREVIOUS', () => { page = pl.page - 1; turn(); }) : null, from + pl.rows.length < pl.total ? K.link('NEXT', () => { page = pl.page + 1; turn(); }) : null));
@@ -884,7 +908,7 @@
     /* CLOSE: where its players go, what ends, what is only detached (SubstationDelete). */
     function closeTicket(ctx, g, s) {
       let to = '';
-      return gridTicket(ctx, g, { title: 'CLOSE ' + K.up(stationTitle(s) || s.id), verb: 'CLOSE IT', tone: 'destructive', act: 'close_station', done: 'CLOSING', w: 380,
+      return gridTicket(ctx, g, { title: 'CLOSE ' + K.up(stationTitle(s) || s.id), verb: 'CLOSE IT', tone: 'destructive', act: 'close_station', done: 'CLOSING', w: 380, undone: true,
         args: () => ({ station: s.id, to }),
         rows: [['ON IT', K.num(s.connections || 0)]],
         extra: r => {
@@ -903,8 +927,7 @@
             ...rentals.map(x => [K.up(x.owner_name || x.owner || '—') + ' · ' + x.agreement_id, x.unread ? K.L('NOT READ', 'warning')
               : K.tight(W(x.capacity_mw), K.L('· ENDS · PENALTY', 'hint'), money(x.penalty, x.denom, 'destructive'), K.L('· UNUSED BACK', 'hint'), money(x.unused_back, x.denom)), 'warning']),
             rentals.length ? ['PENALTY TO RENTERS', sum('penalty', 'destructive'), 'destructive'] : null, rentals.length ? ['RENTERS GET BACK', sum('unused_back')] : null,
-            rentals.length ? ['PAID FROM', [...new Set(rentals.map(x => x.provider_id).filter(Boolean))].map(id => 'OFFER ' + id).join(', ') || '—'] : null,
-            ['CAN BE UNDONE', 'NO', 'destructive']].filter(Boolean);
+            rentals.length ? ['PAID FROM', [...new Set(rentals.map(x => x.provider_id).filter(Boolean))].map(id => 'OFFER ' + id).join(', ') || '—'] : null].filter(Boolean);
         },
         fields: run => [['MOVE PLAYERS TO', stationSelect(g, '', [s.id], v => { to = v; run(true); }, 'Where its players go', 'NO STATION')]] });
     }
@@ -997,7 +1020,7 @@
 
     return { allocations, allocNew, stations, stationNew, allocationPage, stationPage,
       /* For the graphs (energy-power.js) and the room's own pages: the same acts, the same words. */
-      tools: { read, signIt, ask, gridTicket, chainAct, chainRecord, history, stationSelect, foot, roomFor, effectRows, problems, names, to2, worse, nth, sourceName, sourceWords, signerWord, signsWords, pickStation, quick, ROUTE } };
+      tools: { undone, read, signIt, ask, gridTicket, chainAct, chainRecord, history, stationSelect, foot, roomFor, effectRows, problems, names, to2, worse, nth, sourceName, sourceWords, signerWord, signsWords, pickStation, quick, ROUTE } };
   }
 })();
 

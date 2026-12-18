@@ -219,6 +219,7 @@ check('the raid cell, on a second row: the phase in the app\'s own words, who ra
   && $$(w, '.mw-top .mw-line')[1].contains(cell(w, 'raid')) && cell(w, 'raid').querySelector('.sui-badge').classList.contains('sui-mod-destructive') && !!cell(w, 'raid').querySelector('.icon-raid'), words(w, cell(w, 'raid')));
 check('…one state badge in the whole bar, and none of the old invented words', $$(w, '.mw-top .sui-badge').length === 1 && !/RAID LIVE|SHIELD DOWN|QUIET|VISITING|RESPOND WITHIN|TIME LEFT|%/.test(words(w, $(w, '#mw-hud'))));
 check('…a raid by a stranger on a friend is not the enemy theme: that is for a raid on you', theme(cell(w, 'raid')) === 'player' && !!cell(w, 'raid').querySelector('.sui-text-destructive'));
+check('#96 …and its clock is not the warning of a raid on you', !cell(w, 'raid').querySelector('[data-reading="clock"] .sui-text-warning'));
 check('the shield is breached, with the game\'s countdown beside it', /shield_breached_player\.png$/.test(reading(w, 'shield').querySelector('img').src) && /^\d+[smh]$/.test(words(w, reading(w, 'shield')))
   && !!reading(w, 'shield').querySelector('.sui-text-warning'), words(w, reading(w, 'shield')));
 check('the owner\'s Command Ship is away; the ore at stake is marked; another player\'s power is not read', words(w, reading(w, 'command')) === 'AWAY' && reading(w, 'command').dataset.state === 'away' && !!reading(w, 'command').querySelector('.sui-text-warning')
@@ -248,6 +249,8 @@ w = await boot({ search: '?planet=2-224&label=raid-2-224' });
 told = engine(w); await settle(w, 1100);
 check('a raid on you: the raid cell in the enemy theme, RAID ON YOU, the raider by portrait and name, the clock', theme(cell(w, 'raid')) === 'enemy' && /^SHIELDS VULNERABLE RAID ON YOU KESTREL RESPOND 14 BLOCKS$/.test(words(w, cell(w, 'raid')))
   && !!$(w, '[data-raider="1-88"]') && /Raider: Kestrel of TW/.test($(w, '[data-raider="1-88"]').getAttribute('aria-label')), words(w, cell(w, 'raid')));
+{ const clk = cell(w, 'raid').querySelector('[data-reading="clock"]');
+  check('#96: on a raid on you the clock runs against you: it and its glyph are warning, never the teal of your own raid', !!clk && !!clk.querySelector('.sui-text-warning') && !clk.querySelector('.sui-text-primary') && !!clk.querySelector('.mw-ink-warning'), clk && clk.outerHTML); }
 check('…your own cells stay yours', theme(cell(w, 'where')) === 'player' && theme(cell(w, 'readings')) === 'player' && !cell(w, 'where').querySelector('.sui-badge'));
 check('…the gate is open: the Command Ship reads Offline', words(w, reading(w, 'command')) === 'OFFLINE' && reading(w, 'command').dataset.state === 'offline' && !!reading(w, 'command').querySelector('.mw-ink-warning'));
 check('…and the power reading is overloaded in the game\'s way: negative, the warning class, the insufficient icon', reading(w, 'power').querySelector('.energy-usage-value').textContent === '-4.20'
@@ -307,13 +310,14 @@ await press(w, 'Move your fleet here'); await settle(w, 120);
 check('the ticket is docked bottom left, not a modal: a dialog in the drawers\' layer, the map still there; the Console is not opened', !ticket(w).hidden && ticket(w).getAttribute('role') === 'dialog' && !$(w, '.sx-scrim, .sx-modal')
   && control(w, 'Move your fleet here').getAttribute('aria-pressed') === 'true' && !calls(w, 'open_console_window').length);
 check('…it is THE raid: lead, from and to, the target, ore to win, shield, their Command Ship, home exposed, the one place free, your Command Ship, no charge',
-  /^RAID SALTMARSH LEAD MERIDIAN VANTA-001 FROM · TO DOCKSIDE → SALTMARSH TARGET KESTREL \[TW\] ORE TO WIN 124 g SHIELD 28,000 THEIR COMMAND SHIP AWAY WHILE AWAY DOCKSIDE EXPOSED 412 ORE THE PLACE THERE FREE · 0 OF 1 YOUR COMMAND SHIP ONLINE MOVE CHARGE NONE THE RAID PROOF SIGNS ITSELF ON ARRIVAL CANCEL RAID$/.test(words(w, ticket(w))), words(w, ticket(w)));
+  /^RAID SALTMARSH LEAD MERIDIAN VANTA-001 FROM · TO DOCKSIDE → SALTMARSH TARGET KESTREL \[TW\] ORE TO WIN 124 g SHIELD 28,000 THEIR COMMAND SHIP AWAY WHILE AWAY DOCKSIDE EXPOSED 412 ORE THE PLACE THERE FREE · 0 OF 1 YOUR COMMAND SHIP ONLINE MOVE CHARGE NONE THE RAID PROOF SIGNS ITSELF ON ARRIVAL CANCEL RAID · 124 ORE · NO CHARGE$/.test(words(w, ticket(w))), words(w, ticket(w)));
+check('R4 port: the raid is our act: its plan on the commit (RAID · 124 ORE · NO CHARGE) in the primary tone, never the red that is theirs', !!control(w, 'RAID · 124 ORE · NO CHARGE') && control(w, 'RAID · 124 ORE · NO CHARGE').classList.contains('sui-mod-primary'));
 check('…places by name, never an id; it read only what a map window may', !/2-\d|9-\d|1-\d/.test(words(w, ticket(w))) && GATED(w).length === 0 && calls(w, 'mcp_roster').length >= 1);
 { const sel = $(w, '.mw-ticket select'); sel.value = '1-271'; sel.dispatchEvent(new w.Event('change')); await settle(w, 120); }
 check('…another lead: its own fleet, from where it stands (Vanta-001 at Gullrock), home not exposed', /LEAD .* FROM · TO GULLROCK → SALTMARSH /.test(words(w, ticket(w))) && !/WHILE AWAY/.test(words(w, ticket(w))), words(w, ticket(w)));
 check('F11 …it moves from where it stands, and leaving the raid it heads there ends that raid as retreated', /LEAVING YOUR RAID ON GULLROCK ENDS · RETREATED/.test(words(w, ticket(w))) && !/MOVE HERE NO/.test(words(w, ticket(w))), words(w, ticket(w)));
 { const sel = $(w, '.mw-ticket select'); sel.value = '1-194'; sel.dispatchEvent(new w.Event('change')); await settle(w, 120); }
-await tpress(w, 'RAID'); await settle(w, 120);
+await tpress(w, 'RAID · 124 ORE · NO CHARGE'); await settle(w, 120);
 { const c = calls(w, 'mcp_struct_act').at(-1);
   check('RAID signs the one FleetMove here, as the lead, with its fleet and this planet', c && c.args.action === 'fleet_move' && c.args.player === '1-194' && JSON.stringify(c.args.args) === '{"fleet_id":"9-194","destination_id":"2-8840"}'
     && ticket(w).hidden && !calls(w, 'terminal_fleet_move').length && !calls(w, 'open_console_window').length, JSON.stringify(c)); }
@@ -425,7 +429,7 @@ check('M9 …the odds unread: the backend\'s words, no health guessed', /THE HIT
   w = await boot({ search: '?planet=2-8840&label=raid-2-8840', fix: { mcp_raid_race: a => Object.assign(RACE(a), { status: 'arriving', age_blocks: null, difficulty_now: null, proof_bits: null, raider: { player_id: a.raiderId, fleet_id: null, ours: true },
     est_range_at_our_rate: a.raiderId === '1-271' ? [20, 50] : [40, 90], answer_window_seconds: a.raiderId === '1-271' ? 20 : 240, answer_basis: 'their_rate' }) } });
   await press(w, 'Move your fleet here'); await settle(w, 160);
-  check('R4 the raid ticket: PROOF ON ARRIVAL ≈ 40–90 S · THEY CAN ANSWER FOR ≈ 4 MIN (for the lead, from arrival)', /MOVE CHARGE NONE PROOF ON ARRIVAL ≈ 40–90 S THEY CAN ANSWER FOR ≈ 4 MIN CANCEL RAID$/.test(words(w, ticket(w)))
+  check('R4 the raid ticket: PROOF ON ARRIVAL ≈ 40–90 S · THEY CAN ANSWER FOR ≈ 4 MIN (for the lead, from arrival)', /MOVE CHARGE NONE PROOF ON ARRIVAL ≈ 40–90 S THEY CAN ANSWER FOR ≈ 4 MIN CANCEL RAID · 124 ORE · NO CHARGE$/.test(words(w, ticket(w)))
     && calls(w, 'mcp_raid_race').some(c => c.args.planetId === '2-8840' && c.args.raiderId === '1-194'), words(w, ticket(w)));
   { const sel = $(w, '.mw-ticket select'); sel.value = '1-271'; sel.dispatchEvent(new w.Event('change')); await settle(w, 160); }
   check('…another lead: its own race', /PROOF ON ARRIVAL ≈ 20–50 S THEY CAN ANSWER FOR ≈ 20 S/.test(words(w, ticket(w))) && calls(w, 'mcp_raid_race').some(c => c.args.raiderId === '1-271'), words(w, ticket(w)));

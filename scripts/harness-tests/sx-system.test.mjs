@@ -330,20 +330,18 @@ check('remove names the layout', last(w, 'console_layout_save').remove === true 
 w = await boot({ ...opts, hash: '#settings/automation' });
 await settle(w, 150);
 const sws = () => [...ws(w).querySelectorAll('[data-switch]')];
-check('W-19: the switches an Order owns are not here: they are that Order\'s', sws().map(r => r.dataset.switch).join() === 'agent_ui,auto_counterattack,power_alert,auto_refine,auto_retreat_if_cmd_below' && !ws(w).querySelector('input[type="checkbox"]'), sws().map(r => r.dataset.switch).join());
-check('W-19: each is named in plain words with its state and its setting', /AGENT PANELSONSWITCH OFF/.test(text(w)) && /COUNTERATTACKOFFSWITCH ON/.test(text(w)) && /POWER ALERTAT % 80ONSWITCH OFF/.test(text(w)) && /RETREAT A HURT COMMAND SHIPUNDER HP 4ON/.test(text(w)) && /SWITCHES · 3 OF 5 ON/.test(text(w)) && !/AUTO_|WATCHDOG|REBUILD LOSSES.*SWITCH/.test(text(w)), text(w));
+const swBox = n => sws().find(r => r.dataset.switch === n).querySelector('input[type="checkbox"]');
+check('W-19: the switches an Order owns are not here: they are that Order\'s', sws().map(r => r.dataset.switch).join() === 'agent_ui,auto_counterattack,power_alert,auto_refine,auto_retreat_if_cmd_below', sws().map(r => r.dataset.switch).join());
+/* #99: one checkbox per switch (as WEB BOARD), its setting in hint at the right; no ON/OFF badge, no SWITCH OFF/ON link. */
+check('#99 each switch is one checkbox in plain words with its setting; no badge, no red link', sws().every(r => r.querySelectorAll('input[type="checkbox"]').length === 1) && swBox('agent_ui').checked && !swBox('auto_counterattack').checked && swBox('power_alert').checked
+  && /POWER ALERTAT % 80/.test(text(w)) && /RETREAT A HURT CMD SHIPUNDER HP 4/.test(text(w)) && /SWITCHES · 3 OF 5 ON/.test(text(w)) && !/SWITCH OFF|SWITCH ON/.test(text(w)) && !ws(w).querySelector('[data-switch] .sui-badge, [data-switch] .sui-text-destructive') && !/AUTO_|WATCHDOG|REBUILD LOSSES.*SWITCH/.test(text(w)), text(w));
 check('W-19: the Orders that own the other two are linked, with their state', doorOf(w, 'REBUILD LOSSES').getAttribute('href') === '#armada/orders/rebuild_losses' && doorOf(w, 'REBUILD LOSSES').textContent === 'REBUILD LOSSESRUNNING' && doorOf(w, 'DAMAGE CONTROL').getAttribute('href') === '#armada/orders/damage_control' && doorOf(w, 'PROTECT MY OWN').getAttribute('href') === '#armada/orders/doctrine' && doorOf(w, 'ALL ORDERS').getAttribute('href') === '#armada/orders');
-find(w, 'SWITCH ON', sws().find(r => r.dataset.switch === 'auto_counterattack')).click(); await settle(w);
-check('W-19: a switch is changed through a ticket that says what it becomes', /SWITCH ONSWITCHCOUNTERATTACKNOWOFFBECOMESON/.test(float(w).textContent) && calls(w, 'mcp_config_set').length === 0, float(w).textContent);
-await sign(w, 'SWITCH ON');
-check('W-19: the verb saves that switch by name', same(last(w, 'mcp_config_set'), set(['policy', { name: 'auto_counterattack', enabled: true }])));
-click(w, 'DONE', float(w)); await settle(w, 150);
-check('W-19: …and the switches are read again', /COUNTERATTACKONSWITCH OFF/.test(text(w)) && /SWITCHES · 4 OF 5 ON/.test(text(w)), text(w));
-find(w, 'SWITCH OFF', sws().find(r => r.dataset.switch === 'power_alert')).click(); await settle(w);
-check('W-19: the ticket carries the switch\'s setting', /POWER ALERT/.test(float(w).textContent) && /AT %80/.test(float(w).textContent) && /BECOMESOFF/.test(float(w).textContent), float(w).textContent);
+swBox('auto_counterattack').click(); await settle(w, 150);
+check('#99 a press saves that switch by name (a reversible toggle: no ticket)', !float(w) && same(last(w, 'mcp_config_set'), set(['policy', { name: 'auto_counterattack', enabled: true }])), JSON.stringify(last(w, 'mcp_config_set')));
+check('W-19: …and the switches are read again', swBox('auto_counterattack').checked && /SWITCHES · 4 OF 5 ON/.test(text(w)), text(w));
 w.__FIX__.mcp_config_set = () => { throw new Error('Policy store is locked'); };
-await sign(w, 'SWITCH OFF');
-check('W-19: a refused switch stays on the ticket in the backend words', /POLICY STORE IS LOCKED/.test(float(w).textContent));
+swBox('power_alert').click(); await settle(w, 150);
+check('W-19: a refused switch says so in the backend words and goes back', /POLICY STORE IS LOCKED/.test(text(w)) && swBox('power_alert').checked, text(w));
 
 // ── The strip over the game ───────────────────────────────────────────────
 w = await boot({ ...opts, hash: '#settings/settings/strip' });

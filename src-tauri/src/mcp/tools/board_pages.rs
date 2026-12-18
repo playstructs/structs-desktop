@@ -128,6 +128,20 @@ mod gate_tests {
         assert!(crate::mcp::web_board::is_board_window(crate::mcp::command_windows::CONSOLE_LABEL));
     }
 
+    /// The Messages window is built from the Console's code and signs in place
+    /// (owner's decision, 2026-12-17); the old Comms window does not.
+    #[test]
+    fn the_messages_window_signs_the_old_comms_window_does_not() {
+        for l in ["messages", "messages-1-61"] {
+            assert!(!is_untrusted_label(l), "{l} should be allowed to act");
+            assert!(crate::mcp::web_board::is_board_window(l), "{l} hears the Console's events");
+        }
+        for l in ["chat", "chat-1-61", "messages-x", "messages-1-", "messages-1-6a"] {
+            assert!(!crate::mcp::web_board::is_messages_label(l), "{l} is not the Messages window");
+        }
+        assert!(is_untrusted_label("chat") && is_untrusted_label("chat-1-61"));
+    }
+
     #[test]
     fn windows_showing_other_players_are_not() {
         for l in ["main", "chat", "chat-1-248", "raid-2-15361", "simulator"] {

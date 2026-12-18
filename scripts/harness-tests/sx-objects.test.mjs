@@ -14,7 +14,8 @@ const trail = w => txt($(w, '#workspace .sx-trail'));
 const tabs = w => [...w.document.querySelectorAll('#workspace .sx-objtabs a[data-tab]')];
 const tab = (w, name) => tabs(w).find(a => a.dataset.tab === name) || null;
 const acts = w => [...w.document.querySelectorAll('#workspace .sx-dossier-acts .sui-screen-btn')];
-const act = (w, label) => acts(w).find(b => b.textContent.trim() === label) || null;
+// An act's button carries its charge after its verb (GUARD · 1): found by its verb.
+const act = (w, label) => acts(w).find(b => b.textContent.trim() === label || b.textContent.trim().startsWith(label + ' · ')) || null;
 const floats = w => [...w.document.querySelectorAll('.sx-float')];
 const tk = w => floats(w).at(-1) || null;
 const lit = w => txt($(w, '#sx-main .sui-screen-nav-items .sui-mod-active'));
@@ -94,8 +95,8 @@ w = await start();
 await open(w, '#lab/history/@5-1', 400);
 check('your Command Ship: its name, STRUCT · ONLINE, whose fleet, where, its ambit', /COMMAND SHIPSTRUCT · ONLINE5-1·MERIDIAN'S FLEET· HOME ATDOCKSIDE· SPACEYOURS/.test(txt(page(w))), txt(page(w)).slice(0, 200));
 check('…who guards it and how: the Battleship BLOCKS (same ambit)', /GUARDED BYBATTLESHIPBLOCKS/.test(txt(page(w))) && /IT GUARDSNOTHING/.test(txt(page(w))));
-check('…its weapon, what it reaches, what is in reach now; the charge each act costs', /NAMELOCAL MISSILEDAMAGE2 · 1 SHOTREACHESSPACEIN REACHNOTHING/.test(txt(page(w))) && /CHARGE PER ACTPOWER ON2MOVE3GUARD1FIRE3SCRAP1/.test(txt(page(w))), txt(page(w)).slice(-400));
-check('…ACTIONS: GUARD MOVE POWER OFF FIRE SCRAP, FIRE shut with its true reason', acts(w).map(b => b.textContent).join() === 'GUARD,MOVE,POWER OFF,FIRE,SCRAP' && act(w, 'FIRE').getAttribute('aria-disabled') === 'true' && /FIRE · NOTHING IN REACH/.test(txt($(w, '#workspace .sx-dossier-acts'))));
+check('…its weapon, what it reaches, what is in reach now; no card of charges (#75: each button carries its own)', /NAMELOCAL MISSILEDAMAGE2 · 1 SHOTREACHESSPACEIN REACHNOTHING/.test(txt(page(w))) && !/CHARGE PER ACT/.test(txt(page(w))), txt(page(w)).slice(-400));
+check('…ACTIONS carry their plan: GUARD · 1, MOVE · 3, POWER OFF (none), SCRAP · 1; FIRE shut (no charge on a shut act) with its true reason', acts(w).map(b => b.textContent).join() === 'GUARD · 1,MOVE · 3,POWER OFF,FIRE,SCRAP · 1' && act(w, 'FIRE').getAttribute('aria-disabled') === 'true' && /FIRE · NOTHING IN REACH/.test(txt($(w, '#workspace .sx-dossier-acts'))), acts(w).map(b => b.textContent).join());
 await press(w, act(w, 'POWER OFF'), 200);
 check('POWER OFF opens its ticket over the page: what changes, what it frees, the charge (none)', /POWER OFFSTRUCTCOMMAND SHIP 5-1NOWONLINEAFTEROFFLINEFREES50WCHARGENONE/.test(txt(tk(w))) && w.location.hash === '#lab/history/@5-1' && calls(w, 'mcp_struct_act').length === 0, txt(tk(w)));
 await pressIn(w, tk(w), 'POWER OFF', 300);
@@ -120,20 +121,21 @@ check('…CANCEL BUILD signs build_cancel', last(w, 'mcp_struct_act').args.actio
 await pressIn(w, tk(w), 'DONE', 300);
 await open(w, '#lab/history/@5-2931', 400);
 check('your replicant\'s Stealth Bomber on a raid: HIDDEN, at Tallow, guarding its Command Ship, not blocking (not in space)', /STEALTH BOMBERSTRUCT · HIDDEN5-2931·VANTA-017'S FLEET· ATTALLOW· AIR/.test(txt(page(w))) && /IT GUARDSCOMMAND SHIPBLOCKSNO · NOT IN SPACE/.test(txt(page(w))), txt(page(w)).slice(0, 300));
-check('…STOP GUARDING, POWER OFF, REVEAL, FIRE (targets in reach), SCRAP', acts(w).map(b => b.textContent).join() === 'STOP GUARDING,POWER OFF,REVEAL,FIRE,SCRAP' && !act(w, 'FIRE').hasAttribute('aria-disabled') && /IN REACH4/.test(txt(page(w))));
+check('…STOP GUARDING · 1, POWER OFF, REVEAL · 1, FIRE · 5 (targets in reach), SCRAP · 1', acts(w).map(b => b.textContent).join() === 'STOP GUARDING · 1,POWER OFF,REVEAL · 1,FIRE · 5,SCRAP · 1' && !act(w, 'FIRE').hasAttribute('aria-disabled') && /IN REACH4/.test(txt(page(w))));
 await press(w, act(w, 'FIRE'), 300);
 check('FIRE reads the shot from the chain rules (mcp_in_reach): the weapon it fires, from where it stands', last(w, 'mcp_in_reach') && JSON.stringify(last(w, 'mcp_in_reach').args) === JSON.stringify({ planetId: '2-5127', structId: '5-2931', weapon: 'primary' }), JSON.stringify(last(w, 'mcp_in_reach')));
-check('FIRE: the weapon, stealth dropping, the target, where it lands, the odds, what fires back, the cannon, you after, the charge',
-  /WEAPONGUIDED BOMBS · 2 DAMAGE · GUIDEDSTEALTHFIRING REVEALS ITTARGET/.test(txt(tk(w))) && /THE HIT LANDS ONORE BUNKER 5-78LIKELYORE BUNKER 6 → 4IT CONNECTSALWAYSFIRES BACKNONEPLANET CANNON1 ON YOUYOU AFTERSTEALTH BOMBER 3 → 2CHARGE5 · HAVE 5 · EMPTIES/.test(txt(tk(w))), txt(tk(w)));
+check('FIRE (#78): the target table leads, each row carrying its outcome (lands · after · hits you); under it only the weapon, stealth dropping and the charge',
+  /^TARGET · IN REACHORE BUNKER 5-78 · LAND · SURE · 6 → 4 · HITS YOU 1/.test(txt(tk(w))) && /WEAPONGUIDED BOMBS · 2 DAMAGE · GUIDEDSTEALTHFIRING REVEALS ITCHARGE5 · HAVE 5 · EMPTIES/.test(txt(tk(w)))
+  && !/THE HIT LANDS ON|LIKELY|FIRES BACK|YOU AFTER/.test(txt(tk(w))) && !!tk(w).querySelector('.sx-ticket-lead [data-sec="TARGET"], .sx-ticket-lead.sx-sec'), txt(tk(w)));
 const pickT = id => { const i = [...tk(w).querySelectorAll('input[type="radio"]')].find(x => x.name.startsWith('fire-') && new RegExp(id + '\\b').test(x.parentElement.textContent)); i.checked = true; i.dispatchEvent(new w.Event('change')); };
-check('A1 …the target list says who blocks: the extractor shows its own health and its guard, never a hit it cannot take', /ORE EXTRACTOR 5-77 · LAND · 6 · TANK BLOCKS/.test(txt(tk(w))) && !/ORE EXTRACTOR 5-77 · LAND · 6 → 4/.test(txt(tk(w))), txt(tk(w)));
+check('A1 …the target list says who blocks: the extractor shows its own health and its guard, never a hit it cannot take', /ORE EXTRACTOR 5-77 · LAND · SURE · TANK BLOCKS 3 → 2 · HITS YOU 1/.test(txt(tk(w))) && !/ORE EXTRACTOR 5-77 · LAND · SURE · 6 → 4/.test(txt(tk(w))), txt(tk(w)));
 pickT('5-77');
 check('A1 …a guarded target: the guard takes the WHOLE volley (after its armour), the target is untouched',
-  /THE HIT LANDS ONTANK 5-79 · GUARD · TAKES THE WHOLE VOLLEYLIKELYTANK 3 → 2 · ARMOUR −1 · ORE EXTRACTOR UNTOUCHED/.test(txt(tk(w))) && !/ORE EXTRACTOR 6 → 4/.test(txt(tk(w))), txt(tk(w)));
+  [...tk(w).querySelectorAll('input[type="radio"]')].find(i => i.checked && i.name.startsWith('fire-')).parentElement.textContent.includes('TANK BLOCKS 3 → 2') && !/ORE EXTRACTOR 5-77 · LAND · SURE · 6 → 4/.test(txt(tk(w))), txt(tk(w)));
 pickT('5-79');
-check('A2 …armour comes off the whole volley: the Tank 3 → 2; a fleet target draws no cannon', /LIKELYTANK 3 → 2 · ARMOUR −1IT CONNECTS/.test(txt(tk(w))) && /PLANET CANNONNO · A FLEET TARGET/.test(txt(tk(w))) && /YOU AFTERSTEALTH BOMBER 3 → 3/.test(txt(tk(w))), txt(tk(w)));
+check('A2 …armour comes off the whole volley: the Tank 3 → 2; a fleet target draws no cannon', /TANK 5-79 · LAND · SURE · 3 → 2 · NOTHING BACK/.test(txt(tk(w))), txt(tk(w)));
 pickT('5-78');
-check('…picking another target says where that hit lands', /THE HIT LANDS ONORE BUNKER 5-78LIKELY/.test(txt(tk(w))));
+check('…picking another target picks its row (the row carries the outcome)', [...tk(w).querySelectorAll('input[type="radio"]')].find(i => i.checked && i.name.startsWith('fire-')).parentElement.textContent.startsWith('ORE BUNKER 5-78'));
 await pressIn(w, tk(w), 'FIRE', 300);
 check('…the target picked is the one fired on (signed as the replicant)', JSON.stringify(last(w, 'mcp_struct_act').args) === JSON.stringify({ player: '1-2917', action: 'attack', args: { player: '1-2917', attacker_id: '5-2931', target_id: '5-78', weapon: 'primary' }, exactPlayer: true }));
 await pressIn(w, tk(w), 'DONE', 300);
@@ -156,7 +158,7 @@ check('another player\'s struct: its page, and only WATCH', /TANKSTRUCT · ONLIN
 await open(w, '#lab/history/@9-2917', 400);
 check('a replicant\'s fleet on a raid: FLEET · RAIDING at Tallow, the ore at stake, home open, the Command Ship, the hulls', /VANTA-017'S FLEETFLEET · RAIDING9-2917· ATTALLOW·VANTA-017YOURS/.test(txt(page(w))) && /ORE AT STAKE312/.test(txt(page(w)))
   && /COMMAND SHIPCOMMAND SHIP 5-2918ONLINE/.test(txt(page(w))) && /HULLS · 3 · SLOTS 2 OF 16/.test(txt(page(w))), txt(page(w)).slice(0, 400));
-check('…ACTIONS: RECALL MOVE BUILD WATCH; BUILD shut while the fleet is away', acts(w).map(b => b.textContent).join() === 'RECALL,MOVE,BUILD,WATCH' && act(w, 'BUILD').getAttribute('aria-disabled') === 'true' && /BUILD · FLEET AWAY/.test(txt($(w, '#workspace .sx-dossier-acts'))));
+check('…ACTIONS (#63): on a raid WATCH leads, RECALL secondary; BUILD shut while the fleet is away', acts(w).map(b => b.textContent).join() === 'WATCH,RECALL,MOVE,BUILD' && act(w, 'WATCH').classList.contains('sui-mod-primary') && act(w, 'RECALL').classList.contains('sui-mod-secondary') && act(w, 'BUILD').getAttribute('aria-disabled') === 'true' && /BUILD · FLEET AWAY/.test(txt($(w, '#workspace .sx-dossier-acts'))));
 await press(w, act(w, 'RECALL'), 300);
 check('RECALL on a raid: the raid ends, its proof is lost, the ore stays', /THE RAIDENDS · ITS PROOF IS LOST/.test(txt(tk(w))) && /ORE312 STAYS WITH THEM/.test(txt(tk(w))));
 await pressIn(w, tk(w), 'RECALL', 300);
@@ -184,7 +186,7 @@ await press(w, acts(w)[0], 400);
 check('…RAID opens the ONE raid ticket over the page: the lead picked, from where, target, ore to win, shield, their Command Ship, home exposed, no move charge, what the raid says',
   /RAID KORRIN II/.test(txt(tk(w))) && !!tk(w).querySelector('select.ob-lead') && /FROMDOCKSIDETARGETKESTRELORE TO WIN124SHIELD80THEIR COMMAND SHIPAWAYWHILE AWAYDOCKSIDE EXPOSED 412 OREMOVE CHARGENONE/.test(txt(tk(w)))
   && /PROOF ON ARRIVAL≈ 40–90 S/.test(txt(tk(w))) && w.location.hash === '#lab/history/@2-8840', txt(tk(w)));
-await pressIn(w, tk(w), 'RAID', 400);
+await pressIn(w, tk(w), 'RAID · 124 ORE · NO CHARGE', 400);
 check('…RAID signs the War raid with the lead picked', JSON.stringify(last(w, 'mcp_ticket_sign').args) === JSON.stringify({ act: 'raid', args: { planet: '2-8840', raider: '1-194' } }));
 await pressIn(w, tk(w), 'DONE', 300);
 { const base = w.__FIX__.mcp_ticket_preview;
@@ -279,7 +281,7 @@ check('your replicant\'s ORDERS: the behaviour, its fleet at Tallow on a raid, e
 check('…RECALL open (it is away), EXPLORE shut with the true reason', !act(w, 'RECALL').hasAttribute('aria-disabled') && act(w, 'EXPLORE').getAttribute('aria-disabled') === 'true' && /EXPLORE · HAS A PLANET/.test(txt($(w, '#workspace .sx-dossier-acts'))));
 await open(w, '#lab/history/@1-4410/guild', 400);
 check('a guild-mate\'s GUILD tab: their rank, their rights by rank and by name; SET RANK SAVE RIGHTS RESET NAME REMOVE (their rank is below yours)', /RANK96/.test(txt(page(w))) && /MINT HARB—BY NAME− TAKE/.test(txt(page(w))) && /ADMIT AND REMOVE—\+ GIVE/.test(txt(page(w)))
-  && acts(w).map(b => b.textContent).join() === 'SET RANK,SAVE RIGHTS,RESET NAME,REMOVE' && !act(w, 'REMOVE').hasAttribute('aria-disabled') && /SAVE RIGHTS · NO CHANGES/.test(txt($(w, '#workspace .sx-dossier-acts'))), txt(page(w)).slice(0, 900));
+  && acts(w).map(b => b.textContent).join() === 'SET RANK,RESET NAME,REMOVE' && !act(w, 'REMOVE').hasAttribute('aria-disabled') && !/SAVE RIGHTS/.test(txt($(w, '#workspace .sx-dossier-acts'))), txt(page(w)).slice(0, 900));
 await press(w, act(w, 'REMOVE'), 400);
 // Z: REMOVE takes back the rights they hold by name in the same signature, unless the box is cleared.
 check('Z REMOVE: read as ONE act (member_remove); each right taken back listed; TAKE BACK THEIR 2 RIGHTS TOO, on by default', JSON.stringify(last(w, 'mcp_chain_act_preview').args) === JSON.stringify({ act: 'member_remove', args: { guild: '0-1', player: '1-4410' } })
@@ -356,11 +358,11 @@ await open(w, '#lab/history/@2-8840', 500);
 check('A2 …a rival\'s planet: ITS POWER from the owner\'s own reading', /ITS POWER7.2KWOF9.0KW/.test(txt(page(w))), txt(page(w)).slice(0, 700));
 // The struct page: every act's charge.
 await open(w, '#lab/history/@5-2931', 500);
-check('A2 STRUCT: CHARGE PER ACT holds every act: POWER ON (the mirror\'s figure), FIRE, REVEAL (hidden), GUARD, SCRAP (a build\'s charge)', /CHARGE PER ACTPOWER ON2GUARD1FIRE5REVEAL1SCRAP1/.test(txt(page(w))), txt(page(w)).slice(-300));
+check('A2 STRUCT (#75): each act carries its charge on its button (REVEAL, FIRE, STOP GUARDING, SCRAP a build\'s charge); no CHARGE PER ACT card', /ACTIONSSTOP GUARDING · 1POWER OFFREVEAL · 1FIRE · 5SCRAP · 1/.test(txt(page(w))) && !/CHARGE PER ACT/.test(txt(page(w))), txt(page(w)).slice(-300));
 // Your replicant's ORDERS: proof, power, ore over a week, SET BEHAVIOUR.
 await open(w, '#lab/history/@1-2917/orders', 500);
 check('A2 ORDERS (replicant): PROOF 62%, POWER x OF y, ORE · 7 D +312', /PROOF62%/.test(txt(page(w))) && /POWER61.0KWOF693.8KW/.test(txt(page(w))) && /ORE · 7 D\+312/.test(txt(page(w))), txt(page(w)).slice(0, 700));
-check('A2 …ACTIONS: RECALL EXPLORE BUILD A HULL (shut: the fleet is away) SET BEHAVIOUR OPEN THE FLEET OPEN MAP', acts(w).map(b => b.textContent).join() === 'RECALL,EXPLORE,BUILD A HULL,SET BEHAVIOUR,OPEN THE FLEET,OPEN MAP' && act(w, 'BUILD A HULL').getAttribute('aria-disabled') === 'true', acts(w).map(b => b.textContent).join());
+check('A2 …ACTIONS (#63): mid-raid OPEN MAP leads, SET BEHAVIOUR, RECALL secondary (it ends the raid), OPEN THE FLEET, BUILD A HULL (shut: away), EXPLORE', acts(w).map(b => b.textContent).join() === 'OPEN MAP,SET BEHAVIOUR,RECALL,OPEN THE FLEET,BUILD A HULL,EXPLORE' && act(w, 'OPEN MAP').classList.contains('sui-mod-primary') && act(w, 'RECALL').classList.contains('sui-mod-secondary') && act(w, 'BUILD A HULL').getAttribute('aria-disabled') === 'true', acts(w).map(b => b.textContent).join());
 await press(w, act(w, 'SET BEHAVIOUR'), 400);
 check('A2 SET BEHAVIOUR: what it holds now, the others to pick, what changes', /SET BEHAVIOUR · VANTA-017/.test(txt(tk(w))) && /NOWRAIDER/.test(txt(tk(w))) && /PRODUCTIVE/.test(txt(tk(w))) && /BUILDSORE EXTRACTOR/.test(txt(tk(w))), txt(tk(w)));
 await pressIn(w, tk(w), 'SET BEHAVIOUR', 600);
@@ -401,19 +403,22 @@ await open(w, '#lab/history/@1-4410/guild', 500);
   const rank = $(w, '#workspace [data-sec="SET RANK"]');
   check('A2 GUILD: QUIET FOR, the guild token held with SEIZE, SET RANK with a rank to pick', /QUIET FOR/.test(txt(page(w))) && /HARB HELD1,240SEIZE/.test(txt(page(w))) && !!rank && !!rank.querySelector('.sui-input-stepper'), txt(page(w)).slice(0, 500));
   await typeIn(w, rank, 'New rank for GANNET-012', '5', 200);
-  check('A2 …a rank picked says what it gains of the rights the guild gives by rank (and loses nothing here)', /LOSESNOTHING/.test(txt($(w, '#workspace [data-sec="SET RANK"]'))) && /GAINSADMIT AND REMOVE/.test(txt($(w, '#workspace [data-sec="SET RANK"]'))), txt($(w, '#workspace [data-sec="SET RANK"]')));
+  check('A2 …a rank picked says what it gains of the rights the guild gives by rank (and loses nothing here)', /LOSESNOTHING/.test(txt($(w, '#workspace [data-sec="SET RANK"]'))) && /GAINS BY RANKADMIT AND REMOVE · SPEND THE TREASURY · STAKE THE TREASURY · MINT HARB · JOIN RULES · ENTRY STATION/.test(txt($(w, '#workspace [data-sec="SET RANK"]'))) && /GAINS ON STATIONS/.test(txt($(w, '#workspace [data-sec="SET RANK"]'))) && !/MORE/.test(txt($(w, '#workspace [data-sec="SET RANK"]'))), txt($(w, '#workspace [data-sec="SET RANK"]')));
   await press(w, act(w, 'SET RANK'), 400);
   check('A2 …SET RANK opens its ticket at the rank picked', !!tk(w) && tk(w).querySelector('.sui-input-stepper input').value === '5' && last(w, 'mcp_member_preview').args.rank === 5, txt(tk(w)));
   await pressIn(w, tk(w), 'CANCEL', 200);
   const rights = () => $(w, '#workspace [data-sec="RIGHTS"]');
   await pressIn(w, rights(), '+ GIVE', 100);
+  check('#66 a rank and a right both picked: only RANK AND RIGHTS signs them (no SET RANK, no SAVE RIGHTS beside it)', acts(w).map(b => b.textContent).join() === 'RANK AND RIGHTS,RESET NAME,REMOVE' && act(w, 'RANK AND RIGHTS').classList.contains('sui-mod-primary'), acts(w).map(b => b.textContent).join());
+  await typeIn(w, $(w, '#workspace [data-sec="SET RANK"]'), 'New rank for GANNET-012', '96', 200);
+  check('#66 …the rank put back: only SAVE RIGHTS', acts(w).map(b => b.textContent).join() === 'SAVE RIGHTS,RESET NAME,REMOVE', acts(w).map(b => b.textContent).join());
   check('A2 RIGHTS: + GIVE marks it GIVEN, the CHANGES line says so, SAVE RIGHTS opens', /ADMIT AND REMOVE—GIVENUNDO/.test(txt(rights())) && /CHANGES\+ ADMIT AND REMOVE/.test(txt(rights())) && !act(w, 'SAVE RIGHTS').hasAttribute('aria-disabled'), txt(rights()));
   await press(w, act(w, 'SAVE RIGHTS'), 400);
   check('A2 …one right given alone: its ticket, signed as a grant (PermissionGrantOnObject) of that right', /SAVE GANNET-012'S RIGHTS/.test(txt(tk(w))) && /GIVESADMIT AND REMOVE/.test(txt(tk(w))) && last(w, 'mcp_chain_act_preview').args.act === 'object_grant_rights', txt(tk(w)));
   await pressIn(w, tk(w), 'SAVE', 400);
   check('A2 …signs exactly that grant', JSON.stringify(last(w, 'mcp_chain_act_sign').args) === JSON.stringify({ act: 'object_grant_rights', args: { object: '0-1', player: '1-4410', permissions: String(1 << 9) }, reviewed: w.__RK__('object_grant_rights') }), JSON.stringify(last(w, 'mcp_chain_act_sign').args));
   await pressIn(w, tk(w), 'DONE', 400);
-  check('A2 …once saved the changes are cleared', act(w, 'SAVE RIGHTS').getAttribute('aria-disabled') === 'true');
+  check('A2 …once saved the changes are cleared (SAVE RIGHTS goes, SET RANK stands)', !act(w, 'SAVE RIGHTS') && !!act(w, 'SET RANK'), acts(w).map(b => b.textContent).join());
   const giveIn = label => { const r = [...rights().querySelectorAll('tr')].find(t => t.textContent.startsWith(label)); return [...r.querySelectorAll('a')].find(a => /GIVE|TAKE/.test(a.textContent)); };
   await press(w, giveIn('GIVE ITS POWER'), 100);
   await press(w, giveIn('MINT HARB'), 100);
@@ -475,11 +480,11 @@ check('A2 …your own GUILD tab: your rights, read only; your one act is BUY A R
   await pressIn(g, tk(g), 'DONE', 300);
   // SET RANK: the ladder and the stations weighed, whom they may remove.
   await typeIn(g, sec('SET RANK'), 'New rank for GANNET-012', '101', 300);
-  check('A3 SET RANK: a worse rank weighs the ladder too (101 LOSES POST A RALLY); MAY REMOVE NOBODY', /LOSESPOST A RALLY/.test(txt(sec('SET RANK'))) && /MAY REMOVENOBODY/.test(txt(sec('SET RANK'))), txt(sec('SET RANK')));
+  check('A3 SET RANK: a worse rank weighs the ladder too (101 LOSES POST A RALLY); MAY REMOVE NOBODY', /LOSES LADDERPOST A RALLY/.test(txt(sec('SET RANK'))) && /MAY REMOVENOBODY/.test(txt(sec('SET RANK'))), txt(sec('SET RANK')));
   await typeIn(g, sec('SET RANK'), 'New rank for GANNET-012', '5', 300);
-  check('A3 …rank 5: what it GAINS of the guild\'s, its stations\' rights (+ MORE); MAY REMOVE RANK 6 AND WORSE; STAND DOWN beside it', /GAINSADMIT AND REMOVE/.test(txt(sec('SET RANK'))) && /\+\d+ MORE/.test(txt(sec('SET RANK'))) && /MAY REMOVERANK 6 AND WORSE/.test(txt(sec('SET RANK'))) && /STAND DOWN/.test(txt(sec('SET RANK'))), txt(sec('SET RANK')));
+  check('A3 …rank 5 (#67): what it GAINS, the whole list by group (BY RANK, ON STATIONS), never "+N MORE"; MAY REMOVE RANK 6 AND WORSE; STAND DOWN beside it', /GAINS BY RANKADMIT AND REMOVE/.test(txt(sec('SET RANK'))) && /GAINS ON STATIONSCONNECT · OH ENTRY · GIVE POWER · OH ENTRY · CONNECT · OH ELITES/.test(txt(sec('SET RANK'))) && !/MORE/.test(txt(sec('SET RANK'))) && /MAY REMOVERANK 6 AND WORSE/.test(txt(sec('SET RANK'))) && /STAND DOWN/.test(txt(sec('SET RANK'))), txt(sec('SET RANK')));
   await press(g, act(g, 'SET RANK'), 500);
-  check('A3 SET RANK\'s ticket: the rank alone (the rights they hold now carried), what it loses and gains, signed by whom the backend names', /SIGNED BYMERIDIAN/.test(txt(tk(g))) && /GAINSADMIT AND REMOVE/.test(txt(tk(g)))
+  check('A3 SET RANK\'s ticket: the rank alone (the rights they hold now carried), what it loses and gains, signed by whom the backend names', /SIGNED BYMERIDIAN/.test(txt(tk(g))) && /GAINS BY RANKADMIT AND REMOVE · SPEND THE TREASURY · STAKE THE TREASURY · MINT HARB · JOIN RULES · ENTRY STATIONGAINS ON STATIONS/.test(txt(tk(g)))
     && last(g, 'mcp_member_preview').args.rank === 5 && JSON.stringify(last(g, 'mcp_member_preview').args.rights) === '[]', txt(tk(g)));
   await pressIn(g, tk(g), 'SET RANK', 500);
   check('A3 …signs ONE member act: the rank, the rights as they are, exactly the messages read', JSON.stringify(last(g, 'mcp_member_set').args) === JSON.stringify({ guild: '0-1', player: '1-4410', rank: 5, rights: [], reviewed: [{ message: 'MsgPlayerUpdateGuildRank', payload: { playerId: '1-4410', guildRank: '5', guildId: '0-1' } }] }), JSON.stringify(last(g, 'mcp_member_set').args));
@@ -487,17 +492,18 @@ check('A2 …your own GUILD tab: your rights, read only; your one act is BUY A R
   // Rank AND rights in one act.
   await typeIn(g, sec('SET RANK'), 'New rank for GANNET-012', '5', 300);
   await press(g, linkIn('ADMIT AND REMOVE', /GIVE/), 150);
-  check('A3 a rank AND a right picked: RANK AND RIGHTS joins SET RANK and SAVE RIGHTS', acts(g).map(b => b.textContent).join() === 'SET RANK,RANK AND RIGHTS,SAVE RIGHTS,RESET NAME,REMOVE' && !act(g, 'RANK AND RIGHTS').hasAttribute('aria-disabled'), actLine());
+  check('A3 a rank AND a right picked (#66): RANK AND RIGHTS alone signs both', acts(g).map(b => b.textContent).join() === 'RANK AND RIGHTS,RESET NAME,REMOVE' && !act(g, 'RANK AND RIGHTS').hasAttribute('aria-disabled'), actLine());
   await press(g, act(g, 'RANK AND RIGHTS'), 500);
   check('A3 …its ticket: RANK 96 → 5 and GIVES MEMBERS, in one', /RANK96 → 5/.test(txt(tk(g))) && /GIVESMEMBERS/.test(txt(tk(g))) && last(g, 'mcp_member_preview').args.rank === 5 && JSON.stringify(last(g, 'mcp_member_preview').args.rights) === '["members"]', txt(tk(g)));
+  check('A3 …and the complete account SET RANK shows (#67): what the new rank LOSES or GAINS, group by group', /(LOSES|GAINS) (BY RANK|ON STATIONS|LADDER)|LOSESNOTHING|GAINSNOTHING/.test(txt(tk(g))) || /(LOSES|GAINS)(BY RANK|ON STATIONS|LADDER)/.test(txt(tk(g))), txt(tk(g)));
   await pressIn(g, tk(g), 'SET', 500);
   { const a = last(g, 'mcp_member_set').args;
     check('A3 …signed as ONE act: rank 5 and MEMBERS, the two messages read', a.rank === 5 && JSON.stringify(a.rights) === '["members"]' && a.reviewed.length === 2 && a.reviewed[1].message === 'MsgPermissionGrantOnObject', JSON.stringify(a)); }
   await pressIn(g, tk(g), 'DONE', 500);
-  check('A3 …once set, nothing is left picked', !act(g, 'RANK AND RIGHTS') && /SAVE RIGHTS · NO CHANGES/.test(actLine()), actLine());
+  check('A3 …once set, nothing is left picked (SET RANK alone)', !act(g, 'RANK AND RIGHTS') && !act(g, 'SAVE RIGHTS') && !!act(g, 'SET RANK'), actLine());
   await typeIn(g, sec('SET RANK'), 'New rank for GANNET-012', '5', 300);
   await press(g, linkIn('STAKE THE TREASURY', /GIVE/), 150);
-  check('A3 …a right no invitation word holds whole: RANK AND RIGHTS shut, NOT ONE ACT (SAVE RIGHTS still open)', act(g, 'RANK AND RIGHTS').getAttribute('aria-disabled') === 'true' && /RANK AND RIGHTS · NOT ONE ACT/.test(actLine()) && !act(g, 'SAVE RIGHTS').hasAttribute('aria-disabled'), actLine());
+  check('A3 …a right no invitation word holds whole: not one act, so SET RANK and SAVE RIGHTS each sign their own (no RANK AND RIGHTS)', !act(g, 'RANK AND RIGHTS') && !act(g, 'SET RANK').hasAttribute('aria-disabled') && !act(g, 'SAVE RIGHTS').hasAttribute('aria-disabled'), actLine());
   await press(g, linkIn('STAKE THE TREASURY', /UNDO/), 150);
   // ADMIN warns that it can change the owner.
   await press(g, linkIn('ADMIN', /GIVE/), 150);
@@ -505,6 +511,7 @@ check('A2 …your own GUILD tab: your rights, read only; your one act is BUY A R
   await press(g, act(g, 'RANK AND RIGHTS'), 500);
   check('A3 …and on the one act\'s ticket', /GIVESADMIN/.test(txt(tk(g))) && /ADMIN CAN CHANGE THE OWNER/.test(txt(tk(g))), txt(tk(g)));
   await pressIn(g, tk(g), 'CANCEL', 200);
+  await typeIn(g, sec('SET RANK'), 'New rank for GANNET-012', '96', 300);
   await press(g, act(g, 'SAVE RIGHTS'), 500);
   check('A3 …and on SAVE RIGHTS\' ticket', /ADMIN CAN CHANGE THE OWNER/.test(txt(tk(g))), txt(tk(g)));
   await pressIn(g, tk(g), 'CANCEL', 200);
@@ -585,11 +592,11 @@ check('A2 …your own GUILD tab: your rights, read only; your one act is BUY A R
   check('…THE RACE beside the readings: us seized, them rebuilt, home open, in minutes from arrival', /THE RACE · MINUTES FROM ARRIVALUSSEIZED≈ 3:52THEMREBUILT5–7 MINWEIROPEN≈ 4 MINMIN/.test(t1) && /SHIELD88SHUT/.test(t1), t1.slice(0, 600));
   check('…the SIEGE box: their Command Ship, who soaks 1st and 2nd, what only counters, their rebuild', /SIEGE · KILL THEIR COMMAND SHIPTHEIR CMD SHIPLAND · ONLINE.*6 OF 61TANK 5-2219SOAKS 1ST.*1 OF 32TANK 5-2231SOAKS 2ND.*3 OF 3–PURSUIT FTR 5-2240COUNTERS AIR.*THEIR REBUILD≈ 2–4 MIN/.test(t1), t1);
   check('…our side: the lead with its charge, what it reaches, the counters it draws, shots to kill, home left open', /OUR LEADVANTA-017.*REACHES LANDBATTLESHIP · SPACECOUNTERS ON US0 A SHOTTO KILL IT6 SHOTS × 5 ≈ 3 MINWHILE AWAYWEIR · 912 ORE OPEN/.test(t1) && !!p1.querySelector('[data-siege="ours"] .sui-battery'), t1);
-  check('…the acts: SIEGE with the prize, TEST IN SIM, WATCH', acts(s1).map(b => b.textContent).join() === 'SIEGE · 610 ORE,TEST IN SIM,WATCH', acts(s1).map(b => b.textContent).join());
+  check('…the acts: SIEGE with the prize (primary: it destroys nothing of ours), TEST IN SIM, WATCH', acts(s1).map(b => b.textContent).join() === 'SIEGE · 610 ORE,TEST IN SIM,WATCH' && act(s1, 'SIEGE · 610 ORE').classList.contains('sui-mod-primary'), acts(s1).map(b => b.textContent).join());
   await press(s1, act(s1, 'SIEGE · 610 ORE'), 300);
   check('SIEGE opens THE siege ticket over the page, read for the same lead', /^RAID THRESH · SIEGE/.test(txt(tk(s1))) && /GUARDS2 TANKS BLOCK · PURSUIT FTR COUNTERS AIR/.test(txt(tk(s1))) && /THENSHOTS AND PROOF SIGN THEMSELVES/.test(txt(tk(s1))) && tk(s1).querySelector('select[aria-label="Lead"]').value === '1-2917', txt(tk(s1)));
   check('…nothing signed before SIEGE', !calls(s1, 'mcp_ticket_sign').length);
-  await pressIn(s1, tk(s1), 'SIEGE', 300);
+  await press(s1, [...tk(s1).querySelectorAll('a, button')].find(x => /^SIEGE( · |$)/.test(x.textContent.trim())), 300);
   check('…SIEGE signs the raid act (the move now; the shots and the proof sign themselves)', calls(s1, 'mcp_ticket_sign').some(c => c.args.act === 'raid' && c.args.args.planet === '2-8851' && c.args.args.raider === '1-2917'), JSON.stringify(calls(s1, 'mcp_ticket_sign').map(c => c.args)) + ' ' + txt(tk(s1)));
   const s2 = await boot2();
   await open(s2, '#lab/history/@2-8851', 400);
@@ -749,15 +756,15 @@ check('A2 …your own GUILD tab: your rights, read only; your one act is BUY A R
 {
   const f = await start();
   const ftk = () => [...f.document.querySelectorAll('.sx-float')].at(-1) || null;
-  const fpress = async (label, ms = 300) => { const b = [...f.document.querySelectorAll('#workspace .sx-dossier-acts .sui-screen-btn')].find(x => x.textContent.trim() === label); if (!b) throw Error('no ' + label); b.click(); await settle(f, ms); };
+  const fpress = async (label, ms = 300) => { const b = [...f.document.querySelectorAll('#workspace .sx-dossier-acts .sui-screen-btn')].find(x => x.textContent.trim() === label || x.textContent.trim().startsWith(label + ' · ')); if (!b) throw Error('no ' + label); b.click(); await settle(f, ms); };
   const radio = (prefix, re) => { const i = [...ftk().querySelectorAll('input[type="radio"]')].find(x => x.name.startsWith(prefix) && re.test(x.parentElement.textContent)); i.checked = true; i.dispatchEvent(new f.Event('change')); };
   await go(f, '#lab/history/@5-2940'); await settle(f, 400);
   const pg = txt(f.document.querySelector('#workspace .sx-obj'));
-  check('A3 a hull with two weapons: the page names both, each with its damage, reach and what is in reach', /WEAPONSPRIMARYBOMBARDMENTDAMAGE2 · 1 SHOTREACHESLAND · WATERIN REACH4SECONDARYMISSILE BATTERYDAMAGE2 · 1 SHOTREACHESSPACEIN REACH1/.test(pg) && /FIRE 15FIRE 25/.test(pg), pg.slice(-500));
+  check('A3 a hull with two weapons (#79): ONE table under the readings, a row each: slot, weapon, shots, charge, reach, in reach; FIRE carries the charge', /WEAPONS · 2SLOTWEAPONSHOTSCHARGEREACHESIN REACHPRIMARYBOMBARDMENT1 × 25LAND · WATER4SECONDARYMISSILE BATTERY1 × 25SPACE1/.test(pg) && /ACTIONSGUARD · 1POWER OFFFIRE · 5SCRAP · 1/.test(pg) && !/CHARGE PER ACT/.test(pg), pg.slice(-500));
   await fpress('FIRE', 400);
-  check('A3 FIRE: a weapon to choose; primary first, its targets, an armour-piercing hit through the Tank', /WEAPON1 · BOMBARDMENT2 · MISSILE BATTERYIT DOESBOMBARDMENT · 2 DAMAGE · UNGUIDED · PIERCES ARMOUR/.test(txt(ftk())) && /LIKELYTANK 3 → 1 · ARMOUR PIERCED/.test(txt(ftk())), txt(ftk()));
+  check('A3 FIRE: a weapon to choose; primary first, its targets, an armour-piercing hit through the Tank', /WEAPON1 · BOMBARDMENT · 52 · MISSILE BATTERY · 5IT DOESBOMBARDMENT · 2 DAMAGE · UNGUIDED · PIERCES ARMOUR/.test(txt(ftk())) && /TANK 5-79 · LAND · SURE · 3 → 1/.test(txt(ftk())), txt(ftk()));
   radio('weapon-', /MISSILE BATTERY/); await settle(f, 300);
-  check('A3 …the secondary re-reads the shot for that weapon and lists what it reaches', calls(f, 'mcp_in_reach').at(-1).args.weapon === 'secondary' && /ORBITAL SHIELD GENERATOR 5-82 · SPACE · 6 → 4/.test(txt(ftk())) && !/TANK 5-79/.test(txt(ftk())) && /MISSILE BATTERY · 2 DAMAGE · GUIDED/.test(txt(ftk())), txt(ftk()));
+  check('A3 …the secondary re-reads the shot for that weapon and lists what it reaches', calls(f, 'mcp_in_reach').at(-1).args.weapon === 'secondary' && /ORBITAL SHIELD GENERATOR 5-82 · SPACE · SURE · 6 → 4/.test(txt(ftk())) && !/TANK 5-79/.test(txt(ftk())) && /MISSILE BATTERY · 2 DAMAGE · GUIDED/.test(txt(ftk())), txt(ftk()));
   await pressIn(f, ftk(), 'FIRE', 300);
   check('A3 …and fires the weapon chosen', JSON.stringify(calls(f, 'mcp_struct_act').at(-1).args) === JSON.stringify({ player: '1-2917', action: 'attack', args: { player: '1-2917', attacker_id: '5-2940', target_id: '5-82', weapon: 'secondary' }, exactPlayer: true }), JSON.stringify(calls(f, 'mcp_struct_act').at(-1)));
   await pressIn(f, ftk(), 'DONE', 300);
@@ -775,7 +782,7 @@ check('A2 …your own GUILD tab: your rights, read only; your one act is BUY A R
   f.__FIX__.mcp_in_reach = () => { throw new Error('The galaxy is not read yet. Try again in a moment.'); };
   await go(f, '#lab/history/@5-2931'); await settle(f, 400);
   await fpress('FIRE', 400);
-  check('A2 …odds unread: LIKELY says why, no guessed health; the targets still listed', /LIKELYNOT READ · THE GALAXY IS NOT READ YET/.test(txt(ftk())) && /ORE BUNKER 5-78 · LAND · 6/.test(txt(ftk())) && !/6 → 4/.test(txt(ftk())), txt(ftk()));
+  check('A2 …odds unread: ODDS says why, no guessed health; the targets still listed', /ODDSNOT READ · THE GALAXY IS NOT READ YET/.test(txt(ftk())) && /ORE BUNKER 5-78 · LAND · 6/.test(txt(ftk())) && !/6 → 4/.test(txt(ftk())), txt(ftk()));
   await pressIn(f, ftk(), 'CANCEL', 200);
   f.__FIX__.mcp_in_reach = reach0;
   // MOVE: only the Command Ship's local gun changes reach; its guard's block is lost when it leaves their ambit.
@@ -826,5 +833,76 @@ check('A2 …your own GUILD tab: your rights, read only; your one act is BUY A R
   const S_ = id => snap.structs.find(x => x.id === id);
   check('R10G inLine: the planet and its home fleet reach the first visiting fleet only', O.inLine(snap, S_('5-1'), S_('5-3')) && !O.inLine(snap, S_('5-1'), S_('5-4')) && O.inLine(snap, S_('5-2'), S_('5-3')) && !O.inLine(snap, S_('5-2'), S_('5-4')));
   check('R10G inLine: the first visitor reaches the whole planet; one further back no planet struct', O.inLine(snap, S_('5-3'), S_('5-1')) && O.inLine(snap, S_('5-3'), S_('5-2')) && !O.inLine(snap, S_('5-4'), S_('5-1')) && !O.inLine(snap, S_('5-4'), S_('5-2')));
+}
+// ── Round 4 (the canvas's fixes, ported): one page per object ────────────────
+{
+  const R4 = (() => { const base = { planet_id: '2-223' }; return base; })();
+  const fixOf = w0 => w0.__FIX__;
+  const r = await start();
+  const F = fixOf(r), state0 = F.mcp_raid_state, rec0 = F.mcp_object_records, bp0 = F.mcp_build_preview;
+  const dock = mut => a => { const v = state0(a); if (v && v.snapshot && v.snapshot.planet_id === '2-223') mut(v.snapshot); return v; };
+  // #76: a rival raiding the planet a struct of yours stands on leads the page, under the heading, in the alarm tone.
+  F.mcp_raid_state = dock(s => Object.assign(s, { raid_status: 'ongoing', raider_id: '1-88', raider_name: 'Kestrel', raiding_fleet: '9-88' }));
+  await open(r, '#lab/history/@5-2', 400);
+  const al = r.document.querySelector('#workspace [data-alert="raid"]');
+  check('#76 STRUCT: KESTREL IS RAIDING DOCKSIDE leads the body as a destructive inline alert, WATCH beside it', !!al && /KESTREL IS RAIDING DOCKSIDE/.test(txt(al)) && !!al.querySelector('.sui-message-inline-alert.sui-mod-destructive') && /WATCH/.test(txt(al))
+    && r.document.querySelector('#workspace .sx-dossier-body').firstElementChild.contains(al) && !/IS RAIDING/.test(txt(r.document.querySelector('#workspace .sx-dossier-acts'))), txt(page(r)).slice(0, 400));
+  F.mcp_raid_state = state0;
+  { const q = await start(); await open(q, '#lab/history/@5-2', 400);
+    check('#76 …no raid, no alert', !q.document.querySelector('#workspace [data-alert="raid"]') && /ORE EXTRACTOR/.test(txt(page(q)))); }
+  // #77: GUARD names the guard in its title and calls the pick PROTECTS.
+  await open(r, '#lab/history/@5-1', 400);
+  await press(r, act(r, 'GUARD'), 300);
+  check('#77 GUARD: titled COMMAND SHIP 5-1 GUARDS; STANDS IN · NOW GUARDS · PROTECTS (the pick) · BLOCKS · COUNTERS · CHARGE; no row that reads as the target', /^COMMAND SHIP 5-1 GUARDSSTANDS INSPACENOW GUARDSNOTHINGPROTECTS/.test(txt(tk(r))) && /BLOCKS.*COUNTERS.*CHARGE1 · HAVE 5 · EMPTIES/.test(txt(tk(r))) && !/GUARD WHOM|PICKED/.test(txt(tk(r))), txt(tk(r)));
+  await pressIn(r, tk(r), 'CANCEL', 200);
+  // #80: CANCEL BUILD is the only cancel: STOPS on the row, KEEP BUILDING to put the ticket away.
+  const seen = []; const t0 = r.Shell.ticket; r.Shell.ticket = o => { seen.push(o); return t0(o); };
+  await open(r, '#lab/history/@5-212', 400);
+  await press(r, act(r, 'CANCEL BUILD'), 300);
+  check('#80 CANCEL THE BUILD: the row says what STOPS (the id held whole), the dismiss is KEEP BUILDING, the commit the only CANCEL BUILD', /^CANCEL THE BUILDSTOPSCRUISER 5-212FREESWATER SLOT 2THE PROOFSTOPS · ITS WORK IS LOST/.test(txt(tk(r))) && seen.at(-1).cancel === 'KEEP BUILDING' && seen.at(-1).verb === 'CANCEL BUILD'
+    && !!tk(r).querySelector('.ds-id') && tk(r).querySelector('.ds-id').textContent === '5-212', txt(tk(r)));
+  await press(r, [...tk(r).querySelectorAll('a')].find(a => /^(CANCEL|KEEP BUILDING)$/.test(a.textContent.trim())), 200);
+  r.Shell.ticket = t0;
+  // #81: your replicant's raid is drawn in the accent, not the alarm tone.
+  await open(r, '#lab/history/@9-2917', 400);
+  { const k = r.document.querySelector('#workspace .sx-dossier-loud');
+    check('#81 FLEET · RAIDING of yours: the kind line in the accent (teal = you), never the alarm tone; the raid STATE likewise', !!k && /FLEET · RAIDING/.test(k.textContent) && k.dataset.tone === 'solid' && !k.classList.contains('sui-text-destructive') && !r.document.querySelector('#workspace [data-sec="RAID"] .sui-text-destructive'), k && k.outerHTML); }
+  // #69: the raid's commit carries the plan in the opener's primary.
+  await open(r, '#lab/history/@2-8840', 400);
+  await press(r, acts(r)[0], 400);
+  { const go = [...tk(r).querySelectorAll('a, button')].find(x => x.textContent.trim().startsWith('RAID'));
+    check('#69 RAID commit: RAID · 124 ORE · NO CHARGE in the primary (a raid destroys nothing of ours)', !!go && go.textContent.trim() === 'RAID · 124 ORE · NO CHARGE' && go.classList.contains('sui-mod-primary') && !go.classList.contains('sui-mod-destructive'), go && go.className); }
+  await pressIn(r, tk(r), 'CANCEL', 200);
+  // #71: a build the chain refuses because the Command Ship is offline offers the fix, live, in BUILD's place.
+  F.mcp_raid_state = dock(s => { s.structs.find(x => x.id === '5-1').online = false; });
+  F.mcp_build_preview = a => Object.assign(bp0(a), { ok: false, command_online: false, refusals: [{ code: 'command_offline', words: 'command ship (5-1) is offline' }] });
+  await open(r, '#lab/history/@2-223/structs', 400);
+  await pressIn(r, $(r, '#workspace [data-empty="space-2"]'), 'BUILD', 400);
+  { const go = [...tk(r).querySelectorAll('a, button')].find(x => /^POWER ON/.test(x.textContent.trim()));
+    check('#71 BUILD refused for an offline Command Ship: the live primary commit is POWER ON 5-1 · 2 CHARGE (no dead BUILD); the Command Ship row is a warning', !!go && go.textContent.trim() === 'POWER ON 5-1 · 2 CHARGE' && go.classList.contains('sui-mod-primary') && !go.hasAttribute('aria-disabled')
+      && /COMMAND SHIP5-1 · OFFLINE · NO BUILD STARTS/.test(txt(tk(r))) && !!tk(r).querySelector('.sx-ticket-value.sui-text-warning, .sx-ticket-value .sui-text-warning') && ![...tk(r).querySelectorAll('a, button')].some(x => x.textContent.trim() === 'BUILD'), txt(tk(r)));
+    await press(r, go, 300);
+    check('#71 …it signs the power-on of that Command Ship', JSON.stringify(last(r, 'mcp_struct_act').args) === JSON.stringify({ player: '1-194', action: 'activate', args: { player: '1-194', struct_id: '5-1' }, exactPlayer: true }), JSON.stringify(last(r, 'mcp_struct_act').args)); }
+  await pressIn(r, tk(r), 'DONE', 300);
+  F.mcp_raid_state = state0; F.mcp_build_preview = bp0;
+  // #73 / #74: EXPLORE AWAY from a drained planet. Others' fleets sent away by id, held whole; your own comes along.
+  F.mcp_raid_state = dock(s => { s.fleets = ['9-194', '9-2917', '9-104471']; });
+  const recs = over => a => ({ source: 'Configured chain LCD', records: (a.ids || []).map(id => id === '2-223' ? { id, record: { Planet: { id, owner: '1-194', status: 'complete' }, gridAttributes: { ore: '0' } }, height: 2612440 }
+    : id === '1-194' ? { id, record: { Player: { id, substationId: '4-12' }, gridAttributes: { capacity: '1000000', load: '600000', structsLoad: String(over ? 900000 : 100000) } }, height: 2612440 }
+    : id === '4-12' ? { id, record: { Substation: { id }, gridAttributes: { connectionCapacity: '0' } }, height: 2612440 } : rec0({ ids: [id] }).records[0]) });
+  F.mcp_object_records = recs(false);
+  await open(r, '#lab/history/@2-223', 500);
+  await press(r, act(r, 'EXPLORE AWAY'), 500);
+  check('#73 EXPLORE AWAY: SENT AWAY names the others\' fleets by id, each id in a span that never wraps; your own fleet is not among them', /SENT AWAY2 FLEETS · 9-2917 · 9-104471/.test(txt(tk(r))) && [...tk(r).querySelectorAll('.ds-id')].map(x => x.textContent).join() === '9-2917,9-104471' && /YOU ONLINEYES/.test(txt(tk(r))), txt(tk(r)));
+  await press(r, [...tk(r).querySelectorAll('a, button')].find(x => /^(CLOSE|CANCEL)$/.test(x.textContent.trim())), 200);
+  F.mcp_object_records = recs(true);
+  await open(r, '#lab/history/@2-223', 500);
+  await press(r, act(r, 'EXPLORE AWAY'), 600);
+  { const go = [...tk(r).querySelectorAll('a, button')].find(x => /^POWER OFF/.test(x.textContent.trim()));
+    check('#74 EXPLORE AWAY while offline: the fix is the live primary commit with its computed plan (the smallest struct whose draw covers the 500 W over: POWER OFF ORE EXTRACTOR · 500W); YOU ONLINE NO in warning, never red', !!go && go.textContent.trim() === 'POWER OFF ORE EXTRACTOR · 500W' && go.classList.contains('sui-mod-primary')
+      && /YOU ONLINENO · OFFLINE DUE TO POWER/.test(txt(tk(r))) && /OVER BY500W/.test(txt(tk(r))) && /POWER OFFORE EXTRACTOR 5-2/.test(txt(tk(r))) && /THENEXPLORE/.test(txt(tk(r))) && !tk(r).querySelector('.sx-ticket-value.sui-text-destructive, .sx-ticket-value .sui-text-destructive'), txt(tk(r)) + ' | ' + (go && go.textContent));
+    await press(r, go, 300);
+    check('#74 …it signs the power-off of that one struct', JSON.stringify(last(r, 'mcp_chain_act_sign').args.args) === JSON.stringify({ struct_ids: ['5-2'] }) && last(r, 'mcp_chain_act_sign').args.act === 'struct_power_off', JSON.stringify(last(r, 'mcp_chain_act_sign').args)); }
+  F.mcp_object_records = rec0; F.mcp_raid_state = state0;
 }
 done();

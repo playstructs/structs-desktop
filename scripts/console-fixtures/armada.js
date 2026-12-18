@@ -8,6 +8,7 @@
   /* A replicant's planet with a name of its own (the chain's planet row), beside the shared ones in _base.js. The rest of the roster's planets have none. */
   Object.assign(window.__PLANET_NAMES__ || (window.__PLANET_NAMES__ = {}), { '2-9017': 'Ilmar Reach' });
   const NOW = Date.now(), min = n => NOW - n * 60000, clone = v => JSON.parse(JSON.stringify(v));
+  const SHED_OFF = new Set();
   const YOU = '1-194', DONE = ['attackerDefeated', 'attackerRetreated', 'raidSuccessful', 'demilitarized'];
   function order(id, name, room, x) {
     return Object.assign({ id, name, group: room, room, scope: '', state: 'running', budget: { used: 0, limit: null, unit: 'acts/h' }, set_by: { actor: 'YOU', at_ms: min(900) }, spends_charge: false, on: true }, x || {});
@@ -252,7 +253,7 @@
       return { generation: 1, snapshot: { planet_id: planet, owner: mine ? YOU : '1-4410', owner_name: mine ? 'You' : 'Cinder Deep', planetary_shield: mine ? 620 : 550, raid_status: 'ongoing', fleets: [], slots: {}, stored_ore: mine ? 120 : 640, struct_types: types,
         owner_energy: mine ? '170.2M/166M' : '41M/80M', owner_overloaded: mine, owner_charge: 3, height: 2612440, block_start_raid: 2612400,
         structs: [st('5-1', 1, 'Command Ship', 'defender', { is_command: true, online: !mine }), st('5-2', 5, 'Starfighter', 'defender'), st('5-3', 11, 'Tank', 'defender', { destroyed: true, health: 0, online: false }),
-          st('5-4', 14, 'Ore Extractor', 'defender', { category: 'planet', ambit: 'land' }), st('5-5', 15, 'Ore Refinery', 'defender', { category: 'planet', ambit: 'land' }), st('5-9', 3, 'Battleship', 'attacker')] }, catalog: [] };
+          st('5-4', 14, 'Ore Extractor', 'defender', { category: 'planet', ambit: 'land', online: !(mine && SHED_OFF.has('5-4')) }), st('5-5', 15, 'Ore Refinery', 'defender', { category: 'planet', ambit: 'land', online: !(mine && SHED_OFF.has('5-5')) }), st('5-9', 3, 'Battleship', 'attacker')] }, catalog: [] };
     },
     mcp_raid_view_open: a => ({ ok: true, label: 'raidview-' + (a.planetId || a.fleetId) }),
     mcp_ticket_preview: a => {
@@ -285,7 +286,8 @@
     },
     /* R: signers — one preview, one sign (chain_acts.rs). */
     mcp_chain_act_preview: a => ({ ok: true, act: a.act, title: 'Power off several', verb: 'POWER OFF ' + ((a.args.struct_ids || []).length), tone: 'destructive', rows: [['SIGNS AS', 'You · 1-194']], problems: [], warnings: [], signs_as: null, messages: [], review_key: 'a'.repeat(64) }),
-    mcp_chain_act_sign: a => ({ ok: true, act: a.act, tx: 'ABC', signed_as: '1-194' }),
+    /* A power-off that lands: the planet's next reading has those structs offline (the RESPOND card moves on a step). */
+    mcp_chain_act_sign: a => { if (a.act === 'struct_power_off') for (const id of (a.args && a.args.struct_ids) || []) SHED_OFF.add(id); return { ok: true, act: a.act, tx: 'ABC', signed_as: '1-194' }; },
     mcp_struct_act: a => '[primary] ' + a.action + ' submitted — tx ABCDEF',
     mcp_protect: () => ({ protect_own: W.protect, words: W.protect ? 'Protect on' : 'Protect off' }),
     mcp_protect_set: a => { W.protect = a.protect_own; return { protect_own: W.protect, words: '' }; },

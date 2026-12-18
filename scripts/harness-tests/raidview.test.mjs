@@ -2190,6 +2190,90 @@ async function boot6c(qs, reduce) {
   RV._applySnapshot({ generation: st.generation, snapshot: Object.assign({}, was, { fetched_at_ms: Date.now() + 2000 }) });
 }
 
+{
+  /* The game draws most active loops as occasional idle movement: each struct
+   * waits its own random time (up to ACTIVE_LOOP_MAX_START_DELAY_MS) before
+   * starting, so a row of identical tanks does not twitch in step. Only
+   * extractors, refineries and field generators run without a break and start
+   * at once. Ours has to split them the same way, or adding the eleven fleet
+   * bundles would have every hull on the scene start together. */
+  console.log('\n— fleet idle loops wait their own delay; the works start at once');
+  const ww = await boot6c('planet=2-1&label=raid-harness', false);
+  const dd = ww.document, R = ww.RaidView;
+  // A stub lottie, so a started loop shows as a node instead of a fetch.
+  ww.lottie = { loadAnimation(p) {
+    if (p.container && p.container.appendChild) {
+      const m = dd.createElement('svg'); m.className = 'stub-lottie'; p.container.appendChild(m);
+    }
+    return { isLoaded: true, addEventListener() {}, destroy() {}, stop() {}, goToAndPlay() {}, play() {} };
+  } };
+  const loopNode = (id) => {
+    const m = dd.getElementById(R.domId('idle', id));
+    return !!m && !!m.querySelector('.stub-lottie');
+  };
+  const stillHidden = (id) => {
+    const el = dd.getElementById(R.domId('struct', id));
+    return !!el && el.classList.contains('rv-invisible');
+  };
+
+  const cont = R._continuousIdle();
+  const types = R._idleTypes();
+  const all = Object.values(R._state.structsById);
+  const fleet = all.find((s) => types[s.type_slug] && !cont[s.type_slug] && s.built !== false && !s.destroyed);
+  const works = all.find((s) => cont[s.type_slug] && s.built !== false && !s.destroyed);
+  check('the scene has an intermittent hull and a continuous works to compare',
+    !!fleet && !!works, (fleet ? fleet.type_slug : 'none') + ' / ' + (works ? works.type_slug : 'none'));
+
+  if (fleet && works) {
+    ww.Math.random = () => 0;                       // shortest possible wait
+    fleet.online = false; R._syncIdle(fleet);
+    fleet.online = true; R._syncIdle(fleet);
+    check('an online hull arms a start and keeps showing its still',
+      R._idlePending(fleet.id) && !loopNode(fleet.id) && !stillHidden(fleet.id), fleet.type_slug);
+    await until(() => !R._idlePending(fleet.id));
+    check('…and once the wait is over the loop runs and the still goes',
+      loopNode(fleet.id) && stillHidden(fleet.id), fleet.type_slug);
+
+    works.online = false; R._syncIdle(works);
+    works.online = true; R._syncIdle(works);
+    check('a works starts at once, with nothing pending',
+      !R._idlePending(works.id) && loopNode(works.id) && stillHidden(works.id), works.type_slug);
+
+    // Going offline while the wait runs must drop it, or the loop starts on a
+    // struct that is no longer online.
+    const other = all.find((s) => types[s.type_slug] && !cont[s.type_slug] && s.id !== fleet.id && !s.destroyed);
+    if (other) {
+      ww.Math.random = () => 0.5;
+      other.online = false; R._syncIdle(other);
+      other.online = true; R._syncIdle(other);
+      check('a second hull is waiting', R._idlePending(other.id), other.type_slug);
+      other.online = false; R._syncIdle(other);
+      check('…switching it off drops the pending start',
+        !R._idlePending(other.id) && !loopNode(other.id) && !stillHidden(other.id), other.type_slug);
+    }
+  }
+  ww.close();
+}
+{
+  /* The split itself is a list of types in the game's source, so unlike
+   * hasActiveLoopAnimation it can be read and pinned exactly. */
+  const st = readFileSync(resolve(repo, 'structs-webapp/src/js/models/StructType.js'), 'utf8');
+  const body = st.slice(st.indexOf('hasContinuousActiveLoopAnimation()'));
+  const want = [...body.slice(0, body.indexOf('}')).matchAll(/STRUCT_TYPES\.([A-Z_]+)/g)]
+    .map((m) => m[1].toLowerCase()).sort();
+  const rv = readFileSync(resolve(repo, 'frontend/raidview.js'), 'utf8');
+  const mineBlock = rv.slice(rv.indexOf('var CONTINUOUS_IDLE = {'));
+  const mine = [...mineBlock.slice(0, mineBlock.indexOf('};')).matchAll(/([a-z_]+):/g)].map((m) => m[1]).sort();
+  check('the game still names the continuous loops', want.length > 0, want.join(', '));
+  check('…and ours are exactly those', mine.join(',') === want.join(','), 'ours: ' + mine.join(', '));
+
+  const anim = readFileSync(resolve(repo, 'structs-webapp/src/js/constants/AnimationConstants.js'), 'utf8');
+  const cap = /ACTIVE_LOOP_MAX_START_DELAY_MS:\s*(\d+)/.exec(anim);
+  const ourCap = /var IDLE_START_MAX_DELAY_MS = (\d+)/.exec(rv);
+  check('our longest wait matches the game\'s',
+    !!cap && !!ourCap && cap[1] === ourCap[1], (cap ? cap[1] : '?') + ' vs ' + (ourCap ? ourCap[1] : '?'));
+}
+
 /* Which structs idle.
  *
  * The game decides this from chain attributes (StructType.hasActiveLoopAnimation

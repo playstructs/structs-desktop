@@ -270,6 +270,8 @@ fn player_card(id: &str, v: &Value) -> Value {
         "charge": if current_block > 0 { json!(charge) } else { Value::Null },
         "planet_id": text(p.get("planetId")),
         "fleet_id": text(p.get("fleetId")),
+        // Whose side they are on, for a chat card: the guild they serve in.
+        "guild_id": text(p.get("guildId")),
     })
 }
 
@@ -322,12 +324,19 @@ fn struct_card(id: &str, v: &Value) -> Value {
     let a = v.get("structAttributes").unwrap_or(&Value::Null);
 
     let type_id = text(st.get("type"));
-    let type_name = crate::game_state::GAME_STATE
+    let known = crate::game_state::GAME_STATE
         .read()
         .ok()
-        .and_then(|gs| gs.struct_types.get(&type_id).map(|t| t.name.clone()))
+        .and_then(|gs| gs.struct_types.get(&type_id).map(|t| (t.name.clone(), t.max_health, t.category.clone())));
+    let type_name = known
+        .as_ref()
+        .map(|k| k.0.clone())
         .filter(|n| !n.is_empty())
         .unwrap_or_else(|| format!("Type {}", type_id));
+    // A chat card draws the struct's health as the map's pips: N of the type's
+    // maximum. Absent when the type is not synced yet (never a guessed 3).
+    let max_health = known.as_ref().and_then(|k| k.1).filter(|m| *m > 0.0).map(|m| m as i64);
+    let category = known.as_ref().and_then(|k| k.2.clone()).unwrap_or_default();
 
     let destroyed = a.get("isDestroyed").and_then(|b| b.as_bool()).unwrap_or(false);
     let built = a.get("isBuilt").and_then(|b| b.as_bool()).unwrap_or(false);
@@ -391,6 +400,8 @@ fn struct_card(id: &str, v: &Value) -> Value {
         "type_name": type_name,
         "ambit": ambit,
         "health": health as i64,
+        "max_health": max_health,
+        "category": if category.is_empty() { Value::Null } else { json!(category) },
         "built": built, "online": online, "destroyed": destroyed,
         "work_text": work,
     })
@@ -890,6 +901,25 @@ mod tests {
             .as_array().unwrap().iter()
             .map(|a| a["key"].as_str().unwrap().to_string()).collect();
         assert_eq!(keys, vec!["watch_fleet", "message", "send_alpha"]);
+    }
+
+    #[test]
+    fn a_struct_card_says_its_maximum_health_only_when_the_type_is_known() {
+        let v = json!({ "Struct": { "type": "999999", "owner": "1-2", "operatingAmbit": "land" },
+                        "structAttributes": { "health": "1", "isBuilt": true, "isOnline": true } });
+        let card = struct_card("5-9", &v);
+        assert_eq!(card["health"], 1);
+        assert!(card["max_health"].is_null(), "an unsynced type has no maximum, not a guessed one");
+        assert!(card["category"].is_null());
+        assert_eq!(card["ambit"], "land");
+    }
+
+    #[test]
+    fn a_player_card_names_the_guild_they_serve_in() {
+        let v = json!({ "Player": { "name": "Tern", "guildId": "0-1", "planetId": "2-61" } });
+        assert_eq!(player_card("1-61", &v)["guild_id"], "0-1");
+        let lone = json!({ "Player": { "name": "Wren" } });
+        assert_eq!(player_card("1-405", &lone)["guild_id"], "");
     }
 
     #[test]

@@ -285,10 +285,10 @@ fn expected_listeners(name: &str, announced: &[String]) -> Vec<String> {
     // A raid rail reads the timeline of its object's room beside the Comms
     // windows.
     if name == "matrix::timeline" {
-        return pick(&|l| l.starts_with("chat") || l.starts_with("raid-"));
+        return pick(&|l| l.starts_with("chat") || crate::mcp::web_board::is_messages_label(l) || l.starts_with("raid-"));
     }
     if name.starts_with("matrix::") {
-        return pick(&|l| l.starts_with("chat"));
+        return pick(&|l| l.starts_with("chat") || crate::mcp::web_board::is_messages_label(l));
     }
     // A spectator feed (`raid-snapshot::raid-2-21740`) is for the one
     // window its suffix names. `raid:` matched nothing the app emits, so
@@ -465,6 +465,8 @@ mod tests {
         let open: Vec<String> = ["main", "console", "console-lab", "palette", "chat-0-1", "raid-2-9"].iter().map(|s| s.to_string()).collect();
         assert_eq!(expected_listeners("matrix::rooms", &open), vec!["chat-0-1"]);
         assert_eq!(expected_listeners("matrix::timeline", &open), vec!["chat-0-1", "raid-2-9"], "a raid rail reads its room");
+        let messages: Vec<String> = ["console", "messages", "messages-1-61"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(expected_listeners("matrix::rooms", &messages), vec!["messages", "messages-1-61"], "the Messages window hears Comms");
         assert!(expected_listeners("matrix::state", &open).is_empty(), "anyone may listen, nobody must");
         assert!(expected_listeners("matrix::unread", &open).is_empty());
         assert_eq!(expected_listeners("raid-snapshot::raid-2-9", &open), vec!["raid-2-9"]);

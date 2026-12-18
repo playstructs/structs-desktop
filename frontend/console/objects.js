@@ -59,6 +59,22 @@
      with a counter value for it. */
   const counterAmbits = (t, ambit) => (num(t && t.counter_attack) || num(t && t.counter_attack_same_ambit) ? ambitsOf(localMask((num(t.primary_weapon_ambits) || 0) | (num(t.secondary_weapon_ambits) || 0), ambit)) : []);
   const pct = x => (num(x) == null ? '\u2014' : Math.round(num(x) * 100) + '%');
+  /* An act's button carries its whole plan: its charge after its verb (GUARD · 1, FIRE · 3 OR 5); an act that costs
+     none, or whose cost is not read, is its verb alone. */
+  const withCharge = (label, ...ns) => { const l = [...new Set(ns.map(num).filter(n => n != null && n > 0))]; return l.length ? label + ' \u00b7 ' + l.join(' OR ') : label; };
+  /* Ticket text whose ids (GANNET-012, 5-2219, 9-2917) never break across lines: each id in a span of its own that
+     does not wrap; the words between them wrap as they must. */
+  const ID_RE = /\b(?:\d{1,2}-\d{1,9}|[A-Z][A-Z]+-\d{2,9})\b/g;
+  function keepIds(text, tone) {
+    const out = K.L('', tone || null), t = String(text == null ? '' : text);
+    let at = 0;
+    for (const m of t.matchAll(ID_RE)) {
+      if (m.index > at) out.append(document.createTextNode(t.slice(at, m.index)));
+      const s = K.el('span', 'ds-id'); s.textContent = m[0]; out.append(s); at = m.index + m[0].length;
+    }
+    if (at < t.length) out.append(document.createTextNode(t.slice(at)));
+    return out;
+  }
   /* A struct's weapons, as the chain names them: primary and, when it has one, secondary. */
   const NO_WEAPON = w => !said(w) || w === 'noActiveWeaponry';
   const weaponWords = w => K.up(String(w || '').replace(/([a-z])([A-Z])/g, '$1 $2'));
@@ -112,7 +128,7 @@
     for (const e of ((pv && pv.effect) || []).slice(0, 4)) if (e && said(e.label) && typeof e.value === 'string') rows.push([K.up(e.label), K.up(e.value)]);
     if (pv && pv.refusal) return Shell.ticket({ title: o.title, rows, w: o.w || 360, refused: String(pv.refusal.words || pv.refusal) });
     const ok = await Shell.ticket({
-      title: o.title, rows, verb: o.verb, tone: o.tone, note: o.note, w: o.w || 360,
+      title: o.title, rows, verb: o.verb, tone: o.tone, note: o.note, w: o.w || 360, cancel: o.cancel, lead: o.lead,
       sign: async () => {
         const args = argsNow();
         const r = o.sign ? await o.sign(args) : await invoke('mcp_struct_act', { player: o.player, action: o.act, args, exactPlayer: true });
@@ -204,9 +220,6 @@
       const u = (snap.structs || []).find(x => x && x.id === id) || null;
       return { at, snap, u, t: u ? typeOf(snap, u) : {} };
     });
-    /* POWER ON's charge: the type's own figure, else the rules mirror's for this struct's owner. */
-    R.def('powerOn', async () => { const w = await R.get('where'); const u = w && w.u; if (!u || !isId(u.owner, '1')) return null; if (num(w.t && w.t.activate_charge) != null) return num(w.t.activate_charge);
-      const pv = await S.previewTransfer('activate', { player: u.owner, struct_id: id }); return charged(pv && pv.charge); });
     R.def('cat', async () => { const r = await S.profiles(); return Array.isArray(r && r.catalog) ? r.catalog : []; });
     const HEAD = ['card?', 'where?', 'me?', 'roster?', 'chain?'];
     const facts = (c, w, me, rows) => {
@@ -236,7 +249,7 @@
       });
       structActs(ui, f);
     }, ui.hero);
-    ui.body.append(ui.part('READING', HEAD.concat(['powerOn?', 'cat?']), (c, w, me, rows, rec, powerOn, cat) => {
+    ui.body.append(ui.part('READING', HEAD.concat(['cat?']), (c, w, me, rows, rec, cat) => {
       const f = facts(c, w, me, rows), u = f.u, t = f.t, snap = f.snap;
       if (!u) return k.cols('repeat(2, minmax(0, 1fr))', [k.sec('STRUCT', K.kv('AMBIT', K.up(f.ambit || '—')), K.kv('HEALTH', c && num(c.health) != null ? int(c.health) : '—'), K.kv('STATE', f.st || '—', stateTone(f.st)))], [k.sec('WHERE', K.empty(w ? 'NOT ON ITS PLACE' : 'PLACE NOT READ'))]);
       const hp = num(u.health), max = num(u.max_health) || num(t.max_health);
@@ -258,19 +271,32 @@
         k.ruled(K.tight(K.L('GUARDED BY', 'hint'), K.sp(), guards.length ? null : K.L('NOTHING'))),
         ...guards.slice(0, 4).map(g => K.tight(k.to(g.id, sname(snap, g)), K.sp(), K.L(guardWords(g), guardWords(g) === 'BLOCKS' ? 'primary' : 'hint'))));
       /* A3: each weapon the hull carries — its damage, what it reaches (a local gun: where it stands), and what is in reach now. */
-      const ws = weaponsOf(t), targets = inReach(snap, u, t);
+      const ws = weaponsOf(t);
       const reachOf = wp => ambitsOf(localMask(wp.ambits, u.ambit));
-      const weaponBox = ws.length ? k.sec(ws.length > 1 ? 'WEAPONS' : 'WEAPON', ...ws.flatMap((wp, i) => [i ? k.ruled(K.kv(ws.length > 1 ? 'SECONDARY' : 'NAME', K.up(wp.name))) : K.kv(ws.length > 1 ? 'PRIMARY' : 'NAME', K.up(wp.name)),
-        K.kv('DAMAGE', int(wp.damage) + ' · ' + int(wp.shots) + (wp.shots === 1 ? ' SHOT' : ' SHOTS')), K.kv('REACHES', reachOf(wp).length ? K.up(reachOf(wp).join(' · ')) : '—'),
-        K.kv('IN REACH', inReach(snap, u, t, wp.key).length ? int(inReach(snap, u, t, wp.key).length) : 'NOTHING', inReach(snap, u, t, wp.key).length ? 'primary' : 'hint')]))
-        : k.sec('WEAPON', K.empty('NONE'));
       const stealth = k.sec('STEALTH', K.kv('STEALTH', t.stealth_systems ? (u.hidden ? 'ON' : 'OFF') : 'NONE', u.hidden ? 'primary' : null), u.hidden ? K.kv('FIRING', 'REVEALS IT', 'warning') : null);
-      /* Every act's charge: POWER ON (the type's activate charge), MOVE, GUARD, FIRE, STEALTH, and SCRAP (the chain
-         charges a scrap what a build costs). */
-      const per = [u.built ? null : ['BUILD', t.build_charge], u.built ? ['POWER ON', powerOn] : null, t.movable ? ['MOVE', t.move_charge] : null, u.category === 'fleet' ? ['GUARD', t.defend_change_charge] : null,
-        ...ws.map(wp => [ws.length > 1 ? 'FIRE ' + (wp.key === 'primary' ? '1' : '2') : 'FIRE', wp.charge]), t.stealth_systems ? [u.hidden ? 'REVEAL' : 'STEALTH', t.stealth_activate_charge] : null, ['SCRAP', t.build_charge]].filter(x => x && num(x[1]) != null);
-      const perBox = per.length ? k.sec('CHARGE PER ACT', ...per.map(([w, n]) => K.kv(w, int(n)))) : null;
-      return k.cols('minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr)', [health, power, where], [guardBox, stealth], [weaponBox, perBox]);
+      /* What changed leads, under the heading: a rival raiding the planet this struct of yours defends. (Each act's
+         charge is on its button; there is no card of charges.) */
+      const raider = isId(snap.raider_id, '1') ? snap.raider_id : '';
+      const raided = f.mine && snap.owner === f.owner && !!raider && raider !== f.owner && LIVE.includes(said(snap.raid_status));
+      const alert = raided ? (() => {
+        const rn = k.named(said(snap.raider_name), raider) || raider, a = K.alert(K.up(rn + ' IS RAIDING ' + K.placeText(f.place)), 'destructive');
+        const r = K.row(a, K.sp(), K.link('WATCH', () => Shell.map(f.place, id))); r.dataset.alert = 'raid'; return r;
+      })() : null;
+      /* A3: each weapon the hull carries — its damage, what it reaches (a local gun: where it stands), and what is in
+         reach now. Two weapons are one table under the readings (slot, weapon, shots, charge, reach, in reach), so the
+         page keeps its foot. */
+      const inR = wp => inReach(snap, u, t, wp.key).length;
+      if (ws.length > 1) {
+        const tbl = K.table([['SLOT', 16], ['WEAPON', 30], ['SHOTS', 12], ['CHARGE', 10], ['REACHES', 20], ['IN REACH', 12]], ws.map(wp => [wp.key === 'primary' ? 'PRIMARY' : 'SECONDARY', K.up(wp.name),
+          int(wp.shots) + ' × ' + int(wp.damage), num(wp.charge) == null ? '—' : int(wp.charge), reachOf(wp).length ? K.up(reachOf(wp).join(' · ')) : '—', K.L(inR(wp) ? int(inR(wp)) : 'NOTHING', inR(wp) ? 'primary' : 'hint')]), { label: 'Weapons of ' + f.name });
+        const wsec = k.sec('WEAPONS · ' + ws.length, tbl); wsec.dataset.sec = 'WEAPONS';
+        return [alert, k.cols('minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr)', [health, power, where], [guardBox], [stealth]), wsec];
+      }
+      const weaponBox = ws.length ? k.sec('WEAPON', ...ws.flatMap(wp => [K.kv('NAME', K.up(wp.name)),
+        K.kv('DAMAGE', int(wp.damage) + ' · ' + int(wp.shots) + (wp.shots === 1 ? ' SHOT' : ' SHOTS')), K.kv('REACHES', reachOf(wp).length ? K.up(reachOf(wp).join(' · ')) : '—'),
+        K.kv('IN REACH', inR(wp) ? int(inR(wp)) : 'NOTHING', inR(wp) ? 'primary' : 'hint')]))
+        : k.sec('WEAPON', K.empty('NONE'));
+      return [alert, k.cols('minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr)', [health, power, where], [guardBox, stealth], [weaponBox])];
     }));
   }
   /* The enemy structs one weapon reaches now (both weapons when none is named): on the other side, built, standing, in a
@@ -300,28 +326,30 @@
     const who = f.name + ' ' + id, drop = ['where', 'card'];
     const base = { player: f.owner, drop };
     if (!u.built) {
-      return ui.acts([['CANCEL BUILD', () => structAct(ui, Object.assign({}, base, { title: 'CANCEL BUILD', act: 'build_cancel', args: { struct_id: id }, verb: 'CANCEL BUILD', tone: 'destructive', charge: 0,
-        rows: [['STRUCT', who], ['FREES', K.up(u.ambit || '') + ' SLOT ' + (num(u.slot) != null ? u.slot + 1 : '—')], ['THE PROOF', 'STOPS']] }))]]);
+      /* One CANCEL only: the commit. The row says what STOPS and the dismiss KEEP BUILDING. */
+      return ui.acts([['CANCEL BUILD', () => structAct(ui, Object.assign({}, base, { title: 'CANCEL THE BUILD', act: 'build_cancel', args: { struct_id: id }, verb: 'CANCEL BUILD', tone: 'destructive', charge: 0, cancel: 'KEEP BUILDING',
+        rows: [['STOPS', keepIds(K.up(who), 'destructive')], ['FREES', K.up(u.ambit || '') + ' SLOT ' + (num(u.slot) != null ? u.slot + 1 : '—')], ['THE PROOF', 'STOPS · ITS WORK IS LOST', 'warning']] }))]]);
     }
     const weapon = weaponsOf(t).length > 0;
     const targets = inReach(snap, u, t);
     const acts = [];
     if (u.category === 'fleet') {
-      acts.push(u.protects ? ['STOP GUARDING', () => structAct(ui, Object.assign({}, base, { title: 'STOP GUARDING', act: 'defense_clear', args: { defender_id: id }, verb: 'STOP GUARDING', tone: 'destructive', charge: t.defend_change_charge,
+      acts.push(u.protects ? [withCharge('STOP GUARDING', t.defend_change_charge), () => structAct(ui, Object.assign({}, base, { title: 'STOP GUARDING', act: 'defense_clear', args: { defender_id: id }, verb: 'STOP GUARDING', tone: 'destructive', charge: t.defend_change_charge,
         rows: [['STRUCT', who], ['GUARDS NOW', sname(snap, (snap.structs || []).find(x => x.id === u.protects) || { id: u.protects }) + ' ' + u.protects]] }))]
-        : ['GUARD', () => guardTicket(ui, f, base)]);
+        : [withCharge('GUARD', t.defend_change_charge), () => guardTicket(ui, f, base)]);
     }
-    if (t.movable) acts.push(['MOVE', () => moveTicket(ui, f, base)]);
+    if (t.movable) acts.push([withCharge('MOVE', t.move_charge), () => moveTicket(ui, f, base)]);
     /* POWER ON / OFF: what it holds while online is its PassiveDraw (struct_cache.go), not what it drew while building. */
     const passive = async () => passiveOf(await ui.R.get('cat').catch(() => []), typeName(snap, u));
     acts.push(u.online ? ['POWER OFF', async () => { const d = await passive(); if (!ui.alive()) return false; return structAct(ui, Object.assign({}, base, { title: 'POWER OFF', act: 'deactivate', args: { struct_id: id }, verb: 'POWER OFF', tone: 'destructive', charge: 0,
       rows: [['STRUCT', who], ['NOW', 'ONLINE'], ['AFTER', 'OFFLINE', 'warning'], ['FREES', d == null ? '—' : K.watts(d)]] })); }]
-      : ['POWER ON', async () => { const d = await passive(); if (!ui.alive()) return false; return structAct(ui, Object.assign({}, base, { title: 'POWER ON', act: 'activate', args: { struct_id: id }, verb: 'POWER ON',
+      : [withCharge('POWER ON', t.activate_charge), async () => { const d = await passive(); if (!ui.alive()) return false; return structAct(ui, Object.assign({}, base, { title: 'POWER ON', act: 'activate', args: { struct_id: id }, verb: 'POWER ON',
         rows: [['STRUCT', who], ['NOW', 'OFFLINE'], ['AFTER', 'ONLINE', 'primary'], ['DRAWS', d == null ? '—' : K.watts(d)]] })); }]);
-    if (t.stealth_systems) acts.push(u.hidden ? ['REVEAL', () => structAct(ui, Object.assign({}, base, { title: 'REVEAL', act: 'stealth_deactivate', args: { struct_id: id }, verb: 'REVEAL', charge: t.stealth_activate_charge, rows: [['STRUCT', who], ['STEALTH', 'ON → OFF', 'warning']] }))]
-      : ['STEALTH ON', () => structAct(ui, Object.assign({}, base, { title: 'STEALTH ON', act: 'stealth_activate', args: { struct_id: id }, verb: 'STEALTH ON', charge: t.stealth_activate_charge, rows: [['STRUCT', who], ['STEALTH', 'OFF → ON', 'primary']] }))]);
-    if (weapon) acts.push(['FIRE', () => fireTicket(ui, f, base), null, 'Fire ' + who, !u.online ? 'POWERED OFF' : !targets.length ? 'NOTHING IN REACH' : '']);
-    acts.push(['SCRAP', () => scrapTicket(ui, f, base), 'destructive', 'Scrap ' + who, signable('trash') ? '' : NOT_YET]);
+    if (t.stealth_systems) acts.push(u.hidden ? [withCharge('REVEAL', t.stealth_activate_charge), () => structAct(ui, Object.assign({}, base, { title: 'REVEAL', act: 'stealth_deactivate', args: { struct_id: id }, verb: 'REVEAL', charge: t.stealth_activate_charge, rows: [['STRUCT', who], ['STEALTH', 'ON → OFF', 'warning']] }))]
+      : [withCharge('STEALTH ON', t.stealth_activate_charge), () => structAct(ui, Object.assign({}, base, { title: 'STEALTH ON', act: 'stealth_activate', args: { struct_id: id }, verb: 'STEALTH ON', charge: t.stealth_activate_charge, rows: [['STRUCT', who], ['STEALTH', 'OFF → ON', 'primary']] }))]);
+    const shot = !u.online ? 'POWERED OFF' : !targets.length ? 'NOTHING IN REACH' : '';
+    if (weapon) acts.push([shot ? 'FIRE' : withCharge('FIRE', ...weaponsOf(t).map(wp => wp.charge)), () => fireTicket(ui, f, base), null, 'Fire ' + who, shot]);
+    acts.push([withCharge('SCRAP', t.build_charge), () => scrapTicket(ui, f, base), 'destructive', 'Scrap ' + who, signable('trash') ? '' : NOT_YET]);
     ui.acts(acts);
   }
   function guardTicket(ui, f, base) {
@@ -329,17 +357,17 @@
     const own = (snap.structs || []).filter(x => x && x.id !== id && !x.destroyed && x.owner === f.owner);
     if (!own.length) return Shell.ticket({ title: 'GUARD', rows: [['STRUCT', f.name + ' ' + id]], refused: 'NOTHING OF YOURS HERE TO GUARD' });
     let pick = own[0].id;
-    const blocks = K.L(''), counters = K.L(''), picked = K.L('');
+    const blocks = slotL(), counters = slotL();
     const paint = () => {
       const g = own.find(x => x.id === pick);
-      picked.textContent = K.up(sname(snap, g) + ' ' + g.id);
-      blocks.textContent = g.ambit === u.ambit ? 'YES' : 'NO · NOT IN ' + K.up(g.ambit || '');
-      counters.textContent = counterAmbits(t, u.ambit).length ? 'SHOTS FROM ' + K.up(counterAmbits(t, u.ambit).join(' · ')) : 'NO';
+      blocks.set(g.ambit === u.ambit ? 'YES' : 'NO · NOT IN ' + K.up(g.ambit || ''), g.ambit === u.ambit ? 'primary' : 'hint');
+      counters.set(counterAmbits(t, u.ambit).length ? 'SHOTS FROM ' + K.up(counterAmbits(t, u.ambit).join(' · ')) : 'NO', counterAmbits(t, u.ambit).length ? 'primary' : 'hint');
     };
     paint();
     const list = radioRow('guard-' + id, own.slice(0, 8).map(x => [x.id, K.up(sname(snap, x) + ' ' + x.id + ' · ' + (x.ambit || ''))]), pick, v => { pick = v; paint(); });
-    return structAct(ui, Object.assign({}, base, { title: 'GUARD', act: 'defend', args: () => ({ defender_id: id, protected_id: pick }), verb: 'GUARD', charge: t.defend_change_charge,
-      rows: [['GUARD', f.name + ' ' + id + ' · ' + K.up(u.ambit || '')], ['GUARDS NOW', 'NOTHING'], ['PICKED', picked], ['BLOCKS', blocks], ['COUNTERS', counters], ['GUARD WHOM', list]] }));
+    /* The guard is named in the title (COMMAND SHIP 5-1 GUARDS); the pick is what it PROTECTS. */
+    return structAct(ui, Object.assign({}, base, { title: K.up(f.name + ' ' + id) + ' GUARDS', act: 'defend', args: () => ({ defender_id: id, protected_id: pick }), verb: 'GUARD', charge: t.defend_change_charge,
+      rows: [['STANDS IN', K.up(u.ambit || '—')], ['NOW GUARDS', 'NOTHING', 'hint'], ['PROTECTS', list], ['BLOCKS', blocks], ['COUNTERS', counters]] }));
   }
   /* MOVE: another ambit it may stand in. Only a LOCAL gun (the Command Ship's) changes what it reaches; a guard blocks
      only in the ambit of what it guards, so the blocks this move ends are named (resolveBlock). */
@@ -373,7 +401,6 @@
   async function fireTicket(ui, f, base) {
     const u = f.u, t = f.t, id = ui.id, snap = f.snap, ws = weaponsOf(t);
     const named = x => K.up((x && (K.structName(x.type_name || '') !== '—' ? K.structName(x.type_name) : x.type_name)) || '') + ' ' + ((x && x.struct_id) || '');
-    const typeCat = sid => { const x = (snap.structs || []).find(y => y && y.id === sid); return x ? x.category : ''; };
     let weapon = (ws.find(wp => inReach(snap, u, t, wp.key).length) || ws[0]).key, reach = null, pv = null, pick = null, turn = 0;
     const readReach = wk => (f.place ? S.inReach(f.place, id, wk).then(r => (r && Array.isArray(r.targets) ? r : { error: 'In reach unavailable.' }), e => ({ error: String((e && e.message) || e) })) : Promise.resolve({ error: 'Where it stands is not read.' }));
     const readPv = (wk, target) => S.previewTransfer('attack', { player: f.owner, attacker_id: id, target_id: target || '', weapon: wk }).catch(() => null);
@@ -383,36 +410,28 @@
     const first = await load(weapon);
     if (!ui.alive() || !first) return false;
     reach = first.r; pv = first.p;
-    const wRow = slotL(), tHold = K.el('span'), lands = slotL(), likely = slotL(), hits = slotL(), back = slotL(), cannon = slotL(), you = slotL(), charge = slotL();
+    const wRow = slotL(), tHold = K.el('span'), charge = slotL();
     const wp = () => ws.find(x => x.key === weapon) || ws[0];
     /* (R10G: the in-reach reading's own readiness refusal — the shooter or its owner offline — when the preview has none.) */
     const refusal = () => (pv && pv.refusal ? String(pv.refusal.words || pv.refusal) : reach && !reach.error && reach.ready === false && reach.refusal ? String(reach.refusal) : '');
+    const short = x => named(x).replace(/ \S+$/, '');
+    /* Each target carries its own outcome, as the chain resolves the shot: whether it lands (SURE or its chance), what
+       is left after it (a same-ambit guard takes the whole volley: GUARD BLOCKS), and what hits you back (its counters
+       and the planet's cannon); recoil and your own death when they come. */
+    const outcome = y => {
+      if (y.lands_on == null) return int(y.health) + (reach && reach.error ? ' · NOT READ' : '');
+      if (y.dies_before_firing) return 'NOTHING · THE COUNTERS KILL YOU FIRST';
+      const on = y.lands_on, back = (Array.isArray(y.counters) ? y.counters : []).reduce((n, c) => n + (num(c && c.damage) || 0), 0) + (num(y.cannon) || 0);
+      return [num(y.hit_chance) >= 1 ? 'SURE' : pct(y.hit_chance),
+        (y.blocker ? short(y.blocker) + ' BLOCKS ' + int(on.health) : int(y.health)) + ' → ' + int(y.health_after) + (y.health_after === 0 ? ' DESTROYED' : ''),
+        back ? 'HITS YOU ' + back : 'NOTHING BACK', num(y.recoil) ? 'RECOIL ' + y.recoil : '', y.attacker_dies ? 'YOU DIE' : ''].filter(Boolean).join(' · ');
+    };
     const paint = () => {
-      const w = wp(), r = reach && !reach.error ? reach : null, list = targetsOf(), x = list.find(y => y.struct_id === pick) || list[0] || null;
-      wRow.set(w.name + ' · ' + int(w.damage) + (w.shots > 1 ? ' × ' + w.shots : '') + ' DAMAGE' + (r && r.control && r.control !== '?' ? ' · ' + K.up(r.control) : '') + (r && r.armour_piercing ? ' · PIERCES ARMOUR' : ''));
+      const w = wp(), r = reach && !reach.error ? reach : null;
+      wRow.set(w.name + ' · ' + int(w.damage) + (w.shots > 1 ? ' × ' + w.shots : '') + ' DAMAGE' + (r && r.control && r.control !== '?' ? ' · ' + K.up(r.control) : '') + (r && r.armour_piercing ? ' · PIERCES ARMOUR' : '')
+        + (r && num(r.shots) > 1 && num(r.guaranteed) < num(r.shots) ? ' · ' + int(r.guaranteed) + ' OF ' + int(r.shots) + ' SURE' : ''));
       const c = pv && pv.charge, need = charged(c) != null ? charged(c) : w.charge;
       charge.set(refusal() || (need ? need + ' · HAVE ' + (num(c && c.has) == null ? '—' : int(c.has)) + ' · EMPTIES' : need === 0 ? 'NONE' : '—'), refusal() ? 'destructive' : c && num(c.has) != null && need && num(c.has) < need ? 'warning' : null);
-      if (!x) { [lands, likely, hits, back, cannon, you].forEach(n => n.set('—')); return; }
-      if (!r || x.lands_on == null) {
-        lands.set(named(x)); likely.set(reach && reach.error ? 'NOT READ · ' + reach.error : '—', 'hint'); [hits, back, cannon, you].forEach(n => n.set('—'));
-        return;
-      }
-      const on = x.lands_on, blocked = !!x.blocker;
-      lands.set(named(on) + (blocked ? ' · GUARD · TAKES THE WHOLE VOLLEY' : ''), blocked ? 'warning' : null);
-      const dmg = x.damage || {}, spread = num(dmg.min) != null && num(dmg.max) != null && dmg.min !== dmg.max ? ' · ' + dmg.min + '–' + dmg.max + ' DMG' : '';
-      likely.set(x.dies_before_firing ? 'NOTHING · THE COUNTERS KILL IT FIRST'
-        : named(on).replace(/ \S+$/, '') + ' ' + int(on.health) + ' → ' + int(x.health_after) + (x.health_after === 0 ? ' · DESTROYED' : '') + spread
-          + (x.pierced ? ' · ARMOUR PIERCED' : num(x.armour) ? ' · ARMOUR −' + x.armour : '') + (blocked ? ' · ' + named(x).replace(/ \S+$/, '') + ' UNTOUCHED' : '')
-          + (num(x.kill_chance) > 0 && num(x.kill_chance) < 1 ? ' · KILL ' + pct(x.kill_chance) : ''),
-        x.dies_before_firing ? 'destructive' : x.health_after === 0 ? 'primary' : null);
-      const why = [num(x.evade_unit) > 0 ? 'IT DODGES ' + K.up((r && r.control) || '') + ' ' + pct(x.evade_unit) : '', num(x.evade_jammed) > 0 ? 'JAMMED ' + pct(x.evade_jammed) : '',
-        num(r.shots) > 1 && num(r.guaranteed) < num(r.shots) ? int(r.guaranteed) + ' OF ' + int(r.shots) + ' SHOTS SURE' + (Array.isArray(r.success) ? ' · ' + r.success[0] + '/' + r.success[1] + ' EACH' : '') : ''].filter(Boolean);
-      hits.set((num(x.hit_chance) >= 1 ? 'ALWAYS' : pct(x.hit_chance)) + (why.length ? ' · ' + why.join(' · ') : ''), num(x.hit_chance) < 1 ? 'warning' : 'primary');
-      const cs = Array.isArray(x.counters) ? x.counters : [];
-      back.set(cs.length ? cs.map(cn => named(cn).replace(/ \S+$/, '') + ' ' + cn.damage + (cn.when === 'after' ? ' AFTER' : '')).join(' · ') : 'NONE', cs.length ? 'warning' : 'primary');
-      cannon.set(num(x.cannon) ? x.cannon + ' ON YOU' : typeCat(x.struct_id) === 'fleet' ? 'NO · A FLEET TARGET' : 'NONE', num(x.cannon) ? 'warning' : 'primary');
-      const a = r.attacker || {};
-      you.set(f.name + ' ' + int(a.health) + ' → ' + int(x.attacker_after) + (num(x.recoil) ? ' · RECOIL ' + x.recoil : '') + (x.attacker_dies ? ' · DESTROYED' : ''), x.attacker_dies ? 'destructive' : num(x.attacker_after) < num(a.health) ? 'warning' : null);
     };
     const drawTargets = () => {
       const list = targetsOf();
@@ -420,16 +439,17 @@
       /* R10G: nothing in reach because of where it stands (isReachable), said as the rule. */
       const line = reach && !reach.error && Number(reach.beyond_line) > 0 ? (reach.reach_rule === 'neighbours' ? ' · ONLY THE FLEETS NEXT TO YOURS' : reach.reach_rule === 'first_visitor' ? ' · ONLY THE FIRST FLEET IN LINE' : '') : '';
       if (!list.length) { tHold.replaceChildren(K.L('NOTHING IN REACH' + line, 'hint')); return; }
-      tHold.replaceChildren(radioRow('fire-' + id + '-' + weapon, list.slice(0, 8).map(y => [y.struct_id, named(y) + ' · ' + K.up(y.ambit || '') + ' · '
-        + (y.lands_on == null ? int(y.health) : y.blocker ? int(y.health) + ' · ' + named(y.blocker).replace(/ \S+$/, '') + ' BLOCKS' : int(y.health) + ' → ' + int(y.health_after))]), pick, v => { pick = v; paint(); }));
+      tHold.replaceChildren(radioRow('fire-' + id + '-' + weapon, list.slice(0, 8).map(y => [y.struct_id, named(y) + ' · ' + K.up(y.ambit || '') + ' · ' + outcome(y)]), pick, v => { pick = v; paint(); }));
     };
     drawTargets(); paint();
-    const rowsBase = [['WEAPON', ws.length > 1 ? radioRow('weapon-' + id, ws.map(x => [x.key, K.up((x.key === 'primary' ? '1 · ' : '2 · ') + x.name)]), weapon, async v => {
+    /* The pick leads (the target is the choice); under it only the weapon, its stealth and the charge. */
+    const lead = D().sec('TARGET · IN REACH', tHold); lead.dataset.sec = 'TARGET';
+    const rows = [['WEAPON', ws.length > 1 ? radioRow('weapon-' + id, ws.map(x => [x.key, K.up((x.key === 'primary' ? '1 · ' : '2 · ') + x.name) + (num(x.charge) ? ' · ' + x.charge : '')]), weapon, async v => {
       weapon = v; const got = await load(v); if (!got || !ui.alive()) return; reach = got.r; pv = got.p; drawTargets(); paint(); }) : wRow]];
-    if (ws.length > 1) rowsBase.push(['IT DOES', wRow]);
-    const rows = rowsBase.concat([u.hidden ? ['STEALTH', 'FIRING REVEALS IT', 'warning'] : null, ['TARGET', tHold], ['THE HIT LANDS ON', lands], ['LIKELY', likely], ['IT CONNECTS', hits], ['FIRES BACK', back], ['PLANET CANNON', cannon], ['YOU AFTER', you], ['CHARGE', charge]]);
-    if (ws.length === 1 && refusal()) return Shell.ticket({ title: 'FIRE · ' + f.name, rows, w: 380, refused: refusal() });
-    const ok = await Shell.ticket({ title: 'FIRE · ' + f.name, rows, verb: 'FIRE', tone: 'destructive', w: 380,
+    if (ws.length > 1) rows.push(['IT DOES', wRow]);
+    rows.push(u.hidden ? ['STEALTH', 'FIRING REVEALS IT', 'warning'] : null, reach && reach.error ? ['ODDS', 'NOT READ · ' + reach.error, 'hint'] : null, ['CHARGE', charge]);
+    if (ws.length === 1 && refusal()) return Shell.ticket({ title: 'FIRE · ' + f.name, rows, lead, w: 460, refused: refusal() });
+    const ok = await Shell.ticket({ title: 'FIRE · ' + f.name, rows, lead, verb: 'FIRE', tone: 'destructive', w: 460,
       sign: async () => {
         if (refusal()) throw Error(refusal());
         if (!pick) throw Error('Nothing in reach.');
@@ -473,7 +493,8 @@
       const f = facts(c, snap, me, rows, own), nm = f.owner ? f.ownerName + '\'S FLEET' : 'FLEET ' + id;
       const word = f.raiding ? 'RAIDING' : f.away ? 'AWAY' : 'HOME';
       k.header(ui, {
-        mark: k.emblem('fleet-tile', f.raiding ? 'accent-destructive' : 'accent-secondary'), name: nm, short: nm, kind: k.hbadge('FLEET · ' + word, f.raiding ? 'destructive' : f.away ? 'warning' : 'solid'),
+        /* Colour by side: a raid of yours is in the accent (teal = you), a rival's raid in the alarm tone. */
+        mark: k.emblem('fleet-tile', f.raiding && !f.mine ? 'accent-destructive' : 'accent-secondary'), name: nm, short: nm, kind: k.hbadge('FLEET · ' + word, f.raiding ? (f.mine ? 'solid' : 'destructive') : f.away ? 'warning' : 'solid'),
         state: [K.L(id, 'hint'), f.at ? [K.L('· AT', 'hint'), K.place(f.at, null, { link: k.path(f.at), says: 'Open ', tone: f.away ? 'warning' : null })] : null,
           f.owner ? [K.L('·', 'hint'), k.to(f.owner, f.ownerName)] : null, f.mine ? K.B('YOURS', 'solid') : null],
         doors: [k.door('fleet-tile', 'The fleet on the map', () => Shell.map(id))],
@@ -483,7 +504,7 @@
     ui.body.append(ui.part('READING', HEAD.concat(['race?', 'log?']), (c, snap, me, rows, own, race, log) => {
       if (!c) return null;
       const f = facts(c, snap, me, rows, own);
-      const raid = f.raiding ? k.sec('RAID', K.kv('STATE', K.up(said(snap.raid_status).replace(/([a-z])([A-Z])/g, '$1 $2')), 'destructive'),
+      const raid = f.raiding ? k.sec('RAID', K.kv('STATE', K.up(said(snap.raid_status).replace(/([a-z])([A-Z])/g, '$1 $2')), f.mine ? 'primary' : 'destructive'),
         K.kv('ORE AT STAKE', num(snap.stored_ore) == null ? '—' : int(snap.stored_ore), 'primary'), snap.owner ? K.kv('ALL THEY STORE', k.to(snap.owner, k.named(said(snap.owner_name), snap.owner) || snap.owner)) : null) : null;
       const home = k.sec('HOME', f.home ? K.tight(K.place(f.home, null, { link: k.path(f.home), says: 'Open ' })) : K.kv('HOME', '—'),
         f.away && f.home ? K.kv('WHILE AWAY', 'OPEN', 'warning') : f.home ? K.kv('NOW', 'ON STATION') : null);
@@ -533,12 +554,11 @@
     const watch = ['WATCH', () => Shell.map(id)];
     if (!f.mine) return ui.acts([watch]);
     const cmdOff = !f.cmd || stateOf(f.cmd) !== 'ONLINE';
-    ui.acts([
-      ['RECALL', () => recallTicket(ui, f), null, 'Recall the fleet home', !f.away ? 'HOME ALREADY' : cmdOff && !f.raiding ? 'COMMAND SHIP OFFLINE' : ''],
-      ['MOVE', () => moveFleetTicket(ui, f), null, 'Move the fleet', cmdOff ? 'COMMAND SHIP OFFLINE' : ''],
-      ['BUILD', () => hullTicket(ui, Object.assign({ fleetId: id }, f)), null, 'Build a hull in the fleet', f.away ? 'FLEET AWAY' : !f.cmd ? 'NO COMMAND SHIP' : cmdOff ? 'COMMAND SHIP OFFLINE' : ''],
-      watch,
-    ]);
+    /* While its raid runs WATCH leads: RECALL ends the raid and loses the proof, so it is never the default then. */
+    const recall = ['RECALL', () => recallTicket(ui, f), f.raiding ? 'secondary' : null, 'Recall the fleet home', !f.away ? 'HOME ALREADY' : cmdOff && !f.raiding ? 'COMMAND SHIP OFFLINE' : ''];
+    const move = ['MOVE', () => moveFleetTicket(ui, f), null, 'Move the fleet', cmdOff ? 'COMMAND SHIP OFFLINE' : ''];
+    const build = ['BUILD', () => hullTicket(ui, Object.assign({ fleetId: id }, f)), null, 'Build a hull in the fleet', f.away ? 'FLEET AWAY' : cmdShut(f.cmd)];
+    ui.acts(f.raiding ? [watch, recall, move, build] : [recall, move, build, watch]);
   }
   /* RECALL: a fleet on a raid calls it off (the proof is lost, the ore stays); anywhere else it moves home. */
   async function recallTicket(ui, f) {
@@ -642,8 +662,10 @@
     const cmdAway = s && s.owner_defenses_secure === false;
     await read();
     if (!alive()) return false;
+    /* The plan on the commit (RAID · 124 ORE · NO CHARGE), in the opener's primary: a raid destroys nothing of ours. */
+    const ore = s && num(s.stored_ore) != null ? int(s.stored_ore) : null;
     const ok = await Shell.ticket({
-      title, w: 340, verb: 'RAID', tone: 'destructive',
+      title, w: 340, verb: 'RAID' + (ore != null ? ' · ' + ore + ' ORE' : '') + ' · NO CHARGE',
       rows: [['LEAD', K.col(pick, status)], ['FROM', from], ['TARGET', K.up([ownerName, s && s.owner_guild_name].filter(Boolean).join(' · ') || ownerName || '—')],
         ['ORE TO WIN', s && num(s.stored_ore) != null ? int(s.stored_ore) : '—', 'primary'], ['SHIELD', s && num(s.planetary_shield) != null ? int(s.planetary_shield) : '—'],
         ['THEIR COMMAND SHIP', cmdAway ? 'AWAY' : s && s.owner_defenses_secure ? 'HOME' : '—', cmdAway ? 'warning' : null], ['WHILE AWAY', exposed, 'warning'], ['MOVE CHARGE', 'NONE'], ['THE RAID SAYS', lines]],
@@ -935,7 +957,8 @@
     const title = 'BUILD IN ' + K.up(ambit) + ' · SLOT ' + (slot == null ? '—' : slot + 1);
     if (slot == null) return Shell.ticket({ title, rows: [], refused: K.up(ambit) + ' IS FULL' });
     if (!types.length) return Shell.ticket({ title, rows: [['WHERE', K.placeText(ui.id) + ' · ' + K.up(ambit)]], refused: 'NO TYPE READ FOR THIS AMBIT' });
-    return buildFlow(ui, { title, player: f.owner, ambits: null, ambit, types: () => types, slot: () => slot, where: a => K.placeText(ui.id) + ' · ' + K.up(a) + ' ' + (slot + 1),
+    const cmd = (s.structs || []).find(x => x && x.is_command && x.owner === f.owner && !x.destroyed) || null;
+    return buildFlow(ui, { title, player: f.owner, cmd, snap: s, ambits: null, ambit, types: () => types, slot: () => slot, where: a => K.placeText(ui.id) + ' · ' + K.up(a) + ' ' + (slot + 1),
       local: t => ({ draw: drawW(Object.values(s.struct_types || {}).find(x => String(x.type_name || '').toLowerCase() === String(t.name).toLowerCase())), have: chargeOf(s, f.owner, f.owner) }), drop: ['st', 'state'] });
   }
   /* BUILD A HULL (A5): a fleet type into a free fleet slot, the fleet home and its Command Ship online (BuildInitiateReadiness);
@@ -946,8 +969,10 @@
     const title = 'BUILD A HULL · ' + (f.ownerName ? K.up(f.ownerName) + '\'S FLEET' : f.fleetId);
     const fleetTypes = (catalog || []).filter(t => t && t.category === 'fleet' && !t.is_command);
     const ambits = AMBITS.filter(a => fleetTypes.some(t => t.possible_ambit == null || ambitsOf(t.possible_ambit).includes(a)));
-    const why = !isId(f.fleetId, '9') ? 'NO FLEET' : f.away ? 'THE FLEET IS AWAY · IT BUILDS ONLY AT HOME' : !f.cmd ? 'NO COMMAND SHIP IN THE FLEET' : stateOf(f.cmd) !== 'ONLINE' ? 'ITS COMMAND SHIP IS OFFLINE' : !ambits.length ? 'NO HULL TYPE READ' : '';
+    const why = !isId(f.fleetId, '9') ? 'NO FLEET' : f.away ? 'THE FLEET IS AWAY · IT BUILDS ONLY AT HOME' : !f.cmd ? 'NO COMMAND SHIP IN THE FLEET' : stateOf(f.cmd) !== 'ONLINE' && stateOf(f.cmd) !== 'OFFLINE' ? 'ITS COMMAND SHIP IS ' + stateOf(f.cmd) : !ambits.length ? 'NO HULL TYPE READ' : '';
     if (why) return Shell.ticket({ title, rows: [['FLEET', f.fleetId || '—']], refused: why });
+    /* Its Command Ship offline: the fix is the act, POWER ON, in the commit's place (no dead BUILD). */
+    if (stateOf(f.cmd) === 'OFFLINE') return powerOnFirst(ui, { title, player: f.owner, cmd: f.cmd, snap: f.snap, drop: drop || ['state', 'card'] });
     const used = a => new Set(f.hulls.filter(x => !x.is_command && x.ambit === a).map(x => num(x.slot)));
     const freeSlot = a => [0, 1, 2, 3].find(i => !used(a).has(i));
     return buildFlow(ui, { title, player: f.owner, ambits, ambit: ambits.find(a => freeSlot(a) != null) || ambits[0],
@@ -1003,6 +1028,8 @@
     drawTypes(); paint();
     await read();
     if (!ui.alive()) return false;
+    /* The chain refuses any build while the Command Ship is offline: the ticket offers the fix itself, live. */
+    if (res && res.pv && res.pv.ok === false && res.pv.command_online === false && o.cmd && stateOf(o.cmd) === 'OFFLINE') return powerOnFirst(ui, { title: o.title, player: o.player, cmd: o.cmd, snap: o.snap, drop: o.drop });
     const aRow = o.ambits ? radioRow('build-ambit-' + ui.id, o.ambits.map(a => [a, K.up(a)]), ambit, v => { ambit = v; drawTypes(); read(); }) : null;
     const ok = await Shell.ticket({
       title: o.title, verb: 'BUILD', w: 380,
@@ -1017,6 +1044,16 @@
     });
     if (ok && ui.alive()) { (o.drop || []).forEach(k => ui.R.drop(k)); ui.reload(); }
     return ok;
+  }
+  /* Why a hull cannot be built for want of a Command Ship. One that is only OFFLINE does not shut BUILD: its ticket
+     offers POWER ON first. */
+  const cmdShut = c => (!c ? 'NO COMMAND SHIP' : stateOf(c) === 'ONLINE' || stateOf(c) === 'OFFLINE' ? '' : 'COMMAND SHIP ' + stateOf(c));
+  /* POWER ON <COMMAND SHIP> · N CHARGE: a build refused because the Command Ship is offline, its fix as the commit. */
+  function powerOnFirst(ui, o) {
+    const c = o.cmd, need = num(typeOf(o.snap, c).activate_charge);
+    return structAct(ui, { player: o.player, title: o.title, act: 'activate', args: { struct_id: c.id }, charge: need, drop: o.drop,
+      verb: 'POWER ON ' + c.id + (need ? ' · ' + need + ' CHARGE' : ''),
+      rows: [['COMMAND SHIP', keepIds(c.id + ' · OFFLINE · NO BUILD STARTS', 'warning')], ['THEN', 'BUILD ONCE IT IS ONLINE']] });
   }
   function planetActs(ui, s, f) {
     const k = D(), id = ui.id, ore = num(s.stored_ore);
@@ -1039,7 +1076,8 @@
         if (!ui.alive()) return;
         const lead = siegeLead(rows);
         ui.acts([
-          ['SIEGE' + (ore != null ? ' · ' + int(ore) + ' ORE' : ''), () => siegeTicket(ui, id, lead), 'destructive', 'Siege ' + K.placeText(id)],
+          /* Primary, as its commit is: a siege destroys their Command Ship, nothing of ours. */
+          ['SIEGE' + (ore != null ? ' · ' + int(ore) + ' ORE' : ''), () => siegeTicket(ui, id, lead), null, 'Siege ' + K.placeText(id)],
           ['TEST IN SIM', () => Shell.go('#sim/siege/' + id + (lead ? '/' + lead : ''))],
           ['WATCH', () => Shell.map(id)],
         ]);
@@ -1068,17 +1106,39 @@
     const sub = isId(p.substationId, '4') ? p.substationId : '';
     const st = sub ? await recOf(sub).catch(() => null) : null, share = sub ? num(st && st.gridAttributes && st.gridAttributes.connectionCapacity) : 0;
     if (share == null) return { online: null, words };
-    return { online: num(g.load) + (num(g.structsLoad) || 0) <= num(g.capacity) + share, words };
+    const over = num(g.load) + (num(g.structsLoad) || 0) - (num(g.capacity) + share);
+    return { online: over <= 0, over: over > 0 ? over : 0, words };
   }
-  const onlineRow = o => ['YOU ONLINE', o.online === true ? 'YES' : o.online === false ? 'NO · OFFLINE DUE TO POWER' : 'NOT READ', o.online === true ? 'primary' : o.online === false ? 'destructive' : 'warning'];
+  /* Our own trouble is a warning, never the alarm tone. */
+  const onlineRow = o => ['YOU ONLINE', o.online === true ? 'YES' : o.online === false ? 'NO · OFFLINE DUE TO POWER' : 'NOT READ', o.online === true ? 'primary' : 'warning'];
+  /* The smallest struct of yours on this planet, online and not the Command Ship, whose draw (PassiveDraw, from the
+     catalogue) covers what you are over by: powered off, you are online again (load + structsLoad ≤ capacity + share). */
+  function shedPlan(s, owner, over, cat) {
+    const list = standing(s).filter(u => u && u.owner === owner && u.online && u.built !== false && !u.is_command).map(u => ({ u, draw: passiveOf(cat, typeName(s, u)) })).filter(x => x.draw != null && x.draw >= over);
+    list.sort((a, b) => a.draw - b.draw);
+    return list[0] || null;
+  }
   async function exploreTicket(ui, s, f) {
     const all = standing(s), visiting = Array.isArray(s.fleets) ? s.fleets.filter(x => x) : [];
+    const ownP = await ui.R.get('owner').catch(() => null), own = (D().entityOf(ownP) || {}).fleetId || '';
     let can = false;
     try { can = await S.canExplore(f.owner); } catch (e) { can = false; }
     const on = await onlineNow(f.owner);
     if (!ui.alive()) return false;
-    const rows = [['LEAVES', K.up(K.placeText(ui.id)) + ' · NO ORE LEFT'], ['DESTROYED', int(all.length) + ' PLANET STRUCTS', 'destructive'], ['SENT AWAY', int(visiting.length) + (visiting.length === 1 ? ' FLEET' : ' FLEETS')], ['YOUR FLEET', 'COMES ALONG'], onlineRow(on), ['NEW PLANET', 'FULL OF ORE', 'primary'], ['CHARGE', 'NONE']];
-    if (on.online === false) return Shell.ticket({ title: 'EXPLORE AWAY', rows, refused: on.words });
+    /* The fleets of others that stand here are sent away, each id held whole; your own comes along. */
+    const sent = visiting.filter(x => x !== own);
+    const rows = [['LEAVES', K.up(K.placeText(ui.id)) + ' · NO ORE LEFT'], ['DESTROYED', int(all.length) + ' PLANET STRUCTS', 'destructive'],
+      ['SENT AWAY', sent.length ? keepIds(int(sent.length) + (sent.length === 1 ? ' FLEET · ' : ' FLEETS · ') + sent.slice(0, 4).join(' · ') + (sent.length > 4 ? ' · +' + (sent.length - 4) : '')) : 'NO FLEET'], ['YOUR FLEET', 'COMES ALONG'], onlineRow(on), ['NEW PLANET', 'FULL OF ORE', 'primary'], ['CHARGE', 'NONE']];
+    if (on.online === false) {
+      /* Offline: the fix is the live act in the commit's place, its plan on it (POWER OFF EXTRACTOR · 500 W), then EXPLORE. */
+      const cat = on.over > 0 && signable('powerOff') ? await S.profiles().then(r => (r && Array.isArray(r.catalog) ? r.catalog : []), () => []) : [];
+      if (!ui.alive()) return false;
+      const plan = cat.length ? shedPlan(s, f.owner, on.over, cat) : null;
+      if (!plan) return Shell.ticket({ title: 'EXPLORE AWAY', rows, refused: on.words });
+      const nm = sname(s, plan.u), w = K.watts(plan.draw).textContent;
+      return chainTicket(ui, { act: 'struct_power_off', args: { struct_ids: [plan.u.id] }, title: 'EXPLORE AWAY · YOU ARE OFFLINE', verb: K.up('POWER OFF ' + nm + ' · ' + w), drop: ['st', 'state'], done: 'POWERED OFF',
+        rows: [onlineRow(on), ['OVER BY', K.watts(on.over), 'warning'], ['POWER OFF', keepIds(K.up(nm + ' ' + plan.u.id))], ['FREES', K.watts(plan.draw)], ['THEN', 'EXPLORE'], ['CHARGE', 'NONE']] });
+    }
     if (!can) return Shell.ticket({ title: 'EXPLORE AWAY', rows, refused: 'THIS PLAYER CANNOT EXPLORE FROM HERE' });
     const ok = await Shell.ticket({ title: 'EXPLORE AWAY FROM ' + K.up(K.placeText(ui.id)), rows, verb: 'EXPLORE', tone: 'destructive', sign: async () => ({ message: told(await S.explorePlayer(f.owner), 'EXPLORING') }) });
     if (ok && ui.alive()) { ui.R.drop('st'); ui.R.drop('state'); ui.reload(); }
@@ -1287,6 +1347,15 @@
     return got.size === want.size && [...want].every(k => got.has(k)) ? { rights: W } : { shut: 'NOT ONE ACT' };
   }
 
+  /* A rank change's account, by group: [[label, the list whole, tone]] (LOSES BY RANK · ON STATIONS · LADDER). */
+  const WEIGH_GROUPS = [['rank', 'BY RANK'], ['station', 'ON STATIONS'], ['ladder', 'LADDER']];
+  const weighRows = (w, side, word, tone) => WEIGH_GROUPS.filter(([g]) => w.by[g][side].length).map(([g, label]) => [word + ' ' + label, w.by[g][side].join(' · '), tone]);
+  /* A label over a value that wraps whole (a list of rights): never cut, never past its box. */
+  function kvw(label, value, tone) {
+    const v = K.L(value, tone || null); v.classList.add('ds-wrap');
+    const r = K.col(K.L(label, 'hint'), v); r.classList.add('sx-flush', 'ds-kvw'); r.dataset.kv = label;
+    return r;
+  }
   function guildTab(ui, HEAD, rel) {
     const k = D(), id = ui.id, R = ui.R;
     const gc = () => R.get('gctx');
@@ -1412,13 +1481,18 @@
           pend.give.has('admin') ? K.alert('ADMIN CAN CHANGE THE OWNER', 'warning') : null)));
       };
       /* What a rank would lose and gain: the guild's rights by rank, each station's, the ladder. */
+      /* One account of a rank change, the same on the page and on every ticket that signs it: the whole list, in three
+         groups (BY RANK on the guild, ON STATIONS, LADDER). loses/gains are the groups run together. */
       const weigh = next => {
-        const loses = [], gains = [], put = (had, will, word) => { if (had && !will) loses.push(word); if (will && !had) gains.push(word); };
-        if (rank == null) return { loses, gains };
-        for (const x of RIGHTS) { if (x[0] === 'admin') continue; const reach = num((rules[x[0]] || {}).reach) || 0; put(reach >= rank, reach >= next, x[0] === 'mint' ? 'MINT ' + coin : x[1]); }
-        for (const s of stations) for (const [key, word] of ST_RIGHTS) { const reach = num((s.rights[key] || {}).reach) || 0; put(reach >= rank, reach >= next, word + ' · ' + short(s)); }
-        if (lad) for (const [key, word] of LADDER) put(rank <= lad[key], next <= lad[key], word);
-        return { loses, gains };
+        const by = { rank: { loses: [], gains: [] }, station: { loses: [], gains: [] }, ladder: { loses: [], gains: [] } };
+        const put = (g, had, will, word) => { if (had && !will) by[g].loses.push(word); if (will && !had) by[g].gains.push(word); };
+        if (rank != null) {
+          for (const x of RIGHTS) { if (x[0] === 'admin') continue; const reach = num((rules[x[0]] || {}).reach) || 0; put('rank', reach >= rank, reach >= next, x[0] === 'mint' ? 'MINT ' + coin : x[1]); }
+          for (const s of stations) for (const [key, word] of ST_RIGHTS) { const reach = num((s.rights[key] || {}).reach) || 0; put('station', reach >= rank, reach >= next, word + ' · ' + short(s)); }
+          if (lad) for (const [key, word] of LADDER) put('ladder', rank <= lad[key], next <= lad[key], word);
+        }
+        const all = side => WEIGH_GROUPS.flatMap(([g]) => by[g][side]);
+        return { loses: all('loses'), gains: all('gains'), by };
       };
       /* SET RANK: a rank picked; what it would lose and gain; whom it may remove; STAND DOWN. */
       const rankSlot = K.col();
@@ -1426,11 +1500,12 @@
         if (!editRank) return K.put(rankSlot);
         const next = pend.rank == null ? rank : pend.rank, w = weigh(next);
         const step = K.step(next, 'New rank for ' + name, v => { pend.rank = Number(v) || rank; paintRank(); paintActs(); }, 1, Math.max(101, rank));
-        const some = (word, l, tone) => [K.kv(word, l.length ? l[0] : 'NOTHING', l.length ? tone : 'hint'), ...l.slice(1, 5).map(n => K.tight(K.sp(), K.L(n, tone))), l.length > 5 ? K.tight(K.sp(), K.L('+' + (l.length - 5) + ' MORE', 'hint')) : null];
+        /* Every right it would lose or gain, by group, each line whole (it wraps; nothing is folded into "+3"). */
+        const some = (word, side, tone) => { const rows = weighRows(w, side, word, tone); return rows.length ? rows.map(([l, v, t2]) => kvw(l, v, t2)) : [K.kv(word, 'NOTHING', 'hint')]; };
         const officer = rank < entry || (!!rightsNow && rightsNow.length > 0);
         const down = officer && rightsNow ? K.tight(K.sp(), K.name(K.link('STAND DOWN', run(ui, () => standDown(ui, gid, id, name, entry)), 'destructive'), 'Stand ' + name + ' down to rank ' + entry + ' with no rights')) : null;
         K.put(rankSlot, (sx => { sx.dataset.sec = 'SET RANK'; return sx; })(k.sec('SET RANK' + (founder ? ' · AS ' + K.up(founder.label) : ''), K.tight(K.L('RANK ' + int(rank) + ' →', 'hint'), K.sp(), step),
-          ...(next === rank ? [K.L('PICK ANOTHER RANK', 'hint')] : [...some('LOSES', w.loses, 'warning'), ...some('GAINS', w.gains, 'primary')]),
+          ...(next === rank ? [K.L('PICK ANOTHER RANK', 'hint')] : [...some('LOSES', 'loses', 'warning'), ...some('GAINS', 'gains', 'primary')]),
           K.kv('MAY REMOVE', next < entry ? 'RANK ' + int(next + 1) + ' AND WORSE' : 'NOBODY'), down)));
       };
       const paintActs = () => {
@@ -1440,10 +1515,15 @@
         }
         const n = pend.give.size + pend.take.size, why = above ? 'RANK ' + int(rank) + ' IS ABOVE YOURS' : !gid ? 'NO GUILD READ' : '';
         const picked = pend.rank != null && pend.rank !== rank, both = picked && n && mayEdit && editRank ? oneAct(heldKeys, pend) : null;
+        /* Only the button that signs what is picked: RANK AND RIGHTS when both are (and go out as one act), SET RANK for
+           a rank alone, SAVE RIGHTS for rights alone; with nothing picked, SET RANK (its ticket picks the rank). */
+        const one = !!both && !both.shut;
+        const setRank = ['SET RANK', () => rankTicket(ui, gid, p, rank, pend.rank, rightsNow, weigh), null, 'Set the rank of ' + name, why || (owner ? 'THE OWNER' : !rightsNow ? 'RANK NOT READ' : '')];
+        const saveRights = ['SAVE RIGHTS', () => saveRightsTicket(ui, gid, gname, id, name, pend), null, 'Save ' + name + '\'s rights', !acc ? 'RIGHTS NOT READ' : !mayEdit ? (owner ? 'THE OWNER' : 'NOT YOURS TO SET') : !n ? 'NO CHANGES' : ''];
         ui.acts([
-          ['SET RANK', () => rankTicket(ui, gid, p, rank, pend.rank, rightsNow, weigh), null, 'Set the rank of ' + name, why || (owner ? 'THE OWNER' : !rightsNow ? 'RANK NOT READ' : '')],
-          both ? ['RANK AND RIGHTS', () => bothTicket(ui, gid, name, pend, both.rights), null, 'Set the rank and rights of ' + name + ' in one act', both.shut || (!rightsNow ? 'RANK NOT READ' : '')] : null,
-          ['SAVE RIGHTS', () => saveRightsTicket(ui, gid, gname, id, name, pend), null, 'Save ' + name + '\'s rights', !acc ? 'RIGHTS NOT READ' : !mayEdit ? (owner ? 'THE OWNER' : 'NOT YOURS TO SET') : !n ? 'NO CHANGES' : ''],
+          one ? ['RANK AND RIGHTS', () => bothTicket(ui, gid, name, pend, both.rights, weigh), null, 'Set the rank and rights of ' + name + ' in one act', !rightsNow ? 'RANK NOT READ' : ''] : null,
+          !one && (picked || !n) ? setRank : null,
+          !one && n ? saveRights : null,
           ['RESET NAME', () => resetNameTicket(ui, p, me), null, 'Reset the name of ' + name, ''],
           ['REMOVE', () => removeChoice(ui, gid, gname, p, founder, me, byName), 'destructive', 'Remove ' + name + ' from the guild', why || (owner ? 'THE OWNER' : '')],
         ]);
@@ -1491,7 +1571,7 @@
       if (!err && (!v || v.guild !== gid || v.player !== ui.id || !Array.isArray(v.messages))) err = Error('The change could not be read.');
       pv = err ? null : v;
       const w = weigh ? weigh(next) : { loses: [], gains: [] }, out = [];
-      if (next !== rank) { out.push(K.kv('LOSES', w.loses.length ? w.loses.slice(0, 4).join(' · ') : 'NOTHING', w.loses.length ? 'warning' : 'hint')); out.push(K.kv('GAINS', w.gains.length ? w.gains.slice(0, 4).join(' · ') : 'NOTHING', w.gains.length ? 'primary' : 'hint')); }
+      if (next !== rank) for (const [side, word, tone] of [['loses', 'LOSES', 'warning'], ['gains', 'GAINS', 'primary']]) { const rows = w.by ? weighRows(w, side, word, tone) : []; if (rows.length) rows.forEach(([l, v, t2]) => out.push(kvw(l, v, t2))); else out.push(K.kv(word, 'NOTHING', 'hint')); }
       if (pv) out.push(K.kv('SIGNED BY', K.up(said(pv.signer_label) || pv.signer || '—')));
       for (const x of (pv && pv.problems) || []) out.push(K.alert(K.up(String(x))));
       if (pv && pv.ok === true && !pv.messages.length) out.push(K.L('NOTHING TO CHANGE', 'hint'));
@@ -1517,10 +1597,13 @@
   }
   /* RANK AND RIGHTS: the rank picked and the rights the table asks for, in ONE act (mcp_member_set, invites.js's
      ticket: what it gives and takes back, by whom, ADMIN's warning). */
-  async function bothTicket(ui, gid, name, pend, rights) {
+  async function bothTicket(ui, gid, name, pend, rights, weigh) {
     const I = window.GuildInvites;
     if (!I || !I.setMember) return Shell.ticket({ title: 'RANK AND RIGHTS', rows: [], refused: 'NOT AVAILABLE' });
-    const ok = await I.setMember({ guild: gid, player: ui.id, rank: pend.rank, rights, title: 'Rank and rights · ' + name, verb: 'SET' });
+    /* The same complete account as SET RANK (#67): what the new rank loses and gains, group by group. */
+    const w = weigh && pend.rank != null ? weigh(pend.rank) : null, weighs = [];
+    if (w && w.by) for (const [side, word, tone] of [['loses', 'LOSES', 'warning'], ['gains', 'GAINS', 'primary']]) weighs.push(...weighRows(w, side, word, tone));
+    const ok = await I.setMember({ guild: gid, player: ui.id, rank: pend.rank, rights, weighs, title: 'Rank and rights · ' + name, verb: 'SET' });
     if (ok && ui.alive()) { pend.give.clear(); pend.take.clear(); pend.rank = null; reread(ui); }
     return ok;
   }
@@ -1761,7 +1844,7 @@
       const pct = ran != null && rest != null && ran + rest > 0 ? Math.min(99, Math.round(ran / (ran + rest) * 100)) : null;
       const i0 = firstAt(oreWeek), i1 = lastAt(oreWeek), oreDelta = i0 >= 0 && i1 > i0 ? oreWeek[i1] - oreWeek[i0] : null;
       const beh = k.sec('BEHAVIOUR', K.kv('BEHAVIOUR', K.up(said(row.behaviour) || said(row.profile) || said(row.role) || '—')),
-        K.kv('FLEET', at ? K.place(at, null, { link: k.path(at), says: 'Open ', tone: away ? 'warning' : null }) : '—'), raiding ? K.kv('RAID', 'UNDER WAY', 'destructive') : null,
+        K.kv('FLEET', at ? K.place(at, null, { link: k.path(at), says: 'Open ', tone: away ? 'warning' : null }) : '—'), raiding ? K.kv('RAID', 'UNDER WAY', 'primary') : null,
         raiding ? K.kv('PROOF', pct == null ? '—' : pct + '%', 'primary') : null,
         pw.read ? K.tight(K.L('POWER', 'hint'), K.sp(), K.LN(K.watts(pw.load)), pw.cap != null ? K.L('OF', 'hint') : null, pw.cap != null ? K.LN(K.watts(pw.cap)) : null) : K.kv('POWER', '—'),
         K.kv('ORE · 7 D', oreDelta == null ? '—' : (oreDelta > 0 ? '+' : '') + int(oreDelta), oreDelta > 0 ? 'primary' : null),
@@ -1773,14 +1856,13 @@
       const last = k.sec('LAST ACTS', ...(flat.length ? flat.slice(0, 5).map(l => { const w = K.L(''); K.places.say(w, k.histWords(String(l.words)), true); w.classList.add('el'); return K.tight(K.L(l.t_ms ? K.ago(l.t_ms) : '—', 'hint'), w); }) : [K.empty('NO ACTS HELD')]));
       const f = { owner: id, ownerName: said(p.name) || id, mine: true, at, home, raiding, hulls, cmd: hulls.find(x => x.is_command) || null, away, snap, fleetId };
       const cmdOff = !f.cmd || stateOf(f.cmd) !== 'ONLINE';
-      ui.acts([
-        ['RECALL', () => recallTicket(Object.assign({}, ui, { id: fleetId }), f), null, 'Recall the fleet', !fleetId ? 'NO FLEET' : !away ? 'FLEET HOME' : cmdOff && !raiding ? 'COMMAND SHIP OFFLINE' : ''],
-        ['EXPLORE', () => exploreSelf(ui, id), null, 'Explore a new planet', home ? 'HAS A PLANET' : ''],
-        ['BUILD A HULL', () => hullTicket(ui, f, null, ['fleetState']), null, 'Build a hull in the fleet', !fleetId ? 'NO FLEET' : away ? 'FLEET AWAY' : !f.cmd ? 'NO COMMAND SHIP' : cmdOff ? 'COMMAND SHIP OFFLINE' : ''],
-        r.yours && !r.self ? ['SET BEHAVIOUR', () => behaviourTicket(ui, id, said(p.name) || id)] : null,
-        fleetId ? ['OPEN THE FLEET', () => Shell.open(fleetId)] : null,
-        at ? ['OPEN MAP', () => Shell.map(at)] : null,
-      ]);
+      /* While a raid runs RECALL ends it and loses its proof: it is never the lead then; OPEN MAP (watch it) is. */
+      const recall = ['RECALL', () => recallTicket(Object.assign({}, ui, { id: fleetId }), f), raiding ? 'secondary' : null, 'Recall the fleet', !fleetId ? 'NO FLEET' : !away ? 'FLEET HOME' : cmdOff && !raiding ? 'COMMAND SHIP OFFLINE' : ''];
+      const map = at ? ['OPEN MAP', () => Shell.map(at)] : null, behaviour = r.yours && !r.self ? ['SET BEHAVIOUR', () => behaviourTicket(ui, id, said(p.name) || id)] : null;
+      const explore = ['EXPLORE', () => exploreSelf(ui, id), null, 'Explore a new planet', home ? 'HAS A PLANET' : ''];
+      const hull = ['BUILD A HULL', () => hullTicket(ui, f, null, ['fleetState']), null, 'Build a hull in the fleet', !fleetId ? 'NO FLEET' : away ? 'FLEET AWAY' : cmdShut(f.cmd)];
+      const open = fleetId ? ['OPEN THE FLEET', () => Shell.open(fleetId)] : null;
+      ui.acts(raiding ? [map, behaviour, recall, open, hull, explore] : [recall, explore, hull, behaviour, open, map]);
       return k.cols('minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1.2fr)', [beh], [list], [last]);
     }));
   }
@@ -1927,7 +2009,8 @@
       rows: [['NOW', said(p.pfp) ? 'SET' : 'NONE'], ['SEEN BY', 'EVERYONE'], ['CHARGE', 'NONE']] });
   }
 
-  window.ObjPages = { struct, fleet, planet, playerTab, raidTicket, renameTicket, addPowerTicket, structAct, inReach, inLine, onlineNow, ambitsOf, hullTicket,
+  /* (rallyTicket: the chat cards' RALLY on a raided guild-mate's planet calls this one ticket.) */
+  window.ObjPages = { struct, fleet, planet, playerTab, raidTicket, rallyTicket, renameTicket, addPowerTicket, structAct, inReach, inLine, onlineNow, ambitsOf, hullTicket,
     /* The commands that sign the acts R's round adds (filled from R_api.md as they land; absent = NOT YET SIGNABLE). */
     signers: { trash: 'struct_trash', powerOff: 'struct_power_off', planetName: 'planet_rename', playerName: 'player_rename', pfp: 'player_pfp', layers: 'player_pfp_layers', rights: 'object_rights_change' }, chainTicket, recorded, spanWords,
     /* A3: your founder accounts' guilds, by guild id ({id, label, serves}): a player in one has an open GUILD tab. */

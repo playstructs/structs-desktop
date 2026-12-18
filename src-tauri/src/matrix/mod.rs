@@ -903,7 +903,7 @@ pub async fn matrix_typing(
 /// at, so it owns the count and tells Rust; Rust owns the title bar.
 #[tauri::command(async)]
 pub fn matrix_badge(app: tauri::AppHandle, count: u32, mention: bool) -> Result<(), String> {
-    let Some(w) = app.get_webview_window("chat") else {
+    let Some(w) = app.get_webview_window(&chat_window_label(None)) else {
         return Ok(());
     };
     // A bare count reads as noise; the marker makes "someone wants you"
@@ -2722,12 +2722,21 @@ pub async fn crew_members(guild_id: &str, room_id: &str) -> Result<Vec<Value>, S
 /// One window per identity. A shared window would have to switch accounts,
 /// which is the version where you send as the wrong person — the point of the
 /// feature is two conversations visible at once.
+///
+/// The Messages window (`console/messages.html`) has labels of its own,
+/// `messages` / `messages-<player>`: it draws other players' words through the
+/// Console's own code and signs in place, so the window gate trusts it as it
+/// trusts the Console (owner, 2026-12-17). The old Comms window's `chat` /
+/// `chat-<player>` stay untrusted, and nothing opens them any more.
 pub fn chat_window_label(player_id: Option<&str>) -> String {
     match player_id {
-        None => "chat".to_string(),
-        Some(p) => format!("chat-{p}"),
+        None => MESSAGES_LABEL.to_string(),
+        Some(p) => format!("{MESSAGES_LABEL}-{p}"),
     }
 }
+
+/// The Messages window's label (the primary's); another identity's is `messages-<player>`.
+pub const MESSAGES_LABEL: &str = "messages";
 
 /// Idempotent: a second request raises the window already open rather than
 /// stacking a duplicate, the way the raid windows do.
@@ -2748,30 +2757,43 @@ pub fn open_chat_window_as(
         let _ = w.set_focus();
         return Ok(());
     }
-    // The identity rides in the URL: the window has to know who it is before
-    // it asks Rust anything, and its label is not readable from the document.
-    let url = match player_id {
-        None => "chat.html".to_string(),
-        Some(p) => format!("chat.html?as={p}"),
-    };
+    let url = chat_window_url(player_id);
     // No initialization_script, for the same reason the raid windows have
     // none: this document shares an origin with the game, and the game's init
     // script would give a non-game window the signing façades.
+    let (w, h) = CHAT_WINDOW_SIZE;
+    let (min_w, min_h) = CHAT_WINDOW_MIN;
     WebviewWindowBuilder::new(&app, &label, WebviewUrl::App(url.into()))
         .title(match player_id {
-            None => "Structs — Comms".to_string(),
+            None => "Structs — Messages".to_string(),
             // Whose voice this window speaks in, in its title bar. Two
             // identical title bars is how you send as the wrong player.
-            Some(p) => format!("Structs — Comms as {p}"),
+            Some(p) => format!("Structs — Messages as {p}"),
         })
-        // Portrait-ish: the mockup is a single column of channels and a single
-        // column of messages, and the game's own menu panel is this shape.
-        .inner_size(560.0, 820.0)
-        .min_inner_size(380.0, 480.0)
+        .inner_size(w, h)
+        .min_inner_size(min_w, min_h)
         .build()
         .map_err(|e| e.to_string())?;
     Ok(())
 }
+
+/// The Messages window's page: the Console's own Messages code in a window of
+/// its own (`console/messages.html`). The identity rides in the URL: the
+/// window has to know who it is before it asks Rust anything, and its label is
+/// not readable from the document.
+pub fn chat_window_url(player_id: Option<&str>) -> String {
+    match player_id {
+        None => "console/messages.html".to_string(),
+        Some(p) => format!("console/messages.html?as={p}"),
+    }
+}
+
+/// Console-like: four columns (guild rail, conversations, the conversation,
+/// who is here) at the Console's half-size-doubled scale.
+pub const CHAT_WINDOW_SIZE: (f64, f64) = (1280.0, 800.0);
+/// The smallest that still holds the layout (the context column gives way
+/// first, then the rail folds into the conversation list).
+pub const CHAT_WINDOW_MIN: (f64, f64) = (640.0, 400.0);
 
 /// Close it again. The nav's X goes through Rust rather than the JS window
 /// API for two reasons: the v1 `getCurrent()` spelling silently no-ops on
@@ -2823,10 +2845,12 @@ fn conversation_is_watched(app: &tauri::AppHandle, guild: &str, room: &str) -> b
         w.is_focused().unwrap_or(false) && w.is_visible().unwrap_or(false)))
 }
 
+/// A Messages window, new (`messages`, `messages-1-N`) or old (`chat`, `chat-1-N`).
 fn is_chat_window(label: &str) -> bool {
-    label == "chat" || label.strip_prefix("chat-1-").is_some_and(|id|
-        !id.is_empty() && id.bytes().all(|c| c.is_ascii_digit())
-    )
+    let identity = |id: &str| !id.is_empty() && id.bytes().all(|c| c.is_ascii_digit());
+    label == "chat" || label == MESSAGES_LABEL
+        || label.strip_prefix("chat-1-").is_some_and(identity)
+        || label.strip_prefix("messages-1-").is_some_and(identity)
 }
 
 /// Message a player from ANYWHERE in the app.
@@ -2874,8 +2898,21 @@ pub async fn matrix_open(
     app: tauri::AppHandle,
     subject: Option<String>,
     draft: Option<String>,
+    route: Option<String>,
 ) -> Result<Value, String> {
+    // A Console route (`comms/dm/1-61`, `comms/object/2-8812`,
+    // `comms/0-1/!room:hs/event/$e`): every Messages door in the Console opens
+    // the window at the conversation it names. Checked BEFORE anything opens,
+    // with the Console's own route grammar.
+    let route = match route.map(|r| r.trim().trim_start_matches('#').to_string()).filter(|r| !r.is_empty()) {
+        Some(r) => Some(messages_route(&r)?),
+        None => None,
+    };
     open_chat_window(app.clone())?;
+    if let Some(r) = route.as_deref() {
+        set_pending_route(r);
+        let _ = crate::mcp::events::emit_matrix(&app, "matrix::show_room", json!({ "route": r }));
+    }
     let subject = subject.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
     let draft = draft.map(|d| d.trim().to_string()).filter(|d| !d.is_empty());
     let mut room_id: Option<String> = None;
@@ -2895,7 +2932,20 @@ pub async fn matrix_open(
         set_pending_draft(d);
         let _ = crate::mcp::events::emit_matrix(&app, "matrix::compose", json!({ "text": d }));
     }
-    Ok(json!({ "ok": true, "room_id": room_id, "draft": draft }))
+    Ok(json!({ "ok": true, "room_id": room_id, "draft": draft, "route": route }))
+}
+
+/// A Console Messages route the window may be opened at: `comms` or
+/// `comms/…`, in the grammar `command_windows::console_route` accepts.
+/// Anything else (another room's screen, a raw path) is refused.
+pub(crate) fn messages_route(route: &str) -> Result<String, String> {
+    let r = route.trim().trim_start_matches('#');
+    if r.len() > 2048 || !(r == "comms" || r.starts_with("comms/"))
+        || r.split('/').any(|part| part.is_empty() || part == "." || part == "..")
+        || r.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err("Not a Messages route.".into());
+    }
+    crate::mcp::command_windows::console_route(r).map(str::to_string)
 }
 
 /// What a typed subject names, as a room the window can show. Chain ids by
@@ -3152,15 +3202,39 @@ fn set_pending_room(guild_id: &str, room_id: &str) {
     }
 }
 
+/// A Console route the window was asked to open at (`matrix_open`'s
+/// `route`), held for a window that is still booting.
+static PENDING_ROUTE: RwLock<Option<String>> = RwLock::new(None);
+
+fn set_pending_route(route: &str) {
+    if let Ok(mut p) = PENDING_ROUTE.write() {
+        *p = Some(route.to_string());
+    }
+}
+
 /// Take whatever the window was asked to show, if anything. Deliberately
 /// consuming: a target already opened must not reopen on every status poll.
+/// A room (`guild_id`, `room_id`), a Console route (`route`), or both.
 #[tauri::command(async)]
 pub fn matrix_take_pending_room() -> Result<Value, String> {
-    let taken = PENDING_ROOM.write().ok().and_then(|mut p| p.take());
-    Ok(match taken {
-        Some((guild_id, room_id)) => json!({ "guild_id": guild_id, "room_id": room_id }),
-        None => Value::Null,
-    })
+    let room = PENDING_ROOM.write().ok().and_then(|mut p| p.take());
+    let route = PENDING_ROUTE.write().ok().and_then(|mut p| p.take());
+    Ok(pending_answer(room, route))
+}
+
+fn pending_answer(room: Option<(String, String)>, route: Option<String>) -> Value {
+    if room.is_none() && route.is_none() {
+        return Value::Null;
+    }
+    let mut out = json!({});
+    if let Some((guild_id, room_id)) = room {
+        out["guild_id"] = json!(guild_id);
+        out["room_id"] = json!(room_id);
+    }
+    if let Some(r) = route {
+        out["route"] = json!(r);
+    }
+    out
 }
 
 /// Restore sync for guilds already signed in. Called once at startup.
@@ -3231,11 +3305,50 @@ mod tests {
     }
 
     #[test]
+    fn the_messages_window_is_the_console_messages_page_at_a_console_size() {
+        assert_eq!(super::chat_window_url(None), "console/messages.html");
+        assert_eq!(super::chat_window_url(Some("1-271")), "console/messages.html?as=1-271");
+        // The labels are unchanged: capabilities, is_chat_window and close keep working.
+        // Labels of its own: trusted like the Console (the old chat / chat-1-N stay untrusted).
+        assert_eq!(super::chat_window_label(None), "messages");
+        assert_eq!(super::chat_window_label(Some("1-271")), "messages-1-271");
+        assert_eq!(super::CHAT_WINDOW_SIZE, (1280.0, 800.0));
+        assert_eq!(super::CHAT_WINDOW_MIN, (640.0, 400.0));
+        // The page exists and loads the Console's Messages code.
+        let page = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../frontend/console/messages.html")).unwrap();
+        assert!(page.contains("room-messages.js") && page.contains("messages-window.js"));
+    }
+
+    #[test]
+    fn the_window_opens_only_at_a_messages_route() {
+        for ok in ["comms", "#comms", "comms/dm/1-61", "comms/object/2-8812", "comms/about/4-1/1-61", "comms/0-1/!ops%3Ag/event/%24e", "comms/identity/connection"] {
+            assert!(super::messages_route(ok).is_ok(), "{ok}");
+        }
+        for bad in ["armada", "commsx", "comms/../armada", "comms/", "comms//dm", "comms/dm/1-61 x", "lab/dossier/1-61", ""] {
+            assert!(super::messages_route(bad).is_err(), "{bad}");
+        }
+        assert_eq!(super::messages_route("#comms/dm/1-61").unwrap(), "comms/dm/1-61");
+    }
+
+    #[test]
+    fn a_pending_target_is_a_room_a_route_or_both() {
+        use serde_json::json;
+        assert_eq!(super::pending_answer(None, None), serde_json::Value::Null);
+        assert_eq!(super::pending_answer(Some(("0-1".into(), "!r:g".into())), None), json!({ "guild_id": "0-1", "room_id": "!r:g" }));
+        assert_eq!(super::pending_answer(None, Some("comms/dm/1-61".into())), json!({ "route": "comms/dm/1-61" }));
+        assert_eq!(super::pending_answer(Some(("0-1".into(), "!r:g".into())), Some("comms".into())), json!({ "guild_id": "0-1", "room_id": "!r:g", "route": "comms" }));
+    }
+
+    #[test]
     fn comms_close_accepts_only_the_requesting_chat_window() {
         for label in [super::chat_window_label(None), super::chat_window_label(Some("1-27"))] {
             assert!(super::is_chat_window(&label));
         }
-        for label in ["main", "console-comms", "chat-1-", "chat-1-old"] {
+        // The old Comms window's labels still close and report what they show.
+        for label in ["chat", "chat-1-27", "messages", "messages-1-27"] {
+            assert!(super::is_chat_window(label), "{label}");
+        }
+        for label in ["main", "console-comms", "chat-1-", "chat-1-old", "messages-1-", "messages-x", "messagesx"] {
             assert!(!super::is_chat_window(label));
         }
     }

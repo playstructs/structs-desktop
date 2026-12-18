@@ -1302,7 +1302,14 @@
       };
       const f = field('Power in watts', watts, v => { watts = Math.round(v); show(); }, 1), setW = n => { f.field.value = n; f.field.dispatchEvent(new Event('input')); };
       const lessW = t ? Math.max(Math.ceil(Number(t.capacity_min) / 1000), Math.round(now / 2000)) : Math.round(now / 2000);
-      const chips = K.chips(most != null && most > now ? K.chip('MORE · ' + ws(most), false, () => setW(most / 1000)) : K.L('MORE · EXTEND FIRST', 'hint'), lessW * 1000 < now ? K.chip('LESS · ' + ws(lessW * 1000), false, () => setW(lessW)) : null);
+      /* R4 #31: MORE and LESS are one pair of SUI radios on every state; the side that cannot be had is a shut radio that
+         says why (MORE · EXTEND FIRST), never a different kind of control. The pair follows the figure typed. */
+      const canMore = most != null && most > now, canLess = lessW * 1000 < now;
+      const pair = K.radios('en-moreless', [['more', canMore ? 'MORE · ' + ws(most) : 'MORE · EXTEND FIRST'], ['less', canLess ? 'LESS · ' + ws(lessW * 1000) : 'LESS · AT ITS LEAST']], null, v => setW(v === 'more' ? most / 1000 : lessW));
+      pair.forEach((r, i) => { const inp = r.querySelector('input'); if (!(i ? canLess : canMore)) { inp.disabled = true; inp.setAttribute('aria-disabled', 'true'); } });
+      const side = () => { const mw = watts * 1000; pair[0].querySelector('input').checked = mw > now; pair[1].querySelector('input').checked = mw < now; };
+      f.field.addEventListener('input', side); f.field.addEventListener('change', side);
+      const chips = K.add(K.el('div', 'ln sx-wrap en-moreless'), pair);
       show();
       return settled(ctx, { title: 'SET POWER · RENTAL ' + a.id, verb: 'SET POWER', w: 400, rows: [['POWER · W', K.col(f, chips)], ['', live]],
         sign: async () => { const j = judge(); if (j.why) throw Error(j.why); return told_(await S.changeAgreement(terms, 'capacity', String(j.mw), ctx.alive), j.mw > now ? 'GROWN' : 'SHRUNK'); } });
@@ -1355,7 +1362,10 @@
       const ratio = mine.find(h => known(h.ratio)) ? Number(mine.find(h => known(h.ratio)).ratio) : r ? (jailed || dark ? 0 : 1) : null;
       const s0 = M.spread(d, []);
       const yours = K.sec('YOURS IN IT', K.kv('INFUSED', A(fuel)), ratio != null ? K.kv('RATIO', K.tight(W(ratio * 1e6, ratio ? null : 'warning'), K.L('AN ALPHA', 'hint'))) : null, K.kv('COMMISSION', r ? pct(r.commission) + (cut ? ' · ' + ws(cut) : '') : '—'),
-        s0 ? K.kv('SPREAD BONUS', spreadOf(s0)) : null, K.kv('TO YOU', W(gives, 'primary')),
+        /* R4 #33: the bonus is its figure alone; how many reactors make it is its own row. R4 #35: dark or jailed it gives
+           you nothing now, said as 0, and what comes back on a restart is a quiet row of its own. */
+        s0 ? K.kv('SPREAD BONUS', sign1(s0.pct)) : null, s0 ? K.kv('YOUR REACTORS', K.num(s0.reactors), 'hint') : null,
+        jailed || dark ? K.kv('TO YOU', W(0, 'warning')) : K.kv('TO YOU', W(gives, 'primary')), (jailed || dark) && gives > 0 ? K.kv('ON RESTART', W(gives, 'hint'), 'hint') : null,
         K.kv('TAKE BACK', known(d.unbonding_secs) && d.unbonding_secs > 0 ? K.span(d.unbonding_secs) + ' WAIT' : '—'), jailed || dark ? K.kv('YOURS', 'SAFE · IDLE', 'warning') : null);
       const per = r && M.producing(r) ? 1 - (Number(r.commission) || 0) : 0, gave = back.reduce((n, p) => n + (Number(p.amount_ualpha) || 0), 0) * per;
       const coming = back.length ? flush(K.sec('COMING BACK · ' + back.length, K.table([['ALPHA', 30], ['BACK IN', 30], ['', 40]], back.map(p => [A(p.amount_ualpha), K.L(K.span(p.eta_secs), 'warning'),
@@ -1366,8 +1376,11 @@
       const primRow = prim.length ? (() => { const row = K.kv('PRIMARY OF', K.tight(...prim.slice(0, 2).map(g => window.ConsoleGrid.guild({ id: g })), prim.length > 2 ? K.L('+' + (prim.length - 2), 'hint') : null)); row.dataset.primary = prim.join(','); return row; })() : null;
       const capPct = st && known(st.cap_bps) && Number(st.cap_bps) > 0 ? Number(st.cap_bps) / 10000 : null;
       const share = st && known(st.share) ? Number(st.share) : null;
-      const shareRow = share != null ? K.kv(capPct != null && st.cap_active ? 'OF ALL · CAP' : 'OF ALL', (share * 100).toFixed(2) + '%' + (capPct != null && st.cap_active ? ' · ' + (capPct * 100).toFixed(0) + '%' : ''), capPct != null && st.cap_active ? (atCap ? 'destructive' : share >= capPct - 0.005 ? 'warning' : null) : null) : null;
-      const it = r ? K.sec('THE REACTOR', allFuel != null ? K.kv('ALL INFUSED', A(allFuel, null, false)) : null, shareRow,
+      /* R4 #33: its share of all and its cap are two rows, each one figure, so neither runs past the card. */
+      const capOn = capPct != null && st.cap_active;
+      const shareRow = share != null ? K.kv('OF ALL ALPHA', (share * 100).toFixed(2) + '%', capOn ? (atCap ? 'destructive' : share >= capPct - 0.005 ? 'warning' : null) : null) : null;
+      const capRow = share != null && capOn ? K.kv('ITS CAP', (capPct * 100).toFixed(0) + '%') : null;
+      const it = r ? K.sec('THE REACTOR', allFuel != null ? K.kv('ALL INFUSED', A(allFuel, null, false)) : null, shareRow, capRow,
         roomNew != null ? K.kv('ROOM · NEW ALPHA', atCap ? '0 · AT ITS CAP' : wholeA(roomNew), atCap ? 'destructive' : null) : null,
         roomMoved != null ? K.kv('ROOM · MOVED IN', roomMoved < 1e6 ? '0' : wholeA(roomMoved), roomMoved < 1e6 ? 'destructive' : null) : null,
         primRow, dark ? K.kv('RESTART', 'ANYONE') : null) : null;
@@ -1458,11 +1471,16 @@
     const list = op === 'migrate' ? ranked().slice(0, 8) : [];
     if (op === 'migrate' && target && !list.some(x => x.r.id === target)) list.push(dests().find(x => x.r.id === target));
     const movePicks = op === 'migrate' ? K.radios('en-move-to', list.map(x => [x.r.id, nm(x.r) + ' · ' + choiceWords(x)]), target, v => { target = v; run(true); }) : null;
+    /* R4 #34: a reactor at its cap refuses Alpha moved in (its room for moved Alpha is spent): its radio is shut, so its
+       label takes SUI's disabled colour, its reason beside its name. Jailed or out of the set it still takes the move and
+       gives nothing: open, its reason said. */
+    const shut_ = (i, x) => { const inp = movePicks && movePicks[i] && movePicks[i].querySelector('input'); if (!inp) return; const no = x.state === 'cap' && x.r.id !== target; inp.disabled = no; if (no) inp.setAttribute('aria-disabled', 'true'); else inp.removeAttribute('aria-disabled'); };
     function relabel() {
       if (!movePicks) return;
       const by = new Map(dests().map(x => [x.r.id, x]));
-      list.forEach((x, i) => { const y = by.get(x.r.id), lab = movePicks[i] && movePicks[i].querySelector('label'); if (y && lab) lab.textContent = nm(y.r) + ' · ' + choiceWords(y); });
+      list.forEach((x, i) => { const y = by.get(x.r.id), lab = movePicks[i] && movePicks[i].querySelector('label'); if (y && lab) lab.textContent = nm(y.r) + ' · ' + choiceWords(y); if (y) shut_(i, y); });
     }
+    if (movePicks) list.forEach((x, i) => shut_(i, x));
     const c = M.commission(d);
     const toRow = movePicks ? K.col(...movePicks) : null;
     run(true);
@@ -1694,15 +1712,20 @@
     const alpha = Math.ceil((need / 1e6 / (1 - comm)) * 10) / 10, st = e.substation || {}, n = Number(st.connections) || 0;
     const offers = Power_().market.offersOf(m && !m.unread ? m : null, e.player_id), cheap = offers.find(o => o.mw >= need) || null;
     const share = n > 0 ? Math.floor((need * 0.9) / n) : Math.floor(need * 0.9);
-    const asks = K.grid(G4, K.stat('YOUR POWER', P(e.shared_mw), st.id ? 'SHARE OF ' + st.id : 'NO STATION', st.id ? null : 'warning'), K.stat('YOU DRAW', P(e.draw_mw)),
-      K.stat('YOU ARE', short ? 'OFFLINE' : 'ONLINE', short ? 'SHORT ' + ws(-e.headroom_mw) : null, short ? 'destructive' : 'primary'), K.stat('YOUR OWN', P(0), 'NOTHING INFUSED'));
+    /* R4 #27: the fact first (offline, by how much), then the two figures that make it. R4 #28: once the ask is answered
+       the share row says by whom, and the cards are the same live reading, so the answer and the cards agree; still short
+       after it, YOU ARE says how short it was when you asked. */
+    const a = askOf_(ask), answered = !!(a && a.done_by != null), was = answered && known(a.short_mw) && Number(a.short_mw) > 0 ? Number(a.short_mw) : null;
+    const shortWords = short ? 'SHORT ' + ws(-e.headroom_mw) + (was != null && was > -e.headroom_mw ? ' · WAS ' + ws(was) : '') : answered && was != null ? 'WAS SHORT ' + ws(was) : null;
+    const asks = K.grid(G4, K.stat('YOU ARE', short ? 'OFFLINE' : 'ONLINE', shortWords, short ? 'destructive' : 'primary'),
+      K.stat('YOUR POWER', P(e.shared_mw), st.id ? 'SHARE OF ' + st.id : 'NO STATION', st.id ? null : 'warning'), K.stat('YOU DRAW', P(e.draw_mw)), K.stat('YOUR OWN', P(0), 'NOTHING INFUSED'));
     const ways = flush(K.sec(ws(need) + ', EVERY WAY', K.table([['', 30], ['COSTS', 28], ['YOU GET', 26], ['', 16]], [
       [K.L('INFUSE', 'primary'), K.tight(G(alpha), K.L('ONCE', 'hint')), K.L(ws(need) + ' · ALL YOURS', 'primary'), K.link('INFUSE', '#energy/power/infuse/' + Math.max(1, Math.ceil(alpha)), 'primary')],
       ['ASK THE GUILD', K.L('FREE', 'primary'), K.L('AN OFFICER DECIDES', 'hint'), askLink(ctx, need, ask)],
       ['RENT', cheap ? K.tight(G(Number(((cheap.price * need) / 1e6 / 24).toPrecision(3))), K.L('AN HOUR', 'hint')) : K.L('NO OFFER THAT BIG', 'hint'), cheap ? K.L(ws(share) + (n > 1 ? ' · ' + K.num(n) + ' SHARE IT' : ''), n > 1 ? 'warning' : null) : '—', cheap ? K.link('MARKET', '#energy/market/' + cheap.id) : '—'],
       ['GENERATOR', K.L('NONE OF YOURS', 'hint'), '—', '—']], { label: 'Every way to that power' }), K.row(K.L('YOU HAVE', 'hint'), G(known(e.wallet_g) ? Math.floor(e.wallet_g * 1e6) / 1e6 : null), K.L('· INFUSED ALPHA COMES BACK', 'hint'))));
     const src = flush(K.sec('WHERE YOUR POWER COMES FROM', K.table([['SOURCE', 40], ['GIVES YOU', 20], ['HOW', 40]], [
-      [st.id ? act(st.id + ' SHARE', () => Shell.open(st.id)) : K.L('NO STATION', 'warning'), W(e.shared_mw), n ? K.L('SHARED BY ' + K.num(n), 'hint') : '—'], [K.L('YOUR OWN'), W(0), K.L('NOTHING INFUSED', 'hint')]], { label: 'Your sources' })));
+      [st.id ? act(st.id + ' SHARE', () => Shell.open(st.id)) : K.L('NO STATION', 'warning'), W(e.shared_mw), answered ? K.L(askWords(ask), 'primary') : n ? K.L('SHARED BY ' + K.num(n), 'hint') : '—'], [K.L('YOUR OWN'), W(0), K.L('NOTHING INFUSED', 'hint')]], { label: 'Your sources' })));
     return [asks, ways, src, K.row(K.link('+ INFUSE', '#energy/power/infuse'), K.link('+ RENT', '#energy/market'), askOf_(ask) ? askLink(ctx, need, ask) : K.link('+ ASK THE GUILD', () => askGuild(ctx, need)))];
   }
 

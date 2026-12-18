@@ -47,5 +47,12 @@ for src in ["_mapwindow.js"]:
 win = re.sub(r'(src|href)="([^"#:]+)"', rebase, open(os.path.join(FE, "console", "map-window.html")).read())
 open(os.path.join(FE, "_harness_map_window.html"), "w").write(win.replace('<script src="board-shim.js">', tag("_base.js") + tag("_mapwindow.js") + '<script src="board-shim.js">', 1))
 print("wrote frontend/_harness_map_window.html (the map window alone)")
+# The Messages window (console/messages.html) with the shared and messages sample data:
+# /_harness_messages.html#comms, and /_harness_messages_cards.html#comms with every kind of chip in one room.
+mw = re.sub(r'(src|href)="([^"#:]+)"', rebase, open(os.path.join(FE, "console", "messages.html")).read())
+mw_tags = tag("_base.js") + "".join(tag(x) for x in ["shared.js", "messages.js"] if x in fixtures)
+open(os.path.join(FE, "_harness_messages.html"), "w").write(mw.replace('<script src="pfp.js">', mw_tags + '<script src="pfp.js">', 1))
+open(os.path.join(FE, "_harness_messages_cards.html"), "w").write(mw.replace('<script src="pfp.js">', tag("_base.js") + '<script>window.__FIX__.cards_scene = true;</script>' + "".join(tag(x) for x in ["shared.js", "messages.js"] if x in fixtures) + '<script src="pfp.js">', 1))
+print("wrote frontend/_harness_messages.html and _harness_messages_cards.html (the Messages window)")
 print("wrote frontend/_harness_console.html and one page per fixture:", ", ".join(f[:-3] for f in fixtures))
 print("wrote frontend/_harness_console_menu.html (the menu alone)")

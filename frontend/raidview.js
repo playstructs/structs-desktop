@@ -3292,14 +3292,29 @@
     });
   }
 
-  /* Idle animation for the economic structs that have one. Looped, and always
-   * behind combat: an active_loop is (re)started only while the queue is idle,
-   * so it can never interleave with a fight. */
+  /* Idle animation for the structs that have one — the works and, since webapp
+   * 4e0f65cb, every fleet hull. Looped, and always behind combat: an
+   * active_loop is (re)started only while the queue is idle, so it can never
+   * interleave with a fight. */
   var IDLE_TYPES = {
-    command_ship: 1, field_generator: 1, jamming_satellite: 1,
+    battleship: 1, command_ship: 1, cruiser: 1, destroyer: 1, field_generator: 1,
+    frigate: 1, high_altitude_interceptor: 1, jamming_satellite: 1, mobile_artillery: 1,
     orbital_shield_generator: 1, ore_bunker: 1, ore_extractor: 1, ore_refinery: 1,
+    pursuit_fighter: 1, sam_launcher: 1, stealth_bomber: 1, submersible: 1, tank: 1,
   };
+  /* The game splits them (StructType.hasContinuousActiveLoopAnimation): these
+   * three run without a break from the moment the struct is online. Every other
+   * loop is occasional idle movement, so each struct waits its own random time
+   * before starting — otherwise a row of identical tanks all twitch in step. */
+  var CONTINUOUS_IDLE = { field_generator: 1, ore_extractor: 1, ore_refinery: 1 };
+  var IDLE_START_MAX_DELAY_MS = 10000;   // ANIMATION.ACTIVE_LOOP_MAX_START_DELAY_MS
   var idleAnims = {};
+  var idleStartTimers = {};
+  function cancelIdleStart(structId) {
+    if (!idleStartTimers[structId]) return;
+    try { clearTimeout(idleStartTimers[structId]); } catch (e) {}
+    delete idleStartTimers[structId];
+  }
   function startIdle(s) {
     if (!IDLE_TYPES[s.type_slug] || !window.lottie) return;
     // r24 6C: reduced motion shows the still; nothing on the scene loops.
@@ -3307,6 +3322,21 @@
     // The game plays the loop only while the struct is ONLINE
     // (showStructStill: offline → loop stops, still shows).
     if (s.online === false || s.built === false) return;
+    if (idleAnims[s.id]) return;
+    if (CONTINUOUS_IDLE[s.type_slug]) { beginIdle(s); return; }
+    // A start already waiting keeps its delay rather than drawing a new one.
+    if (idleStartTimers[s.id]) return;
+    idleStartTimers[s.id] = setTimeout(function () {
+      delete idleStartTimers[s.id];
+      // It can go offline, die or start animating while the delay runs, so the
+      // state is read again here rather than trusted from when it was armed.
+      var now = (state.structsById && state.structsById[s.id]) || s;
+      if (now.online === false || now.built === false || now.destroyed) return;
+      if (isAnimating(now.id)) return;
+      beginIdle(now);
+    }, Math.random() * IDLE_START_MAX_DELAY_MS);
+  }
+  function beginIdle(s) {
     if (idleAnims[s.id]) return;
     var mount = document.getElementById(domId('idle', s.id));
     if (!mount) return;
@@ -3327,11 +3357,13 @@
     } catch (e) { /* no idle animation is not an error */ }
   }
   function pauseIdle(structId) {
+    cancelIdleStart(structId);
     var a = idleAnims[structId];
     if (a) { try { a.stop(); } catch (e) {} }
     soundIdleStop(structId);
   }
   function stopIdle(structId) {
+    cancelIdleStart(structId);
     var a = idleAnims[structId];
     soundIdleStop(structId);
     if (!a) return;
@@ -4865,6 +4897,10 @@
     _applyDefenseDelta: applyDefenseDelta,
     _occupied: occupied,
     _syncIdle: syncIdle,
+    _idlePending: function (structId) { return !!idleStartTimers[structId]; },
+    _idleTypes: function () { return IDLE_TYPES; },
+    _idleStartMaxDelayMs: function () { return IDLE_START_MAX_DELAY_MS; },
+    _continuousIdle: function () { return CONTINUOUS_IDLE; },
     _refreshBar: refreshBar,
     _arm: arm,
     _openDeployPicker: openDeployPicker,

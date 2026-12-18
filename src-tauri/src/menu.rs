@@ -12,7 +12,7 @@ pub const SETTINGS_ROUTE: &str = "settings/settings";
 pub const SIMULATOR_MENU_ID: &str = "open_simulator";
 /// Window ▸ Game: the game window, raised.
 pub const GAME_MENU_ID: &str = "open_game";
-/// Window ▸ Messages: the Messages window (chat.html), opened or raised.
+/// Window ▸ Messages: the Messages window (console/messages.html), opened or raised.
 pub const MESSAGES_MENU_ID: &str = "open_messages";
 /// Window ▸ Console Area ▸ <area>: `console_area:<route>`.
 pub const AREA_MENU_PREFIX: &str = "console_area:";
@@ -21,10 +21,10 @@ pub const TEXT_MENU_PREFIX: &str = "text_size:";
 /// The sizes the Console draws at (`TEXT_SIZES` in console/shell.js).
 pub const TEXT_SIZES: &[(&str, &str)] = &[("small", "Small"), ("medium", "Medium"), ("large", "Large"), ("xlarge", "Projector")];
 /// The Console's areas as Window ▸ Console Area lists them: the rail
-/// (mcp/tray.rs `ROOMS`), then the Console's own Messages page. In a submenu
-/// named for the Console so that page is never taken for the Messages window.
+/// (mcp/tray.rs `ROOMS`). Messages is a window of its own (Window ▸ Messages);
+/// the Console has no Messages page any more, so it is not an area.
 pub fn window_areas() -> Vec<(&'static str, &'static str)> {
-    crate::mcp::tray::ROOMS.iter().copied().chain([("comms", "Messages")]).collect()
+    crate::mcp::tray::ROOMS.to_vec()
 }
 
 /// What a menu item's id asks for. Pure, so the table is tested without a window.
@@ -227,22 +227,23 @@ mod tests {
     #[test]
     fn the_window_menu_lists_the_console_its_areas_and_the_simulator() {
         let areas = window_areas();
-        assert_eq!(areas.iter().map(|(_, label)| *label).collect::<Vec<_>>(), ["Armada", "Energy", "Assets", "Guild", "Work", "Intel", "Sim", "System", "Messages"]);
+        assert_eq!(areas.iter().map(|(_, label)| *label).collect::<Vec<_>>(), ["Armada", "Energy", "Assets", "Guild", "Work", "Intel", "Sim", "System"]);
         for (route, _) in &areas {
             assert!(crate::mcp::command_windows::console_route(route).is_ok(), "{route}");
             assert_eq!(pick(&format!("{AREA_MENU_PREFIX}{route}")), Some(MenuPick::Console(Some((*route).to_string()))));
         }
         assert_eq!(pick(CONSOLE_MENU_ID), Some(MenuPick::Console(None)));
         assert_eq!(pick(SIMULATOR_MENU_ID), Some(MenuPick::Simulator));
-        // The game window and the Messages window have their own entries; the
-        // Console's Messages page is `console_area:comms`, under Console Area.
+        // The game window and the Messages window have their own entries; Messages
+        // is no Console area (the Console's #comms opens the Messages window).
         assert_eq!(pick(GAME_MENU_ID), Some(MenuPick::Game));
         assert_eq!(pick(MESSAGES_MENU_ID), Some(MenuPick::Messages));
-        assert_eq!(pick("console_area:comms"), Some(MenuPick::Console(Some("comms".into()))));
+        assert_eq!(pick("console_area:comms"), None);
+        assert!(!areas.iter().any(|(route, _)| *route == "comms"));
         let src = include_str!("menu.rs");
         assert!(src.contains(r#"with_id(GAME_MENU_ID, "Game")"#) && src.contains(r#"with_id(MESSAGES_MENU_ID, "Messages")"#));
         assert!(src.contains(r#"SubmenuBuilder::new(app, "Console Area")"#));
-        assert_eq!(crate::matrix::chat_window_label(None), "chat");
+        assert_eq!(crate::matrix::chat_window_label(None), "messages");
         // Not an area: nothing opens.
         assert_eq!(pick("console_area:decks"), None);
         assert_eq!(pick("console_area:armada/../x"), None);

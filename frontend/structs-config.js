@@ -2488,6 +2488,11 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
     function fill() {
       if (!slots) return;
       var y = you(), v = verdict(), a = agentState();
+      // The head badge is the connections' summary too: "All running" only while every connection below is live;
+      // otherwise it names what is not (one: its own word, "1 connecting"; more: how many are not live).
+      var states = CONNECTIONS.map(function (c) { return connection(c); });
+      var off = states.filter(function (s) { return s.mod !== 'default'; });
+      if (v.mod === 'solid' && off.length) v = { text: off.length === 1 ? '1 ' + off[0].text : off.length + ' not live', mod: 'warning' };
       setBadge(slots.verdict, v.text, v.mod);
       setText(slots.version, 'Structs Desktop' + (seen.version ? ' ' + seen.version : ''));
       setText(slots.player, y.player);
@@ -2496,7 +2501,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       setText(slots.guild, y.guild);
       setText(slots.planet, y.planet);
       setText(slots.block, y.block);
-      CONNECTIONS.forEach(function (c) { var s = connection(c); setBadge(slots.conn[c.key], s.text, s.mod); });
+      CONNECTIONS.forEach(function (c, i) { var s = states[i]; setBadge(slots.conn[c.key], s.text, s.mod); });
       setText(slots.agent, a.text);
       var cls = 'sui-text-label' + (a.tone ? ' sui-text-' + a.tone : '');
       if (slots.agent.className !== cls) slots.agent.className = cls;

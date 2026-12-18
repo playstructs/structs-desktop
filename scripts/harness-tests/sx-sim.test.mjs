@@ -192,6 +192,8 @@ check('a refused play is shown', /SIMULATOR BUSY/.test(text(w)), text(w));
   await go(w, '#sim/challenges/finished'); await settle(w, 80);
   t = text(w);
   check('one you sent that was answered is finished, with their result', /YOU →REACTINGAUNTLET9 V 9DIFFICULT40 DREACTIN · VICTORY/.test(t) && /KESTRELHARROW9 V 9DIFFICULT3 DWON/.test(t), t);
+  { const answered = rowOf(w, /GAUNTLET/).cells[5], mine = rowOf(w, /HARROW/).querySelector('.sui-badge');
+    check('#83: their run on one you sent is not a result of yours: hint text, never your teal; a result of yours is the badge', !!answered.querySelector('.sui-text-hint') && !answered.querySelector('.sui-text-primary, .sui-badge') && !!mine && mine.textContent === 'WON' && mine.classList.contains('sui-mod-solid'), answered.outerHTML.slice(0, 200)); }
   rowOf(w, /GAUNTLET/).click(); await settle(w, 100);
   check('a finished battle opens with its runs', /BEST RUNS · 1/.test(text(w)) && /REACTINVICTORY01:102 OF 9/.test(text(w)), text(w));
   ws(w).querySelector('tbody a[data-dossier]').click(); await settle(w, 40);
@@ -201,6 +203,8 @@ check('a refused play is shown', /SIMULATOR BUSY/.test(text(w)), text(w));
   t = text(w);
   check('RECORD is its own tab, read from what Challenges already read', [...w.document.querySelectorAll('.sui-screen-nav-item')].find(a => a.getAttribute('aria-current') === 'page').textContent === 'RECORD' && calls(w, 'matrix_search').length === reads);
   check('the record: the tally, and each battle with its result', /WON1/.test(t) && /LOST0/.test(t) && /BATTLES1/.test(t) && /HARROWKESTREL9 V 9WON00:320 OF 92 D/.test(t), t);
+  { const b = ws(w).querySelector('tbody .sui-badge');
+    check('#84: the record draws a result with the same badge as Challenges (WON solid)', !!b && b.textContent === 'WON' && b.classList.contains('sui-mod-solid'), b && b.outerHTML); }
   ws(w).querySelector('tbody tr').click(); await settle(w, 100);
   check('a record row opens its battle', /battle\/0-1\/.*%24won$/.test(w.location.hash), w.location.hash);
 }
@@ -208,6 +212,8 @@ check('a refused play is shown', /SIMULATOR BUSY/.test(text(w)), text(w));
   w = await start('#sim/record'); await settle(w, 100);
   t = text(w);
   check('the record counts your best result per battle', /WON1/.test(t) && /LOST2/.test(t) && /DRAWN0/.test(t) && /BATTLES3/.test(t) && /WRENSABLE4 V 4WON2:411 OF 4/.test(t) && /DROSSKESTREL8 V 8LOST/.test(t) && /OSSUARY/.test(t), t);
+  { const bs = [...ws(w).querySelectorAll('tbody .sui-badge')];
+    check('#84: every record row\'s result is a badge: LOST and FORFEIT red, WON solid', bs.length === 3 && bs.every(b => b.classList.contains(b.textContent === 'WON' ? 'sui-mod-solid' : b.textContent === 'DRAW' ? 'sui-mod-default' : 'sui-mod-destructive')), bs.map(b => b.textContent + ':' + b.className).join()); }
 }
 
 /* ── Review 2: D13 · W12 ─────────────────────────────────────────────────── */
@@ -281,6 +287,9 @@ check('a refused play is shown', /SIMULATOR BUSY/.test(text(w)), text(w));
   check('a siege plan that cannot be read says so in its words, both boxes', (text(v).match(/THE GALAXY IS NOT READ YET/g) || []).length === 2 && /RAIDERYOUR PICK/.test(text(v)), text(v));
   v = await boot({ hash: '#sim/siege/2-8851/1-9001', rooms: ['sim'], fixtures: ['shared', 'sim'], extra, fix: { mcp_siege_plan: a => Object.assign(v0plan(a), { reaches: false, shooter: null, shots: [] }) } }); await settle(v, 120);
   check('a raider that reaches nothing: NOTHING OF YOURS REACHES LAND', /NOTHING OF YOURS REACHES LAND/.test(text(v)), text(v));
+  v = await boot({ hash: '#sim/siege/2-8851/1-9001', rooms: ['sim'], fixtures: ['shared', 'sim'], extra, fix: { mcp_siege_plan: a => Object.assign(v0plan(a), { attacker_dies_at_shot: 4 }) } }); await settle(v, 120);
+  { const body = ws(v).querySelector('[data-shots] .sui-data-card-body');
+    check('#85: what changes the plan is the alert at the top of THE SIEGE (our trouble: warning), not a line under the table', !!body && body.firstChild.classList.contains('sui-message-inline-alert') && body.firstChild.classList.contains('sui-mod-warning') && /YOUR BATTLESHIP DIES ON SHOT 4/.test(txt(body.firstChild)), body && txt(body)); }
   v = await start('#sim/siege/9-1'); await settle(v, 60);
   check('a siege link that names no planet opens nothing', /NO SUCH PLANET/.test(text(v)) && !calls(v, 'mcp_siege_plan').length);
   /* The after-action page's own link is plain "#sim": the raid it was showing is carried over from it. */

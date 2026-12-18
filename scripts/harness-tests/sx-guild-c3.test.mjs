@@ -28,7 +28,7 @@ for (const [how, make] of [['beside the object pages', openPages], ['on the merg
   row.click(); await settle(w, 400);
   const t = text(w);
   check('N1 ' + how + ': a Members row opens the player\'s page at its GUILD tab, over Members', w.location.hash === '#guild/members/@1-61/guild' && lit(w) === 'MEMBERS' && objTab(w) === 'guild', w.location.hash + ' ' + lit(w));
-  check('N1 ' + how + ': it is this guild\'s Tern, with rank, rights and the officer\'s acts', /IN ORBITAL HYDRO/.test(t) && /RANK3/.test(t) && /TERN'S RIGHTS ON ORBITAL HYDRO/.test(t) && /SET RANKSAVE RIGHTSRESET NAMEREMOVE/.test(t) && !/NOT IN YOUR GUILD/.test(t), t.slice(0, 400));
+  check('N1 ' + how + ': it is this guild\'s Tern, with rank, rights and the officer\'s acts', /IN ORBITAL HYDRO/.test(t) && /RANK3/.test(t) && /TERN'S RIGHTS ON ORBITAL HYDRO/.test(t) && /* objects.js (R4, another builder): only the button for what is picked; nothing picked → SET RANK alone. */ /SET RANK(SAVE RIGHTS)?RESET NAMEREMOVE/.test(t) && !/NOT IN YOUR GUILD/.test(t), t.slice(0, 400));
 }
 {
   const w = await openPages('#guild/members/player/1-907');

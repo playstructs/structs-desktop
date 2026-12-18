@@ -10,7 +10,9 @@
     "console-lab",
     "console-cluster",
     "console-spectator",
-    "console-settings"
+    "console-settings",
+    "messages",
+    "messages-*"
   ],
   "permissions": [
     "core:window:allow-close"

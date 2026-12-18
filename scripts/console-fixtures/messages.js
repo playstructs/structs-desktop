@@ -17,6 +17,8 @@
     wing: room('wing', 'Water Wing', 'local', { members: 0, my_power: 100, can_redact_others: true, can_pin_messages: true }),
     tern: room('tern', 'Tern', 'direct', { unread: 1, mention: true, player_id: '1-61', pfp_attrs: PFP }),
     sable: room('sable', 'Sable', 'direct', { player_id: '1-1204' }),
+    /* A rival's direct conversation (a grudge in mcp_war_bundle; raiding Oymop Major in mcp_raids). */
+    kestrel: room('kestrel', 'Kestrel', 'direct', { player_id: '1-88' }),
     trade: room('trade', 'Trade', 'galaxy', { canonical_alias: '#trade:matrix.sn.test', members: 3208, muted: true }),
     war: room('war', 'War Room', 'invite', { joined: false, invited: true, invited_by: 'Tern', members: 31 }),
     bus: room('bus', 'Work bus', 'local', { system: true, unread: 400 }),
@@ -61,6 +63,7 @@
       msg('d1', TERN, 'Mirror match · Hard · 9 v 9 — https://structs.app/sim/mirror-1', 7, { sim: { v: 1, kind: 'challenge', battle: 'mirror-1', name: 'Mirror match', difficulty: 'hard', block_ms: 6000, units: [9, 9], link: 'https://structs.app/sim/mirror-1' } }),
       msg('d2', TERN, 'Can you cover Dockside?', 3, { mentions_me: true }),
     ],
+    [R.kestrel.room_id]: [msg('ke1', { id: '1-88', name: 'Kestrel', tag: 'CW', pfp: null }, 'Nice planet. Shame about the fleet.', 4)],
     [R.sable.room_id]: [msg('s1', SABLE, 'I can cover North Ring until tonight. Take 10-88.', 11), msg('s2', SABLE, 'Or the big one, 10-90. Guild only: 10-91.', 10)],
     [R.trade.room_id]: [msg('tr1', SABLE, 'Buying ore, any amount.', 3 * 24 * 60)],
   };
@@ -178,7 +181,9 @@
     matrix_leave: { ok: true },
     matrix_dm: a => ({ room_id: '!dm-' + a.playerId + ':' + HS, user_id: '@' + a.playerId + ':' + HS, player_id: a.playerId }),
     matrix_group: a => ({ room_id: '!group:' + HS, invited: a.playerIds.length }),
-    matrix_members: a => ({ members: [member(YOU, true, 'online'), member(TERN, false, 'online'), member(ILEX, false, 'unavailable'), member(SABLE, false, 'offline')] }),
+    /* Each room's own people: the galaxy's Trade room is not the guild's (the window reads the open room's members). */
+    matrix_members: a => (a.roomId === R.trade.room_id ? { members: [member(YOU, true, 'online'), member(SABLE, false, 'online'), member({ id: '1-9914', name: 'Tern', tag: 'CW', pfp: null }, false, 'unavailable')] } : { members: [member(YOU, true, 'online'), member(TERN, false, 'online'), member(ILEX, false, 'unavailable'), member(SABLE, false, 'offline'),
+      member({ id: '1-172', name: 'Lorraine-Hamilton', tag: 'OH', pfp: face(6) }, false, 'online'), member({ id: '1-88', name: 'Kestrel', tag: 'CW', pfp: null }, false, 'online')] }),
     matrix_room_roles: a => ({ levels: { users: { [ME]: 100, ['@1-322:' + HS]: 50 }, users_default: 0, kick: 50, ban: 50, invite: 0, redact: 50 }, create: { sender: ME }, actor: ME, actor_membership: 'join', room_id: a.roomId }),
     matrix_membership: a => ({ ok: true, room_id: a.roomId, user_id: a.userId, action: a.action }),
     matrix_room_role_set: a => ({ ok: true, event_id: '$role', user_id: a.userId, room_id: a.roomId }),
@@ -213,6 +218,26 @@
     matrix_connect: { ok: true, steps: [] },
     matrix_disconnect: { ok: true },
     matrix_open_as: a => ({ player_id: a.playerId, window: 'chat-' + a.playerId }),
+    /* The Messages window (messages.html): a player's profile (mcp_player_profile), the raids live now
+       (raid_view.rs mcp_raids), the war lists (mcp_war_bundle: Kestrel is a grudge), and the window's doors. */
+    mcp_player_profile: a => ({ entity: { Player: { id: a.player || a.playerId || '1-194', guildId: '0-1', planetId: '2-223', substationId: '4-1' } } }),
+    mcp_raids: () => ({ raids: [
+      { planet_id: '2-8812', fleet_id: '9-194', status: 'ongoing', updated_ms: now - 3 * min, seized_ore: 0, defender: '1-88', attacker: '1-194', our_side: 'attacker', live: true, stale: false },
+      { planet_id: '2-223', fleet_id: '9-88', status: 'ongoing', updated_ms: now - 2 * min, seized_ore: 0, defender: '1-194', attacker: '1-88', our_side: 'defender', live: true, stale: false },
+      { planet_id: '2-61', fleet_id: '9-88', status: 'ongoing', updated_ms: now - 9 * min, seized_ore: 0, defender: '1-61', attacker: '1-88', our_side: 'none', live: true, stale: false },
+      { planet_id: '2-3000', fleet_id: '9-3000', status: 'ongoing', updated_ms: now - 20 * min, seized_ore: 0, defender: '1-3000', attacker: '1-3001', our_side: 'none', live: true, stale: false },
+      { planet_id: '2-7102', fleet_id: '9-194', status: 'attackerDefeated', updated_ms: now - 300 * min, seized_ore: 0, defender: '1-5120', attacker: '1-194', our_side: 'attacker', live: false, stale: false },
+    ], live: 4, ours: 2, finished: 1, height: 2612440, fetched_at_ms: now }),
+    mcp_war_bundle: { lists: { grudges: [{ player_id: '1-88', label: 'Kestrel', source: 'raid', weight: 1, attacks: 3, muted: false, expired: false }, { player_id: '1-303', label: 'Trendy', source: 'raid', weight: 1, attacks: 1, muted: false, expired: true }],
+      priority_guilds: [], allies: [], allied: [], partners: [], rival_guilds: [], yours: ['0-1'], protected_players: [] }, targets: [], expeditions: [], incidents: [] },
+    matrix_take_pending_room: null,
+    matrix_take_pending_draft: null,
+    matrix_viewed_room: null,
+    matrix_typing: { ok: true },
+    matrix_open: a => ({ ok: true, room_id: a.subject && a.subject[0] === '!' ? a.subject : null, draft: a.draft || null, route: a.route || null }),
+    open_console_window: null,
+    open_chat_window: null,
+    mcp_raid_view_open: null,
   });
   /* G1: an ask for power in the guild's room and the follow-up that answered another one (matrix/power_ask.rs frames
      ride on the message as `power_ask`). Put before Ashfall's own line, so no room's counts or order move. */
@@ -225,4 +250,108 @@
     mcp_power_ask_state: { mine: null, answerable: [{ event_id: '$ask1', player_id: '1-5102', name: 'Larch', need_mw: 10000000, short_mw: 20000, substation_id: '4-3', at_ms: now - min, add_mw: 53911111112 }] },
     mcp_power_ask_done: a => ({ ok: true, event_id: '$done1' }),
   });
+})();
+/* cards — builder C (chat-cards.js): one room where every kind of chip and card is drawn, in the shapes the app
+   returns (matrix/refs.rs, mcp/spectator.rs Snapshot, mcp/guild_command.rs rallies + rally_rows, mcp_war_bundle).
+   Switched on by `cards_scene: true` in a test's `fix`, so nothing here moves another suite's rooms, counts or reads.
+   The longest names a live account shows: LORRAINE-HAMILTON, an unnamed "<OWNER>'S PLANET", a 24-letter struct
+   type, a guild named in Hangul. */
+(function () {
+  'use strict';
+  /* Not on the merged page (_merge.js): there every file's answers are routed by room, and this scene is the suite's. */
+  if (typeof window.__FIXTURE__ === 'function') return;
+  const F = window.__FIX__, M = window.__MSG__, HS = M.HS, now = Date.now(), min = 60000, on = () => !!F.cards_scene;
+  const face = head => JSON.stringify({ background: 2, arms: 1, body: 2, neck: 1, head });
+  const LH = { id: '1-172', name: 'Lorraine-Hamilton', tag: 'OH', pfp: face(6) }, TERN = { id: '1-61', name: 'Tern', tag: 'OH', pfp: face(1) }, ILEX = { id: '1-322', name: 'Ilex', tag: 'OH', pfp: face(3) };
+  const SABLE = { id: '1-1204', name: 'Sable', tag: 'TW', pfp: null }, YOU = { id: '1-194', name: 'Marrow', tag: 'OH', pfp: face(4) };
+  const room = M.room('cards', 'Outer Harbour Ops', 'local', { canonical_alias: '#ops:' + HS, members: 212, unread: 0 });
+  const RALLY = { v: 1, kind: 'rally', raid: { planet: '2-6100', member: '1-172', attacker: '1-88', fleet: '9-88' }, home: '2-8840', asks: ['raid', 'contribute', 'watch'], direct: false, note: 'Hit his home while he is out.' };
+  const lines = [
+    M.msg('k1', LH, 'Kestrel is on 2-6100. My fleet is away.', 12),
+    M.msg('k2', TERN, 'Rally · 2-6100, 2-8840 · Hit his home while he is out.', 11, { ping: RALLY, mentions_me: true }),
+    M.msg('k3', ILEX, 'Still on 2-6100, shield holding.', 10),
+    M.msg('k4', YOU, '5-3311', 9),
+    M.msg('k5', ILEX, 'Watch 9-172, 1-88, 0-44 and 2-22432.', 8),
+    M.msg('k6', SABLE, 'Spare after the response: 10-31', 7),
+    M.msg('k7', ILEX, 'Hash it with me.', 6, { work: { kind: 'offer', task: 'RAID', object: '9-172', block_start: 2612000, target: '2-8840', difficulty: 28000 } }),
+    M.msg('k9', YOU, 'On 2-5127 now.', 5.5),
+    M.msg('k8', YOU, 'Mine needs a hand too.', 5, { work: { kind: 'offer', task: 'MINE', object: '5-301', block_start: 2612000, difficulty: 28000 } }),
+  ];
+  const REFS = {
+    '2-6100': { id: '2-6100', kind: 'planet', icon: 'icon-planet', title: 'Planet 2-6100', planet_name: null, subtitle: 'Owned by [OH] Lorraine-Hamilton', rows: [{ label: 'Shield', value: '62' }, { label: 'Ore', value: '418g' }, { label: 'Structs', value: '7/16' }, { label: 'Status', value: 'underRaid' }],
+      owner: { id: '1-172', name: 'Lorraine-Hamilton', tag: 'OH', pfp_attrs: LH.pfp }, shield: 62, ore_text: '418g', structs_text: '7 / 16', raided: true, planet_id: '2-6100', actions: [] },
+    '1-172': { id: '1-172', kind: 'player', icon: 'icon-member', title: 'Lorraine-Hamilton', subtitle: '[OH] PID #1-172', pfp_attrs: LH.pfp, rows: [{ label: 'Alpha', value: '88\u03b1' }, { label: 'Energy', value: '1.1KW/2.88KW' }], planet_id: '2-6100', fleet_id: '9-172', guild_id: '0-1', actions: [] },
+    '1-88c': null,
+    '5-3311': { id: '5-3311', kind: 'struct', icon: 'icon-cmd-post', title: 'Planetary Defense Cannon', subtitle: '5-3311 · [CW] Kestrel', rows: [{ label: 'Work', value: 'Idle' }, { label: 'Health', value: '1' }, { label: 'Ambit', value: 'land' }, { label: 'Location', value: '2-8840' }],
+      owner: '1-88', owner_ref: { id: '1-88', name: 'Kestrel', tag: 'CW', pfp_attrs: null }, planet_id: '2-8840', type_name: 'Planetary Defense Cannon', ambit: 'land', health: 1, max_health: 3, category: 'planet', built: true, online: true, destroyed: false, work_text: 'Idle', actions: [] },
+    /* Our raid on a rival's planet: its Command Ship is down (our opening). */
+    '2-5127': { id: '2-5127', kind: 'planet', icon: 'icon-planet', title: 'Tallow', planet_name: 'Tallow', subtitle: 'Owned by [CW] Kestrel', rows: [{ label: 'Shield', value: '80' }, { label: 'Ore', value: '312g' }],
+      owner: { id: '1-88', name: 'Kestrel', tag: 'CW', pfp_attrs: null }, shield: 80, ore_text: '312g', structs_text: '6 / 16', raided: true, planet_id: '2-5127', actions: [] },
+    '0-44': { id: '0-44', kind: 'guild', icon: 'icon-guild', title: '우주상사 Interstellar Trading', subtitle: '[WJ] 0-44', tag: 'WJ', comms: true, site: null, stats: { members_text: '1,204', alpha_text: '3.2M\u03b1', capacity_text: '41.2MW', planets_text: '988' }, owner: { id: '1-5', name: 'Ondal', tag: 'WJ', pfp_attrs: null }, rows: [{ label: 'Owner', value: '[WJ] Ondal' }], actions: [] },
+    '10-31': { id: '10-31', kind: 'provider', icon: 'icon-transfers', title: 'Provider 10-31', subtitle: 'From [TW] Sable', rows: [{ label: 'Rate', value: '1 ualpha / mW / block' }, { label: 'Capacity', value: '250W – 3.2KW' }, { label: 'Duration', value: '1,000 – 10K blocks' }, { label: 'Market', value: 'openMarket' }],
+      owner: { id: '1-1204', name: 'Sable', tag: 'TW', pfp_attrs: null }, policy: 'openMarket', provider: { rate_amount: 1, rate_denom: 'ualpha', denom_label: 'ualpha', capacity_min: 250000, capacity_max: 3200000, capacity_min_text: '250W', capacity_max_text: '3.2KW', duration_min: 1000, duration_max: 10000, duration_min_text: '1h', duration_max_text: '15h', open: true }, actions: [] },
+  };
+  delete REFS['1-88c'];
+  const hull = (id, type, ambit, owner, health, max, more) => Object.assign({ id, type_id: 0, type_name: type, type_slug: '', category: 'fleet', owner, ambit, slot: 0, health, max_health: max, destroyed: false, online: true, built: true, hidden: false, defending: false, defended: false, protects: null }, more || {});
+  const SNAP = {
+    '2-6100': { generation: 2, catalog: [], snapshot: { planet_id: '2-6100', planet_observed: true, local_owners: {}, owner: '1-172', planetary_shield: 62, block_start_raid: 2611990, raid_status: 'ongoing', raiding_fleet: '9-88', fleets: ['9-88'], slots: { space: 4, air: 4, land: 4, water: 4 },
+      structs: [hull('5-881', 'Starfighter', 'space', '1-88', 3, 3), hull('5-882', 'Starfighter', 'space', '1-88', 2, 3), hull('5-301', 'Ore Extractor', 'land', '1-172', 4, 4, { category: 'planet' })], stored_ore: 418,
+      owner_name: 'Lorraine-Hamilton', owner_pfp: LH.pfp, raider_id: '1-88', raider_name: 'Kestrel', raider_pfp: null, owner_defenses_secure: false, height: 2612012, fetched_at_ms: now, warning: null, simraid: { defender_fleet_away: true, block_secs: 5.3 } } },
+    '2-5127': { generation: 1, catalog: [], snapshot: { planet_id: '2-5127', planet_observed: true, owner: '1-88', planetary_shield: 80, block_start_raid: 2611995, raid_status: 'ongoing', raiding_fleet: '9-194', fleets: ['9-194'], slots: { space: 4, air: 4, land: 4, water: 4 },
+      structs: [hull('5-1940', 'Command Ship', 'space', '1-194', 6, 6), hull('5-1941', 'Starfighter', 'space', '1-194', 3, 3)], stored_ore: 312, owner_name: 'Kestrel', raider_id: '1-194', raider_name: 'Marrow', owner_defenses_secure: false, height: 2612012, fetched_at_ms: now, warning: null, simraid: { defender_fleet_away: false } } },
+    /* Kestrel's home while his fleet is out raiding: open (the rival's opening, read where the snapshot has it). */
+    '2-8812': { generation: 1, catalog: [], snapshot: { planet_id: '2-8812', planet_observed: true, owner: '1-88', planetary_shield: 62, block_start_raid: 0, raid_status: null, raiding_fleet: null, fleets: [], slots: { space: 4, air: 4, land: 4, water: 4 }, structs: [], stored_ore: 418, owner_name: 'Kestrel', owner_defenses_secure: false, height: 2612012, fetched_at_ms: now, warning: null, simraid: { defender_fleet_away: true } } },
+    '9-172': { generation: 1, catalog: [], snapshot: { planet_id: '2-22432', planet_observed: true, owner: '1-2155', planetary_shield: 100, block_start_raid: 0, raid_status: null, raiding_fleet: null, fleets: ['9-172'], slots: { space: 4, air: 4, land: 4, water: 4 },
+      structs: [hull('5-1720', 'Command Ship', 'space', '1-172', 6, 6), hull('5-1721', 'Starfighter', 'space', '1-172', 3, 3), hull('5-1722', 'High Altitude Interceptor', 'air', '1-172', 2, 3), hull('5-1723', 'Submersible', 'water', '1-172', 0, 3, { built: false, online: false }),
+        hull('5-2210', 'Tank', 'land', '1-2155', 3, 3, { category: 'planet' })], stored_ore: 0, owner_defenses_secure: true, height: 2612012, fetched_at_ms: now, warning: null } },
+  };
+  const RALLY_ROW = (plan) => ({ key: 'rally:$k2', kind: 'rally', room: 'guild', subject: { kind: 'planet', id: '2-6100', label: 'Lorraine-Hamilton\'s 2-6100' }, title: 'Rally · Lorraine-Hamilton\'s 2-6100', reason: 'Kestrel raiding · from Tern · rank 1 · 11:02', plan, since_ms: now - 11 * min });
+  const C = window.__CARDS__ = {
+    room, lines, REFS, SNAP, RALLY,
+    claim: null, contributing: false, rented: false, plan: null,
+    planClaim: { label: 'Raid Kestrel \u00b7 2-8840 \u00b7 claims the slot \u00b7 your home opens', act: 'rally_claim', key: 'open', charge: null,
+      args: { guild: '0-1', room: room.room_id, event_id: '$k2', planet: '2-6100', home: '2-8840', attacker: '1-88', doors: [{ label: 'Contribute', act: 'rally_answer', answer: ':contributing:', dim: 'once a raid is claimed' }, { label: 'Watch', act: 'map', planet: '2-6100' }, { label: 'Can\'t', act: 'rally_answer', answer: ':cant:', pressed: false }] } },
+    planContribute: { label: 'Contribute \u00b7 hashes Pike\'s raid proof on 2-8840', act: 'rally_answer', key: 'open', charge: null,
+      args: { guild: '0-1', room: room.room_id, event_id: '$k2', planet: '2-6100', home: '2-8840', attacker: '1-88', answer: ':contributing:', doors: [{ label: 'Watch', act: 'map', planet: '2-6100' }, { label: 'Can\'t', act: 'rally_answer', answer: ':cant:', pressed: false }] } },
+  };
+  /* The scene answers at the door (invoke), never by changing window.__FIX__: another fixture file that reads or
+     wraps a command after this one sees exactly what it saw before. A command a test (or a later file) set again
+     after this one loaded answers as it was set. */
+  const SCENE = {}, seen = {};
+  const wrap = (name, scene) => { SCENE[name] = scene; seen[name] = F[name]; };
+  const core = window.__TAURI__ && window.__TAURI__.core, door = core && core.invoke;
+  if (door) core.invoke = (command, args) => {
+    if (!on() || !SCENE[command] || F[command] !== seen[command]) return door.call(core, command, args);
+    window.__CALLS__.push({ command, args: args || {} });
+    try { return Promise.resolve(SCENE[command](args || {}, F[command])); } catch (e) { return Promise.reject(e); }
+  };
+  const clone = v => JSON.parse(JSON.stringify(v));
+  const call = (prev, a) => { if (prev === undefined) throw new Error('No sample data'); return typeof prev === 'function' ? prev(a) : clone(prev); };
+  wrap('matrix_rooms', (a, prev) => { const r = call(prev, a); if (a.guildId === '0-1') { r.rooms = r.rooms.concat([clone(room)]); r.activity = Object.assign({}, r.activity, M.activityOf({ [room.room_id]: lines })); } return r; });
+  wrap('matrix_timeline', (a, prev) => (a.roomId === room.room_id ? clone({ room, messages: lines, seen: null }) : call(prev, a)));
+  wrap('matrix_refs', (a, prev) => { const base = call(prev, a), got = (base && base.refs) || []; return { refs: got.concat((a.ids || []).filter(id => REFS[id] && !got.some(c => c.id === id)).map(id => clone(REFS[id]))) }; });
+  wrap('mcp_raid_state', a => { const s = SNAP[a.planetId || a.fleetId]; if (!s) return a.fleetId ? { snapshot: null, reason: 'fleet is not at a planet right now' } : (() => { throw new Error('Planet ' + a.planetId + ' unreadable'); })(); return clone(s); });
+  wrap('mcp_raid_race', a => { if (a.planetId === '2-5127') return { planet_id: '2-5127', status: 'armed', raider: { player_id: '1-194', fleet_id: '9-194', ours: true }, est_seconds_at_our_rate: 40, est_seconds_at_their_rate: null, read_at_ms: now, source: 'chain' };
+    if (a.planetId !== '2-6100') throw new Error('Planet ' + a.planetId + ' unreadable: no raid');
+    return { planet_id: '2-6100', status: 'armed', raider: { player_id: '1-88', fleet_id: '9-88', ours: false }, owner: '1-172', shield: 62, block_start_raid: 2611990, height: 2612012, age_blocks: 22, est_seconds_at_their_rate: 80, est_seconds_at_our_rate: null, blocks_left: 15, secs_per_block: 5.3, read_at_ms: now, source: 'chain' }; });
+  wrap('mcp_war_bundle', () => ({ lists: { grudges: [{ player_id: '1-88', label: 'Kestrel', guild_id: '0-2', source: 'raid', weight: 1, attacks: 3, first_seen_ms: now - 30 * 86400000, last_seen_ms: now - 12 * min, muted: false, expired: false, heat: 3 }],
+    priority_guilds: [], allies: [], allied: [], partners: [], rival_guilds: [{ guild_id: '0-2', label: 'Tidewright', since_ms: now - 6e8 }], yours: ['0-1'], protected_players: [] }, targets: [], expeditions: [], incidents: [] }));
+  wrap('mcp_needs_you', (a, prev) => { const base = call(prev, a), plan = C.plan || C.planClaim; return Object.assign({}, base, { rows: (base.rows || []).concat([RALLY_ROW(clone(plan))]) }); });
+  const rallyView = () => ({ event_id: '$k2', room_id: room.room_id, poster: '1-61', poster_name: 'Tern', poster_rank: 1, at_ms: now - 11 * min, rally: clone(RALLY), claim: C.claim ? clone(C.claim) : null, closed: false,
+    mine: C.contributing ? ':contributing:' : null, my_answers: C.contributing ? [':contributing:'] : [], tally: { total: 14, keys: [{ key: ':contributing:', count: 2, names: ['Ilex', 'Tern'] }, { key: ':raiding:', count: C.claim ? 1 : 0, names: C.claim ? [C.claim.name] : [] }, { key: ':cant:', count: 1, names: [] }] } });
+  wrap('mcp_guild_command', () => ({ guild: '0-1', session_key: '0-1', me: { player: '1-194', rank: 4, rights: { rally: true, direct: false, publish: false, set_ladder: false } }, rallies: C.rallyOpen === false ? [] : [rallyView()], rally_room_id: room.room_id, signs_as: null, audience: { members: 212 } }));
+  /* The guild's roster as Guild ▸ Members reads it: Lorraine-Hamilton's planet under Kestrel's raid (the RALLY ticket's row). */
+  wrap('terminal_guild_members', a => ({ guild_id: a.guildId || '0-1', members: [{ player_id: '1-172', name: 'Lorraine-Hamilton', planet_id: '2-6100', under_attack: { by: '1-88', by_name: 'Kestrel', fleet: '9-88', home: '2-8840', observed_ms: now - 2 * min } }, { player_id: '1-194', name: 'Marrow', planet_id: '2-223', under_attack: null }] }));
+  wrap('matrix_rally_post', a => ({ posted: [{ event_id: '$rally9', room_id: room.room_id }], guild_id: a.guild_id }));
+  /* The raid ticket's preview (objects.js raidTicket → mcp_ticket_preview act raid), for the claimed rally's RAID. */
+  wrap('mcp_ticket_preview', (a, prev) => (a.act === 'raid' ? { act: 'raid', planet: a.args.planet, raider: a.args.raider, from: '2-223', at_home: true, fleet: '9-194', effect: [{ label: 'Proof', value: 'about 2 min' }] } : call(prev, a)));
+  /* Work ▸ Cluster's own read (crew_links): contributing (helping) and whether the node keeps up. */
+  wrap('crew_links', () => ({ player_id: '1-194', guild_id: '0-1', helping: !!C.inSync, bus: { node_stalled: !!C.stalled }, cluster: { work: { state: 'running' } }, links: [] }));
+  wrap('mcp_rally_claim', a => { C.claim = a.release ? null : { player: '1-194', name: 'Marrow' }; return { ok: true, event_id: '$k2', claimed: !a.release }; });
+  wrap('mcp_rally_answer', a => { if (a.answer === ':contributing:') C.contributing = !!a.on; return { ok: true, event_id: '$k2', answer: a.answer, on: a.on }; });
+  wrap('terminal_market', (a, prev) => { const m = call(prev, a); m.providers = (m.providers || []).concat([clone(REFS['10-31'])]); return m; });
+  wrap('crew_work_config', () => ({ config: { enabled: !!C.inSync, cap_pct: 50 }, epoch_blocks: 100, tally: {} }));
+  wrap('terminal_agreements', () => ({ bought: C.rented ? [{ id: '11-412', provider_id: '10-31', owner: '1-194', counterparty: '1-1204', capacity: 500000, start_block: 2611112, end_block: 2612000, blocks_remaining: 888, active: true, allocation_id: '6-412' }] : [], sold: [] }));
+  wrap('terminal_agreement_terms', a => ({ id: a.agreementId, owner: '1-194', capacity: '500000', rate: '1', denom: 'ualpha', start_block: '2611112', end_block: '2612000' }));
+  wrap('mcp_player_profile', (a, prev) => (a.player === '1-1204' || a.player === '1-88' ? { entity: { Player: { id: '1-1204', guildId: '0-2', substationId: '4-9' } } } : prev === undefined ? { entity: { Player: { id: a.player, guildId: '0-1', substationId: '4-1' } } } : call(prev, a)));
 })();

@@ -104,7 +104,17 @@ pub static BOARD_BUS: LazyLock<broadcast::Sender<(String, Value)>> =
 /// `needs-you-changed`, `orders-changed`, …) and may sign struct acts: the
 /// Console, in any of its windows.
 pub fn is_board_window(label: &str) -> bool {
-    crate::mcp::command_windows::is_console_label(label)
+    crate::mcp::command_windows::is_console_label(label) || is_messages_label(label)
+}
+
+/// The Messages window (console/messages.html): `messages` speaks as the
+/// primary, `messages-1-N` as another identity. It is built from the Console's
+/// own code, so it hears the Console's events and signs in place like the
+/// Console does (owner's decision, 2026-12-17). The old Comms window keeps its
+/// `chat` / `chat-*` labels and stays untrusted (board_pages.rs).
+pub fn is_messages_label(label: &str) -> bool {
+    label == "messages"
+        || label.strip_prefix("messages-1-").is_some_and(|id| !id.is_empty() && id.bytes().all(|c| c.is_ascii_digit()))
 }
 
 /// Single choke point replacing every `emit_to("board", …)`. The broadcast
@@ -1134,7 +1144,7 @@ async fn board_invoke(
          * web there is no window to raise, but the pending room and draft are
          * still set, so a Comms tab open beside the board shows the room. */
         "matrix_open" => from_result(
-            crate::matrix::matrix_open(st.app.clone(), s("subject"), s("draft")).await,
+            crate::matrix::matrix_open(st.app.clone(), s("subject"), s("draft"), s("route")).await,
         ),
         "matrix_group" => match s("guildId") {
             Some(g) => from_result(

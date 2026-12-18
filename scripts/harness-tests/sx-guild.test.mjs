@@ -28,6 +28,11 @@ check('command: the six sub-tabs, command open', [...w.document.querySelectorAll
 check('command: the guild, your rank and its owner head the page', /ORBITAL HYDRO 0-1RANK 3 · ADMINOWNERSABLE/.test(t) && !!w.document.querySelector('#workspace select.gd-switch.sui-text-label') && !/YOUR GUILDS/.test(t), t.slice(0, 200));
 check('command: the guild is named, never its id twice (D-17)', !/0-1\s*0-1/.test(t) && w.document.querySelector('#workspace [data-guild-head="0-1"] [data-guild-name]').textContent === 'ORBITAL HYDRO 0-1');
 check('command: SETTINGS and HANGAR at the head', by(w, '#workspace a', 'SETTINGS').getAttribute('href') === '#guild/command/settings' && by(w, '#workspace a', 'HANGAR').getAttribute('href') === '#guild/command/hangar');
+/* R4 #100: one message icon on the screen: the window's own; the guild's head draws none. */
+check('R4 #100 command: the guild head carries no message icon of its own', !w.document.querySelector('#workspace [data-room="0-1"] a.door:not(.sx-planet-door)') && ![...w.document.querySelectorAll('#workspace [aria-label]')].some(n => /^Guild messages/.test(n.getAttribute('aria-label'))));
+/* R4 #45: another member's raid: RALLY is the primary screen button on the raid, WATCH secondary; a rally posted is its tally. */
+{ const r = l => by(w, '#workspace [data-live="1-1560"] a', l);
+  check('R4 #45 LIVE NOW on a member: RALLY primary, WATCH secondary, both screen buttons; the answered one is its tally', r('RALLY').classList.contains('sui-screen-btn') && r('RALLY').classList.contains('sui-mod-primary') && r('WATCH').classList.contains('sui-mod-secondary') && !by(w, '#workspace [data-live="1-907"] a', 'RALLY') && /ANSWERED/.test(w.document.querySelector('#workspace [data-sec="LIVE NOW"]').textContent)); }
 {
   const tiles = w.document.querySelector('#workspace [data-tiles="room"]'), tt = tiles ? tiles.textContent : '';
   check('command: four tiles: war, power, treasury, people', !!tiles && tiles.children.length === 4 && /^WAR · 14 D\+1,123OREPRODUCTION −10 H/.test(tt) && /POWER · ENTRY96%1 SHORT/.test(tt) && /TREASURY2,400α64,000 HYDRO/.test(tt) && /PEOPLE5,0782 WAITING/.test(tt), tt);
@@ -76,7 +81,10 @@ check('command: after a write the room reads again', calls(w, 'mcp_guild_command
 /* RALLY from LIVE NOW: a guild message, posted from a ticket over the page. */
 w = await open('#guild');
 await press(w, 'RALLY');
-check('command: RALLY on a live raid opens a ticket with the raid prefilled', /RALLY THE GUILD/.test(float(w)) && /LORRAINE-HAMILTON 1-1560/.test(float(w)) && /GRELL 1-3004/.test(float(w)) && /RAID THEIR HOME/.test(float(w)) && /SIGNSNOTHING · A GUILD MESSAGE/.test(float(w)) && !calls(w, 'matrix_rally_post').length, float(w));
+check('command: RALLY on a live raid opens a ticket with the raid prefilled', /RALLY THE GUILD/.test(float(w)) && /LORRAINE-HAMILTON 1-1560/.test(float(w)) && /GRELL 1-3004/.test(float(w)) && /CALL FORRAID 2-6100CONTRIBUTEWATCH/.test(float(w)) && /SIGNSNOTHING · A GUILD MESSAGE/.test(float(w)) && !calls(w, 'matrix_rally_post').length, float(w));
+/* R4 #52: one rally composer: the ticket's calls are the page's three checkboxes, its commit primary (never destructive). */
+check('R4 #52 RALLY ticket: RAID ‹their home› · CONTRIBUTE · WATCH as checkboxes, raid and watch ticked, the commit primary', [...w.document.querySelectorAll('.sx-float input[data-ask]')].map(i => i.type + ':' + i.dataset.ask + ':' + i.checked).join() === 'checkbox:raid:true,checkbox:contribute:false,checkbox:watch:true'
+  && !!by(w, '.sx-float a.sui-mod-primary', 'POST RALLY') && !w.document.querySelector('.sx-float a.sui-mod-destructive'));
 await sign(w, 'POST RALLY');
 a = last(w, 'matrix_rally_post').args;
 check('command: the rally is posted for that member and planet, calling for a raid on their home', a.member === '1-1560' && a.planet === '2-1560' && a.attacker === '1-3004' && a.asks.join() === 'raid,watch' && /RALLY POSTED/.test(float(w)));
@@ -88,6 +96,10 @@ await finish(w);
   let wf = await open('#guild', { terminal_guild_members: raidedMe });
   const live = secText(wf, 'LIVE NOW');
   check('command: a raid on you offers FIRE and GUARD', /YOU .*BY KESTREL/.test(live) && /FIRE GUARD/.test(live), live);
+  /* R4 #45: the answers are screen buttons on the raid itself, FIRE primary; while a raid runs every ACTIONS button is secondary. */
+  { const row = wf.document.querySelector('#workspace [data-sec="LIVE NOW"] [data-live="1-194"]'), b = l => by(wf, '#workspace [data-live="1-194"] a', l);
+    check('R4 #45 LIVE NOW on you: FIRE primary and GUARD secondary are screen buttons on the raid\'s own answer line', !!row && b('FIRE').classList.contains('sui-screen-btn') && b('FIRE').classList.contains('sui-mod-primary') && b('GUARD').classList.contains('sui-mod-secondary') && !!b('FIRE').closest('.gd-liveacts'), row ? row.innerHTML.slice(0, 300) : 'no row');
+    check('R4 #45 while a raid runs every ACTIONS button is secondary', !wf.document.querySelector('#workspace [data-sec="ACTIONS"] .sui-screen-btn.sui-mod-primary') && wf.document.querySelectorAll('#workspace [data-sec="ACTIONS"] .sui-screen-btn').length > 2); }
   await press(wf, 'FIRE');
   check('command: FIRE reads your planet as it stands and picks your Command Ship against the raider\'s struct in reach', calls(wf, 'mcp_raid_state').some(c => c.args.planetId === '2-223') && /FIRE ON KESTREL/.test(float(wf)) && /COMMAND SHIP 5-1/.test(float(wf)) && /FRIGATE 5-901/.test(float(wf)) && /CHARGE/.test(float(wf)), float(wf));
   await sign(wf, 'FIRE');
@@ -106,6 +118,9 @@ await finish(w);
 /* The hangar is not on this chain. */
 w = await open('#guild/command/hangar');
 check('hangar: drawn shut, NEXT CHAIN', /HANGAR/.test(text(w)) && /NEXT CHAIN/.test(text(w)) && [...w.document.querySelectorAll('#workspace .sx-objacts a')].every(b => b.hasAttribute('aria-disabled')));
+/* R4 #54: the shut acts carry SUI's disabled face with the NEXT CHAIN badge right beside them, not a reason at the row's end. */
+{ const line = w.document.querySelector('#workspace .sx-objacts'), btns = [...line.querySelectorAll('.sui-screen-btn')], badge = line.querySelector('[data-next="chain"]');
+  check('R4 #54 hangar: every act sui-mod-disabled, NEXT CHAIN right after the last, no repeated reason', btns.length === 4 && btns.every(b => b.classList.contains('sui-mod-disabled')) && !!badge && btns[3].nextElementSibling === badge && !line.querySelector('.sx-objacts-why'), line.textContent); }
 
 w = await open('#guild', { mcp_guild_command: () => { throw 'your guild is not read yet'; } });
 check('command: a failed read shows the backend\'s words and a retry', /YOUR GUILD IS NOT READ YET/.test(text(w)) && !!by(w, '#workspace a', 'TRY AGAIN'));
@@ -150,7 +165,8 @@ w = await open('#guild/command/rally/for/1-1560');
 t = text(w);
 check('post rally: offers only raids with no rally, the asked member picked', /POST A RALLY/.test(t) && /LORRAINE-HAMILTON 2-1560/.test(t) && !/MARROW/.test(t) && /RAIDED BYGRELL/.test(t) && /THEIR HOME2-6100/.test(t));
 check('post rally: reach comes from the guild', /MEMBERS5,078/.test(t) && /IN NEEDS YOU212/.test(t));
-await radio(w, 'RAID THEIR HOME'); await radio(w, 'ROOM AND MEMBER'); await type(w, 'Note', 'Grell is on Wren');
+check('R4 #52 post rally: the same three checkboxes, RAID names the raider\'s home', [...w.document.querySelectorAll('#workspace input[data-ask]')].map(i => i.type + ':' + i.dataset.ask).join() === 'checkbox:raid,checkbox:contribute,checkbox:watch' && /CALL FORRAID 2-6100CONTRIBUTEWATCH/.test(t), t);
+await radio(w, 'RAID 2-6100'); await radio(w, 'ROOM AND MEMBER'); await type(w, 'Note', 'Grell is on Wren');
 await press(w, 'POST RALLY');
 check('post rally: the ticket shows the rally before it is posted', /POST RALLY/.test(float(w)) && /RAID · WATCH/.test(float(w)) && /ROOM AND MEMBER/.test(float(w)) && !calls(w, 'matrix_rally_post').length);
 await sign(w, 'POST RALLY');
@@ -273,6 +289,13 @@ await press(w, 'ACCEPT');
   check('guild page: ACCEPT opens THE one accept ticket: rank, no stake, who moves, what you leave and keep', /ACCEPT TIDEWRIGHT'S INVITATION/.test(f) && /YOU JOIN ATRANK 101/.test(f) && /THEIR ENTRY COSTNONE · NO STAKE ASKED/.test(f) && /WHO MOVESYOU ONLY/.test(f) && /YOU LEAVEORBITAL HYDRO 0-1 · RANK 3/.test(f)
     && /KEPT BY NAMEADMIN ON ORBITAL HYDRO 0-1/.test(f) && /YOU HOLD4,200 HYDRO · SEIZABLE ONCE YOU LEAVE/.test(f) && /YOUR POWER166W → 250W/.test(f) && !calls(w, 'terminal_guild_admin').length, f);
   check('R10G guild page: ACCEPT moves no stake (InviteApprove): INFUSION MOVED NONE', /INFUSION MOVEDNONE · IT STAYS WHERE IT IS/.test(f), f);
+  /* R4 #48: what you lose and what stays under their own tags; warning only among the losses. */
+  const card = tag => [...w.document.querySelectorAll('.sx-float .sx-sec')].find(c => (c.querySelector('.sui-section-tag') || {}).textContent === tag);
+  const lose = card('YOU LOSE'), stays = card('STAYS');
+  check('R4 #48 accept ticket: YOU LOSE holds the guild you leave and the seizable token, in warning; STAYS holds Admin by name and the infusion, neutral', !!lose && !!stays
+    && /YOU LEAVEORBITAL HYDRO 0-1 · RANK 3/.test(lose.textContent) && /YOU HOLD4,200 HYDRO · SEIZABLE/.test(lose.textContent) && lose.querySelectorAll('.sui-text-warning').length === 2
+    && /KEPT BY NAMEADMIN ON ORBITAL HYDRO 0-1/.test(stays.textContent) && /INFUSION MOVEDNONE/.test(stays.textContent) && !stays.querySelector('.sui-text-warning')
+    && ![...w.document.querySelectorAll('.sx-float .sx-sec')].filter(c => c !== lose).some(c => [...c.querySelectorAll('.sui-text-warning')].some(x => /SEIZABLE|YOU LEAVE|ADMIN ON/.test(x.textContent))), f);
 }
 await sign(w, 'ACCEPT');
 a = last(w, 'terminal_guild_admin').args;
@@ -301,11 +324,18 @@ check('guild page: the withdrawal is signed', last(w, 'terminal_guild_admin').ar
 w = await open('#guild/diplomacy/@0-12/between-us');
 t = text(w);
 check('guild page: BETWEEN US: ore a day each way, their raiders on us, both stances, their hangar NEXT CHAIN', /ORE A DAY · 14 D▲ WE TOOK▼ THEY TOOK/.test(t) && !!w.document.querySelector('#workspace svg[role="img"]') && /THEIR RAIDERS ON USKESTREL 1-27886 RAIDS · 212 ORE1-33663 RAIDS · 96 ORE/.test(t) && calls(w, 'mcp_guild_raiders').some(c => c.args.guild === '0-12') && /THEIRSRAIDS US · 41/.test(t) && /THEIR HANGARNEXT CHAIN/.test(t), t);
+check('R4 #47 guild page BETWEEN US: their side (raiders on us, their hangar) is drawn in the enemy theme', ['THEIR RAIDERS ON US', 'THEIR HANGAR'].every(tag => { const c = [...w.document.querySelectorAll('#workspace .sx-sec')].find(x => (x.querySelector('.sui-section-tag') || {}).textContent === tag); return c && c.classList.contains('sui-theme-enemy') && c.classList.contains('gd-them'); }) && !/STANCE/.test([...w.document.querySelectorAll('#workspace .gd-them')].map(x => x.textContent).join(' ')));
 /* An open guild: JOIN now with the stake, or ASK. */
 w = await open('#guild/diplomacy/@0-19');
 t = text(w);
-check('guild page: an open guild: JOIN NOW with its stake, OR ASK with none', /JOIN NOWSTAKE500α/.test(t) && /OR ASKNO STAKE/.test(t) && /ACTIONS JOIN ASK TO JOIN SET STANCE/.test(secText(w, 'ACTIONS')), t);
-await press(w, 'JOIN');
+check('guild page: an open guild: JOIN NOW with its stake, ASK with none', /JOIN NOWSTAKE500αLANDS ATRANK 101JOIN · 500αASKSTAKENONEADMITSANY MEMBERASK TO JOIN/.test(t), t);
+/* R4 #51: two ways in, two cards side by side, each with its tag, rows and button; what both share stays in IF YOU JOIN, and
+   ACTIONS no longer repeats them. */
+{ const ways = w.document.querySelector('#workspace [data-ways]'), join = sec(w, 'IF YOU JOIN');
+  check('R4 #51 guild page: JOIN NOW and ASK are two cards side by side, the join\'s button primary with its stake on it, ASK secondary', !!ways && ways.dataset.ways === '2' && ways.children.length === 2
+    && by(w, '#workspace [data-sec="JOIN NOW"] a', 'JOIN · 500α').classList.contains('sui-mod-primary') && by(w, '#workspace [data-sec="ASK"] a', 'ASK TO JOIN').classList.contains('sui-mod-secondary'), ways ? ways.textContent : 'no ways');
+  check('R4 #51 guild page: IF YOU JOIN keeps only what both share; ACTIONS keeps only what is not a way in', !/JOIN NOW|OR ASK/.test(join.textContent) && /YOUR RANK3 → 101/.test(join.textContent) && /YOU LEAVE/.test(join.textContent) && secText(w, 'ACTIONS') === 'ACTIONS SET STANCE', secText(w, 'ACTIONS')); }
+await press(w, 'JOIN · 500α');
 check('guild page: JOIN shows the stake and that only you move', /JOIN/.test(float(w)) && /STAKE ASKED500α/.test(float(w)) && /WHO MOVESYOU ONLY/.test(float(w)) && last(w, 'terminal_guild_admin_preview').args.action === 'join', float(w));
 await sign(w, 'JOIN');
 check('guild page: the join is signed', last(w, 'terminal_guild_admin').args.action === 'join' && last(w, 'terminal_guild_admin').args.guildId === '0-19');
@@ -313,7 +343,7 @@ await finish(w);
 /* F9: a staked JOIN lists the infusions the chain moves (guild_admin.rs fills payload.infusionId; the rest go to their reactor). */
 w = await open('#guild/diplomacy/@0-19');
 { const pv0 = w.__FIX__.terminal_guild_admin_preview; w.__FIX__.terminal_guild_admin_preview = a => { const v = pv0(a); if (a.action === 'join') { v.payload.infusionId = ['3-2-structs1you', '3-7-structs1you']; v.warnings = ['infusions on other reactors are redelegated to 3-7']; } return v; }; }
-await press(w, 'JOIN');
+await press(w, 'JOIN · 500α');
 check('F9 guild page: JOIN lists the infusions it moves: one redelegated to their reactor, one staying', /WHO MOVESYOU · 1 INFUSION/.test(float(w)) && /INFUSIONS3-2 → 3-7 · 3-7 STAYS/.test(float(w)), float(w));
 await press(w, 'CANCEL', '.sx-float');
 /* R10G: guild_admin.rs `moves`: each infusion's α, the one off their reactors moving WHOLE, the total moved, and the
@@ -321,7 +351,7 @@ await press(w, 'CANCEL', '.sx-float');
 w = await open('#guild/diplomacy/@0-19');
 { const pv0 = w.__FIX__.terminal_guild_admin_preview; w.__FIX__.terminal_guild_admin_preview = a => { const v = pv0(a); if (a.action === 'join') { v.payload.infusionId = ['3-1-structs1you', '3-3-structs1you'];
   v.moves = { to: '3-3', infusions: [{ infusion: '3-1-structs1you', reactor: '3-1', amount: '28438000000', moves: true, to: '3-3' }, { infusion: '3-3-structs1you', reactor: '3-3', amount: '500000000', moves: false, to: null }, { infusion: '3-8-structs1you', reactor: '3-8', amount: '1200000000', moves: false, to: null }] }; v.lock_days = 21; } return v; }; }
-await press(w, 'JOIN');
+await press(w, 'JOIN · 500α');
 check('F11 guild page: JOIN keeps an infusion on ANOTHER of the guild\'s reactors (not only the primary) as STAYS, and moves only the outside one, in full', /COUNTS1,200\s*α IN 3-8 · STAYS/.test(float(w)) && /WHO MOVESYOU · 1 INFUSION/.test(float(w)) && /INFUSION MOVED28,438\s*α TO 3-3/.test(float(w)), float(w));
 { const f = float(w);
   check('R10G guild page: JOIN says how much α each infusion holds and that the outside one moves WHOLE to their reactor', /WHO MOVESYOU · 1 INFUSION/.test(f) && /COUNTS28,438\s*α IN 3-1 → 3-3 · ALL OF IT/.test(f) && /COUNTS500\s*α IN 3-3 · STAYS/.test(f), f);
@@ -329,7 +359,7 @@ check('F11 guild page: JOIN keeps an infusion on ANOTHER of the guild\'s reactor
 await press(w, 'CANCEL', '.sx-float');
 w = await open('#guild/diplomacy/@0-19');
 { const pv0 = w.__FIX__.terminal_guild_admin_preview; w.__FIX__.terminal_guild_admin_preview = a => { const v = pv0(a); if (a.action === 'join') { v.moves = { to: '3-3', infusions: [] }; v.lock_days = null; } return v; }; }
-await press(w, 'JOIN');
+await press(w, 'JOIN · 500α');
 check('R10G guild page: a JOIN with nothing to move says INFUSION MOVED NONE and no wait', /INFUSION MOVEDNONE/.test(float(w)) && !/NO MOVE FOR/.test(float(w)), float(w));
 await press(w, 'CANCEL', '.sx-float');
 w = await open('#guild/diplomacy/@0-19');
@@ -339,7 +369,7 @@ check('guild page: ASK TO JOIN names where you land and who admits', /LANDS ON4-
 w = await open('#guild/diplomacy/@0-20');
 t = text(w);
 check('guild page: tabs with nothing behind them are shut with the reason', [...w.document.querySelectorAll('#workspace .sx-objtabs a.sx-shut')].map(a => a.dataset.tab + ':' + a.title).join('|') === 'BETWEEN US:NOTHING BETWEEN US IN 14 D|TOKEN:NO TOKEN');
-check('guild page: BUY IN is shut with the backend\'s reason', /ACTIONS ASK TO JOIN BUY IN SET STANCE/.test(secText(w, 'ACTIONS')) && by(w, '#workspace a', 'BUY IN').hasAttribute('aria-disabled') && /BUY IN · RANK SALE IS CLOSED TO NON-MEMBERS/.test(secText(w, 'ACTIONS')));
+check('guild page: BUY IN is shut with the backend\'s reason', /ACTIONS BUY IN SET STANCE/.test(secText(w, 'ACTIONS')) && by(w, '#workspace [data-sec="ASK"] a', 'ASK TO JOIN').classList.contains('sui-mod-primary') && by(w, '#workspace a', 'BUY IN').hasAttribute('aria-disabled') && /BUY IN · RANK SALE IS CLOSED TO NON-MEMBERS/.test(secText(w, 'ACTIONS')));
 await press(w, 'SET STANCE');
 check('guild page: SET STANCE opens its ticket over the page', /SET YOUR STANCE/.test(float(w)) && /CHANGESYOUR OWN ORDERS/.test(float(w)));
 { const l = [...w.document.querySelectorAll('.sx-float label')].find(n => n.textContent === 'RIVAL'); const i = w.document.getElementById(l.htmlFor); i.checked = true; i.dispatchEvent(new w.Event('change', { bubbles: true })); await settle(w); }
@@ -354,6 +384,10 @@ w = await open('#guild/members');
 t = text(w);
 check('members: the roster with rank, headroom and when last seen', /SABLE 1-12/.test(t) && /500W/.test(t) && /YOU 1-194/.test(t) && /1–12 OF 12/.test(t) && /ALL 12/.test(t) && /OFFICERS 6/.test(t) && /NO POWER 1/.test(t) && /RAIDED 2/.test(t), t.slice(0, 400));
 check('members: each row carries the message icon', w.document.querySelectorAll('#workspace td.sx-door a.door:not(.sx-planet-door)').length === 12);
+/* R4 #46: a member whose rank is not below yours can never be picked, and the row says so before anything is pressed. */
+{ const box = id => w.document.querySelector('#workspace input.gd-pick[data-pick="' + id + '"]'), nameOf = id => box(id).parentElement.querySelector('.sui-text-label');
+  check('R4 #46 members: an unpickable row (Tern, rank 3 like yours; Sable, the owner) has its box sui-mod-disabled and its name in the disabled tone; a pickable one does not', box('1-61').disabled && box('1-61').classList.contains('sui-mod-disabled') && nameOf('1-61').classList.contains('sui-text-disabled')
+    && box('1-12').classList.contains('sui-mod-disabled') && !box('1-1560').disabled && !box('1-1560').classList.contains('sui-mod-disabled') && !nameOf('1-1560').classList.contains('sui-text-disabled') && nameOf('1-194').classList.contains('sui-text-primary')); }
 check('people rows: a member whose planet is known also carries the map door, before the message icon', (n => n > 0 && n <= 12)(w.document.querySelectorAll('#workspace td.sx-door a.sx-planet-door').length) && [...w.document.querySelectorAll('#workspace td.sx-door .sx-doors')].every(d => d.lastChild.matches('a.door:not(.sx-planet-door)')), w.document.querySelectorAll('#workspace td.sx-door a.sx-planet-door').length);
 check('members: who is waiting, who is invited, and the rank rules', /WAITING · 2/.test(t) && /OSPREY 1-5102/.test(t) && /INVITED · 1/.test(t) && /REED 1-6001/.test(t) && /RALLYRANK 1–5/.test(t) && /ENTRY RANK101/.test(t) && !/null|undefined/.test(t));
 check('members: an unread member draws dashes', /PELL 1-5300———/.test(text(w)), text(w).slice(0, 300));
@@ -1010,6 +1044,9 @@ w = await open('#guild/command/settings/0-16/owner');
   check('invite: several people by a name are picked from, nobody by default', w.document.querySelectorAll('#workspace .hd-rows a.sui-result-row').length === 2 && !btn(w, 'INVITE TERN'));
   w.document.querySelector('#workspace .hd-rows a.sui-result-row').click(); await settle(w);
   check('invite: picked, the button names who', !!btn(w, 'INVITE TERN') && !shut(btn(w, 'INVITE TERN')), text(w));
+  /* R4 #102: the act ends the right column, after RANK and MAY DO; INVITATION stays at the left under WHO. */
+  { const b = btn(w, 'INVITE TERN'), col = b.closest('.gd-inviteact'), right = col && col.parentElement, may0 = right && right.querySelector('.gi-may');
+    check('R4 #102 invite: the button comes last in the right column, after RANK and MAY DO; INVITATION stays left', !!col && !!may0 && !!(may0.compareDocumentPosition(b) & 4) && !!right.querySelector('.gi-rank') && !right.textContent.includes('INVITATION') && /INVITATIONJOINS WITH/.test(text(w)), text(w)); }
   await press(w, 'INVITE TERN');
   check('invite: the plain one says the entry rank and no rights', /INVITE PLAYER/.test(float(w)) && /PLAYERTERN 1-61/.test(float(w)) && /RANK101 · ENTRY/.test(float(w)) && !/MAY DO/.test(float(w)) && !calls(w, 'mcp_invite_send').length, float(w));
   await sign(w, 'INVITE');
@@ -1093,6 +1130,8 @@ w = await open('#guild/command/settings/0-16/owner');
   await pick(w, '1-5130'); check('owner: a member who owns no guild can be picked', /OWNS NO GUILD/.test(text(w)) && !shut(btn(w, 'CHANGE THE OWNER')));
   await press(w, 'CHANGE THE OWNER'); let k = float(w);
   check('owner ticket: from, to, what goes, both ranks, who keeps your rights', /CHANGE THE OWNER/.test(k) && /FROMASHFALL-OPS/.test(k) && /TOQUILL 1-5130/.test(k) && /TREASURY6,410α/.test(k) && /RANK · 1-5130101 → 1/.test(k) && /RANK · ASHFALL-OPS1 → 2/.test(k) && /YOUR RIGHTSKEPT BY MARROW/.test(k) && /CANNOT BE UNDONE/.test(k), k);
+  { const to = [...w.document.querySelectorAll('.sx-float .sx-ticket-row')].find(r => /^TO/.test(r.textContent.trim()));
+    check('R4 #105 owner ticket: the new owner (your own officer) is neutral; only the commit is destructive', !!to && !to.querySelector('.sui-text-destructive') && !!w.document.querySelector('.sx-float a.sui-screen-btn.sui-mod-destructive'), to ? to.innerHTML : 'no TO row'); }
   const go = () => btn(w, 'CHANGE THE OWNER', '.sx-float'), name = v => { const n = w.document.querySelector('.sx-float input'); n.value = v; n.dispatchEvent(new w.Event('input', { bubbles: true })); };
   check('owner ticket: shut until the guild\'s name is typed', shut(go())); name('north'); check('owner ticket: part of the name is not the name', shut(go()));
   go().click(); await settle(w); check('owner ticket: nothing is signed by pressing it shut', !calls(w, 'mcp_owner_sign').length);
@@ -1111,6 +1150,8 @@ w = await open('#guild/command/settings/0-16/owner');
   await at({ mcp_owner_preview: a => Object.assign(pv(a), { kept: [] }) }); check('owner ticket: staying on with no other account holding rights says they are lost', /YOUR RIGHTSLOST/.test(float(w)), float(w));
   w = await open('#guild/command/settings/0-16/owner'); await type(w, 'New owner', '1-61', 420); t = text(w);
   check('owner: somebody who is not in the guild is invited first', /NOT A MEMBER/.test(t) && btn(w, 'INVITE TERN FIRST').getAttribute('href') === '#guild/members/0-16/invite/1-61' && shut(btn(w, 'CHANGE THE OWNER')), t);
+  { const row = w.document.querySelector('#workspace .hd-rows .sui-result-row');
+    check('R4 #104 owner: one who is not a member is named neutral, with no red icon and no PICK; the alert says NOT A MEMBER', !!row && !row.querySelector('.sui-text-destructive, .sx-icon[class*="destructive"], [class*="accent-destructive"]') && !/PICK/.test(row.textContent) && /TERN/.test(row.textContent) && !!w.document.querySelector('#workspace .sui-message-inline-alert, #workspace [role="alert"], #workspace .sx-alert'), row ? row.innerHTML : 'no row'); }
   const look = w0.__FIX__.mcp_invite_lookup;
   for (const [o, re] of [[{ owns: '0-3' }, /OWNS/], [{ account: true, shared: true, holder: '1-5130' }, /MORE THAN ONE PLAYER/]]) {
     w = await open('#guild/command/settings/0-16/owner', { mcp_invite_lookup: a => { const x = look(a); x.hits = x.hits.map(h => Object.assign({}, h, o)); return x; } }); await pick(w, '1-5130');

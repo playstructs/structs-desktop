@@ -645,27 +645,25 @@
   }
 
   /* The switches no Order owns. A switch an Order owns is that Order's (Armada ▸ Orders); protecting your own is
-     the doctrine's. Each change here goes through the ticket. */
-  const SWITCH = { agent_ui: 'AGENT PANELS', auto_counterattack: 'COUNTERATTACK', auto_refine: 'REFINE WHAT IS MINED', auto_retreat_if_cmd_below: 'RETREAT A HURT COMMAND SHIP', board_auto_open: 'OPEN THE CONSOLE AT LAUNCH',
+     the doctrine's. #99: one checkbox per switch, as Settings draws WEB BOARD (a reversible toggle saves on a press,
+     no ticket, no ON/OFF badge, no red link); what it is set to stands in hint at the right. */
+  const SWITCH = { agent_ui: 'AGENT PANELS', auto_counterattack: 'COUNTERATTACK', auto_refine: 'REFINE WHAT IS MINED', auto_retreat_if_cmd_below: 'RETREAT A HURT CMD SHIP', board_auto_open: 'OPEN THE CONSOLE AT LAUNCH',
     combat_alert: 'COMBAT ALERT', power_alert: 'POWER ALERT', primary_home_guard: 'HOME GUARD', rules_of_engagement: 'RULES OF ENGAGEMENT' };
-  const SETTING = { hp: 'UNDER HP', threshold_pct: 'AT %', max_stored_ore: 'ORE KEPT', min_headroom_pct: 'HEADROOM %', autonomy: 'AGENT', posture: 'POSTURE' };
+  const SETTING = { hp: 'UNDER HP', threshold_pct: 'AT %', max_stored_ore: 'ORE KEPT', min_headroom_pct: 'HEADROOM %', autonomy: 'AGENT', posture: '' };
   const switchName = n => SWITCH[n] || K.up(String(n).replace(/^auto_/, '').replace(/_/g, ' '));
   function automation(ctx) {
     ctx.host.append(head('SETTINGS', '#settings/settings', 'SWITCHES'));
     const list = part(ctx, () => ctx.S.automationPolicies(), (p, again) => {
       const names = Object.keys(p).filter(n => !OWNED[n]).sort((a, b) => switchName(a).localeCompare(switchName(b)));
       if (!names.length) return K.empty('NO SWITCHES');
-      const flip = n => {
-        const on = p[n].enabled === true;
-        Shell.ticket({ title: on ? 'Switch off' : 'Switch on', verb: on ? 'SWITCH OFF' : 'SWITCH ON', tone: on ? 'destructive' : 'primary',
-          rows: [['switch', switchName(n)], ['now', on ? 'ON' : 'OFF'], ['becomes', on ? 'OFF' : 'ON', on ? 'warning' : 'primary'], ...Object.keys(p[n].config || {}).filter(k => typeof p[n].config[k] !== 'object').map(k => [SETTING[k] || k.replace(/_/g, ' '), String(p[n].config[k])])],
-          sign: async () => { await ctx.S.savePolicy(n, p[n], !on, () => true); return { message: on ? 'Switched off' : 'Switched on' }; } }).then(done => { if (done && ctx.alive()) again(); });
-      };
       const row = n => {
-        const on = p[n].enabled === true, name = K.L(switchName(n)), cfg = Object.keys(p[n].config || {}).filter(k => typeof p[n].config[k] !== 'object').map(k => (SETTING[k] || K.up(k.replace(/_/g, ' '))) + ' ' + K.up(p[n].config[k])).join(' · ');
-        name.classList.add('el');
-        const r = K.bxrow(name, cfg ? K.L(cfg, 'hint') : null, K.sp(), on ? K.B('ON', 'solid') : K.B('OFF'), K.link(on ? 'SWITCH OFF' : 'SWITCH ON', () => flip(n), on ? 'destructive' : 'accent'));
-        r.dataset.switch = n;
+        const on = p[n].enabled === true, cfg = Object.keys(p[n].config || {}).filter(k => typeof p[n].config[k] !== 'object').map(k => { const l = k in SETTING ? SETTING[k] : K.up(k.replace(/_/g, ' ')); return (l ? l + ' ' : '') + K.up(p[n].config[k]); }).join(' · ');
+        const box = sw(ctx, switchName(n), on, v => ctx.S.savePolicy(n, p[n], v, () => true), again);
+        box.classList.add('sy-switch');
+        const set = cfg ? K.L(cfg, 'hint') : null;
+        if (set) set.classList.add('sy-switch-set');
+        const r = K.row(box, K.sp(), set);
+        r.classList.add('sy-switch-row'); r.dataset.switch = n;
         return r;
       };
       return K.sec('SWITCHES · ' + names.filter(n => p[n].enabled === true).length + ' OF ' + names.length + ' ON', ...names.map(row));

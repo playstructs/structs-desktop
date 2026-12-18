@@ -293,6 +293,13 @@
     const t = orderTally(orders);
     return [K.num(t.running + t.waiting) + ' RUNNING', t.held ? K.num(t.held) + ' HELD' : '', t.off ? K.num(t.off) + ' OFF' : '', t.blocked ? K.num(t.blocked) + ' BLOCKED' : ''].filter(Boolean).join(' · ');
   }
+  /* #12: an Order's state as it is drawn: RUNNING is the quiet state, hint text; a badge only on what needs a look
+     (HELD, OFF, WAITING, BLOCKED). → [node, the class list it goes back to]. */
+  function stateMark(o) {
+    const [word, mod] = orderState(o);
+    const n = word === 'RUNNING' ? K.L(word, 'hint') : K.B(word, mod);
+    return [n, n.className];
+  }
   const blockedWords = o => K.up(o.name) + ' · ' + voice(o.blocked_detail || ('BLOCKED BY ' + (o.blocked_by || 'UNKNOWN')));
   const blockedAlert = o => (selfClears(o) ? wrapAlert(blockedWords(o), 'default', 'info') : wrapAlert(blockedWords(o)));
   /* What an Order covers. A ceiling of 0 is no ceiling. */
@@ -355,9 +362,9 @@
           const top = K.tight(K.L(label, 'primary'), K.sp(), whole(count, 'hint'));
           top.dataset.group = room;
           return K.col(top, rows.map(o => {
-            const [word, mod] = orderState(o), badge = K.B(word, mod), r = K.bxrow(K.L(rowName(o), o === sel ? 'primary' : ''), K.sp(), badge);
+            const [word] = orderState(o), [badge, cls] = stateMark(o), r = K.bxrow(K.L(rowName(o), o === sel ? 'primary' : ''), K.sp(), badge);
             r.classList.add('ar-order-row');
-            badges.set(o.id, [badge, word, mod]);
+            badges.set(o.id, [badge, word, cls]);
             if (o === sel) r.classList.add('sx-on');
             r.setAttribute('aria-label', o.name + ', ' + word);
             r.tabIndex = 0; r.setAttribute('role', 'button'); r.dataset.order = o.id;
@@ -367,12 +374,12 @@
             return r;
           }));
         });
-        const [limit, used] = budgetWords(sel), [word, mod] = orderState(sel);
+        const [limit, used] = budgetWords(sel);
         const cell = (k, v) => K.col(K.L(k, 'hint'), v && v.nodeType ? v : whole(v));
         const said = (sel.last_act && sel.last_act.words) || sel.waits || '';
         const detail = K.sec(K.up(sel.name),
           K.grid(4, cell('COVERS', scopeWords(sel)), cell('LIMIT', limit), cell('THIS HOUR', used), cell('LAST ACT', lastAct(sel))),
-          K.tight(K.B(word, mod), said ? read(said, 'hint') : null, K.sp(),
+          K.tight(stateMark(sel)[0], said ? read(said, 'hint') : null, K.sp(),
             K.link('REVISIONS', '#armada/orders/revisions/' + sel.id), K.link('OPEN', '#armada/orders/' + encodeURIComponent(sel.id))));
         detail.dataset.card = sel.id;
         /* What the picked Order did last, under it: the room below the list is its log. */
@@ -382,7 +389,7 @@
         /* The ambient preview: the rows a button would stop say STOPS while it is pointed at. */
         const ambient = (b, list) => {
           const on = () => { for (const o of list) { const x = badges.get(o.id); if (x) { x[0].textContent = 'STOPS'; x[0].className = 'sui-badge sui-mod-warning'; } } };
-          const off = () => { for (const [x, w, m] of badges.values()) { x.textContent = w; x.className = 'sui-badge sui-mod-' + m; } };
+          const off = () => { for (const [x, w, cls] of badges.values()) { x.textContent = w; x.className = cls; } };
           /* Once pressed, the focus a closed ticket hands back is not a preview: the rows say their own states again
              until the button is pointed at or focused anew. */
           let pressed = false;
@@ -537,9 +544,10 @@
       const o = st.orders.find(r => r.id === id);
       if (!o) return [head('ORDERS', '#armada/orders', K.up(id)), K.empty('NO SUCH ORDER')];
       mem.picked = o.id;
-      const [word, mod] = orderState(o), [limit, used] = budgetWords(o), status = K.col();
-      const top = head('ORDERS', '#armada/orders', K.up(o.name), K.B(word, mod), K.sp());
-      if (o.id === 'raid' || o.id === 'patrol') top.append(K.link('TARGETS', '#armada/targets'), K.link('DOCTRINE', '#armada/orders/doctrine'));
+      const [limit, used] = budgetWords(o), status = K.col();
+      const top = head('ORDERS', '#armada/orders', K.up(o.name), stateMark(o)[0], K.sp());
+      /* #17: a blocked Raid says DOCTRINE once, as the button beside its alert; the header keeps TARGETS. */
+      if (o.id === 'raid' || o.id === 'patrol') K.add(top, [K.link('TARGETS', '#armada/targets'), o.state === 'blocked' && o.id === 'raid' ? null : K.link('DOCTRINE', '#armada/orders/doctrine')]);
       top.append(K.link('REVISIONS', '#armada/orders/revisions/' + o.id));
       if (o.id === 'sweep') top.append(sweepButton(ctx, op, status));
       const hb = holdButton(ctx, op, o, true); if (hb) top.append(hb);
@@ -557,8 +565,12 @@
         stats.children[2].replaceWith(g); stats.children[3].replaceWith(u);
       });
       const left = K.stack(), right = K.stack(), set = K.stack();
-      if (o.state === 'blocked') left.append(blockedAlert(o));
-      else if (o.hold) left.append(K.alert('HELD BY ' + K.up(o.hold.by || '—') + ' · ' + when(o.hold.at_ms), 'warning', 'info'));
+      /* #17: the block is said once, in its alert, and the way out stands beside it: DOCTRINE (MIN ORE, MIN SCORE). */
+      if (o.state === 'blocked') {
+        const a = blockedAlert(o);
+        if (o.id === 'raid') { const line = K.row(a, K.btn('DOCTRINE', 'secondary', '#armada/orders/doctrine')); line.classList.add('ar-block'); line.dataset.block = o.id; left.append(line); }
+        else left.append(a);
+      } else if (o.hold) left.append(K.alert('HELD BY ' + K.up(o.hold.by || '—') + ' · ' + when(o.hold.at_ms), 'warning', 'info'));
       if (o.waits) left.append(wrapAlert('WAITS · ' + voice(o.waits), 'default', 'info'));
       if (o.id === 'harvest') left.append(harvestTable(ctx));
       if (o.id === 'defend') left.append(guardTable(ctx, web));
@@ -572,8 +584,11 @@
       if (S.orderLimits) set.append(limitCard(ctx, o, op));
       if (hour) right.append(K.sec('LAST HOUR', fact('SIGNED', String(hour.signed)), fact('REFUSED', String(hour.refused), hour.refused ? 'warning' : ''),
         hour.won ? fact('WON', voice(hour.won.words), 'primary') : null, hour.lost ? fact('LOST', voice(hour.lost.words), 'destructive') : null));
-      const cols = K.grid('minmax(0, 1fr) 216px 216px', left, right, set);
+      /* Defend's guard table needs the room (canvas Armada-Defend): its facts go under its settings, in one column. */
+      if (o.id === 'defend') set.append(...right.childNodes);
+      const cols = o.id === 'defend' ? K.grid('minmax(0, 1fr) 204px', left, set) : K.grid('minmax(0, 1fr) 216px 216px', left, right, set);
       cols.classList.add('ar-order'); right.classList.add('ar-order-facts'); set.classList.add('ar-order-set');
+      if (o.id === 'defend') cols.classList.add('ar-order-defend');
       return [top, status, stats, cols];
     }, 'READING ORDER');
   }
@@ -581,6 +596,7 @@
      hundred before these when this hundred is read through (W6). */
   function activity(ctx, o, size) {
     const body = K.col(K.loading('READING ACTS')), PAGE = 100, st = { until: null, page: 0 };
+    const block = o.state === 'blocked' && o.blocked_detail ? voice(o.blocked_detail) : '', restates = l => !!block && voice(l.words).includes(block);
     body.classList.add('ar-fill');
     size = size || 10;
     function load() {
@@ -596,7 +612,8 @@
           /* Past this hundred: the hundred before it. */
           if ((st.page + 1) * size >= flat.length && full && Number.isFinite(oldest)) line.append(K.link('OLDER', () => { st.until = oldest - 1; st.page = 0; load(); }));
           if (newest) line.append(newest);
-          const t = K.table([['WHEN', 18], ['ACT', 82]], view.map(l => [when(l.t_ms), read(l.words, l.severity === 'important' ? 'warning' : '', names)]));
+          /* #17: the line that says the block the alert already says is not said in warning a second time. */
+          const t = K.table([['WHEN', 18], ['ACT', 82]], view.map(l => [when(l.t_ms), read(l.words, l.severity === 'important' && !restates(l) ? 'warning' : '', names)]));
           put(body, t, line);
           learn(ctx, idsIn(view).filter(id => !names[id] && !nameFor(id)), paint);
         }
@@ -616,6 +633,8 @@
     const mine = m != null && (f == null || m <= f), eta = mine ? m : f;
     return [(mine ? 'MINE' : 'REFINE') + (eta > 0 ? ' OPEN' : ' READY'), eta];
   }
+  /* #16: a cycle that can be finished now (READY) wears the solid badge; one still open, the default. */
+  const cycleMod = r => { const c = cycle(r); return c && c[1] <= 0 ? 'solid' : 'default'; };
   /* Harvest runs on the roster: whose mine or refine cycle is open, and when each can be finished. */
   function harvestTable(ctx) {
     const body = K.col(K.loading('READING THE ROSTER'));
@@ -634,7 +653,7 @@
         line.append(K.link('ROSTER', '#armada/roster'));
         put(body, K.table([['REPLICANT', 34], ['PLANET', 20], ['CYCLE', 20], ['ORE', 10], ['READY', 16]], rows.slice(page * size, page * size + size).map(r => [
           ownLink(r.player_id, r.name), planet(ctx, r.planet_id, false, true),
-          r.err ? K.B('UNREAD', 'destructive') : K.B(cycle(r)[0]),
+          r.err ? K.B('UNREAD', 'destructive') : K.B(cycle(r)[0], cycleMod(r)),
           K.num(r.ore), K.L(r.err ? '—' : next(r) === 0 ? 'NOW' : 'IN ' + K.span(next(r)), 'hint')])), line);
       }
       paint();
@@ -679,7 +698,7 @@
           const n = known(done.defender), mine = arm && [arm.primary, ...arm.rows].find(r => r && r.player_id === done.attacker);
           put(lb, fact('PLANET', planet(ctx, done.planet_id, true)), mine ? fact('BY', ownLink(mine.player_id, mine.name)) : null,
             done.defender ? fact('AGAINST', who(done.defender, nameFor(done.defender, '', done.planet_id), true)) : null, n && n.tag ? fact('GUILD', n.tag) : null,
-            fact('RESULT', ...result(done)), fact('ORE TAKEN', K.num(done.seized_ore)), fact('WHEN', when(done.updated_ms)),
+            fact('RESULT', outcome(done.status, done.our_side)), fact('ORE TAKEN', K.num(done.seized_ore)), fact('WHEN', when(done.updated_ms)),
             K.tight(K.link('AFTER ACTION', '#lab/history/raid/' + done.planet_id), K.sp(), K.link('RAIDS', '#armada/raids')));
         };
         paintLast();
@@ -694,14 +713,17 @@
     });
     return [runs, last];
   }
-  /* How a raid of ours ended: the words every screen uses (kit.js K.raidEnd, as the dossier and History say it),
-     in the tone of what it was for us. */
-  function result(r) {
-    const words = K.raidEnd(r.status).result;
-    if (r.status === 'raidSuccessful') return [words, 'primary'];
-    if (r.status === 'attackerDefeated') return [words, 'destructive'];
-    if (r.status === 'attackerRetreated' || r.status === 'demilitarized') return [words, 'warning'];
-    return [words, ''];
+  /* #14 #21: a finished raid as it went for US: the badge says WON or LOST (solid or red), our side in it beside it in
+     hint (RAIDING or DEFENDING), so the words and the colour agree. A raid with no winner (the raider withdrew, the
+     raid was voided) says that, plain. `side` is our_side ('attacker' | 'defender' | 'both'). */
+  function outcome(status, side) {
+    const raiding = side === 'attacker' || side === 'both', won = K.raidEnd(status).won;
+    const word = status === 'attackerRetreated' ? ['WITHDREW', 'default'] : status === 'demilitarized' ? ['VOID', 'default']
+      : !won ? [K.raidEnd(status).result, 'default'] : (won === 'raider') === raiding ? ['WON', 'solid'] : ['LOST', 'destructive'];
+    const slot = K.el('span', 'ar-outcome-slot'); slot.append(K.B(word[0], word[1]));
+    const n = K.tight(slot, K.L(raiding ? 'RAIDING' : 'DEFENDING', 'hint'));
+    n.classList.add('ar-outcome'); n.dataset.outcome = word[0];
+    return n;
   }
 
   function standDown(ctx) {
@@ -832,27 +854,6 @@
     if (need) for (const u of can) { if (freed >= need) break; pick.push(u); freed += drawOf(s, u); }
     return { cmd, net, need, can, pick, freed };
   }
-  async function shedTicket(ctx, s, ids, status) {
-    const plan = shedPlan(s), off = s.structs.filter(u => ids.includes(u.id)), freed = off.reduce((n, u) => n + drawOf(s, u), 0);
-    put(status, K.loading('READING'));
-    try {
-      const p = await S.structsPowerOffPreview(ids);
-      if (!ctx.alive()) return false;
-      if (!p || !p.ok) { put(status, wrapAlert(K.up((p && p.problems && p.problems[0]) || 'POWER OFF REFUSED'))); return false; }
-      status.replaceChildren();
-      const stops = off.filter(u => /extractor|refinery/i.test(u.type_name || ''));
-      const cmdDraw = plan.cmd ? drawOf(s, plan.cmd) : 0, after = plan.net == null ? null : plan.net + freed;
-      return await ticket(ctx, {
-        title: 'Power off several · ' + K.up(nameFor(s.owner, s.owner_name, s.planet_id) || s.owner), w: 340,
-        rows: [['POWER OFF', off.map(u => unitName(s, u)).join(' · ')], ['FREES', W_(freed), 'primary'], after != null ? ['POWER AFTER', (after >= 0 ? W_(after) + ' SPARE' : W_(-after) + ' OVER'), after >= 0 ? 'primary' : 'warning'] : null,
-          plan.cmd && plan.cmd.online === false ? ['CMD SHIP NEEDS', W_(cmdDraw) + (after != null && after >= cmdDraw ? ' · OK' : ' · NOT YET'), after != null && after >= cmdDraw ? 'primary' : 'warning'] : null,
-          stops.length ? ['STOPS', stops.map(u => (/refinery/i.test(u.type_name) ? 'REFINE' : 'MINE')).join(' · ') + ' TILL ON AGAIN', 'warning'] : null,
-          ...(p.rows || []).filter(r => !/^charge$/i.test(String(r[0]))), ['CHARGE', 'NONE', 'primary']],
-        verb: p.verb || 'POWER OFF ' + ids.length, tone: 'destructive', note: (p.warnings || [])[0],
-        sign: async () => { await p.sign(); return { message: 'POWERED OFF · ' + ids.length }; },
-      });
-    } catch (e) { if (ctx.alive()) put(status, K.failed(e)); return false; }
-  }
   function powerOnTicket(ctx, s, u) {
     const t = typeOf(s, u), net = netPower(s), raid = s.raid_status && !DONE.includes(s.raid_status);
     return ticket(ctx, {
@@ -901,6 +902,24 @@
       sign: () => structAct(guard.owner, 'defense_clear', { defender_id: guard.id }),
     });
   }
+  /* A hull by its name, whole, the way to its page. */
+  function hull(s, u) {
+    const a = K.link(unitName(s, u), () => Shell.open(u.id));
+    a.firstChild.classList.add('ar-val'); a.setAttribute('aria-label', 'Open ' + unitName(s, u) + ' ' + u.id); a.title = unitName(s, u) + ' · ' + u.id;
+    return a;
+  }
+  /* A hull's health as the kit's battery, a chunk a point (ten at most); short of full, the reading before it, toned by
+     state: warning, a third or less destructive. Unread: nothing. */
+  function hbat(u) {
+    const now = Number(u && u.health), mx = Number(u && u.max_health);
+    if (!Number.isFinite(now) || !(mx > 0)) return null;
+    const n = Math.min(10, mx), filled = Math.round(Math.max(0, Math.min(now, mx)) * n / mx);
+    const b = K.el('span', 'sui-battery ar-hbat');
+    for (let i = 0; i < n; i++) b.append(K.el('span', 'sui-battery-chunk' + (i < filled ? ' sui-mod-filled' : '')));
+    const box = K.tight(now < mx ? K.L(now + '/' + mx, now * 3 <= mx ? 'destructive' : 'warning') : null, b);
+    box.classList.add('ar-health'); box.setAttribute('role', 'img'); box.setAttribute('aria-label', 'Health ' + now + ' of ' + mx);
+    return box;
+  }
   /* Defend, opened: who guards whom across your planets and your replicants' (a page of planets at a time), BLOCK
      when guard and ward share an ambit, else COUNTER; what is left unguarded, by ambit; your own gaps with GUARD. */
   function guardTable(ctx, web) {
@@ -921,7 +940,11 @@
           if (u.protects) {
             const ward = s.structs.find(x => x.id === u.protects), same = !!ward && ward.ambit === u.ambit;
             if (same) block++;
-            rows.push([p.primary ? K.L('YOU') : ownLink(p.owner, p.name, 16), whole(unitName(s, u)), whole(ward ? unitName(s, ward) : u.protects), K.L(same ? 'BLOCK' : 'COUNTER', same ? 'primary' : ''),
+            /* #18: every hull by its name, in the accent of a way to its page; the guard's health as the battery at the
+               end of its cell, its reading only when short of full, so the warning sits on the health, never the name. */
+            const gcell = K.tight(hull(s, u), K.sp(), hbat(u));
+            gcell.classList.add('ar-guard');
+            rows.push([p.primary ? K.L('YOU') : ownLink(p.owner, p.name, 16), gcell, ward ? hull(s, ward) : whole(u.protects), K.L(same ? 'BLOCK' : 'COUNTER', same ? 'primary' : ''),
               K.link('STOP', () => stopTicket(ctx, s, u), 'destructive')]);
           } else if (!guardedBy(s, u).length && !u.defended) {
             if (AMB.includes(u.ambit)) gaps[u.ambit]++;
@@ -940,7 +963,7 @@
       const tag = card.querySelector('.sui-section-tag');
       if (tag) tag.textContent = t ? 'GUARD TABLE · ' + rows.length + ' OF ' + K.num(guardsN) : 'GUARD TABLE';
       put(body, K.tight(K.L('GUARDS ' + K.num(guardsN), 'hint'), K.L(K.num(t ? t.block : block) + ' BLOCK', 'hint'), K.L('UNGUARDED ' + K.num(gapsN), gapsN ? 'warning' : 'hint'), t ? K.L('ACROSS ' + K.num(roster.players) + ' PLAYERS', 'hint') : null),
-        rows.length ? K.table([['OWNER', 20], ['GUARD', 24], ['PROTECTS', 24], ['ROLE', 14], ['', 18]], rows) : K.empty('NO GUARD STANDS'),
+        rows.length ? K.table([['OWNER', 21], ['GUARD · HEALTH', 34], ['PROTECTS', 19], ['ROLE', 16], ['', 10]], rows) : K.empty('NO GUARD STANDS'),
         K.sec('UNGUARDED · BY AMBIT', K.grid(4, ...AMB.map(a => K.col(K.tight(K.sic(a), K.L(K.up(a), 'hint')), K.L(String(gaps[a]), gaps[a] ? 'warning' : ''))))),
         mine.length ? K.sec('YOURS', ...mine.slice(0, 6).map(([s, u]) => K.tight(whole(unitName(s, u)), K.L(K.up(u.ambit || ''), 'hint'), K.sp(), K.link('GUARD', () => guardTicket(ctx, s, u))))) : null,
         line, status);
@@ -983,13 +1006,20 @@
       line('YOU', bar(0, youSecs || 0, 'accent-primary'), youSecs == null ? '—' : youSecs + ' S'));
   }
   /* RESPOND to a raid on one of our planets: (1) power off several so the Command Ship can come back, (2) power the
-     Command Ship on, (3) guard it. Beside it the race: the raid's clock against the charge the power-on needs. */
-  function respond(ctx, s, status) {
+     Command Ship on, (3) guard it. Beside it the race: the raid's clock against the charge the power-on needs.
+     #15 (canvas side_card): the step the card stands at is ITS button, without a number; the ones done say DONE and the
+     ones after it are links under their numbers. Powering off is undone by powering on and costs no charge, so step 1
+     signs here in one click (the backend's preview, then its sign), its plan under its button, and the race stays in
+     sight; steps 2 and 3 spend charge and open their tickets. `again(note)` reads the planet anew. */
+  const SHED = new Set();
+  function respond(ctx, s, status, again) {
     const plan = shedPlan(s), cmd = plan.cmd, t = cmd ? typeOf(s, cmd) : {}, have = s.owner_charge, need = Number(t.activate_charge) || 0;
     const cmdWord = !cmd ? ['AWAY', 'warning'] : cmd.destroyed ? ['DESTROYED', 'destructive'] : cmd.online === false ? ['OFFLINE', 'warning'] : ['ONLINE', 'primary'];
+    const battery = have == null ? '—' : K.tight(K.bat(level(have)), K.L(String(have)));
+    if (battery.nodeType) battery.setAttribute('aria-label', 'Charge ' + have);
     const box = K.sec('RESPOND', fact('AT STAKE', K.num(s.stored_ore) + ' ORE', 'warning'), fact('COMMAND SHIP', cmdWord[0], cmdWord[1]),
       plan.net != null ? fact('POWER', plan.net < 0 ? W_(-plan.net) + ' OVER' : W_(plan.net) + ' SPARE', plan.net < 0 ? 'warning' : 'primary') : null,
-      fact('CHARGE', have == null ? '—' : K.charge(have) + ' OF 5'));
+      fact('CHARGE', battery));
     box.dataset.respond = '1';
     const age = Number(s.block_start_raid) > 0 && Number(s.height) >= Number(s.block_start_raid) ? Number(s.height) - Number(s.block_start_raid) : null;
     const wait = need && have != null ? Math.max(0, need - Number(have)) : 0;
@@ -1009,13 +1039,49 @@
         race.replaceChildren(...raceStrip(K.up(nameFor(r.raider && r.raider.player_id) || 'RAIDER'), their, you, r.answer_basis === 'our_rate').childNodes);
       }, () => {});
     }
-    const step = (n, label, words, act, done) => { const r = K.tight(K.L(String(n), 'hint'), act && !done ? K.link(label, act) : K.L(label, done ? 'hint' : 'hint'), K.sp(), K.L(words, done ? 'hint' : '')); r.dataset.step = String(n); return r; };
-    const off = cmd && !cmd.destroyed && cmd.online === false;
-    const guarded = cmd ? guardedBy(s, cmd).length : 0;
-    box.lastChild.append(race,
-      step(1, plan.pick.length ? 'POWER OFF ' + plan.pick.length : 'POWER OFF', plan.pick.length ? W_(plan.freed) + ' · NO CHARGE' : plan.need === 0 ? 'NOT NEEDED' : plan.need == null ? '—' : 'NOTHING TO GIVE', plan.pick.length ? () => shedTicket(ctx, s, plan.pick.map(u => u.id), status) : null, !plan.pick.length),
-      step(2, 'POWER ON CMD SHIP', off ? (need ? need + ' CHARGE' : 'NO CHARGE') : cmdWord[0], off ? () => powerOnTicket(ctx, s, cmd) : null, !off),
-      step(3, 'GUARD IT', cmd && !cmd.destroyed ? (guarded ? guarded + ' GUARDING' : 'NO GUARD') : '—', cmd && !cmd.destroyed ? () => guardTicket(ctx, s, cmd) : null, !cmd || cmd.destroyed));
+    const off = cmd && !cmd.destroyed && cmd.online === false, alive = cmd && !cmd.destroyed;
+    const guarded = alive ? guardedBy(s, cmd).length : 0, gcharge = Number(t.defend_change_charge) || 0;
+    /* What each step needs, and so the one the card stands at: the first that still needs doing. */
+    const needs = [plan.pick.length > 0, !!off, !!alive && !guarded];
+    const at = needs.indexOf(true);
+    const shed = plan.pick, stops = shed.filter(u => /extractor|refinery/i.test(u.type_name || ''));
+    const after = plan.net == null ? null : plan.net + plan.freed;
+    const LABEL = [plan.pick.length ? 'POWER OFF ' + plan.pick.length : 'POWER OFF', 'POWER ON CMD', 'GUARD IT'];
+    const doneWord = [SHED.has(s.planet_id) ? 'DONE' : plan.need === 0 ? 'NOT NEEDED' : plan.need == null ? '—' : 'NOTHING TO GIVE', off ? '—' : cmdWord[0] === 'ONLINE' ? 'DONE' : cmdWord[0], guarded ? guarded + ' GUARDING' : '—'];
+    async function powerOff(b) {
+      K.disable(b, true); put(status, K.loading('SENDING'));
+      try {
+        const p = await S.structsPowerOffPreview(plan.pick.map(u => u.id));
+        if (!ctx.alive()) return;
+        if (!p || !p.ok) throw Error((p && p.problems && p.problems[0]) || 'Power off refused.');
+        await p.sign();
+        if (!ctx.alive()) return;
+        SHED.add(s.planet_id);
+        const note = 'POWERED OFF · ' + plan.pick.length;
+        if (again) again(note); else put(status, K.alert(note, 'default', 'success'));
+      } catch (e) { if (ctx.alive()) { put(status, K.failed(e)); K.disable(b, false); } }
+    }
+    const steps = [];
+    for (let i = 0; i < 3; i++) {
+      const n = String(i + 1);
+      if (i === at) {
+        const b = K.btn(LABEL[i], 'primary', i === 0 ? () => powerOff(b) : i === 1 ? () => powerOnTicket(ctx, s, cmd) : () => guardTicket(ctx, s, cmd));
+        b.classList.add('ar-step-btn'); b.dataset.step = n;
+        steps.push(b);
+        if (i === 0) steps.push(fact('FREES', W_(plan.freed), 'primary'), after != null ? fact('AFTER', after >= 0 ? W_(after) + ' SPARE' : W_(-after) + ' OVER', after >= 0 ? 'primary' : 'warning') : null,
+          stops.length ? fact('STOPS', [...new Set(stops.map(u => (/refinery/i.test(u.type_name) ? 'REFINE' : 'MINE')))].join(' · '), 'warning') : null);
+        if (i === 1) steps.push(fact('CHARGE', need ? need + ' · HAVE ' + (have == null ? '—' : have) : 'NONE', need && have != null && K.charge(have) < K.charge(need) ? 'destructive' : ''));
+        if (i === 2) steps.push(fact('CHARGE', gcharge ? gcharge + ' · HAVE ' + (have == null ? '—' : have) : 'NONE', gcharge && have != null && K.charge(have) < K.charge(gcharge) ? 'destructive' : ''));
+      } else if (at >= 0 && i > at) {
+        const can = i === 1 ? !!off : !!alive, r = K.tight(K.L(n, 'hint'), can ? K.link(LABEL[i], i === 1 ? () => powerOnTicket(ctx, s, cmd) : () => guardTicket(ctx, s, cmd)) : K.L(LABEL[i], 'hint'));
+        r.dataset.step = n; steps.push(r);
+      } else {
+        const done = doneWord[i] === 'DONE' || /GUARDING$/.test(doneWord[i]), r = K.tight(K.L(n, 'hint'), K.L(LABEL[i], 'hint'), K.sp(), K.L(doneWord[i], done ? 'primary' : 'hint'));
+        r.dataset.step = n; steps.push(r);
+      }
+    }
+    box.lastChild.append(race);
+    K.add(box.lastChild, steps);
     return box;
   }
 
@@ -1110,7 +1176,7 @@
     if (opts.foot) rows.push(['', opts.foot]);
     preview();
     const ok = await Shell.ticket({
-      title: 'Raid ' + K.placeText(planetId), rows, verb: 'RAID', tone: 'destructive', w: 400,
+      title: 'Raid ' + K.placeText(planetId), rows, verb: raidVerb(row && row.stored_ore), w: 400,
       sign: async () => {
         if (!pv) throw Error('Reading the raid. Try again in a moment.');
         if (pv.refusal) throw Error(pv.refusal.words || 'Raid refused.');
@@ -1169,6 +1235,9 @@
       away: e && e.planet ? K.up(K.placeText(e.planet)) + ' EXPOSED' + (e.ore != null ? ' ' + K.num(e.ore) + ' ORE' : '') + (e.seconds_range ? ' · ≈ ' + K.span(e.seconds_range[1]) : '') : '—',
     };
   }
+  /* The plan on the commit: SIEGE · 610 ORE, RAID · 124 ORE · NO CHARGE (a FleetMove is not charged). */
+  const siegeVerb = ore => 'SIEGE' + (ore != null && Number.isFinite(Number(ore)) ? ' · ' + K.num(ore) + ' ORE' : '');
+  const raidVerb = ore => 'RAID' + (ore != null && Number.isFinite(Number(ore)) ? ' · ' + K.num(ore) + ' ORE' : '') + ' · NO CHARGE';
   async function siegeTicket(planetId, opts) {
     opts = opts || {};
     const [arm, acct, scan] = await Promise.all([fleet().catch(() => null), S.accountContext().catch(() => null),
@@ -1210,7 +1279,7 @@
         if (!row || !row.player) set(C.target, ownerWords(plan.owner) + (guildWords ? ' · ' + guildWords : ''), C.target.className.includes('destructive') ? 'destructive' : '');
         set(C.cmd, w.cmdTicket, plan.their_cmd && plan.their_cmd.online ? '' : 'primary'); set(C.guards, w.guards, w.blockers.length ? 'warning' : 'primary');
         set(C.first, w.first); set(C.kill, w.kill + (w.dies ? ' · ' + w.dies : ''), plan.reaches === false || w.dies ? 'destructive' : '');
-        set(C.charge, w.charge); set(C.answer, w.answer, plan.their_answer ? 'warning' : ''); set(C.win, w.window, 'primary');
+        set(C.charge, w.charge); set(C.answer, w.answer, plan.their_answer ? 'warning' : ''); set(C.win, w.window.replace(/^OPENS /, ''), 'primary');
         set(C.rebuild, w.rebuild === '—' ? '—' : w.rebuild + ' · SHUTS IT AGAIN', 'warning'); set(C.away, w.away, 'warning');
       }
       const ore = row && row.stored_ore != null ? row.stored_ore : plan && plan.ore;
@@ -1223,13 +1292,19 @@
       set(C.now, why || refused || (plan.open ? 'OPEN NOW · READY TO SEND' : 'READY TO SEND'), why || refused ? 'destructive' : 'primary');
     }
     pick.addEventListener('change', () => { lead = leads.find(r => r.player_id === pick.value) || lead; preview(); });
-    const rows = [['LEAD', pick, 'accent'], ['FROM', C.from], ['TARGET', C.target], ['ORE TO WIN', C.ore], ['SHIELD', C.shield], ['THEIR COMMAND SHIP', C.cmd], ['GUARDS', C.guards],
-      ['FIRST SHOTS', C.first], ['TO KILL IT', C.kill], ['CHARGE', C.charge], ['THEIR ANSWER', C.answer], ['WINDOW', C.win], ['THEIR REBUILD', C.rebuild], ['WHILE AWAY', C.away],
-      ['MOVE CHARGE', 'NONE', 'primary'], ['THEN', 'SHOTS AND PROOF SIGN THEMSELVES'], ['NOW', C.now]];
-    if (opts.foot) rows.push(['', opts.foot]);
-    preview();
+    /* #20 (canvas siege_ticket): the target under the title, then PLAN · RACE · COST in their own tagged cards, so the
+       numbers that decide (ORE TO WIN, TO KILL IT) stand out of sixteen even rows; the plan on the commit. */
+    const groups = [['PLAN', [['LEAD', pick, 'accent'], ['FROM', C.from], ['FIRST SHOTS', C.first], ['TO KILL IT', C.kill], ['THEN', 'SHOTS AND PROOF SIGN THEMSELVES']]],
+      ['RACE', [['THEIR ANSWER', C.answer], ['WINDOW OPENS', C.win], ['THEIR REBUILD', C.rebuild]]],
+      ['COST', [['CHARGE', C.charge], ['MOVE CHARGE', 'NONE', 'primary'], ['WHILE AWAY', C.away]]]];
+    const rows = [['TARGET', C.target], ['ORE TO WIN', C.ore], ['SHIELD', C.shield], ['THEIR COMMAND SHIP', C.cmd], ['GUARDS', C.guards], ['NOW', C.now]];
+    if (opts.foot) rows.push(opts.foot);
+    const ore0 = row && row.stored_ore != null ? row.stored_ore : null, verb0 = siegeVerb(ore0);
+    /* The ore to win known only once the plan is read goes onto the commit then. */
+    const reverb = ore => { const f = C.now.closest('.sx-float'), b = f && [...f.querySelectorAll('.sui-screen-btn')].find(x => x.textContent === verb0); if (b && ore0 == null && ore != null) b.textContent = siegeVerb(ore); };
+    preview().then(() => reverb(plan && plan.ore != null ? plan.ore : null), () => {});
     return Shell.ticket({
-      title: 'Raid ' + K.placeText(planetId) + ' · Siege', rows, verb: 'SIEGE', tone: 'destructive', w: 420,
+      title: 'Raid ' + K.placeText(planetId) + ' · Siege', rows, groups, verb: verb0, w: 560,
       sign: async () => {
         if (!pv || !plan) throw Error('Reading the siege. Try again in a moment.');
         if (plan.reaches === false) throw Error('Nothing of ' + name(lead.player_id) + ' reaches their Command Ship.');
@@ -1338,7 +1413,7 @@
           fact('OUR LEAD', w.lead + (w.dies ? ' · ' + w.dies : ''), p.reaches === false || w.dies ? 'destructive' : 'primary'),
           K.tight(K.L('CHARGE NOW ' + (p.lead && p.lead.charge != null ? p.lead.charge : '—'), 'hint'),
             p.exposed && p.exposed.planet ? K.L(K.up(K.placeText(p.exposed.planet)) + ' EXPOSED' + (ore != null ? ' ' + K.num(ore) : '') + (p.exposed.seconds_range ? ' · ≈ ' + K.span(p.exposed.seconds_range[1]) : ''), 'warning') : null,
-            K.sp(), test(r, 'TEST IN SIM'), K.disable(K.btn('SIEGE ' + nm, 'destructive', () => siege(r)), p.reaches === false))]);
+            K.sp(), test(r, 'TEST IN SIM'), K.disable(K.btn('SIEGE ' + nm, 'primary', () => siege(r)), p.reaches === false))]);
         return box;
       }
       /* The owner by name, their guild's tag beside it; a member of our own guild says so in our colour. */
@@ -1399,7 +1474,7 @@
         const foot = K.row(K.L('LEAD', 'hint'), lead ? ownLink(lead.player_id, lead.name, 20) : K.L('NONE', 'warning'),
           lead ? K.L('CHARGE ' + K.charge(lead.charge) + ' OF 5', 'hint') : null, exposed != null ? K.L('HOME EXPOSED ' + K.num(exposed), 'warning') : null, K.sp(),
           why ? whole(voice(why), 'warning') : null,
-          shut(sel) ? K.disable(K.btn('SIEGE ' + K.up(K.placeText(sel.planet)), 'destructive', () => siege(sel)), !op)
+          shut(sel) ? K.disable(K.btn('SIEGE ' + K.up(K.placeText(sel.planet)), 'primary', () => siege(sel)), !op)
             : K.disable(K.btn('RAID ' + K.up(K.placeText(sel.planet)), picked(sel) ? 'primary' : 'secondary', () => raid(sel)), !op));
         foot.dataset.foot = 'targets';
         if (T.plot) { put(box, top, gates, plot(ctx, shown, t.rows, r => { const i = t.rows.findIndex(x => x.planet === r.planet); if (i >= 0) { on = i; T.plot = false; paint(); } else raid(r); }), status, foot); return; }
@@ -1492,7 +1567,7 @@
     if (!r.planet_id) return beh(r) === 'founder' ? ['FOUNDER', 'default'] : ['NO PLANET', 'warning'];
     /* The chain's cycle, not a proof at work (cycle, above): MINE READY · MINE OPEN · REFINE READY · REFINE OPEN. */
     const c = cycle(r);
-    return c ? [c[0], 'default', c[1] > 0 ? 'READY IN ' + K.span(c[1]) : ''] : ['IDLE', 'default'];
+    return c ? [c[0], c[1] > 0 ? 'default' : 'solid', c[1] > 0 ? 'READY IN ' + K.span(c[1]) : ''] : ['IDLE', 'default'];
   }
   /* What is wrong with a replicant, worst first: not read, structs lost, structs damaged, nowhere to work. 0 = nothing.
      (The header's count is acts waiting on the player; this is the roster's own word for a replicant in trouble.) */
@@ -1511,6 +1586,25 @@
     if (t && t.damaged > 0) out.push(t.damaged + ' DAMAGED');
     if (!r.planet_id && beh(r) !== 'founder') out.push('NO PLANET');
     return out;
+  }
+  /* #13: the act that answers a replicant's worst trouble, at the end of its row, so the trouble list is also the
+     to-do list. NOT READ → READ AGAIN (the roster read fresh), LOST → REBUILD (the Order that rebuilds losses),
+     NO PLANET → EXPLORE (its ticket). A damaged hull has no act: nothing on the chain repairs a struct. */
+  function troubleAct(ctx, r, t) {
+    const worst = trouble(r, t), name = K.up(r.name || r.player_id);
+    if (worst === 4) return K.name(K.link('READ AGAIN', () => { fleet(true).then(() => { if (ctx.alive()) ctx.refresh(); }, e => flash(ctx, e)); }), 'Read ' + name + ' again');
+    if (worst === 3) return K.name(K.link('REBUILD', '#armada/orders/rebuild_losses'), 'Rebuild ' + name + '\'s losses');
+    if (worst === 1) return K.name(K.link('EXPLORE', () => exploreTicket(ctx, r)), 'Explore with ' + name);
+    return null;
+  }
+  /* A replicant with no planet explores one (PlanetExplore, signed by its held key): through the ticket. */
+  async function exploreTicket(ctx, r) {
+    let can = false;
+    try { can = await S.canExplore(r.player_id); } catch (e) { can = false; }
+    if (!ctx.alive()) return false;
+    const rows = [['REPLICANT', K.up(r.name || r.player_id)], ['NEW PLANET', 'FULL OF ORE', 'primary'], ['CHARGE', 'NONE', 'primary']];
+    if (!can) return Shell.ticket({ title: 'Explore', rows, refused: 'THIS REPLICANT CANNOT EXPLORE NOW' });
+    return ticket(ctx, { title: 'Explore', rows, verb: 'EXPLORE', sign: async () => { const v = await S.explorePlayer(r.player_id), t = typeof v === 'string' ? v : v && (v.message || v.summary); return { message: t && String(t).trim() ? String(t).split('\n')[0] : 'EXPLORING' }; } });
   }
   const draw = r => Number(r.load || 0) + Number(r.structs_load || 0);
   const idNum = id => { const m = /-(\d+)$/.exec(String(id || '')); return m ? Number(m[1]) : null; };
@@ -1582,7 +1676,7 @@
         /* In trouble: the last column says why (the state a troubled replicant is in is on its own screen). */
         const WHY = ['WHY', 11, 'state', (r, t) => trouble(r, t), true];
         const hidden = R.all ? [] : GIVE.slice(0, gone);
-        const cols = COLS.filter(c => !hidden.includes(c[2])).map(c => (c[2] === 'state' && R.group === ':trouble' ? WHY : c)), keys = cols.map(c => c[2]), only = cells => keys.map(k => cells[k]);
+        const cols = COLS.filter(c => !hidden.includes(c[2])).map(c => (c[2] === 'state' && R.group === ':trouble' ? WHY : c)).concat(R.group === ':trouble' ? [['', 11, 'fix', null, false]] : []), keys = cols.map(c => c[2]), only = cells => keys.map(k => cells[k]);
         const table = view.length ? K.table(cols.map(c => [c[0], c[1]]), view.map(r => {
           const [word, mod, tip] = rowState(r), name = r.name || r.player_id, t = tot(r);
           const c = K.chk('', mem.sel.has(r.player_id), on => {
@@ -1606,7 +1700,7 @@
           const stateBadge = K.B(word, mod); if (tip) stateBadge.title = tip;
           return only({ name: cell, behaviour: named(labelOf(a.profiles, beh(r)), 14), planet: planet(ctx, r.planet_id, false, true), alpha: r.err ? '—' : alpha(r.alpha_ualpha), ore: r.err ? '—' : K.num(r.ore), health: structs,
             power: r.err ? '—' : K.watts(draw(r)), charge: K.bat(level(r.charge)),
-            state: R.group === ':trouble' ? named(troubleWords(r, t).join(' · ') || word, 22, trouble(r, t) >= 3 ? 'destructive' : 'warning') : stateBadge });
+            state: R.group === ':trouble' ? named(troubleWords(r, t).join(' · ') || word, 22, trouble(r, t) >= 3 ? 'destructive' : 'warning') : stateBadge, fix: R.group === ':trouble' ? troubleAct(ctx, r, t) : null });
         }), { onRow: i => Shell.open(view[i].player_id), doors: (r, i) => K.personDoors(view[i].player_id, view[i].planet_id, view[i].name) }) : K.empty('NO REPLICANT MATCHES');
         if (view.length) {
           table.classList.add('ar-roster');
@@ -1614,7 +1708,7 @@
           table.querySelectorAll('tbody tr').forEach((tr, i) => tr.classList.toggle('sx-on', mem.sel.has(view[i].player_id)));
           /* A heading sorts by its column; again turns it round. */
           table.querySelectorAll('thead th').forEach((th, i) => {
-            const c = cols[i]; if (!c) return;
+            const c = cols[i]; if (!c || !c[3]) return;
             const on = R.sort === c[2], go = () => { if (on) R.desc = !R.desc; else { R.sort = c[2]; R.desc = c[4]; } R.page = 0; paint(); };
             th.tabIndex = 0; th.setAttribute('role', 'button'); th.classList.add('ar-sort');
             th.setAttribute('aria-sort', on ? (R.desc ? 'descending' : 'ascending') : 'none'); th.dataset.sort = c[2];
@@ -2214,8 +2308,6 @@
       /* Our finished raids, newest first. */
       const fin = d.raids.filter(r => DONE.includes(r.status) && r.our_side && r.our_side !== 'none').sort((x, y) => y.updated_ms - x.updated_ms);
       const attacking = r => r.our_side === 'attacker' || r.our_side === 'both';
-      /* How it ended, in the kit's words (the dossier's and History's): toned by what it was for us. */
-      const outcome = r => (attacking(r) ? result(r) : [K.raidEnd(r.status).result, r.status === 'raidSuccessful' ? 'destructive' : r.status === 'demilitarized' ? 'warning' : 'primary']);
       const other = r => (attacking(r) ? r.defender : r.attacker), ownSide = r => (attacking(r) ? r.attacker : r.defender);
       /* D3: what the finished list counts and how far back it reaches. The answer names the sides of the galaxy's
          newest raids only, so ours are found among those: that many, back to the oldest of them. */
@@ -2249,9 +2341,9 @@
           { doors: (r, i) => [K.planetDoor(rows[i].planet_id), door(rows[i].planet_id || rows[i].fleet_id)] }), pick, rows.indexOf(sel));
       }
       const placeName = id => { if (!id) return K.L('—'); const n = K.place(id, null, { link: false, tone: 'accent' }); n.classList.add('ar-place'); return n; };
-      function paintSide() {
+      function paintSide(note) {
         if (!sel) { side.replaceChildren(); return; }
-        const title = sel.planet_id ? K.up(K.placeText(sel.planet_id, null, true)) : sel.fleet_id, body = K.col(K.loading('READING THE PLANET')), status = K.col(), card = K.sec(title, body), turn = sel;
+        const title = sel.planet_id ? K.up(K.placeText(sel.planet_id, null, true)) : sel.fleet_id, body = K.col(K.loading('READING THE PLANET')), status = K.col(note ? K.alert(note, 'default', 'success') : null), card = K.sec(title, body), turn = sel;
         /* A close of its own: the list has the room again. */
         const shut = K.link('CLOSE', () => { sel = null; paint(); });
         shut.setAttribute('aria-label', 'Close ' + title);
@@ -2267,7 +2359,7 @@
           if (!s) { put(body, said, whole(K.up((v && v.reason) || 'NO READING'), 'hint'), watch, sel.planet_id ? K.tight(K.link('AFTER ACTION', '#lab/history/raid/' + sel.planet_id)) : null); return; }
           const structs = Array.isArray(s.structs) ? s.structs : [], def = structs.filter(x => x.side === 'defender' && !x.destroyed), att = structs.filter(x => x.side === 'attacker' && !x.destroyed);
           /* A raid on a planet of ours: the defender's three acts, here (RESPOND). */
-          const answer = (sel.our_side === 'defender' || sel.our_side === 'both') && ours(s.owner) && !DONE.includes(s.raid_status || sel.status) ? respond(ctx, s, status) : null;
+          const answer = (sel.our_side === 'defender' || sel.our_side === 'both') && ours(s.owner) && !DONE.includes(s.raid_status || sel.status) ? respond(ctx, s, status, again => paintSide(again)) : null;
           put(body, said, fact('PLANET', planet(ctx, s.planet_id, true)), fact('OWNER', s.owner ? who(s.owner, nameFor(s.owner, s.owner_name, s.planet_id), true) : '—'), sel.attacker ? fact('BY', ours(sel.attacker) ? own(sel.attacker) : rival(sel.attacker, sel)) : null,
             fact('STATE', K.raidEnd(s.raid_status || sel.status).result), fact('SHIELD', K.num(s.planetary_shield)), answer ? null : fact('ORE', K.num(s.stored_ore)), fact('DEFENDERS', String(def.length)), att.length ? fact('ATTACKERS', String(att.length), 'destructive') : null, answer, watch);
           /* R4: a raid of ours, live: the proof's difficulty now and when it lands at our rate (mcp_raid_race). */
@@ -2295,7 +2387,7 @@
            planet carries the way to it, an older raid on the same planet does not. */
         const newest = r => fin.find(x => x.planet_id === r.planet_id) === r;
         const ended = r => { const l = K.L(stamp(r.updated_ms), newest(r) ? 'accent' : Date.now() - r.updated_ms < 864e5 ? '' : 'hint'); if (!newest(r)) return l; const a = K.el('a'); a.href = '#lab/history/raid/' + r.planet_id; a.setAttribute('aria-label', 'After action, ' + K.placeText(r.planet_id, null, true) + ', ' + stamp(r.updated_ms)); a.append(l); return a; };
-        const finTable = fin.length ? K.table([['ENDED', 14], ['RESULT', 17], ['PLANET', 21], ['OURS', 17], ['AGAINST', 21], ['ORE TAKEN', 10]], fview.map(r => [ended(r), K.B(outcome(r)[0], { primary: 'solid', '': 'default' }[outcome(r)[1]] || outcome(r)[1]), placeName(r.planet_id),
+        const finTable = fin.length ? K.table([['ENDED', 13], ['RESULT', 25], ['PLANET', 17], ['OURS', 15], ['AGAINST', 19], ['ORE TAKEN', 11]], fview.map(r => [ended(r), outcome(r.status, r.our_side), placeName(r.planet_id),
           own(ownSide(r)), rival(other(r), r), K.num(r.seized_ore)]), { doors: (r, i) => (other(fview[i]) ? K.personDoors(other(fview[i]), fview[i].planet_id, nameOf(other(fview[i]), fview[i])) : K.planetDoor(fview[i].planet_id)) }) : null;
         if (finTable) { finTable.classList.add('ar-list'); finTable.querySelectorAll('tbody tr').forEach((tr, i) => { if (wanted && fview[i] === wanted) { tr.classList.add('sx-on'); tr.setAttribute('aria-current', 'true'); } }); }
         const left = K.stack(

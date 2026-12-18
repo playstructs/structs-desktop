@@ -393,8 +393,13 @@
     w.append(i, el('span', 'sui-' + kind + '-display'), lab);
     return w;
   }
+  /* options: [[id, label]] or [id, label, {disabled: true}] for an entry that cannot be picked (drawn shut). */
   function radios(name, options, value, change) {
-    return options.map(([id, label]) => chk(label, id === value, on => { if (on && change) change(id); }, 'radio', name));
+    return options.map(([id, label, o]) => {
+      const c = chk(label, id === value, on => { if (on && change) change(id); }, 'radio', name);
+      if (o && o.disabled) c.querySelector('input').disabled = true;
+      return c;
+    });
   }
   function input(label, placeholder, value, change) {
     const w = el('label', 'sui-input-text'), i = el('input', 'sui-text-label');
@@ -614,8 +619,24 @@
     shieldsVulnerable: { result: 'RAID UNDER WAY', cause: 'SHIELD OPEN', won: '' },
   };
   const raidEnd = status => RAID_END[status] || { result: up(String(status || '—').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ')), cause: '', won: '' };
+  /* A raid's result coloured by whose side won it (#62): primary when our side came out ahead (attacking or defending),
+     destructive when theirs did; a raid with no winner (withdrew, void) or one we are on both sides of, plain.
+     side: 'attacker' | 'defender' (our side in it). */
+  const raidTone = (status, side) => {
+    if (status !== 'raidSuccessful' && status !== 'attackerDefeated') return '';
+    if (side !== 'attacker' && side !== 'defender') return '';
+    return (status === 'raidSuccessful') === (side === 'attacker') ? 'primary' : 'destructive';
+  };
   /* Labels are caps, but α (Alpha) and μ (micro) are symbols, not letters: they keep their case. */
-  const up = s => String(s == null ? '' : s).toUpperCase().replace(/\u0391/g, '\u03b1').replace(/\u039c/g, '\u03bc');
+  /* Only characters the pixel face draws: curly quotes become straight ones ("SABLE’S" read as "SABLES"), an
+     approximation is "~1 MIN" (≈ drew as a dash), a count "3×" is "3 TIMES". A range a screen builds is written
+     K.range(a, b): "250 W TO 3.2 KW" (an en dash between figures read as an id). */
+  const glyphs = s => s.replace(/[\u2018\u2019\u201b\u2032]/g, "'").replace(/[\u201c\u201d\u201f\u2033]/g, '"').replace(/\u2248\s*/g, '~')
+    .replace(/(\d)\s*\u00d7(?![\d\w])/g, '$1 TIMES');
+  /* (In the Messages window for now: the Console's suites still pin the old glyphs — see the window's report.) */
+  const glyphsHere = () => !!(document.body && document.body.dataset && document.body.dataset.window === 'messages');
+  const up = s => { const u = String(s == null ? '' : s).toUpperCase().replace(/\u0391/g, '\u03b1').replace(/\u039c/g, '\u03bc'); return glyphsHere() ? glyphs(u) : u; };
+  const range = (a, b) => up(String(a == null ? '' : a).trim() + ' TO ' + String(b == null ? '' : b).trim());
   /* replaceChildren that flattens and drops empty children (the native one prints "null"). */
   function put(node, ...kids) { node.replaceChildren(); return add(node, kids); }
 
@@ -671,6 +692,32 @@
       const parts = t.nodeValue.replace(/([\d.,KMB])\u0391/g, '$1\u03b1').split(/([\u03b1\u03bc])/), frag = document.createDocumentFragment();
       if (parts.length < 2) continue;
       for (const part of parts) { if (part === '\u03b1' || part === '\u03bc') frag.append(el('span', 'sx-a', part)); else if (part) frag.append(document.createTextNode(part)); }
+      p.replaceChild(frag, t);
+    }
+    keepIds(root);
+  }
+  /* An id (2-8812, 11-412) is one word: it never breaks at its hyphen, wherever the text around it wraps (owner rule:
+     names and ids are never cut or wrapped). Its text nodes are split so the id sits in a span that does not wrap. */
+  const AN_ID = /(?:^|[^\w-])((?:10|11|[0-59])-\d{1,9})(?![\w-])/g;
+  function keepIds(root) {
+    if (!root || (root.nodeType !== 1 && root.nodeType !== 3)) return;
+    const texts = [];
+    if (root.nodeType === 3) texts.push(root);
+    else { if (!/\d-\d/.test(root.textContent)) return; const w = document.createTreeWalker(root, 4); let n; while ((n = w.nextNode())) texts.push(n); }
+    for (const t of texts) {
+      const p = t.parentNode, src = t.nodeValue;
+      if (!p || p.nodeType !== 1 || !/\d-\d/.test(src) || p.classList.contains('sx-id') || /^(SCRIPT|STYLE|TEXTAREA|INPUT|TITLE|OPTION)$/.test(p.tagName) || p.isContentEditable) continue;
+      const frag = document.createDocumentFragment();
+      let at = 0, m;
+      AN_ID.lastIndex = 0;
+      while ((m = AN_ID.exec(src))) {
+        const start = m.index + m[0].length - m[1].length;
+        if (start > at) frag.append(document.createTextNode(src.slice(at, start)));
+        frag.append(el('span', 'sx-id', m[1]));
+        at = start + m[1].length;
+      }
+      if (!at) continue;
+      if (at < src.length) frag.append(document.createTextNode(src.slice(at)));
       p.replaceChild(frag, t);
     }
   }
@@ -962,28 +1009,52 @@
     h.kind = kind; h.line = line; h.nameNode = name;
     return h;
   }
-  /* ACTIONS at the foot: [{label, act, tone, shut, name}] (or [label, act, tone]). The first open one is primary; a shut
+  /* ACTIONS at the foot: [{label, act, tone, shut, name, apart}] (or [label, act, tone]). The first open one is primary; a shut
      act is drawn disabled with its true reason beside it. Every act opens its ticket over the page. */
   function objActs(acts) {
     const list = (acts || []).filter(Boolean).map(a => (Array.isArray(a) ? { label: a[0], act: a[1], tone: a[2] } : a));
     if (!list.length) return null;
-    const line = el('div', 'ln sx-objacts'), why = [];
+    const line = el('div', 'ln sx-objacts'), why = [], loss = [];
     let first = true;
     for (const a of list) {
       const b = btn(a.label, a.tone || (first && !a.shut ? 'primary' : 'secondary'), a.shut ? null : a.act, !!a.shut);
-      if (!a.shut) first = false;
+      if (!a.shut && !a.apart) first = false;
       if (a.name) b.setAttribute('aria-label', a.name);
       if (a.shut) { b.title = up(a.shut); b.setAttribute('aria-label', (a.name || a.label) + ': ' + a.shut); why.push(up(a.label) + ' · ' + up(a.shut)); }
       b.dataset.act = a.key || a.label;
-      line.append(b);
+      /* An open act that destroys work (DROP a solved proof: {apart: true}) is never one of the group: it stands apart
+         at the far end, after the reasons. */
+      if (a.apart && !a.shut) { b.classList.add('sx-objacts-loss'); loss.push(b); } else line.append(b);
     }
     if (why.length) { const w = L(why.join(' · '), 'hint'); w.classList.add('el', 'sx-objacts-why'); w.title = why.join(' · '); line.append(sp(), w); }
+    if (loss.length) { if (!why.length) line.append(sp()); line.append(...loss); }
     const s = sec('ACTIONS', line); s.classList.add('sx-objacts-sec'); s.dataset.sec = 'ACTIONS';
     return s;
   }
 
-  window.Kit = { el, rowDoor, trail, objTabs, objHead, objActs, lv, lvs, agoWords, wide, nm, idWord, sentence, lineWords, add, name, heading, more, health, wattsPair, keepMarks, structName, STRUCT_SHORT, raidEnd, alphaText, P, L, T, D, U, LN, sp, B, ic, sic, btn, disable, chip, chips, link, back, row, tight, flow, whole, col, stack, bx, bxrow, grid, cols3, sec, kv, stat, bar, bat, charge, pp, ibox, door, planetDoor, personDoors, place, placeText, places, dot,
-    table, chk, radios, input, entry, field, step, card, alert, stepline, bars, loading, empty, failed, num, watts, ago, span, alpha, clock, up, put };
+  /* An option box: its name, what it costs or changes, then its act on a line of its own, so a long line never runs
+     under the act. act: a node (a link, a button), or [label, act, tone] for a link. */
+  function opt(title, sub, act) {
+    const t = title && title.nodeType ? title : L(up(title));
+    const s = sub == null || sub === '' ? null : sub.nodeType ? sub : L(up(sub), 'hint');
+    for (const n of [t, s]) if (n && n.classList) n.classList.add('sx-opt-text');
+    const a = Array.isArray(act) ? link(act[0], act[1], act[2]) : act || null;
+    return add(el('div', 'bx sx-opt'), [t, s, a ? add(el('div', 'ln sx-opt-act'), [a]) : null]);
+  }
+  /* A right in a table cell: the SUI checkbox at half size. change(on) runs on a press; with `hold` the box keeps the
+     state it was drawn with (the press opens a ticket, and only the re-read after signing changes it). No change → shut. */
+  function tick(on, label, change, hold) {
+    const c = chk('', on, null);
+    c.classList.add('sx-tick');
+    const i = c.querySelector('input');
+    i.setAttribute('aria-label', String(label || ''));
+    if (!change) i.disabled = true;
+    else i.addEventListener('change', () => { const v = i.checked; if (hold) i.checked = !!on; change(v); });
+    return c;
+  }
+
+  window.Kit = { el, rowDoor, opt, tick, trail, objTabs, objHead, objActs, lv, lvs, agoWords, wide, nm, idWord, sentence, lineWords, add, name, heading, more, health, wattsPair, keepMarks, structName, STRUCT_SHORT, raidEnd, raidTone, alphaText, P, L, T, D, U, LN, sp, B, ic, sic, btn, disable, chip, chips, link, back, row, tight, flow, whole, col, stack, bx, bxrow, grid, cols3, sec, kv, stat, bar, bat, charge, pp, ibox, door, planetDoor, personDoors, place, placeText, places, dot,
+    table, chk, radios, input, entry, field, step, card, alert, stepline, bars, loading, empty, failed, num, watts, ago, span, alpha, clock, up, range, put };
 
   /* ── A2: a recorded series as a line ──────────────────────────────────────────────────────────────────────────
      series(values, {h, color, label}) → the stepline of a series that may hold gaps: a slot never recorded is null,

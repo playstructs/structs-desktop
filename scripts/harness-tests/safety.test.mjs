@@ -65,6 +65,8 @@ const FEDERATED = [
   'frontend/console/room-sim.js',
   'frontend/console/room-system.js',
   'frontend/console/room-messages.js',
+  'frontend/console/messages-window.js',
+  'frontend/console/chat-cards.js',
   'frontend/console/map-window.js',
   'frontend/playercard.js',
   'frontend/guildcard.js',

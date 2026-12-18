@@ -1,20 +1,27 @@
-/* Structs Desktop — messages: the icon's count, the dock, and the window.
+/* Structs Desktop — messages: the icon's count, and the Messages window.
  *
  * One hub holds the chat account, the conversation list and the live events;
- * one conversation component draws a room wherever it is shown (the window,
- * the dock, a thread). Bodies are plain text, media only arrives as data from
- * the desktop app, and a room is joined or made by SENDING, never by opening.
+ * one conversation component draws a room wherever it is shown (the window's
+ * conversation column, a thread beside it). Bodies are plain text, media only
+ * arrives as data from the desktop app, and a room is joined or made by
+ * SENDING, never by opening.
  *
- *   Shell.messagesDock()                       the inbox beside any room
+ * The conversations are drawn in the Messages window (console/messages.html,
+ * laid out by messages-window.js). In the Console every door opens that window
+ * at the conversation it names:
+ *   Shell.messagesDock()                       the window
  *   Shell.messagesDock({objectId: '2-8812'})   that planet's conversation
  *   Shell.messagesDock({playerId: '1-61'})     a direct conversation
  *   Shell.messagesDock({roomId, guildId})      a room
  *   Shell.messagesDock({about: '4-1', playerId?})   where that object is talked about, with it attached
+ *   #comms/…                                   the same route, in the window
  *   Shell.hideNames()                          whether names are hidden (Messages ▸ Identity ▸ HIDE NAMES)
  */
 (function () {
   'use strict';
   const K = window.Kit, S = window.ConsoleServices, Shell = window.Shell;
+  /* This page is the Messages window (console/messages.html), not the Console. */
+  const WINDOW = !!(document.body && document.body.dataset && document.body.dataset.window === 'messages');
   const EVENTS = ['matrix::timeline', 'matrix::edited', 'matrix::redacted', 'matrix::rooms', 'matrix::sync_health', 'matrix::reactions', 'matrix::state', 'matrix::typing', 'matrix::seen', 'matrix::status'];
   const ICONS = new Set('add adv-counter alert armour arrow attention ballistic-weapon beacon blocked close cmd-post combat-log computer copy counter defend deploy detected disabled dmg edit enemy-tile fleet-tile guild guild-directory in-progress incoming indirect info key kinetic-barrier link-out member menu mine move okay ore-ready outgoing phone planet planetary-shield raid range refine scroll send-alpha signal-jam smart-weapon stealth subtract success tip transfers undiscovered-ore unknown unpowered wreckage'.split(' '));
   const QUICK = [':okay:', ':blocked:', ':detected:', ':alert:', ':raid:', ':defend:', ':mine:', ':wreckage:'];
@@ -67,13 +74,20 @@
   /* One fact on a card. The label is never the part that gives way (L5: "ENERGY" was cut to "E…" so its value
      could fit): where the two do not fit on a line the value drops under it. A row the backend marks with a
      state (a draw over what the player can power) is drawn in that tone, with the state word beside it. */
-  const reading = r => {
-    const a = /^alpha$/i.test(r.label || '') ? alphaOf(r.value) : null, tone = r.state ? (r.tone === 'warning' ? 'warning' : 'destructive') : null;
-    const row = K.tight(K.L(K.up(r.label), 'hint'), K.sp(), a == null ? K.L(K.up(r.value), tone) : K.alpha(a));
+  /* (A state is our trouble, yellow, unless the card is a rival's: red is for rivals only.) The energy reading is
+     the player's draw over what they can power (refs.rs energy_row: load / own capacity + the station's share), so
+     it says which is which. */
+  const reading = (r, opts) => {
+    const a = /^alpha$/i.test(r.label || '') ? alphaOf(r.value) : null, tone = r.state ? (opts && opts.rival ? 'destructive' : 'warning') : null;
+    const ratio = /^energy$/i.test(r.label || '') ? /^\s*([^/]+?)\s*\/\s*([^/]+?)\s*$/.exec(String(r.value || '')) : null;
+    const value = ratio ? 'LOAD ' + ratio[1] + (ratio[2] === '—' ? '' : ' · CAP ' + ratio[2]) : r.value;
+    const row = K.tight(K.L(K.up(r.label), 'hint'), K.sp(), a == null ? K.L(K.up(value), tone) : K.alpha(a));
     row.firstChild.style.flex = 'none'; row.lastChild.style.marginLeft = 'auto'; row.style.flexWrap = 'wrap'; row.style.columnGap = 'var(--spacing-sm)'; row.dataset.fact = String(r.label || '').toLowerCase();
     if (!r.state) return row;
     row.dataset.state = String(r.state);
-    return [row, K.tight(K.sp(), K.B(K.up(r.state), tone))];
+    /* The state is words in its tone, under the reading, and wraps in a narrow column (a badge cannot, and ran past it). */
+    const said = K.L(K.up(r.state), tone); said.classList.add('ms-wrap'); said.style.textAlign = 'end';
+    return [row, css(K.tight(K.sp(), said), { alignItems: 'flex-start' })];
   };
   const when = ts => (dayOf(ts) === 'TODAY' ? hhmm(ts) : dayOf(ts));
   /* Exact game ids in a sentence: never a prefix, never part of a longer id. */
@@ -94,7 +108,31 @@
      unless switched on. What people WRITE is not touched. */
   const hide = { on: false, people: new Map(), rooms: new Map(), byName: new Map() };
   try { hide.on = localStorage.getItem(HIDE_KEY) === '1'; } catch (e) { /* private mode */ }
-  const learnAll = list => { for (const x of list || []) { if (!x) continue; const pid = x.player_id || pidOf(x.user_id || x.sender), n = x.sender_name || x.username || x.name; learn(pid, x.pfp_attrs); if (pid && n && !x.room_id) hide.byName.set(String(n).toLowerCase(), pid); } };
+  /* Whose guild a player serves in, as a directory row or a card has said it (for the rival rule). */
+  const guildIds = new Map(), playerNames = new Map();
+  const learnAll = list => { for (const x of list || []) { if (!x) continue; const pid = x.player_id || pidOf(x.user_id || x.sender), n = x.sender_name || x.username || x.name; learn(pid, x.pfp_attrs); if (pid && n && !x.room_id) { hide.byName.set(String(n).toLowerCase(), pid); if (PLAYER_ID.test(pid) && n !== pid) playerNames.set(pid, String(n)); } if (PLAYER_ID.test(pid || '') && /^0-\d{1,9}$/.test(x.guild_id || '')) guildIds.set(pid, x.guild_id); } };
+  /* Rivals: a player you hold a grudge against (not expired), or one serving in a guild you have named a rival
+     (the war lists, mcp_war_bundle). Drawn red: their names, their conversation. Read by the window, once a while. */
+  const rivals = { players: new Set(), guilds: new Set(), at: 0, busy: null };
+  function rival(pid) {
+    if (!PLAYER_ID.test(pid || '') || pid === mineId()) return false;
+    if (rivals.players.has(pid)) return true;
+    const card = (hub.refs.get(pid) || {}).card, g = (card && card.guild_id) || guildIds.get(pid);
+    return !!g && rivals.guilds.has(g);
+  }
+  function readRivals() {
+    if (rivals.busy || (rivals.at && Date.now() - rivals.at < 300000) || !S.combatRelationships) return rivals.busy || Promise.resolve(rivals);
+    rivals.busy = Promise.resolve().then(() => S.combatRelationships()).then(r => {
+      const l = (r && r.lists) || {};
+      const live = (Array.isArray(l.grudges) ? l.grudges : []).filter(g => g && PLAYER_ID.test(g.player_id || '') && !g.expired);
+      rivals.players = new Set(live.map(g => g.player_id));
+      /* How often they attacked one of yours (auto_response's incidents: attacks, not only raids). */
+      rivals.attacks = new Map(live.filter(g => Number(g.attacks) > 0).map(g => [g.player_id, Number(g.attacks)]));
+      rivals.guilds = new Set((Array.isArray(l.rival_guilds) ? l.rival_guilds : []).map(g => g && g.guild_id).filter(g => /^0-\d{1,9}$/.test(g || '')));
+      rivals.at = Date.now(); rivals.busy = null; tell('hub::rivals'); return rivals;
+    }, () => { rivals.at = Date.now(); rivals.busy = null; return rivals; });
+    return rivals.busy;
+  }
   const mineId = () => { const s = speaker(); return s.id || (hub.me && hub.me.player_id) || ''; };
   const masked = pid => hide.on && pid !== mineId();
   /* A person's name as it is drawn. */
@@ -170,7 +208,11 @@
     l.dataset.event = run[0].event_id; l.dataset.count = String(names.length);
     return l;
   }
-  function eventLine(icon, text, t) { const l = line(K.ic(icon, 'sm', 'text-hint'), el1(K.up(text).slice(0, 90), t || 'hint')); l.dataset.kind = 'event'; return l; }
+  /* A person or an object in an action line, by name (an id only when no name is known). */
+  const personSaid = pid => (pid === mineId() ? 'YOU' : nameOf(playerNames.get(pid) || ((hub.refs.get(pid) || {}).card || {}).title || pid, pid));
+  const objectSaid = id => (/^(2|9)-\d{1,9}$/.test(id || '') ? objectName(id) : PLAYER_ID.test(id || '') ? personSaid(id) : String(id || ''));
+  /* An action line, as IRC writes "* Tern has joined": what happened, in the room's own words, no author. */
+  function eventLine(icon, text, t) { const l = line(K.ic(icon, 'sm', t === 'primary' ? 'accent-primary' : t === 'destructive' ? 'accent-destructive' : 'text-hint'), el1('* ' + K.up(text).slice(0, 90), t || 'hint')); l.dataset.kind = 'event'; l.classList.add('ms-act'); return l; }
   function menuRows(items) {
     const c = css(K.col(), { gap: '0', alignSelf: 'stretch', background: 'var(--surface-default)' });
     for (const [label, act, t] of items) {
@@ -191,7 +233,9 @@
 
   /* ── The hub: who we speak as, the conversations, the live events ───────── */
   const hub = { status: null, net: null, key: null, rooms: [], rally: null, activity: {}, at: 0, presence: {}, known: false, sharing: null, health: { ok: true }, steps: null, typing: {},
-    handlers: new Set(), viewing: new Map(), browsed: new Map(), refs: new Map(), sent: [], me: null, stops: null, selfName: '', draft: null };
+    handlers: new Set(), viewing: new Map(), browsed: new Map(), refs: new Map(), sent: [], me: null, stops: null, selfName: '', draft: null,
+    /* A window opened for one identity (`?as=1-271`) speaks only as that player: set by messages-window.js. */
+    as: null };
   try { hub.key = localStorage.getItem('structs.console.speak-as') || null; } catch (e) { /* private mode */ }
   const listed = r => r && !r.system && !r.sim_match && !r.superseded;
   const unreadTotal = () => hub.rooms.filter(r => listed(r) && r.joined).reduce((n, r) => n + (Number(r.unread) || 0), 0);
@@ -312,15 +356,17 @@
      What was read last stays on screen until the new reading lands. */
   async function load(key) {
     listen();
-    const want = key || hub.key || undefined;
-    const early = want ? S.commsRooms(want).catch(() => null) : null, mine = hub.me ? null : S.accountContext().catch(() => null);
+    /* A window pinned to one identity asks for that identity's status (services read the player from the key). */
+    const pinned = hub.as && PLAYER_ID.test(hub.as) ? hub.as : null;
+    const want = pinned ? (hub.key && hub.key.endsWith('#' + pinned) ? hub.key : '0-0#' + pinned) : key || hub.key || undefined;
+    const early = want && !pinned ? S.commsRooms(want).catch(() => null) : null, mine = hub.me ? null : S.accountContext().catch(() => null);
     const status = await S.commsStatus(want);
     const nets = (status && status.networks) || [];
     const net = nets.find(n => n.guild_id === want) || nets.find(n => n.guild_id === status.selected) || nets[0] || null;
     if (!net || net.guild_id !== hub.key || !net.logged_in) { hub.rooms = []; hub.activity = {}; hub.rally = null; hub.loaded = false; }
     hub.status = status; hub.net = net; hub.key = net ? net.guild_id : null;
-    /* Remembered, so the next cold read can ask for the account and its conversations at once. */
-    if (hub.key) { try { localStorage.setItem('structs.console.speak-as', hub.key); } catch (e) { /* private mode */ } }
+    /* Remembered, so the next cold read can ask for the account and its conversations at once (never a pinned window's). */
+    if (hub.key && !pinned) { try { localStorage.setItem('structs.console.speak-as', hub.key); } catch (e) { /* private mode */ } }
     if (mine) hub.me = await mine;
     if (net && net.logged_in) {
       const r = (early && want === hub.key && await early) || await S.commsRooms(hub.key);
@@ -333,7 +379,7 @@
     }
     return hub;
   }
-  function speakAs(key) { hub.key = key; try { localStorage.setItem('structs.console.speak-as', key); } catch (e) { /* private mode */ } }
+  function speakAs(key) { hub.key = key; if (hub.as) return; try { localStorage.setItem('structs.console.speak-as', key); } catch (e) { /* private mode */ } }
   async function refsFor(ids) {
     const want = ids.filter(id => !hub.refs.has(id));
     for (let i = 0; i < want.length; i += 8) {
@@ -409,36 +455,8 @@
     if (m && ICONS.has(m[1])) return K.ic(m[1]);
     return K.L(K.up(String(key || '').replace(/^:|:$/g, '')).slice(0, 10));
   }
-  /* The approved unfurl: one row per object, one verb, and the more menu. */
-  function refRow(card, readAt, acts) {
-    const wrap = css(K.col(), { gap: '0', alignSelf: 'stretch', marginTop: '2px' });
-    wrap.dataset.ref = card.id;
-    const box = K.el('div', 'bx sx-row sx-quiet');
-    css(box, { padding: '3px var(--spacing-sm)' });
-    const bad = card.kind === 'planet' && card.raided;
-    /* A card's own sub-line names its owner: with names hidden it says what the thing is instead. */
-    const plain = hide.on && (card.kind === 'player' ? masked(card.id) : !!card.owner) ? K.up(card.kind) : card.subtitle;
-    const sub = card.kind === 'planet' ? (bad ? 'RAIDED · SHIELD ' + K.num(card.shield) : plain)
-      : card.kind === 'fleet' ? (card.away ? 'AWAY' : 'ON STATION') + (card.location ? ' · ' + K.placeText(card.location) : '')
-      : card.kind === 'struct' ? (card.destroyed ? 'DESTROYED' : plain) : plain;
-    /* A player's row: the name, then the guild and the id once (a card whose only name is the id says it once, W2). */
-    const person = card.kind === 'player' ? [masked(card.id) ? '' : guildOf(card), K.up(refTitle(card, card.id)) === K.up(card.id) ? '' : idText(card.id)].filter(Boolean).join(' · ') || 'PLAYER' : null;
-    const names = css(flush(el1(K.up(refTitle(card, card.id))), el1(K.up(person || sub || idText(card.id) || card.kind), bad || card.destroyed ? 'destructive' : 'hint')), { flex: '1' });
-    /* A planet said by name keeps its id on the row's title. */
-    if (card.kind === 'planet' && planetSaid(card.id, card.planet_name)) names.title = K.placeText(card.id, card.planet_name, true);
-    const icon = card.kind === 'player' ? pp(card.id, card.pfp_attrs, 22) : K.ibox(String(card.icon || 'icon-unknown').replace(/^icon-/, ''), bad ? 'accent-destructive' : null);
-    const more = K.col(); more.hidden = true;
-    const caret = iconBtn('menu', 'More for ' + card.id, () => {
-      more.hidden = !more.hidden;
-      if (more.hidden || more.childNodes.length) return;
-      for (const r of card.rows || []) put(more, reading(r));
-      put(more, line(K.L('READ ' + K.ago(readAt) + ' AGO', 'hint'), K.sp(), K.link('COPY ID', () => { try { navigator.clipboard.writeText(card.id); } catch (e) { /* no clipboard */ } })), menuRows(acts.more));
-      css(more, { border: '1px solid var(--border-subtle)', borderTop: '0', padding: 'var(--spacing-xs) var(--spacing-sm)' });
-    });
-    put(box, icon, names, acts.verb ? K.link(acts.verb[0], acts.verb[1]) : null, caret);
-    put(wrap, box, more);
-    return wrap;
-  }
+  /* The approved unfurl (one chip per object, one verb, the more menu, opened in place into its card) is drawn by
+     ChatCards (chat-cards.js): see `cards` in conversation(). */
   /* The line: a face, one field, SEND. The face is who you speak as (press it to switch). "#" in the field,
      or /ref, opens the picker that attaches an object without its id being typed; what is attached rides
      above the line and travels in the message, where it unfurls as a row like any object named in one.
@@ -570,15 +588,9 @@
       const out = css(K.col(), { alignSelf: 'stretch' }), sec = K.sec('SPEAK AS', out); css(sec, { flex: 'none' });
       fill(pick, sec); put(out, K.loading('READING'));
       try {
-        const d = await identities();
+        const rows = await speakRows(c.onSpeakAs, c.nav, closePick);
         if (mine !== pseq) return;
-        const me = (hub.me && hub.me.player_id) || '', rows = d.rows.filter(r => r.send || r.key === hub.key);
-        fill(out, ...rows.map(r => {
-          const on = r.key === hub.key, b = css(K.tight(pp(r.pid || me, null, 16), el1(r.pid ? K.up(r.name) : 'YOU', on ? 'primary' : null), r.pid ? K.L('REPLICANT', 'hint') : null, K.sp(),
-            on ? K.B('SPEAKING', 'solid') : K.link('SPEAK AS', () => { closePick(); if (c.onSpeakAs) c.onSpeakAs(r.key); })), { minHeight: '18px', gap: 'var(--spacing-sm)', alignSelf: 'stretch' });
-          b.dataset.speak = r.key;
-          return b;
-        }), K.tight(K.sp(), K.link('IDENTITY', () => (c.nav || Shell.go)('#comms/identity'))));
+        fill(out, ...rows);
       } catch (e) { if (mine === pseq) fill(out, K.failed(e, null, true)); }
     }
     const submit = () => {
@@ -643,7 +655,8 @@
     put(me, pp(who.id, null, c.small ? 20 : 28));
     me.addEventListener('click', e => { e.preventDefault(); if (c.onSpeakAs) speakMenu(); else (c.nav || Shell.go)('#comms/identity'); });
     put(bar, me, field, send);
-    const as = c.small || !who.id ? null : line(K.L('SPEAKING AS', 'hint'), el1(K.up(who.name || who.id), 'accent'), who.name ? K.L(who.id, 'hint') : null);
+    /* (The Messages window says who you are at its top left: there the line has no SPEAKING AS of its own.) */
+    const as = c.small || c.noAs || !who.id ? null : line(K.L('SPEAKING AS', 'hint'), el1(K.up(who.name || who.id), 'accent'), who.name ? K.L(who.id, 'hint') : null);
     if (as) as.dataset.speaking = who.id;
     const dest = K.col(); dest.dataset.to = '1';
     const node = css(K.col(pick, hint, chip, tray, dest, as, bar), { gap: '2px', alignSelf: 'stretch', flex: 'none' });
@@ -656,22 +669,36 @@
     } };
   }
 
+  /* The SPEAK AS list: every identity that can send (and the one on screen). The line's face and the window's
+     portrait both open it. → rows, the last the way to Identity. */
+  async function speakRows(onSpeakAs, nav, close) {
+    const d = await identities();
+    const me = (hub.me && hub.me.player_id) || '', rows = d.rows.filter(r => r.send || r.key === hub.key);
+    return rows.map(r => {
+      const on = r.key === hub.key, b = css(K.tight(pp(r.pid || me, null, 16), el1(r.pid ? K.up(r.name) : 'YOU', on ? 'primary' : null), r.pid ? K.L('REPLICANT', 'hint') : null, K.sp(),
+        on ? K.B('SPEAKING', 'solid') : K.link('SPEAK AS', () => { if (close) close(); if (onSpeakAs) onSpeakAs(r.key); })), { minHeight: '18px', gap: 'var(--spacing-sm)', alignSelf: 'stretch' });
+      b.dataset.speak = r.key;
+      return b;
+    }).concat(K.tight(K.sp(), K.link('IDENTITY', () => (nav || Shell.go)('#comms/identity'))));
+  }
+
   /* ── E: what a message lets you sign, in place ─────────────────────────────────────────────────────────────────
      A rental after RENT (renew, set power, end), the seller's LET <NAME> RENT on a guild-only offer, a person's
      ADD POWER / SEND / INVITE, a rank bought from a guild card. Every act signs through Shell.ticket over the
      conversation; nothing here navigates away. */
   const ES = {};
   const blockSecs = 5.28;
-  ES.lasts = blocks => (Number(blocks) > 0 ? K.span(Number(blocks) * blockSecs) : '—');
+  /* One length of time for a rental, the cards' (hours and minutes), so a card and its ticket add up. */
+  ES.lasts = blocks => (window.ChatCards && window.ChatCards.lasts ? window.ChatCards.lasts(blocks, blockSecs) : Number(blocks) > 0 ? K.span(Number(blocks) * blockSecs) : '—');
   /* An agreement's cost: capacity (mW) × blocks × rate (base units per mW per block), exact. */
   ES.cost = (terms, blocks) => { try { return window.EnergyMath ? BigInt(window.EnergyMath.cost(terms.capacity, blocks, terms.rate)) : BigInt(String(terms.capacity)) * BigInt(blocks) * BigInt(String(terms.rate)); } catch (e) { return null; } };
   ES.coin = (base, denom) => (base == null ? '—' : /^ualpha$/.test(String(denom || 'ualpha')) ? K.alpha(Number(base) / 1e6).textContent : String(base) + ' ' + K.up(String(denom || '')));
   ES.watts = text => { const m = /^\s*([\d.,]+)\s*(gw|mw|kw|w)?\s*$/i.exec(String(text || '')), n = m ? Number(m[1].replace(/,/g, '')) : NaN; return n > 0 ? Math.round(n * ({ gw: 1e12, mw: 1e9, kw: 1e6, w: 1e3 }[(m[2] || 'w').toLowerCase()])) : 0; };
   const unconfirmed = (r, done) => ({ message: r && r.state === 'unconfirmed' ? 'UNCONFIRMED · ' + (r.reason || '') : done });
   async function termsOr(title, id) { try { return await S.agreementTerms(id); } catch (e) { Shell.ticket({ title, rows: [], refused: say(e) }); return null; } }
-  /* RENEW: blocks added at the offer's rate, the new end — AgreementDurationIncrease. */
+  /* EXTEND: blocks added at the offer's rate, the new end — AgreementDurationIncrease. */
   ES.renew = async (id, a, max) => {
-    const terms = await termsOr('RENEW RENTAL ' + id, id); if (!terms) return false;
+    const terms = await termsOr('EXTEND RENTAL ' + id, id); if (!terms) return false;
     let add = 1000;
     const ends = K.L(''), cost = K.L(''), limit = K.L('');
     const paint = () => {
@@ -682,11 +709,11 @@
     };
     const field = K.input('Blocks to add', 'BLOCKS', String(add), v => { add = Math.round(Number(String(v).replace(/,/g, ''))); paint(); });
     paint();
-    return Shell.ticket({ title: 'RENEW RENTAL ' + id, verb: 'RENEW', w: 320,
+    return Shell.ticket({ title: 'EXTEND RENTAL ' + id, verb: 'EXTEND', w: 320,
       rows: [['RENTAL', id + ' · ' + K.watts(Number(terms.capacity)).textContent], ['ENDS NOW', 'IN ' + ES.lasts(a && a.blocks_remaining), 'warning'], ['ADD BLOCKS', field], ['ENDS AFTER', ends, 'primary'], ['COSTS', cost], max ? ['TERM LIMIT', limit] : null],
       sign: async () => {
         if (!(add > 0)) throw Error('Name the blocks to add.');
-        return unconfirmed(await S.extendAgreement(terms, (BigInt(String(terms.end_block)) + BigInt(add)).toString(), () => true), 'RENEWED');
+        return unconfirmed(await S.extendAgreement(terms, (BigInt(String(terms.end_block)) + BigInt(add)).toString(), () => true), 'EXTENDED');
       } });
   };
   /* SET POWER: less runs longer at no cost, more runs shorter; more is shut when the term would fall under the
@@ -833,7 +860,8 @@
     const run = f => () => Promise.resolve().then(f).catch(e => fill(status, K.failed(e)));
     put(acts, short ? K.btn('ADD POWER', 'primary', run(() => ES.addPower(pid, name))) : null, K.btn('SEND', short ? 'secondary' : 'primary', run(() => ES.send(pid, name))));
     acts.style.flexWrap = 'wrap'; acts.style.gap = 'var(--spacing-sm)';
-    put(box, short ? K.L('SHORT OF POWER', 'warning') : null, acts, status);
+    /* The reading above already says SHORT OF POWER; ADD POWER leading is the answer to it. */
+    put(box, acts, status);
     /* INVITE when they are in no guild of yours (read once). */
     Promise.all([S.accountContext(), S.playerProfile(pid)]).then(([ctx, prof]) => {
       const p = (prof && ((prof.entity && prof.entity.Player) || prof.player)) || {};
@@ -860,7 +888,7 @@
     const top = K.col(), list = css(K.col(), { flex: '1', minHeight: '0', overflowY: 'auto', overflowX: 'hidden', gap: 'var(--spacing-sm)' }), under = K.col(); list.classList.add('sx-scroll-y');
     list.setAttribute('role', 'log'); list.setAttribute('aria-label', 'Messages');
     const comp = composer({
-      small: compact, ph: o.thread ? 'REPLY' : compact ? 'MESSAGE' : 'MESSAGE · # ATTACH · /HELP', off: !!t.unavailable,
+      small: compact, noAs: !!o.noAs, ph: o.thread ? 'REPLY' : compact ? 'MESSAGE' : 'MESSAGE · # ATTACH · /HELP', off: !!t.unavailable,
       commands: o.thread ? null : COMMANDS, onSend: submit, onSpeakAs: o.onSpeakAs, nav,
       /* E: the one person a direct conversation goes to (an amount of Alpha is sent to them), and whether a treasury may be spent from. */
       payTo: () => { const pid = room && room.section === 'direct' && PLAYER_ID.test(room.player_id || '') ? room.player_id : PLAYER_ID.test(t.playerId || '') ? t.playerId : null; return pid && pid !== mineId() ? { id: pid, name: nameOf(((hub.refs.get(pid) || {}).card || {}).title || (room && room.name) || pid, pid) } : null; },
@@ -906,228 +934,24 @@
       put(b, css(K.tight(K.ibox(String(card.icon || 'icon-planet').replace(/^icon-/, ''), bad ? 'accent-destructive' : null),
         css(flush((n => { if (card.kind === 'planet' && planetSaid(id, card.planet_name)) n.title = K.placeText(id, card.planet_name, true); return n; })(el1(K.up(refTitle(card, id)))), line(owner ? who(card.owner.name || owner, owner, 'hint') : el1(K.up(hide.on ? '' : card.subtitle || ''), 'hint'), K.sp(), bad ? K.B('RAIDED', 'destructive') : null)), { flex: '1' })), { minHeight: '22px' }));
       if (card.kind === 'planet' && Number.isFinite(Number(card.shield))) put(b, K.bar(Math.min(100, Number(card.shield)), 'struct-health-bar-health'), line(K.L('SHIELD ' + K.num(card.shield), 'hint'), K.L('ORE ' + K.up(card.ore_text || '—'), 'hint'), K.sp(), K.link('WATCH', () => Shell.map(card.id))));
+      /* A raid on a planet of YOURS: the defender's acts (power off several, power on, guard) are the Raids page's
+         RESPOND. A guild-mate's raided planet has none here: you power and guard only your own structs, and a planet
+         holds one visiting fleet (the raider's). */
+      if (bad && owner && owner === mineId()) { const r = K.btn('RESPOND', 'primary', () => nav('#armada/raids/planet/' + enc(id))); r.dataset.respond = id; r.style.alignSelf = 'stretch'; put(b, r); }
       if (card.kind === 'fleet') put(b, line(K.L(card.away ? 'AWAY' : 'ON STATION', 'hint'), K.L(K.up(K.placeText(card.location || '')), 'hint'), K.sp(), K.link('VIEW', () => Shell.map(card.id))));
       put(top, b);
     }
 
-    /* Structured kinds a message can carry. */
-    function pingCard(m) {
-      const p = m.ping, def = PINGS[p.kind] || PINGS.status, b = K.el('div', 'bx ' + def[4]);
-      css(b, { marginTop: '2px', alignSelf: 'stretch', padding: 'var(--spacing-sm) var(--spacing-md)' });
-      b.dataset.card = 'ping';
-      const sid = p.kind === 'rally' ? p.raid && p.raid.planet : p.subject && p.subject.id, ref = sid && hub.refs.get(sid), card = ref && ref.card;
-      let verb = null;
-      if (p.kind === 'rally') verb = K.btn('ANSWER', 'primary', () => nav('#guild'));
-      else if (sid && /^(2|9)-/.test(sid)) verb = K.link(p.kind === 'target' ? 'VIEW' : 'WATCH', () => Shell.map(sid));
-      else if (p.kind === 'need_power') verb = K.link('OPEN', () => nav('#energy'));
-      else if (p.kind === 'cluster_call') verb = K.link('OPEN', () => nav('#cluster/cluster'));
-      else if (sid) verb = K.link('OPEN', () => Shell.dossier(sid));
-      put(b, css(K.tight(K.ic(def[0], 'sm', def[3]), K.L(def[1], def[2]), K.sp(), verb), { minHeight: '18px' }));
-      if (sid) put(b, line(el1(K.up(card ? card.title : sid), 'hint'), card && card.raided ? K.L('RAIDED', 'destructive') : null, K.sp(), p.kind === 'rally' && p.asks && p.asks.length ? K.L(K.up(p.asks.join(' · ')), 'hint') : null));
-      for (const r of p.refs || []) { const c = hub.refs.get(r.id); put(b, line(K.L(K.up(r.kind), 'hint'), el1(K.up(c && c.card ? c.card.title : r.id)), K.sp(), K.link('OPEN', () => Shell.dossier(r.id)))); }
-      for (const r of p.comparison || []) put(b, K.kv(K.up((idText(r.player_id) || nameOf('', r.player_id)) + (r.order_name ? ' · ' + r.order_name : '')), K.up(r.outcome || '—')));
-      if (p.note) put(b, K.T(p.note));
-      return b;
-    }
-    /* G1: an ask for power (Energy ▸ ASK THE GUILD): who, what they need, where it lands. ADD POWER where this player may
-       add power for the guild (the ask stands in their Needs you), opening the same prefilled ticket; ANSWERED once a
-       follow-up closed it. */
-    function askCard(m) {
-      const f = m.power_ask, b = K.el('div', 'bx'); css(b, { marginTop: '2px', alignSelf: 'stretch', padding: 'var(--spacing-sm) var(--spacing-md)' });
-      b.dataset.card = 'power_ask';
-      const answered = msgs.some(x => x.power_ask && x.power_ask.kind === 'done' && x.power_ask.ask === m.event_id), slot = K.tight();
-      put(b, css(K.tight(K.ic('unpowered', 'sm', 'text-warning'), K.L('ASKS FOR POWER', 'warning'), K.sp(), answered ? K.B('ANSWERED') : slot), { minHeight: '18px' }),
-        K.kv('NEEDS', K.LN(K.watts(Number(f.need_mw)), 'primary')), Number(f.short_mw) > 0 ? K.kv('SHORT BY', K.LN(K.watts(Number(f.short_mw)), 'warning')) : null,
-        K.kv('STATION', K.link(f.station, () => Shell.open(f.station))));
-      if (!answered && !m.self && S.powerAskState) S.powerAskState().then(st => {
-        const a = alive() && st && Array.isArray(st.answerable) ? st.answerable.find(x => x && x.event_id === m.event_id) : null;
-        if (!a || !window.NeedsView || !window.NeedsView.addPower) return;
-        fill(slot, K.btn('ADD POWER', 'primary', () => window.NeedsView.addPower({ kind: 'power_ask', subject: { kind: 'player', id: a.player_id, label: a.name || whoOf(m) }, since_ms: a.at_ms,
-          plan: { label: 'Add power', act: 'feed_player', args: { player_id: a.player_id, substation_id: a.substation_id, need_mw: a.need_mw, short_mw: a.short_mw, add_mw: a.add_mw, ask_event: a.event_id } } })));
-      }).catch(() => {});
-      return b;
-    }
-    function workCard(m) {
-      const w = m.work, b = K.el('div', 'bx sx-on'); css(b, { marginTop: '2px', alignSelf: 'stretch', background: 'none' });
-      b.dataset.card = 'work';
-      const badge = K.col(), status = K.col();
-      const go = K.btn('CONTRIBUTE', 'primary', async () => {
-        K.disable(go, true); fill(status, K.loading('STARTING'));
-        try {
-          const r = await S.acceptWork(guild, room.room_id, m.event_id, w);
-          if (!alive()) return;
-          fill(status, line(K.ic('success', 'sm', 'accent-primary'), K.L(r && r.already ? 'ALREADY CONTRIBUTING' : 'CONTRIBUTING', 'primary')));
-        } catch (e) { if (!alive()) return; fill(status, K.failed(e)); K.disable(go, false); }
-      });
-      put(b, css(K.tight(K.ic('computer', 'sm', 'accent-primary'), K.L('CLUSTER CALL', 'primary'), K.sp(), badge), { minHeight: '18px' }),
-        K.kv('PROOF', K.up(w.task + ' ' + w.object)), w.target ? K.kv('TARGET', w.target) : null, K.kv('CYCLE', K.num(w.block_start)), K.tight(K.link('OPEN', () => nav('#cluster/cluster')), K.sp(), go), status);
-      S.workStatus(w).then(s => {
-        if (!alive()) return;
-        if (!s || !s.known) return void fill(badge, K.B('UNKNOWN'));
-        const live = s.live && Number(s.current) === Number(w.block_start);
-        fill(badge, K.B(live ? 'OPEN' : 'MOVED ON', live ? 'default' : 'warning'));
-        if (!live) K.disable(go, true);
-      }).catch(() => { if (alive()) fill(badge, K.B('UNKNOWN')); });
-      return b;
-    }
-    function simCard(m) {
-      const f = m.sim, b = K.el('div', 'bx'); css(b, { marginTop: '2px', alignSelf: 'stretch' });
-      b.dataset.card = 'sim';
-      const acts = K.col(), out = f.outcome;
-      const labels = { practice: 'PRACTICE', guest: 'JOIN', watch: 'WATCH' };
-      const open = K.btn('OPEN', 'primary', async () => {
-        K.disable(open, true); fill(acts, K.loading('READING'));
-        try {
-          const view = await S.simulation(guild, room.room_id, m.thread_root || m.event_id);
-          if (!alive()) return;
-          const roles = window.ConsoleSimulationRoles(view), best = (view.ladder || [])[0];
-          fill(acts, view.live && view.live.state ? K.kv('MATCH', K.up(view.live.state)) : null, best ? K.kv('BEST', K.up(nameOf(best.name || best.sender, best.player_id || pidOf(best.sender), best.sender === view.me) + ' · ' + ((best.outcome && best.outcome.time) || '—'))) : null,
-            roles.length ? K.tight(K.sp(), ...roles.map(role => { const a = K.btn(labels[role], 'primary', async () => {
-              K.disable(a, true);
-              try { await S.openSimulation(view, role, alive); if (alive()) put(acts, line(K.ic('success', 'sm', 'accent-primary'), K.L('SIMULATOR OPENED', 'primary'))); }
-              catch (e) { if (alive()) { put(acts, K.failed(e)); K.disable(a, false); } }
-            }); return a; })) : K.empty('NOT OPEN TO YOU'));
-          open.remove();
-        } catch (e) { if (!alive()) return; fill(acts, K.failed(e)); K.disable(open, false); }
-      });
-      /* The badge is the battle's state as Sim lists it, not its kind (W3): a live invite is LIVE only while its
-         lobby can still be open, a challenge nobody answered in a week is STALE, and neither then leads with OPEN. */
-      const age = Date.now() - Number(m.ts), old = f.kind !== 'result' && Number.isFinite(age) && age > SIM_STALE_MS;
-      const badge = f.kind === 'result' ? K.B('RESULT') : old ? K.B('STALE') : f.kind === 'invite' ? (age <= SIM_FRESH_MS ? K.B('LIVE', 'warning') : K.B('INVITE')) : K.B('SIMULATION', 'warning');
-      b.dataset.sim = f.kind === 'result' ? 'result' : old ? 'stale' : f.kind === 'invite' ? (age <= SIM_FRESH_MS ? 'live' : 'invite') : 'challenge';
-      if (old) { open.textContent = 'SEE BATTLE'; open.classList.remove('sui-mod-primary'); open.classList.add('sui-mod-secondary'); }
-      put(b, css(K.tight(K.ic('smart-weapon', 'sm', 'accent-secondary'), el1(K.up(f.name || 'BATTLE')), K.sp(), old ? K.L(K.ago(Number(m.ts)) + ' OLD', 'hint') : null, badge), { minHeight: '18px' }),
-        K.kv(f.kind === 'result' ? 'RESULT' : f.kind === 'invite' ? 'INVITE' : 'CHALLENGE', K.up(f.difficulty || '—')),
-        Array.isArray(f.units) ? K.kv('UNITS', f.units.join(' V ')) : null,
-        out ? K.kv(K.up(out.verdict || 'RESULT'), K.up((out.time || '—') + ' · LOST ' + K.num(out.lost)), out.winner === 'player' ? 'primary' : 'destructive') : null,
-        K.tight(K.sp(), open), acts);
-      return b;
-    }
-    /* A power offer named in a message. Its maths is the Market's: capacity is asked in watts and held in
-       whole milliwatts, the cost is rate × milliwatts × blocks, exact (a large rent passes 2^53), and the
-       power lands on a substation the player picks. window.EnergyMath (the Energy area) does the sum and
-       says where power can land; where that file is not loaded the same sum is done here and the choice is
-       the station the player is joined to and the ones they own. The rent itself is the Market's own act. */
-    function dealCard(card) {
-      const p = card.provider || {}, b = K.el('div', 'bx'); css(b, { marginTop: '2px', alignSelf: 'stretch' });
-      b.dataset.card = 'deal';
-      const int = v => (Number.isSafeInteger(v) && v >= 0 ? v : null), terms = ['rate_amount', 'capacity_min', 'capacity_max', 'duration_min', 'duration_max'];
-      const sound = terms.every(k => int(p[k]) != null) && !!p.rate_denom && p.capacity_min <= p.capacity_max && p.duration_min <= p.duration_max;
-      const open = card.policy ? card.policy === 'openMarket' && p.open !== false : !!p.open;
-      const state = open ? ['OPEN', 'default'] : card.policy === 'guildMarket' ? ['GUILD ONLY', 'warning'] : ['CLOSED', 'warning'];
-      const micro = /^u/.test(p.rate_denom || '');
-      const coin = (cost, tone) => {
-        if (cost == null) return K.L('—');
-        if (p.rate_denom === 'ualpha') return K.alpha(Number(cost / 1000000n) + Number(cost % 1000000n) / 1e6, tone, { exact: cost <= BigInt(Number.MAX_SAFE_INTEGER) });
-        const whole = micro ? cost / 1000000n : cost, part = micro ? String(cost % 1000000n).padStart(6, '0').replace(/0+$/, '') : '';
-        return K.L(whole.toLocaleString('en-US') + (part ? '.' + part : '') + ' ' + K.up(p.denom_label || p.rate_denom || ''), tone);
-      };
-      const owner = card.owner && card.owner.id;
-      put(b, css(K.tight(K.ic('unpowered', 'sm', 'accent-secondary'), K.L('POWER OFFER'), owner ? who(card.owner.name || owner, owner, 'hint') : null, K.sp(), K.B(state[0], state[1])), { minHeight: '18px' }));
-      if (!sound || !open) {
-        for (const r of card.rows || []) put(b, reading(r));
-        /* E: the seller's own guild-only offer in a conversation with someone: let that one player rent it. */
-        const other = room && room.section === 'direct' && PLAYER_ID.test(room.player_id || '') ? room.player_id : PLAYER_ID.test(t.playerId || '') ? t.playerId : null;
-        const mineOffer = owner && (owner === mineId() || owner === (hub.me && hub.me.player_id));
-        const otherName = other ? nameOf(((hub.refs.get(other) || {}).card || {}).title || (room && room.name) || other, other) : '';
-        const let_ = mineOffer && card.policy === 'guildMarket' && other && other !== owner ? K.btn('LET ' + K.up(otherName) + ' RENT', 'primary', () => ES.letRent(card.id, other, otherName)) : null;
-        if (let_) { let_.dataset.letRent = other; put(b, K.kv('WHO MAY RENT', 'GUILD ONLY', 'warning')); }
-        put(b, K.tight(K.link('MARKET', () => nav('#energy/market/' + enc(card.id))), K.sp(), K.link('AGREEMENTS', () => nav('#energy/offers')), let_));
-        return b;
-      }
-      let watts = Math.ceil(p.capacity_min / 1000), dur = p.duration_min, land = null, ground = null;
-      const facts = K.col(), where = K.col(), status = K.col();
-      const cap = inp('Capacity in watts', '', String(watts), v => { watts = Math.round(Number(v)); paint(); }), blk = inp('Blocks', '', String(dur), v => { dur = Math.round(Number(v)); paint(); });
-      css(cap, { width: '84px' }); css(blk, { width: '84px' });
-      const mw = () => (Number.isSafeInteger(watts) && watts > 0 ? watts * 1000 : null);
-      const fits = () => mw() != null && Number.isSafeInteger(mw()) && mw() >= p.capacity_min && mw() <= p.capacity_max && Number.isSafeInteger(dur) && dur >= p.duration_min && dur <= p.duration_max;
-      const EM = window.EnergyMath;
-      const cost = () => (!fits() ? null : EM && typeof EM.cost === 'function' ? BigInt(EM.cost(mw(), dur, p.rate_amount)) : BigInt(p.rate_amount) * BigInt(mw()) * BigInt(dur));
-      const go = K.btn('RENT', 'primary', () => {
-        const capacity = mw(), duration = dur, total = cost(), onto = land, me = ground && ground.e && ground.e.player_id;
-        if (total == null || !onto || !me) return;
-        const secs = Number(ground.e.block_secs) || 0;
-        Shell.ticket({ title: 'Rent power', verb: 'RENT',
-          rows: [['PROVIDER', card.id], owner ? ['FROM', K.up(nameOf(card.owner.name || owner, owner))] : null, ['POWER', K.watts(capacity)], ['BLOCKS', duration.toLocaleString('en-US')], secs ? ['LASTS', K.span(duration * secs)] : null, ['LANDS ON', onto + (ground.seller ? ' · NOT THE SELLER\'S' : '')], ['TOTAL', coin(total), 'primary'],
-            /* E: renting is two acts, and the second lands the power. */
-            ['SIGNS', 'TWICE: RENT, THEN CONNECT'], ['THEN', K.watts(capacity).textContent + ' ARRIVES AT ' + onto, 'primary']],
-          sign: async () => { if (onto === ground.seller) throw Error('Cannot land on ' + onto + ', the seller\'s station (source_destination_match). Pick another station.'); const r = await S.rentEnergy(Object.assign({ player: me, substation: onto, provider: card.id, capacity, duration, terms: Object.fromEntries(terms.concat('rate_denom').map(k => [k, p[k]])) }, onto === ground.joined ? {} : { landing: onto }), alive); return { message: r.note || 'RENTED' + (r.agreement_id ? ' · ' + r.agreement_id : '') }; },
-        }).then(done => { if (done && alive()) { fill(status, line(K.ic('success', 'sm', 'accent-primary'), K.L('RENTED · LANDS ON ' + onto, 'primary'), K.sp(), K.link('AGREEMENTS', () => nav('#energy/offers')))); readRental(); } });
-      });
-      function paint() {
-        const total = cost(), short = total != null && p.rate_denom === 'ualpha' && ground && ground.e && Number.isFinite(Number(ground.e.wallet_g)) && Number(total) > Number(ground.e.wallet_g) * 1e6;
-        fill(facts,
-          K.kv('POWER', K.up(K.watts(p.capacity_min).textContent + '–' + K.watts(p.capacity_max).textContent), mw() == null || mw() < p.capacity_min || mw() > p.capacity_max ? 'destructive' : 'hint'),
-          K.kv('BLOCKS', p.duration_min.toLocaleString('en-US') + '–' + p.duration_max.toLocaleString('en-US'), !Number.isSafeInteger(dur) || dur < p.duration_min || dur > p.duration_max ? 'destructive' : 'hint'),
-          K.kv('RATE · KW · BLOCK', p.rate_denom === 'ualpha' ? K.alpha(p.rate_amount) : p.rate_amount + ' ' + K.up(p.denom_label || p.rate_denom)),
-          K.kv('YOU SEND', coin(total, 'primary')),
-          short ? K.kv('YOU HAVE', K.alpha(Number(ground.e.wallet_g), 'destructive')) : null);
-        K.disable(go, total == null || !land);
-      }
-      /* Where it lands: read once per card, joined first. */
-      function paintWhere() {
-        if (!ground) return void fill(where, K.kv('LANDS ON', K.L('READING', 'hint')));
-        if (ground.failed) return void fill(where, K.failed(ground.failed, () => { ground = null; paintWhere(); readGround(); }, true));
-        const joined = ground.joined, all = ground.all;
-        if (!all.includes(land)) land = all[0] || null;
-        /* R10E: the seller's own station is never a landing; on it with nowhere else, the fix is to connect elsewhere. */
-        if (!all.length && ground.seller && joined === ground.seller) fill(where, K.kv('LANDS ON', 'NOWHERE BUT ' + ground.seller, 'destructive'), K.tight(K.L('THE SELLER\'S STATION', 'hint'), K.sp(), K.link('CONNECT TO ANOTHER STATION', () => nav('#energy/stations'))));
-        else if (!all.length) fill(where, K.kv('LANDS ON', 'NOT CONNECTED', 'destructive'));
-        else if (all.length === 1) fill(where, K.kv('LANDS ON', K.link(all[0], () => nav('#energy/stations/' + all[0]), 'primary')));
-        else { const pick = K.chips(...all.slice(0, 6).map(id => K.chip(id + (id === joined ? ' · JOINED' : ''), id === land, () => { land = id; paintWhere(); paint(); }))); pick.dataset.landing = '1'; fill(where, K.L('LANDS ON', 'hint'), pick); }
-        paint();
-      }
-      /* R10E: the station the offer sells from (its card, else the Market's row): a rental can never land there. */
-      const STATION = /^4-\d{1,9}$/;
-      const sellerOf = () => (STATION.test(p.substation_id || '') ? Promise.resolve(p.substation_id) : Promise.resolve().then(() => (S.energyMarket ? S.energyMarket() : null)).catch(() => null)
-        .then(m => { const o = m && Array.isArray(m.providers) ? m.providers.find(x => x && x.id === card.id) : null, id = o && o.provider && o.provider.substation_id; return STATION.test(id || '') ? id : null; }));
-      function readGround() {
-        const read = sellerOf().then(seller => Promise.all([seller, S.energy(), EM && typeof EM.landing === 'function' ? EM.landing(seller).then(rows => rows.map(s => s.id)) : S.energySubstations().catch(() => null).then(subs => ((subs && subs.substations) || []).filter(s => !s.closing).map(s => ({ id: s.id, owner: s.owner })))]));
-        read.then(([seller, e, rows]) => {
-          if (!alive()) return;
-          const joined = (e.substation && e.substation.id) || null, more = rows.map(s => (typeof s === 'string' ? s : s.owner === e.player_id ? s.id : null));
-          ground = { e, joined, seller, all: [joined].concat(more).filter((id, n, list) => STATION.test(id || '') && id !== seller && list.indexOf(id) === n) };
-          paintWhere();
-          readRental();
-        }).catch(e => { if (!alive()) return; ground = { failed: say(e) }; paintWhere(); });
-      }
-      /* E: once rented, the card is the rental: power arrived, ends in, and RENEW · SET POWER · END sign here. */
-      function readRental() {
-        const me = ground && ground.e && ground.e.player_id;
-        if (!me || !S.energyAgreements) return;
-        Promise.resolve().then(() => S.energyAgreements(me, true)).then(ag => {
-          const a = ((ag && ag.bought) || []).find(x => x && x.provider_id === card.id && x.active && (!x.owner || x.owner === me) && /^11-\d{1,9}$/.test(x.id || ''));
-          if (a && alive()) rented(a);
-        }).catch(() => { /* the card stays the offer */ });
-      }
-      function rented(a) {
-        const again = pr => Promise.resolve(pr).then(done => { if (done && alive()) readRental(); });
-        const end = K.btn('END', 'destructive', () => again(ES.end(a.id, a))), more = K.btn('SET POWER', 'secondary', () => again(ES.setPower(a.id, a, p.duration_min))), renew = K.btn('RENEW', 'primary', () => again(ES.renew(a.id, a, p.duration_max)));
-        b.dataset.rental = a.id;
-        fill(b, css(K.tight(K.ic('unpowered', 'sm', 'accent-secondary'), K.L('POWER OFFER'), owner ? who(card.owner.name || owner, owner, 'hint') : null, K.sp(), K.B('RENTED')), { minHeight: '18px' }),
-          K.kv(K.watts(Number(a.capacity)).textContent + ' ARRIVED', ground && ground.joined ? ground.joined : '—', 'primary'),
-          K.kv('RENTAL', a.id + ' · FOR YOU'),
-          K.kv('ENDS IN', ES.lasts(a.blocks_remaining), Number(a.blocks_remaining) * blockSecs < 3600 ? 'warning' : null),
-          K.tight(K.link('AGREEMENT', () => nav('#energy/offers/' + enc(a.id))), K.sp(), end, more, renew), status);
-      }
-      put(b, K.tight(K.L('CAPACITY · W', 'hint'), K.sp(), cap), K.tight(K.L('BLOCKS', 'hint'), K.sp(), blk), facts, where,
-        K.tight(K.link('MARKET', () => nav('#energy/market/' + enc(card.id))), K.link('AGREEMENTS', () => nav('#energy/offers')), K.sp(), go), status);
-      paint(); paintWhere(); readGround();
-      return b;
-    }
-    function refActs(card) {
-      const id = card.id, more = [['OPEN ' + K.up(refTitle(card, id).split(' ' + id).join('')), () => Shell.dossier(id)]];
-      let verb = ['OPEN', () => Shell.dossier(id)];
-      if (card.kind === 'planet' || card.kind === 'fleet') {
-        verb = [card.kind === 'planet' ? 'WATCH' : 'VIEW', () => Shell.map(id)];
-        more.unshift(['WATCH LIVE', () => Shell.map(id)], ['MESSAGES', () => nav('#comms/object/' + enc(id))]);
-      } else if (card.kind === 'player') {
-        verb = ['MESSAGE', () => nav('#comms/dm/' + enc(id))];
-        if (card.planet_id) more.unshift(['WATCH PLANET', () => Shell.map(card.planet_id)]);
-      } else if (card.kind === 'struct' && card.planet_id) more.unshift(['WATCH PLANET', () => Shell.map(card.planet_id)]);
-      if (joined() && !o.thread) more.push(['PING ABOUT IT', () => { pinging = { kind: 'status', id }; drawPing(); }]);
-      return { verb, more };
-    }
+    /* What a message carries and the objects it names are drawn by ChatCards (chat-cards.js): the CHIP, opened in
+       place into the CARD. It reads the conversation through this. */
+    const cards = window.ChatCards.context({
+      alive, nav, guild, room: () => room, joined, thread: !!o.thread, own: () => ownObject(), msgs: () => msgs,
+      me: mineId, account: () => hub.me, ref: id => hub.refs.get(id) || null, refsFor, store: (id, card) => { hub.refs.set(id, { card, at: Date.now() }); if (card && card.kind === 'player') learn(id, card.pfp_attrs); },
+      nameOf, idText, masked, hidden: () => hide.on, pp, whoOf, presence: presenceOf, refTitle, fleetSaid, guildOf, reading,
+      faceOf: name => { const pid = hide.byName.get(String(name || '').toLowerCase()); return pid ? { pid, attrs: faces.get(pid) || null } : null; },
+      es: ES, ping: (kind, id) => { if (!joined() || o.thread) return; pinging = { kind, id }; drawPing(); },
+      directTo: () => (room && room.section === 'direct' && PLAYER_ID.test(room.player_id || '') ? room.player_id : PLAYER_ID.test(t.playerId || '') ? t.playerId : null),
+    });
 
     function reactions(m) {
       if (m.local || !String(m.event_id).startsWith('$')) return null;
@@ -1201,18 +1025,13 @@
         put(q, K.L(K.up(m.reply_sender ? nameOf(m.reply_sender) : ''), 'hint'), tx); out.push(q);
       }
       if (m.mxc) out.push(media(m));
-      if (m.ping) wide.push(pingCard(m));
-      if (m.work && m.work.kind === 'offer' && room) wide.push(workCard(m));
-      if (m.sim && room) wide.push(simCard(m));
-      if (m.power_ask && m.power_ask.kind === 'ask' && room) wide.push(askCard(m)); // G1
+      if (m.ping) wide.push(cards.ping(m));
+      if (m.work && m.work.kind === 'offer' && room) wide.push(cards.work(m));
+      if (m.sim && room) wide.push(cards.sim(m));
+      if (m.power_ask && m.power_ask.kind === 'ask' && room) wide.push(cards.ask(m)); // G1
       if (m.invite && m.invite.kind === 'offer' && room) wide.push(window.GuildInvites.offer(m.event_id, { alive, guild: m.invite.guild, answers: msgs.filter(x => x.invite && x.invite.offer === m.event_id).length }));
-      let rows = 0;
-      for (const id of m.ping || m.invite || m.power_ask ? [] : idsIn(m.body)) {
-        const ref = hub.refs.get(id);
-        if (!ref || !ref.card || rows >= 3) continue;
-        rows++;
-        wide.push(ref.card.kind === 'provider' ? dealCard(ref.card) : refRow(ref.card, ref.at, refActs(ref.card)));
-      }
+      /* One chip per NEW object it names, three at most, none for one already on screen; machine lines never unfurl. */
+      for (const id of cards.unfurl(m)) { const ref = hub.refs.get(id); if (ref && ref.card) wide.push(cards.unit(ref.card, ref.at, m.event_id)); }
       const rx = reactions(m); if (rx) out.push(rx);
       if (m.replies) out.push(line(K.link(m.replies.n + (m.replies.n === 1 ? ' REPLY' : ' REPLIES'), () => o.onThread && o.onThread(m)), K.L('LAST ' + hhmm(m.replies.last), 'hint')));
       if (m.local === 'echo' && m.state === 'sending') out.push(line(K.ic('in-progress', 'sm', 'text-warning'), K.L('WAITING TO SEND', 'warning')));
@@ -1234,17 +1053,20 @@
         return eventLine('success', 'POWER ADDED FOR ' + (asked ? whoOf(asked) : idText(m.power_ask.player) || nameOf('', m.power_ask.player)) + ' BY ' + whoOf(m) + ' · ' + hhmm(m.ts), 'primary');
       }
       if (m.kind === 'guild_plan') return eventLine('guild', m.body + ' · ' + (m.sender_name || ''));
-      if (machine(m)) return eventLine(m.work.kind === 'done' ? 'success' : 'computer', (m.work.kind === 'done' ? 'PROOF SENT BY ' + (PLAYER_ID.test(m.work.helper || '') ? idText(m.work.helper) || nameOf('', m.work.helper) : whoOf(m)) : 'PROOF FOUND BY ' + whoOf(m)) + ' · ' + m.work.task + ' ' + m.work.object + ' · ' + hhmm(m.ts), m.work.kind === 'done' ? 'primary' : 'hint');
+      if (machine(m)) return eventLine(m.work.kind === 'done' ? 'success' : 'computer', (m.work.kind === 'done' ? 'PROOF SENT BY ' + (PLAYER_ID.test(m.work.helper || '') ? personSaid(m.work.helper) : whoOf(m)) : 'PROOF FOUND BY ' + whoOf(m)) + ' · ' + m.work.task + ' ' + objectSaid(m.work.object) + ' · ' + hhmm(m.ts), m.work.kind === 'done' ? 'primary' : 'hint');
       if (m.kind === 'event' || m.gone || (m.kind === 'notice' && m.body === 'message removed')) return eventLine(m.kind === 'event' ? 'info' : 'close', m.kind === 'event' ? m.body + ' · ' + hhmm(m.ts) : 'MESSAGE REMOVED · ' + hhmm(m.ts));
       /* A battle message is its card: the words around its link say what the card says. */
       const wide = [], said = m.sim ? '' : clean(m.body), body = m.kind === 'emote' ? '* ' + whoOf(m) + ' ' + said : said;
-      const text = m.ping || ((m.sim || m.invite || (m.power_ask && m.power_ask.kind === 'ask')) && room) ? null : K.T(body || '');
+      /* A message that is only ids which unfurl is said by its chips alone (a bare id's body is not drawn). */
+      const text = m.ping || ((m.sim || m.invite || (m.power_ask && m.power_ask.kind === 'ask')) && room) || (m.kind !== 'emote' && cards.bare(m)) ? null : K.T(body || '');
       if (text && m.kind === 'notice') text.style.color = 'var(--text-hint)';
       const ex = extras(m, wide);
       const run = prev && !isLine(prev) && prev.sender === m.sender && Math.abs(m.ts - prev.ts) < 300000 && dayOf(prev.ts) === dayOf(m.ts);
       const node = css(K.col(), { gap: '2px', alignSelf: 'stretch' });
       node.dataset.event = m.event_id;
       if (m.event_id === at) css(node, { background: 'var(--surface-player-highlight)', padding: 'var(--spacing-xs) 0' });
+      /* A message that names you stands out the whole of its width. */
+      else if (m.mentions_me && !m.self) { node.classList.add('ms-named'); node.dataset.named = '1'; }
       const menu = !m.local && String(m.event_id).startsWith('$') && room ? iconBtn('menu', 'Actions for the message from ' + whoOf(m), () => { opened = opened === m.event_id ? null : m.event_id; draw(); }) : null;
       const size = compact ? 20 : 24, pid = m.player_id || pidOf(m.sender);
       if (run) {
@@ -1253,8 +1075,12 @@
         put(node, c, ...wide);
       } else {
         /* Your own messages say YOU, once; anyone else's name and portrait open their dossier. */
-        const head = line(m.self ? el1('YOU', 'accent') : who(m.sender_name || m.sender, pid, 'primary'), !m.self && m.sender_tag && !hide.on ? K.L(K.up(m.sender_tag), 'hint') : null, m.admin ? K.L('ADMIN', 'hint') : null,
+        /* The author by side: you in the accent, a rival red, everyone else ours. */
+        /* A name is never cut: it wraps between its words, beside its tag and the time. */
+        const author = m.self ? el1('YOU', 'accent') : (n => { n.classList.remove('el'); n.classList.add('ms-wrap', 'ms-author'); if (n.firstChild && n.firstChild.classList) { n.firstChild.classList.remove('el'); n.firstChild.classList.add('ms-wrap'); } return n; })(who(m.sender_name || m.sender, pid, rival(pid) ? 'destructive' : 'primary'));
+        const head = line(author, !m.self && m.sender_tag && !hide.on ? K.L(K.up(m.sender_tag), 'hint') : null, m.admin ? K.L('ADMIN', 'hint') : null,
           K.sp(), m.mentions_me ? K.L('NAMED YOU', 'warning') : null, m.edited ? K.L('EDITED', 'hint') : null, K.L(hhmm(m.ts), 'hint'), menu);
+        head.style.alignItems = 'flex-start';
         const r = css(K.el('div'), { display: 'flex', gap: 'var(--spacing-md)', alignItems: 'flex-start', alignSelf: 'stretch' });
         put(r, m.self ? pp(pid, m.pfp_attrs, size) : face(pid, m.pfp_attrs, size, m.sender_name), css(K.col(head, text, ...ex), { flex: '1', gap: '2px', minWidth: '0' }));
         put(node, r, ...wide);
@@ -1267,7 +1093,7 @@
       const a = K.el('a', 'ln'); a.href = '#'; a.dataset.fold = String(run.length); a.dataset.event = key; a.dataset.kind = 'event';
       a.setAttribute('role', 'button'); a.setAttribute('aria-expanded', String(open)); a.setAttribute('aria-label', run.length + ' proofs, ' + (open ? 'hide' : 'show'));
       css(a, { minHeight: '14px', gap: 'var(--spacing-sm)' });
-      put(a, K.ic('computer', 'sm', 'text-hint'), el1(K.up(run.length + ' PROOFS · ' + names.slice(0, 2).join(', ') + (names.length > 2 ? ' +' + (names.length - 2) : '') + ' · ' + tasks.slice(0, 2).join(', ') + ' · ' + hhmm(run[0].ts) + '–' + hhmm(run[run.length - 1].ts)).slice(0, 90), 'hint'), K.sp(), K.ic(open ? 'caret-up' : 'caret-down', 'sm', 'text-hint'));
+      put(a, K.ic('computer', 'sm', 'text-hint'), el1(K.up(run.length + ' PROOFS · ' + names.slice(0, 2).join(', ') + (names.length > 2 ? ' +' + (names.length - 2) : '') + ' · ' + tasks.slice(0, 2).join(', ') + ' · ' + hhmm(run[0].ts) + ' TO ' + hhmm(run[run.length - 1].ts)).slice(0, 90), 'hint'), K.sp(), K.ic(open ? 'caret-up' : 'caret-down', 'sm', 'text-hint'));
       a.addEventListener('click', e => { e.preventDefault(); if (open) unfolded.delete(key); else unfolded.add(key); draw(); });
       if (!open) return [a];
       return [a].concat(run.map(m => { const n = drawOne(m, null); n.style.paddingLeft = 'var(--spacing-lg)'; return n; }));
@@ -1291,7 +1117,8 @@
       else {
         const all = shown();
         if (at) put(list, line(K.L('AROUND ' + when((msgs.find(m => m.event_id === at) || {}).ts), 'hint'), K.sp(), K.link('LATEST', () => { at = null; loadTimeline(); })));
-        else if (joined() && hasOlder && msgs.length && !o.thread) put(list, line(K.sp(), olderBusy ? K.loading('READING') : K.link('EARLIER', older), K.sp()));
+        /* EARLIER rides in the first day's divider ("EARLIER · TODAY"): one header at the top of a room, not two. */
+        let earlier = !at && joined() && hasOlder && msgs.length && !o.thread ? (olderBusy ? K.loading('READING') : K.link('EARLIER', older)) : null;
         if (o.thread && o.root) put(list, drawOne(Object.assign({}, o.root, { replies: null }), null), divider(msgs.length + (msgs.length === 1 ? ' REPLY' : ' REPLIES')));
         if (!all.length && !(o.thread && o.root)) put(list, K.empty(t.unavailable ? 'NO ROOM FOR THIS' : joined() || !room ? 'NO MESSAGES YET' : 'NOT JOINED'));
         let prev = null, day = '';
@@ -1299,7 +1126,7 @@
         for (const m of all) {
           if (skip.has(m)) continue;
           const d = dayOf(m.ts);
-          if (d !== day && !o.thread) { put(list, divider(d)); day = d; prev = null; }
+          if (d !== day && !o.thread) { const dv = divider(d); if (earlier) { dv.prepend(earlier, K.L('·', 'hint')); dv.dataset.earlier = '1'; earlier = null; } put(list, dv); day = d; prev = null; }
           if (newAt && m.event_id === newAt) { put(list, divider('NEW · ' + all.slice(all.indexOf(m)).filter(x => !x.self && !x.local).length, 'warning')); prev = null; }
           if (m.kind === 'event' && !m.gone) {
             /* The run ends at another kind of line, another thing done, the day's edge or the unread line. */
@@ -1315,6 +1142,7 @@
           } else put(list, drawOne(m, prev));
           prev = m;
         }
+        if (earlier) put(list, line(K.sp(), earlier, K.sp()));
         const last = msgs.filter(m => m.self && !m.local).pop();
         if (seen && last && seen.event_id === last.event_id && seen.names && seen.names.length) put(list, el1('SEEN BY ' + K.up(seen.names.slice(0, 3).map(n => nameOf(n)).join(', ')) + (seen.names.length > 3 ? ' +' + (seen.names.length - 3) : ''), 'hint'));
       }
@@ -1488,7 +1316,7 @@
 
     const stop = watch((name, p) => {
       if (name === 'matrix::rooms') { const live = room && hub.rooms.find(r => r.room_id === room.room_id); if (live) { room = live; if (o.onRoom) o.onRoom(room, 'rooms'); } return; }
-      if (name === 'hub::hide') return void draw();
+      if (name === 'hub::hide' || name === 'hub::rivals') return void draw();
       if (!room || p.room_id !== room.room_id || (p.guild_id && p.guild_id !== guild)) return;
       if (name === 'matrix::timeline' && !at && state === 'ok') {
         let fresh = false;
@@ -1509,8 +1337,21 @@
 
     subject();
     if (room && (joined() || at || o.thread)) loadTimeline(); else { state = 'ok'; draw(); unfurl(); }
+    /* Saying you are writing: refreshed while you type, stopped when the field goes quiet or empties (matrix_typing). */
+    let typingAt = 0, typingQuiet = 0, typingTo = null;
+    const typingSay = on => { const core = window.__TAURI__ && window.__TAURI__.core; if (!core || !core.invoke || !typingTo) return; core.invoke('matrix_typing', { guildId: typingTo.guild, roomId: typingTo.room, typing: on, expectedActor: typingTo.actor }).catch(() => {}); };
+    const typingStop = () => { clearTimeout(typingQuiet); if (!typingTo) return; typingSay(false); typingTo = null; typingAt = 0; };
+    if (!o.thread) comp.field.addEventListener('input', () => {
+      const v = comp.field.value, writing = !!v.trim() && v[0] !== '/';
+      clearTimeout(typingQuiet);
+      if (!writing || !joined() || !actor) return typingStop();
+      if (Date.now() - typingAt > 8000) { typingTo = { guild, room: room.room_id, actor }; typingAt = Date.now(); typingSay(true); }
+      typingQuiet = setTimeout(typingStop, 5000);
+    });
     return { node: box, focus: () => comp.field.focus(), ping: () => { if (joined()) { pinging = pinging ? null : { kind: 'raid_warning', id: objectOf(room) || '' }; drawPing(); } }, room: () => room,
-      attach: id => comp.attach(id), destroy() { dead = true; stop(); hub.viewing.delete(box); } };
+      /* A draft handed over from elsewhere in the app: it lands in the field, after what is already written, and is never sent. */
+      draft: text => { const v = comp.field.value; comp.field.value = (v ? v.replace(/\s*$/, '') + ' ' : '') + String(text || '') + ' '; comp.field.focus(); },
+      attach: id => comp.attach(id), destroy() { typingStop(); dead = true; stop(); hub.viewing.delete(box); } };
   }
 
   /* "Messages about <object>": where that is talked about, and the object itself ready on the line.
@@ -1599,101 +1440,6 @@
     return out;
   }
 
-  /* ── The inbox: one list for the window and the dock ────────────────────── */
-  function inbox(o) {
-    const node = css(K.col(), { gap: '1px', alignSelf: 'stretch', minHeight: '0', overflowY: 'auto', overflowX: 'hidden' }); node.classList.add('sx-scroll-y');
-    let filter = '';
-    const find = inp('Find a conversation', 'FIND', '', v => { filter = v.trim().toLowerCase(); paint(); });
-    css(find, { flex: '1' });
-    const rows = css(K.col(), { gap: '1px' });
-    let apart = new Map();
-    let open = false;
-    try { open = localStorage.getItem(QUIET_KEY) === '1'; } catch (e) { /* private mode */ }
-    function conv(room) {
-      const on = o.active && o.active() === room.room_id, unread = Number(room.unread) || 0, quiet = quietOf(room), live = liveOf(room);
-      const a = K.el('a', 'col'); a.href = '#'; a.dataset.room = room.room_id;
-      a.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); o.onPick(room); } });
-      a.classList.add('sx-conv'); if (on) a.classList.add('sx-on');
-      if (on) a.setAttribute('aria-current', 'true');
-      /* What kind of conversation it is leads the row: a person's portrait, a planet's or a fleet's mark, # for a channel. */
-      const full = roomName(room), obj = hide.on ? null : aboutOf(room), direct = room.section === 'direct', chan = !direct && !obj && full.startsWith('#');
-      const lead = K.el('span', 'sx-conv-lead'); lead.setAttribute('aria-hidden', 'true');
-      put(lead, direct ? pp(room.player_id, false, 14) : obj ? K.ic(obj[0] === '2' ? 'planet' : 'fleet-tile', 'sm', on ? 'accent-primary' : 'text-hint') : chan ? K.L('#', 'hint') : null);
-      /* The name is never cut: it wraps onto a second line (W2: "KILGORE CRABLA – GUIL…"). An object's room keeps its id on the title. */
-      const name = wrap1(chan ? full.slice(1) : full, on || unread ? 'primary' : room.muted || quiet ? 'hint' : null); name.classList.add('ms-name'); name.title = obj && !full.includes(obj) ? full + ' · ' + obj : full;
-      const twin = apart.get(room.room_id);
-      const n = Number(room.unread) || 0;
-      const asked = room.invited && !room.joined && room.invited_by ? 'FROM ' + K.up(nameOf(room.invited_by)) : '';
-      const badge = room.invited && !room.joined ? null : room.mention ? K.B('@' + (n || 1), 'warning') : n ? K.B(n > 99 ? '99+' : String(n)) : null;
-      const st = room.section === 'direct' && hub.known ? presenceOf(room.player_id) : null;
-      if (twin) a.dataset.apart = twin;
-      if (quiet) a.dataset.quiet = quiet;
-      /* Every joined row says when it last heard anything, the same way; "—" where the app has not said. A stale
-         battle room's age is the room's own. */
-      const at = quiet === 'stale' ? live.at : heardAt(room) || (live ? live.at : 0), age = room.joined ? K.L(at ? K.ago(at) : '—', 'hint') : null;
-      if (age) { age.classList.add('ms-age'); age.dataset.age = String(at || 0); }
-      a.setAttribute('aria-label', [full, room.invited && !room.joined ? 'invited' : '', room.mention ? 'named you' : '', unread ? unread + ' unread' : '', room.muted ? 'muted' : '',
-        quiet === 'stale' ? 'stale' : quiet === 'empty' ? 'no messages' : '', at && room.joined ? 'last heard ' + K.ago(at) + ' ago' : ''].filter(Boolean).join(', '));
-      const top = css(K.tight(lead, name, st ? K.dot(st) : null, age, badge), { gap: 'var(--spacing-sm)' }); top.classList.add('ms-top');
-      put(a, top);
-      /* What tells two of one name apart, the id of an object named by its owner, and what state the room is in
-         stand under the name, small, never in the name's way. */
-      const under = [twin, obj && !full.includes(obj) ? (obj[0] === '2' ? 'PLANET ' : 'FLEET ') + obj : '', asked, room.muted ? 'MUTED' : '', quiet === 'stale' ? 'STALE' : quiet === 'empty' ? 'NO MESSAGES' : ''].filter(Boolean).join(' · ');
-      if (under) put(a, K.el('span', 'sui-text-tiny sx-conv-apart ms-meta', under));
-      a.addEventListener('click', e => { e.preventDefault(); o.onPick(room); });
-      return a;
-    }
-    /* Your own planet's room, where one exists that you have not joined: found by one read, never made by it. */
-    function home() {
-      const id = (hub.me && hub.me.planet_id) || ((hub.refs.get(mineId()) || {}).card || {}).planet_id || '', r = id && hub.homeRoom && hub.homeRoom.key === hub.key + ' ' + id ? hub.homeRoom.room : null;
-      if (!r || hub.rooms.some(x => x.room_id === r.room_id && (x.joined || x.invited))) return null;
-      const a = K.el('a', 'col'); a.href = '#'; a.dataset.home = id; a.classList.add('sx-conv');
-      const full = K.up(objectName(id)), lead = K.el('span', 'sx-conv-lead'), name = wrap1(full); name.classList.add('ms-name'); name.title = full.includes(id) ? full : full + ' · ' + id;
-      lead.setAttribute('aria-hidden', 'true'); put(lead, K.ic('planet', 'sm', 'text-hint'));
-      a.setAttribute('aria-label', full + ', your planet, not joined');
-      const top = css(K.tight(lead, name), { gap: 'var(--spacing-sm)' }); top.classList.add('ms-top');
-      put(a, top, K.el('span', 'sui-text-tiny sx-conv-apart ms-meta', (full.includes(id) ? '' : 'PLANET ' + id + ' · ') + 'NOT JOINED'));
-      const go = () => (o.onObject ? o.onObject(id) : Shell.go('#comms/object/' + enc(id)));
-      a.addEventListener('click', e => { e.preventDefault(); go(); });
-      a.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
-      return a;
-    }
-    function paint() {
-      rows.replaceChildren();
-      nameRooms();
-      apart = twins(hub.rooms.filter(r => listed(r) && (r.joined || r.invited)));
-      const all = hub.rooms.filter(r => listed(r) && (r.joined || r.invited) && (!filter || roomName(r).toLowerCase().includes(filter)));
-      const group = (label, list, t, extra) => { if (!list.length && !extra) return; const h = K.tight(K.L(label, t || 'hint'), K.sp(), /·/.test(label) ? null : K.L(String(list.length + (extra ? 1 : 0)), 'hint')); h.classList.add('sx-conv-group'); put(rows, h, extra, ...list.map(conv)); };
-      const invited = all.filter(r => r.invited && !r.joined), joined = all.filter(r => r.joined), rest = joined.filter(r => !quietOf(r));
-      /* Inside a group: what named you, what is unread, then where a person spoke last. The order it arrived in breaks ties. */
-      const pinned = rest.filter(r => r.home_rank != null).sort((a, b) => a.home_rank - b.home_rank),
-        free = rest.filter(r => r.home_rank == null).map((r, n) => [r, n]).sort((a, b) => ((b[0].mention ? 1 : 0) - (a[0].mention ? 1 : 0)) || ((b[0].unread > 0 ? 1 : 0) - (a[0].unread > 0 ? 1 : 0)) || (talkAt(b[0]) - talkAt(a[0])) || (a[1] - b[1])).map(x => x[0]);
-      const mine = filter ? null : home();
-      group('INVITED · ' + invited.length, invited, 'warning');
-      group('PINNED', pinned);
-      group('DIRECT', free.filter(r => r.section === 'direct'));
-      group('LOCAL NET', free.filter(r => r.section === 'local'), null, mine);
-      group('GALAXY NET', free.filter(r => r.section !== 'direct' && r.section !== 'local'));
-      /* QUIET: rooms nothing was said in and battle rooms gone stale, folded into one line at the foot. Pressed, it
-         opens (kept on this machine); it is open while the room on screen is one of them or a search finds one. */
-      const quiet = joined.filter(r => quietOf(r)).sort((a, b) => (Number(b.created_ts) || 0) - (Number(a.created_ts) || 0));
-      if (quiet.length) {
-        const shown = open || !!filter || quiet.some(r => o.active && o.active() === r.room_id);
-        const h = K.el('a', 'ln sx-tight sx-conv-group ms-fold'); h.href = '#'; h.dataset.quiet = String(quiet.length);
-        h.setAttribute('role', 'button'); h.setAttribute('aria-expanded', String(shown)); h.setAttribute('aria-label', 'Quiet, ' + quiet.length + (quiet.length === 1 ? ' room' : ' rooms') + ', ' + (shown ? 'hide' : 'show'));
-        put(h, K.L('QUIET · ' + quiet.length, 'hint'), K.sp(), K.ic(shown ? 'caret-up' : 'caret-down', 'sm', 'text-hint'));
-        const flip = () => { open = !shown; try { localStorage.setItem(QUIET_KEY, open ? '1' : '0'); } catch (e) { /* private mode */ } paint(); const again = rows.querySelector('.ms-fold'); if (again) again.focus(); };
-        h.addEventListener('click', e => { e.preventDefault(); flip(); });
-        h.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
-        put(rows, h, ...(shown ? quiet.map(conv) : []));
-      }
-      if (!rows.childNodes.length) put(rows, !hub.loaded && !filter ? skeleton(9) : K.empty(filter ? 'NOTHING MATCHES' : 'NO CONVERSATIONS YET'));
-    }
-    put(node, css(K.tight(find, iconBtn('add', 'New message', o.onNew, 'md')), { gap: 'var(--spacing-sm)', flex: 'none' }), rows, K.sp(), css(K.tight(K.link('BROWSE', o.onBrowse), K.sp(), o.compact ? K.btn('NEW', 'primary', o.onNew) : null), { flex: 'none' }));
-    paint();
-    return { node, paint };
-  }
-
   /* What stands in for the conversation when the chat account cannot speak. */
   function gate(host, again) {
     const net = hub.net;
@@ -1716,71 +1462,51 @@
     a.dataset.stalled = '1';
     return a;
   }
-  function fitHeight(node, scroller, less) {
-    const set = () => { const h = scroller ? scroller.clientHeight : 0; node.style.height = (h > 200 ? h - (less || 16) : 408) + 'px'; };
-    set(); window.addEventListener('resize', set);
-    return () => window.removeEventListener('resize', set);
-  }
-
-  /* ── The dock ───────────────────────────────────────────────────────────── */
-  Shell.messagesDock = function (opts) {
+  /* ── Every Messages door, to the window ─────────────────────────────────
+     In the Console, a door opens the Messages window at the conversation it names (matrix_open with the route; a room
+     whose account is not known yet goes by its id). In the window itself a door is a route. */
+  function routeOf(opts) {
     opts = opts || {};
-    const st = { expand: '#comms' }, tabs = [], targeted = !!(opts.objectId || opts.playerId || opts.roomId || opts.about);
-    let dock = null;
-    const redock = o => Shell.messagesDock(o);
-    /* The dock's tab holds about ten letters beside INBOX and its two icons: a longer name is cut with its mark. */
-    const short = s => (s.length > 11 ? s.slice(0, 10) + '…' : s);
-    function shell(fit, body) {
-      const wrap = css(K.col(), { alignSelf: 'stretch', gap: 'var(--spacing-sm)' });
-      put(fit, wrap);
-      const stopFit = fitHeight(wrap, fit.parentElement, 12), alive = () => wrap.isConnected;
-      const draw = async () => {
-        if (!alive()) return void stopFit();
-        wrap.replaceChildren();
-        if (gate(wrap, () => redock(opts))) return;
-        await body(wrap, alive);
-      };
-      const fail = e => { if (alive()) fill(wrap, K.failed(e, () => redock(opts), true)); };
-      if (opts.guildId && opts.guildId !== hub.key && /^0-\d{1,9}(#1-\d{1,9})?$/.test(opts.guildId)) { speakAs(opts.guildId); hub.loaded = false; }
-      /* What was read last is drawn at once; a list older than a few seconds is read again behind it. */
-      if (hub.loaded && hub.net && hub.net.logged_in) { draw().catch(fail); if (Date.now() - hub.at > STALE_MS) load().then(() => tell('hub::rooms')).catch(() => {}); return; }
-      put(wrap, skeleton(9));
-      load().then(draw).catch(fail);
-    }
-    if (targeted) tabs.push({ label: short(K.up(opts.label || (hide.on ? 'ROOM' : (opts.objectId && K.placeText(opts.objectId)) || opts.playerId || opts.about || 'ROOM'))), render: fit => shell(fit, async (wrap, alive) => {
-      const found = await entering(opts), target = await resolve(found);
-      if (!alive()) return;
-      const name = target.room ? roomName(target.room) : K.up(target.playerId ? nameOf(target.name, target.playerId) : target.name);
-      /* The tab is cut to fit; its whole name is what it is called (title and spoken name). */
-      tabs[0].label = short(name); tabs[0].name = name;
-      if (dock && dock.items.firstChild) { dock.items.firstChild.textContent = tabs[0].label; dock.items.firstChild.title = name; dock.items.firstChild.setAttribute('aria-label', name); }
-      st.expand = target.room ? roomHash(target.room) : target.playerId ? '#comms/dm/' + enc(target.playerId) : '#comms/object/' + enc(target.objectId);
-      const nav = h => { Shell.undock(); Shell.go(h); };
-      let view = null;
-      const main = () => { if (view) view.destroy(); view = conversation({ target, compact: true, alive, nav, onThread: thread, draft: found.draft, onGo: d => redock(d), onSpeakAs: key => { speakAs(key); hub.loaded = false; redock(); } }); fill(wrap, stalled() || '', view.node); };
-      const thread = root => {
-        if (view) view.destroy();
-        const r = view.room();
-        view = conversation({ target: { room: r, ensure: async () => r }, compact: true, alive, nav, thread: root.event_id, root });
-        fill(wrap, css(K.tight(K.back('BACK', main), K.L('THREAD')), { flex: 'none' }), view.node);
-      };
-      main();
-    }) });
-    tabs.push({ label: 'INBOX', render: fit => shell(fit, async (wrap, alive) => {
-      const box = inbox({ compact: true, onPick: room => redock({ roomId: room.room_id }), onObject: id => redock({ objectId: id }), onNew: () => { Shell.undock(); Shell.go('#comms/inbox/new'); }, onBrowse: () => { Shell.undock(); Shell.go('#comms/inbox/rooms'); } });
-      css(box.node, { flex: '1' });
-      put(wrap, stalled() || '', box.node);
-      watch(name => { if (['matrix::rooms', 'hub::read', 'hub::rooms', 'hub::presence', 'hub::hide'].includes(name)) box.paint(); }, alive);
-    }) });
-    dock = Shell.dock(tabs, 0, () => { const h = st.expand; Shell.undock(); Shell.go(h); });
-    return dock;
+    if (ANY_ID.test(opts.about || '')) return 'comms/about/' + enc(opts.about) + (PLAYER_ID.test(opts.playerId || '') ? '/' + enc(opts.playerId) : '');
+    if (/^(2|9)-\d{1,9}$/.test(opts.objectId || '')) return 'comms/object/' + enc(opts.objectId);
+    if (PLAYER_ID.test(opts.playerId || '')) return 'comms/dm/' + enc(opts.playerId);
+    const key = /^0-\d{1,9}(#1-\d{1,9})?$/.test(opts.guildId || '') ? opts.guildId : hub.key;
+    if (opts.roomId && key) return 'comms/' + enc(key) + '/' + enc(opts.roomId);
+    return 'comms';
+  }
+  function openWindow(route, roomId) {
+    const core = window.__TAURI__ && window.__TAURI__.core;
+    if (!core || !core.invoke) return Promise.resolve(false);
+    const args = route === 'comms' && roomId ? { subject: roomId } : { route };
+    return Promise.resolve().then(() => core.invoke('matrix_open', args)).then(() => true, e => { if (Shell.say) Shell.say('Messages: ' + say(e)); return false; });
+  }
+  Shell.messagesDock = function (opts) {
+    const route = routeOf(opts);
+    if (WINDOW) return Shell.go('#' + route);
+    return openWindow(route, opts && opts.roomId);
   };
-  /* ("Messages about <object>" from any area is the shell's own Shell.talk(id, owner): it opens this dock with
-     {about, playerId}, or the route #comms/about/<id>[/<owner>] when Messages is the area on screen. Esc on the dock is the shell's too.) */
+  /* (Shell.talk(id, owner) — "Messages about <object>" from any area — and the message icon both land here.) */
+  /* The Console's own #comms routes (a link, a notification, a saved layout) open the window there; the Console goes
+     back to the screen it was on. A cold start that only REMEMBERED Messages opens no window. */
+  let prevHash = '';
+  if (!WINDOW) window.addEventListener('hashchange', e => { try { prevHash = new URL(e.oldURL).hash; } catch (err) { prevHash = ''; } });
+  function bounce(ctx) {
+    const asked = /^#(?:comms|messages)(?:\/|$)/.test(location.hash || ''), route = asked ? 'comms' + location.hash.replace(/^#(?:comms|messages)/, '').split('?')[0] : '';
+    if (asked) openWindow(route);
+    /* (A Console with no other area to go back to stays where it is.) */
+    const areas = Shell.areas ? Shell.areas() : [];
+    if (!areas.length) return;
+    const root = (prevHash.replace(/^#\/?/, '').split(/[/?]/)[0]) || '';
+    const back = prevHash && !/^#(?:comms|messages)(?:\/|$)/.test(prevHash) && (!Shell.has || Shell.has(root) || areas.includes(root)) ? prevHash : '#' + areas[0];
+    if (location.hash === back) return;
+    setTimeout(() => { if (!ctx.alive()) return; try { history.replaceState(history.state, '', back); } catch (e) { /* the route still draws */ } Shell.go(back); }, 0);
+  }
 
   /* A message arrives while you are elsewhere: a preview you can answer from. */
   let preview = null;
   function maybePreview(p) {
+    /* (The window's own list says what arrived; the preview is for the Console.) */
+    if (WINDOW) return;
     const room = hub.rooms.find(r => r.room_id === p.room_id);
     if (!room || room.muted || !listed(room) || !hub.net || !hub.net.logged_in || [...hub.viewing].some(([box, id]) => (box.isConnected ? id === room.room_id : (hub.viewing.delete(box), false)))) return;
     const m = (p.messages || []).filter(x => !x.self && Date.now() - x.ts < 60000 && (room.section === 'direct' || x.mentions_me)).pop();
@@ -1802,13 +1528,7 @@
     } });
   }
 
-  /* ── The window ─────────────────────────────────────────────────────────── */
-  function header(ctx, room, target, acts) {
-    const obj = room && !hide.on ? aboutOf(room) : null, said = room ? roomName(room) : K.up(target.playerId ? nameOf(target.name, target.playerId) : target.name);
-    const sub = !room ? '' : room.section === 'direct' ? (said === K.up(room.player_id || '') ? '' : idText(room.player_id)) : obj ? (obj[0] === '2' ? 'PLANET' : 'FLEET') + (said.includes(obj) ? '' : ' ' + obj) : aboutOf(room) ? '' : room.members ? K.num(room.members) : '';
-    const name = wrap1(said); name.classList.add('ms-name'); name.dataset.head = '1';
-    return css(K.tight(name, sub ? K.L(sub, 'hint') : null, room && room.encrypted ? K.L('SEALED', 'warning') : null, K.sp(), ...acts), { flex: 'none', gap: 'var(--spacing-sm)' });
-  }
+  /* ── The window's pieces (laid out by messages-window.js) ───────────────── */
   /* A person, drawn once: portrait, name, guild; the id a single quiet line (and not at all where the id is the
      only name known). The same content as the player card (frontend/playercard.js), built from the kit: that
      file and its sheet are not loaded in the Console page. */
@@ -1819,18 +1539,26 @@
     b.classList.add('ms-person'); b.dataset.person = pid;
     return b;
   }
-  function sideColumn(ctx, side, room, target, view) {
+  function sideColumn(ctx, side, room, target, view, top) {
     side.replaceChildren();
     const guild = hub.key;
     if (target.playerId || (room && room.section === 'direct' && room.player_id)) {
       const pid = target.playerId || room.player_id, ref = hub.refs.get(pid), card = ref && ref.card;
+      /* (The window's own sections for this person stand first: what they are raiding now.) */
+      if (top) put(side, top());
       const s = K.sec('DIRECT', person(pid, card, room && room.name, (room && room.pfp_attrs) || null));
-      for (const r of (card && card.rows) || []) put(s.lastChild, reading(r));
+      /* A rival is said in their colour, with the word. */
+      if (rival(pid)) {
+        s.classList.add('sx-bad'); s.dataset.rival = '1'; put(s.lastChild, K.kv('STANCE', 'RIVAL', 'destructive'));
+        const hit = rivals.attacks && rivals.attacks.get(pid);
+        if (hit) { const h = css(K.tight(K.L('HIT YOU', 'hint'), K.sp(), K.L(hit + (hit === 1 ? ' TIME' : ' TIMES'), 'destructive')), { flexWrap: 'wrap', columnGap: 'var(--spacing-sm)' }); h.firstChild.style.flex = 'none'; h.dataset.hit = String(hit); put(s.lastChild, h); }
+      }
+      for (const r of (card && card.rows) || []) put(s.lastChild, reading(r, { rival: rival(pid) }));
       if (hub.known && presenceOf(pid)) put(s.lastChild, K.kv('SEEN', seenText(pid)));
       /* E: the person's acts by relationship, then the way to their one page here (OPEN <NAME>). */
       const named = nameOf([card && card.title, room && room.name].find(n => n && n !== pid) || pid, pid);
       put(side, s, personDo(pid, named, card), K.sec('MORE', K.tight(K.link('CHALLENGE', () => S.challengePlayer(pid).catch(e => put(side, K.failed(e))))), K.tight(K.link('OPEN ' + K.up(named), () => Shell.dossier(pid)))));
-      if (!card) refsFor([pid]).then(n => { if (n && ctx.alive()) sideColumn(ctx, side, room, target, view); });
+      if (!card) refsFor([pid]).then(n => { if (n && ctx.alive()) sideColumn(ctx, side, room, target, view, top); });
       return;
     }
     if (!room || !room.joined) return;
@@ -1870,68 +1598,6 @@
     return s === 'away' ? 'AWAY' + (ago ? ' · ' + ago : '') : ago || 'OFF';
   }
 
-  function windowView(ctx, opts, tail) {
-    const frame = K.grid('150px minmax(0, 1fr)'); css(frame, { alignItems: 'stretch', gap: 'var(--spacing-md)' });
-    ctx.cleanup(fitHeight(frame, ctx.host.parentElement));
-    let current = null, view = null, threadView = null;
-    const box = inbox({ active: () => current && current.room_id, onPick: room => ctx.go(roomHash(room)), onObject: id => ctx.go('#comms/object/' + enc(id)), onNew: () => ctx.go('#comms/inbox/new'), onBrowse: () => ctx.go('#comms/inbox/rooms') });
-    css(box.node, { borderRight: '1px solid var(--border-subtle)', paddingRight: 'var(--spacing-md)' });
-    const mid = css(K.col(), { minHeight: '0', gap: 'var(--spacing-sm)' }), side = css(K.col(), { minHeight: '0', overflowY: 'auto', gap: 'var(--spacing-md)' }); side.classList.add('sx-scroll-y');
-    put(frame, box.node, mid);
-    put(ctx.host, frame);
-    ctx.cleanup(watch((name, p) => {
-      if (['matrix::rooms', 'hub::read', 'hub::rooms', 'hub::presence'].includes(name)) box.paint();
-      if (name === 'hub::account' || name === 'hub::hide') ctx.refresh();
-      if (name === 'matrix::sync_health') { const old = mid.querySelector('[data-stalled]'), now = stalled(); if (old) old.remove(); if (now) mid.prepend(K.row(now, K.sp(), K.btn('RECONNECT', 'secondary', () => ctx.go('#comms/identity/connection')))); }
-    }, ctx.alive));
-    ctx.cleanup(() => { if (view) view.destroy(); if (threadView) threadView.destroy(); });
-    if (!opts) {
-      const pick = opening();
-      if (!pick) { put(mid, K.empty('NO CONVERSATIONS YET'), K.tight(K.link('BROWSE', () => ctx.go('#comms/inbox/rooms')), K.link('NEW MESSAGE', () => ctx.go('#comms/inbox/new')))); return; }
-      opts = { roomId: pick.room_id };
-    }
-    /* The list stays; only the conversation waits. */
-    put(mid, skeleton(6, true));
-    let draft = null;
-    entering(opts).then(found => { draft = found.draft || null; return resolve(found); }).then(target => {
-      if (!ctx.alive()) return;
-      current = target.room; box.paint();
-      const room = target.room, head = K.col(); css(head, { flex: 'none' });
-      /* Beside the dock the window is narrow: the conversation keeps its width, the columns give way. */
-      let wide = null;
-      const layout = () => {
-        const w = frame.clientWidth || 9999, showSide = !!wide && (w >= 520 || (threadView && w >= 380)), showInbox = w >= (showSide ? 560 : 380) && !(threadView && w < 620);
-        box.node.hidden = !showInbox; side.hidden = !showSide;
-        frame.style.gridTemplateColumns = (showInbox ? '196px ' : '') + 'minmax(0, 1fr)' + (showSide ? ' ' + wide : '');
-      };
-      const setSide = v => { wide = v; if (v && !side.isConnected) put(frame, side); layout(); };
-      if (window.ResizeObserver) { const ro = new ResizeObserver(layout); ro.observe(frame); ctx.cleanup(() => ro.disconnect()); }
-      /* PING is a button (it opens the form; nothing is sent until its own PING), MUTED a switch that shows its state. */
-      const paintHead = r => fill(head, header(ctx, r, target, r && r.joined ? [K.btn('PING', 'secondary', () => view.ping()), r.invited ? null : K.chip('MUTED', !!r.muted, async () => {
-        try { const x = await S.commsMute({ network: hub.net, roomId: r.room_id, before: !!r.muted, muted: !r.muted }); r.muted = x.muted; paintHead(r); box.paint(); } catch (e) { put(head, K.failed(e)); }
-      }), iconBtn('menu', 'Run this room', () => ctx.go(roomHash(r, 'manage')))] : []));
-      const closeThread = () => { if (threadView) { threadView.destroy(); threadView = null; } setSide('172px'); sideColumn(ctx, side, view.room(), target, view); css(side, { borderLeft: '', paddingLeft: '' }); };
-      const openThread = (root, id) => {
-        if (threadView) threadView.destroy();
-        const r = view.room();
-        threadView = conversation({ target: { room: r, ensure: async () => r }, compact: true, alive: ctx.alive, thread: id || root.event_id, root });
-        setSide('226px'); css(side, { borderLeft: '1px solid var(--border-subtle)', paddingLeft: 'var(--spacing-md)' });
-        fill(side, css(K.tight(K.L('THREAD'), K.sp(), iconBtn('close', 'Close the thread', closeThread)), { flex: 'none' }), threadView.node);
-      };
-      view = conversation({ target, alive: ctx.alive, at: tail && tail[0] === 'event' ? tail[1] : null, onThread: openThread, draft,
-        onGo: d => ctx.go(d.roomId ? '#comms/' + enc(hub.key) + '/' + enc(d.roomId) : d.playerId ? '#comms/dm/' + enc(d.playerId) : '#comms/object/' + enc(d.objectId)),
-        onSpeakAs: key => { speakAs(key); hub.loaded = false; ctx.go('#comms/' + enc(key)); },
-        onRoom: (r, why) => { if (why === 'joined') { current = r; box.paint(); } paintHead(r); if (!threadView && why !== 'rooms') sideColumn(ctx, side, r, target, view); } });
-      paintHead(room);
-      const warn = stalled();
-      fill(mid, warn ? K.row(warn, K.sp(), K.btn('RECONNECT', 'secondary', () => ctx.go('#comms/identity/connection'))) : '', head, view.node);
-      if (room && room.invited && !room.joined) view.node.prepend(invitation(ctx, room));
-      setSide('172px'); sideColumn(ctx, side, room, target, view);
-      if (tail && tail[0] === 'thread' && tail[1]) openThread(null, tail[1]);
-      else if (tail && tail[0] === 'event' && tail[2] === 'thread') openThread(null, tail[1]);
-      view.focus();
-    }).catch(e => { if (ctx.alive()) fill(mid, K.failed(e, ctx.refresh)); });
-  }
   function invitation(ctx, room) {
     const status = K.col();
     const act = (action, b) => async () => {
@@ -2147,7 +1813,7 @@
       const c = (hub.refs.get(sel) || {}).card, status = K.col(), name = nameOf(p.username || (c && c.title) || sel, sel);
       /* The id is written whole on its own line: a number is never cut. */
       fill(right, K.sec('PLAYER', person(sel, c, p.username, p.pfp_attrs, 32, p.tag),
-        ...((c && c.rows) || []).map(reading), hub.known && presenceOf(sel) ? K.kv('SEEN', seenText(sel)) : null, K.btn('MESSAGE', 'primary', () => ctx.go('#comms/dm/' + enc(sel))), status),
+        ...((c && c.rows) || []).map(r => reading(r, { rival: rival(sel) })), hub.known && presenceOf(sel) ? K.kv('SEEN', seenText(sel)) : null, K.btn('MESSAGE', 'primary', () => ctx.go('#comms/dm/' + enc(sel))), status),
         personDo(sel, name, c),
         K.sec('MORE', K.tight(K.link('CHALLENGE', async () => { try { await S.challengePlayer(sel); } catch (e) { fill(status, K.failed(e)); } })), K.tight(K.link('OPEN ' + K.up(name), () => Shell.dossier(sel))), c && c.planet_id ? K.tight(K.link('WATCH PLANET', () => Shell.map(c.planet_id))) : null), you());
     }
@@ -2287,47 +1953,23 @@
     ctx.cleanup(watch(name => { if (name === 'matrix::status') paintSteps(); if (name === 'hub::account') ctx.refresh(); }, ctx.alive));
   }
 
+  /* What the Messages window (messages-window.js) lays out: the hub and the pieces it draws with. */
+  const API = {
+    WINDOW, hub, load, speakAs, gate, stalled, skeleton, watch, tell, listen, refsFor, nameRooms, readRivals, rival,
+    conversation, entering, resolve, opening, invitation, sideColumn, person, manageView, newView, browseView, peopleView, searchView, identityView, connectionView,
+    speakRows, identities, roomName, roomHash, named, aboutOf, objectOf, objectName, quietOf, listed, liveOf, heardAt, talkAt, presenceOf, seenText,
+    speaker, mineId, nameOf, idText, pp, face, who, el1, wrap1, iconBtn, line, divider, reading, refTitle, planetSaid, guildOf, homeRoom, twins, unreadTotal, routeOf,
+    hidden: () => hide.on, say, enc, STALE_MS, QUIET_KEY,
+  };
+  window.ConsoleMessages = API;
+
   Shell.register('comms', {
     title: 'Messages', about: 'Inbox, people, search, identity',
     subs: [['inbox', 'INBOX'], ['people', 'PEOPLE'], ['search', 'SEARCH'], ['identity', 'IDENTITY']],
     render(ctx) {
-      const rest = ctx.rest, wantKey = ctx.sub === 'inbox' && /^0-\d{1,9}(#1-\d{1,9})?$/.test(rest[0] || '') ? rest[0] : null;
-      if (wantKey && wantKey !== hub.key) { speakAs(wantKey); hub.loaded = false; }
-      /* While the account is read for the first time the screen keeps its shape: the list and the conversation
-         as rows, never a bare line. Afterwards what was read last is drawn at once (a room switch never blanks
-         the list) and a list older than a few seconds is read again behind it. */
-      const inboxLike = ctx.sub === 'inbox' && !['new', 'rooms'].includes(rest[0]);
-      const slot = inboxLike ? K.grid('150px minmax(0, 1fr)', skeleton(12), skeleton(6, true)) : K.col(skeleton(8)); slot.classList.add('sx-gap');
-      slot.dataset.reading = '1';
-      const draw = () => {
-        if (!ctx.alive()) return;
-        slot.remove();
-        if (wantKey && hub.key !== wantKey) return void put(ctx.host, K.failed('No chat account for ' + wantKey, () => ctx.go('#comms')));
-        if (ctx.sub === 'identity' && hub.net) return rest[0] === 'connection' ? connectionView(ctx) : identityView(ctx);
-        const hold = K.col(); hold.classList.add('sx-gap');
-        if (gate(hold, ctx.refresh)) { put(ctx.host, hold); ctx.cleanup(watch(name => { if (name === 'hub::account') ctx.refresh(); }, ctx.alive)); return; }
-        if (ctx.sub === 'people') return peopleView(ctx);
-        if (ctx.sub === 'search') return searchView(ctx);
-        if (rest[0] === 'new') return newView(ctx);
-        if (rest[0] === 'rooms') return browseView(ctx);
-        if (rest[0] === 'object' && rest[1]) return windowView(ctx, { objectId: rest[1] });
-        if (rest[0] === 'dm' && rest[1]) return windowView(ctx, { playerId: rest[1] });
-        if (rest[0] === 'about' && rest[1]) return windowView(ctx, { about: rest[1], playerId: rest[2] });
-        if (wantKey && rest[1]) {
-          const room = hub.rooms.find(r => r.room_id === rest[1]) || hub.browsed.get(rest[1]);
-          if (rest[2] === 'manage' && room && room.joined) return manageView(ctx, room);
-          return windowView(ctx, { roomId: rest[1] }, rest.slice(2));
-        }
-        windowView(ctx, null);
-      };
-      const fail = e => { if (ctx.alive()) { if (!slot.isConnected) put(ctx.host, slot); slot.style.display = 'block'; fill(slot, K.failed(e, ctx.refresh)); } };
-      if (hub.loaded && hub.net && hub.net.logged_in) {
-        try { draw(); } catch (e) { fail(e); }
-        if (Date.now() - hub.at > STALE_MS) load().then(() => { if (!ctx.alive()) return; if (!hub.net || !hub.net.logged_in) ctx.refresh(); else tell('hub::rooms'); }).catch(() => {});
-        return;
-      }
-      put(ctx.host, slot);
-      load().then(draw).catch(fail);
+      /* The Console draws no conversation: it opens the Messages window there. */
+      if (!WINDOW || !window.MessagesWindow) return bounce(ctx);
+      window.MessagesWindow.render(ctx);
     },
   });
 })();

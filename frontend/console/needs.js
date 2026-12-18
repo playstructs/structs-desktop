@@ -94,7 +94,10 @@
   /* One need: the whole row is the way in. Its mark and edge say how bad, the line under the title says why
      in plain words, and at the right how long it has waited and what pressing it does. */
   const URGENT = new Set(['accent-destructive']);
-  function item(icon, color, title, sub, verb, act, onFail, since, ids) {
+  /* An urgent need (#86): its act is a real button inside the row (the row is a box then, not a link, so no button
+     sits inside a link), URGENT and the age under it; `btn` is that button's mod (the panel's first urgent act is its
+     one primary button). */
+  function item(icon, color, title, sub, verb, act, onFail, since, ids, btn) {
     /* A planet the backend's words name by id is said by its name; the id stays on the row's title and in its accessible name. */
     const tip = [ids, K.places.tip([title, sub].filter(Boolean).join(' '))].filter(Boolean).join(', ');
     title = K.places.words(title); sub = sub ? K.places.words(sub) : sub;
@@ -104,13 +107,27 @@
     const text = K.col(head, why);
     text.style.flex = '1'; text.style.minWidth = '0'; text.style.gap = '0';
     const age = Number(since) > 0 ? K.L(K.ago(Number(since)), 'hint') : null;
+    const spoken = [URGENT.has(color) ? 'Urgent' : '', title, sub, tip, age ? 'waiting ' + age.textContent : '', verb].filter(Boolean).join(', ');
+    const run = () => Promise.resolve().then(act).catch(err => { if (onFail) onFail(err); });
+    if (btn && URGENT.has(color)) {
+      const b = K.btn(verb, btn, run);
+      b.setAttribute('aria-label', spoken); b.dataset.verb = verb;
+      const under = K.tight(K.B('URGENT', 'destructive'), age); under.style.gap = 'var(--spacing-sm)';
+      const side = K.col(b, under); side.style.flex = 'none'; side.style.gap = '2px'; side.style.alignItems = 'flex-end';
+      const r = K.el('div', 'bx sx-row sx-bad sx-urgent');
+      r.dataset.verb = verb;
+      if (tip) r.title = tip;
+      K.add(r, [K.ibox(icon, color), text, side]);
+      r.style.minHeight = '30px'; r.style.height = 'auto'; r.style.padding = '2px var(--spacing-sm)';
+      return r;
+    }
     const side = K.col(K.L(verb, 'accent'), age); side.style.flex = 'none'; side.style.gap = '0'; side.style.alignItems = 'flex-end';
     const r = K.el('a', 'bx sx-row ' + (URGENT.has(color) ? 'sx-bad' : 'sx-warn'));
     r.href = '#'; r.setAttribute('role', 'button'); r.dataset.verb = verb;
-    r.setAttribute('aria-label', [URGENT.has(color) ? 'Urgent' : '', title, sub, tip, age ? 'waiting ' + age.textContent : '', verb].filter(Boolean).join(', '));
+    r.setAttribute('aria-label', spoken);
     if (tip) r.title = tip;
     K.add(r, [K.ibox(icon, color), text, URGENT.has(color) ? K.B('URGENT', 'destructive') : null, side]);
-    r.addEventListener('click', e => { e.preventDefault(); Promise.resolve().then(act).catch(err => { if (onFail) onFail(err); }); });
+    r.addEventListener('click', e => { e.preventDefault(); run(); });
     r.style.minHeight = '30px'; r.style.height = 'auto'; r.style.padding = '2px var(--spacing-sm)';
     return r;
   }
@@ -456,10 +473,11 @@
       const n = typeof (data && data.count) === 'number' ? data.count : rows.length;
       head.textContent = 'NEEDS YOU · ' + n;
       guildRaids = rows.filter(r => r.kind === 'rally').length;
+      let urgent = 0;
       const out = rows.map(r => {
         const [icon, color, verb, act] = rowAct(r), who = personOf(r);
-        const dark = darkTitle(r);
-        const row = dark ? item(icon, color, dark, darkState(r), verb, act, fail, r.since_ms, darkOf(r).map(d => (darkName(d) ? darkName(d) + ' · ' : '') + d.id).join(', ')) : item(icon, color, shown(r.title || r.kind || 'NEEDS YOU', r), shown(reasonOf(r), r), verb, act, fail, r.since_ms);
+        const dark = darkTitle(r), btn = URGENT.has(color) ? (urgent++ ? 'secondary' : 'primary') : null;
+        const row = dark ? item(icon, color, dark, darkState(r), verb, act, fail, r.since_ms, darkOf(r).map(d => (darkName(d) ? darkName(d) + ' · ' : '') + d.id).join(', '), btn) : item(icon, color, shown(r.title || r.kind || 'NEEDS YOU', r), shown(reasonOf(r), r), verb, act, fail, r.since_ms, null, btn);
         /* E: a second answer beside the row (DENY beside APPROVE, DECLINE beside ACCEPT). */
         const two = besideOf(r), other = two ? K.btn(two[0], 'destructive', () => Promise.resolve().then(two[1]).then(after).catch(fail)) : null;
         if (other) other.dataset.beside = two[0];
@@ -569,13 +587,17 @@
       if (!orders.length) return;
       status.replaceChildren();
       const names = orders.map(o => K.up(o.name || o.id));
+      /* #89: what holds, each Order by name in body text, two columns under its count (no column of identical
+         HOLDS); then what keeps its state and what still runs, each under its own tag. The verb carries the count. */
+      const holds = K.grid(2, ...names.map(n => { const l = K.L(n); l.classList.add('sx-whole'); return l; }));
+      holds.classList.add('sx-hold-names'); holds.dataset.lines = String(Math.ceil(names.length / 2));
+      const words = t => { const l = K.L(t); l.classList.add('sx-whole'); return l; };
       await Shell.ticket({
-        title: 'HOLD ALL ORDERS',
-        /* What stops, each by name (every one: the rows scroll), then what the hold leaves as it is. */
-        rows: [['STOPS', orders.length + (orders.length === 1 ? ' ORDER' : ' ORDERS'), 'warning'], ...names.map(n => [n, 'HOLDS', 'warning']),
-          idle.length ? ['KEEPS ITS STATE', idle.length + (idle.length === 1 ? ' ORDER · ' : ' ORDERS · ') + idle.map(o => K.up(o.name || o.id)).join(' · ')] : null,
-          ['STILL RUNS', 'ACTS YOU PRESS · AGENT ACTS']],
-        verb: 'HOLD ALL', tone: 'destructive',
+        title: 'HOLDS · ' + K.num(orders.length), label: 'Hold all Orders', w: 340,
+        rows: [holds],
+        groups: [idle.length ? ['KEEPS ITS STATE · ' + K.num(idle.length), [words(idle.map(o => K.up(o.name || o.id)).join(' · '))]] : null,
+          ['STILL RUNS', [words('ACTS YOU PRESS · AGENT ACTS')]]].filter(Boolean),
+        verb: 'HOLD ALL · STOPS ' + K.num(orders.length), tone: 'destructive',
         async sign() {
           const account = await S.accountContext(), operator = account && account.player_id;
           if (!operator) throw Error('Account unavailable.');

@@ -582,12 +582,15 @@
       const p = preview, mk = plan, a = asset();
       if (!p || !mk || !a) return;
       const left = (big(a.amount) || 0n) - mk.total, one = mk.rows.length === 1 ? mk.rows[0].hit : null, st = one ? stanceOf(one) : null;
-      const rival = mk.rows.some(r => (stanceOf(r.hit) || [])[0] === 'RIVAL');
+      const rival = mk.rows.some(r => (stanceOf(r.hit) || [])[0] === 'RIVAL'), away = mk.rows.some(r => outside(r.hit));
+      /* R4 #43: a Send cannot be undone, so it keeps its ticket; the ticket's commit carries the plan the form's button
+         showed (SEND 75 α TO 3), not a bare SEND. R4 #44: to an address outside the game the one fact that matters is
+         that it comes back only if they send it, said in the warning colour. */
       sign(ctx, {
-        title: String((p.plan && p.plan.label) || 'Send').replace(/\bstructs1[0-9a-z]{8,}\b/gi, 'outside the game'), verb: 'SEND', tone: rival ? 'destructive' : null,
+        title: String((p.plan && p.plan.label) || 'Send').replace(/\bstructs1[0-9a-z]{8,}\b/gi, 'outside the game'), verb: K.up(go.textContent.replace(/\s+/g, ' ').trim()) || 'SEND', tone: rival ? 'destructive' : null,
         rows: [...(one ? [['TO', whoOf(one), 'primary'], one.guild_name ? ['GUILD', anyName(one.guild_name)] : null, st ? ['STANCE', st[0], st[0] === 'RIVAL' ? 'destructive' : ''] : null]
           : mk.rows.map(r => { const s = stanceOf(r.hit); return [whoOf(r.hit) + (s && s[0] === 'RIVAL' ? ' · RIVAL' : ''), amount(r.base.toString(), a, s && s[0] === 'RIVAL' ? 'destructive' : 'primary')]; })),
-          ['FROM', from.label], [one ? 'AMOUNT' : 'TOTAL', amount(mk.total.toString(), a, 'primary')], ['LEAVES', amount(left.toString(), a)],
+          ['FROM', from.label], [one ? 'AMOUNT' : 'TOTAL', amount(mk.total.toString(), a, 'primary')], ['LEAVES', amount(left.toString(), a)], away ? ['BACK', 'ONLY IF THEY SEND IT', 'warning'] : null,
           ['SIGNS', p.signs_words || '—'], ['SIGNS AS', (p.signs_as && p.signs_as.words) || from.label]].filter(Boolean),
         sign: async () => { const r = await S.sendTransfer({ act: mk.act, args: mk.args, preview: p, operator: me }, ctx.alive); if (!r || r.ok !== true) throw Error((r && r.refusal && r.refusal.words) || 'Not confirmed.'); return { message: (r.result && r.result.words) || 'SENT' }; },
       });

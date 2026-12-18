@@ -5,6 +5,8 @@
     "main",
     "chat",
     "chat-*",
+    "messages",
+    "messages-*",
     "raid-*",
     "simulator",
     "palette",
