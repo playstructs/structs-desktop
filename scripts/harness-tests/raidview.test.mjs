@@ -1459,6 +1459,13 @@ check('pipRequestHide forgets the struct immediately (no stale re-show)', RV._pi
     return a;
   } };
   const flush = () => { anims.splice(0).forEach(({ h }) => { (h.DOMLoaded || []).forEach((f) => f()); (h.complete || []).forEach((f) => f()); }); };
+  /* Build just one mount's loop, leaving the rest of the queue alone. The
+   * newest, since a mount collects one entry per start/stop cycle and only the
+   * last is the struct's current loop. */
+  const draw = (container) => {
+    const e = anims.filter((x) => x.p.container === container).pop();
+    if (e) (e.h.DOMLoaded || []).forEach((f) => f());
+  };
 
   await until(() => S.controlled && S.controlled['1-9']);
   check('the view learns who this install can sign for', S.controlled['1-9'] === true && !S.controlled['1-194']);
@@ -1901,7 +1908,10 @@ check('pipRequestHide forgets the struct immediately (no stale re-show)', RV._pi
   check('switching an economic struct OFF stops its loop and shows the still',
     !!idleMount && !idleMount.querySelector('.stub-lottie, svg') && !d.getElementById(RV.domId('struct', '5-6')).classList.contains('rv-invisible'));
   ore.online = true; RV._syncIdle(ore);
-  check('…and ON again starts it, hiding the still (the loop bundle carries the hull)',
+  check('…and ON again starts the loop, with the still held until it is drawn',
+    !d.getElementById(RV.domId('struct', '5-6')).classList.contains('rv-invisible'));
+  draw(idleMount);
+  check('…and then the still goes (the loop bundle carries the hull)',
     d.getElementById(RV.domId('struct', '5-6')).classList.contains('rv-invisible'));
   check('an online economic struct idles in its OWN layer, under the combat mount', !!idleMount && !!idleMount.querySelector('.stub-lottie') && idleMount.classList.contains('rv-idle'));
   RV._applyStatusDelta({ struct_id: '5-6', status_old: 1, status: 7 });   // a build completing: plays DEPLOYMENT over it
@@ -2200,13 +2210,26 @@ async function boot6c(qs, reduce) {
   console.log('\n— fleet idle loops wait their own delay; the works start at once');
   const ww = await boot6c('planet=2-1&label=raid-harness', false);
   const dd = ww.document, R = ww.RaidView;
-  // A stub lottie, so a started loop shows as a node instead of a fetch.
+  /* A stub lottie, so a started loop shows as a node instead of a fetch. It
+   * holds its listeners, because the real one fires DOMLoaded only once the
+   * bundle has been fetched and built — and that wait is now the moment the
+   * still is allowed to go. Fired by hand here so the delay is a step in the
+   * test rather than a race. */
+  const anims = {};
   ww.lottie = { loadAnimation(p) {
+    const on = {};
     if (p.container && p.container.appendChild) {
       const m = dd.createElement('svg'); m.className = 'stub-lottie'; p.container.appendChild(m);
     }
-    return { isLoaded: true, addEventListener() {}, destroy() {}, stop() {}, goToAndPlay() {}, play() {} };
+    const a = {
+      isLoaded: true, destroy() {}, stop() {}, goToAndPlay() {}, play() {},
+      addEventListener(name, fn) { (on[name] = on[name] || []).push(fn); },
+      fire(name) { (on[name] || []).forEach((fn) => fn()); },
+    };
+    if (p.container) anims[p.container.id] = a;
+    return a;
   } };
+  const built = (id) => anims[R.domId('idle', id)];
   const loopNode = (id) => {
     const m = dd.getElementById(R.domId('idle', id));
     return !!m && !!m.querySelector('.stub-lottie');
@@ -2231,13 +2254,22 @@ async function boot6c(qs, reduce) {
     check('an online hull arms a start and keeps showing its still',
       R._idlePending(fleet.id) && !loopNode(fleet.id) && !stillHidden(fleet.id), fleet.type_slug);
     await until(() => !R._idlePending(fleet.id));
-    check('…and once the wait is over the loop runs and the still goes',
+    /* Hiding the still at load() left the tile blank while the bundle and its
+     * images were fetched — longest on a type's first play, which is exactly
+     * when a raid opens. */
+    check('…and once the wait is over the loop is loading, with the still still up',
+      loopNode(fleet.id) && !stillHidden(fleet.id), fleet.type_slug);
+    built(fleet.id).fire('DOMLoaded');
+    check('…and the still goes only once the loop is drawn over it',
       loopNode(fleet.id) && stillHidden(fleet.id), fleet.type_slug);
 
     works.online = false; R._syncIdle(works);
     works.online = true; R._syncIdle(works);
-    check('a works starts at once, with nothing pending',
-      !R._idlePending(works.id) && loopNode(works.id) && stillHidden(works.id), works.type_slug);
+    check('a works starts at once, with nothing pending, still up',
+      !R._idlePending(works.id) && loopNode(works.id) && !stillHidden(works.id), works.type_slug);
+    built(works.id).fire('DOMLoaded');
+    check('…and its still goes when the loop is drawn too',
+      stillHidden(works.id), works.type_slug);
 
     // Going offline while the wait runs must drop it, or the loop starts on a
     // struct that is no longer online.
@@ -2251,6 +2283,55 @@ async function boot6c(qs, reduce) {
       check('…switching it off drops the pending start',
         !R._idlePending(other.id) && !loopNode(other.id) && !stillHidden(other.id), other.type_slug);
     }
+
+    /* A loop torn down while its bundle was still loading used to hide the
+     * still anyway when the fetch landed, leaving an empty tile for an offline
+     * struct. */
+    ww.Math.random = () => 0;
+    fleet.online = false; R._syncIdle(fleet);
+    fleet.online = true; R._syncIdle(fleet);
+    await until(() => !R._idlePending(fleet.id));
+    const loading = built(fleet.id);
+    fleet.online = false; R._syncIdle(fleet);
+    loading.fire('DOMLoaded');
+    check('a loop stopped while it loaded leaves the still alone',
+      !stillHidden(fleet.id) && !loopNode(fleet.id), fleet.type_slug);
+
+    /* Stealth is drawn on the still — half opacity, or the Submersible's
+     * periscope-only art — and the loop bundle carries the struct's own hull,
+     * so a loop over a hidden struct erases the only sign it is hidden. */
+    fleet.online = true; fleet.hidden = true; R._syncIdle(fleet);
+    check('a hidden hull never arms its loop, and keeps its still',
+      !R._idlePending(fleet.id) && !loopNode(fleet.id) && !stillHidden(fleet.id), fleet.type_slug);
+
+    fleet.hidden = false; R._syncIdle(fleet);
+    await until(() => !R._idlePending(fleet.id));
+    built(fleet.id).fire('DOMLoaded');
+    check('…leaving stealth starts it again',
+      loopNode(fleet.id) && stillHidden(fleet.id), fleet.type_slug);
+
+    fleet.hidden = true; R._syncIdle(fleet);
+    check('…and going into stealth stops a running loop and brings the still back',
+      !loopNode(fleet.id) && !stillHidden(fleet.id), fleet.type_slug);
+
+    // Stealth landing while the wait runs: the state is read again when the
+    // timer fires, so the loop never starts.
+    fleet.hidden = false; R._syncIdle(fleet);
+    check('a hull is waiting again', R._idlePending(fleet.id), fleet.type_slug);
+    fleet.hidden = true;
+    await until(() => !R._idlePending(fleet.id));
+    check('…stealth landing during the wait cancels the start',
+      !loopNode(fleet.id) && !stillHidden(fleet.id), fleet.type_slug);
+
+    // Into stealth while the bundle loads: the still has to stay up.
+    fleet.hidden = false; R._syncIdle(fleet);
+    await until(() => !R._idlePending(fleet.id));
+    const cloaking = built(fleet.id);
+    fleet.hidden = true;
+    cloaking.fire('DOMLoaded');
+    check('…stealth landing while the loop loads keeps the still',
+      !stillHidden(fleet.id), fleet.type_slug);
+    fleet.hidden = false;
   }
   ww.close();
 }
@@ -2272,6 +2353,31 @@ async function boot6c(qs, reduce) {
   const ourCap = /var IDLE_START_MAX_DELAY_MS = (\d+)/.exec(rv);
   check('our longest wait matches the game\'s',
     !!cap && !!ourCap && cap[1] === ourCap[1], (cap ? cap[1] : '?') + ' vs ' + (ourCap ? ourCap[1] : '?'));
+
+  /* Two seams our choreography now leans on, pinned because either could move
+   * back without a word and leave us suppressing loops the game plays, or
+   * blanking a tile the game keeps filled. */
+  const vc = readFileSync(resolve(repo,
+    'structs-webapp/src/js/view_models/components/MapStructViewerComponent.js'), 'utf8');
+  // The DEFINITION, at method indent — the name also appears at call sites and
+  // in comments, and slicing from one of those captures the wrong lines.
+  const bodyOf = (name) => {
+    const m = new RegExp('^  ' + name + '\\(', 'm').exec(vc);
+    if (!m) return '';
+    return vc.slice(m.index, vc.indexOf('\n  }', m.index));
+  };
+  const canPlay = bodyOf('canPlayActiveLoop');
+  check('the game still refuses the loop to a struct drawn in stealth',
+    /[Ss]tealth/.test(canPlay), canPlay ? canPlay.split('\n').pop().trim() : '<no canPlayActiveLoop>');
+  check('…and ours gates on hidden the same way',
+    /if \(s\.hidden\) return;/.test(rv) && /\|\| s\.hidden\) stopIdle/.test(rv));
+
+  const shown = bodyOf('handleActiveLoopShown');
+  check('the game still hides the still only once the loop is drawn, images and all',
+    /whenImagesLoaded/.test(shown) && /add\('invisible'\)/.test(shown),
+    shown ? 'handleActiveLoopShown present' : '<no handleActiveLoopShown>');
+  check('…and showStructStill no longer takes the still down itself',
+    !/add\('invisible'\)/.test(bodyOf('showStructStill')));
 }
 
 /* Which structs idle.

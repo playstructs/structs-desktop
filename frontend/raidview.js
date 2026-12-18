@@ -3307,9 +3307,13 @@
    * loop is occasional idle movement, so each struct waits its own random time
    * before starting — otherwise a row of identical tanks all twitch in step. */
   var CONTINUOUS_IDLE = { field_generator: 1, ore_extractor: 1, ore_refinery: 1 };
-  var IDLE_START_MAX_DELAY_MS = 10000;   // ANIMATION.ACTIVE_LOOP_MAX_START_DELAY_MS
+  var IDLE_START_MAX_DELAY_MS = 15000;   // ANIMATION.ACTIVE_LOOP_MAX_START_DELAY_MS
   var idleAnims = {};
   var idleStartTimers = {};
+  /* Whether a struct's loop has been drawn — the SVG built and its art in. The
+   * still may only go once this is true, from every path, or re-showing a
+   * struct mid-load blanks the tile the loading loop has yet to fill. */
+  var idleDrawn = {};
   function cancelIdleStart(structId) {
     if (!idleStartTimers[structId]) return;
     try { clearTimeout(idleStartTimers[structId]); } catch (e) {}
@@ -3322,6 +3326,11 @@
     // The game plays the loop only while the struct is ONLINE
     // (showStructStill: offline → loop stops, still shows).
     if (s.online === false || s.built === false) return;
+    // Stealth is drawn on the STILL — half opacity for most hulls, the
+    // periscope-only art for a Submersible — and the loop bundle carries the
+    // struct's own art, so a loop over a hidden struct erases the only sign
+    // that it is hidden. The game's canPlayActiveLoop refuses the same way.
+    if (s.hidden) return;
     if (idleAnims[s.id]) return;
     if (CONTINUOUS_IDLE[s.type_slug]) { beginIdle(s); return; }
     // A start already waiting keeps its delay rather than drawing a new one.
@@ -3332,6 +3341,7 @@
       // state is read again here rather than trusted from when it was armed.
       var now = (state.structsById && state.structsById[s.id]) || s;
       if (now.online === false || now.built === false || now.destroyed) return;
+      if (now.hidden) return;
       if (isAnimating(now.id)) return;
       beginIdle(now);
     }, Math.random() * IDLE_START_MAX_DELAY_MS);
@@ -3341,18 +3351,44 @@
     var mount = document.getElementById(domId('idle', s.id));
     if (!mount) return;
     try {
-      idleAnims[s.id] = window.lottie.loadAnimation({
+      var anim = window.lottie.loadAnimation({
         container: mount, renderer: 'svg', loop: true, autoplay: true,
         path: lottiePath('ACTIVE_LOOP', s.type_slug),
       });
-      // Loop templates carry struct art layers too — swap in current-state
-      // art so a damaged extractor doesn't idle at full health.
-      idleAnims[s.id].addEventListener('DOMLoaded', function () {
+      idleAnims[s.id] = anim;
+      /* The loop bundle CONTAINS the struct art, so the still has to hide or
+       * the sprite doubles — but only once the loop is actually drawn. Fetching
+       * the bundle and its images takes time, especially the first play of a
+       * type, and hiding the still at load() left the tile empty for all of it
+       * (webapp d394fa19: handleActiveLoopShown). The still is the bottom
+       * layer, so leaving it up underneath until then cannot be seen. */
+      var domReady = false;
+      var settled = false;
+      function drawn() {
+        if (!domReady || settled) return;
+        settled = true;
+        // The loop can be torn down, or the struct go offline, die or vanish
+        // into stealth, while its images load. Whatever did that has already
+        // put the still where it belongs, so leave it alone.
+        if (idleAnims[s.id] !== anim) return;
+        var now = (state.structsById && state.structsById[s.id]) || s;
+        if (now.online === false || now.built === false || now.destroyed || now.hidden) return;
+        idleDrawn[s.id] = true;
+        setStillHidden(s.id, true);
+      }
+      anim.addEventListener('DOMLoaded', function () {
+        // Loop templates carry struct art layers too — swap in current-state
+        // art so a damaged extractor doesn't idle at full health. This has to
+        // land before the still goes, or the tile shows the template's
+        // placeholder hull for a frame.
         injectStructArt(mount, s, currentHealth(s));
+        domReady = true;
+        // lottie fires loaded_images once every frame image has loaded or
+        // failed; a bundle whose images are all ours, or that has none, never
+        // fires it, so settle the wait here when the preloader is done.
+        if (!anim.imagePreloader || anim.imagePreloader.loadedImages()) drawn();
       });
-      // The loop bundle CONTAINS the struct art — the still must hide or the
-      // sprite doubles (hideStructStill/showStructStill do exactly this).
-      setStillHidden(s.id, true);
+      anim.addEventListener('loaded_images', drawn);
       soundIdleStart(s);
     } catch (e) { /* no idle animation is not an error */ }
   }
@@ -3369,6 +3405,7 @@
     if (!a) return;
     try { a.destroy(); } catch (e) {}
     delete idleAnims[structId];
+    delete idleDrawn[structId];
     var mount = document.getElementById(domId('idle', structId));
     if (mount) mount.innerHTML = '';
     setStillHidden(structId, false);
@@ -3379,7 +3416,7 @@
    * sequence's completion calls syncStill itself. */
   function syncIdle(s) {
     if (!s || isAnimating(s.id)) return;
-    if (s.online === false || s.built === false || s.destroyed) stopIdle(s.id);
+    if (s.online === false || s.built === false || s.destroyed || s.hidden) stopIdle(s.id);
     else startIdle(s);
     syncStill(s.id);
   }
@@ -3392,7 +3429,9 @@
     var a = idleAnims[structId];
     if (a) {
       try { a.goToAndPlay(0); } catch (e) {}
-      setStillHidden(structId, true);
+      // A loop that has not been drawn yet keeps the still up; beginIdle's own
+      // wait takes it down when the art lands.
+      setStillHidden(structId, !!idleDrawn[structId]);
       var idleStruct = state.structsById[structId];
       if (idleStruct) soundIdleStart(idleStruct);
     } else {
@@ -4287,7 +4326,7 @@
     } else if (flipped(STATUS.HIDDEN)) {
       s.hidden = (status & STATUS.HIDDEN) !== 0;
       enqueue({ structId: sid, typeSlug: s.type_slug, names: [s.hidden ? 'STEALTH_ACTIVATE' : 'STEALTH_DEACTIVATE'], healthAfter: null,
-        onEnd: function () { repaintStruct(sid); if (state.pending) markTargets(); } });
+        onEnd: function () { repaintStruct(sid); syncIdle(s); if (state.pending) markTargets(); } });
     }
     if (flipped(STATUS.ONLINE)) {
       s.online = (status & STATUS.ONLINE) !== 0;
