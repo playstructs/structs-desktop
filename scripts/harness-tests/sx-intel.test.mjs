@@ -16,7 +16,7 @@ let w = await open('#lab');
 let d = w.document;
 check('the room is Intel with its four tabs (an object\'s page is no tab: it opens over the room in front)', d.querySelector('#workspace h1').textContent === 'Intel' && labels(w, '.sui-screen-nav-item').join(' ') === 'STATS TELEMETRY GRASS HISTORY');
 check('overview reads the snapshot once', calls(w, 'mcp_game_stats_snapshot').length === 1);
-check('overview shows the galaxy readings', /ACTS PER BLOCK12NOW/.test(text(w)) && /ACTIVE TODAY456PLAYERS · REPLICANTS TOO/.test(text(w)) && /ACTIVE THIS HOUR61PLAYERS/.test(text(w)) && /RAIDS7LIVE/.test(text(w)) && /STRUCTS DESTROYED TODAY1,912/.test(text(w)), text(w));
+check('overview shows the galaxy readings', /ACTS PER BLOCK12NOW/.test(text(w)) && /ACTIVE TODAY456PLAYERS/.test(text(w)) && /ACTIVE THIS HOUR61PLAYERS/.test(text(w)) && /RAIDS7LIVE/.test(text(w)) && /STRUCTS DESTROYED TODAY1,912/.test(text(w)), text(w));
 check('power is drawn in watts from milliwatts', /POWER DRAWN33\.0KW/.test(text(w)), text(w));
 check('a contest chip shows while a contest runs', /BESTBLITZ/.test(text(w)));
 check('the overview fills the room: nine charts, the week ones from the snapshot', d.querySelectorAll('#workspace .sx-sec').length === 9 && /ACTIVE TODAY456PLAYERS/.test(text(w)) && /STORED ORE · 7 DAYS87\.9KAT RISK/.test(text(w)) && /COMBAT \/ BLOCK3NOW/.test(text(w)), text(w));
@@ -565,7 +565,7 @@ check('the old trace route lands in settings', w.location.hash === '#settings/so
   snap.totals.live_1h = 653; snap.totals.live_24h = 759;
   const st = await open('#lab/stats', { mcp_game_stats_snapshot: snap });
   const cards = [...st.document.querySelectorAll('#workspace .sx-sec')], by = t => cards.find(x => x.textContent.startsWith(t)), foot = x => x.querySelector('[data-chart-scale]').textContent;
-  check('R3 D6: each activity card\'s figure is the last point of its own chart, so no peak is under its headline', /^ACTIVE THIS HOUR653PLAYERS · REPLICANTS TOO/.test(by('ACTIVE THIS HOUR').textContent) && /PEAK 653$/.test(foot(by('ACTIVE THIS HOUR'))) && /^ACTIVE TODAY759/.test(by('ACTIVE TODAY').textContent) && /PEAK 8,781$/.test(foot(by('ACTIVE TODAY'))) && !/PLAYERS ACTIVE · 7 DAYS|A DAY/.test(text(st)), by('ACTIVE THIS HOUR').textContent + ' | ' + by('ACTIVE TODAY').textContent);
+  check('R3 D6: each activity card\'s figure is the last point of its own chart, so no peak is under its headline', /^ACTIVE THIS HOUR653PLAYERS/.test(by('ACTIVE THIS HOUR').textContent) && /PEAK 653$/.test(foot(by('ACTIVE THIS HOUR'))) && /^ACTIVE TODAY759/.test(by('ACTIVE TODAY').textContent) && /PEAK 8,781$/.test(foot(by('ACTIVE TODAY'))) && !/PLAYERS ACTIVE · 7 DAYS|A DAY/.test(text(st)), by('ACTIVE THIS HOUR').textContent + ' | ' + by('ACTIVE TODAY').textContent);
   check('R3 D6: a chart says the stretch its rows really cover (18 days of samples are not "7 DAYS")', /^LAST 1[78] D/.test(foot(by('ACTIVE TODAY'))) && /^LAST \d+ D/.test(foot(by('ACTIVE THIS HOUR'))), foot(by('ACTIVE TODAY')) + ' | ' + foot(by('ACTIVE THIS HOUR')));
   check('R3: a chart\'s foot goes onto a second line before PEAK is clipped or leaves its card', [...st.document.querySelectorAll('[data-chart-scale]')].every(x => x.classList.contains('in-scale')) && /\.ln\.in-scale \{ flex-wrap: wrap/.test(css));
   /* D1/D2 + T4: what each Alpha figure counts; one name for one guild. */

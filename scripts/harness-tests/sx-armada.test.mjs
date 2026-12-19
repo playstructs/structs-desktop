@@ -56,7 +56,7 @@ check('the selected order shows its real readings', /COVERS8 REPLICANTS/.test(te
   for (const id of ['harvest', 'infuse', 'cluster_sign', 'raid']) {
     all(w, '[data-order=' + id + ']')[0].click(); await settle(w);
     const mark = all(w, '[data-order=' + id + ']')[0].lastChild, rowWord = mark.textContent, cardMark = card(id).querySelector('.sui-data-card-body > .ln:last-child').firstChild, cardWords = all(w, '.sui-badge', card(id)).map(b => b.textContent);
-    check('D-03 ' + id + ': the card says the row\'s state word, once, the same way, and no ON/OFF of its own', cardMark.textContent === rowWord && cardMark.className === mark.className && cardWords.length === (rowWord === 'RUNNING' ? 0 : 1) && !/\bON\b/.test(card(id).textContent.replace(/ ON 2-\d+/, '')), rowWord + ' / ' + card(id).textContent);
+    check('D-03 ' + id + ': the card says the row\'s state word, once, the same way, and no ON/OFF of its own (its TURN ON/OFF button is an act, not a state)', cardMark.textContent === rowWord && cardMark.className === mark.className && cardWords.length === (rowWord === 'RUNNING' ? 0 : 1) && !/\bON\b/.test([...card(id).childNodes].map(function said(n) { return n.nodeType === 3 ? n.textContent : n.matches && n.matches('[data-switch]') ? '' : [...n.childNodes].map(said).join(''); }).join('').replace(/ ON 2-\d+/, '')), rowWord + ' / ' + card(id).textContent);
   }
   all(w, '[data-order=harvest]')[0].click(); await settle(w); }
 check('T10, D-19: a blocked Raid says why, whole, in targets and causes (no engine words, no identifier, no quotes)', text(w).includes('RAID · 400 TARGETS · 353 TOO LITTLE ORE · 47 UNDER SCORE 35') && !/MIN_SCORE|_|DISPATCHABLE|GATES|SCORED/.test(text(w)) && !!ws(w).querySelector('.sui-message-inline-alert.ar-wrap.sui-mod-destructive'));
@@ -102,6 +102,27 @@ w = await open('#armada', { mcp_orders_status: { orders: [], counts: {}, held: [
 check('no orders: the empty state', /NO ORDERS YET/.test(text(w)));
 w = await open('#armada', { mcp_orders_status: () => { throw new Error('Order book offline'); } });
 check('orders unread: the failure in its own words, with a retry', /ORDER BOOK OFFLINE/.test(text(w)) && !!ctl(w, 'TRY AGAIN'));
+
+/* Owner 2026-12-19: the overview said Harvest was OFF and nothing on it turned Harvest on. Its panel carries the switch. */
+{ const n = await open('#armada');
+  const st0 = n.__FIX__.mcp_orders_status, cfg0 = n.__FIX__.mcp_config_bundle;
+  n.__FIX__.mcp_orders_status = a => { const s = JSON.parse(JSON.stringify(st0(a))); Object.assign(s.orders.find(o => o.id === 'harvest'), { state: 'holding', on: false, hold: null }); return s; };
+  n.__FIX__.mcp_config_bundle = a => { const b = JSON.parse(JSON.stringify(typeof cfg0 === 'function' ? cfg0(a) : cfg0)); b.loops.harvest.enabled = false; return b; };
+  await go(n, '#armada/roster'); await go(n, '#armada'); await settle(n, 60);
+  const card = n.document.querySelector('#workspace [data-card=harvest]'), on = card && card.querySelector('[data-switch=harvest]');
+  check('an Order that is off carries TURN ON on its overview panel', !!on && on.textContent.trim() === 'TURN ON' && on.className.includes('primary'), card ? card.textContent : text(n));
+  on.click(); await settle(n, 80);
+  const set = last(n, 'mcp_config_set');
+  check('TURN ON writes the loop with only its switch flipped', !!set && set.args.domain === 'loop' && set.args.payload.loop === 'harvest' && set.args.payload.config.enabled === true && set.args.payload.config.refine === true && set.args.payload.config.difficulty_threshold === 8, JSON.stringify(set && set.args));
+  const run = await open('#armada'), sw = run.document.querySelector('#workspace [data-card=harvest] [data-switch=harvest]');
+  check('a running Order carries TURN OFF instead', !!sw && sw.textContent.trim() === 'TURN OFF');
+  await go(run, '#armada/orders/harvest');
+  check('the Order\'s own page carries the same switch in its head', !!run.document.querySelector('#workspace [data-switch=harvest]'));
+  await go(run, '#armada/orders/patrol');
+  check('an Order with no switch of its own here gets none', !run.document.querySelector('#workspace [data-switch]'));
+  await go(run, '#armada/orders/cluster_sign');
+  { const d = run.document.querySelector('#workspace [data-switch=cluster_sign]'); check('an Order switched on another page carries the door to that switch, said as the act', !!d && /^TURN (ON|OFF) IN WORK$/.test(d.textContent.trim()) && /#cluster\/cluster$/.test(d.getAttribute('href') || ''), d ? d.outerHTML : ''); }
+}
 w.__FIX__.mcp_orders_status = { orders: [{ id: 'harvest', name: 'Harvest', room: 'industry', state: 'running', on: true, budget: { used: 1, limit: null, unit: 'acts/h' } }], held: [] };
 await press(w, 'TRY AGAIN');
 check('the retry reads again', /HARVESTRUNNING/.test(text(w)) && /LIMITNO LIMIT/.test(text(w)));

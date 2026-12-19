@@ -343,6 +343,30 @@
     return K.disable(b, !op);
   }
 
+  /* An Order's own switch as one button (owner 2026-12-19: the overview said OFF and nothing turned it on). It saves
+     exactly what the settings card's ON box saves (the same re-read, the same checks), flipping only `enabled`. A held
+     Order resumes instead (holdButton); an Order with no switch of its own here (Patrol, or one set on another page)
+     gets none. */
+  function switchButton(ctx, op, o, status) {
+    const spec = SETTINGS[o.id], on = o.state !== 'holding', combat = o.id === 'raid';
+    if (o.state === 'holding' && o.hold) return null;
+    /* An Order switched on another page (Infuse, Replicate, the Cluster's two) gets the door to that switch, said as the act. */
+    if (!spec && ELSEWHERE[o.id]) {
+      const d = K.btn((on ? 'TURN OFF IN ' : 'TURN ON IN ') + ELSEWHERE[o.id][0], on ? 'secondary' : 'primary', ELSEWHERE[o.id][1]);
+      d.dataset.switch = o.id;
+      return d;
+    }
+    if (!spec || !spec[0].includes('enabled')) return null;
+    const b = K.btn(on ? 'TURN OFF' : 'TURN ON', on ? 'secondary' : 'primary', () => saver(ctx, b, status, async () => {
+      const before = combat ? (await S.raidSettings()).config : await S.orderSettings(o.id);
+      const draft = { ...JSON.parse(JSON.stringify(before)), enabled: !on };
+      return combat ? S.saveRaidSettings(o.id, op, before, draft, ctx.alive) : S.saveOrderSettings(o.id, op, before, draft, ctx.alive);
+    })());
+    b.dataset.switch = o.id;
+    b.setAttribute('aria-label', (on ? 'Turn off ' : 'Turn on ') + o.name);
+    return K.disable(b, !op);
+  }
+
   /* What an act on many Orders stops: counted on its button, and shown on the rows while the button is under the pointer or the focus. */
   const standDownSet = st => st.orders.filter(o => o.spends_charge && o.state !== 'holding');
   const holdAllSet = st => st.orders.filter(o => o.state !== 'holding');
@@ -378,10 +402,11 @@
         const [limit, used] = budgetWords(sel);
         const cell = (k, v) => K.col(K.L(k, 'hint'), v && v.nodeType ? v : whole(v));
         const said = (sel.last_act && sel.last_act.words) || sel.waits || '';
+        const turned = K.col(), turn = switchButton(ctx, op, sel, turned) || (sel.state === 'holding' && sel.hold ? holdButton(ctx, op, sel, true) : null);
         const detail = K.sec(K.up(sel.name),
           K.grid(4, cell('COVERS', scopeWords(sel)), cell('LIMIT', limit), cell('THIS HOUR', used), cell('LAST ACT', lastAct(sel))),
           K.tight(stateMark(sel)[0], said ? read(said, 'hint') : null, K.sp(),
-            K.link('REVISIONS', '#armada/orders/revisions/' + sel.id), K.link('OPEN', '#armada/orders/' + encodeURIComponent(sel.id))));
+            K.link('REVISIONS', '#armada/orders/revisions/' + sel.id), K.link('OPEN', '#armada/orders/' + encodeURIComponent(sel.id)), turn, turned));
         detail.dataset.card = sel.id;
         /* What the picked Order did last, under it: the room below the list is its log. */
         const lines = fitRows(ctx, 400, 1), log = lines >= 4 ? K.sec(K.up(sel.name) + ' · ACTS', activity(ctx, sel, lines)) : null;
@@ -550,6 +575,7 @@
       /* #17: a blocked Raid says DOCTRINE once, as the button beside its alert; the header keeps TARGETS. */
       if (o.id === 'raid' || o.id === 'patrol') K.add(top, [K.link('TARGETS', '#armada/targets'), o.state === 'blocked' && o.id === 'raid' ? null : K.link('DOCTRINE', '#armada/orders/doctrine')]);
       top.append(K.link('REVISIONS', '#armada/orders/revisions/' + o.id));
+      { const sw = switchButton(ctx, op, o, status); if (sw) top.append(sw); }
       if (o.id === 'sweep') top.append(sweepButton(ctx, op, status));
       const hb = holdButton(ctx, op, o, true); if (hb) top.append(hb);
       const hour = st.last_hour && Array.isArray(st.last_hour.rows) ? st.last_hour.rows.find(r => r.id === o.id) : null;

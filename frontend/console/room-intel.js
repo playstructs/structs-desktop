@@ -273,12 +273,12 @@
         ringSpan = (rows => { const a = rows.find(r => r && fin(r.ts_ms)), z = rows.slice().reverse().find(r => r && fin(r.ts_ms)); return a && z && Number(z.ts_ms) > Number(a.ts_ms) ? 'LAST ' + K.span((Number(z.ts_ms) - Number(a.ts_ms)) / 1000) : count(rows.length, 'SAMPLE', 'SAMPLES'); }), blocks = 'LAST ' + int((s.series || []).length) + ' BLOCKS', wattText = v => K.watts(v).textContent;
       return [K.grid(3,
         card('ACTS PER BLOCK', int(last(ring(s, 'chain_tx'))), 'NOW', scaled(ring(s, 'chain_tx'), 'line', h, null, 'Chain acts per block', blocks)),
-        card('ACTIVE THIS HOUR', int(t.live_1h), 'PLAYERS · REPLICANTS TOO', scaled(hours.slice(-24).concat(fin(t.live_1h) ? [t.live_1h] : []), 'bars', h, null, 'Players active in the hour, sampled hourly', ringSpan(live.slice(-24)))),
+        card('ACTIVE THIS HOUR', int(t.live_1h), 'PLAYERS', scaled(hours.slice(-24).concat(fin(t.live_1h) ? [t.live_1h] : []), 'bars', h, null, 'Players active in the hour, sampled hourly', ringSpan(live.slice(-24)))),
         card('RAIDS', int(t.raids_active), 'LIVE NOW', scaled(ring(s, 'raids'), 'line', h, 'accent-destructive', 'Raids live at each block', blocks)),
         card('ALPHA SENDS / BLOCK', int(last(ring(s, 'transfers'))), 'NOW', scaled(ring(s, 'transfers'), 'line', h, 'accent-secondary', 'Alpha sends per block', blocks)),
         card('STRUCTS', short(t.structs_total), 'NOW', scaled(ring(s, 'structs'), 'line', h, null, 'Structs in the galaxy', blocks, short)),
         card('POWER DRAWN', K.watts(t.structs_draw), 'GALAXY', scaled(week(s, 'structs_load').length > 1 ? week(s, 'structs_load') : ring(s, 'draw'), 'line', h, null, 'Power drawn by structs', week(s, 'structs_load').length > 1 ? '7 DAYS' : blocks, wattText)),
-        card('ACTIVE TODAY', int(t.live_24h), 'PLAYERS · REPLICANTS TOO', scaled(days.concat(fin(t.live_24h) ? [t.live_24h] : []), 'line', h, null, 'Players active in the day, sampled hourly', ringSpan(live))),
+        card('ACTIVE TODAY', int(t.live_24h), 'PLAYERS', scaled(days.concat(fin(t.live_24h) ? [t.live_24h] : []), 'line', h, null, 'Players active in the day, sampled hourly', ringSpan(live))),
         card('STORED ORE · 7 DAYS', short(last(week(s, 'ore'))), 'AT RISK', scaled(week(s, 'ore'), 'line', h, 'text-warning', 'Stored ore over 7 days', '7 DAYS', short)),
         card('COMBAT / BLOCK', int(last(ring(s, 'combat'))), 'NOW', scaled(ring(s, 'combat'), 'bars', h, 'accent-destructive', 'Combat per block', blocks))),
       K.flow(K.L('PLAYERS KNOWN', 'hint'), K.L(int(t.players_known)), K.L('STRUCTS DESTROYED TODAY', 'hint'), K.L(int(t.destroyed_24h)), K.sp(), K.L('BLOCK ' + int(s.block_height), 'hint'))];
