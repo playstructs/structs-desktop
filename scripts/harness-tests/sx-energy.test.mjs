@@ -48,7 +48,7 @@ check('power D9: the LOAD tile names the part that is given out', /LOAD9\.2KW2\.
 check('power: load is grouped by behaviour', /2 PRODUCTIVE2\.6KWONLINE/.test(t) && /1 BAIT300W1 OFFLINE/.test(t), t);
 check('power: a dark player raises the offline view', /POWER DROPPED · 1 OFFLINE/.test(t) && /OFFLINE NOW/.test(t) && /VANTA-021/.test(t) && !/VANTA-021 1-273/.test(t) && /ASK THE GUILD/.test(t));
 check('power: the rental end is counted in time', /RENTAL ENDS IN 35 MIN/.test(t), t);
-check('power: infuse readings, Alpha with its mark', /ALPHA READY2,418g/.test(t) && /COMMISSION4%/.test(t) && /KEEP BACK500g/.test(t), t);
+check('power: infuse readings, Alpha with its mark', /ALPHA READY2\.41kg/.test(t) && /COMMISSION4%/.test(t) && /KEEP BACK500g/.test(t), t);
 {
   const big = await open('#energy/power', { ...PLAIN, terminal_energy: { ...w.__FIX__.terminal_energy, room: 5440, unit: 'replicant' } });
   const row = big.document.querySelector('#workspace .en-fits');
@@ -131,7 +131,7 @@ await press(w, 'DONE', float(w));
 check('infuse: reads again after signing', calls(w, 'mcp_infusions').length >= 2);
 await type(w, 'Alpha', 9000);
 check('infuse: a refusal is shown in the backend words and blocks the act', /THAT IS 9000 BUT THIS PLAYER HOLDS 2418 OF LIQUID ALPHA/.test(text(w)) && btn(w, 'INFUSE 9,000g').hasAttribute('aria-disabled'), text(w));
-check('infuse: holdings and pending are listed, a generator\'s Alpha lost if it is destroyed', /INFUSED · 2 · COMING BACK 1 · BY ITSELF ON · KEEPS 500 BACK/.test(text(w)) && /TAKE BACK/.test(text(w)) && /FIELD GENERATOR5-23003,350g6\.7KWBURNED · LOST IF DESTROYED/.test(text(w)) && /COMING BACK FROM 3-122gIN 4 DKEEP IT IN/.test(text(w)) && /REACTOR 3-40 JAILED/.test(text(w)), text(w));
+check('infuse: holdings and pending are listed, a generator\'s Alpha lost if it is destroyed', /INFUSED · 2 · COMING BACK 1 · BY ITSELF ON · KEEPS 500 BACK/.test(text(w)) && /TAKE BACK/.test(text(w)) && /FIELD GENERATOR5-23003\.35kg6\.7KWBURNED · LOST IF DESTROYED/.test(text(w)) && /COMING BACK FROM 3-122gIN 4 DKEEP IT IN/.test(text(w)) && /REACTOR 3-40 JAILED/.test(text(w)), text(w));
 await press(w, 'KEEP IT IN'); await settle(w, 60);
 check('keep it in: the backend checks the jail and the cap first', last(w, 'mcp_infusion_preview').op === 'cancel' && last(w, 'mcp_infusion_preview').destinationId === '3-12' && last(w, 'mcp_infusion_preview').amountUalpha === 2000000 && /ROOM UNDER ITS CAP5,000g→4,998g/.test(ftext(w)), ftext(w));
 await signT(w, 'KEEP IT IN');
@@ -241,7 +241,7 @@ check('infuse: failure state', /PRIMARY IDENTITY NOT SYNCED YET/.test(text(w)));
   const n = await open('#energy/power', { terminal_energy: { ...w.__FIX__.terminal_energy, own_mw: 0, shared_mw: 5000, draw_mw: 25000, headroom_mw: -20000, supply_mw: 5000, substation: { id: '4-3', connections: 4852 } } });
   const nt = text(n);
   check('newer player: what powers you, what you draw, that you are off, and nothing of your own', /YOUR POWER5WSHARE OF 4-3/.test(nt) && /YOU DRAW25W/.test(nt) && /YOU AREOFFLINESHORT 20W/.test(nt) && /YOUR OWN0WNOTHING INFUSED/.test(nt), nt);
-  check('newer player: 1 KW, every way, each with its cost and what you get', /1\.0KW, EVERY WAY/.test(nt) && /INFUSE1\.1gONCE1\.0KW · ALL YOURSINFUSE/.test(nt) && /ASK THE GUILDFREEAN OFFICER DECIDESASK/.test(nt) && /RENT682gAN HOUR0\.2W · 4,852 SHARE ITMARKET/.test(nt) && /GENERATORNONE OF YOURS/.test(nt), nt);
+  check('newer player: 1 KW, every way, each with its cost and what you get', /1\.0KW, EVERY WAY/.test(nt) && /INFUSE1\.10gONCE1\.0KW · ALL YOURSINFUSE/.test(nt) && /ASK THE GUILDFREEAN OFFICER DECIDESASK/.test(nt) && /RENT682gAN HOUR0\.2W · 4,852 SHARE ITMARKET/.test(nt) && /GENERATORNONE OF YOURS/.test(nt), nt);
   // R4 #27: the fact first (offline, by how much), then the two figures that make it.
   check('newer player R4 #27: YOU ARE OFFLINE leads, then YOUR POWER and YOU DRAW', [...n.document.querySelectorAll('#workspace .sx-stat')].slice(0, 4).map(b => b.firstChild.textContent).join('|') === 'YOU ARE|YOUR POWER|YOU DRAW|YOUR OWN', nt);
   check('newer player: where your power comes from', /WHERE YOUR POWER COMES FROM/.test(nt) && /4-3 SHARE5WSHARED BY 4,852/.test(nt) && calls(n, 'terminal_market').length === 1, nt);
@@ -684,7 +684,7 @@ w = await open('#energy/market');
 t = text(w);
 check('market: each rate has its unit beside it, in whole coins per KW per block', /TIDEWRIGHT1g4\.0KW/.test(t) && /CINDER WORKS2 TIDE12\.5KW/.test(t) && /\[OH\] 1-1701 BLEEP864W/.test(t) && !/\bEEP\b|\bIDE\b/.test(t), t);
 check('market: terms are lengths of time written one way', /9 MIN TO 7 H/.test(t) && /9 MIN TO 1 D/.test(t) && /9 MIN TO 61 D/.test(t) && !/9M–|–7H/.test(t), t);
-check('market: the day price is one currency down the column, Alpha, marked on every figure', /TIDEWRIGHT1g4\.0KW9 MIN TO 7 H16,364g/.test(t) && /CINDER WORKS2 TIDE12\.5KW9 MIN TO 1 D39,125g/.test(t) && /\[OH\] 1-1701 BLEEP864W9 MIN TO 61 D309mg/.test(t), t);
+check('market: the day price is one currency down the column, Alpha, marked on every figure', /TIDEWRIGHT1g4\.0KW9 MIN TO 7 H16\.36kg/.test(t) && /CINDER WORKS2 TIDE12\.5KW9 MIN TO 1 D39\.12kg/.test(t) && /\[OH\] 1-1701 BLEEP864W9 MIN TO 61 D309mg/.test(t), t);
 // R3 Fix 7 (keeper provider_cache.go AgreementVerify: capacity > substation.GetAvailableCapacity() is refused): an offer's UP TO is what its
 // station can still give, never the larger figure it advertises; OPEN POWER is the sum of those, each station once.
 check('market Fix 7: UP TO is held to what the offer\'s station can give (1 MW advertised, 864 W there)', w.__FIX__.terminal_market.providers.find(p => p.id === '10-14').provider.capacity_max === 1000000000 && /\[OH\] 1-1701 BLEEP864W/.test(t) && !/1\.0MW/.test(t.split('YOU RENT')[0]), t);
@@ -693,10 +693,10 @@ check('market: a seller with no name shows the guild tag and the id', /\[OH\] 1-
 // Fix-first 4: the backend's summary is over every offer on the chain (its lowest is another guild's guild-only offer, its
 // median the player's own); the tiles are worked from the offers in the rent list, each restated in Alpha per KW per day.
 check('market 4: the fixture summary is the live shape (cheapest is guild-only, median is the player\'s own)', w.__FIX__.terminal_market.best_alpha_per_kw_day < 0.01 && w.__FIX__.terminal_market.median_alpha_per_kw_day === 8151);
-check('market 4: LOWEST and MEDIAN are of what can be rented, and say so', /FOR RENT3OF 5 OFFERS/.test(t) && /LOWEST309mgA KW, A DAY/.test(t) && /MEDIAN16,364gA KW, A DAY/.test(t) && /OPEN POWER17\.4KWFOR RENT/.test(t) && !/5\.46mg/.test(t.split('ORDER')[0]) && !/8,151g/.test(t.split('ORDER')[0]), t.slice(0, 300));
+check('market 4: LOWEST and MEDIAN are of what can be rented, and say so', /FOR RENT3OF 5 OFFERS/.test(t) && /LOWEST309mgA KW, A DAY/.test(t) && /MEDIAN16\.36kgA KW, A DAY/.test(t) && /OPEN POWER17\.4KWFOR RENT/.test(t) && !/5\.46mg/.test(t.split('ORDER')[0]) && !/8\.15kg/.test(t.split('ORDER')[0]), t.slice(0, 300));
 {
   const two = await open('#energy/market', { terminal_market: { ...w.__FIX__.terminal_market, providers: w.__FIX__.terminal_market.providers.filter(p => p.id !== '10-9') } });
-  check('market 4: an even count takes the middle of the two', /LOWEST309mg/.test(text(two)) && /MEDIAN8,182g/.test(text(two)), text(two).slice(0, 300));
+  check('market 4: an even count takes the middle of the two', /LOWEST309mg/.test(text(two)) && /MEDIAN8\.18kg/.test(text(two)), text(two).slice(0, 300));
   const none = await open('#energy/market', { terminal_market: { ...w.__FIX__.terminal_market, providers: w.__FIX__.terminal_market.providers.filter(p => ['10-31', '10-11'].includes(p.id)) } });
   check('market 4: with nothing to rent there is no price, though the chain has offers', /FOR RENT0OF 2 OFFERS/.test(text(none)) && /LOWEST—/.test(text(none)) && /MEDIAN—/.test(text(none)), text(none).slice(0, 300));
 }
@@ -871,7 +871,7 @@ check('offers: empty and unread states each in their place', /NOTHING OFFERED/.t
 /* ── An offer: its ONE page ── */
 w = await open('#energy/offers/10-31');
 t = text(w);
-check('an offer: the old route is its page over Market, terms locked where the chain fixes them', w.location.hash === '#energy/offers/@10-31' && tab(w) === 'MARKET' && /OFFER 10-31OFFERONNORTH RING4-12· BYYOUOPENEARNED, NOT COLLECTED1,840g/.test(t) && /KW · BLOCK2gKW · DAY32,727gA RENTAL1\.0KW TO 5\.0KWTERM9 MIN TO 7 HRENTER ENDS0%YOU END0%WHO MAY RENTANYONE/.test(t), t);
+check('an offer: the old route is its page over Market, terms locked where the chain fixes them', w.location.hash === '#energy/offers/@10-31' && tab(w) === 'MARKET' && /OFFER 10-31OFFERONNORTH RING4-12· BYYOUOPENEARNED, NOT COLLECTED1,840g/.test(t) && /KW · BLOCK2gKW · DAY32\.72kgA RENTAL1\.0KW TO 5\.0KWTERM9 MIN TO 7 HRENTER ENDS0%YOU END0%WHO MAY RENTANYONE/.test(t), t);
 check('an offer: what its station can still give, the safe part, and who rents', /THE CHAIN'S LIMIT7\.0KWSAFE3\.1KWON IT4EACH GETS1\.5KW/.test(t) && /RENTERS · 1 · 2\.0KW/.test(t) && /1-772\.0KW15 H11-41/.test(t) && /ACTIONSCOLLECTSIZES · TERMWHO MAY RENTEND OFFER/.test(t), t);
 await press(w, 'COLLECT');
 check('collect: previewed, then a ticket in place', last(w, 'terminal_provider_preview').action === 'withdraw' && /COLLECTS1,840g/.test(ftext(w)) && calls(w, 'terminal_provider_action').length === 0, ftext(w));
@@ -970,7 +970,7 @@ check('an unknown agreement says so', /AGREEMENT NOT FOUND/.test(text(w)));
 {
   const both = hash => boot({ hash, rooms: ['energy', 'assets'], fixtures: ['energy', 'assets'] });
   let v = await both('#energy/vault');
-  check('vault: the old route opens Assets ▸ Holdings', /^#assets(\/holdings)?$/.test(v.location.hash) && tab(v) === 'HOLDINGS' && /240,402\.039988g/.test(text(v)), v.location.hash + ' ' + text(v).slice(0, 120));
+  check('vault: the old route opens Assets ▸ Holdings', /^#assets(\/holdings)?$/.test(v.location.hash) && tab(v) === 'HOLDINGS' && /240\.40kg/.test(text(v)), v.location.hash + ' ' + text(v).slice(0, 120));
   v = await both('#energy/vault/to/1-1204');
   check('vault/to/<id>: opens Send with the recipient kept', v.location.hash === '#assets/send/to/1-1204' && tab(v) === 'SEND' && /TOSABLE 1-1204/.test(text(v)), v.location.hash + ' ' + text(v).slice(0, 160));
   v = await both('#energy/transfers');

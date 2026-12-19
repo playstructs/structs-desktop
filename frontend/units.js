@@ -127,7 +127,9 @@
    *   gramsParts(ualpha, opts)    {value, unit} of the same, for a unit drawn apart
    *   fmtGramsOfAlpha(alpha, o)   the same, from a figure in WHOLE Alpha (= grams)
    *   parseGrams(text)            what a player typed (grams; "1.5kg", "250mg") → ualpha
-   *   gramsInText(text)           "SEND 25α TO 3.51Kα" → "SEND 25g TO 3.51kg"
+   *   gramsInText(text)           "SEND 25α TO 3.51Kα" → "SEND 25g TO 3.51kg"; "92,923α" → "92.92kg"
+   *   gramsInText(text, {exact})  a figure written whole is said exactly: "1,234α" → "1,234g"
+   *                               (what a person typed: chat prose; tickets, inputs, LEAVES lines)
    *
    * The unit's case is part of it: Mg (megagram) is never mg (milligram).
    */
@@ -217,19 +219,21 @@
 
   /* Text that still carries the α mark (a backend string, an old row): every
      "<figure>[unit]α" becomes grams. Scales: K/M/B/T thousand…trillion (the old
-     "Kα" rung was a thousand Alpha), m milli, μ micro. The figure was already a
-     reading, so it is written as one ("1,200α" → "1.20kg", "25α" → "25g"). */
+     "Kα" rung was a thousand Alpha), m milli, μ micro. A label, tile or cell is a
+     reading ("92,923α" → "92.92kg", "25α" → "25g"). Exactness is the caller's
+     choice: with {exact: true} a figure written whole keeps every digit ("1,234α"
+     → "1,234g": a player's own words in chat); one already shortened ("3.51Kα")
+     is a reading either way. */
   var ALPHA_FIG = /(^|[^\w.])([-\u2212+]?)(\d[\d,]*(?:\.\d+)?|\.\d+)\s?([KkMBTm\u03bc\u00b5u]?)\s?[\u03b1\u0391](?![A-Za-z\u0391-\u03c9])/g;
   var FIG_SCALE = { '': [1n, 1n], K: [1000n, 1n], k: [1000n, 1n], M: [1000000n, 1n], B: [1000000000n, 1n], T: [1000000000000n, 1n],
     m: [1n, 1000n], '\u03bc': [1n, 1000000n], '\u00b5': [1n, 1000000n], u: [1n, 1000000n] };
-  function gramsInText(text) {
-    var s = String(text == null ? '' : text);
+  function gramsInText(text, opts) {
+    var s = String(text == null ? '' : text), exact = !!(opts && opts.exact);
     if (!/[\u03b1\u0391]/.test(s)) return s;
     return s.replace(ALPHA_FIG, function (all, lead, sign, fig, pre) {
       var u = microOfAlpha(fig), sc = FIG_SCALE[pre];
       if (u == null || !sc) return all;
-      /* A figure written whole ("1,234α", a player's own words) is said exactly; one already shortened ("3.51Kα") stays a reading. */
-      var p = partsOfMicro(u * sc[0] / sc[1], pre ? {} : { exact: true });
+      var p = partsOfMicro(u * sc[0] / sc[1], exact && !pre ? { exact: true } : {});
       return lead + (p.value === '0' ? '' : sign) + p.value + p.unit;
     });
   }

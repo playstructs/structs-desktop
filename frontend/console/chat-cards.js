@@ -552,7 +552,11 @@
       if (pid && !pc && PLAYER.test(pid)) ctx.refsFor([pid]).then(n => { if (n) bump(); }).catch(() => {});
       return sideOfPlayer(pid, pc && pc.guild_id, owner && owner.tag);
     }
-    const ownerName = owner => (owner && owner.id ? K.up(ctx.nameOf(owner.name || owner.id, owner.id)) : '');
+    /* M6 (real-app r1): a player is said by name wherever one is known (the conversation's own book of names, then
+       their card), the id only when none is: "1-170'S OFFER" read as a number where "TERN'S OFFER" was meant. */
+    const personName = pid => { if (!PLAYER.test(pid || '')) return ''; const n = (ctx.personName && ctx.personName(pid)) || (card0(pid) || {}).title || ''; return n && n !== pid ? n : ''; };
+    const saidAs = (name, pid) => ctx.nameOf((name && name !== pid ? name : '') || personName(pid) || pid, pid);
+    const ownerName = owner => (owner && owner.id ? K.up(saidAs(owner.name, owner.id)) : '');
     const joinedHere = () => ctx.joined() && !ctx.thread;
     const pingAbout = id => ['PING ABOUT IT', () => ctx.ping('status', id)];
 
@@ -568,7 +572,7 @@
       /* Ours when the raiding fleet is yours: the race says so, else the raider is you. */
       const ours = () => { const r = race(), s = snap(); return !!((r && r.raider && r.raider.ours) || (s && s.raider_id && s.raider_id === me())); };
       const why = () => { const s = snap(); if (!s || s.owner_defenses_secure !== false) return null; return s.simraid && s.simraid.defender_fleet_away ? 'FLEET AWAY' : 'CMD SHIP DOWN'; };
-      const raider = () => { const s = snap(); return s && s.raider_id ? (s.raider_id === me() ? 'YOU' : K.up(ctx.nameOf(s.raider_name || s.raider_id, s.raider_id))) : ''; };
+      const raider = () => { const s = snap(); return s && s.raider_id ? (s.raider_id === me() ? 'YOU' : K.up(saidAs(s.raider_name, s.raider_id))) : ''; };
       /* Why it is open is an opening when the planet is theirs (teal), our own trouble when it is ours or a mate's. */
       const whyTone = () => (side() === 'them' ? 'primary' : 'warning');
       const raidWord = () => (raider() === 'YOU' ? 'YOUR RAID' : raider() ? raider() + ' RAIDING' : ours() ? 'OUR RAID' : 'RAIDED');
@@ -846,7 +850,7 @@
         }
         paint();
         Shell.ticket({ title: 'Rent power', verb: 'RENT', w: 340,
-          rows: [['PROVIDER', id], owner.id ? ['FROM', K.up(ctx.nameOf(owner.name || owner.id, owner.id))] : null, ['CAPACITY', capRow], ['BLOCKS', blkF], ['', wrong], ['LASTS', lastsN], ['LANDS ON', whereN], ['TOTAL', totalN], ['YOU HAVE', haveN],
+          rows: [['PROVIDER', id], owner.id ? ['FROM', ownerName(owner)] : null, ['CAPACITY', capRow], ['BLOCKS', blkF], ['', wrong], ['LASTS', lastsN], ['LANDS ON', whereN], ['TOTAL', totalN], ['YOU HAVE', haveN],
             ['SIGNS', 'TWICE: RENT, THEN CONNECT']],
           sign: async () => {
             const capacity = mw(), duration = f.dur, onto = land();
@@ -980,7 +984,7 @@
         card: () => {
           const out = [];
           for (const r of p.refs || []) { const c = card0(r.id); out.push(K.tight(K.L(K.up(r.kind), 'hint'), K.L(K.up(c ? ctx.refTitle(c, r.id) : r.id)), K.sp(), K.link('OPEN', () => Shell.dossier(r.id)))); }
-          for (const r of p.comparison || []) out.push(K.kv(K.up((ctx.idText(r.player_id) || ctx.nameOf('', r.player_id)) + (r.order_name ? ' · ' + r.order_name : '')), K.up(r.outcome || '—')));
+          for (const r of p.comparison || []) out.push(K.kv(K.up((personName(r.player_id) ? saidAs('', r.player_id) : ctx.idText(r.player_id) || ctx.nameOf('', r.player_id)) + (r.order_name ? ' · ' + r.order_name : '')), K.up(r.outcome || '—')));
           const a = act();
           if (a) out.push(put(el('div', 'cc-actrow'), put(el('div', 'cc-planwrap'), plan(a[0] + (sid ? ' · ' + sub() : ''), a[1], { icon: a[0] === 'WATCH' ? 'detected' : 'link-out', mod: a[0] === 'WATCH' ? 'primary' : 'secondary' }))));
           return out;
@@ -1001,7 +1005,7 @@
       const hname = () => (PLANET.test(home || '') ? place(home) : '');
       const attacker = () => { const c = raid.attacker && card0(raid.attacker); return raid.attacker ? K.up(ctx.nameOf(c ? c.title : raid.attacker, raid.attacker)) : ''; };
       const claim = () => { const r = rally(); return r && r.claim ? r.claim : null; };
-      const taken = () => { const c = claim(); if (!c) return null; return c.player === me() || c.player === acct().player_id ? 'YOURS · YOU HOLD THE SLOT' : 'TAKEN BY ' + K.up(ctx.nameOf(c.name || c.player, c.player)); };
+      const taken = () => { const c = claim(); if (!c) return null; return c.player === me() || c.player === acct().player_id ? 'YOURS · YOU HOLD THE SLOT' : 'TAKEN BY ' + K.up(saidAs(c.name, c.player)); };
       const total = () => { const r = rally(); return r && r.tally && Number.isFinite(Number(r.tally.total)) ? Number(r.tally.total) : null; };
       const mine = key2 => { const r = rally(); return !!r && (Array.isArray(r.my_answers) ? r.my_answers.includes(key2) : r.mine === key2); };
       const status = el('div', 'cc-status');
@@ -1134,6 +1138,17 @@
         menu: () => [['THE CLUSTER', () => nav('#cluster/cluster')], ['OPEN ' + objName(), () => Shell.dossier(w.object)]].concat(w.target ? [['WATCH ' + target(), () => Shell.map(w.target)]] : []),
       });
     }
+    /* The battle's sides and, once it is stale, how long ago it was posted: "9 V 9 · 71 DAYS AGO", one line whose "·"
+       is a real dot that never starts or ends a line (dotted). */
+    function simRead(f, oldTs) {
+      const sides = Array.isArray(f.units) ? f.units.join(' V ') : '';
+      const days = oldTs ? Math.floor((Date.now() - oldTs) / 86400000) : 0, age = oldTs ? (days >= 1 ? days + (days === 1 ? ' DAY AGO' : ' DAYS AGO') : K.agoWords(oldTs)) : '';
+      if (!sides && !age) return null;
+      if (!age) return K.L(sides, null);
+      const l = dotted([sides, age], null, true); l.classList.add('cc-simread'); fitDown(l, [], () => false); return l;
+    }
+    /* STALE is a state, not yours: the plain hint tone, never teal. */
+    function stale(badge, old) { if (old) badge.classList.add('cc-badge-plain'); return badge; }
     /* A battle: its state as Sim lists it (W3), OPEN reads it and offers the roles. */
     function simUnit(m) {
       const f = m.sim, key = m.event_id + '|sim', room = ctx.room(), out0 = f.outcome;
@@ -1158,7 +1173,7 @@
       const node = unit(ctx, {
         key, kind: 'sim', cardKind: 'sim', live: false,
         chip: () => ({ tile: glyph('smart-weapon', '', 40, 'Battle'), small: glyph('smart-weapon', '', 32, 'Battle'), name: f.name || 'BATTLE', sub: (f.kind === 'result' ? 'RESULT' : f.kind === 'invite' ? 'INVITE' : 'CHALLENGE') + ' · ' + K.up(f.difficulty || '—'),
-          read: put(el('span', 'cc-res'), Array.isArray(f.units) ? K.L(f.units.join(' V '), null) : null, old ? K.L(K.ago(Number(m.ts)) + ' OLD', 'hint') : null, K.B(stateOf[0], stateOf[1])), verb: st.view ? null : openBtn() }),
+          read: put(el('span', 'cc-res'), simRead(f, old ? Number(m.ts) : 0), stale(K.B(stateOf[0], stateOf[1]), old)), verb: st.view ? null : openBtn() }),
         card: () => {
           /* (The rules are said once, on the head's sub-line: CHALLENGE · HARD.) */
           const out = [props(Array.isArray(f.units) ? res('smart-weapon', f.units.join(' V '), null, 'units') : null)];

@@ -438,3 +438,70 @@
   };
   if (!has('mcp_ticket_sign')) F.mcp_ticket_sign = a => ({ ok: true, key: a.act + '-1', result: { words: 'Sent ' + words(a.args.denom || 'ualpha', Number(a.args.to[0].amount)) + ' to ' + (names[a.args.to[0].player] || a.args.to[0].player) }, steps: [{ msg: a.act, done: true }], line: {} });
 })();
+/* Real-app review, round 1 (.claude/canvas-desktop-sui/REAL_APP_R1.md): what the owner's real account had that the
+   sample data never did. Switched on by `real_scene: true` in a test's `fix`, or `?real=1` on the harness page.
+     M4  a quiet room whose tail is joins, one a day apart for weeks (#QUIET WATCH)
+     M5  an invitation with no name (an older app named it by its raw id), and a DM invitation (who asked)
+     M6  a power offer whose owner the card names by id only (1-170): the name comes from their own card
+     M8  fourteen treasuries you sign for, most of them empty, one long name, one holding 211.76kg
+     M10 who may do what to whom: `real_role` member | mod | officer (unset: mod and officer at once). In #QUIET WATCH
+         your power is 50 as a mod (Tern 0 under you, Ilex 50 beside you); your guild's levers let an officer invite
+         and remove; you are rank 2, Tern rank 5 (under you), Ilex rank 1 (over you); Sable serves another guild. */
+(function () {
+  'use strict';
+  if (typeof window.__FIXTURE__ === 'function') return;
+  const F = window.__FIX__, M = window.__MSG__, HS = M.HS, now = Date.now(), min = 60000, day = 1440;
+  const on = () => !!F.real_scene || /[?&]real=1(?:&|$)/.test((window.location && window.location.search) || '');
+  const role = () => F.real_role || 'both', isMod = () => role() === 'mod' || role() === 'both', isOfficer = () => role() === 'officer' || role() === 'both';
+  const face = head => JSON.stringify({ background: 2, arms: 1, body: 2, neck: 1, head });
+  const TERN = { id: '1-61', name: 'Tern', tag: 'OH', pfp: face(1) }, ILEX = { id: '1-322', name: 'Ilex', tag: 'OH', pfp: face(3) }, YOU = { id: '1-194', name: 'Marrow', tag: 'OH', pfp: face(4) };
+  const TRENDY = { id: '1-303', name: 'Trendy', tag: 'OH', pfp: null }, JAFLIN = { id: '1-4511', name: 'Jaflin', tag: 'OH', pfp: null }, THAV = { id: '1-4600', name: 'Thav', tag: 'OH', pfp: null }, T26 = { id: '1-5821', name: 'T2610152226', tag: 'OH', pfp: null };
+  const quiet = M.room('quiet', 'Quiet Watch', 'local', { canonical_alias: '#quiet-watch:' + HS, topic: 'North side, nights', members: 9, unread: 0, my_power: 50 });
+  const lines = [
+    M.msg('q1', TERN, 'Anyone on the north side tonight?', 60 * day),
+    M.msg('q2', ILEX, 'Spare power going cheap: 10-170', 50 * day),
+    M.msg('q3', TRENDY, 'joined', 40 * day, { kind: 'event' }), M.msg('q4', JAFLIN, 'joined', 30 * day, { kind: 'event' }),
+    M.msg('q5', THAV, 'joined', 20 * day, { kind: 'event' }), M.msg('q6', T26, 'joined', 3 * day, { kind: 'event' }),
+  ];
+  /* M5: an older app named an invitation by its raw id; the app now calls it "Untitled room". */
+  const RAW = '!0l-71TrNvmMF4KwVD9Bwyy7dvuUd7NJ6Tu8n15cShAg';
+  const invites = [M.room('raw', RAW, 'invite', { room_id: RAW, joined: false, invited: true, members: 0 }),
+    M.room('dminv', 'Reactin', 'invite', { joined: false, invited: true, invited_by: 'Reactin', player_id: '1-195', members: 0 })];
+  invites[0].room_id = RAW; invites[0].name = RAW;
+  const REFS = {
+    '10-170': { id: '10-170', kind: 'provider', icon: 'icon-transfers', title: 'Provider 10-170', subtitle: 'Power offer', rows: [{ label: 'Rate', value: '1 ualpha / mW / block' }],
+      owner: { id: '1-170' }, policy: 'openMarket', provider: { rate_amount: 1, rate_denom: 'ualpha', denom_label: 'ualpha', capacity_min: 250000, capacity_max: 3200000, duration_min: 1000, duration_max: 10000, open: true }, actions: [] },
+    '1-170': { id: '1-170', kind: 'player', icon: 'icon-member', title: 'Zarnoff', subtitle: '[OH] PID #1-170', pfp_attrs: null, rows: [], planet_id: '2-170', fleet_id: '9-170', actions: [] },
+  };
+  /* M8: fourteen treasuries. */
+  const T = (id, name, ualpha) => ({ guild_id: id, name, owner: '1-194', owner_name: 'Marrow', role: 'owner', vault_ualpha: ualpha, signs_as: { id: '1-194', words: 'Marrow · 1-194 · founder' }, vault_tokens: '0', token_denom: 'uguild.' + id, assets: [{ denom: 'ualpha', amount: String(ualpha), sendable: true, exponent: 6, display_name: 'Alpha' }] });
+  const STORES = { guilds: [T('0-1', 'Orbital Hydro', 12400000000), T('0-31', 'Kilgore Crabla Guild of the Very Long Name', 211766039988), T('0-32', 'Huabing', 891980000),
+    ...['Anon', 'Bad', 'Gns', 'Mad', 'Rc', 'Rekt', 'Seiken', 'Sloth', 'Sneaky', 'Techno', 'Uju'].map((n, i) => T('0-4' + i, n, 0))] };
+  /* M10 */
+  const members = [{ user_id: M.ME, player_id: '1-194', name: 'Marrow', is_self: true, presence: { state: 'online' } }, { user_id: '@1-61:' + HS, player_id: '1-61', name: 'Tern', is_self: false, presence: { state: 'online' } }, { user_id: '@1-322:' + HS, player_id: '1-322', name: 'Ilex', is_self: false, presence: { state: 'online' } }, { user_id: '@1-1204:matrix.tw.test', player_id: '1-1204', name: 'Sable', is_self: false, presence: { state: 'offline' } }];
+  const levels = () => ({ users: { ['@1-322:' + HS]: 50, [M.ME]: isMod() ? 50 : 0 }, users_default: 0, kick: 50, ban: 50, invite: 0, redact: 50 });
+  const SCENE = {}, seen = {};
+  const wrap = (name, scene) => { SCENE[name] = scene; seen[name] = F[name]; };
+  const core = window.__TAURI__ && window.__TAURI__.core, door = core && core.invoke;
+  if (door) core.invoke = (command, args) => {
+    if (!on() || !SCENE[command] || F[command] !== seen[command]) return door.call(core, command, args);
+    window.__CALLS__.push({ command, args: args || {} });
+    try { return Promise.resolve(SCENE[command](args || {}, F[command])); } catch (e) { return Promise.reject(e); }
+  };
+  const clone = v => JSON.parse(JSON.stringify(v));
+  const call = (prev, a) => { if (prev === undefined) throw new Error('No sample data'); return typeof prev === 'function' ? prev(a) : clone(prev); };
+  const q = () => Object.assign(clone(quiet), { my_power: isMod() ? 50 : 0 });
+  wrap('matrix_rooms', (a, prev) => { const r = call(prev, a); if (a.guildId === '0-1') { r.rooms = r.rooms.concat([q()], clone(invites)); r.activity = Object.assign({}, r.activity, M.activityOf({ [quiet.room_id]: lines })); } return r; });
+  wrap('matrix_timeline', (a, prev) => (a.roomId === quiet.room_id ? clone({ room: q(), messages: lines, seen: null }) : call(prev, a)));
+  wrap('matrix_refs', (a, prev) => { const base = call(prev, a), got = (base && base.refs) || []; return { refs: got.concat((a.ids || []).filter(id => REFS[id] && !got.some(c => c.id === id)).map(id => clone(REFS[id]))) }; });
+  wrap('matrix_room_roles', (a, prev) => (a.roomId === quiet.room_id ? { levels: levels(), create: { sender: '@1-9:' + HS }, actor: M.ME, actor_membership: 'join', room_id: a.roomId } : call(prev, a)));
+  wrap('matrix_members', (a, prev) => (a.roomId === quiet.room_id ? { members: clone(members) } : call(prev, a)));
+  wrap('mcp_alpha_stores', () => clone(STORES));
+  wrap('terminal_guild_admin_overview', a => ({ ok: true, guild_id: a.guildId || '0-1', name: 'Orbital Hydro', owner: '1-1', levers: { invite: { ok: isOfficer(), why: isOfficer() ? null : 'needs membership' }, kick: { ok: isOfficer(), why: isOfficer() ? null : 'needs membership' } }, entry_rank: 101 }));
+  wrap('terminal_guild_members', a => ({ guild_id: a.guildId || '0-1', members: [{ player_id: '1-194', name: 'Marrow', rank: 2 }, { player_id: '1-61', name: 'Tern', rank: 5 }, { player_id: '1-322', name: 'Ilex', rank: 1 }] }));
+  wrap('mcp_player_profile', a => ({ entity: { Player: { id: a.player, guildId: a.player === '1-1204' ? '0-7' : '0-1', planetId: '2-' + String(a.player).slice(2), substationId: '4-1' } } }));
+  wrap('terminal_guild_admin_preview', a => ({ ok: true, guild_id: a.guildId, action: a.action, target: a.args && a.args.player, signed_as: { player_id: '1-194' }, payload: {}, warnings: [], impact: {} }));
+  wrap('terminal_guild_admin', a => ({ ok: true, tx: 'ABCDEF0123456789', guild_id: a.guildId, action: a.action }));
+  wrap('matrix_membership', a => ({ ok: true, room_id: a.roomId, user_id: a.userId, action: a.action }));
+  window.__REAL__ = { quiet, lines, invites, RAW, STORES, REFS };
+})();

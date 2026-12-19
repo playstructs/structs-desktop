@@ -62,7 +62,7 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   check('an edited message says so', /EDITED/.test(d.querySelector('[data-event="$g5"]').textContent));
   check('a removed message leaves a line', /MESSAGE REMOVED/.test(d.querySelector('[data-event="$g6"]').textContent));
   check('a ping lands as its card', /NEED POWER/.test(d.querySelector('[data-card="ping"]').textContent) && /NORTH RING/.test(d.querySelector('[data-card="ping"]').textContent) && /use Dockside/.test(d.querySelector('[data-card="ping"]').textContent));
-  check('who has seen your last message is shown', /SEEN BY ILEX, TERN/.test(g));
+  check('a channel never says who has seen your last message', !/SEEN BY/.test(g));
   check('the side column reads who is here and what is pinned', /HERE · 5/.test(g) && /PINNED · 1/.test(g), g.slice(-300));
   check('images wait to be asked for', ![...d.querySelectorAll('[data-event="$g7"] img')].some(n => !n.closest('.pp')) && !calls(w, 'matrix_media').length);
   await click(w, act(d.querySelector('[data-event="$g7"]'), 'SHOW IMAGE'));
@@ -209,7 +209,7 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   /* Event runs */
   const lines = [...d.querySelectorAll('#workspace [data-kind="event"]')];
   const four = lines.find(x => x.dataset.event === '$l12');
-  check('10x a run of four joins is one line, each named', !!four && /^\* 4 JOINED · ILEX, SABLE, WREN, CHATRBOCKS · \d\d:\d\d$/.test(four.textContent.replace(/\u00a0/g, ' ')) && !ev('$l13'), four && four.textContent);
+  check('10x a run of four joins is one line, each named', !!four && /^\* 4 JOINED: ILEX, SABLE, WREN, CHATRBOCKS · \d\d:\d\d$/.test(four.textContent.replace(/\u00a0/g, ' ')) && !ev('$l13'), four && four.textContent);
   const mixed = lines.find(x => x.dataset.event === '$l1');
   check('10x / R5-8 / R6-6 a mixed run too long for one short line is said in short ("2 JOINED · ROOM NAMED · TOPIC SET"), its caret glued to its last word (R8-5), every "·" glued to what follows, every line a press away', !!mixed && /^\* 2 JOINED · ROOM NAMED · TOPIC SET · \d\d:\d\d$/.test(mixed.textContent.replace(/\u00a0/g, ' ').trim()) && mixed.dataset.events === '4' && mixed.getAttribute('aria-expanded') === 'false' && !ev('$l2') && !mixed.querySelector('.sp') && !!mixed.querySelector('.ms-wrap > .ms-glue:last-child > .sui-icon:last-child') && mixed.querySelectorAll('.ms-glue > .ms-dot').length === 3 && /ORBITALHYDRO BOT, CHATRBOCKS JOINED · ORBITALHYDRO BOT NAMED THE ROOM "DOCKSIDE WATCH", CHANGED THE TOPIC/.test(mixed.querySelector('.sui-text-label').title), mixed && mixed.textContent);
   await click(w, mixed);
@@ -432,7 +432,7 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   check('no membership line is left without a name', !lines.some(x => /^\* (JOINED|LEFT)\b/.test(x)), lines.join(' | '));
   w.__EMIT__('matrix::timeline', { guild_id: '0-1', room_id: rid('wing'), messages: [{ event_id: '$wj5', sender: '@1-322:' + HS, sender_name: 'Ilex', player_id: '1-322', body: 'joined', kind: 'event', self: false, ts: Date.now() }] });
   await settle(w, 60);
-  check('one who joins live extends the line', [...d.querySelectorAll('#workspace [data-kind="event"]')].pop().textContent.replace(/\u00a0/g, ' ').replace(/ · \d\d:\d\d$/, '') === '* 2 JOINED · TERN, ILEX');
+  check('one who joins live extends the line', [...d.querySelectorAll('#workspace [data-kind="event"]')].pop().textContent.replace(/\u00a0/g, ' ').replace(/ · \d\d:\d\d$/, '') === '* 2 JOINED: TERN, ILEX');
 
   await go(w, '#comms/people'); await settle(w, 250);
   const rows = [...d.querySelectorAll('#workspace tbody tr')];
@@ -535,8 +535,10 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   await click(w, [...d.querySelectorAll('#workspace .sx-chip')].find(c => c.textContent === 'REPLICANTS'));
   check('replicants are behind their own filter, last and marked', names().length === 5 && /ABYSSAL-0257 1-13524$/.test(names()[4]) && /REPLICANT/.test([...d.querySelectorAll('#workspace tbody tr')][4].textContent));
   const dossiers = []; w.Shell.dossier = id => dossiers.push(id);
-  await click(w, d.querySelector('#workspace tbody tr a.el'));
-  check('a name in a People row opens that player\u2019s dossier', dossiers.join() === '1-61');
+  /* M10: a name opens the person's menu; its PROFILE is the dossier. */
+  const viaMenu = async a => { await click(w, a); const m = d.querySelector('[data-person-menu]'); if (m) await click(w, m.querySelector('[data-act="profile"]')); };
+  await viaMenu(d.querySelector('#workspace tbody tr a.el'));
+  check('a name in a People row opens that player\u2019s menu, whose PROFILE is the dossier', dossiers.join() === '1-61');
   await go(w, '#comms/people/1-61'); await settle(w, 300);
   const card = d.querySelector('#workspace .sx-grid > :last-child .sx-sec');
   check('the detail writes the id whole and Alpha one way', [...card.querySelectorAll('.sui-text-label')].some(l => /^1-61( \u00b7\u00a0\[OH\])?$/.test(l.textContent) && !l.classList.contains('el')) /* r9 N9: id, then tag, as the header */ && card.querySelector('.sx-alpha').getAttribute('aria-label') === '1.20 kilograms' && card.querySelector('.sx-alpha small.sui-unit.sx-g').textContent === 'kg' && !/\u03b1/.test(card.textContent) && !/PID #/.test(card.textContent), card.textContent);
@@ -548,12 +550,14 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   /* M-12: names and portraits open dossiers */
   await go(w, room('guild')); await settle(w, 120);
   dossiers.length = 0;
-  await click(w, d.querySelector('[data-event="$g2"] a.ms-author[data-dossier]'));
-  await click(w, d.querySelector('[data-event="$g1"] a[data-dossier]:not(.ms-author)'));
+  await viaMenu(d.querySelector('[data-event="$g2"] a.ms-author[data-dossier]'));
+  await viaMenu(d.querySelector('[data-event="$g1"] a[data-dossier]:not(.ms-author)'));
   const here = [...d.querySelectorAll('#workspace .sx-sec')].find(x => /^HERE/.test(x.textContent));
-  await click(w, here.querySelector('a.ms-wrap[data-dossier]'));
-  check('a sender\u2019s name, a portrait and a name in HERE open that player\u2019s dossier', dossiers.join() === '1-322,1-61,1-322', dossiers.join());
-  check('your own message carries no dossier link', !d.querySelector('[data-event="$g3"] [data-dossier]'));
+  await viaMenu([...here.querySelectorAll('a.ms-wrap[data-dossier]')].find(x => x.dataset.dossier !== '1-194')); /* (your own name is first-class now: M10) */
+  check('a sender\u2019s name, a portrait and a name in HERE open that player\u2019s menu (PROFILE: the dossier)', dossiers.join() === '1-322,1-61,1-322', dossiers.join());
+  await click(w, d.querySelector('[data-event="$g3"] a.ms-author'));
+  { const m = d.querySelector('[data-person-menu]'); check('M10: your own name opens your menu: PROFILE · PLANET · FLEET only', !!m && [...m.querySelectorAll('[data-act]')].map(r => r.dataset.act).join(' ') === 'profile planet fleet', m && m.textContent); }
+  key(w, d.querySelector('[data-person-menu] [role="menuitem"]'), 'Escape'); await settle(w, 30);
 
   /* X-17: controls in the header, no address lines */
   const ping = d.querySelector('.mw-head [aria-label="Ping"]'), muted = d.querySelector('.mw-head .mw-mute');
@@ -684,7 +688,7 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   const msgs = [sim('old-invite', 'invite', 65 * day), sim('old-challenge', 'challenge', 64 * day), sim('week-invite', 'invite', 2 * day), sim('new-invite', 'invite', 5 * 60000), sim('new-challenge', 'challenge', 3600000)];
   let w = await open({ hash: room('tern'), fix: { matrix_timeline: a => JSON.parse(JSON.stringify({ room: Object.values(R).find(r => r.room_id === a.roomId) || null, messages: a.roomId === R.tern.room_id ? msgs : T[a.roomId] || [], seen: null })) } }), d = w.document;
   const card = id => d.querySelector('[data-event="$' + id + '"] [data-card="sim"]'), badges = id => [...card(id).querySelectorAll('.sui-badge')].map(b => b.textContent).join('|');
-  check('a two-month-old invite is STALE, not LIVE (W3)', card('old-invite').dataset.sim === 'stale' && badges('old-invite') === 'STALE' && !/LIVE/.test(card('old-invite').textContent) && /65 D OLD/.test(card('old-invite').textContent), card('old-invite').textContent);
+  check('a two-month-old invite is STALE, not LIVE (W3)', card('old-invite').dataset.sim === 'stale' && badges('old-invite') === 'STALE' && !/LIVE/.test(card('old-invite').textContent) && /9 V 9 · 65 DAYS AGO/.test(card('old-invite').textContent.replace(/\u00a0/g, ' ')), card('old-invite').textContent);
   check('and so is a challenge nobody answered in a week (W3)', card('old-challenge').dataset.sim === 'stale' && badges('old-challenge') === 'STALE');
   check('a stale battle does not lead with OPEN: it can still be seen (W3)', !act(card('old-invite'), 'OPEN') && act(card('old-invite'), 'SEE BATTLE').classList.contains('sui-mod-secondary') && !act(card('old-challenge'), 'OPEN'));
   check('an invite past its lobby but inside the week is an invite, not LIVE (W3)', badges('week-invite') === 'INVITE' && !card('week-invite').querySelector('.sui-badge.sui-mod-warning'));
@@ -780,7 +784,7 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   await go(w, '#comms/0-1/' + enc(rid('reactin'))); await settle(w, 250);
   const side = () => d.querySelector('#workspace [data-person]'), count = (t, re) => (t.match(re) || []).length;
   check('the person is drawn once: portrait, name, guild, and the id a single quiet line (W2: "1-195 / 1-195 / 1-195")', !!side() && side().dataset.person === '1-195' && side().textContent === 'REACTIN1-195 \u00b7\u00a0[OH]' /* r9 N9: id, then tag */ && !!side().querySelector('.pp') && count(side().closest('.sx-sec').textContent, /1-195/g) === 1 && count(side().closest('.sx-sec').textContent, /REACTIN/g) === 1, side() && side().closest('.sx-sec').textContent);
-  check('the battle inside is 66 D OLD · STALE, by the rule the list uses', /66 D OLDSTALE/.test(d.querySelector('#workspace [data-card="sim"]').textContent) && d.querySelector('#workspace [data-card="sim"]').dataset.sim === 'stale');
+  check('the battle inside is 66 DAYS AGO · STALE, by the rule the list uses', /66 DAYS AGOSTALE/.test(d.querySelector('#workspace [data-card="sim"]').textContent) && d.querySelector('#workspace [data-card="sim"]').dataset.sim === 'stale');
   await go(w, '#comms/0-1/' + enc(rid('nameless'))); await settle(w, 250);
   check('a player known only by an id shows it once, not as name, tag and sub-line', side().dataset.person === '1-777' && count(side().closest('.sx-sec').textContent, /1-777/g) === 1 && count(d.querySelector('#workspace [data-head]').parentElement.textContent, /1-777/g) === 1, side().closest('.sx-sec').textContent + ' | ' + d.querySelector('#workspace [data-head]').parentElement.textContent);
   await go(w, '#comms/0-1/' + enc(rid('kilgore'))); await settle(w, 250);
@@ -977,7 +981,7 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
      what it holds; LEAVES live; the plan on the commit, shut with its reason until the amount is valid. */
   const amt = tk.querySelector('input[aria-label="Amount to send"]'), commit = () => [...tk.querySelectorAll('a.sui-screen-btn.sui-mod-primary')].pop();
   check('10x SEND / r3 R3-5: AMOUNT is its own field, the gram unit after it; the coins you hold named over it (ALPHA · TIDE), quick amounts 10g · 100g · 1kg · MAX', !!amt && amt === tk.querySelector('input') && tk.querySelector('.ms-send-unit').textContent === 'g' && tk.querySelector('.ms-send-coins').textContent === 'ALPHATIDE' && [...tk.querySelectorAll('[data-quick]')].map(c => c.dataset.quick).join(' ') === '10g 100g 1kg MAX', tk.querySelector('.ms-send-amount') && tk.querySelector('.ms-send-amount').textContent);
-  check('10x SEND: FROM is a radio per source with what each holds (you, the treasury you sign for; never one you cannot spend)', [...tk.querySelectorAll('[data-from]')].map(r => r.dataset.from).join() === 'you,0-1' && /YOU2,418\.5g/.test(tk.querySelector('[data-from="you"]').textContent) && /ORBITAL HYDRO TREASURY12,400g/.test(tk.querySelector('[data-from="0-1"]').textContent) && tk.querySelector('[data-from="you"] input').checked && !tk.querySelector('[data-from="0-15"]'), tk.querySelector('.ms-send-from') && tk.querySelector('.ms-send-from').textContent);
+  check('10x SEND: FROM is a radio per source with what each holds (you, the treasury you sign for; never one you cannot spend)', [...tk.querySelectorAll('[data-from]')].map(r => r.dataset.from).join() === 'you,0-1' && /YOU2\.41kg/.test(tk.querySelector('[data-from="you"]').textContent) && /ORBITAL HYDRO TREASURY12\.40kg/.test(tk.querySelector('[data-from="0-1"]').textContent) /* M8: readings; the exact figure on the row's title */ && /2,418\.5g/.test(tk.querySelector('[data-from="you"] label').title) && tk.querySelector('[data-from="you"] input').checked && !tk.querySelector('[data-from="0-15"]'), tk.querySelector('.ms-send-from') && tk.querySelector('.ms-send-from').textContent);
   check('review #4/#10/#23: the field has no placeholder (a lone pixel 0 read as an icon); SIGNS AS has its own row from the start (— until checked); their face is in the title tab, not on the TO row', amt.placeholder === '' && [...tk.querySelectorAll('.sx-ticket-row')].some(r => /^SIGNS\sAS\u2014$/.test(r.textContent) && r.style.display !== 'none') /* r9 N7: the row always stands (— until an amount), so ARRIVES never moves */ && !!tk.querySelector('.sui-section-tag.ms-send-tag > .pp') && !tk.querySelector('.ms-send-to .pp'), tk.textContent);
   check('r2 N9: CANNOT BE TAKEN BACK is one piece that never leaves BACK alone; the coin chips are one height (CSS)', !!tk.querySelector('.ms-nowrap') && tk.querySelector('.ms-nowrap').textContent === 'CANNOT BE TAKEN BACK');
   check('r3 R3-3: TO is in the window\'s colour for who they are (Sable serves a rival guild: never our teal)', tk.querySelector('.ms-send-to').dataset.stance !== 'primary' && !tk.querySelector('.ms-send-to .sui-text-primary'), tk.querySelector('.ms-send-to').outerHTML);

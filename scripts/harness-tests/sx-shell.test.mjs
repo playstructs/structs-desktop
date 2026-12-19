@@ -39,7 +39,7 @@ let pressed = 0;
 const r = w.Shell.ticket({ title: 'Mint', verb: 'MINT', rows: [['power', w.Kit.watts(1500), 'warning'], null], refused: 'Mint not sent · 9000α of 2.4Kα', sign: async () => { pressed++; } });
 await settle(w);
 const fl = d.querySelector('.sx-float');
-check('a refused ticket shows the refusal in its own words (an α figure the backend still writes is said in grams)', /MINT NOT SENT · 9,000g OF 2\.40kg/.test(fl.textContent), fl.textContent);
+check('a refused ticket shows the refusal in its own words (an α figure the backend still writes is said in grams, as a reading: G1)', /MINT NOT SENT · 9kg OF 2\.40kg/.test(fl.textContent), fl.textContent);
 check('a refused ticket has no verb, only close', ![...fl.querySelectorAll('a')].some(a => a.textContent === 'MINT') && [...fl.querySelectorAll('a')].some(a => a.textContent === 'CLOSE'));
 check('a reading with its unit sits in a ticket row as a label', fl.querySelector('.sui-text-label.sui-text-warning .sui-unit')?.textContent === 'W');
 [...fl.querySelectorAll('a')].find(a => a.textContent === 'CLOSE').click();
@@ -382,7 +382,7 @@ check('merged: a command no room on screen answers still has an owner', (await g
     const mg = K.L(''); mg.append(K.grams(5000)); const big = K.L(''); big.append(K.grams(5e12));
     check('grams: Mg (megagram) and mg (milligram) keep their case through K.up and the capitalised label',
       mg.querySelector('.sx-g').textContent === 'mg' && big.querySelector('.sx-g').textContent === 'Mg' && K.up('send 5mg and 5Mg and 1.25kg') === 'SEND 5mg AND 5Mg AND 1.25kg' && K.up('SEND 25α TO TERN') === 'SEND 25g TO TERN', K.up('send 5mg and 5Mg and 1.25kg'));
-    check('grams: K.alphaText reads a figure in grams or an older α one into the same node', K.alphaText('240.43kg').querySelector('.sx-g').textContent === 'kg' && K.alphaText('3.51Kα').textContent === '3.51kg' && K.alphaText('1,200α').textContent === '1,200g' && K.alphaText('12\u00b5g').textContent === '12\u00b5g' && !K.alphaText('ONLINE').classList.contains('sx-alpha'));
+    check('grams: K.alphaText reads a figure in grams or an older α one into the same node', K.alphaText('240.43kg').querySelector('.sx-g').textContent === 'kg' && K.alphaText('3.51Kα').textContent === '3.51kg' && K.alphaText('1,200α').textContent === '1.20kg' && K.alphaText('12\u00b5g').textContent === '12\u00b5g' && !K.alphaText('ONLINE').classList.contains('sx-alpha'));
   }
   // L12 / A2: health says its state by colour and always carries its number
   const full = K.health(3, 3), hurt = K.health(2, 3), bad = K.health(1, 3), none = K.health(null, 3);
@@ -551,7 +551,8 @@ check('merged: a command no room on screen answers still has an owner', (await g
   const host = d3.getElementById('workspace'), g = K.L('우주상사 · BUROCRACIA GALÁCTICA · SN CORP 242α');
   host.append(g); await settle(r3, 30);
   const wides = [...g.querySelectorAll('.sx-wide')].map(n => n.textContent);
-  check('R3 §4: letters the pixel face lacks are set in a readable face, a word at a time, by the kit itself', wides.join('|') === '우주상사|GALÁCTICA' && g.textContent === '우주상사 · BUROCRACIA GALÁCTICA · SN CORP 242g' && g.querySelector('.sx-g').textContent === 'g' && /\.sx-wide \{[^}]*font-size: 1\.5em/.test(css3) && K.nm('Ёж').querySelector('.sx-wide').textContent === 'Ёж', wides.join('|'));
+  // G4 (real-app round 1): an accented letter has a plain one, so it is written plain (GALACTICA); only Hangul is set apart.
+  check('R3 §4 + G4: letters the pixel face lacks are set in a readable face, a word at a time, by the kit itself; an accent is written plain', wides.join('|') === '우주상사' && g.textContent === '우주상사 · BUROCRACIA GALACTICA · SN CORP 242g' && g.querySelector('.sx-g').textContent === 'g' && /\.sx-wide \{[^}]*font-size: 1\.5em/.test(css3) && K.nm('Ёж').querySelector('.sx-wide').textContent === 'Ёж', wides.join('|'));
   check('R3: K.agoWords', K.agoWords(Date.now() - 5000) === 'JUST NOW' && K.agoWords(Date.now() - 20 * 60000) === '20 MIN AGO' && K.agoWords(0) === '—');
   const names3 = { '1-1985': { name: 'Cheryl-Ashworth' }, '5-50753': { type: 'Tank' }, '5-50834': { type: 'High Altitude Interceptor' }, '2-111085': { owner: '1-303', owner_name: 'Trendy' }, '9-194': { owner: '1-194', owner_name: 'Marklifer' } };
   const s1 = K.sentence('Defend 1-1985: set 5-50753 → 5-50834 (additional counter mass)', null, names3), s2 = K.sentence('1-2155 recalled from 2-111085 · fleet 9-194 · swept 7α from 7 player(s)', null, names3);

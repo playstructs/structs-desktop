@@ -53,10 +53,11 @@
     return c;
   }  /* An amount of an asset, as a node: Alpha (which arrives in μAlpha) by K.alpha, any other by its name. */
   const denomName = d => (d === 'ualpha' ? 'MICRO ALPHA' : K.up(String(d || '').replace(/^uguild\./, 'guild token ')));
-  function amt(v, denom, t) {
+  /* Alpha is a reading (the exact figure on its title); a ticket's rows pass exact. */
+  function amt(v, denom, t, exact) {
     if (!fin(v)) return K.L('—', t);
     const x = Number(v);
-    return denom === 'ualpha' ? K.grams(v, t, { exact: true }) : K.L(x.toLocaleString('en-US', { maximumFractionDigits: 6 }) + ' ' + K.up(denom || ''), t);
+    return denom === 'ualpha' ? K.grams(v, t, exact ? { exact: true } : null) : K.L(x.toLocaleString('en-US', { maximumFractionDigits: 6 }) + ' ' + K.up(denom || ''), t);
   }
   /* How long a solve took: under a minute to the tenth of a second, then the one way time is written. */
   function dur(ms) {
@@ -931,7 +932,7 @@
               /* A field left as it was drawn keeps the stored figure exactly (no rounding through grams). */
               const v = raw === String(toField(key, before[key])) ? before[key] : toBase(key, typed);
               after[key] = v;
-              if (v !== before[key]) rows.push([label, shown(key) ? K.tight(amt(before[key], before.denom), K.L('→'), amt(v, before.denom, 'primary')) : before[key] + ' → ' + v, 'primary']);
+              if (v !== before[key]) rows.push([label, shown(key) ? K.tight(amt(before[key], before.denom, null, true), K.L('→'), amt(v, before.denom, 'primary', true)) : before[key] + ' → ' + v, 'primary']);
             }
             if (after.enabled !== before.enabled) rows.push(['send automatically', after.enabled ? 'ON' : 'OFF', after.enabled ? 'warning' : null]);
             if (rows.length === 1) return void note.replaceChildren(K.alert('NOTHING CHANGED', 'default', 'info'));
@@ -951,7 +952,7 @@
       const foot = K.tight(...owedTotals(ledger.credits).flatMap(([denom, v]) => [K.L('OWED', 'hint'), amt(v, denom, 'warning')]), K.sp());
       if (crew) {
         foot.append(K.disable(K.btn('SETTLE ' + plan.length, 'primary', () => signed(ctx, {
-          title: 'Settle bounty', verb: 'SEND', rows: plan.slice(0, 8).map(p => [known.get(p.helper_player) ? K.up(known.get(p.helper_player)) + ' ' + p.helper_player : p.helper_player, amt(p.amount_base, p.denom), p.capped ? 'warning' : 'primary']).concat(plan.length > 8 ? [['and', (plan.length - 8) + ' MORE']] : []),
+          title: 'Settle bounty', verb: 'SEND', rows: plan.slice(0, 8).map(p => [known.get(p.helper_player) ? K.up(known.get(p.helper_player)) + ' ' + p.helper_player : p.helper_player, amt(p.amount_base, p.denom, null, true), p.capped ? 'warning' : 'primary']).concat(plan.length > 8 ? [['and', (plan.length - 8) + ' MORE']] : []),
           sign: async () => { const r = await S.settleCluster(me, crew.room_id, ledger.plan); return { message: r.paid.length + ' sent' }; },
         })), !plan.length));
       }

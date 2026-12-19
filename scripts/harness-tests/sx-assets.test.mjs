@@ -28,14 +28,20 @@ const hrefs = w => [...ws(w).querySelectorAll('a[href]')].map(a => a.getAttribut
 let w = await open('#assets');
 check('the five sub-tabs', tabs(w) === 'HOLDINGS ORE SEND SWEEP HISTORY', tabs(w));
 let t = text(w);
-check('holdings: Alpha is exact, with its mark, never rounded to K', /240,402\.039988g/.test(t) && !/240K/.test(t), t.slice(0, 300));
+// G2 (real-app round 1): a table cell is a reading (two decimals, truncated), the exact figure on its title.
+{
+  const cell = [...ws(w).querySelectorAll('.sx-sec table.t .sx-alpha')].find(n => n.textContent === '240.40kg');
+  check('holdings G2: Alpha in the table is a reading, every digit on its title, never rounded', /ALPHA240\.40kg—SEND/.test(t) && !/240,402\.039988g/.test(t) && !/240K/.test(t) && cell && cell.title === '240,402.039988g of Alpha', t.slice(0, 300));
+  const cells = [...ws(w).querySelectorAll('.sx-sec table.t .sx-alpha')].map(n => n.textContent);
+  check('holdings G2: no Alpha cell in any table spells six decimals', cells.length > 5 && cells.every(c => !/\.\d{3,}/.test(c) && !/\d,\d{3}/.test(c)), cells.join('|'));
+}
 check('holdings: Alpha\'s gram unit is its own small element that keeps its case; no α is drawn', [...ws(w).querySelectorAll('.sx-alpha small.sui-unit.sx-g')].length > 3 && [...ws(w).querySelectorAll('.sx-alpha small.sui-unit.sx-g')].every(u => /^(\u00b5g|mg|g|kg|Mg)$/.test(u.textContent)) && !/[\u03b1\u0391]/.test(t));
 check('holdings: a guild token shows every digit, its name and its guild', /BLEEP·ORBITAL HYDRO0\.53516 BLEEP/.test(t) && !/BLEEP · 0-1/.test(t), t.slice(0, 400));
 check('holdings: a token is valued in Alpha at its bank ratio', /0\.53516 BLEEP10\u00b5g/.test(t), t.slice(0, 400));
 check('holdings: what sends says SEND and carries the asset to Send', hrefs(w).includes('#assets/send/asset/ualpha') && hrefs(w).includes('#assets/send/asset/uguild.0-1'));
 check('holdings: coins left on this device are collected first', /ALPHA · ON THIS DEVICE612g—COLLECT/.test(t), t.slice(0, 500));
 check('holdings: ore says why it stays, and the words open Ore', /ORE0 ORE—REFINE TO MOVE/.test(t) && btn(w, 'REFINE TO MOVE')?.getAttribute('href') === '#assets/ore', t.slice(0, 500));
-check('holdings: replicants as a sum, a count and a top list', /REPLICANTS · 5/.test(t) && /ALPHA40,501\.25g/.test(t) && /ORE483/.test(t) && /HOLDERS2WITH ALPHA/.test(t) && /BEVERLY-MWANGI 1-27140,500g149SEND FROM/.test(t), t.slice(300, 900));
+check('holdings: replicants as a sum, a count and a top list', /REPLICANTS · 5/.test(t) && /ALPHA40\.50kg/.test(t) && /ORE483/.test(t) && /HOLDERS2WITH ALPHA/.test(t) && /BEVERLY-MWANGI 1-27140\.50kg149SEND FROM/.test(t), t.slice(300, 900));
 {
   // L13: each label sits over its own figure in its own box. T5: the count of replicants with Alpha is not worded with the stop verb.
   const sec = [...ws(w).querySelectorAll('.sx-sec')].find(x => /^REPLICANTS · /.test(x.firstChild.textContent)), tiles = [...sec.querySelectorAll('.sx-stat')];
@@ -46,12 +52,18 @@ check('holdings: replicants as a sum, a count and a top list', /REPLICANTS · 5/
 // M3: infused Alpha and Alpha on its way back are held too. The fixture is the live account's shape (mcp_infusions).
 // R3 D1 (keeper msg_server_struct_generator_infuse.go: the Alpha is burned): what is in reactors can be taken back, what went into a
 // generator is spent. They are two tiles, never one sum, and nothing calls spent Alpha "held".
-check('holdings D1: infused Alpha is two figures: in reactors (comes back) and in generators (lost if destroyed)', /INFUSED · 4IN REACTORS3\.34kgCAN BE TAKEN BACKIN GENERATORS81,813gLOST IF DESTROYEDCOMING BACK500g1 · FIRST IN 4 D/.test(t) && 2319001349 + 1002000000 + 25000000 === 3346001349, t.slice(t.indexOf('INFUSED · ')));
+check('holdings D1: infused Alpha is two figures: in reactors (comes back) and in generators (lost if destroyed)', /INFUSED · 4IN REACTORS3\.32kgCAN BE TAKEN BACKIN GENERATORS81\.81kgLOST IF DESTROYEDCOMING BACK500g1 · FIRST IN 4 D/.test(t) && 2319001349 + 1002000000 === 3321001349, t.slice(t.indexOf('INFUSED · ')));
 check('holdings D1: nothing adds spent Alpha to what is held', !/HELD AND INFUSED/.test(t) && !/326\.\d\dkg|325,536/.test(t), t);
 {
   // The page leads with what is held, by what it is: liquid (spendable now), recoverable, spent, and what the replicants carry.
   const top = ws(w).querySelector('.as-top'), tiles = [...top.querySelectorAll('.sx-stat')];
-  check('holdings D1: the page leads with LIQUID, IN REACTORS, IN GENERATORS and ON REPLICANTS', tiles.map(x => x.textContent).join('|') === 'LIQUID240.40kgIN YOUR VAULT|IN REACTORS3.32kgCAN BE TAKEN BACK|IN GENERATORS81,813gLOST IF DESTROYED|ON REPLICANTS40,501.25g2 WITH ALPHA' && !!(top.compareDocumentPosition(ws(w).querySelector('.sx-sec')) & 4), tiles.map(x => x.textContent).join('|'));
+  check('holdings D1: the page leads with LIQUID, IN REACTORS, IN GENERATORS and ON REPLICANTS', tiles.map(x => x.textContent).join('|') === 'LIQUID240.40kgIN YOUR VAULT|IN REACTORS3.32kgCAN BE TAKEN BACK|IN GENERATORS81.81kgLOST IF DESTROYED|ON REPLICANTS40.50kg2 WITH ALPHA' && !!(top.compareDocumentPosition(ws(w).querySelector('.sx-sec')) & 4), tiles.map(x => x.textContent).join('|'));
+  // G1 (real-app round 1): every tile is a reading like its siblings ("81.81kg", never "81,813g"), its exact figure on its title.
+  const figs = tiles.map(x => x.querySelector('.sx-alpha'));
+  check('holdings G1: the four tiles are all readings, each exact figure on its title', figs.every(f => f && !/,/.test(f.textContent)) && figs[2].textContent === '81.81kg' && figs[2].title === '81,813g of Alpha' && figs[3].title === '40,501.25g of Alpha', figs.map(f => f && f.textContent + ' ' + f.title).join('|'));
+  // G3: the same quantity reads the same in Holdings and in Infused (Infused counted the replicants' reactor Alpha too).
+  const infTiles = [...[...ws(w).querySelectorAll('.sx-sec')].find(x => /^INFUSED · /.test(x.firstChild.textContent)).querySelectorAll('.sx-stat')];
+  check('holdings G3: IN REACTORS and IN GENERATORS read the same in both places', infTiles[0].textContent === tiles[1].textContent && infTiles[1].textContent === tiles[2].textContent, infTiles[0].textContent + ' vs ' + tiles[1].textContent);
   // §4 → grams: a figure too long for the tile is the reading (two decimals, truncated: never rounded up), every digit on its title.
   check('holdings §4: a tile too long for its face reads truncated (240.40kg), every digit on the title', tiles[0].querySelector('.sx-alpha').title === '240,402.039988g of Alpha' && tiles[0].querySelector('.sx-alpha').textContent === '240.40kg', tiles[0].textContent);
   // §4 "1,273px page": every section is one press from the top, and the page's acts are up there too.
@@ -68,25 +80,28 @@ check('holdings D1: nothing adds spent Alpha to what is held', !/HELD AND INFUSE
   const sends = [...ws(w).querySelectorAll('a')].filter(a => /^SEND( FROM)?$/.test(a.textContent) && !a.classList.contains('sui-screen-btn')), labels = sends.map(a => a.getAttribute('aria-label'));
   check('holdings §6: no link is named just SEND: each says what it sends, or from whom', sends.length >= 5 && labels.every(l => l && l.length > 5) && new Set(labels).size === labels.length && labels.includes('Send alpha') && labels.includes('Send bleep') && labels.includes('Send from Beverly-Mwangi') && labels.includes('Send carrot from the Redacted Club treasury'), labels.join('|'));
 }
-check('holdings M3: each infusion of the player\'s own, the biggest first; a generator\'s Alpha never comes back, a reactor\'s can be taken back', /FIELD GENERATOR5-230081,813g163\.6MWACTIVENEVERREACTOR HYDRO ONE3-12,319\.001349g2\.2MWACTIVETAKE BACKREACTOR SLOW LORIS3-31,002g961\.9KWACTIVETAKE BACK/.test(t) && !hrefs(w).some(h => /defuse|infuse/.test(h)) && !!ws(w).querySelector('a[aria-label="Take back from reactor hydro one 3-1"]'), t.slice(t.indexOf('INFUSED · ')));
+check('holdings M3: each infusion of the player\'s own, the biggest first; a generator\'s Alpha never comes back, a reactor\'s can be taken back', /FIELD GENERATOR5-230081\.81kg163\.6MWACTIVENEVERREACTOR HYDRO ONE3-12\.31kg2\.2MWACTIVETAKE BACKREACTOR SLOW LORIS3-31kg961\.9KWACTIVETAKE BACK/.test(t) && [...ws(w).querySelectorAll('.sx-alpha')].some(n => n.textContent === '2.31kg' && n.title === '2,319.001349g of Alpha') && !hrefs(w).some(h => /defuse|infuse/.test(h)) && !!ws(w).querySelector('a[aria-label="Take back from reactor hydro one 3-1"]'), t.slice(t.indexOf('INFUSED · ')));
 check('holdings M3: the replicants\' infusions are one row', /REPLICANTS · 125g24\.0KW1 INFUSION—/.test(t), t.slice(t.indexOf('INFUSED · ')));
 {
   const un = await open('#assets', { mcp_infusions: refuse('could not read the infusions') });
-  check('holdings M3: unread infusions are a failure in the backend words; the rest still draws', /INFUSEDCOULD NOT READ THE INFUSIONS/.test(text(un)) && /240,402\.039988g/.test(text(un)), text(un));
+  check('holdings M3: unread infusions are a failure in the backend words; the rest still draws', /INFUSEDCOULD NOT READ THE INFUSIONS/.test(text(un)) && /240\.40kg/.test(text(un)), text(un));
   const none = await open('#assets', { mcp_infusions: { ...w.__FIX__.mcp_infusions, infusions: [], pending: [] } });
   check('holdings M3: nothing infused, no section', !/INFUSED/.test(text(none)), text(none));
 }
 check('holdings: the replicant figures carry their age', /READ 31 S AGO/.test(t), t);
 check('holdings: each founder treasury, its token, its value and who signs', /TREASURIES · 5/.test(t) && /REDACTED CLUB1 CARROT1gWILBUR-HOWARD 1-579SEND/.test(t), t.slice(600, 1300));
 {
-  // R3 §4: a guild's name the pixel face cannot draw (Hangul; an accent) is set whole in the reading face, in its own letters:
-  // never upper-cased into a label where one letter falls back to another, tiny face.
+  // R3 §4: a guild's name the pixel face cannot draw (Hangul) is set whole in the reading face, in its own letters.
+  // G4 (real-app round 1): an accent has a plain letter, so that name is a label in plain capitals ("BUROCRACIA GALACTICA"):
+  // no Á drawn from a fallback face, none out of caps.
   const names = [...ws(w).querySelectorAll('.as-name')].map(n => n.textContent);
   const han = [...ws(w).querySelectorAll('.as-name')].find(n => n.textContent === '우주상사');
-  check('holdings §4: Hangul and accented guild names are drawn whole in the reading face', names.includes('우주상사') && names.includes('Burocracia Galáctica') && !/BUROCRACIA GALÁCTICA/.test(t) && han.classList.contains('sx-body-text') && !han.classList.contains('sui-text-label') && han.closest('a').title === '우주상사 · 0-12' && han.closest('a').getAttribute('href') === '#guild/0-12' && /\.as-name \{ white-space: nowrap; text-transform: none;/.test(css), names.join('|'));
+  const bur = [...ws(w).querySelectorAll('a.as-guild')].find(a => a.textContent === 'BUROCRACIA GALACTICA');
+  check('holdings G4: an accented guild name is a label in plain capitals', !!bur && bur.firstChild.classList.contains('sui-text-label') && !bur.querySelector('.sx-wide') && !/[\u00c0-\u024f]/.test(t) && !names.some(n => /Burocracia/.test(n)), names.join('|'));
+  check('holdings §4: Hangul guild names are drawn whole in the reading face', names.includes('우주상사') && han.classList.contains('sx-body-text') && !han.classList.contains('sui-text-label') && han.closest('a').title === '우주상사 · 0-12' && han.closest('a').getAttribute('href') === '#guild/0-12' && /\.as-name \{ white-space: nowrap; text-transform: none;/.test(css), names.join('|'));
   check('holdings §4: a name the pixel face draws stays a label', [...ws(w).querySelectorAll('a.as-guild')].find(a => a.textContent === 'REDACTED CLUB').firstChild.classList.contains('sui-text-label'));
 }
-check('holdings: a treasury also lists the Alpha in its vault', /BAD KIDS2\.5g—DENISE-LINDQVIST 1-14664SEND/.test(t), t.slice(600, 1300));
+check('holdings: a treasury also lists the Alpha in its vault', /BAD KIDS2\.50g—DENISE-LINDQVIST 1-14664SEND/.test(t), t.slice(600, 1300));
 check('holdings: a treasury whose key is not held says so and offers no send', /SN CORP8,400 SNACK—NO KEY HERESTAYS/.test(t), t.slice(600, 1400));
 check('holdings: a treasury send carries the guild and the token', hrefs(w).includes('#assets/send/from/0-10/asset/uguild.0-10'));
 check('holdings: the things that are not coins, counted, with their door', /STRUCTS56,880ROSTER/.test(t) && /PLANETS5MAP/.test(t) && /SUBSTATIONS1STATIONS/.test(t) && /ALLOCATIONS2140\.1MWOPEN/.test(t) && !/CHANGES HANDS|NO CONTROL HERE/.test(t), t.slice(-600));
@@ -97,7 +112,7 @@ await press(w, 'COLLECT', float(w));
 check('collect: signs for this player', last(w, 'mcp_collect_retained').player === '1-194');
 w = await open('#assets', { mcp_alpha_stores: refuse('guild list unavailable'), mcp_roster: refuse('roster not read yet') });
 t = text(w);
-check('holdings: a failed part says so in the backend words; the rest still draws', /GUILD LIST UNAVAILABLE/.test(t) && /ROSTER NOT READ YET/.test(t) && /240,402\.039988g/.test(t), t);
+check('holdings: a failed part says so in the backend words; the rest still draws', /GUILD LIST UNAVAILABLE/.test(t) && /ROSTER NOT READ YET/.test(t) && /240\.40kg/.test(t), t);
 w = await open('#assets', { mcp_inventory: refuse('could not read the vault') });
 check('holdings: no inventory is a failure with a retry', /COULD NOT READ THE VAULT/.test(text(w)) && !!btn(w, 'TRY AGAIN'), text(w));
 
@@ -245,7 +260,7 @@ w = await open('#assets/send');
 await press(w, 'TREASURY · 4');
 check('send: only treasuries whose key is held are offered', /REDACTED CLUBTREASURY/.test(text(w)) && /BAD KIDSTREASURY/.test(text(w)) && !/SN CORP/.test(text(w)), text(w));
 await press(w, 'REPLICANT · 5');
-check('send: replicants to send from, richest first', /BEVERLY-MWANGI 1-27140,500g/.test(text(w)), text(w));
+check('send: replicants to send from, richest first (balances are readings)', /BEVERLY-MWANGI 1-27140\.50kg/.test(text(w)), text(w));
 w = await open('#assets/send/to/1-1204', { mcp_ticket_preview: a => ({ act: a.act, plan: { label: 'Send' }, effect: [], signs_words: '', refusal: { words: 'Send to Sable not sent · the key lacks token-transfer', code: 'send_refused' } }) });
 await type(w, 'Amount', '1');
 {
@@ -292,8 +307,8 @@ check('send: a refusal is shown in the backend words and nothing can be pressed'
 /* ── Sweep ─────────────────────────────────────────────────────────────── */
 w = await open('#assets/sweep');
 t = text(w);
-check('sweep: what is ready, exact, from how many, and what stays back', /ALPHA40,501\.25g/.test(t) && /FROM2 OF 3/.test(t) && /KEEPS BACK0gEACH/.test(t) && /BALANCES READ31 S AGO/.test(t), t);
-check('sweep: who sends what', /BEVERLY-MWANGI 1-27140,500g/.test(t) && /GREG-EASTWOOD 1-15351\.25g/.test(t), t);
+check('sweep: what is ready (a reading on the page), from how many, and what stays back', /ALPHA40\.50kg/.test(t) && /FROM2 OF 3/.test(t) && /KEEPS BACK0gEACH/.test(t) && /BALANCES READ31 S AGO/.test(t), t);
+check('sweep: who sends what', /BEVERLY-MWANGI 1-27140\.50kg/.test(t) && /GREG-EASTWOOD 1-15351\.25g/.test(t), t);
 // R3: a log line is never lower-case prose on the screen: the label face, whole, its open plural closed by its number.
 check('sweep: what the order swept, in the label face with a real plural', /10 MIN AGOSWEPT 25g FROM 25 PLAYERS TO YOU · 499 STILL OVER THRESHOLD/.test(t) && !/PLAYER\(S\)|player\(s\)/.test(t) && [...ws(w).querySelectorAll('.sx-whole')].some(l => l.classList.contains('sui-text-label') && /^SWEPT 25/.test(l.textContent)), t);
 await press(w, 'SWEEP NOW');
@@ -329,9 +344,9 @@ check('history: a credit from a held replicant is a sweep, named', /SWEPT\+1gBEV
   const zero = await open('#assets/history', { terminal_agreements: { player: '1-194', height: 1, bought: [], sold: [], spend_per_block: -0, income_per_block: -0 } });
   check('history D16: nothing paid or earned is 0, never a negative zero', /PAYING0gA BLOCK/.test(text(zero)) && /EARNING0gA BLOCK/.test(text(zero)) && !/-0g/.test(text(zero)), text(zero).slice(-200));
 }
-check('history D: sent, with the amount exact and the counterparty by name (its vault names it), never the address', /SENT−12\.5gWREN 1-682SEND AGAIN/.test(t) && /RECEIVED\+0\.53516 BLEEPOUTSIDE THE GAME/.test(t) && !/STRUCTS1/i.test(t), t);
+check('history D: sent, the amount a reading (G2: exact on its title) and the counterparty by name (its vault names it), never the address', /SENT−12\.50gWREN 1-682SEND AGAIN/.test(t) && /RECEIVED\+0\.53516 BLEEPOUTSIDE THE GAME/.test(t) && !/STRUCTS1/i.test(t), t);
 check('history: a token row in its own units', /RECEIVED\+0\.53516 BLEEP/.test(t), t);
-check('history: minted and infused are recorded kinds', /MINTED\+1 BLEEP/.test(t) && /INFUSED−2,319\.001349g/.test(t), t);
+check('history: minted and infused are recorded kinds', /MINTED\+1 BLEEP/.test(t) && /INFUSED−2\.31kg/.test(t) && [...ws(w).querySelectorAll('table.t .sx-alpha')].some(n => n.title === '2,319.001349g of Alpha'), t);
 check('history: a figure the record only holds rounded says so', /REFINED\+3gABOUT/.test(t), t);
 // R3 D8: a chip filters the rows on the page; it carries no count, because the page is not the record ("INFUSED · 0" beside 85,134g infused).
 check('history D8: the kind chips carry no count of the loaded page', [...ws(w).querySelectorAll('.sx-chip')].map(a => a.textContent).join('|') === 'ALL|SENT|RECEIVED|SWEPT|RAIDS|MINTED · BURNED|INFUSED|ORE|DONE FOR YOU' && /PAGE 17 ROWS ON THIS PAGE/.test(t), [...ws(w).querySelectorAll('.sx-chip')].map(a => a.textContent).join('|'));
@@ -344,7 +359,7 @@ check('history D8: the kind chips carry no count of the loaded page', [...ws(w).
   check('history D8: every row of the page is shown (no "40 OF 100"), each with its own time', ws(many).querySelectorAll('tbody tr').length === 100 && /100 ROWS ON THIS PAGE/.test(text(many)) && !/40 OF/.test(text(many)) && new Set([...ws(many).querySelectorAll('tbody tr')].map(r => r.firstChild.textContent)).size === 100);
 }
 await press(w, 'SENT');
-check('history: a chip keeps one kind', /SENT−12\.5g/.test(text(w)) && !/INFUSED−/.test(text(w)) && /1 OF 7 ON THIS PAGE/.test(text(w)), text(w));
+check('history: a chip keeps one kind', /SENT−12\.50g/.test(text(w)) && !/INFUSED−/.test(text(w)) && /1 OF 7 ON THIS PAGE/.test(text(w)), text(w));
 check('history: rent paid and earned now, and the ended rentals', /PAYING6gA BLOCK/.test(t) && /EARNING4gA BLOCK/.test(t) && /ENDED RENTALS1/.test(t), t);
 check('history: older pages are a route', btn(w, 'OLDER')?.getAttribute('href') === '#assets/history/p/2');
 
@@ -362,7 +377,7 @@ check('history: older pages are a route', btn(w, 'OLDER')?.getAttribute('href') 
   const h = await open('#assets/history', { mcp_alpha_days: () => Promise.reject(new Error('days are kept for your own players; 1-194 is not one')) }); await settle(h, 80);
   const chart = ws(h).querySelector('[data-chart="in-out"]');
   check('R2 history: with no days kept, the chart is the page\'s own', !!chart && chart.dataset.source === 'page');
-  check('D history: the in/out chart of Alpha a day, labelled with its span, totals and peak', !!chart && /IN AND OUT · ALPHA A DAYIN5\.25gOUT2,331\.501349gPEAK2,319\.001349gOUT · DEC 10/.test(chart.textContent) && /3 DAYS/.test(chart.textContent), chart && chart.textContent);
+  check('D history: the in/out chart of Alpha a day, labelled with its span, totals and peak', !!chart && /IN AND OUT · ALPHA A DAYIN5\.25gOUT2\.33kgPEAK2\.31kgOUT · DEC 10/.test(chart.textContent) && /3 DAYS/.test(chart.textContent), chart && chart.textContent);
   const day = [...chart.querySelectorAll('rect')].find(x => x.getAttribute('height') !== '0' && x.getAttribute('fill') === 'var(--text-warning)');
   day.dispatchEvent(new h.MouseEvent('click', { bubbles: true })); await settle(h, 40);
   check('D history: a bar pressed keeps that day', /KEPT/.test(ws(h).querySelector('[data-chart="in-out"]').textContent) && /OF 7 ON THIS PAGE/.test(text(h)), text(h));

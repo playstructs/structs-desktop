@@ -577,9 +577,11 @@
        K.grams(u, t, {exact, signed})   u in ualpha (= µg; a number, digit string or BigInt)
        K.alphaWord(v, opts) / K.gramsWord(u, opts)   the same as one string ("25g"), for a verb or a ticket row
        K.alphaText(text, t)             a figure the backend wrote ("3.51Kα", "240.43kg") as the same node
-       K.gramsIn(text)                  every "<figure>α" in a string, as grams
-     Reading (default): two decimals TRUNCATED on the largest rung that fits, ".00" dropped. exact: every digit
-     ("2,418.25g", "250mg", "1µg"), never rounded. */
+       K.gramsIn(text, {exact})         every "<figure>α" in a string, as grams (a reading; exact: a whole figure keeps
+                                        every digit, for what a person typed: chat prose)
+     Reading (default): two decimals TRUNCATED on the largest rung that fits, ".00" dropped, the exact figure on its title
+     when the two differ. exact: every digit ("2,418.25g", "250mg", "1µg"), never rounded: tickets, inputs, LEAVES lines.
+     Every other label, tile, table cell and reading is a reading. */
   const MASS = window.StructsUnits && window.StructsUnits.gramsInText ? window.StructsUnits : (function () {
     const UNITS = ['\u00b5g', 'mg', 'g', 'kg', 'Mg', 'Gg', 'Tg', 'Pg'], K3 = 1000n, G = K3 * K3;
     const micro = v => { if (typeof v === 'bigint') return v; if (v == null || v === '' || typeof v === 'boolean') return null; const t = String(v).trim().replace(/,/g, ''); if (/^[-+]?\d+$/.test(t)) return BigInt(t.replace(/^\+/, '')); const n = Number(t); return Number.isFinite(n) ? BigInt(Math.round(n)) : null; };
@@ -612,22 +614,34 @@
     };
     const FIG = /(^|[^\w.])([-\u2212+]?)(\d[\d,]*(?:\.\d+)?|\.\d+)\s?([KkMBTm\u03bc\u00b5u]?)\s?[\u03b1\u0391](?![A-Za-z\u0391-\u03c9])/g;
     const SC = { '': [1n, 1n], K: [K3, 1n], k: [K3, 1n], M: [G, 1n], B: [G * K3, 1n], T: [G * G, 1n], m: [1n, K3], '\u03bc': [1n, G], '\u00b5': [1n, G], u: [1n, G] };
-    const gramsInText = text => { const s = String(text == null ? '' : text); return !/[\u03b1\u0391]/.test(s) ? s : s.replace(FIG, (all, lead, sign, fig, pre) => { const u = microOfAlpha(fig), sc = SC[pre]; if (u == null || !sc) return all; const p = parts(u * sc[0] / sc[1], pre ? undefined : { exact: true }); return lead + (p.value === '0' ? '' : sign) + p.value + p.unit; }); };
+    const gramsInText = (text, o) => { const s = String(text == null ? '' : text), exact = !!(o && o.exact); return !/[\u03b1\u0391]/.test(s) ? s : s.replace(FIG, (all, lead, sign, fig, pre) => { const u = microOfAlpha(fig), sc = SC[pre]; if (u == null || !sc) return all; const p = parts(u * sc[0] / sc[1], exact && !pre ? { exact: true } : undefined); return lead + (p.value === '0' ? '' : sign) + p.value + p.unit; }); };
     return { MASS_UNITS: UNITS, gramsParts: (u, o) => parts(micro(u), o), gramsPartsOfAlpha: (v, o) => parts(microOfAlpha(v), o), gramsInText };
   })();
   const MASS_NAME = { '\u00b5g': 'micrograms', mg: 'milligrams', g: 'grams', kg: 'kilograms', Mg: 'megagrams', Gg: 'gigagrams', Tg: 'teragrams', Pg: 'petagrams' };
-  /* The node: the figure, then the unit in small type. (A figure that rounds to nothing is 0, never "-0".) */
-  function massNode(p, t, of) {
+  /* The node: the figure, then the unit in small type. (A figure that rounds to nothing is 0, never "-0".) A reading that
+     is not the whole amount carries the exact one on its title ("211.76kg" → "211,766.039988g of Alpha"). */
+  function massNode(p, t, of, exact) {
     const out = el('span', 'sui-text-label sx-alpha' + (t ? ' sui-text-' + t : ''), p ? p.value.replace(/^[-\u2212](0(?:\.0+)?)$/, '$1') : '\u2014');
     if (p) { out.append(el('small', 'sui-unit sx-g', p.unit)); out.setAttribute('aria-label', out.firstChild.nodeValue + ' ' + (MASS_NAME[p.unit] || p.unit) + (of == null ? ' of Alpha' : of)); out.setAttribute('role', 'text'); }
+    if (p && exact && microOfParts(exact) !== microOfParts(p)) out.title = exact.value + exact.unit + ' of Alpha';
     return out;
   }
-  const alpha = (v, t, opts) => massNode(MASS.gramsPartsOfAlpha(v, opts), t);
-  const grams = (u, t, opts) => massNode(MASS.gramsParts(u, opts), t);
+  /* What a written figure says, in µg ("211.76kg" → 211760000000n), to tell a reading that dropped digits from one that
+     did not ("1kg" is all of 1,000g: no title). */
+  function microOfParts(p) {
+    const rung = MASS.MASS_UNITS.indexOf(p.unit), m = /^[-\u2212+]?([\d,]+)(?:\.(\d+))?$/.exec(p.value);
+    if (rung < 0 || !m) return p.value + p.unit;
+    const places = 3 * rung, frac = (m[2] || '').padEnd(places, '0');
+    if (frac.length > places) return p.value + p.unit;
+    return String(BigInt(m[1].replace(/,/g, '')) * 10n ** BigInt(places) + BigInt(frac || '0'));
+  }
+  const exactOf = (opts, f) => (opts && opts.exact ? null : f(Object.assign({}, opts, { exact: true })));
+  const alpha = (v, t, opts) => massNode(MASS.gramsPartsOfAlpha(v, opts), t, undefined, exactOf(opts, o => MASS.gramsPartsOfAlpha(v, o)));
+  const grams = (u, t, opts) => massNode(MASS.gramsParts(u, opts), t, undefined, exactOf(opts, o => MASS.gramsParts(u, o)));
   const said = p => (p ? p.value + p.unit : '\u2014');
   const alphaWord = (v, opts) => said(MASS.gramsPartsOfAlpha(v, opts));
   const gramsWord = (u, opts) => said(MASS.gramsParts(u, opts));
-  const gramsIn = text => MASS.gramsInText(text);
+  const gramsIn = (text, opts) => MASS.gramsInText(text, opts);
   /* A gram figure in text: "1.25kg", "-309 mg". Case-sensitive on purpose: MG and Mg and mg are three answers. */
   const MASS_FIG = '(\\d[\\d,]*(?:\\.\\d+)?)\\s?(\\u00b5g|\\u03bcg|mg|kg|Mg|Gg|Tg|Pg|g)(?![A-Za-z\\u00b5\\u03bc])';
   /* A figure the backend already wrote ("3.51Kα", "240.43kg", "+2g"): the same node K.alpha makes. Other text is a plain label. */
@@ -678,9 +692,20 @@
   /* Only characters the pixel face draws: curly quotes become straight ones ("SABLE’S" read as "SABLES"), an
      approximation is "~1 MIN" (≈ drew as a dash), a count "3×" is "3 TIMES". A range a screen builds is written
      K.range(a, b): "250 W TO 3.2 KW" (an en dash between figures read as an id). */
-  const glyphs = s => s.replace(/[\u2018\u2019\u201b\u2032]/g, "'").replace(/[\u201c\u201d\u201f\u2033]/g, '"').replace(/\u2248\s*/g, '~')
-    .replace(/(\d)\s*\u00d7(?![\d\w])/g, '$1 TIMES').replace(/(\d[\d.,]*\s*[A-Za-z\u03b1\u03bc%]{0,3})\s*\u2013\s*(?=[~\d])/g, '$1 TO ');
-  const GLYPH_TEST = /[\u2018\u2019\u201b\u2032\u201c\u201d\u201f\u2033\u2248\u00d7]|\d\s*[A-Za-z\u03b1\u03bc%]{0,3}\s*\u2013\s*[~\d]/;
+  /* An accented Latin letter the face lacks (Á É Ñ Ü Ç …) is written as its plain letter: NFD, then the combining marks
+     dropped ("Galáctica" → "Galactica"); a few with no decomposition by their usual stand-in (Ø → O, Ł → L, ß → ss).
+     A letter with no plain base (Hangul "우주상사", kana, CJK, Greek) is left for K.wide. */
+  const FOLD_ODD = { '\u00d8': 'O', '\u00f8': 'o', '\u0141': 'L', '\u0142': 'l', '\u0110': 'D', '\u0111': 'd', '\u00d0': 'D', '\u00f0': 'd', '\u00c6': 'AE', '\u00e6': 'ae',
+    '\u0152': 'OE', '\u0153': 'oe', '\u00df': 'ss', '\u1e9e': 'SS', '\u0126': 'H', '\u0127': 'h', '\u0131': 'i', '\u00de': 'TH', '\u00fe': 'th' };
+  const FOLDABLE = /[\u00c0-\u024f\u1e00-\u1eff]|[A-Za-z][\u0300-\u036f]+/g;
+  const fold = s => String(s == null ? '' : s).replace(FOLDABLE, ch => {
+    if (FOLD_ODD[ch]) return FOLD_ODD[ch];
+    const base = ch.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    return /^[A-Za-z]+$/.test(base) ? base : ch;
+  });
+  const glyphs = s => fold(s.replace(/[\u2018\u2019\u201b\u2032]/g, "'").replace(/[\u201c\u201d\u201f\u2033]/g, '"').replace(/\u2248\s*/g, '~')
+    .replace(/(\d)\s*\u00d7(?![\d\w])/g, '$1 TIMES').replace(/(\d[\d.,]*\s*[A-Za-z\u03b1\u03bc%]{0,3})\s*\u2013\s*(?=[~\d])/g, '$1 TO '));
+  const GLYPH_TEST = /[\u2018\u2019\u201b\u2032\u201c\u201d\u201f\u2033\u2248\u00d7\u00c0-\u024f\u1e00-\u1eff]|[A-Za-z][\u0300-\u036f]|\d\s*[A-Za-z\u03b1\u03bc%]{0,3}\s*\u2013\s*[~\d]/;
   /* A gram unit after its figure keeps its case through the capitals ("1.25kg", never "1.25KG": MG would be mg or Mg),
      and any α figure that reaches a label is said in grams first. */
   const UNIT_SPLIT = new RegExp('(\\d\\s?(?:\\u00b5g|\\u03bcg|mg|kg|Mg|Gg|Tg|Pg|g)(?![A-Za-z\\u00b5\\u03bc]))');
@@ -695,6 +720,9 @@
      grams ("25α" → "25g"), a lone α the word ALPHA, and every gram unit after a figure is put in the game's small unit type
      (kit.css .sx-g keeps its case: "1.25kg", never "1.25KG"). μ elsewhere keeps its case in a span of its own. */
   const MARKS = /[\u03b1\u03bc\u0391]|\d\s?(?:\u00b5g|\u03bcg|mg|kg|Mg|Gg|Tg|Pg|g)(?![A-Za-z\u00b5\u03bc])/;
+  /* The quick test over a whole subtree: its textContent runs one element's words into the next ("309mg" then "A KW" is
+     "309mgA KW"), so the end-of-unit rule is left to each text node (a tile's "309mg" had kept no case: "309MG"). */
+  const MARKS_ANY = /[\u03b1\u03bc\u0391]|\d\s?(?:\u00b5g|\u03bcg|mg|kg|Mg|Gg|Tg|Pg|g)/;
   const MASS_SPLIT = new RegExp(MASS_FIG, 'g');
   /* Letters the pixel faces cannot draw (Hangul, kana, Cyrillic, an accented Á): the system's face draws them, and
      at the label's 8px that cannot be read. Each WORD that holds one is put in a span drawn at a size that can
@@ -713,6 +741,8 @@
       if (!p || p.nodeType !== 1 || !WIDE.test(t.nodeValue) || SKIP_WIDE.test(p.tagName) || p.isContentEditable) continue;
       /* A face that already draws them (the reading face of a message, a name set by its own rule) is left alone. */
       if (p.closest('.sx-wide, .gd-name, .sx-read, [data-own-face]')) continue;
+      /* In the pixel face an accented letter is its plain one (glyphs()): only what has no plain letter is set apart. */
+      if (p.closest(PIXEL)) { const f = fold(t.nodeValue); if (f !== t.nodeValue) t.nodeValue = f; if (!WIDE.test(f)) continue; }
       const frag = document.createDocumentFragment(), src = t.nodeValue;
       let at = 0, m;
       WIDE_WORD.lastIndex = 0;
@@ -732,10 +762,10 @@
   function nm(text, t) { return wide(L(text == null || text === '' ? '—' : text, t)); }
   function keepMarks(root) {
     if (!root || (root.nodeType !== 1 && root.nodeType !== 3)) return;
-    wide(root);
     keepGlyphs(root);
+    wide(root);
     keepIds(root);
-    if (root.nodeType === 1 && !MARKS.test(root.textContent)) return;
+    if (root.nodeType === 1 && !MARKS_ANY.test(root.textContent)) return;
     const texts = [];
     if (root.nodeType === 3) texts.push(root);
     else { const w = document.createTreeWalker(root, 4); let n; while ((n = w.nextNode())) texts.push(n); }
@@ -1136,7 +1166,7 @@
     return c;
   }
 
-  window.Kit = { el, rowDoor, opt, tick, trail, objTabs, objHead, objActs, lv, lvs, agoWords, wide, nm, idWord, sentence, lineWords, add, name, heading, more, health, wattsPair, keepMarks, structName, STRUCT_SHORT, raidEnd, raidTone, alphaText, grams, alphaWord, gramsWord, gramsIn, P, L, T, D, U, LN, sp, B, ic, sic, btn, disable, chip, chips, link, back, row, tight, flow, whole, col, stack, bx, bxrow, grid, cols3, sec, kv, stat, bar, bat, charge, pp, ibox, door, planetDoor, personDoors, place, placeText, places, dot,
+  window.Kit = { el, rowDoor, opt, tick, trail, objTabs, objHead, objActs, lv, lvs, agoWords, wide, nm, idWord, sentence, lineWords, add, name, heading, more, health, wattsPair, keepMarks, structName, STRUCT_SHORT, raidEnd, raidTone, alphaText, grams, alphaWord, gramsWord, gramsIn, fold, P, L, T, D, U, LN, sp, B, ic, sic, btn, disable, chip, chips, link, back, row, tight, flow, whole, col, stack, bx, bxrow, grid, cols3, sec, kv, stat, bar, bat, charge, pp, ibox, door, planetDoor, personDoors, place, placeText, places, dot,
     table, chk, radios, input, entry, field, step, card, alert, stepline, bars, loading, empty, failed, num, watts, ago, span, alpha, clock, up, range, put };
 
   /* ── A2: a recorded series as a line ──────────────────────────────────────────────────────────────────────────

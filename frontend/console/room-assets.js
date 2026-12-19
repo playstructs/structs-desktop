@@ -30,12 +30,13 @@
     return sec;
   }
   const flush = sec => { sec.classList.add('sx-flush'); return tie(sec); };
-  /* The label face draws ASCII only: a name in any other letters (Hangul "우주상사", the Á of "Burocracia Galáctica")
-     is set whole in the reading face, in its own case, the way Guild draws one (written here; the kit has no such builder). */
+  /* The label face draws ASCII only: an accented letter is written plain ("Burocracia Galáctica" → BUROCRACIA
+     GALACTICA); a name in any other letters (Hangul "우주상사") is set whole in the reading face, in its own case, the way Guild draws one (written here; the kit has no such builder). */
   const PIXEL = /^[\u0020-\u007E\u2010-\u2027]*$/;
   function anyName(name, tone) {
-    const text = String(name == null ? '' : name);
-    if (PIXEL.test(text)) return K.L(K.up(text), tone);
+    const text = String(name == null ? '' : name), plain = K.fold(text);
+    /* An accent has a plain letter (K.fold: "Galáctica" → "GALACTICA"): only other scripts leave the pixel face. */
+    if (PIXEL.test(plain)) return K.L(K.up(plain), tone);
     const n = K.T(text, tone); n.classList.add('as-name'); n.title = text;
     return n;
   }
@@ -82,25 +83,24 @@
   const expOf = a => (a.denom === 'ualpha' ? 6 : Number.isInteger(a.exponent) ? a.exponent : /^u/.test(a.denom || '') ? 6 : 0);
   const tokenOf = denom => { const g = /^uguild\.(0-\d{1,9})$/.exec(denom || ''); return g ? 'TOKEN ' + g[1] : K.up(denom || '—'); };
   const nameOf = a => (a.denom === 'ualpha' ? 'ALPHA' : K.up(a.display_name || a.guild_tag || tokenOf(a.denom)));
-  /* Alpha (in Alpha), exact, through K.alpha. */
-  const alpha = (v, tone) => K.alpha(v, tone, { exact: true });
+  /* Alpha (in Alpha) through K.alpha. A tile, a table cell, a line on the page is a reading ("211.76kg": two decimals,
+     truncated, the exact figure on its title); a ticket's amounts and its LEAVES line are exact (exactA). */
+  const alpha = (v, tone) => K.alpha(v, tone);
+  const exactA = (v, tone) => K.alpha(v, tone, { exact: true });
   /* The same figure for a stat's display face: no label face of its own. */
   const face = node => { node.className = node.classList.contains('sx-alpha') ? 'sx-alpha' : ''; return node; };
-  /* Alpha on a tile's display face: every digit while it fits the face (12 characters with its unit), else the
-     reading ("327.41kg": two decimals, truncated — what is held is cut down, never rounded up) with the exact figure
-     on its title. The rows under a tile always carry the exact amounts. */
-  function tile(v) {
-    const exact = alpha(v);
-    if (exact.textContent.length <= 12) return face(exact);
-    const node = face(K.alpha(v));
-    node.title = exact.textContent + ' of Alpha';
-    return node;
-  }
-  /* An amount with its unit beside it: Alpha through K.alpha, a token with its name. */
+  /* Alpha on a tile's display face: always the reading, like its siblings ("92.92kg", never "92,923g"); the exact
+     figure is on its title. */
+  const tile = v => face(alpha(v));
+  /* An amount with its unit beside it, exact (a ticket's rows): Alpha through K.grams, a token with its name. */
   function amount(base, a, tone) {
     if (a.denom === 'ualpha') return known(base) ? K.grams(base, tone, { exact: true }) : K.L('—');
     const u = units(base, expOf(a));
     return K.L(u === '—' ? u : u + ' ' + nameOf(a), tone);
+  }
+  /* The same in a table cell: Alpha is a reading (the exact figure on its title); a token keeps its figure. */
+  function readingOf(base, a, tone) {
+    return a.denom === 'ualpha' ? (known(base) ? K.grams(base, tone) : K.L('—')) : amount(base, a, tone);
   }
   /* A token amount at its guild bank's ratio (Alpha held per token minted). */
   function inAlpha(base, denom, banks) {
@@ -220,7 +220,7 @@
     const label = id => { const g = gens.find(h => h.destination_id === id); if (g) return intoWords(g) + ' ' + id; const r = reactors.find(x => x.id === id); return r ? rname(r) : id; };
     const pct1 = f => (known(f) ? (Number(f) < 0 ? '−' : '+') + (Math.abs(Number(f)) * 100).toFixed(1).replace(/\.0$/, '') + '%' : '—');
     const spreadWords = s => (s ? pct1(s.pct) + ' · ' + (s.reactors > 1 && Math.abs(s.even - s.reactors) < 0.05 ? K.num(s.reactors) + ' EVEN' : K.num(s.reactors) + (s.reactors === 1 ? ' REACTOR' : ' REACTORS')) : '—');
-    const room = u => K.up(alpha(Math.floor(Number(u) / 1e6)).textContent);
+    const room = u => K.up(exactA(Math.floor(Number(u) / 1e6)).textContent);
     const primary = r => { const g = Array.isArray(r.primary_of) ? r.primary_of.filter(x => /^0-\d{1,9}$/.test(String(x || ''))) : []; return g.length ? ' · PRIMARY OF ' + window.ConsoleGrid.nameWords(g[0]) : ''; };
     /* What each choice says for this much Alpha. */
     function words() {
@@ -251,7 +251,7 @@
       p = x.ok === true ? x : null;
       const f = x.facts || {}, u = Math.round(amount * 1e6), cap = known(f.stake_cap_headroom_ualpha) ? Number(f.stake_cap_headroom_ualpha) : null, sb = f.spread_before, sa = f.spread_after;
       const to = (a, b, t) => K.tight(a.nodeType ? a : K.L(a), K.L('→', 'hint'), b.nodeType ? b : K.L(b, t));
-      K.put(live, K.kv('ALPHA', to(known(f.balance_ualpha) ? alpha(Number(f.balance_ualpha) / 1e6) : K.L('—'), known(f.balance_after_ualpha) ? alpha(Number(f.balance_after_ualpha) / 1e6, 'primary') : K.L('—'))),
+      K.put(live, K.kv('ALPHA', to(known(f.balance_ualpha) ? exactA(Number(f.balance_ualpha) / 1e6) : K.L('—'), known(f.balance_after_ualpha) ? exactA(Number(f.balance_after_ualpha) / 1e6, 'primary') : K.L('—'))),
         K.kv('POWER TO YOU', signedWatts(f.net_mw, 'primary')), K.kv('COMMISSION · ' + share(f.commission), known(f.commission_mw) ? K.tight(wattsOf(f.commission_mw), K.L('TO THE REACTOR', 'hint')) : '—'),
         sb || sa ? K.kv('SPREAD BONUS', to(pct1(sb && sb.pct), spreadWords(sa))) : null,
         cap != null ? K.kv('ROOM UNDER ITS CAP', to(room(cap), cap - u >= 1e6 ? room(cap - u) : cap - u > -1e6 ? '0 · FULL' : 'OVER BY ' + room(u - cap), cap - u >= 1e6 ? null : cap - u > -1e6 ? 'warning' : 'destructive')) : null,
@@ -295,14 +295,17 @@
     const rows = own.map(h => [into(h), alpha(Number(h.fuel_ualpha) / 1e6), K.LN(K.watts(h.capacity_mw)), state(h),
       canTake(h) ? K.name(K.link('TAKE BACK', () => defuseTicket(ctx, me, inf, h)), 'Take back from ' + intoWords(h).toLowerCase() + ' ' + h.destination_id) : (h.reversible ? K.L('COMING BACK', 'hint') : K.L(h.destroyed ? 'LOST' : 'NEVER', h.destroyed ? 'destructive' : 'warning'))]);
     if (others.length) rows.push([K.L('REPLICANTS · ' + K.num(new Set(others.map(h => h.player_id)).size)), alpha(sum(others, 'fuel_ualpha') / 1e6), K.LN(K.watts(sum(others, 'capacity_mw'))), K.L(K.num(others.length) + (others.length === 1 ? ' INFUSION' : ' INFUSIONS'), 'hint'), '—']);
-    const back = sum(pending, 'amount_ualpha'), soonest = pending.reduce((m, p) => (known(p.eta_secs) && (m == null || p.eta_secs < m) ? Number(p.eta_secs) : m), null);
+    /* The tiles are YOURS, the same quantities the Holdings tiles above name the same way (counting the replicants'
+       here made IN REACTORS read 3.32kg under a 3.31kg one); the replicants' are their own row in the table. */
+    const ownPending = pending.filter(p => !p.player_id || p.player_id === me);
+    const back = sum(ownPending, 'amount_ualpha'), soonest = ownPending.reduce((m, p) => (known(p.eta_secs) && (m == null || p.eta_secs < m) ? Number(p.eta_secs) : m), null);
     /* D1: three different things, never one sum. What sits in a reactor can be taken back; what went into a
        generator was burned there (keeper msg_server_struct_generator_infuse.go: BurnCoins): it never comes back, and
        when the generator is destroyed its power goes with it (struct_cache.go DestroyAndCommit). */
-    const inReactors = sum(all.filter(h => h.reversible), 'fuel_ualpha'), spent = sum(all.filter(h => !h.reversible), 'fuel_ualpha');
+    const inReactors = sum(own.filter(h => h.reversible), 'fuel_ualpha'), spent = sum(own.filter(h => !h.reversible), 'fuel_ualpha');
     const sec = flush(K.sec('INFUSED · ' + all.length,
       wide(K.grid(3, K.stat('IN REACTORS', tile(inReactors / 1e6), 'CAN BE TAKEN BACK', 'primary'), K.stat('IN GENERATORS', tile(spent / 1e6), 'LOST IF DESTROYED'),
-        K.stat('COMING BACK', tile(back / 1e6), pending.length ? pending.length + (soonest != null ? ' · FIRST IN ' + K.span(soonest) : '') : null))),
+        K.stat('COMING BACK', tile(back / 1e6), ownPending.length ? ownPending.length + (soonest != null ? ' · FIRST IN ' + K.span(soonest) : '') : null))),
       rows.length ? K.table([['INTO', 34], ['ALPHA', 22], ['POWER', 14], ['STATE', 14], ['COMES BACK', 16]], rows) : null,
       K.tight(K.sp(), K.name(K.link('INFUSE', () => infuseTicket(ctx, me, inf)), 'Infuse Alpha'))));
     return sec;
@@ -331,7 +334,7 @@
       return line;
     };
     const yours = assets.length ? K.table([['ASSET', 28], ['AMOUNT', 32], ['IN ALPHA', 18], ['MOVES', 22]], assets.map(a => [
-      assetCell(a), amount(a.amount, a, a.denom === 'ualpha' && !a.retained ? 'primary' : null), inAlpha(a.amount, a.denom, banks), moves(a)]))
+      assetCell(a), readingOf(a.amount, a, a.denom === 'ualpha' && !a.retained ? 'primary' : null), inAlpha(a.amount, a.denom, banks), moves(a)]))
       : K.empty('NOTHING HELD');
     /* §4: the page is long (five sections). What is held leads it in one row of tiles, and each section is one press
        away: nothing that matters is only below the fold.
@@ -369,12 +372,12 @@
         const held = !!(g.signs_as && g.signs_as.held);
         /* A guild by its name, in whatever letters it is written (its id on the title). */
         const guildCell = () => { const a = K.el('a', 'el as-guild'); a.href = '#guild/' + g.guild_id; a.title = (g.name ? g.name + ' · ' : '') + g.guild_id; a.append(anyName(g.name || g.guild_id, 'primary')); return a; };
-        const line = (a, base) => rows.push([guildCell(), amount(base, a), inAlpha(base, a.denom, banks), held ? who(g.signs_as.id, g.signs_as.label) : K.L('NO KEY HERE', 'warning'),
+        const line = (a, base) => rows.push([guildCell(), readingOf(base, a), inAlpha(base, a.denom, banks), held ? who(g.signs_as.id, g.signs_as.label) : K.L('NO KEY HERE', 'warning'),
           held && a.sendable !== false ? K.name(K.link('SEND', '#assets/send/from/' + g.guild_id + '/asset/' + encodeURIComponent(a.denom)), 'Send ' + nameOf(a).toLowerCase() + ' from the ' + (g.name || g.guild_id) + ' treasury') : K.L('STAYS', 'hint')]);
         if (Number(g.vault_ualpha) > 0) line({ denom: 'ualpha' }, Math.round(Number(g.vault_ualpha)));
         for (const a of g.assets || []) line(a, a.amount);
       }
-      out.push(jump('TREASURIES', flush(K.sec('TREASURIES · ' + guilds.length, K.table([['GUILD', 26], ['HOLDS', 26], ['IN ALPHA', 14], ['SIGNS', 22], ['', 12]], rows)))));
+      out.push(jump('TREASURIES', flush(K.sec('TREASURIES · ' + guilds.length, K.table([['GUILD', 24], ['HOLDS', 18], ['IN ALPHA', 12], ['SIGNS', 34], ['', 12]], rows)))));
     } else if (stores.unread) out.push(K.sec('TREASURIES', K.failed(say(stores.unread))));
 
     out.push(jump('INFUSED', infusedSec(ctx, me, inv, inf)));
@@ -474,7 +477,7 @@
     /* With nothing over the line the act is shut, and its face says so: a shut button that still read SWEEP NOW looked live. */
     const go = K.btn(!dry.unread && !entries.length ? 'NOTHING TO SWEEP' : 'SWEEP NOW', 'primary', () => sign(ctx, {
       title: 'Sweep', verb: 'SWEEP',
-      rows: [['READY', alpha(dry.total_alpha, 'primary')], ['FROM', K.num(entries.length) + (entries.length === 1 ? ' REPLICANT' : ' REPLICANTS')], ['KEEPS BACK', K.tight(K.alpha(args.keep_reserve), K.L('EACH', 'hint'))], ['TO', 'YOU ' + me]],
+      rows: [['READY', exactA(dry.total_alpha, 'primary')], ['FROM', K.num(entries.length) + (entries.length === 1 ? ' REPLICANT' : ' REPLICANTS')], ['KEEPS BACK', K.tight(exactA(args.keep_reserve), K.L('EACH', 'hint'))], ['TO', 'YOU ' + me]],
       sign: async () => { const r = await S.sweepNow(null, args, entries); return { message: 'SWEEPING ' + (r.accepted == null ? entries.length : r.accepted) + (r.skipped_stale ? ' · ' + r.skipped_stale + ' STALE' : '') }; },
     }), !entries.length);
     const ready = K.sec('READY', dry.unread ? K.failed(say(dry.unread)) : [K.kv('ALPHA', alpha(dry.total_alpha, entries.length ? 'primary' : null)), K.kv('FROM', K.num(entries.length) + ' OF ' + K.num(entries.length + skipped.length)),
@@ -954,7 +957,7 @@
         const table = shown.length ? K.table([['WHEN', 20], ['WHAT', 20], ['AMOUNT', 26], ['WITH', 34]], shown.map(r => {
           if (r.__credit) return [whenCell(r.__ms, r), K.L(word(r)), K.L('A PROOF', 'hint'), withCell(r)];
           const info = denoms[r.denom] || {}, a = { denom: r.denom, exponent: info.exponent, display_name: info.display_name }, out = r.direction === 'debit', t = when(r.time);
-          const fig = r.denom === 'ore' ? K.L(Number(r.amount_base || 0).toLocaleString('en-US') + ' ORE') : amount(r.precise === false ? Math.round(Number(r.amount_base) || 0) : r.amount_p != null ? String(r.amount_p).split('.')[0] : Math.round(Number(r.amount_base) || 0), a, out ? null : 'primary');
+          const fig = r.denom === 'ore' ? K.L(Number(r.amount_base || 0).toLocaleString('en-US') + ' ORE') : readingOf(r.precise === false ? Math.round(Number(r.amount_base) || 0) : r.amount_p != null ? String(r.amount_p).split('.')[0] : Math.round(Number(r.amount_base) || 0), a, out ? null : 'primary');
           return [whenCell(t, r), K.L(word(r), RAIDS[r.action] && out ? 'destructive' : null), K.tight(K.L(out ? '−' : '+', out ? 'hint' : 'primary'), fig, r.precise === false ? K.L('ABOUT', 'hint') : null), withCell(r, a)];
         }), { label: 'Record of coins in and out, page ' + page }) : K.empty(rows.length ? 'NONE ON THIS PAGE' : 'NOTHING RECORDED');
         /* D8: a chip is a filter over the rows on this page; it carries no count, because the page is not the record

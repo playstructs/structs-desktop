@@ -2844,7 +2844,7 @@
     }
     if (load != null && load >= 90 && can(g, 'entry_substation').ok) asks.push(askRow('transfers', K.up(G.stationTitle(st) || st.id) + ' ' + Math.round(load) + '% FULL', st.share_mw != null ? 'NEW MEMBERS LAND ON ' + K.up(K.watts(st.share_mw).textContent) : 'THE ENTRY STATION', 'MOVE ENTRY', () => moveEntryTicket(ctx, g, gridRows(d))));
     if (waitingN) asks.push(askRow('guild', K.num(waitingN) + (waitingN === 1 ? ' WAITS TO JOIN' : ' WAIT TO JOIN'), admitL.ok ? 'YOU MAY ADMIT · ' + (LEVEL[g.bypass_by_request] || '—') : admitL.why, 'ADMIT', scope('members', R, 'admit')));
-    if (d.owned && bank) asks.push(askRow('send-alpha', 'BANK ' + (bank.collateral == null ? '—' : gw(String(Math.round(Number(bank.collateral))))), units(exact(bank, 'supply')) + ' ' + coin + ' MADE', 'MINT', scope('token', R)));
+    if (d.owned && bank) asks.push(askRow('send-alpha', 'BANK ' + (bank.collateral == null ? '—' : K.gramsWord(String(Math.round(Number(bank.collateral))))), units(exact(bank, 'supply')) + ' ' + coin + ' MADE', 'MINT', scope('token', R)));
     const fromYou = K.sec((d.owned ? 'WAITS ON YOU · ' : 'FROM YOU · ') + asks.length, asks.length ? asks : state(d.owned ? 'NOTHING WAITS' : 'NOTHING ASKED OF YOU', 'solid'));
     fromYou.dataset.sec = 'FROM YOU';
 

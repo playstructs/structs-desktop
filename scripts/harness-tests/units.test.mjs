@@ -46,8 +46,13 @@ for (const [raw, want] of [
 check('a change is signed as the game signs it', U.fmtGrams(1.2e9, { signed: true }) === '+1.20kg' && U.fmtGrams(0, { signed: true }) === '+0g' && U.fmtGrams(-5e6, { signed: true }) === '-5g');
 check('Mg (megagram) and mg (milligram) never collide', U.fmtGrams(5e12) === '5Mg' && U.fmtGrams(5e3) === '5mg');
 check('from whole Alpha, exactly: 1.15 is 1,150,000 µg (not 1,149,999)', U.fmtGramsOfAlpha(1.15, { exact: true }) === '1.15g' && U.fmtGramsOfAlpha('0.5', { exact: true }) === '500mg' && U.fmtGramsOfAlpha(1200) === '1.20kg' && U.fmtGramsOfAlpha('2418.25', { exact: true }) === '2,418.25g');
-check('an α figure in text is said in grams', U.gramsInText('SEND 25α TO TERN') === 'SEND 25g TO TERN' && U.gramsInText('it can take 9.08Kα more') === 'it can take 9.08kg more' && U.gramsInText('1,200α') === '1,200g' && U.gramsInText('1,999,999α and 1,234α') === '1,999,999g and 1,234g' && U.gramsInText('50mα') === '50mg' && U.gramsInText('−120 α') === '−120g' && U.gramsInText('ΑΘΗΝΑ') === 'ΑΘΗΝΑ',
-  U.gramsInText('SEND 25α TO TERN'));
+check('an α figure in text is said in grams, as a reading', U.gramsInText('SEND 25α TO TERN') === 'SEND 25g TO TERN' && U.gramsInText('it can take 9.08Kα more') === 'it can take 9.08kg more' && U.gramsInText('1,200α') === '1.20kg' && U.gramsInText('1,999,999α and 1,234α') === '1.99Mg and 1.23kg' && U.gramsInText('50mα') === '50mg' && U.gramsInText('−120 α') === '−120g' && U.gramsInText('ΑΘΗΝΑ') === 'ΑΘΗΝΑ',
+  U.gramsInText('1,999,999α and 1,234α'));
+/* G1 (real-app round 1): a whole figure in a label reads like its siblings ("92.92kg", never "92,923g"); exactness is the
+   caller's choice, for what a person typed (chat prose) and tickets. */
+check('G1: a whole figure is a reading unless the caller asks for exact', U.gramsInText('92,923α') === '92.92kg' && U.gramsInText('211,766.039988α') === '211.76kg'
+  && U.gramsInText('1,234α', { exact: true }) === '1,234g' && U.gramsInText('1,999,999α and 1,234α', { exact: true }) === '1,999,999g and 1,234g' && U.gramsInText('0.5α', { exact: true }) === '500mg'
+  && U.gramsInText('3.51Kα', { exact: true }) === '3.51kg', U.gramsInText('92,923α') + ' | ' + U.gramsInText('1,234α', { exact: true }));
 for (const [raw, want] of [
   // The owner's spec examples, then the top rung: ÷1e18 like the database (no GW).
   [0, '0W'], [50, '50mW'], [999, '1W'], [25000, '25W'], [1e6, '1KW'], [951e6, '951KW'], [2.5e9, '2.5MW'], [-2.5e9, '-2.5MW'],
@@ -424,8 +429,30 @@ console.log('\n— portrait layer counts match the art that ships');
   const vals = [0, 1, 12, 999, 1000, 5460, 309000, 999999, 1e6, 1.5e6, 999e6, 999999999, 1e9, 1.2e9, '2418250000', '240430000000', 1e12, '123456789012345678', -2.25e6, -5e5];
   const bad = [];
   for (const v of vals) for (const o of [{}, { exact: true }, { signed: true }]) if (K.gramsWord(v, o) !== U.fmtGrams(v, o)) bad.push(v + JSON.stringify(o) + ' kit ' + K.gramsWord(v, o) + ' units ' + U.fmtGrams(v, o));
-  for (const t of ['SEND 25α TO TERN', '1,200α', '50mα', '−120 α', 'ΑΘΗΝΑ', '3.51Kα more']) if (K.gramsIn(t) !== U.gramsInText(t)) bad.push(t);
+  for (const t of ['SEND 25α TO TERN', '1,200α', '92,923α', '50mα', '−120 α', 'ΑΘΗΝΑ', '3.51Kα more']) for (const o of [undefined, { exact: true }]) if (K.gramsIn(t, o) !== U.gramsInText(t, o)) bad.push(t + JSON.stringify(o || {}));
   check('the kit\'s twin of the gram formatter agrees with units.js', !dom.window.StructsUnits && bad.length === 0, bad.join(' | '));
+  /* G2: a reading carries the exact figure on its title; an exact node (or a reading that IS the whole amount) has none. */
+  const r = K.grams('211766039988'), x = K.grams('211766039988', null, { exact: true }), w = K.grams(1e9), a = K.alpha(2319.001349);
+  check('G2: a reading has the exact figure on its title', r.textContent === '211.76kg' && r.title === '211,766.039988g of Alpha' && !x.title && x.textContent === '211,766.039988g' && !w.title && a.textContent === '2.31kg' && a.title === '2,319.001349g of Alpha',
+    [r.textContent, r.title, x.title, w.title, a.textContent, a.title].join(' | '));
+  /* G4: an accented letter is its plain one in the pixel face; a script with no plain letter is left alone. */
+  check('G4: fold writes an accented letter plain and leaves Hangul, kana and Greek', K.fold('Burocracia Galáctica') === 'Burocracia Galactica' && K.fold('ÁÉÍÓÚÑÜÇ áéíóúñüç') === 'AEIOUNUC aeiounuc'
+    && K.fold('Łódź Øresund Straße Œuvre') === 'Lodz Oresund Strasse OEuvre' && K.fold('우주상사') === '우주상사' && K.fold('ほし ΑΘΗΝΑ μ') === 'ほし ΑΘΗΝΑ μ' && K.fold('3×') === '3×' && K.fold('Gala\u0301ctica') === 'Galactica',
+    K.fold('Burocracia Galáctica') + ' | ' + K.fold('Łódź Øresund Straße Œuvre'));
+  {
+    const doc = dom.window.document, lab = K.L('Burocracia Galáctica · 우주상사'), prose = K.T('Burocracia Galáctica');
+    doc.body.append(lab, prose); K.keepMarks(lab); K.keepMarks(prose);
+    const n = K.nm('Ñandú Corp');
+    check('G4: in the pixel face an accent is written plain, Hangul is set apart, prose keeps its letters', lab.textContent === 'Burocracia Galactica · 우주상사' && [...lab.querySelectorAll('.sx-wide')].map(x => x.textContent).join('|') === '우주상사'
+      && prose.textContent === 'Burocracia Galáctica' && n.textContent === 'Nandu Corp' && !n.querySelector('.sx-wide'), lab.innerHTML + ' | ' + prose.textContent + ' | ' + n.innerHTML);
+  }
+  {
+    const doc = dom.window.document, st = K.stat('SELLS FROM', K.alphaWord(0.309), 'A KW, A DAY');
+    doc.body.append(st); K.keepMarks(st);
+    const u = st.querySelector('.sx-g');
+    check('grams: a unit written as a word in a tile keeps its case beside the next label (309mg, never 309MG)', !!u && u.textContent === 'mg', st.innerHTML);
+  }
+  check('G4: a label says an accented name in plain capitals', K.up('Burocracia Galáctica') === 'BUROCRACIA GALACTICA' && K.up('우주상사') === '우주상사', K.up('Burocracia Galáctica'));
 }
 
 console.log(failures ? `\n${failures} failing check(s)` : '\nall checks passed');

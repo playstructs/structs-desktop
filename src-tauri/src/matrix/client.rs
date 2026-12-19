@@ -2559,6 +2559,9 @@ fn apply_sync(guild_id: &str, session: &Session, v: &Value) -> SyncDelta {
             let mut alias = None;
             let mut topic = None;
             let mut inviter = None;
+            // A DM invitation says so on the membership event naming us
+            // (`is_direct`): it is then the conversation with whoever asked.
+            let mut direct = false;
             for ev in events {
                 let etype = ev.get("type").and_then(|t| t.as_str()).unwrap_or("");
                 let content = ev.get("content");
@@ -2590,18 +2593,15 @@ fn apply_sync(guild_id: &str, session: &Session, v: &Value) -> SyncDelta {
                             == Some(session.user_id.as_str()) =>
                     {
                         inviter = ev.get("sender").and_then(|s| s.as_str()).map(str::to_string);
+                        direct = content
+                            .and_then(|c| c.get("is_direct"))
+                            .and_then(|d| d.as_bool())
+                            .unwrap_or(false);
                     }
                     _ => {}
                 }
             }
 
-            let display = if !name.is_empty() {
-                name
-            } else if let Some(pretty) = alias.as_deref().and_then(pretty_alias) {
-                pretty
-            } else {
-                room_id.clone()
-            };
             let by = inviter.as_deref().map(|u| {
                 directory::player_id_of(u)
                     .and_then(|pid| directory::get(&pid).map(|i| i.username))
@@ -2609,6 +2609,9 @@ fn apply_sync(guild_id: &str, session: &Session, v: &Value) -> SyncDelta {
                     .or_else(|| gs.names.get(u).cloned())
                     .unwrap_or_else(|| localpart(u))
             });
+            let (display, dm_player) = invite_label(&name, alias.as_deref(), direct, inviter.as_deref(), by.as_deref());
+            // A DM invitation's face is the asker's on-chain portrait, never anything the invite carries.
+            let dm_ident = dm_player.as_deref().and_then(directory::get);
             if let Some(u) = inviter.as_deref() {
                 if let Some(pid) = directory::player_id_of(u) {
                     if directory::get(&pid).is_none() {
@@ -2643,8 +2646,8 @@ fn apply_sync(guild_id: &str, session: &Session, v: &Value) -> SyncDelta {
                 icon: icon_for("", alias.as_deref()),
                 section: SECTION_INVITE,
                 home_rank: None,
-                pfp_attrs: None,
-                player_id: None,
+                pfp_attrs: dm_ident.as_ref().and_then(|i| i.pfp_attrs.clone()),
+                player_id: dm_player,
             };
             if gs.rooms.get(room_id) != Some(&entry) {
                 rooms_changed = true;
@@ -4302,6 +4305,33 @@ fn add_mentions(payload: &mut Value, body: &str, mentions: &[(String, String)]) 
     payload["m.mentions"] = json!({ "user_ids": ids });
     payload["format"] = json!("org.matrix.custom.html");
     payload["formatted_body"] = json!(html.replace('\n', "<br>"));
+}
+
+/// What an invitation is called, from its stripped state. Never its raw room
+/// id: a player cannot tell `!0l-71TrNv…` from any other. Its own name, else its
+/// address; a DM invitation (`is_direct`) is the person who asked, and carries
+/// their player id so it reads as that conversation; anything else
+/// with nothing to go on is "Untitled room", the same word a joined room with no
+/// name gets (the window then says who asked: "ROOM FROM TERN").
+/// → (name, player id for a DM)
+fn invite_label(
+    name: &str,
+    alias: Option<&str>,
+    direct: bool,
+    inviter: Option<&str>,
+    inviter_name: Option<&str>,
+) -> (String, Option<String>) {
+    let dm_pid = if direct { inviter.and_then(directory::player_id_of) } else { None };
+    let display = if !name.is_empty() {
+        name.to_string()
+    } else if let Some(pretty) = alias.and_then(pretty_alias) {
+        pretty
+    } else if let (true, Some(who)) = (direct, inviter_name.filter(|n| !n.is_empty())) {
+        who.to_string()
+    } else {
+        "Untitled room".to_string()
+    };
+    (display, dm_pid)
 }
 
 pub async fn send(
@@ -6605,8 +6635,28 @@ mod tests {
         let room = STATE.read().unwrap().get("inv").unwrap()
             .rooms.get("!bare:crab.la").cloned().unwrap();
         assert!(room.invited);
-        assert_eq!(room.name, "!bare:crab.la", "named by its id rather than blank");
+        // Never its raw id (real-app r1 M5: "#!0L-71TANVMMF…" wrapped over two
+        // lines in the list): the word every unnamed room gets.
+        assert_eq!(room.name, "Untitled room", "never named by its raw id");
         assert_eq!(room.invited_by, None);
+
+        // A DM invitation with no name is the person who asked, and carries
+        // their player id so the window draws it as that conversation.
+        let dm = json!({
+            "next_batch": "s3",
+            "rooms": { "invite": { "!0l-71TrNvmMF4KwVD9Bwyy7dvuUd7NJ6Tu8n15cShAg": { "invite_state": { "events": [
+                { "type": "m.room.member", "sender": "@1-61:crab.la",
+                  "state_key": "@1-194:example.com",
+                  "content": { "membership": "invite", "is_direct": true } }
+            ] } } } }
+        });
+        apply_sync("inv", &s, &dm);
+        let room = STATE.read().unwrap().get("inv").unwrap()
+            .rooms.get("!0l-71TrNvmMF4KwVD9Bwyy7dvuUd7NJ6Tu8n15cShAg").cloned().unwrap();
+        assert!(room.invited);
+        assert!(!room.name.starts_with('!'), "a DM invitation is named for who asked, not its id: {}", room.name);
+        assert_eq!(room.invited_by.as_deref(), Some(room.name.as_str()));
+        assert_eq!(room.player_id.as_deref(), Some("1-61"));
 
         STATE.write().unwrap().remove("inv");
     }

@@ -1243,6 +1243,12 @@ select.ar-lead { max-width: 100%; min-width: 0; }
 .cc-unit.cc-them > .cc-more { border-color: var(--accent-destructive); }
 .cc-menu { display: flex; flex-direction: column; align-self: stretch; background: var(--surface-default); }
 a.cc-menu-row { min-height: 20px; padding: 0 var(--spacing-sm); border-top: 1px solid var(--border-subtle); text-decoration: none; }
+/* M10: a player's menu, at their name (the chat cards' menu rows; groups split by a rule, ROOM and GUILD named small). */
+.ms-pmenu { position: fixed; z-index: 40; display: flex; flex-direction: column; min-width: 120px; max-width: 220px; background: var(--surface-default); outline: 1px solid var(--border); text-align: left; }
+.ms-pmenu > .ms-pmenu-group + .ms-pmenu-group { border-top: 1px solid var(--border-strong); }
+.ms-pmenu .ms-pmenu-head { display: block; padding: 2px var(--spacing-sm) 0; }
+.ms-pmenu a.ms-pmenu-row:first-child, .ms-pmenu .ms-pmenu-head + a.ms-pmenu-row { border-top: 0; }
+.ms-pmenu a.ms-pmenu-row:hover, .ms-pmenu a.ms-pmenu-row:focus-visible, .ms-pmenu a.ms-pmenu-row:focus { background: var(--surface-player-highlight); outline: none; }
 /* The card. */
 .cc-card { display: flex; flex-direction: column; gap: var(--spacing-sm); padding: var(--spacing-sm); }
 .cc-head { display: flex; align-items: center; gap: var(--spacing-md); }
@@ -1316,9 +1322,11 @@ a.sui-screen-btn.cc-plan { margin: 0; align-self: stretch; justify-content: flex
 .ms-send-quick { justify-content: flex-end; }
 .ms-send-from { gap: var(--spacing-xs); align-items: stretch; min-width: 0; }
 .ms-send-from > .sui-radio-container { display: flex; align-items: center; width: 100%; }
-.ms-send-from > .sui-radio-container > label { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: var(--spacing-md); white-space: normal; text-align: start; cursor: pointer; }
-.ms-send-from .ms-send-src { min-width: 0; overflow-wrap: break-word; }
-.ms-send-from .sx-alpha, .ms-send-from label > .sui-text-label { margin-inline-start: auto; white-space: nowrap; }
+/* M8 (real-app r1): a long treasury name wraps in its own column; its balance stays on the top line at the right. */
+.ms-send-from > .sui-radio-container > label { display: flex; flex: 1 1 auto; flex-wrap: nowrap; align-items: flex-start; justify-content: space-between; column-gap: var(--spacing-md); white-space: normal; text-align: start; cursor: pointer; }
+.ms-send-from .ms-send-src { flex: 1 1 0; min-width: 0; overflow-wrap: break-word; }
+.ms-send-from .sx-alpha, .ms-send-from label > .sui-text-label, .ms-send-from .ms-send-bal { flex: none; margin-inline-start: auto; white-space: nowrap; }
+.ms-send-from > .ms-send-empty { align-self: flex-start; }
 .ms-send-to { flex-wrap: wrap; row-gap: 2px; }
 .ms-send-to > .pp { flex: none; }
 .ms-send-check { min-height: 16px; gap: 2px; }
@@ -1465,9 +1473,24 @@ body[data-window="messages"] .ms-head { display: flex; flex-wrap: wrap; align-it
 body[data-window="messages"] .ms-head > .sui-text-label, body[data-window="messages"] .ms-head > a > .sui-text-label { font-size: calc(12px / var(--mw-step)); line-height: calc(22px / var(--mw-step)); }
 body[data-window="messages"] .ms-head > .ms-author > .sui-text-label, body[data-window="messages"] .ms-head > .ms-author.sui-text-label, body[data-window="messages"] .ms-head > :first-child.sui-text-label { font-size: calc(16px / var(--mw-step)); }
 body[data-window="messages"] .ms-time { font-size: calc(12px / var(--mw-step)); line-height: calc(22px / var(--mw-step)); color: var(--text-hint); white-space: nowrap; }
-body[data-window="messages"] .ms-prose { display: block; font-size: calc(16px / var(--mw-step)); line-height: calc(22px / var(--mw-step)); max-width: 68ch; white-space: pre-wrap; overflow-wrap: anywhere; text-transform: none; }
+/* M1 (real-app r1): what people said is the easiest thing to read. The reading face is drawn on an 8-unit grid (its
+   capitals 6 units, its small letters 5): at 24 px each unit is 3 whole pixels and its capitals stand 18 px, over the
+   author's 16 px label face (whose capitals fill its em). Its line keeps the old ratio, on whole pixels. */
+body[data-window="messages"] .ms-prose { display: block; font-size: calc(24px / var(--mw-step)); line-height: calc(32px / var(--mw-step)); max-width: 68ch; white-space: pre-wrap; overflow-wrap: anywhere; text-transform: none; }
 body[data-window="messages"] .ms-edited { margin-inline-start: calc(6 * var(--mw-px)); font-size: calc(12px / var(--mw-step)); color: var(--text-hint); }
-body[data-window="messages"] .ms-quote, body[data-window="messages"] .ms-quote > .sui-text-label, body[data-window="messages"] .ms-quote > .sui-text-tiny { font-size: calc(12px / var(--mw-step)); line-height: calc(18px / var(--mw-step)); }
+body[data-window="messages"] .ms-quote, body[data-window="messages"] .ms-quote > .sui-text-label { font-size: calc(12px / var(--mw-step)); line-height: calc(22px / var(--mw-step)); }
+/* (What a reply answers is a step under the words: the reading face at 16, 2 whole pixels a unit.) */
+body[data-window="messages"] .ms-quote > .sui-text-tiny { font-size: calc(16px / var(--mw-step)); line-height: calc(22px / var(--mw-step)); }
+/* A thread beside the conversation is narrow: its words at 16 (capitals 12) under an author at 12 in the label face. */
+body[data-window="messages"] .ms-small .ms-prose { font-size: calc(16px / var(--mw-step)); line-height: calc(22px / var(--mw-step)); }
+body[data-window="messages"] .ms-small .ms-head > .ms-author > .sui-text-label, body[data-window="messages"] .ms-small .ms-head > :first-child.sui-text-label { font-size: calc(12px / var(--mw-step)); }
+body[data-window="messages"] .ms-pmenu { min-width: calc(200 * var(--mw-px)); max-width: calc(320 * var(--mw-px)); }
+/* The person menu reads at the author name's size (16 screen px), so its rows are as easy to hit as the name that opened it. */
+body[data-window="messages"] .ms-pmenu a.ms-pmenu-row { min-height: calc(36 * var(--mw-px)); --icon-sm: calc(16px / var(--mw-step)); }
+body[data-window="messages"] .ms-pmenu a.ms-pmenu-row > .sui-text-label { font-size: calc(16px / var(--mw-step)); line-height: calc(24px / var(--mw-step)); }
+body[data-window="messages"] .ms-pmenu .ms-pmenu-head { font-size: calc(12px / var(--mw-step)); line-height: calc(22px / var(--mw-step)); }
+/* STALE and the like: a state, not yours — the plain hint tone, never the teal of a default badge. */
+body[data-window="messages"] .sui-badge.cc-badge-plain { border-color: var(--border-strong); color: var(--text-hint); }
 body[data-window="messages"] .ms-quote { max-width: min(100%, 68ch); }
 /* The acts: a bar at the message's top right, over its corner, while it is pointed at or a key is on it. */
 body[data-window="messages"] .ms-tools { position: absolute; top: 0; right: var(--spacing-sm); z-index: 2; display: flex; align-items: center; gap: 1px; padding: 0; background: var(--surface-default); outline: 1px solid var(--border); opacity: 0; pointer-events: none; }

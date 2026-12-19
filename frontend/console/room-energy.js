@@ -49,7 +49,9 @@
     if (a >= 1e5) return K.num(n);
     return n.toLocaleString('en-US', { maximumFractionDigits: a >= 100 ? 0 : a >= 1 ? 2 : 6 });
   }
-  /* Alpha, always through K.alpha: A takes ualpha, G takes Alpha. Exact unless told otherwise. */
+  /* Alpha, always through K.alpha: A takes ualpha, G takes Alpha. Exact unless told otherwise: a ticket's amounts,
+     its AFTER and LEAVES lines. A table cell, a tile or a line on the page passes false: a reading ("2.31kg", the exact
+     figure on its title). */
   /* A figure that rounds to nothing is 0, never "-0" (K.alpha prints the sign of a negative zero). */
   const A = (u, t, exact) => (known(u) ? K.grams(u, t, exact === false ? null : { exact: true }) : K.L('—'));
   const G = (g, t, exact) => (known(g) ? K.alpha(g, t, exact === false ? null : { exact: true }) : K.L('—'));
@@ -175,8 +177,9 @@
      face, in its own case, the way Guild draws one (written here; the kit has no such builder). */
   const PIXEL = /^[\u0020-\u007E\u2010-\u2027]*$/;
   function anyName(name, tone) {
-    const text = String(name == null ? '' : name);
-    if (PIXEL.test(text)) return K.L(K.up(text), tone);
+    const text = String(name == null ? '' : name), plain = K.fold(text);
+    /* An accent has a plain letter (K.fold: "Galáctica" → "GALACTICA"): only other scripts leave the pixel face. */
+    if (PIXEL.test(plain)) return K.L(K.up(plain), tone);
     const n = K.T(text, tone); n.classList.add('en-name'); n.title = text;
     return n;
   }
@@ -343,11 +346,11 @@
     const order = !orders.unread && Array.isArray(orders.orders) ? orders.orders.find(o => o.id === 'infuse') : null;
     /* BY ITSELF is the Infuse order's own state: a held order says HELD, beside the button that resumes it. */
     const itself = order && order.state === 'holding' ? ['HELD', 'warning'] : auto.enabled ? ['ON', 'primary'] : ['OFF', null];
-    const infuseSec = K.sec('INFUSE', K.kv('ALPHA READY', known(e.wallet_g) ? G(Math.floor(e.wallet_g * 1e6) / 1e6) : '—'),
-      plan.infuse_g > 0 ? K.kv('TO STAY ONLINE', G(plan.infuse_g, 'warning')) : null,
+    const infuseSec = K.sec('INFUSE', K.kv('ALPHA READY', known(e.wallet_g) ? G(Math.floor(e.wallet_g * 1e6) / 1e6, null, false) : '—'),
+      plan.infuse_g > 0 ? K.kv('TO STAY ONLINE', G(plan.infuse_g, 'warning', false)) : null,
       K.kv('COMMISSION', e.reactor ? pct(e.reactor.commission) : '—'),
       K.kv('BY ITSELF', itself[0], itself[1]),
-      K.kv('KEEP BACK', known(auto.keep_grams) ? G(auto.keep_grams) : '—'),
+      K.kv('KEEP BACK', known(auto.keep_grams) ? G(auto.keep_grams, null, false) : '—'),
       /* How many more STRUCTS the player's own headroom carries. A replicant draws nothing from the player: its
          power is its station's share (keeper grid_context.go: usable ÷ connections), so own headroom ÷ a replicant's
          draw answers no question the chain asks. That count is Replicate's (POWER FOR · ON STATION), and only there. */
@@ -356,7 +359,7 @@
     if (short || dark.length) {
       const fix = [];
       if (short) fix.push(opt('RENT ' + ws(-e.headroom_mw), 'MARKET', 'RENT', '#energy/market/shortfall', 'primary'));
-      if (plan.infuse_g > 0) fix.push(opt(K.tight(K.L('INFUSE'), G(plan.infuse_g)), 'TO STAY ONLINE', 'INFUSE', '#energy/power/infuse/' + Math.ceil(plan.infuse_g)));
+      if (plan.infuse_g > 0) fix.push(opt(K.tight(K.L('INFUSE'), G(plan.infuse_g, null, false)), 'TO STAY ONLINE', 'INFUSE', '#energy/power/infuse/' + Math.ceil(plan.infuse_g)));
       for (const p of (plan.pause || []).slice(0, 3)) fix.push(opt(p.name || p.id, 'FREES ' + ws(p.draw_mw), 'OPEN', () => Shell.dossier(p.id)));
       fix.push(askOpt(ctx, short ? -e.headroom_mw : 0, ask));
       right = K.stack(K.sec('FIX', ...fix), infuseSec);
@@ -640,13 +643,13 @@
     const out = [], all = (d.infusions || []).filter(h => Number(h.fuel_ualpha) > 0), own = all.filter(h => h.player_id === d.player_id), others = all.filter(h => h.player_id !== d.player_id), pending = d.pending || [];
     const auto = d.auto_infuse, keep = auto && known(auto.keep_grams) ? Number(auto.keep_grams) : 0;
     const title = 'INFUSED · ' + own.length + (pending.length ? ' · COMING BACK ' + pending.length : '') + (auto ? ' · BY ITSELF ' + (auto.enabled ? 'ON' : 'OFF') : '') + (auto && auto.enabled && keep ? ' · KEEPS ' + K.num(keep) + ' BACK' : '');
-    const rows = own.map(h => [sourceCell(h), A(h.fuel_ualpha), W(h.dead || h.ratio === 0 ? 0 : h.capacity_mw),
+    const rows = own.map(h => [sourceCell(h), A(h.fuel_ualpha, null, false), W(h.dead || h.ratio === 0 ? 0 : h.capacity_mw),
       h.reversible ? K.tight(h.dead || h.ratio === 0 ? K.B('DEAD', 'destructive') : h.validator_jailed ? K.B('JAILED', 'warning') : null, K.link('TAKE BACK', () => Shell.open(h.destination_id, 'defuse')), K.link('MOVE', () => Shell.open(h.destination_id, 'move')))
         : h.destroyed ? K.L('DESTROYED · ALPHA LOST', 'destructive') : K.L('BURNED · LOST IF DESTROYED', 'hint')]);
-    if (others.length) rows.push([K.L('REPLICANTS · ' + K.num(new Set(others.map(h => h.player_id)).size)), A(others.reduce((n, h) => n + (Number(h.fuel_ualpha) || 0), 0)), W(others.reduce((n, h) => n + (Number(h.capacity_mw) || 0), 0)), K.L(few(others.length, 'INFUSION'), 'hint')]);
+    if (others.length) rows.push([K.L('REPLICANTS · ' + K.num(new Set(others.map(h => h.player_id)).size)), A(others.reduce((n, h) => n + (Number(h.fuel_ualpha) || 0), 0), null, false), W(others.reduce((n, h) => n + (Number(h.capacity_mw) || 0), 0)), K.L(few(others.length, 'INFUSION'), 'hint')]);
     for (const p of pending) {
       const r = (d.reactors || []).find(x => x.id === p.reactor_id);
-      rows.push([K.L('COMING BACK FROM ' + (p.reactor_id || '—'), 'warning'), A(p.amount_ualpha), K.L('IN ' + K.span(p.eta_secs), 'warning'), r && r.jailed ? K.L('REFUSED WHILE JAILED', 'hint') : K.link('KEEP IT IN', () => keepInTicket(ctx, d, r, p))]);
+      rows.push([K.L('COMING BACK FROM ' + (p.reactor_id || '—'), 'warning'), A(p.amount_ualpha, null, false), K.L('IN ' + K.span(p.eta_secs), 'warning'), r && r.jailed ? K.L('REFUSED WHILE JAILED', 'hint') : K.link('KEEP IT IN', () => keepInTicket(ctx, d, r, p))]);
     }
     out.push(flush(K.sec(title, rows.length ? K.table([['INTO', 34], ['ALPHA', 16], ['POWER', 14], ['', 36]], rows, { label: 'Infused' }) : K.empty('NOTHING INFUSED'))));
     for (const r of (d.reactors || []).filter(r => r.jailed && r.is_our_guild)) {
@@ -733,7 +736,7 @@
   /* The same as a label, renamed in place when a seller the market sent unnamed is named (B2). */
   const ownerNode = (p, tone) => { const o = p.owner || {}, l = K.L(ownerName(p), tone); if (o.id && !(o.name && o.name !== o.id)) window.ConsoleGrid.named(l, o.id, n => (n ? K.up(n) : ownerName(p))); return l; };
   /* Alpha per KW per day runs from thousandths to tens of thousands: three figures, each with its mark. */
-  const perDay = (v, t) => (!known(v) ? K.L('—') : G(Number(v) < 100 ? Number(Number(v).toPrecision(3)) : Math.round(Number(v)), t));
+  const perDay = (v, t) => (!known(v) ? K.L('—') : G(Number(v) < 100 ? Number(Number(v).toPrecision(3)) : Math.round(Number(v)), t, false));
   /* What ending a rental early holds back, by offer (read once from its chain record, B2). */
   const PENALTY = new Map();
   /* R10E: a rental never lands on the station that sells it (the chain refuses, source_destination_match, after
@@ -978,7 +981,7 @@
       const ended = hist.unread ? null : hist.rentals || [];
       const soon = rows.filter(a => a.way === 'IN' && a.active).sort((a, b) => a.blocks_remaining - b.blocks_remaining)[0];
       /* What there is to sell and the page's acts lead it: they stay in view however many offers are listed under them. */
-      return [Power_().market.views('yours', mine.length), K.row(K.L('SPARE TO SELL', 'hint'), K.L(ws(e.spare_mw)), e.selling && known(e.selling.income_g_day) ? K.tight(K.L('EARNING', 'hint'), G(e.selling.income_g_day, 'hint'), K.L('A DAY', 'hint')) : null, K.sp(),
+      return [Power_().market.views('yours', mine.length), K.row(K.L('SPARE TO SELL', 'hint'), K.L(ws(e.spare_mw)), e.selling && known(e.selling.income_g_day) ? K.tight(K.L('EARNING', 'hint'), G(e.selling.income_g_day, 'hint', false), K.L('A DAY', 'hint')) : null, K.sp(),
         soon ? window.ConsoleGrid.named(K.btn('RENEW', 'secondary', () => Shell.open(soon.id, 'extend')), soon.counterparty, n => 'RENEW ' + (n ? K.up(n) : K.up(soon.counterparty || soon.id))) : null, K.btn('NEW OFFER', 'primary', '#energy/market/sell')),
       two(K.grid('220px minmax(0, 1fr)', K.stack(K.L('YOUR OFFERS', 'hint'), ...(cards.length ? cards : [unreadNote(pv, 'NOTHING OFFERED')])),
         K.stack(flush(K.sec('AGREEMENTS · ' + rows.length, table)),
@@ -1210,7 +1213,7 @@
       const hd = K.objHead({ art: markOf('transfers'), name: 'RENTAL ' + id, kind: 'RENTAL', line: [K.L('FROM', 'hint'), person_(from), K.L('· OFFER', 'hint'), act(a.provider_id, () => obj.open(a.provider_id)), K.L('· TO', 'hint'), person_(to), agreementState(a, ag.height, secs)],
         right: K.col(K.L('LEFT', 'hint'), K.D(lasts(a.blocks_remaining, secs), ending ? 'warning' : null), K.L(blocks(a.blocks_remaining) + ' BLOCKS', 'hint')), doors: [door(id, a.counterparty)] });
       const paid = known(a.rate_amount) ? EnergyMath.cost(a.capacity, Math.max(0, len), a.rate_amount) : null, inIt = known(a.rate_amount) ? EnergyMath.cost(a.capacity, Math.max(0, a.blocks_remaining), a.rate_amount) : null;
-      const terms = K.sec('TERMS', K.kv('POWER', W(a.capacity)), isAlpha(null, a.denom_label) ? K.kv('PER BLOCK', known(a.per_block) ? A(a.per_block) : '—') : K.kv('PER BLOCK', known(a.per_block) ? dec(a.per_block / 1e6) + ' ' + denomName(null, a.denom_label) : '—'),
+      const terms = K.sec('TERMS', K.kv('POWER', W(a.capacity)), isAlpha(null, a.denom_label) ? K.kv('PER BLOCK', known(a.per_block) ? A(a.per_block, null, false) : '—') : K.kv('PER BLOCK', known(a.per_block) ? dec(a.per_block / 1e6) + ' ' + denomName(null, a.denom_label) : '—'),
         K.kv('PAID', paid != null ? coin(paid, null, a.denom_label) : '—'), K.kv('FOR', blocks(len) + ' BLOCKS'), K.kv('LEFT IN IT', inIt != null ? coin(inIt, null, a.denom_label, 'primary') : '—'),
         t ? K.kv('LONGEST', blocks(t.duration_max) + ' BLOCKS') : null);
       const lands = K.sec('LANDS ON', land ? kvw('STATION', act(K.up(window.ConsoleGrid.stationTitle(land) || land.id), () => obj.open(land.id))) : K.kv('STATION', alloc ? 'NOWHERE' : '—', alloc ? 'warning' : null), land ? K.kv('ON IT', K.num(n)) : null,
@@ -1361,14 +1364,14 @@
          else what a first infusion gets (1 into a reactor in the set, 0 into one out of it). */
       const ratio = mine.find(h => known(h.ratio)) ? Number(mine.find(h => known(h.ratio)).ratio) : r ? (jailed || dark ? 0 : 1) : null;
       const s0 = M.spread(d, []);
-      const yours = K.sec('YOURS IN IT', K.kv('INFUSED', A(fuel)), ratio != null ? K.kv('RATIO', K.tight(W(ratio * 1e6, ratio ? null : 'warning'), K.L('AN ALPHA', 'hint'))) : null, K.kv('COMMISSION', r ? pct(r.commission) + (cut ? ' · ' + ws(cut) : '') : '—'),
+      const yours = K.sec('YOURS IN IT', K.kv('INFUSED', A(fuel, null, false)), ratio != null ? K.kv('RATIO', K.tight(W(ratio * 1e6, ratio ? null : 'warning'), K.L('AN ALPHA', 'hint'))) : null, K.kv('COMMISSION', r ? pct(r.commission) + (cut ? ' · ' + ws(cut) : '') : '—'),
         /* R4 #33: the bonus is its figure alone; how many reactors make it is its own row. R4 #35: dark or jailed it gives
            you nothing now, said as 0, and what comes back on a restart is a quiet row of its own. */
         s0 ? K.kv('SPREAD BONUS', sign1(s0.pct)) : null, s0 ? K.kv('YOUR REACTORS', K.num(s0.reactors), 'hint') : null,
         jailed || dark ? K.kv('TO YOU', W(0, 'warning')) : K.kv('TO YOU', W(gives, 'primary')), (jailed || dark) && gives > 0 ? K.kv('ON RESTART', W(gives, 'hint'), 'hint') : null,
         K.kv('TAKE BACK', known(d.unbonding_secs) && d.unbonding_secs > 0 ? K.span(d.unbonding_secs) + ' WAIT' : '—'), jailed || dark ? K.kv('YOURS', 'SAFE · IDLE', 'warning') : null);
       const per = r && M.producing(r) ? 1 - (Number(r.commission) || 0) : 0, gave = back.reduce((n, p) => n + (Number(p.amount_ualpha) || 0), 0) * per;
-      const coming = back.length ? flush(K.sec('COMING BACK · ' + back.length, K.table([['ALPHA', 30], ['BACK IN', 30], ['', 40]], back.map(p => [A(p.amount_ualpha), K.L(K.span(p.eta_secs), 'warning'),
+      const coming = back.length ? flush(K.sec('COMING BACK · ' + back.length, K.table([['ALPHA', 30], ['BACK IN', 30], ['', 40]], back.map(p => [A(p.amount_ualpha, null, false), K.L(K.span(p.eta_secs), 'warning'),
         jailed ? K.L('REFUSED WHILE JAILED', 'hint') : K.link('KEEP IT IN', () => keepInTicket(ctx, d, r, p))]), { label: 'Alpha coming back' }), per ? K.row(K.L('POWER IT GAVE', 'hint'), K.sp(), W(gave)) : null)) : null;
       /* ALL INFUSED is the reactor's bonded Alpha (its stake share), else its chain record's fuel; unread, absent. */
       const allFuel = st && known(st.tokens_ualpha) ? Number(st.tokens_ualpha) : ga && known(ga.fuel) ? Number(ga.fuel) : e.reactor && e.reactor.id === id && known(e.reactor.fuel_ualpha) ? Number(e.reactor.fuel_ualpha) : null;
@@ -1720,10 +1723,10 @@
     const asks = K.grid(G4, K.stat('YOU ARE', short ? 'OFFLINE' : 'ONLINE', shortWords, short ? 'destructive' : 'primary'),
       K.stat('YOUR POWER', P(e.shared_mw), st.id ? 'SHARE OF ' + st.id : 'NO STATION', st.id ? null : 'warning'), K.stat('YOU DRAW', P(e.draw_mw)), K.stat('YOUR OWN', P(0), 'NOTHING INFUSED'));
     const ways = flush(K.sec(ws(need) + ', EVERY WAY', K.table([['', 30], ['COSTS', 28], ['YOU GET', 26], ['', 16]], [
-      [K.L('INFUSE', 'primary'), K.tight(G(alpha), K.L('ONCE', 'hint')), K.L(ws(need) + ' · ALL YOURS', 'primary'), K.link('INFUSE', '#energy/power/infuse/' + Math.max(1, Math.ceil(alpha)), 'primary')],
+      [K.L('INFUSE', 'primary'), K.tight(G(alpha, null, false), K.L('ONCE', 'hint')), K.L(ws(need) + ' · ALL YOURS', 'primary'), K.link('INFUSE', '#energy/power/infuse/' + Math.max(1, Math.ceil(alpha)), 'primary')],
       ['ASK THE GUILD', K.L('FREE', 'primary'), K.L('AN OFFICER DECIDES', 'hint'), askLink(ctx, need, ask)],
-      ['RENT', cheap ? K.tight(G(Number(((cheap.price * need) / 1e6 / 24).toPrecision(3))), K.L('AN HOUR', 'hint')) : K.L('NO OFFER THAT BIG', 'hint'), cheap ? K.L(ws(share) + (n > 1 ? ' · ' + K.num(n) + ' SHARE IT' : ''), n > 1 ? 'warning' : null) : '—', cheap ? K.link('MARKET', '#energy/market/' + cheap.id) : '—'],
-      ['GENERATOR', K.L('NONE OF YOURS', 'hint'), '—', '—']], { label: 'Every way to that power' }), K.row(K.L('YOU HAVE', 'hint'), G(known(e.wallet_g) ? Math.floor(e.wallet_g * 1e6) / 1e6 : null), K.L('· INFUSED ALPHA COMES BACK', 'hint'))));
+      ['RENT', cheap ? K.tight(G(Number(((cheap.price * need) / 1e6 / 24).toPrecision(3)), null, false), K.L('AN HOUR', 'hint')) : K.L('NO OFFER THAT BIG', 'hint'), cheap ? K.L(ws(share) + (n > 1 ? ' · ' + K.num(n) + ' SHARE IT' : ''), n > 1 ? 'warning' : null) : '—', cheap ? K.link('MARKET', '#energy/market/' + cheap.id) : '—'],
+      ['GENERATOR', K.L('NONE OF YOURS', 'hint'), '—', '—']], { label: 'Every way to that power' }), K.row(K.L('YOU HAVE', 'hint'), G(known(e.wallet_g) ? Math.floor(e.wallet_g * 1e6) / 1e6 : null, null, false), K.L('· INFUSED ALPHA COMES BACK', 'hint'))));
     const src = flush(K.sec('WHERE YOUR POWER COMES FROM', K.table([['SOURCE', 40], ['GIVES YOU', 20], ['HOW', 40]], [
       [st.id ? act(st.id + ' SHARE', () => Shell.open(st.id)) : K.L('NO STATION', 'warning'), W(e.shared_mw), answered ? K.L(askWords(ask), 'primary') : n ? K.L('SHARED BY ' + K.num(n), 'hint') : '—'], [K.L('YOUR OWN'), W(0), K.L('NOTHING INFUSED', 'hint')]], { label: 'Your sources' })));
     return [asks, ways, src, K.row(K.link('+ INFUSE', '#energy/power/infuse'), K.link('+ RENT', '#energy/market'), askOf_(ask) ? askLink(ctx, need, ask) : K.link('+ ASK THE GUILD', () => askGuild(ctx, need)))];

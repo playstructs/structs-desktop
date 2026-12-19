@@ -851,7 +851,8 @@
       if(!network.user_id||!fresh?.logged_in||fresh.user_id!==network.user_id)throw Error('Comms account changed.');
       if(!current())throw Error('Direct conversation review closed.');
       const result=await read('matrix_dm',{guildId:network.guild_id,playerId:player,expectedActor:network.user_id});
-      if(result?.player_id!==player||!/^![^\s:]+:.+$/.test(result.room_id))throw Error('Direct conversation could not be confirmed.');return result;
+      /* Any room id: a current room version's is opaque ("!R2-1pTF…"), with no ":server" part to demand. */
+      if(result?.player_id!==player||!/^![!-~]{1,254}$/.test(result?.room_id||''))throw Error('Direct conversation could not be confirmed.');return result;
     },
     commsServers:()=>read('matrix_servers'),
     commsBrowse:(guildId,query,server,since=null)=>read('matrix_browse',{guildId,query:query||null,server:server||null,since}),

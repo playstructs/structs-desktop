@@ -112,7 +112,7 @@ await settle(w, 150);
 w.ConsoleSendTicket('1-61', 'Tern');
 await settle(w, 200);
 let f = float(w);
-check('member SEND: the shared ticket over the room, never the Assets room: SEND ALPHA TO TERN, the amount, FROM with what each holds', w.location.hash === '#guild/members' && /SEND ALPHA TO TERN/.test(f) && /TOTERN1-61/.test(f) && /YOU2,418g/.test(f) && /ORBITAL HYDRO TREASURY2,400g/.test(f) && !calls(w, 'mcp_send_lookup').length, w.location.hash + ' ' + f);
+check('member SEND: the shared ticket over the room, never the Assets room: SEND ALPHA TO TERN, the amount, FROM with what each holds', w.location.hash === '#guild/members' && /SEND ALPHA TO TERN/.test(f) && /TOTERN1-61/.test(f) && /YOU2\.41kg/.test(f) && /ORBITAL HYDRO TREASURY2\.40kg/.test(f) /* real r1 M8: FROM holds readings; the exact figure is LEAVES' */ && /LEAVES2,418g/.test(f) && !calls(w, 'mcp_send_lookup').length, w.location.hash + ' ' + f);
 check('member SEND: the unit after the field (g), the coins you hold named over it (ALPHA, HYDRO, TIDE); quick amounts; the commit shut until an amount', w.document.querySelector('.sx-float .ms-send-unit').textContent === 'g' && w.document.querySelector('.sx-float .ms-send-coins').textContent === 'ALPHAHYDROTIDE' && [...w.document.querySelectorAll('.sx-float [data-quick]')].map(c => c.dataset.quick).join(' ') === '10g 100g 1kg MAX' && commit(w).getAttribute('aria-disabled') === 'true' && /NAME AN AMOUNT/.test(f), f);
 await typeIn(w, '.sx-float', 'Amount to send', '5');
 f = float(w);

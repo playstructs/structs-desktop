@@ -571,7 +571,8 @@
     load(ctx, () => ctx.S.priceBook(), d => {
       if (!d || !Array.isArray(d.rows)) throw Error('Price book unavailable');
       if (!d.rows.length) return K.empty('NO PRICES YET');
-      const alpha = (r, t) => (r.alpha == null ? K.L('—', t) : K.alpha(Number(r.alpha), t, { exact: true }));
+      /* A price in the list is a reading; beside the field that sets it, exact. */
+      const alpha = (r, t, exact) => (r.alpha == null ? K.L('—', t) : K.alpha(Number(r.alpha), t, exact ? { exact: true } : null));
       const from = r => K.up(String(r.source || '—').split(' · ')[0]);
       const settable = r => /^struct:\d+$/.test(r.item);
       const priced = d.rows.filter(r => r.alpha != null), bare = d.rows.filter(r => r.alpha == null);
@@ -580,7 +581,7 @@
       function pick(r) {
         on = r.item;
         draw();
-        if (!settable(r)) { fill(edit, K.sec(K.up(r.name), K.kv('PRICE', alpha(r)), K.kv('FROM', from(r)), K.kv('SET BY', 'THE GAME'))); return; }
+        if (!settable(r)) { fill(edit, K.sec(K.up(r.name), K.kv('PRICE', alpha(r, null, true)), K.kv('FROM', from(r)), K.kv('SET BY', 'THE GAME'))); return; }
         const field = K.input('Alpha for ' + r.name, 'ALPHA', r.alpha == null ? '' : String(r.alpha)), note = K.col();
         const write = async (value, link) => {
           if (link.hasAttribute('aria-disabled')) return;
@@ -590,7 +591,7 @@
           catch (e) { if (ctx.alive()) { link.removeAttribute('aria-disabled'); fill(note, K.alert(words(e), 'destructive')); } }
         };
         const save = K.link('SAVE', () => write(field.field.value.trim() === '' ? NaN : Number(field.field.value), save)), clear = K.link('CLEAR', () => write(null, clear), 'destructive');
-        fill(edit, K.sec(K.up(r.name), K.kv('NOW', r.alpha == null ? K.L('NO PRICE', 'hint') : alpha(r)), r.alpha == null ? null : K.kv('FROM', from(r)), field, K.row(r.alpha == null ? null : clear, K.sp(), save), note));
+        fill(edit, K.sec(K.up(r.name), K.kv('NOW', r.alpha == null ? K.L('NO PRICE', 'hint') : alpha(r, null, true)), r.alpha == null ? null : K.kv('FROM', from(r)), field, K.row(r.alpha == null ? null : clear, K.sp(), save), note));
       }
       function draw() {
         const rows = priced.map(r => ({ r, cells: [K.up(r.name || r.item), alpha(r), K.L(from(r), 'hint')] }));

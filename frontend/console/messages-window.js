@@ -513,10 +513,11 @@
         /* Their side's colour (the one rule: a rival red, a guild-mate teal, you the accent, anyone else plain); presence is the dot and AWAY. */
         const t = m.is_self ? 'accent' : M.sideTone(pid, m.tag);
         const said = prefix + K.up(m.is_self ? M.nameOf(m.name, pid, true) : M.nameOf(m.name, pid));
-        const name = m.is_self || !PLAYER.test(pid || '') ? M.wrap1(said, t) : (a => { a.classList.remove('el'); a.classList.add('ms-wrap'); if (a.firstChild && a.firstChild.classList) { a.firstChild.classList.add('ms-wrap'); if (prefix) a.firstChild.textContent = said; } return a; })(M.who(m.name, pid, t));
+        /* A name opens the person's menu (M10); your own too (PROFILE · PLANET · FLEET). */
+        const name = !PLAYER.test(pid || '') ? M.wrap1(said, t) : (a => { a.classList.remove('el'); a.classList.add('ms-wrap'); if (a.firstChild && a.firstChild.classList) { a.firstChild.classList.add('ms-wrap'); if (prefix) a.firstChild.textContent = said; } return a; })(M.who(m.name, pid, t, !!m.is_self));
         name.classList.add('mw-name');
         const tail = m.is_self ? 'YOU' : away ? 'AWAY' : '';
-        const n = css(K.tight(hub.known ? K.dot(here(m) ? (away ? 'away' : 'here') : 'off') : null, m.is_self ? M.pp(pid, m.pfp_attrs, 16) : M.face(pid, m.pfp_attrs, 16, m.name), name, tail ? K.el('span', 'sui-text-tiny mw-hint', tail) : null), { gap: 'var(--spacing-xs)', minHeight: '16px', alignItems: 'flex-start' });
+        const n = css(K.tight(hub.known ? K.dot(here(m) ? (away ? 'away' : 'here') : 'off') : null, M.face(pid, m.pfp_attrs, 16, m.name), name, tail ? K.el('span', 'sui-text-tiny mw-hint', tail) : null), { gap: 'var(--spacing-xs)', minHeight: '16px', alignItems: 'flex-start' });
         /* A long name steps down a size and stays beside its face (it breaks only at its hyphen, there). */
         /* A name that does not fit beside its face steps down a size, then gives up its YOU / AWAY word (kept on the
            row's title) before it would break: measured after layout (ChatCards.fitDown), never by its letter count. */
@@ -547,7 +548,7 @@
     memo.pins.then(r => {
       const list = (r && r.messages) || [];
       let i = list.length - 1;
-      const paint = () => { const m = list[i]; fill(sec.lastChild, ...(m ? [K.T(String(m.body || '').slice(0, 160)), M.line(M.el1(K.up(m.self ? 'YOU' : M.nameOf(m.sender_name || '', m.player_id)), 'hint'), K.sp(), list.length > 1 ? K.link((i + 1) + ' / ' + list.length, () => { i = (i + list.length - 1) % list.length; paint(); }) : null, K.link('GO', () => f.ctx.go(M.roomHash(room, 'event/' + enc(m.event_id)))))] : [K.empty('NOTHING PINNED')])); };
+      const paint = () => { const m = list[i]; fill(sec.lastChild, ...(m ? [K.T(K.gramsIn(String(m.body || ''), { exact: true }).slice(0, 160)), M.line(M.el1(K.up(m.self ? 'YOU' : M.nameOf(m.sender_name || '', m.player_id)), 'hint'), K.sp(), list.length > 1 ? K.link((i + 1) + ' / ' + list.length, () => { i = (i + list.length - 1) % list.length; paint(); }) : null, K.link('GO', () => f.ctx.go(M.roomHash(room, 'event/' + enc(m.event_id)))))] : [K.empty('NOTHING PINNED')])); };
       paint();
     }).catch(e => fill(sec.lastChild, K.failed(e)));
     return sec;
