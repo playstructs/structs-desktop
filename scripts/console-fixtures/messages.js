@@ -276,6 +276,11 @@
     M.msg('k7', ILEX, 'Hash it with me.', 6, { work: { kind: 'offer', task: 'RAID', object: '9-172', block_start: 2612000, target: '2-8840', difficulty: 28000 } }),
     M.msg('k9', YOU, 'On 2-5127 now.', 5.5),
     M.msg('k8', YOU, 'Mine needs a hand too.', 5, { work: { kind: 'offer', task: 'MINE', object: '5-301', block_start: 2612000, difficulty: 28000 } }),
+    /* Round 2 (chips): messages that are only ids, some the app cannot draw — a struct nobody has (5-33333), a reactor
+       (no card kind), and a run of allocation / infusion / address ids — each still a row, never a bare id line. */
+    M.msg('k10', YOU, '1-172 2-5127 9-172 0-44 5-33333 3-43', 4.5),
+    M.msg('k11', SABLE, '8-21 8-1 7-2 6-2', 4),
+    M.msg('k12', ILEX, '5-34', 3.5),
   ];
   const REFS = {
     '2-6100': { id: '2-6100', kind: 'planet', icon: 'icon-planet', title: 'Planet 2-6100', planet_name: null, subtitle: 'Owned by [OH] Lorraine-Hamilton', rows: [{ label: 'Shield', value: '62' }, { label: 'Ore', value: '418g' }, { label: 'Structs', value: '7/16' }, { label: 'Status', value: 'underRaid' }],

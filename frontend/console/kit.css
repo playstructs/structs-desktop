@@ -749,6 +749,47 @@ a.sx-dossier-award:hover, a.sx-dossier-award:focus-visible, a.sx-dossier-ambit:h
 a.ms-fold { cursor: pointer; text-decoration: none; }
 a.ms-fold:hover, a.ms-fold:focus-visible { background: var(--surface-default); }
 .ms-person .pp { margin-block-start: 2px; }
+/* Chat round 2 (B): the "/" palette and the /help card — one row per command (the command, what it takes, its phrase)
+   under its group, the three in columns shared by every row (subgrid) — and the Ping call-outs above the line. */
+.ms-pal { display: grid; grid-template-columns: max-content max-content minmax(0, 1fr); align-self: stretch; flex: none; max-height: 190px; overflow-y: auto; padding-block: var(--spacing-xs); border: 1px solid var(--border); background: var(--surface-default); text-align: left; }
+.ms-pal[hidden] { display: none; }
+.ms-help-list { display: grid; grid-template-columns: max-content max-content minmax(0, 1fr); text-align: left; }
+.ms-cmd-group { grid-column: 1 / -1; display: block; padding: var(--spacing-xs) var(--spacing-sm) 0; }
+.ms-cmd { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: baseline; column-gap: var(--spacing-md); min-height: 16px; padding: 1px var(--spacing-sm); text-decoration: none; cursor: pointer; }
+.ms-cmd:hover, .ms-cmd:focus-visible, .ms-cmd.sx-on { background: var(--surface-player-highlight); outline: none; }
+.ms-cmd.sx-on { box-shadow: inset 2px 0 0 var(--accent-primary); }
+.ms-cmd > .ms-cmd-name, .ms-cmd > .ms-cmd-arg { white-space: nowrap; }
+.ms-cmd > .ms-cmd-say { color: var(--text-body); white-space: normal; overflow-wrap: normal; min-width: 0; }
+/* While its argument is typed, the chosen command's one row is the reminder of what it takes. */
+.ms-pal.ms-pal-one .ms-cmd-group { display: none; }
+.ms-pal.ms-pal-one .ms-cmd { cursor: default; background: none; box-shadow: none; }
+.ms-help .ms-help-close { flex: none; }
+.ms-empty { align-self: flex-start; }
+/* The slot above the line has one height: the Ping panel gives way (and scrolls) before the composer or the last of the
+   timeline does; the picker it opens takes the preview's place inside it. */
+.ms-ping { display: flex; flex-direction: column; gap: var(--spacing-sm); align-self: stretch; flex: 0 1 auto; min-height: 0; overflow-y: auto; padding: var(--spacing-sm); border: 1px solid var(--border); background: var(--surface-default); text-align: left; }
+.ms-ping > * { flex-shrink: 0; }
+.ms-pinging > .ms-log { min-height: 96px !important; }
+.ms-ping-note > input.ms-ping-typed { text-transform: none; text-align: start; }
+.ms-ping-head { display: flex; align-items: center; min-height: 16px; }
+.ms-ping-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--spacing-xs); }
+.ms-ping-tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 0; min-height: 44px; padding: var(--spacing-xs); border: 1px solid var(--border-subtle); box-sizing: border-box; text-decoration: none; text-align: center; cursor: pointer; }
+.ms-ping-tile > .sui-text-label { white-space: normal; overflow-wrap: normal; word-break: keep-all; }
+.ms-ping-tile:hover, .ms-ping-tile:focus-visible { background: var(--surface-player-highlight); outline: none; }
+.ms-ping-tile.sx-on { border-color: var(--accent-primary); background: var(--surface-player-highlight); box-shadow: inset 0 0 0 1px var(--accent-primary); }
+.ms-ping-tile.sx-on[data-tone="destructive"] { border-color: var(--accent-destructive); box-shadow: inset 0 0 0 1px var(--accent-destructive); }
+.ms-ping-tile.sx-on[data-tone="warning"] { border-color: var(--text-warning); box-shadow: inset 0 0 0 1px var(--text-warning); }
+.ms-ping-tile[aria-disabled="true"] { border-style: dashed; background: none; cursor: default; }
+.ms-ping-preview { display: flex; flex-direction: column; align-self: stretch; }
+.ms-ping > .ms-ping-preview.ms-text { flex: none; }
+.ms-ping-preview > .cc-unit { align-self: stretch; pointer-events: none; }
+.ms-ping-facts { min-height: 16px; }
+.ms-ping-note { align-self: stretch; min-width: 0; }
+a.sui-screen-btn.ms-ping-go { display: flex; align-items: center; justify-content: center; box-sizing: border-box; align-self: stretch; height: auto; min-height: 24px; white-space: normal; line-height: 1.5; padding-block: var(--spacing-xs); text-align: center; }
+/* The plan's pieces each stay whole; a "·" a break leaves at a line's start is not drawn (dotted()). */
+a.sui-screen-btn.ms-ping-go > .sui-text-label { font-size: inherit; line-height: inherit; color: inherit; text-align: center; }
+.ms-ping-go .ms-glue { white-space: nowrap; }
+.ms-ping-go .ms-dot-off { display: none; }
 [data-to] .sx-chips { flex: 1 1 0; min-width: 0; }
 
 /* ── WORK, round 3 (2026-12-14) · wk- ──────────────────────────────────────────────────────────────────
@@ -1174,26 +1215,36 @@ select.ob-lead { width: 100%; min-width: 0; }
 }
 /* #20: the siege ticket's PLAN · RACE · COST, each its own tagged card across the ticket under the target's rows. */
 select.ar-lead { max-width: 100%; min-width: 0; }
-/* ── Chat cards (2026-12-17): chat-cards.js, prefix cc- ─────────────────────────────────────────────────────────
-   The CHIP: the object's art tile · its name over one reading · the plan on a screen button · the menu door. It
-   wraps rather than cuts: the name breaks between words, and the acts drop under it, kept to the right, before the
-   name would be cut. The CARD is the chip opened in place: the art band, the alert line, labelled panel buttons and
-   one full-width plan button whose label breaks verb / cost. Teal = you and yours, red = them. */
-.cc-unit { display: flex; flex-direction: column; align-self: stretch; min-width: 0; margin-top: 2px; max-width: 520px; }
-.cc-chip, .cc-card { box-sizing: border-box; min-width: 0; border: 1px solid var(--border); background: var(--surface-default); }
-.cc-chip { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--spacing-xs) var(--spacing-md); padding: var(--spacing-xs); }
+/* ── Chat cards (round 2, 2026-12-19): chat-cards.js, prefix cc- ─────────────────────────────────────────────────
+   THE ROW is one anatomy for every kind, closed (the chip) or heading its opened card (the card): the art 40 square ·
+   the name over one reading line · the verb slot · the menu door. A quiet row like the game's result rows (the Scan
+   list): one hairline frame and no fill of its own; the verb is the secondary screen button, ONE word, in a slot of one
+   width (CONTRIBUTE, the longest, fits), so verbs and menu doors line up down a stack of rows. A side's colour is a rule
+   at the row's left edge: teal = you and yours, red = them, yellow = our own trouble. The CARD is the row opened in
+   place: the same row heads it (the fold door takes the verb's slot) and its body grows under it. */
+.cc-unit { display: flex; flex-direction: column; align-self: stretch; min-width: 0; margin-top: 2px; max-width: 520px; text-align: left; }
+.cc-chip, .cc-card { box-sizing: border-box; min-width: 0; border: 1px solid var(--border-subtle); background: none; }
+.cc-row { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--spacing-md); min-width: 0; box-sizing: border-box; padding: var(--spacing-sm); }
 .cc-chip.cc-opens { cursor: pointer; }
 .cc-chip.cc-opens:hover, .cc-chip.cc-opens:has(:focus-visible) { background: var(--surface-player-highlight); border-color: var(--accent-secondary); }
 .cc-chip.cc-opens:active { border-color: var(--accent-primary); background: var(--surface-player-body); }
 .cc-chip.cc-them.cc-opens:hover, .cc-chip.cc-them.cc-opens:has(:focus-visible) { border-color: var(--accent-destructive); }
-/* An opened card's head steps down when its title would take more than two lines; its dots never end or start a line. */
-.cc-head.cc-head-small .cc-words .sui-text-label { font-size: 8px !important; line-height: 12px !important; }
-/* (Before its words would break, an opened card's head gives up its small art: the body draws the object large.) */
-.cc-head.cc-head-notile > :first-child:not(.cc-words) { display: none; }
-.cc-faceoff.cc-faceoff-small > .cc-side > .sui-text-label { font-size: 8px; line-height: 12px; }
-/* (Too narrow even so: the side names give way — the head names the owner, the alert line the raider.) */
-.cc-faceoff.cc-faceoff-bare > .cc-side > .sui-text-label { display: none; }
+.cc-chip.cc-them.cc-opens:active { border-color: var(--accent-destructive); }
+/* The side's rule (drawn inside the frame, so a ruled row and a plain one keep one left edge for their art). */
+.cc-chip.cc-them, .cc-card.cc-them, .cc-chip.cc-red, .cc-card.cc-red { box-shadow: inset 2px 0 0 var(--accent-destructive); }
+.cc-chip.cc-ours, .cc-card.cc-ours { box-shadow: inset 2px 0 0 var(--accent-primary); }
+.cc-chip.cc-warn, .cc-card.cc-warn { box-shadow: inset 2px 0 0 var(--text-warning); }
+.cc-card > .cc-head { cursor: pointer; }
+/* A ping is a call-out, louder than an object's row: its kind's colour as a wide rule (a target or a status: the
+   strong hairline, no colour), the kind word at twice the label size. */
+.cc-chip.cc-call, .cc-card.cc-call { border-color: var(--border-strong); }
+.cc-chip.cc-call.cc-red, .cc-card.cc-call.cc-red { box-shadow: inset 4px 0 0 var(--accent-destructive); }
+.cc-chip.cc-call.cc-warn, .cc-card.cc-call.cc-warn { box-shadow: inset 4px 0 0 var(--text-warning); }
+.cc-chip.cc-call.cc-ours, .cc-card.cc-call.cc-ours { box-shadow: inset 4px 0 0 var(--accent-primary); }
+.cc-call > .cc-main > .cc-title > .cc-name { font-size: 16px; line-height: 20px; }
 .cc-glue { white-space: nowrap; }
+/* (A reading piece glues its dot to its first word only; the rest of the piece may wrap.) */
+.cc-glue .cc-rest { white-space: normal; }
 .cc-dot-off { display: none; }
 /* (A word whose hidden dot would let it climb back mid-line is held at its line's start.) */
 .cc-glue.cc-break::before { content: '\A'; white-space: pre; }
@@ -1203,21 +1254,29 @@ select.ar-lead { max-width: 100%; min-width: 0; }
 .cc-state { align-items: flex-start; }
 .cc-state > .sui-badge { align-self: flex-start; }
 .cc-actrow { column-gap: var(--spacing-md); }
-.cc-chip.cc-them.cc-opens:active { border-color: var(--accent-destructive); }
-.cc-chip.cc-them, .cc-card.cc-them { border-color: var(--accent-destructive); }
-.cc-main { display: flex; flex-direction: column; gap: 2px; flex: 1 1 120px; min-width: 0; }
+/* The words: the name over one reading line, each breaking only between whole words (never cut, never mid-word). */
+.cc-main { display: flex; flex-direction: column; justify-content: center; gap: 2px; flex: 1 1 0; min-width: 0; }
 .cc-main:focus-visible { outline: 1px solid var(--accent-primary); }
-.cc-title { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--spacing-sm); min-width: 0; }
-.cc-title > .sui-text-label, .cc-res > .sui-text-label, .cc-lv > .sui-text-label, .cc-alert > .sui-text-label { white-space: normal; overflow-wrap: break-word; min-width: 0; }
+.cc-title { display: block; min-width: 0; font-size: 0; line-height: 0; }
+/* (A block of inline labels, its own strut taken out so its lines are the labels' own height. The id rides inside
+   the name's last word, so it never stands alone on a line.) */
+.cc-title > .cc-name { display: inline; }
+.cc-title .cc-id { margin-inline-start: var(--spacing-sm); }
+.cc-title > .sui-text-label, .cc-read, .cc-res > .sui-text-label, .cc-lv > .sui-text-label, .cc-alert > .sui-text-label { white-space: normal; overflow-wrap: break-word; min-width: 0; }
 /* #1: the name breaks only between its words (a word, hyphen and all, is one piece); the id is one piece too. */
 .cc-name > .cc-w { white-space: nowrap; }
-/* Too narrow for the verb's words beside the name: the verb keeps its icon (its words stay on its name and title). */
-.cc-chip.cc-tight .cc-verb > .cc-verb-words { display: none; }
-.cc-chip.cc-tight .cc-verb { padding: 0 var(--spacing-sm); }
-.cc-acts { display: flex; align-items: center; gap: var(--spacing-sm); flex: none; margin-left: auto; }
+.cc-note { white-space: pre-wrap; overflow-wrap: break-word; text-transform: none; }
+/* The verb slot: one width on every row of a view — the widest verb there (chat-cards.js fitRows sets it; 10
+   characters of the button face, CONTRIBUTE, where nothing is measured) — the verb filling it. */
+.cc-acts { display: flex; align-items: center; gap: var(--spacing-sm); flex: none; margin-left: calc(var(--spacing-sm) - var(--spacing-md)); }
+/* (A narrow column: the slot and the menu door go under the words, at the row's right edge — every row of a
+   conversation steps together, so the verbs still line up.) */
+.cc-row.cc-row-stack { flex-wrap: wrap; row-gap: 0; }
+.cc-row.cc-row-stack > .cc-main { flex: 1 1 calc(100% - 40px - var(--spacing-md)); }
+.cc-row.cc-row-stack > .cc-acts { flex: 1 0 100%; justify-content: flex-end; }
+.cc-slot { flex: none; display: flex; align-items: center; justify-content: flex-end; box-sizing: content-box; width: calc(10ch + 2 * var(--spacing-xs)); padding: 2px; }
+.cc-slot > a.sui-screen-btn.cc-verb { box-sizing: border-box; width: 100%; height: 24px; margin: 0; padding: 0; white-space: nowrap; }
 .cc-acts > .sui-screen-btn, .cc-actrow > .sui-screen-btn { margin: 0; white-space: nowrap; gap: var(--spacing-xs); }
-.cc-acts > .sui-badge { white-space: nowrap; }
-.cc-doors { display: inline-flex; align-items: center; gap: var(--spacing-sm); }
 .cc-door, .cc-doors > .door { min-width: 16px; min-height: 16px; justify-content: center; }
 .cc-res { display: inline-flex; flex-wrap: nowrap; align-items: center; gap: var(--spacing-xs); min-width: 0; }
 /* (The status icon stays beside its words: the words wrap, the icon never stands alone on a line.) */
@@ -1226,19 +1285,21 @@ select.ar-lead { max-width: 100%; min-width: 0; }
 .cc-res:has(> .sui-badge) { flex-wrap: wrap; row-gap: 2px; }
 .cc-res:has(> .sui-badge) > .sui-text-label { flex: none; white-space: nowrap; }
 .cc-res > .sui-icon, .cc-res > .sui-badge { flex: none; }
-/* The art: a still on its ambit's tile, a portrait, a shield, a glyph; pixel-sharp, framed square. */
-.cc-tile { position: relative; flex: none; box-sizing: border-box; overflow: hidden; display: inline-flex; align-items: center; justify-content: center; outline: 1px solid var(--border); background: var(--surface-default); image-rendering: pixelated; }
+/* The art: a still on its ambit's tile, a portrait, a shield, a glyph; pixel-sharp, framed square in a hairline. */
+.cc-tile { position: relative; flex: none; box-sizing: border-box; overflow: hidden; display: inline-flex; align-items: center; justify-content: center; outline: 1px solid var(--border-subtle); background: var(--surface-default); image-rendering: pixelated; }
 .cc-tile > img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; max-width: none; image-rendering: pixelated; }
 .cc-tile.cc-them { outline-color: var(--accent-destructive); }
 .cc-tile.cc-face > .pp { outline: 0; }
 .cc-tile.cc-shield > img { left: 10%; top: 25%; width: 80%; height: 50%; }
 .cc-tile.cc-warn { outline: 1px dashed var(--text-warning); background: none; }
 .cc-tile.cc-open { outline: 1px dashed var(--accent-primary); background: none; }
+/* (An object the app cannot draw: its kind's glyph in a dashed frame.) */
+.cc-tile.cc-miss { outline-style: dashed; background: none; }
 .cc-pips { position: absolute; left: 25%; right: 25%; top: 2px; z-index: 1; display: flex; gap: 1px; padding: 1px; background: var(--border-neutral-dark); }
 .cc-pip { flex: 1 1 0; height: 3px; background: var(--struct-health-bar-damage); }
 .cc-pip.cc-on { background: var(--struct-health-bar-health); }
 /* The menu, in flow under the chip or the card. */
-.cc-more { display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--border); border-top: 0; padding: var(--spacing-xs) var(--spacing-sm); }
+.cc-more { display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--border-subtle); border-top: 0; padding: var(--spacing-xs) var(--spacing-sm); }
 /* #20: the menu hangs from its chip, in the chip's own edge colour (red under a rival's). */
 .cc-unit.cc-them > .cc-more { border-color: var(--accent-destructive); }
 .cc-menu { display: flex; flex-direction: column; align-self: stretch; background: var(--surface-default); }
@@ -1249,22 +1310,9 @@ a.cc-menu-row { min-height: 20px; padding: 0 var(--spacing-sm); border-top: 1px 
 .ms-pmenu .ms-pmenu-head { display: block; padding: 2px var(--spacing-sm) 0; }
 .ms-pmenu a.ms-pmenu-row:first-child, .ms-pmenu .ms-pmenu-head + a.ms-pmenu-row { border-top: 0; }
 .ms-pmenu a.ms-pmenu-row:hover, .ms-pmenu a.ms-pmenu-row:focus-visible, .ms-pmenu a.ms-pmenu-row:focus { background: var(--surface-player-highlight); outline: none; }
-/* The card. */
-.cc-card { display: flex; flex-direction: column; gap: var(--spacing-sm); padding: var(--spacing-sm); }
-.cc-head { display: flex; align-items: center; gap: var(--spacing-md); }
-/* An opened card's head is a grid: its art and the title beside the doors, the sub-line under all three at the card's
-   width (so the doors never take a row of their own, and a long id line runs under the art instead of costing it). */
-.cc-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; column-gap: var(--spacing-md); row-gap: 2px; align-items: center; }
-.cc-head > .cc-words { display: contents; }
-.cc-head > :first-child:not(.cc-words) { grid-column: 1; grid-row: 1; }
-.cc-head > .cc-words > :first-child { grid-column: 2; grid-row: 1; min-width: 0; }
-.cc-head > .cc-words > :not(:first-child) { grid-column: 1 / -1; grid-row: 2; min-width: 0; }
-.cc-head > .cc-words:first-child > :first-child, .cc-head.cc-head-notile > .cc-words > :first-child { grid-column: 1 / 3; }
-.cc-head > .cc-words:first-child > :not(:first-child), .cc-head.cc-head-notile > .cc-words > :not(:first-child) { grid-column: 1 / -1; }
-.cc-head > .cc-words ~ * { grid-row: 1; grid-column: 3; }
-.cc-head > .cc-words ~ :last-child { grid-column: 4; }
-.cc-words { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; }
-.cc-words > .sui-text-label { white-space: normal; }
+/* The card: the row heads it; its body grows under the row, at the row's width. */
+.cc-card { display: flex; flex-direction: column; }
+.cc-body { display: flex; flex-direction: column; gap: var(--spacing-sm); min-width: 0; padding: 0 var(--spacing-sm) var(--spacing-sm); }
 .cc-band { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--spacing-sm) var(--spacing-md); align-self: stretch; }
 /* #3: the raid face-off keeps its three columns (them · the raid · us) on one row; a side's label may take two lines. */
 /* The face-off holds three columns whatever the names: each side its own column (its name wraps between words, its
@@ -1489,8 +1537,37 @@ body[data-window="messages"] .ms-pmenu { min-width: calc(200 * var(--mw-px)); ma
 body[data-window="messages"] .ms-pmenu a.ms-pmenu-row { min-height: calc(36 * var(--mw-px)); --icon-sm: calc(16px / var(--mw-step)); }
 body[data-window="messages"] .ms-pmenu a.ms-pmenu-row > .sui-text-label { font-size: calc(16px / var(--mw-step)); line-height: calc(24px / var(--mw-step)); }
 body[data-window="messages"] .ms-pmenu .ms-pmenu-head { font-size: calc(12px / var(--mw-step)); line-height: calc(22px / var(--mw-step)); }
-/* STALE and the like: a state, not yours — the plain hint tone, never the teal of a default badge. */
-body[data-window="messages"] .sui-badge.cc-badge-plain { border-color: var(--border-strong); color: var(--text-hint); }
+/* Chat round 2 (B), in the window's screen pixels: commands at 16 in the label face, what they take 12, their phrase 16
+   in the reading face; group names 12. The ping tiles 56 tall, their words 12; the preview chip the conversation's. */
+body[data-window="messages"] .ms-pal { max-height: calc(380 * var(--mw-px)); padding-block: calc(4 * var(--mw-px)); }
+body[data-window="messages"] .ms-cmd { min-height: calc(28 * var(--mw-px)); padding: calc(2 * var(--mw-px)) calc(12 * var(--mw-px)); column-gap: calc(20 * var(--mw-px)); }
+body[data-window="messages"] .ms-cmd > .ms-cmd-name { font-size: min(12px, calc(16px / var(--mw-step))); line-height: calc(24px / var(--mw-step)); }
+body[data-window="messages"] .ms-cmd > .ms-cmd-arg { font-size: calc(12px / var(--mw-step)); line-height: calc(24px / var(--mw-step)); }
+body[data-window="messages"] .ms-cmd > .ms-cmd-say { font-size: calc(16px / var(--mw-step)); line-height: calc(24px / var(--mw-step)); }
+body[data-window="messages"] .ms-cmd-group { font-size: calc(12px / var(--mw-step)); line-height: calc(22px / var(--mw-step)); padding: calc(6 * var(--mw-px)) calc(12 * var(--mw-px)) 0; }
+body[data-window="messages"] .ms-help { gap: calc(4 * var(--mw-px)); }
+body[data-window="messages"] .ms-help .ms-cmd { padding-inline: 0; }
+body[data-window="messages"] .ms-help .ms-cmd-group { padding-inline: 0; }
+body[data-window="messages"] .ms-help > .ln .sui-text-label { font-size: calc(12px / var(--mw-step)); line-height: calc(22px / var(--mw-step)); }
+body[data-window="messages"] .ms-ping { gap: calc(8 * var(--mw-px)); padding: calc(10 * var(--mw-px)) calc(12 * var(--mw-px)); }
+body[data-window="messages"] .ms-ping-head .sui-text-label, body[data-window="messages"] .ms-ping-facts .sui-text-label { font-size: calc(12px / var(--mw-step)); line-height: calc(22px / var(--mw-step)); }
+body[data-window="messages"] .ms-ping-tiles { gap: calc(6 * var(--mw-px)); }
+body[data-window="messages"] .ms-ping-tile { min-height: calc(56 * var(--mw-px)); gap: calc(4 * var(--mw-px)); padding: calc(6 * var(--mw-px)); --icon-md: calc(24px / var(--mw-step)); }
+body[data-window="messages"] .ms-ping-tile > .sui-text-label { font-size: calc(12px / var(--mw-step)); line-height: calc(16px / var(--mw-step)); }
+/* The preview sits where a landed card sits (the author gutter before it, the acts' margin after it) and takes the
+   timeline's own card rules (.ms-text), so its measure and scale are what lands. */
+/* (The timeline's card starts after the 40 + 12 author gutter and ends at the log's scrollbar gutter, 8 + 4; the panel's
+   own border and padding are taken off both.) */
+body[data-window="messages"] .ms-ping > .ms-ping-preview.ms-text { flex: none; padding-inline: calc(40 * var(--mw-px) - 1px) max(0px, calc(12px - 1px - 12 * var(--mw-px))); box-sizing: border-box; }
+body[data-window="messages"] .ms-pinging > .ms-log { min-height: calc(140 * var(--mw-px)) !important; }
+body[data-window="messages"] .ms-ping-note > input.ms-ping-typed { font-size: calc(16px / var(--mw-step)); line-height: calc(24px / var(--mw-step)); }
+/* /help sits where a message's words and cards sit (after the 40 + 12 author gutter), at the cards' measure. */
+body[data-window="messages"] .ms-log > .ms-help { margin-inline-start: calc(52 * var(--mw-px)); max-width: min(calc(100% - 52 * var(--mw-px)), calc(51 * 24px / var(--mw-step))); box-sizing: border-box; }
+body[data-window="messages"] .ms-log > .ms-emote { margin-top: calc(6 * var(--mw-px)); }
+/* The head's PING keeps its word when the acts give theirs way (it is the room's call-out). */
+body[data-window="messages"] .mw-head.mw-terse .ms-act-keep > .mw-act-word { display: inline; }
+body[data-window="messages"] a.sui-screen-btn.ms-ping-go { min-height: calc(36 * var(--mw-px)); font-size: calc(12px / var(--mw-step)); line-height: calc(18px / var(--mw-step)); }
+body[data-window="messages"] .ms-empty { font-size: calc(12px / var(--mw-step)); line-height: calc(22px / var(--mw-step)); }
 body[data-window="messages"] .ms-quote { max-width: min(100%, 68ch); }
 /* The acts: a bar at the message's top right, over its corner, while it is pointed at or a key is on it. */
 body[data-window="messages"] .ms-tools { position: absolute; top: 0; right: var(--spacing-sm); z-index: 2; display: flex; align-items: center; gap: 1px; padding: 0; background: var(--surface-default); outline: 1px solid var(--border); opacity: 0; pointer-events: none; }
@@ -1501,15 +1578,21 @@ body[data-window="messages"] .ms-tool-reply > .sui-icon { transform: scaleX(-1);
 /* What rides under the words: reactions one step up, chips and cards in the text column (520 at most), their words a step up. */
 body[data-window="messages"] .ms-text .rx { --icon-sm: calc(16px / var(--mw-step)); height: auto; min-height: calc(24 * var(--mw-px)); padding: 0 calc(6 * var(--mw-px)); gap: calc(4 * var(--mw-px)); }
 body[data-window="messages"] .ms-text .rx > .sui-text-label { font-size: calc(12px / var(--mw-step)); }
-/* (A chip takes the text column up to 520: it measures its own width to decide when its verb drops to an icon, so it
-   is never sized by its own words — that would keep it tight after the window grows.) */
-body[data-window="messages"] .ms-text > .cc-unit { align-self: stretch; max-width: min(520px, 100%); }
-/* A chip with no room for its verb's words beside its name keeps them: the acts take a row of their own under the
-   name, at the chip's right (the plan stays on the button). Only the menu door is an icon. */
-body[data-window="messages"] .ms-text .cc-chip.cc-tight { flex-wrap: wrap; }
-body[data-window="messages"] .ms-text .cc-chip.cc-tight > .cc-main { flex: 1 1 calc(100% - 64px); }
-body[data-window="messages"] .ms-text .cc-chip.cc-tight > .cc-acts { flex: 1 0 100%; justify-content: flex-end; }
-body[data-window="messages"] .ms-text .cc-chip.cc-tight .cc-verb > .cc-verb-words { display: inline; }
+/* Every row is the prose's reading measure wide (68ch of the reading face, which is 0.75em a ch: 51em of its 24 / 16
+   screen px), never wider than the column: all rows in a conversation share one width and one right edge, so their
+   verbs and menus line up. */
+body[data-window="messages"] .ms-text > .cc-unit { align-self: stretch; max-width: min(100%, calc(51 * 24px / var(--mw-step))); }
+body[data-window="messages"] .ms-small .ms-text > .cc-unit { max-width: min(100%, calc(51 * 16px / var(--mw-step))); }
+/* A row takes the message's whole text column, the hover bar's margin at its right included: the bar sits at the
+   message's top, over its author line or first line of words. A message that opens with a row keeps the bar's height
+   free above it, so the bar never covers a row. */
+body[data-window="messages"] .ms-msg > .ms-text > .cc-unit { margin-inline-end: -64px; max-width: min(calc(100% + 64px), calc(51 * 24px / var(--mw-step))); }
+body[data-window="messages"] .ms-small.ms-msg > .ms-text > .cc-unit { max-width: min(calc(100% + 64px), calc(51 * 16px / var(--mw-step))); }
+body[data-window="messages"] .ms-msg > .ms-text > .cc-unit:first-child { margin-top: 20px; }
+/* (A ping's note is the pinger's own words: the reading face at 16, as a thread's words are.) */
+body[data-window="messages"] .ms-text .cc-note { font-size: calc(16px / var(--mw-step)); line-height: calc(22px / var(--mw-step)); }
+/* (A ping's kind word at the window's heading size, 24 screen px, at every step.) */
+body[data-window="messages"] .ms-text .cc-call > .cc-main > .cc-title > .cc-name { font-size: calc(24px / var(--mw-step)); line-height: calc(28px / var(--mw-step)); }
 body[data-window="messages"] .ms-text > .ln { align-self: stretch; min-height: calc(22 * var(--mw-px)); }
 body[data-window="messages"] .ms-text > .ln .sui-text-label { font-size: calc(12px / var(--mw-step)); line-height: calc(22px / var(--mw-step)); }
 body[data-window="messages"] .ms-text .cc-main .sui-text-label { font-size: max(8px, calc(12px / var(--mw-step))); line-height: max(16px, calc(18px / var(--mw-step))); }
@@ -1673,7 +1756,6 @@ body[data-window="messages"] .cc-place { display: inline-block; max-width: 100%;
    step NOW's stance line is the face's own 8 screen px, so a row stays two lines in the 224 column. */
 body[data-window="messages"] .mw-ctx .sx-sec > .sui-data-card-body > .ln.mw-nick.mw-long .mw-name .sui-text-label, body[data-window="messages"] .mw-nick.mw-long .mw-name { font-size: calc(8px / var(--mw-step)); line-height: calc(12px / var(--mw-step)); }
 @media (max-width: 1151px), (max-height: 549px) { body[data-window="messages"] .mw-ctx .sx-sec > .sui-data-card-body > .ln.mw-nick.mw-long .mw-name .sui-text-label, body[data-window="messages"] .mw-nick.mw-long .mw-name { font-size: 8px; line-height: 12px; } }
-body[data-window="messages"] .ms-text .cc-head .cc-words .sui-text-label { font-size: max(8px, calc(12px / var(--mw-step))); line-height: max(16px, calc(18px / var(--mw-step))); }
 body[data-window="messages"] .ms-text .cc-unit .sx-wide { font-size: 1em; }
 /* Round 6 (panel review r5). The ticket's mg / Mg at full height (a rule here wins over the unit's 1em). A member
    name's YOU / AWAY gives way (to the row's title) before the name would break. The person card's name steps down
@@ -1692,7 +1774,7 @@ body[data-window="messages"] [data-people]:has(.mw-nick.mw-noface) .mw-nick > .p
 body[data-window="messages"] .mw-nick.mw-tight { gap: calc(2 * var(--mw-px)) !important; }
 body[data-window="messages"] .mw-nick.mw-tight > .dot { width: calc(6 * var(--mw-px)); height: calc(6 * var(--mw-px)); }
 /* (A chip that steps down steps whole, its title never below its own id and reading; and every chip in its log with it.) */
-body[data-window="messages"] .ms-log:has(.cc-chip.cc-chip-small) .ms-text .cc-chip .cc-main .sui-text-label, body[data-window="messages"] .ms-log:has(.cc-chip.cc-chip-small) .ms-text .cc-chip .cc-main .sui-text-label .sui-text-label { font-size: calc(8px / var(--mw-step)); line-height: calc(12px / var(--mw-step)); }
+body[data-window="messages"] .ms-log:has(.cc-row-small) .ms-text .cc-row .cc-main .sui-text-label, body[data-window="messages"] .ms-log:has(.cc-row-small) .ms-text .cc-row .cc-main .sui-text-label .sui-text-label { font-size: calc(8px / var(--mw-step)); line-height: calc(12px / var(--mw-step)); }
 /* Round 9 (panel review r8). At the wrap step an opened head's sub-line steps under its title (the title one size
    above), with air between them. An unread count is the unread style (bright), not guild teal; @ stays amber. */
 body[data-window="messages"] .mw-ch-top > .sui-badge.sui-mod-default { color: var(--text-body); border-color: currentColor; }

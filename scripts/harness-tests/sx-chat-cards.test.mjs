@@ -27,6 +27,8 @@ async function open(fix = {}) {
 }
 const again = async w => { w.ChatCards._memo.clear(); return draw(w); };
 const act = (root, label) => [...root.querySelectorAll('a')].find(a => a.textContent.trim() === label);
+/* A chip's verb by the plan it names (its accessible name): the button itself shows the plan's first word. */
+const vb = (root, label) => [...root.querySelectorAll('.cc-chip .cc-verb')].find(a => a.getAttribute('aria-label') === label || (label.endsWith('…') && a.getAttribute('aria-label').startsWith(label.slice(0, -1))));
 const click = async (w, node, ms) => { node.dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true })); await settle(w, ms || 80); };
 const last = (w, cmd) => calls(w, cmd).pop();
 const ev = (d, id) => d.querySelector('[data-event="$' + id + '"]');
@@ -41,7 +43,7 @@ const src = readFileSync(new URL('../../frontend/console/chat-cards.js', import.
   const d = w.document;
   const planet = unitIn(d, 'k1', '2-6100');
   check('a planet named in a message is a chip under it', !!planet && planet.classList.contains('cc-unit') && !!planet.querySelector('.cc-chip'), words(ev(d, 'k1')));
-  check('…said by its owner\'s name when it has none of its own ("<OWNER>\'S PLANET"), the id beside it', /LORRAINE-HAMILTON.S PLANET/.test(words(planet)) && /2-6100/.test(words(planet)), words(planet));
+  check('…said by its owner\'s name when it has none of its own, the noun kept (LORRAINE-HAMILTON\'S PLANET — a possessive alone reads as cut off), the kind not said again under it (FLEET AWAY), the id beside it', /^LORRAINE-HAMILTON'S PLANET\s*2-6100$/.test(words(planet.querySelector('.cc-title'))) && /^FLEET AWAY$/.test(words(planet.querySelector('.cc-read'))), words(planet));
   check('…the name is never cut: it wraps between words', !planet.querySelector('.cc-name.el') && planet.querySelector('.cc-name').title.length > 0);
   check('a raided guild-mate\'s planet reads WHY it is open (FLEET AWAY), not its shield', /FLEET AWAY/.test(words(planet)) && !/SHIELD 62/.test(words(planet.querySelector('.cc-chip'))), words(planet));
   check('…its art is the HUD\'s shield symbol, open to a raid (vulnerable), ours', !!planet.querySelector('.cc-shield img[src*="shield_vulnerable_player"]'));
@@ -55,9 +57,9 @@ const src = readFileSync(new URL('../../frontend/console/chat-cards.js', import.
   const five = [...ev(d, 'k5').querySelectorAll('.cc-unit')].map(u => u.dataset.ref);
   check('at most three chips a message, in the order named', five.join(' ') === '9-172 1-88 0-44', five.join(' '));
   const fleet = unitIn(d, 'k5', '9-172'), kes = unitIn(d, 'k5', '1-88'), guild = unitIn(d, 'k5', '0-44');
-  check('a fleet is its owner\'s, said whole ("LORRAINE-HAMILTON\'S FLEET"), and where it is', /LORRAINE-HAMILTON.S FLEET/i.test(words(fleet)) && /AWAY/.test(words(fleet)) && !!act(fleet, 'VIEW'), words(fleet));
+  check('a fleet is its owner\'s (LORRAINE-HAMILTON\'S FLEET — the name says the kind, so the reading does not), and where it is', /^LORRAINE-HAMILTON'S FLEET\s*9-172$/.test(words(fleet.querySelector('.cc-title'))) && /^AWAY AT /.test(words(fleet.querySelector('.cc-read'))) && !!act(fleet, 'VIEW'), words(fleet));
   check('a rival: his portrait, what the grudge counts (ATTACKED YOU 3 TIMES), red; r5 R5-6: one worded act like its neighbours, MESSAGE KESTREL (no bare icons)', /KESTREL/.test(words(kes)) && /ATTACKED YOU 3 TIMES/.test(words(kes)) && kes.querySelector('.cc-chip').classList.contains('cc-them') && !kes.querySelector('.cc-chip .sx-planet-door') && !kes.querySelector('.cc-chip .cc-doors .door') && !!kes.querySelector('.cc-chip .cc-verb[aria-label="MESSAGE KESTREL"]'), words(kes));
-  check('a guild named in Hangul is drawn whole, with its tag, its id as the hint (#24) and members', /우주상사/.test(words(guild)) && /\[WJ\] 0-44/.test(words(guild)) && /1,204 MEMBERS/.test(words(guild)), words(guild));
+  check('a guild named in Hangul is drawn whole, its id as the hint (#24), its tag and members on the reading', /우주상사/.test(words(guild)) && /0-44/.test(words(guild.querySelector('.cc-title'))) && /^GUILD · \[WJ\] · 1,204 MEMBERS$/.test(words(guild.querySelector('.cc-read'))), words(guild));
   check('ids inside a sentence stay plain text: no chip is put in the prose', /Watch 9-172, 1-88, 0-44 and 2-22432\./.test(words(ev(d, 'k5'))) && !ev(d, 'k5').querySelector('.sx-body-text .cc-unit'));
 
   /* The more menu: the readings, when they were read, COPY ID, the other acts. */
@@ -94,11 +96,70 @@ const src = readFileSync(new URL('../../frontend/console/chat-cards.js', import.
     check('r7 R7-6: a closed chip\'s title glues its "·" to the word after it (the dot pass hides it at a line start)', !rally || (!!rally.querySelector('.cc-glue > .cc-dot') && ![...rally.querySelectorAll('.cc-w')].some(w => w.textContent === '\u00b7')), rally && rally.innerHTML.slice(0, 200)); }
   { const call = d.querySelector('.cc-unit[data-kind="work"] .cc-chip');
     check('r7 R7-2 / R6-8: the call says its proof and its object by name, never a bare id beside the name', !!call && !/MINE 5-301|PROOF 9-172/.test(call.textContent), call && call.textContent); }
-  check('r5 R5-15 / R5-5: an opened person card draws their portrait once (large, in the body, not again in the head); its head is the name alone, the id on the line under it', !kc.querySelector('.cc-head > .cc-tile, .cc-head > a > .pp, .cc-head > .pp') && !kc.querySelector('.cc-head .cc-title > .sui-text-label + .sui-text-label') && /^1-88/.test(kc.querySelector('.cc-head .cc-words > .sui-text-label:last-child').textContent), kc.querySelector('.cc-head') && kc.querySelector('.cc-head').innerHTML.slice(0, 400));
-  check('r5 R5-5 / r9 N2: the head\'s dots are glued to the word after them; its steps are measured and taken by every opened head in the view together (one step per view)', !!kc.querySelector('.cc-head .cc-glue > .cc-dot') && /function regroupHeads\(\)/.test(src) && /small = need\.some\(k => k\.size\)/.test(src) && /h\.classList\.toggle\('cc-head-notile', need\[i\]\.art\)/.test(src) /* r10 N10: the art per card, the size per view */ && typeof w.ChatCards.fitDown === 'function');
+  { const head = kc.querySelector(':scope > .cc-head'), chipRow = '.cc-row > .cc-tile + .cc-main + .cc-acts > .cc-slot + .cc-door';
+    check('chat r2 A5: an opened card is its chip grown: the same row heads it (art 40 · name · id · the fold door in the verb slot · the menu door where the chip had it), the body under it; a portrait drawn once (in the head, never again in the body)', !!head && head.classList.contains('cc-row') && !!kc.querySelector(chipRow) && head.querySelector('.cc-tile').style.width === '40px' && head.querySelector('.cc-slot > [aria-expanded="true"]') && head.querySelector('.cc-title .cc-id').textContent === '1-88' && !kc.querySelector('.cc-body .pp, .cc-body .cc-tile.cc-face'), head && head.innerHTML.slice(0, 400)); }
+  check('chat r2 A1: a row\'s dots are glued to the word after them; its one step (a word wider than its column) is measured and taken by every row in the view together (CSS :has on the log)', !!kc.querySelector('.cc-head .cc-glue > .cc-dot') && /function fitRows\(\)/.test(src) && /c\.classList\.add\('cc-row-small'\)/.test(src) && /\.ms-log:has\(\.cc-row-small\) \.ms-text \.cc-row \.cc-main \.sui-text-label/.test(readFileSync(new URL('../../frontend/console/kit.css', import.meta.url), 'utf8')) && !/regroupHeads|cc-tight|cc-head-notile/.test(src) && typeof w.ChatCards.fitDown === 'function');
   check('r3 R3-14: the card\'s act is SEND ALPHA, as in ACTIONS', [...kc.querySelectorAll('.cc-pb-label')].some(l => l.textContent === 'SEND ALPHA'), words(kc));
   check('a rival\'s card: ATTACKS ON YOU 3 · SINCE, MESSAGE, SEND, no INVITE for a rival (#16), MAP · his home by name (#14)', /ATTACKS ON YOU3 · SINCE 30 D/.test(words(kc)) && !!kc.querySelector('[data-act="send"]') && !kc.querySelector('[data-act="invite"]') && /^MAP$/.test(kc.querySelector('.cc-plan-verb').textContent) && kc.querySelector('.cc-plan-rest').textContent.replace(/\u00a0/g, ' ') === 'ASHFALL', words(kc));
   check('…HOME is the planet\'s name with its id quiet beside it, and OPEN in teal while his home is open (players #13)', /HOMEASHFALL2-8812RAIDABLE/.test(words(kc)) && ![...kc.querySelectorAll('.cc-lv .sui-text-primary')].some(n => n.textContent === 'RAIDABLE') /* r7 R7-12: a rival's state plain, never our teal */, words(kc));
+}
+
+/* ── chat r2 A: one chip grammar — the same row for every kind, one-word verbs in one slot, every id a row ── */
+{
+  const w = await open(), d = w.document;
+  const chips = [...d.querySelectorAll('.cc-chip')];
+  check('chat r2 A1: every chip is the one row: art · words (name over ONE reading line) · the verb slot · the menu door, in that order', chips.length >= 8 && chips.every(c => c.classList.contains('cc-row') && c.children[0].classList.contains('cc-tile') && c.children[1].classList.contains('cc-main') && c.lastElementChild.classList.contains('cc-acts') && c.lastElementChild.firstElementChild.classList.contains('cc-slot') && c.querySelectorAll('.cc-main > .cc-read').length <= 1), chips.map(c => [...c.children].map(k => k.className).join('/')).find(x => !/cc-tile\/cc-main\/cc-acts/.test(x)));
+  const verbs = [...d.querySelectorAll('.cc-chip .cc-verb')];
+  check('chat r2 A1: every chip verb is ONE word on the quiet secondary button (never the primary), its plan its accessible name', verbs.length >= 8 && verbs.every(v => /^[A-Z']+$/.test(v.textContent) && v.classList.contains('sui-mod-secondary') && !v.classList.contains('sui-mod-primary') && v.getAttribute('aria-label').startsWith(v.textContent)), verbs.map(v => v.textContent + ' / ' + v.getAttribute('aria-label')).join(' | '));
+  check('chat r2 A1: every art square is the one 40 frame', chips.every(c => c.querySelector('.cc-tile').style.width === '40px' && c.querySelector('.cc-tile').style.height === '40px'));
+  check('chat r2 A1: no bordered badge, no doors and no icon inside a chip\'s words (the art says the kind)', !d.querySelector('.cc-chip .cc-main .sui-badge, .cc-chip .cc-main .sui-icon, .cc-chip .cc-doors, .cc-chip .sx-planet-door'));
+  const pdc = unitIn(d, 'k4', '5-3311'), fleet = unitIn(d, 'k5', '9-172'), kes = unitIn(d, 'k5', '1-88'), tallow = unitIn(d, 'k9', '2-5127');
+  check('panel r1 #9: every verb\'s accessible name says what it acts on (WATCH TALLOW, VIEW LORRAINE-HAMILTON\'S FLEET, OPEN 우주상사…, MAP KORRIN II), never a bare verb', [...d.querySelectorAll('.cc-chip .cc-verb')].every(v => / /.test(v.getAttribute('aria-label'))) && tallow.querySelector('.cc-verb').getAttribute('aria-label') === 'WATCH TALLOW' && fleet.querySelector('.cc-verb').getAttribute('aria-label') === "VIEW LORRAINE-HAMILTON'S FLEET" && /^OPEN 우주상사/.test(unitIn(d, 'k5', '0-44').querySelector('.cc-verb').getAttribute('aria-label')) && pdc.querySelector('.cc-verb').getAttribute('aria-label') === 'MAP KORRIN II', [...d.querySelectorAll('.cc-chip .cc-verb')].map(v => v.getAttribute('aria-label')).join(' | '));
+  check('chat r2 A1 / panel r1 #11: ONE rule for the kind — an object\'s reading always leads with its kind word, quiet (STRUCT · …, PLAYER · …, PLANET · …) unless its name already ends with it (…\'S FLEET: AWAY AT …); a call leads with its own words (the rally\'s RAID KORRIN II, the offer\'s price)', /^STRUCT · /.test(words(pdc.querySelector('.cc-read'))) && /^PLAYER · ATTACKED YOU 3 TIMES/.test(words(kes.querySelector('.cc-read'))) && /^PLANET · YOUR RAID/.test(words(tallow.querySelector('.cc-read'))) && /^AWAY AT /.test(words(fleet.querySelector('.cc-read'))) && /^RAID KORRIN II/.test(words(ev(d, 'k2').querySelector('.cc-read'))) && /^250W · 250g/.test(words(unitIn(d, 'k6', '10-31').querySelector('.cc-read'))) && pdc.querySelector('.cc-read > .sui-text-label').className.includes('hint'), [pdc, kes, tallow, fleet].map(u => words(u.querySelector('.cc-read'))).join(' | '));
+  check('chat r2 A4: a reading names a planet, never its id: the fleet is AWAY AT GRAHAM-EDWARDS\'S PLANET (a planet with no name of its own by its owner\'s possessive and its noun; not AWAY · 2-22432)', /AWAY AT GRAHAM-EDWARDS'S PLANET$/.test(words(fleet.querySelector('.cc-read'))) && !/2-22432/.test(words(fleet.querySelector('.cc-chip'))), words(fleet.querySelector('.cc-read')));
+  await click(w, pdc.querySelector('[aria-label^="More for"]'));
+  const more = words(unitIn(d, 'k4', '5-3311').querySelector('.cc-more'));
+  check('chat r2 A4: …and so do the readings in the menu (LOCATION KORRIN II, not 2-8840)', /KORRIN II/.test(more) && !/2-8840/.test(more), more);
+  check('chat r2 A1: a side is a rule at the row\'s left edge: red for theirs (Kestrel, Tallow), teal for ours (Lorraine-Hamilton\'s fleet, the rally), none for nobody\'s', kes.querySelector('.cc-chip').classList.contains('cc-them') && tallow.querySelector('.cc-chip').classList.contains('cc-them') && fleet.querySelector('.cc-chip').classList.contains('cc-ours') && ev(d, 'k2').querySelector('.cc-chip').classList.contains('cc-ours') && !unitIn(d, 'k5', '0-44').querySelector('.cc-chip').className.match(/cc-(ours|them|warn|red)\b/));
+  const css = readFileSync(new URL('../../frontend/console/kit.css', import.meta.url), 'utf8');
+  check('chat r2 A1/A2: a quiet row (one hairline, no fill of its own, the rule drawn inside the frame); in Messages every row is the prose\'s measure (68ch of the reading face), never wider than the column', /\.cc-chip, \.cc-card \{[^}]*border: 1px solid var\(--border-subtle\); background: none;/.test(css) && /\.cc-chip\.cc-them, \.cc-card\.cc-them, \.cc-chip\.cc-red, \.cc-card\.cc-red \{ box-shadow: inset 2px 0 0 var\(--accent-destructive\); \}/.test(css) && /\.cc-chip\.cc-ours, \.cc-card\.cc-ours \{ box-shadow: inset 2px 0 0 var\(--accent-primary\); \}/.test(css) && /\.ms-text > \.cc-unit \{ align-self: stretch; max-width: min\(100%, calc\(51 \* 24px \/ var\(--mw-step\)\)\); \}/.test(css));
+}
+
+/* ── chat r2 A3: every id a row — an id-only message never prints a bare id; what the app cannot draw is the same row ── */
+{
+  const w = await open(), d = w.document;
+  const refs = new Map([['5-34', { card: null, at: Date.now() }]]), asked = [];
+  const C = w.ChatCards.context({ alive: () => true, msgs: () => [], own: () => '', thread: false, joined: () => true, me: () => '1-194', account: () => ({}), ref: id => refs.get(id) || null, nameOf: (n, pid) => n || pid, personName: () => '', refTitle: (c, id) => c.title || id, guildOf: () => '', reading: r => w.Kit.L(r.value || ''), whoOf: m => m.sender_name || 'TERN', room: () => null,
+    refsFor: ids => { asked.push(...ids); for (const id of ids) refs.set(id, { card: null, at: Date.now() }); return Promise.resolve(ids.length); } });
+  const one = { event_id: '$x1', body: '5-33333', ts: Date.now() }, run = { event_id: '$x2', body: '3-43 8-21 8-1 7-2', ts: Date.now() }, said = { event_id: '$x3', body: 'Watch 5-33333 now', ts: Date.now() };
+  check('chat r2 A3: before the conversation draws with chips(), bare() keeps its old rule (an unknown id\'s body still prints)', C.bare(one) === false);
+  const host = d.createElement('div'); d.body.append(host);
+  const a = C.chips(one), b = C.chips(run);
+  host.append(...a, ...b);
+  check('chat r2 A3: an id the app has not read yet is a row at once: the kind\'s art (dashed), its id as the name, STRUCT · READING, COPY and a menu door that names it (More for STRUCT 5-33333)', a.length === 1 && a[0].dataset.kind === 'missing' && words(a[0].querySelector('.cc-title')) === '5-33333' && /^STRUCT · READING$/.test(words(a[0].querySelector('.cc-read'))) && !!a[0].querySelector('.cc-tile.cc-miss .icon-deploy') && act(a[0], 'COPY') && a[0].querySelector('.cc-verb').getAttribute('aria-label') === 'COPY · 5-33333' && !!a[0].querySelector('.cc-slot + .cc-door[aria-label="More for STRUCT 5-33333"]'), words(a[0]));
+  await settle(w, 120);
+  check('chat r2 A3: …it is asked for once (the conversation asks for a message\'s first three ids only); kinds with no card are never asked', asked.join(' ') === '5-33333', asked.join(' '));
+  check('chat r2 A3: …and once read and not there it says NOT FOUND, in place', /NOT FOUND/.test(words(host.querySelector('[data-ref="5-33333"]'))), words(host));
+  check('chat r2 A3: three or more ids that cannot be drawn in one message are ONE row: 4 OBJECTS · NO DETAIL · each id whole (a reactor, an address, an infusion, an allocation: kinds with no card)', b.length === 1 && /^4 OBJECTS/.test(words(b[0].querySelector('.cc-title'))) && words(b[0].querySelector('.cc-read')) === 'NO DETAIL · 3-43 · 8-21 · 8-1 · 7-2' && b[0].querySelector('.cc-verb').getAttribute('aria-label') === 'COPY · 3-43 8-21 8-1 7-2', words(b[0]));
+  check('chat r2 A3: once the conversation draws with chips(), every id-only message is said by its rows (bare), a sentence keeps its words', C.bare(one) === true && C.bare(run) === true && C.bare(said) === false && C.chips(said).length === 0);
+  refs.set('5-33333', { card: { id: '5-33333', kind: 'struct', type_name: 'Tank', title: 'Tank', ambit: 'land', health: 3, max_health: 3, owner: '1-194', planet_id: '2-223', rows: [] }, at: Date.now() });
+  w.ChatCards.refresh(); await settle(w, 200);
+  check('chat r2 A3: a row whose object is read later becomes that object\'s chip, in its place', host.querySelector('[data-ref="5-33333"]').dataset.kind === 'struct' && /TANK/.test(words(host.querySelector('[data-ref="5-33333"]'))) && act(host.querySelector('[data-ref="5-33333"]'), 'MAP'), words(host.querySelector('[data-ref="5-33333"]')));
+  /* §B5: a landed ping is a call-out in the same grammar, louder; a STATUS ping names its subjects in refs. */
+  const status = C.ping({ event_id: '$p1', ts: Date.now(), sender: '@1-61:' + HS, ping: { v: 1, kind: 'status', subject: null, refs: [{ kind: 'planet', id: '2-8840' }, { kind: 'fleet', id: '9-172' }], note: 'holding <b>here</b>' } });
+  const warn = C.ping({ event_id: '$p2', ts: Date.now(), sender: '@1-61:' + HS, ping: { v: 1, kind: 'raid_warning', subject: { kind: 'planet', id: '2-8840' }, refs: [], note: '' } });
+  host.append(status, warn); await settle(w, 60);
+  check('chat r2 B5: a STATUS ping takes its subject from refs (subject null): STATUS, the first subject by name, +1 for the rest, one verb', /^STATUS/.test(words(status.querySelector('.cc-title'))) && /^PLANET · KORRIN II · \+1/.test(words(status.querySelector('.cc-read'))) && !/2-8840/.test(words(status.querySelector('.cc-read'))) && act(status, 'WATCH') && status.querySelectorAll('.cc-verb').length === 1 && !!status.querySelector('.cc-tile .icon-success') && !/OK/.test(status.querySelector('.cc-tile').textContent) /* panel r1: an icon, never the literal OK */, words(status));
+  check('chat r2 B5: …a call-out, louder than an object row: cc-call (the strong frame, the kind word at twice the label size), the note as plain text (a stranger\'s words, never markup)', status.querySelector('.cc-chip').classList.contains('cc-call') && !status.querySelector('.cc-chip').className.match(/cc-(red|warn|ours)\b/) && status.querySelector('.cc-note').textContent === 'holding <b>here</b>' && !status.querySelector('.cc-note b') && /\.cc-call > \.cc-main > \.cc-title > \.cc-name \{ font-size: 16px;/.test(readFileSync(new URL('../../frontend/console/kit.css', import.meta.url), 'utf8')), words(status));
+  check('chat r2 B5: …a RAID WARNING wears its kind\'s colour as the wide rule (red), its name red', warn.querySelector('.cc-chip').classList.contains('cc-call') && warn.querySelector('.cc-chip').classList.contains('cc-red') && warn.querySelector('.cc-name').classList.contains('sui-text-destructive'), warn.querySelector('.cc-chip').className);
+  /* (Drawn by the conversation itself once room-messages.js asks chips() for a message's rows: the cards scene's
+     k10 · k11 · k12 are id-only messages naming four objects and six the app cannot draw.) */
+  const rm = readFileSync(new URL('../../frontend/console/room-messages.js', import.meta.url), 'utf8');
+  if (/cards\.chips\(m\)/.test(rm)) {
+    const k10 = [...ev(d, 'k10').querySelectorAll('.cc-unit')].map(u => u.dataset.kind).join(' '), k11 = ev(d, 'k11'), k12 = ev(d, 'k12');
+    check('chat r2 A3 (in the conversation): an id-only message draws one row per id in order, the known as their chips, the rest as the same row', k10 === 'player planet fleet guild missing missing' && !ev(d, 'k10').querySelector('.ms-prose'), k10);
+    check('chat r2 A3 (in the conversation): …a run of four it cannot draw is one row; a lone missing struct says NOT FOUND; no bare id line anywhere', k11.querySelectorAll('.cc-unit').length === 1 && /4 OBJECTS/.test(words(k11)) && !k11.querySelector('.ms-prose') && /NOT FOUND/.test(words(k12)) && !k12.querySelector('.ms-prose'), words(k11) + ' | ' + words(k12));
+  }
 }
 
 /* ── A rally: the member's computed plan on the button, the slot, who answered; live when it is claimed ── */
@@ -106,8 +167,8 @@ const src = readFileSync(new URL('../../frontend/console/chat-cards.js', import.
   const w = await open();
   const d = w.document, C = w.__CARDS__;
   const rally = () => ev(d, 'k2').querySelector('[data-kind="rally"]');
-  check('a rally is a chip: RALLY · the planet, who answered', !!rally() && /RALLY · LORRAINE-HAMILTON.S PLANET/.test(words(rally())) && /14 ANSWERED/.test(words(rally())), words(rally()));
-  check('…the plan is Needs you\'s: RAID ‹their home› (one verb), never a wanted count', !!act(rally(), 'RAID KORRIN II') && !/OF 20/.test(words(rally())) && !/DEFEND/.test(words(rally())), words(rally()));
+  check('a rally is a chip: RALLY · whom it is for (the owner, where the planet has no name of its own); panel r1 #4: its reading names the raid target first, in red (RAID KORRIN II), then who answered', !!rally() && /^RALLY · LORRAINE-HAMILTON$/.test(words(rally().querySelector('.cc-title'))) && /^RAID KORRIN II · 14 ANSWERED/.test(words(rally().querySelector('.cc-read'))) && [...rally().querySelectorAll('.cc-read .sui-text-destructive')].some(n => n.textContent === 'RAID KORRIN II'), words(rally()));
+  check('…the plan is Needs you\'s: RAID ‹their home› (one verb: RAID, its plan RAID KORRIN II its name), never a wanted count', !!vb(rally(), 'RAID KORRIN II') && act(rally(), 'RAID') === vb(rally(), 'RAID KORRIN II') && !/OF 20/.test(words(rally())) && !/DEFEND/.test(words(rally())), words(rally()));
   check('…its tile is our guild\'s (not ringed red: red is the raid\'s alert)', !rally().querySelector('.cc-tile').classList.contains('cc-them'));
   await click(w, rally().querySelector('.cc-main'), 150);
   const rc = rally().querySelector('.cc-card');
@@ -135,7 +196,7 @@ const src = readFileSync(new URL('../../frontend/console/chat-cards.js', import.
   await click(w, rally().querySelector('[aria-label$="back to the row"]'));
   w.__EMIT__('matrix::reactions', { guild_id: '0-1', room_id: rid('cards'), event_id: '$k2', reactions: [{ key: ':raiding:', count: 1, mine: false, who: ['Pike'] }] });
   await settle(w, 300);
-  check('a claim by another member repaints the chip: TAKEN BY PIKE, and the plan left to you: CONTRIBUTE', /TAKEN BY PIKE/.test(words(rally())) && !!act(rally(), 'CONTRIBUTE') && !act(rally(), 'RAID KORRIN II'), words(rally()));
+  check('a claim by another member repaints the chip: TAKEN BY PIKE, and the plan left to you: CONTRIBUTE', /TAKEN BY PIKE/.test(words(rally())) && !!act(rally(), 'CONTRIBUTE') && !vb(rally(), 'RAID KORRIN II'), words(rally()));
   await click(w, rally().querySelector('.cc-main'), 150);
   check('…the card\'s plan begins with the chip\'s verb: CONTRIBUTE / HASHES PIKE\'S RAID PROOF ON KORRIN II', rally().querySelector('.cc-plan-verb').textContent === 'CONTRIBUTE' && rally().querySelector('.cc-plan-rest').textContent.replace(/\u00a0/g, ' ') === "HASHES PIKE'S RAID PROOF ON KORRIN II", words(rally().querySelector('.cc-plan')));
   await click(w, rally().querySelector('[aria-label$="back to the row"]'));
@@ -181,14 +242,14 @@ const src = readFileSync(new URL('../../frontend/console/chat-cards.js', import.
   const w3 = await open({ matrix_work_status: { known: true, live: true, current: 2612400 } }); w3.__CARDS__.inSync = true; await again(w3);
   const c4 = ev(w3.document, 'k7').querySelector('[data-card="work"]');
   check('…a call that moved on is never said to be CONTRIBUTING', /MOVED ON/.test(words(c4)) && !/CONTRIBUTING/.test(words(c4)), words(c4));
-  check('review #20 / r2 N6: a call\'s state is quiet words on a line of its own under the one reading line, never a bordered badge (OPEN CALL / MOVED ON)', !c4.querySelector('.cc-res .sui-badge') && !c2.querySelector('.cc-res .sui-badge') && /MOVED ON/.test(words(c4)) && !!c4.querySelector('.cc-col > .cc-res + .sui-text-warning'), words(c4) + ' | ' + words(c2));
+  check('chat r2 A1 (was r2 N6): a call\'s state is a quiet word on its one reading line (MOVED ON in our trouble\'s yellow), never a bordered badge, never a third line', !c4.querySelector('.cc-chip .sui-badge') && !c2.querySelector('.cc-chip .sui-badge') && [...c4.querySelectorAll('.cc-chip .cc-read .sui-text-warning')].some(n => n.textContent === 'MOVED ON') && c4.querySelector('.cc-chip .cc-main').children.length === 2 && [...c2.querySelectorAll('.cc-chip .cc-read .sui-text-primary')].some(n => /IN SYNC/.test(n.textContent)), words(c4) + ' | ' + words(c2));
 }
 
 /* ── Our raid on a rival's planet: YOUR RAID, and why it is open is our opening, in teal (players #14, #17) ── */
 {
   const w = await open();
   const t = unitIn(w.document, 'k9', '2-5127');
-  check('our raid on a rival: the name red (theirs), YOUR RAID in teal (ours), never "YOU RAIDING"', t.querySelector('.cc-chip').classList.contains('cc-them') && /YOUR RAID/.test(words(t)) && !/YOU RAIDING/.test(words(t)) && !!t.querySelector('.cc-res .sui-text-primary'), words(t));
+  check('our raid on a rival: the name red (theirs), YOUR RAID in teal (ours), never "YOU RAIDING"', t.querySelector('.cc-chip').classList.contains('cc-them') && /YOUR RAID/.test(words(t)) && !/YOU RAIDING/.test(words(t)) && !!t.querySelector('.cc-read .sui-text-primary'), words(t));
   const seen = [];
   w.HTMLElement.prototype.scrollIntoView = function (o) { seen.push(o); };
   await click(w, t.querySelector('.cc-main'), 200);
@@ -204,8 +265,8 @@ const src = readFileSync(new URL('../../frontend/console/chat-cards.js', import.
 {
   const w = await draw(await open(), 'ash');
   const ask = ev(w.document, 'ask1').querySelector('[data-card="power_ask"]');
-  check('an ask for power has its menu door and ADD POWER even where Needs you is not loaded', !!ask.querySelector('[aria-label^="More for"]') && !!act(ask, 'ADD POWER') && !w.NeedsView, words(ask));
-  await click(w, act(ask, 'ADD POWER'), 250);
+  check('an ask for power has its menu door and ADD (its plan ADD POWER · … its name) even where Needs you is not loaded', !!ask.querySelector('[aria-label^="More for"]') && !!vb(ask, 'ADD POWER · …') && act(ask, 'ADD') === vb(ask, 'ADD POWER · …') && !w.NeedsView, words(ask));
+  await click(w, vb(ask, 'ADD POWER · …'), 250);
   check('…ADD POWER opens the player card\'s ticket (ES.addPower) for the one who asked', /ADD POWER FOR LARCH/.test(words(fl(w).at(-1))), words(fl(w).at(-1)));
 }
 
@@ -213,7 +274,7 @@ const src = readFileSync(new URL('../../frontend/console/chat-cards.js', import.
 {
   const w = await open({ matrix_work_status: { known: true, live: true, current: 2612000 } });
   const own = ev(w.document, 'k8').querySelector('[data-card="work"]');
-  check('your own Cluster call reads YOUR CALL, with no CONTRIBUTE', /YOUR CALL/.test(words(own)) && !act(own, 'CONTRIBUTE'), words(own));
+  check('your own Cluster call is named YOUR CLUSTER CALL, with no CONTRIBUTE (its state not said again)', /^YOUR CLUSTER CALL$/.test(words(own.querySelector('.cc-title'))) && !/YOUR CALL/.test(words(own.querySelector('.cc-read'))) && !act(own, 'CONTRIBUTE'), words(own));
 }
 
 /* ── An offer: RATE per kW per block, the plan on the chip and the card from one string; the figures are set in the
@@ -222,9 +283,9 @@ const RICH = { terminal_energy: { player_id: '1-194', substation: { id: '4-1', c
 {
   const w = await open(RICH);
   const d = w.document, offer = () => unitIn(d, 'k6', '10-31');
-  check('an offer is a chip: its seller (a straight apostrophe the pixel face draws), the rate per kW per block in grams (g lower-case)', /SABLE'S OFFER/.test(words(offer())) && /1g \/ KW \/ BLOCK/.test(words(offer())) && offer().dataset.card === 'deal', words(offer()));
+  check('an offer is a chip: its seller (a straight apostrophe the pixel face draws); panel r1 #10: its reading is what a rent costs (250W · 250g, g lower-case), the rate on the opened card', /SABLE'S OFFER/.test(words(offer())) && /^250W · 250g$/.test(words(offer().querySelector('.cc-read'))) && offer().dataset.card === 'deal', words(offer()));
   const v = offer().querySelector('[data-act="rent"]');
-  check('…the plan priced on its one button: RENT 250W · 250g (the least it rents, 1,000 blocks), with its icon for a narrow chip', !!v && v.textContent === 'RENT 250W · 250g' && !!v.querySelector('.icon-transfers') && v.getAttribute('aria-label') === 'RENT 250W · 250g', v && v.textContent);
+  check('…its one verb RENT, the plan priced in its name: RENT 250W · 250g (the least it rents, 1,000 blocks)', !!v && v.textContent === 'RENT' && v.getAttribute('aria-label') === 'RENT 250W · 250g', v && v.textContent);
   await click(w, offer().querySelector('.cc-main'), 200);
   const oc = offer().querySelector('.cc-card');
   check('its card: the seller\'s face, CAN GIVE and TERM as ranges in words (TO), the rate, where it lands; no repeated lines, no form (#13)', !!oc.querySelector('.cc-band .pp') && /CAN GIVE250W TO 3.2KW/.test(words(oc)) && /TERM1 H 28 MIN TO 14 H 43 MIN/.test(words(oc)) && /INTO YOUR STATION/.test(words(oc)) && !/INTO 4-1/.test(words(oc)) && !oc.querySelector('input') && !/POWER250W/.test(words(oc)) && !/BLOCKS1,000/.test(words(oc)), words(oc));
@@ -291,17 +352,18 @@ const RICH = { terminal_energy: { player_id: '1-194', substation: { id: '4-1', c
   check('r6 R6-2: a reading beside a badge (9 V 9 · SIMULATION) keeps its words on one line, the badge drops under it', /\.cc-res:has\(> \.sui-badge\) \{ flex-wrap: wrap;/.test(css) && /\.cc-res:has\(> \.sui-badge\) > \.sui-text-label \{ flex: none; white-space: nowrap; \}/.test(css));
   check('r6 R6-4 / 7-16: a squeezed plan takes its own row (measured), the shield and slots move as one', /\.cc-actrow\.cc-actrow-stack > \.cc-planwrap \{ flex: 1 0 100%/.test(css) && /\.cc-pair \{ display: inline-flex; flex-wrap: nowrap;/.test(css) && /cc-actrow-stack/.test(src) && /cc-pair/.test(src));
   check('r6 R6-7 / R6-8: a count stays with its word (3\u00a0TIMES); a call names its proof, never a bare id; a stated call keeps to its words', /'\\u00a0TIMES'/.test(src) && /\[K\.up\(w\.task\) \+ ' PROOF'/.test(src) && /\.cc-state > \.sui-badge \{ align-self: flex-start; \}/.test(css));
-  check('r9 N1: a closed chip\'s verb sits beside its words only if, measured both ways, no label then has a word alone on a line or broken, nor a line more than it takes with the verb under; the same width always gives the same layout', /function shape\(el\)/.test(src) && /beside\.every\(\(x, i\) => !x\.lone && !x\.broken && x\.lines <= under\[i\]\.lines \+ 1\)/.test(src) && /shape,/.test(src));
-  check('r8 R8-1 / r9 N2: a chip steps down only for a word wider than the whole chip, and then every chip in its log with it (title, id and reading together)', /under\.some\(x => x\.broken\)\) c\.classList\.add\('cc-chip-small'\)/.test(src) && /\.ms-log:has\(\.cc-chip\.cc-chip-small\) \.ms-text \.cc-chip \.cc-main \.sui-text-label/.test(css));
-  check('r7 R7-1 / r9 N2: an opened head is a grid: the title beside its doors, the sub-line under both at the card\'s width (no row of doors alone); its steps: the small art, then the size', /function titleBad\(h\)/.test(src) && /\.cc-head > \.cc-words \{ display: contents; \}/.test(css) && /\.cc-head > \.cc-words > :not\(:first-child\) \{ grid-column: 1 \/ -1; grid-row: 2;/.test(css) /* r10 N10: the sub-line runs under the art */ && !/cc-head-wrap/.test(css) && /\.cc-head\.cc-head-notile > :first-child:not\(\.cc-words\) \{ display: none; \}/.test(css));
+  check('chat r2 A1: the verb sits in a slot of one width on every row (10 characters of the button face: CONTRIBUTE fits), the verb filling it, so verbs and menu doors line up down a stack; no beside / under layout modes', /\.cc-slot \{[^}]*width: calc\(10ch \+ 2 \* var\(--spacing-xs\)\)/.test(css) && /\.cc-slot > a\.sui-screen-btn\.cc-verb \{[^}]*width: 100%/.test(css) && !/cc-tight/.test(src + css) && /shape,/.test(src));
+  check('chat r2 A1 / panel r1 #3 #5: one view, one row — the verb slot as wide as the widest verb in the view (set by fitRows, the same on every row), the slot and door under the words only where a word cannot fit beside them, every closed object row the height of the tallest; rows take the hover margin too', /w = Math\.max\(w, /.test(src) && /sl\.style\.width = \(w \|\| 24\) \+ 'px'/.test(src) && /const stack = list\.some\(rowBad\)/.test(src) && /c\.style\.minHeight = tall \+ 'px'/.test(src) && /\.cc-row\.cc-row-stack > \.cc-acts \{ flex: 1 0 100%; justify-content: flex-end; \}/.test(css) && /\.ms-msg > \.ms-text > \.cc-unit \{ margin-inline-end: -64px;/.test(css) && /\.ms-msg > \.ms-text > \.cc-unit:first-child \{ margin-top: 20px; \}/.test(css));
+  check('chat r2 A1 (was r8 R8-1): a row steps down only for a word wider than its column, and then every row in its log with it (title, id and reading together)', /m\.scrollWidth > m\.clientWidth \+ 1/.test(src) && /shape\(l\)\.broken/.test(src) && /\.ms-log:has\(\.cc-row-small\) \.ms-text \.cc-row \.cc-main \.sui-text-label/.test(css));
+  check('chat r2 A5 (was r7 R7-1): an opened card\'s head is the chip\'s own row (no grid of its own, no row of doors alone); the body grows under it at the row\'s width', /\.cc-card > \.cc-head \{/.test(css) && /\.cc-body \{ display: flex; flex-direction: column;/.test(css) && !/cc-words|cc-head-notile|cc-head-small/.test(css + src) && /head = row\(d, true\)/.test(src));
   check('r7 R7-2: a dotted piece glues only its dot and first word (the rest may wrap)', /const \[first, \.\.\.rest\] = String\(t\)\.length <= 16 \? \[String\(t\)\] : String\(t\)\.split\(' '\)/.test(src));
-  check('r8: a closed chip is measured again on timers (a hidden window sends no resize notice); a reading of several pieces glues its dots and gets the dot pass; any fit asks every dot to be looked at again', /setTimeout\(again, 0\); setTimeout\(again, 150\); setTimeout\(again, 600\)/.test(src) && /said\.split\(' \\u00b7 '\), tone \|\| null, true\)/.test(src) && /function redots\(\)/.test(src));
+  check('r8: a row is measured again on timers (a hidden window sends no resize notice); a reading of several pieces glues its dots and gets the dot pass; any fit asks every dot to be looked at again', /setTimeout\(fitSoon, 0\); setTimeout\(fitSoon, 150\); setTimeout\(fitSoon, 600\)/.test(src) && /if \(parts\.length > 1\) fitDown\(l, \[\], \(\) => false\)/.test(src) && /function redots\(\)/.test(src));
   check('r8 R6-8: the opened call says its state (YOUR CALL) as words, never a solid badge that reads as a button; a call with no target names its object, its card asked for once', /s \? put\(el\('div', 'cc-col cc-state'\), K\.L\(s, 'primary'\)\)/.test(src) && /want\('ref:' \+ w\.object/.test(src));
   check('r9: fit-probe.js has (f) a crushed-verb check and (g) a sibling-consistency check', (() => { try { const t = readFileSync(new URL('../fit-probe.js', import.meta.url), 'utf8'); return /crushed-verb/.test(t) && /siblings-out-of-step/.test(t); } catch (e) { return false; } })());
   check('r9 N8: a battle card says its rules once (the head\'s CHALLENGE · HARD), not again as a reading and a row', !/res\(null, K\.up\(f\.difficulty/.test(src) && !/out\.push\(K\.kv\(f\.kind === 'result' \? 'RESULT' : f\.kind === 'invite' \? 'INVITE' : 'CHALLENGE', K\.up\(f\.difficulty/.test(src));
   check('fit-probe.js has the hidden-dot check (a hidden "·" whose neighbours share a line)', (() => { try { return /hidden-dot-mid-line/.test(readFileSync(new URL('../fit-probe.js', import.meta.url), 'utf8')); } catch (e) { return false; } })());
   check('scripts/fit-probe.js exists: text past its frame, crushed labels, dots at a line edge, ids split', (() => { try { const p = readFileSync(new URL('../fit-probe.js', import.meta.url), 'utf8'); return /past-frame/.test(p) && /crushed/.test(p) && /dot-starts-line/.test(p) && /id-split/.test(p); } catch (e) { return false; } })());
-  check('r4 R4-4: one title size closed and open (the card head\'s words at the chip\'s 12-screen-px step); a Hangul name at its label\'s size', /\.ms-text \.cc-head \.cc-words \.sui-text-label \{ font-size: max\(8px, calc\(12px \/ var\(--mw-step\)\)\)/.test(css) && /\.ms-text \.cc-main \.sui-text-label \{ font-size: max\(8px, calc\(12px \/ var\(--mw-step\)\)\)/.test(css) && /\.ms-text \.cc-unit \.sx-wide \{ font-size: 1em; \}/.test(css));
+  check('r4 R4-4: one title size closed and open (the head is the same .cc-main as the chip, at the chip\'s 12-screen-px step); a Hangul name at its label\'s size', /\.ms-text \.cc-main \.sui-text-label \{ font-size: max\(8px, calc\(12px \/ var\(--mw-step\)\)\)/.test(css) && /const main = el\('div', 'cc-main'\)/.test(src) && /\.ms-text \.cc-unit \.sx-wide \{ font-size: 1em; \}/.test(css));
 }
 
 /* ── r5 R5-2: the keys stay on the chip that was opened (two CLUSTER CALLs share a name) ── */
@@ -317,7 +379,7 @@ const RICH = { terminal_energy: { player_id: '1-194', substation: { id: '4-1', c
 /* ── Holding the longest names at 640×400 (half size): wrap or stack, never cut, never sideways ── */
 {
   const css = readFileSync(new URL('../../frontend/console/kit.css', import.meta.url), 'utf8'), block = css.slice(css.indexOf('/* ── Chat cards'));
-  check('the chip is one row: the name breaks only between whole words, and a crowded chip shows its verb as the icon (#1)', /\.cc-chip \{[^}]*flex-wrap: nowrap/.test(block) && /\.cc-name > \.cc-w \{ white-space: nowrap/.test(block) && /\.cc-chip\.cc-tight \.cc-verb > \.cc-verb-words \{ display: none/.test(block) && /\.cc-main \{[^}]*flex: 1 1 120px; min-width: 0/.test(block));
+  check('the chip is one row: the name breaks only between whole words (the id rides in its last word), the words take what the art, the verb slot and the menu door leave', /\.cc-row \{[^}]*flex-wrap: nowrap/.test(block) && /\.cc-name > \.cc-w \{ white-space: nowrap/.test(block) && /\.cc-main \{[^}]*flex: 1 1 0; min-width: 0/.test(block) && /lastW\.append\(i\)/.test(src));
   check('chips and cards are capped near 520 px (#12, 10x); a pressed / hovered chip lights in our token (#19); the menu hangs in the chip\'s edge colour (#20)', /\.cc-unit \{[^}]*max-width: 520px/.test(block) && /\.cc-chip\.cc-opens:hover[^{]*\{ background: var\(--surface-player-highlight\)/.test(block) && /\.cc-unit\.cc-them > \.cc-more \{ border-color: var\(--accent-destructive\)/.test(block));
   check('the raid face-off holds its three columns (#3; review #6: a grid, each side\'s name and tiles wrap inside their own column, nothing overdrawn); panel buttons grow to their label (#5); hulls are spaced (#5)', /\.cc-band\.cc-faceoff \{ display: grid; grid-template-columns: minmax\(0, 1fr\) auto minmax\(0, 1fr\)/.test(block) && /\.cc-band\.cc-faceoff \.cc-tiles \{ flex-wrap: wrap; \}/.test(block) && /\.cc-res \{[^}]*flex-wrap: nowrap/.test(block) && /\.cc-pb \{[^}]*width: auto; min-width: 56px/.test(block) && /\.cc-hulls \{[^}]*justify-content: space-between; gap: var\(--spacing-sm\)/.test(block));
   check('no glyph the pixel face lacks in what the cards write: no ’ ≈ × – → in the code\'s strings', !/[\u2019\u2248\u00d7\u2013\u2192]/.test(src.replace(/\/\*[\s\S]*?\*\//g, '')));

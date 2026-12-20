@@ -392,7 +392,7 @@
       }
     }
     if (room && room.joined) {
-      if (room.section !== 'direct') put(acts, navAct('attention', 'Ping', () => st.view && st.view.ping(), 'PING'));
+      if (room.section !== 'direct') { const pg = navAct('attention', 'Ping', () => st.view && st.view.ping(), 'PING'); pg.classList.add('ms-act-keep'); put(acts, pg); }
       /* MUTED is a switch. While the room is muted it says so (the badge); while it is not, the act is the plain word
          MUTE — a badge reading MUTED on a room that is not muted was read as its state. */
       if (!room.invited) {

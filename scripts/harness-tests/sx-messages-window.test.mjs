@@ -389,7 +389,7 @@ const withRooms = (...extra) => ({ matrix_rooms: a => JSON.parse(JSON.stringify(
   const acts = $$(wg, '.mw-talk [data-kind="event"]');
   check('R2 #3 a quiet line wraps and never cuts a name: no ellipsis, no slice', acts.length >= 2 && acts.every(a => !a.querySelector('.el') && !!a.querySelector('.ms-wrap')) && /\.ms-log > \.ms-act \{[^}]*white-space: normal/.test(block) && /\.ms-log > \* \{ flex-shrink: 0; \}/.test(block) && !/slice\(0, 90\)/.test(read('frontend/console/room-messages.js')));
   check('R2 #7 / R4-1 / R5-1 the hover bar only ever appears in a margin every message keeps free at its right (lines wrap short of it at rest): showing it changes no layout and covers no word', /\.ms-msg > \.ms-text \{ padding-inline-end: 64px; box-sizing: border-box; \}/.test(block) && /\.ms-tools \{[^}]*position: absolute; top: 0;[^}]*padding: 0;/.test(block) && /a\.ms-tool \{[^}]*width: 20px; height: 20px;/.test(block) && !/:hover[^{]*\{[^}]*(padding|float)/.test(block.slice(block.indexOf('.ms-tools'))));
-  check('R2 #5 a chip with no room for its verb\'s words beside its name keeps them, on a row of its own (icon-only never)', /\.ms-text \.cc-chip\.cc-tight \{ flex-wrap: wrap; \}/.test(block) && /\.ms-text \.cc-chip\.cc-tight \.cc-verb > \.cc-verb-words \{ display: inline; \}/.test(block));
+  check('R2 #5 / chat r2 A1 a chip\'s verb is one word in its fixed slot at every width (never icon-only, never a row of its own); the words wrap beside it', !/cc-tight/.test(block) && /\.cc-slot \{[^}]*width: calc\(10ch/.test(readFileSync(new URL('../../frontend/console/kit.css', import.meta.url), 'utf8')));
 }
 
 /* ── Round 3 (review_10x_r2): the head on a first visit, its fit rule, MUTE as an act, the pressed fold ── */

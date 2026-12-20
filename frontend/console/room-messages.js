@@ -33,8 +33,42 @@
     status: ['okay', 'STATUS', 'hint', 'accent-secondary', 'sx-quiet'],
     rally: ['raid', 'RALLY', 'destructive', 'accent-destructive', 'sx-bad'],
   };
-  const KIND_OF = { 0: 'guild', 1: 'player', 2: 'planet', 3: 'reactor', 4: 'substation', 5: 'struct', 9: 'fleet', 10: 'provider', 11: 'agreement' };
-  const COMMANDS = [['/dm', 'PLAYER'], ['/join', 'ROOM'], ['/ref', 'NAME OR ID'], ['/ping', 'KIND'], ['/pin', 'LAST MESSAGE'], ['/mute', ''], ['/as', 'IDENTITY'], ['/whois', 'ID'], ['/leave', ''], ['/help', '']];
+  /* The ping kinds in the order their tiles stand (matrix/ping.rs KINDS), and the word /ping takes for each. */
+  const PING_KINDS = ['raid_warning', 'need_power', 'cluster_call', 'target', 'status'];
+  const PING_WORD = { raid: 'raid_warning', warning: 'raid_warning', power: 'need_power', cluster: 'cluster_call', target: 'target', status: 'status' };
+  /* (ping.rs kind_code: an allocation may be named too.) */
+  const KIND_OF = { 0: 'guild', 1: 'player', 2: 'planet', 3: 'reactor', 4: 'substation', 5: 'struct', 6: 'allocation', 9: 'fleet', 10: 'provider', 11: 'agreement' };
+  /* The command line, in the groups the palette and /help draw: the command, what it takes, what it does in six words
+     at most, the names it also answers to, and where it is offered (`when`, read in conversation(): a command that
+     cannot work here is not listed). Every chain act opens its own ticket: nothing signs from a command alone. */
+  const GROUPS = ['TALK', 'GO', 'GAME', 'ROOM', 'MODERATE'];
+  const COMMANDS = [
+    { c: '/me', arg: 'ACTION', say: 'Say what you do', g: 'TALK' },
+    { c: '/help', arg: '', say: 'Every command, here', g: 'TALK' },
+    { c: '/dm', arg: 'PLAYER', say: 'Message a player', g: 'GO', alias: ['/msg'] },
+    { c: '/join', arg: 'ROOM', say: 'Open a room by name', g: 'GO', alias: ['/j'] },
+    { c: '/leave', arg: '', say: 'Leave this room', g: 'GO', when: 'leave' },
+    { c: '/profile', arg: 'PLAYER OR ID', say: 'Open its profile', g: 'GO', alias: ['/whois'] },
+    { c: '/map', arg: '[ID OR PLAYER]', optional: true, say: 'Show it on the map', g: 'GO' },
+    { c: '/search', arg: 'WORDS', say: 'Search every message', g: 'GO' },
+    { c: '/as', arg: '[IDENTITY]', optional: true, say: 'Switch who you speak as', g: 'GO' },
+    { c: '/send', arg: 'PLAYER AMOUNT', say: 'Send them Alpha', g: 'GAME' },
+    { c: '/ping', arg: '[KIND] [ID] [NOTE]', optional: true, say: 'Call something out', g: 'GAME', when: 'ping' },
+    { c: '/power', arg: '[WATTS]', optional: true, say: 'Ask the guild for power', g: 'GAME', when: 'guild' },
+    { c: '/rally', arg: '[PLANET]', optional: true, say: 'Rally the guild to it', g: 'GAME', when: 'rally' },
+    { c: '/challenge', arg: 'PLAYER', say: 'Battle them in the simulator', g: 'GAME' },
+    { c: '/raid', arg: '[PLANET]', optional: true, say: 'Plan a raid on it', g: 'GAME' },
+    { c: '/attach', arg: '[NAME OR ID]', optional: true, say: 'Attach an object', g: 'GAME', alias: ['/ref'] },
+    { c: '/mute', arg: '', say: 'Mute or unmute this room', g: 'ROOM', when: 'joined' },
+    { c: '/pin', arg: '', say: 'Pin the last message', g: 'ROOM', when: 'pin' },
+    { c: '/unpin', arg: '', say: 'Unpin the newest pin', g: 'ROOM', when: 'pin' },
+    { c: '/kick', arg: 'PLAYER [REASON]', say: 'Remove them from this room', g: 'MODERATE', when: 'kick' },
+    { c: '/ban', arg: 'PLAYER [REASON]', say: 'Ban them from this room', g: 'MODERATE', when: 'ban' },
+    { c: '/invite', arg: 'PLAYER', say: 'Invite them to your guild', g: 'MODERATE', when: 'ginvite' },
+    { c: '/gkick', arg: 'PLAYER', say: 'Remove them from your guild', g: 'MODERATE', when: 'gkick' },
+  ];
+  /* A command as typed (an alias is its command). */
+  const commandOf = word => { const w = String(word || '').toLowerCase(); return COMMANDS.find(x => x.c === w || (x.alias || []).includes(w)) || null; };
   const ANY_ID = /^(?:10|11|[0-59])-\d{1,9}$/, PLAYER_ID = /^1-\d{1,9}$/;
   const RECENT_KEY = 'structs.console.recent-refs', HIDE_KEY = 'structs.console.hide-names', QUIET_KEY = 'structs.console.quiet-open';
 
@@ -290,11 +324,7 @@
         if (!them || !them.user_id) return;
         const mine = power(net.user_id), theirs = power(them.user_id), kick = lv.kick != null ? Number(lv.kick) : 50, ban = lv.ban != null ? Number(lv.ban) : 50;
         const name = K.up(nameOf(them.name || text, pid)), where = roomName(room);
-        const ticket = action => go(() => {
-          const why = K.input('Reason', 'SHOWN TO THEM', '');
-          Shell.ticket({ title: (action === 'kick' ? 'KICK ' : 'BAN ') + name, verb: action === 'kick' ? 'KICK' : 'BAN', tone: 'destructive', rows: [['WHO', name + (idText(pid) && name !== pid ? ' · ' + pid : '')], ['FROM', where], ['REASON', why], action === 'ban' ? ['COMES BACK', 'ONLY WHEN UNBANNED', 'warning'] : ['COMES BACK', 'BY JOINING AGAIN']],
-            sign: async () => { await S.commsMembership({ guildId: guild, roomId: room.room_id, userId: them.user_id, action, actor: net.user_id, reason: why.field.value.trim() || null }); menuMemo.delete('members:' + guild + room.room_id); return { message: action === 'kick' ? 'KICKED' : 'BANNED' }; } });
-        });
+        const ticket = action => go(() => memberTicket(action, guild, room, net.user_id, them, name));
         groups.room = [theirs < mine && mine >= kick ? row('kick', 'KICK', ticket('kick'), 'destructive', 'Kick ' + name + ' from ' + where) : null,
           theirs < mine && mine >= ban ? row('ban', 'BAN', ticket('ban'), 'destructive', 'Ban ' + name + ' from ' + where) : null].filter(Boolean);
         paint();
@@ -318,6 +348,12 @@
         paint();
       });
     }).catch(() => {});
+  }
+  /* KICK / BAN from a room: the confirm ticket the name menu and /kick, /ban open (matrix_membership). */
+  function memberTicket(action, guild, room, actor, them, name, reason) {
+    const pid = them.player_id, why = K.input('Reason', 'SHOWN TO THEM', reason || '');
+    return Shell.ticket({ title: (action === 'kick' ? 'KICK ' : 'BAN ') + name, verb: action === 'kick' ? 'KICK' : 'BAN', tone: 'destructive', rows: [['WHO', name + (idText(pid) && name !== pid ? ' · ' + pid : '')], ['FROM', roomName(room)], ['REASON', why], action === 'ban' ? ['COMES BACK', 'ONLY WHEN UNBANNED', 'warning'] : ['COMES BACK', 'BY JOINING AGAIN']],
+      sign: async () => { await S.commsMembership({ guildId: guild, roomId: room.room_id, userId: them.user_id, action, actor, reason: why.field.value.trim() || null }); menuMemo.delete('members:' + guild + room.room_id); return { message: action === 'kick' ? 'KICKED' : 'BANNED' }; } });
   }
   /* What an object is called in a row: a player by name, anything else by its title. */
   /* A planet by its name (the card's own, else the one K.places knows); "Planet 2-8812" when it has none. */
@@ -639,22 +675,49 @@
     if (m && ICONS.has(m[1])) return K.ic(m[1]);
     return K.L(K.up(String(key || '').replace(/^:|:$/g, '')).slice(0, 10));
   }
+  /* The commands as rows, under their group's name: the palette above the line and the /help card draw the same list.
+     A row is the command, what it takes and its phrase; pressing one puts the command on the line. → nodes. */
+  const PAL = { seq: 0 };
+  function commandRows(list, opts) {
+    const out = [];
+    for (const g of GROUPS) {
+      const rows = list.filter(x => x.g === g);
+      if (!rows.length) continue;
+      const head = K.L(g, 'hint'); head.classList.add('ms-cmd-group'); head.setAttribute('aria-hidden', 'true');
+      out.push(head);
+      for (const x of rows) {
+        const a = K.el('a', 'ms-cmd'); a.href = '#'; a.dataset.cmd = x.c;
+        if (opts && opts.role) { a.setAttribute('role', opts.role); a.id = 'ms-cmd-' + (opts.idp || '') + x.c.slice(1); }
+        a.setAttribute('aria-label', x.c + (x.arg ? ' ' + x.arg.toLowerCase() : '') + ', ' + x.say + (x.alias ? ', also ' + x.alias.join(' ') : ''));
+        const name = K.L(K.up(x.c)); name.classList.add('ms-cmd-name');
+        const arg = K.L(x.arg || '', 'hint'); arg.classList.add('ms-cmd-arg');
+        const said = K.el('span', 'sui-text-tiny ms-cmd-say', x.say);
+        put(a, name, arg, said);
+        a.addEventListener('mousedown', e => e.preventDefault());
+        a.addEventListener('click', e => { e.preventDefault(); if (opts && opts.pick) opts.pick(x); });
+        out.push(a);
+      }
+    }
+    return out;
+  }
   /* The approved unfurl (one chip per object, one verb, the more menu, opened in place into its card) is drawn by
      ChatCards (chat-cards.js): see `cards` in conversation(). */
   /* The line: a face, one field, SEND. The face is who you speak as (press it to switch). "#" in the field,
      or /ref, opens the picker that attaches an object without its id being typed; what is attached rides
      above the line and travels in the message, where it unfurls as a row like any object named in one.
-     c: {ph, small, off, commands, complete(), onSend(text), onEscape(), onSpeakAs(key), nav(hash), named()} */
+     c: {ph, small, off, commands(repaint) → rows, complete(), onSend(text), onEscape(), onSpeakAs(key), nav(hash), named()} */
   function composer(c) {
     const field = inp('Message', c.ph || 'MESSAGE · # ATTACH · /HELP', '');
     css(field, { flex: '1 1 0', width: '0' });
     const i = field.field, hint = K.col(), chip = K.col(), tray = K.col(), pick = K.col(), refs = [];
-    hint.hidden = true; css(hint, { gap: '0', border: '1px solid var(--border)', alignSelf: 'stretch' });
+    /* The palette: what "/" offers here, above the line (a list the field owns: ↑/↓ walk it, Tab and Enter take it). */
+    hint.hidden = true; hint.classList.add('ms-pal'); hint.id = 'ms-pal-' + (++PAL.seq); hint.setAttribute('role', 'listbox'); hint.setAttribute('aria-label', 'Commands');
     pick.hidden = true; css(pick, { alignSelf: 'stretch', maxHeight: '190px', overflowY: 'auto' });
-    let recall = -1, pseq = 0, first = null, byToken = false;
+    let recall = -1, pseq = 0, first = null, byToken = false, take = null, palAt = 0, palRows = [], palOff = '';
     /* E: an amount of Alpha riding the line until SEND signs it ({amount, from}); only where the line goes to one person. */
     let pay = null;
-    const closePick = () => { pseq++; pick.hidden = true; pick.replaceChildren(); delete pick.dataset.open; first = null; byToken = false; };
+    /* (A picker opened for someone else says when it closes, picked from or not: take.closed().) */
+    const closePick = () => { const t = take; pseq++; pick.hidden = true; pick.replaceChildren(); delete pick.dataset.open; first = null; byToken = false; take = null; if (t && t.closed) t.closed(); };
     function paintTray() {
       tray.replaceChildren();
       if (pay) {
@@ -681,22 +744,28 @@
       refsFor([id]).then(n => { if (n) paintTray(); });
       return true;
     }
+    /* (A picker opened for another purpose, the ping's CHANGE, hands the pick to it instead of attaching it.) */
     function choose(id) {
       if (byToken) i.value = i.value.replace(/(^|\s)#[^\s#]*$/, '$1');
-      closePick(); attach(id); i.focus();
+      const to = take;
+      closePick();
+      if (to) return void to(id);
+      attach(id); i.focus();
     }
     /* The picker: yours and recent before anything is typed; then people by name (with their planet and
        fleet), guilds by name, your structs by type, or the object an id names. */
-    async function picker(q, token) {
+    async function picker(q, token, takeTo) {
       const mine = ++pseq, me = mineId(), guild = hub.key, out = css(K.col(), { alignSelf: 'stretch' }), live = () => mine === pseq && pick.isConnected;
-      q = String(q || '').trim(); byToken = !!token; first = null;
+      q = String(q || '').trim(); byToken = !!token; first = null; take = takeTo || null;
       pick.hidden = false; pick.dataset.open = 'attach';
-      const sec = K.sec('ATTACH', out); css(sec, { flex: 'none' });
+      const sec = K.sec(take ? take.title || 'PICK' : 'ATTACH', out); css(sec, { flex: 'none' });
       fill(pick, sec);
       const row = (id, group) => {
         const card = (hub.refs.get(id) || {}).card;
-        if (!card || refs.includes(id)) return null;
-        const a = K.el('a', 'ln'); a.href = '#'; a.dataset.pick = id; a.setAttribute('aria-label', 'Attach ' + K.up(card.kind) + ' ' + K.up(refTitle(card, id)));
+        if (!card || (!take && refs.includes(id)) || (take && take.only && !take.only(id, card))) return null;
+        /* (Its name says the kind once: "Ping about FLEET 9-194", never "FLEET FLEET 9-194".) */
+        const said = K.up(refTitle(card, id)), kindWord = K.up(card.kind);
+        const a = K.el('a', 'ln'); a.href = '#'; a.dataset.pick = id; a.setAttribute('aria-label', (take ? take.verb || 'Pick' : 'Attach') + ' ' + (said.startsWith(kindWord) ? said : kindWord + ' ' + said));
         css(a, { minHeight: '18px', gap: 'var(--spacing-sm)', padding: '0 var(--spacing-xs)', alignSelf: 'stretch' });
         /* The kind and the id are said once: a title that already carries them ("PLANET 2-223") is enough. */
         const title = K.up(refTitle(card, id)), kind = K.up(card.kind), tail = group || idText(id) || '';
@@ -719,7 +788,12 @@
           await refsFor(mineIds.concat(seen));
           if (!live()) return;
           out.replaceChildren();
-          let n = group('MINE', mineIds) + group('RECENT', seen);
+          /* A pick for a purpose may lead with its own list (TARGET: raids and rivals before anything of yours). */
+          const lead = take && take.first ? [...new Set((await soft(() => take.first())) || [])].filter(id => ANY_ID.test(id || '')) : [];
+          if (lead.length) { await refsFor(lead); if (!live()) return; }
+          let n = (lead.length ? group(take.firstLabel || 'FIRST', lead) : 0) + (take ? group('ATTACHED', refs.filter(id => !mineIds.includes(id) && !lead.includes(id))) : 0) + group('MINE', mineIds.filter(id => !lead.includes(id))) + group('RECENT', seen.filter(id => (!take || !refs.includes(id)) && !lead.includes(id)));
+          /* (A pick for a purpose takes the keys: its first row is focused; Escape or a pick gives them back.) */
+          if (take) { if (!n) put(out, K.empty('NOTHING TO PICK')); else { const f = out.querySelector('[data-pick]'); if (f) { try { f.focus({ preventScroll: true }); } catch (e) { f.focus(); } } } return; }
           /* E: a deal they can sign: your offers, a rank your guild sells, an amount of Alpha (to one person). */
           const [offers] = await Promise.all([S.energyProviders ? soft(() => S.energyProviders()) : null]);
           if (!live()) return;
@@ -803,31 +877,64 @@
     };
     function hints() {
       const v = i.value;
-      hint.replaceChildren();
-      hint.hidden = !(c.commands && /^\/\S*$/.test(v));
       const tok = v[0] === '/' || c.off || c.attach === false ? null : /(?:^|\s)#([^\s#]*)$/.exec(v);
       if (tok) picker(tok[1], true); else if (byToken) closePick();
-      if (hint.hidden) return;
-      for (const [cmd, arg] of c.commands.filter(x => x[0].startsWith(v.toLowerCase()))) {
-        const r = css(K.tight(K.L(K.up(cmd)), K.sp(), K.L(arg, 'hint')), { minHeight: '18px', padding: '0 var(--spacing-sm)' });
-        put(hint, r);
-      }
-      if (hint.firstChild) hint.firstChild.classList.add('sx-on'); else hint.hidden = true;
+      palette();
     }
-    i.addEventListener('input', hints);
+    /* The palette: "/" lists what works here, grouped; what is typed filters it (a command or a name it also answers
+       to). Once the command is chosen and its argument is being typed, its one row stays as the reminder of what it
+       takes. Escape puts it away until the line changes. */
+    const palWord = () => (/^\/\S*$/.test(i.value) ? i.value.toLowerCase() : '');
+    function palette() {
+      const v = i.value, word = palWord();
+      const list = c.commands && !c.off && v[0] === '/' && palOff !== v ? c.commands(() => { if (i.value === v) palette(); }) : null;
+      let rows = [];
+      if (list && word) rows = list.filter(x => x.c.startsWith(word) || (x.alias || []).some(a => a.startsWith(word)));
+      else if (list) { const x = commandOf(v.split(/\s+/)[0]); if (x && list.includes(x)) rows = [x]; }
+      palRows = word ? rows : [];
+      if (palAt >= palRows.length) palAt = 0;
+      hint.replaceChildren(...commandRows(rows, { role: 'option', idp: PAL.seq + '-', pick: takeCmd }));
+      hint.hidden = !rows.length;
+      hint.classList.toggle('ms-pal-one', !word && rows.length === 1);
+      i.setAttribute('aria-expanded', String(!hint.hidden && !!palRows.length));
+      markPal();
+    }
+    function markPal() {
+      const opts = [...hint.querySelectorAll('.ms-cmd')];
+      opts.forEach((o, n) => { const on = !!palRows.length && n === palAt; o.classList.toggle('sx-on', on); o.setAttribute('aria-selected', String(on)); });
+      const on = palRows.length ? opts[palAt] : null;
+      if (on) { i.setAttribute('aria-activedescendant', on.id); if (on.scrollIntoView) { try { on.scrollIntoView({ block: 'nearest' }); } catch (e) { /* no scrolling here */ } } }
+      else i.removeAttribute('aria-activedescendant');
+    }
+    /* A command taken from the palette: one that takes nothing runs (so does one typed whole whose argument may be left
+       out: /ping, /as); one that takes something waits on the line for it. */
+    function takeCmd(x, complete) {
+      palAt = 0;
+      const whole = [x.c].concat(x.alias || []).includes(i.value.trim().toLowerCase());
+      if (!complete && (!x.arg || (x.optional && whole))) { i.value = whole ? i.value.trim() : x.c; return void submit(); }
+      i.value = x.c + ' '; palette(); i.focus();
+    }
+    /* Escape on a picker row closes the picker alone, and the keys go back where it was opened from. */
+    pick.addEventListener('keydown', e => { if (e.key === 'Escape' && !pick.hidden) { e.preventDefault(); e.stopPropagation(); const back = take && take.back; closePick(); if (back) back(); else i.focus(); } });
+    i.setAttribute('aria-controls', hint.id); i.setAttribute('aria-autocomplete', 'list'); i.setAttribute('aria-expanded', 'false');
+    i.addEventListener('input', () => { if (palOff && palOff !== i.value) palOff = ''; hints(); });
     i.addEventListener('keydown', e => {
-      if (e.key === 'Enter') { e.preventDefault(); if (pick.dataset.open === 'attach' && byToken) { if (first) choose(first); } else submit(); }
+      const pal = !hint.hidden && palRows.length > 0;
+      if (e.key === 'Enter') { e.preventDefault(); if (pick.dataset.open === 'attach' && byToken) { if (first) choose(first); } else if (pal) takeCmd(palRows[palAt]); else submit(); }
+      else if (e.key === 'Tab' && pal) { e.preventDefault(); takeCmd(palRows[palAt], true); }
       else if (e.key === 'Tab' && i.value) {
         const v = i.value, cut = v.lastIndexOf(' ') + 1, token = v.slice(cut).toLowerCase();
         if (!token) return;
-        const pool = cut === 0 && v[0] === '/' ? (c.commands || []).map(x => x[0]) : (c.complete ? c.complete() : []);
+        const pool = cut === 0 && v[0] === '/' ? (c.commands ? c.commands() : []).map(x => x.c) : (c.complete ? c.complete(v.slice(0, cut)) : []);
         const hit = pool.find(w => w.toLowerCase().startsWith(token) && w.toLowerCase() !== token);
         e.preventDefault();
         if (hit) { i.value = v.slice(0, cut) + hit + ' '; hints(); }
-      } else if (e.key === 'ArrowUp' && hub.sent.length && (recall >= 0 || !i.value)) { e.preventDefault(); recall = Math.min(hub.sent.length - 1, recall + 1); i.value = hub.sent[hub.sent.length - 1 - recall]; }
+      } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && pal && recall < 0) { e.preventDefault(); palAt = (palAt + (e.key === 'ArrowDown' ? 1 : palRows.length - 1)) % palRows.length; markPal(); }
+      else if (e.key === 'ArrowUp' && hub.sent.length && (recall >= 0 || !i.value)) { e.preventDefault(); recall = Math.min(hub.sent.length - 1, recall + 1); i.value = hub.sent[hub.sent.length - 1 - recall]; }
       else if (e.key === 'ArrowDown' && recall >= 0) { e.preventDefault(); recall--; i.value = recall < 0 ? '' : hub.sent[hub.sent.length - 1 - recall]; }
       else if (e.key === 'Escape') {
         if (!pick.hidden) { if (byToken) i.value = i.value.replace(/(^|\s)#[^\s#]*$/, '$1'); closePick(); e.stopPropagation(); e.preventDefault(); }
+        else if (!hint.hidden) { palOff = i.value; palette(); e.stopPropagation(); e.preventDefault(); }
         else if (c.onEscape && c.onEscape()) { e.stopPropagation(); e.preventDefault(); }
       }
     });
@@ -845,7 +952,7 @@
     const dest = K.col(); dest.dataset.to = '1';
     const node = css(K.col(pick, hint, chip, tray, dest, as, bar), { gap: '2px', alignSelf: 'stretch', flex: 'none' });
     if (c.off) { i.disabled = true; K.disable(send, true); }
-    return { node, field: i, attach, dest, attached: () => refs.slice(), pick: q => picker(q, false), setChip(kind, who, text, clear) {
+    return { node, field: i, attach, dest, attached: () => refs.slice(), pick: (q, takeTo) => picker(q, false, takeTo), closePick, picking: () => !pick.hidden && !!take, pickNode: pick, speak: speakMenu, setChip(kind, who, text, clear) {
       chip.replaceChildren();
       if (!kind) return;
       const t = K.el('span', 'sui-text-tiny el', text); css(t, { color: 'var(--text-hint)', flex: '1' });
@@ -1184,6 +1291,35 @@
     return Shell.ticket({ title, rows, verb: 'INVITE', note: (pv.warnings || []).join(' · ') || null,
       sign: async () => { await S.guildApply({ guildId: ctx.guild_id, operator: ctx.player_id, action: 'invite', args: { player: pid }, preview: pv }); return { message: 'INVITED' }; } });
   };
+  /* ASK THE GUILD FOR POWER (/power): the Energy room's ask ticket (room-energy.js askGuild), on the same reads —
+     mcp_power_ask_preview, then mcp_power_ask_send. A message to the guild's room, not a chain act. mw: what was typed. */
+  ES.askPower = async mw0 => {
+    let pv;
+    try { pv = await S.powerAskPreview(); } catch (e) { return Shell.ticket({ title: 'ASK THE GUILD FOR POWER', rows: [], refused: say(e) }); }
+    const guild = K.up(pv.guild_name || pv.guild_id || 'THE GUILD'), name = K.up(pv.name || pv.player_id || '—'), known = v => v != null && Number.isFinite(Number(v));
+    const ws = v => K.watts(Number(v)).textContent;
+    const start = mw0 > 0 ? mw0 : known(pv.short_mw) && pv.short_mw > 0 ? pv.short_mw : 10e6;
+    let mw = Math.max(1000, Math.ceil(start / 1000) * 1000);
+    const asks = K.L(''), lands = K.L('', 'primary');
+    const show = () => { asks.textContent = ws(mw); lands.textContent = 'ADD POWER · ' + name + ' ' + ws(mw); };
+    const f = inp('Power asked for, in watts', '', String(Math.round(mw / 1000)), v => { mw = Math.max(0, Math.round(Number(String(v).replace(/,/g, '')) || 0)) * 1000; show(); });
+    css(f, { width: '84px', flex: 'none' });
+    show();
+    const open = pv.open || null;
+    return Shell.ticket({
+      title: 'ASK ' + guild + ' FOR POWER', verb: open ? 'ASK AGAIN' : 'SEND', w: 400,
+      rows: [['FROM', name + (known(pv.rank) ? ' · RANK ' + pv.rank : '')], ['ASKS · WATTS', K.tight(f, asks)],
+        ['YOU ARE ON', pv.substation_id ? 'STATION ' + pv.substation_id + (known(pv.share_mw) ? ' · ' + ws(pv.share_mw) + ' EACH' : '') : '—', Number(pv.short_mw) > 0 ? 'warning' : null],
+        Number(pv.short_mw) > 0 ? ['SHORT BY', ws(pv.short_mw), 'warning'] : null, ['LANDS AS', lands, 'primary'],
+        ['POSTS IN', K.up(pv.room_name || pv.room_id || '—')], open ? ['ASKED', K.ago(open.at_ms) + ' AGO · ' + ws(open.need_mw), 'warning'] : null, ['COSTS YOU', 'NOTHING · NOT A CHAIN ACT']].filter(Boolean),
+      sign: async () => {
+        if (!(mw >= 1000)) throw Error('Name the power to ask for.');
+        const r = await S.powerAsk(mw);
+        if (!r || r.ok !== true) throw Error((r && r.error) || 'Not sent.');
+        return { message: 'ASKED ' + guild + ' · ' + ws(mw) };
+      },
+    });
+  };
   /* KICK a member from your guild (M10): the guild's own remove act, previewed then signed — GuildMembershipKick, the
      same terminal_guild_admin act the Guild room's roster signs. */
   ES.guildKick = async (pid, name, gid) => {
@@ -1312,11 +1448,13 @@
     const watchRows = () => { for (const t of holdTimers) clearTimeout(t); holdTimers = [80, 300, 900, 2000].map(ms => setTimeout(hold, ms)); if (!grow) return; grow.disconnect(); grow.observe(list); for (const c of list.children) grow.observe(c); };
     const comp = composer({
       small: compact, noAs: !!o.noAs, ph: o.thread ? 'REPLY' : compact ? 'MESSAGE' : 'MESSAGE · # ATTACH · /HELP', off: !!t.unavailable,
-      commands: o.thread ? null : COMMANDS, onSend: submit, onSpeakAs: o.onSpeakAs, nav,
+      commands: o.thread ? null : commandList, onSend: submit, onSpeakAs: o.onSpeakAs, nav,
       /* E: the one person a direct conversation goes to (an amount of Alpha is sent to them), and whether a treasury may be spent from. */
       payTo: () => { const pid = room && room.section === 'direct' && PLAYER_ID.test(room.player_id || '') ? room.player_id : PLAYER_ID.test(t.playerId || '') ? t.playerId : null; return pid && pid !== mineId() ? { id: pid, name: nameOf(((hub.refs.get(pid) || {}).card || {}).title || (room && room.name) || pid, pid) } : null; },
       treasury: () => !!(hub.me && /^0-\d{1,9}$/.test(hub.me.guild_id || '')),
-      complete: () => [...new Set(msgs.map(m => m.sender_name).filter(Boolean).concat(msgs.flatMap(m => idsIn(m.body))))],
+      /* Names from the room, and after a command that takes a player every player name known here. */
+      complete: before => { const x = commandOf(String(before || '').split(/\s+/)[0]), who = x && /PLAYER/.test(x.arg) && String(before).trim().split(/\s+/).length === 1;
+        return [...new Set((who ? [...playerNames.values()] : []).concat(msgs.map(m => m.sender_name).filter(Boolean), who ? [] : msgs.flatMap(m => idsIn(m.body))))]; },
       named: () => [...new Set(msgs.slice(-40).flatMap(m => idsIn(m.body)).reverse())],
       onEscape: () => { if (reply || editing) { reply = editing = null; comp.setChip(); return true; } return false; },
       onRefs: (ids, why) => { if (o.thread || !ready) return; const c = carried(), own = ownObject(); if (why === 'sent') hub.carry = null; else carry(ids.concat(c && own && c.ids.includes(own) ? [own] : [])); routes(); },
@@ -1345,7 +1483,8 @@
     if (!o.thread && carried() && carried().about) { routes(); const c = carried(); refsFor([c.about.id].concat(c.about.owner ? [c.about.owner] : [])).then(() => { const card = (hub.refs.get(c.about.id) || {}).card, ow = card && card.owner && card.owner.id; return ow ? refsFor([ow]) : 0; }).then(() => { if (alive()) routes(); }).catch(() => {}); }
     if (room) hub.viewing.set(box, room.room_id);
 
-    function note(text) { notes.push({ local: 'note', event_id: '~n' + (++lseq), body: text, ts: Date.now() }); draw(); }
+    /* (The same note again replaces the last one rather than stacking a twin under it.) */
+    function note(text) { const last = notes[notes.length - 1]; if (last && !last.help && last.body === text) last.ts = Date.now(); else notes.push({ local: 'note', event_id: '~n' + (++lseq), body: text, ts: Date.now() }); draw(); }
     function subject() {
       top.replaceChildren();
       const id = t.objectId || objectOf(room), ref = id && hub.refs.get(id), card = ref && ref.card;
@@ -1372,7 +1511,7 @@
       me: mineId, account: () => hub.me, ref: id => hub.refs.get(id) || null, refsFor, store: (id, card) => { hub.refs.set(id, { card, at: Date.now() }); if (card && card.kind === 'player') learn(id, card.pfp_attrs); },
       nameOf, idText, masked, hidden: () => hide.on, pp, whoOf, personName: pid => { const n = playerNames.get(pid) || (((hub.refs.get(pid) || {}).card || {}).title) || ''; return n && n !== pid ? n : ''; }, presence: presenceOf, refTitle, fleetSaid, guildOf, reading,
       faceOf: name => { const pid = hide.byName.get(String(name || '').toLowerCase()); return pid ? { pid, attrs: faces.get(pid) || null } : null; },
-      es: ES, ping: (kind, id) => { if (!joined() || o.thread) return; pinging = { kind, id }; drawPing(); },
+      es: ES, ping: (kind, id) => openPing(kind, id),
       directTo: () => (room && room.section === 'direct' && PLAYER_ID.test(room.player_id || '') ? room.player_id : PLAYER_ID.test(t.playerId || '') ? t.playerId : null),
     });
 
@@ -1456,8 +1595,11 @@
       if (m.sim && room) wide.push(cards.sim(m));
       if (m.power_ask && m.power_ask.kind === 'ask' && room) wide.push(cards.ask(m)); // G1
       if (m.invite && m.invite.kind === 'offer' && room) wide.push(window.GuildInvites.offer(m.event_id, { alive, guild: m.invite.guild, answers: msgs.filter(x => x.invite && x.invite.offer === m.event_id).length }));
-      /* One chip per NEW object it names, three at most, none for one already on screen; machine lines never unfurl. */
-      for (const id of cards.unfurl(m)) { const ref = hub.refs.get(id); if (ref && ref.card) wide.push(cards.unit(ref.card, ref.at, m.event_id)); }
+      /* The objects it names, one row each (ChatCards.chips): a message that is only ids draws every id, as its chip or
+         as what is known of it (NOT FOUND · READING · NO DETAIL), never as a bare id in prose; words with ids in them
+         unfurl each NEW object, three at most, none already on screen. Machine lines never unfurl. */
+      if (cards.chips) wide.push(...cards.chips(m));
+      else for (const id of cards.unfurl(m)) { const ref = hub.refs.get(id); if (ref && ref.card) wide.push(cards.unit(ref.card, ref.at, m.event_id)); }
       const rx = reactions(m); if (rx) out.push(rx);
       if (m.replies) out.push(line(K.link(m.replies.n + (m.replies.n === 1 ? ' REPLY' : ' REPLIES'), () => o.onThread && o.onThread(m)), K.L('LAST ' + hhmm(m.replies.last), 'hint')));
       if (m.local === 'echo' && m.state === 'sending') out.push(line(K.ic('in-progress', 'sm', 'text-warning'), K.L('WAITING TO SEND', 'warning')));
@@ -1493,6 +1635,15 @@
     function drawMsg(m, prev) {
       if (m.local === 'note') {
         const b = K.el('div', 'bx sx-quiet'); css(b, { borderStyle: 'dashed', padding: 'var(--spacing-xs) var(--spacing-sm)', alignSelf: 'stretch' });
+        if (m.help) {
+          /* /help: every command that works here, grouped as the palette groups them; pressing one puts it on the line. */
+          b.classList.add('ms-help'); b.dataset.help = '1';
+          const close = iconBtn('close', 'Close the command list', () => { notes.splice(notes.indexOf(m), 1); draw(); }); close.classList.add('ms-help-close');
+          const list = K.el('div', 'ms-help-list'); list.setAttribute('role', 'list');
+          put(list, ...commandRows(commandList(), { role: 'button', idp: 'h' + m.event_id.slice(2) + '-', pick: x => { comp.field.value = x.c + (x.arg ? ' ' : ''); comp.field.dispatchEvent(new Event('input', { bubbles: true })); comp.field.focus(); } }));
+          put(b, css(K.tight(K.L('ONLY YOU SEE THIS', 'hint'), K.sp(), close), { minHeight: '12px' }), list);
+          return b;
+        }
         put(b, css(K.tight(K.L('ONLY YOU SEE THIS', 'hint')), { minHeight: '12px' }), K.T(m.body));
         return b;
       }
@@ -1505,17 +1656,26 @@
       if (machine(m)) return eventLine(m.work.kind === 'done' ? 'success' : 'computer', (m.work.kind === 'done' ? 'PROOF SENT BY ' + (PLAYER_ID.test(m.work.helper || '') ? personSaid(m.work.helper) : whoOf(m)) : 'PROOF FOUND BY ' + whoOf(m)) + ' · ' + m.work.task + ' ' + objectSaid(m.work.object) + ' · ' + hhmm(m.ts), m.work.kind === 'done' ? 'primary' : 'hint');
       if (m.kind === 'event' || m.gone || (m.kind === 'notice' && m.body === 'message removed')) return eventLine(m.kind === 'event' ? 'info' : 'close', m.kind === 'event' ? m.body + ' · ' + hhmm(m.ts) : 'MESSAGE REMOVED · ' + hhmm(m.ts));
       /* A battle message is its card: the words around its link say what the card says. */
-      const wide = [], said = m.sim ? '' : clean(m.body), body = m.kind === 'emote' ? '* ' + whoOf(m) + ' ' + said : said;
-      /* A message that is only ids which unfurl is said by its chips alone (a bare id's body is not drawn). */
-      const text = m.ping || ((m.sim || m.invite || (m.power_ask && m.power_ask.kind === 'ask')) && room) || (m.kind !== 'emote' && cards.bare(m)) ? null : K.T(body || '');
+      /* (A link to structs.app is only dropped where its battle card is drawn: a message that is only such a link with no
+         card drew an author line over nothing — the bottom "YOU 17:25" of the owner's DM.) */
+      const wide = [], said = m.sim ? '' : K.gramsIn(String(m.body == null ? '' : m.body).trim(), { exact: true }), body = m.kind === 'emote' ? '* ' + whoOf(m) + ' ' + said : said;
+      /* (What it carries is drawn first: the rows decide whether its words are drawn at all.) */
+      const { quote, out } = extras(m, wide), shown = m.mxc ? out.shift() : null;
+      /* A message that is only ids is said by its rows alone (a bare id's body is not drawn). */
+      let text = m.ping || ((m.sim || m.invite || (m.power_ask && m.power_ask.kind === 'ask')) && room) || (m.kind !== 'emote' && cards.bare(m)) ? null : K.T(body || '');
       /* The words in the reading face, as typed, at a size meant for reading, in a block no wider than a line reads. */
       if (text) text.classList.add('ms-prose');
       if (text && m.kind === 'notice') text.style.color = 'var(--text-hint)';
-      const { quote, out } = extras(m, wide), shown = m.mxc ? out.shift() : null;
+      /* A message never draws as its author alone: one whose words are empty and that carries nothing to draw (a
+         whitespace body, a card that could not be drawn) says so in the hint tone. */
+      if (!shown && !wide.length && !(text && text.textContent.trim())) { text = K.L(m.kind === 'image' ? 'IMAGE' : 'NO TEXT', 'hint'); text.classList.add('ms-empty'); }
       /* One author's messages run together under one name and face (Discord's "cozy"): within seven minutes of the
          last, and never across a divider (draw() starts afresh at a day, the unread line and any event line). */
-      const run = prev && !isLine(prev) && prev.sender === m.sender && Math.abs(m.ts - prev.ts) < 420000 && dayOf(prev.ts) === dayOf(m.ts);
-      const node = K.el('div', 'ms-msg ' + (run ? 'ms-cont' : 'ms-first') + (compact ? ' ms-small' : ''));
+      /* An emote is one line that names its author ("* YOU checks the shield"): it draws no author line over itself, and
+         the next message starts a run of its own. */
+      const emote = m.kind === 'emote';
+      const run = emote || (prev && !isLine(prev) && prev.kind !== 'emote' && prev.sender === m.sender && Math.abs(m.ts - prev.ts) < 420000 && dayOf(prev.ts) === dayOf(m.ts));
+      const node = K.el('div', 'ms-msg ' + (run ? 'ms-cont' : 'ms-first') + (emote ? ' ms-emote' : '') + (compact ? ' ms-small' : ''));
       node.dataset.event = m.event_id;
       if (m.event_id === at) node.classList.add('ms-at');
       /* A message that names you stands out the whole of its width. */
@@ -1525,7 +1685,9 @@
          pointed at or focused (drawn from the attribute, so the line's words stay only its words). */
       const gut = K.el('div', 'ms-gut');
       const words = K.el('div', 'ms-text');
-      if (run) { gut.classList.add('sui-text-tiny'); gut.dataset.time = hhmm(m.ts); gut.title = when(m.ts) === hhmm(m.ts) ? hhmm(m.ts) : when(m.ts) + ' · ' + hhmm(m.ts); }
+      /* (An emote keeps its author's face in the gutter: it is its own line, never read as the message above's.) */
+      if (emote) { put(gut, face(pid, m.pfp_attrs, compact ? 16 : 20, m.self ? 'YOU' : m.sender_name)); gut.title = when(m.ts) === hhmm(m.ts) ? hhmm(m.ts) : when(m.ts) + ' · ' + hhmm(m.ts); }
+      else if (run) { gut.classList.add('sui-text-tiny'); gut.dataset.time = hhmm(m.ts); gut.title = when(m.ts) === hhmm(m.ts) ? hhmm(m.ts) : when(m.ts) + ' · ' + hhmm(m.ts); }
       else {
         const size = compact ? 16 : 20;
         put(gut, face(pid, m.pfp_attrs, size, m.self ? 'YOU' : m.sender_name));
@@ -1667,37 +1829,197 @@
       watchRows();
     }
 
-    /* Ping: the form above the line, and the card it lands as. */
-    function drawPing() {
-      const old = box.querySelector('[data-ping-form]'); if (old) old.remove();
-      if (!pinging) return;
-      const kinds = ['raid_warning', 'need_power', 'cluster_call', 'target', 'status'];
-      /* What the ping is about: the object attached to the line, else this room's own, else one typed. */
-      if (!pinging.id) pinging.id = comp.attached()[0] || objectOf(room) || '';
-      const about = inp('About', 'ID', pinging.id || '', v => { pinging.id = v.trim(); }), noteF = inp('Note', 'NOTE', pinging.note || '', v => { pinging.note = v; });
-      pinging.id = about.field.value; css(noteF, { flex: '1' }); css(about, { width: '90px' });
-      const status = K.col(), picks = css(K.tight(), { gap: 'var(--spacing-sm)' });
-      for (const k of kinds) {
-        const a = K.el('a', 'bx' + (pinging.kind === k ? ' sx-on' : '')); a.href = '#'; a.setAttribute('aria-label', PINGS[k][1]); a.setAttribute('aria-pressed', String(pinging.kind === k));
-        css(a, { flex: '1', height: '26px', alignItems: 'center', justifyContent: 'center', padding: '0' });
-        put(a, K.ic(PINGS[k][0], 'md', pinging.kind === k ? 'accent-primary' : 'accent-secondary'));
-        a.addEventListener('click', e => { e.preventDefault(); pinging.kind = k; drawPing(); });
-        put(picks, a);
+    /* ── Ping: a call-out picked by its name, about a subject already filled in, previewed as the card that lands ──
+       Five labelled tiles above the line (the pressed one is the call-out); the subject each one defaults to, from
+       what the app already knows; the real ping card, closed, as it will post; TO and who hears it; one optional line
+       of note; one button that says the whole plan. Arrows or 1–5 pick, Enter sends, Escape closes. A ping is a
+       message, not a chain act: nothing is signed. */
+    const own = () => { const id = ownObject(); return ANY_ID.test(id || '') ? id : ''; };
+    /* Your planet under raid now (the raids the app knows of; else your planet's own card says RAIDED). */
+    function ownRaid() {
+      const me = mineId(), raids = (pingReads.raids && pingReads.raids.v) || [];
+      const r = raids.find(x => x && x.live && (x.our_side === 'defender' || (me && x.defender === me)) && /^2-\d{1,9}$/.test(x.planet_id || ''));
+      if (r) return r.planet_id;
+      const my = (hub.refs.get(me) || {}).card, pid = my && my.planet_id, pc = pid && (hub.refs.get(pid) || {}).card;
+      return pc && pc.raided ? pid : '';
+    }
+    /* The proofs this desktop is working on now (the hash engine's own list), raids first. */
+    function openProofs() {
+      const tasks = ((pingReads.proofs && pingReads.proofs.v && pingReads.proofs.v.tasks) || []).filter(x => x && !x.result_exists && ['starting', 'running', 'waiting'].includes(String(x.status || '')) && ANY_ID.test(x.task_id || ''));
+      return tasks.filter(x => /raid/i.test(x.task_type || '')).concat(tasks.filter(x => !/raid/i.test(x.task_type || ''))).map(x => x.task_id);
+    }
+    /* The live raids that are ours to talk about: the ones we make (their planet) and the ones a rival makes on us or a
+       guild-mate (their raiding fleet, and the planet when it is not yours) — then the rivals themselves. TARGET's
+       picker leads with these. */
+    function raidsAndRivals() {
+      const me = mineId(), out = [], raids = ((pingReads.raids && pingReads.raids.v) || []).filter(x => x && x.live);
+      for (const r of raids) {
+        if (r.our_side === 'attacker' && /^2-\d{1,9}$/.test(r.planet_id || '')) out.push(r.planet_id);
+        /* A raid on us or a guild-mate: the raider (their fleet, where it reads, and the player), never the planet raided. */
+        else if (r.our_side === 'defender' || rival(r.attacker)) {
+          if (/^9-\d{1,9}$/.test(r.fleet_id || '')) out.push(r.fleet_id);
+          if (PLAYER_ID.test(r.attacker || '') && r.attacker !== me) out.push(r.attacker);
+        }
       }
-      const go = K.btn('PING', 'primary', async () => {
-        const id = (pinging.id || '').trim(), m = /^(\d{1,2})-\d{1,9}$/.exec(id), kind = m && KIND_OF[m[1]];
-        if (!kind) return void fill(status, K.failed('Name an object by its id'));
-        K.disable(go, true); fill(status, K.loading('SENDING'));
-        const ref = { kind: pinging.kind === 'raid_warning' && kind === 'planet' ? 'raid' : kind, id };
-        try {
-          await S.postObjectMessage({ network: net, room, current: alive, ping: { kind: pinging.kind, subject: pinging.kind === 'status' ? null : ref, refs: pinging.kind === 'status' ? [ref] : [], note: (pinging.note || '').trim() } });
-          if (!alive()) return;
-          pinging = null; drawPing();
-        } catch (e) { if (!alive()) return; fill(status, K.failed(e)); K.disable(go, false); }
+      return [...new Set(out.concat([...rivals.players]).filter(id => ANY_ID.test(id || '')))];
+    }
+    const pingReads = { raids: null, proofs: null };
+    function readPingFacts() {
+      const want = (k, read) => { const e = pingReads[k]; if (e && (e.busy || Date.now() - e.at < 20000)) return; const n = { at: 0, v: e ? e.v : null, busy: true }; pingReads[k] = n; Promise.resolve().then(read).then(v => { n.v = v; }, () => {}).then(() => { n.at = Date.now(); n.busy = false; if (pinging && alive()) drawPing(); }); };
+      want('raids', () => S.raids().then(r => (r && Array.isArray(r.raids) ? r.raids : [])));
+      if (S.hashEngine) want('proofs', () => S.hashEngine());
+      readRivals();
+      const me = mineId();
+      if (me && !(hub.refs.get(me) || {}).card) refsFor([me]).then(n => { if (n && pinging && alive()) drawPing(); });
+    }
+    /* What each call-out may be about: RAID WARNING a planet; NEED POWER you or your planet; CLUSTER CALL a proof of
+       yours that is open; TARGET and STATUS anything. */
+    function pingAccepts(kind, id) {
+      if (!ANY_ID.test(id || '')) return false;
+      if (kind === 'raid_warning') return /^2-\d{1,9}$/.test(id);
+      if (kind === 'need_power') { const me = mineId(), my = (hub.refs.get(me) || {}).card; return id === me || (!!my && id === my.planet_id); }
+      if (kind === 'cluster_call') return openProofs().includes(id);
+      return true;
+    }
+    /* The call-outs whose subject is picked from the object picker (the others have only the one the app knows). */
+    const PICKS = ['raid_warning', 'target', 'status'];
+    /* What each call-out is about when nothing was picked for it: [subject ids, the reason it has none]. */
+    function pingDefault(kind) {
+      const att = comp.attached(), o = own();
+      if (kind === 'raid_warning') { const r = ownRaid() || [o].concat(att).find(id => /^2-\d{1,9}$/.test(id || '')); return r ? [[r]] : [[], 'pick the planet']; }
+      if (kind === 'need_power') { const me = mineId(); return PLAYER_ID.test(me || '') ? [[me]] : [[], 'no account to ask for']; }
+      if (kind === 'cluster_call') { const pr = openProofs()[0]; return pr ? [[pr]] : [[], 'no proof of yours open']; }
+      if (kind === 'status') { const ids = [...new Set(att.concat(o ? [o] : []))].slice(0, 4); return ids.length ? [ids] : [[], 'pick what it is about']; }
+      const t = att[0] || o; return t ? [[t]] : [[], 'pick what it is about'];
+    }
+    /* A subject picked (or named) belongs to the call-out it was picked for, and only if that call-out may be about it. */
+    function pingSubject(kind) {
+      const pk = pinging && pinging.picks && pinging.picks[kind];
+      return pk && pingAccepts(kind, pk) ? [[pk]] : pingDefault(kind);
+    }
+    /* The object picker, in the Ping panel in place of the preview, its pick becoming what this call-out is about. */
+    function pickSubject(kind) {
+      const p = pinging;
+      if (!p || !PICKS.includes(kind)) return;
+      p.picking = kind;
+      const take = Object.assign(id => { if (pinging !== p) return; if (!pingAccepts(kind, id)) return; p.picks[kind] = id; drawPing(); }, {
+        title: 'PING ABOUT', verb: 'Ping about', only: id => pingAccepts(kind, id),
+        first: kind === 'raid_warning' ? () => [ownRaid()].concat(raidsAndRivals()).filter(id => /^2-\d{1,9}$/.test(id || '')) : () => raidsAndRivals(),
+        firstLabel: 'RAIDS AND RIVALS',
+        closed: () => { if (pinging !== p || p.picking !== kind) return; p.picking = null; p.focusTile = true; drawPing(); },
+        back: () => { const t = box.querySelector('[data-ping-form] .ms-ping-tile[aria-checked="true"]'); if (t) t.focus(); },
       });
-      const s = K.sec('PING', picks, K.kv(PINGS[pinging.kind][1], about, PINGS[pinging.kind][2]), K.kv('TELL', roomName(room) + (room.members ? ' · ' + K.num(room.members) : '')), K.tight(noteF, go), status, K.tight(K.link('CANCEL', () => { pinging = null; drawPing(); })));
-      s.dataset.pingForm = '1'; css(s, { flex: 'none' });
-      box.insertBefore(s, comp.node);
+      comp.pick('', take);
+      drawPing();
+    }
+    function pingFrame(kind, ids) {
+      const refOf = id => { const m = /^(\d{1,2})-\d{1,9}$/.exec(id || ''), k = m && KIND_OF[m[1]]; return k ? { kind: kind === 'raid_warning' && k === 'planet' ? 'raid' : k, id } : null; };
+      const refs = ids.map(refOf).filter(Boolean);
+      if (!refs.length) return null;
+      return kind === 'status' ? { kind, subject: null, refs: refs.slice(0, 4), note: '' } : { kind, subject: refs[0], refs: [], note: '' };
+    }
+    const toWho = () => roomName(room);
+    /* The preview: the real ping card, closed and read-only, in a box with the timeline's own measure and scale. */
+    function previewOf(frame) {
+      const draft = { event_id: '~ping-draft', local: 'draft', ping: Object.assign({}, frame), sender: actor, player_id: mineId() || undefined, self: true, sender_name: hub.selfName || speaker().name || 'YOU', ts: Date.now(), kind: 'text', body: '' };
+      try { const u = cards.ping(draft); u.setAttribute('inert', ''); u.setAttribute('aria-hidden', 'true'); return u; } catch (e) { return null; }
+    }
+    function drawPing() {
+      const old = box.querySelector('[data-ping-form]'), pk = comp.pickNode;
+      const act = document.activeElement, focusAt = old && old.contains(act) ? (act.dataset.pingKind ? 'tile' : act.tagName === 'INPUT' ? 'note' : '') : !old ? 'tile' : '';
+      /* The picker lives in the panel only while it picks for it; otherwise back above the line. */
+      const homePick = () => { if (pk && pk.parentNode !== comp.node) comp.node.prepend(pk); };
+      if (!pinging) { box.classList.remove('ms-pinging'); if (old) { if (comp.picking()) comp.closePick(); homePick(); old.remove(); } return; }
+      readPingFacts();
+      const p = pinging;
+      if (p.picking && !comp.picking()) p.picking = null;
+      /* Nothing picked yet: a raid on yours, once it is known, is the call-out already pressed. */
+      if (!p.kind && !p.picked && ownRaid()) p.kind = 'raid_warning';
+      const panel = K.el('div', 'ms-ping'); panel.dataset.pingForm = '1'; panel.setAttribute('role', 'group'); panel.setAttribute('aria-label', 'Ping ' + toWho());
+      /* The call-outs, by name. */
+      const tiles = K.el('div', 'ms-ping-tiles'); tiles.setAttribute('role', 'radiogroup'); tiles.setAttribute('aria-label', 'What you call out');
+      const choose = k => { p.kind = k; p.picked = true; if (!pingSubject(k)[0].length && PICKS.includes(k)) return pickSubject(k); if (comp.picking()) comp.closePick(); else drawPing(); };
+      for (const [n, k] of PING_KINDS.entries()) {
+        /* A call-out with nothing it can be about is shut, its reason its name; one picked from the picker never is. */
+        const [ids, why] = pingSubject(k), on = p.kind === k, off = !ids.length && !PICKS.includes(k);
+        const a = K.el('a', 'ms-ping-tile' + (on ? ' sx-on' : '') + (off ? ' sui-mod-disabled' : '')); a.href = '#'; a.dataset.pingKind = k;
+        a.setAttribute('role', 'radio'); a.setAttribute('aria-checked', String(on)); a.tabIndex = on || (!p.kind && n === 0) ? 0 : -1;
+        a.setAttribute('aria-label', PINGS[k][1] + (off ? ': ' + why : '')); a.title = a.getAttribute('aria-label');
+        if (off) a.setAttribute('aria-disabled', 'true');
+        a.dataset.tone = PINGS[k][2];
+        put(a, K.ic(PINGS[k][0], 'md', off ? 'text-hint' : on ? PINGS[k][3] : 'accent-secondary'), K.L(PINGS[k][1], on ? (PINGS[k][2] === 'destructive' ? 'destructive' : PINGS[k][2] === 'warning' ? 'warning' : 'primary') : off ? 'hint' : null));
+        a.addEventListener('click', e => { e.preventDefault(); if (!off) choose(k); });
+        put(tiles, a);
+      }
+      const closeAll = () => { pinging = null; drawPing(); comp.field.focus(); };
+      const close = iconBtn('close', 'Close the ping', closeAll); close.classList.add('ms-ping-close');
+      const head = K.el('div', 'ms-ping-head'); put(head, K.L('PING', 'hint'), K.sp(), close);
+      const [ids] = p.kind ? pingSubject(p.kind) : [[]], frame = p.kind ? pingFrame(p.kind, ids) : null;
+      if (frame) frame.note = (p.note || '').trim();
+      /* What lands (the preview), or while a subject is being picked, the picker in its place. */
+      const preview = K.el('div', 'ms-ping-preview ms-text');
+      if (frame && !p.picking) {
+        const u = previewOf(frame); if (u) put(preview, u);
+        const need = (frame.subject ? [frame.subject.id] : []).concat(frame.refs.map(r => r.id)).filter(id => !(hub.refs.get(id) || {}).card);
+        if (need.length) refsFor(need).then(n => { if (n && pinging === p && alive()) drawPing(); });
+      }
+      const audience = room && room.section !== 'direct' && Number(room.members) > 0 ? K.num(room.members) + (Number(room.members) === 1 ? ' MEMBER' : ' MEMBERS') : '';
+      const change = K.link(frame ? 'CHANGE' : 'PICK WHAT', () => pickSubject(p.kind));
+      change.dataset.pingChange = '1'; change.setAttribute('aria-label', frame ? 'Change what the ping is about' : 'Pick what the ping is about');
+      const facts = css(line(K.L('TO ' + toWho() + (audience ? ' \u00b7 ' + audience : ''), 'hint'), K.sp(), p.kind && PICKS.includes(p.kind) ? change : null), { flexWrap: 'wrap' }); facts.classList.add('ms-ping-facts');
+      /* The note in the reading face, as typed (it lands in the sender's own words). */
+      const noteF = inp('Note', 'NOTE', p.note || '', v => { p.note = v; paintPreviewSoon(); }); noteF.field.maxLength = 280; noteF.classList.add('ms-ping-note');
+      noteF.field.classList.remove('sui-text-label'); noteF.field.classList.add('sui-text-tiny', 'ms-ping-typed');
+      const status = K.col();
+      const subjectSaid = frame ? (id => { const c = (hub.refs.get(id) || {}).card; return K.up(c ? refTitle(c, id) : objectSaid(id) || id); })(frame.subject ? frame.subject.id : frame.refs[0].id) + (frame.refs.length > 1 ? ' +' + (frame.refs.length - 1) : '') : '';
+      const plan = p.kind ? 'PING ' + toWho() + ' \u00b7 ' + PINGS[p.kind][1] + (subjectSaid ? ' \u00b7 ' + subjectSaid : '') : 'PING ' + toWho();
+      const go = K.btn(plan, 'primary', send, !frame);
+      go.classList.add('ms-ping-go'); go.dataset.pingSend = '1';
+      /* Each piece of the plan stays whole (a name never splits across lines): the line breaks only between pieces. */
+      go.replaceChildren(dotted(plan.split(' \u00b7 '), null)); go.setAttribute('aria-label', plan);
+      async function send() {
+        if (!frame || p.busy) return;
+        p.busy = true; K.disable(go, true); fill(status, K.loading('SENDING'));
+        try {
+          await S.postObjectMessage({ network: net, room, current: alive, ping: { kind: frame.kind, subject: frame.subject, refs: frame.refs, note: (p.note || '').trim() } });
+          if (!alive()) return;
+          if (pinging === p) { pinging = null; drawPing(); comp.field.focus(); }
+        } catch (e) { if (!alive()) return; p.busy = false; fill(status, K.failed(e)); K.disable(go, false); }
+      }
+      if (p.picking) put(panel, head, tiles, pk);
+      else put(panel, head, tiles, frame ? preview : null, facts, noteF, go, status);
+      /* Keys: arrows and 1–5 pick (not while writing the note), Enter sends, Escape closes the picker first, then the Ping. */
+      panel.addEventListener('keydown', e => {
+        if (pk && pk.contains(e.target)) return;
+        const inNote = e.target === noteF.field;
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (comp.picking()) { comp.closePick(); return; } closeAll(); return; }
+        if (e.key === 'Enter' && !e.target.closest('[data-ping-change]') && e.target !== close) { e.preventDefault(); if (e.target.dataset.pingKind && !frame) choose(e.target.dataset.pingKind); else send(); return; }
+        if (inNote) return;
+        const live = PING_KINDS.filter(k => pingSubject(k)[0].length || PICKS.includes(k));
+        let k = null;
+        if (/^[1-5]$/.test(e.key)) k = PING_KINDS[Number(e.key) - 1];
+        else if (['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].includes(e.key) && live.length) { const fwd = e.key === 'ArrowRight' || e.key === 'ArrowDown', at = live.indexOf(p.kind); k = live[at < 0 ? (fwd ? 0 : live.length - 1) : (at + (fwd ? 1 : live.length - 1)) % live.length]; }
+        if (k && live.includes(k)) { e.preventDefault(); choose(k); }
+      });
+      let soon = 0;
+      function paintPreviewSoon() { clearTimeout(soon); soon = setTimeout(() => { if (pinging !== p || !alive() || !frame || p.picking) return; frame.note = (p.note || '').trim(); const u = previewOf(frame); if (!u) return; if (preview.firstChild) preview.firstChild.replaceWith(u); else put(preview, u); }, 120); }
+      if (!p.picking) homePick();
+      box.classList.add('ms-pinging');
+      if (old) old.replaceWith(panel); else box.insertBefore(panel, comp.node);
+      const tileOn = () => tiles.querySelector('[aria-checked="true"]') || tiles.querySelector('.ms-ping-tile:not([aria-disabled])');
+      if (p.focusTile) { p.focusTile = false; const t = tileOn(); if (t) t.focus(); }
+      else if (focusAt === 'note') { noteF.field.focus(); const n = noteF.field.value.length; try { noteF.field.setSelectionRange(n, n); } catch (e) { /* not a text field */ } }
+      else if (focusAt === 'tile' && !p.picking) { const t = tileOn(); if (t) t.focus(); }
+    }
+    /* Open the call-outs (again: a second press closes them). kind may be null (none pressed yet); id the object named,
+       which becomes the subject of every call-out that may be about it. A ping is a room's: none in a direct conversation. */
+    function openPing(kind, id, note) {
+      if (!joined() || o.thread || (room && room.section === 'direct')) return false;
+      pinging = { kind: kind || null, picks: {}, note: note || '' };
+      if (ANY_ID.test(id || '')) for (const k of PING_KINDS) if (pingAccepts(k, id)) pinging.picks[k] = id;
+      if (kind) pinging.picked = true;
+      drawPing();
+      return true;
     }
 
     /* Reading. */
@@ -1759,73 +2081,195 @@
       echo.state = 'sending'; echo.error = ''; draw();
       try {
         if (!joined()) { room = await t.ensure(); hub.viewing.set(box, room.room_id); if (o.onRoom) o.onRoom(room, 'joined'); }
-        const plan = { guildId: guild, roomId: room.room_id, userId: actor, body: echo.body };
+        const plan = { guildId: guild, roomId: room.room_id, userId: actor, body: echo.body, kind: echo.kind === 'emote' ? 'emote' : 'text' };
         if (o.thread) { plan.threadRoot = o.thread; const lastIn = msgs.filter(m => !m.local).pop() || o.root; plan.reply = echo.reply || (lastIn && { event_id: lastIn.event_id, sender: lastIn.sender, body: lastIn.body }) || null; }
         else if (echo.reply) plan.reply = echo.reply;
         const r = await S.commsSend(plan);
         if (!alive()) return;
         if (msgs.some(m => m.event_id === r.event_id)) msgs = msgs.filter(m => m !== echo);
-        else Object.assign(echo, { event_id: r.event_id, local: false, state: 'sent', sender: actor, kind: 'text', thread_root: o.thread || undefined });
+        else Object.assign(echo, { event_id: r.event_id, local: false, state: 'sent', sender: actor, kind: echo.kind === 'emote' ? 'emote' : 'text', thread_root: o.thread || undefined });
       } catch (e) { if (!alive()) return; echo.state = 'failed'; echo.error = say(e); }
       draw(); list.scrollTop = list.scrollHeight;
     }
-    function submit(text) {
-      hub.sent.push(text); if (hub.sent.length > 50) hub.sent.shift();
-      if (text[0] === '/' && !o.thread) return void command(text);
+    function submit(text, kind) {
+      if (!kind) { hub.sent.push(text); if (hub.sent.length > 50) hub.sent.shift(); }
+      if (text[0] === '/' && !o.thread && !kind) return void command(text);
       if (editing) {
         const m = editing; editing = null; comp.setChip();
         return void S.commsModerate({ action: 'edit', guildId: guild, roomId: room.room_id, userId: actor, eventId: m.event_id, sender: m.sender, kind: m.kind, body: text, current: alive })
           .then(() => { m.body = text; m.edited = true; m.refusal = ''; }, e => { m.refusal = say(e); }).then(() => alive() && draw());
       }
-      const echo = { local: 'echo', event_id: '~' + (++lseq), body: text, ts: Date.now(), self: true, sender: actor, sender_name: hub.selfName || speaker().name || 'YOU', player_id: speaker().id || undefined, kind: 'text', state: 'sending',
+      const echo = { local: 'echo', event_id: '~' + (++lseq), body: text, ts: Date.now(), self: true, sender: actor, sender_name: hub.selfName || speaker().name || 'YOU', player_id: speaker().id || undefined, kind: kind === 'emote' ? 'emote' : 'text', state: 'sending',
         reply: reply ? { event_id: reply.event_id, sender: reply.sender, body: reply.body } : null };
       if (reply) { echo.reply_to = reply.event_id; echo.reply_sender = reply.sender_name; echo.reply_excerpt = clean(reply.body).slice(0, 80); }
       reply = null; comp.setChip(); newAt = null;
       msgs.push(echo);
       deliver(echo);
     }
-    /* The line is also the command line. */
+    /* ── The line is also the command line ──────────────────────────────────────────────────────────────────────────
+       What the palette offers here (COMMANDS `when`): the room's levels, your guild's levers and your rally right are
+       read once a minute, the palette painted again when they land. */
+    const perm = { at: 0, busy: null, kick: null, ban: null, gid: null, ginvite: false, gkick: false, rally: false, cmd: null };
+    function readPerms() {
+      if (perm.busy || Date.now() - perm.at < 60000) return perm.busy;
+      const r = room;
+      perm.busy = Promise.all([
+        r && r.joined && r.section !== 'direct' ? memo('roles:' + guild + r.room_id, 30000, () => S.commsRoles(guild, r.room_id)) : null,
+        memo('account', 60000, () => S.accountContext()),
+      ]).then(([roles, acct]) => {
+        if (roles && r) {
+          const lv = roles.levels || {}, users = lv.users || {}, base = Number(lv.users_default) || 0;
+          const mine = actor && users[actor] != null ? Number(users[actor]) : r.my_power != null ? Number(r.my_power) : base;
+          perm.kick = mine >= (lv.kick != null ? Number(lv.kick) : 50); perm.ban = mine >= (lv.ban != null ? Number(lv.ban) : 50);
+        }
+        const gid = acct && /^0-\d{1,9}$/.test(acct.guild_id || '') ? acct.guild_id : null;
+        perm.gid = gid;
+        if (!gid) return null;
+        return Promise.all([memo('levers:' + gid, 60000, () => S.guildOverview(gid)), memo('cmd:' + gid, 15000, () => S.guildCommand(gid))]).then(([ov, cmd]) => {
+          const lev = (ov && ov.levers) || {};
+          perm.ginvite = !!(lev.invite && lev.invite.ok === true); perm.gkick = !!(lev.kick && lev.kick.ok === true);
+          perm.cmd = cmd || null; perm.rally = !!(cmd && cmd.me && cmd.me.rights && cmd.me.rights.rally === true && cmd.rally_room_id);
+        });
+      }).catch(() => {}).then(() => { perm.at = Date.now(); perm.busy = null; });
+      return perm.busy;
+    }
+    function commandList(repaint) {
+      if (t.unavailable) return [];
+      if (repaint) { const p = readPerms(); if (p) p.then(() => { if (alive()) repaint(); }); }
+      const here = joined(), direct = !!(room && room.section === 'direct'), my = Number(room && room.my_power) || 0;
+      /* (A ping is a room's: the head has no PING in a direct conversation, and neither has the palette.) */
+      const ok = { leave: here, joined: here, ping: here && !direct, pin: here && room.can_pin_messages === true,
+        kick: here && !direct && (perm.kick != null ? perm.kick : my >= 50), ban: here && !direct && (perm.ban != null ? perm.ban : my >= 50),
+        guild: !!perm.gid || !!(hub.me && /^0-\d{1,9}$/.test(hub.me.guild_id || '')), rally: perm.rally, ginvite: perm.ginvite, gkick: perm.gkick };
+      return COMMANDS.filter(x => !x.when || ok[x.when]);
+    }
+    /* /help: the same grouped list as the palette, in the timeline, for you alone. */
+    function helpNote() { notes.push({ local: 'note', help: true, event_id: '~n' + (++lseq), body: '', ts: Date.now() }); draw(); }
+    /* A player a command names: an id, a name this window has seen, else the directory's exact match. → {id, name} */
+    const directPid = () => (room && room.section === 'direct' && PLAYER_ID.test(room.player_id || '') ? room.player_id : PLAYER_ID.test(t.playerId || '') ? t.playerId : null);
+    async function playerArg(word, orHere) {
+      const w = String(word || '').replace(/^@/, '').trim();
+      if (!w) { const d = orHere && directPid(); if (d) return { id: d, name: personSaid(d) }; throw Error('Name a player.'); }
+      if (PLAYER_ID.test(w)) return { id: w, name: playerNames.get(w) || ((hub.refs.get(w) || {}).card || {}).title || w };
+      const low = w.toLowerCase();
+      for (const [pid, n] of playerNames) if (String(n).toLowerCase() === low) return { id: pid, name: n };
+      const seen = hide.byName.get(low);
+      if (PLAYER_ID.test(seen || '')) return { id: seen, name: w };
+      /* Then the people this window already shows: the direct conversations on the rail, the cards read here (a
+         chip's title), this room's members — before the directory, which searches your guild's server only. */
+      const dm = hub.rooms.find(r2 => r2 && r2.section === 'direct' && PLAYER_ID.test(r2.player_id || '') && String(r2.name || '').toLowerCase() === low);
+      if (dm) return { id: dm.player_id, name: dm.name };
+      for (const [id, ref] of hub.refs) if (PLAYER_ID.test(id) && ref && ref.card && String(ref.card.title || '').toLowerCase() === low) return { id, name: ref.card.title };
+      if (room && room.joined) {
+        const mem = await memo('members:' + guild + room.room_id, 30000, () => S.commsMembers(guild, room.room_id));
+        const hit0 = ((mem && mem.members) || []).find(m2 => PLAYER_ID.test(m2.player_id || '') && String(m2.name || '').toLowerCase() === low);
+        if (hit0) return { id: hit0.player_id, name: hit0.name };
+      }
+      const r = await S.people(guild, w), hit = ((r && r.people) || []).find(p => String(p.username || p.name || '').toLowerCase() === low);
+      if (!hit) throw Error('No player named ' + w + '.');
+      learnAll([hit]);
+      return { id: hit.player_id, name: hit.username || hit.name || w };
+    }
+    /* A planet a command names: an id, a planet named here, a player (their planet); none named: this room's planet or
+       the one attached. */
+    async function planetArg(word) {
+      const w = String(word || '').trim();
+      if (!w) { const id = [ownObject()].concat(comp.attached()).find(x => /^2-\d{1,9}$/.test(x || '')); if (id) return id; throw Error('Name a planet.'); }
+      if (/^2-\d{1,9}$/.test(w)) return w;
+      const low = w.toLowerCase();
+      for (const [id, ref] of hub.refs) if (/^2-\d{1,9}$/.test(id) && ref && ref.card && String(planetSaid(id, ref.card.planet_name) || '').toLowerCase() === low) return id;
+      const p = await playerArg(w).catch(() => null);
+      if (!p) throw Error('No planet named ' + w + '.');
+      await refsFor([p.id]);
+      const c = (hub.refs.get(p.id) || {}).card;
+      if (c && /^2-\d{1,9}$/.test(c.planet_id || '')) return c.planet_id;
+      throw Error(K.up(nameOf(p.name, p.id)) + ' has no planet.');
+    }
+    /* The one in this room a player is (their Matrix id from the room's members), for /kick and /ban. */
+    async function memberOf(p) {
+      const mem = await memo('members:' + guild + room.room_id, 30000, () => S.commsMembers(guild, room.room_id));
+      const them = ((mem && mem.members) || []).find(m => m.player_id === p.id && !m.is_self);
+      if (!them || !them.user_id) throw Error(K.up(nameOf(p.name, p.id)) + ' is not in this room.');
+      return them;
+    }
     async function command(text) {
-      const [cmd, ...rest] = text.split(/\s+/), arg = rest.join(' ').trim(), c = cmd.toLowerCase();
+      const [word, ...rest] = text.split(/\s+/), arg = rest.join(' ').trim(), x = commandOf(word), c = x ? x.c : word.toLowerCase();
       try {
-        if (c === '/help') note(COMMANDS.map(x => x[0] + (x[1] ? ' ' + x[1].toLowerCase() : '')).join(' · '));
-        else if (c === '/dm' || c === '/msg') {
-          let id = arg.split(/\s+/)[0] || '';
-          if (!/^1-\d{1,9}$/.test(id)) { const r = await S.people(guild, id), hit = ((r && r.people) || []).find(p => String(p.username).toLowerCase() === id.toLowerCase()); if (!hit) throw Error('No player by that name. Use an id like 1-61.'); id = hit.player_id; }
-          nav('#comms/dm/' + enc(id));
-        } else if (c === '/join') {
+        if (x && x.when) await readPerms();
+        if (x && !commandList().includes(x)) throw Error(K.up(x.c) + ' does not work here.');
+        if (c === '/help') helpNote();
+        else if (c === '/me') {
+          if (!arg) throw Error('Say what you do.');
+          return void submit(arg, 'emote');
+        } else if (c === '/dm') { const p = await playerArg(rest[0]); nav('#comms/dm/' + enc(p.id)); }
+        else if (c === '/join') {
           if (!arg) throw Error('Name a room.');
           const r = await S.commsBrowse(guild, arg.replace(/^#/, ''), null), q = arg.replace(/^#/, '').toLowerCase();
-          const hit = ((r && r.rooms) || []).find(x => String(x.name).toLowerCase() === q || String(x.canonical_alias || '').toLowerCase().startsWith('#' + q + ':')) || ((r && r.rooms) || [])[0];
+          const hit = ((r && r.rooms) || []).find(x2 => String(x2.name).toLowerCase() === q || String(x2.canonical_alias || '').toLowerCase().startsWith('#' + q + ':')) || ((r && r.rooms) || [])[0];
           if (!hit) throw Error('No room by that name.');
           hub.browsed.set(hit.room_id, hit); nav(roomHash(hit));
         } else if (c === '/leave') {
-          if (!joined()) throw Error('You are not in this room.');
           const ok = await Shell.ticket({ title: 'Leave room', verb: 'LEAVE', tone: 'destructive', rows: [['room', roomName(room)]], sign: () => S.leaveRoom(guild, room.room_id, actor) });
           if (ok) nav('#comms');
+        } else if (c === '/profile') { Shell.dossier(ANY_ID.test(rest[0] || '') ? rest[0] : (await playerArg(rest[0], true)).id); }
+        else if (c === '/map') {
+          let id = rest[0] || ownObject() || '', struct = null;
+          if (!ANY_ID.test(id)) id = await planetArg(rest[0]);
+          if (/^5-\d{1,9}$/.test(id)) { await refsFor([id]); const sc = (hub.refs.get(id) || {}).card; struct = id; id = (sc && sc.planet_id) || ''; }
+          else if (PLAYER_ID.test(id)) { await refsFor([id]); id = ((hub.refs.get(id) || {}).card || {}).planet_id || ''; }
+          if (!/^(2|9)-\d{1,9}$/.test(id)) throw Error('That has no place on the map.');
+          Shell.map(id, struct || undefined);
+        } else if (c === '/search') { if (!arg) throw Error('Say what to search for.'); nav('#comms/search/' + enc(arg)); }
+        else if (c === '/as') {
+          if (!arg) return void comp.speak();
+          const d = await identities(), low = arg.toLowerCase(), r = d.rows.filter(r2 => r2.send || r2.key === hub.key).find(r2 => (r2.pid && (r2.pid === arg || String(r2.name || '').toLowerCase() === low)) || (!r2.pid && ['you', 'me', String(hub.selfName || '').toLowerCase()].includes(low)));
+          if (!r) throw Error('No identity named ' + arg + '.');
+          if (o.onSpeakAs) o.onSpeakAs(r.key); else nav('#comms/identity');
+        } else if (c === '/send') {
+          /* /send PLAYER AMOUNT; in a direct conversation the amount alone sends to them. The Send ticket opens filled. */
+          const grams = s0 => !!window.StructsUnits && window.StructsUnits.parseGrams(s0) != null;
+          const first = rest[0] || '', solo = !!directPid() && (!first || (grams(first) && !PLAYER_ID.test(first)));
+          const p = solo ? await playerArg('', true) : await playerArg(rest[0], true), amount = (solo ? rest : rest.slice(1)).join(' ').trim();
+          if (p.id === mineId()) throw Error('That is you.');
+          await ES.send(p.id, p.name, amount || null, null, { alive });
         } else if (c === '/ping') {
-          if (!joined()) throw Error('Join the room before pinging it.');
-          const k = (rest[0] || '').toLowerCase(), kind = { raid: 'raid_warning', power: 'need_power', cluster: 'cluster_call', target: 'target', status: 'status' }[k] || 'raid_warning';
-          /* /ping raid 2-8812 a note · /ping raid a note (about what is attached, else this room's object). */
-          const typed = ANY_ID.test(rest[1] || '');
-          pinging = { kind, id: typed ? rest[1] : '', note: rest.slice(typed ? 2 : 1).join(' ') }; drawPing();
+          /* /ping raid 2-8812 a note · /ping raid a note (about what is attached, else this room's object) · /ping (pick). */
+          const k = PING_WORD[(rest[0] || '').toLowerCase()] || null, from = k ? 1 : 0, typed = ANY_ID.test(rest[from] || '');
+          openPing(k, typed ? rest[from] : '', rest.slice(from + (typed ? 1 : 0)).join(' '));
+        } else if (c === '/power') { const mw = ES.watts(arg || ''); await ES.askPower(mw > 0 ? mw : 0); }
+        else if (c === '/rally') {
+          const id = await planetArg(arg), gid = perm.gid, cmd = perm.cmd;
+          if (!gid || !cmd || !window.ObjPages || typeof window.ObjPages.rallyTicket !== 'function') throw Error('You cannot rally from here.');
+          await refsFor([id]);
+          const card = (hub.refs.get(id) || {}).card, ownerId = card && card.owner && card.owner.id, shown = K.up(planetSaid(id, card && card.planet_name) || id);
+          if ((cmd.rallies || []).some(r => r && !r.closed && r.rally && r.rally.raid && r.rally.raid.planet === id)) throw Error('A rally already covers ' + shown + '.');
+          const roster = await memo('roster:' + gid, 30000, () => S.guildMembers(gid)), row = ((roster && roster.members) || []).find(m => m && m.player_id === ownerId);
+          if (!row || !row.under_attack) throw Error('No raid on ' + shown + ' to rally to.');
+          await window.ObjPages.rallyTicket(null, gid, cmd, Object.assign({}, row, { planet_id: id }), K.up(nameOf(card.owner.name || ownerId, ownerId)));
+          perm.at = 0;
+        } else if (c === '/challenge') { const p = await playerArg(rest[0], true); if (p.id === mineId()) throw Error('That is you.'); await S.challengePlayer(p.id); }
+        else if (c === '/raid') {
+          const id = await planetArg(arg);
+          if (window.ObjPages && typeof window.ObjPages.raidTicket === 'function') await window.ObjPages.raidTicket(null, id); else Shell.map(id);
+        } else if (c === '/mute') {
+          const r = await S.commsMute({ network: net, roomId: room.room_id, before: !!room.muted, muted: !room.muted });
+          room.muted = r.muted; note(r.muted ? 'Muted.' : 'Unmuted.'); if (o.onRoom) o.onRoom(room, 'mute');
         } else if (c === '/pin') {
           const last = msgs.filter(m => !m.local && !m.gone && String(m.event_id).startsWith('$')).pop();
           if (!last) throw Error('Nothing to pin.');
           await S.commsModerate({ action: 'pin', guildId: guild, roomId: room.room_id, userId: actor, eventId: last.event_id, sender: last.sender, current: alive }).then(r => { if (Array.isArray(r.pinned)) room.pinned = r.pinned; if (o.onRoom) o.onRoom(room, 'pins'); });
           note('Pinned: ' + String(last.body).slice(0, 60));
-        } else if (c === '/mute') {
-          if (!joined()) throw Error('You are not in this room.');
-          const r = await S.commsMute({ network: net, roomId: room.room_id, before: !!room.muted, muted: !room.muted });
-          room.muted = r.muted; note(r.muted ? 'Muted.' : 'Unmuted.'); if (o.onRoom) o.onRoom(room, 'mute');
-        } else if (c === '/as') nav('#comms/identity');
-        else if (c === '/whois') {
-          if (!/^\d{1,2}-\d{1,9}$/.test(arg)) throw Error('Use an id like 1-61.');
-          hub.refs.delete(arg); await refsFor([arg]);
-          const card = (hub.refs.get(arg) || {}).card;
-          if (!card) throw Error('Nothing known about ' + arg + '.');
-          note([card.title, card.subtitle].concat((card.rows || []).map(r => r.label + ' ' + r.value)).filter(Boolean).join(' · '));
-        } else throw Error('Unknown command ' + cmd + '. Try /help.');
+        } else if (c === '/unpin') {
+          const id = (room.pinned || [])[(room.pinned || []).length - 1], m = id && msgs.find(x2 => x2.event_id === id);
+          if (!id) throw Error('Nothing is pinned.');
+          await S.commsModerate({ action: 'unpin', guildId: guild, roomId: room.room_id, userId: actor, eventId: id, sender: m ? m.sender : null, current: alive }).then(r => { if (Array.isArray(r.pinned)) room.pinned = r.pinned; if (o.onRoom) o.onRoom(room, 'pins'); });
+          note('Unpinned' + (m ? ': ' + String(m.body).slice(0, 60) : '.'));
+        } else if (c === '/kick' || c === '/ban') {
+          const p = await playerArg(rest[0]), them = await memberOf(p);
+          await memberTicket(c.slice(1), guild, room, actor, them, K.up(nameOf(them.name || p.name, p.id)), rest.slice(1).join(' '));
+        } else if (c === '/invite') { const p = await playerArg(rest[0], true); await ES.invite(p.id, K.up(nameOf(p.name, p.id))); }
+        else if (c === '/gkick') { const p = await playerArg(rest[0]); await ES.guildKick(p.id, K.up(nameOf(p.name, p.id)), perm.gid); }
+        else throw Error('Unknown command ' + word + '. Try /help.');
       } catch (e) { if (alive()) note(say(e)); }
     }
 
@@ -1863,7 +2307,7 @@
       if (Date.now() - typingAt > 8000) { typingTo = { guild, room: room.room_id, actor }; typingAt = Date.now(); typingSay(true); }
       typingQuiet = setTimeout(typingStop, 5000);
     });
-    return { node: box, focus: () => comp.field.focus(), ping: () => { if (joined()) { pinging = pinging ? null : { kind: 'raid_warning', id: objectOf(room) || '' }; drawPing(); } }, room: () => room,
+    return { node: box, focus: () => comp.field.focus(), ping: () => { if (pinging) { pinging = null; drawPing(); comp.field.focus(); } else openPing(null, ''); }, room: () => room,
       /* A draft handed over from elsewhere in the app: it lands in the field, after what is already written, and is never sent. */
       draft: text => { const v = comp.field.value; comp.field.value = (v ? v.replace(/\s*$/, '') + ' ' : '') + String(text || '') + ' '; comp.field.focus(); },
       attach: id => comp.attach(id), destroy() { typingStop(); dead = true; stop(); hub.viewing.delete(box); if (grow) grow.disconnect(); } };

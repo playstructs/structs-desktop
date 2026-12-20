@@ -739,7 +739,8 @@
       if(plan.threadRoot){
         message.eventId=plan.threadRoot;
         result=replyTo?await read('matrix_thread_reply',{...message,replyTo}):await read('matrix_sim_reply',message);
-      }else result=await read('matrix_send',{...message,msgtype:'m.text',replyTo});
+      // `/me` is an emote (matrix_send's allowlist: m.text, m.emote, m.notice); everything else is plain text.
+      }else result=await read('matrix_send',{...message,msgtype:plan.kind==='emote'?'m.emote':'m.text',replyTo});
       if(!result?.event_id)throw new Error('Message acknowledgement unavailable.');return result;
     },
     async commsReact(plan){

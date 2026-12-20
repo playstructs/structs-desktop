@@ -99,12 +99,12 @@ const REAL = { real_scene: true };
   const sim = { event_id: '$oldsim', sender: '@1-61:' + HS, sender_name: 'Tern', body: 'Battle — https://structs.app/sim/x', kind: 'text', self: false, ts: now - 71 * day - 3600000, player_id: '1-61',
     sim: { v: 1, kind: 'invite', battle: 'x', name: 'Spearpoint', units: [9, 9], link: 'https://structs.app/sim/x', block_ms: 6000 } };
   const w = await open({ hash: room('tern'), fix: { matrix_timeline: a => JSON.parse(JSON.stringify({ room: Object.values(R).find(r => r.room_id === a.roomId) || null, messages: a.roomId === R.tern.room_id ? [sim] : T[a.roomId] || [], seen: null })) } });
-  const c = w.document.querySelector('[data-event="$oldsim"] [data-card="sim"]'), res = c && c.querySelector('.cc-res'), said = res ? res.textContent.replace(/\u00a0/g, ' ') : '';
-  check('M2: the sides and the age are two pieces: "9 V 9 · 71 DAYS AGO" (never "9 V 9 71 D OLD")', /^9 V 9 · 71 DAYS AGOSTALE$/.test(said) && !/ OLD/.test(said), said);
-  const dot = res && res.querySelector('.cc-dot');
+  const c = w.document.querySelector('[data-event="$oldsim"] [data-card="sim"]'), res = c && c.querySelector('.cc-chip .cc-read'), said = res ? res.textContent.replace(/\u00a0/g, ' ') : '';
+  check('M2: the sides and the age are two pieces: "9 V 9 · 71 DAYS AGO" (never "9 V 9 71 D OLD"), then its state, on the one reading line', /^BATTLE · 9 V 9 · 71 DAYS AGO · STALE$/.test(said) && !/ OLD/.test(said), said);
+  const dot = res && [...res.querySelectorAll('.cc-dot')].find(x => /71 DAYS AGO/.test(x.parentElement.textContent));
   check('M2: …the separator is a real dot span glued to the age (the dot pass hides one that would start a line)', !!dot && dot.textContent.trim() === '\u00b7' && dot.parentElement.classList.contains('cc-glue') && /71 DAYS AGO/.test(dot.parentElement.textContent));
-  const b = [...c.querySelectorAll('.sui-badge')].find(x => x.textContent === 'STALE');
-  check('M3: STALE is drawn in the plain hint tone, not the teal of a default badge', !!b && b.classList.contains('cc-badge-plain') && /\.sui-badge\.cc-badge-plain \{ border-color: var\(--border-strong\); color: var\(--text-hint\); \}/.test(BLOCK));
+  const b = [...c.querySelectorAll('.cc-chip [data-state]')].find(x => x.textContent === 'STALE');
+  check('M3: STALE is drawn in the plain hint tone (a quiet word on the reading line), never teal, never a badge', !!b && b.classList.contains('sui-text-hint') && !c.querySelector('.cc-chip .sui-badge'), b && b.className);
 }
 
 /* ── M4 · a quiet room's joins across days are ONE line ────────────────────────────────────────────── */
@@ -255,6 +255,42 @@ const REAL = { real_scene: true };
   const nick = [...w.document.querySelectorAll('.mw-ctx .mw-nick a[data-dossier]')].find(a => a.dataset.dossier === '1-61' && a.classList.contains('ms-wrap'));
   m = nick ? await menuOf(w, nick) : null;
   check('M10: a name in the people list opens it too', !!m && m.dataset.personMenu === '1-61', nick ? acts(m) : 'no nick');
+}
+
+/* ── Chat round 2 (B/C) on the owner's account ─────────────────────────────────────────────────────────────────────
+   C: the bottom of the owner's DM showed "YOU 17:25" over nothing. A message that was only a structs.app link with no
+   battle card had its link cut away as the card's (clean()), leaving an empty body under the author; a whitespace body
+   did the same. B: MODERATE in the palette only with the power (room kick/ban by the room's levels, guild invite and
+   kick by your guild's levers), each a confirm ticket. */
+{
+  const LINK = { event_id: '$l1', sender: ME, sender_name: 'Marrow', body: 'https://structs.app/player/1-194', kind: 'text', self: true, ts: Date.now() - 30000, player_id: '1-194' };
+  const BLANK = { event_id: '$l2', sender: ME, sender_name: 'Marrow', body: '   ', kind: 'text', self: true, ts: Date.now() - 20000, player_id: '1-194' };
+  let w = await open({ hash: room('quiet'), fix: Object.assign({}, REAL, { matrix_timeline: a => ({ room: w0q(), messages: [M_ILEX, LINK, BLANK], seen: null }) }), ms: 300 });
+  const body = ev => words(w.document.querySelector('[data-event="' + ev + '"] .ms-text'));
+  check('C: a message that is only a structs.app link (no battle card) shows its link, not an author over nothing', /^YOU ?\d\d:\d\d ?https:\/\/structs\.app\/player\/1-194/.test(body('$l1')), body('$l1'));
+  check('C: a message with nothing to draw says NO TEXT under its author, never a bare author line', /NO TEXT$/.test(body('$l2')) || /NO TEXT$/.test(words(w.document.querySelector('[data-event="$l2"]'))), words(w.document.querySelector('[data-event="$l2"]')));
+  const palOf = async (role) => {
+    w = await open({ hash: room('quiet'), fix: Object.assign({}, REAL, role ? { real_role: role } : {}), ms: 300 });
+    type(w, line(w), '/'); await settle(w, 250);
+    return [...w.document.querySelectorAll('#workspace .ms-pal .ms-cmd')].map(a => a.dataset.cmd).filter(c => ['/kick', '/ban', '/invite', '/gkick'].includes(c)).join(' ');
+  };
+  check('B: MODERATE for a room moderator and guild officer: room kick/ban and guild invite/kick', await palOf(null) === '/kick /ban /invite /gkick', await palOf(null));
+  check('B: …a plain member: none', await palOf('member') === '');
+  check('B: …a room moderator only: room kick/ban', await palOf('mod') === '/kick /ban');
+  check('B: …a guild officer only: guild invite/kick', await palOf('officer') === '/invite /gkick');
+  await say(w, line(w), '/kick tern', 250);
+  check('B: a command the palette does not offer here is refused in one line (nothing opened)', !w.document.querySelector('.sx-ticket') && /\/KICK does not work here\./i.test(text(w)), text(w).slice(-160));
+  await say(w, line(w), '/invite sable', 300);
+  let tk = w.document.querySelector('.sx-ticket');
+  check('B /invite: the guild invite ticket for them (previewed, nothing signed)', !!tk && /INVITE SABLE/.test(tk.textContent) && !calls(w, 'terminal_guild_admin').length, tk && tk.textContent);
+  await click(w, [...tk.querySelectorAll('a')].find(a => a.textContent.trim() === 'CANCEL'), 80);
+  await say(w, line(w), '/gkick tern', 300);
+  tk = w.document.querySelector('.sx-ticket');
+  check('B /gkick: the guild\'s REMOVE ticket for them', !!tk && /REMOVE TERN FROM THE GUILD/.test(tk.textContent) && !calls(w, 'terminal_guild_admin').length, tk && tk.textContent);
+  w = await open({ hash: room('quiet'), fix: REAL, ms: 300 });
+  await say(w, line(w), '/ban tern being loud', 300);
+  tk = w.document.querySelector('.sx-ticket');
+  check('B /ban: the room\'s BAN ticket, the reason typed already in it', !!tk && /BAN TERN/.test(tk.textContent) && tk.querySelector('input[aria-label="Reason"]').value === 'being loud' && !calls(w, 'matrix_membership').length, tk && tk.textContent);
 }
 
 done();

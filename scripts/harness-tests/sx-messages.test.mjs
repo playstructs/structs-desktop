@@ -57,7 +57,7 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   check('a reply quotes what it answers', /TERN North Ring is full\./.test(d.querySelector('[data-event="$g2"]').textContent));
   check('thread replies are counted on their root, not drawn in the room', /3 REPLIES/.test(d.querySelector('[data-event="$g2"]').textContent) && !d.querySelector('[data-event="$t1"]'));
   check('reactions show their counts', d.querySelector('[data-event="$g1"] .rx.sx-on').textContent === '3' && d.querySelectorAll('[data-event="$g1"] .rx').length === 3);
-  check('an object named in a message unfurls as a row under it', /ASHFALL 2-8812RAIDED · SHIELD 62WATCH/.test(d.querySelector('[data-event="$g1"] [data-ref="2-8812"]').textContent), d.querySelector('[data-event="$g1"]').textContent);
+  check('an object named in a message unfurls as a row under it', /ASHFALL 2-8812PLANET ·\sRAIDED ·\sSHIELD 62WATCH/.test(d.querySelector('[data-event="$g1"] [data-ref="2-8812"]').textContent), d.querySelector('[data-event="$g1"]').textContent);
   check('a message body is never markup', ![...d.querySelectorAll('[data-event="$g5"] img, [data-event="$g5"] b')].some(n => !n.closest('.pp')) && /<img src=x onerror=alert\(1\)> <b>bold<\/b>/.test(d.querySelector('[data-event="$g5"]').textContent));
   check('an edited message says so', /EDITED/.test(d.querySelector('[data-event="$g5"]').textContent));
   check('a removed message leaves a line', /MESSAGE REMOVED/.test(d.querySelector('[data-event="$g6"]').textContent));
@@ -138,30 +138,92 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
 
   /* the line is a command line */
   const sends = calls(w, 'matrix_send').length;
-  type(w, line(w), '/');
-  check('a slash lists the commands', /\/DMPLAYER/.test(text(w)) && /\/WHOISID/.test(text(w)));
+  /* B (chat round 2): "/" opens the command palette above the line. */
+  type(w, line(w), '/'); await settle(w, 120);
+  const pal = () => d.querySelector('#workspace .ms-pal'), palCmds = () => [...pal().querySelectorAll('.ms-cmd')].map(a => a.dataset.cmd).join(' ');
+  const groups = () => [...pal().querySelectorAll('.ms-cmd-group')].map(g => g.textContent).join(' '), picked = () => (pal().querySelector('.ms-cmd[aria-selected="true"]') || {}).dataset;
+  check('B: "/" opens the palette, grouped TALK · GO · GAME · ROOM · MODERATE; a row is the command, what it takes and a phrase of six words at most', !pal().hidden && groups() === 'TALK GO GAME ROOM MODERATE' && pal().querySelector('[data-cmd="/send"] .ms-cmd-arg').textContent === 'PLAYER AMOUNT' && [...pal().querySelectorAll('.ms-cmd-say')].every(x => x.textContent && x.textContent.split(' ').length <= 6), groups() + ' / ' + palCmds());
+  check('B: …it is the slot above the line (the line itself is not touched), the field owns it as a list', pal().compareDocumentPosition(line(w)) & w.Node.DOCUMENT_POSITION_FOLLOWING && !pal().contains(line(w)) && pal().getAttribute('role') === 'listbox' && line(w).getAttribute('aria-controls') === pal().id && line(w).getAttribute('aria-expanded') === 'true');
+  check('B: only what works here: the room\'s moderation (your power 100 here), pins (you may pin), no guild invite, guild kick or rally (no such right)', ['/kick', '/ban', '/pin', '/unpin', '/mute', '/leave', '/ping', '/power', '/me', '/send', '/raid', '/challenge'].every(c => palCmds().split(' ').includes(c)) && !['/invite', '/gkick', '/rally'].some(c => palCmds().split(' ').includes(c)), palCmds());
+  type(w, line(w), '/p'); await settle(w, 30);
+  check('B: typing filters it, in group order', palCmds() === '/profile /ping /power /pin' && picked().cmd === '/profile', palCmds());
+  key(w, line(w), 'ArrowDown');
+  check('B: ↓ walks it', picked().cmd === '/ping' && line(w).getAttribute('aria-activedescendant') === pal().querySelector('[data-cmd="/ping"]').id);
+  key(w, line(w), 'Tab');
+  check('B: Tab completes the one picked, and its row stays as the reminder of what it takes', line(w).value === '/ping ' && palCmds() === '/ping' && pal().classList.contains('ms-pal-one'));
+  type(w, line(w), '/j'); await settle(w, 30);
+  check('B: a name a command also answers to finds it (/j is /join)', palCmds() === '/join');
+  key(w, line(w), 'Escape');
+  check('B: Escape puts the palette away and keeps the line', pal().hidden && line(w).value === '/j');
   type(w, line(w), '/wh'); key(w, line(w), 'Tab');
-  check('tab completes a command', line(w).value === '/whois ');
-  await say(w, line(w), '/whois 1-61');
-  check('a command answers only to you, and sends nothing', /ONLY YOU SEE THIS/.test(text(w)) && /Tern · \[OH\] PID #1-61 · Alpha 1\.20kg/.test(text(w)) && calls(w, 'matrix_send').length === sends);
+  check('tab completes a command (/whois is /profile now: one row, two names)', line(w).value === '/profile ');
+  /* /help: the same list, in the timeline, for you alone. */
+  const sent0 = calls(w, 'matrix_send').length;
+  type(w, line(w), '/he'); await settle(w, 30); key(w, line(w), 'Enter'); await settle(w, 120);
+  const help = d.querySelector('#workspace [data-help]');
+  check('B /help: Enter on a command that takes nothing runs it; /help draws the grouped list as an only-you-see-this card (not one run-on line)', !!help && /ONLY YOU SEE THIS/.test(help.textContent) && [...help.querySelectorAll('.ms-cmd-group')].map(g => g.textContent).join(' ') === 'TALK GO GAME ROOM MODERATE' && help.querySelectorAll('.ms-cmd').length >= 20 && !/ · \/join/.test(help.textContent) && calls(w, 'matrix_send').length === sent0 && line(w).value === '');
+  await click(w, help.querySelector('[data-cmd="/dm"]'), 30);
+  check('B /help: pressing a row puts the command on the line', line(w).value === '/dm ');
+  await click(w, help.querySelector('[aria-label="Close the command list"]'), 30);
+  check('B /help: and the card closes', !d.querySelector('#workspace [data-help]'));
+  type(w, line(w), '');
+  await say(w, line(w), '/profile zork');
+  check('a command answers only to you, and sends nothing', /ONLY YOU SEE THIS/.test(text(w)) && /No player named zork\./.test(text(w)) && calls(w, 'matrix_send').length === sends);
   await say(w, line(w), '/nope');
   check('an unknown command is refused, not sent', /Unknown command \/nope/.test(text(w)) && calls(w, 'matrix_send').length === sends);
   key(w, line(w), 'ArrowUp');
   check('up recalls what you sent', line(w).value === '/nope');
   key(w, line(w), 'ArrowUp');
-  check('and steps back through it', line(w).value === '/whois 1-61');
+  check('and steps back through it', line(w).value === '/profile zork');
   type(w, line(w), 'te'); key(w, line(w), 'Tab');
   check('tab completes a name from the room', line(w).value === 'Tern ');
   type(w, line(w), '');
 
-  /* ping */
-  await click(w, d.querySelector('.mw-head [aria-label="Ping"]'));
-  await click(w, d.querySelector('[data-ping-form] [aria-label="NEED POWER"]'));
-  type(w, d.querySelector('[data-ping-form] input[aria-label="About"]'), '4-4');
-  type(w, d.querySelector('[data-ping-form] input[aria-label="Note"]'), 'browning out');
-  await click(w, act(d.querySelector('[data-ping-form]'), 'PING'), 100);
+  /* B (chat round 2) Ping: a call-out picked by name, about a subject filled in, previewed as the card that lands. */
+  await click(w, d.querySelector('.mw-head [aria-label="Ping"]'), 150);
+  const pf = () => d.querySelector('[data-ping-form]'), tile = k => pf().querySelector('[data-ping-kind="' + k + '"]'), plan = () => words(pf().querySelector('[data-ping-send]'));
+  check('B Ping: five call-outs above the line, each its icon and its word', [...pf().querySelectorAll('.ms-ping-tile')].map(x => x.textContent).join('|') === 'RAID WARNING|NEED POWER|CLUSTER CALL|TARGET|STATUS' && [...pf().querySelectorAll('.ms-ping-tile')].every(x => x.querySelector('.sui-icon')) && pf().compareDocumentPosition(line(w)) & w.Node.DOCUMENT_POSITION_FOLLOWING && !calls(w, 'matrix_ping_post').length);
+  check('B Ping: a raid on yours (Oymop Major, in the raids the app knows) is the call-out already pressed, and its subject', tile('raid_warning').getAttribute('aria-checked') === 'true' && tile('raid_warning').classList.contains('sx-on') && /OYMOP MAJOR/.test(plan()), plan());
+  check('B Ping: a call-out nothing can be about (no proof open) says so on its tile, as its accessible name; TARGET and STATUS stay open, to be picked', tile('cluster_call').getAttribute('aria-disabled') === 'true' && /no proof/.test(tile('cluster_call').getAttribute('aria-label')) && !tile('target').hasAttribute('aria-disabled') && !tile('status').hasAttribute('aria-disabled') && !tile('need_power').hasAttribute('aria-disabled'), ['cluster_call', 'target', 'status'].map(k => tile(k).getAttribute('aria-label')).join(' | '));
+  const pv = pf().querySelector('.ms-ping-preview [data-card="ping"]');
+  check('B Ping: the preview is the real ping card (ChatCards), closed and read-only, as it will land', !!pv && !pv.classList.contains('cc-open') && pv.hasAttribute('inert') && /RAID WARNING/.test(pv.textContent) && /OYMOP MAJOR/.test(pv.textContent), pv && pv.textContent);
+  check('B Ping: under it, who hears it: TO #ORBITAL HYDRO · 5,078 MEMBERS', /^TO #ORBITAL HYDRO · 5,078 MEMBERS/.test(words(pf().querySelector('.ms-ping-facts'))), words(pf().querySelector('.ms-ping-facts')));
+  check('B Ping: one button that says the whole plan', plan() === 'PING #ORBITAL HYDRO · RAID WARNING · OYMOP MAJOR', plan());
+  key(w, tile('raid_warning'), '2'); await settle(w, 60);
+  check('B Ping: 1–5 pick a call-out; NEED POWER is about you', tile('need_power').getAttribute('aria-checked') === 'true' && plan() === 'PING #ORBITAL HYDRO · NEED POWER · MARROW' && d.activeElement === tile('need_power'), plan());
+  key(w, tile('need_power'), 'ArrowRight'); await settle(w, 200);
+  const pk = () => pf() && pf().querySelector('[data-open="attach"]');
+  check('B Ping: the arrows step over a call-out nothing can be about (CLUSTER CALL) to TARGET, which opens the object picker inside the panel, in the preview\'s place', tile('target').getAttribute('aria-checked') === 'true' && !!pk() && !pf().querySelector('.ms-ping-preview') && !pf().querySelector('[data-ping-send]'), [...pf().querySelectorAll('[aria-checked="true"]')].map(x => x.dataset.pingKind).join());
+  const heads = [...pk().querySelectorAll('.sui-text-label.sui-text-hint')].map(x => x.textContent), picks = [...pk().querySelectorAll('[data-pick]')].map(a => a.dataset.pick);
+  check('B Ping: TARGET\'s picker leads with raids and rivals (our raid on Ashfall; for the raid on a guild-mate, its raider Kestrel, never Tern\'s planet) before anything of yours', heads[0] === 'RAIDS AND RIVALS' && picks.indexOf('2-8812') > -1 && picks.indexOf('2-8812') < picks.indexOf('2-223') && !picks.includes('2-61') && picks.includes('1-88') && picks.indexOf('1-88') < picks.indexOf('2-223') && /PING ABOUT/.test(pk().textContent), heads.join('/') + ' · ' + picks.join(' '));
+  check('B Ping (keys): a tile that opens the picker hands it the keys: its first row is focused', d.activeElement === pk().querySelector('[data-pick]'), d.activeElement && d.activeElement.outerHTML.slice(0, 80));
+  check('B Ping: a picker row says the kind once', [...pk().querySelectorAll('[data-pick]')].every(a => !/ (\w+) \1 /.test(' ' + a.getAttribute('aria-label') + ' ')), [...pk().querySelectorAll('[data-pick]')].map(a => a.getAttribute('aria-label')).join(' | '));
+  key(w, d.activeElement, 'Escape'); await settle(w, 80);
+  check('B Ping: Escape on the picker closes the picker alone; the Ping stays, the keys back on the call-out', !!pf() && !pk() && d.activeElement === tile('target'));
+  await click(w, pf().querySelector('[data-ping-change]'), 200);
+  check('B Ping: with nothing picked, CHANGE says PICK WHAT and opens the picker, its first row focused (never the page heading)', !!pk() && !!pk().querySelector('[data-pick="4-4"]') && d.activeElement === pk().querySelector('[data-pick]'), pk() && pk().textContent);
+  key(w, d.activeElement, 'Escape'); await settle(w, 80);
+  check('B Ping (keys): Escape from CHANGE\'s picker gives the keys back to the pressed call-out', !!pf() && !pk() && d.activeElement === tile('target'));
+  await click(w, pf().querySelector('[data-ping-change]'), 200);
+  await click(w, pk().querySelector('[data-pick="4-4"]'), 200);
+  check('B Ping (keys): a pick gives the keys back to the pressed call-out', d.activeElement === tile('target'), d.activeElement && d.activeElement.outerHTML.slice(0, 80));
+  check('B Ping: the subject picked is shown by name in the preview and the plan; nothing was attached to the line', plan() === 'PING #ORBITAL HYDRO · TARGET · NORTH RING' && /NORTH RING/.test(pf().querySelector('.ms-ping-preview').textContent) && !d.querySelector('#workspace [data-attached="4-4"]') && !pk(), plan());
+  check('B Ping: the preview takes the timeline\'s card rules (.ms-text), so it is drawn at the measure and scale it lands at', pf().querySelector('.ms-ping-preview').classList.contains('ms-text'));
+  key(w, tile('target'), '2'); await settle(w, 100);
+  check('B Ping: a subject picked for TARGET is TARGET\'s: NEED POWER is still about you, CLUSTER CALL still shut', plan() === 'PING #ORBITAL HYDRO · NEED POWER · MARROW' && tile('cluster_call').getAttribute('aria-disabled') === 'true', plan());
+  key(w, tile('need_power'), '4'); await settle(w, 100);
+  check('B Ping: and TARGET keeps it', plan() === 'PING #ORBITAL HYDRO · TARGET · NORTH RING', plan());
+  const nf = pf().querySelector('input[aria-label="Note"]');
+  check('B Ping: the note is one optional line (the backend caps it at 280), typed in the reading face as it lands', nf.maxLength === 280 && nf.classList.contains('ms-ping-typed') && !nf.classList.contains('sui-text-label') && !calls(w, 'matrix_ping_post').length);
+  type(w, nf, 'browning out'); await settle(w, 200);
+  check('B Ping: the note rides in the preview as it is written', /browning out/.test(pf().querySelector('.ms-ping-preview').textContent));
+  key(w, nf, 'Enter'); await settle(w, 150);
   const pg = last(w, 'matrix_ping_post').args;
-  check('a ping posts its kind, subject and note to this room', pg.kind === 'need_power' && pg.subject.kind === 'substation' && pg.subject.id === '4-4' && pg.words === 'browning out' && pg.room === rid('guild') && pg.expected_actor === ME && !d.querySelector('[data-ping-form]'), JSON.stringify(pg));
+  check('a ping posts its kind, subject and note to this room (Enter sends)', pg.kind === 'target' && pg.subject.kind === 'substation' && pg.subject.id === '4-4' && pg.words === 'browning out' && pg.room === rid('guild') && pg.expected_actor === ME && !d.querySelector('[data-ping-form]'), JSON.stringify(pg));
+  await say(w, line(w), '/ping target 2-8812 eyes up');
+  check('B Ping: /ping kind id note opens the same call-outs filled (nothing is posted by it)', !!pf() && tile('target').getAttribute('aria-checked') === 'true' && /ASHFALL/.test(plan()) && pf().querySelector('input[aria-label="Note"]').value === 'eyes up' && calls(w, 'matrix_ping_post').length === 1, pf() && plan());
+  key(w, pf().querySelector('input[aria-label="Note"]'), 'Escape'); await settle(w, 30);
+  check('B Ping: Escape closes it and gives the keys back to the line', !pf() && d.activeElement === line(w));
 
   /* a thread */
   await click(w, act(d.querySelector('[data-event="$g2"]'), '3 REPLIES'), 100);
@@ -606,7 +668,7 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   type(w, line(w), 'Look at this #'); await settle(w, 120);
   check('# on the line opens the picker on what is yours, without an id typed', picker() && /MINE/.test(picker().textContent) && picks().slice(0, 6).join() === '2-223,9-194,4-1,4-15,0-1,1-194', picker() && picker().textContent);
   check('and what was named here lately', /RECENT/.test(picker().textContent) && picks().includes('2-8812'));
-  check('every row says what it is: a planet by its name, then its kind and its id', /OYMOP MAJORPLANET2-223FLEET 9-194/.test(picker().textContent) && picker().querySelector('[data-pick="2-223"]').getAttribute('aria-label') === 'Attach PLANET OYMOP MAJOR' && /ORBITAL HYDROGUILD0-1/.test(picker().textContent) && picker().querySelector('[data-pick="4-15"]').getAttribute('aria-label') === 'Attach SUBSTATION SUBSTATION 4-15');
+  check('every row says what it is: a planet by its name, then its kind and its id (the kind said once)', /OYMOP MAJORPLANET2-223FLEET 9-194/.test(picker().textContent) && picker().querySelector('[data-pick="2-223"]').getAttribute('aria-label') === 'Attach PLANET OYMOP MAJOR' && /ORBITAL HYDROGUILD0-1/.test(picker().textContent) && picker().querySelector('[data-pick="4-15"]').getAttribute('aria-label') === 'Attach SUBSTATION 4-15');
   await click(w, picker().querySelector('[data-pick="4-15"]'), 60);
   check('picking attaches it above the line and clears the mark', !picker() && line(w).value === 'Look at this ' && d.querySelector('#workspace [data-attached="4-15"]').textContent === 'SUBSTATION 4-15' && sends() === n0);
   type(w, line(w), 'Look at this #ter'); await settle(w, 150);
@@ -631,8 +693,9 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   /* a ping takes what is attached as its subject */
   type(w, line(w), '#'); await settle(w, 120);
   await click(w, picker().querySelector('[data-pick="4-1"]'), 60);
-  await say(w, line(w), '/ping power');
-  check('/ping needs no typed id: it is about what is attached', d.querySelector('[data-ping-form] input[aria-label="About"]').value === '4-1' && !calls(w, 'matrix_ping_post').length);
+  await say(w, line(w), '/ping status');
+  const planNow = () => d.querySelector('[data-ping-form] [data-ping-send]').textContent.replace(/\s+/g, ' ').trim();
+  check('/ping needs no typed id: it is about what is attached', /^PING #ORBITAL HYDRO · STATUS · \S/.test(planNow()) && !calls(w, 'matrix_ping_post').length, planNow());
 
   /* "Messages about <object>": in the window every door is a route (the Console's own doors open this window there) */
   w = await open({ hash: '#comms/people' }); d = w.document;
@@ -647,6 +710,98 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   w.Shell.talk('2-8812'); await settle(w, 200);
   check('a planet still opens its own room', !!d.querySelector('.mw-talk [data-subject="2-8812"]') && !d.querySelector('.mw-talk [data-attached]'));
   check('no dock is ever drawn', !d.getElementById('sx-dock'));
+}
+
+/* ── B (chat round 2) Ping defaults: CLUSTER CALL is about the proof this desktop is working on (list_hash_tasks);
+   a planet's own room is what TARGET and STATUS are about; RAID WARNING about a planet is the planet's raid. ── */
+{
+  const HASH = { list_hash_tasks: { engine: 'gpu', tasks: [{ task_id: '5-12', task_type: 'mine', status: 'running', result_exists: false }, { task_id: '9-194', task_type: 'raid', status: 'running', result_exists: false }, { task_id: '5-13', task_type: 'refine', status: 'done', result_exists: true }] } };
+  const w = await open({ hash: room('ash'), fix: HASH }), d = w.document;
+  await click(w, d.querySelector('.mw-head [aria-label="Ping"]'), 200);
+  const pf = () => d.querySelector('[data-ping-form]'), tile = k => pf().querySelector('[data-ping-kind="' + k + '"]'), plan = () => pf().querySelector('[data-ping-send]').textContent.replace(/\s+/g, ' ').trim();
+  check('B Ping: in a planet\'s room every call-out has a subject; none is pressed until one is picked (no raid on yours there… but there is: Oymop Major)', [...pf().querySelectorAll('.ms-ping-tile')].every(x => !x.hasAttribute('aria-disabled')), [...pf().querySelectorAll('.ms-ping-tile')].map(x => x.getAttribute('aria-label')).join(' / '));
+  key(w, tile('raid_warning'), '3'); await settle(w, 120);
+  check('B Ping: CLUSTER CALL is about the raid proof this desktop is working on, raids first', /^PING #?ASHFALL.* · CLUSTER CALL · /.test(plan()) && !/MINE/.test(plan()) && /9-194|FLEET/.test(plan()), plan());
+  key(w, tile('cluster_call'), '4'); await settle(w, 120);
+  check('B Ping: TARGET is about the room\'s own planet', /· TARGET · ASHFALL/.test(plan()), plan());
+  await click(w, pf().querySelector('[data-ping-send]'), 200);
+  const pg = last(w, 'matrix_ping_post').args;
+  check('B Ping: and posts it as the subject (a planet named as a planet)', pg.kind === 'target' && pg.subject.kind === 'planet' && pg.subject.id === '2-8812' && pg.room === rid('ash'), JSON.stringify(pg));
+}
+
+/* ── B (chat round 2): every command reaches the path it names — a ticket filled in, a route, a read; nothing signs ── */
+{
+  const POWER = { mcp_power_ask_preview: { player_id: '1-194', name: 'Marrow', rank: 4, guild_id: '0-1', guild_name: 'Orbital Hydro', substation_id: '4-1', share_mw: 2000000, connections: 3, short_mw: 0, room_id: rid('guild'), room_name: 'Orbital Hydro', open: null } };
+  let w = await open({ hash: room('guild'), fix: POWER }), d = w.document;
+  const notes = () => [...d.querySelectorAll('#workspace .mw-talk [role="log"] .bx.sx-quiet')].map(n => n.textContent).join(' | ');
+  const ticket = () => d.querySelector('.sx-ticket'), closeTicket = async () => { const b = ticket() && [...ticket().querySelectorAll('a')].find(a => /^(CANCEL|CLOSE|DONE)$/.test(a.textContent.trim())); if (b) await click(w, b, 60); };
+  const spy = (obj, name) => { const got = []; obj[name] = (...a) => { got.push(a); return Promise.resolve(false); }; return got; };
+  await say(w, line(w), '/me holds the north');
+  const em = last(w, 'matrix_send').args;
+  check('B /me: an emote (m.emote), drawn as "* YOU holds the north"', em.msgtype === 'm.emote' && em.body === 'holds the north' && /\* (YOU|MARROW) holds the north/i.test(text(w)), JSON.stringify(em));
+  const emo = [...d.querySelectorAll('#workspace .ms-msg')].pop();
+  check('B /me: one line naming its author, no author line over it', emo.classList.contains('ms-emote') && !emo.querySelector('.ms-head'), emo.outerHTML.slice(0, 160));
+  const dossier = spy(w.Shell, 'dossier'), map = spy(w.Shell, 'map');
+  await say(w, line(w), '/profile tern');
+  check('B /profile: a player by name opens their profile', dossier.length === 1 && dossier[0][0] === '1-61', JSON.stringify(dossier));
+  await say(w, line(w), '/map 2-8812');
+  check('B /map: an id shows it on the map', map.length === 1 && map[0][0] === '2-8812', JSON.stringify(map));
+  await say(w, line(w), '/map tern', 200);
+  check('B /map: a player shows their planet', map.length === 2 && map[1][0] === '2-61', JSON.stringify(map));
+  await say(w, line(w), '/whois 2-8812', 200);
+  check('B /whois: is /profile, and takes any id', dossier.length === 2 && dossier[1][0] === '2-8812', JSON.stringify(dossier));
+  await say(w, line(w), '/dm zork', 200);
+  check('B: a player nobody knows is one clear line, nothing opened', /No player named zork\./.test(notes()) && dossier.length === 2, notes());
+  await say(w, line(w), '/dm zork', 200);
+  check('B: the same note again replaces the last, it does not stack a twin', (notes().match(/No player named zork\./g) || []).length === 1, notes());
+  await say(w, line(w), '/profile kestrel', 200);
+  check('B: a name on the DIRECT rail resolves before the directory (KESTREL 1-88, not on your guild\'s server)', dossier.length === 3 && dossier[2][0] === '1-88', JSON.stringify(dossier));
+  await say(w, line(w), '/challenge tern', 150);
+  check('B /challenge: opens the simulator addressed to them (sim_address_open)', last(w, 'sim_address_open') && last(w, 'sim_address_open').args.playerId === '1-61');
+  const raid = w.ObjPages ? spy(w.ObjPages, 'raidTicket') : [];
+  await say(w, line(w), '/raid 2-8812', 150);
+  check('B /raid: opens the one raid ticket for that planet (objects.js raidTicket), signs nothing', raid.length === 1 && raid[0][0] === null && raid[0][1] === '2-8812' && !calls(w, 'mcp_raid_send').length, JSON.stringify(raid));
+  await say(w, line(w), '/power 2kw', 200);
+  check('B /power: the ask-the-guild ticket, filled with what was typed; nothing sent until SEND', !!ticket() && /ASK ORBITAL HYDRO FOR POWER/.test(ticket().textContent) && ticket().querySelector('input[aria-label="Power asked for, in watts"]').value === '2000' && !calls(w, 'mcp_power_ask_send').length, ticket() && ticket().textContent);
+  await closeTicket();
+  await say(w, line(w), '/send tern 25', 300);
+  check('B /send: the Send ticket opens to them with the amount filled; nothing signed', !!ticket() && /SEND (ALPHA )?TO TERN/.test(ticket().textContent) && ticket().querySelector('input[aria-label="Amount to send"]').value === '25' && !calls(w, 'mcp_send').length, ticket() && ticket().textContent.slice(0, 200));
+  await closeTicket();
+  await say(w, line(w), '/unpin', 150);
+  check('B /unpin: unpins the newest pin through the room\'s own act', last(w, 'matrix_pin') && last(w, 'matrix_pin').args.pin === false && last(w, 'matrix_pin').args.eventId === '$g1', JSON.stringify(last(w, 'matrix_pin') && last(w, 'matrix_pin').args));
+  await say(w, line(w), '/as', 150);
+  check('B /as: opens who you speak as', !!d.querySelector('#workspace [data-open="as"]'));
+  key(w, line(w), 'Escape');
+  await say(w, line(w), '/kick tern', 200);
+  check('B /kick: the room\'s KICK ticket for them (a confirm step)', !!ticket() && /KICK TERN/.test(ticket().textContent) && !calls(w, 'matrix_membership').length, ticket() && ticket().textContent);
+  await closeTicket();
+  await say(w, line(w), '/search north ring', 150);
+  check('B /search: the search, with the words', decodeURIComponent(w.location.hash) === '#comms/search/north ring', w.location.hash);
+  await go(w, room('guild')); await settle(w, 150);
+  await say(w, line(w), '/dm tern', 150);
+  check('B /dm: by name', w.location.hash === '#comms/dm/1-61', w.location.hash);
+  /* In a direct conversation: no room moderation or pins, and a player command defaults to them. */
+  await go(w, room('tern')); await settle(w, 200);
+  type(w, line(w), '/'); await settle(w, 120);
+  const cmds = [...d.querySelectorAll('#workspace .ms-pal .ms-cmd')].map(a => a.dataset.cmd);
+  check('B: a direct conversation lists no room moderation, no pins and no /ping (its head has no PING either)', !cmds.includes('/kick') && !cmds.includes('/ban') && !cmds.includes('/pin') && !cmds.includes('/ping') && !d.querySelector('.mw-head [aria-label="Ping"]') && cmds.includes('/send') && cmds.includes('/challenge'), cmds.join(' '));
+  type(w, line(w), '');
+  await say(w, line(w), '/send 25', 300);
+  check('B /send AMOUNT in a direct conversation sends to them', !!ticket() && /SEND (ALPHA )?TO TERN/.test(ticket().textContent) && ticket().querySelector('input[aria-label="Amount to send"]').value === '25', ticket() && ticket().textContent.slice(0, 120));
+  await closeTicket();
+  /* /rally: an officer's rally ticket on a raided guild-mate's planet (the cards scene: Lorraine-Hamilton's 2-6100). */
+  w = await open({ hash: room('cards'), fix: { cards_scene: true } }); d = w.document;
+  w.__CARDS__.rallyOpen = false;
+  const rally = spy(w.ObjPages, 'rallyTicket');
+  type(w, line(w), '/ra'); await settle(w, 200);
+  check('B /rally: offered where your rank may rally', [...d.querySelectorAll('#workspace .ms-pal .ms-cmd')].map(a => a.dataset.cmd).join(' ') === '/rally /raid', [...d.querySelectorAll('#workspace .ms-pal .ms-cmd')].map(a => a.dataset.cmd).join(' '));
+  type(w, line(w), '');
+  await say(w, line(w), '/rally 2-6100', 300);
+  check('B /rally: opens the Console\'s rally ticket on that member\'s raid (objects.js rallyTicket), posts nothing', rally.length === 1 && rally[0][1] === '0-1' && rally[0][3].planet_id === '2-6100' && rally[0][3].player_id === '1-172' && !calls(w, 'matrix_rally_post').length, JSON.stringify(rally.map(r => [r[1], r[3] && r[3].planet_id, r[4]])));
+  w = await open({ hash: room('cards'), fix: { cards_scene: true } }); d = w.document;
+  const rally2 = spy(w.ObjPages, 'rallyTicket');
+  await say(w, line(w), '/rally 2-6100', 300);
+  check('B /rally: refuses a raid an open rally already covers', !rally2.length && /A rally already covers/.test(text(w)), text(w).slice(-200));
 }
 
 /* ── M-22: hide names ────────────────────────────────────────────────────── */
@@ -687,14 +842,14 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
      the card in the conversation chose its badge from the message's kind and never looked at its age. */
   const msgs = [sim('old-invite', 'invite', 65 * day), sim('old-challenge', 'challenge', 64 * day), sim('week-invite', 'invite', 2 * day), sim('new-invite', 'invite', 5 * 60000), sim('new-challenge', 'challenge', 3600000)];
   let w = await open({ hash: room('tern'), fix: { matrix_timeline: a => JSON.parse(JSON.stringify({ room: Object.values(R).find(r => r.room_id === a.roomId) || null, messages: a.roomId === R.tern.room_id ? msgs : T[a.roomId] || [], seen: null })) } }), d = w.document;
-  const card = id => d.querySelector('[data-event="$' + id + '"] [data-card="sim"]'), badges = id => [...card(id).querySelectorAll('.sui-badge')].map(b => b.textContent).join('|');
+  const card = id => d.querySelector('[data-event="$' + id + '"] [data-card="sim"]'), badges = id => [...card(id).querySelectorAll('.cc-chip [data-state]')].map(b => b.textContent).join('|');
   check('a two-month-old invite is STALE, not LIVE (W3)', card('old-invite').dataset.sim === 'stale' && badges('old-invite') === 'STALE' && !/LIVE/.test(card('old-invite').textContent) && /9 V 9 · 65 DAYS AGO/.test(card('old-invite').textContent.replace(/\u00a0/g, ' ')), card('old-invite').textContent);
   check('and so is a challenge nobody answered in a week (W3)', card('old-challenge').dataset.sim === 'stale' && badges('old-challenge') === 'STALE');
-  check('a stale battle does not lead with OPEN: it can still be seen (W3)', !act(card('old-invite'), 'OPEN') && act(card('old-invite'), 'SEE BATTLE').classList.contains('sui-mod-secondary') && !act(card('old-challenge'), 'OPEN'));
-  check('an invite past its lobby but inside the week is an invite, not LIVE (W3)', badges('week-invite') === 'INVITE' && !card('week-invite').querySelector('.sui-badge.sui-mod-warning'));
+  check('a stale battle does not lead with OPEN: it can still be seen, VIEW (W3; chat r2: one word)', !act(card('old-invite'), 'OPEN') && act(card('old-invite'), 'VIEW').classList.contains('sui-mod-secondary') && !act(card('old-challenge'), 'OPEN'));
+  check('an invite past its lobby but inside the week is an invite, not LIVE (W3)', badges('week-invite') === 'INVITE' && !card('week-invite').querySelector('.cc-chip [data-state].sui-text-warning'));
   check('LIVE is only an invite whose lobby can still be open (W3)', badges('new-invite') === 'LIVE' && !!act(card('new-invite'), 'OPEN'));
   check('a fresh challenge keeps its card (W3)', badges('new-challenge') === 'SIMULATION' && !!act(card('new-challenge'), 'OPEN'));
-  await click(w, act(card('old-invite'), 'SEE BATTLE'));
+  await click(w, act(card('old-invite'), 'VIEW'));
   check('a stale battle still opens its thread', last(w, 'matrix_sim_thread').args.eventId === '$old-invite');
 
   /* W4: four "#UNTITLED ROOM", two "#SN CORP". matrix/client.rs answers "Untitled room" for a room with no name,
@@ -784,7 +939,7 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   await go(w, '#comms/0-1/' + enc(rid('reactin'))); await settle(w, 250);
   const side = () => d.querySelector('#workspace [data-person]'), count = (t, re) => (t.match(re) || []).length;
   check('the person is drawn once: portrait, name, guild, and the id a single quiet line (W2: "1-195 / 1-195 / 1-195")', !!side() && side().dataset.person === '1-195' && side().textContent === 'REACTIN1-195 \u00b7\u00a0[OH]' /* r9 N9: id, then tag */ && !!side().querySelector('.pp') && count(side().closest('.sx-sec').textContent, /1-195/g) === 1 && count(side().closest('.sx-sec').textContent, /REACTIN/g) === 1, side() && side().closest('.sx-sec').textContent);
-  check('the battle inside is 66 DAYS AGO · STALE, by the rule the list uses', /66 DAYS AGOSTALE/.test(d.querySelector('#workspace [data-card="sim"]').textContent) && d.querySelector('#workspace [data-card="sim"]').dataset.sim === 'stale');
+  check('the battle inside is 66 DAYS AGO · STALE, by the rule the list uses', /66 DAYS AGO ·\sSTALE/.test(d.querySelector('#workspace [data-card="sim"]').textContent) && d.querySelector('#workspace [data-card="sim"]').dataset.sim === 'stale');
   await go(w, '#comms/0-1/' + enc(rid('nameless'))); await settle(w, 250);
   check('a player known only by an id shows it once, not as name, tag and sub-line', side().dataset.person === '1-777' && count(side().closest('.sx-sec').textContent, /1-777/g) === 1 && count(d.querySelector('#workspace [data-head]').parentElement.textContent, /1-777/g) === 1, side().closest('.sx-sec').textContent + ' | ' + d.querySelector('#workspace [data-head]').parentElement.textContent);
   await go(w, '#comms/0-1/' + enc(rid('kilgore'))); await settle(w, 250);

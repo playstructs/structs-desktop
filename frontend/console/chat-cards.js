@@ -1,17 +1,25 @@
 /* Structs Desktop — the game objects inside a conversation: the CHIP and the CARD.
  *
- * A message that names an object (or carries a rally, a Cluster call, a battle, an ask for power) gets one row
- * under it: the CHIP. It is the object's own game art on a tile, its name with one reading, the computed plan on a
- * screen button (one verb) and the "more" menu door. Pressing the chip opens it in place into the CARD: the art band
- * (a raid's face-off, a fleet's hulls, a producer's portrait, the faces of who answered), the alert line, labelled
- * panel buttons and one full-width plan button whose label breaks verb / cost. Chips are live: what they read is
- * read again while they are on screen and they repaint in place.
+ * A message that names an object (or carries a rally, a Cluster call, a battle, an ask for power, a ping) gets one ROW
+ * under it per object: the CHIP. Every kind has the same anatomy, so a stack of them reads as one list (the game's own
+ * result rows: the Scan list, the recipient search):
+ *
+ *   [art 40×40]  NAME · id                         [VERB] [☰]
+ *                KIND · one reading
+ *
+ * The verb is ONE word in a slot of one width (the first word of the plan the opened card's button carries; the plan
+ * is its accessible name), the quiet secondary button, then the menu door. Pressing the row opens it in place into the
+ * CARD: the same row heads it (the fold door in the verb slot) and the body grows under it — the art band, the alert
+ * line, labelled panel buttons and one full-width plan button whose label breaks verb / cost. Rows are live: what they
+ * read is read again while they are on screen and they repaint in place. An id the app cannot draw is the same row
+ * with what is known (KIND + id, NOT FOUND / READING / NO DETAIL, COPY).
  *
  *   const C = ChatCards.context(ctx)       one per conversation (room-messages.js conversation())
  *   C.unit(card, readAt, key)              an object named in a message (a refs card)
  *   C.ping(m) · C.rally(m) · C.work(m) · C.sim(m) · C.ask(m)     what a message carries
+ *   C.chips(m) → nodes                     the rows under a message: every id of an id-only message, else what unfurls
  *   C.unfurl(m) → ids                      the NEW objects a message draws (≤ 3, none already on screen)
- *   C.bare(m) → bool                       the message is only ids that unfurl: its body is not drawn
+ *   C.bare(m) → bool                       the message is only ids: its body is not drawn (its rows say it)
  *   ChatCards.refresh()                    read what live chips show again, now
  *
  * Everything a stranger wrote (names, notes, battle names) goes in through the kit's builders (textContent).
@@ -144,22 +152,57 @@
     if (n.querySelector('.cc-dot')) fitDown(n, [], () => false);
     n.classList.add('cc-name'); n.title = plain(K.up(name || id || ''));
     put(t, n);
-    /* The id beside the name, unless the name already says it (as a whole id, never a prefix: 1-195 is not 1-1950). */
-    if (id && !new RegExp('(^|[^\\w-])' + id.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&') + '(?![\\w-])').test(String(name || ''))) put(t, K.L(id, 'hint'));
+    /* The id beside the name, unless the name already says it (as a whole id, never a prefix: 1-195 is not 1-1950). A short
+       last word takes it in (PLANET 2-6100, one unbreakable piece), so it adds no line of its own; a long one does not
+       (LORRAINE-HAMILTON 1-172 would be one piece too wide to wrap). */
+    if (id && !new RegExp('(^|[^\\w-])' + id.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&') + '(?![\\w-])').test(String(name || ''))) { const i = K.L(id, 'hint'), lastW = [...n.querySelectorAll('.cc-w')].pop(); i.classList.add('cc-id'); if (lastW && (lastW.textContent + ' ' + id).length <= 16) lastW.append(i); else put(t, i); }
     return t;
-  }
-  /* The chip's one verb: the first line of the same plan the card's button carries. Its icon stays when the chip is
-     too narrow for the words beside the name (cc-tight); the words stay on its name and title. */
-  function verb(label, act, mod, icon) {
-    const words = plain(K.up(label)), b = K.btn('', mod || 'primary', act);
-    b.classList.add('cc-verb'); b.setAttribute('aria-label', words); b.title = words;
-    if (icon) b.append(K.ic(icon, 'sm'));
-    b.append(el('span', 'cc-verb-words', words));
-    return b;
   }
   /* The first `n` parts of a plan (its verb line); the rest goes under it on the card's button. */
   const said = label => plain(K.up(K.places && typeof K.places.words === 'function' ? K.places.words(label) : label));
   const verbOf = (label, n) => said(label).split(' · ').slice(0, n || 1).join(' · ');
+  /* The chip's one verb: ONE word, the first of the plan the opened card's button carries (the name already says what
+     it acts on). The plan's verb line is its accessible name ("RAID KORRIN II", "RENT 250W · 250g"). Every chip's verb
+     is the quiet secondary button in the same fixed slot, so verbs and menus line up down a stack of chips. */
+  function verb(label, act, opts) {
+    opts = opts || {};
+    /* (Its name always says what it acts on: a one-word first part takes the next part with it — WATCH TALLOW.) */
+    const parts = said(label).split(' · '), first = verbOf(label, opts.n), full = plain(K.up(opts.aria || (!/ /.test(first) && parts[1] && !opts.n ? first + ' ' + parts[1] : first)));
+    const word = first.split(' ')[0], b = K.btn('', 'secondary', act);
+    b.classList.add('cc-verb'); b.setAttribute('aria-label', full); b.title = full;
+    b.append(el('span', 'cc-verb-words', word));
+    if (opts.key) b.dataset.act = opts.key;
+    return b;
+  }
+  /* What each chain type is called, and its art where the app has no card for it (structs-webapp ObjectTypes; the
+     kinds refs.rs reads a card for are HELD). */
+  const KIND = ['GUILD', 'PLAYER', 'PLANET', 'REACTOR', 'SUBSTATION', 'STRUCT', 'ALLOCATION', 'INFUSION', 'ADDRESS', 'FLEET', 'PROVIDER', 'AGREEMENT'];
+  const KIND_ICON = { 0: 'guild', 1: 'member', 2: 'planet', 4: 'beacon', 5: 'deploy', 9: 'fleet-tile', 10: 'transfers', 11: 'transfers' };
+  const HELD = new Set([0, 1, 2, 4, 5, 9, 10]);
+  const typeOf = id => Number(String(id || '').split('-')[0]);
+  /* One reading line: its pieces joined by "·". A piece is [text, tone, data] or a node. Each dot rides with the first
+     word after it (the dot pass hides one that would start a line); the rest of a long piece may wrap. An object's line
+     starts with its kind word, quiet: PLAYER · ATTACKED YOU 3 TIMES. */
+  function readLine(parts) {
+    parts = (parts || []).filter(p => p && (p.nodeType || (p[0] != null && p[0] !== '')));
+    if (!parts.length) return null;
+    const l = K.L(''); l.classList.add('cc-read');
+    parts.forEach((p, i) => {
+      let n;
+      if (p.nodeType) n = p;
+      else {
+        /* (A short piece stays whole — ORE EXTRACTOR, 14 MIN; a long one may wrap after its first word.) */
+        const t = plain(K.up(p[0])), words = t.length <= 16 ? [t] : t.split(' ');
+        n = K.L(words[0], p[1] || null);
+        if (words.length > 1) n.append(el('span', 'cc-rest', ' ' + words.slice(1).join(' ')));
+        if (p[2]) Object.assign(n.dataset, p[2]);
+      }
+      if (!i) return void l.append(n);
+      const g = el('span', 'cc-glue'); g.append(el('span', 'cc-dot', '\u00b7\u00a0'), n); l.append(' ', g);
+    });
+    if (parts.length > 1) fitDown(l, [], () => false);
+    return l;
+  }
   function menuDoor(id, act) {
     const a = el('a', 'door cc-door'); a.href = '#'; a.setAttribute('role', 'button'); a.setAttribute('aria-label', 'More for ' + id);
     a.append(K.ic('menu', 'md', 'accent-secondary'));
@@ -233,15 +276,7 @@
     return c;
   }
 
-  /* ── A chip's verb sits beside its words, or under them when beside would crush them ──
-     Measured after layout (a ResizeObserver, and timers for a window whose frames are paused). Nothing to measure in a
-     page with no layout: the words stay. */
-  /* Lines a text actually takes (its text's own rectangles: an inline-block id sits on another top and is not a line). */
-  function linesOf(el) {
-    const tops = [], w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-    for (let t = w.nextNode(); t; t = w.nextNode()) { if (!t.nodeValue.trim()) continue; const r = document.createRange(); r.selectNodeContents(t); for (const x of r.getClientRects()) if (x.width > 0.5 && !tops.some(y => Math.abs(y - x.top) < x.height / 2)) tops.push(x.top); }
-    return tops.length;
-  }
+  /* ── Measuring text: how its words lie on their lines ── */
   /* How a text lies: its lines, whether one of several words stands alone on a line, whether a word is broken across
      lines. Read from each word's own letters (a hidden dot draws none; a lone "·" is not a word). */
   function shape(el) {
@@ -266,34 +301,48 @@
     const broken = real.some(x => x.tops.length > 1 && x.text.length > 1);
     return { lines: lines.length + real.reduce((n, x) => n + Math.max(0, x.tops.length - 1), 0), lone: real.length > 1 && lines.length > 1 && lines.some(l => l.n === 1), broken, words: real.length };
   }
-  /* Beside or under, by measuring both: the verb keeps its place beside the title only if then no label of the chip
-     (its title with its id, its readings) has a word alone on a line or broken, nor takes more than one line more than
-     it would with the verb under it. The same width always gives the same layout. */
-  const chipLabels = c => [...c.querySelectorAll('.cc-main .cc-title, .cc-main .cc-res > .sui-text-label, .cc-main > .sui-text-label')];
-  function fit(c, u) {
-    const w = c.clientWidth;
-    if (!w) return;
-    c.classList.remove('cc-chip-small'); c.classList.add('cc-tight');
-    const labs = chipLabels(c), under = labs.map(shape);
-    c.classList.remove('cc-tight');
-    const nm = c.querySelector('.cc-name'), beside = labs.map(shape);
-    const ok = !(nm && nm.scrollWidth > nm.clientWidth + 1) && beside.every((x, i) => !x.lone && !x.broken && x.lines <= under[i].lines + 1);
-    c.classList.toggle('cc-tight', !ok); c.ccTightAt = ok ? 0 : w; if (u) u.tight = ok ? 0 : w;
-    /* A word wider than the whole chip (a long name in a narrow window): the log's chips step down together. */
-    if (!ok && under.some(x => x.broken)) c.classList.add('cc-chip-small');
-    redots();
+  /* ── One view, one row ──
+     Every row of a view (a conversation's log) is laid out together, measured after layout (a ResizeObserver, and
+     timers for a window whose frames are paused; nothing in a page with no layout):
+     · the verb slot is as wide as the widest verb in the view (WATCH, or CONTRIBUTE if one is there), the same on every
+       row, so verbs and menu doors line up and no row gives the slot more than it needs;
+     · the name and the reading take what the art, the slot and the door leave, breaking only between whole words;
+     · only where a word is wider than that column do the slot and the door go under the words (cc-row-stack), then the
+       words a size down (cc-row-small, CSS :has on the log) — every row of the view together;
+     · and every closed object row of the view takes the height of the tallest, so a stack reads as one list. */
+  const rowBad = c => { const m = c.querySelector('.cc-main'); return !!m && (m.scrollWidth > m.clientWidth + 1 || [...m.querySelectorAll('.cc-title, .cc-read')].some(l => shape(l).broken)); };
+  const rows = new Set();
+  let rowTimer = 0;
+  function fitRows() {
+    rowTimer = 0;
+    for (const c of [...rows]) if (!c.isConnected) rows.delete(c);
+    const views = new Map();
+    for (const c of rows) { if (!c.clientWidth) continue; const v = c.closest('.ms-log, .sx-scroll-y') || document.body; if (!views.has(v)) views.set(v, []); views.get(v).push(c); }
+    for (const list of views.values()) {
+      for (const c of list) { c.classList.remove('cc-row-small', 'cc-row-stack'); c.style.minHeight = ''; }
+      /* The slot: the widest verb's own words, plus the button's padding (its outline is drawn outside it). */
+      let w = 0;
+      for (const c of list) for (const v of c.querySelectorAll('.cc-slot > .cc-verb')) { const t = v.querySelector('.cc-verb-words'); if (t) w = Math.max(w, Math.ceil(t.getBoundingClientRect().width / ((v.getBoundingClientRect().width / v.offsetWidth) || 1)) + 2 * 3); }
+      for (const c of list) { const sl = c.querySelector('.cc-slot'); if (sl) sl.style.width = (w || 24) + 'px'; }
+      const stack = list.some(rowBad);
+      for (const c of list) c.classList.toggle('cc-row-stack', stack);
+      for (const c of list) if (rowBad(c)) c.classList.add('cc-row-small');
+      /* (A ping is a call-out, louder and taller by design: it keeps its own height.) */
+      const chips = list.filter(c => c.classList.contains('cc-chip') && !c.classList.contains('cc-call')), tall = Math.max(0, ...chips.map(c => c.offsetHeight));
+      for (const c of chips) if (c.offsetHeight < tall) c.style.minHeight = tall + 'px';
+    }
+    if (views.size) redots();
   }
-  const sizes = typeof ResizeObserver === 'function' ? new ResizeObserver(list => { for (const e of list) if (e.target.isConnected) fit(e.target, e.target.ccUnit); }) : null;
-  function fitLater(c, u) {
-    c.ccUnit = u;
-    if (u.chipEl && sizes) { try { sizes.unobserve(u.chipEl); } catch (e) { /* gone */ } }
-    u.chipEl = c;
+  const fitSoon = () => { if (!rowTimer) rowTimer = setTimeout(fitRows, 0); };
+  /* (Only a change of width asks again: the heights fitRows sets would otherwise ask it forever.) */
+  const sizes = typeof ResizeObserver === 'function' ? new ResizeObserver(list => { let moved = false; for (const e of list) { const w = Math.round(e.contentRect.width); if (e.target.ccW !== w) { e.target.ccW = w; moved = true; } } if (moved) fitSoon(); }) : null;
+  function fitLater(c) {
+    rows.add(c);
     if (sizes) { try { sizes.observe(c); } catch (e) { /* no measuring */ } }
     /* …and measured on timers too: a window whose frames are paused (hidden) sends no resize notice, and a first
        measure can come before the faces and the face fonts are in. */
-    const again = () => { if (c.isConnected) fit(c, u); };
-    setTimeout(again, 0); setTimeout(again, 150); setTimeout(again, 600);
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(again).catch(() => {});
+    setTimeout(fitSoon, 0); setTimeout(fitSoon, 150); setTimeout(fitSoon, 600);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitSoon).catch(() => {});
   }
 
   /* ── One measured step-down, shared with the Messages window (window.ChatCards.fitDown) ──
@@ -338,48 +387,15 @@
       if (!startsLine(d)) d.parentElement.classList.add(brk);
     }
   }
-  /* ── An opened card's head: art and title beside its doors, the sub-line under all three at the card's width (a
-     grid). Its steps: the small art gives way (card by card), then the size (taken by every opened head in one view
-     together, so sibling cards never show the same line at two sizes). */
-  const heads = new Set();
-  /* The title is crushed (a word broken, three or more words one to a line) or a name in it split: the art gives way.
-     Still so without its art, or the sub-line split or past three lines: the size steps down (for the whole view). */
-  const splitIn = root => !!root && [...root.querySelectorAll('.sx-id, .cc-place')].some(x => linesOf(x) > 1);
-  function titleBad(h) { const t = h.querySelector('.cc-title'); if (!t) return false; const x = shape(t); return x.broken || (x.words >= 3 && x.lines >= x.words) || splitIn(t); }
-  function subBad(h) { return [...h.querySelectorAll('.cc-words > .sui-text-label')].some(l => splitIn(l) || shape(l).lines > 3); }
-  function headNeed(h) {
-    h.classList.remove('cc-head-notile', 'cc-head-small');
-    const art = titleBad(h);
-    if (art) h.classList.add('cc-head-notile');
-    return { art, size: titleBad(h) || subBad(h) };
-  }
-  let headTimer = 0;
-  function regroupHeads() {
-    headTimer = 0;
-    const groups = new Map();
-    for (const h of [...heads]) { if (!h.isConnected) { heads.delete(h); continue; } if (!h.clientWidth) continue; const g = h.closest('.ms-log, .sx-scroll-y') || document.body; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(h); }
-    for (const list of groups.values()) {
-      /* The art gives way card by card (it is the card's face); the size is one for the whole view. */
-      const need = list.map(headNeed), small = need.some(k => k.size);
-      list.forEach((h, i) => { h.classList.toggle('cc-head-notile', need[i].art); h.classList.toggle('cc-head-small', small); dots(h); });
-    }
-  }
-  const headsLater = () => { if (!headTimer) headTimer = setTimeout(regroupHeads, 30); };
-  const headWatch = typeof ResizeObserver === 'function' ? new ResizeObserver(headsLater) : null;
-  function headLater(h) {
-    heads.add(h);
-    if (headWatch) { try { headWatch.observe(h); } catch (e) { /* no measuring */ } }
-    setTimeout(headsLater, 0); setTimeout(headsLater, 150); setTimeout(headsLater, 600);
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(headsLater).catch(() => {});
-  }
   /* Any fit can move the words of another: every dot is looked at again once the fits have settled. */
   let dotTimer = 0;
   function redots() { clearTimeout(dotTimer); dotTimer = setTimeout(() => { for (const n of [...fitting]) if (n.isConnected) dots(n); }, 90); }
   const fitting = new Set();
   /* Measure every fitted node again (a column shown, a window resized). Paused frames (a hidden window) deliver no
      resize notices, so the window's own resize also asks. */
-  function refit() { for (const n of [...fitting]) { if (!n.isConnected) { fitting.delete(n); continue; } n.ccFit.w = 0; runFit(n); } for (const c of document.querySelectorAll('.cc-chip')) fit(c, c.ccUnit); regroupHeads(); }
-  window.addEventListener('resize', () => setTimeout(refit, 0));
+  function refit() { for (const n of [...fitting]) { if (!n.isConnected) { fitting.delete(n); continue; } n.ccFit.w = 0; runFit(n); } fitRows(); }
+  /* (…again a little later too: the window's size step and its fonts can land after the resize itself.) */
+  window.addEventListener('resize', () => { setTimeout(refit, 0); setTimeout(refit, 150); setTimeout(refit, 600); setTimeout(refit, 1500); });
   function fitDown(n, steps, test) {
     if (!n) return n;
     n.ccFit = { steps: [].concat(steps), test, w: 0 };
@@ -402,8 +418,13 @@
   }
 
   /* ── One unit: the chip, opened in place into the card ─────────────────────
-     spec: {key, id?, kind, event?, chip(u) → {tile, name, id, tone, read, verb, doors, them}, card(u) → nodes,
-            menu(u) → [[label, act, tone]], readings(u) → nodes for the menu, live: bool, keepOpen} */
+     spec: {key, id?, kind, event?, chip(u) → d, card(u) → nodes, menu(u) → [[label, act, tone]], readings(u) → nodes
+            for the menu, live: bool, keepOpen, swap() → a node that takes this unit's place (or null)}
+     d: {tile, name, id, tone, them, rule ('ours' · 'warn' · 'red'), call (a ping: louder), kind (the kind word), read: pieces, verb, note, sub: pieces
+         of the opened head's second line, subTone}
+     THE ROW is one anatomy for every kind, closed or open: [art 40] [name · id / one reading line] … [verb slot] [☰].
+     Opened, the same row heads the card (its second line says whose it is; the fold door sits in the verb slot, so the
+     menu door does not move) and the card's body grows under it. */
   function unit(ctx, spec) {
     const node = el('div', 'cc-unit');
     if (spec.id) node.dataset.ref = spec.id;
@@ -422,43 +443,54 @@
       /* An opened card is brought into view, as little as it takes (its plan button included). */
       if (opening && node.scrollIntoView) { try { node.scrollIntoView({ block: 'nearest' }); } catch (e) { /* no scrolling here */ } }
     };
+    const menuToggle = () => { if (MENU.has(spec.key)) MENU.delete(spec.key); else MENU.add(spec.key); u.paint(true); };
+    function row(d, open) {
+      const r = el('div', 'cc-row ' + (open ? 'cc-head' : 'cc-chip') + (d.them ? ' cc-them' : d.rule ? ' cc-' + d.rule : '') + (d.call ? ' cc-call' : ''));
+      const main = el('div', 'cc-main');
+      const sub = d.sub ? [].concat(d.sub).map(t => (t && t.nodeType ? t : [t, d.subTone || 'hint'])) : [];
+      /* ONE rule for the kind: an object's reading always leads with its kind word (PLANET · FLEET AWAY, FLEET · AWAY AT
+         TALLOW, STRUCT · NOT FOUND); a call (a ping, a rally, a Cluster call, an ask, an offer) leads with its own words,
+         its name being the call. A name without one of its own keeps its noun (LORRAINE-HAMILTON'S PLANET): a possessive
+         alone reads as cut off. */
+      let nm = d.name;
+      /* (…and one named only by its kind and id — SUBSTATION 4-1 — is its id: the kind word says the rest.) */
+      if (d.kind && d.id && new RegExp('^' + d.kind + '\\s+' + String(d.id).replace(/[.*+?^${}()|[\]\\-]/g, '\\$&') + '$', 'i').test(String(nm).trim())) nm = d.id;
+      /* (…except where the name already ends with it — LORRAINE-HAMILTON'S PLANET: the kind is not said twice.) */
+      const said0 = d.kind && new RegExp("'S " + d.kind + '$', 'i').test(plain(String(nm || '')).trim());
+      put(main, title(nm, d.id, d.tone), readLine([d.kind && !said0 ? [d.kind, 'hint'] : null].concat(open ? sub : d.read || [])), open ? null : d.note || null);
+      const slot = el('div', 'cc-slot sui-text-label'), acts = el('div', 'cc-acts');
+      if (open) {
+        const fold = el('a', 'door cc-door'); fold.href = '#'; fold.setAttribute('role', 'button'); fold.setAttribute('aria-label', 'Fold ' + plain(K.up(d.name || d.id || spec.kind)) + ' back to the row'); fold.setAttribute('aria-expanded', 'true');
+        fold.append(K.ic('chevron-up', 'md', 'accent-secondary'));
+        fold.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); u.toggle(false); });
+        slot.append(fold);
+        r.addEventListener('click', e => { if (e.target.closest('a,button,input,label')) return; u.toggle(false); });
+      } else put(slot, d.verb || null);
+      put(acts, slot, spec.menu ? menuDoor(plain(K.up(d.door || [d.name || spec.kind, d.id && !String(d.name || '').includes(d.id) ? d.id : ''].filter(Boolean).join(' '))), menuToggle) : null);
+      put(r, d.tile, main, acts);
+      return r;
+    }
     u.paint = force => {
+      /* An object read since this unit was drawn takes its place (an id the app could not draw, now known). */
+      if (spec.swap && node.isConnected) { const n = spec.swap(); if (n) { node.replaceWith(n); units.delete(u); live.delete(u); return; } }
       const open = OPEN.has(spec.key) && !!spec.card;
       /* An open card that holds a form (an offer's figures) or a read in flight paints itself; the timer leaves it be. */
       if (open && built && spec.keepOpen && !force) { if (spec.update) spec.update(u); return; }
       node.classList.toggle('cc-open', open);
-      const kids = [];
-      let chipEl = null;
+      const kids = [], d = spec.chip(u);
+      let head;
       if (open) {
-        const c = el('div', 'cc-card'), head = el('div', 'cc-head'), d = spec.chip(u);
-        if (d.them) c.classList.add('cc-them');
-        const fold = el('a', 'door cc-door'); fold.href = '#'; fold.setAttribute('role', 'button'); fold.setAttribute('aria-label', 'Fold ' + plain(K.up(d.name || d.id || spec.kind)) + ' back to the row'); fold.setAttribute('aria-expanded', 'true');
-        fold.append(K.ic('chevron-up', 'md', 'accent-secondary'));
-        fold.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); u.toggle(false); });
-        /* The title alone on its line(s); the id and what the chip said under it ("2-6100 · LORRAINE-HAMILTON · [OH]"),
-           in the owner's side colour where the chip gives one. A card whose body draws the same art large (a person, a
-           struct) does not draw it small in its head as well. */
-        /* A two-part name ("RALLY · LORRAINE-HAMILTON'S PLANET") heads with its first part; the rest leads the sub line. */
-        const nameParts = String(d.name || '').split(' · '), headName = nameParts.length > 1 ? nameParts[0] : d.name;
-        const subParts = [...nameParts.slice(1), d.id || '', ...(d.subParts || (d.sub ? String(d.sub).split(' · ') : []))].filter(Boolean).map(t => plain(K.up(t)));
-        const words = el('div', 'cc-words'); put(words, title(headName, null, d.tone), subParts.some(Boolean) ? dotted(subParts, d.subTone || 'hint') : null);
-        /* The head steps down a size when the title would take more than two lines, or title and sub more than three. */
-        headLater(head);
-        put(head, spec.bigArt ? null : d.small || d.tile, words, spec.menu ? menuDoor(plain(K.up(d.name || spec.id || spec.kind)), () => { if (MENU.has(spec.key)) MENU.delete(spec.key); else MENU.add(spec.key); u.paint(true); }) : null, fold);
-        put(c, head, spec.card(u));
+        const c = el('div', 'cc-card' + (d.them ? ' cc-them' : d.rule ? ' cc-' + d.rule : '') + (d.call ? ' cc-call' : '')), body = el('div', 'cc-body');
+        head = row(d, true);
+        put(body, spec.card(u));
+        put(c, head, body);
         /* A plan squeezed beside its tiles (its verb past one line, its words past two) takes its own row under them. */
-        for (const row of c.querySelectorAll('.cc-actrow')) if (row.querySelector('.cc-planwrap .cc-plan')) fitDown(row, ['cc-actrow-stack'], r => { const pl = r.querySelector('.cc-plan'), v = pl && pl.querySelector('.cc-plan-verb'), rest = pl && pl.querySelector('.cc-plan-rest'); return tallerThan(v, 1) || tallerThan(rest, 2); });
+        for (const ar of c.querySelectorAll('.cc-actrow')) if (ar.querySelector('.cc-planwrap .cc-plan')) fitDown(ar, ['cc-actrow-stack'], r => { const pl = r.querySelector('.cc-plan'), v = pl && pl.querySelector('.cc-plan-verb'), rest = pl && pl.querySelector('.cc-plan-rest'); return tallerThan(v, 1) || tallerThan(rest, 2); });
         kids.push(c);
         built = c;
       } else {
         built = null;
-        const d = spec.chip(u), c = el('div', 'cc-chip' + (d.them ? ' cc-them' : ''));
-        const main = el('div', 'cc-main'); put(main, title(d.name, d.id, d.tone), d.read || null);
-        const acts = el('div', 'cc-acts');
-        put(acts, d.doors || null, d.verb || null, spec.menu ? menuDoor(plain(K.up(d.name || spec.id || spec.kind)), () => { if (MENU.has(spec.key)) MENU.delete(spec.key); else MENU.add(spec.key); u.paint(true); }) : null);
-        put(c, d.tile, main, acts);
-        if (u.tight) { c.classList.add('cc-tight'); c.ccTightAt = u.tight; }
-        chipEl = c;
+        const c = head = row(d, false), main = c.querySelector('.cc-main');
         if (spec.card) {
           c.classList.add('cc-opens'); main.setAttribute('aria-expanded', 'false');
           c.addEventListener('click', e => { if (e.target.closest('a,button,input,label')) return; u.toggle(true); });
@@ -467,10 +499,10 @@
         }
         kids.push(c);
       }
-      node.classList.toggle('cc-them', !!(kids[0] && kids[0].classList.contains('cc-them')));
+      node.classList.toggle('cc-them', !!d.them);
       if (spec.menu && MENU.has(spec.key)) {
         const m = el('div', 'cc-more');
-        put(m, spec.readings ? spec.readings(u) : null, spec.readAt ? K.tight(K.L('READ ' + ago(spec.readAt()) + ' AGO', 'hint'), K.sp(), spec.id ? K.link('COPY ID', () => { try { navigator.clipboard.writeText(spec.id); } catch (e) { /* no clipboard */ } }) : null) : null, inMenu(spec.menu(u)));
+        put(m, spec.readings ? spec.readings(u) : null, spec.readAt ? K.tight(K.L('READ ' + ago(spec.readAt()) + ' AGO', 'hint'), K.sp(), spec.id ? K.link('COPY ID', () => copy(spec.id)) : null) : null, inMenu(spec.menu(u)));
         kids.push(m);
       }
       /* Painted again with nothing changed, it is left as it is (the keys stay where they were). */
@@ -482,8 +514,8 @@
       const mark = had ? (had.classList.contains('cc-main') ? '.cc-main[tabindex]' : had.getAttribute('aria-expanded') === 'true' ? '.cc-head .cc-door[aria-expanded="true"]' : had.dataset && had.dataset.act ? '[data-act="' + had.dataset.act + '"]' : '') : '';
       fill(node, kids);
       if (mark) { const again = node.querySelector(mark); if (again && again.focus) { try { again.focus({ preventScroll: true }); } catch (e) { again.focus(); } } }
-      /* Measured once it is on the page (a chip that was not put in is never watched). */
-      if (chipEl) fitLater(chipEl, u);
+      /* Measured once it is on the page (a row that was not put in is never watched). */
+      fitLater(head);
     };
     u.paint(true);
     units.add(u);
@@ -491,6 +523,7 @@
     if (spec.event) hear();
     return node;
   }
+  function copy(text) { try { navigator.clipboard.writeText(text); } catch (e) { /* no clipboard */ } }
 
   /* ── Per conversation ────────────────────────────────────────────────────── */
   function context(ctx) {
@@ -558,7 +591,13 @@
     const saidAs = (name, pid) => ctx.nameOf((name && name !== pid ? name : '') || personName(pid) || pid, pid);
     const ownerName = owner => (owner && owner.id ? K.up(saidAs(owner.name, owner.id)) : '');
     const joinedHere = () => ctx.joined() && !ctx.thread;
+    /* A ping goes to a room, never a direct conversation (the Messages view refuses one there). */
+    const pingsHere = () => joinedHere() && ((ctx.room && ctx.room()) || {}).section !== 'direct';
     const pingAbout = id => ['PING ABOUT IT', () => ctx.ping('status', id)];
+    /* A row in the side's colour: teal for you and yours (red is said by `them`). */
+    const ours0 = side => (side === 'us' || side === 'mate' ? 'ours' : null);
+    /* A reading the backend wrote (the menu's rows, a subtitle) names a planet by its name, never its id. */
+    const rowNamed = r => (r && typeof r.value === 'string' && /(^|[^\w-])2-\d{1,9}(?![\w-])/.test(r.value) ? Object.assign({}, r, { value: r.value.replace(/(^|[^\w-])(2-\d{1,9})(?![\w-])/g, (x, pre, pid) => pre + placeName(pid)) }) : r);
 
     /* ── objects named in a message ── */
     function planetSpec(card, readAt, key) {
@@ -598,16 +637,16 @@
         return panel('raid', 'RALLY', go, { key: 'rally', said: 'Rally the guild to ' + name() });
       }
       function read() {
-        if (raided && ours()) return res('raid', raidWord(), 'primary', 'raid');
+        if (raided && ours()) return [[raidWord(), 'primary']];
         const w = why();
-        if (raided && w) return res(w === 'FLEET AWAY' ? 'fleet-tile' : 'cmd-post', w, whyTone(), 'open because');
-        if (raided) { const r = res('raid', 'RAIDED', 'destructive', 'state'); r.append(K.L(' · SHIELD ' + K.num(card.shield), 'hint')); return r; }
-        return Number.isFinite(Number(card.shield)) ? res('planetary-shield', 'SHIELD ' + K.num(card.shield), null, 'shield') : null;
+        if (raided && w) return [[w, whyTone()]];
+        if (raided) return [['RAIDED', 'destructive'], ['SHIELD ' + K.num(card.shield), 'hint']];
+        return Number.isFinite(Number(card.shield)) ? [['SHIELD ' + K.num(card.shield)]] : [];
       }
       return {
         key, id, kind: 'planet', cardKind: 'planet', readAt: () => readAt,
-        chip: () => ({ tile: tile(40), small: tile(32), name: name(), id, tone: side() === 'them' ? 'destructive' : null, them: side() === 'them', sub: [ownerName(card.owner), card.owner && card.owner.tag ? '[' + card.owner.tag + ']' : ''].filter(Boolean).join(' · '), subTone: sideTone(side()) || 'hint',
-          read: read(), verb: verb(verbOf(watchPlan()), () => Shell.map(id), 'primary', 'detected') }),
+        chip: () => ({ tile: tile(40), name: name(), id, tone: side() === 'them' ? 'destructive' : null, them: side() === 'them', rule: ours0(side()), kind: 'PLANET', sub: [ownerName(card.owner), card.owner && card.owner.tag ? '[' + card.owner.tag + ']' : ''].filter(Boolean), subTone: sideTone(side()) || 'hint',
+          read: read(), verb: verb(watchPlan(), () => Shell.map(id)) }),
         card: () => {
           const s = snap(), out = [];
           if (raided && s) {
@@ -636,13 +675,13 @@
           const acts = el('div', 'cc-actrow');
           put(acts, panel('link-out', 'OPEN', () => Shell.dossier(id), { said: 'Open ' + name() }),
             ctx.own() !== id ? panel('phone', 'ROOM', () => nav('#comms/object/' + encodeURIComponent(id)), { said: 'Room of ' + name() }) : null,
-            joinedHere() ? panel('attention', 'PING', () => ctx.ping('status', id)) : null, rallyPanel(),
+            pingsHere() ? panel('attention', 'PING', () => ctx.ping('status', id)) : null, rallyPanel(),
             put(el('div', 'cc-planwrap'), plan(watchPlan(), () => Shell.map(id), { icon: 'detected', key: 'watch' })));
           out.push(acts);
           return out;
         },
-        menu: () => [['OPEN ' + K.up(name().split(' ' + id).join('')), () => Shell.dossier(id)]].concat(ctx.own() !== id ? [['ROOM', () => nav('#comms/object/' + encodeURIComponent(id))]] : [], joinedHere() ? [pingAbout(id)] : []),
-        readings: () => (card.rows || []).map(ctx.reading),
+        menu: () => [['OPEN ' + K.up(name().split(' ' + id).join('')), () => Shell.dossier(id)]].concat(ctx.own() !== id ? [['ROOM', () => nav('#comms/object/' + encodeURIComponent(id))]] : [], pingsHere() ? [pingAbout(id)] : []),
+        readings: () => (card.rows || []).map(r => ctx.reading(rowNamed(r))),
       };
     }
     function fleetSpec(card, readAt, key) {
@@ -653,11 +692,14 @@
       const hulls = () => { const e = hullsE(), s = e.v && e.v.snapshot; return s ? (s.structs || []).filter(x => x && x.category === 'fleet' && x.owner === owner.id && !x.destroyed) : null; };
       const at = () => (card.location ? place(card.location) : '');
       const viewPlan = () => 'VIEW · ' + (at() || 'ON THE MAP');
-      const read = () => res(card.away ? 'move' : 'fleet-tile', card.away ? 'AWAY' + (at() ? ' · ' + at() : '') : 'ON STATION' + (at() ? ' · ' + at() : ''), card.away && side() === 'us' ? 'warning' : null, 'where');
+      /* Where it is, by the planet's name: ON STATION AT ASHFALL, AWAY AT TALLOW; a planet with no name of its own by its
+         owner's possessive and its noun (AWAY AT GRAHAM-EDWARDS'S PLANET); the id only while nothing is known. */
+      const where = () => (card.away ? 'AWAY' : 'ON STATION') + (at() ? ' AT ' + at() : '');
+      const read = () => res(card.away ? 'move' : 'fleet-tile', where(), card.away && side() === 'us' ? 'warning' : null, 'where');
       return {
         key, id, kind: 'fleet', cardKind: 'fleet', readAt: () => readAt,
-        chip: () => ({ tile: glyph('fleet-tile', side(), 40, name()), small: glyph('fleet-tile', side(), 32, name()), name: name(), id, tone: side() === 'them' ? 'destructive' : null, them: side() === 'them', sub: ownerName(owner), subTone: sideTone(side()) || 'hint',
-          read: read(), verb: verb(verbOf(viewPlan()), () => Shell.map(id), 'primary', 'detected') }),
+        chip: () => ({ tile: glyph('fleet-tile', side(), 40, name()), name: name(), id, tone: side() === 'them' ? 'destructive' : null, them: side() === 'them', rule: ours0(side()), kind: 'FLEET', sub: [ownerName(owner)], subTone: sideTone(side()) || 'hint',
+          read: [[where(), card.away && side() === 'us' ? 'warning' : null]], verb: verb(viewPlan(), () => Shell.map(id), { aria: 'VIEW ' + name() }) }),
         card: () => {
           const hs = hulls(), e = hullsE(), out = [];
           if (hs && hs.length) {
@@ -669,12 +711,12 @@
           out.push(props(cmd ? res('cmd-post', 'CMD SHIP ' + (cmd.online ? 'ONLINE' : 'OFFLINE'), cmd.online ? 'primary' : 'warning', 'command ship') : null, read(), hs ? res('deploy', hs.length + (hs.length === 1 ? ' HULL' : ' HULLS'), null, 'hulls') : null));
           const acts = el('div', 'cc-actrow');
           put(acts, panel('link-out', 'OPEN', () => Shell.dossier(id)), ctx.own() !== id ? panel('phone', 'ROOM', () => nav('#comms/object/' + encodeURIComponent(id)), { said: 'Room of ' + name() }) : null,
-            joinedHere() ? panel('attention', 'PING', () => ctx.ping('status', id)) : null, put(el('div', 'cc-planwrap'), plan(viewPlan(), () => Shell.map(id), { icon: 'detected', key: 'view' })));
+            pingsHere() ? panel('attention', 'PING', () => ctx.ping('status', id)) : null, put(el('div', 'cc-planwrap'), plan(viewPlan(), () => Shell.map(id), { icon: 'detected', key: 'view' })));
           out.push(acts);
           return out;
         },
-        menu: () => [['OPEN ' + K.up(name()), () => Shell.dossier(id)]].concat(ctx.own() !== id ? [['ROOM', () => nav('#comms/object/' + encodeURIComponent(id))]] : [], joinedHere() ? [pingAbout(id)] : []),
-        readings: () => (card.rows || []).map(ctx.reading),
+        menu: () => [['OPEN ' + K.up(name()), () => Shell.dossier(id)]].concat(ctx.own() !== id ? [['ROOM', () => nav('#comms/object/' + encodeURIComponent(id))]] : [], pingsHere() ? [pingAbout(id)] : []),
+        readings: () => (card.rows || []).map(r => ctx.reading(rowNamed(r))),
       };
     }
     function structSpec(card, readAt, key) {
@@ -682,21 +724,21 @@
       const owner = card.owner_ref || (card.owner && typeof card.owner === 'object' ? card.owner : { id: ownerId });
       const side = () => sideOfOwner(owner);
       const hp = () => (Number(card.max_health) > 0 && card.health != null ? { n: card.health, m: card.max_health } : null);
-      const read = () => (card.destroyed ? res('wreckage', 'DESTROYED', 'destructive', 'state') : card.work_text ? res('in-progress', card.work_text, null, 'work') : null);
-      const mapPlan = () => 'OPEN ON MAP · ' + place(card.planet_id);
+      const read = () => (card.destroyed ? [['DESTROYED', 'destructive']] : [card.work_text ? [card.work_text] : card.online === false ? ['OFFLINE', 'warning'] : card.online ? ['ONLINE'] : null, card.ambit ? [K.up(card.ambit), 'hint'] : null]);
+      const mapPlan = () => 'MAP · ' + place(card.planet_id);
       return {
-        key, id, kind: 'struct', cardKind: 'struct', bigArt: true, readAt: () => readAt,
-        chip: () => ({ tile: still(type, card.ambit, side(), hp(), 40), small: still(type, card.ambit, side(), hp(), 32), name: K.structName(type), id, tone: side() === 'them' ? 'destructive' : null, them: side() === 'them',
-          sub: [ownerName(owner), card.ambit ? K.up(card.ambit) : ''].filter(Boolean).join(' · '), subTone: sideTone(side()) || 'hint', read: read(), verb: PLANET.test(card.planet_id || '') ? verb(verbOf(mapPlan()), () => Shell.map(card.planet_id), 'secondary', 'planet') : verb('OPEN', () => Shell.dossier(id), 'secondary', 'link-out') }),
+        key, id, kind: 'struct', cardKind: 'struct', readAt: () => readAt,
+        chip: () => ({ tile: still(type, card.ambit, side(), hp(), 40), name: K.structName(type), id, tone: side() === 'them' ? 'destructive' : null, them: side() === 'them', rule: ours0(side()), kind: 'STRUCT',
+          sub: [ownerName(owner), card.ambit ? K.up(card.ambit) : ''].filter(Boolean), subTone: sideTone(side()) || 'hint', read: read(), verb: PLANET.test(card.planet_id || '') ? verb(mapPlan(), () => Shell.map(card.planet_id)) : verb('OPEN · ' + K.structName(type), () => Shell.dossier(id)) }),
         card: () => {
           const h = hp(), acts = el('div', 'cc-actrow');
-          put(acts, panel('link-out', 'OPEN', () => Shell.dossier(id)), joinedHere() ? panel('attention', 'PING', () => ctx.ping('status', id)) : null,
+          put(acts, panel('link-out', 'OPEN', () => Shell.dossier(id)), pingsHere() ? panel('attention', 'PING', () => ctx.ping('status', id)) : null,
             PLANET.test(card.planet_id || '') ? put(el('div', 'cc-planwrap'), plan(mapPlan(), () => Shell.map(card.planet_id), { icon: 'planet', key: 'map', mod: 'secondary' })) : null);
-          return [bandRow(still(type, card.ambit, side(), h, 56), put(el('div', 'cc-col'), lv('HEALTH', h ? K.health(h.n, h.m) : card.health != null ? String(card.health) : '—'), lv('WORK', K.up(card.work_text || '—'), card.destroyed ? 'destructive' : null),
+          return [bandRow(put(el('div', 'cc-col cc-grow'), lv('HEALTH', h ? K.health(h.n, h.m) : card.health != null ? String(card.health) : '—'), lv('WORK', K.up(card.work_text || '—'), card.destroyed ? 'destructive' : null),
             card.ambit ? lv('AMBIT', K.up(card.ambit)) : null, PLANET.test(card.planet_id || '') ? lv('AT', place(card.planet_id)) : null)), acts];
         },
-        menu: () => [['OPEN ' + K.structName(type), () => Shell.dossier(id)]].concat(PLANET.test(card.planet_id || '') ? [['WATCH PLANET', () => Shell.map(card.planet_id)]] : [], joinedHere() ? [pingAbout(id)] : []),
-        readings: () => (card.rows || []).map(ctx.reading),
+        menu: () => [['OPEN ' + K.structName(type), () => Shell.dossier(id)]].concat(PLANET.test(card.planet_id || '') ? [['WATCH PLANET', () => Shell.map(card.planet_id)]] : [], pingsHere() ? [pingAbout(id)] : []),
+        readings: () => (card.rows || []).map(r => ctx.reading(rowNamed(r))),
       };
     }
     function playerSpec(card, readAt, key) {
@@ -707,19 +749,18 @@
       const tag = () => (ctx.masked(id) ? '' : ctx.guildOf(card));
       function read() {
         const gr = g();
-        if (gr && Number(gr.attacks) > 0) return res('raid', 'ATTACKED YOU ' + K.num(gr.attacks) + (Number(gr.attacks) === 1 ? '\u00a0TIME' : '\u00a0TIMES'), 'destructive', 'attacks on you');
+        if (gr && Number(gr.attacks) > 0) return [['ATTACKED YOU ' + K.num(gr.attacks) + (Number(gr.attacks) === 1 ? '\u00a0TIME' : '\u00a0TIMES'), 'destructive']];
         const p = ctx.presence(id);
-        if (p === 'here') return res('member', 'ONLINE', 'primary', 'now');
-        if (short) return res('unpowered', 'SHORT OF POWER', 'warning', 'energy');
-        return tag() ? res('guild', tag(), null, 'guild') : p === 'away' ? res('member', 'AWAY', 'warning', 'now') : null;
+        if (p === 'here') return [['ONLINE', 'primary']];
+        if (short) return [['SHORT OF POWER', 'warning']];
+        return tag() ? [[tag()]] : p === 'away' ? [['AWAY', 'warning']] : [];
       }
       const dm = () => nav('#comms/dm/' + encodeURIComponent(id));
-      const doors = () => put(el('span', 'cc-doors'), id !== me() ? K.planetDoor(card.planet_id) : null, id !== me() ? K.door('', null, dm, 'Message ' + name()) : null);
       return {
-        key, id, kind: 'player', cardKind: 'player', bigArt: true, readAt: () => readAt,
-        chip: () => ({ tile: face(ctx, id, card.pfp_attrs, side(), 40, name()), small: face(ctx, id, card.pfp_attrs, side(), 32, name()), name: name(), id: ctx.idText(id) && name() !== id ? id : '', tone: side() === 'them' ? 'destructive' : null, them: side() === 'them',
-          sub: [tag(), side() === 'them' ? 'RIVAL' : side() === 'mate' ? 'GUILD' : ''].filter(Boolean).join(' · '), read: read(),
-          verb: id !== me() ? verb('MESSAGE ' + name(), dm, 'secondary', 'phone') : null }),
+        key, id, kind: 'player', cardKind: 'player', readAt: () => readAt,
+        chip: () => ({ tile: face(ctx, id, card.pfp_attrs, side(), 40, name()), name: name(), id: ctx.idText(id) && name() !== id ? id : '', tone: side() === 'them' ? 'destructive' : null, them: side() === 'them', rule: ours0(side()), kind: 'PLAYER',
+          sub: [tag(), side() === 'them' ? 'RIVAL' : side() === 'mate' ? 'GUILD' : side() === 'us' ? 'YOU' : ''].filter(Boolean), read: read(),
+          verb: id !== me() ? verb('MESSAGE ' + name(), dm) : null }),
         card: () => {
           const gr = g(), p = ctx.presence(id), rows = el('div', 'cc-col');
           /* What the grudge counts: attacks on you and your replicants the defence saw (shots too, not only raids). */
@@ -744,11 +785,11 @@
             if (pr && side() !== 'them' && /^0-\d{1,9}$/.test(acct().guild_id || '') && pr.guildId !== acct().guild_id) acts.append(panel('guild', 'INVITE', run(() => ctx.es.invite(id, ctx.nameOf(card.title, id))), { key: 'invite' }));
             put(acts, PLANET.test(card.planet_id || '') ? put(el('div', 'cc-planwrap'), plan('MAP · ' + place(card.planet_id), () => Shell.map(card.planet_id), { icon: 'planet', key: 'map', mod: 'secondary' })) : null);
           }
-          return [bandRow(face(ctx, id, card.pfp_attrs, side(), 56, name()), rows), acts, status];
+          return [rows, acts, status];
         },
         keepOpen: false,
-        menu: () => [['OPEN ' + name(), () => Shell.dossier(id)]].concat(id !== me() ? [['MESSAGE', dm]] : [], PLANET.test(card.planet_id || '') ? [['WATCH PLANET', () => Shell.map(card.planet_id)]] : [], joinedHere() ? [pingAbout(id)] : []),
-        readings: () => (card.rows || []).map(ctx.reading),
+        menu: () => [['OPEN ' + name(), () => Shell.dossier(id)]].concat(id !== me() ? [['MESSAGE', dm]] : [], PLANET.test(card.planet_id || '') ? [['WATCH PLANET', () => Shell.map(card.planet_id)]] : [], pingsHere() ? [pingAbout(id)] : []),
+        readings: () => (card.rows || []).map(r => ctx.reading(rowNamed(r))),
       };
     }
     function guildSpec(card, readAt, key) {
@@ -756,27 +797,28 @@
       const l = () => lists(), side = () => (acct().guild_id === id ? 'mate' : l() && (l().rival_guilds || []).some(r => (r && (r.guild_id || r)) === id) ? 'them' : '');
       return {
         key, id, kind: 'guild', cardKind: 'guild', readAt: () => readAt,
-        chip: () => ({ tile: glyph('guild', side(), 40, name()), small: glyph('guild', side(), 32, name()), name: name(), id: (card.tag ? '[' + card.tag + '] ' : '') + id, tone: side() === 'them' ? 'destructive' : null, them: side() === 'them',
-          sub: side() === 'them' ? 'RIVAL GUILD' : side() === 'mate' ? 'YOUR GUILD' : '', read: st.members_text ? res('member', st.members_text + ' MEMBERS', null, 'members') : null, verb: verb('OPEN', () => Shell.dossier(id), 'secondary', 'link-out') }),
+        chip: () => ({ tile: glyph('guild', side(), 40, name()), name: name(), id, tone: side() === 'them' ? 'destructive' : null, them: side() === 'them', rule: ours0(side()), kind: 'GUILD',
+          sub: [card.tag ? '[' + card.tag + ']' : '', side() === 'them' ? 'RIVAL' : side() === 'mate' ? 'YOURS' : ''], read: [card.tag ? ['[' + card.tag + ']'] : null, st.members_text ? [st.members_text + ' MEMBERS'] : null, side() === 'them' ? ['RIVAL', 'destructive'] : null], verb: verb('OPEN · ' + name(), () => Shell.dossier(id)) }),
         card: () => {
           const acts = el('div', 'cc-actrow');
           put(acts, card.site && S.openUrl ? panel('link-out', 'SITE', () => S.openUrl(card.site)) : null, put(el('div', 'cc-planwrap'), plan('OPEN · ' + name(), () => Shell.dossier(id), { icon: 'guild', key: 'open', mod: 'secondary' })));
           return [props(st.members_text ? res('member', st.members_text, null, 'members') : null, st.planets_text ? res('planet', st.planets_text + ' PLANETS', null, 'planets') : null,
             st.alpha_text ? res('alpha-matter', K.alphaText(st.alpha_text), null, 'alpha') : null, st.capacity_text ? res('energy', st.capacity_text, null, 'power') : null), acts];
         },
-        menu: () => [['OPEN ' + name(), () => Shell.dossier(id)]].concat(joinedHere() ? [pingAbout(id)] : []),
-        readings: () => (card.rows || []).map(ctx.reading),
+        menu: () => [['OPEN ' + name(), () => Shell.dossier(id)]].concat(pingsHere() ? [pingAbout(id)] : []),
+        readings: () => (card.rows || []).map(r => ctx.reading(rowNamed(r))),
       };
     }
     function plainSpec(card, readAt, key) {
       const id = card.id, name = () => K.up(ctx.refTitle(card, id));
       const icon = String(card.icon || 'icon-unknown').replace(/^icon-/, '');
-      const read = card.kind === 'substation' && card.load_text ? res('energy', K.up(card.load_text) + ' OF ' + K.up(card.capacity_text || '—'), null, 'load') : card.subtitle && !ctx.hidden() ? res(null, card.subtitle, 'hint') : null;
+      /* (A station's subtitle only describes its kind — "Power distribution" — and is not said under the kind word.) */
+      const read = card.kind === 'substation' ? (card.load_text ? [[K.up(card.load_text) + ' OF ' + K.up(card.capacity_text || '—')]] : []) : card.subtitle && !ctx.hidden() ? [[rowNamed({ value: card.subtitle }).value, 'hint']] : [];
       return {
         key, id, kind: card.kind || 'object', live: false, readAt: () => readAt,
-        chip: () => ({ tile: glyph(icon, '', 40, name()), name: name(), id, read, verb: verb('OPEN', () => Shell.dossier(id), 'secondary', 'link-out') }),
-        menu: () => [['OPEN ' + name(), () => Shell.dossier(id)]].concat(joinedHere() ? [pingAbout(id)] : []),
-        readings: () => (card.rows || []).map(ctx.reading),
+        chip: () => ({ tile: glyph(icon, '', 40, name()), name: name(), id, kind: K.up(card.kind || KIND[typeOf(id)] || ''), read, verb: verb('OPEN · ' + name(), () => Shell.dossier(id)) }),
+        menu: () => [['OPEN ' + name(), () => Shell.dossier(id)]].concat(pingsHere() ? [pingAbout(id)] : []),
+        readings: () => (card.rows || []).map(r => ctx.reading(rowNamed(r))),
       };
     }
 
@@ -863,30 +905,32 @@
         }).then(done => { if (done && ctx.alive()) { if (status) fill(status, K.tight(K.ic('success', 'sm', 'accent-primary'), K.L('RENTED', 'primary'), K.sp(), K.link('AGREEMENTS', () => nav('#energy/offers')))); drop('rental'); bump(); } });
       }
       const letRent = () => { const o = other(); if (!(mineOffer() && card.policy === 'guildMarket' && o && o !== owner.id)) return null; const n = ctx.nameOf((card0(o) || {}).title || (ctx.room() && ctx.room().name) || o, o); return { id: o, name: n }; };
-      const letPlan = lr => 'LET ' + K.up(lr.name) + ' RENT · GUILD ONLY STAYS';
+      const letPlan = lr => 'ALLOW ' + K.up(lr.name) + ' TO RENT · GUILD ONLY STAYS';
       const extendPlan = a => { const t = termsE(a).v, c = t ? ctx.es.cost(t, 1000) : null; return 'EXTEND · +' + lasts(1000) + ' · ' + (c == null ? '—' : ctx.es.coin(c, t.denom)); };
       function chip() {
         const a = rental(), lr = letRent();
-        let v = null, read = res('alpha-matter', rate(), null, 'rate');
-        if (a) { read = res('energy', watts(a.capacity) + ' · ENDS IN ' + lasts(a.blocks_remaining), Number(a.blocks_remaining) * BLOCK_SECS < 3600 ? 'warning' : 'primary', 'rental'); v = verb(verbOf(extendPlan(a)), () => extend(a), 'primary', 'in-progress'); }
-        else if (lr) { v = verb(verbOf(letPlan(lr)), () => ctx.es.letRent(id, lr.id, lr.name), 'primary', 'key'); v.dataset.letRent = lr.id; }
+        let v = null, read = [[rate()]];
+        if (a) { read = [['FROM ' + who()], [watts(a.capacity)], ['ENDS IN ' + lasts(a.blocks_remaining), Number(a.blocks_remaining) * BLOCK_SECS < 3600 ? 'warning' : 'primary']]; v = verb(extendPlan(a), () => extend(a), { aria: 'EXTEND RENTAL ' + a.id, key: 'extend' }); }
+        else if (lr) { v = verb(letPlan(lr), () => ctx.es.letRent(id, lr.id, lr.name)); v.dataset.letRent = lr.id; }
+        /* Your own offer: its state, not a rent (you do not rent from yourself): said on the reading line. */
+        else if (mineOffer()) { /* (no verb) */ }
         /* One press: the RENT ticket, its figures at the offer's least (or the last set here); it waits for where the
            power lands to be read. */
-        /* Your own offer: its state, not a rent (you do not rent from yourself). */
-        else if (mineOffer()) { v = K.B(state[0], state[1]); }
         else if (open && sound) {
-          v = verb(verbOf(planText(), 2), () => rentTicket(null), 'primary', 'transfers'); v.dataset.act = 'rent';
+          /* What a rent costs, on the chip: 250W · 250g (the rate is the opened card's). */
+          read = [[mw() != null ? watts(mw()) : '—'], [coinText(cost())]];
+          v = verb(planText(), () => rentTicket(null), { n: 2, key: 'rent' });
           if (!ground()) K.disable(v, true);
-          /* More than you hold: the verb is shut and says why (in its name), instead of opening a ticket that fails. */
+          /* More than you hold: the verb is shut and says why (in its name), instead of opening a ticket that fails… */
           else if (shortBy()) { K.disable(v, true); const have = 'YOU HAVE ' + K.alphaWord(ground().e.wallet_g), why = verbOf(planText(), 2) + ' · ' + have; v.title = why; v.setAttribute('aria-label', why); v.dataset.short = '1';
-            /* …and says it on the chip, not only on a hover title. */
-            const hint = K.L(have, 'warning'); hint.dataset.shortWhy = '1'; read = put(el('span', 'cc-col'), read, hint); }
+            /* …and says it on the chip, in our own-trouble yellow, not only on a hover title. */
+            read.push([have, 'warning', { shortWhy: '1' }]); }
         }
-        else if (owner.id && owner.id !== me()) v = verb('MESSAGE ' + who(), () => nav('#comms/dm/' + encodeURIComponent(owner.id)), 'secondary', 'phone');
-        if (!open) { const b = K.B(state[0], state[1]); read = put(el('span', 'cc-res'), read, b); }
+        else if (owner.id && owner.id !== me()) v = verb('MESSAGE ' + who(), () => nav('#comms/dm/' + encodeURIComponent(owner.id)));
+        if (!open || mineOffer()) read.push([state[0], state[1] === 'warning' ? 'warning' : 'hint']);
         const station = ground() && ground().joined ? place(ground().joined) : '';
-        return { tile: glyph(a ? 'transfers' : 'unpowered', side(), 40, 'Offer ' + id), small: glyph(a ? 'transfers' : 'unpowered', side(), 32, 'Offer ' + id), name: a ? 'RENTAL ' + a.id : who() + "'S OFFER", id: a ? '' : id, tone: side() === 'them' ? 'destructive' : null,
-          them: side() === 'them', sub: a ? 'FROM ' + who() + (station ? ' · INTO ' + station : '') : 'POWER OFFER', read, verb: v };
+        return { tile: glyph(a ? 'transfers' : 'unpowered', side(), 40, 'Offer ' + id), name: a ? 'RENTAL ' + a.id : who() + "'S OFFER", id: a ? '' : id, tone: side() === 'them' ? 'destructive' : null,
+          them: side() === 'them', rule: a ? 'ours' : ours0(side()), sub: a ? [station ? 'INTO ' + station : ''] : [ownerName(owner)], read, verb: v };
       }
       function extend(a) { return Promise.resolve(ctx.es.renew(a.id, a, p.duration_max)).then(done => { if (done && ctx.alive()) { drop('rental'); drop('terms'); bump(); } }); }
       let u0 = null;
@@ -934,8 +978,8 @@
         chip: u => { u0 = u; return chip(); },
         card: u => { u0 = u; const a = rental(); if (a) { u.node.dataset.rental = a.id; return rentedCard(a); } delete u.node.dataset.rental; return offerCard(); },
         menu: () => { const a = rental(); return (a ? [['SET POWER', () => ctx.es.setPower(a.id, a, p.duration_min)], ['END', () => ctx.es.end(a.id, a), 'destructive'], ['AGREEMENT', () => nav('#energy/offers/' + encodeURIComponent(a.id))]] : [])
-          .concat([['MARKET', () => nav('#energy/market/' + encodeURIComponent(id))], ['AGREEMENTS', () => nav('#energy/offers')]], owner.id && owner.id !== me() ? [['MESSAGE ' + who(), () => nav('#comms/dm/' + encodeURIComponent(owner.id))]] : [], joinedHere() ? [pingAbout(id)] : []); },
-        readings: () => (card.rows || []).map(ctx.reading),
+          .concat([['MARKET', () => nav('#energy/market/' + encodeURIComponent(id))], ['AGREEMENTS', () => nav('#energy/offers')]], owner.id && owner.id !== me() ? [['MESSAGE ' + who(), () => nav('#comms/dm/' + encodeURIComponent(owner.id))]] : [], pingsHere() ? [pingAbout(id)] : []); },
+        readings: () => (card.rows || []).map(r => ctx.reading(rowNamed(r))),
       };
       /* An open offer reads where its power would land (and whether it is already yours) as soon as it is drawn. */
       if (open && sound) { groundE(); }
@@ -965,31 +1009,36 @@
 
     /* ── What a message carries ── */
     const PINGS = {
-      raid_warning: ['raid', 'RAID WARNING', 'destructive'], need_power: ['unpowered', 'NEED POWER', 'warning'], cluster_call: ['computer', 'CLUSTER CALL', 'primary'],
-      target: ['smart-weapon', 'TARGET', null], status: ['okay', 'STATUS', null],
+      raid_warning: ['raid', 'RAID WARNING', 'destructive', 'red'], need_power: ['unpowered', 'NEED POWER', 'warning', 'warn'], cluster_call: ['computer', 'CLUSTER CALL', 'primary', 'ours'],
+      target: ['smart-weapon', 'TARGET', null, null], status: ['success', 'STATUS', null, null],
     };
     function pingUnit(m) {
-      const p = m.ping, def = PINGS[p.kind] || PINGS.status, sid = p.subject && p.subject.id, key = m.event_id + '|ping';
-      const sub = () => { const c = sid && card0(sid); return c ? K.up(ctx.refTitle(c, sid)) : sid || ''; };
+      /* Its subject: the one it names, else (a STATUS ping names up to four, in refs) the first of those, "+N" for the rest. */
+      const p = m.ping, def = PINGS[p.kind] || PINGS.status, key = m.event_id + '|ping', refs = (p.refs || []).filter(r => r && r.id);
+      const sid = (p.subject && p.subject.id) || (refs[0] && refs[0].id) || '', more = p.subject && p.subject.id ? 0 : Math.max(0, refs.length - 1);
+      const sub = () => { if (PLANET.test(sid || '') || STATION.test(sid || '')) return place(sid); const c = sid && card0(sid); return c ? K.up(ctx.refTitle(c, sid)) : sid || ''; };
       /* A station's need opens that station; a planet or fleet is watched; the rest open their page. */
       const act = () => (sid && /^(2|9)-/.test(sid) ? ['WATCH', () => Shell.map(sid)] : STATION.test(sid || '') ? ['OPEN', () => (Shell.open ? Shell.open(sid) : Shell.dossier(sid))] : p.kind === 'need_power' ? ['OPEN', () => nav('#energy')] : p.kind === 'cluster_call' ? ['OPEN', () => nav('#cluster/cluster')] : sid ? ['OPEN', () => Shell.dossier(sid)] : null);
       const from = m.player_id || ((/^@(1-\d{1,9}):/.exec(String(m.sender || '')) || [])[1]) || '';
       return unit(ctx, {
         key, kind: 'ping', cardKind: 'ping', live: false,
-        chip: () => { const a = act(), raided = sid && (card0(sid) || {}).raided;
-          /* The note is the pinger's own line: it rides on the chip, read whole (a stranger's words, as text). */
-          const read = put(el('span', 'cc-col'), sid ? res(null, sub() + (raided ? ' · RAIDED' : ''), raided ? 'destructive' : 'hint') : null, p.note ? K.T(p.note) : null);
-          return { tile: glyph(def[0], def[2] === 'destructive' ? 'them' : '', 40, def[1]), small: glyph(def[0], def[2] === 'destructive' ? 'them' : '', 32, def[1]), name: def[1], tone: def[2],
-            read: read.childNodes.length ? read : null, verb: a ? verb(verbOf(a[0] + (sid ? ' · ' + sub() : '')), a[1], a[0] === 'WATCH' ? 'primary' : 'secondary', a[0] === 'WATCH' ? 'detected' : 'link-out') : null }; },
+        /* A call-out, louder than an object's row (cc-call): the kind's colour as a wide rule (raid red, power yellow,
+           Cluster teal; a target or a status plain), the kind word large as its name, the subject as its reading, and
+           under them the note in the pinger's own words (a stranger's, as text). One verb. */
+        chip: () => { const a = act(), raided = sid && (card0(sid) || {}).raided, note = p.note ? K.T(p.note) : null;
+          if (note) note.classList.add('cc-note');
+          return { tile: glyph(def[0], def[2] === 'destructive' ? 'them' : '', 40, def[1]), name: def[1], tone: def[2], rule: def[3], call: true, sub: [sid ? sub() : '', more ? '+' + more : '', PLAYER.test(from) ? 'FROM ' + K.up(ctx.whoOf(m)) : ''],
+            read: sid ? [[KIND[typeOf(sid)] || 'OBJECT', 'hint'], [sub()], more ? ['+' + more, 'hint'] : null, raided ? ['RAIDED', 'destructive'] : null] : [], note, verb: a ? verb(a[0] + (sid ? ' · ' + sub() : ''), a[1]) : null }; },
         card: () => {
           const out = [];
+          if (p.note) { const n = K.T(p.note); n.classList.add('cc-note'); out.push(n); }
           for (const r of p.refs || []) { const c = card0(r.id); out.push(K.tight(K.L(K.up(r.kind), 'hint'), K.L(K.up(c ? ctx.refTitle(c, r.id) : r.id)), K.sp(), K.link('OPEN', () => Shell.dossier(r.id)))); }
           for (const r of p.comparison || []) out.push(K.kv(K.up((personName(r.player_id) ? saidAs('', r.player_id) : ctx.idText(r.player_id) || ctx.nameOf('', r.player_id)) + (r.order_name ? ' · ' + r.order_name : '')), K.up(r.outcome || '—')));
           const a = act();
           if (a) out.push(put(el('div', 'cc-actrow'), put(el('div', 'cc-planwrap'), plan(a[0] + (sid ? ' · ' + sub() : ''), a[1], { icon: a[0] === 'WATCH' ? 'detected' : 'link-out', mod: a[0] === 'WATCH' ? 'primary' : 'secondary' }))));
           return out;
         },
-        menu: () => (sid ? [['OPEN ' + sub(), () => Shell.dossier(sid)]] : []).concat(PLAYER.test(from) && from !== me() ? [['MESSAGE ' + K.up(ctx.whoOf(m)), () => nav('#comms/dm/' + encodeURIComponent(from))]] : [], joinedHere() && sid ? [pingAbout(sid)] : []),
+        menu: () => (sid ? [['OPEN ' + sub(), () => Shell.dossier(sid)]] : []).concat(PLAYER.test(from) && from !== me() ? [['MESSAGE ' + K.up(ctx.whoOf(m)), () => nav('#comms/dm/' + encodeURIComponent(from))]] : [], pingsHere() && sid ? [pingAbout(sid)] : []),
       });
     }
     /* A rally: the member's own plan (Needs you computes it), who holds the slot, who answered. */
@@ -1031,10 +1080,10 @@
       function thePlan() {
         const r = row(), a = r && r.plan && r.plan.act, c0 = claim(), mineSlot = !!c0 && (c0.player === me() || c0.player === acct().player_id);
         /* Yours: the slot is held, now the raid itself (the Console's raid ticket on their home). RELEASE is a panel. */
-        if (mineSlot && PLANET.test(home || '')) return { label: 'RAID ' + hname() + ' · YOUR FLEET MOVES · YOUR HOME OPENS', chip: 'RAID ' + hname(), run: () => raidOn(home), icon: 'raid', key: 'raid' };
+        if (mineSlot && PLANET.test(home || '')) return { label: 'RAID ' + hname() + ' · YOUR FLEET MOVES · YOUR HOME OPENS', chip: true, run: () => raidOn(home), icon: 'raid', key: 'raid' };
         /* The claim says its target first, as the game says it: RAID <THEIR HOME> · CLAIMS THE SLOT · YOUR HOME OPENS
            (Needs you's own words, its "Raid <raider> · <home>" said by the home's name). The chip's verb is the first part. */
-        const mk = o => Object.assign(o, { chip: o.done ? null : verbOf(o.label) });
+        const mk = o => Object.assign(o, { chip: !o.done });
         if (a === 'rally_claim') { const parts = said(r.plan.label).split(' · '); return mk({ label: ['RAID ' + (hname() || parts[1] || 'THEIR HOME')].concat(parts.slice(2)).join(' · '), run: () => claimIt(false), icon: 'raid', key: 'claim' }); }
         /* In sync, your Cluster takes the hash ask by itself (rally_rows says so): the state, not a button. */
         if (a === 'rally_answer') return mk({ label: r.plan.label, run: () => answer(':contributing:', 'CONTRIBUTING'), icon: 'computer', key: 'contribute', done: mine(':contributing:') || cluster() === 'IN SYNC', state: cluster() === 'IN SYNC' ? 'IN SYNC · CONTRIBUTING' : 'CONTRIBUTING' });
@@ -1042,18 +1091,21 @@
         if (c && (c.player === me() || c.player === acct().player_id)) return mk({ label: 'RELEASE · ' + (hname() || 'THE TARGET') + ' · THE SLOT OPENS', run: () => claimIt(true), icon: 'raid', key: 'release', mod: 'secondary' });
         return mk({ label: 'WATCH · ' + pname(), run: () => Shell.map(planet), icon: 'detected', key: 'watch' });
       }
+      /* What the rally asks, said first: RAID <their home> in red (its RAID verb acts on that home, not on the planet the
+         rally defends), then who answered, or who holds the slot. */
       function read() {
-        const t = taken(), n = total();
-        if (t) return res('raid', t, 'primary', 'raid');
-        return n != null ? res('member', n + ' ANSWERED', 'primary', 'answered') : home ? res('planet', 'RAID · ' + hname(), null, 'raid') : null;
+        const t = taken(), n = total(), pl = thePlan();
+        return [PLANET.test(home || '') ? ['RAID ' + hname(), 'destructive'] : null, t ? [t, 'primary'] : n != null ? [n + ' ANSWERED', 'primary'] : null, pl.done ? [pl.state || 'CONTRIBUTING', 'primary'] : null];
       }
+      /* The rally is for the planet under raid: by its own name, else its owner's (RALLY · LORRAINE-HAMILTON). */
+      const forWhom = () => { const n = place(planet || ''); const own = raid.member ? K.up(saidAs('', raid.member)) : ''; return /'S PLANET$/.test(n) && own && !PLAYER.test(own) ? own : n; };
       const doors = () => { const r = row(), d = r && r.plan && r.plan.args && Array.isArray(r.plan.args.doors) ? r.plan.args.doors : []; return d; };
       return unit(ctx, {
         key, kind: 'rally', cardKind: 'ping', event: m.event_id,
         chip: () => { const pl = thePlan();
           /* The rally is our guild's: its tile in our tone; the raid it answers is red in its alert. */
-          return { tile: glyph('raid', 'mate', 40, 'Rally'), small: glyph('raid', 'mate', 32, 'Rally'), name: 'RALLY · ' + pname(), sub: 'CALLED BY ' + K.up(ctx.whoOf(m)) /* (who raids is the alert's: said once) */,
-            read: read(), verb: pl.done ? K.B(pl.state || 'CONTRIBUTING', 'solid') : pl.chip ? (b => { b.dataset.act = pl.key; return b; })(verb(pl.chip, pl.run, pl.mod || 'primary', pl.icon)) : null }; },
+          return { tile: glyph('raid', 'mate', 40, 'Rally'), name: 'RALLY · ' + forWhom(), door: 'RALLY · ' + pname(), rule: 'ours', sub: ['CALLED BY ' + K.up(ctx.whoOf(m))] /* (who raids is the alert's: said once) */,
+            read: read(), verb: pl.chip ? verb(pl.label, pl.run, { key: pl.key }) : null }; },
         card: () => {
           const r = rally(), out = [], faces = el('div', 'cc-faces');
           const names = r && r.tally && Array.isArray(r.tally.keys) ? [...new Set(r.tally.keys.filter(k => k && k.key !== ':cant:').flatMap(k => k.names || []))] : [];
@@ -1116,13 +1168,17 @@
       return unit(ctx, {
         key, kind: 'work', cardKind: 'work',
         chip: () => {
-          const s = state(), r = runs();
-          const v = s ? K.L(s, 'primary') : verb(verbOf(workPlan()), go, 'primary', 'computer');
-          if (!s && (r === 'moved' || st.busy)) { K.disable(v, true); if (r === 'moved') { v.title = 'CONTRIBUTE · THE PROOF MOVED ON'; v.setAttribute('aria-label', v.title); } }
-          /* One reading line (the proof and where), its state on a quiet line under it: two pieces side by side wrapped as two columns. */
-          const read = put(el('span', 'cc-col'), put(el('span', 'cc-res'), K.ic('computer', 'sm', 'accent-primary'), (() => { if (target()) { const l = K.L(K.up(w.task) + ' PROOF', null); l.append(' ON ', el('span', 'cc-place', target())); return l; } const o = objOnly(); if (!o) return K.L(K.up(w.task) + ' PROOF', null); const l = dotted([K.up(w.task) + ' PROOF', o], null, true); fitDown(l, [], () => false); return l; })()), badge());
-          const c = { tile: glyph('computer', 'mate', 40, 'Cluster call'), small: glyph('computer', 'mate', 32, 'Cluster call'), name: 'CLUSTER CALL', subParts: [K.up(w.task) + ' PROOF', objOnly() || target(), objCard() ? w.object : ''].filter(Boolean), sub: [K.up(w.task) + ' PROOF', objOnly() || target()].filter(Boolean).join(' · '), read, verb: v };
-          if (st.err) c.read = put(el('span', 'cc-col'), read, K.L(K.up(st.err).slice(0, 80), 'destructive'));
+          const s = state(), r = runs(), v = s ? null : verb(workPlan(), go, { key: 'contribute' });
+          if (v && (r === 'moved' || st.busy)) { K.disable(v, true); if (r === 'moved') { v.title = 'CONTRIBUTE · THE PROOF MOVED ON'; v.setAttribute('aria-label', v.title); } }
+          /* One reading line: the proof and where (the planet's name whole), then the call's state in words — and once
+             you are in, your state (YOUR CALL, CONTRIBUTING) in its place, in teal. */
+          const what = K.L(K.up(w.task) + ' PROOF');
+          if (target()) what.append(' ON ', el('span', 'cc-place', target()));
+          const b = badge(), state0 = b && (!s || r === 'moved') ? [b.textContent, r === 'moved' ? 'warning' : 'hint'] : null;
+          /* (Your own call is named so: YOUR CLUSTER CALL — its state is not said again on the reading.) */
+          const c = { tile: glyph('computer', 'mate', 40, 'Cluster call'), name: m.self ? 'YOUR CLUSTER CALL' : 'CLUSTER CALL', rule: 'ours', sub: [K.up(w.task) + ' PROOF', objOnly() || target(), objCard() ? w.object : ''].filter(Boolean),
+            read: [what, target() ? null : [objOnly()], m.self ? null : state0, s && !m.self ? [s, 'primary'] : null], verb: v };
+          if (st.err) c.note = K.L(K.up(st.err).slice(0, 80), 'destructive');
           return c;
         },
         card: () => {
@@ -1138,17 +1194,12 @@
         menu: () => [['THE CLUSTER', () => nav('#cluster/cluster')], ['OPEN ' + objName(), () => Shell.dossier(w.object)]].concat(w.target ? [['WATCH ' + target(), () => Shell.map(w.target)]] : []),
       });
     }
-    /* The battle's sides and, once it is stale, how long ago it was posted: "9 V 9 · 71 DAYS AGO", one line whose "·"
-       is a real dot that never starts or ends a line (dotted). */
+    /* The battle's sides and, once it is stale, how long ago it was posted: "9 V 9 · 71 DAYS AGO" (reading pieces). */
     function simRead(f, oldTs) {
       const sides = Array.isArray(f.units) ? f.units.join(' V ') : '';
       const days = oldTs ? Math.floor((Date.now() - oldTs) / 86400000) : 0, age = oldTs ? (days >= 1 ? days + (days === 1 ? ' DAY AGO' : ' DAYS AGO') : K.agoWords(oldTs)) : '';
-      if (!sides && !age) return null;
-      if (!age) return K.L(sides, null);
-      const l = dotted([sides, age], null, true); l.classList.add('cc-simread'); fitDown(l, [], () => false); return l;
+      return [sides ? [sides] : null, age ? [age, 'hint'] : null];
     }
-    /* STALE is a state, not yours: the plain hint tone, never teal. */
-    function stale(badge, old) { if (old) badge.classList.add('cc-badge-plain'); return badge; }
     /* A battle: its state as Sim lists it (W3), OPEN reads it and offers the roles. */
     function simUnit(m) {
       const f = m.sim, key = m.event_id + '|sim', room = ctx.room(), out0 = f.outcome;
@@ -1168,12 +1219,16 @@
         try { await S.openSimulation(st.view, r, ctx.alive); st.opened = 'SIMULATOR OPENED'; } catch (e) { st.err = say(e); }
         repaint();
       }
-      const openBtn = () => { const b = verb(old ? 'SEE BATTLE' : 'OPEN', read, old ? 'secondary' : 'primary', 'smart-weapon'); if (st.busy) K.disable(b, true); return b; };
+      /* A stale battle does not lead with OPEN (W3): it is still there to VIEW. */
+      const openPlan = () => (old ? 'VIEW' : 'OPEN') + ' · ' + K.up(f.name || 'BATTLE');
+      const openBtn = () => { const b = verb(openPlan(), read, { key: 'open' }); if (st.busy) K.disable(b, true); return b; };
       const from = m.player_id || ((/^@(1-\d{1,9}):/.exec(String(m.sender || '')) || [])[1]) || '';
       const node = unit(ctx, {
         key, kind: 'sim', cardKind: 'sim', live: false,
-        chip: () => ({ tile: glyph('smart-weapon', '', 40, 'Battle'), small: glyph('smart-weapon', '', 32, 'Battle'), name: f.name || 'BATTLE', sub: (f.kind === 'result' ? 'RESULT' : f.kind === 'invite' ? 'INVITE' : 'CHALLENGE') + ' · ' + K.up(f.difficulty || '—'),
-          read: put(el('span', 'cc-res'), simRead(f, old ? Number(m.ts) : 0), stale(K.B(stateOf[0], stateOf[1]), old)), verb: st.view ? null : openBtn() }),
+        /* Its state as Sim lists it, a word on the reading line: LIVE in our trouble's yellow (a lobby to answer), STALE
+           and the rest plain. */
+        chip: () => ({ tile: glyph('smart-weapon', '', 40, 'Battle'), name: f.name || 'BATTLE', kind: 'BATTLE', sub: [f.kind === 'result' ? 'RESULT' : f.kind === 'invite' ? 'INVITE' : 'CHALLENGE', K.up(f.difficulty || '—')],
+          read: simRead(f, old ? Number(m.ts) : 0).concat([[stateOf[0], stateOf[1] === 'warning' ? 'warning' : 'hint', { state: stateOf[2] }]]), verb: st.view ? null : openBtn() }),
         card: () => {
           /* (The rules are said once, on the head's sub-line: CHALLENGE · HARD.) */
           const out = [props(Array.isArray(f.units) ? res('smart-weapon', f.units.join(' V '), null, 'units') : null)];
@@ -1185,14 +1240,14 @@
             if (v.live && v.live.state) out.push(K.kv('MATCH', K.up(v.live.state)));
             if (best) out.push(K.kv('BEST', K.up(ctx.nameOf(best.name || best.sender, best.player_id, best.sender === v.me) + ' · ' + ((best.outcome && best.outcome.time) || '—'))));
             if (!roles.length) out.push(K.empty('NOT OPEN TO YOU'));
-            for (const r of roles) { const b = verb(labels[r], () => role(r, b)); acts.append(b); }
-          } else put(acts, put(el('div', 'cc-planwrap'), plan((old ? 'SEE BATTLE' : 'OPEN') + ' · ' + K.up(f.name || 'BATTLE'), read, { icon: 'smart-weapon', key: 'open', mod: old ? 'secondary' : 'primary', off: st.busy })));
+            for (const r of roles) { const b = verb(labels[r], () => role(r, b), { aria: labels[r] + ' ' + K.up(f.name || 'BATTLE') }); acts.append(b); }
+          } else put(acts, put(el('div', 'cc-planwrap'), plan(openPlan(), read, { icon: 'smart-weapon', key: 'open', mod: old ? 'secondary' : 'primary', off: st.busy })));
           out.push(acts);
           if (st.opened) out.push(K.tight(K.ic('success', 'sm', 'accent-primary'), K.L(st.opened, 'primary')));
           if (st.err) out.push(K.failed(st.err));
           return out;
         },
-        menu: () => [[old ? 'SEE BATTLE' : 'OPEN ' + K.up(f.name || 'BATTLE'), read]].concat(PLAYER.test(from) && from !== me() ? [['MESSAGE ' + K.up(ctx.whoOf(m)), () => nav('#comms/dm/' + encodeURIComponent(from))]] : []),
+        menu: () => [[openPlan().replace(' · ', ' '), read]].concat(PLAYER.test(from) && from !== me() ? [['MESSAGE ' + K.up(ctx.whoOf(m)), () => nav('#comms/dm/' + encodeURIComponent(from))]] : []),
       });
       node.dataset.sim = stateOf[2];
       return node;
@@ -1211,9 +1266,9 @@
       return unit(ctx, {
         key, kind: 'power_ask', cardKind: 'power_ask',
         chip: () => { const go = add();
-          return { tile: glyph('unpowered', 'mate', 40, 'Asks for power'), small: glyph('unpowered', 'mate', 32, 'Asks for power'), name: 'ASKS FOR POWER', tone: 'warning', sub: K.up(ctx.whoOf(m)),
-            read: put(el('span', 'cc-res'), K.sic('energy'), K.L('NEEDS ' + watts(a.need_mw), 'primary'), Number(a.short_mw) > 0 ? K.L(' · SHORT BY ' + watts(a.short_mw), 'warning') : null),
-            verb: answered() ? K.B('ANSWERED') : go ? verb('ADD POWER', go, 'primary', 'unpowered') : null }; },
+          return { tile: glyph('unpowered', 'mate', 40, 'Asks for power'), name: 'ASKS FOR POWER', tone: 'warning', rule: 'warn', sub: [K.up(ctx.whoOf(m)), place(a.station)],
+            read: [[K.up(ctx.whoOf(m))], ['NEEDS ' + watts(a.need_mw), 'primary'], Number(a.short_mw) > 0 ? ['SHORT BY ' + watts(a.short_mw), 'warning'] : null, answered() ? ['ANSWERED', 'primary'] : null],
+            verb: !answered() && go ? verb('ADD POWER · ' + watts(a.need_mw) + ' · ' + place(a.station), go, { n: 2, key: 'add-power' }) : null }; },
         card: () => {
           const go = add();
           return [K.kv('NEEDS', K.LN(K.watts(Number(a.need_mw)), 'primary')), Number(a.short_mw) > 0 ? K.kv('SHORT BY', K.LN(K.watts(Number(a.short_mw)), 'warning')) : null,
@@ -1237,19 +1292,80 @@
       const own = ctx.own();
       return idsIn(m.body).filter(id => id !== own && !above.has(id) && card0(id)).slice(0, 3);
     }
-    /* A message that is only ids, each of which unfurls, is said by its chips alone. */
+    /* A message that is only ids, each of which unfurls, is said by its chips alone. (Until the conversation draws
+       with chips(), below: then every id-only message is said by its rows.) */
     function bare(m) {
+      if (chipsDrawn) return idOnly(m);
       const body = String((m && m.body) || '').trim();
       if (!body || !/^(?:(?:10|11|[0-59])-\d{1,9}[\s,;·]*)+$/.test(body)) return false;
       const ids = idsIn(body), drawn = unfurl(m);
       return ids.length > 0 && ids.length <= 3 && ids.every(id => drawn.includes(id));
     }
 
+    /* ── Every id a row: an id-only message draws one row per id it names, in order — the object's chip where the app
+       has its card, else the same row with what the app knows: the kind's art, KIND + id, NOT FOUND (read, no such
+       object), READING (asked, not answered yet) or NO DETAIL (a kind the app reads no card for, or a read that failed).
+       Three or more that cannot be drawn in one message are one row: "4 OBJECTS · NOT FOUND · 8-21 · 8-1 · 7-2 · 6-2".
+       A message with words around its ids keeps them in its words and unfurls only what the app can draw (unfurl). ── */
+    const ID_ANY = /(^|[^\w-])((?:1[01]|\d)-\d{1,9})(?![\w-])/g, ONLY_IDS = /^(?:(?:1[01]|\d)-\d{1,9}[\s,;\u00b7]*)+$/, ROWS_MAX = 8;
+    const idsAny = text => { const out = []; let x; ID_ANY.lastIndex = 0; while ((x = ID_ANY.exec(String(text || '')))) { if (!out.includes(x[2])) out.push(x[2]); ID_ANY.lastIndex = x.index + x[0].length; } return out; };
+    const idOnly = m => !!m && !machine(m) && !m.ping && !m.invite && !m.power_ask && !m.sim && m.kind !== 'emote' && ONLY_IDS.test(String(m.body || '').trim());
+    const tried = new Set();
+    let chipsDrawn = false;
+    function statusOf(id) {
+      const r = ctx.ref(id);
+      if (r && r.card) return 'card';
+      if (!HELD.has(typeOf(id))) return 'NO DETAIL';
+      if (r) return 'NOT FOUND';
+      return tried.has(id) ? 'NO DETAIL' : 'READING';
+    }
+    function missTile(ids) { const t = ids.length === 1 ? typeOf(ids[0]) : -1, s = frame(40, '', ids.length === 1 ? KIND[t] || 'Object' : 'Objects'); s.append(K.ic(KIND_ICON[t] || 'unknown', 'lg', 'text-hint')); s.classList.add('cc-miss'); return s; }
+    /* One id the app cannot draw (yet). It takes its chip's place as soon as its card is read. */
+    function missUnit(id, key) {
+      const k = (key || '') + '|' + id;
+      return unit(ctx, {
+        key: k, id, kind: 'missing', live: false,
+        swap: () => { const r = ctx.ref(id); return r && r.card ? objectUnit(r.card, r.at, key) : null; },
+        chip: () => { const st = statusOf(id), t = typeOf(id);
+          return { tile: missTile([id]), name: id, kind: KIND[t] || 'OBJECT', door: (KIND[t] || 'OBJECT') + ' ' + id, read: [[st === 'card' ? 'READING' : st, 'hint']], verb: verb('COPY · ' + id, () => copy(id), { n: 2, key: 'copy' }) }; },
+        menu: () => [['COPY ID', () => copy(id)]],
+      });
+    }
+    function missesUnit(ids, key, more) {
+      const k = (key || '') + '|' + ids.join(',');
+      return unit(ctx, {
+        key: k, kind: 'missing', live: false,
+        chip: () => { const found = ids.every(id => statusOf(id) === 'NOT FOUND');
+          return { tile: missTile(ids), name: ids.length + (more ? ' MORE' : ' OBJECTS'), read: [more ? null : [found ? 'NOT FOUND' : 'NO DETAIL', 'hint']].concat(ids.map(id => [id, 'hint'])), verb: verb('COPY · ' + ids.join(' '), () => copy(ids.join(' ')), { n: 2, key: 'copy' }) }; },
+        menu: () => [['COPY IDS', () => copy(ids.join(' '))]],
+      });
+    }
+    /* The rows a message draws under its words: chips(m) → nodes. */
+    function chips(m) {
+      chipsDrawn = true;
+      if (!idOnly(m)) return unfurl(m).map(id => { const r = ctx.ref(id); return objectUnit(r.card, r.at, m.event_id); });
+      const ids = idsAny(m.body), shown = ids.slice(0, ROWS_MAX), over = ids.slice(ROWS_MAX);
+      /* What is not read yet is asked for once (the conversation asks for the first three ids of a message only). */
+      const ask = shown.filter(id => HELD.has(typeOf(id)) && !ctx.ref(id) && !tried.has(id) && !asked.has('ref:' + id));
+      if (ask.length) { for (const id of ask) asked.add('ref:' + id); Promise.resolve().then(() => ctx.refsFor(ask)).catch(() => {}).then(() => { for (const id of ask) tried.add(id); bump(); }); }
+      const out = [], gone = shown.filter(id => { const st = statusOf(id); return st === 'NOT FOUND' || st === 'NO DETAIL'; });
+      const fold = gone.length >= 3;
+      let folded = false;
+      for (const id of shown) {
+        const r = ctx.ref(id);
+        if (r && r.card) out.push(objectUnit(r.card, r.at, m.event_id));
+        else if (fold && gone.includes(id)) { if (!folded) { folded = true; out.push(missesUnit(gone, m.event_id)); } }
+        else out.push(missUnit(id, m.event_id));
+      }
+      if (over.length) out.push(missesUnit(over, m.event_id, true));
+      return out;
+    }
+
     return {
       unit: objectUnit,
       ping: m => (m.ping && m.ping.kind === 'rally' ? rallyUnit(m) : pingUnit(m)),
       rally: rallyUnit, work: workUnit, sim: simUnit, ask: askUnit,
-      unfurl, bare,
+      unfurl, bare, chips,
     };
   }
 
