@@ -4,6 +4,9 @@
  * print and the compact setting. Proper nouns are amber, you are teal, rivals red, trouble yellow; lavender is a thing to
  * press. Edges are one faint line all round, never a bar down one side. Everything is drawn at whole pixels in #tel. */
 
+/* Inter 4.1 (rsms/inter, SIL Open Font License: fonts/Inter-LICENSE.txt), kept here since frontend/fonts is synced over. */
+@font-face { font-family: Inter; font-style: normal; font-weight: 100 900; font-display: swap; src: url(fonts/InterVariable.woff2) format("woff2"); }
+
 /* ── Tokens ───────────────────────────────────────────────────────────── */
 #tel {
   /* hardware */

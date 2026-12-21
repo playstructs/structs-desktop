@@ -354,6 +354,8 @@ const NO_RAIDS = { mcp_raids: { raids: [] } };
 /* ── The stylesheet (nothing here lays out): what only its rules can say ── */
 {
   const css = read('frontend/console/tel.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  const src = (/@font-face \{ font-family: Inter;[^}]*url\(([^)]+)\)/.exec(css) || [])[1] || '', font = src && !/^(https?:)?\/\//.test(src) ? readFileSync('frontend/console/' + src) : null;
+  check('Inter ships with the app, with its licence beside it: never the network\'s, never only the machine\'s own face', !!font && font.toString('latin1', 0, 4) === 'wOF2' && /SIL Open Font License/i.test(readFileSync('frontend/console/fonts/Inter-LICENSE.txt', 'utf8')), src);
   const sized = [...css.matchAll(/\{([^{}]*)\}/g)].map(m => m[1]).filter(b => /font(-size)?:/.test(b));
   const pixel = [...css.matchAll(/font: (?:\d+ )?(\d+)px\/\d+px var\(--tel-(said|head)\)/g)].map(m => Number(m[1])), bare = [...css.matchAll(/font-size: ([^;}]+)/g)].map(m => m[1].trim());
   check('the pixel faces are drawn at 16, 24 or 32 only (they blur at any other size); the message box\'s own SEND keeps the kit\'s 8', sized.length > 10 && pixel.length > 3 && pixel.every(n => [16, 24, 32].includes(n)) && bare.filter(v => !['16px', '24px', '32px'].includes(v)).join() === '8px' && /\.ms-bar a\.sui-screen-btn \{ font-size: 8px;/.test(css), pixel.join() + ' / ' + bare.join());
