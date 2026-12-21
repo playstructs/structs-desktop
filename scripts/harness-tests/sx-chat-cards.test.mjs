@@ -379,13 +379,66 @@ const RICH = { terminal_energy: { player_id: '1-194', substation: { id: '4-1', c
 /* ── Holding the longest names at 640×400 (half size): wrap or stack, never cut, never sideways ── */
 {
   const css = readFileSync(new URL('../../frontend/console/kit.css', import.meta.url), 'utf8'), block = css.slice(css.indexOf('/* ── Chat cards'));
-  check('the chip is one row: the name breaks only between whole words (the id rides in its last word), the words take what the art, the verb slot and the menu door leave', /\.cc-row \{[^}]*flex-wrap: nowrap/.test(block) && /\.cc-name > \.cc-w \{ white-space: nowrap/.test(block) && /\.cc-main \{[^}]*flex: 1 1 0; min-width: 0/.test(block) && /lastW\.append\(i\)/.test(src));
+  check('the chip is one row: the name breaks only between whole words (the id rides in its last word), the words take what the art, the verb slot and the menu door leave', /\.cc-row \{[^}]*flex-wrap: nowrap/.test(block) && /\.cc-name > \.cc-w \{ white-space: nowrap/.test(block) && /\.cc-main \{[^}]*flex: 1 1 0; min-width: 0/.test(block) && /lastW\.append\(' ', i\)/.test(src));
   check('chips and cards are capped near 520 px (#12, 10x); a pressed / hovered chip lights in our token (#19); the menu hangs in the chip\'s edge colour (#20)', /\.cc-unit \{[^}]*max-width: 520px/.test(block) && /\.cc-chip\.cc-opens:hover[^{]*\{ background: var\(--surface-player-highlight\)/.test(block) && /\.cc-unit\.cc-them > \.cc-more \{ border-color: var\(--accent-destructive\)/.test(block));
   check('the raid face-off holds its three columns (#3; review #6: a grid, each side\'s name and tiles wrap inside their own column, nothing overdrawn); panel buttons grow to their label (#5); hulls are spaced (#5)', /\.cc-band\.cc-faceoff \{ display: grid; grid-template-columns: minmax\(0, 1fr\) auto minmax\(0, 1fr\)/.test(block) && /\.cc-band\.cc-faceoff \.cc-tiles \{ flex-wrap: wrap; \}/.test(block) && /\.cc-res \{[^}]*flex-wrap: nowrap/.test(block) && /\.cc-pb \{[^}]*width: auto; min-width: 56px/.test(block) && /\.cc-hulls \{[^}]*justify-content: space-between; gap: var\(--spacing-sm\)/.test(block));
   check('no glyph the pixel face lacks in what the cards write: no ’ ≈ × – → in the code\'s strings', !/[\u2019\u2248\u00d7\u2013\u2192]/.test(src.replace(/\/\*[\s\S]*?\*\//g, '')));
   check('names, readings and alerts break between words, never cut with an ellipsis', /\.cc-title > \.sui-text-label[^{]*\{[^}]*white-space: normal/.test(block) && !/text-overflow: ellipsis/.test(block) && !/classList\.add\('el'\)|el\('[a-z]+', 'el'\)/.test(src));
   check('the plan button takes its own line when the panel buttons fill one, and its words wrap', /\.cc-actrow \{[^}]*flex-wrap: wrap/.test(block) && /\.cc-planwrap \{[^}]*flex: 1 1 140px/.test(block) && /a\.sui-screen-btn\.cc-plan \{[^}]*height: auto[^}]*white-space: normal/.test(block));
   check('no colour, font or rounded corner of its own: tokens only', !/#[0-9a-f]{3,8}\b|rgba?\(|font-family|border-radius: [1-9]/i.test(block));
+}
+
+/* ── chat r3: reporting (B) and nameless objects (E3, E4) — the cards scene's k13–k17 and its finished raids ── */
+{
+  const w = await open(), d = w.document;
+  await settle(w, 300);
+  const st = unitIn(d, 'k13', '4-1');
+  check('chat r3 E4: a substation with no name is SUBSTATION 4-1 (its id quiet beside the kind), never a bare 4-1, and its reading does not say SUBSTATION again', !!st && /^SUBSTATION\s*4-1$/.test(words(st.querySelector('.cc-title'))) && st.querySelector('.cc-title .cc-id').textContent === '4-1' && !/SUBSTATION/.test(words(st.querySelector('.cc-read'))), st && words(st));
+  const of = unitIn(d, 'k14', '10-1');
+  check('chat r3 E3: an offer whose seller has no name is OFFER 10-1 (never 1-170\'S OFFER 10-1), its reading says whose first: BY 1-170 · 1W · 0.1 EEP', !!of && /^OFFER\s*10-1$/.test(words(of.querySelector('.cc-title'))) && /^BY 1-170 · 1W · 0\.1 EEP/.test(words(of.querySelector('.cc-read'))) && !/'S OFFER/.test(words(of)), of && words(of));
+  check('chat r3 E3: …a seller with a name keeps it (SABLE\'S OFFER)', /^SABLE'S OFFER/.test(words(unitIn(d, 'k6', '10-31').querySelector('.cc-title'))));
+  const lost = ev(d, 'k15').querySelector('.cc-unit[data-kind="report"]'), red = ev(d, 'k17').querySelector('.cc-unit[data-kind="report"]');
+  check('chat r3 B3: a shared raid is the raid\'s chip: RAID ON BRACKWATER (by name), the outcome first — LOST, ours, in our trouble\'s yellow (the rule too); its art the planet\'s shield; VIEW', !!lost && words(lost.querySelector('.cc-title')) === 'RAID ON BRACKWATER' && /^LOST$/.test(words(lost.querySelector('.cc-read'))) && lost.querySelector('[data-outcome="LOST"]').classList.contains('sui-text-warning') && lost.querySelector('.cc-chip').classList.contains('cc-warn') && !!lost.querySelector('.cc-shield img[src*="shield_secure_raid_enemy"]') && lost.querySelector('.cc-verb').getAttribute('aria-label') === 'VIEW BRACKWATER', lost && words(lost));
+  check('chat r3 B3: …a rival\'s win over nobody of ours says who won, red, then the haul in grams: RAIDER WON · 640g ORE', !!red && /^RAID ON CINDERFALL$/.test(words(red.querySelector('.cc-title'))) && /^RAIDER WON · 640g ORE$/.test(words(red.querySelector('.cc-read'))) && red.querySelector('[data-outcome]').classList.contains('sui-text-destructive') && red.querySelector('.cc-chip').classList.contains('cc-red'), red && words(red));
+  check('chat r3 B1: a shared raid is a STATUS ping like any other: its body is not printed, no note is drawn', !ev(d, 'k15').querySelector('.cc-note') && !/Status · 2-9177/.test([...ev(d, 'k15').querySelectorAll('.sx-body-text')].map(n => n.textContent).join(' ')));
+  await click(w, lost.querySelector('.cc-main'), 150);
+  const lc = ev(d, 'k15').querySelector('.cc-card');
+  check('chat r3 B3: …opened, the head leads with the outcome, the card names both sides and when it ended; OPEN, AFTER ACTION, VIEW', !!lc && /^LOST/.test(words(lc.querySelector('.cc-head .cc-read'))) && /RAIDERYOU/.test(words(lc)) && /DEFENDERKESTREL/.test(words(lc)) && /ENDED/.test(words(lc)) && [...lc.querySelectorAll('.cc-pb-label')].map(n => n.textContent).join(' ') === 'OPEN AFTER ACTION' && lc.querySelector('.cc-plan-verb').textContent === 'VIEW', lc && words(lc));
+  const sim = ev(d, 'k16').querySelector('.cc-unit[data-kind="sim"]');
+  check('chat r3 B3: a battle result leads with how it went in the poster\'s side colour (a guild-mate\'s win: WON, teal), then the haul: WON · 02:31 · 1 OF 9 LOST (a piece short enough to stay whole on a line)', !!sim && /^WON · 02:31 · 1 OF 9 LOST$/.test(words(sim.querySelector('.cc-read'))) && sim.querySelector('[data-outcome="WON"]').classList.contains('sui-text-primary') && sim.querySelector('.cc-chip').classList.contains('cc-ours'), sim && words(sim));
+  check('chat r3: every new chip keeps the one-row grammar (art · words · verb slot · menu door) and a one-word verb', [st, of, lost, red, sim].every(u => { const c = u.querySelector('.cc-chip, .cc-head'); return c && c.children[0].classList.contains('cc-tile') && c.children[1].classList.contains('cc-main') && c.lastElementChild.classList.contains('cc-acts'); }) && [st, of, red, sim].every(u => /^[A-Z']+$/.test((u.querySelector('.cc-chip .cc-verb') || {}).textContent || '')));
+
+  /* The reporting API (room-messages.js wires the strip and /report): a context of its own, the room holding k15 only. */
+  const refs = new Map(), held = [w.__CARDS__.lines.find(m => m.event_id === '$k15')];
+  const C = w.ChatCards.context({ alive: () => true, msgs: () => held, own: () => '', thread: false, joined: () => true, me: () => '1-194', account: () => ({ player_id: '1-194', guild_id: '0-1' }), ref: id => refs.get(id) || null,
+    nameOf: (n, pid) => n || pid, personName: pid => ({ '1-88': 'Kestrel' }[pid] || ''), refTitle: (c, id) => c.title || id, guildOf: () => '', reading: r => w.Kit.L(r.value || ''), whoOf: m => m.sender_name || '', room: () => null, idText: id => id, masked: () => false,
+    refsFor: ids => { for (const id of ids) refs.set(id, { card: null, at: Date.now() }); return Promise.resolve(ids.length); } });
+  const r = await C.report();
+  check('chat r3 B1: report() is your raid that finished in the last hour and the room has not seen: Saltmarsh (Brackwater is shared here; the 5-hour-old one is past the hour; Cinderfall is not yours)', !!r && r.planet === '2-9040' && r.label === 'RAID ON SALTMARSH' && r.outcome.word === 'WON' && r.outcome.tone === 'primary' && r.haul === '1.20kg ORE', JSON.stringify(r && { p: r.planet, l: r.label, o: r.outcome, h: r.haul }));
+  check('chat r3 B1: …it posts the room\'s ordinary STATUS ping naming the raid and its fleet, no prose', !!r && JSON.stringify(r.frame) === JSON.stringify({ kind: 'status', subject: null, refs: [{ kind: 'raid', id: '2-9040' }, { kind: 'fleet', id: '9-194' }], note: '' }), JSON.stringify(r && r.frame));
+  const shared = [];
+  const strip = C.shareStrip(r, { onShare: f => { shared.push(f); return Promise.resolve(); } });
+  d.body.append(strip); await settle(w, 60);
+  check('chat r3 B1: the SHARE strip is one row: the art, RAID ON SALTMARSH · WON (teal) · 1.20kg ORE (the game\'s two decimals), SHARE, a close door', strip.classList.contains('cc-share') && !!strip.querySelector(':scope > .cc-tile .cc-shield, :scope > .cc-tile img[src*="shield_breached"]') && /^RAID ON SALTMARSH · WON · 1\.20kg ORE$/.test(words(strip.querySelector('.cc-share-words')).trim()) && strip.querySelector('[data-outcome="WON"]').classList.contains('sui-text-primary') && strip.querySelector('[data-act="share"]').textContent === 'SHARE' && !!strip.querySelector('[data-act="dismiss"] .icon-close'), words(strip));
+  await click(w, strip.querySelector('[data-act="share"]'));
+  check('chat r3 B1: …SHARE hands the frame to the caller to post, and the strip goes once it is posted', shared.length === 1 && shared[0] === r.frame && strip.dataset.state === 'shared');
+  const failing = C.shareStrip(r, { onShare: () => Promise.reject(new Error('This room is unavailable for posting.')) });
+  d.body.append(failing); await click(w, failing.querySelector('[data-act="share"]'));
+  check('chat r3 B1: …a refused post stays, says why under the words, and SHARE can be pressed again', !failing.dataset.state && /THIS ROOM IS UNAVAILABLE FOR POSTING/.test(words(failing)) && !failing.querySelector('[data-act="share"]').hasAttribute('aria-disabled'), words(failing));
+  check('chat r3 B2: report({latest}) is your latest finished raid whatever the hour (Saltmarsh); reportFor names a planet or a player, an id whole, a name whole or its start', (await C.report({ latest: true })).planet === '2-9040' && (await C.reportFor('Brackwater')).planet === '2-9177' && (await C.reportFor('2-7311')).planet === '2-7311' && (await C.reportFor('2-73')) === null && (await C.reportFor('cinder')).planet === '2-7311' && (await C.reportFor('@Kestrel')).planet === '2-9040' && (await C.reportFor('')).planet === '2-9040');
+  const dismissed = C.shareStrip(r, {});
+  d.body.append(dismissed); await click(w, dismissed.querySelector('[data-act="dismiss"]'));
+  check('chat r3 B1: the close door dismisses that result on this device: the strip goes and report() offers nothing more', dismissed.dataset.state === 'dismissed' && (await C.report()) === null && /2-9040/.test(w.localStorage.getItem('structs.console.report.dismissed') || ''));
+  w.localStorage.removeItem('structs.console.report.dismissed');
+  held.length = 0;
+  check('chat r3 B1: …and in a room that has not seen Brackwater either, the newest unseen one still leads (Saltmarsh), Brackwater next once that is dismissed', (await C.report()).planet === '2-9040' && (C.dismiss(await C.report()), (await C.report()).planet === '2-9177'));
+  w.localStorage.removeItem('structs.console.report.dismissed');
+  /* The frame goes through the room's ping post unchanged (services.js postObjectMessage → matrix_ping_post). */
+  let posted = null;
+  try { await w.ConsoleServices.postObjectMessage({ network: { guild_id: '0-1', user_id: '@1-194:' + HS }, room: { room_id: rid('cards') }, ping: r.frame, current: () => true }); posted = last(w, 'matrix_ping_post'); } catch (e) { posted = String(e && e.message || e); }
+  check('chat r3 B1: the frame posts through the ping path as it is (matrix_ping_post: kind status, the raid and fleet refs, no words)', posted && posted.args && posted.args.kind === 'status' && JSON.stringify(posted.args.refs) === JSON.stringify(r.frame.refs) && posted.args.words === '' && posted.args.subject === null, JSON.stringify(posted && posted.args || posted));
+  const css = readFileSync(new URL('../../frontend/console/kit.css', import.meta.url), 'utf8');
+  check('chat r3 B1: the strip is a quiet row (one hairline), its words wrap between words, never cut', /\.cc-share \{[^}]*border: 1px solid var\(--border-subtle\)/.test(css) && /\.cc-share-words > \.sui-text-label \{ white-space: normal; overflow-wrap: break-word; \}/.test(css) && !/\.cc-share[^{]*\{[^}]*text-overflow/.test(css));
 }
 
 /* ── Failures and safety ── */

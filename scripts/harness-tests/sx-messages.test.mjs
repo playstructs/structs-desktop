@@ -48,7 +48,7 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   check('the list names rooms and people', /#ORBITAL HYDRO/.test(lt) && /ASHFALL 2-8812/.test(lt) && /TERN/.test(lt) && /#WAR ROOM/.test(lt), lt);
   check('machine rooms are not listed', !/WORK BUS/.test(lt));
   check('unread rooms carry their count', /^#CLUSTER ?6$/.test(words(row('cluster'))), words(row('cluster')));
-  check('the room is named with its topic and its acts', /^#ORBITAL HYDRO ?GUILD CHANNEL · 5,078 MEMBERS ?(PEOPLE\d*)? ?PING ?MUTE ?ROOM$/.test(words(d.querySelector('.mw-head'))), words(d.querySelector('.mw-head')));
+  check('the room is named with its topic and its acts (r3 A3: how many are here once presence is known)', /^#ORBITAL HYDRO ?GUILD CHANNEL · (5,078 MEMBERS|4 HERE) ?((PEOPLE|NOW)\d*)? ?PING ?MUTE ?ROOM$/.test(words(d.querySelector('.mw-head'))), words(d.querySelector('.mw-head')));
   check('messages are drawn with who said them', /TERNOH/.test(g) && /North Ring is full/.test(g) && /Two starfighters on station/.test(g));
   check('a run from one sender is collapsed under one name', d.querySelector('[data-event="$g1b"]').textContent === 'Water fleets only.');
   check('your own message says YOU, once, and not your name as well', /^YOU\d\d:\d\d/.test(d.querySelector('[data-event="$g3"]').textContent) && !/MARROW/.test(d.querySelector('[data-event="$g3"]').textContent), d.querySelector('[data-event="$g3"]').textContent);
@@ -63,9 +63,9 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   check('a removed message leaves a line', /MESSAGE REMOVED/.test(d.querySelector('[data-event="$g6"]').textContent));
   check('a ping lands as its card', /NEED POWER/.test(d.querySelector('[data-card="ping"]').textContent) && /NORTH RING/.test(d.querySelector('[data-card="ping"]').textContent) && /use Dockside/.test(d.querySelector('[data-card="ping"]').textContent));
   check('a channel never says who has seen your last message', !/SEEN BY/.test(g));
-  check('the side column reads who is here and what is pinned', /HERE · 5/.test(g) && /PINNED · 1/.test(g), g.slice(-300));
+  check('the side column reads who is here and what is pinned', /HERE · 4/.test(g) && /PINNED · 1/.test(g), g.slice(-300));
   check('images wait to be asked for', ![...d.querySelectorAll('[data-event="$g7"] img')].some(n => !n.closest('.pp')) && !calls(w, 'matrix_media').length);
-  await click(w, act(d.querySelector('[data-event="$g7"]'), 'SHOW IMAGE'));
+  await click(w, act(d.querySelector('[data-event="$g7"]'), 'SHOW'));
   check('an image only ever comes from the desktop app as data', last(w, 'matrix_media').args.mxc === 'mxc://' + HS + '/shield' && [...d.querySelectorAll('[data-event="$g7"] img')].find(n => !n.closest('.pp')).src.startsWith('data:image/png'));
 
   /* the more menu of an object row */
@@ -234,7 +234,7 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   const tr = last(w, 'matrix_thread_reply').args;
   check('a reply in the thread goes to the thread', tr.eventId === '$g2' && tr.body === 'Sending two more.' && tr.replyTo.eventId === '$t3' && tr.roomId === rid('guild'), JSON.stringify(tr));
   await click(w, d.querySelector('[aria-label="Close the thread"]'));
-  check('closing the thread brings the room\'s people back', /HERE · 5/.test(text(w)));
+  check('closing the thread brings the room\'s people back', /HERE · 4/.test(text(w)));
   await click(w, act(d, 'EARLIER'), 100);
   check('earlier messages are read from before the first one', last(w, 'matrix_backfill').args.beforeEvent === '$g0' && last(w, 'matrix_backfill').args.expectedActor === ME && /From before\./.test(text(w)));
 }
@@ -482,7 +482,7 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   check('its people and its pins are read once, however often the column redraws', reads(w, 'matrix_members') === 1 && reads(w, 'matrix_pinned') === 1, reads(w, 'matrix_members') + ' ' + reads(w, 'matrix_pinned'));
   check('a message carries its sender\'s portrait', heads(d.querySelector('[data-event="$g2"]')) === '3' && heads(d.querySelector('[data-event="$g1"]')) === '1' && heads(d.querySelector('[data-event="$g3"]')) === '4');
   const here = [...d.querySelectorAll('#workspace .sx-sec')].find(x => /^HERE/.test(x.textContent));
-  check('the people here are drawn with their portraits, by rank (you own the room, Ilex moderates)', heads(here) === '4,3,6,1' && /MARROW/.test(here.textContent), heads(here) + ' ' + here.textContent);
+  check('the people here are drawn with their portraits, owners first (you own the room); who is away is one count (Ilex)', heads(here) === '4,6,1' && /^HERE · 4@MARROW/.test(here.textContent) && /1 AWAY/.test(here.textContent), heads(here) + ' ' + here.textContent);
 
   await go(w, room('wing')); await settle(w, 120);
   const lines = [...d.querySelectorAll('#workspace [data-kind="event"]')].map(x => x.textContent.replace(/\u00a0/g, ' ').trim());
@@ -616,7 +616,7 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   await viaMenu(d.querySelector('[data-event="$g1"] a[data-dossier]:not(.ms-author)'));
   const here = [...d.querySelectorAll('#workspace .sx-sec')].find(x => /^HERE/.test(x.textContent));
   await viaMenu([...here.querySelectorAll('a.ms-wrap[data-dossier]')].find(x => x.dataset.dossier !== '1-194')); /* (your own name is first-class now: M10) */
-  check('a sender\u2019s name, a portrait and a name in HERE open that player\u2019s menu (PROFILE: the dossier)', dossiers.join() === '1-322,1-61,1-322', dossiers.join());
+  check('a sender\u2019s name, a portrait and a name in HERE open that player\u2019s menu (PROFILE: the dossier)', dossiers.join() === '1-322,1-61,1-88', dossiers.join());
   await click(w, d.querySelector('[data-event="$g3"] a.ms-author'));
   { const m = d.querySelector('[data-person-menu]'); check('M10: your own name opens your menu: PROFILE · PLANET · FLEET only', !!m && [...m.querySelectorAll('[data-act]')].map(r => r.dataset.act).join(' ') === 'profile planet fleet', m && m.textContent); }
   key(w, d.querySelector('[data-person-menu] [role="menuitem"]'), 'Escape'); await settle(w, 30);

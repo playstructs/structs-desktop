@@ -1303,6 +1303,13 @@ select.ar-lead { max-width: 100%; min-width: 0; }
 /* #20: the menu hangs from its chip, in the chip's own edge colour (red under a rival's). */
 .cc-unit.cc-them > .cc-more { border-color: var(--accent-destructive); }
 .cc-menu { display: flex; flex-direction: column; align-self: stretch; background: var(--surface-default); }
+/* chat r3 B1: the SHARE strip above the composer — one quiet row: art · what happened (wraps between words) · SHARE · close. */
+.cc-share { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--spacing-md); align-self: stretch; min-width: 0; box-sizing: border-box; padding: var(--spacing-xs) var(--spacing-sm); border: 1px solid var(--border-subtle); text-align: left; }
+.cc-share > .cc-tile { flex: none; }
+.cc-share-words { display: flex; flex-direction: column; gap: 2px; flex: 1 1 0; min-width: 0; }
+.cc-share-words > .sui-text-label { white-space: normal; overflow-wrap: break-word; }
+.cc-share > a.sui-screen-btn.cc-share-verb { flex: none; margin: 0; white-space: nowrap; }
+.cc-share[data-state="shared"], .cc-share[data-state="dismissed"] { display: none; }
 a.cc-menu-row { min-height: 20px; padding: 0 var(--spacing-sm); border-top: 1px solid var(--border-subtle); text-decoration: none; }
 /* M10: a player's menu, at their name (the chat cards' menu rows; groups split by a rule, ROOM and GUILD named small). */
 .ms-pmenu { position: fixed; z-index: 40; display: flex; flex-direction: column; min-width: 120px; max-width: 220px; background: var(--surface-default); outline: 1px solid var(--border); text-align: left; }
@@ -1596,6 +1603,8 @@ body[data-window="messages"] .ms-text .cc-call > .cc-main > .cc-title > .cc-name
 body[data-window="messages"] .ms-text > .ln { align-self: stretch; min-height: calc(22 * var(--mw-px)); }
 body[data-window="messages"] .ms-text > .ln .sui-text-label { font-size: calc(12px / var(--mw-step)); line-height: calc(22px / var(--mw-step)); }
 body[data-window="messages"] .ms-text .cc-main .sui-text-label { font-size: max(8px, calc(12px / var(--mw-step))); line-height: max(16px, calc(18px / var(--mw-step))); }
+/* (The SHARE strip reads at the chips' size.) */
+body[data-window="messages"] .cc-share-words .sui-text-label { font-size: max(8px, calc(12px / var(--mw-step))); line-height: max(16px, calc(18px / var(--mw-step))); }
 /* Quiet lines (joins, the topic, proofs) and the dividers: 12, hint, so the talk outweighs them. */
 body[data-window="messages"] .ms-log > .ms-act { min-height: calc(22 * var(--mw-px)); margin-top: calc(4 * var(--mw-px)); align-items: flex-start; white-space: normal; }
 body[data-window="messages"] .ms-log > .ms-act { flex-wrap: nowrap; gap: calc(12 * var(--mw-px)); }
@@ -1613,6 +1622,8 @@ body[data-window="messages"] .mw-head-left { display: flex; flex-direction: colu
 body[data-window="messages"] .mw-head > .sui-screen-nav-right { flex: none; }
 body[data-window="messages"] .mw-head-name { flex: none; max-width: 100%; overflow-wrap: anywhere; font-size: max(12px, calc(20px / var(--mw-step))); line-height: max(16px, calc(28px / var(--mw-step))); }
 body[data-window="messages"] .mw-head .mw-topic { display: block; max-width: 100%; white-space: normal; overflow-wrap: break-word; font-size: calc(12px / var(--mw-step)); line-height: calc(18px / var(--mw-step)); }
+/* r3 A3: the topic at the side column's reading size (its names and values), never the chrome's smallest. */
+body[data-window="messages"] .mw-head .mw-topic.mw-topic { font-size: var(--mw-name); line-height: calc(var(--mw-name) * 1.375); color: var(--text-body); }
 body[data-window="messages"] .mw-act { display: inline-flex; align-items: center; gap: var(--spacing-xs); text-decoration: none; }
 body[data-window="messages"] .mw-act-word { white-space: nowrap; }
 body[data-window="messages"] .mw-head.mw-terse .mw-act-word { display: none; }
@@ -1634,6 +1645,11 @@ body[data-window="messages"] .mw-frame:not(.mw-no-ctx) .mw-fold-n { display: non
 body[data-window="messages"] .ms-head.ms-head-small > .ms-author > .sui-text-label, body[data-window="messages"] .ms-head.ms-head-small > :first-child.sui-text-label { font-size: calc(12px / var(--mw-step)); }
 body[data-window="messages"] .ms-head.ms-head-notag > .ms-tag { display: none; }
 body[data-window="messages"] .ms-head.ms-head-stack > :first-child { flex: 1 0 100%; }
+/* (r3 M11) A name too long for its line wraps between its words, and the time follows its last word on that line
+   (one flow), never a line of its own. */
+body[data-window="messages"] .ms-head.ms-head-stack { display: block; }
+body[data-window="messages"] .ms-head.ms-head-stack > * { display: inline; margin-inline-end: calc(8 * var(--mw-px)); }
+body[data-window="messages"] .ms-head.ms-head-stack > .ms-author > .sui-text-label { display: inline; }
 /* The event run's "·": glued to the piece after it, hidden when a break leaves it at a line's start. */
 body[data-window="messages"] .ms-act .ms-glue { white-space: nowrap; }
 /* A dot that would start a line is taken out and its word held at the line's start (ChatCards.dots: cc-break), so the
@@ -1781,6 +1797,83 @@ body[data-window="messages"] .mw-ch-top > .sui-badge.sui-mod-default { color: va
 body[data-window="messages"] .mw-n:not(.mw-at) { color: var(--text-body); }
 /* (Every NOW row the column's full width, so the ages at their ends make one column.) */
 body[data-window="messages"] .mw-now { align-self: stretch; box-sizing: border-box; }
+/* ── chat r3 (W) ──────────────────────────────────────────────────────────────────────────────────────────────
+   A1 NOW (r3 W2 B3): the side column's compact row (.cc-now, ChatCards' side mode) — art beside two lines: the name
+   with the one verb at its right on line 1, the reading under them the row's full width (its pieces wrap between
+   pieces). Reading and verb at 10 screen px, the name at 12, at every window size. Never the
+   log's stacked chip, never as tall as the log's tallest (fitRows does not measure it). Three rows, then +N MORE. */
+body[data-window="messages"] .cc-unit.cc-now { margin-top: 0; max-width: none; }
+body[data-window="messages"] .cc-now > .cc-row.cc-side-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: var(--spacing-sm); row-gap: 0; align-items: center; padding: var(--spacing-xs) var(--spacing-sm); }
+body[data-window="messages"] .cc-now > .cc-row.cc-side-row > .cc-tile { grid-row: 1 / span 2; grid-column: 1; align-self: start; width: 24px !important; height: 24px !important; }
+body[data-window="messages"] .cc-now > .cc-row.cc-side-row > .cc-tile > .sui-icon { --icon-lg: 16px; --icon-md: 16px; }
+body[data-window="messages"] .cc-now > .cc-row.cc-side-row > .cc-main { display: contents; }
+body[data-window="messages"] .cc-now .cc-side-name { grid-row: 1; grid-column: 2; min-width: 0; }
+/* (Each word of the name whole — a hyphen never breaks it; a name too long for its line steps down, then breaks only
+   between its words.) */
+body[data-window="messages"] .cc-now .cc-side-name .cc-w, body[data-window="messages"] .cc-now .cc-side-name .cc-glue { white-space: nowrap; }
+body[data-window="messages"] .cc-now .cc-slot { display: flex; justify-content: flex-end; }
+body[data-window="messages"] .cc-now .cc-side-verb { white-space: nowrap; }
+body[data-window="messages"] .cc-now > .cc-row.cc-side-row > .cc-main > .cc-read { grid-row: 2; grid-column: 2 / span 2; display: block; min-width: 0; }
+body[data-window="messages"] .cc-now > .cc-row.cc-side-row > .cc-acts { grid-row: 1; grid-column: 3; align-self: start; margin-left: 0; gap: var(--spacing-xs); }
+/* (A reading's pieces wrap between pieces, never inside one: a piece too long for the row steps the row down.) */
+body[data-window="messages"] .cc-now .cc-read .cc-glue, body[data-window="messages"] .cc-now .cc-read > .sui-text-label { white-space: nowrap; }
+body[data-window="messages"] .mw-ctx .cc-now .cc-side-name .sui-text-label { font-size: calc(12px / var(--mw-step)); line-height: calc(16px / var(--mw-step)); }
+body[data-window="messages"] .mw-ctx .cc-now .cc-read, body[data-window="messages"] .mw-ctx .cc-now .cc-read .sui-text-label { font-size: calc(10px / var(--mw-step)); line-height: calc(14px / var(--mw-step)); }
+body[data-window="messages"] .mw-ctx .cc-now .cc-side-row.cc-side-small .cc-read .sui-text-label { font-size: calc(8px / var(--mw-step)); }
+body[data-window="messages"] .mw-ctx .cc-now .cc-side-row.cc-side-small .cc-side-name .sui-text-label { font-size: calc(10px / var(--mw-step)); }
+/* (A name that still does not fit beside the verb takes the row's width; the verb goes beside the reading, under it.) */
+body[data-window="messages"] .cc-now > .cc-row.cc-side-row.cc-side-stack > .cc-main > .cc-side-name { grid-column: 2 / span 2; }
+body[data-window="messages"] .cc-now > .cc-row.cc-side-row.cc-side-stack > .cc-main > .cc-read { grid-column: 2; }
+body[data-window="messages"] .cc-now > .cc-row.cc-side-row.cc-side-stack > .cc-acts { grid-row: 2; }
+body[data-window="messages"] .mw-ctx .cc-now .cc-side-verb, body[data-window="messages"] .mw-ctx .cc-now .cc-side-verb .sui-text-label { font-size: calc(10px / var(--mw-step)); line-height: calc(16px / var(--mw-step)); }
+body[data-window="messages"] .mw-ctx .cc-now > .cc-row.cc-side-row > .cc-tile { width: calc(32 * var(--mw-px)) !important; height: calc(32 * var(--mw-px)) !important; }
+body[data-window="messages"] .mw-ctx .cc-now > .cc-row.cc-side-row > .cc-tile > .sui-icon, body[data-window="messages"] .mw-ctx .cc-now > .cc-row.cc-side-row > .cc-tile > .pp { --icon-lg: calc(24px / var(--mw-step)); --icon-md: calc(24px / var(--mw-step)); }
+body[data-window="messages"] .mw-ctx .cc-now > .cc-row.cc-side-row { column-gap: calc(8 * var(--mw-px)); padding: calc(4 * var(--mw-px)) calc(6 * var(--mw-px)); }
+body[data-window="messages"] .mw-ctx .cc-now > .cc-more { margin-top: 0; }
+body[data-window="messages"] .mw-ctx [data-now] > .sui-data-card-body { gap: calc(4 * var(--mw-px)); }
+body[data-window="messages"] .mw-ctx .mw-now-more { font-size: var(--mw-small); }
+body[data-window="messages"] .cc-now .cc-tile > .pp, body[data-window="messages"] .cc-now .cc-tile > .pp img { width: 100% !important; height: 100% !important; }
+/* r3 W2 L4: the away dot is hollow grey — yellow means our own trouble. */
+body[data-window="messages"] .mw-frame .dot.sx-away { background: none; border-color: var(--text-hint); }
+/* r3 W2 B2: a name's or an id's hyphen never breaks a line. */
+body[data-window="messages"] .ms-w { white-space: nowrap; }
+/* (…and the kit's own whole-id pieces in the side column, where a name steps down before it would not fit: an id or a
+   hyphenated name never breaks inside itself there.) */
+body[data-window="messages"] .mw-ctx .cc-now .sx-id, body[data-window="messages"] .mw-ctx .mw-nick .mw-name .sx-id { white-space: nowrap; max-width: none; }
+/* A2 BETWEEN YOU: the last battle's outcome in its side's word, its VIEW at the row's foot. */
+body[data-window="messages"] .mw-ctx [data-between] [data-last] { align-self: stretch; gap: calc(8 * var(--mw-px)); }
+body[data-window="messages"] .mw-ctx [data-between] [data-last] .mw-verb { white-space: nowrap; }
+/* HERE: how many are away, one quiet line under who is online. */
+body[data-window="messages"] .mw-ctx .sx-sec[data-people] > .sui-data-card-body > .ln > .sui-text-label.mw-away { font-size: var(--mw-small); line-height: calc(var(--mw-small) * 1.5); }
+/* C1: a room with unread reads brighter and heavier (a pixel face gets its weight from a one-pixel shadow, never a
+   synthetic bold); its count plain, a count that named you a teal "@" pill (teal: you and yours). */
+body[data-window="messages"] .mw-ch.mw-unread .mw-name, body[data-window="messages"] .mw-ch.mw-unread .mw-name .sui-text-label { color: var(--text-body); text-shadow: var(--mw-px) 0 0 currentColor; }
+body[data-window="messages"] .mw-ch-top > .sui-badge.mw-at-n, body[data-window="messages"] .mw-qs-row > .sui-badge.mw-at-n { color: var(--accent-primary); border-color: currentColor; }
+body[data-window="messages"] .mw-ch-top > .mw-unread-n { flex: none; align-self: center; }
+/* C3: who is writing keeps one line between the log and the line, whether anyone writes or not: the log never moves. */
+body[data-window="messages"] .ms-typing { flex: none; justify-content: center; min-height: calc(20 * var(--mw-px)); padding: 0 calc(8 * var(--mw-px)); text-align: left; }
+body[data-window="messages"] .ms-typing > .sui-text-label { font-size: var(--mw-small); line-height: calc(20 * var(--mw-px)); }
+body[data-window="messages"] .ms-typing > .ms-typing-none { visibility: hidden; }
+/* B1: the SHARE strip's slot above the line takes no room while empty. */
+body[data-window="messages"] .ms-share { flex: none; }
+body[data-window="messages"] .ms-share:empty { display: none; }
+/* (r3 M6) The strip gives way while the "/" palette or a ping is open above the line. */
+body[data-window="messages"] .ms-pinging > .ms-share, body[data-window="messages"] .ms-share:has(~ * .ms-pal:not([hidden])) { display: none; }
+/* E2: an image says what it is (IMAGE · GIF) and SHOW, never its file's raw name. */
+body[data-window="messages"] .ms-text .ms-image { gap: calc(8 * var(--mw-px)); min-height: calc(24 * var(--mw-px)); align-items: center; }
+body[data-window="messages"] .ms-text .ms-image .sui-text-label { font-size: calc(12px / var(--mw-step)); }
+/* D1: the quick switcher — the field, then one row per conversation or person; the picked row lit. */
+body[data-window="messages"] .mw-qs { gap: calc(8 * var(--mw-px)); text-align: left; min-height: 0; box-sizing: border-box; }
+body[data-window="messages"] .mw-qs-field { flex: none; min-width: 0; }
+body[data-window="messages"] .mw-qs-field > input { width: 100%; min-width: 0; box-sizing: border-box; }
+body[data-window="messages"] .mw-qs-list { display: flex; flex-direction: column; gap: 1px; flex: 0 1 auto; min-height: 0; max-height: 320px; overflow: hidden auto; }
+body[data-window="messages"] .mw-qs-row { display: flex; align-items: center; gap: calc(8 * var(--mw-px)); min-height: calc(32 * var(--mw-px)); padding: calc(4 * var(--mw-px)) calc(8 * var(--mw-px)); border-inline-start: 2px solid transparent; text-decoration: none; }
+body[data-window="messages"] .mw-qs-row.mw-on { background: var(--surface-player-highlight); border-inline-start-color: var(--accent-primary); }
+body[data-window="messages"] .mw-qs-row .mw-qs-name, body[data-window="messages"] .mw-qs-row .mw-qs-name .sui-text-label { font-size: var(--mw-list); line-height: calc(var(--mw-list) * 1.5); overflow-wrap: normal; word-break: normal; white-space: normal; }
+body[data-window="messages"] .mw-qs-row > .sui-badge, body[data-window="messages"] .mw-qs-row > .sui-text-label:last-child { flex: none; }
+/* (r3 W2 M13) At 1440 and below the room list is the narrower column and the war room the wider: the log keeps its width. */
+@media (min-width: 1152px) and (max-width: 1499px) { body[data-window="messages"] .mw-frame.mw-roomy .mw-list { width: 200px; } body[data-window="messages"] .mw-frame.mw-roomy .mw-ctx { width: 232px; } }
+@media (min-width: 1500px) { body[data-window="messages"] .mw-frame.mw-roomy .mw-ctx { width: 256px; } }
 /* Round 10 (panel review r9: one size per list, one step per view). A conversation name that does not fit takes a
    second line; only a word too wide for the column steps the whole list down. A HERE name that steps down steps its
    whole list. NOW's stance is set at the list's label size (the age moves under it before it would shrink). */

@@ -82,14 +82,16 @@ const withRooms = (...extra) => ({ matrix_rooms: a => JSON.parse(JSON.stringify(
   await click(w, [...menu.querySelectorAll('[data-speak="0-1#1-271"] a')].find(a => a.textContent === 'SPEAK AS'), 200);
   check('…a pick speaks as that identity here', w.location.hash === '#comms/' + enc('0-1#1-271') && calls(w, 'matrix_status').some(c => c.args.asPlayer === '1-271'), w.location.hash);
 
-  const v = await win({ hash: room('guild'), fix: withRooms(LONG) });
+  const v = await win({ hash: room('guild'), fix: withRooms(LONG, MSG.room('mutedops', 'Muted Ops', 'local', { muted: true, unread: 4 })) });
   const list = $(v, '.mw-list'), cats = $$(v, '.mw-list .mw-cat').map(c => c.dataset.cat || c.dataset.quiet);
   check('the groups the data can tell apart: invited, pinned, rooms, objects, direct (no COMMAND/INDUSTRY: nothing says which is which)', cats.slice(0, 5).join(' ') === 'guild:invited guild:pinned guild:rooms guild:objects guild:direct' && !/COMMAND|INDUSTRY/.test(words(list)), cats.join(' '));
   const row = n => $(v, '.mw-list [data-room="' + rid(n) + '"]');
   check('a row is the room\'s name and its count; the room on screen is marked', /^#CLUSTER ?6$/.test(words(row('cluster'))) && row('guild').getAttribute('aria-current') === 'true' && row('guild').classList.contains('mw-on'), words(row('cluster')));
   check('an object\'s room leads with its mark (a planet)', !!row('ash').querySelector('.icon-planet') && /ASHFALL/.test(words(row('ash'))));
-  check('a long name that names you turns amber instead of a count badge', cls(row('kilgore').querySelector('.mw-name'), 'warning') && !row('kilgore').querySelector('.sui-badge') && /KILGORE CRABLA – GUILD OF THE LONG NAME/.test(words(row('kilgore'))), row('kilgore').outerHTML.slice(0, 300));
-  check('…a short one keeps its @ count', /@1/.test(words(row('tern'))) || !!row('tern').querySelector('.sui-badge'));
+  check('C1: a long name that names you keeps its count at the right, a teal "@" pill (never dropped for its length), its name whole', !!row('kilgore').querySelector('.mw-ch-top > .sui-badge.mw-at-n') && words(row('kilgore').querySelector('.mw-at-n')) === '@3' && !cls(row('kilgore').querySelector('.mw-name'), 'warning') && /KILGORE CRABLA – GUILD OF THE LONG NAME/.test(words(row('kilgore'))), row('kilgore').outerHTML.slice(0, 300));
+  check('…a short one keeps its @ count', words(row('tern').querySelector('.mw-at-n')) === '@1');
+  check('C1: a room with unread is marked (its name stands out), its count plain; a read room is not', row('cluster').classList.contains('mw-unread') && words(row('cluster').querySelector('.mw-unread-n')) === '6' && !row('cluster').querySelector('.mw-at-n') && !row('sable').classList.contains('mw-unread') && !row('sable').querySelector('.sui-badge'));
+  check('C1: a muted room shows no count, and is not marked', !!row('mutedops') && !row('mutedops').querySelector('.sui-badge') && !row('mutedops').classList.contains('mw-unread'), row('mutedops') && row('mutedops').outerHTML.slice(0, 200));
   check('rivals are red in DIRECT (a grudge: Kestrel)', cls(row('kestrel').querySelector('.mw-name'), 'destructive') && row('kestrel').dataset.rival === '1' && !row('tern').dataset.rival, row('kestrel').outerHTML.slice(0, 200));
   check('a person\'s row carries their presence dot', !!row('tern').querySelector('.dot.sx-here'));
   check('room state is words on the row\'s title, never a box and never a second line (10x: one line per conversation): invited, muted', /INVITED · FROM TERN/.test(row('war').title) && !/INVITED/.test(words(row('war'))) && !row('war').querySelector('.sui-badge') && !row('war').querySelector('.mw-meta') && row('war').dataset.invited === '1', row('war').title);
@@ -108,7 +110,7 @@ const withRooms = (...extra) => ({ matrix_rooms: a => JSON.parse(JSON.stringify(
 {
   const w = await win({ hash: room('guild') });
   const head = $(w, '.mw-talk .mw-head');
-  check('the head: the room\'s name, its topic and how many are in it beside it (10x)', /^#ORBITAL HYDRO/.test(words(head.querySelector('[data-head]'))) && words(head.querySelector('[data-topic]')) === 'GUILD CHANNEL · 5,078 MEMBERS', words(head));
+  check('A3 / W2 M1: the head: the room\'s name, its topic, then how many are here (online, not away)', /^#ORBITAL HYDRO/.test(words(head.querySelector('[data-head]'))) && words(head.querySelector('[data-topic]')) === 'GUILD CHANNEL · 4 HERE', words(head));
   check('…each act is an icon with its word and its name (10x): PING, MUTE, ROOM', ['Ping', 'Run this room'].every(l => label(w, l) && label(w, l).title === l && !!label(w, l).querySelector('.sui-icon-md')) && words(label(w, 'Ping')) === 'PING' && words(label(w, 'Run this room')) === 'ROOM', words(head));
   check('…its acts: PING, MUTED (a switch: the plain word MUTE while not muted, no badge), the room\'s menu', !!label(w, 'Ping') && !!label(w, 'Run this room') && head.querySelector('.mw-mute').getAttribute('aria-pressed') === 'false' && head.querySelector('.mw-mute').textContent === 'MUTE' && !head.querySelector('.mw-mute .sui-badge'));
   await click(w, head.querySelector('.mw-mute'), 120);
@@ -120,7 +122,7 @@ const withRooms = (...extra) => ({ matrix_rooms: a => JSON.parse(JSON.stringify(
   await click(t, label(t, 'Run this room'), 150);
   check('the room\'s menu runs the room (members, settings)', decodeURIComponent(t.location.hash) === '#comms/0-1/' + rid('trade') + '/manage');
   const o = await win({ hash: room('ash') });
-  check('an object\'s room says what it is about on the topic line, its id on the title', words($(o, '.mw-head [data-topic]')) === 'PLANET · 31 MEMBERS' && $(o, '.mw-head [data-topic]').title === 'PLANET · 31 MEMBERS · 2-8812', words($(o, '.mw-head')));
+  check('an object\'s room says what it is about on the topic line, its id on the title', /^PLANET · \d+ HERE$/.test(words($(o, '.mw-head [data-topic]'))) && / · 2-8812$/.test($(o, '.mw-head [data-topic]').title), words($(o, '.mw-head')));
 }
 
 /* ── The conversation: the unread line, NAMED YOU, sides, action lines, the line ── */
@@ -157,37 +159,45 @@ const withRooms = (...extra) => ({ matrix_rooms: a => JSON.parse(JSON.stringify(
   const now = $(w, '.mw-ctx [data-now]'), rows = $$(w, '.mw-ctx [data-raid]');
   check('NOW: the live raids that are ours or against us, and those on this room\'s members', !!now && !now.hidden && rows.map(r => r.dataset.raid).sort().join(' ') === '2-223 2-61 2-8812', rows.map(r => r.dataset.raid).join(' '));
   const ours = $(w, '[data-raid="2-8812"]'), theirs = $(w, '[data-raid="2-223"]'), mate = $(w, '[data-raid="2-61"]');
-  check('…ours teal, against us red, by the planet\'s name, with how long its state has stood', ours.dataset.side === 'ours' && !!ours.querySelector('.mw-verb.mw-ours') && theirs.dataset.side === 'theirs' && !!theirs.querySelector('.mw-verb.mw-warn-t') && /OYMOP MAJOR/.test(words(theirs)) && /NEGA HALVOR/.test(words(mate)) && /\d+ MIN|\d+ S/.test(words(theirs)), words(now));
+  check('…W2 H3: ours teal, a raid on us or a guild-mate yellow (our trouble), red only for the rival\'s own name: each a side row (art · name / reading · one verb), by the planet\'s name', ours.dataset.side === 'ours' && !!ours.querySelector('.cc-side-row.cc-ours') && theirs.dataset.side === 'theirs' && !!theirs.querySelector('.cc-side-row.cc-warn') && !!mate.querySelector('.cc-side-row.cc-warn') && !mate.querySelector('.cc-red, .cc-them') && /OYMOP MAJOR/.test(words(theirs)) && /NEGA HALVOR/.test(words(mate)) && [ours, theirs, mate].every(r => !!r.querySelector('.cc-tile') && !!r.querySelector('.cc-side-name') && !!r.querySelector('.cc-read') && r.querySelectorAll('.cc-side-verb').length === 1 && !r.querySelector('.cc-door')), words(now));
   check('…a raid nobody here is in is not listed, nor an ended one', !$(w, '[data-raid="2-3000"]') && !$(w, '[data-raid="2-7102"]'));
-  check('…the time is elapsed, said as such (a bare "3 MIN" read as time left), and never breaks from its unit', [ours, theirs, mate].every(r => / AGO$/.test(words(r.querySelector('.mw-age')))), [ours, theirs, mate].map(words).join(' | '));
-  check('…a raid on a planet of ours leads to RESPOND, as its room\'s head does; others open the map', theirs.dataset.respond === '2-223' && !ours.dataset.respond && !mate.dataset.respond);
-  await click(w, theirs);
-  check('…RESPOND opens the Console on that raid', last(w, 'open_console_window').args.route === 'armada/raids/planet/2-223' && !calls(w, 'mcp_raid_view_open').some(c => c.args.planetId === '2-223'));
-  await click(w, ours);
+  check('…W2 M8: a raid leads with where it stands (SHIELD DOWN, from its chain status), else how long it has stood ("3 MIN AGO"); the raider named in red', /SHIELD DOWN/.test(words(mate.querySelector('.cc-read'))) && / AGO$/.test(words(ours.querySelector('.cc-read'))) && /BY KESTREL/.test(words(theirs)) && cls([...theirs.querySelectorAll('.cc-read .sui-text-label')].find(l => /BY KESTREL/.test(l.textContent)), 'destructive') && /BY TRENDY/.test(words(mate)), [ours, theirs, mate].map(words).join(' | '));
+  check('…a raid on a planet of ours leads to RESPOND, as its room\'s head does; others VIEW on the map', theirs.dataset.respond === '2-223' && !ours.dataset.respond && !mate.dataset.respond && words(theirs.querySelector('.cc-side-verb')) === 'RESPOND' && words(ours.querySelector('.cc-side-verb')) === 'VIEW');
+  check('A1: NOW, most urgent first, five at most: the raid on you, the raid on a guild-mate, the power ask (its own chip, ADD POWER), your raid', $$(w, '.mw-ctx [data-now] .mw-nowrow').map(r => r.dataset.now).join(' ') === 'raid raid power_ask raid' && $$(w, '.mw-ctx [data-now] .mw-nowrow').length <= 5, $$(w, '.mw-ctx [data-now] .mw-nowrow').map(r => r.dataset.now).join(' '));
+  check('…the power ask is ChatCards\' own unit in its side form: named by who asked, one number (SHORT 20W), ADD', !!$(w, '.mw-ctx [data-now] .cc-now[data-kind="power_ask"]') && words($(w, '.mw-ctx [data-now] .cc-now[data-kind="power_ask"] .cc-side-name')) === 'LARCH' && /SHORT 20W/.test(words($(w, '.mw-ctx [data-now] .cc-now[data-kind="power_ask"] .cc-read'))) && !/NEEDS/.test(words($(w, '.mw-ctx [data-now] .cc-now[data-kind="power_ask"]'))));
+  await click(w, theirs.querySelector('.cc-main'));
+  check('…RESPOND opens the Console on that raid (the whole row is its verb)', last(w, 'open_console_window').args.route === 'armada/raids/planet/2-223' && !calls(w, 'mcp_raid_view_open').some(c => c.args.planetId === '2-223'));
+  await click(w, ours.querySelector('.cc-side-verb'));
   check('…a raid opens on the map', calls(w, 'mcp_raid_view_open').some(c => c.args.planetId === '2-8812'));
   const ppl = $(w, '.mw-ctx [data-people]'), txt = words(ppl);
-  check('the people list counts who is here (presence known)', /^HERE · 5/.test(txt), txt);
-  check('…grouped by the room\'s own ranks, mIRC\'s prefixes: owners @, moderators +, then members', /OWNERS · 1/.test(txt) && /MODERATORS · 1/.test(txt) && /MEMBERS · 4/.test(txt) && $(w, '[data-nick="1-194"]').dataset.rank === 'owner' && $(w, '[data-nick="1-322"]').dataset.rank === 'moderator' && /@MARROW/.test(words($(w, '[data-nick="1-194"]'))) && /\+ILEX/.test(words($(w, '[data-nick="1-322"]'))), txt);
-  check('…you are marked YOU, someone away says AWAY, presence is a dot', /YOU$/.test(words($(w, '[data-nick="1-194"]'))) && /AWAY$/.test(words($(w, '[data-nick="1-322"]'))) && !!$(w, '[data-nick="1-61"] .dot.sx-here'));
+  check('A1 HERE / W2 M1: counts who is online (the away are a count of their own)', /^HERE · 4/.test(txt), txt);
+  check('…everyone online, owners first with mIRC\'s @, moderators +, you marked YOU', $(w, '[data-nick="1-194"]').dataset.rank === 'owner' && /^@MARROW/.test(words($(w, '[data-nick="1-194"]'))) && /YOU$/.test(words($(w, '[data-nick="1-194"]'))) && $$(w, '.mw-ctx [data-people] [data-nick]')[0].dataset.nick === '1-194' && !!$(w, '[data-nick="1-61"] .dot.sx-here'), txt);
+  check('…then how many are away (one line, not a row each)', !$(w, '[data-nick="1-322"]') && !!$(w, '.mw-ctx [data-people] [data-away]') && $(w, '.mw-ctx [data-people] [data-away]').dataset.away === '1' && /1 AWAY/.test(txt), txt);
   check('…rivals red; the longest callsign is whole', $(w, '[data-nick="1-88"]').dataset.rival === '1' && cls($(w, '[data-nick="1-88"] .mw-name'), 'destructive') && /LORRAINE-HAMILTON/.test(words($(w, '[data-nick="1-172"]'))));
-  check('…who is offline is not listed while presence is known; ALL MEMBERS opens the room\'s members', !$(w, '[data-nick="1-1204"]') && /ALL MEMBERS$/.test(txt));
-  check('review #14: one count for the room: how many are here OF the room\'s own member count (the header\'s), no second total', /^HERE · 5 OF 5,078/.test(txt) && !/ALL \d/.test(txt), txt);
-  check('r2 N4 / r3 R3-7, R3-8: the planet is in its owner\'s colour (a rival\'s red, ours and a guild-mate\'s never red), its name the full width and kept together; the age at the end of the verb\'s line (two lines a row)', cls(ours.querySelector('.mw-now-head'), 'destructive') && !cls(theirs.querySelector('.mw-now-head'), 'destructive') && !cls(mate.querySelector('.mw-now-head'), 'destructive') && [ours, theirs, mate].every(r => !!r.querySelector('.mw-now-said > .mw-age') && !r.querySelector('.mw-now-head .mw-age') && !!r.querySelector('.mw-now-head .mw-place')), [ours, theirs, mate].map(r => r.querySelector('.mw-now-head').innerHTML.slice(0, 120)).join(' | '));
-  check('review #15: NOW names the planet (its room\'s name where the map has none, the id on its title) and says what it is', /YOUR RAID/.test(words(ours)) && /RAID ON YOU/.test(words(theirs)) && /RAID ON GUILD/.test(words(mate)) && !/^2-8812/.test(words(ours)) && /2-8812/.test(ours.title), [ours, theirs, mate].map(words).join(' | ') + ' ' + ours.title);
-  check('the pinned message stays under the people', /PINNED · 1/.test(words($(w, '.mw-ctx'))));
+  check('…who is offline is not listed; ALL N (the room\'s own member count) opens the room\'s members', !$(w, '[data-nick="1-1204"]') && /ALL 5,078$/.test(txt), txt);
+  check('…a name opens the player menu (DM · PROFILE · …)', !!$(w, '[data-nick="1-61"] a[aria-haspopup="menu"]'));
+  check('A1: the column reads NOW, then PINNED, then HERE', $$(w, '.mw-ctx .mw-fit > .sx-sec').map(x => (x.dataset.now && 'now') || (x.dataset.people && 'here') || (/^PINNED/.test(words(x)) && 'pinned') || '?').join(' ') === 'now pinned here', $$(w, '.mw-ctx .mw-fit > .sx-sec').map(x => words(x).slice(0, 12)).join(' | '));
+  check('review #15: NOW names the planet (its room\'s name where the map has none, the id on its title) and says what it is', /YOUR RAID/.test(words(ours)) && /RAID ON YOU/.test(words(theirs)) && /RAID ON GUILD/.test(words(mate)) && !/^2-8812/.test(words(ours)) && /2-8812/.test(ours.querySelector('.cc-name').title), [ours, theirs, mate].map(words).join(' | '));
 
   /* A direct conversation with a rival: their raids, their stance, the enemy theme */
   const k = await win({ hash: '#comms/dm/1-88', fix: withRooms() });
   await settle(k, 200);
   const talk = $(k, '.mw-talk'), head = $(k, '.mw-talk .mw-head');
   check('a rival\'s conversation is drawn in the enemy theme, their name red', talk.classList.contains('sui-theme-enemy') && cls(head.querySelector('[data-head]'), 'destructive'), talk.className);
-  check('…the topic line says whose side and what they are raiding now', /\[CW\] · RIVAL · RAIDING OYMOP MAJOR/.test(words(head.querySelector('[data-topic]'))), words(head));
+  check('…the topic line says whose side; W2 H4: their raid on YOU is said once, in BETWEEN YOU, while the column shows', /\[CW\] · RIVAL$/.test(words(head.querySelector('[data-topic]'))) && !/RAIDING/.test(words(head.querySelector('[data-topic]'))), words(head));
   check('…the head\'s acts: challenge them, the map of their planet, MUTED, the menu', !!label(k, 'Challenge KESTREL') && $$(k, '.mw-head a').some(a => /^Map of /.test(a.getAttribute('aria-label') || '')) && !!head.querySelector('.mw-mute') && !label(k, 'Ping'), words(head) + ' ' + $$(k, '.mw-head a').map(a => a.getAttribute('aria-label')).join(','));
   const side = words($(k, '.mw-ctx'));
-  check('…how often they hit one of yours, from the war lists (attacks, not only raids)', $(k, '.mw-ctx [data-hit]') && $(k, '.mw-ctx [data-hit]').dataset.hit === '3' && /HIT YOU ?3 TIMES/.test(words($(k, '.mw-ctx'))), words($(k, '.mw-ctx')));
-  check('…the context: NOW for the raids they are in (theirs and ours on them), then who they are with STANCE RIVAL', /^NOW/.test(side) && !!$(k, '[data-raid="2-223"]') && !!$(k, '[data-raid="2-61"]') && !!$(k, '[data-raid="2-8812"]') && !$(k, '[data-raid="2-3000"]') && /STANCE ?RIVAL/.test(side) && $(k, '.mw-ctx [data-rival="1"]'), side.slice(0, 240));
+  const btw = $(k, '.mw-ctx [data-between]');
+  check('A2 BETWEEN YOU: how often they hit one of yours (the war lists: attacks, not only raids), how often you hit them', !!btw && !btw.hidden && btw.querySelector('[data-hit]').dataset.hit === '3' && /HIT YOU ?3 TIMES/.test(words(btw)) && btw.querySelector('[data-you-hit]').dataset.youHit === '1' && /YOU HIT ?1 TIME/.test(words(btw)) && $$(k, '.mw-ctx [data-hit]').length === 1, btw ? words(btw) : words($(k, '.mw-ctx')));
+  check('…the last battle between you, by the planet\'s name, what it is now and its VIEW (after ACTIONS)', btw.querySelector('[data-last]').dataset.last === '2-223' && /OYMOP MAJOR/.test(words(btw)) && btw.querySelector('[data-last]').dataset.outcome === 'RAIDING YOU' && /RESPOND$/.test(words(btw.querySelector('[data-last]'))) && btw.querySelector('[data-last]').dataset.respond === '2-223' && !!btw.previousElementSibling, words(btw));
+  check('…W2 H4: no NOW in a direct conversation: who they are (STANCE RIVAL), their acts, then what is between you', !/^NOW/.test(side) && !$(k, '.mw-ctx [data-now]') && /^DIRECT/.test(side) && /STANCE ?RIVAL/.test(side) && !!$(k, '.mw-ctx [data-rival="1"]') && !!$(k, '.mw-ctx [data-between]'), side.slice(0, 240));
+  k.__TAURI__.core.invoke('open_console_window', {}); /* (a mark: RESPOND from LAST opens the Console on the raid) */
+  await click(k, $(k, '.mw-ctx [data-between] [data-last] a'), 60);
+  check('…W2 H4: LAST\'s RESPOND opens the Console on that raid', calls(k, 'open_console_window').pop().args.route === 'armada/raids/planet/2-223');
   const t = await win({ hash: '#comms/dm/1-61' });
+  await settle(t, 150);
   check('a guild-mate\'s conversation stays in the player theme, no RIVAL', $(t, '.mw-talk').classList.contains('sui-theme-player') && !/RIVAL/.test(words($(t, '.mw-talk .mw-head'))));
+  check('A2: with nothing between you (no raid either way, no attacks), BETWEEN YOU is absent', !$(t, '.mw-ctx [data-between]') && !/BETWEEN YOU/.test(words($(t, '.mw-ctx'))), words($(t, '.mw-ctx')).slice(0, 200));
 }
 
 /* ── #10: a raid on a planet of yours puts RESPOND in its room; a guild-mate's does not ── */
@@ -305,7 +315,7 @@ const withRooms = (...extra) => ({ matrix_rooms: a => JSON.parse(JSON.stringify(
   check('#16 a short name is one line with its count', cl.querySelector('.mw-name').classList.contains('mw-one') && !!cl.querySelector('.sui-badge'));
   await go(w, room('cluster'));
   const og2 = $(w, '.mw-list [data-room="' + rid('ops') + '"]'), ln = $(w, '.mw-list [data-room="' + rid('kilgore') + '"]');
-  check('#16 …a long one with unread is drawn without its count (the rail carries it), amber when it named you; only a name too long for the column wraps', !og2.querySelector('.sui-badge') && og2.querySelector('.mw-name').classList.contains('mw-one') && !cls(og2.querySelector('.mw-name'), 'primary') && !cls(og2.querySelector('.mw-name'), 'hint') /* r6 R6-10: unread is bright (not hint), never teal: teal is a guild-mate */ && !ln.querySelector('.sui-badge') && cls(ln.querySelector('.mw-name'), 'warning') && !ln.querySelector('.mw-name').classList.contains('mw-one'), og2.outerHTML.slice(0, 200));
+  check('#16 / r3 C1 …a long one with unread keeps its count at the right (the owner saw none), "@" teal when it named you; only a name too long for the column wraps', words(og2.querySelector('.mw-unread-n')) === '4' && og2.querySelector('.mw-name').classList.contains('mw-one') && !cls(og2.querySelector('.mw-name'), 'primary') && !cls(og2.querySelector('.mw-name'), 'hint') /* r6 R6-10: unread is bright (not hint), never teal: teal is a guild-mate */ && !!ln.querySelector('.mw-at-n') && !cls(ln.querySelector('.mw-name'), 'warning') && !ln.querySelector('.mw-name').classList.contains('mw-one'), og2.outerHTML.slice(0, 200));
   /* #21 EARLIER rides in the first day divider */
   const dv = $(w, '.mw-talk [data-earlier]');
   check('#21 EARLIER rides in the first day\'s divider: one header, not two', !!dv && /^EARLIER·/.test(words(dv)) && !$$(w, '.mw-talk .ln').some(l => words(l) === 'EARLIER'), dv && words(dv));
@@ -314,7 +324,7 @@ const withRooms = (...extra) => ({ matrix_rooms: a => JSON.parse(JSON.stringify(
   /* #23 each room's own people */
   const t = await win({ hash: room('trade') });
   await settle(t, 150);
-  check('#23 a room\'s people are its own (matrix_members for the open room)', last(t, 'matrix_members').args.roomId === rid('trade') && /HERE · 3/.test(words($(t, '.mw-ctx [data-people]'))) && !$(t, '[data-nick="1-61"]'), words($(t, '.mw-ctx [data-people]')));
+  check('#23 a room\'s people are its own (matrix_members for the open room)', last(t, 'matrix_members').args.roomId === rid('trade') && /HERE · 2/.test(words($(t, '.mw-ctx [data-people]'))) && !$(t, '[data-nick="1-61"]'), words($(t, '.mw-ctx [data-people]')));
   /* #8 only glyphs the pixel face draws */
   const K = w.Kit;
   check('#8 K.up draws only what the face has: straight apostrophes, ~ for ≈, a count 3× as 3 TIMES; ranges through K.range (A TO B)', K.up('Sable\u2019s offer') === "SABLE'S OFFER" && K.up('raiding · \u2248 1 min') === 'RAIDING · ~1 MIN' && K.up('raided you 3\u00d7') === 'RAIDED YOU 3 TIMES' && K.up('Kilgore Crabla \u2013 Guild') === 'KILGORE CRABLA \u2013 GUILD' && K.up('\u00d71') === '\u00d71' && K.range('250 W', '3.2 KW') === '250 W TO 3.2 KW');
@@ -343,7 +353,7 @@ const withRooms = (...extra) => ({ matrix_rooms: a => JSON.parse(JSON.stringify(
   check('10x what a row is besides its name is on its title (read on hover), the same on the name; the headers are quiet (hint, small)', /2-8812/.test(row('ash').title) && /INVITED · FROM TERN/.test(row('war').title) && row('ash').querySelector('.mw-name').title === row('ash').title && !row('ash').querySelector('.mw-meta') && $$(w, '.mw-list .mw-cat .mw-cat-name').length >= 3);
   /* The room's context: NOW, who is here by rank with their faces, the topic, the pins. */
   const ctx = $(w, '.mw-ctx'), order = $$(w, '.mw-ctx .mw-fit > .sx-sec').map(s => s.dataset.now ? 'NOW' : s.dataset.people ? 'PEOPLE' : s.dataset.roomTopic ? 'TOPIC' : /^PINNED/.test(s.textContent) ? 'PINS' : '?');
-  check('10x the room\'s context: NOW, who is here by rank, the pins (r2 N11: the topic is said once, in the head)', order.join(' ') === 'NOW PEOPLE PINS' && !$(w, '.mw-ctx [data-room-topic]'), order.join(' ') + ' ' + words(ctx).slice(0, 200));
+  check('10x / r3 A1 the room\'s context: NOW, the pins, who is here (r2 N11: the topic is said once, in the head)', order.join(' ') === 'NOW PINS PEOPLE' && !$(w, '.mw-ctx [data-room-topic]'), order.join(' ') + ' ' + words(ctx).slice(0, 200));
   check('10x …each person with a face and a presence dot', $$(w, '.mw-ctx .mw-nick').every(n => !!n.querySelector('.pp')) && /\.mw-nick > \.pp, body\[data-window="messages"\] \.mw-nick > a > \.pp \{ width: calc\(32 \* var\(--mw-px\)\)/.test(block));
   const o = await win({ hash: room('ash'), width: 960 }); await settle(o, 150);
   check('10x an object\'s room has no TOPIC section either', !$(o, '.mw-ctx [data-room-topic]'));
@@ -361,7 +371,7 @@ const withRooms = (...extra) => ({ matrix_rooms: a => JSON.parse(JSON.stringify(
   check('10x a rival is never offered INVITE', !$(k, '.mw-ctx [data-do] [data-act="invite"]') && !!$(k, '.mw-ctx [data-do] [data-act="send"]'));
   await click(k, $(k, '.mw-ctx [data-do] [data-act="send"]'), 250);
   const kt = [...k.document.querySelectorAll('.sx-float')].pop();
-  check('r4 R4-5: a rival\'s name in the person card is red; NOW says RAID ON GUILD in their room too (one name for one raid)', !!k.document.querySelector('.mw-ctx .ms-who .sui-text-destructive') && !/THEIR RAID/.test(k.document.querySelector('.mw-ctx').textContent) && /RAID ON GUILD/.test(k.document.querySelector('.mw-ctx [data-now]').textContent), k.document.querySelector('.mw-ctx').textContent.slice(0, 200));
+  check('r4 R4-5: a rival\'s name in the person card is red; their room has no NOW (W2 H4) and never says THEIR RAID', !!k.document.querySelector('.mw-ctx .ms-who .sui-text-destructive') && !/THEIR RAID/.test(k.document.querySelector('.mw-ctx').textContent) && !k.document.querySelector('.mw-ctx [data-now]'), k.document.querySelector('.mw-ctx').textContent.slice(0, 200));
   check('r3 R3-3: the SEND ticket to a rival draws their name in rival red on its TO row, never our teal', !!kt && kt.querySelector('.ms-send-to').dataset.stance === 'destructive' && !!kt.querySelector('.ms-send-to .sui-text-destructive') && !kt.querySelector('.ms-send-to .sui-text-primary'), kt && kt.querySelector('.ms-send-to').outerHTML);
 }
 
@@ -373,7 +383,7 @@ const withRooms = (...extra) => ({ matrix_rooms: a => JSON.parse(JSON.stringify(
   const head = $(k, '.mw-talk .mw-head'), ch = label(k, 'Challenge KESTREL');
   check('R2 #1 the head\'s CHALLENGE repeats ACTIONS ▸ CHALLENGE: drawn only while the context column is folded', !!ch && ch.classList.contains('mw-act-dup') && /\.mw-frame:not\(\.mw-no-ctx\):not\(\.mw-wide\) \.mw-act-dup \{ display: none; \}/.test(block));
   check('R2 #1 the name and topic wrap in their own part (min-width 0, the acts never shrink): nothing is drawn under the acts', /\.mw-head-left \{ display: flex; flex-direction: column;[^}]*flex: 1 1 auto; min-width: 0;/.test(block) && /\.mw-head > \.sui-screen-nav-right \{ flex: none; \}/.test(block) && /\.mw-head \.mw-topic \{ display: block;[^}]*white-space: normal/.test(block) && !head.querySelector('[data-topic]').classList.contains('el'));
-  check('R2 #1 an id in the topic is one piece (.sx-id), and the topic says it whole', words(head.querySelector('[data-topic]')) === '1-88 · [CW] · RIVAL · RAIDING OYMOP MAJOR' && [...head.querySelectorAll('[data-topic] .sx-id')].some(x => x.textContent === '1-88'), words(head.querySelector('[data-topic]')));
+  check('R2 #1 an id in the topic is one piece (.sx-id), and the topic says it whole', words(head.querySelector('[data-topic]')) === '1-88 · [CW] · RIVAL' && [...head.querySelectorAll('[data-topic] .sx-id')].some(x => x.textContent === '1-88'), words(head.querySelector('[data-topic]')));
   const s = await win({ hash: room('kestrel'), width: 1000, small: true });
   await settle(s, 200);
   const sh = $(s, '#workspace'), fold = label(s, 'Show their profile');
@@ -383,7 +393,8 @@ const withRooms = (...extra) => ({ matrix_rooms: a => JSON.parse(JSON.stringify(
   await click(s, label(s, 'Hide their profile'), 120);
   check('R2 #16 …closed', sh.classList.contains('mw-no-ctx'));
   const g = await win({ hash: room('guild'), width: 1000, small: true });
-  check('R2 #16 a room folds who is here behind PEOPLE', !!label(g, 'Show who is here') && label(g, 'Show who is here').querySelector('.mw-act-word').textContent === 'PEOPLE');
+  const foldOf = (w0, l) => $$(w0, 'a').find(a => (a.getAttribute('aria-label') || '').startsWith(l));
+  check('R2 #16 / W2 H5 a room folds its column behind the head\'s toggle, named for what needs you: NOW with the count in yellow while something does', !!foldOf(g, 'Show who is here') && foldOf(g, 'Show who is here').querySelector('.mw-act-word').textContent === 'NOW' && foldOf(g, 'Show who is here').querySelector('.mw-fold-n.sui-mod-warning') && /· \d+ NOW$/.test(foldOf(g, 'Show who is here').getAttribute('aria-label')), foldOf(g, 'Show who is here') && foldOf(g, 'Show who is here').outerHTML.slice(0, 300));
   const wg = await win({ hash: room('wing'), width: 1000 });
   await settle(wg, 150);
   const acts = $$(wg, '.mw-talk [data-kind="event"]');
@@ -411,12 +422,12 @@ const withRooms = (...extra) => ({ matrix_rooms: a => JSON.parse(JSON.stringify(
   check('R3 N7 …muted, it is pressed (SUI active) and says MUTED on its solid badge, which never drops', muted.getAttribute('aria-pressed') === 'true' && muted.classList.contains('sui-mod-active') && !!muted.querySelector('.sui-badge.sui-mod-solid') && !muted.querySelector('.mw-act-word'));
   /* N10: the fold act shows it is pressed */
   const s = await win({ hash: room('guild'), width: 1000, small: true });
-  await click(s, label(s, 'Show who is here'), 120);
-  check('R3 N10 PEOPLE / PROFILE wears SUI\'s active look while its column is open', label(s, 'Hide who is here').classList.contains('sui-mod-active') && /\.mw-head a\.mw-act\.sui-mod-active \{ color: var\(--accent-primary-active\); border-bottom: 2px solid var\(--accent-primary-active\);/.test(block));
+  await click(s, $$(s, 'a').find(a => (a.getAttribute('aria-label') || '').startsWith('Show who is here')), 120);
+  check('R3 N10 PEOPLE / PROFILE wears SUI\'s active look while its column is open', $$(s, 'a').find(a => (a.getAttribute('aria-label') || '').startsWith('Hide who is here')).classList.contains('sui-mod-active') && /\.mw-head a\.mw-act\.sui-mod-active \{ color: var\(--accent-primary-active\); border-bottom: 2px solid var\(--accent-primary-active\);/.test(block));
   /* N8: the fit rule */
   const src = read('frontend/console/messages-window.js');
   check('R3 N8 / R4-11 the head keeps its name on one line where it can: the acts\' words drop first (also when the topic would wrap), then the name steps down to 16, then 12, and only then wraps', /nav\.classList\.add\('mw-head-small'\);\s*if \(bad\(\)\) \{\s*nav\.classList\.remove\('mw-head-small'\); nav\.classList\.add\('mw-terse'\);\s*if \(crowded\(\)\) nav\.classList\.add\('mw-head-small'\);\s*if \(crowded\(\)\) nav\.classList\.add\('mw-head-smaller'\);/.test(src) && /\.mw-head\.mw-head-small \.mw-head-name \{ font-size: max\(8px, calc\(16px \/ var\(--mw-step\)\)\)/.test(block));
-  check('R3 a member count in the topic never splits from its number', !!$(g, '.mw-head [data-topic] .sx-id') && $(g, '.mw-head [data-topic] .sx-id').textContent === '5,078 MEMBERS');
+  check('R3 a member count in the topic never splits from its number', !!$(g, '.mw-head [data-topic] .sx-id') && $(g, '.mw-head [data-topic] .sx-id').textContent === '4 HERE');
 }
 
 /* ── Round 4 (review_10x_r3): the head's last fit step, separators that never dangle, the bar after a chip ── */
@@ -427,10 +438,13 @@ const withRooms = (...extra) => ({ matrix_rooms: a => JSON.parse(JSON.stringify(
   await settle(k, 200);
   const tp = $(k, '.mw-head [data-topic]');
   const glued = [...tp.querySelectorAll('.mw-glue')], texts = [...tp.childNodes].filter(n => n.nodeType === 3).map(n => n.nodeValue);
-  check('R3-10 / R4-12 / N3 a separator rides in a glue with what follows it (no line ends on "·"); one that would start a line is hidden by the shared pass (ChatCards.dots), its word held at the line start', glued.length === 3 && glued.every(g => g.firstChild.classList.contains('mw-dot') && /^\u00b7\u00a0$/.test(g.firstChild.textContent)) && tp.querySelectorAll('.mw-dot').length === 3 && /\.mw-topic \.mw-glue \{ white-space: nowrap; \}/.test(block) && /\.mw-topic \.mw-dot-off \{ display: none; \}/.test(block) && /ChatCards\.dots\(topic, '\.mw-dot', 'mw-dot-off', 'cc-break'\)/.test(src), tp.innerHTML);
-  check('R3-7 a place in the topic is one whole piece with its verb ("RAIDING OYMOP MAJOR" never splits)', [...tp.querySelectorAll('.sx-id')].some(x => x.textContent === 'RAIDING OYMOP MAJOR') && words(tp) === '1-88 · [CW] · RIVAL · RAIDING OYMOP MAJOR', words(tp));
+  check('R3-10 / R4-12 / N3 a separator rides in a glue with what follows it (no line ends on "·"); one that would start a line is hidden by the shared pass (ChatCards.dots), its word held at the line start', glued.length === 2 && glued.every(g => g.firstChild.classList.contains('mw-dot') && /^\u00b7\u00a0$/.test(g.firstChild.textContent)) && tp.querySelectorAll('.mw-dot').length === 2 && /\.mw-topic \.mw-glue \{ white-space: nowrap; \}/.test(block) && /\.mw-topic \.mw-dot-off \{ display: none; \}/.test(block) && /ChatCards\.dots\(topic, '\.mw-dot', 'mw-dot-off', 'cc-break'\)/.test(src), tp.innerHTML);
+  /* (W2 H4: their raid on YOU is said in BETWEEN YOU while the column shows; folded, the head says it, one whole piece.) */
+  const kf = await win({ hash: room('kestrel'), width: 1000, small: true }); await settle(kf, 200);
+  const tpf = $(kf, '.mw-head [data-topic]');
+  check('R3-7 a place in the topic is one whole piece with its verb ("RAIDING OYMOP MAJOR" never splits) — said in the head while the column is folded', [...tpf.querySelectorAll('.sx-id')].some(x => x.textContent === 'RAIDING OYMOP MAJOR') && words(tpf) === '1-88 · [CW] · RIVAL · RAIDING OYMOP MAJOR' && words(tp) === '1-88 · [CW] · RIVAL', words(tpf) + ' / ' + words(tp));
   const g = await win({ hash: room('guild'), width: 1000 });
-  check('R3-10 …and in a room\'s topic ("GUILD CHANNEL" then "· 5,078 MEMBERS" whole)', words($(g, '.mw-head [data-topic] .mw-glue')) === '\u00b7 5,078 MEMBERS');
+  check('R3-10 …and in a room\'s topic ("GUILD CHANNEL" then "· 4 HERE" whole)', words($(g, '.mw-head [data-topic] .mw-glue')) === '\u00b7 4 HERE');
   check('R3-12 / R5-14 the bar never touches the previous row\'s chip: it sits at its own row\'s top, in the free margin no chip reaches', /\.ms-tools \{[^}]*top: 0;/.test(block) && !/\.ms-first > \.ms-tools \{/.test(block) && !/cc-unit:first-child\) > \.ms-tools/.test(block));
 }
 
@@ -455,7 +469,11 @@ const withRooms = (...extra) => ({ matrix_rooms: a => JSON.parse(JSON.stringify(
   const k = await win({ hash: room('kestrel'), width: 1000, small: true });
   await settle(k, 250);
   const fold = label(k, 'Show their profile');
-  check('R5-13 folded away, the PROFILE act carries a yellow count of what is live now (the NOW box\'s raids)', !!fold && !!fold.querySelector('.mw-fold-n.sui-mod-warning') && +fold.dataset.live >= 1 && /RAIDS? NOW/.test(fold.title) && /^\d+$/.test(fold.querySelector('.mw-fold-n').textContent), fold && fold.outerHTML.slice(0, 300));
+  /* W2 H4: a direct conversation has no NOW; folded, its head says their raid on you, and PROFILE carries no count. */
+  check('R5-13 / W2 H4 folded away, a person\'s PROFILE act opens their column; what they raid now is said in the head while it is folded', !!fold && !fold.querySelector('.mw-fold-n') && fold.querySelector('.mw-act-word').textContent === 'PROFILE' && /RAIDING OYMOP MAJOR/.test(words($(k, '.mw-head [data-topic]'))), fold && fold.outerHTML.slice(0, 300));
+  const gf = await win({ hash: room('guild'), width: 1000, small: true }); await settle(gf, 300);
+  const ff = $$(gf, 'a').find(a => (a.getAttribute('aria-label') || '').startsWith('Show who is here'));
+  check('R5-13 / W2 H5 folded away, a channel\'s act says NOW with a yellow count of what needs you there', !!ff && !!ff.querySelector('.mw-fold-n.sui-mod-warning') && +ff.dataset.live >= 1 && / NOW$/.test(ff.title) && ff.querySelector('.mw-act-word').textContent === 'NOW', ff && ff.outerHTML.slice(0, 300));
   const src = read('frontend/console/room-messages.js');
   check('R5-1 the bar holds three acts at most (react, reply, the menu), so its margin is three buttons wide; THREAD is in the menu', !/'combat-log', 'Thread from '/.test(src) && /items\.push\(K\.link\('THREAD'/.test(src));
 }
@@ -469,20 +487,18 @@ const withRooms = (...extra) => ({ matrix_rooms: a => JSON.parse(JSON.stringify(
   const a1 = $(g, '[data-event="$g1"] .ms-author');
   check('R6-3 …the rank tag is on the author\'s title, so dropping it loses nothing', !!a1 && /\[OH\]$/.test(a1.title) && !!$(g, '[data-event="$g1"] .ms-head > .ms-tag'), a1 && a1.title);
   check('R6-12 the hover bar is sized like the rest of the chrome (20-px buttons with the window\'s own icons), inside a 64-px margin, so it scales with the window', /a\.ms-tool \{[^}]*width: 20px; height: 20px;/.test(block) && !/\.ms-tools \{ --icon-sm/.test(block));
-  check('R6-13 the fold count shows only while folded, and counts only our trouble (never our own raid)', /\.mw-frame:not\(\.mw-no-ctx\) \.mw-fold-n \{ display: none; \}/.test(block) && /\(rows \|\| \[\]\)\.filter\(r => r\.our_side !== 'attacker'\)\.length/.test(read('frontend/console/messages-window.js')));
+  check('R6-13 the fold count shows only while folded, and counts only our trouble (never our own raid)', /\.mw-frame:not\(\.mw-no-ctx\) \.mw-fold-n \{ display: none; \}/.test(block) && /const urgent = items\.filter\(i => i\.urgent\)\.length;/.test(read('frontend/console/messages-window.js')) && /urgent: r\.our_side !== 'attacker'/.test(read('frontend/console/messages-window.js')));
   check('R6-6 / N3 an event line\'s "·" that would start a line is hidden by the shared pass, its word held at the line start (no indent, no reflow)', /ChatCards\.dots\(n, '\.ms-dot', 'ms-dot-off', 'cc-break'\)/.test(src) && /\.ms-act \.ms-dot-off \{ display: none; \}/.test(block) && /\.ms-glue\.cc-break::before, body\[data-window="messages"\] \.mw-glue\.cc-break::before \{ content: '\\A'; white-space: pre; \}/.test(block));
 }
 
 /* ── Round 8 (review_10x_r7): one NOW list, act names kept, every run timed, the whole quote ── */
 {
   const src = read('frontend/console/messages-window.js'), rm = read('frontend/console/room-messages.js');
-  check('R7-4 the folded count is exactly NOW\'s rows for this conversation, less our own raids (one list for both)', /function nowRows\(raids, room, pid\)/.test(src) && /const rows = nowRows\(raids, room, pid\);\s*foldCount\(null, rows\);/.test(src) && /foldCount\(fold, nowRows\(st\.raids, room, pid\)\)/.test(src) && /\(rows \|\| \[\]\)\.filter\(r => r\.our_side !== 'attacker'\)\.length/.test(src));
+  check('R7-4 / W2 the folded count is exactly what NOW drew as needing you (less our own raids): one count, set by NOW, kept for the head', /const finish = \(n, node\) => \{ if \(room && !pid\) st\.nowN\.set\(room\.room_id, n\); if \(!pid\) foldCount\(null, n\);/.test(src) && /foldCount\(fold, st\.nowN\.get\(room\.room_id\) \|\| 0\)/.test(src));
   const t = await win({ hash: room('tern'), width: 1000, small: true });
   await settle(t, 250);
-  const raids = (t.__FIX__.mcp_raids && (typeof t.__FIX__.mcp_raids === 'function' ? t.__FIX__.mcp_raids({}) : t.__FIX__.mcp_raids)) || {};
-  const want = ((raids.raids) || []).filter(r => r && r.live && /^2-\d{1,9}$/.test(r.planet_id || '') && (r.attacker === '1-61' || r.defender === '1-61')).slice(0, 4).filter(r => r.our_side !== 'attacker').length;
   const fold = label(t, 'Show their profile');
-  check('R7-4 …TERN folded: the PROFILE count matches what TERN\'s NOW holds', !!fold && want >= 1 && String(want) === (fold.dataset.live || ''), 'want ' + want + ' got ' + (fold && fold.dataset.live));
+  check('R7-4 / W2 H4 …TERN folded: a person\'s PROFILE act carries no NOW count (a direct conversation has no NOW)', !!fold && !fold.dataset.live && !fold.querySelector('.mw-fold-n'), fold && fold.outerHTML.slice(0, 200));
   check('R7-7 the act names give way only when the name\'s first step down is not enough (or the topic would take a third line; a second topic line comes first)', /const bad = \(\) => crowded\(\) \|\| lines\(topic\) > 2;/.test(src) && /if \(bad\(\)\) \{\s*nav\.classList\.add\('mw-head-small'\);/.test(src));
   check('R7-13 the header\'s map act is named by the planet\'s name once known', /mapAct\.setAttribute\('aria-label', said\(\)\)/.test(src));
   check('R7-10 every event run carries its time (a run of one kind too; real r1 M4: the days it spans when it crosses days)', /\+ \(names\.length > 4 \? ' \+' \+ \(names\.length - 4\) : ''\) \+ ' · ' \+ runWhen\(run\);/.test(rm) && /const runWhen = run => \{ const a = dayOf\(run\[0\]\.ts\), b = dayOf\(run\[run\.length - 1\]\.ts\); return a === b \? hhmm\(run\[run\.length - 1\]\.ts\) : a \+ ' TO ' \+ b; \};/.test(rm));
@@ -495,7 +511,7 @@ const withRooms = (...extra) => ({ matrix_rooms: a => JSON.parse(JSON.stringify(
 /* ── Round 9 (review_10x_r8): the count NOW draws, the id beside the person, the caret with its word, dots that keep their place ── */
 {
   const css = read('frontend/console/kit.css'), block = css.slice(css.indexOf('/* ── Messages window')), src = read('frontend/console/messages-window.js');
-  check('R7-4 (rest) NOW sets the folded count from the rows it draws, every time it draws (its people may arrive after the head)', /foldCount\(null, rows\);/.test(src));
+  check('R7-4 (rest) NOW sets the folded count from the rows it draws, every time it draws (its people may arrive after the head)', /if \(!pid\) foldCount\(null, n\);/.test(src));
   const k = await win({ hash: room('kestrel'), width: 1000 });
   await settle(k, 200);
   check('R8-3 the person\'s id sits beside the person, first in the topic, never after a place', /^1-88 · /.test(words($(k, '.mw-head [data-topic]'))));

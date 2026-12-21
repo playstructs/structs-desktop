@@ -58,6 +58,7 @@
     { c: '/rally', arg: '[PLANET]', optional: true, say: 'Rally the guild to it', g: 'GAME', when: 'rally' },
     { c: '/challenge', arg: 'PLAYER', say: 'Battle them in the simulator', g: 'GAME' },
     { c: '/raid', arg: '[PLANET]', optional: true, say: 'Plan a raid on it', g: 'GAME' },
+    { c: '/report', arg: '[PLANET OR PLAYER]', optional: true, say: 'Post your latest result', g: 'GAME', alias: ['/share'], when: 'joined' },
     { c: '/attach', arg: '[NAME OR ID]', optional: true, say: 'Attach an object', g: 'GAME', alias: ['/ref'] },
     { c: '/mute', arg: '', say: 'Mute or unmute this room', g: 'ROOM', when: 'joined' },
     { c: '/pin', arg: '', say: 'Pin the last message', g: 'ROOM', when: 'pin' },
@@ -82,6 +83,9 @@
   /* Alpha's unit after a field: grams, in the game's small unit type, its case kept. */
   const gUnit = t => { const u = K.L('', t); u.append(K.el('small', 'sui-unit sx-g', 'g')); u.setAttribute('aria-label', 'grams'); return u; };
   const inp = (...a) => { const f = K.input(...a); f.style.minWidth = '0'; f.style.overflow = 'hidden'; f.field.style.minWidth = '0'; f.field.style.width = '100%'; f.field.style.boxSizing = 'border-box'; return f; };
+  /* E2: an image's file name that says nothing (a UUID, a hash, "image.png"): never printed. → bool */
+  const rawFile = body => { const b = String(body == null ? '' : body).trim(), stem = b.replace(/\.[A-Za-z0-9]{2,5}$/, ''); return !b || /^[0-9a-f]{8}(-?[0-9a-f]{4}){3}-?[0-9a-f]{12}$/i.test(stem) || /^[0-9a-f]{12,}$/i.test(stem) || (/^[A-Za-z0-9_-]{20,}$/.test(stem) && /\d/.test(stem)) || /^(image|img|photo|picture|clipboard|screenshot|pasted[ _-]?image)([ _-]?\d*)$/i.test(stem); };
+  const imageKind = body => { const x = (/\.([A-Za-z0-9]{2,5})$/.exec(String(body || '').trim()) || [])[1]; const k = x ? x.toUpperCase() : ''; return { JPG: 'JPEG', JPEG: 'JPEG', PNG: 'PNG', GIF: 'GIF', WEBP: 'WEBP', HEIC: 'HEIC', BMP: 'BMP', SVG: 'SVG' }[k] || ''; };
   const isLine = m => !!m && (m.local === 'note' || m.kind === 'event' || m.kind === 'guild_plan' || m.gone || (m.kind === 'notice' && m.body === 'message removed') || !!(m.work && m.work.kind !== 'offer') || !!(m.invite && m.invite.kind !== 'offer') || !!(m.power_ask && m.power_ask.kind === 'done'));
   const say = e => String((e && e.message) || e || 'Unavailable');
   const STALE_MS = 20000;
@@ -202,7 +206,7 @@
     const text = K.up(nameOf(name, pid, self));
     if (!PLAYER_ID.test(pid || '')) return el1(text, t);
     const a = K.el('a', 'el'); a.href = '#'; a.title = text; a.dataset.dossier = pid; a.setAttribute('aria-label', text + ', options');
-    put(a, K.L(text, t));
+    put(a, whole(K.L(text, t)));
     personDoor(a, pid, text);
     return a;
   }
@@ -387,7 +391,10 @@
   /* A label that may be cut by its box says its whole text (title and spoken name). */
   const el1 = (text, t) => { const l = K.L(text, t), full = String(text == null ? '' : text); l.classList.add('el'); l.title = full; if (full) l.setAttribute('aria-label', full); return l; };
   /* A name that is never cut: it wraps between words onto a second line. */
-  const wrap1 = (text, t) => { const l = K.L(text, t); l.classList.add('ms-wrap'); l.title = String(text == null ? '' : text); return l; };
+  /* (r3 B2) A word with a hyphen inside it (LORRAINE-HAMILTON, 2-8812) is one unbreakable piece: a line may break
+     between words, never at a name's or an id's hyphen. The words themselves are unchanged. */
+  const whole = l => { const t = l.textContent; if (!/\S-\S/.test(t) || l.children.length) return l; l.replaceChildren(...t.split(/(\s+)/).filter(x => x !== '').map(w => (/\S-\S/.test(w) ? K.el('span', 'ms-w', w) : document.createTextNode(w)))); return l; };
+  const wrap1 = (text, t) => { const l = whole(K.L(text, t)); l.classList.add('ms-wrap'); l.title = String(text == null ? '' : text); return l; };
   function divider(text, t) { const d = K.el('div', 'dv'); put(d, K.L(text, t || 'hint')); if (t === 'warning') d.style.color = 'var(--text-warning)'; return d; }
   /* People coming and going: one quiet line for a run of the same thing, each person named. */
   const whoOf = m => (m.self ? 'YOU' : nameOf(m.sender_name || pidOf(m.sender) || m.sender || '—', m.player_id || pidOf(m.sender)));
@@ -600,16 +607,22 @@
     return hub;
   }
   function speakAs(key) { hub.key = key; if (hub.as) return; try { localStorage.setItem('structs.console.speak-as', key); } catch (e) { /* private mode */ } }
+  /* An object the app answered nothing for is asked again, later each time: the app answers an object it does not know
+     and one whose read failed alike (absent: matrix_refs), so neither is taken as final. 30 s, 2 min, 10 min, then every
+     half hour; meanwhile it stays absent ({card: null}) and is drawn as such. A read that failed outright counts as a miss. */
+  const REF_RETRY = [30000, 120000, 600000, 1800000];
+  const refDue = id => { const r = hub.refs.get(id); if (!r) return true; if (r.card) return false; return Date.now() - (Number(r.at) || 0) >= REF_RETRY[Math.min(Math.max(1, Number(r.misses) || 1), REF_RETRY.length) - 1]; };
+  const refMiss = id => { const prev = hub.refs.get(id); if (prev && prev.card) return; hub.refs.set(id, { card: null, at: Date.now(), misses: ((prev && Number(prev.misses)) || 0) + 1 }); };
   async function refsFor(ids) {
-    const want = ids.filter(id => !hub.refs.has(id));
+    const want = [...new Set(ids)].filter(refDue);
     for (let i = 0; i < want.length; i += 8) {
       const chunk = want.slice(i, i + 8);
       try {
         const r = await S.objectSummaries(chunk), got = (r && r.refs) || [];
-        for (const id of chunk) { const card = got.find(c => c.id === id) || null; hub.refs.set(id, { card, at: Date.now() }); if (card && card.kind === 'player') learn(id, card.pfp_attrs);
+        for (const id of chunk) { const card = got.find(c => c.id === id) || null; if (card) hub.refs.set(id, { card, at: Date.now() }); else refMiss(id); if (card && card.kind === 'player') learn(id, card.pfp_attrs);
           /* Whose a planet is, for "<OWNER>'S PLANET" where it has no name of its own. */
           if (card && card.kind === 'planet' && card.owner && !card.planet_name && /^planet 2-\d{1,9}$/i.test(card.title || '') && K.places.setOwner) K.places.setOwner(id, card.owner.id, card.owner.name); }
-      } catch (e) { /* a row that cannot be read is not drawn */ }
+      } catch (e) { for (const id of chunk) refMiss(id); /* a row that cannot be read is not drawn (and is asked again later) */ }
     }
     return want.length;
   }
@@ -1432,15 +1445,35 @@
     const joined = () => !!(room && room.joined);
     const nav = o.nav || (h => Shell.go(h));
     const box = css(K.col(), { flex: '1', minHeight: '0', gap: 'var(--spacing-sm)', alignSelf: 'stretch' });
-    const top = K.col(), list = css(K.col(), { flex: '1', minHeight: '0', overflowY: 'auto', overflowX: 'hidden' }), under = K.col(); list.classList.add('sx-scroll-y', 'ms-log');
+    const top = K.col(), list = css(K.col(), { flex: '1', minHeight: '0', overflowY: 'auto', overflowX: 'hidden' }), under = K.col(); list.classList.add('sx-scroll-y', 'ms-log'); under.classList.add('ms-typing'); under.setAttribute('aria-live', 'polite');
     list.setAttribute('role', 'log'); list.setAttribute('aria-label', 'Messages');
     /* M7 (real-app r1): opening a room lands on its newest message and STAYS there while the rows below the first
        scroll grow (a card fitted, art loaded, a face read): the log is held at its foot as anything in it resizes,
        until the reader scrolls up; scrolling back down holds it again. Never while reading around one message. */
-    let pinned = true;
+    /* E1 (chat r3): #ORBITAL HYDRO opened at its top. The log's own scroll events cleared `pinned` even when the app had
+       moved it (a card fitting in the same frame as the jump to the foot left it short of the foot when the event fired),
+       and every redraw after that emptied the log, which puts a scroller back at its top, and never put it back. Now only
+       the reader's own hand (wheel, touch, a press on the log or its scrollbar) unpins it, and a redraw keeps the line
+       that was in view. A room with unread opens on its NEW line when that line is above the last screen (`landing`). */
+    let pinned = true, landing = null, handAt = 0;
     const atFoot = () => list.scrollHeight - list.scrollTop - list.clientHeight < 24;
-    list.addEventListener('scroll', () => { pinned = atFoot(); }, { passive: true });
-    const hold = () => { if (pinned && !at && alive() && !atFoot()) list.scrollTop = list.scrollHeight; };
+    const hand = () => { handAt = Date.now(); };
+    for (const ev of ['wheel', 'touchmove', 'pointerdown', 'keydown']) list.addEventListener(ev, hand, { passive: true });
+    list.addEventListener('scroll', () => {
+      if (atFoot()) { pinned = true; landing = null; return; }
+      /* Moved by the reader: unpinned (and no longer held on the NEW line). Moved by the app: held where it was put. */
+      if (Date.now() - handAt < 1500) { pinned = false; landing = null; }
+    }, { passive: true });
+    /* The NEW line near the top of the log; a NEW line already on the last screen lands on the foot instead. */
+    const placeNew = () => {
+      const dv = list.querySelector('[data-new]');
+      if (!dv) { landing = null; return false; }
+      const top = Math.max(0, list.scrollTop + dv.getBoundingClientRect().top - list.getBoundingClientRect().top - 8), max = list.scrollHeight - list.clientHeight;
+      if (top >= max - 1) { landing = null; list.scrollTop = list.scrollHeight; return true; }
+      list.scrollTop = top;
+      return true;
+    };
+    const hold = () => { if (at || !alive()) return; if (landing) { placeNew(); return; } if (pinned && !atFoot()) list.scrollTop = list.scrollHeight; };
     const grow = typeof ResizeObserver === 'function' ? new ResizeObserver(hold) : null;
     /* (And on timers: a window the system has hidden or paused delivers no resize notice, while its cards still fit
        themselves on timers of their own.) */
@@ -1459,7 +1492,11 @@
       onEscape: () => { if (reply || editing) { reply = editing = null; comp.setChip(); return true; } return false; },
       onRefs: (ids, why) => { if (o.thread || !ready) return; const c = carried(), own = ownObject(); if (why === 'sent') hub.carry = null; else carry(ids.concat(c && own && c.ids.includes(own) ? [own] : [])); routes(); },
     });
-    put(box, top, list, under, comp.node);
+    /* B1: SHARE — a result of yours the room has not seen (your raid that finished in the last hour), one quiet strip
+       above the line (never inside it): ChatCards draws it and says which result; SHARE posts its card, the close door
+       dismisses that result on this device. */
+    const shareSlot = K.col(); shareSlot.classList.add('ms-share');
+    put(box, top, list, shareSlot, under, comp.node);
     /* This conversation's own object is its subject, never an attachment to itself. */
     const ownObject = () => t.objectId || objectOf(room) || '';
     let ready = false;
@@ -1564,7 +1601,7 @@
       if (alive()) draw();
     }
     function media(m) {
-      const slot = K.col(), show = K.link('SHOW IMAGE', async () => {
+      const slot = K.col(), show = K.link('SHOW', async () => {
         fill(slot, K.loading('READING'));
         try {
           const r = await S.commsMedia(guild, m.mxc, 320);
@@ -1575,7 +1612,11 @@
           fill(slot, img);
         } catch (e) { if (alive()) fill(slot, K.failed(e)); }
       });
-      put(slot, show);
+      /* E2: what it is, never the file's raw name: IMAGE · GIF (the kind from the file's extension), then SHOW. */
+      const said = 'IMAGE' + (imageKind(m.body) ? ' \u00b7 ' + imageKind(m.body) : '');
+      show.setAttribute('aria-label', 'Show the image from ' + (whoOf(m) || 'a player'));
+      const l = line(K.ic('detected', 'sm', 'text-hint'), K.L(said, 'hint'), show); l.classList.add('ms-image'); l.dataset.image = imageKind(m.body) || 'image';
+      put(slot, l);
       return slot;
     }
 
@@ -1658,11 +1699,11 @@
       /* A battle message is its card: the words around its link say what the card says. */
       /* (A link to structs.app is only dropped where its battle card is drawn: a message that is only such a link with no
          card drew an author line over nothing — the bottom "YOU 17:25" of the owner's DM.) */
-      const wide = [], said = m.sim ? '' : K.gramsIn(String(m.body == null ? '' : m.body).trim(), { exact: true }), body = m.kind === 'emote' ? '* ' + whoOf(m) + ' ' + said : said;
+      const wide = [], said = m.sim || (m.mxc && rawFile(m.body)) ? '' : K.gramsIn(String(m.body == null ? '' : m.body).trim(), { exact: true }), body = m.kind === 'emote' ? '* ' + whoOf(m) + ' ' + said : said;
       /* (What it carries is drawn first: the rows decide whether its words are drawn at all.) */
       const { quote, out } = extras(m, wide), shown = m.mxc ? out.shift() : null;
       /* A message that is only ids is said by its rows alone (a bare id's body is not drawn). */
-      let text = m.ping || ((m.sim || m.invite || (m.power_ask && m.power_ask.kind === 'ask')) && room) || (m.kind !== 'emote' && cards.bare(m)) ? null : K.T(body || '');
+      let text = m.ping || (m.mxc && !said) || ((m.sim || m.invite || (m.power_ask && m.power_ask.kind === 'ask')) && room) || (m.kind !== 'emote' && cards.bare(m)) ? null : K.T(body || '');
       /* The words in the reading face, as typed, at a size meant for reading, in a block no wider than a line reads. */
       if (text) text.classList.add('ms-prose');
       if (text && m.kind === 'notice') text.style.color = 'var(--text-hint)';
@@ -1778,9 +1819,55 @@
       for (const m of out) m.replies = tally.get(m.event_id) || null;
       return out.concat(notes).sort((a, b) => a.ts - b.ts);
     }
+    /* C3: who is writing, in its own slot between the log and the line: the slot keeps its height whether anyone is
+       writing or not, so the log never moves when someone starts or stops. */
+    function paintTyping() {
+      const typing = room && hub.typing[room.room_id], said = typing && typing.length ? K.up(typing.slice(0, 2).map(n => nameOf(n)).join(', ')) + (typing.length > 2 ? ' +' + (typing.length - 2) : '') + (typing.length > 1 ? ' ARE WRITING' : ' IS WRITING') : '';
+      if (under.dataset.said === said && under.firstChild) return;
+      under.dataset.said = said;
+      fill(under, said ? K.L(said, 'hint') : K.el('span', 'sui-text-label ms-typing-none', '\u00a0'));
+      under.dataset.typing = said ? '1' : '0';
+    }
+    const shared = new Set();
+    let shareAsk = 0;
+    /* A result posted from here (SHARE, /report) lands in the log at once as its card (r3 M7), as a sent line echoes;
+       the room's own copy replaces it by its event id when sync brings it. */
+    function echoPost(r, frame) {
+      if (!r || !r.event_id || msgs.some(m => m.event_id === r.event_id)) return;
+      const me = speaker();
+      msgs.push({ event_id: r.event_id, ping: r.ping || Object.assign({ v: 1 }, frame), body: r.body || '', kind: 'text', self: true, sender: actor, sender_name: hub.selfName || me.name || 'YOU', player_id: me.id || undefined, ts: Date.now() });
+      pinned = true; landing = null; draw(); list.scrollTop = list.scrollHeight;
+    }
+    /* Where a result belongs (r3 M6): a guild channel, and the direct conversation with the other side of that raid. */
+    const shareHere = res => !!room && (room.section === 'local' || (room.section === 'direct' && !!res && [res.attacker, res.defender].includes(room.player_id)));
+    function paintShare() {
+      const ask = ++shareAsk;
+      if (o.thread || !joined() || !cards || typeof cards.report !== 'function' || !window.ChatCards || typeof window.ChatCards.shareStrip !== 'function') { shareSlot.replaceChildren(); delete shareSlot.dataset.key; return; }
+      Promise.resolve().then(() => cards.report()).then(res => {
+        if (!alive() || ask !== shareAsk) return;
+        if (!res || shared.has(res.key) || !shareHere(res)) { if (shareSlot.dataset.state !== 'sending') { shareSlot.replaceChildren(); delete shareSlot.dataset.key; } return; }
+        if (shareSlot.dataset.key === res.key && shareSlot.firstChild) return;
+        shareSlot.dataset.key = res.key; delete shareSlot.dataset.state;
+        fill(shareSlot, window.ChatCards.shareStrip(res, {
+          /* Shared once is shared: it is not offered again in any room (as a dismissed one is not). */
+          onShare: frame => { shareSlot.dataset.state = 'sending'; return S.postObjectMessage({ network: net, room, current: alive, ping: frame }).then(r => {
+            shared.add(res.key); if (cards.dismiss) cards.dismiss(res); delete shareSlot.dataset.state;
+            if (alive()) { echoPost(r, frame); shareSlot.replaceChildren(); delete shareSlot.dataset.key; }
+          }, e => { delete shareSlot.dataset.state; throw e; }); },
+          onDismiss: () => { shareSlot.replaceChildren(); delete shareSlot.dataset.key; paintShare(); },
+        }));
+      }).catch(() => {});
+    }
     function draw() {
       if (!alive()) return;
-      const stick = list.scrollHeight - list.scrollTop - list.clientHeight < 24;
+      const stick = atFoot() || (pinned && !at && !landing);
+      /* What the reader was looking at (the first line in view), so the redraw puts it back where it was. */
+      let anchor = null;
+      if (!stick && !landing && list.firstChild) {
+        const lt = list.getBoundingClientRect().top;
+        for (const c of list.children) { const r = c.getBoundingClientRect(); if (c.dataset && c.dataset.event && r.bottom > lt) { anchor = { id: c.dataset.event, dy: r.top - lt }; break; } }
+        if (!anchor) anchor = { foot: list.scrollHeight - list.scrollTop };
+      }
       list.replaceChildren();
       if (state === 'reading') put(list, skeleton(compact ? 4 : 6, true));
       else if (state === 'failed') put(list, K.failed(failure, loadTimeline));
@@ -1797,7 +1884,7 @@
           if (skip.has(m)) continue;
           const d = dayOf(m.ts);
           if (d !== day && !o.thread) { const dv = divider(d); if (earlier) { dv.prepend(earlier, K.L('·', 'hint')); dv.dataset.earlier = '1'; earlier = null; } put(list, dv); day = d; prev = null; }
-          if (newAt && m.event_id === newAt) { put(list, divider('NEW · ' + all.slice(all.indexOf(m)).filter(x => !x.self && !x.local).length, 'warning')); prev = null; }
+          if (newAt && m.event_id === newAt) { const nd = divider('NEW · ' + all.slice(all.indexOf(m)).filter(x => !x.self && !x.local).length, 'warning'); nd.dataset.new = '1'; put(list, nd); prev = null; }
           if (quietLine(m) && !(removed(m) && !quietLine(all[all.indexOf(m) + 1]))) {
             /* M4: a run of quiet lines (joins, leaves, the topic, removed messages) with no talk between them is ONE line,
                even across days: one divider before it, the days it spans in the line ("SEP 29 TO OCT 15"). The run ends
@@ -1822,10 +1909,14 @@
         /* Who has read your last line is said in a direct conversation only: in a channel it is noise (owner, 2026-12-18). */
         if (room && room.section === 'direct' && seen && last && seen.event_id === last.event_id && seen.names && seen.names.length) put(list, el1('SEEN BY ' + K.up(seen.names.slice(0, 3).map(n => nameOf(n)).join(', ')) + (seen.names.length > 3 ? ' +' + (seen.names.length - 3) : ''), 'hint'));
       }
-      const typing = room && hub.typing[room.room_id];
-      under.replaceChildren();
-      if (typing && typing.length) put(under, el1(K.up(typing.slice(0, 2).map(n => nameOf(n)).join(', ')) + (typing.length > 1 ? ' ARE WRITING' : ' IS WRITING'), 'hint'));
-      if (stick || (pinned && !at)) list.scrollTop = list.scrollHeight;
+      paintTyping();
+      if (landing && placeNew()) { /* held on the NEW line */ }
+      else if (stick) list.scrollTop = list.scrollHeight;
+      else if (anchor) {
+        const back = anchor.id ? list.querySelector('[data-event="' + String(anchor.id).replace(/["\\]/g, '') + '"]') : null;
+        if (back) list.scrollTop += back.getBoundingClientRect().top - list.getBoundingClientRect().top - anchor.dy;
+        else list.scrollTop = Math.max(0, list.scrollHeight - (anchor.foot || list.clientHeight));
+      }
       watchRows();
     }
 
@@ -2037,10 +2128,12 @@
         if (!alive()) return;
         learnAll(msgs);
         const me = msgs.find(m => m.self); if (me) hub.selfName = me.sender_name || hub.selfName;
-        state = 'ok'; draw(); list.scrollTop = list.scrollHeight;
+        /* Opened on its newest line, or on its NEW line when there is unread above the last screen (E1). */
+        pinned = true; landing = newAt && !at && !o.thread ? 'new' : null;
+        state = 'ok'; draw(); if (!landing || !placeNew()) list.scrollTop = list.scrollHeight;
         /* What the lines name is beside the room as soon as they are drawn (cards already read are not read again). */
         if (o.onRoom && room && !o.thread) o.onRoom(room, 'lines');
-        markRead(); unfurl();
+        markRead(); unfurl(); paintShare();
         if (at) { const n = list.querySelector('[data-event="' + String(at).replace(/["\\]/g, '') + '"]'); if (n && n.scrollIntoView) n.scrollIntoView({ block: 'center' }); }
       } catch (e) { if (!alive()) return; state = 'failed'; failure = say(e); draw(); }
     }
@@ -2089,7 +2182,7 @@
         if (msgs.some(m => m.event_id === r.event_id)) msgs = msgs.filter(m => m !== echo);
         else Object.assign(echo, { event_id: r.event_id, local: false, state: 'sent', sender: actor, kind: echo.kind === 'emote' ? 'emote' : 'text', thread_root: o.thread || undefined });
       } catch (e) { if (!alive()) return; echo.state = 'failed'; echo.error = say(e); }
-      draw(); list.scrollTop = list.scrollHeight;
+      pinned = true; landing = null; draw(); list.scrollTop = list.scrollHeight;
     }
     function submit(text, kind) {
       if (!kind) { hub.sent.push(text); if (hub.sent.length > 50) hub.sent.shift(); }
@@ -2102,7 +2195,7 @@
       const echo = { local: 'echo', event_id: '~' + (++lseq), body: text, ts: Date.now(), self: true, sender: actor, sender_name: hub.selfName || speaker().name || 'YOU', player_id: speaker().id || undefined, kind: kind === 'emote' ? 'emote' : 'text', state: 'sending',
         reply: reply ? { event_id: reply.event_id, sender: reply.sender, body: reply.body } : null };
       if (reply) { echo.reply_to = reply.event_id; echo.reply_sender = reply.sender_name; echo.reply_excerpt = clean(reply.body).slice(0, 80); }
-      reply = null; comp.setChip(); newAt = null;
+      reply = null; comp.setChip(); newAt = null; pinned = true; landing = null;
       msgs.push(echo);
       deliver(echo);
     }
@@ -2251,6 +2344,15 @@
         else if (c === '/raid') {
           const id = await planetArg(arg);
           if (window.ObjPages && typeof window.ObjPages.raidTicket === 'function') await window.ObjPages.raidTicket(null, id); else Shell.map(id);
+        } else if (c === '/report') {
+          /* B2: your latest result (or the one naming that planet or player) posted as its card, as SHARE posts it: the
+             result and its frame are ChatCards' (report / reportFor), posted as the ping ticket posts (a STATUS ping that
+             lands as the raid's chip). Nothing is signed: it is a message. */
+          if (!cards || typeof cards.report !== 'function') throw Error('Nothing to report yet.');
+          const res = arg && typeof cards.reportFor === 'function' ? await cards.reportFor(arg) : await cards.report({ latest: true });
+          if (!res || !res.frame) throw Error(arg ? 'No result naming ' + arg + '.' : 'Nothing to report yet.');
+          const posted = await S.postObjectMessage({ network: net, room, current: alive, ping: res.frame });
+          shared.add(res.key); if (cards.dismiss) cards.dismiss(res); echoPost(posted, res.frame); paintShare();
         } else if (c === '/mute') {
           const r = await S.commsMute({ network: net, roomId: room.room_id, before: !!room.muted, muted: !room.muted });
           room.muted = r.muted; note(r.muted ? 'Muted.' : 'Unmuted.'); if (o.onRoom) o.onRoom(room, 'mute');
@@ -2286,14 +2388,22 @@
           else { msgs.push(m); if (!m.self) fresh = true; }
         }
         msgs.sort((a, b) => a.ts - b.ts);
-        draw(); unfurl(); if (fresh && !o.thread) markRead();
+        draw(); unfurl(); paintShare(); if (fresh && !o.thread) markRead();
       } else if (name === 'matrix::edited') { const m = msgs.find(x => x.event_id === p.event_id); if (m) { m.body = p.body; m.edited = true; draw(); } }
       else if (name === 'matrix::redacted') { const m = msgs.find(x => x.event_id === p.event_id); if (m) { m.gone = true; m.body = 'message removed'; m.kind = 'notice'; draw(); } }
       else if (name === 'matrix::reactions') { const m = msgs.find(x => x.event_id === p.event_id); if (m) { m.reactions = p.reactions || []; draw(); } }
-      else if (name === 'matrix::typing') draw();
+      else if (name === 'matrix::typing') paintTyping();
       else if (name === 'matrix::seen') { seen = p.seen || null; draw(); }
     }, alive);
 
+    /* D2: Escape in the conversation, with nothing open to close (a reply, a picker, the palette, a ping take theirs
+       first), marks the room read: the NEW line goes and the log is at its newest. */
+    box.addEventListener('keydown', e => {
+      if (e.key !== 'Escape' || e.defaultPrevented || o.thread || at || !joined() || pinging || state !== 'ok') return;
+      e.preventDefault();
+      newAt = null; landing = null; pinned = true; marked = '';
+      markRead(); draw(); list.scrollTop = list.scrollHeight;
+    });
     subject();
     if (room && (joined() || at || o.thread)) loadTimeline(); else { state = 'ok'; draw(); unfurl(); }
     /* Saying you are writing: refreshed while you type, stopped when the field goes quiet or empties (matrix_typing). */
@@ -2307,7 +2417,7 @@
       if (Date.now() - typingAt > 8000) { typingTo = { guild, room: room.room_id, actor }; typingAt = Date.now(); typingSay(true); }
       typingQuiet = setTimeout(typingStop, 5000);
     });
-    return { node: box, focus: () => comp.field.focus(), ping: () => { if (pinging) { pinging = null; drawPing(); comp.field.focus(); } else openPing(null, ''); }, room: () => room,
+    return { node: box, focus: () => comp.field.focus(), cards: () => cards, msgs: () => msgs, ping: () => { if (pinging) { pinging = null; drawPing(); comp.field.focus(); } else openPing(null, ''); }, room: () => room,
       /* A draft handed over from elsewhere in the app: it lands in the field, after what is already written, and is never sent. */
       draft: text => { const v = comp.field.value; comp.field.value = (v ? v.replace(/\s*$/, '') + ' ' : '') + String(text || '') + ' '; comp.field.focus(); },
       attach: id => comp.attach(id), destroy() { typingStop(); dead = true; stop(); hub.viewing.delete(box); if (grow) grow.disconnect(); } };
@@ -2508,7 +2618,7 @@
     b.classList.add('ms-person'); b.dataset.person = pid;
     return b;
   }
-  function sideColumn(ctx, side, room, target, view, top) {
+  function sideColumn(ctx, side, room, target, view, top, tail) {
     side.replaceChildren();
     const guild = hub.key;
     if (target.playerId || (room && room.section === 'direct' && room.player_id)) {
@@ -2525,14 +2635,16 @@
       /* A rival is said in their colour, with the word. */
       if (rival(pid)) {
         s.classList.add('sx-bad'); s.dataset.rival = '1'; put(s.lastChild, K.kv('STANCE', 'RIVAL', 'destructive'));
-        const hit = rivals.attacks && rivals.attacks.get(pid);
+        /* (Where the window draws BETWEEN YOU, the count is said there, once.) */
+        const hit = !tail && rivals.attacks && rivals.attacks.get(pid);
         if (hit) { const h = css(K.tight(K.L('HIT YOU', 'hint'), K.sp(), K.L(hit + (hit === 1 ? ' TIME' : ' TIMES'), 'destructive')), { flexWrap: 'wrap', columnGap: 'var(--spacing-sm)' }); h.firstChild.style.flex = 'none'; h.dataset.hit = String(hit); put(s.lastChild, h); }
       }
       for (const r of (card && card.rows) || []) put(s.lastChild, reading(r, { rival: rival(pid) }));
       /* Then ONE stack of their acts (SEND ALPHA, ADD POWER, INVITE, CHALLENGE, GAME PROFILE). */
       const named = nameOf([card && card.title, room && room.name].find(n => n && n !== pid) || pid, pid);
-      put(side, s, personDo(pid, named, card));
-      if (!card) refsFor([pid]).then(n => { if (n && ctx.alive()) sideColumn(ctx, side, room, target, view, top); });
+      /* (Then the window's own sections that follow the acts: what the two of you have done to each other.) */
+      put(side, s, personDo(pid, named, card), tail ? tail() : null);
+      if (!card) refsFor([pid]).then(n => { if (n && ctx.alive()) sideColumn(ctx, side, room, target, view, top, tail); });
       return;
     }
     if (!room || !room.joined) return;
@@ -2934,6 +3046,9 @@
     speakRows, identities, roomName, roomHash, named, aboutOf, objectOf, objectName, quietOf, listed, liveOf, heardAt, talkAt, presenceOf, seenText,
     speaker, mineId, sideOf, sideTone, nameOf, idText, pp, face, who, el1, wrap1, iconBtn, line, divider, reading, refTitle, planetSaid, guildOf, homeRoom, twins, unreadTotal, routeOf,
     hidden: () => hide.on, say, enc, STALE_MS, QUIET_KEY,
+    /* How often a rival attacked one of yours (the war lists' grudges), for BETWEEN YOU. */
+    whole,
+    hitsBy: pid => (rivals.attacks && rivals.attacks.get(pid)) || 0,
   };
   window.ConsoleMessages = API;
 

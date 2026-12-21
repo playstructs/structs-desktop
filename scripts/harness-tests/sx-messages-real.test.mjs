@@ -149,12 +149,43 @@ const REAL = { real_scene: true };
   check('M7: the log and every row in it are watched for size', !!ro && [...log.children].every(c => ro.els.has(c)), ro ? ro.els.size + ' of ' + (log.children.length + 1) : 'no observer');
   H = 2600; ro.f([]);
   check('M7: a row that grows after the first scroll (a card fitted, art loaded) keeps the newest message in view', top === 2100, String(top));
-  top = 300; log.dispatchEvent(new w.Event('scroll'));
+  /* (The reader's own hand: a wheel turn, then the scroll it makes. A scroll with no hand on the log is the app's.) */
+  log.dispatchEvent(new w.Event('wheel')); top = 300; log.dispatchEvent(new w.Event('scroll'));
   H = 3000; ro.f([]);
   check('M7: …until the reader scrolls up: then growth leaves them where they are', top === 300, String(top));
   top = 2500; log.dispatchEvent(new w.Event('scroll'));
   H = 3300; ro.f([]);
   check('M7: back at the foot, it holds again', top === 2800, String(top));
+}
+
+/* ── E1 (chat r3) · #ORBITAL HYDRO opened at its top ────────────────────────────────────────────────────
+   The real cause: the log's own scroll event, fired for the app's jump to the foot while a card was still fitting
+   (short of the foot when it fired), unpinned the log; the next redraw (a face read, a line unfurled, someone writing)
+   emptied it — which puts a scroller at its top — and nothing put it back. Reproduced with a log that behaves as a
+   browser's does: emptying it drops scrollTop to 0. */
+{
+  const w = await open({ hash: room('guild'), before: w => { w.ResizeObserver = undefined; } });
+  const log = w.document.querySelector('#workspace .ms-log');
+  let top = 0, extra = 0;
+  const H = () => log.children.length * 40 + extra;
+  Object.defineProperty(log, 'scrollHeight', { configurable: true, get: H });
+  Object.defineProperty(log, 'clientHeight', { configurable: true, get: () => 120 });
+  Object.defineProperty(log, 'scrollTop', { configurable: true, get: () => top, set: v => { top = Math.max(0, Math.min(v, H() - 120)); } });
+  const empty = log.replaceChildren.bind(log);
+  log.replaceChildren = (...k) => { top = 0; return empty(...k); };
+  log.scrollTop = H(); log.dispatchEvent(new w.Event('scroll'));
+  check('E1: the room opens on its newest line', top === H() - 120 && top > 0, top + ' of ' + H());
+  /* A card fits in the same frame as the jump: the scroll event fires short of the foot, with no hand on the log. */
+  extra = 200; log.dispatchEvent(new w.Event('scroll'));
+  w.__EMIT__('matrix::timeline', { guild_id: '0-1', room_id: rid('guild'), messages: [{ event_id: '$late2', sender: '@1-61:' + HS, sender_name: 'Tern', player_id: '1-61', body: 'Still here.', kind: 'text', self: false, ts: Date.now() }] });
+  await settle(w, 30);
+  check('E1: a redraw after the app\'s own scroll still lands on the newest line (never back at the top)', top === H() - 120 && top > 0, top + ' of ' + H());
+  /* The reader scrolls up to read: a redraw keeps them where they were (not at the top, not at the foot). */
+  log.dispatchEvent(new w.Event('wheel')); top = 80; log.dispatchEvent(new w.Event('scroll'));
+  w.__EMIT__('matrix::typing', { guild_id: '0-1', room_id: rid('guild'), names: ['Tern'] });
+  w.__EMIT__('matrix::timeline', { guild_id: '0-1', room_id: rid('guild'), messages: [{ event_id: '$late3', sender: '@1-61:' + HS, sender_name: 'Tern', player_id: '1-61', body: 'And again.', kind: 'text', self: false, ts: Date.now() }] });
+  await settle(w, 30);
+  check('E1: reading above, a redraw keeps the reader\'s place', top > 0 && top < H() - 120, top + ' of ' + H());
 }
 
 {

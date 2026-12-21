@@ -34,6 +34,11 @@
   const AMBITS = ['space', 'air', 'land', 'water'];
   const BLOCK_SECS = 5.28;
   const SIM_STALE_MS = 7 * 86400000, SIM_FRESH_MS = 900000;
+  /* Reporting (chat r3 B): a raid's ending statuses that are a result (raid_view.rs TERMINAL_STATUSES less the void
+     one), how long a result is offered for, and the results dismissed on this device. */
+  const RAID_DONE = new Set(['raidSuccessful', 'attackerDefeated', 'attackerRetreated']), REPORT_MS = 3600000, DISMISSED = 'structs.console.report.dismissed';
+  function dismissedSet() { try { const v = JSON.parse(localStorage.getItem(DISMISSED) || '[]'); return new Set(Array.isArray(v) ? v : []); } catch (e) { return new Set(); } }
+  function dismissKey(key) { if (!key) return; const keep = [...dismissedSet()].filter(k => k !== key).concat(String(key)).slice(-60); try { localStorage.setItem(DISMISSED, JSON.stringify(keep)); } catch (e) { /* private mode */ } }
 
   /* ── What has been read: one entry a key, read again after its time, shared by every chip on screen ── */
   const memo = new Map();
@@ -99,7 +104,7 @@
     return p;
   }
   const sideTone = side => (side === 'them' ? 'destructive' : side === 'us' || side === 'mate' ? 'primary' : null);
-  const sideColor = side => (side === 'them' ? 'accent-destructive' : side === 'us' || side === 'mate' ? 'accent-primary' : 'accent-secondary');
+  const sideColor = side => (side === 'them' ? 'accent-destructive' : side === 'us' || side === 'mate' ? 'accent-primary' : side === 'warn' ? 'text-warning' : 'accent-secondary');
   function frame(size, side, label) {
     const s = el('span', 'cc-tile' + (side === 'them' ? ' cc-them' : ''));
     s.style.width = s.style.height = size + 'px';
@@ -155,7 +160,7 @@
     /* The id beside the name, unless the name already says it (as a whole id, never a prefix: 1-195 is not 1-1950). A short
        last word takes it in (PLANET 2-6100, one unbreakable piece), so it adds no line of its own; a long one does not
        (LORRAINE-HAMILTON 1-172 would be one piece too wide to wrap). */
-    if (id && !new RegExp('(^|[^\\w-])' + id.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&') + '(?![\\w-])').test(String(name || ''))) { const i = K.L(id, 'hint'), lastW = [...n.querySelectorAll('.cc-w')].pop(); i.classList.add('cc-id'); if (lastW && (lastW.textContent + ' ' + id).length <= 16) lastW.append(i); else put(t, i); }
+    if (id && !new RegExp('(^|[^\\w-])' + id.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&') + '(?![\\w-])').test(String(name || ''))) { const i = K.L(id, 'hint'), lastW = [...n.querySelectorAll('.cc-w')].pop(); i.classList.add('cc-id'); if (lastW && (lastW.textContent + ' ' + id).length <= 16) lastW.append(' ', i); else put(t, ' ', i); }
     return t;
   }
   /* The first `n` parts of a plan (its verb line); the rest goes under it on the card's button. */
@@ -168,10 +173,12 @@
     opts = opts || {};
     /* (Its name always says what it acts on: a one-word first part takes the next part with it — WATCH TALLOW.) */
     const parts = said(label).split(' · '), first = verbOf(label, opts.n), full = plain(K.up(opts.aria || (!/ /.test(first) && parts[1] && !opts.n ? first + ' ' + parts[1] : first)));
-    const word = first.split(' ')[0], b = K.btn('', 'secondary', act);
+    const word = opts.full ? first : first.split(' ')[0], b = K.btn('', 'secondary', act);
     b.classList.add('cc-verb'); b.setAttribute('aria-label', full); b.title = full;
     b.append(el('span', 'cc-verb-words', word));
     if (opts.key) b.dataset.act = opts.key;
+    /* (Kept for the side row, which says the same act as a link: see unit's side mode.) */
+    b.ccAct = act; b.ccWord = word;
     return b;
   }
   /* What each chain type is called, and its art where the app has no card for it (structs-webapp ObjectTypes; the
@@ -328,8 +335,11 @@
       for (const c of list) c.classList.toggle('cc-row-stack', stack);
       for (const c of list) if (rowBad(c)) c.classList.add('cc-row-small');
       /* (A ping is a call-out, louder and taller by design: it keeps its own height.) */
-      const chips = list.filter(c => c.classList.contains('cc-chip') && !c.classList.contains('cc-call')), tall = Math.max(0, ...chips.map(c => c.offsetHeight));
-      for (const c of chips) if (c.offsetHeight < tall) c.style.minHeight = tall + 'px';
+      /* Equal heights only within one message's run of chips (r3 M10): across the whole log one tall chip made every
+         closed chip as tall as it. */
+      const runs = new Map();
+      for (const c of list) { if (!c.classList.contains('cc-chip') || c.classList.contains('cc-call') || c.closest('.cc-now')) continue; const k = c.closest('.ms-msg, .cc-share') || c; if (!runs.has(k)) runs.set(k, []); runs.get(k).push(c); }
+      for (const chips of runs.values()) { const tall = Math.max(0, ...chips.map(c => c.offsetHeight)); for (const c of chips) if (c.offsetHeight < tall) c.style.minHeight = tall + 'px'; }
     }
     if (views.size) redots();
   }
@@ -426,7 +436,10 @@
      Opened, the same row heads the card (its second line says whose it is; the fold door sits in the verb slot, so the
      menu door does not move) and the card's body grows under it. */
   function unit(ctx, spec) {
-    const node = el('div', 'cc-unit');
+    /* spec.side (chat r3 W2): the side column's compact row — art · name on line 1 with the verb and the menu door at its
+       right, the reading on line 2; it never opens into its card and is never measured with the log (fitRows). */
+    const side = !!spec.side;
+    const node = el('div', 'cc-unit' + (side ? ' cc-now' : ''));
     if (spec.id) node.dataset.ref = spec.id;
     if (spec.card) node.dataset.card = spec.cardKind || spec.kind;
     node.dataset.kind = spec.kind;
@@ -453,11 +466,19 @@
          its name being the call. A name without one of its own keeps its noun (LORRAINE-HAMILTON'S PLANET): a possessive
          alone reads as cut off. */
       let nm = d.name;
-      /* (…and one named only by its kind and id — SUBSTATION 4-1 — is its id: the kind word says the rest.) */
-      if (d.kind && d.id && new RegExp('^' + d.kind + '\\s+' + String(d.id).replace(/[.*+?^${}()|[\]\\-]/g, '\\$&') + '$', 'i').test(String(nm).trim())) nm = d.id;
-      /* (…except where the name already ends with it — LORRAINE-HAMILTON'S PLANET: the kind is not said twice.) */
-      const said0 = d.kind && new RegExp("'S " + d.kind + '$', 'i').test(plain(String(nm || '')).trim());
-      put(main, title(nm, d.id, d.tone), readLine([d.kind && !said0 ? [d.kind, 'hint'] : null].concat(open ? sub : d.read || [])), open ? null : d.note || null);
+      /* (chat r3 E4: one with no name of its own — its id alone, or SUBSTATION 4-1 — is named by its kind and id,
+         SUBSTATION 4-1, and its reading does not say the kind again.) */
+      const idRe = d.id ? String(d.id).replace(/[.*+?^${}()|[\]\\-]/g, '\\$&') : '';
+      const bareName = !!(d.kind && d.id) && new RegExp('^(' + d.kind + '\\s+)?' + idRe + '$', 'i').test(String(nm || '').trim());
+      if (bareName) nm = d.kind; /* (title() puts the id beside it, quiet: SUBSTATION 4-1) */
+      /* (…and where the name already ends with it — LORRAINE-HAMILTON'S PLANET: the kind is not said twice.) */
+      const said0 = bareName || (d.kind && new RegExp("'S " + d.kind + '$', 'i').test(plain(String(nm || '')).trim()));
+      if (side) {
+        /* (The side row's name: each word whole — a hyphen never breaks it; a long name takes a second line between words,
+           at one size down the box.) */
+        const t = title(d.sideName || nm, d.sideName ? null : d.id, d.tone); t.classList.add('cc-side-name');
+        put(main, t, readLine(d.sideRead || [d.kind && !said0 ? [d.kind, 'hint'] : null].concat(d.read || [])));
+      } else put(main, title(nm, d.id, d.tone), readLine([d.kind && !said0 ? [d.kind, 'hint'] : null].concat(open ? sub : d.read || [])), open ? null : d.note || null);
       const slot = el('div', 'cc-slot sui-text-label'), acts = el('div', 'cc-acts');
       if (open) {
         const fold = el('a', 'door cc-door'); fold.href = '#'; fold.setAttribute('role', 'button'); fold.setAttribute('aria-label', 'Fold ' + plain(K.up(d.name || d.id || spec.kind)) + ' back to the row'); fold.setAttribute('aria-expanded', 'true');
@@ -465,15 +486,29 @@
         fold.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); u.toggle(false); });
         slot.append(fold);
         r.addEventListener('click', e => { if (e.target.closest('a,button,input,label')) return; u.toggle(false); });
+      } else if (side && d.verb && d.verb.ccAct) {
+        /* The side row's verb is the same act said as a link (a button's chrome would take half the narrow row). */
+        const b = d.verb, l = K.link(b.ccWord, () => { if (!l.hasAttribute('aria-disabled')) b.ccAct(); });
+        l.classList.add('cc-side-verb'); for (const k of ['aria-label', 'title']) if (b.getAttribute(k)) l.setAttribute(k, b.getAttribute(k));
+        if (b.dataset.act) l.dataset.act = b.dataset.act;
+        if (b.hasAttribute('aria-disabled')) K.disable(l, true);
+        put(slot, l);
       } else put(slot, d.verb || null);
-      put(acts, slot, spec.menu ? menuDoor(plain(K.up(d.door || [d.name || spec.kind, d.id && !String(d.name || '').includes(d.id) ? d.id : ''].filter(Boolean).join(' '))), menuToggle) : null);
-      put(r, d.tile, main, acts);
+      /* (The side row has no menu door: its one act is its verb; the rest are the timeline's and the room's.) */
+      put(acts, slot, spec.menu && !side ? menuDoor(plain(K.up(d.door || [d.name || spec.kind, d.id && !String(d.name || '').includes(d.id) ? d.id : ''].filter(Boolean).join(' '))), menuToggle) : null);
+      put(r, d.sideTile || d.tile, main, acts);
+      if (side) {
+        r.classList.add('cc-side-row');
+        /* The whole row is its act (where the spec names one), as a sidebar row opens what it names. */
+        if (spec.act) { r.classList.add('cc-opens'); r.addEventListener('click', e => { if (e.target.closest('a,button,input,label')) return; e.preventDefault(); spec.act(); }); }
+        fitDown(r, ['cc-side-small', 'cc-side-stack'], x => { const nm2 = x.querySelector('.cc-side-name'), rd = x.querySelector('.cc-read'), right = x.getBoundingClientRect().right + 1; return (!!nm2 && nm2.scrollWidth > nm2.clientWidth + 1) || (!!rd && [...rd.querySelectorAll('.sui-text-label')].some(l => l.getBoundingClientRect().right > right)); });
+      }
       return r;
     }
     u.paint = force => {
       /* An object read since this unit was drawn takes its place (an id the app could not draw, now known). */
       if (spec.swap && node.isConnected) { const n = spec.swap(); if (n) { node.replaceWith(n); units.delete(u); live.delete(u); return; } }
-      const open = OPEN.has(spec.key) && !!spec.card;
+      const open = !side && OPEN.has(spec.key) && !!spec.card;
       /* An open card that holds a form (an offer's figures) or a read in flight paints itself; the timer leaves it be. */
       if (open && built && spec.keepOpen && !force) { if (spec.update) spec.update(u); return; }
       node.classList.toggle('cc-open', open);
@@ -491,7 +526,7 @@
       } else {
         built = null;
         const c = head = row(d, false), main = c.querySelector('.cc-main');
-        if (spec.card) {
+        if (spec.card && !side) {
           c.classList.add('cc-opens'); main.setAttribute('aria-expanded', 'false');
           c.addEventListener('click', e => { if (e.target.closest('a,button,input,label')) return; u.toggle(true); });
           main.tabIndex = 0; main.setAttribute('role', 'button'); main.setAttribute('aria-label', 'Open ' + K.up(d.name || d.id || spec.kind));
@@ -506,7 +541,7 @@
         kids.push(m);
       }
       /* Painted again with nothing changed, it is left as it is (the keys stay where they were). */
-      const sig = (open ? 'o' : 'c') + kids.map(k => k.textContent + '#' + k.querySelectorAll('*').length + '#' + k.querySelectorAll('[aria-disabled],.cc-them,.cc-on,.sui-mod-solid').length + (k.classList.contains('cc-them') ? 'r' : '') + '#' + [...k.querySelectorAll('[aria-label]')].map(n => n.getAttribute('aria-label')).join(',') + '#' + [...k.querySelectorAll('img')].map(i => i.getAttribute('src')).join(',')).join('|');
+      const sig = (open ? 'o' : 'c') + kids.map(k => k.textContent + '#' + k.querySelectorAll('*').length + '#' + k.querySelectorAll('[aria-disabled],.cc-them,.cc-on,.sui-mod-solid').length + (k.classList.contains('cc-them') ? 'r' : '') + '#' + [k].concat([...k.querySelectorAll('.cc-row, [data-outcome]')]).map(n => n.className).join(',') + '#' + [...k.querySelectorAll('[aria-label]')].map(n => n.getAttribute('aria-label')).join(',') + '#' + [...k.querySelectorAll('img')].map(i => i.getAttribute('src')).join(',')).join('|');
       if (!force && sig === u.sig) return;
       u.sig = sig;
       /* A repaint keeps the keys where they were inside this unit (the same control, found by its place here). */
@@ -514,8 +549,9 @@
       const mark = had ? (had.classList.contains('cc-main') ? '.cc-main[tabindex]' : had.getAttribute('aria-expanded') === 'true' ? '.cc-head .cc-door[aria-expanded="true"]' : had.dataset && had.dataset.act ? '[data-act="' + had.dataset.act + '"]' : '') : '';
       fill(node, kids);
       if (mark) { const again = node.querySelector(mark); if (again && again.focus) { try { again.focus({ preventScroll: true }); } catch (e) { again.focus(); } } }
-      /* Measured once it is on the page (a row that was not put in is never watched). */
-      fitLater(head);
+      /* Measured once it is on the page (a row that was not put in is never watched). The side column's rows are not
+         the log's: they keep their own verb width and height. */
+      if (!side) fitLater(head);
     };
     u.paint(true);
     units.add(u);
@@ -574,6 +610,8 @@
       if (!PLAYER.test(pid || '')) return '';
       if (pid === me() || (acct().player_id && pid === acct().player_id)) return 'us';
       const mine = acct().guild_id, myCard = card0(me()), myTag = myCard ? ctx.guildOf(myCard) : '';
+      /* (Your own card, for your tag, is asked for once where a tag is all there is to go by.) */
+      if (!myCard && tag && me() && !asked.has(me())) { asked.add(me()); ctx.refsFor([me()]).then(n => { if (n) bump(); }).catch(() => {}); }
       if (guildId && mine && guildId === mine) return 'mate';
       if (!guildId && tag && myTag && ('[' + tag + ']' === myTag || myTag.startsWith('[' + tag + ']'))) return 'mate';
       const l = lists();
@@ -842,6 +880,9 @@
       /* The rate as players say it: per kW per block (base units per mW per block × 1,000,000 mW / 1,000,000 base). */
       const rate = () => (int(p.rate_amount) == null ? '—' : p.rate_denom === 'ualpha' ? K.alphaWord(p.rate_amount) + ' / KW / BLOCK' : K.num(p.rate_amount) + ' ' + K.up(p.denom_label || p.rate_denom) + ' / KW / BLOCK');
       const who = () => ownerName(owner) || 'OFFER';
+      /* Whether the seller has a name anywhere (the card's, the conversation's book, their own card; a masked one is
+         said as PLAYER N, a name too). */
+      const named = () => !!owner.id && (!!(ctx.masked && ctx.masked(owner.id)) || !!(owner.name && owner.name !== owner.id) || !!personName(owner.id));
       const side = () => sideOfOwner(owner);
       const mineOffer = () => owner.id && (owner.id === me() || owner.id === acct().player_id);
       const other = () => ctx.directTo();
@@ -929,8 +970,12 @@
         else if (owner.id && owner.id !== me()) v = verb('MESSAGE ' + who(), () => nav('#comms/dm/' + encodeURIComponent(owner.id)));
         if (!open || mineOffer()) read.push([state[0], state[1] === 'warning' ? 'warning' : 'hint']);
         const station = ground() && ground().joined ? place(ground().joined) : '';
-        return { tile: glyph(a ? 'transfers' : 'unpowered', side(), 40, 'Offer ' + id), name: a ? 'RENTAL ' + a.id : who() + "'S OFFER", id: a ? '' : id, tone: side() === 'them' ? 'destructive' : null,
-          them: side() === 'them', rule: a ? 'ours' : ours0(side()), sub: a ? [station ? 'INTO ' + station : ''] : [ownerName(owner)], read, verb: v };
+        /* chat r3 E3: a seller with no name (the chain holds none: 1-170 never set one) is not "1-170'S OFFER" — two
+           ids read as one number. The offer is named OFFER 10-1 and its reading says whose: BY 1-170 · 1W · … */
+        const nameless = !a && !mineOffer() && !!owner.id && !named();
+        if (nameless) read.unshift(['BY ' + who()]);
+        return { tile: glyph(a ? 'transfers' : 'unpowered', side(), 40, 'Offer ' + id), name: a ? 'RENTAL ' + a.id : nameless ? 'OFFER' : who() + "'S OFFER", id: a ? '' : id, tone: side() === 'them' ? 'destructive' : null,
+          them: side() === 'them', rule: a ? 'ours' : ours0(side()), sub: a ? [station ? 'INTO ' + station : ''] : [nameless ? 'BY ' + who() : ownerName(owner)], read, verb: v };
       }
       function extend(a) { return Promise.resolve(ctx.es.renew(a.id, a, p.duration_max)).then(done => { if (done && ctx.alive()) { drop('rental'); drop('terms'); bump(); } }); }
       let u0 = null;
@@ -1042,8 +1087,8 @@
       });
     }
     /* A rally: the member's own plan (Needs you computes it), who holds the slot, who answered. */
-    function rallyUnit(m) {
-      const f = m.ping, raid = f.raid || {}, planet = raid.planet, home = f.home, key = m.event_id + '|rally', guild = String(ctx.guild || '').split('#')[0];
+    function rallyUnit(m, side) {
+      const f = m.ping, raid = f.raid || {}, planet = raid.planet, home = f.home, key = m.event_id + '|rally' + (side ? '|side' : ''), guild = String(ctx.guild || '').split('#')[0];
       const needsE = () => want('needs', 15000, () => S.needsYou());
       const cmdE = () => (/^0-\d{1,9}$/.test(guild) ? want('cmd:' + guild, 15000, () => S.guildCommand(guild)) : null);
       const raceE = () => (PLANET.test(planet || '') ? want('race:' + planet, 20000, () => S.raidRace(planet)) : null);
@@ -1089,6 +1134,10 @@
         if (a === 'rally_answer') return mk({ label: r.plan.label, run: () => answer(':contributing:', 'CONTRIBUTING'), icon: 'computer', key: 'contribute', done: mine(':contributing:') || cluster() === 'IN SYNC', state: cluster() === 'IN SYNC' ? 'IN SYNC · CONTRIBUTING' : 'CONTRIBUTING' });
         const c = claim();
         if (c && (c.player === me() || c.player === acct().player_id)) return mk({ label: 'RELEASE · ' + (hname() || 'THE TARGET') + ' · THE SLOT OPENS', run: () => claimIt(true), icon: 'raid', key: 'release', mod: 'secondary' });
+        /* (r3 M15) No plan read for you: a rally that asks for help is ANSWERED (contributing — a guild message, nothing
+           signed); WATCH stays in its menu. Only a rally that asks nothing of you leads with WATCH. */
+        const asks = Array.isArray(f.asks) ? f.asks : [];
+        if (asks.includes('contribute') && !m.self) return mk({ label: 'ANSWER · CONTRIBUTING', run: () => answer(':contributing:', 'CONTRIBUTING'), icon: 'computer', key: 'answer', done: mine(':contributing:'), state: 'CONTRIBUTING' });
         return mk({ label: 'WATCH · ' + pname(), run: () => Shell.map(planet), icon: 'detected', key: 'watch' });
       }
       /* What the rally asks, said first: RAID <their home> in red (its RAID verb acts on that home, not on the planet the
@@ -1100,12 +1149,16 @@
       /* The rally is for the planet under raid: by its own name, else its owner's (RALLY · LORRAINE-HAMILTON). */
       const forWhom = () => { const n = place(planet || ''); const own = raid.member ? K.up(saidAs('', raid.member)) : ''; return /'S PLANET$/.test(n) && own && !PLAYER.test(own) ? own : n; };
       const doors = () => { const r = row(), d = r && r.plan && r.plan.args && Array.isArray(r.plan.args.doors) ? r.plan.args.doors : []; return d; };
+      /* The side row (r3 B2/H1): named by the planet it defends alone; RALLY leads its reading; your own raid on their
+         home (m.yourRaid) is said there instead of a row of its own. */
+      const sideRead = () => { const t = taken(), n = total(), pl = thePlan();
+        return [['RALLY', 'primary'], m.yourRaid && PLANET.test(home || '') ? ['YOUR RAID ON ' + hname(), 'primary'] : PLANET.test(home || '') ? ['RAID ' + hname(), 'destructive'] : null, t ? [t, 'primary'] : n != null ? [n + ' ANSWERED', 'hint'] : null, pl.done ? [pl.state || 'CONTRIBUTING', 'primary'] : null]; };
       return unit(ctx, {
-        key, kind: 'rally', cardKind: 'ping', event: m.event_id,
+        key, kind: 'rally', cardKind: 'ping', event: m.event_id, side,
         chip: () => { const pl = thePlan();
           /* The rally is our guild's: its tile in our tone; the raid it answers is red in its alert. */
           return { tile: glyph('raid', 'mate', 40, 'Rally'), name: 'RALLY · ' + forWhom(), door: 'RALLY · ' + pname(), rule: 'ours', sub: ['CALLED BY ' + K.up(ctx.whoOf(m))] /* (who raids is the alert's: said once) */,
-            read: read(), verb: pl.chip ? verb(pl.label, pl.run, { key: pl.key }) : null }; },
+            read: read(), verb: pl.chip ? verb(pl.label, pl.run, { key: pl.key }) : null, sideName: forWhom(), sideRead: side ? sideRead() : null }; },
         card: () => {
           const r = rally(), out = [], faces = el('div', 'cc-faces');
           const names = r && r.tally && Array.isArray(r.tally.keys) ? [...new Set(r.tally.keys.filter(k => k && k.key !== ':cant:').flatMap(k => k.names || []))] : [];
@@ -1133,12 +1186,12 @@
           out.push(acts, status);
           return out;
         },
-        menu: () => [['WATCH ' + pname(), () => Shell.map(planet)], ['OPEN ' + pname(), () => Shell.dossier(planet)]].concat(home ? [['OPEN ' + hname(), () => Shell.dossier(home)]] : [], [['GUILD COMMAND', () => nav('#guild')]]),
+        menu: () => [['WATCH ' + pname(), () => Shell.map(planet)], ['OPEN ' + pname(), () => Shell.dossier(planet)]].concat(home ? [['OPEN ' + hname(), () => Shell.dossier(home)]] : [], side && ctx.goEvent && m.room_id ? [['THE RALLY IN ITS ROOM', () => ctx.goEvent(m.room_id, m.event_id)]] : [], [['GUILD COMMAND', () => nav('#guild')]]),
       });
     }
     /* A Cluster call: the proof, whether it still runs, CONTRIBUTE — and once you are in, the state replaces the button. */
-    function workUnit(m) {
-      const w = m.work, key = m.event_id + '|work', room = ctx.room();
+    function workUnit(m, side) {
+      const w = m.work, key = m.event_id + '|work' + (side ? '|side' : ''), room = ctx.room();
       const stE = () => want('work:' + w.object + ':' + w.task + ':' + w.block_start, 20000, () => S.workStatus(w));
       const st = FORM.get(key) || { joined: '', err: '' };
       FORM.set(key, st);
@@ -1166,7 +1219,7 @@
       const owner = () => { const c = objCard(); return c && c.kind === 'fleet' ? K.up(ctx.fleetSaid(w.object) || 'FLEET ' + w.object) : objName(); };
       const workPlan = () => 'CONTRIBUTE · HASHES ' + owner() + "'S " + K.up(w.task) + ' PROOF' + (target() ? ' ON ' + target() : '');
       return unit(ctx, {
-        key, kind: 'work', cardKind: 'work',
+        key, kind: 'work', cardKind: 'work', side,
         chip: () => {
           const s = state(), r = runs(), v = s ? null : verb(workPlan(), go, { key: 'contribute' });
           if (v && (r === 'moved' || st.busy)) { K.disable(v, true); if (r === 'moved') { v.title = 'CONTRIBUTE · THE PROOF MOVED ON'; v.setAttribute('aria-label', v.title); } }
@@ -1223,12 +1276,24 @@
       const openPlan = () => (old ? 'VIEW' : 'OPEN') + ' · ' + K.up(f.name || 'BATTLE');
       const openBtn = () => { const b = verb(openPlan(), read, { key: 'open' }); if (st.busy) K.disable(b, true); return b; };
       const from = m.player_id || ((/^@(1-\d{1,9}):/.exec(String(m.sender || '')) || [])[1]) || '';
+      /* chat r3 B3: a result leads with how it went, in the side's colour (the poster's run: WON teal and LOST our
+         trouble's yellow when the poster is you or yours, a rival's win red), then the haul (the time, the ships lost: 1 OF 9 LOST). */
+      const told = () => {
+        if (f.kind !== 'result' || !out0 || !out0.verdict) return null;
+        const v = String(out0.verdict), won = v === 'Victory', word = won ? 'WON' : v === 'Draw' ? 'DRAW' : v === 'Forfeit' || out0.forfeit === true ? 'FORFEIT' : 'LOST';
+        if (PLAYER.test(from) && !card0(from) && !asked.has(from)) { asked.add(from); ctx.refsFor([from]).then(n => { if (n) bump(); }).catch(() => {}); }
+        const sd = m.self ? 'us' : sideOfPlayer(from, (card0(from) || {}).guild_id, (/^\[([^\]]+)\]/.exec((card0(from) || {}).subtitle || '') || [])[1] || m.sender_tag || ''), ours = sd === 'us' || sd === 'mate';
+        const tone = word === 'DRAW' ? null : ours ? (won ? 'primary' : 'warning') : sd === 'them' && won ? 'destructive' : null;
+        return { word, tone, haul: [out0.time ? [String(out0.time)] : null, Number.isFinite(Number(out0.lost)) ? [K.num(out0.lost) + (Number(out0.fielded) > 0 ? ' OF ' + K.num(out0.fielded) : '') + ' LOST'] : null].filter(Boolean) };
+      };
       const node = unit(ctx, {
         key, kind: 'sim', cardKind: 'sim', live: false,
         /* Its state as Sim lists it, a word on the reading line: LIVE in our trouble's yellow (a lobby to answer), STALE
            and the rest plain. */
-        chip: () => ({ tile: glyph('smart-weapon', '', 40, 'Battle'), name: f.name || 'BATTLE', kind: 'BATTLE', sub: [f.kind === 'result' ? 'RESULT' : f.kind === 'invite' ? 'INVITE' : 'CHALLENGE', K.up(f.difficulty || '—')],
-          read: simRead(f, old ? Number(m.ts) : 0).concat([[stateOf[0], stateOf[1] === 'warning' ? 'warning' : 'hint', { state: stateOf[2] }]]), verb: st.view ? null : openBtn() }),
+        chip: () => { const t = told();
+          return { tile: glyph('smart-weapon', '', 40, 'Battle'), name: f.name || 'BATTLE', kind: t ? null : 'BATTLE', rule: t && t.tone ? { primary: 'ours', warning: 'warn', destructive: 'red' }[t.tone] : null,
+            sub: t ? [K.L(t.word, t.tone)].concat(t.haul.map(h => h[0]), [K.up(f.difficulty || '—')]) : [f.kind === 'result' ? 'RESULT' : f.kind === 'invite' ? 'INVITE' : 'CHALLENGE', K.up(f.difficulty || '—')],
+            read: t ? [[t.word, t.tone, { state: stateOf[2], outcome: t.word }]].concat(t.haul) : simRead(f, old ? Number(m.ts) : 0).concat([[stateOf[0], stateOf[1] === 'warning' ? 'warning' : 'hint', { state: stateOf[2] }]]), verb: st.view ? null : openBtn() }; },
         card: () => {
           /* (The rules are said once, on the head's sub-line: CHALLENGE · HARD.) */
           const out = [props(Array.isArray(f.units) ? res('smart-weapon', f.units.join(' V '), null, 'units') : null)];
@@ -1253,8 +1318,8 @@
       return node;
     }
     /* G1: an ask for power: who, what they need, where it lands; ADD POWER where you may add it; ANSWERED once closed. */
-    function askUnit(m) {
-      const a = m.power_ask, key = m.event_id + '|ask';
+    function askUnit(m, side) {
+      const a = m.power_ask, key = m.event_id + '|ask' + (side ? '|side' : '');
       const answered = () => (ctx.msgs() || []).some(x => x.power_ask && x.power_ask.kind === 'done' && x.power_ask.ask === m.event_id);
       const stE = () => (!answered() && !m.self && S.powerAskState ? want('askstate', 20000, () => S.powerAskState()) : null);
       const mine = () => { const e = stE(); return e && e.v && Array.isArray(e.v.answerable) ? e.v.answerable.find(x => x && x.event_id === m.event_id) || null : null; };
@@ -1263,12 +1328,17 @@
         if (!window.NeedsView || !window.NeedsView.addPower) return () => ctx.es.addPower(x.player_id, x.name || ctx.whoOf(m));
         return () => window.NeedsView.addPower({ kind: 'power_ask', subject: { kind: 'player', id: x.player_id, label: x.name || ctx.whoOf(m) }, since_ms: x.at_ms,
           plan: { label: 'Add power', act: 'feed_player', args: { player_id: x.player_id, substation_id: x.substation_id, need_mw: x.need_mw, short_mw: x.short_mw, add_mw: x.add_mw, ask_event: x.event_id } } }); };
+      /* The side row (r3 M9): named by who asked, with their face; one number — how short they are (else what they
+         need); ADD POWER. What they need in all, and the station, are on the verb's title and in the timeline's card. */
+      const pid0 = PLAYER.test(a.player || '') ? a.player : (m.player_id || '');
       return unit(ctx, {
-        key, kind: 'power_ask', cardKind: 'power_ask',
-        chip: () => { const go = add();
+        key, kind: 'power_ask', cardKind: 'power_ask', side,
+        chip: () => { const go = add(), v = !answered() && go ? (side ? verb('ADD POWER', go, { key: 'add-power', aria: 'ADD POWER · ' + watts(a.need_mw) + ' · ' + place(a.station) }) : verb('ADD POWER · ' + watts(a.need_mw) + ' · ' + place(a.station), go, { n: 2, key: 'add-power' })) : null;
           return { tile: glyph('unpowered', 'mate', 40, 'Asks for power'), name: 'ASKS FOR POWER', tone: 'warning', rule: 'warn', sub: [K.up(ctx.whoOf(m)), place(a.station)],
             read: [[K.up(ctx.whoOf(m))], ['NEEDS ' + watts(a.need_mw), 'primary'], Number(a.short_mw) > 0 ? ['SHORT BY ' + watts(a.short_mw), 'warning'] : null, answered() ? ['ANSWERED', 'primary'] : null],
-            verb: !answered() && go ? verb('ADD POWER · ' + watts(a.need_mw) + ' · ' + place(a.station), go, { n: 2, key: 'add-power' }) : null }; },
+            sideName: K.up(ctx.whoOf(m)), sideTile: side && pid0 ? face(ctx, pid0, null, 'mate', 40, K.up(ctx.whoOf(m))) : null,
+            sideRead: side ? [['POWER', 'hint'], answered() ? ['ANSWERED', 'primary'] : Number(a.short_mw) > 0 ? ['SHORT ' + watts(a.short_mw), 'warning'] : ['NEEDS ' + watts(a.need_mw), 'primary']] : null,
+            verb: v }; },
         card: () => {
           const go = add();
           return [K.kv('NEEDS', K.LN(K.watts(Number(a.need_mw)), 'primary')), Number(a.short_mw) > 0 ? K.kv('SHORT BY', K.LN(K.watts(Number(a.short_mw)), 'warning')) : null,
@@ -1278,6 +1348,115 @@
         menu: () => [['STATION ' + place(a.station), () => Shell.open(a.station)]].concat(PLAYER.test(a.player || '') && a.player !== me() ? [['MESSAGE ' + K.up(ctx.whoOf(m)), () => nav('#comms/dm/' + encodeURIComponent(a.player))]] : []),
       });
     }
+
+    /* ── Reporting (chat r3 B): a raid of yours that finished, turned into a card in the room ──
+       The source is the app's raid list (S.raids → raid_view.rs mcp_raids: the galaxy's raid_status activity, the newest
+       row per planet, its attacker and defender read from the chain, `our_side` from the roster). A finished raid is one
+       of RAID_DONE (a void raid — the defender left — is no result). What is shared is the room's ordinary STATUS ping
+       (structs.ping, matrix/ping.rs) naming the raid (a `raid` ref: the planet) and the raiding fleet: no prose, no
+       outcome in the frame — every reader's chip looks the outcome up in its own raid list (raidShareUnit). */
+    const raidsE = () => want('raids', 30000, () => (S.raids ? S.raids() : null));
+    async function raidRows() { const e = raidsE(); if (e.p) await e.p; const v = memo.get('raids'); return v && v.v && Array.isArray(v.v.raids) ? v.v.raids : null; }
+    const doneRow = r => !!r && PLANET.test(r.planet_id || '') && RAID_DONE.has(r.status) && Number(r.updated_ms) > 0;
+    const resultKey = r => [r.planet_id, r.fleet_id || '', r.status, Math.round(Number(r.updated_ms))].join('|');
+    /* Whose side a raid's player is on, from their card where it is read (asked once where it is not). */
+    function pSide(pid) {
+      if (!PLAYER.test(pid || '')) return '';
+      const c = card0(pid);
+      if (!c && !asked.has(pid)) { asked.add(pid); ctx.refsFor([pid]).then(n => { if (n) bump(); }).catch(() => {}); }
+      return sideOfPlayer(pid, c && c.guild_id, c && (/^\[([^\]]+)\]/.exec(c.subtitle || '') || [])[1]);
+    }
+    /* How it went, said from our side where we were in it: WON (teal), LOST or WITHDREW (our trouble, yellow); a raid
+       we were not in says who won (RAIDER WON), red when that is a rival. Our side: you, your guild, your roster. */
+    function raidOutcome(r) {
+      const end = K.raidEnd(r.status), sa = pSide(r.attacker), sd = pSide(r.defender);
+      const oursA = sa === 'us' || sa === 'mate' || r.our_side === 'attacker' || r.our_side === 'both';
+      const oursD = sd === 'us' || sd === 'mate' || r.our_side === 'defender' || r.our_side === 'both';
+      if (oursA !== oursD) {
+        if (r.status === 'attackerRetreated' && oursA) return { word: 'WITHDREW', tone: 'warning', ours: true };
+        const weWon = (end.won === 'raider') === oursA;
+        return { word: weWon ? 'WON' : 'LOST', tone: weWon ? 'primary' : 'warning', ours: true };
+      }
+      const winner = end.won === 'raider' ? sa : end.won === 'defender' ? sd : '';
+      return { word: end.result, tone: !oursA && winner === 'them' ? 'destructive' : null, ours: oursA && oursD };
+    }
+    const toneRule = t => ({ primary: 'ours', warning: 'warn', destructive: 'red' }[t] || null);
+    /* The haul: ore taken, in grams (seized_ore is grams of ore). */
+    const haulOf = r => (r.status === 'raidSuccessful' && Number(r.seized_ore) > 0 ? K.alphaWord(Number(r.seized_ore)) + ' ORE' : '');
+    const raidPlace = r => (r.planet_name && String(r.planet_name).trim() ? plain(K.up(r.planet_name)) : place(r.planet_id));
+    const whoIs = pid => (!PLAYER.test(pid || '') ? '' : pid === me() || pid === acct().player_id ? 'YOU' : K.up(saidAs('', pid)));
+    /* The planet's shield as the HUD draws it once the raid is over: breached when the raider won, secure otherwise. */
+    const raidTile = (r, size) => shield(r.status === 'raidSuccessful' ? 'breached' : 'secure', pSide(r.defender) === 'them' ? 'them' : '', size || 40, 'Raid on ' + raidPlace(r));
+    function resultOf(r) {
+      const refs = [{ kind: 'raid', id: r.planet_id }].concat(FLEET.test(r.fleet_id || '') ? [{ kind: 'fleet', id: r.fleet_id }] : []);
+      return { key: resultKey(r), kind: 'raid', planet: r.planet_id, fleet: r.fleet_id || null, status: r.status, at: Number(r.updated_ms),
+        attacker: r.attacker || null, defender: r.defender || null, label: 'RAID ON ' + raidPlace(r), outcome: raidOutcome(r), haul: haulOf(r),
+        frame: { kind: 'status', subject: null, refs, note: '' }, art: size => raidTile(r, size) };
+    }
+    /* Already in this room: a STATUS ping naming the same raid (and fleet), posted after it ended. */
+    const sharedHere = res => (ctx.msgs() || []).some(x => {
+      const refs = x && x.ping && x.ping.kind === 'status' && Array.isArray(x.ping.refs) ? x.ping.refs : null;
+      if (!refs || !refs.some(f => f && f.kind === 'raid' && f.id === res.planet)) return false;
+      const fl = refs.find(f => f && f.kind === 'fleet');
+      return (!res.fleet || !fl || fl.id === res.fleet) && Number(x.ts) >= res.at - 60000;
+    });
+    const involvesMe = r => { const ids = [me(), acct().player_id].filter(Boolean); return ids.includes(r.attacker) || ids.includes(r.defender); };
+    const finished = rows => rows.filter(doneRow).sort((a, b) => Number(b.updated_ms) - Number(a.updated_ms));
+    /* report() → the strip's result: your raid (you raiding, or raided) that finished in the last hour, not shared in
+       this room, not dismissed. report({latest: true}) → your latest finished raid (/report): yours, else your roster's. */
+    async function report(opts) {
+      opts = opts || {};
+      const rows = await raidRows();
+      if (!rows) return null;
+      const done = finished(rows);
+      if (opts.latest) { const r = done.find(involvesMe) || done.find(x => x.our_side && x.our_side !== 'none'); return r ? resultOf(r) : null; }
+      const now = Date.now(), gone = dismissedSet();
+      const r = done.find(x => involvesMe(x) && now - Number(x.updated_ms) <= REPORT_MS && !gone.has(resultKey(x)) && !sharedHere(resultOf(x)));
+      return r ? resultOf(r) : null;
+    }
+    /* reportFor(query) → the latest finished raid naming that planet or player (/report <planet|player>): an id matches
+       whole (never as a prefix: 1-195 is not 1-1950), a name whole, then as the start of one. */
+    async function reportFor(query) {
+      const q = String(query == null ? '' : query).trim().replace(/^@/, '');
+      if (!q) return report({ latest: true });
+      const rows = await raidRows();
+      if (!rows) return null;
+      const done = finished(rows), low = q.toLowerCase();
+      if (ANY.test(q)) { const r = done.find(x => x.planet_id === q || x.attacker === q || x.defender === q || x.fleet_id === q); return r ? resultOf(r) : null; }
+      const names = r => [r.planet_name, raidPlace(r), K.placeText(r.planet_id), personName(r.attacker), personName(r.defender)].filter(n => n && !ANY.test(String(n))).map(n => plain(String(n)).toLowerCase());
+      const r = done.find(x => names(x).includes(low)) || done.find(x => names(x).some(n => n.startsWith(low)));
+      return r ? resultOf(r) : null;
+    }
+    /* The shared raid in the room: RAID ON <PLANET> · WON · 1.2kg ORE, looked up in this reader's own raid list. */
+    function raidShareUnit(m) {
+      const p = m.ping, refs = (p.refs || []).filter(r => r && r.id), pid = (refs.find(r => r.kind === 'raid') || {}).id || '', fleet = (refs.find(r => r.kind === 'fleet') || {}).id || '';
+      const key = m.event_id + '|report', ts = Number(m.ts) || Date.now(), from = m.player_id || ((/^@(1-\d{1,9}):/.exec(String(m.sender || '')) || [])[1]) || '';
+      const found = () => { const e = raidsE(), rows = e.v && Array.isArray(e.v.raids) ? e.v.raids : null;
+        return { reading: !rows && !!e.p, row: rows ? rows.find(r => doneRow(r) && r.planet_id === pid && (!fleet || r.fleet_id === fleet) && Number(r.updated_ms) <= ts + 600000) || null : null }; };
+      const where = () => { const r = found().row; return r ? raidPlace(r) : place(pid); };
+      const viewPlan = () => 'VIEW · ' + where();
+      const poster = () => (PLAYER.test(from) && !m.self && from !== me() ? 'FROM ' + K.up(ctx.whoOf(m)) : '');
+      return unit(ctx, {
+        key, id: null, kind: 'report', cardKind: 'report', live: false,
+        chip: () => { const f = found(), r = f.row, o = r && raidOutcome(r), haul = r ? haulOf(r) : '';
+          return { tile: r ? raidTile(r, 40) : glyph('raid', '', 40, 'Raid'), name: 'RAID ON ' + where(), rule: o ? toneRule(o.tone) : null,
+            sub: r ? [K.L(o.word, o.tone), haul, poster()].filter(Boolean) : [poster()],
+            read: r ? [[o.word, o.tone, { outcome: o.word }], haul ? [haul] : null] : [[f.reading ? 'READING' : poster() || 'RAID', 'hint']],
+            verb: verb(viewPlan(), () => Shell.map(pid), { aria: 'VIEW ' + where() }) }; },
+        card: () => {
+          const r = found().row, out = [];
+          if (r) out.push(bandRow(put(el('div', 'cc-col cc-grow'), r.attacker ? lv('RAIDER', whoIs(r.attacker), sideTone(pSide(r.attacker))) : null, r.defender ? lv('DEFENDER', whoIs(r.defender), sideTone(pSide(r.defender))) : null,
+            haulOf(r) ? lv('ORE TAKEN', haulOf(r)) : null, lv('ENDED', ago(Number(r.updated_ms)) + ' AGO'))));
+          const acts = el('div', 'cc-actrow');
+          put(acts, panel('link-out', 'OPEN', () => Shell.dossier(pid), { said: 'Open ' + where() }), panel('combat-log', 'AFTER ACTION', () => nav('#lab/history/raid/' + encodeURIComponent(pid)), { key: 'after' }),
+            put(el('div', 'cc-planwrap'), plan(viewPlan(), () => Shell.map(pid), { icon: 'detected', key: 'view', mod: 'secondary' })));
+          out.push(acts);
+          return out;
+        },
+        menu: () => [['OPEN ' + where(), () => Shell.dossier(pid)], ['AFTER ACTION', () => nav('#lab/history/raid/' + encodeURIComponent(pid))]].concat(PLAYER.test(from) && from !== me() ? [['MESSAGE ' + K.up(ctx.whoOf(m)), () => nav('#comms/dm/' + encodeURIComponent(from))]] : []),
+      });
+    }
+    const isRaidShare = m => !!(m && m.ping && m.ping.kind === 'status' && Array.isArray(m.ping.refs) && m.ping.refs.some(r => r && r.kind === 'raid' && PLANET.test(r.id || '')));
 
     /* ── The unfurl rules (approved 2026-09-29) ── */
     const idsIn = text => { const out = [], re = /(^|[^\w-])((?:10|11|[0-59])-\d{1,9})(?![\w-])/g; let x; while ((x = re.exec(String(text || '')))) { if (!out.includes(x[2])) out.push(x[2]); re.lastIndex = x.index + x[0].length; } return out; };
@@ -1363,11 +1542,65 @@
 
     return {
       unit: objectUnit,
-      ping: m => (m.ping && m.ping.kind === 'rally' ? rallyUnit(m) : pingUnit(m)),
+      ping: m => (m.ping && m.ping.kind === 'rally' ? rallyUnit(m) : isRaidShare(m) ? raidShareUnit(m) : pingUnit(m)),
       rally: rallyUnit, work: workUnit, sim: simUnit, ask: askUnit,
       unfurl, bare, chips,
+      /* chat r3 B — the reporting API (see shareStrip below for the strip):
+           C.report() → Promise<result | null>       the SHARE strip's result: your raid that finished in the last hour,
+                                                    not yet shared in this room, not dismissed on this device
+           C.report({ latest: true })               /report with no argument: your latest finished raid (else your roster's)
+           C.reportFor(query)                       /report <planet|player>: the latest finished raid naming it (id whole,
+                                                    or a name), null when none
+           C.shareStrip(result, { onShare, onDismiss }) → the strip element (same as ChatCards.shareStrip)
+           C.dismiss(result)                        never offer this result again on this device
+         result: { key, kind: 'raid', planet, fleet, status, at, attacker, defender, label ('RAID ON SALTMARSH'),
+                   outcome: { word ('WON'·'LOST'·'WITHDREW'·'RAIDER WON'…), tone ('primary'·'warning'·'destructive'·null) },
+                   haul ('1.2kg ORE' or ''), art(size) → a fresh art node,
+                   frame: { kind: 'status', subject: null, refs: [{kind:'raid', id: planet}, {kind:'fleet', id: fleet}], note: '' } }
+         Post `result.frame` exactly as the ping ticket posts: S.postObjectMessage({ network, room, current, ping: result.frame }).
+         It lands as a STATUS ping and C.ping(m) draws it as the raid's chip (raidShareUnit). */
+      report, reportFor, shareStrip, dismiss: res => dismissKey(res && res.key),
+      /* chat r3 W2 — the side column's compact rows (one anatomy for every NOW row):
+           C.side.rally(m) / C.side.ask(m) / C.side.work(m)   the timeline's call, as a side row (its own acts)
+           C.side.row({ key, kind, icon, side ('ours'·'warn'·'them'·''), art, name, read: [[text, tone]], verb: [label, act, aria],
+                        menu: [[label, act, tone]], act }) → a side row for what has no chip of its own (a raid, the contest) */
+      side: {
+        rally: m => rallyUnit(m, true), ask: m => askUnit(m, true), work: m => workUnit(m, true),
+        row: o => unit(ctx, { key: 'side|' + o.key, kind: o.kind || 'now', side: true, live: false, act: o.verb ? o.verb[1] : null,
+          chip: () => ({ tile: glyph(o.icon, o.side === 'them' ? 'them' : o.side === 'ours' ? 'mate' : o.side === 'warn' ? 'warn' : '', 40, o.art || o.name), rule: o.side === 'them' ? 'red' : o.side || null, name: o.name, tone: o.tone || null, read: o.read || [],
+            verb: o.verb ? verb(o.verb[0], o.verb[1], { aria: o.verb[2], key: String(o.verb[0]).split(' ')[0].toLowerCase() }) : null }),
+          menu: o.menu && o.menu.length ? () => o.menu : null }),
+      },
     };
   }
 
-  window.ChatCards = { context, refresh, lasts, span, fitDown, refit, tallerThan, dots, shape, _memo: memo, _open: OPEN };
+  /* ── The SHARE strip (chat r3 B1): one quiet row above the composer for a result the room has not seen.
+       ChatCards.shareStrip(result, { onShare(frame, result) → Promise, onDismiss(result) }) → element
+     [art 24] RAID ON SALTMARSH · WON · 1.2kg ORE                SHARE  [close]
+     SHARE calls onShare with the result's frame (the caller posts it) and waits: shut while it runs, the strip marked
+     data-state="shared" once it resolves (the caller removes it), the refusal under the words if it fails. The close
+     door dismisses the result on this device (never offered again) and calls onDismiss. */
+  function shareStrip(res, o) {
+    o = o || {};
+    const s = el('div', 'cc-share'), words = el('div', 'cc-share-words'), status = el('div', 'cc-share-status');
+    s.dataset.report = res.key; s.setAttribute('role', 'group'); s.setAttribute('aria-label', plain(K.up('Share ' + res.label)));
+    const oc = res.outcome || {};
+    put(words, readLine([[res.label], oc.word ? [oc.word, oc.tone || null, { outcome: oc.word }] : null, res.haul ? [res.haul] : null]), status);
+    const art = typeof res.art === 'function' ? res.art(24) : null;
+    const share = K.btn('SHARE', 'secondary', () => {
+      if (share.hasAttribute('aria-disabled')) return;
+      /* (r3 M7) While it posts, the strip says so: SHARING, shut. */
+      K.disable(share, true); status.replaceChildren(); share.textContent = 'SHARING'; s.dataset.state = 'sending';
+      Promise.resolve().then(() => (o.onShare ? o.onShare(res.frame, res) : null)).then(() => { s.dataset.state = 'shared'; share.textContent = 'SHARED'; },
+        e => { K.disable(share, false); share.textContent = 'SHARE'; delete s.dataset.state; status.replaceChildren(K.L(plain(K.up(say(e))).slice(0, 120), 'destructive')); });
+    });
+    share.classList.add('cc-share-verb'); share.dataset.act = 'share'; share.setAttribute('aria-label', plain(K.up('Share ' + res.label)));
+    const close = el('a', 'door cc-door'); close.href = '#'; close.setAttribute('role', 'button'); close.setAttribute('aria-label', plain(K.up('Dismiss ' + res.label))); close.dataset.act = 'dismiss';
+    close.append(K.ic('close', 'md', 'accent-secondary'));
+    close.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); dismissKey(res.key); s.dataset.state = 'dismissed'; if (o.onDismiss) o.onDismiss(res); });
+    put(s, art, words, share, close);
+    return s;
+  }
+
+  window.ChatCards = { context, refresh, shareStrip, dismissReport: dismissKey, lasts, span, fitDown, refit, tallerThan, dots, shape, _memo: memo, _open: OPEN };
 })();

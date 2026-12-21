@@ -224,7 +224,7 @@
     mcp_raids: () => ({ raids: [
       { planet_id: '2-8812', fleet_id: '9-194', status: 'ongoing', updated_ms: now - 3 * min, seized_ore: 0, defender: '1-88', attacker: '1-194', our_side: 'attacker', live: true, stale: false },
       { planet_id: '2-223', fleet_id: '9-88', status: 'ongoing', updated_ms: now - 2 * min, seized_ore: 0, defender: '1-194', attacker: '1-88', our_side: 'defender', live: true, stale: false },
-      { planet_id: '2-61', fleet_id: '9-88', status: 'ongoing', updated_ms: now - 9 * min, seized_ore: 0, defender: '1-61', attacker: '1-88', our_side: 'none', live: true, stale: false },
+      { planet_id: '2-61', fleet_id: '9-303', status: 'shieldsVulnerable', updated_ms: now - 9 * min, seized_ore: 0, defender: '1-61', attacker: '1-303', our_side: 'none', live: true, stale: false },
       { planet_id: '2-3000', fleet_id: '9-3000', status: 'ongoing', updated_ms: now - 20 * min, seized_ore: 0, defender: '1-3000', attacker: '1-3001', our_side: 'none', live: true, stale: false },
       { planet_id: '2-7102', fleet_id: '9-194', status: 'attackerDefeated', updated_ms: now - 300 * min, seized_ore: 0, defender: '1-5120', attacker: '1-194', our_side: 'attacker', live: false, stale: false },
     ], live: 4, ours: 2, finished: 1, height: 2612440, fetched_at_ms: now }),
@@ -509,4 +509,85 @@
   wrap('terminal_guild_admin', a => ({ ok: true, tx: 'ABCDEF0123456789', guild_id: a.guildId, action: a.action }));
   wrap('matrix_membership', a => ({ ok: true, room_id: a.roomId, user_id: a.userId, action: a.action }));
   window.__REAL__ = { quiet, lines, invites, RAW, STORES, REFS };
+})();
+
+/* Chat round 3 (builder C) — reporting and nameless objects in the cards scene (`cards_scene: true`), appended to it:
+   · finished raids in mcp_raids (raid_view.rs RaidRow, `planet_name` from planet_names::annotate): yours on Saltmarsh
+     14 min ago (WON, 1.2kg of ore — not shared in the room: the SHARE strip's result), yours on Brackwater 22 min ago
+     (LOST — shared, k15), and a rival's win over nobody of ours on Cinderfall (k17: RAIDER WON, red);
+   · a substation with no name of its own (4-1, the refs card titled "Substation 4-1", k13);
+   · an offer whose seller never set a name (10-1 by 1-170: the chain's name is "", the player card's title its id, k14);
+   · a battle result a guild-mate posted (k16: WON · 02:31 · 1 OF 9 LOST). */
+(function () {
+  'use strict';
+  if (typeof window.__FIXTURE__ === 'function') return;
+  const F = window.__FIX__, M = window.__MSG__, C = window.__CARDS__, now = Date.now(), min = 60000, on = () => !!F.cards_scene;
+  if (!M || !C) return;
+  const TERN = { id: '1-61', name: 'Tern', tag: 'OH', pfp: JSON.stringify({ background: 2, arms: 1, body: 2, neck: 1, head: 1 }) }, ILEX = { id: '1-322', name: 'Ilex', tag: 'OH', pfp: null };
+  const YOU = { id: '1-194', name: 'Marrow', tag: 'OH', pfp: JSON.stringify({ background: 2, arms: 1, body: 2, neck: 1, head: 4 }) };
+  const status = (refs) => ({ ping: { v: 1, kind: 'status', subject: null, refs, note: '' } });
+  C.lines.push(
+    M.msg('k13', ILEX, '4-1', 3),
+    M.msg('k14', ILEX, '10-1', 2.6),
+    M.msg('k15', YOU, 'Status · 2-9177 · 9-194', 2.2, status([{ kind: 'raid', id: '2-9177' }, { kind: 'fleet', id: '9-194' }])),
+    M.msg('k16', TERN, 'Victory vs Hard in 02:31 · lost 1 of 9 — https://structs.app/sim/spear-1/AbCdEfGhIjKlMnOpQrStUvWxYz', 1.8, { sim: { v: 1, kind: 'result', battle: 'spear-1', result: 'AbCdEfGhIjKlMnOpQrStUvWxYz', name: 'Spearpoint', difficulty: 'hard', block_ms: 6000, units: [9, 9], link: 'https://structs.app/sim/spear-1/AbCdEfGhIjKlMnOpQrStUvWxYz',
+      outcome: { winner: 'player', verdict: 'Victory', forfeit: false, stalemate: false, revision: 1, current: true, blocks: 30, seconds: 151, time: '02:31', lost: 1, fielded: 9, lost_them: 9, line: 'Victory vs Hard in 02:31 · lost 1 of 9' } } }),
+    M.msg('k17', TERN, 'Status · 2-7311 · 9-88', 1.4, status([{ kind: 'raid', id: '2-7311' }, { kind: 'fleet', id: '9-88' }])));
+  Object.assign(C.REFS, {
+    '10-1': { id: '10-1', kind: 'provider', icon: 'icon-transfers', title: 'Provider 10-1', subtitle: 'From 1-170', rows: [{ label: 'Rate', value: '1 EEP / mW / block' }, { label: 'Market', value: 'openMarket' }],
+      owner: { id: '1-170', name: null, tag: null, pfp_attrs: JSON.stringify({ head: 74, neck: 1, body: 52, arms: 32, background: 5 }) }, policy: 'openMarket',
+      provider: { rate_amount: 1, rate_denom: 'uguild.0-1', denom_label: 'EEP', capacity_min: 1000, capacity_max: 1000000000, duration_min: 100, duration_max: 1000000, substation_id: '4-4', open: true }, actions: [] },
+    '1-170': { id: '1-170', kind: 'player', icon: 'icon-member', title: '1-170', subtitle: 'PID #1-170', pfp_attrs: null, rows: [], planet_id: null, guild_id: '0-1', actions: [] },
+  });
+  const RAIDS = [
+    { planet_id: '2-9040', planet_name: 'Saltmarsh', fleet_id: '9-194', status: 'raidSuccessful', updated_ms: now - 14 * min, seized_ore: 1200, defender: '1-88', attacker: '1-194', our_side: 'attacker', live: false, stale: false },
+    { planet_id: '2-9177', planet_name: 'Brackwater', fleet_id: '9-194', status: 'attackerDefeated', updated_ms: now - 22 * min, seized_ore: 0, defender: '1-88', attacker: '1-194', our_side: 'attacker', live: false, stale: false },
+    { planet_id: '2-7311', planet_name: 'Cinderfall', fleet_id: '9-88', status: 'raidSuccessful', updated_ms: now - 50 * min, seized_ore: 640, defender: '1-3000', attacker: '1-88', our_side: 'none', live: false, stale: false },
+  ];
+  const core = window.__TAURI__ && window.__TAURI__.core, door = core && core.invoke;
+  if (door) core.invoke = (command, args) => {
+    if (!on() || command !== 'mcp_raids') return door.call(core, command, args);
+    return Promise.resolve(door.call(core, command, args)).then(r => Object.assign({}, r, { raids: JSON.parse(JSON.stringify(RAIDS)).concat((r && r.raids) || []) }));
+  };
+})();
+/* chat r3 — builder W (room-messages.js / messages-window.js): the war room's side column and the room's own fixes.
+   Switched on by `w_scene: true` in a test's `fix`, or `?w=1` on the harness page, so nothing here moves another
+   suite's rooms, counts or reads:
+     #CREW OPS — a channel whose topic carries its server's address (the owner's "PUBLIC CHAT FOR ORBITALHYDRO /
+       CREW.OH.ENERGY"), an image sent under a raw UUID file name, 3 unread;
+     an open rally in the guild's room (mcp_guild_command, guild_command.rs rally rows);
+     your raid on Saltmarsh that finished 14 minutes ago (the SHARE strip's result, mcp_raids);
+     Sector Blitz running, your guild second (mcp_contest, terminal_influence contests/<id>/guilds). */
+(function () {
+  'use strict';
+  if (typeof window.__FIXTURE__ === 'function') return;
+  const F = window.__FIX__, M = window.__MSG__, now = Date.now(), min = 60000;
+  if (!M) return;
+  const on = () => !!F.w_scene || /[?&]w=1(?:&|$)/.test(location.search || '');
+  const TERN = { id: '1-61', name: 'Tern', tag: 'OH', pfp: JSON.stringify({ background: 1, arms: 1, body: 1, neck: 1, head: 1 }) }, ILEX = { id: '1-322', name: 'Ilex', tag: 'OH', pfp: null };
+  const CREW = M.room('crew', 'Crew Ops', 'local', { canonical_alias: '#crew-ops:' + M.HS, topic: 'Public chat for OrbitalHydro / crew.oh.energy', members: 9, unread: 3 });
+  M.R_W = { crew: CREW };
+  M.T[CREW.room_id] = [
+    M.msg('cw1', TERN, 'Shift change at the top of the hour.', 40),
+    M.msg('cw2', ILEX, 'On it.', 30),
+    M.msg('cw3', TERN, '0E9A36F1-6DA1-406A-BE1C-72ADD3BD62B8.GIF', 6, { kind: 'image', mxc: 'mxc://' + M.HS + '/uuidgif', width: 200, height: 120 }),
+    M.msg('cw4', ILEX, 'harbour-at-dusk.png', 4, { kind: 'image', mxc: 'mxc://' + M.HS + '/dusk', width: 320, height: 200 }),
+    M.msg('cw5', TERN, 'Who is on tonight?', 2),
+  ];
+  const RALLY = { v: 1, kind: 'rally', raid: { planet: '2-61', member: '1-61', attacker: '1-303', fleet: '9-303' }, home: '2-111085', asks: ['raid', 'contribute', 'watch'], direct: false, note: '' };
+  const RAIDS = [{ planet_id: '2-9040', planet_name: 'Saltmarsh', fleet_id: '9-194', status: 'raidSuccessful', updated_ms: now - 14 * min, seized_ore: 1200, defender: '1-88', attacker: '1-194', our_side: 'attacker', live: false, stale: false }];
+  const clone = v => JSON.parse(JSON.stringify(v));
+  const core = window.__TAURI__ && window.__TAURI__.core, door = core && core.invoke;
+  if (!door) return;
+  core.invoke = (command, args) => {
+    if (!on()) return door.call(core, command, args);
+    const a = args || {};
+    if (command === 'matrix_rooms') return Promise.resolve(door.call(core, command, args)).then(r => r && Array.isArray(r.rooms) && a.guildId === '0-1' ? Object.assign({}, r, { rooms: r.rooms.concat([clone(CREW)]), activity: Object.assign({}, r.activity, M.activityOf({ [CREW.room_id]: M.T[CREW.room_id] })) }) : r);
+    if (command === 'mcp_raids') return Promise.resolve(door.call(core, command, args)).then(r => Object.assign({}, r, { raids: clone(RAIDS).concat((r && r.raids) || []) }));
+    if (command === 'mcp_guild_command') { window.__CALLS__.push({ command, args: a }); return Promise.resolve({ guild: '0-1', session_key: '0-1', me: { player: '1-194', rank: 4, rights: { rally: true, direct: false, publish: false, set_ladder: false } },
+      rallies: [{ event_id: '$wr1', room_id: M.R.guild.room_id, poster: '1-61', poster_name: 'Tern', poster_rank: 1, at_ms: now - 5 * min, rally: clone(RALLY), claim: null, closed: false, tally: { total: 2, keys: [{ key: ':contributing:', names: ['Ilex', 'Wren'] }] }, my_answers: [] }], rally_room_id: M.R.guild.room_id }); }
+    if (command === 'mcp_contest') { window.__CALLS__.push({ command, args: a }); return Promise.resolve({ running: { contest_id: '2', status: 'active', start_height: 2580000, end_height: 2643640, scoring_mode: 'planet_sectors', win_points: 300, claim_points: 200 } }); }
+    if (command === 'terminal_influence' && /^contests\/2\/guilds$/.test(a.path || '')) { window.__CALLS__.push({ command, args: a }); return Promise.resolve({ success: true, errors: [], data: [{ guild_id: '0-3', rank: 1, points: '4400' }, { guild_id: '0-1', rank: 2, points: '3800' }, { guild_id: '0-7', rank: 3, points: '1800' }], meta: {} }); }
+    return door.call(core, command, args);
+  };
 })();
