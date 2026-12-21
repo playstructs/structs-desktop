@@ -8,6 +8,24 @@ import { readFileSync } from 'node:fs';
 const read = p => readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
 export const settle = (w, ms = 30) => new Promise(r => w.setTimeout(r, ms));
 
+// The Messages window's page: its own scripts, in its own order (messages.html), on #tel. The Console loads only the chat's
+// connection, its message box and its acts, which is what the room 'messages' means here.
+const CHAT = ['comms', 'composer', 'comms-acts'].map(f => 'frontend/console/' + f + '.js');
+const PAGE = read('frontend/console/messages.html');
+export const WINDOW_SCRIPTS = [...PAGE.matchAll(/<script src="([^"]+)"/g)].map(m => (m[1].startsWith('../') ? 'frontend/' + m[1].slice(3) : 'frontend/console/' + m[1]));
+export async function bootWindow({ hash = '#comms', search = '', fixtures = ['messages'], fix = {}, extra = [], before = null, ms = 160 } = {}) {
+  const dom = new JSDOM('<!doctype html><body class="sui-theme-player" data-window="messages"><div id="tel" class="tel"></div><div id="sx-root"></div></body>', { url: 'https://app.test/console/messages.html' + search + hash, runScripts: 'outside-only', pretendToBeVisual: true });
+  const w = dom.window;
+  w.eval(read('scripts/console-fixtures/_base.js'));
+  for (const f of fixtures) w.eval(read('scripts/console-fixtures/' + f + '.js'));
+  Object.assign(w.__FIX__, fix);
+  if (before) before(w);
+  for (const f of WINDOW_SCRIPTS.concat(extra.filter(x => !WINDOW_SCRIPTS.includes(x)))) w.eval(read(f));
+  w.document.dispatchEvent(new w.Event('DOMContentLoaded'));
+  await settle(w, ms);
+  return w;
+}
+
 // merged: true loads every fixture file the way the merged browser page does (_merge.js: the room on screen answers).
 export async function boot({ hash = '#armada', rooms = [], fixtures = [], fix = {}, extra = [], merged = false } = {}) {
   const dom = new JSDOM('<!doctype html><body class="sui-theme-player"><div id="sx-root"></div></body>', { url: 'https://app.test/console/index.html' + hash, runScripts: 'outside-only', pretendToBeVisual: true });
@@ -17,7 +35,7 @@ export async function boot({ hash = '#armada', rooms = [], fixtures = [], fix = 
   for (const f of fixtures) { if (merged) w.__FIXTURE__(f); w.eval(read('scripts/console-fixtures/' + f + '.js')); }
   if (merged) w.__FIXTURE__('');
   Object.assign(w.__FIX__, fix);
-  for (const f of ['frontend/units.js', 'frontend/console/assignment-rules.js', 'frontend/console/services.js', 'frontend/console/kit.js', 'frontend/console/awards.js', 'frontend/console/menu.js', 'frontend/console/shell.js', 'frontend/console/invites.js', 'frontend/console/energy-grid.js', 'frontend/console/energy-power.js', 'frontend/console/access.js', ...rooms.map(r => 'frontend/console/room-' + r + '.js'), ...extra]) w.eval(read(f));
+  for (const f of ['frontend/units.js', 'frontend/console/assignment-rules.js', 'frontend/console/services.js', 'frontend/console/kit.js', 'frontend/console/awards.js', 'frontend/console/menu.js', 'frontend/console/shell.js', 'frontend/console/invites.js', 'frontend/console/energy-grid.js', 'frontend/console/energy-power.js', 'frontend/console/access.js', ...rooms.flatMap(r => (r === 'messages' ? CHAT : ['frontend/console/room-' + r + '.js'])), ...extra]) w.eval(read(f));
   w.document.dispatchEvent(new w.Event('DOMContentLoaded'));
   await settle(w, 60);
   return w;

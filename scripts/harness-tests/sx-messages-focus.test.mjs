@@ -1,190 +1,216 @@
-// The Messages window, direction C · Focus (2026-12-21; .claude/canvas-desktop-sui/CHAT_C_BUILD.md Phase 2): the live raid
-// pinned over the log, the rally as a sign-up sheet, play lines, TELL #ROOM, one power path, the slide-over, the
-// sidebar's fixed groups and stable order, the window opening on a raid on you, a DM opened from a name. Drawn on the
-// busy raid scene (`w_scene`: Kestrel raids Dockside, Tern rallies, Saltmarsh is the counter-raid, Larch is short 20W)
-// and the quiet scene (`quiet_scene`). The frame and the older rounds are sx-messages-window / sx-messages-r3.
+// The Messages window while something is happening (frontend/console/tel-live.js, tel-cards.js, tel-log.js): the raid
+// bulletin over every conversation (PRIORITY COMMUNICATION, folded to one line in a small window), RESPOND, the rally as
+// a sign-up sheet with CLAIM and LAUNCH, the play lines ("// …"), TELL #CHANNEL, one path for power, the window opening
+// on the raid that is on you; and the quiet scene, where none of it is drawn. On the busy raid scene (`w_scene`: Kestrel
+// raids Dockside, Tern rallies, Saltmarsh is the counter-raid, Larch is short 20W) and the quiet one (`quiet_scene`).
+// The frame, the list and the routes are sx-messages-window; the conversation is sx-messages.
 // Run from the repo root: node scripts/harness-tests/sx-messages-focus.test.mjs
-import { JSDOM } from './node_modules/jsdom/lib/api.js';
-import { readFileSync } from 'node:fs';
-import { check, done, settle } from './_sx.mjs';
+import { bootWindow, check, done, settle } from './_sx.mjs';
 
-const read = p => readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
-const PAGE = read('frontend/console/messages.html');
-const SCRIPTS = [...PAGE.matchAll(/<script src="([^"]+)"/g)].map(m => m[1]).map(s => (s.startsWith('../') ? 'frontend/' + s.slice(3) : 'frontend/console/' + s));
-const BODY = /<body([^>]*)>/.exec(PAGE)[1];
 const HS = 'matrix.oh.test', rid = n => '!' + n + ':' + HS, enc = encodeURIComponent;
-async function win({ hash = '#comms', fix = {}, ms = 350, wide = 1920 } = {}) {
-  const dom = new JSDOM('<!doctype html><body' + BODY + '><div id="sx-root"></div></body>', { url: 'https://app.test/console/messages.html' + hash, runScripts: 'outside-only', pretendToBeVisual: true });
-  const w = dom.window;
-  /* (The window's width: under 1500 the pinned raid starts folded.) */
-  Object.defineProperty(w, 'innerWidth', { configurable: true, get: () => wide });
-  w.eval(read('scripts/console-fixtures/_base.js'));
-  w.eval(read('scripts/console-fixtures/messages.js'));
-  Object.assign(w.__FIX__, fix);
-  for (const f of SCRIPTS) w.eval(read(f));
-  w.document.dispatchEvent(new w.Event('DOMContentLoaded'));
-  await settle(w, ms);
-  return w;
-}
+/* size: at 1920 × 1080 the bulletin starts open and the side screen stands beside the conversation; at 1024 × 768 the
+   bulletin starts folded and the side screen lies over it. */
+const win = ({ size = [1920, 1080], ms = 450, before = null, ...o } = {}) => bootWindow({ ms, ...o, before: w => {
+  Object.defineProperty(w, 'innerWidth', { configurable: true, get: () => size[0] });
+  Object.defineProperty(w, 'innerHeight', { configurable: true, get: () => size[1] });
+  if (!w.CSS) w.CSS = { escape: s => String(s).replace(/[^\w-]/g, c => '\\' + c) }; /* (jsdom has none) */
+  if (before) before(w);
+} });
 const $ = (w, s) => w.document.querySelector(s), $$ = (w, s) => [...w.document.querySelectorAll(s)];
 const words = n => (n ? n.textContent.replace(/\s+/g, ' ').trim() : '');
 const calls = (w, c) => w.__CALLS__.filter(x => x.command === c), last = (w, c) => calls(w, c).pop();
-const click = async (w, node, ms = 120) => { node.dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true })); await settle(w, ms); };
-const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
+/* (A press takes the focus to what was pressed, as in a browser.) */
+const click = async (w, node, ms = 120) => { if (node.tabIndex >= 0) node.focus(); node.dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true })); await settle(w, ms); };
+const go = async (w, hash, ms = 350) => { w.location.hash = hash; await settle(w, ms); };
+const room = name => '#comms/0-1/' + enc(rid(name)), at = w => decodeURIComponent(w.location.hash);
 const W = { w_scene: true }, Q = { quiet_scene: true };
+const row = (w, n) => $(w, '.tel-side [data-room="' + rid(n) + '"]');
+const pin = w => $(w, '.tel-main > .tel-pins > .tel-pin'), pinAct = (w, a) => $(w, '.tel-main > .tel-pins [data-act="' + a + '"]');
+const sheet = w => $(w, '.tel-log [data-rally="$wr1"]'), sheetAct = (w, a) => $(w, '.tel-log [data-rally="$wr1"] [data-act="' + a + '"]');
+/* The sheet's lines, by their labels: each is label · who · act. */
+const lines = w => { const k = [...sheet(w).querySelector('.tel-sheet').children], out = {}; for (let i = 0; i < k.length; i += 3) out[words(k[i])] = { mid: k[i + 1], act: k[i + 2] }; return out; };
+const plays = w => $$(w, '.tel-log .tel-play'), said = w => plays(w).map(words), offer = w => $(w, '.tel-main .tel-tell');
+const tickets = w => $$(w, '#sx-root .sx-float');
 
 /* ── Opening: a live raid on you comes first ─────────────────────────────── */
 {
-  const w = await win({ fix: W, ms: 450 });
-  check('the window opens on the guild\'s own room while a raid is on you (the room that named you waits)', $(w, '.mw-list [data-room="' + rid('guild') + '"]').getAttribute('aria-current') === 'true' && !!$(w, '.mw-talk [data-pin="2-223"]'), w.location.hash);
-  const q = await win({ fix: Q, ms: 450 });
-  check('…with nothing urgent a cold open lands in the guild\'s own room; the DM that named you keeps its @ (rail and list)', $(q, '.mw-list [data-room="' + rid('guild') + '"]').getAttribute('aria-current') === 'true' && words($(q, '.mw-list [data-room="' + rid('tern') + '"] .mw-unread-n')) === '@1' && /@1/.test(words($(q, '.mw-guilds [data-rail="dm"]'))), q.location.hash);
+  const w = await win({ fix: W });
+  check('the window opens on the guild\'s own channel while a raid is on you (the line that named you waits)', row(w, 'guild').getAttribute('aria-current') === 'true' && !!pin(w) && words(row(w, 'tern').querySelector('.tel-count')) === '@', at(w));
+  const q = await win({ fix: Q });
+  check('…with nothing urgent a cold open lands there too; the line that named you keeps its @, on the list and on the rail', row(q, 'guild').getAttribute('aria-current') === 'true' && words(row(q, 'tern').querySelector('.tel-count')) === '@' && /^@/.test(words($(q, '.tel-railbar [data-scope="dm"]'))), at(q));
+  await go(w, room('tern')); await go(w, '#comms');
+  check('coming back by a bare #comms honours the raid, whatever was open', row(w, 'guild').getAttribute('aria-current') === 'true' && words($(w, '.tel-main .tel-tab .tel-title')) === 'ORBITAL HYDRO', at(w));
+  await click(w, $(w, '.tel-railbar [data-scope="galaxy"]'), 300); await go(w, '#comms');
+  check('…and whichever part of the list was picked', row(w, 'guild') && row(w, 'guild').getAttribute('aria-current') === 'true', at(w));
 }
 
-/* ── The pinned raid ─────────────────────────────────────────────────────── */
+/* ── The bulletin ────────────────────────────────────────────────────────── */
 {
-  const w = await win({ hash: room('guild'), fix: W, ms: 450 });
-  const pin = $(w, '.mw-talk .mw-pinslot [data-pin="2-223"]');
-  check('pinned at the top of the log, over it (not in the log\'s scroll): RAID ON DOCKSIDE · SHIELD DOWN', !!pin && !pin.closest('[role="log"]') && /^RAID ON DOCKSIDE ?· SHIELD DOWN/.test(words(pin.querySelector('.mw-pin-top'))) && pin.getAttribute('role') === 'alert', pin && words(pin));
-  check('…its clock is the raider\'s proof at his rate (mcp_raid_race), counting down', /^3:1[0-2] LEFT$/.test(words(pin.querySelector('.mw-pin-clock'))) && calls(w, 'mcp_raid_race').some(c => c.args.planetId === '2-223') && /Their raid proof lands in about/.test(pin.querySelector('.mw-pin-clock').title), words(pin.querySelector('.mw-pin-clock')));
-  check('…the two sides face to face: the raider in red and his fleet (mcp_raid_state\'s snapshot); the defending side is the owner\'s own fleet — YOUR FLEET AWAY (yellow), never guild-mates "defending"', /KESTREL ?3 STARFIGHTERS · AIR/.test(words(pin.querySelector('.mw-pin-sides'))) && /YOUR FLEET ?AWAY · ASHFALL/.test(words(pin.querySelector('.mw-pin-sides'))) && !/DEFENDING/.test(words(pin)) && !!pin.querySelector('.mw-pin-def .sui-text-warning') && calls(w, 'mcp_raid_state').some(c => c.args.planetId === '2-223') && !!pin.querySelector('.mw-pin-sides .sui-text-destructive'), words(pin.querySelector('.mw-pin-sides')));
-  check('…the rally: 9 answered, the counter-raid on SALTMARSH (red) open, SEE RALLY', /^RALLY · 9 ANSWERED · COUNTER-RAID ON ?SALTMARSH ?OPEN ?SEE RALLY$/.test(words(pin.querySelector('.mw-pin-rally'))), words(pin.querySelector('.mw-pin-rally')));
-  const outlined = $$(w, '.mw-talk a.sui-screen-btn').filter(b => !b.closest('.ms-bar'));
-  check('…RESPOND is the one outlined button besides SEND; it blinks when it first appears', outlined.length === 1 && !!pin.querySelector('a.sui-screen-btn[data-respond="2-223"]') && pin.classList.contains('mw-blink'), outlined.map(b => b.className + ':' + words(b)).join(','));
-  await click(w, pin.querySelector('.mw-pin-fold'), 60);
-  const p2 = $(w, '[data-pin="2-223"]');
-  check('the chevron folds it to its one line (and back)', !p2.querySelector('.mw-pin-sides') && !p2.querySelector('.mw-pin-rally') && p2.querySelector('.mw-pin-fold').getAttribute('aria-expanded') === 'false');
-  await click(w, p2.querySelector('.mw-pin-fold'), 60);
-  check('…unfolded again', !!$(w, '[data-pin="2-223"] .mw-pin-sides'));
-  await click(w, $(w, '[data-pin="2-223"] [data-see-rally]'), 60);
-  check('SEE RALLY brings the log to the rally under Tern\'s call (in this room)', $(w, '.mw-talk [role="log"] [data-event="$wr1"]').classList.contains('ms-new'));
-  const n = await win({ hash: room('guild'), fix: W, ms: 450, wide: 1024 });
-  const pn = $(n, '.mw-pin[data-pin="2-223"]');
-  check('below 1500 wide the pinned raid starts folded to its one line — RAID ON DOCKSIDE · KESTREL · N:NN LEFT · RESPOND ▾, blinking on arrival like the open one', !!pn && pn.classList.contains('mw-pin-folded') && !pn.querySelector('.mw-pin-sides') && /^RAID ON DOCKSIDE ?· KESTREL ?3:1\d LEFT ?RESPOND$/.test(words(pn)) && pn.classList.contains('mw-blink'), pn && words(pn));
-  await click(n, pn.querySelector('.mw-pin-fold'), 60);
-  check('…opened, it keeps open (the reader chose it)', !!$(n, '[data-pin="2-223"] .mw-pin-sides') && !$(n, '.mw-pin[data-pin="2-223"]').classList.contains('mw-pin-folded'));
-  const d = await win({ hash: room('kestrel'), fix: W, ms: 450 });
-  check('a raid on you is pinned in every conversation: Kestrel\'s DM too', !!$(d, '.mw-talk [data-pin="2-223"]') && /RAID ON DOCKSIDE/.test(words($(d, '[data-pin="2-223"]'))));
-  check('…in the list, a raided planet of yours is our trouble (RAID in yellow); our own raid on theirs is not', !$(w, '.mw-list [data-room="' + rid('ash') + '"] .mw-raid-n'));
-  check('object rooms in the list say the planet\'s name only (ASHFALL; the chain id on the title)', words($(w, '.mw-list [data-room="' + rid('ash') + '"] .mw-name')) === 'ASHFALL' && /2-8812/.test($(w, '.mw-list [data-room="' + rid('ash') + '"] .mw-name').title));
-  check('while a raid is on you an old result waits (the live raid has the height); the TELL of an act still shows', !$(w, '.mw-talk .ms-share .cc-share'));
+  const w = await win({ hash: room('guild'), fix: W });
+  const p = pin(w), type = words(p.querySelector('.type'));
+  check('the bulletin stands over the log, not in its scroll: PRIORITY COMMUNICATION, an alert named RAID ON DOCKSIDE', !!p && !p.closest('[role="log"]') && !!(p.compareDocumentPosition($(w, '.tel-log')) & 4) && words(p.querySelector('.bar .tel-title')) === 'PRIORITY COMMUNICATION' && p.getAttribute('role') === 'alert' && /^Raid on DOCKSIDE$/i.test(p.getAttribute('aria-label')), words(p));
+  check('…its clock is the raider\'s proof at their rate (mcp_raid_race), counting down', /^3:1[0-2]$/.test(words(p.querySelector('[data-clock="2-223"]'))) && calls(w, 'mcp_raid_race').some(c => c.args.planetId === '2-223') && /Their raid proof lands in about/.test(p.querySelector('[data-clock]').title), words(p.querySelector('[data-clock]')));
+  { const t0 = words(p.querySelector('[data-clock]')); await settle(w, 1150); check('…it ticks where it stands; the bulletin is not drawn again for it', words(pin(w).querySelector('[data-clock]')) < t0 && pin(w) === p, t0 + ' → ' + words(pin(w).querySelector('[data-clock]'))); }
+  check('…it says who, what is raided and with what (mcp_raid_state\'s snapshot), in sentences: the raider red, the planet by its name', /^Kestrel is raiding Dockside, your planet with 3 Starfighters\. The shield is down\./.test(type) && calls(w, 'mcp_raid_state').some(c => c.args.planetId === '2-223') && words(p.querySelector('.type .rival')) === 'Kestrel' && !/\d-\d\d/.test(words(p)), type);
+  check('…where your fleet is, never guild-mates "defending" (only the owner\'s fleet can)', /Your fleet is away at Ashfall\./.test(type) && !/defending/i.test(words(p)), type);
+  check('…the rally: how many answered, and that the counter-raid is open', /9 answered the rally; the counter-raid on Saltmarsh is open\.$/.test(type), type);
+  check('…the raider\'s face, and the planet with its shield light', !!p.querySelector('.tel-face.rival.s96') && !!p.querySelector('.tel-target .tel-planet .light'));
+  const keys = $$(w, '.tel-main .tel-key');
+  check('RESPOND is the one keycap on the screen and carries its plan; the bulletin blinks as it first appears', keys.length === 1 && keys[0] === pinAct(w, 'respond') && words(keys[0]) === 'RESPOND · DEFEND DOCKSIDE' && keys[0].classList.contains('trouble') && p.classList.contains('tel-blink'), keys.map(words).join(','));
+  await click(w, pinAct(w, 'respond'));
+  check('…it opens the Console on that raid; nothing is signed or posted by it', last(w, 'open_console_window').args.route === 'armada/raids/planet/2-223' && !tickets(w).length && !calls(w, 'matrix_send').length);
+  check('…and offers TELL #ORBITAL HYDRO above the line, drawn as it will land', !!offer(w) && /^\/\/ Marrow is responding to the raid on Dockside\. ?TELL #ORBITAL HYDRO/i.test(words(offer(w))), words(offer(w)));
+  await click(w, offer(w).querySelector('[aria-label="Let it go"]'), 80);
+  check('…✕ lets it go and nothing posts', !offer(w) && !calls(w, 'matrix_send').length);
+
+  await click(w, pinAct(w, 'fold'), 60);
+  const one = pin(w);
+  check('▴ folds it to one line under the raid\'s own name, its RESPOND still there, the keys still on the fold', one.classList.contains('fold') && !one.querySelector('.type') && /^RAID ON DOCKSIDE ?Kestrel · your fleet is away ?3:\d\d ?RESPOND ?▾$/.test(words(one)) && w.document.activeElement === pinAct(w, 'fold'), words(one));
+  await click(w, pinAct(w, 'fold'), 60);
+  check('…and back', !!pin(w).querySelector('.type') && !pin(w).classList.contains('fold'));
+  await click(w, pinAct(w, 'see-rally'), 80);
+  check('SEE THE RALLY brings the log to the rally in this channel', $(w, '.tel-log [data-event="$wr1"]').classList.contains('tel-blink') && at(w) === '#comms/0-1/' + rid('guild'));
+  await go(w, room('cluster'));
+  check('…from another channel it opens the one it was called in, at the rally', !!pinAct(w, 'see-rally') && await (async () => { await click(w, pinAct(w, 'see-rally'), 350); return at(w) === '#comms/0-1/' + rid('guild') + '/event/$wr1'; })(), at(w));
+
+  const n = await win({ hash: room('guild'), fix: W, size: [1024, 768] });
+  check('a small window starts it folded, so the talk keeps the height', pin(n).classList.contains('fold') && !pin(n).querySelector('.type') && /^RAID ON DOCKSIDE ?Kestrel/.test(words(pin(n))) && !!pinAct(n, 'respond') && pin(n).classList.contains('tel-blink'), words(pin(n)));
+  await click(n, pinAct(n, 'fold'), 60);
+  await go(n, room('cluster'));
+  check('…opened, it stays open from channel to channel (the reader chose it)', !!pin(n) && !pin(n).classList.contains('fold') && !!pin(n).querySelector('.type'));
+  const d = await win({ hash: room('kestrel'), fix: W });
+  check('a raid on you is over every conversation: Kestrel\'s own line too', !!pin(d) && pin(d).dataset.raid === '2-223' && !!pinAct(d, 'respond'), words(pin(d)));
+  check('…on the list a raided planet of yours is our trouble; our own raid on theirs is not marked', !row(w, 'ash').querySelector('.tel-count.trouble') && !/under raid/.test(row(w, 'ash').getAttribute('aria-label')));
+
+  const old = { mcp_raids: { raids: [] } };
+  const l = await win({ hash: room('guild'), fix: Object.assign({}, old, W), ms: 600 });
+  check('with no raid on you, your last result is offered to the channel (TELL), not posted', !pin(l) && /^\/\/ The raid on Gullrock was won/.test(words(offer(l))) && /TELL #ORBITAL HYDRO/.test(words(offer(l))) && !calls(l, 'matrix_ping_post').length, words(offer(l)));
+  const busy = await win({ hash: room('guild'), fix: W, ms: 600 });
+  check('…while a raid is on you that old result waits', !!pin(busy) && !offer(busy), words(offer(busy)));
+}
+{
+  /* Another planet in trouble: a guild-mate's, in the guild's channels only, and no RESPOND (you guard only your own) */
+  const base = [{ planet_id: '2-61', fleet_id: '9-303', status: 'shieldsVulnerable', updated_ms: Date.now() - 60000, seized_ore: 0, defender: '1-61', attacker: '1-303', our_side: 'none', live: true, stale: false }];
+  const w = await win({ hash: room('guild'), fix: { mcp_raids: { raids: base } }, ms: 600 });
+  check('a raid on a guild-mate stands over the guild\'s channel, whose planet it is said; its act is the map, never RESPOND', !!pin(w) && pin(w).dataset.side === 'mate' && /^Trendy is raiding Nega Halvor, Tern's planet/.test(words(pin(w).querySelector('.type'))) && !pinAct(w, 'respond') && words(pinAct(w, 'view')) === 'VIEW NEGA HALVOR', words(pin(w)));
+  await go(w, room('sable'));
+  check('…and not over a direct line, which is about someone else', !pin(w), words(pin(w)));
 }
 
-/* ── The rally as a sign-up sheet, CLAIM, TELL ───────────────────────────── */
+/* ── The rally as a sign-up sheet, CLAIM, TELL, LAUNCH ───────────────────── */
 {
-  const w = await win({ hash: room('guild'), fix: W, ms: 450 });
-  const msg = $(w, '.mw-talk [data-event="$wr1"]'), sheet = msg && msg.querySelector('[data-rally="$wr1"]');
-  check('the rally is a sign-up sheet under its caller\'s words: RALLY · DEFEND DOCKSIDE, BY TERN, the raid named as everywhere', !!sheet && /On it\. Everyone in, Kestrel's fleet is all air\./.test(words(msg)) && /^RALLY · DEFEND DOCKSIDE ?BY TERN/.test(words(sheet.querySelector('.cc-sheet-head'))) && /RAID ON DOCKSIDE ?KESTREL ?3:1\d LEFT/.test(words(sheet.querySelector('.cc-sheet-sub'))), sheet && words(sheet));
-  const rows = sheet ? [...sheet.querySelectorAll('.cc-sheet-r')].map(r => words(r)) : [];
-  check('…one row per answer the guild can give: COUNTER (SALTMARSH OPEN · CLAIM), HASH (3 · WILL HASH — a pledge until the counter is held · JOIN), WATCH; no DEFEND (only the owner\'s fleet defends); CAN\'T and 9 ANSWERED at its foot', /^COUNTER ?SALTMARSH ?OPEN ?CLAIM \| HASH ?3 ?WILL HASH ?JOIN \| WATCH ?WATCH$/.test(rows.join(' | ')) && !sheet.querySelector('[data-answer=":defending:"]'), rows.join(' | '));
-  check('…faces under each answer, and the foot', sheet.querySelectorAll('[data-answer=":contributing:"] .cc-facebox').length === 3 && /^9 ANSWERED ?CAN'T$/.test(words(sheet.querySelector('.cc-sheet-foot'))));
-  await click(w, sheet.querySelector('[data-act="claim"]'), 60);
-  const s2 = $(w, '[data-rally="$wr1"]');
-  check('CLAIM is one light confirm on a full-width line of its own under the row (what it means · CLAIM IT · CANCEL), never over the name; no modal', /^RESERVES THE COUNTER-RAID FOR YOU ?CLAIM IT ?· ?CANCEL$/.test(words(s2.querySelector('.cc-sheet-confirm[data-confirm="claim"]'))) && /^COUNTER ?SALTMARSH ?OPEN$/.test(words(s2.querySelector('[data-answer=":raiding:"]'))) && !$(w, '.sx-ticket') && !calls(w, 'mcp_rally_claim').length);
-  await click(w, s2.querySelector('[data-act="claim-yes"]'), 400);
-  check('CLAIM IT claims the slot (a guild message: mcp_rally_claim, nothing signed)', calls(w, 'mcp_rally_claim').length === 1 && last(w, 'mcp_rally_claim').args.release === false && !$(w, '.sx-ticket'));
-  const tell = $(w, '.mw-talk .ms-share .ms-tell');
-  check('…and TELL #ROOM is offered above the line, drawn as it will land: MARROW (teal) CLAIMED SALTMARSH (red) · COUNTER-RAID — nothing posted yet', !!tell && /^MARROW ?CLAIMED ?SALTMARSH ?· COUNTER-RAID/.test(words(tell.querySelector('.cc-share-words'))) && /TELL #ORBITAL HYDRO/.test(words(tell)) && !calls(w, 'matrix_send').length && !!tell.querySelector('.sui-text-primary') && !!tell.querySelector('.sui-text-destructive'), tell && words(tell));
+  const w = await win({ hash: room('guild'), fix: W });
+  const msg = $(w, '.tel-log [data-event="$wr1"]');
+  check('the rally is a sign-up sheet under its caller\'s own words: RALLY · DEFEND DOCKSIDE, with the raid\'s one clock', !!sheet(w) && words(msg.querySelector('.who .tel-name')) === 'TERN' && /On it\. Everyone in, Kestrel's fleet is all air\./.test(words(msg.querySelector('p'))) && /^RALLY ?DEFEND DOCKSIDE ?3:\d\d$/.test(words(sheet(w).querySelector('.tel-chip'))) && sheet(w).querySelector('[data-clock]').dataset.clock === '2-223', words(sheet(w)));
+  const L = lines(w);
+  check('…a line per answer the guild can give: COUNTER (Saltmarsh, red, open: CLAIM), HASH (will hash: a pledge until the counter-raid is held: JOIN); none for defending', Object.keys(L).join(' ') === 'RAIDER COUNTER HASH' && /^SALTMARSH ?open$/.test(words(L.COUNTER.mid)) && !!L.COUNTER.mid.querySelector('.rival') && words(L.COUNTER.act) === 'CLAIM' && /will hash$/.test(words(L.HASH.mid)) && words(L.HASH.act) === 'JOIN' && !/defending/i.test(words(sheet(w))), words(sheet(w)));
+  check('…who answered by their faces, named on hover; at its foot WATCH, CAN\'T and how many answered', L.HASH.mid.querySelectorAll('.tel-face').length === 3 && [...L.HASH.mid.querySelectorAll('.tel-face')].map(f => f.title).join(' ') === 'PIKE SABLE WREN' && /^WATCH ?CAN'T ?9 answered$/.test(words(sheet(w).querySelector('.foot'))), words(sheet(w).querySelector('.foot')));
+  await click(w, sheetAct(w, 'claim'), 60);
+  check('CLAIM asks once, in the sheet: what it costs you, the plan on the keycap, CANCEL; no ticket, nothing sent', /Your home opens while your fleet is away\./.test(words(sheet(w).querySelector('.foot'))) && words(sheetAct(w, 'claim-yes')) === 'CLAIM SALTMARSH' && !!sheetAct(w, 'cancel') && !tickets(w).length && !calls(w, 'mcp_rally_claim').length, words(sheet(w).querySelector('.foot')));
+  await click(w, sheetAct(w, 'cancel'), 60);
+  check('…CANCEL lets it go', !sheetAct(w, 'claim-yes') && !!sheetAct(w, 'claim') && !calls(w, 'mcp_rally_claim').length);
+  await click(w, sheetAct(w, 'claim'), 60); await click(w, sheetAct(w, 'claim-yes'), 400);
+  const cl = last(w, 'mcp_rally_claim');
+  check('…CLAIM SALTMARSH claims it (a guild message: mcp_rally_claim on this rally, nothing signed)', calls(w, 'mcp_rally_claim').length === 1 && cl.args.release === false && JSON.stringify(cl.args).includes('$wr1') && !tickets(w).length, cl && JSON.stringify(cl.args));
+  check('…and TELL #ORBITAL HYDRO is offered above the line, drawn as it will land — nothing posted yet', !!offer(w) && /^\/\/ Marrow claimed the counter-raid on Saltmarsh\. ?TELL #ORBITAL HYDRO/.test(words(offer(w))) && words(offer(w).querySelector('.you')) === 'Marrow' && !calls(w, 'matrix_send').length, words(offer(w)));
   await settle(w, 300);
-  const s3 = $(w, '[data-rally="$wr1"]');
-  check('…the COUNTER row is yours now: your face and name in teal, LAUNCH', !!s3 && s3.querySelector('[data-answer=":raiding:"]').classList.contains('cc-me') && /MARROW ?LAUNCH/.test(words(s3.querySelector('[data-answer=":raiding:"]'))), s3 && words(s3));
-  check('…the pinned raid says it too: SALTMARSH YOURS · LAUNCH', /SALTMARSH ?YOURS ?LAUNCH$/.test(words($(w, '[data-pin="2-223"] .mw-pin-rally'))), words($(w, '[data-pin="2-223"] .mw-pin-rally')));
-  check('…once the counter-raid is held the pledge becomes the work: PIKE, SABLE, WREN ARE HASHING THE PROOF ON SALTMARSH', $$(w, '.mw-talk [role="log"] .ms-play').some(p => /^PIKE, SABLE, WREN ARE HASHING THE PROOF ON SALTMARSH/.test(words(p))));
-  await click(w, $(w, '[data-pin="2-223"] [data-launch]'), 120);
-  const lc = $(w, '[data-rally="$wr1"] .cc-sheet-confirm[data-confirm="launch"]');
-  check('both LAUNCH buttons go through one guard: the pinned raid\'s LAUNCH opens the sheet\'s confirm (DOCKSIDE IS UNDER RAID · YOUR FLEET LEAVES IT · LAUNCH ANYWAY · CANCEL) on its own line', !!lc && /^DOCKSIDE IS UNDER RAID · YOUR FLEET LEAVES IT ?LAUNCH ANYWAY ?· ?CANCEL$/.test(words(lc)) && !$(w, '.sx-ticket'), lc && words(lc));
-  await click(w, lc.querySelector('[data-act="launch-no"]'), 80);
-  check('…CANCEL lets it go', !$(w, '[data-rally="$wr1"] .cc-sheet-confirm'));
-  await click(w, tell.querySelector('[data-act="tell"]'), 250);
+  check('…the COUNTER line is yours: your face and YOU in teal, RELEASE; LAUNCH is the sheet\'s keycap', /^YOU ?on SALTMARSH$/.test(words(lines(w).COUNTER.mid)) && !!lines(w).COUNTER.mid.querySelector('.tel-face') && !!lines(w).COUNTER.mid.querySelector('.you') && words(lines(w).COUNTER.act) === 'RELEASE' && words(sheetAct(w, 'launch')) === 'LAUNCH THE RAID ON SALTMARSH', words(sheet(w)));
+  check('…the bulletin says it too', /the counter-raid on Saltmarsh is yours\.$/.test(words(pin(w).querySelector('.type'))), words(pin(w)));
+  check('…once the counter-raid is held the pledge becomes the work: Pike, Sable, Wren are hashing the proof on Saltmarsh', said(w).some(p => /^\/\/ Pike, Sable, Wren are hashing the proof on Saltmarsh\./.test(p)) && !said(w).some(p => /will hash/.test(p)), said(w).join(' | '));
+  await click(w, sheetAct(w, 'launch'), 120);
+  check('LAUNCH while your own planet is under raid asks first (your fleet leaves it): LAUNCH ANYWAY · CANCEL, no ticket yet', /Your planet is under raid, and your fleet leaves it\./.test(words(sheet(w).querySelector('.foot'))) && words(sheetAct(w, 'launch-yes')) === 'LAUNCH ANYWAY' && !tickets(w).length, words(sheet(w).querySelector('.foot')));
+  await click(w, sheetAct(w, 'cancel'), 80);
+  check('…CANCEL lets it go', !sheetAct(w, 'launch-yes') && !!sheetAct(w, 'launch') && !tickets(w).length);
+  await click(w, sheetAct(w, 'launch'), 80); await click(w, sheetAct(w, 'launch-yes'), 350);
+  check('…LAUNCH ANYWAY opens the raid\'s ticket on Saltmarsh; only its own signature sends the fleet', tickets(w).length === 1 && /SALTMARSH/i.test(words(tickets(w)[0])) && calls(w, 'mcp_ticket_preview').some(c => c.args.act === 'raid' && c.args.args.planet === '2-9040') && !calls(w, 'mcp_ticket_sign').length, tickets(w).map(words).join(' | ').slice(0, 200));
+
+  await click(w, offer(w).querySelector('[data-act="tell"]'), 300);
   const sent = last(w, 'matrix_send');
-  check('TELL posts the play line as an emote under your name (every client reads "* Marrow claimed …"), and the strip goes', !!sent && sent.args.msgtype === 'm.emote' && /^claimed SALTMARSH · counter-raid$/.test(sent.args.body) && !$(w, '.mw-talk .ms-tell'), sent && JSON.stringify(sent.args));
-  check('…it lands in the log as a play line (no author line over it)', $$(w, '.mw-talk [role="log"] .ms-play').some(p => /MARROW ?claimed SALTMARSH/i.test(words(p))));
-  /* ✕ lets an offer go: nothing posts */
-  const v = await win({ hash: room('guild'), fix: W, ms: 450 });
-  await click(v, $(v, '[data-pin="2-223"] [data-respond]'), 80);
-  check('RESPOND offers TELL too; ✕ lets it go and nothing posts', !!$(v, '.ms-tell'));
-  await click(v, $(v, '.ms-tell [data-act="dismiss"]'), 80);
-  check('…gone, nothing sent', !$(v, '.ms-tell') && !calls(v, 'matrix_send').length);
+  check('TELL posts the line as an emote under your name (every client reads "* Marrow claimed …"), and the offer goes', !!sent && sent.args.msgtype === 'm.emote' && /^claimed the counter-raid on Saltmarsh$/.test(sent.args.body) && sent.args.roomId === rid('guild') && calls(w, 'matrix_send').length === 1 && !offer(w), sent && JSON.stringify(sent.args));
+  check('…it lands in the log as a play line, no author line over it', plays(w).some(p => /^\/\/ You claimed the counter-raid on Saltmarsh/.test(words(p)) && !p.querySelector('.who')), said(w).join(' | '));
+}
+{
+  /* The answers go to the rally as they are pressed */
+  const w = await win({ hash: room('guild'), fix: Object.assign({ mcp_rally_answer: { ok: true, event_id: '$wr1' } }, W) });
+  await click(w, sheetAct(w, 'hash'), 200);
+  const a = last(w, 'mcp_rally_answer');
+  check('JOIN answers the rally ("contributing", on), nothing signed', !!a && a.args.answer === ':contributing:' && a.args.on === true && JSON.stringify(a.args).includes('$wr1') && !tickets(w).length, a && JSON.stringify(a.args));
+  await click(w, sheetAct(w, 'cant'), 200);
+  check('…CAN\'T answers it too', last(w, 'mcp_rally_answer').args.answer === ':cant:' && calls(w, 'mcp_rally_answer').length === 2);
+  const f = await win({ hash: room('guild'), fix: Object.assign({ mcp_rally_answer: () => { throw Error('The rally is closed.'); } }, W) });
+  await click(f, sheetAct(f, 'hash'), 200);
+  check('…a refusal is said in the sheet, in its own words', /The rally is closed\./.test(words(sheet(f))), words(sheet(f)));
+}
+{
+  /* A guild-mate's raid whose counter-raid you hold: the bulletin's own LAUNCH */
+  const w = await win({ hash: room('guild'), ms: 600, fix: Object.assign({ w_claimed: true, mcp_raids: { raids: [{ planet_id: '2-223', fleet_id: '9-88', status: 'ongoing', updated_ms: Date.now() - 60000, seized_ore: 0, defender: '1-61', attacker: '1-88', our_side: 'none', live: true, stale: false }] } }, W) });
+  check('over a guild-mate\'s raid whose counter-raid you hold, the bulletin\'s act is LAUNCH', words(pinAct(w, 'launch')) === 'LAUNCH · RAID SALTMARSH', words(pin(w)));
+  if (pinAct(w, 'launch')) await click(w, pinAct(w, 'launch'), 150);
+  check('…both LAUNCH keys go through one guard: it opens the sheet\'s own question, never a ticket', words(sheetAct(w, 'launch-yes')) === 'LAUNCH ANYWAY' && !tickets(w).length, words(sheet(w)));
 }
 
-/* ── Play lines; one power path ──────────────────────────────────────────── */
+/* ── Play lines; one path for power ──────────────────────────────────────── */
 {
-  const w = await win({ hash: room('guild'), fix: W, ms: 450 });
-  const plays = $$(w, '.mw-talk [role="log"] .ms-play').map(words);
-  check('play lines from what the app knows: the rally\'s answers under it, one line per kind with its time — PIKE, SABLE, WREN WILL HASH THE PROOF ON SALTMARSH (a pledge: nobody holds the counter-raid yet); no "defending" line', plays.some(p => /^PIKE, SABLE, WREN WILL HASH THE PROOF ON SALTMARSH \d\d:\d\d$/.test(p)) && !plays.some(p => /DEFENDING/.test(p)), plays.join(' | '));
-  check('…every play line carries its time', $$(w, '.mw-talk [role="log"] .ms-play').every(p => /\d\d:\d\d/.test(words(p))), plays.join(' | '));
-  const order = $$(w, '.mw-talk [role="log"] > *').map(n => n.dataset.event || '');
-  check('…in order right after the rally, one run with no faces', order.indexOf('$wr1') > -1 && order[order.indexOf('$wr1') + 1].startsWith('~play:$wr1') && !$(w, '.mw-talk .ms-play .pp'), order.join(' '));
-  const ask = $(w, '.mw-talk [data-ask="$ask2"]');
-  check('an ask for power is a play line: LARCH IS SHORT 20W, the time, ADD 20W (the same answerable ask /power posts)', !!ask && /^LARCH IS SHORT 20W \d\d:\d\d ADD 20W$/.test(words(ask)) && !!ask.querySelector('[data-act="add-power"]'), ask && words(ask));
-  let got = null; w.NeedsView.addPower = row => { got = row; return Promise.resolve(true); };
+  const w = await win({ hash: room('guild'), fix: W });
+  check('a rally\'s answers are said under it, one line a kind with its time: "// Pike, Sable, Wren will hash the proof on Saltmarsh." (a pledge); none for defending', said(w).some(p => /^\/\/ Pike, Sable, Wren will hash the proof on Saltmarsh\. ?\d\d:\d\d$/.test(p)) && !said(w).some(p => /defending/i.test(p)), said(w).join(' | '));
+  check('…every play line starts "// ", ends as a sentence and carries its time', plays(w).length >= 2 && plays(w).every(p => /^\/\/ .*[.!?…]$/.test(words(p.querySelector('.said'))) && /^\d\d:\d\d$/.test(words(p.querySelector('.tel-meta')))), said(w).join(' | '));
+  const order = $$(w, '.tel-log > *').map(n => n.dataset.event || '');
+  check('…in order right after the rally, with no face', order.indexOf('$wr1') > -1 && order[order.indexOf('$wr1') + 1] === '~play:$wr1' && !$(w, '.tel-log .tel-play .tel-face'), order.join(' '));
+  const ask = $(w, '.tel-log [data-ask="$ask2"]');
+  check('an ask for power is a play line you can answer: "// Larch is short 20W." ADD 20W', !!ask && /^\/\/ Larch is short 20W\. ?ADD 20W ?\d\d:\d\d$/.test(words(ask)) && !!ask.querySelector('[data-act="add-power"]'), words(ask));
+  let got = null; w.NeedsView.addPower = r => { got = r; return Promise.resolve(true); };
   await click(w, ask.querySelector('[data-act="add-power"]'), 150);
-  check('…ADD opens the same prefilled ADD POWER ticket (Needs you\'s), and once signed TELL offers COVERED LARCH · 20W', !!got && got.plan.args.ask_event === '$ask2' && got.plan.args.short_mw === 20000 && /^MARROW ?COVERED ?LARCH ?· 20W/.test(words($(w, '.ms-tell .cc-share-words'))), words($(w, '.ms-share')));
-  await click(w, $(w, '.mw-head [aria-label="Ping"]'), 150);
-  const tile = $(w, '[data-ping-form] [data-ping-kind="need_power"]');
-  await click(w, tile, 80);
-  await click(w, $(w, '[data-ping-form] [data-ping-send]'), 300);
-  check('one power path: PING · NEED POWER posts the same ask as /power (its ticket), never a ping nobody can answer', !calls(w, 'matrix_ping_post').length && calls(w, 'mcp_power_ask_preview').length >= 1 && !$(w, '[data-ping-form]'), JSON.stringify(calls(w, 'mcp_power_ask_preview').length));
+  check('…ADD opens the same prefilled ticket as "Needs you", and once it is signed TELL offers "covered Larch with 20W"', !!got && got.plan.args.ask_event === '$ask2' && got.plan.args.short_mw === 20000 && got.plan.args.player_id === '1-5102' && /^\/\/ Marrow covered Larch with 20W\./.test(words(offer(w))) && !calls(w, 'matrix_send').length, words(offer(w)));
+  await click(w, $(w, '.tel-main .tel-tab [data-act="ping"]'), 150);
+  await click(w, $(w, '[data-ping-form] [data-ping-kind="need_power"]'), 80);
+  await click(w, $(w, '[data-ping-form] [data-act="ping-send"]'), 300);
+  check('one path for power: Ping\'s NEED POWER is the same ask as /power (its ticket), never a ping nobody can answer', !calls(w, 'matrix_ping_post').length && calls(w, 'mcp_power_ask_preview').length >= 1 && !$(w, '[data-ping-form]') && tickets(w).length === 1, String(calls(w, 'mcp_power_ask_preview').length));
 }
 
-/* ── One way to answer; the rail's door; raid-first on any entry ─────────── */
+/* ── One place to answer a rally: its sheet ──────────────────────────────── */
 {
-  const w = await win({ hash: room('guild'), fix: W, ms: 450 });
-  await click(w, $(w, '.mw-head .mw-act-fold'), 250);
-  const see = $(w, '.mw-ctx [data-now="rally"] .cc-side-verb');
-  check('NOW\'s rally row offers SEE RALLY (the old ANSWER modal is gone from this window)', !!see && words(see) === 'SEE RALLY', see && words(see));
-  await click(w, see, 150);
-  check('…SEE RALLY closes the slide-over and brings the log to the sheet', !$(w, '#workspace').classList.contains('mw-over') && $(w, '.mw-talk [data-event="$wr1"]').classList.contains('ms-new') && !$(w, '.sx-ticket'));
-  w.location.hash = room('sable'); await settle(w, 300);
-  await click(w, $(w, '.mw-guilds [data-rail="guild"]'), 300);
-  check('the rail\'s guild door opens the guild\'s room even from a direct conversation', decodeURIComponent(w.location.hash) === '#comms/0-1/' + rid('guild'), w.location.hash);
-  w.location.hash = room('tern'); await settle(w, 300);
-  w.location.hash = '#comms'; await settle(w, 350);
-  check('re-entering by a bare #comms honours a raid on you whatever part of the list was picked', $(w, '.mw-list [data-room="' + rid('guild') + '"]').getAttribute('aria-current') === 'true', w.location.hash);
+  const w = await win({ hash: room('guild'), fix: W, size: [1024, 768] });
+  await click(w, $(w, '.tel-main .tel-tab [data-act="people"]'), 300);
+  const see = $(w, '.tel-panel [data-now="rally"] .tel-verb');
+  check('Now\'s rally row leads to the sheet (SEE), and answers nothing itself', !!see && words(see) === 'SEE' && $$(w, '.tel-panel [data-now="rally"] .tel-verb').length === 1 && /^RALLY · DOCKSIDE ?9 answered, Saltmarsh is open/.test(words($(w, '.tel-panel [data-now="rally"]'))), words($(w, '.tel-panel .now')));
+  check('…the raid on you is not a row of its own there: the bulletin has it', !$(w, '.tel-panel [data-raid="2-223"]') && !$(w, '.tel-panel [data-act="respond"]'));
+  await click(w, see, 200);
+  check('…SEE brings the log to the sheet, no ticket', $(w, '.tel-log [data-event="$wr1"]').classList.contains('tel-blink') && !tickets(w).length);
+  check('…and the side screen that lay over the conversation leaves, so the sheet can be read', !$(w, '.tel-panel'), words($(w, '.tel-panel')).slice(0, 80));
 }
 
-/* ── The slide-over: PEOPLE in a room, PROFILE in a DM ───────────────────── */
+/* ── A rival's profile during it ─────────────────────────────────────────── */
 {
-  const w = await win({ hash: room('kestrel'), fix: W, ms: 450 });
-  await click(w, $(w, '.mw-head .mw-act-fold'), 300);
-  const ctx = $(w, '.mw-ctx');
-  check('PROFILE opens their card over the conversation: PROFILE (their full profile) · ✕, the card, BETWEEN YOU, then their acts', $(w, '#workspace').classList.contains('mw-over') && /^PROFILE/.test(words(ctx.querySelector('.mw-layer-head'))) && !!ctx.querySelector('.ms-who') && !!ctx.querySelector('[data-between] ~ .ms-do'), words(ctx).slice(0, 160));
-  check('…their one act as a rival: their home by name — SALTMARSH / HOME · SHIELD DOWN, RAID (its shield is down)', /^SALTMARSH ?HOME ?· SHIELD DOWN ?RAID$/.test(words(ctx.querySelector('[data-home="2-9040"] .mw-homechip'))) && !!ctx.querySelector('[data-home="2-9040"] .mw-tint.mw-riv'), ctx.querySelector('[data-home]') ? words(ctx.querySelector('[data-home]')) : 'none');
-  const lastRow = ctx.querySelector('[data-between] [data-last]');
-  check('…BETWEEN YOU: LAST … how long ago on one line, then the raid by its planet\'s NAME with its outcome coloured (never an id)', /^LAST ?\d+ (S|MIN|H|D)[^]*AGO ?VIEW$/.test(words(lastRow.firstChild)) && /^RAID ON ASHFALL ?YOUR RAID$/.test(words(lastRow.lastChild)) && !/2-8812/.test(words(ctx)) && !!lastRow.querySelector('.mw-verb.sui-text-primary'), words(ctx.querySelector('[data-between]')));
-  await click(w, ctx.querySelector('.mw-layer-head a[aria-label="Close the profile"]'), 60);
-  check('✕ closes it', !$(w, '#workspace').classList.contains('mw-over'));
+  const w = await win({ hash: room('kestrel'), fix: W });
+  const p = $(w, '.tel-panel'), home = p.querySelector('[data-home="2-9040"]'), l = p.querySelector('[data-last]');
+  check('their home by name, its shield down, and RAID on it', /^SALTMARSH ?home · shield down ?RAID$/.test(words(home)) && home.classList.contains('rival') && !!home.querySelector('.tel-planet'), words(p));
+  check('…the last raid between you by its planet\'s NAME, its state in our colour, how long ago; never an id', /^RAID ON ASHFALL ?live · \d+ (s|min|h|d)\b.* ago ?VIEW$/.test(words(l)) && !!l.querySelector('.you') && !/2-8812|2-9040|2-223/.test(words(p)), words(l));
+  await click(w, home.querySelector('.tel-verb'), 350);
+  check('…RAID opens that raid\'s ticket; nothing is signed by it', tickets(w).length === 1 && calls(w, 'mcp_ticket_preview').some(c => c.args.act === 'raid' && c.args.args.planet === '2-9040') && !calls(w, 'mcp_ticket_sign').length, tickets(w).map(words).join('|').slice(0, 160));
 }
 
-/* ── The sidebar; a DM from a name ───────────────────────────────────────── */
+/* ── The list stays still; a line opened from a name ─────────────────────── */
 {
-  const w = await win({ hash: room('guild'), fix: W, ms: 450 });
-  const order0 = $$(w, '.mw-list [data-room]').map(a => a.dataset.room);
-  check('the guild\'s head: its name · how many are here · in all', /^ORBITAL HYDRO ?8 HERE · 5,078 IN ALL$/.test(words($(w, '.mw-ghead'))), words($(w, '.mw-ghead')));
-  w.location.hash = room('cluster'); await settle(w, 300);
-  const order1 = $$(w, '.mw-list [data-room]').map(a => a.dataset.room);
-  check('reading a room never reorders the list under the cursor (rooms and objects by name, people by who spoke last)', order0.join() === order1.join() && !$(w, '.mw-list [data-room="' + rid('cluster') + '"] .mw-unread-n'), order0.join() + ' / ' + order1.join());
-  check('you at the foot: your face and name, SPEAK AS opening over it', $(w, '.mw-list-body').lastElementChild.classList.contains('mw-me') && $(w, '.mw-list-body').lastElementChild.previousElementSibling.dataset.speakMenu === '1');
-  w.location.hash = '#comms/dm/1-5102'; await settle(w, 350);
-  check('a DM opened from a name says that name (LARCH), never the bare id', /^LARCH$/.test(words($(w, '.mw-head [data-head]'))) && /LARCH/.test(w.document.title), words($(w, '.mw-head [data-head]')));
-  const f = $(w, '[data-find]');
-  await click(w, f, 80);
-  check('FIND OR START opens the quick switcher (⌘K)', !!$(w, '[data-switcher]'));
+  const w = await win({ hash: room('guild'), fix: W });
+  const order = () => $$(w, '.tel-side [data-room]').map(a => a.dataset.room).join();
+  const was = order();
+  check('the guild\'s head: its name, how many are on the line, how many in all', /^ORBITAL HYDRO ?8 on the line · 5,078 members$/.test(words($(w, '.tel-guild'))), words($(w, '.tel-guild')));
+  await go(w, room('cluster'));
+  check('reading a channel never reorders the list under the cursor', order() === was && !row(w, 'cluster').querySelector('.tel-count'), was + ' / ' + order());
+  await go(w, '#comms/dm/1-5102');
+  check('a line opened from a name says that name (LARCH), never the bare id', words($(w, '.tel-main .tel-tab .tel-title')) === 'LARCH' && /LARCH/.test(w.document.title) && !/1-5102/.test(w.document.title), words($(w, '.tel-main .tel-tab')) + ' / ' + w.document.title);
 }
 
 /* ── The quiet screen ────────────────────────────────────────────────────── */
 {
-  const w = await win({ hash: room('guild'), fix: Q, ms: 450 });
-  check('nothing live: no pinned raid; the room\'s newest pinned message stands in the slot (PINNED · its words · who · GO)', !$(w, '[data-pin]') && /^PINNED ?Drill at 20:00 on the water wing\. Bring subs\. ?TERN ?GO$/.test(words($(w, '.mw-pinslot .mw-pinned'))), words($(w, '.mw-pinslot')));
-  check('…one person joining is a play line (LARCH JOINED · the time)', $$(w, '.mw-talk .ms-play[data-play="join"]').some(p => /^LARCH JOINED \d\d:\d\d$/.test(words(p))));
-  check('…your own line says your name in teal', /^MARROW/.test(words($(w, '[data-event="$qs7"] .ms-head'))) && !!$(w, '[data-event="$qs7"] .ms-head .sui-text-primary'));
-  check('…no outlined button but SEND', !$$(w, '.mw-talk a.sui-screen-btn').some(b => !b.closest('.ms-bar')));
-}
-
-/* ── The inventory gate is a committed probe ─────────────────────────────── */
-{
-  const probe = read('scripts/messages-inventory.js');
-  check('the inventory gate\'s probe is committed (styles ≤ 4, spacing ⊂ 4·8·12·16·24, frame depth ≤ 2, coloured runs ≤ 15 on the quiet screen)', /styleCount <= 4/.test(probe) && /const SPACING = \[0, 4, 8, 12, 16, 24\]/.test(probe) && /out\.depth <= 2/.test(probe) && /out\.coloured <= 15/.test(probe) && /window\.MessagesInventory = \{ run \}/.test(probe));
+  const w = await win({ hash: room('guild'), fix: Q });
+  const p = $(w, '.tel-pins .tel-pinned');
+  check('nothing live: no bulletin; the channel\'s newest pinned message stands in its place (its words, who, GO)', !pin(w) && /^PINNED ?Drill at 20:00 on the water wing\. Bring subs\. ?Tern ?GO$/.test(words(p)), words($(w, '.tel-pins')));
+  await click(w, p.querySelector('[data-act="go"]'), 80);
+  check('…GO brings the log to it', $(w, '.tel-log [data-event="$qs6"]').classList.contains('tel-blink'));
+  check('…one person joining is a play line with its time', said(w).length === 1 && /^\/\/ Larch joined\. ?\d\d:\d\d$/.test(said(w)[0]), said(w).join(' | '));
+  check('…your own line says your name', words($(w, '[data-event="$qs7"] .who .tel-name')) === 'MARROW' && $(w, '[data-event="$qs7"]').classList.contains('mine'));
+  check('…no keycap, no offer, no Now, nothing in the trouble colour', !$(w, '.tel-main .tel-key') && !offer(w) && !$(w, '.tel-panel [data-now]') && !$(w, '.tel-window .trouble'), $$(w, '.tel-window .trouble').map(words).join('|'));
 }
 
 done();

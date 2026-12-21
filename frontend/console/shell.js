@@ -924,10 +924,17 @@
               const r = await opts.sign();
               done = true;
               /* What the backend says it did, a planet in its words said by name (K.places.words). */
-              const told = K.places.words((r && (r.message || r.summary)) || 'sent');
-              status.replaceChildren(K.alert(K.up(told), 'default', 'success'));
+              const words = r && (r.message || r.summary);
+              const told = K.places.words(words || 'sent');
               say(String(opts.label || opts.title || '') + ': ' + told);
-              go.replaceWith(K.btn('DONE', 'secondary', close));
+              /* Done with nothing more to say (leave a room, a plain "sent"): the ticket puts itself away (owner
+                 2026-12-21: no DONE to press for an act that is finished). */
+              if (!words) { close(); return; }
+              /* Done with words of its own: they stay to be read; the only act left is DONE (CANCEL has nothing to cancel). */
+              status.replaceChildren(K.alert(K.up(told), 'default', 'success'));
+              const shut = K.btn('DONE', 'secondary', close);
+              (go.parentElement || fit).replaceChildren(K.sp(), shut);
+              shut.focus();
             } catch (e) {
               status.replaceChildren(K.failed(e));
               say(String(opts.label || opts.title || '') + ' refused: ' + String((e && e.message) || e));

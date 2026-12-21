@@ -890,6 +890,8 @@
     is: id => PLANET_ID.test(String(id == null ? '' : id)),
     /* The planet's name, or '' when it has none (or none is known yet). */
     name(id) { const e = placeNames.get(String(id)); return e ? e.name : ''; },
+    /* Every planet's name known here (the Messages window colours them in a sentence). */
+    names() { return [...placeNames.values()].map(e => e.name).filter(Boolean); },
     known(id) { const e = placeNames.get(String(id)); return !!e && Date.now() - e.at < PLACE_TTL; },
     /* A name is kept; '' records that the planet was asked about and has none. */
     set(id, name, owner) {

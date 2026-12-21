@@ -37,7 +37,7 @@
   const named = (name, id, own) => (Shell.named ? Shell.named(name || '', id, own) : name || id);
   /* Where Send lives: the Assets area once it is there, the old Vault tab until then. Either way it carries who to. */
   const sendTo = id => ((Shell.has && Shell.has('assets')) || (Shell.areas && Shell.areas().includes('assets')) ? '#assets/send/to/' : '#energy/vault/to/') + encodeURIComponent(id);
-  /* A2: SEND opens the ONE send ticket over the page (room-messages.js ConsoleSendTicket), never another room. Without it
+  /* A2: SEND opens the ONE send ticket over the page (comms-acts.js ConsoleSendTicket), never another room. Without it
      (a window that loads no Messages code) the Send screen is the only way left. */
   const sendHere = (ui, id, name) => (typeof window.ConsoleSendTicket === 'function' ? window.ConsoleSendTicket(id, name || null, ui && ui.ctx) : Shell.go(sendTo(id)));
   /* The shell owns both doors: the map and the conversation beside the room. */

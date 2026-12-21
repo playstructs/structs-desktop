@@ -3314,9 +3314,9 @@ mod tests {
         assert_eq!(super::chat_window_label(Some("1-271")), "messages-1-271");
         assert_eq!(super::CHAT_WINDOW_SIZE, (1280.0, 800.0));
         assert_eq!(super::CHAT_WINDOW_MIN, (640.0, 400.0));
-        // The page exists and loads the Console's Messages code.
+        // The page exists and loads the chat logic and the window drawn on it.
         let page = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../frontend/console/messages.html")).unwrap();
-        assert!(page.contains("room-messages.js") && page.contains("messages-window.js"));
+        assert!(page.contains("comms.js") && page.contains("tel-window.js"));
     }
 
     #[test]

@@ -1,459 +1,450 @@
-// Chat cards (chat-cards.js): the chip under a message and the card it opens into, for every kind a conversation
-// draws, on the `cards_scene` room of scripts/console-fixtures/messages.js (its `/* cards */` block).
-import { readFileSync } from 'node:fs';
-import { boot, calls, go, settle, check, done } from './_sx.mjs';
+// The game's objects in a conversation of the Messages window (tel-cards.js · comms-acts.js · tel-live.js): the chip
+// under a message and the card it opens into, for every kind a conversation draws, in the real window (#tel) on the
+// `cards_scene` room of scripts/console-fixtures/messages.js. A chip is one line: art · name · one reading · one verb · ☰;
+// a card is icon rows, one keycap carrying the plan, then the other acts as words. Whatever signs does so in its ticket.
+import { bootWindow, calls, settle, check, done } from './_sx.mjs';
 
-const HS = 'matrix.oh.test', rid = n => '!' + n + ':' + HS, enc = encodeURIComponent;
-const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
-/* The conversation component itself (ConsoleMessages.conversation), drawn on the scene room: the chips do not depend
-   on which window lays the conversation out. */
-async function draw(w, name) {
-  const M = w.ConsoleMessages, d = w.document;
-  /* The Console sends #comms to the Messages window; a quiet room stands in so nothing redraws over the tickets. */
-  if (!w.__quiet) { w.__quiet = true; w.Shell.register('armada', { title: 'Armada', render() {} }); await go(w, '#armada'); }
-  if (w.__conv) { w.__conv.destroy(); d.getElementById('cc-host').remove(); }
-  await M.load('0-1');
-  const host = d.createElement('div'); host.id = 'cc-host'; d.body.append(host);
-  const room = M.hub.rooms.find(r => r.room_id === rid(name || 'cards'));
-  w.__navs = [];
-  w.__conv = M.conversation({ target: { room }, alive: () => true, nav: h => w.__navs.push(h) });
-  host.append(w.__conv.node);
-  await settle(w, 400);
-  return w;
-}
-async function open(fix = {}) {
-  const w = await boot({ hash: '#comms', rooms: ['messages'], fixtures: ['messages'], extra: ['frontend/console/chat-cards.js', 'frontend/console/dossier.js', 'frontend/console/objects.js'], fix: Object.assign({ cards_scene: true }, fix) });
-  return draw(w);
-}
-const again = async w => { w.ChatCards._memo.clear(); return draw(w); };
-const act = (root, label) => [...root.querySelectorAll('a')].find(a => a.textContent.trim() === label);
-/* A chip's verb by the plan it names (its accessible name): the button itself shows the plan's first word. */
-const vb = (root, label) => [...root.querySelectorAll('.cc-chip .cc-verb')].find(a => a.getAttribute('aria-label') === label || (label.endsWith('…') && a.getAttribute('aria-label').startsWith(label.slice(0, -1))));
+const HS = 'matrix.oh.test', rid = n => '!' + n + ':' + HS, at = n => '#comms/0-1/' + encodeURIComponent(rid(n));
+const open = (fix = {}, o = {}) => bootWindow(Object.assign({ hash: at('cards'), fix: Object.assign({ cards_scene: true }, fix), ms: 550 }, o));
 const click = async (w, node, ms) => { node.dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true })); await settle(w, ms || 80); };
+const press = async (w, node, key, ms) => { node.dispatchEvent(new w.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); await settle(w, ms || 60); };
 const last = (w, cmd) => calls(w, cmd).pop();
-const ev = (d, id) => d.querySelector('[data-event="$' + id + '"]');
-const unitIn = (d, id, ref) => ev(d, id) && ev(d, id).querySelector(ref ? '[data-ref="' + ref + '"]' : '.cc-unit');
-const words = n => (n ? n.textContent.replace(/\s+/g, ' ') : '');
-const fl = w => [...w.document.querySelectorAll('.sx-float')];
-const src = readFileSync(new URL('../../frontend/console/chat-cards.js', import.meta.url), 'utf8');
+const words = n => (n ? n.textContent.replace(/\s+/g, ' ').trim() : '');
+const row = (w, id) => w.document.querySelector('[data-event="$' + id + '"]');
+/* The readout under a message, by the object it names or by its kind. */
+const unit = (w, id, ref) => (row(w, id) ? [...row(w, id).querySelectorAll('.tel-unit')].find(u => !ref || u.dataset.ref === ref || u.dataset.kind === ref) || null : null);
+const chip = u => u && u.querySelector('.tel-chip');
+const name = u => words(u && u.querySelector('.tel-chip > .tel-name'));
+const read = u => words(u && u.querySelector('.tel-chip > .read'));
+const vb = u => u && u.querySelector('.tel-chip > .tel-verb');
+/* A piece of the reading (or of a card) that says exactly this, and its colour: you · rival · trouble. */
+const piece = (root, text) => (root ? [...root.querySelectorAll('span')].find(s => !s.children.length && s.textContent.trim() === text) : null) || null;
+const toned = (root, text, tone) => { const p = piece(root, text); return !!p && (tone ? p.classList.contains(tone) : !/\b(you|rival|trouble)\b/.test(p.className)); };
+/* An opened card: its facts by the quiet word after each figure, its keycap, its other acts, its menu. */
+const body = u => u && u.querySelector('.tel-card > .body');
+const fact = (u, word) => { const r = body(u) && [...body(u).querySelectorAll('.tel-irow')].find(x => words(x.querySelector('.w')) === word); return r ? words(r.children[1]) : ''; };
+const factTone = (u, word) => { const r = body(u) && [...body(u).querySelectorAll('.tel-irow')].find(x => words(x.querySelector('.w')) === word); return r ? (/\b(you|rival|trouble)\b/.exec(r.children[1].className) || [''])[0] : null; };
+const plan = u => body(u) && body(u).querySelector('.foot .tel-key');
+const act = (u, k) => body(u) && body(u).querySelector('.foot [data-act="' + k + '"]');
+const acts = u => (body(u) ? [...body(u).querySelectorAll('.foot > .tel-verb')].map(words).join(' ') : '');
+const unfold = async (w, id, ref, ms) => { const u = unit(w, id, ref); if (u && !body(u)) await click(w, chip(u), ms || 160); return unit(w, id, ref); };
+const menu = async (w, u) => { await click(w, u.querySelector('.tel-menu')); const items = [...w.document.querySelectorAll('.tel-popmenu .item')]; return { items, says: items.map(words).join(' | '), pick: k => items.find(i => i.dataset.act === k) }; };
+/* The signing ticket on top, and a control in it by its words. */
+const ticket = w => [...w.document.querySelectorAll('.sx-float')].at(-1) || null;
+const press1 = (root, label) => root && [...root.querySelectorAll('a')].find(a => a.textContent.trim() === label);
+const routes = w => calls(w, 'open_console_window').map(c => c.args.route);
+/* The shared reads are read again (what the 20 s refresh does), and every chip on screen repaints in place. */
+const again = async w => { w.Tel.facts._memo.clear(); w.Tel.facts.bump(); await settle(w, 250); };
 
-/* ── Chips: one per new object, at most three, the art, the name whole, one reading, one verb, the menu door ── */
-{
-  const w = await open();
-  const d = w.document;
-  const planet = unitIn(d, 'k1', '2-6100');
-  check('a planet named in a message is a chip under it', !!planet && planet.classList.contains('cc-unit') && !!planet.querySelector('.cc-chip'), words(ev(d, 'k1')));
-  check('…said by its owner\'s name when it has none of its own, the noun kept (LORRAINE-HAMILTON\'S PLANET — a possessive alone reads as cut off), the kind not said again under it (FLEET AWAY), the id beside it', /^LORRAINE-HAMILTON'S PLANET\s*2-6100$/.test(words(planet.querySelector('.cc-title'))) && /^FLEET AWAY$/.test(words(planet.querySelector('.cc-read'))), words(planet));
-  check('…the name is never cut: it wraps between words', !planet.querySelector('.cc-name.el') && planet.querySelector('.cc-name').title.length > 0);
-  check('a raided guild-mate\'s planet reads WHY it is open (FLEET AWAY), not its shield', /FLEET AWAY/.test(words(planet)) && !/SHIELD 62/.test(words(planet.querySelector('.cc-chip'))), words(planet));
-  check('…its art is the HUD\'s shield symbol, open to a raid (vulnerable), ours', !!planet.querySelector('.cc-shield img[src*="shield_vulnerable_player"]'));
-  check('…one verb: WATCH (the map), and the more door', !!act(planet, 'WATCH') && !!planet.querySelector('[aria-label^="More for LORRAINE-HAMILTON"]') && planet.querySelectorAll('.cc-chip .sui-screen-btn').length === 1);
-  check('no MOVE FLEET HERE anywhere: a planet holds one visiting fleet (the raider\'s)', !/MOVE FLEET HERE/.test(src) && !/MOVE FLEET HERE/.test(words(d.body)));
-  check('an object already on screen gets no second chip (the 8 messages above)', !unitIn(d, 'k3') && /Still on 2-6100/.test(words(ev(d, 'k3'))));
-  const pdc = unitIn(d, 'k4', '5-3311');
-  check('a bare-id message is said by its chip alone: the body is not drawn', !!pdc && !/^\s*5-3311\s*$/m.test([...ev(d, 'k4').querySelectorAll('.sx-body-text')].map(n => n.textContent).join('\n')), words(ev(d, 'k4')));
-  check('a struct: its 24-letter type name whole, on its ambit tile, its sprite, its health as pips', /PLANETARY DEFENSE CANNON/.test(words(pdc)) && !!pdc.querySelector('img[src*="tiles/land/land-2-2-middle-middle.png"]') && !!pdc.querySelector('img[src*="structs/pdc/pdc-struct-base.png"]') && pdc.querySelector('.cc-pips').getAttribute('aria-label') === 'Health 1 of 3' && pdc.querySelectorAll('.cc-pip.cc-on').length === 1, words(pdc));
-  check('…a rival\'s struct is ringed red and its chip is red', !!pdc.querySelector('img[src*="focus/focus-enemy.png"]') && pdc.querySelector('.cc-chip').classList.contains('cc-them'));
-  const five = [...ev(d, 'k5').querySelectorAll('.cc-unit')].map(u => u.dataset.ref);
-  check('at most three chips a message, in the order named', five.join(' ') === '9-172 1-88 0-44', five.join(' '));
-  const fleet = unitIn(d, 'k5', '9-172'), kes = unitIn(d, 'k5', '1-88'), guild = unitIn(d, 'k5', '0-44');
-  check('a fleet is its owner\'s (LORRAINE-HAMILTON\'S FLEET — the name says the kind, so the reading does not), and where it is', /^LORRAINE-HAMILTON'S FLEET\s*9-172$/.test(words(fleet.querySelector('.cc-title'))) && /^AWAY AT /.test(words(fleet.querySelector('.cc-read'))) && !!act(fleet, 'VIEW'), words(fleet));
-  check('a rival: his portrait, what the grudge counts (ATTACKED YOU 3 TIMES), red; r5 R5-6: one worded act like its neighbours, MESSAGE KESTREL (no bare icons)', /KESTREL/.test(words(kes)) && /ATTACKED YOU 3 TIMES/.test(words(kes)) && kes.querySelector('.cc-chip').classList.contains('cc-them') && !kes.querySelector('.cc-chip .sx-planet-door') && !kes.querySelector('.cc-chip .cc-doors .door') && !!kes.querySelector('.cc-chip .cc-verb[aria-label="MESSAGE KESTREL"]'), words(kes));
-  check('a guild named in Hangul is drawn whole, its id as the hint (#24), its tag and members on the reading', /우주상사/.test(words(guild)) && /0-44/.test(words(guild.querySelector('.cc-title'))) && /^GUILD · \[WJ\] · 1,204 MEMBERS$/.test(words(guild.querySelector('.cc-read'))), words(guild));
-  check('ids inside a sentence stay plain text: no chip is put in the prose', /Watch 9-172, 1-88, 0-44 and 2-22432\./.test(words(ev(d, 'k5'))) && !ev(d, 'k5').querySelector('.sx-body-text .cc-unit'));
-
-  /* The more menu: the readings, when they were read, COPY ID, the other acts. */
-  await click(w, planet.querySelector('[aria-label^="More for LORRAINE-HAMILTON"]'));
-  const more = words(unitIn(d, 'k1', '2-6100').querySelector('.cc-more'));
-  check('the more menu holds the readings and the other acts', /SHIELD62/.test(more) && /COPY ID/.test(more) && /OPEN LORRAINE-HAMILTON.S PLANET/.test(more) && /ROOM/.test(more) && /PING ABOUT IT/.test(more), more);
-
-  /* The card: the chip opened in place. */
-  await click(w, unitIn(d, 'k1', '2-6100').querySelector('.cc-main'), 120);
-  const card = unitIn(d, 'k1', '2-6100').querySelector('.cc-card');
-  check('pressing the chip opens it in place into the card, with a fold-back door', !!card && !!card.querySelector('[aria-label$="back to the row"]') && !unitIn(d, 'k1', '2-6100').querySelector('.cc-chip'));
-  check('…the face-off: the raider and his hulls ringed red, against the planet and why it is open', /KESTREL/.test(words(card.querySelector('.cc-band'))) && card.querySelectorAll('.cc-band img[src*="focus-enemy"]').length >= 2 && !!card.querySelector('.cc-band [aria-label="FLEET AWAY"]'), words(card));
-  check('r2 N12: RAIDING is said once: the swords alone between the sides, the alert line under them says it with its clock', (words(card).match(/RAIDING/g) || []).length === 1 && card.querySelector('.cc-faceoff .cc-mid').getAttribute('aria-label') === 'raiding', words(card));
-  check('…the alert line is theirs, red: KESTREL RAIDING · PROOF IN 1:20 (a clock, in glyphs the pixel face draws)', card.querySelector('.cc-alert').dataset.alert === 'destructive' && /KESTREL RAIDING · PROOF IN 1:20/.test(words(card.querySelector('.cc-alert'))), words(card.querySelector('.cc-alert')));
-  check('…the face-off is one row: the raider\'s stills at 32, the band marked to keep its three columns (#3)', card.querySelector('.cc-band').classList.contains('cc-faceoff') && [...card.querySelectorAll('.cc-faceoff .cc-tile')].every(t => t.style.width === '32px'));
-  check('…a guild-mate\'s planet under raid offers RALLY only when no rally covers it (this one is covered)', !card.querySelector('[data-act="rally"]'));
-  check('…the readings: why, ore at stake, the shield neutral', /FLEET AWAY/.test(words(card)) && /418g ORE AT STAKE/.test(words(card)) && card.querySelector('[aria-label="SHIELD 62"] .sui-text-label').className === 'sui-text-label', words(card));
-  check('…labelled panel buttons (never the red offence glow) and one plan button: verb over what it says', [...card.querySelectorAll('.cc-pb-label')].map(n => n.textContent).join(' ') === 'OPEN ROOM PING' && !card.querySelector('.sui-mod-active-offense') && /^WATCH$/.test(card.querySelector('.cc-plan .cc-plan-verb').textContent) && /LORRAINE-HAMILTON.S PLANET/.test(card.querySelector('.cc-plan .cc-plan-rest').textContent.replace(/\u00a0/g, ' ')), words(card.querySelector('.cc-actrow')));
-  check('the open card outlives a redraw of the conversation', (w.__EMIT__('matrix::typing', { guild_id: '0-1', room_id: rid('cards'), names: ['Ilex'] }), await settle(w, 60), !!unitIn(d, 'k1', '2-6100').querySelector('.cc-card')));
-  await click(w, unitIn(d, 'k1', '2-6100').querySelector('[aria-label$="back to the row"]'));
-  check('…and folds back to the chip', !!unitIn(d, 'k1', '2-6100').querySelector('.cc-chip'));
-
-  /* A fleet's card: its hulls, each with its pips and its id; a hull still building says so. */
-  await click(w, fleet.querySelector('.cc-main'), 150);
-  const fc = unitIn(d, 'k5', '9-172').querySelector('.cc-card');
-  check('a fleet opens into its hulls, each a still with pips, named by its type (r5 R5-7: names, not ids; the id on its title)', !!fc && fc.querySelectorAll('.cc-hull').length === 4 && /CMD SHIP/.test(words(fc)) && !/5-1720/.test(words(fc)) && /5-1720/.test(fc.querySelector('.cc-hull').title) && /BUILDING/.test(words(fc)) && !/5-2210/.test(words(fc)) && last(w, 'mcp_raid_state').args.fleetId === '9-172', words(fc));
-  check('…CMD SHIP ONLINE, read from its own hull', /CMD SHIP ONLINE/.test(words(fc)));
-  check('…a 24-letter hull keeps its name on its tile\'s title', !!fc.querySelector('[aria-label="HIGH ALTITUDE INTERCEPTOR"]'));
-
-  /* A player's card: the acts by relationship. */
-  await click(w, kes.querySelector('.cc-main'), 150);
-  const kc = unitIn(d, 'k5', '1-88').querySelector('.cc-card');
-  { const rally = [...d.querySelectorAll('.cc-unit[data-kind="rally"] .cc-chip .cc-name')][0];
-    check('r7 R7-6: a closed chip\'s title glues its "·" to the word after it (the dot pass hides it at a line start)', !rally || (!!rally.querySelector('.cc-glue > .cc-dot') && ![...rally.querySelectorAll('.cc-w')].some(w => w.textContent === '\u00b7')), rally && rally.innerHTML.slice(0, 200)); }
-  { const call = d.querySelector('.cc-unit[data-kind="work"] .cc-chip');
-    check('r7 R7-2 / R6-8: the call says its proof and its object by name, never a bare id beside the name', !!call && !/MINE 5-301|PROOF 9-172/.test(call.textContent), call && call.textContent); }
-  { const head = kc.querySelector(':scope > .cc-head'), chipRow = '.cc-row > .cc-tile + .cc-main + .cc-acts > .cc-slot + .cc-door';
-    check('chat r2 A5: an opened card is its chip grown: the same row heads it (art 40 · name · id · the fold door in the verb slot · the menu door where the chip had it), the body under it; a portrait drawn once (in the head, never again in the body)', !!head && head.classList.contains('cc-row') && !!kc.querySelector(chipRow) && head.querySelector('.cc-tile').style.width === '40px' && head.querySelector('.cc-slot > [aria-expanded="true"]') && head.querySelector('.cc-title .cc-id').textContent === '1-88' && !kc.querySelector('.cc-body .pp, .cc-body .cc-tile.cc-face'), head && head.innerHTML.slice(0, 400)); }
-  check('chat r2 A1: a row\'s dots are glued to the word after them; in the Console its one step (a word wider than its column) is measured and taken by every row in the view together; C · Focus: the Messages window never steps a row down', !!kc.querySelector('.cc-head .cc-glue > .cc-dot') && /function fitRows\(\)/.test(src) && /c\.classList\.add\('cc-row-small'\)/.test(src) && !/cc-row-small/.test(readFileSync(new URL('../../frontend/console/kit.css', import.meta.url), 'utf8').split('/* ── Messages window')[1]) && !/regroupHeads|cc-tight|cc-head-notile/.test(src) && typeof w.ChatCards.fitDown === 'function');
-  check('r3 R3-14: the card\'s act is SEND ALPHA, as in ACTIONS', [...kc.querySelectorAll('.cc-pb-label')].some(l => l.textContent === 'SEND ALPHA'), words(kc));
-  check('a rival\'s card: ATTACKS ON YOU 3 · SINCE, MESSAGE, SEND, no INVITE for a rival (#16), MAP · his home by name (#14)', /ATTACKS ON YOU3 · SINCE 30 D/.test(words(kc)) && !!kc.querySelector('[data-act="send"]') && !kc.querySelector('[data-act="invite"]') && /^MAP$/.test(kc.querySelector('.cc-plan-verb').textContent) && kc.querySelector('.cc-plan-rest').textContent.replace(/\u00a0/g, ' ') === 'ASHFALL', words(kc));
-  check('…HOME is the planet\'s name with its id quiet beside it, and OPEN in teal while his home is open (players #13)', /HOMEASHFALL2-8812RAIDABLE/.test(words(kc)) && ![...kc.querySelectorAll('.cc-lv .sui-text-primary')].some(n => n.textContent === 'RAIDABLE') /* r7 R7-12: a rival's state plain, never our teal */, words(kc));
-}
-
-/* ── chat r2 A: one chip grammar — the same row for every kind, one-word verbs in one slot, every id a row ── */
+/* ── Chips: one line each, the name whole, one reading, one verb ── */
 {
   const w = await open(), d = w.document;
-  const chips = [...d.querySelectorAll('.cc-chip')];
-  check('chat r2 A1: every chip is the one row: art · words (name over ONE reading line) · the verb slot · the menu door, in that order', chips.length >= 8 && chips.every(c => c.classList.contains('cc-row') && c.children[0].classList.contains('cc-tile') && c.children[1].classList.contains('cc-main') && c.lastElementChild.classList.contains('cc-acts') && c.lastElementChild.firstElementChild.classList.contains('cc-slot') && c.querySelectorAll('.cc-main > .cc-read').length <= 1), chips.map(c => [...c.children].map(k => k.className).join('/')).find(x => !/cc-tile\/cc-main\/cc-acts/.test(x)));
-  const verbs = [...d.querySelectorAll('.cc-chip .cc-verb')];
-  check('chat r2 A1: every chip verb is ONE word on the quiet secondary button (never the primary), its plan its accessible name', verbs.length >= 8 && verbs.every(v => /^[A-Z']+$/.test(v.textContent) && v.classList.contains('sui-mod-secondary') && !v.classList.contains('sui-mod-primary') && v.getAttribute('aria-label').startsWith(v.textContent)), verbs.map(v => v.textContent + ' / ' + v.getAttribute('aria-label')).join(' | '));
-  check('chat r2 A1: every art square is the one 40 frame', chips.every(c => c.querySelector('.cc-tile').style.width === '40px' && c.querySelector('.cc-tile').style.height === '40px'));
-  check('chat r2 A1: no bordered badge, no doors and no icon inside a chip\'s words (the art says the kind)', !d.querySelector('.cc-chip .cc-main .sui-badge, .cc-chip .cc-main .sui-icon, .cc-chip .cc-doors, .cc-chip .sx-planet-door'));
-  const pdc = unitIn(d, 'k4', '5-3311'), fleet = unitIn(d, 'k5', '9-172'), kes = unitIn(d, 'k5', '1-88'), tallow = unitIn(d, 'k9', '2-5127');
-  check('panel r1 #9: every verb\'s accessible name says what it acts on (WATCH TALLOW, VIEW LORRAINE-HAMILTON\'S FLEET, OPEN 우주상사…, MAP KORRIN II), never a bare verb', [...d.querySelectorAll('.cc-chip .cc-verb')].every(v => / /.test(v.getAttribute('aria-label'))) && tallow.querySelector('.cc-verb').getAttribute('aria-label') === 'WATCH TALLOW' && fleet.querySelector('.cc-verb').getAttribute('aria-label') === "VIEW LORRAINE-HAMILTON'S FLEET" && /^OPEN 우주상사/.test(unitIn(d, 'k5', '0-44').querySelector('.cc-verb').getAttribute('aria-label')) && pdc.querySelector('.cc-verb').getAttribute('aria-label') === 'MAP KORRIN II', [...d.querySelectorAll('.cc-chip .cc-verb')].map(v => v.getAttribute('aria-label')).join(' | '));
-  check('chat r2 A1 / panel r1 #11: ONE rule for the kind — an object\'s reading always leads with its kind word, quiet (STRUCT · …, PLAYER · …, PLANET · …) unless its name already ends with it (…\'S FLEET: AWAY AT …); a call leads with its own words (the rally\'s RAID KORRIN II, the offer\'s price)', /^STRUCT · /.test(words(pdc.querySelector('.cc-read'))) && /^PLAYER · ATTACKED YOU 3 TIMES/.test(words(kes.querySelector('.cc-read'))) && /^PLANET · YOUR RAID/.test(words(tallow.querySelector('.cc-read'))) && /^AWAY AT /.test(words(fleet.querySelector('.cc-read'))) && /^RAID KORRIN II/.test(words(ev(d, 'k2').querySelector('.cc-read'))) && /^250W · 250g/.test(words(unitIn(d, 'k6', '10-31').querySelector('.cc-read'))) && pdc.querySelector('.cc-read > .sui-text-label').className.includes('hint'), [pdc, kes, tallow, fleet].map(u => words(u.querySelector('.cc-read'))).join(' | '));
-  check('chat r2 A4: a reading names a planet, never its id: the fleet is AWAY AT GRAHAM-EDWARDS\'S PLANET (a planet with no name of its own by its owner\'s possessive and its noun; not AWAY · 2-22432)', /AWAY AT GRAHAM-EDWARDS'S PLANET$/.test(words(fleet.querySelector('.cc-read'))) && !/2-22432/.test(words(fleet.querySelector('.cc-chip'))), words(fleet.querySelector('.cc-read')));
-  await click(w, pdc.querySelector('[aria-label^="More for"]'));
-  const more = words(unitIn(d, 'k4', '5-3311').querySelector('.cc-more'));
-  check('chat r2 A4: …and so do the readings in the menu (LOCATION KORRIN II, not 2-8840)', /KORRIN II/.test(more) && !/2-8840/.test(more), more);
-  check('chat r2 A1: a side is a rule at the row\'s left edge: red for theirs (Kestrel, Tallow), teal for ours (Lorraine-Hamilton\'s fleet, the rally), none for nobody\'s', kes.querySelector('.cc-chip').classList.contains('cc-them') && tallow.querySelector('.cc-chip').classList.contains('cc-them') && fleet.querySelector('.cc-chip').classList.contains('cc-ours') && ev(d, 'k2').querySelector('.cc-chip').classList.contains('cc-ours') && !unitIn(d, 'k5', '0-44').querySelector('.cc-chip').className.match(/cc-(ours|them|warn|red)\b/));
-  const css = readFileSync(new URL('../../frontend/console/kit.css', import.meta.url), 'utf8');
-  check('chat r2 A1/A2: a quiet row (one hairline, no fill of its own, the rule drawn inside the frame); in Messages every row is the prose\'s measure (68ch of the reading face), never wider than the column', /\.cc-chip, \.cc-card \{[^}]*border: 1px solid var\(--border-subtle\); background: none;/.test(css) && /\.cc-chip\.cc-them, \.cc-card\.cc-them, \.cc-chip\.cc-red, \.cc-card\.cc-red \{ box-shadow: inset 2px 0 0 var\(--accent-destructive\); \}/.test(css) && /\.cc-chip\.cc-ours, \.cc-card\.cc-ours \{ box-shadow: inset 2px 0 0 var\(--accent-primary\); \}/.test(css) && /* C · Focus: in the window a chip is one tint with a 4-px side bar, at most 680 screen px */ /\.mw-frame \.cc-chip, body\[data-window="messages"\] \.mw-frame \.cc-card \{ border: 0; background: var\(--surface-default\); box-shadow: inset var\(--mw-bar\) 0 0 var\(--border-subtle\); \}/.test(css) && /\.mw-frame \.cc-unit \{ margin-top: 0; max-width: calc\(680 \* var\(--mw-px\)\); \}/.test(css));
+  const planet = unit(w, 'k1', '2-6100'), pdc = unit(w, 'k4', '5-3311'), fleet = unit(w, 'k5', '9-172'), kes = unit(w, 'k5', '1-88'), guild = unit(w, 'k5', '0-44'), tallow = unit(w, 'k9', '2-5127');
+  check('a planet named in a message is a chip under it, named by its owner when it has no name of its own', !!planet && name(planet) === "LORRAINE-HAMILTON'S PLANET", planet && words(planet));
+  check('…a raided guild-mate\'s planet reads that it is under raid and WHY it is open, in our trouble\'s yellow, not its shield', read(planet) === 'UNDER RAID · FLEET AWAY' && toned(chip(planet), 'UNDER RAID', 'trouble') && toned(chip(planet), 'FLEET AWAY', 'trouble') && chip(planet).classList.contains('trouble'), read(planet));
+  check('…one verb: WATCH opens the map on it', words(vb(planet)) === 'WATCH' && planet.querySelectorAll('.tel-verb').length === 1 && (await click(w, vb(planet)), last(w, 'mcp_raid_view_open').args.planetId === '2-6100'));
+  check('no MOVE FLEET HERE: a planet holds one visiting fleet (the raider\'s)', !/MOVE FLEET HERE/.test(words(d.body)));
+  check('an object already on screen gets no second chip (the 8 messages above)', !unit(w, 'k3') && /Still on 2-6100/.test(words(row(w, 'k3'))));
+  check('a message that is only an id is said by its chip alone: the body is not printed', !!pdc && !/5-3311/.test(words(row(w, 'k4'))), words(row(w, 'k4')));
+  check('a struct: its 24-letter type name whole, its own art, its state and where it is by name', name(pdc) === 'PLANETARY DEFENSE CANNON' && !!pdc.querySelector('img[src*="structs/pdc/pdc-struct-base.png"]') && read(pdc) === 'IDLE · AT KORRIN II', words(pdc));
+  check('…a rival\'s struct is red: its frame and its name', chip(pdc).classList.contains('rival') && pdc.querySelector('.tel-name').classList.contains('rival'));
+  const three = [...row(w, 'k5').querySelectorAll('.tel-unit')].map(u => u.dataset.ref).join(' ');
+  check('at most three chips a message, in the order named', three === '9-172 1-88 0-44', three);
+  check('ids inside a sentence stay plain text: no chip is put in the prose', /Watch 9-172, 1-88, 0-44 and 2-22432\./.test(words(row(w, 'k5').querySelector('.words'))) && !row(w, 'k5').querySelector('.words .tel-unit'));
+  check('a fleet is its owner\'s, and where it is by the planet\'s name, never its id', name(fleet) === "LORRAINE-HAMILTON'S FLEET" && read(fleet) === "AWAY AT GRAHAM-EDWARDS'S PLANET" && words(vb(fleet)) === 'VIEW', words(fleet));
+  check('a rival: what the grudge counts (HIT YOU 3 TIMES), red, one worded act (MESSAGE)', name(kes) === 'KESTREL' && read(kes) === 'HIT YOU 3 TIMES' && chip(kes).classList.contains('rival') && words(vb(kes)) === 'MESSAGE', words(kes));
+  check('a guild named in Hangul is drawn whole, its tag and its members on the reading', name(guild) === '우주상사 INTERSTELLAR TRADING' && read(guild) === '[WJ] · 1,204 MEMBERS', words(guild));
+  check('our raid on a rival: the name red (theirs), YOUR RAID and why it is open teal (ours, our opening), never "YOU RAIDING"', name(tallow) === 'TALLOW' && tallow.querySelector('.tel-name').classList.contains('rival') && read(tallow) === 'YOUR RAID · CMD SHIP DOWN' && toned(chip(tallow), 'YOUR RAID', 'you') && toned(chip(tallow), 'CMD SHIP DOWN', 'you'), words(tallow));
+  check('whose colour: red for theirs (Kestrel, Tallow), none for a guild-mate\'s fleet or nobody\'s guild', chip(tallow).classList.contains('rival') && ![fleet, guild].some(u => /\b(you|rival|trouble)\b/.test(chip(u).className)));
+
+  const all = [...d.querySelectorAll('.tel-log .tel-unit:not([data-kind="rally"]) .tel-chip')];
+  check('one chip grammar: art · name · reading · one verb · ☰, in that order, for every kind', all.length >= 18 && all.every(c => { const k = [...c.children]; return /^(IMG|SPAN)$/.test(k[0].tagName) && !/tel-name/.test(k[0].className) && k[1].classList.contains('tel-name') && k[2].classList.contains('read') && k.slice(3).every((x, i, l) => (x.classList.contains('tel-verb') && i === 0) || (x.classList.contains('tel-menu') && i === l.length - 1)); }), all.map(c => [...c.children].map(k => k.className).join('/')).join(' | '));
+  const verbs = all.map(c => c.querySelector('.tel-verb')).filter(Boolean);
+  check('…every verb is one word', verbs.length >= 16 && verbs.every(v => /^[A-Z']+$/.test(v.textContent)), verbs.map(words).join(' '));
+  check('…its accessible name says what it acts on (Watch TALLOW, View LORRAINE-HAMILTON\'S FLEET), never a bare verb', vb(tallow).getAttribute('aria-label') === 'Watch TALLOW' && vb(fleet).getAttribute('aria-label') === "View LORRAINE-HAMILTON'S FLEET" && verbs.every(v => / /.test(v.getAttribute('aria-label') || v.textContent)), verbs.filter(v => !/ /.test(v.getAttribute('aria-label') || v.textContent)).map(v => name(v.closest('.tel-unit')) + ': ' + v.textContent).join(' | '));
+  check('…no chip that knows a name says an id', all.filter(c => !/^(missing|substation)$/.test(c.closest('.tel-unit').dataset.kind) && c.closest('.tel-unit').dataset.ref !== '10-1').every(c => !/(^|[^\w-])\d{1,2}-\d+/.test(c.textContent)), all.map(words).filter(t => /\d-\d/.test(t)).join(' | '));
+  check('…one menu a chip, named for it', all.every(c => c.querySelectorAll('.tel-menu').length <= 1) && planet.querySelector('.tel-menu').getAttribute('aria-label') === "More for LORRAINE-HAMILTON'S PLANET");
+
+  /* The menu: what can be done with any object. */
+  let copied = '';
+  Object.defineProperty(w.navigator, 'clipboard', { configurable: true, value: { writeText: t => { copied = t; } } });
+  let m = await menu(w, planet);
+  check('the menu holds the other acts: OPEN · CHANNEL · PING ABOUT IT · COPY ID', m.says === 'OPEN | CHANNEL | PING ABOUT IT | COPY ID', m.says);
+  await click(w, m.pick('copy id'));
+  check('…COPY ID copies the id', copied === '2-6100' && !d.querySelector('.tel-popmenu'), copied);
+  m = await menu(w, planet); await click(w, m.pick('open'));
+  check('…OPEN opens its page in the Console', routes(w).at(-1) === 'lab/dossier/2-6100', routes(w).join());
+  m = await menu(w, planet); await click(w, m.pick('ping about it'), 200);
+  check('…PING ABOUT IT opens the Ping about it, in this room', /LORRAINE-HAMILTON'S PLANET/.test(words(d.querySelector('.tel-conv')).split('PING OUTER HARBOUR OPS')[1] || ''));
+  m = await menu(w, unit(w, 'k4', '5-3311'));
+  check('…a struct has no room of its own: no ROOM', m.says === 'OPEN | PING ABOUT IT | COPY ID', m.says);
+  w.Tel.closeMenu();
+  check('a name\'s own verb goes where it says: OPEN a guild\'s page, MESSAGE a direct line', (await click(w, vb(guild)), routes(w).at(-1) === 'lab/dossier/0-44') && (await click(w, vb(unit(w, 'k5', '1-88')), 200), w.location.hash === '#comms/dm/1-88'), w.location.hash);
 }
 
-/* ── chat r2 A3: every id a row — an id-only message never prints a bare id; what the app cannot draw is the same row ── */
+/* ── Opened in place: planet, struct, fleet, player, guild ── */
 {
-  const w = await open(), d = w.document;
-  const refs = new Map([['5-34', { card: null, at: Date.now() }]]), asked = [];
-  const C = w.ChatCards.context({ alive: () => true, msgs: () => [], own: () => '', thread: false, joined: () => true, me: () => '1-194', account: () => ({}), ref: id => refs.get(id) || null, nameOf: (n, pid) => n || pid, personName: () => '', refTitle: (c, id) => c.title || id, guildOf: () => '', reading: r => w.Kit.L(r.value || ''), whoOf: m => m.sender_name || 'TERN', room: () => null,
-    refsFor: ids => { asked.push(...ids); for (const id of ids) refs.set(id, { card: null, at: Date.now() }); return Promise.resolve(ids.length); } });
-  const one = { event_id: '$x1', body: '5-33333', ts: Date.now() }, run = { event_id: '$x2', body: '3-43 8-21 8-1 7-2', ts: Date.now() }, said = { event_id: '$x3', body: 'Watch 5-33333 now', ts: Date.now() };
-  check('chat r2 A3: before the conversation draws with chips(), bare() keeps its old rule (an unknown id\'s body still prints)', C.bare(one) === false);
-  const host = d.createElement('div'); d.body.append(host);
-  const a = C.chips(one), b = C.chips(run);
-  host.append(...a, ...b);
-  check('chat r2 A3: an id the app has not read yet is a row at once: the kind\'s art (dashed), its id as the name, STRUCT · READING, COPY and a menu door that names it (More for STRUCT 5-33333)', a.length === 1 && a[0].dataset.kind === 'missing' && words(a[0].querySelector('.cc-title')) === '5-33333' && /^STRUCT · READING$/.test(words(a[0].querySelector('.cc-read'))) && !!a[0].querySelector('.cc-tile.cc-miss .icon-deploy') && act(a[0], 'COPY') && a[0].querySelector('.cc-verb').getAttribute('aria-label') === 'COPY · 5-33333' && !!a[0].querySelector('.cc-slot + .cc-door[aria-label="More for STRUCT 5-33333"]'), words(a[0]));
-  await settle(w, 120);
-  check('chat r2 A3: …it is asked for once (the conversation asks for a message\'s first three ids only); kinds with no card are never asked', asked.join(' ') === '5-33333', asked.join(' '));
-  check('chat r2 A3: …and once read and not there it says NOT FOUND, in place', /NOT FOUND/.test(words(host.querySelector('[data-ref="5-33333"]'))), words(host));
-  check('chat r2 A3: three or more ids that cannot be drawn in one message are ONE row: 4 OBJECTS · NO DETAIL · each id whole (a reactor, an address, an infusion, an allocation: kinds with no card)', b.length === 1 && /^4 OBJECTS/.test(words(b[0].querySelector('.cc-title'))) && words(b[0].querySelector('.cc-read')) === 'NO DETAIL · 3-43 · 8-21 · 8-1 · 7-2' && b[0].querySelector('.cc-verb').getAttribute('aria-label') === 'COPY · 3-43 8-21 8-1 7-2', words(b[0]));
-  check('chat r2 A3: once the conversation draws with chips(), every id-only message is said by its rows (bare), a sentence keeps its words', C.bare(one) === true && C.bare(run) === true && C.bare(said) === false && C.chips(said).length === 0);
-  refs.set('5-33333', { card: { id: '5-33333', kind: 'struct', type_name: 'Tank', title: 'Tank', ambit: 'land', health: 3, max_health: 3, owner: '1-194', planet_id: '2-223', rows: [] }, at: Date.now() });
-  w.ChatCards.refresh(); await settle(w, 200);
-  check('chat r2 A3: a row whose object is read later becomes that object\'s chip, in its place', host.querySelector('[data-ref="5-33333"]').dataset.kind === 'struct' && /TANK/.test(words(host.querySelector('[data-ref="5-33333"]'))) && act(host.querySelector('[data-ref="5-33333"]'), 'MAP'), words(host.querySelector('[data-ref="5-33333"]')));
-  /* §B5: a landed ping is a call-out in the same grammar, louder; a STATUS ping names its subjects in refs. */
-  const status = C.ping({ event_id: '$p1', ts: Date.now(), sender: '@1-61:' + HS, ping: { v: 1, kind: 'status', subject: null, refs: [{ kind: 'planet', id: '2-8840' }, { kind: 'fleet', id: '9-172' }], note: 'holding <b>here</b>' } });
-  const warn = C.ping({ event_id: '$p2', ts: Date.now(), sender: '@1-61:' + HS, ping: { v: 1, kind: 'raid_warning', subject: { kind: 'planet', id: '2-8840' }, refs: [], note: '' } });
-  host.append(status, warn); await settle(w, 60);
-  check('chat r2 B5: a STATUS ping takes its subject from refs (subject null): STATUS, the first subject by name, +1 for the rest, one verb', /^STATUS/.test(words(status.querySelector('.cc-title'))) && /^PLANET · KORRIN II · \+1/.test(words(status.querySelector('.cc-read'))) && !/2-8840/.test(words(status.querySelector('.cc-read'))) && act(status, 'WATCH') && status.querySelectorAll('.cc-verb').length === 1 && !!status.querySelector('.cc-tile .icon-success') && !/OK/.test(status.querySelector('.cc-tile').textContent) /* panel r1: an icon, never the literal OK */, words(status));
-  check('chat r2 B5: …a call-out, louder than an object row: cc-call (the strong frame, the kind word at twice the label size), the note as plain text (a stranger\'s words, never markup)', status.querySelector('.cc-chip').classList.contains('cc-call') && !status.querySelector('.cc-chip').className.match(/cc-(red|warn|ours)\b/) && status.querySelector('.cc-note').textContent === 'holding <b>here</b>' && !status.querySelector('.cc-note b') && /\.cc-call > \.cc-main > \.cc-title > \.cc-name \{ font-size: 16px;/.test(readFileSync(new URL('../../frontend/console/kit.css', import.meta.url), 'utf8')), words(status));
-  check('chat r2 B5: …a RAID WARNING wears its kind\'s colour as the wide rule (red), its name red', warn.querySelector('.cc-chip').classList.contains('cc-call') && warn.querySelector('.cc-chip').classList.contains('cc-red') && warn.querySelector('.cc-name').classList.contains('sui-text-destructive'), warn.querySelector('.cc-chip').className);
-  /* (Drawn by the conversation itself once room-messages.js asks chips() for a message's rows: the cards scene's
-     k10 · k11 · k12 are id-only messages naming four objects and six the app cannot draw.) */
-  const rm = readFileSync(new URL('../../frontend/console/room-messages.js', import.meta.url), 'utf8');
-  if (/cards\.chips\(m\)/.test(rm)) {
-    const k10 = [...ev(d, 'k10').querySelectorAll('.cc-unit')].map(u => u.dataset.kind).join(' '), k11 = ev(d, 'k11'), k12 = ev(d, 'k12');
-    check('chat r2 A3 (in the conversation): an id-only message draws one row per id in order, the known as their chips, the rest as the same row', k10 === 'player planet fleet guild missing missing' && !ev(d, 'k10').querySelector('.ms-prose'), k10);
-    check('chat r2 A3 (in the conversation): …a run of four it cannot draw is one row; a lone missing struct says NOT FOUND; no bare id line anywhere', k11.querySelectorAll('.cc-unit').length === 1 && /4 OBJECTS/.test(words(k11)) && !k11.querySelector('.ms-prose') && /NOT FOUND/.test(words(k12)) && !k12.querySelector('.ms-prose'), words(k11) + ' | ' + words(k12));
-  }
+  const w = await open(), d = w.document, seen = [];
+  w.HTMLElement.prototype.scrollIntoView = function (o) { seen.push([this, o]); };
+  let p = await unfold(w, 'k1', '2-6100');
+  check('pressing the chip opens it in place: the same line heads the card, now the way back', !!body(p) && chip(p).getAttribute('aria-expanded') === 'true' && name(p) === "LORRAINE-HAMILTON'S PLANET" && !vb(p));
+  check('opening a card brings it into view, as little as it takes', seen.some(([n, o]) => p.contains(n) && o && o.block === 'nearest'), String(seen.length));
+  const fo = body(p).querySelector('.tel-faceoff');
+  check('…the face-off: the raider in red with his hulls, against the planet and why it is open', !!fo && toned(fo, 'KESTREL', 'rival') && fo.querySelectorAll('.tel-hull').length === 2 && fo.querySelector('.tel-pips').getAttribute('aria-label') === 'Health 3 of 3' && /LORRAINE-HAMILTON'S PLANETFLEET AWAY/.test(words(fo)) && toned(fo, 'FLEET AWAY', 'trouble') && !!fo.querySelector('img[src*="shield_vulnerable"]'), fo && words(fo));
+  check('…its facts: owner, shield (neutral), ore at stake in grams, structs, the clock to his proof', fact(p, 'owner') === 'LORRAINE-HAMILTON' && fact(p, 'shield') === '62' && factTone(p, 'shield') === '' && fact(p, 'ore at stake') === '418g' && fact(p, 'structs') === '7 / 16' && /^1:(20|1\d)$/.test(fact(p, 'to the proof')) && factTone(p, 'to the proof') === 'trouble', words(body(p)));
+  check('…one keycap carrying the plan: WATCH LORRAINE-HAMILTON\'S PLANET', body(p).querySelectorAll('.tel-key').length === 1 && words(plan(p)) === "WATCH LORRAINE-HAMILTON'S PLANET" && (await click(w, plan(p)), last(w, 'mcp_raid_view_open').args.planetId === '2-6100'), words(plan(p)));
+  check('…no RALLY while a rally covers it', !act(p, 'rally'));
+  w.__EMIT__('matrix::edited', { guild_id: '0-1', room_id: rid('cards'), event_id: '$k3', body: 'Still on 2-6100, shield falling.' }); await settle(w, 80);
+  check('the open card outlives a redraw of the conversation', /shield falling/.test(words(row(w, 'k3'))) && !!body(unit(w, 'k1', '2-6100')));
+  await click(w, chip(unit(w, 'k1', '2-6100')));
+  check('…and folds back to the chip', !body(unit(w, 'k1', '2-6100')) && !!vb(unit(w, 'k1', '2-6100')));
+
+  const s = await unfold(w, 'k4', '5-3311');
+  check('a struct opens into its health as pips, its owner, state, ambit and planet by name', body(s).querySelector('.tel-pips').getAttribute('aria-label') === 'Health 1 of 3' && body(s).querySelectorAll('.tel-pips i:not(.off)').length === 1 && fact(s, 'owner') === 'KESTREL' && factTone(s, 'owner') === 'rival' && fact(s, 'state') === 'IDLE' && fact(s, 'ambit') === 'LAND' && fact(s, 'planet') === 'KORRIN II', words(body(s)));
+  check('…its plan: VIEW AT KORRIN II, on the map', words(plan(s)) === 'VIEW AT KORRIN II' && (await click(w, plan(s)), last(w, 'mcp_raid_view_open').args.planetId === '2-8840'));
+
+  const f = await unfold(w, 'k5', '9-172'), hulls = [...body(f).querySelectorAll('.tel-hull')], sub = hulls.find(h => /SUBMERSIBLE/i.test(h.title));
+  check('a fleet opens into its own hulls, each with its art and pips, named by type and never by id (the planet\'s Tank is not one)', hulls.length === 4 && last(w, 'mcp_raid_state').args.fleetId === '9-172' && /COMMAND SHIP|CMD SHIP/i.test(hulls[0].title) && hulls.some(h => /HIGH ALTITUDE INTERCEPTOR/i.test(h.title)) && !hulls.some(h => /TANK|\d-\d/i.test(h.title)) && fact(f, 'hulls') === '4', hulls.map(h => h.title).join(' | '));
+  check('…a hull still building says so', !!sub && (sub.classList.contains('off') || /BUILDING/i.test(sub.title + sub.textContent)), sub && sub.outerHTML.slice(0, 200));
+  check('…its Command Ship ONLINE, read from its own hull, and where it is', fact(f, 'Command Ship') === 'ONLINE' && fact(f, 'away at') === "GRAHAM-EDWARDS'S PLANET" && words(plan(f)) === "VIEW GRAHAM-EDWARDS'S PLANET", words(body(f)));
+
+  const k = await unfold(w, 'k5', '1-88', 250);
+  check('a rival\'s card: his home by name, 3 attacks on you in red, and that his home is open (RAIDABLE, our opening)', fact(k, 'home') === 'ASHFALL' && fact(k, 'attacks on you') === '3' && factTone(k, 'attacks on you') === 'rival' && fact(k, 'fleet away') === 'RAIDABLE' && factTone(k, 'fleet away') === 'you', words(body(k)));
+  check('…his acts: MESSAGE KESTREL the plan, then SEND ALPHA · CHALLENGE · MAP; no INVITE for a rival', words(plan(k)) === 'MESSAGE KESTREL' && acts(k) === 'SEND ALPHA CHALLENGE MAP' && !/INVITE/.test(words(k)), words(plan(k)) + ' / ' + acts(k));
+  await click(w, act(k, 'map'));
+  check('…MAP shows his home, CHALLENGE opens the Simulator against him', last(w, 'mcp_raid_view_open').args.planetId === '2-8812' && (await click(w, act(unit(w, 'k5', '1-88'), 'challenge')), last(w, 'sim_address_open').args.playerId === '1-88'));
+  await click(w, act(unit(w, 'k5', '1-88'), 'send-alpha'), 250);
+  check('…SEND ALPHA opens the send ticket to him, over the conversation', /SEND ALPHA TO KESTREL/.test(words(ticket(w))) && !routes(w).length, words(ticket(w)));
+  await click(w, press1(ticket(w), 'CANCEL'));
+
+  const l = await unfold(w, 'k10', '1-172');
+  check('a guild-mate\'s card: home and fleet by the planets\' names, Alpha in grams, power; not a rival (no CHALLENGE)', fact(l, 'home') === "LORRAINE-HAMILTON'S PLANET" && fact(l, 'fleet') === "AT GRAHAM-EDWARDS'S PLANET" && fact(l, 'alpha') === '88g' && fact(l, 'power') === '1.1KW/2.88KW' && acts(l) === 'SEND ALPHA MAP', words(body(l)));
+  const g = await unfold(w, 'k5', '0-44');
+  check('a guild\'s card: members, planets, its Alpha with a lower-case mark (3.20Mg), power, OPEN', fact(g, 'members') === '1,204' && fact(g, 'planets') === '988' && fact(g, 'Alpha') === '3.20Mg' && fact(g, 'power') === '41.2MW' && words(plan(g)) === 'OPEN 우주상사 INTERSTELLAR TRADING', words(body(g)));
+
+  /* Our raid on a rival's planet: everything about it is ours to win. */
+  const t = await unfold(w, 'k9', '2-5127');
+  check('our raid opened: YOU in teal against TALLOW in red, your proof\'s clock in teal', toned(body(t).querySelector('.tel-faceoff'), 'YOU', 'you') && toned(body(t).querySelector('.tel-faceoff'), 'TALLOW', 'rival') && /^0:(40|3\d)$/.test(fact(t, 'to the proof')) && factTone(t, 'to the proof') === 'you', words(body(t)));
+  check('…CMD SHIP DOWN in the face-off is our opening (teal), as the chip says it', toned(body(t).querySelector('.tel-faceoff'), 'CMD SHIP DOWN', 'you'), (piece(body(t), 'CMD SHIP DOWN') || {}).className);
+  check('…his ore at stake is not our trouble (no yellow)', fact(t, 'ore at stake') === '312g' && factTone(t, 'ore at stake') !== 'trouble', factTone(t, 'ore at stake'));
+
+  /* The keys stay on the chip they opened: two CLUSTER CALLs share a name. */
+  const calls2 = [...d.querySelectorAll('.tel-unit[data-kind="work"]')];
+  chip(calls2[0]).focus(); await press(w, chip(calls2[0]), 'Enter', 150);
+  check('Enter opens the chip under the keys, and the keys stay on that chip, never on another of the same name', calls2.length === 2 && !!body(calls2[0]) && !body(calls2[1]) && d.activeElement === chip(calls2[0]), d.activeElement && d.activeElement.outerHTML.slice(0, 160));
+  await press(w, d.activeElement, ' ', 120);
+  check('…and Space folds it, the keys still on it', !body(calls2[0]) && d.activeElement === chip(calls2[0]));
 }
 
-/* ── A rally: the member's computed plan on the button, the slot, who answered; live when it is claimed ── */
+/* ── Live, in place: what a chip says is read again and repainted where it stands ── */
 {
-  const w = await open();
-  const d = w.document, C = w.__CARDS__;
-  const rally = () => ev(d, 'k2').querySelector('[data-kind="rally"]');
-  check('a rally is a chip: RALLY · whom it is for (the owner, where the planet has no name of its own); panel r1 #4: its reading names the raid target first, in red (RAID KORRIN II), then who answered', !!rally() && /^RALLY · LORRAINE-HAMILTON$/.test(words(rally().querySelector('.cc-title'))) && /^RAID KORRIN II · 14 ANSWERED/.test(words(rally().querySelector('.cc-read'))) && [...rally().querySelectorAll('.cc-read .sui-text-destructive')].some(n => n.textContent === 'RAID KORRIN II'), words(rally()));
-  check('…the plan is Needs you\'s: RAID ‹their home› (one verb: RAID, its plan RAID KORRIN II its name), never a wanted count', !!vb(rally(), 'RAID KORRIN II') && act(rally(), 'RAID') === vb(rally(), 'RAID KORRIN II') && !/OF 20/.test(words(rally())) && !/DEFEND/.test(words(rally())), words(rally()));
-  check('…its tile is our guild\'s (not ringed red: red is the raid\'s alert)', !rally().querySelector('.cc-tile').classList.contains('cc-them'));
-  await click(w, rally().querySelector('.cc-main'), 150);
-  const rc = rally().querySelector('.cc-card');
-  check('r4 R4-14: the plan\'s cost (YOUR HOME OPENS) is our own trouble, yellow among its quiet words', !!rc.querySelector('.cc-plan-rest .cc-cost.sui-text-warning') && /YOUR HOME OPENS/.test(rc.querySelector('.cc-cost').textContent), rc.querySelector('.cc-plan') && rc.querySelector('.cc-plan').innerHTML.slice(0, 300));
-  check('r3 R3-9: the rally says who called it (CALLED BY …), and who raids once, in its alert', /CALLED BY/.test(words(rc)) && (words(rc).match(/KESTREL RAIDING/g) || []).length === 1, words(rc));
-  check('…its card: the faces of who answered, the slot OPEN, the raid\'s clock in red', rc.querySelectorAll('.cc-faces .cc-facebox').length === 2 && /KORRIN II SLOT/.test(words(rc)) && /OPEN/.test(words(rc)) && /KESTREL RAIDING LORRAINE-HAMILTON.S PLANET · PROOF IN 1:20/.test(words(rc.querySelector('.cc-alert'))), words(rc));
-  check('…the card\'s button is the chip\'s verb with the whole plan after it: RAID KORRIN II / CLAIMS THE SLOT · YOUR HOME OPENS (#6)', rc.querySelector('.cc-plan .cc-plan-verb').textContent === 'RAID KORRIN II' && rc.querySelector('.cc-plan .cc-plan-rest').textContent.replace(/\u00a0/g, ' ') === 'CLAIMS THE SLOT · YOUR HOME OPENS', words(rc.querySelector('.cc-plan')));
-  check('…the other asks as labelled panel buttons: CONTRIBUTE (shut until a raid is claimed), WATCH, CAN\'T', [...rc.querySelectorAll('.cc-pb-label')].map(n => n.textContent).join(' ') === "CONTRIBUTE WATCH CAN'T" && rc.querySelector('[data-act="contribute"]').getAttribute('aria-disabled') === 'true', words(rc.querySelector('.cc-actrow')));
-  check('…a shut CONTRIBUTE says why in its name (#18)', rc.querySelector('[data-act="contribute"]').getAttribute('aria-label') === 'CONTRIBUTE · ONCE A RAID IS CLAIMED', rc.querySelector('[data-act="contribute"]').getAttribute('aria-label'));
-  await click(w, rc.querySelector('.cc-plan'), 150);
-  let tk = fl(w).at(-1);
-  check('claiming goes through a ticket that says your home opens', /CLAIM THE TARGET/.test(words(tk)) && /KORRIN II/.test(words(tk)) && /YOUR HOMEOPENS WHILE YOUR FLEET IS AWAY/.test(words(tk)), words(tk));
-  await click(w, act(tk, 'CLAIM'), 200);
-  check('…and claims the slot on the chain\'s guild room (mcp_rally_claim), as you', last(w, 'mcp_rally_claim').args.eventId === '$k2' && last(w, 'mcp_rally_claim').args.release === false);
-  await click(w, act(fl(w).at(-1), 'DONE'), 300);
-  check('…the card re-reads and says the slot is yours', /YOURS · YOU HOLD THE SLOT/.test(words(rally())), words(rally()));
-  const held = rally().querySelector('.cc-card');
-  check('the slot holder\'s plan is the raid itself: RAID KORRIN II · YOUR FLEET MOVES · YOUR HOME OPENS; RELEASE a panel, no CAN\'T (players #2)', held.querySelector('.cc-plan-verb').textContent === 'RAID KORRIN II' && /YOUR FLEET MOVES · YOUR HOME OPENS/.test(held.querySelector('.cc-plan-rest').textContent.replace(/\u00a0/g, ' ')) && !!held.querySelector('[data-act="release"]') && !held.querySelector('[data-act="cant"]'), words(held));
-  await click(w, held.querySelector('.cc-plan'), 250);
-  check('…RAID opens the Console\'s one raid ticket on their home, signing in place', /RAID KORRIN II/.test(words(fl(w).at(-1))) && /ORE TO WIN/.test(words(fl(w).at(-1))) && last(w, 'mcp_ticket_preview').args.args.planet === '2-8840', words(fl(w).at(-1)));
-  await click(w, act(fl(w).at(-1), 'CANCEL'), 100);
-
-  /* Someone else takes the slot: the reaction is heard and the chip repaints in place. */
-  C.claim = { player: '1-5', name: 'Pike' }; C.plan = C.planContribute;
-  await click(w, rally().querySelector('[aria-label$="back to the row"]'));
-  w.__EMIT__('matrix::reactions', { guild_id: '0-1', room_id: rid('cards'), event_id: '$k2', reactions: [{ key: ':raiding:', count: 1, mine: false, who: ['Pike'] }] });
-  await settle(w, 300);
-  check('a claim by another member repaints the chip: TAKEN BY PIKE, and the plan left to you: CONTRIBUTE', /TAKEN BY PIKE/.test(words(rally())) && !!act(rally(), 'CONTRIBUTE') && !vb(rally(), 'RAID KORRIN II'), words(rally()));
-  await click(w, rally().querySelector('.cc-main'), 150);
-  check('…the card\'s plan begins with the chip\'s verb: CONTRIBUTE / HASHES PIKE\'S RAID PROOF ON KORRIN II', rally().querySelector('.cc-plan-verb').textContent === 'CONTRIBUTE' && rally().querySelector('.cc-plan-rest').textContent.replace(/\u00a0/g, ' ') === "HASHES PIKE'S RAID PROOF ON KORRIN II", words(rally().querySelector('.cc-plan')));
-  await click(w, rally().querySelector('[aria-label$="back to the row"]'));
-  await click(w, act(rally(), 'CONTRIBUTE'), 150);
-  tk = fl(w).at(-1);
-  await click(w, act(tk, 'ANSWER'), 200);
-  check('contributing answers the rally (mcp_rally_answer :contributing:)', last(w, 'mcp_rally_answer').args.answer === ':contributing:' && last(w, 'mcp_rally_answer').args.on === true);
-  await click(w, act(fl(w).at(-1), 'DONE'), 200);
-  /* In sync, the Cluster takes the hash ask by itself (players #5), read as Work ▸ Cluster reads it. */
-  C.contributing = false; C.inSync = true; await again(w);
-  check('in sync, the rally reads IN SYNC · CONTRIBUTING in place of CONTRIBUTE (the Cluster page\'s own read)', /IN SYNC · CONTRIBUTING/.test(words(rally())) && !act(rally(), 'CONTRIBUTE') && calls(w, 'crew_links').length > 0, words(rally()));
+  const w = await open(), pdc = unit(w, 'k4', '5-3311'), planet = unit(w, 'k1', '2-6100'), C = w.__CARDS__;
+  C.REFS['5-3311'].destroyed = true; C.REFS['5-3311'].work_text = null; C.REFS['2-6100'].raided = false; C.REFS['2-6100'].shield = 71;
+  await w.Tel.facts.refresh(); await settle(w, 120);
+  check('an object read again repaints its chip in place (DESTROYED in yellow, the raid over: the owner and SHIELD 71)', unit(w, 'k4', '5-3311') === pdc && read(pdc) === 'DESTROYED · AT KORRIN II' && toned(chip(pdc), 'DESTROYED', 'trouble') && unit(w, 'k1', '2-6100') === planet && read(planet) === 'LORRAINE-HAMILTON · SHIELD 71' && !chip(planet).classList.contains('trouble'), read(pdc) + ' | ' + read(planet));
 }
 
-/* ── RALLY from a raided guild-mate's planet when no rally covers it: the Console's own rally ticket ── */
+/* ── Every id a row: an id-only message never prints a bare id line, and never loses one ── */
 {
-  const w = await open(); w.__CARDS__.rallyOpen = false; await again(w);
-  await click(w, unitIn(w.document, 'k1', '2-6100').querySelector('.cc-main'), 200);
-  const card = unitIn(w.document, 'k1', '2-6100').querySelector('.cc-card');
-  check('a raided guild-mate\'s planet offers RALLY when your rank may and no rally covers it (players #3)', !!card.querySelector('[data-act="rally"]'), words(card.querySelector('.cc-actrow')));
-  await click(w, card.querySelector('[data-act="rally"]'), 250);
-  const tk = fl(w).at(-1);
-  check('…RALLY opens the Console\'s rally ticket (objects.js rallyTicket): raided by, call for, their home', /RALLY THE GUILD/.test(words(tk)) && /RAIDED BYKESTREL 1-88/.test(words(tk)) && /RAID THEIR HOME/.test(words(tk)), words(tk));
-  await click(w, act(tk, 'POST RALLY'), 250);
-  check('…and posts it to the guild room (matrix_rally_post), on the roster\'s own observation of the raid', last(w, 'matrix_rally_post') && last(w, 'matrix_rally_post').args.planet === '2-6100' && last(w, 'matrix_rally_post').args.home === '2-8840' && last(w, 'matrix_rally_post').args.asks.includes('raid'), JSON.stringify(last(w, 'matrix_rally_post')));
+  let gate = null; const waits = new Promise(r => { gate = r; });
+  const w = await open({}, { before: w => {
+    const L = w.__CARDS__.lines, M = w.__MSG__, ILEX = { id: '1-322', name: 'Ilex', tag: 'OH', pfp: null };
+    L.push(M.msg('n1', ILEX, '5-77777', 1), M.msg('n2', ILEX, 'Watch 5-33333 now', 0.9), M.msg('n3', ILEX, Array.from({ length: 14 }, (x, i) => '6-' + (100 + i)).join(' '), 0.8),
+      M.msg('n4', ILEX, 'Found it', 0.7, { work: { kind: 'done', task: 'MINE', object: '5-301', helper: '1-322', block_start: 2612000 } }));
+    const door = w.__TAURI__.core.invoke;
+    w.__TAURI__.core.invoke = (c, a) => (c === 'matrix_refs' && (a.ids || []).includes('5-77777') ? waits.then(() => door(c, a)).then(r => { r.refs.push({ id: '5-77777', kind: 'struct', type_name: 'Tank', title: 'Tank', ambit: 'land', health: 3, max_health: 3, online: true, owner: '1-194', planet_id: '2-8840', rows: [] }); return r; }) : door(c, a));
+  } });
+  const k10 = [...row(w, 'k10').querySelectorAll('.tel-unit')].map(u => u.dataset.kind).join(' '), miss = unit(w, 'k10', '5-33333'), k11 = unit(w, 'k11');
+  check('an id-only message draws one row per id in order: the known as their chips, the rest as the same row', k10 === 'player planet fleet guild missing missing' && !/1-172/.test(words(row(w, 'k10'))), k10);
+  check('…what is not there says so by its kind: STRUCT 5-33333 NOT FOUND; a kind with no card NO DETAIL', name(miss) === 'STRUCT 5-33333' && read(miss) === 'NOT FOUND' && name(unit(w, 'k10', '3-43')) === 'REACTOR 3-43' && read(unit(w, 'k10', '3-43')) === 'NO DETAIL' && read(unit(w, 'k12', '5-34')) === 'NOT FOUND', words(row(w, 'k10')));
+  check('…kinds with no card are never asked for', !calls(w, 'matrix_refs').some(c => (c.args.ids || []).some(id => /^(3|6|7|8)-/.test(id))));
+  check('…three or more it cannot draw are ONE row, each id whole; COPY takes them all', row(w, 'k11').querySelectorAll('.tel-unit').length === 1 && name(k11) === '4 OBJECTS' && read(k11) === 'NO DETAIL · 8-21 · 8-1 · 7-2 · 6-2' && vb(k11).getAttribute('aria-label') === 'Copy 8-21, 8-1, 7-2, 6-2', words(k11));
+  let copied = ''; Object.defineProperty(w.navigator, 'clipboard', { configurable: true, value: { writeText: t => { copied = t; } } });
+  await click(w, vb(k11));
+  check('…COPY copies the ids', copied === '8-21 8-1 7-2 6-2', copied);
+  check('…a long list of ids loses none of them (their body is not printed, so the rows are all there is)', Array.from({ length: 14 }, (x, i) => '6-' + (100 + i)).every(id => words(row(w, 'n3')).includes(id)), words(row(w, 'n3')));
+  check('…a sentence keeps its words, and an object nobody has draws no chip', /Watch 5-33333 now/.test(words(row(w, 'n2'))) && !unit(w, 'n2'));
+  check('an id not read yet is a row at once: STRUCT 5-77777 · READING', name(unit(w, 'n1')) === 'STRUCT 5-77777' && read(unit(w, 'n1')) === 'READING', words(row(w, 'n1')));
+  gate(); await settle(w, 250);
+  check('…and becomes that object\'s chip in its place once it is read', unit(w, 'n1').dataset.kind === 'struct' && name(unit(w, 'n1')) === 'TANK' && read(unit(w, 'n1')) === 'ONLINE · AT KORRIN II' && words(vb(unit(w, 'n1'))) === 'VIEW', words(row(w, 'n1')));
+  check('a finished proof is a line the game says, not a card', row(w, 'n4').dataset.play === 'proof' && !unit(w, 'n4') && /^\/\/ .*mine/i.test(words(row(w, 'n4').querySelector('.said'))), words(row(w, 'n4')));
+  const st = unit(w, 'k13', '4-1'), of = unit(w, 'k14', '10-1');
+  check('a substation with no name of its own is SUBSTATION 4-1, never a bare 4-1, the kind said once', name(st) === 'SUBSTATION 4-1' && !/SUBSTATION/.test(read(st)), words(st));
+  check('…OPEN opens it', (await click(w, vb(st)), routes(w).at(-1) === 'lab/dossier/4-1'), routes(w).join());
+  check('an offer whose seller has no name is OFFER 10-1 (never 1-170\'S OFFER 10-1)', name(of) === 'OFFER 10-1' && !/'S OFFER/.test(words(of)), words(of));
+  check('…priced in its own coin: 1W for 100 blocks at 1 EEP per kW per block is 0.1 EEP', /0\.1 EEP/.test(read(of)), read(of));
+  const oc = await unfold(w, 'k14', '10-1');
+  check('…opened: whose it is, its rate as it is quoted', fact(oc, 'seller') === '1-170' && fact(oc, '/ kW / block') === '1 EEP' && /0\.1 EEP/.test(words(plan(oc))), words(body(oc)));
 }
 
-/* ── A Cluster call: CONTRIBUTE, then the state in its place; in sync, the state and no button ── */
+/* ── A rally: the sign-up sheet ── */
 {
-  const w = await open({ matrix_work_status: { known: true, live: true, current: 2612000 } });
-  const d = w.document, call = () => ev(d, 'k7').querySelector('[data-card="work"]');
-  check('a Cluster call: the proof, its target by name, OPEN, and CONTRIBUTE', /CLUSTER CALL/.test(words(call())) && /PROOF ON KORRIN II/.test(words(call())) && /OPEN/.test(words(call())) && !!act(call(), 'CONTRIBUTE'), words(call()));
-  await click(w, call().querySelector('.cc-main'), 150);
-  check('…its card names whose proof it is, then where: CONTRIBUTE / HASHES LORRAINE-HAMILTON\'S FLEET\'S RAID PROOF ON KORRIN II (players #4); no CYCLE, no reading said twice', call().querySelector('.cc-plan-verb').textContent === 'CONTRIBUTE' && call().querySelector('.cc-plan-rest').textContent.replace(/\u00a0/g, ' ') === "HASHES LORRAINE-HAMILTON'S FLEET'S RAID PROOF ON KORRIN II" && !/CYCLE/.test(words(call())), words(call()));
-  await click(w, call().querySelector('[aria-label$="back to the row"]'));
-  await click(w, act(call(), 'CONTRIBUTE'), 150);
-  check('…contributing replaces the button with the state, never both (#8)', /CONTRIBUTING/.test(words(call())) && !act(call(), 'CONTRIBUTE') && last(w, 'matrix_work_accept').args.offerEvent === '$k7', words(call()));
-  const w2 = await open({ matrix_work_status: { known: true, live: true, current: 2612000 } }); w2.__CARDS__.inSync = true; await again(w2);
-  const c2 = ev(w2.document, 'k7').querySelector('[data-card="work"]');
-  check('an in-sync Cluster member reads IN SYNC · CONTRIBUTING, with no button (it contributes by itself)', /IN SYNC · CONTRIBUTING/.test(words(c2)) && !act(c2, 'CONTRIBUTE'), words(c2));
+  const w = await open(), C = w.__CARDS__, sheet = () => row(w, 'k2').querySelector('.tel-rally'), on = k => sheet().querySelector('[data-act="' + k + '"]');
+  const line = label => { const kids = [...sheet().querySelector('.tel-sheet').children], i = kids.findIndex(k => words(k) === label); return i < 0 ? '' : words(kids[i + 1]); };
+  check('a rally is its own sheet: what it defends by name, the raid\'s one clock, the caller\'s words over it', !!sheet() && /^RALLY\s*DEFEND LORRAINE-HAMILTON'S PLANET\s*1:(20|1\d)$/.test(words(sheet().querySelector('.tel-chip'))) && sheet().querySelector('[data-clock="2-6100"]').getAttribute('role') === 'timer' && /Hit his home while he is out\./.test(words(row(w, 'k2'))), words(sheet()));
+  check('…who called it (the message is theirs), and who is raiding: KESTREL', /TERN/.test(words(row(w, 'k2').querySelector('.who'))) && /KESTREL/i.test(words(sheet())), words(sheet()));
+  check('…the counter-raid on his home, open; who will hash it; how many answered (never a wanted count)', /^KORRIN II\s*open$/.test(line('COUNTER')) && toned(sheet(), 'KORRIN II', 'rival') && sheet().querySelectorAll('.faces .tel-face').length === 2 && /will hash/.test(line('HASH')) && /14 answered/.test(words(sheet())) && !/OF 20/.test(words(sheet())), words(sheet()));
+  check('…the faces are named', [...sheet().querySelectorAll('.faces .tel-face')].map(f => f.title).join(' ') === 'ILEX TERN');
+  await click(w, on('claim'));
+  check('CLAIM asks once, in place, and says what it costs you: your home opens (our trouble, yellow); nothing sent yet', /Your home opens while your fleet is away/.test(words(sheet())) && !!sheet().querySelector('.why.trouble') && words(on('claim-yes')) === 'CLAIM KORRIN II' && !calls(w, 'mcp_rally_claim').length, words(sheet()));
+  w.__EMIT__('matrix::edited', { guild_id: '0-1', room_id: rid('cards'), event_id: '$k3', body: 'Still there.' }); await settle(w, 80);
+  check('…the question outlives a redraw of the conversation, and CANCEL takes it back', !!on('claim-yes') && (await click(w, on('cancel')), !on('claim-yes') && !!on('claim')));
+  await click(w, on('claim')); await click(w, on('claim-yes'), 250);
+  const c = last(w, 'mcp_rally_claim');
+  check('…confirmed, it claims the slot in the guild\'s room, as you', !!c && c.args.eventId === '$k2' && c.args.release === false && calls(w, 'mcp_rally_claim').length === 1, JSON.stringify(c));
+  check('…the sheet says it is yours; the plan is the raid itself; RELEASE, and no CAN\'T', /^YOU\s*on KORRIN II$/.test(line('COUNTER')) && toned(sheet(), 'YOU', 'you') && words(on('launch')) === 'LAUNCH THE RAID ON KORRIN II' && !!on('release') && !on('cant') && !on('claim'), words(sheet()));
+  check('…and offers to tell the room', /claimed the counter-raid on Korrin II/i.test(words(w.document.querySelector('.tel-tell'))), words(w.document.querySelector('.tel-tell')));
+  await click(w, on('launch'), 300);
+  check('LAUNCH opens the one raid ticket on their home, signing in place', /RAID KORRIN II/.test(words(ticket(w))) && /ORE TO WIN/.test(words(ticket(w))) && last(w, 'mcp_ticket_preview').args.act === 'raid' && last(w, 'mcp_ticket_preview').args.args.planet === '2-8840' && !routes(w).length, words(ticket(w)));
+  await click(w, press1(ticket(w), 'CANCEL'));
+  await click(w, on('release'), 250);
+  check('RELEASE gives the slot back (release: true), and it is open again', last(w, 'mcp_rally_claim').args.release === true && !!on('claim') && /open/.test(line('COUNTER')), words(sheet()));
+
+  /* Someone else takes it: their reaction is heard and the sheet repaints. */
+  C.claim = { player: '1-5', name: 'Pike' };
+  w.__EMIT__('matrix::reactions', { guild_id: '0-1', room_id: rid('cards'), event_id: '$k2', reactions: [{ key: ':raiding:', count: 1, mine: false, who: ['Pike'] }] }); await settle(w, 300);
+  check('a claim by another member repaints it: PIKE on KORRIN II, nothing left to claim, launch or release', /^PIKE\s*on KORRIN II$/.test(line('COUNTER')) && !on('claim') && !on('launch') && !on('release') && !!on('hash'), words(sheet()));
+  check('…HASH is still yours to join, by name', words(on('hash')) === 'JOIN' && on('hash').getAttribute('aria-label') === 'Hash the proof on KORRIN II');
+  await click(w, on('hash'), 250);
+  check('…JOIN answers the rally at once (:contributing:, a guild message, no ticket), and becomes LEAVE', last(w, 'mcp_rally_answer').args.answer === ':contributing:' && last(w, 'mcp_rally_answer').args.on === true && last(w, 'mcp_rally_answer').args.eventId === '$k2' && !ticket(w) && words(on('hash')) === 'LEAVE', words(sheet()));
+  await click(w, on('hash'), 250);
+  check('…LEAVE takes it back (on: false)', last(w, 'mcp_rally_answer').args.on === false && words(on('hash')) === 'JOIN');
+  await click(w, on('cant'), 250);
+  check('CAN\'T answers :cant:', last(w, 'mcp_rally_answer').args.answer === ':cant:' && last(w, 'mcp_rally_answer').args.on === true);
+  await click(w, on('watch'));
+  check('WATCH opens the map on the raid it answers', last(w, 'mcp_raid_view_open').args.planetId === '2-6100');
+  w.__CARDS__.claim = null; w.__FIX__.mcp_rally_claim = () => { throw new Error('Pike holds it already.'); }; await again(w);
+  await click(w, on('claim')); await click(w, on('claim-yes'), 250);
+  check('a refused claim says why on the sheet, and can be tried again', /Pike holds it already/.test(words(sheet().querySelector('.tel-status.trouble'))) && !!on('claim'), words(sheet()));
+  check('the words a stranger wrote go in as text', !row(w, 'k2').querySelector('b, script, img[src="x"]'));
+}
+
+/* ── RALLY from a raided guild-mate's planet when no rally covers it: the one rally ticket ── */
+{
+  const w = await open({}, { before: w => { w.__CARDS__.rallyOpen = false; } });
+  const p = await unfold(w, 'k1', '2-6100', 300);
+  check('a raided guild-mate\'s planet offers RALLY when your rank may call one and none covers it', !!act(p, 'rally') && act(p, 'rally').getAttribute('aria-label') === "Rally the guild to LORRAINE-HAMILTON'S PLANET", acts(p));
+  await click(w, act(p, 'rally'), 250);
+  check('…it opens the rally ticket: raided by, call for, their home', /RALLY THE GUILD/.test(words(ticket(w))) && /RAIDED BYKESTREL/.test(words(ticket(w))) && /RAID THEIR HOME/.test(words(ticket(w))), words(ticket(w)));
+  await click(w, press1(ticket(w), 'POST RALLY'), 250);
+  const r = last(w, 'matrix_rally_post');
+  check('…and posts it to the guild\'s room, on the roster\'s own observation of the raid', !!r && r.args.planet === '2-6100' && r.args.home === '2-8840' && r.args.asks.includes('raid'), JSON.stringify(r));
+}
+
+/* ── A Cluster call: CONTRIBUTE, then the state in its place ── */
+const RUNS = { matrix_work_status: { known: true, live: true, current: 2612000 } };
+{
+  const w = await open(RUNS), call = () => unit(w, 'k7', 'work');
+  check('a Cluster call: its proof and where by name, and CONTRIBUTE (ours: teal)', name(call()) === 'CLUSTER CALL' && read(call()) === 'RAID PROOF ON KORRIN II' && words(vb(call())) === 'CONTRIBUTE' && chip(call()).classList.contains('you'), words(call()));
+  await unfold(w, 'k7', 'work');
+  check('…opened: the proof, whose it is, where, how your Cluster stands; HASH THE PROOF ON KORRIN II', fact(call(), 'to hash') === 'RAID PROOF' && fact(call(), 'for') === "LORRAINE-HAMILTON'S FLEET" && fact(call(), 'on') === 'KORRIN II' && fact(call(), 'your Cluster') === 'ALONE' && words(plan(call())) === 'HASH THE PROOF ON KORRIN II', words(call()));
+  await click(w, chip(call())); await click(w, vb(call()), 150);
+  const a = last(w, 'matrix_work_accept');
+  check('…contributing takes that very call, and the state replaces the button, never both', a.args.offerEvent === '$k7' && a.args.objectId === '9-172' && a.args.task === 'RAID' && a.args.blockStart === 2612000 && a.args.targetId === '2-8840' && /CONTRIBUTING/.test(read(call())) && !vb(call()), JSON.stringify(a.args) + words(call()));
+  const own = unit(w, 'k8', 'work');
+  check('your own call asks the others: YOUR CALL, no CONTRIBUTE; a proof with no target is named by its struct', read(own) === 'MINE PROOF ON ORE EXTRACTOR · YOUR CALL' && !vb(own) && !plan(await unfold(w, 'k8', 'work')), words(own));
+
+  const w2 = await open(RUNS, { before: w => { w.__CARDS__.inSync = true; } }), c2 = () => unit(w2, 'k7', 'work');
+  check('in sync, your Cluster hashes it by itself: said, with no button', /YOU ARE HASHING IT/.test(read(c2())) && !vb(c2()), words(c2()));
   w2.__CARDS__.stalled = true; await again(w2);
-  const c3 = ev(w2.document, 'k7').querySelector('[data-card="work"]');
-  check('…a stalled node is not in sync (the Cluster page\'s BEHIND): no CONTRIBUTING claimed, CONTRIBUTE offered (players #6)', !/IN SYNC/.test(words(c3)) && !!act(c3, 'CONTRIBUTE'), words(c3));
-  const w3 = await open({ matrix_work_status: { known: true, live: true, current: 2612400 } }); w3.__CARDS__.inSync = true; await again(w3);
-  const c4 = ev(w3.document, 'k7').querySelector('[data-card="work"]');
-  check('…a call that moved on is never said to be CONTRIBUTING', /MOVED ON/.test(words(c4)) && !/CONTRIBUTING/.test(words(c4)), words(c4));
-  check('chat r2 A1 (was r2 N6): a call\'s state is a quiet word on its one reading line (MOVED ON in our trouble\'s yellow), never a bordered badge, never a third line', !c4.querySelector('.cc-chip .sui-badge') && !c2.querySelector('.cc-chip .sui-badge') && [...c4.querySelectorAll('.cc-chip .cc-read .sui-text-warning')].some(n => n.textContent === 'MOVED ON') && c4.querySelector('.cc-chip .cc-main').children.length === 2 && [...c2.querySelectorAll('.cc-chip .cc-read .sui-text-primary')].some(n => /IN SYNC/.test(n.textContent)), words(c4) + ' | ' + words(c2));
+  check('…a stalled node is not in sync: nothing claimed, CONTRIBUTE offered', !/HASHING IT/.test(read(c2())) && words(vb(c2())) === 'CONTRIBUTE', words(c2()));
+  check('…and the card says BEHIND, in yellow', (await unfold(w2, 'k7', 'work'), fact(c2(), 'your Cluster') === 'BEHIND' && factTone(c2(), 'your Cluster') === 'trouble'));
+
+  const w3 = await open({ matrix_work_status: { known: true, live: true, current: 2612400 } }, { before: w => { w.__CARDS__.inSync = true; } }), c3 = unit(w3, 'k7', 'work');
+  check('a call that moved on says so, with no CONTRIBUTE and no claim that you are hashing it', /MOVED ON$/.test(read(c3)) && !/HASHING|CONTRIBUTING/.test(words(c3)) && !vb(c3), words(c3));
+
+  const w4 = await open(Object.assign({ matrix_work_accept: () => { throw new Error('That proof is already found.'); } }, RUNS)), c4 = () => unit(w4, 'k7', 'work');
+  await click(w4, vb(c4()), 150);
+  check('a refused CONTRIBUTE says why under the chip, and can be pressed again', /That proof is already found/.test(words(c4().querySelector('.tel-status'))) && !!vb(c4()) && !vb(c4()).hasAttribute('aria-disabled'), words(c4()));
 }
 
-/* ── Our raid on a rival's planet: YOUR RAID, and why it is open is our opening, in teal (players #14, #17) ── */
+/* ── An ask for power: one line, ADD where you may ── */
 {
-  const w = await open();
-  const t = unitIn(w.document, 'k9', '2-5127');
-  check('our raid on a rival: the name red (theirs), YOUR RAID in teal (ours), never "YOU RAIDING"', t.querySelector('.cc-chip').classList.contains('cc-them') && /YOUR RAID/.test(words(t)) && !/YOU RAIDING/.test(words(t)) && !!t.querySelector('.cc-read .sui-text-primary'), words(t));
-  const seen = [];
-  w.HTMLElement.prototype.scrollIntoView = function (o) { seen.push(o); };
-  await click(w, t.querySelector('.cc-main'), 200);
-  const c = unitIn(w.document, 'k9', '2-5127').querySelector('.cc-card');
-  check('…its card: CMD SHIP DOWN is our opening (teal, a teal dashed box), YOUR RAID · PROOF IN 0:40 in teal', /CMD SHIP DOWN/.test(words(c)) && !!c.querySelector('.cc-tile.cc-open') && !c.querySelector('.cc-tile.cc-warn') && c.querySelector('.cc-alert').dataset.alert === 'primary' && /YOUR RAID · PROOF IN 0:40/.test(words(c.querySelector('.cc-alert'))), words(c));
-  check('opening a card brings it into view, as little as it takes (#11)', seen.some(o => o && o.block === 'nearest'));
-  check('r6 R6-10 / C · Focus: YOU in the face-off is teal (teal is you; lavender is only what you can press)', !!c.querySelector('.cc-faceoff .cc-side .sui-text-primary') && c.querySelector('.cc-faceoff .cc-side .sui-text-primary').textContent === 'YOU', c.querySelector('.cc-faceoff') && c.querySelector('.cc-faceoff').innerHTML.slice(0, 200));
-  check('r6 R6-1: a card head\'s dots stand where nothing is measured (only a dot at a line\'s start is hidden, measured against its line)', !c.querySelector('.cc-dot-off') && !!c.querySelector('.cc-head .cc-dot') && /function lastBefore\(g, root\)/.test(src) && /me\.top - prev\.top > me\.height \/ 2/.test(src));
-  check('r8 R8-2: a dot is hidden only where its word starts a line (measured against the letter before it); if hiding it lets the word climb back, the word is held at the line start (cc-break); ChatCards.dots is shared', /if \(!startsLine\(d\)\) d\.parentElement\.classList\.add\(brk\)/.test(src) && /\.cc-glue\.cc-break::before \{ content: '\\A'; white-space: pre; \}/.test(readFileSync(new URL('../../frontend/console/kit.css', import.meta.url), 'utf8')) && typeof w.ChatCards.dots === 'function');
+  const w = await open({}, { hash: at('ash') }), ask = () => w.document.querySelector('[data-ask="$ask1"]');
+  check('an ask for power is one line: who, that they are short, by how much; ADD says for whom', /Larch is short 20W\./i.test(words(ask().querySelector('.said'))) && toned(ask(), '20W', 'trouble') && words(ask().querySelector('[data-act="add-power"]')) === 'ADD 20W' && ask().querySelector('[data-act="add-power"]').getAttribute('aria-label') === 'Add 20W of power for LARCH', words(ask()));
+  await click(w, ask().querySelector('[data-act="add-power"]'), 300);
+  check('…ADD opens the prefilled ticket for the one who asked, over the conversation', /LARCH/i.test(words(ticket(w))) && /POWER/i.test(words(ticket(w))) && !routes(w).length, words(ticket(w)));
+  await click(w, press1(ticket(w), 'CANCEL'));
+  w.NeedsView = undefined; await click(w, ask().querySelector('[data-act="add-power"]'), 300);
+  check('…and without Needs you, the person\'s own ADD POWER ticket', /ADD POWER FOR LARCH/.test(words(ticket(w))) && !!press1(ticket(w), 'ALLOCATE'), words(ticket(w)));
+  const w2 = await open({ mcp_power_ask_state: { mine: null, answerable: [] } }, { hash: at('ash') });
+  check('…no ADD where you may not', !!w2.document.querySelector('[data-ask="$ask1"]') && !w2.document.querySelector('[data-ask="$ask1"] [data-act="add-power"]'));
 }
 
-/* ── An ask for power: ADD POWER without needs.js (the player card's ticket), and a menu door like every chip (#22) ── */
-{
-  const w = await draw(await open(), 'ash');
-  const ask = ev(w.document, 'ask1').querySelector('[data-card="power_ask"]');
-  check('an ask for power has its menu door and ADD (its plan ADD POWER · … its name) even where Needs you is not loaded', !!ask.querySelector('[aria-label^="More for"]') && !!vb(ask, 'ADD POWER · …') && act(ask, 'ADD') === vb(ask, 'ADD POWER · …') && !w.NeedsView, words(ask));
-  await click(w, vb(ask, 'ADD POWER · …'), 250);
-  check('…ADD POWER opens the player card\'s ticket (ES.addPower) for the one who asked', /ADD POWER FOR LARCH/.test(words(fl(w).at(-1))), words(fl(w).at(-1)));
-}
-
-/* ── Your own Cluster call asks the others: no CONTRIBUTE on it (players #7) ── */
-{
-  const w = await open({ matrix_work_status: { known: true, live: true, current: 2612000 } });
-  const own = ev(w.document, 'k8').querySelector('[data-card="work"]');
-  check('your own Cluster call is named YOUR CLUSTER CALL, with no CONTRIBUTE (its state not said again)', /^YOUR CLUSTER CALL$/.test(words(own.querySelector('.cc-title'))) && !/YOUR CALL/.test(words(own.querySelector('.cc-read'))) && !act(own, 'CONTRIBUTE'), words(own));
-}
-
-/* ── An offer: RATE per kW per block, the plan on the chip and the card from one string; the figures are set in the
-   RENT ticket; then the rental ── */
+/* ── An offer of power: what a rent costs, its ticket, then the rental ── */
 const RICH = { terminal_energy: { player_id: '1-194', substation: { id: '4-1', connections: 5078 }, wallet_g: 2418, block_secs: 5.3, headroom_mw: 25940811565, rentals: [], rented_mw: 0 } };
 {
-  const w = await open(RICH);
-  const d = w.document, offer = () => unitIn(d, 'k6', '10-31');
-  check('an offer is a chip: its seller (a straight apostrophe the pixel face draws); panel r1 #10: its reading is what a rent costs (250W · 250g, g lower-case), the rate on the opened card', /SABLE'S OFFER/.test(words(offer())) && /^250W · 250g$/.test(words(offer().querySelector('.cc-read'))) && offer().dataset.card === 'deal', words(offer()));
-  const v = offer().querySelector('[data-act="rent"]');
-  check('…its one verb RENT, the plan priced in its name: RENT 250W · 250g (the least it rents, 1,000 blocks)', !!v && v.textContent === 'RENT' && v.getAttribute('aria-label') === 'RENT 250W · 250g', v && v.textContent);
-  await click(w, offer().querySelector('.cc-main'), 200);
-  const oc = offer().querySelector('.cc-card');
-  check('its card: the seller\'s face, CAN GIVE and TERM as ranges in words (TO), the rate, where it lands; no repeated lines, no form (#13)', !!oc.querySelector('.cc-band .pp') && /CAN GIVE250W TO 3.2KW/.test(words(oc)) && /TERM1 H 28 MIN TO 14 H 43 MIN/.test(words(oc)) && /INTO YOUR STATION/.test(words(oc)) && !/INTO 4-1/.test(words(oc)) && !oc.querySelector('input') && !/POWER250W/.test(words(oc)) && !/BLOCKS1,000/.test(words(oc)), words(oc));
-  check('…its plan button: the chip\'s verb on its first line (RENT 250W · 250g), the time and the station under it (#6)', oc.querySelector('.cc-plan .cc-plan-verb').textContent === 'RENT 250W · 250g' && oc.querySelector('.cc-plan .cc-plan-rest').textContent.replace(/\u00a0/g, ' ') === '1 H 28 MIN · INTO YOUR STATION', words(oc.querySelector('.cc-plan')));
-  check('…panel labels have room: AGREEMENTS is its own word, never run into its neighbour (#5)', [...oc.querySelectorAll('.cc-pb-label')].map(n => n.textContent).join('|') === "MARKET|AGREEMENTS|MESSAGE" && [...oc.querySelectorAll('.cc-pb a')].some(a => a.getAttribute('aria-label') === 'MESSAGE SABLE'));
-  await click(w, oc.querySelector('.cc-plan'), 150);
-  const tk = fl(w).at(-1);
-  check('RENT opens the ticket with the figures: CAPACITY 250 W (unit after the number), BLOCKS, LASTS, where it lands, the total', /RENT POWER/i.test(words(tk)) && tk.querySelector('input[aria-label="Capacity in watts"]').value === '250' && !!tk.querySelector('.cc-unitfield') && /LANDS ON/.test(words(tk)) && /TOTAL250/.test(words(tk)), words(tk));
-  const cap = tk.querySelector('input[aria-label="Capacity in watts"]'); cap.value = '400'; cap.dispatchEvent(new w.Event('input', { bubbles: true })); await settle(w, 60);
-  check('…typing a figure re-prices the ticket', /TOTAL400/.test(words(tk)), words(tk));
-  await click(w, act(tk, 'RENT'), 200);
-  check('…and rents on those terms', last(w, 'mcp_energy_rent') && last(w, 'mcp_energy_rent').args.capacity === 400000, JSON.stringify(last(w, 'mcp_energy_rent')));
+  const w = await open(RICH), offer = () => unit(w, 'k6', '10-31');
+  check('an offer is its seller\'s by name; its reading is what the least rent costs, in grams (lower-case g)', name(offer()) === "SABLE'S OFFER" && read(offer()) === '250W FOR 250g', words(offer()));
+  check('…its one verb RENT, the plan its accessible name', words(vb(offer())) === 'RENT' && vb(offer()).getAttribute('aria-label') === 'RENT 250W FOR 250g' && !vb(offer()).hasAttribute('aria-disabled'), vb(offer()).outerHTML);
+  await unfold(w, 'k6', '10-31', 200);
+  check('its card: seller, what is on offer as a range in words, the rate, where it lands; no form', fact(offer(), 'seller') === 'SABLE' && fact(offer(), 'on offer') === '250W TO 3.2KW' && fact(offer(), '/ kW / block') === '1g' && fact(offer(), 'lands on') === 'YOUR STATION' && !body(offer()).querySelector('input') && words(plan(offer())) === 'RENT 250W FOR 250g', words(body(offer())));
+  check('…the term is counted at the chain\'s measured block time (5.3 s: 1 H 28 MIN TO 14 H 43 MIN)', fact(offer(), 'term') === '1 H 28 MIN TO 14 H 43 MIN', fact(offer(), 'term'));
+  check('…its other acts: MARKET, MESSAGE; AGREEMENTS in its menu', acts(offer()) === 'MARKET MESSAGE' && act(offer(), 'message').getAttribute('aria-label') === 'Message SABLE' && /^AGREEMENTS \| MARKET/.test((await menu(w, offer())).says)); w.Tel.closeMenu();
+  await click(w, act(offer(), 'market'));
+  check('…MARKET opens the offer in the Console\'s market', routes(w).at(-1) === 'energy/market/10-31', routes(w).join());
+  const n = routes(w).length;
+  await click(w, plan(offer()), 200);
+  const tk = ticket(w), cap = tk.querySelector('input[aria-label="Capacity in watts"]'), blk = tk.querySelector('input[aria-label="Blocks"]'), type = async (i, v) => { i.value = v; i.dispatchEvent(new w.Event('input', { bubbles: true })); await settle(w, 60); };
+  check('RENT opens its ticket right here, with the figures to set: watts, blocks, how long, where it lands, the total', /RENT POWER/i.test(words(tk)) && cap.value === '250' && blk.value === '1000' && /LASTS1 H 28 MIN/.test(words(tk)) && /LANDS ONYOUR STATION/.test(words(tk)) && /TOTAL250\s*g/.test(words(tk)) && routes(w).length === n, words(tk));
+  await type(cap, '400');
+  check('…typing a figure re-prices it', /TOTAL400\s*g/.test(words(tk)), words(tk));
+  await type(cap, '100');
+  check('…a figure outside the offer names its limits and rents nothing', /250W TO 3\.2KW · 1,000 TO 10,000 BLOCKS|250W TO 3\.2KW · 1,000 TO 10K BLOCKS/.test(words(tk)) && (await click(w, press1(tk, 'RENT'), 150), !calls(w, 'mcp_energy_rent').length), words(tk));
+  await type(cap, '400'); await click(w, press1(ticket(w), 'RENT'), 250);
+  const r = last(w, 'mcp_energy_rent');
+  check('…and rents on exactly those terms', !!r && r.args.capacity === 400000 && r.args.duration === 1000 && r.args.providerId === '10-31', JSON.stringify(r));
 
-  /* More than you hold: the chip says why instead of opening a ticket (players #9), in our own-trouble yellow (#9). */
-  const wp = await open();
-  const ov = unitIn(wp.document, 'k6', '10-31').querySelector('[data-act="rent"]');
-  check('a rent you cannot pay: the verb is shut and its name says why (YOU HAVE 5g), no ticket', ov.getAttribute('aria-disabled') === 'true' && /YOU HAVE 5g/.test(ov.getAttribute('aria-label')) && (await click(wp, ov, 120), !fl(wp).some(f => /RENT POWER/i.test(f.textContent))), ov.getAttribute('aria-label'));
-  { const why = unitIn(wp.document, 'k6', '10-31').querySelector('.cc-chip [data-short-why]');
-    check('review #5: …and the chip says it in words (YOU HAVE 5g, yellow), not only in the verb\'s hover title', !!why && /^YOU HAVE 5g$/.test(why.textContent) && why.classList.contains('sui-text-warning'), why && why.textContent); }
-  await click(wp, unitIn(wp.document, 'k6', '10-31').querySelector('.cc-main'), 200);
-  const poor = unitIn(wp.document, 'k6', '10-31').querySelector('.cc-card');
-  check('…the card says YOU HAVE 5g in the warning colour (our trouble, never red)', !!poor.querySelector('[aria-label="YOU HAVE YOU HAVE 5g"] .sui-text-warning') || /YOU HAVE 5g/.test(words(poor)) && !!poor.querySelector('.cc-res .sui-text-warning') && !poor.querySelector('.cc-res .sui-text-destructive'), words(poor));
+  /* More than you hold. */
+  const wp = await open(), poor = () => unit(wp, 'k6', '10-31');
+  check('a rent you cannot pay: the chip says why in words (YOU HAVE 5g, yellow), RENT is shut and opens no ticket', read(poor()) === '250W FOR 250g · YOU HAVE 5g' && toned(chip(poor()), 'YOU HAVE 5g', 'trouble') && vb(poor()).getAttribute('aria-disabled') === 'true' && /You have 5g/.test(vb(poor()).title) && (await click(wp, vb(poor()), 120), !ticket(wp)), words(poor()));
+  await unfold(wp, 'k6', '10-31', 200);
+  check('…and so does the card, its keycap shut (our trouble: yellow, never red)', fact(poor(), 'you have') === '5g' && factTone(poor(), 'you have') === 'trouble' && plan(poor()).getAttribute('aria-disabled') === 'true' && /You have 5g/.test(plan(poor()).title), words(body(poor())));
 
-  /* Rented: the same card is the rental, its times adding up with the EXTEND ticket (players #10). */
-  const w2 = await open(); w2.__CARDS__.rented = true; await again(w2);
-  const r = unitIn(w2.document, 'k6', '10-31');
-  check('a rented offer\'s chip is the rental: power, ends in (hours and minutes), EXTEND (AgreementDurationIncrease, never RENEW)', /RENTAL 11-412/.test(words(r)) && /500W · ENDS IN 1 H 18 MIN/.test(words(r)) && !!act(r, 'EXTEND') && !act(r, 'RENEW'), words(r));
-  await click(w2, r.querySelector('.cc-main'), 300);
-  const rc = unitIn(w2.document, 'k6', '10-31').querySelector('.cc-card');
-  check('…its card: seller → station, W ARRIVED, ENDS IN with its bar, EXTEND / +1 H 28 MIN · 500g, SET POWER, END', !!rc && /SABLE/.test(words(rc)) && /500W ARRIVED/.test(words(rc)) && /ENDS IN1 H 18 MIN/.test(words(rc)) && !!rc.querySelector('.sui-progress-bar') && rc.querySelector('.cc-plan-verb').textContent === 'EXTEND' && rc.querySelector('.cc-plan-rest').textContent.replace(/\u00a0/g, ' ') === '+1 H 28 MIN · 500g' && !!rc.querySelector('[data-act="set-power"]') && !!rc.querySelector('[data-act="end"]') && unitIn(w2.document, 'k6', '10-31').dataset.rental === '11-412', words(rc));
-  await click(w2, rc.querySelector('[data-act="end"]'), 200);
-  check('…END opens its ticket on the agreement\'s terms (AgreementClose), the power you lose', /END RENTAL 11-412/.test(words(fl(w2).at(-1))) && /YOU LOSE500W/.test(words(fl(w2).at(-1))), words(fl(w2).at(-1)));
-  await click(w2, act(fl(w2).at(-1), 'CANCEL'), 100);
-  await click(w2, unitIn(w2.document, 'k6', '10-31').querySelector('.cc-plan'), 200);
-  const et = fl(w2).at(-1);
-  check('…EXTEND\'s ticket adds up with the card: ENDS NOW IN 1 H 18 MIN, ENDS AFTER IN 2 H 46 MIN, COSTS 500', /EXTEND RENTAL 11-412/.test(words(et)) && !!act(et, 'EXTEND') && /ENDS NOWIN 1 H 18 MIN/.test(words(et)) && /ENDS AFTERIN 2 H 46 MIN/.test(words(et)) && /COSTS500/.test(words(et)), words(et));
+  /* Rented: the same chip is the rental. */
+  const w2 = await open(RICH, { before: w => { w.__CARDS__.rented = true; } }), rent = () => unit(w2, 'k6', '10-31');
+  check('a rented offer is the rental: its power, what is left in hours and minutes, EXTEND (never RENEW); yours, teal', name(rent()) === 'RENTAL 11-412' && read(rent()) === '500W · ENDS IN 1 H 18 MIN' && words(vb(rent())) === 'EXTEND' && chip(rent()).classList.contains('you'), words(rent()));
+  await unfold(w2, 'k6', '10-31', 250);
+  check('…its card: from whom, how much, what is left with its bar, where it lands', fact(rent(), 'from') === 'SABLE' && fact(rent(), 'arriving') === '500W' && fact(rent(), 'left') === '1 H 18 MIN' && fact(rent(), 'lands on') === 'YOUR STATION' && !!body(rent()).querySelector('.tel-meter') && acts(rent()) === 'SET POWER END', words(body(rent())));
+  check('…its plan says how much longer and what that costs (1 H 28 MIN, 500g)', /^EXTEND .*1 H 28 MIN/.test(words(plan(rent()))) && /500g/.test(words(plan(rent()))), words(plan(rent())));
+  await click(w2, act(rent(), 'end'), 200);
+  check('…END opens its ticket on the agreement: the power you lose', /END RENTAL 11-412/.test(words(ticket(w2))) && /YOU LOSE500W/.test(words(ticket(w2))), words(ticket(w2)));
+  await click(w2, press1(ticket(w2), 'CANCEL'), 100);
+  await click(w2, act(rent(), 'set-power'), 200);
+  check('…SET POWER opens its own', /SET POWER · RENTAL 11-412/.test(words(ticket(w2))) && /NOW500W · ENDS IN 1 H 18 MIN/.test(words(ticket(w2))), words(ticket(w2)));
+  await click(w2, press1(ticket(w2), 'CANCEL'), 100);
+  await click(w2, plan(rent()), 200);
+  const et = words(ticket(w2));
+  check('…EXTEND\'s ticket adds up with the card: IN 1 H 18 MIN now, IN 2 H 46 MIN after, 500g', /EXTEND RENTAL 11-412/.test(et) && /ENDS NOWIN 1 H 18 MIN/.test(et) && /ENDS AFTERIN 2 H 46 MIN/.test(et) && /COSTS500\s*g/.test(et), et);
+
+  /* Under an hour left is our trouble: the words and the colour are the same count of time. */
+  const w3 = await open(RICH, { before: w => { w.__CARDS__.rented = true; const door = w.__TAURI__.core.invoke; w.__TAURI__.core.invoke = (c, a) => (c === 'terminal_agreements' ? door(c, a).then(r => { for (const x of r.bought) x.blocks_remaining = 650; return r; }) : door(c, a)); } }), soon = unit(w3, 'k6', '10-31');
+  check('a rental with under an hour left says so in yellow (650 blocks: ENDS IN 57 MIN)', toned(chip(soon), 'ENDS IN 57 MIN', 'trouble'), read(soon) + ' ' + ((piece(chip(soon), 'ENDS IN 57 MIN') || {}).className || 'plain'));
 }
 
-/* ── Every act signs in place, through its ticket, in whichever window draws the card (Console or Messages) ── */
+/* ── A battle ── */
 {
-  const w = await open(RICH); w.ConsoleMessages.WINDOW = true; await again(w);
-  const offer = unitIn(w.document, 'k6', '10-31');
-  await click(w, offer.querySelector('[data-act="rent"]'), 200);
-  check('in the Messages window RENT opens its ticket right here (no hand-off to the Console)', /RENT POWER/i.test(words(fl(w).at(-1))) && /TOTAL250/.test(words(fl(w).at(-1))) && !calls(w, 'open_console_window').length, words(fl(w).at(-1)));
-  await click(w, act(fl(w).at(-1), 'RENT'), 200);
-  check('…and signs there (mcp_energy_rent)', !!last(w, 'mcp_energy_rent') && last(w, 'mcp_energy_rent').args.capacity === 250000, JSON.stringify(last(w, 'mcp_energy_rent')));
-  await click(w, act(fl(w).at(-1), 'DONE'), 200);
-  const kes = unitIn(w.document, 'k5', '1-88');
-  await click(w, kes.querySelector('.cc-main'), 150);
-  await click(w, unitIn(w.document, 'k5', '1-88').querySelector('[data-act="send"]'), 200);
-  check('…SEND to a person opens its ticket in the window too', /SEND ALPHA TO KESTREL/.test(words(fl(w).at(-1))) && !calls(w, 'open_console_window').length, words(fl(w).at(-1)));
-  check('no window is sniffed to choose where an act signs', !/open_console_window|ConsoleMessages\.WINDOW|inWindow/.test(src));
+  const w = await open({}, { before: w => {
+    const TERN = { id: '1-61', name: 'Tern', tag: 'OH', pfp: null }, sim = o => ({ sim: Object.assign({ v: 1, kind: 'challenge', battle: 'mirror-1', name: 'Mirror match', difficulty: 'hard', block_ms: 6000, units: [9, 9], link: 'https://structs.app/sim/mirror-1' }, o) });
+    w.__CARDS__.lines.push(w.__MSG__.msg('s1', TERN, 'https://structs.app/sim/mirror-1', 1, sim({})), w.__MSG__.msg('s2', TERN, 'https://structs.app/sim/mirror-1', 0.5, sim({ kind: 'invite' })));
+    w.__CARDS__.lines.unshift(w.__MSG__.msg('s0', TERN, 'https://structs.app/sim/mirror-1', 71 * 1440, sim({})));
+  } });
+  const res = unit(w, 'k16', 'sim');
+  check('a battle\'s result leads with how it went, in the poster\'s side (a guild-mate\'s win: WON, teal), then the haul', name(res) === 'SPEARPOINT' && read(res) === 'WON · 02:31 · 1 OF 9 LOST' && toned(chip(res), 'WON', 'you') && !/structs\.app/.test(words(row(w, 'k16'))), words(res));
+  check('a challenge says its sides and its rules; an open lobby that it is open; an old one how long ago', read(unit(w, 's1', 'sim')) === '9 V 9 · HARD' && read(unit(w, 's2', 'sim')) === '9 V 9 · LOBBY OPEN' && /^9 V 9 · 71 D/.test(read(unit(w, 's0', 'sim'))), ['s0', 's1', 's2'].map(k => read(unit(w, k, 'sim'))).join(' | '));
+  await click(w, vb(res), 250);
+  const u = () => unit(w, 'k16', 'sim');
+  check('OPEN reads the battle and opens the card: its rules once, the best run, and what you may do', last(w, 'matrix_sim_thread').args.eventId === '$k16' && fact(u(), 'rules') === 'HARD' && (words(u()).match(/HARD/g) || []).length === 1 && fact(u(), 'best run') === 'TERN 02:10' && words(plan(u())) === 'PRACTICE SPEARPOINT', words(u()));
+  await click(w, plan(u()), 250);
+  check('…PRACTICE opens the Simulator on it', !!last(w, 'sim_challenge_open') && last(w, 'sim_challenge_open').args.eventId === '$k16' && /Simulator opened/.test(words(u())), words(u()));
+
+  const wf = await open({ matrix_sim_thread: () => { throw new Error('That battle is gone.'); } }), uf = () => unit(wf, 'k16', 'sim');
+  await click(wf, vb(uf()), 700);
+  const n = calls(wf, 'matrix_sim_thread').length;
+  check('a battle that cannot be read is asked for once or twice, never again and again', n >= 1 && n <= 3, n + ' reads in 0.7 s');
+  check('…and the card says why', /That battle is gone/.test(words(uf())), words(uf()));
 }
 
-/* ── 10x: a chip says it can be pressed: its edge lights on hover, our primary on press (a rival's stays red) ── */
+/* ── A ping: a call-out about an object ── */
 {
-  const css = readFileSync(new URL('../../frontend/console/kit.css', import.meta.url), 'utf8'), block = css.slice(css.indexOf('/* ── Chat cards'), css.indexOf('/* ── The SEND ticket'));
-  check('10x a hovered chip lights its edge, a pressed one our primary; a rival\'s edge stays red', /\.cc-chip\.cc-opens:hover, \.cc-chip\.cc-opens:has\(:focus-visible\) \{[^}]*border-color: var\(--accent-secondary\)/.test(block) && /\.cc-chip\.cc-opens:active \{ border-color: var\(--accent-primary\)/.test(block) && /\.cc-chip\.cc-them\.cc-opens:hover[^{]*\{ border-color: var\(--accent-destructive\)/.test(block));
+  const w = await open({}, { before: w => {
+    const M = w.__MSG__, TERN = { id: '1-61', name: 'Tern', tag: 'OH', pfp: null }, ping = (id, p, ago) => w.__CARDS__.lines.push(M.msg(id, TERN, 'Ping', ago, { ping: Object.assign({ v: 1, subject: null, refs: [], note: '' }, p) }));
+    ping('p1', { kind: 'status', refs: [{ kind: 'planet', id: '2-8840' }, { kind: 'fleet', id: '9-172' }], note: 'holding <b>here</b>' }, 0.9);
+    ping('p2', { kind: 'raid_warning', subject: { kind: 'planet', id: '2-6100' } }, 0.8);
+    ping('p3', { kind: 'need_power', subject: { kind: 'substation', id: '4-1' } }, 0.7);
+    ping('p4', { kind: 'target', subject: { kind: 'player', id: '1-88' } }, 0.6);
+    ping('p5', { kind: 'status', comparison: [{ player_id: '1-61', order_name: 'Autoraid', outcome: 'refused' }, { player_id: '1-322', order_name: 'Autoraid', outcome: 'confirmed' }] }, 0.5);
+  } });
+  const p1 = unit(w, 'p1', 'ping'), p2 = unit(w, 'p2', 'ping'), p3 = unit(w, 'p3', 'ping'), p4 = unit(w, 'p4', 'ping'), p5 = unit(w, 'p5', 'ping');
+  check('a STATUS ping: its first subject by name, +1 for the rest, one verb, never an id', name(p1) === 'STATUS' && read(p1) === 'KORRIN II +1' && words(vb(p1)) === 'WATCH' && !/\d-\d/.test(words(chip(p1))) && !/Ping/.test(words(row(w, 'p1').querySelector('p'))), words(p1));
+  check('…the note in the caller\'s own words, as text', words(p1.querySelector('.said')) === 'holding <b>here</b>' && !p1.querySelector('b'), words(p1));
+  check('…its verb goes to its subject', (await click(w, vb(p1)), last(w, 'mcp_raid_view_open').args.planetId === '2-8840') && vb(p1).getAttribute('aria-label') === 'Watch KORRIN II');
+  check('a RAID WARNING is our trouble (yellow) and says it is under raid; a TARGET is a rival (red); a need for power yellow', chip(p2).classList.contains('trouble') && read(p2) === "LORRAINE-HAMILTON'S PLANET · UNDER RAID" && chip(p4).classList.contains('rival') && read(p4) === 'KESTREL' && chip(p3).classList.contains('trouble') && name(p3) === 'NEEDS POWER', [p2, p3, p4].map(words).join(' | '));
+  check('…a station\'s need opens the station', words(vb(p3)) === 'OPEN' && (await click(w, vb(p3)), routes(w).at(-1) === 'lab/dossier/4-1'), routes(w).join());
+  if (!body(p1) && chip(p1).classList.contains('opens')) await click(w, chip(p1));
+  const more1 = words(p1) + (p1.querySelector('.tel-menu') ? (await menu(w, p1)).says : ''); w.Tel.closeMenu();
+  check('…and what "+1" is can be found from it: LORRAINE-HAMILTON\'S FLEET, named', /LORRAINE-HAMILTON'S FLEET/.test(more1), more1);
+  if (!body(p5) && chip(p5).classList.contains('opens')) await click(w, chip(p5));
+  check('a STATUS that carries a comparison of two attempts shows both: who, and how each went', /TERN/i.test(words(unit(w, 'p5', 'ping'))) && /REFUSED/i.test(words(unit(w, 'p5', 'ping'))) && /CONFIRMED/i.test(words(unit(w, 'p5', 'ping'))), words(p5));
 }
 
-/* ── r4 R4-4: an opened card's title is the closed chip's size; a wide-script name matches its label ── */
+/* ── A raid's result, told in a room ── */
+const QUIET = { mcp_raids: { raids: [], live: 0, ours: 0, finished: 0 } };
 {
-  const css = readFileSync(new URL('../../frontend/console/kit.css', import.meta.url), 'utf8');
-  check('r6 R6-2: a reading beside a badge (9 V 9 · SIMULATION) keeps its words on one line, the badge drops under it', /\.cc-res:has\(> \.sui-badge\) \{ flex-wrap: wrap;/.test(css) && /\.cc-res:has\(> \.sui-badge\) > \.sui-text-label \{ flex: none; white-space: nowrap; \}/.test(css));
-  check('r6 R6-4 / 7-16: a squeezed plan takes its own row (measured), the shield and slots move as one', /\.cc-actrow\.cc-actrow-stack > \.cc-planwrap \{ flex: 1 0 100%/.test(css) && /\.cc-pair \{ display: inline-flex; flex-wrap: nowrap;/.test(css) && /cc-actrow-stack/.test(src) && /cc-pair/.test(src));
-  check('r6 R6-7 / R6-8: a count stays with its word (3\u00a0TIMES); a call names its proof, never a bare id; a stated call keeps to its words', /'\\u00a0TIMES'/.test(src) && /\[K\.up\(w\.task\) \+ ' PROOF'/.test(src) && /\.cc-state > \.sui-badge \{ align-self: flex-start; \}/.test(css));
-  check('chat r2 A1: the verb sits in a slot of one width on every row (10 characters of the button face: CONTRIBUTE fits), the verb filling it, so verbs and menu doors line up down a stack; no beside / under layout modes', /\.cc-slot \{[^}]*width: calc\(10ch \+ 2 \* var\(--spacing-xs\)\)/.test(css) && /\.cc-slot > a\.sui-screen-btn\.cc-verb \{[^}]*width: 100%/.test(css) && !/cc-tight/.test(src + css) && /shape,/.test(src));
-  check('chat r2 A1 / panel r1 #3 #5: one view, one row — the verb slot as wide as the widest verb in the view (set by fitRows, the same on every row), the slot and door under the words only where a word cannot fit beside them, every closed object row the height of the tallest; rows take the hover margin too', /w = Math\.max\(w, /.test(src) && /sl\.style\.width = \(w \|\| 24\) \+ 'px'/.test(src) && /const stack = list\.some\(rowBad\)/.test(src) && /c\.style\.minHeight = tall \+ 'px'/.test(src) && /\.cc-row\.cc-row-stack > \.cc-acts \{ flex: 1 0 100%; justify-content: flex-end; \}/.test(css) && /if \(WIN\) \{ if \(\[\.\.\.rows\]\.some\(c => c\.clientWidth\)\) redots\(\); return; \}/.test(src) /* (C · Focus: the Console's rows only — in the window no slot, no step, no equal heights) */);
-  check('chat r2 A1 (was r8 R8-1) / C · Focus: in the Console a row steps down only for a word wider than its column; in the window nothing steps down (fitDown keeps its dot pass only)', /m\.scrollWidth > m\.clientWidth \+ 1/.test(src) && /shape\(l\)\.broken/.test(src) && /n\.ccFit = \{ steps: WIN \? \[\] : \[\]\.concat\(steps\)/.test(src) && !/cc-row-small/.test(css.slice(css.indexOf('/* ── Messages window'))));
-  check('chat r2 A5 (was r7 R7-1): an opened card\'s head is the chip\'s own row (no grid of its own, no row of doors alone); the body grows under it at the row\'s width', /\.cc-card > \.cc-head \{/.test(css) && /\.cc-body \{ display: flex; flex-direction: column;/.test(css) && !/cc-words|cc-head-notile|cc-head-small/.test(css + src) && /head = row\(d, true\)/.test(src));
-  check('r7 R7-2: a dotted piece glues only its dot and first word (the rest may wrap)', /const \[first, \.\.\.rest\] = String\(t\)\.length <= 16 \? \[String\(t\)\] : String\(t\)\.split\(' '\)/.test(src));
-  check('r8: a row is measured again on timers (a hidden window sends no resize notice); a reading of several pieces glues its dots and gets the dot pass; any fit asks every dot to be looked at again', /setTimeout\(fitSoon, 0\); setTimeout\(fitSoon, 150\); setTimeout\(fitSoon, 600\)/.test(src) && /if \(parts\.length > 1\) fitDown\(l, \[\], \(\) => false\)/.test(src) && /function redots\(\)/.test(src));
-  check('r8 R6-8: the opened call says its state (YOUR CALL) as words, never a solid badge that reads as a button; a call with no target names its object, its card asked for once', /s \? put\(el\('div', 'cc-col cc-state'\), K\.L\(s, 'primary'\)\)/.test(src) && /want\('ref:' \+ w\.object/.test(src));
-  check('r9: fit-probe.js has (f) a crushed-verb check and (g) a sibling-consistency check', (() => { try { const t = readFileSync(new URL('../fit-probe.js', import.meta.url), 'utf8'); return /crushed-verb/.test(t) && /siblings-out-of-step/.test(t); } catch (e) { return false; } })());
-  check('r9 N8: a battle card says its rules once (the head\'s CHALLENGE · HARD), not again as a reading and a row', !/res\(null, K\.up\(f\.difficulty/.test(src) && !/out\.push\(K\.kv\(f\.kind === 'result' \? 'RESULT' : f\.kind === 'invite' \? 'INVITE' : 'CHALLENGE', K\.up\(f\.difficulty/.test(src));
-  check('fit-probe.js has the hidden-dot check (a hidden "·" whose neighbours share a line)', (() => { try { return /hidden-dot-mid-line/.test(readFileSync(new URL('../fit-probe.js', import.meta.url), 'utf8')); } catch (e) { return false; } })());
-  check('scripts/fit-probe.js exists: text past its frame, crushed labels, dots at a line edge, ids split', (() => { try { const p = readFileSync(new URL('../fit-probe.js', import.meta.url), 'utf8'); return /past-frame/.test(p) && /crushed/.test(p) && /dot-starts-line/.test(p) && /id-split/.test(p); } catch (e) { return false; } })());
-  check('r4 R4-4 / C · Focus: one title size closed and open (the head is the same .cc-main as the chip): its name LABEL, its reading META; a Hangul name at its label\'s size', /\.mw-frame \.cc-read, body\[data-window="messages"\] \.mw-frame \.cc-read \.sui-text-label, body\[data-window="messages"\] \.mw-frame \.cc-res > \.sui-text-label \{ font-family: 'DirectiveZero', sans-serif; font-size: var\(--mw-meta\); line-height: var\(--mw-meta-lh\); \}/.test(css) && /const main = el\('div', 'cc-main'\)/.test(src) && /\.mw-frame \.sui-unit\.sx-g, body\[data-window="messages"\] \.mw-frame \.sx-wide \{ font-size: 1em;/.test(css));
+  const w = await open(QUIET), d = w.document, tell = () => d.querySelector('.tel-tell'), lost = unit(w, 'k15', 'report'), red = unit(w, 'k17', 'report');
+  check('a shared raid is the raid\'s chip: RAID ON BRACKWATER by name, the outcome from our side first: LOST, our trouble\'s yellow; VIEW', name(lost) === 'RAID ON BRACKWATER' && read(lost) === 'LOST' && toned(chip(lost), 'LOST', 'trouble') && chip(lost).classList.contains('trouble') && vb(lost).getAttribute('aria-label') === 'View BRACKWATER', words(lost));
+  check('…a rival\'s win over nobody of ours says who won, red, then the haul in grams', name(red) === 'RAID ON CINDERFALL' && read(red) === 'RAIDER WON · 640g ORE' && toned(chip(red), 'RAIDER WON', 'rival'), words(red));
+  check('…its body is not printed', !/Status/.test(words(row(w, 'k15'))), words(row(w, 'k15')));
+  const lc = await unfold(w, 'k15', 'report');
+  check('…opened: both sides, when it ended; VIEW BRACKWATER, AFTER ACTION', fact(lc, 'raider') === 'YOU' && factTone(lc, 'raider') === 'you' && fact(lc, 'defender') === 'KESTREL' && factTone(lc, 'defender') === 'rival' && fact(lc, 'ended') === '22 MIN AGO' && words(plan(lc)) === 'VIEW BRACKWATER' && acts(lc) === 'AFTER ACTION', words(body(lc)));
+  await click(w, act(lc, 'after-action'));
+  check('…AFTER ACTION opens its page in the Console', routes(w).at(-1) === 'lab/history/raid/2-9177', routes(w).join());
+
+  /* The offer to tell the room, above the message box. */
+  check('your raid that finished in the last hour, not told here yet, is offered: won, on Saltmarsh, 1.20kg of ore; TELL, and a way to let it go', !!tell() && /The raid on Saltmarsh was won · 1\.20kg ore\./i.test(words(tell().querySelector('.said'))) && toned(tell(), 'was won', 'you') && words(tell().querySelector('[data-act="tell"]')) === 'TELL #OUTER HARBOUR OPS' && !!tell().querySelector('.tel-menu[aria-label="Let it go"]'), words(tell()));
+  let refuse = true; w.__FIX__.matrix_ping_post = a => { if (refuse) throw new Error('This room is unavailable for posting.'); return { event_id: '$told', room_id: a.room, guild_id: a.guild_id, ping: { v: 1, kind: a.kind, subject: a.subject, refs: a.refs, note: '' }, body: 'Status' }; };
+  await click(w, tell().querySelector('[data-act="tell"]'), 200);
+  check('…a refused post stays, says why, and can be pressed again', !!tell() && /unavailable for posting/i.test(words(tell())) && !tell().querySelector('[data-act="tell"]').hasAttribute('aria-disabled'), words(tell()));
+  refuse = false; await click(w, tell().querySelector('[data-act="tell"]'), 250);
+  const post = last(w, 'matrix_ping_post');
+  check('…TELL posts the room\'s ordinary STATUS ping naming the raid and its fleet, no words', post.args.kind === 'status' && post.args.subject === null && JSON.stringify(post.args.refs) === JSON.stringify([{ kind: 'raid', id: '2-9040' }, { kind: 'fleet', id: '9-194' }]) && !post.args.words && post.args.room === rid('cards'), JSON.stringify(post.args));
+  check('…it lands in the room at once as the raid\'s chip, and is not offered again', !!row(w, 'told') && name(unit(w, 'told', 'report')) === 'RAID ON SALTMARSH' && read(unit(w, 'told', 'report')) === 'WON · 1.20kg ORE' && !tell(), words(row(w, 'told')) + ' / ' + words(tell()));
+
+  const w2 = await open(QUIET), tell2 = () => w2.document.querySelector('.tel-tell');
+  await click(w2, tell2().querySelector('.tel-menu'), 200);
+  check('…let go, it is offered no more on this device', !tell2() && /2-9040/.test(JSON.stringify(Object.assign({}, w2.localStorage))));
 }
 
-/* ── r5 R5-2: the keys stay on the chip that was opened (two CLUSTER CALLs share a name) ── */
+/* ── The raid-report API, for a room that has seen only Brackwater (/report and the offer ask it) ── */
 {
-  const w = await open(), d = w.document;
-  const calls = [...d.querySelectorAll('.cc-unit[data-kind="work"]')];
-  await click(w, calls[0].querySelector('.cc-main'), 150);
-  const opened = d.querySelectorAll('.cc-unit[data-kind="work"]')[0];
-  check('r5 R5-2: opening a chip keeps the keys on that chip (its own fold), never on another of the same name', calls.length >= 2 && opened.contains(d.activeElement) && d.activeElement.getAttribute('aria-expanded') === 'true' && !d.querySelectorAll('.cc-unit[data-kind="work"]')[1].contains(d.activeElement), d.activeElement && d.activeElement.outerHTML.slice(0, 160));
-  check('r5 R5-2: …a chip lights on keyboard focus only (:focus-visible), never on a pointer\'s', /\.cc-chip\.cc-opens:has\(:focus-visible\)/.test(readFileSync(new URL('../../frontend/console/kit.css', import.meta.url), 'utf8')));
-}
-
-/* ── Holding the longest names at 640×400 (half size): wrap or stack, never cut, never sideways ── */
-{
-  const css = readFileSync(new URL('../../frontend/console/kit.css', import.meta.url), 'utf8'), block = css.slice(css.indexOf('/* ── Chat cards'), css.indexOf('/* ── The SEND ticket'));
-  check('the chip is one row: the name breaks only between whole words (the id rides in its last word), the words take what the art, the verb slot and the menu door leave', /\.cc-row \{[^}]*flex-wrap: nowrap/.test(block) && /\.cc-name > \.cc-w \{ white-space: nowrap/.test(block) && /\.cc-main \{[^}]*flex: 1 1 0; min-width: 0/.test(block) && /lastW\.append\(' ', i\)/.test(src));
-  check('chips and cards are capped near 520 px (#12, 10x); a pressed / hovered chip lights in our token (#19); the menu hangs in the chip\'s edge colour (#20)', /\.cc-unit \{[^}]*max-width: 520px/.test(block) && /\.cc-chip\.cc-opens:hover[^{]*\{ background: var\(--surface-player-highlight\)/.test(block) && /\.cc-unit\.cc-them > \.cc-more \{ border-color: var\(--accent-destructive\)/.test(block));
-  check('the raid face-off holds its three columns (#3; review #6: a grid, each side\'s name and tiles wrap inside their own column, nothing overdrawn); panel buttons grow to their label (#5); hulls are spaced (#5)', /\.cc-band\.cc-faceoff \{ display: grid; grid-template-columns: minmax\(0, 1fr\) auto minmax\(0, 1fr\)/.test(block) && /\.cc-band\.cc-faceoff \.cc-tiles \{ flex-wrap: wrap; \}/.test(block) && /\.cc-res \{[^}]*flex-wrap: nowrap/.test(block) && /\.cc-pb \{[^}]*width: auto; min-width: 56px/.test(block) && /\.cc-hulls \{[^}]*justify-content: space-between; gap: var\(--spacing-sm\)/.test(block));
-  check('no glyph the pixel face lacks in what the cards write: no ’ ≈ × – → in the code\'s strings', !/[\u2019\u2248\u00d7\u2013\u2192]/.test(src.replace(/\/\*[\s\S]*?\*\//g, '')));
-  check('names, readings and alerts break between words, never cut with an ellipsis', /\.cc-title > \.sui-text-label[^{]*\{[^}]*white-space: normal/.test(block) && !/text-overflow: ellipsis/.test(block) && !/classList\.add\('el'\)|el\('[a-z]+', 'el'\)/.test(src));
-  check('the plan button takes its own line when the panel buttons fill one, and its words wrap', /\.cc-actrow \{[^}]*flex-wrap: wrap/.test(block) && /\.cc-planwrap \{[^}]*flex: 1 1 140px/.test(block) && /a\.sui-screen-btn\.cc-plan \{[^}]*height: auto[^}]*white-space: normal/.test(block));
-  check('no colour, font or rounded corner of its own: tokens only', !/#[0-9a-f]{3,8}\b|rgba?\(|font-family|border-radius: [1-9]/i.test(block));
-  { const win = css.slice(css.indexOf('/* ── Messages window'));
-    check('C · Focus: the window\'s language block too: tokens only (no hex, no rgba, no rounded corner), and only SUI\'s own two faces', !/#[0-9a-f]{3,8}\b|rgba?\(|border-radius: [1-9]/i.test(win.replace(/\/\*[\s\S]*?\*\//g, '')) && [...win.matchAll(/font-family: ([^;]+);/g)].every(m => /^'(ExtremeHazard|DirectiveZero)', sans-serif$/.test(m[1].trim()))); }
-}
-
-/* ── chat r3: reporting (B) and nameless objects (E3, E4) — the cards scene's k13–k17 and its finished raids ── */
-{
-  const w = await open(), d = w.document;
-  await settle(w, 300);
-  const st = unitIn(d, 'k13', '4-1');
-  check('chat r3 E4: a substation with no name is SUBSTATION 4-1 (its id quiet beside the kind), never a bare 4-1, and its reading does not say SUBSTATION again', !!st && /^SUBSTATION\s*4-1$/.test(words(st.querySelector('.cc-title'))) && st.querySelector('.cc-title .cc-id').textContent === '4-1' && !/SUBSTATION/.test(words(st.querySelector('.cc-read'))), st && words(st));
-  const of = unitIn(d, 'k14', '10-1');
-  check('chat r3 E3: an offer whose seller has no name is OFFER 10-1 (never 1-170\'S OFFER 10-1), its reading says whose first: BY 1-170 · 1W · 0.1 EEP', !!of && /^OFFER\s*10-1$/.test(words(of.querySelector('.cc-title'))) && /^BY 1-170 · 1W · 0\.1 EEP/.test(words(of.querySelector('.cc-read'))) && !/'S OFFER/.test(words(of)), of && words(of));
-  check('chat r3 E3: …a seller with a name keeps it (SABLE\'S OFFER)', /^SABLE'S OFFER/.test(words(unitIn(d, 'k6', '10-31').querySelector('.cc-title'))));
-  const lost = ev(d, 'k15').querySelector('.cc-unit[data-kind="report"]'), red = ev(d, 'k17').querySelector('.cc-unit[data-kind="report"]');
-  check('chat r3 B3: a shared raid is the raid\'s chip: RAID ON BRACKWATER (by name), the outcome first — LOST, ours, in our trouble\'s yellow (the rule too); its art the planet\'s shield; VIEW', !!lost && words(lost.querySelector('.cc-title')) === 'RAID ON BRACKWATER' && /^LOST$/.test(words(lost.querySelector('.cc-read'))) && lost.querySelector('[data-outcome="LOST"]').classList.contains('sui-text-warning') && lost.querySelector('.cc-chip').classList.contains('cc-warn') && !!lost.querySelector('.cc-shield img[src*="shield_secure_raid_enemy"]') && lost.querySelector('.cc-verb').getAttribute('aria-label') === 'VIEW BRACKWATER', lost && words(lost));
-  check('chat r3 B3: …a rival\'s win over nobody of ours says who won, red, then the haul in grams: RAIDER WON · 640g ORE', !!red && /^RAID ON CINDERFALL$/.test(words(red.querySelector('.cc-title'))) && /^RAIDER WON · 640g ORE$/.test(words(red.querySelector('.cc-read'))) && red.querySelector('[data-outcome]').classList.contains('sui-text-destructive') && red.querySelector('.cc-chip').classList.contains('cc-red'), red && words(red));
-  check('chat r3 B1: a shared raid is a STATUS ping like any other: its body is not printed, no note is drawn', !ev(d, 'k15').querySelector('.cc-note') && !/Status · 2-9177/.test([...ev(d, 'k15').querySelectorAll('.sx-body-text')].map(n => n.textContent).join(' ')));
-  await click(w, lost.querySelector('.cc-main'), 150);
-  const lc = ev(d, 'k15').querySelector('.cc-card');
-  check('chat r3 B3: …opened, the head leads with the outcome, the card names both sides and when it ended; OPEN, AFTER ACTION, VIEW', !!lc && /^LOST/.test(words(lc.querySelector('.cc-head .cc-read'))) && /RAIDERYOU/.test(words(lc)) && /DEFENDERKESTREL/.test(words(lc)) && /ENDED/.test(words(lc)) && [...lc.querySelectorAll('.cc-pb-label')].map(n => n.textContent).join(' ') === 'OPEN AFTER ACTION' && lc.querySelector('.cc-plan-verb').textContent === 'VIEW', lc && words(lc));
-  const sim = ev(d, 'k16').querySelector('.cc-unit[data-kind="sim"]');
-  check('chat r3 B3: a battle result leads with how it went in the poster\'s side colour (a guild-mate\'s win: WON, teal), then the haul: WON · 02:31 · 1 OF 9 LOST (a piece short enough to stay whole on a line)', !!sim && /^WON · 02:31 · 1 OF 9 LOST$/.test(words(sim.querySelector('.cc-read'))) && sim.querySelector('[data-outcome="WON"]').classList.contains('sui-text-primary') && sim.querySelector('.cc-chip').classList.contains('cc-ours'), sim && words(sim));
-  check('chat r3: every new chip keeps the one-row grammar (art · words · verb slot · menu door) and a one-word verb', [st, of, lost, red, sim].every(u => { const c = u.querySelector('.cc-chip, .cc-head'); return c && c.children[0].classList.contains('cc-tile') && c.children[1].classList.contains('cc-main') && c.lastElementChild.classList.contains('cc-acts'); }) && [st, of, red, sim].every(u => /^[A-Z']+$/.test((u.querySelector('.cc-chip .cc-verb') || {}).textContent || '')));
-
-  /* The reporting API (room-messages.js wires the strip and /report): a context of its own, the room holding k15 only. */
-  const refs = new Map(), held = [w.__CARDS__.lines.find(m => m.event_id === '$k15')];
-  const C = w.ChatCards.context({ alive: () => true, msgs: () => held, own: () => '', thread: false, joined: () => true, me: () => '1-194', account: () => ({ player_id: '1-194', guild_id: '0-1' }), ref: id => refs.get(id) || null,
-    nameOf: (n, pid) => n || pid, personName: pid => ({ '1-88': 'Kestrel' }[pid] || ''), refTitle: (c, id) => c.title || id, guildOf: () => '', reading: r => w.Kit.L(r.value || ''), whoOf: m => m.sender_name || '', room: () => null, idText: id => id, masked: () => false,
-    refsFor: ids => { for (const id of ids) refs.set(id, { card: null, at: Date.now() }); return Promise.resolve(ids.length); } });
-  const r = await C.report();
-  check('chat r3 B1: report() is your raid that finished in the last hour and the room has not seen: Saltmarsh (Brackwater is shared here; the 5-hour-old one is past the hour; Cinderfall is not yours)', !!r && r.planet === '2-9040' && r.label === 'RAID ON SALTMARSH' && r.outcome.word === 'WON' && r.outcome.tone === 'primary' && r.haul === '1.20kg ORE', JSON.stringify(r && { p: r.planet, l: r.label, o: r.outcome, h: r.haul }));
-  check('chat r3 B1: …it posts the room\'s ordinary STATUS ping naming the raid and its fleet, no prose', !!r && JSON.stringify(r.frame) === JSON.stringify({ kind: 'status', subject: null, refs: [{ kind: 'raid', id: '2-9040' }, { kind: 'fleet', id: '9-194' }], note: '' }), JSON.stringify(r && r.frame));
-  const shared = [];
-  const strip = C.shareStrip(r, { onShare: f => { shared.push(f); return Promise.resolve(); } });
-  d.body.append(strip); await settle(w, 60);
-  check('chat r3 B1: the SHARE strip is one row: the art, RAID ON SALTMARSH · WON (teal) · 1.20kg ORE (the game\'s two decimals), SHARE, a close door', strip.classList.contains('cc-share') && !!strip.querySelector(':scope > .cc-tile .cc-shield, :scope > .cc-tile img[src*="shield_breached"]') && /^RAID ON SALTMARSH · WON · 1\.20kg ORE$/.test(words(strip.querySelector('.cc-share-words')).trim()) && strip.querySelector('[data-outcome="WON"]').classList.contains('sui-text-primary') && strip.querySelector('[data-act="share"]').textContent === 'SHARE' && !!strip.querySelector('[data-act="dismiss"] .icon-close'), words(strip));
-  await click(w, strip.querySelector('[data-act="share"]'));
-  check('chat r3 B1: …SHARE hands the frame to the caller to post, and the strip goes once it is posted', shared.length === 1 && shared[0] === r.frame && strip.dataset.state === 'shared');
-  const failing = C.shareStrip(r, { onShare: () => Promise.reject(new Error('This room is unavailable for posting.')) });
-  d.body.append(failing); await click(w, failing.querySelector('[data-act="share"]'));
-  check('chat r3 B1: …a refused post stays, says why under the words, and SHARE can be pressed again', !failing.dataset.state && /THIS ROOM IS UNAVAILABLE FOR POSTING/.test(words(failing)) && !failing.querySelector('[data-act="share"]').hasAttribute('aria-disabled'), words(failing));
-  check('chat r3 B2: report({latest}) is your latest finished raid whatever the hour (Saltmarsh); reportFor names a planet or a player, an id whole, a name whole or its start', (await C.report({ latest: true })).planet === '2-9040' && (await C.reportFor('Brackwater')).planet === '2-9177' && (await C.reportFor('2-7311')).planet === '2-7311' && (await C.reportFor('2-73')) === null && (await C.reportFor('cinder')).planet === '2-7311' && (await C.reportFor('@Kestrel')).planet === '2-9040' && (await C.reportFor('')).planet === '2-9040');
-  const dismissed = C.shareStrip(r, {});
-  d.body.append(dismissed); await click(w, dismissed.querySelector('[data-act="dismiss"]'));
-  check('chat r3 B1: the close door dismisses that result on this device: the strip goes and report() offers nothing more', dismissed.dataset.state === 'dismissed' && (await C.report()) === null && /2-9040/.test(w.localStorage.getItem('structs.console.report.dismissed') || ''));
-  w.localStorage.removeItem('structs.console.report.dismissed');
+  const w = await open(QUIET), held = [w.__CARDS__.lines.find(m => m.event_id === '$k15')];
+  w.localStorage.clear();
+  const R = w.Tel.cards({ alive: () => true, nav: () => {}, guild: '0-1', room: () => null, joined: () => true, thread: false, own: () => '', msgs: () => held, account: () => ({ player_id: '1-194', guild_id: '0-1' }), directTo: () => null, ping: () => {}, tell: () => {}, redraw: () => {} });
+  const r = await R.report();
+  check('report() is your raid of the last hour the room has not seen: Saltmarsh, WON (teal), 1.20kg of ore', !!r && r.planet === '2-9040' && r.label === 'RAID ON SALTMARSH' && r.outcome[0] === 'WON' && r.outcome[1] === 'you' && r.haul === '1.20kg ORE', JSON.stringify(r));
+  check('…its frame is a STATUS ping of the raid and its fleet, no prose', !!r && JSON.stringify(r.frame) === JSON.stringify({ kind: 'status', subject: null, refs: [{ kind: 'raid', id: '2-9040' }, { kind: 'fleet', id: '9-194' }], note: '' }));
+  const on = async q => { const x = await R.reportFor(q); return x && x.planet; };
+  check('report({latest}) is your latest whatever the hour; reportFor names a planet or a player: an id whole (never the start of one), a name whole or its start', (await R.report({ latest: true })).planet === '2-9040' && (await on('Brackwater')) === '2-9177' && (await on('2-7311')) === '2-7311' && (await on('2-73')) === null && (await on('cinder')) === '2-7311' && (await on('@Kestrel')) === '2-9040' && (await on('')) === '2-9040');
+  R.dismiss(r);
+  check('dismissed, it is offered no more (Brackwater is told here, Cinderfall is not yours)', (await R.report()) === null);
   held.length = 0;
-  check('chat r3 B1: …and in a room that has not seen Brackwater either, the newest unseen one still leads (Saltmarsh), Brackwater next once that is dismissed', (await C.report()).planet === '2-9040' && (C.dismiss(await C.report()), (await C.report()).planet === '2-9177'));
-  w.localStorage.removeItem('structs.console.report.dismissed');
-  /* The frame goes through the room's ping post unchanged (services.js postObjectMessage → matrix_ping_post). */
-  let posted = null;
-  try { await w.ConsoleServices.postObjectMessage({ network: { guild_id: '0-1', user_id: '@1-194:' + HS }, room: { room_id: rid('cards') }, ping: r.frame, current: () => true }); posted = last(w, 'matrix_ping_post'); } catch (e) { posted = String(e && e.message || e); }
-  check('chat r3 B1: the frame posts through the ping path as it is (matrix_ping_post: kind status, the raid and fleet refs, no words)', posted && posted.args && posted.args.kind === 'status' && JSON.stringify(posted.args.refs) === JSON.stringify(r.frame.refs) && posted.args.words === '' && posted.args.subject === null, JSON.stringify(posted && posted.args || posted));
-  const css = readFileSync(new URL('../../frontend/console/kit.css', import.meta.url), 'utf8');
-  { const con = css.split('/* ── Messages window')[0], win = css.split('/* ── Messages window')[1] || '';
-    check('chat r3 B1: in the Console the strip is a quiet row (one hairline), its words wrap between words, never cut; C · Focus: in the window it is the TELL offer, one row (its sentence cut with …)', /\.cc-share \{[^}]*border: 1px solid var\(--border-subtle\)/.test(con) && /\.cc-share-words > \.sui-text-label \{ white-space: normal; overflow-wrap: break-word; \}/.test(con) && !/\.cc-share[^{]*\{[^}]*text-overflow/.test(con) && /\.mw-frame \.cc-share \{[^}]*flex-wrap: nowrap;/.test(win)); }
+  check('…and in a room that has not seen Brackwater, that one is next', ((await R.report()) || {}).planet === '2-9177');
+}
+
+/* ── ALLOW: your own guild-only offer, in a direct line with someone who may not rent it yet ── */
+{
+  const w = await open(), hub = w.Comms.hub, offer = Object.assign(JSON.parse(JSON.stringify(w.__CARDS__.REFS['10-31'])), { id: '10-90', policy: 'guildMarket', owner: { id: '1-194', name: 'Marrow' } });
+  hub.refs.set('10-90', { card: offer, at: Date.now() });
+  const ctx = to => w.Tel.cards({ alive: () => true, nav: () => {}, guild: '0-1', room: () => null, joined: () => true, thread: false, own: () => '', msgs: () => [], account: () => hub.me, directTo: () => to, ping: () => {}, tell: () => {}, redraw: () => {} });
+  const a = ctx('1-322').object('10-90', 'dm'), b = ctx(null).object('10-90', 'room'); w.document.body.append(a, b);
+  check('your guild-only offer in a direct line offers ALLOW, by the other\'s name; elsewhere it is only YOUR OFFER · GUILD ONLY', name(a) === 'YOUR OFFER' && words(vb(a)) === 'ALLOW' && /^Allow ILEX to rent$/i.test(vb(a).getAttribute('aria-label')) && /GUILD ONLY$/.test(read(b)) && !vb(b), words(a) + ' | ' + words(b));
+  await click(w, vb(a), 200);
+  check('…ALLOW opens its ticket: that one player, on that offer', /LET ILEX RENT/i.test(words(ticket(w))), words(ticket(w)));
+}
+
+/* ── The contest, in the room's NOW: only while one runs ── */
+{
+  const RUN = { mcp_contest: { running: { contest_id: '2', status: 'active' } }, terminal_influence: { success: true, errors: [], data: [{ guild_id: '0-3', rank: 1, points: '4400' }, { guild_id: '0-1', rank: 2, points: '3800' }] } };
+  const w = await open(RUN, { ms: 800 }), now = () => w.document.querySelector('[data-now="contest"]');
+  const shown = async w => { if (!w.document.querySelector('[data-now]')) { const v = [...w.document.querySelectorAll('.tel-tab a')].find(a => /NOW|PEOPLE|HERE/i.test(a.textContent + (a.getAttribute('aria-label') || ''))); if (v) await click(w, v, 400); } const more = w.document.querySelector('[data-act="more-now"]'); if (more && !/FEWER/.test(more.textContent)) await click(w, more, 400); return w.document.querySelectorAll('[data-now]').length; };
+  await shown(w);
+  check('a running contest is one row: SECTOR BLITZ, your guild\'s rank and points; OPEN goes to its standings', !!now() && /SECTOR BLITZ/.test(words(now())) && /rank 2 of 2 · 3,800 points/.test(words(now())) && (await click(w, now().querySelector('.tel-verb')), routes(w).at(-1) === 'lab/stats/contest'), now() ? words(now()) + routes(w).join() : 'no row');
+  const w2 = await open({ mcp_contest: { running: null } }, { ms: 800 });
+  check('…and with none running, nothing of it', (await shown(w2)) >= 1 && !w2.document.querySelector('[data-now="contest"]') && !/SECTOR BLITZ/.test(words(w2.document.getElementById('tel'))));
 }
 
 /* ── Failures and safety ── */
 {
-  /* A raid that cannot be read: the chip says what is known (RAIDED), not a guess. */
-  const w = await open({ mcp_raid_state: () => { throw new Error('planet unavailable'); } });
-  const p = unitIn(w.document, 'k1', '2-6100');
-  check('a raid snapshot that cannot be read leaves the chip on what refs knows: RAIDED, the shield', /RAIDED · SHIELD 62/.test(words(p)) && !/FLEET AWAY/.test(words(p)), words(p));
-  check('no markup from strings in chat-cards.js', !/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(src));
-  check('the plan is never drawn in the red offence glow', !/active-offense/.test(src));
-  check('the words a stranger wrote go in as text (a rally\'s note)', (() => { const n = ev(w.document, 'k2'); return !n.querySelector('b,img[src="x"],script'); })());
-  check('Alpha keeps its lower-case mark wherever a chip writes it', !/\u0391/.test(src));
+  /* A raid that cannot be read: what is known (under raid), never a guess at why. */
+  const w = await open({ mcp_raid_state: () => { throw new Error('planet unavailable'); } }), p = unit(w, 'k1', '2-6100');
+  check('a raid that cannot be read leaves the chip on what is known: UNDER RAID, no reason guessed', read(p) === 'UNDER RAID' && !/FLEET AWAY/.test(words(p)), words(p));
+  const c = await unfold(w, 'k1', '2-6100');
+  check('…and its card still says its shield and its ore', fact(c, 'shield') === '62' && fact(c, 'ore at stake') === '418g' && !body(c).querySelector('.tel-faceoff'), words(body(c)));
+
+  /* Names are other people's words: they are text wherever a chip writes them. */
+  const x = '<img src=x onerror=alert(1)>', w2 = await open({}, { before: w => { const R = w.__CARDS__.REFS; R['0-44'].title = x; R['2-5127'].title = R['2-5127'].planet_name = x; R['10-31'].owner.name = x; w.__CARDS__.SNAP['2-6100'].snapshot.raider_name = x; } });
+  for (const [e, r] of [['k5', '0-44'], ['k9', '2-5127'], ['k6', '10-31'], ['k1', '2-6100']]) await unfold(w2, e, r);
+  check('no markup from names: a guild, a planet, a seller and a raider named in HTML are drawn as those letters', !w2.document.querySelector('img[src="x"], [onerror]') && /<IMG SRC=X/i.test(words(unit(w2, 'k5', '0-44'))), words(unit(w2, 'k5', '0-44')));
 }
 
 done();

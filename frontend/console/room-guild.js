@@ -1826,7 +1826,7 @@
     return (PID.test(d.g.owner || '') && d.g.owner !== not ? [I.person(d.g.owner, d.g.founder && ownsIt(d.g) ? d.g.founder.label : playerName(d, d.g.owner))] : []).concat(list);
   }
   /* ── C2: SEND to one player, in place ─────────────────────────────────────
-     The ONE send ticket is room-messages.js ES.send, opened over any page as window.ConsoleSendTicket(to, name, ctx):
+     The ONE send ticket is comms-acts.js, opened over any page as window.ConsoleSendTicket(to, name, ctx):
      from you or a treasury you sign for, the coin, the amount with its unit and quick amounts, what it leaves, the
      plan on its commit (Messages and the Console load it; this room no longer draws one of its own). */
 

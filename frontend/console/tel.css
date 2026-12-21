@@ -1,0 +1,450 @@
+/* Structs.Tel — the stylesheet of the Messages window, and of nothing else. A sister to the Structs Design System (SUI):
+ * the window is a comms DEVICE, steel SUI panel hardware with screens set in it. The conversation is the black text screen
+ * of the game's PRIORITY COMMUNICATION. Words are DirectiveZero in mixed case, at 16, 24 or 32px only; Inter is for fine
+ * print and the compact setting. Proper nouns are amber, you are teal, rivals red, trouble yellow; lavender is a thing to
+ * press. Edges are one faint line all round, never a bar down one side. Everything is drawn at whole pixels in #tel. */
+
+/* ── Tokens ───────────────────────────────────────────────────────────── */
+#tel {
+  /* hardware */
+  --tel-bezel: #000000; --tel-steel: #5d7e90; --tel-steel-dark: #4c6475; --tel-steel-edge: #394958; --tel-keycap-ink: #394958;
+  /* screens */
+  --tel-screen: #133546; --tel-screen-hi: #1c5f6a; --tel-tab-ink: #86dfc6; --tel-tab-line: #c2efdd;
+  --tel-inset: #1e1c2e; --tel-inset-hi: #2e3947; --tel-raised: #212833; --tel-rule: #394958;
+  /* words */
+  --tel-ink: #ffffff; --tel-body: #c5d7d9; --tel-hint: #a7c0c6; --tel-quiet: #7394a5; --tel-key: #ebaa49;
+  /* whose matter it is */
+  --tel-you: #43cdb6; --tel-you-hi: #86dfc6; --tel-you-bg: #133546;
+  --tel-rival: #ee7d69; --tel-rival-bg: #2e1f3e; --tel-rival-solid: #e64d40;
+  --tel-trouble: #f3c878; --tel-trouble-bg: #332a20; --tel-trouble-solid: #efb719;
+  --tel-press: #94a4e4; --tel-press-hi: #bbcaef; --tel-press-bg: rgba(148, 164, 228, .14);
+  --tel-edge: rgba(115, 148, 165, .30); --tel-edge-you: rgba(67, 205, 182, .38); --tel-edge-rival: rgba(238, 125, 105, .38); --tel-edge-trouble: rgba(243, 200, 120, .38);
+  --tel-damage: #cc2d2d;
+  /* space and type */
+  --tel-1: 2px; --tel-2: 4px; --tel-3: 8px; --tel-4: 12px; --tel-5: 16px; --tel-6: 24px; --tel-7: 32px;
+  --tel-said: DirectiveZero, monospace; --tel-head: ExtremeHazard, monospace; --tel-fine: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --tel-dither: radial-gradient(rgba(67, 205, 182, .16) 1px, transparent 1.2px) 0 0 / 4px 4px;
+}
+
+/* ── The window: the device fills it; #sx-root holds only the tickets an act opens ── */
+body[data-window="messages"] { background: #000000; --mw-step: 1; --mw-text: 1; --sx-scale: max(1, calc(var(--mw-step) * var(--mw-text))); --tel-scale: 1; }
+@media (min-width: 1152px) and (min-height: 550px) { body[data-window="messages"] { --mw-step: 1.25; } }
+@media (min-width: 1350px) and (min-height: 660px) { body[data-window="messages"] { --mw-step: 1.5; } }
+@media (min-width: 1800px) and (min-height: 880px) { body[data-window="messages"] { --mw-step: 1.75; } }
+@media (min-width: 2160px) and (min-height: 1000px) { body[data-window="messages"] { --mw-step: 2; } }
+@media (min-width: 2880px) and (min-height: 1320px) { body[data-window="messages"] { --mw-step: 3; } }
+@media (min-width: 3200px) and (min-height: 1700px) { body[data-window="messages"] { --tel-scale: 2; } }
+@media (min-width: 3600px) and (min-height: 1760px) { body[data-window="messages"] { --mw-step: 4; } }
+html[data-text="large"] body[data-window="messages"] { --mw-text: 1.3333; --tel-scale: 1.5; }
+html[data-text="small"] body[data-window="messages"] { --mw-text: .6667; }
+html[data-text="xlarge"] body[data-window="messages"] { --mw-text: 1.6667; --tel-scale: 2; }
+body[data-window="messages"] :is(#sx-frame, .sx-skip) { display: none; }
+body[data-window="messages"] #sx-root { background: none; pointer-events: none; z-index: 2; }
+body[data-window="messages"] #sx-over > * { pointer-events: auto; }
+#tel { position: absolute; left: 0; top: 0; z-index: 1; width: calc(100vw / var(--tel-scale)); height: calc(100vh / var(--tel-scale)); transform: scale(var(--tel-scale)); transform-origin: 0 0;
+  background: var(--tel-inset); color: var(--tel-body); font: 16px/24px var(--tel-said); text-align: start; -webkit-font-smoothing: none; overflow: hidden; }
+#tel :where(div, span, p, a, i, b, img, input, header, main, nav, aside, label, mark) { box-sizing: border-box; min-width: 0; }
+#tel :where(img) { image-rendering: pixelated; }
+#tel :where(p) { margin: 0; }
+#tel :where(i) { font-style: normal; }
+#tel [hidden] { display: none !important; }
+#tel :focus-visible { outline: 2px solid var(--tel-press); outline-offset: 1px; }
+#tel ::-webkit-scrollbar { width: 10px; height: 10px; }
+#tel ::-webkit-scrollbar-track { background: transparent; }
+#tel ::-webkit-scrollbar-thumb { background: var(--tel-steel-dark); border: 2px solid var(--tel-inset); }
+
+/* ── Type ─────────────────────────────────────────────────────────────── */
+.tel-title { font: 16px/24px var(--tel-head); color: var(--tel-ink); text-transform: uppercase; white-space: nowrap; }
+.tel-name { font: 16px/24px var(--tel-said); color: var(--tel-ink); text-transform: uppercase; white-space: nowrap; }
+.tel-fig { white-space: nowrap; }
+.tel-big { font-size: 24px; line-height: 32px; white-space: nowrap; }
+.tel-body { color: var(--tel-body); text-wrap: pretty; }
+.tel-sec { color: var(--tel-quiet); text-transform: uppercase; }
+.tel-meta { font: 500 12px/16px var(--tel-fine); color: var(--tel-quiet); font-variant-numeric: tabular-nums; white-space: nowrap; -webkit-font-smoothing: antialiased; }
+.tel-tag { font: 600 12px/16px var(--tel-fine); color: var(--tel-quiet); border: 1px solid var(--tel-rule); padding: 0 4px; white-space: nowrap; -webkit-font-smoothing: antialiased; }
+.tel-kbd { font: 600 12px/16px var(--tel-fine); color: var(--tel-hint); border: 1px solid var(--tel-steel-dark); padding: 0 5px; -webkit-font-smoothing: antialiased; }
+.cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#tel :is(.kw) { color: var(--tel-key); }
+#tel :is(.you):not(.tel-chip, .tel-card, .tel-key, .tel-now, .tel-meter, .tel-tile) { color: var(--tel-you); }
+#tel :is(.rival):not(.tel-chip, .tel-card, .tel-key, .tel-now, .tel-meter, .tel-tile, .tel-face) { color: var(--tel-rival); }
+#tel :is(.trouble):not(.tel-chip, .tel-card, .tel-key, .tel-now, .tel-meter, .tel-tile, .tel-count) { color: var(--tel-trouble); }
+#tel .hint { color: var(--tel-hint); }
+#tel .quiet { color: var(--tel-quiet); }
+#tel .sx-id { display: inline; white-space: inherit; }
+/* A figure from the Console's kit takes the line it stands in. */
+.tel :is(.tel-fig, .tel-name, .tel-meta, .type, .said, .line, .plan, .what) :is(.sui-text-label, .sui-text-tiny, .sui-text-display, .sui-unit, .sx-alpha) { font: inherit; letter-spacing: inherit; color: inherit; }
+
+/* ── Things to press ──────────────────────────────────────────────────── */
+#tel :is(a, [role="button"], [role="radio"], [role="checkbox"]) { cursor: pointer; text-decoration: none; }
+#tel :is(.tel-verb, .tel-key, .cmd, .item, .tel-react) { line-height: 24px; }
+#tel [aria-disabled="true"] { cursor: default; opacity: .5; }
+.tel-verb { color: var(--tel-press); white-space: nowrap; padding: 0 var(--tel-2); }
+.tel-verb:hover, .tel-verb.on { background: var(--tel-press-bg); color: var(--tel-press-hi); }
+.tel-verb + .tel-verb, .tel-keybox + .tel-verb { margin-left: var(--tel-4); }
+.tel-menu { font: 700 16px/24px var(--tel-fine); color: var(--tel-quiet); padding: 0 var(--tel-2); }
+.tel-menu:hover { color: var(--tel-press); }
+.tel-verb + .tel-menu { margin-left: var(--tel-3); }
+/* The keycap: the game's Panel Button, long enough for the plan. Its light says whose matter it is. */
+.tel-keybox { display: inline-flex; flex: none; max-width: 100%; }
+.tel-key { display: inline-flex; align-items: center; justify-content: center; gap: var(--tel-3); min-height: 44px; padding: 0 var(--tel-3); max-width: 100%; border-style: solid; border-width: 8px 8px 12px; border-image: url(../img/sui/panel/panel-btn-default.png) 8 8 12 8 fill / 8px 8px 12px 8px; color: var(--tel-keycap-ink); white-space: nowrap; }
+.tel-key .plan { overflow: hidden; text-overflow: ellipsis; }
+.tel-key:hover, .tel-cap:hover { filter: brightness(1.07); }
+.tel-key:active { border-image: url(../img/sui/panel/panel-btn-pressed.png) 8 8 8 8 fill / 8px 8px 8px 8px; border-width: 12px 8px 8px; }
+.tel-key .led { width: 8px; height: 8px; flex: none; background: var(--tel-quiet); box-shadow: 0 0 0 2px var(--tel-keycap-ink); }
+.tel-key.you .led { background: var(--tel-you); } .tel-key.trouble .led { background: var(--tel-trouble-solid); } .tel-key.rival .led { background: var(--tel-rival-solid); }
+.tel-cap { width: 44px; height: 48px; flex: none; display: grid; place-items: center; padding-bottom: 4px; background: url(../img/sui/panel/panel-btn-default.png) no-repeat; position: relative; }
+.tel-cap.on { background: url(../img/sui/panel/panel-btn-pressed.png) bottom no-repeat; padding: 4px 0 0; }
+.tel-cap img { width: 24px; height: 24px; }
+.tel-cap img.ink { filter: brightness(.42) saturate(1.3); }
+.tel-cap .plus { font-size: 24px; color: var(--tel-keycap-ink); }
+.tel-cap .tel-count { position: absolute; right: -6px; top: -4px; }
+.tel-count { flex: none; font: 700 12px/16px var(--tel-fine); color: var(--tel-ink); background: var(--tel-steel-dark); min-width: 20px; padding: 0 5px; text-align: center; box-shadow: 0 0 0 2px var(--tel-bezel); -webkit-font-smoothing: antialiased; }
+.tel-count.at { background: var(--tel-you); color: var(--tel-you-bg); }
+.tel-count.trouble { background: var(--tel-trouble-solid); color: var(--tel-rival-bg); }
+.tel-check { display: flex; align-items: center; gap: var(--tel-3); min-height: 32px; }
+.tel-check i { width: 16px; height: 16px; flex: none; background: var(--tel-inset); border: 2px solid var(--tel-press); }
+.tel-check.on i { background: var(--tel-press); box-shadow: inset 0 0 0 2px var(--tel-inset); }
+.tel-input { display: flex; align-items: center; background: var(--tel-inset); border: 2px solid var(--tel-bezel); padding: var(--tel-2) var(--tel-3); }
+.tel-input:focus-within { box-shadow: 0 0 0 2px var(--tel-press); }
+.tel-input input { flex: 1; width: 100%; background: none; border: 0; outline: 0; padding: 0; margin: 0; font: inherit; color: var(--tel-ink); -webkit-font-smoothing: none; }
+.tel-input input::placeholder { color: var(--tel-quiet); opacity: 1; }
+
+/* ── Art ──────────────────────────────────────────────────────────────── */
+.tel-icon { width: 16px; height: 16px; flex: none; display: inline-block; vertical-align: -3px; object-fit: contain; }
+.tel-art { width: 24px; height: 24px; flex: none; display: block; object-fit: contain; }
+.hash { display: inline-block; width: 12px; height: 12px; margin: 0 6px; flex: none; background: linear-gradient(var(--tel-quiet), var(--tel-quiet)) 2px 6px / 2px 6px no-repeat, linear-gradient(var(--tel-quiet), var(--tel-quiet)) 6px 3px / 2px 9px no-repeat, linear-gradient(var(--tel-quiet), var(--tel-quiet)) 10px 0 / 2px 12px no-repeat; }
+:is(.s24) { width: 24px; height: 24px; } :is(.s28) { width: 28px; height: 28px; } :is(.s32) { width: 32px; height: 32px; } :is(.s40) { width: 40px; height: 40px; } :is(.s64) { width: 64px; height: 64px; } :is(.s96) { width: 96px; height: 96px; } :is(.s128) { width: 128px; height: 128px; }
+.tel-face, .tel-planet { display: block; flex: none; position: relative; overflow: hidden; border: 2px solid var(--tel-bezel); }
+.tel-face { background: var(--tel-dither), var(--tel-screen); }
+.tel-face.rival { background: radial-gradient(rgba(238, 125, 105, .18) 1px, transparent 1.2px) 0 0 / 4px 4px, var(--tel-rival-bg); }
+.tel-face img { position: absolute; inset: 0; width: 100%; height: 100%; }
+.tel-face.nobody img { inset: 22%; width: 56%; height: 56%; opacity: .7; }
+.tel-face.ring-you { border-color: var(--tel-you); } .tel-face.ring-rival { border-color: var(--tel-rival-solid); }
+.tel-planet .sky { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.tel-planet .rim { position: absolute; left: 0; bottom: 0; width: 100%; height: 62%; object-fit: cover; object-position: top; }
+.tel-planet .light { position: absolute; left: 50%; bottom: 4%; width: 50%; transform: translateX(-50%); }
+.tel-target { position: relative; width: 96px; height: 96px; flex: none; }
+.tel-target .f { position: absolute; inset: 4px; width: 88px; height: 88px; }
+
+/* ── The device ───────────────────────────────────────────────────────── */
+.tel-window { position: relative; display: grid; grid-template-columns: 52px 260px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 8px; height: 100%; padding: 8px 12px; background: var(--tel-steel); box-shadow: inset 0 0 0 2px var(--tel-bezel), inset 0 0 0 4px var(--tel-steel-dark), inset 0 0 0 6px var(--tel-steel-edge); overflow: hidden; }
+.tel-window.with-panel { grid-template-columns: 52px 260px minmax(0, 1fr) 300px; }
+/* A thread is read and written in: it takes more of the room than a list of people does. */
+.tel-window.with-panel.with-thread { grid-template-columns: 52px 260px minmax(0, 1fr) 420px; }
+.tel-screen { border-style: solid; border-width: 4px 4px 5px; border-image: url(../img/sui/screen/screen-frame-default.png) 4 4 5 4 / 4px 4px 5px 4px; background: var(--tel-screen); }
+.tel-screen.inset { border-image-source: url(../img/sui/screen/screen-frame-medium.png); background: var(--tel-inset); }
+.tel-tab { display: flex; align-items: center; gap: var(--tel-4); min-height: 44px; flex: none; padding: var(--tel-2) var(--tel-4); background: var(--tel-screen-hi); border-bottom: 2px solid var(--tel-bezel); color: var(--tel-tab-ink); }
+.tel-tab .tel-title, .tel-pin .bar .tel-title, .fbar .tel-title { color: var(--tel-tab-ink); border-bottom: 2px solid var(--tel-tab-line); }
+.tel-tab .tel-title { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+.tel-tab .tel-title.rival { border-color: var(--tel-rival); }
+.tel-tab .topic { flex: 1 1 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .85; }
+.tel-tab .acts { display: flex; align-items: center; margin-left: auto; flex: none; }
+/* On steel and on a tab, words to press are the tab's own mint: lavender does not read there. */
+#tel :is(.tel-tab, .fbar, .tel-pin .bar) :is(.tel-verb, .tel-menu) { color: var(--tel-tab-ink); }
+#tel :is(.tel-tab, .fbar, .tel-pin .bar) :is(.tel-verb, .tel-menu):hover { background: rgba(0, 0, 0, .25); color: var(--tel-ink); }
+#tel .tel-tab .tel-verb.on { background: var(--tel-inset); color: var(--tel-ink); }
+.tel-railbar { display: flex; flex-direction: column; align-items: center; gap: var(--tel-3); padding: var(--tel-3) 0; }
+.tel-railbar .grill { margin-top: auto; width: 36px; height: 56px; background: repeating-linear-gradient(var(--tel-steel-edge) 0 2px, transparent 2px 6px); }
+.tel-main { display: flex; flex-direction: column; min-height: 0; }
+
+/* The channel list. */
+.tel-side { display: flex; flex-direction: column; min-height: 0; }
+.tel-side-head { flex: none; padding: var(--tel-3) var(--tel-4); background: var(--tel-screen-hi); border-bottom: 2px solid var(--tel-bezel); }
+.tel-guild { display: flex; gap: var(--tel-3); align-items: center; }
+.tel-guild > img { width: 24px; height: 24px; }
+.tel-guild > div, .tel-me > div { display: flex; flex-direction: column; flex: 1; }
+.tel-guild .tel-meta, .tel-me .tel-meta { overflow: hidden; text-overflow: ellipsis; }
+.tel-side-head :is(.tel-name, .tel-meta), .tel-me .tel-meta { color: var(--tel-tab-ink); }
+.tel-find { display: flex; align-items: center; justify-content: space-between; gap: var(--tel-3); margin-top: var(--tel-3); padding: 2px var(--tel-3); background: var(--tel-inset); border: 2px solid var(--tel-bezel); color: var(--tel-quiet); white-space: nowrap; }
+.tel-list { overflow: auto; flex: 1; min-height: 0; padding: 0 0 var(--tel-3); }
+.tel-group { display: flex; align-items: center; justify-content: space-between; gap: var(--tel-3); padding: var(--tel-4) var(--tel-4) var(--tel-1); }
+.tel-group.fold:hover .tel-sec { color: var(--tel-tab-ink); }
+.tel-row { display: flex; align-items: center; gap: var(--tel-3); height: 32px; padding: 0 var(--tel-3); margin: 0 var(--tel-2); }
+.tel-row:hover, .tel-row.on { background: var(--tel-screen-hi); }
+.tel-row .tel-name { flex: 1; color: var(--tel-hint); }
+.tel-row:is(.unread, .on) .tel-name { color: var(--tel-ink); }
+.tel-row.muted .tel-name { color: var(--tel-quiet); }
+/* On the line: one small light at the foot of their face. */
+.tel-row.here .tel-face { position: relative; }
+.tel-row.here .tel-face::after { content: ''; position: absolute; right: 0; bottom: 0; z-index: 2; width: 6px; height: 6px; background: var(--tel-you); box-shadow: 0 0 0 2px var(--tel-screen); }
+.tel-row:is(.unread, .on) .hash { filter: brightness(1.6); }
+.tel-me { flex: none; display: flex; align-items: center; gap: var(--tel-3); padding: var(--tel-3) var(--tel-4); border-top: 2px solid var(--tel-bezel); background: var(--tel-screen-hi); }
+.tel-me .tel-menu { color: var(--tel-tab-ink); }
+
+/* ── The bulletin ─────────────────────────────────────────────────────── */
+.tel-pins, .tel-top, .tel-subject { flex: none; }
+.tel-pin { margin: var(--tel-3) var(--tel-4) 0; background: var(--tel-steel); padding: 6px; box-shadow: 0 0 0 2px var(--tel-bezel), inset 0 0 0 2px var(--tel-steel-dark); }
+.tel-pin .bar { display: flex; align-items: center; gap: var(--tel-3); min-height: 36px; padding: 2px var(--tel-3); background: var(--tel-screen-hi); border: 2px solid var(--tel-bezel); }
+.tel-pin .bar .tel-big { margin-left: auto; color: var(--tel-trouble); }
+.tel-pin:not(.fold) .bar .tel-title { margin-right: auto; }
+.tel-pin .body { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px; margin-top: 6px; }
+.tel-pin .words { background: var(--tel-inset); border: 2px solid var(--tel-bezel); padding: var(--tel-2) var(--tel-4); display: flex; flex-direction: column; gap: var(--tel-2); justify-content: space-between; }
+.tel-pin .type { text-wrap: pretty; }
+.tel-pin .acts { display: flex; align-items: center; flex-wrap: wrap; }
+.tel-pin.fold { padding: 4px; }
+.tel-pin.fold .bar { min-height: 48px; }
+.tel-pin.fold .say { flex: 1; min-width: 0; color: var(--tel-tab-ink); }
+.tel-pin.fold .tel-big { margin-left: 0; font-size: 16px; line-height: 24px; }
+.tel-pinned { display: flex; align-items: center; gap: var(--tel-3); padding: var(--tel-2) var(--tel-5); border-bottom: 2px solid var(--tel-inset-hi); }
+.tel-pinned .tel-name { color: var(--tel-quiet); }
+.tel-pinned .say { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tel-hint); }
+
+/* ── The conversation ─────────────────────────────────────────────────── */
+.tel-conv { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.tel-log { flex: 1; min-height: 0; overflow: auto; padding: var(--tel-3) 0 var(--tel-4); display: flex; flex-direction: column; }
+.tel-log > * { flex: none; }
+.tel-log > :first-child { margin-top: auto; }
+.tel-msg { display: grid; grid-template-columns: 40px minmax(0, 1fr); column-gap: var(--tel-4); padding: 2px var(--tel-5); margin-top: var(--tel-4); position: relative; }
+.tel-msg.cont { margin-top: 0; padding-block: 0; }
+.tel-msg:is(:hover, .held, :focus-within) { background: rgba(46, 57, 71, .45); }
+.tel-msg > .said { grid-column: 2; }
+.tel-msg > .ctime { display: none; grid-column: 1; grid-row: 1; font: 500 12px/24px var(--tel-fine); color: var(--tel-quiet); font-variant-numeric: tabular-nums; text-align: right; -webkit-font-smoothing: antialiased; }
+.tel-msg.cont > .ctime { display: block; visibility: hidden; }
+.tel-msg.cont:hover > .ctime { visibility: visible; }
+.tel-msg .who { display: flex; align-items: baseline; gap: 0 var(--tel-3); flex-wrap: wrap; }
+.tel-msg .who .tel-tag { align-self: center; }
+.tel-msg.mine > .said > :is(.who, p) > :is(.tel-name, .cn) { color: var(--tel-you); }
+.tel-msg.rivalm > .said > :is(.who, p) > :is(.tel-name, .cn) { color: var(--tel-rival); }
+.tel-msg p { max-width: 820px; overflow-wrap: anywhere; white-space: pre-wrap; text-wrap: pretty; color: var(--tel-body); }
+.tel-msg p .cn { display: none; font: 16px/24px var(--tel-said); text-transform: uppercase; color: var(--tel-ink); margin-right: var(--tel-3); -webkit-font-smoothing: none; }
+.tel-msg p.wordless { display: none; }
+.tel-msg p a:not(.cn) { color: var(--tel-press); }
+.tel-msg .at { color: var(--tel-you-hi); background: rgba(67, 205, 182, .14); padding: 0 2px; }
+.tel-msg.named { background: rgba(19, 53, 70, .75); box-shadow: inset 0 0 0 1px var(--tel-edge-you); }
+.tel-msg.sought { background: var(--tel-press-bg); box-shadow: inset 0 0 0 1px var(--tel-press); }
+.tel-msg.failed p { color: var(--tel-quiet); }
+.tel-msg mark { background: none; color: var(--tel-trouble); }
+.tel-face.door { cursor: pointer; }
+.quote { display: flex; align-items: center; gap: var(--tel-3); max-width: 640px; color: var(--tel-quiet); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.quote::before { content: ""; width: 8px; height: 8px; flex: none; border: solid var(--tel-quiet); border-width: 2px 0 0 2px; margin-top: 4px; }
+.tel-edited { font: 500 12px/16px var(--tel-fine); color: var(--tel-quiet); margin-left: var(--tel-3); -webkit-font-smoothing: antialiased; }
+.tel-reacts { display: flex; flex-wrap: wrap; gap: var(--tel-2); margin-top: var(--tel-2); }
+.tel-react { display: inline-flex; align-items: center; gap: var(--tel-2); height: 24px; padding: 0 var(--tel-3) 0 var(--tel-2); background: var(--tel-raised); box-shadow: inset 0 0 0 1px var(--tel-edge); color: var(--tel-hint); }
+.tel-react img { width: 16px; height: 16px; }
+.tel-react.mine { background: var(--tel-you-bg); box-shadow: inset 0 0 0 1px var(--tel-you); color: var(--tel-you-hi); }
+.tel-tools { position: absolute; right: var(--tel-5); top: -18px; z-index: 3; display: none; background: var(--tel-steel); padding: 2px; gap: 2px; box-shadow: 0 0 0 2px var(--tel-bezel); }
+.tel-msg:is(:hover, .held, :focus-within) > .tel-tools { display: flex; }
+.tel-tools a { display: grid; place-items: center; width: 32px; height: 28px; background: var(--tel-screen); }
+.tel-tools a:hover { background: var(--tel-screen-hi); }
+.tel-tools img { width: 16px; height: 16px; }
+.tel-tools span { font: 700 16px/24px var(--tel-fine); color: var(--tel-tab-ink); }
+.tel-media, .tel-replies, .tel-sending { margin-top: var(--tel-2); }
+.tel-replies { display: flex; align-items: center; gap: var(--tel-3); }
+.tel-image { display: block; max-width: min(320px, 100%); border: 2px solid var(--tel-bezel); image-rendering: auto; }
+.tel-file { display: inline-flex; align-items: center; gap: var(--tel-3); padding: var(--tel-1) var(--tel-3); background: var(--tel-raised); box-shadow: inset 0 0 0 1px var(--tel-edge); }
+.tel-fail { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--tel-3); margin-top: 2px; color: var(--tel-trouble); }
+/* What the game did, and what only you see. */
+.tel-play { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; column-gap: var(--tel-4); align-items: start; padding: 2px var(--tel-5); margin-top: var(--tel-4); color: var(--tel-hint); }
+.tel-play + .tel-play, .tel-play.each { margin-top: 0; }
+.tel-play .ico { justify-self: center; margin-top: 4px; }
+.tel-play > .tel-meta { line-height: 24px; }
+.tel-play .slash { color: var(--tel-quiet); }
+.tel-play.fold:hover .said { color: var(--tel-ink); }
+.tel-play .saidrow { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--tel-4); }
+.tel-log .tel-unit > .tel-play { margin-top: var(--tel-4); }
+.tel-note { display: flex; flex-direction: column; margin: var(--tel-4) var(--tel-5) 0 68px; }
+.tel-day, .tel-new { display: flex; align-items: center; gap: var(--tel-4); margin: var(--tel-5) var(--tel-5) 0; }
+.tel-day::before, .tel-day::after, .tel-new::before { content: ""; flex: 1; height: 2px; background: var(--tel-inset-hi); }
+.tel-day > span { display: flex; align-items: center; gap: var(--tel-4); color: var(--tel-quiet); }
+.tel-new::before { background: var(--tel-you); }
+.tel-seen { text-align: right; padding: 0 var(--tel-5); }
+.tel-typing { flex: none; height: 24px; padding: 0 var(--tel-5) 0 68px; color: var(--tel-quiet); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tel-tell, .tel-jump { display: flex; align-items: center; gap: var(--tel-3); margin: var(--tel-2) var(--tel-5) 0; padding: var(--tel-2) var(--tel-3); background: var(--tel-you-bg); box-shadow: inset 0 0 0 1px var(--tel-edge-you); }
+.tel-tell .what, .tel-jump .what, .tel-banner .what { flex: 1; }
+.tel-tell .what, .tel-jump .what { color: var(--tel-you-hi); }
+.tel-banner { display: flex; align-items: center; gap: var(--tel-3); padding: var(--tel-2) var(--tel-4); background: var(--tel-trouble-bg); box-shadow: inset 0 0 0 1px var(--tel-edge-trouble); color: var(--tel-trouble); }
+.tel-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: var(--tel-3); padding: var(--tel-6); color: var(--tel-hint); }
+.tel-main > :is(.tel-empty, .tel-load) { flex: 1; justify-content: center; }
+.tel-load { display: flex; align-items: center; gap: var(--tel-3); padding: var(--tel-3) var(--tel-4); color: var(--tel-tab-ink); }
+.tel-load img { width: 32px; height: 32px; }
+.tel-status:empty { display: none; }
+/* Compact: a line each, in the fine-print face. */
+.tel-log.compact .tel-msg { margin-top: 0; padding-block: 1px; }
+.tel-log.compact .tel-msg > .tel-face, .tel-log.compact .tel-msg .who { display: none; }
+.tel-log.compact .tel-msg > .ctime { display: block; visibility: visible; line-height: 22px; }
+.tel-log.compact .tel-msg p { font: 400 14px/22px var(--tel-fine); -webkit-font-smoothing: antialiased; }
+.tel-log.compact .tel-msg p.wordless { display: block; }
+.tel-log.compact .tel-msg p .cn { display: inline; }
+.tel-log.compact .quote { font: 400 13px/18px var(--tel-fine); -webkit-font-smoothing: antialiased; }
+.tel-log.compact .tel-play { margin-top: 0; }
+
+/* The message box is the owner's: the Console's own, drawn at the size it has always had. Its tokens and its reset are
+   given here because it stands outside #sx-root. */
+.tel-line { flex: none; margin: var(--tel-2) var(--tel-5) var(--tel-4); }
+.tel-line > :not(.tel-to) { zoom: var(--sx-scale); --spacing-xs: 2px; --spacing-sm: 4px; --spacing-md: 8px; --spacing-lg: 12px; --spacing-xl: 16px; --icon-sm: 16px; --icon-md: 24px; --icon-lg: 32px; }
+#tel .tel-line a:not([class*="sui-"], [class*="tel-"]) { color: inherit; font: inherit; text-decoration: none; }
+.tel-line .ms-bar a.sui-screen-btn { font-size: 8px; line-height: 16px; }
+.tel-line .ms-bar .pp { outline: 1px solid var(--border); }
+.tel-line .sui-input-text.sx-fill { display: flex; flex: 1; align-self: stretch; min-width: 0; }
+.tel-line .sui-input-text.sx-fill > input { width: 100%; min-width: 0; box-sizing: border-box; }
+#tel .tel-to { display: flex; align-items: center; gap: var(--tel-3); }
+
+/* ── Readouts ─────────────────────────────────────────────────────────── */
+.tel-unit { max-width: 660px; margin-top: var(--tel-2); }
+.tel-log > .tel-unit { max-width: none; margin-top: 0; }
+.tel-subject .tel-unit { max-width: none; margin: var(--tel-3) var(--tel-4) 0; }
+.tel-chip { display: flex; align-items: center; gap: var(--tel-3); height: 36px; padding: 0 var(--tel-2); background: var(--tel-raised); box-shadow: inset 0 0 0 1px var(--tel-edge); }
+.tel-chip > :is(.tel-face, .tel-planet, .tel-art) { width: 28px; height: 28px; }
+.tel-chip .tel-name { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+.tel-chip .read { flex: 1 1 0; overflow: hidden; text-overflow: ellipsis; color: var(--tel-hint); }
+.tel-chip.opens:hover { filter: brightness(1.15); }
+.tel-card { background: var(--tel-raised); box-shadow: inset 0 0 0 1px var(--tel-edge); }
+:is(.tel-chip, .tel-card, .tel-now).you { background: var(--tel-you-bg); box-shadow: inset 0 0 0 1px var(--tel-edge-you); }
+:is(.tel-chip, .tel-card, .tel-now).rival { background: var(--tel-rival-bg); box-shadow: inset 0 0 0 1px var(--tel-edge-rival); }
+:is(.tel-chip, .tel-card, .tel-now).trouble { background: var(--tel-trouble-bg); box-shadow: inset 0 0 0 1px var(--tel-edge-trouble); }
+.tel-card > .tel-chip { background: none; box-shadow: none; }
+.tel-card > .body { padding: var(--tel-2) var(--tel-4) var(--tel-3) 40px; }
+.tel-card .foot { display: flex; align-items: center; flex-wrap: wrap; gap: var(--tel-1) 0; margin-top: var(--tel-3); }
+.tel-card .note, .tel-unit > .said { color: var(--tel-hint); margin-top: var(--tel-2); }
+.tel-card .why { color: var(--tel-trouble); }
+/* Two to a line; one too long for half the card takes a line of its own, whole. */
+.tel-rows { display: flex; flex-wrap: wrap; gap: 0 var(--tel-5); }
+#tel .tel-rows > .tel-irow { flex: 1 1 auto; min-width: calc(50% - 8px); max-width: 100%; }
+.tel-irow { display: flex; align-items: center; gap: var(--tel-3); min-height: 28px; white-space: nowrap; }
+.tel-irow > img { width: 16px; height: 16px; flex: none; }
+.tel-irow .tel-fig { color: var(--tel-ink); min-width: 0; white-space: normal; }
+.tel-irow .w { color: var(--tel-quiet); }
+.tel-meter { height: 12px; background: var(--tel-inset); border: 2px solid var(--tel-bezel); position: relative; margin: var(--tel-2) 0; }
+.tel-meter > i { position: absolute; inset: 0 auto 0 0; background: var(--tel-you); }
+.tel-meter.trouble > i { background: var(--tel-trouble-solid); } .tel-meter.rival > i { background: var(--tel-rival-solid); }
+.tel-meter > b { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--tel-ink); }
+.tel-pips { display: flex; flex-wrap: wrap; gap: 2px; }
+.tel-pips i { width: 6px; height: 6px; background: var(--tel-trouble-solid); outline: 1px solid var(--tel-bezel); }
+.tel-pips i.off { background: var(--tel-damage); opacity: .55; }
+.tel-hulls { display: flex; flex-wrap: wrap; gap: var(--tel-3); padding: var(--tel-2) 0; }
+.tel-hull { display: flex; flex-direction: column; align-items: center; gap: var(--tel-2); }
+.tel-hull > img { width: 40px; height: 40px; object-fit: contain; }
+.tel-hull.off { opacity: .45; }
+.tel-faceoff { display: grid; grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr); gap: var(--tel-4); align-items: start; margin-bottom: var(--tel-2); }
+.tel-faceoff .vs { width: 16px; height: 16px; margin-top: 12px; }
+.tel-party { display: flex; flex-direction: column; gap: var(--tel-2); }
+.tel-party .who { display: flex; flex-wrap: nowrap; gap: var(--tel-3); align-items: center; }
+.tel-party .who .tel-name { white-space: normal; }
+.tel-sheet { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--tel-2) var(--tel-4); align-items: center; margin-top: var(--tel-2); }
+.tel-sheet .tel-fig { color: var(--tel-ink); }
+.faces { display: flex; align-items: center; gap: 2px; }
+.tel-sheet .foe { display: flex; align-items: center; gap: 6px; }
+.faces .tel-meta, .tel-sheet .faces > .tel-name + .tel-meta { margin-left: 6px; }
+.tel-card .foot > .tel-meta { margin-left: var(--tel-4); }
+.tel-card .foot > .tel-verb:first-child { margin-left: calc(-1 * var(--tel-2)); }
+
+/* ── The side screen ──────────────────────────────────────────────────── */
+.tel-panel { display: flex; flex-direction: column; min-height: 0; overflow: auto; }
+.tel-panel > .tel-tab { position: sticky; top: 0; z-index: 2; }
+.tel-panel.thread { overflow: hidden; background: var(--tel-inset); }
+.tel-panel.thread .tel-msg { padding-inline: var(--tel-3); column-gap: var(--tel-3); }
+.tel-panel.thread .tel-line { margin-inline: var(--tel-3); }
+.tel-here { display: flex; align-items: center; gap: var(--tel-3); min-height: 32px; padding: 0 var(--tel-4); flex: 1; }
+.tel-here:hover { background: var(--tel-screen-hi); }
+.tel-here .tel-name { flex: 1; }
+.tel-here.away { opacity: .6; }
+.tel-more { padding: var(--tel-2) var(--tel-3) var(--tel-3); }
+.tel-now { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 0 var(--tel-3); align-items: center; margin: 0 var(--tel-3) var(--tel-2); padding: var(--tel-2) var(--tel-3); background: var(--tel-raised); box-shadow: inset 0 0 0 1px var(--tel-edge); }
+.tel-now .tel-name { grid-column: 2 / 4; white-space: normal; }
+.tel-now .line { grid-column: 2; color: var(--tel-hint); }
+.tel-now .tel-verb { grid-column: 3; align-self: end; }
+.tel-pinrow { margin: 0 var(--tel-3) var(--tel-2); padding: var(--tel-2) var(--tel-3); background: var(--tel-inset); box-shadow: inset 0 0 0 1px var(--tel-edge); }
+.tel-pinrow .line { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.tel-prof { padding: var(--tel-4); }
+.tel-prof .top { display: flex; flex-direction: column; gap: var(--tel-3); }
+.tel-prof .top > div { display: flex; flex-direction: column; gap: var(--tel-1); }
+.tel-prof .top .tel-name { white-space: normal; }
+.tel-prof :is(.tel-group) { padding-inline: 0; }
+.tel-prof .tel-now { margin-inline: 0; }
+.tel-prof .facts { margin-top: var(--tel-3); }
+.tel-prof .acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tel-2) 0; margin: var(--tel-4) 0; }
+
+/* ── Floating layers: a small device of their own ─────────────────────── */
+.tel-over { position: absolute; z-index: 20; }
+.tel-veil { position: absolute; inset: 0; z-index: 19; background: rgba(0, 0, 0, .55); display: grid; place-items: start center; padding-top: 12vh; }
+.tel-float { background: var(--tel-steel); padding: 6px; box-shadow: 0 0 0 2px var(--tel-bezel), inset 0 0 0 2px var(--tel-steel-dark), 0 10px 0 rgba(0, 0, 0, .45); }
+.tel-float > .scr { background: var(--tel-screen); border: 2px solid var(--tel-bezel); padding: var(--tel-2); }
+.fbar { display: flex; align-items: center; gap: var(--tel-3); padding: 2px var(--tel-3); margin-bottom: 6px; background: var(--tel-screen-hi); border: 2px solid var(--tel-bezel); }
+.fbar .end { margin-left: auto; }
+.tel-popmenu { min-width: 220px; max-width: 340px; }
+.tel-float .item { display: flex; align-items: center; gap: var(--tel-3); min-height: 32px; padding: 0 var(--tel-3); }
+.tel-float .item:is(:hover, :focus-visible, .on) { background: var(--tel-screen-hi); outline: 0; }
+.tel-float .item .tel-name { flex: 1; }
+.tel-float .sep { height: 2px; background: var(--tel-bezel); margin: var(--tel-2) 0; }
+.tel-float .head { display: flex; align-items: center; gap: var(--tel-3); padding: var(--tel-2) var(--tel-3); }
+.tel-float .head > div { display: flex; flex-direction: column; }
+.tel-react-pick .tel-reacts { margin: 0; flex-wrap: nowrap; }
+.tel-react-pick .item { height: 32px; padding: 0 var(--tel-3); }
+.tel-tune { width: min(540px, calc(100% - 32px)); }
+.tel-tune .tel-list { max-height: 416px; padding: var(--tel-2) 0; }
+.tel-tune .art { width: 24px; display: grid; place-items: center; flex: none; }
+/* Ping. */
+.tel-ping { margin: var(--tel-2) var(--tel-5) 0; }
+.tel-ping > .scr { padding: var(--tel-3); }
+.tel-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--tel-3); }
+.tel-tile { display: flex; align-items: center; justify-content: center; gap: var(--tel-3); min-height: 40px; padding: var(--tel-2); background: var(--tel-inset); box-shadow: inset 0 0 0 1px var(--tel-edge); }
+.tel-tile img { width: 24px; height: 24px; flex: none; }
+.tel-tile .tel-name { overflow: hidden; text-overflow: ellipsis; }
+.tel-tile:hover { background: var(--tel-screen-hi); }
+.tel-tile.on { background: var(--tel-raised); box-shadow: inset 0 0 0 2px var(--tel-press); }
+.tel-ping .two { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--tel-5); }
+.tel-ping .tel-group { padding: var(--tel-3) 0 var(--tel-1); }
+.tel-ping .about { display: flex; align-items: center; justify-content: space-between; gap: var(--tel-3); }
+.tel-ping .lands .tel-unit { margin: 0; max-width: none; }
+.tel-ping .pick { margin-top: var(--tel-3); }
+.tel-ping .pick .tel-list { max-height: 240px; }
+.tel-ping .acts { display: flex; justify-content: flex-end; align-items: center; gap: var(--tel-4); margin-top: var(--tel-3); }
+.tel-ping .acts > :first-child:not(.tel-verb) { margin-right: auto; }
+/* /help. */
+.tel-help { margin: var(--tel-4) var(--tel-5) 0; padding: var(--tel-3) var(--tel-4) var(--tel-4); background: var(--tel-raised); box-shadow: inset 0 0 0 1px var(--tel-edge); }
+.tel-help .top { display: flex; align-items: center; gap: var(--tel-4); }
+.tel-help .top .tel-menu { margin-left: auto; }
+.tel-help .cols { margin-top: var(--tel-3); columns: 230px; column-gap: var(--tel-6); }
+.tel-help .col { break-inside: avoid; margin-bottom: var(--tel-3); }
+.tel-help .cmd { display: flex; flex-direction: column; margin-top: var(--tel-2); break-inside: avoid; }
+.tel-help .cmd:hover .press { color: var(--tel-press-hi); }
+.tel-help .press { color: var(--tel-press); }
+.tel-help .arg { color: var(--tel-hint); }
+.tel-help .say { color: var(--tel-quiet); }
+
+/* ── Pages ────────────────────────────────────────────────────────────── */
+.tel-page { flex: 1; min-height: 0; overflow: auto; }
+.tel-page.two { display: grid; grid-template-columns: minmax(0, 1fr) 340px; overflow: hidden; }
+.tel-page > .main { max-width: 920px; }
+.tel-page.two > * { overflow: auto; min-height: 0; padding-bottom: var(--tel-5); }
+.tel-page > .aside { border-left: 2px solid var(--tel-inset-hi); }
+.tel-page .pad { display: flex; flex-direction: column; gap: var(--tel-3); padding: var(--tel-3) var(--tel-4); align-items: stretch; }
+.tel-page .pad > .tel-verb { align-self: flex-start; }
+.tel-page .acts:not(.tel-tab .acts) { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--tel-3); }
+.tel-page .tel-prof .acts:not(.tel-tab .acts) { justify-content: flex-start; gap: var(--tel-2) 0; }
+.tel-page :is(.tel-row, .tel-here, .tel-tile):hover, .tel-page .tel-row.on { background: var(--tel-inset-hi); }
+.tel-tabs { display: flex; flex-wrap: wrap; }
+.tel-line2 { display: flex; align-items: center; padding-right: var(--tel-4); }
+.trow { display: flex; justify-content: space-between; align-items: center; gap: var(--tel-4); min-height: 32px; border-bottom: 2px solid var(--tel-inset-hi); }
+.trow .tel-fig { overflow: hidden; text-overflow: ellipsis; }
+.tel-invited { margin: var(--tel-3) var(--tel-4) 0; }
+.tel-invited > .body { padding: var(--tel-3) var(--tel-4); }
+
+/* ── Small windows ────────────────────────────────────────────────────── */
+@media (max-width: 1399px) {
+  /* The side screen lies over the conversation's edge rather than squeeze it. */
+  .tel-window.with-panel, .tel-window.with-panel.with-thread { grid-template-columns: 52px 260px minmax(0, 1fr); }
+  .tel-panel { position: absolute; z-index: 5; right: 16px; top: calc(var(--tel-under, 56px) + 6px); bottom: 96px; width: 320px; box-shadow: 0 0 0 2px var(--tel-bezel); }
+  .tel-panel.thread { width: 420px; }
+}
+@media (max-width: 1151px) {
+  .tel-window, .tel-window.with-panel, .tel-window.with-panel.with-thread { grid-template-columns: 52px 216px minmax(0, 1fr); }
+  .tel-tab .topic { flex-basis: 60px; }
+  .tel-pin.fold .fleet { display: none; }
+  .tel-ping .two, .tel-page.two { grid-template-columns: minmax(0, 1fr); }
+  .tel-page.two { overflow: auto; }
+  .tel-page > .aside { border: 0; }
+  .tel-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+/* ── Motion: stepped and short, none under Reduce Motion ──────────────── */
+@media (prefers-reduced-motion: no-preference) {
+  .tel-caret::after { content: "_"; animation: tel-caret 1s steps(2, jump-none) infinite; }
+  .tel-blink { animation: tel-blink 1s steps(2, jump-none) 3; }
+  .tel-pin.arrive { animation: tel-arrive .32s steps(4, end); }
+  .tel-log > .arrive { animation: tel-line .16s steps(4, end); }
+  @keyframes tel-caret { 50% { opacity: 0; } }
+  @keyframes tel-blink { 50% { filter: brightness(1.35); } }
+  @keyframes tel-arrive { from { clip-path: inset(48% 0 48% 0); } to { clip-path: inset(0); } }
+  @keyframes tel-line { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+}

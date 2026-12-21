@@ -9,6 +9,8 @@ const find = (w, label, root) => [...(root || ws(w)).querySelectorAll('a, [role=
 const click = (w, label, root) => { const a = find(w, label, root); if (!a) throw Error('no control ' + label); a.click(); };
 const box = (w, label, root) => { const l = [...(root || ws(w)).querySelectorAll('label')].find(n => n.textContent === label); if (!l) throw Error('no switch ' + label); return (root || ws(w)).querySelector('#' + l.htmlFor); };
 const float = w => w.document.querySelector('.sx-float');
+/* DONE where a ticket kept words of its own to read; a ticket with none has already put itself away. */
+const doneIf = (w) => { const f = float(w), a = f && [...f.querySelectorAll('a')].find(x => x.textContent === 'DONE'); if (a) a.click(); };
 const sign = async (w, verb) => { [...float(w).querySelectorAll('a')].find(a => a.textContent === verb).click(); await settle(w, 80); };
 const active = w => w.document.querySelector('.sui-screen-nav-item.sui-mod-active')?.textContent;
 const set = v => ({ domain: v[0], payload: v[1] });
@@ -92,7 +94,7 @@ click(w, 'CANCEL'); await settle(w);
 check('cancel is a ticket', /CANCEL A QUEUED ACT/.test(float(w).textContent) && calls(w, 'mcp_tx_mutate').length === 1);
 await sign(w, 'CANCEL IT');
 check('cancel names the act', same(last(w, 'mcp_tx_mutate'), { op: 'cancel', id: 't3' }));
-click(w, 'DONE', float(w)); await settle(w, 120);
+doneIf(w); await settle(w, 120);
 check('after a cancel the queue is read again', /WAITING1/.test(text(w)));
 w.__FIX__.mcp_tx_mutate = { ok: false, error: 'already sending' };
 ws(w).querySelectorAll('tbody tr')[1].click(); await settle(w); click(w, 'MOVE UP'); await settle(w, 80);
@@ -499,7 +501,7 @@ click(w, 'BACK UP NOW'); await settle(w);
 check('identity backup is a ticket with a clear verb', /BACK UP IDENTITY/.test(float(w).textContent) && !!find(w, 'SAVE KEY FILE', float(w)) && calls(w, 'desktop_account_export').length === 0);
 await sign(w, 'SAVE KEY FILE');
 check('the backup names the player', same(last(w, 'desktop_account_export'), { playerId: '1-194' }) && /SAVED TO DOWNLOADS/.test(float(w).textContent));
-click(w, 'DONE', float(w)); await settle(w);
+doneIf(w); await settle(w);
 // ── D: Devices (app round 5) ──────────────────────────────────────────────────
 {
   const acts = d => calls(d, 'mcp_chain_act_preview').map(c => c.args);
@@ -538,7 +540,7 @@ click(w, 'DONE', float(w)); await settle(w);
   check('D devices: an OFF right pressed previews a grant of that group (TRANSFER ASSETS = 240)', same(acts(d).at(-1), { act: 'address_grant', args: { address: 'structs1phone0000000000000000000000000000', permissions: '240' } }) && /GIVE A DEVICE A RIGHT/.test(float(d).textContent) && /GIVESTRANSFER ASSETS/.test(float(d).textContent) && !/STRUCTS1/i.test(float(d).textContent), float(d) && float(d).textContent);
   await sign(d, 'GIVE');
   check('D devices: GIVE signs exactly what was reviewed, then reads the devices again', same(last(d, 'mcp_chain_act_sign'), { act: 'address_grant', args: { address: 'structs1phone0000000000000000000000000000', permissions: '240' }, reviewed: 'e'.repeat(64) }) && /SIGNED/.test(float(d).textContent));
-  click(d, 'DONE', float(d)); await settle(d, 120);
+  doneIf(d); await settle(d, 120);
   check('…and the page was read again', calls(d, 'mcp_devices').length >= 2);
   cell(d, 1, 2).querySelector('a').click(); await settle(d, 100);
   check('D devices: an ON right pressed previews a revoke of that group (PLAYS · HASHES = play + the four hash rights)', same(acts(d).at(-1), { act: 'address_revoke_rights', args: { address: 'structs1phone0000000000000000000000000000', permissions: '15728641' } }) && /TAKE A RIGHT FROM A DEVICE/.test(float(d).textContent) && !!find(d, 'TAKE', float(d)));
@@ -574,7 +576,7 @@ click(w, 'DONE', float(w)); await settle(w);
   check('D pair: APPROVE previews AddressRegister with the code and the rights chosen', same(acts(d).at(-1), { act: 'address_register', args: { code: 'K7Q2-M9XD', activation_id: 'act-1', manage: false, assets: true } }) && /DEVICEKITCHEN PHONE/.test(float(d).textContent) && /TRANSFER ASSETSYES/.test(float(d).textContent) && !/STRUCTS1/i.test(float(d).textContent), float(d) && float(d).textContent);
   await sign(d, 'APPROVE DEVICE');
   check('D pair: approved, the device keeps the name it was given', last(d, 'mcp_chain_act_sign').act === 'address_register' && /DEVICE ADDED/.test(float(d).textContent) && JSON.parse(d.localStorage.getItem('structs.devices.names'))['structs1newdevice0000000000000000000000000'] === 'Kitchen Phone');
-  click(d, 'DONE', float(d)); await settle(d, 80);
+  doneIf(d); await settle(d, 80);
   d = await boot({ ...opts, hash: devHash }); await settle(d, 150);
   d.__SX_PAIR_MS__ = 5000;
   await go(d, devHash + '/add'); await settle(d, 60);
@@ -658,7 +660,7 @@ check('with nobody signed in accounts says so', /NO PLAYER SIGNED IN/.test(text(
   check('Z …drawn into another host: the list and its acts, no trail, the address unchanged', /DEVICES PLAY AS/.test(host.textContent) && /MAKE MAIN/.test(host.textContent) && /ADD A DEVICE/.test(host.textContent) && !host.querySelector('nav.sx-trail') && z.location.hash === before, host.textContent.slice(0, 200));
   [...host.querySelectorAll('a')].find(a => a.textContent === 'REMOVE').click(); await settle(z, 200);
   await sign(z, 'REMOVE'); await settle(z, 200);
-  await sign(z, 'DONE'); await settle(z, 200);
+  doneIf(z); await settle(z, 200);
   check('Z …its acts sign in place and then ask the host to read again', last(z, 'mcp_chain_act_sign')?.act === 'address_revoke' && refreshed === 1, JSON.stringify(last(z, 'mcp_chain_act_sign')) + ' ' + refreshed);
   alive = false;
 }

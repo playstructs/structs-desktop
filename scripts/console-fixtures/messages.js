@@ -251,7 +251,7 @@
     mcp_power_ask_done: a => ({ ok: true, event_id: '$done1' }),
   });
 })();
-/* cards — builder C (chat-cards.js): one room where every kind of chip and card is drawn, in the shapes the app
+/* cards — the readouts (tel-cards.js): one room where every kind of chip and card is drawn, in the shapes the app
    returns (matrix/refs.rs, mcp/spectator.rs Snapshot, mcp/guild_command.rs rallies + rally_rows, mcp_war_bundle).
    Switched on by `cards_scene: true` in a test's `fix`, so nothing here moves another suite's rooms, counts or reads.
    The longest names a live account shows: LORRAINE-HAMILTON, an unnamed "<OWNER>'S PLANET", a 24-letter struct

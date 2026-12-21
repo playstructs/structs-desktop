@@ -8,15 +8,17 @@ Serve frontend/ (the `harness` launch config) and open /_harness_console.html#ar
 Both outputs match .gitignore's frontend/_harness* and frontend/_fixtures* and are
 removed by scripts/build-frontend.sh, so they never ship.
 """
-import glob, os, re, shutil
+import glob, os, re, shutil, time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FE = os.path.join(ROOT, "frontend")
 html = open(os.path.join(FE, "console", "index.html")).read()
+STAMP = int(time.time())
 def rebase(m):
     attr, path = m.group(1), m.group(2)
     if path.startswith("../"):
         return f'{attr}="{path[3:]}"'
-    return f'{attr}="console/{path}"'
+    # (Stamped, so a page rebuilt after an edit never runs the browser's kept copy of the old file.)
+    return f'{attr}="console/{path}?h={STAMP}"'
 html = re.sub(r'(src|href)="([^"#:]+)"', rebase, html)
 fixtures = sorted(os.path.basename(f) for f in glob.glob(os.path.join(ROOT, "scripts", "console-fixtures", "*.js")) if not os.path.basename(f).startswith("_"))
 for src in ["_base.js", "_merge.js"] + fixtures:

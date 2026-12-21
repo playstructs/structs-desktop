@@ -6,7 +6,7 @@
 //
 // Comms runs the chat harness (Marklifer 1-194 on SN Corp 0-5) with the Ping
 // block's recorder. The Console's Messages room posts Pings through
-// console/room-messages.js (sx-messages.test.mjs).
+// console/tel-ping.js (sx-messages.test.mjs).
 import { JSDOM } from 'jsdom';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, resolve } from 'node:path';

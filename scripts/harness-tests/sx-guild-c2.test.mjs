@@ -103,7 +103,7 @@ await settle(w, 200);
 check('members: a failed ore read is —, with the reason on its title', oreOf('1-12') === '—' && w.document.querySelector('#workspace [data-ore="1-12"]').title === 'LCD unreachable');
 
 /* ── 6. SEND to a member: the ONE send ticket in place, by id (C3: the player page's SEND and ⌘K Send open it) ──
-   10x: the ticket is room-messages.js ES.send (window.ConsoleSendTicket), the same one Messages opens: the Console loads
+   10x: the ticket is comms-acts.js (window.ConsoleSendTicket), the same one Messages opens: the Console loads
    it after this room, so the guild room's page boots with it here. */
 const openS = (hash, fix) => boot({ hash, rooms: ['guild', 'messages'], fixtures: ['guild'], fix });
 const commit = w => [...w.document.querySelectorAll('.sx-float a.sui-screen-btn.sui-mod-primary')].pop();
