@@ -15,7 +15,10 @@ async function open({ hash = '#comms', fix = {}, extra = [] } = {}) {
   const w = dom.window;
   w.eval(readRepo('scripts/console-fixtures/_base.js'));
   w.eval(readRepo('scripts/console-fixtures/messages.js'));
-  Object.assign(w.__FIX__, fix);
+  /* (No live raid unless a check brings one: C · Focus opens on the guild's room while a raid is on you, and this suite
+     is about the conversations — sx-messages-window holds the raid-first opening.) */
+  w.__BASE_RAIDS__ = w.__FIX__.mcp_raids;
+  Object.assign(w.__FIX__, { mcp_raids: { raids: [] } }, fix);
   for (const f of SCRIPTS.concat((extra || []).filter(x => !SCRIPTS.includes(x)))) w.eval(readRepo(f));
   w.document.dispatchEvent(new w.Event('DOMContentLoaded'));
   await settle(w, 60);
@@ -32,26 +35,27 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
 
 /* ── The icon, the inbox, a conversation ─────────────────────────────────── */
 {
-  const w = await open({ hash: '#comms' }), d = w.document;
+  /* (C · Focus: a cold open lands in the guild's own room — sx-messages-focus holds it; this suite opens the DM that named you.) */
+  const w = await open({ hash: room('tern') }), d = w.document;
   const words = n => (n ? n.textContent.replace(/\s+/g, ' ').trim() : ''), row = n => d.querySelector('.mw-list [data-room="' + rid(n) + '"]');
   const cats = () => [...d.querySelectorAll('.mw-list [data-cat]')].map(c => c.dataset.cat).join(' ');
   check('the guild\'s door on the rail carries its rooms\' unread, without machine traffic', words(d.querySelector('.mw-guilds [data-rail="guild"]')) === 'OH8', words(d.querySelector('.mw-guilds')));
   check('the window draws no Console tabs (people, search and identity are its routes)', !d.querySelector('.sui-screen-nav-item'));
   const t = text(w);
-  check('it opens on the conversation that named you, the direct conversations beside it', row('tern').getAttribute('aria-current') === 'true' && /Can you cover Dockside\?/.test(t) && cats() === 'dm:invited dm:direct', cats());
+  check('the conversation that named you opens; C · Focus: the guild\'s channels stay in the list beside it', row('tern').getAttribute('aria-current') === 'true' && /Can you cover Dockside\?/.test(t) && cats() === 'guild:rooms guild:objects guild:direct guild:invited', cats());
   check('reading a conversation clears its mark in the list', words(row('tern')) === 'TERN', words(row('tern')));
   check('opening a conversation marks it read', last(w, 'matrix_mark_read') && last(w, 'matrix_mark_read').args.eventId === '$d2' && last(w, 'matrix_mark_read').args.expectedActor === ME);
 
   await go(w, room('guild'));
   const g = text(w), lt = words(d.querySelector('.mw-list'));
-  check('the list groups conversations', cats() === 'guild:invited guild:pinned guild:rooms guild:objects guild:direct', cats());
-  check('the list names rooms and people', /#ORBITAL HYDRO/.test(lt) && /ASHFALL 2-8812/.test(lt) && /TERN/.test(lt) && /#WAR ROOM/.test(lt), lt);
+  check('the list groups conversations (C · Focus: fixed groups, fixed order)', cats() === 'guild:rooms guild:objects guild:direct guild:invited', cats());
+  check('the list names rooms (their # the lead) and people', /# ?ORBITAL HYDRO/.test(lt) && /ASHFALL/.test(lt) && /TERN/.test(lt) && /# ?WAR ROOM/.test(lt), lt);
   check('machine rooms are not listed', !/WORK BUS/.test(lt));
-  check('unread rooms carry their count', /^#CLUSTER ?6$/.test(words(row('cluster'))), words(row('cluster')));
-  check('the room is named with its topic and its acts (r3 A3: how many are here once presence is known)', /^#ORBITAL HYDRO ?GUILD CHANNEL · (5,078 MEMBERS|4 HERE) ?((PEOPLE|NOW)\d*)? ?PING ?MUTE ?ROOM$/.test(words(d.querySelector('.mw-head'))), words(d.querySelector('.mw-head')));
+  check('unread rooms carry their count', /^# ?CLUSTER ?6$/.test(words(row('cluster'))), words(row('cluster')));
+  check('the room is named with its topic and its acts (r3 A3: how many are here once presence is known; C · Focus: PING · PEOPLE N · MORE)', /^#ORBITAL HYDRO ?GUILD CHANNEL · (5,078 MEMBERS|4 HERE) ?PING ?PEOPLE ?(4|5,078) ?MORE$/.test(words(d.querySelector('.mw-head'))), words(d.querySelector('.mw-head')));
   check('messages are drawn with who said them', /TERNOH/.test(g) && /North Ring is full/.test(g) && /Two starfighters on station/.test(g));
   check('a run from one sender is collapsed under one name', d.querySelector('[data-event="$g1b"]').textContent === 'Water fleets only.');
-  check('your own message says YOU, once, and not your name as well', /^YOU\d\d:\d\d/.test(d.querySelector('[data-event="$g3"]').textContent) && !/MARROW/.test(d.querySelector('[data-event="$g3"]').textContent), d.querySelector('[data-event="$g3"]').textContent);
+  check('C · Focus: your own message says your name, once (teal), never YOU as well', /^MARROW\d\d:\d\d/.test(d.querySelector('[data-event="$g3"]').textContent) && !/YOU/.test(d.querySelector('[data-event="$g3"] .ms-head').textContent), d.querySelector('[data-event="$g3"]').textContent);
   /* (Two day dividers whatever the hour: just after midnight the older day reads as a date and the newer as YESTERDAY.) */
   check('days and the unread line divide the room', new Set(g.match(/TODAY|YESTERDAY|(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC) \d{1,2}(?!\d)/g) || []).size >= 2 && /NEW · 2/.test(g), g.slice(0, 400));
   check('a reply quotes what it answers', /TERN North Ring is full\./.test(d.querySelector('[data-event="$g2"]').textContent));
@@ -142,15 +146,15 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   type(w, line(w), '/'); await settle(w, 120);
   const pal = () => d.querySelector('#workspace .ms-pal'), palCmds = () => [...pal().querySelectorAll('.ms-cmd')].map(a => a.dataset.cmd).join(' ');
   const groups = () => [...pal().querySelectorAll('.ms-cmd-group')].map(g => g.textContent).join(' '), picked = () => (pal().querySelector('.ms-cmd[aria-selected="true"]') || {}).dataset;
-  check('B: "/" opens the palette, grouped TALK · GO · GAME · ROOM · MODERATE; a row is the command, what it takes and a phrase of six words at most', !pal().hidden && groups() === 'TALK GO GAME ROOM MODERATE' && pal().querySelector('[data-cmd="/send"] .ms-cmd-arg').textContent === 'PLAYER AMOUNT' && [...pal().querySelectorAll('.ms-cmd-say')].every(x => x.textContent && x.textContent.split(' ').length <= 6), groups() + ' / ' + palCmds());
+  check('B: "/" opens the palette, grouped (C · Focus: GAME first in the window) GAME · TALK · GO · ROOM · MODERATE; a row is the command, what it takes and a phrase of six words at most', !pal().hidden && groups() === 'GAME TALK GO ROOM MODERATE' && pal().querySelector('[data-cmd="/send"] .ms-cmd-arg').textContent === 'PLAYER AMOUNT' && [...pal().querySelectorAll('.ms-cmd-say')].every(x => x.textContent && x.textContent.split(' ').length <= 6), groups() + ' / ' + palCmds());
   check('B: …it is the slot above the line (the line itself is not touched), the field owns it as a list', pal().compareDocumentPosition(line(w)) & w.Node.DOCUMENT_POSITION_FOLLOWING && !pal().contains(line(w)) && pal().getAttribute('role') === 'listbox' && line(w).getAttribute('aria-controls') === pal().id && line(w).getAttribute('aria-expanded') === 'true');
   check('B: only what works here: the room\'s moderation (your power 100 here), pins (you may pin), no guild invite, guild kick or rally (no such right)', ['/kick', '/ban', '/pin', '/unpin', '/mute', '/leave', '/ping', '/power', '/me', '/send', '/raid', '/challenge'].every(c => palCmds().split(' ').includes(c)) && !['/invite', '/gkick', '/rally'].some(c => palCmds().split(' ').includes(c)), palCmds());
   type(w, line(w), '/p'); await settle(w, 30);
-  check('B: typing filters it, in group order', palCmds() === '/profile /ping /power /pin' && picked().cmd === '/profile', palCmds());
+  check('B: typing filters it, in group order', palCmds() === '/ping /power /profile /pin' && picked().cmd === '/ping', palCmds());
   key(w, line(w), 'ArrowDown');
-  check('B: ↓ walks it', picked().cmd === '/ping' && line(w).getAttribute('aria-activedescendant') === pal().querySelector('[data-cmd="/ping"]').id);
+  check('B: ↓ walks it', picked().cmd === '/power' && line(w).getAttribute('aria-activedescendant') === pal().querySelector('[data-cmd="/power"]').id);
   key(w, line(w), 'Tab');
-  check('B: Tab completes the one picked, and its row stays as the reminder of what it takes', line(w).value === '/ping ' && palCmds() === '/ping' && pal().classList.contains('ms-pal-one'));
+  check('B: Tab completes the one picked, and its row stays as the reminder of what it takes', line(w).value === '/power ' && palCmds() === '/power' && pal().classList.contains('ms-pal-one'), line(w).value + ' | ' + palCmds());
   type(w, line(w), '/j'); await settle(w, 30);
   check('B: a name a command also answers to finds it (/j is /join)', palCmds() === '/join');
   key(w, line(w), 'Escape');
@@ -161,7 +165,7 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   const sent0 = calls(w, 'matrix_send').length;
   type(w, line(w), '/he'); await settle(w, 30); key(w, line(w), 'Enter'); await settle(w, 120);
   const help = d.querySelector('#workspace [data-help]');
-  check('B /help: Enter on a command that takes nothing runs it; /help draws the grouped list as an only-you-see-this card (not one run-on line)', !!help && /ONLY YOU SEE THIS/.test(help.textContent) && [...help.querySelectorAll('.ms-cmd-group')].map(g => g.textContent).join(' ') === 'TALK GO GAME ROOM MODERATE' && help.querySelectorAll('.ms-cmd').length >= 20 && !/ · \/join/.test(help.textContent) && calls(w, 'matrix_send').length === sent0 && line(w).value === '');
+  check('B /help: Enter on a command that takes nothing runs it; /help draws the grouped list as an only-you-see-this card (not one run-on line)', !!help && /ONLY YOU SEE THIS/.test(help.textContent) && [...help.querySelectorAll('.ms-cmd-group')].map(g => g.textContent).join(' ') === 'GAME TALK GO ROOM MODERATE KEYS' && /⌘K ?Find a room or a person/.test(help.textContent) && help.querySelectorAll('.ms-cmd').length >= 20 && !/ · \/join/.test(help.textContent) && calls(w, 'matrix_send').length === sent0 && line(w).value === '');
   await click(w, help.querySelector('[data-cmd="/dm"]'), 30);
   check('B /help: pressing a row puts the command on the line', line(w).value === '/dm ');
   await click(w, help.querySelector('[aria-label="Close the command list"]'), 30);
@@ -180,6 +184,7 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   type(w, line(w), '');
 
   /* B (chat round 2) Ping: a call-out picked by name, about a subject filled in, previewed as the card that lands. */
+  w.__FIX__.mcp_raids = w.__BASE_RAIDS__; /* (the raids the app knows: one on yours) */
   await click(w, d.querySelector('.mw-head [aria-label="Ping"]'), 150);
   const pf = () => d.querySelector('[data-ping-form]'), tile = k => pf().querySelector('[data-ping-kind="' + k + '"]'), plan = () => words(pf().querySelector('[data-ping-send]'));
   check('B Ping: five call-outs above the line, each its icon and its word', [...pf().querySelectorAll('.ms-ping-tile')].map(x => x.textContent).join('|') === 'RAID WARNING|NEED POWER|CLUSTER CALL|TARGET|STATUS' && [...pf().querySelectorAll('.ms-ping-tile')].every(x => x.querySelector('.sui-icon')) && pf().compareDocumentPosition(line(w)) & w.Node.DOCUMENT_POSITION_FOLLOWING && !calls(w, 'matrix_ping_post').length);
@@ -471,10 +476,10 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
 {
   const PFP = ['frontend/pfp.js'], heads = n => [...n.querySelectorAll('.pp img')].map(i => (/pfp_head_(\d+)/.exec(i.getAttribute('src')) || [])[1]).filter(Boolean).join();
   const reads = (w, cmd) => calls(w, cmd).length;
-  let w = await open({ hash: '#comms', extra: PFP }), d = w.document;
+  let w = await open({ hash: room('tern'), extra: PFP }), d = w.document;
   check('opening Messages reads ONE timeline: the conversation on screen', reads(w, 'matrix_timeline') === 1 && calls(w, 'matrix_timeline')[0].args.roomId === rid('tern') && reads(w, 'matrix_sim_thread') === 0 && reads(w, 'matrix_rooms') === 1 && reads(w, 'matrix_members') === 0,
     JSON.stringify(w.__CALLS__.filter(c => /^matrix_/.test(c.command)).map(c => c.command)));
-  check('the window says who you speak as by name, the id after it (at its top left; the line has no line of its own here)', d.querySelector('.mw-me').textContent === 'SPEAKING ASMARROW1-194' && !d.querySelector('[data-speaking]'), d.querySelector('.mw-me').textContent);
+  check('the window says who you speak as by name (C · Focus: at the foot of the list, the id on its title; the line has no line of its own here)', d.querySelector('.mw-me').textContent === 'MARROW' && /1-194/.test(d.querySelector('.mw-me').title) && !d.querySelector('[data-speaking]'), d.querySelector('.mw-me').textContent);
   check('the line carries your own portrait', heads(line(w).closest('.bx')) === '4', line(w).closest('.bx').innerHTML.slice(0, 300));
 
   await go(w, room('guild')); await settle(w, 120);
@@ -490,7 +495,7 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   const wingT = w.__MSG__.T[rid('wing')].slice(0, 4), sameDay = new Set(wingT.map(m => new Date(m.ts).toDateString())).size === 1, all = lines.join(' | ');
   check('people who joined one after another are one line, each named', sameDay ? /^\* ILEX, SABLE, WREN JOINED · SABLE LEFT · \d\d:\d\d$/.test(lines[0].replace(/\u00a0/g, ' ').trim()) && d.querySelector('[data-event="$wj1"]').dataset.events === '4' && !d.querySelector('[data-event="$wj2"]')
     : /ILEX/.test(all) && /SABLE/.test(all) && /WREN/.test(all) && /SABLE LEFT/.test(all) && lines.length <= 4, all);
-  check('one person coming or going is named', /^\* TERN JOINED · \d\d:\d\d$/.test(lines[lines.length - 1]), all);
+  check('one person coming or going is named (C · Focus: a play line — NAME JOINED, the time)', /^TERN JOINED \d\d:\d\d$/.test(lines[lines.length - 1].replace(/\s+/g, ' ')), all);
   check('no membership line is left without a name', !lines.some(x => /^\* (JOINED|LEFT)\b/.test(x)), lines.join(' | '));
   w.__EMIT__('matrix::timeline', { guild_id: '0-1', room_id: rid('wing'), messages: [{ event_id: '$wj5', sender: '@1-322:' + HS, sender_name: 'Ilex', player_id: '1-322', body: 'joined', kind: 'event', self: false, ts: Date.now() }] });
   await settle(w, 60);
@@ -578,7 +583,7 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   cold.localStorage.removeItem('structs.console.speak-as');
 
   /* X-21: rows have names and Enter opens them */
-  w = await open({ hash: '#comms' }); d = w.document;
+  w = await open({ hash: room('tern') }); d = w.document;
   await click(w, d.querySelector('.mw-guilds [data-rail="galaxy"]'), 150);
   check('a muted row says so to a screen reader', /muted/.test(d.querySelector('[data-room="' + rid('trade') + '"]').getAttribute('aria-label')));
   await click(w, d.querySelector('.mw-guilds [data-rail="guild"]'), 150);
@@ -622,10 +627,14 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   key(w, d.querySelector('[data-person-menu] [role="menuitem"]'), 'Escape'); await settle(w, 30);
 
   /* X-17: controls in the header, no address lines */
-  const ping = d.querySelector('.mw-head [aria-label="Ping"]'), muted = d.querySelector('.mw-head .mw-mute');
-  check('PING is a button and MUTED a switch that shows its state: the plain word MUTE while the room is not muted, no badge', ping.classList.contains('sui-screen-nav-close') && ping.getAttribute('role') === 'button' && muted.getAttribute('aria-pressed') === 'false' && muted.textContent === 'MUTE' && !muted.querySelector('.sui-badge'));
+  const ping = d.querySelector('.mw-head [aria-label="Ping"]');
+  await click(w, d.querySelector('.mw-head .mw-more'), 60);
+  const muted = d.querySelector('.mw-more-menu .mw-mute');
+  check('PING is a button and MUTE a switch in MORE that shows its state: the plain word MUTE while the room is not muted', ping.classList.contains('sui-screen-nav-close') && ping.getAttribute('role') === 'button' && muted.getAttribute('aria-pressed') === 'false' && muted.textContent === 'MUTE' && !muted.querySelector('.sui-badge'));
   await click(w, muted, 100);
-  check('the switch mutes the room, and then the badge says MUTED', last(w, 'matrix_mute').args.roomId === rid('guild') && last(w, 'matrix_mute').args.muted === true && d.querySelector('.mw-head .mw-mute').getAttribute('aria-pressed') === 'true' && d.querySelector('.mw-head .mw-mute .sui-badge').textContent === 'MUTED');
+  await click(w, d.querySelector('.mw-head .mw-more'), 60);
+  check('the switch mutes the room, and then MORE says UNMUTE (pressed)', last(w, 'matrix_mute').args.roomId === rid('guild') && last(w, 'matrix_mute').args.muted === true && d.querySelector('.mw-more-menu .mw-mute').getAttribute('aria-pressed') === 'true' && d.querySelector('.mw-more-menu .mw-mute').textContent === 'UNMUTE');
+  await click(w, d.querySelector('.mw-head .mw-more'), 60);
   await go(w, room('tern')); await settle(w, 80);
   check('a battle message is its card, without the address above it', !/structs\.app/.test(text(w)) && !/Mirror match · Hard · 9 v 9 —/.test(text(w)) && /MIRROR MATCH/.test(d.querySelector('[data-card="sim"]').textContent), d.querySelector('[data-event="$d1"]').textContent);
   await go(w, '#comms/search');
@@ -738,9 +747,9 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   const spy = (obj, name) => { const got = []; obj[name] = (...a) => { got.push(a); return Promise.resolve(false); }; return got; };
   await say(w, line(w), '/me holds the north');
   const em = last(w, 'matrix_send').args;
-  check('B /me: an emote (m.emote), drawn as "* YOU holds the north"', em.msgtype === 'm.emote' && em.body === 'holds the north' && /\* (YOU|MARROW) holds the north/i.test(text(w)), JSON.stringify(em));
-  const emo = [...d.querySelectorAll('#workspace .ms-msg')].pop();
-  check('B /me: one line naming its author, no author line over it', emo.classList.contains('ms-emote') && !emo.querySelector('.ms-head'), emo.outerHTML.slice(0, 160));
+  check('B /me: an emote (m.emote), drawn as a play line "MARROW holds the north" (C · Focus)', em.msgtype === 'm.emote' && em.body === 'holds the north' && /MARROW ?holds the north/i.test(text(w)), JSON.stringify(em));
+  const emo = [...d.querySelectorAll('#workspace .mw-talk [role="log"] > *')].pop();
+  check('B /me: one line naming its author (the play line), no author line over it', emo.classList.contains('ms-play') && !emo.querySelector('.ms-head') && /^MARROW/.test(emo.textContent.trim()), emo.outerHTML.slice(0, 160));
   const dossier = spy(w.Shell, 'dossier'), map = spy(w.Shell, 'map');
   await say(w, line(w), '/profile tern');
   check('B /profile: a player by name opens their profile', dossier.length === 1 && dossier[0][0] === '1-61', JSON.stringify(dossier));
@@ -817,8 +826,8 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   await go(w, room('guild')); await settle(w, 120);
   const t = text(w), g2 = d.querySelector('[data-event="$g2"]'), g3 = d.querySelector('[data-event="$g3"]');
   check('other people\u2019s names are stand-ins, the same one each time', !/TERN|ILEX|SABLE|WREN/.test(t.replace(/North Ring[^.]*\./g, '')) && /PLAYER \d/.test(g2.textContent) && d.querySelector('[data-event="$g1"]').textContent.match(/PLAYER \d/)[0] === d.querySelector('[data-event="$g5"]').textContent.match(/PLAYER \d/)[0], t.slice(0, 300));
-  check('their portraits are the plain glyph, yours is your own', !g2.querySelector('.pp img') && !!g2.querySelector('.pp .icon-member') && !!g3.querySelector('.pp img') && /^YOU/.test(g3.textContent));
-  check('room names are stand-ins too', !/ORBITAL HYDRO|#CLUSTER|WATER WING|WAR ROOM|#TRADE/.test(t) && [...d.querySelectorAll('#workspace [data-room]')].every(a => /^(ROOM|PLAYER) \d+/.test(a.textContent)) && /ROOM \d/.test(d.querySelector('[data-room="' + rid('cluster') + '"]').textContent));
+  check('their portraits are the plain glyph, yours is your own', !g2.querySelector('.pp img') && !!g2.querySelector('.pp .icon-member') && !!g3.querySelector('.pp img') && /^MARROW/.test(g3.textContent));
+  check('room names are stand-ins too', (globalThis.__rn = [...d.querySelectorAll('#workspace [data-room]')].map(a => a.textContent).join('|')) && !/ORBITAL HYDRO|#CLUSTER|WATER WING|WAR ROOM|#TRADE/.test(t) && [...d.querySelectorAll('#workspace [data-room]')].every(a => /^#?(ROOM|PLAYER) \d+/.test(a.textContent)) && /ROOM \d/.test(d.querySelector('[data-room="' + rid('cluster') + '"]').textContent), globalThis.__rn);
   check('what people wrote is not touched', /North Ring is full/.test(t));
   w.Shell.messagesDock({ playerId: '1-61' }); await settle(w, 150);
   const dk = d.querySelector('.mw-talk .mw-head');
@@ -845,7 +854,7 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   const card = id => d.querySelector('[data-event="$' + id + '"] [data-card="sim"]'), badges = id => [...card(id).querySelectorAll('.cc-chip [data-state]')].map(b => b.textContent).join('|');
   check('a two-month-old invite is STALE, not LIVE (W3)', card('old-invite').dataset.sim === 'stale' && badges('old-invite') === 'STALE' && !/LIVE/.test(card('old-invite').textContent) && /9 V 9 · 65 DAYS AGO/.test(card('old-invite').textContent.replace(/\u00a0/g, ' ')), card('old-invite').textContent);
   check('and so is a challenge nobody answered in a week (W3)', card('old-challenge').dataset.sim === 'stale' && badges('old-challenge') === 'STALE');
-  check('a stale battle does not lead with OPEN: it can still be seen, VIEW (W3; chat r2: one word)', !act(card('old-invite'), 'OPEN') && act(card('old-invite'), 'VIEW').classList.contains('sui-mod-secondary') && !act(card('old-challenge'), 'OPEN'));
+  check('a stale battle does not lead with OPEN: it can still be seen, VIEW (W3; chat r2: one word)', !act(card('old-invite'), 'OPEN') && act(card('old-invite'), 'VIEW').classList.contains('cc-verb') && !act(card('old-challenge'), 'OPEN'));
   check('an invite past its lobby but inside the week is an invite, not LIVE (W3)', badges('week-invite') === 'INVITE' && !card('week-invite').querySelector('.cc-chip [data-state].sui-text-warning'));
   check('LIVE is only an invite whose lobby can still be open (W3)', badges('new-invite') === 'LIVE' && !!act(card('new-invite'), 'OPEN'));
   check('a fresh challenge keeps its card (W3)', badges('new-challenge') === 'SIMULATION' && !!act(card('new-challenge'), 'OPEN'));
@@ -861,7 +870,7 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   await go(w, room('guild'));
   const row = id => d.querySelector('[data-room="' + id + '"]'), name = id => row(id).querySelector('.mw-name').textContent;
   check('no conversation is listed as UNTITLED ROOM (W4)', !/UNTITLED/.test(text(w)), text(w).slice(0, 400));
-  check('an unnamed room is named by who is in it (W4)', name(rid('u1')) === '#ROOM OF 3' && name(rid('u4')) === '#ROOM OF 12' && name(rid('u2')) === '#EMPTY ROOM' && row(rid('u1')).querySelector('.mw-name').title === '#ROOM OF 3');
+  check('an unnamed room is named by who is in it (W4)', name(rid('u1')) === 'ROOM OF 3' && name(rid('u4')) === 'ROOM OF 12' && name(rid('u2')) === 'EMPTY ROOM' && row(rid('u1')).querySelector('.mw-name').title === '#ROOM OF 3');
   check('the list reads at a glance: groups under a rule with a count, a mark for each kind, what tells twins apart under the name', (() => {
     const g = [...d.querySelectorAll('#workspace .mw-list .mw-cat')], twin = row(rid('u2')).querySelector('.mw-meta');
     return g.length >= 2 && g.every(h => /\d/.test(h.textContent)) && [...d.querySelectorAll('#workspace .mw-list [data-room]')].every(a => a.classList.contains('mw-ch') && !!a.querySelector('.mw-ch-top'))
@@ -872,7 +881,7 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   await click(w, d.querySelector('.mw-guilds [data-rail="galaxy"]'), 150);
   check('two rooms of one name are told apart by the chat service each is on (W4)', row(rid('proofs')).dataset.apart === 'SN.TEST' && row('!proofs2:matrix.rekt.test').dataset.apart === 'REKT.TEST', row(rid('proofs')).dataset.apart + ' / ' + row('!proofs2:matrix.rekt.test').dataset.apart);
   w = await open({ hash: '#comms', fix: { matrix_rooms: a => JSON.parse(JSON.stringify({ guild_id: a.guildId, rooms: Object.values(R).concat([blank('u5', { joined: false, invited: true, invited_by: 'Tern' })]), rally_room_id: null })) } });
-  check('an unnamed room you were asked into is named for who asked (W4)', w.document.querySelector('[data-room="' + rid('u5') + '"] .mw-name').textContent === '#ROOM FROM TERN' && w.document.querySelector('[data-room="' + rid('u5') + '"] .mw-name').title.startsWith('#ROOM FROM TERN'));
+  check('an unnamed room you were asked into is named for who asked (W4)', w.document.querySelector('[data-room="' + rid('u5') + '"] .mw-name').textContent === 'ROOM FROM TERN' && w.document.querySelector('[data-room="' + rid('u5') + '"] .mw-name').title.startsWith('#ROOM FROM TERN'));
 
   /* L5: the person card cut ENERGY to "E…" to fit "7.5KW/5.76KW", and a draw over the limit had no state. */
   w = await open({ hash: room('tern') }); await settle(w, 120); d = w.document;
@@ -908,7 +917,7 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   await click(w, fold());
   check('pressed, it opens and says so; the choice is kept on this machine', fold().getAttribute('aria-expanded') === 'true' && quiet.every(n => !!row(n) && !!row(n).dataset.quiet) && w.localStorage.getItem('structs.console.quiet-open') === '1');
   check('nothing was left or deleted by folding', !calls(w, 'matrix_leave').length && !calls(w, 'matrix_membership').length);
-  check('a battle room from OCT 8 no longer says LIVE: it is STALE (W9)', nm('live1') === '#BATTLE · SPEARPOINT' && !/LIVE/.test(row('live1').textContent) && /STALE/.test(row('live1').title) && row('live1').dataset.quiet === 'stale', nm('live1') + ' | ' + row('live1').title);
+  check('a battle room from OCT 8 no longer says LIVE: it is STALE (W9)', nm('live1') === 'BATTLE · SPEARPOINT' && !/LIVE/.test(row('live1').textContent) && /STALE/.test(row('live1').title) && row('live1').dataset.quiet === 'stale', nm('live1') + ' | ' + row('live1').title);
   check('a room with unread, a pinned room and the guild\'s own are never folded', !row('cluster').dataset.quiet && !row('proofs').dataset.quiet && !row('guild').dataset.quiet);
   const hints = ns => ns.map(n => row(n).dataset.apart || '');
   check('the two stale battle rooms and the four empty rooms are each told apart', new Set(hints(['live1', 'live2'])).size === 2 && hints(['live1', 'live2']).every(Boolean) && new Set(hints(['e1', 'e2', 'e3', 'e4'])).size === 4, hints(['live1', 'live2', 'e1', 'e2', 'e3', 'e4']).join(' / '));
@@ -929,8 +938,8 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
   /* 2 · duplicates, a guild in Hangul, a long name */
   await click(w, rail('galaxy'), 200);
   check('a pinned room is not listed a second time; the other SN CORP says which service it is on', d.querySelectorAll('#workspace .mw-list [data-room="' + rid('proofs') + '"]').length === 1 && row('proofs').dataset.apart === 'SN.TEST' && row('!sn2:matrix.rekt.test').dataset.apart === 'REKT.TEST', hints(['proofs', '!sn2:matrix.rekt.test']).join(' / '));
-  check('a guild named in Hangul keeps its name', nm('hangul') === '#우주상사' && row('hangul').getAttribute('aria-label').startsWith('#우주상사'));
-  check('a battle room whose lobby can still be open says LIVE and is not folded', nm('liveNow') === '#LIVE · MIRROR MATCH' && !row('liveNow').dataset.quiet);
+  check('a guild named in Hangul keeps its name', nm('hangul') === '우주상사' && row('hangul').getAttribute('aria-label').startsWith('#우주상사'));
+  check('a battle room whose lobby can still be open says LIVE and is not folded', nm('liveNow') === 'LIVE · MIRROR MATCH' && !row('liveNow').dataset.quiet);
   await click(w, rail('dm'), 200);
   check('TRENDY is listed once under DIRECT; the empty second conversation is told apart by when it was made', hints(['trendy', 'trendy2']).every(h => /^MADE [A-Z]{3} \d{1,2}$/.test(h)) && new Set(hints(['trendy', 'trendy2'])).size === 2 && !!row('trendy2').dataset.quiet, hints(['trendy', 'trendy2']).join(' / '));
   check('a name in the list wraps instead of being cut (W2: "KILGORE CRABLA – GUIL…")', nm('kilgore') === 'KILGORE CRABLA – GUILD OF THE LONG NAME' && !row('kilgore').querySelector('.el') && row('kilgore').querySelector('.mw-name').classList.contains('ms-wrap'));

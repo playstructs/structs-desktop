@@ -70,13 +70,14 @@ const REAL = { real_scene: true };
     return { upem, cap: top('H'), x: top('x') }; };
   const dz = ttf('frontend/fonts/sui/DirectiveZeroWid.ttf'), eh = ttf('frontend/fonts/sui/ExtremeHazard.ttf');
   const px = (re) => { const m = re.exec(BLOCK); return m ? Number(m[1]) : NaN; };
-  const prose = px(/\.ms-prose \{[^}]*font-size: calc\((\d+)px \/ var\(--mw-step\)\)/), line = px(/\.ms-prose \{[^}]*line-height: calc\((\d+)px \/ var\(--mw-step\)\)/);
-  const author = px(/\.ms-head > \.ms-author > \.sui-text-label[^{]*\{ font-size: calc\((\d+)px \/ var\(--mw-step\)\)/);
+  /* (C · Focus: the sizes are the language's roles — BODY for the words, LABEL for the author.) */
+  const prose = /\.ms-prose \{[^}]*font-size: var\(--mw-body\); line-height: var\(--mw-body-lh\)/.test(BLOCK) ? px(/--mw-body: calc\((\d+) \* var\(--mw-px\)\)/) : NaN, line = px(/--mw-body-lh: calc\((\d+) \* var\(--mw-px\)\)/);
+  const author = px(/--mw-label: calc\((\d+) \* var\(--mw-px\)\)/);
   const unit = dz.upem / 8;
   check('M1: the fonts read as measured: the reading face on an 8-unit em (capitals 6 units, small letters 5), the label face\'s capitals a whole em', dz.cap === 6 * unit && dz.x === 5 * unit && eh.cap === eh.upem, JSON.stringify({ dz, eh }));
   check('M1: the words\' capitals stand at least as tall as the author\'s (24 px: 18 over 16)', prose * dz.cap / dz.upem >= author * eh.cap / eh.upem && prose === 24 && author === 16, prose + ' ' + author);
   check('M1: …on whole pixels of the face (a multiple of its 8-unit grid), the line on whole pixels with the old ratio', prose % 8 === 0 && line === 32);
-  check('M1: what a reply answers is a step under the words (16), a thread\'s narrow words 16 under a 12 author; the composer is untouched', /\.ms-quote > \.sui-text-tiny \{ font-size: calc\(16px \/ var\(--mw-step\)\)/.test(BLOCK) && /\.ms-small \.ms-prose \{ font-size: calc\(16px/.test(BLOCK) && /\.ms-small \.ms-head > \.ms-author > \.sui-text-label[^{]*\{ font-size: calc\(12px/.test(BLOCK));
+  check('M1 / C · Focus: what a reply answers is META under the words (16), a thread\'s narrow words META (16) under a LABEL author; the composer is untouched', /--mw-meta: calc\(16 \* var\(--mw-px\)\)/.test(BLOCK) && /\.ms-small \.ms-prose \{ font-size: var\(--mw-meta\); line-height: var\(--mw-meta-lh\); \}/.test(BLOCK) && /\.ms-bar \{ --spacing-xs: 2px;/.test(BLOCK));
   const w = await open({ hash: room('guild') });
   const me = w.document.querySelector('.ms-msg .ms-prose');
   check('M1: the words carry the class the size is set on', !!me && me.classList.contains('ms-prose'));
@@ -298,7 +299,7 @@ const REAL = { real_scene: true };
   const BLANK = { event_id: '$l2', sender: ME, sender_name: 'Marrow', body: '   ', kind: 'text', self: true, ts: Date.now() - 20000, player_id: '1-194' };
   let w = await open({ hash: room('quiet'), fix: Object.assign({}, REAL, { matrix_timeline: a => ({ room: w0q(), messages: [M_ILEX, LINK, BLANK], seen: null }) }), ms: 300 });
   const body = ev => words(w.document.querySelector('[data-event="' + ev + '"] .ms-text'));
-  check('C: a message that is only a structs.app link (no battle card) shows its link, not an author over nothing', /^YOU ?\d\d:\d\d ?https:\/\/structs\.app\/player\/1-194/.test(body('$l1')), body('$l1'));
+  check('C: a message that is only a structs.app link (no battle card) shows its link, not an author over nothing', /^MARROW ?\d\d:\d\d ?https:\/\/structs\.app\/player\/1-194/.test(body('$l1')), body('$l1'));
   check('C: a message with nothing to draw says NO TEXT under its author, never a bare author line', /NO TEXT$/.test(body('$l2')) || /NO TEXT$/.test(words(w.document.querySelector('[data-event="$l2"]'))), words(w.document.querySelector('[data-event="$l2"]')));
   const palOf = async (role) => {
     w = await open({ hash: room('quiet'), fix: Object.assign({}, REAL, role ? { real_role: role } : {}), ms: 300 });

@@ -32,6 +32,10 @@
   const say = e => String((e && e.message) || e || 'Unavailable');
   const PLAYER = /^1-\d{1,9}$/, PLANET = /^2-\d{1,9}$/, FLEET = /^9-\d{1,9}$/, STATION = /^4-\d{1,9}$/, ANY = /^(?:10|11|[0-59])-\d{1,9}$/;
   const AMBITS = ['space', 'air', 'land', 'water'];
+  /* The Messages window (direction C, 2026-12-21) draws on one design language: text never steps down a size to fit
+     (a side list cuts a name with …, the conversation wraps between words) and a chip's verb is a quiet word, not a
+     button. The Console keeps its own rows. */
+  const WIN = typeof document !== 'undefined' && !!document.body && !!document.body.dataset && document.body.dataset.window === 'messages';
   const BLOCK_SECS = 5.28;
   const SIM_STALE_MS = 7 * 86400000, SIM_FRESH_MS = 900000;
   /* Reporting (chat r3 B): a raid's ending statuses that are a result (raid_view.rs TERMINAL_STATUSES less the void
@@ -60,6 +64,21 @@
   const byKey = key => [...units].filter(u => u.key === key && !gone(u));
   /* State that outlives a redraw of the conversation: which units are open, whose menu is out, a rent form's figures. */
   const OPEN = new Set(), MENU = new Set(), FORM = new Map();
+  /* A rally sheet's pending state (a confirm open, a press in flight), by rally: it survives every redraw. */
+  const SHEETS = new Map();
+  /* ONE clock per raid (C · Focus): the raider's proof estimate at his rate, as a deadline every view ticks from — the
+     pinned raid, the sheet. A new read that would push it later moves it at most 3 s (no jumps up). */
+  const CLOCKS = new Map();
+  const mmss = secs => { const t = Math.max(0, Math.round(secs)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
+  function clockSet(planet, estSecs, at) {
+    if (estSecs == null || !Number.isFinite(Number(estSecs))) return;
+    const d = (Number(at) || Date.now()) + Number(estSecs) * 1000, d0 = CLOCKS.get(planet);
+    CLOCKS.set(planet, d0 && d > d0 + 3000 ? d0 + 3000 : d);
+  }
+  function tickClock(n) { const d = CLOCKS.get(n.dataset.clock); n.hidden = !d; n.textContent = d ? mmss((d - Date.now()) / 1000) + ' LEFT' : ''; if (d) n.title = 'Their raid proof lands in about ' + mmss((d - Date.now()) / 1000) + ' at their hash rate'; }
+  function clockEl(planet, cls) { const n = el('span', 'cc-clock' + (cls ? ' ' + cls : '')); n.dataset.clock = planet; tickClock(n); return n; }
+  let clockTimer = 0;
+  if (typeof setInterval === 'function') clockTimer = setInterval(() => { if (typeof document === 'undefined') return; for (const n of document.querySelectorAll('[data-clock]')) tickClock(n); }, 1000);
 
   /* Every 20 s while a chip is on screen: the objects again (the snapshot answers planets, structs, fleets), a raided
      planet's raid again. A rally hears its own reactions (a claim is one). */
@@ -103,7 +122,8 @@
     for (let i = 0; i < max; i++) p.append(el('span', 'cc-pip' + (i < now ? ' cc-on' : '')));
     return p;
   }
-  const sideTone = side => (side === 'them' ? 'destructive' : side === 'us' || side === 'mate' ? 'primary' : null);
+  /* A name's colour: you teal, a rival red, a guild-mate the body colour (design language, 2026-12-21). */
+  const sideTone = side => (side === 'them' ? 'destructive' : side === 'us' ? 'primary' : null);
   const sideColor = side => (side === 'them' ? 'accent-destructive' : side === 'us' || side === 'mate' ? 'accent-primary' : side === 'warn' ? 'text-warning' : 'accent-secondary');
   function frame(size, side, label) {
     const s = el('span', 'cc-tile' + (side === 'them' ? ' cc-them' : ''));
@@ -175,7 +195,9 @@
     const parts = said(label).split(' · '), first = verbOf(label, opts.n), full = plain(K.up(opts.aria || (!/ /.test(first) && parts[1] && !opts.n ? first + ' ' + parts[1] : first)));
     const word = opts.full ? first : first.split(' ')[0], b = K.btn('', 'secondary', act);
     b.classList.add('cc-verb'); b.setAttribute('aria-label', full); b.title = full;
+    /* (In the window the verb is a word in lavender: no frame at rest.) */
     b.append(el('span', 'cc-verb-words', word));
+    if (WIN) { b.classList.remove('sui-screen-btn', 'sui-mod-secondary'); b.lastChild.classList.add('sui-text-label', 'sui-text-accent'); }
     if (opts.key) b.dataset.act = opts.key;
     /* (Kept for the side row, which says the same act as a link: see unit's side mode.) */
     b.ccAct = act; b.ccWord = word;
@@ -323,6 +345,8 @@
   function fitRows() {
     rowTimer = 0;
     for (const c of [...rows]) if (!c.isConnected) rows.delete(c);
+    /* (The window sizes its rows by the language: no slot width, no step, no equal heights — only the dot pass.) */
+    if (WIN) { if ([...rows].some(c => c.clientWidth)) redots(); return; }
     const views = new Map();
     for (const c of rows) { if (!c.clientWidth) continue; const v = c.closest('.ms-log, .sx-scroll-y') || document.body; if (!views.has(v)) views.set(v, []); views.get(v).push(c); }
     for (const list of views.values()) {
@@ -408,7 +432,8 @@
   window.addEventListener('resize', () => { setTimeout(refit, 0); setTimeout(refit, 150); setTimeout(refit, 600); setTimeout(refit, 1500); });
   function fitDown(n, steps, test) {
     if (!n) return n;
-    n.ccFit = { steps: [].concat(steps), test, w: 0 };
+    /* (In the window nothing steps down: the dot pass alone runs.) */
+    n.ccFit = { steps: WIN ? [] : [].concat(steps), test, w: 0 };
     if (fitting.size > 300) for (const x of [...fitting]) if (!x.isConnected) fitting.delete(x);
     fitting.add(n);
     if (fitWatch) { try { fitWatch.observe(n); } catch (e) { /* no measuring here */ } }
@@ -676,6 +701,8 @@
       }
       function read() {
         if (raided && ours()) return [[raidWord(), 'primary']];
+        /* (C · Focus, in the window: one raid, one name everywhere — a raid on one of ours is RAID ON <PLANET>, our trouble.) */
+        if (WIN && raided && (side() === 'us' || side() === 'mate')) return [['RAID ON ' + plain(K.up(name())), 'warning']].concat(why() ? [[why(), 'warning']] : []);
         const w = why();
         if (raided && w) return [[w, whyTone()]];
         if (raided) return [['RAIDED', 'destructive'], ['SHIELD ' + K.num(card.shield), 'hint']];
@@ -691,7 +718,7 @@
             /* The face-off: the raider and his hulls (ringed by his side) against the planet and why it is open. */
             /* Three columns that never wrap: the stills at the design's 32, the side labels may take two lines. */
             const rs = ours() ? 'us' : 'them', hulls = (s.structs || []).filter(x => x && x.category === 'fleet' && x.owner === s.raider_id && !x.destroyed).slice(0, 2);
-            const left = el('div', 'cc-side'); put(left, K.L(raider() || 'RAIDER', raider() === 'YOU' ? 'accent' : sideTone(rs)), put(el('div', 'cc-tiles'), face(ctx, s.raider_id, s.raider_pfp, rs, 32, 'Raider ' + raider()), hulls.map(h => still(h.type_name, h.ambit, rs, { n: h.health, m: h.max_health }, 32))));
+            const left = el('div', 'cc-side'); put(left, K.L(raider() || 'RAIDER', raider() === 'YOU' ? 'primary' : sideTone(rs)), put(el('div', 'cc-tiles'), face(ctx, s.raider_id, s.raider_pfp, rs, 32, 'Raider ' + raider()), hulls.map(h => still(h.type_name, h.ambit, rs, { n: h.health, m: h.max_health }, 32))));
             /* The swords alone between the sides: the alert line under the band says RAIDING with its clock (once). */
             const mid = el('div', 'cc-mid'); put(mid, K.ic('raid', 'md', sideColor(rs))); mid.setAttribute('role', 'img'); mid.setAttribute('aria-label', 'raiding');
             const right = el('div', 'cc-side cc-right'), w = why(), box = el('span', 'cc-tile cc-gap' + (w ? (whyTone() === 'primary' ? ' cc-open' : ' cc-warn') : ''));
@@ -1151,14 +1178,16 @@
       const doors = () => { const r = row(), d = r && r.plan && r.plan.args && Array.isArray(r.plan.args.doors) ? r.plan.args.doors : []; return d; };
       /* The side row (r3 B2/H1): named by the planet it defends alone; RALLY leads its reading; your own raid on their
          home (m.yourRaid) is said there instead of a row of its own. */
-      const sideRead = () => { const t = taken(), n = total(), pl = thePlan();
+      const sideRead = () => { const t = taken(), n = total(), pl = WIN ? {} : thePlan();
+        if (WIN) return [['RALLY', 'primary'], m.yourRaid && PLANET.test(home || '') ? ['YOUR RAID ON ' + hname(), 'primary'] : PLANET.test(home || '') ? ['COUNTER-RAID ON ' + hname(), 'destructive'] : null, t ? [t, 'primary'] : n != null ? [n + ' ANSWERED', 'hint'] : null];
         return [['RALLY', 'primary'], m.yourRaid && PLANET.test(home || '') ? ['YOUR RAID ON ' + hname(), 'primary'] : PLANET.test(home || '') ? ['RAID ' + hname(), 'destructive'] : null, t ? [t, 'primary'] : n != null ? [n + ' ANSWERED', 'hint'] : null, pl.done ? [pl.state || 'CONTRIBUTING', 'primary'] : null]; };
       return unit(ctx, {
         key, kind: 'rally', cardKind: 'ping', event: m.event_id, side,
         chip: () => { const pl = thePlan();
           /* The rally is our guild's: its tile in our tone; the raid it answers is red in its alert. */
           return { tile: glyph('raid', 'mate', 40, 'Rally'), name: 'RALLY · ' + forWhom(), door: 'RALLY · ' + pname(), rule: 'ours', sub: ['CALLED BY ' + K.up(ctx.whoOf(m))] /* (who raids is the alert's: said once) */,
-            read: read(), verb: pl.chip ? verb(pl.label, pl.run, { key: pl.key }) : null, sideName: forWhom(), sideRead: side ? sideRead() : null }; },
+            /* (C · Focus, the window's NOW: one way to answer — SEE RALLY, the sheet in the log.) */
+            read: read(), verb: WIN && side && ctx.seeRally ? verb('SEE RALLY', () => ctx.seeRally(m), { key: 'see-rally', full: true, aria: 'See the rally to defend ' + pname() }) : pl.chip ? verb(pl.label, pl.run, { key: pl.key }) : null, sideName: forWhom(), sideRead: side ? sideRead() : null }; },
         card: () => {
           const r = rally(), out = [], faces = el('div', 'cc-faces');
           const names = r && r.tally && Array.isArray(r.tally.keys) ? [...new Set(r.tally.keys.filter(k => k && k.key !== ':cant:').flatMap(k => k.names || []))] : [];
@@ -1540,9 +1569,132 @@
       return out;
     }
 
+    /* ── C · Focus (the Messages window): pieces drawn as the language draws them, live like a unit ──
+       A small live piece: drawn by draw(u) into u.node, drawn again when what it reads lands (bump). */
+    function mini(key, event, draw) {
+      const node = el('div', 'cc-mini'), u = { node, ctx, key, event: event || null, id: null, born: Date.now() };
+      /* (A ticking clock is filled in place by the shared ticker: its seconds never redraw the piece.) */
+      const text = k => { const c = k.cloneNode(true); for (const x of c.querySelectorAll('[data-clock]')) x.remove(); return c.textContent; };
+      u.paint = () => { const kids = draw(u); const sig = kids.map(k => text(k) + '#' + [...k.querySelectorAll('[aria-label],[aria-disabled],[data-state]')].map(n => (n.getAttribute('aria-label') || '') + (n.getAttribute('aria-disabled') || '') + (n.dataset.state || '')).join(',')).join('|'); if (sig === u.sig) return; u.sig = sig; fill(node, kids); };
+      u.paint(); units.add(u); live.add(u); ticking(); if (event) hear();
+      node.ccPaint = () => u.paint();
+      return node;
+    }
+    const meName = () => K.up(ctx.nameOf(card0(me()) ? card0(me()).title : (acct().name || 'YOU'), me()));
+    const tellOf = (kind, parts, text) => { if (ctx.tell) ctx.tell({ key: kind + ':' + text, kind, parts, text }); };
+    /* G1 as a PLAY LINE: "LARCH IS SHORT 20W · 11:06 · ADD 20W" — the same answerable ask /power and PING NEED POWER
+       post; ADD opens the same prefilled ticket as before, and once signed, TELL #ROOM is offered. */
+    function askLine(m) {
+      const a = m.power_ask, key = m.event_id + '|askline';
+      const answered = () => (ctx.msgs() || []).some(x => x.power_ask && x.power_ask.kind === 'done' && x.power_ask.ask === m.event_id);
+      const stE = () => (!answered() && !m.self && S.powerAskState ? want('askstate', 20000, () => S.powerAskState()) : null);
+      const mine = () => { const e = stE(); return e && e.v && Array.isArray(e.v.answerable) ? e.v.answerable.find(x => x && x.event_id === m.event_id) || null : null; };
+      const who = K.up(ctx.whoOf(m)), short = Number(a.short_mw) > 0, mw = short ? a.short_mw : a.need_mw, amount = watts(mw);
+      const n = mini(key, m.event_id, () => {
+        const x = mine(), done = answered();
+        const go = !done && x ? () => {
+          const t = !window.NeedsView || !window.NeedsView.addPower ? ctx.es.addPower(x.player_id, x.name || who)
+            : window.NeedsView.addPower({ kind: 'power_ask', subject: { kind: 'player', id: x.player_id, label: x.name || who }, since_ms: x.at_ms,
+              plan: { label: 'Add power', act: 'feed_player', args: { player_id: x.player_id, substation_id: x.substation_id, need_mw: x.need_mw, short_mw: x.short_mw, add_mw: x.add_mw, ask_event: x.event_id } } });
+          Promise.resolve(t).then(ok => { if (ok && ctx.alive()) tellOf('covered', [[meName(), 'n', 'primary'], ['COVERED', 'v'], [who, 'o'], ['\u00b7 ' + amount, 't']], 'covered ' + who + ' · ' + amount); });
+        } : null;
+        const v = go ? K.link('ADD ' + amount, go) : null;
+        if (v) { v.dataset.act = 'add-power'; v.setAttribute('aria-label', 'ADD POWER · ' + watts(a.need_mw) + ' · ' + place(a.station)); }
+        const line = ctx.playLine(done ? 'covered' : 'power', [[who, 'n', m.self ? 'primary' : null], [short ? 'IS SHORT' : 'NEEDS', 'v'], [amount, 'o', done ? null : 'warning'], [done ? '\u00b7 ANSWERED' : '', 't'], [ctx.hhmm ? ctx.hhmm(m.ts) : '', 't']], v);
+        line.dataset.event = m.event_id; line.dataset.ask = m.event_id;
+        return [line];
+      });
+      n.classList.add('cc-mini-play');
+      return n;
+    }
+    /* THE RALLY as a SIGN-UP SHEET (prior art: event RSVPs, raid sign-ups), under the rally message: what it is for, the
+       raid it answers (named as everywhere), then one row per answer with the faces under it:
+         COUNTER  the one slot — CLAIM (one light confirm, no modal), then it is yours and its verb is LAUNCH
+         DEFEND   who defends (the game's own act says so: their DEFEND is the Raids page)
+         HASH     who hashes the counter-raid's proof (JOIN answers at once: a guild message, nothing signed)
+         WATCH    the raid on the map
+       CAN'T at its foot; N ANSWERED. Read from Guild command's rally rows (guild_command.rs: tally keys, claim). */
+    function rallySheet(m) {
+      const f = m.ping, raid = f.raid || {}, planet = raid.planet, home = f.home, key = m.event_id + '|sheet', guild = String(ctx.guild || '').split('#')[0];
+      const cmdE = () => (/^0-\d{1,9}$/.test(guild) ? want('cmd:' + guild, 15000, () => S.guildCommand(guild)) : null);
+      const raceE = () => (PLANET.test(planet || '') ? want('race:' + planet, 20000, () => S.raidRace(planet)) : null);
+      const rally = () => { const e = cmdE(); return e && e.v && Array.isArray(e.v.rallies) ? e.v.rallies.find(r => r && r.event_id === m.event_id) || null : null; };
+      const cmd = () => { const e = cmdE(); return (e && e.v) || null; };
+      /* (What is pending — a confirm open, a press in flight — is kept by the rally, so a redraw never drops it.) */
+      const state = SHEETS.get(m.event_id) || { confirm: '', busy: '', err: '' };
+      SHEETS.set(m.event_id, state);
+      const names = k => { const r = rally(), t = r && r.tally && Array.isArray(r.tally.keys) ? r.tally.keys.find(x => x && x.key === k) : null; return t && Array.isArray(t.names) ? t.names : []; };
+      const mine = k => { const r = rally(); return !!r && (Array.isArray(r.my_answers) ? r.my_answers.includes(k) : r.mine === k); };
+      const rplan = (r, c) => ({ guildId: guild, operator: c.me.player, sessionKey: c.signs_as ? c.session_key : null, eventId: r.event_id, roomId: r.room_id, frame: r.rally });
+      const attacker = () => { const c = raid.attacker && card0(raid.attacker); return raid.attacker ? K.up(ctx.nameOf(c ? c.title : raid.attacker, raid.attacker)) : ''; };
+      const faces = list => { const b = el('span', 'cc-faces'); for (const nm of list.slice(0, 3)) { const fo = ctx.faceOf(nm), s0 = el('span', 'cc-facebox'); s0.append(ctx.pp(fo && fo.pid, fo && fo.attrs, 16)); s0.title = K.up(nm); s0.setAttribute('aria-label', K.up(nm)); b.append(s0); } if (list.length) b.append(K.el('span', 'sui-text-tiny cc-faces-n', list.length > 3 ? '+' + (list.length - 3) : String(list.length))); return b; };
+      const repaint = () => { if (node.ccPaint) node.ccPaint(); };
+      /* Answering signs nothing: it is a reaction on the rally (guild_command.rs rally_answer), so it gets no modal. */
+      async function answer(k) {
+        const r = rally(), c = cmd(); if (!r || !c || !c.me) return;
+        state.busy = k; state.err = ''; repaint();
+        try { const x = await (S.answerRallyAs ? S.answerRallyAs(Object.assign(rplan(r, c), { answer: k, on: !mine(k) })) : S.updateRally(Object.assign(rplan(r, c), { action: 'answer', answer: k, on: !mine(k) }))); if (!x || x.ok !== true) throw Error('Rally acknowledgement unavailable.'); }
+        catch (e) { state.err = say(e); }
+        state.busy = ''; drop('cmd'); drop('needs'); bump();
+      }
+      async function claim() {
+        const r = rally(), c = cmd(); if (!r || !c || !c.me || state.busy) return;
+        state.busy = 'claim'; state.err = ''; state.confirm = ''; repaint();
+        try { const x = await (S.claimRaidAs ? S.claimRaidAs(Object.assign(rplan(r, c), { release: false })) : S.updateRally(Object.assign(rplan(r, c), { action: 'claim', release: false }))); if (!x || x.ok !== true) throw Error('Rally acknowledgement unavailable.');
+          if (ctx.alive()) tellOf('claim', [[meName(), 'n', 'primary'], ['CLAIMED', 'v'], [place(home), 'o', 'destructive'], ['\u00b7 COUNTER-RAID', 't']], 'claimed ' + place(home) + ' · counter-raid'); }
+        catch (e) { state.err = say(e); }
+        state.busy = ''; drop('cmd'); drop('needs'); bump();
+      }
+      /* THE one way to launch the counter-raid (the pinned raid's LAUNCH comes here too): while your own planet is under
+         raid it asks first — your fleet leaves it — then the raid signs through its own ticket. */
+      function launch(sure) {
+        const mp = card0((acct() || {}).planet_id || '');
+        if (mp && mp.raided && !sure) { state.confirm = 'launch'; repaint(); return; }
+        state.confirm = ''; repaint();
+        Promise.resolve(raidOn(home)).then(ok => { if (ok && ctx.alive()) tellOf('claim', [[meName(), 'n', 'primary'], ['LAUNCHED THE COUNTER-RAID ON', 'v'], [place(home), 'o', 'destructive']], 'launched the counter-raid on ' + place(home)); });
+      }
+      const vb = (word, act, k, aria) => { const l = K.link(word, act); l.dataset.act = k; if (aria) l.setAttribute('aria-label', aria); if (state.busy) K.disable(l, true); return l; };
+      const node = mini(key, m.event_id, () => {
+        const r = rally(), c = r ? r.claim : null, held = !!c && (c.player === me() || c.player === acct().player_id), n = r && r.tally && Number.isFinite(Number(r.tally.total)) ? Number(r.tally.total) : null;
+        const box = el('div', 'cc-sheet-box mw-tint mw-you');
+        const re = raceE(), rv = re && re.v && !re.err ? re.v : null, est = rv && rv.est_seconds_at_their_rate != null && Number.isFinite(Number(rv.est_seconds_at_their_rate)) ? Number(rv.est_seconds_at_their_rate) : null;
+        if (est != null && PLANET.test(planet || '')) clockSet(planet, est, re.at);
+        const head = el('div', 'cc-sheet-head'); put(head, K.ic('raid', 'sm', 'accent-primary'), K.L('RALLY \u00b7 DEFEND ' + place(planet)), K.sp(), K.el('span', 'sui-text-tiny mw-ter', 'BY ' + K.up(ctx.whoOf(m))));
+        const clk = PLANET.test(planet || '') ? clockEl(planet, 'sui-text-tiny sui-text-warning') : null;
+        const sub = el('div', 'cc-sheet-sub'); put(sub, el('span', 'cc-sheet-gut'), K.el('span', 'sui-text-tiny sui-text-warning', 'RAID ON ' + place(planet)), attacker() ? K.L(attacker(), 'destructive') : null, clk);
+        const sheet = el('div', 'cc-sheet');
+        const rowOf = (k, label, mid, verbNode, me0) => { const rw = el('div', 'cc-sheet-r' + (me0 ? ' cc-me' : '')); rw.dataset.answer = k; put(rw, K.L(label, 'hint'), put(el('span', 'cc-sheet-mid'), mid), put(el('span', 'cc-sheet-v'), verbNode)); return rw; };
+        /* A confirm takes a full-width line of its own under its row: what it means at the left, the verbs at the right. */
+        const confirmOf = (k, said, yes, yesAct, aria) => { const cf = el('div', 'cc-sheet-confirm'); cf.dataset.confirm = k; put(cf, K.el('span', 'sui-text-tiny sui-text-warning', said), K.sp(), vb(yes, yesAct, k + '-yes', aria), K.el('span', 'sui-text-tiny mw-ter', '\u00b7'), vb('CANCEL', () => { state.confirm = ''; repaint(); }, k + '-no', 'Cancel')); return cf; };
+        if (PLANET.test(home || '')) {
+          const takenBy = c && !held ? K.up(saidAs(c.name, c.player)) : '';
+          const mid = held ? [put(el('span', 'cc-faces'), ctx.pp(me(), null, 16)), K.L(meName(), 'primary')] : takenBy ? [K.L(place(home), 'destructive'), K.el('span', 'sui-text-tiny mw-ter', 'TAKEN BY ' + takenBy)] : [K.L(place(home), 'destructive'), K.el('span', 'sui-text-tiny sui-text-hint', 'OPEN')];
+          const v = held ? vb('LAUNCH', () => launch(false), 'launch', 'Launch the counter-raid on ' + place(home)) : takenBy ? null : vb('CLAIM', () => { state.confirm = 'claim'; repaint(); }, 'claim', 'Claim the counter-raid on ' + place(home));
+          sheet.append(rowOf(':raiding:', 'COUNTER', mid, state.confirm ? null : v, held));
+          if (state.confirm === 'claim' && !held && !takenBy) sheet.append(confirmOf('claim', 'RESERVES THE COUNTER-RAID FOR YOU', 'CLAIM IT', claim, 'Claim the counter-raid on ' + place(home)));
+          if (state.confirm === 'launch' && held) sheet.append(confirmOf('launch', place((acct() || {}).planet_id || '') + ' IS UNDER RAID \u00b7 YOUR FLEET LEAVES IT', 'LAUNCH ANYWAY', () => launch(true), 'Launch anyway: your fleet leaves your planet under raid'));
+        }
+        /* HASH is a pledge until someone holds COUNTER: no raid, no proof yet. */
+        if (PLANET.test(home || '')) {
+          const pledged = names(':contributing:');
+          sheet.append(rowOf(':contributing:', 'HASH', [faces(pledged), c ? null : K.el('span', 'sui-text-tiny sui-text-hint', pledged.length ? 'WILL HASH' : '')], mine(':contributing:') ? K.el('span', 'sui-text-tiny sui-text-primary', 'IN') : vb('JOIN', () => answer(':contributing:'), 'hash', (c ? 'Hash the proof on ' : 'Pledge to hash the proof on ') + place(home))));
+        }
+        sheet.append(rowOf('watch', 'WATCH', [], vb('WATCH', () => Shell.map(planet), 'watch', 'Watch the raid on ' + place(planet))));
+        const foot = el('div', 'cc-sheet-foot'); put(foot, K.el('span', 'sui-text-tiny mw-ter', n != null ? n + ' ANSWERED' : 'READING'), K.sp(), mine(':cant:') ? K.el('span', 'sui-text-tiny mw-ter', "YOU CAN'T") : vb("CAN'T", () => answer(':cant:'), 'cant', "Can't help with this rally"));
+        put(box, head, sub, sheet, foot, state.err ? K.L(plain(K.up(state.err)).slice(0, 120), 'destructive') : null);
+        box.dataset.rally = m.event_id; box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'Rally: defend ' + place(planet));
+        return [box];
+      });
+      node.classList.add('cc-unit', 'cc-sheet-unit'); node.dataset.kind = 'rally'; node.dataset.ref = planet || '';
+      /* (The pinned raid's LAUNCH reaches the same guard.) */
+      node.ccLaunch = () => launch(false);
+      return node;
+    }
+
     return {
       unit: objectUnit,
-      ping: m => (m.ping && m.ping.kind === 'rally' ? rallyUnit(m) : isRaidShare(m) ? raidShareUnit(m) : pingUnit(m)),
+      ping: m => (m.ping && m.ping.kind === 'rally' ? (WIN ? rallySheet(m) : rallyUnit(m)) : isRaidShare(m) ? raidShareUnit(m) : pingUnit(m)),
+      askLine,
       rally: rallyUnit, work: workUnit, sim: simUnit, ask: askUnit,
       unfurl, bare, chips,
       /* chat r3 B — the reporting API (see shareStrip below for the strip):
@@ -1587,20 +1739,26 @@
     const oc = res.outcome || {};
     put(words, readLine([[res.label], oc.word ? [oc.word, oc.tone || null, { outcome: oc.word }] : null, res.haul ? [res.haul] : null]), status);
     const art = typeof res.art === 'function' ? res.art(24) : null;
-    const share = K.btn('SHARE', 'secondary', () => {
+    /* (In the window the verb is a quiet word, its text in a label of its own.) */
+    /* (In the window the strip is the TELL offer: its verb is TELL #ROOM, as every game act's offer.) */
+    const label = WIN ? (window.innerWidth < 1500 ? 'TELL' : 'TELL ' + plain(K.up(o.roomName || 'the room'))) : 'SHARE';
+    const word = t => { if (WIN) share.firstChild.textContent = t; else share.textContent = t; };
+    const press = () => {
       if (share.hasAttribute('aria-disabled')) return;
       /* (r3 M7) While it posts, the strip says so: SHARING, shut. */
-      K.disable(share, true); status.replaceChildren(); share.textContent = 'SHARING'; s.dataset.state = 'sending';
-      Promise.resolve().then(() => (o.onShare ? o.onShare(res.frame, res) : null)).then(() => { s.dataset.state = 'shared'; share.textContent = 'SHARED'; },
-        e => { K.disable(share, false); share.textContent = 'SHARE'; delete s.dataset.state; status.replaceChildren(K.L(plain(K.up(say(e))).slice(0, 120), 'destructive')); });
-    });
+      K.disable(share, true); status.replaceChildren(); word('SHARING'); s.dataset.state = 'sending';
+      Promise.resolve().then(() => (o.onShare ? o.onShare(res.frame, res) : null)).then(() => { s.dataset.state = 'shared'; word('SHARED'); },
+        e => { K.disable(share, false); word(label); delete s.dataset.state; status.replaceChildren(K.L(plain(K.up(say(e))).slice(0, 120), 'destructive')); });
+    };
+    const share = WIN ? K.link(label, press) : K.btn('SHARE', 'secondary', press);
     share.classList.add('cc-share-verb'); share.dataset.act = 'share'; share.setAttribute('aria-label', plain(K.up('Share ' + res.label)));
     const close = el('a', 'door cc-door'); close.href = '#'; close.setAttribute('role', 'button'); close.setAttribute('aria-label', plain(K.up('Dismiss ' + res.label))); close.dataset.act = 'dismiss';
     close.append(K.ic('close', 'md', 'accent-secondary'));
     close.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); dismissKey(res.key); s.dataset.state = 'dismissed'; if (o.onDismiss) o.onDismiss(res); });
-    put(s, art, words, share, close);
+    if (WIN) { const acts = el('div', 'cc-share-acts'); acts.append(share, close); put(s, art, words, acts); }
+    else put(s, art, words, share, close);
     return s;
   }
 
-  window.ChatCards = { context, refresh, shareStrip, dismissReport: dismissKey, lasts, span, fitDown, refit, tallerThan, dots, shape, _memo: memo, _open: OPEN };
+  window.ChatCards = { context, refresh, shareStrip, dismissReport: dismissKey, lasts, span, fitDown, refit, tallerThan, dots, shape, clockSet, clockEl, clockLeft: planet => (CLOCKS.has(planet) ? (CLOCKS.get(planet) - Date.now()) / 1000 : null), _memo: memo, _open: OPEN };
 })();

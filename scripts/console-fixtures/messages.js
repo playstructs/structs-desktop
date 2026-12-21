@@ -550,21 +550,23 @@
     return Promise.resolve(door.call(core, command, args)).then(r => Object.assign({}, r, { raids: JSON.parse(JSON.stringify(RAIDS)).concat((r && r.raids) || []) }));
   };
 })();
-/* chat r3 — builder W (room-messages.js / messages-window.js): the war room's side column and the room's own fixes.
-   Switched on by `w_scene: true` in a test's `fix`, or `?w=1` on the harness page, so nothing here moves another
-   suite's rooms, counts or reads:
-     #CREW OPS — a channel whose topic carries its server's address (the owner's "PUBLIC CHAT FOR ORBITALHYDRO /
-       CREW.OH.ENERGY"), an image sent under a raw UUID file name, 3 unread;
-     an open rally in the guild's room (mcp_guild_command, guild_command.rs rally rows);
-     your raid on Saltmarsh that finished 14 minutes ago (the SHARE strip's result, mcp_raids);
-     Sector Blitz running, your guild second (mcp_contest, terminal_influence contests/<id>/guilds). */
+/* chat r3 — builder W, rewritten for C · Focus (2026-12-21): the busy raid scene tells the canvas's story
+   (.claude/canvas-desktop-sui/b_chatdir.py, Chat-DirC-Raid): Kestrel (the rival) is raiding Dockside, your planet
+   (2-223, named Dockside here), shield down, his proof about 3:12 away at his rate (mcp_raid_race), three starfighters
+   in the air (mcp_raid_state's snapshot); Tern rallies the guild in #ORBITAL HYDRO — Tern and Halyard defending, Pike,
+   Sable and Wren hashing, 9 answered, the counter-raid on Saltmarsh (Kestrel's home, 2-9040) open (Guild command's rally
+   rows); Larch is short 20W (an answerable power ask); Ilex names you. Also, as before: #CREW OPS (a topic carrying its
+   server's address, an image under a raw UUID, 3 unread), your raid on Saltmarsh's old result (the SHARE strip), Sector
+   Blitz with your guild second. Switched on by `w_scene: true` in a test's `fix`, or `?w=1` on the harness page. */
 (function () {
   'use strict';
   if (typeof window.__FIXTURE__ === 'function') return;
   const F = window.__FIX__, M = window.__MSG__, now = Date.now(), min = 60000;
   if (!M) return;
   const on = () => !!F.w_scene || /[?&]w=1(?:&|$)/.test(location.search || '');
-  const TERN = { id: '1-61', name: 'Tern', tag: 'OH', pfp: JSON.stringify({ background: 1, arms: 1, body: 1, neck: 1, head: 1 }) }, ILEX = { id: '1-322', name: 'Ilex', tag: 'OH', pfp: null };
+  const face = head => JSON.stringify({ background: 1, arms: 1, body: 1, neck: 1, head });
+  const TERN = { id: '1-61', name: 'Tern', tag: 'OH', pfp: face(1) }, ILEX = { id: '1-322', name: 'Ilex', tag: 'OH', pfp: face(3) }, LARCH = { id: '1-5102', name: 'Larch', tag: 'OH', pfp: face(2) };
+  const PEOPLE = [['1-61', 'Tern', 1], ['1-322', 'Ilex', 3], ['1-406', 'Halyard', 5], ['1-407', 'Pike', 2], ['1-1204', 'Sable', null], ['1-405', 'Wren', 6], ['1-5102', 'Larch', 2], ['1-88', 'Kestrel', null]];
   const CREW = M.room('crew', 'Crew Ops', 'local', { canonical_alias: '#crew-ops:' + M.HS, topic: 'Public chat for OrbitalHydro / crew.oh.energy', members: 9, unread: 3 });
   M.R_W = { crew: CREW };
   M.T[CREW.room_id] = [
@@ -574,20 +576,90 @@
     M.msg('cw4', ILEX, 'harbour-at-dusk.png', 4, { kind: 'image', mxc: 'mxc://' + M.HS + '/dusk', width: 320, height: 200 }),
     M.msg('cw5', TERN, 'Who is on tonight?', 2),
   ];
-  const RALLY = { v: 1, kind: 'rally', raid: { planet: '2-61', member: '1-61', attacker: '1-303', fleet: '9-303' }, home: '2-111085', asks: ['raid', 'contribute', 'watch'], direct: false, note: '' };
-  const RAIDS = [{ planet_id: '2-9040', planet_name: 'Saltmarsh', fleet_id: '9-194', status: 'raidSuccessful', updated_ms: now - 14 * min, seized_ore: 1200, defender: '1-88', attacker: '1-194', our_side: 'attacker', live: false, stale: false }];
+  const RALLY = { v: 1, kind: 'rally', raid: { planet: '2-223', member: '1-194', attacker: '1-88', fleet: '9-88' }, home: '2-9040', asks: ['raid', 'contribute', 'watch'], direct: false, note: 'On it. Everyone in, Kestrel\'s fleet is all air.' };
+  /* The guild room's story, in order. */
+  const STORY = () => [
+    M.msg('ws0', TERN, 'Morning. Saltmarsh looks thin tonight.', 20),
+    M.msg('wr1', TERN, RALLY.note, 6, { ping: JSON.parse(JSON.stringify(RALLY)) }),
+    M.msg('ask2', LARCH, 'Larch asks the guild for power · needs 400W · station 4-3', 5, { power_ask: { v: 1, kind: 'ask', player: '1-5102', need_mw: 400000, short_mw: 20000, station: '4-3' } }),
+    M.msg('wi1', ILEX, 'Marrow, your call. Claim Saltmarsh or I will.', 4, { mentions_me: true }),
+  ];
+  /* (The finished raid the TELL strip offers is on Gullrock: Saltmarsh is tonight's counter-raid target, still open.) */
+  const RAIDS = [{ planet_id: '2-9041', planet_name: 'Gullrock', fleet_id: '9-194', status: 'raidSuccessful', updated_ms: now - 14 * min, seized_ore: 1200, defender: '1-88', attacker: '1-194', our_side: 'attacker', live: false, stale: false }];
+  const SNAP = { ok: true, snapshot: { planet_id: '2-223', raider_id: '1-88', raider_name: 'Kestrel', owner_defenses_secure: false,
+    structs: ['5-881', '5-882', '5-883'].map(id => ({ id, owner: '1-88', category: 'fleet', type_name: 'Starfighter', ambit: 'air', destroyed: false })) } };
   const clone = v => JSON.parse(JSON.stringify(v));
   const core = window.__TAURI__ && window.__TAURI__.core, door = core && core.invoke;
   if (!door) return;
   core.invoke = (command, args) => {
     if (!on()) return door.call(core, command, args);
     const a = args || {};
-    if (command === 'matrix_rooms') return Promise.resolve(door.call(core, command, args)).then(r => r && Array.isArray(r.rooms) && a.guildId === '0-1' ? Object.assign({}, r, { rooms: r.rooms.concat([clone(CREW)]), activity: Object.assign({}, r.activity, M.activityOf({ [CREW.room_id]: M.T[CREW.room_id] })) }) : r);
-    if (command === 'mcp_raids') return Promise.resolve(door.call(core, command, args)).then(r => Object.assign({}, r, { raids: clone(RAIDS).concat((r && r.raids) || []) }));
+    if (command === 'matrix_rooms') return Promise.resolve(door.call(core, command, args)).then(r => {
+      if (!r || !Array.isArray(r.rooms) || a.guildId !== '0-1') return r;
+      const rooms = r.rooms.map(x => (x.room_id === M.R.guild.room_id ? Object.assign({}, x, { topic: 'Tonight: hit Saltmarsh', unread: 1, mention: true }) : x));
+      return Object.assign({}, r, { rooms: rooms.concat([clone(CREW)]), activity: Object.assign({}, r.activity, M.activityOf({ [CREW.room_id]: M.T[CREW.room_id], [M.R.guild.room_id]: STORY() })) });
+    });
+    if (command === 'matrix_timeline' && a.roomId === M.R.guild.room_id) { window.__CALLS__.push({ command, args: a }); return Promise.resolve({ room: Object.assign(clone(M.R.guild), { topic: 'Tonight: hit Saltmarsh', unread: 1, mention: true }), messages: STORY(), seen: null }); }
+    if (command === 'matrix_members' && a.roomId === M.R.guild.room_id) { window.__CALLS__.push({ command, args: a }); return Promise.resolve({ members: [{ user_id: M.ME, player_id: '1-194', name: 'Marrow', is_self: true, presence: { state: 'online' }, pfp_attrs: face(4) }].concat(PEOPLE.map(([id, name, f]) => ({ user_id: '@' + id + ':' + M.HS, player_id: id, name, is_self: false, presence: { state: id === '1-1204' ? 'unavailable' : 'online' }, pfp_attrs: f ? face(f) : null }))) }); }
+    if (command === 'mcp_planet_names') return Promise.resolve(door.call(core, command, args)).then(r => { if (r && r.names && (a.ids || []).includes('2-223')) r.names['2-223'] = 'Dockside'; if (r && r.names && (a.ids || []).includes('2-9040')) r.names['2-9040'] = 'Saltmarsh'; return r; });
+    /* Kestrel's home is Saltmarsh (2-9040), its shield down: his card names it, and it reads as a planet card. */
+    if (command === 'matrix_refs') return Promise.resolve(door.call(core, command, args)).then(r => {
+      r = r || { refs: [] };
+      /* (Your fleet is away on your raid on Ashfall — the base raids say so — so Dockside has no fleet of yours at home.) */
+      for (const c of r.refs || []) { if (c && c.id === '2-223') { c.title = 'Dockside'; c.planet_name = 'Dockside'; c.raided = true; c.shield = 0; } if (c && c.id === '1-88') c.planet_id = '2-9040'; if (c && c.id === '9-194') { c.away = true; c.location = '2-8812'; } }
+      if ((a.ids || []).includes('2-9040') && !(r.refs || []).some(c => c && c.id === '2-9040')) (r.refs = r.refs || []).push({ id: '2-9040', kind: 'planet', icon: 'icon-planet', title: 'Saltmarsh', planet_name: 'Saltmarsh', subtitle: 'Owned by [CW] Kestrel', rows: [], owner: { id: '1-88', name: 'Kestrel', tag: 'CW', pfp_attrs: null }, shield: 0, raided: false, planet_id: '2-9040', actions: [] });
+      return r;
+    });
+    if (command === 'mcp_raids') return Promise.resolve(door.call(core, command, args)).then(r => Object.assign({}, r, { raids: clone(RAIDS).concat(((r && r.raids) || []).map(x => (x.planet_id === '2-223' ? Object.assign({}, x, { status: 'shieldsVulnerable', updated_ms: now - 6 * min }) : x))) }));
+    if (command === 'mcp_raid_race' && a.planetId === '2-223') { window.__CALLS__.push({ command, args: a }); return Promise.resolve({ planet_id: '2-223', status: 'armed', raider: { player_id: '1-88', fleet_id: '9-88', ours: false }, est_seconds_at_their_rate: 192, est_seconds_at_our_rate: null }); }
+    if (command === 'mcp_raid_state' && a.planetId === '2-223') { window.__CALLS__.push({ command, args: a }); return Promise.resolve(clone(SNAP)); }
+    if (command === 'mcp_power_ask_state') { window.__CALLS__.push({ command, args: a }); return Promise.resolve({ mine: null, answerable: [{ event_id: '$ask2', player_id: '1-5102', name: 'Larch', need_mw: 400000, short_mw: 20000, substation_id: '4-3', at_ms: now - 5 * min, add_mw: 20000 }] }); }
     if (command === 'mcp_guild_command') { window.__CALLS__.push({ command, args: a }); return Promise.resolve({ guild: '0-1', session_key: '0-1', me: { player: '1-194', rank: 4, rights: { rally: true, direct: false, publish: false, set_ladder: false } },
-      rallies: [{ event_id: '$wr1', room_id: M.R.guild.room_id, poster: '1-61', poster_name: 'Tern', poster_rank: 1, at_ms: now - 5 * min, rally: clone(RALLY), claim: null, closed: false, tally: { total: 2, keys: [{ key: ':contributing:', names: ['Ilex', 'Wren'] }] }, my_answers: [] }], rally_room_id: M.R.guild.room_id }); }
+      rallies: [{ event_id: '$wr1', room_id: M.R.guild.room_id, poster: '1-61', poster_name: 'Tern', poster_rank: 1, at_ms: now - 6 * min, rally: clone(RALLY), claim: F.w_claimed ? { player: '1-194', name: 'Marrow' } : null, closed: false,
+        tally: { total: 9, keys: [{ key: ':contributing:', names: ['Pike', 'Sable', 'Wren'] }] }, my_answers: [] }], rally_room_id: M.R.guild.room_id }); }
+    /* The raid ticket's preview for the counter-raid: your fleet leads it from where it is. */
+    if (command === 'mcp_ticket_preview' && a.act === 'raid') { window.__CALLS__.push({ command, args: a }); return Promise.resolve({ act: 'raid', planet: a.args.planet, raider: a.args.raider, from: '2-8812', at_home: false, fleet: '9-194', effect: [{ label: 'Proof', value: 'about 3 min' }] }); }
+    if (command === 'mcp_rally_claim') { window.__CALLS__.push({ command, args: a }); F.w_claimed = !a.release; return Promise.resolve({ ok: true, claim: { player: '1-194', name: 'Marrow' } }); }
     if (command === 'mcp_contest') { window.__CALLS__.push({ command, args: a }); return Promise.resolve({ running: { contest_id: '2', status: 'active', start_height: 2580000, end_height: 2643640, scoring_mode: 'planet_sectors', win_points: 300, claim_points: 200 } }); }
     if (command === 'terminal_influence' && /^contests\/2\/guilds$/.test(a.path || '')) { window.__CALLS__.push({ command, args: a }); return Promise.resolve({ success: true, errors: [], data: [{ guild_id: '0-3', rank: 1, points: '4400' }, { guild_id: '0-1', rank: 2, points: '3800' }, { guild_id: '0-7', rank: 3, points: '1800' }], meta: {} }); }
+    return door.call(core, command, args);
+  };
+})();
+/* C · Focus (2026-12-21) — the quiet scene (Chat-DirC-Quiet): nothing live — no raid, no rally, no ask — and the guild
+   room's ordinary morning: Sable's refinery is back, Pike has 40W spare, Larch joins, Wren welcomes him, Tern's drill at
+   20:00 (pinned), you'll be there. The inventory gate counts its coloured runs. Switched on by `quiet_scene: true` in a
+   test's `fix`, or `?quiet=1` on the harness page. */
+(function () {
+  'use strict';
+  if (typeof window.__FIXTURE__ === 'function') return;
+  const F = window.__FIX__, M = window.__MSG__, min = 60000;
+  if (!M) return;
+  const on = () => !!F.quiet_scene || /[?&]quiet=1(?:&|$)/.test(location.search || '');
+  const face = head => JSON.stringify({ background: 1, arms: 1, body: 1, neck: 1, head });
+  const P = (id, name, f) => ({ id, name, tag: 'OH', pfp: f ? face(f) : null });
+  const SABLE = P('1-1204', 'Sable', 2), PIKE = P('1-407', 'Pike', 3), LARCH = P('1-5102', 'Larch', 5), WREN = P('1-405', 'Wren', 6), TERN = P('1-61', 'Tern', 1), YOU = P('1-194', 'Marrow', 4);
+  const STORY = () => [
+    M.msg('qs1', SABLE, 'Morning. Calder\'s refinery is back up.', 31), M.msg('qs2', SABLE, 'Ore\'s flowing again.', 30),
+    M.msg('qs3', PIKE, 'Nice. Anyone short tonight? I have 40W spare.', 23),
+    M.msg('qs4', LARCH, 'joined', 12, { kind: 'event' }),
+    M.msg('qs5', WREN, 'Welcome, Larch.', 9),
+    M.msg('qs6', TERN, 'Drill at 20:00 on the water wing. Bring subs.', 2),
+    M.msg('qs7', YOU, 'I\'ll be there.', 0.5),
+  ];
+  const ROOM = () => Object.assign(JSON.parse(JSON.stringify(M.R.guild)), { topic: 'Drill at 20:00', unread: 0, mention: false, members: 9, pinned: ['$qs6'] });
+  const core = window.__TAURI__ && window.__TAURI__.core, door = core && core.invoke;
+  if (!door) return;
+  core.invoke = (command, args) => {
+    if (!on()) return door.call(core, command, args);
+    const a = args || {}, said = v => { window.__CALLS__.push({ command, args: a }); return Promise.resolve(v); };
+    if (command === 'matrix_rooms') return Promise.resolve(door.call(core, command, args)).then(r => (r && Array.isArray(r.rooms) && a.guildId === '0-1' ? Object.assign({}, r, { rooms: r.rooms.map(x => (x.room_id === M.R.guild.room_id ? ROOM() : x)), activity: Object.assign({}, r.activity, M.activityOf({ [M.R.guild.room_id]: STORY() })) }) : r));
+    if (command === 'matrix_timeline' && a.roomId === M.R.guild.room_id) return said({ room: ROOM(), messages: STORY(), seen: null });
+    if (command === 'matrix_pinned' && a.roomId === M.R.guild.room_id) return said({ room_id: a.roomId, messages: [STORY()[5]] });
+    if (command === 'matrix_members' && a.roomId === M.R.guild.room_id) return said({ members: [YOU, TERN, SABLE, PIKE, LARCH, WREN, P('1-322', 'Ilex', 3), P('1-406', 'Halyard', 5), P('1-408', 'Dunlin-of-the-long-reach', 6)].map(p => ({ user_id: '@' + p.id + ':' + M.HS, player_id: p.id, name: p.name, is_self: p.id === '1-194', presence: { state: 'online' }, pfp_attrs: p.pfp })) });
+    if (command === 'mcp_raids') return said({ raids: [], live: 0, ours: 0, finished: 0, height: 2612440, fetched_at_ms: Date.now() });
+    if (command === 'mcp_guild_command') return said({ guild: '0-1', session_key: '0-1', me: { player: '1-194', rank: 4, rights: { rally: true } }, rallies: [], rally_room_id: M.R.guild.room_id });
+    if (command === 'mcp_power_ask_state') return said({ mine: null, answerable: [] });
+    if (command === 'mcp_contest') return said({ running: null });
     return door.call(core, command, args);
   };
 })();

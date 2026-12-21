@@ -41,7 +41,8 @@
   /* The command line, in the groups the palette and /help draw: the command, what it takes, what it does in six words
      at most, the names it also answers to, and where it is offered (`when`, read in conversation(): a command that
      cannot work here is not listed). Every chain act opens its own ticket: nothing signs from a command alone. */
-  const GROUPS = ['TALK', 'GO', 'GAME', 'ROOM', 'MODERATE'];
+  /* (In the Messages window the game's commands lead: /power, /rally, /raid are what a war room reaches for.) */
+  const GROUPS = WINDOW ? ['GAME', 'TALK', 'GO', 'ROOM', 'MODERATE'] : ['TALK', 'GO', 'GAME', 'ROOM', 'MODERATE'];
   const COMMANDS = [
     { c: '/me', arg: 'ACTION', say: 'Say what you do', g: 'TALK' },
     { c: '/help', arg: '', say: 'Every command, here', g: 'TALK' },
@@ -88,6 +89,8 @@
   const imageKind = body => { const x = (/\.([A-Za-z0-9]{2,5})$/.exec(String(body || '').trim()) || [])[1]; const k = x ? x.toUpperCase() : ''; return { JPG: 'JPEG', JPEG: 'JPEG', PNG: 'PNG', GIF: 'GIF', WEBP: 'WEBP', HEIC: 'HEIC', BMP: 'BMP', SVG: 'SVG' }[k] || ''; };
   const isLine = m => !!m && (m.local === 'note' || m.kind === 'event' || m.kind === 'guild_plan' || m.gone || (m.kind === 'notice' && m.body === 'message removed') || !!(m.work && m.work.kind !== 'offer') || !!(m.invite && m.invite.kind !== 'offer') || !!(m.power_ask && m.power_ask.kind === 'done'));
   const say = e => String((e && e.message) || e || 'Unavailable');
+  /* The game's own cues (sound.js; silent until a mount has a file). The Messages window loads the engine. */
+  const cue = id => { try { if (window.StructsSound && typeof window.StructsSound.cue === 'function') window.StructsSound.cue(id); } catch (e) { /* no sound here */ } };
   const STALE_MS = 20000;
   /* Sim's own rule (room-sim.js): a battle nobody answered in a week is stale; a live invite's lobby waits 15 minutes. */
   const SIM_STALE_MS = 7 * 86400000, SIM_FRESH_MS = 900000;
@@ -189,7 +192,9 @@
     const tag = (/^\[([^\]]+)\]/.exec(card.subtitle || '') || [])[1] || playerTags.get(pid) || tagHint, myTag = (hub.net && hub.net.tag) || '';
     return tag && myTag && K.up(tag) === K.up(myTag) ? 'mate' : '';
   }
-  const sideTone = (pid, tagHint) => ({ you: 'accent', rival: 'destructive', mate: 'primary' }[sideOf(pid, tagHint)] || null);
+  /* The colour roles (design language, 2026-12-21): you and yours teal, a rival red; a guild-mate reads in the body
+     colour like everyone else (membership is the guild tag beside the name); lavender is only what you can press. */
+  const sideTone = (pid, tagHint) => ({ you: 'primary', rival: 'destructive' }[sideOf(pid, tagHint)] || null);
   const masked = pid => hide.on && pid !== mineId();
   /* A person's name as it is drawn. */
   function nameOf(name, pid, self) {
@@ -408,6 +413,8 @@
   function membershipLine(run) {
     if (run.every(removed)) { const l = eventLine('close', run.length + ' MESSAGES REMOVED · ' + runWhen(run)); l.dataset.event = run[0].event_id; l.dataset.count = String(run.length); return l; }
     const names = [...new Set(run.map(whoOf))], body = run[0].body || '';
+    /* (C · Focus) One person joining or leaving is a play line: NAME · JOINED · the time. */
+    if (WINDOW && names.length === 1 && /^(joined|left)$/.test(body)) { const pid0 = run[0].player_id || pidOf(run[0].sender); const l = playLine('join', [[names[0], 'n', run[0].self ? 'primary' : sideTone(pid0)], [body, 'v'], [runWhen(run), 't']]); l.dataset.event = run[0].event_id; l.dataset.count = '1'; l.dataset.kind = 'event'; return l; }
     const text = names.length === 1 ? names[0] + ' ' + body + ' · ' + runWhen(run)
       : names.length + ' ' + body + ': ' + names.slice(0, 4).join(', ') + (names.length > 4 ? ' +' + (names.length - 4) : '') + ' · ' + runWhen(run);
     const l = eventLine('info', text);
@@ -419,6 +426,27 @@
   const objectSaid = id => (/^(2|9)-\d{1,9}$/.test(id || '') ? objectName(id) : PLAYER_ID.test(id || '') ? personSaid(id) : String(id || ''));
   /* An action line, as IRC writes "* Tern has joined": what happened, in the room's own words, no author. It wraps;
      a name in it is never cut. */
+  /* A PLAY LINE (C · Focus): what someone did in the game, said in the room as one sentence — the act's icon in the
+     face gutter, NAMES in the label face (their relation colour), the verb phrase in META hint, the time in tertiary,
+     at most one quiet verb. parts: [text, 'n' | 'o' | 'v' | 't', tone]. A run of them sits together with no faces. */
+  const PLAY_ICON = { join: ['guild', 'text-hint'], raid: ['raid', 'text-warning'], claim: ['raid', 'accent-primary'], defend: ['defend', 'text-hint'], hash: ['refine', 'text-hint'], power: ['transfers', 'text-warning'], covered: ['transfers', 'accent-primary'], send: ['send-alpha', 'accent-primary'], act: ['info', 'text-hint'] };
+  function playLine(kind, parts, verb) {
+    const n = K.el('div', 'ms-play'), g = K.el('span', 'ms-play-g'), s0 = K.el('span', 'ms-play-s'), ic = PLAY_ICON[kind] || PLAY_ICON.act;
+    put(g, K.ic(ic[0], 'sm', ic[1]));
+    for (const [text, role, tone] of parts) {
+      if (!text) continue;
+      if (role === 'n' || role === 'o') { const l = whole(K.L(K.up(text), tone || null)); l.classList.add('ms-play-' + role); put(s0, l, ' '); }
+      else { const l = K.el('span', 'sui-text-tiny' + (role === 't' ? ' ms-play-t' : ''), K.up(text)); if (tone) l.classList.add('sui-text-' + tone); put(s0, l, ' '); }
+    }
+    if (verb) put(s0, verb);
+    put(n, g, s0);
+    n.dataset.kind = 'play'; n.dataset.play = kind;
+    n.setAttribute('role', 'note'); n.setAttribute('aria-label', parts.map(p => p[0]).filter(Boolean).join(' '));
+    return n;
+  }
+  /* An emote (/me, and TELL #ROOM) is a play line: its icon read from its first word. */
+  const EMOTE_KIND = [[/^(claimed|launched|raided|raiding)\b/i, 'claim'], [/^(is defending|defended|responded|is responding)\b/i, 'defend'], [/^(is hashing|hashed)\b/i, 'hash'], [/^(covered|added power)\b/i, 'covered'], [/^sent\b/i, 'send']];
+  const emoteKind = body => { for (const [re, k] of EMOTE_KIND) if (re.test(String(body || '').trim())) return k; return 'act'; };
   function eventLine(icon, text, t) {
     const l = line(K.ic(icon, 'sm', t === 'primary' ? 'accent-primary' : t === 'destructive' ? 'accent-destructive' : 'text-hint'), dotted(('* ' + K.up(text)).split(' \u00b7 '), t || 'hint'));
     l.dataset.kind = 'event'; l.classList.add('ms-act'); return l;
@@ -705,7 +733,9 @@
         const name = K.L(K.up(x.c)); name.classList.add('ms-cmd-name');
         const arg = K.L(x.arg || '', 'hint'); arg.classList.add('ms-cmd-arg');
         const said = K.el('span', 'sui-text-tiny ms-cmd-say', x.say);
-        put(a, name, arg, said);
+        /* The command and what it takes read as one phrase ("/SEND PLAYER AMOUNT"), its words in the second column. */
+        const key = K.el('span', 'ms-cmd-key'); put(key, name, x.arg ? arg : null);
+        put(a, key, said);
         a.addEventListener('mousedown', e => e.preventDefault());
         a.addEventListener('click', e => { e.preventDefault(); if (opts && opts.pick) opts.pick(x); });
         out.push(a);
@@ -873,7 +903,10 @@
         return void Promise.resolve(ES.send(to.id, to.name, amount, from)).then(done => {
           if (!done) return;
           pay = null; paintTray();
-          if (!i.value.trim() && !refs.length) { const u = window.StructsUnits ? window.StructsUnits.parseGrams(amount) : null; i.value = 'SENT ' + (u != null ? K.gramsWord(u, { exact: true }) : String(amount).trim() + 'g'); }
+          const u = window.StructsUnits ? window.StructsUnits.parseGrams(amount) : null, sentWord = u != null ? K.gramsWord(u, { exact: true }) : String(amount).trim() + 'g';
+          /* (C · Focus, in the window: what was sent is OFFERED as TELL #ROOM, never posted by itself; words typed with it still go.) */
+          if (WINDOW && c.onPaid) { c.onPaid(to, sentWord); if (i.value.trim() || refs.length) submit(); return; }
+          if (!i.value.trim() && !refs.length) i.value = 'SENT ' + sentWord;
           submit();
         });
       }
@@ -904,6 +937,8 @@
       let rows = [];
       if (list && word) rows = list.filter(x => x.c.startsWith(word) || (x.alias || []).some(a => a.startsWith(word)));
       else if (list) { const x = commandOf(v.split(/\s+/)[0]); if (x && list.includes(x)) rows = [x]; }
+      /* (The rows walked in the order they are drawn: by group, then as listed.) */
+      rows = rows.map((x, n) => [x, n]).sort((a, b) => (GROUPS.indexOf(a[0].g) - GROUPS.indexOf(b[0].g)) || (a[1] - b[1])).map(x => x[0]);
       palRows = word ? rows : [];
       if (palAt >= palRows.length) palAt = 0;
       hint.replaceChildren(...commandRows(rows, { role: 'option', idp: PAL.seq + '-', pick: takeCmd }));
@@ -952,7 +987,8 @@
       }
     });
     const send = K.btn('SEND', 'primary', submit);
-    const bar = K.el('div', 'bx sx-row'); css(bar, { gap: 'var(--spacing-sm)', padding: c.small ? 'var(--spacing-xs)' : 'var(--spacing-sm)' });
+    /* (.ms-bar: the composer's face, field and SEND, drawn as the owner approved them; the window's language leaves it be.) */
+    const bar = K.el('div', 'bx sx-row ms-bar'); css(bar, { gap: 'var(--spacing-sm)', padding: c.small ? 'var(--spacing-xs)' : 'var(--spacing-sm)' });
     const who = speaker(), said = K.up(who.name || who.id || 'YOU');
     const me = K.el('a'); me.href = '#'; me.style.flex = 'none'; me.dataset.speaker = who.id || ''; me.title = 'SPEAKING AS ' + said;
     me.setAttribute('role', 'button'); me.setAttribute('aria-haspopup', 'true'); me.setAttribute('aria-label', 'Speaking as ' + said + '. Switch who you speak as');
@@ -960,10 +996,11 @@
     me.addEventListener('click', e => { e.preventDefault(); if (c.onSpeakAs) speakMenu(); else (c.nav || Shell.go)('#comms/identity'); });
     put(bar, me, field, send);
     /* (The Messages window says who you are at its top left: there the line has no SPEAKING AS of its own.) */
-    const as = c.small || c.noAs || !who.id ? null : line(K.L('SPEAKING AS', 'hint'), el1(K.up(who.name || who.id), 'accent'), who.name ? K.L(who.id, 'hint') : null);
+    const as = c.small || c.noAs || !who.id ? null : line(K.L('SPEAKING AS', 'hint'), el1(K.up(who.name || who.id), 'primary'), who.name ? K.L(who.id, 'hint') : null);
     if (as) as.dataset.speaking = who.id;
     const dest = K.col(); dest.dataset.to = '1';
-    const node = css(K.col(pick, hint, chip, tray, dest, as, bar), { gap: '2px', alignSelf: 'stretch', flex: 'none' });
+    /* (In the window the rows over the bar sit 4 apart, on the language's scale; the bar itself is the owner's.) */
+    const node = css(K.col(pick, hint, chip, tray, dest, as, bar), { gap: WINDOW ? 'var(--mw-s1)' : '2px', alignSelf: 'stretch', flex: 'none' });
     if (c.off) { i.disabled = true; K.disable(send, true); }
     return { node, field: i, attach, dest, attached: () => refs.slice(), pick: (q, takeTo) => picker(q, false, takeTo), closePick, picking: () => !pick.hidden && !!take, pickNode: pick, speak: speakMenu, setChip(kind, who, text, clear) {
       chip.replaceChildren();
@@ -1444,7 +1481,7 @@
     const alive = () => !dead && o.alive();
     const joined = () => !!(room && room.joined);
     const nav = o.nav || (h => Shell.go(h));
-    const box = css(K.col(), { flex: '1', minHeight: '0', gap: 'var(--spacing-sm)', alignSelf: 'stretch' });
+    const box = css(K.col(), { flex: '1', minHeight: '0', gap: WINDOW ? '0' : 'var(--spacing-sm)', alignSelf: 'stretch' });
     const top = K.col(), list = css(K.col(), { flex: '1', minHeight: '0', overflowY: 'auto', overflowX: 'hidden' }), under = K.col(); list.classList.add('sx-scroll-y', 'ms-log'); under.classList.add('ms-typing'); under.setAttribute('aria-live', 'polite');
     list.setAttribute('role', 'log'); list.setAttribute('aria-label', 'Messages');
     /* M7 (real-app r1): opening a room lands on its newest message and STAYS there while the rows below the first
@@ -1480,6 +1517,7 @@
     let holdTimers = [];
     const watchRows = () => { for (const t of holdTimers) clearTimeout(t); holdTimers = [80, 300, 900, 2000].map(ms => setTimeout(hold, ms)); if (!grow) return; grow.disconnect(); grow.observe(list); for (const c of list.children) grow.observe(c); };
     const comp = composer({
+      onPaid: (to, said) => offer({ key: 'send:' + to.id + ':' + said, kind: 'send', parts: [[hub.selfName || speaker().name || 'YOU', 'n', 'primary'], ['SENT', 'v'], [to.name, 'o', sideTone(to.id)], [said, 'o']], text: 'sent ' + to.name + ' ' + said }),
       small: compact, noAs: !!o.noAs, ph: o.thread ? 'REPLY' : compact ? 'MESSAGE' : 'MESSAGE · # ATTACH · /HELP', off: !!t.unavailable,
       commands: o.thread ? null : commandList, onSend: submit, onSpeakAs: o.onSpeakAs, nav,
       /* E: the one person a direct conversation goes to (an amount of Alpha is sent to them), and whether a treasury may be spent from. */
@@ -1496,6 +1534,13 @@
        above the line (never inside it): ChatCards draws it and says which result; SHARE posts its card, the close door
        dismisses that result on this device. */
     const shareSlot = K.col(); shareSlot.classList.add('ms-share');
+    /* TELL #ROOM (owner, 2026-12-21): after a game act, the play line it would post — drawn as it will land — waits in
+       the share slot above the line. Nothing posts unless TELL is pressed (it posts an emote under your name, which
+       every client reads as "* NAME claimed Saltmarsh · counter-raid"); ✕ lets it go. */
+    let tellOffer = null;
+    /* Play lines the window hands in from what the app knows (a raid's start, a rally's answers): drawn among the
+       messages by their time, never posted. */
+    let plays = [];
     put(box, top, list, shareSlot, under, comp.node);
     /* This conversation's own object is its subject, never an attachment to itself. */
     const ownObject = () => t.objectId || objectOf(room) || '';
@@ -1521,7 +1566,8 @@
     if (room) hub.viewing.set(box, room.room_id);
 
     /* (The same note again replaces the last one rather than stacking a twin under it.) */
-    function note(text) { const last = notes[notes.length - 1]; if (last && !last.help && last.body === text) last.ts = Date.now(); else notes.push({ local: 'note', event_id: '~n' + (++lseq), body: text, ts: Date.now() }); draw(); }
+    /* (A refusal said to you plays the game's denied cue.) */
+    function note(text) { if (WINDOW) cue('ui.denied'); const last = notes[notes.length - 1]; if (last && !last.help && last.body === text) last.ts = Date.now(); else notes.push({ local: 'note', event_id: '~n' + (++lseq), body: text, ts: Date.now() }); draw(); }
     function subject() {
       top.replaceChildren();
       const id = t.objectId || objectOf(room), ref = id && hub.refs.get(id), card = ref && ref.card;
@@ -1548,7 +1594,7 @@
       me: mineId, account: () => hub.me, ref: id => hub.refs.get(id) || null, refsFor, store: (id, card) => { hub.refs.set(id, { card, at: Date.now() }); if (card && card.kind === 'player') learn(id, card.pfp_attrs); },
       nameOf, idText, masked, hidden: () => hide.on, pp, whoOf, personName: pid => { const n = playerNames.get(pid) || (((hub.refs.get(pid) || {}).card || {}).title) || ''; return n && n !== pid ? n : ''; }, presence: presenceOf, refTitle, fleetSaid, guildOf, reading,
       faceOf: name => { const pid = hide.byName.get(String(name || '').toLowerCase()); return pid ? { pid, attrs: faces.get(pid) || null } : null; },
-      es: ES, ping: (kind, id) => openPing(kind, id),
+      es: ES, ping: (kind, id) => openPing(kind, id), tell: o => offer(o), seeRally: m => (window.MessagesWindow && window.MessagesWindow.seeRally ? window.MessagesWindow.seeRally(m.event_id, m.room_id) : null), roomName: () => (room ? roomName(room) : ''), playLine, hhmm,
       directTo: () => (room && room.section === 'direct' && PLAYER_ID.test(room.player_id || '') ? room.player_id : PLAYER_ID.test(t.playerId || '') ? t.playerId : null),
     });
 
@@ -1560,7 +1606,7 @@
       const chip = (key, n, on) => {
         const c = K.el('a', 'rx' + (on ? ' sx-on' : '')); c.href = '#'; c.setAttribute('role', 'button');
         c.setAttribute('aria-label', 'React ' + key + (n ? ', ' + n : '')); c.setAttribute('aria-pressed', String(!!on));
-        put(c, reactionLabel(key)); if (n) put(c, K.L(String(n)));
+        put(c, reactionLabel(key)); if (n) put(c, K.L(String(n))); c.title = K.up(String(key || '').replace(/^:|:$/g, '')) + (n ? ' · ' + n : '');
         c.addEventListener('click', e => { e.preventDefault(); react(m, key, !on, row); });
         return c;
       };
@@ -1667,13 +1713,36 @@
     /* An author in the one side rule (sideOf): a rival red, a guild-mate teal, anyone else plain (you are YOU, in the
        accent). Before their card is read, the guild tag the message carries says whether they are ours. */
     function authorTone(m, pid) {
-      const t = sideTone(pid);
-      if (t || sideOf(pid)) return t;
-      const mine = (hub.net && hub.net.tag) || '';
-      return !rival(pid) && m.sender_tag && mine && K.up(m.sender_tag) === K.up(mine) ? 'primary' : null;
+      return sideTone(pid);
     }
-    function drawOne(m, prev) { const n = drawMsg(m, prev); n.dataset.event = m.event_id; return n; }
+    /* Feedback (design language): a line that lands after the room was first drawn fades in (200 ms); one that names you
+       plays the game's chime. The first drawing of a room never animates. */
+    const drew = new Set(), openedAt = Date.now();
+    let primed = false;
+    function drawOne(m, prev) {
+      const n = drawMsg(m, prev); n.dataset.event = m.event_id;
+      const id = m.event_id;
+      if (id && !drew.has(id)) {
+        drew.add(id);
+        if (primed && WINDOW) { n.classList.add('ms-new'); if (n.dataset.named === '1') cue('alert.chime'); }
+      }
+      return n;
+    }
     function drawMsg(m, prev) {
+      if (m.local === 'play') return playLine(m.play, m.parts, m.verb ? m.verb() : null);
+      /* (C · Focus) An emote — /me, and what TELL #ROOM posts — is a play line under its author's name. */
+      if (WINDOW && m.kind === 'emote' && !m.gone && m.local !== 'echo') {
+        const pid0 = m.player_id || pidOf(m.sender), said0 = String(m.body || '').trim();
+        const l = playLine(emoteKind(said0), [[m.self ? (hub.selfName || speaker().name || 'YOU') : whoOf(m), 'n', m.self ? 'primary' : sideTone(pid0)], [said0, 'v'], [hhmm(m.ts), 't']]);
+        l.dataset.event = m.event_id; l.title = when(m.ts) === hhmm(m.ts) ? hhmm(m.ts) : when(m.ts) + ' · ' + hhmm(m.ts);
+        return l;
+      }
+      /* (C · Focus) One power path: an ask for power is a play line with ADD; an answered one says who covered whom. */
+      if (WINDOW && room && m.power_ask && m.power_ask.kind === 'ask' && !m.gone && cards.askLine) return cards.askLine(m);
+      if (WINDOW && m.power_ask && m.power_ask.kind === 'done' && !m.gone) {
+        const asked = msgs.find(x => x.event_id === m.power_ask.ask), mw = asked && asked.power_ask ? Number(asked.power_ask.short_mw) > 0 ? asked.power_ask.short_mw : asked.power_ask.need_mw : 0;
+        return playLine('covered', [[whoOf(m), 'n', m.self ? 'primary' : sideTone(m.player_id || pidOf(m.sender))], ['COVERED', 'v'], [asked ? whoOf(asked) : personSaid(m.power_ask.player), 'o'], [mw ? '\u00b7 ' + K.watts(Number(mw)).textContent : '', 't'], [hhmm(m.ts), 't']]);
+      }
       if (m.local === 'note') {
         const b = K.el('div', 'bx sx-quiet'); css(b, { borderStyle: 'dashed', padding: 'var(--spacing-xs) var(--spacing-sm)', alignSelf: 'stretch' });
         if (m.help) {
@@ -1681,7 +1750,10 @@
           b.classList.add('ms-help'); b.dataset.help = '1';
           const close = iconBtn('close', 'Close the command list', () => { notes.splice(notes.indexOf(m), 1); draw(); }); close.classList.add('ms-help-close');
           const list = K.el('div', 'ms-help-list'); list.setAttribute('role', 'list');
+          if (WINDOW) { const keysHead = K.L('KEYS', 'hint'); keysHead.classList.add('ms-cmd-group'); const keyRow = (k, say0) => { const r0 = K.el('div', 'ms-cmd ms-key'); const kk = K.el('span', 'ms-cmd-key'); put(kk, K.L(k)); put(r0, kk, K.el('span', 'sui-text-tiny sx-body-text ms-cmd-say', say0)); return r0; };
+            list.ms_keys = [keysHead, keyRow('\u2318K', 'Find a room or a person'), keyRow('ESC', 'Close what is open'), keyRow('ALT \u2191 / \u2193', 'The room above / below'), keyRow('ALT SHIFT \u2193', 'The next room with unread')]; }
           put(list, ...commandRows(commandList(), { role: 'button', idp: 'h' + m.event_id.slice(2) + '-', pick: x => { comp.field.value = x.c + (x.arg ? ' ' : ''); comp.field.dispatchEvent(new Event('input', { bubbles: true })); comp.field.focus(); } }));
+          if (list.ms_keys) put(list, ...list.ms_keys);
           put(b, css(K.tight(K.L('ONLY YOU SEE THIS', 'hint'), K.sp(), close), { minHeight: '12px' }), list);
           return b;
         }
@@ -1703,7 +1775,9 @@
       /* (What it carries is drawn first: the rows decide whether its words are drawn at all.) */
       const { quote, out } = extras(m, wide), shown = m.mxc ? out.shift() : null;
       /* A message that is only ids is said by its rows alone (a bare id's body is not drawn). */
-      let text = m.ping || (m.mxc && !said) || ((m.sim || m.invite || (m.power_ask && m.power_ask.kind === 'ask')) && room) || (m.kind !== 'emote' && cards.bare(m)) ? null : K.T(body || '');
+      /* (C · Focus) A rally says its caller's words over its sign-up sheet. */
+      const rallyWords = WINDOW && m.ping && m.ping.kind === 'rally' && room && String(m.ping.note || '').trim();
+      let text = rallyWords ? K.T(K.gramsIn(String(m.ping.note).trim(), { exact: true })) : m.ping || (m.mxc && !said) || ((m.sim || m.invite || (m.power_ask && m.power_ask.kind === 'ask')) && room) || (m.kind !== 'emote' && cards.bare(m)) ? null : K.T(body || '');
       /* The words in the reading face, as typed, at a size meant for reading, in a block no wider than a line reads. */
       if (text) text.classList.add('ms-prose');
       if (text && m.kind === 'notice') text.style.color = 'var(--text-hint)';
@@ -1736,22 +1810,16 @@
         /* The author by side: you in the accent, a rival red, everyone else ours. */
         /* A name is never cut: it wraps between its words; its tag and the time sit beside it, where the eye already is. */
         /* (Your own name opens the menu too: PROFILE · PLANET · FLEET.) */
-        const author = m.self ? (PLAYER_ID.test(pid || '') ? (a => { a.classList.add('ms-author'); put(a, K.L('YOU', 'accent')); a.title = 'YOU'; a.setAttribute('aria-label', 'YOU, options'); personDoor(a, pid, 'YOU'); return a; })(Object.assign(K.el('a'), { href: '#' })) : el1('YOU', 'accent')) : (n => { n.classList.remove('el'); n.classList.add('ms-wrap', 'ms-author'); if (n.firstChild && n.firstChild.classList) { n.firstChild.classList.remove('el'); n.firstChild.classList.add('ms-wrap'); } return n; })(who(m.sender_name || m.sender, pid, authorTone(m, pid)));
+        const author = m.self ? (PLAYER_ID.test(pid || '') ? (a => { a.classList.add('ms-author'); put(a, K.L(K.up(nameOf(m.sender_name || hub.selfName || speaker().name || 'YOU', pid, true)), 'primary')); a.title = 'YOU'; a.setAttribute('aria-label', 'YOU, options'); personDoor(a, pid, 'YOU'); return a; })(Object.assign(K.el('a'), { href: '#' })) : el1(K.up(m.sender_name || hub.selfName || 'YOU'), 'primary')) : (n => { n.classList.remove('el'); n.classList.add('ms-wrap', 'ms-author'); if (n.firstChild && n.firstChild.classList) { n.firstChild.classList.remove('el'); n.firstChild.classList.add('ms-wrap'); } return n; })(who(m.sender_name || m.sender, pid, authorTone(m, pid)));
         const time = K.el('span', 'sui-text-tiny ms-time', hhmm(m.ts)); time.title = when(m.ts) === hhmm(m.ts) ? hhmm(m.ts) : when(m.ts) + ' · ' + hhmm(m.ts);
         const head = K.el('div', 'ms-head');
-        put(head, author, !m.self && m.sender_tag && !hide.on ? (l => { l.classList.add('ms-tag'); return l; })(K.L(K.up(m.sender_tag), 'hint')) : null, m.admin ? K.L('ADMIN', 'hint') : null,
-          time, m.edited ? K.L('EDITED', 'hint') : null, m.mentions_me ? K.L('NAMED YOU', 'warning') : null);
+        /* NAME · tag · time in tertiary · EDITED · NAMED YOU (yellow): the name in LABEL, the rest in META. It wraps whole
+           between its pieces; nothing in it steps down a size (design language, 2026-12-21). */
+        const meta = (text, cls, t) => { const l = K.L(text, t || null); l.classList.add('mw-meta-l', cls); return l; };
+        put(head, author, !m.self && m.sender_tag && !hide.on ? meta(K.up(m.sender_tag), 'ms-tag', 'disabled') : null, m.admin ? meta('ADMIN', 'ms-tag', 'disabled') : null,
+          time, m.edited ? meta('EDITED', 'ms-edit-word', 'disabled') : null, m.mentions_me ? meta('NAMED YOU', 'ms-named-word', 'warning') : null);
         put(words, head);
-        /* The author stays whole on one line (R6-3): when the line is too narrow, the name steps down a size, then the
-           rank tag goes to the name's title, then the time and the rest drop under the name; only then may it break. */
         if (m.sender_tag && !m.self && !hide.on) author.title = (author.title || K.up(whoOf(m))) + ' [' + K.up(m.sender_tag) + ']';
-        if (window.ChatCards && window.ChatCards.fitDown) window.ChatCards.fitDown(head, ['ms-head-small', 'ms-head-notag', 'ms-head-stack'], h => {
-          const lab = (h.firstChild && h.firstChild.classList && h.firstChild.classList.contains('sui-text-label')) ? h.firstChild : h.firstChild && h.firstChild.querySelector ? h.firstChild.querySelector('.sui-text-label') || h.firstChild : null;
-          if (!lab) return false;
-          const id = lab.querySelector('.sx-id') || lab;
-          const f = h.firstChild.getBoundingClientRect(), l = h.lastChild.getBoundingClientRect();
-          return window.ChatCards.tallerThan(id, 1) || id.scrollWidth > h.clientWidth + 1 || (h.lastChild !== h.firstChild && !h.classList.contains('ms-head-stack') && l.top >= f.bottom - 1);
-        });
       }
       /* A later line that was edited says so after its words (the first line says it in its head). */
       if (run && m.edited) put(text || words, K.el('span', 'sui-text-tiny ms-edited', 'EDITED'));
@@ -1817,7 +1885,7 @@
         out.push(m);
       }
       for (const m of out) m.replies = tally.get(m.event_id) || null;
-      return out.concat(notes).sort((a, b) => a.ts - b.ts);
+      return out.concat(notes, o.thread ? [] : plays).sort((a, b) => a.ts - b.ts);
     }
     /* C3: who is writing, in its own slot between the log and the line: the slot keeps its height whether anyone is
        writing or not, so the log never moves when someone starts or stops. */
@@ -1840,15 +1908,43 @@
     }
     /* Where a result belongs (r3 M6): a guild channel, and the direct conversation with the other side of that raid. */
     const shareHere = res => !!room && (room.section === 'local' || (room.section === 'direct' && !!res && [res.attacker, res.defender].includes(room.player_id)));
+    /* TELL #ROOM: o = { key, kind, parts (the play line's parts, as playLine takes them), text (the emote's words) }. */
+    function offer(o) {
+      if (!o || !o.text || o.thread || !joined()) return;
+      tellOffer = o; paintShare();
+      /* (An act was just taken: the window reads what is live again — the pinned raid, the rally's answers.) */
+      try { if (window.MessagesWindow && window.MessagesWindow.acted) window.MessagesWindow.acted(); } catch (e) { /* the window reads again on its own minute */ }
+    }
+    function tellStrip(o) {
+      const s0 = K.el('div', 'cc-share ms-tell'), words = K.el('div', 'cc-share-words'), acts = K.el('div', 'cc-share-acts'), status = K.el('div', 'cc-share-status');
+      s0.setAttribute('role', 'group'); s0.setAttribute('aria-label', 'Tell ' + roomName(room) + ': ' + o.parts.map(p => p[0]).filter(Boolean).join(' '));
+      s0.dataset.tell = o.key || o.kind || 'act';
+      const line0 = playLine(o.kind, o.parts); const art = line0.firstChild, sentence = line0.lastChild;
+      art.classList.add('cc-tile'); put(words, sentence, status);
+      /* (On a narrow window the verb is TELL alone — the room on its name — so the play line keeps the row.) */
+      const go = K.link(window.innerWidth < 1500 ? 'TELL' : 'TELL ' + roomName(room), () => {
+        if (go.hasAttribute('aria-disabled')) return;
+        K.disable(go, true); s0.dataset.state = 'sending';
+        Promise.resolve(submit(o.text, 'emote')).then(() => { tellOffer = null; shareSlot.replaceChildren(); delete shareSlot.dataset.key; paintShare(); },
+          e => { K.disable(go, false); delete s0.dataset.state; fill(status, K.L(K.up(say(e)).slice(0, 120), 'destructive')); });
+      });
+      go.dataset.act = 'tell'; go.setAttribute('aria-label', 'Tell ' + roomName(room));
+      const x = iconBtn('close', 'Let it go', () => { tellOffer = null; shareSlot.replaceChildren(); delete shareSlot.dataset.key; paintShare(); }); x.dataset.act = 'dismiss';
+      put(acts, go, x); put(s0, art, words, acts);
+      return s0;
+    }
     function paintShare() {
+      if (tellOffer && !o.thread && joined()) { const k = 'tell:' + (tellOffer.key || tellOffer.text); if (shareSlot.dataset.key !== k) { shareSlot.dataset.key = k; fill(shareSlot, tellStrip(tellOffer)); } return; }
       const ask = ++shareAsk;
-      if (o.thread || !joined() || !cards || typeof cards.report !== 'function' || !window.ChatCards || typeof window.ChatCards.shareStrip !== 'function') { shareSlot.replaceChildren(); delete shareSlot.dataset.key; return; }
+      /* (While a raid is on you, an old result waits: the live raid has the room's height. An act's TELL still shows.) */
+      const busy = WINDOW && window.MessagesWindow && typeof window.MessagesWindow.raidOnYou === 'function' && window.MessagesWindow.raidOnYou();
+      if (busy || o.thread || !joined() || !cards || typeof cards.report !== 'function' || !window.ChatCards || typeof window.ChatCards.shareStrip !== 'function') { if (shareSlot.dataset.state !== 'sending') { shareSlot.replaceChildren(); delete shareSlot.dataset.key; } return; }
       Promise.resolve().then(() => cards.report()).then(res => {
         if (!alive() || ask !== shareAsk) return;
         if (!res || shared.has(res.key) || !shareHere(res)) { if (shareSlot.dataset.state !== 'sending') { shareSlot.replaceChildren(); delete shareSlot.dataset.key; } return; }
         if (shareSlot.dataset.key === res.key && shareSlot.firstChild) return;
         shareSlot.dataset.key = res.key; delete shareSlot.dataset.state;
-        fill(shareSlot, window.ChatCards.shareStrip(res, {
+        fill(shareSlot, window.ChatCards.shareStrip(res, { roomName: roomName(room),
           /* Shared once is shared: it is not offered again in any room (as a dismissed one is not). */
           onShare: frame => { shareSlot.dataset.state = 'sending'; return S.postObjectMessage({ network: net, room, current: alive, ping: frame }).then(r => {
             shared.add(res.key); if (cards.dismiss) cards.dismiss(res); delete shareSlot.dataset.state;
@@ -1909,6 +2005,7 @@
         /* Who has read your last line is said in a direct conversation only: in a channel it is noise (owner, 2026-12-18). */
         if (room && room.section === 'direct' && seen && last && seen.event_id === last.event_id && seen.names && seen.names.length) put(list, el1('SEEN BY ' + K.up(seen.names.slice(0, 3).map(n => nameOf(n)).join(', ')) + (seen.names.length > 3 ? ' +' + (seen.names.length - 3) : ''), 'hint'));
       }
+      if (state !== 'reading' && state !== 'failed') primed = true;
       paintTyping();
       if (landing && placeNew()) { /* held on the NEW line */ }
       else if (stick) list.scrollTop = list.scrollHeight;
@@ -2070,6 +2167,8 @@
       go.replaceChildren(dotted(plan.split(' \u00b7 '), null)); go.setAttribute('aria-label', plan);
       async function send() {
         if (!frame || p.busy) return;
+        /* (C · Focus) One power path: NEED POWER is the same answerable ask as /power (guild-mates ADD to it). */
+        if (WINDOW && frame.kind === 'need_power') { pinging = null; drawPing(); return void ES.askPower(0); }
         p.busy = true; K.disable(go, true); fill(status, K.loading('SENDING'));
         try {
           await S.postObjectMessage({ network: net, room, current: alive, ping: { kind: frame.kind, subject: frame.subject, refs: frame.refs, note: (p.note || '').trim() } });
@@ -2420,7 +2519,12 @@
     return { node: box, focus: () => comp.field.focus(), cards: () => cards, msgs: () => msgs, ping: () => { if (pinging) { pinging = null; drawPing(); comp.field.focus(); } else openPing(null, ''); }, room: () => room,
       /* A draft handed over from elsewhere in the app: it lands in the field, after what is already written, and is never sent. */
       draft: text => { const v = comp.field.value; comp.field.value = (v ? v.replace(/\s*$/, '') + ' ' : '') + String(text || '') + ' '; comp.field.focus(); },
-      attach: id => comp.attach(id), destroy() { typingStop(); dead = true; stop(); hub.viewing.delete(box); if (grow) grow.disconnect(); } };
+      attach: id => comp.attach(id), offer, share: () => paintShare(),
+      /* (Play lines handed in while the room is first opening land with it, unanimated; later ones fade in as new.) */
+      plays: list => { plays = Array.isArray(list) ? list : []; if (Date.now() - openedAt < 4000) for (const p of plays) drew.add(p.event_id); if (state !== 'reading') draw(); },
+      /* The log brought to one message (the pinned raid card's SEE RALLY): in view, held there. */
+      goEvent: id => { const n = list.querySelector('[data-event="' + String(id).replace(/["\\]/g, '') + '"]'); if (!n) return false; pinned = false; landing = null; try { n.scrollIntoView({ block: 'center' }); } catch (e) { /* no scrolling here */ } n.classList.remove('ms-new'); void n.offsetWidth; n.classList.add('ms-new'); return true; },
+      destroy() { typingStop(); dead = true; stop(); hub.viewing.delete(box); if (grow) grow.disconnect(); } };
   }
 
   /* "Messages about <object>": where that is talked about, and the object itself ready on the line.
@@ -2465,7 +2569,9 @@
       if (!/^1-\d{1,9}$/.test(pid)) throw Error('Invalid player ID.');
       let room = hub.rooms.find(r => r.section === 'direct' && r.joined && r.player_id === pid) || null;
       await refsFor([pid]);
-      const card = (hub.refs.get(pid) || {}).card, name = (room && room.name) || (card && card.title) || pid;
+      /* (A DM opened from a name says that name: the card's, else the name the room or the people list taught us, never
+         the bare id while a name is known.) */
+      const card = (hub.refs.get(pid) || {}).card, name = (room && room.name) || (card && card.title) || playerNames.get(pid) || pid;
       return { room, playerId: pid, name, card, ensure: async () => {
         if (room) return room;
         const r = await S.commsDirect({ network: net, player: pid });
@@ -2630,7 +2736,7 @@
       who0.classList.add('ms-who');
       /* The name steps down a size before the name block would drop under the portrait (measured, never counted). */
       if (window.ChatCards && window.ChatCards.fitDown) window.ChatCards.fitDown(who0, ['ms-who-small'], n => { const a = n.firstChild, b = n.lastChild; return !!a && !!b && a !== b && b.offsetTop > a.offsetTop + 4; });
-      if (hub.known && presenceOf(pid)) { const st0 = presenceOf(pid), l = css(K.tight(K.dot(st0), K.L(st0 === 'here' ? 'HERE NOW' : seenText(pid), st0 === 'here' ? 'primary' : 'hint')), { gap: 'var(--spacing-xs)' }); l.dataset.seen = st0; put(who0.lastChild, l); }
+      if (hub.known && presenceOf(pid)) { const st0 = presenceOf(pid), l = css(K.tight(K.dot(st0), K.L(st0 === 'here' ? 'HERE NOW' : seenText(pid), st0 === 'here' && !WINDOW ? 'primary' : 'hint')), { gap: 'var(--spacing-xs)' }); l.dataset.seen = st0; put(who0.lastChild, l); }
       const s = K.sec('DIRECT', who0);
       /* A rival is said in their colour, with the word. */
       if (rival(pid)) {
@@ -2643,7 +2749,9 @@
       /* Then ONE stack of their acts (SEND ALPHA, ADD POWER, INVITE, CHALLENGE, GAME PROFILE). */
       const named = nameOf([card && card.title, room && room.name].find(n => n && n !== pid) || pid, pid);
       /* (Then the window's own sections that follow the acts: what the two of you have done to each other.) */
-      put(side, s, personDo(pid, named, card), tail ? tail() : null);
+      /* (C · Focus: in the window the card, then what is between you, then their acts.) */
+      if (WINDOW) { s.dataset.direct = '1'; put(side, s, tail ? tail() : null, personDo(pid, named, card)); }
+      else put(side, s, personDo(pid, named, card), tail ? tail() : null);
       if (!card) refsFor([pid]).then(n => { if (n && ctx.alive()) sideColumn(ctx, side, room, target, view, top, tail); });
       return;
     }
@@ -2661,7 +2769,7 @@
       const all = (r && r.members) || [], on = all.filter(m => m.presence && m.presence.state !== 'offline');
       learnAll(all);
       here.firstChild.textContent = hub.known ? 'HERE · ' + K.num(on.length) : 'PEOPLE · ' + K.num(all.length);
-      fill(here.lastChild, ...(hub.known ? on : all).slice(0, 6).map(m => { const pid = m.player_id || pidOf(m.user_id); return css(K.tight(m.is_self ? pp(pid, m.pfp_attrs, 16) : face(pid, m.pfp_attrs, 16, m.name), hub.known ? K.dot(m.presence.state === 'online' ? 'here' : 'away') : null, m.is_self ? (l => { l.classList.add('ms-name'); return l; })(wrap1(K.up(m.name), 'accent')) : (a => { a.classList.remove('el'); a.classList.add('ms-wrap', 'ms-name'); if (a.firstChild && a.firstChild.classList) a.firstChild.classList.add('ms-wrap'); return a; })(who(m.name, pid)), K.L(m.is_self ? 'YOU' : hide.on ? '' : K.up(m.tag || ''), 'hint')), { minHeight: '18px', alignItems: 'flex-start' }); }),
+      fill(here.lastChild, ...(hub.known ? on : all).slice(0, 6).map(m => { const pid = m.player_id || pidOf(m.user_id); return css(K.tight(m.is_self ? pp(pid, m.pfp_attrs, 16) : face(pid, m.pfp_attrs, 16, m.name), hub.known ? K.dot(m.presence.state === 'online' ? 'here' : 'away') : null, m.is_self ? (l => { l.classList.add('ms-name'); return l; })(wrap1(K.up(m.name), 'primary')) : (a => { a.classList.remove('el'); a.classList.add('ms-wrap', 'ms-name'); if (a.firstChild && a.firstChild.classList) a.firstChild.classList.add('ms-wrap'); return a; })(who(m.name, pid)), K.L(m.is_self ? 'YOU' : hide.on ? '' : K.up(m.tag || ''), 'hint')), { minHeight: '18px', alignItems: 'flex-start' }); }),
         (hub.known ? on : all).length ? null : K.empty('NOBODY HERE NOW'), K.tight(K.link('ALL ' + K.num(all.length), () => Shell.go(roomHash(room, 'manage')))));
     }).catch(e => { if (ctx.alive() && here.isConnected) fill(here.lastChild, K.failed(e)); });
     if ((room.pinned || []).length) memo.pins.then(r => {
@@ -3045,7 +3153,10 @@
     conversation, entering, resolve, opening, invitation, sideColumn, person, manageView, newView, browseView, peopleView, searchView, identityView, connectionView,
     speakRows, identities, roomName, roomHash, named, aboutOf, objectOf, objectName, quietOf, listed, liveOf, heardAt, talkAt, presenceOf, seenText,
     speaker, mineId, sideOf, sideTone, nameOf, idText, pp, face, who, el1, wrap1, iconBtn, line, divider, reading, refTitle, planetSaid, guildOf, homeRoom, twins, unreadTotal, routeOf,
-    hidden: () => hide.on, say, enc, STALE_MS, QUIET_KEY,
+    hidden: () => hide.on, say, enc, STALE_MS, QUIET_KEY, cue, hhmm, playLine, learnAll,
+    /* A face for a display name (a rally's answers are names): the player the window has seen under it. */
+    faceOfName: name => { const pid = hide.byName.get(String(name || '').toLowerCase()); return pid ? { pid, attrs: faces.get(pid) || null } : null; },
+    nameFor: pid => playerNames.get(pid) || (((hub.refs.get(pid) || {}).card || {}).title) || '',
     /* How often a rival attacked one of yours (the war lists' grudges), for BETWEEN YOU. */
     whole,
     hitsBy: pid => (rivals.attacks && rivals.attacks.get(pid)) || 0,

@@ -36,23 +36,25 @@ const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
 const field = w => $(w, '.mw-talk input[aria-label="Message"]');
 const type = async (w, text, ms = 250) => { const f = field(w); f.value = text; f.dispatchEvent(new w.Event('input', { bubbles: true })); await key(w, f, 'Enter', {}, ms); };
 const W = { w_scene: true };
+/* (The busy scene without the raid on you: an old result's strip waits while a raid is on you — C · Focus.) */
+const WS = { w_scene: true, mcp_raids: { raids: [] } };
 const QUIET = { mcp_raids: { raids: [] }, mcp_power_ask_state: { mine: null, answerable: [] } };
 
 /* ── A1 · NOW in a guild channel (W2: compact side rows, three on show, one fight one row) ─────────────────── */
 {
   const w = await win({ hash: room('guild'), fix: W, ms: 300 });
   const rows = $$(w, '.mw-ctx [data-now] .mw-nowrow');
-  check('A1 NOW: most urgent first — the raid on you, the open rally, the power ask, your own raid, the contest (W2 H1: the raid the rally answers is the rally\'s row)', rows.map(r => r.dataset.now).join(' ') === 'raid rally power_ask raid contest' && !$(w, '.mw-ctx [data-now] [data-raid="2-61"]'), rows.map(r => r.dataset.now).join(' '));
+  check('A1 NOW (C · Focus: the slide-over\'s): most urgent first — the open rally, the raid on a guild-mate, the power ask, your own raid, the contest; the raid on you is pinned over the log instead (W2 H1: the raid the rally answers is the rally\'s row)', rows.map(r => r.dataset.now).join(' ') === 'rally raid power_ask raid contest' && !$(w, '.mw-ctx [data-now] [data-raid="2-223"]') && !!$(w, '.mw-talk [data-pin="2-223"]'), rows.map(r => r.dataset.now).join(' '));
   check('W2 B3: three rows on show, then "+2 MORE" opens the rest in place', rows.filter(r => !r.hidden).length === 3 && words($(w, '.mw-ctx [data-now] .mw-now-more')) === '+2 MORE', rows.map(r => r.hidden ? 'h' : 'v').join(''));
   await click(w, $(w, '.mw-ctx [data-now] .mw-now-more'));
   check('…pressed, every row shows and the line says FEWER', rows.every(r => !r.hidden) && words($(w, '.mw-ctx [data-now] .mw-now-more')) === 'FEWER' && $(w, '.mw-ctx [data-now] .mw-now-more').getAttribute('aria-expanded') === 'true');
   const rally = $(w, '.mw-ctx [data-now] .cc-now[data-kind="rally"]');
-  check('W2 B2: the rally row is named by the planet it defends alone (no "RALLY ·" on the name); RALLY leads its reading', !!rally && words(rally.querySelector('.cc-side-name')) === 'NEGA HALVOR' && /^RALLY · RAID 2-111085 · 2 ANSWERED$/.test(words(rally.querySelector('.cc-read'))), rally && words(rally));
-  check('W2 M15: with no plan read for you, the rally\'s verb is ANSWER (contributing), never the passive WATCH', words(rally.querySelector('.cc-side-verb')) === 'ANSWER' && rally.querySelector('.cc-side-verb').dataset.act === 'answer');
+  check('W2 B2: the rally row is named by the planet it defends alone (no "RALLY ·" on the name); RALLY leads its reading', !!rally && words(rally.querySelector('.cc-side-name')) === 'DOCKSIDE' && /^RALLY · COUNTER-RAID ON SALTMARSH · 9 ANSWERED$/.test(words(rally.querySelector('.cc-read'))), rally && words(rally));
+  check('C · Focus: one way to answer a rally — NOW\'s rally row says SEE RALLY (the sheet in the log), never the old ANSWER modal', words(rally.querySelector('.cc-side-verb')) === 'SEE RALLY' && rally.querySelector('.cc-side-verb').dataset.act === 'see-rally');
   check('W2 H2: one anatomy for every NOW row — art, name, reading, ONE verb said as a link, no menu door on any', rows.every(r => r.classList.contains('cc-now') && !!r.querySelector('.cc-tile') && !!r.querySelector('.cc-side-name') && !!r.querySelector('.cc-read') && r.querySelectorAll('.cc-side-verb').length === 1 && !r.querySelector('.cc-door')), rows.map(words).join(' | '));
   check('W2 B3: the side rows are not the log\'s: never measured by fitRows (no equal heights, no stacked verbs)', rows.every(r => !r.querySelector('.cc-row').style.minHeight && !r.querySelector('.cc-row-stack')));
   check('…the row: art beside two lines — the name with its verb at its right, the reading under them the row\'s width (CSS grid)', /\.cc-now > \.cc-row\.cc-side-row \{ display: grid; grid-template-columns: auto minmax\(0, 1fr\) auto;/.test(CSS) && /\.cc-now > \.cc-row\.cc-side-row > \.cc-main > \.cc-read \{ grid-row: 2; grid-column: 2 \/ span 2;/.test(CSS) && /\.cc-now > \.cc-row\.cc-side-row > \.cc-acts \{ grid-row: 1; grid-column: 3;/.test(CSS));
-  check('W2 B1: a reading\'s pieces wrap between pieces, never inside one (CSS)', /\.cc-now \.cc-read \.cc-glue, body\[data-window="messages"\] \.cc-now \.cc-read > \.sui-text-label \{ white-space: nowrap; \}/.test(CSS));
+  check('W2 B1 / C · Focus: a side row is a side list — its name and its reading are cut with … (whole on the title), never shrunk (CSS)', /\.cc-now > \.cc-row\.cc-side-row > \.cc-main > \.cc-read \{[^}]*white-space: nowrap; overflow: hidden; text-overflow: ellipsis; \}/.test(CSS) && /\.cc-now \.cc-side-name \{[^}]*text-overflow: ellipsis; \}/.test(CSS));
   check('…the column reads NOW, PINNED, HERE', $$(w, '.mw-ctx .mw-fit > .sx-sec').map(x => (x.dataset.now && 'now') || (x.dataset.people && 'here') || (/^PINNED/.test(words(x)) && 'pinned') || '?').join(' ') === 'now pinned here');
   const contest = $(w, '.mw-ctx [data-now] [data-now="contest"]');
   check('A1: Sector Blitz while one runs: SECTOR BLITZ · RANK 2 OF 3 · 3,800 POINTS, its verb OPEN (the standings)', !!contest && /RANK 2 OF 3 · 3,800 POINTS/.test(words(contest.querySelector('.cc-read'))) && words(contest.querySelector('.cc-side-verb')) === 'OPEN', contest && words(contest));
@@ -89,7 +91,7 @@ const QUIET = { mcp_raids: { raids: [] }, mcp_power_ask_state: { mine: null, ans
   const w = await win({ hash: room('crew'), fix: W, ms: 300 });
   const t = $(w, '.mw-head [data-topic]');
   check('A3: the topic drops its server\'s address ("PUBLIC CHAT FOR ORBITALHYDRO / CREW.OH.ENERGY"), then says how many are here', words(t) === 'PUBLIC CHAT FOR ORBITALHYDRO · 4 HERE', words(t));
-  check('…at the side column\'s reading size, never the chrome\'s smallest (CSS)', /\.mw-head \.mw-topic\.mw-topic \{ font-size: var\(--mw-name\);/.test(CSS));
+  check('…in META (the hint colour) under the pane\'s TITLE (CSS)', /\.mw-head \.mw-topic \{ display: block; max-width: 100%; color: var\(--text-hint\);/.test(CSS) && !!$(w, '.mw-head [data-topic].sui-text-tiny'));
   const clean = w.MessagesWindow.cleanTopic;
   check('A3: links, servers and room addresses go; words with dots stay', clean('See https://x.test/rules first') === 'See first' && clean('Ops #ops:matrix.oh.test') === 'Ops' && clean('v0.3 notes · Dockside. Bring water.') === 'v0.3 notes · Dockside. Bring water.', [clean('See https://x.test/rules first'), clean('Ops #ops:matrix.oh.test'), clean('v0.3 notes · Dockside. Bring water.')].join(' | '));
   const n = await win({ hash: room('wing'), ms: 250 });
@@ -108,21 +110,21 @@ const QUIET = { mcp_raids: { raids: [] }, mcp_power_ask_state: { mine: null, ans
 
 /* ── B1 · the SHARE strip above the line · B2 · /report ────────────────────────────────────────────────────── */
 {
-  const w = await win({ hash: room('crew'), fix: W, ms: 350 });
+  const w = await win({ hash: room('crew'), fix: WS, ms: 350 });
   const strip = $(w, '.mw-talk .ms-share .cc-share'), line = field(w).closest('.bx');
-  check('B1: your raid that finished in the last hour waits above the line as one strip (RAID ON SALTMARSH · WON), never inside the line', !!strip && /RAID ON SALTMARSH/.test(words(strip)) && /WON/.test(words(strip)) && !line.contains(strip) && !!strip.closest('.ms-share').nextElementSibling && strip.closest('.ms-share').nextElementSibling.classList.contains('ms-typing'), strip ? words(strip) : 'none');
+  check('B1: your raid that finished in the last hour waits above the line as one strip (RAID ON GULLROCK · WON), never inside the line', !!strip && /RAID ON GULLROCK/.test(words(strip)) && /WON/.test(words(strip)) && !line.contains(strip) && !!strip.closest('.ms-share').nextElementSibling && strip.closest('.ms-share').nextElementSibling.classList.contains('ms-typing'), strip ? words(strip) : 'none');
   await click(w, strip.querySelector('[data-act="share"]'), 150);
   const post = last(w, 'matrix_ping_post');
-  check('…SHARE posts the raid\'s own frame (a STATUS ping naming the raid, no prose) and the strip goes', !!post && post.args.kind === 'status' && (post.args.refs || []).some(r => r.kind === 'raid' && r.id === '2-9040') && !$(w, '.mw-talk .ms-share .cc-share'), JSON.stringify(post && post.args));
-  const v = await win({ hash: room('crew'), fix: W, ms: 350 });
+  check('…SHARE posts the raid\'s own frame (a STATUS ping naming the raid, no prose) and the strip goes', !!post && post.args.kind === 'status' && (post.args.refs || []).some(r => r.kind === 'raid' && r.id === '2-9041') && !$(w, '.mw-talk .ms-share .cc-share'), JSON.stringify(post && post.args));
+  const v = await win({ hash: room('crew'), fix: WS, ms: 350 });
   await click(v, $(v, '.mw-talk .ms-share [data-act="dismiss"]'), 150);
   check('…the close door dismisses that result (gone, nothing posted)', !$(v, '.mw-talk .ms-share .cc-share') && !calls(v, 'matrix_ping_post').length);
-  const d = await win({ hash: '#comms/dm/1-88', fix: W, ms: 350 });
+  const d = await win({ hash: '#comms/dm/1-88', fix: WS, ms: 350 });
   check('B1: the strip shows in a direct conversation too (a report to a friend)', !!$(d, '.mw-talk .ms-share .cc-share'));
-  const r = await win({ hash: room('crew'), fix: W, ms: 350 });
-  await type(r, '/report saltmarsh');
+  const r = await win({ hash: room('crew'), fix: WS, ms: 350 });
+  await type(r, '/report gullrock');
   const rp = last(r, 'matrix_ping_post');
-  check('B2: /report <planet> posts that result\'s card the same way', !!rp && (rp.args.refs || []).some(x => x.kind === 'raid' && x.id === '2-9040'), JSON.stringify(rp && rp.args));
+  check('B2: /report <planet> posts that result\'s card the same way', !!rp && (rp.args.refs || []).some(x => x.kind === 'raid' && x.id === '2-9041'), JSON.stringify(rp && rp.args));
   await type(r, '/share nowhere');
   check('…/share is its alias; naming nothing it knows says so and posts nothing', calls(r, 'matrix_ping_post').length === 1 && /No result naming nowhere/i.test(words($(r, '.mw-talk .ms-log'))), words($(r, '.mw-talk .ms-log')).slice(-120));
   const f = field(r); f.value = '/'; f.dispatchEvent(new r.Event('input', { bubbles: true })); await settle(r, 60);
@@ -144,7 +146,7 @@ const QUIET = { mcp_raids: { raids: [] }, mcp_power_ask_state: { mine: null, ans
   check('…someone writing is said there ("TERN IS WRITING") without drawing the log again (the timeline never moves)', slot.dataset.typing === '1' && words(slot) === 'TERN IS WRITING' && log.firstElementChild === firstLine, words(slot));
   w.__EMIT__('matrix::typing', { guild_id: '0-1', room_id: rid('guild'), names: ['Tern', 'Ilex', 'Wren'] }); await settle(w, 40);
   check('…several: two named, the rest counted', words(slot) === 'TERN, ILEX +1 ARE WRITING', words(slot));
-  check('…the slot keeps its height whether anyone writes (CSS)', /\.ms-typing \{ flex: none; justify-content: center; min-height: calc\(20 \* var\(--mw-px\)\);/.test(CSS) && /\.ms-typing > \.ms-typing-none \{ visibility: hidden; \}/.test(CSS));
+  check('…the slot keeps its height whether anyone writes (CSS)', /\.ms-typing \{ flex: none; justify-content: center; min-height: var\(--mw-label-lh\);/.test(CSS) && /\.ms-typing > \.ms-typing-none \{ visibility: hidden; \}/.test(CSS));
 }
 
 /* ── D1 · the quick switcher · D2 · Alt+arrows and Escape ──────────────────────────────────────────────────── */
@@ -233,15 +235,16 @@ const QUIET = { mcp_raids: { raids: [] }, mcp_power_ask_state: { mine: null, ans
 {
   const w = await win({ hash: room('guild'), fix: W, ms: 300 });
   const here = $(w, '.mw-ctx [data-people]');
-  check('W2 M1: HERE counts who is online (4), the away are their own count (1 AWAY), and the head says the same number', /^HERE · 4/.test(words(here)) && /1 AWAY/.test(words(here)) && / · 4 HERE$/.test(words($(w, '.mw-head [data-topic]'))), words(here) + ' / ' + words($(w, '.mw-head [data-topic]')));
+  check('W2 M1 / C · Focus: one count for the room — HERE counts who is online (8), the away are their own count (1 AWAY); the head\'s topic and its PEOPLE act say the same number', /^HERE · 8/.test(words(here)) && /1 AWAY/.test(words(here)) && / · 8 HERE$/.test(words($(w, '.mw-head [data-topic]'))) && $(w, '.mw-head .mw-act-fold .mw-act-n').dataset.count === '8', words(here) + ' / ' + words($(w, '.mw-head [data-topic]')));
   const face = $(w, '[data-nick="1-61"] a[data-dossier]:not(.ms-wrap)');
   check('W2 M3: one tab stop per person in HERE — the face is out of the tab order and hidden from readers, the name is the door', !!face && face.tabIndex === -1 && face.getAttribute('aria-hidden') === 'true' && !!$(w, '[data-nick="1-61"] a.ms-wrap[aria-haspopup="menu"]'));
   check('W2 L4: the away dot is hollow grey (yellow means our own trouble) (CSS)', /\.mw-frame \.dot\.sx-away \{ background: none; border-color: var\(--text-hint\); \}/.test(CSS));
   check('W2 L3: PINNED\'s GO says where it goes', /^Go to TERN's pinned message$/.test(($$(w, '.mw-ctx a').find(a => a.textContent === 'GO') || { getAttribute: () => '' }).getAttribute('aria-label')));
-  check('W2 M12: the head\'s topic is in the body colour (contrast at least 4.5:1 on the teal head) (CSS)', /\.mw-head \.mw-topic\.mw-topic \{[^}]*color: var\(--text-body\);/.test(CSS));
-  check('W2 M13: at 1440 and below the room list is the narrower column (200) and the war room the wider (232); 256 for the war room above (CSS)', /@media \(min-width: 1152px\) and \(max-width: 1499px\) \{ body\[data-window="messages"\] \.mw-frame\.mw-roomy \.mw-list \{ width: 200px; \} body\[data-window="messages"\] \.mw-frame\.mw-roomy \.mw-ctx \{ width: 232px; \} \}/.test(CSS) && /@media \(min-width: 1500px\) \{ body\[data-window="messages"\] \.mw-frame\.mw-roomy \.mw-ctx \{ width: 256px; \} \}/.test(CSS));
-  check('W2 M11: a sender name that wraps keeps its time on the last line of the name (one flow), never a line of its own (CSS)', /\.ms-head\.ms-head-stack \{ display: block; \}/.test(CSS) && /\.ms-head\.ms-head-stack > \* \{ display: inline;/.test(CSS));
-  const lh = $$(w, '.mw-ctx [data-nick] .ms-w').map(n => n.textContent);
+  check('W2 M12 / C · Focus: the head is no filled box — no fill, one 2-px rule under it; its topic in the hint colour (CSS)', /\.sui-screen-nav\.mw-head \{[^}]*background: none; border: 0; border-bottom: var\(--mw-rule\) solid var\(--border-subtle\);/.test(CSS) && /\.mw-head \.mw-topic \{[^}]*color: var\(--text-hint\)/.test(CSS));
+  check('W2 M13 / C · Focus: the room list keeps 18 names\' width in screen px at every size (240–368), the slide-over 320–432 (CSS)', /\.mw-list \{ width: clamp\(calc\(240 \* var\(--mw-px\)\), calc\(26vw \/ var\(--sx-scale\)\), calc\(368 \* var\(--mw-px\)\)\); \}/.test(CSS) && /\.mw-frame\.mw-over \.mw-ctx \{[^}]*width: clamp\(calc\(320 \* var\(--mw-px\)\), calc\(28vw \/ var\(--sx-scale\)\), calc\(432 \* var\(--mw-px\)\)\);/.test(CSS));
+  check('W2 M11 / C · Focus: a sender line wraps whole between its pieces (name, tag, time) — no step classes (CSS)', /\.ms-head \{ display: flex; flex-wrap: wrap; align-items: baseline;/.test(CSS) && !/ms-head-stack/.test(CSS));
+  const w2 = await win({ hash: room('guild'), ms: 300 });
+  const lh = $$(w2, '.mw-ctx [data-nick] .ms-w').map(n => n.textContent);
   check('W2 B2: a name with a hyphen is one unbreakable piece wherever names are drawn (LORRAINE-HAMILTON in HERE)', lh.includes('LORRAINE-HAMILTON') && /\.ms-w \{ white-space: nowrap; \}/.test(CSS), lh.join(','));
   /* M10: equal heights only within one message's chips */
   const cc = read('frontend/console/chat-cards.js');
@@ -278,14 +281,14 @@ const QUIET = { mcp_raids: { raids: [] }, mcp_power_ask_state: { mine: null, ans
   /* M6 + M7: SHARE where it belongs; shared once, offered nowhere; the card lands at once. */
   const t = await win({ hash: '#comms/dm/1-61', fix: W, ms: 350 });
   check('W2 M6: the strip is not offered in a direct conversation with someone who was not in that raid (TERN)', !$(t, '.mw-talk .ms-share .cc-share'));
-  const w = await win({ hash: room('crew'), fix: W, ms: 350 });
+  const w = await win({ hash: room('crew'), fix: WS, ms: 350 });
   await click(w, $(w, '.mw-talk .ms-share [data-act="share"]'), 200);
   const echo = $(w, '.mw-talk .ms-log [data-event="$ping1"]');
-  check('W2 M7: SHARE puts the raid\'s card in the log at once (the posted event, before sync brings it back)', !!echo && /RAID ON SALTMARSH/.test(words(echo)), echo ? words(echo) : words($(w, '.mw-talk .ms-log')).slice(-200));
+  check('W2 M7: SHARE puts the raid\'s card in the log at once (the posted event, before sync brings it back)', !!echo && /RAID ON GULLROCK/.test(words(echo)), echo ? words(echo) : words($(w, '.mw-talk .ms-log')).slice(-200));
   w.location.hash = room('guild'); await settle(w, 300);
   check('W2 M6: shared once, it is offered in no other room', !$(w, '.mw-talk .ms-share .cc-share'));
   const cc = read('frontend/console/chat-cards.js');
-  check('W2 M7: while it posts, the strip says SHARING (shut)', /share\.textContent = 'SHARING'; s\.dataset\.state = 'sending';/.test(cc));
+  check('W2 M7: while it posts, the strip says SHARING (shut)', /word\('SHARING'\); s\.dataset\.state = 'sending';/.test(cc));
   check('W2 M6: the strip gives way while the "/" palette or a ping is open (CSS)', /\.ms-pinging > \.ms-share, body\[data-window="messages"\] \.ms-share:has\(~ \* \.ms-pal:not\(\[hidden\]\)\) \{ display: none; \}/.test(CSS));
 }
 {
@@ -295,7 +298,7 @@ const QUIET = { mcp_raids: { raids: [] }, mcp_power_ask_state: { mine: null, ans
   /* H5 at 1024: the toggle is named for what needs you */
   const w = await win({ hash: room('guild'), fix: W, ms: 300, before: w0 => { w0.matchMedia = q => ({ matches: /max-width: 1151px/.test(q), media: q, addEventListener() {}, removeEventListener() {} }); } });
   const fold = $(w, '.mw-head .mw-act-fold');
-  check('W2 H5: on a small window the column\'s toggle says NOW with a yellow count while something needs you there', !!fold && fold.querySelector('.mw-act-word').textContent === 'NOW' && fold.querySelector('.mw-fold-n.sui-mod-warning') && +fold.dataset.live >= 2, fold && fold.outerHTML.slice(0, 260));
+  check('W2 H5 / C · Focus: on a small window PEOPLE keeps its word and count (what is live is pinned and in the slide-over; its title says how many)', !!fold && fold.querySelector('.mw-act-word').textContent === 'PEOPLE' && !fold.querySelector('.mw-fold-n') && +fold.dataset.live >= 2 && / LIVE$/.test(fold.title) && !!$(w, '.mw-talk [data-pin="2-223"]'), fold && fold.outerHTML.slice(0, 260));
 }
 
 done();
