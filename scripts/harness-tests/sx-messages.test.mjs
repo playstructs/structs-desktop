@@ -293,12 +293,12 @@ const closeTicket = async w => { const b = ticket(w) && [...ticket(w).querySelec
   key(w, d.activeElement, 'Escape'); await settle(w, 30);
   /* runs of events */
   const four = ev(w, '$l12');
-  check('a run of four joins is one line', !!four && /^\/\/ 4 players joined\. \+ ?\d\d:\d\d$/.test(words(four)) && four.dataset.fold === '4' && !ev(w, '$l13'), words(four));
+  check('a run of four joins is one line', !!four && /^\/\/ 4 players joined\. \+ ?(\d\d:\d\d|YESTERDAY TO TODAY)$/.test(words(four)) && four.dataset.fold === '4' && !ev(w, '$l13'), words(four));
   await click(w, four);
   check('…pressing it names each', ['ILEX', 'SABLE', 'WREN', 'CHATRBOCKS'].every(n => new RegExp(n, 'i').test([...d.querySelectorAll('.tel-log .each')].map(words).join(' '))), [...d.querySelectorAll('.tel-log .each')].map(words).join(' | '));
   await click(w, ev(w, '$l12'));
   const mixed = () => ev(w, '$l1');
-  check('a mixed run is one line that says everything in it, folded', /^\/\/ OrbitalHydro Bot and Chatrbocks joined ?, OrbitalHydro Bot named the room “Dockside Watch” ?, OrbitalHydro Bot changed the topic ?\. \+ ?\d\d:\d\d$/.test(words(mixed())) && mixed().dataset.fold === '4' && mixed().getAttribute('aria-expanded') === 'false' && !ev(w, '$l2'), words(mixed()));
+  check('a mixed run is one line that says everything in it, folded', /^\/\/ OrbitalHydro Bot joined, named the channel “Dockside Watch” and changed the topic; Chatrbocks joined\. \+ ?(\d\d:\d\d|YESTERDAY TO TODAY)$/.test(words(mixed())) && mixed().dataset.fold === '4' && mixed().getAttribute('aria-expanded') === 'false' && !ev(w, '$l2'), words(mixed()));
   await click(w, mixed());
   check('…pressing it shows each line, pressing again folds them', d.querySelectorAll('.tel-log .each').length === 4 && d.querySelector('.tel-log [data-fold="4"]').getAttribute('aria-expanded') === 'true' && [...d.querySelectorAll('.tel-log .each')].some(n => /OrbitalHydro Bot changed the topic\./.test(words(n))), d.querySelectorAll('.tel-log .each').length + '');
   await click(w, d.querySelector('.tel-log [data-fold="4"]'));
@@ -323,7 +323,7 @@ const closeTicket = async w => { const b = ticket(w) && [...ticket(w).querySelec
   const plays = () => [...d.querySelectorAll('.tel-log > .tel-play')].map(words);
   /* The three joins and the leave are one run unless midnight falls between them (the fixture is stamped from now). */
   const wingT = w.__MSG__.T[rid('wing')].slice(0, 4), sameDay = new Set(wingT.map(m => new Date(m.ts).toDateString())).size === 1, all = plays().join(' | ');
-  check('people who joined one after another are one line, each named', sameDay ? /^\/\/ Ilex,? (and )?Sable,? and Wren joined ?, Sable left ?\. \+ ?\d\d:\d\d$/.test(plays()[0]) && ev(w, '$wj1').dataset.fold === '4' && !ev(w, '$wj2') : /Ilex/.test(all) && /Sable/.test(all) && /Wren/.test(all) && /Sable left/.test(all) && plays().length <= 4, all);
+  check('people who joined one after another are one line, each named', sameDay ? /^\/\/ Ilex and Wren joined; Sable joined and left\. \+ ?(\d\d:\d\d|YESTERDAY TO TODAY)$/.test(plays()[0]) && ev(w, '$wj1').dataset.fold === '4' && !ev(w, '$wj2') : /Ilex/.test(all) && /Sable/.test(all) && /Wren/.test(all) && /Sable (joined and )?left/.test(all) && plays().length <= 4, all);
   check('a list of three names reads as a sentence does ("Ilex, Sable and Wren joined, Sable left")', !sameDay || (!/ and \w+ and /.test(plays()[0]) && !/ ,/.test(plays()[0])), plays()[0]);
   check('one person coming or going is named, with the time', /^\/\/ Tern joined ?\. ?\d\d:\d\d$/.test(plays().at(-1)), all);
   check('no membership line is left without a name', !plays().some(x => /^\/\/ (joined|left)\b/.test(x)), all);

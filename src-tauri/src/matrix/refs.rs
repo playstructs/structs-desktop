@@ -446,21 +446,25 @@ fn fleet_card(id: &str, v: &Value) -> Value {
 }
 
 fn substation_card(id: &str, v: &Value) -> Value {
-    let grid = v.get("gridAttributes").unwrap_or(&Value::Null);
+    let f = crate::mcp::substations::figures(id, v);
+    let mut rows = vec![row("Capacity", format_power(f.usable_mw))];
+    if let Some(load) = f.load_mw {
+        rows.push(row("Load", format_power(load)));
+    }
+    rows.push(row("Each gets", format_power(f.share_mw as f64)));
+    rows.push(row("Connections", with_commas(f.connections as f64)));
     json!({
         "id": id, "kind": "substation", "icon": "icon-beacon",
-        "title": format!("Substation {}", id),
+        "title": f.name.unwrap_or_else(|| format!("Substation {}", id)),
         "subtitle": "Power distribution",
-        "rows": [
-            row("Capacity", format_power(num(grid.get("connectionCapacity")))),
-            row("Load", format_power(num(grid.get("load")))),
-            row("Connections", format!("{}", num(grid.get("connectionCount")) as i64)),
-        ],
-        "capacity_mw": num(grid.get("connectionCapacity")),
-        "load_mw": num(grid.get("load")),
-        "capacity_text": format_power(num(grid.get("connectionCapacity"))),
-        "load_text": format_power(num(grid.get("load"))),
-        "connections": num(grid.get("connectionCount")) as i64,
+        "rows": rows,
+        "capacity_mw": f.usable_mw,
+        "load_mw": f.load_mw,
+        "capacity_text": format_power(f.usable_mw),
+        "load_text": f.load_mw.map(format_power),
+        // No meter for a station with nothing to put out, or one not read.
+        "load_pct": f.load_mw.filter(|_| f.usable_mw > 0.0).map(|l| ((l / f.usable_mw * 100.0).round() as u64).to_string()),
+        "connections": f.connections,
     })
 }
 

@@ -212,7 +212,7 @@
         id, kind: 'player', tone: () => toneOf(sd()), art: () => face(id, c().pfp_attrs, 28), name: () => up(nameOf(c().title || id, id)),
         read: () => { const n = Number((g() || {}).attacks) || 0, p = presenceOf(id), tag = masked(id) ? '' : guildOf(c()); return n ? [['HIT YOU ' + K.num(n) + (n === 1 ? ' TIME' : ' TIMES')]] : [short() ? ['SHORT OF POWER', 'trouble'] : p === 'here' ? ['ON THE LINE', 'you'] : p === 'away' ? ['AWAY'] : null, tag ? [up(tag)] : null]; },
         verb: () => (self() ? null : ['MESSAGE', () => dm(id), 'Message ' + who()]),
-        rows: () => { const s = sd() === 'rival' && home() ? raidOn(home()) : null; return [rows(...T.readings(c(), id), g() && Number(g().attacks) > 0 ? irow('attacker', K.num(g().attacks), 'attacks on you', 'rival') : null, s && s.why ? irow('attention', 'RAIDABLE', s.why.toLowerCase(), 'you') : null)]; },
+        rows: () => { const s = sd() === 'rival' && home() ? raidOn(home()) : null; return [rows(...T.readings(c(), id), g() && Number(g().attacks) > 0 ? irow('attacker', K.num(g().attacks), Number(g().attacks) === 1 ? 'attack on you' : 'attacks on you', 'rival') : null, s && s.why ? irow('attention', 'RAIDABLE', s.why.toLowerCase(), 'you') : null)]; },
         plan: () => (self() ? null : short() && sd() !== 'rival' ? ['ADD POWER TO ' + up(who()), 'trouble', () => A.addPower(id, who())] : ['MESSAGE ' + up(who()), toneOf(sd()), () => dm(id)]),
         acts: () => (self() ? [] : [['SEND ALPHA', () => A.send(id, who()), 'Send Alpha to ' + who()], sd() === 'rival' ? ['CHALLENGE', () => S.challengePlayer(id)] : null, home() ? ['MAP', () => watch(home()), 'Show ' + place(home()) + ' on the map'] : null]), menu: () => thing(id),
       };
@@ -226,8 +226,8 @@
     function plainSpec(id, c) {
       const station = c().kind === 'substation', full = () => (/^(\d+)/.test(c().load_pct || '') ? Number(c().load_pct) : null);
       return { id, kind: c().kind || 'object', tone: () => '', art: () => icon(String(c().icon || 'codex').replace(/^icon-/, ''), 'tel-art'), name: () => (station && place(id) !== 'YOUR STATION' ? place(id) : up(refTitle(c(), id))),
-        read: () => (station ? [c().load_text ? [up(c().load_text) + ' OF ' + up(c().capacity_text || '\u2014')] : null] : c().subtitle && !C.hidden() ? [[K.places && K.places.words ? K.places.words(up(c().subtitle)) : up(c().subtitle)]] : []), verb: () => ['OPEN', () => openIt(id), 'Open ' + (station ? place(id) : up(refTitle(c(), id)))],
-        rows: station ? () => [rows(c().load_text ? irow('energy', c().load_text, 'load') : null, c().capacity_text ? irow('energy', c().capacity_text, 'capacity') : null, ...(c().rows || []).filter(r => r && r.value && !/load|capacity/i.test(r.label || '')).slice(0, 4).map(r => irow('codex', K.gramsIn(String(r.value)), String(r.label || '').toLowerCase()))), full() != null ? T.meter(full(), full() > 90 ? 'trouble' : '') : null] : null,
+        read: () => (station ? [c().load_text ? [up(c().load_text) + ' OF ' + up(c().capacity_text || '\u2014')] : c().capacity_text ? [up(c().capacity_text)] : null] : c().subtitle && !C.hidden() ? [[K.places && K.places.words ? K.places.words(up(c().subtitle)) : up(c().subtitle)]] : []), verb: () => ['OPEN', () => openIt(id), 'Open ' + (station ? place(id) : up(refTitle(c(), id)))],
+        rows: station ? () => [rows(c().load_text ? irow('energy', c().load_text, 'load') : null, c().capacity_text ? irow('energy', c().capacity_text, 'capacity') : null, ...(c().rows || []).filter(r => r && r.value && !/load|capacity/i.test(r.label || '')).slice(0, 4).map(r => irow(/gets/i.test(r.label || '') ? 'energy' : /connections/i.test(r.label || '') ? 'players' : 'codex', K.gramsIn(String(r.value)), String(r.label || '').toLowerCase()))), full() != null ? T.meter(full(), full() > 90 ? 'trouble' : '') : null] : null,
         plan: () => ['OPEN ' + up(refTitle(c(), id)), '', () => openIt(id)], menu: () => thing(id) };
     }
 

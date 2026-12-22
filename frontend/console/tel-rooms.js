@@ -12,7 +12,7 @@
   let quietOpen = read(QUIET_KEY, '') === '1';
 
   const scopeOf = room => (!room ? null : room.section === 'direct' ? 'dm' : room.section === 'local' ? 'guild' : 'galaxy');
-  const plain = room => { const n = roomName(room).replace(/^#\s*/, ''), id = aboutOf(room); return id && !C.hidden() ? n.replace(new RegExp('\\s+' + id + '$'), '') || n : n; }, joined = () => hub.rooms.filter(r => listed(r) && r.joined);
+  const plain = room => { const n = roomName(room).replace(/^#\s*/, ''), id = aboutOf(room); if (!id || C.hidden()) return n; const bare = n.replace(new RegExp('\\s+' + id + '$'), ''); /* (Whose it is not being known, its id is all that tells it apart.) */ return !bare || /^(planet|fleet)$/i.test(bare) ? n : bare; }, joined = () => hub.rooms.filter(r => listed(r) && r.joined);
   const loud = r => !!r && r.joined && !r.muted && (Number(r.unread) > 0 || !!r.mention);
   const countOf = r => (r.mention ? '@' + (Number(r.unread) > 1 ? r.unread : '') : r.unread > 99 ? '99+' : String(r.unread));
   const rank = r => (r.home_rank == null ? 99 : r.home_rank), byName = (a, b) => plain(a).localeCompare(plain(b));
@@ -40,13 +40,23 @@
       fill(host, ...(net.logged_in ? [cap('guild', guildArt, gname, to('guild')), cap('dm', icon('players', ''), 'Direct', to('dm')), cap('galaxy', icon('space', ''), 'Galaxy', to('galaxy')), plus] : []), el('div', 'grill'));
     }
 
+    /* Two rows that read alike, told apart at the row's end where there is room for it: a player's guild or id, and the
+       planet its owner has moved on from. Never at the cost of the name (.apart gives way first). */
+    function apart(r, note) {
+      if (!note || C.hidden()) return null;
+      const about = aboutOf(r), own = about && about[0] === '2' ? ((card(about) || {}).owner || {}).id : '', now = own ? (card(own) || {}).planet_id : '';
+      const said = r.section === 'direct' ? (note === r.player_id ? note : '') : own && now && now !== about ? 'old' : '';
+      if (!said) return null;
+      const n = meta(said); n.classList.add('apart'); return n;
+    }
+
     /* ── The list ─────────────────────────────────────────────────────────── */
     function row(r, note) {
       const cur = win.room() && win.room().room_id === r.room_id, inv = r.invited && !r.joined, about = aboutOf(r), full = plain(r), tone = r.section === 'direct' ? T.personTone(r.player_id) : '';
       const pc = about && about[0] === '2' ? card(about) : null, raid = !!pc && !!pc.raided && !!pc.owner && ['you', 'mate'].includes(sideOf(pc.owner.id));
       const here = r.section === 'direct' && !!r.player_id && C.presenceOf(r.player_id) === 'here';
       const hint = [full, about && !C.hidden() && !full.includes(about) ? about : '', inv && r.invited_by ? 'invited by ' + nameOf(r.invited_by) : '', r.muted ? 'muted' : '', here ? 'on the line' : '', (liveOf(r) || {}).stale ? 'stale' : '', note || ''].filter(Boolean).join(' \u00b7 ');
-      const n = T.press(put(el('div', 'tel-row' + (cur ? ' on' : '') + (loud(r) || inv ? ' unread' : '') + (r.muted ? ' muted' : '') + (here ? ' here' : '')), lead(r), T.cutName(full, tone), raid ? badge('!') : loud(r) ? unread(r) : inv ? meta('invited') : null),
+      const n = T.press(put(el('div', 'tel-row' + (cur ? ' on' : '') + (loud(r) || inv ? ' unread' : '') + (r.muted ? ' muted' : '') + (here ? ' here' : '')), lead(r), T.cutName(full, tone), !loud(r) && !inv ? apart(r, note) : null, raid ? badge('!') : loud(r) ? unread(r) : inv ? meta('invited') : null),
         full + (raid ? ', under raid' : '') + (inv ? ', invited' : r.mention ? ', named you' : loud(r) ? ', ' + r.unread + ' unread' : '') + (r.muted ? ', muted' : '') + (here ? ', on the line' : ''), () => open(r));
       n.title = n.querySelector('.tel-name').title = hint; n.dataset.room = r.room_id; if (cur) n.setAttribute('aria-current', 'true');
       return n;
@@ -79,7 +89,7 @@
         group(out, 'quiet', 'Quiet', make(quiet), !quietOpen && !here, () => { quietOpen = !quietOpen; keep(QUIET_KEY, quietOpen ? '1' : '0'); });
         if (!out.childNodes.length) put(out, hub.loaded ? T.empty('', scope === 'dm' ? 'Nobody on this line yet.' : 'No channels yet.', verb('FIND ONE', () => win.go(scope === 'dm' ? '#comms/inbox/new' : '#comms/inbox/rooms'))) : T.loading('Finding channels'));
       } else if (!hub.loaded) put(out, T.loading());
-      const home = hub.rooms.find(r => r.room_id === hub.rally && r.joined), on = home && hub.known ? win.hereIn(home) : null, mem = home && Number(home.members) > 0 ? K.num(home.members) + ' members' : '';
+      const home = hub.rooms.find(r => r.room_id === hub.rally && r.joined), on = home && hub.known ? win.hereIn(home) : null, mem = home && Number(home.members) > 0 ? K.num(home.members) + ' in chat' : '';
       const gname = C.hidden() ? 'YOUR GUILD' : K.up(net.guild_name || net.tag || 'MESSAGES'), find = T.press(put(el('div', 'tel-find'), el('span', '', 'Tune to\u2026'), el('span', 'tel-kbd', '\u2318K')), 'Find a channel or a person', switcher); find.dataset.find = '1';
       const me = speaker(), mine = mineId(), pc = card(mine), mineAt = (hub.me && hub.me.planet_id) || (pc && pc.planet_id) || '', myName = K.up(me.name || me.id || 'YOU'), foot = el('div', 'tel-me');
       T.press(put(foot, face(me.id || mine, null, 32), put(el('div'), T.cutName(myName, 'you'), meta(!net.logged_in ? 'Off the line' : net.as_player ? 'Replicant' : mineAt ? T.cased(win.live.placeUp(mineAt), true) : 'On the line')), el('span', 'tel-menu', '\u2630')), myName + ', your options', () => mineMenu(foot));

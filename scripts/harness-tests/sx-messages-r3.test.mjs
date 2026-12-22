@@ -91,7 +91,7 @@ const MEMBER = (id, name, state) => ({ user_id: '@' + id + ':' + HS, name, playe
 {
   const w = await win({ hash: '#comms/dm/1-88', fix: W, ms: 500 }), p = $(w, '.tel-panel');
   const bySec = $$(w, '.tel-panel .tel-group .tel-sec').find(n => words(n) === 'Between you');
-  check('BETWEEN YOU: a rival\'s profile says how often each hit the other', !!bySec && Number(($(w, '.tel-panel [data-hit]') || { dataset: {} }).dataset.hit) >= 1 && !!$(w, '.tel-panel [data-you-hit]') && /hit you/.test(words($(w, '.tel-panel [data-hit]'))) && /you hit/.test(words($(w, '.tel-panel [data-you-hit]'))), words(p));
+  check('BETWEEN YOU: a rival\'s profile says how often each hit the other', !!bySec && Number(($(w, '.tel-panel [data-hit]') || { dataset: {} }).dataset.hit) >= 1 && !!$(w, '.tel-panel [data-you-hit]') && /^HIT YOU ?\d+ times?$/.test(words($(w, '.tel-panel [data-hit]'))) && /^YOU HIT THEM ?\d+ times?$/.test(words($(w, '.tel-panel [data-you-hit]'))), words(p));
   const l = $(w, '.tel-panel [data-last]'), home = $(w, '.tel-panel [data-home="2-9040"]');
   check('…the last raid between you by its planet\'s name, live; one on you has no verb here (its one place is the bulletin)', !!l && /^RAID ON [A-Z]/.test(words(l)) && l.dataset.outcome === 'live' && (l.dataset.last !== '2-223' || !l.querySelector('.tel-verb')), words(l));
   check('…and the rival\'s home by name with its shield, RAID on it while the shield is down', !!home && /SALTMARSH/.test(words(home)) && /shield down/.test(words(home)) && words(home.querySelector('.tel-verb')) === 'RAID', words(home));

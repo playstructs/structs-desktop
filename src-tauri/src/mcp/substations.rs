@@ -228,6 +228,41 @@ impl Station {
     }
 }
 
+/// A station as one card says it: its own name (none when the chain has none),
+/// what it can put out, what goes through it, and what each connection gets.
+pub struct Figures {
+    pub name: Option<String>,
+    pub usable_mw: f64,
+    /// Drawn by the players on it plus what it gives on; `None` = not read.
+    pub load_mw: Option<f64>,
+    pub share_mw: u64,
+    pub connections: u64,
+}
+
+/// [`Figures`] of the station `id` from its LCD entity, by the same rules as
+/// [`table`]. `gridAttributes.load` is only what a station ALLOCATES on (0 for
+/// 4-1, which 5,000 players draw 23 MW through) and `connectionCapacity` is one
+/// connection's share, so neither is the station's load or its capacity.
+pub fn figures(id: &str, v: &Value) -> Figures {
+    figures_with(v, on_stations().map(|mut all| all.remove(id).unwrap_or_default()))
+}
+
+fn figures_with(v: &Value, here: Option<Vec<On>>) -> Figures {
+    let st = Station::of(v);
+    // Players the snapshot does not hold yet are unread, never a draw of 0.
+    let drawn = here.filter(|on| !on.is_empty() || st.count == 0).map(|on| {
+        let on: Vec<Connected> = on.into_iter().map(|p| (p.player, p.own, p.draw)).collect();
+        drawn_through(&on, st.share)
+    });
+    Figures {
+        name: v.pointer("/Substation/name").and_then(|n| n.as_str()).map(str::trim).filter(|n| !n.is_empty()).map(String::from),
+        usable_mw: crate::mcp::guild_power::substation_usable(st.capacity, 0.0),
+        load_mw: drawn.map(|d| d as f64 + st.load),
+        share_mw: st.share,
+        connections: st.count,
+    }
+}
+
 /// What a station can still give to one more agreement or allocation: the
 /// keeper's `GetAvailableCapacity` (`substation_cache.go`): 90% of what comes
 /// in, less what it already allocates on, and nothing while it is closing.
@@ -939,6 +974,21 @@ mod tests {
         assert_eq!(unchanged["projected_mw"], unchanged["current_mw"]);
         let addition = contribution_estimate(&record, id, 1_000_000_000, None).unwrap();
         assert_eq!(addition["projected_mw"], "7552850");
+    }
+
+    #[test]
+    fn a_card_says_what_the_station_carries_not_one_connections_share() {
+        // Live 4-1, 2026-12-22: load 0 and connectionCapacity 7.36 kW read as "0W of 7.36kW".
+        let v = json!({"Substation":{"id":"4-1","name":" Orbital Hydro Entry "},"gridAttributes":{
+            "capacity":"41614860000","load":"1000","connectionCount":"2","connectionCapacityMaximum":"0","connectionCapacity":"7359574"}});
+        let on = |own, draw| On { player: "1-1".into(), guild: String::new(), own, draw };
+        let f = figures_with(&v, Some(vec![on(1_000, 5_001_000), on(0, 9_000_000)]));
+        assert_eq!((f.name.as_deref(), f.usable_mw, f.share_mw, f.connections), (Some("Orbital Hydro Entry"), 37_453_374_000.0, 7_359_574, 2));
+        // One draws 5 kW past their own; the other no more than their share; 1 W is given on.
+        assert_eq!(f.load_mw, Some(5_000_000.0 + 7_359_574.0 + 1_000.0));
+        // Nobody read on a station with connections: unread, not idle.
+        assert_eq!(figures_with(&v, Some(vec![])).load_mw, None);
+        assert_eq!(figures_with(&v, None).load_mw, None);
     }
 
     #[test]

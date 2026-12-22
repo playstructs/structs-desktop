@@ -194,7 +194,7 @@ const tickets = w => $$(w, '#sx-root .sx-float');
   const w = await win({ hash: room('guild'), fix: W });
   const order = () => $$(w, '.tel-side [data-room]').map(a => a.dataset.room).join();
   const was = order();
-  check('the guild\'s head: its name, how many are on the line, how many in all', /^ORBITAL HYDRO ?8 on the line · 5,078 members$/.test(words($(w, '.tel-guild'))), words($(w, '.tel-guild')));
+  check('the guild\'s head: its name, how many are on the line, how many in all', /^ORBITAL HYDRO ?8 on the line · 5,078 in chat$/.test(words($(w, '.tel-guild'))), words($(w, '.tel-guild')));
   await go(w, room('cluster'));
   check('reading a channel never reorders the list under the cursor', order() === was && !row(w, 'cluster').querySelector('.tel-count'), was + ' / ' + order());
   await go(w, '#comms/dm/1-5102');

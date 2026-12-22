@@ -197,10 +197,10 @@
     async function between(pid) {
       await Promise.all([raids(), readRivals().catch(() => null)]);
       const me = mineId(), out = [], all = (value('raids') || []).filter(r => r && PLANET.test(r.planet_id || '') && ((r.attacker === pid && (r.defender === me || onUs(r))) || (r.defender === pid && (r.attacker === me || r.our_side === 'attacker')))).sort(late);
-      const mine = all.filter(r => r.defender === pid).length, hits = Math.max(C.hitsBy(pid), all.length - mine), times = n => K.num(n) + (n === 1 ? ' TIME' : ' TIMES'), last = all[0];
+      const mine = all.filter(r => r.defender === pid).length, hits = Math.max(C.hitsBy(pid), all.length - mine), times = n => K.num(n) + (n === 1 ? ' time' : ' times'), last = all[0];
       if (last) await K.places.need([last.planet_id]).catch(() => {});
-      if (hits) { const q = T.irow('attention', times(hits), 'hit you', 'rival'); q.dataset.hit = String(hits); out.push(q); }
-      if (mine) { const q = T.irow('attacker', times(mine), 'you hit', 'you'); q.dataset.youHit = String(mine); out.push(q); }
+      if (hits) { const q = T.irow('attention', 'HIT YOU', times(hits), 'rival'); q.dataset.hit = String(hits); out.push(q); }
+      if (mine) { const q = T.irow('attacker', 'YOU HIT THEM', times(mine), 'you'); q.dataset.youHit = String(mine); out.push(q); }
       if (last) {
         const they = last.attacker === pid, w = WINNER[last.status], won = w ? (w === 'attacker') !== they : null, word = last.live ? 'live' : won == null ? (last.status === 'demilitarized' ? 'voided' : 'ended') : won ? 'you won' : 'you lost', tone = last.live ? (they ? 'trouble' : 'you') : won == null ? '' : won ? 'you' : 'trouble';
         const ore = Number(last.seized_ore) > 0 && window.StructsUnits ? window.StructsUnits.fmtOre(Number(last.seized_ore)) + ' ore' : '';

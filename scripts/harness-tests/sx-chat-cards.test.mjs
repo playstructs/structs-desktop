@@ -303,6 +303,8 @@ const RICH = { terminal_energy: { player_id: '1-194', substation: { id: '4-1', c
 
   /* Rented: the same chip is the rental. */
   const w2 = await open(RICH, { before: w => { w.__CARDS__.rented = true; } }), rent = () => unit(w2, 'k6', '10-31');
+  /* (The rentals are read apart from the messages: wait for theirs, not for a length of time.) */
+  for (let i = 0; i < 40 && !/RENTAL/.test(words(rent())); i++) await settle(w2, 50);
   check('a rented offer is the rental: its power, what is left in hours and minutes, EXTEND (never RENEW); yours, teal', name(rent()) === 'RENTAL 11-412' && read(rent()) === '500W · ENDS IN 1 H 18 MIN' && words(vb(rent())) === 'EXTEND' && chip(rent()).classList.contains('you'), words(rent()));
   await unfold(w2, 'k6', '10-31', 250);
   check('…its card: from whom, how much, what is left with its bar, where it lands', fact(rent(), 'from') === 'SABLE' && fact(rent(), 'arriving') === '500W' && fact(rent(), 'left') === '1 H 18 MIN' && fact(rent(), 'lands on') === 'YOUR STATION' && !!body(rent()).querySelector('.tel-meter') && acts(rent()) === 'SET POWER END', words(body(rent())));

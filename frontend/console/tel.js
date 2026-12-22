@@ -172,7 +172,7 @@
       if (/^[,.;:!?]/.test(text) && said.lastChild && said.lastChild.nodeType === 3) said.lastChild.nodeValue = said.lastChild.nodeValue.replace(/\s+$/, '');
       const tone = tone0 && tones[tone0] !== undefined ? tones[tone0] : tone0 || '';
       if (role === 't' && /^(\d\d:\d\d|.* TO .*|\u2014)$/.test(text)) { when = text; continue; }
-      if (role === 'n' || role === 'o') { const yours = /^YOUR /.test(text), t = text === 'YOU' ? (first ? 'You' : 'you') : yours ? (first ? 'Your' : 'your') + text.slice(4).toLowerCase() : cased(text, role === 'o'); put(said, /^[\d~]/.test(t) && !tone ? t : kw(t, tone || (yours ? 'you' : '')), ' '); }
+      if (role === 'n' || role === 'o') { const yours = /^YOUR /.test(text), t = text === 'YOU' ? (first ? 'You' : 'you') : yours ? (first ? 'Your' : 'your') + text.slice(4).toLowerCase() : cased(text, role === 'o'); put(said, /^[\d~]/.test(t) && !tone ? t : kw(t, tone || (yours || text === 'YOU' ? 'you' : '')), ' '); }
       else put(said, tone ? el('span', tone, lower(text)) : lower(text), ' ');
       first = false;
     }

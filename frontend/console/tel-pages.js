@@ -112,7 +112,7 @@
       const guild = hub.key, { main, side } = page(host, 'FIND A CHANNEL', [back('BACK', () => win.go('#comms'))], true), tabs = el('div', 'tel-tabs'), out = el('div'); let server = null, query = '', servers = [], seq = 0;
       const find = T.field('Find a channel', '', v => { query = v.trim(); read(160); }, 'Channel name');
       put(main, box('pad', find, tabs), out);
-      const chips = () => fill(tabs, ...servers.map(s => verb(s.mine ? 'YOUR GUILD' : K.up(s.tag || s.name), () => { server = s.mine ? null : s.server; chips(); read(0); }, { on: s.mine ? !server : server === s.server })));
+      const chips = () => fill(tabs, ...servers.slice().sort((a, b) => !!b.mine - !!a.mine).map(s => verb(s.mine ? 'YOUR GUILD' : K.up(s.tag || s.name), () => { server = s.mine ? null : s.server; chips(); read(0); }, { on: s.mine ? !server : server === s.server })));
       function read(wait, since, had) {
         const n = ++seq; if (!since) fill(out, T.loading('Finding channels'));
         setTimeout(async () => {

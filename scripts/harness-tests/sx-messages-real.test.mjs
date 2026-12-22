@@ -282,4 +282,53 @@ const lay = (w, log, H, tall) => { let top = 0; Object.defineProperty(log, 'scro
   check('/ban: the channel\'s BAN ticket, the reason typed already in it', !!ticket() && /BAN TERN/.test(ticket().textContent) && ticket().querySelector('input[aria-label="Reason"]').value === 'being loud' && !calls(w, 'matrix_membership').length, words(ticket()));
 }
 
+/* ── The owner's account on 2026-12-22: names that read alike, a guild-mate who raids you, what a bot set up ───── */
+{
+  let M = null;
+  const R0 = (id, name, section, more) => Object.assign({ room_id: rid(id), name, section, joined: true, invited: false, members: 3, my_power: 0, pinned: [], unread: 0, created_ts: Date.now() - 864e5 }, more || {});
+  const extra = [R0('p1', 'Planet 2-701', 'local', { canonical_alias: '#planet-2-701:' + HS }), R0('p2', 'Planet 2-702', 'local', { canonical_alias: '#planet-2-702:' + HS }), R0('f1', 'Fleet 9-3076', 'local', { canonical_alias: '#fleet-9-3076:' + HS }),
+    R0('tern2', 'Tern', 'direct', { player_id: '1-6100' })];
+  const cards = { '2-701': { id: '2-701', kind: 'planet', title: 'Reactin\'s Planet', planet_name: 'Reactin\'s Planet', owner: { id: '1-702', name: 'Reactin' }, rows: [] }, '2-702': { id: '2-702', kind: 'planet', title: 'Reactin\'s Planet', planet_name: 'Reactin\'s Planet', owner: { id: '1-702', name: 'Reactin' }, rows: [] },
+    '1-702': { id: '1-702', kind: 'player', title: 'Reactin', subtitle: '[OH] PID #1-702', planet_id: '2-702', rows: [] }, '1-88': { id: '1-88', kind: 'player', title: 'Kestrel', subtitle: '[OH] PID #1-88', guild_id: '0-1', planet_id: '2-8812', rows: [] } };
+  const BOT = { sender: '@bot:' + HS, sender_name: 'OrbitalHydro Bot', player_id: '1-9' }, ev = (n, who, body) => Object.assign({ event_id: '$z' + n, kind: 'event', body, self: false, ts: Date.now() - 600000 + n * 1000 }, who);
+  const plumbing = [ev(1, BOT, 'joined'), ev(2, BOT, 'named the room \u201cPlanet 2-702\u201d'), ev(3, BOT, 'changed the topic'), ev(4, BOT, 'invited Reactin'), ev(5, { sender: ME, sender_name: 'Marrow', self: true, player_id: '1-194' }, 'joined'), ev(6, { sender: '@1-702:' + HS, sender_name: 'Reactin', player_id: '1-702' }, 'joined')];
+  const w = await open({ hash: room('p2'), ms: 600, before: q => {
+    M = q.__MSG__; const was = q.__FIX__.matrix_refs;
+    q.__FIX__.matrix_rooms = () => JSON.parse(JSON.stringify({ rooms: Object.values(M.R).concat(extra) }));
+    q.__FIX__.matrix_refs = a => ({ refs: a.ids.filter(id => cards[id]).map(id => JSON.parse(JSON.stringify(cards[id]))).concat(was({ ids: a.ids.filter(id => !cards[id]) }).refs) });
+    q.__FIX__.matrix_timeline = a => JSON.parse(JSON.stringify({ room: extra.find(r => r.room_id === a.roomId) || null, messages: a.roomId === rid('p2') ? plumbing : [], seen: null }));
+  } });
+  const d = w.document, at = id => d.querySelector('.tel-side [data-room="' + rid(id) + '"]'), end = id => words(at(id) && at(id).querySelector('.apart'));
+  check('two planets of one owner: the one they moved on from says "old" at its row\'s end, the one they live on nothing', end('p1') === 'old' && !end('p2') && words(at('p1').querySelector('.tel-name')) === words(at('p2').querySelector('.tel-name')), words(at('p1')) + ' / ' + words(at('p2')));
+  check('two players of one name: each direct row ends in its id; a row that is alone in its name says nothing', end('tern2') === '1-6100' && end('kestrel') === '' && end('sable') === '', words(at('tern2')) + ' / ' + words(at('sable')));
+  check('a fleet whose owner is not known keeps its id: never a bare FLEET', words(at('f1').querySelector('.tel-name')) === 'FLEET 9-3076', words(at('f1')));
+  const said = d.querySelector('.tel-log [data-fold="6"] .said');
+  check('what a bot set up is one sentence: each person once, a channel (never a room), no id of the place it is about', words(said) === '// OrbitalHydro Bot joined, named the channel, changed the topic and invited Reactin; you and Reactin joined. +', words(said));
+  check('…and you are teal in it, the others amber', [...said.querySelectorAll('.you')].map(words).join() === 'you' && [...said.querySelectorAll('.kw')].map(words).join() === 'OrbitalHydro Bot,Reactin', said.innerHTML);
+  check('the rail: only the section you are in is lit', [...d.querySelectorAll('.tel-cap.on')].map(n => n.dataset.scope).join() === 'guild');
+  await go(w, room('kestrel'), 400);
+  check('a guild-mate who raids you: a rival, and in your guild (never "Rival \u00b7 OH", as if OH were theirs)', /^Rival \u00b7 your guild/.test(words(d.querySelector('.tel-main > .tel-tab .topic'))), words(d.querySelector('.tel-main > .tel-tab .topic')));
+  await go(w, '#comms/inbox/rooms', 400);
+  check('finding a channel: your own guild\'s server is the first', words(d.querySelector('.tel-tabs .tel-verb')) === 'YOUR GUILD', words(d.querySelector('.tel-tabs')));
+}
+
+/* ── A station's card says what it carries (it read "0W OF 7.36KW": one connection's share) ─────────────────── */
+{
+  const post = { event_id: '$st', sender: '@1-61:' + HS, sender_name: 'Tern', body: 'Load on 4-1', kind: 'text', self: false, ts: Date.now() - 60000, player_id: '1-61', refs: ['4-1'] };
+  const station = more => Object.assign({ id: '4-1', kind: 'substation', icon: 'icon-beacon', title: 'Orbital Hydro Entry', subtitle: 'Power distribution', connections: 5089, capacity_mw: 37453374000, capacity_text: '37.45 MW',
+    rows: [{ label: 'Capacity', value: '37.45 MW' }].concat(more.load_text ? [{ label: 'Load', value: more.load_text }] : [], [{ label: 'Each gets', value: '7.36 kW' }, { label: 'Connections', value: '5,089' }]) }, more);
+  const show = async more => {
+    const t = timeline('tern', [post]);
+    const w = await open({ hash: room('tern'), ms: 500, fix: t.fix, before: q => { t.before(q); const was = q.__FIX__.matrix_refs; q.__FIX__.matrix_refs = a => ({ refs: (a.ids.includes('4-1') ? [station(more)] : []).concat(was({ ids: a.ids.filter(id => id !== '4-1') }).refs) }); } });
+    const u = w.document.querySelector('.tel-unit[data-ref="4-1"]'), closed = words(u);
+    if (u) await click(w, u.querySelector('[aria-expanded]') || u.querySelector('.tel-chip'), 150);
+    return { closed, open: words(w.document.querySelector('.tel-unit[data-ref="4-1"]')) };
+  };
+  const a = await show({ load_mw: 23200000000, load_text: '23.2 MW' });
+  check('a station: by its own name, what goes through it of what it can give', /ORBITAL HYDRO ENTRY/.test(a.closed) && /23\.2 ?MW OF 37\.45 ?MW/.test(a.closed), a.closed);
+  check('\u2026opened: what each connection gets, and how many there are', /7\.36 ?kW ?each gets/i.test(a.open) && /5,089 ?connections/i.test(a.open), a.open);
+  const b = await show({ load_mw: null, load_text: null });
+  check('\u2026its load not read yet: its capacity alone, never a zero', /37\.45 ?MW/.test(b.closed) && !/\b0 ?W\b|OF 37|null/i.test(b.closed + b.open), b.closed + ' / ' + b.open);
+}
+
 done();

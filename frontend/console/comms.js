@@ -460,6 +460,7 @@
      unnamed), and the lists are drawn again when it lands. The same pass asks, once, whether your own planet
      has a room you are not in (a read: nothing is made or joined by it). */
   let namedFor = '';
+  const planetName = id => (id[0] === '2' ? planetSaid(id) : '');
   function nameRooms() {
     if (!hub.net || !hub.net.logged_in || !hub.loaded) return;
     const key0 = hub.key, me = mineId(), home = (hub.me && hub.me.planet_id) || '';
@@ -468,7 +469,11 @@
     if (key === namedFor) return;
     namedFor = key;
     Promise.resolve(K.places.need(ids.concat(home ? [home] : []).filter(id => K.places.is(id)))).catch(() => {}).then(async () => {
-      await refsFor(ids.filter(id => id[0] === '9' || !planetSaid(id)).concat(me ? [me] : []));
+      const alike = new Set(ids.map(planetName).filter((n, i, all) => n && all.indexOf(n) !== i));
+      await refsFor(ids.filter(id => id[0] === '9' || !planetSaid(id) || alike.has(planetName(id))).concat(me ? [me] : []));
+      /* (Two planets of one owner read alike: where they live now says which is the old one.) */
+      const own = new Map(); for (const id of ids) { const o = ((hub.refs.get(id) || {}).card || {}).owner; if (id[0] === '2' && o && PLAYER_ID.test(o.id || '')) own.set(o.id, (own.get(o.id) || 0) + 1); }
+      await refsFor([...own].filter(([, n]) => n > 1).map(([p]) => p));
       const hid = home || ((hub.refs.get(me) || {}).card || {}).planet_id || '', hk = key0 + ' ' + hid;
       if (hub.key === key0 && K.places.is(hid) && !(hub.homeRoom && hub.homeRoom.key === hk) && !hub.rooms.some(r => objectOf(r) === hid && r.joined)) {
         try { const review = await S.commsObjectRoom(key0, hid, hub.net.user_id); hub.homeRoom = { key: hk, room: review && review.connected === true && review.room_id ? { room_id: review.room_id } : null }; }

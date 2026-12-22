@@ -385,7 +385,10 @@ check('history: older pages are a route', btn(w, 'OLDER')?.getAttribute('href') 
   check('D history: pressed again, every day is back', /7 ROWS ON THIS PAGE/.test(text(h)) && !/KEPT/.test(text(h)));
   {
     /* R2: fourteen days of Alpha in and out from the app's own days; a day never heard is drawn empty and said, never 0. */
-    const hs = await open('#assets/history'); await settle(hs, 80);
+    /* (The page's rows have fixed dates and the days end today: the days are moved to end three after the newest row, or
+       this breaks once the calendar passes it.) */
+    const own = (await open('#assets/history')).__FIX__.mcp_alpha_days, top = Math.floor(Date.parse(String(base({ page: 1 }).rows[0].time).replace(' ', 'T').replace(/([+-]\d\d)$/, '$1:00')) / 864e5) * 864e5;
+    const hs = await open('#assets/history', { mcp_alpha_days: q => { const r = JSON.parse(JSON.stringify(own(q))), by = top + 3 * 864e5 - Math.floor(r.rows[r.rows.length - 1].start_ms / 864e5) * 864e5; for (const d of r.rows) d.start_ms += by; return r; } }); await settle(hs, 80);
     const c2 = ws(hs).querySelector('[data-chart="in-out"]');
     check('R2 history: the chart reads the app\'s own days for you, fourteen of them', JSON.stringify(calls(hs, 'mcp_alpha_days')[0].args) === JSON.stringify({ player: '1-194', days: 14 }) && !!c2 && c2.dataset.source === 'days' && /14 DAYS · 1 NOT HEARD/.test(c2.textContent), c2 && c2.textContent);
     check('R2 history: totals and peak over the days heard (in 42g, out 13g)', /IN42gOUT13gPEAK5g/.test(c2.textContent), c2.textContent);

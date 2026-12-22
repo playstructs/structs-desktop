@@ -10,8 +10,8 @@
   /* What a person is to you, in words: "Guild-mate · on the line". */
   function standing(pid) {
     const side = sideOf(pid), card = (hub.refs.get(pid) || {}).card || {}, tag = (/^\[([^\]]+)\]/.exec(card.subtitle || '') || [])[1] || '';
-    const st = hub.known ? presenceOf(pid) : null;
-    return [{ you: 'You', rival: 'Rival', mate: 'Guild-mate' }[side] || '', side !== 'mate' && side !== 'you' && tag && !C.hidden() ? tag : '', st === 'here' ? 'on the line' : st === 'away' ? 'away' : ''].filter(Boolean).join(' \u00b7 ') || (C.hidden() || knownName(pid) === pid ? 'Player' : 'Player ' + pid);
+    const st = hub.known ? presenceOf(pid) : null, home = (hub.me && hub.me.guild_id) || '', ours = card.guild_id && home ? card.guild_id === home : !!tag && !!(hub.net && hub.net.tag) && K.up(tag) === K.up(hub.net.tag);
+    return [{ you: 'You', rival: 'Rival', mate: 'Guild-mate' }[side] || '', side === 'rival' && ours ? 'your guild' : side !== 'mate' && side !== 'you' && tag && !C.hidden() ? tag : '', st === 'here' ? 'on the line' : st === 'away' ? 'away' : ''].filter(Boolean).join(' \u00b7 ') || (C.hidden() || knownName(pid) === pid ? 'Player' : 'Player ' + pid);
   }
   const ROW_ICON = { dm: 'players', profile: 'codex', planet: 'space', fleet: 'deployed-structs', send: 'alpha-matter', kick: 'attention', ban: 'attention', invite: 'players' };
   /* What can be done about a person, at their name. room: the conversation it stands in. */

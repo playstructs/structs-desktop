@@ -187,6 +187,9 @@
     const PAST = /^(claimed|launched|raided|defended|responded|hashed|covered|added|sent)\b/i;
     const playName = (m, pid) => [m.self ? 'YOU' : whoOf(m), 'n', m.self ? 'primary' : sideTone(pid)];
     /* What happened in the room, said by the device: play lines, joins, proofs, notes. null = a person speaking. */
+    /* What the chat service says it did, in the window's words: it is a channel here, and a place's channel is called by
+       the place's name, not by the "Planet 2-39322" it was made under. */
+    const setup = body => String(body || '').replace(/^named the room\b( \u201c(?:planet|fleet) \d{1,2}-\d{1,9}\u201d)?/i, 'named the channel').replace(/^removed the room name/i, 'removed the channel\'s name');
     function event(m) {
       const pid = m.player_id || pidOf(m.sender), clock = [hhmm(m.ts), 't'];
       if (m.local === 'play') return T.play(m.play, m.parts, m.verb ? m.verb() : null);
@@ -201,7 +204,7 @@
       if (m.invite && m.invite.kind !== 'offer') { const a = window.GuildInvites.answered(m.invite); return T.play('join', [[a[1], 'v'], clock]); }
       if (m.kind === 'guild_plan') return T.play('join', [[m.body, 'v'], clock]);
       if (machine(m)) return T.play('proof', [[m.work.kind === 'done' && PLAYER_ID.test(m.work.helper || '') ? personSaid(m.work.helper) : whoOf(m), 'n'], [(m.work.kind === 'done' ? 'sent the proof for the ' : 'found the proof for the ') + String(m.work.task || 'work').toLowerCase() + ' on', 'v'], [objectSaid(m.work.object), 'o'], clock]);
-      if (m.kind === 'event') return T.play('join', [[whoOf(m), 'n'], [m.body, 'v'], clock]);
+      if (m.kind === 'event') return T.play('join', [[whoOf(m), 'n'], [setup(m.body), 'v'], clock]);
       return null;
     }
     function one(m, prev) {
@@ -266,9 +269,11 @@
     }
     function quietRun(run) {
       const by = new Map(), gone = run.filter(removed).length;
-      for (const m of run) if (!removed(m)) { if (!by.has(m.body)) by.set(m.body, []); const n = whoOf(m); if (!by.get(m.body).includes(n)) by.get(m.body).push(n); }
+      /* (Each person once, with everything they did; people who did the same are said together.) */
+      const did = new Map(); for (const m of run) if (!removed(m)) { const n = whoOf(m), b = setup(m.body); if (!did.has(n)) did.set(n, []); if (!did.get(n).includes(b)) did.get(n).push(b); }
+      for (const [n, acts] of did) { const b = acts.length > 1 ? acts.slice(0, -1).join(', ') + ' and ' + acts[acts.length - 1] : acts[0]; by.set(b, (by.get(b) || []).concat(n)); }
       const parts = [];
-      for (const [body, names] of by) { if (parts.length) parts.push([',', 'v']); if (names.length > 3) parts.push([names.length + ' players', 'v']); else names.forEach((n, i) => { if (i) parts.push([i === names.length - 1 ? 'and' : ',', 'v']); parts.push([n, 'n']); }); parts.push([body, 'v']); }
+      for (const [body, names] of by) { if (parts.length) parts.push([';', 'v']); if (names.length > 3) parts.push([names.length + ' players', 'v']); else names.forEach((n, i) => { if (i) parts.push([i === names.length - 1 ? 'and' : ',', 'v']); parts.push([n, 'n']); }); parts.push([body, 'v']); }
       if (gone) { if (parts.length) parts.push([',', 'v']); parts.push([gone === 1 ? 'a transmission was withdrawn' : gone + ' transmissions were withdrawn', 'v']); }
       return fold(run[0].event_id, 'join', parts, runWhen(run), run.length, () => run.map(m => { const n = event(m) || said(m, null); n.dataset.event = m.event_id; n.classList.add('each'); return n; }));
     }
