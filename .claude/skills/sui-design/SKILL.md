@@ -1,6 +1,6 @@
 ---
 name: sui-design
-description: Build any Structs UI using the game's own SUI design system. Use whenever adding or changing UI in this repo — a window, a panel, a control, a row, a form field, an icon — including the Comms/chat window, Team Ops, the raid viewer, and the Pay window. Also use when a new surface "looks wrong" or unstyled next to the game.
+description: Build any Structs UI using the game's own SUI design system. Use whenever adding or changing UI in this repo — a window, a panel, a control, a row, a form field, an icon — including the Console and its rooms, the Map Viewer, the Simulator and the companion. Also use when a new surface "looks wrong" or unstyled next to the game. The Messages window is the exception: it follows its own system, Structs.Tel, and this skill says where that lives.
 ---
 
 # Building UI in Structs
@@ -9,6 +9,38 @@ Every surface this app adds sits beside a pixel-art game. It has to look like
 part of it, not like a web form someone bolted on. That is not a matter of
 taste: SUI already has a component for nearly everything, and inventing one is
 how a window ends up in the wrong font with the wrong buttons.
+
+## First: which window are you in?
+
+| Window | Files | Design system |
+| --- | --- | --- |
+| **Messages** | `frontend/console/messages.html`, `tel*.js`, `tel.css` | **Structs.Tel, not SUI.** See the next section |
+| **Console** (every room, ⌘K menu, tickets) | `frontend/console/`: `index.html`, `kit.js`, `kit.css`, `shell.js`, `room-*.js`, `objects.js` | SUI, through the kit |
+| **Map Viewer** | `frontend/raidview*.js`, `raidview.html`; its window is `console/map-window.*` | SUI and the game's HUD |
+| **Simulator**, companion | `frontend/simulator*`, `pet.*` | SUI (the Simulator uses the kit) |
+
+Team Ops, the Terminal, Structs Command and the Pay window are gone; the
+Console replaced them. `frontend/chat.html` is still in the repo, but no window
+opens it: don't copy from it or build on it.
+
+### Messages: Structs.Tel
+
+SUI was built for a comfortable touch screen, not for dense reading, so the
+owner gave Messages a sister system. Read these before touching that window:
+
+- `.claude/canvas-desktop-sui/tel/ds/README.src.md` — the rules: type, colour
+  meanings, the device, density, voice.
+- `frontend/console/tel.css` — the shipped tokens (`--tel-*`) and components.
+
+Three of its rules are easy to break: the message box (`composer.js`) is locked
+by the owner, so things may appear above it but never inside it; edges are one
+faint line all round, never a bar down one side; and the UI says "channel",
+never "room". Resets under `#tel` have ID specificity, so write `#tel .x` when
+a class rule loses. Never carry `--tel-*` tokens or its Inter fine print into
+another window. The tickets that open over Messages are the Console's own, so
+those stay SUI.
+
+Everything below is about SUI.
 
 ## Relation to Anthropic's `frontend-design` skill
 
@@ -33,12 +65,32 @@ everything about how the pixels look.
 
 ## Source of truth, in order
 
-1. **`frontend/css/sui/sui.css`** — what actually ships. 206 `.sui-*` classes.
+1. **`frontend/css/sui/sui.css`** — what actually ships, about 230 `.sui-*` classes.
    If the code and the doc disagree, the code wins.
 2. **`proposals/SUI-DESIGN-SYSTEM-GUIDE.md`** — the Figma design system written
    up: tokens, typography, the two icon systems, component inventory.
-3. The existing windows — `frontend/board.js` (`H.*` helpers wrap SUI),
-   `frontend/chat.js`, `frontend/raidview.html`.
+3. **`frontend/console/kit.js`** — the Console's builders over SUI, and
+   `kit.css`, which adds arrangement only (tokens, no colours of its own).
+4. The existing windows — the Console's `room-*.js` and `frontend/raidview.html`.
+
+## In the Console, use the kit
+
+One builder per piece of the design: SUI classes in, DOM nodes out, on
+`window.Kit`. Look there before writing any element by hand:
+
+```bash
+sed -n '/window.Kit = {/,/};/p' frontend/console/kit.js
+```
+
+- `sec`, `row`, `kv`, `table`, `card`, `field`, `btn`, `link`, `chk`, `B`
+  (badge), `ic` (icon), and `L` / `T` / `D` / `P` for label, small text,
+  display number and a sentence to read.
+- Text only arrives through `textContent`, so a player's name can never become
+  markup. Don't add an `innerHTML` path.
+- `loading`, `failed`, `empty`: a reading that failed is not zero. Say so.
+- An act that signs goes through `Shell.ticket`; don't build another
+  confirm dialog.
+- Planets go by name (`K.place`), never by a bare id.
 
 **Never edit `frontend/css/`, `fonts/`, `img/`, `structicons/` or `js/`.**
 `scripts/sync.sh` does `rm -rf` on those and re-copies them from the
@@ -90,7 +142,7 @@ Then read the rule to learn the markup it expects. The class families are
 
 ## The one sanctioned exception: the π door
 
-The main window's debug panel ends with a small **π** that opens Team Ops. It
+The main window's debug panel ends with a small **π** that opens the Console. It
 is set in a pinned Georgia serif stack, because π is U+03C0 and neither bundled
 face has a Greek glyph.
 
@@ -126,10 +178,11 @@ The split the webapp's own usage shows:
 Never `xs`. If something looks like it needs 8px, the layout around it is
 wrong.
 
-Note both the game window and ours render under `transform: scale(2)` at
-≥1152px (main.css scales `#menu-page-layout` and friends), so these CSS sizes
-double on screen. That scaling is shared — it is never the reason something
-looks small.
+The game window renders under `transform: scale(2)` at ≥1152px (main.css scales
+`#menu-page-layout` and friends), so these CSS sizes double on screen. The
+Console scales `#sx-root` the same way, times the player's text size: Medium,
+the default, is three quarters of the game's doubling (`--sx-scale` in
+`kit.css`). Judge a size at the scale the window really draws at.
 
 ## Never write a `var(--x, #fallback)` fallback
 
@@ -153,8 +206,7 @@ for t in $(grep -oE "var\(--[a-z0-9-]+" FILE | sed 's/var(//' | sort -u); do
 done
 ```
 
-The real vocabulary, from the window that gets it right (`chat.html`, 202 token
-references and 2 hex literals):
+The real vocabulary:
 
 - **Colour** — `--text-body`, `--text-hint`, `--text-warning`,
   `--text-player-primary`, `--text-enemy-primary` (the game's semantic for
@@ -166,17 +218,18 @@ references and 2 hex literals):
 
 ## Traps that have actually bitten
 
-- **A new window must link all four stylesheets, in order:** `css/normalize.css`,
-  `css/structicons.css`, `css/sui/sui.css`, `css/main.css`. Linking only
-  `main.css` gets the colours but neither the FONT nor any SUI component — the
-  window renders as a plain web form beside pixel art.
+- **A new window must link the whole set of stylesheets, in order:**
+  `css/normalize.css`, `css/structicons.css`, `css/sui/sui.css`, then `kit.css`
+  for a window under `console/`, or `css/main.css` for one beside the game.
+  Leaving out `sui.css` loses the FONT and every SUI component — the window
+  renders as a plain web form beside pixel art.
 
 - **`main.css` sets `text-align: center` on the body.** It is invisible while a
   node is shrink-to-fit and appears the moment one goes full-width or becomes a
-  flex child that grows. Set `text-align: left` explicitly on new blocks. Hit
-  three times in one day: the raid Comms rail, the Pay window, the Team Ops
-  event feed. In the feed the better fix was removing an unnecessary
-  `flex: 1 1 auto` — `margin-left: auto` on the last item already pins it right.
+  flex child that grows. Set `text-align: left` explicitly on new blocks.
+  `kit.css` undoes it once for windows under `console/`; every other window
+  still has to. Before that, check the block needs `flex: 1 1 auto` at all —
+  `margin-left: auto` on the last item already pins it right.
 
 - **`.sui-input-text` is the LABEL wrapper, not the input.** The correct markup
   is `<label class="sui-input-text"><span>Label</span><input type="text"></label>`;
@@ -233,12 +286,11 @@ references and 2 hex literals):
 
 ## Frames: where the panel art belongs
 
-A standalone SCREEN gets the game's panel shell, and it works — copy the
-structure from `chat.html`: `.sui-panel.sui-theme-player` wrapping
+A standalone SCREEN gets the game's panel shell: `.sui-panel.sui-theme-player` wrapping
 `.sui-panel-top-fill-background`, `.sui-panel-bottom-fill-background`,
 `.sui-panel-edge-left`, a `.sui-panel-chunk.sui-mod-grow.sui-mod-shrink`
 holding a `.sui-screen` nav and a `.sui-page-body-screen` body, then
-`.sui-panel-edge-right`. The Pay window is built this way.
+`.sui-panel-edge-right`. Console rooms don't build it: the shell owns the frame.
 
 An auxiliary panel INSIDE the raid view is different: the HUD owns the panel
 art there, and the battle log sits frameless on the page. Wrapping the Comms
@@ -247,9 +299,11 @@ context and added structure for nothing. Match the window you are in.
 
 ## Numbers
 
-Alpha, ore and power are rendered on the game's own metric ladders — "9.4Kg",
-not "9400 Alpha". Use `frontend/units.js` (`StructsUnits.fmtAlpha` / `fmtOre` /
-`fmtWatts`); Rust uses `mcp/tools/format.rs`. Do not add a third copy: the two
+Alpha, ore and power are rendered on the game's own metric ladders. Alpha is
+always in grams — 1 Alpha is 1 g, so "9.40kg", never "9400 Alpha" or an "α"
+mark. Units keep their case: `mg` and `Mg` are different amounts. Use
+`frontend/units.js` (`StructsUnits.fmtGrams` / `fmtOre` / `fmtWatts`, or
+`K.alpha` and `K.watts` in the Console); Rust uses `mcp/tools/format.rs`. Do not add a third copy: the two
 that exist are held together by `scripts/harness-tests/units.test.mjs`, and an
 earlier private copy had ore's Tg divisor wrong by a factor of a million.
 
@@ -265,12 +319,13 @@ frontend/lottie/  frontend/structicons/  frontend/js/  frontend/sui/
 
 **Nothing hand-written may live in them.** `.gitignore` lines 2-10 mirror that
 list exactly, so if `git check-ignore` says a path is ignored, it is a build
-output. Repo-owned places: **top level of `frontend/`** (where `chatrow.js`,
-`pfp.js`, `units.js`, every `*.html` already live) and **`frontend/vendor/`**.
+output. Repo-owned places: **`frontend/console/`** (the Console and Messages,
+with Inter in `console/fonts/`) and the **top level of `frontend/`** (where
+`pfp.js`, `units.js` and the other windows live).
 
-This is not hypothetical. `frontend/css/chat-rows.css` — the shared chat row
-component — was written there, destroyed by the next release build, and shipped
-missing. Both the raid rail and the Comms window rendered as unstyled divs while
+This is not hypothetical. The shared chat row stylesheet, `chat-rows.css`, was
+once written in `frontend/css/`, destroyed by the next release build, and shipped
+missing. Both the raid rail and the chat window rendered as unstyled divs while
 the whole test suite stayed green, through three rounds of "it still looks
 wrong". `scripts/harness-tests/assets.test.mjs` now fails on it.
 
@@ -289,29 +344,42 @@ problem through `make release` + `sign.sh`. Do not.
    disk**, watch it, and reload the window on every change. Frontend edits need
    no Rust rebuild and no signing. Caveats: pages come from
    `http://localhost:1430`, a different origin from `tauri://localhost`, so
-   `localStorage` is empty and the main game window starts SIGNED OUT (fine for
-   board/raid/chat/transfer, which need no game session); notifications are off
+   `localStorage` is empty and the main game window starts SIGNED OUT (the other
+   windows need no game session); notifications are off
    outside a bundle; MCP port 8420 is shared with any running release app.
-3. **The jsdom / static harness.** Fastest, but note what it cannot do: it serves
-   the source tree, so it can never tell you whether something will SHIP. That is
-   `assets.test.mjs`'s job, not the harness's.
+3. **The harness.** Fastest, and the default for Console and Messages work:
+   `python3 scripts/make_console_harness.py`, start the `harness` server from
+   `.claude/launch.json`, then open `/_harness_console.html#armada`,
+   `/_harness_messages.html?w=1#comms` or `/_harness_messages_cards.html`. Sample
+   data lives in `scripts/console-fixtures/`. It serves the source tree, so it
+   can never tell you whether something will SHIP: that is `assets.test.mjs`'s
+   job.
+
+Building and signing are the owner's call. Don't run either unless asked.
+
+## Tests
+
+Suites are `scripts/harness-tests/*.test.mjs`, run one at a time with `node`
+from the repo root. Judge them by **exit code**: a suite that crashes prints no
+FAIL line. `sui.test.mjs` audits only the files at the top level of `frontend/`,
+so for `frontend/console/` the matching `sx-*` suite is what guards you.
 
 ## Verify by looking
 
-jsdom asserts structure; it does not do layout. For anything visual, serve
-`frontend/` and look at it in the Browser pane — every layout defect in this
-codebase was found by a screenshot, not by a test.
+jsdom asserts structure; it does not do layout. For anything visual, look at the
+harness page in the Browser pane, at more than one window size (1920×994,
+1280×800 and 1024×768 are the usual three) — layout defects here are found by
+screenshots, not by tests. Animations pause while the pane is hidden, so finish
+them before judging a still:
+`document.getAnimations().forEach(a => a.finish())`.
 
-**Cache-bust the SCRIPTS, not just the page.** The harness loads `board.js`,
-`chat.js` and friends by `src`, so adding `?cb=…` to the HTML URL reloads the
-document and re-runs the OLD script. A change will look like it did not apply.
-Either re-fetch each script with `cache: 'reload'` before reloading, or check
-what the browser actually has:
+**Rebuild the harness after every edit.** The page stamps each `console/` script
+when `make_console_harness.py` runs, so without a rebuild the browser can keep
+running the old copy: correct on disk, correct in the served file, and invisible
+in the window. Files at the top level of `frontend/` aren't stamped; re-fetch
+those with `cache: 'reload'` before reloading. To see what the browser has:
 
 ```js
-const t = await (await fetch('board.js?probe=' + Math.random())).text();
+const t = await (await fetch('console/kit.js?probe=' + Math.random())).text();
 t.includes('the thing you just wrote');   // false ⇒ you are reading a stale copy
 ```
-
-Time was lost to this: a change that was correct on disk, correct in the served
-file, and invisible in the window.
