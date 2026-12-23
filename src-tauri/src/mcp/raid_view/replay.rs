@@ -119,6 +119,34 @@ where
     Ok(page)
 }
 
+/// The block a raid's end was recorded at, from when it ended: the end nearest `end_ms`, within two minutes of it.
+/// For a screen that knows a raid by its time (`mcp_raids` rows carry no block).
+async fn end_near<F, Fut>(end_ms: f64, read: F) -> Result<u64, String>
+where
+    F: Fn(u32) -> Fut,
+    Fut: Future<Output = Result<GuildPage<Value>, String>>,
+{
+    const NEAR_MS: f64 = 120_000.0;
+    let at = |i: &Value| i.get("time").and_then(|t| t.as_str()).and_then(super::parse_guild_time);
+    let mut best: Option<(f64, u64)> = None;
+    for n in 1..=MAX_PAGES {
+        let page = read(n).await?;
+        for i in page.items.iter().filter(|i| ended(i).is_some()) {
+            if let (Some(t), Some(b)) = (at(i), block_of(i)) {
+                let off = (t - end_ms).abs();
+                if off <= NEAR_MS && best.is_none_or(|(o, _)| off < o) {
+                    best = Some((off, b));
+                }
+            }
+        }
+        // Newest first: once a page reaches past the time, nothing nearer follows.
+        if !page.has_more || page.items.last().and_then(at).is_some_and(|t| t < end_ms - NEAR_MS) {
+            break;
+        }
+    }
+    best.map(|(_, b)| b).ok_or_else(|| "No raid ended here at that time.".to_string())
+}
+
 /// The raid's window and its raw rows (newest first), reading pages as needed.
 async fn read_raid<F, Fut>(planet: &str, end_block: u64, read: F) -> Result<(Window, Vec<Value>, bool), String>
 where
@@ -184,13 +212,18 @@ fn answer(planet: &str, w: &Window, raw: &[Value], partial: bool, players: Value
 }
 
 /// One raid on a planet, by the block its end was recorded at (the `block` of its `raid_status` row in
-/// `mcp_raid_log`): the map window plays it back.
+/// `mcp_raid_log`), or by when it ended (`end_ms`): the map window and the War room play it back.
 #[tauri::command]
-pub async fn mcp_raid_replay(planet_id: String, end_block: u64) -> Result<Value, String> {
+pub async fn mcp_raid_replay(planet_id: String, end_block: Option<u64>, end_ms: Option<f64>) -> Result<Value, String> {
     let planet = crate::mcp::types::PlanetId::parse(&planet_id)
         .map_err(|_| format!("'{planet_id}' is not a planet id"))?
         .to_string();
     let client = crate::mcp::cosmos_client::CosmosClient::new();
+    let end_block = match (end_block.filter(|b| *b > 0), end_ms.filter(|t| t.is_finite() && *t > 0.0)) {
+        (Some(b), _) => b,
+        (None, Some(t)) => end_near(t, |n| client.guild.planet_activity_by_planet(&planet, n)).await?,
+        _ => return Err("Say when the raid ended: end_block or end_ms.".into()),
+    };
     let (w, raw, partial) = read_raid(&planet, end_block, |n| client.guild.planet_activity_by_planet(&planet, n)).await?;
     let rows: Vec<Value> = raw.iter().map(|i| activity_row(i, true)).collect();
     let players = super::identities_for(&rows, false).await;
@@ -273,5 +306,19 @@ mod tests {
         assert!(read_raid("2-19", 250, read).await.is_err(), "another planet's rows are refused");
         assert!(read_raid("2-18", 251, read).await.is_err(), "no raid ended there");
         assert!(read_raid("2-18", 0, read).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_raid_is_found_by_when_it_ended() {
+        // `row` puts block b at 1_800_000_000 s + 6 s a block.
+        let all = [end(80, "9-2", "raidSuccessful"), shot(70), end(30, "9-1", "attackerDefeated"), shot(5)];
+        let read = |page: u32| {
+            let items: Vec<Value> = all.iter().skip((page as usize - 1) * 2).take(2).cloned().collect();
+            std::future::ready(Ok(GuildPage { has_more: items.len() == 2, items, page }))
+        };
+        let ms = |b: f64| (1_800_000_000.0 + b * 6.0) * 1000.0;
+        assert_eq!(end_near(ms(80.5), read).await, Ok(80));
+        assert_eq!(end_near(ms(29.0), read).await, Ok(30), "on an older page");
+        assert!(end_near(ms(55.0), read).await.is_err(), "nothing ended within two minutes of it");
     }
 }

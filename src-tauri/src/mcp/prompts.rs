@@ -71,7 +71,7 @@ pub fn get(name: &str, _arguments: Option<HashMap<String, String>>) -> Result<Ge
                explain: this spawns my planet, fleet, and Command Ship.\n\
             3. LOOK AROUND: Call structs_dashboard and walk me through what I now own. \
                Explain the two resources (Ore: mined, raidable; Alpha: refined from ore, safe, \
-               powers everything) and charge (1 per block ≈ 6s; every action spends it).\n\
+               powers everything) and charge (1 per block; every action spends it).\n\
             4. BUILD THE ECONOMY: Build an Ore Extractor, then an Ore Refinery \
                (structs_action {action:\"build\"} — use structs_intel what_can_i_build for \
                slots). Explain: builds finish with a proof-of-work; the app grinds it \

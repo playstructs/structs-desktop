@@ -18,13 +18,13 @@ use serde_json::{json, Value};
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 pub const CONSOLE_LABEL: &str = "console";
-pub const CONSOLE_WORKSPACES: &[&str] = &["armada","energy","assets","guild","comms","lab","cluster","spectator","settings"];
+pub const CONSOLE_WORKSPACES: &[&str] = &["command","armada","war","energy","assets","guild","comms","lab","cluster","spectator","settings"];
 /// Rooms the Console no longer has. A route into one, a window of one
 /// remembered from an older version, or a saved layout that placed one opens
 /// the Console at its default room instead.
 pub const RETIRED_ROOMS: &[&str] = &["decks"];
 /// The room the Console opens when a remembered one is gone (`parse` in console/shell.js).
-pub const DEFAULT_ROOM: &str = "armada";
+pub const DEFAULT_ROOM: &str = "command";
 pub fn retired_route(route: &str) -> bool {
     RETIRED_ROOMS.contains(&route.split('/').next().unwrap_or(route))
 }
@@ -200,7 +200,7 @@ pub(crate) fn open_console_at(app: tauri::AppHandle, label: &str, route: Option<
 
 /// The design is drawn for 1680×1050 (an 840×525 layout doubled).
 pub const CONSOLE_DEFAULT_SIZE: (f64, f64) = (1680.0, 1050.0);
-pub const CONSOLE_MIN_SIZE: (f64, f64) = (720.0, 600.0);
+pub const CONSOLE_MIN_SIZE: (f64, f64) = (1280.0, 720.0);
 /// Room kept for the title bar when the content is fitted to a work area.
 const CONSOLE_TITLE_BAR: f64 = 32.0;
 
@@ -314,7 +314,18 @@ fn desktop_route(route: &str) -> bool {
     let text = |s: &str, max: usize| s.len() <= max * 3 && decoded_console_segment(s, max).and_then(|bytes| String::from_utf8(bytes).ok())
         .is_some_and(|t| !t.trim().is_empty() && !t.chars().any(char::is_control));
     match parts.as_slice() {
+        // Command (console/rooms/command.js): what needs you now.
+        ["command"] | ["command", "now" | "away"] => true,
+        // War (console/rooms/war.js): who to raid and with whom, and the fights we are in.
+        ["war"] | ["war", "targets" | "fights"] => true,
+        ["war", "targets", planet] => id(planet, "2"),
+        ["war", "fights", at] => id(at, "2") || id(at, "9"),
+        ["war", "targets", planet, raider] => id(planet, "2") && id(raider, "1"),
         ["armada", rest @ ..] => match rest {
+            // Armada's own tabs (console/rooms/armada.js); what follows them are the addresses of the room before it.
+            ["field" | "orders" | "settings"] | ["orders", "guards"] => true,
+            ["field", "by", how] => matches!(*how, "sector" | "role" | "doing" | "ore"),
+            ["settings", order] => super::order_book::def(order).is_some(),
             ["roster"] | ["roster", "retune"] | ["replicate"] | ["replicate", "ceiling"] | ["behaviours"] | ["raids"]
             | ["orders", "revisions" | "standdown" | "targets" | "doctrine"] | ["orders", "doctrine", "versions"] => true,
             // F (app round 5): Targets is Armada's own sub-tab.
@@ -666,7 +677,8 @@ pub fn dossier_route(kind: &str, id: &str) -> Result<String, String> {
             if number.is_empty() || number.len() > 9 || !number.bytes().all(|b| b.is_ascii_digit()) { return Err("Invalid guild ID".into()); }
             format!("guild/{id}")
         }
-        "raid" => format!("armada/raids/planet/{id}"),
+        "raid" if !id.starts_with("2-") => return Err(format!("'{id}' is not a planet")),
+        "raid" => format!("war/fights/{id}"),
         _ => {
             let prefix = match kind {
                 "player" | "replicant" => "1-", "planet" => "2-", "reactor" => "3-", "substation" => "4-", "struct" => "5-",
@@ -1001,8 +1013,11 @@ mod tests {
             "armada/orders/doctrine", "armada/orders/doctrine/versions", "armada/raid/2-4", "armada/raid/2-4/1-271",
             "armada/roster", "armada/roster/1-271", "armada/roster/retune", "armada/roster/1-27/raider/stale",
             "armada/replicate", "armada/replicate/ceiling", "armada/behaviours", "armada/behaviours/Night-Guard_2",
-            "armada/raids", "armada/raids/planet/2-17", "armada/raids/fleet/9-17"]);
-        refuses(&["armada/orders/revisions/missing", "armada/orders/revisions/raid/extra", "armada/orders/doctrine/other",
+            "armada/raids", "armada/raids/planet/2-17", "armada/raids/fleet/9-17",
+            "armada/field", "armada/field/by/doing", "armada/orders", "armada/settings", "armada/settings/raid", "armada/orders/guards", "armada/behaviours/more"]);
+        refuses(&["armada/field/by/name", "armada/settings/missing", "armada/field/1-27"]);
+        refuses(&["war/raids", "war/targets/1-4", "war/targets/2-4/2-5", "war/targets/2-4/1-5/0", "war/fights/1-4", "war/fights/2-4/1-5", "command/later",
+            "armada/orders/revisions/missing", "armada/orders/revisions/raid/extra", "armada/orders/doctrine/other",
             "armada/raid/1-4", "armada/raid/2-4/2-271", "armada/roster/2-271", "armada/roster/1-", "armada/roster/1-271/extra",
             "armada/roster/retune/extra", "armada/replicate/other", "armada/behaviours/a%2Fb", "armada/behaviours/a/b",
             "armada/raids/planet/9-17", "armada/raids/fleet/2-17", "armada/raids/planet/2-17/extra", "armada/raids/other"]);
@@ -1116,7 +1131,7 @@ mod tests {
     fn the_menu_bar_builder_and_the_menu_bars_doors_are_console_routes() {
         accepts(&["settings/settings/menubar", "system/settings/menubar"]);
         refuses(&["settings/settings/menubar/extra", "settings/menubar", "settings/settings/menu-bar"]);
-        accepts(&["armada", "energy", "assets", "guild", "cluster", "lab", "sim", "settings", "comms", "map/2-223",
+        accepts(&["command", "command/now", "armada", "war", "war/fights", "energy", "assets", "guild", "cluster", "lab", "sim", "settings", "comms", "map/2-223",
             "energy/power", "energy/vault", "armada/replicate", "cluster/cluster", "cluster/queue", "cluster/engine", "armada/orders",
             "armada/raids", "lab/history/armada", "settings/status"]);
     }
@@ -1277,7 +1292,8 @@ mod tests {
     /// Messages, maps, the verbs of each object kind, where a need is fixed).
     #[test]
     fn every_menu_pick_is_a_console_route() {
-        accepts(&["armada", "armada/orders", "armada/roster", "armada/targets", "armada/replicate", "armada/behaviours", "armada/raids",
+        accepts(&["command", "command/now", "command/away", "war", "war/targets", "war/fights", "war/targets/2-223", "war/targets/2-223/1-61", "war/fights/2-223", "war/fights/9-88",
+            "armada", "armada/field", "armada/orders", "armada/orders/guards", "armada/settings", "armada/roster", "armada/targets", "armada/replicate", "armada/behaviours", "armada/behaviours/more", "armada/raids",
             "energy", "energy/power", "energy/outlook", "energy/allocations", "energy/stations", "energy/grid", "energy/market", "energy/offers", "energy/vault",
             "guild", "guild/command", "guild/members", "guild/access", "guild/token", "guild/token/send", "guild/diplomacy", "guild/inbox",
             "cluster", "cluster/queue", "cluster/cluster", "cluster/engine",
@@ -1414,7 +1430,7 @@ mod tests {
             ("player", "1-61", "lab/dossier/1-61"), ("replicant", "1-271", "lab/dossier/1-271"), ("planet", " 2-4410 ", "lab/dossier/2-4410"),
             ("fleet", "9-61", "lab/dossier/9-61"), ("struct", "5-9021", "lab/dossier/5-9021"), ("substation", "4-17", "lab/dossier/4-17"),
             ("reactor", "3-2", "lab/dossier/3-2"), ("provider", "10-3", "lab/dossier/10-3"), ("agreement", "11-9", "lab/dossier/11-9"),
-            ("raid", "2-4410", "armada/raids/planet/2-4410"), ("guild", "0-12", "guild/0-12"), ("order", "raid", "armada/orders/raid"),
+            ("raid", "2-4410", "war/fights/2-4410"), ("guild", "0-12", "guild/0-12"), ("order", "raid", "armada/orders/raid"),
             ("behaviour", "bh-night_raider", "armada/behaviour/night_raider"),
         ] {
             assert_eq!(dossier_route(kind, id).as_deref(), Ok(route), "{kind}");

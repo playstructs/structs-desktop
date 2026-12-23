@@ -225,7 +225,7 @@ mod live {
         let tip = std::env::var("MIRROR_TIP").ok().and_then(|t| t.parse().ok()).unwrap_or(provenance.height);
         let target = std::env::var("MIRROR_TARGET").ok().and_then(|t| t.parse().ok()).unwrap_or(4);
         let t_fc = std::time::Instant::now();
-        let forecasts = forecast::forecast(&w, tip, &forecast::Options { target, within: None, project: false, verify: false });
+        let forecasts = forecast::forecast(&w, tip, &forecast::Options { target, ore: None, within: None, project: false, verify: false });
         println!("forecast: {} in {:?}", forecasts.len(), t_fc.elapsed());
         let p = crate::mcp::auto_harvest::plan(&forecasts, |_| true);
         println!("harvest plan: {} rigs to start, {} owners mined out ({} explore-ready), next due {:?} (tip {tip}), skipped {:?}", p.picks.values().map(Vec::len).sum::<usize>(), p.mined_out.len(), p.explore_ready, p.next_due, p.skipped);

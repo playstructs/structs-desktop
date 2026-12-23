@@ -292,7 +292,7 @@ const NO_RAIDS = { mcp_raids: { raids: [] } };
   const r = $(w, '.tel-subject [data-ref="2-223"] [data-act="respond"]');
   check('your raided planet\'s channel is headed by it, and offers RESPOND', !!r && /RESPOND/.test(words(r)), words($(w, '.tel-subject')));
   if (r) await click(w, r);
-  check('…which opens the Console on that raid', !!last(w, 'open_console_window') && last(w, 'open_console_window').args.route === 'armada/raids/planet/2-223', JSON.stringify(last(w, 'open_console_window')));
+  check('…which opens the Console on that raid', !!last(w, 'open_console_window') && last(w, 'open_console_window').args.route === 'war/fights/2-223', JSON.stringify(last(w, 'open_console_window')));
   check('…a channel that does not exist yet is not made by looking at it', !calls(w, 'matrix_object_room_create').length && !calls(w, 'matrix_join').length);
   const o = await win({ hash: room('ash'), ms: 350 }), s = $(o, '.tel-subject [data-ref="2-8812"]');
   check('a raided planet that is not yours: WATCH only (you guard only your own)', !!s && !s.querySelector('[data-act="respond"]') && /WATCH/.test(words(s)), words(s));

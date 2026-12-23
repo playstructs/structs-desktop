@@ -4,7 +4,7 @@ pub fn translate_error(error: &str) -> String {
 
     // Sequence mismatch
     if lower.contains("account sequence mismatch") {
-        return "Transaction sequence mismatch — another transaction is pending. Wait ~6 seconds and retry.".to_string();
+        return "Transaction sequence mismatch — another transaction is pending. Wait a few seconds and retry.".to_string();
     }
 
     // Insufficient funds (code 2)
@@ -34,7 +34,7 @@ pub fn translate_error(error: &str) -> String {
 
     // Insufficient charge
     if lower.contains("insufficient charge") || lower.contains("code 7") {
-        return "Insufficient charge. Wait for charge to accumulate (1 per block, ~6 seconds each).".to_string();
+        return "Insufficient charge. Wait for charge to accumulate (1 per block).".to_string();
     }
 
     // Invalid location

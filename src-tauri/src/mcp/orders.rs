@@ -118,6 +118,9 @@ pub fn check(o: &Orders, player_exists: impl Fn(&str) -> bool) -> Vec<String> {
         }
     };
     diff_ok("harvest.difficulty_threshold", o.harvest.difficulty_threshold, &mut errs);
+    if let Some(level) = o.harvest.refine_threshold {
+        diff_ok("harvest.refine_threshold", level, &mut errs);
+    }
     diff_ok("build.complete_difficulty", o.build.complete_difficulty, &mut errs);
     diff_ok("crew.difficulty_threshold", o.crew.difficulty_threshold, &mut errs);
     for (name, secs) in [("harvest.interval_secs", o.harvest.interval_secs), ("build.interval_secs", o.build.interval_secs), ("crew.interval_secs", o.crew.interval_secs)] {

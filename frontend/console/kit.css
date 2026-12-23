@@ -331,7 +331,6 @@ a.bx.sx-row:hover { background: var(--surface-default); }
 .ln:has(> .ar-val) { align-items: flex-start; }
 .ln:has(> .ar-val) > .el { flex: none; max-width: 55%; }
 .t td:has(> .ar-val), .t th:has(> .ar-val) { white-space: normal; height: auto; padding-top: 2px; padding-bottom: 2px; }
-.ar-hp { width: 40px; flex: none; }
 .ar-roster .t th, .ar-roster .t td { padding: 0 3px; }
 .ar-roster th.ar-sort { cursor: pointer; }
 .ar-roster th.ar-sort > .sui-icon { vertical-align: middle; }
@@ -567,15 +566,6 @@ a.sx-dossier-award:hover, a.sx-dossier-award:focus-visible, a.sx-dossier-ambit:h
 .sx-dossier-strength { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--spacing-md); align-items: stretch; min-width: 0; }
 .sx-dossier-readings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--spacing-md); align-items: stretch; min-width: 0; }
 .sx-dossier-big > .sui-data-card-body { flex: 1 1 auto; justify-content: center; }
-/* A planet at a glance: its two readings, and its own map in miniature (one window an ambit). */
-.sx-dossier-view { display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: var(--spacing-md); align-items: stretch; min-width: 0; }
-.sx-dossier-map { position: relative; display: flex; gap: 2px; box-sizing: border-box; border: 1px solid var(--border); background: var(--border); min-width: 0; min-height: 58px; }
-.sx-dossier-map:hover, .sx-dossier-map:focus-visible { border-color: var(--accent-primary); }
-.sx-dossier-map-win { position: relative; display: flex; flex: 1; min-width: 0; overflow: hidden; background: var(--page-background); }
-.sx-dossier-map-row { display: flex; flex: 1; align-items: stretch; min-width: 0; }
-.sx-dossier-map-row > i { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; background-size: cover; background-position: center; }
-.sx-dossier-map-tag { position: absolute; left: 0; top: 0; width: 16px; height: 16px; display: flex; align-items: center; justify-content: center; background: var(--surface-default); }
-.sx-dossier-map-cap { position: absolute; right: 0; bottom: 0; display: flex; align-items: center; height: 16px; padding: 0 var(--spacing-sm); background: var(--surface-default); }
 /* A reading each way: the label, then the two sides in columns of their own. */
 .sx-dossier-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(48px, 66px) minmax(48px, 66px); align-items: center; align-self: stretch; min-height: 16px; }
 .sx-dossier-pair > :nth-child(n + 2) { text-align: right; }
@@ -584,9 +574,6 @@ a.sx-dossier-award:hover, a.sx-dossier-award:focus-visible, a.sx-dossier-ambit:h
 .sx-dossier-between { display: grid; grid-template-columns: minmax(0, 1fr) 150px minmax(0, 1fr); gap: var(--spacing-md); align-items: center; align-self: stretch; }
 .sx-dossier-half { gap: var(--spacing-sm); align-items: baseline; min-height: 16px; flex-wrap: wrap; }
 /* A planet's slots in one ambit: a square each, filled where a struct stands. */
-.sx-dossier-slots { display: inline-flex; gap: 2px; flex: none; }
-.sx-dossier-slots > i { width: 8px; height: 8px; box-sizing: border-box; border: 1px solid var(--border); background: var(--surface-default); }
-.sx-dossier-slots > i.sx-on { border-color: var(--accent-primary); background: var(--accent-primary); }
 /* ACTIONS: stacked where the box closes a column, one line at the foot. What an act answered stands under it. */
 .sx-dossier-foot { display: flex; flex-direction: column; gap: var(--spacing-sm); margin-top: auto; min-width: 0; }
 .sx-dossier-actslot { gap: var(--spacing-sm); }
@@ -611,7 +598,6 @@ a.sx-dossier-award:hover, a.sx-dossier-award:focus-visible, a.sx-dossier-ambit:h
   .sx-dossier-cols { grid-template-columns: minmax(0, 1fr) !important; }
   .sx-dossier-strength { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sx-dossier-between { grid-template-columns: minmax(0, 1fr); }
-  .sx-dossier-view { grid-template-columns: minmax(0, 1fr); }
   .sx-dossier-fields { grid-template-columns: minmax(0, 1fr); }
   .sx-dossier-head { flex-wrap: wrap; }
 }
@@ -774,18 +760,12 @@ a.sx-dossier-award:hover, a.sx-dossier-award:focus-visible, a.sx-dossier-ambit:h
 .sx-place.ar-place { flex-wrap: wrap; column-gap: 6px; row-gap: 0; }
 .sx-place.ar-place > .sui-text-label:first-child { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: break-word; }
 .ar-v > .sx-place.ar-place { justify-content: flex-end; }
-.t td:has(.ar-place), .t th:has(.ar-place), .t td:has(> a > .ar-val), .t th:has(> a > .ar-val), .t td:has(> .ln > a > .ar-val), .t td:has(> .ar-pickcell), .t th:has(> .ar-pickcell) { white-space: normal; height: auto; padding-top: 2px; padding-bottom: 2px; }
+.t td:has(.ar-place), .t th:has(.ar-place), .t td:has(> a > .ar-val), .t th:has(> a > .ar-val), .t td:has(> .ln > a > .ar-val) { white-space: normal; height: auto; padding-top: 2px; padding-bottom: 2px; }
 .t td > .ln:has(> a > .ar-val) { align-items: flex-start; }
 .t td > .ln > a:has(> .ar-val) { min-width: 0; }
 /* Rows picked with the pointer stay table rows; the row's own control is in its first cell. On the picked row a
    link is drawn in the body colour: the accent on the highlight is 3.0:1, the body colour 4.8:1. */
-.t tr.ar-pickable { cursor: pointer; }
-.t tr.ar-pickable:hover > * { background: var(--surface-default); }
-.t tr.ar-pickable.sx-on:hover > * { background: var(--surface-player-highlight); }
-a.ar-pickcell { display: inline-flex; min-width: 0; max-width: 100%; cursor: pointer; }
-.ar-list tr.sx-on .sui-text-accent, .ar-list tr.sx-on a > .sui-text-label { color: var(--text-body); text-decoration: underline; text-underline-offset: 2px; }
 /* Raids and Targets keep a width their columns can be read at and scroll sideways in their own box below it. */
-.ar-list .t { min-width: 520px; }
 /* An Order's row, a behaviour's row: the name whole (a long one takes a second line), its state on the first. */
 .bx.sx-row.ar-order-row { height: auto; white-space: normal; padding-top: 2px; padding-bottom: 2px; align-items: flex-start; }
 .bx.sx-row.ar-order-row > .sui-text-label:first-child { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: break-word; line-height: 16px; }
@@ -796,12 +776,10 @@ a.ar-pickcell { display: inline-flex; min-width: 0; max-width: 100%; cursor: poi
   .sx-grid.ar-order { grid-template-columns: minmax(0, 1fr) 216px !important; }
   .sx-grid.ar-order > .ar-order-set { grid-column: 2; grid-row: 1 / span 2; }
   .sx-grid.ar-order > .ar-order-facts { grid-column: 1; grid-row: 2; }
-  .sx-grid.ar-rep { grid-template-columns: 190px minmax(0, 1fr) !important; }
-  .sx-grid.ar-rep > .ar-rep-acts { grid-column: 2; }
 }
 @container sx-room (max-width: 440px) {
-  .sx-grid.ar-order, .sx-grid.ar-rep { grid-template-columns: minmax(0, 1fr) !important; }
-  .sx-grid.ar-order > .ar-order-set, .sx-grid.ar-order > .ar-order-facts, .sx-grid.ar-rep > .ar-rep-acts { grid-column: auto; grid-row: auto; }
+  .sx-grid.ar-order { grid-template-columns: minmax(0, 1fr) !important; }
+  .sx-grid.ar-order > .ar-order-set, .sx-grid.ar-order > .ar-order-facts { grid-column: auto; grid-row: auto; }
 }
 /* The roster's selection: what is ticked and the act on it, one line, first in the foot. */
 .ar-foot > .ln[data-selection] { align-items: center; }
@@ -1153,7 +1131,6 @@ select.ob-lead { width: 100%; min-width: 0; }
 .ln.ar-block > .sui-message-inline-alert { flex: 1 1 0; min-width: 0; }
 .ln.ar-block > .sui-screen-btn { flex: none; margin: 0; }
 /* #15: the RESPOND card's step is its button, the width of the card; what it does under it. */
-.sx-sec[data-respond] .sui-screen-btn.ar-step-btn { align-self: stretch; margin: var(--spacing-xs) 0 0; white-space: normal; text-align: center; }
 .sx-sec[data-respond] [data-step].ln { min-height: 16px; gap: var(--spacing-sm); }
 .ar-kv > .ar-v > .ln.sx-tight { display: inline-flex; gap: var(--spacing-xs); vertical-align: middle; }
 /* #18: Defend's guard cell: the hull's name, then its health as the battery at the cell's end (a chunk a point). */

@@ -20,8 +20,8 @@
 //! the verdict, settled only by that same pass, went on saying OK. Now the
 //! status loop reads the node on its own minute ([`poll_in_background`]), the
 //! pair is stored together, and every surface reads the same number until the
-//! next read. Past [`LAG_BLOCKS`] the node is behind (Degraded); past
-//! [`STALL_BLOCKS`] it is stalled (Stopped).
+//! next read. Past [`lag_blocks`] the node is behind (Degraded); past
+//! [`stall_blocks`] it is stalled (Stopped).
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
@@ -31,12 +31,17 @@ use crate::hasher::types::now_millis;
 use crate::mcp::cosmos_client::CosmosClient;
 use crate::mcp::telemetry::{tlog, Sev};
 
-/// Blocks the node may trail the chain before it is called stalled — about
-/// five minutes at 5.3 s a block, which is longer than any inclusion wait.
-pub const STALL_BLOCKS: u64 = 60;
+/// Blocks the node may trail the chain before it is called stalled: five
+/// minutes of them, which is longer than any inclusion wait. Counted at the
+/// chain's own pace, or a faster chain calls a healthy node stalled.
+pub fn stall_blocks() -> u64 {
+    (crate::chain_clock::blocks_in(300.0).round() as u64).max(60)
+}
 /// Blocks the node may trail before it is called behind: read together the
-/// two heads are within a block or two, so twenty is not noise.
-pub const LAG_BLOCKS: u64 = 20;
+/// two heads are within a block or two, so 100 seconds of them is not noise.
+pub fn lag_blocks() -> u64 {
+    (crate::chain_clock::blocks_in(100.0).round() as u64).max(20)
+}
 /// The two heads are comparable only when read this close together: a live
 /// head older than this at the moment the node answered is no pair.
 const PAIR_MAX_SKEW_MS: u64 = 60 * 1000;
@@ -127,13 +132,13 @@ pub fn lcd_stalled() -> bool {
     STALLED.load(Ordering::Relaxed)
 }
 
-/// The node's grade for a lag, pure: `ok`, `behind` (past [`LAG_BLOCKS`]) or
-/// `stalled` (past [`STALL_BLOCKS`]); `unknown` with no lag to judge.
+/// The node's grade for a lag, pure: `ok`, `behind` (past [`lag_blocks`]) or
+/// `stalled` (past [`stall_blocks`]); `unknown` with no lag to judge.
 pub fn grade(lag: Option<u64>) -> &'static str {
     match lag {
         None => "unknown",
-        Some(l) if l > STALL_BLOCKS => "stalled",
-        Some(l) if l > LAG_BLOCKS => "behind",
+        Some(l) if l > stall_blocks() => "stalled",
+        Some(l) if l > lag_blocks() => "behind",
         Some(_) => "ok",
     }
 }
@@ -158,8 +163,8 @@ pub fn status() -> Value {
         "stalled": lcd_stalled(),
         "unanswered": lcd_unanswered(),
         "read_ms": if lcd_at > 0 { Some(lcd_at) } else { None },
-        "behind_after": LAG_BLOCKS,
-        "stalled_after": STALL_BLOCKS,
+        "behind_after": lag_blocks(),
+        "stalled_after": stall_blocks(),
     })
 }
 
@@ -210,7 +215,7 @@ pub async fn poll(app: &tauri::AppHandle, client: &CosmosClient) {
 /// Move the verdict, and say so exactly at the moments it changes.
 fn settle(app: &tauri::AppHandle) {
     let lag = lcd_lag();
-    let stalled_now = lag.map(|l| l > STALL_BLOCKS).unwrap_or(false);
+    let stalled_now = lag.map(|l| l > stall_blocks()).unwrap_or(false);
     let was = STALLED.swap(stalled_now, Ordering::Relaxed);
     if stalled_now && !was {
         let msg = format!(
@@ -249,7 +254,7 @@ mod tests {
     fn a_node_is_behind_only_when_both_heads_are_fresh() {
         let now = 1_000_000_000u64;
         assert_eq!(lag_of(2_587_288, now, 2_586_840, now, now), Some(448));
-        assert!(lag_of(2_587_288, now, 2_586_840, now, now).unwrap() > STALL_BLOCKS);
+        assert!(lag_of(2_587_288, now, 2_586_840, now, now).unwrap() > stall_blocks());
         assert_eq!(lag_of(100, now, 99, now, now), Some(1));
         assert_eq!(lag_of(100, now, 100, now, now), Some(0));
         assert_eq!(lag_of(0, now, 100, now, now), None, "no live head, no verdict");
@@ -286,8 +291,9 @@ mod tests {
         assert_eq!(status()["lag_live_head"], 4_124_638u64);
         assert_eq!(status()["state"], "ok");
         // The next read finds it truly behind: the figure moves then.
-        store_pair(4_124_700, 4_124_824, now, now);
-        assert_eq!(lcd_lag(), Some(124));
+        let behind = stall_blocks() + 1;
+        store_pair(4_124_824 - behind, 4_124_824, now, now);
+        assert_eq!(lcd_lag(), Some(behind));
         assert_eq!(status()["state"], "stalled");
     }
 
@@ -295,10 +301,10 @@ mod tests {
     fn a_lag_is_graded_behind_then_stalled() {
         assert_eq!(grade(None), "unknown");
         assert_eq!(grade(Some(0)), "ok");
-        assert_eq!(grade(Some(LAG_BLOCKS)), "ok");
-        assert_eq!(grade(Some(LAG_BLOCKS + 1)), "behind");
-        assert_eq!(grade(Some(STALL_BLOCKS)), "behind");
-        assert_eq!(grade(Some(STALL_BLOCKS + 1)), "stalled");
-        assert!(LAG_BLOCKS < STALL_BLOCKS);
+        assert_eq!(grade(Some(lag_blocks())), "ok");
+        assert_eq!(grade(Some(lag_blocks() + 1)), "behind");
+        assert_eq!(grade(Some(stall_blocks())), "behind");
+        assert_eq!(grade(Some(stall_blocks() + 1)), "stalled");
+        assert!(lag_blocks() < stall_blocks());
     }
 }

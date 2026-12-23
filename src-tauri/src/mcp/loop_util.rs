@@ -652,9 +652,12 @@ where
 // So charged actions are recorded centrally as they succeed, and a loop can ask
 // whether a player has already spent this block before trying.
 
-/// A block is ~5.28 s; round up so a marginally slow read still suppresses the
-/// duplicate rather than letting it through to a certain reject.
-pub const BLOCK_WINDOW_MS: f64 = 6_000.0;
+/// How long a player's charge counts as spent: two blocks, so a marginally slow
+/// read still suppresses the duplicate rather than letting it through to a
+/// certain reject, and never more than six seconds.
+pub fn block_window_ms() -> f64 {
+    (2.0 * crate::chain_clock::block_ms()).clamp(2_000.0, 6_000.0)
+}
 
 /// Message types that consume a player's once-per-block charge — the
 /// chain's own list (`mirror::rules::DISCHARGING`, read from the keeper's
@@ -675,7 +678,7 @@ pub fn note_charged_action(player_id: &PlayerId) {
         // Opportunistic sweep so a long-running process does not accumulate an
         // entry per player forever.
         if m.len() > 4096 {
-            m.retain(|_, at| now - *at < BLOCK_WINDOW_MS);
+            m.retain(|_, at| now - *at < block_window_ms());
         }
         m.insert(player_id.to_string(), now);
     }
@@ -781,7 +784,7 @@ pub fn charged_this_block(player_id: &PlayerId) -> bool {
         .lock()
         .map(|m| {
             m.get(player_id)
-                .is_some_and(|at| crate::hasher::types::now_millis() - *at < BLOCK_WINDOW_MS)
+                .is_some_and(|at| crate::hasher::types::now_millis() - *at < block_window_ms())
         })
         .unwrap_or(false)
 }
@@ -878,7 +881,7 @@ mod tests {
         charged_tx_settled("ABCD01");
         assert!(charged_this_block(&pid), "landed just now: the block window starts from the landing");
         // A block later the player is free.
-        CHARGE_LEDGER.lock().unwrap().insert(pid.as_str().to_string(), crate::hasher::types::now_millis() - BLOCK_WINDOW_MS - 1.0);
+        CHARGE_LEDGER.lock().unwrap().insert(pid.as_str().to_string(), crate::hasher::types::now_millis() - block_window_ms() - 1.0);
         assert!(!acted_this_block(&pid), "settled and a block has passed");
         charged_tx_settled("ffff99"); // unknown hash: no-op
     }

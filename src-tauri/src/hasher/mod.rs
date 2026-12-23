@@ -1,6 +1,8 @@
 pub mod cpu;
 pub mod difficulty;
 pub mod gpu;
+pub mod kept;
+pub mod pause;
 pub mod pool;
 pub mod retune;
 pub mod scheduler;
@@ -46,6 +48,7 @@ static AUTO_TUNE: AtomicBool = AtomicBool::new(false);
 pub fn config_snapshot() -> serde_json::Value {
     serde_json::json!({
         "enabled": hash_enabled(),
+        "paused": pause::paused(),
         "engine_pref": engine_pref_label(),
         "gpu_available": GPU_AVAILABLE.load(Ordering::Relaxed),
         "gpu": GPU_INFO.get().map(|i| serde_json::json!({
@@ -77,11 +80,17 @@ pub struct HashConfig {
     pub difficulty_start: u64,
     pub max_concurrent: u64,
     pub auto_tune: bool,
+    /// Grinding stands still and nothing is lost (`pause`).
+    #[serde(default)]
+    pub paused: bool,
+    /// Kinds of proof in the order a free worker takes them.
+    #[serde(default = "pause::default_first")]
+    pub first: Vec<String>,
 }
 
 impl Default for HashConfig {
     fn default() -> Self {
-        Self { enabled: true, engine: "auto".into(), difficulty_start: 0, max_concurrent: 5, auto_tune: false }
+        Self { enabled: true, engine: "auto".into(), difficulty_start: 0, max_concurrent: 5, auto_tune: false, paused: false, first: pause::default_first() }
     }
 }
 
@@ -99,6 +108,8 @@ pub fn load_persisted_config() {
     set_difficulty_start(cfg.difficulty_start);
     set_max_concurrent(cfg.max_concurrent.clamp(1, 64));
     set_auto_tune(cfg.auto_tune);
+    pause::set_first(&cfg.first);
+    pause::set(cfg.paused, None);
 }
 
 /// Snapshot the runtime atomics to disk. Call after any knob change (the
@@ -110,6 +121,8 @@ pub fn persist_config() {
         difficulty_start: DIFFICULTY_START_OVERRIDE.load(Ordering::Relaxed),
         max_concurrent: max_concurrent(),
         auto_tune: auto_tune(),
+        paused: pause::paused(),
+        first: pause::first(),
     };
     crate::mcp::config_store::save_config(HASH_CONFIG_FILE, &cfg);
 }
@@ -525,18 +538,46 @@ pub fn maybe_complete_virtual(app_handle: &AppHandle, snap: &TaskStateSnapshot) 
     let Some((_k, (index, kind))) = VPLAYER_HASHES.remove(&snap.object_id) else {
         return;
     };
-    let nonce = snap.result_nonce.clone().unwrap_or_default();
-    let proof = snap.result_hash.clone().unwrap_or_default();
+    let solved = kept::Kept {
+        object_id: snap.object_id.clone(),
+        index,
+        kind,
+        nonce: snap.result_nonce.clone().unwrap_or_default(),
+        proof: snap.result_hash.clone().unwrap_or_default(),
+        anchor: snap.block_start,
+        difficulty: snap.result_difficulty,
+        solved_ms: types::now_millis(),
+        state: kept::State::Signing,
+    };
+    submit_virtual(app_handle, solved, false);
+}
+
+/// Send one solved proof of a replicant's. Held up by its Order (or the
+/// signer's pause) it is kept with its claim; any other end lets it go.
+pub(crate) fn submit_virtual(app_handle: &AppHandle, solved: kept::Kept, by_hand: bool) {
+    kept::signing(&solved);
+    let app = app_handle.clone();
+    tauri::async_runtime::spawn(async move {
+        match send_virtual(&app, &solved, by_hand).await {
+            Some(why) => kept::hold(&solved, &why),
+            None => kept::done(&solved.object_id, solved.anchor),
+        }
+    });
+}
+
+/// `Some(why)` when nothing was sent because something of ours holds it.
+async fn send_virtual(app: &AppHandle, solved: &kept::Kept, by_hand: bool) -> Option<String> {
+    let kept::Kept { index, kind, .. } = *solved;
+    let (nonce, proof) = (&solved.nonce, &solved.proof);
     // Completion msg by task type. `creator` is injected by the façade signer.
     // The nonce is passed through as the string it is.
     let type_url = kind.completion_type_url();
-    let payload = kind.completion_payload(&snap.object_id, &proof, &nonce);
-    let app = app_handle.clone();
-    let object_id = snap.object_id.clone();
-    let solved_anchor = snap.block_start;
+    let payload = kind.completion_payload(&solved.object_id, proof, nonce);
+    let object_id = solved.object_id.clone();
+    let solved_anchor = solved.anchor;
     let task_kind = kind;
     let task_type = kind;
-    tauri::async_runtime::spawn(async move {
+    {
         // ── Is the proof still anchored to a live cycle? ──────────────────
         // The completion message carries only {structId, proof, nonce} — NO
         // anchor. The chain verifies our nonce against ITS current
@@ -576,7 +617,7 @@ pub fn maybe_complete_virtual(app_handle: &AppHandle, snap: &TaskStateSnapshot) 
                              {solved_anchor}, chain is now at {live} (cycle restarted mid-solve)"
                         ),
                     );
-                    return;
+                    return None;
                 }
             }
         }
@@ -599,7 +640,7 @@ pub fn maybe_complete_virtual(app_handle: &AppHandle, snap: &TaskStateSnapshot) 
                             if live.destroyed { "destroyed" } else { "built" }
                         ),
                     );
-                    return;
+                    return None;
                 }
             }
         }
@@ -618,10 +659,7 @@ pub fn maybe_complete_virtual(app_handle: &AppHandle, snap: &TaskStateSnapshot) 
         // is ledgered like any other tx (sequence-mismatch retry only).
         // `pow_complete:<struct>:<kind>` — or, for a raid, the fleet id, which
         // the free-form parse keeps verbatim (it names no player either way).
-        let context = match struct_id.as_ref() {
-            Some(sid) => crate::mcp::types::Context::completion(sid, task_kind),
-            None => crate::mcp::types::Context::parse(&format!("pow_complete:{object_id}:{}", task_kind.as_str().to_ascii_lowercase())),
-        };
+        let context = if by_hand { solved.hand_context() } else { solved.context() };
         // A completion is a charged action like any other: hold the owner's
         // charge window for it, and do not queue into a block in which a
         // build initiate or defense set is already spending it. The wait is
@@ -645,9 +683,15 @@ pub fn maybe_complete_virtual(app_handle: &AppHandle, snap: &TaskStateSnapshot) 
         // path, so a struct is never locked out of its next cycle.
         PENDING_COMPLETIONS.insert(object_id.clone(), solved_anchor);
         let signed = crate::mcp::tx_retry::sign_with_retry_guarded(
-            &app, index, type_url, payload, &context, guard,
+            app, index, type_url, payload, &context, guard,
         )
         .await;
+        if let Err(e) = &signed {
+            if crate::mcp::order_book::is_hold_refusal(e) {
+                // The claim stays: this cycle is solved, only not sent.
+                return Some(crate::mcp::order_book::refusal_why(&context.to_string()).unwrap_or_else(|| "dropped by a hold".into()));
+            }
+        }
         release_claim(&object_id, solved_anchor, &signed);
         match signed
         {
@@ -704,7 +748,8 @@ pub fn maybe_complete_virtual(app_handle: &AppHandle, snap: &TaskStateSnapshot) 
                 );
             }
         }
-    });
+    }
+    None
 }
 
 /// Where a task type's proof anchor lives on chain.

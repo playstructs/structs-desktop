@@ -404,7 +404,7 @@
     try { terms = await S.agreementTerms(id); } catch (e) { return Shell.ticket({ title: 'RENEW ' + id, rows: [], refused: errText(e) }); }
     let add = 1000;
     const cost = K.L(''), ends = K.L('');
-    const secs = 5.28;
+    const secs = window.StructsUnits.blockSecs();
     const paint = () => {
       const ok = Number.isSafeInteger(add) && add > 0;
       let c = null;
@@ -647,6 +647,20 @@
   } catch (e) { /* no event bridge: the row is still in the panel */ }
 
   if (Shell) Shell.needsView = view;
+  /* One need read for another screen (Command ▸ Now, the bar at the foot): the same mark, verb, act and words as here. */
+  /* An act that first asks for its preview opens its ticket a moment later: until then the same need is not acted on again. */
+  const acting = new Set();
+  const once = (key, act) => () => {
+    if (acting.has(key)) return;
+    acting.add(key);
+    const least = new Promise(done => setTimeout(done, 600));
+    Promise.allSettled([Promise.resolve().then(act), least]).then(([did]) => { acting.delete(key); if (did.status === 'rejected') Shell.say(String((did.reason && did.reason.message) || did.reason || 'That did not work')); });
+  };
+  Shell.needRead = r => {
+    const [icon, tone, verb, does] = rowAct(r), dark = darkTitle(r), act = once(r.key, does);
+    return { key: r.key, kind: r.kind, icon, tone, verb, act, urgent: URGENT.has(tone), since: Number(r.since_ms) || null,
+      title: K.places.words(dark || shown(r.title || r.kind || '', r)), reason: K.places.words(dark ? darkState(r) : shown(reasonOf(r), r)).replace(/\b(HAVE NO POWER|HAS NO POWER|NO POWER|NEEDS|SHARE|FROM STATION|STATION)\b/g, w => w.toLowerCase()) };
+  };
   window.NeedsView = view;
   /* G1: the same ADD POWER ticket, opened from an ask's card in Messages (a row shaped as Needs you carries it). */
   view.addPower = row => addPowerTicket(row);

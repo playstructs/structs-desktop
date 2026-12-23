@@ -232,6 +232,10 @@ pub fn simraid_struct(e: &Value, side: &str) -> Option<Value> {
             m.insert(k.into(), json!(v));
         }
     }
+    // Whom it guards. The chain keeps the bare index, 0 for nobody.
+    if let Some(i) = n_of(a.and_then(|a| a.get("protectedStructIndex"))).filter(|i| *i > 0) {
+        m.insert("protects".into(), json!(format!("5-{i}")));
+    }
     Some(Value::Object(m))
 }
 
@@ -328,7 +332,7 @@ pub async fn simraid_at(client: &crate::mcp::cosmos_client::CosmosClient, planet
             }
         }
     }
-    let block_secs = crate::hasher::difficulty::ESTIMATED_BLOCK_TIME_MS / 1000.0;
+    let block_secs = crate::chain_clock::block_secs_at(height);
     Ok(simraid_from_entities(height, &p, &pl, fleet.as_ref(), &structs, raider.as_ref().map(|(a, b, c)| (a, b, c.as_slice())), block_secs))
 }
 

@@ -375,13 +375,12 @@ async fn fetch_one(req: &SeriesReq, start_s: u64, end_s: u64, window_s: u64) -> 
             let height = snap.get("block_height").and_then(|v| v.as_f64()).unwrap_or(0.0);
             let now = crate::hasher::types::now_millis();
             let rows = snap.get("series").and_then(|v| v.as_array()).cloned().unwrap_or_default();
-            // Blocks are ~5.3 s apart; a point's time is its distance from now.
             let samples = rows
                 .iter()
                 .filter_map(|r| {
                     let h = r.get("height")?.as_f64()?;
                     let v = parse_num(r.get(req.metric.as_str()))?;
-                    Some((now - (height - h).max(0.0) * 5300.0, v))
+                    Some((now - crate::chain_clock::ms_since(h.max(0.0) as u64, height.max(0.0) as u64), v))
                 })
                 .collect();
             Ok((samples, unit.to_string(), label.to_string()))
@@ -418,16 +417,9 @@ async fn fetch_one(req: &SeriesReq, start_s: u64, end_s: u64, window_s: u64) -> 
             Ok((crate::mcp::onboarding_history::samples(&req.metric), unit.to_string(), label.to_string()))
         }
         "ledger" => {
-            let Some((unit, label)) = unit_of(LEDGER_METRICS, &req.metric) else {
-                return Err(format!("unknown ledger metric {}", req.metric));
-            };
-            let scope = crate::mcp::viz::Scope::parse(req.subject.as_deref())?;
-            let metric = req.metric.clone();
-            let (from, to) = (start_s as i64 * 1000, end_s as i64 * 1000);
-            let samples = tokio::task::spawn_blocking(move || ledger_samples(&scope, &metric, from, to))
-                .await
-                .map_err(|e| e.to_string())??;
-            Ok((samples, unit.to_string(), format!("{label} · {}", req.subject.as_deref().unwrap_or("armada"))))
+            // One series alone; a chart's are read together, by `fetch_ledger`.
+            let mut one = fetch_ledger(&[req], start_s, end_s).await;
+            one.pop().unwrap_or_else(|| Err("the record was not read".into()))
         }
         "vault" => {
             let gid = req.subject.clone().unwrap_or_default();
@@ -458,9 +450,13 @@ async fn fetch_one(req: &SeriesReq, start_s: u64, end_s: u64, window_s: u64) -> 
                     let denom = p.pointer("/rate/denom").and_then(|d| d.as_str()).unwrap_or("ualpha").to_string();
                     let held_back = parse_num(p.get("providerCancellationPenalty")).unwrap_or(0.0);
                     let load = seeded_stat(&client, "load", &subject, start_s, end_s, window_s).await?;
-                    let block_ms = crate::hasher::difficulty::ESTIMATED_BLOCK_TIME_MS;
+                    let block_ms = crate::chain_clock::block_ms();
                     let now = crate::hasher::types::now_millis().min(end_s as f64 * 1000.0);
-                    let days = earned_by_day(&load, start_s as f64 * 1000.0, now, DAY_MS, rate * (1.0 - held_back.clamp(0.0, 1.0)) / block_ms);
+                    let mut days = earned_by_day(&load, start_s as f64 * 1000.0, now, DAY_MS, rate * (1.0 - held_back.clamp(0.0, 1.0)) / block_ms);
+                    // The rate is per block, and a day has not always held as many.
+                    for (t, v) in days.iter_mut() {
+                        *v *= block_ms / crate::chain_clock::block_ms_on(*t);
+                    }
                     Ok((days, denom.clone(), format!("earned a day · {subject} · {denom}")))
                 }
                 "earned" => Err(format!("{subject} is not an offer")),
@@ -563,14 +559,17 @@ fn earned_by_day(samples: &[(f64, f64)], start_ms: f64, now_ms: f64, step_ms: f6
 /// rollup never wrote (after its first) is `NaN`, which the series carries
 /// as `null`: a gap, never yesterday's value and never a zero. Before the
 /// first slot there are no samples at all.
-fn ledger_samples(scope: &crate::mcp::viz::Scope, metric: &str, from_ms: i64, to_ms: i64) -> Result<Vec<(f64, f64)>, String> {
+///
+/// Every metric of one chart comes out of ONE read: for a large armada the
+/// read is most of the work, and a chart asks for up to eight at once.
+fn ledger_samples(scope: &crate::mcp::viz::Scope, metrics: &[String], from_ms: i64, to_ms: i64) -> Result<Vec<Vec<(f64, f64)>>, String> {
     let conn = crate::mcp::telemetry::read_conn()?;
     let ctx = crate::mcp::viz::Ctx::live(crate::hasher::types::now_millis());
     let owners = crate::mcp::viz::rollup_owners_of(scope, &ctx);
     let first = crate::mcp::rollup::slot_start(from_ms as f64);
     let written = crate::mcp::rollup::written_slots(&conn, first, to_ms)?;
     let rows = crate::mcp::rollup::read_owner_slots(&conn, &owners, first, to_ms)?;
-    Ok(ledger_series(scope, metric, first, to_ms, &written, &rows))
+    Ok(metrics.iter().map(|m| ledger_series(scope, m, first, to_ms, &written, &rows)).collect())
 }
 
 /// Pure: the samples of [`ledger_samples`].
@@ -641,6 +640,40 @@ fn observation_window(samples: &[(f64, f64)], start_ms: f64, end_ms: f64) -> (us
     (end - start, samples[..end].last().map(|&(time, _)| time))
 }
 
+/// One series as read: its samples, its unit and its label.
+type Series = (Vec<(f64, f64)>, String, String);
+
+/// Several series of the app's own record for one subject, out of one read.
+/// Answers in the order asked; an unknown metric fails alone.
+async fn fetch_ledger(reqs: &[&SeriesReq], start_s: u64, end_s: u64) -> Vec<Result<Series, String>> {
+    let subject = reqs.first().and_then(|r| r.subject.clone());
+    let known: Vec<Result<(&str, &str), String>> = reqs
+        .iter()
+        .map(|r| unit_of(LEDGER_METRICS, &r.metric).ok_or_else(|| format!("unknown ledger metric {}", r.metric)))
+        .collect();
+    let metrics: Vec<String> = reqs.iter().zip(&known).filter(|(_, k)| k.is_ok()).map(|(r, _)| r.metric.clone()).collect();
+    let (from, to) = (start_s as i64 * 1000, end_s as i64 * 1000);
+    let read = match crate::mcp::viz::Scope::parse(subject.as_deref()) {
+        Ok(scope) => tokio::task::spawn_blocking(move || ledger_samples(&scope, &metrics, from, to))
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|r| r),
+        Err(e) => Err(e),
+    };
+    let mut read = read.map(|v| v.into_iter());
+    known
+        .into_iter()
+        .map(|k| {
+            let (unit, label) = k?;
+            let samples = match &mut read {
+                Ok(v) => v.next().unwrap_or_default(),
+                Err(e) => return Err(e.clone()),
+            };
+            Ok((samples, unit.to_string(), format!("{label} · {}", subject.as_deref().unwrap_or("armada"))))
+        })
+        .collect()
+}
+
 /// Every series of a chart, on one grid. A series that fails answers with
 /// `error` and no values; the others still draw.
 #[tauri::command]
@@ -658,8 +691,27 @@ pub async fn terminal_chart_series(series: Vec<SeriesReq>, window_s: u64, points
     let start_ms = start_s as f64 * 1000.0;
     let step_ms = (window_s as f64 * 1000.0) / points as f64;
 
-    let futs = series.iter().map(|req| fetch_one(req, start_s, end_s, window_s));
-    let results: Vec<Result<(Vec<(f64, f64)>, String, String), String>> = futures_util::future::join_all(futs).await;
+    let mut together: BTreeMap<Option<String>, Vec<usize>> = BTreeMap::new();
+    for (i, req) in series.iter().enumerate().filter(|(_, r)| r.source == "ledger") {
+        together.entry(req.subject.clone()).or_default().push(i);
+    }
+    let ledger = futures_util::future::join_all(together.values().map(|at| {
+        let reqs: Vec<&SeriesReq> = at.iter().map(|i| &series[*i]).collect();
+        async move { fetch_ledger(&reqs, start_s, end_s).await }
+    }));
+    let rest = futures_util::future::join_all(
+        series.iter().enumerate().filter(|(_, r)| r.source != "ledger").map(|(i, req)| async move { (i, fetch_one(req, start_s, end_s, window_s).await) }),
+    );
+    let (ledger, rest) = tokio::join!(ledger, rest);
+    let mut results: Vec<Result<Series, String>> = series.iter().map(|_| Err("the series was not read".to_string())).collect();
+    for (at, found) in together.values().zip(ledger) {
+        for (i, res) in at.iter().zip(found) {
+            results[*i] = res;
+        }
+    }
+    for (i, res) in rest {
+        results[i] = res;
+    }
     let out: Vec<Value> = series
         .iter()
         .zip(results)

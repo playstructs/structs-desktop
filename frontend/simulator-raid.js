@@ -9,7 +9,7 @@
 //
 // Every number is SimRaid's (simraid.js), called the way War and the Map call it
 // (window.WarSim in war.js): the raid's own seed — the hand-off's (the Targets row's
-// `sim_seed`), else `‹planet›@‹block_start_raid›` — 5.9 s a block, the board
+// `sim_seed`), else `‹planet›@‹block_start_raid›` — the measured block time, the board
 // prices, so the n here is the n the Ticket and the Map print.
 //
 // ── How it opens ────────────────────────────────────────────────────────────

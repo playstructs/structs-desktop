@@ -49,7 +49,7 @@ fn kind_name(k: Kind) -> &'static str {
 }
 
 fn eta(blocks: u64) -> String {
-    let secs = (blocks as f64 * crate::mcp::auto_raid::BLOCK_SECONDS).round() as u64;
+    let secs = (blocks as f64 * crate::chain_clock::block_secs()).round() as u64;
     match secs {
         0..=59 => format!("~{secs}s"),
         60..=3599 => format!("~{}m", secs / 60),
@@ -237,6 +237,8 @@ pub async fn intel(client: &crate::mcp::cosmos_client::CosmosClient, args: &Valu
         .unwrap_or_else(|| crate::mcp::auto_harvest::get().difficulty_threshold);
     let opts = Options {
         target,
+        // Asked for no level: each at Harvest's own.
+        ore: args.get("target").is_none().then(|| crate::mcp::auto_harvest::get().aims()),
         within: args.get("within").and_then(|v| v.as_u64()),
         project: args.get("project").and_then(|v| v.as_bool()).unwrap_or(false),
         verify: args.get("verify").and_then(|v| v.as_bool()).unwrap_or(false),

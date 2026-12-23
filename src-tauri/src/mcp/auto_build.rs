@@ -495,7 +495,7 @@ pub(crate) async fn ensure_command_ship(
 ) -> Option<String> {
     // The rebuild is the Rebuild losses Order's act (r24 B3): its switch
     // gates it, whoever asks.
-    if !crate::mcp::order_book::rebuild_losses_on() {
+    if !crate::mcp::order_book::rebuild_losses_on() || crate::mcp::order_players::off("rebuild_losses", pid.as_str()) {
         return None;
     }
     // A player's fleet shares its index (fleet 9-N belongs to player 1-N).
@@ -928,7 +928,14 @@ async fn scan(
     };
 
     // (player_id, vplayer index | None for primary, role | None for primary).
-    let targets = crate::mcp::virtual_players::collect_targets(cfg.include_primary);
+    // This walk does two Orders' work, Build and Rebuild losses: only a player
+    // who sits both out leaves it.
+    let targets: Vec<_> = crate::mcp::virtual_players::collect_targets(cfg.include_primary)
+        .into_iter()
+        .filter(|(p, _, _)| {
+            !(crate::mcp::order_players::off("build", p.as_str()) && crate::mcp::order_players::off("rebuild_losses", p.as_str()))
+        })
+        .collect();
 
     // Fan out the per-player body with bounded concurrency so every player is
     // scanned in the same wave (≤ MAX_CONCURRENT_PLAYERS in flight) instead of
@@ -950,7 +957,7 @@ async fn scan(
     crate::mcp::perception::resolve_pending(&client, 50).await;
     // Which builds to complete, from one mirror forecast over the team.
     let owners: Vec<String> = targets.iter().map(|(p, _, _)| p.as_str().to_string()).collect();
-    let opts = crate::mirror::forecast::Options { target: complete_difficulty, within: None, project: false, verify: false };
+    let opts = crate::mirror::forecast::Options { target: complete_difficulty, ore: None, within: None, project: false, verify: false };
     let (plan, tip) = match crate::mirror::forecast_now(None, Some(&owners), &opts).await {
         Some(now) => (build_plan(&now.forecasts), now.tip),
         None => (Default::default(), current_block),
@@ -1034,8 +1041,15 @@ async fn scan(
                 // the execution height under the type's own build range, and
                 // power to spare once the build draw is released and the
                 // passive draw added (the chain's completion check).
+                let no_builds = crate::mcp::order_players::off("build", pid.as_str());
                 for pick in plan.get(pid.as_str()).into_iter().flatten() {
                     let sid = pick.struct_id.clone();
+                    // Build sits this player out: only a proof the signing
+                    // check would still take (its Command Ship's) is worth
+                    // the GPU time.
+                    if crate::mcp::order_players::off_why(&format!("pow_complete:{sid}:build")).is_some() {
+                        continue;
+                    }
                     if BUILT_CACHE.lock().unwrap().contains(&sid) {
                         continue;
                     }
@@ -1250,7 +1264,7 @@ async fn scan(
                     // B3): it signs `cmd_rebuild`, and Rebuild losses' switch
                     // gates it (held or off, nothing else is buildable for a
                     // command-less fleet either, so the walk moves on).
-                    if !crate::mcp::order_book::rebuild_losses_on() {
+                    if !crate::mcp::order_book::rebuild_losses_on() || crate::mcp::order_players::off("rebuild_losses", pid.as_str()) {
                         return;
                     }
                     let (type_id, draw) = {
@@ -1345,6 +1359,9 @@ async fn scan(
                         }
                     }
                     return; // the CMD ship is the only thing buildable this scan
+                }
+                if no_builds {
+                    return;
                 }
                 if !cmd_built {
                     // Replacement CMD is still under construction — every other

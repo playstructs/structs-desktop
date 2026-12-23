@@ -192,35 +192,6 @@ const LIVE_PLAYERS_SHOWN: usize = 60;
 /// The galaxy pass walks the whole snapshot (3k players, 29k planets, 3k
 /// fleets); once a minute is plenty and costs a few milliseconds.
 const PASS_EVERY_BLOCKS: u64 = 12;
-/// Blocks in an hour / a day at a 5.30 s block time: what the galaxy pass
-/// falls back to until the liveness ring has measured the chain's own pace.
-const BLOCKS_PER_HOUR: u64 = 680;
-const BLOCKS_PER_DAY: u64 = 16_300;
-
-/// Blocks in an hour as the chain is running NOW, measured from the hourly
-/// ring's own rows (`ts_ms`, `height`) against this pass: the oldest row no
-/// more than six hours old and at least half an hour back. The block time
-/// is not a constant (it went from ~5.3 s to ~1.6 s in 2026-12), and a
-/// window counted in blocks at the wrong pace is the wrong window: "this
-/// hour" read 17 minutes. `None` when the ring cannot say (a first launch,
-/// a long gap, a height that went backwards): the constants stand in.
-fn measured_blocks_per_hour<'a>(rows: impl Iterator<Item = &'a Value>, now_ms: f64, height: u64) -> Option<u64> {
-    let mut best: Option<(f64, u64)> = None;
-    for r in rows {
-        let (Some(t), Some(h)) = (r.get("ts_ms").and_then(|v| v.as_f64()), r.get("height").and_then(|v| v.as_u64())) else { continue };
-        let age = now_ms - t;
-        if !(1_800_000.0..=21_600_000.0).contains(&age) || h == 0 || h >= height {
-            continue;
-        }
-        if best.map_or(true, |(a, _)| age > a) {
-            best = Some((age, h));
-        }
-    }
-    let (age, h) = best?;
-    let per_hour = (height - h) as f64 / age * 3_600_000.0;
-    // 0.5 s to 12 s a block: anything else is a bad row, not a pace.
-    (300.0..=7_200.0).contains(&per_hour).then(|| per_hour.round() as u64)
-}
 /// The HUD's battery: raw charge → the first threshold it does not exceed,
 /// five chunks. Copied from the webapp's ChargeCalculator (playercard.js
 /// pins the same table against the webapp's file).
@@ -549,9 +520,8 @@ async fn finish_block(app: tauri::AppHandle, height: u64, mut point: Value) {
 fn galaxy_pass(height: u64) {
     use crate::mcp::perception::with_snapshot;
     let pass_ms = crate::hasher::types::now_millis();
-    let pace = with_cache(|c| measured_blocks_per_hour(c.liveness.iter(), pass_ms, height));
-    let per_hour = pace.unwrap_or(BLOCKS_PER_HOUR);
-    let per_day = pace.map(|p| p * 24).unwrap_or(BLOCKS_PER_DAY);
+    let per_hour = crate::chain_clock::blocks_in(3_600.0).round() as u64;
+    let per_day = crate::chain_clock::blocks_per_day().round() as u64;
     // A snapshot that may not answer for the chain (a restored disk copy, a
     // silent feed) is not sampled: its row would stand in the ring for a week.
     let trusted = crate::mcp::perception::trusted();
@@ -626,7 +596,7 @@ fn galaxy_pass(height: u64) {
             c.liveness.push_back(json!({
                 "ts_ms": now, "height": height, "players": players,
                 "live_1h": live_1h, "live_24h": live_24h, "max_index": max_index,
-                "blocks_per_hour": pace,
+                "blocks_per_hour": per_hour,
             }));
         }
         // New players: the highest id now against the highest id a day / a
@@ -644,8 +614,8 @@ fn galaxy_pass(height: u64) {
             m.insert("players_known".into(), json!(players));
             m.insert("live_1h".into(), json!(live_1h));
             m.insert("live_24h".into(), json!(live_24h));
-            // The pace the two windows were counted at; null = the fallback constants.
-            m.insert("blocks_per_hour".into(), json!(pace));
+            // The pace the two windows were counted at.
+            m.insert("blocks_per_hour".into(), json!(per_hour));
             let live_players: Vec<Value> = live
                 .iter()
                 .map(|(pid, la)| {
@@ -869,7 +839,7 @@ async fn fast_sweep(client: &CosmosClient) -> Result<(), String> {
     let struct_all = client.guild.struct_count(None).await;
     let struct_flags = client.guild.struct_status_counts().await;
     let work_cnt = client.guild.work_count().await;
-    let active_cnt = client.guild.player_active_count(16_363).await;
+    let active_cnt = client.guild.player_active_count(crate::chain_clock::blocks_per_day().round() as _).await;
     let counts_ok = planet_cnt.is_ok()
         && struct_all.is_ok()
         && struct_flags.is_ok()
@@ -1064,7 +1034,7 @@ async fn slow_sweep(client: &CosmosClient) -> Result<(), String> {
     // Recent losses: destroyed rows touched in the last 24 h, counted
     // server-side. The legacy newest-first walk stays for older APIs.
     let day_ago_ms = now_ms - 24.0 * 3600.0 * 1000.0;
-    let day_ago_block = with_cache(|c| c.block_height).saturating_sub(16_363) as f64;
+    let day_ago_block = with_cache(|c| c.block_height).saturating_sub(crate::chain_clock::blocks_per_day().round() as u64) as f64;
     let destroyed_24h = match client
         .guild
         .struct_destroyed_since_total((day_ago_ms / 1000.0) as i64)
@@ -1957,21 +1927,6 @@ pub fn mcp_game_stats_snapshot(window: tauri::WebviewWindow) -> Result<Value, St
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_hour_is_counted_at_the_chains_own_pace() {
-        let now = 100.0 * 3_600_000.0;
-        let row = |hours_ago: f64, height: u64| json!({ "ts_ms": now - hours_ago * 3_600_000.0, "height": height });
-        // 2,250 blocks an hour (a 1.6 s block): the oldest row inside six hours is the measure.
-        let rows = vec![row(30.0, 1_000), row(5.0, 88_750), row(1.0, 97_750)];
-        assert_eq!(measured_blocks_per_hour(rows.iter(), now, 100_000), Some(2_250));
-        // Nothing recent enough, a height that went backwards, an impossible pace: no measure.
-        assert_eq!(measured_blocks_per_hour([row(30.0, 1_000)].iter(), now, 100_000), None);
-        assert_eq!(measured_blocks_per_hour([row(0.1, 99_990)].iter(), now, 100_000), None);
-        assert_eq!(measured_blocks_per_hour([row(2.0, 100_500)].iter(), now, 100_000), None);
-        assert_eq!(measured_blocks_per_hour([row(2.0, 99_999)].iter(), now, 100_000), None);
-        assert_eq!(measured_blocks_per_hour(std::iter::empty(), now, 100_000), None);
-    }
 
     #[test]
     fn a_console_counts_as_a_reader_only_while_it_reads_the_stats() {

@@ -43,7 +43,7 @@ const code = block.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').map((l) => l.rep
     !/#[0-9a-fA-F]{3,8}\b/.test(code.replace(/'#[a-z-]+'|#menu[a-z-]*|#nav[a-z-]*/g, '')) && !/rgba?\(/.test(code)
     && (code.match(/font-family|font-size/g) || []).length === 2);
   // …but for the one door the owner keeps as a joke (sui.test.mjs names it).
-  check('the π door is kept, and opens the Console', /el\('span', '', 'π'\)/.test(code) && /Georgia/.test(code) && /open_console_window', \{ route: 'armada' \}/.test(code));
+  check('the π door is kept, and opens the Console', /el\('span', '', 'π'\)/.test(code) && /Georgia/.test(code) && /open_console_window', \{ route: 'command' \}/.test(code));
   check('the DEBUG tab and everything it launched are gone from the file',
     !/nav-item-Debug|renderDebugPage|debug-engine|debug-energy|debug-policies|debug-teamops|debug-comms|debug-gamestats|debug-terminal/.test(src)
     && !/list_hash_tasks|list_policies|open_game_stats_window|save_identity_backup/.test(code),
@@ -278,7 +278,7 @@ async function boot(opts = {}) {
   check('no network request leaves this tab', !t.asked('fetch').length);
   t.d.getElementById('system-console-door').click();
   await tick();
-  check('the π door opens the Console (Armada)', t.asked('open_console_window').slice(-1)[0].args.route === 'armada' && words(t.d.getElementById('system-console-door')) === 'π');
+  check('the π door opens the Console (Command)', t.asked('open_console_window').slice(-1)[0].args.route === 'command' && words(t.d.getElementById('system-console-door')) === 'π');
 
   console.log('\n— sticky, without rebuilding');
   const kept = t.root();

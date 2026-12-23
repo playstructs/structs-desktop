@@ -186,6 +186,9 @@
      as a span of blocks ("63,457 BLOCKS" under QUIET FOR), the count in full: never a bare figure under a
      heading that reads as a count of something (T-09). */
   /* Where the roster says how long a block is (`block_secs`), the same age is written the one way time is (K.span). */
+  /* How long a member has been quiet: dated by the app (the chain has not always run at one pace), else blocks at today's. */
+  const quietSecs = (m, secs) => (m.quiet_secs != null ? Number(m.quiet_secs) : Number(m.quiet_blocks) * (Number(secs) || 0));
+  const quietOf = (m, secs) => (m.quiet_secs != null && m.quiet_blocks > 10 ? K.span(quietSecs(m)) : quiet(m.quiet_blocks, secs));
   const quiet = (n, secs) => (n == null ? '—' : n <= 10 ? 'NOW' : Number(secs) > 0 ? K.span(n * Number(secs)) : Number(n).toLocaleString('en-US') + (n === 1 ? ' BLOCK' : ' BLOCKS'));
   /* A reading in a narrow box: its label on a line of its own, never cut, and the value whole under it. */
   function over(k, v, t) {
@@ -1640,7 +1643,7 @@
     let read = 0;
     for (const m of members) {
       if (m.quiet_blocks == null || !Number.isFinite(Number(m.quiet_blocks))) continue;
-      const q = Number(m.quiet_blocks), secs = q * bs; read++;
+      const q = Number(m.quiet_blocks), secs = quietSecs(m, bs); read++;
       n[q <= 10 ? 0 : QUIET_B.findIndex((b, i) => i > 0 && secs <= b[1])]++;
     }
     if (!read) return null;
@@ -1666,7 +1669,7 @@
     listState.set(key, st);
     const all = d.roster.members.filter(m => (station ? m.substation_id === station : unread ? !Object.prototype.hasOwnProperty.call(m, 'under_attack') : true));
     const entryRank = Number(g.entry_rank);
-    const weekQuiet = m => m.quiet_blocks != null && Number(d.roster.block_secs) > 0 && m.quiet_blocks * Number(d.roster.block_secs) >= 7 * 86400;
+    const weekQuiet = m => m.quiet_blocks != null && Number(d.roster.block_secs) > 0 && quietSecs(m, d.roster.block_secs) >= 7 * 86400;
     const FILTERS = [['all', 'ALL', () => true], ['officers', 'OFFICERS', m => Number.isFinite(entryRank) && m.rank != null && m.rank < entryRank], ['dark', 'NO POWER', m => m.online === false], ['attack', 'RAIDED', m => !!m.under_attack]]
       .concat(Number(d.roster.block_secs) > 0 ? [['quiet', 'QUIET 7 D+', weekQuiet]] : []);
     /* C: the roster sorts by any column, and long-quiet members are picked for one SET RANK or REMOVE. A member is
@@ -1721,7 +1724,7 @@
         m.headroom_mw == null ? (m.online === false ? K.L('SHORT', 'destructive') : '—') : spare(m.headroom_mw),
         m.under_attack ? K.L('RAIDED', 'destructive') : PLN.test(m.planet_id || '') ? K.L('SAFE', 'hint') : '—',
         oreCell(m.player_id),
-        dark ? (STN.test(m.substation_id || '') ? stationLink(m.substation_id) : K.L('NO STATION', 'hint')) : quiet(m.quiet_blocks, d.roster.block_secs),
+        dark ? (STN.test(m.substation_id || '') ? stationLink(m.substation_id) : K.L('NO STATION', 'hint')) : quietOf(m, d.roster.block_secs),
       ]), { doors: (r, i) => K.personDoors(shown[i].player_id, shown[i].planet_id, shown[i].name), onRow: i => Shell.open(shown[i].player_id, 'guild') }) : null;
       if (table) {
         table.classList.add('gd-members');
@@ -1855,7 +1858,7 @@
     const inviteL = can(g, 'invite'), ask = K.sec('INVITE', inviteL.ok || can(g, 'join_proxy').ok ? stretch(K.btn('INVITE A PLAYER', 'secondary', scope('members', R, 'invite'))) : K.L(inviteL.why, 'warning'));
     const table = reqs.length ? K.table([['PLAYER', 44], ['ASKED', 24], ['DRAW', 32]], reqs.map(r => [label(r.player_id, r.name), since(r.since), r.draw_mw == null ? '—' : K.watts(r.draw_mw)]),
       { on: reqs.indexOf(sel), onRow: i => Shell.go(scope('members', R, 'admit', reqs[i].player_id)), doors: (r, i) => K.personDoors(reqs[i].player_id, reqs[i].planet_id, reqs[i].name) }) : K.empty('NO ONE WAITING');
-    const card = sel ? K.sec(label(sel.player_id, sel.name), K.kv('LAST GUILD', GID.test(sel.guild_id || '') ? guildLink(sel.guild_id, () => Shell.dossier(sel.guild_id)) : '—'), K.kv('QUIET FOR', quiet(sel.quiet_blocks, ms.v.block_secs)), K.kv('DRAW', sel.draw_mw == null ? '—' : K.watts(sel.draw_mw)), K.tight(K.link('PLAYER CARD', () => Shell.dossier(sel.player_id)))) : null;
+    const card = sel ? K.sec(label(sel.player_id, sel.name), K.kv('LAST GUILD', GID.test(sel.guild_id || '') ? guildLink(sel.guild_id, () => Shell.dossier(sel.guild_id)) : '—'), K.kv('QUIET FOR', quietOf(sel, ms.v.block_secs)), K.kv('DRAW', sel.draw_mw == null ? '—' : K.watts(sel.draw_mw)), K.tight(K.link('PLAYER CARD', () => Shell.dossier(sel.player_id)))) : null;
     const acts = sel ? [gated(g, 'deny', K.btn('DECLINE', 'destructive', () => act({ action: 'deny', args: { player: sel.player_id }, title: 'Decline request', verb: 'DECLINE', tone: 'destructive' }))),
       gated(g, 'approve', K.btn('ADMIT', 'primary', () => act({ action: 'approve', args: Object.assign({ player: sel.player_id }, station ? { substation: station } : {}), title: 'Admit member', verb: 'ADMIT' })))] : null;
     const out = K.grid('minmax(0, 1fr) 230px', K.stack(table, card), K.stack(connect, rule, power, ask));
@@ -3194,7 +3197,7 @@
       if (!ctx.alive()) return;
       if (r.e) return put(box, K.failed(r.e));
       const list = (r.v && r.v.guild_id === d.id && Array.isArray(r.v.members) ? r.v.members : []).slice().sort((a, b) => (a.rank == null ? 1e9 : a.rank) - (b.rank == null ? 1e9 : b.rank) || byId(a.player_id, b.player_id));
-      put(box, list.length ? K.table([['MEMBER', 58], ['RANK', 16], ['QUIET FOR', 26]], list.slice(0, 60).map(m => [K.link(label(m.player_id, m.name), () => ctx.obj.open(m.player_id)), m.rank == null ? '—' : String(m.rank), quiet(m.quiet_blocks, r.v.block_secs)]), { label: 'Members' }) : K.empty('NO MEMBERS'),
+      put(box, list.length ? K.table([['MEMBER', 58], ['RANK', 16], ['QUIET FOR', 26]], list.slice(0, 60).map(m => [K.link(label(m.player_id, m.name), () => ctx.obj.open(m.player_id)), m.rank == null ? '—' : String(m.rank), quietOf(m, r.v.block_secs)]), { label: 'Members' }) : K.empty('NO MEMBERS'),
         list.length > 60 ? K.L('60 OF ' + K.num(list.length), 'hint') : null);
     });
     const s = K.sec('MEMBERS', box); s.dataset.sec = 'MEMBERS';

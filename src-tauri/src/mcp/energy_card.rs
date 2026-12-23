@@ -28,6 +28,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::sync::{LazyLock, Mutex};
 
+use crate::chain_clock::block_secs;
 use crate::hasher::types::now_millis;
 use crate::mcp::cosmos_client::CosmosClient;
 use crate::mcp::loop_util::parse_f64 as num;
@@ -36,11 +37,6 @@ const MW_PER_KW: f64 = 1_000_000.0;
 const UALPHA_PER_GRAM: f64 = 1_000_000.0;
 /// One Ore Extractor's passive draw — the fallback "one build".
 const FALLBACK_BUILD_MW: f64 = 500_000.0;
-/// Seconds per block, for turning days into an agreement's block duration.
-/// ONE block time for the whole app: the market's per-day prices
-/// (`terminal::BLOCKS_PER_DAY`) are worked from the same constant, so an
-/// offer's "per KW · day" is the same figure on every screen.
-pub const BLOCK_SECS: f64 = crate::hasher::difficulty::ESTIMATED_BLOCK_TIME_MS / 1000.0;
 const SLOW_TTL_MS: f64 = 60_000.0;
 
 // ── Keep me powered = Infuse's room rule (r24 B1) ───────────────────────────
@@ -601,10 +597,10 @@ pub async fn terminal_energy(fresh: Option<bool>) -> Result<Value, String> {
             "provider_id": id, "substation_id": sub, "offered_mw": offered,
             "sold_mw": nz(s.selling.iter().map(|r| num(r.get("capacity"))).sum::<f64>()),
             "agreements": s.selling.len(),
-            "income_g_day": nz(s.income_per_block * (86400.0 / BLOCK_SECS) / UALPHA_PER_GRAM),
+            "income_g_day": nz(s.income_per_block * (86400.0 / block_secs()) / UALPHA_PER_GRAM),
         })),
         "offers": s.offers,
-        "block_secs": BLOCK_SECS,
+        "block_secs": block_secs(),
         "online_plan": { "infuse_g": infuse_g, "pause": pause },
         "keep": cfg,
         // The Infuse Order's whole config (its room rule included): what the
@@ -931,10 +927,10 @@ pub fn access_policy(access: Option<&str>) -> Result<&'static str, String> {
 /// above what is left (`provider_cache.go` AgreementVerify, `exceeds_available`).
 /// Advertising the whole input offered power nobody could ever rent.
 pub fn provider_terms(power_mw: f64, max_days: f64) -> (u64, u64, u64, u64) {
-    let per_day = (86400.0 / BLOCK_SECS).round() as u64;
+    let per_day = (86400.0 / block_secs()).round() as u64;
     let cap_max = (crate::mcp::guild_power::substation_usable(power_mw.round().max(0.0), 0.0) as u64).max(1);
     let cap_min = cap_max.min(MW_PER_KW as u64);
-    let dur_max = ((max_days.max(1.0)) * 86400.0 / BLOCK_SECS).round() as u64;
+    let dur_max = ((max_days.max(1.0)) * 86400.0 / block_secs()).round() as u64;
     (cap_min, cap_max, per_day.min(dur_max), dur_max)
 }
 
@@ -1186,8 +1182,8 @@ mod tests {
         // One watt in can give 0.9 W: the terms never ask for more than that.
         let (cmin, cmax, _, _) = provider_terms(1000.0, 1.0);
         assert_eq!((cmin, cmax), (900, 900));
-        assert_eq!(dmin, (86400.0 / BLOCK_SECS).round() as u64);
-        assert_eq!(dmax, (7.0 * 86400.0 / BLOCK_SECS).round() as u64);
+        assert_eq!(dmin, (86400.0 / block_secs()).round() as u64);
+        assert_eq!(dmax, (7.0 * 86400.0 / block_secs()).round() as u64);
         // Selling under a day's minimum: the minimum never exceeds the maximum.
         let (_, _, dmin, dmax) = provider_terms(2e6, 0.5);
         assert!(dmin <= dmax);

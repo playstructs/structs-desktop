@@ -156,6 +156,17 @@ pub async fn execute(params: PolicyParams) -> Vec<Content> {
                 // Hold ▾ for the agent: every Order (combat included), with
                 // the same stand-down set, dropped writes and Resume count as
                 // the Command window's.
+                // Hold (or change the Orders of) chosen players only.
+                "players" => {
+                    let players: Vec<String> = cfg.get("players").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
+                    match cfg.get("change") {
+                        None => pretty(crate::mcp::order_players::status()),
+                        Some(c) => match crate::mcp::order_players::set_from(players, c.clone()).await {
+                            Ok(v) => pretty(v),
+                            Err(e) => vec![Content::text(format!("Error: {e}"))],
+                        },
+                    }
+                }
                 "hold" => {
                     let scope = cfg.get("scope").cloned().unwrap_or(json!("stand_down"));
                     match crate::mcp::order_book::HoldScope::parse(&scope) {
@@ -195,7 +206,7 @@ pub async fn execute(params: PolicyParams) -> Vec<Content> {
                     }
                     Err(e) => vec![Content::text(format!("Error: {e}"))],
                 },
-                other => vec![Content::text(format!("Error: unknown orders action '{other}'. Use status, show, check, diff, apply, history, hold, halt, resume, save, library, load."))],
+                other => vec![Content::text(format!("Error: unknown orders action '{other}'. Use status, show, check, diff, apply, history, hold, players, halt, resume, save, library, load."))],
             }
         }
 

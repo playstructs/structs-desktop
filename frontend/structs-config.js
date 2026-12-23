@@ -2610,7 +2610,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       door.addEventListener('mouseenter', function () { door.style.opacity = '1'; door.style.color = 'var(--text-player-primary)'; });
       door.addEventListener('mouseleave', function () { door.style.opacity = '.45'; door.style.color = 'var(--text-hint)'; });
       door.addEventListener('click', function () {
-        invoke('open_console_window', { route: 'armada' }).catch(function (err) {
+        invoke('open_console_window', { route: 'command' }).catch(function (err) {
           // Say so in place rather than failing silently: there is no other
           // affordance here to retry from.
           door.title = 'Could not open the Console: ' + said(err);

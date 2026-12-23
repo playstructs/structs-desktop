@@ -200,24 +200,53 @@ fn hull_page(rows: Vec<StructRowView>, owners: &HashSet<&str>, condition: &str, 
     Ok(result)
 }
 
-/// The roster's struct columns: one row per owner that has structs,
-/// `{owner, structs, damaged, destroyed, hp, hp_max}`. `hp` and `hp_max`
-/// sum the standing structs whose health was read, so an owner with none
-/// read has `hp_max` 0 (absent, not zero health). Pure.
+/// The roster's struct columns: `{kinds, owners}`, one row per owner that has
+/// structs, `{owner, structs, damaged, destroyed, building, hp, hp_max,
+/// types}`. `hp` and `hp_max` sum the standing structs whose health was read,
+/// so an owner with none read has `hp_max` 0 (absent, not zero health).
+/// `types` is `[[index into kinds, how many], …]` of what is not destroyed: a
+/// name said once instead of once an owner keeps thousands of rows small. Pure.
 pub fn owner_totals(rows: &[StructRowView]) -> Value {
-    let mut by: BTreeMap<&str, [u64; 5]> = BTreeMap::new();
+    #[derive(Default)]
+    struct Sum {
+        structs: u64,
+        damaged: u64,
+        destroyed: u64,
+        building: u64,
+        hp: u64,
+        hp_max: u64,
+        types: BTreeMap<usize, u64>,
+    }
+    let kinds: Vec<&str> = rows.iter().map(|r| r.type_name.as_str()).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+    let mut by: BTreeMap<&str, Sum> = BTreeMap::new();
     for r in rows {
         let t = by.entry(r.owner.as_str()).or_default();
-        t[0] += 1;
+        t.structs += 1;
         if r.state == "destroyed" {
-            t[2] += 1;
-        } else if r.state != "building" && r.hp_observed && r.hp_max > 0 && r.hp <= r.hp_max {
-            if r.hp < r.hp_max { t[1] += 1; }
-            t[3] += r.hp;
-            t[4] += r.hp_max;
+            t.destroyed += 1;
+            continue;
+        }
+        if let Ok(kind) = kinds.binary_search(&r.type_name.as_str()) {
+            *t.types.entry(kind).or_default() += 1;
+        }
+        if r.state == "building" {
+            t.building += 1;
+        } else if r.hp_observed && r.hp_max > 0 && r.hp <= r.hp_max {
+            if r.hp < r.hp_max {
+                t.damaged += 1;
+            }
+            t.hp += r.hp;
+            t.hp_max += r.hp_max;
         }
     }
-    json!(by.into_iter().map(|(owner, t)| json!({ "owner": owner, "structs": t[0], "damaged": t[1], "destroyed": t[2], "hp": t[3], "hp_max": t[4] })).collect::<Vec<_>>())
+    let owners: Vec<Value> = by
+        .into_iter()
+        .map(|(owner, t)| {
+            json!({ "owner": owner, "structs": t.structs, "damaged": t.damaged, "destroyed": t.destroyed, "building": t.building,
+                "hp": t.hp, "hp_max": t.hp_max, "types": t.types.into_iter().collect::<Vec<_>>() })
+        })
+        .collect();
+    json!({ "kinds": kinds, "owners": owners })
 }
 
 /// The charge one shot of the type's primary weapon costs (DESIGN §2: "a
@@ -329,7 +358,9 @@ pub async fn mcp_armada_structs(sort: Option<String>, filter: Option<Value>, pag
         // `view: "owners"`: the roster's per-owner totals instead of a page of structs.
         if group.is_some_and(|g| g["view"].as_str() == Some("owners")) {
             if at == 0 { return Err("No observed Armada block is available.".into()); }
-            return Ok(json!({ "owners": owner_totals(&rows), "at_block": at }));
+            let mut v = owner_totals(&rows);
+            v["at_block"] = json!(at);
+            return Ok(v);
         }
         let mut v = if let (Some(group), Some(scope)) = (group, scope) {
             if at == 0 { return Err("No observed Armada block is available.".into()); }
@@ -608,11 +639,13 @@ mod tests {
         unread.hp_observed = false;
         let rows = vec![row("5-1", 1, 4, "1-2", "offline"), unread, row("5-3", 0, 4, "1-2", "destroyed"),
             row("5-4", 0, 4, "1-2", "building"), row("5-5", 4, 4, "1-1", "online"), row("5-6", 4, 4, "1-2", "online")];
-        assert_eq!(owner_totals(&rows), json!([
-            {"owner":"1-1","structs":1,"damaged":0,"destroyed":0,"hp":4,"hp_max":4},
-            {"owner":"1-2","structs":5,"damaged":1,"destroyed":1,"hp":5,"hp_max":8},
-        ]));
-        assert_eq!(owner_totals(&[]), json!([]));
+        let mut rows = rows;
+        rows[4].type_name = "Command Ship".into();
+        assert_eq!(owner_totals(&rows), json!({ "kinds": ["Command Ship", "Starfighter"], "owners": [
+            {"owner":"1-1","structs":1,"damaged":0,"destroyed":0,"building":0,"hp":4,"hp_max":4,"types":[[0,1]]},
+            {"owner":"1-2","structs":5,"damaged":1,"destroyed":1,"building":1,"hp":5,"hp_max":8,"types":[[1,4]]},
+        ]}));
+        assert_eq!(owner_totals(&[]), json!({ "kinds": [], "owners": [] }));
     }
 
     #[test]

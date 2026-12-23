@@ -754,7 +754,8 @@ async fn scan(
     let client = CosmosClient::new();
     // Protect my own planet and fleet: the primary joins the roster (r24 B4).
     let protect_own = crate::mcp::protect::on();
-    let targets = crate::mcp::virtual_players::collect_targets(protect_own);
+    let mut targets = crate::mcp::virtual_players::collect_targets(protect_own);
+    targets.retain(|(p, _, _)| !crate::mcp::order_players::off("defend", p.as_str()));
     let include_bait = cfg.include_bait;
     let include_raiders = cfg.include_raiders;
     let app = app_handle.clone();

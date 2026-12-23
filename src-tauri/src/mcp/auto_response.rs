@@ -6,9 +6,12 @@
 //! game is decided in the first two minutes:
 //!
 //! * A raid runs `initiated` → `shieldsVulnerable` → seize. Median time from
-//!   `initiated` to `shieldsVulnerable` is **2.1 min**, and the vulnerable→loot
-//!   lock is a hard **22 blocks ≈ 2 min 6 s**. So the whole response budget is
-//!   roughly four minutes from the moment a hostile fleet arrives.
+//!   `initiated` to `shieldsVulnerable` was **2.1 min**, and the vulnerable→loot
+//!   lock is a hard **22 blocks**: 2 min 6 s when this was measured (5.2 s a
+//!   block), and 33 s since blocks sped up to 1.5 s on 2026-12-09. Charge comes
+//!   back per block, so both sides also shoot that much sooner. A raid being
+//!   watched is therefore looked at every few BLOCKS ([`raid_pace_ms`]), not on
+//!   the scan interval.
 //! * Of the 16 raids in the entire dataset that ended `attackerDefeated`,
 //!   **16/16 had the defender shooting back within ~1.8 min**. Of the 123 that
 //!   ended `raidSuccessful`, only 11 saw any return fire at all, median 12.3 min
@@ -72,8 +75,9 @@ pub struct AutoResponseConfig {
     pub enabled: bool,
     /// advise (surface the plan) | auto (fire).
     pub autonomy: Autonomy,
-    /// Scan cadence. Short on purpose: the whole response budget is ~4 minutes.
-    /// Raid events also force a tick, so this is the fallback, not the latency.
+    /// Scan cadence while nobody is raiding us. Raid events force a tick, and a
+    /// raid being watched is followed at [`raid_pace_ms`], so this only finds
+    /// what no event told us.
     pub interval_secs: u64,
     /// Rolling one-hour ceiling across all incidents — the runaway guard, and
     /// the ONLY cap. Per-incident caps decided nothing in the record: winning
@@ -344,6 +348,59 @@ fn refund_shots(n: usize) {
     }
 }
 
+/// Blocks between two looks at a raid on us. A weapon costs 3 to 5 charge and a
+/// player gains one a block, so looking more often finds nobody new to fire.
+const RAID_PACE_BLOCKS: f64 = 3.0;
+/// Each look reads the planet, the raider's fleet and the shooters.
+const RAID_PACE_FLOOR_MS: f64 = 4_000.0;
+
+/// How long to wait before looking at a watched raid again. Follows the chain's
+/// own pace, and never slower than the scan the player configured.
+fn raid_pace_ms(block_ms: f64, interval_secs: u64) -> f64 {
+    let scan = (interval_secs as f64 * 1000.0).max(RAID_PACE_FLOOR_MS);
+    (RAID_PACE_BLOCKS * block_ms).clamp(RAID_PACE_FLOOR_MS, scan)
+}
+
+/// One follow-up look is waiting at a time, however many ticks ask for it.
+static FOLLOWING: AtomicBool = AtomicBool::new(false);
+
+/// While a raid on us is watched, look again after [`raid_pace_ms`]. The sync
+/// tick alone would look every 20 s, which at 1.5 s blocks is most of the
+/// 22-block window.
+fn follow_the_raid(app: &tauri::AppHandle) {
+    let cfg = get();
+    if !cfg.enabled || watched_raids().is_empty() || FOLLOWING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let (app, wait) = (app.clone(), raid_pace_ms(crate::chain_clock::block_ms(), cfg.interval_secs));
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(wait as u64)).await;
+        FOLLOWING.store(false, Ordering::SeqCst);
+        // Boxed: the look it starts may schedule the next one.
+        let next: std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> = Box::pin(async move { tick(&app, true).await });
+        next.await;
+    });
+}
+
+/// planet → what was last said about it there, and when.
+static SAID: LazyLock<Mutex<HashMap<String, (String, f64)>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+/// The same words about the same raid are worth repeating once a minute.
+const SAY_AGAIN_MS: f64 = 60_000.0;
+
+/// May this be written to the feed? A raid is looked at every few seconds, and
+/// most looks find what the last one found. Pure.
+fn worth_saying(said: &mut HashMap<String, (String, f64)>, planet: &str, words: &str, now: f64) -> bool {
+    if said.get(planet).is_some_and(|(w, at)| w == words && now - at < SAY_AGAIN_MS) {
+        return false;
+    }
+    said.insert(planet.to_string(), (words.to_string(), now));
+    true
+}
+
+fn say_once(planet: &str, words: &str) -> bool {
+    SAID.lock().map(|mut m| worth_saying(&mut m, planet, words, now_millis())).unwrap_or(true)
+}
+
 pub async fn tick(app_handle: &tauri::AppHandle, force: bool) {
     let cfg = get();
     if !cfg.enabled {
@@ -380,6 +437,7 @@ pub async fn tick(app_handle: &tauri::AppHandle, force: bool) {
         crate::mcp::loop_util::report_clean_scan();
     }
     RUNNING.store(false, Ordering::SeqCst);
+    follow_the_raid(app_handle);
 }
 
 /// One incident, as distilled from the event stream before we go looking for
@@ -508,6 +566,9 @@ async fn scan(
                 r.retain(|(p, _), _| p != &planet_id);
             }
             if let Ok(mut m) = CMD_MOVES.lock() {
+                m.remove(&planet_id);
+            }
+            if let Ok(mut m) = SAID.lock() {
                 m.remove(&planet_id);
             }
             crate::mcp::telemetry::tlog(
@@ -675,6 +736,11 @@ async fn handle_alarm(
             format!("attack on {} ({}) by {}", alarm.planet_id, alarm.label, atk),
             json!({ "attacks": g.attacks, "structs_lost": g.structs_lost, "raid": alarm.is_raid }),
         );
+    }
+
+    // Response sits this player out: the grudge is kept, nothing is signed.
+    if alarm.defender_player.as_ref().is_some_and(|d| crate::mcp::order_players::off("response", d.as_str())) {
+        return Ok(false);
     }
 
     // Reserve this defender's charge for combat before anything else can
@@ -1022,6 +1088,8 @@ async fn handle_alarm(
     // ── 6. Fire, or surface the plan. ──
     let advise = cfg.autonomy == Autonomy::Advise;
     let mut fired = 0usize;
+    // The plan on offer is refreshed every look; it is written down when it changes.
+    let new_plan = !advise || say_once(&alarm.planet_id, &format!("plan {fire_target} {planned}"));
     if advise {
         // N7: an advising Response signs nothing; its first shot is a
         // Needs-you row (the raid-on-us row's plan when the raid is watched).
@@ -1057,7 +1125,7 @@ async fn handle_alarm(
                 )
             })
             .collect();
-        crate::mcp::feed::report(
+        if new_plan { crate::mcp::feed::report(
             response_line(
                 format!(
                 "{} under attack — PLAN: {} shot(s) at {} ({}), ~{:.1} dmg vs {:.0} HP\n{}",
@@ -1072,7 +1140,7 @@ async fn handle_alarm(
                 alarm,
             )
             .sev(crate::mcp::feed::Severity::Important),
-        );
+        ); }
     } else {
         let granted = reserve_shots(planned, cfg.max_shots_per_hour);
         if granted == 0 {
@@ -1165,6 +1233,9 @@ async fn handle_alarm(
     }
     run.acted();
     mark_incident(&cooldown_key);
+    if !new_plan {
+        return Ok(true);
+    }
     record_incident(Incident {
         at_ms: now_millis(),
         planet_id: alarm.planet_id.clone(),
@@ -1270,6 +1341,9 @@ fn incoming_summary(a: Option<&crate::mcp::tools::intel::AttackEvent>) -> String
 
 fn alert(app: &tauri::AppHandle, alarm: &Alarm, why: &str) {
     let _ = app;
+    if !say_once(&alarm.planet_id, why) {
+        return;
+    }
     crate::mcp::feed::report(
         response_line(format!("{} ({}) under attack — {}", alarm.label, alarm.planet_id, why), alarm)
             .sev(crate::mcp::feed::Severity::Important),
@@ -2055,8 +2129,9 @@ mod tests {
     #[test]
     fn hourly_budget_can_finish_one_raid() {
         let cfg = AutoResponseConfig::default();
-        let window_secs = 4 * 60;
-        let shots_available = window_secs / cfg.interval_secs.max(1) as usize;
+        // Four minutes of looks, at the pace a watched raid is followed.
+        let pace = raid_pace_ms(1_507.0, cfg.interval_secs) / 1000.0;
+        let shots_available = (4.0 * 60.0 / pace) as usize;
         assert!(
             cfg.max_shots_per_hour >= shots_available,
             "hourly cap {} cuts off a raid that affords {} shots",
@@ -2065,9 +2140,33 @@ mod tests {
         assert!(shots_available >= 6, "need >=6 shots to kill a 6 HP CMD at ~1 net dmg");
     }
 
-    /// The whole response budget is ~4 minutes (2.1 min to shieldsVulnerable +
-    /// a 22-block ≈ 2.1 min lock), and every observed defensive win fired inside
-    /// ~1.8 min. A scan interval near that budget would miss the window.
+    /// The seize lock is 22 blocks whatever a block takes, so a watched raid is
+    /// looked at several times inside it at either pace the chain has had, and
+    /// never less often than the player's own scan.
+    #[test]
+    fn a_watched_raid_is_followed_at_the_chains_pace() {
+        let scan = AutoResponseConfig::default().interval_secs;
+        for block_ms in [1_507.0, 5_280.0] {
+            let looks = 22.0 * block_ms / raid_pace_ms(block_ms, scan);
+            assert!(looks >= 6.0, "{looks:.1} looks in the lock at {block_ms} ms a block");
+        }
+        assert_eq!(raid_pace_ms(1_507.0, scan), 3.0 * 1_507.0);
+        assert_eq!(raid_pace_ms(400.0, scan), RAID_PACE_FLOOR_MS, "never hammers the node");
+        assert_eq!(raid_pace_ms(60_000.0, scan), scan as f64 * 1000.0);
+        assert_eq!(raid_pace_ms(1_507.0, 1), RAID_PACE_FLOOR_MS);
+    }
+
+    /// Looking every few seconds must not write the same line every few seconds.
+    #[test]
+    fn a_followed_raid_says_a_thing_once_a_minute() {
+        let mut said = HashMap::new();
+        assert!(worth_saying(&mut said, "2-1", "no shooter", 0.0));
+        assert!(!worth_saying(&mut said, "2-1", "no shooter", 5_000.0));
+        assert!(worth_saying(&mut said, "2-2", "no shooter", 5_000.0), "another planet is another story");
+        assert!(worth_saying(&mut said, "2-1", "plan 5-1 2", 6_000.0), "news is said at once");
+        assert!(worth_saying(&mut said, "2-1", "plan 5-1 2", 66_001.0));
+    }
+
     #[test]
     fn scan_interval_fits_inside_the_raid_window() {
         assert!(AutoResponseConfig::default().interval_secs <= 30);

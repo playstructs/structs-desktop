@@ -928,7 +928,7 @@ mod tests {
             "virtual-player op 'sign' timed out after 60s (is the app signed in?)",
             "broadcast HTTP error: connection reset",
             "skipped by a mandate: cap reached",
-            "Insufficient charge. Wait for charge to accumulate (1 per block, ~6 seconds each).",
+            "Insufficient charge. Wait for charge to accumulate (1 per block).",
             "HTTP 429 Too Many Requests",
         ] {
             assert!(worth_retrying_soon(e), "{e}");

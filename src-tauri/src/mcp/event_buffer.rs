@@ -146,9 +146,9 @@ pub fn ingest(app: &tauri::AppHandle, event: GameEvent) {
     }
 
     // ── Combat events preempt the response cadence. ──
-    // auto_response rides the sync tick at a 20 s internal cadence, so the
-    // WORST-case gap between a raid arming and the first defensive shot was a
-    // full scan interval — a tenth of the whole ~4-minute response window
+    // auto_response rides the sync tick at a 20 s internal cadence until it is
+    // watching a raid, so the WORST-case gap between a raid arming and the first
+    // defensive shot was a full scan interval — most of the 33 s seize lock
     // spent not knowing. The event that opens a fight is right here in our
     // hands: force a tick the moment one arrives. `tick` self-collapses
     // (RUNNING guard) and re-resolves everything from state, so a spurious

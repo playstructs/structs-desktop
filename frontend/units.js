@@ -285,7 +285,29 @@
    * the HUD prints it ("18.4KW", "1.25kg"); any other keeps its space ("600 blocks"). */
   var LADDER_UNIT = /^(mW|W|KW|MW|TW|\u00b5g|\u03bcg|mg|g|kg|Kg|Mg|Gg|Tg|Pg)$/;
   function isLadderUnit(u) { return LADDER_UNIT.test(String(u == null ? '' : u)); }
+
+  /* Seconds a block takes, for every window: the pace the app measures (Rust chain_clock). It is not a constant:
+   * 5.2 s until 2026-12-09, about 1.5 s since. An answer that carries its own `block_secs` is still the one to use
+   * with that answer's numbers. The figure here is the last measure on record until the app has said its own. */
+  var pace = 1.5;
+  function readPace() {
+    var core = root.__TAURI__ && root.__TAURI__.core;
+    if (!core || !core.invoke) return;
+    try {
+      Promise.resolve(core.invoke('mcp_chain_pace')).then(function (r) {
+        var s = r && Number(r.block_ms) / 1000;
+        if (s >= 0.4 && s <= 15) pace = s;
+      }, function () { /* an app without the command, or not up yet: the figure stands */ });
+    } catch (e) { /* the same */ }
+  }
+  readPace();
+  if (root.document && root.setInterval) {
+    var tick = root.setInterval(readPace, 60000);
+    if (tick && tick.unref) tick.unref();
+  }
+
   root.StructsUnits = {
+    blockSecs: function () { return pace; },
     isLadderUnit: isLadderUnit,
     SCALES: SCALES,
     trim2: trim2,

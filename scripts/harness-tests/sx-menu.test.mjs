@@ -4,7 +4,7 @@
 import { boot, go, settle, check, done, calls } from './_sx.mjs';
 import { SAMPLE, read } from './_menu.mjs';
 
-const ROOMS = ['armada', 'energy', 'assets', 'guild', 'work', 'intel', 'sim', 'system', 'messages'];
+const ROOMS = ['command', 'armada', 'war', 'energy', 'assets', 'guild', 'work', 'intel', 'sim', 'system', 'messages'];
 const w = await boot({ hash: '#armada', rooms: ROOMS, fixtures: ['shared'], fix: SAMPLE, extra: ['frontend/console/dossier.js', 'frontend/console/needs.js'] });
 const d = w.document, M = w.ConsoleMenu;
 const open = async () => { w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true })); await settle(w, 60); };
@@ -19,10 +19,10 @@ const key = async init => { field().dispatchEvent(new w.KeyboardEvent('keydown',
   const live = w.Shell.state && [...d.querySelectorAll('.sx-rail-item')].map(a => a.dataset.room);
   const TABLE = M.ROOMS;
   check('Assets is on the rail, after Energy', live.indexOf('assets') === live.indexOf('energy') + 1);
-  check('the menu\'s area table is the rail, in order', JSON.stringify(TABLE.map(r => r.id)) === JSON.stringify(live) && JSON.stringify(w.Shell.areas()) === JSON.stringify(live), JSON.stringify(live));
-  check('every rail link has a name', [...d.querySelectorAll('.sx-rail-item')].every(a => /^[A-Z][a-z]+$/.test(a.getAttribute('aria-label'))));
+  check('the menu\'s area table is the rail, in order, with the Simulator, which the rail leaves to War', JSON.stringify(TABLE.map(r => r.id).filter(x => x !== 'sim')) === JSON.stringify(live) && TABLE.some(r => r.id === 'sim'), JSON.stringify(live));
+  check('every rail link has a name', [...d.querySelectorAll('.sx-rail-item')].every(a => /^[A-Z][a-z]+(, .+)?$/.test(a.getAttribute('aria-label'))));
   await open();
-  const fromShell = rows().filter(r => /^Open (Armada|Energy|Assets|Guild|Work|Intel|Sim|System)$/.test(r.querySelector('.sx-name').textContent)).map(r => [r.dataset.route, r.children[2].textContent]);
+  const fromShell = rows().filter(r => /^Open (Command|Armada|War|Energy|Assets|Guild|Work|Intel|Sim|System)$/.test(r.querySelector('.sx-name').textContent)).map(r => [r.dataset.route, r.children[2].textContent]);
   const words = r => r.subs.map(x => x[1][0] + x[1].slice(1).toLowerCase()).join(', ');
   check('…with the screens each area registers', JSON.stringify(fromShell) === JSON.stringify(TABLE.map(r => [r.id, words(r)])), JSON.stringify(fromShell));
   check('Decks is not a room the menu offers', !M.ROOMS.some(r => r.id === 'decks') && !rows().some(r => /^decks(\/|$)/.test(r.dataset.route || '')));
@@ -71,7 +71,7 @@ check('Shell.pin puts a row under PINNED, after Stand down', names().includes('R
 await key({ key: '1', code: 'Digit1', altKey: true });
 check('⌥1 is Stand down', w.location.hash === '#armada/orders/standdown');
 await open(); await key({ key: '2', code: 'Digit2', altKey: true });
-check('…and ⌥2 the player\'s pin', ['#armada/orders/targets', '#armada/targets'].includes(w.location.hash), w.location.hash);
+check('…and ⌥2 the player\'s pin', w.location.hash === '#war/targets', w.location.hash);
 M.unpin('armada/orders/targets');
 
 // Escape, the scrim.
@@ -112,7 +112,7 @@ await open(); await type('stations');
   const find = async q => { await type(q); return rows().map(r => [r.querySelector('.sx-name').textContent, r.dataset.route || '']); };
   const has = (list, name, route) => list.some(([n, r]) => n === name && r === route);
   const recall = await find('recall'), explore = await find('explore'), move = await find('move'), infuse = await find('infuse'), mint = await find('mint'), buy = await find('buy tok');
-  check('M8: recall and explore are found and lead to the roster, where each replicant carries them', has(recall, 'Recall a fleet', 'armada/roster') && has(explore, 'Explore', 'armada/roster'), JSON.stringify([recall, explore]));
+  check('M8: recall and explore are found and lead to Field, where each replicant opens', has(recall, 'Recall a fleet', 'armada/field') && has(explore, 'Explore', 'armada/field'), JSON.stringify([recall, explore]));
   check('M8: move opens the map of your planet, where the fleet is moved', has(move, 'Move the fleet', 'map/2-223'), JSON.stringify(move));
   const there = await find('move 2-8840'), fleet = await find('move fleet 2-8840'), typed = await find('2-8840'), home = await find('move 2-223');
   check('M8: "move" with a planet is that planet\'s dossier with the move ticket open', there[0][0] === 'Move fleet here · Korrin II · 2-8840' && there[0][1] === 'lab/dossier/2-8840/move' && fleet[0][1] === 'lab/dossier/2-8840/move', JSON.stringify([there[0], fleet[0]]));
@@ -200,7 +200,7 @@ check('L6: the menu in the Console is 600 layout px wide (the window allowing)',
   d.querySelector('.sx-scrim').click(); await settle(w);
 }
 
-check('the Console loads the menu before the shell', /<script src="menu\.js"><\/script><script src="shell\.js">/.test(read('frontend/console/index.html')));
+check('the Console loads the menu before the shell', /<script src="menu\.js"><\/script>(<script src="rooms\/(live|paint|frame)\.js"><\/script>){3}<script src="shell\.js">/.test(read('frontend/console/index.html')));
 check('the shell keeps no list of its own', !/menuRows|ConsoleDestinations/.test(read('frontend/console/shell.js')));
 
 // ── Round 3 (2026-12-14) ───────────────────────────────────────────────────────────────────────────────

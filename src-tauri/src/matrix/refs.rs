@@ -148,15 +148,13 @@ fn owner_ref(player_id: &str) -> Value {
     }
 }
 
-/// Blocks → a human duration. The chain's block time is ~5.28s (measured, see
-/// the futile-mining incident); using 6 here would drift ~12% on a long build.
-const BLOCK_SECS: f64 = 5.28;
+/// Blocks → a human duration.
 
 fn since_blocks(start: f64, now: f64) -> String {
     if start <= 0.0 || now <= start {
         return String::new();
     }
-    let secs = (now - start) * BLOCK_SECS;
+    let secs = crate::chain_clock::ms_since(start as u64, now as u64) / 1000.0;
     if secs < 90.0 {
         format!("{}s", secs.round() as i64)
     } else if secs < 5400.0 {
@@ -172,7 +170,7 @@ fn since_blocks(start: f64, now: f64) -> String {
 /// agreement lengths, which run from minutes to months and read as nothing
 /// when printed as raw block counts.
 fn blocks_span(blocks: f64) -> String {
-    let secs = blocks.max(0.0) * BLOCK_SECS;
+    let secs = blocks.max(0.0) * crate::chain_clock::block_secs();
     if secs < 90.0 {
         format!("{}s", secs.round() as i64)
     } else if secs < 5400.0 {
@@ -942,7 +940,7 @@ mod tests {
 
     #[test]
     fn durations_round_into_readable_units() {
-        // ~5.28s per block (measured; 6 would drift 12% over a long build).
+        // At the chain's measured pace.
         assert_eq!(since_blocks(0.0, 100.0), "", "no start = no duration");
         assert_eq!(since_blocks(100.0, 90.0), "", "a future start is not elapsed");
         assert_eq!(since_blocks(0.0, 0.0), "");

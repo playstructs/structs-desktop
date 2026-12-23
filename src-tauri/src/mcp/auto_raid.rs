@@ -58,9 +58,6 @@ use crate::mcp::cosmos_client::CosmosClient;
 
 const FILENAME: &str = "auto_raid.json";
 
-/// Measured mean block time over the last 7 days of chain history. Used to turn
-/// the raid proof's block cost into wall-clock minutes for the gates.
-pub const BLOCK_SECONDS: f64 = 5.76;
 
 /// Ore pile that counts as "the jackpot" when normalising the prize term.
 /// Successful raids since chain v0.21.0 take a median of 401 ore (max 1,059).
@@ -603,7 +600,7 @@ pub fn raid_ready_blocks(shield: u64, difficulty: u64) -> f64 {
 
 /// The same figure in wall-clock minutes.
 pub fn raid_ready_minutes(shield: u64, difficulty: u64) -> f64 {
-    raid_ready_blocks(shield, difficulty) * BLOCK_SECONDS / 60.0
+    raid_ready_blocks(shield, difficulty) * crate::chain_clock::block_secs() / 60.0
 }
 
 /// Score a candidate 0..100 under `cfg`. Pure — no chain, no clock.
@@ -681,6 +678,11 @@ fn raids(p: &crate::mcp::virtual_players::VirtualPlayer) -> bool {
     crate::mcp::profile::for_player(p.profile.as_deref(), Some(p.role))
         .capabilities
         .raids
+}
+
+/// May Raid send this player now: it raids, and Raid is not off for it.
+fn may_send(p: &crate::mcp::virtual_players::VirtualPlayer) -> bool {
+    raids(p) && !p.player_id.as_deref().is_some_and(|id| crate::mcp::order_players::off("raid", id))
 }
 
 /// Is this player denied the rest because it is hunted?
@@ -1032,6 +1034,111 @@ async fn hunt_tick(app: &tauri::AppHandle, cfg: &AutoRaidConfig, now: f64) {
     RUNNING.store(false, Ordering::SeqCst);
 }
 
+/// Has a roster ever been read? An empty board means "nobody in range" only then.
+fn roster_known() -> bool {
+    ROSTER.lock().map(|r| !r.1.is_empty()).unwrap_or(false)
+}
+
+/// Read, score and gate one batch of targets, best first, and keep it as the
+/// target board. Sends nobody: `scan` sends from what this returns, and
+/// [`look_now`] only looks.
+async fn look(client: &CosmosClient, cfg: &AutoRaidConfig) -> Result<Vec<Candidate>, &'static str> {
+    crate::mcp::perception::maybe_refresh(client);
+    crate::mcp::loop_util::ensure_perception(client, "auto_raid", 120_000.0).await;
+    let roster = refresh_roster(client).await;
+    if roster.is_empty() {
+        return Ok(Vec::new());
+    }
+    let batch = with_hunted(hunted_members(cfg), next_batch(&roster, EVALUATE_PER_SCAN));
+
+    // Who fought in the last day. Without it we cannot tell a resting player
+    // from a fresh one, so no new raid goes out — expeditions already in
+    // flight were supervised above and carry on. Hunted guilds that do not rest
+    // stay raidable without it.
+    let recent = recent_raiders(client).await;
+    if recent.is_none() && (cfg.hunt_guilds.is_empty() || !cfg.hunt_skips_rest) {
+        return Err("raid history unavailable — not dispatching until resting players are known");
+    }
+
+    // ── Phase B: evaluate + score. ──
+    let client_c = client.clone();
+    // Defender counts come from the GRASS-fed snapshot, built once per scan.
+    // This was one guild `/struct-defender/protected` read per candidate
+    // with a Command Ship — ~200 a minute, fetched before any gate.
+    let defenders = std::sync::Arc::new(crate::mcp::perception::defender_counts());
+    let mut board: Vec<Candidate> = crate::mcp::loop_util::map_concurrent(
+        batch,
+        crate::mcp::capacity::reads_fanout(),
+        move |(pid, guild)| {
+            let client = client_c.clone();
+            let defenders = defenders.clone();
+            async move { evaluate(&client, &pid, &guild, defenders.as_ref().as_ref()).await }
+        },
+    )
+    .await
+    .into_iter()
+    .flatten()
+    .collect();
+
+    mark_hunted(client, cfg, &mut board).await;
+    let under_way: std::collections::HashSet<String> =
+        ACTIVE.lock().map(|a| a.values().map(|e| e.target_planet.clone()).collect()).unwrap_or_default();
+    let now = now_millis();
+    for c in board.iter_mut() {
+        c.raided_hours_ago = recent
+            .as_ref()
+            .and_then(|r| r.get(c.player_id.as_str()))
+            .map(|ms| ((now - ms) / 3_600_000.0).max(0.0));
+        c.score = score(c, cfg);
+        c.blocked_by = gate(c, cfg, cooldown_remaining_mins(&c.planet_id, cfg.target_cooldown_mins, c.hunted && c.structs() > 0));
+        if c.blocked_by.is_none() && recent.is_none() && !skips_rest(c, cfg) {
+            c.blocked_by = Some("raid history unavailable — resting players unknown".into());
+        }
+        // With no cooldown to hold it, nothing else keeps a second raider from
+        // following the first to a planet that takes one raid.
+        if c.blocked_by.is_none() && under_way.contains(&c.planet_id) {
+            c.blocked_by = Some("our own raid is under way here".into());
+        }
+    }
+    // P5-R: hunts first, then (Rivals first on) Rivals, then score.
+    let rival = |c: &Candidate| crate::mcp::combat_lists::is_rival(c.player_id.as_str());
+    board.sort_by(|a, b| {
+        a.blocked_by
+            .is_some()
+            .cmp(&b.blocked_by.is_some())
+            .then(rank_key(b, cfg, rival(b)).cmp(&rank_key(a, cfg, rival(a))))
+            .then(b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal))
+    });
+    if let Ok(mut b) = BOARD.lock() {
+        *b = board.clone();
+    }
+    Ok(board)
+}
+
+/// One look at the galaxy for targets, sending nobody. For the War room while
+/// the Raid Order is off: its own scan keeps the board fresh when it is on.
+/// Answers how many it read; a look already under way is not joined by another.
+pub async fn look_now() -> Result<usize, String> {
+    static LOOKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    struct Done;
+    impl Drop for Done {
+        fn drop(&mut self) {
+            LOOKING.store(false, Ordering::SeqCst);
+        }
+    }
+    if LOOKING.swap(true, Ordering::SeqCst) {
+        return Err("Already looking for targets.".into());
+    }
+    let _done = Done;
+    ensure_restored();
+    let cfg = get();
+    let board = look(&CosmosClient::new(), &cfg).await?;
+    let eligible = board.iter().filter(|c| c.blocked_by.is_none() && c.score >= cfg.min_score).count();
+    note_funnel(board.len(), eligible, false, None);
+    persist_memory();
+    Ok(board.len())
+}
+
 async fn scan(
     app: &tauri::AppHandle,
     cfg: &AutoRaidConfig,
@@ -1074,13 +1181,13 @@ async fn scan(
         .map(|reg| {
             reg.players
                 .iter()
-                .filter(|p| raids(p))
+                .filter(|p| may_send(p))
                 .count()
         })
         .unwrap_or(0);
     if raider_count == 0 {
         run.blocked(
-            "no players with the `raids` capability — assign a profile that enables it \
+            "no players may raid — assign a profile with the `raids` capability, or switch Raid on for one \
              (Armada → select a player → Set role → raider, or Launch one)",
         );
         return;
@@ -1092,77 +1199,16 @@ async fn scan(
     // lands (or while it cannot), every target would be a network read: wait
     // for it, bounded, as the economy loops do. In-flight expeditions above
     // were supervised first and never wait on this.
-    crate::mcp::perception::maybe_refresh(&client);
-    crate::mcp::loop_util::ensure_perception(&client, "auto_raid", 120_000.0).await;
-    let roster = refresh_roster(&client).await;
-    if roster.is_empty() {
-        return;
-    }
-    let batch = with_hunted(hunted_members(cfg), next_batch(&roster, EVALUATE_PER_SCAN));
-
-    // Who fought in the last day. Without it we cannot tell a resting player
-    // from a fresh one, so no new raid goes out — expeditions already in
-    // flight were supervised above and carry on. Hunted guilds that do not rest
-    // stay raidable without it.
-    let recent = recent_raiders(&client).await;
-    if recent.is_none() && (cfg.hunt_guilds.is_empty() || !cfg.hunt_skips_rest) {
-        run.blocked("raid history unavailable — not dispatching until resting players are known");
-        return;
-    }
-
-    // ── Phase B: evaluate + score. ──
-    let client_c = client.clone();
-    // Defender counts come from the GRASS-fed snapshot, built once per scan.
-    // This was one guild `/struct-defender/protected` read per candidate
-    // with a Command Ship — ~200 a minute, fetched before any gate.
-    let defenders = std::sync::Arc::new(crate::mcp::perception::defender_counts());
-    let mut board: Vec<Candidate> = crate::mcp::loop_util::map_concurrent(
-        batch,
-        crate::mcp::capacity::reads_fanout(),
-        move |(pid, guild)| {
-            let client = client_c.clone();
-            let defenders = defenders.clone();
-            async move { evaluate(&client, &pid, &guild, defenders.as_ref().as_ref()).await }
-        },
-    )
-    .await
-    .into_iter()
-    .flatten()
-    .collect();
-
-    mark_hunted(&client, cfg, &mut board).await;
-    let under_way: std::collections::HashSet<String> =
-        ACTIVE.lock().map(|a| a.values().map(|e| e.target_planet.clone()).collect()).unwrap_or_default();
-    let now = now_millis();
-    for c in board.iter_mut() {
-        run.players.fetch_add(1, Ordering::Relaxed);
-        c.raided_hours_ago = recent
-            .as_ref()
-            .and_then(|r| r.get(c.player_id.as_str()))
-            .map(|ms| ((now - ms) / 3_600_000.0).max(0.0));
-        c.score = score(c, cfg);
-        c.blocked_by = gate(c, cfg, cooldown_remaining_mins(&c.planet_id, cfg.target_cooldown_mins, c.hunted && c.structs() > 0));
-        if c.blocked_by.is_none() && recent.is_none() && !skips_rest(c, cfg) {
-            c.blocked_by = Some("raid history unavailable — resting players unknown".into());
+    let board = match look(&client, cfg).await {
+        Ok(b) if b.is_empty() && !roster_known() => return,
+        Ok(b) => b,
+        Err(why) => {
+            run.blocked(why);
+            return;
         }
-        // With no cooldown to hold it, nothing else keeps a second raider from
-        // following the first to a planet that takes one raid.
-        if c.blocked_by.is_none() && under_way.contains(&c.planet_id) {
-            c.blocked_by = Some("our own raid is under way here".into());
-        }
-    }
-    // P5-R: hunts first, then (Rivals first on) Rivals, then score.
+    };
+    run.players.fetch_add(board.len() as u32, Ordering::Relaxed);
     let rival = |c: &Candidate| crate::mcp::combat_lists::is_rival(c.player_id.as_str());
-    board.sort_by(|a, b| {
-        a.blocked_by
-            .is_some()
-            .cmp(&b.blocked_by.is_some())
-            .then(rank_key(b, cfg, rival(b)).cmp(&rank_key(a, cfg, rival(a))))
-            .then(b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal))
-    });
-    if let Ok(mut b) = BOARD.lock() {
-        *b = board.clone();
-    }
     // r24 D2: what each gate and the score floor held this scan.
     for c in &board {
         if let Some((rule, why)) = held_by(c, cfg) {
@@ -2110,6 +2156,10 @@ async fn dispatch_with(
         },
         None => idle_raiders(client).await,
     };
+    // Patrol can be off for a raider that still raids for ore.
+    if target.hunted && only.is_none() {
+        raiders.retain(|(p, _)| !crate::mcp::order_players::off("patrol", p));
+    }
     // A hunt with something standing goes to the raiders that can shoot it; a
     // bare planet whose raid is open needs only someone to arrive and prove it.
     if target.hunted && target.structs() > 0 {
@@ -2235,6 +2285,9 @@ async fn named_raider(client: &CosmosClient, lead: &str) -> Result<(String, u32)
         reg.players.iter().find(|p| p.player_id.as_deref() == Some(lead) && raids(p)).map(|p| p.index)
     }
     .ok_or_else(|| format!("{lead} is not a raider (a profile with `raids`)"))?;
+    if crate::mcp::order_players::off("raid", lead) {
+        return Err(format!("Raid is off for {lead}"));
+    }
     let live = ACTIVE.lock().ok().and_then(|a| a.get(lead).filter(|e| e.returning.is_none()).map(|e| e.target_planet.clone()));
     if let Some(at) = live {
         return Err(format!("{lead} is raiding {at} (leave that raid first)"));
@@ -2268,7 +2321,7 @@ async fn idle_raiders(client: &CosmosClient) -> Vec<(String, u32)> {
         let Ok(reg) = crate::mcp::virtual_players::REGISTRY.read() else { return Vec::new() };
         reg.players
             .iter()
-            .filter(|p| raids(p))
+            .filter(|p| may_send(p))
             .filter_map(|p| p.player_id.clone().map(|id| (id, p.index)))
             .filter(|(id, _)| !busy.contains(id) && DISPATCH_BACKOFF.ready(id))
             .collect()

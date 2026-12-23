@@ -810,6 +810,11 @@ pub async fn execute(
                 cfg.difficulty_threshold = v.clamp(1, 64);
                 changed = true;
             }
+            if let Some(v) = a.get("refine_difficulty").and_then(|v| v.as_u64()) {
+                // 0 = the same as mining again.
+                cfg.refine_threshold = (v > 0).then(|| v.min(64));
+                changed = true;
+            }
             if let Some(v) = a.get("interval_secs").and_then(|v| v.as_u64()) {
                 cfg.interval_secs = v.max(60);
                 changed = true;

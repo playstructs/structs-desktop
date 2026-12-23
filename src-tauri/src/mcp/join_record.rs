@@ -428,8 +428,7 @@ fn acted_within_week(pid: &str) -> Option<bool> {
         if last == 0 {
             return Some(false);
         }
-        let blocks = s.height.saturating_sub(last) as f64;
-        Some(blocks * crate::mcp::record_hooks::block_ms() <= ACTIVE_MS)
+        Some(crate::chain_clock::ms_since(last, s.height) <= ACTIVE_MS)
     })
     .flatten()
 }

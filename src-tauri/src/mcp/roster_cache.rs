@@ -335,9 +335,8 @@ fn parse_row(
 /// ETA model: a cycle completes once its PoW difficulty decays to the
 /// auto-harvest threshold — the planet's clock starts when a rig activates,
 /// cycles never expire, and completion auto-restarts the next. ETA = blocks until
-/// `ripe_age` minus the current anchor age, at ~6 s/block. 0 = ripe now
+/// `ripe_age` minus the current anchor age, at the chain's pace. 0 = ripe now
 /// (grinding or about to); None = no active cycle / no struct.
-const BLOCK_SECS: f64 = 6.0;
 /// Seconds until a mine/refine cycle is cheap enough to complete; None = no
 /// active cycle. Shared by the per-player and bulk sweep paths so their ETAs
 /// cannot disagree.
@@ -347,7 +346,7 @@ fn cycle_eta(anchor: u64, target: u64, threshold: u64, current_block: u64) -> Op
     }
     let age = current_block.saturating_sub(anchor);
     let ripe = crate::mcp::auto_harvest::ripe_age(target, threshold);
-    Some(((ripe.saturating_sub(age)) as f64 * BLOCK_SECS) as i64)
+    Some(((ripe.saturating_sub(age)) as f64 * crate::chain_clock::block_secs()) as i64)
 }
 
 async fn harvest_enrich(
@@ -359,10 +358,8 @@ async fn harvest_enrich(
         return (None, None, None);
     };
     let planet_ore = Some(crate::mcp::types::EntityView::new(&planet).grid_f64("ore"));
-    let threshold = crate::mcp::auto_harvest::get().difficulty_threshold;
-    let eta = |anchor: u64, target: u64| -> Option<i64> {
-        cycle_eta(anchor, target, threshold, current_block)
-    };
+    let (mine_aim, refine_aim) = crate::mcp::auto_harvest::get().aims();
+    let eta = |anchor: u64, target: u64, aim: u64| -> Option<i64> { cycle_eta(anchor, target, aim, current_block) };
     // Chain v0.21.0: both ore clocks belong to the PLANET, shared by every rig
     // standing on it, so the single planet read above already holds them. This
     // used to walk every occupied planetary slot and read each struct entity to
@@ -371,10 +368,12 @@ async fn harvest_enrich(
     let mine = eta(
         loop_util::planet_ore_anchor(Some(&planet), crate::mcp::types::TaskType::Mine),
         crate::mcp::auto_harvest::MINE_TARGET,
+        mine_aim,
     );
     let refine = eta(
         loop_util::planet_ore_anchor(Some(&planet), crate::mcp::types::TaskType::Refine),
         crate::mcp::auto_harvest::REFINE_TARGET,
+        refine_aim,
     );
     (planet_ore, mine, refine)
 }
@@ -422,8 +421,13 @@ pub fn snapshot_json() -> Value {
             v
         })
         .collect();
+    // How long a mine and a refine take from their start to cheap enough: each
+    // starts again as it lands, so the Console's day ahead can say the next ones too.
+    let (mine_aim, refine_aim) = crate::mcp::auto_harvest::get().aims();
     serde_json::json!({
         "rows": rows,
+        "mine_cycle_s": cycle_eta(1, crate::mcp::auto_harvest::MINE_TARGET, mine_aim, 1),
+        "refine_cycle_s": cycle_eta(1, crate::mcp::auto_harvest::REFINE_TARGET, refine_aim, 1),
         "refreshed_at_ms": refreshed_at,
         "refreshing": SWEEP_IN_FLIGHT.load(Ordering::Relaxed),
         "current_block": current_block,
@@ -896,7 +900,7 @@ fn bulk_apply(
     targets: &[(String, Option<u32>, String, String)],
     current_block: u64,
 ) {
-    let threshold = crate::mcp::auto_harvest::get().difficulty_threshold;
+    let (mine_aim, refine_aim) = crate::mcp::auto_harvest::get().aims();
     let now_ms = now_millis();
     let total = targets.len();
     for (n, (pid, index, name, role)) in targets.iter().enumerate() {
@@ -938,13 +942,13 @@ fn bulk_apply(
             row.mine_eta_s = cycle_eta(
                 bulk.mine_anchor.get(pl).copied().unwrap_or(0),
                 crate::mcp::auto_harvest::MINE_TARGET,
-                threshold,
+                mine_aim,
                 current_block,
             );
             row.refine_eta_s = cycle_eta(
                 bulk.refine_anchor.get(pl).copied().unwrap_or(0),
                 crate::mcp::auto_harvest::REFINE_TARGET,
-                threshold,
+                refine_aim,
                 current_block,
             );
         }

@@ -257,6 +257,10 @@ console.log('\n— same seed, same runs');
   const r = SimRaid.run(f, { seed: 'prior', runs: 400 });
   const shut = 1 - r.lands_first / r.of;
   check(`the measured prior: ${(shut * 100).toFixed(1)} % shut first (expected ~5.4 %)`, Math.abs(shut - 0.054) < 0.04);
+  // A person answers in seconds: on a chain 3.5 times as fast the same 45 s is 3.5 times the blocks.
+  const quick = JSON.parse(JSON.stringify(f)); quick.sim.block_secs = 1.5;
+  const q = SimRaid.run(quick, { seed: 'prior', runs: 400 });
+  check('…on a 1.5 s chain he has the same seconds, so more blocks', q.model.defender.median === 29.9 && q.lands_first >= r.lands_first, JSON.stringify(q.model.defender) + ' ' + q.lands_first + ' ' + r.lands_first);
   check('…and the prior is listed as assumed, with its source', r.assumed.some((x) => x.key === 'defender' && /p_awake 0.06/.test(x.value) && /planet_activity/.test(x.source)));
   const late = SimRaid.run(FX.frames['2591370'], { seed: 'prior', runs: 400, defender: { p_awake: null, median: null, awake_at: null } });
   check('…an open window already 16 blocks unanswered weighs the prior down', late.lands_first / late.of >= r.lands_first / r.of);

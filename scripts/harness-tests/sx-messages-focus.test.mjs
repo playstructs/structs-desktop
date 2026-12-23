@@ -58,7 +58,7 @@ const tickets = w => $$(w, '#sx-root .sx-float');
   const keys = $$(w, '.tel-main .tel-key');
   check('RESPOND is the one keycap on the screen and carries its plan; the bulletin blinks as it first appears', keys.length === 1 && keys[0] === pinAct(w, 'respond') && words(keys[0]) === 'RESPOND · DEFEND DOCKSIDE' && keys[0].classList.contains('trouble') && p.classList.contains('tel-blink'), keys.map(words).join(','));
   await click(w, pinAct(w, 'respond'));
-  check('…it opens the Console on that raid; nothing is signed or posted by it', last(w, 'open_console_window').args.route === 'armada/raids/planet/2-223' && !tickets(w).length && !calls(w, 'matrix_send').length);
+  check('…it opens the Console on that raid; nothing is signed or posted by it', last(w, 'open_console_window').args.route === 'war/fights/2-223' && !tickets(w).length && !calls(w, 'matrix_send').length);
   check('…and offers TELL #ORBITAL HYDRO above the line, drawn as it will land', !!offer(w) && /^\/\/ Marrow is responding to the raid on Dockside\. ?TELL #ORBITAL HYDRO/i.test(words(offer(w))), words(offer(w)));
   await click(w, offer(w).querySelector('[aria-label="Let it go"]'), 80);
   check('…✕ lets it go and nothing posts', !offer(w) && !calls(w, 'matrix_send').length);

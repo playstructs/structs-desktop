@@ -36,6 +36,9 @@ pub struct AutoHarvestConfig {
     /// 4 is deliberately patient: each proof is far cheaper (difficulty is
     /// exponential work), so one GPU can carry a much larger vplayer fleet.
     pub difficulty_threshold: u64,
+    /// The same bar for refining alone. `None` = as for mining.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refine_threshold: Option<u64>,
     /// Minimum seconds between scans (the loop is invoked far more often but
     /// throttles to this). 60 = every minute.
     ///
@@ -67,11 +70,22 @@ impl Default for AutoHarvestConfig {
         Self {
             enabled: false,
             difficulty_threshold: 4,
+            refine_threshold: None,
             interval_secs: 60,
             refine: true,
             include_primary: false,
             auto_explore: true,
         }
+    }
+}
+
+impl AutoHarvestConfig {
+    /// The levels for mining and for refining.
+    pub fn aims(&self) -> (u64, u64) {
+        (self.difficulty_threshold, self.refine_threshold.unwrap_or(self.difficulty_threshold))
+    }
+    pub fn aim(&self, kind: crate::mcp::types::TaskType) -> u64 {
+        if kind == crate::mcp::types::TaskType::Refine { self.aims().1 } else { self.aims().0 }
     }
 }
 
@@ -315,6 +329,7 @@ async fn scan(
     let targets: Vec<(crate::mcp::types::PlayerId, Option<u32>, crate::mcp::profile::Capabilities)> =
         crate::mcp::virtual_players::collect_targets(cfg.include_primary)
             .into_iter()
+            .filter(|(pid, _, _)| !crate::mcp::order_players::off("harvest", pid.as_str()))
             .map(|(pid, idx, role)| {
                 let caps = crate::mcp::profile::for_player(
                     crate::mcp::virtual_players::profile_of(pid.as_str()).as_deref(),
@@ -343,7 +358,7 @@ async fn scan(
     // and futile-refine guards now live, as the chain's rules rather than
     // hand-written skips.
     let owners: Vec<String> = targets.iter().map(|(p, _, _)| p.as_str().to_string()).collect();
-    let opts = crate::mirror::forecast::Options { target: cfg.difficulty_threshold, within: None, project: false, verify: false };
+    let opts = crate::mirror::forecast::Options { target: cfg.difficulty_threshold, ore: Some(cfg.aims()), within: None, project: false, verify: false };
     let Some(now) = crate::mirror::forecast_now(None, Some(&owners), &opts).await else {
         crate::mcp::telemetry::tlog("auto_harvest", crate::mcp::telemetry::Sev::Notice, "no snapshot or chain clock yet — scan deferred");
         return;
@@ -442,11 +457,13 @@ async fn scan(
     let auto_explore = cfg.auto_explore;
     let app = app_handle.clone();
     let run_c = run.clone();
+    let shared = Arc::new(cfg.clone());
     crate::mcp::loop_util::for_each_player_concurrent(
         targets,
         crate::mcp::capacity::reads_fanout(),
         move |(pid, idx_opt, caps)| {
             let app = app.clone();
+            let cfg = shared.clone();
             let client = client.clone();
             let registry = registry.clone();
             let started = started_body.clone();
@@ -525,7 +542,7 @@ async fn scan(
                             anchor = live_anchor.get();
                             let exec = crate::mirror::rules::earliest_execution(now.tip);
                             let ripe = anchor != 0
-                                && crate::mirror::rules::ready_height(anchor, pick.range, opts.target).is_some_and(|h| h <= exec);
+                                && crate::mirror::rules::ready_height(anchor, pick.range, cfg.aim(pick.kind)).is_some_and(|h| h <= exec);
                             if !ripe || crate::hasher::completion_in_flight(sid) == Some(anchor) {
                                 continue;
                             }
@@ -535,7 +552,12 @@ async fn scan(
                     if !crate::mcp::loop_util::COMPLETION_BACKOFF.ready(sid) {
                         continue; // the chain refused this one's completion
                     }
-                    let params = TaskParams::for_ore(sid, pick.kind.as_str(), anchor, pick.range);
+                    let mut params = TaskParams::for_ore(sid, pick.kind.as_str(), anchor, pick.range);
+                    // A level above the pool's own start is meant: grind from there.
+                    let aim = cfg.aim(pick.kind);
+                    if aim > crate::hasher::difficulty_start() {
+                        params.difficulty_start = Some(aim);
+                    }
                     if crate::hasher::start_hash_task_core(params, app.clone(), &registry).is_ok() {
                         WAVES.lock().unwrap_or_else(|p| p.into_inner()).note_tried(sid);
                         if let Some(idx) = idx_opt {
@@ -548,7 +570,7 @@ async fn scan(
                         crate::mcp::telemetry::tlog(
                             "auto_harvest",
                             crate::mcp::telemetry::Sev::Debug,
-                            format!("{} {sid} (anchor {anchor}, range {}, aim {})", pick.kind, pick.range, opts.target),
+                            format!("{} {sid} (anchor {anchor}, range {}, aim {aim})", pick.kind, pick.range),
                         );
                     }
                 }

@@ -17,9 +17,6 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 // ── The energy market ───────────────────────────────────────────────────────
 
-/// Blocks in a day, from the measured block time the hasher already uses.
-pub const BLOCKS_PER_DAY: f64 = 86_400_000.0 / crate::hasher::difficulty::ESTIMATED_BLOCK_TIME_MS;
-
 /// One offer's price, restated so it can be compared with any other.
 ///
 /// Returns `(ualpha per mW per block, alpha per kW per day)`, or `None` when
@@ -35,7 +32,7 @@ pub fn comparable_price(
     fx: &std::collections::HashMap<String, f64>,
 ) -> Option<(f64, f64)> {
     let ualpha = if denom == "ualpha" { Some(rate_amount) } else { fx.get(denom).map(|r| rate_amount * r) }?;
-    Some((ualpha, ualpha * BLOCKS_PER_DAY))
+    Some((ualpha, ualpha * crate::chain_clock::blocks_per_day()))
 }
 
 /// What one base unit of each denom is worth in `ualpha`.
@@ -1869,6 +1866,8 @@ pub async fn terminal_guild_members(guild_id: String) -> Result<Value, String> {
                 "pfp": r.get("pfp_client_render_attributes").cloned().unwrap_or(Value::Null),
                 "last_action_block": last,
                 "quiet_blocks": last.map(|b| height.saturating_sub(b)),
+                // Dated, not blocks × today's pace: the chain has not always run at one.
+                "quiet_secs": last.map(|b| (crate::chain_clock::ms_since(b, height) / 1000.0).round()),
             });
             // Follow-up: power (§8a rule) and where, from the snapshot, when it has the player.
             if let Some(member) = member_snapshot(&id) {
@@ -1906,7 +1905,7 @@ pub async fn terminal_guild_members(guild_id: String) -> Result<Value, String> {
         "guild_id": guild_id,
         "height": height,
         // How long a block is, so `quiet_blocks` can be read as a length of time.
-        "block_secs": crate::hasher::difficulty::ESTIMATED_BLOCK_TIME_MS / 1000.0,
+        "block_secs": crate::chain_clock::block_secs(),
         "members": members,
         "count": rows.len(),
         // How much of the roster we have ever seen act — a roster we cannot
@@ -2278,10 +2277,10 @@ mod tests {
 
         let (alpha_rate, alpha_day) = comparable_price(1.0, "ualpha", &fx).unwrap();
         assert_eq!(alpha_rate, 1.0, "alpha is the unit, so it passes through");
-        // 86,400,000 ms / 5,280 ms = 16,363.6 blocks a day. The chain charges
+        // The chain charges
         // duration × capacity × rate with capacity in mW, so a rate of 1 buys a
         // kilowatt-day for that many alpha.
-        assert!((alpha_day - 16_363.63).abs() < 0.1, "got {alpha_day}");
+        assert!((alpha_day - crate::chain_clock::blocks_per_day()).abs() < 0.1, "got {alpha_day}");
 
         let (token_rate, token_day) = comparable_price(3.0, "uguild.0-2", &fx).unwrap();
         assert_eq!(token_rate, 7.5, "3 ohm at 2.5 ualpha each is 7.5 ualpha");

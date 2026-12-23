@@ -53,8 +53,8 @@
 //
 // ODDS. Every `n of 20` here is SimRaid's (simraid.js; loaded after simulator-types.js
 // and simulator-chain.js), seeded by the raid's own seed — the row's `sim_seed` from the
-// app, else `‹planet›@‹block_start_raid›` (`pre` before any clock, as the Map) — at 5.9 s
-// a block, with the board prices, so the Map, the Raid Ticket and the Simulator window
+// app, else `‹planet›@‹block_start_raid›` (`pre` before any clock, as the Map) — at the
+// chain's measured block time, with the board prices, so the Map, the Raid Ticket and the Simulator window
 // print the same n. Without SimRaid (or a read it needs) the row is left out.
 //
 // SECURITY. Names are other players' words: everything is built with textContent /
@@ -68,7 +68,7 @@
   var SEP = NB + '· ';
   var ARROW = NB + '→' + NB;
   var MINUS = '−';
-  var BLOCK_S = 5.3;            // measured block time (Rust energy_card::BLOCK_SECS); boards drew 5.9
+  function blockS() { return window.StructsUnits.blockSecs(); }
   var RUNS = 20;
   // The Military room's tabs whose words War gives (`Raids 3`).
   var TABS = [['targets', 'Targets'], ['raids', 'Raids']];
@@ -261,7 +261,7 @@
     var E = SR();
     if (!E || !snap) return null;
     o = o || {};
-    var opts = { runs: RUNS, seed: seedFor(snap, o.seed), seat: o.seat || 'attacker', block_secs: BLOCK_S };
+    var opts = { runs: RUNS, seed: seedFor(snap, o.seed), seat: o.seat || 'attacker', block_secs: blockS() };
     if (o.prices) opts.prices = o.prices;
     if (o.hash_rate) opts.hash_rate = o.hash_rate;
     if (o.raider) opts.raider = o.raider;
@@ -294,7 +294,7 @@
   }
   function oddsWords(sim) { return sim && sim.lands_first != null ? sim.lands_first + ' of ' + (num(sim.of) || RUNS) : null; }
   var WarSim = window.WarSim = {
-    RUNS: RUNS, BLOCK_S: BLOCK_S,
+    RUNS: RUNS, blockS: blockS,
     seed: seed, seedFor: seedFor, input: input, raiderOf: raiderOf, run: runSim,
     lossParts: lossParts, oddsWords: oddsWords, attackerLosses: attackerLosses,
   };
@@ -1158,7 +1158,7 @@
     var a = commas(d.from), b = commas(d.to);
     return { short: '~' + a.slice(-3) + '–' + b.slice(-3), long: '~' + a + '–' + b, from: num(d.from), to: num(d.to) };
   }
-  function inSecs(blocks) { var s = Math.max(0, Math.round(blocks * BLOCK_S)); return s; }
+  function inSecs(blocks) { var s = Math.max(0, Math.round(blocks * blockS())); return s; }
   function spanWords(a, b) {
     var sa = inSecs(a), sb = inSecs(b);
     if (sb < 120) return '~' + sa + '–' + sb + ' s';
@@ -1772,7 +1772,7 @@
   function blocksWords(blocks) {
     var b = num(blocks);
     if (b == null) return null;
-    var mins = Math.round(b * BLOCK_S / 60);
+    var mins = Math.round(b * blockS() / 60);
     return '~' + (mins >= 60 ? Math.floor(mins / 60) + ' h ' + (mins % 60) + ' m' : mins + ' m');
   }
   function goHarm() {

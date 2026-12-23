@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::mcp::cosmos_client::CosmosClient;
-use crate::mcp::energy_card::BLOCK_SECS;
+use crate::chain_clock::block_secs;
 use crate::mcp::power_grid::{self, Alloc};
 use crate::mcp::signer::{self, Kind};
 use crate::mcp::substations::{self, On};
@@ -393,7 +393,7 @@ async fn read_picture() -> Result<Picture, String> {
     let ends: Vec<(String, f64, String)> = agreements.iter().filter_map(|a| {
         let end = number(a, "endBlock").or_else(|| number(a, "end_block")).filter(|e| *e > height && height > 0)?;
         let alloc = Some(t(a, "allocationId")).filter(|x| !x.is_empty()).unwrap_or_else(|| t(a, "allocation_id"));
-        Some((alloc, (end - height) as f64 * BLOCK_SECS, t(a, "owner")))
+        Some((alloc, (end - height) as f64 * block_secs(), t(a, "owner")))
     }).collect();
 
     let (infusions, sources_unread) = match crate::mcp::tools::infusions::mcp_infusions().await {
@@ -503,7 +503,7 @@ async fn builds_of(me: &str, height: u64) -> Vec<Event> {
         .filter_map(|x| {
             let at = x.ready_height?;
             let (build, passive) = types.get(&x.label)?;
-            Some(Event { in_secs: at.saturating_sub(height) as f64 * BLOCK_SECS, what: "build", object: x.subject.clone(), who: x.label.clone(), count: 1, change: build - passive, after: 0.0 })
+            Some(Event { in_secs: at.saturating_sub(height) as f64 * block_secs(), what: "build", object: x.subject.clone(), who: x.label.clone(), count: 1, change: build - passive, after: 0.0 })
         })
         .collect()
 }
@@ -769,7 +769,7 @@ pub async fn overview() -> Result<Value, String> {
 /// Pure: power on rent at the end of each of the last `days` days, from every
 /// agreement the guild's index holds, ended ones too.
 pub fn rented_by_day(rows: &[(u64, u64, f64)], height: u64, days: usize) -> Vec<f64> {
-    let per = DAY_SECS / BLOCK_SECS;
+    let per = DAY_SECS / block_secs();
     (0..days).map(|d| {
         let at = height as f64 - (days - 1 - d) as f64 * per;
         rows.iter().filter(|(start, end, _)| (*start as f64) <= at && (*end as f64) > at).fold(0.0, |n, r| n + r.2)
@@ -984,7 +984,7 @@ mod tests {
 
     #[test]
     fn the_market_s_days_count_what_was_on_rent_at_each() {
-        let per = (DAY_SECS / BLOCK_SECS) as u64;
+        let per = (DAY_SECS / block_secs()) as u64;
         let h = per * 100;
         let rows = [(h - per * 3, h - per / 2, 5.0), (h - 10, h + 10, 7.0)];
         assert_eq!(rented_by_day(&rows, h, 3), [5.0, 5.0, 7.0]);

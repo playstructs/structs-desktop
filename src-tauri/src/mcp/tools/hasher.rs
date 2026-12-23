@@ -4,7 +4,7 @@ use serde_json::json;
 use std::sync::Arc;
 
 use crate::hasher;
-use crate::hasher::difficulty::{calculate_difficulty, estimate_age, ESTIMATED_BLOCK_TIME_MS};
+use crate::hasher::difficulty::{calculate_difficulty, estimate_age};
 use crate::hasher::types::{now_millis, TaskParams, TaskRegistry};
 
 #[derive(Debug, Deserialize)]
@@ -34,6 +34,10 @@ pub struct HashParams {
     pub max_concurrent: Option<u64>,
     /// Adaptive tuner: steer difficulty_start/max_concurrent from solve history.
     pub auto_tune: Option<bool>,
+    /// Stop grinding and keep every proof where it is; false goes on.
+    pub paused: Option<bool>,
+    /// Kinds of proof in the order a free worker takes them.
+    pub first: Option<Vec<String>>,
 }
 
 pub async fn execute(
@@ -267,6 +271,16 @@ pub async fn execute(
                 let _ = crate::mcp::events::emit(app_handle, crate::mcp::events::AppEvent::HashEnabled { enabled });
             }
 
+            if let Some(p) = params.paused {
+                if hasher::pause::set(p, Some(registry)) {
+                    changes.push(if p { "proofs → paused (none lost)".into() } else { "proofs → running".into() });
+                }
+            }
+            if let Some(first) = &params.first {
+                hasher::pause::set_first(first);
+                changes.push(format!("first → {:?}", hasher::pause::first()));
+            }
+
             // Engine: auto | cpu | gpu
             if let Some(engine) = params.engine.as_deref() {
                 match engine.to_ascii_lowercase().as_str() {
@@ -356,6 +370,9 @@ pub(crate) fn hash_config_json() -> serde_json::Value {
     let effective = if pref == "cpu" || !gpu_available { "cpu" } else { "gpu" };
     json!({
         "enabled": hasher::hash_enabled(),
+        "paused": hasher::pause::paused(),
+        "paused_since_ms": hasher::pause::since_ms(),
+        "first": hasher::pause::first(),
         "engine_pref": pref,
         "effective_engine": effective,
         "gpu_available": gpu_available,
@@ -373,7 +390,7 @@ fn estimate_blocks_remaining(
     hashrate: f64, // hashes per millisecond
 ) -> u64 {
     let max_blocks: u64 = 30000;
-    let block_time_ms: f64 = ESTIMATED_BLOCK_TIME_MS; // 5000ms
+    let block_time_ms: f64 = crate::chain_clock::block_ms();
     let mut cumulative_expected: f64 = 0.0;
     let mut blocks_ahead: u64 = 0;
 
@@ -439,7 +456,7 @@ pub(crate) fn task_summary(snapshot: &crate::hasher::types::TaskStateSnapshot) -
         snapshot.difficulty_target,
         hr,
     );
-    let time_remaining_ms = blocks_remaining as f64 * ESTIMATED_BLOCK_TIME_MS;
+    let time_remaining_ms = blocks_remaining as f64 * crate::chain_clock::block_ms();
     let total_blocks = current_age + blocks_remaining;
     let percent = if total_blocks > 0 {
         (current_age as f64 / total_blocks as f64 * 100.0).min(100.0)

@@ -415,7 +415,7 @@
         }catch(error){if(!stopped){stopped=true;unlisten();handler('raid-detached',{ended:true,reason:String(error.message||error)});await read('mcp_raid_view_unwatch',{...target,label}).catch(()=>{});}}
         finally{renewing=false;}
       }
-      try {for(const kind of ['raid-snapshot','raid-delta','raid-detached','raid-log','raid-target-moved'])stops.push(await event.listen(kind+'::'+label,e=>{if(!stopped)handler(kind,kind==='raid-snapshot'?observedRaid(e.payload):e.payload);}));
+      try {for(const kind of ['raid-snapshot','raid-delta','raid-detached','raid-log','raid-target-moved','raid-attacks'])stops.push(await event.listen(kind+'::'+label,e=>{if(!stopped)handler(kind,kind==='raid-snapshot'?observedRaid(e.payload):e.payload);}));
         const result=await read('mcp_raid_view_watch',{...target,label});if(result?.ok!==true)throw Error('Watch acknowledgement unavailable.');
         if(web)timer=setInterval(renew,20000);
       }catch(error){stopped=true;unlisten();await read('mcp_raid_view_unwatch',{...target,label}).catch(()=>{});throw error;}
@@ -657,7 +657,7 @@
         throw Error('Save unconfirmed. Read current limits before trying again.');
       }
     },
-    /* Replicate's own switch (Armada ▸ Replicate): the loop's whole config as it stands, with `enabled` alone changed.
+    /* Replicate's own switch (Armada ▸ Behaviours ▸ Make more): the loop's whole config as it stands, with `enabled` alone changed.
        Refused while the Order is held (a hold is resumed, not switched) or when the switch is not where the screen read it. */
     async setReplicateSwitch(operator,expected,on,current){
       if(typeof expected!=='boolean'||typeof on!=='boolean'||expected===on)throw Error('Read Replicate before switching it.');
@@ -1100,7 +1100,7 @@
     },
     chartCatalog:()=>read('terminal_chart_catalog'),
     async chartContext(){const roster=await read('mcp_roster',{refreshIfOlderMs:0});if(!Array.isArray(roster?.rows))throw Error('Player context unavailable.');return roster.rows.find(r=>r.role==='primary')||null;},
-    chartSeries:(series,windowS)=>read('terminal_chart_series',{series,windowS,points:160}),
+    chartSeries:(series,windowS,points)=>read('terminal_chart_series',{series,windowS,points:points||160}),
     networkHealthHistory: (period='24h') => read('viz_health',{window:period}),
     intervalAttempts: (start,end,includeEnd,issues,before) => read('terminal_interval_attempts',{start_ms:start,end_ms:end,include_end:includeEnd,issues_only:issues,before_id:before}),
     attemptFollowups: (id,at,after) => read('terminal_attempt_followups',{record_id:id,recorded_ms:at,after_id:after}),
@@ -1357,6 +1357,26 @@
     stations: station => read('viz_wall',{scope:'armada',group_by:'substation',...(station?{station}:{})}),
     orders: () => read('mcp_orders_status'),
     orderHistory: order => read('mcp_orders_history',{order,limit:100}),
+    /* Which Orders each player sits out, and changing that for some of them (mcp/order_players.rs). `change` is
+       {orders, on}, {set} or {hold}; the answer carries the id that puts it back. */
+    orderPlayers: () => read('mcp_order_players'),
+    async setOrderPlayers(players, change) {
+      if (!Array.isArray(players) || !players.length || players.some(id => !/^1-\d{1,9}$/.test(id))) throw Error('Pick replicants first.');
+      const r = await read('mcp_order_players_set', { players, change });
+      if (!r || !Number.isFinite(r.changed)) throw Error('Change not confirmed. Read Orders before trying again.');
+      return r;
+    },
+    undoOrderPlayers: id => read('mcp_order_players_undo', { id }),
+    holdOrders: ids => read('mcp_orders_hold', { scope: { ids } }),
+    resumeOrders: ids => read('mcp_orders_resume', { ids }),
+    /* The last day by the hour, what an Order does next and who it leaves out, what each player's rigs come to an hour. */
+    orderHours: () => read('mcp_order_hours'),
+    orderOutlook: order => read('mcp_order_outlook', { order }),
+    orderPace: () => read('mcp_order_pace'),
+    proofOutlook: () => read('mcp_proof_outlook'),
+    configBundle: () => read('mcp_config_bundle'),
+    /* What each of these players has built, counted by type. */
+    hulls: owners => read('mcp_armada_structs', { filter: { hull_group: { owners, condition: 'all', view: 'owners' } } }),
     agentTasks: () => read('mcp_agent_tasks'),
     /* An agent's or a policy's question, answered or dismissed. */
     answerAgent: (id, value, cancelled) => read('mcp_ui_response', { response: { directive_id: id, value: value == null ? null : value, cancelled: !!cancelled } }),
@@ -1445,6 +1465,8 @@
     influenceHunt: (contest, rival) => read('terminal_influence_hunt', { contest, rival }),
     grassRecent: (limit = 300) => read('mcp_grass_recent', { limit }),
     feed: args => read('mcp_feed_lines', args || {}),
+    /* The moment somebody was last here: Since You Left counts from it. */
+    feedSeen: at => read('mcp_feed_mark_seen', { at_ms: at }),
     /* A history line's own way back (its `inverse`): an Order revision, a hold or resume, or one struct act. */
     undoAct(inverse) {
       const act = inverse && inverse.act, args = (inverse && inverse.args) || {};
@@ -1452,6 +1474,7 @@
       if (act === 'orders_redo') return read('mcp_orders_redo', { rev: args.rev });
       if (act === 'orders_resume') return read('mcp_orders_resume', { ids: args.ids });
       if (act === 'orders_hold') return read('mcp_orders_hold', { scope: args.scope });
+      if (act === 'order_players_undo') return read('mcp_order_players_undo', { id: args.id });
       if (typeof act !== 'string' || !act || typeof args.player !== 'string') throw new Error('This act has no way back here.');
       return read('mcp_struct_act', { player: args.player, action: act, args });
     },
@@ -1512,6 +1535,12 @@
        their_answer: {struct_id, type_name, ambit, shots, charge, kills, kill_seconds, back_per_shot, dies_at_shot, target}|null,
        rebuild: {range, build_charge, seconds_range, basis}|null, proof: {range, seconds_range, seconds_p50, basis}|null,
        seized_seconds_range, rebuilt_seconds_range, exposed: {planet, ore, seconds_range, at_home}|null, signs, secs_per_block}. */
+    /* Both fleets of raids not yet sent (mcp/raid_sides.rs); `raiders` = these of ours, else every one who raids. */
+    raidSides: (planets, raiders) => read('mcp_raid_sides', { planets, ...(raiders ? { raiders } : {}) }),
+    /* Looks for targets once, sending nobody (the Raid Order's own scan keeps them fresh when it is on). */
+    /* One finished raid of a planet, by when it ended: its log, its shots and who it names. */
+    raidReplay: (planetId, endMs) => read('mcp_raid_replay', { planetId, endMs }),
+    warLook: () => read('mcp_war_look', {}),
     siegePlan: (planetId, lead) => read('mcp_siege_plan', { planetId, ...(lead ? { lead } : {}) }),
     // F9: a build's preview (app round 9) — mcp/r4_reads.rs mcp_build_preview. Power in milliwatts; absent readings are null.
     /* {player, type_id, type_name, category, place, ambit, slot, free_slots, slots, draw_mw, passive_draw_mw, spare_mw, online,

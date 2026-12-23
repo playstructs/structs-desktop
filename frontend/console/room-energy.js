@@ -1557,7 +1557,7 @@
   /* ── The ONE new-offer form: every field the offer takes (MsgProviderCreate) ──────────────────────────────
      Market ▸ SELL draws its fields on the page; a station's SELLS opens them in a ticket. */
   function offerForm(g, { banks, e, from, station }) {
-    const secs = (e && e.block_secs) || 0, perDay_ = secs > 0 ? 86400 / secs : null, hour = secs > 0 ? Math.round(3600 / secs) : 682, day = secs > 0 ? Math.round(86400 / secs) : 16364;
+    const secs = (e && e.block_secs) || window.StructsUnits.blockSecs(), perDay_ = secs > 0 ? 86400 / secs : null, hour = Math.round(3600 / secs), day = Math.round(86400 / secs);
     const coinsOf = [{ denom: 'ualpha', name: 'ALPHA', worth: 1 }, ...((banks && !banks.unread && banks.banks) || []).filter(b => b && /^uguild\.0-\d{1,9}$/.test(b.denom || '') && Number(b.ratio) > 0).map(b => ({ denom: b.denom, name: K.up(b.token_name || b.tag || b.denom), worth: Number(b.ratio) }))];
     const list = from || (g.sources || []).filter(s => s.kind === 'substation' && s.spare_mw > 0);
     const first = list.find(x => x.id === station) || list[0] || null;

@@ -128,7 +128,8 @@ fn worker_loop() {
             }
         }
 
-        match pop_ripest(&registry) {
+        let next = if super::pause::paused() { None } else { pop_ripest(&registry) };
+        match next {
             Some((handle, early)) => {
                 // Stamp the moment REAL work begins. Everything before this is
                 // queue wait, and folding that into "solve duration" is what
@@ -155,30 +156,32 @@ fn worker_loop() {
 /// Which pending task a free worker takes, by each task's current
 /// difficulty. Pure.
 ///
-/// The easiest task at or under `start` first (earliest on ties) — the
-/// ordinary rule. With none, and `early_ok`, the easiest task at or under
-/// `ceiling`: the chain accepts any proof that meets the CURRENT difficulty,
+/// Of the tasks at or under their own `start`, the kind that goes first
+/// (`pause::rank`), then the easiest, then the earliest: the ordinary rule.
+/// With none, and `early_ok`, the same among tasks at or under `ceiling`: the chain accepts any proof that meets the CURRENT difficulty,
 /// so a worker that would otherwise sit idle grinds it now instead of letting
 /// the task wait for the cheap threshold. Refining is the economy's
 /// bottleneck and its 28,000-block range takes ~4,000 blocks (~6 h) to decay
 /// from 7 to 5, so idle GPU time spent here is cycle time won. Returns the
 /// index and whether it was taken early.
-pub(crate) fn choose(difficulties: &[u64], start: u64, ceiling: Option<u64>, early_ok: bool) -> Option<(usize, bool)> {
-    let easiest = |limit: u64| {
-        difficulties
-            .iter()
-            .enumerate()
-            .filter(|(_, d)| **d <= limit)
-            .fold(None::<(usize, u64)>, |best, (i, d)| if best.is_none_or(|(_, b)| *d < b) { Some((i, *d)) } else { best })
-            .map(|(i, _)| i)
+pub(crate) fn choose(waiting: &[Waiting], ceiling: Option<u64>, early_ok: bool) -> Option<(usize, bool)> {
+    let best = |ok: &dyn Fn(&Waiting) -> bool| {
+        waiting.iter().enumerate().filter(|(_, w)| ok(w)).min_by_key(|(i, w)| (w.rank, w.difficulty, *i)).map(|(i, _)| i)
     };
-    if let Some(i) = easiest(start) {
+    if let Some(i) = best(&|w| w.difficulty <= w.start) {
         return Some((i, false));
     }
-    match ceiling {
-        Some(c) if early_ok && c > start => easiest(c).map(|i| (i, true)),
-        _ => None,
-    }
+    ceiling.filter(|_| early_ok).and_then(|c| best(&|w| w.difficulty <= c)).map(|i| (i, true))
+}
+
+/// One pending task as [`choose`] sees it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Waiting {
+    /// Its kind's place in the order; 0 goes first.
+    pub rank: usize,
+    /// Now, and the one it may start at.
+    pub difficulty: u64,
+    pub start: u64,
 }
 
 /// Pop the task a free worker should run (see [`choose`]), pruning entries
@@ -188,7 +191,6 @@ pub(crate) fn choose(difficulties: &[u64], start: u64, ceiling: Option<u64>, ear
 /// the task was taken early (its `grind_at` is then set).
 fn pop_ripest(registry: &Arc<TaskRegistry>) -> Option<(Arc<TaskHandle>, bool)> {
     let now_ms = now_millis();
-    let difficulty_start = crate::hasher::difficulty_start();
     let mut pending = PENDING.lock().unwrap();
 
     // Same ptr-eq guard as reap_self: a task restarted for the same struct
@@ -201,7 +203,7 @@ fn pop_ripest(registry: &Arc<TaskRegistry>) -> Option<(Arc<TaskHandle>, bool)> {
                 .is_some_and(|e| Arc::ptr_eq(e.value(), h))
     });
 
-    let mut difficulties = Vec::with_capacity(pending.len());
+    let mut waiting = Vec::with_capacity(pending.len());
     for h in pending.iter() {
         // The SAME ripeness the worker will compute a moment later: refresh
         // the checkpoint from the live height first. Without this the pool
@@ -229,14 +231,14 @@ fn pop_ripest(registry: &Arc<TaskRegistry>) -> Option<(Arc<TaskHandle>, bool)> {
             let mut progress = h.progress.lock().unwrap();
             progress.block_current_estimated = block_est;
         }
-        difficulties.push(difficulty);
+        waiting.push(Waiting { rank: super::pause::rank(h.params.task_type.as_deref()), difficulty, start: h.start_difficulty() });
     }
     let ceiling = crate::hasher::tuner::measured_rate().map(|r| crate::hasher::tuner::affordable_difficulty(r, EARLY_GRIND_SECS));
     let early_ok = EARLY_GRINDS.load(Ordering::SeqCst) + 1 < pool_cap();
-    let (i, early) = choose(&difficulties, difficulty_start, ceiling, early_ok)?;
+    let (i, early) = choose(&waiting, ceiling, early_ok)?;
     let handle = pending.swap_remove(i);
     if early {
-        handle.grind_at.store(difficulties[i], Ordering::Relaxed);
+        handle.grind_at.store(waiting[i].difficulty, Ordering::Relaxed);
         EARLY_GRINDS.fetch_add(1, Ordering::SeqCst);
     }
     Some((handle, early))
@@ -280,6 +282,11 @@ pub fn note_wedged() {
     ensure_workers();
 }
 
+/// Have idle workers look again now.
+pub fn wake() {
+    CV.notify_all();
+}
+
 /// Pending-queue depth (tasks enqueued but not yet picked). Telemetry only.
 pub fn pending_len() -> usize {
     PENDING.lock().unwrap().len()
@@ -290,13 +297,14 @@ pub fn worker_count() -> u64 {
     WORKERS.load(Ordering::SeqCst)
 }
 
+/// PENDING and the pause are process-global; tests that touch them take turns.
+#[cfg(test)]
+pub(crate) static TEST_LOCK: Mutex<()> = Mutex::new(());
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::hasher::types::{TaskParams, TaskRegistry};
-
-    // PENDING is process-global; serialize tests that touch it.
-    static TEST_LOCK: Mutex<()> = Mutex::new(());
 
     /// Enqueue a task whose current block age is exactly `age` — with
     /// difficulty_target 10_000, age 10_000 → difficulty 1 (ripe), age 4_000
@@ -400,6 +408,10 @@ mod work_start_tests {
 
     #[test]
     fn a_free_worker_takes_ripe_work_first_then_the_easiest_affordable() {
+        let choose = |d: &[u64], start: u64, ceiling, early| {
+            let w: Vec<Waiting> = d.iter().map(|d| Waiting { rank: 0, difficulty: *d, start }).collect();
+            choose(&w, ceiling, early)
+        };
         // Ripe at start 5 wins, earliest on ties.
         assert_eq!(choose(&[7, 5, 3, 3], 5, Some(7), true), Some((2, false)));
         // Nothing ripe: the easiest task the GPU can afford, taken early.
@@ -411,6 +423,17 @@ mod work_start_tests {
         // A ceiling at or under start adds nothing.
         assert_eq!(choose(&[6], 5, Some(5), true), None);
         assert_eq!(choose(&[], 5, Some(7), true), None);
+    }
+
+    #[test]
+    fn a_raid_goes_before_easier_work_and_each_task_waits_for_its_own_level() {
+        let w = |rank, difficulty, start| Waiting { rank, difficulty, start };
+        // A ripe raid before an easier mine.
+        assert_eq!(choose(&[w(1, 1, 5), w(0, 5, 5)], None, true), Some((1, false)));
+        // An unripe raid does not hold the ripe mine up.
+        assert_eq!(choose(&[w(1, 5, 5), w(0, 9, 5)], Some(7), true), Some((0, false)));
+        // Refining told to start at 7 starts at 7; mining still waits for 4.
+        assert_eq!(choose(&[w(1, 6, 4), w(1, 7, 7)], None, false), Some((1, false)));
     }
 
     #[test]

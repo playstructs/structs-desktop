@@ -35,6 +35,8 @@
     /* Real shapes: see src-tauri needs-you rows and mcp_health's chain part. */
     mcp_needs_you: { count: 1, rows: [{ key: 'raid-no-cmd', kind: 'order_blocked', room: 'armada', subject: 'raid', title: 'Raid has no Command Ship', reason: '16 raiders', plan: null, since_ms: 1797000000000, scope: 'armada' }], status: [] },
     mcp_health: { chain: { live_head: 2612440 } },
+    /* This world was recorded when a block took 5.28 s. */
+    mcp_chain_pace: { block_ms: 5280 },
     /* Planet names as the chain has them (the perception snapshot's planet rows). 2-8812 and 2-9001 have none.
        `owners`: for an unnamed planet whose owner is known, whose it is (window.__PLANET_OWNERS__, {planet: {id, name}}). */
     mcp_planet_names: args => {

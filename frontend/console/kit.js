@@ -420,17 +420,18 @@
   function field(label, value, change, min, max) {
     const s = step(value, label, v => change(Number(v) || 0), min == null ? 0 : min, max);
     s.field.style.width = '48px';
-    s.field.addEventListener('input', () => change(Number(s.field.value) || 0));
+    s.field.addEventListener('input', () => { if (s.field.value !== '') change(Number(s.field.value) || 0); });
     return s;
   }
   function step(value, label, change, min, max) {
     const w = el('div', 'sui-input-stepper'), i = el('input', 'sui-text-label');
     i.type = 'number'; i.value = value; i.style.width = '40px';
     i.setAttribute('aria-label', label);
+    let last = value;
     const set = v => {
       if (min != null) v = Math.max(min, v);
       if (max != null) v = Math.min(max, v);
-      i.value = v;
+      i.value = last = v;
       if (change) change(v);
     };
     const mk = (icon, aria, d) => {
@@ -440,7 +441,8 @@
       b.addEventListener('click', () => set((Number(i.value) || 0) + d));
       return b;
     };
-    i.addEventListener('change', () => set(Number(i.value) || 0));
+    /* Emptied, or no number, or below nothing: the last figure stands. Zero is often "no limit", never a slip. */
+    i.addEventListener('change', () => { const v = i.value.trim() === '' ? NaN : Number(i.value); set(Number.isFinite(v) && !(v < 0 && min != null && min >= 0) ? v : last); });
     w.append(mk('subtract', 'Less', -1), i, mk('add', 'More', 1));
     w.field = i;
     return w;

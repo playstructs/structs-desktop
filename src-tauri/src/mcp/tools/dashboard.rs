@@ -248,7 +248,7 @@ fn build_sync(
             if charge >= cost {
                 "ready".to_string()
             } else {
-                format!("~{}s", gs.blocks_until_charge(cost) * 6)
+                format!("~{}s", (gs.blocks_until_charge(cost) as f64 * crate::chain_clock::block_secs()).ceil())
             }
         };
         // Cheapest attack = lowest primary-weapon charge among your online combat structs.

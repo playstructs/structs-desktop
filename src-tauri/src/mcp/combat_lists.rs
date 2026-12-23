@@ -376,8 +376,9 @@ static COMBAT_HOLD: LazyLock<RwLock<std::collections::HashMap<String, f64>>> =
     LazyLock::new(|| RwLock::new(std::collections::HashMap::new()));
 
 /// How long a single alarm reserves a player's charge for combat. A raid's
-/// seize window is ~22 blocks (about two minutes) and re-alarms extend the
-/// hold, so this only needs to outlast one response cycle.
+/// seize window is 22 blocks (33 s at 1.5 s a block, two minutes at the old
+/// 5.2 s) and re-alarms extend the hold, so this only needs to outlast one
+/// response cycle.
 pub const COMBAT_HOLD_MS: f64 = 180_000.0;
 
 /// Reserve `player_id`'s charge for combat. Called by `auto_response` the

@@ -530,8 +530,9 @@ check('an after-action refusal is shown', /UNKNOWN WINDOW/.test(text(w)));
 
 /* ── An object's page over Intel (dossier.js; sx-dossier.test.mjs and sx-objects.test.mjs hold the page) ── */
 {
-  const dossier = (hash, fix) => boot({ hash, rooms: ['intel'], fixtures: ['intel'], fix: fix || {}, extra: ['frontend/console/dossier.js'] });
-  const tab = win => win.document.querySelector('#sx-main .sui-screen-nav-item.sui-mod-active').textContent;
+  const dossier = (hash, fix) => boot({ hash, rooms: ['intel', 'war'], fixtures: ['intel'], fix: fix || {}, extra: ['frontend/console/dossier.js', 'frontend/console/objects.js'] });
+  /* A page laid over a room keeps the way back to the tab it was opened from. */
+  const tab = win => ((win.document.querySelector('.sx-dossier .sx-dossier-trail, .sx-dossier [class*="trail"]') || {}).textContent || '').split('▸')[0].trim();
   w = await dossier('#lab/history'); await settle(w, 100);
   await go(w, '#lab/dossier'); await settle(w, 200);
   check('the old Intel ▸ Dossier address opens your own player over the screen in front: name, title, n OF 33', w.location.hash === '#lab/history/@1-194' && tab(w) === 'HISTORY' && calls(w, 'terminal_achievements')[0].args.player === '1-194' && /MERIDIANINDUSTRIALIST IV(2\.41kgOF10kg)?1-194.*AWARDS25 OF 33/.test(text(w)), text(w).slice(0, 200));
@@ -539,15 +540,15 @@ check('an after-action refusal is shown', /UNKNOWN WINDOW/.test(text(w)));
   for (const [old, now] of [['#lab/record', '1-194/awards'], ['#lab/record/1-88', '1-88/awards'], ['#lab/record/hulls/1-88', '1-88/hulls'], ['#lab/record/versus/1-88', '1-88/versus'],
     ['#lab/lookup/object/2-8840', '2-8840'], ['#lab/lookup/object/1-88', '1-88'], ['#lab/lookup', '1-194']]) {
     await go(w, '#lab/history'); await settle(w, 60);
-    await go(w, old); await settle(w, 200);
+    w.document.body.click(); await go(w, old); await settle(w, 200);
     check('the old address ' + old + ' opens the page over History at @' + now, w.location.hash === '#lab/history/@' + now && tab(w) === 'HISTORY' && !!w.document.querySelector('#workspace .sx-dossier'), w.location.hash);
   }
-  await go(w, '#lab/dossier/2-8840'); await settle(w, 200);
-  check('a planet opens as a page: its name, its state, and the chain record shut behind its link at the foot', /KORRIN IIPLANET · OPEN/.test(text(w)) && /CHAIN RECORD$/.test(text(w)) && w.document.querySelector('.sx-dossier-chaindoor').getAttribute('aria-expanded') === 'false' && !w.document.querySelector('.sx-dossier-fields') && !w.document.querySelector('.sx-float'), text(w).slice(-80));
+  w.document.body.click(); await go(w, '#lab/dossier/2-8840'); await settle(w, 200);
+  check('a planet opens as a page: its name, its state, and the chain record shut', /KORRIN IIPLANET · OPEN/.test(text(w)) && /CHAIN RECORD/.test(text(w)) && w.document.querySelector('.sx-dossier-chain').dataset.open !== 'true' && !w.document.querySelector('.sx-dossier-fields') && !w.document.querySelector('.sx-float'), text(w).slice(-80));
   await go(w, '#lab/dossier/1-610'); await settle(w, 200);
   check('an id that does not exist is said, and 1-61 is not matched inside it', /OBJECT NOT FOUND/.test(text(w)) && !/MARROW/.test(text(w)), text(w).slice(0, 200));
-  w = await dossier('#lab/dossier/1-88', { terminal_achievements: refuse('Connection changed while reading this service record. Refresh the record.') }); await settle(w, 200);
-  check('a refused record is shown in the backend\'s words, in its own place; the player still stands', /CONNECTION CHANGED WHILE READING THIS SERVICE RECORD/.test(text(w)) && /KESTREL/.test(text(w)) && /OWNSKORRIN II/.test(text(w)), text(w).slice(0, 300));
+  w = await dossier('#lab/dossier/1-88/awards', { terminal_achievements: refuse('Connection changed while reading this service record. Refresh the record.') }); await settle(w, 200);
+  check('a refused record is shown in the backend\'s words, in its own place; the player still stands', /CONNECTION CHANGED WHILE READING THIS SERVICE RECORD/.test(text(w)) && /KESTREL/.test(text(w)) && /KORRIN II/.test(text(w)), text(w).slice(0, 300));
   const bare = await open('#lab/dossier/1-88');
   check('without dossier.js an object\'s page says so instead of drawing nothing', /NO PAGE FOR PLAYER/.test(text(bare)), text(bare).slice(0, 200));
 }

@@ -3,7 +3,9 @@
   "description": "The Console's own windows may close themselves (the X in the panel's corner).",
   "windows": [
     "console",
+    "console-command",
     "console-armada",
+    "console-assets",
     "console-energy",
     "console-guild",
     "console-comms",

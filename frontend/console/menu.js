@@ -24,7 +24,9 @@
 
   /* The rail, as the rooms register themselves (sx-menu.test.mjs holds the two together). */
   const ROOMS = [
-    { id: 'armada', label: 'ARMADA', subs: [['orders', 'ORDERS'], ['roster', 'ROSTER'], ['targets', 'TARGETS'], ['replicate', 'REPLICATE'], ['behaviours', 'BEHAVIOURS'], ['raids', 'RAIDS']] },
+    { id: 'command', label: 'COMMAND', subs: [['now', 'NOW'], ['away', 'SINCE YOU LEFT']] },
+    { id: 'armada', label: 'ARMADA', subs: [['field', 'FIELD'], ['orders', 'ORDERS'], ['settings', 'SETTINGS'], ['behaviours', 'BEHAVIOURS']] },
+    { id: 'war', label: 'WAR', subs: [['targets', 'TARGETS'], ['fights', 'FIGHTS']] },
     { id: 'energy', label: 'ENERGY', subs: [['power', 'POWER'], ['outlook', 'OUTLOOK'], ['allocations', 'ALLOCATIONS'], ['stations', 'STATIONS'], ['market', 'MARKET'], ['offers', 'OFFERS']] },
     { id: 'assets', label: 'ASSETS', subs: [['holdings', 'HOLDINGS'], ['ore', 'ORE'], ['send', 'SEND'], ['sweep', 'SWEEP'], ['history', 'HISTORY']] },
     { id: 'guild', label: 'GUILD', subs: [['command', 'COMMAND'], ['members', 'MEMBERS'], ['access', 'ACCESS'], ['token', 'TOKEN'], ['diplomacy', 'DIPLOMACY'], ['inbox', 'INBOX']] },
@@ -46,11 +48,11 @@
 
   /* Where a needs-you row is fixed. One table for the panel (needs.js) and the menu. */
   const NEED = {
-    raid_on_us: 'armada/raids', response: 'armada/raids', unguarded: 'armada/orders/defend', raid_advise: 'armada/raids',
+    raid_on_us: 'war/fights', response: 'war/fights', unguarded: 'armada/orders/defend', raid_advise: 'war/fights',
     agent: 'settings/status/agents', join: 'guild/members', dark: 'energy/stations', rally: 'guild/command', war_plan: 'guild/command',
     invite: 'guild/inbox',
   };
-  const NEED_ROOM = { military: 'armada', industry: 'energy', galaxy: 'guild', system: 'settings', now: 'armada' };
+  const NEED_ROOM = { military: 'armada', industry: 'energy', galaxy: 'guild', system: 'settings', now: 'command' };
   /* E: where the needs a loss or a deadline raises are answered, where no ticket opens in place (the window over the game). */
   function needRouteE(row, args) {
     switch (row.kind) {
@@ -149,13 +151,13 @@
     { name: 'Stand down', desc: 'Armada ▸ Orders · what stops, before it stops', route: 'armada/orders/standdown', keys: 'stop halt cease all orders' },
     { name: 'Hold all Orders', desc: 'Needs you ▸ Hold all Orders', route: 'armada/orders', needs: true, hold: true, keys: 'hold pause stop freeze' },
     /* Military */
-    { name: 'Guard', desc: 'Armada ▸ Orders ▸ Defend', route: 'armada/orders/defend', keys: 'defend defence defense protect planet fleet guards' },
-    { name: 'Stop guarding', desc: 'Your planet\'s map ▸ a struct ▸ Stop guarding', route: 'armada/roster', planet: 'map', keys: 'unguard stop guarding defense clear' },
-    { name: 'Raid targets', desc: 'Armada ▸ Orders ▸ Targets', route: 'armada/orders/targets', keys: 'targets picks' },
-    { name: 'Protect a player', desc: 'Armada ▸ Orders ▸ Targets · never raided', route: 'armada/orders/targets', keys: 'protect never safe list spare' },
-    { name: 'Raid', desc: 'Armada ▸ Raids', route: 'armada/raids', keys: 'attack siege strike target seize ore finish complete' },
-    { name: 'Fire', desc: 'Your planet\'s map ▸ a struct ▸ Fire', route: 'armada/roster', planet: 'map', keys: 'shoot attack weapon', own: true },
-    { name: 'Build', desc: 'Your planet\'s map ▸ an empty slot ▸ Build', route: 'armada/roster', planet: 'map', keys: 'construct new struct', own: true },
+    { name: 'Guard', desc: 'Armada ▸ Settings ▸ Defend ▸ Who guards whom', route: 'armada/orders/guards', keys: 'defend defence defense protect planet fleet guards' },
+    { name: 'Stop guarding', desc: 'Your planet\'s map ▸ a struct ▸ Stop guarding', route: 'armada/field', planet: 'map', keys: 'unguard stop guarding defense clear' },
+    { name: 'Raid targets', desc: 'War ▸ Targets', route: 'war/targets', keys: 'targets picks' },
+    { name: 'Protect a player', desc: 'Their page · never raided', route: 'war/targets', keys: 'protect never safe list spare' },
+    { name: 'Raid', desc: 'War ▸ Targets', route: 'war/targets', keys: 'attack siege strike target seize ore finish complete' },
+    { name: 'Fire', desc: 'Your planet\'s map ▸ a struct ▸ Fire', route: 'armada/field', planet: 'map', keys: 'shoot attack weapon', own: true },
+    { name: 'Build', desc: 'Your planet\'s map ▸ an empty slot ▸ Build', route: 'armada/field', planet: 'map', keys: 'construct new struct', own: true },
     { name: 'Cancel a build', desc: 'Your planet ▸ a struct ▸ Cancel build', route: 'lab/dossier', planet: 'page', keys: 'cancel build stop building', own: true },
     { name: 'Finish a build', desc: 'Work ▸ Queue ▸ its proof', route: 'cluster/queue', keys: 'finish build complete proof', own: true },
     { name: 'Mine', desc: 'Work ▸ Queue ▸ its proof', route: 'cluster/queue', keys: 'mining ore harvest proof', own: true },
@@ -167,13 +169,13 @@
     { name: 'Fuel a generator', desc: 'Your planet ▸ a generator ▸ Fuel', route: 'lab/dossier', planet: 'page', keys: 'fuel generator burn alpha', own: true },
     { name: 'Rename your planet', desc: 'Your planet ▸ Rename', route: 'lab/dossier', planet: 'page', keys: 'rename name planet', own: true },
     /* Acts that live on a row of a screen: the screen that holds the row (the map of your planet where it is known). */
-    { name: 'Recall a fleet', desc: 'Armada ▸ Roster ▸ a replicant', route: 'armada/roster', keys: 'recall return home call off retreat', own: true },
-    { name: 'Explore', desc: 'Armada ▸ Roster ▸ a replicant', route: 'armada/roster', keys: 'explore new planet depart leave', own: true },
-    { name: 'Move the fleet', desc: 'Map ▸ Move fleet', route: 'armada/roster', planet: 'map', keys: 'move fleet travel go destination', own: true },
-    { name: 'Move a struct', desc: 'Your planet\'s map ▸ a struct ▸ Move', route: 'armada/roster', planet: 'map', keys: 'move struct ambit deploy reposition', own: true },
-    { name: 'Stealth', desc: 'Your planet\'s map ▸ a struct ▸ Stealth', route: 'armada/roster', planet: 'map', keys: 'cloak hide uncloak stealth off', own: true },
+    { name: 'Recall a fleet', desc: 'Armada ▸ Field ▸ a replicant', route: 'armada/field', keys: 'recall return home call off retreat', own: true },
+    { name: 'Explore', desc: 'Armada ▸ Field ▸ a replicant', route: 'armada/field', keys: 'explore new planet depart leave', own: true },
+    { name: 'Move the fleet', desc: 'Map ▸ Move fleet', route: 'armada/field', planet: 'map', keys: 'move fleet travel go destination', own: true },
+    { name: 'Move a struct', desc: 'Your planet\'s map ▸ a struct ▸ Move', route: 'armada/field', planet: 'map', keys: 'move struct ambit deploy reposition', own: true },
+    { name: 'Stealth', desc: 'Your planet\'s map ▸ a struct ▸ Stealth', route: 'armada/field', planet: 'map', keys: 'cloak hide uncloak stealth off', own: true },
     { name: 'Sweep', desc: 'Assets ▸ Sweep', route: 'assets/sweep', area: 'assets', keys: 'collect gather alpha replicants' },
-    { name: 'Replicate', desc: 'Armada ▸ Replicate', route: 'armada/replicate', keys: 'replicant new create grow' },
+    { name: 'Replicate', desc: 'Armada ▸ Behaviours ▸ Make more', route: 'armada/behaviours/more', keys: 'replicant new create grow' },
     { name: 'Contribute', desc: 'Work ▸ Cluster', route: 'cluster/cluster', keys: 'cluster in sync hash share work' },
     /* Power */
     { name: 'Infuse', desc: 'Energy ▸ Power ▸ Infuse', route: 'energy/power/infuse', keys: 'infuse reactor stake fuel alpha' },

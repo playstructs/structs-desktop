@@ -264,13 +264,12 @@ check('a refused play is shown', /SIMULATOR BUSY/.test(text(w)), text(w));
   v = await start('#sim/raid/2-8812', { simulator_open: () => { throw 'the simulator window could not be opened'; } }); await settle(v, 80);
   await press(v, ws(v), 'OPEN IN THE SIMULATOR');
   check('a simulator that will not open says so and leaves no note behind', /THE SIMULATOR WINDOW COULD NOT BE OPENED/.test(text(v)) && !v.localStorage.getItem('structs.sim.raid'));
-  /* (F) Their side as last read, and RAID FOR REAL: THE raid ticket (Armada's) over this page. */
+  /* (F) Their side as last read, and RAID FOR REAL, which opens War on it. */
   v = await boot({ hash: '#sim/raid/2-223/1-9001', rooms: ['sim', 'armada'], fixtures: ['shared', 'sim', 'armada'], extra }); await settle(v, 150);
   { const side = ws(v).querySelector('[data-theirs]');
     check('THEIR SIDE: where their fleet is, the ore stored, the shield, the planet structs, from the planet\'s own reading', !!side && ['THEIR SIDE', 'FLEET', 'COMMAND SHIP OFFLINE', 'ORE STORED', '120', 'SHIELD', '620', 'PLANET STRUCTS'].every(x => side.textContent.includes(x)), txt(side)); }
-  [...ws(v).querySelectorAll('a, button')].find(x => x.textContent.trim() === 'RAID FOR REAL').click(); await settle(v, 150);
-  check('RAID FOR REAL opens THE raid ticket here, previewed for the named lead; nothing is signed yet', floats(v).length === 1 && /^RAID OYMOP MAJOR/.test(txt(floats(v)[0])) && floats(v)[0].querySelector('select[aria-label="Lead"]').value === '1-9001'
-    && JSON.stringify(calls(v, 'mcp_ticket_preview').at(-1).args) === '{"act":"raid","args":{"planet":"2-223","raider":"1-9001"}}' && !calls(v, 'mcp_ticket_sign').length && /^#sim\/raid/.test(v.location.hash), txt(floats(v)[0]));
+  { const real = [...ws(v).querySelectorAll('a, button')].find(x => x.textContent.trim() === 'RAID FOR REAL');
+    check('RAID FOR REAL is the way to War ▸ Targets on that planet and raider; nothing is sent from here', real.getAttribute('href') === '#war/targets/2-223/1-9001' && !calls(v, 'mcp_ticket_sign').length, real.outerHTML); }
   /* AS: TEST A SIEGE (#sim/siege/<planet>/<raider>): their side as read, the siege's shots in order, PLAY AGAIN, RAID FOR REAL. */
   v = await boot({ hash: '#sim/siege/2-8851/1-9001', rooms: ['sim', 'armada'], fixtures: ['shared', 'sim', 'armada'], extra }); await settle(v, 150);
   { const side = ws(v).querySelector('[data-theirs]'), sh = ws(v).querySelector('[data-shots]');
@@ -280,9 +279,8 @@ check('a refused play is shown', /SIMULATOR BUSY/.test(text(w)), text(w));
     check('…nothing opens by itself', calls(v, 'simulator_open').length === 0); }
   [...ws(v).querySelectorAll('a, button')].find(x => x.textContent.trim() === 'PLAY AGAIN').click(); await settle(v, 120);
   check('PLAY AGAIN opens the simulator\'s raid mode on that planet and raider', calls(v, 'simulator_open').length === 1 && JSON.parse(v.localStorage.getItem('structs.sim.raid')).planet === '2-8851');
-  [...ws(v).querySelectorAll('a, button')].find(x => x.textContent.trim() === 'RAID FOR REAL').click(); await settle(v, 200);
-  check('RAID FOR REAL opens THE siege ticket here for the named lead, from the simulator; nothing signed', floats(v).length === 1 && /^RAID 2-8851 · SIEGE/.test(txt(floats(v)[0])) && floats(v)[0].querySelector('select[aria-label="Lead"]').value === '1-9001'
-    && /FROM THE SIMULATOR/.test(txt(floats(v)[0])) && !calls(v, 'mcp_ticket_sign').length, txt(floats(v)[0]));
+  { const real = [...ws(v).querySelectorAll('a, button')].find(x => x.textContent.trim() === 'RAID FOR REAL');
+    check('RAID FOR REAL is the way to War ▸ Targets on that planet and raider; nothing is sent from here', real.getAttribute('href') === '#war/targets/2-8851/1-9001' && !calls(v, 'mcp_ticket_sign').length, real.outerHTML); }
   v = await boot({ hash: '#sim/siege/2-8851', rooms: ['sim'], fixtures: ['shared', 'sim'], extra, fix: { mcp_siege_plan: () => { throw new Error('The galaxy is not read yet. Try again in a moment.'); } } }); await settle(v, 120);
   check('a siege plan that cannot be read says so in its words, both boxes', (text(v).match(/THE GALAXY IS NOT READ YET/g) || []).length === 2 && /RAIDERYOUR PICK/.test(text(v)), text(v));
   v = await boot({ hash: '#sim/siege/2-8851/1-9001', rooms: ['sim'], fixtures: ['shared', 'sim'], extra, fix: { mcp_siege_plan: a => Object.assign(v0plan(a), { reaches: false, shooter: null, shots: [] }) } }); await settle(v, 120);

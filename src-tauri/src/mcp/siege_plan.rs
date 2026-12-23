@@ -528,7 +528,7 @@ pub async fn mcp_siege_plan(planet_id: String, lead: Option<String>) -> Result<V
         return Err("Struct types are not known yet. Try again in a moment.".into());
     }
     let tip = crate::game_state::GAME_STATE.read().map(|g| g.current_block_height).unwrap_or(0);
-    let spb = crate::hasher::difficulty::ESTIMATED_BLOCK_TIME_MS / 1000.0;
+    let spb = crate::chain_clock::block_secs();
     let rate = crate::hasher::tuner::measured_rate();
     crate::mcp::perception::with_snapshot(|s| siege_plan(s, &planet_id, lead.as_deref(), &types, tip, rate, spb))
         .ok_or_else(|| "The galaxy is not read yet. Try again in a moment.".to_string())?

@@ -308,7 +308,7 @@
         const engine = engineSolves(data), slow = list.filter(t => t.status !== 'completed' && fin(t.current_difficulty) && fin(t.difficulty_target) && Number(t.difficulty_target) > 1).sort((x, y) => y.current_difficulty - x.current_difficulty)[0];
         if (slow && engine && Number(slow.current_difficulty) > engine.zeros) {
           const n = blocksTo(engine.zeros, Number(slow.block_age), Number(slow.difficulty_target)), nm = proofName(slow.task_type, base(slow.task_id), slow.target_id);
-          out.push(K.sec('WHY ' + nm.replace(/^[A-Z]+ · /, '') + ' WAITS', K.tight(K.L(zeros(slow.current_difficulty) + ' NEEDED NOW', 'warning'), K.L('THIS ENGINE SOLVES ' + zeros(engine.zeros) + ' IN ' + dur(engine.took), 'hint'), K.L(n == null ? '' : n === 0 ? 'THERE NOW' : 'THERE IN ' + K.span(n * BLOCK_S), 'primary')),
+          out.push(K.sec('WHY ' + nm.replace(/^[A-Z]+ · /, '') + ' WAITS', K.tight(K.L(zeros(slow.current_difficulty) + ' NEEDED NOW', 'warning'), K.L('THIS ENGINE SOLVES ' + zeros(engine.zeros) + ' IN ' + dur(engine.took), 'hint'), K.L(n == null ? '' : n === 0 ? 'THERE NOW' : 'THERE IN ' + K.span(n * window.StructsUnits.blockSecs()), 'primary')),
             decayChart(Number(slow.difficulty_target), Number(slow.block_age), { now: slow.current_difficulty, engine })));
         }
       }
@@ -392,7 +392,7 @@
     return K.up((WORDS[K.up(type || '')] || type || 'PROOF') + ' · ' + (planet ? K.placeText(planet) : id || '—'));
   }
   /* The same name in a table cell, the object's id on its title. */
-  const proofCell = (type, id, target) => { const l = K.L(proofName(type, id, target)); if (id) l.title = id + (target && target !== id ? ' · ' + target : ''); return l; };
+  const proofCell = (type, id, target) => { const l = K.L(proofName(type, id, target)); l.classList.add('sx-whole'); if (id) l.title = id + (target && target !== id ? ' · ' + target : ''); return l; };
   /* The finish of a proof in the signing queue: an item whose message is a *Complete naming that object exactly. */
   const COMPLETE = /(OreMinerComplete|OreRefineryComplete|BuildComplete|RaidComplete)$/;
   function inSigning(tx, id) {
@@ -423,7 +423,6 @@
     const at = Math.ceil(Math.pow(range, (64 - z) / 63));
     return Math.max(0, at - (Number(age) || 0));
   }
-  const BLOCK_S = 5.28;
   /* What this machine's engine solves, read from its day of solves: the median bar and how long it took. */
   function engineSolves(data) {
     const s = Array.isArray(data && data.pow_stats) ? [...data.pow_stats].sort((a, b) => b.solves - a.solves)[0] : null;
@@ -526,7 +525,7 @@
       const facts = t ? K.sec('PROOF', K.kv('NOW', zeros(t.current_difficulty)), K.kv('RANGE', count(t.difficulty_target) + ' BLOCKS'), K.kv('AGE', count(t.block_age) + ' BLOCKS'), K.kv('STARTED AT BLOCK', count(t.block_start)),
         K.kv('BLOCKS LEFT', count(t.blocks_remaining)), t.target_source ? K.kv('RANGE FROM', K.up(t.target_source), 'warning') : null, t.target_source ? K.kv('STARTED AGAIN', count(t.retunes)) : null,
         t.result_exists ? K.kv('SOLVED AT', zeros(t.result_difficulty), 'primary') : null, K.kv('IN THIS STAGE', t.state_since_ms > 0 ? K.ago(t.state_since_ms) : '—'),
-        engine && !solvedNow && fin(t.block_age) ? K.kv('CHEAP IN', (n => (n == null ? '—' : n === 0 ? 'NOW' : K.span(n * BLOCK_S)))(blocksTo(engine.zeros, Number(t.block_age), Number(t.difficulty_target))), 'hint') : null)
+        engine && !solvedNow && fin(t.block_age) ? K.kv('CHEAP IN', (n => (n == null ? '—' : n === 0 ? 'NOW' : K.span(n * window.StructsUnits.blockSecs())))(blocksTo(engine.zeros, Number(t.block_age), Number(t.difficulty_target))), 'hint') : null)
         : K.sec('PROOF', K.kv('WORK', K.up(rec.task_type || '—')), K.kv('OBJECT', object(rec.object_id)), rec.struct_type ? K.kv('STRUCT', K.structName(rec.struct_type)) : null,
           /^2-\d{1,9}$/.test(rec.planet_id || '') ? K.kv('PLANET', K.place(rec.planet_id, null, { link: () => Shell.open(rec.planet_id), says: 'Open ', room: true })) : null,
           K.kv('FOR', PLAYER.test(rec.owner_id || '') ? person(rec.owner_id, names.get(rec.owner_id)) : '—'), K.kv('RANGE', fin(rec.difficulty_target) ? count(rec.difficulty_target) + ' BLOCKS' : '—'),

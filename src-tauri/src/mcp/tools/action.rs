@@ -1125,7 +1125,7 @@ fn charge_status_note(gs: &crate::game_state::GameStateSync, cost: u64) -> Strin
         let blocks = gs.blocks_until_charge(cost);
         format!(
             "queued — broadcasts in ~{}s (~{} blocks) once charge reaches {} (have {})",
-            blocks * 6,
+            (blocks as f64 * crate::chain_clock::block_secs()).ceil(),
             blocks,
             cost,
             charge

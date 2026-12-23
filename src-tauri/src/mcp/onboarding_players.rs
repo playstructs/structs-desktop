@@ -64,7 +64,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
@@ -137,10 +137,25 @@ pub struct PlayerFacts {
     /// the ones earlier reads kept.
     #[serde(default)]
     pub play_days: Vec<i32>,
+    /// What happened on each of those days and on the days things were done TO
+    /// the player: `epoch_day` → `category/role` → how many. Kept as the feed
+    /// counts it, whole, so a question asked later (did they raid in week one,
+    /// were they attacked the day they left) needs no second crawl. A day
+    /// absent here inside the feed's 30 days had nothing in it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub did: DayKinds,
+    /// Which fold of the feed `did` came from: an older one is read again.
+    #[serde(default)]
+    pub activity_v: u8,
     /// When the activity feed was last read for this player; 0 = never.
     #[serde(default)]
     pub activity_ms: i64,
 }
+
+/// `epoch_day` → `category/role` → count.
+pub type DayKinds = BTreeMap<i32, BTreeMap<String, u32>>;
+/// The activity fold that also keeps WHAT: below this, a player's feed is read again.
+pub const ACTIVITY_V: u8 = 1;
 
 /// What counts as playing in the per-player activity feed, as (category,
 /// role): the player DID it, not had it done to them. Mines, refines and raid
@@ -184,9 +199,30 @@ pub fn fold_play_days(kept: &[i32], rows: &[Value], today: i32) -> Vec<i32> {
     days
 }
 
-/// Whose activity to read now: humans who ever acted, never read first, then
-/// those who acted since their last read (at least `LEDGER_REFRESH_MS` ago);
-/// newest player first. Replicants are not players, so never.
+/// Every (day, category, role) count of the same answer, merged as
+/// [`fold_play_days`] merges days: the answer replaces the days inside the
+/// feed's window, and days it no longer serves are kept. Nothing is filtered
+/// here; `PLAYED_ACTIONS` says which of them count as playing.
+pub fn fold_day_kinds(kept: &DayKinds, rows: &[Value], today: i32) -> DayKinds {
+    let floor = today - ACTIVITY_DAYS;
+    let mut out: DayKinds = kept.range(..floor).map(|(d, k)| (*d, k.clone())).collect();
+    for r in rows {
+        let (cat, role) = (text(r.get("category")), text(r.get("role")));
+        let n = num(r.get("count")).unwrap_or(0.0);
+        if cat.is_empty() || n < 1.0 {
+            continue;
+        }
+        if let Some(t) = r.get("bucket").and_then(|v| v.as_str()).and_then(crate::mcp::raid_view::parse_guild_time) {
+            let slot = out.entry(epoch_day(t as i64)).or_default().entry(format!("{cat}/{role}")).or_insert(0);
+            *slot = slot.saturating_add(n as u32);
+        }
+    }
+    out
+}
+
+/// Whose activity to read now: humans who ever acted, never read (or read by
+/// an older fold, `ACTIVITY_V`) first, then those who acted since their last
+/// read (at least `LEDGER_REFRESH_MS` ago); newest player first. Replicants are not players, so never.
 pub fn activity_plan(players: &HashMap<String, PlayerFacts>, is_replicant: impl Fn(&str) -> bool, now: i64) -> Vec<String> {
     let index = |id: &str| id.split_once('-').and_then(|(_, i)| i.parse::<u64>().ok()).unwrap_or(0);
     let mut tiers: [Vec<&String>; 2] = Default::default();
@@ -194,7 +230,7 @@ pub fn activity_plan(players: &HashMap<String, PlayerFacts>, is_replicant: impl 
         if !id.starts_with("1-") || is_replicant(id) || p.last_active_ms.is_none() {
             continue;
         }
-        if p.activity_ms == 0 {
+        if p.activity_ms == 0 || p.activity_v < ACTIVITY_V {
             tiers[0].push(id);
         } else if p.last_active_ms.map_or(false, |a| a > p.activity_ms) && now - p.activity_ms > LEDGER_REFRESH_MS {
             tiers[1].push(id);
@@ -915,6 +951,8 @@ async fn read_activity(c: &GuildApiClient) {
                 let now = now_ms();
                 if let Some(p) = UNIVERSE.lock().unwrap_or_else(|p| p.into_inner()).players.get_mut(&pid) {
                     p.play_days = fold_play_days(&p.play_days, &rows, epoch_day(now));
+                    p.did = fold_day_kinds(&p.did, &rows, epoch_day(now));
+                    p.activity_v = ACTIVITY_V;
                     p.activity_ms = now;
                 }
                 touch();
@@ -984,10 +1022,37 @@ mod tests {
         p.insert("1-5".into(), PlayerFacts { last_active_ms: Some(1), ..Default::default() });
         p.insert("1-9".into(), PlayerFacts { last_active_ms: Some(1), ..Default::default() });
         p.insert("1-6".into(), PlayerFacts { ..Default::default() }); // never acted
-        p.insert("1-7".into(), PlayerFacts { last_active_ms: Some(50 * 3_600_000), activity_ms: 10 * 3_600_000, ..Default::default() });
-        p.insert("1-8".into(), PlayerFacts { last_active_ms: Some(5 * 3_600_000), activity_ms: 10 * 3_600_000, ..Default::default() });
+        p.insert("1-7".into(), PlayerFacts { last_active_ms: Some(50 * 3_600_000), activity_ms: 10 * 3_600_000, activity_v: ACTIVITY_V, ..Default::default() });
+        p.insert("1-8".into(), PlayerFacts { last_active_ms: Some(5 * 3_600_000), activity_ms: 10 * 3_600_000, activity_v: ACTIVITY_V, ..Default::default() });
+        p.insert("1-3".into(), PlayerFacts { last_active_ms: Some(5 * 3_600_000), activity_ms: 10 * 3_600_000, ..Default::default() }); // read before kinds were kept
         p.insert("1-4".into(), PlayerFacts { last_active_ms: Some(1), ..Default::default() }); // a replicant
-        assert_eq!(activity_plan(&p, |id| id == "1-4", now), ["1-9", "1-5", "1-7"]);
+        assert_eq!(activity_plan(&p, |id| id == "1-4", now), ["1-9", "1-5", "1-3", "1-7"]);
+    }
+
+    #[test]
+    fn day_kinds_keep_both_sides_of_every_event_and_the_days_the_feed_dropped() {
+        let today = epoch_day(parse_ts("2026-11-20 12:00:00+00").unwrap());
+        let on = |day: &str| epoch_day(parse_ts(&format!("{day} 00:00:00+00")).unwrap());
+        let row = |day: &str, cat: &str, role: &str, n: Value| json!({ "bucket": format!("{day} 00:00:00+00"), "category": cat, "role": role, "count": n });
+        let kept: DayKinds = [
+            (on("2026-09-01"), BTreeMap::from([("struct_attack/attacker".to_string(), 4)])),
+            (on("2026-11-18"), BTreeMap::from([("struct_attack/attacker".to_string(), 99)])), // inside the window: the answer wins
+        ]
+        .into();
+        let rows = vec![
+            row("2026-11-18", "struct_attack", "attacker", json!("3")),
+            row("2026-11-18", "struct_attack", "target", json!(9)),
+            row("2026-11-17", "raid_status", "planet_owner", json!(1)),
+            row("2026-11-16", "struct_move", "owner", json!(0)), // nothing happened
+        ];
+        let d = fold_day_kinds(&kept, &rows, today);
+        assert_eq!(d.keys().copied().collect::<Vec<_>>(), [on("2026-09-01"), on("2026-11-17"), on("2026-11-18")]);
+        assert_eq!(d[&on("2026-09-01")]["struct_attack/attacker"], 4, "a day the feed no longer serves stays");
+        assert_eq!(d[&on("2026-11-18")], BTreeMap::from([("struct_attack/attacker".to_string(), 3), ("struct_attack/target".to_string(), 9)]));
+        assert_eq!(fold_day_kinds(&d, &rows, today), d, "reading the same answer again changes nothing");
+        // A cache written before this field existed still loads, and says so.
+        let old: PlayerFacts = serde_json::from_value(json!({ "guild": "0-1", "play_days": [3], "activity_ms": 5 })).unwrap();
+        assert!(old.did.is_empty() && old.activity_v == 0 && old.play_days == [3]);
     }
 
     #[test]

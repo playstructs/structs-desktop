@@ -128,7 +128,7 @@ impl Stop {
 
 /// The app's measured block time (ms).
 pub fn block_ms() -> f64 {
-    crate::hasher::difficulty::ESTIMATED_BLOCK_TIME_MS
+    crate::chain_clock::block_ms()
 }
 
 /// `~11 h 49 m` for `blocks` at `block_ms`. Always wears `~`: it is the
@@ -329,7 +329,8 @@ fn on_status(d: &Value) {
 /// offline, and the rig itself no longer counts as online).
 #[allow(clippy::too_many_arguments)]
 fn stop_of(d: &Value, sid: &str, type_id: &str, type_name: &str, owner: &str, work: Work, range: u64, destroyed: bool) -> Option<Stop> {
-    let target = crate::mcp::auto_harvest::get().difficulty_threshold;
+    let aims = crate::mcp::auto_harvest::get().aims();
+    let target = if work == Work::Mine { aims.0 } else { aims.1 };
     crate::mcp::perception::with_snapshot(|s| {
         let planet = sv(d, "planet_id").or_else(|| s.struct_row(sid).filter(|r| r.location_type == "planet").map(|r| r.location_id.clone()))?;
         let anchor = s.planet_attr(&planet, work.clock())?;
@@ -502,12 +503,25 @@ fn note_rebuilt(owner: &str) {
 /// Blocking (SQLite).
 #[allow(dead_code)] // read by Phase 5/6 (Industry's heartbeat, the Record and History)
 pub fn erasures(window_ms: f64) -> Result<Vec<Value>, String> {
-    crate::mcp::telemetry::query_events(&crate::mcp::telemetry::EventFilter {
+    let mut rows = crate::mcp::telemetry::query_events(&crate::mcp::telemetry::EventFilter {
         component: Some(COMPONENT.into()),
         severity_min: None,
         since_ms: Some(now_millis() - window_ms),
         limit: 1000,
-    })
+    })?;
+    rows.iter_mut().for_each(at_its_own_pace);
+    Ok(rows)
+}
+
+/// A row's hours, by when its own blocks ran: until 2026-12-23 every row was
+/// written at 5.28 s a block, whatever the chain was doing. Pure but for the clock.
+fn at_its_own_pace(row: &mut Value) {
+    let Some(kv) = row.get_mut("kv").and_then(|k| k.as_object_mut()) else { return };
+    let n = |k: &str| kv.get(k).and_then(|v| v.as_u64()).filter(|v| *v > 0);
+    let (Some(at), Some(blocks)) = (n("at"), n("blocks")) else { return };
+    let ms = crate::chain_clock::ms_since(at.saturating_sub(blocks), at) / blocks as f64;
+    kv.insert("block_ms".into(), json!(ms));
+    kv.insert("hours".into(), json!(duration_words(blocks, ms)));
 }
 
 #[cfg(test)]
@@ -534,11 +548,25 @@ mod tests {
     }
 
     #[test]
+    fn a_recorded_loss_reads_by_when_its_blocks_ran() {
+        let read = |at: u64| {
+            let mut r = json!({ "kv": { "at": at, "blocks": 7_210, "block_ms": 5_280.0, "hours": "~10 h 34 m" } });
+            at_its_own_pace(&mut r);
+            r["kv"]["hours"].as_str().unwrap().to_string()
+        };
+        assert!(read(4_700_000).starts_with("~3 h"), "{}", read(4_700_000));
+        assert!(read(3_970_000).starts_with("~10 h"), "{}", read(3_970_000));
+        let mut bare = json!({ "kv": { "blocks": 5 } });
+        at_its_own_pace(&mut bare);
+        assert_eq!(bare, json!({ "kv": { "blocks": 5 } }), "a row that does not say when is left alone");
+    }
+
+    #[test]
     fn the_last_online_rig_destroyed_erases_its_clocks_age() {
         let s = extractor(0);
         assert_eq!(s.erased(), 7_210);
         assert_eq!(duration_words(7_210, 5_900.0), "~11 h 49 m", "the boards' 5.9 s");
-        assert_eq!(duration_words(7_210, block_ms()), "~10 h 34 m", "the app's measured block time");
+        assert_eq!(duration_words(7_210, 5_280.0), "~10 h 34 m", "the pace of that day");
         assert!(duration_words(7_210, block_ms()).starts_with('~'));
         assert_eq!(
             words(&s, &Cause::Fire { attacker: "1-9".into() }, 5_900.0, |_| "Kestrin".into()),

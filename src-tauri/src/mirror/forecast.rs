@@ -118,6 +118,8 @@ pub struct Forecast {
 pub struct Options {
     /// Proof difficulty the work is aimed at (hex zeros).
     pub target: u64,
+    /// Levels of their own for mining and refining; `target` otherwise.
+    pub ore: Option<(u64, u64)>,
     /// Only forecasts satisfied within this many blocks of the earliest
     /// execution height (blocked and uncertain ones are always kept).
     pub within: Option<u64>,
@@ -129,7 +131,7 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { target: 4, within: None, project: false, verify: false }
+        Options { target: 4, ore: None, within: None, project: false, verify: false }
     }
 }
 
@@ -327,7 +329,9 @@ fn work_forecast(w: Work<'_>, exec: u64, target: u64) -> Forecast {
 /// Every forecast in `world`, as of committed tip `tip`, soonest first.
 pub fn forecast(world: &World, tip: u64, opts: &Options) -> Vec<Forecast> {
     let exec = rules::earliest_execution(tip);
-    let target = opts.target.clamp(rules::MIN_DIFFICULTY, rules::MAX_DIFFICULTY);
+    let level = |t: u64| t.clamp(rules::MIN_DIFFICULTY, rules::MAX_DIFFICULTY);
+    let target = level(opts.target);
+    let (mine, refine) = opts.ore.map_or((target, target), |(m, r)| (level(m), level(r)));
     let mut out = Vec::new();
 
     let live = world.live_structs();
@@ -361,7 +365,7 @@ pub fn forecast(world: &World, tip: u64, opts: &Options) -> Vec<Forecast> {
                 out.push(work_forecast(
                     Work { kind: Kind::Mine, planet: Some(&p.id), subject: &s.id, owner: &s.owner, label: &t.name, anchor: p.mine_start, range: t.ore_mining_difficulty, checks },
                     exec,
-                    target,
+                    mine,
                 ));
             }
         }
@@ -376,7 +380,7 @@ pub fn forecast(world: &World, tip: u64, opts: &Options) -> Vec<Forecast> {
                 out.push(work_forecast(
                     Work { kind: Kind::Refine, planet: Some(&p.id), subject: &s.id, owner: &s.owner, label: &t.name, anchor: p.refine_start, range: t.ore_refining_difficulty, checks },
                     exec,
-                    target,
+                    refine,
                 ));
             }
         }
@@ -503,7 +507,7 @@ mod tests {
 
     #[test]
     fn mine_ready_height_is_the_exact_inverse_from_the_planet_clock() {
-        let f = forecast(&world(), 1_000, &Options { target: 4, within: None, project: false, verify: false });
+        let f = forecast(&world(), 1_000, &Options { target: 4, ore: None, within: None, project: false, verify: false });
         let m = find(&f, Kind::Mine, "5-1");
         let want = 900 + rules::ready_age(28_000, 4).unwrap();
         assert_eq!(m.ready_height, Some(want));
@@ -560,7 +564,7 @@ mod tests {
 
     #[test]
     fn build_forecasts_count_from_the_build_start() {
-        let f = forecast(&world(), 1_000, &Options { target: 1, within: None, project: false, verify: false });
+        let f = forecast(&world(), 1_000, &Options { target: 1, ore: None, within: None, project: false, verify: false });
         let b = find(&f, Kind::Build, "5-3");
         assert_eq!(b.ready_height, Some(990 + 100), "difficulty 1 at age == range");
     }
@@ -581,14 +585,14 @@ mod tests {
     fn a_raid_in_progress_uses_the_shield_as_its_range() {
         let mut w = world();
         w.planets.get_mut("2-1").unwrap().raid_start = 1_000;
-        let f = forecast(&w, 1_000, &Options { target: 1, within: None, project: false, verify: false });
+        let f = forecast(&w, 1_000, &Options { target: 1, ore: None, within: None, project: false, verify: false });
         let r = find(&f, Kind::Raid, "2-1");
         assert_eq!((r.range, r.ready_height), (125, Some(1_125)));
     }
 
     #[test]
     fn within_drops_distant_waits_but_keeps_problems() {
-        let f = forecast(&world(), 1_000, &Options { target: 1, within: Some(10), project: false, verify: false });
+        let f = forecast(&world(), 1_000, &Options { target: 1, ore: None, within: Some(10), project: false, verify: false });
         assert!(f.iter().all(|x| x.ready_height.map_or(true, |h| h <= 1_011) || matches!(x.status, Status::Blocked | Status::Uncertain)));
         assert!(f.iter().any(|x| x.kind == Kind::Refine), "the blocked refine is kept");
     }
@@ -715,12 +719,12 @@ mod tests {
         p.location_list_start = Some("9-7".into());
         p.visitors = vec!["9-7".into()];
         p.defender = Defender { vulnerable: Some(true), reason: "Command Ship 5-9 offline".into() };
-        let f = forecast(&w, 2_000, &Options { target: 1, within: None, project: false, verify: false });
+        let f = forecast(&w, 2_000, &Options { target: 1, ore: None, within: None, project: false, verify: false });
         let r = find(&f, Kind::Raid, "2-1");
         assert_eq!((r.status, r.exact), (Status::Ready, true));
 
         w.planets.get_mut("2-1").unwrap().defender = Defender { vulnerable: Some(false), reason: "online on station".into() };
-        let f = forecast(&w, 2_000, &Options { target: 1, within: None, project: false, verify: false });
+        let f = forecast(&w, 2_000, &Options { target: 1, ore: None, within: None, project: false, verify: false });
         assert_eq!(find(&f, Kind::Raid, "2-1").status, Status::Blocked);
     }
 

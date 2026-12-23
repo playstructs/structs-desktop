@@ -60,7 +60,7 @@ pub const CATALOGUE: &[Reading] = &[
     reading("orders_blocked", "Orders stuck", "Orders that cannot act", Some("armada/orders"), "Armada", true),
     reading("proofs", "Proofs waiting", "Proofs waiting for the hash engine", Some("cluster/queue"), "Work", true),
     reading("hash_rate", "Hash rate", "What the hash engine is doing", Some("cluster/engine"), "Work", true),
-    reading("raids_on_us", "Raids on us", "Live raids on your planets", Some("armada/raids"), "Armada", true),
+    reading("raids_on_us", "Raids on us", "Live raids on your planets", Some("war/fights"), "War", true),
     reading("ore", "Ore held", "Ore waiting to be refined", Some("energy"), "Energy", true),
     reading("block", "Block", "The chain's height", Some("settings/status"), "System", true),
 ];
@@ -71,7 +71,7 @@ pub fn known(id: &str) -> Option<&'static Reading> {
 
 /// The rail, as the menu's Open submenu lists it (`ROOMS` in console/menu.js).
 pub const ROOMS: &[(&str, &str)] = &[
-    ("armada", "Armada"), ("energy", "Energy"), ("assets", "Assets"), ("guild", "Guild"), ("cluster", "Work"),
+    ("command", "Command"), ("armada", "Armada"), ("war", "War"), ("energy", "Energy"), ("assets", "Assets"), ("guild", "Guild"), ("cluster", "Work"),
     ("lab", "Intel"), ("sim", "Sim"), ("settings", "System"),
 ];
 
@@ -186,11 +186,11 @@ pub fn mcp_tray_catalogue() -> Result<Value, String> {
 // reads that file and holds the two tables together.
 
 const NEED: &[(&str, &str)] = &[
-    ("raid_on_us", "armada/raids"), ("response", "armada/raids"), ("unguarded", "armada/orders/defend"), ("raid_advise", "armada/raids"),
+    ("raid_on_us", "war/fights"), ("response", "war/fights"), ("unguarded", "armada/orders/defend"), ("raid_advise", "war/fights"),
     ("agent", "settings/status/agents"), ("join", "guild/members"), ("dark", "energy/stations"), ("rally", "guild/command"), ("war_plan", "guild/command"),
     ("invite", "guild/inbox"),
 ];
-const NEED_ROOM: &[(&str, &str)] = &[("military", "armada"), ("industry", "energy"), ("galaxy", "guild"), ("system", "settings"), ("now", "armada")];
+const NEED_ROOM: &[(&str, &str)] = &[("military", "armada"), ("industry", "energy"), ("galaxy", "guild"), ("system", "settings"), ("now", "command")];
 
 fn is_id(v: Option<&Value>, kind: &str) -> Option<String> {
     let s = v?.as_str()?;
@@ -529,7 +529,7 @@ mod tests {
         assert_eq!(title(&busy(), &s).as_deref(), Some(" +10.79kg today"));
         let quiet = json!({ "verdict": "ok", "trouble": "", "needs": 0, "power_used_pct": 84, "replicants": 3038, "cluster_in_sync": true, "cluster_to": "1-271" });
         assert_eq!(texts(&plan(&quiet, &s, None)), ["Nothing needs you", "-", "Power used 84%", "Replicants 3,038", "Cluster in sync \u{b7} to 1-271", "-",
-            "Open Game", "Open Console", "Open Messages", "Open > Armada Energy Assets Guild Work Intel Sim System", "-", "Quit"]);
+            "Open Game", "Open Console", "Open Messages", "Open > Command Armada War Energy Assets Guild Work Intel Sim System", "-", "Quit"]);
         // A file from before a field existed reads as the default for it.
         let old: TraySettings = serde_json::from_value(json!({ "items": ["block"] })).unwrap();
         assert_eq!(old, TraySettings { items: vec!["block".into()], ..TraySettings::default() });
@@ -556,14 +556,14 @@ mod tests {
         assert_eq!(texts(&p), ["Needs you \u{b7} 2", "Raid on 2-8812", "3 members dark", "-",
             "Power used 84%", "Replicants 3,038", "Cluster in sync \u{b7} to 1-271", "Messages \u{b7} 3 unread", "-",
             "Planet 2-223", "Raid on 2-8812", "-",
-            "Open Game", "Open Console", "Open Messages", "Open > Armada Energy Assets Guild Work Intel Sim System", "Show the companion", "-", "Quit"]);
+            "Open Game", "Open Console", "Open Messages", "Open > Command Armada War Energy Assets Guild Work Intel Sim System", "Show the companion", "-", "Quit"]);
         let picks: Vec<Option<Pick>> = rows(&p).iter().map(|r| pick(&r.id)).collect();
         let route = |r: &str| Some(Pick::Route(r.into()));
         // "Messages · 3 unread" is the Console's page (route comms); "Open Messages" is the Messages window.
         assert_eq!(picks[..12], [Some(Pick::Menu), route("map/2-8812"), route("energy/stations/4-17"), route("energy/power"), route("armada/replicate"),
             route("cluster/cluster"), route("comms"), route("map/2-223"), route("map/2-8812"), Some(Pick::Game), Some(Pick::Console), Some(Pick::MessagesWindow)]);
-        assert_eq!(picks[12..20], ["armada", "energy", "assets", "guild", "cluster", "lab", "sim", "settings"].map(route));
-        assert_eq!(picks[20], Some(Pick::Pet));
+        assert_eq!(picks[12..22], ["command", "armada", "war", "energy", "assets", "guild", "cluster", "lab", "sim", "settings"].map(route));
+        assert_eq!(picks[22], Some(Pick::Pet));
         assert_eq!(known("alpha").and_then(|r| r.route), Some("assets"), "what you hold opens Assets");
         assert!(ROOMS.iter().all(|(route, name)| *route != "decks" && *name != "Decks"), "Decks is not a room");
         let ids: Vec<&str> = rows(&p).iter().map(|r| r.id.as_str()).collect();
@@ -688,8 +688,8 @@ mod tests {
         assert_eq!(need_route("invite", "galaxy", "open", &json!({ "guild_id": "0-9", "player_id": "1-61" })), "comms/dm/1-61");
         assert_eq!(need_route("invite", "galaxy", "open", &json!({ "guild_id": "0-9" })), "guild/members/0-9");
         assert!(MENU_JS.contains("'comms/dm/' + args.player_id"));
-        assert_eq!(need_route("raid_on_us", "military", "map", &json!({ "planet_id": "1-9" })), "armada/raids", "an id of another kind is not a planet");
-        assert_eq!(need_route("raid_on_us", "military", "shoot", &json!({ "planet_id": "2-9" })), "armada/raids");
+        assert_eq!(need_route("raid_on_us", "military", "map", &json!({ "planet_id": "1-9" })), "war/fights", "an id of another kind is not a planet");
+        assert_eq!(need_route("raid_on_us", "military", "shoot", &json!({ "planet_id": "2-9" })), "war/fights");
         // Every kind Rust can raise has its screen, by the name it is serialized under.
         use crate::mcp::needs_you::NeedKind::*;
         for kind in [RaidOnUs, Response, Unguarded, RaidAdvise, Agent, Join, Dark, Rally, WarPlan, Invite] {

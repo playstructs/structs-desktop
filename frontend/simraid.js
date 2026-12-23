@@ -51,7 +51,7 @@
  *     trace: false,         // each run also carries trace: [{block, txs, events}]
  *     seat: 'attacker' | 'defender',
  *     hash_rate: H/s,       // the raid proof's rate (raid task status)
- *     block_secs: 5.28,     // seconds a block
+ *     block_secs: 1.5,      // seconds a block (default: the app's measure)
  *     horizon: blocks,      // default 3 × shield, at least 60
  *     prices: { ore: Alpha, structs: { 'Starfighter' | 3 | 'struct:3': Alpha } }
  *           | [{ item: 'ore' | type name | 'struct:3', alpha }],   // mcp_board_prices rows
@@ -119,7 +119,7 @@
  * has already gone unanswered) and acts after an exponential delay (median);
  * pass awake_at when the defender has been seen acting in this raid (a THEM
  * line: a Deactivate, a shot) and the delay runs from there (awake_median).
- * Response on 'auto' acts every scan (20 s). The defaults are measured
+ * Response on 'auto' acts every scan (3 blocks). The defaults are measured
  * (DEFAULT_REACT) and listed in `assumed` whenever used.
  */
 (function (root) {
@@ -137,9 +137,13 @@
    * median 29 blocks in, p_awake ≈ 0.055 ÷ (1 − 2^(−29 ÷ 8.5)) ≈ 0.06.
    * Seen awake: the p25 of the shut delay, 3 blocks. */
   var DEFAULT_REACT = { p_awake: 0.06, median: 8.5, awake_median: 3 };
-  var REACT_SOURCE = 'planet_activity 2026-10-01 → 2026-12-03: 132 of 2,409 opened windows shut first, median 8.5 blocks';
-  var RESPONSE_SCAN_SECS = 20;          // mcp/auto_response.rs interval_secs
-  var BLOCK_SECS = 5.28;                // hasher/difficulty.rs ESTIMATED_BLOCK_TIME_MS
+  // Those blocks were 5.28 s long, and a person answers in seconds: a run turns them into its own chain's blocks.
+  var REACT_BLOCK_SECS = 5.28;
+  var REACT_SOURCE = 'planet_activity 2026-10-01 → 2026-12-03: 132 of 2,409 opened windows shut first, median 8.5 blocks of 5.28 s';
+  // mcp/auto_response.rs while a planet is raided: every 3 blocks, never sooner than 4 s.
+  var RESPONSE_SCAN_BLOCKS = 3, RESPONSE_SCAN_FLOOR_SECS = 4;
+  // The app's measured block time (units.js, from Rust chain_clock); the last measure on record where that is not loaded.
+  function paceSecs() { var U = root.StructsUnits; return U && U.blockSecs ? U.blockSecs() : 1.5; }
   var HASH_RATE_FLOOR = 1e6;            // a CPU-class floor when no rate is given
   var DONE_LO = 0.05, DONE_HI = 0.95;
 
@@ -203,7 +207,7 @@
   function doneRange(o) {
     var shield = num(o.shield), start = num(o.clock_start);
     if (shield == null || start == null || start <= 0) return null;
-    var per = (num(o.hash_rate) || HASH_RATE_FLOOR) * (num(o.block_secs) || BLOCK_SECS);
+    var per = (num(o.hash_rate) || HASH_RATE_FLOOR) * (num(o.block_secs) || paceSecs());
     var from = Math.max(num(o.from) || start + 1, start + 1);
     var miss = 1, lo = null;
     for (var h = from; h <= from + 4 * shield + 64; h++) {
@@ -745,7 +749,7 @@
     out.gaps = m.gaps; out.assumed = m.assumed;
     var sim = snapshot.sim || {};
     var blockSecs = num(opts.block_secs) || num(sim.block_secs);
-    if (blockSecs == null) { blockSecs = BLOCK_SECS; out.assumed.push({ key: 'block_secs', value: BLOCK_SECS, source: 'the app’s measured block time (hasher/difficulty.rs)' }); }
+    if (blockSecs == null) { blockSecs = paceSecs(); out.assumed.push({ key: 'block_secs', value: blockSecs, source: 'the app’s measured block time' }); }
     var rate = num(opts.hash_rate) || num(sim.hash_rate);
     if (rate == null) { rate = HASH_RATE_FLOOR; out.assumed.push({ key: 'hash_rate', value: HASH_RATE_FLOOR, source: 'floor: no raid-proof rate given' }); }
     var perBlock = rate * blockSecs;
@@ -783,15 +787,15 @@
       mode: mode,
       p_awake: num(dIn.p_awake), median: num(dIn.median), awake_median: num(dIn.awake_median),
       awake_at: num(dIn.awake_at),
-      scan_blocks: num(dIn.scan_blocks) || RESPONSE_SCAN_SECS / blockSecs,
+      scan_blocks: num(dIn.scan_blocks) || Math.max(RESPONSE_SCAN_BLOCKS, RESPONSE_SCAN_FLOOR_SECS / blockSecs),
     };
-    var defaulted = [];
+    var defaulted = [], reactBlocks = function (b) { return Math.round(b * REACT_BLOCK_SECS / blockSecs * 10) / 10; };
     if (mode === 'human') {
       // Only the inputs a run reads are defaulted and listed.
       var seen = react.awake_at != null;
       if (react.p_awake == null) { react.p_awake = DEFAULT_REACT.p_awake; if (!seen) defaulted.push('p_awake ' + react.p_awake); }
-      if (react.median == null) { react.median = DEFAULT_REACT.median; if (!seen) defaulted.push('median ' + react.median + ' blocks'); }
-      if (react.awake_median == null) { react.awake_median = DEFAULT_REACT.awake_median; if (seen) defaulted.push('awake median ' + react.awake_median + ' blocks'); }
+      if (react.median == null) { react.median = reactBlocks(DEFAULT_REACT.median); if (!seen) defaulted.push('median ' + react.median + ' blocks'); }
+      if (react.awake_median == null) { react.awake_median = reactBlocks(DEFAULT_REACT.awake_median); if (seen) defaulted.push('awake median ' + react.awake_median + ' blocks'); }
       if (defaulted.length) out.assumed.push({ key: 'defender', value: defaulted.join(' · '), source: REACT_SOURCE });
     }
 

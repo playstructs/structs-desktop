@@ -81,6 +81,8 @@
 
   // ── words (pure; the band and the cards share them) ──────────────────────
   /* `~11 h 49 m`, `~11 h`, `~2 min 45 s`: blocks at the given pace. Always `~`. */
+  /* Where a row does not say its block time: the app's measure (units.js), else the last one on record. */
+  function paceMs() { return (window.StructsUnits && window.StructsUnits.blockSecs ? window.StructsUnits.blockSecs() : 1.5) * 1000; }
   function hours(blocks, blockMs) {
     var b = num(blocks), ms = num(blockMs);
     if (b == null || ms == null) return null;
@@ -164,7 +166,7 @@
       planet: str(f.planet || tl.planet), side: side, end: end,
       outcome: end ? str(end.outcome) : null, status: end ? str(end.status) : null,
       raider: end ? str(end.raider || '') : null, defender: end ? str(end.defender || '') : null,
-      block_ms: num(f.block_ms) || 5280,
+      block_ms: num(f.block_ms) || paceMs(),
     };
     m.raider_name = name(m.raider);
     m.defender_name = name(m.defender) || (f.state && f.state.owner_name) || null;
@@ -468,7 +470,7 @@
     return s.el;
   }
   function harmTotals(d) {
-    var gs = d.guilds || [], bms = num(d.block_ms) || 5280;
+    var gs = d.guilds || [], bms = num(d.block_ms) || paceMs();
     var ownBy = gs.filter(function (g) { return num(g.erased_their_own_act) > 0; }).map(function (g) { return str(g.name || g.guild_id); });
     return {
       ore_taken: sum(gs, 'ore_taken_g'), ore_lost: sum(gs, 'ore_lost_g'),
@@ -483,7 +485,7 @@
     var gs = (d.guilds || []).slice().sort(function (a, b) {
       return (raidsOf(b, 'raids_by') + raidsOf(b, 'raids_on')) - (raidsOf(a, 'raids_by') + raidsOf(a, 'raids_on'));
     });
-    var bms = num(d.block_ms) || 5280;
+    var bms = num(d.block_ms) || paceMs();
     var maxOre = Math.max(1, Math.max.apply(null, gs.map(function (g) { return Math.max(num(g.ore_taken_g) || 0, num(g.ore_lost_g) || 0); }).concat([0])));
     var maxH = Math.max(1, Math.max.apply(null, gs.map(function (g) { return Math.max(num(g.erased_dealt) || 0, num(g.erased_by_fire) || 0); }).concat([0])));
     var t = el('table', 'tbl p1-harm-tbl');

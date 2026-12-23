@@ -82,6 +82,8 @@ impl StructsMcpHandler {
                         "engine": { "type": "string", "enum": ["auto", "cpu", "gpu"], "description": "config: hashing engine preference." },
                         "difficulty_start": { "type": "integer", "description": "config: DIFFICULTY_START (1–64) — when a worker begins grinding." },
                         "max_concurrent": { "type": "integer", "description": "config: MAX_CONCURRENT_PROCESSES (1–64) — concurrent hash-job cap." },
+                        "paused": { "type": "boolean", "description": "config: true stops grinding and keeps every proof, running and waiting, where it is; false goes on. Prefer this to enabled:false, which cancels them." },
+                        "first": { "type": "array", "items": { "type": "string", "enum": ["RAID", "REFINE", "MINE", "BUILD"] }, "description": "config: kinds of proof in the order a free worker takes them; the rest follow, easiest first. Default [\"RAID\"]." },
                         "auto_tune": { "type": "boolean", "description": "config: adaptive tuner — steers difficulty_start/max_concurrent from measured solve history (runtime-only; your configured values stay the restart baseline)." }
                     },
                     "required": ["command"]

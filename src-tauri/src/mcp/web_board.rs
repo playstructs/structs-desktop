@@ -747,9 +747,9 @@ async fn board_invoke(
             _ => err_json("Planet, rally period and valid history page required.".into()),
         },
         // X3: one raid played back (a read, like the log above).
-        "mcp_raid_replay" => match (s("planetId"), body.get("endBlock").and_then(|v| v.as_u64())) {
-            (Some(p), Some(b)) => from_result(crate::mcp::raid_view::replay::mcp_raid_replay(p, b).await),
-            _ => err_json("planetId and endBlock required".into()),
+        "mcp_raid_replay" => match (s("planetId"), body.get("endBlock").and_then(|v| v.as_u64()), num("endMs")) {
+            (Some(p), b, t) if b.is_some() || t.is_some() => from_result(crate::mcp::raid_view::replay::mcp_raid_replay(p, b, t).await),
+            _ => err_json("planetId and endBlock or endMs required".into()),
         },
         "mcp_raid_log" => match s("planetId") {
             Some(p) => from_result(
@@ -795,6 +795,12 @@ async fn board_invoke(
             Some(p) => from_result(crate::mcp::siege_plan::mcp_siege_plan(p, s("lead")).await),
             None => err_json("planetId required".into()),
         },
+        // Console v2, War: both fleets of raids not yet sent, and a look for targets that sends nobody. Reads.
+        "mcp_raid_sides" => match serde_json::from_value::<Vec<String>>(body["planets"].clone()) {
+            Ok(planets) => from_result(crate::mcp::raid_sides::mcp_raid_sides(planets, serde_json::from_value(body["raiders"].clone()).ok())),
+            _ => err_json("planets required".into()),
+        },
+        "mcp_war_look" => from_result(crate::mcp::raid_sides::mcp_war_look().await),
         // G1 + G2 (app round 5): the guild power ask (posts into the guild room as the primary, as rallies do)
         // and the entry-station join record (a read).
         "mcp_power_ask_preview" => from_result(crate::matrix::power_ask::mcp_power_ask_preview().await),
@@ -1612,6 +1618,30 @@ async fn board_invoke(
             let by = feed::acting_actor();
             from_result(tokio::task::spawn_blocking(move || order_book::resume(ids, by)).await.map_err(|e| e.to_string()))
         }
+        "mcp_order_hours" => from_result(crate::mcp::order_outlook::mcp_order_hours().await),
+        "mcp_order_outlook" => match s("order") {
+            Some(o) => from_result(crate::mcp::order_outlook::mcp_order_outlook(o).await),
+            None => err_json("order required".into()),
+        },
+        "mcp_order_pace" => from_result(crate::mcp::order_outlook::mcp_order_pace().await),
+        "mcp_proof_outlook" => from_result(crate::mcp::order_outlook::mcp_proof_outlook().await),
+        "mcp_proofs_kept" => ok_json(crate::hasher::kept::list()),
+        "mcp_proof_send" => match s("object") {
+            Some(o) => from_result(crate::hasher::kept::send(&st.app, &o)),
+            None => err_json("object required".into()),
+        },
+        "mcp_proof_drop" => match s("object") {
+            Some(o) => from_result(crate::hasher::kept::drop_one(&o)),
+            None => err_json("object required".into()),
+        },
+        "mcp_order_players" => ok_json(crate::mcp::order_players::status()),
+        "mcp_order_players_set" => {
+            from_result(crate::mcp::order_players::set_from(strings("players").unwrap_or_default(), body.get("change").cloned().unwrap_or(Value::Null)).await)
+        }
+        "mcp_order_players_undo" => match body.get("id").and_then(|v| v.as_u64()) {
+            Some(id) => from_result(crate::mcp::order_players::undo_from(id).await),
+            None => err_json("id required".into()),
+        },
         "mcp_signer_pause" => match flag("paused") {
             Some(p) => ok_json(order_book::pause_signer(p, feed::acting_actor())),
             None => err_json("paused required".into()),
@@ -1935,6 +1965,7 @@ async fn board_invoke(
             (Some(g), Some(p), Some(h), Some(t), Some(n), Some(r)) => from_result(crate::mcp::guild_invite::sign_impl(st.app.clone(), g, p, h, t, n, r).await),
             _ => err_json("a reviewed change of owner is required".into()),
         },
+        "mcp_chain_pace" => ok_json(crate::chain_clock::mcp_chain_pace()),
         "mcp_ui_prefs" => from_result(crate::mcp::ui_prefs::mcp_ui_prefs().await),
         "mcp_ui_prefs_set" => from_result(crate::mcp::ui_prefs::mcp_ui_prefs_set(flag("showAccounts").or_else(|| flag("show_accounts"))).await),
         // r24 2B: Protect my own planet and fleet.
@@ -2099,6 +2130,9 @@ mod route_tests {
         "sound_config_get", "sound_config_set", "sound_mount_set", "sound_trace_set", "sound_trace", "sound_bytes",
         "mcp_agent_tasks", "mcp_sequence_report", "mcp_feed_lines", "mcp_assignment_trace", "mcp_feed_mark_seen", "mcp_feed_open", "mcp_needs_you",
         "mcp_orders_status", "mcp_orders_hold", "mcp_orders_resume", "mcp_signer_pause",
+        "mcp_order_hours", "mcp_order_outlook", "mcp_order_pace",
+        "mcp_proof_outlook", "mcp_proofs_kept", "mcp_proof_send", "mcp_proof_drop",
+        "mcp_order_players", "mcp_order_players_set", "mcp_order_players_undo",
         "mcp_orders_history", "mcp_orders_revert", "mcp_orders_redo",
         "mcp_armada_structs", "mcp_behaviour_preview",
         "mcp_ticket_preview", "mcp_ticket_sign",
@@ -2115,7 +2149,7 @@ mod route_tests {
         "crew_grant", "crew_revoke", "crew_open_guild", "crew_close_guild",
         "crew_help_guild", "crew_help_player",
         "mcp_status", "mcp_tray_catalogue", "remote_image",
-        "mcp_signer_for", "mcp_held_guilds", "mcp_ui_prefs", "mcp_ui_prefs_set",
+        "mcp_signer_for", "mcp_held_guilds", "mcp_chain_pace", "mcp_ui_prefs", "mcp_ui_prefs_set",
         "mcp_grid", "mcp_grid_stations", "mcp_grid_station", "mcp_grid_preview", "mcp_grid_act",
         "mcp_chain_act_preview", "mcp_chain_act_sign", "mcp_devices", "mcp_device_code_create", "mcp_device_pending", "mcp_device_code_deny",
         "mcp_power_overview", "mcp_power_outlook", "mcp_power_losses", "mcp_power_rented",

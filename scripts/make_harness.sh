@@ -222,6 +222,8 @@ cat > "$RFIX" <<'EOF'
   window.__HARNESS_EMIT__ = function (name, payload) {
     (listeners[name] || []).forEach(function (cb) { cb({ payload: payload }); });
   };
+  // This world was recorded when a block took 5.3 s.
+  if (!F.mcp_chain_pace) F.mcp_chain_pace = { block_ms: 5300 };
   window.__TAURI__ = {
     core: { invoke: function (cmd, args) {
       calls.push({ cmd: cmd, args: args });

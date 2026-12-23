@@ -227,7 +227,7 @@ mod tests {
     #[test]
     fn the_window_menu_lists_the_console_its_areas_and_the_simulator() {
         let areas = window_areas();
-        assert_eq!(areas.iter().map(|(_, label)| *label).collect::<Vec<_>>(), ["Armada", "Energy", "Assets", "Guild", "Work", "Intel", "Sim", "System"]);
+        assert_eq!(areas.iter().map(|(_, label)| *label).collect::<Vec<_>>(), ["Command", "Armada", "War", "Energy", "Assets", "Guild", "Work", "Intel", "Sim", "System"]);
         for (route, _) in &areas {
             assert!(crate::mcp::command_windows::console_route(route).is_ok(), "{route}");
             assert_eq!(pick(&format!("{AREA_MENU_PREFIX}{route}")), Some(MenuPick::Console(Some((*route).to_string()))));

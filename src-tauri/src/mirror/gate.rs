@@ -478,7 +478,7 @@ pub fn blocked_now(kind: TaskType, object_id: &str) -> Option<String> {
             TaskType::Build => forecast::Kind::Build,
             TaskType::Raid => return None,
         };
-        let opts = forecast::Options { target: rules::MAX_DIFFICULTY, within: None, project: false, verify: false };
+        let opts = forecast::Options { target: rules::MAX_DIFFICULTY, ore: None, within: None, project: false, verify: false };
         forecast::forecast(&world, tip, &opts)
             .into_iter()
             .find(|f| f.kind == want && f.subject == object_id)?

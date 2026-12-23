@@ -44,7 +44,7 @@ pub fn handles(act: &str) -> bool {
 const MINUS: char = '\u{2212}';
 
 fn block_secs() -> f64 {
-    crate::hasher::difficulty::ESTIMATED_BLOCK_TIME_MS / 1000.0
+    crate::chain_clock::block_secs()
 }
 
 fn tip() -> u64 {
@@ -400,7 +400,7 @@ pub fn target_row(c: &Candidate, x: &RowCtx) -> Option<Value> {
             let blocks = x.height - b;
             window["since_block"] = json!(b);
             window["blocks"] = json!(blocks);
-            window["open_ms"] = json!(x.now_ms - blocks as f64 * block_secs() * 1000.0);
+            window["open_ms"] = json!(x.now_ms - crate::chain_clock::ms_since(b, x.height));
         }
     }
     let (picked, blocked_by) = match &c.blocked_by {
@@ -520,6 +520,7 @@ fn raider_hulls_all() -> Option<Vec<(String, Vec<crate::mcp::readiness::Hull>)>>
             .iter()
             .filter(|p| crate::mcp::profile::for_player(p.profile.as_deref(), Some(p.role)).capabilities.raids)
             .filter_map(|p| p.player_id.clone())
+            .filter(|p| !crate::mcp::order_players::off("raid", p))
             .collect()
     };
     let gs = crate::game_state::GAME_STATE.read().unwrap_or_else(|e| e.into_inner());
@@ -2117,7 +2118,7 @@ mod tests {
         assert_eq!(v["owner_load_mw"], 1_050_000.0);
         assert_eq!(v["defender_fleet_away"], false);
         assert_eq!(v["seed"], "2-8812@2591354");
-        assert_eq!(v["block_secs"], 5.28);
+        assert_eq!(v["block_secs"], crate::chain_clock::block_secs());
         let bare = crate::mcp::spectator::simraid_inputs("2-1", 0, None, None);
         assert!(bare.get("owner_capacity_mw").is_none() && bare.get("defender_fleet_away").is_none(), "unread facts are absent, never 0");
     }

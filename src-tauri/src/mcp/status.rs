@@ -275,14 +275,14 @@ pub fn parts_of(i: &Inputs) -> Vec<Part> {
 
     // Relay 1: every write goes to this node and nothing carries it. The
     // lag itself is judged here, not only the flag the minute poll settles:
-    // past `LAG_BLOCKS` writes land late (Degraded), past `STALL_BLOCKS`
+    // past `lag_blocks` writes land late (Degraded), past `stall_blocks`
     // they do not land (Stopped). A node that stopped answering its head
     // is Degraded: there is no lag to read and no proof writes fail.
-    use crate::mcp::chain_health::{LAG_BLOCKS, STALL_BLOCKS};
+    use crate::mcp::chain_health::{lag_blocks, stall_blocks};
     let behind = |l: u64| plural(l, "block behind", "blocks behind");
     let r1 = match i.node_lag {
-        Some(l) if i.node_stalled || l > STALL_BLOCKS => Part::new("relay1", "Relay 1", "relays", Stopped, vec!["stalled".into(), behind(l)]),
-        Some(l) if l > LAG_BLOCKS => Part::new("relay1", "Relay 1", "relays", Degraded, vec!["behind".into(), behind(l)]),
+        Some(l) if i.node_stalled || l > stall_blocks() => Part::new("relay1", "Relay 1", "relays", Stopped, vec!["stalled".into(), behind(l)]),
+        Some(l) if l > lag_blocks() => Part::new("relay1", "Relay 1", "relays", Degraded, vec!["behind".into(), behind(l)]),
         Some(l) => Part::new("relay1", "Relay 1", "relays", Ok, vec![behind(l)]),
         None if i.node_stalled => Part::new("relay1", "Relay 1", "relays", Stopped, vec!["stalled".into()]),
         None if i.node_unanswered && i.past_grace => Part::new("relay1", "Relay 1", "relays", Degraded, vec!["not answering".into()]),
@@ -704,6 +704,7 @@ pub async fn mcp_status(app: tauri::AppHandle) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mcp::chain_health::{lag_blocks, stall_blocks};
 
     /// CANON's machine at 07:13: every part OK but relay 2, which stalled at
     /// 02:30 and left its reads to relay 1.
@@ -805,16 +806,16 @@ mod tests {
         // Behind, but under the stall line: writes land late. The lag alone
         // says so; no flag has to have been settled by anything.
         let mut i = base();
-        i.node_lag = Some(21);
+        i.node_lag = Some(lag_blocks() + 1);
         let p = judge(&i, "relay1");
-        assert_eq!((p.state, p.words.clone()), (Verdict::Degraded, vec!["behind".to_string(), "21 blocks behind".into()]));
-        i.node_lag = Some(20);
+        assert_eq!((p.state, p.words.clone()), (Verdict::Degraded, vec!["behind".to_string(), format!("{} blocks behind", lag_blocks() + 1)]));
+        i.node_lag = Some(lag_blocks());
         assert_eq!(judge(&i, "relay1").state, Verdict::Ok);
         // Past the stall line with the flag not yet settled: still Stopped.
-        i.node_lag = Some(236);
+        i.node_lag = Some(stall_blocks() + 36);
         i.node_stalled = false;
         let p = judge(&i, "relay1");
-        assert_eq!((p.state, p.words.clone()), (Verdict::Stopped, vec!["stalled".to_string(), "236 blocks behind".into()]));
+        assert_eq!((p.state, p.words.clone()), (Verdict::Stopped, vec!["stalled".to_string(), format!("{} blocks behind", stall_blocks() + 36)]));
         // The node does not answer its head: Degraded once launch is behind us.
         let mut i = base();
         i.node_lag = None;
@@ -873,12 +874,12 @@ mod tests {
     fn a_node_hundreds_of_blocks_behind_is_never_twelve_of_twelve() {
         let mut i = canon();
         i.relay2_failover_recent = false;
-        i.node_lag = Some(183);
+        i.node_lag = Some(stall_blocks() + 1);
         let s = verdict_of(parts_of(&i), 0.0);
         assert_eq!(s.verdict, Verdict::Stopped);
         assert_eq!(s.ok_of, "11 of 12 OK");
         assert_eq!(s.line, "System stopped \u{b7} relay 1");
-        i.node_lag = Some(45);
+        i.node_lag = Some(lag_blocks() + 1);
         let s = verdict_of(parts_of(&i), 0.0);
         assert_eq!(s.verdict, Verdict::Degraded);
         assert_eq!(s.line, "System degraded \u{b7} relay 1");

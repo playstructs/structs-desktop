@@ -126,7 +126,7 @@ fn registry_address(index: u32) -> Option<String> {
 }
 
 impl AutoSweepConfig {
-    fn sweep_args(&self) -> SweepArgs {
+    pub(crate) fn sweep_args(&self) -> SweepArgs {
         SweepArgs {
             keep_reserve_alpha: self.keep_reserve_alpha,
             // A player is worth sweeping once what it would SEND clears the
@@ -234,6 +234,7 @@ async fn scan(app: &tauri::AppHandle, cfg: &AutoSweepConfig, run: &LoopRun) {
     // sends always fail: never swept, so always the fullest.
     entries.retain(|e| {
         SEND_BACKOFF.ready(&e.player_id)
+            && !crate::mcp::order_players::off("sweep", &e.player_id)
             // Answering a raid: charge is one action per block and the
             // response needs it. Deferral only.
             && !crate::mcp::combat_lists::is_held_for_combat(&e.player_id)

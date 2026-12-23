@@ -6,6 +6,7 @@ pub mod chain_codec;
 pub mod chain_acts; // R: signers (app round 5)
 pub mod r2_reads; // R2: reads (app round 5)
 pub mod r4_reads; // R4: reads (app round 5)
+pub mod raid_sides; // both fleets of raids not yet sent, for the odds (Console v2, War)
 pub mod siege_plan; // AS: the siege plan for a shut planet (app round 8)
 pub mod join_record; // G2: recorded joins → entry-station stayed (app round 5)
 pub mod device_activity; // G2: device activity history (app round 5)
@@ -36,6 +37,8 @@ pub mod command_windows;
 pub mod feed;
 pub mod needs_you;
 pub mod order_book;
+pub mod order_outlook;
+pub mod order_players;
 pub mod order_revisions;
 pub mod armada;
 pub mod ticket;

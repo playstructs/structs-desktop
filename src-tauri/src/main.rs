@@ -1,6 +1,7 @@
 // Prevents additional console window on Windows in release
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod chain_clock; // the one measured block time
 mod console_review;
 mod fd_limit;
 mod game_state;
@@ -144,6 +145,9 @@ fn main() {
             mcp::log_bundle::log_ui_events,
             hasher::start_hash_task,
             hasher::stop_hash_task,
+            hasher::kept::mcp_proofs_kept,
+            hasher::kept::mcp_proof_send,
+            hasher::kept::mcp_proof_drop,
             hasher::get_hash_task_progress,
             game_state::sync_game_state,
             mcp::config::get_mcp_config,
@@ -227,6 +231,8 @@ fn main() {
             mcp::r4_reads::mcp_behaviour_from_layout,
             // AS: the siege plan (app round 8)
             mcp::siege_plan::mcp_siege_plan,
+            mcp::raid_sides::mcp_raid_sides,
+            mcp::raid_sides::mcp_war_look,
             // G2: recorded joins (app round 5)
             mcp::join_record::mcp_entry_stayed,
             mcp::energy_card::mcp_energy_share,
@@ -516,6 +522,13 @@ fn main() {
             mcp::order_book::mcp_orders_hold,
             mcp::order_book::mcp_orders_resume,
             mcp::order_book::mcp_signer_pause,
+            mcp::order_outlook::mcp_order_hours,
+            mcp::order_outlook::mcp_order_outlook,
+            mcp::order_outlook::mcp_order_pace,
+            mcp::order_outlook::mcp_proof_outlook,
+            mcp::order_players::mcp_order_players,
+            mcp::order_players::mcp_order_players_set,
+            mcp::order_players::mcp_order_players_undo,
             mcp::order_revisions::mcp_orders_history,
             mcp::order_revisions::mcp_orders_revert,
             mcp::order_revisions::mcp_orders_redo,
@@ -544,6 +557,7 @@ fn main() {
             // r24 1B: signer_for, the held guilds, Show accounts
             mcp::signer::mcp_signer_for,
             mcp::signer::mcp_held_guilds,
+            chain_clock::mcp_chain_pace,
             mcp::ui_prefs::mcp_ui_prefs,
             mcp::ui_prefs::mcp_ui_prefs_set,
             // r24 1C: the chart kit's queries.
@@ -979,6 +993,7 @@ try {{
                             // window is only a few minutes long; `sweep` has
                             // its own, tighter throttle.
                             hasher::retune::sweep(&app_handle_tick);
+                            hasher::kept::sweep(&app_handle_tick);
                         }));
                         if check.is_err() {
                             mcp::telemetry::tlog(

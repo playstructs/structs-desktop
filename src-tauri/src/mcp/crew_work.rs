@@ -49,7 +49,9 @@ use crate::mcp::types::TaskType;
 
 const FILENAME: &str = "crew_work.json";
 
-/// How many blocks one assignment epoch lasts. ~5 minutes at 5.28 s/block.
+/// How many blocks one assignment epoch lasts: ~5 minutes when it was chosen,
+/// ~90 s since the chain sped up. Every machine must count the same epoch, so it
+/// cannot follow the pace; changing it takes every app at once.
 ///
 /// Short enough that a solved task drops out of the next round quickly, long
 /// enough that a grind is rarely orphaned by the boundary — and it is the
@@ -852,7 +854,7 @@ async fn ripe_tasks(members: &[String], me: &str, threshold: u64) -> (Vec<CrewTa
     if others.is_empty() {
         return (Vec::new(), None);
     }
-    let opts = crate::mirror::forecast::Options { target: threshold, within: None, project: false, verify: false };
+    let opts = crate::mirror::forecast::Options { target: threshold, ore: None, within: None, project: false, verify: false };
     let Some(now) = crate::mirror::forecast_now(None, Some(&others), &opts).await else {
         return (Vec::new(), None);
     };

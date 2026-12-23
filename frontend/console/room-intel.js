@@ -304,7 +304,7 @@
         card('STRUCTS DRAW · 7 DAYS', K.watts(last(week(s, 'structs_load'))), '', scaled(week(s, 'structs_load'), 'line', 44, null, 'Power drawn by structs over 7 days', '7 DAYS', wattText)));
       const side = K.stack(
         K.sec('RAID PRESSURE', K.kv('LIVE NOW', int(t.raids_active), Number(t.raids_active) > 0 ? 'destructive' : ''), K.kv('FLEETS AWAY', int(t.fleets_away_now)), K.kv('ON STATION', int(t.fleets_on_station)),
-          scaled(ring(s, 'raid_starts'), 'bars', 36, 'accent-destructive', 'Raids armed per block', blocks), K.link('ALL LIVE RAIDS', '#armada/raids')),
+          scaled(ring(s, 'raid_starts'), 'bars', 36, 'accent-destructive', 'Raids armed per block', blocks), K.link('ALL LIVE RAIDS', '#war/fights')),
         K.sec('ORE', K.kv('WITH ORE', int(withOre)), fin(withOre) && fin(dry) ? K.kv('PLANETS', int(Number(withOre) + Number(dry))) : null, K.kv('RIGS MINING', int(t.rigs_mining)), K.kv('RIGS REFINING', int(t.rigs_refining))));
       return [tiles, K.grid('minmax(0, 1fr) 200px', eco, side)];
     },

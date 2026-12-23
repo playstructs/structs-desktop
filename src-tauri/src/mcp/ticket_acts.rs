@@ -412,7 +412,7 @@ pub fn sell_steps(f: &SellFacts, mw: u64, access: Access, rate: u64, dur_max_blo
 /// The provider's terms: at least 1 kW per agreement (or the whole offer
 /// when smaller), a day at least, up to `dur_max_blocks`.
 pub fn terms(mw: u64, dur_max_blocks: u64) -> (u64, u64, u64, u64) {
-    let per_day = (86400.0 / crate::mcp::energy_card::BLOCK_SECS).round() as u64;
+    let per_day = (86400.0 / crate::chain_clock::block_secs()).round() as u64;
     let cap_max = mw.max(1);
     let cap_min = cap_max.min(MW_PER_KW as u64);
     let dur_max = dur_max_blocks.max(per_day);
@@ -1080,7 +1080,7 @@ struct SellArgs {
 fn sell_args(args: &Value) -> Result<SellArgs, String> {
     let watts = f(args, &["watts"]).or_else(|| f(args, &["power_mw"]).map(|m| m / 1000.0)).or_else(|| f(args, &["kw"]).map(|k| k * 1000.0)).unwrap_or(0.0);
     let rate = f(args, &["rate"]).unwrap_or(0.0);
-    let per_day = 86400.0 / crate::mcp::energy_card::BLOCK_SECS;
+    let per_day = 86400.0 / crate::chain_clock::block_secs();
     let blocks = f(args, &["duration_blocks"]).or_else(|| f(args, &["days"]).map(|d| d * per_day)).unwrap_or(per_day).round() as u64;
     let access = Access::parse(&s(args, &["access"])).ok_or("access is open or guild")?;
     Ok(SellArgs { mw: (watts.max(0.0) * 1000.0).round() as u64, rate: rate.max(0.0).round() as u64, blocks, access })
@@ -1155,7 +1155,7 @@ async fn preview_sell(args: &Value) -> Result<Preview, String> {
     let after = r.shifted(-(a.mw as f64));
     pv.effect.push(used_row("Your power used", &r, &after));
     pv.effect.push(eff("Free", kw_arrow(r.free(), after.free())));
-    let blocks_day = 86400.0 / crate::mcp::energy_card::BLOCK_SECS;
+    let blocks_day = 86400.0 / crate::chain_clock::block_secs();
     let earns = a.rate as f64 * a.mw as f64 * blocks_day;
     pv.effect.push(eff("Earns", format!("{} a day while rented", alpha(earns))));
     if a.access == Access::Guild {
@@ -2951,7 +2951,7 @@ fn result_line(act: &str, args: &Value, pv: &Value, ctx: &Ctx, block: u64) -> (S
         "rent" => {
             // Follow-up: the end as a clock time (`600 blocks to 08:13`), at the app's seconds per block.
             let blocks = f(args, &["duration_blocks", "duration"]).unwrap_or(0.0).round() as u64;
-            let ends_ms = now_millis() + blocks as f64 * crate::mcp::energy_card::BLOCK_SECS * 1000.0;
+            let ends_ms = now_millis() + blocks as f64 * crate::chain_clock::block_secs() * 1000.0;
             let rest = rent_until(&after_verb(&plan), blocks, &local_hhmm(ends_ms));
             let into = pv.pointer("/effect").and_then(|e| e.as_array()).and_then(|a| a.iter().find(|r| r["label"] == "Lands on")).and_then(|r| r["value"].as_str()).and_then(|v| v.split(" · ").next()).unwrap_or("").to_string();
             let tail = if into.is_empty() { String::new() } else { format!(" · into {into}") };
@@ -3045,6 +3045,20 @@ pub async fn mcp_ticket_sign(app: tauri::AppHandle, window: tauri::WebviewWindow
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A sale entered in days lasts those days. At a fixed 5.28 s a block, one
+    /// day was signed as 16,364 blocks: seven hours once the chain sped up.
+    #[test]
+    fn a_sale_of_a_day_lasts_a_day() {
+        for days in [1.0, 7.0, 30.0] {
+            let blocks = sell_args(&json!({ "kw": 5, "rate": 1, "days": days, "access": "open" })).unwrap().blocks as f64;
+            assert!((blocks * crate::chain_clock::block_secs() / 86_400.0 - days).abs() < 0.001, "{days} days is {blocks} blocks");
+            let (_, _, least, most) = crate::mcp::energy_card::provider_terms(5e9, days);
+            assert!((most as f64 * crate::chain_clock::block_secs() / 86_400.0 - days).abs() < 0.001 && least <= most);
+        }
+        assert!(sell_args(&json!({ "kw": 5, "rate": 1, "days": 1 , "access": "open" })).unwrap().blocks > 40_000, "the pace on record is about 1.5 s");
+        assert_eq!(sell_args(&json!({ "kw": 5, "rate": 1, "duration_blocks": 600, "access": "open" })).unwrap().blocks, 600, "blocks asked for are blocks signed");
+    }
 
     fn kinds(steps: &[Step]) -> Vec<(&'static str, bool)> {
         steps.iter().map(|s| (s.op.msg(), s.done)).collect()
@@ -3540,7 +3554,7 @@ mod tests {
 
     #[test]
     fn provider_terms_take_a_day_at_least() {
-        let per_day = (86400.0 / crate::mcp::energy_card::BLOCK_SECS).round() as u64;
+        let per_day = (86400.0 / crate::chain_clock::block_secs()).round() as u64;
         let (cmin, cmax, dmin, dmax) = terms(1_000_000, 3 * per_day);
         assert_eq!((cmin, cmax), (1_000_000, 1_000_000));
         assert_eq!((dmin, dmax), (per_day, 3 * per_day));

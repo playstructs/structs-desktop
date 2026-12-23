@@ -321,6 +321,8 @@ const RICH = { terminal_energy: { player_id: '1-194', substation: { id: '4-1', c
 
   /* Under an hour left is our trouble: the words and the colour are the same count of time. */
   const w3 = await open(RICH, { before: w => { w.__CARDS__.rented = true; const door = w.__TAURI__.core.invoke; w.__TAURI__.core.invoke = (c, a) => (c === 'terminal_agreements' ? door(c, a).then(r => { for (const x of r.bought) x.blocks_remaining = 650; return r; }) : door(c, a)); } }), soon = unit(w3, 'k6', '10-31');
+  /* The rental is its own read: on a busy machine it can answer after the card is drawn. */
+  for (let i = 0; i < 40 && !/ENDS IN/.test(read(soon)); i++) await settle(w3, 100);
   check('a rental with under an hour left says so in yellow (650 blocks: ENDS IN 57 MIN)', toned(chip(soon), 'ENDS IN 57 MIN', 'trouble'), read(soon) + ' ' + ((piece(chip(soon), 'ENDS IN 57 MIN') || {}).className || 'plain'));
 }
 

@@ -107,7 +107,7 @@
       const rally = ((value('calls:' + guildId()) || {}).rallies || []).find(q => q.rally.raid && q.rally.raid.planet === id) || null, home = rally && PLANET.test(rally.rally.home || '') ? rally.rally.home : '', held = !!(rally && rally.claim && rally.claim.player === mineId());
       const shield = Number(pc.shield), down = r.status === 'shieldsVulnerable' || (pc.shield != null && Number.isFinite(shield) && shield <= 0);
       const foeSaid = foe ? person(foe, C.nameFor(foe), true) : 'A raider', view = () => Shell.map(id);
-      const respond = () => { Shell.go('#armada/raids/planet/' + enc(id)); const v = win.view(); if (v && v.offer) v.offer({ key: 'respond:' + id, kind: 'defend', parts: [[K.up(speaker().name || 'YOU'), 'n', 'primary'], ['is responding to the raid on', 'v'], [placeUp(id), 'o', 'warning']], text: 'is responding to the raid on ' + T.cased(placeUp(id), true) }); };
+      const respond = () => { Shell.go('#war/fights/' + enc(id)); const v = win.view(); if (v && v.offer) v.offer({ key: 'respond:' + id, kind: 'defend', parts: [[K.up(speaker().name || 'YOU'), 'n', 'primary'], ['is responding to the raid on', 'v'], [placeUp(id), 'o', 'warning']], text: 'is responding to the raid on ' + T.cased(placeUp(id), true) }); };
       const see = () => win.seeRally(rally.event_id, rally.room_id), launch = () => { see(); const s = document.querySelector('#tel [data-rally="' + CSS.escape(rally.event_id) + '"]'), u = s && s.closest('.tel-unit'); if (u && u.launch) u.launch(); };
       /* The one act: RESPOND on your own planet (it is where your fleet can defend); elsewhere the counter-raid you hold,
          the rally, or the map. */

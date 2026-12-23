@@ -1,14 +1,20 @@
-/// Estimated block time in milliseconds.
+/// The slowest the chain has run, in milliseconds a block: what a proof's age
+/// is guessed with between two heads, and nothing else. For how long anything
+/// takes, use `chain_clock`, which measures the pace (1.5 s since 2026-12-09).
 ///
-/// The webapp's TASK.ESTIMATED_BLOCK_TIME is 5000, but the chain does NOT run
-/// at 5.000 s. Measured against `structs.planet_activity` (3,500+ blocks/day
+/// Slow on purpose. A guess that runs ahead of the chain asks for an easier
+/// proof than the chain will, and the proof is refused; one that runs behind
+/// asks for a harder one, which is accepted. Every head re-anchors the guess
+/// (`refresh_checkpoint`), so at a faster pace it is a block or two behind.
+///
+/// Measured against `structs.planet_activity` (3,500+ blocks/day
 /// sampled over a week, 2026-07-30): **5.28 s**, steady at 5.277–5.341 daily.
 /// Assuming 5.000 made the estimator run ~5.6% fast, so `estimate_age` drifted
 /// AHEAD of the chain — computing a lower (easier) difficulty than the real
 /// age justifies and producing proofs the chain rejects. Drift grew with task
 /// runtime because the checkpoint is only taken once at task start; see
 /// `refresh_checkpoint`, which now re-anchors mid-task so it can't accumulate.
-pub const ESTIMATED_BLOCK_TIME_MS: f64 = 5280.0;
+pub const SLOWEST_BLOCK_MS: f64 = 5280.0;
 
 /// Difficulty (leading HEX zeros, 4 bits each) at which a task is admitted to
 /// grind, unless the config or the tuner says otherwise.
@@ -114,7 +120,7 @@ pub fn estimate_age(
     now_ms: f64,
 ) -> (u64, u64) {
     let elapsed_ms = now_ms - checkpoint_time_ms;
-    let estimated_blocks_past = (elapsed_ms / ESTIMATED_BLOCK_TIME_MS).floor() as u64;
+    let estimated_blocks_past = (elapsed_ms / SLOWEST_BLOCK_MS).floor() as u64;
     let block_current_estimated = block_checkpoint + estimated_blocks_past;
     let age = if block_current_estimated > block_start {
         block_current_estimated - block_start
@@ -127,7 +133,7 @@ pub fn estimate_age(
 /// Re-anchor a task's block checkpoint to live chain state.
 ///
 /// Without this the checkpoint is captured once at task start and every later
-/// age estimate is pure extrapolation, so any error in `ESTIMATED_BLOCK_TIME_MS`
+/// age estimate is pure extrapolation, so any error in `SLOWEST_BLOCK_MS`
 /// compounds for the whole grind (hours, for REFINE). Re-anchoring at each
 /// difficulty recalculation means the extrapolation only ever spans the time
 /// since the last game-state sync (~10 s), so drift cannot accumulate.

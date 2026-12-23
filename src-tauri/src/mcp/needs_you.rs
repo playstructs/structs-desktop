@@ -1334,7 +1334,7 @@ pub fn start(app: tauri::AppHandle) {
 
 /// Seconds a block takes, for "ends in".
 fn e_block_secs() -> f64 {
-    crate::hasher::difficulty::ESTIMATED_BLOCK_TIME_MS / 1000.0
+    crate::chain_clock::block_secs()
 }
 
 /// `41 min` · `2 h` · `3 d`.

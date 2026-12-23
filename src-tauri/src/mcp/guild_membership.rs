@@ -861,7 +861,7 @@ pub async fn board(guild_id: Option<String>) -> Result<Value, String> {
         "power": sub.as_ref().map(|s| guild_impact(s, 1)),
         "application_coverage": { "complete": applications_error.is_none(), "error": applications_error },
         // How long a block is, so an applicant's `quiet_blocks` can be read as a length of time.
-        "block_secs": crate::hasher::difficulty::ESTIMATED_BLOCK_TIME_MS / 1000.0,
+        "block_secs": crate::chain_clock::block_secs(),
         "requests": requests,
         "invites": invites,
         "history": resolved,

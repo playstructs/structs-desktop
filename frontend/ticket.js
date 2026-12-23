@@ -76,7 +76,8 @@
   if (root.Ticket) return;
   var doc = root.document;
 
-  var SPB = 5.9;                 // seconds per block (DESIGN §8b)
+  // Seconds per block: the app's measure (units.js), else the last one on record.
+  function spb() { return root.StructsUnits && root.StructsUnits.blockSecs ? root.StructsUnits.blockSecs() : 1.5; }
   var NB = ' ';
   var SEP = NB + '· ';
   var QUIET_MS = 300;            // Enter within 300 ms of a result does nothing (§5c)
@@ -128,7 +129,7 @@
     if (S && S.chargeLevel) return S.chargeLevel(blocks);
     return Math.max(0, Math.min(5, blocks));
   }
-  function seconds(blocks) { return Math.max(0, Math.round(blocks * SPB)); }
+  function seconds(blocks) { return Math.max(0, Math.round(blocks * spb())); }
   function inTime(blocks) {
     var s = seconds(blocks);
     return s < 30 ? '~' + s + ' s' : '~' + Math.max(1, Math.round(s / 60)) + ' min';
@@ -151,13 +152,13 @@
 
   // ── The block clock ──────────────────────────────────────────────────────
   // GRASS block frames when this window gets them; else the last block a
-  // preview or a result named, carried forward at 5.9 s a block.
+  // preview or a result named, carried forward at the chain's pace.
   var clk = { block: 0, at: 0 };
   var clockSubs = [];
   var listening = false;
   function block() {
     if (!clk.block) return 0;
-    return clk.block + Math.min(50, Math.floor((Date.now() - clk.at) / (SPB * 1000)));
+    return clk.block + Math.min(50, Math.floor((Date.now() - clk.at) / (spb() * 1000)));
   }
   function setBlock(n) {
     n = num(n);
@@ -1826,7 +1827,7 @@
     },
     sell: function (a) {
       return ['mcp_energy_sell', { power_mw: Math.round((num(a.watts) || 0) * 1000), rate: a.rate,
-        max_days: Math.max(1, (num(a.duration_blocks) || 0) * SPB / 86400), access: a.access || 'open' }];
+        max_days: Math.max(1, (num(a.duration_blocks) || 0) * spb() / 86400), access: a.access || 'open' }];
     },
   };
   var stepSubs = [];

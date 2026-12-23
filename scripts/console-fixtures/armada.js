@@ -121,7 +121,8 @@
   }
   const struct = (id, type, ambit, hp, hp_max, state, owner) => ({ id, type, type_id: '1', slot: 0, owner, owner_name: owner, planet: '2-9017', location: 'fleet', ambit, hp, hp_observed: true, hp_max, state, charge: 3, per_shot: 2 });
 
-  Object.assign(window.__FIX__, {
+  /* The same answers by name, for a sample that stands on this one (orders.js). */
+  W.answers = {
     mcp_orders_status: () => status(),
     mcp_orders_hold: a => {
       if (a.scope === 'all') return hold(W.orders.map(o => o.id));
@@ -379,7 +380,8 @@
     },
     terminal_player_explore: a => 'Explore submitted for ' + a.player + ' · tx ABCDEF',
     terminal_fleet_move: a => { W.fleets[a.player] = { at: a.destination, home: a.destination }; return { ok: true, words: 'Fleet moved to ' + a.destination }; },
-  });
+  };
+  Object.assign(window.__FIX__, W.answers);
 
   /* The shapes of the live account (review 3, 2026-12-14), laid over the sample world: the longest real values a
      layout has to hold. Twenty-two struct types with their real names; callsigns like LORRAINE-HAMILTON; planets

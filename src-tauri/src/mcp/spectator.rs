@@ -818,7 +818,7 @@ pub fn simraid_inputs(planet_id: &str, block_start_raid: u64, owner_power: Optio
     if let Some(a) = fleet_away {
         m.insert("defender_fleet_away".into(), json!(a));
     }
-    m.insert("block_secs".into(), json!(crate::hasher::difficulty::ESTIMATED_BLOCK_TIME_MS / 1000.0));
+    m.insert("block_secs".into(), json!(crate::chain_clock::block_secs()));
     m.insert("seed".into(), json!(sim_seed(planet_id, block_start_raid)));
     Value::Object(m)
 }
@@ -2416,6 +2416,7 @@ pub fn collect_shots(rows: &[Value], cursor: f64) -> (Vec<Value>, f64) {
                 "at_ms": ts,
                 "attacker_id": str_of(detail.get("attackerStructId")),
                 "attacker_type": str_of(detail.get("attackerStructType")),
+                "attacker_player": str_of(detail.get("attackerPlayerId")),
                 // On the PARENT detail, not the shot — this is the one ambit
                 // the shots themselves omit, and it completes the dispatch
                 // geometry without leaning on the snapshot.

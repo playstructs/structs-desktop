@@ -331,6 +331,7 @@ pub fn run_gpu_hash(
     };
 
     loop {
+        crate::hasher::pause::stand(&handle);
         if handle.is_cancelled() {
             return;
         }

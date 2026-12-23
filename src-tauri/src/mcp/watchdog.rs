@@ -315,7 +315,7 @@ struct Finding {
 }
 
 /// The native loops: name → (enabled, interval_ms) from live config.
-fn loop_configs() -> [(&'static str, bool, f64); 9] {
+pub(crate) fn loop_configs() -> [(&'static str, bool, f64); 9] {
     let h = auto_harvest::get();
     let b = auto_build::get();
     let d = auto_defend::get();
@@ -627,8 +627,11 @@ fn detect(app: &tauri::AppHandle, now: f64) -> Vec<Finding> {
         });
     }
 
-    // Hasher: a "running" task whose iteration counter stopped moving.
-    if let Some(registry) = app.try_state::<Arc<TaskRegistry>>() {
+    // Hasher: a "running" task whose iteration counter stopped moving. While
+    // paused they all have, on purpose; counting starts over when it lifts.
+    if crate::hasher::pause::paused() {
+        lock_recover(&HASH_PROGRESS).clear();
+    } else if let Some(registry) = app.try_state::<Arc<TaskRegistry>>() {
         let mut progress = lock_recover(&HASH_PROGRESS);
         let mut live_ids = Vec::new();
         for entry in registry.tasks.iter() {

@@ -1687,7 +1687,7 @@
        your three signs take to land (one a block, the power-on waiting for its charge). Unread, it is drawn in blocks. */
     const r = raceFor(s), their = r && (r.est_range_at_their_rate || r.est_range_at_our_rate);
     const youBlocks = (plan.pick.length ? 1 : 0) + (off ? Math.max(1, wait || 0) : 0) + (g && cmd && !cmd.destroyed && !guarded ? Math.max(1, Number(gty.defend_change_charge) || 0) : 0);
-    const spb = (r && Number(r.secs_per_block)) || 5.28, youSecs = youBlocks ? Math.round(youBlocks * spb) : null;
+    const spb = (r && Number(r.secs_per_block)) || window.StructsUnits.blockSecs(), youSecs = youBlocks ? Math.round(youBlocks * spb) : null;
     const race = their ? raceStrip(K.up(nameOf(s.raider_id)), their, youSecs, r.answer_basis === 'our_rate')
       : K.col(K.tight(K.L('RACE', 'hint'), K.sp(), K.L('IN BLOCKS', 'hint')),
         K.tight(K.L(K.up(nameOf(s.raider_id)), 'destructive'), K.sp(), K.L(age == null ? '—' : 'RAID ' + K.num(age) + ' BLOCKS IN', 'destructive')),

@@ -18,12 +18,16 @@
   const K = window.Kit, S = window.ConsoleServices;
   const rooms = new Map();
   /* The rail, in order. `id` is the route root; the rest is the name drawn. */
-  const RAIL = [['armada', 'ARMADA'], ['energy', 'ENERGY'], ['assets', 'ASSETS'], ['guild', 'GUILD'], ['cluster', 'WORK'], ['lab', 'INTEL'], ['sim', 'SIM'], ['settings', 'SYSTEM']];
+  const RAIL = [['command', 'COMMAND'], ['armada', 'ARMADA'], ['war', 'WAR'], ['energy', 'ENERGY'], ['assets', 'ASSETS'], ['guild', 'GUILD'], ['cluster', 'WORK'], ['lab', 'INTEL'], ['sim', 'SIM'], ['settings', 'SYSTEM']];
   /* An area drawn on the rail only once its file has registered it. */
-  const OPTIONAL = new Set(['assets']);
+  const OPTIONAL = new Set(['command', 'war', 'assets']);
+  /* The room a window opens on when nothing says which: Command where it is loaded. */
+  const firstRoom = () => (rooms.has('command') ? 'command' : rooms.has('armada') ? 'armada' : rooms.keys().next().value);
   const railNow = () => RAIL.filter(r => !OPTIONAL.has(r[0]) || rooms.has(r[0]));
+  /* The Simulator is opened from a target, a fight and Find: it has no place of its own on the rail, and lights War's. */
+  const UNDER = { sim: 'war' }, onRail = () => railNow().filter(r => !(UNDER[r[0]] && rooms.has(UNDER[r[0]])));
   /* Roots that are not on the rail but still route (messages is the icon). */
-  const ALIAS = { spectator: ['armada', 'raids'], work: ['cluster'], intel: ['lab'], system: ['settings'], messages: ['comms'] };
+  const ALIAS = { spectator: ['war', 'fights'], work: ['cluster'], intel: ['lab'], system: ['settings'], messages: ['comms'] };
   const state = { gen: 0, cleanup: [], room: '', sub: '', counts: { needs: 0, unread: 0 }, dock: null, floats: new Set() };
   const $ = id => document.getElementById(id);
 
@@ -69,7 +73,7 @@
     const who = K.el('div', 'sx-who'); who.id = 'sx-who';
     who.append(K.pp(null, 56));
     list.append(who);
-    for (const [id, label] of railNow()) {
+    for (const [id, label] of onRail()) {
       const a = K.el('a', 'sx-rail-item'); a.href = '#' + id; a.dataset.room = id;
       a.setAttribute('aria-label', label[0] + label.slice(1).toLowerCase()); a.title = a.getAttribute('aria-label');
       a.append(RAIL_ICON[id] ? K.ic(RAIL_ICON[id]) : K.el('span'), K.L(label));
@@ -104,6 +108,9 @@
     skip.href = '#workspace';
     skip.addEventListener('click', e => { e.preventDefault(); const h = main.fit.querySelector('h2[tabindex]') || main.fit.querySelector('h1[tabindex]'); if (h) { try { h.focus({ preventScroll: true }); } catch (err) { h.focus(); } } });
     root.append(skip, frame, over, live);
+    /* The Console's own page draws its frame over these same parts (rooms/frame.js): the rail's readings, the bar at the
+       foot, the scale. A window that has not loaded it keeps the plain frame above. */
+    if (window.ConsoleFrame) window.ConsoleFrame.build({ root, frame, rail, main, state, panel, screen, navIcon });
     /* What was pressed last. (WebKit does not give a link the keys when it is pressed with the pointer, so
        "where the keys were" is the page; a float that closes hands them to what opened it all the same.) */
     document.addEventListener('pointerdown', notePress, true);
@@ -162,6 +169,7 @@
   }
 
   function paintCounts() {
+    if (window.ConsoleFrame) window.ConsoleFrame.counts(state);
     const a = $('sx-alerts'), m = $('sx-messages');
     if (!a) return;
     const i = K.el('i', 'sui-icon sui-icon-attention'); i.setAttribute('aria-hidden', 'true');
@@ -199,7 +207,7 @@
   }
   /* Every stored choice is on <html> before the first paint. */
   try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(PREF)) pref(k.slice(PREF.length), JSON.parse(localStorage.getItem(k))); } } catch (e) { /* none stored */ }
-  const RAIL_ICON = { assets: 'send-alpha', armada: 'fleet-tile', energy: 'transfers', guild: 'guild', cluster: 'refine', lab: 'detected', sim: 'raid', settings: 'computer' };
+  const RAIL_ICON = { command: 'cmd-post', assets: 'send-alpha', armada: 'fleet-tile', war: 'raid', energy: 'transfers', guild: 'guild', cluster: 'refine', lab: 'detected', settings: 'computer' };
   /* A player's own picture, when they set one: fetched by the app (never by the page) and only ever drawn
      from the data URL it hands back. Anything else leaves the generated portrait in place. */
   async function ownPicture(url, face, portrait) {
@@ -276,10 +284,28 @@
   /* ── Router ──────────────────────────────────────────────────────────── */
   /* The parts of the address, decoded, without its query. */
   const rawParts = hash => String(hash == null ? location.hash : hash).replace(/^[^#]*#?\/?/, '').split('?')[0].split('/').filter(Boolean).map(p => { try { return decodeURIComponent(p); } catch (e) { return p; } });
+  /* Targets and Raids were Armada's: every address they had opens the same thing in War, and says so. */
+  const warOf = p => {
+    const a = p[0] === 'spectator' ? ['armada', 'raids'].concat(p.slice(1)) : p, r = a.slice(a[1] === 'orders' ? 2 : 1), at = k => a.slice(a.indexOf(k));
+    if (a[0] !== 'armada') return null;
+    if (r[0] === 'targets') return ['war', 'targets'].concat(at('targets').slice(1));
+    if (r[0] === 'raid' && /^2-\d+$/.test(r[1] || '')) return ['war', 'targets', r[1]].concat(/^1-\d+$/.test(r[2] || '') ? [r[2]] : []);
+    if (a[1] === 'raids') return ['war', 'fights'].concat(/^(planet|fleet)$/.test(a[2] || '') ? a.slice(3, 4) : []);
+    return null;
+  };
+  function warParts(parts) {
+    if (!rooms.has('war')) return parts;
+    const cut = parts.findIndex(p => p[0] === '@'), head = cut < 0 ? parts : parts.slice(0, cut), to = warOf(head);
+    if (!to) return parts;
+    const next = to.concat(cut < 0 ? [] : parts.slice(cut));
+    try { if (rawParts().join('/') === parts.join('/')) history.replaceState(history.state, '', '#' + next.map(encodeURIComponent).join('/').replace(/%40/g, '@') + (location.hash.includes('?') ? '?' + location.hash.split('?')[1] : '')); } catch (e) { /* the route still draws */ }
+    return next;
+  }
   function parse(given) {
     /* A route may carry a query (…/allocate/4-1?need=10300&for=1-4384): the parts are read without it (see query()). */
     let parts = given ? given.slice() : rawParts();
-    if (!parts.length) parts = [localStorage.getItem('structs.console.last-room') || 'armada'];
+    parts = warParts(parts);
+    if (!parts.length) parts = [localStorage.getItem('structs.console.last-room') || firstRoom()];
     if (ALIAS[parts[0]]) parts = ALIAS[parts[0]].concat(parts.slice(1));
     /* Holdings and Send moved out of Energy: the old address opens the same screen in Assets. */
     if (parts[0] === 'energy' && parts[1] === 'vault' && rooms.has('assets')) {
@@ -292,7 +318,7 @@
       /* A root that is no room (a route kept from a room that has since left) opens the default room, and the
          address says so: the app reads this window's route back when it saves a layout. */
       const was = parts[0];
-      parts = [rooms.has('armada') ? 'armada' : rooms.keys().next().value];
+      parts = [firstRoom()];
       if (!RAIL.some(r => r[0] === was) && !['comms', 'map'].includes(was)) { try { history.replaceState(history.state, '', '#' + parts[0] + objTail); } catch (e) { /* the route still draws */ } }
     }
     return parts;
@@ -367,9 +393,9 @@
     const here = h => { const r = String(h || '').replace(/^#/, '').split(/[/?]/)[0]; return rooms.has(ALIAS[r] ? ALIAS[r][0] : r); };
     if (state.base && here(state.base)) return state.base;
     try { const b = localStorage.getItem('structs.console.last-route'); if (b && /^#[a-z]/.test(b) && !b.includes('/@') && here(b)) return b; } catch (e) { /* none kept */ }
-    let room = 'armada';
-    try { room = localStorage.getItem('structs.console.last-room') || 'armada'; } catch (e) { /* armada */ }
-    return '#' + (here('#' + room) ? room : rooms.has('armada') ? 'armada' : rooms.keys().next().value);
+    let room = firstRoom();
+    try { room = localStorage.getItem('structs.console.last-room') || room; } catch (e) { /* the first room */ }
+    return '#' + (here('#' + room) ? room : firstRoom());
   }
   /* What the old Intel ▸ Dossier addresses name: {id, view, other, find, move}. */
   const OLD_VIEWS = ['overview', 'awards', 'hulls', 'versus'];
@@ -394,7 +420,7 @@
   /* ── R10G: an object opened from OUTSIDE this window lands in its home room ──────────────────────────────────────
      The map window, ⌘K over the game, the Comms windows and notifications hand an object over as #lab/dossier/<id>
      (or #@<id>). Those open in the room that owns the kind, not over whatever room was last on screen:
-       player   → ARMADA ▸ TARGETS (a rival) · ARMADA ▸ ROSTER (you, your replicants) · GUILD ▸ MEMBERS (a guild-mate)
+       player   → ARMADA ▸ TARGETS (a rival) · ARMADA ▸ FIELD (you, your replicants) · GUILD ▸ MEMBERS (a guild-mate)
        planet · fleet · struct → ARMADA        guild → GUILD ▸ DIPLOMACY (your own: the Guild room)
        substation · allocation · offer · rental · reactor → ENERGY        device → SYSTEM ▸ ACCOUNTS
      Inside the Console (a link or button pressed here, ⌘K in this window) an object still opens in place. */
@@ -411,11 +437,11 @@
        kept the shorter while it is read. */
     const soft = f => Promise.resolve().then(f).catch(() => null);
     const [me, roster, rec] = await Promise.all([soft(() => S.accountContext()), soft(() => S.rosterNow()), soft(() => recordOf(id))]), mine = me && me.player_id;
-    if (id === 'me' || (mine && id === mine)) return '#armada/roster';
-    if (roster && Array.isArray(roster.rows) && roster.rows.some(r => r && r.player_id === id)) return '#armada/roster';
+    if (id === 'me' || (mine && id === mine)) return '#armada/field';
+    if (roster && Array.isArray(roster.rows) && roster.rows.some(r => r && r.player_id === id)) return '#armada/field';
     let gid = rec && rec.Player ? rec.Player.guildId : null;
     if (gid == null) { const p = await Promise.resolve().then(() => S.playerProfile(id)).catch(() => null); gid = p && p.entity && p.entity.Player ? p.entity.Player.guildId : null; }
-    return me && /^0-\d{1,9}$/.test(String(me.guild_id || '')) && gid === me.guild_id ? '#guild/members' : '#armada/targets';
+    return me && /^0-\d{1,9}$/.test(String(me.guild_id || '')) && gid === me.guild_id ? '#guild/members' : '#war/targets';
   }
   async function guildHome(id) {
     const me = await Promise.resolve().then(() => S.accountContext()).catch(() => null);
@@ -423,9 +449,9 @@
   }
   /* The home room of an object: a string now, or a promise of one (a player's and a guild's need a read). */
   function homeOf(id) {
-    if (id === 'me') return '#armada/roster';
+    if (id === 'me') return '#armada/field';
     const m = /^(\d{1,2})-\d{1,9}$/.exec(String(id || '')), k = m ? Number(m[1]) : -1;
-    if (k === 1) return { wait: playerHome(id), now: '#armada/targets' };
+    if (k === 1) return { wait: playerHome(id), now: '#war/targets' };
     if (k === 0) return { wait: guildHome(id), now: '#guild/diplomacy' };
     return HOME_OF_KIND[k] || lastBase();
   }
@@ -527,6 +553,8 @@
     const kindDef = Obj.find(o.id);
     const obj = {
       id: o.id, tab: Obj.tabWord(o.tab), extra: o.extra, kind: Obj.kindOf(o.id), base,
+      /* A page with panels of its own puts the crumbs in the first of them. */
+      trail: trailSlot,
       href: tab => objHash(base, o.id, tabPath(tab)),
       /* The page names its object: the crumb and every later crumb that points back to it say the name. */
       name(text) {
@@ -596,7 +624,7 @@
     state.base = base;
     try { localStorage.setItem('structs.console.last-route', base); } catch (e) { /* private mode */ }
     for (const a of rail.querySelectorAll('.sx-rail-item')) {
-      if (a.dataset.room === parts[0]) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+      if (a.dataset.room === (rooms.has(UNDER[parts[0]]) ? UNDER[parts[0]] : parts[0])) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     }
     /* A screen with no tab of its own ([id, label, tab]) stands under another's: that tab is the one lit. */
     const lit = (subs.find(s => s[0] === sub) || [])[2] || sub;
@@ -614,6 +642,7 @@
     document.title = 'Structs · ' + def.title + (subTitle ? ' · ' + subTitle : '');
     const host = main.fit;
     host.classList.remove('sx-full');
+    if (window.ConsoleFrame) window.ConsoleFrame.route(parts[0], objAt ? { bare: !!(Obj.find(objAt.id) || {}).bare } : { bare: typeof def.bare === 'function' ? def.bare(sub, rest) : def.bare });
     /* The area is the H1; the sub-screen on show is the H2 under it; a section's tag is a heading under that. */
     const h1 = K.el('h1', 'sx-sr', def.title); h1.tabIndex = -1;
     keepPrevious(host, parts[0], again);

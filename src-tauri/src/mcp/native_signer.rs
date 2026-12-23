@@ -603,7 +603,7 @@ struct Unsettled {
 static UNSETTLED: LazyLock<Mutex<std::collections::HashMap<String, Unsettled>>> =
     LazyLock::new(|| Mutex::new(std::collections::HashMap::new()));
 static SETTLER_RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-/// How often the settler looks for new blocks. Blocks run ~5.3 s.
+/// How often the settler looks for new blocks.
 const SETTLE_TICK_MS: u64 = 2_000;
 /// Most blocks one tick reads, so a long outage catches up in steps.
 const SETTLE_MAX_BLOCKS_PER_TICK: u64 = 20;

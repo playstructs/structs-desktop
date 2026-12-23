@@ -161,7 +161,41 @@ pub async fn mcp_roster(app: tauri::AppHandle, refresh_if_older_ms: Option<f64>)
     }
     let mut out = roster_cache::snapshot_json();
     crate::mcp::planet_names::annotate(&mut out); // `planet_name` beside each row's `planet_id`
+    crate::mcp::perception::with_snapshot(|s| place_rows(&mut out, s));
     out
+}
+
+/// What the Console's map and groups need beside each roster row, from the
+/// snapshot: `sector` (the planet's own, 0 = none) and `dark` (the power rule:
+/// load over own capacity and the station's share). A row the snapshot does
+/// not hold gets neither: not known is not "lit".
+fn place_rows(out: &mut Value, s: &crate::mcp::perception::Snapshot) {
+    let Some(rows) = out.get_mut("rows").and_then(|r| r.as_array_mut()) else { return };
+    for row in rows {
+        let Some(o) = row.as_object_mut() else { continue };
+        let sector = o.get("planet_id").and_then(|v| v.as_str()).and_then(|id| s.planet_row(id)).map(crate::mcp::influence::planet_sector);
+        let dark = o.get("player_id").and_then(|v| v.as_str()).and_then(|id| is_dark(s, id));
+        if let Some(x) = sector {
+            o.insert("sector".into(), json!(x));
+        }
+        if let Some(x) = dark {
+            o.insert("dark".into(), json!(x));
+        }
+    }
+}
+
+/// Is this player's load over what it has: its own capacity and its station's
+/// share? `None` when the snapshot cannot say.
+pub(crate) fn is_dark(s: &crate::mcp::perception::Snapshot, id: &str) -> Option<bool> {
+    let player = s.player_row(id)?;
+    let g = |k: &str| s.grid_attr(id, k).unwrap_or(0) as f64;
+    let sub = player.get("substationId").or_else(|| player.get("substation_id")).and_then(|v| v.as_str()).filter(|x| !x.is_empty());
+    // On a station whose share the snapshot does not hold, nobody can say.
+    let share = match sub {
+        Some(x) => s.grid_value(x, "connectionCapacity")? as f64,
+        None => 0.0,
+    };
+    Some(crate::mcp::substations::dark_need(g("load") + g("structsLoad"), g("capacity"), share).is_some())
 }
 
 /// Manual roster refresh (Fleet page button). Returns whether a sweep started.
@@ -2475,6 +2509,17 @@ async fn config_set_domain(
                 let _ = crate::mcp::events::emit(&app, crate::mcp::events::AppEvent::HashEnabled { enabled });
                 changes.push(format!("hashing → {}", if enabled { "on" } else { "OFF" }));
             }
+            if let Some(p) = payload.get("paused").and_then(|v| v.as_bool()) {
+                let reg = app.try_state::<Arc<TaskRegistry>>();
+                if crate::hasher::pause::set(p, reg.as_ref().map(|r| r.inner().as_ref())) {
+                    changes.push(if p { "proofs → paused".into() } else { "proofs → running".to_string() });
+                }
+            }
+            if let Some(first) = payload.get("first").and_then(|v| serde_json::from_value::<Vec<String>>(v.clone()).ok()) {
+                crate::hasher::pause::set_first(&first);
+                let now = crate::hasher::pause::first();
+                changes.push(format!("first → {}", if now.is_empty() { "easiest".into() } else { now.join(", ").to_lowercase() }));
+            }
             if let Some(engine) = payload.get("engine").and_then(|v| v.as_str()) {
                 let p = match engine {
                     "cpu" => 1,
@@ -3348,5 +3393,41 @@ mod substation_tests {
         assert!(substation_deletion_pending(&json!({ "deletionPending": "true" })));
         assert!(!substation_deletion_pending(&json!({ "Substation": { "id": "4-1", "deletion_pending": false } })));
         assert!(!substation_deletion_pending(&json!({ "Substation": { "id": "4-1" } })));
+    }
+}
+
+#[cfg(test)]
+mod roster_place_tests {
+    use super::*;
+
+    #[test]
+    fn a_roster_row_says_its_sector_and_whether_it_is_dark_and_nothing_it_does_not_know() {
+        use crate::mcp::perception::{Snapshot, GRID_ATTRS};
+        let put = |s: &mut Snapshot, id: &str, name: &str, v: u64| {
+            let i = GRID_ATTRS.iter().position(|n| *n == name).unwrap();
+            s.grid.entry(id.into()).or_insert([0; GRID_ATTRS.len()])[i] = v;
+        };
+        let mut s = Snapshot::default();
+        s.players.insert("1-10".into(), json!({ "id": "1-10", "substationId": "4-1" }));
+        s.players.insert("1-11".into(), json!({ "id": "1-11", "substationId": "4-1" }));
+        s.players.insert("1-12".into(), json!({ "id": "1-12", "substationId": "4-9" }));
+        s.planets.insert("2-10".into(), json!({ "id": "2-10", "sector": "44" }));
+        s.planets.insert("2-11".into(), json!({ "id": "2-11" }));
+        put(&mut s, "1-10", "load", 900);
+        put(&mut s, "1-11", "load", 1100);
+        put(&mut s, "1-12", "load", 1);
+        put(&mut s, "4-1", "connectionCapacity", 1000);
+        let mut out = json!({ "rows": [
+            { "player_id": "1-10", "planet_id": "2-10" },
+            { "player_id": "1-11", "planet_id": "2-11" },
+            { "player_id": "1-12", "planet_id": null },
+            { "player_id": "1-99", "planet_id": "2-99" },
+        ] });
+        place_rows(&mut out, &s);
+        let r = &out["rows"];
+        assert_eq!((r[0]["sector"].as_u64(), r[0]["dark"].as_bool()), (Some(44), Some(false)));
+        assert_eq!((r[1]["sector"].as_u64(), r[1]["dark"].as_bool()), (Some(0), Some(true)), "over the station's share");
+        assert!(r[2].get("dark").is_none(), "a station the snapshot does not hold: nobody can say");
+        assert!(r[3].get("sector").is_none() && r[3].get("dark").is_none(), "a row the snapshot does not know");
     }
 }

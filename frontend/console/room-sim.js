@@ -520,12 +520,8 @@
       body.replaceChildren(K.kv('FLEET', fleetWord[0], fleetWord[1]), K.kv('ORE STORED', s.stored_ore == null ? '—' : K.num(s.stored_ore), 'primary'), K.kv('SHIELD', s.planetary_shield == null ? '—' : K.num(s.planetary_shield)),
         K.kv('PLANET STRUCTS', String(planetary)), s.fetched_at_ms ? K.kv('READ', K.ago(s.fetched_at_ms) + ' AGO', 'hint') : null);
     });
-    /* RAID FOR REAL: THE raid ticket (Armada's), here over this page; signs FleetMove for the lead. */
-    const real = K.btn('RAID FOR REAL', 'destructive', async () => {
-      status.replaceChildren();
-      try { if (!window.ArmadaRaid) throw new Error('Armada is not loaded in this window.'); await window.ArmadaRaid.ticket(planet, { lead: raider || undefined }); }
-      catch (e) { if (ctx.alive()) status.replaceChildren(K.failed(e)); }
-    });
+    /* RAID FOR REAL: War's Targets on this planet and raider; it is sent from there. */
+    const real = K.btn('RAID FOR REAL', 'secondary', '#war/targets/' + planet + (raider ? '/' + raider : ''));
     host.append(top, K.grid('minmax(0, 1fr) 210px', K.stack(K.sec('RAID',
       K.kv('PLANET', K.place(planet, null, { link: () => Shell.open(planet), says: 'Open ', room: true })), K.kv('RAIDER', raiderLink || 'YOUR PICK'), K.kv('PLAYED IN', 'THE SIMULATOR', 'primary'), status, K.row(K.sp(), go)), theirs),
       K.stack(K.row(K.sp(), real), K.sec('DO', K.link('WATCH ON THE MAP', () => Shell.map(planet)), K.link('AFTER ACTION', '#lab/history/raid/' + planet)))));
@@ -534,7 +530,7 @@
   /* AS: test a SIEGE (canvas Sim-Siege / Sim-Siege-Go): a shut planet, their side as last read (their Command Ship,
      who blocks, what only counters, the ore, the shield, their rebuild), and the siege's shots in order — who took
      each and what was left — from the siege plan (mcp_siege_plan), for this raider. PLAY AGAIN opens the simulator's
-     raid mode on the planet; RAID FOR REAL is THE siege ticket (Armada's), here. Every figure is the plan's; an unread
+     raid mode on the planet; RAID FOR REAL opens War's Targets on it. Every figure is the plan's; an unread
      one is —. */
   function siegeTest(ctx) {
     const { host, S } = ctx, planet = ctx.rest[1], raider = PLAYER.test(ctx.rest[2] || '') ? ctx.rest[2] : null;
@@ -548,11 +544,7 @@
       catch (e) { if (ctx.alive()) status.replaceChildren(K.failed(e)); }
       K.disable(play, false);
     });
-    const real = K.btn('RAID FOR REAL', 'destructive', async () => {
-      status.replaceChildren();
-      try { if (!window.ArmadaRaid || !window.ArmadaRaid.siege) throw new Error('Armada is not loaded in this window.'); await window.ArmadaRaid.siege(planet, { lead: raider || undefined, foot: K.L('FROM THE SIMULATOR', 'hint') }); }
-      catch (e) { if (ctx.alive()) status.replaceChildren(K.failed(e)); }
-    });
+    const real = K.btn('RAID FOR REAL', 'secondary', '#war/targets/' + planet + (raider ? '/' + raider : ''));
     const owner = K.L('—'), theirs = K.sec('THEIR SIDE', K.loading('READING THE SIEGE')), shots = K.sec('THE SIEGE', K.loading('READING THE SIEGE'));
     theirs.dataset.theirs = '1'; shots.dataset.shots = '1';
     const ship = t => { const n = K.structName(t || '', true); return !n || n === '—' ? K.up(t || '—') : n; };

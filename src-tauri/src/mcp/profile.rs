@@ -656,6 +656,9 @@ pub struct CatalogType {
     /// keep online — the constraint that actually decides a loadout.
     pub draw: Option<f64>,
     pub max_health: Option<f64>,
+    /// The ambits its weapons hit; "own" is whichever one it stands in (the
+    /// chain's local bit). Empty for a type with no weapon.
+    pub hits: Vec<String>,
 }
 
 /// Decode the chain's ambit bitmask (Water=2, Land=4, Air=8, Space=16).
@@ -687,7 +690,13 @@ pub fn catalog() -> Vec<CatalogType> {
             if ambits.is_empty() {
                 return None; // nowhere to put it
             }
+            let reach = t.primary_weapon_ambits.unwrap_or(0) | t.secondary_weapon_ambits.unwrap_or(0);
+            let mut hits = ambits_of(reach);
+            if reach & 32 != 0 {
+                hits.push("own".into());
+            }
             Some(CatalogType {
+                hits,
                 one_per_player: ONE_PER_PLAYER.contains(&t.name.as_str()),
                 name: t.name.clone(),
                 target,

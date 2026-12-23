@@ -29,11 +29,11 @@
   var AMBITS = ['space', 'air', 'land', 'water'];
   var NAME = { space: 'Space', air: 'Air', land: 'Land', water: 'Water' };
   var TERMINAL = { attackerDefeated: 1, attackerRetreated: 1, raidSuccessful: 1, demilitarized: 1 };
-  var BLOCK_S = 5.3;            // seconds per block: measured (Rust energy_card::BLOCK_SECS, game_stats); boards drew 5.9
+  function blockS() { return window.StructsUnits.blockSecs(); } // seconds per block, measured (Rust chain_clock)
   var RUNS = 20;                // the readout's odds are "n of 20"
   var SEP = ' · ';
   var NB = ' ';            // no-break space inside "5 → 0"
-  var RESPONSE_SCAN_BLOCKS = 3; // Response scans every 20 s (auto_response.rs), ~3.4 blocks
+  var RESPONSE_LOOK_BLOCKS = 3; // Response looks at a raid every 3 blocks (auto_response.rs raid_pace_ms)
 
   var ctx = null;
   var doc = document;
@@ -604,7 +604,7 @@
   }
 
   // ── Time words (DESIGN §8c "A wait in time") ──────────────────────────────
-  function secs(blocks) { return Math.max(0, Math.round(blocks * BLOCK_S)); }
+  function secs(blocks) { return Math.max(0, Math.round(blocks * blockS())); }
   function halfMin(s) { var m = Math.round(s / 30) / 2; return m % 1 ? m.toFixed(1) : String(m); }
   function waitOne(blocks) { var s = secs(blocks); return s < 60 ? '~' + s + ' s' : '~' + halfMin(s) + ' min'; }
   function waitRange(a, b) {
@@ -635,7 +635,7 @@
   }
   function simSeat(seat) { return seat === 'defender' ? 'defender' : 'attacker'; }
   function simOpts(sn, seat, extra) {
-    var o = { runs: RUNS, seed: seedOf(sn), seat: simSeat(seat), block_secs: BLOCK_S };
+    var o = { runs: RUNS, seed: seedOf(sn), seat: simSeat(seat), block_secs: blockS() };
     if (ext.prices) o.prices = ext.prices;
     if (seat === 'commander' && ext.rate) o.hash_rate = ext.rate;
     if (seat === 'defender') {
@@ -691,7 +691,7 @@
     var age = h - start;
     var out = { start: start, h: h, age: age, range: range, d: E.difficulty(age, range), done: null };
     if (seat === 'commander' && ext.rate) {
-      out.done = (o && o.proof && o.proof.done) || E.doneRange({ shield: range, clock_start: start, from: h + 1, hash_rate: ext.rate, block_secs: BLOCK_S });
+      out.done = (o && o.proof && o.proof.done) || E.doneRange({ shield: range, clock_start: start, from: h + 1, hash_rate: ext.rate, block_secs: blockS() });
     }
     return out;
   }
@@ -790,7 +790,7 @@
     if (ready != null && ready > height()) bits.push('at ' + commas(ready) + SEP + 'in ' + waitOne(ready - height()));
     var R = ext.response;
     var auto = !!(R && R.on && R.autonomy === 'auto');
-    if (auto) bits.push('or Response fires it by ~' + commas(Math.max(ready || height(), height()) + RESPONSE_SCAN_BLOCKS));
+    if (auto) bits.push('or Response fires it by ~' + commas(Math.max(ready || height(), height()) + RESPONSE_LOOK_BLOCKS));
     bits.push(hAfter === 0 && target === cs ? 'ends the raid' : 'lands ' + o.n + NB + '→' + NB + after.n + ' of ' + after.of);
     bits.push('Net ~' + grams(net));
     return {

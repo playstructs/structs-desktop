@@ -96,6 +96,14 @@ jobs:
         working-directory: ${{ env.PROJECT_DIR }}
         run: npm run sync
 
+      # Plain Node and jsdom: the same on every platform, so once is enough.
+      - name: Run front-end tests
+        if: matrix.platform == 'ubuntu-22.04'
+        working-directory: ${{ env.PROJECT_DIR }}/scripts/harness-tests
+        run: |
+          npm ci
+          npm run test:all
+
       - name: Check Rust compilation
         working-directory: ${{ env.PROJECT_DIR }}/src-tauri
         run: cargo check

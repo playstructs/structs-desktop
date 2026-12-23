@@ -121,11 +121,11 @@ mod tests {
         // A Decks window alone: the Console's own window, where the Decks window was.
         let only=carry_retired(vec![at("console-decks","decks/saved/night-watch")]);
         assert_eq!(only.len(),1);
-        assert_eq!((only[0].label.as_str(),only[0].route.as_str(),only[0].x,only[0].width),("console","armada",10,800));
+        assert_eq!((only[0].label.as_str(),only[0].route.as_str(),only[0].x,only[0].width),("console",DEFAULT_ROOM,10,800));
         // Beside the Console's own window it is dropped; the others keep their order.
         assert_eq!(seen(vec![at("console-decks","decks"),at("console","energy/vault"),at("console-lab","lab/stats")]),[pair("console","energy/vault"),pair("console-lab","lab/stats")]);
         // A window still in use that was left on a Decks route opens the default room.
-        assert_eq!(seen(vec![at("console","decks/library"),at("console-comms","comms")]),[pair("console","armada"),pair("console-comms","comms")]);
+        assert_eq!(seen(vec![at("console","decks/library"),at("console-comms","comms")]),[pair("console",DEFAULT_ROOM),pair("console-comms","comms")]);
         // What is carried is a layout the Console accepts; one with no Decks in it is untouched.
         for windows in [vec![at("console-decks","decks")],vec![at("console","decks/x"),at("console-decks","decks")]]{
             assert!(validate(&Layout{name:"War".into(),windows:carry_retired(windows)}).is_ok());

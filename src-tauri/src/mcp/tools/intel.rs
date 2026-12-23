@@ -1297,7 +1297,7 @@ fn query_buildable() -> Vec<Content> {
         let blocks = gs.blocks_until_charge(8);
         out.push_str(&format!(
             "Need 8 charge to build — ready in ~{}s ({} blocks)\n\n",
-            blocks * 6,
+            (blocks as f64 * crate::chain_clock::block_secs()).ceil(),
             blocks
         ));
     }
@@ -1633,7 +1633,7 @@ fn query_timeline(registry: &Arc<TaskRegistry>, args: &Value) -> Vec<Content> {
             snap.difficulty_target,
             snap.estimated_hashrate,
         );
-        let eta_seconds = blocks_remaining * 6; // ~6s/block
+        let eta_seconds = (blocks_remaining as f64 * crate::chain_clock::block_secs()).round() as u64;
 
         let eta_str = if eta_seconds < 60 {
             format!("~{}s", eta_seconds)
@@ -1654,7 +1654,7 @@ fn query_timeline(registry: &Arc<TaskRegistry>, args: &Value) -> Vec<Content> {
 
 fn estimate_blocks_remaining_simple(current_age: u64, difficulty_target: u64, hashrate: f64) -> u64 {
     use crate::hasher::difficulty::calculate_difficulty;
-    let block_time_ms = 6000.0; // ~6s/block
+    let block_time_ms = crate::chain_clock::block_ms();
     let hr = if hashrate > 0.0 { hashrate } else { 20000.0 };
     let mut cumulative = 0.0f64;
     let mut blocks = 0u64;
@@ -2553,7 +2553,7 @@ async fn query_is_active(client: &CosmosClient, args: &Value) -> Vec<Content> {
             match last {
                 Some(last) if current_block > 0 => {
                     let ago = current_block.saturating_sub(last);
-                    let secs = ago * 6;
+                    let secs = (crate::chain_clock::ms_since(last, current_block) / 1000.0).round() as u64;
                     let hint = if ago <= 5 {
                         "very recently active — likely ONLINE & watching"
                     } else if ago <= 50 {
@@ -2659,7 +2659,7 @@ async fn query_metric_trend(client: &CosmosClient, args: &Value) -> Vec<Content>
     let now = chrono::Utc::now().timestamp();
     let series = match client
         .guild
-        .stat_range_by_object(&metric, &object, 1, now - window * 6, now)
+        .stat_range_by_object(&metric, &object, 1, now - (window as f64 * crate::chain_clock::block_secs()).ceil() as i64, now)
         .await
     {
         Ok(page) => page.items,
@@ -2713,7 +2713,7 @@ async fn trend_slope(
     let now = chrono::Utc::now().timestamp();
     let page = client
         .guild
-        .stat_range_by_object(metric, object_key, 1, now - window_blocks * 6, now)
+        .stat_range_by_object(metric, object_key, 1, now - (window_blocks as f64 * crate::chain_clock::block_secs()).ceil() as i64, now)
         .await?;
     let values: Vec<f64> = page
         .items

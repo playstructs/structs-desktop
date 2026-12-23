@@ -542,6 +542,7 @@ pub async fn sync_game_state(
             gs.current_block_height = live;
         }
     }
+    crate::chain_clock::note(GAME_STATE.read().map(|g| g.current_block_height).unwrap_or(0));
     if account_changed {
         crate::mcp::virtual_players::rescope_to_current();
     }
@@ -703,7 +704,7 @@ pub fn set_sync_interval(ms: u64) {
 /// loop gating), and it used to move only when the game window's ~10 s state
 /// push landed — so every battery stepped in ten-second lurches and a loop
 /// could judge charge against a head up to two blocks stale. The heartbeat
-/// is per block (~5 s); this keeps the head on it.
+/// is per block; this keeps the head on it.
 pub fn note_block(height: u64) {
     if height == 0 {
         return;
@@ -711,8 +712,11 @@ pub fn note_block(height: u64) {
     if let Ok(mut gs) = GAME_STATE.write() {
         if height > gs.current_block_height {
             gs.current_block_height = height;
+        } else {
+            return;
         }
     }
+    crate::chain_clock::note(height);
 }
 
 pub fn current_sync_interval_ms() -> u64 {

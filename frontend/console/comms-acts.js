@@ -6,7 +6,7 @@
   const K = window.Kit, S = window.ConsoleServices, Shell = window.Shell;
   const { PLAYER_ID, css, el1, gUnit, hub, idText, inp, menuMemo, nameOf, pp, say, sideTone } = window.Comms;
   /* A length of time a renter can add up: minutes under an hour, hours and minutes under a day (1 H 28 MIN), then
-     K.span. Rentals are counted at the chain's 5.28 s a block, so a card and its ticket agree. */
+     K.span. Rentals are counted at the chain's measured block time, so a card and its ticket agree. */
   function span(secs) {
     const t = Math.max(0, Math.round(Number(secs) || 0));
     if (t < 60) return t + ' S';
@@ -14,16 +14,16 @@
     if (t < 86400) { const h = Math.floor(t / 3600), m = Math.round((t % 3600) / 60); return m === 60 ? (h + 1) + ' H' : m ? h + ' H ' + m + ' MIN' : h + ' H'; }
     return K.span(t);
   }
-  const lasts = (blocks, secs) => (Number(blocks) > 0 ? span(Number(blocks) * (secs || blockSecs)) : '—');
+  const lasts = (blocks, secs) => (Number(blocks) > 0 ? span(Number(blocks) * (secs || blockSecs())) : '—');
 
   /* ── E: what a message lets you sign, in place ─────────────────────────────────────────────────────────────────
      A rental after RENT (renew, set power, end), the seller's LET <NAME> RENT on a guild-only offer, a person's
      ADD POWER / SEND / INVITE, a rank bought from a guild card. Every act signs through Shell.ticket over the
      conversation; nothing here navigates away. */
   const ES = {};
-  const blockSecs = 5.28;
+  const blockSecs = () => window.StructsUnits.blockSecs();
   /* One length of time for a rental, the cards' (hours and minutes), so a card and its ticket add up. */
-  ES.lasts = (blocks, secs) => lasts(blocks, secs || blockSecs);
+  ES.lasts = (blocks, secs) => lasts(blocks, secs || blockSecs());
   ES.blockSecs = blockSecs;
   /* An agreement's cost: capacity (mW) × blocks × rate (base units per mW per block), exact. */
   ES.cost = (terms, blocks) => { try { return window.EnergyMath ? BigInt(window.EnergyMath.cost(terms.capacity, blocks, terms.rate)) : BigInt(String(terms.capacity)) * BigInt(blocks) * BigInt(String(terms.rate)); } catch (e) { return null; } };
@@ -430,6 +430,6 @@
     return Shell.ticket({ title, rows, verb: q.member ? 'BUY RANK' : 'BUY IN',
       sign: async () => { const r = await S.guildRankPurchase({ guildId: gid, operator: me, quote: q }); return { message: r && r.tx && r.tx !== '(pending)' ? 'SENT · ' + String(r.tx).slice(0, 12) : 'SENT' }; } });
   };
-  ES.span = span; ES.BLOCK_SECS = blockSecs;
+  ES.span = span;
   window.CommsActs = ES;
 })();

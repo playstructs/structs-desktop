@@ -40,7 +40,7 @@ use crate::mcp::tools::format::ambit_bit;
 const AMBITS: [&str; 4] = ["space", "air", "land", "water"];
 
 fn secs_per_block() -> f64 {
-    crate::hasher::difficulty::ESTIMATED_BLOCK_TIME_MS / 1000.0
+    crate::chain_clock::block_secs()
 }
 
 /// The chain head the app knows: the game clock or the snapshot, whichever is newer.
@@ -241,10 +241,10 @@ fn online(s: &Snapshot, sid: &str) -> bool {
 /// `PlayerCache.IsOnline`: online while `load + structsLoad ≤ capacity + the
 /// station's connection share`. `None` when the reading lacks a field (the
 /// caller then keeps the old assumption that the player is online).
-fn player_online(s: &Snapshot, pid: &str) -> Option<bool> {
+pub(crate) fn player_online(s: &Snapshot, pid: &str) -> Option<bool> {
     let row = s.player_row(pid)?;
     let sub = s_of(row, "substationId");
-    let share = if sub.is_empty() { Some(0) } else { s.grid_attr(sub, "connectionCapacity") };
+    let share = if sub.is_empty() { Some(0) } else { s.grid_value(sub, "connectionCapacity") };
     let (cap, load, sload) = (s.grid_attr(pid, "capacity")?, s.grid_attr(pid, "load")?, s.grid_attr(pid, "structsLoad")?);
     Some(load as u128 + sload as u128 <= cap as u128 + share? as u128)
 }
@@ -267,7 +267,7 @@ fn planet_of(s: &Snapshot, r: &StructRow) -> String {
 
 /// A fleet on station: the row says `onStation`, or (no status) it stands at
 /// its owner's home planet.
-fn on_station(s: &Snapshot, fid: &str) -> bool {
+pub(crate) fn on_station(s: &Snapshot, fid: &str) -> bool {
     let Some(f) = s.fleet_row(fid) else { return false };
     match s_of(f, "status") {
         "onStation" => true,
@@ -287,7 +287,7 @@ fn on_station(s: &Snapshot, fid: &str) -> bool {
 /// With one place a planet (capacity 1 + locationListExtra) that is the only
 /// visitor. `(heads, known)`: more than one candidate with no pointers to tell
 /// them apart are all returned, `known = false`.
-fn visitor_heads(s: &Snapshot, planet_id: &str) -> (Vec<String>, bool) {
+pub(crate) fn visitor_heads(s: &Snapshot, planet_id: &str) -> (Vec<String>, bool) {
     let visitors: Vec<String> = s.fleets_at(planet_id).into_iter().filter(|f| !on_station(s, f)).collect();
     let start = s.planet_row(planet_id).map(|p| s_of(p, "locationListStart").to_string()).unwrap_or_default();
     if !start.is_empty() && visitors.contains(&start) {

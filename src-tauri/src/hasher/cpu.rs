@@ -180,6 +180,7 @@ pub fn run_cpu_hash(handle: Arc<TaskHandle>, app_handle: tauri::AppHandle) {
                 };
 
                 loop {
+                    crate::hasher::pause::stand(&handle);
                     if handle.is_cancelled() || found.load(Ordering::Relaxed) {
                         break;
                     }

@@ -263,7 +263,7 @@ const HOLDING_SUFFIX: &str = " holding";
 pub fn is_hold_refusal(err: &str) -> bool {
     err.ends_with(&format!(" not sent · {PAUSED_WORDS}"))
         || err.ends_with(" not sent · dropped by a hold")
-        || (err.contains(" not sent · Order ") && err.ends_with(HOLDING_SUFFIX))
+        || (err.contains(" not sent · Order ") && (err.ends_with(HOLDING_SUFFIX) || err.contains(crate::mcp::order_players::OFF_MARK)))
 }
 
 /// The act's own refusal words: `Guard 5-9021 not sent · signer paused`.
@@ -277,10 +277,13 @@ pub fn paused_refusal(action: &str, payload: &Value) -> Option<String> {
 }
 
 /// Why a write under `context` belongs to a held Order (`Order Raid
-/// holding`), if it does.
+/// holding`) or to one its player sits out (`Order Raid off for 1-9`).
 fn held_why(context: &str) -> Option<String> {
     let o = order_of_context(context)?;
-    is_held(o.id).then(|| format!("Order {}{HOLDING_SUFFIX}", o.name))
+    if is_held(o.id) {
+        return Some(format!("Order {}{HOLDING_SUFFIX}", o.name));
+    }
+    crate::mcp::order_players::off_why(context)
 }
 
 /// `Some(words)` when `context` belongs to a held Order: refuse this write.
@@ -529,7 +532,7 @@ pub fn context_in(held: &[String], context: &str) -> bool {
     order_of_context(context).is_some_and(|o| held.iter().any(|h| h == o.id))
 }
 
-fn notify(reason: &'static str) {
+pub(crate) fn notify(reason: &'static str) {
     if let Some(app) = APP.get() {
         let _ = crate::mcp::events::emit(app, crate::mcp::events::AppEvent::OrdersChanged { reason });
     }
@@ -697,6 +700,29 @@ pub fn resume(ids: Option<Vec<String>>, by: Actor) -> Value {
         notify("resume");
     }
     json!({ "resumed": resumed, "resume_n": resume_n })
+}
+
+/// Switch these Orders on for a group (`order_players`): a held one resumes,
+/// one that is off goes on. Patrol without a guild stays as it is.
+pub(crate) fn wake(ids: &[&'static str], by: Actor) {
+    if cfg!(test) || ids.is_empty() {
+        return;
+    }
+    let held: Vec<String> = ids.iter().filter(|id| is_held(id)).map(|id| id.to_string()).collect();
+    if !held.is_empty() {
+        resume(Some(held), by);
+    }
+    for id in ids.iter().filter(|id| !switch_on(id)) {
+        set_switch(id, true, None);
+    }
+}
+
+/// Undo of [`wake`]: off again.
+pub(crate) fn sleep(ids: &[&'static str], by: Actor) {
+    if cfg!(test) || ids.is_empty() {
+        return;
+    }
+    let _ = hold(&HoldScope::Ids(ids.iter().map(|s| s.to_string()).collect()), by);
 }
 
 /// Pause or resume both signers. Returns `{paused}`.
