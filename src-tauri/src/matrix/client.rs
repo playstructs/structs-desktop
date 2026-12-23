@@ -713,6 +713,36 @@ mod pin_tests {
         assert!(disputed_aliases(rooms[2..].iter().copied()).is_empty());
     }
 
+    /* `#sn-corp` is how the channel is written on screen, and an agent told to
+     * read it got M_INVALID_PARAM back from the directory. */
+    #[test]
+    fn a_short_channel_name_finds_the_room_we_are_in() {
+        let rooms = [
+            ("#sn-corp:matrix.beta.playstructs.com", "!sn"),
+            ("#helpers:matrix.beta.playstructs.com", "!helpers"),
+            ("#lobby:matrix.crab.la", "!crab"),
+            ("#lobby:matrix.crew.oh.energy", "!crew"),
+        ];
+        let find = |name: &str| by_localpart(rooms.iter().copied(), name);
+        assert_eq!(find("sn-corp"), Ok(Some("!sn".to_string())));
+        assert_eq!(find("SN-Corp"), Ok(Some("!sn".to_string())));
+        assert_eq!(find("help"), Ok(None), "a whole name, never the start of one");
+        // Two guilds each have a lobby: say so, never pick one to post in.
+        let both = find("lobby").unwrap_err();
+        assert!(both.contains("#lobby:matrix.crab.la") && both.contains("#lobby:matrix.crew.oh.energy"), "{both}");
+    }
+
+    #[test]
+    fn a_short_channel_name_is_asked_of_our_server_then_the_shared_one() {
+        assert_eq!(
+            short_alias_candidates("help", "matrix.crew.oh.energy", Some("matrix.beta.playstructs.com")),
+            vec!["#help:matrix.crew.oh.energy".to_string(), "#help:matrix.beta.playstructs.com".to_string()]
+        );
+        // A player on the shared server is not sent there twice.
+        assert_eq!(short_alias_candidates("help", "s", Some("s")), vec!["#help:s".to_string()]);
+        assert_eq!(short_alias_candidates("help", "s", None), vec!["#help:s".to_string()]);
+    }
+
     /* A rate-limited send waits its turn; it is not dropped.
      *
      * The wait is read back off the very message `matrix_error` writes, so
@@ -5974,6 +6004,68 @@ pub async fn room_id_for_alias(session: &Session, alias: &str) -> Result<Option<
         Err(e) if alias_not_found(&e) => Ok(None),
         Err(e) => Err(e),
     }
+}
+
+/// The room a `#name` means to the person who typed it.
+///
+/// A full alias (`#help:server`) is looked up as it is. The short form is how
+/// channels are written everywhere people see them, and the directory refuses
+/// it outright (M_INVALID_PARAM), so it is settled here: a room we are in that
+/// carries the name, then our own homeserver, then the server the shared
+/// channels live on. A name two of our rooms share is refused with both full
+/// aliases, because a guess would post to the wrong guild.
+pub async fn resolve_alias(guild_id: &str, session: &Session, alias: &str) -> Result<Option<String>, String> {
+    let alias = alias.trim();
+    if super::rooms::server_of(alias).is_some() {
+        return room_id_for_alias(session, alias).await;
+    }
+    let local = alias.trim_start_matches('#');
+    if local.is_empty() {
+        return Err("a channel needs a name after the #".into());
+    }
+    let rooms = rooms_of(guild_id);
+    let ours = rooms
+        .iter()
+        .filter(|r| r.joined && !r.superseded)
+        .filter_map(|r| Some((r.canonical_alias.as_deref()?, r.room_id.as_str())));
+    if let Some(id) = by_localpart(ours, local)? {
+        return Ok(Some(id));
+    }
+    for full in short_alias_candidates(local, &own_server(session), super::directory::server_name_for_guild(HOME_GUILD).as_deref()) {
+        if let Some(id) = room_id_for_alias(session, &full).await? {
+            return Ok(Some(id));
+        }
+    }
+    Ok(None)
+}
+
+/// The one room, of `(alias, room id)` pairs, whose alias has this localpart.
+/// `Err` names the full aliases when several do. Whole localparts only:
+/// `#help` is not `#helpers`.
+fn by_localpart<'a>(rooms: impl Iterator<Item = (&'a str, &'a str)>, local: &str) -> Result<Option<String>, String> {
+    let hits: Vec<(&str, &str)> = rooms
+        .filter(|(a, _)| alias_localpart_of(a).is_some_and(|l| l.eq_ignore_ascii_case(local)))
+        .collect();
+    match hits.as_slice() {
+        [] => Ok(None),
+        [(_, id)] => Ok(Some(id.to_string())),
+        many => {
+            let names: Vec<&str> = many.iter().map(|(a, _)| *a).collect();
+            Err(format!("#{local} is more than one channel: {}. Use the full one", names.join(", ")))
+        }
+    }
+}
+
+/// Where a short name is looked up once no joined room has it, in order.
+fn short_alias_candidates(local: &str, own: &str, home: Option<&str>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for server in [Some(own), home].into_iter().flatten().filter(|s| !s.is_empty()) {
+        let full = format!("#{local}:{server}");
+        if !out.contains(&full) {
+            out.push(full);
+        }
+    }
+    out
 }
 
 /// Which room the directory says an alias belongs to, for aliases more than

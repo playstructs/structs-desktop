@@ -11,7 +11,8 @@ verified, then a short report.
 
 1. **CHECK.** `structs_dashboard`. It shows the player's state, power,
    structs, fleet, running hash tasks, resources, running tasks and unread
-   Comms messages. Then `structs_board` (no arguments): the status verdict
+   Comms messages (`structs_comms {command:"rooms"}` says where, then
+   `{command:"read", room:"#sn-corp"}`; answer with `send` or `reply`). Then `structs_board` (no arguments): the status verdict
    (OK · Degraded · Stopped), **Needs you** (the count, then each row with the
    room that answers it) and the Orders by room. A Needs-you row is something
    waiting on the player: a raid on us, an advise plan, a question, a join

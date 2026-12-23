@@ -2965,7 +2965,7 @@ async fn resolve_subject(guild_id: &str, session: &store::Session, s: &str) -> R
             .ok_or_else(|| "the work bus is switched off or unreachable".to_string());
     }
     if s.starts_with('#') {
-        return client::room_id_for_alias(session, s)
+        return client::resolve_alias(guild_id, session, s)
             .await?
             .ok_or_else(|| format!("no room called {s}"));
     }

@@ -27,7 +27,7 @@ use crate::matrix::{client, directory, store};
 #[derive(Debug, Deserialize, Default)]
 pub struct CommsParams {
     pub command: String,
-    /// Room id (`!…`), alias (`#…`), or `dm:<player id>`.
+    /// Room id (`!…`), alias (`#name` or `#name:server`), or `dm:<player id>`.
     #[serde(default)]
     pub room: Option<String>,
     /// A player id (`1-61`): the DM to send to, or the member to moderate.
@@ -88,7 +88,7 @@ async fn room_id(app: &tauri::AppHandle, key: &str, session: &store::Session, ro
         return dm_room(app, key, player).await;
     }
     if room.starts_with('#') {
-        return client::room_id_for_alias(session, room)
+        return client::resolve_alias(key, session, room)
             .await?
             .ok_or_else(|| format!("no room is called {room}"));
     }
@@ -151,6 +151,8 @@ fn room_row(r: &client::Room) -> Value {
         "members": r.members,
         "joined": r.joined,
         "invited": r.invited,
+        "unread": r.unread,
+        "mentions_me": r.mention,
         "muted": r.muted,
     })
 }
