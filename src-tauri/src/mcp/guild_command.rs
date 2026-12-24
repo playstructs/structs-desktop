@@ -2209,7 +2209,7 @@ mod tests {
     #[test]
     fn priority_orders_ahead_of_pay() {
         use crate::mcp::crew_work::{order_tasks_ranked, CrewTask};
-        let task = |obj: &str, owner: &str, t: TaskType| CrewTask { object_id: obj.into(), owner_player: owner.into(), task: t, block_start: 100, difficulty_target: 28_000, planet_id: None };
+        let task = |obj: &str, owner: &str, t: TaskType| CrewTask { object_id: obj.into(), owner_player: owner.into(), task: t, block_start: 100, planet_id: None };
         let mut tasks = vec![task("5-1", "1-195", TaskType::Refine), task("5-2", "1-3368", TaskType::Refine), task("5-3", "1-640", TaskType::Refine), task("5-4", "1-3390", TaskType::Mine)];
         // Vesk pays 1 α per difficulty, nobody else does.
         let mut rates = std::collections::HashMap::new();

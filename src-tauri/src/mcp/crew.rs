@@ -1392,10 +1392,6 @@ pub async fn crew_links(registry: tauri::State<'_, std::sync::Arc<crate::hasher:
         "bus": crate::mcp::crew_submit::stats(),
         "rates": crate::mcp::crew_pay::terms_on_bus(),
         "pherals": crate::mcp::crew_submit::pherals(),
-        // Two thresholds, deliberately: what we grind for others, and what
-        // the harvest loop grinds for us.
-        "crew_threshold": crate::mcp::crew_work::get().difficulty_threshold,
-        "own_threshold": crate::mcp::auto_harvest::get().difficulty_threshold,
         // What the loop last saw. Without this, a crew that is working
         // perfectly and a crew nobody has opened their work to look identical
         // — both are simply "0 finished".

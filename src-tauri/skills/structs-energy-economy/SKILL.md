@@ -1,7 +1,7 @@
 ---
 name: structs-energy-economy
-description: "Structs power and economy: the online rule, milliwatt units, the mine → refine → Alpha → infuse flywheel, substations and the v0.23 per-connection cap, the energy market (rates are per milliwatt), and the infra and infuse commands. Load when power is tight or offline, when deciding what to do with Alpha, before renting or selling energy, or before touching allocations and substations."
-chain: v0.23.0
+description: "Structs power and economy: the online rule, milliwatt units, the mine → refine → Alpha → infuse flywheel, substations and the v0.23 per-connection cap, the energy market (what a rate buys, closing and recovery), and the infra and infuse commands. Load when power is tight or offline, when deciding what to do with Alpha, before renting or selling energy, or before touching allocations and substations."
+chain: v0.24.0
 ---
 
 # Energy and economy
@@ -43,8 +43,8 @@ Before building: `structs_intel {query:"power_forecast", args:{struct_type:"Ore 
 
 mine → refine → Alpha → infuse → more capacity → more structs.
 
-1. Mining and refining run as proofs (see `structs-proof-of-work`); the harvest
-   loop completes them when cheap.
+1. Mining and refining go one step a day: three days to an ore, six to a gram
+   (see `structs-proof-of-work`); the harvest loop takes the steps.
 2. Refine promptly: stored ore is what a raid seizes; Alpha is safe.
 3. Infuse surplus Alpha into a reactor to grow your **own** capacity. Keep a
    reserve. The primary's **Infuse** Order:
@@ -97,11 +97,18 @@ connected players offline. The preview names them; it applies only with
    owner reputation, and substation locality.
 5. Output: rent / don't rent, the provider, the expected cost.
 
-Rates are priced **per milliwatt per block**. To sell, a player needs a
+A provider's rate buys `rate_capacity` milliwatts for one block, and a rental is
+a whole number of those (1 mW on every provider older than v0.24). Divide the
+rate by it before comparing two offers. To sell, a player needs a
 provider on a substation they control:
 `structs_action {action:"provider", args:{op:"list"}}`, then `withdraw`,
 `capacity_min`/`capacity_max`/`duration_min`/`duration_max` `{value}`,
 `access {policy:"open"|"guild"|"closed"}` or `delete`.
+
+`delete` closes 32 agreements at a time: with more, run it again until the
+provider is gone. From the first one the provider is **closing**: no new
+rentals, extensions or changes of power, and it cannot be undone. If its
+balance could not all be paid out, `recover` collects the rest.
 
 ## Rules of thumb
 
@@ -116,4 +123,4 @@ provider on a substation they control:
   may have landed.
 
 Substation depreciation (maintenance debt burned as Alpha) is a proposed design,
-not a rule of chain v0.23.0. Do not plan around it.
+not a rule of chain v0.24.0. Do not plan around it.

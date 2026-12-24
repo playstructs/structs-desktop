@@ -72,11 +72,15 @@ fn line(f: &Forecast) -> String {
     };
     let what = match f.kind {
         Kind::Charge => format!("{} reaches {} charge for {}", f.subject, f.range, f.label),
-        Kind::Raid => format!("raid on {} (shield {})", f.subject, f.range),
+        Kind::Raid => format!("raid on {} (range {})", f.subject, f.range),
+        Kind::Mine | Kind::Refine => format!("{} {} ({}), today's step", f.label, f.subject, f.owner),
         _ => format!("{} {} ({}), range {}", f.label, f.subject, f.owner, f.range),
     };
     let diff = match (f.kind, f.difficulty_now) {
         (Kind::Charge, _) => String::new(),
+        // A daily step has one price.
+        (Kind::Mine | Kind::Refine, _) if f.anchor > 0 => format!(" · switched on at {}", f.anchor),
+        (Kind::Mine | Kind::Refine, _) => " · not switched on".into(),
         (_, Some(d)) => format!(" · needs {d} zeros now, aim {}", f.target),
         (_, None) => format!(" · anchor {} not yet reached", f.anchor),
     };
@@ -180,10 +184,7 @@ pub fn render(now: &Now, limit: usize, kinds: Option<&[String]>) -> String {
         out.push_str(&format!("  … {} more (raise `limit`, or narrow with `kinds`/`within`)\n", shown.len() - limit));
     }
     if !now.projections.is_empty() {
-        out.push_str(&format!(
-            "\nPlanet runs at aim {} (each proof completing the moment it ripens; real runs are later, never earlier; raid pauses not modelled):\n",
-            now.projections[0].aim
-        ));
+        out.push_str("\nPlanet runs (every day's steps earned: 3 days an ore, 6 days an Alpha; real runs are later by any day missed):\n");
         for p in now.projections.iter().take(limit) {
             out.push_str(&projection_line(p, now.earliest_execution));
             out.push('\n');
@@ -220,7 +221,7 @@ fn projection_line(p: &crate::mirror::project::Projection, exec: u64) -> String 
     match (&p.drained_at, &p.stalled) {
         (Some(h), _) => s.push_str(&format!("; explore-ready {}", at(*h, exec))),
         (None, Some(r)) => s.push_str(&format!("; stalls: {} — {}", r.rule, r.detail)),
-        (None, None) => s.push_str("; not drained within the projection"),
+        (None, None) => s.push_str("; not drained in ten years"),
     }
     s
 }
@@ -234,11 +235,9 @@ pub async fn intel(client: &crate::mcp::cosmos_client::CosmosClient, args: &Valu
     let target = args
         .get("target")
         .and_then(|v| v.as_u64())
-        .unwrap_or_else(|| crate::mcp::auto_harvest::get().difficulty_threshold);
+        .unwrap_or_else(|| crate::mcp::auto_build::get().complete_difficulty);
     let opts = Options {
         target,
-        // Asked for no level: each at Harvest's own.
-        ore: args.get("target").is_none().then(|| crate::mcp::auto_harvest::get().aims()),
         within: args.get("within").and_then(|v| v.as_u64()),
         project: args.get("project").and_then(|v| v.as_bool()).unwrap_or(false),
         verify: args.get("verify").and_then(|v| v.as_bool()).unwrap_or(false),
@@ -251,7 +250,7 @@ pub async fn intel(client: &crate::mcp::cosmos_client::CosmosClient, args: &Valu
     }
 }
 
-/// `structs_intel {query:"backtest", args:{player?|players?|team?, blocks_back?, aim?}}`.
+/// `structs_intel {query:"backtest", args:{player?|players?|team?, blocks_back?}}`.
 pub async fn backtest_intel(args: &Value) -> String {
     let owners = match owners(args) {
         Ok(Some(o)) => o,
@@ -261,8 +260,7 @@ pub async fn backtest_intel(args: &Value) -> String {
     if owners.len() > 20 {
         return format!("backtest: {} players is too many (each is ~6 pinned historical reads); give up to 20", owners.len());
     }
-    let back = args.get("blocks_back").and_then(|v| v.as_u64()).unwrap_or(20_000);
-    let aim = args.get("aim").and_then(|v| v.as_u64()).unwrap_or_else(|| crate::mcp::auto_harvest::get().difficulty_threshold);
+    let back = args.get("blocks_back").and_then(|v| v.as_u64()).unwrap_or(400_000);
     let types = match crate::game_state::GAME_STATE.read() {
         Ok(gs) => crate::mirror::world::types_from_game_state(&gs),
         Err(_) => return "backtest: game state unavailable".into(),
@@ -272,22 +270,15 @@ pub async fn backtest_intel(args: &Value) -> String {
         "Backtest — each planet rebuilt from chain reads pinned {back} blocks ago, projected forward, and compared with the ore that actually left the ground since\n"
     );
     for p in owners {
-        match crate::mirror::backtest::run(&client, &p, back, aim, types.clone()).await {
+        match crate::mirror::backtest::run(&client, &p, back, types.clone()).await {
             Ok(b) => out.push_str(&format!(
-                "  {p} on {}: {} → {} buried, {} mined (aim {} projected {}); mine clock {} → {}: {}\n",
+                "  {p} on {}: {} → {} buried, {} mined, {} with no day missed: {}\n",
                 b.planet,
                 b.buried_then,
                 b.buried_now,
                 b.actual_mines,
-                b.aim,
-                b.at_aim,
-                b.clock_then,
-                b.clock_now,
-                match b.clock_rule_held {
-                    Some(true) => "agrees with the mines",
-                    Some(false) => "DISAGREES with the mines — the mirror's clock model is wrong here",
-                    None => "a raid touched the planet; not judged",
-                }
+                b.projected,
+                if b.rule_held { "within the rules" } else { "MORE than the rules allow — the mirror's model of a day is wrong here" }
             )),
             Err(e) => out.push_str(&format!("  {p}: {e}\n")),
         }
@@ -300,7 +291,7 @@ pub async fn chronicle_intel(args: &Value) -> String {
     let Some(planet) = args.get("planet_id").and_then(|p| p.as_str()) else {
         return "chronicle: give planet_id".into();
     };
-    let back = args.get("blocks_back").and_then(|v| v.as_u64()).unwrap_or(20_000);
+    let back = args.get("blocks_back").and_then(|v| v.as_u64()).unwrap_or(400_000);
     let samples = args.get("samples").and_then(|v| v.as_u64()).unwrap_or(24);
     let client = crate::mcp::cosmos_client::CosmosClient::new();
     match crate::mirror::chronicle::chronicle(&client, planet, back, samples).await {
@@ -360,7 +351,7 @@ pub async fn plan_approval(app: &tauri::AppHandle, args: &Value) -> String {
 /// Render design-lab outcomes. Pure.
 pub fn render_lab(outcomes: &[crate::mirror::lab::Outcome]) -> String {
     let mut out = String::from(
-        "Design lab — the current world played forward under each rule set (mechanical effect only: players complete each proof the moment it ripens; adaptation not modelled)\n",
+        "Design lab — the current world played forward under each rule set (mechanical effect only: every player earns every day's steps; adaptation not modelled)\n",
     );
     for o in outcomes {
         let alpha = crate::mcp::tools::format::grams(o.ualpha as i128);
@@ -380,14 +371,13 @@ pub fn render_lab(outcomes: &[crate::mirror::lab::Outcome]) -> String {
     out
 }
 
-/// `structs_intel {query:"lab", args:{scenarios?, aim?, player?|players?|team?}}`.
+/// `structs_intel {query:"lab", args:{scenarios?, player?|players?|team?}}`.
 pub fn lab_intel(args: &Value) -> String {
     let owners = match owners(args) {
         Ok(Some(o)) => o,
         Ok(None) => return "lab: give a scope (player, players or team) — a whole-galaxy lab run is not offered".into(),
         Err(e) => return e,
     };
-    let aim = args.get("aim").and_then(|v| v.as_u64()).unwrap_or_else(|| crate::mcp::auto_harvest::get().difficulty_threshold);
     let types = match crate::game_state::GAME_STATE.read() {
         Ok(gs) => crate::mirror::world::types_from_game_state(&gs),
         Err(_) => return "lab: game state unavailable".into(),
@@ -397,14 +387,15 @@ pub fn lab_intel(args: &Value) -> String {
         return "lab: no snapshot yet".into();
     };
     let tip = tip.max(world.provenance.as_ref().map(|p| p.height).unwrap_or(0));
+    let live = crate::mirror::project::Pace::live();
     let scenarios: Vec<crate::mirror::lab::Scenario> = match args.get("scenarios") {
         Some(v) => match serde_json::from_value(v.clone()) {
             Ok(s) => s,
-            Err(e) => return format!("lab: scenarios do not parse ({e}); each is {{name, aim, mine_range?, refine_range?}}"),
+            Err(e) => return format!("lab: scenarios do not parse ({e}); each is {{name, mine_steps?, refine_steps?}}"),
         },
-        None => crate::mirror::lab::default_scenarios(&world, aim),
+        None => crate::mirror::lab::default_scenarios(live),
     };
-    render_lab(&crate::mirror::lab::run(&world, tip, &owners, &scenarios))
+    render_lab(&crate::mirror::lab::run(&world, tip, &owners, &scenarios, live))
 }
 
 /// `structs_intel {query:"preview", args:{action, args}}`; with no action,
@@ -493,7 +484,7 @@ mod tests {
     fn now(forecasts: Vec<Forecast>) -> Now {
         Now {
             provenance: Provenance {
-                rules: "structsd v0.22.0",
+                rules: crate::mirror::rules::RULES,
                 height: 100,
                 min_height: 98,
                 coherent: false,

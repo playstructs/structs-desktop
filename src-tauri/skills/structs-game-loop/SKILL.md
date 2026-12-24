@@ -1,7 +1,7 @@
 ---
 name: structs-game-loop
 description: "One tick of Structs play (dashboard, assess, plan, execute, verify) and how to act on the player's behalf. Load at the start of any regular play session or before acting on the player's behalf."
-chain: v0.23.0
+chain: v0.24.0
 ---
 
 # One tick of play

@@ -481,10 +481,9 @@ pub async fn accept(
     let client = CosmosClient::new();
 
     // WHOSE is it? From the chain, never from the message.
-    let on_chain = object_view(&client, object, kind).await.map_err(|e| {
+    let owner = owner_of(&client, object, kind).await.map_err(|e| {
         if crate::mcp::perception::is_not_found(&e) { e } else { format!("{UNREAD}{e}") }
     })?;
-    let owner = on_chain.owner.clone();
     let signer = match signer_for(&owner, &primary) {
         Some(s) => s,
         // Not one of ours. The primary may still hold a hash grant on them —
@@ -500,19 +499,6 @@ pub async fn accept(
         }
     };
 
-    /* HOW HARD was it? Ours, or we refuse.
-     *
-     * A proof is only "valid" against a bar, and taking that number from the
-     * message would let a stranger set it to zero and have us sign anything.
-     * The bar is not stored anywhere: it is DERIVED from the struct type's
-     * difficulty RANGE (thousands of blocks) and the cycle's age. Those are
-     * two different numbers that both get called "difficulty", and handing
-     * the range to the check — as the first version of this did, and as the
-     * shipped verify path had done since it was written — demanded thousands
-     * of leading zeros and refused every real proof ever computed.
-     */
-    let (range, _planet) = task_view(&owner, object, kind, &on_chain)
-        .ok_or("cannot establish this task's difficulty range from our own state or the chain")?;
     /* Would the chain even take it? Asked BEFORE the nonce is checked and
      * long before a transaction is spent. The first live pass spent one
      * every two minutes being told "planet (2-29903) is empty, nothing to
@@ -521,13 +507,24 @@ pub async fn accept(
     if let Some(why) = crate::mirror::gate::blocked_now(kind, object) {
         return Err(format!("the chain would refuse it now ({why}); not submitted"));
     }
-    let at_block = crate::game_state::GAME_STATE.read().map(|g| g.current_block_height).unwrap_or(0);
-    let Some(proof) =
-        crate::matrix::work::verify_at(object, kind.as_str(), anchor, target, nonce, range, at_block)
-    else {
+    /* What was there to solve, and how hard? The chain says, never the
+     * message: a stranger's own bar could be set to nothing and have us sign
+     * anything. */
+    let job = match crate::hasher::job::read(&client, kind, object).await {
+        Ok(j) => j,
+        Err(crate::hasher::job::NoJob::Closed(w)) => return Err(format!("{object} has nothing to prove now ({w})")),
+        Err(crate::hasher::job::NoJob::Unread(e)) => return Err(format!("{UNREAD}{e}")),
+    };
+    if job.start != anchor {
+        return Err(format!("solved for the job opened at {anchor}; the chain is on {}", job.start));
+    }
+    if target.is_some_and(|t| kind == TaskType::Raid && job.planet_id.as_deref() != Some(t)) {
+        return Err(format!("{object} is raiding {}", job.planet_id.clone().unwrap_or_default()));
+    }
+    let Some(proof) = crate::matrix::work::verify(&job, nonce) else {
         return Err("that nonce does not solve this task".into());
     };
-    let bar = crate::matrix::work::required_zeros(anchor, range, at_block);
+    let bar = crate::hasher::work::difficulty(job.pricing.bits_at(job.start, job.height + 1).min(crate::hasher::work::OPENING_BITS));
 
     // One transaction per cycle, however many people answer.
     if crate::hasher::completion_in_flight(object) == Some(anchor) {
@@ -711,18 +708,10 @@ async fn submit(
     )
     .await;
     crate::hasher::clear_completion_in_flight(object);
-    // The chain restarted the planet's clock at inclusion: tell the local
-    // source of truth now, or the harvest loop re-nominates this rig against
-    // the consumed anchor and grinds a proof the chain then refuses.
-    if let (Ok(v), Some(planet)) = (&res, clock_planet.as_ref()) {
-        let height = v
-            .get("height")
-            .and_then(|h| h.as_u64().or_else(|| h.as_str().and_then(|s| s.parse().ok())))
-            .filter(|h| *h > 0)
-            .unwrap_or_else(|| {
-                crate::game_state::GAME_STATE.read().ok().map(|g| g.current_block_height).unwrap_or(0)
-            });
-        crate::mcp::perception::note_clock_restart(planet, kind, crate::mcp::types::Block::new(height));
+    // The chain switched the rig off and cleared the planet's clock: tell the
+    // local source of truth now, or the harvest loop sees the step still open.
+    if let (Ok(_), Some(planet)) = (&res, clock_planet.as_ref()) {
+        crate::mcp::perception::note_step_landed(planet, kind);
     }
     res.map(|v| {
         v.get("transactionHash")
@@ -733,79 +722,16 @@ async fn submit(
     })
 }
 
-/// What the chain says about the object: who owns it, what type it is, and
-/// which planet it stands on. One read, used for the owner AND as the
-/// fallback for the difficulty range.
-struct ObjectView {
-    owner: String,
-    type_id: Option<String>,
-    planet: Option<String>,
-}
-
-async fn object_view(client: &CosmosClient, object: &str, kind: TaskType) -> Result<ObjectView, String> {
+/// Who the chain says owns the object.
+async fn owner_of(client: &CosmosClient, object: &str, kind: TaskType) -> Result<String, String> {
     let (entity, cap) = if kind == TaskType::Raid { ("fleet", "Fleet") } else { ("struct", "Struct") };
     let v = client.entity(entity, object).await?;
-    let e = v.get(cap).cloned().unwrap_or(Value::Null);
-    let owner = e
-        .get("owner")
+    v.get(cap)
+        .and_then(|e| e.get("owner"))
         .and_then(|o| o.as_str())
         .filter(|o| !o.is_empty())
         .map(str::to_string)
-        .ok_or_else(|| format!("{object} has no owner on chain"))?;
-    let type_id = e.get("type").and_then(|t| t.as_str()).map(str::to_string);
-    let planet = match e.get("locationType").and_then(|t| t.as_str()) {
-        Some("planet") => e.get("locationId").and_then(|l| l.as_str()).map(str::to_string),
-        _ => None,
-    };
-    Ok(ObjectView { owner, type_id, planet })
-}
-
-/// The struct type's difficulty range for this kind of work, and the planet
-/// whose clock it runs on: from OUR view of the world first, and failing
-/// that from the type the chain just told us. `None` is a refusal, not a
-/// zero.
-///
-/// The fallback exists because a helper's snapshot and ours disagree all
-/// afternoon — their rig is ripe in theirs and offline, or unknown, in ours
-/// — and the first live run refused 34 valid proofs for want of a row we did
-/// not need: the range is a property of the TYPE, and the type was already
-/// in the reply that named the owner. The chain still judges the anchor.
-fn task_view(owner: &str, object: &str, kind: TaskType, on_chain: &ObjectView) -> Option<(u64, Option<String>)> {
-    if let Some(v) = local_task_view(owner, object, kind) {
-        return Some(v);
-    }
-    let type_id = on_chain.type_id.as_deref()?;
-    let gs = crate::game_state::GAME_STATE.read().ok()?;
-    let t = gs.struct_types.get(type_id)?;
-    let range = match kind {
-        TaskType::Mine => t.ore_mining_difficulty,
-        TaskType::Refine => t.ore_refining_difficulty,
-        TaskType::Build => t.build_difficulty,
-        TaskType::Raid => 0,
-    };
-    (range > 0).then(|| (range, on_chain.planet.clone()))
-}
-
-fn local_task_view(owner: &str, object: &str, kind: TaskType) -> Option<(u64, Option<String>)> {
-    if let Some(rows) = crate::mcp::perception::work_for_player(owner) {
-        for r in rows {
-            if r.get("object_id").and_then(|v| v.as_str()) == Some(object)
-                && r.get("category").and_then(|v| v.as_str()) == Some(kind.as_str())
-            {
-                let d = crate::mcp::perception::to_u64(r.get("difficulty_target"));
-                if d > 0 {
-                    let planet = r.get("planet_id").and_then(|p| p.as_str()).map(str::to_string);
-                    return Some((d, planet));
-                }
-            }
-        }
-    }
-    crate::game_state::GAME_STATE
-        .read()
-        .ok()
-        .and_then(|gs| gs.get_difficulty_for_struct(object, kind.as_str()))
-        .filter(|d| *d > 0)
-        .map(|d| (d, None))
+        .ok_or_else(|| format!("{object} has no owner on chain"))
 }
 
 // ── Commands ────────────────────────────────────────────────────────────────

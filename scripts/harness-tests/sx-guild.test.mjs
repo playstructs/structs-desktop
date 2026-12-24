@@ -115,12 +115,12 @@ await finish(w);
   await press(wf, 'FIRE');
   check('command: with nothing of yours there FIRE is refused in a word, nothing to press', /NO WEAPON OF YOURS HERE/.test(float(wf)) && !by(wf, '.sx-float a', 'FIRE'));
 }
-/* The hangar is not on this chain. */
+/* The hangar (the chain's Fleet Depot) is not built yet. */
 w = await open('#guild/command/hangar');
-check('hangar: drawn shut, NEXT CHAIN', /HANGAR/.test(text(w)) && /NEXT CHAIN/.test(text(w)) && [...w.document.querySelectorAll('#workspace .sx-objacts a')].every(b => b.hasAttribute('aria-disabled')));
-/* R4 #54: the shut acts carry SUI's disabled face with the NEXT CHAIN badge right beside them, not a reason at the row's end. */
+check('hangar: drawn shut, NOT YET', /HANGAR/.test(text(w)) && /NOT YET/.test(text(w)) && [...w.document.querySelectorAll('#workspace .sx-objacts a')].every(b => b.hasAttribute('aria-disabled')));
+/* R4 #54: the shut acts carry SUI's disabled face with the NOT YET badge right beside them, not a reason at the row's end. */
 { const line = w.document.querySelector('#workspace .sx-objacts'), btns = [...line.querySelectorAll('.sui-screen-btn')], badge = line.querySelector('[data-next="chain"]');
-  check('R4 #54 hangar: every act sui-mod-disabled, NEXT CHAIN right after the last, no repeated reason', btns.length === 4 && btns.every(b => b.classList.contains('sui-mod-disabled')) && !!badge && btns[3].nextElementSibling === badge && !line.querySelector('.sx-objacts-why'), line.textContent); }
+  check('R4 #54 hangar: every act sui-mod-disabled, NOT YET right after the last, no repeated reason', btns.length === 4 && btns.every(b => b.classList.contains('sui-mod-disabled')) && !!badge && btns[3].nextElementSibling === badge && !line.querySelector('.sx-objacts-why'), line.textContent); }
 
 w = await open('#guild', { mcp_guild_command: () => { throw 'your guild is not read yet'; } });
 check('command: a failed read shows the backend\'s words and a retry', /YOUR GUILD IS NOT READ YET/.test(text(w)) && !!by(w, '#workspace a', 'TRY AGAIN'));
@@ -323,7 +323,7 @@ await sign(w, 'WITHDRAW');
 check('guild page: the withdrawal is signed', last(w, 'terminal_guild_admin').args.action === 'request_revoke' && last(w, 'terminal_guild_admin').args.guildId === '0-12');
 w = await open('#guild/diplomacy/@0-12/between-us');
 t = text(w);
-check('guild page: BETWEEN US: ore a day each way, their raiders on us, both stances, their hangar NEXT CHAIN', /ORE A DAY · 14 D▲ WE TOOK▼ THEY TOOK/.test(t) && !!w.document.querySelector('#workspace svg[role="img"]') && /THEIR RAIDERS ON USKESTREL 1-27886 RAIDS · 212 ORE1-33663 RAIDS · 96 ORE/.test(t) && calls(w, 'mcp_guild_raiders').some(c => c.args.guild === '0-12') && /THEIRSRAIDS US · 41/.test(t) && /THEIR HANGARNEXT CHAIN/.test(t), t);
+check('guild page: BETWEEN US: ore a day each way, their raiders on us, both stances, their hangar NOT YET', /ORE A DAY · 14 D▲ WE TOOK▼ THEY TOOK/.test(t) && !!w.document.querySelector('#workspace svg[role="img"]') && /THEIR RAIDERS ON USKESTREL 1-27886 RAIDS · 212 ORE1-33663 RAIDS · 96 ORE/.test(t) && calls(w, 'mcp_guild_raiders').some(c => c.args.guild === '0-12') && /THEIRSRAIDS US · 41/.test(t) && /THEIR HANGARNOT YET/.test(t), t);
 check('R4 #47 guild page BETWEEN US: their side (raiders on us, their hangar) is drawn in the enemy theme', ['THEIR RAIDERS ON US', 'THEIR HANGAR'].every(tag => { const c = [...w.document.querySelectorAll('#workspace .sx-sec')].find(x => (x.querySelector('.sui-section-tag') || {}).textContent === tag); return c && c.classList.contains('sui-theme-enemy') && c.classList.contains('gd-them'); }) && !/STANCE/.test([...w.document.querySelectorAll('#workspace .gd-them')].map(x => x.textContent).join(' ')));
 /* An open guild: JOIN now with the stake, or ASK. */
 w = await open('#guild/diplomacy/@0-19');

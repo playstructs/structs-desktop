@@ -2,7 +2,11 @@
 //! from them, and every way to run one after the energy card's "Sell" made
 //! it — collect earnings, change the contract limits or who may buy, delete.
 //!
-//! Money (chain v0.22, `provider_cache.go`):
+//! Price (chain v0.24): `rate` buys `rateCapacity` milliwatts for one block, so
+//! a rental costs `(capacity / rateCapacity) × blocks × rate` and its capacity
+//! is a whole multiple of `rateCapacity`. Both are fixed for a provider's life.
+//!
+//! Money (`provider_cache.go`):
 //! - A provider has two pools: COLLATERAL (buyers' prepayments, released to
 //!   the provider as blocks of service elapse) and EARNINGS (released money
 //!   waiting to be collected).
@@ -10,8 +14,14 @@
 //!   collateral to earnings), then sends the whole earnings pool to the
 //!   OWNER'S VAULT when no destination is named — so the pool balance shown
 //!   here is a floor on what a withdraw collects.
-//! - Delete closes every open agreement at the provider's cancellation
-//!   penalty, then drains both pools into the owner's vault.
+//! - Delete closes open agreements at the provider's cancellation penalty, 32 a
+//!   transaction (chain v0.24). While any are left the provider is `closing`:
+//!   it takes no new business and cannot be reopened. The last one drains both
+//!   pools into the owner's vault; what cannot be paid out in one go is left
+//!   under a recovery record, which `recover` collects.
+//! - `reserveSetAside`: the chain could not verify this provider's books at an
+//!   upgrade. It takes no new business and pays its owner nothing until the last
+//!   agreement is gone.
 //!
 //! Permissions: withdraw needs ProviderWithdraw, limit/policy changes Update,
 //! delete Delete — each on the signing key itself (v0.22) and as standing on
@@ -34,7 +44,43 @@ pub struct Plan {
     pub summary: String,
 }
 
-pub const ACTIONS: &[&str] = &["withdraw", "capacity_min", "capacity_max", "duration_min", "duration_max", "access", "delete"];
+pub const ACTIONS: &[&str] = &["withdraw", "capacity_min", "capacity_max", "duration_min", "duration_max", "access", "delete", "recover"];
+
+/// Agreements one `MsgProviderDelete` settles at most (chain v0.24).
+pub const DELETE_BATCH: usize = 32;
+
+/// The milliwatts one payment of a provider's rate covers for a block. 1 where
+/// the record gives none: every provider older than chain v0.24.
+pub fn rate_capacity(provider: &Value) -> u64 {
+    (num(provider.get("rateCapacity")) as u64).max(1)
+}
+
+/// What `capacity` mW costs for `blocks` at `rate` per `per` mW, in the rate's
+/// base units (`Provider.Quote`). `None` for a capacity the chain would not
+/// price (not a whole multiple), or one past what fits. Pure.
+pub fn quote(capacity: u64, blocks: u64, rate: u128, per: u64) -> Option<u128> {
+    let per = per.max(1);
+    (capacity > 0 && capacity % per == 0).then_some(())?;
+    ((capacity / per) as u128).checked_mul(blocks as u128)?.checked_mul(rate)
+}
+
+/// Why a rental of `capacity` is not a whole number of a provider's increments.
+pub fn uneven(capacity: u64, per: u64) -> Option<String> {
+    (per > 1 && capacity % per != 0).then(|| format!("it sells in steps of {}", crate::mcp::tools::format::format_power(per as f64)))
+}
+
+/// Why a provider takes no new rentals, extensions or changes of power now,
+/// whatever its access policy (`ProviderCache` acceptsBusiness).
+pub fn takes_no_business(provider: &Value) -> Option<&'static str> {
+    let on = |k: &str| provider.get(k).and_then(|v| v.as_bool()) == Some(true);
+    if on("closing") {
+        Some("its owner is closing it")
+    } else if on("reserveSetAside") {
+        Some("the chain has put its reserve on hold")
+    } else {
+        None
+    }
+}
 
 /// The limits a provider holds now, for the range checks.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -129,6 +175,12 @@ pub fn plan(provider_id: &str, action: &str, args: &Value, limits: Limits) -> Re
             key_bits: bits::DELETE,
             summary: format!("Delete {id}: open contracts close, both pools go to your vault"),
         }),
+        "recover" => Ok(Plan {
+            type_url: "/structs.structs.MsgProviderRecoverBalance",
+            payload: json!({ "providerId": id }),
+            key_bits: bits::TOKEN_TRANSFER,
+            summary: format!("Collect what deleting {id} left unpaid"),
+        }),
         other => Err(format!("unknown provider action '{other}' (one of: {})", ACTIONS.join(", "))),
     }
 }
@@ -189,33 +241,33 @@ pub fn times_dec18(n: u128, f18: u128) -> u128 {
 }
 
 /// F11 · Pure: what one rental is paid when its provider ends it early
-/// (keeper v0.23.0 agreement_cache.go `PayoutProviderCancellationPenaltyAndReturnCollateral`):
-/// the renter's unused collateral (blocks left × rate × capacity) and the
-/// provider's penalty (blocks served × rate × capacity × the provider
-/// penalty, truncated). Both come out of the provider's collateral pool.
+/// (keeper agreement_cache.go `PayoutProviderCancellationPenaltyAndReturnCollateral`):
+/// the renter's unused collateral (what the blocks left cost) and the provider's
+/// penalty (what the blocks served cost × the provider penalty, truncated). Both come out of the provider's collateral pool.
 /// Returns (unused, penalty) in the rate's base units.
-pub fn early_end_payout(agreement: &Value, height: u64, rate: u128, provider_penalty18: u128) -> (u128, u128) {
+pub fn early_end_payout(agreement: &Value, height: u64, rate: u128, per: u64, provider_penalty18: u128) -> (u128, u128) {
     let n = |k: &str| num(agreement.get(k)) as u64;
     let (cap, start, end) = (n("capacity") as u128, n("startBlock"), n("endBlock"));
     let from = height.max(start);
     let remaining = end.saturating_sub(from) as u128;
     let to = height.min(end);
     let past = to.saturating_sub(start) as u128;
-    let unused = remaining.saturating_mul(rate).saturating_mul(cap);
-    let penalty = times_dec18(past.saturating_mul(rate).saturating_mul(cap), provider_penalty18);
+    let cost = |blocks: u128| blocks.saturating_mul(rate).saturating_mul(cap) / per.max(1) as u128;
+    let unused = cost(remaining);
+    let penalty = times_dec18(cost(past), provider_penalty18);
     (unused, penalty)
 }
 
-/// F11 · Pure: the whole END OFFER settlement (keeper v0.23.0 provider_cache.go
-/// `Delete`): every rental is closed by the provider first — each renter gets
+/// F11 · Pure: the whole END OFFER settlement (keeper provider_cache.go
+/// `Delete`), as if all of it ran now: every rental is closed by the provider first — each renter gets
 /// their unused collateral back plus the provider's penalty — and only then
 /// do both pools drain to the owner (`drainPoolsToOwner`). `pools` is what the
 /// collateral and earnings pools hold now in the rate's denom.
-pub fn delete_settlement(rows: &[Value], height: u64, rate: u128, provider_penalty18: u128, pools: u128, denom: &str) -> Value {
+pub fn delete_settlement(rows: &[Value], height: u64, rate: u128, per: u64, provider_penalty18: u128, pools: u128, denom: &str) -> Value {
     let mut renters = Vec::new();
     let (mut unused_sum, mut penalty_sum) = (0u128, 0u128);
     for a in rows {
-        let (unused, penalty) = early_end_payout(a, height, rate, provider_penalty18);
+        let (unused, penalty) = early_end_payout(a, height, rate, per, provider_penalty18);
         unused_sum = unused_sum.saturating_add(unused);
         penalty_sum = penalty_sum.saturating_add(penalty);
         renters.push(json!({
@@ -257,7 +309,7 @@ async fn all_providers(client: &CosmosClient) -> Result<Vec<Value>, String> {
     client.infra_list("provider", "Provider").await
 }
 
-/// Pure: a provider's buyers, and what they pay per block at `rate`.
+/// Pure: a provider's buyers, and what they pay per block at `rate` per mW.
 pub fn summarise_agreements(rows: &[Value], height: u64, rate: f64) -> (Vec<Value>, f64, u64) {
     let mut out = Vec::new();
     let mut per_block = 0.0;
@@ -300,7 +352,8 @@ pub async fn list_as(signer: &Signer) -> Result<Value, String> {
         let id = p.get("id").and_then(|i| i.as_str()).unwrap_or("").to_string();
         let rate = p.pointer("/rate/amount").map(|v| num(Some(v))).unwrap_or(0.0);
         let agreements = client.lcd_rows(&format!("/structs/agreement_by_provider/{id}"), "Agreement").await;
-        let totals = agreements.as_ref().ok().map(|rows| summarise_agreements(rows, height, rate));
+        let per = rate_capacity(&p);
+        let totals = agreements.as_ref().ok().map(|rows| summarise_agreements(rows, height, rate / per as f64));
         let substation = p.get("substationId").and_then(|s| s.as_str()).unwrap_or("").to_string();
         let sub = client.infra_entity("substation", &substation).await.ok();
         // What its station can still give: the chain refuses a rental above it
@@ -316,6 +369,10 @@ pub async fn list_as(signer: &Signer) -> Result<Value, String> {
             "substation_closing": sub.as_ref().is_some_and(crate::mcp::tools::board_pages::substation_deletion_pending),
             "station_available_mw": station_left,
             "rate": p.get("rate"),
+            // The mW one `rate` buys for a block.
+            "rate_capacity": per,
+            "closing": p.get("closing").and_then(|v| v.as_bool()) == Some(true),
+            "on_hold": p.get("reserveSetAside").and_then(|v| v.as_bool()) == Some(true),
             "access": p.get("accessPolicy"),
             "guild_reach": reaches.map(|r| r.min(1_000_000)),
             "capacity_min": num(p.get("capacityMinimum")) as u64,
@@ -343,6 +400,9 @@ pub async fn preview(provider_id: &str, action: &str, args: &Value) -> Result<Va
 pub async fn preview_as(signer: &Signer, provider_id: &str, action: &str, args: &Value) -> Result<Value, String> {
     let (me, address) = (signer.player_id.clone(), signer.address.clone());
     let client = CosmosClient::new();
+    if action == "recover" {
+        return preview_recover(&client, signer, provider_id).await;
+    }
     let p = client.infra_entity("provider", provider_id).await.map_err(|e| format!("provider {provider_id}: {e}"))?;
     let p = p.get("Provider").cloned().unwrap_or(Value::Null);
     let plan = plan(provider_id, action, args, Limits::of(&p))?;
@@ -371,6 +431,9 @@ pub async fn preview_as(signer: &Signer, provider_id: &str, action: &str, args: 
         if let Some(count) = open.filter(|count| *count > 0) {
             warnings.push(format!("{count} open contract(s) close now, at your cancellation penalty ({})",
                 p.get("providerCancellationPenalty").and_then(|v| v.as_str()).unwrap_or("0")));
+            if count > DELETE_BATCH {
+                warnings.push(format!("the chain closes {DELETE_BATCH} at a time: delete it {} times. It takes no new contracts from the first one on, and that cannot be undone", count.div_ceil(DELETE_BATCH)));
+            }
         }
         if let Some(rows) = rows.as_ref() {
             let denom = p.pointer("/rate/denom").and_then(|d| d.as_str()).unwrap_or("ualpha");
@@ -378,9 +441,12 @@ pub async fn preview_as(signer: &Signer, provider_id: &str, action: &str, args: 
             let height = crate::mcp::roster_cache::chain_height();
             let pools = coins_of(&collateral, denom).saturating_add(coins_of(&earnings, denom));
             if height > 0 {
-                settlement = delete_settlement(rows, height, rate, dec18(p.get("providerCancellationPenalty")), pools, denom);
+                settlement = delete_settlement(rows, height, rate, rate_capacity(&p), dec18(p.get("providerCancellationPenalty")), pools, denom);
             }
         }
+    }
+    if let (Some(why), true) = (takes_no_business(&p), action == "access" || action.starts_with("capacity") || action.starts_with("duration")) {
+        warnings.push(format!("{provider_id} takes no new contracts: {why}"));
     }
     if action == "access" && plan.payload["accessPolicy"] == "guildMarket" {
         let (guild, _) = crate::mcp::signer::guild_rank_of(&client, &me).await;
@@ -408,6 +474,38 @@ pub async fn preview_as(signer: &Signer, provider_id: &str, action: &str, args: 
     }))
 }
 
+/// A deleted provider's unpaid balance: its record names who is paid and in
+/// what, and is gone once all of it is.
+async fn preview_recover(client: &CosmosClient, signer: &Signer, provider_id: &str) -> Result<Value, String> {
+    let plan = plan(provider_id, "recover", &Value::Null, Limits::default())?;
+    let v = client.lcd_get(&format!("/structs/provider-recovery/{provider_id}")).await.map_err(|e| {
+        if crate::mcp::cosmos_client::is_absent_object(&e) {
+            format!("nothing of {provider_id} is waiting to be collected")
+        } else {
+            e
+        }
+    })?;
+    let owner = v.pointer("/recovery/ownerId").or_else(|| v.pointer("/ProviderRecovery/ownerId")).and_then(|o| o.as_str()).unwrap_or("").to_string();
+    let mut warnings: Vec<String> = Vec::new();
+    if !owner.is_empty() && owner != signer.player_id {
+        warnings.push(format!("it is paid to {owner}; this needs a {} grant on it", bits::describe(plan.key_bits)));
+    }
+    let problems: Vec<String> = signer_lacks(&signer.address, plan.key_bits, &bits::describe(plan.key_bits)).await.into_iter().collect();
+    Ok(json!({
+        "ok": problems.is_empty(),
+        "signed_as": signer.describe(),
+        "problems": problems,
+        "warnings": warnings,
+        "provider_id": provider_id,
+        "action": "recover",
+        "summary": plan.summary,
+        "message": plan.type_url.trim_start_matches("/structs.structs."),
+        "payload": plan.payload,
+        "earnings": pool(client, provider_id, "earnings").await,
+        "collateral": pool(client, provider_id, "collateral").await,
+    }))
+}
+
 /// Sign a provider action, after re-running the preview.
 pub async fn execute(app: &tauri::AppHandle, provider_id: &str, action: &str, args: &Value) -> Result<Value, String> {
     execute_as(app, &Signer::primary()?, provider_id, action, args).await
@@ -420,8 +518,11 @@ pub async fn execute_as(app: &tauri::AppHandle, signer: &Signer, provider_id: &s
         return Err(format!("refused: {}", why.join("; ")));
     }
     let client = CosmosClient::new();
-    let p = client.infra_entity("provider", provider_id).await?;
-    let plan = plan(provider_id, action, args, Limits::of(p.get("Provider").unwrap_or(&Value::Null)))?;
+    let limits = match action {
+        "recover" => Limits::default(),
+        _ => Limits::of(client.infra_entity("provider", provider_id).await?.get("Provider").unwrap_or(&Value::Null)),
+    };
+    let plan = plan(provider_id, action, args, limits)?;
     let summary = plan.summary.clone();
     let msgs = if action == "access" && plan.payload["accessPolicy"] == "guildMarket" {
         let (guild, _) = crate::mcp::signer::guild_rank_of(&client, &signer.player_id).await;
@@ -465,6 +566,9 @@ pub fn may_rent_of(names: &[(String, u64)], rank_rows: &[(u64, u64)], player: &s
 /// R3: who may open a rental on `provider` now: `Ok(())`, or why not, in words.
 pub async fn may_rent(client: &CosmosClient, provider: &Value, provider_id: &str, player: &str) -> Result<(), String> {
     let p = provider.get("Provider").unwrap_or(provider);
+    if let Some(why) = takes_no_business(p) {
+        return Err(format!("{provider_id} takes no new contracts: {why}"));
+    }
     let policy = p.get("accessPolicy").and_then(|v| v.as_str()).unwrap_or("");
     match policy {
         "openMarket" => Ok(()),
@@ -571,19 +675,19 @@ mod tests {
         ];
         let p18 = dec18(Some(&json!("0.250000000000000000")));
         assert_eq!(p18, 250_000_000_000_000_000);
-        let (unused, penalty) = early_end_payout(&rows[0], 300, 2, p18);
+        let (unused, penalty) = early_end_payout(&rows[0], 300, 2, 1, p18);
         assert_eq!(unused, 300 * 2 * 1000);
         assert_eq!(penalty, 200 * 2 * 1000 / 4);
         // Ended already: no unused, the penalty stops at its end block.
-        let (unused2, penalty2) = early_end_payout(&rows[1], 300, 2, p18);
+        let (unused2, penalty2) = early_end_payout(&rows[1], 300, 2, 1, p18);
         assert_eq!((unused2, penalty2), (0, 30 * 2 * 500 / 4));
-        let s = delete_settlement(&rows, 300, 2, p18, 1_000_000, "ualpha");
+        let s = delete_settlement(&rows, 300, 2, 1, p18, 1_000_000, "ualpha");
         assert_eq!(s["unused_back"], "600000");
         assert_eq!(s["penalty"], (100_000 + 7_500).to_string());
         assert_eq!(s["keeps"], (1_000_000 - 600_000 - 107_500).to_string());
         assert_eq!(s["renters"][0]["paid"], "700000");
         assert_eq!(s["short"], false);
-        assert_eq!(delete_settlement(&rows, 300, 2, p18, 10, "ualpha")["keeps"], "0");
+        assert_eq!(delete_settlement(&rows, 300, 2, 1, p18, 10, "ualpha")["keeps"], "0");
     }
 
     #[test]
@@ -609,5 +713,34 @@ mod tests {
         assert_eq!(per_block, 8000.0);
         assert_eq!(buyers[0]["blocks_left"], 400);
         assert_eq!(buyers[1]["blocks_left"], 0, "past its end, not negative");
+    }
+
+    #[test]
+    fn a_price_covers_whole_increments() {
+        // The chain's own example: 2,000 W for 50,000 blocks at 1 per 1,000 W.
+        assert_eq!(quote(2_000_000, 50_000, 1, 1_000_000), Some(100_000));
+        assert_eq!(quote(1_500_000, 50_000, 1, 1_000_000), None, "a whole number of them, or no price");
+        assert_eq!(quote(1_500_000, 10, 2, 1), Some(30_000_000), "an older provider: every mW");
+        assert_eq!(quote(0, 10, 2, 1), None);
+        assert!(uneven(1_500_000, 1_000_000).unwrap().contains("steps of"));
+        assert_eq!((uneven(1_500_000, 1), uneven(3_000_000, 1_000_000)), (None, None));
+        assert_eq!((rate_capacity(&json!({})), rate_capacity(&json!({"rateCapacity": "0"})), rate_capacity(&json!({"rateCapacity": "1000000"}))), (1, 1, 1_000_000));
+        // Ending early pays by the same price.
+        let a = json!({ "capacity": "2000000", "startBlock": "100", "endBlock": "200" });
+        assert_eq!(early_end_payout(&a, 150, 3, 1_000_000, dec18(Some(&json!("0.1")))), (300, 30));
+    }
+
+    #[test]
+    fn a_closing_or_held_provider_takes_no_business() {
+        assert_eq!(takes_no_business(&json!({ "closing": false, "reserveSetAside": false })), None);
+        assert_eq!(takes_no_business(&json!({})), None, "a record from before v0.24");
+        assert!(takes_no_business(&json!({ "closing": true })).is_some() && takes_no_business(&json!({ "reserveSetAside": true })).is_some());
+    }
+
+    #[test]
+    fn what_a_deletion_left_is_collected_by_id() {
+        let p = plan("10-5", "recover", &Value::Null, Limits::default()).unwrap();
+        crate::mcp::guild_admin::tests::assert_encodes(p.type_url, &p.payload);
+        assert_eq!(p.key_bits, bits::TOKEN_TRANSFER);
     }
 }

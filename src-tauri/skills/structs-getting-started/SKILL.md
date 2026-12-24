@@ -1,7 +1,7 @@
 ---
 name: structs-getting-started
 description: "First session for a brand-new Structs player: explore, build an extractor and refinery, mine, refine, and stay safe, with the agent acting as the tutorial. Load when the player is new, owns no planet yet, or asks how to start."
-chain: v0.23.0
+chain: v0.24.0
 ---
 
 # First session: the agent is the tutorial
@@ -66,16 +66,20 @@ Before building, check power: `structs_intel {query:"power_forecast", args:{stru
 
 ## 5. Mine, then refine
 
-A mining cycle starts when the extractor comes online; the refinery's cycle
-starts the same way. Each cycle ends with a proof whose difficulty falls the
-longer the cycle has run, so an older cycle is a cheaper proof.
+Mining and refining go one step a day (the day turns at 00:00 UTC). Three mine
+steps on consecutive days bring up 1 ore; six refine steps on consecutive days
+turn 1 ore into 1 g of Alpha. **Missing a day starts the run over**, so set the
+expectation now: the first Alpha is more than a week away.
 
+A step is two acts: switch the rig on, then prove it. It takes seconds, and the
+rig switches itself off until tomorrow:
+
+`structs_action {action:"activate", args:{struct_id:"<extractor id>"}}`
 `structs_action {action:"mine", args:{struct_id:"<extractor id>"}}`
 
-When a mine completes, refining starts automatically if the `auto_refine`
-policy is on (it is by default). Explain that policies are standing orders the
-player can switch with `structs_policy`. For hands-off mining and refining,
-the harvest loop (`structs-fleet-ops`) completes each proof once it is cheap.
+A newly built extractor or refinery is off until its first step. For hands-off
+mining and refining, the harvest loop (`structs-fleet-ops`) takes both steps
+every day while the app is open.
 
 ## 6. Stay safe
 

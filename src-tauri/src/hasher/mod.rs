@@ -1,6 +1,8 @@
 pub mod cpu;
 pub mod difficulty;
 pub mod gpu;
+mod grind;
+pub mod job;
 pub mod kept;
 pub mod pause;
 pub mod pool;
@@ -8,6 +10,7 @@ pub mod retune;
 pub mod scheduler;
 pub mod tuner;
 pub mod types;
+pub mod work;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -382,18 +385,25 @@ pub fn maybe_complete_for_crew(app_handle: &AppHandle, snap: &TaskStateSnapshot)
     let Some((_k, work)) = CREW_HASHES.remove(&snap.object_id) else {
         return;
     };
-    let Some(nonce) = snap.result_nonce.clone().filter(|n| !n.is_empty()) else {
+    let kind = work.task;
+    let Some(solved) = kept::Kept::from_snapshot(snap, work.index, kind) else {
         return;
     };
-    let proof = snap.result_hash.clone().unwrap_or_default();
-    let kind = work.task;
     let type_url = kind.completion_type_url();
-    let payload = kind.completion_payload(&snap.object_id, &proof, &nonce);
+    let payload = kind.completion_payload(&solved.object_id, &solved.proof, &solved.nonce);
 
     let app = app_handle.clone();
-    let object_id = snap.object_id.clone();
-    let solved_anchor = snap.block_start;
+    let object_id = solved.object_id.clone();
+    let solved_anchor = solved.anchor;
     tauri::async_runtime::spawn(async move {
+        if let Err(why) = wait_until_it_passes(&solved).await {
+            crate::mcp::telemetry::tlog(
+                "crew",
+                crate::mcp::telemetry::Sev::Notice,
+                format!("{kind} proof for {}'s {object_id} abandoned: {}", work.owner_player, why.words()),
+            );
+            return;
+        }
         let client = crate::mcp::cosmos_client::CosmosClient::new();
         let struct_id = crate::mcp::types::StructId::parse(&object_id).ok();
         let mut ore_planet: Option<crate::mcp::types::PlanetId> = None;
@@ -496,11 +506,17 @@ fn release_claim(object_id: &str, anchor: u64, signed: &Result<serde_json::Value
         return;
     }
     let id = object_id.to_string();
+    SETTLING.insert(id.clone(), ());
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(std::time::Duration::from_secs(ASYNC_CLAIM_SECS)).await;
+        SETTLING.remove(&id);
         PENDING_COMPLETIONS.remove_if(&id, |_, a| *a == anchor);
     });
 }
+
+/// Completions accepted but not yet seen in a block: their claim is
+/// [`release_claim`]'s to drop, nobody else's.
+static SETTLING: std::sync::LazyLock<dashmap::DashMap<String, ()>> = std::sync::LazyLock::new(dashmap::DashMap::new);
 
 /// How long an async completion keeps its claim: the settler's 90 s window
 /// plus slack.
@@ -538,18 +554,48 @@ pub fn maybe_complete_virtual(app_handle: &AppHandle, snap: &TaskStateSnapshot) 
     let Some((_k, (index, kind))) = VPLAYER_HASHES.remove(&snap.object_id) else {
         return;
     };
-    let solved = kept::Kept {
-        object_id: snap.object_id.clone(),
-        index,
-        kind,
-        nonce: snap.result_nonce.clone().unwrap_or_default(),
-        proof: snap.result_hash.clone().unwrap_or_default(),
-        anchor: snap.block_start,
-        difficulty: snap.result_difficulty,
-        solved_ms: types::now_millis(),
-        state: kept::State::Signing,
+    let Some(solved) = kept::Kept::from_snapshot(snap, index, kind) else {
+        crate::mcp::telemetry::tlog(
+            "hasher",
+            crate::mcp::telemetry::Sev::Error,
+            format!("{kind} on {} finished without a usable proof", snap.object_id),
+        );
+        return;
     };
+    // Claimed from the moment it is solved: it may wait for its opening gate,
+    // and until it lands the job still looks open to the loops.
+    PENDING_COMPLETIONS.insert(solved.object_id.clone(), solved.anchor);
     submit_virtual(app_handle, solved, false);
+}
+
+/// Why a solved proof is not going out now.
+enum NotNow {
+    /// Its job is over: let it go.
+    Dead(&'static str),
+    /// It stays good; try again when this has passed.
+    Blocked(&'static str),
+}
+
+impl NotNow {
+    fn words(&self) -> &'static str {
+        match self {
+            NotNow::Dead(w) | NotNow::Blocked(w) => w,
+        }
+    }
+}
+
+/// Hold a solved proof until the chain would take it. A build's or raid's can
+/// be found before its opening gate; sent early it is refused, and the fee-free
+/// allowance and the block's one proof slot go with it.
+async fn wait_until_it_passes(solved: &kept::Kept) -> Result<(), NotNow> {
+    loop {
+        match kept::standing_now(solved) {
+            kept::Standing::Passes => return Ok(()),
+            kept::Standing::Dead(w) => return Err(NotNow::Dead(w)),
+            kept::Standing::Blocked(w) => return Err(NotNow::Blocked(w)),
+            kept::Standing::TooSoon => tokio::time::sleep(std::time::Duration::from_millis(400)).await,
+        }
+    }
 }
 
 /// Send one solved proof of a replicant's. Held up by its Order (or the
@@ -560,13 +606,31 @@ pub(crate) fn submit_virtual(app_handle: &AppHandle, solved: kept::Kept, by_hand
     tauri::async_runtime::spawn(async move {
         match send_virtual(&app, &solved, by_hand).await {
             Some(why) => kept::hold(&solved, &why),
-            None => kept::done(&solved.object_id, solved.anchor),
+            None => {
+                kept::done(&solved.object_id, solved.anchor);
+                // An async sign keeps its claim a while longer (release_claim).
+                if !SETTLING.contains_key(&solved.object_id) {
+                    PENDING_COMPLETIONS.remove_if(&solved.object_id, |_, a| *a == solved.anchor);
+                }
+            }
         }
     });
 }
 
-/// `Some(why)` when nothing was sent because something of ours holds it.
+/// `Some(why)` when nothing was sent because something holds it.
 async fn send_virtual(app: &AppHandle, solved: &kept::Kept, by_hand: bool) -> Option<String> {
+    match wait_until_it_passes(solved).await {
+        Ok(()) => {}
+        Err(NotNow::Blocked(why)) => return Some(why.into()),
+        Err(NotNow::Dead(why)) => {
+            crate::mcp::telemetry::tlog(
+                "hasher",
+                crate::mcp::telemetry::Sev::Notice,
+                format!("{} proof for {} abandoned: {why}", solved.kind, solved.object_id),
+            );
+            return None;
+        }
+    }
     let kept::Kept { index, kind, .. } = *solved;
     let (nonce, proof) = (&solved.nonce, &solved.proof);
     // Completion msg by task type. `creator` is injected by the façade signer.
@@ -678,10 +742,6 @@ async fn send_virtual(app: &AppHandle, solved: &kept::Kept, by_hand: bool) -> Op
             }
             None => None,
         };
-        // Claim this cycle so the harvest loop doesn't re-issue the same proof
-        // while this one waits its turn at the gate. Released below, on every
-        // path, so a struct is never locked out of its next cycle.
-        PENDING_COMPLETIONS.insert(object_id.clone(), solved_anchor);
         let signed = crate::mcp::tx_retry::sign_with_retry_guarded(
             app, index, type_url, payload, &context, guard,
         )
@@ -702,21 +762,26 @@ async fn send_virtual(app: &AppHandle, solved: &kept::Kept, by_hand: bool) -> Op
                     crate::mcp::telemetry::Sev::Debug,
                     format!("{task_type} completion signed for {object_id} (vplayer {index})"),
                 );
-                // The chain restarted the planet's clock at the inclusion
-                // block: tell the local source of truth now, so the next scan
-                // sees a young anchor instead of re-grinding the consumed one.
+                // A daily step: the rig is off and its clock clear until the
+                // next one, and the run is a step further.
                 if let Some(planet) = clock_planet.as_ref() {
-                    let height = v
-                        .get("height")
-                        .and_then(|h| h.as_u64().or_else(|| h.as_str().and_then(|s| s.parse().ok())))
-                        .filter(|h| *h > 0)
-                        .unwrap_or_else(|| {
-                            crate::game_state::GAME_STATE.read().ok().map(|g| g.current_block_height).unwrap_or(0)
-                        });
-                    crate::mcp::perception::note_clock_restart(planet, task_kind, crate::mcp::types::Block::new(height));
+                    crate::mcp::perception::note_step_landed(planet, task_kind);
+                }
+                if let Some(pid) = owner.as_ref().filter(|_| kind.is_ore()) {
+                    step_landed(pid.as_str(), kind, v.get("async").and_then(|a| a.as_bool()) == Some(true));
                 }
             }
+            // Good proof, wrong moment: a visitor arrived, or the ore was
+            // taken, between the check above and the block. It keeps.
+            Err(e) if solved.pricing.is_daily() && (e.contains("under_raid") || e.contains("requires ore")) => {
+                PENDING_COMPLETIONS.insert(object_id.clone(), solved_anchor);
+                return Some(if e.contains("under_raid") { "a raider is at the planet" } else { "no ore to refine" }.into());
+            }
             Err(e) if e.contains("work failure") => {
+                // The book thought a step was open that is not.
+                if let Some(pid) = owner.as_ref() {
+                    crate::mcp::production::forget(pid.as_str());
+                }
                 // Our anchor disagreed with the chain's clock: the snapshot is
                 // stale for that planet. Refresh the clocks now, not in two
                 // minutes, and say so.
@@ -750,6 +815,22 @@ async fn send_virtual(app: &AppHandle, solved: &kept::Kept, by_hand: bool) -> Op
         }
     }
     None
+}
+
+/// A daily step of ours was taken: move the book on and count it. One only
+/// accepted so far may still be dropped, so that player is read again once it
+/// has had time to settle.
+fn step_landed(player: &str, kind: crate::mcp::types::TaskType, is_async: bool) {
+    let paid = crate::mcp::production::note_credited(player, kind);
+    crate::mcp::production::count(kind, paid);
+    crate::mcp::production::save();
+    if is_async {
+        let player = player.to_string();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(ASYNC_CLAIM_SECS)).await;
+            crate::mcp::production::forget(&player);
+        });
+    }
 }
 
 /// Where a task type's proof anchor lives on chain.
@@ -852,14 +933,14 @@ mod anchor_tests {
     /// and the work was thrown away with nothing logged.
     #[test]
     fn a_restarted_task_keeps_its_vplayer_registration() {
-        use crate::hasher::types::{TaskHandle, TaskParams, TaskRegistry};
+        use crate::hasher::types::{fixtures, TaskHandle, TaskRegistry};
         use crate::mcp::types::TaskType;
         use std::sync::Arc;
 
         let pid = "9-61-reap-test";
         let registry = Arc::new(TaskRegistry::new());
-        let old = Arc::new(TaskHandle::new(TaskParams::for_raid(pid, "2-855", 2_000_000, 238)));
-        let new = Arc::new(TaskHandle::new(TaskParams::for_raid(pid, "2-855", 2_000_000, 213)));
+        let raid = || Arc::new(TaskHandle::new(fixtures::timed(TaskType::Raid, pid, 2_000_000, 175)).unwrap());
+        let (old, new) = (raid(), raid());
 
         // The replacement is what the registry holds; the old handle is the one
         // whose worker is unwinding.
@@ -880,12 +961,12 @@ mod anchor_tests {
     }
     #[test]
     fn stopping_a_reviewed_proof_leaves_replacements_and_solutions_alone() {
-        use crate::hasher::types::{TaskHandle, TaskParams, TaskRegistry};
+        use crate::hasher::types::{fixtures, TaskHandle, TaskRegistry};
         use std::sync::Arc;
         let registry = TaskRegistry::new();
-        let params = || TaskParams::for_raid("9-61", "2-855", 2_000_000, 238);
-        let first = TaskHandle::new(params());
-        let replacement = Arc::new(TaskHandle::new(params()));
+        let task = || TaskHandle::new(fixtures::timed(crate::mcp::types::TaskType::Raid, "9-61", 2_000_000, 175)).unwrap();
+        let first = task();
+        let replacement = Arc::new(task());
         registry.tasks.insert("9-61".into(), replacement.clone());
         let stop = |run: &uuid::Uuid| super::stop_proof(&registry, "9-61", Some(&run.to_string()));
         assert!(stop(&first.run_id).is_err());
@@ -929,13 +1010,15 @@ pub fn start_hash_task_core(
         return Err("Hashing is disabled. Re-enable with structs_hash config { enabled: true }.".to_string());
     }
     let pid = params.object_id.clone();
+    // Before anything is cancelled: work that cannot be ground must not evict
+    // work that can.
+    let handle = Arc::new(TaskHandle::new(params)?);
 
     // Cancel any existing task with the same PID
     if let Some(existing) = registry.tasks.remove(&pid) {
         existing.1.cancel.store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
-    let handle = Arc::new(TaskHandle::new(params));
     registry.tasks.insert(pid.clone(), handle.clone());
 
     // No thread here: the task waits in the pool's pending queue and a bounded
@@ -943,6 +1026,24 @@ pub fn start_hash_task_core(
     // point is what drove the process past 1,500 threads at fleet scale.
     pool::enqueue(&app, registry, handle);
     Ok(())
+}
+
+/// Read `object_id`'s open job from the chain and start grinding it. The one
+/// way our own loops and tools begin a proof: the challenge comes from the
+/// chain or there is no proof. `difficulty_start` overrides the pool's for a
+/// build. Returns the job, or why there is none.
+pub async fn start_job(
+    app: &AppHandle,
+    registry: &Arc<TaskRegistry>,
+    client: &crate::mcp::cosmos_client::CosmosClient,
+    kind: crate::mcp::types::TaskType,
+    object_id: &str,
+    difficulty_start: Option<u64>,
+) -> Result<job::Job, String> {
+    let found = job::read(client, kind, object_id).await?;
+    let params = TaskParams { difficulty_start, ..TaskParams::from_job(&found) };
+    start_hash_task_core(params, app.clone(), registry)?;
+    Ok(found)
 }
 
 /// Release a finished task's registry slot so the worker thread is reclaimed
@@ -971,6 +1072,13 @@ pub async fn start_hash_task(
 ) -> Result<(), String> {
     // Same path as MCP-started tasks: registry insert + pool enqueue.
     start_hash_task_core(params, app, registry.inner())
+}
+
+/// The webapp read newer rules for work it already handed over: a moved shield,
+/// a raider at the planet, a later limit. The grind goes on from where it is.
+#[tauri::command]
+pub async fn update_hash_task(params: TaskParams, registry: State<'_, Arc<TaskRegistry>>) -> Result<bool, String> {
+    Ok(registry.tasks.get(&params.object_id).is_some_and(|t| t.update_rules(&params)))
 }
 
 #[tauri::command]
@@ -1021,7 +1129,12 @@ pub async fn list_hash_tasks(
             "target_id": s.target_id,
             "status": s.status,
             "hashrate": s.estimated_hashrate,
-            "difficulty_target": s.difficulty_target,
+            "work_range": s.work_range,
+            "score_limit": s.score_limit,
+            "first_legal_height": s.first_legal_height,
+            "deadline": s.deadline,
+            "step": s.step,
+            "difficulty_now": s.difficulty_now(),
             "difficulty_start": s.difficulty_start,
             "result_exists": s.result_exists,
             "result_difficulty": s.result_difficulty,
@@ -1036,7 +1149,7 @@ pub async fn list_hash_tasks(
             "process_start_time": s.process_start_time,
             "last_status_change_time": s.last_status_change_time,
             "process_end_time": s.process_end_time,
-            "prefix": s.prefix,
+            "challenge": s.challenge,
         }));
     }
 

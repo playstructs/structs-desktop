@@ -2955,7 +2955,7 @@
       args: () => ({ defender_id: guard.id, protected_id: ship.id }), rows: [['GUARD', pick], ['PROTECTS', structWords(snap, ship), 'primary'], ['WAS GUARDING', was]] });
   }
 
-  /* R4 #54: acts the running chain lacks are drawn shut (sui-mod-disabled) with the NEXT CHAIN badge right beside them,
+  /* R4 #54: acts not built yet are drawn shut (sui-mod-disabled) with the NOT YET badge right beside them,
      in place of the reason repeated after each at the row's far end. */
   function nextChain(sec) {
     const line = sec && sec.querySelector('.sx-objacts');
@@ -2963,14 +2963,14 @@
     const why = line.querySelector('.sx-objacts-why');
     if (why) { const gap = why.previousElementSibling; why.remove(); if (gap && gap.classList.contains('sp')) gap.remove(); }
     const shut = [...line.querySelectorAll('.sui-screen-btn[aria-disabled="true"]')], last = shut[shut.length - 1];
-    if (last) { const b = K.B('NEXT CHAIN', 'warning'); b.dataset.next = 'chain'; last.after(b); }
+    if (last) { const b = K.B('NOT YET', 'warning'); b.dataset.next = 'chain'; last.after(b); }
     return sec;
   }
-  /* ── The hangar: not on this chain (v0.23.0). Drawn shut, NEXT CHAIN. ── */
+  /* ── The hangar: the chain's Fleet Depot (live since v0.24), not built here yet. Drawn shut, NOT YET. ── */
   function hangar(ctx, R) {
     const back = scope('command', R);
-    const acts = nextChain(K.objActs([{ label: 'BUY', shut: 'NEXT CHAIN' }, { label: 'SELL', shut: 'NEXT CHAIN' }, { label: 'SET PRICES', shut: 'NEXT CHAIN' }, { label: 'MOVE STATION', shut: 'NEXT CHAIN' }]));
-    ctx.host.append(K.stack(head('COMMAND', back, 'HANGAR', K.B('NEXT CHAIN', 'warning')), K.sec('HANGAR', state('NEXT CHAIN', 'warning')), acts));
+    const acts = nextChain(K.objActs([{ label: 'BUY', shut: 'NOT YET' }, { label: 'SELL', shut: 'NOT YET' }, { label: 'SET PRICES', shut: 'NOT YET' }, { label: 'MOVE STATION', shut: 'NOT YET' }]));
+    ctx.host.append(K.stack(head('COMMAND', back, 'HANGAR', K.B('NOT YET', 'warning')), K.sec('HANGAR', state('NOT YET', 'warning')), acts));
   }
 
   /* ── Another guild's page (Obj '0') ──────────────────────────────────────── */
@@ -3227,7 +3227,7 @@
       since ? K.L('SET BY YOU · ' + K.ago(since) + ' AGO', 'hint') : null);
     stance.dataset.sec = 'STANCE';
     const ways = d.offer || d.invited ? K.kv('THEY INVITED YOU', d.offer && d.offer.rank != null ? 'RANK ' + d.offer.rank : 'ENTRY', 'warning') : d.asked ? K.kv('YOU ASKED', since_(d.asked.since), 'warning') : null;
-    const right = K.stack(t ? K.sec('BETWEEN US · 14 D', ...usThem(t, bms)) : null, stance, ways ? K.sec('JOINING', ways) : null, them(K.sec('THEIR HANGAR', state('NEXT CHAIN', 'warning'))));
+    const right = K.stack(t ? K.sec('BETWEEN US · 14 D', ...usThem(t, bms)) : null, stance, ways ? K.sec('JOINING', ways) : null, them(K.sec('THEIR HANGAR', state('NOT YET', 'warning'))));
     const out = K.grid('minmax(0, 1fr) 236px', left, right); out.classList.add('gd-two'); out.dataset.between = t ? 'raids' : 'stance';
     return out;
   }

@@ -1,8 +1,8 @@
 //! Sharing proof-of-work over chat.
 //!
-//! A task's grinding input is entirely public — object id, task type, and the
-//! cycle anchor. No key, no signature. Anyone who knows those can grind the
-//! same task as its owner.
+//! A job's challenge is public: anyone can read it from the chain by object id
+//! and grind it. No key, no signature. An offer therefore only has to NAME the
+//! work; both sides read what to hash, and what passes, from the chain.
 //!
 //! Submission is the part that needs permission: the completion message
 //! carries `{structId|fleetId, proof, nonce}` and the signer injects
@@ -12,96 +12,31 @@
 //! See `proposals/shared-proof-of-work.md` for the review this came from.
 
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
+
+use crate::hasher::job::Job;
 
 /// The four kinds of work the chain issues a proof puzzle for.
 pub const KINDS: [&str; 4] = ["MINE", "REFINE", "BUILD", "RAID"];
 
-/// Rebuild the grinding prefix exactly as the local hasher does.
-///
-/// The literal `NONCE` is part of it: the message ground is
-/// `prefix + nonce_as_decimal + postfix`, and postfix is empty, so the word
-/// is what separates the anchor from the number. Getting this wrong produces
-/// a proof that is valid against nothing.
-pub fn prefix(object_id: &str, task: &str, block_start: u64, target_id: Option<&str>) -> String {
-    match (task, target_id) {
-        ("RAID", Some(target)) => format!("{}@{}{}{}NONCE", object_id, target, task, block_start),
-        _ => format!("{}{}{}NONCE", object_id, task, block_start),
-    }
-}
-
-/// A nonce we can carry faithfully: non-empty, no whitespace or control
-/// characters (the chain accepts any string; see `verify`).
+/// A nonce the chain can read: decimal, no leading zero, within a u64.
 pub fn nonce_is_sound(nonce: &str) -> bool {
-    !nonce.is_empty() && !nonce.chars().any(|c| c.is_whitespace() || c.is_control())
+    crate::hasher::work::canonical_nonce(nonce)
 }
 
-/// Check a nonce somebody else found.
+/// Check a nonce somebody else found, against the job as THIS side read it
+/// from the chain — never against anything the message says about it. A result
+/// arriving over federation is a claim, and the number is the only part of it
+/// worth carrying. Returns the proof.
 ///
-/// Rebuilt from fields THIS side supplies, never from the message: a result
-/// arriving over federation is a claim, and the only part of it worth
-/// trusting is the number. Everything else is reconstructed here and the
-/// hash recomputed.
-pub fn verify(
-    object_id: &str,
-    task: &str,
-    block_start: u64,
-    target_id: Option<&str>,
-    nonce: &str,
-    required_zeros: u64,
-) -> Option<String> {
-    // A nonce is any string: the chain hashes `prefix + nonce` verbatim and
-    // only OUR grinders happen to iterate integers. Refusing non-digits
-    // here (as this did until 2026-09-05) threw away valid proofs from any
-    // solver that picks its nonces differently. What is refused is the
-    // unrepresentable: empty, or carrying whitespace / control characters
-    // that a chat transport may have trimmed or mangled on the way.
+/// A nonce that will only pass once a build or raid opens counts: whoever
+/// submits it waits for that.
+pub fn verify(job: &Job, nonce: &str) -> Option<String> {
+    use crate::hasher::work;
     if !nonce_is_sound(nonce) {
         return None;
     }
-    let message = format!("{}{}", prefix(object_id, task, block_start, target_id), nonce);
-    let hash: [u8; 32] = Sha256::digest(message.as_bytes()).into();
-    if crate::hasher::difficulty::check_difficulty(&hash, required_zeros) {
-        Some(hex::encode(hash))
-    } else {
-        None
-    }
-}
-
-/// How many leading zero nibbles a proof needs RIGHT NOW.
-///
-/// Two numbers wear the name "difficulty" in this game and they are three
-/// orders of magnitude apart: the struct type's difficulty RANGE (`14000`,
-/// `28000` — the number of blocks over which the puzzle decays to trivial)
-/// and the leading-zero count the hash must actually show at a given age
-/// (`64` at anchor, `7` a few hours later). `check_difficulty` wants the
-/// second; every caller had the first.
-///
-/// The consequence was that `verify` demanded 28,000 leading zeros of a
-/// 64-nibble hash, so no real proof could ever have been accepted — only the
-/// tests passed, and they passed because their fixtures used `5`.
-pub fn required_zeros(anchor: u64, difficulty_range: u64, at_block: u64) -> u64 {
-    crate::hasher::difficulty::calculate_difficulty(at_block.saturating_sub(anchor), difficulty_range)
-}
-
-/// `verify`, for callers holding the RANGE and a block height rather than a
-/// zero count. Judged at `at_block`: difficulty only ever falls with age, so a
-/// proof that met the bar when it was ground still meets it now, and the
-/// chain will judge it at inclusion — later still.
-pub fn verify_at(
-    object_id: &str,
-    task: &str,
-    block_start: u64,
-    target_id: Option<&str>,
-    nonce: &str,
-    difficulty_range: u64,
-    at_block: u64,
-) -> Option<String> {
-    if difficulty_range == 0 || at_block == 0 {
-        return None; // a bar of nothing would accept anything
-    }
-    verify(object_id, task, block_start, target_id, nonce,
-           required_zeros(block_start, difficulty_range, at_block))
+    let digest = work::work_digest(&job.challenge, nonce.parse().ok()?);
+    (work::proof_score(&digest) <= job.pricing.goal_at(job.start, job.height + 1)).then(|| work::to_hex(&digest))
 }
 
 /// Read a `structs.work` block out of a message, if it carries one and it is
@@ -169,8 +104,8 @@ pub fn parse(content: &Value) -> Option<Value> {
     if block_start == 0 {
         return None; // no cycle running; nothing to prove
     }
-    // RAID grinds against a target, and its prefix is a different shape. An
-    // offer without one would have every solver computing the wrong string.
+    // A raid is named by its planet as well as its fleet: the fleet alone could
+    // be raiding somewhere else by the time it is read.
     let target = w.get("target").and_then(|t| t.as_str()).filter(|t| !t.is_empty());
     if task == "RAID" && target.is_none() {
         return None;
@@ -229,62 +164,22 @@ pub fn tx_hash_is_sound(tx: &str) -> bool {
 mod tests {
     use super::*;
 
-    #[test]
-    fn the_prefix_matches_what_the_local_hasher_grinds() {
-        // Straight from mcp/tools/hasher.rs. If these ever diverge, every
-        // shared proof is valid against nothing — and it would look like the
-        // chain rejecting good work rather than like a formatting bug.
-        assert_eq!(prefix("5-2184", "MINE", 812004, None), "5-2184MINE812004NONCE");
-        assert_eq!(
-            prefix("9-77", "RAID", 812004, Some("2-15361")),
-            "9-77@2-15361RAID812004NONCE"
-        );
-        // A target on a non-raid task is not part of its prefix.
-        assert_eq!(prefix("5-1", "BUILD", 7, Some("2-1")), "5-1BUILD7NONCE");
+    /// A job easy enough to solve in a test: 16 tries, past its range.
+    fn job(object: &str) -> Job {
+        use crate::hasher::{job::Pricing, types::fixtures};
+        Job { height: 2_000, ..fixtures::job(crate::mcp::types::TaskType::Build, object, 1_000, Pricing::Timed { range: 700 }) }
     }
 
     #[test]
-    fn a_verified_nonce_reproduces_the_hash() {
-        // Difficulty 0 accepts anything, which is what lets this assert the
-        // ARITHMETIC without grinding for real zeros in a unit test.
-        let got = verify("5-2184", "MINE", 812004, None, "12345", 0).unwrap();
-        let expect = hex::encode(Sha256::digest(b"5-2184MINE812004NONCE12345"));
-        assert_eq!(got, expect);
-    }
-
-    /// The units bug, pinned at the magnitude that exposed it. A live task
-    /// reads `target 28000 | current 7`: the range is 28,000 and the bar is
-    /// 7 nibbles. Handing the range to `check_difficulty` demanded 28,000
-    /// zeros and refused every proof that was ever computed. This brute-forces
-    /// a nonce that genuinely clears the CURRENT bar and insists it verifies.
-    #[test]
-    fn a_real_proof_verifies_against_the_current_bar_not_the_range() {
-        let (object, task, anchor, range) = ("5-2184", "MINE", 100u64, 28_000u64);
-        // A cycle most of the way through its range: the bar is a nibble or
-        // two, whatever the curve says — the test derives it rather than
-        // assuming it, so it pins the units and not the decay formula.
-        let at = anchor + range;
-        let bar = required_zeros(anchor, range, at);
-        assert!((1..=2).contains(&bar), "bar {bar} at full age is a nibble or two, not thousands");
-        let p = prefix(object, task, anchor, None);
-        let nonce = (0u64..)
-            .map(|n| n.to_string())
-            .find(|n| crate::hasher::difficulty::check_difficulty(
-                &Sha256::digest(format!("{p}{n}").as_bytes()).into(), bar))
-            .unwrap();
-        assert!(verify_at(object, task, anchor, None, &nonce, range, at).is_some());
-        // The same nonce handed the RANGE as a zero count is what shipped.
-        assert!(verify(object, task, anchor, None, &nonce, range).is_none(),
-            "28,000 leading zeros: the bug, stated");
-        // A bar of nothing must not accept anything.
-        assert!(verify_at(object, task, anchor, None, &nonce, 0, at).is_none());
-        assert!(verify_at(object, task, anchor, None, &nonce, range, 0).is_none());
-    }
-
-    #[test]
-    fn a_nonce_that_does_not_meet_the_difficulty_is_refused() {
-        // 32 leading zero-nibbles is unreachable for this input.
-        assert!(verify("5-2184", "MINE", 812004, None, "12345", 60).is_none());
+    fn a_nonce_is_judged_by_our_reading_of_the_job() {
+        let j = job("5-2184");
+        let good = (0u64..).map(|n| n.to_string()).find(|n| verify(&j, n).is_some()).unwrap();
+        let digest = crate::hasher::work::work_digest(&j.challenge, good.parse().unwrap());
+        assert_eq!(verify(&j, &good), Some(hex::encode(digest)));
+        // Another opening of the same object has another challenge.
+        assert_ne!(verify(&Job { challenge: [8; 32], ..j.clone() }, &good), verify(&j, &good));
+        // The same nonce on a job that has only just opened is nowhere near.
+        assert_eq!(verify(&Job { height: 1_001, ..j }, &good), None);
     }
 
     #[test]
@@ -311,17 +206,13 @@ mod tests {
     }
 
     #[test]
-    fn a_nonce_is_any_string_the_chain_can_hash() {
-        // The chain concatenates the nonce verbatim; integers are only what
-        // our own grinders happen to produce. A solver elsewhere may send
-        // "12a45" or "0x1f" and its proof is as good as ours.
-        for good in ["0", "12345", "12a45", "0x1f", "-5", "1.5", "abc-DEF_42"] {
-            let got = verify("5-2184", "MINE", 812004, None, good, 0).unwrap();
-            assert_eq!(got, hex::encode(Sha256::digest(format!("5-2184MINE812004NONCE{good}").as_bytes())), "{good}");
+    fn a_nonce_is_what_the_chain_can_read() {
+        for good in ["0", "12345", "18446744073709551615"] {
+            assert!(nonce_is_sound(good), "{good}");
         }
-        // What cannot travel through chat unchanged is refused.
-        for bad in ["", " 12", "12 ", "1 2", "a\tb", "x\n"] {
-            assert!(verify("5-2184", "MINE", 812004, None, bad, 0).is_none(), "{bad:?}");
+        // `CheckWorkProof` parses it as a canonical u64 and refuses the rest.
+        for bad in ["", " 12", "12 ", "012", "12a45", "0x1f", "-5", "1.5", "18446744073709551616"] {
+            assert!(!nonce_is_sound(bad), "{bad:?}");
         }
     }
 
@@ -386,8 +277,7 @@ mod tests {
         };
         assert_eq!(parse(&result(json!("918273645"))).unwrap()["nonce"], "918273645");
         assert!(parse(&result(json!(""))).is_none());
-        assert!(parse(&result(json!("cafe"))).is_some(), "a nonce is any string the chain can hash");
-        assert!(parse(&result(json!("ca fe"))).is_none(), "whitespace cannot travel through chat unchanged");
+        assert!(parse(&result(json!("cafe"))).is_none(), "the chain reads decimal");
         // A number rather than a string: nonces exceed 2^53 and JSON would
         // round them. The string form is the only one that survives.
         assert!(parse(&result(json!(918273645u64))).is_none());

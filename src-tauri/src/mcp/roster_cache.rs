@@ -332,49 +332,22 @@ fn parse_row(
 /// planetary slot ids), which also carries both ore clocks. Returns
 /// (planet_ore, mine_eta_s, refine_eta_s).
 ///
-/// ETA model: a cycle completes once its PoW difficulty decays to the
-/// auto-harvest threshold — the planet's clock starts when a rig activates,
-/// cycles never expire, and completion auto-restarts the next. ETA = blocks until
-/// `ripe_age` minus the current anchor age, at the chain's pace. 0 = ripe now
-/// (grinding or about to); None = no active cycle / no struct.
-/// Seconds until a mine/refine cycle is cheap enough to complete; None = no
-/// active cycle. Shared by the per-player and bulk sweep paths so their ETAs
-/// cannot disagree.
-fn cycle_eta(anchor: u64, target: u64, threshold: u64, current_block: u64) -> Option<i64> {
-    if anchor == 0 {
-        return None; // no active cycle
-    }
-    let age = current_block.saturating_sub(anchor);
-    let ripe = crate::mcp::auto_harvest::ripe_age(target, threshold);
-    Some(((ripe.saturating_sub(age)) as f64 * crate::chain_clock::block_secs()) as i64)
-}
-
+/// ETA model: each day a player can earn one mine step and one refine step
+/// (mcp/production.rs). 0 = today's is still to do; else the seconds to the
+/// next; None = nothing to work on.
 async fn harvest_enrich(
     client: &CosmosClient,
+    player: &str,
     planet_id: &str,
-    current_block: u64,
+    stored: f64,
 ) -> (Option<f64>, Option<i64>, Option<i64>) {
     let Ok(planet) = client.query_entity("planet", planet_id).await else {
         return (None, None, None);
     };
     let planet_ore = Some(crate::mcp::types::EntityView::new(&planet).grid_f64("ore"));
-    let (mine_aim, refine_aim) = crate::mcp::auto_harvest::get().aims();
-    let eta = |anchor: u64, target: u64, aim: u64| -> Option<i64> { cycle_eta(anchor, target, aim, current_block) };
-    // Chain v0.21.0: both ore clocks belong to the PLANET, shared by every rig
-    // standing on it, so the single planet read above already holds them. This
-    // used to walk every occupied planetary slot and read each struct entity to
-    // find the anchors — on a multi-thousand-player roster sweep that was up to
-    // 16 extra chain reads per player for two numbers we now already have.
-    let mine = eta(
-        loop_util::planet_ore_anchor(Some(&planet), crate::mcp::types::TaskType::Mine),
-        crate::mcp::auto_harvest::MINE_TARGET,
-        mine_aim,
-    );
-    let refine = eta(
-        loop_util::planet_ore_anchor(Some(&planet), crate::mcp::types::TaskType::Refine),
-        crate::mcp::auto_harvest::REFINE_TARGET,
-        refine_aim,
-    );
+    let step = |kind, ore| crate::mcp::production::next_step_secs(player, kind, loop_util::planet_ore_anchor(Some(&planet), kind), ore);
+    let mine = step(crate::mcp::types::TaskType::Mine, planet_ore);
+    let refine = step(crate::mcp::types::TaskType::Refine, Some(stored));
     (planet_ore, mine, refine)
 }
 
@@ -421,13 +394,10 @@ pub fn snapshot_json() -> Value {
             v
         })
         .collect();
-    // How long a mine and a refine take from their start to cheap enough: each
-    // starts again as it lands, so the Console's day ahead can say the next ones too.
-    let (mine_aim, refine_aim) = crate::mcp::auto_harvest::get().aims();
     serde_json::json!({
         "rows": rows,
-        "mine_cycle_s": cycle_eta(1, crate::mcp::auto_harvest::MINE_TARGET, mine_aim, 1),
-        "refine_cycle_s": cycle_eta(1, crate::mcp::auto_harvest::REFINE_TARGET, refine_aim, 1),
+        "mine_cycle_s": crate::hasher::work::DEFAULT_WINDOW_SECONDS,
+        "refine_cycle_s": crate::hasher::work::DEFAULT_WINDOW_SECONDS,
         "refreshed_at_ms": refreshed_at,
         "refreshing": SWEEP_IN_FLIGHT.load(Ordering::Relaxed),
         "current_block": current_block,
@@ -900,7 +870,6 @@ fn bulk_apply(
     targets: &[(String, Option<u32>, String, String)],
     current_block: u64,
 ) {
-    let (mine_aim, refine_aim) = crate::mcp::auto_harvest::get().aims();
     let now_ms = now_millis();
     let total = targets.len();
     for (n, (pid, index, name, role)) in targets.iter().enumerate() {
@@ -939,18 +908,9 @@ fn bulk_apply(
         };
         if let Some(pl) = planet_id.as_deref() {
             row.planet_ore = bulk.planet_ore.get(pl).copied();
-            row.mine_eta_s = cycle_eta(
-                bulk.mine_anchor.get(pl).copied().unwrap_or(0),
-                crate::mcp::auto_harvest::MINE_TARGET,
-                mine_aim,
-                current_block,
-            );
-            row.refine_eta_s = cycle_eta(
-                bulk.refine_anchor.get(pl).copied().unwrap_or(0),
-                crate::mcp::auto_harvest::REFINE_TARGET,
-                refine_aim,
-                current_block,
-            );
+            let step = |kind, clocks: &std::collections::HashMap<String, u64>, ore| crate::mcp::production::next_step_secs(pid, kind, clocks.get(pl).copied().unwrap_or(0), ore);
+            row.mine_eta_s = step(crate::mcp::types::TaskType::Mine, &bulk.mine_anchor, row.planet_ore);
+            row.refine_eta_s = step(crate::mcp::types::TaskType::Refine, &bulk.refine_anchor, Some(row.ore));
         }
         // The self-heals ride the bulk sweep exactly as they rode the legacy
         // one: managed vplayers only, never the primary, and only when the
@@ -1152,7 +1112,7 @@ async fn run_sweep_inner(app: &tauri::AppHandle) {
                 if ok {
                     if let Some(pl) = planet_id.as_deref() {
                         let (planet_ore, mine_eta_s, refine_eta_s) =
-                            harvest_enrich(&client, pl, current_block).await;
+                            harvest_enrich(&client, &pid, pl, row.ore).await;
                         let mut row = row;
                         row.planet_ore = planet_ore;
                         row.mine_eta_s = mine_eta_s;
@@ -1362,7 +1322,6 @@ mod tests {
         bulk.planet_ore.insert("2-9".into(), 3.0);
         bulk.meta.insert("1-7".into(), (Some("Worker7".into()), None));
 
-        let threshold = crate::mcp::auto_harvest::get().difficulty_threshold;
         let now_ms = now_millis();
         // Reuse the same row construction bulk_apply performs, minus the app
         // handle (heals/emits need a runtime); assert the arithmetic pieces.
@@ -1370,14 +1329,12 @@ mod tests {
         assert_eq!(1000u64.saturating_sub(last), 10, "charge = height - lastAction");
         assert_eq!(bulk.alpha.get("1-7").copied().unwrap(), 5.0e9);
         assert_eq!(bulk.planet_ore.get("2-9").copied(), Some(3.0));
-        // No anchor recorded → no active cycle → None, never 0.
-        assert_eq!(
-            cycle_eta(0, crate::mcp::auto_harvest::MINE_TARGET, threshold, 1000),
-            None
-        );
-        // A fresh anchor yields a positive countdown.
-        let eta = cycle_eta(995, crate::mcp::auto_harvest::MINE_TARGET, threshold, 1000);
-        assert!(eta.unwrap() > 0);
+        use crate::mcp::{production::next_step_secs, types::TaskType};
+        // Nothing open and nothing read → None, never 0.
+        assert_eq!(next_step_secs("1-900700", TaskType::Mine, 0, Some(3.0)), None);
+        // The planet says a step is open: it can be earned now.
+        assert_eq!(next_step_secs("1-900700", TaskType::Mine, 995, Some(3.0)), Some(0));
+        assert_eq!(next_step_secs("1-900700", TaskType::Mine, 995, Some(0.0)), None, "mined out");
         let _ = now_ms;
     }
 

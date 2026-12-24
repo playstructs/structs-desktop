@@ -558,7 +558,9 @@ pub(crate) fn provider_card(id: &str, v: &Value) -> Value {
     // `openMarket` is the only policy any player can act on: `guildMarket`
     // needs a permission from that guild and `closedMarket` refuses everyone.
     // Offering a button that will certainly be rejected is worse than none.
-    let open = policy == "openMarket";
+    let shut = crate::mcp::providers::takes_no_business(p);
+    let open = policy == "openMarket" && shut.is_none();
+    let per = crate::mcp::providers::rate_capacity(p);
     let actions = if open && rate_amount.is_some() && !rate_denom.is_empty() {
         vec![action("agreement", "Rent capacity", "icon-transfers")]
     } else {
@@ -570,11 +572,9 @@ pub(crate) fn provider_card(id: &str, v: &Value) -> Value {
         "title": format!("Provider {}", id),
         "subtitle": format!("From {}", player_label(&text(p.get("owner")))),
         "rows": [
-            // MILLIWATTS. The chain charges `duration × capacity × rate` with
-            // capacity in mW, so this row said the price of a kilowatt when it
-            // meant the price of a watt — off by a thousand, on the one number
-            // anybody trades on.
-            row("Rate", rate_amount.filter(|_| !rate_denom.is_empty()).map(|r| format!("{r} {} / mW / block", denom_label(&rate_denom))).unwrap_or_else(|| "Unavailable".into())),
+            // Capacity is in MILLIWATTS on chain, and one rate covers
+            // `rateCapacity` of them: say which.
+            row("Rate", rate_amount.filter(|_| !rate_denom.is_empty()).map(|r| format!("{r} {} / {} / block", denom_label(&rate_denom), if per > 1 { format_power(per as f64) } else { "mW".into() })).unwrap_or_else(|| "Unavailable".into())),
             row("Capacity", format!("{} – {}",
                 format_power(num(p.get("capacityMinimum"))),
                 format_power(num(p.get("capacityMaximum"))))),
@@ -592,6 +592,9 @@ pub(crate) fn provider_card(id: &str, v: &Value) -> Value {
         // second round trip — and the readings as the card prints them.
         "provider": {
             "rate_amount": rate_amount,
+            // The mW one rate buys for a block; a rental is a whole number of them.
+            "rate_capacity": per,
+            "shut": shut,
             "rate_denom": rate_denom,
             "denom_label": denom_label(&text(rate.get("denom"))),
             "capacity_min": num(p.get("capacityMinimum")),

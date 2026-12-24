@@ -657,8 +657,8 @@
       /* The seat that is hashing sees what its proof must show now: leading zeros, falling as the raid ages. */
       if (ours && age != null && s.owner_defenses_secure === false) {
         /* R4: the chain's own integer difficulty and when the proof lands at our rate (mcp_raid_race), else the estimate here. */
-        const r = raceFor(s), range = Math.max(Number(s.planetary_shield) || 0, 1);
-        const zeros = r && r.difficulty_now != null ? r.difficulty_now : age <= 1 ? 64 : Math.max(1, 64 - Math.floor(Math.log10(age) / Math.log10(range) * 63));
+        const r = raceFor(s), shield = Number(s.planetary_shield) || 0, range = shield - Math.ceil(Math.min(Math.max(shield - 25, 0), 200) / 4);
+        const zeros = r && r.difficulty_now != null ? r.difficulty_now : age < 2 || range < 2 ? 64 : age >= range ? 1 : Math.floor((256 - Math.floor(Math.log(age) / Math.log(range) * 252)) / 4);
         const eta = r ? raceRange(r.est_range_at_their_rate || r.est_range_at_our_rate) : '';
         kids.push(K.L('PROOF'), K.L('DIFFICULTY ' + zeros + (eta && !st.narrow ? ' · IN ' + eta : ''), 'primary'));
       }
@@ -1504,7 +1504,7 @@
         const snap = st.snap || s, p = shedPlan(snap), cmd = p.cmd;
         const freed = p.can.filter(u => on.has(u.id)).reduce((n, u) => n + drawOf(u), 0), after = p.net == null ? null : p.net + freed, cmdNeed = cmd && cmd.online === false && !cmd.destroyed ? drawOf(cmd) : 0;
         const list = K.col(...p.can.map(u => {
-          const c = K.chk(shipName(u) + ' · ' + W_(drawOf(u)) + (/extractor/i.test(u.type_name || '') ? ' · MINE STOPS' : /refinery/i.test(u.type_name || '') ? ' · REFINE STOPS' : u.defending ? ' · A GUARD' : ''), on.has(u.id), v => { if (v) on.add(u.id); else on.delete(u.id); t.v++; paint(); });
+          const c = K.chk(shipName(u) + ' · ' + W_(drawOf(u)) + (/extractor/i.test(u.type_name || '') ? ' · NO MINE STEP' : /refinery/i.test(u.type_name || '') ? ' · NO REFINE STEP' : u.defending ? ' · A GUARD' : ''), on.has(u.id), v => { if (v) on.add(u.id); else on.delete(u.id); t.v++; paint(); });
           c.dataset.struct = u.id; return c;
         }));
         list.classList.add('mw-shed');
@@ -1567,8 +1567,8 @@
       if (u && u.is_command) rows.push(['YOUR FLEET', 'CAN MOVE AGAIN', 'primary']);
       rows.push(chargeRow(ty.activate_charge, have));
     } else if (action === 'deactivate') {
-      if (/extractor/i.test((u && u.type_name) || '')) rows.push(['MINE CYCLE', 'STOPS', 'warning']);
-      if (/refinery/i.test((u && u.type_name) || '')) rows.push(['REFINE CYCLE', 'STOPS', 'warning']);
+      if (/extractor/i.test((u && u.type_name) || '')) rows.push(['TODAY\'S MINE STEP', 'NOT FINISHED', 'warning']);
+      if (/refinery/i.test((u && u.type_name) || '')) rows.push(['TODAY\'S REFINE STEP', 'NOT FINISHED', 'warning']);
       if (u && u.is_command && mine(s.owner)) rows.push(['THE PLANET', 'OPEN TO A RAID', 'destructive']);
       rows.push(['FREES', W_(drawOf(u)), 'primary'], ['POWER ON AGAIN', (ty.activate_charge || 0) + ' CHARGE'], ['CHARGE', 'NONE', 'primary']);
     } else if (action === 'defend') {

@@ -18,6 +18,16 @@ pub struct Terms {
     end_block: String,
     rate: String,
     denom: String,
+    /// The mW one `rate` buys for a block.
+    #[serde(default = "one")]
+    rate_capacity: String,
+    /// Why the provider takes no longer or larger rental now.
+    #[serde(default)]
+    shut: Option<String>,
+}
+
+fn one() -> String {
+    "1".into()
 }
 
 fn decimal(v: &Value) -> Result<String, String> {
@@ -54,6 +64,8 @@ fn terms_from(agreement_id: &str, a: &Value, p: &Value) -> Result<Terms, String>
         end_block: decimal(&a["endBlock"])?,
         rate: decimal(&p["rate"]["amount"])?,
         denom: denom.into(),
+        rate_capacity: super::providers::rate_capacity(p).to_string(),
+        shut: super::providers::takes_no_business(p).map(str::to_string),
     })
 }
 
@@ -80,6 +92,9 @@ pub async fn terminal_agreement_terms(agreement_id: String) -> Result<Terms, Str
 fn extension(reviewed: &Terms, current: &Terms, end_block: &str) -> Result<Value, String> {
     if reviewed != current {
         return Err("Agreement or price changed. Review the current terms.".into());
+    }
+    if let Some(why) = &current.shut {
+        return Err(format!("It cannot be extended: {why}"));
     }
     let previous = current
         .end_block
@@ -180,9 +195,10 @@ pub async fn extend(
 /// Close a rented agreement early, or change how much power it carries. Pure:
 /// the message and payload for the terms the player reviewed.
 ///
-/// The chain (agreement_cache.go): a capacity change keeps what was paid and
-/// re-bases the term on this block at `remaining × capacity ÷ new capacity`;
-/// a close settles at the consumer penalty and returns the rest.
+/// The chain (agreement_cache.go): a capacity change re-bases the term on this
+/// block at `remaining × capacity ÷ new capacity`, whole blocks; what no longer
+/// fits is cancelled. A cancelled part, or a close, settles at the consumer
+/// penalty, rounded up, and the rest comes back.
 fn change_plan(reviewed: &Terms, current: &Terms, action: &str, value: Option<&str>) -> Result<(&'static str, Value), String> {
     if reviewed != current {
         return Err("Agreement or price changed. Review the current terms.".into());
@@ -193,6 +209,12 @@ fn change_plan(reviewed: &Terms, current: &Terms, action: &str, value: Option<&s
         "close" => Ok(("/structs.structs.MsgAgreementClose", json!({ "agreementId": current.agreement }))),
         "capacity" => {
             let to = target()?;
+            if let Some(why) = &current.shut {
+                return Err(format!("Its power cannot be changed: {why}"));
+            }
+            if let Some(why) = super::providers::uneven(to, current.rate_capacity.parse().unwrap_or(1)) {
+                return Err(format!("Not that much power: {why}"));
+            }
             if to > capacity {
                 Ok(("/structs.structs.MsgAgreementCapacityIncrease", json!({ "agreementId": current.agreement, "capacityIncrease": (to - capacity).to_string() })))
             } else if to < capacity {
@@ -314,5 +336,23 @@ mod tests {
         );
         p["id"] = json!("10-3");
         assert!(terms_from("11-8", &a, &p).is_err());
+    }
+
+    #[test]
+    fn a_change_keeps_to_the_offers_steps_and_its_state() {
+        let a = json!({"id":"11-1","owner":"1-1","providerId":"10-2","capacity":"2000000","endBlock":"500"});
+        let mut p = json!({"id":"10-2","rate":{"amount":"3","denom":"ualpha"},"rateCapacity":"1000000"});
+        let t = terms_from("11-1", &a, &p).unwrap();
+        assert_eq!(t.rate_capacity, "1000000");
+        assert!(change_plan(&t, &t, "capacity", Some("3000000")).is_ok());
+        assert!(change_plan(&t, &t, "capacity", Some("2500000")).unwrap_err().contains("steps of"));
+        p["closing"] = json!(true);
+        let shut = terms_from("11-1", &a, &p).unwrap();
+        assert!(change_plan(&t, &shut, "close", None).is_err(), "it began closing after the review");
+        assert!(change_plan(&shut, &shut, "capacity", Some("3000000")).is_err() && extension(&shut, &shut, "600").is_err());
+        assert!(change_plan(&shut, &shut, "close", None).is_ok(), "a renter may always leave");
+        // What a window from before v0.24 sends back still reads.
+        let old: Terms = serde_json::from_value(json!({"agreement":"11-1","owner":"1-1","provider":"10-2","capacity":"1","end_block":"5","rate":"3","denom":"ualpha"})).unwrap();
+        assert_eq!((old.rate_capacity.as_str(), old.shut), ("1", None));
     }
 }

@@ -42,7 +42,7 @@
     ],
     limits: [{ id: 'harvest', limit: 40, used: 31 }, { id: 'build', limit: 60, used: 4 }, { id: 'raid', limit: 20, used: 0 }, { id: 'sweep', limit: null, used: 2 }],
     loops: {
-      harvest: { enabled: true, refine: true, include_primary: false, auto_explore: false, difficulty_threshold: 8, interval_secs: 120 },
+      harvest: { enabled: true, refine: true, include_primary: false, auto_explore: false, ore_buffer: 3, interval_secs: 120 },
       build: { enabled: true, include_primary: false, complete_difficulty: 6, interval_secs: 180 },
       defend: { enabled: true, include_bait: true, include_raiders: false, interval_secs: 120 },
       response: { enabled: true, include_primary_shooters: false, autonomy: 'auto', max_shots_per_hour: 12, interval_secs: 30 },

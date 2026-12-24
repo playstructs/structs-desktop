@@ -5,47 +5,56 @@
 // the planet's own HUD: ShieldStatusComponent.getShieldReadout,
 // KeyPlayer.setPlanetShieldHealth / getProjectedShieldBreachTime,
 // PlanetRaid.isRaidActive, DifficultyEstimator and DateFormatter.formatDuration
-// (TASK: 6000 ms blocks, 30,000-block cap). Parity over taste: the estimator
-// multiplies by the block time in ms where its comment says seconds, and that
-// is kept. scripts/harness-tests/raidhud.test.mjs runs the webapp's own source
-// against this file.
+// (TASK: 1550 ms blocks, 40 bits ahead, 30,000-block cap) and raidRange.
+// scripts/harness-tests/raidhud.test.mjs runs the webapp's own source against
+// this file.
 //
 // The STATE is the game's KeyPlayer.arePlanetaryDefenses{Secure,Breached}():
 // secure while the defender's Command Ship is on station, breached when it is
 // not AND a raid is running, vulnerable otherwise. It is never read off
-// `planetaryShield` — that is the raid proof's decay range and practically
-// never reaches 0.
+// `planetaryShield`, which only prices the raid proof.
 //
 //   window.ShieldReadout.readout(secure, raidStatus, shield, blockStartRaid,
 //                                height, showSecureText)
 //     → { state: 'secure'|'vulnerable'|'breached'|null, text, warning }
 (function () {
   'use strict';
-  var ESTIMATED_BLOCK_TIME = 6000, MAX_BLOCKS_WHEN_ESTIMATING = 30000;
+  var ESTIMATED_BLOCK_TIME = 1550, MAX_BLOCKS_WHEN_ESTIMATING = 30000;
+  var HASH_AHEAD_BITS = 40, OPENING_BITS = 31;
   var RAID_ACTIVE = { initiated: 1, ongoing: 1, shieldsVulnerable: 1 };
 
-  function calculatedDifficulty(age, range) {
-    if (age <= 1) return 64;
-    return Math.max(1, 64 - Math.floor(Math.log10(age) / Math.log10(range) * 63));
+  // structsd RaidRange: what a displayed shield is worth to a raid. 0 = none.
+  function raidRange(shield) {
+    shield = Math.floor(Number(shield) || 0);
+    if (shield < 25) return 0;
+    var band = Math.min(shield - 25, 200);
+    return shield - band + Math.floor(band * 75 / 100);
   }
 
-  // Pure in the shield value and up to 30,000 iterations, and the Raid View
-  // header re-renders every block — so remember the answer per shield.
+  function estimatedBits(age, range) {
+    if (age < 2 || range < 2) return 256;
+    if (age >= range) return 4;
+    return 256 - Math.floor(252 * Math.log(age) / Math.log(range));
+  }
+
+  // Pure in the range and up to 30,000 iterations, and the Raid View header
+  // re-renders every block — so remember the answer per range.
   var memo = {};
-  function totalBlocksNeeded(difficultyTarget) {
-    var range = Math.max(Number(difficultyTarget) || 0, 1);
+  function totalBlocksNeeded(range) {
     if (memo[range] != null) return memo[range];
-    var expected = 0, ahead = 0;
-    while (expected < 1 && ahead < MAX_BLOCKS_WHEN_ESTIMATING) {
-      expected += ESTIMATED_BLOCK_TIME / Math.pow(16, calculatedDifficulty(ahead, range));
-      ahead++;
+    var hashes = 0, ahead = 0;
+    for (; ahead < MAX_BLOCKS_WHEN_ESTIMATING; ahead++) {
+      var bits = estimatedBits(ahead, range);
+      if (bits <= OPENING_BITS && hashes >= Math.pow(2, bits)) break;
+      if (bits <= HASH_AHEAD_BITS) hashes += ESTIMATED_BLOCK_TIME;
     }
-    return (memo[range] = Math.min(ahead, MAX_BLOCKS_WHEN_ESTIMATING));
+    return (memo[range] = ahead);
   }
 
-  function timeRemaining(difficultyTarget, blockStartRaid, currentBlock) {
-    var age = Math.max(currentBlock - blockStartRaid, 0);
-    return Math.max(totalBlocksNeeded(difficultyTarget) - age, 0) * ESTIMATED_BLOCK_TIME;
+  function timeRemaining(shield, blockStartRaid, currentBlock) {
+    var range = raidRange(shield);
+    if (range === 0) return 0;
+    return Math.max(totalBlocksNeeded(range) - Math.max(currentBlock - blockStartRaid, 0), 0) * ESTIMATED_BLOCK_TIME;
   }
 
   function formatDuration(ms) {
@@ -79,6 +88,6 @@
   }
 
   window.ShieldReadout = {
-    readout: readout, formatDuration: formatDuration, totalBlocksNeeded: totalBlocksNeeded, timeRemaining: timeRemaining,
+    readout: readout, formatDuration: formatDuration, totalBlocksNeeded: totalBlocksNeeded, timeRemaining: timeRemaining, raidRange: raidRange,
   };
 })();

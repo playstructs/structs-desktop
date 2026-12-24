@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::Manager;
 
-use crate::hasher::types::{now_millis, TaskParams, TaskRegistry};
+use crate::hasher::types::{now_millis, TaskRegistry};
 use crate::mcp::cosmos_client::CosmosClient;
 
 const FILENAME: &str = "auto_build.json";
@@ -957,7 +957,7 @@ async fn scan(
     crate::mcp::perception::resolve_pending(&client, 50).await;
     // Which builds to complete, from one mirror forecast over the team.
     let owners: Vec<String> = targets.iter().map(|(p, _, _)| p.as_str().to_string()).collect();
-    let opts = crate::mirror::forecast::Options { target: complete_difficulty, ore: None, within: None, project: false, verify: false };
+    let opts = crate::mirror::forecast::Options { target: complete_difficulty, within: None, project: false, verify: false };
     let (plan, tip) = match crate::mirror::forecast_now(None, Some(&owners), &opts).await {
         Some(now) => (build_plan(&now.forecasts), now.tip),
         None => (Default::default(), current_block),
@@ -1113,11 +1113,17 @@ async fn scan(
                     if !crate::mcp::loop_util::COMPLETION_BACKOFF.ready(&sid) {
                         continue; // the chain refused this one's completion
                     }
-                    let params = TaskParams::for_ore(&sid, "BUILD", anchor, pick.range);
-                    if crate::hasher::start_hash_task_core(params, app.clone(), &registry).is_ok() {
-                        if let Some(idx) = idx_opt {
-                            crate::hasher::register_vplayer_hash(sid.clone(), idx, crate::mcp::types::TaskType::Build);
-                        }
+                    // Registered first: a build this old can be solved before
+                    // the call below returns.
+                    let build = crate::mcp::types::TaskType::Build;
+                    if let Some(idx) = idx_opt {
+                        crate::hasher::register_vplayer_hash(sid.clone(), idx, build);
+                    }
+                    let job = crate::hasher::start_job(&app, &registry, &client, build, &sid, Some(complete_difficulty)).await;
+                    if let Err(e) = &job {
+                        crate::mcp::telemetry::tlog("auto_build", crate::mcp::telemetry::Sev::Debug, format!("complete {sid}: {e}"));
+                    }
+                    if job.is_ok() {
                         completes.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         run.actions.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         crate::mcp::telemetry::tlog(

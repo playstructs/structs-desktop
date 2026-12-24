@@ -120,47 +120,23 @@ fn set_player_rules(r: PlayerRules) {
     }
 }
 
-// ── D3: ripeness ─────────────────────────────────────────────────────────────
+// ── D3: an ore about to come up ──────────────────────────────────────────────
 
-/// Blocks until a work clock anchored at `anchor` is ripe at the proof bar
-/// `target` (`mirror::rules::ready_height`), at height `now`. `Some(0)` when
-/// ripe already; `None` when no age gets there. Pure.
-pub fn blocks_to_ripe(anchor: u64, now: u64, range: u64, target: u64) -> Option<u64> {
-    crate::mirror::rules::ready_height(anchor, range, target).map(|r| r.saturating_sub(now))
-}
-
-/// Is a clock within `minutes` of ripe (and not ripe yet)? Pure.
-pub fn within_of_ripe(anchor: u64, now: u64, range: u64, target: u64, minutes: u32, block_ms: f64) -> Option<bool> {
-    let left = blocks_to_ripe(anchor, now, range, target)?;
-    if block_ms <= 0.0 {
-        return None;
-    }
-    Some(left > 0 && (left as f64) * block_ms <= minutes as f64 * 60_000.0)
-}
-
-/// The planet's mine clock against Harvest's bar, from the snapshot. `None`
-/// when a fact is not read (never a guess).
-pub fn extractor_near_ripe(planet: &str, minutes: u32) -> Option<bool> {
-    let target = crate::mcp::auto_harvest::get().difficulty_threshold;
-    let (anchor, height, type_ids) = crate::mcp::perception::with_snapshot(|s| {
-        let anchor = s.planet_attr(planet, "blockStartOreMine")?;
-        let ids: Vec<String> = s
-            .structs
-            .values()
-            .filter(|r| r.location_type == "planet" && r.location_id == planet)
-            .map(|r| r.type_id.clone())
-            .collect();
-        Some((anchor, s.height, ids))
+/// The planet's extractor is on for the LAST step of its run: the proof now
+/// being worked takes an ore out of the ground, and a raid would hold it. The
+/// rule's minutes are not used: since chain v0.24.0 a step is minutes of work
+/// whenever it is open. `None` when the run is not known (never a guess).
+pub fn extractor_near_ripe(planet: &str) -> Option<bool> {
+    let owner = crate::mcp::perception::with_snapshot(|s| {
+        s.structs.values().find(|r| r.location_type == "planet" && r.location_id == planet).map(|r| r.owner.clone())
     })??;
-    let range = {
-        let gs = crate::game_state::GAME_STATE.read().ok()?;
-        type_ids
-            .iter()
-            .filter_map(|t| t.parse::<u64>().ok())
-            .filter_map(|id| gs.struct_types.values().find(|t| t.id == id).map(|t| t.ore_mining_difficulty))
-            .find(|r| *r > 0)?
-    };
-    within_of_ripe(anchor, height, range, target, minutes, crate::mcp::record_hooks::block_ms())
+    let page = crate::mcp::production::page(&owner)?;
+    Some(last_step_open(&page.mine))
+}
+
+/// Pure.
+fn last_step_open(s: &crate::mcp::production::Standing) -> bool {
+    s.open && s.required > 0 && s.progress + 1 >= s.required
 }
 
 // ── The snapshot ─────────────────────────────────────────────────────────────
@@ -1121,16 +1097,12 @@ mod tests {
         reset();
     }
 
-    /// D3: within an hour of ripe, from the work rule's own inverse.
     #[test]
-    fn ripeness_reads_the_work_rule() {
-        let range = 28_000;
-        let target = 7;
-        let ripe = crate::mirror::rules::ready_height(1_000, range, target).unwrap();
-        assert_eq!(blocks_to_ripe(1_000, ripe - 400, range, target), Some(400));
-        assert_eq!(within_of_ripe(1_000, ripe - 400, range, target, 60, 5_900.0), Some(true), "400 blocks × 5.9 s ≈ 39 min");
-        assert_eq!(within_of_ripe(1_000, ripe - 700, range, target, 60, 5_900.0), Some(false), "~69 min");
-        assert_eq!(within_of_ripe(1_000, ripe + 5, range, target, 60, 5_900.0), Some(false), "ripe already");
+    fn an_ore_is_due_on_the_last_step_of_a_run() {
+        let at = |progress, open| last_step_open(&crate::mcp::production::Standing { progress, open, required: 3, ..Default::default() });
+        assert!(at(2, true));
+        assert!(!at(1, true), "a step from it");
+        assert!(!at(2, false), "the rig is not on");
     }
 
     /// The fights list: raid ends on our planets only, whole ids.

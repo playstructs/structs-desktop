@@ -117,10 +117,9 @@ pub async fn terminal_market() -> Result<Value, String> {
      * offer can be restated in one unit and the cheapest capacity in the galaxy
      * is the top row whoever is selling it.
      *
-     * The unit is ALPHA PER KILOWATT PER DAY. The chain charges
-     * `duration × capacity × rate` (agreement_cache.go, msg_server_agreement_
-     * open.go) with capacity in MILLIWATTS — so the raw rate is per mW per
-     * block, and a rate of 1 ualpha/mW/block is 1e6 mW/kW × blocks-per-day ÷
+     * The unit is ALPHA PER KILOWATT PER DAY. The chain charges `rate` a block
+     * for each `rateCapacity` MILLIWATTS (agreement.go Quote), so the rate per
+     * mW is `rate ÷ rateCapacity`, and 1 ualpha/mW/block is 1e6 mW/kW × blocks-per-day ÷
      * 1e6 ualpha/alpha = one day of a kilowatt for `blocks_per_day` alpha. The
      * two factors of 1e6 cancel, which is why this reads as a single multiply.
      */
@@ -128,8 +127,9 @@ pub async fn terminal_market() -> Result<Value, String> {
     for p in providers.iter_mut() {
         let (amount, denom) = {
             let pr = p.get("provider");
+            let per = pr.and_then(|x| x.get("rate_capacity")).and_then(|c| c.as_f64()).unwrap_or(1.0).max(1.0);
             (
-                pr.and_then(|x| x.get("rate_amount")).and_then(|a| a.as_f64()),
+                pr.and_then(|x| x.get("rate_amount")).and_then(|a| a.as_f64()).map(|a| a / per),
                 pr.and_then(|x| x.get("rate_denom")).and_then(|d| d.as_str()).unwrap_or("").to_string(),
             )
         };
@@ -138,8 +138,8 @@ pub async fn terminal_market() -> Result<Value, String> {
             pr.insert("rate_ualpha_per_mw_block".into(), json!(q.map(|x| x.0)));
             pr.insert("alpha_per_kw_day".into(), json!(q.map(|x| x.1)));
             pr.insert("fx_source".into(), json!(if denom == "ualpha" { "alpha" } else if q.is_some() { "guild bank" } else { "unpriced" }));
-            // The rate is base units per mW per block, which is WHOLE coins per
-            // KW per block: name that coin (`bleep`, not its micro-unit `eep`).
+            // Base units per mW per block are WHOLE coins per KW per block:
+            // name that coin (`bleep`, not its micro-unit `eep`).
             if let Some(name) = coin_name(&denom) {
                 pr.insert("denom_display".into(), json!(name));
             }
@@ -394,16 +394,17 @@ fn agreement_portfolio(player: &str, height: u64, agreements: &[Value], market: 
         let start = num(a.get("startBlock")) as u64;
         let capacity = num(a.get("capacity"));
         let rate = prov.as_ref().and_then(|p| p.get("provider")).and_then(|p| p.get("rate_amount")).and_then(|v| v.as_f64());
+        let per = prov.as_ref().and_then(|p| p.get("provider")).and_then(|p| p.get("rate_capacity")).and_then(|v| v.as_f64()).unwrap_or(1.0).max(1.0);
         let denom = prov.as_ref().and_then(|p| p.get("provider")).and_then(|p| p.get("denom_label")).cloned().unwrap_or(Value::Null);
         let row = json!({
             "id": a.get("id").cloned().unwrap_or(Value::Null),
             "provider_id": provider_id, "allocation_id": a.get("allocationId").cloned().unwrap_or(Value::Null),
             "owner": owner, "counterparty": if mine { prov_owner.clone() } else { owner.to_string() },
-            "capacity": capacity, "rate_amount": rate, "denom_label": denom,
+            "capacity": capacity, "rate_amount": rate, "rate_capacity": per as u64, "denom_label": denom,
             "start_block": start, "end_block": end,
             "blocks_remaining": end.saturating_sub(height),
             "active": start <= height && end >= height,
-            "per_block": rate.map(|r| r * capacity),
+            "per_block": rate.map(|r| r * capacity / per),
         });
         if mine { bought.push(row); } else { sold.push(row); }
     }

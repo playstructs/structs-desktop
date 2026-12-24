@@ -236,7 +236,7 @@
   const ALL = ['harvest', 'build', 'infuse', 'sweep', 'replicate', 'defend', 'response', 'raid', 'patrol', 'rebuild_losses', 'cluster_work', 'cluster_sign', 'delegation', 'damage_control'];
   /* [key, kind, words, least, most, unit]; kinds: on · step · pick. The app's own names stay in the code. */
   const FORM = {
-    harvest: [['refine', 'on', 'Refines what it mines'], ['auto_explore', 'on', 'Explores when a planet is mined out'], ['include_primary', 'on', 'Runs my own rigs too'], ['difficulty_threshold', 'step', 'Starts a proof at difficulty', 1, 64], ['interval_secs', 'step', 'Looks every', 60, null, 's']],
+    harvest: [['refine', 'on', 'Refines what it mines'], ['auto_explore', 'on', 'Explores when a planet is mined out'], ['include_primary', 'on', 'Runs my own rigs too'], ['ore_buffer', 'step', 'Stops mining with ore in hand', 0], ['interval_secs', 'step', 'Looks every', 60, null, 's']],
     build: [['include_primary', 'on', 'Builds mine too'], ['complete_difficulty', 'step', 'Finishes a build at difficulty', 1, 64], ['interval_secs', 'step', 'Looks every', 60, null, 's']],
     infuse: [['keep_grams', 'step', 'Keeps in hand', 0, null, 'g'], ['target_builds', 'step', 'Power for builds ahead', 0], ['interval_secs', 'step', 'Looks every', 60, null, 's']],
     sweep: [['keep_reserve_alpha', 'step', 'Leaves on each', 0, null, 'g'], ['min_send_alpha', 'step', 'Sends at least', 0, null, 'g'], ['min_charge', 'step', 'Charge it waits for', 0], ['max_sends_per_scan', 'step', 'Sends each look', 0], ['include_bait', 'on', 'From decoys too'], ['dry_run', 'on', 'Plans only, sends nothing'], ['interval_secs', 'step', 'Looks every', 0, null, 's']],

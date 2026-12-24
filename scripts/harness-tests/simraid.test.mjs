@@ -3,7 +3,7 @@
 //   node scripts/harness-tests/simraid.test.mjs
 //
 // 1. The chain's work rule against the mirror's golden vectors
-//    (src-tauri/src/mirror/golden/difficulty.json, generated from structsd's
+//    (src-tauri/src/mirror/golden/work.json, generated from structsd's
 //    own work.go): every CalculateDifficulty triple and every ready_age.
 // 2. The planet rules SimRaid adds to the fleet-duel engine, each naming the
 //    Go it pins: the raid gate and clock, the raid proof, jamming, the
@@ -41,27 +41,15 @@ const FX = JSON.parse(read('scripts/harness-tests/simraid-b7.fixture.json'));
 console.log('— the work rule, against the mirror’s golden vectors');
 {
   // u64 values past 2^53 stay strings so BigInt gets them exact.
-  const g = JSON.parse(read('src-tauri/src/mirror/golden/difficulty.json').replace(/([[,:])(\d{16,})(?=[\],}])/g, '$1"$2"'));
-  let bad = [];
-  for (const [age, range, want] of g.difficulty) {
-    const got = SimRaid.difficulty(age, range);
-    if (got !== Number(want)) bad.push(`(${age}, ${range}) → ${got}, want ${want}`);
-  }
-  check(`CalculateDifficulty matches all ${g.difficulty.length} golden triples`, bad.length === 0, bad.slice(0, 5).join('; '));
-  bad = [];
-  let n = 0;
-  for (const row of g.inverse) {
-    if (Number(row.range) > 1e7) continue;            // the search walks numbers, not u64
-    row.ready_age.forEach((want, i) => {
-      const target = i + 1;            // mirror rules.rs: index + 1
-      n++;
-      const got = SimRaid.readyAge(Number(row.range), target);
-      if ((want == null ? null : Number(want)) !== got) bad.push(`range ${row.range} target ${target} → ${got}, want ${want}`);
-    });
-  }
-  check(`ready_age matches ${n} golden inverses`, n > 500 && bad.length === 0, bad.slice(0, 5).join('; '));
-  check('shield 37 at age 16 needs 16 zeros (B7:1 proof line)', SimRaid.difficulty(16, 37) === 16);
-  check('…and a proof is certain once the age reaches the shield', SimRaid.difficulty(37, 37) === 1 && SimRaid.readyAge(37, 1) === 37);
+  const g = JSON.parse(read('src-tauri/src/mirror/golden/work.json').replace(/([[,:]\s*)(\d{16,})(?=\s*[\],}])/g, '$1"$2"'));
+  let bad = g.target.filter(([age, range, bits]) => SimRaid.requiredBits(age, range) !== Number(bits));
+  check(`RequiredBits matches all ${g.target.length} golden rows`, g.target.length > 5000 && bad.length === 0, JSON.stringify(bad.slice(0, 5)));
+  bad = g.raid.filter(([shield, range]) => Number(shield) < 1e15 && SimRaid.raidRange(Number(shield)) !== Number(range));
+  check(`RaidRange matches ${g.raid.length} golden shields`, g.raid.length > 500 && bad.length === 0, JSON.stringify(bad.slice(0, 5)));
+  bad = g.opens.filter(([range, age]) => Number(range) > 1 && Number(range) < 1e7 && SimRaid.readyAge(Number(range), 31) !== Number(age));
+  check('the first legal age matches the golden openings', bad.length === 0, JSON.stringify(bad.slice(0, 5)));
+  check('shield 37 is a range of 34, and at age 16 needs 14 zeros (B7:1 proof line)', SimRaid.raidRange(37) === 34 && SimRaid.difficulty(16, 34) === 14);
+  check('…it opens at age 24 and is as easy as it gets once the age reaches the range', SimRaid.readyAge(34, 31) === 24 && SimRaid.requiredBits(34, 34) === 4);
 }
 
 /* ── helpers ────────────────────────────────────────────────────────────── */
@@ -137,17 +125,20 @@ console.log('\n— the raid proof (msg_server_planet_raid_complete.go)');
   ];
   const done = (achieved) => ({ '@type': '/structs.structs.MsgPlanetRaidComplete', fleetId: '9-2', achieved });
   let c = chainOf(snap(base()));
-  let b = blockOf(c, [[A, done(SimRaid.difficulty(11, 25) - 1)]]);
+  let b = blockOf(c, [[A, done(SimRaid.requiredBits(11, 25))]]);
+  check('before the job opens even a good enough proof is refused (work failure)', b.txs[0].ok === false && b.txs[0].code === 'work_failure');
+  c = chainOf(snap(base(), { start: 981 }));
+  b = blockOf(c, [[A, done(SimRaid.requiredBits(20, 25) - 1)]]);
   check('a proof short of the difficulty at the executing age is refused (work failure)', b.txs[0].ok === false && b.txs[0].code === 'work_failure');
-  c = chainOf(snap(base()));
-  b = blockOf(c, [[A, done(SimRaid.difficulty(11, 25))]]);
+  c = chainOf(snap(base(), { start: 981 }));
+  b = blockOf(c, [[A, done(SimRaid.requiredBits(20, 25))]]);
   check('a proof at the difficulty lands: all the stored ore, fleet home', b.txs[0].ok && c.planet.taken === 500 && c.planet.storedOre === 0 && c.planet.raider === null);
   const up = base(); up[0].online = true;
   c = chainOf(snap(up, { start: 0 }));
-  b = blockOf(c, [[A, done(1)]]);
+  b = blockOf(c, [[A, done(4)]]);
   check('shields up: refused shields_active', b.txs[0].ok === false && b.txs[0].code === 'shields_active');
   const dr = SimRaid.doneRange({ shield: 37, clock_start: 2591354, from: 2591371, hash_rate: 6.2e6, block_secs: 5.9 });
-  check('done range at shield 37, 6.2 MH/s: blocks 2,591,381–2,591,383 (B7:1, ages 27–29)', dr && dr.from === 2591381 && dr.to === 2591383, JSON.stringify(dr));
+  check('done range at shield 37, 6.2 MH/s: blocks 2,591,378–2,591,381 (B7:1, ages 24–27)', dr && dr.from === 2591378 && dr.to === 2591381, JSON.stringify(dr));
   const fast = SimRaid.doneRange({ shield: 37, clock_start: 2591354, from: 2591371, hash_rate: 12.4e6, block_secs: 5.9 });
   check('…doubling the rate moves the finish by under a block (no hash lever)', fast.to - dr.to <= 0 && dr.from - fast.from <= 1, JSON.stringify(fast));
 }
@@ -277,27 +268,27 @@ console.log('\n— B7 fixture: Raid 2-8812 (seed ' + FX.seed + ')');
   const o = { seed: FX.seed, runs: FX.runs, prices: FX.prices };
   const r = SimRaid.run(f370, o);
   check('370 (B7:1): gate open · 5-33138 offline', r.gate.open && r.gate.why === '5-33138 offline');
-  check('…proof difficulty 16, done ~2,591,381–2,591,383', r.proof.difficulty === 16 && r.proof.done.from === 2591381 && r.proof.done.to === 2591383, JSON.stringify(r.proof));
-  check('…proof lands first in 12 of 20', r.lands_first === FX.expect['2591370'].lands_first && r.of === 20, r.lands_first);
-  check('…Expected 12 ÷ 20 × 3,900 = 2,340 ore; nothing raider-side lost while it waits, so Net ~2,340 α', r.expected_ore === 2340 && r.net_alpha === 2340 && !r.losses.some((l) => l.side === 'attacker'), JSON.stringify(r.losses));
+  check('…proof difficulty 14, done ~2,591,378–2,591,381', r.proof.difficulty === 14 && r.proof.done.from === 2591378 && r.proof.done.to === 2591381, JSON.stringify(r.proof));
+  check('…proof lands first in 14 of 20', r.lands_first === FX.expect['2591370'].lands_first && r.of === 20, r.lands_first);
+  check('…Expected 14 ÷ 20 × 3,900 = 2,730 ore; nothing raider-side lost while it waits, so Net ~2,730 α', r.expected_ore === 2730 && r.net_alpha === 2730 && !r.losses.some((l) => l.side === 'attacker'), JSON.stringify(r.losses));
   check('…every shut names the reactivation', r.runs.filter((x) => x.result === 'shut').every((x) => /^reactivated 5-33138$/.test(x.stopped_by)));
   check('…a landing takes all 3,900, a shut none (no partial take)', r.runs.every((x) => (x.result === 'landed' ? x.ore === 3900 : x.ore === 0)));
-  check('…landings fall in the done range', r.runs.filter((x) => x.result === 'landed').every((x) => x.block >= 2591381 && x.block <= 2591383));
+  check('…landings fall in the done range', r.runs.filter((x) => x.result === 'landed').every((x) => x.block >= 2591378 && x.block <= 2591381));
   check('…nothing the fixture states is assumed', r.assumed.length === 0, JSON.stringify(r.assumed));
   check('…no gaps', r.gaps.length === 0, JSON.stringify(r.gaps));
 
   const lock = SimRaid.run(f370, Object.assign({ plan: 'lock' }, o));
-  check('…the lock lever (Attack 5-33138): lands first 12 → 20 of 20', lock.lands_first === FX.expect['2591370'].lock_lands_first, lock.lands_first);
+  check('…the lock lever (Attack 5-33138): lands first 14 → 20 of 20', lock.lands_first === FX.expect['2591370'].lock_lands_first, lock.lands_first);
   check('…one shot kills the 2 HP Command Ship', lock.runs.every((x) => x.shots >= 1) && lock.losses.some((l) => l.side === 'defender' && l.type === 'Command Ship' && l.in === 20));
   check('…Net prices the Starfighters it loses (P(lost) × 300)', Math.abs(lock.net_alpha - (lock.expected_ore - (lock.losses.find((l) => l.type === 'Starfighter' && l.side === 'attacker') || { alpha: 0 }).alpha)) < 1e-9);
 
   const r375 = SimRaid.run(f375, o);
-  check('375 (B7:1b): Halcyon seen acting, Refinery off → proof lands first in 3 of 20', r375.lands_first === FX.expect['2591375'].lands_first, r375.lands_first);
-  check('…with the power free, no Deactivate is needed', r375.runs.filter((x) => x.result === 'shut').length === 17);
+  check('375 (B7:1b): Halcyon seen acting, Refinery off → proof lands first in 8 of 20', r375.lands_first === FX.expect['2591375'].lands_first, r375.lands_first);
+  check('…with the power free, no Deactivate is needed', r375.runs.filter((x) => x.result === 'shut').length === 12);
   const r376 = SimRaid.run(f376, o);
   check('376 (B7:1c): Command Ship destroyed → window locked, 20 of 20', r376.lands_first === 20 && r376.gate.why === '5-33138 destroyed');
-  check('the readout’s odds change only the way the board draws: 12 → 3 → 20', r.lands_first > r375.lands_first && r376.lands_first === 20);
-  check('tooClose: 12 vs 3 is a call, 12 vs 11 too close', !SimRaid.tooClose(r, r375) && SimRaid.tooClose(r, { lands_first: 11, of: 20 }));
+  check('the readout’s odds change only the way the board draws: 14 → 8 → 20', r.lands_first > r375.lands_first && r376.lands_first === 20);
+  check('tooClose: 14 vs 3 is a call, 14 vs 13 too close', !SimRaid.tooClose(r, { lands_first: 3, of: 20 }) && SimRaid.tooClose(r, { lands_first: 13, of: 20 }));
 }
 
 console.log('\n— a raid not yet sent (Raid Ticket, B6:2)');

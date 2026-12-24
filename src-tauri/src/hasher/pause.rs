@@ -102,14 +102,13 @@ pub fn rank(task_type: Option<&str>) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hasher::types::TaskParams;
     use std::sync::Arc;
 
     #[test]
     fn a_pause_keeps_the_proof_and_its_clock() {
         let _g = crate::hasher::pool::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let reg = TaskRegistry::new();
-        let h = Arc::new(TaskHandle::new(TaskParams::for_ore("5-771", "MINE", 100, 10_000)));
+        let h = Arc::new(TaskHandle::new(crate::hasher::types::fixtures::daily("5-771", 100)).unwrap());
         let now = now_millis();
         {
             let mut p = h.progress.lock().unwrap();
@@ -141,7 +140,7 @@ mod tests {
     #[test]
     fn cancelling_ends_the_wait() {
         let _g = crate::hasher::pool::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let h = TaskHandle::new(TaskParams::for_ore("5-772", "MINE", 100, 10_000));
+        let h = TaskHandle::new(crate::hasher::types::fixtures::daily("5-772", 100)).unwrap();
         h.cancel.store(true, Ordering::SeqCst);
         set(true, None);
         stand(&h);

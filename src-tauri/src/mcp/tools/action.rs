@@ -72,8 +72,8 @@ pub async fn execute(
 
     match params.action.as_str() {
         "explore" => action_explore(app_handle, &player_id, &params.args).await,
-        "mine" => action_mine(app_handle, registry, &params.args).await,
-        "refine" => action_refine(app_handle, registry, &params.args).await,
+        "mine" => action_daily_step(app_handle, registry, &params.args, crate::mcp::types::TaskType::Mine).await,
+        "refine" => action_daily_step(app_handle, registry, &params.args, crate::mcp::types::TaskType::Refine).await,
         "build" => action_build(app_handle, &player_id, &params.args).await,
         "activate" => action_simple(app_handle, "struct_activate", &params.args).await,
         "deactivate" => action_simple(app_handle, "struct_deactivate", &params.args).await,
@@ -140,175 +140,57 @@ async fn action_explore(app_handle: &tauri::AppHandle, player_id: &str, args: &V
     }
 }
 
-async fn action_mine(
+/// Start today's step on an extractor or a refinery that is switched on.
+async fn action_daily_step(
     app_handle: &tauri::AppHandle,
     registry: &Arc<TaskRegistry>,
     args: &Value,
+    kind: crate::mcp::types::TaskType,
 ) -> Vec<Content> {
-    let struct_id = args
-        .get("struct_id")
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
+    let struct_id = args.get("struct_id").and_then(|v| v.as_str()).unwrap_or("");
+    let (verb, rig) = if kind == crate::mcp::types::TaskType::Mine { ("mine", "Ore Extractor") } else { ("refine", "Ore Refinery") };
     if struct_id.is_empty() {
-        return vec![Content::text(
-            "Error: struct_id required. Provide the Ore Extractor's ID (e.g., '5-1509').",
-        )];
+        return vec![Content::text(format!("Error: struct_id required. Provide the {rig}'s ID (e.g., '5-1509')."))];
     }
-
-    // Preflight and get difficulty
-    let (type_name, difficulty_target) = {
-        let gs = GAME_STATE.read().unwrap();
-        if let Some(s) = gs.structs.get(struct_id) {
-            let type_info = gs.struct_types.get(&s.struct_type_id.to_string());
-            let type_name = type_info.map(|t| t.name.clone()).unwrap_or_else(|| "Unknown".to_string());
-            if !type_name.contains("Extractor") {
-                return vec![Content::text(format!(
-                    "Error: {} is a {}, not an Ore Extractor.",
-                    struct_id, type_name
-                ))];
-            }
-            if s.status & 4 == 0 {
-                return vec![Content::text(format!(
-                    "Error: {} is not online. Activate it first.",
-                    struct_id
-                ))];
-            }
-            // No charge preflight here: charge is consumed at the COMPLETE tx (auto-
-            // submitted ~17h later when the proof lands), not at hash start — and the
-            // signing queue schedules that itself. Gating the hash start on current
-            // charge was premature.
-            let difficulty = type_info.map(|t| t.ore_mining_difficulty).unwrap_or(14000);
-            (type_name, difficulty)
-        } else {
-            return vec![Content::text(format!("Error: Struct {} not found in gameState.", struct_id))];
-        }
+    let client = crate::mcp::cosmos_client::CosmosClient::new();
+    let (window, slot) = match hasher::job::read_struct_production(&client, struct_id).await {
+        Ok(v) => v,
+        Err(e) => return vec![Content::text(format!("{verb}: {struct_id}: {e}"))],
     };
-
-    // The mine proof anchors on the PLANET's shared mine clock — NOT the current
-    // block, and (since chain v0.21.0) no longer the extractor's own attribute,
-    // which now permanently reads 0. Read it from the chain; anything else
-    // yields a proof the chain rejects ({structId}MINE{blockStartOreMine}NONCE
-    // — see docs hashing.md).
-    let block_start = {
-        let client = crate::mcp::cosmos_client::CosmosClient::new();
-        match crate::mcp::verify::rig_ore_anchor(&client, struct_id, crate::mcp::types::TaskType::Mine).await {
-            Ok(Some((_, b))) => b.get(),
-            Ok(None) => {
-                return vec![Content::text(format!(
-                    "mine: {} has no planet location — only a planetary extractor can mine.",
-                    struct_id
-                ))]
-            }
-            Err(e) => return vec![Content::text(format!("mine: {} clock lookup failed: {}", struct_id, e))],
-        }
-    };
-    if block_start == 0 {
-        return vec![Content::text(format!(
-            "mine: {}'s planet has no mine clock running (blockStartOreMine=0) — bring an extractor online there to start one.",
-            struct_id
-        ))];
+    if slot.kind != kind {
+        return vec![Content::text(format!("Error: {struct_id} is not an {rig}."))];
     }
-
-    // Start hash task — proof anchored at the planet's mine clock. No initiation
-    // tx: going online already started the cycle; we only compute + submit it.
-    let block_height = block_start;
-    let task_params = TaskParams::for_ore(struct_id, "MINE", block_start, difficulty_target);
-
-    match hasher::start_hash_task_core(task_params, app_handle.clone(), registry) {
+    let Some(job) = slot.job.as_ref() else {
+        return vec![Content::text(format!("{verb}: {}", no_step_words(&window, &slot)))];
+    };
+    match hasher::start_hash_task_core(TaskParams::from_job(job), app_handle.clone(), registry) {
         Ok(()) => {
-            let gpu = hasher::ensure_gpu_init();
-            let engine = if gpu { "GPU" } else { "CPU" };
+            let engine = if hasher::ensure_gpu_init() { "GPU" } else { "CPU" };
+            let step = job.step.unwrap_or_default();
+            let held = if job.blocker.is_empty() { String::new() } else { format!("\nThe chain takes no proof while it is {} — the proof keeps until then.", job.blocker) };
             vec![Content::text(format!(
-                "Mining started on {} ({}) using {}.\nDifficulty: {}, block: {}\nHash task running in the background — the completion tx is submitted automatically when the proof is found. Track it with structs_hash {{ command: \"list\" }}.",
-                struct_id, type_name, engine, difficulty_target, block_height
+                "Step {} of {} started on {struct_id} ({rig}) using {engine}. The completion is submitted automatically when the proof is found, and the {rig} then switches off until the next daily reset.{held}\nTrack it with structs_hash {{ command: \"list\" }}.",
+                step.step, step.required
             ))]
         }
-        Err(e) => vec![Content::text(format!("Error starting mine hash: {}", e))],
+        Err(e) => vec![Content::text(format!("Error starting {verb}: {e}"))],
     }
 }
 
-async fn action_refine(
-    app_handle: &tauri::AppHandle,
-    registry: &Arc<TaskRegistry>,
-    args: &Value,
-) -> Vec<Content> {
-    let struct_id = args
-        .get("struct_id")
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
-    if struct_id.is_empty() {
-        return vec![Content::text(
-            "Error: struct_id required. Provide the Ore Refinery's ID (e.g., '5-1510').",
-        )];
+/// Why a rig has nothing to prove right now, and what would change that.
+pub(crate) fn no_step_words(window: &hasher::job::Window, slot: &hasher::job::Slot) -> String {
+    let reset = chrono::DateTime::from_timestamp(window.deadline as i64, 0).map(|t| t.format("%Y-%m-%d %H:%M UTC").to_string()).unwrap_or_default();
+    let rig = &slot.struct_id;
+    if slot.solved_today {
+        return format!("today's step is done ({} of {} in this run). The next one opens at {reset}.", slot.progress, slot.required);
     }
-
-    let (type_name, difficulty_target) = {
-        let gs = GAME_STATE.read().unwrap();
-        if let Some(s) = gs.structs.get(struct_id) {
-            let type_info = gs.struct_types.get(&s.struct_type_id.to_string());
-            let type_name = type_info.map(|t| t.name.clone()).unwrap_or_else(|| "Unknown".to_string());
-            if !type_name.contains("Refinery") {
-                return vec![Content::text(format!(
-                    "Error: {} is a {}, not an Ore Refinery.",
-                    struct_id, type_name
-                ))];
-            }
-            if s.status & 4 == 0 {
-                return vec![Content::text(format!(
-                    "Error: {} is not online. Activate it first.",
-                    struct_id
-                ))];
-            }
-            if gs.stored_ore.unwrap_or(0.0) <= 0.0 {
-                return vec![Content::text(format!(
-                    "Error: No stored ore to refine. Mine ore first (refinery {} has nothing to process).",
-                    struct_id
-                ))];
-            }
-            // No charge preflight: charge is consumed at the COMPLETE tx (~34h later),
-            // scheduled by the signing queue — not at hash start.
-            let difficulty = type_info.map(|t| t.ore_refining_difficulty).unwrap_or(28000);
-            (type_name, difficulty)
-        } else {
-            return vec![Content::text(format!("Error: Struct {} not found.", struct_id))];
-        }
-    };
-
-    // Anchor the refine proof on the PLANET's shared refine clock, read from the
-    // chain — not the current block, and (since chain v0.21.0) not the
-    // refinery's own attribute, which now permanently reads 0.
-    let block_height = {
-        let client = crate::mcp::cosmos_client::CosmosClient::new();
-        match crate::mcp::verify::rig_ore_anchor(&client, struct_id, crate::mcp::types::TaskType::Refine).await {
-            Ok(Some((_, b))) => b.get(),
-            Ok(None) => {
-                return vec![Content::text(format!(
-                    "refine: {} has no planet location — only a planetary refinery can refine.",
-                    struct_id
-                ))]
-            }
-            Err(e) => return vec![Content::text(format!("refine: {} clock lookup failed: {}", struct_id, e))],
-        }
-    };
-    if block_height == 0 {
-        return vec![Content::text(format!(
-            "refine: {}'s planet has no refine clock running (blockStartOreRefine=0) — bring a refinery online there with ore to refine.",
-            struct_id
-        ))];
-    }
-
-    let task_params = TaskParams::for_ore(struct_id, "REFINE", block_height, difficulty_target);
-
-    match hasher::start_hash_task_core(task_params, app_handle.clone(), registry) {
-        Ok(()) => {
-            let gpu = hasher::ensure_gpu_init();
-            let engine = if gpu { "GPU" } else { "CPU" };
-            vec![Content::text(format!(
-                "Refining started on {} ({}) using {}.\nDifficulty: {}, block: {}",
-                struct_id, type_name, engine, difficulty_target, block_height
-            ))]
-        }
-        Err(e) => vec![Content::text(format!("Error starting refine hash: {}", e))],
+    match slot.activation_blocker.as_str() {
+        "" | "unbound" => format!(
+            "{rig} is switched off. Each day's step starts by switching it on: structs_action activate {{ struct_id: \"{rig}\" }}, then this again."
+        ),
+        "no_ore" => format!("{rig} has no ore to work on."),
+        "active" => format!("{rig} is on, but its step is not open yet. Try again in the next block."),
+        other => format!("the chain would not switch {rig} on ({other}). The day ends at {reset}."),
     }
 }
 
@@ -722,56 +604,29 @@ async fn action_raid(
         return vec![Content::text("Error: No fleet found for this player.")];
     }
 
-    // The raid proof anchors on the TARGET planet's blockStartRaid — the
-    // defender's vulnerability clock, armed only when their Command Ship is
-    // down/absent — NOT the current block (docs: {fleetId}@{planetId}RAID{blockStart}NONCE).
-    // 0 ⇒ the planet isn't raidable (chain error "raid_clock_unset"); grinding
-    // at any other block is wasted (rejected, or trivial-difficulty-collapse guard).
-    //
-    // The same read supplies the proof's decay RANGE. It is the planet's live
-    // `planetaryShield`, not a per-type constant: this used to be
-    // `get_difficulty_for_struct(&fleet_id, "RAID").unwrap_or(700)`, which
-    // could only ever be 700 — that function returns `None` for RAID, and a
-    // fleet id is not in `GameState.structs` anyway. 700 is the Ore
-    // Extractor/Refinery BUILD range; against a shield above it the client
-    // believes the requirement has decayed further than the chain does and
-    // every proof is rejected with `work failure for input (…)`. Exactly the
-    // `raid_difficulty: 4` failure documented in mcp/auto_raid.rs.
-    let (block_height, difficulty_target) = {
-        let client = crate::mcp::cosmos_client::CosmosClient::new();
-        match client.query_entity("planet", target_id).await {
-            Ok(v) => {
-                let view = crate::mcp::types::EntityView::new(&v);
-                (
-                    view.planet_block("blockStartRaid").get(),
-                    view.planet_attr_u64("planetaryShield").max(2),
-                )
-            }
-            Err(e) => return vec![Content::text(format!("raid: planet {} lookup failed: {}", target_id, e))],
-        }
-    };
-    if block_height == 0 {
-        return vec![Content::text(format!(
-            "raid: planet {} isn't raidable (blockStartRaid=0). The clock arms only when the defender's Command Ship is offline/destroyed/absent (their planetary shield is up otherwise). Strip blockers → drop the CMD ship → then raid.",
-            target_id
-        ))];
-    }
-
-    // Start the RAID hash task. The completion tx (planet-raid-complete) is
-    // submitted automatically when the proof is found, like mine/refine.
-    let task_params = TaskParams::for_raid(&fleet_id, target_id, block_height, difficulty_target);
-    match hasher::start_hash_task_core(task_params, app_handle.clone(), registry) {
-        Ok(()) => {
-            let gpu = hasher::ensure_gpu_init();
-            let engine = if gpu { "GPU" } else { "CPU" };
-            vec![Content::text(format!(
-                "Raid started: fleet {} → planet {} using {} (difficulty {}, block {}).\nReminder: a raid requires your fleet to be AWAY from its home planet with the Command Ship online. A successful raid seizes ALL of the target's stored ore.\nTrack progress with structs_hash {{ command: \"list\" }}.{}",
-                fleet_id, target_id, engine, difficulty_target, block_height,
-                approval_surface("raid", 1, target_id, "irreversible (seizes ore, provokes defense)", "target's entire stored ore + combat with defenders")
+    // The chain states the raid's challenge and range itself, and says why when
+    // there is no raid to prove: the clock arms only while the defender's
+    // Command Ship is down or away, and only for the fleet at the head of the
+    // planet's queue.
+    let client = crate::mcp::cosmos_client::CosmosClient::new();
+    let job = match hasher::start_job(app_handle, registry, &client, crate::mcp::types::TaskType::Raid, &fleet_id, None).await {
+        Ok(j) => j,
+        Err(e) => {
+            return vec![Content::text(format!(
+                "raid: fleet {fleet_id} at {target_id}: {e}. A raid opens when your fleet is at the planet, first in its queue, and the defender's Command Ship is offline, destroyed or absent. Strip blockers → drop the CMD ship → then raid."
             ))]
         }
-        Err(e) => vec![Content::text(format!("Error starting raid hash: {}", e))],
+    };
+    if job.planet_id.as_deref() != Some(target_id) {
+        crate::mcp::tools::hasher::stop_task(registry, &fleet_id);
+        return vec![Content::text(format!("raid: fleet {fleet_id} is raiding {}, not {target_id}.", job.planet_id.unwrap_or_default()))];
     }
+    let engine = if hasher::ensure_gpu_init() { "GPU" } else { "CPU" };
+    vec![Content::text(format!(
+        "Raid started: fleet {} → planet {} using {} (opened at block {}, first legal block {}).\nReminder: a raid requires your fleet to be AWAY from its home planet with the Command Ship online. A successful raid seizes ALL of the target's stored ore.\nTrack progress with structs_hash {{ command: \"list\" }}.{}",
+        fleet_id, target_id, engine, job.start, job.first_legal,
+        approval_surface("raid", 1, target_id, "irreversible (seizes ore, provokes defense)", "target's entire stored ore + combat with defenders")
+    ))]
 }
 
 async fn action_update_primary_reactor(app_handle: &tauri::AppHandle, args: &Value) -> Vec<Content> {

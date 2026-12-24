@@ -964,7 +964,7 @@ pub fn pulse(conn: &Connection, ctx: &Ctx, w: Window, scope: &Scope, forecast: &
 /// Harvest's ripeness bar.
 async fn pulse_forecast(ctx_team: Vec<String>, now_ms: f64) -> Vec<(String, String, u64, Option<f64>)> {
     let cfg = crate::mcp::auto_harvest::get();
-    let opts = crate::mirror::forecast::Options { target: cfg.difficulty_threshold, ore: Some(cfg.aims()), within: None, project: false, verify: false };
+    let opts = crate::mirror::forecast::Options { target: crate::hasher::difficulty_start(), within: None, project: false, verify: false };
     let Some(now) = crate::mirror::forecast_now(None, Some(&ctx_team), &opts).await else { return Vec::new() };
     let block_ms = crate::chain_clock::block_secs() * 1000.0;
     now.forecasts

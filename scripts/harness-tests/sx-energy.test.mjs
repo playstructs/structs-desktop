@@ -750,6 +750,7 @@ check('market: your share follows the chain: the station is at its cap, so more 
   check('EnergyMath: the share is whole milliwatts, held at the cap', M.share(41614860000, 0, 5078, 0) === 7375615 && M.share(41614860000, 0, 5078, 7000000) === 7000000 && M.share(1000, 0, 0, 0) === 900);
   check('EnergyMath: cost is exact past the safe integer', M.cost(3000000000, 1000000, 7) === '21000000000000000' && M.cost(1000000, 100, '1') === '100000000');
   const lands = await M.landing();
+  check('EnergyMath: a rate buys rateCapacity mW, and a rental is whole steps of it (chain v0.24)', M.cost(5000000, 100, 3, 1000) === '1500000' && M.cost(5000000, 100, 3) === M.cost(5000000, 100, 3, '1') && M.fitsStep(5000000, 1000) && !M.fitsStep(5000500, 1000) && M.step('nonsense') === 1);
   check('EnergyMath: where rented power can land, the joined station first', lands.map(x => x.id).join('|') === '4-12|4-3|4-9' && lands[0].joined === true && lands[0].name === 'North Ring' && lands[2].role === 'FED' && lands[0].connections === 4, JSON.stringify(lands));
 }
 check('market: more than one station to land on is a choice', /LANDS ON4-12 · JOINED · OWN4-3 · ENTRY · GUILD4-9 · FED/.test(text(w)), text(w));

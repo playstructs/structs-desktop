@@ -6,15 +6,15 @@
   'use strict';
   const now = Date.now(), ROOM = '!guild:structs.test', ROOM2 = '!tern:structs.test';
   const task = (id, type, status, o) => Object.assign({
-    task_id: id, task_type: type, status, percent_complete: '42.0%', eta: '12m', current_difficulty: 7, difficulty_target: 14000,
-    target_source: null, retunes: null, hashrate: '820K h/s', hashrate_per_ms: 820, iterations: 41000000, block_start: 2611000, block_age: 1440,
+    task_id: id, task_type: type, status, percent_complete: '42.0%', eta: '12m', current_difficulty: 7, range: 0,
+    retunes: null, hashrate: '820K h/s', hashrate_per_ms: 820, iterations: 41000000, block_start: 2611000, block_age: 1440,
     blocks_remaining: 144, result_exists: false, result_hash: null, result_nonce: null, result_difficulty: null,
     run_id: 'run-' + id, target_id: null, state_since_ms: now - 90000,
   }, o || {});
   const hash = { enabled: true, engine_pref: 'auto', effective_engine: 'gpu', gpu_available: true, difficulty_start: 8, max_concurrent: 4, auto_tune: true };
   const tasks = [
     task('5-31', 'MINE', 'running'),
-    task('2-8812', 'RAID', 'running', { target_id: '2-8812', difficulty_target: 28000, current_difficulty: 9, target_source: 'live planetary shield', retunes: 2, eta: '3h 10m', percent_complete: '8.5%' }),
+    task('2-8812', 'RAID', 'running', { target_id: '2-8812', range: 28000, current_difficulty: 9, retunes: 2, eta: '3h 10m', percent_complete: '8.5%' }),
     task('5-44', 'MINE', 'running', { eta: '1m' }),
     task('5-32', 'REFINE', 'waiting', { hashrate: 'measuring...', hashrate_per_ms: 0, iterations: 0, percent_complete: '0.0%', eta: '40m' }),
     task('5-60', 'BUILD', 'starting', { hashrate: 'measuring...', hashrate_per_ms: 0, iterations: 0, eta: '2h' }),
@@ -97,7 +97,7 @@
     crew_settle: () => ({ paid: [{ helper: '1-61', amount: 1750000, denom: 'ualpha', tx: 'F00D' }, { helper: '1-322', amount: 250000, denom: 'ualpha', tx: 'BEEF' }], spent_this_epoch: 2900000 }),
     crew_reward_edit: a => ({ room: a.edit.room, pay: a.edit.after }),
     crew_work_preview: () => ({ epoch: 4352, block: 2612440, members: ['1-61', '1-194', '1-322'], slot: 1, ripe: 6,
-      mine: [{ owner_player: '1-61', object_id: '5-51', task: 'mine', block_start: 2611900, difficulty_target: 14000 }, { owner_player: '1-322', object_id: '5-52', task: 'build', block_start: 2610000, difficulty_target: 28000 }] }),
+      mine: [{ owner_player: '1-61', object_id: '5-51', task: 'mine', block_start: 0 }, { owner_player: '1-322', object_id: '5-52', task: 'build', block_start: 2610000 }] }),
     crew_stop: { ok: true },
     crew_grant: a => ({ ok: true, granted: a.helperPlayerId }),
     crew_revoke: a => ({ ok: true, revoked: a.helperPlayerId }),

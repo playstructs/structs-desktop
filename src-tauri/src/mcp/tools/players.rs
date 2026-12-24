@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 
 use crate::hasher;
-use crate::hasher::types::{TaskParams, TaskRegistry};
+use crate::hasher::types::TaskRegistry;
 use crate::mcp::cosmos_client::CosmosClient;
 pub mod signup;
 use crate::mcp::virtual_players::{VPlayerRole, MAX_VIRTUAL_PLAYERS, REGISTRY};
@@ -795,9 +795,9 @@ pub async fn execute(
             vec![Content::text(out)]
         }
 
-        // Configure / inspect the native auto-harvest loop (mine + refine when a
-        // struct's PoW difficulty decays to ≤ the threshold). Args: enabled,
-        // difficulty, interval_secs, refine, include_primary, now (force a scan).
+        // Configure / inspect the native auto-harvest loop (each player's daily
+        // mine and refine steps). Args: enabled, ore_buffer, interval_secs,
+        // refine, auto_explore, include_primary, now (force a scan).
         "harvest" => {
             let mut cfg = crate::mcp::auto_harvest::get();
             let a = &params.args;
@@ -806,13 +806,8 @@ pub async fn execute(
                 cfg.enabled = v;
                 changed = true;
             }
-            if let Some(v) = a.get("difficulty").and_then(|v| v.as_u64()) {
-                cfg.difficulty_threshold = v.clamp(1, 64);
-                changed = true;
-            }
-            if let Some(v) = a.get("refine_difficulty").and_then(|v| v.as_u64()) {
-                // 0 = the same as mining again.
-                cfg.refine_threshold = (v > 0).then(|| v.min(64));
+            if let Some(v) = a.get("ore_buffer").and_then(|v| v.as_u64()) {
+                cfg.ore_buffer = v;
                 changed = true;
             }
             if let Some(v) = a.get("interval_secs").and_then(|v| v.as_u64()) {
@@ -842,18 +837,18 @@ pub async fn execute(
                 });
             }
             vec![Content::text(format!(
-                "Auto-harvest {} — mine/refine each owned struct once its difficulty decays to ≤ {} · scans every {}s · refine {} · auto_explore {} · include_primary {}.{}\n{}",
+                "Auto-harvest {} — earns each player's daily mine and refine steps · starts no new mining with {} ore in hand · scans every {}s · refine {} · auto_explore {} · include_primary {}.{}\n{}",
                 if cfg.enabled { "ON" } else { "OFF" },
-                cfg.difficulty_threshold,
+                cfg.ore_buffer,
                 cfg.interval_secs,
                 cfg.refine,
                 cfg.auto_explore,
                 cfg.include_primary,
                 if changed { " (updated)" } else { "" },
                 if force_now && cfg.enabled {
-                    "Triggered an immediate scan — ripe extractors/refineries will start hashing now.".to_string()
+                    "Triggered an immediate scan.".to_string()
                 } else {
-                    "Higher difficulty = more aggressive (harvest sooner, pricier proof); ~10 ≈ every ~6h, ~1 ≈ near-instant ~23h. Set {enabled:true} to run it, {now:true} to scan immediately.".to_string()
+                    format!("{} · Set {{enabled:true}} to run it, {{now:true}} to scan immediately.", crate::mcp::auto_harvest::today_words())
                 }
             ))]
         }
@@ -1686,149 +1681,75 @@ pub async fn execute(
                 let Some(sid) = params.args.get("struct_id").and_then(|v| v.as_str()).map(|s| s.to_string()) else {
                     return vec![Content::text("complete_build: struct_id (the building struct from `build`) required.".to_string())];
                 };
-                // The build clock through verify (trusted snapshot, else the
-                // struct entity, folded back in): 0 = built, or not building.
-                let Ok(sid_t) = crate::mcp::types::StructId::parse(&sid) else {
-                    return vec![Content::text(format!("complete_build: '{}' is not a struct id.", sid))];
-                };
-                let block_start = match crate::mcp::verify::build_anchor(&client, &sid_t).await {
-                    Ok(b) => b.get(),
-                    Err(e) => return vec![Content::text(format!("complete_build: struct {} lookup failed: {}", sid, e))],
-                };
-                if block_start == 0 {
-                    return vec![Content::text(format!("[vplayer {}] {} has no build outstanding (already built, or never started) — nothing to complete.", index, sid))];
+                if let Err(e) = crate::mcp::types::StructId::parse(&sid) {
+                    return vec![Content::text(format!("complete_build: '{}' is not a struct id ({e:?}).", sid))];
                 }
-                let type_id = match crate::mcp::perception::with_snapshot(|s| s.struct_row(&sid).map(|r| r.type_id.clone())).flatten() {
-                    Some(t) => Some(t),
-                    None => client.entity("struct", &sid).await.ok().and_then(|e| e.get("Struct").and_then(|s| s.get("type")).and_then(|x| match x {
-                        Value::String(s) => Some(s.clone()),
-                        Value::Number(n) => Some(n.to_string()),
-                        _ => None,
-                    })),
-                };
-                let difficulty = {
-                    let gs = crate::game_state::GAME_STATE.read().unwrap();
-                    type_id.as_ref().and_then(|t| gs.struct_types.get(t)).map(|t| t.build_difficulty).unwrap_or(0)
-                };
-                if difficulty == 0 {
-                    return vec![Content::text(format!("complete_build: couldn't resolve build difficulty for {}.", sid))];
-                }
-                let task_params = TaskParams::for_ore(&sid, "BUILD", block_start, difficulty);
-                match hasher::start_hash_task_core(task_params, app_handle.clone(), registry) {
-                    Ok(()) => {
+                return match hasher::start_job(app_handle, registry, &client, crate::mcp::types::TaskType::Build, &sid, None).await {
+                    Ok(job) => {
                         hasher::register_vplayer_hash(sid.clone(), index, crate::mcp::types::TaskType::Build);
-                        return vec![Content::text(format!(
-                            "[vplayer {}] build PoW started on {} (blockStartBuild {}, difficulty {}). MsgStructBuildComplete auto-signs when the proof lands. Track with structs_hash list.",
-                            index, sid, block_start, difficulty
-                        ))];
+                        vec![Content::text(format!(
+                            "[vplayer {}] build proof started on {} (opened at block {}, first legal block {}). MsgStructBuildComplete auto-signs when the proof lands. Track with structs_hash list.",
+                            index, sid, job.start, job.first_legal
+                        ))]
                     }
-                    Err(e) => return vec![Content::text(format!("[vplayer {}] complete_build failed to start: {}", index, e))],
-                }
+                    Err(e) => vec![Content::text(format!("[vplayer {}] complete_build {}: {}", index, sid, e))],
+                };
             }
 
             // PoW actions (mine/refine/raid): start a Rust hash for this virtual
             // player's struct/fleet and register it — `maybe_complete_virtual`
             // signs the completion tx as this player when the proof lands.
             if matches!(action, "mine" | "refine" | "raid") {
+                use crate::mcp::types::TaskType;
                 let s = |k: &str| params.args.get(k).and_then(|v| v.as_str()).map(|x| x.to_string());
-                let dt = |k: &str, d: u64| params.args.get(k).and_then(|v| v.as_u64()).unwrap_or(d);
-                // mine/refine proofs anchor on the PLANET's shared ore clock — NOT
-                // the current block, and since chain v0.21.0 no longer the struct's
-                // own blockStartOre*, which now permanently reads 0 (docs
-                // hashing.md: input {structId}MINE{blockStart}NONCE). Read it from
-                // the chain like complete_build reads blockStartBuild; anything else
-                // yields a proof the chain rejects (→ 0 ore).
-                let read_anchor_in = |entity: &Value, container: &str, field: &str| -> u64 {
-                    entity
-                        .get(container)
-                        .and_then(|x| x.get(field))
-                        .and_then(|x| x.as_u64().or_else(|| x.as_str().and_then(|s| s.parse().ok())))
-                        .unwrap_or(0)
-                };
-                let read_anchor_planet = |entity: &Value, field: &str| read_anchor_in(entity, "planetAttributes", field);
-                let (object_id, task_type, task_params) = match action {
-                    "mine" => {
-                        let Some(sid) = s("struct_id") else {
-                            return vec![Content::text("mine: struct_id (the player's Ore Extractor) required.".to_string())];
-                        };
-                        let (planet_id, block) = match crate::mcp::verify::rig_ore_anchor(&client, &sid, crate::mcp::types::TaskType::Mine).await {
-                            Ok(Some((p, b))) => (p.to_string(), b.get()),
-                            Ok(None) => return vec![Content::text(format!("mine: {} has no planet location — only a planetary extractor can mine.", sid))],
-                            Err(e) => return vec![Content::text(format!("mine: {} clock lookup failed: {}", sid, e))],
-                        };
-                        if block == 0 {
-                            return vec![Content::text(format!("mine: planet {} has no mine clock running (blockStartOreMine=0) — bring an extractor online there to start one.", planet_id))];
-                        }
-                        (sid.clone(), "MINE", TaskParams::for_ore(&sid, "MINE", block, dt("difficulty_target", 14000)))
-                    }
-                    "refine" => {
-                        let Some(sid) = s("struct_id") else {
-                            return vec![Content::text("refine: struct_id (the player's Ore Refinery) required.".to_string())];
-                        };
-                        let (planet_id, block) = match crate::mcp::verify::rig_ore_anchor(&client, &sid, crate::mcp::types::TaskType::Refine).await {
-                            Ok(Some((p, b))) => (p.to_string(), b.get()),
-                            Ok(None) => return vec![Content::text(format!("refine: {} has no planet location — only a planetary refinery can refine.", sid))],
-                            Err(e) => return vec![Content::text(format!("refine: {} clock lookup failed: {}", sid, e))],
-                        };
-                        if block == 0 {
-                            return vec![Content::text(format!("refine: planet {} has no refine clock running (blockStartOreRefine=0) — needs an online refinery and stored ore.", planet_id))];
-                        }
-                        (sid.clone(), "REFINE", TaskParams::for_ore(&sid, "REFINE", block, dt("difficulty_target", 28000)))
-                    }
-                    "raid" => {
-                        let Some(target) = s("target_id") else {
-                            return crate::mcp::handler::fail("raid: target_id (the planet to raid) required; fleet_id is optional and defaults to this player's own fleet.".to_string());
-                        };
-                        // fleet_id defaults to the acting player's own fleet, read
-                        // from its on-chain player record.
-                        let fleet = match s("fleet_id") {
-                            Some(f) => f,
-                            None => match client.entity("player", &player_id).await {
-                                Ok(v) => match v.get("Player").and_then(|p| p.get("fleetId")).and_then(|f| f.as_str()) {
-                                    Some(f) if !f.is_empty() => f.to_string(),
-                                    _ => return crate::mcp::handler::fail(format!("raid: player {} has no fleet on record; pass fleet_id explicitly.", player_id)),
-                                },
-                                Err(e) => return crate::mcp::handler::fail(format!("raid: could not read player {} to find its fleet: {}", player_id, e)),
+                let kind = TaskType::parse(action).unwrap_or(TaskType::Mine);
+                let object_id = if kind == TaskType::Raid {
+                    let Some(target) = s("target_id") else {
+                        return crate::mcp::handler::fail("raid: target_id (the planet to raid) required; fleet_id is optional and defaults to this player's own fleet.".to_string());
+                    };
+                    // fleet_id defaults to the acting player's own fleet, read
+                    // from its on-chain player record.
+                    let fleet = match s("fleet_id") {
+                        Some(f) => f,
+                        None => match client.entity("player", &player_id).await {
+                            Ok(v) => match v.get("Player").and_then(|p| p.get("fleetId")).and_then(|f| f.as_str()) {
+                                Some(f) if !f.is_empty() => f.to_string(),
+                                _ => return crate::mcp::handler::fail(format!("raid: player {} has no fleet on record; pass fleet_id explicitly.", player_id)),
                             },
-                        };
-                        // Raid proof anchors on the TARGET planet's blockStartRaid (the
-                        // defender's vulnerability clock), not the current block.
-                        // Raid clock + shield both stream; the trusted snapshot
-                        // answers, exactly as auto_raid's own raid proof reads it.
-                        let entity = match client.entity("planet", &target).await {
-                            Ok(v) => v,
-                            Err(e) => return vec![Content::text(format!("raid: planet {} lookup failed: {}", target, e))],
-                        };
-                        let block = read_anchor_planet(&entity, "blockStartRaid");
-                        if block == 0 {
-                            return vec![Content::text(format!("raid: planet {} isn't raidable (blockStartRaid=0) — the defender's CMD ship must be down/absent first.", target))];
-                        }
-                        // The decay RANGE of a raid proof is the target's live
-                        // `planetaryShield` — which the read above already
-                        // carries. The old default of 700 was the Ore
-                        // Extractor/Refinery BUILD range: against a bigger
-                        // shield it makes the client think the requirement has
-                        // decayed further than the chain does, and every proof
-                        // comes back `work failure for input (…)`.
-                        let shield = crate::mcp::types::EntityView::new(&entity)
-                            .planet_attr_u64("planetaryShield")
-                            .max(2);
-                        (fleet.clone(), "RAID", TaskParams::for_raid(&fleet, &target, block, dt("difficulty_target", shield)))
+                            Err(e) => return crate::mcp::handler::fail(format!("raid: could not read player {} to find its fleet: {}", player_id, e)),
+                        },
+                    };
+                    // The fleet decides which raid this is; the target is only
+                    // checked, so a typo cannot start another one.
+                    match hasher::job::read(&client, kind, &fleet).await {
+                        Ok(job) if job.planet_id.as_deref() == Some(target.as_str()) => {}
+                        Ok(job) => return vec![Content::text(format!("raid: fleet {fleet} is raiding {}, not {target}.", job.planet_id.unwrap_or_default()))],
+                        Err(e) => return vec![Content::text(format!("raid: fleet {fleet} at {target}: {e}. The defender's CMD ship must be down or absent, and the fleet first in the planet's queue."))],
                     }
-                    _ => unreachable!(),
+                    fleet
+                } else {
+                    let Some(sid) = s("struct_id") else {
+                        return vec![Content::text(format!("{action}: struct_id (the player's {}) required.", if kind == TaskType::Mine { "Ore Extractor" } else { "Ore Refinery" }))];
+                    };
+                    // Say what is missing rather than "no open job": a rig is
+                    // switched on for each day's step.
+                    match hasher::job::read_struct_production(&client, &sid).await {
+                        Ok((w, slot)) if slot.job.is_none() => return vec![Content::text(format!("{action}: {}", crate::mcp::tools::action::no_step_words(&w, &slot)))],
+                        Ok(_) => {}
+                        Err(e) => return vec![Content::text(format!("{action}: {sid}: {e}"))],
+                    }
+                    sid
                 };
-                match hasher::start_hash_task_core(task_params, app_handle.clone(), registry) {
-                    Ok(()) => {
-                        if let Some(kind) = crate::mcp::types::TaskType::parse(task_type) {
-                            hasher::register_vplayer_hash(object_id.clone(), index, kind);
-                        }
-                        return vec![Content::text(format!(
-                            "[vplayer {}] {} hashing started on {} (mine/refine anchor on the planet's shared ore clock; build on the struct). The completion tx will be auto-signed as this player when the proof is found. Track with structs_hash list.",
+                return match hasher::start_job(app_handle, registry, &client, kind, &object_id, None).await {
+                    Ok(_) => {
+                        hasher::register_vplayer_hash(object_id.clone(), index, kind);
+                        vec![Content::text(format!(
+                            "[vplayer {}] {} hashing started on {}. The completion tx will be auto-signed as this player when the proof is found. Track with structs_hash list.",
                             index, action, object_id
-                        ))];
+                        ))]
                     }
-                    Err(e) => return vec![Content::text(format!("[vplayer {}] {} failed to start: {}", index, action, e))],
-                }
+                    Err(e) => vec![Content::text(format!("[vplayer {}] {} failed to start: {}", index, action, e))],
+                };
             }
 
             // Raw passthrough: sign ANY chain message directly. The agent supplies

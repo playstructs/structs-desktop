@@ -1195,7 +1195,7 @@
       } else if (kind === 'provider' && c) {
         const p = c.provider || {};
         badges.push(p.open ? K.B('OPEN') : K.B('CLOSED', 'warning'));
-        a.push(sec('OFFER', K.kv('RATE', num(p.rate_amount) == null ? '—' : p.rate_denom === 'ualpha' ? K.alphaWord(p.rate_amount) + ' / KW / BLOCK' : K.num(p.rate_amount) + ' ' + K.up(p.denom_label || p.rate_denom || '')), K.kv('POWER', K.up([p.capacity_min_text, p.capacity_max_text].filter(said).join(' – ') || '—')),
+        a.push(sec('OFFER', K.kv('RATE', num(p.rate_amount) == null ? '—' : p.rate_denom === 'ualpha' ? K.alphaWord(p.rate_amount / (p.rate_capacity || 1)) + ' / KW / BLOCK' : K.num(p.rate_amount / (p.rate_capacity || 1)) + ' ' + K.up(p.denom_label || p.rate_denom || '')), K.kv('POWER', K.up([p.capacity_min_text, p.capacity_max_text].filter(said).join(' – ') || '—')),
           K.kv('FOR', K.up([p.duration_min_text, p.duration_max_text].filter(said).join(' – ') || '—')), said(c.policy) ? K.kv('ACCESS', K.up(c.policy)) : null));
         acts.push(['OPEN IN THE MARKET', '#energy/market/' + encodeURIComponent(id)]);
       } else if (kind === 'reactor') {

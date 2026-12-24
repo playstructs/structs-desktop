@@ -179,64 +179,40 @@ impl Why {
     }
 }
 
-/// The reason a blocked mine or refine gives, by the chain's own rule names.
-fn why_blocked(f: &Forecast) -> Option<Why> {
-    let blocked: Vec<&str> = f.checks.iter().filter(|c| c.state == CheckState::Blocked).map(|c| c.rule).collect();
-    let is = |r: &str| blocked.contains(&r);
-    if is("player_offline") {
-        Some(Why::Dark)
-    } else if is("under_raid") {
-        Some(Why::UnderRaid)
-    } else if is("destroyed") {
-        Some(Why::NoRig)
-    } else if is("empty") || is("complete") {
-        Some(Why::MinedOut)
-    } else if is("offline") || is("not_mining") || is("not_refining") {
-        Some(Why::RigOff)
-    } else if is("capacity_exceeded") {
-        Some(Why::NoPower)
-    } else {
-        None
-    }
-}
-
-/// Harvest: a player with any mine or refine ripe or ripening is in; the rest
-/// are out for their mine's reason. Waiting for ore to refine is not a reason:
-/// the next mine brings it. Pure.
-pub fn harvest_out(men: &[Man], forecasts: &[Forecast]) -> Vec<(String, Why)> {
-    let mut mine: HashMap<&str, &Forecast> = HashMap::new();
-    let mut busy: HashSet<&str> = HashSet::new();
-    let refines: HashMap<&str, bool> = men.iter().map(|m| (m.id.as_str(), m.caps.refines)).collect();
-    for f in forecasts {
-        let counts = f.kind == Kind::Mine || (f.kind == Kind::Refine && refines.get(f.owner.as_str()) == Some(&true));
-        if !counts {
-            continue;
-        }
-        if f.kind == Kind::Mine {
-            mine.insert(&f.owner, f);
-        }
-        if matches!(f.status, Status::Ready | Status::Waiting) {
-            busy.insert(&f.owner);
-        }
-    }
+/// Harvest: a player with a step done or still to do today is in; the rest are
+/// out for the reason the plan gives. Pure.
+pub fn harvest_out(men: &[Man], standings: &HashMap<String, crate::mcp::auto_harvest::Man>, ore_buffer: u64) -> Vec<(String, Why)> {
+    use crate::mcp::production::{next, Next};
     men.iter()
         .filter_map(|m| {
+            let at = standings.get(&m.id);
             let why = if order_players::off("harvest", &m.id) {
                 Why::Off
-            } else if busy.contains(m.id.as_str()) {
-                return None;
             } else if m.dark == Some(true) {
                 Why::Dark
             } else {
-                match mine.get(m.id.as_str()) {
-                    Some(f) => why_blocked(f).unwrap_or(Why::Unread),
-                    None => Why::NoRig,
+                match at.map(|a| (&a.rigs, a.page.as_ref())) {
+                    None => Why::Unread,
+                    Some((r, _)) if r.miner.is_none() && (r.refinery.is_none() || !r.refines) => Why::NoRig,
+                    Some((_, None)) => Why::Unread,
+                    Some((r, Some(p))) => match next(p, r, ore_buffer) {
+                        Next::Prove { .. } | Next::SwitchOn { .. } => return None,
+                        Next::Rest { mine, refine } => match (mine, refine) {
+                            ("done", _) | (_, "done") => return None,
+                            ("under_raid", _) | (_, "under_raid") => Why::UnderRaid,
+                            ("blocked", _) | (_, "blocked") => Why::RigOff,
+                            ("no_ore", _) => Why::MinedOut,
+                            ("ore_unknown", _) => Why::Unread,
+                            _ => Why::NoRig,
+                        },
+                    },
                 }
             };
             Some((m.id.clone(), why))
         })
         .collect()
 }
+
 
 /// The Orders decided by the player alone. Pure.
 pub fn out_by_state(order: &str, men: &[Man]) -> Vec<(String, Why)> {
@@ -303,6 +279,21 @@ fn raid_next(hunted: bool) -> Value {
     json!({ "rows": rows, "n": board.len() })
 }
 
+/// Where each of ours stands today, as Harvest would work them.
+fn harvest_standings(men: &[Man], refine: bool) -> Option<Vec<crate::mcp::auto_harvest::Man>> {
+    crate::mcp::auto_harvest::standings(&men.iter().map(|m| (m.id.clone(), refine && m.caps.refines)).collect::<Vec<_>>())
+}
+
+/// Harvest's next steps, in the order it takes them: `now` are open already,
+/// `in_hour` what an hour of hashing gets through.
+fn steps_next(at: &[crate::mcp::auto_harvest::Man], ore_buffer: u64) -> Value {
+    let mine: Vec<_> = at.iter().filter(|m| !order_players::off("harvest", &m.player)).cloned().collect();
+    let p = crate::mcp::auto_harvest::plan(&mine, ore_buffer, |_| true);
+    let rows: Vec<Value> = p.prove.iter().chain(&p.switch_on).take(NEXT_ROWS).map(|x| json!({ "what": x.kind.as_str().to_ascii_lowercase(), "who": x.player, "struct": x.rig })).collect();
+    let an_hour = crate::hasher::tuner::measured_rate().map(|r| (r * 3600.0 / crate::hasher::work::PRODUCTION_WORK as f64) as usize);
+    json!({ "rows": rows, "n": p.steps_left, "now": p.prove.len(), "in_hour": an_hour.map(|n| n.min(p.steps_left)) })
+}
+
 /// Last look and next, from the loop's own record.
 fn looks(order: &order_book::OrderDef) -> (Option<f64>, Option<f64>) {
     let Some(name) = order.loop_name else { return (None, None) };
@@ -315,13 +306,11 @@ fn looks(order: &order_book::OrderDef) -> (Option<f64>, Option<f64>) {
     (last, last.zip(every).map(|(l, e)| l + e))
 }
 
-/// Every one of ours at the levels the loops use: Build's own, and Harvest's
-/// two for mining and refining.
+/// Every one of ours at Build's own level.
 async fn forecasts() -> Option<(Vec<Forecast>, u64)> {
     let target = crate::mcp::auto_build::get().complete_difficulty;
-    let ore = Some(crate::mcp::auto_harvest::get().aims());
     let owners: Vec<String> = crate::mcp::virtual_players::collect_targets(false).into_iter().map(|(p, _, _)| p.as_str().to_string()).collect();
-    let now = crate::mirror::forecast_now(None, Some(&owners), &Options { target, ore, ..Default::default() }).await?;
+    let now = crate::mirror::forecast_now(None, Some(&owners), &Options { target, ..Default::default() }).await?;
     Some((now.forecasts, now.tip))
 }
 
@@ -338,16 +327,10 @@ pub async fn mcp_order_outlook(order: String) -> Result<Value, String> {
     let out: Option<Vec<(String, Why)>> = match d.id {
         "harvest" => {
             let cfg = crate::mcp::auto_harvest::get();
-            let (f, tip) = forecasts().await.ok_or("The galaxy is not read yet. Try again in a moment.")?;
-            height = tip;
-            let refines: HashSet<&str> = men.iter().filter(|m| cfg.refine && m.caps.refines).map(|m| m.id.as_str()).collect();
-            next = next_proofs(
-                &f,
-                |f| !order_players::off("harvest", &f.owner) && (f.kind == Kind::Mine || (f.kind == Kind::Refine && refines.contains(f.owner.as_str()))),
-                tip,
-                hour,
-            );
-            Some(harvest_out(&men, &f))
+            let at = harvest_standings(&men, cfg.refine).ok_or("The galaxy is not read yet. Try again in a moment.")?;
+            next = steps_next(&at, cfg.ore_buffer);
+            let at: HashMap<String, _> = at.into_iter().map(|m| (m.player.clone(), m)).collect();
+            Some(harvest_out(&men, &at, cfg.ore_buffer))
         }
         "build" => {
             let (f, tip) = forecasts().await.ok_or("The galaxy is not read yet. Try again in a moment.")?;
@@ -419,7 +402,7 @@ pub async fn mcp_order_outlook(order: String) -> Result<Value, String> {
 // ── What each player's work comes to ─────────────────────────────────────────
 
 /// What one player's rigs can make, whatever its Orders say: the rules' pace,
-/// one proof after another as each ripens.
+/// every day's steps earned.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Pace {
     /// Ore an hour, and refines an hour if it refined (one ore each, 1 g).
@@ -427,26 +410,21 @@ pub struct Pace {
     pub refines: f64,
 }
 
-/// Every owner's pace at `block_secs`, `refine` = Harvest refines at all.
-/// A rig that is off, dark or gone makes nothing; a mined-out planet still
-/// counts, because its next one is an explore away. Pure.
-pub fn paces(forecasts: &[Forecast], block_secs: f64) -> HashMap<String, Pace> {
-    let mut out: HashMap<String, Pace> = HashMap::new();
-    let mut ages: HashMap<(u64, u64), f64> = HashMap::new();
-    for f in forecasts.iter().filter(|f| matches!(f.kind, Kind::Mine | Kind::Refine)) {
-        if matches!(why_blocked(f), Some(Why::Dark | Why::NoRig | Why::RigOff)) {
-            continue;
-        }
-        let secs = *ages.entry((f.range, f.target)).or_insert_with(|| crate::mirror::rules::ready_age(f.range, f.target).map(|a| a as f64 * block_secs).unwrap_or(f64::INFINITY));
-        let e = out.entry(f.owner.clone()).or_default();
-        let per_hour = 3600.0 / secs.max(1.0);
-        // One rig of each kind works at a time: they share the planet's clock.
-        match f.kind {
-            Kind::Mine => e.mines = e.mines.max(per_hour),
-            _ => e.refines = e.refines.max(per_hour),
-        }
-    }
-    out
+/// Every owner's pace: one ore every three days with an extractor standing, one
+/// refine every six with a refinery. A mined-out planet still counts, because
+/// its next one is an explore away. Pure.
+pub fn paces(standings: &[crate::mcp::auto_harvest::Man], dark: impl Fn(&str) -> bool) -> HashMap<String, Pace> {
+    use crate::hasher::work::{DEFAULT_MINE_STEPS, DEFAULT_REFINE_STEPS};
+    let an_hour = |steps: u32| 1.0 / (24.0 * steps as f64);
+    standings
+        .iter()
+        .filter(|m| !dark(&m.player))
+        .map(|m| {
+            let has = |r: &Option<String>, steps| if r.is_some() { an_hour(steps) } else { 0.0 };
+            (m.player.clone(), Pace { mines: has(&m.rigs.miner, DEFAULT_MINE_STEPS), refines: has(&m.rigs.refinery, DEFAULT_REFINE_STEPS) })
+        })
+        .filter(|(_, p)| p.mines + p.refines > 0.0)
+        .collect()
 }
 
 /// Per player over the last day: raids landed, builds begun, Command Ships
@@ -495,12 +473,14 @@ fn day_on(conn: &rusqlite::Connection, since: f64) -> Result<Day, String> {
 /// behaviours are not applied: a window that asks "what if" applies them.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn mcp_order_pace() -> Result<Value, String> {
-    let (f, _) = forecasts().await.ok_or("The galaxy is not read yet. Try again in a moment.")?;
     let secs = crate::chain_clock::block_secs();
     tokio::task::spawn_blocking(move || {
-        let pace = paces(&f, secs);
+        let men = men();
+        let dark: HashSet<&str> = men.iter().filter(|m| m.dark == Some(true)).map(|m| m.id.as_str()).collect();
+        let at = harvest_standings(&men, true).ok_or("The galaxy is not read yet. Try again in a moment.")?;
+        let pace = paces(&at, |p| dark.contains(p));
         let day = crate::mcp::telemetry::read_conn().and_then(|c| day_on(&c, now_millis() - HOURS as f64 * HOUR_MS)).ok();
-        let r2 = |x: f64| (x * 1000.0).round() / 1000.0;
+        let r2 = |x: f64| (x * 100_000.0).round() / 100_000.0;
         let mut players = serde_json::Map::new();
         for (id, _, _) in crate::mcp::virtual_players::collect_targets(false) {
             let id = id.as_str();
@@ -519,71 +499,37 @@ pub async fn mcp_order_pace() -> Result<Value, String> {
     .map_err(|e| e.to_string())?
 }
 
-// ── What a level comes to ────────────────────────────────────────────────────
+// ── What the proofs come to ──────────────────────────────────────────────────
 
-/// The levels a window may offer.
-const LEVELS: std::ops::RangeInclusive<u64> = 1..=8;
-
-/// Proofs falling ripe in each of the next 24 hours, by kind: every live rig's
-/// next, and its later ones as each cycle starts over. Pure.
-pub fn ahead(forecasts: &[Forecast], tip: u64, hour_blocks: f64) -> BTreeMap<&'static str, [u64; HOURS]> {
-    let mut out: BTreeMap<&'static str, [u64; HOURS]> = BTreeMap::new();
-    for f in forecasts.iter().filter(|f| matches!(f.status, Status::Ready | Status::Waiting)) {
-        let name = match f.kind {
-            Kind::Mine => "mine",
-            Kind::Refine => "refine",
-            Kind::Build => "build",
-            _ => continue,
-        };
+/// Builds that can be proven in each of the next 24 hours. Pure.
+pub fn builds_ahead(forecasts: &[Forecast], tip: u64, hour_blocks: f64) -> [u64; HOURS] {
+    let mut out = [0; HOURS];
+    for f in forecasts.iter().filter(|f| f.kind == Kind::Build && matches!(f.status, Status::Ready | Status::Waiting)) {
         let Some(ready) = f.ready_height else { continue };
-        let row = out.entry(name).or_insert([0; HOURS]);
-        let mut at = ready.max(tip) - tip;
-        let again = (f.kind != Kind::Build).then(|| crate::mirror::rules::ready_age(f.range, f.target)).flatten().filter(|a| *a > 0);
-        while let Some(slot) = row.get_mut((at as f64 / hour_blocks) as usize) {
+        if let Some(slot) = out.get_mut(((ready.max(tip) - tip) as f64 / hour_blocks) as usize) {
             *slot += 1;
-            match again {
-                Some(a) => at += a,
-                None => break,
-            }
         }
     }
     out
 }
 
-/// `{rate_hps, workers, aims: {mine, refine, build, start}, first, paused,
-/// rigs: [{kind, range, n, ages: [blocks to each level]}], levels, block_secs,
-/// ahead: {mine|refine|build: [24]}, last_hour: {kind: {n, secs}}}`. A level's
-/// proof takes 16^level tries; what a choice earns is `n / (age × block)`.
+/// `{rate_hps, workers, aims: {build, start}, first, paused, block_secs, day:
+/// {mine, refine: [done, open, to do], unread, needs_secs, secs_left},
+/// step_hashes, builds: [24], last_hour: {kind: {n, secs}}}`.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn mcp_proof_outlook() -> Result<Value, String> {
     let (f, tip) = forecasts().await.ok_or("The galaxy is not read yet. Try again in a moment.")?;
-    let (mine, refine) = crate::mcp::auto_harvest::get().aims();
-    let mut rigs: BTreeMap<(&'static str, u64), usize> = BTreeMap::new();
-    for x in &f {
-        let kind = match x.kind {
-            Kind::Mine => "mine",
-            Kind::Refine => "refine",
-            _ => continue,
-        };
-        if !matches!(why_blocked(x), Some(Why::Dark | Why::NoRig | Why::RigOff)) {
-            *rigs.entry((kind, x.range)).or_default() += 1;
-        }
-    }
-    let rigs: Vec<Value> = rigs
-        .into_iter()
-        .map(|((kind, range), n)| json!({ "kind": kind, "range": range, "n": n, "ages": LEVELS.map(|l| crate::mirror::rules::ready_age(range, l)).collect::<Vec<_>>() }))
-        .collect();
     let last_hour = tokio::task::spawn_blocking(|| last_hour(&crate::mcp::telemetry::read_conn()?, now_millis() - HOUR_MS)).await.map_err(|e| e.to_string())?;
     Ok(json!({
         "rate_hps": crate::hasher::tuner::measured_rate(),
         "workers": crate::hasher::max_concurrent(),
-        "aims": { "mine": mine, "refine": refine, "build": crate::mcp::auto_build::get().complete_difficulty, "start": crate::hasher::difficulty_start() },
+        "aims": { "build": crate::mcp::auto_build::get().complete_difficulty, "start": crate::hasher::difficulty_start() },
         "first": crate::hasher::pause::first(),
         "paused": crate::hasher::pause::paused(),
-        "levels": LEVELS.collect::<Vec<_>>(),
-        "rigs": rigs,
         "block_secs": crate::chain_clock::block_secs(),
-        "ahead": ahead(&f, tip, crate::chain_clock::blocks_in(3600.0).max(1.0)),
+        "day": crate::mcp::auto_harvest::today_now(),
+        "step_hashes": crate::hasher::work::PRODUCTION_WORK,
+        "builds": builds_ahead(&f, tip, crate::chain_clock::blocks_in(3600.0).max(1.0)),
         "last_hour": last_hour.ok(),
     }))
 }
@@ -627,28 +573,40 @@ mod tests {
     }
 
     #[test]
-    fn harvest_leaves_out_only_who_has_nothing_ripening() {
+    fn harvest_leaves_out_only_who_has_nothing_to_earn() {
+        use crate::mcp::production::{today, Page, Rigs, Standing};
         let _l = order_book::test_lock();
         order_players::test_off("1-7206", &["harvest"]);
-        let men: Vec<Man> = (7201..=7207).map(|n| man(&format!("1-{n}"))).collect();
-        let fs = vec![
-            f(Kind::Mine, "1-7201", Status::Waiting, 50, &[]),
-            // Mined out, but its pile is still refining.
-            f(Kind::Mine, "1-7202", Status::Blocked, 9, &["empty"]),
-            f(Kind::Refine, "1-7202", Status::Waiting, 60, &[]),
-            // Nothing to refine is not why: the raid is.
-            f(Kind::Mine, "1-7203", Status::Blocked, 9, &["under_raid"]),
-            f(Kind::Refine, "1-7203", Status::Blocked, 9, &["ore", "under_raid"]),
-            f(Kind::Mine, "1-7204", Status::Blocked, 9, &["offline", "player_offline"]),
-            f(Kind::Mine, "1-7205", Status::Blocked, 9, &["empty"]),
-            f(Kind::Mine, "1-7206", Status::Waiting, 9, &[]),
-        ];
-        let out = harvest_out(&men, &fs);
+        let mut men: Vec<Man> = (7201..=7208).map(|n| man(&format!("1-{n}"))).collect();
+        men[3].dark = Some(true);
+        let rigs = || Rigs { miner: Some("5-1".into()), refinery: Some("5-2".into()), buried: Some(3), stored: Some(0), raided: false, refines: true };
+        let fresh = || Some(Page { day: today(), ..Default::default() });
+        let done = Some(Page { day: today(), mine: Standing { solved_day: Some(today()), ..Default::default() }, ..Default::default() });
+        let at: HashMap<String, crate::mcp::auto_harvest::Man> = [
+            ("1-7201", rigs(), fresh()),
+            // Today's step is in, and there is nothing to refine: not a fault.
+            ("1-7202", rigs(), done),
+            ("1-7203", Rigs { raided: true, ..rigs() }, fresh()),
+            ("1-7204", rigs(), fresh()),
+            ("1-7205", Rigs { buried: Some(0), ..rigs() }, fresh()),
+            ("1-7206", rigs(), fresh()),
+            ("1-7207", Rigs { refines: true, ..Default::default() }, None),
+            ("1-7208", rigs(), None),
+        ]
+        .into_iter()
+        .map(|(p, rigs, page)| (p.to_string(), crate::mcp::auto_harvest::Man { player: p.into(), rigs, page }))
+        .collect();
+        let out = harvest_out(&men, &at, 2);
         let got: Vec<(&str, Why)> = out.iter().map(|(p, w)| (p.as_str(), *w)).collect();
         assert_eq!(
             got,
-            [("1-7203", Why::UnderRaid), ("1-7204", Why::Dark), ("1-7205", Why::MinedOut), ("1-7206", Why::Off), ("1-7207", Why::NoRig)]
+            [("1-7203", Why::UnderRaid), ("1-7204", Why::Dark), ("1-7205", Why::MinedOut), ("1-7206", Why::Off), ("1-7207", Why::NoRig), ("1-7208", Why::Unread)]
         );
+        let all: Vec<_> = at.values().cloned().collect();
+        let paces = paces(&all, |p| p == "1-7204");
+        assert!((paces["1-7205"].mines - 1.0 / 72.0).abs() < 1e-12, "the next planet is an explore away");
+        assert_eq!(paces["1-7201"].refines * 2.0, paces["1-7201"].mines);
+        assert!(!paces.contains_key("1-7204") && !paces.contains_key("1-7207"));
         order_players::test_off("1-7206", &[]);
     }
 
@@ -684,31 +642,10 @@ mod tests {
     }
 
     #[test]
-    fn pace_is_the_rules_and_a_dead_rig_makes_nothing() {
-        let fs = vec![
-            f(Kind::Mine, "1-1", Status::Waiting, 5, &[]),
-            f(Kind::Refine, "1-1", Status::Blocked, 5, &["ore"]),
-            f(Kind::Mine, "1-2", Status::Blocked, 5, &["player_offline"]),
-            f(Kind::Mine, "1-3", Status::Blocked, 5, &["empty"]),
-        ];
-        let p = paces(&fs, 2.0);
-        let age = crate::mirror::rules::ready_age(14_000, 5).unwrap() as f64;
-        assert!((p["1-1"].mines - 3600.0 / (age * 2.0)).abs() < 1e-9);
-        assert_eq!(p["1-1"].mines, p["1-1"].refines, "waiting for ore does not stop a refinery's pace");
-        assert!(!p.contains_key("1-2"));
-        assert!(p["1-3"].mines > 0.0, "the next planet is an explore away");
-    }
-
-    #[test]
-    fn the_day_ahead_repeats_what_starts_over() {
-        let mut m = f(Kind::Mine, "1-1", Status::Waiting, 1_500, &[]);
-        m.target = 5;
-        let age = crate::mirror::rules::ready_age(m.range, 5).unwrap();
-        let fs = vec![m, f(Kind::Build, "1-1", Status::Ready, 10, &[]), f(Kind::Mine, "1-2", Status::Blocked, 1_100, &["empty"])];
-        let a = ahead(&fs, 1_000, 1_000.0);
-        assert_eq!(a["build"].iter().sum::<u64>(), 1, "a build lands once");
-        assert_eq!(a["build"][0], 1);
-        assert_eq!(a["mine"].iter().sum::<u64>(), (24_000 - 500 - 1) / age + 1);
+    fn a_build_falls_in_the_hour_it_opens() {
+        let fs = vec![f(Kind::Build, "1-1", Status::Ready, 10, &[]), f(Kind::Build, "1-1", Status::Waiting, 2_500, &[]), f(Kind::Mine, "1-2", Status::Ready, 10, &[])];
+        let a = builds_ahead(&fs, 1_000, 1_000.0);
+        assert_eq!((a[0], a[1], a.iter().sum::<u64>()), (1, 1, 2));
     }
 
     #[test]

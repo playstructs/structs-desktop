@@ -144,6 +144,9 @@ pub mod status {
     pub const LOCKED: u64 = 8;
     pub const HIDDEN: u64 = 16;
     pub const DESTROYED: u64 = 32;
+    /// The last status of a ship sold to a Fleet Depot (chain v0.24): the
+    /// struct is gone, and none of its other flags are set.
+    pub const SHIPPED_OUT: u64 = 256;
 }
 
 const S_HEALTH: usize = 0;
@@ -1017,7 +1020,7 @@ impl Snapshot {
     /// Restart a KNOWN planet's mine/refine clock at `block` (a completion
     /// we signed landed). Unknown planets and zero blocks are refused: this
     /// records what the chain did, it never invents a planet.
-    pub fn restart_clock(&mut self, planet: &crate::mcp::types::PlanetId, kind: crate::mcp::types::TaskType, block: crate::mcp::types::Block) -> bool {
+    pub fn clear_clock(&mut self, planet: &crate::mcp::types::PlanetId, kind: crate::mcp::types::TaskType) -> bool {
         use crate::mcp::types::TaskType;
         let idx = match kind {
             TaskType::Mine => P_MINE,
@@ -1025,11 +1028,10 @@ impl Snapshot {
             _ => return false,
         };
         let planet_id = planet.as_str();
-        let block = block.get();
-        if block == 0 || !self.planets.contains_key(planet_id) {
+        if !self.planets.contains_key(planet_id) {
             return false;
         }
-        Self::set(&mut self.planet_attrs, planet_id, idx, block) == Applied::Changed
+        Self::set(&mut self.planet_attrs, planet_id, idx, 0) == Applied::Changed
     }
 
     fn set<const N: usize>(store: &mut HashMap<String, [u64; N]>, oid: &str, i: usize, val: u64) -> Applied {
@@ -1130,6 +1132,15 @@ impl Snapshot {
                     // A replayed frame has was == new and changes nothing.
                     if (was ^ new) & status::ONLINE != 0 {
                         self.count_rig_online(&sid, new & status::ONLINE != 0);
+                    }
+                    if new & status::SHIPPED_OUT != 0 {
+                        // Read as a struct it would be one still being built.
+                        self.structs.remove(&sid);
+                        self.struct_attrs.remove(&sid);
+                    } else if new & status::BUILT != 0 && !self.structs.contains_key(&sid) {
+                        // Bought from a depot: built on arrival, never announced
+                        // by a build clock.
+                        self.pending_new.insert(sid.clone());
                     }
                     r
                 }
@@ -2458,21 +2469,19 @@ pub(crate) fn apply_clock_rows(snap: &mut Snapshot, rows: &[Value]) -> usize {
     changed
 }
 
-/// The guild's `view.work` rows for one of OUR players, computed from the
-/// snapshot: `{object_id, player_id, target_id, category, block_start,
-/// difficulty_target, location_type, location_id, planet_id}` for every
-/// BUILD in progress and every online rig / refinery on a planet with a
-/// running clock. Same shape as `GET /api/work/player/{id}`, which is a
-/// server-side join over exactly these stores; the view stays in use only
-/// for players outside the roster (a raider's RAID row, an intel probe).
-/// None when there is no snapshot or it does not know the player.
+/// The work one of OUR players has open on chain, from the snapshot:
+/// `{object_id, player_id, target_id, category, block_start, location_type,
+/// location_id, planet_id}` for every BUILD in progress and every rig switched
+/// on (chain v0.24: a rig is on only while its step of the day is open, and
+/// finishing the step switches it off). None when there is no snapshot or it
+/// does not know the player.
 pub fn work_for_player(pid: &str) -> Option<Vec<Value>> {
-    let types: std::collections::HashMap<String, (u64, u64, u64)> = crate::game_state::GAME_STATE
+    let types: std::collections::HashMap<String, (bool, bool)> = crate::game_state::GAME_STATE
         .read()
         .ok()?
         .struct_types
         .values()
-        .map(|t| (t.id.to_string(), (t.build_difficulty, t.ore_mining_difficulty, t.ore_refining_difficulty)))
+        .map(|t| (t.id.to_string(), (t.ore_mining_difficulty > 0, t.ore_refining_difficulty > 0)))
         .collect();
     with_snapshot(|s| {
         s.player_row(pid)?;
@@ -2482,39 +2491,28 @@ pub fn work_for_player(pid: &str) -> Option<Vec<Value>> {
             if st & status::DESTROYED != 0 {
                 continue;
             }
-            let (build_d, mine_d, refine_d) = types.get(&row.type_id).copied().unwrap_or((0, 0, 0));
             let on_planet = row.location_type == "planet";
-            let planet_id = if on_planet { row.location_id.clone() } else { String::new() };
-            let mut push = |category: &str, block_start: u64, difficulty_target: u64| {
+            let mut push = |category: &str, block_start: Option<u64>| {
                 rows.push(json!({
                     "object_id": row.id,
                     "player_id": pid,
                     "target_id": row.id,
                     "category": category,
                     "block_start": block_start,
-                    "difficulty_target": difficulty_target,
                     "location_type": row.location_type,
                     "location_id": row.location_id,
-                    "planet_id": if planet_id.is_empty() { Value::Null } else { json!(planet_id) },
+                    "planet_id": on_planet.then_some(&row.location_id),
                 }));
             };
             if st & status::BUILT == 0 {
-                push("BUILD", s.sattr(&row.id, S_BUILD), build_d);
-                continue;
-            }
-            if !on_planet || st & status::ONLINE == 0 {
-                continue;
-            }
-            if mine_d > 0 {
-                let clock = s.planet_attr(&planet_id, "blockStartOreMine").unwrap_or(0);
-                if clock > 0 {
-                    push("MINE", clock, mine_d);
+                push("BUILD", Some(s.sattr(&row.id, S_BUILD)));
+            } else if on_planet && st & status::ONLINE != 0 {
+                let (mines, refines) = types.get(&row.type_id).copied().unwrap_or_default();
+                if mines {
+                    push("MINE", None);
                 }
-            }
-            if refine_d > 0 {
-                let clock = s.planet_attr(&planet_id, "blockStartOreRefine").unwrap_or(0);
-                if clock > 0 {
-                    push("REFINE", clock, refine_d);
+                if refines {
+                    push("REFINE", None);
                 }
             }
         }
@@ -2522,74 +2520,6 @@ pub fn work_for_player(pid: &str) -> Option<Vec<Value>> {
         Some(rows)
     })
     .flatten()
-}
-
-/// `work_for_player`, for MANY players in ONE pass over the struct store.
-///
-/// The per-player form filters the whole store each call — fine for one
-/// roster, ruinous for a crew: a guild of 2,500 candidates against 55,790
-/// structs is 139 million row visits per pass, which is the "whole-guild scan
-/// measured in minutes" that made helping look dead. Bucketing by owner first
-/// makes the cost the size of the store, whatever the crew's size.
-///
-/// Rows are identical to `work_for_player`'s, so the two cannot drift.
-pub fn work_for_players(pids: &std::collections::HashSet<String>) -> std::collections::HashMap<String, Vec<Value>> {
-    let mut out: std::collections::HashMap<String, Vec<Value>> = std::collections::HashMap::new();
-    if pids.is_empty() {
-        return out;
-    }
-    let types: std::collections::HashMap<String, (u64, u64, u64)> = match crate::game_state::GAME_STATE.read() {
-        Ok(gs) => gs.struct_types.values()
-            .map(|t| (t.id.to_string(), (t.build_difficulty, t.ore_mining_difficulty, t.ore_refining_difficulty)))
-            .collect(),
-        Err(_) => return out,
-    };
-    with_snapshot(|s| {
-        for row in s.structs.values() {
-            if !pids.contains(&row.owner) {
-                continue;
-            }
-            let st = s.struct_status(&row.id);
-            if st & status::DESTROYED != 0 {
-                continue;
-            }
-            let (build_d, mine_d, refine_d) = types.get(&row.type_id).copied().unwrap_or((0, 0, 0));
-            let on_planet = row.location_type == "planet";
-            let planet_id = if on_planet { row.location_id.clone() } else { String::new() };
-            let mut push = |category: &str, block_start: u64, difficulty_target: u64| {
-                out.entry(row.owner.clone()).or_default().push(json!({
-                    "object_id": row.id,
-                    "player_id": row.owner,
-                    "target_id": row.id,
-                    "category": category,
-                    "block_start": block_start,
-                    "difficulty_target": difficulty_target,
-                    "location_type": row.location_type,
-                    "location_id": row.location_id,
-                    "planet_id": if planet_id.is_empty() { Value::Null } else { json!(planet_id) },
-                }));
-            };
-            if st & status::BUILT == 0 {
-                push("BUILD", s.sattr(&row.id, S_BUILD), build_d);
-                continue;
-            }
-            if !on_planet || st & status::ONLINE == 0 {
-                continue;
-            }
-            if mine_d > 0 {
-                let clock = s.planet_attr(&planet_id, "blockStartOreMine").unwrap_or(0);
-                if clock > 0 { push("MINE", clock, mine_d); }
-            }
-            if refine_d > 0 {
-                let clock = s.planet_attr(&planet_id, "blockStartOreRefine").unwrap_or(0);
-                if clock > 0 { push("REFINE", clock, refine_d); }
-            }
-        }
-    });
-    for rows in out.values_mut() {
-        rows.sort_by(|a, b| a["object_id"].as_str().cmp(&b["object_id"].as_str()));
-    }
-    out
 }
 
 /// Ore held by a player or lying on a planet, from the snapshot.
@@ -2614,16 +2544,13 @@ pub fn defenders_of(struct_id: &str) -> Option<Vec<String>> {
     with_snapshot(|s| s.defenders_of(index))
 }
 
-/// A completion we signed landed: the chain restarted that planet's clock at
-/// the inclusion block. Record it NOW rather than waiting for the next sweep
-/// — with the clock frames not reaching us from production, the two-minute
-/// gap was long enough for the harvest loop to re-nominate the same rig
-/// against the old anchor and grind a proof the chain then rejected
-/// ("work failure", 94 an hour on 2026-09-04).
-pub fn note_clock_restart(planet: &crate::mcp::types::PlanetId, kind: crate::mcp::types::TaskType, block: crate::mcp::types::Block) -> bool {
+/// A daily step of ours landed: the chain switched that rig off and cleared the
+/// planet's clock. Record it NOW rather than waiting for the frame or the next
+/// sweep, or the loops see a step still open.
+pub fn note_step_landed(planet: &crate::mcp::types::PlanetId, kind: crate::mcp::types::TaskType) -> bool {
     if let Ok(mut g) = CURRENT.write() {
         if let Some(s) = g.as_mut() {
-            return s.restart_clock(planet, kind, block);
+            return s.clear_clock(planet, kind);
         }
     }
     false
@@ -3553,6 +3480,22 @@ mod tests {
     }
 
     #[test]
+    fn a_ship_sold_to_a_depot_is_gone_not_half_built() {
+        let mut s = galaxy();
+        assert!(s.structs.contains_key("5-2297"));
+        let mut d = json!({"block_height":2435999,"planet_id":"2-223","player_id":"1-194","seq":21,"status":256,"status_old":7,"struct_id":"5-2297"});
+        assert_eq!(s.apply("struct_status", "structs.planet.2-223.1-194", &d), Applied::Changed);
+        assert!(s.struct_entity("5-2297").is_none() && !s.pending_new.contains("5-2297"));
+        // One bought from a depot arrives built: it is fetched.
+        d["struct_id"] = json!("5-999999");
+        d["status"] = json!(131);
+        d["status_old"] = json!(0);
+        d["seq"] = json!(22);
+        s.apply("struct_status", "structs.planet.2-223.1-194", &d);
+        assert!(s.pending_new.contains("5-999999"));
+    }
+
+    #[test]
     fn struct_status_event_flips_built_and_online() {
         let mut s = galaxy();
         let d = json!({"block_height":2435999,"planet_id":"2-223","player_id":"1-194","seq":21,"status":7,"status_old":1,"struct_id":"5-2297","time":"2026-09-02T17:34:35.841447+00:00"});
@@ -4146,22 +4089,21 @@ mod guild_ingest_tests {
     }
 
     #[test]
-    fn a_signed_completion_restarts_only_a_known_planets_clock() {
+    fn a_landed_step_clears_only_a_known_planets_own_clock() {
+        use crate::mcp::types::{PlanetId, TaskType};
+        let id = |s| PlanetId::parse(s).unwrap();
         let mut snap = Snapshot::default();
         snap.planets.insert("2-223".into(), json!({"id": "2-223"}));
         snap.planet_attrs.insert("2-223".into(), {
             let mut a = [0u64; 16];
-            a[P_MINE] = 1_358_696;
+            (a[P_MINE], a[P_REFINE]) = (1_358_696, 1_358_700);
             a
         });
-        assert!(snap.restart_clock(&crate::mcp::types::PlanetId::parse("2-223").unwrap(), crate::mcp::types::TaskType::Mine, crate::mcp::types::Block::new(2_470_534)));
-        assert_eq!(snap.planet_attrs["2-223"][P_MINE], 2_470_534);
-        assert!(!snap.restart_clock(&crate::mcp::types::PlanetId::parse("2-223").unwrap(), crate::mcp::types::TaskType::Mine, crate::mcp::types::Block::new(2_470_534)), "same block twice is no change");
-        assert!(snap.restart_clock(&crate::mcp::types::PlanetId::parse("2-223").unwrap(), crate::mcp::types::TaskType::Refine, crate::mcp::types::Block::new(2_470_540)));
-        assert_eq!(snap.planet_attrs["2-223"][P_REFINE], 2_470_540);
-        assert!(!snap.restart_clock(&crate::mcp::types::PlanetId::parse("2-999").unwrap(), crate::mcp::types::TaskType::Mine, crate::mcp::types::Block::new(5)), "never invents a planet");
-        assert!(!snap.restart_clock(&crate::mcp::types::PlanetId::parse("2-223").unwrap(), crate::mcp::types::TaskType::Build, crate::mcp::types::Block::new(5)), "build clocks live on the struct");
-        assert!(!snap.restart_clock(&crate::mcp::types::PlanetId::parse("2-223").unwrap(), crate::mcp::types::TaskType::Mine, crate::mcp::types::Block::new(0)));
+        assert!(snap.clear_clock(&id("2-223"), TaskType::Mine));
+        assert_eq!((snap.planet_attrs["2-223"][P_MINE], snap.planet_attrs["2-223"][P_REFINE]), (0, 1_358_700));
+        assert!(!snap.clear_clock(&id("2-223"), TaskType::Mine), "twice is no change");
+        assert!(!snap.clear_clock(&id("2-999"), TaskType::Mine), "never invents a planet");
+        assert!(!snap.clear_clock(&id("2-223"), TaskType::Build), "build clocks live on the struct");
     }
 
     #[test]

@@ -71,6 +71,14 @@ pub struct TypeRules {
     pub passive_draw: Option<u64>,
 }
 
+impl TypeRules {
+    /// An extractor or a refinery (`types.ProductionKind`). The difficulty is
+    /// how the catalogue says which; since v0.24.0 it prices nothing.
+    pub fn is_producer(&self) -> bool {
+        self.ore_mining_difficulty > 0 || self.ore_refining_difficulty > 0
+    }
+}
+
 /// The StructType charge fields the discharging handlers compare against.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ChargeCosts {
@@ -121,6 +129,20 @@ pub struct PlayerState {
     /// The chain's usable primary capacity (power.rs); `None` = not read, in
     /// which case stored `capacity` serves as an upper bound.
     pub usable_primary: Option<super::power::Usable>,
+    /// The mine and refine step the player is on. `None` = the player's slots
+    /// have not been read.
+    pub mine_step: Option<DailyStep>,
+    pub refine_step: Option<DailyStep>,
+}
+
+/// A daily step: the one to earn next, counted from 1. The step at `required`
+/// pays out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DailyStep {
+    pub step: u32,
+    pub required: u32,
+    /// Today's has been earned: the next one waits for the daily reset.
+    pub done_today: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -265,6 +287,10 @@ pub struct World {
     pub structs: HashMap<String, StructState>,
     pub fleets: HashMap<String, FleetState>,
     pub types: HashMap<String, TypeRules>,
+    /// The first block of the current production day. Rigs switched on before it
+    /// are off again, whatever their stored status still says: the chain clears
+    /// them only when their owner next acts. `None` = not known.
+    pub day_start: Option<u64>,
 }
 
 fn s(v: &Value, k: &str) -> String {
@@ -323,6 +349,7 @@ impl World {
                 events_applied: snap.events_applied,
             }),
             types,
+            day_start: crate::mcp::production::day_start_height(),
             ..World::default()
         };
 
@@ -400,6 +427,8 @@ impl World {
                     home_planet: s(row, "planetId"),
                     substation_exists: None,
                     usable_primary: None,
+                    mine_step: crate::mcp::production::step_of(&pid, crate::mcp::types::TaskType::Mine),
+                    refine_step: crate::mcp::production::step_of(&pid, crate::mcp::types::TaskType::Refine),
                     // No substation = no secondary capacity. A substation with
                     // no grid row here is unknown, not zero.
                     capacity_secondary: if substation.is_empty() {

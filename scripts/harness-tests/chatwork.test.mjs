@@ -71,7 +71,7 @@ const result = { id: '$e2', work: { kind: 'result', task: 'MINE', object: '5-218
   const accept = calls.find(([c]) => c === 'matrix_work_accept');
   assert.deepEqual(JSON.parse(JSON.stringify(accept[1])), {
     guildId: '0-1', roomId: '!r:x', offerEvent: '$e1',
-    objectId: '5-2184', task: 'MINE', blockStart: 812004, difficulty: 5, targetId: null,
+    objectId: '5-2184', task: 'MINE', blockStart: 812004, targetId: null,
   });
   assert.ok(card.querySelector('.chat-work-verdict').textContent.includes('Working on it'));
 }

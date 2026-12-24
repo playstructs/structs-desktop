@@ -1,56 +1,54 @@
-// Golden vectors for the mirror's chain rules, computed by the chain's OWN
-// code. mirror_golden.sh copies structsd's x/structs/types/work.go next to
-// this file (package renamed to main) and runs it, so every number below
-// comes from CalculateDifficulty exactly as validators execute it.
+// Golden vectors for the mirror's proof rules, computed by the chain's OWN
+// code. mirror_golden.sh lifts the functions out of structsd's timed_work.go
+// and production_work.go into chain.go next to this file, so every number
+// below comes from them exactly as validators execute them.
 //
-// The inverse table is found by LINEAR scan — the definition of "the first
-// age at which difficulty <= d" — so the Rust side's binary search is checked
-// against ground truth rather than against another clever algorithm.
+// The first legal height is also found by LINEAR scan over TimedTarget, so the
+// Rust side's inverse is checked against the definition and not only against
+// the chain's own search.
 package main
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"strconv"
 )
 
-type inverse struct {
-	Range  uint64    `json:"range"`
-	// ReadyAge[d-1] = smallest age with CalculateDifficulty(age, range) <= d,
-	// or nil when no age reaches d.
-	ReadyAge []*uint64 `json:"ready_age"`
-}
-
-// A completion as the chain judges it: HashBuildAndCheckDifficulty(input,
-// proof, age, range) -> (valid, achieved).
+// A completion as the chain judges it: CheckWorkProof(challenge, work, proof, nonce).
 type proofCase struct {
-	Input    string `json:"input"`
-	Proof    string `json:"proof"`
-	Age      uint64 `json:"age"`
-	Range    uint64 `json:"range"`
-	Valid    bool   `json:"valid"`
-	Achieved uint64 `json:"achieved"`
+	Challenge string `json:"challenge"`
+	Work      uint64 `json:"work"`
+	Proof     string `json:"proof"`
+	Nonce     string `json:"nonce"`
+	Valid     bool   `json:"valid"`
 }
 
 type golden struct {
-	Source     string      `json:"source"`
-	SourceSHA  string      `json:"source_sha256"`
-	Difficulty [][3]uint64 `json:"difficulty"` // [age, range, difficulty]
-	Inverse    []inverse   `json:"inverse"`
-	Proofs     []proofCase `json:"proofs"`
-	// shiftOreClockForRaid(clock, raiderArrived, raidEnd) -> shifted.
-	RaidShift [][4]uint64 `json:"raid_shift"`
+	Source    string `json:"source"`
+	SourceSHA string `json:"source_sha256"`
+	// [age, range, bits, work] from TimedTarget.
+	Target [][4]uint64 `json:"target"`
+	// [range, first legal age] from FirstLegalHeight; 0 = never.
+	Opens [][2]uint64 `json:"opens"`
+	// [displayed shield, range] from RaidRange.
+	Raid   [][2]uint64 `json:"raid"`
+	Proofs []proofCase `json:"proofs"`
+	Production uint64  `json:"production_work"`
 	// Attribute enum names by index, as the chain numbers the store keys.
 	Enums map[string][]string `json:"enums"`
 }
 
 func main() {
-	ranges := []uint64{0, 1, 2, 3, 5, 7, 10, 25, 50, 64, 100, 125, 225, 325, 1000, 5000, 28000, 100000}
+	const start = 1_000_000
+	ranges := []uint64{0, 1, 2, 3, 5, 10, 25, 50, 64, 100, 160, 165, 175, 225, 325, 700, 1440, 3600, 5000}
 
-	var cases [][3]uint64
+	var target [][4]uint64
 	add := func(age, r uint64) {
-		cases = append(cases, [3]uint64{age, r, uint64(CalculateDifficulty(age, r))})
+		bits, work := TimedTarget(start, start+age, r)
+		target = append(target, [4]uint64{age, r, uint64(bits), work})
 	}
+	var opens [][2]uint64
 	for _, r := range ranges {
 		for age := uint64(0); age <= 300; age++ {
 			add(age, r)
@@ -60,82 +58,62 @@ func main() {
 				add(uint64(a), r)
 			}
 		}
-		// Deterministic spread out to 10x the range (an LCG, no seeds to drift).
+		// Deterministic spread out to twice the range (an LCG, no seeds to drift).
 		x := uint64(0x9E3779B97F4A7C15) ^ r
-		span := r*10 + 1000
-		for i := 0; i < 200; i++ {
+		for i := 0; i < 100; i++ {
 			x = x*6364136223846793005 + 1442695040888963407
-			add(x%span, r)
+			add(x%(r*2+1000), r)
 		}
-	}
-	// Extremes the u64 big-number path has to survive.
-	add(^uint64(0), 28000)
-	add(^uint64(0), ^uint64(0))
-	add(1<<40, 1<<20)
-
-	var inv []inverse
-	for _, r := range ranges {
-		row := inverse{Range: r, ReadyAge: make([]*uint64, 64)}
-		limit := r + 2
-		if limit < 4 {
-			limit = 4
-		}
-		for age := uint64(0); age <= limit; age++ {
-			got := CalculateDifficulty(age, r)
-			for d := got; d <= 64; d++ {
-				if row.ReadyAge[d-1] == nil {
-					a := age
-					row.ReadyAge[d-1] = &a
-				}
+		first := FirstLegalHeight(start, r)
+		scan := uint64(0)
+		for age := uint64(0); age <= r && scan == 0; age++ {
+			if _, work := TimedTarget(start, start+age, r); work != 0 {
+				scan = age
 			}
 		}
-		inv = append(inv, row)
+		if first != 0 && first-start != scan {
+			panic("FirstLegalHeight disagrees with TimedTarget at range " + strconv.FormatUint(r, 10))
+		}
+		opens = append(opens, [2]uint64{r, scan})
 	}
+	// Extremes the big-number path has to survive.
+	add(1<<62, 3600)
+	add(1<<40, 1<<50)
 
-	// Proofs: search nonces for hashes with 0..3 leading zeros, then judge
-	// each (and a deliberately wrong proof) at several ages.
+	var raid [][2]uint64
+	for shield := uint64(0); shield <= 700; shield++ {
+		raid = append(raid, [2]uint64{shield, RaidRange(shield)})
+	}
+	raid = append(raid, [2]uint64{^uint64(0), RaidRange(^uint64(0))})
+
 	var proofs []proofCase
-	inputs := []string{"5-1MINE1000NONCE", "5-2REFINE2000NONCE", "5-3BUILD300NONCE", "9-1@2-1RAID400NONCE"}
-	for _, prefix := range inputs {
-		want := 0
-		for n := 0; n < 200000 && want <= 3; n++ {
-			input := prefix + strconv.Itoa(n)
-			h := HashBuild(input)
-			zeros := 0
-			for zeros < len(h) && h[zeros] == '0' {
-				zeros++
+	judge := func(c []byte, work uint64, proof, nonce string) {
+		proofs = append(proofs, proofCase{hex.EncodeToString(c), work, proof, nonce, CheckWorkProof(c, work, proof, nonce)})
+	}
+	for i := byte(0); i < 4; i++ {
+		c := make([]byte, 32)
+		for j := range c {
+			c[j] = i*31 + byte(j)
+		}
+		var input [40]byte
+		copy(input[:], c)
+		for _, n := range []uint64{0, 1, 24258, 1 << 32, 1<<53 + 1, ^uint64(0)} {
+			d := WorkDigest(&input, n)
+			proof, nonce := hex.EncodeToString(d[:]), strconv.FormatUint(n, 10)
+			for _, work := range []uint64{0, 1, 2, 16, 1 << 10, 1 << 31, ProductionWork} {
+				judge(c, work, proof, nonce)
 			}
-			if zeros != want {
-				continue
-			}
-			want++
-			for _, age := range []uint64{0, 1, 10, 1000, 20000, 28000} {
-				for _, r := range []uint64{125, 14000, 28000} {
-					v, a := HashBuildAndCheckDifficulty(input, h, age, r)
-					proofs = append(proofs, proofCase{input, h, age, r, v, a})
-				}
-			}
-			v, a := HashBuildAndCheckDifficulty(input, HashBuild(input+"x"), 28000, 28000)
-			proofs = append(proofs, proofCase{input, HashBuild(input + "x"), 28000, 28000, v, a})
+			judge(c, 1, proof, "0"+nonce)
+			judge(c, 1, proof[:63], nonce)
 		}
 	}
 
-	var shifts [][4]uint64
-	for _, clock := range []uint64{0, 100, 999, 1000, 1001, 1299, 1300, 1301, 5000} {
-		for _, arrived := range []uint64{0, 500, 1000, 1200} {
-			for _, end := range []uint64{0, 1000, 1300, 4000} {
-				shifts = append(shifts, [4]uint64{clock, arrived, end, shiftOreClockForRaid(clock, arrived, end)})
-			}
-		}
-	}
 	enums := map[string][]string{}
 	if b, err := os.ReadFile("enums.json"); err == nil {
 		_ = json.Unmarshal(b, &enums)
 	}
-
-	out := golden{Source: os.Getenv("GOLDEN_SOURCE"), SourceSHA: os.Getenv("GOLDEN_SHA"), Difficulty: cases, Inverse: inv, Proofs: proofs, RaidShift: shifts, Enums: enums}
-	enc := json.NewEncoder(os.Stdout)
-	if err := enc.Encode(out); err != nil {
+	out := golden{Source: os.Getenv("GOLDEN_SOURCE"), SourceSHA: os.Getenv("GOLDEN_SHA"), Target: target, Opens: opens, Raid: raid, Proofs: proofs, Production: ProductionWork, Enums: enums}
+	if err := json.NewEncoder(os.Stdout).Encode(out); err != nil {
 		panic(err)
 	}
 }

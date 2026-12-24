@@ -85,6 +85,7 @@ pub struct PowSolveRow {
     pub task_type: String,
     pub engine: &'static str,
     pub difficulty: u64,
+    /// The work range of a build or raid; 0 for a daily step, which has none.
     pub difficulty_target: u64,
     pub duration_ms: f64,
     pub iterations: Option<u64>,
@@ -964,7 +965,7 @@ pub fn record_solve(snap: &crate::hasher::types::TaskStateSnapshot, engine: &'st
         task_type: snap.task_type.clone().unwrap_or_default(),
         engine,
         difficulty: snap.result_difficulty,
-        difficulty_target: snap.difficulty_target,
+        difficulty_target: snap.range(),
         duration_ms,
         iterations: Some(snap.iterations),
         hashrate: Some(snap.estimated_hashrate),

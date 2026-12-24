@@ -614,16 +614,16 @@
  },
  "expect": {
   "2591370": {
-   "lands_first": 12,
-   "difficulty": 16,
+   "lands_first": 14,
+   "difficulty": 14,
    "done": [
-    2591381,
-    2591383
+    2591378,
+    2591381
    ],
    "lock_lands_first": 20
   },
   "2591375": {
-   "lands_first": 3
+   "lands_first": 8
   },
   "2591376": {
    "lands_first": 20

@@ -1082,32 +1082,40 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
   })();
 
   // ── Rust Hasher: Worker Shim ──
-  // v0.22 work difficulty (structsd types.CalculateDifficulty), exactly as the
-  // webapp's util/WorkDifficulty.js computes it: 64 − max{k ≤ 63 : range^k ≤
-  // age^63}, 64 when age ≤ 1 or range ≤ 1. BigInt — the powers overflow f64.
-  function integerWorkDifficulty(age, range) {
-    age = BigInt(age); range = BigInt(range);
-    if (age <= 1n || range <= 1n) return 64;
-    var ceiling = age ** 63n, power = 1n, exponent = 0;
-    for (var k = 1; k <= 63; k++) {
-      power *= range;
-      if (power > ceiling) break;
-      exponent = k;
+  // The highest score the chain takes for `rules` in a block at `height`, or 0n
+  // while it takes none: the webapp's TaskState.getScoreLimit over its
+  // util/WorkDifficulty.js (structsd TimedTarget). BigInt — the powers
+  // overflow f64. scripts/harness-tests/hash-worker.test.mjs holds it to the
+  // webapp's own source.
+  function scoreLimitAt(rules, height) {
+    height = BigInt(height);
+    if (rules.score_limit != null) {
+      return height >= BigInt(rules.first_legal_height || 0) ? BigInt(rules.score_limit) : 0n;
     }
-    return 64 - exponent;
+    var start = BigInt(rules.block_start || 0), range = BigInt(rules.work_range || 0);
+    var age = height - start, bits = 256;
+    if (start === 0n || age < 2n || range < 2n) return 0n;
+    if (age >= range) {
+      bits = 4;
+    } else {
+      var ceiling = age ** 252n, low = 0, high = 252;
+      while (low + 1 < high) {
+        var middle = (low + high) >> 1;
+        if (range ** BigInt(middle) <= ceiling) low = middle; else high = middle;
+      }
+      bits = 256 - low;
+    }
+    return bits <= 31 ? (2n ** 64n - 1n) / (1n << BigInt(bits)) : 0n;
   }
-  // Would the webapp accept this proof at `height`? (TaskState.checkResultHashDifficulty
+  // Would the webapp accept this proof at `height`? (TaskState.checkResultProof
   // minus the sha256 re-check, which Rust's own verifier already did.) Unknown
   // inputs answer true: this only ever DELAYS a proof, never withholds one.
   function proofEligibleAt(snap, height) {
     try {
       var hash = String(snap.result_hash || '');
       if (!/^[a-f0-9]{64}$/.test(hash) || height == null) return true;
-      var start = BigInt(snap.block_start || 0), current = BigInt(height);
-      if (start === 0n) return true;
-      if (current < start) return false;
-      var need = integerWorkDifficulty(current - start, snap.difficulty_target || 0);
-      return hash.match(/^0*/)[0].length >= need;
+      var limit = scoreLimitAt(snap, height);
+      return limit > 0n && BigInt('0x' + hash.slice(0, 16)) <= limit;
     } catch (e) { return true; }
   }
   window.__STRUCTS_PROOF_ELIGIBLE__ = proofEligibleAt;
@@ -1164,62 +1172,74 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
         URL.revokeObjectURL(blobUrl);
 
         var _pid = null;
+        var _challenge = null;
         var _unlisteners = [];
         var _terminated = false;
 
-        // Two worker protocols. Legacy: postMessage([state]) / reply
-        // {data: [state]}. v0.22 (TASK.WORKER_VERSION 'work-v022-1'):
+        // The worker protocol (TASK.WORKER_VERSION 'work-v024-1'):
         // {version, revision, kind: 'start'|'update', state} / reply
-        // {version, revision, state}. TaskProcess drops a reply whose version
-        // differs or whose revision is not its latest, and terminates a worker
+        // {version, revision, state}. TaskProcess drops a reply whose revision
+        // is not its latest, and terminates a worker of another version or one
         // that has not replied within TASK.WORKER_HANDSHAKE_TIMEOUT.
+        var RULES = ['work_range', 'score_limit', 'first_legal_height', 'deadline', 'submission_blocker', 'rules_height'];
         var _version = null;
         var _revision = 0;
+        // The rules as last posted. A reply is stamped with the latest
+        // revision, so it must carry that revision's rules: TaskManager takes
+        // the reply's state whole.
+        var _rules = {};
+        function takeRules(state) {
+          RULES.concat('block_start').forEach(function(k) { _rules[k] = state[k] === undefined ? null : state[k]; });
+        }
         function reply(snapshot) {
           if (!ws.onmessage) return;
-          ws.onmessage({ data: _version === null ? [snapshot] : { version: _version, revision: _revision, state: snapshot } });
+          ws.onmessage({ data: { version: _version, revision: _revision, state: Object.assign({}, snapshot, _rules) } });
+        }
+        // Dates become ms epoch for Rust.
+        function forRust(state) {
+          var params = {};
+          for (var key in state) {
+            if (state.hasOwnProperty(key)) {
+              params[key] = state[key] instanceof Date ? state[key].getTime() : state[key];
+            }
+          }
+          return params;
         }
 
         // Override postMessage to route to Rust
         var origPostMessage = ws.postMessage.bind(ws);
         ws.postMessage = function(data) {
           if (_terminated) return;
-          var state;
-          if (Array.isArray(data)) {
-            state = data[0];
-          } else if (data && typeof data === 'object' && data.state && typeof data.revision === 'number') {
-            if (data.revision <= _revision) return;
-            _version = data.version;
+          if (!data || typeof data !== 'object' || !data.state || typeof data.revision !== 'number') return;
+          if (data.revision <= _revision) return;
+          var state = data.state;
+          if (data.kind === 'update') {
+            // Posted every block. Rust follows the height itself, so only rules
+            // read since the last ones are news: a moved shield, a raider come
+            // or gone, a later limit.
+            if (!_pid || state.challenge !== _challenge) return;
+            var news = state.rules_height !== _rules.rules_height;
             _revision = data.revision;
-            // Per-block checkpoint / rule updates for the running task. Rust
-            // tracks chain height itself (refresh_checkpoint) and re-reads live
-            // difficulty targets (retune.rs); only the revision matters here,
-            // so later progress replies carry the revision TaskProcess expects.
-            if (data.kind !== 'start') return;
-            state = data.state;
-            // Acknowledge at once, as the real worker does: a task waiting for
-            // its difficulty to decay may not report progress for minutes, and
-            // the handshake timeout would otherwise terminate it.
-            var ack = Object.assign({}, state, { status: state.status === 'starting' ? 'waiting' : state.status });
-            setTimeout(function() { if (!_terminated) reply(ack); }, 0);
-          } else {
+            takeRules(state);
+            if (news) {
+              window.__TAURI__.core.invoke('update_hash_task', { params: forRust(state) })
+                .catch(function(e) { console.error('[Structs Hasher] Failed to update task:', _pid, e); });
+            }
             return;
           }
+          if (data.kind !== 'start' || _pid) return;
+          _version = data.version;
+          _revision = data.revision;
+          _challenge = state.challenge;
+          takeRules(state);
+          // Acknowledge at once, as the real worker does: a task waiting for
+          // its difficulty to decay may not report progress for minutes, and
+          // the handshake timeout would otherwise terminate it.
+          var ack = Object.assign({}, state, { status: state.status === 'starting' ? 'waiting' : state.status });
+          setTimeout(function() { if (!_terminated) reply(ack); }, 0);
           _pid = state.object_id;
           var pid = _pid;
-
-          // Convert Date objects to ms epoch for Rust
-          var params = {};
-          for (var key in state) {
-            if (state.hasOwnProperty(key)) {
-              var val = state[key];
-              if (val instanceof Date) {
-                params[key] = val.getTime();
-              } else {
-                params[key] = val;
-              }
-            }
-          }
+          var params = forRust(state);
 
           // Register listeners FIRST, then start the task to avoid race conditions
           Promise.all([
@@ -1235,11 +1255,11 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
               if (event.payload.object_id !== pid) return;
               if (!ws.onmessage) return;
               var snapshot = convertSnapshotDates(event.payload);
-              // v0.22's TaskManager re-checks a finished proof at the height IT
-              // has observed and RESTARTS the task when the proof falls short.
+              // TaskManager re-checks a finished proof at the height IT has
+              // observed and RESTARTS the task when the score is over the limit.
               // Rust finishes against an estimated age that can run a block or
               // two ahead, so a good proof would be thrown away and re-hashed.
-              // Difficulty only falls with age: hold it until it is accepted.
+              // Limits only rise with age: hold it until it is accepted.
               deliverWhenEligible(snapshot);
               // Notify Rust for auto-chain policies (e.g., auto_refine after mine).
               // Arg names MUST be camelCase — Tauri v2 camelCases command args
@@ -1269,7 +1289,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
           (function check() {
             if (_terminated) return;
             var height = window.gameState && window.gameState.currentBlockHeight;
-            if (proofEligibleAt(snapshot, height) || Date.now() - started > 120000) { reply(snapshot); return; }
+            if (proofEligibleAt(Object.assign({}, snapshot, _rules), height) || Date.now() - started > 120000) { reply(snapshot); return; }
             setTimeout(check, 1000);
           })();
         }
@@ -1296,7 +1316,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
 
   // ── GameState Sync to Rust ──
   // Periodically push gameState data to Rust so the MCP server can
-  // auto-fill parameters like block_start and difficulty_target.
+  // auto-fill parameters like block_start.
   (function setupGameStateSync() {
     function syncGameState() {
       // gameState is set via `global.gameState` in webpack bundle.

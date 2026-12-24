@@ -689,7 +689,7 @@
     var st = S();
     var range = num(st.planetaryShield != null ? st.planetaryShield : sn.planetary_shield) || 0;
     var age = h - start;
-    var out = { start: start, h: h, age: age, range: range, d: E.difficulty(age, range), done: null };
+    var out = { start: start, h: h, age: age, range: range, d: Math.min(64, E.difficulty(age, E.raidRange(range))), done: null };
     if (seat === 'commander' && ext.rate) {
       out.done = (o && o.proof && o.proof.done) || E.doneRange({ shield: range, clock_start: start, from: h + 1, hash_rate: ext.rate, block_secs: blockS() });
     }

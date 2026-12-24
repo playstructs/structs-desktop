@@ -32,7 +32,8 @@ after a loss. Reads only; nothing here changes state.
 - Green: Command Ship online and on station, ore refined, every ambit answerable.
 
 **ECONOMY**
-- Red: extractor or refinery offline or destroyed; planet mined out with no
+- Red: extractor or refinery destroyed, or today's step still open late in the
+  UTC day (a rig that is off after its step is normal); planet mined out with no
   explore planned.
 - Yellow: proofs ripe but not completing; Alpha piling up unspent with no
   plan (see `structs-energy-economy` for infusing).
@@ -41,7 +42,7 @@ after a loss. Reads only; nothing here changes state.
 **OPERATIONS**
 - Red: hashing disabled or stalled (`structs_system {command:"status"}`,
   `{command:"pow"}`); signing failures in `{command:"tx"}`.
-- Yellow: long ETAs on proofs that would be cheap after waiting (see
+- Yellow: long ETAs on build or raid proofs that would be cheap after waiting (see
   `structs-proof-of-work`).
 - Charge: is there enough to answer a raid right now? Economy actions spend
   the charge a defender needs.

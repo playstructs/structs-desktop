@@ -22,6 +22,7 @@
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::hasher::work;
 use super::forecast::{self, Check, CheckState};
 use super::rules;
 use super::world::World;
@@ -278,8 +279,9 @@ pub fn decide(world: &World, tip: u64, action: &Action) -> Decision {
 }
 
 fn decide_completion(world: &World, exec: u64, kind: TaskType, object_id: &str, proof: &str, nonce: &str) -> Decision {
-    // Resolve the anchor, the range and the planet the rule reads.
-    let (anchor, range, planet_id, mut advisories) = match kind {
+    // Resolve the opening block and the range the rule reads (`None` = a daily
+    // step, which has one price).
+    let (anchor, range, mut advisories) = match kind {
         TaskType::Raid => {
             let Some(f) = world.fleets.get(object_id) else {
                 return Decision::send("undecided", format!("fleet {object_id} not in the snapshot"), exec);
@@ -288,7 +290,7 @@ fn decide_completion(world: &World, exec: u64, kind: TaskType, object_id: &str, 
                 return Decision::send("undecided", format!("fleet {object_id} is not at a known planet"), exec);
             };
             let checks = vec![forecast::shields_down(p), forecast::raider_present(p)];
-            (p.raid_start, p.shield, Some(p.id.clone()), checks)
+            (p.raid_start, Some(work::raid_range(p.shield)), checks)
         }
         _ => {
             let Some(st) = world.structs.get(object_id) else {
@@ -306,8 +308,8 @@ fn decide_completion(world: &World, exec: u64, kind: TaskType, object_id: &str, 
                     if st.has(status::BUILT) {
                         return Decision::refuse("already_built", format!("{object_id} is already built"), exec);
                     }
-                    let checks = vec![forecast::build_headroom(owner, t.build_draw, t.passive_draw)];
-                    (st.build_start, t.build_difficulty, None, checks)
+                    let checks = vec![forecast::build_headroom(owner, t.build_draw, if t.is_producer() { Some(0) } else { t.passive_draw })];
+                    (st.build_start, Some(t.build_difficulty), checks)
                 }
                 _ => {
                     let Some(p) = st.planet.as_ref().and_then(|p| world.planets.get(p)) else {
@@ -323,11 +325,11 @@ fn decide_completion(world: &World, exec: u64, kind: TaskType, object_id: &str, 
                             return Decision::refuse("complete", format!("planet {} is complete", p.id), exec);
                         }
                         checks.push(forecast::mining_active(p));
-                        (p.mine_start, t.ore_mining_difficulty, Some(p.id.clone()), checks)
+                        (p.mine_start, None, checks)
                     } else {
                         checks.push(forecast::refining_active(p));
                         checks.push(forecast::stored_ore(owner));
-                        (p.refine_start, t.ore_refining_difficulty, Some(p.id.clone()), checks)
+                        (p.refine_start, None, checks)
                     }
                 }
             }
@@ -340,42 +342,34 @@ fn decide_completion(world: &World, exec: u64, kind: TaskType, object_id: &str, 
         d.advisories = advisories;
         return d;
     }
-    let raid_planet = if kind == TaskType::Raid { planet_id.as_deref() } else { None };
-    let input = rules::proof_input(kind, object_id, raid_planet, anchor, nonce);
-    if rules::hash_build(&input) != proof {
-        // The proof was solved against another anchor than the mirror holds:
-        // either the clock moved (the chain will refuse) or the snapshot lags
-        // (the chain will accept). Not certain either way.
-        let mut d = Decision::send("undecided", format!("proof does not match the mirror's {kind} anchor {anchor}"), exec);
-        d.advisories = advisories;
-        return d;
-    }
-    let Some(age) = rules::work_age(exec, anchor) else {
-        return Decision::refuse("future_anchor", format!("anchor {anchor} is after execution height {exec}"), exec);
+    // Whether the proof is for THIS opening is the challenge's to say, and the
+    // mirror does not hold it. Its score is another matter: the chain compares
+    // it with a limit the mirror computes exactly.
+    let Some(score) = rules::score(proof) else {
+        return Decision::refuse("malformed_proof", format!("{kind} proof is not 64 lowercase hex characters"), exec);
     };
-    let zeros = rules::leading_zeros(proof);
-    let (valid, _) = rules::proof_accepted(&input, proof, age, range);
-    if !valid {
-        let ready = rules::ready_height(anchor, range, zeros);
-        if ready.is_some_and(|h| h <= exec + RIPEN_SLACK_BLOCKS) {
-            let mut d = Decision::send("allowed", format!("{kind} proof ripens at {}, within inclusion lag", ready.unwrap()), exec);
-            d.advisories = advisories;
-            return d;
+    let ready = match range {
+        Some(range) => rules::score_ready_height(anchor, range, score),
+        None if score <= work::score_limit(work::PRODUCTION_WORK) => rules::daily_ready_height(anchor),
+        None => None,
+    };
+    let mut d = match ready {
+        Some(h) if h <= exec => Decision::send("allowed", format!("{kind} proof accepted at {exec} (open since {h})"), exec),
+        Some(h) if h <= exec + RIPEN_SLACK_BLOCKS => Decision::send("allowed", format!("{kind} proof ripens at {h}, within inclusion lag"), exec),
+        _ => {
+            let mut d = Decision::refuse(
+                "not_ripe",
+                format!(
+                    "{kind} proof is not good enough at {exec} (opened {anchor}{}){}",
+                    range.map(|r| format!(", range {r}")).unwrap_or_default(),
+                    ready.map(|h| format!(", accepted from {h}")).unwrap_or_default()
+                ),
+                exec,
+            );
+            d.ready_at = ready;
+            d
         }
-        let mut d = Decision::refuse(
-            "not_ripe",
-            format!(
-                "{kind} proof has {zeros} zeros; {} needed at {exec} (anchor {anchor}, range {range}){}",
-                rules::difficulty(age, range),
-                ready.map(|h| format!(", accepted from {h}")).unwrap_or_default()
-            ),
-            exec,
-        );
-        d.ready_at = ready;
-        d.advisories = advisories;
-        return d;
-    }
-    let mut d = Decision::send("allowed", format!("{kind} proof accepted at {exec}: {zeros} zeros ≥ {}", rules::difficulty(age, range)), exec);
+    };
     d.advisories = advisories;
     d
 }
@@ -478,7 +472,7 @@ pub fn blocked_now(kind: TaskType, object_id: &str) -> Option<String> {
             TaskType::Build => forecast::Kind::Build,
             TaskType::Raid => return None,
         };
-        let opts = forecast::Options { target: rules::MAX_DIFFICULTY, ore: None, within: None, project: false, verify: false };
+        let opts = forecast::Options { target: rules::MAX_DIFFICULTY, within: None, project: false, verify: false };
         forecast::forecast(&world, tip, &opts)
             .into_iter()
             .find(|f| f.kind == want && f.subject == object_id)?
@@ -560,21 +554,22 @@ mod tests {
         w
     }
 
-    /// A nonce whose hash over `input_prefix + nonce` has exactly `zeros`
-    /// leading zeros.
-    fn nonce_with(prefix: &str, zeros: u64) -> (String, String) {
-        for i in 0..2_000_000u64 {
-            let nonce = i.to_string();
-            let h = rules::hash_build(&format!("{prefix}{nonce}"));
-            if rules::leading_zeros(&h) == zeros {
-                return (nonce, h);
-            }
-        }
-        panic!("no nonce with {zeros} zeros");
+    /// A proof that scores exactly `score`. What it hashes is the challenge's
+    /// business, not the gate's.
+    fn proof(score: u64) -> String {
+        format!("{score:016x}{}", "0".repeat(48))
     }
 
-    fn mine(nonce: &str, proof: &str) -> Action {
-        Action::Complete { kind: TaskType::Mine, object_id: "5-1".into(), proof: proof.into(), nonce: nonce.into() }
+    fn mine(proof: &str) -> Action {
+        Action::Complete { kind: TaskType::Mine, object_id: "5-1".into(), proof: proof.into(), nonce: "7".into() }
+    }
+
+    fn daily() -> String {
+        proof(work::score_limit(work::PRODUCTION_WORK))
+    }
+
+    fn build(proof: String) -> Action {
+        Action::Complete { kind: TaskType::Build, object_id: "5-9".into(), proof, nonce: "7".into() }
     }
 
     #[test]
@@ -618,39 +613,38 @@ mod tests {
     }
 
     #[test]
-    fn a_ripe_proof_against_the_mirrors_anchor_is_allowed() {
-        let w = world();
-        // At tip 14_499 → exec 14_500, age 14_000 = range → difficulty 1.
-        let (nonce, proof) = nonce_with("5-1MINE500NONCE", 1);
-        assert_eq!(decide(&w, 14_499, &mine(&nonce, &proof)).rule, "allowed");
+    fn a_daily_proof_is_good_from_the_block_after_the_rig_came_on() {
+        let w = world(); // switched on at 500
+        assert_eq!(decide(&w, 500, &mine(&daily())).rule, "allowed");
+        assert_eq!(decide(&w, 9_000, &mine(&daily())).rule, "allowed", "and gets no easier or harder");
+        let weak = proof(work::score_limit(work::PRODUCTION_WORK) + 1);
+        let d = decide(&w, 9_000, &mine(&weak));
+        assert_eq!((d.rule, d.ready_at), ("not_ripe", None), "no amount of waiting helps");
     }
 
     #[test]
-    fn an_unripe_proof_is_refused_with_its_ripening_height() {
-        let w = world();
-        let (nonce, proof) = nonce_with("5-1MINE500NONCE", 1);
-        let d = decide(&w, 1_000, &mine(&nonce, &proof));
-        assert_eq!(d.rule, "not_ripe");
-        assert_eq!(d.ready_at, Some(500 + 14_000), "one zero is enough only once age reaches the range");
-        assert!(d.ripens_within(MAX_RIPEN_WAIT_BLOCKS).is_none());
-        // One block before ripe, within inclusion lag: sent.
-        assert_eq!(decide(&w, 14_498, &mine(&nonce, &proof)).verdict, Verdict::Send);
+    fn a_build_proof_is_refused_until_its_gate_opens() {
+        let w = world(); // opened at 900, range 200
+        let opens = work::first_legal_height(900, 200);
+        let a = build(proof(work::OPENING_LIMIT));
+        assert_eq!(decide(&w, opens - 1, &a).rule, "allowed", "it executes in the next block");
+        let early = decide(&w, opens - 40, &a);
+        assert_eq!((early.rule, early.ready_at), ("not_ripe", Some(opens)));
+        // A worse proof waits for the curve, not the gate.
+        let d = decide(&w, opens, &build(proof(u64::MAX / 16)));
+        assert_eq!((d.rule, d.ready_at), ("not_ripe", Some(1_100)));
     }
 
     #[test]
-    fn a_proof_against_another_anchor_is_left_to_the_chain() {
-        let w = world();
-        let (nonce, proof) = nonce_with("5-1MINE499NONCE", 1);
-        let d = decide(&w, 14_499, &mine(&nonce, &proof));
-        assert_eq!((d.verdict, d.rule), (Verdict::Send, "undecided"));
+    fn a_proof_the_chain_cannot_parse_is_refused() {
+        assert_eq!(decide(&world(), 9_000, &mine("00")).rule, "malformed_proof");
     }
 
     #[test]
     fn mining_an_empty_planet_is_refused() {
         let mut w = world();
         w.planets.get_mut("2-1").unwrap().buried_ore = Some(0);
-        let (nonce, proof) = nonce_with("5-1MINE500NONCE", 1);
-        assert_eq!(decide(&w, 14_499, &mine(&nonce, &proof)).rule, "empty");
+        assert_eq!(decide(&w, 14_499, &mine(&daily())).rule, "empty");
     }
 
     #[test]
@@ -659,8 +653,7 @@ mod tests {
         // Offline struct: the chain would refuse NOW, but it can come back
         // online before inclusion — never a refusal from the gate.
         w.structs.get_mut("5-1").unwrap().status = status::MATERIALIZED | status::BUILT;
-        let (nonce, proof) = nonce_with("5-1MINE500NONCE", 1);
-        let d = decide(&w, 14_499, &mine(&nonce, &proof));
+        let d = decide(&w, 14_499, &mine(&daily()));
         assert_eq!(d.verdict, Verdict::Send);
         assert!(d.advisories.iter().any(|c| c.rule == "offline"));
     }
@@ -674,14 +667,15 @@ mod tests {
     }
 
     #[test]
-    fn a_raid_proof_hashes_fleet_at_planet() {
+    fn a_raid_opens_by_what_its_shield_is_worth() {
         let mut w = world();
-        w.planets.get_mut("2-1").unwrap().raid_start = 1_000;
-        let (nonce, proof) = nonce_with("9-1@2-1RAID1000NONCE", 1);
-        let a = Action::Complete { kind: TaskType::Raid, object_id: "9-1".into(), proof, nonce };
-        // shield 125: difficulty 1 at age 125.
-        assert_eq!(decide(&w, 1_124, &a).rule, "allowed");
-        assert_eq!(decide(&w, 1_050, &a).rule, "not_ripe");
+        let p = w.planets.get_mut("2-1").unwrap();
+        (p.raid_start, p.shield) = (1_000, 225);
+        let a = Action::Complete { kind: TaskType::Raid, object_id: "9-1".into(), proof: proof(work::OPENING_LIMIT), nonce: "7".into() };
+        // The chain's own table: shield 225 is worth 175, first eligible at age 101.
+        assert_eq!(decide(&w, 1_100, &a).rule, "allowed");
+        let d = decide(&w, 1_050, &a);
+        assert_eq!((d.rule, d.ready_at), ("not_ripe", Some(1_101)));
     }
 
     #[test]

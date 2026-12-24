@@ -1667,7 +1667,7 @@ async fn player_rules_after_recall(app: &tauri::AppHandle, alarm: &Alarm, defend
             Cond::RaidOpens => alarm.is_raid,
             Cond::FleetAway => recalled,
             Cond::RaiderRival => raider.is_some_and(crate::mcp::combat_lists::is_rival),
-            Cond::ExtractorNearRipe { minutes } => crate::mcp::doctrine_versions::extractor_near_ripe(&alarm.planet_id, *minutes) == Some(true),
+            Cond::ExtractorNearRipe { .. } => crate::mcp::doctrine_versions::extractor_near_ripe(&alarm.planet_id) == Some(true),
             Cond::CommandIn { ambit } => crate::mcp::perception::with_snapshot(|s| {
                 let f = fleet_of(s)?;
                 s.structs.values().find(|x| x.location_id == f && type_named(&x.type_id).as_deref() == Some("Command Ship")).map(|x| x.operating_ambit.eq_ignore_ascii_case(ambit))

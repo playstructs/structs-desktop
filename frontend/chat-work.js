@@ -142,7 +142,7 @@
       return invoke('matrix_work_accept', {
         guildId: S.guildId, roomId: S.roomId, offerEvent: serverIdOf(m),
         objectId: w.object, task: w.task, blockStart: w.block_start,
-        difficulty: w.difficulty, targetId: w.target || null,
+        targetId: w.target || null,
       })
         .then(function (res) {
           line.className = 'chat-work-verdict chat-mod-good';

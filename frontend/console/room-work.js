@@ -15,7 +15,8 @@
  *
  * A difficulty has two units and the backend names both: the leading-zero bar
  * (`current_difficulty`, drawn as ZEROS) and the decay range in blocks
- * (`difficulty_target`, drawn as RANGE). They are never mixed here.
+ * (`range`, drawn as RANGE; a build or a raid eases over it). A mine or a refine
+ * step has no range: its bar is the same all day. They are never mixed here.
  */
 (function () {
   'use strict';
@@ -305,11 +306,11 @@
           { doors: (r, i) => (shared.has(shown[i].task_id) ? messages() : null), onRow: i => Shell.go(hash('queue', 'proof', shown[i].task_id)) }));
         if (list.length > shown.length) out.push(K.row(K.link('MORE', () => { ui.rows += 40; ctx.refresh(); })));
         /* Why the slowest waits: the bar it needs now, the bar this engine solves, and when the decay brings them together. */
-        const engine = engineSolves(data), slow = list.filter(t => t.status !== 'completed' && fin(t.current_difficulty) && fin(t.difficulty_target) && Number(t.difficulty_target) > 1).sort((x, y) => y.current_difficulty - x.current_difficulty)[0];
+        const engine = engineSolves(data), slow = list.filter(t => t.status !== 'completed' && fin(t.current_difficulty) && fin(t.range) && Number(t.range) > 1).sort((x, y) => y.current_difficulty - x.current_difficulty)[0];
         if (slow && engine && Number(slow.current_difficulty) > engine.zeros) {
-          const n = blocksTo(engine.zeros, Number(slow.block_age), Number(slow.difficulty_target)), nm = proofName(slow.task_type, base(slow.task_id), slow.target_id);
+          const n = blocksTo(engine.zeros, Number(slow.block_age), Number(slow.range)), nm = proofName(slow.task_type, base(slow.task_id), slow.target_id);
           out.push(K.sec('WHY ' + nm.replace(/^[A-Z]+ · /, '') + ' WAITS', K.tight(K.L(zeros(slow.current_difficulty) + ' NEEDED NOW', 'warning'), K.L('THIS ENGINE SOLVES ' + zeros(engine.zeros) + ' IN ' + dur(engine.took), 'hint'), K.L(n == null ? '' : n === 0 ? 'THERE NOW' : 'THERE IN ' + K.span(n * window.StructsUnits.blockSecs()), 'primary')),
-            decayChart(Number(slow.difficulty_target), Number(slow.block_age), { now: slow.current_difficulty, engine })));
+            decayChart(Number(slow.range), Number(slow.block_age), { now: slow.current_difficulty, engine })));
         }
       }
       const foot = K.row(K.link('FINISHED', hash('queue', 'finished')), K.sp());
@@ -412,15 +413,17 @@
     const hist = tx && Array.isArray(tx.history) ? tx.history : [];
     return hist.find(x => x && /Complete$/.test(String(x.action || '')) && (x.player_id === id || String(x.context || '').split(':').pop() === id)) || null;
   }
-  /* Leading zeros a proof needs at an age, over its decay range (hasher/difficulty.rs calculate_difficulty). */
+  /* Leading zeros a build or a raid needs at an age, over its range (hasher/work.rs): 256 bits less 252 of them eased
+     away over the range, four bits to a zero, one zero at the least. */
   function zerosAt(age, range) {
-    if (!(age > 1) || !(range > 1)) return 64;
-    return Math.max(1, 64 - Math.floor((63 * Math.log(age)) / Math.log(range) + 1e-9));
+    if (!(range > 1)) return 1;
+    if (!(age > 1)) return 64;
+    return Math.max(1, Math.floor((256 - Math.min(252, Math.floor((252 * Math.log(age)) / Math.log(range) + 1e-9))) / 4));
   }
   /* Blocks until the bar falls to `z` zeros, from `age`. */
   function blocksTo(z, age, range) {
     if (!(range > 1) || !fin(z)) return null;
-    const at = Math.ceil(Math.pow(range, (64 - z) / 63));
+    const at = Math.ceil(Math.pow(range, Math.min(252, 253 - 4 * Math.max(1, Math.min(63, Number(z)))) / 252) - 1e-9);
     return Math.max(0, at - (Number(age) || 0));
   }
   /* What this machine's engine solves, read from its day of solves: the median bar and how long it took. */
@@ -518,17 +521,17 @@
       const pay = w && w.payoff && Object.keys(w.payoff).length ? K.sec('PAYOFF', K.kv('PAYS', worthCell(w)),
         w.task_type === 'RAID' && w.victim ? K.kv('SEIZED FROM', person(w.victim, w.victim_name)) : null, w.task_type === 'RAID' && w.owner ? K.kv('TO', person(w.owner, w.owner_name)) : null,
         w.payoff.no_ore ? K.kv('STORED ORE', 'NONE', 'warning') : null, w.owner_dark ? K.kv('OWNER', 'DARK', 'destructive') : null) : null;
-      const engine = engineSolves(data), range = t ? Number(t.difficulty_target) : Number(rec.difficulty_target);
-      const diff = K.sec('DIFFICULTY' + (t && t.target_source ? ' · RANGE FROM ' + K.up(t.target_source) : ''),
+      const engine = engineSolves(data), range = t ? Number(t.range) : Number(rec.difficulty_target);
+      const diff = K.sec('DIFFICULTY' + (t && t.retunes != null ? ' · RANGE FROM THE LIVE SHIELD' : ''),
         fin(range) && range > 1 ? decayChart(range, t ? Number(t.block_age) : null, { now: t ? t.current_difficulty : null, solved: solvedNow ? (t ? t.result_difficulty : rec.difficulty) : null, engine }) : null,
         engine ? K.kv('THIS ENGINE', 'SOLVES ' + zeros(engine.zeros) + ' IN ' + dur(engine.took)) : null);
-      const facts = t ? K.sec('PROOF', K.kv('NOW', zeros(t.current_difficulty)), K.kv('RANGE', count(t.difficulty_target) + ' BLOCKS'), K.kv('AGE', count(t.block_age) + ' BLOCKS'), K.kv('STARTED AT BLOCK', count(t.block_start)),
-        K.kv('BLOCKS LEFT', count(t.blocks_remaining)), t.target_source ? K.kv('RANGE FROM', K.up(t.target_source), 'warning') : null, t.target_source ? K.kv('STARTED AGAIN', count(t.retunes)) : null,
+      const facts = t ? K.sec('PROOF', K.kv('NOW', zeros(t.current_difficulty)), t.range > 1 ? K.kv('RANGE', count(t.range) + ' BLOCKS') : null, K.kv('AGE', count(t.block_age) + ' BLOCKS'), K.kv('STARTED AT BLOCK', count(t.block_start)),
+        K.kv('BLOCKS LEFT', count(t.blocks_remaining)), t.retunes != null ? K.kv('RANGE FROM', 'THE LIVE SHIELD', 'warning') : null, t.retunes != null ? K.kv('STARTED AGAIN', count(t.retunes)) : null,
         t.result_exists ? K.kv('SOLVED AT', zeros(t.result_difficulty), 'primary') : null, K.kv('IN THIS STAGE', t.state_since_ms > 0 ? K.ago(t.state_since_ms) : '—'),
-        engine && !solvedNow && fin(t.block_age) ? K.kv('CHEAP IN', (n => (n == null ? '—' : n === 0 ? 'NOW' : K.span(n * window.StructsUnits.blockSecs())))(blocksTo(engine.zeros, Number(t.block_age), Number(t.difficulty_target))), 'hint') : null)
+        engine && !solvedNow && fin(t.block_age) && t.range > 1 ? K.kv('CHEAP IN', (n => (n == null ? '—' : n === 0 ? 'NOW' : K.span(n * window.StructsUnits.blockSecs())))(blocksTo(engine.zeros, Number(t.block_age), Number(t.range))), 'hint') : null)
         : K.sec('PROOF', K.kv('WORK', K.up(rec.task_type || '—')), K.kv('OBJECT', object(rec.object_id)), rec.struct_type ? K.kv('STRUCT', K.structName(rec.struct_type)) : null,
           /^2-\d{1,9}$/.test(rec.planet_id || '') ? K.kv('PLANET', K.place(rec.planet_id, null, { link: () => Shell.open(rec.planet_id), says: 'Open ', room: true })) : null,
-          K.kv('FOR', PLAYER.test(rec.owner_id || '') ? person(rec.owner_id, names.get(rec.owner_id)) : '—'), K.kv('RANGE', fin(rec.difficulty_target) ? count(rec.difficulty_target) + ' BLOCKS' : '—'),
+          K.kv('FOR', PLAYER.test(rec.owner_id || '') ? person(rec.owner_id, names.get(rec.owner_id)) : '—'), rec.difficulty_target > 1 ? K.kv('RANGE', count(rec.difficulty_target) + ' BLOCKS') : null,
           K.kv('TRIED', fin(rec.iterations) ? K.num(rec.iterations) + ' HASHES' : '—'), K.kv('RATE', out[out.length - 1].dataset.rate));
       const side = K.stack(held.length ? K.sec('HELD · WHY', ...held.filter(Boolean).map(x => K.kv(x[0], x[1], x[2]))) : null, refused ? K.sec('REFUSED', K.whole(K.up(said.translated || 'BY THE CHAIN'), 'destructive')) : null, pay, facts);
       out.push(K.grid('minmax(0, 1fr) 230px', diff, side));
@@ -882,7 +885,7 @@
       head('CONTRIBUTIONS', hash('cluster', 'links'), link.kind === 'player' && names.get(link.subject) ? names.get(link.subject) : link.name || link.subject || link.kind, K.sp(), messages()),
       K.grid(4, K.stat('READY', count(p.ripe), 'PROOFS'), K.stat('YOURS', count(p.mine.length), 'NEXT PASS', 'primary'), K.stat('MEMBERS', count(p.members.length)), K.stat('BLOCK', count(p.block), 'EPOCH ' + count(p.epoch))),
       p.mine.length
-        ? K.table([['OWNER', 22], ['OBJECT', 22], ['TASK', 16], ['STARTED AT', 20], ['RANGE', 20]], p.mine.map(t => [person(t.owner_player, names.get(t.owner_player)), object(t.object_id), K.up(t.task || '—'), count(t.block_start), count(t.difficulty_target)]))
+        ? K.table([['OWNER', 28], ['OBJECT', 28], ['TASK', 20], ['STARTED AT', 24]], p.mine.map(t => [person(t.owner_player, names.get(t.owner_player)), object(t.object_id), K.up(t.task || '—'), Number(t.block_start) > 0 ? count(t.block_start) : '—']))
         : K.empty('NOTHING TO TAKE RIGHT NOW'),
       K.sec('MEMBERS · ' + p.members.length, p.members.length ? K.table([['WHO', 60], ['TURN', 40]], p.members.map((m, i) => [person(m, names.get(m)), i === p.slot ? K.L('YOU', 'primary') : String(i)]), peopleRows(p.members, m => m, m => names.get(m))) : K.empty('NO MEMBERS')),
     ], 'READING WORK');

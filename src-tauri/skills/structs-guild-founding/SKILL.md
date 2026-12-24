@@ -1,7 +1,7 @@
 ---
 name: structs-guild-founding
 description: "Founding and running a Structs guild: found_guild planning, founder contexts (as:<label>), the personal vs treasury power route, entry substations, membership and join policy, ranks, join-proxy signup, and Guild command in the guild you serve in (the ladder, rallies, Cluster priority, the War plan and Adopt). Load when the player wants to found a guild, manage one they own, change membership, run guild-owned power, or answer a War plan."
-chain: v0.23.0
+chain: v0.24.0
 ---
 
 # Guild founding and management

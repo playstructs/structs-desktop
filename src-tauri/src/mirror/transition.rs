@@ -4,20 +4,20 @@
 //! it executes, after checking the preconditions the chain checks. A refusal
 //! carries the chain's rule name. Effects are the keeper's own, cited:
 //!
-//! * mine (`StructCache.OreMinePlanet`): owner stored ore +1, planet buried
-//!   ore −1, planet mine clock := height;
-//! * refine (`StructCache.OreRefine`): stored ore −1, 1,000,000 ualpha minted
-//!   to the owner's vault (`DepositRefinedAlpha`), planet refine clock :=
-//!   height;
+//! * a mine or refine step (`StructCache.completeProduction`): the rig goes
+//!   off — its draw released, the planet's clock and quantity cleared — and
+//!   the step is credited. Only the last step of a run moves anything: one ore
+//!   from the planet to the owner, or one stored ore for 1,000,000 ualpha
+//!   minted to the owner's vault (`DepositRefinedAlpha`);
 //! * build complete (msg_server_struct_build_complete.go + `GoOnline`):
-//!   structsLoad −buildDraw +passiveDraw, status +built +online, and the
-//!   planet's mining/refining quantity +1 — re-anchoring that clock only when
-//!   it was the first rig (`OreMiningActivate`, `OreRefiningActivate`);
+//!   structsLoad −buildDraw +passiveDraw, status +built +online. An extractor
+//!   or refinery is only built: it comes on by being switched on;
+//! * switching a rig on (`StructCache.startProduction`): online, its draw
+//!   booked, the planet's clock at this block and quantity 1;
 //! * any discharging message (`PlayerCache.Discharge`): lastAction := height.
 //!
 //! Not modelled, and named in [`Applied::unmodelled`] where they apply: a
-//! build's planetary shield and defense contributions, and the ore-clock
-//! shift when a raid ends (`shiftOreClockForRaid`).
+//! build's planetary shield and defense contributions.
 
 use serde::Serialize;
 
@@ -81,60 +81,60 @@ fn first_block(checks: &[forecast::Check]) -> Option<Refused> {
 /// `MsgStructOreMinerComplete` for `struct_id` at `height`, assuming a valid
 /// proof.
 pub fn mine(world: &mut World, height: u64, struct_id: &str) -> Result<Applied, Refused> {
-    let s = world.structs.get(struct_id).ok_or_else(|| refused("not_found", format!("{struct_id} not in the world")))?.clone();
-    let pid = s.planet.clone().ok_or_else(|| refused("not_found", format!("{struct_id} is not on a planet")))?;
-    let p = world.planets.get(&pid).ok_or_else(|| refused("not_found", format!("planet {pid} not in the world")))?;
-    let mut checks = forecast::readiness(&s, world.players.get(&s.owner));
-    checks.push(forecast::mining_active(p));
-    checks.push(forecast::not_under_raid(p));
-    checks.push(forecast::Check::known_pub("complete", p.complete.map(|c| !c), "planet status"));
-    checks.push(forecast::Check::known_pub("empty", p.buried_ore.map(|o| o > 0), format!("buried ore {:?}", p.buried_ore)));
-    if let Some(r) = first_block(&checks) {
-        return Err(r);
-    }
-    let buried = p.buried_ore.unwrap_or(0).saturating_sub(1);
-    let planet = world.planets.get_mut(&pid).expect("checked above");
-    planet.buried_ore = Some(buried);
-    planet.mine_start = height;
-    let owner = world.players.get_mut(&s.owner).ok_or_else(|| refused("not_found", format!("owner {} not in the world", s.owner)))?;
-    let stored = owner.stored_ore.unwrap_or(0) + 1;
-    owner.stored_ore = Some(stored);
-    Ok(Applied {
-        effects: vec![
-            Effect::StoredOre { player: s.owner.clone(), delta: 1, after: stored },
-            Effect::BuriedOre { planet: pid.clone(), delta: -1, after: buried },
-            Effect::MineClock { planet: pid, height },
-        ],
-        unmodelled: vec![],
-    })
+    daily_step(world, height, struct_id, true)
 }
 
 /// `MsgStructOreRefineryComplete` for `struct_id` at `height`, assuming a
 /// valid proof.
 pub fn refine(world: &mut World, height: u64, struct_id: &str) -> Result<Applied, Refused> {
+    daily_step(world, height, struct_id, false)
+}
+
+fn daily_step(world: &mut World, height: u64, struct_id: &str, mining: bool) -> Result<Applied, Refused> {
     let s = world.structs.get(struct_id).ok_or_else(|| refused("not_found", format!("{struct_id} not in the world")))?.clone();
     let pid = s.planet.clone().ok_or_else(|| refused("not_found", format!("{struct_id} is not on a planet")))?;
     let p = world.planets.get(&pid).ok_or_else(|| refused("not_found", format!("planet {pid} not in the world")))?;
     let owner = world.players.get(&s.owner);
     let mut checks = forecast::readiness(&s, owner);
-    checks.push(forecast::refining_active(p));
+    checks.push(if mining { forecast::mining_active(p) } else { forecast::refining_active(p) });
     checks.push(forecast::not_under_raid(p));
-    checks.push(forecast::stored_ore(owner));
+    if mining {
+        checks.push(forecast::Check::known_pub("complete", p.complete.map(|c| !c), "planet status"));
+        checks.push(forecast::Check::known_pub("empty", p.buried_ore.map(|o| o > 0), format!("buried ore {:?}", p.buried_ore)));
+    } else {
+        checks.push(forecast::stored_ore(owner));
+    }
     if let Some(r) = first_block(&checks) {
         return Err(r);
     }
-    world.planets.get_mut(&pid).expect("checked above").refine_start = height;
-    let owner = world.players.get_mut(&s.owner).ok_or_else(|| refused("not_found", format!("owner {} not in the world", s.owner)))?;
-    let stored = owner.stored_ore.unwrap_or(0).saturating_sub(1);
-    owner.stored_ore = Some(stored);
-    Ok(Applied {
-        effects: vec![
-            Effect::StoredOre { player: s.owner.clone(), delta: -1, after: stored },
-            Effect::AlphaMinted { player: s.owner.clone(), ualpha: UALPHA_PER_REFINE },
-            Effect::RefineClock { planet: pid, height },
-        ],
-        unmodelled: vec![],
-    })
+    let step = owner.and_then(|o| if mining { o.mine_step } else { o.refine_step });
+    let mut out = Applied::default();
+    match step {
+        Some(d) if d.step >= d.required => {
+            let owner = world.players.get_mut(&s.owner).ok_or_else(|| refused("not_found", format!("owner {} not in the world", s.owner)))?;
+            let stored = owner.stored_ore.unwrap_or(0);
+            let after = if mining { stored + 1 } else { stored.saturating_sub(1) };
+            owner.stored_ore = Some(after);
+            out.effects.push(Effect::StoredOre { player: s.owner.clone(), delta: if mining { 1 } else { -1 }, after });
+            if mining {
+                let planet = world.planets.get_mut(&pid).expect("checked above");
+                let buried = planet.buried_ore.unwrap_or(0).saturating_sub(1);
+                planet.buried_ore = Some(buried);
+                out.effects.push(Effect::BuriedOre { planet: pid.clone(), delta: -1, after: buried });
+            } else {
+                out.effects.push(Effect::AlphaMinted { player: s.owner.clone(), ualpha: UALPHA_PER_REFINE });
+            }
+        }
+        Some(_) => {}
+        None => out.unmodelled.push("whether this step finishes a run: the player's slots have not been read"),
+    }
+    if let Some(d) = step {
+        let next = super::world::DailyStep { step: d.step % d.required + 1, done_today: true, ..d };
+        let owner = world.players.get_mut(&s.owner).expect("read above");
+        *(if mining { &mut owner.mine_step } else { &mut owner.refine_step }) = Some(next);
+    }
+    go_offline(world, height, struct_id, &mut out);
+    Ok(out)
 }
 
 /// `MsgStructBuildComplete` for `struct_id` at `height`, assuming a valid
@@ -148,7 +148,10 @@ pub fn build_complete(world: &mut World, height: u64, struct_id: &str) -> Result
         return Err(refused("already_built", format!("{struct_id} is already built")));
     }
     let t = world.types.get(&s.type_id).ok_or_else(|| refused("not_found", format!("type {} not in the catalogue", s.type_id)))?.clone();
-    if let Some(r) = first_block(&[forecast::build_headroom(world.players.get(&s.owner), t.build_draw, t.passive_draw)]) {
+    // An extractor or refinery is not switched on by being built, so only the
+    // others need room for their draw.
+    let producer = t.is_producer();
+    if let Some(r) = first_block(&[forecast::build_headroom(world.players.get(&s.owner), t.build_draw, if producer { Some(0) } else { t.passive_draw })]) {
         return Err(r);
     }
     let mut out = Applied::default();
@@ -160,20 +163,15 @@ pub fn build_complete(world: &mut World, height: u64, struct_id: &str) -> Result
     }
     let new_status = s.status | status::BUILT;
     world.structs.get_mut(struct_id).expect("present").status = new_status;
-    go_online(world, height, struct_id, &mut out, false);
-    Ok(out)
-}
-
-/// `shiftOreClockForRaid` (planet_cache.go): an ore clock advances past the
-/// window a raid held it paused — from the later of the clock and the raider's
-/// arrival to the raid's end. A clock at or past the end is untouched.
-pub fn shift_ore_clock_for_raid(clock: u64, raider_arrived: u64, raid_end: u64) -> u64 {
-    let pause_start = clock.max(raider_arrived);
-    if pause_start >= raid_end {
-        clock
+    if producer {
+        out.effects.push(Effect::Status { structure: struct_id.to_string(), after: new_status });
+        if let Some(load) = world.players.get(&s.owner).and_then(|o| o.structs_load) {
+            out.effects.push(Effect::StructsLoad { player: s.owner.clone(), after: load });
+        }
     } else {
-        clock + (raid_end - pause_start)
+        go_online(world, height, struct_id, &mut out, false);
     }
+    Ok(out)
 }
 
 /// `SetLocationListStart` on `planet` at `height`.
@@ -182,17 +180,7 @@ fn set_list_start(p: &mut super::world::PlanetState, height: u64, fleet: &str, o
     p.location_list_start = Some(fleet.to_string());
     out.effects.push(Effect::ListStart { planet: p.id.clone(), fleet: fleet.to_string() });
     if fleet.is_empty() {
-        // `PauseOreClocksForRaid`, then clear the raid's clocks.
-        if p.raider_arrived != 0 {
-            if p.mining_active != 0 {
-                p.mine_start = shift_ore_clock_for_raid(p.mine_start, p.raider_arrived, height);
-                out.effects.push(Effect::MineClock { planet: p.id.clone(), height: p.mine_start });
-            }
-            if p.refining_active != 0 {
-                p.refine_start = shift_ore_clock_for_raid(p.refine_start, p.raider_arrived, height);
-                out.effects.push(Effect::RefineClock { planet: p.id.clone(), height: p.refine_start });
-            }
-        }
+        // A raid only keeps proofs out; it moves no ore clock.
         p.raider_arrived = 0;
         p.raid_start = 0;
         out.effects.push(Effect::RaiderArrived { planet: p.id.clone(), height: 0 });
@@ -393,8 +381,8 @@ fn refresh_home_raid(world: &mut World, owner: &str, height: u64, out: &mut Appl
     }
 }
 
-/// `StructCache.GoOnline`: passive draw onto the owner, mining/refining
-/// switched on (first rig re-anchors the clock), the planetary shield raised,
+/// `StructCache.GoOnline`, and `startProduction` for a rig: passive draw onto
+/// the owner, the planet's production clock set, the planetary shield raised,
 /// status online, and the Command Ship raid hook.
 fn go_online(world: &mut World, height: u64, struct_id: &str, out: &mut Applied, _activate: bool) {
     let Some(s) = world.structs.get(struct_id).cloned() else { return };
@@ -412,21 +400,16 @@ fn go_online(world: &mut World, height: u64, struct_id: &str, out: &mut Applied,
         }
     }
     if let Some(p) = s.planet.as_ref().and_then(|p| world.planets.get_mut(p)) {
+        // The planet mirrors the one job its owner's slot holds.
         if t.ore_mining_difficulty > 0 {
-            if p.mining_active == 0 {
-                p.mine_start = height;
-                out.effects.push(Effect::MineClock { planet: p.id.clone(), height });
-            }
-            p.mining_active += 1;
-            out.effects.push(Effect::MiningActive { planet: p.id.clone(), after: p.mining_active });
+            (p.mine_start, p.mining_active) = (height, 1);
+            out.effects.push(Effect::MineClock { planet: p.id.clone(), height });
+            out.effects.push(Effect::MiningActive { planet: p.id.clone(), after: 1 });
         }
         if t.ore_refining_difficulty > 0 {
-            if p.refining_active == 0 {
-                p.refine_start = height;
-                out.effects.push(Effect::RefineClock { planet: p.id.clone(), height });
-            }
-            p.refining_active += 1;
-            out.effects.push(Effect::RefiningActive { planet: p.id.clone(), after: p.refining_active });
+            (p.refine_start, p.refining_active) = (height, 1);
+            out.effects.push(Effect::RefineClock { planet: p.id.clone(), height });
+            out.effects.push(Effect::RefiningActive { planet: p.id.clone(), after: 1 });
         }
         if let Some(c) = t.planetary_shield_contribution.filter(|c| *c > 0) {
             p.shield += c;
@@ -463,14 +446,15 @@ fn go_offline(world: &mut World, height: u64, struct_id: &str, out: &mut Applied
         }
     }
     if let Some(p) = s.planet.as_ref().and_then(|p| world.planets.get_mut(p)) {
-        // The clock is left alone: the active quantity is the on/off signal.
         if t.ore_mining_difficulty > 0 {
-            p.mining_active = p.mining_active.saturating_sub(1);
-            out.effects.push(Effect::MiningActive { planet: p.id.clone(), after: p.mining_active });
+            (p.mine_start, p.mining_active) = (0, 0);
+            out.effects.push(Effect::MineClock { planet: p.id.clone(), height: 0 });
+            out.effects.push(Effect::MiningActive { planet: p.id.clone(), after: 0 });
         }
         if t.ore_refining_difficulty > 0 {
-            p.refining_active = p.refining_active.saturating_sub(1);
-            out.effects.push(Effect::RefiningActive { planet: p.id.clone(), after: p.refining_active });
+            (p.refine_start, p.refining_active) = (0, 0);
+            out.effects.push(Effect::RefineClock { planet: p.id.clone(), height: 0 });
+            out.effects.push(Effect::RefiningActive { planet: p.id.clone(), after: 0 });
         }
         if let Some(c) = t.planetary_shield_contribution.filter(|c| *c > 0) {
             p.shield = p.shield.saturating_sub(c);
@@ -513,7 +497,22 @@ pub fn activate(world: &mut World, height: u64, struct_id: &str) -> Result<Appli
     let t = world.types.get(&s.type_id).cloned();
     let owner = world.players.get(&s.owner);
     let headroom = forecast::build_headroom(owner, Some(0), t.as_ref().and_then(|t| t.passive_draw));
-    if let Some(r) = first_block(&[forecast::owner_power(owner), headroom]) {
+    let mut checks = vec![forecast::owner_power(owner), headroom];
+    // `validateProducer` and `startProduction`: a rig needs ore to work on, and
+    // one step a day is all there is. A raider does not stop it coming on.
+    if let Some(t) = t.as_ref().filter(|t| t.is_producer()) {
+        let mining = t.ore_mining_difficulty > 0;
+        if owner.and_then(|o| if mining { o.mine_step } else { o.refine_step }).is_some_and(|d| d.done_today) {
+            return Err(refused("solved_today", format!("{struct_id}'s step for today is done")));
+        }
+        checks.push(if mining {
+            let ore = s.planet.as_ref().and_then(|p| world.planets.get(p)).and_then(|p| p.buried_ore);
+            forecast::Check::known_pub("empty", ore.map(|o| o > 0), format!("buried ore {ore:?}"))
+        } else {
+            forecast::stored_ore(owner)
+        });
+    }
+    if let Some(r) = first_block(&checks) {
         return Err(r);
     }
     charge_ok(world, &s.owner, height, t.and_then(|t| t.charge.activate), "activate")?;
@@ -661,7 +660,7 @@ pub fn discharge(world: &mut World, height: u64, player: &str) -> Applied {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mirror::world::{PlanetState, PlayerState, StructState, TypeRules};
+    use crate::mirror::world::{DailyStep, PlanetState, PlayerState, StructState, TypeRules};
 
     const BUILT_ONLINE: u64 = status::MATERIALIZED | status::BUILT | status::ONLINE;
 
@@ -682,64 +681,86 @@ mod tests {
         w
     }
 
+    fn on_step(w: &mut World, mine: u32, refine: u32) {
+        let p = w.players.get_mut("1-1").unwrap();
+        p.mine_step = Some(DailyStep { step: mine, required: 3, done_today: false });
+        p.refine_step = Some(DailyStep { step: refine, required: 6, done_today: false });
+    }
+
     #[test]
-    fn mining_moves_one_ore_and_restarts_the_planet_clock() {
+    fn a_step_short_of_the_last_moves_nothing_and_switches_the_rig_off() {
+        let mut w = world();
+        on_step(&mut w, 2, 1);
+        w.players.get_mut("1-1").unwrap().structs_load = Some(50);
+        let a = mine(&mut w, 20_000, "5-1").unwrap();
+        assert_eq!((w.planets["2-1"].buried_ore, w.players["1-1"].stored_ore), (Some(2), Some(0)), "no ore yet");
+        assert_eq!((w.planets["2-1"].mine_start, w.planets["2-1"].mining_active), (0, 0));
+        assert_eq!(w.players["1-1"].structs_load, Some(30), "its draw is given back");
+        assert!(!w.structs["5-1"].has(status::ONLINE));
+        assert_eq!(w.players["1-1"].mine_step, Some(DailyStep { step: 3, required: 3, done_today: true }));
+        assert!(a.unmodelled.iter().all(|u| !u.contains("finishes a run")));
+        assert_eq!(mine(&mut w, 20_001, "5-1").unwrap_err().rule, "offline", "one step a day");
+        assert_eq!(activate(&mut w, 20_001, "5-1").unwrap_err().rule, "solved_today");
+    }
+
+    #[test]
+    fn the_third_mine_step_takes_one_ore_from_the_planet() {
+        let mut w = world();
+        on_step(&mut w, 3, 1);
+        let a = mine(&mut w, 20_000, "5-1").unwrap();
+        assert_eq!((w.planets["2-1"].buried_ore, w.players["1-1"].stored_ore), (Some(1), Some(1)));
+        assert!(a.effects.contains(&Effect::BuriedOre { planet: "2-1".into(), delta: -1, after: 1 }));
+        assert_eq!(w.players["1-1"].mine_step.unwrap().step, 1, "a new run");
+    }
+
+    #[test]
+    fn the_sixth_refine_step_turns_one_ore_into_one_alpha() {
+        let mut w = world();
+        on_step(&mut w, 1, 6);
+        assert_eq!(refine(&mut w, 30_000, "5-2").unwrap_err().rule, "ore", "ore is needed for every step");
+        w.players.get_mut("1-1").unwrap().stored_ore = Some(1);
+        let a = refine(&mut w, 30_000, "5-2").unwrap();
+        assert_eq!(w.players["1-1"].stored_ore, Some(0));
+        assert!(a.effects.contains(&Effect::AlphaMinted { player: "1-1".into(), ualpha: 1_000_000 }));
+    }
+
+    #[test]
+    fn an_unread_run_promises_no_payout() {
         let mut w = world();
         let a = mine(&mut w, 20_000, "5-1").unwrap();
-        assert_eq!(w.planets["2-1"].buried_ore, Some(1));
-        assert_eq!(w.planets["2-1"].mine_start, 20_000);
-        assert_eq!(w.players["1-1"].stored_ore, Some(1));
-        assert!(a.effects.contains(&Effect::MineClock { planet: "2-1".into(), height: 20_000 }));
+        assert_eq!(w.planets["2-1"].buried_ore, Some(2));
+        assert!(a.unmodelled.iter().any(|u| u.contains("have not been read")));
     }
 
     #[test]
     fn an_empty_planet_refuses_mining() {
         let mut w = world();
-        mine(&mut w, 20_000, "5-1").unwrap();
-        mine(&mut w, 40_000, "5-1").unwrap();
+        w.planets.get_mut("2-1").unwrap().buried_ore = Some(0);
         assert_eq!(mine(&mut w, 60_000, "5-1").unwrap_err().rule, "empty");
     }
 
     #[test]
-    fn refining_needs_stored_ore_and_mints_one_alpha() {
-        let mut w = world();
-        assert_eq!(refine(&mut w, 30_000, "5-2").unwrap_err().rule, "ore");
-        mine(&mut w, 20_000, "5-1").unwrap();
-        let a = refine(&mut w, 30_000, "5-2").unwrap();
-        assert_eq!(w.players["1-1"].stored_ore, Some(0));
-        assert_eq!(w.planets["2-1"].refine_start, 30_000);
-        assert!(a.effects.contains(&Effect::AlphaMinted { player: "1-1".into(), ualpha: 1_000_000 }));
-    }
-
-    #[test]
-    fn completing_the_first_rig_starts_the_planets_clock() {
+    fn a_built_rig_stays_off_until_it_is_switched_on() {
         let mut w = world();
         let p = w.planets.get_mut("2-1").unwrap();
-        p.mining_active = 0;
-        p.mine_start = 0;
+        (p.mining_active, p.mine_start) = (0, 0);
         w.structs.get_mut("5-1").unwrap().status = status::MATERIALIZED;
-        let a = build_complete(&mut w, 7_000, "5-1").unwrap();
-        assert_eq!(w.planets["2-1"].mine_start, 7_000);
-        assert_eq!(w.planets["2-1"].mining_active, 1);
-        assert_eq!(w.players["1-1"].structs_load, Some(10 - 10 + 20));
-        assert_eq!(w.structs["5-1"].status, BUILT_ONLINE);
-        assert!(!a.unmodelled.is_empty());
-    }
-
-    #[test]
-    fn a_second_rig_leaves_the_running_clock_alone() {
-        let mut w = world();
-        w.structs.insert("5-3".into(), StructState { id: "5-3".into(), owner: "1-1".into(), type_id: "14".into(), status: status::MATERIALIZED, planet: Some("2-1".into()), ..Default::default() });
-        build_complete(&mut w, 7_000, "5-3").unwrap();
-        assert_eq!(w.planets["2-1"].mine_start, 500);
-        assert_eq!(w.planets["2-1"].mining_active, 2);
+        // Its own draw does not count against completing it.
+        w.types.get_mut("14").unwrap().passive_draw = Some(100);
+        build_complete(&mut w, 7_000, "5-1").unwrap();
+        assert_eq!(w.structs["5-1"].status, status::MATERIALIZED | status::BUILT);
+        assert_eq!((w.planets["2-1"].mine_start, w.players["1-1"].structs_load), (0, Some(0)));
+        activate(&mut w, 7_100, "5-1").unwrap();
+        assert_eq!((w.planets["2-1"].mine_start, w.planets["2-1"].mining_active), (7_100, 1));
+        assert_eq!((w.structs["5-1"].status, w.players["1-1"].structs_load), (BUILT_ONLINE, Some(100)));
     }
 
     #[test]
     fn a_completion_the_power_cannot_carry_is_refused() {
         let mut w = world();
-        w.types.get_mut("14").unwrap().passive_draw = Some(200);
-        w.structs.get_mut("5-1").unwrap().status = status::MATERIALIZED;
+        w.types.insert("16".into(), TypeRules { name: "Orbital Shield Generator".into(), build_draw: Some(10), passive_draw: Some(200), ..Default::default() });
+        let s = w.structs.get_mut("5-1").unwrap();
+        (s.status, s.type_id) = (status::MATERIALIZED, "16".into());
         assert_eq!(build_complete(&mut w, 7_000, "5-1").unwrap_err().rule, "capacity_exceeded");
     }
 
@@ -812,22 +833,14 @@ mod tests {
     }
 
     #[test]
-    fn the_last_visitor_leaving_ends_the_raid_and_shifts_the_ore_clock() {
+    fn the_last_visitor_leaving_ends_the_raid_and_moves_no_ore_clock() {
         let mut w = fleets_world();
         fleet_move(&mut w, 1_000, "9-1", "2-2").unwrap();
         let a = fleet_move(&mut w, 1_300, "9-1", "2-1").unwrap();
         let p = &w.planets["2-2"];
         assert_eq!((p.location_list_start.as_deref(), p.raider_arrived, p.raid_start), (Some(""), 0, 0));
-        // Clock 100 paused from the raider's arrival (1000) to the end (1300).
-        assert_eq!(p.mine_start, 400);
-        assert!(a.effects.contains(&Effect::MineClock { planet: "2-2".into(), height: 400 }));
-    }
-
-    #[test]
-    fn the_ore_clock_shift_is_the_chains() {
-        assert_eq!(shift_ore_clock_for_raid(100, 1_000, 1_300), 400, "paused from arrival");
-        assert_eq!(shift_ore_clock_for_raid(1_100, 1_000, 1_300), 1_300, "anchored mid-raid lands at age zero");
-        assert_eq!(shift_ore_clock_for_raid(1_400, 1_000, 1_300), 1_400, "past the end: untouched");
+        assert_eq!(p.mine_start, 100, "the puzzle and its deadline are as they were");
+        assert!(!a.effects.iter().any(|e| matches!(e, Effect::MineClock { .. })));
     }
 
     #[test]
@@ -854,19 +867,19 @@ mod tests {
     }
 
     #[test]
-    fn deactivating_a_rig_stops_mining_but_keeps_its_clock() {
+    fn switching_a_rig_off_ends_its_job() {
         let mut w = world();
         w.players.get_mut("1-1").unwrap().structs_load = Some(50);
         deactivate(&mut w, 2_000, "5-1").unwrap();
         let p = &w.planets["2-1"];
-        assert_eq!((p.mining_active, p.mine_start), (0, 500));
+        assert_eq!((p.mining_active, p.mine_start), (0, 0));
         assert_eq!(w.players["1-1"].structs_load, Some(30), "passive draw 20 released");
         assert!(!w.structs["5-1"].has(status::ONLINE));
         assert_eq!(deactivate(&mut w, 2_001, "5-1").unwrap_err().rule, "offline");
     }
 
     #[test]
-    fn reactivating_spends_charge_and_restarts_a_stopped_clock() {
+    fn switching_a_rig_on_spends_charge_and_opens_a_fresh_job() {
         let mut w = world();
         w.types.get_mut("14").unwrap().charge.activate = Some(3);
         w.players.get_mut("1-1").unwrap().last_action = Some(1_999);
@@ -874,7 +887,7 @@ mod tests {
         assert_eq!(activate(&mut w, 2_001, "5-1").unwrap_err().rule, "insufficient_charge", "2 < 3");
         activate(&mut w, 2_002, "5-1").unwrap();
         let p = &w.planets["2-1"];
-        assert_eq!((p.mining_active, p.mine_start), (1, 2_002), "the first rig back re-anchors the clock");
+        assert_eq!((p.mining_active, p.mine_start), (1, 2_002));
         assert_eq!(w.players["1-1"].last_action, Some(2_002));
         assert_eq!(activate(&mut w, 2_100, "5-1").unwrap_err().rule, "online");
     }
@@ -950,18 +963,5 @@ mod tests {
         assert_eq!(struct_move(&mut w, 1, "5-30", true, "space", 0).unwrap_err().rule, "insufficient_charge");
         w.types.get_mut("3").unwrap().movable = Some(false);
         assert_eq!(struct_move(&mut w, 100, "5-30", true, "space", 0).unwrap_err().rule, "immovable");
-    }
-
-    #[test]
-    fn the_raid_clock_shift_matches_the_chains_own_function() {
-        #[derive(serde::Deserialize)]
-        struct G {
-            raid_shift: Vec<[u64; 4]>,
-        }
-        let g: G = serde_json::from_str(include_str!("golden/difficulty.json")).unwrap();
-        assert!(g.raid_shift.len() > 100);
-        for [clock, arrived, end, want] in g.raid_shift {
-            assert_eq!(shift_ore_clock_for_raid(clock, arrived, end), want, "shift({clock}, {arrived}, {end})");
-        }
     }
 }

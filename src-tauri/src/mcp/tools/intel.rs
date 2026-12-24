@@ -1606,33 +1606,14 @@ fn query_timeline(registry: &Arc<TaskRegistry>, args: &Value) -> Vec<Content> {
     }
 
     // Sort by estimated completion
-    tasks.sort_by(|a, b| {
-        let sa = a.value().snapshot();
-        let sb = b.value().snapshot();
-        let eta_a = estimate_blocks_remaining_simple(
-            gs.current_block_height.saturating_sub(sa.block_start),
-            sa.difficulty_target,
-            sa.estimated_hashrate,
-        );
-        let eta_b = estimate_blocks_remaining_simple(
-            gs.current_block_height.saturating_sub(sb.block_start),
-            sb.difficulty_target,
-            sb.estimated_hashrate,
-        );
-        eta_a.cmp(&eta_b)
-    });
+    tasks.sort_by_key(|t| crate::mcp::tools::hasher::blocks_left(&t.value().snapshot()));
 
     for entry in &tasks {
         let snap = entry.value().snapshot();
         let task_type = snap.task_type.as_deref().unwrap_or("?");
         let type_name = gs.get_struct_type_name(&snap.object_id)
             .unwrap_or_else(|| "Struct".to_string());
-        let age = gs.current_block_height.saturating_sub(snap.block_start);
-        let blocks_remaining = estimate_blocks_remaining_simple(
-            age,
-            snap.difficulty_target,
-            snap.estimated_hashrate,
-        );
+        let blocks_remaining = crate::mcp::tools::hasher::blocks_left(&snap);
         let eta_seconds = (blocks_remaining as f64 * crate::chain_clock::block_secs()).round() as u64;
 
         let eta_str = if eta_seconds < 60 {
@@ -1650,23 +1631,6 @@ fn query_timeline(registry: &Arc<TaskRegistry>, args: &Value) -> Vec<Content> {
     }
 
     vec![Content::text(out)]
-}
-
-fn estimate_blocks_remaining_simple(current_age: u64, difficulty_target: u64, hashrate: f64) -> u64 {
-    use crate::hasher::difficulty::calculate_difficulty;
-    let block_time_ms = crate::chain_clock::block_ms();
-    let hr = if hashrate > 0.0 { hashrate } else { 20000.0 };
-    let mut cumulative = 0.0f64;
-    let mut blocks = 0u64;
-
-    while cumulative < 1.0 && blocks < 30000 {
-        let age = current_age + blocks;
-        let diff = calculate_difficulty(age, difficulty_target);
-        let prob = 1.0 / 16.0f64.powi(diff as i32);
-        cumulative += hr * block_time_ms * prob;
-        blocks += 1;
-    }
-    blocks
 }
 
 // Shared ladder — see crate::mcp::tools::format.

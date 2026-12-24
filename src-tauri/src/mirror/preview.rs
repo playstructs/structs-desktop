@@ -397,7 +397,7 @@ mod tests {
         use crate::mcp::perception::status;
         let mut w = World::default();
         w.types.insert("14".into(), TypeRules { ore_mining_difficulty: 14_000, ..Default::default() });
-        w.players.insert("1-1".into(), PlayerState { id: "1-1".into(), stored_ore: Some(0), load: Some(0), structs_load: Some(0), capacity: Some(10), capacity_secondary: Some(0), ..Default::default() });
+        w.players.insert("1-1".into(), PlayerState { id: "1-1".into(), mine_step: Some(crate::mirror::world::DailyStep { step: 3, required: 3, done_today: false }), stored_ore: Some(0), load: Some(0), structs_load: Some(0), capacity: Some(10), capacity_secondary: Some(0), ..Default::default() });
         w.planets.insert(
             "2-1".into(),
             PlanetState { id: "2-1".into(), owner: "1-1".into(), mine_start: 500, mining_active: 1, buried_ore: Some(3), complete: Some(false), location_list_start: Some(String::new()), ..Default::default() },
@@ -413,10 +413,10 @@ mod tests {
         let m = Move::Mine { structure: "5-1".into() };
         let applied = apply(&mut after.clone(), 20_000, &m).unwrap();
         let p = Prediction { action: m.clone(), exec: 20_000, effects: applied.effects };
-        // The chain did exactly that, including the clock at inclusion 20_002.
+        // The chain did exactly that: an ore moved, the rig off, its clock clear.
         apply(&mut after, 20_002, &m).unwrap();
         let (ok, bad, why) = score(&p, &after, 20_010);
-        assert_eq!((ok, bad), (3, 0), "{why:?}");
+        assert_eq!((ok, bad), (5, 0), "{why:?}");
     }
 
     #[test]
@@ -426,7 +426,7 @@ mod tests {
         let applied = apply(&mut w.clone(), 20_000, &m).unwrap();
         let p = Prediction { action: m, exec: 20_000, effects: applied.effects };
         let (ok, bad, why) = score(&p, &w, 20_010);
-        assert_eq!((ok, bad), (0, 3));
+        assert_eq!((ok, bad), (0, 5));
         assert!(why[0].contains("may include a concurrent change"));
     }
 

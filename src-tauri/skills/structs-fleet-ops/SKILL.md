@@ -1,7 +1,7 @@
 ---
 name: structs-fleet-ops
 description: "Running virtual players in Structs: creating and bootstrapping them, delegation to the primary, roles and behaviour profiles, variance, the native loops (harvest, autobuild, autodefend, autoresponse, autoraid, infuse, sweep, replicate) and their hourly transaction caps. Load when creating or managing virtual players, switching or tuning a loop, or when the roster looks idle or stuck."
-chain: v0.23.0
+chain: v0.24.0
 ---
 
 # Fleet operations
@@ -80,7 +80,7 @@ Native loops run in the app with their own settings; each is off until enabled.
 
 | loop | does | switch |
 |---|---|---|
-| harvest | completes each mine/refine once its proof is cheap; re-explores mined-out planets | `structs_players harvest` |
+| harvest | takes each player's mine and refine step every UTC day; re-explores mined-out planets | `structs_players harvest` |
 | autobuild | fills free slots with a defensive loadout and completes builds | `structs_players autobuild` |
 | autodefend | assigns idle combat structs to defend | `structs_players autodefend` |
 | autoresponse | answers raids on the team | `structs_players autoresponse` |

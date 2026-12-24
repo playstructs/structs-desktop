@@ -93,7 +93,8 @@ pub struct Forecast {
     pub planet: Option<String>,
     /// The anchor block the rule counts from (work start, lastAction).
     pub anchor: u64,
-    /// The difficulty range (work), or the charge required (charge).
+    /// The range a build or raid gets easier over, or the charge required
+    /// (charge). 0 for a daily step: its price is fixed.
     pub range: u64,
     /// The difficulty the proof is aimed at (work); 0 for charge.
     pub target: u64,
@@ -116,10 +117,8 @@ pub struct Forecast {
 
 #[derive(Clone, Debug)]
 pub struct Options {
-    /// Proof difficulty the work is aimed at (hex zeros).
+    /// The difficulty builds and raids are aimed at. Daily steps have one price.
     pub target: u64,
-    /// Levels of their own for mining and refining; `target` otherwise.
-    pub ore: Option<(u64, u64)>,
     /// Only forecasts satisfied within this many blocks of the earliest
     /// execution height (blocked and uncertain ones are always kept).
     pub within: Option<u64>,
@@ -131,7 +130,7 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { target: 4, ore: None, within: None, project: false, verify: false }
+        Options { target: 4, within: None, project: false, verify: false }
     }
 }
 
@@ -294,6 +293,16 @@ pub(crate) fn raider_present(p: &PlanetState) -> Check {
     Check::known("no_raider", present, format!("visitors {:?}", p.visitors))
 }
 
+/// The daily step this rig was switched on for is still today's. A stored
+/// booking outlives its day until the owner next acts, so the clock alone
+/// cannot say; the block that began the day is placed from the chain's pace.
+pub(crate) fn step_today(clock: u64, day_start: Option<u64>) -> Check {
+    match day_start {
+        Some(d) => Check::estimate("day_over", clock >= d, format!("switched on at {clock}, today began at about {d}")),
+        None => Check::unknown("day_over", "where today began is not known"),
+    }
+}
+
 struct Work<'a> {
     kind: Kind,
     planet: Option<&'a str>,
@@ -326,12 +335,26 @@ fn work_forecast(w: Work<'_>, exec: u64, target: u64) -> Forecast {
     }
 }
 
+/// A daily step: open from the block after the rig came on, at one price until
+/// the day ends.
+fn daily_forecast(w: Work<'_>, exec: u64) -> Forecast {
+    let price = rules::daily_difficulty();
+    let ready_height = rules::daily_ready_height(w.anchor);
+    Forecast {
+        ready_height,
+        blocks_away: ready_height.map(|h| h.saturating_sub(exec)),
+        difficulty_now: Some(price),
+        target: price,
+        status: status_of(ready_height, exec, &w.checks),
+        ..work_forecast(w, exec, price)
+    }
+}
+
 /// Every forecast in `world`, as of committed tip `tip`, soonest first.
 pub fn forecast(world: &World, tip: u64, opts: &Options) -> Vec<Forecast> {
     let exec = rules::earliest_execution(tip);
     let level = |t: u64| t.clamp(rules::MIN_DIFFICULTY, rules::MAX_DIFFICULTY);
     let target = level(opts.target);
-    let (mine, refine) = opts.ore.map_or((target, target), |(m, r)| (level(m), level(r)));
     let mut out = Vec::new();
 
     let live = world.live_structs();
@@ -342,7 +365,7 @@ pub fn forecast(world: &World, tip: u64, opts: &Options) -> Vec<Forecast> {
 
         // Build: materialized, not yet built (msg_server_struct_build_complete.go).
         if !s.has(status::BUILT) && s.build_start > 0 && t.build_difficulty > 0 {
-            let checks = vec![build_headroom(owner, t.build_draw, t.passive_draw)];
+            let checks = vec![build_headroom(owner, t.build_draw, if t.is_producer() { Some(0) } else { t.passive_draw })];
             out.push(work_forecast(
                 Work { kind: Kind::Build, planet: None, subject: &s.id, owner: &s.owner, label: &t.name, anchor: s.build_start, range: t.build_difficulty, checks },
                 exec,
@@ -354,45 +377,48 @@ pub fn forecast(world: &World, tip: u64, opts: &Options) -> Vec<Forecast> {
             continue;
         }
 
-        // Mine (msg_server_struct_ore_miner_complete.go + CanOreMinePlanet).
+        // Mine (msg_server_struct_ore_miner_complete.go + validateProducer).
+        // The type's own difficulty only says WHAT it does now: the chain still
+        // publishes 14,000 and 28,000, and prices nothing by them.
         if t.ore_mining_difficulty > 0 {
             if let Some(p) = planet {
                 let mut checks = readiness(s, owner);
                 checks.push(mining_active(p));
+                checks.push(step_today(p.mine_start, world.day_start));
                 checks.push(not_under_raid(p));
                 checks.push(Check::known("complete", p.complete.map(|c| !c), "planet status"));
                 checks.push(Check::known("empty", p.buried_ore.map(|o| o > 0), format!("buried ore {:?}", p.buried_ore)));
-                out.push(work_forecast(
-                    Work { kind: Kind::Mine, planet: Some(&p.id), subject: &s.id, owner: &s.owner, label: &t.name, anchor: p.mine_start, range: t.ore_mining_difficulty, checks },
+                out.push(daily_forecast(
+                    Work { kind: Kind::Mine, planet: Some(&p.id), subject: &s.id, owner: &s.owner, label: &t.name, anchor: p.mine_start, range: 0, checks },
                     exec,
-                    mine,
                 ));
             }
         }
 
-        // Refine (msg_server_struct_ore_refinery_complete.go + CanOreRefine).
+        // Refine (msg_server_struct_ore_refinery_complete.go + validateProducer).
         if t.ore_refining_difficulty > 0 {
             if let Some(p) = planet {
                 let mut checks = readiness(s, owner);
                 checks.push(refining_active(p));
+                checks.push(step_today(p.refine_start, world.day_start));
                 checks.push(not_under_raid(p));
                 checks.push(stored_ore(owner));
-                out.push(work_forecast(
-                    Work { kind: Kind::Refine, planet: Some(&p.id), subject: &s.id, owner: &s.owner, label: &t.name, anchor: p.refine_start, range: t.ore_refining_difficulty, checks },
+                out.push(daily_forecast(
+                    Work { kind: Kind::Refine, planet: Some(&p.id), subject: &s.id, owner: &s.owner, label: &t.name, anchor: p.refine_start, range: 0, checks },
                     exec,
-                    refine,
                 ));
             }
         }
     }
 
-    // Raids in progress (msg_server_planet_raid_complete.go): range = shield.
+    // Raids in progress (msg_server_planet_raid_complete.go): what the shield
+    // is worth to a raid (`RaidRange`).
     let mut planets: Vec<&PlanetState> = world.planets.values().filter(|p| p.raid_start > 0).collect();
     planets.sort_by(|a, b| a.id.cmp(&b.id));
     for p in planets {
         let checks = vec![shields_down(p), raider_present(p)];
         out.push(work_forecast(
-            Work { kind: Kind::Raid, planet: Some(&p.id), subject: &p.id, owner: &p.owner, label: "raid", anchor: p.raid_start, range: p.shield, checks },
+            Work { kind: Kind::Raid, planet: Some(&p.id), subject: &p.id, owner: &p.owner, label: "raid", anchor: p.raid_start, range: crate::hasher::work::raid_range(p.shield), checks },
             exec,
             target,
         ));
@@ -506,16 +532,21 @@ mod tests {
     }
 
     #[test]
-    fn mine_ready_height_is_the_exact_inverse_from_the_planet_clock() {
-        let f = forecast(&world(), 1_000, &Options { target: 4, ore: None, within: None, project: false, verify: false });
-        let m = find(&f, Kind::Mine, "5-1");
-        let want = 900 + rules::ready_age(28_000, 4).unwrap();
-        assert_eq!(m.ready_height, Some(want));
-        // And it is the FIRST such height: one block earlier still needs more.
-        assert!(rules::difficulty(want - 1 - 900, 28_000) > 4);
-        assert!(rules::difficulty(want - 900, 28_000) <= 4);
-        assert_eq!(m.status, Status::Waiting);
-        assert!(!m.exact, "under_raid and owner power are estimates");
+    fn a_daily_step_is_open_from_the_block_after_the_rig_came_on() {
+        let mut w = world();
+        w.day_start = Some(850);
+        let m = |w: &World, tip| find(&forecast(w, tip, &Options::default()), Kind::Mine, "5-1").clone();
+        let now = m(&w, 1_000);
+        assert_eq!((now.ready_height, now.status, now.range, now.difficulty_now), (Some(901), Status::Ready, 0, Some(7)), "the catalogue's 28,000 prices nothing");
+        assert!(!now.exact, "under_raid, owner power and the day are estimates");
+        assert_eq!(m(&w, 899).status, Status::Waiting, "a proof cannot land in the block that switched it on");
+        // The same booking the next day is a leftover, not a job.
+        w.day_start = Some(950);
+        let stale = m(&w, 1_000);
+        assert_eq!(stale.status, Status::Blocked);
+        assert!(stale.checks.iter().any(|c| c.rule == "day_over" && c.state == CheckState::Blocked && !c.exact));
+        w.day_start = None;
+        assert_eq!(m(&w, 1_000).status, Status::Uncertain);
     }
 
     #[test]
@@ -564,9 +595,11 @@ mod tests {
 
     #[test]
     fn build_forecasts_count_from_the_build_start() {
-        let f = forecast(&world(), 1_000, &Options { target: 1, ore: None, within: None, project: false, verify: false });
+        let f = forecast(&world(), 1_000, &Options { target: 1, within: None, project: false, verify: false });
         let b = find(&f, Kind::Build, "5-3");
-        assert_eq!(b.ready_height, Some(990 + 100), "difficulty 1 at age == range");
+        assert_eq!(b.ready_height, Some(990 + rules::ready_age(100, 1).unwrap()));
+        let soon = forecast(&world(), 1_000, &Options { target: 7, within: None, project: false, verify: false });
+        assert_eq!(find(&soon, Kind::Build, "5-3").ready_height, Some(990 + 62), "the chain opens it at age 62");
     }
 
     #[test]
@@ -582,17 +615,19 @@ mod tests {
     }
 
     #[test]
-    fn a_raid_in_progress_uses_the_shield_as_its_range() {
+    fn a_raid_in_progress_ranges_over_what_its_shield_is_worth() {
         let mut w = world();
         w.planets.get_mut("2-1").unwrap().raid_start = 1_000;
-        let f = forecast(&w, 1_000, &Options { target: 1, ore: None, within: None, project: false, verify: false });
+        let f = forecast(&w, 1_000, &Options { target: 1, within: None, project: false, verify: false });
         let r = find(&f, Kind::Raid, "2-1");
-        assert_eq!((r.range, r.ready_height), (125, Some(1_125)));
+        // Shield 125 is worth 100: the 100 above the base count three quarters.
+        // Difficulty 1 is seven bits or fewer, which age 95 of 100 asks.
+        assert_eq!((r.range, r.ready_height), (100, Some(1_095)));
     }
 
     #[test]
     fn within_drops_distant_waits_but_keeps_problems() {
-        let f = forecast(&world(), 1_000, &Options { target: 1, ore: None, within: Some(10), project: false, verify: false });
+        let f = forecast(&world(), 1_000, &Options { target: 1, within: Some(10), project: false, verify: false });
         assert!(f.iter().all(|x| x.ready_height.map_or(true, |h| h <= 1_011) || matches!(x.status, Status::Blocked | Status::Uncertain)));
         assert!(f.iter().any(|x| x.kind == Kind::Refine), "the blocked refine is kept");
     }
@@ -719,12 +754,12 @@ mod tests {
         p.location_list_start = Some("9-7".into());
         p.visitors = vec!["9-7".into()];
         p.defender = Defender { vulnerable: Some(true), reason: "Command Ship 5-9 offline".into() };
-        let f = forecast(&w, 2_000, &Options { target: 1, ore: None, within: None, project: false, verify: false });
+        let f = forecast(&w, 2_000, &Options { target: 1, within: None, project: false, verify: false });
         let r = find(&f, Kind::Raid, "2-1");
         assert_eq!((r.status, r.exact), (Status::Ready, true));
 
         w.planets.get_mut("2-1").unwrap().defender = Defender { vulnerable: Some(false), reason: "online on station".into() };
-        let f = forecast(&w, 2_000, &Options { target: 1, ore: None, within: None, project: false, verify: false });
+        let f = forecast(&w, 2_000, &Options { target: 1, within: None, project: false, verify: false });
         assert_eq!(find(&f, Kind::Raid, "2-1").status, Status::Blocked);
     }
 

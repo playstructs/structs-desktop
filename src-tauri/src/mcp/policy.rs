@@ -32,16 +32,11 @@ pub struct PolicyEvent {
 
 /// A refinery the auto_refine policy wants to start a REFINE task on.
 ///
-/// Deliberately carries NO block anchor. A refine proof must be anchored on the
-/// PLANET's on-chain `blockStartOreRefine` — the clock every rig on it shares
-/// since chain v0.21.0 (the chain rejects any other prefix — see
-/// `tools::action::action_refine`). That lives two hops from `StructInfo`, so it
-/// can only be read with async chain queries. The caller resolves it before
-/// launching.
+/// Names the rig and nothing else: what to hash is read from the chain when
+/// the task starts, and a rig that is not switched on has nothing to hash.
 #[derive(Debug, Clone)]
 pub struct AutoRefine {
     pub struct_id: String,
-    pub difficulty_target: u64,
 }
 
 /// Result of evaluating hash-completion policies: events to log plus an optional
@@ -78,6 +73,9 @@ pub struct ThreatAssessment {
 pub struct StateSnapshot {
     /// Map of struct_id -> (status, task_in_progress)
     pub struct_states: HashMap<String, (u64, bool)>,
+    /// Extractors and refineries: the chain switches one off each time it
+    /// finishes its day's step, which is no news.
+    pub rigs: std::collections::HashSet<String>,
     pub block_height: u64,
     pub load: f64,
     pub capacity: f64,
@@ -91,8 +89,15 @@ impl StateSnapshot {
             let in_progress = has_hash_task(id);
             struct_states.insert(id.clone(), (s.status, in_progress));
         }
+        let rigs = gs
+            .structs
+            .iter()
+            .filter(|(_, s)| gs.struct_types.values().any(|t| t.id == s.struct_type_id && (t.ore_mining_difficulty > 0 || t.ore_refining_difficulty > 0)))
+            .map(|(id, _)| id.clone())
+            .collect();
         Self {
             struct_states,
+            rigs,
             block_height: gs.current_block_height,
             load: gs.total_load(),
             capacity: gs.total_capacity(),
@@ -260,7 +265,7 @@ impl PolicyEngine {
                     }
 
                     // Detect: was online (status & 4 != 0), now offline (status & 4 == 0)
-                    if prev_status & 4 != 0 && status & 4 == 0 && status & 32 == 0 {
+                    if prev_status & 4 != 0 && status & 4 == 0 && status & 32 == 0 && !current.rigs.contains(struct_id) {
                         events.push(PolicyEvent {
                             policy: "info".to_string(),
                             action: "struct_offline".to_string(),
@@ -513,14 +518,14 @@ impl PolicyEngine {
             let refinery = gs.structs.iter().find_map(|(id, s)| {
                 let t = gs.struct_types.get(&s.struct_type_id.to_string())?;
                 if t.name.contains("Refinery") && s.status & 4 != 0 {
-                    Some((id.clone(), t.ore_refining_difficulty))
+                    Some(id.clone())
                 } else {
                     None
                 }
             });
 
             match refinery {
-                Some((refinery_id, difficulty)) if gs.stored_ore.unwrap_or(0.0) > 0.0 => {
+                Some(refinery_id) if gs.stored_ore.unwrap_or(0.0) > 0.0 => {
                     events.push(PolicyEvent {
                         policy: "auto_refine".to_string(),
                         action: "triggered".to_string(),
@@ -532,10 +537,9 @@ impl PolicyEngine {
                     });
                     auto_refine = Some(AutoRefine {
                         struct_id: refinery_id,
-                        difficulty_target: difficulty,
                     });
                 }
-                Some((refinery_id, _)) => {
+                Some(refinery_id) => {
                     events.push(PolicyEvent {
                         policy: "auto_refine".to_string(),
                         action: "skipped".to_string(),

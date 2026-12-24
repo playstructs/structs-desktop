@@ -158,30 +158,11 @@ pub fn landed(action: &str) {
     }
 }
 
-/// A landed message with its payload. A MINE completion's effect on the
-/// harvest plan is known exactly — the planet's mine clock restarts at the
-/// inclusion height (`StructCache.OreMinePlanet`), so this rig is next ripe
-/// at that height plus `ready_age(range, aim)` — and is folded into the
-/// loop's next due height instead of forcing a rescan. Everything else that
-/// moves an economy input marks the loops changed (a refine can empty a pile
-/// and make an explore due; a build adds a rig).
-pub fn landed_with(type_url: &str, payload: &serde_json::Value) {
-    if type_url.ends_with("MsgStructOreMinerComplete") {
-        let sid = payload.get("structId").and_then(|s| s.as_str()).unwrap_or("");
-        let tip = crate::game_state::GAME_STATE.read().map(|g| g.current_block_height).unwrap_or(0);
-        let range = crate::mcp::perception::with_snapshot(|s| s.struct_row(sid).map(|r| r.type_id.clone()))
-            .flatten()
-            .and_then(|t| crate::game_state::GAME_STATE.read().ok()?.struct_types.get(&t).map(|t| t.ore_mining_difficulty))
-            .filter(|r| *r > 0);
-        let aim = crate::mcp::auto_harvest::get().difficulty_threshold;
-        match (tip, range.and_then(|r| crate::mirror::rules::ready_age(r, aim))) {
-            (t, Some(age)) if t > 0 => {
-                fold_due("auto_harvest", crate::mirror::rules::earliest_execution(t) + age);
-                return;
-            }
-            _ => {}
-        }
-    }
+/// A landed message with its payload. A daily step that landed opens nothing
+/// new before midnight unless the player's other rig is waiting its turn, which
+/// the loop's own next look finds; everything else that moves an economy input
+/// marks the loops changed.
+pub fn landed_with(type_url: &str, _payload: &serde_json::Value) {
     landed(type_url);
 }
 

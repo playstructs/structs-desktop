@@ -938,7 +938,7 @@ mod tests {
         struct G {
             enums: std::collections::BTreeMap<String, Vec<String>>,
         }
-        let g: G = serde_json::from_str(include_str!("golden/difficulty.json")).unwrap();
+        let g: G = serde_json::from_str(include_str!("golden/work.json")).unwrap();
         // The chain prefixes two planet clocks with "planet"; the feeds do not.
         let norm = |n: &str| n.strip_prefix("planet").filter(|r| r.starts_with(|c: char| c.is_ascii_uppercase())).map(|r| {
             let mut c = r.chars();

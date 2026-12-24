@@ -1454,101 +1454,66 @@ pub async fn matrix_mute(
     Ok(json!({ "ok": true, "muted": muted }))
 }
 
-/// The anchor the chain is currently running for this object, or 0.
-///
-/// Factored out of `matrix_work_params` because three different callers need
-/// the same answer: making an offer, deciding whether one is still worth
-/// grinding, and telling a reader that a card has gone dead.
-async fn live_anchor(object_id: &str, task: &str) -> Result<u64, String> {
-    use crate::mcp::types::TaskType;
-    let client = crate::mcp::cosmos_client::CosmosClient::new();
-    match TaskType::parse(task) {
-        // Since chain v0.21.0 the ore clock lives on the PLANET, not the
-        // struct. Reading the struct's own field returns 0 forever, which
-        // reads as "no cycle" rather than as a bug.
-        Some(kind @ (TaskType::Mine | TaskType::Refine)) => {
-            let v = client.entity("struct", object_id).await?;
-            let planet_id = v
-                .get("Struct")
-                .and_then(|s| s.get("locationId"))
-                .and_then(|l| l.as_str())
-                .map(str::to_string)
-                .ok_or("that struct has no location, so it has no ore clock")?;
-            let p = client.entity("planet", &planet_id).await?;
-            Ok(crate::mcp::loop_util::planet_ore_anchor(Some(&p), kind))
-        }
-        Some(TaskType::Build) => {
-            let v = client.entity("struct", object_id).await?;
-            Ok(v.get("structAttributes")
-                .and_then(|a| a.get("blockStartBuild"))
-                .and_then(num_of)
-                .unwrap_or(0))
-        }
-        // A raid's anchor lives on the fleet's own work record, which this
-        // path cannot read. Unknown, never "dead".
-        _ => Ok(0),
+/// The job an offer or a result names, as the chain states it now.
+async fn named_job(object_id: &str, task: &str) -> Result<crate::hasher::job::Job, crate::hasher::job::NoJob> {
+    use crate::hasher::job::{read, NoJob};
+    let Some(kind) = crate::mcp::types::TaskType::parse(task) else {
+        return Err(NoJob::Unread(format!("{task} is not a kind of work the chain issues proofs for")));
+    };
+    read(&crate::mcp::cosmos_client::CosmosClient::new(), kind, object_id).await
+}
+
+/// The named job, if it is still the one that was offered.
+async fn same_job(object_id: &str, task: &str, block_start: u64, target_id: Option<&str>) -> Result<crate::hasher::job::Job, String> {
+    let job = named_job(object_id, task).await.map_err(|e| match e {
+        crate::hasher::job::NoJob::Closed(_) => format!("that work is over: {object_id} has nothing to prove now"),
+        e => e.to_string(),
+    })?;
+    if job.start != block_start {
+        return Err(format!("that offer is stale — {object_id}'s work was opened again at block {}, not {block_start}", job.start));
+    }
+    if target_id.is_some_and(|t| !t.is_empty() && job.kind == crate::mcp::types::TaskType::Raid && job.planet_id.as_deref() != Some(t)) {
+        return Err(format!("that offer is stale — {object_id} is raiding {}", job.planet_id.unwrap_or_default()));
+    }
+    Ok(job)
+}
+
+/// The range a build or raid gets easier over; 0 for a daily step.
+fn range_of(job: &crate::hasher::job::Job) -> u64 {
+    match job.pricing {
+        crate::hasher::job::Pricing::Timed { range } => range,
+        crate::hasher::job::Pricing::Daily { .. } => 0,
     }
 }
 
 /// Is an offer still worth anything?
 ///
-/// `live` is false only when the chain is certainly running a DIFFERENT
-/// cycle. A read failure, or a kind whose anchor this path cannot see, comes
-/// back unknown — a card must never be greyed out on a guess.
+/// `live` is false only when the chain certainly has other work, or none. A
+/// read failure comes back unknown — a card must never be greyed out on a
+/// guess.
 #[tauri::command]
 pub async fn matrix_work_status(
     object_id: String,
     task: String,
     block_start: u64,
 ) -> Result<Value, String> {
-    let task = task.to_uppercase();
-    let live = match live_anchor(&object_id, &task).await {
-        Ok(a) => a,
-        Err(_) => return Ok(json!({ "known": false })),
-    };
-    if live == 0 {
-        return Ok(json!({ "known": false }));
-    }
-    Ok(json!({ "known": true, "live": live == block_start, "current": live }))
+    use crate::hasher::job::NoJob;
+    Ok(match named_job(&object_id, &task).await {
+        Ok(j) => json!({ "known": true, "live": j.start == block_start, "current": j.start }),
+        Err(NoJob::Closed(_)) => json!({ "known": true, "live": false, "current": 0 }),
+        Err(NoJob::Unread(_)) => json!({ "known": false }),
+    })
 }
 
 /// Everything an offer needs, resolved from the chain rather than guessed.
 ///
-/// The window knows an object id and nothing else. The anchor in particular
-/// must come from the chain: it is what the proof is verified against, and an
-/// offer carrying a guessed one would have every solver grinding a string
-/// that can never be accepted.
+/// The window knows an object id and nothing else.
 #[tauri::command]
 pub async fn matrix_work_params(object_id: String, task: String) -> Result<Value, String> {
     let task = task.to_uppercase();
-    if !work::KINDS.contains(&task.as_str()) {
-        return Err(format!("{} is not a kind of work the chain issues proofs for", task));
-    }
-    let difficulty = {
-        let gs = crate::game_state::GAME_STATE
-            .read()
-            .map_err(|_| "game state unavailable")?;
-        gs.get_difficulty_for_struct(&object_id, &task).unwrap_or(0)
-    };
-
-    let block_start = live_anchor(&object_id, &task).await?;
-    if block_start == 0 {
-        return Err(format!(
-            "{} has no {} cycle running, so there is nothing to prove yet",
-            object_id, task
-        ));
-    }
-    Ok(json!({ "object": object_id, "task": task,
-               "block_start": block_start, "difficulty": difficulty }))
-}
-
-/// The chain height this app last saw. Zero while it does not know, which
-/// `verify_at` treats as "refuse", never as "anything goes".
-fn current_block() -> u64 {
-    crate::game_state::GAME_STATE
-        .read()
-        .map(|g| g.current_block_height)
-        .unwrap_or(0)
+    let job = named_job(&object_id, &task).await.map_err(|e| format!("{object_id}: {e}"))?;
+    Ok(json!({ "object": object_id, "task": task, "block_start": job.start, "difficulty": range_of(&job),
+               "target": if task == "RAID" { job.planet_id } else { None } }))
 }
 
 fn num_of(v: &Value) -> Option<u64> {
@@ -1559,57 +1524,31 @@ fn num_of(v: &Value) -> Option<u64> {
 
 /// Submit a proof somebody else found.
 ///
-/// Verified here first, from fields THIS side rebuilds — a result arriving
-/// over federation is a claim, and submitting an unchecked one costs a
-/// transaction and its charge to discover it was nonsense.
+/// Verified here first, against the job THIS side reads from the chain — a
+/// result arriving over federation is a claim, and submitting an unchecked one
+/// costs a transaction to discover it was nonsense.
 #[tauri::command]
 pub async fn matrix_work_submit(
     app: tauri::AppHandle,
     object_id: String,
     task: String,
     block_start: u64,
-    difficulty: u64,
     nonce: String,
     target_id: Option<String>,
 ) -> Result<Value, String> {
-    let Some(kind) = crate::mcp::types::TaskType::parse(&task) else {
-        return Err(format!("{} is not a kind of work with a completion", task.to_uppercase()));
-    };
-    let task = kind.as_str().to_string();
-    // `difficulty` from the window is the struct type's RANGE, as the offer
-    // carried it. The bar is derived from it and the current block here —
-    // handing the range straight to the check demanded thousands of leading
-    // zeros and refused every real proof.
-    let at_block = current_block();
-    let Some(proof) = work::verify_at(
-        &object_id, &task, block_start, target_id.as_deref(), &nonce, difficulty, at_block,
-    ) else {
-        return Err("that nonce does not solve this task".into());
-    };
-
+    let job = same_job(&object_id, &task, block_start, target_id.as_deref()).await?;
+    let kind = job.kind;
+    let proof = work::verify(&job, &nonce).ok_or("that nonce does not solve this task")?;
     let type_url = kind.completion_type_url();
     let payload = kind.completion_payload(&object_id, &proof, &nonce);
-
-    // The chain rebuilds the hashed input from its OWN clock, so the proof is
-    // valid only while that clock still reads what was solved against. This
-    // guard re-tests at broadcast, which is the only moment that counts —
-    // and a proof that came over chat has waited longer than a local one.
-    let guard = match (kind.is_ore(), crate::mcp::types::StructId::parse(&object_id)) {
-        (true, Ok(sid)) => {
-            // Source-switched read (mcp/verify.rs): resolves the rig's planet
-            // and owner from the Guild API by default, the LCD on failover.
-            let client = crate::mcp::cosmos_client::CosmosClient::new();
-            match crate::mcp::verify::solved_anchor_live(&client, &sid, kind).await {
-                Ok((_, Some(planet_id), _owner)) => Some(crate::mcp::tx_retry::FreshAnchor {
-                    planet_id,
-                    task_type: kind,
-                    solved_anchor: crate::mcp::types::Block::new(block_start),
-                }),
-                _ => None,
-            }
-        }
-        _ => None,
-    };
+    // Re-tested at broadcast, which is the only moment that counts: the queue
+    // can be long, and a rig's job ends when it is switched off.
+    let guard = job
+        .planet_id
+        .as_deref()
+        .filter(|_| kind.is_ore())
+        .and_then(|p| crate::mcp::types::PlanetId::parse(p).ok())
+        .map(|planet_id| crate::mcp::tx_retry::FreshAnchor { planet_id, task_type: kind, solved_anchor: crate::mcp::types::Block::new(block_start) });
 
     // Index 0 is the primary's key: this is the owner submitting their own
     // work, whoever ground it.
@@ -1635,16 +1574,9 @@ pub async fn matrix_work_accept(
     object_id: String,
     task: String,
     block_start: u64,
-    difficulty: u64,
     target_id: Option<String>,
 ) -> Result<Value, String> {
     let task = task.to_uppercase();
-    if !work::KINDS.contains(&task.as_str()) {
-        return Err(format!("{} is not a kind of work the chain issues proofs for", task));
-    }
-    if block_start == 0 {
-        return Err("that offer names no cycle to prove against".into());
-    }
     if refs::parse_id(&object_id).is_none() {
         return Err(format!("{} is not an object id", object_id));
     }
@@ -1657,56 +1589,10 @@ pub async fn matrix_work_accept(
         return Ok(json!({ "ok": true, "already": true }));
     }
 
-    // An offer whose cycle has turned over is already worthless: the nonce
-    // would be ground against an anchor the chain no longer holds. Checked
-    // BEFORE a worker is spent rather than discovered an hour later — and
-    // only refused when the chain certainly disagrees, never on a read
-    // failure, which would make a working feature look broken offline.
-    if let Ok(live) = live_anchor(&object_id, &task).await {
-        if live != 0 && live != block_start {
-            return Err(format!(
-                "that offer is stale — {} is now on cycle {}, not {}",
-                object_id, live, block_start
-            ));
-        }
-    }
-
-    let prefix = work::prefix(&object_id, &task, block_start, target_id.as_deref());
-    let now_ms = crate::hasher::types::now_millis();
-    let nonce_start = (std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|e| e.to_string())?
-        .as_nanos()
-        % 10_000_000_000) as u64;
-
-    let params = crate::hasher::types::TaskParams {
-        object_id: object_id.clone(),
-        target_id: target_id.clone(),
-        object_type: Some(if task == "RAID" { "fleet" } else { "struct" }.to_string()),
-        task_type: Some(task.clone()),
-        identity: None,
-        prefix,
-        postfix: String::new(),
-        nonce_start,
-        nonce_current: nonce_start,
-        iterations: 0,
-        iterations_since_last_start: 0,
-        difficulty_start: None,
-        difficulty_target: difficulty,
-        block_start,
-        block_checkpoint: block_start,
-        block_checkpoint_time: now_ms,
-        block_current_estimated: Some(block_start),
-        result_exists: false,
-        result_message: None,
-        result_nonce: None,
-        result_hash: None,
-        result_difficulty: 0,
-        estimated_hashrate: 300.0,
-        estimated_block_start_offset: 0,
-        rules_height: None,
-        status: "starting".to_string(),
-    };
+    // What to hash comes from the chain, not the offer, and only if it is still
+    // the work that was offered.
+    let job = same_job(&object_id, &task, block_start, target_id.as_deref()).await?;
+    let params = crate::hasher::types::TaskParams::from_job(&job);
 
     crate::hasher::register_borrowed_hash(
         object_id.clone(),
@@ -1717,7 +1603,7 @@ pub async fn matrix_work_accept(
             task: task.clone(),
             target: target_id,
             block_start,
-            difficulty,
+            difficulty: range_of(&job),
         },
     );
     use tauri::Manager;
@@ -1737,29 +1623,18 @@ pub async fn matrix_work_accept(
 
 /// Check a nonce somebody sent back.
 ///
-/// Never trust the result's own account of what it solved. Everything except
-/// the number is rebuilt from what the OFFER said, and the hash is recomputed
-/// here — a forged result otherwise costs the owner a failed transaction and
-/// its charge.
+/// Never trust the result's own account of what it solved: the job is read
+/// again from the chain and the hash recomputed here.
 #[tauri::command]
 pub async fn matrix_work_verify(
     object_id: String,
     task: String,
     block_start: u64,
-    difficulty: u64,
     nonce: String,
     target_id: Option<String>,
 ) -> Result<Value, String> {
-    let proof = work::verify_at(
-        &object_id,
-        &task.to_uppercase(),
-        block_start,
-        target_id.as_deref(),
-        &nonce,
-        difficulty,
-        current_block(),
-    );
-    Ok(match proof {
+    let job = same_job(&object_id, &task, block_start, target_id.as_deref()).await?;
+    Ok(match work::verify(&job, &nonce) {
         Some(hash) => json!({ "ok": true, "proof": hash }),
         None => json!({ "ok": false }),
     })
@@ -2328,7 +2203,7 @@ pub async fn matrix_mark_read(
 
 /// Rent capacity from a provider, straight from the card that advertised it.
 ///
-/// The whole cost — `rate × capacity × duration` — is debited AT OPEN in the
+/// The whole cost (`providers::quote`) is debited AT OPEN in the
 /// provider's own denom, not metered per block and not necessarily in Alpha.
 /// So this reports the quote it is about to commit to, and the window shows it
 /// before the player confirms: an agreement is a purchase, and a purchase made
@@ -2381,6 +2256,12 @@ pub async fn agreement_open_for(
     }
     if dmax > 0 && (duration < dmin || duration > dmax) {
         return Err(format!("duration must be between {} and {} blocks", dmin, dmax));
+    }
+    if let Some(why) = crate::mcp::providers::takes_no_business(&p) {
+        return Err(format!("{provider_id} takes no new contracts: {why}"));
+    }
+    if let Some(why) = crate::mcp::providers::uneven(capacity, crate::mcp::providers::rate_capacity(&p)) {
+        return Err(format!("not that much power from {provider_id}: {why}"));
     }
 
     let creator = crate::game_state::GAME_STATE

@@ -4,8 +4,7 @@ use serde_json::json;
 use std::sync::Arc;
 
 use crate::hasher;
-use crate::hasher::difficulty::{calculate_difficulty, estimate_age};
-use crate::hasher::types::{now_millis, TaskParams, TaskRegistry};
+use crate::hasher::types::TaskRegistry;
 
 #[derive(Debug, Deserialize)]
 pub struct HashParams {
@@ -15,12 +14,6 @@ pub struct HashParams {
     pub task_id: Option<String>,
     /// Task type: MINE, REFINE, BUILD, RAID. Required for start.
     pub task_type: Option<String>,
-    /// Block height when the task was initiated on-chain. Required for start.
-    pub block_start: Option<u64>,
-    /// Difficulty target from the struct type. Required for start.
-    pub difficulty_target: Option<u64>,
-    /// Planet ID for RAID tasks (e.g., "2-156"). Only for RAID start.
-    pub target_id: Option<String>,
     // ── config command ──
     /// Master on/off for the whole hashing system.
     pub enabled: Option<bool>,
@@ -70,141 +63,30 @@ pub async fn execute(
                 return vec![Content::text("Error: task_type (MINE/REFINE/BUILD/RAID) required for start command")];
             };
 
-            // Auto-fill from synced gameState if not provided. Scoped so the
-            // (non-Send) read guard is released before any await below.
-            let (current_block, difficulty_target, struct_type_name) = {
-                let gs = crate::game_state::GAME_STATE.read().unwrap();
-                let difficulty_target = params.difficulty_target.unwrap_or_else(|| {
-                    gs.get_difficulty_for_struct(task_id, task_type)
-                        .unwrap_or(700) // fallback default
-                });
-                (
-                    gs.current_block_height,
-                    difficulty_target,
-                    gs.get_struct_type_name(task_id),
-                )
+            let Some(kind) = crate::mcp::types::TaskType::parse(task_type) else {
+                return vec![Content::text(format!("Error: '{task_type}' is not a kind of proof. Use MINE, REFINE, BUILD or RAID."))];
             };
-
-            // An omitted block_start used to default to the CURRENT block, which
-            // is never a valid anchor for any task type: the chain rebuilds the
-            // prefix from its own stored anchor, so the proof is refused however
-            // long we grind for it. Resolve the real one instead — for MINE and
-            // REFINE that is the planet's shared ore clock (chain v0.21.0).
-            let block_start = match params.block_start {
-                Some(b) => b,
-                None if crate::mcp::types::TaskType::parse(&task_type).is_some_and(|k| k.is_ore()) => {
-                    let client = crate::mcp::cosmos_client::CosmosClient::new();
-                    let kind = crate::mcp::types::TaskType::parse(&task_type).unwrap_or(crate::mcp::types::TaskType::Mine);
-                    match crate::mcp::verify::rig_ore_anchor(&client, task_id, kind).await {
-                        Ok(Some((_, b))) => b.get(),
-                        Ok(None) => {
-                            return vec![Content::text(format!(
-                                "Error: {} has no planet location, so it has no ore clock to anchor on.",
-                                task_id
-                            ))]
-                        }
-                        Err(e) => {
-                            return vec![Content::text(format!(
-                                "Error: {} lookup failed while resolving the ore anchor: {}",
-                                task_id, e
-                            ))]
-                        }
-                    }
-                }
-                // BUILD/RAID anchors aren't derivable here — ask rather than guess.
-                None => {
-                    return vec![Content::text(format!(
-                        "Error: block_start is required for {} — it anchors the proof, and guessing it (the current block) produces a proof the chain always rejects.",
-                        task_type
-                    ))]
-                }
-            };
-            // Difficulty checkpoint = CURRENT block, distinct from block_start (the
-            // proof anchor). If the anchor is old, age = current − anchor is large →
-            // difficulty already low; seeding checkpoint=block_start would make the
-            // worker wait hours for its fake age to grow. (Same fix as TaskParams::for_ore.)
-            let block_checkpoint = if current_block > block_start { current_block } else { block_start };
-
-            if block_start == 0 {
-                return vec![Content::text(format!(
-                    "Error: {} has no {} cycle running on chain (anchor 0), so there is nothing to prove yet.",
-                    task_id, task_type
-                ))];
-            }
-
-            // Build the prefix matching TaskStateFactory conventions
-            let prefix = if task_type == "RAID" {
-                let target = params.target_id.as_deref().unwrap_or("unknown");
-                format!("{}@{}{}{}NONCE", task_id, target, task_type, block_start)
-            } else {
-                format!("{}{}{}NONCE", task_id, task_type, block_start)
-            };
-
-            let nonce_start = (std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-                % 10_000_000_000) as u64;
-
-            let now_ms = crate::hasher::types::now_millis();
-
-            let task_params = TaskParams {
-                object_id: task_id.clone(),
-                target_id: params.target_id.clone(),
-                object_type: if task_type == "RAID" {
-                    Some("fleet".to_string())
-                } else {
-                    Some("struct".to_string())
-                },
-                task_type: Some(task_type.clone()),
-                identity: None,
-                prefix,
-                postfix: String::new(),
-                nonce_start,
-                nonce_current: nonce_start,
-                iterations: 0,
-                iterations_since_last_start: 0,
-                difficulty_start: None,
-                difficulty_target,
-                block_start,
-                block_checkpoint,
-                block_checkpoint_time: now_ms,
-                block_current_estimated: Some(block_checkpoint),
-                result_exists: false,
-                result_message: None,
-                result_nonce: None,
-                result_hash: None,
-                result_difficulty: 0,
-                estimated_hashrate: 300.0,
-                estimated_block_start_offset: 0,
-                rules_height: None,
-                status: "starting".to_string(),
-            };
-
-            match hasher::start_hash_task_core(task_params, app_handle.clone(), registry) {
-                Ok(()) => {
-                    let gpu = hasher::ensure_gpu_init();
-                    let engine = if gpu { "GPU" } else { "CPU" };
+            // What to hash, and what passes, is the chain's to say.
+            let client = crate::mcp::cosmos_client::CosmosClient::new();
+            match hasher::start_job(app_handle, registry, &client, kind, task_id, None).await {
+                Ok(job) => {
+                    let engine = if hasher::ensure_gpu_init() { "GPU" } else { "CPU" };
                     vec![Content::text(
                         serde_json::to_string_pretty(&json!({
                             "status": "started",
                             "task_id": task_id,
-                            "task_type": task_type,
-                            "struct_type": struct_type_name,
-                            "block_start": block_start,
-                            "difficulty_target": difficulty_target,
+                            "task_type": kind.as_str(),
+                            "block_start": job.start,
+                            "first_legal_height": job.first_legal,
+                            "expected_hashes": job.pricing.expected_hashes(job.start, job.height),
+                            "step": job.step.map(|s| json!({ "step": s.step, "of": s.required })),
+                            "held_by": (!job.blocker.is_empty()).then_some(job.blocker),
                             "engine": engine,
-                            "message": format!("{} {} task for {} started on {}",
-                                task_type,
-                                struct_type_name.as_deref().unwrap_or("Struct"),
-                                task_id,
-                                engine
-                            ),
                         }))
                         .unwrap(),
                     )]
                 }
-                Err(e) => vec![Content::text(format!("Error starting task: {}", e))],
+                Err(e) => vec![Content::text(format!("Error starting {} on {task_id}: {e}", kind.as_str()))],
             }
         }
 
@@ -351,7 +233,7 @@ pub async fn execute(
 /// thread, hanging forever (this was the reported "stop hangs the agent" bug).
 /// The worker thread holds its own `Arc<TaskHandle>` clone, so setting `cancel`
 /// on the removed handle still signals it to exit. Returns true if a task was found.
-fn stop_task(registry: &Arc<TaskRegistry>, task_id: &str) -> bool {
+pub(crate) fn stop_task(registry: &Arc<TaskRegistry>, task_id: &str) -> bool {
     match registry.tasks.remove(task_id) {
         Some((_, handle)) => {
             handle.cancel.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -382,28 +264,16 @@ pub(crate) fn hash_config_json() -> serde_json::Value {
     })
 }
 
-/// Estimate blocks remaining until proof is found.
-/// Port of TaskState.getBlockRemainingEstimate from JS.
-fn estimate_blocks_remaining(
-    current_age: u64,
-    difficulty_target: u64,
-    hashrate: f64, // hashes per millisecond
-) -> u64 {
-    let max_blocks: u64 = 30000;
-    let block_time_ms: f64 = crate::chain_clock::block_ms();
-    let mut cumulative_expected: f64 = 0.0;
-    let mut blocks_ahead: u64 = 0;
-
-    while cumulative_expected < 1.0 && blocks_ahead < max_blocks {
-        let age_at_block = current_age + blocks_ahead;
-        let difficulty = calculate_difficulty(age_at_block, difficulty_target);
-        let success_probability = 1.0 / 16.0_f64.powi(difficulty as i32);
-        let expected_in_block = hashrate * block_time_ms * success_probability;
-        cumulative_expected += expected_in_block;
-        blocks_ahead += 1;
+/// Blocks until this proof is likely found at its measured pace, the wait for a
+/// build's or raid's opening included.
+pub(crate) fn blocks_left(snap: &crate::hasher::types::TaskStateSnapshot) -> u64 {
+    if snap.result_exists {
+        return 0;
     }
-
-    blocks_ahead.min(max_blocks)
+    let Some(pricing) = snap.pricing else { return 0 };
+    // hashes per millisecond
+    let rate = if snap.estimated_hashrate > 0.0 { snap.estimated_hashrate } else { crate::hasher::types::HASHRATE_INITIAL_ESTIMATE };
+    pricing.blocks_to_solve(snap.block_start, snap.block_start + snap.age(), rate * crate::chain_clock::block_ms(), snap.iterations as f64)
 }
 
 /// Format a duration in milliseconds to human-readable string
@@ -436,26 +306,8 @@ pub(crate) fn task_summary(snapshot: &crate::hasher::types::TaskStateSnapshot) -
         "measuring...".to_string()
     };
 
-    let now_ms = now_millis();
-    let (current_age, _) = estimate_age(
-        snapshot.block_start,
-        snapshot.block_checkpoint,
-        snapshot.block_checkpoint_time,
-        now_ms,
-    );
-
-    // Use actual measured hashrate if running, otherwise initial estimate
-    let hr = if snapshot.estimated_hashrate > 0.0 {
-        snapshot.estimated_hashrate
-    } else {
-        crate::hasher::types::HASHRATE_INITIAL_ESTIMATE
-    };
-
-    let blocks_remaining = estimate_blocks_remaining(
-        current_age,
-        snapshot.difficulty_target,
-        hr,
-    );
+    let current_age = snapshot.age();
+    let blocks_remaining = blocks_left(snapshot);
     let time_remaining_ms = blocks_remaining as f64 * crate::chain_clock::block_ms();
     let total_blocks = current_age + blocks_remaining;
     let percent = if total_blocks > 0 {
@@ -463,8 +315,6 @@ pub(crate) fn task_summary(snapshot: &crate::hasher::types::TaskStateSnapshot) -
     } else {
         0.0
     };
-
-    let current_difficulty = calculate_difficulty(current_age, snapshot.difficulty_target);
 
     let eta = if snapshot.status == "completed" {
         "Done!".to_string()
@@ -478,14 +328,11 @@ pub(crate) fn task_summary(snapshot: &crate::hasher::types::TaskStateSnapshot) -
         "status": snapshot.status,
         "percent_complete": format!("{:.1}%", percent),
         "eta": eta,
-        "current_difficulty": current_difficulty,
-        "difficulty_target": snapshot.difficulty_target,
-        // A RAID's decay range is the target planet's LIVE shield, so unlike
-        // every other task type its `difficulty_target` moves under it. Say so,
-        // and say how often it has — a frozen count on a contested planet means
-        // the retune is not seeing the shield.
-        "target_source": (snapshot.task_type.as_deref() == Some("RAID"))
-            .then_some("live planetary shield"),
+        // Leading hex zeros the chain asks for now; a daily step's never moves.
+        "current_difficulty": snapshot.difficulty_now(),
+        // What a build or raid eases over; a raid's is worked out from the
+        // planet's LIVE shield, so it can move. 0 for a daily step.
+        "range": snapshot.range(),
         "retunes": (snapshot.task_type.as_deref() == Some("RAID"))
             .then(|| crate::hasher::retune::retunes_for(&snapshot.object_id)),
         "hashrate": hashrate_display,
@@ -497,7 +344,6 @@ pub(crate) fn task_summary(snapshot: &crate::hasher::types::TaskStateSnapshot) -
         "result_exists": snapshot.result_exists,
         "result_hash": snapshot.result_hash,
         "result_nonce": snapshot.result_nonce,
-        "result_difficulty": snapshot.result_difficulty,
     })
 }
 
@@ -513,7 +359,7 @@ mod tests {
     #[test]
     fn stop_task_removes_and_cancels_without_deadlock() {
         let registry = Arc::new(TaskRegistry::new());
-        let handle = Arc::new(TaskHandle::new(TaskParams::for_ore("5-2188", "MINE", 100, 14000)));
+        let handle = Arc::new(TaskHandle::new(crate::hasher::types::fixtures::daily("5-2188", 100)).unwrap());
         registry.tasks.insert("5-2188".to_string(), handle.clone());
 
         assert!(stop_task(&registry, "5-2188"));

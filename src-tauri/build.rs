@@ -7,7 +7,9 @@ fn main() {
 /// match the build they run (served by mcp/skills.rs).
 fn embed_skills() {
     use std::fmt::Write;
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("skills");
+    // Read when it runs, not when it was compiled: worktrees that share a target
+    // folder share this script, and `env!` embedded another checkout's skills.
+    let root = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("skills");
     println!("cargo:rerun-if-changed={}", root.display());
     let mut files = Vec::new();
     collect(&root, &root, &mut files);

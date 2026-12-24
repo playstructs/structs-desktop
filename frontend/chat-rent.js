@@ -39,7 +39,7 @@
       function cost() {
         var c = Number(cap.input.value) || 0;
         var d = Number(dur.input.value) || 0;
-        return (Number(p.rate_amount) || 0) * c * d;
+        return (Number(p.rate_amount) || 0) * c * d / (Number(p.rate_capacity) || 1);
       }
       /* Can this deal be escrowed? The whole cost is debited at open in the
        * provider's rate denom, which is usually a GUILD token — a buyer flush

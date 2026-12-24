@@ -75,16 +75,19 @@ Prefer the `infra` planner's output over hand-built sequences.
 ## Energy market
 
 - A provider sells capacity from a substation it controls. A buyer opens an
-  agreement and pays **duration × capacity × rate** up front; revenue drips to
+  agreement and pays **(capacity ÷ rate capacity) × duration × rate** up front; revenue drips to
   the provider each block.
-- `rate` is in the denom's base units **per milliwatt per block**.
+- `rate` is in the denom's base units, per block, for each **rate capacity** of
+  milliwatts (1 unless the provider says otherwise).
+- Changing a rental's power keeps whole blocks only; what no longer fits is
+  cancelled at the consumer penalty, rounded up.
 - Offers come in `ualpha` or a guild's `uguild.<id>`. Convert a guild token by
   its guild bank's collateral ratio (ualpha per token). An offer whose token
   has no readable bank cannot be priced; treat it as unpriced, never at par.
 - Restating an offer:
 
 ```
-ualpha per mW per block = rate × fx(denom)
+ualpha per mW per block = rate × fx(denom) ÷ rate capacity
 Alpha per kW per day    = that × blocks per day     (86,400,000 / 5,280 ≈ 16,364)
 ```
 

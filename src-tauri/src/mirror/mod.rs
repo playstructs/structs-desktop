@@ -143,7 +143,7 @@ pub async fn forecast_now(
     }
     let forecasts = forecast::forecast(&w, tip, opts);
     let projections = match (opts.project, owners) {
-        (true, Some(o)) => project::project_all(&w, tip, o, opts.target),
+        (true, Some(o)) => project::project_all(&w, tip, o, project::Pace::live()),
         _ => Vec::new(),
     };
     let verified = match (opts.verify, owners) {
@@ -225,16 +225,14 @@ mod live {
         let tip = std::env::var("MIRROR_TIP").ok().and_then(|t| t.parse().ok()).unwrap_or(provenance.height);
         let target = std::env::var("MIRROR_TARGET").ok().and_then(|t| t.parse().ok()).unwrap_or(4);
         let t_fc = std::time::Instant::now();
-        let forecasts = forecast::forecast(&w, tip, &forecast::Options { target, ore: None, within: None, project: false, verify: false });
+        let forecasts = forecast::forecast(&w, tip, &forecast::Options { target, within: None, project: false, verify: false });
         println!("forecast: {} in {:?}", forecasts.len(), t_fc.elapsed());
-        let p = crate::mcp::auto_harvest::plan(&forecasts, |_| true);
-        println!("harvest plan: {} rigs to start, {} owners mined out ({} explore-ready), next due {:?} (tip {tip}), skipped {:?}", p.picks.values().map(Vec::len).sum::<usize>(), p.mined_out.len(), p.explore_ready, p.next_due, p.skipped);
         let b = crate::mcp::auto_build::build_plan(&forecasts);
         println!("build plan: {} builds to complete across {} owners", b.values().map(Vec::len).sum::<usize>(), b.len());
         println!("crew tasks: {} ready mine/refine tasks", crate::mcp::crew_work::crew_tasks_from(&forecasts).len());
         let now = Now { provenance, tip, earliest_execution: rules::earliest_execution(tip), forecasts, power, gate: Vec::new(), projections: {
             let t_p = std::time::Instant::now();
-            let v = project::project_all(&w, tip, players.as_deref().unwrap_or(&[]), target);
+            let v = project::project_all(&w, tip, players.as_deref().unwrap_or(&[]), project::Pace::live());
             println!("projected {} planet runs in {:?}", v.len(), t_p.elapsed());
             v
         }, verified: None };
@@ -257,9 +255,9 @@ mod live {
             }
         }
         if std::env::var("MIRROR_LAB").is_ok() {
-            let scen = lab::default_scenarios(&w, target);
+            let scen = lab::default_scenarios(project::Pace::live());
             let t_l = std::time::Instant::now();
-            let out = lab::run(&w, tip, players.as_deref().unwrap_or(&[]), &scen);
+            let out = lab::run(&w, tip, players.as_deref().unwrap_or(&[]), &scen, project::Pace::live());
             println!("{}lab ran {} scenarios in {:?}", report::render_lab(&out), scen.len(), t_l.elapsed());
         }
         if let Ok(spec) = std::env::var("MIRROR_PREVIEW") {

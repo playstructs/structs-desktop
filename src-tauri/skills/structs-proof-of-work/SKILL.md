@@ -1,7 +1,7 @@
 ---
 name: structs-proof-of-work
-description: "Structs proof of work: difficulty as a decay RANGE vs the leading-zero BAR, when a mine, refine, build or raid proof is worth starting, the planet-anchored ore clock (v0.21+), delegated hashing, the structs_hash commands, and MCP task status for proofs. Load when starting, waiting on or cancelling a proof, when proofs fail with work failure, or when tuning the hashing engine."
-chain: v0.23.0
+description: "Structs proof of work: the daily mine and refine steps (v0.24+), difficulty as a decay RANGE vs the leading-zero BAR for builds and raids, when a proof is worth starting, delegated hashing, the structs_hash commands, and MCP task status for proofs. Load when starting, waiting on or cancelling a proof, when proofs fail with work failure, or when tuning the hashing engine."
+chain: v0.24.0
 ---
 
 # Proof of work
@@ -10,67 +10,73 @@ Mining, refining, building and raiding each finish with a SHA-256 proof the
 app grinds locally (about 200M hashes/s on a GPU). The maths is in
 [difficulty.md](difficulty.md).
 
-## Two numbers called "difficulty"
+## Two kinds of work (v0.24+)
+
+| kind | cost | waiting |
+|---|---|---|
+| **MINE, REFINE** | the same all day: about 600 million hashes a step, a few seconds on a GPU | saves nothing, and a missed day loses the run |
+| **BUILD, RAID** | falls with age, over a range in blocks | makes it cheaper |
+
+## Mining and refining: one step a day
+
+- Each **player** has one mine step and one refine step per UTC day, however
+  many rigs they own. The day resets at 00:00 UTC.
+- A step: switch the rig on (it costs charge and holds the rig's power), prove
+  the step's hashes, and finishing it switches the rig **off** again. An
+  extractor or refinery that is off is normal: it is done for the day, or not
+  started.
+- **Three mine steps on consecutive days** take 1 ore from the planet. **Six
+  refine steps on consecutive days** turn 1 stored ore into 1 g of Alpha.
+- **Miss a day and the run starts over from step 1.** Finishing a run in
+  progress is worth more than starting a new one.
+- Mining needs ore left in the planet; refining needs stored ore. Neither can
+  be finished while the planet is raided.
+- The struct types still list mining and refining difficulties (14,000 and
+  28,000). They no longer price anything.
+
+The harvest loop does all of this. By hand: activate the rig, then
+`structs_action mine` or `refine`.
+
+## Builds and raids: two numbers called "difficulty"
 
 | name | what it is | example |
 |---|---|---|
-| **range** | how many blocks the puzzle takes to decay to trivial; fixed per kind | mine 14,000; refine 28,000; build: the struct type's build difficulty; raid: the target planet's live shield |
-| **bar** | leading zero hex digits the hash needs **right now** (1 to 64) | 64 at the anchor, falling to 1 when the age reaches the range |
+| **range** | how many blocks the puzzle takes to ease to trivial | build: the struct type's build difficulty; raid: from the target planet's live shield |
+| **bar** | leading zero hex digits the hash needs **right now** | 64 at the start, 1 once the age reaches the range |
 
-The bar falls as the anchor ages: `bar = 64 - max{k ≤ 63 : range^k ≤ age^63}`.
-At age = range the bar is 1. Every step down the bar is 16× less work.
-Never confuse the two: `structs_hash start`'s `difficulty_target` is the RANGE.
+Every step down the bar is 16× less work. The chain refuses a proof while the
+bar is still above 7: `first_legal_height` is the first block it will take one.
+Never confuse the two numbers.
 
-## When a proof is worth starting
-
-- **Waiting is cheaper than grinding.** One measured raid proof was difficulty
-  38 (ETA 32 min) fresh and difficulty 10 (ETA 8 min) twenty-five minutes later.
-- Mine and refine cycles do not expire. An old anchor is just a cheap proof;
-  completing it starts the next cycle automatically.
-- Let the harvest loop decide: it starts each proof once the bar has decayed to
-  its threshold (default 4, patient; about 10 harvests roughly 6 h after the
-  last cycle). See `structs-fleet-ops`.
+- **Waiting is cheaper than grinding** for a build or a raid.
 - Grind early only when time matters more than hashing: a raid window, a
   Command Ship rebuild (the planet stays raidable and the fleet grounded until
   that build proof lands), or a struct needed for defence.
 - `structs_intel {query:"forecast", args:{kinds:["mine","refine","build","raid"]}}`
   gives the first block height the chain will accept each one.
 
-## The ore clock lives on the planet (v0.21+)
-
-- One mining clock and one refining clock per **planet**
-  (`planetAttributes.blockStartOreMine` / `blockStartOreRefine`), shared by
-  every rig on it. The struct's own fields of the same name always read 0:
-  never trust them.
-- A cycle begins when the struct comes online. An anchor of 0 means no cycle:
-  re-activate the struct to start one.
-- Mining and refining **pause while the planet is raided**; the difficulty keeps
-  decaying, so the proof is cheaper afterwards.
-- Cross-check with the work record:
-  `structs_intel {query:"query", args:{type:"work", filter:{by:"player", value:"<player id>"}}}`
-  returns `block_start` and `difficulty_target` exactly as the chain holds them.
-
 ## Raid proofs
 
-The range is the target planet's **live** shield. Destroying shield structs
-lowers it (your proof gets easier); a defender who builds raises it, which
-would void a proof ground against the old value. The app re-tunes a running
-raid proof when the shield moves, keeping its progress. Re-read the work record
-before submitting by hand. See `structs-raid-ops`.
+The range follows the target planet's **live** shield (the first 200 above the
+base of 25 count three quarters; see [difficulty.md](difficulty.md)).
+Destroying shield structs lowers it (your proof gets easier); a defender who
+builds raises it, which would void a proof ground against the old value. The
+app re-tunes a running raid proof when the shield moves, keeping its progress.
+See `structs-raid-ops`.
 
 ## Commands
 
 - `structs_hash {command:"list"}`: every task plus the engine config.
 - `{command:"progress", task_id:"5-1386"}`: one task.
-- `{command:"start", task_id, task_type:"MINE"|"REFINE"|"BUILD"|"RAID", block_start?, difficulty_target?, target_id?}`:
-  `block_start`/`difficulty_target` are optional for MINE/REFINE (resolved from
-  the planet's ore clock and the struct type) and required for BUILD/RAID;
-  `target_id` is the planet for RAID. Usually prefer `structs_action mine/refine/build/raid`,
-  which start the proof for you.
+- `{command:"start", task_id, task_type:"MINE"|"REFINE"|"BUILD"|"RAID"}`: the
+  chain is asked for the open job, so there is nothing else to give. `task_id`
+  is the struct, or for RAID the raiding fleet. It is refused when no job is
+  open (a rig that is off, a step already done today). Usually prefer
+  `structs_action mine/refine/build/raid`, which start the proof for you.
 - `{command:"stop", task_id}`: cancel one task.
 - `{command:"config"}` reads the engine; with values it changes it:
-  `engine:"auto"|"cpu"|"gpu"`, `difficulty_start` (1 to 64: the bar a worker
-  waits for before grinding; lower waits longer for an easier proof),
+  `engine:"auto"|"cpu"|"gpu"`, `difficulty_start` (1 to 64: the bar a build or
+  raid waits for before grinding; lower waits longer for an easier proof),
   `max_concurrent` (1 to 64), `auto_tune` (adaptive tuner).
   `enabled:false` cancels every running task and needs `confirm:true`; change
   engine settings only when the player asked.
@@ -84,7 +90,7 @@ those actions or `complete_build`, `structs_hash start`, `structs_players raid`,
 and `structs_sequence`) return a task instead of a blocking reply:
 
 - Its status message shows what is happening now, for example
-  "Mining 5-1386: 41% · difficulty 7 · ETA 2h 10m on GPU".
+  "Building 5-1386: 41% · difficulty 7 · ETA 2h 10m on GPU".
 - Read the task's status rather than polling `structs_hash progress`.
 - **Cancelling the task stops the proof.** Cancelling is cooperative: a
   transaction already signed still lands, and the task ends with what really
@@ -123,11 +129,11 @@ Another player can submit your proofs, and you theirs:
 
 ## Troubleshooting
 
-- `work failure for input (…)`: the bar was not met at inclusion. Check the
-  range first (a raid proof ground against the wrong shield), then the anchor.
-  The block in the error is the chain's anchor, not ours.
+- `work failure`: the chain did not take the proof for the job open now. For a
+  raid, the shield moved; for a mine or refine, the day turned over or the
+  step was already done. Start it again: the job is read fresh.
 - Proofs solved but nothing landing: look at `structs_system {command:"tx"}`;
-  completions waiting to sign go stale only if the anchor moved.
+  a mine or refine step waiting to sign is lost at 00:00 UTC.
 - Hashing never starts: `structs_system {command:"status"}` and
   `{command:"watchdog"}`; check `structs_hash {command:"config"}` shows
   `enabled`.

@@ -7,12 +7,12 @@
 //!   throughput falls under 0.5× the 24h baseline the pool is oversubscribed
 //!   or the GPU is contended: step down (floor 2). After three consecutive
 //!   healthy checks (≥0.8×), step back up toward the user's configured cap.
-//!   Duration is 16× longer per difficulty digit, so a duration rule fought
+//!   Duration is up to 16× longer per difficulty digit, so a duration rule fought
 //!   the steering rule below (see `judge_throughput`).
-//! * **difficulty_start** — steered toward `log2(hashrate × ~1 block)`, i.e.
-//!   the highest difficulty a worker can expect to clear within roughly one
-//!   block of becoming grindable. Only moves when ≥2 off the ideal, one step
-//!   per pass, clamped to 8..=24.
+//! * **difficulty_start** — when a build starts. Steered toward the highest
+//!   difficulty a worker can expect to clear within a few seconds. Only moves
+//!   when ≥2 off the ideal, one step per pass. Raids and daily steps do not
+//!   wait for it.
 //!
 //! Adjustments touch the RUNTIME atomics only — the persisted `hash_config`
 //! stays the user's intent, so a restart returns to the configured values and
@@ -32,15 +32,12 @@ const RECENT_MS: f64 = 3_600_000.0;
 const HEALTHY_STREAK_TO_GROW: u32 = 3;
 /// Bounds.
 const MIN_CONCURRENT: u64 = 2;
-/// Difficulty is LEADING HEX ZEROS — 4 bits each — so these are hex digits:
-/// 4 = 16 bits (65k tries), 12 = 48 bits (2.8e14 tries, days on any GPU).
-/// They were 8..=24 with the ideal computed in BITS, which clamped every
-/// real GPU at 24 hex digits and walked `difficulty_start` up one notch per
-/// pass — measured 5 → 17 over 2026-09-04 — until every task ground at an
-/// impossible difficulty, solve times ballooned, and the concurrency rule
-/// below cut the pool to 2 workers with 487 tasks pending.
+/// Difficulty as the chain reports it: complete leading hex zeros, 4 bits
+/// each. 7 is the opening gate, so nothing ever asks for more; 4 (at most 19
+/// bits, half a million tries) is instant everywhere, so waiting longer than
+/// that buys nothing.
 const DIFF_MIN: u64 = 4;
-const DIFF_MAX: u64 = 12;
+const DIFF_MAX: u64 = 7;
 /// Need at least this many recent solves before trusting the stats.
 const MIN_SAMPLES: i64 = 5;
 /// Target solve horizon for difficulty_start: ~one block of grinding.
@@ -162,12 +159,14 @@ pub fn judge_throughput(recent: &EngineStats, baseline: &EngineStats) -> Through
     }
 }
 
-/// Expected seconds to clear `digits` hex digits at `rate` hashes/s.
+/// Seconds a proof is expected to take at `rate` hashes/s while the chain asks
+/// for `digits`: the hardest it can ask at that reading.
 pub fn expected_solve_secs(digits: u64, rate_hps: f64) -> f64 {
     if rate_hps <= 0.0 {
         return f64::INFINITY;
     }
-    16f64.powi(digits as i32) / rate_hps
+    let bits = crate::hasher::work::bits_at_difficulty(digits).min(crate::hasher::work::OPENING_BITS);
+    2f64.powi(bits as i32) / rate_hps
 }
 
 /// The per-task grind rate the tuner last measured (hashes/s), recent first
@@ -178,12 +177,6 @@ pub fn measured_rate() -> Option<f64> {
         .iter()
         .find_map(|k| sig.get(*k).and_then(|v| v.as_f64()))
         .filter(|r| *r > 0.0)
-}
-
-/// The hardest difficulty (hex digits) a worker at `rate` clears within
-/// `budget_secs` on average. Pure.
-pub fn affordable_difficulty(rate_hps: f64, budget_secs: f64) -> u64 {
-    (1..=DIFF_MAX).take_while(|d| expected_solve_secs(*d, rate_hps) <= budget_secs).last().unwrap_or(0)
 }
 
 /// The tuner's last reading, for `structs_system status` — so a
@@ -315,11 +308,10 @@ fn tune_pass() {
     }
 }
 
-/// The highest difficulty (hex digits) a worker at `rate` hashes/s clears in
-/// about one block: expected tries = 16^d, so d* = log2(rate × horizon) / 4.
+/// The highest difficulty a worker at `rate` hashes/s clears within the solve
+/// horizon.
 pub fn ideal_difficulty(rate_hps: f64) -> u64 {
-    let ideal = ((rate_hps * TARGET_SOLVE_SECS).log2() / 4.0).floor() as i64;
-    (ideal.max(DIFF_MIN as i64) as u64).min(DIFF_MAX)
+    (DIFF_MIN..=DIFF_MAX).rev().find(|d| expected_solve_secs(*d, rate_hps) <= TARGET_SOLVE_SECS).unwrap_or(DIFF_MIN)
 }
 
 #[cfg(test)]
@@ -386,26 +378,20 @@ mod tests {
     }
 
     #[test]
-    fn expected_solve_time_is_sixteen_fold_per_digit() {
+    fn expected_solve_time_stops_growing_at_the_opening_gate() {
         let r = 1.0e8;
-        assert!((expected_solve_secs(6, r) - 0.167).abs() < 0.01);
-        assert!((expected_solve_secs(7, r) - 2.68).abs() < 0.05);
-        assert!((expected_solve_secs(8, r) / expected_solve_secs(7, r) - 16.0).abs() < 1e-9);
+        assert!((expected_solve_secs(7, r) - 21.47).abs() < 0.1, "2^31 tries");
+        assert!((expected_solve_secs(7, r) / expected_solve_secs(6, r) - 16.0).abs() < 1e-9);
+        assert_eq!(expected_solve_secs(8, r), expected_solve_secs(7, r), "nothing asks for more than 31 bits");
         assert!(expected_solve_secs(7, 0.0).is_infinite());
     }
 
     #[test]
-    fn ideal_difficulty_is_in_hex_digits_a_gpu_can_clear_in_a_block() {
-        // 200M h/s × 6 s ≈ 1.2e9 tries → log2 ≈ 30.2 bits → 7 hex digits.
-        assert_eq!(ideal_difficulty(2.0e8), 7);
-        // An M1 at ~40M h/s → 2.4e8 tries → 27.8 bits → 6.
-        assert_eq!(ideal_difficulty(4.0e7), 6);
-        // A slow 10k h/s rig → 6e4 tries → 15.9 bits → 3, floored to DIFF_MIN.
-        assert_eq!(ideal_difficulty(1.0e4), DIFF_MIN);
-        // Nothing steers past 12 hex digits (48 bits): that is days, not a block.
+    fn ideal_difficulty_is_one_a_worker_clears_in_seconds() {
+        assert_eq!(ideal_difficulty(1.0e9), 7, "2^31 in about two seconds: start as soon as it opens");
+        assert_eq!(ideal_difficulty(1.0e8), 6);
+        assert_eq!(ideal_difficulty(1.0e7), 5);
+        assert_eq!(ideal_difficulty(1.0e4), DIFF_MIN, "a slow rig still starts at 4");
         assert_eq!(ideal_difficulty(1.0e15), DIFF_MAX);
-        // The old bits formula would have said 24 for the GPU — the value the
-        // tuner walked toward one notch per pass.
-        assert!(ideal_difficulty(2.0e8) < 24);
     }
 }

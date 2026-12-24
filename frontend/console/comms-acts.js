@@ -25,8 +25,8 @@
   /* One length of time for a rental, the cards' (hours and minutes), so a card and its ticket add up. */
   ES.lasts = (blocks, secs) => lasts(blocks, secs || blockSecs());
   ES.blockSecs = blockSecs;
-  /* An agreement's cost: capacity (mW) × blocks × rate (base units per mW per block), exact. */
-  ES.cost = (terms, blocks) => { try { return window.EnergyMath ? BigInt(window.EnergyMath.cost(terms.capacity, blocks, terms.rate)) : BigInt(String(terms.capacity)) * BigInt(blocks) * BigInt(String(terms.rate)); } catch (e) { return null; } };
+  /* An agreement's cost: capacity (mW) ÷ the mW one rate buys × blocks × rate, exact. */
+  ES.cost = (terms, blocks) => { try { return window.EnergyMath ? BigInt(window.EnergyMath.cost(terms.capacity, blocks, terms.rate, terms.rate_capacity)) : BigInt(String(terms.capacity)) * BigInt(blocks) * BigInt(String(terms.rate)) / BigInt(terms.rate_capacity || 1); } catch (e) { return null; } };
   ES.coin = (base, denom) => (base == null ? '—' : /^ualpha$/.test(String(denom || 'ualpha')) ? K.gramsWord(base) : String(base) + ' ' + K.up(String(denom || '')));
   ES.watts = text => { const m = /^\s*([\d.,]+)\s*(gw|mw|kw|w)?\s*$/i.exec(String(text || '')), n = m ? Number(m[1].replace(/,/g, '')) : NaN; return n > 0 ? Math.round(n * ({ gw: 1e12, mw: 1e9, kw: 1e6, w: 1e3 }[(m[2] || 'w').toLowerCase()])) : 0; };
   const unconfirmed = (r, done) => ({ message: r && r.state === 'unconfirmed' ? 'UNCONFIRMED · ' + (r.reason || '') : done });

@@ -11,14 +11,10 @@
 //! `notify_all`ed the whole herd awake just to re-park all but one.
 //!
 //! Now enqueue is threadless: a task waits in [`PENDING`] as a plain registry
-//! entry, and a pool of at most `max_concurrent` workers pops the easiest RIPE
-//! task (current difficulty ≤ `difficulty_start`, easiest-first — same policy
-//! the scheduler heap enforced) and runs the unchanged gpu/cpu worker body
-//! inline. Thread count is now O(cap), not O(queue).
+//! entry, and a pool of at most `max_concurrent` workers pops the next task
+//! that is DUE ([`TaskHandle::due`]) and runs the engine inline. Thread count
+//! is now O(cap), not O(queue).
 //!
-//! The legacy paths are deliberately kept as belt-and-braces guards rather
-//! than re-implemented: because the pool only picks ripe tasks, the decay-wait
-//! loop inside `run_gpu_hash`/`run_cpu_hash` exits on its first check, and
 //! `scheduler::admit` admits immediately (workers ≤ slots) while still
 //! enforcing the cap correctly if `max_concurrent` is lowered mid-grind.
 
@@ -28,7 +24,6 @@ use std::time::Duration;
 
 use tauri::AppHandle;
 
-use crate::hasher::difficulty::{calculate_difficulty, estimate_age, refresh_checkpoint};
 use crate::hasher::types::{now_millis, TaskHandle, TaskRegistry};
 
 /// Tasks enqueued but not yet picked by a worker. Order is irrelevant — the
@@ -52,11 +47,11 @@ static CTX: OnceLock<(AppHandle, Arc<TaskRegistry>)> = OnceLock::new();
 const IDLE_POLL_MS: u64 = 2000;
 
 /// How long, on average, an idle worker may spend on one task it takes
-/// before the task has decayed to `difficulty_start`.
+/// before the task is due.
 const EARLY_GRIND_SECS: f64 = 30.0;
 
 /// Workers currently grinding a task taken early. Kept below the cap so one
-/// worker is always free for work that is ripe at `difficulty_start`.
+/// worker is always free for work that is due.
 static EARLY_GRINDS: AtomicU64 = AtomicU64::new(0);
 
 fn pool_cap() -> u64 {
@@ -153,25 +148,28 @@ fn worker_loop() {
     }
 }
 
-/// Which pending task a free worker takes, by each task's current
-/// difficulty. Pure.
+/// Which pending task a free worker takes. Pure.
 ///
-/// Of the tasks at or under their own `start`, the kind that goes first
-/// (`pause::rank`), then the easiest, then the earliest: the ordinary rule.
-/// With none, and `early_ok`, the same among tasks at or under `ceiling`: the chain accepts any proof that meets the CURRENT difficulty,
-/// so a worker that would otherwise sit idle grinds it now instead of letting
-/// the task wait for the cheap threshold. Refining is the economy's
-/// bottleneck and its 28,000-block range takes ~4,000 blocks (~6 h) to decay
-/// from 7 to 5, so idle GPU time spent here is cycle time won. Returns the
-/// index and whether it was taken early.
-pub(crate) fn choose(waiting: &[Waiting], ceiling: Option<u64>, early_ok: bool) -> Option<(usize, bool)> {
+/// Of the tasks that are due, the kind that goes first (`pause::rank`), then
+/// the cheapest, then the earliest: the ordinary rule. With none, and
+/// `early_ok`, the same among tasks costing at most `ceiling` hashes: a worker
+/// that would otherwise sit idle grinds now instead of letting the task wait
+/// for its cheap threshold. The proof keeps, so nothing is lost by finding it
+/// before the chain will take it. Returns the index and whether it was taken
+/// early.
+pub(crate) fn choose(waiting: &[Waiting], ceiling: Option<f64>, early_ok: bool) -> Option<(usize, bool)> {
     let best = |ok: &dyn Fn(&Waiting) -> bool| {
-        waiting.iter().enumerate().filter(|(_, w)| ok(w)).min_by_key(|(i, w)| (w.rank, w.difficulty, *i)).map(|(i, _)| i)
+        waiting
+            .iter()
+            .enumerate()
+            .filter(|(_, w)| ok(w))
+            .min_by(|(i, a), (j, b)| a.rank.cmp(&b.rank).then(a.cost.total_cmp(&b.cost)).then(i.cmp(j)))
+            .map(|(i, _)| i)
     };
-    if let Some(i) = best(&|w| w.difficulty <= w.start) {
+    if let Some(i) = best(&|w| w.due) {
         return Some((i, false));
     }
-    ceiling.filter(|_| early_ok).and_then(|c| best(&|w| w.difficulty <= c)).map(|i| (i, true))
+    ceiling.filter(|_| early_ok).and_then(|c| best(&|w| w.cost <= c)).map(|i| (i, true))
 }
 
 /// One pending task as [`choose`] sees it.
@@ -179,18 +177,18 @@ pub(crate) fn choose(waiting: &[Waiting], ceiling: Option<u64>, early_ok: bool) 
 pub(crate) struct Waiting {
     /// Its kind's place in the order; 0 goes first.
     pub rank: usize,
-    /// Now, and the one it may start at.
-    pub difficulty: u64,
-    pub start: u64,
+    /// Hashes a proof costs on average, starting now.
+    pub cost: f64,
+    /// Whether it is meant to start by now ([`TaskHandle::due`]).
+    pub due: bool,
 }
 
 /// Pop the task a free worker should run (see [`choose`]), pruning entries
 /// cancelled or superseded while queued. Also refreshes each pending task's
 /// `block_current_estimated` so list/board ETAs stay live without a thread
 /// per task. Returns `None` when nothing is worth grinding yet, and whether
-/// the task was taken early (its `grind_at` is then set).
+/// the task was taken early.
 fn pop_ripest(registry: &Arc<TaskRegistry>) -> Option<(Arc<TaskHandle>, bool)> {
-    let now_ms = now_millis();
     let mut pending = PENDING.lock().unwrap();
 
     // Same ptr-eq guard as reap_self: a task restarted for the same struct
@@ -203,42 +201,20 @@ fn pop_ripest(registry: &Arc<TaskRegistry>) -> Option<(Arc<TaskHandle>, bool)> {
                 .is_some_and(|e| Arc::ptr_eq(e.value(), h))
     });
 
-    let mut waiting = Vec::with_capacity(pending.len());
-    for h in pending.iter() {
-        // The SAME ripeness the worker will compute a moment later: refresh
-        // the checkpoint from the live height first. Without this the pool
-        // extrapolated from the checkpoint stamped at enqueue, and blocks run
-        // 5.30 s, not the assumed 5.28 s — 0.4 % — so a task pending for
-        // hours was judged ~30 blocks older than it was, popped a couple of
-        // minutes early, and the worker (which DOES refresh) found it unripe
-        // and slept it out in 10-second steps holding a pool slot. That was
-        // a third of all "solves" over 10 s on 2026-09-05 with a healthy
-        // GPU, and the tuner read those sleeps as degradation and removed
-        // workers.
-        let (age, block_est) = {
-            let mut progress = h.progress.lock().unwrap();
-            let (cp, cpt) = refresh_checkpoint(
-                progress.block_checkpoint,
-                progress.block_checkpoint_time_ms,
-                now_ms,
-            );
-            progress.block_checkpoint = cp;
-            progress.block_checkpoint_time_ms = cpt;
-            estimate_age(h.params.block_start, cp, cpt, now_ms)
-        };
-        let difficulty = calculate_difficulty(age, h.params.difficulty_target);
-        {
-            let mut progress = h.progress.lock().unwrap();
-            progress.block_current_estimated = block_est;
-        }
-        waiting.push(Waiting { rank: super::pause::rank(h.params.task_type.as_deref()), difficulty, start: h.start_difficulty() });
-    }
-    let ceiling = crate::hasher::tuner::measured_rate().map(|r| crate::hasher::tuner::affordable_difficulty(r, EARLY_GRIND_SECS));
+    let waiting: Vec<Waiting> = pending
+        .iter()
+        .map(|h| {
+            let (due, cost) = h.due(h.observe_height());
+            Waiting { rank: super::pause::rank(h.params.task_type.as_deref()), cost, due }
+        })
+        .collect();
+    let ceiling = crate::hasher::tuner::measured_rate().map(|r| r * EARLY_GRIND_SECS);
     let early_ok = EARLY_GRINDS.load(Ordering::SeqCst) + 1 < pool_cap();
     let (i, early) = choose(&waiting, ceiling, early_ok)?;
-    let handle = pending.swap_remove(i);
+    // `remove`, not `swap_remove`: equal work goes in the order it was asked for.
+    let handle = pending.remove(i);
     if early {
-        handle.grind_at.store(waiting[i].difficulty, Ordering::Relaxed);
+        handle.early.store(true, Ordering::Relaxed);
         EARLY_GRINDS.fetch_add(1, Ordering::SeqCst);
     }
     Some((handle, early))
@@ -304,18 +280,17 @@ pub(crate) static TEST_LOCK: Mutex<()> = Mutex::new(());
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hasher::types::{TaskParams, TaskRegistry};
+    use crate::hasher::types::{fixtures, TaskParams, TaskProgress, TaskRegistry};
+    use crate::hasher::work;
+    use crate::mcp::types::TaskType;
 
-    /// Enqueue a task whose current block age is exactly `age` — with
-    /// difficulty_target 10_000, age 10_000 → difficulty 1 (ripe), age 4_000
-    /// → difficulty 8 (ripe, harder — exactly DIFFICULTY_START), age 10 →
-    /// difficulty 49 (unripe).
+    /// Enqueue a build of range 700 that is `age` blocks old and may start at
+    /// difficulty 4.
     fn task(registry: &Arc<TaskRegistry>, id: &str, age: u64) -> Arc<TaskHandle> {
-        let block_start = 100;
-        let mut params = TaskParams::for_ore(id, "MINE", block_start, 10_000);
-        params.block_checkpoint = block_start + age;
+        let mut params = TaskParams { difficulty_start: Some(4), ..fixtures::timed(TaskType::Build, id, 100, 700) };
+        params.block_checkpoint = 100 + age;
         params.block_checkpoint_time = now_millis();
-        let handle = Arc::new(TaskHandle::new(params));
+        let handle = Arc::new(TaskHandle::new(params).unwrap());
         registry.tasks.insert(id.to_string(), handle.clone());
         PENDING.lock().unwrap().push(handle.clone());
         handle
@@ -326,46 +301,20 @@ mod tests {
     }
 
     #[test]
-    fn pop_prefers_easiest_ripe_and_skips_unripe() {
+    fn pop_prefers_the_cheapest_due_task_and_leaves_the_rest() {
         let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let _head = crate::game_state::HEAD_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let registry = Arc::new(TaskRegistry::new());
         drain_pending();
-        task(&registry, "t-easy", 10_000); // difficulty 1
-        task(&registry, "t-hard", 4_000); // difficulty 8 == DIFFICULTY_START, still ripe
-        task(&registry, "t-unripe", 10); // difficulty 49 > DIFFICULTY_START
+        let due = work::age_for_bits(700, work::bits_at_difficulty(4)).unwrap();
+        task(&registry, "t-hard", due);
+        task(&registry, "t-easy", 700);
+        task(&registry, "t-unripe", 10);
 
-        let (first, _) = pop_ripest(&registry).expect("easiest ripe task pops first");
-        assert_eq!(first.params.object_id, "t-easy");
-        let (second, _) = pop_ripest(&registry).expect("next ripe task pops second");
-        assert_eq!(second.params.object_id, "t-hard");
-        // Only the unripe task remains; it must NOT pop.
-        assert!(pop_ripest(&registry).is_none());
+        assert_eq!(pop_ripest(&registry).expect("the cheapest goes first").0.params.object_id, "t-easy");
+        assert_eq!(pop_ripest(&registry).expect("then the next one due").0.params.object_id, "t-hard");
+        assert!(pop_ripest(&registry).is_none(), "the young build waits");
         assert_eq!(pending_len(), 1);
-        drain_pending();
-    }
-
-    /// The ripeness scan must judge age from the SAME refreshed checkpoint
-    /// the worker uses, so a task the pool pops is one the worker will grind
-    /// immediately rather than sleep on. Here a pending task's checkpoint is
-    /// stale (stamped long ago); the scan writes the refreshed checkpoint
-    /// back, exactly as the worker's own wait loop does.
-    #[test]
-    fn pop_refreshes_the_checkpoint_it_judges_ripeness_from() {
-        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let _head = crate::game_state::HEAD_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let registry = Arc::new(TaskRegistry::new());
-        drain_pending();
-        let h = task(&registry, "5-77", 100_000);
-        let before = h.progress.lock().unwrap().block_checkpoint;
-        let _ = pop_ripest(&registry);
-        let p = h.progress.lock().unwrap();
-        // refresh_checkpoint keeps the checkpoint unless the live height is
-        // ahead of it; with no live height in tests the pair is unchanged,
-        // and the pop path stores whatever refresh returned.
-        let (cp, _) = refresh_checkpoint(before, p.block_checkpoint_time_ms, now_millis());
-        assert_eq!(p.block_checkpoint, cp);
-        drop(p);
         drain_pending();
     }
 
@@ -375,22 +324,17 @@ mod tests {
         let _head = crate::game_state::HEAD_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let registry = Arc::new(TaskRegistry::new());
         drain_pending();
-        let cancelled = task(&registry, "t-cancel", 10_000);
+        let cancelled = task(&registry, "t-cancel", 700);
         cancelled.cancel.store(true, Ordering::SeqCst);
         // Superseded: registry now holds a DIFFERENT handle for the same pid.
-        let stale = task(&registry, "t-super", 10_000);
-        let fresh = Arc::new(TaskHandle::new(TaskParams::for_ore("t-super", "MINE", 100, 10_000)));
+        let stale = task(&registry, "t-super", 700);
+        let fresh = Arc::new(TaskHandle::new(fixtures::timed(TaskType::Build, "t-super", 100, 700)).unwrap());
         registry.tasks.insert("t-super".to_string(), fresh);
         assert!(!Arc::ptr_eq(registry.tasks.get("t-super").unwrap().value(), &stale));
 
         assert!(pop_ripest(&registry).is_none());
         assert_eq!(pending_len(), 0, "cancelled + superseded entries pruned");
     }
-}
-#[cfg(test)]
-mod work_start_tests {
-    use super::*;
-    use crate::hasher::types::{TaskParams, TaskProgress};
 
     /// A task's duration must measure the SOLVE, not the queue wait. Stamping
     /// only at construction is what let a deep queue convince the tuner to
@@ -398,52 +342,30 @@ mod work_start_tests {
     /// MIN_CONCURRENT with a configured cap four times higher.
     #[test]
     fn work_start_is_unset_until_a_worker_picks_the_task_up() {
-        let p = TaskProgress::from_params(&TaskParams::for_ore("5-1", "REFINE", 0, 1));
-        assert!(
-            p.work_start_time_ms.is_none(),
-            "a queued task has not started work yet"
-        );
+        let p = TaskProgress::from_params(&fixtures::daily("5-1", 1));
+        assert!(p.work_start_time_ms.is_none(), "a queued task has not started work yet");
         assert!(p.process_start_time_ms > 0.0, "creation time is still stamped");
     }
 
-    #[test]
-    fn a_free_worker_takes_ripe_work_first_then_the_easiest_affordable() {
-        let choose = |d: &[u64], start: u64, ceiling, early| {
-            let w: Vec<Waiting> = d.iter().map(|d| Waiting { rank: 0, difficulty: *d, start }).collect();
-            choose(&w, ceiling, early)
-        };
-        // Ripe at start 5 wins, earliest on ties.
-        assert_eq!(choose(&[7, 5, 3, 3], 5, Some(7), true), Some((2, false)));
-        // Nothing ripe: the easiest task the GPU can afford, taken early.
-        assert_eq!(choose(&[8, 7, 9], 5, Some(7), true), Some((1, true)));
-        // Too hard for the budget, no measured rate, or no spare worker: wait.
-        assert_eq!(choose(&[8, 9], 5, Some(7), true), None);
-        assert_eq!(choose(&[7], 5, None, true), None);
-        assert_eq!(choose(&[7], 5, Some(7), false), None);
-        // A ceiling at or under start adds nothing.
-        assert_eq!(choose(&[6], 5, Some(5), true), None);
-        assert_eq!(choose(&[], 5, Some(7), true), None);
+    fn w(rank: usize, cost: f64, due: bool) -> Waiting {
+        Waiting { rank, cost, due }
     }
 
     #[test]
-    fn a_raid_goes_before_easier_work_and_each_task_waits_for_its_own_level() {
-        let w = |rank, difficulty, start| Waiting { rank, difficulty, start };
-        // A ripe raid before an easier mine.
-        assert_eq!(choose(&[w(1, 1, 5), w(0, 5, 5)], None, true), Some((1, false)));
-        // An unripe raid does not hold the ripe mine up.
-        assert_eq!(choose(&[w(1, 5, 5), w(0, 9, 5)], Some(7), true), Some((0, false)));
-        // Refining told to start at 7 starts at 7; mining still waits for 4.
-        assert_eq!(choose(&[w(1, 6, 4), w(1, 7, 7)], None, false), Some((1, false)));
+    fn a_free_worker_takes_due_work_first_then_the_cheapest_it_can_afford() {
+        let (c, big) = (1e6, 1e10);
+        assert_eq!(choose(&[w(0, big, false), w(0, 5e5, true), w(0, 1e5, true), w(0, 1e5, true)], Some(c), true), Some((2, false)), "earliest on ties");
+        assert_eq!(choose(&[w(0, 9e5, false), w(0, 2e5, false), w(0, big, false)], Some(c), true), Some((1, true)));
+        // Too dear for the budget, no measured rate, or no spare worker: wait.
+        assert_eq!(choose(&[w(0, big, false)], Some(c), true), None);
+        assert_eq!(choose(&[w(0, 1.0, false)], None, true), None);
+        assert_eq!(choose(&[w(0, 1.0, false)], Some(c), false), None);
+        assert_eq!(choose(&[], Some(c), true), None);
     }
 
     #[test]
-    fn affordable_difficulty_follows_the_measured_rate() {
-        use crate::hasher::tuner::affordable_difficulty;
-        // 20 MH/s: 16^7 = 268M tries ≈ 13 s fits 30 s; 16^8 ≈ 215 s does not.
-        assert_eq!(affordable_difficulty(2.0e7, 30.0), 7);
-        assert_eq!(affordable_difficulty(2.0e8, 30.0), 8, "16^8 / 2e8 = 21 s fits; 16^9 does not");
-        assert_eq!(affordable_difficulty(2.0e8, 20.0), 7);
-        assert_eq!(affordable_difficulty(1.0, 30.0), 1);
-        assert_eq!(affordable_difficulty(0.0, 30.0), 0);
+    fn a_raid_goes_before_cheaper_work_and_does_not_hold_it_up() {
+        assert_eq!(choose(&[w(1, 10.0, true), w(0, 1e9, true)], None, true), Some((1, false)));
+        assert_eq!(choose(&[w(1, 1e6, true), w(0, 1e12, false)], Some(1e6), true), Some((0, false)));
     }
 }

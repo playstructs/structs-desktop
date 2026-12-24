@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::sync::RwLock;
 
 /// Synced subset of the webapp's gameState, pushed from JS to Rust periodically.
-/// The MCP server reads this to auto-fill parameters like block_start and difficulty_target.
+/// The MCP server reads this to auto-fill parameters like block_start.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct GameStateSync {
     pub current_block_height: u64,
@@ -123,19 +123,6 @@ impl GameStateSync {
                 | "planetary defense cannon"
                 | "jamming satellite"
         )
-    }
-
-    /// Get the difficulty target for a given struct and task type.
-    pub fn get_difficulty_for_struct(&self, struct_id: &str, task_type: &str) -> Option<u64> {
-        let struct_info = self.structs.get(struct_id)?;
-        let struct_type = self.struct_types.get(&struct_info.struct_type_id.to_string())?;
-        use crate::mcp::types::TaskType;
-        match TaskType::parse(task_type)? {
-            TaskType::Build => Some(struct_type.build_difficulty),
-            TaskType::Mine => Some(struct_type.ore_mining_difficulty),
-            TaskType::Refine => Some(struct_type.ore_refining_difficulty),
-            TaskType::Raid => None,
-        }
     }
 
     /// Get struct type name for a given struct
@@ -772,65 +759,12 @@ pub async fn notify_hash_complete(
             }
         }
 
-        // Anchor the proof on the PLANET's shared refine clock, read fresh from
-        // the chain. The current block height is NOT a valid anchor — the prefix
-        // is {structId}REFINE{blockStartOreRefine}NONCE and the chain rejects
-        // anything else. Since chain v0.21.0 that clock belongs to the planet,
-        // not the refinery, whose own field now permanently reads 0 (mirrors
-        // tools::action::action_refine).
+        // A refinery's step is open only while it is switched on; the chain says
+        // which, and what to hash.
         let client = crate::mcp::cosmos_client::CosmosClient::new();
-        let planet_id = match client.entity("struct", &req.struct_id).await {
-            // A planetary rig's locationId IS its planet id.
-            Ok(v) => v
-                .get("Struct")
-                .and_then(|s| s.get("locationId"))
-                .and_then(|l| l.as_str())
-                .map(str::to_string),
-            Err(e) => {
-                eprintln!(
-                    "[Structs Auto] auto_refine lookup failed for {}: {}",
-                    req.struct_id, e
-                );
-                return Ok(());
-            }
-        };
-        let Some(planet_id) = planet_id else {
-            eprintln!(
-                "[Structs Auto] auto_refine skipped {} — no planet location",
-                req.struct_id
-            );
-            return Ok(());
-        };
-        let block_height = match client.entity("planet", &planet_id).await {
-            Ok(p) => crate::mcp::loop_util::planet_ore_anchor(Some(&p), crate::mcp::types::TaskType::Refine),
-            Err(e) => {
-                eprintln!(
-                    "[Structs Auto] auto_refine planet lookup failed for {}: {}",
-                    planet_id, e
-                );
-                return Ok(());
-            }
-        };
-        if block_height == 0 {
-            eprintln!(
-                "[Structs Auto] auto_refine skipped {} — planet {} has no refine clock running",
-                req.struct_id, planet_id
-            );
-            return Ok(());
-        }
-
-        let params = crate::hasher::types::TaskParams::for_ore(
-            &req.struct_id,
-            "REFINE",
-            block_height,
-            req.difficulty_target,
-        );
-        match crate::hasher::start_hash_task_core(params, app_handle.clone(), registry.inner()) {
-            Ok(()) => eprintln!(
-                "[Structs Auto] auto_refine started REFINE on {} (difficulty {}, block {})",
-                req.struct_id, req.difficulty_target, block_height
-            ),
-            Err(e) => eprintln!("[Structs Auto] auto_refine failed to start: {}", e),
+        match crate::hasher::start_job(&app_handle, registry.inner(), &client, crate::mcp::types::TaskType::Refine, &req.struct_id, None).await {
+            Ok(_) => eprintln!("[Structs Auto] auto_refine started REFINE on {}", req.struct_id),
+            Err(e) => eprintln!("[Structs Auto] auto_refine skipped {}: {}", req.struct_id, e),
         }
     }
 

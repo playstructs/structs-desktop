@@ -224,7 +224,7 @@ check('…and every argument matches its parameter name',
     // 2B · 2C
     'mcp_protect', 'mcp_protect_set', 'mcp_contest',
     // 5I
-    'mcp_harvest_waves', 'mcp_alpha_stores',
+    'mcp_alpha_stores',
     // 6A · 6B · 6C
     'mcp_diplomacy', 'mcp_raid_room', 'mcp_raid_room_beats_set',
     'mcp_harm', 'mcp_erasures', 'mcp_service_record', 'mcp_rival', 'mcp_chronicle',
@@ -251,7 +251,6 @@ check('…and every argument matches its parameter name',
     viz_day: 'the day chart (net ore and Alpha): ' + RETIRED,
     viz_flow: 'the lifecycle flow chart: ' + RETIRED,
     viz_pulse: 'the proof pulse chart: ' + RETIRED,
-    mcp_harvest_waves: 'harvest waves: ' + RETIRED,
     mcp_chronicle: 'a guild\'s chronicle: ' + RETIRED,
     mcp_doctrine_save: 'editing a Doctrine rule (Armada ▸ Orders ▸ Doctrine reads and restores versions): ' + RETIRED,
     mcp_doctrine_undo: 'undoing a Doctrine version: ' + RETIRED,
@@ -301,7 +300,7 @@ check('…and every argument matches its parameter name',
       }
     }
   }
-  check('the list is the r24 set (' + R24.length + ' commands; D5 added By us, G11 replicant work)', R24.length === 49, String(R24.length));
+  check('the list is the r24 set (' + R24.length + ' commands; D5 added By us, G11 replicant work, chain v0.24 ended harvest waves)', R24.length === 48, String(R24.length));
   check('every r24 command exists in Rust', missing.length === 0, missing.join(', '));
   check('…is registered in generate_handler!', unregistered.length === 0, unregistered.join(', '));
   check('…runs off the main thread', onMain.length === 0, onMain.join(', '));

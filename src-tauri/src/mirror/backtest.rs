@@ -8,20 +8,16 @@
 //!
 //! Two things are measured:
 //!
-//! * **The clock rule.** Every mine restarts the planet's mine clock at its
-//!   inclusion height (`OreMinePlanet`). So if ore left the ground the clock
-//!   must now read a height after `from` and no later than `to`; if none did
-//!   (and no raid paused it) the clock must not have moved. A violation means
-//!   the mirror's model of the clock is wrong.
-//! * **Calibration.** Mines projected at the configured aim versus mines that
-//!   happened. The rules put no ceiling on speed — a higher aim ripens sooner
-//!   — so this is not a bound: the gap is hashing, queueing and inclusion
-//!   time, plus any pause.
+//! * **The rule.** An ore takes three daily steps, so the ore that left the
+//!   ground can never exceed one, plus one for every three days since. More
+//!   means the mirror's model of a day is wrong.
+//! * **Calibration.** Mines projected with no day missed versus mines that
+//!   happened: the gap is days missed, raids and idle rigs.
 
 use serde::Serialize;
 use serde_json::{json, Value};
 
-use super::project::project;
+use super::project::{project, Pace};
 use super::world::World;
 use crate::mcp::perception::{Snapshot, GRID_ATTRS, PLANET_ATTRS, STRUCT_ATTRS};
 
@@ -95,51 +91,33 @@ pub struct Backtest {
     pub buried_now: u64,
     /// Ore that left the ground between the two heights.
     pub actual_mines: u64,
-    /// Mines by `to` projected at the configured aim.
-    pub at_aim: u64,
-    pub aim: u64,
-    pub clock_then: u64,
-    pub clock_now: u64,
-    /// The mine clock agrees with the mines (see the module doc). `None` = a
-    /// raid touched the planet in between, which shifts the clock.
-    pub clock_rule_held: Option<bool>,
+    /// Mines by `to` with no day missed, from a run just begun.
+    pub projected: u64,
+    /// The most the rules allow, had the first run been one step from done.
+    pub possible: u64,
+    pub rule_held: bool,
 }
 
-/// The planet as it stands now: buried ore, mine clock, raid clocks.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Now {
-    pub buried: u64,
-    pub mine_clock: u64,
-    pub raid_seen: bool,
-}
-
-/// Compare a projection-from-the-past with the present. Pure.
-pub fn compare(world_then: &World, player: &str, planet: &str, from: u64, to: u64, now: Now, aim: u64) -> Option<Backtest> {
-    let set = project(world_then, from, player, aim)?;
-    let p = world_then.planets.get(planet)?;
-    let buried_then = p.buried_ore.unwrap_or(0);
-    let actual = buried_then.saturating_sub(now.buried);
-    let raided = now.raid_seen || p.raid_start != 0 || p.raider_arrived != 0;
-    let clock_rule_held = (!raided).then(|| {
-        if actual > 0 {
-            now.mine_clock > from && now.mine_clock <= to
-        } else {
-            now.mine_clock == p.mine_start
-        }
-    });
+/// Compare a projection-from-the-past with the ore buried now. Pure.
+pub fn compare(world_then: &World, player: &str, planet: &str, from: u64, to: u64, buried_now: u64, pace: Pace) -> Option<Backtest> {
+    let run = project(world_then, from, player, pace)?;
+    let buried_then = world_then.planets.get(planet)?.buried_ore.unwrap_or(0);
+    let actual = buried_then.saturating_sub(buried_now);
+    // Days touched, counting both ends: a window can straddle one more
+    // midnight than its length suggests.
+    let days = to.saturating_sub(from) / pace.blocks_per_day.max(1) + 2;
+    let possible = 1 + (days - 1) / pace.mine_steps.max(1) as u64;
     Some(Backtest {
         player: player.to_string(),
         planet: planet.to_string(),
         from,
         to,
         buried_then,
-        buried_now: now.buried,
+        buried_now,
         actual_mines: actual,
-        at_aim: set.mine_heights.iter().filter(|h| **h <= to).count() as u64,
-        aim,
-        clock_then: p.mine_start,
-        clock_now: now.mine_clock,
-        clock_rule_held,
+        projected: run.mine_heights.iter().filter(|h| **h <= to).count() as u64,
+        possible,
+        rule_held: actual <= possible,
     })
 }
 
@@ -152,7 +130,6 @@ pub async fn run(
     client: &crate::mcp::cosmos_client::CosmosClient,
     player: &str,
     blocks_back: u64,
-    aim: u64,
     types: std::collections::HashMap<String, super::world::TypeRules>,
 ) -> Result<Backtest, String> {
     let latest = crate::mcp::perception::latest_block_height(&client.lcd_get("/cosmos/base/tendermint/v1beta1/blocks/latest").await?)
@@ -178,14 +155,8 @@ pub async fn run(
     let snap = snapshot_from_entities(from, &p, Some(&planet), fleet.as_ref(), &structs);
     let world = World::from_snapshot(&snap, types, "pinned history", Some(&[player.to_string()]));
     let now = entity_at(client, "planet", &planet_id, to).await?;
-    let n = |v: Option<&Value>| crate::mcp::types::numeric_u64(v).unwrap_or(0);
-    let pa = now.get("planetAttributes");
-    let state = Now {
-        buried: n(now.get("gridAttributes").and_then(|g| g.get("ore"))),
-        mine_clock: n(pa.and_then(|a| a.get("blockStartOreMine"))),
-        raid_seen: n(pa.and_then(|a| a.get("blockStartRaid"))) != 0 || n(pa.and_then(|a| a.get("blockRaiderArrived"))) != 0,
-    };
-    compare(&world, player, &planet_id, from, to, state, aim).ok_or_else(|| format!("{player}'s planet {planet_id} could not be projected (no rigs at {from}?)"))
+    let buried_now = crate::mcp::types::numeric_u64(now.get("gridAttributes").and_then(|g| g.get("ore"))).unwrap_or(0);
+    compare(&world, player, &planet_id, from, to, buried_now, Pace::live()).ok_or_else(|| format!("{player}'s planet {planet_id} could not be projected (no rigs at {from}?)"))
 }
 
 // ── r24 D4: a recorded fight's planet, at its height, for SimRaid ────────────
@@ -412,27 +383,15 @@ mod tests {
         assert_eq!(w.provenance.as_ref().map(|p| p.pinned), Some(true));
     }
 
-    #[test]
-    fn a_mine_moves_the_clock_into_the_window() {
-        let b = compare(&world_then(), "1-1", "2-1", 1_000, 1_250, Now { buried: 2, mine_clock: 1_120, raid_seen: false }, 1).unwrap();
-        assert_eq!((b.actual_mines, b.at_aim), (1, 2), "aim 1 at range 100: one every 100 blocks");
-        assert_eq!(b.clock_rule_held, Some(true));
-    }
+    const PACE: Pace = Pace { blocks_per_day: 1_000, mine_steps: 3, refine_steps: 6 };
 
     #[test]
-    fn ore_gone_with_the_clock_unmoved_breaks_the_rule() {
-        let b = compare(&world_then(), "1-1", "2-1", 1_000, 1_250, Now { buried: 2, mine_clock: 1_000, raid_seen: false }, 1).unwrap();
-        assert_eq!(b.clock_rule_held, Some(false));
-    }
-
-    #[test]
-    fn no_mine_means_no_clock_movement() {
-        let ok = compare(&world_then(), "1-1", "2-1", 1_000, 1_250, Now { buried: 3, mine_clock: 1_000, raid_seen: false }, 1).unwrap();
-        assert_eq!(ok.clock_rule_held, Some(true));
-        let moved = compare(&world_then(), "1-1", "2-1", 1_000, 1_250, Now { buried: 3, mine_clock: 1_200, raid_seen: false }, 1).unwrap();
-        assert_eq!(moved.clock_rule_held, Some(false));
-        let raided = compare(&world_then(), "1-1", "2-1", 1_000, 1_250, Now { buried: 3, mine_clock: 1_200, raid_seen: true }, 1).unwrap();
-        assert_eq!(raided.clock_rule_held, None, "a raid shifts the clock: not judged");
+    fn an_ore_every_three_days_is_what_the_rules_allow() {
+        let after = |to, buried| compare(&world_then(), "1-1", "2-1", 1_000, to, buried, PACE).unwrap();
+        let b = after(7_000, 1);
+        assert_eq!((b.actual_mines, b.projected, b.rule_held), (2, 2, true));
+        assert!(!after(1_500, 1).rule_held, "two ore in half a day is not this chain");
+        assert!(after(1_500, 2).rule_held, "one can fall due the first day: the run may have been under way");
     }
 
     /// r24 D4: Vesk's planet at 2,399,190 as SimRaid reads it: his fleet
@@ -484,8 +443,8 @@ mod tests {
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
             for p in players {
-                match run(&client, &p, back, 8, types.clone()).await {
-                    Ok(b) => println!("{p}: {} buried → {} now: {} mined (aim 8 projected {}); clock {} → {}: {:?}", b.buried_then, b.buried_now, b.actual_mines, b.at_aim, b.clock_then, b.clock_now, b.clock_rule_held),
+                match run(&client, &p, back, types.clone()).await {
+                    Ok(b) => println!("{p}: {} buried → {} now: {} mined (projected {}, possible {}): {}", b.buried_then, b.buried_now, b.actual_mines, b.projected, b.possible, b.rule_held),
                     Err(e) => println!("{p}: {e}"),
                 }
             }

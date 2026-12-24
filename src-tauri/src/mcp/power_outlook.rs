@@ -487,7 +487,11 @@ fn station_events(net: &Net, station: &str, ends: &[(String, f64, String)], rows
 /// synced catalogue holds both in mW (`GameStateSync::into_milliwatts`), as
 /// does every load and capacity they are weighed against here.
 fn build_trades(types: &HashMap<String, crate::game_state::StructTypeInfo>) -> HashMap<String, (f64, f64)> {
-    types.values().filter_map(|ty| Some((ty.name.clone(), (ty.build_draw? as f64, ty.passive_draw?)))).collect()
+    types
+        .values()
+        // An extractor or refinery is built switched off (chain v0.24.0).
+        .filter_map(|ty| Some((ty.name.clone(), (ty.build_draw? as f64, if ty.ore_mining_difficulty + ty.ore_refining_difficulty > 0 { 0.0 } else { ty.passive_draw? }))))
+        .collect()
 }
 
 /// Your builds that will finish today: each trades its build draw for its

@@ -1,7 +1,7 @@
 ---
 name: structs-raid-ops
 description: "The Structs raid playbook for attack and defence: what makes a planet raidable, the siege (kill the Command Ship to open the window), one raid per planet, the ~4-minute response window, the raid proof, voided raids, sending a raider with structs_players raid, the autoraid and autoresponse loops, postures and the Patrol Order, and rallying the guild (rally, answers, the raid claim). Load when planning or running a raid, when our planet or a guild-mate's is raided, or when checking threats."
-chain: v0.23.0
+chain: v0.24.0
 ---
 
 # Raid operations
@@ -41,7 +41,7 @@ window by killing the defender's Command Ship. Sequence:
 3. Start the raid proof the moment the clock arms:
    `structs_action {action:"raid", args:{target_id:"<planet id>"}}` (primary) or
    `act {action:"raid", args:{fleet_id?, target_id}}` (virtual player). Its
-   difficulty decays over a range equal to the planet's **live** shield; every
+   difficulty decays over a range set by the planet's **live** shield; every
    shield struct you destroy shortens it, every one the defender builds
    lengthens it (the app re-tunes the running proof).
 4. On success (`raidSuccessful`) the ore moves and the fleet flies home.

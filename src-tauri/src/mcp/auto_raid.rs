@@ -587,15 +587,12 @@ pub fn active_expeditions() -> Vec<Expedition> {
 // ───────────────────────────── pure scoring ─────────────────────────────────
 
 /// Blocks until a raid proof against a planet with `shield` decays to
-/// `difficulty`. The chain's decay is
-/// `difficulty = 64 − floor(log10(age)/log10(range) × 63)` with `range` = the
-/// planet's `planetaryShield`, so the inverse is `age = shield^((64−d)/63)`.
-/// A shield of 125 therefore reaches difficulty 1 at age 125 blocks, which is
-/// exactly what the docs state.
+/// `difficulty` leading zeros: the chain's own integer rule
+/// (`hasher::work`), over the range the live shield is worth. Shield 125 is a
+/// range of 100, so its last step down is at age 95.
 pub fn raid_ready_blocks(shield: u64, difficulty: u64) -> f64 {
-    let range = shield.max(2) as f64; // log10(1) = 0 would divide by zero
-    let d = difficulty.clamp(1, 64) as f64;
-    range.powf((64.0 - d) / 63.0)
+    use crate::hasher::work;
+    work::age_for_bits(work::raid_range(shield).max(2), work::bits_at_difficulty(difficulty.max(1))).unwrap_or(0) as f64
 }
 
 /// The same figure in wall-clock minutes.
@@ -2890,9 +2887,7 @@ async fn supervise(
                     );
                 }
                 if abort.is_none() && !ex.hashing {
-                    let target =
-                        raid_difficulty_target(client, &ex.raider_player, &ex.fleet_id, shield).await;
-                    match start_raid_proof(app, &ex, clock, target).await {
+                    match start_raid_proof(app, client, &ex).await {
                         Ok(()) => {
                             ex.hashing = true;
                             ex.proof_ended_ms = None;
@@ -3521,88 +3516,29 @@ fn proof_running(app: &tauri::AppHandle, fleet_id: &str) -> bool {
     app.try_state::<Arc<TaskRegistry>>()
         .map(|r| r.tasks.contains_key(fleet_id))
         .unwrap_or(false)
-}
-
-/// The raid proof's `difficulty_target`, straight from the chain.
-///
-/// This is the DECAY RANGE, not a difficulty: the required difficulty is
-/// `64 − floor(log10(age)/log10(range) × 63)`, the same slot `MINE_TARGET` /
-/// `REFINE_TARGET` (14_000 / 28_000) fill. The chain publishes the raid's value
-/// on a `work` record, which is where the game's own client reads it
-/// (`TaskStateFactory.initTaskFromWork`) — so read it rather than derive it.
-///
-/// The value is **live, not frozen at arm time** — a claim that stood in this
-/// comment for weeks and is exactly backwards. Verified 2026-08-07 by
-/// destroying one Orbital Shield Generator mid-raid: the chain's RAID `work`
-/// record went 238 → 213, precisely that struct's −25 contribution. It has to
-/// be live, or `shield_grind_round` thirty lines above — which spends shots on
-/// the defender's shield structs specifically to shorten our own proof — would
-/// be pointless.
-///
-/// So this read is the START of the story, not the end: a task that begins
-/// grinding here is frozen against a number that keeps moving, and
-/// [`crate::hasher::retune`] is what keeps it tracking. Reading the work record
-/// rather than the planet still matters at start time (it is the chain's own
-/// answer); the shield is the fallback when the feed is unavailable, and the
-/// two agree.
-async fn raid_difficulty_target(
-    client: &CosmosClient,
-    raider_player: &str,
-    fleet_id: &str,
-    fallback_shield: u64,
-) -> u64 {
-    let rows = client.guild.work_by_player(raider_player).await.ok();
-    let found = rows.as_ref().and_then(|v| v.as_array()).and_then(|arr| {
-        arr.iter()
-            .find(|w| {
-                w.get("category").and_then(|x| x.as_str()) == Some("RAID")
-                    && w.get("object_id").and_then(|x| x.as_str()) == Some(fleet_id)
-            })
-            .and_then(|w| crate::mcp::loop_util::parse_f64(w.get("difficulty_target")).into())
-    });
-    let target = found.filter(|v| *v >= 2.0).map(|v| v as u64).unwrap_or(fallback_shield);
-    // log10(1) = 0 would divide by zero in the decay formula.
-    target.max(2)
+        // Solved, and waiting for its first legal block or its turn to sign.
+        || crate::hasher::completion_in_flight(fleet_id).is_some()
 }
 
 /// Start the proof-of-work that completes a raid.
 ///
-/// `difficulty_target` is a decay RANGE — see [`raid_difficulty_target`]. This
-/// used to pass `cfg.raid_difficulty` (default **4**) into that slot, conflating
-/// a difficulty level with a range. With range 4 the app believes the
-/// requirement has decayed to 1 after four blocks — about twenty seconds — so it
-/// solved a trivial proof and submitted it immediately. The chain, whose `work`
-/// record said 238, still wanted difficulty ~48 and rejected every one:
-///
-/// ```text
-/// work failure for input (9-2136@2-6607RAID2007423NONCE6452945563)
-/// ```
-///
-/// Observed live on planet 2-6607: two proofs submitted seconds after the clock
-/// armed, both rejected, and the raid then sat in `shieldsVulnerable`
-/// indefinitely because `hashing` stayed `true`.
-async fn start_raid_proof(
-    app: &tauri::AppHandle,
-    ex: &Expedition,
-    block_start_raid: u64,
-    difficulty_target: u64,
-) -> Result<(), String> {
-    use crate::hasher::types::{TaskParams, TaskRegistry};
+/// The chain states the job: the challenge for THIS fleet at this opening, and
+/// the work range its shield is worth. The range is live, and
+/// [`crate::hasher::retune`] keeps the running task on it. The proof can be
+/// found before the first legal block; it is then held and sent as that block
+/// opens, which is why this starts the moment the clock arms.
+async fn start_raid_proof(app: &tauri::AppHandle, client: &CosmosClient, ex: &Expedition) -> Result<(), String> {
+    use crate::hasher::types::TaskRegistry;
     use std::sync::Arc;
     use tauri::Manager;
     let registry = app
         .try_state::<Arc<TaskRegistry>>()
         .map(|r| r.inner().clone())
         .ok_or_else(|| "task registry unavailable".to_string())?;
-    let params = TaskParams::for_raid(
-        &ex.fleet_id,
-        &ex.target_planet,
-        block_start_raid,
-        difficulty_target,
-    );
-    crate::hasher::start_hash_task_core(params, app.clone(), &registry)?;
-    crate::hasher::register_vplayer_hash(ex.fleet_id.clone(), ex.raider_index, crate::mcp::types::TaskType::Raid);
-    Ok(())
+    let kind = crate::mcp::types::TaskType::Raid;
+    // Registered first: a small raid can be solved before this returns.
+    crate::hasher::register_vplayer_hash(ex.fleet_id.clone(), ex.raider_index, kind);
+    crate::hasher::start_job(app, &registry, client, kind, &ex.fleet_id, None).await.map(|_| ())
 }
 
 // ───────────────────── one raid, ordered by the agent ─────────────────────
@@ -4006,76 +3942,16 @@ mod tests {
         assert!(c.sieges());
     }
 
-    /// The docs state a shield of 125 reaches difficulty 1 at age 125 blocks —
-    /// the inverse of the chain's decay formula must reproduce that exactly.
+    /// Shield 125 is a work range of 100, which asks for one zero from age 95
+    /// and seven (the first legal proof) from age 62.
     #[test]
     fn raid_proof_decay_matches_the_documented_example() {
         isolate_lists();
-        assert!((raid_ready_blocks(125, 1) - 125.0).abs() < 0.001);
+        assert_eq!((raid_ready_blocks(125, 7), raid_ready_blocks(125, 1)), (62.0, 95.0));
         // A harder proof is reached sooner; an easier one takes longer.
         assert!(raid_ready_blocks(125, 8) < raid_ready_blocks(125, 1));
         // A bigger shield is a longer wait at the same difficulty.
         assert!(raid_ready_blocks(325, 4) > raid_ready_blocks(125, 4));
-    }
-
-    /// The raid proof's `difficulty_target` is a DECAY RANGE, not a difficulty.
-    /// Passing `cfg.raid_difficulty` (4) into that slot made the app think the
-    /// requirement had decayed to 1 after four blocks, so it submitted a trivial
-    /// proof seconds after the clock armed and the chain rejected every one with
-    /// "work failure". Pin the two apart.
-    #[test]
-    fn raid_proof_range_is_the_shield_not_the_difficulty() {
-        use crate::hasher::difficulty::calculate_difficulty;
-        const SHIELD: u64 = 238; // planet 2-6607, live
-        const BAD: u64 = 4; // the old value: cfg.raid_difficulty
-
-        // Four blocks in, the shield-ranged requirement is still brutal...
-        let real = calculate_difficulty(4, SHIELD);
-        assert!(real > 40, "chain still wants a hard proof at age 4, got {real}");
-        // ...while the mis-scaled range says "trivial, ship it".
-        assert_eq!(calculate_difficulty(4, BAD), 1);
-
-        // The range must also behave like MINE/REFINE's: bigger range = slower
-        // decay, so the requirement at a given age is strictly harder.
-        assert!(calculate_difficulty(100, SHIELD) > calculate_difficulty(100, BAD));
-        // And it does eventually decay to 1, once age reaches the shield.
-        assert_eq!(calculate_difficulty(SHIELD, SHIELD), 1);
-    }
-
-    /// The range is LIVE, not frozen when the raid arms — the fact the doc
-    /// comment on `raid_difficulty_target` got backwards, and the reason
-    /// `shield_grind_round` spends shots on shield structs at all. Observed
-    /// 2026-08-07: one Orbital Shield Generator destroyed mid-raid moved the
-    /// chain's RAID work record 238 → 213, exactly its −25 contribution.
-    ///
-    /// Both directions matter, and they are not symmetric. A shield that FALLS
-    /// leaves our held proof valid but needlessly strong; one that RISES makes
-    /// it too weak to be accepted at all. `hasher::retune` is what acts on this.
-    #[test]
-    fn the_decay_range_is_live_so_a_shield_kill_shortens_our_own_proof() {
-        use crate::hasher::difficulty::calculate_difficulty;
-        const ARMED: u64 = 238; // at arm time
-        const AFTER_KILL: u64 = 213; // one Orbital Shield Generator later
-
-        // Killing a contributor is a strictly easier proof at every age that
-        // still asks for work.
-        for age in [4u64, 20, 100, 200] {
-            assert!(
-                calculate_difficulty(age, AFTER_KILL) <= calculate_difficulty(age, ARMED),
-                "age {age}: a smaller shield must never be the harder proof"
-            );
-        }
-        assert!(calculate_difficulty(100, AFTER_KILL) < calculate_difficulty(100, ARMED));
-
-        // And the dangerous direction: a defender who BUILDS raises the
-        // chain's requirement above the one a frozen task is solving for, so
-        // the proof it finds is rejected.
-        let held = calculate_difficulty(100, ARMED);
-        let chain_wants = calculate_difficulty(100, ARMED + 50); // an Ore Bunker
-        assert!(
-            chain_wants > held,
-            "a rebuilt shield must demand more than the range we started with"
-        );
     }
 
 

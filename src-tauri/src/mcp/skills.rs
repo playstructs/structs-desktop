@@ -24,7 +24,7 @@ include!(concat!(env!("OUT_DIR"), "/skills_embedded.rs"));
 /// The chain version the skills' rules were checked against. A skill whose
 /// frontmatter names another fails the test below.
 #[cfg_attr(not(test), allow(dead_code))]
-pub const CHAIN_VERSION: &str = "v0.23.0";
+pub const CHAIN_VERSION: &str = "v0.24.0";
 
 const GENERATED: &str = "structs-combat-doctrine/struct-types.md";
 

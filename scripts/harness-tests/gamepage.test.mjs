@@ -48,7 +48,9 @@ console.log('\n— the page head (base.html.twig)');
 {
   const base = readFileSync(root + '/structs-webapp/src/templates/base.html.twig', 'utf8');
   const head = (src) => src.slice(0, src.indexOf('</head>'));
-  const links = (src) => [...head(src).matchAll(/<link\b[^>]*href="([^"{}]+)"[^>]*>/g)].map((m) => m[1]);
+  // The game writes its own files as {{ asset('css/x.css') }}.
+  const plain = (src) => src.replace(/\{\{\s*asset\('([^']+)'\)\s*\}\}/g, '$1');
+  const links = (src) => [...plain(head(src)).matchAll(/<link\b[^>]*href="([^"{}]+)"[^>]*>/g)].map((m) => m[1]);
 
   const theirs = links(base);
   const mine = links(ours);

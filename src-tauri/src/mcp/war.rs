@@ -128,29 +128,12 @@ pub fn rate_words(hps: f64) -> String {
     }
 }
 
-/// The raid proof's done range: the first heights where the lottery is 5 %
-/// and 95 % through, the clock started at `clock_start`, counted from
-/// `from`. SimRaid's `doneRange`, on the chain's integer difficulty
-/// (`mirror::rules::difficulty`). Pure.
+/// The raid proof's done range: the heights by which it has landed with a 5 %
+/// and a 95 % chance, the clock started at `clock_start`, hashed from `from`
+/// (`work::landing_heights`). Pure.
 pub fn done_range(shield: u64, clock_start: u64, from: u64, hash_rate: f64, secs_per_block: f64) -> Option<(u64, u64)> {
-    if shield == 0 || clock_start == 0 || hash_rate <= 0.0 {
-        return None;
-    }
-    let per = hash_rate * secs_per_block;
-    let from = from.max(clock_start + 1);
-    let mut miss = 1.0f64;
-    let mut lo = None;
-    for h in from..=from + 4 * shield + 64 {
-        let d = crate::mirror::rules::difficulty(h - clock_start, shield) as f64;
-        miss *= 1.0 - (1.0 - (-per * 16f64.powf(-d)).exp());
-        if lo.is_none() && 1.0 - miss >= 0.05 {
-            lo = Some(h);
-        }
-        if 1.0 - miss >= 0.95 {
-            return lo.map(|l| (l, h));
-        }
-    }
-    None
+    let q = crate::hasher::work::landing_heights(crate::hasher::work::raid_range(shield), clock_start, from, hash_rate * secs_per_block, &[0.05, 0.95]);
+    Some((q[0]?, q[1]?))
 }
 
 // ── Prices (D4) ──────────────────────────────────────────────────────────────

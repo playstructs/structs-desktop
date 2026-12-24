@@ -117,10 +117,6 @@ pub fn check(o: &Orders, player_exists: impl Fn(&str) -> bool) -> Vec<String> {
             errs.push(format!("{name} {v}: a proof difficulty is 1..=64 hex zeros"));
         }
     };
-    diff_ok("harvest.difficulty_threshold", o.harvest.difficulty_threshold, &mut errs);
-    if let Some(level) = o.harvest.refine_threshold {
-        diff_ok("harvest.refine_threshold", level, &mut errs);
-    }
     diff_ok("build.complete_difficulty", o.build.complete_difficulty, &mut errs);
     diff_ok("crew.difficulty_threshold", o.crew.difficulty_threshold, &mut errs);
     for (name, secs) in [("harvest.interval_secs", o.harvest.interval_secs), ("build.interval_secs", o.build.interval_secs), ("crew.interval_secs", o.crew.interval_secs)] {
@@ -376,7 +372,7 @@ mod tests {
     #[test]
     fn out_of_range_thresholds_and_intervals_are_refused_together() {
         let mut d = doc();
-        d.harvest.difficulty_threshold = 0;
+        d.build.complete_difficulty = 0;
         d.crew.difficulty_threshold = 65;
         d.build.interval_secs = 1;
         let e = check(&d, |_| true);
@@ -406,13 +402,13 @@ mod tests {
     fn the_diff_names_each_changed_field_and_ignores_metadata() {
         let a = doc();
         let mut b = doc();
-        b.harvest.difficulty_threshold = 9;
+        b.harvest.ore_buffer = 9;
         b.crew.enabled = !a.crew.enabled;
         b.author = "someone".into();
         b.version = 7;
         let d = diff(&a, &b);
         assert_eq!(d.len(), 2, "{d:?}");
-        assert!(d.iter().any(|x| x.starts_with("harvest.difficulty_threshold:")));
+        assert!(d.iter().any(|x| x.starts_with("harvest.ore_buffer:")));
         assert!(d.iter().any(|x| x.starts_with("crew.enabled:")));
         assert!(diff(&a, &a).is_empty());
     }
@@ -428,10 +424,10 @@ mod tests {
     #[test]
     fn the_library_keeps_named_documents() {
         let mut d = doc();
-        d.harvest.difficulty_threshold = 12;
+        d.harvest.ore_buffer = 12;
         save_named("patient", "test", d).unwrap();
         assert!(library_list().iter().any(|(n, by, _)| n == "patient" && by == "test"));
-        assert_eq!(load_named("patient").unwrap().harvest.difficulty_threshold, 12);
+        assert_eq!(load_named("patient").unwrap().harvest.ore_buffer, 12);
         assert!(load_named("missing").is_none());
         assert!(save_named("", "test", doc()).is_err());
     }

@@ -39,7 +39,7 @@ await cw.ConsoleServices.clusterSigning();
 assert.deepEqual(requests,[
  {url:'/board/invoke/matrix_sim_thread',args:{guildId:'0-1',roomId:'!room:fixture',eventId:'$root'}},
  {url:'/board/invoke/matrix_work_status',args:{objectId:'5-7',task:'MINE',blockStart:42}},
- {url:'/board/invoke/matrix_work_accept',args:{guildId:'0-1',roomId:'!room:fixture',offerEvent:'$offer',objectId:'5-7',task:'RAID',blockStart:42,difficulty:8,targetId:'2-9'}},
+ {url:'/board/invoke/matrix_work_accept',args:{guildId:'0-1',roomId:'!room:fixture',offerEvent:'$offer',objectId:'5-7',task:'RAID',blockStart:42,targetId:'2-9'}},
  {url:'/board/invoke/crew_submit_config',args:{}}
 ]);client.window.close();
 console.log('Browser services: challenge thread, work status/acceptance and signing reads preserve native argument contracts.');

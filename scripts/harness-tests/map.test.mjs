@@ -68,20 +68,20 @@ function apply(w, snap) {
   check('the race leads with the gate', kids[0] && kids[0].classList.contains('hd')
     && /^Raid 2-8812 · window open · Halcyon's Command Ship offline · HP 2 of 6$/.test(text(kids[0])), text(kids[0]));
   const pl = box.querySelector('.pl');
-  check('the proof: difficulty at the clock\'s age against the live shield', /proof · difficulty 16\b/.test(text(pl)), text(pl));
-  check('…and a done range, never a point or a percent', /done ~2,591,381–2,591,383 · in ~58–69 s/.test(text(pl)) && !/%/.test(text(box)), text(pl));
+  check('the proof: difficulty at the clock\'s age against the live shield', /proof · difficulty 14\b/.test(text(pl)), text(pl));
+  check('…and a done range, never a point or a percent', /done ~2,591,378–2,591,381 · in ~42–58 s/.test(text(pl)) && !/%/.test(text(box)), text(pl));
   const bar = box.querySelector('.pr');
   check('the raid clock is an image, never a progressbar', bar && bar.getAttribute('role') === 'img'
     && !box.querySelector('[role=progressbar]'));
   check('…named with its blocks and the done range', bar && bar.getAttribute('aria-label')
-    === 'Raid clock 16 of 29 blocks; proof done between blocks 2,591,381 and 2,591,383', bar && bar.getAttribute('aria-label'));
-  check('…and prints "16 of 29 blocks"', /16 of 29 blocks/.test(text(bar)));
-  check('Net from the Simulator\'s runs, on the proof line', /Net ~2\.34kg/.test(text(pl)), text(pl));
+    === 'Raid clock 16 of 27 blocks; proof done between blocks 2,591,378 and 2,591,381', bar && bar.getAttribute('aria-label'));
+  check('…and prints "16 of 27 blocks"', /16 of 27 blocks/.test(text(bar)));
+  check('Net from the Simulator\'s runs, on the proof line', /Net ~2\.73kg/.test(text(pl)), text(pl));
   const pill = box.querySelector('.pill');
   check('the threat names what races: his Command Ship can reactivate', pill && pill.classList.contains('them')
     && /Halcyon's Command Ship can reactivate · charge 5 of 5/.test(text(pill)), text(pill));
   const odds = box.querySelector('.odds');
-  check('odds from SimRaid: proof lands first in 12 of 20', text(odds) === 'proof lands first in 12 of 20', text(odds));
+  check('odds from SimRaid: proof lands first in 14 of 20', text(odds) === 'proof lands first in 14 of 20', text(odds));
   check('…the headline comes straight after the gate', kids[1] === odds);
   check('the lever is not in the scoreboard', !box.querySelector('.lev'));
   const mv = move(w);
@@ -92,8 +92,8 @@ function apply(w, snap) {
   check('the lock is the filled lever (an SUI button)', btn && btn.classList.contains('sui-mod-primary'));
   check('…its plan names target, shooter, HP and the battery it empties',
     btn && text(btn).startsWith('Attack Command Ship 5-33138 · Starfighter 2, 5-40212 · HP 2' + NB + '→' + NB + '0 · charge Tollan-3 5' + NB + '→' + NB + '0'), text(btn));
-  check('…priced right after it: locks the window, 12 → 20 of 20, Net',
-    /locks the window · lands first 12 → 20 of 20 · Net ~2\.34kg → ~3\.78kg/.test(text(lev)), text(lev));
+  check('…priced right after it: locks the window, 14 → 20 of 20, Net',
+    /locks the window · lands first 14 → 20 of 20 · Net ~2\.73kg → ~3\.81kg/.test(text(lev)), text(lev));
   check('no Call off without a way to sign it from this window', !/Call off/.test(both(w)));
   const L = box.querySelector('.sb-l'), R = box.querySelector('.sb-r');
   const sideLines = (n) => Array.from(n.children).map(text).join(' / ');
@@ -168,16 +168,16 @@ function apply(w, snap) {
   ext.prices = null;
   w.RaidMap.render();
   check('without board prices: no Net and no lever', !/Net/.test(both(w)) && !w.document.querySelector('#rv-race .lev, #rv-move .lev'), both(w));
-  check('…the odds stay (they need no price)', /12 of 20/.test(text(race(w).querySelector('.odds'))));
+  check('…the odds stay (they need no price)', /14 of 20/.test(text(race(w).querySelector('.odds'))));
   ext.prices = prices;
 
   // 2,591,375 (B7:1b): the odds swing, said as a change.
   const M = w.__MAP_FIXTURE__;
   apply(w, M.snapshot('2591375'));
   const o375 = race(w).querySelector('.odds');
-  check('375: the odds change is words, gold-edged: "3 of 20 · was 12"', o375.classList.contains('chg') && text(o375) === 'proof lands first in 3 of 20 · was 12', text(o375));
-  check('375: difficulty 11, done ~2,591,381–2,591,383 in ~32–42 s', /difficulty 11 · done ~2,591,381–2,591,383 · in ~32–42 s/.test(text(race(w))), text(race(w).querySelector('.pl')));
-  check('375: the change is announced politely', /3 of 20/.test(d.getElementById('rv-race-live').textContent)
+  check('375: the odds change is words, gold-edged: "7 of 20 · was 14"', o375.classList.contains('chg') && text(o375) === 'proof lands first in 7 of 20 · was 14', text(o375));
+  check('375: difficulty 9, done ~2,591,378–2,591,381 in ~16–32 s', /difficulty 9 · done ~2,591,378–2,591,381 · in ~16–32 s/.test(text(race(w))), text(race(w).querySelector('.pl')));
+  check('375: the change is announced politely', /7 of 20/.test(d.getElementById('rv-race-live').textContent)
     && d.getElementById('rv-race-live').getAttribute('aria-live') === 'polite');
 
   // 2,591,376 (B7:1c): locked.

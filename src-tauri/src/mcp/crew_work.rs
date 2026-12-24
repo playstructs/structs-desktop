@@ -40,7 +40,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use crate::hasher::difficulty::calculate_difficulty;
 use crate::hasher::types::{now_millis, TaskParams};
 use crate::mcp::cosmos_client::CosmosClient;
 use crate::mcp::crew::{self, Crew, Scope};
@@ -69,8 +68,6 @@ pub struct CrewTask {
     pub task: TaskType,
     /// The cycle anchor the proof is computed against.
     pub block_start: u64,
-    /// The struct type's difficulty range, which the curve decays from.
-    pub difficulty_target: u64,
     pub planet_id: Option<String>,
 }
 
@@ -81,12 +78,9 @@ impl CrewTask {
 
     /// What the chain actually pays for, once.
     ///
-    /// Since v0.21.0 the ore clock lives on the PLANET, not the struct, so
-    /// every rig standing on one planet shares a single mine cycle and a
-    /// single refine cycle. Completing the first one restarts the clock and
-    /// every other proof for that cycle is then dead — so a planet with three
-    /// extractors offered three tasks of which two were guaranteed waste: GPU
-    /// spent, a transaction lane spent, and a "work failure" to show for it.
+    /// A player has one mine step and one refine step a day, however many rigs
+    /// stand on their planet: a planet with three extractors offers one task,
+    /// not three of which two are guaranteed waste.
     ///
     /// Keyed by planet for ore and by object for everything else, because
     /// BUILD anchors on the struct and RAID on the fleet.
@@ -143,15 +137,14 @@ fn h64(parts: &[&str]) -> u64 {
 
 /// The order every machine in the crew computes identically.
 ///
-/// Easiest first, matching what the local pool already does: a cheap proof
-/// finishes and frees the slot, and difficulty only ever falls, so nothing is
-/// starved by waiting.
+/// Every daily step costs the same (chain v0.24.0), so none is worth taking
+/// before another: a stable shuffle by epoch, which spreads the machines out.
 pub fn order_tasks(tasks: &mut [CrewTask], epoch: u64) {
     order_tasks_paid(tasks, epoch, &std::collections::HashMap::new());
 }
 
 /// The same order, with paying owners first — best published rate at the
-/// head, then the unpaid in the usual cheapest-first order.
+/// head, then the unpaid in the usual order.
 ///
 /// This is the point at which terms on the bus change what a helper DOES
 /// rather than only what it sees. Every machine reads the same room state,
@@ -175,7 +168,6 @@ pub fn order_tasks_ranked(
     rates: &std::collections::HashMap<String, f64>,
     priority: &[(String, TaskType, Option<String>)],
 ) {
-    let at = epoch_block(epoch);
     let rate = |t: &CrewTask| rates.get(&t.owner_player).copied().unwrap_or(0.0);
     let rank = |t: &CrewTask| {
         priority
@@ -187,11 +179,6 @@ pub fn order_tasks_ranked(
         rank(a)
             .cmp(&rank(b))
             .then_with(|| rate(b).total_cmp(&rate(a)))
-            .then_with(|| {
-                let da = calculate_difficulty(at.saturating_sub(a.block_start), a.difficulty_target);
-                let db = calculate_difficulty(at.saturating_sub(b.block_start), b.difficulty_target);
-                da.cmp(&db)
-            })
             .then_with(|| h64(&[&a.key(), &epoch.to_string()]).cmp(&h64(&[&b.key(), &epoch.to_string()])))
             .then_with(|| a.key().cmp(&b.key()))
     });
@@ -733,10 +720,14 @@ async fn start_one(
      * we take nothing this pass.
      */
     let authority = crew::authority_of(client, &t.owner_player, me, my_guild, t.task).await?;
-    let mut params = TaskParams::for_ore(&t.object_id, t.task.as_str(), t.block_start, t.difficulty_target);
-    // Somebody else's work starts at the crew threshold, not the pool's
-    // global start: "difficulty 3 for others, 5 for mine" has to mean it.
-    params.difficulty_start = Some(get().difficulty_threshold);
+    // What to hash is the chain's to say. The forecast ran on our snapshot; if
+    // the owner's rig has gone off, or on again, since, there is nothing here.
+    let job = match crate::hasher::job::read(client, t.task, &t.object_id).await {
+        Ok(j) if j.start == t.block_start => j,
+        Ok(_) | Err(crate::hasher::job::NoJob::Closed(_)) => return Ok(Took::Declined),
+        Err(e) => return Err(e.to_string()),
+    };
+    let params = TaskParams::from_job(&job);
 
     if authority.allows() {
         crate::hasher::start_hash_task_core(params, app_handle.clone(), registry)?;
@@ -779,7 +770,7 @@ async fn start_one(
             task: t.task.as_str().to_string(),
             target: None,
             block_start: t.block_start,
-            difficulty: t.difficulty_target,
+            difficulty: 0,
         },
     );
     Ok(Took::Reporting)
@@ -854,7 +845,7 @@ async fn ripe_tasks(members: &[String], me: &str, threshold: u64) -> (Vec<CrewTa
     if others.is_empty() {
         return (Vec::new(), None);
     }
-    let opts = crate::mirror::forecast::Options { target: threshold, ore: None, within: None, project: false, verify: false };
+    let opts = crate::mirror::forecast::Options { target: threshold, within: None, project: false, verify: false };
     let Some(now) = crate::mirror::forecast_now(None, Some(&others), &opts).await else {
         return (Vec::new(), None);
     };
@@ -890,7 +881,6 @@ pub(crate) fn crew_tasks_from(forecasts: &[crate::mirror::forecast::Forecast]) -
                 owner_player: f.owner.clone(),
                 task,
                 block_start: f.anchor,
-                difficulty_target: f.range,
                 planet_id: f.planet.clone(),
             })
         })
@@ -965,7 +955,6 @@ mod tests {
             owner_player: owner.into(),
             task: TaskType::Mine,
             block_start: anchor,
-            difficulty_target: target,
             planet_id: None,
         }
     }
@@ -1117,15 +1106,13 @@ mod tests {
         assert_eq!(a, crew_order(&m, 42));
     }
 
-    /// Difficulty is judged at the epoch boundary precisely so two machines a
-    /// few seconds apart cannot disagree about the ordering.
-    /// A published rate moves an owner's work to the front, best rate
-    /// first; the unpaid keep their cheapest-first order behind them. And
-    /// it stays one deterministic order, which the rendezvous needs.
+    /// A published rate moves an owner's work to the front, best rate first;
+    /// the unpaid keep their own order behind them. And it stays one
+    /// deterministic order, which the rendezvous needs.
     #[test]
     fn paying_owners_go_first_best_rate_leading() {
         let mut t = vec![
-            task("5-1", "1-61", 100, 14_000),   // cheapest, unpaid
+            task("5-1", "1-61", 100, 14_000),   // unpaid
             task("5-2", "1-62", 900, 14_000),   // pays 5
             task("5-3", "1-63", 950, 14_000),   // pays 12
             task("5-4", "1-61", 500, 14_000),   // unpaid
@@ -1133,26 +1120,27 @@ mod tests {
         let rates: std::collections::HashMap<String, f64> =
             [("1-62".to_string(), 5.0), ("1-63".to_string(), 12.0)].into_iter().collect();
         let mut again = t.clone();
+        again.reverse();
         order_tasks_paid(&mut t, 100, &rates);
         order_tasks_paid(&mut again, 100, &rates);
-        assert_eq!(t, again);
-        let ids: Vec<_> = t.iter().map(|x| x.object_id.as_str()).collect();
-        assert_eq!(ids, vec!["5-3", "5-2", "5-1", "5-4"]);
-        // No rates: the old order exactly.
-        let mut plain = t.clone();
-        order_tasks(&mut plain, 100);
-        assert_eq!(plain[0].object_id, "5-1");
+        assert_eq!(t, again, "whatever order the work was found in");
+        assert_eq!([t[0].object_id.as_str(), t[1].object_id.as_str()], ["5-3", "5-2"]);
+        let mut unpaid: Vec<_> = t.iter().filter(|x| x.owner_player == "1-61").cloned().collect();
+        let kept = unpaid.clone();
+        order_tasks(&mut unpaid, 100);
+        assert_eq!(unpaid, kept, "the unpaid keep the usual order");
     }
 
     #[test]
-    fn ordering_is_judged_at_the_epoch_boundary_not_now() {
-        let mut a = vec![task("5-1", "1-61", 100, 14_000), task("5-2", "1-61", 900, 14_000)];
-        let mut b = a.clone();
-        order_tasks(&mut a, 100);
-        order_tasks(&mut b, 100);
-        assert_eq!(a, b);
-        // The older anchor is the cheaper proof, so it leads.
-        assert_eq!(a[0].object_id, "5-1");
+    fn the_order_moves_with_the_epoch_and_not_with_the_clock() {
+        let all: Vec<_> = (0..12).map(|i| task(&format!("5-{i}"), "1-61", 100 * i, 14_000)).collect();
+        let at = |epoch| {
+            let mut t = all.clone();
+            order_tasks(&mut t, epoch);
+            t
+        };
+        assert_eq!(at(100), at(100));
+        assert_ne!(at(100), at(101), "no one's work is always last");
     }
 
     #[test]
@@ -1181,7 +1169,6 @@ mod tests {
             owner_player: owner.into(),
             task: TaskType::Mine,
             block_start: anchor,
-            difficulty_target: 14_000,
             planet_id: Some(planet.into()),
         }
     }
@@ -1301,7 +1288,7 @@ mod tests {
             f(Kind::Build, "5-4", Status::Ready),
         ]);
         assert_eq!(tasks.len(), 1);
-        assert_eq!((tasks[0].object_id.as_str(), tasks[0].difficulty_target, tasks[0].planet_id.as_deref()), ("5-1", 14_000, Some("2-2")));
+        assert_eq!((tasks[0].object_id.as_str(), tasks[0].planet_id.as_deref()), ("5-1", Some("2-2")));
     }
 
     #[test]

@@ -1714,7 +1714,8 @@ static E_LOST: LazyLock<Mutex<HashMap<String, (String, String, f64)>>> = LazyLoc
 const E_KEEP_MS: f64 = 86_400_000.0;
 
 /// Pure: one pass of the transitions. `now_rows` = (id, planet, type, online, destroyed, built); `full` = the
-/// primary's power was (nearly) all used when read, so a struct going off was the chain's doing.
+/// primary's power was (nearly) all used when read, so a struct going off was the chain's doing. An extractor or
+/// refinery goes off every day, when its step is done (chain v0.24): that is never news.
 pub fn e_transitions(
     seen: &mut HashMap<String, (bool, bool)>,
     off: &mut HashMap<String, (String, String, f64)>,
@@ -1725,10 +1726,11 @@ pub fn e_transitions(
 ) {
     let first = seen.is_empty();
     for (id, planet, ty, online, destroyed, built) in now_rows {
+        let rig = ty.contains("Extractor") || ty.contains("Refinery");
         let before = seen.get(id).copied();
         if !first {
             match before {
-                Some((true, false)) if !*online && !*destroyed && *built && full => {
+                Some((true, false)) if !*online && !*destroyed && *built && full && !rig => {
                     off.entry(id.clone()).or_insert((planet.clone(), ty.clone(), now));
                 }
                 Some((_, false)) if *destroyed => {
@@ -1937,7 +1939,12 @@ mod e_tests {
     #[test]
     fn a_struct_that_goes_off_with_power_full_is_kept_until_back_on() {
         let (mut seen, mut off, mut lost) = (HashMap::new(), HashMap::new(), HashMap::new());
-        let row = |online: bool, destroyed: bool| vec![("5-31".to_string(), "2-223".to_string(), "Ore Extractor".to_string(), online, destroyed, true)];
+        let rig = |online: bool| vec![("5-30".to_string(), "2-223".to_string(), "Ore Extractor".to_string(), online, false, true)];
+        e_transitions(&mut seen, &mut off, &mut lost, &rig(true), true, 0.0);
+        e_transitions(&mut seen, &mut off, &mut lost, &rig(false), true, 1.0);
+        assert!(off.is_empty(), "a rig that finished its day's step is not news");
+        seen.clear();
+        let row = |online: bool, destroyed: bool| vec![("5-31".to_string(), "2-223".to_string(), "Tank".to_string(), online, destroyed, true)];
         e_transitions(&mut seen, &mut off, &mut lost, &row(true, false), true, 0.0);
         e_transitions(&mut seen, &mut off, &mut lost, &row(false, false), true, 1.0);
         assert!(off.contains_key("5-31"));

@@ -6,19 +6,22 @@ immediately (when enabled).
 
 ## harvest
 
-`structs_players {command:"harvest", args:{enabled, difficulty, interval_secs, refine, include_primary, auto_explore, now}}`
+`structs_players {command:"harvest", args:{enabled, ore_buffer, interval_secs, refine, include_primary, auto_explore, now}}`
 
-- Starts a mine or refine proof once the struct's current difficulty has
-  decayed to `difficulty` or below. Higher = mine sooner with a pricier proof;
-  lower = wait for a cheaper one. Default 4 is deliberately patient (about 10
-  harvests roughly 6 h after the last cycle; about 1 is roughly 23 h).
+- Takes each player's mine and refine step once a UTC day: switches the rig on,
+  proves it, and the chain switches it off (chain v0.24; `structs-proof-of-work`).
+  A run in progress goes first, since a missed day loses it.
+- `ore_buffer`: a refining player that already holds this much ore starts no
+  new mine run. One ore is six days of refining, and stored ore can be raided.
 - `refine`: also refine stored ore. `include_primary`: also the primary's
   structs (default: virtual players only).
+- A whole roster is a day's hashing: every step is about 600 million hashes, so
+  a machine has room for only so many steps before midnight.
 - `auto_explore` (default on): re-explore a mined-out planet. A productive
   player explores only once drained (planet ore 0 and stored ore 0), so no ore
   is stranded; a Decoy (role `bait`) explores as soon as the planet is dry.
   Exploring destroys the old planet's structs, so keep autobuild on.
-- Skips planets under raid (the chain pauses mining there).
+- Skips planets under raid (the chain takes no step there).
 
 ## autobuild
 

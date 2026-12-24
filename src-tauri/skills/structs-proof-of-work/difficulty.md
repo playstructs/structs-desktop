@@ -1,50 +1,53 @@
-# Difficulty maths
+# Difficulty maths (chain v0.24)
 
-## The bar (v0.22+, integer)
+## What is hashed
+
+`sha256(challenge ‖ nonce)`: the 32-byte challenge of the open job, then the
+nonce as 8 bytes, big-endian. The challenge comes from the chain (the job's
+work query) and changes with the player, the object, the kind and the day or
+start block. There is no way to build one by hand.
+
+A hash passes when its first 8 bytes, read as a number, are at most
+`2^64 ÷ expected hashes`.
+
+## Mine and refine: flat
+
+600,000,000 expected hashes a step, the same at midnight and at noon. That is a
+bar of 7 leading zeros, about 3 seconds at 200M hashes/s. Hashing is luck: a
+step often takes twice that, and rarely five times.
+
+## Build and raid: easing with age
 
 ```
-age = current block − anchor block
-bar = 64 − max{ k ≤ 63 : range^k ≤ age^63 }
+age  = current block − start block
+bits = 256 − max{ k ≤ 252 : range^k ≤ age^252 }     (4 once age ≥ range)
+bar  = bits ÷ 4, rounded down
 ```
 
-- At the anchor (age small) the bar is near 64: effectively impossible.
-- At age = range the bar is 1.
-- The bar only falls with age, so a proof that met the bar when ground still
-  meets it when it lands later.
-- Each step of the bar is one hex digit: 16× the work.
+A proof with more than 31 bits is refused, so nothing lands before the bar is
+7. The bar only falls with age, so a proof that met it when ground still meets
+it when it lands. Blocks until the bar reaches `d`:
 
-Equivalently, the age at which the bar reaches `d` is about
-`range^((64 − d) / 63)` blocks. Examples (range → blocks to reach bar `d`):
-
-| range | bar 10 | bar 7 | bar 4 | bar 1 |
+| range | bar 7 (first legal) | bar 5 | bar 3 | bar 1 |
 |---|---|---|---|---|
-| 125 (a raid on a planet with shield 125) | ~63 | ~79 | ~99 | 125 |
-| 14,000 (mine) | ~3,580 | ~5,640 | ~8,890 | 14,000 |
-| 28,000 (refine) | ~6,480 | ~10,560 | ~17,190 | 28,000 |
+| 100 | 62 | 71 | 82 | 95 |
+| 700 | 347 | 428 | 526 | 648 |
+| 3,600 | 1,498 | 1,942 | 2,519 | 3,266 |
 
-A block is roughly 5.3 to 5.8 seconds, so a mine reaches bar 10 after about
-5.5 hours and bar 1 after about 22 hours.
+Block time changes; `structs_system {command:"status"}` shows the measured pace.
 
 ## Where each range comes from
 
 | kind | range | source |
 |---|---|---|
-| MINE | 14,000 | the extractor type |
-| REFINE | 28,000 | the refinery type |
 | BUILD | the struct type's build difficulty | `structs-combat-doctrine/struct-types.md` |
-| RAID | the target planet's live `planetaryShield` | moves with every shield struct built or destroyed |
+| RAID | from the target planet's live `planetaryShield` | moves with every shield struct built or destroyed |
 
-The anchor for MINE and REFINE is the planet's ore clock; for BUILD the
-struct's build start; for RAID the planet's raid clock (`blockStartRaid`).
+For a raid, the first 200 points of shield above the base of 25 count for three
+quarters: shield 125 is a range of 100, shield 225 is 175, shield 325 is 275.
+Under 25 there is no raid job at all.
 
-The proof input is `{object}MINE{anchor}NONCE…` (and REFINE, BUILD, RAID
-likewise): when only the raid shield moves, the input is unchanged and only
-the acceptance bar shifts, which is why a running raid proof can be re-tuned
-without losing work.
-
-## Reading it from the chain
-
-`structs_intel {query:"query", args:{type:"work", filter:{by:"player", value:"<player id>"}}}`
-returns each open piece of work with `category`, `object_id`, `target_id`,
-`block_start` and `difficulty_target` (the range). That record is
-authoritative; never compute a raid range from memory.
+A BUILD counts from the struct's build start; a RAID from the planet's raid
+clock (`blockStartRaid`). When only the shield moves the challenge is
+unchanged, which is why a running raid proof can be re-tuned without losing
+work.

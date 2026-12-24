@@ -109,7 +109,7 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
   const w = await open('#cluster/queue/task/2-8812');
   const t = text(w);
   check('both difficulty units are shown under their own names', /NOW\s*9 ZEROS/.test(t) && /RANGE\s*28,000 BLOCKS/.test(t) && /NEEDS\s*9\s*LEADING ZEROS/.test(t), t);
-  check('a raid says where its range comes from', /RANGE FROM\s*LIVE PLANETARY SHIELD/.test(t) && /STARTED AGAIN\s*2/.test(t));
+  check('a raid says where its range comes from', /RANGE FROM\s*THE LIVE SHIELD/.test(t) && /STARTED AGAIN\s*2/.test(t));
   check('tried and rate are the backend readings', /TRIED\s*41\.0M\s*HASHES/.test(t) && /RATE\s*0\.8\s*MH\/S/.test(t));
   await press(w, 'CANCEL');
   check('cancel asks first', /CANCEL PROOF/.test(float(w).textContent) && calls(w, 'stop_hash_task').length === 0);
@@ -345,7 +345,7 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
 
   await go(w, '#cluster/cluster/links/' + encodeURIComponent(ROOM));
   const t = text(w);
-  check('a contribution shows what this machine would take now', /READY\s*6\s*PROOFS/.test(t) && /YOURS\s*2/.test(t) && /TERN\s*5-51\s*MINE\s*2,611,900\s*14,000/.test(t) && /1-194\s*YOU/.test(t), t);
+  check('a contribution shows what this machine would take now', /READY\s*6\s*PROOFS/.test(t) && /YOURS\s*2/.test(t) && /TERN\s*5-51\s*MINE\s*—\s*ILEX\s*5-52\s*BUILD\s*2,610,000/.test(t) && /1-194\s*YOU/.test(t), t);
   check('the look asks for that contribution', calls(w, 'crew_work_preview').length === 1 && calls(w, 'crew_work_preview')[0].args.roomId === ROOM);
   await go(w, '#cluster/cluster/links/' + encodeURIComponent('!gone:structs.test'));
   check('a contribution that is gone says so', /NO LONGER EXISTS/.test(text(w)));
@@ -486,7 +486,7 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
   const t = text(w), steps = [...ws(w).querySelectorAll('[data-step]')];
   check('D proof: the lifecycle strip HASHING ▸ SOLVED ▸ SUBMITTED ▸ ACCEPTED / REFUSED, the live step lit', steps.map(s => s.dataset.step).join('|') === 'HASHING|SOLVED|SUBMITTED|ACCEPTED / REFUSED' && /SUBMITTEDIN SIGNING · 3 AHEAD/.test(t) && steps[2].classList.contains('sx-on') && !steps[3].classList.contains('sx-on'), t.slice(0, 300));
   check('D proof: why it is held, in the words of what holds it', /HELD · WHY\s*SIGNER\s*BUSY · 3 AHEAD\s*IN\s*4 BLOCKS/.test(t), t);
-  check('D proof: the difficulty decay strip with the engine\'s bar', !!ws(w).querySelector('svg.sx-chart[aria-label*="this engine solves 7 zeros"]') && /THIS ENGINE\s*SOLVES 7 ZEROS IN 1 MIN/.test(t));
+  check('D proof: a daily step never eases, so no decay strip; the engine\'s bar is still said', !ws(w).querySelector('svg.sx-chart') && /THIS ENGINE\s*SOLVES 7 ZEROS IN 1 MIN/.test(t));
   check('D proof: the trail leads back through Finished', /^WorkQueueQUEUE▸FINISHED▸MINE · VOSSA PRIME/.test(t));
   { const acts = [...ws(w).querySelectorAll('.sx-objacts > .sui-screen-btn')], drop = acts.at(-1);
     check('#57 proof: DROP stands apart at the far end of ACTIONS, destructive, never beside SUBMIT NOW', drop.textContent === 'DROP' && drop.classList.contains('sui-mod-destructive') && drop.classList.contains('sx-objacts-loss') && drop.previousElementSibling.classList.contains('sp') && acts[0].textContent === 'SUBMIT NOW' && acts[0].classList.contains('sui-mod-primary'), acts.map(a => a.textContent + ':' + a.className).join(' | ')); }

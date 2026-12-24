@@ -144,6 +144,7 @@ fn main() {
             identity_backup::save_identity_backup,
             mcp::log_bundle::log_ui_events,
             hasher::start_hash_task,
+            hasher::update_hash_task,
             hasher::stop_hash_task,
             hasher::kept::mcp_proofs_kept,
             hasher::kept::mcp_proof_send,
@@ -572,7 +573,6 @@ fn main() {
             mcp::protect::mcp_protect,
             mcp::protect::mcp_protect_set,
             // r24 5I: the Industry room's Harvest waves and guild purses.
-            mcp::industry::mcp_harvest_waves,
             mcp::industry::mcp_alpha_stores,
             // r24 6B: Diplomacy (between us, the war account, the standings).
             mcp::diplomacy::mcp_diplomacy,

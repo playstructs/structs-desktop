@@ -57,7 +57,7 @@ function boot(state, target) {
   assert.equal(d.getElementById('rv-where').textContent, '');
   assert.equal(d.getElementById('rv-live').textContent, '');
   // No ship on station + a raid running = breached, with the game's countdown.
-  const countdown = SR.formatDuration(Math.max(SR.totalBlocksNeeded(40) - 10, 0) * 6000);
+  const countdown = SR.formatDuration(SR.timeRemaining(40, 1000, 1010));
   assert.equal(d.getElementById('rv-shield').textContent, countdown, 'breached: the countdown from the raid start');
   assert.ok(/shield_breached_raid_enemy/.test(d.getElementById('rv-shield-icon').innerHTML));
   assert.ok(d.getElementById('rv-shield').classList.contains('sui-text-warning'));
@@ -66,7 +66,7 @@ function boot(state, target) {
   assert.equal(chat.myCharge, 5); assert.ok(calls.some((c) => c[0] === 'identity'), 'the viewer\'s charge reaches the composer');
 
   snap.raid_status = null; hud.renderHeader();
-  assert.equal(d.getElementById('rv-shield').textContent, SR.formatDuration(SR.totalBlocksNeeded(40) * 6000), 'vulnerable: the projected breach time');
+  assert.equal(d.getElementById('rv-shield').textContent, SR.formatDuration(SR.timeRemaining(40, 1, 1)), 'vulnerable: the projected breach time');
   assert.ok(/shield_vulnerable_raid_enemy/.test(d.getElementById('rv-shield-icon').innerHTML));
 
   snap.owner_defenses_secure = true; snap.raid_status = 'shieldsVulnerable'; hud.renderHeader();
@@ -97,21 +97,23 @@ function boot(state, target) {
   const task = fs.readFileSync(new URL('constants/TaskConstants.js', webapp), 'utf8');
   const fmt = fs.readFileSync(new URL('util/DateFormatter.js', webapp), 'utf8');
   const strip = (t) => t.replace(/^import .*$/mg, '').replace(/^export /mg, '');
-  const Est = new Function(strip(task) + '\n' + strip(est) + '\nreturn DifficultyEstimator;')();
+  const exact = fs.readFileSync(new URL('util/ExactInteger.js', webapp), 'utf8');
+  const work = fs.readFileSync(new URL('util/WorkDifficulty.js', webapp), 'utf8');
+  const { DifficultyEstimator: Est, raidRange } = new Function([task, exact, work, est].map(strip).join('\n') + '\nreturn { DifficultyEstimator, raidRange };')();
   const Fmt = new Function(strip(fmt) + '\nreturn DateFormatter;')();
   const e = new Est(), f = new Fmt();
   const { SR } = boot({}, null);
-  for (const shield of [1, 2, 10, 40, 175, 238, 1000, 28000]) {
-    assert.equal(SR.totalBlocksNeeded(shield), e.getTotalBlocksNeededAtHashRate1(1, shield), 'blocks needed at shield ' + shield);
+  for (const shield of [0, 1, 24, 25, 26, 27, 40, 175, 225, 238, 1000, 28000]) {
+    const range = Number(raidRange(shield));
+    assert.equal(SR.raidRange(shield), range, 'what shield ' + shield + ' is worth');
+    if (range) assert.equal(SR.totalBlocksNeeded(range), e.getTotalBlocksNeeded(range), 'blocks needed at shield ' + shield);
     for (const [start, now] of [[1, 1], [1000, 1005], [1000, 1400], [1000, 40000]]) {
-      const game = f.formatDuration(e.getTimeRemainingEstimate(shield, start, now));
-      const ours = SR.formatDuration(Math.max(SR.totalBlocksNeeded(shield) - Math.max(now - start, 0), 0) * 6000);
-      assert.equal(ours, game, `shield ${shield} start ${start} now ${now}`);
+      assert.equal(SR.timeRemaining(shield, start, now), e.getShieldTimeRemaining(shield, start, now), `shield ${shield} start ${start} now ${now}`);
     }
   }
   // And through the readout itself.
-  assert.equal(SR.readout(false, 'ongoing', 238, 1000, 1400).text, f.formatDuration(e.getTimeRemainingEstimate(238, 1000, 1400)));
-  assert.equal(SR.readout(false, null, 238, 0, 1400).text, f.formatDuration(e.getTimeRemainingEstimate(238, 1, 1)));
+  assert.equal(SR.readout(false, 'ongoing', 238, 1000, 1400).text, f.formatDuration(e.getShieldTimeRemaining(238, 1000, 1400)));
+  assert.equal(SR.readout(false, null, 238, 0, 1400).text, f.formatDuration(e.getShieldTimeRemaining(238, 1, 1)));
   assert.equal(SR.readout(false, 'raidSuccessful', 238, 1000, 1400).state, 'vulnerable', 'an ended raid is not a breach');
   assert.equal(SR.readout(false, 'initiated', 238, 0, 1400).state, 'breached', 'breached without a start block: projected time');
 

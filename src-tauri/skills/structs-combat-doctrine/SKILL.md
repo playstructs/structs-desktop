@@ -1,7 +1,7 @@
 ---
 name: structs-combat-doctrine
 description: "How Structs combat resolves and how to pick shots: ambits and reach, blocking vs countering, counter-immune > cross-ambit > same-ambit, the blocker ladder and the charge race, the Command Ship that moves and shoots, what each hull is for, and the versioned doctrine with Protect my own planet and fleet. Load before any attack, strike, defence assignment, fleet build-out, or when a shot was blocked, countered or refused as unreachable."
-chain: v0.23.0
+chain: v0.24.0
 ---
 
 # Combat doctrine

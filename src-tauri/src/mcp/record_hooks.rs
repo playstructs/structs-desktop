@@ -1,20 +1,16 @@
 //! Record hooks (r24 B10): facts the GRASS record cannot rebuild later.
 //!
-//! **Hours erased.** A planet's ore clock (`blockStartOreMine` /
-//! `blockStartOreRefine`) runs while at least one rig of its kind is online.
-//! When the LAST online rig goes offline or is destroyed, the chain leaves the
-//! clock where it was and the next rig to come online re-anchors it at its own
-//! height (`mirror::transition::go_offline` / `go_online`): the age the clock
-//! had built is gone. That age, read from the snapshot at the moment the
-//! frame arrives, is the hours erased. A second rig still online erases
-//! nothing; work that could not have landed (a mined-out planet, a refinery
-//! with no ore) erases nothing either, and a raid's pause stops the count at
-//! the raider's arrival (`shift_ore_clock_for_raid`).
+//! **Hours erased.** Since chain v0.24.0 ore work is a run of daily steps that
+//! belongs to one rig (mcp/production.rs). Destroying the rig ends its run:
+//! the days already earned, where we know them (our own players), and the time
+//! today's step has stood open. Switching a rig off erases nothing: the chain
+//! does that itself after every step. Work that could not have landed (a
+//! mined-out planet, a refinery with no ore) erases nothing either.
 //!
 //! Each erasure carries its cause: someone's fire (the attack frame that
 //! destroyed the rig names the attacker; the two frames may come in either
-//! order) or the owner's own act (a rig taken offline, or destroyed with no
-//! shot behind it, as an explore does). It is written through the rollup's
+//! order) or the owner's own act (destroyed with no shot behind it, as an
+//! explore does). It is written through the rollup's
 //! hooks (`rollup::note_hook` / `note_pair_hook`) in BLOCKS, and as one
 //! `hours_erased` telemetry row with its words when it touches us.
 //!
@@ -91,38 +87,26 @@ pub struct Stop {
     pub work: Work,
     /// The height of the frame that stopped it.
     pub at: u64,
-    /// The planet's clock for this work.
+    /// The planet's clock for this work: the block today's step opened at.
     pub anchor: u64,
-    /// `blockRaiderArrived` (0 = no raid).
-    pub raider_arrived: u64,
-    /// Other rigs of this work still online on the planet.
-    pub others_online: u64,
+    /// About the first block of today: an older clock is a step that lapsed.
+    pub day_start: u64,
+    /// Blocks' worth of days the run had earned (0 = none, or not known).
+    pub run_blocks: u64,
     /// Whether the work could have landed at all (buried ore to mine, stored
     /// ore to refine). Unknown counts as yes.
     pub could_land: bool,
     pub destroyed: bool,
-    /// The height the clock would have been ripe at Harvest's bar, if known.
-    pub ripe_at: Option<u64>,
-}
-
-/// Blocks of work a stop erased. Pure: only the last online rig erases, and
-/// a raid's pause stops the count at the raider's arrival.
-pub fn erased_blocks(anchor: u64, at: u64, raider_arrived: u64, others_online: u64, could_land: bool) -> u64 {
-    if others_online > 0 || !could_land || anchor == 0 {
-        return 0;
-    }
-    let end = if raider_arrived > 0 { at.min(raider_arrived.max(anchor)) } else { at };
-    end.saturating_sub(anchor)
 }
 
 impl Stop {
+    /// Blocks of work the rig's end erased. Pure.
     pub fn erased(&self) -> u64 {
-        erased_blocks(self.anchor, self.at, self.raider_arrived, self.others_online, self.could_land)
-    }
-    /// Blocks the clock still needed to be ripe (`None` = unknown or ripe).
-    pub fn short_of_ripe(&self) -> Option<u64> {
-        let end = self.anchor + self.erased();
-        self.ripe_at.filter(|r| *r > end).map(|r| r - end)
+        if !self.could_land || !self.destroyed {
+            return 0;
+        }
+        let open = if self.anchor > 0 && self.anchor >= self.day_start { self.at.saturating_sub(self.anchor) } else { 0 };
+        self.run_blocks + open
     }
 }
 
@@ -179,13 +163,8 @@ impl Book {
         None
     }
 
-    /// A rig went offline or was destroyed. An offline rig is its owner's
-    /// act now; a destroyed one takes the shot that killed it, or waits for
-    /// it.
+    /// A rig was destroyed: it takes the shot that killed it, or waits for it.
     pub fn on_stop(&mut self, stop: Stop, t_ms: f64) -> Option<(Stop, Cause)> {
-        if !stop.destroyed {
-            return Some((stop, Cause::OwnAct));
-        }
         if let Some((attacker, _)) = self.kills.remove(&stop.struct_id) {
             let cause = if attacker.is_empty() || attacker == stop.owner { Cause::OwnAct } else { Cause::Fire { attacker } };
             return Some((stop, cause));
@@ -296,9 +275,9 @@ fn on_attack(d: &Value) {
 
 fn on_status(d: &Value) {
     let (Some(sid), Some(new), Some(old)) = (sv(d, "struct_id"), u(d, "status"), u(d, "status_old")) else { return };
-    let went_offline = old & status::ONLINE != 0 && new & status::ONLINE == 0;
+    let fell = old & status::DESTROYED == 0 && new & status::DESTROYED != 0;
     let built = old & status::BUILT == 0 && new & status::BUILT != 0 && new & status::DESTROYED == 0;
-    if !went_offline && !built {
+    if !fell && !built {
         return;
     }
     let Some(type_id) = type_of(&sid) else { return };
@@ -316,7 +295,7 @@ fn on_status(d: &Value) {
         if range == 0 {
             continue;
         }
-        let Some(stop) = stop_of(d, &sid, &type_id, &info.name, &owner, work, range, new & status::DESTROYED != 0) else { continue };
+        let Some(stop) = stop_of(d, &sid, &info.name, &owner, work) else { continue };
         let resolved = BOOK.lock().unwrap_or_else(|p| p.into_inner()).on_stop(stop, now_millis());
         if let Some((stop, cause)) = resolved {
             record(&stop, &cause, now_millis());
@@ -324,29 +303,13 @@ fn on_status(d: &Value) {
     }
 }
 
-/// The chain's facts for a rig stopping, from the snapshot (which has
-/// already folded this frame: the planet's clock is untouched by an
-/// offline, and the rig itself no longer counts as online).
-#[allow(clippy::too_many_arguments)]
-fn stop_of(d: &Value, sid: &str, type_id: &str, type_name: &str, owner: &str, work: Work, range: u64, destroyed: bool) -> Option<Stop> {
-    let aims = crate::mcp::auto_harvest::get().aims();
-    let target = if work == Work::Mine { aims.0 } else { aims.1 };
-    crate::mcp::perception::with_snapshot(|s| {
+/// The chain's facts for a rig that fell, from the snapshot and, for a player
+/// of ours, the run's days from the book.
+fn stop_of(d: &Value, sid: &str, type_name: &str, owner: &str, work: Work) -> Option<Stop> {
+    let kind = if work == Work::Mine { crate::mcp::types::TaskType::Mine } else { crate::mcp::types::TaskType::Refine };
+    let days = crate::mcp::production::page(owner).map(|p| p.of(kind).clone()).filter(|s| s.rig == sid).map_or(0, |s| s.progress as u64);
+    let stop = crate::mcp::perception::with_snapshot(|s| {
         let planet = sv(d, "planet_id").or_else(|| s.struct_row(sid).filter(|r| r.location_type == "planet").map(|r| r.location_id.clone()))?;
-        let anchor = s.planet_attr(&planet, work.clock())?;
-        let at = u(d, "block_height").filter(|h| *h > 0).unwrap_or(s.height);
-        let does_work = |ty: &str| ty == type_id || type_info(ty).is_some_and(|t| if work == Work::Mine { t.mine > 0 } else { t.refine > 0 });
-        let others_online = s
-            .player_struct_ids(owner)
-            .iter()
-            .filter(|o| o.as_str() != sid)
-            .filter(|o| s.struct_row(o).is_some_and(|r| r.location_id == planet && does_work(&r.type_id)))
-            .filter(|o| {
-                let st = s.struct_status(o);
-                st & status::ONLINE != 0 && st & status::DESTROYED == 0
-            })
-            .count() as u64;
-        let raider_arrived = s.planet_attr(&planet, "blockRaiderArrived").unwrap_or(0);
         let could_land = match work {
             Work::Mine => s.grid_attr(&planet, "ore").is_none_or(|o| o > 0),
             Work::Refine => s.grid_attr(owner, "ore").is_none_or(|o| o > 0),
@@ -355,18 +318,21 @@ fn stop_of(d: &Value, sid: &str, type_id: &str, type_name: &str, owner: &str, wo
             struct_id: sid.to_string(),
             type_name: type_name.to_string(),
             owner: owner.to_string(),
-            planet,
             work,
-            at,
-            anchor,
-            raider_arrived,
-            others_online,
+            at: u(d, "block_height").filter(|h| *h > 0).unwrap_or(s.height),
+            anchor: s.planet_attr(&planet, work.clock()).unwrap_or(0),
+            planet,
+            day_start: crate::mcp::production::day_start_height().unwrap_or(0),
+            run_blocks: days * crate::chain_clock::blocks_per_day() as u64,
             could_land,
-            destroyed,
-            ripe_at: crate::mirror::rules::ready_height(anchor, range, target),
+            destroyed: true,
         })
     })
-    .flatten()
+    .flatten();
+    if days > 0 {
+        crate::mcp::production::forget(owner);
+    }
+    stop
 }
 
 fn guild_of(p: &str) -> Option<String> {
@@ -478,7 +444,7 @@ fn record(stop: &Stop, cause: &Cause, t_ms: f64) {
         json!({
             "struct_id": stop.struct_id, "type": stop.type_name, "owner": stop.owner, "planet": stop.planet,
             "work": stop.work.word(), "anchor": stop.anchor, "at": stop.at, "blocks": blocks,
-            "block_ms": bms, "hours": duration_words(blocks, bms), "short_of_ripe_blocks": stop.short_of_ripe(),
+            "block_ms": bms, "hours": duration_words(blocks, bms),
             "destroyed": stop.destroyed,
             "cause": match cause { Cause::Fire { .. } => "fire", Cause::OwnAct => "own_act" },
             "attacker": match cause { Cause::Fire { attacker } => Some(attacker.as_str()), Cause::OwnAct => None },
@@ -530,7 +496,7 @@ mod tests {
 
     /// Vesk's Extractor 5-9033 on 2-4410, its clock anchored at 2,391,998,
     /// destroyed by Kestrin's Battleship at 2,399,208 (CANON r6, Nov 18).
-    fn extractor(others_online: u64) -> Stop {
+    fn extractor(run_blocks: u64) -> Stop {
         Stop {
             struct_id: "5-9033".into(),
             type_name: "Ore Extractor".into(),
@@ -539,11 +505,10 @@ mod tests {
             work: Work::Mine,
             at: 2_399_208,
             anchor: 2_391_998,
-            raider_arrived: 0,
-            others_online,
+            day_start: 2_390_000,
+            run_blocks,
             could_land: true,
             destroyed: true,
-            ripe_at: None,
         }
     }
 
@@ -562,7 +527,7 @@ mod tests {
     }
 
     #[test]
-    fn the_last_online_rig_destroyed_erases_its_clocks_age() {
+    fn a_rig_destroyed_erases_the_step_it_was_on() {
         let s = extractor(0);
         assert_eq!(s.erased(), 7_210);
         assert_eq!(duration_words(7_210, 5_900.0), "~11 h 49 m", "the boards' 5.9 s");
@@ -575,30 +540,26 @@ mod tests {
     }
 
     #[test]
-    fn a_second_online_rig_means_nothing_is_erased() {
-        assert_eq!(extractor(1).erased(), 0);
-        assert_eq!(erased_blocks(2_391_998, 2_399_208, 0, 2, true), 0);
+    fn the_days_a_run_had_earned_go_with_the_rig() {
+        assert_eq!(extractor(115_200).erased(), 115_200 + 7_210, "two days at 1.5 s, and today's");
+        // Off for the day when it fell: today's step was done, the run was not.
+        let mut done = extractor(57_600);
+        done.anchor = 0;
+        assert_eq!(done.erased(), 57_600);
+        // A clock left from a day that lapsed is not work.
+        let mut lapsed = extractor(0);
+        lapsed.day_start = 2_395_000;
+        assert_eq!(lapsed.erased(), 0);
     }
 
     #[test]
-    fn work_that_could_not_land_and_a_raids_pause_are_not_erased_hours() {
-        let mut s = extractor(0);
+    fn work_that_could_not_land_and_a_rig_switched_off_erase_nothing() {
+        let mut s = extractor(57_600);
         s.could_land = false;
-        assert_eq!(s.erased(), 0, "a mined-out planet's clock bought nothing");
-        // Halcyon's Refinery 5-33142, taken offline at 375 during Tollan-3's
-        // raid (raider arrived 361): the clock was paused from the arrival.
-        assert_eq!(erased_blocks(1_000, 1_375, 1_361, 0, true), 361);
-        assert_eq!(erased_blocks(1_000, 1_375, 900, 0, true), 0, "a raider there before the clock started froze it at 0");
-        assert_eq!(erased_blocks(0, 1_375, 0, 0, true), 0, "no clock, nothing to erase");
-    }
-
-    #[test]
-    fn short_of_ripe_is_what_the_clock_still_needed() {
-        let mut s = extractor(0);
-        s.ripe_at = Some(2_399_208 + 427);
-        assert_eq!(s.short_of_ripe(), Some(427));
-        s.ripe_at = Some(2_399_000);
-        assert_eq!(s.short_of_ripe(), None, "already ripe");
+        assert_eq!(s.erased(), 0, "a mined-out planet's run bought nothing");
+        let mut off = extractor(0);
+        off.destroyed = false;
+        assert_eq!(off.erased(), 0, "the chain switches it off after every step");
     }
 
     #[test]
@@ -615,11 +576,8 @@ mod tests {
     }
 
     #[test]
-    fn offline_or_an_unclaimed_destruction_is_the_owners_own_act() {
+    fn an_unclaimed_destruction_is_the_owners_own_act() {
         let mut b = Book::default();
-        let mut off = extractor(0);
-        off.destroyed = false;
-        assert_eq!(b.on_stop(off, 0.0).map(|x| x.1), Some(Cause::OwnAct), "taken offline: his own hand");
         assert_eq!(b.on_stop(extractor(0), 0.0), None);
         assert!(b.flush(PARK_MS - 1.0).is_empty(), "still waiting for a shot");
         let due = b.flush(PARK_MS + 1.0);

@@ -523,10 +523,14 @@ pub fn split_of(power: u64, parts: u64) -> (u64, u64) {
 }
 
 /// Pure: why an offer would be refused, or could never be rented.
-pub fn offer_refusal(most: u64, least: u64, rate: u64, shortest: u64, longest: u64, denom: &str) -> Vec<String> {
+pub fn offer_refusal(most: u64, least: u64, rate: u64, per: u64, shortest: u64, longest: u64, denom: &str) -> Vec<String> {
     let mut out = Vec::new();
     if most == 0 || least == 0 || least > most {
         out.push("set how much power, the least of it no more than the most".into());
+    }
+    if per > 1 && least <= most && most / per * per < least.max(1) {
+        // `Provider.ValidateTerms`: some rental must be possible.
+        out.push(format!("the price is for each {}: let a rental be that much", watts(per as f64)));
     }
     if rate == 0 {
         out.push("the price is a whole number of the coin, 1 or more".into());
@@ -541,9 +545,9 @@ pub fn offer_refusal(most: u64, least: u64, rate: u64, shortest: u64, longest: u
 }
 
 #[allow(clippy::too_many_arguments)]
-fn offer_payload(station: &str, rate: u64, denom: &str, access: &str, least: u64, most: u64, shortest: u64, longest: u64, penalties: (&str, &str)) -> Value {
+fn offer_payload(station: &str, rate: u64, per: u64, denom: &str, access: &str, least: u64, most: u64, shortest: u64, longest: u64, penalties: (&str, &str)) -> Value {
     json!({
-        "substationId": station, "rate": { "denom": denom, "amount": rate.to_string() }, "accessPolicy": access,
+        "substationId": station, "rate": { "denom": denom, "amount": rate.to_string() }, "rateCapacity": per.max(1).to_string(), "accessPolicy": access,
         // LegacyDec on the wire: the fraction × 10^18 as an integer string (`guild_admin::legacy_dec_wire`).
         "providerCancellationPenalty": penalties.0, "consumerCancellationPenalty": penalties.1,
         "capacityMinimum": least.to_string(), "capacityMaximum": most.to_string(), "durationMinimum": shortest.to_string(), "durationMaximum": longest.to_string(),
@@ -885,9 +889,11 @@ async fn plan(client: &CosmosClient, act: &str, args: &Value) -> Result<Plan, St
             p.about = id.clone();
             let (most, least) = (mw_arg(args, "power_mw")?, mw_arg(args, "min_mw")?);
             let (rate, longest, shortest) = (args["rate"].as_u64().unwrap_or(0), args["max_blocks"].as_u64().unwrap_or(0), args["min_blocks"].as_u64().unwrap_or(0));
+            // What one payment of the price covers, in mW (chain v0.24).
+            let per = args["rate_capacity"].as_u64().unwrap_or(1).max(1);
             let denom = text(args, "denom");
             let access = text(args, "access");
-            p.problems.extend(offer_refusal(most, least, rate, shortest, longest, &denom));
+            p.problems.extend(offer_refusal(most, least, rate, per, shortest, longest, &denom));
             if !matches!(access.as_str(), "openMarket" | "closedMarket" | "guildMarket") {
                 p.problems.push("anyone can rent it, players you choose, or nobody yet".into());
             }
@@ -911,7 +917,7 @@ async fn plan(client: &CosmosClient, act: &str, args: &Value) -> Result<Plan, St
             }
             if let Some(s) = who_signs(client, &mut p, "allocate", &id).await {
                 let mut create = step(format!("offer up to {} from {id}", watts(most as f64)), "/structs.structs.MsgProviderCreate",
-                    offer_payload(&id, rate, &denom, &access, least, most, shortest, longest, (&owner_pen, &renter_pen)), &s, bits::SOURCE_ALLOCATION);
+                    offer_payload(&id, rate, per, &denom, &access, least, most, shortest, longest, (&owner_pen, &renter_pen)), &s, bits::SOURCE_ALLOCATION);
                 // R3 CHOSEN: guild-only lets nobody in by itself (`provider_cache.go` CanOpenAgreement asks
                 // ProviderOpen of each renter), so the same signer lets the chosen in right after it exists.
                 let mut let_in = None;
@@ -1169,7 +1175,7 @@ async fn sold_rentals(client: &CosmosClient, edges: &[Alloc], station: &str, hei
         };
         let rate = pv.pointer("/rate/amount").map(|v| num(Some(v)) as u128).unwrap_or(0);
         let denom = pv.pointer("/rate/denom").and_then(|d| d.as_str()).unwrap_or("ualpha").to_string();
-        let (unused, penalty) = crate::mcp::providers::early_end_payout(&ag, height, rate, crate::mcp::providers::dec18(pv.get("providerCancellationPenalty")));
+        let (unused, penalty) = crate::mcp::providers::early_end_payout(&ag, height, rate, crate::mcp::providers::rate_capacity(&pv), crate::mcp::providers::dec18(pv.get("providerCancellationPenalty")));
         out.push(json!({
             "agreement_id": agreement_id, "allocation_id": a.id, "provider_id": provider_id, "owner": text(&ag, "owner"),
             "owner_name": owner_word(&text(&ag, "owner")), "capacity_mw": num(ag.get("capacity")) as u64,
@@ -1365,7 +1371,7 @@ mod tests {
     fn f11_a_closing_station_prices_the_penalty_it_pays_each_renter() {
         // An agreement 1000 mW at rate 2, blocks 100..600, offer penalty 10%; closed at 300.
         let ag = json!({ "capacity": "1000", "startBlock": "100", "endBlock": "600" });
-        let (unused, penalty) = crate::mcp::providers::early_end_payout(&ag, 300, 2, crate::mcp::providers::dec18(Some(&json!("0.100000000000000000"))));
+        let (unused, penalty) = crate::mcp::providers::early_end_payout(&ag, 300, 2, 1, crate::mcp::providers::dec18(Some(&json!("0.100000000000000000"))));
         assert_eq!((unused, penalty), (600_000, 40_000));
         let sold = vec![
             json!({ "denom": "ualpha", "penalty": "40000", "unused_back": "600000" }),
@@ -1419,13 +1425,15 @@ mod tests {
 
     #[test]
     fn an_offer_is_whole_and_in_a_coin_the_chain_knows() {
-        assert!(offer_refusal(40, 1, 1, 100, 1000, "uguild.0-12").is_empty());
-        assert!(offer_refusal(40, 1, 1, 100, 1000, "ualpha").is_empty());
+        assert!(offer_refusal(40, 1, 1, 1, 100, 1000, "uguild.0-12").is_empty());
+        assert!(offer_refusal(40, 1, 1, 1, 100, 1000, "ualpha").is_empty());
+        assert!(offer_refusal(40, 25, 1, 20, 100, 1000, "ualpha").is_empty(), "40 is two of 20");
+        assert_eq!(offer_refusal(39, 25, 1, 20, 100, 1000, "ualpha").len(), 1, "no multiple of 20 in 25 to 39");
         for (m, l, r, a, b, d) in [(0, 0, 1, 1, 1, "ualpha"), (5, 9, 1, 1, 1, "ualpha"), (5, 1, 0, 1, 1, "ualpha"), (5, 1, 1, 9, 1, "ualpha"), (5, 1, 1, 1, 1, "uguild.0-1x"), (5, 1, 1, 1, 1, "")] {
-            assert_eq!(offer_refusal(m, l, r, a, b, d).len(), 1, "{m} {l} {r} {a} {b} {d}");
+            assert_eq!(offer_refusal(m, l, r, 1, a, b, d).len(), 1, "{m} {l} {r} {a} {b} {d}");
         }
-        crate::mcp::guild_admin::tests::assert_encodes("/structs.structs.MsgProviderCreate", &offer_payload("4-1", 1, "uguild.0-1", "openMarket", 1000, 40_000_000, 682, 5455, ("0", "0")));
-        crate::mcp::guild_admin::tests::assert_encodes("/structs.structs.MsgProviderCreate", &offer_payload("4-1", 1, "ualpha", "guildMarket", 1000, 40_000_000, 682, 5455, (&penalty_arg(&json!(0.2), "your").unwrap(), &penalty_arg(&json!("0.1"), "a renter's").unwrap())));
+        crate::mcp::guild_admin::tests::assert_encodes("/structs.structs.MsgProviderCreate", &offer_payload("4-1", 1, 1, "uguild.0-1", "openMarket", 1000, 40_000_000, 682, 5455, ("0", "0")));
+        crate::mcp::guild_admin::tests::assert_encodes("/structs.structs.MsgProviderCreate", &offer_payload("4-1", 1, 1, "ualpha", "guildMarket", 1000, 40_000_000, 682, 5455, (&penalty_arg(&json!(0.2), "your").unwrap(), &penalty_arg(&json!("0.1"), "a renter's").unwrap())));
     }
 
     #[test]

@@ -1011,11 +1011,11 @@ async fn board_invoke(
             (Some(object), Some(task), Some(block)) => from_result(crate::matrix::matrix_work_status(object, task, block).await),
             _ => err_json("objectId, task and blockStart required".into()),
         },
-        "matrix_work_accept" => match (s("guildId"), s("roomId"), s("offerEvent"), s("objectId"), s("task"), body.get("blockStart").and_then(Value::as_u64), body.get("difficulty").and_then(Value::as_u64)) {
-            (Some(guild), Some(room), Some(event), Some(object), Some(task), Some(block), Some(difficulty)) => from_result(
-                feed::as_window(WEB_LABEL, crate::matrix::matrix_work_accept(st.app.clone(), guild, room, event, object, task, block, difficulty, s("targetId"))).await,
+        "matrix_work_accept" => match (s("guildId"), s("roomId"), s("offerEvent"), s("objectId"), s("task"), body.get("blockStart").and_then(Value::as_u64)) {
+            (Some(guild), Some(room), Some(event), Some(object), Some(task), Some(block)) => from_result(
+                feed::as_window(WEB_LABEL, crate::matrix::matrix_work_accept(st.app.clone(), guild, room, event, object, task, block, s("targetId"))).await,
             ),
-            _ => err_json("guildId, roomId, offerEvent, objectId, task, blockStart and difficulty required".into()),
+            _ => err_json("guildId, roomId, offerEvent, objectId, task and blockStart required".into()),
         },
         "matrix_send" => match (s("guildId"), s("roomId"), s("body")) {
             (Some(g), Some(r), Some(b)) => from_result(
@@ -1977,7 +1977,6 @@ async fn board_invoke(
         // r24 B11: is a contest running (the contest parts' switch).
         "mcp_contest" => ok_json(crate::mcp::contest::mcp_contest()),
         // r24 5I: Harvest's waves and the guild purses you can spend.
-        "mcp_harvest_waves" => from_result(crate::mcp::industry::mcp_harvest_waves(s("window")).await),
         "mcp_alpha_stores" => from_result(crate::mcp::industry::mcp_alpha_stores().await),
         // r24 6B: Diplomacy (a read; Set standing writes through mcp_config_set).
         "mcp_diplomacy" => from_result(crate::mcp::diplomacy::mcp_diplomacy(s("window"), s("guild"), strings("yours")).await),
@@ -2161,7 +2160,7 @@ mod route_tests {
         "viz_day", "viz_flow", "viz_pulse", "viz_wall", "viz_timeline", "viz_record", "viz_health",
         "mcp_protect", "mcp_protect_set",
         "mcp_contest",
-        "mcp_harvest_waves", "mcp_alpha_stores",
+        "mcp_alpha_stores",
         "mcp_diplomacy",
         "mcp_raid_room", "mcp_raid_room_beats_set",
         "mcp_harm", "mcp_erasures", "mcp_service_record", "mcp_rival", "mcp_chronicle",

@@ -408,7 +408,7 @@
     const paint = () => {
       const ok = Number.isSafeInteger(add) && add > 0;
       let c = null;
-      try { c = ok ? (window.EnergyMath ? BigInt(window.EnergyMath.cost(terms.capacity, add, terms.rate)) : BigInt(String(terms.capacity)) * BigInt(add) * BigInt(String(terms.rate))) : null; } catch (e) { c = null; }
+      try { c = ok ? (window.EnergyMath ? BigInt(window.EnergyMath.cost(terms.capacity, add, terms.rate, terms.rate_capacity)) : BigInt(String(terms.capacity)) * BigInt(add) * BigInt(String(terms.rate)) / BigInt(terms.rate_capacity || 1)) : null; } catch (e) { c = null; }
       cost.textContent = c == null ? '—' : /ualpha/.test(String(terms.denom || 'ualpha')) ? K.gramsWord(c) : c.toString() + ' ' + K.up(String(terms.denom || ''));
       ends.textContent = ok ? 'BLOCK ' + (Number(terms.end_block) + add).toLocaleString('en-US') + ' · ABOUT ' + K.span(add * secs) : '—';
     };

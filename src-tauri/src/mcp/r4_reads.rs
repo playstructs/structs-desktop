@@ -80,34 +80,12 @@ fn team_ids() -> Vec<String> {
 
 // ── The raid race ───────────────────────────────────────────────────────────
 
-/// The heights at which the raid proof's lottery is `qs` through (each a
-/// fraction in 0..1, ascending), counted block by block from `from` with the
-/// clock started at `clock_start`. The same lottery as `war::done_range`
-/// (SimRaid's `doneRange`): each block the proof lands with probability
-/// `1 − e^(−rate × block / 16^d)`, `d` the chain's integer difficulty at that
-/// age. `None` for a quantile not reached within the search. Pure.
+/// The heights by which the raid proof has landed with each chance in `qs`
+/// (0..1, ascending), hashed at `rate` from `from` with the clock started at
+/// `clock_start`: `work::landing_heights` over what `shield` is worth to a
+/// raid. Pure.
 pub fn proof_quantiles(shield: u64, clock_start: u64, from: u64, rate: f64, spb: f64, qs: &[f64]) -> Vec<Option<u64>> {
-    let mut out = vec![None; qs.len()];
-    if shield == 0 || clock_start == 0 || rate <= 0.0 || !rate.is_finite() {
-        return out;
-    }
-    let per = rate * spb;
-    let from = from.max(clock_start + 1);
-    let end = from + (4 * shield + 64).min(50_000);
-    let mut miss = 1.0f64;
-    let mut next = 0usize;
-    for h in from..=end {
-        let d = crate::mirror::rules::difficulty(h - clock_start, shield) as f64;
-        miss *= (-per * 16f64.powf(-d)).exp();
-        while next < qs.len() && 1.0 - miss >= qs[next] {
-            out[next] = Some(h);
-            next += 1;
-        }
-        if next == qs.len() {
-            break;
-        }
-    }
-    out
+    crate::hasher::work::landing_heights(crate::hasher::work::raid_range(shield), clock_start, from, rate * spb, qs)
 }
 
 /// `[p5, p50, p95]` seconds from `now` until the proof lands, or `None`.
@@ -147,7 +125,9 @@ pub fn race_reading(
         (None, Some(o)) => (Some(o.0), Some("our_rate")),
         _ => (None, None),
     };
-    let difficulty = armed.then(|| crate::mirror::rules::difficulty(height - block_start_raid, sh.max(1)));
+    let range = crate::hasher::work::raid_range(sh);
+    let bits = armed.then(|| crate::hasher::work::required_bits(height - block_start_raid, range));
+    let difficulty = bits.map(crate::hasher::work::difficulty);
     let round = |x: f64| x.round() as u64;
     json!({
         "planet_id": planet_id,
@@ -159,7 +139,8 @@ pub fn race_reading(
         "height": height,
         "age_blocks": armed.then(|| height - block_start_raid),
         "difficulty_now": difficulty,
-        "proof_bits": difficulty.map(|d| d * 4),
+        "proof_bits": bits,
+        "opens_at_block": armed.then(|| crate::hasher::work::first_legal_height(block_start_raid, range)).filter(|h| *h > 0),
         "our_rate_hps": our_rate,
         "their_rate_hps": their_rate,
         "est_seconds_at_their_rate": at_theirs.map(|t| round(t.1)),
@@ -1055,8 +1036,8 @@ mod tests {
         let v = race_reading("2-8840", Some("1-1"), Some(400), 1000, 1040, Some(("1-9".into(), Some("9-9".into()), false)), Some(1.2e9), 5.28);
         assert_eq!(v["status"], "armed");
         assert_eq!(v["age_blocks"], 40);
-        assert_eq!(v["difficulty_now"], crate::mirror::rules::difficulty(40, 400));
-        assert_eq!(v["proof_bits"], crate::mirror::rules::difficulty(40, 400) * 4);
+        assert_eq!(v["difficulty_now"], crate::mirror::rules::difficulty(40, 350));
+        assert_eq!(v["proof_bits"], crate::hasher::work::required_bits(40, 350));
         assert!(v["est_seconds_at_their_rate"].is_null());
         assert!(v["est_seconds_at_our_rate"].as_u64().is_some());
         assert_eq!(v["answer_basis"], "our_rate");

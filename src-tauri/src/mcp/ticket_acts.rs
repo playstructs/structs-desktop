@@ -1203,6 +1203,9 @@ pub struct ProviderTerms {
     pub substation: String,
     pub denom: String,
     pub rate: u64,
+    /// The mW one `rate` buys for a block.
+    pub rate_capacity: u64,
+    pub shut: Option<&'static str>,
     pub access: Option<Access>,
     pub cap_min: u64,
     pub cap_max: u64,
@@ -1219,6 +1222,8 @@ async fn provider_terms(client: &CosmosClient, id: &str) -> Result<ProviderTerms
         substation: str_of(&p, "substationId"),
         denom: p.pointer("/rate/denom").and_then(|d| d.as_str()).unwrap_or("ualpha").to_string(),
         rate: num(p.pointer("/rate/amount")) as u64,
+        rate_capacity: crate::mcp::providers::rate_capacity(&p),
+        shut: crate::mcp::providers::takes_no_business(&p),
         access: match p.get("accessPolicy") {
             Some(Value::String(s)) => Access::of_wire(s).or(if s == "closedMarket" { None } else { Some(Access::Open) }),
             Some(Value::Number(n)) => Access::of_wire(&n.to_string()),
@@ -1231,15 +1236,22 @@ async fn provider_terms(client: &CosmosClient, id: &str) -> Result<ProviderTerms
     })
 }
 
-/// Rent cost in base units: capacity (mW) × blocks × rate (§8d 39).
-pub fn rent_cost(mw: u64, blocks: u64, rate: u64) -> f64 {
-    mw as f64 * blocks as f64 * rate as f64
+/// Rent cost in base units: capacity (mW) ÷ what one rate buys × blocks × rate
+/// (§8d 39).
+pub fn rent_cost(mw: u64, blocks: u64, rate: u64, per: u64) -> f64 {
+    mw as f64 / per.max(1) as f64 * blocks as f64 * rate as f64
 }
 
 /// Why a rental is outside the provider's terms. Pure.
 pub fn rent_refusal(t: &ProviderTerms, mw: u64, blocks: u64) -> Option<String> {
     if mw == 0 || blocks == 0 {
         return Some("amount and blocks are more than 0".into());
+    }
+    if let Some(why) = t.shut {
+        return Some(why.into());
+    }
+    if let Some(why) = crate::mcp::providers::uneven(mw, t.rate_capacity) {
+        return Some(why);
     }
     if t.cap_min > 0 && mw < t.cap_min {
         return Some(format!("{} at least", kw(t.cap_min as f64)));
@@ -1284,7 +1296,7 @@ async fn preview_rent(args: &Value) -> Result<Preview, String> {
     let client = CosmosClient::new();
     let t = provider_terms(&client, &provider).await?;
     let label = format!("{} · {}", feed::name_of(&t.owner), provider);
-    let cost = rent_cost(mw, blocks, t.rate);
+    let cost = rent_cost(mw, blocks, t.rate, t.rate_capacity);
     let price = if t.denom == "ualpha" { alpha(cost) } else { format!("{} {}", group(cost as u64), t.denom) };
     let mut pv = Preview {
         plan: format!("Rent {} · {label} · {} blocks · {price}", kw(mw as f64), group(blocks)),
@@ -1292,7 +1304,7 @@ async fn preview_rent(args: &Value) -> Result<Preview, String> {
         steps: vec![todo(Op::Rent { provider: provider.clone(), mw, blocks, landing: rent_landing_arg(args) }), todo(Op::RentConnect)],
         ..Default::default()
     };
-    pv.effect.push(eff("Cost", format!("{} × {} blocks × {} = {price}", kw(mw as f64), group(blocks), t.rate)));
+    pv.effect.push(eff("Cost", format!("{} × {} blocks × {} = {price}", kw(mw as f64), group(blocks), if t.rate_capacity > 1 { format!("{} per {}", t.rate, kw(t.rate_capacity as f64)) } else { t.rate.to_string() })));
     if other_player(args).is_some() {
         return Ok(pv.refuse("Rent not sent · only you rent here".into(), "not_primary"));
     }
@@ -3478,9 +3490,9 @@ mod tests {
 
     #[test]
     fn rent_prices_whole_alpha_per_kw_block() {
-        assert_eq!(rent_cost(1_000_000, 600, 1), 600_000_000.0);
-        assert_eq!(alpha(rent_cost(1_000_000, 600, 1)), "600g");
-        let t = ProviderTerms { owner: "1-1".into(), substation: "4-1".into(), denom: "ualpha".into(), rate: 1, access: Some(Access::Open), cap_min: 1_000_000, cap_max: 5_000_000, dur_min: 100, dur_max: 50_000 };
+        assert_eq!(rent_cost(1_000_000, 600, 1, 1), 600_000_000.0);
+        assert_eq!(alpha(rent_cost(1_000_000, 600, 1, 1)), "600g");
+        let t = ProviderTerms { owner: "1-1".into(), substation: "4-1".into(), denom: "ualpha".into(), rate: 1, rate_capacity: 1, shut: None, access: Some(Access::Open), cap_min: 1_000_000, cap_max: 5_000_000, dur_min: 100, dur_max: 50_000 };
         assert!(rent_refusal(&t, 1_000_000, 600).is_none());
         assert_eq!(rent_refusal(&t, 500_000, 600).unwrap(), "1KW at least");
         assert_eq!(rent_refusal(&t, 1_000_000, 50).unwrap(), "100 blocks at least");

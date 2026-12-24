@@ -38,13 +38,11 @@ it.
 
 ## The raid proof
 
-The proof's decay range is the target planet's live `planetaryShield`. Read it
-from the chain's work record, never compute it:
-`structs_intel {query:"query", args:{type:"work", filter:{by:"player", value:"<raider player id>"}}}`
-returns `block_start` and `difficulty_target`. Waiting is cheaper than
-grinding: one measured proof was difficulty 38 (ETA 32 min) fresh and
-difficulty 10 (ETA 8 min) twenty-five minutes later. See
-`structs-proof-of-work`.
+The proof's decay range comes from the target planet's live `planetaryShield`.
+The app reads the open job from the chain and prices it; `structs_hash
+{command:"start", task_id:"<raiding fleet id>", task_type:"RAID"}` answers with
+the first block a proof can land. Waiting is cheaper than grinding, and before
+that block nothing is accepted. See `structs-proof-of-work`.
 
 ## autoraid (the targeting loop)
 

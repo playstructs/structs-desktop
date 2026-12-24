@@ -73,8 +73,10 @@
  *                                                    // it arrives next block
  *   }
  *
- *   SimRaid.difficulty(age, range)     types.CalculateDifficulty (integer form)
- *   SimRaid.readyAge(range, target)    mirror::rules::ready_age
+ *   SimRaid.requiredBits(age, range)   types.RequiredBits (integer form)
+ *   SimRaid.difficulty(age, range)     …as leading zeros, four bits each
+ *   SimRaid.raidRange(shield)          types.RaidRange
+ *   SimRaid.readyAge(range, bits)      the first age that asks no more than bits
  *   SimRaid.doneRange({ shield, clock_start, from, hash_rate, block_secs })
  *   SimRaid.interval(n, of)            Wilson 90 % bounds on n of `of`
  *   SimRaid.tooClose(a, b)             two results whose intervals overlap
@@ -108,7 +110,7 @@
  * Satellite's interception of guided shots at planetary structs, Planetary
  * Defense Cannon fire on any attacker of a planetary struct, blocking by the
  * first ready same-ambit defender and countering by every registered one, the
- * shield as the proof's range, and the raid gate (structsd f6dc0047fa89
+ * shield setting the proof's range, and the raid gate (structsd f6dc0047fa89
  * attack_context.go resolveEvasion / resolvePlanetaryDefense, planet_cache.go
  * IsDefenderCommandStructVulnerable / RefreshRaidVulnerability /
  * LowOrbitBallisticsInterceptorNetworkRecalculate, struct_cache.go GoOnline /
@@ -165,44 +167,52 @@
 
   /* ── The chain's work rules ───────────────────────────────────────────── */
 
-  /* types.CalculateDifficulty (x/structs/types/work.go): 64 − max{k ≤ 63 :
-   * range^k ≤ age^63}, in integers. Takes numbers, strings or BigInts. */
-  var diffCache = {};
-  function difficulty(age, range) {
+  /* types.RequiredBits (x/structs/types/timed_work.go, chain v0.24):
+   * 256 − max{k ≤ 252 : range^k ≤ age^252}, 4 once the age reaches the range,
+   * 256 while there is nothing to price. In integers. */
+  var bitsCache = {}, OPENING_BITS = 31, SHIELD_BASE = 25;
+  function requiredBits(age, range) {
     var key = String(age) + ':' + String(range);
-    if (diffCache[key] != null) return diffCache[key];
+    if (bitsCache[key] != null) return bitsCache[key];
     var a = BigInt(age), r = BigInt(range), out;
-    if (a <= 1n || r <= 1n) out = 64;
+    if (a < 2n || r < 2n) out = 256;
+    else if (a >= r) out = 4;
     else {
-      var a63 = a ** 63n, rk = 1n, exponent = 0;
-      for (var k = 1; k <= 63; k++) {
-        rk *= r;
-        if (rk > a63) break;
-        exponent = k;
+      var top = a ** 252n, lo = 0, hi = 252;
+      while (lo + 1 < hi) {
+        var mid = (lo + hi) >> 1;
+        if (r ** BigInt(mid) <= top) lo = mid; else hi = mid;
       }
-      out = 64 - exponent;
+      out = 256 - lo;
     }
-    diffCache[key] = out;
+    bitsCache[key] = out;
     return out;
   }
-  /* mirror::rules::ready_age: the smallest age whose difficulty is ≤ target. */
+  /* types.RaidRange: the first 200 points of shield above the base count for
+   * three quarters; under the base no raid job opens. */
+  function raidRange(shield) {
+    if (shield < SHIELD_BASE) return 0;
+    var band = Math.min(shield - SHIELD_BASE, 200);
+    return shield - band + Math.floor(band * 75 / 100);
+  }
+  /* The same as the leading zeros a player reads: four bits each. */
+  function difficulty(age, range) { return Math.floor(requiredBits(age, range) / 4); }
+  /* The smallest age whose bits are ≤ target; a proof is refused above OPENING_BITS. */
   function readyAge(range, target) {
-    if (target >= 64) return 0;
     var r = Number(range);
-    if (target < 1 || r <= 1) return null;
-    var lo = 2, hi = Math.max(r, 2);
-    if (difficulty(hi, r) > target) return null;
+    if (target < 4 || r < 2) return null;
+    var lo = 2, hi = r;
     while (lo < hi) {
       var mid = lo + Math.floor((hi - lo) / 2);
-      if (difficulty(mid, r) <= target) hi = mid; else lo = mid + 1;
+      if (requiredBits(mid, r) <= target) hi = mid; else lo = mid + 1;
     }
     return lo;
   }
   /* The chance a proof lands in the block executing at `age`: every hash in
-   * the block before it is an independent draw at 16^−difficulty. */
+   * the block before it is an independent draw at 2^−bits. */
   function landChance(age, shield, perBlock) {
-    var d = difficulty(age, shield);
-    return 1 - Math.exp(-perBlock * Math.pow(16, -d));
+    var bits = requiredBits(age, raidRange(shield));
+    return bits > OPENING_BITS ? 0 : 1 - Math.exp(-perBlock * Math.pow(2, -bits));
   }
   function doneRange(o) {
     var shield = num(o.shield), start = num(o.clock_start);
@@ -480,8 +490,8 @@
     if (!this.playerOnline(f.owner)) throw Object.assign(new Error('offline'), { code: 'player_power' });
     if (!this.vulnerable()) throw Object.assign(new Error('shields_active'), { code: 'shields_active' });
     if (!this.planet.clockStart) throw Object.assign(new Error('raid_clock_unset'), { code: 'raid_clock_unset' });
-    var need = difficulty(this.height - this.planet.clockStart, this.planet.shield);
-    if (need > msg.achieved) throw Object.assign(new Error('work failure'), { code: 'work_failure' });
+    var need = requiredBits(this.height - this.planet.clockStart, raidRange(this.planet.shield));
+    if (need > OPENING_BITS || need > msg.achieved) throw Object.assign(new Error('work failure'), { code: 'work_failure' });
     var ore = this.planet.storedOre;
     this.planet.taken = ore;
     this.planet.storedOre = 0;
@@ -812,7 +822,7 @@
     if (open0 && start0) {
       out.proof = {
         clock_start: start0, shield: shield0,
-        difficulty: difficulty(Math.max(0, m.height - start0), shield0),
+        difficulty: difficulty(Math.max(0, m.height - start0), raidRange(shield0)),
         done: doneRange({ shield: shield0, clock_start: start0, from: m.height + 1, hash_rate: rate, block_secs: blockSecs }),
       };
     }
@@ -903,7 +913,7 @@
           if (a.kind === 'attack' && a.struct && a.target) {
             groups.push([[a.by || raider, attackMsg({ struct: { id: a.struct }, target: { id: a.target }, ws: a.ws || 'primaryWeapon' })]]);
           } else if (a.kind === 'landed' && c.planet.raider === rf) {
-            var at = c.planet.clockStart ? difficulty(Math.max(0, h - c.planet.clockStart), c.planet.shield) : 64;
+            var at = c.planet.clockStart ? requiredBits(Math.max(0, h - c.planet.clockStart), raidRange(c.planet.shield)) : 256;
             groups.push([[raider, { '@type': '/structs.structs.MsgPlanetRaidComplete', fleetId: rf, achieved: at }]]);
           } else if (a.kind === 'left' && c.planet.raider === rf) {
             groups.push([[raider, { '@type': '/structs.structs.MsgFleetMove', fleetId: rf, destination: 'home' }]]);
@@ -936,7 +946,7 @@
       if (o.plan !== 'recorded' && c.planet.raider === rf && c.planet.clockStart && c.vulnerable()) {
         var age = h - c.planet.clockStart;
         if (age > 0 && rng() < landChance(age, c.planet.shield, o.perBlock)) {
-          groups.push([[raider, { '@type': '/structs.structs.MsgPlanetRaidComplete', fleetId: rf, achieved: difficulty(age, c.planet.shield) }]]);
+          groups.push([[raider, { '@type': '/structs.structs.MsgPlanetRaidComplete', fleetId: rf, achieved: requiredBits(age, raidRange(c.planet.shield)) }]]);
         }
       }
       // Seeded order within the block; one signer's messages keep theirs.
@@ -1128,6 +1138,8 @@
   root.SimRaid = {
     VERSION: VERSION,
     run: run,
+    requiredBits: requiredBits,
+    raidRange: raidRange,
     difficulty: difficulty,
     readyAge: readyAge,
     doneRange: doneRange,
