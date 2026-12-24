@@ -22,10 +22,10 @@
       assets: [asset('ualpha', '40500000000'), ore(149)] },
   };
   const row = (id, index, name, role, alpha, oreHeld, ground, more) => ({ alpha_ualpha: alpha, capacity: 0, chain_name: name, charge: 53580, err: null, fetched_at_ms: Date.now() - 31000, fleet_id: '9-' + id.slice(2), index, last_action_block: 4071319, load: 0,
-    mine_eta_s: 0, name, ore: oreHeld, pfp_attrs: null, planet_id: '2-' + (109000 + Number(id.slice(2))), planet_ore: ground, player_id: id, refine_eta_s: null, role, structs_load: 5965000, ...more });
+    name, ore: oreHeld, pfp_attrs: null, planet_id: '2-' + (109000 + Number(id.slice(2))), planet_ore: ground, player_id: id, role, structs_load: 5965000, ...more });
   const roster = { current_block: HEIGHT, native_stream_current: true, perception: null, perception_refreshing: false, read_at_ms: Date.now() - 1000, refreshed_at_ms: Date.now() - 31000, refreshing: false, rows: [
     row(ME, null, 'Marklifer', 'primary', 240402039988, 0, 0, { planet_id: '2-223', capacity: 166940967950, load: 141001002000, structs_load: 6530000 }),
-    row('1-271', 1, 'Beverly-Mwangi', 'bait', 40500000000, 149, 3), row('1-275', 5, 'Maureen-Walker', 'bait', 0, 334, 1, { refine_eta_s: 540 }),
+    row('1-271', 1, 'Beverly-Mwangi', 'bait', 40500000000, 149, 3), row('1-275', 5, 'Maureen-Walker', 'bait', 0, 334, 1, { day: { mine: [1, 3, 'todo'], refine: [4, 6, 'todo'], visited: false } }),
     row('1-1535', 40, 'Greg-Eastwood', 'productive', 1250000, 0, 12), row('1-2377', 77, 'Lorraine-Hamilton', 'raider', 0, 0, 0), row('1-579', 291, 'Wilbur-Howard', 'founder', 0, 0, 0, { planet_id: null }),
   ] };
   const stores = { guilds: [

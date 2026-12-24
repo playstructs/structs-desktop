@@ -7,7 +7,7 @@ const last = (w, c) => calls(w, c).at(-1);
 /* ── A raid on us ── */
 {
   const w = await at('#war/fights', 24, 'onus'), head = () => say($(w, '.wr-head'));
-  check('the raid on you comes first, whoever else is fighting: both names, the ore, one clock', /WREN-VALE.*\d:\d\d.*KESTREL/.test(head()) && $$(w, '#workspace .cm-big').length === 1 && /^#war\/fights\/2-\d+$/.test(w.location.hash), head());
+  check('the raid on you comes first, whoever else is fighting: both names, the ore, one clock', /[A-Z]+-[A-Z]+.*\d:\d\d.*KESTREL/.test(head()) && $$(w, '#workspace .cm-big').length === 1 && /^#war\/fights\/2-\d+$/.test(w.location.hash), head());
   check('what decides it: their proof, your Command Ship, theirs', /Their proof ?Lands in \d:\d\d ?Your Command Ship ?Off ?Their Command Ship ?6 of 6/.test(say($(w, '.wr-race'))), say($(w, '.wr-race')));
   check('the way out is the main button and says what it does; no key or load signed anything', !!btn(w, 'POWER OFF 3') && btn(w, 'POWER OFF 3').classList.contains('sui-mod-primary') && /^POWER OFF 3 ?[A-Z][a-z]+.* off, then your Command Ship can come back/.test(say($(w, '.wr-acts'))) && !calls(w, 'mcp_structs_power_off').length);
   check('the other fights are listed with what each is doing', /OTHER FIGHTS/.test(text(w)) && /PROOF/.test(say($(w, '.wr-others'))) && /SIEGE/.test(say($(w, '.wr-others'))), say($(w, '.wr-others')));

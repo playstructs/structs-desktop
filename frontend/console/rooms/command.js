@@ -9,7 +9,7 @@
   const K = window.Kit, S = window.ConsoleServices, Live = window.ConsoleLive, Paint = window.ConsolePaint, F = window.ConsoleFrame;
   const el = K.el, C = Paint.colour, num = Live.pure.num, clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const { s: small, face, n0, kw } = F;
-  const HOURS = 24, STEPS = 48, KEYS = 'ASDF';
+  const HOURS = 24, KEYS = 'ASDF';
   const U = () => window.StructsUnits;
   const ore = v => (v === null || v === undefined ? '—' : U() ? U().fmtScale(v, 'ore') : n0(v));
 
@@ -79,8 +79,8 @@
       alone = !sectorsOf(sum).length || placedIn * 2 < sum.planets;
       dots = rows.filter(r => r.planet_id && !r.err && (alone || num(r.sector) !== null)).map(r => {
         const [x, y] = spotOf(r.planet_id, num(r.sector) || 0, w, h, alone);
-        const ready = (num(r.mine_eta_s) !== null && r.mine_eta_s <= 0) || (num(r.refine_eta_s) !== null && r.refine_eta_s <= 0);
-        return { x: Math.round(x), y: Math.round(y), r, me: r.role === 'primary', tone: r.dark === true ? 'accent-disabled' : num(r.planet_ore) === 0 ? 'text-warning' : ready ? 'accent-primary' : 'text-hint' };
+        const runs = [Live.pure.run(r, 'mine'), Live.pure.run(r, 'refine')].filter(Boolean), ready = runs.some(x => x.left), stuck = runs.some(x => x.stuck);
+        return { x: Math.round(x), y: Math.round(y), r, me: r.role === 'primary', tone: r.dark === true ? 'accent-disabled' : num(r.planet_ore) === 0 || stuck ? 'text-warning' : ready ? 'accent-primary' : 'text-hint' };
       });
       layer = null;
     }
@@ -128,7 +128,8 @@
       over = p; map.style.cursor = p ? 'pointer' : ''; tip.hidden = !p; stage.draw();
       if (!p) return;
       const r = p.r, [w, h] = size(), words = el('span', 'fr-words');
-      const state = r.dark === true ? ['In the dark', 'warning'] : num(r.planet_ore) === 0 ? ['Mined out', 'warning'] : num(r.mine_eta_s) !== null ? [r.mine_eta_s <= 0 ? 'Ready to mine' : 'Mines in ' + K.up(K.span(r.mine_eta_s)).toLowerCase(), 'hint'] : num(r.refine_eta_s) !== null ? [r.refine_eta_s <= 0 ? 'Ready to refine' : 'Refines in ' + K.up(K.span(r.refine_eta_s)).toLowerCase(), 'hint'] : null;
+      const runs = [['Mine', Live.pure.run(r, 'mine')], ['Refine', Live.pure.run(r, 'refine')]].filter(x => x[1] && (x[1].left || x[1].at || x[1].word === 'done')), said = ([k, x]) => k + ' ' + (x.word === 'done' && !x.at ? 'run finished' : x.at + ' of ' + x.of) + (x.stuck ? ', held up' : x.word === 'done' ? ', done today' : '');
+      const state = r.dark === true ? ['In the dark', 'warning'] : num(r.planet_ore) === 0 && !runs.length ? ['Mined out', 'warning'] : runs.length ? [runs.map(said).join('. '), runs.some(x => x[1].stuck) ? 'warning' : 'hint'] : null;
       words.append(K.L(K.up(K.places.name(r.planet_id) || r.planet_name || r.planet_id)), face(r.name + (num(r.ore) === null ? '' : ', ' + ore(num(r.ore)) + ' ore'), 'hint'));
       if (state) words.append(face(state[0], state[1]));
       tip.replaceChildren(K.pp(r.pfp_attrs, 32), words);
@@ -247,23 +248,33 @@
     }
 
     /* ── The production line ── */
-    let lineKey = '', flow = [0, 0], held = 0, risk = 0;
+    let lineKey = '', flow = [0, 0], held = 0, risk = 0, yard = 1;
     const art = (type, top) => { const x = el('span', 'cm-art'); for (const f of ['base'].concat(top || [])) { const im = document.createElement('img'); im.alt = ''; im.src = '../img/structs/' + type + '/' + type + (f === 'base' ? '-struct-' : '-') + f + '.png'; im.onerror = () => im.remove(); x.append(im); } return x; };
     const sprites = [art('extractor', 'top-drill'), art('ore-bunker', 'top-weapon'), art('refinery', 'top-bays'), (() => { const x = el('span', 'cm-art cm-alpha'); x.append(el('i', 'sui-icon sui-icon-alpha-matter')); return x; })(), art('generator', 'top-tube')];
     if (/_harness/.test(location.pathname)) for (const i of sprites.flatMap(x => [...x.querySelectorAll('img')])) i.src = i.getAttribute('src').replace('../', '');
+    const tell = (n, word) => n0(n) + ' ' + word + (n === 1 ? '' : 's');
     function paintLine() {
-      const sum = Live.sum(), sp = Live.spare(), repl = Live.state.repl, r = (repl.v && repl.v.rates) || {}, inf = ((Live.state.orders.v && Live.state.orders.v.orders) || []).find(o => o && o.id === 'infuse');
-      const og = num(r.ore_g_h), ag = num(r.alpha_ualpha_h), us = Live.fights().filter(f => f.us && f.ore);
-      risk = us.reduce((n, f) => n + f.ore, 0); held = (sum && sum.ore) || 0; flow = [og || 0, (ag || 0) / 1e6];
-      const wait = repl.v ? 'Not measured yet' : repl.err ? 'Not read' : 'Reading';
+      const sum = Live.sum(), sp = Live.spare(), inf = ((Live.state.orders.v && Live.state.orders.v.orders) || []).find(o => o && o.id === 'infuse');
+      const y = Live.day(), hv = ((Live.state.orders.v && Live.state.orders.v.orders) || []).find(o => o && o.id === 'harvest'), idle = hv && hv.state === 'holding', us = Live.fights().filter(f => f.us && f.ore);
+      risk = us.reduce((n, f) => n + f.ore, 0); held = (sum && sum.ore) || 0; yard = Math.max(1, ((sum && sum.n) || 0) * 2); flow = y && y.mine && !idle ? [y.mines, y.refines] : [0, 0];
+      const wait = Live.state.roster.v ? 'Not read' : Live.state.roster.err ? 'Not read' : 'Reading', made = (v, f) => (num(v) ? '+' + f(num(v)) + ' today' : '');
+      const hold = 'Harvest ' + (hv && hv.hold ? 'held' : 'off');
+      /* One run's square: how many of today's steps are done, and the one thing about the rest worth knowing. */
+      const steps = i => {
+        const l = y && (i ? y.refine : y.mine); if (!l) return ['—', '', wait, 'hint'];
+        const n = i ? y.refines : y.mines, left = l[1] + l[2], runs = y.ending[i] + y.held[i], blank = !n && y.unread;
+        return [blank ? '—' : n0(l[0]), blank ? '' : ' of ' + n0(n), ...(idle ? [hold + (runs ? ', ' + tell(runs, 'run') + ' end' + (runs === 1 ? 's' : '') : ''), 'warning'] : left && !y.on ? ['Hashing paused', 'warning'] : y.partial ? [n0(y.unread) + ' not read', 'hint'] : y.missing[i] ? ['About ' + n0(y.missing[i]) + ' will miss', 'warning'] : y.held[i] ? [tell(y.held[i], 'run') + ' held up', 'warning']
+          : n && l[0] === n ? ['Done today', 'hint'] : left ? [!i && !hz.clientWidth && y.finish !== null ? 'All done by ' + hm(Math.max(Date.now(), y.finish)) : tell(left, 'step') + ' left', 'hint'] : ['', 'hint'])];
+      };
+      const mine = steps(0), fine = steps(1), field = i => (y && !idle && y.held[i] && !y.missing[i] ? '#armada/field' : idle ? '#armada/orders/harvest' : '#cluster/queue');
       const st = [
-        ['Mining', og === null ? '—' : ore(og >= 100 ? Math.round(og) : og), og === null ? '' : '/h', og === null ? wait : sum && sum.mineReady ? n0(sum.mineReady) + ' ready' : '', 'hint', '#cluster/queue'],
-        ['Ore waiting', sum ? ore(sum.ore) : '—', '', risk ? ore(risk) + ' being raided' : '', 'destructive', '#assets/ore'],
-        ['Refining', ag === null ? '—' : F.grams(ag >= 1e8 ? Math.round(ag / 1e6) * 1e6 : ag), ag === null ? '' : '/h', ag === null ? wait : sum && sum.refineReady ? n0(sum.refineReady) + ' ready' : '', 'hint', '#cluster/queue'],
-        ['Alpha', sum && sum.alpha !== null ? F.grams(sum.alpha >= 1e8 && sum.alpha < 1e9 ? Math.round(sum.alpha / 1e6) * 1e6 : sum.alpha) : '—', '', inf ? (inf.state === 'running' ? 'Infuses by Order' : 'Infuse is ' + (inf.hold ? 'held' : 'off')) : '', 'hint', '#assets'],
+        ['Mining', mine[0], mine[1], mine[2], mine[3], field(0)],
+        ['Ore waiting', sum ? ore(sum.ore) : '—', '', risk ? ore(risk) + ' being raided' : made(y && y.today.ore, ore), risk ? 'destructive' : 'hint', '#assets/ore'],
+        ['Refining', fine[0], fine[1], fine[2], fine[3], field(1)],
+        ['Alpha', sum && sum.alpha !== null ? F.grams(sum.alpha >= 1e8 && sum.alpha < 1e9 ? Math.round(sum.alpha / 1e6) * 1e6 : sum.alpha) : '—', '', made(y && y.today.alpha, v => F.grams(v * 1e6)) || (inf ? (inf.state === 'running' ? 'Infuses by Order' : 'Infuse is ' + (inf.hold ? 'held' : 'off')) : ''), 'hint', '#assets'],
         ['Power', sp && sp.supply !== null ? kw(sp.supply) : '—', '', sp && sp.spare !== null ? (sp.spare < 0 ? 'Over by ' + kw(-sp.spare) : kw(sp.spare) + ' spare') : Live.state.power.err ? 'Not read' : '', sp && sp.spare < 0 ? 'destructive' : sp && sp.soon ? 'warning' : 'hint', '#energy/power'],
       ];
-      const old = [Live.stale('repl'), Live.stale('roster'), Live.stale('repl'), Live.stale('roster'), Live.stale('power')], src = ['repl', 'roster', 'repl', 'roster', 'power'];
+      const src = ['roster', 'roster', 'roster', 'roster', 'power'], old = src.map(k => Live.stale(k));
       old.forEach((o, i) => { if (o) { st[i][3] = 'Read ' + K.ago(src[i] === 'roster' ? num(Live.state.roster.v.refreshed_at_ms) || Live.state.roster.at : Live.state[src[i]].at).toLowerCase() + ' ago'; st[i][4] = 'warning'; } });
       const key = JSON.stringify(st);
       if (key !== lineKey) {
@@ -276,9 +287,10 @@
         }));
         if (had >= 0) spots.children[had].focus({ preventScroll: true });
       }
-      conveyor.moving(!!(flow[0] || flow[1])); conveyor.draw();
+      paintDay(); for (const i of [0, 2]) if (spots.children[i]) spots.children[i].title = said.textContent;
+      conveyor.moving(!!(y && y.on && y.todo && !idle)); conveyor.draw();
     }
-    /* Ore in from the left, waiting in the middle, Alpha out to power: more rows for more an hour, red for ore under raid. */
+    /* Ore in from the left, waiting in the middle, Alpha out to power: more rows for more steps a day, red for ore under raid. */
     const conveyor = Paint.stage(belt, (x, w, h, t) => {
       const X = i => Math.round(w * i / 5), top = 2, hh = 20, most = Math.max(1, flow[0], flow[1]);
       x.fillStyle = C('border'); x.fillRect(0, top, w, 1); x.fillStyle = C('border-subtle'); x.fillRect(0, top + hh - 1, w, 1);
@@ -288,50 +300,69 @@
         for (let j = 0; j < rows; j++) { const y = top + 3 + Math.round((5 - rows) / 2 * 3.2 + j * 3.2); for (let p = x0 - 11 + ((off + j * 4.3) % 11); p < x1; p += 11) { const q = Math.floor(p); if (q >= x0 && q <= x1 - 3) x.fillRect(q, y, 3, 2); } }
       };
       run(0, X(1), 'text-hint', flow[0]); run(X(2), X(3), 'text-hint', flow[1]); run(X(3), X(4), 'accent-secondary', flow[1]); run(X(4), w, 'accent-primary', flow[1]);
-      /* The ore waiting, against an hour of mining: a full yard is four hours of it. */
-      const cols = Math.floor((X(2) - X(1) - 8) / 4), n = held ? clamp(Math.round(held / Math.max(1, flow[0] * 4 || held) * cols * 4), 1, cols * 4) : 0, red = held ? Math.round(n * Math.min(1, risk / held)) : 0;
+      /* The ore waiting: a full yard is two for every replicant, where mining stops. */
+      const cols = Math.floor((X(2) - X(1) - 8) / 4), n = held ? clamp(Math.round(held / yard * cols * 4), 1, cols * 4) : 0, red = held ? Math.round(n * Math.min(1, risk / held)) : 0;
       for (let i = 0; i < n; i++) { x.fillStyle = C(i >= n - red ? 'accent-destructive' : 'text-hint'); x.fillRect(X(2) - 7 - Math.floor(i / 4) * 4, top + 3 + (i % 4) * 4, 3, 3); }
       x.fillStyle = C('border'); for (let i = 1; i < 5; i++) x.fillRect(X(i) - 2, top - 2, 2, hh + 4);
     });
 
     /* ── The next 24 hours ── */
-    let dayKey = '', d = { bins: [], known: 0, ready: 0, dates: [] }, at = null;
-    const WHAT = { rental_in: 'Rental ends', rental_out: 'Your sale ends', build: 'Built' };
-    const hx = (sec, w) => Math.round(sec / (HOURS * 3600) * w);
+    /* Today's work runs down from now; the day ends at midnight UTC, and what is not proven by then is lost with its run. */
+    let dayKey = '', d = { dates: [], y: null, idle: false }, at = null;
+    const WHAT = { rental_in: 'Rental ends', rental_out: 'Your sale ends', build: 'Built', day: 'Day ends' };
+    const hx = (sec, w) => Math.round(sec / (HOURS * 3600) * w), busy = () => (d.y && d.y.finish !== null && d.y.todo && !d.idle ? Math.max(0, (d.y.finish - Date.now()) / 1000) : 0);
     const strip24 = Paint.stage(hz, (x, w, h) => {
-      const base = h - 13, most = Math.max(1, ...d.bins), g = w / STEPS;
-      d.bins.forEach((n, i) => { if (!n) return; const k = Math.max(2, Math.round(n / most * (base - 18))); x.fillStyle = C(at !== null && Math.floor(at * STEPS) === i ? 'accent-primary' : 'border'); x.fillRect(Math.round(i * g) + 1, base - k, Math.max(2, Math.floor(g) - 2), k); });
+      const base = h - 13, top = 26, y = d.y, fill = (from, to, c, y0, y1) => { x.fillStyle = C(c); for (let q = Math.ceil(from / 4) * 4; q < to; q += 4) x.fillRect(q, y0, 3, y1 - y0); };
+      if (y) {
+        const end = hx(y.left, w), work = hx(busy(), w), next = y.next !== null && !d.idle && y.on ? hx(y.next, w) : 0;
+        if (work) fill(0, Math.min(Math.max(4, work), end), 'accent-primary', top, base);
+        if (next) fill(end + 3, Math.min(w, end + next), 'border', top, base);
+        if (work > end) fill(end + 3, Math.min(w, work), 'accent-destructive', top, top + 5);
+      }
       x.fillStyle = C('border-subtle'); x.fillRect(0, base, w, 1);
       const t0 = new Date(); let next = 3600 - (t0.getMinutes() * 60 + t0.getSeconds()), hour = t0.getHours() + 1;
       for (; next < HOURS * 3600; next += 3600, hour++) x.fillRect(hx(next, w), base + 1, 1, hour % 3 ? 2 : 5);
-      for (const e of d.dates) { x.fillStyle = C(e.short ? 'accent-destructive' : e.what === 'build' ? 'accent-primary' : 'text-warning'); x.fillRect(hx(e.at, w), (e.lane || 0) * 13, 2, base - (e.lane || 0) * 13); }
+      for (const e of d.dates) { x.fillStyle = C(e.what === 'day' ? 'text-body' : e.short ? 'accent-destructive' : e.what === 'build' ? 'accent-primary' : 'text-warning'); x.fillRect(hx(e.at, w), (e.lane || 0) * 13, 2, base - (e.lane || 0) * 13); }
       if (at !== null) { x.fillStyle = C('accent-primary-active'); x.fillRect(Math.round(at * w), 0, 1, base); }
     });
+    const hm = t => new Date(t).toTimeString().slice(0, 5);
     function paintDay() {
-      const w = hz.clientWidth || 1084, minute = Math.floor(Date.now() / 60000), key = [Live.state.roster.at, !!Live.state.roster.err, Live.state.power.at, w, minute, !!Live.rows()].join('|');
+      const hv = ((Live.state.orders.v && Live.state.orders.v.orders) || []).find(o => o && o.id === 'harvest'), idle = !!hv && hv.state === 'holding';
+      const w = hz.clientWidth || 1084, minute = Math.floor(Date.now() / 60000), key = [Live.state.roster.at, !!Live.state.roster.err, Live.state.power.at, w, minute, !!Live.rows(), idle].join('|');
       if (key === dayKey) return;
       dayKey = key;
-      d = Live.pure.ahead(Live.rows(), Live.state.power.v, Date.now(), HOURS, STEPS, Live.pure.cycles(Live.state.roster.v));
-      const age = Live.state.power.at ? (Date.now() - Live.state.power.at) / 1000 : 0;
-      for (const e of d.dates) e.at = Math.max(0, e.at - age);
+      const age = Live.state.power.at ? (Date.now() - Live.state.power.at) / 1000 : 0, y = Live.day(), dates = Live.pure.dates(Live.state.power.v, HOURS);
+      for (const e of dates) e.at = Math.max(0, e.at - age);
+      if (y && y.left > 0 && y.left < HOURS * 3600) dates.push({ at: y.left, what: 'day', name: '' });
+      d = { y, idle, dates: dates.sort((a, b) => a.at - b.at) };
       const out = [], t0 = new Date(); let next = 3600 - (t0.getMinutes() * 60 + t0.getSeconds()), hour = t0.getHours() + 1;
       for (; next < HOURS * 3600 - 2400; next += 3600, hour++) if (hour % 3 === 0) { const x = small(String(hour % 24).padStart(2, '0') + ':00', 'hint'); x.className += ' cm-tick'; x.style.left = hx(next, w) + 3 + 'px'; out.push(x); }
       /* Two lines of names; one that would stand on another is left to its mark and the count at the right. */
-      const ends = [-1, -1]; let left = 0;
-      for (const e of d.dates) {
-        const text = (WHAT[e.what] || 'Ends') + (e.name ? ', ' + (e.what === 'build' && e.count > 1 ? n0(e.count) + ' ' : '') + e.name : '') + (e.short ? ', short' : ''), wide = text.length * 5.4 + 12, x0 = Math.min(hx(e.at, w) + 5, w - wide), lane = ends.findIndex(q => x0 > q);
+      const spans = [[], []]; let left = 0;
+      for (const e of d.dates.slice().sort((a, b) => (b.what === 'day') - (a.what === 'day') || a.at - b.at)) {
+        const text = e.what === 'day' ? 'Day ends ' + hm(y.ends) : (WHAT[e.what] || 'Ends') + (e.name ? ', ' + (e.what === 'build' && e.count > 1 ? n0(e.count) + ' ' : '') + e.name : '') + (e.short ? ', short' : ''), wide = text.length * 5.4 + 12, x0 = Math.min(hx(e.at, w) + 5, w - wide), lane = spans.findIndex(L => L.every(q => x0 > q[1] || x0 + wide < q[0]));
         if (lane < 0) { left++; continue; }
-        ends[lane] = x0 + wide; e.lane = lane;
-        const n = door('cm-date', text + ' in ' + K.span(e.at), go('#energy/outlook')); n.style.left = x0 + 'px'; n.style.top = lane * 13 + 'px'; n.append(face(text, e.short ? 'destructive' : e.what === 'build' ? 'primary' : 'warning')); out.push(n);
+        spans[lane].push([x0, x0 + wide]); e.lane = lane;
+        const n = door('cm-date', text + ' in ' + K.span(e.at), go(e.what === 'day' ? '#cluster/queue' : '#energy/outlook')); n.style.left = x0 + 'px'; n.style.top = lane * 13 + 'px'; n.append(face(text, e.what === 'day' ? '' : e.short ? 'destructive' : e.what === 'build' ? 'primary' : 'warning')); out.push(n);
       }
       marks.replaceChildren(...out);
-      hz.setAttribute('aria-label', d.bins.reduce((p, q) => p + q, 0) + ' mines and refines come ready in the next 24 hours' + (d.ready ? ', ' + d.ready + ' are ready now' : '') + ', and ' + d.dates.length + ' power dates');
-      sayDay(left); strip24.draw();
+      sayDay(left); hz.setAttribute('aria-label', said.textContent + ', ' + (d.dates.length - (y ? 1 : 0)) + ' power dates'); strip24.draw();
     }
     function sayDay(left) {
-      const total = d.bins.reduce((p, q) => p + q, 0);
-      if (at === null) said.textContent = K.up(!Live.rows() ? (Live.state.roster.err ? 'NOT READ' : 'READING') : (d.known ? (d.ready ? n0(d.ready) + ' READY NOW · ' : '') + n0(total) + (total === 1 ? ' MINE OR REFINE' : ' MINES AND REFINES') + (d.ready ? ' TO COME' : '') : 'NO MINE OR REFINE UNDER WAY') + (left ? ' · ' + left + ' MORE DATES' : ''));
-      else { const i = Math.floor(at * STEPS), t = new Date(Date.now() + at * HOURS * 3.6e6); said.textContent = K.up(String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes() < 30 ? '00' : '30') + ' · ' + n0(d.bins[i] || 0) + ' COME READY'); }
+      const y = d.y, steps = y && y.todo !== null ? n0(y.todo) + (y.todo === 1 ? ' STEP LEFT' : ' STEPS LEFT') : '', end = n => tell(n, 'run') + (n === 1 ? ' ends ' : ' end ') + hm(y.ends); let words, warn = false;
+      if (at !== null) {
+        const sec = at * HOURS * 3600, t = hm(Date.now() + sec * 1000), here = !y ? '' : sec < y.left ? (sec < busy() ? "TODAY'S STEPS" : y.todo || y.stuck || y.partial ? '' : 'TODAY IS DONE') : y.next !== null && sec - y.left < y.next ? "TOMORROW'S STEPS" : '';
+        words = t + (here ? ' · ' + here : '');
+      } else if (!y) words = !Live.rows() ? (Live.state.roster.err ? 'NOT READ' : 'READING') : '';
+      else if (y.todo === null) words = 'STEPS NOT READ';
+      else if (!y.mines && !y.refines) words = y.unread ? n0(y.unread) + ' NOT READ' : 'NOTHING TO MINE OR REFINE';
+      else if (d.idle && (y.risk || y.todo)) { words = 'HARVEST IS NOT RUNNING · ' + (y.risk ? end(y.risk) : steps); warn = true; }
+      else if (!y.todo) { words = y.stuck ? end(y.stuck) : y.unread ? n0(y.unread) + ' NOT READ' : 'TODAY IS DONE'; warn = !!y.stuck; }
+      else if (!y.on) { words = 'HASHING PAUSED · ' + (y.risk ? end(y.risk) : steps); warn = true; }
+      else if (y.miss) { words = steps + ' · ' + (y.lose ? 'ABOUT ' + end(y.lose) : 'ABOUT ' + n0(y.miss) + ' WILL MISS TODAY'); warn = true; }
+      else words = steps + (y.partial ? ' · ' + n0(y.unread) + ' NOT READ' : y.finish !== null ? ' · DONE BY ' + hm(Math.max(Date.now(), y.finish)) : '');
+      if (at === null && left) words += ' · ' + left + ' MORE POWER DATES';
+      said.textContent = K.up(words); said.classList.toggle('sui-text-warning', warn);
     }
     strip.addEventListener('mousemove', e => { const b = hz.getBoundingClientRect(); at = clamp((e.clientX - b.left) / (b.width || 1), 0, .9999); sayDay(); strip24.draw(); });
     strip.addEventListener('mouseleave', () => { at = null; dayKey = ''; paintDay(); });

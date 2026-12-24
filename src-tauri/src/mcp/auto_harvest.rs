@@ -22,7 +22,7 @@ use tauri::Manager;
 
 use crate::hasher::types::{now_millis, TaskParams, TaskRegistry};
 use crate::mcp::cosmos_client::CosmosClient;
-use crate::mcp::production::{self, Next, Rigs};
+use crate::mcp::production::{self, Next, Power, Rigs};
 use crate::mcp::types::{PlayerId, TaskType};
 
 const FILENAME: &str = "auto_harvest.json";
@@ -91,7 +91,7 @@ pub fn set(cfg: AutoHarvestConfig) {
 
 /// One player's rigs from the snapshot. The rig a run belongs to is preferred
 /// over any other of its kind: another rig would start the run over.
-fn rigs_of(s: &crate::mcp::perception::Snapshot, kinds: &HashMap<String, TaskType>, player: &str, page: Option<&production::Page>, refines: bool) -> Rigs {
+fn rigs_of(s: &crate::mcp::perception::Snapshot, kinds: &HashMap<String, TaskType>, rig_draw: u64, player: &str, page: Option<&production::Page>, refines: bool) -> Rigs {
     use crate::mcp::perception::status;
     let planet = s.player_row(player).and_then(|r| r.get("planetId")).and_then(|p| p.as_str()).filter(|p| !p.is_empty()).map(String::from);
     let Some(planet) = planet else { return Rigs { refines, ..Default::default() } };
@@ -102,6 +102,9 @@ fn rigs_of(s: &crate::mcp::perception::Snapshot, kinds: &HashMap<String, TaskTyp
         refines,
         ..Default::default()
     };
+    if let Some((has, draws)) = crate::mcp::raid_sides::power_of(s, player) {
+        rigs.power = if draws > has { Power::Dark } else if has - draws < rig_draw { Power::Short } else { Power::Fine };
+    }
     for sid in s.player_struct_ids(player) {
         let Some(row) = s.struct_row(&sid) else { continue };
         let Some(kind) = kinds.get(&row.type_id).copied() else { continue };
@@ -130,6 +133,24 @@ pub fn rig_kinds() -> HashMap<String, TaskType> {
         .collect()
 }
 
+/// What a rig draws while it is on, mW: the hungrier of the two. 0 = not read.
+pub fn rig_draw() -> u64 {
+    let Ok(gs) = crate::game_state::GAME_STATE.read() else { return 0 };
+    gs.struct_types.values().filter(|t| t.ore_mining_difficulty > 0 || t.ore_refining_difficulty > 0).filter_map(|t| t.passive_draw).fold(0.0, f64::max) as u64
+}
+
+/// The players whose rigs are all off, of `rows` (owner, status) for the rigs
+/// standing. A rig is on only while its step is open, so what these draw now is
+/// a rig less than they will. Pure.
+pub fn rigs_all_off<'a>(rows: impl Iterator<Item = (&'a str, u64)>) -> HashSet<String> {
+    use crate::mcp::perception::status;
+    let mut on: HashMap<&str, bool> = HashMap::new();
+    for (owner, st) in rows.filter(|(_, st)| st & status::BUILT != 0 && st & status::DESTROYED == 0) {
+        *on.entry(owner).or_default() |= st & status::ONLINE != 0;
+    }
+    on.into_iter().filter(|(_, on)| !on).map(|(o, _)| o.to_string()).collect()
+}
+
 /// Where the team stands today, from the book and the snapshot.
 #[derive(Clone, Debug)]
 pub struct Man {
@@ -145,12 +166,13 @@ pub fn standings(players: &[(String, bool)]) -> Option<Vec<Man>> {
     if kinds.is_empty() {
         return None;
     }
+    let draw = rig_draw();
     crate::mcp::perception::with_snapshot(|s| {
         players
             .iter()
             .map(|(p, refines)| {
                 let page = production::page(p);
-                Man { player: p.clone(), rigs: rigs_of(s, &kinds, p, page.as_ref(), *refines), page }
+                Man { player: p.clone(), rigs: rigs_of(s, &kinds, draw, p, page.as_ref(), *refines), page }
             })
             .collect()
     })
@@ -249,6 +271,9 @@ fn in_hand(registry: &TaskRegistry, rig: &str) -> bool {
 /// swallowed per struct. `force` bypasses the interval throttle.
 pub async fn tick(app_handle: &tauri::AppHandle, force: bool) {
     let cfg = get();
+    // Midnight ends runs whether or not Harvest is on.
+    production::turn();
+    read_the_rest(&cfg).await;
     if !cfg.enabled {
         return;
     }
@@ -293,12 +318,12 @@ pub fn force_reset_running() {
 }
 
 /// Read the standings `plan` lacked, a bounded number a scan.
-async fn read_unread(client: &CosmosClient, unread: &[String], run: &Arc<crate::mcp::telemetry::LoopRun>) {
+async fn read_unread(client: &CosmosClient, unread: &[String], run: Option<&Arc<crate::mcp::telemetry::LoopRun>>) {
     let due: Vec<PlayerId> = unread.iter().filter(|p| STEP_BACKOFF.ready(p)).take(READS_PER_SCAN).filter_map(|p| PlayerId::parse(p).ok()).collect();
     if due.is_empty() {
         return;
     }
-    let (c, r) = (client.clone(), run.clone());
+    let (c, r) = (client.clone(), run.cloned());
     let failed = Arc::new(Mutex::new(None::<String>));
     let f = failed.clone();
     crate::mcp::loop_util::for_each_player_concurrent(due, crate::mcp::capacity::reads_fanout(), move |pid| {
@@ -307,7 +332,9 @@ async fn read_unread(client: &CosmosClient, unread: &[String], run: &Arc<crate::
             match production::read(&client, pid.as_str()).await {
                 Ok(_) => STEP_BACKOFF.clear(pid.as_str()),
                 Err(e) => {
-                    run.errors.fetch_add(1, Ordering::Relaxed);
+                    if let Some(run) = &run {
+                        run.errors.fetch_add(1, Ordering::Relaxed);
+                    }
                     STEP_BACKOFF.fail(pid.as_str());
                     *failed.lock().unwrap_or_else(|p| p.into_inner()) = Some(e);
                 }
@@ -319,6 +346,36 @@ async fn read_unread(client: &CosmosClient, unread: &[String], run: &Arc<crate::
     if let Some(e) = failed {
         crate::mcp::telemetry::tlog("auto_harvest", crate::mcp::telemetry::Sev::Warn, format!("a player's daily standing could not be read: {e}"));
     }
+}
+
+/// Read whoever no scan reads: the account's own player, everyone Harvest is off
+/// for, and those a scan only waits to move on. Their runs go on, and end, all the same, and the windows show them.
+/// Once each: after that midnight is arithmetic.
+async fn read_the_rest(cfg: &AutoHarvestConfig) {
+    static READING: AtomicBool = AtomicBool::new(false);
+    static LAST: Mutex<f64> = Mutex::new(0.0);
+    {
+        let mut last = LAST.lock().unwrap_or_else(|p| p.into_inner());
+        if now_millis() - *last < 60_000.0 || READING.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        *last = now_millis();
+    }
+    let targets = if cfg.enabled { team(cfg) } else { Vec::new() };
+    let drained: HashSet<&str> = targets.iter().filter(|(_, _, c)| c.explore_when_drained_only).map(|(p, _, _)| p.as_str()).collect();
+    let who: Vec<(String, bool)> = targets.iter().map(|(p, _, c)| (p.as_str().to_string(), cfg.refine && c.refines)).collect();
+    let theirs: HashSet<String> = plan(&standings(&who).unwrap_or_default(), cfg.ore_buffer, |p| drained.contains(p)).unread.into_iter().collect();
+    let unread: Vec<String> = standings(&everyone(cfg))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|m| m.page.is_none() && must_read(&m.rigs) && !theirs.contains(&m.player))
+        .map(|m| m.player)
+        .collect();
+    if !unread.is_empty() {
+        read_unread(&CosmosClient::new(), &unread, None).await;
+        production::save();
+    }
+    READING.store(false, Ordering::SeqCst);
 }
 
 /// Start hashing the step open on `pick`'s rig. Answers whether it started.
@@ -377,7 +434,7 @@ async fn scan(app_handle: &tauri::AppHandle, cfg: &AutoHarvestConfig, run: &Arc<
         return;
     };
     if !plan.unread.is_empty() {
-        read_unread(&client, &plan.unread, run).await;
+        read_unread(&client, &plan.unread, Some(run)).await;
         production::save();
         plan = decide().unwrap_or(plan);
     }
@@ -625,9 +682,28 @@ pub struct Today {
     pub refine: [usize; 3],
     /// Players not read yet: their steps are in no count.
     pub unread: usize,
-    /// Seconds of hashing the steps still to do need, at the measured rate.
-    pub needs_secs: f64,
+    /// Runs that end at midnight unless their step is proven, `[mine, refine]`.
+    pub ends: [usize; 2],
+    /// Runs with something in the way of today's step, `[mine, refine]`: they
+    /// end too unless it clears.
+    pub held: [usize; 2],
+    /// Seconds the steps still to do need at the measured rate and inside
+    /// Harvest's signature limit. `None` until a solve has been timed.
+    pub needs_secs: Option<f64>,
+    /// The signature limit, not the hashing, is what sets `needs_secs`.
+    pub by_limit: bool,
+    /// What will not fit in the day; `None` where `needs_secs` is.
+    pub miss: Option<Missed>,
     pub secs_left: f64,
+}
+
+/// Steps the day is too short for, `[mine, refine]`, and the runs that end with
+/// them: the steps with most behind them are taken first, so a fresh one that
+/// misses costs nothing but the day.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Missed {
+    pub steps: [usize; 2],
+    pub runs: usize,
 }
 
 /// Count a day's steps. Pure.
@@ -635,36 +711,131 @@ pub fn count_today(men: &[Man], ore_buffer: u64) -> Today {
     let mut t = Today::default();
     for m in men {
         let Some(p) = &m.page else {
-            t.unread += usize::from(m.rigs.miner.is_some() || (m.rigs.refines && m.rigs.refinery.is_some()));
+            t.unread += usize::from(must_read(&m.rigs));
             continue;
         };
         let left = production::left_today(p, &m.rigs, ore_buffer);
-        for (kind, row) in [(TaskType::Mine, &mut t.mine), (TaskType::Refine, &mut t.refine)] {
+        for (i, (kind, row)) in [(TaskType::Mine, &mut t.mine), (TaskType::Refine, &mut t.refine)].into_iter().enumerate() {
             let s = p.of(kind);
             row[0] += usize::from(s.done_on(p.day));
             row[1] += usize::from(s.open);
             row[2] += usize::from(!s.open && left.contains(&kind));
+            match production::at_risk(p, &m.rigs, ore_buffer, kind) {
+                Some(true) => t.held[i] += 1,
+                Some(false) => t.ends[i] += 1,
+                None => {}
+            }
         }
     }
     t
 }
 
-/// [`count_today`] for the live team. `None` = no snapshot yet.
+/// What is in the way of a run whatever its page would say; `None` = the page
+/// has to be read. Pure.
+fn without_page(r: &Rigs, kind: TaskType) -> Option<&'static str> {
+    let (rig, ore) = if kind == TaskType::Refine { (&r.refinery, r.stored) } else { (&r.miner, r.buried) };
+    if kind == TaskType::Refine && !r.refines {
+        Some("not_wanted")
+    } else if rig.is_none() {
+        Some("no_rig")
+    } else if ore == Some(0) {
+        Some("no_ore")
+    } else {
+        None
+    }
+}
+
+fn must_read(r: &Rigs) -> bool {
+    [TaskType::Mine, TaskType::Refine].into_iter().any(|k| without_page(r, k).is_none())
+}
+
+/// What is left out when only the first `fits` steps are taken, in the order a
+/// scan takes them. Pure.
+pub fn missed(men: &[Man], ore_buffer: u64, fits: usize) -> Missed {
+    let mut steps: Vec<(bool, (std::cmp::Reverse<u32>, bool), TaskType)> = men
+        .iter()
+        .filter_map(|m| m.page.as_ref().map(|p| (m, p)))
+        .flat_map(|(m, p)| production::left_today(p, &m.rigs, ore_buffer).into_iter().map(move |k| (!p.of(k).open, production::rank(p, k), k)))
+        .collect();
+    steps.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
+    let mut out = Missed::default();
+    for (_, (std::cmp::Reverse(progress), _), kind) in steps.into_iter().skip(fits) {
+        out.steps[usize::from(kind == TaskType::Refine)] += 1;
+        out.runs += usize::from(progress > 0);
+    }
+    out
+}
+
+/// Seconds `n` signatures take under a limit of `limit` an hour with `used` of
+/// it gone: what is left now, then an hour's worth each hour. Pure.
+pub fn signing_needs(n: usize, limit: Option<u32>, used: usize) -> f64 {
+    let Some(limit) = limit else { return 0.0 };
+    let over = n.saturating_sub((limit as usize).saturating_sub(used));
+    if over == 0 { 0.0 } else if limit == 0 { f64::INFINITY } else { over as f64 / f64::from(limit) * 3600.0 }
+}
+
+/// [`count_today`] for the live team, or for the account's own player where
+/// there is no team. `None` = no snapshot yet.
 pub fn today_now() -> Option<Today> {
     let cfg = get();
-    let who: Vec<(String, bool)> = team(&cfg).iter().map(|(p, _, c)| (p.as_str().to_string(), cfg.refine && c.refines)).collect();
-    let mut t = count_today(&standings(&who)?, cfg.ore_buffer);
-    let steps = t.mine[1] + t.mine[2] + t.refine[1] + t.refine[2];
-    t.needs_secs = day_needs(steps, crate::hasher::tuner::measured_rate().unwrap_or(FIRST_GUESS_HPS));
+    let mut who: Vec<(String, bool)> = team(&cfg).iter().map(|(p, _, c)| (p.as_str().to_string(), cfg.refine && c.refines)).collect();
+    if who.is_empty() && crate::mcp::virtual_players::collect_targets(false).is_empty() {
+        who = everyone(&cfg);
+    }
+    let men = standings(&who)?;
+    let mut t = count_today(&men, cfg.ore_buffer);
     t.secs_left = production::secs_left();
+    let steps = t.mine[1] + t.mine[2] + t.refine[1] + t.refine[2];
+    if steps == 0 {
+        t.needs_secs = Some(0.0);
+        t.miss = Some(Missed::default());
+    } else if let Some(rate) = crate::hasher::tuner::measured_rate() {
+        let limit = crate::mcp::orders::mandates().get("auto_harvest").and_then(|m| m.max_tx_per_hour);
+        let used = crate::mcp::mandate::usage(now_millis()).get("auto_harvest").copied().unwrap_or(0);
+        let (hash, sign) = (day_needs(steps, rate), signing_needs(t.mine[2] + t.refine[2], limit, used));
+        let needs = hash.max(sign);
+        t.by_limit = sign > hash;
+        // Infinity is no number to a window: a limit of nothing never finishes.
+        t.needs_secs = needs.is_finite().then_some(needs);
+        let fits = if needs <= t.secs_left { steps } else { (steps as f64 * t.secs_left / needs) as usize };
+        t.miss = Some(missed(&men, cfg.ore_buffer, fits));
+    }
     Some(t)
+}
+
+/// The account's own player and all its replicants, with whether each refines.
+pub fn everyone(cfg: &AutoHarvestConfig) -> Vec<(String, bool)> {
+    crate::mcp::virtual_players::collect_targets(true)
+        .into_iter()
+        .map(|(p, _, role)| {
+            let c = crate::mcp::profile::for_player(crate::mcp::virtual_players::profile_of(p.as_str()).as_deref(), role).capabilities;
+            (p.as_str().to_string(), cfg.refine && c.refines)
+        })
+        .collect()
+}
+
+/// Each of `men`'s two runs, for a window: `{player: {mine: [steps, of, word],
+/// refine: [..], visited}}`; the word is [`production::word_of`]'s, or `unread`.
+pub fn day_rows(men: &[Man], ore_buffer: u64) -> HashMap<String, serde_json::Value> {
+    men.iter()
+        .map(|m| {
+            let run = |kind| match &m.page {
+                Some(p) => serde_json::json!([p.of(kind).progress, p.of(kind).required, production::word_of(p, &m.rigs, ore_buffer, kind)]),
+                None => match without_page(&m.rigs, kind) {
+                    Some(w) => serde_json::json!([0, 0, w]),
+                    None => serde_json::json!([null, null, "unread"]),
+                },
+            };
+            (m.player.clone(), serde_json::json!({ "mine": run(TaskType::Mine), "refine": run(TaskType::Refine), "visited": m.rigs.raided }))
+        })
+        .collect()
 }
 
 pub fn today_words() -> String {
     let Some(t) = today_now() else { return "Today: not read yet".into() };
     let row = |n: &str, r: &[usize; 3]| format!("{n} {} done, {} open, {} to do", r[0], r[1], r[2]);
     let unread = if t.unread > 0 { format!(" · {} players not read yet", t.unread) } else { String::new() };
-    format!("Today: {} · {}{unread} · {:.1} h of hashing left to do in {:.1} h", row("mining", &t.mine), row("refining", &t.refine), t.needs_secs / 3600.0, t.secs_left / 3600.0)
+    format!("Today: {} · {}{unread} · {} in {:.1} h", row("mining", &t.mine), row("refining", &t.refine), t.needs_secs.map_or("hashing speed not measured yet, the day ends".into(), |s| format!("{:.1} h of work left to do", s / 3600.0)), t.secs_left / 3600.0)
 }
 
 /// Hashes a second assumed until a solve has been timed.
@@ -700,6 +871,14 @@ fn explore_due(planet_ore: f64, stored_ore: f64, drained_only: bool) -> bool {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn a_rig_that_is_off_is_still_to_be_reckoned_with() {
+        use super::rigs_all_off;
+        let (off, on, gone) = (1 | 2, 1 | 2 | 4, 1 | 2 | 32);
+        let rows = [("1-1", off), ("1-1", off), ("1-2", off), ("1-2", on), ("1-3", gone), ("1-4", 1)];
+        assert_eq!(rigs_all_off(rows.into_iter()), std::collections::HashSet::from(["1-1".to_string()]), "one on is counted already; a wreck and a site have none");
+    }
+
+    #[test]
     fn explore_is_due_only_on_a_drained_planet_and_pile() {
         use super::explore_due;
         assert!(explore_due(0.0, 0.0, true));
@@ -727,7 +906,7 @@ mod tests {
         Man { player: player.into(), rigs, page }
     }
     fn both() -> Rigs {
-        Rigs { miner: Some("5-1".into()), refinery: Some("5-2".into()), buried: Some(3), stored: Some(1), raided: false, refines: true }
+        Rigs { miner: Some("5-1".into()), refinery: Some("5-2".into()), buried: Some(3), stored: Some(1), raided: false, refines: true, ..Default::default() }
     }
     fn standing(progress: u32, day: Option<u64>) -> Standing {
         Standing { progress, required: 6, solved_day: day, ..Default::default() }
@@ -760,6 +939,34 @@ mod tests {
         let men = [man("1-1", both(), page(standing(1, Some(today())), standing(0, None))), man("1-2", both(), open), man("1-3", both(), None)];
         let t = count_today(&men, 2);
         assert_eq!((t.mine, t.refine, t.unread), ([1, 0, 1], [0, 1, 1], 1));
+    }
+
+    #[test]
+    fn nobody_waits_to_be_read_who_has_nothing_to_work() {
+        let spent = Rigs { buried: Some(0), stored: Some(0), ..both() };
+        assert_eq!(count_today(&[man("1-1", spent.clone(), None), man("1-2", both(), None)], 2).unread, 1);
+        let rows = day_rows(&[man("1-1", spent, None), man("1-2", both(), None)], 2);
+        assert_eq!(rows["1-1"]["mine"][2], "no_ore");
+        assert_eq!(rows["1-2"]["mine"], serde_json::json!([null, null, "unread"]), "not read is not nothing to do");
+    }
+
+    #[test]
+    fn what_misses_is_what_has_least_to_lose() {
+        let men = [
+            man("1-1", both(), page(standing(2, Some(production::today() - 1)), standing(5, Some(production::today() - 1)))),
+            man("1-2", both(), page(standing(0, None), standing(0, None))),
+        ];
+        assert_eq!(missed(&men, 2, 4), Missed::default());
+        assert_eq!(missed(&men, 2, 2), Missed { steps: [1, 1], runs: 0 }, "the fresh ones go first");
+        assert_eq!(missed(&men, 2, 1), Missed { steps: [2, 1], runs: 1 });
+    }
+
+    #[test]
+    fn a_signature_limit_holds_the_day_back() {
+        assert_eq!(signing_needs(500, None, 0), 0.0);
+        assert_eq!(signing_needs(10, Some(40), 20), 0.0, "what is left of this hour is enough");
+        assert_eq!(signing_needs(100, Some(40), 20), 7200.0);
+        assert!(signing_needs(1, Some(0), 0).is_infinite());
     }
 
     #[test]

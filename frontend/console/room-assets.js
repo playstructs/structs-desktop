@@ -419,8 +419,10 @@
          has ore still in the ground, or both. */
       const holds = reps.filter(r => Number(r.ore) > 0), ground = reps.filter(r => Number(r.planet_ore) > 0), either = reps.filter(r => Number(r.ore) > 0 || Number(r.planet_ore) > 0);
       const SETS = { holds: ['HOLD ORE', holds], ground: ['IN THE GROUND', ground], either: ['EITHER', either] };
+      /* The daily steps an ore still needs, for a replicant that is refining one. */
+      const refineRun = r => (r.day && Array.isArray(r.day.refine) && r.day.refine[0] > 0 ? r.day.refine : null), refineLeft = r => { const x = refineRun(r); return x ? x[1] - x[0] : Infinity; };
       const SORTS = { ore: ['MOST ORE', (a, b) => (b.ore || 0) - (a.ore || 0) || (b.planet_ore || 0) - (a.planet_ore || 0)], ground: ['MOST IN THE GROUND', (a, b) => (b.planet_ore || 0) - (a.planet_ore || 0) || (b.ore || 0) - (a.ore || 0)],
-        soon: ['REFINES SOONEST', (a, b) => (Number(a.refine_eta_s) > 0 ? a.refine_eta_s : Infinity) - (Number(b.refine_eta_s) > 0 ? b.refine_eta_s : Infinity) || (b.ore || 0) - (a.ore || 0)],
+        soon: ['REFINES SOONEST', (a, b) => refineLeft(a) - refineLeft(b) || (b.ore || 0) - (a.ore || 0)],
         name: ['NAME', (a, b) => String(a.name || a.player_id).localeCompare(String(b.name || b.player_id))] };
       const PER = 25;
       let set = holds.length || !ground.length ? 'holds' : 'ground', sort = 'ore', q = '', page = 0;
@@ -434,12 +436,12 @@
         /* The chip under it already says which set and how many: the line beside the find field speaks only when a
            search has narrowed it ("12 OF 2,062"). */
         head.textContent = q ? K.num(rows.length) + ' OF ' + K.num(SETS[set][1].length) : '';
-        /* REFINES IN is a column only when some row in the set has a time to say (with Harvest off none does). Ore
+        /* REFINING is a column only when some row in the set is part-way through one. Ore
            moves only by being refined: that is said once, on the YOUR ORE tile, not on every row. */
-        const timed = rows.some(r => Number(r.refine_eta_s) > 0);
-        const cols = timed ? [['REPLICANT', 40], ['ORE', 18], ['IN THE GROUND', 22], ['REFINES IN', 20]] : [['REPLICANT', 46], ['ORE', 24], ['IN THE GROUND', 30]];
+        const timed = rows.some(r => refineLeft(r) < Infinity);
+        const cols = timed ? [['REPLICANT', 40], ['ORE', 18], ['IN THE GROUND', 22], ['REFINING', 20]] : [['REPLICANT', 46], ['ORE', 24], ['IN THE GROUND', 30]];
         K.put(list, shown.length ? K.table(cols, shown.map(r => [who(r.player_id, r.name), K.L(fig(r.ore), Number(r.ore) > 0 ? 'primary' : null), fig(r.planet_ore),
-          ...(timed ? [Number(r.refine_eta_s) > 0 ? K.span(r.refine_eta_s) : '—'] : [])]), { ...peopleRows(shown), label: 'Ore by replicant' }) : K.empty(q ? 'NO REPLICANT' : 'NO ORE HELD'),
+          ...(timed ? [refineRun(r) ? refineRun(r)[0] + ' OF ' + refineRun(r)[1] + ' DAYS' : '—'] : [])]), { ...peopleRows(shown), label: 'Ore by replicant' }) : K.empty(q ? 'NO REPLICANT' : 'NO ORE HELD'),
         rows.length > PER ? K.row(K.L(K.num(page * PER + 1) + '–' + K.num(page * PER + shown.length) + ' OF ' + K.num(rows.length), 'hint'), K.sp(),
           page > 0 ? K.link('PREVIOUS', () => { page--; paint(); }) : null, page < pages - 1 ? K.link('NEXT', () => { page++; paint(); }) : null) : null);
       }

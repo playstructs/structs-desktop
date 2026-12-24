@@ -285,13 +285,17 @@ fn harvest_standings(men: &[Man], refine: bool) -> Option<Vec<crate::mcp::auto_h
 }
 
 /// Harvest's next steps, in the order it takes them: `now` are open already,
-/// `in_hour` what an hour of hashing gets through.
+/// `in_hour` what an hour gets through, by hashing or by Harvest's signature
+/// limit, whichever is less.
 fn steps_next(at: &[crate::mcp::auto_harvest::Man], ore_buffer: u64) -> Value {
     let mine: Vec<_> = at.iter().filter(|m| !order_players::off("harvest", &m.player)).cloned().collect();
     let p = crate::mcp::auto_harvest::plan(&mine, ore_buffer, |_| true);
     let rows: Vec<Value> = p.prove.iter().chain(&p.switch_on).take(NEXT_ROWS).map(|x| json!({ "what": x.kind.as_str().to_ascii_lowercase(), "who": x.player, "struct": x.rig })).collect();
     let an_hour = crate::hasher::tuner::measured_rate().map(|r| (r * 3600.0 / crate::hasher::work::PRODUCTION_WORK as f64) as usize);
-    json!({ "rows": rows, "n": p.steps_left, "now": p.prove.len(), "in_hour": an_hour.map(|n| n.min(p.steps_left)) })
+    // Every step past the ones already open needs a signature of Harvest's own.
+    let limit = crate::mcp::orders::mandates().get("auto_harvest").and_then(|m| m.max_tx_per_hour);
+    let most = limit.map_or(usize::MAX, |l| p.prove.len().saturating_add(l as usize)).min(p.steps_left);
+    json!({ "rows": rows, "n": p.steps_left, "now": p.prove.len(), "in_hour": an_hour.map(|n| n.min(most)) })
 }
 
 /// Last look and next, from the loop's own record.
@@ -491,7 +495,11 @@ pub async fn mcp_order_pace() -> Result<Value, String> {
         Ok(json!({
             "hours": HOURS,
             "block_secs": secs,
-            "landed": day.as_ref().map(|d| json!({ "mines": d.mines, "refines": d.refines })),
+            // Each proof is one step: a mine or a refine is a whole run of them.
+            "landed": day.as_ref().map(|d| {
+                use crate::hasher::work::{DEFAULT_MINE_STEPS, DEFAULT_REFINE_STEPS};
+                json!({ "mines": d.mines as f64 / f64::from(DEFAULT_MINE_STEPS), "refines": d.refines as f64 / f64::from(DEFAULT_REFINE_STEPS) })
+            }),
             "players": players,
         }))
     })
@@ -579,7 +587,7 @@ mod tests {
         order_players::test_off("1-7206", &["harvest"]);
         let mut men: Vec<Man> = (7201..=7208).map(|n| man(&format!("1-{n}"))).collect();
         men[3].dark = Some(true);
-        let rigs = || Rigs { miner: Some("5-1".into()), refinery: Some("5-2".into()), buried: Some(3), stored: Some(0), raided: false, refines: true };
+        let rigs = || Rigs { miner: Some("5-1".into()), refinery: Some("5-2".into()), buried: Some(3), stored: Some(0), raided: false, refines: true, ..Default::default() };
         let fresh = || Some(Page { day: today(), ..Default::default() });
         let done = Some(Page { day: today(), mine: Standing { solved_day: Some(today()), ..Default::default() }, ..Default::default() });
         let at: HashMap<String, crate::mcp::auto_harvest::Man> = [

@@ -30,6 +30,28 @@
       emit() { return Promise.resolve(); },
     },
   };
+  /* A replicant's two daily runs and the account's day, as mcp_roster sends them (src-tauri mcp/auto_harvest.rs `day_rows`,
+     tools/board_pages.rs `day_of_rows`): three days in a row mine an ore, six refine one, and a missed day loses the run. */
+  window.__DAY__ = {
+    of(i, ground, ore, dark, visited) {
+      const word = (n, has, at) => (n % 5 < 2 && has && !dark ? 'done' : !has ? 'no_ore' : visited && !at ? 'under_raid' : dark ? 'dark' : n % 11 === 3 ? 'open' : 'todo');
+      const run = (n, of, has) => { const at = has ? n % of : 0, w = word(n, has, at); return [w === 'done' ? at + 1 === of ? 0 : at + 1 : at, of, w]; };
+      return { mine: run(i * 7 + 2, 3, !!ground), refine: run(i * 11 + 4, 6, !!ore), visited: !!visited };
+    },
+    /* What Rust's `today_now` says of these rows. `unread`: most of a first launch; `guess`: no solve timed yet;
+       `limit`: Harvest's signature limit, not the hashing, sets the pace; `short`: the day is too short. */
+    roster(rows, kind) {
+      const KINDS = ['mine', 'refine'], now = Date.now(), ends = (Math.floor(now / 864e5) + 1) * 864e5, left = Math.floor((ends - now) / 1000), day = Math.floor(now / 864e5);
+      if (kind === 'unread') rows.forEach((r, i) => { if (r.day && i % 6 && !/^no_|not_/.test(r.day.mine[2])) r.day = { mine: [null, null, 'unread'], refine: [null, null, 'unread'], visited: r.day.visited }; });
+      const say = r => (r.err || !r.day || (r.role === 'primary' && rows.length > 1) ? null : r.day), tally = k => { const c = [0, 0, 0]; for (const r of rows) { const d = say(r), i = d ? ['done', 'open', 'todo'].indexOf(d[k][2]) : -1; if (i >= 0) c[i]++; } return c; };
+      const mine = tally('mine'), refine = tally('refine'), todo = mine[1] + mine[2] + refine[1] + refine[2], runs = held => KINDS.map(k => rows.filter(r => { const d = say(r); return d && d[k][0] > 0 && d[k][2] !== 'done' && (d.visited || !['open', 'todo'].includes(d[k][2])) === held; }).length);
+      const needs = !todo ? 0 : kind === 'guess' ? null : Math.round(left * (kind === 'short' ? 1.3 : kind === 'limit' ? 1.8 : .45)), over = needs > left ? Math.round(todo * (1 - left / needs)) : 0, half = Math.min(mine[2], Math.ceil(over * .7));
+      const past = (n, lost) => ({ day: day - n, mine_steps: mine[0] * 2, refine_steps: refine[0] * 2, ore: Math.round(rows.length / 4), alpha: Math.round(rows.length / 9), runs_lost: lost, steps_lost: lost * 2 });
+      return { day, ends_ms: ends, today: { day, mine_steps: mine[0], refine_steps: refine[0], ore: Math.round(mine[0] / 3), alpha: Math.round(refine[0] / 6), runs_lost: 0, steps_lost: 0 },
+        count: { mine, refine, unread: rows.filter(r => say(r) && r.day.mine[2] === 'unread').length, ends: runs(false), held: runs(true), needs_secs: needs, by_limit: kind === 'limit', miss: needs === null ? null : { steps: [half, over - half], runs: Math.round(over * .3) }, secs_left: left },
+        rate_hps: kind === 'guess' ? null : 4e6, hashing: kind !== 'paused', before: [past(2, 0), past(1, 3)] };
+    },
+  };
   Object.assign(window.__FIX__, {
     desktop_account_context: { player_id: '1-194', name: 'You', guild_id: '0-1', guild_name: 'Orbital Hydro', planet_id: '2-223' },
     /* Real shapes: see src-tauri needs-you rows and mcp_health's chain part. */
@@ -195,12 +217,12 @@
       rows: Array.from({ length: a.days || 14 }, (_, i) => { const d = today - ((a.days || 14) - 1 - i) * DAY, gap = i === 3;
         return { day: new Date(d).toISOString().slice(0, 10), start_ms: d, in_ualpha: gap ? null : (2 + (i % 4)) * 1e6, out_ualpha: gap ? null : (i % 3) * 1e6, partial: i === (a.days || 14) - 1 }; }) }),
     mcp_proof_worth: () => ({ ok: true, unit: 'ualpha', proofs: {
-      '5-31': { task_type: 'MINE', owner: '1-194', owner_name: 'Meridian', owner_dark: false, victim: null, planet: null, payoff: { ore: 1, worth_ualpha: 1000000 } },
-      '5-44': { task_type: 'MINE', owner: '1-907', owner_name: 'Marrow', owner_dark: true, victim: null, planet: null, payoff: { ore: 1, worth_ualpha: 1000000 } },
-      '5-32': { task_type: 'REFINE', owner: '1-194', owner_name: 'Meridian', owner_dark: false, victim: null, planet: null, payoff: { alpha_ualpha: 1000000, ore_spent: 1, worth_ualpha: 1000000 } },
+      '5-31': { task_type: 'MINE', owner: '1-194', owner_name: 'Meridian', owner_dark: false, victim: null, planet: null, payoff: { of: 3, step: 2, gives: 'ore', worth_ualpha: 333333 } },
+      '5-44': { task_type: 'MINE', owner: '1-907', owner_name: 'Marrow', owner_dark: true, victim: null, planet: null, payoff: { of: 3, step: 2, gives: 'ore', worth_ualpha: 333333 } },
+      '5-32': { task_type: 'REFINE', owner: '1-194', owner_name: 'Meridian', owner_dark: false, victim: null, planet: null, payoff: { of: 6, step: 4, gives: 'alpha', worth_ualpha: 166666 } },
       '2-8812': { task_type: 'RAID', owner: '1-194', owner_name: 'Meridian', owner_dark: false, victim: '1-907', victim_name: 'Marrow', planet: '2-8812', payoff: { prize_ore: 212, worth_ualpha: 212000000 } },
       '5-60': { task_type: 'BUILD', owner: '1-194', owner_name: 'Meridian', owner_dark: null, victim: null, planet: null, payoff: { struct_type: 'Starfighter' } },
-      '5-29': { task_type: 'MINE', owner: '1-194', owner_name: 'Meridian', owner_dark: false, victim: null, planet: null, payoff: { ore: 1, worth_ualpha: 1000000 } } } }),
+      '5-29': { task_type: 'MINE', owner: '1-194', owner_name: 'Meridian', owner_dark: false, victim: null, planet: null, payoff: { of: 3, step: 2, gives: 'ore', worth_ualpha: 333333 } } } }),
     mcp_guild_raiders: a => ({ ok: true, guild_id: a.guild, from_ms: now - 7 * DAY, now_ms: now,
       raiders: a.guild === '0-12' ? [{ player_id: '1-2788', name: 'Kestrel', raids: 6, landed: 4, ore: 212, last_ms: now - 3 * 3600000 }, { player_id: '1-3366', name: null, raids: 3, landed: 1, ore: 96, last_ms: now - 2 * DAY }] : [] }),
   });

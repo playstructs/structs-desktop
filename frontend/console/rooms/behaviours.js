@@ -7,7 +7,7 @@
 (function () {
   'use strict';
   const K = window.Kit, S = window.ConsoleServices, Live = window.ConsoleLive, F = window.ConsoleFrame, A = window.ConsoleArmadaRoom, P = window.ConsoleParts;
-  const { chunk, scr, panel, door, figure } = P, el = K.el, num = Live.pure.num, { s: small, face, n0 } = F, { wait, many, ore, low, err, gph, button, me } = A;
+  const { chunk, scr, panel, door, figure } = P, el = K.el, num = Live.pure.num, { s: small, face, n0 } = F, { wait, many, ore, low, err, gpd, button, me } = A;
   const AMBITS = ['space', 'air', 'land', 'water'], READ_MS = 500, ARM_MS = 8000;
   const CAPS = [['refines', 'Refines its ore'], ['sweeps_alpha', 'Sends Alpha home'], ['auto_defends', 'Guards what it owns'], ['raids', 'Raids'], ['explore_when_drained_only', 'Explores only when mined out']];
   const clone = v => JSON.parse(JSON.stringify(v)), kw = v => F.kw(v);
@@ -68,8 +68,8 @@
 
     /* What the edit does to who holds it, and what that is worth asking about. */
     function outcome() {
-      const L = holders(base.id), was = A.effect(L), will = A.effect(L, null, draft.capabilities), lost = was.alpha === null ? 0 : was.alpha - will.alpha;
-      return { L, was, will, words: lost > .01 ? 'YES, LOSE ' + gph(lost) : will.open - was.open >= 100 ? 'YES, LEAVE ' + ore(will.open - was.open) + ' ORE OPEN' : '' };
+      const L = holders(base.id), was = A.effect(L), will = A.effect(L, null, draft.capabilities), lost = was.alpha === null ? 0 : was.alpha - will.alpha, broken = Live.day() ? will.broken - was.broken : 0;
+      return { L, was, will, words: broken > 0 ? 'YES, END ' + many(broken, 'run').toUpperCase() : lost > .2 ? 'YES, LOSE ' + gpd(lost) : will.open - was.open >= 100 ? 'YES, LEAVE ' + ore(will.open - was.open) + ' ORE OPEN' : '' };
     }
     async function save() {
       saving = true; told = null; paintMid(true);
@@ -134,8 +134,8 @@
       const hd = el('div', 'bh-hd'); if (ed) { const f = K.input(copy ? 'Name of the copy' : 'Name', copy ? 'NAME IT' : 'NAME', name, v => { name = v; refresh(); }); f.classList.add('bh-name'); hd.append(f); } else { const n = el('span', 'cm-mid el', K.up(short(base))); n.title = short(base); hd.append(n); }
       const about = face(copy ? 'A copy of ' + short(base) : tail(base) ? low(tail(base)) : '', 'hint'); about.classList.add('el'); about.title = tail(base); hd.append(about, K.sp()); kids.push(hd);
       const L = givable(); if (A.pick() && !copy) {
-        const g = el('div', 'bh-give'), e = give.v && Array.isArray(give.v.effect) ? give.v.effect : [], w = el('span', 'fr-words'), n = K.L(n0(A.picked().length) + ' PICKED'), was = A.effect(L), will = A.effect(L, null, doc(base).capabilities || {}), less = was.alpha !== null && will.alpha < was.alpha - .005, moves = was.alpha !== null && Math.abs(will.alpha - was.alpha) >= .005 ? ['Alpha ' + gph(was.alpha) + ' to ' + gph(will.alpha)] : [], t = face(!L.length ? 'They have it already' : give.err || (give.v ? moves.concat(e.map(q => low(q.label) + ' ' + q.value)).join(', ') || 'Nothing else changes' : 'Reading what changes'), give.err ? 'destructive' : less || e.some(q => q.warn) ? 'warning' : 'hint');
-        t.classList.add('wr-two'); t.title = t.textContent; w.append(n, t); g.append(w, K.sp()); const y = button(ask && ask.key === 'give' ? 'YES, GIVE IT TO ' + n0(L.length) : 'GIVE IT TO ' + n0(L.length), 'primary', () => twice('give', '', assign, redraw)); if (!L.length || !give.v || saving) K.disable(y, true); const z = door('wr-door', 'Pick nobody', () => { A.choose(null); give.key = ''; paint(true); }); z.append(K.ic('close', 'md', 'hint')); g.append(y, z); kids.push(g);
+        const g = el('div', 'bh-give'), e = give.v && Array.isArray(give.v.effect) ? give.v.effect : [], w = el('span', 'fr-words'), n = K.L(n0(A.picked().length) + ' PICKED'), was = A.effect(L), will = A.effect(L, null, doc(base).capabilities || {}), less = was.alpha !== null && will.alpha < was.alpha - .005, moves = was.alpha !== null && Math.abs(will.alpha - was.alpha) >= .005 ? ['Alpha ' + gpd(was.alpha) + ' to ' + gpd(will.alpha)] : [], ends = Live.day() ? will.broken - was.broken : 0, t = face(!L.length ? 'They have it already' : give.err || (give.v ? (ends > 0 ? ['Ends ' + many(ends, 'run')] : []).concat(moves, e.map(q => low(q.label) + ' ' + q.value)).join(', ') || 'Nothing else changes' : 'Reading what changes'), give.err ? 'destructive' : less || ends > 0 || e.some(q => q.warn) ? 'warning' : 'hint');
+        t.classList.add('wr-two'); t.title = t.textContent; w.append(n, t); g.append(w, K.sp()); const y = button(ask && ask.key === 'give' ? ask.words || 'YES, GIVE IT TO ' + n0(L.length) : 'GIVE IT TO ' + n0(L.length), 'primary', () => twice('give', ends > 0 ? 'YES, END ' + many(ends, 'run').toUpperCase() : '', assign, redraw)); if (!L.length || !give.v || saving) K.disable(y, true); const z = door('wr-door', 'Pick nobody', () => { A.choose(null); give.key = ''; paint(true); }); z.append(K.ic('close', 'md', 'hint')); g.append(y, z); kids.push(g);
       }
       /* Builds, first to last. */
       const total = draft.loadout.reduce((n, x) => n + (num(x.want) || 0), 0), draw = draft.loadout.reduce((n, x) => { const t = cat().find(q => q.name === x.type_name); return n === null || !t || num(t.draw) === null ? null : n + num(t.draw) * x.want; }, 0);
@@ -168,7 +168,7 @@
     }
     function foot(out) {
       const f = mid.querySelector('.bh-foot'); if (!f) return; const d = changes().length, w = heavier(), n = out.L.length, kids = [];
-      const mk = el('span', 'fr-words'); if (!copy && n) { const same = out.was.alpha === out.will.alpha && out.was.open === out.will.open && out.was.raiders === out.will.raiders; mk.append(small(many(n, 'replicant') + ' make', 'hint'), face(gph(out.will.alpha) + ', ' + ore(out.will.open) + ' ore open, ' + many(out.will.raiders, 'raider') + (same ? '' : '. Now ' + gph(out.was.alpha) + ', ' + ore(out.was.open) + ', ' + n0(out.was.raiders)), out.words ? 'warning' : '')); for (const x of mk.children) x.classList.add('el'); }
+      const mk = el('span', 'fr-words'); if (!copy && n) { const same = out.was.alpha === out.will.alpha && out.was.open === out.will.open && out.was.raiders === out.will.raiders; mk.append(small(many(n, 'replicant') + ' make', 'hint'), face(gpd(out.will.alpha) + ', ' + ore(out.will.open) + ' ore open, ' + many(out.will.raiders, 'raider') + (same ? '' : '. Now ' + gpd(out.was.alpha) + ', ' + ore(out.was.open) + ', ' + n0(out.was.raiders)), out.words ? 'warning' : '')); for (const x of mk.children) x.classList.add('el'); }
       kids.push(mk, K.sp()); if (told) { const x = face(told[0], told[1]); x.dataset.told = '1'; x.classList.add('el'); x.title = told[0]; kids.push(x); }
       if (taken()) { const x = face('That name is taken', 'warning'); x.classList.add('el'); kids.push(x); }
       const go = (t, tone, act, off) => { const x = button(t, tone, act); if (off || saving) K.disable(x, true); kids.push(x); }, redraw = () => foot(outcome());

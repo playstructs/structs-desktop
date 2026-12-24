@@ -144,14 +144,14 @@ check('ore D10: or by id', ws(w).querySelectorAll('tbody tr').length === 1 && /B
   await type(big, 'Find a replicant', 'rep-24', 60);
   check('ore D10: a find starts again at the first page', /ORE75 OF 2,475SHOW/.test(text(big)) && /1 TO 25 OF 75/.test(text(big)), text(big).slice(0, 400));
 }
-check('ore: who holds it, most first, with the refine time written one way', /MAUREEN-WALKER 1-27533419 MINBEVERLY-MWANGI 1-2711493—/.test(t) && t.indexOf('MAUREEN') < t.indexOf('BEVERLY'), t);
+check('ore: who holds it, most first, with how far its refining is', /MAUREEN-WALKER 1-27533414 OF 6 DAYSBEVERLY-MWANGI 1-2711493—/.test(t) && t.indexOf('MAUREEN') < t.indexOf('BEVERLY'), t);
 {
-  // R3 §4: with nothing refining (Harvest off) REFINES IN is not a column of dashes; "REFINE TO MOVE" is said once, on the tile, not on every row.
-  const idle = await open('#assets/ore', { mcp_roster: { ...w.__FIX__.mcp_roster, rows: w.__FIX__.mcp_roster.rows.map(r => ({ ...r, refine_eta_s: null })) } });
+  // R3 §4: with nothing refining (Harvest off) REFINING is not a column of dashes; "REFINE TO MOVE" is said once, on the tile, not on every row.
+  const idle = await open('#assets/ore', { mcp_roster: { ...w.__FIX__.mcp_roster, rows: w.__FIX__.mcp_roster.rows.map(r => ({ ...r, day: undefined })) } });
   const heads = [...ws(idle).querySelectorAll('thead th')].map(h => h.textContent).filter(Boolean);
-  check('ore §4: no REFINES IN column when no row has a time; no MOVES column at all', heads.join('|') === 'REPLICANT|ORE|IN THE GROUND' && (text(idle).match(/REFINE TO MOVE/g) || []).length === 1, heads.join('|'));
+  check('ore §4: no REFINING column when no row is part-way; no MOVES column at all', heads.join('|') === 'REPLICANT|ORE|IN THE GROUND' && (text(idle).match(/REFINE TO MOVE/g) || []).length === 1, heads.join('|'));
   const busy = await open('#assets/ore');
-  check('ore §4: with a time to say, REFINES IN is a column', [...ws(busy).querySelectorAll('thead th')].map(h => h.textContent).filter(Boolean).join('|') === 'REPLICANT|ORE|IN THE GROUND|REFINES IN');
+  check('ore §4: with a run part-way, REFINING is a column', [...ws(busy).querySelectorAll('thead th')].map(h => h.textContent).filter(Boolean).join('|') === 'REPLICANT|ORE|IN THE GROUND|REFINING');
 }
 check('ore: doors to the harvest order and the sweep', btn(w, 'HARVEST ORDER')?.getAttribute('href') === '#armada/orders/harvest' && btn(w, 'SWEEP ALPHA')?.getAttribute('href') === '#assets/sweep');
 

@@ -781,7 +781,7 @@ pub async fn execute(
                     format!("{{\"allocationId\":\"<id from step 4>\",\"destinationId\":\"{}\"}}", gp.substation_id),
                     "primary: NOT on the tx bridge — do in-app",
                 ));
-                out.push_str("(later) Sell surplus: MsgProviderCreate {substationId:S, rate, accessPolicy, capacity/duration min/max} — a Provider attaches to a substation you own.\n");
+                out.push_str("(later) Sell surplus: MsgProviderCreate {substationId:S, rate, rateCapacity (the mW one rate buys for a block: 1000000 prices it per kW), accessPolicy, capacity/duration min/max} — a Provider attaches to a substation you own.\n");
             }
             out.push_str(&format!(
                 "\nExecutable now? {}\nNothing here auto-signs — run the steps yourself. Verify after each: structs_players capacity (watch substation {} connectionCapacity rise).\n",
@@ -1949,25 +1949,6 @@ pub(crate) fn build_virtual_msg(action: &str, args: &Value, player_id: &str) -> 
             "/structs.structs.MsgStructStealthDeactivate".into(),
             json!({ "structId": s("struct_id").ok_or("stealth_deactivate: struct_id required")? }),
         )),
-        "storage_stash" => Ok((
-            "/structs.structs.MsgStructStorageStash".into(),
-            json!({
-                "structId": s("struct_id").ok_or("storage_stash: struct_id required")?,
-                "locationId": s("location_id").ok_or("storage_stash: location_id required")?,
-                "ambit": ambit_to_enum(s("ambit").as_deref().unwrap_or("space")),
-                "slot": u("slot").unwrap_or(0),
-            }),
-        )),
-        "storage_recall" => Ok((
-            "/structs.structs.MsgStructStorageRecall".into(),
-            json!({
-                "structId": s("struct_id").ok_or("storage_recall: struct_id required")?,
-                "locationId": s("location_id").ok_or("storage_recall: location_id required")?,
-                "ambit": ambit_to_enum(s("ambit").as_deref().unwrap_or("space")),
-                "slot": u("slot").unwrap_or(0),
-                "activate": args.get("activate").and_then(|v| v.as_bool()).unwrap_or(true),
-            }),
-        )),
         // R: signers (app round 5).
         "trash" => {
             let (t, v) = crate::mcp::chain_acts::trash_msg(&s("struct_id").ok_or("trash: struct_id required")?);
@@ -1998,16 +1979,12 @@ pub(crate) fn build_virtual_msg(action: &str, args: &Value, player_id: &str) -> 
             Ok(("/structs.structs.MsgVaultSend".into(), payload))
         }
         // ── Player self-management ──
-        "player_resume" => Ok((
-            "/structs.structs.MsgPlayerResume".into(),
-            json!({ "playerId": player_id }),
-        )),
         "player_update_name" => Ok((
             "/structs.structs.MsgPlayerUpdateName".into(),
             json!({ "playerId": player_id, "name": s("name").unwrap_or_default() }),
         )),
         other => Err(format!(
-            "action '{}' not supported as a named action. Direct: explore, build, activate, deactivate, deploy, defend, attack, fleet_move, planet_update_name, build_cancel, defense_clear, stealth_activate, stealth_deactivate, storage_stash, storage_recall, trash, deactivate_batch, generator_infuse, player_send, player_resume, player_update_name. PoW: mine, refine, raid, complete_build. For ANY other message use action \"tx\" {{type_url, msg}}.",
+            "action '{}' not supported as a named action. Direct: explore, build, activate, deactivate, deploy, defend, attack, fleet_move, planet_update_name, build_cancel, defense_clear, stealth_activate, stealth_deactivate, trash, deactivate_batch, generator_infuse, player_send, player_update_name. PoW: mine, refine, raid, complete_build. For ANY other message use action \"tx\" {{type_url, msg}}.",
             other
         )),
     }
@@ -2415,8 +2392,6 @@ mod roster_tests {
             pfp_attrs: None,
             chain_name: None,
             planet_ore: None,
-            mine_eta_s: None,
-            refine_eta_s: None,
             err: None,
         };
         let l = roster_line(7, "x", Some("1-7"), VPlayerRole::Bait, Some(&snap), Some(&cached), 100);

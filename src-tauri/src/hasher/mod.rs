@@ -742,6 +742,7 @@ async fn send_virtual(app: &AppHandle, solved: &kept::Kept, by_hand: bool) -> Op
             }
             None => None,
         };
+        let sent_on = crate::mcp::production::today();
         let signed = crate::mcp::tx_retry::sign_with_retry_guarded(
             app, index, type_url, payload, &context, guard,
         )
@@ -768,7 +769,7 @@ async fn send_virtual(app: &AppHandle, solved: &kept::Kept, by_hand: bool) -> Op
                     crate::mcp::perception::note_step_landed(planet, task_kind);
                 }
                 if let Some(pid) = owner.as_ref().filter(|_| kind.is_ore()) {
-                    step_landed(pid.as_str(), kind, v.get("async").and_then(|a| a.as_bool()) == Some(true));
+                    step_landed(pid.as_str(), kind, v.get("async").and_then(|a| a.as_bool()) == Some(true), sent_on);
                 }
             }
             // Good proof, wrong moment: a visitor arrived, or the ore was
@@ -817,11 +818,28 @@ async fn send_virtual(app: &AppHandle, solved: &kept::Kept, by_hand: bool) -> Op
     None
 }
 
+static STEP_LANDED_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Milliseconds since the chain last took a daily step of ours; `None` = not
+/// since the app started.
+pub fn step_landed_ago_ms() -> Option<f64> {
+    let at = STEP_LANDED_MS.load(std::sync::atomic::Ordering::Relaxed);
+    (at > 0).then(|| (types::now_millis() - at as f64).max(0.0))
+}
+
 /// A daily step of ours was taken: move the book on and count it. One only
 /// accepted so far may still be dropped, so that player is read again once it
 /// has had time to settle.
-fn step_landed(player: &str, kind: crate::mcp::types::TaskType, is_async: bool) {
-    let paid = crate::mcp::production::note_credited(player, kind);
+fn step_landed(player: &str, kind: crate::mcp::types::TaskType, is_async: bool, sent_on: u64) {
+    STEP_LANDED_MS.store(types::now_millis() as u64, std::sync::atomic::Ordering::Relaxed);
+    // Sent before midnight and answered after it: which day took it is the
+    // chain's to say, and a wrong guess would skip today's step.
+    let paid = if sent_on == crate::mcp::production::today() {
+        crate::mcp::production::note_credited(player, kind)
+    } else {
+        crate::mcp::production::forget(player);
+        false
+    };
     crate::mcp::production::count(kind, paid);
     crate::mcp::production::save();
     if is_async {

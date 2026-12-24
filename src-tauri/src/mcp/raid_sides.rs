@@ -24,7 +24,7 @@ fn str_of<'a>(v: &'a Value, k: &str) -> &'a str {
 /// What a player may draw and what they draw: `(capacity, load)` in mW, their
 /// station's share included, as `PlayerCache.IsOnline` adds it up. `None` when
 /// a part is unread.
-fn power_of(s: &Snapshot, pid: &str) -> Option<(u64, u64)> {
+pub(crate) fn power_of(s: &Snapshot, pid: &str) -> Option<(u64, u64)> {
     let sub = str_of(s.player_row(pid)?, "substationId");
     let share = if sub.is_empty() { 0 } else { s.grid_value(sub, "connectionCapacity")? };
     let g = |k: &str| s.grid_attr(pid, k);

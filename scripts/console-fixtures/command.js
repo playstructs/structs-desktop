@@ -13,18 +13,19 @@
   const pfp = i => JSON.stringify({ head: 1 + i % 9, neck: 1 + i % 5, body: 1 + i % 8, arms: 1 + i % 7, background: 1 + i % 4 });
   function rows() {
     seed = 7;
-    const out = [{ index: null, player_id: ME, name: 'You', role: 'primary', planet_id: '2-223', planet_name: 'Oymop Major', fleet_id: '9-194', alpha_ualpha: 418000000, ore: 120, planet_ore: 3, load: 140000, capacity: 166000, structs_load: 1000, sector: 44, dark: false, mine_eta_s: 900, refine_eta_s: null, fetched_at_ms: ago(1), err: null }];
+    const out = [{ index: null, player_id: ME, name: 'You', role: 'primary', planet_id: '2-223', planet_name: 'Oymop Major', fleet_id: '9-194', alpha_ualpha: 418000000, ore: 120, planet_ore: 3, load: 140000, capacity: 166000, structs_load: 1000, sector: 44, dark: false, day: window.__DAY__.of(1, 3, 1), fetched_at_ms: ago(1), err: null }];
     for (let i = 1; i <= N; i++) {
       const kind = KIND[Math.floor(rnd() * KIND.length)], dug = rnd(), t = rnd(), lit = rnd() > .04, home = rnd() > .01;
       const name = CASE() === 'markup' ? '<img src=x onerror=alert(1)>' : CASE() === 'long' ? 'Bartholomew-Featherstonehaugh-' + i : FIRST[Math.floor(rnd() * 10)] + '-' + LAST[Math.floor(rnd() * 8)];
       out.push({ index: i, player_id: '1-' + (9000 + i), name, role: 'vplayer', behaviour: kind, planet_id: home ? '2-' + (9000 + i) : null, planet_name: home ? (CASE() === 'markup' ? '<img src=x>' : CASE() === 'long' ? 'Saint Bartholomew of the Outer Reaches ' + i : P1[Math.floor(rnd() * 10)] + ' ' + P2[Math.floor(rnd() * 8)]) : null, fleet_id: '9-' + (9000 + i),
         alpha_ualpha: Math.floor(rnd() * 900000), ore: kind === 'raider' ? 0 : Math.floor(rnd() * 5), planet_ore: dug < .06 ? 0 : 1 + Math.floor(rnd() * 5), load: 1000, capacity: 0, structs_load: 900,
-        sector: CASE() === 'nosector' ? undefined : SEC[Math.floor(rnd() * 6)], dark: CASE() === 'nosector' ? undefined : !lit, mine_eta_s: kind === 'productive' && t < .7 ? Math.floor(rnd() * 90000) - 1500 : null, refine_eta_s: kind === 'productive' && t > .5 ? Math.floor(rnd() * 120000) - 1500 : null,
+        sector: CASE() === 'nosector' ? undefined : SEC[Math.floor(rnd() * 6)], dark: CASE() === 'nosector' ? undefined : !lit, day: CASE() === 'nosector' ? undefined : kind === 'productive' || kind === 'engineer' ? window.__DAY__.of(i, dug < .06 ? 0 : 3, t < .85 ? 1 : 0, !lit, i === held()) : { mine: [0, 3, 'no_rig'], refine: [0, 6, 'not_wanted'], visited: false },
         charge: 6, fetched_at_ms: ago(1), pfp_attrs: pfp(i), err: rnd() < .004 ? 'read timed out' : null });
     }
     return out;
   }
-  let kept = null; const all = () => (kept = kept || rows());
+  function held() { return 9; }
+  let kept = null; const all = () => { if (!kept) { kept = rows(); const hit = kept.filter(r => r.planet_id && !r.err && r.role !== 'primary')[3]; if (hit && hit.day && N > 3 && CASE() !== 'quiet') hit.day = { mine: [0, 3, 'under_raid'], refine: [4, 6, 'todo'], visited: true }; } return kept; };
   window.__CMD_ROWS__ = all;
   const own = i => all().filter(r => r.planet_id && !r.err && r.role !== 'primary')[i] || all()[0];
   const need = (key, kind, room, title, reason, plan, mins) => ({ key, kind, room, subject: { kind: 'planet', id: (plan && plan.args && plan.args.planet_id) || '' }, title, reason, plan, since_ms: ago(mins), scope: { me: true, armada: true } });
@@ -44,7 +45,7 @@
   const NAMES = { '2-7001': 'Saltmarsh', '2-7038': 'Halcyon Reach', '2-7075': 'Dross', '2-7112': 'Marrow Deep', '2-7149': 'Cinder', '2-7186': 'Ashfall', '2-7223': 'Tern Rock' };
   Object.assign(window.__PLANET_NAMES__, NAMES);
   Object.assign(window.__FIX__, {
-    mcp_roster: () => { if (CASE() === 'failed') no(); const r = all(); for (const x of r) if (x.planet_name) window.__PLANET_NAMES__[x.planet_id] = x.planet_name; return wait({ rows: r, refreshed_at_ms: ago(CASE() === 'stale' ? 25 : 1), refreshing: false, current_block: 2612440, read_at_ms: Date.now() }); },
+    mcp_roster: () => { if (CASE() === 'failed') no(); const r = all(); for (const x of r) if (x.planet_name) window.__PLANET_NAMES__[x.planet_id] = x.planet_name; return wait({ rows: r, refreshed_at_ms: ago(CASE() === 'stale' ? 25 : 1), refreshing: false, current_block: 2612440, read_at_ms: Date.now(), day: CASE() === 'nosector' ? undefined : window.__DAY__.roster(r, CASE()) }); },
     mcp_needs_you: () => (CASE() === 'failed' ? no() : wait(needs())),
     mcp_war_bundle: () => (CASE() === 'failed' ? no() : wait({ lists: {}, targets: N < 1 ? [] : Object.keys(NAMES).map((id, i) => ({ planet_id: id, planet_name: NAMES[id], stored_ore: 212 - i * 27, sector: SEC[i % 5], player_id: '1-' + (88 + i) })), expeditions: trips(), incidents: [], shot_budget: { used: 0, cap: 12 } })),
     mcp_raids: () => (CASE() === 'failed' ? no() : wait({ raids: quiet() ? [] : [{ planet_id: own(3).planet_id, live: true, our_side: 'defender', attacker: '1-88', defender: own(3).player_id, updated_ms: ago(2) }], live: 1, fetched_at_ms: Date.now() })),

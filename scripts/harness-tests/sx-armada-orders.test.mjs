@@ -29,11 +29,11 @@ const card = (w, name) => $$(w, '.od-card').find(x => x.getAttribute('aria-label
   key(w, 'Defend').click(); await settle(w, 100);
   check('leaving ore unguarded that was guarded is asked about too', !!btn(w, /^YES, LEAVE .* ORE OPEN/) && sets(w).length === 1, say($(w, '.od-keys')).slice(0, 300));
   key(w, 'Harvest').click(); await settle(w, 100);
-  const ask = btn(w, /^YES, LOSE/);
+  const ask = btn(w, /^YES, END \d+ RUNS$/);
   check('switching off what earns the Alpha says what is lost and changes nothing yet', !!ask && sets(w).length === 1, say($(w, '.od-keys')).slice(0, 300));
   ask.click(); await settle(w, 60);
   check('…a double press is not a yes', sets(w).length === 1);
-  await settle(w, 520); btn(w, /^YES, LOSE/).click(); await settle(w, 200);
+  await settle(w, 520); btn(w, /^YES, END/).click(); await settle(w, 200);
   check('…the second, read, is', sets(w).length === 2 && JSON.stringify(last(w, 'mcp_order_players_set').change) === '{"orders":["harvest"],"on":false}');
   key(w, 'Harvest').click(); await settle(w, 200);
   check('switching it on again asks nothing', sets(w).length === 3 && last(w, 'mcp_order_players_set').change.on === true);

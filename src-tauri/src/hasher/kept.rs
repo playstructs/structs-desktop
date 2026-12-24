@@ -180,7 +180,7 @@ pub fn standing_now(k: &Kept) -> Standing {
             }
         }
     }
-    k.standing(tip, now_millis(), clock, raider)
+    k.standing(tip, crate::chain_clock::now_ms(), clock, raider)
 }
 
 /// Send what is free to go. Called every timer tick; costs nothing when

@@ -614,8 +614,6 @@ mod tests {
             pfp_attrs: None,
             chain_name: None,
             planet_ore: None,
-            mine_eta_s: None,
-            refine_eta_s: None,
             err: err.map(String::from),
         }
     }

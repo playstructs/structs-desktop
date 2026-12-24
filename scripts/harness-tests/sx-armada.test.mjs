@@ -26,7 +26,7 @@ import { at, $, $$, say, btn, off, blank, named, tap } from './_armada.mjs';
   check('a group picked: the figures are the group\'s, and ALL lets go', n > 0 && n < 24 && big().startsWith(String(n)) && !!btn(w, 'ALL'), big());
   btn(w, 'ALL').click(); await settle(w, 80);
   check('…ALL picks everyone again', /^24/.test(big()) && !w.ConsoleArmadaRoom.pick(), big());
-  const leg = $$(w, '.ar-lg').find(x => /Working/.test(say(x))), c = Number(/(\d+)$/.exec(say(leg))[1]); leg.click(); await settle(w, 80);
+  const leg = $$(w, '.ar-lg').find(x => /To do/.test(say(x))), c = Number(/(\d+)$/.exec(say(leg))[1]); leg.click(); await settle(w, 80);
   check('a line of the legend picks those it counts', w.ConsoleArmadaRoom.picked().length === c && big().startsWith(String(c)), big() + ' / ' + c);
   leg.click(); await settle(w, 80);
 

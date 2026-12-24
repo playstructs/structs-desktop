@@ -11,7 +11,7 @@
   'use strict';
   const K = window.Kit, S = window.ConsoleServices, Live = window.ConsoleLive, F = window.ConsoleFrame, A = window.ConsoleArmadaRoom, P = window.ConsoleParts;
   const { chunk, scr, panel, door, figure } = P;
-  const el = K.el, num = Live.pure.num, { s: small, face, n0 } = F, { PER, ICON, NAME, wait, many, ore, low, err, gph } = A;
+  const el = K.el, num = Live.pure.num, { s: small, face, n0 } = F, { PER, ICON, NAME, wait, many, ore, low, err, gpd } = A;
   const SETS = {
     economy: { label: 'Economy', icon: 'mine', art: ['Ore Extractor', 'Ore Refinery'], on: ['harvest', 'build', 'sweep', 'defend', 'rebuild_losses'] },
     turtle: { label: 'Turtle', icon: 'defend', art: ['Orbital Shield Generator', 'Tank'], on: ['harvest', 'build', 'defend', 'response', 'rebuild_losses'] },
@@ -32,6 +32,7 @@
   const whom = () => { const p = A.pick(); return !p ? '*' : p.group || [...p.ids].sort().join(); };
   /* Settings somebody was in the middle of, by Order: still there on the way back. */
   const kept = new Map();
+  const hm = t => new Date(t).toTimeString().slice(0, 5);
   let timer = 0;
   const drop = () => { T.asked = null; clearTimeout(timer); };
   async function change(key, cost, act, repaint) {
@@ -43,10 +44,14 @@
     await Promise.all([A.read('players', true), A.read('config', true), Promise.resolve(Live.poke('orders'))]);
     T.busy = ''; repaint();
   }
-  /* What a change costs, worth asking about: more than a tenth of the account's Alpha, or ore left open that was not. */
+  /* What a change costs, worth asking about: runs it would end, more than a tenth of the account's Alpha, or ore left open
+     that was not. */
   function cost(rows, on) {
     const all = A.effect(A.rows()), was = A.effect(rows), will = A.effect(rows, on), out = [];
-    if (was.alpha !== null && was.alpha - will.alpha > Math.max(.01, all.alpha * .1)) out.push('LOSE ' + gph(was.alpha - will.alpha));
+    /* Harvest off past midnight ends every run not proven yet today: that comes first. */
+    const y = Live.day(), broken = will.broken - was.broken;
+    if (y && broken > 0) out.push('END ' + many(broken, 'run').toUpperCase());
+    if (was.alpha !== null && was.alpha - will.alpha > Math.max(.2, all.alpha * .1)) out.push('LOSE ' + gpd(was.alpha - will.alpha));
     const more = will.open - was.open;
     if (more >= 100) out.push('LEAVE ' + ore(more) + ' ORE OPEN');
     return out.length ? 'YES, ' + out[0] : '';
@@ -171,7 +176,7 @@
         for (const t of d.art) art.append(A.ship(t, 48));
         const figs = el('div', 'od-cf'), cell = (v, k, t) => { const c = el('span'); c.append(K.L(v, t), small(k, 'hint')); figs.append(c); };
         const worse = (v, w, n) => (w !== null && v !== null && v < w - Math.max(.01, w * .1) ? 'warning' : n ? '' : '');
-        if (will) { cell(will.alpha === null ? '—' : gph(will.alpha).replace(' g/h', ''), 'g/h', worse(will.alpha, now.alpha)); cell(Live.rows() ? ore(will.open) : '—', 'Ore open', will.open > now.open + 99 ? 'warning' : ''); cell(Live.rows() ? n0(will.raiders) : '—', will.raiders === 1 ? 'Raider' : 'Raiders', worse(will.raiders, now.raiders)); }
+        if (will) { cell(will.alpha === null ? '—' : gpd(will.alpha).replace(' g/day', ''), 'g a day', worse(will.alpha, now.alpha)); cell(Live.rows() ? ore(will.open) : '—', 'Ore open', will.open > now.open + 99 ? 'warning' : ''); cell(Live.rows() ? n0(will.raiders) : '—', will.raiders === 1 ? 'Raider' : 'Raiders', worse(will.raiders, now.raiders)); }
         else if (all() && together().length) cell(n0(together().length), together().length === 1 ? 'Order starts again' : 'Orders start again'); else cell(n0(rows.length), rows.length === 1 ? 'Starts again' : 'Start again');
         const ics = el('div', 'od-ci'); for (const o of release ? (all() ? together() : HOLDS) : d.on) { const i = K.ic(ICON[o], 'sm', 'hint'); i.title = NAME[o]; ics.append(i); }
         if (ask) { const y = K.L(T.asked.cost, 'destructive'); y.classList.add('od-sure'); x.append(h, y); } else x.append(h, art, figs, ics);
@@ -185,7 +190,7 @@
         const will = peek ? A.effect(rows, peek === 'hold' ? (o, r) => !HOLDS.includes(o) && A.under(o, r) : o => SETS[peek].on.includes(o)) : null;
         const cell = (k, v, sub, t, part) => { const c = el('span', 'od-fig'), bar = el('span', 'fr-bar'); c.append(small(k, 'hint'), figure(el('span', 'fr-n' + (t ? ' sui-text-' + t : '')), v)); if (sub) c.append(small(sub, 'hint')); if (part !== null) { const i = el('b'); i.style.width = Math.round(Math.min(1, part) * 100) + '%'; bar.append(i); c.append(bar); } return c; };
         const most = A.effect(rows, () => true), drop1 = will && will.alpha !== null && will.alpha < now.alpha - .01;
-        fig.replaceChildren(cell('Alpha', gph(will ? will.alpha : now.alpha), will ? 'Now ' + gph(now.alpha) : '', drop1 ? 'warning' : '', now.alpha === null || !most.alpha ? null : (will ? will.alpha : now.alpha) / most.alpha),
+        fig.replaceChildren(cell('Alpha', gpd(will ? will.alpha : now.alpha), will ? (will.broken > now.broken ? 'Ends ' + many(will.broken - now.broken, 'run') + ' at ' + hm(Live.day().ends) : 'Now ' + gpd(now.alpha)) : '', drop1 ? 'warning' : '', now.alpha === null || !most.alpha ? null : (will ? will.alpha : now.alpha) / most.alpha),
           cell('Raids, 24 h', now.raids === null ? '—' : n0(now.raids), Live.rows() ? many(will ? will.raiders : now.raiders, 'raider') : '', '', null), cell('Command Ships rebuilt, 24 h', now.rebuilds === null ? '—' : n0(now.rebuilds), '', '', null),
           cell('Signatures, all Orders', used === null ? '—' : n0(used), (cap === null ? 'Last hour' : 'of ' + n0(cap) + ' an hour') + (q ? ', ' + n0(q) + ' waiting' : ''), cap && used > cap * .9 ? 'warning' : '', cap ? used / cap : null));
       }
@@ -274,7 +279,12 @@
     }
     ctx.cleanup(() => { if (dirty() && !saving) kept.set(id, { before: JSON.stringify([before, limit0]), draft, limit }); else kept.delete(id); });
     /* No ceiling lets replicants be made without end: asked about, like a loss. */
-    let sure = 0; const risky = () => (id === 'replicate' && num(before.ceiling) && !num(draft.ceiling) ? 'YES, NO CEILING' : '');
+    let sure = 0;
+    const risky = () => {
+      if (id === 'replicate') return num(before.ceiling) && !num(draft.ceiling) ? 'YES, NO CEILING' : '';
+      if (id !== 'harvest' || before.refine === false || draft.refine !== false || !Live.day()) return '';
+      const n = A.effect(A.rows(), null, null, false).broken - A.effect(A.rows()).broken; return n > 0 ? 'YES, END ' + many(n, 'run').toUpperCase() : '';
+    };
     async function save() {
       if (saving || !dirty()) return;
       if (risky()) { const t = Date.now() - sure; if (!sure || t > ARM_MS) { sure = Date.now(); return foot(); } if (t < READ_MS) return; }
@@ -297,7 +307,7 @@
     function paintList() {
       const lim = new Map(((A.data.config.v && A.data.config.v.order_limits) || []).map(o => [o.id, o])), used = [...lim.values()].reduce((n, o) => n + (num(o.used) || 0), 0), on = [...lim.values()].filter(o => A.running(o.id)), cap = on.some(o => o.limit === null) ? null : on.reduce((n, o) => n + num(o.limit), 0);
       const k = JSON.stringify([[...lim.values()], ALL.map(o => { const x = A.order(o); return x && [x.state, !!x.hold]; }), Live.state.orders.err]); if (k === sig.list) return; sig.list = k;
-      const hd = el('div', 'od-sum'), w = el('span', 'od-mix'), bar = el('span', 'fr-bar'), i = el('b'); w.append(figure(el('span', 'fr-n'), lim.size ? n0(used) : '—'), small(cap ? 'of ' + n0(cap) + ' signatures an hour' : 'signed in 1 h', 'hint')); hd.append(w); if (cap) { i.style.width = Math.min(100, used / cap * 100) + '%'; bar.append(i); hd.append(bar); }
+      const hd = el('div', 'od-sum'), w = el('span', 'od-mix'), bar = el('span', 'fr-bar'), i = el('b'); w.append(figure(el('span', 'fr-n'), lim.size ? n0(used) : '—'), small(cap ? 'of ' + n0(cap) + ' signed an hour' : 'signed in 1 h', 'hint')); hd.append(w); if (cap) { i.style.width = Math.min(100, used / cap * 100) + '%'; bar.append(i); hd.append(bar); }
       list.replaceChildren(hd, ...ALL.map(o => {
         const x = A.order(o), run = A.running(o), l = lim.get(o), r = door('od-o' + (o === id ? ' wr-on' : ''), NAME[o] + ' settings', () => window.Shell.go('#armada/settings/' + o)); if (o === id) r.setAttribute('aria-current', 'page');
         const [t, tone] = !x ? ['—', 'hint'] : x.hold ? ['Held', 'warning'] : !run ? ['Off', 'hint'] : x.state === 'blocked' ? ['Blocked', 'warning'] : [l ? n0(num(l.used) || 0) + (l.limit === null ? '' : ' of ' + n0(l.limit)) : 'On', 'hint'], left = kept.has(o) && o !== id;
@@ -384,7 +394,7 @@
         const n = v.next, big = el('span', 'cm-mid'), hd = el('div', 'od-sum'), quiet = !n;
         if (!v.on) hd.append(K.L('NOTHING WHILE IT IS OFF', 'hint'));
         else if (quiet) hd.append(K.L(['defend', 'response'].includes(id) ? 'ACTS WHEN WE ARE ATTACKED' : 'NOTHING LISTED', 'hint'));
-        else { figure(big, n0(n.in_hour === undefined ? n.n : n.in_hour)); const w3 = small(n.in_hour !== undefined ? 'proofs ripen in the hour, ' + n0(n.now) + ' ready now' : id === 'raid' || id === 'patrol' ? 'targets pass now' : id === 'sweep' ? 'have Alpha to send' : id === 'rebuild_losses' ? 'Command Ships to rebuild' : 'waiting', 'hint'); w3.classList.add('wr-two'); hd.append(big, w3); }
+        else { figure(big, n0(id === 'harvest' || n.in_hour === undefined ? n.n : n.in_hour)); const w3 = small(id === 'harvest' ? (n.n === 1 ? 'step' : 'steps') + ' left today' + (num(n.now) ? ', ' + n0(n.now) + ' under way' : '') + (num(n.in_hour) ? ', about ' + n0(n.in_hour) + ' an hour' : '') : n.in_hour !== undefined ? 'proofs ripen in the hour, ' + n0(n.now) + ' ready now' : id === 'raid' || id === 'patrol' ? 'targets pass now' : id === 'sweep' ? 'have Alpha to send' : id === 'rebuild_losses' ? 'Command Ships to rebuild' : 'waiting', 'hint'); w3.classList.add('wr-two'); hd.append(big, w3); }
         if (v.on && v.next_look_ms) { const s = (v.next_look_ms - Date.now()) / 1000; hd.append(small(s > 5 ? 'Looks again in ' + wait(s) : 'Looking now', 'hint')); }
         body.append(hd);
         const rows = v.on && n ? (n.rows || []).slice(0, 6) : [], mine = new Map(A.rows().map(r => [r.player_id, r]));
@@ -392,7 +402,7 @@
         for (const r of rows) {
           const who = r.target || r.who, x = door('od-nx', NAME[id] + ', ' + P.nameOf(who), () => (r.planet && WAR.includes(id) ? window.Shell.go('#war/targets/' + r.planet) : window.Shell.open(who))), w = el('span', 'fr-words'), nm = K.L(K.up(r.name || (mine.get(who) || {}).name || P.nameOf(who))); nm.classList.add('el');
           const s = r.height && tip ? (r.height - tip) * per - (Date.now() - ahead.at) / 1000 : null, w2 = face(r.what === 'raid' ? K.places.name(r.planet) || 'Unnamed planet' : DOES[r.what] || low(r.what), 'hint'); w2.classList.add('el'); w.append(nm, w2);
-          x.append(K.pp(P.faceOf(who), 32), w, K.sp(), small(r.what === 'raid' ? ore(num(r.ore)) + ' ore' : r.what === 'sweep' ? K.alpha ? K.alpha((num(r.ualpha) || 0) / 1e6).textContent : '' : s === null ? '' : wait(s), s !== null && s <= 0 ? 'accent' : '')); body.append(x);
+          x.append(K.pp(P.faceOf(who), 32), w, K.sp(), small(r.what === 'raid' ? ore(num(r.ore)) + ' ore' : r.what === 'sweep' ? K.alpha ? K.alpha((num(r.ualpha) || 0) / 1e6).textContent : '' : id === 'harvest' ? (z => (z && z.at !== null ? 'Step ' + (z.at + 1) + ' of ' + z.of : ''))(Live.pure.run(mine.get(who), r.what)) : s === null ? '' : wait(s), s !== null && s <= 0 ? 'accent' : '')); body.append(x);
         }
         if (Array.isArray(v.out)) {
           /* No rig is only a fault where the behaviour builds one. */

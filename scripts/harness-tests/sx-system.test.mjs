@@ -23,7 +23,7 @@ let w = await boot({ ...opts, hash: '#settings' });
 await settle(w, 100);
 check('system opens on status with its four sub-tabs', active(w) === 'STATUS' && [...w.document.querySelectorAll('.sui-screen-nav-item')].map(a => a.textContent).join('|') === 'STATUS|SETTINGS|SOUND|ACCOUNTS');
 check('a degraded verdict is said once at the top', ws(w).querySelector('.sui-message-inline-alert')?.textContent === 'SYSTEM DEGRADED · RELAY 2');
-check('every part is listed with its state and what it says', ws(w).querySelectorAll('tbody tr').length === 10 && /RELAY 2DEGRADEDSTALLED · READS ON RELAY 1\d\d:\d\d/.test(text(w)) && /9 OF 10 OK/.test(text(w)));
+check('every part is listed with its state and what it says', ws(w).querySelectorAll('tbody tr').length === 11 && /RELAY 2DEGRADEDSTALLED · READS ON RELAY 1\d\d:\d\d/.test(text(w)) && /10 OF 11 OK/.test(text(w)));
 check('status reads the queue, the guild and the agent', /WAITING2/.test(text(w)) && /REFUSED · LAST 41/.test(text(w)) && /GUILDORBITAL HYDRO/.test(text(w)) && /INSTALLED0\.1\.524/.test(text(w)));
 check('the update box reads this device and the latest build on the status page', /INSTALLED0\.1\.524DARWIN-AARCH64READY0\.1\.525PROOFS RUNNING6/.test(text(w)) && !!find(w, 'DOWNLOAD 0.1.525') && !find(w, 'UPDATES') && !ws(w).querySelector('a[href="#settings/status/updates"]'), text(w));
 await go(w, '#settings/accounts'); await go(w, '#settings/status'); await settle(w, 100);
@@ -46,7 +46,7 @@ check('…and CHECK AGAIN asks', calls(w, 'check_for_update').length === 2);
   const rows = [...ws(w).querySelectorAll('tbody tr')], says = ws(w).querySelector('.sx-says'), over = (tr, type) => tr.dispatchEvent(new w.MouseEvent(type, { bubbles: type !== 'mouseenter' && type !== 'mouseleave' }));
   check('the build part is named BUILD', rows.at(-1).firstChild.textContent === 'BUILD' && !/COMMAND BUILD/.test(text(w)), rows.at(-1).textContent);
   check('with nothing picked, the line under the table says the sick part in full', says.textContent === 'RELAY 2DEGRADEDSTALLED · READS ON RELAY 1', says.textContent);
-  over(rows[7], 'mouseenter');
+  over(rows[8], 'mouseenter');
   check('the row under the pointer is said in full under the table', says.textContent === 'WORKOKGPU · 412 MH/S', says.textContent);
   over(ws(w).querySelector('table.t').parentElement, 'mouseleave');
   check('leaving the table goes back to the sick part', /^RELAY 2/.test(says.textContent));
@@ -130,7 +130,7 @@ check('a refused switch goes back and says why', box(w, 'ON').checked === false 
 // ── Updates ───────────────────────────────────────────────────────────────
 w = await boot({ ...opts, hash: '#settings/status/updates' });
 await settle(w, 100);
-check('the old updates address lands on status, which holds the update', active(w) === 'STATUS' && /INSTALLED0\.1\.524/.test(text(w)) && /READY0\.1\.525/.test(text(w)) && /9 OF 10 OK/.test(text(w)));
+check('the old updates address lands on status, which holds the update', active(w) === 'STATUS' && /INSTALLED0\.1\.524/.test(text(w)) && /READY0\.1\.525/.test(text(w)) && /10 OF 11 OK/.test(text(w)));
 click(w, 'DOWNLOAD 0.1.525'); await settle(w, 100);
 check('download stages the update, then offers the restart', calls(w, 'download_and_install_update').length === 1 && /READY TO INSTALL/.test(text(w)) && calls(w, 'relaunch_app').length === 0);
 click(w, 'RESTART TO UPDATE'); await settle(w);
@@ -142,7 +142,7 @@ await settle(w, 100);
 check('an up-to-date build offers no download and no proofs row', /UP TO DATE0\.1\.525CHECK AGAIN/.test(text(w)) && !find(w, 'DOWNLOAD 0.1.525') && !/PROOFS RUNNING/.test(text(w)));
 w = await boot({ ...opts, hash: '#settings/status', fix: { check_for_update: () => { throw new Error('GitHub releases API returned 403'); } } });
 await settle(w, 100);
-check('a failed update check keeps the status table and the installed build, and shows the backend words', /GITHUB RELEASES API RETURNED 403/.test(text(w)) && /INSTALLED0\.1\.524/.test(text(w)) && /9 OF 10 OK/.test(text(w)), text(w));
+check('a failed update check keeps the status table and the installed build, and shows the backend words', /GITHUB RELEASES API RETURNED 403/.test(text(w)) && /INSTALLED0\.1\.524/.test(text(w)) && /10 OF 11 OK/.test(text(w)), text(w));
 
 // ── Settings ──────────────────────────────────────────────────────────────
 const doorOf = (w, label) => ws(w).querySelector('[data-door="' + label + '"]');
@@ -623,15 +623,15 @@ check('with nobody signed in accounts says so', /NO PLAYER SIGNED IN/.test(text(
   const comms = (state, o = {}) => ({ networks: [{ guild_id: '0-1', guild_name: 'Orbital Hydro', homeserver: 'https://matrix.oh.test', active: true, logged_in: state === 'live', user_id: '@1-194:oh.test', state, since_ms: NOW() - 300e3, reason: null, ...o }], selected: '0-1', profile: null, error: null });
   const rowsOf = d => [...ws(d).querySelectorAll('tbody tr')].map(r => r.textContent);
   let d = await boot({ ...opts, hash: '#settings/status', fix: { crew_links: links(), matrix_status: comms('live') } }); await settle(d, 120);
-  check('D2 status: CLUSTER and COMMS are rows of their own, in the Work room\'s and Comms\' words', rowsOf(d).some(r => /^CLUSTEROKIN SYNC · 2 IN THE CLUSTER/.test(r)) && rowsOf(d).some(r => /^COMMSOKCONNECTED/.test(r)) && rowsOf(d).length === 12, rowsOf(d).join(' | '));
+  check('D2 status: CLUSTER and COMMS are rows of their own, in the Work room\'s and Comms\' words', rowsOf(d).some(r => /^CLUSTEROKIN SYNC · 2 IN THE CLUSTER/.test(r)) && rowsOf(d).some(r => /^COMMSOKCONNECTED/.test(r)) && rowsOf(d).length === 13, rowsOf(d).join(' | '));
   check('D2 status: CLUSTER follows WORK and COMMS follows CLUSTER', (r => r.findIndex(x => /^WORK/.test(x)) + 1 === r.findIndex(x => /^CLUSTER/.test(x)) && r.findIndex(x => /^CLUSTER/.test(x)) + 1 === r.findIndex(x => /^COMMS/.test(x)))(rowsOf(d)), rowsOf(d).join(' | '));
-  check('D2 status: the count covers the added rows', /11 OF 12 OK · 1 NOT OK/.test(text(d)), text(d).slice(0, 300));
+  check('D2 status: the count covers the added rows', /12 OF 13 OK · 1 NOT OK/.test(text(d)), text(d).slice(0, 300));
   const healthy = JSON.parse(JSON.stringify(d.__FIX__.mcp_health)); healthy.verdict.parts = healthy.verdict.parts.map(p => (p.key === 'relay2' ? { ...p, state: 'ok', word: 'OK', words: ['20 reads this minute'], since_ms: undefined } : p));
-  Object.assign(healthy.verdict, { verdict: 'ok', word: 'OK', line: 'System OK', ok_of: '10 of 10 OK' });
+  Object.assign(healthy.verdict, { verdict: 'ok', word: 'OK', line: 'System OK', ok_of: '11 of 11 OK' });
   d = await boot({ ...opts, hash: '#settings/status', fix: { mcp_health: healthy, crew_links: links(), matrix_status: comms('expired') } }); await settle(d, 120);
-  check('D2 status: an expired Comms session is not OK, and is said at the top', rowsOf(d).some(r => /^COMMSDEGRADEDSESSION EXPIRED · SIGNING IN AGAIN/.test(r)) && ws(d).querySelector('.sui-message-inline-alert')?.textContent === 'SYSTEM DEGRADED · COMMS' && /11 OF 12 OK · 1 NOT OK/.test(text(d)), text(d).slice(0, 400));
+  check('D2 status: an expired Comms session is not OK, and is said at the top', rowsOf(d).some(r => /^COMMSDEGRADEDSESSION EXPIRED · SIGNING IN AGAIN/.test(r)) && ws(d).querySelector('.sui-message-inline-alert')?.textContent === 'SYSTEM DEGRADED · COMMS' && /12 OF 13 OK · 1 NOT OK/.test(text(d)), text(d).slice(0, 400));
   d = await boot({ ...opts, hash: '#settings/status', fix: { crew_links: links({ helping: false }), matrix_status: comms('connecting') } }); await settle(d, 120);
-  check('D2 status: Comms still signing in is WAITING; a device that does not contribute is ALONE', rowsOf(d).some(r => /^COMMSWAITINGCONNECTING/.test(r)) && rowsOf(d).some(r => /^CLUSTEROKALONE · NOT CONTRIBUTING TO ORBITAL HYDRO/.test(r)) && /10 OF 12 OK · 1 WAITING · 1 NOT OK/.test(text(d)), rowsOf(d).join(' | '));
+  check('D2 status: Comms still signing in is WAITING; a device that does not contribute is ALONE', rowsOf(d).some(r => /^COMMSWAITINGCONNECTING/.test(r)) && rowsOf(d).some(r => /^CLUSTEROKALONE · NOT CONTRIBUTING TO ORBITAL HYDRO/.test(r)) && /11 OF 13 OK · 1 WAITING · 1 NOT OK/.test(text(d)), rowsOf(d).join(' | '));
   d = await boot({ ...opts, hash: '#settings/status', fix: { crew_links: links({ bus: { node_stalled: true, node_lag: 45 } }), matrix_status: comms('live') } }); await settle(d, 120);
   check('D2 status: a Cluster held back by its node is BEHIND', rowsOf(d).some(r => /^CLUSTERDEGRADEDBEHIND · 45 BLOCKS BEHIND/.test(r)), rowsOf(d).join(' | '));
   const withPart = JSON.parse(JSON.stringify(d.__FIX__.mcp_health)); withPart.verdict.parts.splice(8, 0, { key: 'cluster', name: 'Cluster', group: 'work', state: 'ok', word: 'OK', words: ['in sync', '5 in the cluster'] }, { key: 'comms', name: 'Comms', group: 'uplink', state: 'ok', word: 'OK', words: ['connected'] });

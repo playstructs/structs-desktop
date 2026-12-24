@@ -51,7 +51,7 @@
      this machine. Until a slot is chosen the biggest behaviours fill it. */
   const STATES = {
     ':dark': ['In the dark', 'unpowered', r => r.dark === true && !r.err],
-    ':ready': ['Ready to mine', 'mine', r => Live.pure.num(r.mine_eta_s) !== null && Number(r.mine_eta_s) <= 0],
+    ':ready': ['Not done today', 'mine', r => ['mine', 'refine'].some(k => (x => !!x && x.left)(Live.pure.run(r, k)))],
     ':dry': ['Mined out', 'planet', r => !!r.planet_id && Live.pure.num(r.planet_ore) === 0],
     ':out': ['Out raiding', 'raid', r => away().has(r.player_id)],
     ':unread': ['Not read', 'alert', r => !!r.err],
@@ -269,7 +269,7 @@
     if (!P) return;
     loadGroups((st && st.me) || (Live.sum() && Live.sum().me && Live.sum().me.player_id));
     const host = P.frame.querySelector('.fr-groups'), fights = Live.fights(), gs = groups(), known = !!Live.rows();
-    const read = gs.map(g => (g ? [g.label].concat((known ? stateOf(g, fights) : ['—', 'hint']).concat(false).slice(0, 3), !known || (g.id === ':dark' && Live.sum().dark === null) ? '—' : n0(g.rows.length)) : null));
+    const read = gs.map(g => (g ? [g.label].concat((known ? stateOf(g, fights) : ['—', 'hint']).concat(false).slice(0, 3), !known || (g.id === ':dark' && Live.sum().dark === null) || (g.id === ':ready' && !Live.rows().some(r => !!r.day)) ? '—' : n0(g.rows.length)) : null));
     const b = onBar();
     document.documentElement.dataset.picked = sel === null ? '' : '1';
     const key = JSON.stringify([read, sel, b.head, b.sub, b.tone, b.verbs.map(v => v.t), room]);
@@ -388,7 +388,7 @@
     /* For the rooms. */
     needList, clockWords, lately, face, s, n0, kw, grams, saveGroup, groups, drop, picked: () => (sel === null ? null : groups()[sel]),
     /* A state a group can hold, as the roster filters by it: {label, test}. */
-    state: id => (STATES[id] ? { label: STATES[id][0], test: STATES[id][2], known: rows => id !== ':dark' || rows.some(r => typeof r.dark === 'boolean') } : null),
+    state: id => (STATES[id] ? { label: STATES[id][0], test: STATES[id][2], known: rows => (id === ':dark' ? rows.some(r => typeof r.dark === 'boolean') : id !== ':ready' || rows.some(r => !!r.day)) } : null),
     pure: { scaleOf, stateOf },
   };
 })();

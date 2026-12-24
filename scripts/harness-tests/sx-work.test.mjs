@@ -512,7 +512,7 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
 {
   const w = await open('#cluster/queue/finished'); await settle(w, 80);
   const t = text(w);
-  check('D finished: each held proof says why it is held, with SUBMIT NOW', /MINE · VOSSA PRIME\s*MARROW\s*7 ZEROS\s*SIGNER BUSY · 3 AHEAD\s*\+1 ORE\s*SUBMIT NOW/.test(t), t);
+  check('D finished: each held proof says why it is held, with SUBMIT NOW', /MINE · VOSSA PRIME\s*MARROW\s*7 ZEROS\s*SIGNER BUSY · 3 AHEAD\s*STEP 2 OF 3 TO 1 ORE\s*SUBMIT NOW/.test(t), t);
   check('D finished: the chain\'s refusals with their reasons', /REFUSED · 2/.test(t) && /REFINE · OYMOP MAJOR\s*WORK FAILURE · ANCHOR MOVED/.test(t) && /RAID · [A-Z0-9 -]+TOO LATE · ANOTHER FLEET WAS FIRST/.test(t), t);
   await press(w, 'SUBMIT 1 HELD', ws(w));
   check('D finished: SUBMIT 1 HELD lists what goes first', /SUBMIT HELD PROOFS/.test(float(w).textContent) && /MINE · VOSSA PRIME\s*FOR MARROW/.test(float(w).textContent));
@@ -532,14 +532,14 @@ const fixture = async (w, command, args = {}) => { const f = w.__FIX__[command];
   const row = id => { const r = [...ws(w).querySelectorAll('tbody tr')].find(x => x.textContent.includes(id) || (x.cells[0] && x.cells[0].firstChild && String(x.cells[0].firstChild.title || '').split(' · ')[0] === id)); return r ? r.textContent.replace(/\s+/g, ' ') : ''; };
   const t = text(w);
   check('R2 queue: WORTH is a column of the queue', /PROOFFORSTAGEWORTHZEROSNEXT/.test(t), t.slice(0, 300));
-  check('R2 queue: a mine pays an ore, a refine an Alpha, a raid the victim\'s stored ore, a build its struct', /\+1 ORE/.test(row('5-31')) && /\+1g/.test(row('5-32')) && !/\u03b1/.test(row('5-32')) && /212 ORE PRIZE/.test(row('KORRIN') || row('2-8812') || t) && /STARFIGHTER/.test(row('5-60')), [row('5-31'), row('5-32'), row('5-60')].join(' | '));
+  check('R2 queue: a mine is a step to an ore, a refine a step to an Alpha, a raid the victim\'s stored ore, a build its struct', /STEP 2 OF 3 TO 1 ORE/.test(row('5-31')) && /STEP 4 OF 6 TO 1g/.test(row('5-32')) && !/\u03b1/.test(row('5-32')) && /212 ORE PRIZE/.test(row('KORRIN') || row('2-8812') || t) && /STARFIGHTER/.test(row('5-60')), [row('5-31'), row('5-32'), row('5-60')].join(' | '));
   check('R2 queue: a proof whose owner is dark says OWNER DARK, with no time to wait for', /OWNER DARK/.test(row('5-44')) && !/1M/.test(row('5-44')) && calls(w, 'mcp_proof_worth').length >= 1, row('5-44'));
   const f = await open('#cluster/queue', { mcp_proof_worth: refuse('the engine is restarting') }); await settle(f, 60);
   check('R2 queue: a failed worth read leaves WORTH as —, the queue still draws', /PROOFFORSTAGEWORTH/.test(text(f)) && !/ORE PRIZE|OWNER DARK/.test(text(f)) && /MINE ·/.test(text(f)));
   const p = await open('#cluster/queue/proof/2-8812'); await settle(p, 80);
   const pay = [...ws(p).querySelectorAll('.sx-sec')].find(x => x.firstChild.textContent === 'PAYOFF');
   check('R2 proof: PAYOFF says the prize, whom it is seized from and to whom', !!pay && /PAYS\s*212 ORE PRIZE/.test(pay.textContent) && /SEIZED FROM\s*MARROW/.test(pay.textContent) && /TO\s*MERIDIAN|TO\s*YOU/.test(pay.textContent), pay && pay.textContent);
-  const g = await open('#cluster/queue/finished', { mcp_proof_worth: { ok: true, proofs: { '5-29': { task_type: 'MINE', owner: '1-907', owner_name: 'Marrow', owner_dark: true, payoff: { ore: 1, worth_ualpha: 1000000 } } } },
+  const g = await open('#cluster/queue/finished', { mcp_proof_worth: { ok: true, proofs: { '5-29': { task_type: 'MINE', owner: '1-907', owner_name: 'Marrow', owner_dark: true, payoff: { of: 3, step: 2, gives: 'ore', worth_ualpha: 333333 } } } },
     mcp_tx_snapshot: { queue: [], history: [], paused: false } }); await settle(g, 80);
   check('R2 finished: a held proof whose owner is dark is held because the owner is OFFLINE', /MARROW OFFLINE/.test(text(g)), text(g).slice(0, 500));
 }

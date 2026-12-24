@@ -175,6 +175,7 @@ html[data-picked="1"] .cm .fr-key { visibility: hidden; }
 .cm-belt { position: absolute; left: 4px; right: 4px; bottom: 4px; width: calc(100% - 8px); height: 26px; image-rendering: pixelated; }
 .cm-day { flex: none; }
 .cm-said { color: var(--text-player-highlight); }
+.cm-said.sui-text-warning { color: var(--text-warning); }
 .cm-strip { position: relative; height: 62px; cursor: crosshair; }
 .cm-hz { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
 .cm-marks { position: absolute; inset: 0; pointer-events: none; }
@@ -461,18 +462,23 @@ html[data-frame="lap"] #sx-root .pg-nav .sx-objtabs:has(> :nth-child(7)) > .sui-
 .ar-lg { display: flex; align-items: center; gap: var(--spacing-xs); height: 16px; color: var(--text-body); }
 .ar-lg.wr-on { box-shadow: 0 1px 0 var(--accent-primary); }
 .ar-sw { display: inline-block; flex: none; width: 8px; height: 8px; box-sizing: border-box; }
-.ar-work { background: linear-gradient(90deg, var(--border-subtle), var(--text-hint)); }
+.ar-late { background: var(--text-warning); }
+.ar-work { background: var(--accent-primary-active); }
+.ar-todo { background: var(--text-hint); }
+.ar-done { background: var(--accent-primary); opacity: .45; }
 .ar-raided { background: var(--accent-destructive); }
 .ar-away { background: var(--accent-primary); }
 .ar-sw.ar-away { background: none; border: 1px solid var(--accent-primary); }
 .ar-building { background: var(--accent-secondary); }
-.ar-ready { background: var(--border); }
+.ar-ready { background: var(--accent-disabled); }
 .ar-held, .ar-o0 { background: var(--border-subtle); }
 .ar-idle, .ar-risk { background: var(--text-warning); }
 .ar-sw.ar-idle { background: none; border: 1px solid var(--text-warning); }
 .ar-dark { background: var(--border); }
 .ar-sw.ar-dark { background: none; border: 1px solid var(--border); }
-.ar-unread, .ar-some { background: var(--accent-disabled); }
+.ar-unread { background: var(--border); }
+.ar-sw.ar-unread { width: 3px; height: 3px; background: var(--text-hint); }
+.ar-some { background: var(--accent-disabled); }
 .ar-o1, .ar-o2, .ar-o3 { background: var(--text-hint); }
 .ar-o1 { width: 3px; height: 3px; } .ar-o2 { width: 5px; height: 5px; }
 .ar-o4 { background: var(--text-body); }

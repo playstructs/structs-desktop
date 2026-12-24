@@ -26,6 +26,8 @@
   /* A name at full size, or a size down when it would be cut there (frame.css). */
   const bigName = t => { const x = el('span', 'wr-name' + (t.length > 11 ? ' wr-longer' : t.length > 6 ? ' wr-long' : ''), t); x.title = t; return x; };
   const row = (cls, ...kids) => { const r = el('div', cls); K.add(r, kids); return r; };
+  /* A player refines one ore every six days, whoever's it was. */
+  const melt = v => { const d = Math.round((v || 0) * 6); return !d ? '' : (d < 60 ? n0(d) + ' days' : d < 730 ? n0(Math.round(d / 30.4)) + ' months' : (d / 365).toFixed(1) + ' years') + ' to refine'; };
   const quietFor = blocks => (blocks === null ? null : blocks * secs());
   const OPEN = { destroyed: 'No Command Ship', cmd_offline: 'Command Ship off', fleet_away: 'Fleet away', absent: 'No Command Ship' };
   async function me() { const a = await S.accountContext(); if (!a || !PLAYER.test(a.player_id || '')) throw Error('Account unavailable.'); return a.player_id; }
@@ -248,7 +250,7 @@
       if (!r) { head.replaceChildren(row('wr-vs')); return; }
       if (goes) learn([goes], () => { keys.head = ''; if (ctx.alive()) paintHead(); });
       const mineW = el('span', 'fr-words'), m1 = bigName(goes ? K.up(nameOf(goes)) : !o || o.busy || o.err ? '' : 'NOBODY'), m2 = face(at ? 'Is there now' : out ? (T.going.has(T.sel) ? 'Signing' : 'On the way') : c ? ships + (ships === 1 ? ' ship, ' : ' ships, ') + ore(num(c.who.ore)) + ' ore home'   : !o || o.busy ? 'Weighing your raiders' : o.err ? 'Your raiders were not weighed' : 'No raider can go', at || out ? 'primary' : 'hint'); m1.classList.add('el'); m2.classList.add('el'); mineW.append(m1, m2);
-      const mid = el('span', 'wr-prize'); mid.append(figure(el('span', 'cm-big'), ore(oreOf(r))), small('Ore to take', 'hint'));
+      const mid = el('span', 'wr-prize'); mid.append(figure(el('span', 'cm-big'), ore(oreOf(r))), small('Ore to take' + (melt(oreOf(r)) ? ', ' + melt(oreOf(r)) : ''), 'hint'));
       const themW = el('span', 'fr-words wr-end'), t1 = bigName(K.up(K.places.name(r.planet) || nameOf(r.player))), t2 = el('span', 'wr-line'); t1.classList.add('el'); if (K.places.name(r.planet)) { const q = face(nameOf(r.player), 'destructive'); q.classList.add('el'); q.title = q.textContent; t2.append(q); } const tag = tagOf(r.player); if (tag) t2.append(face(tag, 'hint')); if (r.standing === 'rival') t2.append(face('Rival', 'destructive')); themW.append(t1, t2);
       const them = door('wr-who', 'Open ' + nameOf(r.player), () => window.Shell.open(r.player)); them.append(themW, K.pp(faceOf(r.player), 48));
       const mine = goes ? door('wr-who', 'Open ' + nameOf(goes), () => window.Shell.open(goes)) : el('span', 'wr-who'); mine.append(K.pp(goes && faceOf(goes), 48), mineW);
@@ -405,6 +407,9 @@
       const list = f.us
         ? [['Their proof', c && c.share !== null ? c.share : 0, c ? (c.over ? 'Any moment' : 'Lands in ' + K.clock(c.left)) : v && v.status !== 'armed' ? 'Shield holds' : 'Not read', c ? 'destructive' : ''], ['Your Command Ship', hp(cmd), hw(cmd), cmd && (cmd.destroyed || cmd.online === false) ? 'warning' : ''], ['Their Command Ship', hp(lead), hw(lead), 'destructive']]
         : [['Their Command Ship', hp(cmd), hw(cmd), 'destructive'], ['Your proof', c && c.share !== null ? c.share : 0, c ? (c.over ? 'Any moment' : 'Lands in ' + K.clock(c.left)) : v && v.status !== 'armed' ? 'Waits for the shield' : 'Not read', ''], ['Your Command Ship', hp(lead), hw(lead), '']];
+      /* No step can land while a raider is on the planet: a run not proven yet today ends at midnight if it stays. */
+      const runs = f.us ? [['Mining run', Live.pure.run(own(f.mine), 'mine')], ['Refining run', Live.pure.run(own(f.mine), 'refine')]].filter(x => x[1] && x[1].risk).sort((p, q) => q[1].at - p[1].at) : [], y = Live.day();
+      if (runs.length && y) list.push([runs[0][0], runs[0][1].at / Math.max(1, runs[0][1].of), runs[0][1].at + ' of ' + runs[0][1].of + ', ends ' + new Date(y.ends).toTimeString().slice(0, 5), 'warning']);
       const key = JSON.stringify(list.map(x => [x[0], Math.round(x[1] * 100), x[2]])); if (key === keys.race) return; keys.race = key;
       race.replaceChildren(...list.map(x => bar(...x)));
     }

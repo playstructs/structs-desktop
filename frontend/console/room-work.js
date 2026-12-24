@@ -248,8 +248,8 @@
     const p = w && w.payoff;
     if (!p) return K.L('—', 'hint');
     if (p.no_ore) return K.L('NO ORE', 'warning');
-    if (fin(p.ore)) return K.L('+' + count(p.ore) + ' ORE', 'primary');
-    if (fin(p.alpha_ualpha)) return K.tight(K.L('+', 'primary'), K.alpha(Number(p.alpha_ualpha) / 1e6, 'primary'));
+    /* A day's step: how far along the run is, and what the last one pays. */
+    if (fin(p.of)) return K.tight(K.L(fin(p.step) ? 'STEP ' + p.step + ' OF ' + p.of + ' TO ' : '1/' + p.of + ' OF ', 'primary'), p.gives === 'ore' ? K.L('1 ORE', 'primary') : K.alpha(1, 'primary'));
     if ('prize_ore' in p) return fin(p.prize_ore) ? K.L(count(p.prize_ore) + ' ORE PRIZE', Number(p.prize_ore) > 0 ? 'primary' : 'hint') : K.L('—', 'hint');
     if (p.struct_type) return K.L(K.up(K.structName(p.struct_type)), 'hint');
     return K.L('—', 'hint');

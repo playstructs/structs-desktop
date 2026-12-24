@@ -63,9 +63,34 @@
   const isOurs = r => r && r.role !== 'primary';
   const behaviour = r => String((r && (r.behaviour || r.profile || r.role)) || '');
 
+  /* One of a replicant's two daily runs, mine or refine: how many days in a row are proven, how many it takes, and today's
+     step in a word (production.rs `word_of`). `risk`: it ends at midnight unless today's is proven; `stuck`: something is in
+     the way of that now; `unread`: the app has not read it from the chain yet. null from an app that does not say. */
+  const STEP = { done: 'Done today', open: 'Under way', todo: 'To do today', no_rig: 'No rig', no_ore: 'No ore', enough_ore: 'Enough ore in hand', under_raid: 'A raider is there', not_wanted: 'Does not refine', blocked: 'Rig not ready', dark: 'Dark', no_power: 'Too little power' };
+  function run(r, kind) {
+    const d = r && !r.err && r.day && r.day[kind];
+    if (!Array.isArray(d)) return null;
+    const at = num(d[0]), word = String(d[2] || ''), left = word === 'open' || word === 'todo', risk = at > 0 && word !== 'done';
+    return { at, of: num(d[1]), word, unread: at === null || word === 'unread' || word === 'ore_unknown' || !STEP[word], left, risk, stuck: risk && (r.day.visited === true || !left), said: STEP[word] || 'Not read' };
+  }
+  /* The account's day, which ends at midnight UTC: how the steps stand, when the last one should be proven (null until a
+     speed is measured), and what will not fit. `ends_`, `held`, `missing`: runs that end unless proven, runs with something
+     in the way, steps the day is too short for, each [mine, refine]; `partial`: too many are unread for a total to mean
+     much. `at`: when the roster was read. */
+  function day(roster, at, now) {
+    const d = roster && roster.day, c = d && d.count, ends = d ? num(d.ends_ms) : null;
+    if (ends === null) return null;
+    const list = k => (c && Array.isArray(c[k]) ? c[k].map(v => num(v) || 0) : null), of = l => (l ? l[0] + l[1] + l[2] : null);
+    const mine = list('mine'), refine = list('refine'), mines = of(mine), refines = of(refine), todo = mine && refine ? mine[1] + mine[2] + refine[1] + refine[2] : null;
+    const needs = c ? num(c.needs_secs) : null, per = todo ? needs / todo : num(d.rate_hps) ? 6e8 / d.rate_hps : null, on = d.hashing !== false;
+    const partial = !!c && (num(c.unread) || 0) > ((mines || 0) + (refines || 0)) * .05, pair = v => (Array.isArray(v) ? v.map(n => num(n) || 0) : [0, 0]), two = v => v[0] + v[1], miss = c && c.miss, ending = pair(c && c.ends), held = pair(c && c.held), missing = on && miss ? pair(miss.steps) : [0, 0], unread = c ? num(c.unread) || 0 : 0;
+    return { ends, left: Math.max(0, (ends - now) / 1000), mine, refine, mines, refines, todo, on, per, unread, partial, ending, held, risk: c ? two(ending) + two(held) : null, stuck: c ? two(held) : null,
+      finish: on && needs !== null && !partial ? at + needs * 1000 : null, missing, miss: two(missing), lose: on && miss ? num(miss.runs) || 0 : 0, limited: !!(c && c.by_limit), next: per !== null && mines !== null && !partial ? (mines + refines) * per : null, today: d.today || {}, before: Array.isArray(d.before) ? d.before : [] };
+  }
+
   /* The roster added up. A row the last sweep could not read counts as unread and adds nothing. */
   function sum(rows) {
-    const out = { n: 0, unread: 0, noPlanet: 0, dark: null, ore: null, alpha: null, mineReady: 0, refineReady: 0, by: new Map(), sectors: new Map(), planets: 0, me: null, dry: 0, work: 0 };
+    const out = { n: 0, unread: 0, noPlanet: 0, dark: null, ore: null, alpha: null, by: new Map(), sectors: new Map(), planets: 0, me: null, dry: 0, work: 0 };
     let read = 0, said = 0, dark = 0;
     for (const r of rows || []) {
       if (!r || !r.player_id) continue;
@@ -82,8 +107,6 @@
       if (!r.planet_id) continue;
       out.planets++;
       if (num(r.planet_ore) === 0) out.dry++;
-      if (num(r.mine_eta_s) !== null && num(r.mine_eta_s) <= 0) out.mineReady++;
-      if (num(r.refine_eta_s) !== null && num(r.refine_eta_s) <= 0) out.refineReady++;
       const s = num(r.sector); out.sectors.set(s, (out.sectors.get(s) || 0) + 1);
     }
     /* A count over rows that mostly do not say is not a count. */
@@ -140,34 +163,9 @@
     const age = num(v.age_blocks) === null ? null : num(v.age_blocks) * (num(v.secs_per_block) || window.StructsUnits.blockSecs());
     return { left: Math.max(0, left - gone), over: left - gone <= 0, share: age === null ? null : Math.min(1, (age + gone) / Math.max(1, age + left)) };
   }
-  /* A mine and a refine start again as they land. How long each takes: the app's own figure, or, from one that
-     does not send it, the longest wait on a roster big enough to hold a fresh one. Null: only the next is known. */
-  function cycles(roster) {
-    const rows = (roster && Array.isArray(roster.rows) && roster.rows) || [];
-    const of = (said, k) => { if (num(said) > 0) return num(said); const all = rows.map(r => (r && !r.err ? num(r[k]) : null)).filter(x => x > 0); return all.length >= 200 ? all.reduce((p, q) => Math.max(p, q), 0) : null; };
-    return { mine: of(roster && roster.mine_cycle_s, 'mine_eta_s'), refine: of(roster && roster.refine_cycle_s, 'refine_eta_s') };
-  }
-  /* What is due in the next `hours`: how many mines and refines come ready in each step, how many are ready
-     already, and the power dates. A planet is mined while it has ore, and ore is refined while there is any. */
-  function ahead(rows, power, now, hours, steps, every) {
-    const span = hours * 3600, bins = Array.from({ length: steps }, () => 0), c = every || {};
-    let known = 0, ready = 0;
-    for (const r of rows || []) {
-      if (!r || r.err) continue;
-      /* The row's figure was true when the row was read. */
-      const from = num(r.fetched_at_ms), gone = from ? Math.max(0, (now - from) / 1000) : 0;
-      const run = (s, cycle, most) => {
-        const out = [];
-        if (s === null) return out;
-        known++;
-        for (let at = Math.max(0, s - gone), i = 0; at < span; at += cycle, i++) { if (i && !most(i, at)) break; out.push(at); if (!cycle) break; }
-        return out;
-      };
-      const dug = num(r.planet_ore), held = num(r.ore), mines = run(num(r.mine_eta_s), c.mine, i => dug === null || i < dug);
-      const fines = run(num(r.refine_eta_s), c.refine, (i, at) => held === null || i < held + mines.filter(m => m < at).length);
-      for (const at of mines.concat(fines)) if (at === 0) ready++; else bins[Math.floor(at / span * steps)]++;
-    }
-    const seen = new Set(), dates = [];
+  /* The power dates of the next `hours`, soonest first, one row for each however many it touches. */
+  function dates(power, hours) {
+    const span = hours * 3600, seen = new Set(), dates = [];
     for (const s of (power && Array.isArray(power.subjects) ? power.subjects : [])) for (const e of (Array.isArray(s.events) ? s.events : [])) {
       const at = num(e && e.in_secs), key = e && [e.what, e.object].join('|');
       if (at === null || at < 0 || at > span) continue;
@@ -176,7 +174,7 @@
       if (seen.has(key)) { if (short && !was.short) { was.short = true; was.subject = s; } continue; }
       seen.add(key); dates.push({ key, at, what: e.what, name: e.name || '', count: num(e.count), short, subject: s, object: e.object });
     }
-    return { bins, known, ready, dates: dates.sort((a, b) => a.at - b.at) };
+    return dates.sort((a, b) => a.at - b.at);
   }
   /* The power that runs out first, else the least spare: {spare, dark, soon}. */
   function spare(power) {
@@ -198,6 +196,8 @@
     sum: () => memo('sum', () => (rows() ? sum(rows()) : null)),
     fights: () => memo('fights', () => fights(state.needs.v, state.war.v, state.raids.v, rows(), { needs: state.needs.at, raids: state.raids.at, empty: empty() })),
     spare: () => memo('spare', () => spare(state.power.v)),
+    /* Today's steps, worked out afresh: the day runs down between two readings. */
+    day() { const y = day(state.roster.v, state.roster.at, Date.now()); return y && this.stale('roster') ? Object.assign(y, { finish: null }) : y; },
     clock: f => clock(f, state.races.get(f.planet), Date.now()),
     /* Is what we hold old enough to say so? A read that has failed for three of its turns, or a roster whose own sweep is
        older than ten minutes. */
@@ -207,7 +207,7 @@
       if (s.err && Date.now() - s.at > READS[name][1] * 3) return true;
       return name === 'roster' && num(s.v.refreshed_at_ms) !== null && Date.now() - s.v.refreshed_at_ms > 600000;
     },
-    pure: { sum, fights, clock, ahead, cycles, spare, behaviour, num },
+    pure: { sum, fights, clock, dates, day, run, spare, behaviour, num },
   };
 
   /* The clocks of the raids we are in: the chain is asked for a few at a time, the ones on us first. */

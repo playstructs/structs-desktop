@@ -162,7 +162,37 @@ pub async fn mcp_roster(app: tauri::AppHandle, refresh_if_older_ms: Option<f64>)
     let mut out = roster_cache::snapshot_json();
     crate::mcp::planet_names::annotate(&mut out); // `planet_name` beside each row's `planet_id`
     crate::mcp::perception::with_snapshot(|s| place_rows(&mut out, s));
+    day_of_rows(&mut out);
     out
+}
+
+/// Each row's `day` (its mining and refining runs, `auto_harvest::day_rows`),
+/// and the account's own under `day`: `{day, ends_ms, today, count, rate_hps,
+/// hashing, before}`. `today` is what the app itself earned since midnight,
+/// `count` where Harvest's players stand (`auto_harvest::Today`), `before` the
+/// days kept.
+fn day_of_rows(out: &mut Value) {
+    use crate::mcp::production;
+    let cfg = auto_harvest::get();
+    let who = auto_harvest::everyone(&cfg);
+    if let (Some(men), Some(rows)) = (auto_harvest::standings(&who), out.get_mut("rows").and_then(|r| r.as_array_mut())) {
+        let mut days = auto_harvest::day_rows(&men, cfg.ore_buffer);
+        for o in rows.iter_mut().filter_map(|r| r.as_object_mut()) {
+            if let Some(d) = o.get("player_id").and_then(|v| v.as_str()).and_then(|id| days.remove(id)) {
+                o.insert("day".into(), d);
+            }
+        }
+    }
+    let (today, before) = production::days();
+    out["day"] = json!({
+        "day": production::today(),
+        "ends_ms": crate::hasher::types::now_millis() + production::secs_left() * 1000.0,
+        "today": today,
+        "count": auto_harvest::today_now(),
+        "rate_hps": crate::hasher::tuner::measured_rate(),
+        "hashing": crate::hasher::hash_enabled() && !crate::hasher::pause::paused(),
+        "before": before,
+    });
 }
 
 /// What the Console's map and groups need beside each roster row, from the

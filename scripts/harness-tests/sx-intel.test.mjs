@@ -214,7 +214,7 @@ check('no telemetry is an empty state', /NO TELEMETRY YET/.test(text(w)));
 /* ── Data health ── */
 w = await open('#lab/network');
 check('the old network route opens Data under Telemetry', w.document.querySelector('.sui-screen-nav-item.sui-mod-active').textContent === 'TELEMETRY' && w.document.querySelector('a[aria-current="true"]').textContent === 'DATA');
-check('each source with its reading and state', /DEGRADED5 OF 6 OK/.test(text(w)) && /RELAY 2STALLED · READS ON RELAY 16 MINDEGRADED/.test(text(w)) && /SENSOR FEEDLAST FRAME 0S AGO—OK/.test(text(w)) && /BLOCK 2,612,440/.test(text(w)), text(w));
+check('each source with its reading and state', /DEGRADED6 OF 7 OK/.test(text(w)) && /RELAY 2STALLED · READS ON RELAY 16 MINDEGRADED/.test(text(w)) && /SENSOR FEEDLAST FRAME 0S AGO—OK/.test(text(w)) && /BLOCK 2,612,440/.test(text(w)), text(w));
 {
   const fig = t => (/RELAY 1(?:[A-Z]+ · )?([\d,]+) BLOCKS? BEHIND/.exec(t) || [])[1], node = t => (/NODE BEHIND([\d,]+) BLOCKS/.exec(t) || [])[1];
   check('X-03: the node\'s lag is one figure: the source row and the stream card agree', fig(text(w)) === '2' && node(text(w)) === '2', text(w));

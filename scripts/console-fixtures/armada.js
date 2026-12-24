@@ -94,12 +94,12 @@
   // The roster: you, four raiders, eight productive, two bait. One row unread, one with no planet.
   const P = (i, role, x) => Object.assign({ index: i, player_id: '1-' + (9000 + i), name: 'Vanta-' + String(i).padStart(3, '0'), role, planet_id: '2-' + (9000 + i), fleet_id: '9-' + (9000 + i), alpha_ualpha: 4200000 + i * 100000, ore: 40 - (i % 7),
     load: role === 'raider' ? 3000 : 600, capacity: i === 17 ? 6000 : 0, structs_load: role === 'raider' ? 2000 : 400, charge: i % 9, last_action_block: 2612440 - (i % 9), fetched_at_ms: min(2), pfp_attrs: null, chain_name: 'Vanta-' + String(i).padStart(3, '0'),
-    planet_ore: 900, mine_eta_s: null, refine_eta_s: null, err: null }, x || {});
+    planet_ore: 900, day: role === 'raider' || role === 'bait' ? { mine: [0, 3, 'no_rig'], refine: [0, 6, 'not_wanted'], visited: false } : window.__DAY__.of(i, 3, 1), err: null }, x || {});
   W.rows = [
-    { index: null, player_id: YOU, name: 'You', role: 'primary', planet_id: '2-223', fleet_id: '9-194', alpha_ualpha: 2418000000, ore: 120, load: 140000, capacity: 166000, structs_load: 1000, charge: 12, last_action_block: 2612428, fetched_at_ms: min(1), pfp_attrs: null, chain_name: 'You', planet_ore: 0, mine_eta_s: null, refine_eta_s: null, err: null },
+    { index: null, player_id: YOU, name: 'You', role: 'primary', planet_id: '2-223', fleet_id: '9-194', alpha_ualpha: 2418000000, ore: 120, load: 140000, capacity: 166000, structs_load: 1000, charge: 12, last_action_block: 2612428, fetched_at_ms: min(1), pfp_attrs: null, chain_name: 'You', planet_ore: 0, day: window.__DAY__.of(0, 0, 0), err: null },
     P(1, 'raider', { charge: 9 }), P(2, 'raider', { charge: 3 }), P(3, 'raider', { charge: 1 }), P(17, 'raider', { charge: 6 }),
-    P(18, 'productive', { mine_eta_s: 42 }), P(19, 'productive', { refine_eta_s: 151 }), P(20, 'productive', { mine_eta_s: 70 }), P(21, 'productive', { err: 'player 1-9021: read timed out' }),
-    P(22, 'productive', { mine_eta_s: 0, refine_eta_s: 400 }), P(23, 'productive', { mine_eta_s: 182 }), P(44, 'productive', { refine_eta_s: 15, name: 'Gillian-Lindqvistson', chain_name: 'Gillian-Lindqvistson', pfp_attrs: '{"head":3,"neck":6,"body":10,"arms":12,"background":2}' }), P(45, 'productive', { planet_id: null }),
+    P(18, 'productive'), P(19, 'productive'), P(20, 'productive'), P(21, 'productive', { err: 'player 1-9021: read timed out' }),
+    P(22, 'productive'), P(23, 'productive'), P(44, 'productive', { name: 'Gillian-Lindqvistson', chain_name: 'Gillian-Lindqvistson', pfp_attrs: '{"head":3,"neck":6,"body":10,"arms":12,"background":2}' }), P(45, 'productive', { planet_id: null }),
     P(160, 'bait', { load: 0, structs_load: 0 }), P(161, 'bait', { load: 0, structs_load: 0 }),
   ];
   W.assigned = {}; // player id → an explicitly assigned behaviour id

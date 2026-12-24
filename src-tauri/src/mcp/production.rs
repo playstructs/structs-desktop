@@ -23,21 +23,22 @@ use dashmap::DashMap;
 use serde::{Deserialize, Serialize};
 
 use crate::hasher::job::{self, Job, Slot, Window};
-use crate::hasher::types::now_millis;
+use crate::chain_clock::now_ms;
 use crate::hasher::work;
 use crate::mcp::cosmos_client::CosmosClient;
 use crate::mcp::types::TaskType;
 
 // ── The clock ───────────────────────────────────────────────────────────────
 
-/// The chain's production day: UTC days since 1970 under the live rules.
+/// The chain's production day: UTC days since 1970 under the live rules, by the
+/// chain's own clock, which a computer's may be minutes away from.
 pub fn today() -> u64 {
-    (now_millis() / 1000.0) as u64 / work::DEFAULT_WINDOW_SECONDS
+    (now_ms() / 1000.0) as u64 / work::DEFAULT_WINDOW_SECONDS
 }
 
 /// Seconds until the daily reset.
 pub fn secs_left() -> f64 {
-    ((today() + 1) * work::DEFAULT_WINDOW_SECONDS) as f64 - now_millis() / 1000.0
+    ((today() + 1) * work::DEFAULT_WINDOW_SECONDS) as f64 - now_ms() / 1000.0
 }
 
 /// About the first block of today, from the chain's measured pace. `None`
@@ -47,7 +48,7 @@ pub fn day_start_height() -> Option<u64> {
     if tip == 0 {
         return None;
     }
-    let since = now_millis() - (today() * work::DEFAULT_WINDOW_SECONDS) as f64 * 1000.0;
+    let since = now_ms() - (today() * work::DEFAULT_WINDOW_SECONDS) as f64 * 1000.0;
     // `ms_since` falls as height rises, so the first block of the day is the
     // lowest one no older than midnight. A day is under 200,000 blocks at any
     // pace the chain has run at.
@@ -155,6 +156,7 @@ pub fn forget(player: &str) {
 }
 
 pub fn note_read(player: &str, w: &Window, mine: &Slot, refine: &Slot) {
+    turn();
     BOOK.insert(player.to_string(), Page { day: w.day, mine: Standing::from_slot(mine), refine: Standing::from_slot(refine) });
 }
 
@@ -166,6 +168,7 @@ pub async fn read(client: &CosmosClient, player: &str) -> Result<Page, String> {
 }
 
 fn change(player: &str, kind: TaskType, f: impl FnOnce(&mut Standing, u64)) {
+    turn();
     let day = today();
     if let Some(mut p) = BOOK.get_mut(player) {
         *p = p.on_day(day);
@@ -220,6 +223,25 @@ pub struct Rigs {
     pub raided: bool,
     /// This player turns its ore into Alpha (a bait's pile is the lure).
     pub refines: bool,
+    pub power: Power,
+}
+
+/// Whether a player has the power for a rig.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Power {
+    /// Enough, or not known: the chain decides.
+    #[default]
+    Fine,
+    /// Online, with less to spare than a rig draws.
+    Short,
+    /// Drawing more than it has: it can do nothing at all.
+    Dark,
+}
+
+impl Rigs {
+    fn of(&self, kind: TaskType) -> &Option<String> {
+        if kind == TaskType::Refine { &self.refinery } else { &self.miner }
+    }
 }
 
 /// What one player can do for today.
@@ -250,25 +272,49 @@ pub fn next(page: &Page, rigs: &Rigs, ore_buffer: u64) -> Next {
         }
     }
     for (i, kind) in [TaskType::Refine, TaskType::Mine].into_iter().enumerate() {
-        let s = page.of(kind);
-        let (rig, ore) = if kind == TaskType::Refine { (&rigs.refinery, rigs.stored) } else { (&rigs.miner, rigs.buried) };
-        why[i] = match rig {
-            _ if s.done_on(page.day) => "done",
-            _ if kind == TaskType::Refine && !rigs.refines => "not_wanted",
-            None => "no_rig",
-            Some(_) if ore == Some(0) => "no_ore",
-            Some(_) if ore.is_none() => "ore_unknown",
-            // A proof cannot be sent while a visitor stays. A run worth keeping
-            // is started anyway: the raid may be over before midnight.
-            Some(_) if rigs.raided && s.progress == 0 => "under_raid",
-            // Mining on past what refining can use only fattens the pile. A run
-            // already begun is finished: stopping would waste its steps.
-            Some(_) if kind == TaskType::Mine && rigs.refines && rigs.refinery.is_some() && s.progress == 0 && rigs.stored.is_some_and(|o| o >= ore_buffer) => "enough_ore",
-            Some(_) if matches!(s.blocker.as_str(), "building" | "destroyed" | "invalid_location" | "bound_elsewhere") => "blocked",
-            Some(rig) => return Next::SwitchOn { kind, rig: rig.clone() },
-        };
+        match (held_back(page, rigs, ore_buffer, kind), rigs.of(kind)) {
+            (None, Some(rig)) => return Next::SwitchOn { kind, rig: rig.clone() },
+            (w, _) => why[i] = w.unwrap_or("no_rig"),
+        }
     }
     Next::Rest { refine: why[0], mine: why[1] }
+}
+
+/// Why today's step of `kind` cannot be begun; `None` = it can. Pure.
+fn held_back(page: &Page, rigs: &Rigs, ore_buffer: u64, kind: TaskType) -> Option<&'static str> {
+    let s = page.of(kind);
+    let ore = if kind == TaskType::Refine { rigs.stored } else { rigs.buried };
+    Some(match rigs.of(kind) {
+        _ if s.done_on(page.day) => "done",
+        _ if kind == TaskType::Refine && !rigs.refines => "not_wanted",
+        None => "no_rig",
+        Some(_) if ore == Some(0) => "no_ore",
+        Some(_) if ore.is_none() => "ore_unknown",
+        // A proof cannot be sent while a visitor stays. A run worth keeping
+        // is started anyway: the raid may be over before midnight.
+        Some(_) if rigs.raided && s.progress == 0 => "under_raid",
+        // Mining on past what refining can use only fattens the pile. A run
+        // already begun is finished: stopping would waste its steps.
+        Some(_) if kind == TaskType::Mine && rigs.refines && rigs.refinery.is_some() && s.progress == 0 && rigs.stored.is_some_and(|o| o >= ore_buffer) => "enough_ore",
+        Some(_) if matches!(s.blocker.as_str(), "building" | "destroyed" | "invalid_location" | "bound_elsewhere") => "blocked",
+        // The chain switches no rig on for a player without the power for it.
+        Some(_) if rigs.power == Power::Dark => "dark",
+        Some(_) if rigs.power == Power::Short => "no_power",
+        Some(_) => return None,
+    })
+}
+
+/// Today's step of `kind` in one word: `open` (the rig is on), `todo`, `done`,
+/// or what holds it back. Pure.
+pub fn word_of(page: &Page, rigs: &Rigs, ore_buffer: u64, kind: TaskType) -> &'static str {
+    if page.of(kind).open { "open" } else { held_back(page, rigs, ore_buffer, kind).unwrap_or("todo") }
+}
+
+/// A run that ends at midnight unless today's step is proven: `Some(true)` when
+/// something stands in the way of that now. Pure.
+pub fn at_risk(page: &Page, rigs: &Rigs, ore_buffer: u64, kind: TaskType) -> Option<bool> {
+    let s = page.of(kind);
+    (s.progress > 0 && !s.done_on(page.day)).then(|| rigs.raided || !matches!(word_of(page, rigs, ore_buffer, kind), "open" | "todo"))
 }
 
 /// Every step this player can still earn today, in the order it will be. Pure.
@@ -281,21 +327,6 @@ pub fn left_today(page: &Page, rigs: &Rigs, ore_buffer: u64) -> Vec<TaskType> {
         (s.open, s.solved_day) = (false, Some(day));
     }
     out
-}
-
-/// Seconds until `player` can next earn a step of `kind`: 0 = now, midnight
-/// once today's is done, `None` = nothing to work on, or not known. `clock` is
-/// the planet's own word that a step is open, for a player not read. Pure but
-/// for the book and the time.
-pub fn next_step_secs(player: &str, kind: TaskType, clock: u64, ore: Option<f64>) -> Option<i64> {
-    if ore == Some(0.0) {
-        return None;
-    }
-    match page(player) {
-        Some(p) if p.of(kind).done_on(p.day) => Some(secs_left() as i64),
-        Some(p) if p.of(kind).open || !p.of(kind).rig.is_empty() => Some(0),
-        _ => (clock > 0).then_some(0),
-    }
 }
 
 /// The order open and possible steps are taken in: what a missed day would
@@ -326,11 +357,18 @@ pub struct Tally {
     /// Runs finished: ore taken from a planet, Alpha made.
     pub ore: u64,
     pub alpha: u64,
+    /// Runs that ended because this day passed without their step, and the
+    /// steps they had.
+    #[serde(default)]
+    pub runs_lost: u64,
+    #[serde(default)]
+    pub steps_lost: u64,
 }
 
 impl Tally {
     pub fn words(&self) -> String {
-        format!("{} mine and {} refine steps · {} ore mined · {} Alpha refined", self.mine_steps, self.refine_steps, self.ore, self.alpha)
+        let lost = if self.runs_lost > 0 { format!(" · {} runs lost, {} steps with them", self.runs_lost, self.steps_lost) } else { String::new() };
+        format!("{} mine and {} refine steps · {} ore mined · {} Alpha refined{lost}", self.mine_steps, self.refine_steps, self.ore, self.alpha)
     }
     pub fn count(&mut self, kind: TaskType, paid: bool) {
         let (steps, out) = if kind == TaskType::Refine { (&mut self.refine_steps, &mut self.alpha) } else { (&mut self.mine_steps, &mut self.ore) };
@@ -341,17 +379,82 @@ impl Tally {
 
 static TALLY: LazyLock<std::sync::Mutex<Tally>> = LazyLock::new(|| std::sync::Mutex::new(if cfg!(test) { Tally::default() } else { crate::mcp::cache_store::load("production_tally").unwrap_or_default() }));
 
-/// Count one credited step. The first of a new day closes the last one, which
-/// is written to telemetry.
-pub fn count(kind: TaskType, paid: bool) {
-    let mut t = TALLY.lock().unwrap_or_else(|p| p.into_inner());
+/// The days before today, oldest first.
+const DAYS_CACHE: &str = "production_days";
+const DAYS_KEPT: usize = 30;
+static DAYS: LazyLock<std::sync::Mutex<Vec<Tally>>> = LazyLock::new(|| std::sync::Mutex::new(if cfg!(test) { Vec::new() } else { crate::mcp::cache_store::load(DAYS_CACHE).unwrap_or_default() }));
+
+/// Today so far, and the days kept before it, oldest first.
+pub fn days() -> (Tally, Vec<Tally>) {
+    turn();
+    let t = TALLY.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    (t, DAYS.lock().unwrap_or_else(|p| p.into_inner()).clone())
+}
+
+/// The runs that ended since `last`, the day last closed: `(day missed, steps
+/// lost)` for each. A run already over by then was counted then. Pure.
+fn lapsed<'a>(runs: impl Iterator<Item = &'a Standing>, last: u64, day: u64) -> Vec<(u64, u32)> {
+    runs.filter(|s| s.progress > 0)
+        .filter_map(|s| Some((s.solved_day? + 1, s.progress)))
+        .filter(|(missed, _)| *missed < day && *missed >= last)
+        .collect()
+}
+
+/// Add closed days to the record. The day and today's tally are saved apart, so
+/// an app that stopped between the two closes the same day again: a day already
+/// on record is left as it stands. Pure.
+fn file_days(days: &mut Vec<Tally>, closed: Vec<Tally>) {
+    for c in closed {
+        if !days.iter().any(|d| d.day == c.day) {
+            days.push(c);
+        }
+    }
+    let over = days.len().saturating_sub(DAYS_KEPT);
+    days.drain(..over);
+}
+
+/// Close the days that have ended since this was last asked: what each came to
+/// goes to telemetry and to [`days`], with the runs midnight ended. The book is
+/// read before anything moves it on, so every change of it asks this first.
+pub fn turn() {
+    static TURNED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    use std::sync::atomic::Ordering::Relaxed;
     let day = today();
-    if t.day != day {
+    if TURNED.load(Relaxed) == day {
+        return;
+    }
+    let mut t = TALLY.lock().unwrap_or_else(|p| p.into_inner());
+    if t.day < day {
         if t.day > 0 {
-            crate::mcp::telemetry::tlog_kv("harvest_day", crate::mcp::telemetry::Sev::Info, t.words(), serde_json::json!(&*t));
+            let mut closed = vec![t.clone()];
+            let pages: Vec<Page> = BOOK.iter().map(|e| e.value().clone()).collect();
+            for (missed, steps) in lapsed(pages.iter().flat_map(|p| [&p.mine, &p.refine]), t.day, day) {
+                if !closed.iter().any(|c| c.day == missed) {
+                    closed.push(Tally { day: missed, ..Default::default() });
+                }
+                if let Some(c) = closed.iter_mut().find(|c| c.day == missed) {
+                    c.runs_lost += 1;
+                    c.steps_lost += u64::from(steps);
+                }
+            }
+            closed.sort_by_key(|c| c.day);
+            for c in &closed {
+                crate::mcp::telemetry::tlog_kv("harvest_day", crate::mcp::telemetry::Sev::Info, c.words(), serde_json::json!(c));
+            }
+            let mut days = DAYS.lock().unwrap_or_else(|p| p.into_inner());
+            file_days(&mut days, closed);
+            crate::mcp::cache_store::save_in_background(DAYS_CACHE, days.clone());
         }
         *t = Tally { day, ..Default::default() };
+        crate::mcp::cache_store::save_in_background("production_tally", t.clone());
     }
+    TURNED.store(day, Relaxed);
+}
+
+/// Count one credited step.
+pub fn count(kind: TaskType, paid: bool) {
+    turn();
+    let mut t = TALLY.lock().unwrap_or_else(|p| p.into_inner());
     t.count(kind, paid);
     crate::mcp::cache_store::save_in_background("production_tally", t.clone());
 }
@@ -377,7 +480,15 @@ mod tests {
         Page { day: 100, mine, refine: Standing { rig: "5-2".into(), required: 6, ..refine } }
     }
     fn rigs() -> Rigs {
-        Rigs { miner: Some("5-1".into()), refinery: Some("5-2".into()), buried: Some(3), stored: Some(1), raided: false, refines: true }
+        Rigs { miner: Some("5-1".into()), refinery: Some("5-2".into()), buried: Some(3), stored: Some(1), raided: false, refines: true, power: Power::Fine }
+    }
+
+    #[test]
+    fn a_day_is_closed_once() {
+        let day = |day, ore| Tally { day, ore, ..Default::default() };
+        let mut days = vec![day(5, 3)];
+        file_days(&mut days, vec![day(5, 9), day(6, 4)]);
+        assert_eq!(days.iter().map(|d| (d.day, d.ore)).collect::<Vec<_>>(), [(5, 3), (6, 4)]);
     }
 
     #[test]
@@ -491,6 +602,35 @@ mod tests {
         t.count(TaskType::Mine, false);
         t.count(TaskType::Mine, true);
         t.count(TaskType::Refine, true);
-        assert_eq!(t, Tally { day: 100, mine_steps: 2, refine_steps: 1, ore: 1, alpha: 1 });
+        assert_eq!(t, Tally { day: 100, mine_steps: 2, refine_steps: 1, ore: 1, alpha: 1, ..Default::default() });
+    }
+
+    #[test]
+    fn a_run_is_lost_once_and_on_the_day_it_missed() {
+        let runs = [slot(2, Some(99)), slot(1, Some(100)), slot(2, Some(98)), slot(0, Some(97)), slot(1, None)];
+        // Day 100 ends: the run last proven on day 99 missed it. The one of day
+        // 98 was over when day 100 began, and one proven on day 100 still runs.
+        assert_eq!(lapsed(runs.iter(), 100, 101), [(100, 2)]);
+        // The app was shut for a while: each on its own day.
+        assert_eq!(lapsed(runs.iter(), 100, 104), [(100, 2), (101, 1)]);
+        assert!(lapsed(runs.iter(), 100, 100).is_empty(), "the day is not over");
+    }
+
+    #[test]
+    fn a_step_says_what_holds_it_back() {
+        let w = |p: &Page, r: &Rigs| (word_of(p, r, 2, TaskType::Mine), word_of(p, r, 2, TaskType::Refine));
+        let p = page_with(slot(1, Some(100)), slot(2, Some(99)));
+        assert_eq!(w(&p, &rigs()), ("done", "todo"));
+        assert_eq!((at_risk(&p, &rigs(), 2, TaskType::Mine), at_risk(&p, &rigs(), 2, TaskType::Refine)), (None, Some(false)));
+        let raided = Rigs { raided: true, ..rigs() };
+        assert_eq!((w(&p, &raided).1, at_risk(&p, &raided, 2, TaskType::Refine)), ("todo", Some(true)), "begun all the same, and it cannot land yet");
+        let dark = Rigs { power: Power::Dark, ..rigs() };
+        assert_eq!((w(&p, &dark).1, at_risk(&p, &dark, 2, TaskType::Refine)), ("dark", Some(true)));
+        assert_eq!(next(&p, &Rigs { power: Power::Short, ..rigs() }, 2), Next::Rest { mine: "done", refine: "no_power" });
+        // A rig already on has its power.
+        let mut on = p.clone();
+        on.refine.open = true;
+        assert_eq!(w(&on, &Rigs { power: Power::Short, ..rigs() }).1, "open");
+        assert_eq!(w(&page_with(slot(0, None), slot(0, None)), &Rigs { refines: false, miner: None, ..rigs() }), ("no_rig", "not_wanted"));
     }
 }

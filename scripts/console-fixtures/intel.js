@@ -144,8 +144,9 @@
   const part = (key, name, group, state, word, words, extra) => Object.assign({ key, name, group, state, word, words }, extra || {});
   const health = {
     status: 'degraded',
-    verdict: { verdict: 'degraded', word: 'Degraded', words: 'relay 2', line: 'System degraded · relay 2', ok: 5, of: 6, ok_of: '5 of 6 OK', at_ms: now - 4000, parts: [
+    verdict: { verdict: 'degraded', word: 'Degraded', words: 'relay 2', line: 'System degraded · relay 2', ok: 6, of: 7, ok_of: '6 of 7 OK', at_ms: now - 4000, parts: [
       part('clock', 'Clock', 'relays', 'ok', 'OK', ['block 2,612,440'], { at_ms: now - 4000 }), part('relay1', 'Relay 1', 'relays', 'ok', 'OK', ['2 blocks behind']),
+      part('rules', 'Game rules', 'relays', 'ok', 'OK', ['v0.24.0']),
       part('relay2', 'Relay 2', 'relays', 'degraded', 'Degraded', ['stalled', 'reads on relay 1'], { since_ms: now - 6 * 60000 }), part('sensor', 'Sensor feed', 'relays', 'ok', 'OK', ['last frame 0s ago']),
       part('snapshot', 'Snapshot', 'relays', 'ok', 'OK', ['40s old']), part('comms', 'Comms', 'uplink', 'ok', 'OK', ['connected'])] },
     signing_bridge: { down: false, consecutive_timeouts: 0, silent_ms: 2000, ever_responded: true, client_saturated: false, consecutive_client_failures: 0, sign_mode: 'native', native_signer: { fallbacks_to_webview: 0 } },

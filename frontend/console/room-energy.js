@@ -1585,16 +1585,23 @@
     const list = from || (g.sources || []).filter(s => s.kind === 'substation' && s.spare_mw > 0);
     const first = list.find(x => x.id === station) || list[0] || null;
     /* R3: both penalties (whole percents, 0–100) and CHOSEN renters: a rank bar of your guild ('all' = every member) and players by name. */
-    const st = { src: first, coin: coinsOf[0], rate: 1, min: 100000, max: first ? Math.max(100000, Math.min(Number(first.spare_mw) || 0, 1e6)) : 1e6, short: hour, long: 7 * day, access: 'openMarket', penR: 0, penO: 0, rank: 'all', players: [] };
+    const st = { src: first, coin: coinsOf[0], step: first && Number(first.spare_mw) < 1e6 ? 1e5 : 1e6, day: 1, rate: 0, min: 100000, max: first ? Math.max(100000, Math.min(Number(first.spare_mw) || 0, 1e6)) : 1e6, short: hour, long: 7 * day, access: 'openMarket', penR: 0, penO: 0, rank: 'all', players: [] };
     const span = n => (secs > 0 ? K.span(n * secs) : blocks(n) + ' BLOCKS');
     const name = () => (st.src ? K.up(window.ConsoleGrid.stationWords(g.by.get(st.src.id) || { id: st.src.id, name: st.src.name })) : '—');
     const penWords = (n, of, lead) => (n > 0 ? (lead ? lead + ' ' : '') + n + '% OF ' + of : 'NO PENALTY');
     const whoWords = () => (st.access === 'openMarket' ? 'ANYONE' : st.access === 'closedMarket' ? 'NOBODY YET'
       : ['CHOSEN', st.rank === 'all' ? 'EVERY MEMBER' : st.rank ? 'RANK 1–' + st.rank : null, ...st.players.map(x => K.up(x.name || x.id))].filter(Boolean).join(' · '));
+    /* A price is asked for as every price here is said, a KW a day. The chain keeps it as whole micro-coins for each
+       `step` mW a block (rate, rateCapacity), so bigger steps say a low price more closely. */
+    const setRate = () => { st.rate = st.day > 0 && perDay_ ? Math.round(st.day * 1e6 / perDay_ * st.step / 1e6) : 0; };
+    setRate();
+    const stepW_ = () => K.up(ws(st.step)), inCoin = v => (st.coin.denom === 'ualpha' ? K.alphaWord(v) : Number(v.toPrecision(4)) + ' ' + st.coin.name);
+    const priceSaid = () => K.tight(coin(st.rate, st.coin.denom, null, null, st.coin.denom === 'ualpha' ? null : st.coin.name), K.L('FOR EACH ' + stepW_() + ' A BLOCK', 'hint'));
+    const dayCoins = () => st.rate / st.step * (perDay_ || 0);
     const F = {
-      st, price: () => st.rate * st.coin.worth * (perDay_ || 0),
+      st, price: () => dayCoins() * st.coin.worth,
       args: () => (st.src && st.rate > 0 && st.min > 0 && st.max >= st.min && st.short > 0 && st.long >= st.short ? {
-        station: st.src.id, power_mw: st.max, min_mw: st.min, rate: st.rate, denom: st.coin.denom, access: st.access, min_blocks: st.short, max_blocks: st.long,
+        station: st.src.id, power_mw: st.max, min_mw: st.min, rate: st.rate, rate_capacity: st.step, denom: st.coin.denom, access: st.access, min_blocks: st.short, max_blocks: st.long,
         provider_penalty: String(st.penO / 100), consumer_penalty: String(st.penR / 100),
         ...(st.access === 'guildMarket' ? { ...(st.rank ? { rank: st.rank } : {}), players: st.players.map(x => x.id) } : {}) } : null),
       fields(run) {
@@ -1606,9 +1613,10 @@
         const coin_ = K.el('select', 'sui-text-label');
         for (const c of coinsOf) { const o = K.el('option', null, c.name); o.value = c.denom; coin_.append(o); }
         coin_.value = st.coin.denom; coin_.setAttribute('aria-label', 'Paid in');
-        const day_ = K.col(), tell = () => K.put(day_, perDay_ ? K.L('A KW, A DAY ' + K.alphaWord(Number((F.price()).toPrecision(4))), 'hint') : null);
+        const day_ = K.col(), tell = () => { setRate(); K.put(day_, st.rate > 0 ? priceSaid() : K.L(st.day > 0 ? 'TOO LOW FOR STEPS OF ' + stepW_() : 'A PRICE ABOVE 0', 'destructive'), st.rate > 0 && Math.abs(dayCoins() / st.day - 1) > 0.02 ? K.L('COMES TO ' + inCoin(Number(dayCoins().toPrecision(3))) + ' A KW, A DAY', 'warning') : null); };
         coin_.addEventListener('change', () => { st.coin = coinsOf.find(c => c.denom === coin_.value) || coinsOf[0]; tell(); run(true); });
-        const price = K.entry('Price, whole coins a KW a block', '1', String(st.rate), v => { st.rate = /^\d{1,12}$/.test(v.trim()) ? Number(v.trim()) : 0; tell(); run(); });
+        const price = K.entry('Price of a KW a day', '1', String(st.day), v => { st.day = /^\d{0,9}(\.\d{1,6})?$/.test(v.trim()) ? Number(v.trim()) || 0 : 0; tell(); run(); });
+        const steps_ = K.chips(...K.radios('en-offer-step', [[1e3, '1W'], [1e5, '100W'], [1e6, '1KW'], [1e7, '10KW']], st.step, v => { st.step = v; tell(); run(true); }));
         const minA = window.ConsoleGrid.amount('Smallest rental', st.min, v => { st.min = v || 0; run(); }), maxA = window.ConsoleGrid.amount('Largest rental', st.max, v => { st.max = v || 0; run(); });
         const sw = K.L(span(st.short), 'hint'), lw = K.L(span(st.long), 'hint');
         const sf = field('Shortest term in blocks', st.short, v => { st.short = Math.round(v); sw.textContent = span(st.short); run(); }, 1), lf = field('Longest term in blocks', st.long, v => { st.long = Math.round(v); lw.textContent = span(st.long); run(); }, 1);
@@ -1633,7 +1641,7 @@
         const drawChosen = () => K.put(chosen, st.access !== 'guildMarket' ? null : K.col(K.row(K.L('RANK 1 TO', 'hint'), rankF, rankChips), K.row(K.L('ALSO LET', 'hint'), find), hits, picked));
         const who_ = K.chips(...K.radios('en-offer-who', [['openMarket', 'ANYONE'], ['guildMarket', 'CHOSEN'], ['closedMarket', 'NOBODY YET']], st.access, v => { st.access = v; drawChosen(); run(true); }));
         tell(); drawRank(); drawPicked(); drawChosen();
-        return [['STATION', list.length ? sel : K.L('NONE OF YOURS CAN SELL', 'destructive')], ['COIN', coin_], ['PRICE · KW · BLOCK', K.col(price, day_)], ['SMALLEST RENTAL', minA], ['LARGEST RENTAL', maxA],
+        return [['STATION', list.length ? sel : K.L('NONE OF YOURS CAN SELL', 'destructive')], ['COIN', coin_], ['PRICE · KW · DAY', K.col(price, day_)], ['SOLD IN STEPS OF', steps_], ['SMALLEST RENTAL', minA], ['LARGEST RENTAL', maxA],
           ['SHORTEST · BLOCKS', K.tight(sf, sw)], ['LONGEST · BLOCKS', K.col(K.tight(lf, lw), K.chips(K.chip('8 H', false, () => setL(8 * hour)), K.chip('1 D', false, () => setL(day)), K.chip('7 D', false, () => setL(7 * day))))],
           ['IF A RENTER ENDS IT', pct('Renter penalty, percent of what is unused', 'penR', 'UNUSED')], ['IF YOU END IT', pct('Your penalty, percent of what is used', 'penO', 'USED')], ['WHO MAY RENT', K.col(who_, chosen)]];
       },
@@ -1641,10 +1649,10 @@
         const e_ = r.effect || {}, w = e_.renters, pens = e_.penalties;
         const reach = w ? [w.rank != null && w.guild ? K.up(w.guild_name || w.guild) + ' · ' + (w.rank >= 1000000 ? 'EVERY MEMBER' : 'RANK 1–' + w.rank) + (known(w.reached) ? ' · ' + K.num(w.reached) + ' PLAYERS' : '') : null,
           ...(w.players || []).map(x => K.up(x.name || x.id))].filter(Boolean).join(' · ') : null;
-        return [e_.left && known(e_.left.left_mw) ? ['IT CAN SELL', W(e_.left.left_mw)] : null, ['PRICE', K.num(st.rate) + ' ' + st.coin.name + ' A KW A BLOCK · FIXED FOR ITS LIFE'],
+        return [e_.left && known(e_.left.left_mw) ? ['IT CAN SELL', W(e_.left.left_mw)] : null, ['PRICE', priceSaid()], ['', K.L('FIXED FOR ITS LIFE', 'hint')],
           pens ? ['PENALTIES', penWords(Math.round(pens.renter * 100), 'UNUSED', 'RENTER') + ' · ' + penWords(Math.round(pens.owner * 100), 'USED', 'YOU')] : null, reach ? ['MAY RENT', reach, 'primary'] : null].filter(Boolean);
       },
-      summary: () => [['STATION', name()], ['PRICE', K.num(st.rate) + ' ' + st.coin.name + ' A KW A BLOCK · FIXED FOR ITS LIFE'], ['EACH RENTAL', K.up(ws(st.min) + '–' + ws(st.max))], ['TERM', span(st.short) + '–' + span(st.long)],
+      summary: () => [['STATION', name()], ['A KW, A DAY', inCoin(Number(dayCoins().toPrecision(3)))], ['EACH RENTAL', K.up(ws(EnergyMath.least(st.min, st.step)) + '–' + ws(EnergyMath.most(st.max, st.step))) + (st.step > 1000 ? ' IN STEPS OF ' + stepW_() : '')], ['TERM', span(st.short) + '–' + span(st.long)],
         ['IF A RENTER ENDS IT', penWords(st.penR, 'UNUSED', 'THEY LOSE')], ['IF YOU END IT', penWords(st.penO, 'USED', '')], ['WHO MAY RENT', whoWords()]],
     };
     return F;

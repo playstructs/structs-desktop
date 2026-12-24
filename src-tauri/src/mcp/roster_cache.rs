@@ -60,11 +60,6 @@ pub struct RosterRow {
     /// Undiscovered ore still buried on the player's planet (grams). None until
     /// the harvest-enrichment phase of the sweep fills it.
     pub planet_ore: Option<f64>,
-    /// Estimated seconds until the extractor's current mine cycle is cheap
-    /// enough to complete (0 = ripe now / grinding; None = no active cycle).
-    pub mine_eta_s: Option<i64>,
-    /// Same for the refinery's current refine cycle.
-    pub refine_eta_s: Option<i64>,
     /// Read failure: row kept (stale) with the error stamped.
     pub err: Option<String>,
 }
@@ -322,33 +317,14 @@ fn parse_row(
         pfp_attrs: gets("pfpClientRenderAttributes"),
         chain_name: gets("name"),
         planet_ore: None,
-        mine_eta_s: None,
-        refine_eta_s: None,
         err: None,
     }
 }
 
-/// Harvest-cycle context for one player, from ONE planet read (buried ore +
-/// planetary slot ids), which also carries both ore clocks. Returns
-/// (planet_ore, mine_eta_s, refine_eta_s).
-///
-/// ETA model: each day a player can earn one mine step and one refine step
-/// (mcp/production.rs). 0 = today's is still to do; else the seconds to the
-/// next; None = nothing to work on.
-async fn harvest_enrich(
-    client: &CosmosClient,
-    player: &str,
-    planet_id: &str,
-    stored: f64,
-) -> (Option<f64>, Option<i64>, Option<i64>) {
-    let Ok(planet) = client.query_entity("planet", planet_id).await else {
-        return (None, None, None);
-    };
-    let planet_ore = Some(crate::mcp::types::EntityView::new(&planet).grid_f64("ore"));
-    let step = |kind, ore| crate::mcp::production::next_step_secs(player, kind, loop_util::planet_ore_anchor(Some(&planet), kind), ore);
-    let mine = step(crate::mcp::types::TaskType::Mine, planet_ore);
-    let refine = step(crate::mcp::types::TaskType::Refine, Some(stored));
-    (planet_ore, mine, refine)
+/// The ore left in a planet; `None` = not read.
+async fn buried_ore(client: &CosmosClient, planet_id: &str) -> Option<f64> {
+    let planet = client.query_entity("planet", planet_id).await.ok()?;
+    Some(crate::mcp::types::EntityView::new(&planet).grid_f64("ore"))
 }
 
 fn role_str(role: Option<VPlayerRole>, index: Option<u32>) -> &'static str {
@@ -396,8 +372,6 @@ pub fn snapshot_json() -> Value {
         .collect();
     serde_json::json!({
         "rows": rows,
-        "mine_cycle_s": crate::hasher::work::DEFAULT_WINDOW_SECONDS,
-        "refine_cycle_s": crate::hasher::work::DEFAULT_WINDOW_SECONDS,
         "refreshed_at_ms": refreshed_at,
         "refreshing": SWEEP_IN_FLIGHT.load(Ordering::Relaxed),
         "current_block": current_block,
@@ -591,8 +565,6 @@ struct BulkData {
     last_action: std::collections::HashMap<String, u64>,
     /// planet_id → buried ore (optional enrichment)
     planet_ore: std::collections::HashMap<String, f64>,
-    mine_anchor: std::collections::HashMap<String, u64>,
-    refine_anchor: std::collections::HashMap<String, u64>,
     /// pid → (chain_name, pfp_attrs) from the guild roster (optional; heals
     /// skip players missing here rather than guessing).
     meta: std::collections::HashMap<String, (Option<String>, Option<String>)>,
@@ -719,8 +691,6 @@ fn snapshot_maps(
         structs_load: HashMap::new(),
         last_action: HashMap::new(),
         planet_ore: HashMap::new(),
-        mine_anchor: HashMap::new(),
-        refine_anchor: HashMap::new(),
         meta: HashMap::new(),
     };
     for (pid, ..) in targets {
@@ -737,12 +707,6 @@ fn snapshot_maps(
         if let Some(pl) = planet {
             if let Some(o) = s.grid_attr(&pl, "ore") {
                 b.planet_ore.insert(pl.clone(), o as f64);
-            }
-            if let Some(c) = s.planet_attr(&pl, "blockStartOreMine") {
-                b.mine_anchor.insert(pl.clone(), c);
-            }
-            if let Some(c) = s.planet_attr(&pl, "blockStartOreRefine") {
-                b.refine_anchor.insert(pl.clone(), c);
             }
         }
         // Stream fields first; the hourly roster read fills what the stream
@@ -824,23 +788,6 @@ async fn bulk_prefetch(client: &CosmosClient, guild_id: &str) -> Option<BulkData
                     .collect()
             })
             .unwrap_or_default();
-    let anchor_map = |attr: &'static str| async move {
-        bulk_walk(|p| client.guild.planet_attribute_by_type_limited(attr, p, BULK_LIMIT))
-            .await
-            .map(|rows| {
-                rows.iter()
-                    .map(|r| {
-                        (
-                            r.get("object_id").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-                            parse_f64(r.get("val")) as u64,
-                        )
-                    })
-                    .collect::<HashMap<String, u64>>()
-            })
-            .unwrap_or_default()
-    };
-    let mine_anchor = anchor_map("blockStartOreMine").await;
-    let refine_anchor = anchor_map("blockStartOreRefine").await;
     let meta = fetch_meta(client, guild_id).await.unwrap_or_default();
 
     Some(BulkData {
@@ -857,8 +804,6 @@ async fn bulk_prefetch(client: &CosmosClient, guild_id: &str) -> Option<BulkData
             .map(|(k, v)| (k, v as u64))
             .collect(),
         planet_ore,
-        mine_anchor,
-        refine_anchor,
         meta,
     })
 }
@@ -895,8 +840,6 @@ fn bulk_apply(
             pfp_attrs: pfp_attrs.clone(),
             chain_name: chain_name.clone(),
             planet_ore: None,
-            mine_eta_s: None,
-            refine_eta_s: None,
             err: if known.is_none() {
                 // Not in the guild's player list — indexer lag or a departed
                 // player; keep the row visible with the error stamped, the
@@ -908,9 +851,6 @@ fn bulk_apply(
         };
         if let Some(pl) = planet_id.as_deref() {
             row.planet_ore = bulk.planet_ore.get(pl).copied();
-            let step = |kind, clocks: &std::collections::HashMap<String, u64>, ore| crate::mcp::production::next_step_secs(pid, kind, clocks.get(pl).copied().unwrap_or(0), ore);
-            row.mine_eta_s = step(crate::mcp::types::TaskType::Mine, &bulk.mine_anchor, row.planet_ore);
-            row.refine_eta_s = step(crate::mcp::types::TaskType::Refine, &bulk.refine_anchor, Some(row.ore));
         }
         // The self-heals ride the bulk sweep exactly as they rode the legacy
         // one: managed vplayers only, never the primary, and only when the
@@ -1076,8 +1016,6 @@ async fn run_sweep_inner(app: &tauri::AppHandle) {
                             pfp_attrs: None,
                             chain_name: None,
                             planet_ore: None,
-                            mine_eta_s: None,
-                            refine_eta_s: None,
                             err: None,
                         });
                         row.err = Some(e);
@@ -1104,19 +1042,14 @@ async fn run_sweep_inner(app: &tauri::AppHandle) {
                     maybe_heal_name(&app, index.unwrap_or(0), &pid, row.chain_name.as_deref());
                 }
                 // Two-phase upsert: land the core row immediately (fast paint),
-                // then enrich with harvest context (planet ore + cycle ETAs —
-                // several more LCD reads) and upsert again.
+                // then add the planet's ore (one more read) and upsert again.
                 let planet_id = row.planet_id.clone();
                 let ok = row.err.is_none();
                 upsert(row.clone());
                 if ok {
                     if let Some(pl) = planet_id.as_deref() {
-                        let (planet_ore, mine_eta_s, refine_eta_s) =
-                            harvest_enrich(&client, &pid, pl, row.ore).await;
                         let mut row = row;
-                        row.planet_ore = planet_ore;
-                        row.mine_eta_s = mine_eta_s;
-                        row.refine_eta_s = refine_eta_s;
+                        row.planet_ore = buried_ore(&client, pl).await;
                         upsert(row);
                     }
                 }
@@ -1212,8 +1145,6 @@ mod tests {
             pfp_attrs: None,
             chain_name: None,
             planet_ore: None,
-            mine_eta_s: None,
-            refine_eta_s: None,
             err: None,
         }
     }
@@ -1265,7 +1196,7 @@ mod tests {
         let snap = Snapshot::from_pages(
             &[],
             &[],
-            &[json!({"attributeId": "12-2-9", "value": "3500"}), json!({"attributeId": "13-2-9", "value": "3400"})],
+            &[],
             &[
                 json!({"attributeId": "0-1-7", "value": "12"}),
                 json!({"attributeId": "4-1-7", "value": "2310000"}),
@@ -1290,8 +1221,6 @@ mod tests {
         assert_eq!(b.structs_load.get("1-7"), Some(&2_310_000.0));
         assert_eq!(b.last_action.get("1-7"), Some(&990));
         assert_eq!(b.planet_ore.get("2-9"), Some(&3.0));
-        assert_eq!(b.mine_anchor.get("2-9"), Some(&3500));
-        assert_eq!(b.refine_anchor.get("2-9"), Some(&3400));
         assert_eq!(b.meta.get("1-7"), Some(&(Some("Worker7".to_string()), None)), "the stream named it");
         assert!(!b.meta.contains_key("1-8"), "nobody has described 1-8 yet: unknown, not empty");
         assert!(!b.players.contains_key("1-404"), "not in the snapshot: the row is stamped, not invented");
@@ -1304,14 +1233,13 @@ mod tests {
 
     #[test]
     fn bulk_apply_builds_rows_from_maps() {
-        // Pure-map path: no HTTP. A known player gets full fields + ETAs; a
+        // Pure-map path: no HTTP. A known player gets full fields; a
         // player absent from the guild list keeps a stamped-error row.
         let mut bulk = BulkData {
             players: Default::default(), alpha: Default::default(),
             ore: Default::default(), load: Default::default(),
             capacity: Default::default(), structs_load: Default::default(),
             last_action: Default::default(), planet_ore: Default::default(),
-            mine_anchor: Default::default(), refine_anchor: Default::default(),
             meta: Default::default(),
         };
         bulk.players.insert("1-7".into(), (Some("2-9".into()), None));
@@ -1329,12 +1257,6 @@ mod tests {
         assert_eq!(1000u64.saturating_sub(last), 10, "charge = height - lastAction");
         assert_eq!(bulk.alpha.get("1-7").copied().unwrap(), 5.0e9);
         assert_eq!(bulk.planet_ore.get("2-9").copied(), Some(3.0));
-        use crate::mcp::{production::next_step_secs, types::TaskType};
-        // Nothing open and nothing read → None, never 0.
-        assert_eq!(next_step_secs("1-900700", TaskType::Mine, 0, Some(3.0)), None);
-        // The planet says a step is open: it can be earned now.
-        assert_eq!(next_step_secs("1-900700", TaskType::Mine, 995, Some(3.0)), Some(0));
-        assert_eq!(next_step_secs("1-900700", TaskType::Mine, 995, Some(0.0)), None, "mined out");
         let _ = now_ms;
     }
 

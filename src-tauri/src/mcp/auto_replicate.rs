@@ -345,12 +345,20 @@ pub fn real_floor(min_share: f64, share_now: f64, needs: impl Iterator<Item = f6
     if heaviest > min_share { (heaviest, "heaviest", over) } else { (min_share, "floor", over) }
 }
 
-/// What each of our replicants needs from its station, mW (roster sweep).
+/// What each of our replicants needs from its station, mW (roster sweep). A rig
+/// is on only while its daily step is open, so one that has a rig counts one
+/// running: sized without it, a full station leaves nobody the power to switch
+/// theirs on.
 fn replicant_needs() -> Vec<f64> {
+    let (kinds, draw) = (crate::mcp::auto_harvest::rig_kinds(), crate::mcp::auto_harvest::rig_draw() as f64);
+    let idle = crate::mcp::perception::with_snapshot(|s| {
+        crate::mcp::auto_harvest::rigs_all_off(s.structs.iter().filter(|(_, r)| kinds.contains_key(&r.type_id)).map(|(id, r)| (r.owner.as_str(), s.struct_status(id))))
+    })
+    .unwrap_or_default();
     crate::mcp::roster_cache::all_rows()
         .iter()
         .filter(|r| r.index.is_some() && r.err.is_none())
-        .map(|r| r.load + r.structs_load - r.capacity)
+        .map(|r| r.load + r.structs_load - r.capacity + if idle.contains(&r.player_id) { draw } else { 0.0 })
         .collect()
 }
 

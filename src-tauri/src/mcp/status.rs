@@ -186,6 +186,10 @@ pub struct Inputs {
     pub node_stalled: bool,
     /// The node's head could not be read several times in a row.
     pub node_unanswered: bool,
+    // Game rules: Some((the chain's release, this app's)) once read, and how
+    // long ago the chain last took a daily step of ours.
+    pub rules: Option<(String, String)>,
+    pub step_landed_ms: Option<f64>,
     // Relay 2: the guild server
     pub reads_on_node: bool,
     pub relay2_failover_recent: bool,
@@ -289,6 +293,25 @@ pub fn parts_of(i: &Inputs) -> Vec<Part> {
         None => Part::new("relay1", "Relay 1", "relays", Ok, vec!["no head read".into()]),
     };
     out.push(r1);
+
+    // Game rules: the release the chain runs against the one this app plays
+    // by. A new release has changed the proofs before, and then nothing lands
+    // while every other part looks well: it is Stopped until a step of ours is
+    // seen to land all the same.
+    if let Some((chain, ours)) = &i.rules {
+        let v = |x: &str| format!("v{}", x.trim_start_matches('v'));
+        let same = v(chain) == v(ours);
+        let landing = i.step_landed_ms.is_some_and(|ms| ms < 86_400_000.0);
+        let state = if same { Ok } else if landing || !crate::mirror::epoch::release_differs(chain, ours) { Degraded } else { Stopped };
+        let mut words = vec![if same { v(chain) } else { format!("the chain runs {}", v(chain)) }];
+        if !same {
+            words.push(format!("this app plays {}", v(ours)));
+            if i.build.as_ref().is_some_and(|b| b.0) {
+                words.push("update ready".into());
+            }
+        }
+        out.push(Part::new("rules", "Game rules", "relays", state, words));
+    }
 
     // Relay 2: the guild server. When it fails, reads move to relay 1.
     let r2 = if i.relay2_failover_recent {
@@ -524,6 +547,11 @@ fn read_inputs() -> Inputs {
         node_lag: chain["lag"].as_u64(),
         node_stalled: chain["stalled"].as_bool().unwrap_or(false),
         node_unanswered: chain["unanswered"].as_bool().unwrap_or(false),
+        rules: {
+            let e = crate::mirror::epoch::current();
+            e.chain.map(|c| (c, e.mirror))
+        },
+        step_landed_ms: crate::hasher::step_landed_ago_ms(),
         reads_on_node: verify["source"].as_str() == Some("lcd"),
         relay2_failover_recent,
         guild_login_failing: login_failing,
@@ -747,6 +775,19 @@ mod tests {
         let r2 = s.part("relay2").unwrap();
         assert_eq!(r2.words, vec!["stalled", "reads on relay 1"]);
         assert_eq!(s.part("relay1").unwrap().state, Verdict::Ok, "relay 1 carries the reads");
+    }
+
+    #[test]
+    fn a_chain_on_another_release_is_a_fault_with_its_name() {
+        let judge = |chain: &str, landed: Option<f64>| {
+            let i = Inputs { relay2_failover_recent: false, rules: Some((chain.into(), "0.24.0".into())), step_landed_ms: landed, ..canon() };
+            let s = verdict_of(parts_of(&i), 0.0);
+            (s.verdict, s.words.clone(), s.part("rules").unwrap().words.clone())
+        };
+        assert_eq!(judge("0.24.0", None), (Verdict::Ok, String::new(), vec!["v0.24.0".into()]));
+        assert_eq!(judge("v0.25.0", None), (Verdict::Stopped, "game rules".into(), vec!["the chain runs v0.25.0".into(), "this app plays v0.24.0".into()]));
+        assert_eq!(judge("0.25.0", Some(60_000.0)).0, Verdict::Degraded, "steps still land");
+        assert_eq!(judge("0.24.1", None).0, Verdict::Degraded, "a patch");
     }
 
     #[test]

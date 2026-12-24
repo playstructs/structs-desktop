@@ -37,7 +37,7 @@
   const tagOf = id => { const p = people.get(id); return (p && p.tag) || ''; };
   /* A figure in the display face, its unit small beside it (the face has no small letters): 640 g. */
   function figure(node, text) {
-    const m = /^([−-]?[\d.,]+)\s*(g\/h|[a-zA-Zµ]{1,2})(\s.*)?$/.exec(String(text));
+    const m = /^([−-]?[\d.,]+)\s*(g\/day|g\/h|[a-zA-Zµ]{1,2})(\s.*)?$/.exec(String(text));
     if (!m) { node.textContent = text; return node; }
     node.replaceChildren(document.createTextNode(m[1]), el('small', '', m[2]), document.createTextNode(m[3] || '')); return node;
   }

@@ -43,7 +43,7 @@ impl Grind {
         if self.handle.is_cancelled() {
             return None;
         }
-        if self.handle.expired(now_millis()) {
+        if self.handle.expired(crate::chain_clock::now_ms()) {
             crate::mcp::telemetry::tlog(
                 "hasher",
                 crate::mcp::telemetry::Sev::Notice,

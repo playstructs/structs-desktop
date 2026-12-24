@@ -77,7 +77,7 @@ for (const [n, kind, hash] of [[240, 'quiet', '#armada/orders'], [24, 'old', '#a
   await go(w, '#armada/behaviours/fortress'); await settle(w, 150);
   const two = A.rows().filter(r => A.beh(r) === 'productive').slice(0, 2).map(r => r.player_id);
   A.choose({ ids: new Set(two), label: 'Picked' }); await settle(w, 250);
-  check('giving a behaviour says what it does to their Alpha', /Alpha .*g\/h to/.test(say($(w, '.bh-give'))), say($(w, '.bh-give')));
+  check('giving a behaviour says what it does to their Alpha', /Alpha .*g\/day to/.test(say($(w, '.bh-give'))), say($(w, '.bh-give')));
   await twice(w, () => btn(w, /GIVE IT TO 2/), 600);
   const given = calls(w, 'mcp_config_set').filter(c => c.args.payload.action === 'assign').length;
   check('…and offers UNDO', given === 2 && !!btn(w, 'UNDO'), say($(w, '.bh-foot')));

@@ -35,10 +35,10 @@ async function press(w, t, ms = 120) { const b = btn(w, t); if (!b) throw Error(
   const box = $$(w, '.bh-ed input[type=checkbox]').find(x => x.getAttribute('aria-label') === 'Refines its ore');
   check('your own opens to change', !!box && box.checked && n > 0, String(n));
   box.click(); await settle(w, 80);
-  check('…what its replicants would make is said before anything is saved', /Now .*g\/h/.test(say($(w, '.bh-foot'))) && !profile(w).length, say($(w, '.bh-foot')));
+  check('…what its replicants would make is said before anything is saved', /Now .*g\/day/.test(say($(w, '.bh-foot'))) && !profile(w).length, say($(w, '.bh-foot')));
   await press(w, 'SAVE TO ' + n);
-  check('saving a loss asks first, in Alpha', !!btn(w, /^YES, LOSE/) && !profile(w).length, say($(w, '.bh-foot')));
-  await settle(w, 520); await press(w, /^YES, LOSE/, 300);
+  check('saving a loss asks first, by the runs it ends', !!btn(w, /^YES, END \d+ RUNS?$/) && !profile(w).length, say($(w, '.bh-foot')));
+  await settle(w, 520); await press(w, /^YES, END/, 300);
   check('…and the second press saves it', profile(w).length === 1 && /Saved/i.test(text(w)), say($(w, '.bh-foot')));
   check('one that is held cannot be deleted: the button shows who holds it', !!btn(w, 'HELD BY ' + n) && !btn(w, 'DELETE'));
   await press(w, 'HELD BY ' + n);

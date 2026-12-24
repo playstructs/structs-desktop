@@ -205,6 +205,49 @@ pub fn note(height: u64) {
     }
 }
 
+// ── The chain's own time ────────────────────────────────────────────────────
+
+/// How far this computer's clock runs ahead of the chain's, from the last few
+/// heads read. A head is always read late, never early, so the smallest is the
+/// truest; one the node has already given says nothing new (a stuck node).
+#[derive(Debug, Default)]
+struct Ahead {
+    height: u64,
+    read: VecDeque<f64>,
+}
+
+const AHEAD_READS: usize = 15;
+
+impl Ahead {
+    fn note(&mut self, height: u64, block_ms: f64, now: f64) {
+        let moved = self.height > 0 && height > self.height;
+        self.height = height;
+        if !moved || !(block_ms > 0.0) {
+            return;
+        }
+        self.read.push_back(now - block_ms);
+        if self.read.len() > AHEAD_READS {
+            self.read.pop_front();
+        }
+    }
+    fn ms(&self) -> f64 {
+        self.read.iter().copied().reduce(f64::min).unwrap_or(0.0)
+    }
+}
+
+static AHEAD: LazyLock<Mutex<Ahead>> = LazyLock::new(Default::default);
+
+/// A head as the node gives it, with the time written in its header.
+pub fn note_time(height: u64, block_ms: f64) {
+    AHEAD.lock().unwrap_or_else(|e| e.into_inner()).note(height, block_ms, crate::hasher::types::now_millis());
+}
+
+/// Now, by the chain's clock: what decides which UTC day a daily step belongs
+/// to. This computer's own until two heads have been read.
+pub fn now_ms() -> f64 {
+    crate::hasher::types::now_millis() - AHEAD.lock().unwrap_or_else(|e| e.into_inner()).ms()
+}
+
 /// Milliseconds a block takes, as the chain runs now.
 pub fn block_ms() -> f64 {
     with(|c| c.block_ms())
@@ -259,6 +302,27 @@ mod tests {
 
     const T0: f64 = 1_798_100_000_000.0;
     const H0: u64 = 4_800_000;
+
+    #[test]
+    fn the_chains_time_is_kept_apart_from_this_computers() {
+        let mut a = Ahead::default();
+        assert_eq!(a.ms(), 0.0, "nothing read: this computer's clock");
+        // A clock ten minutes fast, heads read 2 s, 9 s and 3 s late.
+        let fast = 600_000.0;
+        a.note(H0, T0, T0 + fast + 2_000.0);
+        assert_eq!(a.ms(), 0.0, "one head could be a stuck node's");
+        a.note(H0 + 40, T0 + 60_000.0, T0 + 60_000.0 + fast + 9_000.0);
+        a.note(H0 + 80, T0 + 120_000.0, T0 + 120_000.0 + fast + 3_000.0);
+        assert_eq!(a.ms(), fast + 3_000.0, "the least late reading");
+        // The node stops: the same head an hour on is not a clock an hour fast.
+        a.note(H0 + 80, T0 + 120_000.0, T0 + 3_720_000.0 + fast);
+        assert_eq!(a.ms(), fast + 3_000.0);
+        // A slow clock reads as behind.
+        let mut b = Ahead::default();
+        b.note(H0, T0, T0 - 300_000.0);
+        b.note(H0 + 1, T0 + 1_500.0, T0 + 1_500.0 - 300_000.0);
+        assert_eq!(b.ms(), -300_000.0);
+    }
 
     fn run(c: &mut Clock, from: (u64, f64), pace: f64, secs: f64) -> (u64, f64) {
         let mut at = from;

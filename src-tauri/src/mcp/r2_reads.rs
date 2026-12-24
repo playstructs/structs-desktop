@@ -404,17 +404,18 @@ pub struct ProofKey {
 }
 
 /// Pure: a proof's payoff from what is known about it.
-/// * MINE — 1 ore (the chain's fixed `StoredOreIncrement(1)`);
-/// * REFINE — 1 Alpha (1,000,000 ualpha) for 1 ore; nothing while the owner
+/// * MINE — one daily step of the `of` that make 1 ore;
+/// * REFINE — one of the `of` that turn 1 ore into 1 Alpha; nothing while the owner
 ///   stores none (`hasStoredOre` is checked at completion);
 /// * RAID — the victim's stored ore;
 /// * BUILD — the struct.
 pub fn payoff(task_type: &str, owner_ore: Option<u64>, victim_ore: Option<u64>, struct_type: Option<&str>) -> Value {
+    use crate::hasher::work;
     match task_type.to_ascii_uppercase().as_str() {
-        "MINE" => json!({ "ore": 1, "worth_ualpha": 1_000_000 }),
+        "MINE" => json!({ "of": work::DEFAULT_MINE_STEPS, "gives": "ore", "worth_ualpha": 1_000_000 / work::DEFAULT_MINE_STEPS }),
         "REFINE" => match owner_ore {
-            Some(0) => json!({ "alpha_ualpha": 0, "ore_spent": 0, "worth_ualpha": 0, "no_ore": true }),
-            _ => json!({ "alpha_ualpha": 1_000_000, "ore_spent": 1, "worth_ualpha": 1_000_000 }),
+            Some(0) => json!({ "worth_ualpha": 0, "no_ore": true }),
+            _ => json!({ "of": work::DEFAULT_REFINE_STEPS, "gives": "alpha", "worth_ualpha": 1_000_000 / work::DEFAULT_REFINE_STEPS }),
         },
         "RAID" => match victim_ore {
             Some(o) => json!({ "prize_ore": o, "worth_ualpha": (o as u128) * 1_000_000 }),
@@ -449,6 +450,11 @@ fn worth_of(k: &ProofKey, tasks: &HashMap<String, (String, Option<String>)>) -> 
     let ore = |p: &str| crate::mcp::perception::with_snapshot(|s| s.grid_attr(p, "ore")).flatten();
     let owner_ore = owner.as_deref().and_then(ore);
     let victim_ore = victim.as_deref().and_then(ore);
+    let mut pay = payoff(&up, owner_ore, victim_ore, struct_type.as_deref());
+    let step = match up.as_str() { "MINE" => Some(crate::mcp::types::TaskType::Mine), "REFINE" => Some(crate::mcp::types::TaskType::Refine), _ => None };
+    if let Some(s) = step.and_then(|k| crate::mcp::production::step_of(owner.as_deref()?, k)).filter(|_| pay.get("of").is_some()) {
+        pay["step"] = json!(s.step);
+    }
     json!({
         "task_type": if up.is_empty() { Value::Null } else { json!(up) },
         "owner": owner,
@@ -457,7 +463,7 @@ fn worth_of(k: &ProofKey, tasks: &HashMap<String, (String, Option<String>)>) -> 
         "victim": victim,
         "victim_name": victim.as_deref().and_then(known_name),
         "planet": planet,
-        "payoff": payoff(&up, owner_ore, victim_ore, struct_type.as_deref()),
+        "payoff": pay,
     })
 }
 
@@ -656,8 +662,8 @@ mod tests {
 
     #[test]
     fn payoff_follows_the_chain_rules() {
-        assert_eq!(payoff("MINE", None, None, None)["ore"], 1);
-        assert_eq!(payoff("refine", Some(4), None, None)["alpha_ualpha"], 1_000_000);
+        assert_eq!(payoff("MINE", None, None, None)["of"], 3, "a day's step is a third of an ore");
+        assert_eq!(payoff("refine", Some(4), None, None)["worth_ualpha"], 166_666);
         assert_eq!(payoff("REFINE", Some(0), None, None)["no_ore"], true);
         assert_eq!(payoff("RAID", None, Some(212), None)["prize_ore"], 212);
         assert!(payoff("RAID", None, None, None)["prize_ore"].is_null(), "an unread victim is no prize, not zero");

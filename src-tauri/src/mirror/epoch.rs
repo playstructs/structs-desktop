@@ -70,6 +70,12 @@ pub fn current() -> Epoch {
     EPOCH.read().map(|e| e.clone()).unwrap_or_default()
 }
 
+/// Whether two releases differ by more than a patch. Pure.
+pub fn release_differs(a: &str, b: &str) -> bool {
+    let of = |v: &str| norm(v).split('.').take(2).map(String::from).collect::<Vec<_>>();
+    of(a) != of(b)
+}
+
 /// Whether the mirror's rules hold right now.
 pub fn trusted() -> Result<(), String> {
     let tip = crate::game_state::GAME_STATE.read().map(|g| g.current_block_height).unwrap_or(0);
@@ -151,6 +157,11 @@ mod tests {
     fn another_release_stands_the_mirror_down() {
         assert!(trusted_at(&e(Some("0.23.0"), None), 1).is_err());
         assert!(trusted_at(&e(Some("0.22.1"), None), 1).is_err(), "a patch release can change a rule too");
+    }
+
+    #[test]
+    fn a_patch_is_the_same_release() {
+        assert!(!release_differs("0.24.0", "v0.24.3") && release_differs("0.24.0", "0.25.0") && release_differs("0.24.0", "1.24.0"));
     }
 
     #[test]

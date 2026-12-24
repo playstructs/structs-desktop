@@ -68,10 +68,11 @@
   const docs = () => memo('docs', () => new Map(((data.profiles.v && data.profiles.v.profiles) || []).filter(p => p && p.id).map(p => [p.id, p])));
   const beh = r => Live.pure.behaviour(r), behName = id => { const p = docs().get(id); return p && p.label ? String(p.label).split(' — ')[0] : low(String(id === 'bait' ? 'decoy' : id || 'none').replace(/[-_]+/g, ' ')); };
   /* What a behaviour lets an Order do for a replicant. null: not read. */
+  const RUNS = ['mine', 'refine'];
   const NEEDS = { sweep: 'sweeps_alpha', defend: 'auto_defends', raid: 'raids', patrol: 'raids' };
   function can(order, r) {
     /* Harvest runs the rig its behaviour builds, or one it has all the same. */
-    if (order === 'harvest') return digs(r) !== false || num(r.mine_eta_s) !== null || num(r.refine_eta_s) !== null;
+    if (order === 'harvest') return digs(r) !== false || RUNS.some(k => { const x = Live.pure.run(r, k); return !!x && x.word !== 'no_rig' && x.word !== 'not_wanted'; });
     if (!NEEDS[order]) return true;
     const p = docs().get(beh(r)), c = p && ((p.document && p.document.capabilities) || p.capabilities);
     return c && typeof c === 'object' ? c[NEEDS[order]] === true : null;
@@ -87,8 +88,8 @@
   const under = (id, r) => running(id) !== false && listed(id, r);
   const heldOne = r => !!(data.players.v && data.players.v.held && data.players.v.held[r.player_id] !== undefined);
 
-  /* What a set of replicants comes to under the Orders `on(order, row)` gives them: Alpha an hour, ore no one guards, how
-     many would raid. The rules say what their rigs can make; what really landed in the last day says how much of it does. */
+  /* What a set of replicants comes to under the Orders `on(order, row)` gives them: Alpha a day, ore no one guards, how
+     many would raid, and `broken`, the runs that end with the day because Harvest would not work them (one already held up ends anyway). The rules say what their rigs can make; what really landed in the last day says how much of it does. */
   const refining = () => { const c = data.config.v, h = c && c.loops && c.loops.harvest; return h ? h.refine !== false : true; };
   function landing() {
     return memo('landing', () => {
@@ -97,22 +98,23 @@
       return could > 0 ? clamp((num(p.landed.refines) || 0) / p.hours / could, 0, 1) : 1;
     });
   }
-  /* `caps`: as if they all held a behaviour that does this. */
-  function effect(list, on, caps) {
-    const p = data.pace.v, out = { alpha: p ? 0 : null, open: 0, raiders: 0, raids: p ? 0 : null, builds: p ? 0 : null, rebuilds: p ? 0 : null }, k = p ? landing() : 0;
+  /* `caps`: as if they all held a behaviour that does this. `melt`: as if Harvest refined, or did not. */
+  function effect(list, on, caps, melt) {
+    const p = data.pace.v, out = { alpha: p ? 0 : null, broken: 0, open: 0, raiders: 0, raids: p ? 0 : null, builds: p ? 0 : null, rebuilds: p ? 0 : null }, k = p ? landing() : 0;
     const f = on || under, able = (o, r) => (caps ? caps[NEEDS[o]] === true : can(o, r)), melts = r => (caps ? caps.refines === true : refines(r));
     for (const r of list) {
       const x = p && p.players && p.players[r.player_id];
       if (x) {
-        if (f('harvest', r) && refining() && melts(r) !== false) out.alpha += Math.min(x[0], x[1]) * k;
+        if (f('harvest', r) && refining() && melts(r) !== false) out.alpha += Math.min(x[0], x[1]) * 24 * k;
         out.raids += x[2] || 0; out.builds += x[3] || 0; out.rebuilds += x[4] || 0;
       }
+      for (const q of RUNS) { const y = Live.pure.run(r, q); if (y && y.risk && !y.stuck && (!f('harvest', r) || (q === 'refine' && (!(melt === undefined ? refining() : melt) || melts(r) === false)))) out.broken++; }
       if (f('raid', r) && able('raid', r)) out.raiders++;
       if (!(f('defend', r) && able('defend', r) !== false)) out.open += num(r.ore) || 0;
     }
     return out;
   }
-  const gph = v => (v === null ? '—' : (v >= 99.95 || v === 0 ? n0(v) : v.toFixed(v >= 9.995 ? 1 : 2)) + ' g/h');
+  const gpd = v => (v === null ? '—' : (v >= 99.95 || v === 0 ? n0(v) : v.toFixed(v >= 9.995 ? 1 : 2)) + ' g/day');
 
   /* ── What is picked ────────────────────────────────────────────────────────────────────────────────────────── */
   const rows = () => memo('rows', () => (Live.rows() || []).filter(r => r.role !== 'primary'));
@@ -135,12 +137,14 @@
   window.addEventListener('hashchange', () => { const at = location.hash.replace(/^#\/?/, '').split('/')[0]; if (at !== 'armada' && at !== 'spectator' && !(pick && pick.group && F.picked())) pick = null; });
 
   /* ── What one replicant is doing ───────────────────────────────────────────────────────────────────────────── */
-  const DOING = [['raided', 'Raided'], ['away', 'Away'], ['work', 'Working'], ['building', 'Building'], ['ready', 'Ready'], ['held', 'Held'], ['idle', 'Idle'], ['dark', 'Dark'], ['unread', 'Not read']];
+  const DOING = [['raided', 'Raided'], ['away', 'Away'], ['late', 'Held up'], ['work', 'Under way'], ['todo', 'To do'], ['done', 'Done'], ['building', 'Building'], ['ready', 'Ready'], ['held', 'Held'], ['idle', 'Idle'], ['dark', 'Dark'], ['unread', 'Not read']];
   const fightsOf = () => memo('fights', () => { const m = new Map(); for (const f of Live.fights()) if (f.mine && !m.has(f.mine)) m.set(f.mine, f); return m; });
   const hullsOf = id => memo('hulls', () => new Map(((data.hulls.v && data.hulls.v.owners) || []).map(o => [o.owner, o]))).get(id) || null;
-  const gone = r => { const t = num(r.fetched_at_ms); return t ? Math.max(0, (Date.now() - t) / 1000) : 0; };
-  const eta = (r, k) => { const v = num(r[k]); return v === null || !under('harvest', r) || (k === 'refine_eta_s' && !(refining() && refines(r) !== false)) ? null : Math.max(0, v - gone(r)); };
-  const next = r => { const a = eta(r, 'mine_eta_s'), b = eta(r, 'refine_eta_s'); return a === null ? b : b === null ? a : Math.min(a, b); };
+  /* A run under Harvest; null where the Order leaves it alone or there is no rig for it. */
+  const runOf = (r, k) => { const x = Live.pure.run(r, k); return !x || !under('harvest', r) || (k === 'refine' && !refining()) || x.word === 'no_rig' || x.word === 'not_wanted' ? null : x; };
+  const SHORT = { under_raid: 'Raided', no_power: 'No power', enough_ore: 'Full', blocked: 'Not ready' };
+  const runsOf = r => RUNS.map(k => runOf(r, k)).filter(Boolean), stuck = r => runsOf(r).some(x => x.stuck);
+  const stepWords = x => (!x ? '—' : x.unread ? 'Not read' : x.word === 'done' && !x.at ? 'Finished' : x.at || x.left || x.word === 'done' ? x.at + ' of ' + x.of : SHORT[x.word] || x.said), stepTone = x => (!x ? 'hint' : x.stuck ? 'warning' : x.word === 'done' ? 'accent' : x.left ? '' : 'hint');
   /* Whether its behaviour builds a rig at all: one that does not is not idle for want of it. */
   const digs = r => memo('digs/' + beh(r), () => { const p = docs().get(beh(r)), l = p && ((p.document && p.document.loadout) || p.loadout); return Array.isArray(l) ? l.some(x => x.type_name === 'Ore Extractor') : null; });
   function state(r) {
@@ -152,8 +156,15 @@
     if (!r.planet_id) return ['idle', 'No planet', 'warning'];
     if (num(r.planet_ore) === 0 && !(num(r.ore) > 0)) return ['idle', 'Mined out', 'warning'];
     if (heldOne(r)) return ['held', 'Held', 'warning'];
-    const m = eta(r, 'mine_eta_s'), n = eta(r, 'refine_eta_s');
-    if (m !== null || n !== null) return ['work', m === null ? 'Refining' : n === null ? 'Mining' : 'Mine and refine', 'hint'];
+    const m = runOf(r, 'mine'), n = runOf(r, 'refine'), has = [m, n].filter(Boolean), on = x => !!x && x.word === 'open';
+    if (has.some(x => x.stuck)) return ['late', r.day.visited ? 'Held up by a raider' : has.find(x => x.stuck).said, 'warning'];
+    if (on(m) || on(n)) return ['work', on(m) ? (on(n) ? 'Mine and refine' : 'Mining') : 'Refining', 'hint'];
+    if (has.some(x => x.left)) return ['todo', 'To do today', 'hint'];
+    if (has.some(x => x.unread)) return ['unread', 'Not read', 'hint'];
+    if (has.some(x => x.word === 'done')) return ['done', 'Done today', 'accent'];
+    if (has.length) return ['idle', has[0].said, ['no_power', 'blocked', 'under_raid'].includes(has[0].word) ? 'warning' : 'hint'];
+    /* An app that does not send the day. */
+    if (!r.day && under('harvest', r) && digs(r)) return ['unread', 'Not read', 'hint'];
     if (!under('harvest', r)) return ['held', 'Harvest off', 'warning'];
     if (h && num(h.building)) return ['building', 'Building', 'hint'];
     return digs(r) === false ? ['ready', can('raid', r) === true ? 'Ready to raid' : 'At home', 'hint'] : ['idle', 'No rig', 'warning'];
@@ -220,8 +231,6 @@
     const set = () => (pick ? new Set(picked().map(r => r.player_id)) : null);
 
     /* ── The squares ── */
-    /* Once a turn, never once a square: an app that does not send it has the whole roster read for it. */
-    const cycle = () => memo('cycle', () => { const c = Live.pure.cycles(Live.state.roster.v); return Math.max(c.mine || 0, c.refine || 0) || 90000; });
     function paintCell(x, r, q, full) {
       const [px, py, k] = q, g = k > 6 ? 1 : k > 3 ? 1 : 0, s = k - g, d = stateOf(r)[0], v = num(r.ore) || 0;
       const box = (c, line) => { if (line) { x.strokeStyle = C(c); x.lineWidth = 1; x.strokeRect(px + .5, py + .5, s - 1, s - 1); } else { x.fillStyle = C(c); x.fillRect(px, py, s, s); } };
@@ -234,13 +243,14 @@
       if (d === 'raided') return box('accent-destructive');
       if (d === 'away') return box('accent-primary', s > 4);
       if (d === 'building') return box('accent-secondary');
-      if (d === 'idle') return box('text-warning', s > 4);
-      if (d === 'dark' || d === 'unread') return box(d === 'dark' ? 'border' : 'accent-disabled', s > 4);
+      if (d === 'idle') return box('text-warning', s > 2);
+      if (d === 'dark' || d === 'unread') { if (d === 'dark') return box('border', s > 2); const m = Math.max(1, Math.round(s * .3)), o = Math.floor((s - 1 - m) / 2); x.fillStyle = C('text-hint'); x.fillRect(px + o, py + o, m, m); return; }
       if (d === 'held') return box('border-subtle');
-      if (d === 'ready') return box('border');
-      const n = next(r), near = n === null ? 0 : 1 - Math.min(1, n / cycle());
+      if (d === 'ready') return box('accent-disabled');
       if (k > 12 && v > 99) { const im = Paint.image(window.StructsRef.art(SPRITE.rig).replace(/^\.\.\//, ''), draw); if (im) { box('border-subtle'); x.drawImage(im, 32, 32, 64, 64, px, py, s, s); return; } }
-      x.globalAlpha = full * (n === 0 ? 1 : .28 + .72 * near * near); box(n === 0 ? 'accent-primary-active' : 'text-hint'); x.globalAlpha = full;
+      /* What is still to do today stands out; what is done steps back. */
+      if (d === 'late') return box('text-warning');
+      x.globalAlpha = full * (d === 'done' ? .45 : 1); box({ work: 'accent-primary-active', done: 'accent-primary' }[d] || 'text-hint'); x.globalAlpha = full;
     }
     let layer = null;
     function squares(w, h) {
@@ -292,8 +302,8 @@
     function single(id, clear) { one = id && id !== one ? id : null; if (!id && clear && pick) return choose(null); paint(); }
     function paintTip() {
       const r = over; tip.hidden = !r; if (!r) return;
-      const w = cv.clientWidth, h = cv.clientHeight, q = at.get(r.player_id), [, words, tone] = stateOf(r), t = el('span', 'fr-words'), n = next(r);
-      t.append(K.L(K.up(r.name)), face(K.places.name(r.planet_id) || r.planet_name || 'No planet', 'hint'), face(words, tone), face(ore(num(r.ore)) + ' ore' + (n === null ? '' : n ? ', next in ' + wait(n) : ', ready now'), 'hint'));
+      const w = cv.clientWidth, h = cv.clientHeight, q = at.get(r.player_id), [, words, tone] = stateOf(r), t = el('span', 'fr-words'), n = [['mine', runOf(r, 'mine')], ['refine', runOf(r, 'refine')]].filter(z => z[1] && z[1].at !== null && (z[1].at || z[1].left)).map(([k, z]) => k + ' ' + z.at + ' of ' + z.of).join(', ');
+      t.append(K.L(K.up(r.name)), face(K.places.name(r.planet_id) || r.planet_name || 'No planet', 'hint'), face(words, tone), face(ore(num(r.ore)) + ' ore' + (n ? ', ' + n : ''), 'hint'));
       for (const x of t.children) x.classList.add('el');
       tip.replaceChildren(K.pp(r.pfp_attrs, 48), t); tip.style.left = clamp(q[0] + q[2] + 8, 0, Math.max(0, w - 200)) + 'px'; tip.style.top = clamp(q[1], 0, Math.max(0, h - 64)) + 'px';
       if (q[0] + q[2] + 208 > w) tip.style.left = Math.max(0, q[0] - 204) + 'px';
@@ -341,11 +351,13 @@
     }
 
     /* ── The table ── */
-    const COLS = [['name', 'Name'], ['planet', 'Planet'], ['sector', 'Sector'], ['doing', 'Doing'], ['mine', 'Mines'], ['refine', 'Refines'], ['ore', 'Ore'], ['fleet', 'Fleet']];
+    const COLS = [['name', 'Name'], ['planet', 'Planet'], ['sector', 'Sector'], ['doing', 'Doing'], ['mine', 'Mine'], ['refine', 'Refine'], ['ore', 'Ore'], ['fleet', 'Fleet']];
     const far = v => (v === null ? Infinity : v), planetOf = r => K.places.name(r.planet_id) || r.planet_name || r.planet_id || '';
-    const RANK = { name: r => r.name, planet: r => planetOf(r) || '~', sector: r => far(num(r.sector)), doing: r => DOING.findIndex(d => d[0] === stateOf(r)[0]), mine: r => far(eta(r, 'mine_eta_s')), refine: r => far(eta(r, 'refine_eta_s')), ore: r => -(num(r.ore) || 0), fleet: r => -((hullsOf(r.player_id) || {}).structs || 0) };
+    /* Held up first, then to do with most to lose, then done. */
+    const turn = x => (!x ? 99 : (x.stuck ? 0 : x.left ? 20 : x.word === 'done' ? 40 : 60) - (x.at || 0));
+    const RANK = { name: r => r.name, planet: r => planetOf(r) || '~', sector: r => far(num(r.sector)), doing: r => DOING.findIndex(d => d[0] === stateOf(r)[0]), mine: r => turn(runOf(r, 'mine')), refine: r => turn(runOf(r, 'refine')), ore: r => -(num(r.ore) || 0), fleet: r => -((hullsOf(r.player_id) || {}).structs || 0) };
     /* As it opens: what wants a hand first, then who holds the most. */
-    const URGENT = ['raided', 'dark', 'idle', 'unread', 'held'], rank = r => { const i = URGENT.indexOf(stateOf(r)[0]); return i < 0 ? 9 : i; };
+    const URGENT = ['raided', 'late', 'dark', 'idle', 'unread', 'held'], rank = r => { const i = URGENT.indexOf(stateOf(r)[0]); return i < 0 ? 9 : i; };
     const fits = () => Math.max(2, Math.floor((body.clientHeight || 140) / 18));
     function sorted() {
       const L = picked().slice(), f = RANK[mem.sort], d = mem.down ? 1 : -1;
@@ -368,7 +380,7 @@
       const L = sorted(), n = fits(); mem.off = clamp(mem.off, 0, Math.max(0, L.length - n));
       const view = L.slice(mem.off, mem.off + n);
       const ask = view.map(r => r.planet_id).filter(id => id && !K.places.known(id)); if (ask.length) K.places.need(ask).then(() => { if (ctx.alive() && ask.some(id => K.places.name(id))) paint(); });
-      const key = JSON.stringify([view.map(r => { const h = hullsOf(r.player_id); return [r.player_id, r.name, stateOf(r)[1], wait(eta(r, 'mine_eta_s')), wait(eta(r, 'refine_eta_s')), r.ore, planetOf(r), h && h.structs]; }), one, mem.off, L.length]);
+      const key = JSON.stringify([view.map(r => { const h = hullsOf(r.player_id); return [r.player_id, r.name, stateOf(r)[1], stuck(r), stepWords(runOf(r, 'mine')), stepWords(runOf(r, 'refine')), r.ore, planetOf(r), h && h.structs]; }), one, mem.off, L.length]);
       if (key === keys.rows) return; keys.rows = key;
       let pos = th.querySelector('.ar-pos'); if (!pos) { pos = small('', 'hint'); pos.classList.add('ar-pos'); th.firstChild.append(pos); } pos.textContent = L.length > n ? n0(mem.off + 1) + ' to ' + n0(mem.off + view.length) + ' of ' + n0(L.length) : '';
       const had = body.contains(document.activeElement);
@@ -376,8 +388,9 @@
         const [, words, tone] = stateOf(r), on = r.player_id === one, x = door('ar-tr' + (on ? ' wr-on' : ''), r.name + ', ' + words + ', ' + ore(num(r.ore)) + ' ore', () => single(r.player_id));
         x.setAttribute('role', 'option'); x.setAttribute('aria-selected', String(on)); x.dataset.id = r.player_id;
         const cell = (id, y) => { y.classList.add('el', 'ar-c-' + id); return y; };
+        const step = (id, x1) => { const y = cell(id, small(stepWords(x1), stepTone(x1))); if (x1) y.title = x1.said; return y; };
         const nm = cell('name', K.L(K.up(r.name))); nm.title = r.name;
-        x.append(nm, cell('planet', face(planetOf(r) || 'None', planetOf(r) ? '' : 'hint')), cell('sector', small(num(r.sector) ? String(r.sector).padStart(3, '0') : '—', 'hint')), cell('doing', face(words, tone)), cell('mine', small(wait(eta(r, 'mine_eta_s')), 'hint')), cell('refine', small(wait(eta(r, 'refine_eta_s')), 'hint')), cell('ore', K.L(ore(num(r.ore)))), cell('fleet', fleetOf(r)));
+        x.append(nm, cell('planet', face(planetOf(r) || 'None', planetOf(r) ? '' : 'hint')), cell('sector', small(num(r.sector) ? String(r.sector).padStart(3, '0') : '—', 'hint')), cell('doing', face(words, tone)), step('mine', runOf(r, 'mine')), step('refine', runOf(r, 'refine')), cell('ore', K.L(ore(num(r.ore)))), cell('fleet', fleetOf(r)));
         x.addEventListener('dblclick', () => window.Shell.open(r.player_id));
         return x;
       }));
@@ -405,14 +418,14 @@
         if (h) { readable++; total += h.structs - (num(h.destroyed) || 0); if (num(h.damaged)) hurt++; for (const [t, n] of Object.entries(h.types || {})) types.set(t, (types.get(t) || 0) + n); }
       }
       const has = t => x => { const h = hullsOf(x.player_id); return h && h.types && !h.types[t]; };
-      const dry = L.filter(x => stateOf(x)[1] === 'Mined out'), dark = L.filter(x => x.dark === true && !x.err), wreck = L.filter(has('Command Ship')), none = L.filter(x => refines(x) === true && digs(x) !== false && x.planet_id && has('Ore Refinery')(x)), lost = L.filter(x => x.err);
+      const dry = L.filter(x => stateOf(x)[1] === 'Mined out'), dark = L.filter(x => x.dark === true && !x.err), wreck = L.filter(has('Command Ship')), none = L.filter(x => refines(x) === true && digs(x) !== false && x.planet_id && has('Ore Refinery')(x)), lost = L.filter(x => x.err), late = L.filter(stuck), lateRuns = late.reduce((n, x) => n + runsOf(x).filter(z => z.stuck).length, 0);
       const show = (t, list) => () => { one = null; mem.off = 0; choose({ ids: new Set(list.map(x => x.player_id)), label: t }); };
       const only = pick && pick.label, page = r && (() => window.Shell.open(r.player_id));
-      const fix = [[dark, 'Dark', 'GET POWER', () => window.Shell.go('#energy/power')], [wreck, 'No Command Ship', r ? 'OPEN' : 'SHOW', page || show('No Command Ship', wreck)], [dry, 'Mined out', r ? 'EXPLORE' : 'SHOW', r ? () => window.ArmadaRaid.explore(ctx, r.player_id) : show('Mined out', dry)], [none, 'No refinery', r ? 'OPEN' : 'SHOW', page || show('No refinery', none)], [lost, 'Not read', 'READ AGAIN', () => Live.poke('roster')]]
+      const fix = [[late, lateRuns === 1 ? 'Run held up' : 'Runs held up', r ? 'OPEN' : 'SHOW', page || show('Runs held up', late), lateRuns], [dark, 'Dark', 'GET POWER', () => window.Shell.go('#energy/power')], [wreck, 'No Command Ship', r ? 'OPEN' : 'SHOW', page || show('No Command Ship', wreck)], [dry, 'Mined out', r ? 'EXPLORE' : 'SHOW', r ? () => window.ArmadaRaid.explore(ctx, r.player_id) : show('Mined out', dry)], [none, 'No refinery', r ? 'OPEN' : 'SHOW', page || show('No refinery', none)], [lost, 'Not read', 'READ AGAIN', () => Live.poke('roster')]]
         .filter(x => x[0].length && !(!r && only === x[1])).slice(0, { full: 4, mid: 2 }[document.documentElement.dataset.tall] || 1);
       const ord = PER.map(id => { const k = L.filter(x => under(id, x) && can(id, x) !== false).length; return [id, k === L.length && k ? '' : k ? 'hint' : 'off']; });
-      const cells = [['Ore held', ore(held), ''], ['Alpha', gph(e.alpha), ''], ['Power used', F.kw(power), ''], ['Ore unguarded', ore(risk), risk && held && risk > held / 2 ? 'warning' : '', () => show('Unguarded', L.filter(x => open(x) && num(x.ore) > 0))()], ['At work', L.length ? Math.round(c.get('work') / L.length * 100) + '%' : '—', ''], ['Damaged', readable ? n0(hurt) : '—', hurt ? 'warning' : '', hurt && !r ? () => show('Damaged', L.filter(x => num((hullsOf(x.player_id) || {}).damaged)))() : null]];
-      const key = JSON.stringify([r && [r.name, r.planet_id, r.pfp_attrs, stateOf(r)[1]], pick && pick.label, L.length, [...c], cells.map(x => x.slice(0, 3)), fix.map(x => [x[0].length, x[1], x[2]]), ord, [...types], total]);
+      const cells = [['Ore held', ore(held), ''], ['Alpha a day', gpd(e.alpha).replace('/day', ''), ''], ['Power used', F.kw(power), ''], ['Ore unguarded', ore(risk), risk && held && risk > held / 2 ? 'warning' : '', () => show('Unguarded', L.filter(x => open(x) && num(x.ore) > 0))()], ['Steps left today', L.some(x => x.day) ? n0(L.reduce((n, x) => n + runsOf(x).filter(q => q.left).length, 0)) : '—', ''], ['Damaged', readable ? n0(hurt) : '—', hurt ? 'warning' : '', hurt && !r ? () => show('Damaged', L.filter(x => num((hullsOf(x.player_id) || {}).damaged)))() : null]];
+      const key = JSON.stringify([r && [r.name, r.planet_id, r.pfp_attrs, stateOf(r)[1]], pick && pick.label, L.length, [...c], cells.map(x => x.slice(0, 3)), fix.map(x => [x[4] || x[0].length, x[1], x[2]]), ord, [...types], total]);
       if (key === keys.side) return; keys.side = key;
       const kids = [], bigFig = (v, t) => { const x = figure(el('span', 'fr-n' + (t ? ' sui-text-' + t : '')), v); return x; };
       const id = el('div', 'ar-id'), words = el('span', 'fr-words'), n1 = el('span', (r ? 'cm-mid' : 'cm-big') + ' el', r ? K.up(r.name) : unsure(pick && pick.group) ? '—' : n0(L.length)); n1.title = r ? r.name : '';
@@ -425,7 +438,7 @@
       if (types.size) { const f = el('div', 'ar-types'); for (const [t, n] of [...types].sort((p, q) => q[1] - p[1]).slice(0, document.documentElement.dataset.tall === 'full' ? 12 : 8)) { const x = el('span', 'ar-type'); x.title = t; x.append(ship(t, 28), small(n > 9999 ? (n / 1000).toFixed(0) + 'K' : n0(n), 'hint')); f.append(x); } kids.push(small(many(total, 'struct'), 'hint'), f); }
       else if (readable) kids.push(small(many(total, 'struct'), 'hint'));
       kids.push(K.sp());
-      for (const [list, t, verb, act] of fix) { const x = el('div', 'ar-fix'), b = K.btn(verb, 'secondary', act); b.classList.add('fr-btn'); b.setAttribute('aria-label', verb + ', ' + t); x.append(...(r ? [] : [K.L(n0(list.length))]), face(t, 'hint'), K.sp(), b); kids.push(x); }
+      for (const [list, t, verb, act, n] of fix) { const x = el('div', 'ar-fix'), b = K.btn(verb, 'secondary', act); b.classList.add('fr-btn'); b.setAttribute('aria-label', verb + ', ' + t); x.append(...(r ? [] : [K.L(n0(n || list.length))]), face(t, 'hint'), K.sp(), b); kids.push(x); }
       const o = door('ar-ords', 'Orders', () => window.Shell.go('#armada/orders')), line = el('span', 'ar-ics'); for (const [oid, t] of ord) { const i = K.ic(ICON[oid], 'sm', t === 'hint' ? 'hint' : ''); if (t === 'off') i.classList.add('ar-none'); i.title = NAME[oid]; line.append(i); } o.append(small(r ? 'Its Orders' : 'Orders', 'hint'), line);
       if (r) o.addEventListener('click', () => { pick = { ids: new Set([r.player_id]), label: r.name }; }, true);
       kids.push(o);
@@ -482,7 +495,7 @@
     field(ctx);
   }
   const A = window.ConsoleArmadaRoom = {
-    data, read, failed, follow, memo, rows, picked, choose, unsure, pick: () => pick, under, listed, can, refines, running, order, effect, gph, beh, behName, docs, digs, heldOne, stateOf, open, hullsOf, landing,
+    data, read, failed, follow, memo, rows, picked, choose, unsure, pick: () => pick, under, listed, can, refines, running, order, effect, gpd, runOf, stuck, beh, behName, docs, digs, heldOne, stateOf, open, hullsOf, landing,
     PER, ICON, NAME, ship, wait, many, ore, low, err, orders: null, settings: null, behaviours: null, pure: { lay, split },
   };
   window.Shell.register('armada', { title: 'Armada', about: 'Every replicant, the Orders they are under and what they build', bare: (sub, rest) => !keptAt(sub, rest), subs: SUBS, owns: part => OWNS[part] || null, render });

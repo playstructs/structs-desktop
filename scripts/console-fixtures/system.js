@@ -70,9 +70,10 @@
   Object.assign(window.__FIX__, {
     desktop_account_context: { player_id: '1-194', name: 'You', guild_id: '0-1', guild_name: 'Orbital Hydro', planet_id: '2-223', wallet_address: 'structs1q8sample0000000000000000000wallet' },
     mcp_health: { status: 'degraded', block_height: 2612440, sync_age_ms: 4000, agent: { last_call_ms: NOW - 120e3 }, loops_blocked: [],
-      verdict: { verdict: 'degraded', word: 'Degraded', words: 'relay 2', line: 'System degraded · relay 2', ok: 9, of: 10, ok_of: '9 of 10 OK', at_ms: NOW, parts: [
+      verdict: { verdict: 'degraded', word: 'Degraded', words: 'relay 2', line: 'System degraded · relay 2', ok: 10, of: 11, ok_of: '10 of 11 OK', at_ms: NOW, parts: [
         { key: 'clock', name: 'Clock', group: 'relays', state: 'ok', word: 'OK', words: ['block 2,612,440'], at_ms: NOW },
         { key: 'relay1', name: 'Relay 1', group: 'relays', state: 'ok', word: 'OK', words: ['0 blocks behind'] },
+        { key: 'rules', name: 'Game rules', group: 'relays', state: 'ok', word: 'OK', words: ['v0.24.0'] },
         { key: 'relay2', name: 'Relay 2', group: 'relays', state: 'degraded', word: 'Degraded', words: ['stalled', 'reads on relay 1'], since_ms: NOW - 600e3 },
         { key: 'sensor', name: 'Sensor feed', group: 'relays', state: 'ok', word: 'OK', words: ['last frame 2 s ago'] },
         { key: 'snapshot', name: 'Snapshot', group: 'relays', state: 'ok', word: 'OK', words: ['6 min old'] },

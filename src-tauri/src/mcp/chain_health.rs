@@ -194,16 +194,12 @@ pub async fn poll(app: &tauri::AppHandle, client: &CosmosClient) {
         return;
     }
     LAST_POLL_MS.store(now, Ordering::Relaxed);
-    let h = match client.lcd_get("/cosmos/base/tendermint/v1beta1/blocks/latest").await {
-        Ok(v) => v
-            .get("block")
-            .and_then(|b| b.get("header"))
-            .and_then(|h| h.get("height"))
-            .and_then(|h| h.as_str().and_then(|s| s.parse::<u64>().ok()).or_else(|| h.as_u64()))
-            .unwrap_or(0),
-        Err(_) => 0,
-    };
+    let header = client.lcd_get("/cosmos/base/tendermint/v1beta1/blocks/latest").await.ok().and_then(|v| v.pointer("/block/header").cloned()).unwrap_or_default();
+    let h = header.get("height").and_then(|h| h.as_str().and_then(|s| s.parse::<u64>().ok()).or_else(|| h.as_u64())).unwrap_or(0);
     if h > 0 {
+        if let Some(t) = header.get("time").and_then(|t| t.as_str()).and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok()) {
+            crate::chain_clock::note_time(h, t.timestamp_millis() as f64);
+        }
         POLL_FAILS.store(0, Ordering::Relaxed);
         note_lcd_head(h);
     } else {
