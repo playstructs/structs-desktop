@@ -1482,7 +1482,7 @@ async fn same_job(object_id: &str, task: &str, block_start: u64, target_id: Opti
 fn range_of(job: &crate::hasher::job::Job) -> u64 {
     match job.pricing {
         crate::hasher::job::Pricing::Timed { range } => range,
-        crate::hasher::job::Pricing::Daily { .. } => 0,
+        crate::hasher::job::Pricing::Daily { .. } | crate::hasher::job::Pricing::Sale { .. } => 0,
     }
 }
 

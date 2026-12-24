@@ -61,8 +61,23 @@ const FEDERATED = [
   'frontend/console/rooms/orders.js',
   'frontend/console/rooms/behaviours.js',
   'frontend/console/rooms/kept.js',
-  'frontend/console/room-energy.js',
-  'frontend/console/room-guild.js',
+  'frontend/console/rooms/energy-acts.js',
+  'frontend/console/rooms/energy.js',
+  'frontend/console/rooms/capacity.js',
+  'frontend/console/rooms/stations.js',
+  'frontend/console/rooms/market.js',
+  'frontend/console/rooms/energy-pages.js',
+  'frontend/console/rooms/guild-acts.js',
+  'frontend/console/rooms/guild-kept.js',
+  'frontend/console/rooms/guild.js',
+  'frontend/console/rooms/guild-page.js',
+  'frontend/console/rooms/members.js',
+  'frontend/console/rooms/rights.js',
+  'frontend/console/rooms/bank.js',
+  'frontend/console/rooms/run.js',
+  'frontend/console/rooms/depot.js',
+  'frontend/console/rooms/you-acts.js',
+  'frontend/console/rooms/you.js',
   'frontend/console/rooms/cluster.js',
   'frontend/console/rooms/work.js',
   'frontend/console/room-intel.js',
@@ -303,18 +318,18 @@ const chat = ['chat.js', 'chat-refs.js', 'chat-complete.js', 'chat-reactions.js'
   //    and nothing is sent until the player enters an amount, presses SEND and
   //    signs the ticket there.
   const cw = readFileSync(root + '/src-tauri/src/mcp/command_windows.rs', 'utf8');
-  const energy = readFileSync(root + '/frontend/console/room-energy.js', 'utf8');
+  const energy = readFileSync(root + '/frontend/console/rooms/energy.js', 'utf8');
   check('the hand-off opens Send in the Console with the player named, by id',
     /open_console_workspace\(app, format!\("energy\/vault\/to\/\{player_id\}"\)\)/.test(open.slice(0, 1600)));
   check('…a route Rust accepts for a player id only',
     /\["vault", "to", player\] => id\(player, "1"\)/.test(cw));
-  // (2026-12: Send moved from Energy's Vault to Assets. Energy forwards the old route for a player id only,
-  //  and Assets ▸ Send takes the recipient from its route as an id and nothing else.)
-  const assets = readFileSync(root + '/frontend/console/room-assets.js', 'utf8');
+  // (2026-12: Send moved from Energy's Vault to You. Energy forwards the old route for a player id only,
+  //  and You ▸ Send takes the recipient from its route as an id and nothing else.)
+  const you = readFileSync(root + '/frontend/console/rooms/you.js', 'utf8');
   check('…which the vault reads as the recipient, by id alone',
-    /if \(a === 'vault'\) return b === 'to' && isId\(c, 1\) \? 'send\/to\/' \+ c :/.test(energy) &&
-    /to: isId\(arg\('to'\), 1\) \|\| isId\(arg\('to'\), 0\) \? arg\('to'\) : null/.test(assets));
-  check('…and nothing parks a transfer for another window to claim', !/pending_transfer|takePending/.test(mod + energy + assets));
+    /case 'vault': return '#you\/' \+ \(b === 'to' && isId\(c, 1\) \? 'send\/to\/' \+ c :/.test(energy) &&
+    /to: isId\(arg\('to'\), 1\) \|\| isId\(arg\('to'\), 0\) \? arg\('to'\) : null/.test(you));
+  check('…and nothing parks a transfer for another window to claim', !/pending_transfer|takePending/.test(mod + energy + you));
 
   // 5. And it does not invoke the executing command at all. Comments are
   //    stripped first: this file NAMES that command in prose explaining why it

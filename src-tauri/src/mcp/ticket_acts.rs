@@ -1,21 +1,11 @@
-//! Phase 4 Ticket acts (DESIGN §5c, §6, §8a–§8d): Sell (open or guild) and
-//! Withdraw, Rent, Infuse, Feed, multi-Approve and Send-many, previewed by
-//! `mcp_ticket_preview` and signed by `mcp_ticket_sign`.
+//! Phase 4 Ticket acts (DESIGN §5c, §6, §8a–§8d): Rent, Infuse, Feed,
+//! multi-Approve and Send-many, previewed by `mcp_ticket_preview` and signed by
+//! `mcp_ticket_sign`. (Power is sold from Energy: `power_grid.rs` "offer".)
 //!
 //! Every act is planned by a PURE function from facts read off the chain, so
 //! the Signs row a Ticket prints is the list of messages the sign path walks.
-//! A plan is a list of `Step`s; a step already on chain is `done`. Signing
-//! re-reads the facts and re-plans, so a half-built Sell pipeline (allocation
-//! signed, substation not yet seen) resumes from its missing step.
+//! A plan is a list of `Step`s. Signing re-reads the facts and re-plans.
 //!
-//! * **Sell** builds allocation → substation → provider (→ guild access), each
-//!   signed only once the object before it has appeared (§8d 42). A guild
-//!   sale creates the provider `guildMarket` and grants provider-open to the
-//!   seller's guild at rank u64::MAX (§8d 31, 44: every member at any rank).
-//!   A later sale grows the allocation; a changed `access` adds `access 1`.
-//! * **Withdraw** deletes the allocation that feeds our provider's substation,
-//!   only while no agreement is open (§8d 27, N13); it waits for a Sell still
-//!   signing.
 //! * **Feed** is `allocate` then `connect` per source, with Your births'
 //!   `infuse` first (§8d 21, N11).
 //! * **Approve** is one message per member and carries the substation (N12).
@@ -28,11 +18,10 @@
 
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
-use std::sync::LazyLock;
 
 use crate::hasher::types::now_millis;
 use crate::mcp::cosmos_client::CosmosClient;
-use crate::mcp::feed::{self, FeedLine, Inverse, Ref};
+use crate::mcp::feed::{self, FeedLine, Ref};
 use crate::mcp::loop_util::parse_f64 as num;
 use crate::mcp::signer::{self, Resolution};
 use crate::mcp::types::{ObjectId, ObjectKind};
@@ -43,7 +32,7 @@ const UALPHA: f64 = 1_000_000.0;
 /// reaches every member at any rank, today's and later ones (§8d 44).
 pub const ANY_RANK: u64 = u64::MAX;
 /// The acts this module plans and signs.
-pub const ACTS: &[&str] = &["sell", "withdraw_offer", "rent", "infuse", "feed", "approve", "send", "revoke_allocation", "guild_kick", "guild_send", "mint", "fund"];
+pub const ACTS: &[&str] = &["rent", "infuse", "feed", "approve", "send", "revoke_allocation", "guild_kick", "guild_send", "mint", "fund"];
 
 pub fn handles(act: &str) -> bool {
     ACTS.contains(&act)
@@ -125,19 +114,6 @@ pub enum Access {
 }
 
 impl Access {
-    pub fn parse(s: &str) -> Option<Access> {
-        match s.trim() {
-            "" | "open" | "openMarket" | "anyone" | "0" => Some(Access::Open),
-            "guild" | "guildMarket" | "1" => Some(Access::Guild),
-            _ => None,
-        }
-    }
-    pub fn wire(self) -> &'static str {
-        match self {
-            Access::Open => "openMarket",
-            Access::Guild => "guildMarket",
-        }
-    }
     /// The chain's policy as the LCD returns it (name or number).
     pub fn of_wire(v: &str) -> Option<Access> {
         match v {
@@ -158,12 +134,6 @@ pub enum Op {
     /// The allocation made from `source` in this run (or found) → `dest`
     /// (`None` = the substation this run made).
     AllocConnect { source: String, dest: Option<String> },
-    /// A substation made from the signer's allocation (Sell).
-    SubstationCreate,
-    ProviderCreate { access: Access, rate: u64, cap_min: u64, cap_max: u64, dur_min: u64, dur_max: u64 },
-    /// Provider-open to `guild` at rank u64::MAX on our provider.
-    GuildAccess { guild: String },
-    AccessUpdate { access: Access },
     AllocDelete { id: String },
     Infuse { address: String, reactor: String, ualpha: u64 },
     GeneratorInfuse { struct_id: String, ualpha: u64 },
@@ -209,10 +179,6 @@ impl Op {
         match self {
             Op::AllocCreate { .. } | Op::AllocUpdate { .. } => "allocate",
             Op::AllocConnect { .. } | Op::RentConnect => "connect",
-            Op::SubstationCreate => "substation",
-            Op::ProviderCreate { .. } => "provider",
-            Op::GuildAccess { .. } => "guild access",
-            Op::AccessUpdate { .. } => "access",
             Op::AllocDelete { .. } => "allocation delete",
             Op::Infuse { .. } | Op::GeneratorInfuse { .. } | Op::Stake { .. } => "infuse",
             Op::Rent { .. } => "rent",
@@ -233,7 +199,6 @@ impl Op {
     pub fn signs_for(&self, me: &str, guild: &str) -> Option<(&'static str, String)> {
         Some(match self {
             Op::AllocCreate { source, .. } | Op::AllocUpdate { source, .. } | Op::AllocConnect { source, .. } => ("allocate", source.clone()),
-            Op::SubstationCreate | Op::ProviderCreate { .. } | Op::GuildAccess { .. } | Op::AccessUpdate { .. } => ("sell", me.to_string()),
             Op::AllocDelete { id } => ("revoke", id.clone()),
             Op::Infuse { address, .. } => ("infuse", player_of_address(address)?),
             Op::GeneratorInfuse { struct_id, .. } => ("infuse", struct_id.clone()),
@@ -295,10 +260,6 @@ fn todo(op: Op) -> Step {
     Step { op, done: false }
 }
 
-fn done(op: Op) -> Step {
-    Step { op, done: true }
-}
-
 /// The Signs row: pending messages counted by act word, in first-signed order.
 pub fn signs(steps: &[Step]) -> Vec<(&'static str, usize)> {
     let mut out: Vec<(&'static str, usize)> = Vec::new();
@@ -328,97 +289,6 @@ pub fn signs_words(steps: &[Step]) -> String {
     parts.join(" · ")
 }
 
-// ── Sell (pure) ──────────────────────────────────────────────────────────────
-
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct ProviderFact {
-    pub id: String,
-    pub substation: String,
-    pub access: Option<Access>,
-    /// Provider-open is granted to our guild at rank u64::MAX.
-    pub rank_granted: bool,
-}
-
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct SellFacts {
-    pub pid: String,
-    pub guild: String,
-    pub provider: Option<ProviderFact>,
-    /// Our dynamic allocation into the provider's substation (id, mW).
-    pub feeding: Option<(String, u64)>,
-    /// Our substation with no provider on it (a half-built pipeline).
-    pub orphan_sub: Option<String>,
-    /// Our unconnected dynamic allocation (a half-built pipeline) (id, mW).
-    pub orphan_alloc: Option<(String, u64)>,
-    /// Open agreements on our provider: (agreement id, end block).
-    pub agreements: Vec<(String, u64)>,
-    pub agreements_error: Option<String>,
-}
-
-/// What a Sell signs, from what is already on chain. `mw` is what this sale
-/// adds; `days_blocks` the longest agreement. Pure.
-pub fn sell_steps(f: &SellFacts, mw: u64, access: Access, rate: u64, dur_max_blocks: u64) -> Vec<Step> {
-    let mut v = Vec::new();
-    let pid = f.pid.clone();
-    if let Some(p) = &f.provider {
-        // A later sale grows the allocation (or, after a Withdraw, makes and
-        // connects a new one); the provider and its substation stay.
-        if mw > 0 {
-            match &f.feeding {
-                Some((id, cur)) => v.push(todo(Op::AllocUpdate { source: pid.clone(), id: id.clone(), mw: cur + mw })),
-                None => {
-                    v.push(todo(Op::AllocCreate { source: pid.clone(), mw }));
-                    v.push(todo(Op::AllocConnect { source: pid.clone(), dest: Some(p.substation.clone()) }));
-                }
-            }
-        }
-        if p.access != Some(access) {
-            v.push(todo(Op::AccessUpdate { access }));
-        }
-        if access == Access::Guild && !p.rank_granted {
-            v.push(todo(Op::GuildAccess { guild: f.guild.clone() }));
-        }
-        return v;
-    }
-    let (cap_min, cap_max, dur_min, dur_max) = terms(mw, dur_max_blocks);
-    let provider = Op::ProviderCreate { access, rate, cap_min, cap_max, dur_min, dur_max };
-    match (&f.orphan_sub, &f.orphan_alloc) {
-        (Some(_), _) => {
-            v.push(done(Op::AllocCreate { source: pid.clone(), mw }));
-            v.push(done(Op::SubstationCreate));
-        }
-        (None, Some((id, have))) if *have == mw => {
-            let _ = id;
-            v.push(done(Op::AllocCreate { source: pid.clone(), mw }));
-            v.push(todo(Op::SubstationCreate));
-        }
-        (None, Some((id, _))) => {
-            // Adopt the allocation a stopped Sell left, at this sale's power.
-            v.push(todo(Op::AllocUpdate { source: pid.clone(), id: id.clone(), mw }));
-            v.push(todo(Op::SubstationCreate));
-        }
-        (None, None) => {
-            v.push(todo(Op::AllocCreate { source: pid.clone(), mw }));
-            v.push(todo(Op::SubstationCreate));
-        }
-    }
-    v.push(todo(provider));
-    if access == Access::Guild {
-        v.push(todo(Op::GuildAccess { guild: f.guild.clone() }));
-    }
-    v
-}
-
-/// The provider's terms: at least 1 kW per agreement (or the whole offer
-/// when smaller), a day at least, up to `dur_max_blocks`.
-pub fn terms(mw: u64, dur_max_blocks: u64) -> (u64, u64, u64, u64) {
-    let per_day = (86400.0 / crate::chain_clock::block_secs()).round() as u64;
-    let cap_max = mw.max(1);
-    let cap_min = cap_max.min(MW_PER_KW as u64);
-    let dur_max = dur_max_blocks.max(per_day);
-    (cap_min, cap_max, per_day.min(dur_max), dur_max)
-}
-
 /// The guild grant a guild sale signs (§8d 31): provider-open (bit 18) to
 /// `guild` on `provider`, at rank u64::MAX. Strings: the codec takes uint64
 /// as strings, and u64::MAX does not survive a JS number.
@@ -429,35 +299,6 @@ pub fn guild_access_payload(provider: &str, guild: &str) -> Value {
         "permission": crate::mcp::guild_admin::bits::PROVIDER_OPEN.to_string(),
         "rank": ANY_RANK.to_string(),
     })
-}
-
-/// Is provider-open granted to our guild at the highest rank? Pure, over
-/// `crew::parse_rank_records` pairs `(permissions, rank)`.
-pub fn rank_granted(records: &[(u64, u64)]) -> bool {
-    let bit = crate::mcp::guild_admin::bits::PROVIDER_OPEN;
-    records.iter().any(|(p, r)| p & bit == bit && *r == ANY_RANK)
-}
-
-/// What Withdraw signs: the allocation feeding our provider's substation,
-/// deleted while nobody rents (§8d 27). `Err` = the refusal's state words.
-pub fn withdraw_steps(f: &SellFacts, height: u64) -> Result<Vec<Step>, String> {
-    if f.provider.is_none() {
-        return Err("nothing on offer".into());
-    }
-    if let Some(error) = &f.agreements_error { return Err(error.clone()); }
-    let live: Vec<&(String, u64)> = f.agreements.iter().filter(|(_, end)| *end > height).collect();
-    if let Some(last) = live.iter().map(|(_, e)| *e).max() {
-        return Err(format!(
-            "rented by {} buyer{} · until block {}",
-            live.len(),
-            if live.len() == 1 { "" } else { "s" },
-            group(last)
-        ));
-    }
-    match &f.feeding {
-        Some((id, _)) => Ok(vec![todo(Op::AllocDelete { id: id.clone() })]),
-        None => Err("nothing on offer".into()),
-    }
 }
 
 // ── Power reading (pure) ─────────────────────────────────────────────────────
@@ -952,78 +793,12 @@ async fn find_alloc(rows: &[Value], client: &CosmosClient, me: &str, source: &st
     Some((id, p))
 }
 
-fn index_of(id: &str) -> u64 {
-    id.rsplit('-').next().and_then(|n| n.parse().ok()).unwrap_or(0)
-}
-
-pub async fn sell_facts(client: &CosmosClient, pid: &str, guild: &str) -> Result<SellFacts, String> {
-    let providers = client.infra_list("provider", "Provider").await.map_err(|e| format!("could not list providers: {e}"))?;
-    let allocations = client.infra_list("allocation", "Allocation").await.map_err(|e| format!("could not list allocations: {e}"))?;
-    let substations = client.infra_list("substation", "Substation").await.map_err(|e| format!("could not list substations: {e}"))?;
-    let mut facts = SellFacts { pid: pid.to_string(), guild: guild.to_string(), ..Default::default() };
-    let mine = providers
-        .iter()
-        .filter(|p| str_of(p, "owner") == pid)
-        .max_by_key(|p| index_of(&str_of(p, "id")))
-        .cloned();
-    if let Some(p) = mine {
-        let id = str_of(&p, "id");
-        let sub = str_of(&p, "substationId");
-        let access = match p.get("accessPolicy") {
-            Some(Value::String(s)) => Access::of_wire(s),
-            Some(Value::Number(n)) => Access::of_wire(&n.to_string()),
-            _ => None,
-        };
-        let mut rank = false;
-        if !guild.is_empty() {
-            if let Ok(rows) = crate::mcp::signer::rank_records(client, &id, &guild).await {
-                rank = rank_granted(&rows);
-            }
-        }
-        facts.feeding = find_alloc(&allocations, client, pid, pid, &sub).await;
-        let height = tip();
-        match client.lcd_rows(&format!("/structs/agreement_by_provider/{id}"), "Agreement").await {
-            Ok(rows) => facts.agreements = rows.iter().map(|r| (str_of(r, "id"), num(r.get("endBlock")) as u64))
-                .filter(|(_, end)| *end > height).collect(),
-            Err(e) => facts.agreements_error = Some(format!("Could not read agreements for {id}: {e}")),
-        }
-        facts.provider = Some(ProviderFact { id, substation: sub, access, rank_granted: rank });
-        return Ok(facts);
-    }
-    let with_provider: Vec<String> = providers.iter().map(|p| str_of(p, "substationId")).collect();
-    let fed_by_me = |sub: &str| {
-        allocations.iter().any(|a| str_of(a, "sourceObjectId") == pid && str_of(a, "destinationId") == sub && str_of(a, "type") == "dynamic")
-    };
-    facts.orphan_sub = substations
-        .iter()
-        .filter(|s| str_of(s, "owner") == pid)
-        .map(|s| str_of(s, "id"))
-        .filter(|id| !with_provider.contains(id) && fed_by_me(id))
-        .max_by_key(|id| index_of(id));
-    if facts.orphan_sub.is_none() {
-        let orphan = allocations
-            .iter()
-            .filter(|a| {
-                str_of(a, "controller") == pid && str_of(a, "sourceObjectId") == pid && str_of(a, "type") == "dynamic" && str_of(a, "destinationId").is_empty()
-            })
-            .map(|a| str_of(a, "id"))
-            .max_by_key(|id| index_of(id));
-        if let Some(id) = orphan {
-            let p = allocation_power(client, &id).await;
-            facts.orphan_alloc = Some((id, p));
-        }
-    }
-    Ok(facts)
-}
-
 // ── Previews ─────────────────────────────────────────────────────────────────
 
 /// `mcp_ticket_preview` for the acts here.
 pub async fn preview(act: &str, args: &Value) -> Result<Value, String> {
     let built = tip();
     let pv = match act {
-        "sell" => preview_sell(args).await?,
-        "withdraw_offer" => preview_withdraw(args).await?,
         "rent" => preview_rent(args).await?,
         "infuse" => preview_infuse(args).await?,
         "feed" => preview_feed(args).await?,
@@ -1070,22 +845,6 @@ async fn attach_signers(pv: &mut Preview, me: &str, guild: &str) {
     pv.signers = out;
 }
 
-struct SellArgs {
-    mw: u64,
-    rate: u64,
-    blocks: u64,
-    access: Access,
-}
-
-fn sell_args(args: &Value) -> Result<SellArgs, String> {
-    let watts = f(args, &["watts"]).or_else(|| f(args, &["power_mw"]).map(|m| m / 1000.0)).or_else(|| f(args, &["kw"]).map(|k| k * 1000.0)).unwrap_or(0.0);
-    let rate = f(args, &["rate"]).unwrap_or(0.0);
-    let per_day = 86400.0 / crate::chain_clock::block_secs();
-    let blocks = f(args, &["duration_blocks"]).or_else(|| f(args, &["days"]).map(|d| d * per_day)).unwrap_or(per_day).round() as u64;
-    let access = Access::parse(&s(args, &["access"])).ok_or("access is open or guild")?;
-    Ok(SellArgs { mw: (watts.max(0.0) * 1000.0).round() as u64, rate: rate.max(0.0).round() as u64, blocks, access })
-}
-
 /// Follow-up: `… · 600 blocks · …` → `… · 600 blocks to 08:13 · …`. Pure.
 pub fn rent_until(words: &str, blocks: u64, hhmm: &str) -> String {
     if hhmm.is_empty() {
@@ -1099,103 +858,6 @@ pub fn rent_until(words: &str, blocks: u64, hhmm: &str) -> String {
 fn local_hhmm(at_ms: f64) -> String {
     use chrono::TimeZone;
     chrono::Local.timestamp_millis_opt(at_ms as i64).single().map(|t| t.format("%H:%M").to_string()).unwrap_or_default()
-}
-
-/// Follow-up: a guild named in words (`Orbital Hydro`), else its id.
-fn guild_word(guild: &str) -> String {
-    crate::guild_directory::guild_name(guild).unwrap_or_else(|| guild.to_string())
-}
-
-fn sell_label(a: &SellArgs, guild: &str) -> String {
-    let who = match a.access {
-        Access::Open => "open market".to_string(),
-        Access::Guild => format!("{} only", guild_word(guild)),
-    };
-    format!("{} · {who} · {}g/kW·block", kw(a.mw as f64), a.rate)
-}
-
-async fn preview_sell(args: &Value) -> Result<Preview, String> {
-    let a = sell_args(args)?;
-    let pid = primary_id();
-    let guild = guild_id();
-    let mut pv = Preview { plan: format!("Sell {}", sell_label(&a, &guild)), key: "enter", sequential: true, ..Default::default() };
-    pv.extra.insert("buyers".into(), match a.access {
-        Access::Open => json!({ "kind": "anyone" }),
-        Access::Guild => json!({ "kind": "guild", "id": guild }),
-    });
-    if pid.is_empty() {
-        return Ok(pv.refuse("Sell not sent · the game has not signed in yet".into(), "signed_out"));
-    }
-    if other_player(args).is_some() {
-        return Ok(pv.refuse("Sell not sent · only your own power sells".into(), "not_primary"));
-    }
-    if a.access == Access::Guild && guild.is_empty() {
-        pv = pv.refuse("Sell not sent · you are in no guild".into(), "no_guild");
-    }
-    let client = CosmosClient::new();
-    let (facts, r) = tokio::join!(sell_facts(&client, &pid, &guild), reading(&client, &pid));
-    let facts = facts?;
-    let r = r?;
-    // The app's offer is 1 kW at least (§8d 43); 0 only resumes or changes
-    // access on a provider already in place, whose terms a sale never
-    // touches (§8d 46) — so the rate matters only when one is made.
-    if (a.mw > 0 || facts.provider.is_none()) && a.mw < MW_PER_KW as u64 {
-        pv = pv.refuse("Sell not sent · 1KW at least".into(), "below_minimum");
-    }
-    if a.rate == 0 && facts.provider.is_none() {
-        pv = pv.refuse("Sell not sent · the rate is 1g/kW·block at least".into(), "rate_zero");
-    }
-    pv.steps = sell_steps(&facts, a.mw, a.access, a.rate, a.blocks);
-    if pv.steps.iter().all(|s| s.done) && pv.refusal.is_none() {
-        pv.plan = "No change".into();
-    }
-    if a.mw as f64 > r.free().max(0.0) + 0.5 {
-        pv = pv.refuse(format!("Sell not sent · {} of {} free", kw(a.mw as f64), kw(r.free().max(0.0))), "over_free");
-    }
-    let after = r.shifted(-(a.mw as f64));
-    pv.effect.push(used_row("Your power used", &r, &after));
-    pv.effect.push(eff("Free", kw_arrow(r.free(), after.free())));
-    let blocks_day = 86400.0 / crate::chain_clock::block_secs();
-    let earns = a.rate as f64 * a.mw as f64 * blocks_day;
-    pv.effect.push(eff("Earns", format!("{} a day while rented", alpha(earns))));
-    if a.access == Access::Guild {
-        pv.effect.push(eff("Buyers", format!("{} members", guild_word(&guild))));
-    }
-    pv.effect.push(eff("Penalties", "none".into()));
-    if let Some(p) = &facts.provider {
-        pv.extra.insert("provider".into(), json!({ "id": p.id, "substation": p.substation, "access": p.access.map(|a| a.wire()), "rank_granted": p.rank_granted }));
-    }
-    if facts.orphan_sub.is_some() || facts.orphan_alloc.is_some() {
-        pv.extra.insert("resumes".into(), json!(true));
-    }
-    Ok(pv)
-}
-
-async fn preview_withdraw(args: &Value) -> Result<Preview, String> {
-    let pid = primary_id();
-    let mut pv = Preview { plan: "Withdraw offer".into(), key: "enter", ..Default::default() };
-    if pid.is_empty() || other_player(args).is_some() {
-        return Ok(pv.refuse("Withdraw not sent · only your own offer withdraws".into(), "not_primary"));
-    }
-    let client = CosmosClient::new();
-    let facts = sell_facts(&client, &pid, &guild_id()).await?;
-    match withdraw_steps(&facts, tip()) {
-        Ok(steps) => {
-            let offered = facts.feeding.as_ref().map(|(_, m)| *m as f64).unwrap_or(0.0);
-            pv.plan = format!("Withdraw offer · {}", kw(offered));
-            pv.steps = steps;
-            if let Ok(r) = reading(&client, &pid).await {
-                let after = r.shifted(offered);
-                pv.effect.push(used_row("Your power used", &r, &after));
-                pv.effect.push(eff("Free", kw_arrow(r.free(), after.free())));
-            }
-        }
-        Err(why) => pv = pv.refuse(format!("Withdraw not sent · {why}"), "withdraw_refused"),
-    }
-    if sell_running() {
-        pv.extra.insert("waits_for".into(), json!("sell"));
-    }
-    Ok(pv)
 }
 
 pub struct ProviderTerms {
@@ -2335,13 +1997,6 @@ async fn preview_fund(args: &Value) -> Result<Preview, String> {
 
 // ── Signing ──────────────────────────────────────────────────────────────────
 
-/// One Sell pipeline at a time; Withdraw waits for it (§5c Sell inverse).
-static SELL_LOCK: LazyLock<tokio::sync::Mutex<()>> = LazyLock::new(|| tokio::sync::Mutex::new(()));
-
-fn sell_running() -> bool {
-    SELL_LOCK.try_lock().is_err()
-}
-
 #[derive(Default)]
 struct Ctx {
     me: String,
@@ -2354,7 +2009,6 @@ struct Ctx {
     /// source → the allocation this run made (or found) from it.
     alloc: HashMap<String, String>,
     sub: Option<String>,
-    provider: Option<String>,
     rent: Option<Value>,
 }
 
@@ -2555,53 +2209,6 @@ async fn run_step(app: &tauri::AppHandle, client: &CosmosClient, ctx: &mut Ctx, 
             let dest = dest.clone().or_else(|| ctx.sub.clone()).ok_or("no substation to connect to")?;
             bp::mcp_allocation_connect_impl(app.clone(), alloc, dest).await?;
         }
-        Op::SubstationCreate => {
-            only_you(&sg, "substation")?;
-            let alloc = ctx.alloc.get(&ctx.me).cloned().ok_or("no allocation to build the substation on")?;
-            let me = ctx.me.clone();
-            let keep = move |s: &Value| str_of(s, "owner") == me;
-            let before = newest_id(client, "substation", "Substation", keep.clone()).await?;
-            sign_with(app, &sg, "/structs.structs.MsgSubstationCreate", json!({ "owner": ctx.me, "allocationId": alloc }), "ticket:sell:substation").await?;
-            let id = appeared(client, "substation", "Substation", before, keep).await.ok_or("the substation was signed but has not appeared yet")?;
-            ctx.sub = Some(id);
-        }
-        Op::ProviderCreate { access, rate, cap_min, cap_max, dur_min, dur_max } => {
-            only_you(&sg, "provider")?;
-            let sub = ctx.sub.clone().ok_or("no substation for the provider")?;
-            let me = ctx.me.clone();
-            let keep = move |p: &Value| str_of(p, "owner") == me;
-            let before = newest_id(client, "provider", "Provider", keep.clone()).await?;
-            sign_with(
-                app,
-                &sg,
-                "/structs.structs.MsgProviderCreate",
-                json!({
-                    "substationId": sub,
-                    "rate": { "denom": "ualpha", "amount": rate.to_string() },
-                    "accessPolicy": access.wire(),
-                    "providerCancellationPenalty": "0",
-                    "consumerCancellationPenalty": "0",
-                    "capacityMinimum": cap_min.to_string(),
-                    "capacityMaximum": cap_max.to_string(),
-                    "durationMinimum": dur_min.to_string(),
-                    "durationMaximum": dur_max.to_string(),
-                }),
-                "ticket:sell:provider",
-            )
-            .await?;
-            let id = appeared(client, "provider", "Provider", before, keep).await.ok_or("the provider was signed but has not appeared yet")?;
-            ctx.provider = Some(id);
-        }
-        Op::GuildAccess { guild } => {
-            only_you(&sg, "guild access")?;
-            let p = ctx.provider.clone().ok_or("no provider to open to the guild")?;
-            sign_with(app, &sg, "/structs.structs.MsgPermissionGuildRankSet", guild_access_payload(&p, guild), "ticket:sell:guild-access").await?;
-        }
-        Op::AccessUpdate { access } => {
-            only_you(&sg, "access")?;
-            let p = ctx.provider.clone().ok_or("no provider")?;
-            sign_with(app, &sg, "/structs.structs.MsgProviderUpdateAccessPolicy", json!({ "providerId": p, "accessPolicy": access.wire() }), "ticket:sell:access").await?;
-        }
         Op::AllocDelete { id } => {
             sign_with(app, &sg, "/structs.structs.MsgAllocationDelete", json!({ "allocationId": id }), "ticket:allocation-delete").await?;
             crate::mcp::power_outlook::forget(id);
@@ -2704,8 +2311,6 @@ fn admin_of(sg: &Option<signer::Signer>) -> Result<crate::mcp::founders::Signer,
 /// The act's verb for progress and refusals.
 fn verb_of(act: &str) -> &'static str {
     match act {
-        "sell" => "Sell",
-        "withdraw_offer" => "Withdraw",
         "rent" => "Rent",
         "infuse" => "Infuse",
         "feed" => "Feed",
@@ -2760,7 +2365,6 @@ fn short(e: &str) -> String {
 /// line?}` — both blocks are the head at signing, not the inclusion height.
 pub async fn sign(app: &tauri::AppHandle, act: &str, args: &Value) -> Result<Value, String> {
     let key = format!("{act}-{}", now_millis() as u64);
-    let _sell = if matches!(act, "sell" | "withdraw_offer") { Some(SELL_LOCK.lock().await) } else { None };
     let pv_json = preview(act, args).await?;
     let built = tip();
     if let Some(r) = pv_json.get("refusal") {
@@ -2777,37 +2381,8 @@ pub async fn sign(app: &tauri::AppHandle, act: &str, args: &Value) -> Result<Val
         expected: pv_json.get("signers").and_then(|v| v.as_object()).cloned().unwrap_or_default(),
         ..Default::default()
     };
-    let mut steps: Vec<Step>;
-    let guild = guild_id();
     // Re-plan from the same facts the sign walks.
-    match act {
-        "sell" => {
-            let a = sell_args(args)?;
-            let facts = sell_facts(&client, &me, &guild).await?;
-            if let Some(p) = &facts.provider {
-                ctx.provider = Some(p.id.clone());
-                ctx.sub = Some(p.substation.clone());
-            }
-            if let Some(sub) = &facts.orphan_sub {
-                ctx.sub = Some(sub.clone());
-            }
-            if let Some((id, _)) = &facts.orphan_alloc {
-                ctx.alloc.insert(me.clone(), id.clone());
-            }
-            steps = sell_steps(&facts, a.mw, a.access, a.rate, a.blocks);
-        }
-        "withdraw_offer" => {
-            let facts = sell_facts(&client, &me, &guild).await?;
-            ctx.provider = facts.provider.as_ref().map(|p| p.id.clone());
-            steps = match withdraw_steps(&facts, tip()) {
-                Ok(s) => s,
-                Err(why) => return Ok(json!({ "ok": false, "key": key, "refusal": { "words": format!("Withdraw not sent · {why}"), "code": "withdraw_refused" } })),
-            };
-        }
-        _ => {
-            steps = rebuild_steps(&pv_json, act, args).await?;
-        }
-    }
+    let mut steps = rebuild_steps(&pv_json, act, args).await?;
     let total = steps.len();
     if total == 0 {
         return Ok(json!({ "ok": true, "key": key, "result": { "words": "No change", "block": tip() }, "steps": [] }));
@@ -2821,10 +2396,9 @@ pub async fn sign(app: &tauri::AppHandle, act: &str, args: &Value) -> Result<Val
         line.severity = Some("notice".into());
         line.more = Some(json!({ "stopped_at": at, "act": act }));
         let line = if cfg!(test) { line } else { feed::push(line) };
-        let resumable = act == "sell" && steps.iter().any(|s| s.done);
         return Ok(json!({
             "ok": false, "key": key, "steps": steps_json, "line": line,
-            "refusal": { "words": words, "code": "stopped", "stopped_at": at, "resumable": resumable },
+            "refusal": { "words": words, "code": "stopped", "stopped_at": at },
         }));
     }
     let (words, line) = result_line(act, args, &pv_json, &ctx, block);
@@ -2941,25 +2515,12 @@ async fn rebuild_steps(pv: &Value, act: &str, args: &Value) -> Result<Vec<Step>,
 /// The result's words (`Offering 1KW · open market · 1g/kW·block`) and
 /// its feed line (the same words, lower-cased verb, after the actor).
 fn result_line(act: &str, args: &Value, pv: &Value, ctx: &Ctx, block: u64) -> (String, FeedLine) {
-    let me = ctx.me.clone();
     let plan = pv.pointer("/plan/label").and_then(|p| p.as_str()).unwrap_or("").to_string();
     let after_verb = |p: &str| p.split_once(' ').map(|(_, r)| r.to_string()).unwrap_or_default();
     let mut subject: Option<Ref> = None;
     let mut refs: Vec<Ref> = Vec::new();
-    let mut inverse: Option<Inverse> = None;
     let mut more: Option<Value> = None;
     let (result, words) = match act {
-        "sell" => {
-            let rest = after_verb(&plan);
-            subject = ctx.provider.as_ref().map(|p| Ref::new("provider", p, None));
-            inverse = Some(Inverse { label: "Undo (Withdraw)".into(), act: "withdraw_offer".into(), args: json!({ "player": me }), charge: None, until_block: None });
-            (format!("Offering {rest}"), format!("offered {rest}"))
-        }
-        "withdraw_offer" => {
-            let rest = plan.trim_start_matches("Withdraw offer").trim_start_matches(" · ").to_string();
-            subject = ctx.provider.as_ref().map(|p| Ref::new("provider", p, None));
-            (format!("Withdrew offer · {rest}"), format!("withdrew offer · {rest}"))
-        }
         "rent" => {
             // Follow-up: the end as a clock time (`600 blocks to 08:13`), at the app's seconds per block.
             let blocks = f(args, &["duration_blocks", "duration"]).unwrap_or(0.0).round() as u64;
@@ -3027,7 +2588,6 @@ fn result_line(act: &str, args: &Value, pv: &Value, ctx: &Ctx, block: u64) -> (S
     line.block = Some(block);
     line.subject = subject;
     line.refs = refs;
-    line.inverse = inverse;
     line.more = more;
     (result, line)
 }
@@ -3058,123 +2618,8 @@ pub async fn mcp_ticket_sign(app: tauri::AppHandle, window: tauri::WebviewWindow
 mod tests {
     use super::*;
 
-    /// A sale entered in days lasts those days. At a fixed 5.28 s a block, one
-    /// day was signed as 16,364 blocks: seven hours once the chain sped up.
-    #[test]
-    fn a_sale_of_a_day_lasts_a_day() {
-        for days in [1.0, 7.0, 30.0] {
-            let blocks = sell_args(&json!({ "kw": 5, "rate": 1, "days": days, "access": "open" })).unwrap().blocks as f64;
-            assert!((blocks * crate::chain_clock::block_secs() / 86_400.0 - days).abs() < 0.001, "{days} days is {blocks} blocks");
-            let (_, _, least, most) = crate::mcp::energy_card::provider_terms(5e9, days);
-            assert!((most as f64 * crate::chain_clock::block_secs() / 86_400.0 - days).abs() < 0.001 && least <= most);
-        }
-        assert!(sell_args(&json!({ "kw": 5, "rate": 1, "days": 1 , "access": "open" })).unwrap().blocks > 40_000, "the pace on record is about 1.5 s");
-        assert_eq!(sell_args(&json!({ "kw": 5, "rate": 1, "duration_blocks": 600, "access": "open" })).unwrap().blocks, 600, "blocks asked for are blocks signed");
-    }
-
     fn kinds(steps: &[Step]) -> Vec<(&'static str, bool)> {
         steps.iter().map(|s| (s.op.msg(), s.done)).collect()
-    }
-
-    fn fresh() -> SellFacts {
-        SellFacts { pid: "1-195".into(), guild: "0-1".into(), ..Default::default() }
-    }
-
-    #[test]
-    fn an_open_sale_signs_allocate_substation_provider() {
-        let st = sell_steps(&fresh(), 1_000_000, Access::Open, 1, 16_302);
-        assert_eq!(signs_words(&st), "allocate 1 · substation 1 · provider 1 · 3 signatures");
-        match &st[2].op {
-            Op::ProviderCreate { access, rate, cap_min, .. } => {
-                assert_eq!(*access, Access::Open);
-                assert_eq!(access.wire(), "openMarket");
-                assert_eq!((*rate, *cap_min), (1, 1_000_000));
-            }
-            o => panic!("{o:?}"),
-        }
-        let pv = Preview { steps: st, sequential: true, ..Default::default() }.to_json("sell", 2_591_348);
-        assert_eq!(pv["signs_words"], "allocate 1 · substation 1 · provider 1 · 3 signatures · 3 blocks");
-        assert_eq!(pv["blocks"], 3);
-        assert_eq!(pv["signs"], json!([{ "msg": "allocate", "count": 1 }, { "msg": "substation", "count": 1 }, { "msg": "provider", "count": 1 }]));
-    }
-
-    #[test]
-    fn a_guild_sale_adds_guild_access_at_any_rank() {
-        let st = sell_steps(&fresh(), 1_000_000, Access::Guild, 1, 16_302);
-        assert_eq!(signs_words(&st), "allocate 1 · substation 1 · provider 1 · guild access 1 · 4 signatures");
-        assert!(matches!(&st[2].op, Op::ProviderCreate { access: Access::Guild, .. }));
-        assert_eq!(Access::Guild.wire(), "guildMarket");
-        let p = guild_access_payload("10-77", "0-1");
-        assert_eq!(p["rank"], "18446744073709551615");
-        assert_eq!(p["rank"].as_str().unwrap().parse::<u64>().unwrap(), u64::MAX);
-        assert_eq!(p["permission"], "262144", "provider-open is bit 18");
-        assert_eq!(p["objectId"], "10-77");
-        assert_eq!(p["guildId"], "0-1");
-        // A grant at the default entry rank (101) does not reach every member.
-        assert!(!rank_granted(&[(262_144, 101)]));
-        assert!(rank_granted(&[(262_144 | 512, u64::MAX)]));
-        assert!(!rank_granted(&[(512, u64::MAX)]));
-    }
-
-    #[test]
-    fn a_half_built_pipeline_resumes_from_its_missing_step() {
-        // Allocation signed, substation never appeared: resume at substation.
-        let mut f = fresh();
-        f.orphan_alloc = Some(("6-900".into(), 1_000_000));
-        let st = sell_steps(&f, 1_000_000, Access::Guild, 1, 16_302);
-        assert_eq!(kinds(&st), vec![("allocate", true), ("substation", false), ("provider", false), ("guild access", false)]);
-        assert_eq!(signs_words(&st), "substation 1 · provider 1 · guild access 1 · 3 signatures");
-        // Substation made, provider missing.
-        let mut f = fresh();
-        f.orphan_sub = Some("4-90".into());
-        let st = sell_steps(&f, 1_000_000, Access::Open, 1, 16_302);
-        assert_eq!(kinds(&st), vec![("allocate", true), ("substation", true), ("provider", false)]);
-        // Provider made, the guild grant never landed: only the grant is left.
-        let mut f = fresh();
-        f.provider = Some(ProviderFact { id: "10-77".into(), substation: "4-90".into(), access: Some(Access::Guild), rank_granted: false });
-        f.feeding = Some(("6-900".into(), 1_000_000));
-        let st = sell_steps(&f, 0, Access::Guild, 1, 16_302);
-        assert_eq!(signs_words(&st), "guild access 1 · 1 signature");
-        // An allocation left at another power is adopted at this sale's.
-        let mut f = fresh();
-        f.orphan_alloc = Some(("6-900".into(), 2_000_000));
-        let st = sell_steps(&f, 1_000_000, Access::Open, 1, 16_302);
-        assert_eq!(st[0].op, Op::AllocUpdate { source: "1-195".into(), id: "6-900".into(), mw: 1_000_000 });
-        assert!(!st[0].done);
-    }
-
-    #[test]
-    fn a_later_sale_grows_the_allocation_and_a_changed_access_adds_access() {
-        let mut f = fresh();
-        f.provider = Some(ProviderFact { id: "10-77".into(), substation: "4-90".into(), access: Some(Access::Open), rank_granted: false });
-        f.feeding = Some(("6-900".into(), 1_000_000));
-        let st = sell_steps(&f, 1_000_000, Access::Open, 1, 16_302);
-        assert_eq!(signs_words(&st), "allocate 1 · 1 signature");
-        assert_eq!(st[0].op, Op::AllocUpdate { source: "1-195".into(), id: "6-900".into(), mw: 2_000_000 });
-        let st = sell_steps(&f, 1_000_000, Access::Guild, 1, 16_302);
-        assert_eq!(signs_words(&st), "allocate 1 · access 1 · guild access 1 · 3 signatures");
-        // After a Withdraw the provider stays; the next sale makes and connects.
-        f.feeding = None;
-        let st = sell_steps(&f, 1_000_000, Access::Open, 1, 16_302);
-        assert_eq!(signs_words(&st), "allocate 1 · connect 1 · 2 signatures");
-        assert_eq!(st[1].op, Op::AllocConnect { source: "1-195".into(), dest: Some("4-90".into()) });
-    }
-
-    #[test]
-    fn withdraw_deletes_the_allocation_only_while_nobody_rents() {
-        let mut f = fresh();
-        assert_eq!(withdraw_steps(&f, 100).unwrap_err(), "nothing on offer");
-        f.provider = Some(ProviderFact { id: "10-77".into(), substation: "4-90".into(), access: Some(Access::Open), rank_granted: false });
-        f.feeding = Some(("6-900".into(), 1_000_000));
-        let st = withdraw_steps(&f, 100).unwrap();
-        assert_eq!(signs_words(&st), "allocation delete 1 · 1 signature");
-        assert_eq!(st[0].op, Op::AllocDelete { id: "6-900".into() });
-        f.agreements_error = Some("Agreements unavailable".into());
-        assert_eq!(withdraw_steps(&f, 100).unwrap_err(), "Agreements unavailable");
-        f.agreements_error = None;
-        f.agreements = vec![("11-82".into(), 2_591_949)];
-        assert_eq!(withdraw_steps(&f, 2_591_349).unwrap_err(), "rented by 1 buyer · until block 2,591,949");
-        assert!(withdraw_steps(&f, 2_591_950).is_ok(), "an ended agreement no longer holds it");
     }
 
     #[test]
@@ -3386,7 +2831,6 @@ mod tests {
         let me = "1-195";
         let k = |op: Op| op.signs_for(me, "0-1").map(|(v, o)| signer_key(v, &o));
         assert_eq!(k(Op::AllocCreate { source: "0-18".into(), mw: 1 }).as_deref(), Some("allocate@0-18"));
-        assert_eq!(k(Op::SubstationCreate).as_deref(), Some("sell@1-195"));
         assert_eq!(k(Op::Stake { guild: "0-18".into(), ualpha: 1 }).as_deref(), Some("stake@0-18"));
         assert_eq!(k(Op::GeneratorInfuse { struct_id: "5-12".into(), ualpha: 1 }).as_deref(), Some("infuse@5-12"));
         assert_eq!(k(Op::Kick { player: "1-9".into() }).as_deref(), Some("kick@0-1"));
@@ -3524,9 +2968,6 @@ mod tests {
         assert_eq!(row["value"], "85% → 90%");
         assert_eq!(row["warn"], true);
         assert!(used_row("x", &r, &after).get("warn").is_none());
-        assert_eq!(Access::parse("guild"), Some(Access::Guild));
-        assert_eq!(Access::parse(""), Some(Access::Open));
-        assert_eq!(Access::parse("closed"), None);
     }
 
     /// r24 C1: a send from a guild's vault is one `MsgVaultSend{ownerId:
@@ -3564,15 +3005,6 @@ mod tests {
         assert!(held_to_preview(&Map::new(), "guild_send@0-1", op, &none).is_err(), "nobody you hold: never signed");
     }
 
-    #[test]
-    fn provider_terms_take_a_day_at_least() {
-        let per_day = (86400.0 / crate::chain_clock::block_secs()).round() as u64;
-        let (cmin, cmax, dmin, dmax) = terms(1_000_000, 3 * per_day);
-        assert_eq!((cmin, cmax), (1_000_000, 1_000_000));
-        assert_eq!((dmin, dmax), (per_day, 3 * per_day));
-        let (_, _, dmin, dmax) = terms(2_000_000, 10);
-        assert_eq!((dmin, dmax), (per_day, per_day), "never under a day");
-    }
 
     // ── r24 C2 · Mint, C3 · Fund ──
 

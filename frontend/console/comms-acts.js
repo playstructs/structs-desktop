@@ -335,7 +335,7 @@
     return Shell.ticket({ title, rows, verb: 'INVITE', note: (pv.warnings || []).join(' · ') || null,
       sign: async () => { await S.guildApply({ guildId: ctx.guild_id, operator: ctx.player_id, action: 'invite', args: { player: pid }, preview: pv }); return { message: 'INVITED' }; } });
   };
-  /* ASK THE GUILD FOR POWER (/power): the Energy room's ask ticket (room-energy.js askGuild), on the same reads —
+  /* ASK THE GUILD FOR POWER (/power): the Energy room's ask ticket (rooms/energy-acts.js askGuild), on the same reads —
      mcp_power_ask_preview, then mcp_power_ask_send. A message to the guild's room, not a chain act. mw: what was typed. */
   ES.askPower = async mw0 => {
     let pv;

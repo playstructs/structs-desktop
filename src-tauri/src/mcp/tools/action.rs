@@ -94,13 +94,17 @@ pub async fn execute(
             Err(e) => crate::mcp::handler::fail(format!("agreement failed: {}", translate_error(&e))),
         },
         "substation" => action_substation(app_handle, &params.args).await,
+        "depot" => match crate::mcp::depots::for_agent(app_handle, &params.args).await {
+            Ok(v) => vec![Content::text(serde_json::to_string_pretty(&v).unwrap_or_default())],
+            Err(e) => crate::mcp::handler::fail(format!("depot failed: {e}")),
+        },
         "treasury" => action_treasury(app_handle, &params.args).await,
         "founder" => match crate::mcp::founders::op(&params.args).await {
             Ok(v) => vec![Content::text(serde_json::to_string_pretty(&v).unwrap_or_default())],
             Err(e) => crate::mcp::handler::fail(format!("founder failed: {e}")),
         },
         other => vec![Content::text(format!(
-            "Unknown action '{}'. Available: explore, mine, refine, build, activate, deactivate, attack, defend, move_fleet, transfer, deploy, raid, update_primary_reactor, rank_quote, rank_purchase, found_guild, founder, guild, treasury, provider, agreement, substation, resync",
+            "Unknown action '{}'. Available: explore, mine, refine, build, activate, deactivate, attack, defend, move_fleet, transfer, deploy, raid, update_primary_reactor, rank_quote, rank_purchase, found_guild, founder, guild, treasury, provider, agreement, substation, depot, resync",
             other
         ))],
     }

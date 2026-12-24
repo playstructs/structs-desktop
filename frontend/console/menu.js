@@ -27,9 +27,9 @@
     { id: 'command', label: 'COMMAND', subs: [['now', 'NOW'], ['away', 'SINCE YOU LEFT']] },
     { id: 'armada', label: 'ARMADA', subs: [['field', 'FIELD'], ['orders', 'ORDERS'], ['settings', 'SETTINGS'], ['behaviours', 'BEHAVIOURS']] },
     { id: 'war', label: 'WAR', subs: [['targets', 'TARGETS'], ['fights', 'FIGHTS']] },
-    { id: 'energy', label: 'ENERGY', subs: [['power', 'POWER'], ['outlook', 'OUTLOOK'], ['allocations', 'ALLOCATIONS'], ['stations', 'STATIONS'], ['market', 'MARKET'], ['offers', 'OFFERS']] },
-    { id: 'assets', label: 'ASSETS', subs: [['holdings', 'HOLDINGS'], ['ore', 'ORE'], ['send', 'SEND'], ['sweep', 'SWEEP'], ['history', 'HISTORY']] },
-    { id: 'guild', label: 'GUILD', subs: [['command', 'COMMAND'], ['members', 'MEMBERS'], ['access', 'ACCESS'], ['token', 'TOKEN'], ['diplomacy', 'DIPLOMACY'], ['inbox', 'INBOX']] },
+    { id: 'energy', label: 'ENERGY', subs: [['network', 'NETWORK'], ['capacity', 'CAPACITY'], ['stations', 'STATIONS'], ['market', 'MARKET']] },
+    { id: 'you', label: 'YOU', subs: [['balances', 'BALANCES'], ['send', 'SEND'], ['history', 'HISTORY']] },
+    { id: 'guild', label: 'GUILD', subs: [['rivalry', 'RIVALRY'], ['members', 'MEMBERS'], ['rights', 'RIGHTS'], ['bank', 'BANK'], ['depot', 'DEPOT'], ['run', 'RUN'], ['join', 'JOIN']] },
     { id: 'cluster', label: 'WORK', subs: [['proofs', 'PROOFS'], ['gpu', 'GPU'], ['running', 'RUNNING'], ['cluster', 'CLUSTER']] },
     { id: 'lab', label: 'INTEL', subs: [['stats', 'STATS'], ['telemetry', 'TELEMETRY'], ['grass', 'GRASS'], ['history', 'HISTORY']] },
     { id: 'sim', label: 'SIM', subs: [['challenges', 'CHALLENGES'], ['record', 'RECORD']] },
@@ -49,19 +49,19 @@
   /* Where a needs-you row is fixed. One table for the panel (needs.js) and the menu. */
   const NEED = {
     raid_on_us: 'war/fights', response: 'war/fights', unguarded: 'armada/orders/defend', raid_advise: 'war/fights',
-    agent: 'settings/status/agents', join: 'guild/members', dark: 'energy/stations', rally: 'guild/command', war_plan: 'guild/command',
-    invite: 'guild/inbox',
+    agent: 'settings/status/agents', join: 'guild/members', dark: 'energy/stations', rally: 'guild/rivalry', war_plan: 'guild/rivalry',
+    invite: 'guild/join',
   };
   const NEED_ROOM = { military: 'armada', industry: 'energy', galaxy: 'guild', system: 'settings', now: 'command' };
   /* E: where the needs a loss or a deadline raises are answered, where no ticket opens in place (the window over the game). */
   function needRouteE(row, args) {
     switch (row.kind) {
-      case 'rent_ending': return isId(args.agreement_id, 11) ? 'energy/offers/' + args.agreement_id : 'energy/offers';
-      case 'over_power': return 'energy/power/infuse';
+      case 'rent_ending': return isId(args.agreement_id, 11) ? 'energy/market/@' + args.agreement_id : 'energy/market/rented';
+      case 'over_power': return 'energy/capacity/infuse';
       case 'went_off': case 'cmd_ship_down': case 'structs_lost': case 'drained': return isId(args.planet_id, 2) ? (row.kind === 'structs_lost' || (row.kind === 'cmd_ship_down' && args.struct_id == null) ? 'map/' : 'lab/dossier/') + args.planet_id : 'armada';
-      case 'reactor_jailed': return isId(args.reactor_id, 3) ? 'energy/power/move/' + args.reactor_id + (isId(args.player, 1) ? '/' + args.player : '') : 'energy/power';
-      case 'chain_invite': return isId(args.guild_id, 0) ? 'guild/inbox/' + args.guild_id : 'guild/inbox';
-      case 'power_ask': return isId(args.substation_id, 4) ? 'energy/allocations/new/' + args.substation_id + (isId(args.player_id, 1) ? '?for=' + args.player_id : '') : 'energy/allocations/new';
+      case 'reactor_jailed': return isId(args.reactor_id, 3) ? 'energy/network/@' + args.reactor_id + '/move' : 'energy/network';
+      case 'chain_invite': return isId(args.guild_id, 0) ? 'guild/join/' + args.guild_id : 'guild/join';
+      case 'power_ask': return isId(args.substation_id, 4) ? 'energy/capacity/give/' + args.substation_id + (isId(args.player_id, 1) ? '?for=' + args.player_id : '') : 'energy/capacity/give';
       default: return null;
     }
   }
@@ -85,7 +85,7 @@
          for carried on the address (Energy reads ?need=<watts>&for=<player>). */
       if (dark.length === 1 && !sized && !dark[0].ours && isId(args.substation_id, 4)) {
         const need = Math.round(Number(args.need_share_mw) / 1000);
-        return 'energy/allocations/new/' + args.substation_id + '?' + (need > 0 ? 'need=' + need + '&' : '') + 'for=' + dark[0].id;
+        return 'energy/capacity/give/' + args.substation_id + '?' + (need > 0 ? 'need=' + need + '&' : '') + 'for=' + dark[0].id;
       }
       if (dark.length === 1 && !sized) return dark[0].ours ? 'armada/roster/' + dark[0].id : 'guild/members/@' + dark[0].id + '/guild';
       if (dark.length > 1 && !sized && dark.some(d => !d.ours) && isId(args.substation_id, 4)) return 'guild/members/station/' + args.substation_id;
@@ -97,16 +97,17 @@
 
   /* What an id names, and what can be done with it. Each verb is a route. */
   const KIND = {
-    0: ['Guild', id => [['Members', 'guild/members/' + id], ['Diplomacy', 'guild/diplomacy/' + id]]],
-    1: ['Player', id => [['Message', 'comms/dm/' + id, 'talk'], ['Send', 'assets/send/to/' + id], ['Awards', 'lab/dossier/' + id + '/awards'], ['Hulls', 'lab/dossier/' + id + '/hulls'], ['Versus', 'lab/dossier/' + id + '/versus']]],
+    0: ['Guild', id => [['Members', 'guild/members/' + id], ['Depot', 'guild/depot/' + id]]],
+    1: ['Player', id => [['Message', 'comms/dm/' + id, 'talk'], ['Send', 'you/send/to/' + id], ['Awards', 'lab/dossier/' + id + '/awards'], ['Hulls', 'lab/dossier/' + id + '/hulls'], ['Versus', 'lab/dossier/' + id + '/versus']]],
     2: ['Planet', id => [['Watch on the map', 'map/' + id], ['Messages', 'comms/object/' + id, 'talk'], ['Raid history', 'lab/history/raid/' + id]]],
     3: ['Reactor', () => []],
     4: ['Substation', id => [['Open in Energy', 'energy/stations/' + id]]],
     5: ['Struct', id => [['Power on or off', 'lab/dossier/' + id]]],
     6: ['Allocation', () => []],
     9: ['Fleet', id => [['Watch on the map', 'map/' + id], ['Messages', 'comms/object/' + id, 'talk']]],
-    10: ['Provider', id => [['Open the offer', 'energy/market/' + id]]],
-    11: ['Agreement', id => [['Open the agreement', 'energy/offers/' + id]]],
+    10: ['Provider', id => [['Open the offer', 'energy/market/@' + id]]],
+    12: ['Depot', id => [['Open the depot', 'guild/depot/0-' + id.slice(3)]]],
+    11: ['Agreement', id => [['Open the agreement', 'energy/market/@' + id]]],
   };
   /* An object's page. The address is the one the app accepts from every window (lab/dossier/<id>); the Console
      opens it in place over the room in front (shell.js rewrites it to #<room screen>/@<id>). */
@@ -174,74 +175,76 @@
     { name: 'Move the fleet', desc: 'Map ▸ Move fleet', route: 'armada/field', planet: 'map', keys: 'move fleet travel go destination', own: true },
     { name: 'Move a struct', desc: 'Your planet\'s map ▸ a struct ▸ Move', route: 'armada/field', planet: 'map', keys: 'move struct ambit deploy reposition', own: true },
     { name: 'Stealth', desc: 'Your planet\'s map ▸ a struct ▸ Stealth', route: 'armada/field', planet: 'map', keys: 'cloak hide uncloak stealth off', own: true },
-    { name: 'Sweep', desc: 'Assets ▸ Sweep', route: 'assets/sweep', area: 'assets', keys: 'collect gather alpha replicants' },
+    { name: 'Sweep', desc: 'You ▸ Balances ▸ Sweep', route: 'you/balances/sweep', area: 'you', keys: 'collect gather alpha replicants' },
     { name: 'Replicate', desc: 'Armada ▸ Behaviours ▸ Make more', route: 'armada/behaviours/more', keys: 'replicant new create grow' },
     { name: 'Contribute', desc: 'Work ▸ Cluster', route: 'cluster/cluster', keys: 'cluster in sync hash share work' },
     /* Power */
-    { name: 'Infuse', desc: 'Energy ▸ Power ▸ Infuse', route: 'energy/power/infuse', keys: 'infuse reactor stake fuel alpha' },
-    { name: 'Defuse', desc: 'Energy ▸ Power ▸ a reactor ▸ Defuse', route: 'energy/power', keys: 'defuse unstake reactor infusion back', own: true },
-    { name: 'Cancel a defusion', desc: 'Energy ▸ Power ▸ a reactor', route: 'energy/power', keys: 'cancel defusion defuse end reactor', own: true },
-    { name: 'Move an infusion', desc: 'Energy ▸ Power ▸ a reactor ▸ Move', route: 'energy/power', keys: 'move infusion migrate reactor', own: true },
-    { name: 'Restart a reactor', desc: 'Energy ▸ Power ▸ a reactor', route: 'energy/power', keys: 'restart reactor jailed', own: true },
-    { name: 'Add power', desc: 'Energy ▸ Allocations ▸ Allocate', route: 'energy/allocations/new', keys: 'add power allocate give feed', sub: 'dark' },
-    { name: 'End a rental', desc: 'Energy ▸ Offers ▸ the rental', route: 'energy/offers', keys: 'end rental cancel rent close agreement', own: true, sub: 'rentals' },
-    { name: 'Renew a rental', desc: 'Energy ▸ Offers ▸ the rental', route: 'energy/offers', keys: 'renew extend rental agreement', own: true, sub: 'rentals' },
-    { name: 'Rent more or less', desc: 'Energy ▸ Offers ▸ the rental ▸ Set power', route: 'energy/offers', keys: 'rent more less power increase decrease rental', own: true, sub: 'rentals' },
-    { name: 'Set an allocation\'s power', desc: 'Energy ▸ Allocations ▸ an allocation', route: 'energy/allocations', keys: 'set power resize change allocation', own: true },
-    { name: 'Connect an allocation', desc: 'Energy ▸ Allocations ▸ an allocation ▸ Move', route: 'energy/allocations', keys: 'connect feed station allocation move', own: true },
-    { name: 'Disconnect an allocation', desc: 'Energy ▸ Allocations ▸ an allocation', route: 'energy/allocations', keys: 'disconnect allocation', own: true },
-    { name: 'Hand over an allocation', desc: 'Energy ▸ Allocations ▸ an allocation', route: 'energy/allocations', keys: 'hand over transfer give allocation', own: true },
-    { name: 'End an allocation', desc: 'Energy ▸ Allocations ▸ an allocation ▸ Stop', route: 'energy/allocations', keys: 'end stop revoke delete remove allocation', own: true },
-    { name: 'Open a station', desc: 'Energy ▸ Stations ▸ New', route: 'energy/stations/new', keys: 'new station create build substation' },
+    { name: 'Infuse', desc: 'Energy ▸ Capacity ▸ Infuse', route: 'energy/capacity/infuse', keys: 'infuse reactor stake fuel alpha' },
+    { name: 'Defuse', desc: 'Energy ▸ Network ▸ a reactor ▸ Defuse', route: 'energy/network', keys: 'defuse unstake reactor infusion back', own: true },
+    { name: 'Cancel a defusion', desc: 'Energy ▸ Network ▸ a reactor', route: 'energy/network', keys: 'cancel defusion defuse end reactor', own: true },
+    { name: 'Move an infusion', desc: 'Energy ▸ Network ▸ a reactor ▸ Move', route: 'energy/network', keys: 'move infusion migrate reactor', own: true },
+    { name: 'Restart a reactor', desc: 'Energy ▸ Network ▸ a reactor', route: 'energy/network', keys: 'restart reactor jailed', own: true },
+    { name: 'Add power', desc: 'Energy ▸ Capacity ▸ Give to a station', route: 'energy/capacity/give', keys: 'add power allocate give feed', sub: 'dark' },
+    { name: 'End a rental', desc: 'Energy ▸ Market ▸ You rent', route: 'energy/market/rented', keys: 'end rental cancel rent close agreement', own: true, sub: 'rentals' },
+    { name: 'Renew a rental', desc: 'Energy ▸ Market ▸ You rent', route: 'energy/market/rented', keys: 'renew extend rental agreement', own: true, sub: 'rentals' },
+    { name: 'Rent more or less', desc: 'Energy ▸ Market ▸ You rent ▸ Set power', route: 'energy/market/rented', keys: 'rent more less power increase decrease rental', own: true, sub: 'rentals' },
+    { name: 'Set an allocation\'s power', desc: 'Energy ▸ Network ▸ an allocation', route: 'energy/network', keys: 'set power resize change allocation', own: true },
+    { name: 'Connect an allocation', desc: 'Energy ▸ Network ▸ an allocation ▸ Move', route: 'energy/network', keys: 'connect feed station allocation move', own: true },
+    { name: 'Disconnect an allocation', desc: 'Energy ▸ Network ▸ an allocation', route: 'energy/network', keys: 'disconnect allocation', own: true },
+    { name: 'Hand over an allocation', desc: 'Energy ▸ Network ▸ an allocation', route: 'energy/network', keys: 'hand over transfer give allocation', own: true },
+    { name: 'End an allocation', desc: 'Energy ▸ Network ▸ an allocation ▸ Stop', route: 'energy/network', keys: 'end stop revoke delete remove allocation', own: true },
+    { name: 'Build a station', desc: 'Energy ▸ Stations ▸ Build', route: 'energy/stations/build', keys: 'new station create build substation' },
     { name: 'Close a station', desc: 'Energy ▸ Stations ▸ a station ▸ Close', route: 'energy/stations', keys: 'close end delete remove station substation', own: true },
     { name: 'Rename a station', desc: 'Energy ▸ Stations ▸ a station', route: 'energy/stations', keys: 'rename name station picture', own: true },
-    { name: 'Station cap', desc: 'Energy ▸ Stations ▸ a station ▸ Cap', route: 'energy/stations', keys: 'cap limit connection connections station', own: true },
+    { name: 'Station cap', desc: 'Energy ▸ Stations ▸ a station ▸ Most each', route: 'energy/stations', keys: 'cap limit connection connections station', own: true },
     { name: 'Connect a player', desc: 'Energy ▸ Stations ▸ a station ▸ Players', route: 'energy/stations', keys: 'connect player join station', own: true },
     { name: 'Disconnect a player', desc: 'Energy ▸ Stations ▸ a station ▸ Players', route: 'energy/stations', keys: 'disconnect player leave station', own: true },
     { name: 'Move players', desc: 'Energy ▸ Stations ▸ a station ▸ Players', route: 'energy/stations', keys: 'move players migrate station', own: true },
     /* Market */
     { name: 'Rent power', desc: 'Energy ▸ Market', route: 'energy/market', keys: 'rent buy capacity offer' },
-    { name: 'Sell power', desc: 'Energy ▸ Market ▸ Sell', route: 'energy/market/sell', keys: 'sell offer provider spare' },
-    { name: 'End an offer', desc: 'Energy ▸ Offers ▸ your offer', route: 'energy/offers', keys: 'end close withdraw delete offer', own: true },
-    { name: 'Offer terms', desc: 'Energy ▸ Offers ▸ your offer', route: 'energy/offers', keys: 'offer terms size sizes minimum maximum term duration', own: true },
-    { name: 'Who may rent', desc: 'Energy ▸ Offers ▸ your offer', route: 'energy/offers', keys: 'who may rent guild only access offer open closed', own: true },
-    { name: 'Collect earnings', desc: 'Energy ▸ Offers ▸ your offer ▸ Collect', route: 'energy/offers', keys: 'collect earnings withdraw balance', own: true },
+    { name: 'Sell power', desc: 'Energy ▸ Market ▸ New offer', route: 'energy/market/new', keys: 'sell offer provider spare' },
+    { name: 'End an offer', desc: 'Energy ▸ Market ▸ You sell', route: 'energy/market/yours', keys: 'end close withdraw delete offer', own: true },
+    { name: 'Offer terms', desc: 'Energy ▸ Market ▸ You sell', route: 'energy/market/yours', keys: 'offer terms size sizes minimum maximum term duration', own: true },
+    { name: 'Who may rent', desc: 'Energy ▸ Market ▸ You sell', route: 'energy/market/yours', keys: 'who may rent guild only access offer open closed', own: true },
+    { name: 'Collect earnings', desc: 'Energy ▸ Market ▸ You sell ▸ Collect', route: 'energy/market/yours', keys: 'collect earnings withdraw balance', own: true },
     /* Holdings */
-    { name: 'Send', desc: 'Assets ▸ Send', route: 'assets/send', area: 'assets', keys: 'pay give alpha token' },
-    { name: 'Holdings', desc: 'Assets', route: 'assets', area: 'assets', keys: 'alpha ore tokens balance vault what i hold' },
-    { name: 'Send from the treasury', desc: 'Guild ▸ Token ▸ Send', route: 'guild/token/send', keys: 'pay from treasury vault guild send' },
-    { name: 'Buy guild tokens', desc: 'Guild ▸ Token ▸ Buy', route: 'guild/token/buy', keys: 'mint buy tokens token bank' },
-    { name: 'Redeem guild tokens', desc: 'Guild ▸ Token ▸ Bank ▸ Redeem', route: 'guild/token/bank', keys: 'redeem sell tokens cash out' },
-    { name: 'Convert tokens', desc: 'Guild ▸ Token ▸ Bank', route: 'guild/token/bank', keys: 'convert tokens token' },
-    { name: 'Seize tokens', desc: 'Guild ▸ Token ▸ Seize', route: 'guild/token', keys: 'seize confiscate burn', own: true },
+    { name: 'Send', desc: 'You ▸ Send', route: 'you/send', area: 'you', keys: 'pay give alpha token' },
+    { name: 'Balances', desc: 'You ▸ Balances', route: 'you/balances', area: 'you', keys: 'alpha ore tokens balance vault what i hold' },
+    { name: 'Send from the treasury', desc: 'Guild ▸ Bank ▸ Send', route: 'guild/bank/send', keys: 'pay from treasury vault guild send' },
+    { name: 'Buy guild tokens', desc: 'Guild ▸ Bank ▸ Buy', route: 'guild/bank/buy', keys: 'mint buy tokens token bank' },
+    { name: 'Redeem guild tokens', desc: 'Guild ▸ Bank ▸ Redeem', route: 'guild/bank', keys: 'redeem sell tokens cash out' },
+    { name: 'Convert tokens', desc: 'Guild ▸ Bank', route: 'guild/bank', keys: 'convert tokens token' },
+    { name: 'Seize tokens', desc: 'Guild ▸ Bank ▸ Seize', route: 'guild/bank', keys: 'seize confiscate burn', own: true },
     /* Guild */
-    { name: 'Rally the guild', desc: 'Guild ▸ Command', route: 'guild/command', keys: 'rally call help defend' },
-    { name: 'War plan', desc: 'Guild ▸ Command ▸ War plan', route: 'guild/command', keys: 'war plan adopt', own: true },
-    { name: 'Found a guild', desc: 'Guild ▸ Command ▸ Found', route: 'guild/command/found', keys: 'found create new guild' },
-    { name: 'Rename the guild', desc: 'Guild ▸ Settings ▸ Identity', route: 'guild/command/settings/identity', keys: 'rename name guild emblem logo picture server endpoint' },
-    { name: 'Change the owner', desc: 'Guild ▸ Settings ▸ Owner', route: 'guild/command/settings/owner', keys: 'owner hand over guild change' },
-    { name: 'Primary reactor', desc: 'Guild ▸ Settings ▸ Money', route: 'guild/command/settings/money', keys: 'primary reactor guild' },
-    { name: 'Price a rank', desc: 'Guild ▸ Settings ▸ Money ▸ Rank price', route: 'guild/command/settings/money', keys: 'price rank sale sell rank', own: true },
-    { name: 'Token fees', desc: 'Guild ▸ Settings ▸ Money ▸ Fees', route: 'guild/command/settings/money', keys: 'token fee fees bank', own: true },
-    { name: 'Entry station', desc: 'Guild ▸ Settings ▸ Joining', route: 'guild/command/settings/joining', keys: 'entry station substation' },
-    { name: 'Entry rank', desc: 'Guild ▸ Settings ▸ Joining', route: 'guild/command/settings/joining', keys: 'entry rank', own: true },
-    { name: 'Infusion to join', desc: 'Guild ▸ Settings ▸ Joining', route: 'guild/command/settings/joining', keys: 'join minimum infusion invites skip requests skip policy', own: true },
+    { name: 'Buy a ship', desc: 'Guild ▸ Depot', route: 'guild/depot', keys: 'buy ship depot fleet starfighter tank' },
+    { name: 'Sell a ship', desc: 'Guild ▸ Depot', route: 'guild/depot', keys: 'sell ship depot stock', own: true },
+    { name: 'Rally the guild', desc: 'Guild ▸ Rivalry', route: 'guild/rivalry', keys: 'rally call help defend' },
+    { name: 'War plan', desc: 'Guild ▸ Rivalry ▸ War plan', route: 'guild/command/plan', keys: 'war plan adopt', own: true },
+    { name: 'Found a guild', desc: 'Guild ▸ Run ▸ Found', route: 'guild/run/found', keys: 'found create new guild' },
+    { name: 'Rename the guild', desc: 'Guild ▸ Run ▸ Identity', route: 'guild/run/mine/identity', keys: 'rename name guild emblem logo picture server endpoint' },
+    { name: 'Change the owner', desc: 'Guild ▸ Run ▸ Owner', route: 'guild/run/mine/owner', keys: 'owner hand over guild change' },
+    { name: 'Primary reactor', desc: 'Guild ▸ Run ▸ Money', route: 'guild/run/mine/money', keys: 'primary reactor guild' },
+    { name: 'Price a rank', desc: 'Guild ▸ Run ▸ Money ▸ Rank price', route: 'guild/run/mine/money', keys: 'price rank sale sell rank', own: true },
+    { name: 'Token fees', desc: 'Guild ▸ Run ▸ Money ▸ Fees', route: 'guild/run/mine/money', keys: 'token fee fees bank', own: true },
+    { name: 'Entry station', desc: 'Guild ▸ Run ▸ Joining', route: 'guild/run/mine/joining', keys: 'entry station substation' },
+    { name: 'Entry rank', desc: 'Guild ▸ Run ▸ Joining', route: 'guild/run/mine/joining', keys: 'entry rank', own: true },
+    { name: 'Infusion to join', desc: 'Guild ▸ Run ▸ Joining', route: 'guild/run/mine/joining', keys: 'join minimum infusion invites skip requests skip policy', own: true },
     { name: 'Set a rank', desc: 'Guild ▸ Members ▸ a member', route: 'guild/members', keys: 'rank promote demote', own: true },
-    { name: 'Access', desc: 'Guild ▸ Access', route: 'guild/access', keys: 'access rights permission permissions set grant let take back rank rights' },
+    { name: 'Rights', desc: 'Guild ▸ Rights', route: 'guild/rights', keys: 'access rights permission permissions set grant let take back rank rights' },
     /* Joining */
     { name: 'Invite a player', desc: 'Guild ▸ Members ▸ Invite', route: 'guild/members/invite', keys: 'invite recruit' },
     { name: 'Withdraw an invitation', desc: 'Guild ▸ Members ▸ Invite', route: 'guild/members/invite', keys: 'withdraw invite revoke invitation', own: true },
     { name: 'Approve who asks', desc: 'Guild ▸ Members ▸ Admit', route: 'guild/members/admit', keys: 'approve admit requests let in' },
     { name: 'Turn away who asks', desc: 'Guild ▸ Members ▸ Admit', route: 'guild/members/admit', keys: 'deny turn away reject requests', own: true },
     { name: 'Remove a member', desc: 'Guild ▸ Members ▸ a member', route: 'guild/members', keys: 'remove member kick', own: true },
-    { name: 'Accept an invitation', desc: 'Guild ▸ Inbox', route: 'guild/inbox', keys: 'accept join invitation invited', own: true, sub: 'invites' },
-    { name: 'Decline an invitation', desc: 'Guild ▸ Inbox', route: 'guild/inbox', keys: 'decline refuse invite invitation', own: true, sub: 'invites' },
-    { name: 'Withdraw a request', desc: 'Guild ▸ Inbox', route: 'guild/inbox', keys: 'withdraw request', own: true },
-    { name: 'Ask to join a guild', desc: 'Guild ▸ Diplomacy ▸ a guild', route: 'guild/diplomacy', keys: 'ask join request', own: true },
-    { name: 'Join a guild', desc: 'Guild ▸ Diplomacy ▸ a guild', route: 'guild/diplomacy', keys: 'join', own: true },
-    { name: 'Buy in', desc: 'Guild ▸ Diplomacy ▸ a guild selling a rank', route: 'guild/diplomacy', keys: 'buy in join rank', own: true },
-    { name: 'Buy a rank', desc: 'Guild ▸ Token', route: 'guild/token', keys: 'buy rank', own: true },
-    { name: 'Join by code', desc: 'Guild ▸ Inbox ▸ Code', route: 'guild/inbox/code', keys: 'join by code sign up proxy' },
+    { name: 'Accept an invitation', desc: 'Guild ▸ Join', route: 'guild/join', keys: 'accept join invitation invited', own: true, sub: 'invites' },
+    { name: 'Decline an invitation', desc: 'Guild ▸ Join', route: 'guild/join', keys: 'decline refuse invite invitation', own: true, sub: 'invites' },
+    { name: 'Withdraw a request', desc: 'Guild ▸ Join', route: 'guild/join', keys: 'withdraw request', own: true },
+    { name: 'Ask to join a guild', desc: 'Guild ▸ Join ▸ a guild', route: 'guild/join', keys: 'ask join request', own: true },
+    { name: 'Join a guild', desc: 'Guild ▸ Join ▸ a guild', route: 'guild/join', keys: 'join', own: true },
+    { name: 'Buy in', desc: 'Guild ▸ Join ▸ a guild selling a rank', route: 'guild/join', keys: 'buy in join rank', own: true },
+    { name: 'Buy a rank', desc: 'Guild ▸ Bank', route: 'guild/bank', keys: 'buy rank', own: true },
+    { name: 'Join by code', desc: 'Guild ▸ Join ▸ Code', route: 'guild/join/code', keys: 'join by code sign up proxy' },
     /* You */
     { name: 'Rename yourself', desc: 'Your page ▸ Identity', route: 'lab/dossier', keys: 'rename name portrait picture avatar appearance layers identity', own: true },
     { name: 'Devices', desc: 'System ▸ Accounts', route: 'settings/accounts', keys: 'device devices account accounts address wallet register link revoke remove primary main rights' },
@@ -264,8 +267,8 @@
     if (v.sub && v.sub !== 'dark' && typeof data.eRead === 'function') data.eRead(v.sub);
     const list = Array.isArray(E[v.sub]) ? E[v.sub] : [];
     if (v.sub === 'dark') return needRows(data.needs).filter(r => r.kind === 'dark').slice(0, 3).map(r => ({ name: K.places.words(said(r.title)) || 'A station', desc: K.places.words(said(r.reason)), route: needRoute(r) }));
-    if (v.sub === 'rentals') return list.slice(0, 3).map(a => ({ name: [a.id, said(a.counterparty_name) || said(a.counterparty), a.capacity != null ? K.watts(Number(a.capacity)).textContent : ''].filter(Boolean).join(' · '), desc: a.blocks_remaining != null ? Math.round(Number(a.blocks_remaining)).toLocaleString('en-US') + ' blocks left' : '', route: 'energy/offers/' + a.id }));
-    if (v.sub === 'invites') return list.slice(0, 3).map(i => ({ name: (said(i.guild_name) || i.guild_id) + (said(i.from_name) || said(i.proposer) ? ' · from ' + (said(i.from_name) || said(i.proposer)) : ''), desc: i.guild_id, route: 'guild/inbox/' + i.guild_id }));
+    if (v.sub === 'rentals') return list.slice(0, 3).map(a => ({ name: [a.id, said(a.counterparty_name) || said(a.counterparty), a.capacity != null ? K.watts(Number(a.capacity)).textContent : ''].filter(Boolean).join(' · '), desc: a.blocks_remaining != null ? Math.round(Number(a.blocks_remaining)).toLocaleString('en-US') + ' blocks left' : '', route: 'energy/market/@' + a.id }));
+    if (v.sub === 'invites') return list.slice(0, 3).map(i => ({ name: (said(i.guild_name) || i.guild_id) + (said(i.from_name) || said(i.proposer) ? ' · from ' + (said(i.from_name) || said(i.proposer)) : ''), desc: i.guild_id, route: 'guild/join/' + i.guild_id }));
     return [];
   }
   /* The ACTS rows for what was typed: each verb whose words begin with what was typed, then the things it acts on. */
@@ -586,8 +589,8 @@
       /* "Hold all Orders" opens the panel with the keys on the act itself. */
       if (r.act === 'needs' && env.needs) return r.hold && env.holdAll ? env.holdAll() : env.needs();
       if (r.via === 'talk' && env.talk) return env.talk(r.route.split('/').pop());
-      /* C3: Send to a player opens the send ticket over the room shown (room-guild.js); the route stands where there is none. */
-      const to = /^assets\/send\/to\/(1-\d{1,9})$/.exec(r.route || ''); if (to && typeof window.ConsoleSendTicket === 'function') return window.ConsoleSendTicket(to[1], String((shown.slice(0, i).reverse().find(x => !x.indent && x.route === 'lab/dossier/' + to[1]) || {}).name || '').replace(/\s*1-\d+$/, '') || null);
+      /* C3: Send to a player opens the send ticket over the room shown (comms-acts.js); the route stands where there is none. */
+      const to = /^you\/send\/to\/(1-\d{1,9})$/.exec(r.route || ''); if (to && typeof window.ConsoleSendTicket === 'function') return window.ConsoleSendTicket(to[1], String((shown.slice(0, i).reverse().find(x => !x.indent && x.route === 'lab/dossier/' + to[1]) || {}).name || '').replace(/\s*1-\d+$/, '') || null);
       if (r.route && env.go) env.go(r.route);
     }
     const part = (read, put) => Promise.resolve().then(read).then(v => { if (live()) { put(v); paint(); } }).catch(() => { /* a part that cannot be read is left out */ });

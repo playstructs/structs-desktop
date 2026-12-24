@@ -893,16 +893,6 @@
     commsHistory:(guildId,roomId,expectedActor,beforeEvent,cursor)=>read('matrix_backfill',{guildId,roomId,expectedActor,beforeEvent,cursor,limit:40}),
     commsTimeline: (guildId,roomId) => read('matrix_timeline',{guildId,roomId,limit:60}),
     energyMarket: () => read('terminal_market'),
-    async sellEnergy(plan,current){
-      try{
-        if(!Number.isSafeInteger(plan.powerMw)||plan.powerMw<1e6||!Number.isSafeInteger(plan.rate)||plan.rate<1||!Number.isSafeInteger(plan.maxDays)||plan.maxDays<1)throw Error('Invalid selling terms.');
-        const fresh=await this.energy();if(!plan.player||fresh?.player_id!==plan.player)throw Error('Account changed.');
-        if((fresh.selling?.provider_id||null)!==plan.provider||(fresh.selling?.substation_id||null)!==plan.substation||(fresh.selling?.offered_mw??null)!==plan.offered)throw Error('Selling setup changed. Review again.');
-        if(!current())throw Error('Selling review closed.');
-      }catch(error){error.beforeSubmission=true;throw error;}
-      const result=await read('mcp_energy_sell',{powerMw:plan.powerMw,rate:plan.rate,maxDays:plan.maxDays,...(plan.access?{access:plan.access}:{})});
-      if(result?.ok!==true)throw Error('Native selling acknowledgement unavailable.');return result;
-    },
     contributionEstimate:(substationId,changeMw,targetShareMw)=>read('terminal_contribution_estimate',{substationId,changeMw,targetShareMw}),
     energySubstations:()=>read('terminal_substations'),
     previewSubstation:plan=>read('terminal_substation_preview',{substationId:plan.station,action:'connection_max',args:{value:plan.value}}),
@@ -1272,6 +1262,11 @@
     ownerPreview: (guild,player,holder,stay) => read('mcp_owner_preview',{guild,player,holder,stay}),
     ownerSign: ({guild,player,holder,stay,typed,reviewed}) => read('mcp_owner_sign',{guild,player,holder,stay,typed,reviewed}),
     guildInbox: () => read('terminal_guild_inbox'),
+    /* Fleet Depots: every guild's, one of them with what a player of yours could buy and sell there, and one act: a preview, then exactly that. */
+    depots: () => read('mcp_depots'),
+    depot: (depot,player) => read('mcp_depot',{depot,...(player?{player}:{})}),
+    depotPreview: (op,args) => read('mcp_depot_preview',{op,args}),
+    depotAct: (op,args,reviewed) => read('mcp_depot_act',{op,args,reviewed}),
     guildEntry: guildId => read('terminal_guild_door',{guildId}),
     guildMembership: guildId => read('terminal_guild_membership',{guildId}),
     guildPreview: (guildId,action,args,signer=null) => read('terminal_guild_admin_preview',{guildId,action,args,...(signer?{signer}:{})}),

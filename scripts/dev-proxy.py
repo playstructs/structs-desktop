@@ -41,6 +41,7 @@ READS = {
 alpha_days alpha_stores chain_pace access access_player access_preview access_station agent_tasks allocation_preview allocations
 armada_structs assignment_trace behaviour_from_layout behaviour_preview board_prices build_preview callsign_get
 chain_act_preview chronicle collect_retained_preview config_bundle contest devices diplomacy doctrine doctrine_by_us
+depot depot_preview depots
 doctrine_decisions doctrine_fights doctrine_pick_replay doctrine_replay doctrine_versions energy feed_lines founders
 game_stats_snapshot grass_history grass_pulse grass_recent grid grid_preview grid_station grid_stations guard_web
 guild_command guild_raiders harm health held_guilds hits_us in_reach infusion_preview infusions inventory

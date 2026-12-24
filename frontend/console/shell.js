@@ -18,9 +18,9 @@
   const K = window.Kit, S = window.ConsoleServices;
   const rooms = new Map();
   /* The rail, in order. `id` is the route root; the rest is the name drawn. */
-  const RAIL = [['command', 'COMMAND'], ['armada', 'ARMADA'], ['war', 'WAR'], ['energy', 'ENERGY'], ['assets', 'ASSETS'], ['guild', 'GUILD'], ['cluster', 'WORK'], ['lab', 'INTEL'], ['sim', 'SIM'], ['settings', 'SYSTEM']];
+  const RAIL = [['command', 'COMMAND'], ['armada', 'ARMADA'], ['war', 'WAR'], ['energy', 'ENERGY'], ['guild', 'GUILD'], ['cluster', 'WORK'], ['lab', 'INTEL'], ['sim', 'SIM'], ['settings', 'SYSTEM']];
   /* An area drawn on the rail only once its file has registered it. */
-  const OPTIONAL = new Set(['command', 'war', 'assets']);
+  const OPTIONAL = new Set(['command', 'war']);
   /* The room a window opens on when nothing says which: Command where it is loaded. */
   const firstRoom = () => (rooms.has('command') ? 'command' : rooms.has('armada') ? 'armada' : rooms.keys().next().value);
   const railNow = () => RAIL.filter(r => !OPTIONAL.has(r[0]) || rooms.has(r[0]));
@@ -207,7 +207,7 @@
   }
   /* Every stored choice is on <html> before the first paint. */
   try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(PREF)) pref(k.slice(PREF.length), JSON.parse(localStorage.getItem(k))); } } catch (e) { /* none stored */ }
-  const RAIL_ICON = { command: 'cmd-post', assets: 'send-alpha', armada: 'fleet-tile', war: 'raid', energy: 'transfers', guild: 'guild', cluster: 'refine', lab: 'detected', settings: 'computer' };
+  const RAIL_ICON = { command: 'cmd-post', armada: 'fleet-tile', war: 'raid', energy: 'transfers', guild: 'guild', cluster: 'refine', lab: 'detected', settings: 'computer' };
   /* A player's own picture, when they set one: fetched by the app (never by the page) and only ever drawn
      from the data URL it hands back. Anything else leaves the generated portrait in place. */
   async function ownPicture(url, face, portrait) {
@@ -245,15 +245,15 @@
     me = Object.assign({}, me, { name: name || null, guild_id: guildId || null });
     /* Two links side by side in one box: the portrait (your dossier) and, on its corner, the guild's mark. */
     const face = K.el('div', 'sx-who-face'), you = K.el('a', 'sx-who-you');
-    you.href = '#'; you.setAttribute('role', 'button'); you.setAttribute('aria-label', 'You: ' + (me.name || me.player_id));
-    you.addEventListener('click', e => { e.preventDefault(); Shell.dossier(me.player_id); });
+    you.href = '#you/balances'; you.setAttribute('aria-label', 'You: ' + (me.name || me.player_id) + '. Balances, send and history');
     const portrait = K.pp(attrs, 56); you.append(portrait); face.append(you); ownPicture(picture, face, portrait);
     if (guild && typeof guild.image === 'string' && guild.image.startsWith('data:image/')) {
       const g = K.el('a', 'sx-who-guild'); g.href = '#guild'; g.setAttribute('aria-label', 'Guild: ' + (guild.name || me.guild_id));
       const img = document.createElement('img'); img.alt = ''; img.src = guild.image;
       g.append(img); face.append(g);
     }
-    const text = K.col(K.el('span', 'sui-text-label el', K.up(me.name || me.player_id)), K.el('span', 'sui-text-label sui-text-hint sx-who-guildname', K.up((guild && guild.name) || me.guild_id || '')));
+    const mine = K.el('a', 'sui-text-label el', K.up(me.name || me.player_id)); mine.href = '#'; mine.setAttribute('role', 'button'); mine.setAttribute('aria-label', 'Your own page'); mine.addEventListener('click', e => { e.preventDefault(); Shell.dossier(me.player_id); });
+    const text = K.col(mine, K.el('span', 'sui-text-label sui-text-hint sx-who-guildname', K.up((guild && guild.name) || me.guild_id || '')));
     text.classList.add('sx-flush');
     host.replaceChildren(face, text);
   }
@@ -307,19 +307,18 @@
     parts = warParts(parts);
     if (!parts.length) parts = [localStorage.getItem('structs.console.last-room') || firstRoom()];
     if (ALIAS[parts[0]]) parts = ALIAS[parts[0]].concat(parts.slice(1));
-    /* Holdings and Send moved out of Energy: the old address opens the same screen in Assets. */
-    if (parts[0] === 'energy' && parts[1] === 'vault' && rooms.has('assets')) {
-      parts = parts[2] === 'to' && parts[3] ? ['assets', 'send', 'to', parts[3]] : ['assets'];
+    /* Holdings, Send and History were Assets, and before that Energy's vault: the old addresses open them in You. */
+    if (parts[0] === 'energy' && parts[1] === 'vault') parts = parts[2] === 'to' && parts[3] ? ['assets', 'send', 'to', parts[3]] : ['assets'];
+    if (parts[0] === 'assets' && rooms.has('you')) {
+      const p = parts.slice(1); parts = p[0] === 'ore' ? ['armada', 'field', 'by', 'ore'] : p[0] === 'send' || p[0] === 'history' ? ['you'].concat(p) : p[0] === 'sweep' ? ['you', 'balances', 'sweep'] : ['you', 'balances'];
       try { history.replaceState(history.state, '', '#' + parts.map(encodeURIComponent).join('/') + objTail); } catch (e) { /* the route still draws */ }
     }
-    /* …and until the Assets area is in this build, its address opens the Vault tab that still holds them. */
-    if (parts[0] === 'assets' && !rooms.has('assets') && rooms.has('energy')) parts = parts[1] === 'send' && parts[2] === 'to' && parts[3] ? ['energy', 'vault', 'to', parts[3]] : ['energy', 'vault'];
     if (!rooms.has(parts[0])) {
       /* A root that is no room (a route kept from a room that has since left) opens the default room, and the
          address says so: the app reads this window's route back when it saves a layout. */
       const was = parts[0];
       parts = [firstRoom()];
-      if (!RAIL.some(r => r[0] === was) && !['comms', 'map'].includes(was)) { try { history.replaceState(history.state, '', '#' + parts[0] + objTail); } catch (e) { /* the route still draws */ } }
+      if (!RAIL.some(r => r[0] === was) && !['comms', 'map', 'you'].includes(was)) { try { history.replaceState(history.state, '', '#' + parts[0] + objTail); } catch (e) { /* the route still draws */ } }
     }
     return parts;
   }
@@ -364,7 +363,7 @@
      Shell.open(id, tab) pushes the page; the crumbs are kept in history.state. A kind's page is supplied by
      Obj.register(prefix, {tabs, render(ctx, id, tab)}). The old Intel ▸ Dossier addresses are rewritten once. */
   const OBJ_ID = /^\d{1,2}-\d{1,9}$/;
-  const OBJ_KIND = { 0: 'guild', 1: 'player', 2: 'planet', 3: 'reactor', 4: 'substation', 5: 'struct', 6: 'allocation', 7: 'infusion', 8: 'address', 9: 'fleet', 10: 'provider', 11: 'agreement', 12: 'permission' };
+  const OBJ_KIND = { 0: 'guild', 1: 'player', 2: 'planet', 3: 'reactor', 4: 'substation', 5: 'struct', 6: 'allocation', 7: 'infusion', 8: 'address', 9: 'fleet', 10: 'provider', 11: 'agreement', 12: 'depot' };
   const objKinds = new Map();
   const objNames = new Map();
   let objTail = '';
@@ -428,7 +427,7 @@
   const markInside = () => { insideAt = Date.now(); };
   document.addEventListener('click', markInside, true);
   const inside = () => Date.now() - insideAt < 1500;
-  const HOME_OF_KIND = { 2: '#armada', 5: '#armada', 9: '#armada', 3: '#energy/power', 7: '#energy/power', 4: '#energy/stations', 6: '#energy/allocations', 10: '#energy/market', 11: '#energy/offers', 8: '#settings/accounts' };
+  const HOME_OF_KIND = { 2: '#armada', 5: '#armada', 9: '#armada', 3: '#energy/network', 7: '#energy/network', 4: '#energy/stations', 6: '#energy/network', 10: '#energy/market', 11: '#energy/market', 8: '#settings/accounts', 12: '#guild/depot' };
   /* Only a room this window has; else the room last shown. */
   const homeOr = h => { const r = String(h || '').replace(/^#/, '').split('/')[0]; return rooms.has(ALIAS[r] ? ALIAS[r][0] : r) ? h : lastBase(); };
   const recordOf = async id => { const a = await S.objectRecords([id]), r = ((a && a.records) || []).find(x => x && x.id === id); return r && r.record && !r.error ? r.record : null; };
@@ -445,14 +444,14 @@
   }
   async function guildHome(id) {
     const me = await Promise.resolve().then(() => S.accountContext()).catch(() => null);
-    return me && me.guild_id === id ? '#guild' : '#guild/diplomacy';
+    return me && me.guild_id === id ? '#guild/rivalry' : '#guild/join';
   }
   /* The home room of an object: a string now, or a promise of one (a player's and a guild's need a read). */
   function homeOf(id) {
     if (id === 'me') return '#armada/field';
     const m = /^(\d{1,2})-\d{1,9}$/.exec(String(id || '')), k = m ? Number(m[1]) : -1;
     if (k === 1) return { wait: playerHome(id), now: '#war/targets' };
-    if (k === 0) return { wait: guildHome(id), now: '#guild/diplomacy' };
+    if (k === 0) return { wait: guildHome(id), now: '#guild/rivalry' };
     return HOME_OF_KIND[k] || lastBase();
   }
   let homePending = '';
@@ -947,6 +946,7 @@
         render(fit, close) {
           const status = K.col();
           const go = K.btn(opts.verb || 'SIGN', opts.tone === 'destructive' ? 'destructive' : 'primary', async () => {
+            sending = true;
             K.disable(go, true);
             status.replaceChildren(K.loading('SENDING'));
             try {
@@ -967,9 +967,16 @@
             } catch (e) {
               status.replaceChildren(K.failed(e));
               say(String(opts.label || opts.title || '') + ' refused: ' + String((e && e.message) || e));
+              sending = false;
               K.disable(go, false);
+              judge();
             }
           });
+          /* opts.why(): why what is in the ticket cannot be signed (words, or true when the ticket already says it); null when
+             it can. The verb is off while there is a reason, so it never signs anything but what is on show. */
+          const why = K.L('', 'warning'); why.classList.add('sx-ticket-why'); why.hidden = true;
+          let sending = false;
+          const judge = () => { if (sending || typeof opts.why !== 'function') return; let q = null; try { q = opts.why(); } catch (e) { q = true; } const t = typeof q === 'string' ? q : ''; K.disable(go, !!q); why.hidden = !t; if (why.textContent !== K.up(t)) why.textContent = K.up(t); };
           /* opts.verbOf(): the commit's words read again on every input and change in the ticket (the plan on the
              commit follows the fields: SEND 5 ALPHA TO TERN). */
           if (typeof opts.verbOf === 'function') {
@@ -1010,7 +1017,12 @@
             return;
           }
           const cancel = K.link(opts.cancel || 'CANCEL', close);
-          fit.append(...(lead ? [lead] : []), card, status, K.sp(), K.row(cancel, K.sp(), go));
+          /* Taller than the window: its last lines are under the fold, and it says so until they are reached. */
+          const more = K.L('', 'hint'); more.classList.add('sx-ticket-why'); more.hidden = true;
+          fit.append(...(lead ? [lead] : []), card, more, status, why, K.sp(), K.row(cancel, K.sp(), go));
+          const long = card.querySelector('.sui-data-card-body'), under = () => { if (long) more.hidden = !(long.scrollHeight - long.clientHeight - long.scrollTop > 8); more.textContent = more.hidden ? '' : 'MORE BELOW'; };
+          if (long && typeof ResizeObserver === 'function') { long.addEventListener('scroll', under, { passive: true }); const seen = new ResizeObserver(under); seen.observe(long); for (const x of long.querySelectorAll('.sx-ticket-value, .sx-ticket-full')) seen.observe(x); }
+          if (typeof opts.why === 'function') { fit.addEventListener('input', judge); fit.addEventListener('change', judge); if (typeof MutationObserver === 'function') new MutationObserver(judge).observe(card, { subtree: true, childList: true, characterData: true }); judge(); }
           /* The keys never start on the act that signs: they start in the ticket's first field, else on CANCEL
              (Enter there puts the ticket away; the verb is a deliberate Tab on). */
           const field = (lead && lead.querySelector('input:not([type="hidden"]), select, textarea')) || card.querySelector('input:not([type="hidden"]), select, textarea');
@@ -1089,7 +1101,8 @@
           directory: true,
           inside: true,
           talk: id => Shell.talk(id),
-          rooms: () => railNow().map(([id, label]) => { const def = rooms.get(id); return def ? { id, label, about: def.about, subs: def.subs || [] } : null; }).filter(Boolean),
+          /* You opens from your portrait, not the rail; Find offers its screens all the same. */
+          rooms: () => railNow().flatMap(r => (r[0] === 'energy' ? [r, ['you', 'YOU']] : [r])).map(([id, label]) => { const def = rooms.get(id); return def ? { id, label, about: def.about, subs: def.subs || [] } : null; }).filter(Boolean),
           /* What only this window can do from the menu: the text size. */
           text: { now: () => textSize(), sizes: TEXT_SIZES, set: v => { textSize(v); say('Text size ' + v); } },
           counts: () => state.counts,

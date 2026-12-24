@@ -1748,11 +1748,6 @@ pub async fn execute(
                         "tx: type_url required (e.g. \"/structs.structs.MsgFleetMove\"), plus msg{...}.".to_string(),
                     )];
                 };
-                // Live on chain since v0.24; nothing here checks, prices or
-                // shows a depot trade yet, so none is signed blind.
-                if is_depot_msg(tu) {
-                    return crate::mcp::handler::fail("tx: Fleet Depots are live on the chain, but this app does not trade there yet. Nothing was signed.".to_string());
-                }
                 (tu.to_string(), params.args.get("msg").cloned().unwrap_or_else(|| json!({})))
             } else {
                 // v0.22 sends are vault→vault by owner id: a recipient given as
@@ -1802,11 +1797,6 @@ pub async fn execute(
             other
         ))],
     }
-}
-
-/// A Fleet Depot message, by its type name.
-fn is_depot_msg(type_url: &str) -> bool {
-    type_url.rsplit(['.', '/']).next().is_some_and(|n| n.starts_with("Msg") && n.contains("FleetDepot"))
 }
 
 /// Map an ambit name to its chain `ambit` enum int (proto keys.ts):

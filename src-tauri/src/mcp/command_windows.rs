@@ -18,7 +18,7 @@ use serde_json::{json, Value};
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 pub const CONSOLE_LABEL: &str = "console";
-pub const CONSOLE_WORKSPACES: &[&str] = &["command","armada","war","energy","assets","guild","comms","lab","cluster","spectator","settings"];
+pub const CONSOLE_WORKSPACES: &[&str] = &["command","armada","war","energy","assets","you","guild","comms","lab","cluster","spectator","settings"];
 /// Rooms the Console no longer has. A route into one, a window of one
 /// remembered from an older version, or a saved layout that placed one opens
 /// the Console at its default room instead.
@@ -351,7 +351,19 @@ fn desktop_route(route: &str) -> bool {
                 id(station, "4") && query.is_none_or(add_power_query)
             }
             ["grid", "guild", guild] => id(guild, "0"),
-            // Where power goes, and the stations it goes to (console/energy-grid.js).
+            // Today's screens (console/rooms/energy.js, capacity.js, stations.js, market.js).
+            ["network"] | ["capacity"] | ["capacity", "rent" | "infuse" | "ask" | "give" | "sell"] | ["stations", "build"] | ["market", "rented" | "yours" | "new"] => true,
+            ["network", "if", loss] => ["0", "3", "4", "5", "6"].iter().any(|k| id(loss, k)),
+            ["capacity", "infuse", alpha] => !alpha.is_empty() && alpha.len() <= 15 && alpha.bytes().all(|b| b.is_ascii_digit()),
+            ["capacity", "rent", offer] => id(offer, "10"),
+            ["capacity", "give", station] => {
+                let (station, query) = station.split_once('?').map_or((*station, None), |(s, q)| (s, Some(q)));
+                id(station, "4") && query.is_none_or(add_power_query)
+            }
+            ["capacity", "day", subject] => id(subject, "0") || id(subject, "1") || id(subject, "4"),
+            ["stations", "build", on] => id(on, "0") || id(on, "1") || id(on, "4") || id(on, "6"),
+            ["market", "new", station] => id(station, "4"),
+            // The addresses before them, which the page rewrites (rooms/energy.js `moved`).
             ["allocations"] | ["allocations", "new"] | ["stations"] | ["stations", "new" | "guild"] => true,
             ["allocations", "new", "from", source] | ["stations", "new", "from", source] => id(source, "0") || id(source, "1") || id(source, "4"),
             ["allocations", "new", station] => {
@@ -361,7 +373,6 @@ fn desktop_route(route: &str) -> bool {
             ["allocations", allocation] | ["stations", "new", "on", allocation] => id(allocation, "6"),
             ["stations", "guild", guild] => id(guild, "0"),
             ["stations", station] | ["stations", station, "cap" | "players" | "close" | "fit" | "access"] => id(station, "4"),
-            // The graphs (console/energy-power.js): the flow with a route or the spare in hand, the day ahead, a loss played out.
             ["power", "spare"] | ["outlook"] | ["outlook", "lose"] | ["market", "sell"] => true,
             ["power", "route", route] => id(route, "6"),
             ["outlook", subject] | ["outlook", "lose", subject] => id(subject, "0") || id(subject, "1") || id(subject, "4"),
@@ -370,11 +381,32 @@ fn desktop_route(route: &str) -> bool {
             ["offers", offer] => id(offer, "10") || id(offer, "11"),
             _ => false,
         },
-        // Assets (console/room-assets.js): holdings · ore · send[/to/<id>][/from/<id>][/asset/<denom>]
+        // You (console/rooms/you.js): balances[/sweep] · send[/to/<id>][/from/<id>][/asset/<denom>] · history[/1-N][/p/<page>].
+        // Assets is what it was called before; the Console forwards those addresses.
+        ["you"] => true,
+        ["you", "balances" | "send" | "history", rest @ ..] => rest.len() <= 7 && rest.iter().all(|part| !part.is_empty() && part.len() <= 64
+            && part.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.')) && part.bytes().any(|b| b != b'.')),
+        // Assets, before You: holdings · ore · send[/to/<id>][/from/<id>][/asset/<denom>]
         // · sweep · history[/1-N][/p/<page>]. Words, ids and coin denoms only
         // (letters, digits, `-`, `_`, `.`; never a segment of dots alone).
         ["assets", rest @ ..] => rest.len() <= 8 && rest.iter().all(|part| !part.is_empty() && part.len() <= 64
             && part.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.')) && part.bytes().any(|b| b != b'.')),
+        // Guild's rooms (console/rooms/guild.js): rivalry · members · rights · bank · depot · run · join, each about your guild
+        // or the one named after it.
+        ["guild", sub @ ("rivalry" | "rights" | "bank" | "depot" | "run" | "join"), rest @ ..] => {
+            let rest = match rest { [guild, rest @ ..] if id(guild, "0") => rest, rest => rest };
+            match (*sub, rest) {
+                (_, []) => true,
+                ("rights", [on]) => id(on, "4") || id(on, "12"),
+                ("bank", ["mint" | "send" | "fund" | "seize" | "fees" | "buy" | "redeem" | "convert"]) => true,
+                ("bank", ["seize", player]) => id(player, "1"),
+                ("depot", ["import" | "money" | "station"]) => true,
+                ("depot", ["type", n]) => matches!(n.parse::<u8>(), Ok(2..=13)),
+                ("run", ["found"] | ["identity" | "joining" | "money" | "owner"] | ["mine", "identity" | "joining" | "money" | "owner"]) => true,
+                ("join", ["code"]) => true,
+                _ => false,
+            }
+        }
         ["guild", sub @ ("command" | "members" | "access" | "token" | "diplomacy" | "inbox"), rest @ ..] => {
             let (scoped, rest) = match rest { [guild, rest @ ..] if id(guild, "0") => (true, rest), rest => (false, rest) };
             match (*sub, rest) {
@@ -468,12 +500,31 @@ fn desktop_route(route: &str) -> bool {
 /// the same under a rail alias (`work`, `intel`, `system`, `messages`), and
 /// the older routes the rest of the app still opens.
 pub(crate) fn console_route(route: &str) -> Result<&str, String> {
+    if let Some((over, page)) = route.split_once("/@") { return object_page(over, page).then_some(route).ok_or_else(|| "Invalid object page".into()); }
     let root = route.split('/').next().unwrap_or(route);
     if let Some((_, room)) = CONSOLE_ALIASES.iter().find(|(alias, _)| *alias == root) {
         known_console_route(&format!("{room}{}", &route[root.len()..]))?;
         return Ok(route);
     }
     known_console_route(route)
+}
+
+/// An object's page as the Console itself writes it: `<a screen>/@<id>`, then at most a tab and what that tab is about
+/// (`energy/market/@11-84`, `guild/members/@1-61/guild`, `armada/field/@1-61/versus/1-194`). Messages and the map are
+/// windows of their own and hold no such page.
+fn object_page(over: &str, page: &str) -> bool {
+    let id = |s: &str| s.split_once('-').is_some_and(|(kind, n)| {
+        matches!(kind, "0" | "1" | "2" | "3" | "4" | "5" | "6" | "9" | "10" | "11") && !n.is_empty() && n.len() <= 9 && n.bytes().all(|b| b.is_ascii_digit())
+    });
+    let word = |s: &str| !s.is_empty() && s.len() <= 24 && s.bytes().all(|b| b.is_ascii_lowercase() || b == b'-');
+    let parts: Vec<&str> = page.split('/').collect();
+    !matches!(console_root(over), "comms" | "map") && !over.contains('?') && console_route(over).is_ok()
+        && match parts.as_slice() {
+            [o] => id(o),
+            [o, tab] => id(o) && word(tab),
+            [o, tab, about] => id(o) && word(tab) && (id(about) || word(about)),
+            _ => false,
+        }
 }
 
 fn known_console_route(route: &str) -> Result<&str, String> {
@@ -709,7 +760,7 @@ pub fn mcp_dossier_window(app: tauri::AppHandle, kind: String, id: String) -> Re
 /// in the Console.
 pub fn appliance_console_route(kind: &str) -> Result<&'static str, String> {
     match kind.trim().to_ascii_lowercase().as_str() {
-        "power" => Ok("energy/power"),
+        "power" => Ok("energy/network"),
         "replicate" => Ok("armada/replicate"),
         "cluster" => Ok("cluster/cluster"),
         _ => Err(format!("'{kind}' is not an appliance")),
@@ -1027,6 +1078,15 @@ mod tests {
 
     #[test]
     fn energy_room_routes_take_ids_of_the_right_kind() {
+        accepts(&["energy/network", "energy/network/if/6-17", "energy/network/if/3-2", "energy/capacity", "energy/capacity/rent", "energy/capacity/rent/10-8", "energy/capacity/infuse", "energy/capacity/infuse/250",
+            "energy/capacity/ask", "energy/capacity/give", "energy/capacity/give/4-1", "energy/capacity/give/4-1?need=10300&for=1-4384", "energy/capacity/sell", "energy/capacity/day/4-17", "energy/stations/build", "energy/stations/build/6-17",
+            "energy/market/rented", "energy/market/yours", "energy/market/new", "energy/market/new/4-17"]);
+        accepts(&["energy/market/@11-84", "energy/market/@10-8", "energy/network/@3-2/move", "energy/stations/@4-17/players", "guild/members/@1-61/guild",
+            "armada/field/@1-61/versus/1-194", "work/proofs/@2-17"]);
+        refuses(&["energy/market/@", "energy/market/@7-1", "energy/market/@11-", "energy/market/@11-84/a/b/c", "energy/market/@11-84/%00", "energy/nowhere/@11-84",
+            "energy/market/@11-84/@10-8", "comms/inbox/@1-61", "messages/inbox/@1-61", "map/2-223/@1-61", "/@1-61", "energy/capacity/give/4-1?for=1-2/@1-61"]);
+        refuses(&["energy/network/if/1-4", "energy/network/6-17", "energy/capacity/rent/11-8", "energy/capacity/infuse/2.5", "energy/capacity/give/6-1", "energy/capacity/give/4-1?go=1", "energy/capacity/day/6-1",
+            "energy/stations/build/5-1", "energy/market/new/10-1", "energy/market/new/4-1/x"]);
         accepts(&["energy/power", "energy/power/margins", "energy/power/infuse", "energy/power/infuse/250", "energy/power/defuse/3-2",
             "energy/power/defuse/3-2/1-61", "energy/power/move/3-2", "energy/power/move/3-2/1-61", "energy/grid", "energy/grid/4-17",
             "energy/grid/4-17/cap", "energy/grid/allocate", "energy/grid/allocate/4-17", "energy/grid/allocate/4-1?need=10300&for=1-4384", "energy/grid/allocate/4-1?for=1-4384", "energy/grid/guild", "energy/grid/guild/0-12", "energy/vault/to/1-61",
@@ -1040,6 +1100,12 @@ mod tests {
         // Holdings and Send live in Assets; the older Vault addresses still open (the page moves them).
         accepts(&["comms/about/4-1", "comms/about/10-3/1-61", "messages/about/5-812"]);
         refuses(&["comms/about/4-1/0-5", "comms/about/4-1/1-61/extra"]);
+        accepts(&["you", "you/balances", "you/balances/sweep", "you/send", "you/send/to/1-61", "you/send/from/0-5/asset/uguild.0-5", "you/history", "you/history/1-271/p/3"]);
+        refuses(&["you/other", "you/send/..", "you/send/to/1-61?x=1", "you/send/%41"]);
+        accepts(&["guild/rivalry", "guild/rivalry/0-12", "guild/rights", "guild/rights/0-12", "guild/rights/0-12/4-37", "guild/rights/12-1", "guild/bank", "guild/bank/0-12/redeem", "guild/bank/seize/1-61",
+            "guild/depot", "guild/depot/0-12", "guild/depot/0-12/type/9", "guild/depot/import", "guild/run", "guild/run/0-12", "guild/run/mine/money", "guild/run/0-12/owner", "guild/run/found", "guild/join", "guild/join/0-7", "guild/join/code",
+            "guild/rivalry/@0-7", "guild/rivalry/@0-7/between-us"]);
+        refuses(&["guild/rights/1-61", "guild/bank/steal", "guild/bank/seize/0-1", "guild/depot/type/1", "guild/depot/type/14", "guild/depot/4-1", "guild/run/other", "guild/join/1-7", "guild/rivalry/0-12/x"]);
         accepts(&["assets", "assets/holdings", "assets/ore", "assets/send", "assets/send/to/1-61", "assets/send/from/1-271", "assets/send/asset/ualpha",
             "assets/send/to/1-61/from/0-5/asset/uguild.0-5", "assets/sweep", "assets/history", "assets/history/1-271", "assets/history/1-271/p/3"]);
         refuses(&["assets/", "assets/send/to/1-61/from/0-5/asset/x/y/z/w", "assets/send/%41", "assets/a b", "assets/send/to/1-61?x=1", "assetsx",
@@ -1296,7 +1362,9 @@ mod tests {
     fn every_menu_pick_is_a_console_route() {
         accepts(&["command", "command/now", "command/away", "war", "war/targets", "war/fights", "war/targets/2-223", "war/targets/2-223/1-61", "war/fights/2-223", "war/fights/9-88",
             "armada", "armada/field", "armada/orders", "armada/orders/guards", "armada/settings", "armada/roster", "armada/targets", "armada/replicate", "armada/behaviours", "armada/behaviours/more", "armada/raids",
-            "energy", "energy/power", "energy/outlook", "energy/allocations", "energy/stations", "energy/grid", "energy/market", "energy/offers", "energy/vault",
+            "energy", "energy/network", "energy/capacity", "energy/stations", "energy/market", "energy/market/rented", "energy/market/yours", "energy/market/new",
+            "energy/stations/build", "energy/capacity/infuse", "energy/capacity/give", "energy/capacity/give/4-1?for=1-61", "energy/capacity/give/4-1?need=10300&for=1-61", "energy/market/@10-3", "energy/market/@11-9", "energy/network/@3-2/move", "guild/members/@1-61/guild",
+            "energy/power", "energy/outlook", "energy/allocations", "energy/grid", "energy/offers", "energy/vault",
             "guild", "guild/command", "guild/members", "guild/access", "guild/token", "guild/token/send", "guild/diplomacy", "guild/inbox",
             "cluster", "cluster/proofs", "cluster/gpu", "cluster/running", "cluster/running/proof/5-31", "cluster/cluster", "cluster/queue", "cluster/engine",
             "lab", "lab/stats", "lab/telemetry", "lab/grass", "lab/history", "lab/dossier", "lab/record", "lab/record/hulls", "lab/record/versus",
@@ -1313,7 +1381,9 @@ mod tests {
             "comms/object/2-223", "comms/object/9-88",
             "lab/history/raid/2-223", "energy/grid/4-17", "energy/stations/4-17", "energy/market/10-3", "energy/offers/11-9",
             "armada/orders/defend", "settings/status/agents", "armada/orders/standdown", "armada/orders/targets", "armada/orders/harvest",
-            "assets", "assets/holdings", "assets/ore", "assets/send", "assets/sweep", "assets/history", "assets/send/to/1-61", "lab/history/hour", "settings/settings/text"]);
+            "assets", "assets/holdings", "assets/ore", "assets/send", "assets/sweep", "assets/history", "assets/send/to/1-61", "lab/history/hour", "settings/settings/text",
+            "you", "you/balances", "you/balances/sweep", "you/send", "you/send/to/1-3021", "you/history",
+            "guild/rivalry", "guild/rights", "guild/bank", "guild/bank/buy", "guild/bank/send", "guild/depot", "guild/depot/0-12", "guild/run", "guild/join", "guild/join/0-12"]);
         accepts(&["settings/settings/text/xlarge", "settings/settings/text/small"]);
         refuses(&["settings/settings/text/huge", "settings/settings/text/large/x"]);
     }
@@ -1348,7 +1418,7 @@ mod tests {
 
     #[test]
     fn the_three_readings_open_their_console_screens() {
-        for (kind, expected) in [("power", "energy/power"), (" Replicate ", "armada/replicate"), ("cluster", "cluster/cluster")] {
+        for (kind, expected) in [("power", "energy/network"), (" Replicate ", "armada/replicate"), ("cluster", "cluster/cluster")] {
             assert_eq!(appliance_console_route(kind).unwrap(), expected);
             assert!(console_route(expected).is_ok());
         }

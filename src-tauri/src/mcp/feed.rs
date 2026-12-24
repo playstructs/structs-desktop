@@ -109,6 +109,7 @@ impl Ref {
             K::Fleet => "fleet",
             K::Provider => "provider",
             K::Agreement => "agreement",
+            K::FleetDepot => "depot",
         };
         Some(Ref::new(kind, id.trim(), None))
     }

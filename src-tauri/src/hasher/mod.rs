@@ -872,7 +872,7 @@ fn anchor_field_for(task_type: crate::mcp::types::TaskType) -> Option<Anchor> {
     match task_type {
         TaskType::Mine | TaskType::Refine => Some(Anchor::PlanetOreClock),
         TaskType::Build => Some(Anchor::StructField("blockStartBuild")),
-        TaskType::Raid => None,
+        TaskType::Raid | TaskType::Sell => None,
     }
 }
 
@@ -1125,6 +1125,7 @@ pub(crate) fn stop_proof(registry: &TaskRegistry, pid: &str, expected_run: Optio
         VPLAYER_HASHES.remove(pid);
         retune::forget(pid);
         forget_borrowed_hash(pid);
+        crate::mcp::depots::forget_sale(pid);
         true
     });
     if expected_run.is_some() && removed.is_none() {
@@ -1151,6 +1152,7 @@ pub async fn list_hash_tasks(
             "score_limit": s.score_limit,
             "first_legal_height": s.first_legal_height,
             "deadline": s.deadline,
+            "expires_height": s.expires_height,
             "step": s.step,
             "difficulty_now": s.difficulty_now(),
             "difficulty_start": s.difficulty_start,

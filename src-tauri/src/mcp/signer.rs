@@ -278,6 +278,8 @@ pub async fn owner_chain(client: &CosmosClient, object: &str) -> Result<OwnerCha
     let owner = match kind {
         ObjectKind::Player => object.to_string(),
         ObjectKind::Guild => String::new(),
+        // A depot stores no owner: its number is its guild's (`DepotGuild`).
+        ObjectKind::FleetDepot => object.replacen("12-", "0-", 1),
         ObjectKind::Struct => {
             let snap = crate::mcp::perception::with_snapshot(|s| s.struct_row(object).map(|r| r.owner.clone())).flatten();
             match snap.filter(|o| !o.is_empty()) {

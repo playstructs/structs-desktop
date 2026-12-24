@@ -19,10 +19,10 @@ const note = () => routes().filter(Boolean).forEach(r => all.add(r));
 // ── Just opened ──────────────────────────────────────────────────────────────
 check('NEXT: what needs you, each with its reason', desc('Raid on Oymop Major') === 'Kestrel · shield 62%' && desc('North Ring is dark') === '3 members offline');
 check('…leading where it is fixed: the map for a raid, the station for a dark one', row('Raid on Oymop Major').dataset.route === 'map/2-223' && row('North Ring is dark').dataset.route === 'energy/stations/4-17');
-check('OPEN: the areas in rail order, each with the screens it really has', m.names().filter(n => /^Open (Armada|Energy|Assets|Guild|Work|Intel|Decks|Sim|System)$/.test(n)).join(' ') === 'Open Armada Open Energy Open Assets Open Guild Open Work Open Intel Open Sim Open System'
-  && desc('Open Energy') === 'Power, Outlook, Allocations, Stations, Market, Offers' && desc('Open Assets') === 'Holdings, Ore, Send, Sweep, History');
+check('OPEN: the areas in rail order, each with the screens it really has', m.names().filter(n => /^Open (Armada|Energy|You|Guild|Work|Intel|Decks|Sim|System)$/.test(n)).join(' ') === 'Open Armada Open Energy Open You Open Guild Open Work Open Intel Open Sim Open System'
+  && desc('Open Energy') === 'Network, Capacity, Stations, Market' && desc('Open You') === 'Balances, Send, History');
 check('no row promises a screen that does not exist: what an area holds is its own tabs', desc('Open Sim') === 'Challenges, Record' && M.ROOMS.every(r => !('about' in r)));
-check('…by the route roots the app opens', ['command', 'armada', 'war', 'energy', 'assets', 'guild', 'cluster', 'lab', 'sim', 'settings'].every(r => routes().includes(r)));
+check('…by the route roots the app opens', ['command', 'armada', 'war', 'energy', 'you', 'guild', 'cluster', 'lab', 'sim', 'settings'].every(r => routes().includes(r)));
 check('Decks is gone from the menu: no row names it or opens it', !m.names().some(n => /\bdecks?\b/i.test(n)) && !routes().some(r => /^#?decks(\/|$)/.test(r)));
 check('MESSAGES: the room with its unread count, and a new message', desc('Open Messages') === '3 unread' && row('Message a player').dataset.route === 'comms/inbox/new');
 check('MAPS: your planet, the raid on you, the Simulator', row('Open Oymop Major').dataset.route === 'map/2-223' && desc('Open Oymop Major') === 'Your planet · 2-223' && desc('Watch Oymop Major') === 'Raided · Kestrel · 2-223' && row('Open the Simulator').dataset.route === 'sim');
@@ -61,7 +61,7 @@ check('typing a tab\'s name finds it inside its room', m.names().join(' | ') ===
 await m.type('dossier');
 check('…your own page, in any room (Intel has no DOSSIER tab: a page opens over the room in front)', row('Your page')?.dataset.route === 'lab/dossier' && !row('Open Intel ▸ Dossier'));
 await m.type('energy');
-check('typing a room\'s name gives the room, then its tabs', m.names().slice(0, 5).join(' | ') === 'Open Energy | Open Energy ▸ Power | Open Energy ▸ Outlook | Open Energy ▸ Allocations | Open Energy ▸ Stations', m.names().join(' | '));
+check('typing a room\'s name gives the room, then its tabs', m.names().slice(0, 5).join(' | ') === 'Open Energy | Open Energy ▸ Network | Open Energy ▸ Capacity | Open Energy ▸ Stations | Open Energy ▸ Market', m.names().join(' | '));
 note();
 await m.type('people');
 check('Messages has tabs too', row('Open Messages ▸ People')?.dataset.route === 'comms/people');
@@ -75,14 +75,14 @@ check('nothing by that name says so', m.rows().length === 0 && /NOTHING BY THAT 
 // ── Typing an id: the object first, with its verbs by kind ───────────────────
 const KINDS = {
   '2-8812': ['Planet', ['Watch on the map|map/2-8812', 'Messages|comms/object/2-8812', 'Raid history|lab/history/raid/2-8812', 'Move fleet here|lab/dossier/2-8812/move']],
-  '1-3021': ['Player', ['Message|comms/dm/1-3021', 'Send|assets/send/to/1-3021', 'Awards|lab/dossier/1-3021/awards', 'Hulls|lab/dossier/1-3021/hulls', 'Versus|lab/dossier/1-3021/versus']],
-  '0-12': ['Guild', ['Members|guild/members/0-12', 'Diplomacy|guild/diplomacy/0-12']],
+  '1-3021': ['Player', ['Message|comms/dm/1-3021', 'Send|you/send/to/1-3021', 'Awards|lab/dossier/1-3021/awards', 'Hulls|lab/dossier/1-3021/hulls', 'Versus|lab/dossier/1-3021/versus']],
+  '0-12': ['Guild', ['Members|guild/members/0-12', 'Depot|guild/depot/0-12']],
   '4-17': ['Substation', ['Open in Energy|energy/stations/4-17']],
   '5-812': ['Struct', []],
   '9-88': ['Fleet', ['Watch on the map|map/9-88', 'Messages|comms/object/9-88']],
   '3-2': ['Reactor', []],
-  '10-3': ['Provider', ['Open the offer|energy/market/10-3']],
-  '11-9': ['Agreement', ['Open the agreement|energy/offers/11-9']],
+  '10-3': ['Provider', ['Open the offer|energy/market/@10-3']],
+  '11-9': ['Agreement', ['Open the agreement|energy/market/@11-9']],
 };
 // An object row is named once its card is read: name, then kind and guild.
 const NAMED = { '2-8812': ['Planet 2-8812', 'Planet · Asher · TW'], '0-12': ['Tidewright 0-12', 'Guild · TW'], '1-3021': ['Asher 1-3021', 'Player · TW'] };
@@ -118,7 +118,7 @@ await m.type('ash');
 check('a name is looked up once, after a pause', m.calls('mcp_player_search').length === 1 && m.calls('mcp_player_search')[0].args.query === 'ash');
 check('PEOPLE: name and id, guild at the right, opening the dossier', row('Asher 1-3021')?.dataset.route === 'lab/dossier/1-3021' && desc('Asher 1-3021') === 'Player · Tidewright');
 const first = m.rows().findIndex(r => r.querySelector('.sx-name').textContent === 'Asher 1-3021');
-check('…the first person with what you can do: message, send, awards, hulls, versus, then their planet on the map', m.rows().slice(first + 1, first + 8).map(r => r.querySelector('.sx-name').textContent + '|' + r.dataset.route).join(' ') === 'Message|comms/dm/1-3021 Send|assets/send/to/1-3021 Awards|lab/dossier/1-3021/awards Hulls|lab/dossier/1-3021/hulls Versus|lab/dossier/1-3021/versus Open their planet|lab/dossier/2-8812 Watch their planet on the map|map/2-8812'
+check('…the first person with what you can do: message, send, awards, hulls, versus, then their planet on the map', m.rows().slice(first + 1, first + 8).map(r => r.querySelector('.sx-name').textContent + '|' + r.dataset.route).join(' ') === 'Message|comms/dm/1-3021 Send|you/send/to/1-3021 Awards|lab/dossier/1-3021/awards Hulls|lab/dossier/1-3021/hulls Versus|lab/dossier/1-3021/versus Open their planet|lab/dossier/2-8812 Watch their planet on the map|map/2-8812'
   && m.rows().slice(first + 1, first + 7).every(r => r.classList.contains('sx-in')) && m.rows()[first + 4].querySelector('.sx-key').textContent === '⌥4', m.rows().slice(first + 1, first + 7).map(r => r.dataset.route).join(' '));
 {
   /* The raid is offered only for a planet that is open, of a player who is no ally: what the menu read about the player in front. */
@@ -166,7 +166,7 @@ check('PLANETS: no planet by that name, no PLANETS group', !m.groups().includes(
 // ── Verbs, guilds by name, recents, the listbox ──────────────────────────────
 {
   const want = { 'stand': ['Stand down', 'armada/orders/standdown'], 'hold all': ['Hold all Orders', 'armada/orders'], 'guard': ['Guard', 'armada/orders/guards'], 'protect': ['Protect a player', 'war/targets'],
-    'contribute': ['Contribute', 'cluster/cluster'], 'replic': ['Replicate', 'armada/behaviours/more'], 'sweep': ['Open Assets ▸ Sweep', 'assets/sweep'], 'send': ['Open Assets ▸ Send', 'assets/send'], 'holdings': ['Open Assets ▸ Holdings', 'assets/holdings'], 'raid': ['Raid', 'war/targets'], 'fights': ['Open War ▸ Fights', 'war/fights'], 'targets': ['Open War ▸ Targets', 'war/targets'], 'since': ['Open Command ▸ Since you left', 'command/away'], 'rent': ['Rent power', 'energy/market'], 'changed': ['What changed in the last hour', 'lab/history/hour'], 'projector': ['Text size', 'settings/settings/text'] };
+    'contribute': ['Contribute', 'cluster/cluster'], 'replic': ['Replicate', 'armada/behaviours/more'], 'sweep': ['Sweep', 'you/balances/sweep'], 'send': ['Open You ▸ Send', 'you/send'], 'balances': ['Open You ▸ Balances', 'you/balances'], 'raid': ['Raid', 'war/targets'], 'fights': ['Open War ▸ Fights', 'war/fights'], 'targets': ['Open War ▸ Targets', 'war/targets'], 'since': ['Open Command ▸ Since you left', 'command/away'], 'rent': ['Rent power', 'energy/market'], 'changed': ['What changed in the last hour', 'lab/history/hour'], 'projector': ['Text size', 'settings/settings/text'] };
   for (const [q, [name, route]] of Object.entries(want)) {
     await m.type(q);
     check('typing "' + q + '" finds ' + name, row(name)?.dataset.route === route, m.names().join(' | '));
@@ -232,9 +232,12 @@ check('no one by that name: no PEOPLE rows', !m.groups().includes('PEOPLE'));
 // ── Where a need is fixed ────────────────────────────────────────────────────
 const need = (kind, extra) => M.needRoute(Object.assign({ kind, room: 'military' }, extra));
 check('each kind of need has its screen', need('raid_on_us') === 'war/fights' && need('response') === 'war/fights' && need('unguarded') === 'armada/orders/defend' && need('raid_advise') === 'war/fights'
-  && need('agent') === 'settings/status/agents' && need('join') === 'guild/members' && need('dark') === 'energy/stations' && need('rally') === 'guild/command' && need('war_plan') === 'guild/command');
+  && need('agent') === 'settings/status/agents' && need('join') === 'guild/members' && need('dark') === 'energy/stations' && need('rally') === 'guild/rivalry' && need('war_plan') === 'guild/rivalry');
 check('…a rally on a planet is the map; a row with its own route keeps it; an unknown kind opens its room', need('rally', { plan: { act: 'map', args: { planet: '2-9' } } }) === 'map/2-9'
   && need('x', { route: '#cluster/engine' }) === 'cluster/engine' && need('new_kind', { room: 'industry' }) === 'energy' && need('new_kind', { room: '?' }) === 'armada');
+const args = (kind, a) => need(kind, { plan: { args: a } });
+[args('rent_ending', { agreement_id: '11-9' }), args('rent_ending', {}), args('over_power', {}), args('reactor_jailed', { reactor_id: '3-2' }), args('power_ask', { substation_id: '4-1', player_id: '1-61' }),
+  args('dark', { substation_id: '4-1', need_share_mw: 10300000, dark: [{ id: '1-61', ours: false }] }), args('dark', { dark: [{ id: '1-61', ours: false }] })].forEach(r => all.add(r));
 ['war/fights', 'armada/orders/defend', 'settings/status/agents', 'guild/members', 'energy/stations', 'guild/command', 'map/2-9'].forEach(r => all.add(r));
 
 // ── Every row leads somewhere the app accepts ────────────────────────────────

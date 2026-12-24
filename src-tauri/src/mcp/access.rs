@@ -76,9 +76,15 @@ pub const STATION: &[Right] = &[
     r("close", bits::DELETE),
     r("cut", bits::ALLOCATION_CONNECTION),
 ];
+/// What a Fleet Depot's handlers check (v0.24.0): its prices and imports, and
+/// which station feeds it. Its money is the guild's own TOKEN_TRANSFER.
+pub const DEPOT: &[Right] = &[
+    r("trade", bits::TOKEN_TRANSFER),
+    r("feed", bits::SUBSTATION_CONNECTION),
+];
 
 /// Rights whose reach to every member is worth saying out loud.
-const GRAVE: &[&str] = &["members", "spend", "unstake", "mint", "seize", "power", "build", "close", "give"];
+const GRAVE: &[&str] = &["members", "spend", "unstake", "mint", "seize", "power", "build", "close", "give", "trade"];
 
 fn kind(id: &str) -> Option<ObjectKind> {
     ObjectId::parse(id).ok().map(|o| o.kind)
@@ -87,7 +93,8 @@ fn table_of(object: &str) -> Result<&'static [Right], String> {
     match kind(object) {
         Some(ObjectKind::Guild) => Ok(GUILD),
         Some(ObjectKind::Substation) => Ok(STATION),
-        _ => Err(format!("'{object}' is not a guild or a substation")),
+        Some(ObjectKind::FleetDepot) => Ok(DEPOT),
+        _ => Err(format!("'{object}' is not a guild, a substation or a depot")),
     }
 }
 fn bits_of(object: &str, right: &str) -> Result<u64, String> {
@@ -251,7 +258,12 @@ pub async fn guild(id: Option<String>) -> Result<Value, String> {
         stations.push(row);
     }
     stations.sort_by_key(|s| (s["entry"] != true, s["guild_owned"] != true, ObjectId::parse(s["id"].as_str().unwrap_or("")).map(|o| o.index).unwrap_or(0)));
+    // Its Fleet Depot (`12-N` is guild `0-N`'s, always): the guild's owner is the depot's.
+    let did = id.replacen("0-", "12-", 1);
+    let mut depot = view(&client, &did, &id, &owner, ranks.as_ref()).await.unwrap_or_else(|e| json!({ "error": e }));
+    depot["id"] = json!(did);
     let more = json!({
+        "depot": depot,
         "ok": true, "guild_id": id, "name": crate::guild_directory::guild_name(&id), "owner": owner, "owner_name": crate::mcp::feed::name_of(&owner),
         "entry_rank": num(g.get("entryRank")), "ranks": ranks_json(ranks.as_ref()), "sold_to": num(g.get("rankPurchaseMinimumRank")), "stations": stations,
         "invites": g.get("joinInfusionMinimumBypassByInvite"), "requests": g.get("joinInfusionMinimumBypassByRequest"),
@@ -699,7 +711,7 @@ mod tests {
 
     #[test]
     fn every_message_encodes_against_the_chain_schema() {
-        let all: Vec<Value> = GUILD.iter().map(|x| ("0-9", x.key)).chain(STATION.iter().map(|x| ("4-1", x.key))).flat_map(|(o, k)| [
+        let all: Vec<Value> = GUILD.iter().map(|x| ("0-9", x.key)).chain(STATION.iter().map(|x| ("4-1", x.key))).chain(DEPOT.iter().map(|x| ("12-1", x.key))).flat_map(|(o, k)| [
             json!({ "kind": "rule", "object": o, "guild": "0-9", "right": k, "rank": "all" }), json!({ "kind": "name", "object": o, "player": "1-7", "right": k, "on": true })]).collect();
         let mut m = messages(&changes(&json!(all)).unwrap(), &HashMap::new(), &HashMap::new()).unwrap();
         let h = HashMap::from([("4-1".to_string(), held(&[("0-9", bits::UPDATE, 5)], &[("1-7", bits::UPDATE)]))]);

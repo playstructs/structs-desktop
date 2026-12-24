@@ -44,8 +44,11 @@ const PROVIDER: &str = "$provider";
 const EVENT_PROVIDER: &str = "event:EventProvider";
 /// R3: the most players one offer names as renters at creation (one transaction).
 const RENTERS_MAX: usize = 20;
-/// The most players one move names (one transaction, one message).
-const MOVE_MAX: usize = 100;
+/// The most players one transaction moves (one message), and one act (three of them).
+const MOVE_ONE_TX: usize = 100;
+const MOVE_MAX: usize = 3 * MOVE_ONE_TX;
+/// The most routes one saved split changes.
+const SHARE_MAX: usize = 12;
 const SAFE_INTEGER: u64 = (1 << 53) - 1;
 static SIGNING: std::sync::LazyLock<tokio::sync::Mutex<()>> = std::sync::LazyLock::new(|| tokio::sync::Mutex::new(()));
 
@@ -668,6 +671,115 @@ fn said(words: &str) -> String {
     words.replace(ALLOC, "it").replace(STATION, "it").replace(PROVIDER, "it")
 }
 
+/// Pure: which players leave a station when only how many was said: the ones
+/// in the dark first, then those who take the most, so the fewest of them make
+/// the most room.
+fn who_leaves(mut on: Vec<substations::On>, share: u64, count: usize) -> Vec<String> {
+    on.sort_by_key(|p| (std::cmp::Reverse(p.short(share)), std::cmp::Reverse(p.draw.saturating_sub(p.own)), p.player.clone()));
+    on.into_iter().take(count).map(|p| p.player).collect()
+}
+
+/// One route of a saved split: what it carries now and what it is to carry.
+/// `id` is empty for a route that is not there yet.
+#[derive(Clone, Debug, PartialEq)]
+struct Route {
+    id: String,
+    source: String,
+    to: String,
+    now: f64,
+    want: f64,
+}
+
+/// Pure: the order a split is signed in. What gives back goes first, so what
+/// asks for more finds it there; new routes last.
+fn share_order(routes: &mut [Route]) {
+    routes.sort_by(|a, b| (a.want > a.now, a.id.is_empty()).cmp(&(b.want > b.now, b.id.is_empty())).then_with(|| a.id.cmp(&b.id)).then_with(|| a.to.cmp(&b.to)));
+}
+
+/// Several routes set at once: Energy's split, saved. `changes` sets an
+/// allocation's power (0 stops it), `adds` makes a route that is not there.
+async fn share(client: &CosmosClient, p: &mut Plan, args: &Value) -> Result<(), String> {
+    p.title = "Save the split".into();
+    let mut routes: Vec<Route> = Vec::new();
+    for c in args["changes"].as_array().into_iter().flatten() {
+        let id = text(c, "allocation");
+        let (a, now) = allocation(client, &id).await?;
+        if a.kind != "dynamic" {
+            p.problems.push(format!("{id} is {}: its power cannot be changed", a.kind));
+        }
+        if routes.iter().any(|r| r.id == id) {
+            return Err(format!("{id} is named twice"));
+        }
+        routes.push(Route { id, source: a.source, to: a.destination, now, want: mw_arg(c, "power_mw")? as f64 });
+    }
+    for c in args["adds"].as_array().into_iter().flatten() {
+        let (source, to, want) = (text(c, "source"), text(c, "to"), mw_arg(c, "power_mw")? as f64);
+        if !matches!(kind_word(&source), "player" | "guild" | "substation") {
+            return Err(format!("'{source}' is not a player, guild or substation"));
+        }
+        if source == to {
+            p.problems.push(format!("{source} cannot feed itself"));
+        }
+        if want > 0.0 {
+            routes.push(Route { id: String::new(), source, to, now: 0.0, want });
+        }
+    }
+    routes.retain(|r| r.want != r.now);
+    if routes.is_empty() {
+        p.problems.push("nothing has changed".into());
+        return Ok(());
+    }
+    if routes.len() > SHARE_MAX {
+        p.problems.push(format!("{} routes, {SHARE_MAX} at most at a time", routes.len()));
+        return Ok(());
+    }
+    share_order(&mut routes);
+
+    let mut gives: std::collections::BTreeMap<String, f64> = Default::default();
+    let mut gets: std::collections::BTreeMap<String, f64> = Default::default();
+    for r in &routes {
+        *gives.entry(r.source.clone()).or_default() += r.want - r.now;
+        if !r.to.is_empty() {
+            *gets.entry(r.to.clone()).or_default() += r.want - r.now;
+        }
+    }
+    let mut sources = Vec::new();
+    for (id, more) in &gives {
+        let (cap, load) = reading(client, id, true).await?;
+        if *more > spare(cap, load) {
+            p.problems.push(format!("{id} can give {} more, not {}", watts(spare(cap, load)), watts(*more)));
+        }
+        sources.push(json!({ "id": id, "spare_mw": spare(cap, load), "spare_after_mw": spare(cap, load + more) }));
+    }
+    p.effect.insert("sources".into(), json!(sources));
+    let mut stations = Vec::new();
+    for (id, more) in &gets {
+        // A station that is closing may still be given less.
+        let v = if *more > 0.0 { open_station(client, p, id).await } else { client.query_entity("substation", id).await.ok() };
+        if let Some(v) = v {
+            stations.push(substations::shift(&v, id, *more, 0.0, 0, &[], None));
+        }
+    }
+    p.effect.insert("stations".into(), json!(stations));
+
+    for r in &routes {
+        let Some(s) = who_signs(client, p, "allocate", &r.source).await else { continue };
+        if r.id.is_empty() {
+            if signer::owner_chain(client, &r.source).await?.guild.is_some() && !matches!(s.via, Via::Owner | Via::GuildOwner) {
+                p.problems.push(format!("only the owner of {}'s guild can connect what this makes", r.source));
+            }
+            p.steps.push(make_step(&r.source, "dynamic", r.want as u64, &s));
+            p.steps.push(connect_step(ALLOC, &r.to, &s));
+        } else if r.want <= 0.0 {
+            p.steps.push(step(format!("stop {}", r.id), "/structs.structs.MsgAllocationDelete", json!({ "allocationId": r.id }), &s, bits::SOURCE_ALLOCATION));
+        } else {
+            p.steps.push(step(format!("{} carries {}", r.id, watts(r.want)), UPDATE, json!({ "allocationId": r.id, "power": (r.want as u64).to_string() }), &s, bits::SOURCE_ALLOCATION));
+        }
+        p.about = if r.to.is_empty() { r.source.clone() } else { r.to.clone() };
+    }
+    Ok(())
+}
+
 /// The message that makes an allocation, its id taken from its own receipt.
 fn make_step(source: &str, kind: &str, power: u64, s: &signer::Signer) -> Step {
     let mut make = step(format!("make a {kind} allocation of {} from {source}", watts(power as f64)), CREATE,
@@ -809,6 +921,7 @@ async fn plan(client: &CosmosClient, act: &str, args: &Value) -> Result<Plan, St
                 }
             }
         }
+        "share" => share(client, &mut p, args).await?,
         "split" => {
             // One route into several, so a short source sheds a part and not
             // the whole: the one there is lowered first, then the rest are made
@@ -1027,13 +1140,23 @@ async fn plan(client: &CosmosClient, act: &str, args: &Value) -> Result<Plan, St
             p.title = format!("Connect players to {id}");
             p.about = id.clone();
             let mut ids: Vec<String> = args["players"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+            // Or how many of yours leave a station: who is picked comes back in
+            // `picked`, and the act is signed for exactly those.
+            let (from, count) = (text(args, "from"), args["count"].as_u64().unwrap_or(0) as usize);
+            if ids.is_empty() && !from.is_empty() && count > 0 {
+                let on = substations::on_stations().and_then(|mut m| m.remove(&from)).unwrap_or_default();
+                let share = client.infra_entity("substation", &from).await.map(|v| num(v.pointer("/gridAttributes/connectionCapacity")) as u64).unwrap_or(0);
+                let ours: std::collections::HashSet<String> = signer::held().into_iter().filter(|h| h.kind == Kind::Replicant).map(|h| h.player_id).collect();
+                ids = who_leaves(on.into_iter().filter(|x| ours.contains(&x.player)).collect(), share, count);
+                p.effect.insert("picked".into(), json!(ids));
+            }
             ids.sort();
             ids.dedup();
             if ids.is_empty() {
                 p.problems.push("pick who moves".into());
             }
             if ids.len() > MOVE_MAX {
-                p.problems.push(format!("{} players, {MOVE_MAX} at most in one transaction", ids.len()));
+                p.problems.push(format!("{} players, {MOVE_MAX} at most at a time", ids.len()));
             }
             if let Some(bad) = ids.iter().find(|i| !is_id(i, ObjectKind::Player)) {
                 return Err(format!("'{bad}' is not a player id"));
@@ -1078,8 +1201,8 @@ async fn plan(client: &CosmosClient, act: &str, args: &Value) -> Result<Plan, St
                     p.problems.push(format!("{} has not let {} move them{}", crate::mcp::feed::name_of(&refused[0]), s.held.name, if refused.len() > 1 { format!(" (and {} more)", refused.len() - 1) } else { String::new() }));
                     p.effect.insert("refused".into(), json!(refused.iter().map(name).collect::<Vec<_>>()));
                 }
-                if !moving.is_empty() {
-                    p.steps.push(step(format!("connect {} players to {id}", moving.len()), "/structs.structs.MsgSubstationPlayerMigrate", json!({ "substationId": id, "playerId": moving }), &s, bits::SUBSTATION_CONNECTION));
+                for some in moving.chunks(MOVE_ONE_TX) {
+                    p.steps.push(step(format!("connect {} players to {id}", some.len()), "/structs.structs.MsgSubstationPlayerMigrate", json!({ "substationId": id, "playerId": some }), &s, bits::SUBSTATION_CONNECTION));
                 }
             }
         }
@@ -1231,6 +1354,9 @@ async fn giver_stays_on(client: &CosmosClient, p: &mut Plan) {
     if let Some(s) = p.effect.get("source") {
         gives.insert(text(s, "id"), num(s.get("spare_mw")) - num(s.get("spare_after_mw")));
     }
+    for s in p.effect.get("sources").and_then(|r| r.as_array()).into_iter().flatten() {
+        *gives.entry(text(s, "id")).or_default() += num(s.get("spare_mw")) - num(s.get("spare_after_mw"));
+    }
     for r in p.effect.get("restored").and_then(|r| r.as_array()).into_iter().flatten() {
         *gives.entry(text(r, "source")).or_default() += num(r.get("power_mw"));
     }
@@ -1240,7 +1366,8 @@ async fn giver_stays_on(client: &CosmosClient, p: &mut Plan) {
         let home = crate::mcp::energy_card::substation_of(&v);
         let share = if home.is_empty() { 0.0 } else { client.query_entity("substation", &home).await.map(|s| g(&s, "connectionCapacity")).unwrap_or(0.0) };
         // Power given to the station it sits on comes back as a bigger share.
-        let after = p.effect.get("station").filter(|s| !home.is_empty() && text(s, "id") == home).map_or(share, |s| num(s.get("share_after_mw")));
+        let after = p.effect.get("station").into_iter().chain(p.effect.get("stations").and_then(|r| r.as_array()).into_iter().flatten())
+            .find(|s| !home.is_empty() && text(s, "id") == home).map_or(share, |s| num(s.get("share_after_mw")));
         let left = g(&v, "capacity") - g(&v, "load") - g(&v, "structsLoad");
         if let Some(short) = goes_short(left + share, left + after - more) {
             p.warnings.push(format!("{id} goes offline: its own structs need {} of this", watts(short)));
@@ -1322,6 +1449,7 @@ pub async fn execute(app: &tauri::AppHandle, act: &str, args: &Value, reviewed: 
         // What you stop is not something that fell.
         match act {
             "stop" => crate::mcp::power_outlook::forget(&text(args, "allocation")),
+            "share" => p.steps.iter().filter(|s| s.type_url.ends_with("MsgAllocationDelete")).for_each(|s| crate::mcp::power_outlook::forget(&text(&s.payload, "allocationId"))),
             "close_station" => p.effect.get("ends").and_then(|e| e.as_array()).into_iter().flatten().for_each(|e| crate::mcp::power_outlook::forget(&text(e, "id"))),
             _ => {}
         }
@@ -1410,6 +1538,22 @@ mod tests {
         assert_eq!(may(&a("automated"), true, false, true, false), (false, false, false), "a rank cannot");
         assert_eq!(may(&a("providerAgreement"), false, false, false, true), (false, false, true), "rented power is moved, never stopped here");
         assert_eq!(may(&a("dynamic"), false, false, false, true), (false, false, true), "control is not the source's right");
+    }
+
+    #[test]
+    fn a_saved_split_gives_back_before_it_asks_for_more() {
+        let r = |id: &str, to: &str, now: f64, want: f64| Route { id: id.into(), source: "1-1".into(), to: to.into(), now, want };
+        let mut v = vec![r("", "4-9", 0.0, 5.0), r("6-2", "4-1", 1.0, 9.0), r("6-7", "4-2", 9.0, 0.0), r("6-3", "4-3", 9.0, 2.0)];
+        share_order(&mut v);
+        assert_eq!(v.iter().map(|x| x.id.as_str()).collect::<Vec<_>>(), ["6-3", "6-7", "6-2", ""]);
+    }
+
+    #[test]
+    fn the_dark_leave_first_then_who_takes_the_most() {
+        let on = |p: &str, own: u64, draw: u64| substations::On { player: p.into(), guild: String::new(), own, draw };
+        let all = vec![on("1-1", 0, 2), on("1-2", 0, 9), on("1-3", 0, 5), on("1-4", 9, 9)];
+        assert_eq!(who_leaves(all.clone(), 6, 2), ["1-2", "1-3"], "one is in the dark at a share of 6");
+        assert_eq!(who_leaves(all, 6, 9).len(), 4, "never more than are there");
     }
 
     #[test]

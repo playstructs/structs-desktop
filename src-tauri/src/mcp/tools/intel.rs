@@ -2981,6 +2981,7 @@ fn type_for_kind(kind: crate::mcp::types::ObjectKind) -> &'static str {
         K::Agreement => "agreement",
         K::Infusion => "infusion",
         K::Address => "address",
+        K::FleetDepot => "depot",
     }
 }
 
@@ -2990,6 +2991,9 @@ fn prefix_mismatch(id: &str, asked_type: &str) -> Option<String> {
     let expected = kind_for_type(asked_type)?;
     if actual == expected {
         return None;
+    }
+    if actual == crate::mcp::types::ObjectKind::FleetDepot {
+        return Some(format!("Error: {id} is a Fleet Depot, not a {asked_type}. Read it with structs_action {{action:'depot', args:{{op:'show', depot:'{id}'}}}}."));
     }
     Some(format!(
         "Error: {} is a {} id (prefix {}-), not a {}. Send {{type:'{}', id:'{}'}}.",

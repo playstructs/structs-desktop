@@ -1689,7 +1689,7 @@
    *     steps}; each step lands as the `ticket-progress` event {act, signed,
    *     total, block, done}. A refusal rejects with {refusal, res}.
    *   Ticket.chain(host, spec) → Promise<handle {root, update(), press(how), close(why)}>
-   *     spec.act        the act ('sell', 'feed', …): its key policy (StructsVerbs)
+   *     spec.act        the act ('rent', 'feed', …): its key policy (StructsVerbs)
    *     spec.key        override the key ('enter' | 'cmd-enter')
    *     spec.dz         the plan is ▲ press-and-hold (no keycap, no Enter) — Follow-up
    *     spec.title      H2 parts ('Sell', ['Feed · North Ring · ', {id:'4-7'}])
@@ -1824,10 +1824,6 @@
     rent: function (a) {
       return ['mcp_energy_rent', { provider_id: a.provider_id || a.provider,
         capacity: a.capacity != null ? a.capacity : Math.round((num(a.watts) || 0) * 1000), duration: a.duration || a.duration_blocks }];
-    },
-    sell: function (a) {
-      return ['mcp_energy_sell', { power_mw: Math.round((num(a.watts) || 0) * 1000), rate: a.rate,
-        max_days: Math.max(1, (num(a.duration_blocks) || 0) * spb() / 86400), access: a.access || 'open' }];
     },
   };
   var stepSubs = [];

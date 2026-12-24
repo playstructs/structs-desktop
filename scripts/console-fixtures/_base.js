@@ -129,10 +129,11 @@
   const guild = a => ({ ok: true, guild_id: a.guild || '0-1', name: 'Orbital Hydro', owner: '1-12', owner_name: 'Sable', entry_rank: 101, ranks, sold_to: 0, invites: 'permissioned', requests: 'permissioned', setter: held, also: [],
     rights: { members: r(5), names: r(1), spend: r(5), stake: r(5), unstake: r(1), mint: r(50, 5), seize: r(0), power: r(1), build: r(1), join_rules: r(5), entry: r(5), profile: r(1), file: r(1) },
     names: [nm('1-12', 1, ['members', 'spend'], true, true), nm('1-61', 2, ['members'], true), nm(ME, 3, ['members', 'spend'], true), nm('1-322', 8, ['spend', 'power']), nm('1-902', 5, ['stake']), nm('1-1560', null, ['members'])],
+    depot: { id: '12-1', rights: { trade: r(5), feed: r(1) }, names: [nm('1-61', 2, ['trade'])], also: [], setter: held },
     stations, me: { player: ME, member: true, rank: 3, owner: false } });
   const station = a => { const s = stations.find(x => x.id === a.station) || st(a.station, { owner: '1-12', owner_name: 'Sable', guild_owned: false, setter: none, rights: { connect: r(50), give: r(1), cap: r(0), close: r(0), cut: r(0) } });
     return { ...s, ok: true, answers: '1-12', answers_name: 'Sable', guild_id: a.guild || '0-1', guild_name: a.guild ? 'Tidewright' : 'Orbital Hydro', entry_rank: 101, ranks, me: { player: ME, member: !a.guild, rank: a.guild ? null : 3, owner: false } }; };
-  const worth = v => (v === 'all' ? 1000000 : v), at = id => (id.startsWith('0-') ? guild({}) : stations.find(x => x.id === id) || station({ station: id }));
+  const worth = v => (v === 'all' ? 1000000 : v), at = id => (id === '12-1' ? guild({}).depot : id.startsWith('0-') ? guild({}) : stations.find(x => x.id === id) || station({ station: id }));
   const crowd = (lo, hi) => ({ count: ranks.filter(x => x.rank > lo && x.rank <= hi).reduce((n, x) => n + x.count, 0), players: lo < 8 && hi >= 8 ? [{ id: '1-322', name: 'Ilex' }, { id: '1-700', name: 'Mole' }] : [{ id: '1-902', name: 'Cinder' }] });
   const preview = a => {
     const effects = a.changes.map(c => {

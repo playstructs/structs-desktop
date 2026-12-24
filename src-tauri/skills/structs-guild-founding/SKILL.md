@@ -20,9 +20,9 @@ op list is in [operations.md](operations.md).
 - The guild records the player's first address as `creator`, not the signer;
   bind anything you track to the owner.
 - Since v0.24 every guild also has a **Fleet Depot** (`12-<guild number>`) that
-  buys and sells ships for the guild's token. This app has no depot commands
-  yet: say so rather than plan around it. A depot connected to a substation
-  counts as one connection there.
+  buys and sells ships for the guild's token: `structs_action depot` (ops in
+  operations.md). A depot connected to a substation counts as one connection
+  there, and stock it lacks the power for can be destroyed by any player.
 - Changing the guild's entry substation moves no one: existing members must be
   connected to the new substation individually.
 

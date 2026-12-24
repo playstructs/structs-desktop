@@ -25,6 +25,7 @@ pub mod cosmos_client;
 pub mod chain_health;
 pub mod crew;
 pub mod crew_pay;
+pub mod depots; // v0.24: Fleet Depots, ships bought and sold for guild tokens
 pub mod crew_submit;
 pub mod crew_work;
 pub mod delegation;

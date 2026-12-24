@@ -147,6 +147,12 @@
     }
 
     /* ── The list ── */
+    /* Depots short of power, which anybody may take ships out of: said once, above the planets, while there are any. */
+    const loose = door('wr-depot', 'Depots open to attack', () => { const d = window.ConsoleDepot && window.ConsoleDepot.openTo(); if (d && d.length) window.ConsoleDepot.open(d[0].guild_id); }); loose.hidden = true; list.insertBefore(loose, nav.nextSibling);
+    if (window.ConsoleDepot) window.ConsoleDepot.all.follow(ctx, ['v'], () => {
+      const d = window.ConsoleDepot.openTo(), n = d.reduce((k, x) => k + x.exposed_, 0); loose.hidden = !d.length; if (!d.length) return;
+      const w = face(d[0].name_, null, 'fr-n'); w.classList.add('el'); const b = el('span', 'fr-words'); b.append(w, face(n0(n) + (n === 1 ? ' ship' : ' ships') + ' in its depot could be destroyed' + (d.length > 1 ? ', and ' + (d.length - 1) + ' more depots' : ''), 'destructive')); loose.replaceChildren(K.ic('wreckage', 'md', 'accent-destructive'), b, K.ic('chevron-right'));
+    });
     function paintNav() {
       const c = T.counts, count = { all: num(c.raidable), open: num(c.window_open), rivals: num(c.rivals), picked: num(c.picked) }, key = JSON.stringify([count, T.filter, T.sort, !!T.rows]);
       if (key === keys.nav) return; keys.nav = key;
@@ -422,6 +428,12 @@
     });
 
     /* ── The ways out: each says what it costs before it is pressed ── */
+    /* A ship the raided player could buy this minute, read once a fight; nothing until it is read. */
+    const sales = new Map();
+    function shipFor(id) {
+      if (!window.ConsoleDepot) return null; const was = sales.get(id); if (was && Date.now() - was.at < 60000) return was.x;
+      sales.set(id, { at: Date.now(), x: was ? was.x : null }); window.ConsoleDepot.offers(null, id).then(l => { sales.set(id, { at: Date.now(), x: l[0] || null }); if (ctx.alive()) { keys.acts = ''; paintActs(); } }, () => {}); return was ? was.x : null;
+    }
     function ways() {
       const out = [], A = window.ArmadaRaid || {}, fake = { alive: alive(turn) }, planet = f.planet, need = f.need && window.Shell.needRead ? (() => { try { return window.Shell.needRead(f.need); } catch (e) { return null; } })() : null;
       if (f.us && own(f.mine)) {
@@ -435,6 +447,7 @@
         else if (cmd && !cmd.destroyed && !guard && A.guard) out.push(['GUARD IT', 'A ship takes the next hits', 'primary', () => A.guard(fake, snap, cmd)]);
         else if (cmd && cmd.destroyed) out.push(null, 'Your Command Ship is gone. The Build Order puts up another.');
         if (need && need.act && !/RESPOND|MAP/i.test(need.verb || '')) out.push([K.up(need.verb), low(String(need.reason || '').split(' · ')[0]) || 'Their raider', out.length ? '' : 'primary', need.act]);
+        const sale = shipFor(f.mine); if (sale) out.push(['BUY A SHIP', sale.fit.name + ' for ' + window.ConsoleDepot.price(sale.depot, sale.listing.ask_exact || sale.listing.ask), '', () => window.ConsoleDepot.buy({ alive: fake.alive, refresh: again }, sale, f.mine), sale.depot.id + sale.fit.type_id]);
         const row1 = own(f.mine);
         if (row1 && num(row1.planet_ore) === 0 && A.explore) out.push(['LEAVE', 'Takes your ' + ore(num(row1.ore)) + ' ore along, gives up the planet', '', () => A.explore(fake, row1)]);
       } else if (!f.us && own(f.mine) && f.state !== 'home' && A.callOff) {

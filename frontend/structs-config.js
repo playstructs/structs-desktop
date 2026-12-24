@@ -4489,7 +4489,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
         if (pct != null) box.appendChild(meter(pct, tone));
         box.appendChild(kv('Headroom', watts(room), room != null && room < 0 ? 'destructive' : tone));
         box.appendChild(kv('Rent ends', lasts(ends)));
-        box.appendChild(row(link('Infuse', 'infuse', 'energy/infusions'), spacer(), link('Sell spare', 'sell', 'energy/market/sell')));
+        box.appendChild(row(link('Infuse', 'infuse', 'energy/capacity/infuse'), spacer(), link('Sell spare', 'sell', 'energy/market/new')));
         box.appendChild(button('Rent', 'rent', 'energy/market'));
         box.appendChild(row(link('Open Energy', 'open', 'energy')));
       },

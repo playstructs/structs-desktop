@@ -891,161 +891,6 @@ pub async fn mcp_energy_rent_for(app: tauri::AppHandle, provider_id: String, cap
     Ok(receipt)
 }
 
-// ── Sell: allocation → own substation → provider ────────────────────────────
-
-/// Sell `power_mw` of OWN power on the open market at `rate` ualpha per mW per
-/// block, for agreements of one day up to `max_days`. The first time this
-/// builds the whole pipeline — a dynamic allocation from the player, a
-/// substation made from it, a provider on that substation. After that it only
-/// grows the allocation feeding the provider's substation.
-#[tauri::command]
-pub async fn mcp_energy_sell(
-    app: tauri::AppHandle,
-    window: tauri::WebviewWindow,
-    power_mw: f64,
-    rate: u64,
-    max_days: f64,
-    access: Option<String>,
-) -> Result<Value, String> {
-    crate::mcp::tools::board_pages::require_trusted(&window)?;
-    mcp_energy_sell_impl(app, power_mw, rate, max_days, access).await
-}
-
-/// Who a NEW offer sells to: anyone (the default) or the seller's guild only.
-/// Pure.
-pub fn access_policy(access: Option<&str>) -> Result<&'static str, String> {
-    match access.map(str::trim).filter(|s| !s.is_empty()) {
-        None | Some("open") | Some("openMarket") => Ok("openMarket"),
-        Some("guild") | Some("guildMarket") => Ok("guildMarket"),
-        Some(other) => Err(format!("'{other}' is not a market a new offer can open on (open or guild)")),
-    }
-}
-
-/// The largest contract is what the new station can GIVE, not what goes into
-/// it: a substation hands out 90% of its incoming power (keeper
-/// `substation_cache.go` GetUsableCapacity), and the chain refuses an agreement
-/// above what is left (`provider_cache.go` AgreementVerify, `exceeds_available`).
-/// Advertising the whole input offered power nobody could ever rent.
-pub fn provider_terms(power_mw: f64, max_days: f64) -> (u64, u64, u64, u64) {
-    let per_day = (86400.0 / block_secs()).round() as u64;
-    let cap_max = (crate::mcp::guild_power::substation_usable(power_mw.round().max(0.0), 0.0) as u64).max(1);
-    let cap_min = cap_max.min(MW_PER_KW as u64);
-    let dur_max = ((max_days.max(1.0)) * 86400.0 / block_secs()).round() as u64;
-    (cap_min, cap_max, per_day.min(dur_max), dur_max)
-}
-
-pub async fn mcp_energy_sell_impl(app: tauri::AppHandle, power_mw: f64, rate: u64, max_days: f64, access: Option<String>) -> Result<Value, String> {
-    if !power_mw.is_finite() || power_mw < MW_PER_KW {
-        return Err("sell at least 1KW".into());
-    }
-    let policy = access_policy(access.as_deref())?;
-    if policy == "guildMarket" && primary()?.1.is_empty() {
-        return Err("you are in no guild: nobody could rent it".into());
-    }
-    if rate == 0 {
-        return Err("the price must be at least 1 ualpha per mW per block".into());
-    }
-    let (pid, guild_id, address) = primary()?;
-    let client = CosmosClient::new();
-    let existing = slow(&client, &pid, &guild_id, "", &address, true).await.provider;
-    if let Some((provider_id, sub, _)) = existing.filter(|(_, s, _)| is_substation(s)) {
-        let out = share_into(&app, &client, &pid, &sub, power_mw).await?;
-        return Ok(json!({ "ok": true, "provider_id": provider_id, "substation_id": sub, "grew": out }));
-    }
-
-    // The card's view answers "none" when the market could not be read. Before
-    // building a second pipeline, the chain says whether there is a first.
-    if let Some(p) = newest(&client, "provider", "Provider", |p| p.get("owner").and_then(|v| v.as_str()) == Some(pid.as_str())).await? {
-        return Err(format!("you already sell through {}; refresh the card and try again", id_of(&p).unwrap_or_default()));
-    }
-
-    // 1. A dynamic allocation from the player (the brownout guard runs here).
-    crate::mcp::tools::board_pages::mcp_allocation_create_impl(app.clone(), pid.clone(), "dynamic".into(), power_mw).await?;
-    let allocation = wait_for(|| async { newest_unconnected(&client, &pid).await.ok().flatten().map(Value::String) })
-        .await
-        .and_then(|v| v.as_str().map(String::from))
-        .ok_or("created the allocation but could not find it to build the substation on")?;
-
-    // 2. A substation made from it — ours, so a provider may attach to it.
-    let subs_before = newest(&client, "substation", "Substation", |s| s.get("owner").and_then(|v| v.as_str()) == Some(pid.as_str()))
-        .await?
-        .as_ref()
-        .and_then(id_of);
-    crate::mcp::tx_retry::sign_with_retry(
-        &app,
-        0,
-        "/structs.structs.MsgSubstationCreate",
-        json!({ "owner": pid, "allocationId": allocation }),
-        "energy:sell:substation",
-    )
-    .await?;
-    let substation = wait_for(|| {
-        let before = subs_before.clone();
-        let client = &client;
-        let pid = pid.clone();
-        async move {
-            newest(client, "substation", "Substation", |s| s.get("owner").and_then(|v| v.as_str()) == Some(pid.as_str()))
-                .await
-                .ok()
-                .flatten()
-                .filter(|s| id_of(s) != before)
-        }
-    })
-    .await
-    .as_ref()
-    .and_then(id_of)
-    .ok_or("the substation was signed but has not appeared yet — try Sell again in a minute")?;
-
-    // 3. The provider: the market asked for, no penalties, a day up to `max_days`.
-    let (cap_min, cap_max, dur_min, dur_max) = provider_terms(power_mw, max_days);
-    crate::mcp::tx_retry::sign_with_retry(
-        &app,
-        0,
-        "/structs.structs.MsgProviderCreate",
-        json!({
-            "substationId": substation,
-            "rate": { "denom": "ualpha", "amount": rate.to_string() },
-            "accessPolicy": policy,
-            "providerCancellationPenalty": "0",
-            "consumerCancellationPenalty": "0",
-            "capacityMinimum": cap_min.to_string(),
-            "capacityMaximum": cap_max.to_string(),
-            "durationMinimum": dur_min.to_string(),
-            "durationMaximum": dur_max.to_string(),
-        }),
-        "energy:sell:provider",
-    )
-    .await?;
-    // Guild only: the policy asks each renter for a right on the offer, so the
-    // guild is given it (`providers.rs` with_guild_rule). The receipt names no
-    // id: the new offer is the one of ours on the new station.
-    let mut opened = Ok(());
-    if policy == "guildMarket" {
-        let made = wait_for(|| {
-            let (client, pid, station) = (client.clone(), pid.clone(), substation.clone());
-            async move {
-                newest(&client, "provider", "Provider", |p| p.get("owner").and_then(|v| v.as_str()) == Some(pid.as_str()) && p.get("substationId").and_then(|v| v.as_str()) == Some(station.as_str())).await.ok().flatten()
-            }
-        })
-        .await
-        .as_ref()
-        .and_then(id_of);
-        opened = match made {
-            Some(id) => crate::mcp::tx_retry::sign_with_retry(&app, 0, "/structs.structs.MsgPermissionGuildRankSet", crate::mcp::ticket_acts::guild_access_payload(&id, &guild_id), "energy:sell:guild-access").await.map(|_| ()),
-            None => Err("the new offer has not appeared yet".into()),
-        };
-    }
-    crate::mcp::feed::report(
-        crate::mcp::feed::FeedLine::acting(format!("selling {} on {substation} at {rate} ualpha per mW·block", crate::mcp::tools::format::format_power(power_mw)))
-            .about(crate::mcp::feed::Ref::new("substation", &substation, None))
-            .sev(crate::mcp::feed::Severity::Notice),
-    );
-    invalidate();
-    Ok(json!({ "ok": true, "allocation_id": allocation, "substation_id": substation, "access": policy,
-        // The offer is open but its guild is not let in yet: said, and put right from the offer itself.
-        "guild_access_error": opened.err() }))
-}
-
 /// The card's switch: Infuse's (Keep me powered is its room rule).
 #[tauri::command(async)]
 pub fn mcp_energy_keep(window: tauri::WebviewWindow, enabled: bool) -> Result<Value, String> {
@@ -1099,14 +944,6 @@ mod tests {
         assert_eq!(offer_station(&serde_json::json!({ "substationId": "4-7" })), "4-7");
     }
 
-    #[test]
-    fn a_new_offer_opens_to_anyone_or_to_the_guild_only() {
-        assert_eq!(access_policy(None).unwrap(), "openMarket");
-        assert_eq!(access_policy(Some("open")).unwrap(), "openMarket");
-        assert_eq!(access_policy(Some("guild")).unwrap(), "guildMarket");
-        assert_eq!(access_policy(Some("guildMarket")).unwrap(), "guildMarket");
-        assert!(access_policy(Some("closed")).is_err());
-    }
 
     #[test]
     fn slow_energy_reads_follow_the_account_and_ignore_superseded_results() {
@@ -1174,20 +1011,6 @@ mod tests {
         assert!(all.iter().all(|p| p["name"] != "Command Ship"));
     }
 
-    #[test]
-    fn provider_terms_are_a_day_up_to_the_max_and_at_least_a_kilowatt() {
-        let (cmin, cmax, dmin, dmax) = provider_terms(10e6, 7.0);
-        // The station keeps 10%: 10 KW in is 9 KW to rent, never the 10 KW that went in.
-        assert_eq!((cmin, cmax), (1_000_000, 9_000_000));
-        // One watt in can give 0.9 W: the terms never ask for more than that.
-        let (cmin, cmax, _, _) = provider_terms(1000.0, 1.0);
-        assert_eq!((cmin, cmax), (900, 900));
-        assert_eq!(dmin, (86400.0 / block_secs()).round() as u64);
-        assert_eq!(dmax, (7.0 * 86400.0 / block_secs()).round() as u64);
-        // Selling under a day's minimum: the minimum never exceeds the maximum.
-        let (_, _, dmin, dmax) = provider_terms(2e6, 0.5);
-        assert!(dmin <= dmax);
-    }
 
     #[test]
     fn the_unit_grows_with_the_player() {

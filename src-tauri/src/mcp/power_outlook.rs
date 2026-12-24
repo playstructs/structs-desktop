@@ -294,6 +294,28 @@ struct Lossable {
     place: String,
 }
 
+/// What you make your own power with, the biggest first. A generator or a reactor is lost whole: what several of your
+/// addresses put into one is one loss, never one each.
+fn made_by(infusions: &Value, me: &str) -> Vec<Lossable> {
+    let mut out: Vec<Lossable> = Vec::new();
+    for h in infusions["infusions"].as_array().into_iter().flatten().filter(|h| t(h, "player_id") == me && f(h, "capacity_mw") > 0.0 && h["dead"] != true && h["destroyed"] != true) {
+        let (id, power) = (t(h, "destination_id"), f(h, "capacity_mw"));
+        if let Some(x) = out.iter_mut().find(|x| x.id == id) {
+            x.power += power;
+            continue;
+        }
+        out.push(Lossable {
+            id,
+            kind: if t(h, "destination_type") == "reactor" { "reactor" } else { "generator" },
+            name: json!(t(h, "destination_label").split_once(" · ").map(|(_, n)| n.to_string()).unwrap_or_default()),
+            power,
+            place: String::new(),
+        });
+    }
+    out.sort_by(|a, b| b.power.total_cmp(&a.power));
+    out
+}
+
 #[derive(Clone)]
 struct Subject {
     id: String,
@@ -416,16 +438,7 @@ async fn read_picture() -> Result<Picture, String> {
             for e in station_events(&net, &home, &ends, &stations) {
                 events.push(e);
             }
-            let mut losses: Vec<Lossable> = infusions["infusions"].as_array().into_iter().flatten()
-                .filter(|h| t(h, "player_id") == me && f(h, "capacity_mw") > 0.0 && h["dead"] != true && h["destroyed"] != true)
-                .map(|h| Lossable {
-                    id: t(h, "destination_id"),
-                    kind: if t(h, "destination_type") == "reactor" { "reactor" } else { "generator" },
-                    name: json!(t(h, "destination_label").split_once(" · ").map(|(_, n)| n.to_string()).unwrap_or_default()),
-                    power: f(h, "capacity_mw"),
-                    place: String::new(),
-                }).collect();
-            losses.sort_by(|a, b| b.power.total_cmp(&a.power));
+            let mut losses = made_by(&infusions, &me);
             if share > 0.0 {
                 losses.push(Lossable { id: home.clone(), kind: "share", name: Value::Null, power: share, place: home.clone() });
             }
@@ -881,6 +894,15 @@ mod tests {
         println!("overview took {:?}", t0.elapsed());
     }
 
+    #[test]
+    fn a_generator_two_addresses_fed_is_lost_once_and_whole() {
+        let h = |id: &str, kind: &str, mw: f64, who: &str| json!({ "player_id": who, "destination_id": id, "destination_type": kind, "destination_label": format!("{id} · Field Generator"), "capacity_mw": mw });
+        let mut dead = h("5-7", "struct", 9e9, "1-1");
+        dead["destroyed"] = json!(true);
+        let got = made_by(&json!({ "infusions": [h("3-1", "reactor", 30e6, "1-1"), h("5-2", "struct", 20e6, "1-1"), h("5-2", "struct", 160e6, "1-1"), h("5-2", "struct", 5e6, "1-9"), dead] }), "1-1");
+        assert_eq!(got.iter().map(|l| (l.id.as_str(), l.kind, l.power)).collect::<Vec<_>>(), [("5-2", "generator", 180e6), ("3-1", "reactor", 30e6)]);
+        assert_eq!(got[0].name, json!("Field Generator"));
+    }
     #[test]
     fn a_small_loss_takes_whole_allocations_by_id_until_it_fits() {
         let mut n = net();

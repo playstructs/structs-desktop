@@ -286,7 +286,7 @@
           return [rows(o().id ? irow('players', who(), 'seller', toneOf(sd())) : null, p().capacity_min != null ? irow('energy', range(watts(p().capacity_min), watts(p().capacity_max)), 'on offer') : null, irow('alpha-matter', rate(), '/ kW / block'), p().duration_min != null ? irow('codex', range(lasts(p().duration_min, secs()), lasts(p().duration_max, secs())), 'term') : null, land() && !mineOffer() ? irow('local', place(land()), 'lands on') : null, poor() ? irow('alpha-matter', K.alphaWord(wallet()), 'you have', 'trouble') : null)]; },
         plan: () => { const a = rental(); return a ? ['EXTEND ' + lasts(1000) + (longer(a) == null ? '' : ' FOR ' + coin(longer(a))), 'you', () => extend(a)] : letTo() ? ['ALLOW ' + person(letTo()) + ' TO RENT', 'you', () => A.letRent(id, letTo(), person(letTo()))] : open() && sound() && !mineOffer() ? [planned(), 'you', rent, why()] : null; },
         acts: () => { const a = rental(); return a ? [['SET POWER', () => again(A.setPower(a.id, a, p().duration_min))], ['END', () => again(A.end(a.id, a)), 'End rental ' + a.id]] : [['MARKET', () => nav('#energy/market/' + enc1(id))], o().id && !mineOffer() ? ['MESSAGE', () => dm(o().id), 'Message ' + who()] : null]; },
-        menu: () => [['AGREEMENTS', () => nav('#energy/offers' + (rental() ? '/' + enc1(rental().id) : ''))], ['MARKET', () => nav('#energy/market/' + enc1(id))]].concat(thing(id).slice(1)),
+        menu: () => [['AGREEMENTS', () => nav('#energy/market' + (rental() ? '/@' + enc1(rental().id) : '/rented'))], ['MARKET', () => nav('#energy/market/' + enc1(id))]].concat(thing(id).slice(1)),
       };
     }
 

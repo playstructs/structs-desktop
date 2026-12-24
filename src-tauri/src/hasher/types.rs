@@ -43,6 +43,9 @@ pub struct TaskParams {
     /// Unix seconds at which a daily step expires.
     #[serde(default, deserialize_with = "crate::mcp::types::numeric")]
     pub deadline: Option<u64>,
+    /// Ours, not the webapp's: the last block a ship's sale can land in.
+    #[serde(default, deserialize_with = "crate::mcp::types::numeric")]
+    pub expires_height: Option<u64>,
     #[serde(default, deserialize_with = "crate::mcp::types::numeric")]
     pub step: Option<u64>,
     #[serde(default)]
@@ -93,10 +96,7 @@ impl TaskParams {
             .unwrap_or(0)
             % 10_000_000_000) as u64;
         let raid = job.kind == crate::mcp::types::TaskType::Raid;
-        let (work_range, score_limit, deadline) = match job.pricing {
-            Pricing::Timed { range } => (Some(range), None, None),
-            Pricing::Daily { limit, deadline } => (None, Some(limit), Some(deadline)),
-        };
+        let (work_range, score_limit, deadline, expires_height) = parts(job.pricing);
         let height = crate::game_state::GAME_STATE.read().map(|g| g.current_block_height).unwrap_or(0).max(job.height);
         TaskParams {
             object_id: job.object_id.clone(),
@@ -108,6 +108,7 @@ impl TaskParams {
             score_limit,
             first_legal_height: Some(job.first_legal),
             deadline,
+            expires_height,
             step: job.step.map(|s| s.step as u64),
             submission_blocker: Some(job.blocker.clone()),
             nonce_start,
@@ -132,6 +133,7 @@ impl TaskParams {
     /// How this work is priced, or why it cannot be.
     pub fn pricing(&self) -> Result<Pricing, String> {
         match (self.score_limit.filter(|l| *l > 0), self.work_range.filter(|r| *r >= 2)) {
+            (Some(limit), _) if self.expires_height.is_some() => Ok(Pricing::Sale { limit, expires: self.expires_height.unwrap_or(0) }),
             (Some(limit), _) => Ok(Pricing::Daily { limit, deadline: self.deadline.unwrap_or(u64::MAX) }),
             (None, Some(range)) => Ok(Pricing::Timed { range }),
             _ => Err(format!("{} has neither a work range nor a score limit", self.object_id)),
@@ -215,6 +217,16 @@ impl TaskProgress {
     }
 }
 
+/// A pricing as the fields a task carries it in: `(work_range, score_limit,
+/// deadline, expires_height)`.
+fn parts(p: Pricing) -> (Option<u64>, Option<u64>, Option<u64>, Option<u64>) {
+    match p {
+        Pricing::Timed { range } => (Some(range), None, None, None),
+        Pricing::Daily { limit, deadline } => (None, Some(limit), Some(deadline), None),
+        Pricing::Sale { limit, expires } => (None, Some(limit), None, Some(expires)),
+    }
+}
+
 /// A 64-bit value the webapp keeps as an exact decimal string.
 fn exact(v: Option<u64>) -> Option<String> {
     v.map(|n| n.to_string())
@@ -234,6 +246,7 @@ pub struct TaskStateSnapshot {
     pub score_limit: Option<String>,
     pub first_legal_height: Option<String>,
     pub deadline: Option<String>,
+    pub expires_height: Option<String>,
     pub step: Option<u64>,
     pub submission_blocker: Option<String>,
     pub nonce_start: u64,
@@ -268,10 +281,8 @@ pub struct TaskStateSnapshot {
 
 impl TaskStateSnapshot {
     pub fn build(params: &TaskParams, rules: &Rules, progress: &TaskProgress) -> Self {
-        let (work_range, score_limit, deadline) = match rules.pricing {
-            Pricing::Timed { range } => (Some(range), None, None),
-            Pricing::Daily { limit, deadline } => (None, Some(limit), Some(deadline).filter(|d| *d != u64::MAX)),
-        };
+        let (work_range, score_limit, deadline, expires_height) = parts(rules.pricing);
+        let deadline = deadline.filter(|d| *d != u64::MAX);
         Self {
             status: progress.status.clone(),
             object_id: params.object_id.clone(),
@@ -283,6 +294,7 @@ impl TaskStateSnapshot {
             score_limit: exact(score_limit),
             first_legal_height: exact(Some(rules.first_legal)),
             deadline: exact(deadline),
+            expires_height: exact(expires_height),
             step: params.step,
             submission_blocker: rules.blocker.clone(),
             nonce_start: params.nonce_start,
@@ -424,7 +436,7 @@ impl TaskHandle {
 
     /// Whether a free worker should take this now, and what it would cost.
     ///
-    /// A daily step never gets cheaper and a raid is a race, so both go at once
+    /// A daily step or a sale never gets cheaper and a raid is a race, so they go at once
     /// (a raid's proof can be found before the chain will take it). A build
     /// waits for the difficulty it was told to start at.
     pub fn due(&self, height: u64) -> (bool, f64) {
@@ -432,7 +444,7 @@ impl TaskHandle {
         let start = self.params.block_start;
         let cost = pricing.expected_hashes(start, height + 1);
         let raid = self.params.kind() == Some(crate::mcp::types::TaskType::Raid);
-        let ripe = pricing.is_daily() || raid || work::difficulty(pricing.bits_at(start, height + 1)) <= self.start_difficulty();
+        let ripe = pricing.is_flat() || raid || work::difficulty(pricing.bits_at(start, height + 1)) <= self.start_difficulty();
         (ripe, cost)
     }
 
@@ -441,9 +453,14 @@ impl TaskHandle {
         self.params.difficulty_start.unwrap_or_else(crate::hasher::difficulty_start)
     }
 
-    /// Past the end of the day a daily step belongs to: nothing it finds counts.
+    /// Past the end of the day a daily step belongs to, or of the blocks a sale
+    /// may land in: nothing it finds counts.
     pub fn expired(&self, now_ms: f64) -> bool {
-        matches!(self.pricing(), Pricing::Daily { deadline, .. } if now_ms / 1000.0 >= deadline as f64)
+        match self.pricing() {
+            Pricing::Daily { deadline, .. } => now_ms / 1000.0 >= deadline as f64,
+            Pricing::Sale { expires, .. } => self.observe_height() >= expires,
+            Pricing::Timed { .. } => false,
+        }
     }
 
     pub fn is_cancelled(&self) -> bool {
@@ -493,7 +510,7 @@ pub(crate) mod fixtures {
     pub fn job(kind: TaskType, object: &str, start: u64, pricing: Pricing) -> Job {
         let first_legal = match pricing {
             Pricing::Timed { range } => work::first_legal_height(start, range),
-            Pricing::Daily { .. } => start + 1,
+            Pricing::Daily { .. } | Pricing::Sale { .. } => start + 1,
         };
         Job {
             kind,

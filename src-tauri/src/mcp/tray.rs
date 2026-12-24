@@ -49,11 +49,11 @@ const fn reading(id: &'static str, label: &'static str, shows: &'static str, rou
 
 pub const CATALOGUE: &[Reading] = &[
     reading("alpha_today", "Alpha today", "Alpha earned less Alpha spent, last 24 hours", Some("lab/history/armada"), "Intel", true),
-    reading("alpha", "Alpha held", "Alpha you hold", Some("assets"), "Assets", true),
+    reading("alpha", "Alpha held", "Alpha you hold", Some("you"), "You", true),
     reading("alpha_hour", "Alpha an hour", "Alpha refined an hour, averaged over the day", Some("energy"), "Energy", true),
     reading("needs_you", "Needs you", "How many things wait for you", None, "Menu", false),
-    reading("power_used", "Power used", "Draw as a share of supply", Some("energy/power"), "Energy", true),
-    reading("headroom", "Headroom", "Supply less draw", Some("energy/power"), "Energy", true),
+    reading("power_used", "Power used", "Draw as a share of supply", Some("energy/network"), "Energy", true),
+    reading("headroom", "Headroom", "Supply less draw", Some("energy/network"), "Energy", true),
     reading("replicants", "Replicants", "How many Replicants you run", Some("armada/replicate"), "Armada", true),
     reading("cluster", "Cluster", "In sync or on your own, and with whom", Some("cluster/cluster"), "Work", true),
     reading("messages", "Messages", "Unread messages", Some("comms"), "Messages", false),
@@ -71,7 +71,7 @@ pub fn known(id: &str) -> Option<&'static Reading> {
 
 /// The rail, as the menu's Open submenu lists it (`ROOMS` in console/menu.js).
 pub const ROOMS: &[(&str, &str)] = &[
-    ("command", "Command"), ("armada", "Armada"), ("war", "War"), ("energy", "Energy"), ("assets", "Assets"), ("guild", "Guild"), ("cluster", "Work"),
+    ("command", "Command"), ("armada", "Armada"), ("war", "War"), ("energy", "Energy"), ("you", "You"), ("guild", "Guild"), ("cluster", "Work"),
     ("lab", "Intel"), ("sim", "Sim"), ("settings", "System"),
 ];
 
@@ -187,8 +187,8 @@ pub fn mcp_tray_catalogue() -> Result<Value, String> {
 
 const NEED: &[(&str, &str)] = &[
     ("raid_on_us", "war/fights"), ("response", "war/fights"), ("unguarded", "armada/orders/defend"), ("raid_advise", "war/fights"),
-    ("agent", "settings/status/agents"), ("join", "guild/members"), ("dark", "energy/stations"), ("rally", "guild/command"), ("war_plan", "guild/command"),
-    ("invite", "guild/inbox"),
+    ("agent", "settings/status/agents"), ("join", "guild/members"), ("dark", "energy/stations"), ("rally", "guild/rivalry"), ("war_plan", "guild/rivalry"),
+    ("invite", "guild/join"),
 ];
 const NEED_ROOM: &[(&str, &str)] = &[("military", "armada"), ("industry", "energy"), ("galaxy", "guild"), ("system", "settings"), ("now", "command")];
 
@@ -529,7 +529,7 @@ mod tests {
         assert_eq!(title(&busy(), &s).as_deref(), Some(" +10.79kg today"));
         let quiet = json!({ "verdict": "ok", "trouble": "", "needs": 0, "power_used_pct": 84, "replicants": 3038, "cluster_in_sync": true, "cluster_to": "1-271" });
         assert_eq!(texts(&plan(&quiet, &s, None)), ["Nothing needs you", "-", "Power used 84%", "Replicants 3,038", "Cluster in sync \u{b7} to 1-271", "-",
-            "Open Game", "Open Console", "Open Messages", "Open > Command Armada War Energy Assets Guild Work Intel Sim System", "-", "Quit"]);
+            "Open Game", "Open Console", "Open Messages", "Open > Command Armada War Energy You Guild Work Intel Sim System", "-", "Quit"]);
         // A file from before a field existed reads as the default for it.
         let old: TraySettings = serde_json::from_value(json!({ "items": ["block"] })).unwrap();
         assert_eq!(old, TraySettings { items: vec!["block".into()], ..TraySettings::default() });
@@ -556,15 +556,15 @@ mod tests {
         assert_eq!(texts(&p), ["Needs you \u{b7} 2", "Raid on 2-8812", "3 members dark", "-",
             "Power used 84%", "Replicants 3,038", "Cluster in sync \u{b7} to 1-271", "Messages \u{b7} 3 unread", "-",
             "Planet 2-223", "Raid on 2-8812", "-",
-            "Open Game", "Open Console", "Open Messages", "Open > Command Armada War Energy Assets Guild Work Intel Sim System", "Show the companion", "-", "Quit"]);
+            "Open Game", "Open Console", "Open Messages", "Open > Command Armada War Energy You Guild Work Intel Sim System", "Show the companion", "-", "Quit"]);
         let picks: Vec<Option<Pick>> = rows(&p).iter().map(|r| pick(&r.id)).collect();
         let route = |r: &str| Some(Pick::Route(r.into()));
         // "Messages · 3 unread" is the Console's page (route comms); "Open Messages" is the Messages window.
-        assert_eq!(picks[..12], [Some(Pick::Menu), route("map/2-8812"), route("energy/stations/4-17"), route("energy/power"), route("armada/replicate"),
+        assert_eq!(picks[..12], [Some(Pick::Menu), route("map/2-8812"), route("energy/stations/4-17"), route("energy/network"), route("armada/replicate"),
             route("cluster/cluster"), route("comms"), route("map/2-223"), route("map/2-8812"), Some(Pick::Game), Some(Pick::Console), Some(Pick::MessagesWindow)]);
-        assert_eq!(picks[12..22], ["command", "armada", "war", "energy", "assets", "guild", "cluster", "lab", "sim", "settings"].map(route));
+        assert_eq!(picks[12..22], ["command", "armada", "war", "energy", "you", "guild", "cluster", "lab", "sim", "settings"].map(route));
         assert_eq!(picks[22], Some(Pick::Pet));
-        assert_eq!(known("alpha").and_then(|r| r.route), Some("assets"), "what you hold opens Assets");
+        assert_eq!(known("alpha").and_then(|r| r.route), Some("you"), "what you hold opens You");
         assert!(ROOMS.iter().all(|(route, name)| *route != "decks" && *name != "Decks"), "Decks is not a room");
         let ids: Vec<&str> = rows(&p).iter().map(|r| r.id.as_str()).collect();
         assert_eq!(ids.iter().collect::<std::collections::HashSet<_>>().len(), ids.len(), "every row has its own id");
@@ -680,7 +680,7 @@ mod tests {
         assert_eq!(need_route("dark", "industry", "feed", &json!({ "substation_id": "4-1", "dark": [{ "id": "1-271", "ours": true }, { "id": "1-272", "ours": true }] })), "energy/stations/4-1");
         assert_eq!(need_route("dark", "industry", "feed", &json!({ "substation_id": "4-1", "dark": [{ "id": "1-271", "ours": true }], "sources": [{ "from": "1-194", "kw": 2 }] })), "energy/stations/4-1");
         // The Console opens a guild-mate on their one page (`guild/members/@<id>/guild`); the tray's
-        // `guild/members/player/<id>` is the same page: the Console rewrites it on arrival (room-guild.js, C3).
+        // `guild/members/player/<id>` is the same page: the Console rewrites it on arrival (rooms/guild.js).
         assert!(MENU_JS.contains("'guild/members/@' + dark[0].id + '/guild'") && MENU_JS.contains("'guild/members/station/' + args.substation_id") && MENU_JS.contains("'armada/roster/' + dark[0].id"));
         // Someone asking to join opens the guild they asked (the same rule as needRoute in menu.js).
         assert_eq!(need_route("join", "galaxy", "approve", &json!({ "guild_id": "0-18" })), "guild/members/0-18");

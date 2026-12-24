@@ -1298,6 +1298,19 @@ async fn board_invoke(
             Some(act) => from_result(crate::mcp::power_grid::preview(&act, body.get("args").unwrap_or(&Value::Null)).await),
             None => err_json("act required".into()),
         },
+        "mcp_depots" => from_result(crate::mcp::depots::list().await),
+        "mcp_depot" => match s("depot") {
+            Some(id) => from_result(crate::mcp::depots::one(&id, s("player")).await),
+            None => err_json("depot required".into()),
+        },
+        "mcp_depot_preview" => match s("op") {
+            Some(op) => from_result(crate::mcp::depots::preview(&op, body.get("args").unwrap_or(&Value::Null)).await),
+            None => err_json("op required".into()),
+        },
+        "mcp_depot_act" => match (s("op"), s("reviewed")) {
+            (Some(op), Some(key)) => from_result(crate::mcp::depots::execute(&st.app, &op, body.get("args").unwrap_or(&Value::Null), &key).await),
+            _ => err_json("a reviewed act is required".into()),
+        },
         "mcp_access" => from_result(crate::mcp::access::guild(s("guild")).await),
         "mcp_access_station" => match s("station") {
             Some(id) => from_result(crate::mcp::access::station(&id, s("guild")).await),
@@ -1355,16 +1368,6 @@ async fn board_invoke(
                 body.get("duration").and_then(|v| v.as_u64()).unwrap_or(0),
                 s("substationId"),
                 s("ownerId"),
-            )
-            .await,
-        ),
-        "mcp_energy_sell" => from_result(
-            crate::mcp::energy_card::mcp_energy_sell_impl(
-                st.app.clone(),
-                body.get("powerMw").and_then(|v| v.as_f64()).unwrap_or(0.0),
-                body.get("rate").and_then(|v| v.as_u64()).unwrap_or(0),
-                body.get("maxDays").and_then(|v| v.as_f64()).unwrap_or(7.0),
-                s("access"),
             )
             .await,
         ),
@@ -2150,6 +2153,7 @@ mod route_tests {
         "mcp_status", "mcp_tray_catalogue", "remote_image",
         "mcp_signer_for", "mcp_held_guilds", "mcp_chain_pace", "mcp_ui_prefs", "mcp_ui_prefs_set",
         "mcp_grid", "mcp_grid_stations", "mcp_grid_station", "mcp_grid_preview", "mcp_grid_act",
+        "mcp_depots", "mcp_depot", "mcp_depot_preview", "mcp_depot_act",
         "mcp_chain_act_preview", "mcp_chain_act_sign", "mcp_devices", "mcp_device_code_create", "mcp_device_pending", "mcp_device_code_deny",
         "mcp_power_overview", "mcp_power_outlook", "mcp_power_losses", "mcp_power_rented",
         "mcp_access", "mcp_access_station", "mcp_access_player", "mcp_access_preview", "mcp_access_set",

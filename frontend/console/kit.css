@@ -276,7 +276,7 @@ html.sx-menu-only .sx-menu-panel .sx-fit { padding: var(--spacing-md); }
 /* The ticket: a value is read whole (it wraps beside its label), and a ticket taller than the window scrolls
    its rows while the verb stays at the foot. */
 .sx-ticket-row { align-items: flex-start; white-space: normal; min-height: 16px; height: auto; }
-.sx-ticket-row > .sui-text-label:first-child { flex: 0 1 auto; max-width: 45%; }
+.sx-ticket-row > .sui-text-label:first-child { flex: 0 1 auto; }
 .sx-ticket-row > .sp { flex: 1 0 var(--spacing-md); }
 .sx-ticket-row > .sx-ticket-value { flex: 0 1 auto; min-width: 0; white-space: normal; overflow-wrap: anywhere; text-align: end; }
 .sx-ticket > .sx-fit { height: 100%; min-height: 0; }
@@ -416,6 +416,24 @@ a.bx.sx-row.sx-door-row { padding-inline-end: 18px; }
 .sx-ticket-rows > .sui-data-card-body > .sx-ticket-row { display: contents; }
 .sx-ticket-rows > .sui-data-card-body > :not(.sx-ticket-row) { grid-column: 1 / -1; }
 .sx-ticket-row > .sp { display: none; }
+/* Rows drawn later inside a ticket (what follows a figure as it is typed): they stand in the ticket's own two columns, never
+   squeezed into the value's. */
+.sx-ticket-row > .sx-ticket-full { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; row-gap: var(--spacing-xs); align-items: start; text-align: start; }
+.sx-ticket-row:has(> .sx-ticket-full) > .sx-ticket-label { grid-column: 1 / -1; }
+.sx-ticket-row:has(> .sx-ticket-full) > .sx-ticket-label:empty, .sx-ticket-full:empty { display: none; }
+.sx-ticket-full > .ln:not(.sx-chips) { display: contents; }
+.sx-ticket-full > .ln:not(.sx-chips) > .sp { display: none; }
+.sx-ticket-full > .ln:not(.sx-chips) > .el:first-child { white-space: normal; overflow: visible; text-overflow: clip; min-width: min-content; }
+.sx-ticket-full > .ln:not(.sx-chips) > :last-child { justify-self: end; justify-content: flex-end; text-align: end; white-space: normal; min-width: 0; max-width: 100%; }
+.sx-ticket-full > :not(.ln), .sx-ticket-full > .sx-chips { grid-column: 1 / -1; }
+.sx-ticket-why { align-self: stretch; text-align: end; }
+.sx-ticket-row > .sx-ticket-value.ln.sx-tight { justify-content: flex-end; }
+/* A reading of several parts breaks between them, never inside one. */
+.sx-ticket-value.ln.sx-tight, .sx-ticket-full > .ln > .ln.sx-tight { flex-wrap: wrap; row-gap: 0; }
+.sx-ticket-full > .ln > .ln.sx-tight > .sui-text-label { white-space: nowrap; }
+/* No label: the words have the whole width. */
+.sx-ticket-row > .sx-ticket-label:empty { display: none; }
+.sx-ticket-row > .sx-ticket-label:empty ~ .sx-ticket-value { grid-column: 1 / -1; }
 .sx-ticket > .sx-fit > .sx-ticket-rows > .sui-data-card-body { flex: 0 1 auto; min-height: 0; overflow: hidden auto; scrollbar-gutter: stable; }
 .sx-ticket > .sx-fit > .sx-ticket-lead { flex: none; }
 /* Grouped ticket rows (Shell.ticket groups): the tagged cards in one lane that scrolls as a whole; each card as tall as its rows. */
@@ -563,7 +581,6 @@ a.sx-dossier-award:hover, a.sx-dossier-award:focus-visible, a.sx-dossier-ambit:h
 .sx-dossier-from { justify-content: space-between; gap: var(--spacing-xs); }
 .sx-dossier-ambit { display: inline-flex; align-items: center; gap: var(--spacing-xs); flex: none; }
 /* Readings across the room, a tagged box each: a guild's strength, a planet's ore and shield. */
-.sx-dossier-strength { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--spacing-md); align-items: stretch; min-width: 0; }
 .sx-dossier-readings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--spacing-md); align-items: stretch; min-width: 0; }
 .sx-dossier-big > .sui-data-card-body { flex: 1 1 auto; justify-content: center; }
 /* A reading each way: the label, then the two sides in columns of their own. */
@@ -571,8 +588,6 @@ a.sx-dossier-award:hover, a.sx-dossier-award:focus-visible, a.sx-dossier-ambit:h
 .sx-dossier-pair > :nth-child(n + 2) { text-align: right; }
 .sx-dossier-pair.sx-head { min-height: 18px; border-bottom: 1px solid var(--border-subtle); }
 /* US and THEM across the room, the stance between them. */
-.sx-dossier-between { display: grid; grid-template-columns: minmax(0, 1fr) 150px minmax(0, 1fr); gap: var(--spacing-md); align-items: center; align-self: stretch; }
-.sx-dossier-half { gap: var(--spacing-sm); align-items: baseline; min-height: 16px; flex-wrap: wrap; }
 /* A planet's slots in one ambit: a square each, filled where a struct stands. */
 /* ACTIONS: stacked where the box closes a column, one line at the foot. What an act answered stands under it. */
 .sx-dossier-foot { display: flex; flex-direction: column; gap: var(--spacing-sm); margin-top: auto; min-width: 0; }
@@ -596,8 +611,6 @@ a.sx-dossier-award:hover, a.sx-dossier-award:focus-visible, a.sx-dossier-ambit:h
 .sx-dossier-field > :last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @container sx-room (max-width: 620px) {
   .sx-dossier-cols { grid-template-columns: minmax(0, 1fr) !important; }
-  .sx-dossier-strength { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .sx-dossier-between { grid-template-columns: minmax(0, 1fr); }
   .sx-dossier-fields { grid-template-columns: minmax(0, 1fr); }
   .sx-dossier-head { flex-wrap: wrap; }
 }
@@ -685,29 +698,22 @@ a.sx-dossier-award:hover, a.sx-dossier-award:focus-visible, a.sx-dossier-ambit:h
 .sx-grid.gd-do > a { min-width: 0; }
 .sx-grid.gd-do > a > .sui-text-label { white-space: normal; overflow-wrap: break-word; }
 
-/* ── Energy (room-energy.js), round 3 ─────────────────────────────────────────────────────────────── */
+/* ── What the power tickets use (rooms/energy-acts.js) ── */
 /* A label and its value on one line while both fit; else the value goes under it, at the end. The label is never cut. */
 .ln.en-kv { flex-wrap: wrap; column-gap: var(--spacing-sm); row-gap: 0; min-height: 16px; height: auto; }
 .ln.en-kv > :first-child { white-space: nowrap; flex: none; }
 .ln.en-kv > .sp { flex: 1 1 0; min-width: 0; }
 .ln.en-kv > :last-child { margin-inline-start: auto; text-align: end; min-width: 0; }
 /* A name the pixel face cannot draw (Hangul, an accent): the reading face, whole, in its own case. */
-.en-name { white-space: nowrap; text-transform: none; color: inherit; font-size: 12px; line-height: 16px; }
-.en-name.sui-text-accent { color: var(--accent-secondary); }
-.en-name.sui-text-primary { color: var(--accent-primary); }
 .en-guild { display: inline-flex; min-width: 0; }
 /* A cell or a box that holds a station with whose it is: it wraps to as many lines as it needs. */
 .ln.en-wrap { flex-wrap: wrap; column-gap: var(--spacing-sm); row-gap: 0; height: auto; min-width: 0; }
 .ln.en-wrap > .ln { flex: none; min-height: 0; }
 .t td:has(> .en-wrap), .t th:has(> .en-wrap) { white-space: normal; height: auto; padding-top: 2px; padding-bottom: 2px; }
 /* An offer card's head: the offer and its message icon on one fixed line, whatever the state under it says. */
-.ln.en-card-head { flex-wrap: nowrap; min-height: 20px; }
-.ln.en-card-head > a:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ln.en-card-head > .door { flex: none; }
 /* A list of choices longer than its box scrolls inside it (sixteen reactors), so the form's acts stay in reach. */
 .col.en-list { max-height: 148px; overflow: hidden auto; align-self: stretch; gap: 0; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
 /* YOUR POWER FOR over its reading. */
-.col.en-fits { align-self: stretch; }
 /* A grid with a fixed side column is one column before its main column is too narrow for a table (1280×800). */
 @container sx-room (max-width: 560px) {
   .sx-grid.en-two { grid-template-columns: minmax(0, 1fr) !important; }
@@ -933,7 +939,6 @@ select.gd-switch.gd-name { text-transform: none; }
 /* This ticket's labels are long (a rank, whose it is): each takes its whole column before it wraps. */
 .sx-ticket-rows > .sui-data-card-body:has(> .hd-foot) > .sx-ticket-row > .sx-ticket-label { max-width: none; }
 
-/* ── Energy: allocations and stations (energy-grid.js). SUI's select, offcanvas and result rows (above); layout only. ── */
 .en-st { display: inline-flex; flex-wrap: wrap; align-items: center; column-gap: var(--spacing-sm); min-width: 0; }
 .t td > .en-st, .t th > .en-st { white-space: normal; }
 .t td:has(> .en-st), .t th:has(> .en-st) { white-space: normal; height: auto; }
@@ -943,16 +948,9 @@ select.en-pick { align-self: stretch; width: calc(100% - 4px); min-width: 0; cur
 .en-amount > select { flex: none; width: 80px; }
 .gd-guilds .en-right { margin-inline-start: auto; flex: none; display: flex; flex-direction: column; align-items: flex-end; }
 .gd-guilds a.sui-result-row[aria-disabled="true"] { opacity: 0.55; cursor: default; }
-.bx.en-block { padding: 0; gap: 0; }
-.en-block > .ln { padding: 0 var(--spacing-sm); min-height: 22px; }
-.en-block table.t { table-layout: fixed; }
-.en-bar { width: 72px; flex: none; }
 .ln.en-wrap > .en-st, .ln.en-wrap > .en-guild { flex: 0 0 auto; max-width: 100%; }
 .en-st > .sui-text-label { white-space: normal; }
 /* Every station at once: the columns keep their widths and a long name takes a second line, never its neighbour's room. */
-.en-stations table.t { table-layout: fixed; }
-.en-stations table.t th:last-child[aria-label] { width: 26px !important; }
-.en-stations td > a, .en-stations td > a > .sui-text-label { white-space: normal; }
 /* A grid act's ticket: each label takes its words whole, a value of several parts keeps to the far edge. */
 .sx-ticket-rows > .sui-data-card-body:has(.en-sign) > .sx-ticket-row > .sx-ticket-label { max-width: none; }
 .sx-ticket-rows:has(.en-sign) .sx-ticket-value.ln, .sx-ticket-rows:has(.en-sign) .sx-ticket-value.en-st { justify-content: flex-end; }
@@ -960,38 +958,8 @@ select.en-pick { align-self: stretch; width: calc(100% - 4px); min-width: 0; cur
 .col.en-both > .ln { align-self: flex-end; }
 #sx-root .t td > .ln.en-wrap { flex-wrap: wrap; row-gap: 0; height: auto; }
 
-/* ── Energy: the graphs (energy-power.js). Marks are SVG; the words over them are the page's own, placed by pixel. ── */
-.en-chart { position: relative; align-self: stretch; min-width: 0; width: 100%; overflow: hidden; }
-.en-chart > svg { position: absolute; inset: 0 auto auto 0; display: block; }
-.en-at { position: absolute; display: flex; white-space: nowrap; pointer-events: none; text-align: start; }
-.en-at a { pointer-events: auto; }
-.en-at .col { gap: 0; }
-.en-at .ln { flex-wrap: nowrap; }
-.en-at .en-in, .en-at .en-out { min-width: 0; max-width: 100%; overflow: hidden; }
-.en-at .en-in.col { align-items: flex-end; }
-.en-at .en-in > *, .en-at .en-out > * { min-width: 0; max-width: 100%; }
-.en-at .en-in > :first-child, .en-at .en-out > :first-child { overflow: hidden; text-overflow: ellipsis; }
-.en-at .en-in > :not(:first-child), .en-at .en-out > :not(:first-child) { flex: none; }
-.en-at .en-centre { align-items: center; width: 90px; }
-.en-at .en-centre > :first-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-.en-band { cursor: pointer; }
-.en-band:hover { fill-opacity: 0.75; }
 /* A tile that is a door to the page that explains it. */
-a.en-ask { display: flex; min-width: 0; text-decoration: none; cursor: pointer; }
-a.en-ask > * { flex: 1 1 auto; min-width: 0; }
-a.en-ask:hover > * { border-color: var(--border-accent, var(--accent-primary)); }
-#sx-root .ln.en-move { flex-wrap: nowrap; min-height: 22px; }
-.ln.en-move > .sui-text-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.ln.en-move > :first-child, .ln.en-move > :last-child { flex: none; }
 /* What one loss takes, step by step. */
-.en-steps { align-self: stretch; display: flex; flex-wrap: wrap; gap: var(--spacing-sm); }
-.en-steps > .en-step { flex: 1 1 150px; max-width: 230px; min-width: 0; }
-.en-step .sui-text-label { white-space: normal; }
-.en-safe table.t { table-layout: fixed; }
-#sx-root .en-safe .t td, #sx-root .en-safe .t th { white-space: normal; height: auto; }
-#sx-root .en-safe .t td .sui-text-label { white-space: normal; }
-.en-coin > select { width: 104px; }
-.en-lose table.t td { vertical-align: middle; }
 
 /* ── Access (access.js): a right to a line, its bar cut where the ranks are. ── */
 .col.ac-grid { gap: 0; align-self: stretch; }
@@ -1011,7 +979,6 @@ a.ac-band:hover { border-color: var(--text-body); }
 .ac-rule { height: 1px; margin-top: 3px; align-self: stretch; background: var(--border); }
 .ln.ac-set { min-height: 22px; gap: var(--spacing-sm); flex-wrap: wrap; }
 select.ac-guild { width: 220px; min-width: 0; text-overflow: ellipsis; }
-.col.ac-dossier { gap: 0; align-self: stretch; }
 #sx-root table.t.ac-names td, #sx-root .ac-names table.t td, #sx-root .ac-names table.t th { white-space: normal; height: auto; }
 .ac-names table.t { table-layout: fixed; }
 .ac-names td .sui-text-label, .ac-names th .sui-text-label { white-space: normal; }
@@ -1098,26 +1065,16 @@ select.ob-lead { width: 100%; min-width: 0; }
 /* Inviting: the act at the foot of the right column, after RANK and MAY DO. */
 .gd-inviteact > .sui-screen-btn { margin: 0; white-space: normal; }
 
-/* ── Energy, round 4 (2026-12-17): room-energy.js, energy-power.js, energy-grid.js, prefix en- ── */
 /* A source on the flow: its name over its figure, the name broken between its words (two lines at most), never cut. */
-.en-at .en-in.en-stack > :first-child { white-space: normal; overflow: visible; text-overflow: clip; text-align: end; overflow-wrap: normal; }
 /* A thing worth doing: what it is is read whole; only its quiet reason gives way (its words on its title). */
-.ln.en-move > .sui-text-label:not(.sui-text-hint) { flex-shrink: 0; overflow: visible; }
-.ln.en-move > a { flex: none; }
 /* Our own trouble in its own box: the warning colour on the card's tag and border (sui.css draws no warning tag). */
-.sx-sec.en-warn > .sui-section-tag { background-color: var(--text-warning); }
-.sx-sec.en-warn > .sui-data-card-body { border-color: var(--text-warning); }
 /* An allocation that feeds nobody: one line that wraps whole words, its CONNECT kept at the end. */
-.ln.en-loose { row-gap: 0; min-height: 22px; }
-.ln.en-loose > a:last-child { flex: none; }
 /* KIND's radios in a table cell: the label is the kind's name, read whole; an agreement's name stands where its label would. */
-.t td > .sui-radio-container.en-kind { white-space: nowrap; }
-.t td > .en-kind-none { padding-inline-start: 24px; }
 /* MORE / LESS: one pair of radios, the second onto the next line before either is cut. */
 .ln.en-moreless { gap: 0 var(--spacing-md); align-self: stretch; }
 .ln.en-moreless > .sui-radio-container > label { white-space: normal; }
 /* A shut radio: SUI greys its label; it is not pressed. */
-.sui-radio-container.en-kind > .sui-radio:disabled ~ label, .en-moreless .sui-radio:disabled ~ label, .sui-radio[name="en-move-to"]:disabled ~ label { cursor: not-allowed; }
+.en-moreless .sui-radio:disabled ~ label, .sui-radio[name="en-move-to"]:disabled ~ label { cursor: not-allowed; }
 
 /* ── Armada, round 4 (2026-12-17): room-armada.js, prefix ar- ── */
 /* #14 #21: a finished raid's outcome: the badge in a slot of its own width so the role words (RAIDING, DEFENDING) line up. */

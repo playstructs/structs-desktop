@@ -35,6 +35,8 @@ pub enum ObjectKind {
     Fleet = 9,
     Provider = 10,
     Agreement = 11,
+    /// Chain v0.24: a guild's Fleet Depot. `12-N` belongs to guild `0-N`.
+    FleetDepot = 12,
 }
 
 impl ObjectKind {
@@ -52,6 +54,7 @@ impl ObjectKind {
             9 => Self::Fleet,
             10 => Self::Provider,
             11 => Self::Agreement,
+            12 => Self::FleetDepot,
             _ => return None,
         })
     }
@@ -73,6 +76,7 @@ impl ObjectKind {
             Self::Fleet => "Fleet",
             Self::Provider => "Provider",
             Self::Agreement => "Agreement",
+            Self::FleetDepot => "FleetDepot",
         }
     }
 }
@@ -554,6 +558,9 @@ pub enum TaskType {
     Refine,
     Build,
     Raid,
+    /// Selling one ship to a Fleet Depot (`mcp::depots`). Only ever started by
+    /// the player's own sale; no Order, crew or guild asks for one.
+    Sell,
 }
 
 impl TaskType {
@@ -563,6 +570,7 @@ impl TaskType {
             "REFINE" => Some(Self::Refine),
             "BUILD" => Some(Self::Build),
             "RAID" => Some(Self::Raid),
+            "SELL" => Some(Self::Sell),
             _ => None,
         }
     }
@@ -572,6 +580,7 @@ impl TaskType {
             Self::Refine => "REFINE",
             Self::Build => "BUILD",
             Self::Raid => "RAID",
+            Self::Sell => "SELL",
         }
     }
     /// Mine and refine share the planet's ore clock (chain v0.21.0).
@@ -584,7 +593,7 @@ impl TaskType {
         match self {
             Self::Mine => Some("blockStartOreMine"),
             Self::Refine => Some("blockStartOreRefine"),
-            Self::Build | Self::Raid => None,
+            Self::Build | Self::Raid | Self::Sell => None,
         }
     }
     /// The completion message for a solved proof of this kind.
@@ -594,10 +603,12 @@ impl TaskType {
             Self::Refine => "/structs.structs.MsgStructOreRefineryComplete",
             Self::Build => "/structs.structs.MsgStructBuildComplete",
             Self::Raid => "/structs.structs.MsgPlanetRaidComplete",
+            Self::Sell => "/structs.structs.MsgFleetDepotSell",
         }
     }
     /// Completion payload. `creator` is injected by the signer. A raid's
-    /// object is the FLEET, so its field is `fleetId`.
+    /// object is the FLEET, so its field is `fleetId`. A sale's message also
+    /// names its price and depot, so `mcp::depots` builds that one.
     pub fn completion_payload(self, object_id: &str, proof: &str, nonce: &str) -> serde_json::Value {
         match self {
             Self::Raid => serde_json::json!({ "fleetId": object_id, "proof": proof, "nonce": nonce }),

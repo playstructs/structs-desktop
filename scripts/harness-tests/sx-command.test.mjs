@@ -3,7 +3,7 @@
 import { boot, check, done, settle, go, calls, text } from './_sx.mjs';
 import { readFileSync } from 'node:fs';
 
-const ALL = ['command', 'armada', 'energy', 'assets', 'guild', 'work', 'intel', 'sim', 'system'];
+const ALL = ['command', 'armada', 'energy', 'guild', 'work', 'intel', 'sim', 'system'];
 const NEEDS = ['frontend/console/dossier.js', 'frontend/console/needs.js'];
 // The sample file (console-fixtures/command.js) reads its size and case from the window.
 const at = async (n, kind = '') => { const w = await boot({ hash: '#command', rooms: ALL, fixtures: ['shared', 'command'], extra: NEEDS, pre: 'window.__CMD_N__ = ' + n + '; window.__CMD_CASE__ = ' + JSON.stringify(kind) + ';' }); await settle(w, 120); return w; };
@@ -63,7 +63,7 @@ const say = n => (n ? n.textContent.replace(/\s+/g, ' ').trim() : '');
 {
   const w = await at(60);
   const rail = $$(w, '.sx-rail-item');
-  check('nine rooms, Command first, each with its key', rail.map(a => a.dataset.room + a.dataset.key).join() === 'commandQ,armadaW,energyE,assetsR,guildT,clusterY,labU,simI,settingsO', rail.map(a => a.dataset.room + a.dataset.key).join());
+  check('eight rooms, Command first, each with its key', rail.map(a => a.dataset.room + a.dataset.key).join() === 'commandQ,armadaW,energyE,guildR,clusterT,labY,simU,settingsI', rail.map(a => a.dataset.room + a.dataset.key).join());
   check('the Console opens on Command', $(w, '.sx-rail-item[aria-current]').dataset.room === 'command' && w.document.title === 'Structs · Command · Now');
   check('the rail says one thing a room, in words', say(rail[0]).endsWith('1 raid on us') && /dark$|replicants$/.test(say(rail[1])) && /Short in/.test(say(rail[2])), rail.map(say).join(' | '));
   check('…and says it aloud', /^Command, 1 raid on us$/.test(rail[0].getAttribute('aria-label')));
@@ -84,13 +84,13 @@ const say = n => (n ? n.textContent.replace(/\s+/g, ' ').trim() : '');
   await key(w, 'Escape', w.document.body);
   await key(w, 'w', w.document.body);
   check('W opens Armada in the same frame', w.location.hash.startsWith('#armada') && !!$(w, '#sx-main.fr-bare') && !!$(w, '.ar-main'));
-  await key(w, 'e', w.document.body); check('E opens a room not yet redrawn, inside the frame', w.location.hash.startsWith('#energy') && !$(w, '#sx-main.fr-bare') && $$(w, '.sui-screen-nav-item').length > 3); await key(w, 'w', w.document.body);
+  await key(w, 'e', w.document.body); check('E opens Energy in the same frame', w.location.hash.startsWith('#energy') && !!$(w, '#sx-main.fr-bare') && $$(w, '.sui-screen-nav-item').length === 4); await key(w, 'w', w.document.body);
   check('away from Command the bar says what needs you, with its act', /RAID ON US/.test(say($(w, '#fr-now'))) && /MAP/.test(say($(w, '#fr-now [data-fr="v0"]'))));
   const f = w.document.createElement('input'); $(w, '#workspace').append(f); f.focus(); await key(w, 'q', f);
   check('a letter typed in a field is a letter', w.location.hash.startsWith('#armada')); f.remove();
   const signed = w.__CALLS__.filter(c => /sign|act_|_set$|send|hold/.test(c.command));
   check('no key signed anything', !signed.length, signed.map(c => c.command).join());
-  for (const [k, room] of [['e', 'energy'], ['r', 'assets'], ['t', 'guild'], ['y', 'cluster'], ['u', 'lab'], ['i', 'sim'], ['o', 'settings'], ['q', 'command']]) { await key(w, k, w.document.body); check(k.toUpperCase() + ' opens ' + room, w.location.hash.startsWith('#' + room) && text(w).length > 0, w.location.hash); }
+  for (const [k, room] of [['e', 'energy'], ['r', 'guild'], ['t', 'cluster'], ['y', 'lab'], ['u', 'sim'], ['i', 'settings'], ['q', 'command']]) { await key(w, k, w.document.body); check(k.toUpperCase() + ' opens ' + room, w.location.hash.startsWith('#' + room) && text(w).length > 0, w.location.hash); }
   w.close();
 }
 
@@ -111,7 +111,7 @@ const say = n => (n ? n.textContent.replace(/\s+/g, ' ').trim() : '');
   const b = $(w, '.cm-first [data-verb-key="A"]'); let went = null; const real = w.Shell.map; w.Shell.map = id => { went = id; };
   await key(w, 'a', w.document.body); w.Shell.map = real;
   check('A does the first act', !!b && (went || calls(w, 'open_raid_window').length || calls(w, 'desktop_open_map').length || calls(w, 'open_map_window').length), String(went));
-  await go(w, '#energy'); const n = w.ConsolePaint.count(); await go(w, '#command'); await go(w, '#armada'); await go(w, '#energy');
+  await go(w, '#settings'); const n = w.ConsolePaint.count(); await go(w, '#command'); await go(w, '#armada'); await go(w, '#energy'); await go(w, '#energy/capacity'); await go(w, '#energy/stations'); await go(w, '#energy/market'); await go(w, '#settings');
   check('leaving takes its canvases and clocks along', w.ConsolePaint.count() === n && n === 0, String(w.ConsolePaint.count()));
   w.close();
 }

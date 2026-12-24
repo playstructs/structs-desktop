@@ -82,7 +82,7 @@
   ], best_alpha_per_kw_day: 0.005455090909090909, median_alpha_per_kw_day: 8151, priced: 5, unpriced: 0, open_capacity_mw: 22364000 };
 
   const provider = { id: '10-31', owner: ME, guild_owned: false, substation_id: '4-12', substation_closing: false, rate: { denom: 'ualpha', amount: '2' }, access: 'openMarket',
-    capacity_min: 1000000, capacity_max: 5000000, duration_min: 100, duration_max: 5000, provider_penalty: '0', consumer_penalty: '0', earnings: [{ denom: 'ualpha', amount: '1840000000' }], collateral: [],
+    capacity_min: 1000000, capacity_max: 5000000, duration_min: 100, duration_max: 5000, provider_penalty: '0.1', consumer_penalty: '0', earnings: [{ denom: 'ualpha', amount: '1840000000' }], collateral: [],
     agreements: [{ id: '11-41', owner: '1-77', capacity_mw: 2000000, start_block: 4040000, end_block: 4060000, blocks_left: 10000 }], sold_mw: 2000000, income_per_block: 4000000, agreements_error: null, station_available_mw: 7000000 };
   function providerPreview(a) {
     const words = { withdraw: '10-31 pays out its earnings', delete: 'Delete 10-31', access: '10-31 sells to ' + ((a.args && a.args.policy) || '?'), capacity_max: 'Largest contract ' + (a.args && a.args.value) + ' mW' };
@@ -156,29 +156,41 @@
     return { ok: true, station: s, fed_by: fed, gives: [], players: { total: rows.length, page: 0, per: 10, rows }, may: mine ? { cap: signer, players: signer, close: signer, give: signer } : {} };
   };
   const shiftOf = (id, add, conns) => { const s = gridStations.find(x => x.id === id), n = s.connections + (conns || 0), after = Math.min(Math.floor(Math.max(0, (s.capacity_mw + add) * 0.9 - s.load_mw) / Math.max(1, n)), s.connection_max_mw || Infinity), lit = s.dark && after >= s.dark_need_mw;
-    return { id, connections: s.connections, connections_after: n, share_mw: s.share_mw, share_after_mw: after, capped: false, checked: true, losing: { count: 0, players: [] }, regaining: lit ? { count: 1, players: [{ id: '1-4384', name: 'Bolo' }] } : { count: 0, players: [] }, still_short: s.dark && !lit ? { count: 1, players: [{ id: '1-4384', name: 'Bolo' }] } : { count: 0, players: [] } }; };
+    return { id, connections: s.connections, connections_after: n, share_mw: s.share_mw, share_after_mw: after, capped: !!s.connection_max_mw && after >= s.connection_max_mw, checked: true, losing: { count: 0, players: [] }, regaining: lit ? { count: 1, players: [{ id: '1-4384', name: 'Bolo' }] } : { count: 0, players: [] }, still_short: s.dark && !lit ? { count: 1, players: [{ id: '1-4384', name: 'Bolo' }] } : { count: 0, players: [] } }; };
   const gridPreview = ({ act, args: a }) => {
     const step = (words, s) => ({ words, signs_as: s }), out = { ok: true, act, title: act, problems: [], warnings: [], effect: {}, steps: [], review_key: 'c'.repeat(64) }, x = a.allocation && gridAllocs.find(y => y.id === a.allocation);
     if (act === 'allocate' || (act === 'build_station' && !a.allocation)) {
       const src = gridSources.find(y => y.id === a.source), mw = a.kind === 'automated' ? src.capacity_mw : a.power_mw;
       if (mw > src.spare_mw) out.problems.push('the source can spare ' + src.spare_mw / 1e6 + 'KW');
       out.effect.source = { id: src.id, spare_mw: src.spare_mw, spare_after_mw: Math.max(0, src.spare_mw - mw) };
+      /* power_grid.rs giver_stays_on: yours to give, and your own structs run on it. */
+      if (src.id === ME && mw > 800000 && mw <= src.spare_mw) out.warnings.push(ME + ' goes offline: its own structs need ' + (mw - 800000) / 1e6 + 'kW of this');
       const same = act === 'allocate' && a.kind === 'dynamic' && a.to && gridAllocs.find(y => y.source === a.source && y.destination === a.to && y.kind === 'dynamic');
       if (same) { out.effect.grows = { id: same.id, power_mw: same.power_mw, power_after_mw: same.power_mw + mw }; out.steps.push(step(same.id + ' carries more', src.signs_as)); } else out.steps.push(step('make a ' + a.kind + ' allocation', src.signs_as));
       if (a.to) { out.effect.station = shiftOf(a.to, mw); if (!same) out.steps.push(step('connect it to ' + a.to, src.signs_as)); }
       if (act === 'build_station') out.effect.built = { capacity_mw: mw, usable_mw: mw * 0.9 };
     }
     if (act === 'build_station') { if (a.allocation) out.effect.built = { capacity_mw: x.power_mw, usable_mw: x.power_mw * 0.9 }; out.steps.push(step('build the substation on it', signer)); if (a.name) out.steps.push(step('name it ' + a.name, signer)); }
-    if (act === 'set_power') { out.effect.power = { power_mw: x.power_mw, power_after_mw: a.power_mw, up_to_mw: 7500000 }; out.effect.station = shiftOf(x.destination, a.power_mw - x.power_mw); out.steps.push(step(x.id + ' carries more', signer)); }
+    if (act === 'set_power') { if (a.power_mw > 7500000) out.problems.push(x.source + ' can give ' + x.id + ' 7.5kW at most'); out.effect.power = { power_mw: x.power_mw, power_after_mw: a.power_mw, up_to_mw: 7500000 }; out.effect.station = shiftOf(x.destination, a.power_mw - x.power_mw); out.steps.push(step(x.id + ' carries more', signer)); }
     if (act === 'stop') { out.effect.source = { id: ME, spare_mw: 6000000, spare_after_mw: 6000000 + x.power_mw }; out.effect.station = shiftOf(x.destination, -x.power_mw); out.steps.push(step('stop ' + x.id, signer)); }
     if (act === 'connect') { out.effect.station = shiftOf(a.to, x.power_mw); if (x.destination) out.effect.left = shiftOf(x.destination, -x.power_mw); out.steps.push(step('connect ' + x.id, x.controller === ME ? signer : FOUNDER)); }
     if (act === 'disconnect') { out.effect.left = shiftOf(x.destination, -x.power_mw); out.steps.push(step('disconnect ' + x.id, signer)); }
     if (act === 'transfer') { out.effect.to = { id: a.to, name: 'Sable' }; out.warnings.push('they will decide where this power goes'); out.steps.push(step(a.to + ' controls ' + x.id, signer)); }
     if (act === 'split') { const each = Math.floor(x.power_mw / a.parts); out.effect.parts = { count: a.parts, each_mw: each, first_mw: x.power_mw - each * (a.parts - 1), destination: x.destination }; for (let i = 0; i < 2 * a.parts - 1; i++) out.steps.push(step(i ? (i % 2 ? 'make one part' : 'connect it to ' + x.destination) : x.id + ' carries less', signer)); }
     if (act === 'restore') { out.effect.restored = a.items.map(i => ({ ...shiftOf(i.to, i.power_mw), source: i.source, power_mw: i.power_mw })); for (const i of a.items) out.steps.push(step('make it again from ' + i.source, signer), step('connect it to ' + i.to, signer)); }
-    if (act === 'offer') { const s = gridStations.find(y => y.id === a.station), left = s.usable_mw; if (a.power_mw > left) out.problems.push(a.station + ' has ' + left / 1e6 + 'KW left to give'); out.effect.left = { left_mw: left }; out.effect.station = shiftOf(a.station, -a.power_mw / 0.9); out.steps.push(step('offer it from ' + a.station, signer)); }
+    if (act === 'offer') { const s = gridStations.find(y => y.id === a.station), left = s.usable_mw; if (a.power_mw > left) out.problems.push(a.station + ' has ' + left / 1e6 + 'KW left to give'); out.effect.left = { left_mw: left }; out.effect.station = shiftOf(a.station, -a.power_mw / 0.9); if (s.drawn_mw && a.power_mw > s.usable_mw - s.drawn_mw) out.effect.station.losing = { count: 2, players: [{ id: '1-272', name: 'Lorraine-Hamilton' }, { id: '1-271', name: 'Vanta-018' }] }; out.steps.push(step('offer it from ' + a.station, signer)); }
     if (act === 'name_station') out.steps.push(step('name ' + a.station, signer));
-    if (act === 'move_players') { out.effect.station = shiftOf(a.station, 0, a.players.length); out.effect.movers_short = []; out.effect.from = [{ ...shiftOf('4-3', 0, -a.players.length), leaving: a.players.length }]; out.effect.unplaced = 0; out.steps.push(step('connect them', signer)); }
+    /* Yours off one station by count (the dark first), or the ones named. */
+    if (act === 'move_players') { const picked = a.players || cells.filter(c => c.id !== ME && c.key === a.from).slice(0, a.count).map(c => c.id), left = a.from || '4-3';
+      out.effect.picked = picked; out.effect.station = shiftOf(a.station, 0, picked.length); out.effect.movers_short = []; out.effect.from = [{ ...shiftOf(left, 0, -picked.length), leaving: picked.length }]; out.effect.unplaced = 0; if (!picked.length) out.problems.push('nobody of yours to move'); out.steps.push(step('connect them', signer)); }
+    /* Several of your allocations at once (power_grid.rs `share`): what each source keeps and each station then gives. */
+    if (act === 'share') {
+      const ch = (a.changes || []).map(c => ({ x: gridAllocs.find(y => y.id === c.allocation), want: c.power_mw })).filter(c => c.want !== c.x.power_mw), gives = {}, gets = {};
+      for (const { x: y, want } of ch) { if (!y.can_power) out.problems.push(y.id + ' is ' + y.kind + ': its power cannot be changed'); gives[y.source] = (gives[y.source] || 0) + want - y.power_mw; if (y.destination) gets[y.destination] = (gets[y.destination] || 0) + want - y.power_mw; out.steps.push(step(want ? y.id + ' carries ' + want / 1e6 + 'KW' : 'stop ' + y.id, signer)); }
+      if (!ch.length) out.problems.push('nothing has changed');
+      out.effect.sources = Object.keys(gives).map(id => { const y = gridSources.find(z => z.id === id); if (gives[id] > y.spare_mw) out.problems.push(id + ' can give ' + y.spare_mw / 1e6 + 'KW more'); return { id, spare_mw: y.spare_mw, spare_after_mw: Math.max(0, y.spare_mw - gives[id]) }; });
+      out.effect.stations = Object.keys(gets).map(id => { const v = shiftOf(id, gets[id]), y = gridStations.find(z => z.id === id); return y.hungriest_mw && !y.dark && v.share_after_mw < y.hungriest_mw ? { ...v, losing: { count: 1, players: [{ id: '1-272', name: 'Lorraine-Hamilton' }] } } : v; });
+    }
     if (act === 'close_station') { out.effect.players = gridStations.find(y => y.id === a.station).connections; out.effect.ends = [{ id: '6-3', power_mw: 1500000, source: ME, source_name: 'You', gives: false, only_disconnects: false }, { id: '6-55', power_mw: 2000000, source: '4-40', source_name: null, gives: false, only_disconnects: true }, { id: '6-41', power_mw: 2000000, source: a.station, source_name: null, gives: true, only_disconnects: false }];
       /* F11: the rental it sold ends; its renter is paid the offer's penalty and their unused collateral. */
       out.effect.sold_rentals = [{ agreement_id: '11-41', allocation_id: '6-41', provider_id: '10-31', owner: '1-77', owner_name: 'Tern', capacity_mw: 2000000, denom: 'ualpha', unused_back: '540000000', penalty: '60000000' }];
@@ -290,7 +302,6 @@
     terminal_extend_agreement: { state: 'submitted', tx: 'D4E5F6' },
     terminal_rental_history: { player: ME, height: String(HEIGHT), rentals: [{ id: '11-12', provider: '10-11', allocation: '6-20', capacity: '300000', start: '4000000', end: '4016302' }] },
     mcp_energy_rent: { ok: true, agreement_id: '11-44', allocation_id: '6-60', substation_id: '4-12', connected: true },
-    mcp_energy_sell: { ok: true, provider_id: '10-31', substation_id: '4-12', grew: { ok: true, allocation_id: '6-57', power_mw: 5500000 } },
     terminal_providers: { ok: true, owner: ME, height: HEIGHT, providers: [provider] },
     terminal_provider_preview: providerPreview,
     terminal_provider_action: a => ({ ok: true, summary: providerPreview(a).summary, preview: providerPreview(a), tx: 'A1B2C3' }),

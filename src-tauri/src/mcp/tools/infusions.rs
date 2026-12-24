@@ -869,9 +869,14 @@ pub async fn mcp_infusions() -> Result<Value, String> {
             async move {
                 let v = match c.entity("struct", &id).await {
                     Ok(s) => {
-                        let type_id = s.pointer("/Struct/type").and_then(|x| x.as_str()).unwrap_or("");
+                        // The snapshot sends the type as a number, the chain as text.
+                        let type_id = match s.pointer("/Struct/type") {
+                            Some(Value::String(t)) => t.clone(),
+                            Some(Value::Number(n)) => n.to_string(),
+                            _ => String::new(),
+                        };
                         let name = c
-                            .infra_entity("struct_type", type_id)
+                            .infra_entity("struct_type", &type_id)
                             .await
                             .ok()
                             .and_then(|t| {

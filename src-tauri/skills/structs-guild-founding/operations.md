@@ -69,6 +69,23 @@ its reserve aside: no new business).
 guarantee; lowering it can cut power to connected players, and the preview
 names them.
 
+## depot (a guild's Fleet Depot, `12-<guild number>`)
+
+Every op but `market` and `show` previews unless `confirm: true`. Amounts are
+whole base units of the depot's token.
+
+| op | args |
+|---|---|
+| `market` | read-only: every depot, its prices, stock and power |
+| `show` | `depot, player?`: read-only; what that player could buy, sell and place |
+| `buy` | `depot, type_id, slot, player?, ambit?, max_total?` |
+| `sell` | `depot, struct, player?, min_total?`: runs a proof, then signs; the ship is gone |
+| `sabotage` | `depot, type_id, player?`: destroys stock a depot lacks the power for |
+| `fund`, `withdraw` | `depot, amount, denom?` (guild vault ↔ depot vault) |
+| `list` | `depot, type_id, bid, ask, maximum` (0 = not buying / not selling) |
+| `connect` / `disconnect` | `depot, station` / `depot` |
+| `import` | `depot` (receiving), `from, type_id, quantity, max_total?` |
+
 ## founder
 
 `{action:"founder", args:{op:"list"}}`, `{op:"show", label}`,

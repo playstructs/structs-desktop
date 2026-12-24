@@ -66,6 +66,8 @@ pub fn bit_for(task: TaskType) -> u64 {
         TaskType::Mine => PERM_HASH_MINE,
         TaskType::Refine => PERM_HASH_REFINE,
         TaskType::Raid => PERM_HASH_RAID,
+        // Nobody can be given a sale to finish: no address holds every bit.
+        TaskType::Sell => u64::MAX,
     }
 }
 

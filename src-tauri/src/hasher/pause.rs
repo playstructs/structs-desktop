@@ -90,13 +90,13 @@ pub fn first() -> Vec<String> {
     FIRST.read().unwrap_or_else(|e| e.into_inner()).iter().map(|k| k.as_str().to_string()).collect()
 }
 
-/// A task's place in the order: 0 goes first.
+/// A task's place in the order: 0 goes first. A sale the player has not placed
+/// goes after the named kinds and before the rest: somebody asked for it and is
+/// waiting, but it is not a race.
 pub fn rank(task_type: Option<&str>) -> usize {
     let order = FIRST.read().unwrap_or_else(|e| e.into_inner());
-    task_type
-        .and_then(TaskType::parse)
-        .and_then(|k| order.iter().position(|x| *x == k))
-        .unwrap_or(order.len())
+    let kind = task_type.and_then(TaskType::parse);
+    kind.and_then(|k| order.iter().position(|x| *x == k)).unwrap_or(order.len() + usize::from(kind != Some(TaskType::Sell)))
 }
 
 #[cfg(test)]
@@ -152,7 +152,7 @@ mod tests {
         let _g = crate::hasher::pool::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         set_first(&["raid".into(), "SMELT".into(), "REFINE".into(), "RAID".into()]);
         assert_eq!(first(), ["RAID", "REFINE"]);
-        assert_eq!((rank(Some("RAID")), rank(Some("refine")), rank(Some("MINE")), rank(None)), (0, 1, 2, 2));
+        assert_eq!((rank(Some("RAID")), rank(Some("refine")), rank(Some("SELL")), rank(Some("MINE")), rank(None)), (0, 1, 2, 3, 3));
         set_first(&[]);
         assert_eq!(rank(Some("RAID")), rank(Some("MINE")));
     }

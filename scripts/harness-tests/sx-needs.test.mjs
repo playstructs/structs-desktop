@@ -64,7 +64,7 @@ for (const f of floats(w)) w.document.dispatchEvent(new w.KeyboardEvent('keydown
 await settle(w, 60);
 p = floats(w)[0] || await openIt(w);
 await press(w, p, 'POWER');
-check('the power line goes to power', w.location.hash === '#energy/power');
+check('the power line goes to power', w.location.hash === '#energy/network');
 p = await openIt(w);
 await press(w, p, 'ALL EVENTS');
 check('ALL EVENTS goes to history', w.location.hash === '#lab/history');
@@ -296,7 +296,7 @@ check('route followed', w.location.hash === '#armada/orders/raid');
   await press(we, floats(we).at(-1), 'CANCEL'); await settle(we, 60);
   pe = floats(we)[0] && floats(we)[0].querySelector('.sx-row[data-verb]') ? floats(we)[0] : await openIt(we);
   await press(we, pe, 'MOVE'); await settle(we, 60);
-  check('E: a jailed reactor opens the move form for that reactor and you', we.location.hash === '#energy/power/move/3-12/1-194', we.location.hash);
+  check('E: a jailed reactor opens that reactor\'s page for its move ticket', we.location.hash === '#energy/network/@3-12/move', we.location.hash);
   pe = await openIt(we); await press(we, pe, 'REBUILD'); await settle(we, 60);
   check('E: structs lost (Rebuild off) opens the map of the planet, where the slots are built', calls(we, 'mcp_raid_view_open').at(-1)?.args.planetId === '2-223');
   /* A refusal from the mirror is shown in the ticket, with nothing to press. */
@@ -306,8 +306,8 @@ check('route followed', w.location.hash === '#armada/orders/raid');
   tk = floats(we).at(-1);
   check('E: a refusal is shown in the backend\'s words, nothing to sign', /CHARGE 1 OF 3: NOT RIPE/.test(txt(tk)) && ![...tk.querySelectorAll('a')].some(a => a.textContent.trim() === 'FIRE'), txt(tk));
   const N = we.ConsoleMenu.needRoute;
-  check('E: over the game each new kind has a screen: renew → the rental, accept → the inbox, ask → the allocate form', N(rows[2]) === 'energy/offers/11-412' && N(rows[6]) === 'guild/inbox/0-2' && N(rows[9]) === 'energy/power/infuse'
-    && N({ kind: 'power_ask', plan: { args: { substation_id: '4-3', player_id: '1-1560' } } }) === 'energy/allocations/new/4-3?for=1-1560' && N(rows[5]) === 'lab/dossier/2-223', [N(rows[2]), N(rows[6]), N(rows[5])].join());
+  check('E: over the game each new kind has a screen: renew → the rental, accept → Join, ask → the allocate form', N(rows[2]) === 'energy/market/@11-412' && N(rows[6]) === 'guild/join/0-2' && N(rows[9]) === 'energy/capacity/infuse'
+    && N({ kind: 'power_ask', plan: { args: { substation_id: '4-3', player_id: '1-1560' } } }) === 'energy/capacity/give/4-3?for=1-1560' && N(rows[5]) === 'lab/dossier/2-223', [N(rows[2]), N(rows[6]), N(rows[5])].join());
 }
 
 /* ── G1: a guild-mate's ask for power (Energy ▸ ASK THE GUILD, posted in the guild room) ── */

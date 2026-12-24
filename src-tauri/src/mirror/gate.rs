@@ -470,7 +470,7 @@ pub fn blocked_now(kind: TaskType, object_id: &str) -> Option<String> {
             TaskType::Mine => forecast::Kind::Mine,
             TaskType::Refine => forecast::Kind::Refine,
             TaskType::Build => forecast::Kind::Build,
-            TaskType::Raid => return None,
+            TaskType::Raid | TaskType::Sell => return None,
         };
         let opts = forecast::Options { target: rules::MAX_DIFFICULTY, within: None, project: false, verify: false };
         forecast::forecast(&world, tip, &opts)

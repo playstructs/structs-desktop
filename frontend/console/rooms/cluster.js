@@ -46,7 +46,7 @@
     if (!PLAYER.test(id)) return K.L(label);
     const a = K.link(label, () => Shell.dossier(id));
     a.classList.add('el'); a.title = id;
-    /* X3: an id no read named ("1-4384" on a solve record) is named by the same card read Energy uses (energy-grid.js
+    /* X3: an id no read named ("1-4384" on a solve record) is named by the same card read Energy uses (rooms/energy-acts.js
        ConsoleGrid.named: matrix_refs, eight to a call, each id asked once), renamed in place when it arrives. */
     if (!(name && name !== id) && window.ConsoleGrid && window.ConsoleGrid.named) window.ConsoleGrid.named(a, id, n => K.up(n || id));
     return a;

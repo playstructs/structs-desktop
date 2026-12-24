@@ -54,6 +54,9 @@ fn stands_in(text: &str, word: &str) -> bool {
 /// Translate opaque chain error messages into actionable human-readable messages.
 /// The original always follows, so nothing it named is lost.
 pub fn translate_error(error: &str) -> String {
+    if let Some(said) = crate::mcp::depots::said_by_chain(error) {
+        return format!("{said} Original: {error}");
+    }
     let lower = error.to_lowercase();
     match SAID.iter().find(|(any, _)| any.iter().any(|w| stands_in(&lower, w))) {
         Some((_, said)) => format!("{said} Original: {error}"),

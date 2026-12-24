@@ -120,10 +120,11 @@
   };
   F.mcp_chain_act_sign = a => ({ ok: true, act: a.act, tx: 'TX' + a.act.length, signed_as: '1-194' });
   /* Power (power_grid.rs). */
+  const prevGrid = F.mcp_grid_preview;
   F.mcp_grid_preview = a => (a.act === 'allocate'
     ? { ok: true, title: 'New allocation', effect: { source: { id: a.args.source, spare_mw: 25000000, spare_after_mw: 25000000 - (a.args.power_mw || 0) }, station: { id: a.args.to, share_mw: 25000, share_after_mw: 25000 + Math.round((a.args.power_mw || 0) / 108) } }, problems: [], warnings: [], steps: [{ words: 'make it' }, { words: 'connect it' }], review_key: rk('allocate') }
     : a.act === 'move_players' ? { ok: true, title: 'Connect players', effect: { station: { id: a.args.station, share_mw: 25000, share_after_mw: 688000 } }, problems: [], warnings: [], steps: [{ words: 'move' }], review_key: rk('move_players') }
-      : { ok: false, problems: ['not here'] });
+      : typeof prevGrid === 'function' ? prevGrid(a) : { ok: false, problems: ['not here'] });
   F.mcp_grid_act = a => ({ ok: true, act: a.act });
   /* A replicant's fleet away on a raid; the primary's at home (terminal_fleet_where). */
   const prevWhere = F.terminal_fleet_where;

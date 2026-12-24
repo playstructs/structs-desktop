@@ -721,7 +721,7 @@ fn ahead_of(s: &crate::hasher::types::TaskStateSnapshot, block_ms: f64) -> Value
     let per_ms = if s.status == "running" { s.estimated_hashrate } else { 0.0 };
     let by = |secs: Vec<Option<f64>>| (per_ms > 0.0 && !s.result_exists).then_some(secs);
     let (by_secs, eases) = match pricing {
-        Pricing::Daily { .. } => (by(QS.iter().map(|q| Some(-(1.0 - q).ln() * work / per_ms / 1000.0).filter(|v| v.is_finite())).collect()), None),
+        Pricing::Daily { .. } | Pricing::Sale { .. } => (by(QS.iter().map(|q| Some(-(1.0 - q).ln() * work / per_ms / 1000.0).filter(|v| v.is_finite())).collect()), None),
         Pricing::Timed { range } => {
             let at = work::landing_heights(range, s.block_start, height, per_ms * block_ms, &QS);
             let secs = at.into_iter().map(|h| h.map(|h| h.saturating_sub(height) as f64 * block_ms / 1000.0)).collect();
@@ -732,7 +732,8 @@ fn ahead_of(s: &crate::hasher::types::TaskStateSnapshot, block_ms: f64) -> Value
     json!({
         "work": Some(work).filter(|w| w.is_finite()), "by_secs": by_secs, "eases": eases, "height": height,
         "opens": s.first_legal_height.as_deref().and_then(|h| h.parse::<u64>().ok()), "step": s.step,
-        "deadline": s.deadline.as_deref().and_then(|d| d.parse::<u64>().ok()), "blocker": s.submission_blocker,
+        "deadline": s.deadline.as_deref().and_then(|d| d.parse::<u64>().ok()),
+        "expires": s.expires_height.as_deref().and_then(|d| d.parse::<u64>().ok()), "blocker": s.submission_blocker,
     })
 }
 

@@ -18,11 +18,10 @@ const key = async init => { field().dispatchEvent(new w.KeyboardEvent('keydown',
 {
   const live = w.Shell.state && [...d.querySelectorAll('.sx-rail-item')].map(a => a.dataset.room);
   const TABLE = M.ROOMS;
-  check('Assets is on the rail, after Energy', live.indexOf('assets') === live.indexOf('energy') + 1);
-  check('the menu\'s area table is the rail, in order, with the Simulator, which the rail leaves to War', JSON.stringify(TABLE.map(r => r.id).filter(x => x !== 'sim')) === JSON.stringify(live) && TABLE.some(r => r.id === 'sim'), JSON.stringify(live));
+  check('the menu\'s area table is the rail, in order, with the two the rail leaves out: the Simulator (War) and You (your portrait)', JSON.stringify(TABLE.map(r => r.id).filter(x => !['sim', 'you'].includes(x))) === JSON.stringify(live) && ['sim', 'you'].every(k => TABLE.some(r => r.id === k)), JSON.stringify(live));
   check('every rail link has a name', [...d.querySelectorAll('.sx-rail-item')].every(a => /^[A-Z][a-z]+(, .+)?$/.test(a.getAttribute('aria-label'))));
   await open();
-  const fromShell = rows().filter(r => /^Open (Command|Armada|War|Energy|Assets|Guild|Work|Intel|Sim|System)$/.test(r.querySelector('.sx-name').textContent)).map(r => [r.dataset.route, r.children[2].textContent]);
+  const fromShell = rows().filter(r => /^Open (Command|Armada|War|Energy|You|Guild|Work|Intel|Sim|System)$/.test(r.querySelector('.sx-name').textContent)).map(r => [r.dataset.route, r.children[2].textContent]);
   const words = r => r.subs.map(x => (x[1] === 'GPU' ? 'GPU' : x[1][0] + x[1].slice(1).toLowerCase())).join(', '); /* the Cluster is opened from GPU, not from a tab */
   const tabs = r => (r.id === 'cluster' ? Object.assign({}, r, { subs: r.subs.filter(x => x[0] !== 'cluster') }) : r);
   check('…with the screens each area registers', JSON.stringify(fromShell) === JSON.stringify(TABLE.map(r => [r.id, words(tabs(r))])), JSON.stringify(fromShell));
@@ -118,8 +117,8 @@ await open(); await type('stations');
   const there = await find('move 2-8840'), fleet = await find('move fleet 2-8840'), typed = await find('2-8840'), home = await find('move 2-223');
   check('M8: "move" with a planet is that planet\'s dossier with the move ticket open', there[0][0] === 'Move fleet here · Korrin II · 2-8840' && there[0][1] === 'lab/dossier/2-8840/move' && fleet[0][1] === 'lab/dossier/2-8840/move', JSON.stringify([there[0], fleet[0]]));
   check('M8: …a planet id typed carries the same verb; your own planet has none', has(typed, 'Move fleet here', 'lab/dossier/2-8840/move') && !home.some(([, r]) => /\/move$/.test(r)), JSON.stringify([typed, home]));
-  check('M8: infuse opens the infuse form', has(infuse, 'Infuse', 'energy/power/infuse'), JSON.stringify(infuse));
-  check('M8: mint and buy tokens open the guild token\'s Buy', has(mint, 'Buy guild tokens', 'guild/token/buy') && has(buy, 'Buy guild tokens', 'guild/token/buy'), JSON.stringify([mint, buy]));
+  check('M8: infuse opens the infuse form', has(infuse, 'Infuse', 'energy/capacity/infuse'), JSON.stringify(infuse));
+  check('M8: mint and buy tokens open the guild token\'s Buy', has(mint, 'Buy guild tokens', 'guild/bank/buy') && has(buy, 'Buy guild tokens', 'guild/bank/buy'), JSON.stringify([mint, buy]));
 }
 // L6: wide enough for its placeholder and descriptions
 check('L6: the menu in the Console is 600 layout px wide (the window allowing)', parseFloat(d.querySelector('.sx-float').style.width) === 600 && /y: 4, w: 600/.test(read('frontend/console/shell.js')), d.querySelector('.sx-float').style.width);
@@ -154,7 +153,7 @@ check('L6: the menu in the Console is 600 layout px wide (the window allowing)',
   check('…and Enter opens it in this window, in place', /\/@1-61\/versus$/.test(w.location.hash) && calls(w, 'open_console_window').length === 0, w.location.hash);
   await go(w, '#armada'); await open();
   const obj = await find('1-3021');
-  check('a player object row: Enter is the dossier; then Message, Send, Awards, Hulls, Versus by ⌥ number', obj.slice(0, 6).map(r => r.join(' ')).join(' | ') === 'Asher 1-3021 lab/dossier/1-3021 | Message comms/dm/1-3021 | Send assets/send/to/1-3021 | Awards lab/dossier/1-3021/awards | Hulls lab/dossier/1-3021/hulls | Versus lab/dossier/1-3021/versus'
+  check('a player object row: Enter is the dossier; then Message, Send, Awards, Hulls, Versus by ⌥ number', obj.slice(0, 6).map(r => r.join(' ')).join(' | ') === 'Asher 1-3021 lab/dossier/1-3021 | Message comms/dm/1-3021 | Send you/send/to/1-3021 | Awards lab/dossier/1-3021/awards | Hulls lab/dossier/1-3021/hulls | Versus lab/dossier/1-3021/versus'
     && rows().slice(0, 6).map(r => (r.querySelector('.sx-key') || {}).textContent).join() === 'Open,⌥1,⌥2,⌥3,⌥4,⌥5', JSON.stringify(obj.slice(0, 6)));
   const before = calls(w, 'terminal_achievements').length;
   await find('1-777');
@@ -170,7 +169,7 @@ check('L6: the menu in the Console is 600 layout px wide (the window allowing)',
   w.__FIX__.mcp_raid_state = open8840(false);
   let people = await find('kes');
   const from = people.findIndex(r => r[0] === 'Kestrel 1-88');
-  check('a found player: Message, Send, Awards, Hulls, Versus, Raid <planet>, Watch <planet> on the map', people.slice(from, from + 9).map(r => r.join(' ')).join(' | ') === 'Kestrel 1-88 lab/dossier/1-88 | Message comms/dm/1-88 | Send assets/send/to/1-88 | Awards lab/dossier/1-88/awards | Hulls lab/dossier/1-88/hulls | Versus lab/dossier/1-88/versus | Raid Korrin II lab/dossier/2-8840/move | Open Korrin II lab/dossier/2-8840 | Watch Korrin II on the map map/2-8840', JSON.stringify(people.slice(from, from + 9)));
+  check('a found player: Message, Send, Awards, Hulls, Versus, Raid <planet>, Watch <planet> on the map', people.slice(from, from + 9).map(r => r.join(' ')).join(' | ') === 'Kestrel 1-88 lab/dossier/1-88 | Message comms/dm/1-88 | Send you/send/to/1-88 | Awards lab/dossier/1-88/awards | Hulls lab/dossier/1-88/hulls | Versus lab/dossier/1-88/versus | Raid Korrin II lab/dossier/2-8840/move | Open Korrin II lab/dossier/2-8840 | Watch Korrin II on the map map/2-8840', JSON.stringify(people.slice(from, from + 9)));
   const raidRow = rows().find(r => r.querySelector('.sx-name').textContent === 'Raid Korrin II');
   check('…the raid says the planet is open and what it holds, and opens the raid ticket on the planet\'s page', raidRow.children[2].textContent === 'Open · 124 ore' && raidRow.querySelector('.sx-key').textContent === '⌥6' && raidRow.classList.contains('sx-in') && calls(w, 'mcp_raid_state').at(-1).args.planetId === '2-8840');
   await key({ key: '4', code: 'Digit4', altKey: true });
@@ -208,7 +207,7 @@ check('the shell keeps no list of its own', !/menuRows|ConsoleDestinations/.test
 {
   const env = { rooms: () => M.ROOMS, needs() {}, holdAll() {} };
   const hold = M.rows('hold', env, {});
-  check('R3 W10: "hold" is Hold all Orders first, above the screens that only hold the letters', hold[0].name === 'Hold all Orders' && hold[0].act === 'needs' && hold[0].hold === true && hold.findIndex(r => r.name === 'Open Assets ▸ Holdings') > 0, hold.slice(0, 4).map(r => r.name).join(' | '));
+  check('R3 W10: "hold" is Hold all Orders first, above the screens that only hold the letters', hold[0].name === 'Hold all Orders' && hold[0].act === 'needs' && hold[0].hold === true && hold.findIndex(r => r.name === 'Balances') > 0, hold.slice(0, 4).map(r => r.name).join(' | '));
   /* #94: Hold all Orders carries its plan and is red, as the board's HOLD ALL · STOPS n button. */
   const h11 = M.rows('hold', env, { stops: 11 })[0];
   check('#94 Hold all Orders is red and carries its plan (how many it stops)', h11.tone === 'accent-destructive' && h11.desc === 'Stops 11 · Needs you ▸ Hold all' && h11.stops === 11 && M.rows('hold', env, {})[0].desc === 'Needs you ▸ Hold all', JSON.stringify(h11));
@@ -229,7 +228,7 @@ check('the shell keeps no list of its own', !/menuRows|ConsoleDestinations/.test
   check('R3 W10: a player\'s planet rows never use the raw planet id as their words', un.filter(r => /planet/.test(r.name)).length === 2 && un.filter(r => /planet/.test(r.name)).every(r => !/2-112092/.test(r.name + ' ' + r.desc)), JSON.stringify(un.filter(r => /planet/.test(r.name))));
   const de = M.rows('deactivate', env, {});
   check('R3 M1: "deactivate" finds the act, and a struct id offers it on the struct\'s page', de.some(r => /^(Deactivate|Power off) a struct$/.test(r.name) && /^lab\/dossier/.test(r.route)) && M.rows('5-2300', env, {}).some(r => r.name === 'Power on or off' && r.route === 'lab/dossier/5-2300'), de.map(r => r.name).join(' | '));
-  check('R3 W1: a guild-mate with no power routes to the station\'s allocate form with the watts and the player', M.needRoute({ kind: 'dark', plan: { args: { substation_id: '4-1', need_share_mw: 10270000, share_mw: 7361119, dark: [{ id: '1-4384', ours: false }] } } }) === 'energy/allocations/new/4-1?need=10270&for=1-4384' && M.needRoute({ kind: 'dark', plan: { args: { substation_id: '4-1', dark: [{ id: '1-271', ours: true }] } } }) === 'armada/roster/1-271');
+  check('R3 W1: a guild-mate with no power routes to the station\'s allocate form with the watts and the player', M.needRoute({ kind: 'dark', plan: { args: { substation_id: '4-1', need_share_mw: 10270000, share_mw: 7361119, dark: [{ id: '1-4384', ours: false }] } } }) === 'energy/capacity/give/4-1?need=10270&for=1-4384' && M.needRoute({ kind: 'dark', plan: { args: { substation_id: '4-1', dark: [{ id: '1-271', ours: true }] } } }) === 'armada/roster/1-271');
   /* C3: one page per player: a guild-mate with no power and no station is opened on their page, GUILD tab, over Guild ▸ Members. */
   check('C3: a guild-mate with no power and no station opens their page at its GUILD tab, over the members', M.needRoute({ kind: 'dark', plan: { args: { dark: [{ id: '1-4384', ours: false }] } } }) === 'guild/members/@1-4384/guild', M.needRoute({ kind: 'dark', plan: { args: { dark: [{ id: '1-4384', ours: false }] } } }));
   /* C3: ⌘K ▸ a player ▸ Send opens the ONE send ticket over the room shown (room-guild.js ConsoleSendTicket), never Assets. */
@@ -246,13 +245,13 @@ check('the shell keeps no list of its own', !/menuRows|ConsoleDestinations/.test
   const env = { rooms: () => M.ROOMS };
   const top = (q, data) => M.rows(q, env, data || { planet: '2-223' }).filter(r => r.group === 'ACTS').map(r => r.name + '→' + r.route);
   const first = (q, data) => M.rows(q, env, data || { planet: '2-223' })[0];
-  check('E: "end" lists END A RENTAL, AN ALLOCATION, AN OFFER — never Send', /^End a rental/.test(first('end').name) && top('end').slice(0, 3).join(' | ') === 'End a rental→energy/offers | End an allocation→energy/allocations | End an offer→energy/offers' && !M.rows('end', env, {}).some(r => /send/i.test(r.name)), top('end').join(' | '));
-  check('E: "withdraw" finds the invitation, the request and the earnings — never Recall', top('withdraw').slice(0, 2).join(' | ') === 'Withdraw an invitation→guild/members/invite | Withdraw a request→guild/inbox' && top('withdraw').some(r => /^Collect earnings/.test(r)) && !top('withdraw').some(r => /Recall/.test(r)), top('withdraw').join(' | '));
-  check('E: "redeem" is the bank\'s Redeem, not Buy', top('redeem')[0] === 'Redeem guild tokens→guild/token/bank' && !top('redeem').some(r => /^Buy/.test(r)), top('redeem').join(' | '));
+  check('E: "end" lists END A RENTAL, AN ALLOCATION, AN OFFER — never Send', /^End a rental/.test(first('end').name) && top('end').slice(0, 3).join(' | ') === 'End a rental→energy/market/rented | End an allocation→energy/network | End an offer→energy/market/yours' && !M.rows('end', env, {}).some(r => /send/i.test(r.name)), top('end').join(' | '));
+  check('E: "withdraw" finds the invitation, the request and the earnings — never Recall', top('withdraw').slice(0, 2).join(' | ') === 'Withdraw an invitation→guild/members/invite | Withdraw a request→guild/join' && top('withdraw').some(r => /^Collect earnings/.test(r)) && !top('withdraw').some(r => /Recall/.test(r)), top('withdraw').join(' | '));
+  check('E: "redeem" is the bank\'s Redeem, not Buy', top('redeem')[0] === 'Redeem guild tokens→guild/bank' && !top('redeem').some(r => /^Buy/.test(r)), top('redeem').join(' | '));
   check('E: "reactor" offers every reactor act, not Infuse alone', ['Defuse', 'Cancel a defusion', 'Move an infusion', 'Restart a reactor', 'Primary reactor', 'Infuse'].every(n => top('reactor').some(r => r.startsWith(n + '→'))), top('reactor').join(' | '));
-  check('E: "move" offers the fleet first, then a struct, an infusion, players', top('move').slice(0, 3).join(' | ') === 'Move the fleet→map/2-223 | Move a struct→map/2-223 | Move an infusion→energy/power', top('move').join(' | '));
+  check('E: "move" offers the fleet first, then a struct, an infusion, players', top('move').slice(0, 3).join(' | ') === 'Move the fleet→map/2-223 | Move a struct→map/2-223 | Move an infusion→energy/network', top('move').join(' | '));
   check('E: "activate" powers a struct on from your planet\'s page (not an empty page)', top('activate')[0] === 'Power on a struct→lab/dossier/2-223' && M.rows('activate', env, {})[0].route === 'lab/dossier', top('activate').join(' | '));
-  check('E: "war plan" is the War plan in Guild ▸ Command, not Raid targets', top('war plan')[0] === 'War plan→guild/command' && !top('war plan').some(r => /^Raid targets/.test(r)), top('war plan').join(' | '));
+  check('E: "war plan" is the War plan in Guild ▸ Command, not Raid targets', top('war plan')[0] === 'War plan→guild/command/plan' && !top('war plan').some(r => /^Raid targets/.test(r)), top('war plan').join(' | '));
   check('E: "power" never lists a struct\'s name; it lists the power acts', top('power').slice(0, 3).every(r => /^Power (on|off)/.test(r)) && ['Add power', 'Rent power', 'Sell power'].every(n => top('power').some(r => r.startsWith(n + '→'))), top('power').join(' | '));
   /* Every v0.23 player act has words that reach the page that signs it. */
   const WORDS = ['invite', 'approve', 'deny', 'kick', 'rank', 'access', 'build', 'mine', 'refine', 'scrap', 'stealth', 'fire', 'unguard', 'sell', 'renew', 'add power', 'connect', 'disconnect', 'new station', 'close station', 'cap', 'collect', 'defuse', 'found', 'owner', 'entry station', 'entry rank', 'accept', 'decline', 'buy in', 'buy rank', 'join by code', 'convert', 'seize', 'pay', 'devices', 'rename planet', 'fuel generator', 'hand over', 'who may rent', 'offer terms', 'move players', 'primary reactor', 'token fee', 'price rank'];
@@ -262,11 +261,11 @@ check('the shell keeps no list of its own', !/menuRows|ConsoleDestinations/.test
   const data = { planet: '2-223', E: { rentals: [{ id: '11-412', counterparty: '1-1204', counterparty_name: 'Sable', capacity: 500000, blocks_remaining: 466, active: true }], invites: [{ guild_id: '0-2', guild_name: 'Tidewright', proposer: '1-77' }] },
     needs: { rows: [{ kind: 'dark', title: 'Wren · 1-1560', reason: 'has no power', plan: { args: { substation_id: '4-3', dark: [{ id: '1-1560', ours: false }], need_share_mw: 9000 } } }] } };
   const er = M.rows('end rental', env, data), sub = er.find(r => r.indent);
-  check('E: under End a rental, each rental with its seller and power, opening its page', !!sub && sub.name === '11-412 · Sable · 500W' && sub.route === 'energy/offers/11-412' && sub.desc === '466 blocks left', JSON.stringify(sub));
+  check('E: under End a rental, each rental with its seller and power, opening its page', !!sub && sub.name === '11-412 · Sable · 500W' && sub.route === 'energy/market/@11-412' && sub.desc === '466 blocks left', JSON.stringify(sub));
   const ac = M.rows('accept', env, data).find(r => r.indent);
-  check('E: under Accept an invitation, each invitation, opening the one accept ticket in the inbox', !!ac && ac.name === 'Tidewright · from 1-77' && ac.route === 'guild/inbox/0-2', JSON.stringify(ac));
+  check('E: under Accept an invitation, each invitation, opening the one accept ticket in Join', !!ac && ac.name === 'Tidewright · from 1-77' && ac.route === 'guild/join/0-2', JSON.stringify(ac));
   const ap = M.rows('add power', env, data).find(r => r.indent);
-  check('E: under Add power, who is dark, opening the allocate form prefilled for them', !!ap && ap.route === 'energy/allocations/new/4-3?need=9&for=1-1560', JSON.stringify(ap));
+  check('E: under Add power, who is dark, opening the allocate form prefilled for them', !!ap && ap.route === 'energy/capacity/give/4-3?need=9&for=1-1560', JSON.stringify(ap));
   /* The read is asked for once when the verb is typed (and not again while the menu is open). */
   let asked = []; const d2 = { planet: '2-223', eRead: part => asked.push(part) };
   M.rows('renew', env, d2); M.rows('accept', env, d2);

@@ -27,6 +27,9 @@ pub enum Pricing {
     /// One daily mine or refine step: a fixed score limit until `deadline`
     /// (unix seconds; the block at that instant is already the next day).
     Daily { limit: u64, deadline: u64 },
+    /// A ship's sale to a Fleet Depot: a fixed limit from the block after its
+    /// reference height through `expires`, that block included.
+    Sale { limit: u64, expires: u64 },
 }
 
 impl Pricing {
@@ -35,6 +38,8 @@ impl Pricing {
     pub fn limit_at(&self, start: u64, first_legal: u64, height: u64) -> u64 {
         match *self {
             Pricing::Timed { range } => work::timed_target(start, range, height).limit,
+            Pricing::Sale { limit, expires } if height > start && height <= expires => limit,
+            Pricing::Sale { .. } => 0,
             Pricing::Daily { limit, .. } if height >= first_legal && height > start => limit,
             Pricing::Daily { .. } => 0,
         }
@@ -45,7 +50,7 @@ impl Pricing {
     pub fn goal_at(&self, start: u64, height: u64) -> u64 {
         match *self {
             Pricing::Timed { range } => work::timed_target(start, range, height).limit.max(work::OPENING_LIMIT),
-            Pricing::Daily { limit, .. } => limit,
+            Pricing::Daily { limit, .. } | Pricing::Sale { limit, .. } => limit,
         }
     }
 
@@ -54,7 +59,7 @@ impl Pricing {
     pub fn bits_at(&self, start: u64, height: u64) -> u32 {
         match *self {
             Pricing::Timed { range } => work::timed_target(start, range, height).bits,
-            Pricing::Daily { limit, .. } => work::limit_bits(limit),
+            Pricing::Daily { limit, .. } | Pricing::Sale { limit, .. } => work::limit_bits(limit),
         }
     }
 
@@ -75,7 +80,7 @@ impl Pricing {
         const CAP: u64 = 100_000;
         let per_block = per_block.max(1.0);
         match *self {
-            Pricing::Daily { .. } => ((self.expected_hashes(start, height)) / per_block).ceil().min(CAP as f64) as u64,
+            Pricing::Daily { .. } | Pricing::Sale { .. } => ((self.expected_hashes(start, height)) / per_block).ceil().min(CAP as f64) as u64,
             Pricing::Timed { range } => {
                 let solved = |ahead: u64| {
                     let work = work::timed_target(start, range, height + ahead).work;
@@ -98,6 +103,11 @@ impl Pricing {
 
     pub fn is_daily(&self) -> bool {
         matches!(self, Pricing::Daily { .. })
+    }
+
+    /// The same cost however long it waits, so there is nothing to wait for.
+    pub fn is_flat(&self) -> bool {
+        !matches!(self, Pricing::Timed { .. })
     }
 }
 
@@ -128,6 +138,33 @@ pub struct Job {
     pub blocker: String,
     /// The committed height this was read at.
     pub height: u64,
+}
+
+/// A `QueryFleetDepotSellWorkResponse`: the proof one ship's sale needs. Unlike
+/// the others its challenge comes as hex, and it is told apart by its own
+/// version string. The caller has checked the challenge itself
+/// (`mcp::depots::challenge`).
+pub fn from_sell_work(v: &Value) -> Result<Job, NoJob> {
+    if text(v, "version") != crate::mcp::depots::PROOF_VERSION {
+        return Err(NoJob::Unread(format!("sale proof version {:?}, this build makes {}", text(v, "version"), crate::mcp::depots::PROOF_VERSION)));
+    }
+    let start = need(v, "referenceHeight")?;
+    let limit = work::score_limit(need(v, "work")?);
+    if limit == 0 {
+        return Err(NoJob::Unread("the sale has no work".into()));
+    }
+    Ok(Job {
+        kind: TaskType::Sell,
+        object_id: text(v, "structId"),
+        planet_id: None,
+        challenge: work::parse_challenge(&text(v, "challenge")).map_err(NoJob::Unread)?,
+        start,
+        first_legal: start + 1,
+        pricing: Pricing::Sale { limit, expires: need(v, "expiresAt")? },
+        step: None,
+        blocker: String::new(),
+        height: need(v, "height")?,
+    })
 }
 
 /// Why there is nothing to hash.
@@ -334,6 +371,7 @@ pub async fn read(client: &CosmosClient, kind: TaskType, object_id: &str) -> Res
     match kind {
         TaskType::Build => from_work_view(kind, &get(client, format!("/structs/work/build/{object_id}")).await?),
         TaskType::Raid => from_work_view(kind, &get(client, format!("/structs/work/raid/{object_id}")).await?),
+        TaskType::Sell => Err(NoJob::Closed("a sale is started from the depot".into())),
         TaskType::Mine | TaskType::Refine => {
             let (_, s) = read_struct_production(client, object_id).await?;
             if s.kind != kind {

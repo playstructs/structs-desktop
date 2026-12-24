@@ -4,7 +4,7 @@
  *   #<room screen>/@<player>[/awards|hulls|versus[/<other>]|power|guild|orders|identity]
  *   #<room screen>/@<planet>[/structs|move]            (move: the planet's page with its raid/move ticket open)
  *   #<room screen>/@<struct>        #<room screen>/@<fleet>
- *   and, until their own areas register them, a guild, a substation, a provider, a reactor, an agreement, an allocation.
+ *   and any kind nobody else draws.
  *
  * A player's page and a planet's stand in two panels (rooms/page.js): who and what to do at the left, their ground and
  * three lists at the right. The frame of every other kind: the heading (the art, the NAME, its KIND under it, one line of state;
@@ -36,7 +36,7 @@
   const hidden = () => !!(Shell.hideNames && Shell.hideNames());
   const named = (name, id, own) => (Shell.named ? Shell.named(name || '', id, own) : name || id);
   /* Where Send lives: the Assets area once it is there, the old Vault tab until then. Either way it carries who to. */
-  const sendTo = id => ((Shell.has && Shell.has('assets')) || (Shell.areas && Shell.areas().includes('assets')) ? '#assets/send/to/' : '#energy/vault/to/') + encodeURIComponent(id);
+  const sendTo = id => '#you/send/to/' + encodeURIComponent(id);
   /* A2: SEND opens the ONE send ticket over the page (comms-acts.js ConsoleSendTicket), never another room. Without it
      (a window that loads no Messages code) the Send screen is the only way left. */
   const sendHere = (ui, id, name) => (typeof window.ConsoleSendTicket === 'function' ? window.ConsoleSendTicket(id, name || null, ui && ui.ctx) : Shell.go(sendTo(id)));
@@ -136,14 +136,6 @@
   /* A date the backend wrote as 2026-12-12, the way every other screen writes a day: DEC 12. */
   const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
   const dayWord = d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || '')); return m && MONTHS[Number(m[2]) - 1] ? MONTHS[Number(m[2]) - 1] + ' ' + Number(m[3]) : '—'; };
-  /* A guild token's base units as the Token page writes them: whole units, every decimal place kept, never rounded
-     (535160 is 0.53516). */
-  function tokenUnits(base) {
-    const src = String(base == null ? '' : base).trim();
-    if (!/^\d+(\.\d+)?$/.test(src)) return null;
-    const whole = src.split('.')[0].padStart(7, '0'), int6 = whole.slice(0, -6).replace(/^0+(?=\d)/, ''), frac = whole.slice(-6).replace(/0+$/, '');
-    return Number(int6).toLocaleString('en-US') + (frac ? '.' + frac : '');
-  }
 
   /* ── The reads of one page ───────────────────────────────────────────── */
   /* Each read is asked once and shared by the sections that use it; a section that failed asks its own again.
@@ -290,7 +282,7 @@
     if (!OBJ.test(id || '')) { hero.replaceChildren(K.empty('NOT AN OBJECT ID')); return; }
     /* (The chain record is defined first: the header reads its block for LAST ACT.) */
     chainRecord(ui, chain, !kind);
-    try { ({ player, planet, guild, struct: structPage, fleet: fleetPage }[kind] || object)(ui); } catch (e) { body.replaceChildren(K.failed(e, ui.reload)); }
+    try { ({ player, planet, struct: structPage, fleet: fleetPage }[kind] || object)(ui); } catch (e) { body.replaceChildren(K.failed(e, ui.reload)); }
   }
 
   /* The heading, unboxed: the art, the NAME in the display face, its KIND under it in the accent display face (a
@@ -638,7 +630,12 @@
       if (rel.self || rel.yours) {
         const O = X();
         return ui.acts([O ? ['RENAME', () => O.renameTicket(ui, p), null, 'Rename', O.signers && O.signers.playerName ? '' : 'NOT YET SIGNABLE'] : null, O ? ['PORTRAIT', () => ui.ctx.obj.setTab('identity')] : null, O && rel.self ? ['ADD POWER', () => O.addPowerTicket(ui, id)] : null,
-          planetId ? ['OPEN ON MAP', () => toMap(planetId), null, 'Map of ' + pname] : null]);
+          planetId ? ['OPEN ON MAP', () => toMap(planetId), null, 'Map of ' + pname] : null,
+          window.ConsoleDepot ? ['BUY A SHIP', async () => {
+            const l = await window.ConsoleDepot.offers(null, id).catch(e => ({ err: e }));
+            if (!ui.alive()) return; if (l.err || !l.length) return Shell.ticket({ title: 'Buy a ship', rows: [], refused: l.err ? 'The depots were not read.' : 'No depot has a ship that fits and that they can pay for.' });
+            await window.ConsoleDepot.buy({ alive: () => ui.alive(), refresh: () => ui.reload() }, l[0], id);
+          }] : null]);
       }
       const lists = rel.lists, grudge = lists && Array.isArray(lists.grudges) ? lists.grudges.find(x => x && x.player_id === id) || null : null;
       const isProtected = lists && Array.isArray(lists.protected_players) ? lists.protected_players.includes(id) : null;
@@ -911,189 +908,6 @@
     }));
   }
 
-  /* ── A guild ─────────────────────────────────────────────────────────── */
-  function guild(ui) {
-    const id = ui.id, R = ui.R;
-    R.def('cards', () => S.objectSummaries([id]));
-    R.def('over', () => S.guildOverview(id));
-    R.def('war', () => S.combatRelationships());
-    R.def('me', () => S.accountContext());
-    R.def('dip', () => S.guildDiplomacy(id));
-    R.def('wars', () => S.guildDiplomacy(undefined, '14d'));
-    R.def('members', () => S.guildMembers(id));
-    R.def('entry', () => S.guildEntry(id));
-    R.def('banks', () => S.guildBanks());
-    R.def('tops', () => S.gameStats());
-    R.def('guilds', guildNames);
-    R.def('held', () => S.heldGuilds());
-    R.def('grid', () => S.gridStations());
-    R.def('energy', () => S.energy());
-    R.def('base', async () => {
-      const [cards, over, war, me, dip] = await Promise.all(['cards', 'over', 'war', 'me', 'dip'].map(k => R.get(k).catch(() => null)));
-      const card = ((cards && cards.refs) || []).find(c => c && c.id === id) || null;
-      if (!card && !(over && over.guild_id === id)) throw Error('Guild reading unavailable.');
-      const yours = !!me && me.guild_id === id, lists = (dip && dip.lists) || (war && war.lists);
-      const standing = yours ? 'yours' : stanceOf(lists, id);
-      const owner = (card && card.owner && isId(card.owner.id, '1') && card.owner.id) || (over && isId(over.owner, '1') && over.owner) || '';
-      return { card, over, me, dip, yours, standing, owner, ownerName: said(card && card.owner && card.owner.name), name: said(card && card.title) || said(over && over.name) || 'GUILD ' + id };
-    });
-
-    ui.part('READING ' + id, ['base', 'entry?', 'held?'], (b, entry, held) => {
-      const st = STANCE[b.standing], tag = said(b.card && b.card.tag), pol = entry && entry.policy;
-      const invited = entry && Array.isArray(entry.doors) && entry.doors.some(d => d && d.action === 'accept_invite' && d.enabled);
-      /* The kind: GUILD, with the stance before it when there is one (RIVAL GUILD). */
-      header(ui, {
-        mark: emblem('guild', b.standing === 'rival' ? 'accent-destructive' : b.yours ? 'text-warning' : 'accent-secondary'), name: b.name,
-        kind: !b.yours && st && b.standing !== 'none' ? hbadge(st[0] + ' GUILD', st[1]) : hbadge('GUILD'),
-        state: [K.L(id, 'hint'), tag ? K.L('· [' + K.up(tag) + ']', 'hint') : null, b.yours ? K.B('YOURS', 'solid') : b.standing === 'none' ? K.B('NEUTRAL') : null,
-          b.over && b.over.me && b.over.me.member && !b.yours ? K.B('MEMBER') : null, invited ? K.B('INVITED YOU', 'warning') : null, pol && said(pol.label) ? K.B(joinWord(pol)) : null],
-        doors: [door('phone', b.yours ? 'Guild messages' : 'Message ' + b.name, () => (b.yours ? message() : message(id, b.owner))), door('member', 'Members', '#guild/members/' + id)],
-      });
-      /* A guild you own, yourself or through a founder account, is run from here, and people are invited to it. */
-      const mine = (!!b.me && !!b.me.player_id && b.owner === b.me.player_id) || ((held && held.guilds) || []).some(h => h && h.guild_id === id);
-      const give = mine ? ['INVITE', '#guild/members/' + encodeURIComponent(id) + '/invite', 'primary'] : null;
-      ui.acts(mine && !b.yours ? [['COMMAND', '#guild/command/' + encodeURIComponent(id)], ['MEMBERS', '#guild/members/' + encodeURIComponent(id)], ['TOKEN', '#guild/token/' + encodeURIComponent(id)], give]
-        : b.yours ? [['MEMBERS', '#guild/members'], ['COMMAND', '#guild/command'], ['MESSAGES', () => message()], ['DIPLOMACY', '#guild/diplomacy'], ['TOKEN', '#guild/token'], give]
-        : [['DIPLOMACY', '#guild/diplomacy/' + encodeURIComponent(id)], ['MESSAGE', () => message(id, b.owner)], invited ? ['YOUR INVITATION', '#guild/inbox'] : null, b.owner ? ['OWNER ' + K.up(named(b.ownerName, b.owner) || b.owner), path(b.owner)] : null]);
-    }, ui.hero);
-
-    /* STRENGTH: four readings across the room, each a tagged box. */
-    const strength = ui.part('READING', ['base'], b => {
-      const stats = (b.card && b.card.stats) || {}, members = b.over && num(b.over.member_count) != null ? int(b.over.member_count) : said(stats.members_text) || '—';
-      const g = K.add(K.el('div', 'sx-dossier-strength'), [big('MEMBERS', members), big('PLANETS', said(stats.planets_text) || '—'), big('ALPHA IN REACTORS', said(stats.alpha_text) ? K.alphaText(stats.alpha_text) : '—'), big('POWER', said(stats.capacity_text) ? K.up(stats.capacity_text) : '—')]);
-      g.setAttribute('role', 'group'); g.setAttribute('aria-label', 'Strength'); g.dataset.sec = 'STRENGTH';
-      return g;
-    });
-    /* SUBSTATIONS: where the guild lives, its entry first: whose each is, who of theirs is on it, what each player gets. */
-    const G = window.ConsoleGrid;
-    const homes = ui.part('READING', ['grid', 'base'], (g, b) => {
-      const all = G.ofGuild(g && g.stations, id), rows = all.slice(0, 6), me = b.me && b.me.player_id;
-      if (!rows.length) return sec('SUBSTATIONS', K.empty('ON NO SUBSTATION'));
-      const s = sec('SUBSTATIONS · ' + all.length, K.table([['SUBSTATION', 27], ['IS', 11], ['OWNER', 15], ['MEMBERS', 10], ['EACH', 10], ['LOAD', 8], ['STATE', 11], ['', 8]], rows.map(x => [G.station(x.s, 'accent', '#energy/stations/' + x.s.id), x.entry ? K.B('ENTRY', 'solid') : x.owns ? 'OWNS' : 'MEMBERS',
-        G.ownerNode(x.s, me), int(x.members), num(x.s.share_mw) == null ? '—' : K.LN(K.watts(x.s.share_mw)), G.pctNode(G.loadPct(x.s)), x.dark ? K.B(int(x.dark) + ' OFF', 'destructive') : G.stationState({ ...x.s, dark: 0 }), K.name(K.link('FEED', '#energy/allocations/new/' + x.s.id), 'Feed ' + G.stationWords(x.s))]), { label: 'Substations' }),
-      all.length > rows.length ? K.tight(K.link('ALL ' + all.length, '#energy/stations/guild/' + id)) : null);
-      s.classList.add('sx-flush');
-      return s;
-    });
-    /* BETWEEN YOU (another guild): US and THEM across the room, ore large; Diplomacy's figures. */
-    const between = ui.part('READING', ['base'], b => {
-      if (b.yours) return null;
-      const row = b.dip && Array.isArray(b.dip.guilds) ? b.dip.guilds.find(g => g && g.guild_id === id) : null, t = row && row.totals, st = STANCE[b.standing] || STANCE.none;
-      const mid = K.col(K.add(K.el('span', 'ln sx-tight'), [K.sp(), K.B(st[0], st[1]), K.sp()]), K.tight(K.sp(), K.link('AFTER ACTION', '#lab/history/guild'), K.sp())); mid.classList.add('sx-flush');
-      if (!t) return sec('BETWEEN YOU', mid, K.empty(b.dip ? 'NO RAIDS EITHER WAY' : 'NOT READ'));
-      const by = t.raids_by || {}, on = t.raids_on || {};
-      const half = (name, ore, tone, won, total, kills, flip) => {
-        const a = K.el('div', 'ln sx-dossier-half'), z = K.el('div', 'ln sx-tight sx-dossier-half'); if (flip) { a.dataset.flip = '1'; z.dataset.flip = '1'; }
-        const f1 = [K.L(name, tone), K.L('ORE TAKEN', 'hint'), K.D(num(ore) == null ? '—' : int(ore), tone)], f2 = [K.L('RAIDS WON', 'hint'), K.L((num(won) == null ? '—' : int(won)) + ' OF ' + (num(total) == null ? '—' : int(total))), K.L('· KILLS', 'hint'), K.L(num(kills) == null ? '—' : int(kills))];
-        K.add(a, flip ? f1.reverse().concat([K.sp()]) : [K.sp()].concat(f1)); K.add(z, flip ? f2.concat([K.sp()]) : [K.sp()].concat(f2));
-        const c = K.col(a, z); c.classList.add('sx-flush'); c.dataset.side = flip ? 'them' : 'us';
-        return c;
-      };
-      const g = K.el('div', 'sx-dossier-between'); g.append(half('US', t.ore_taken_g, 'primary', by.landed, by.total, t.hulls_killed, false), mid, half('THEM', t.ore_lost_g, 'destructive', on.landed, on.total, t.hulls_lost, true));
-      return sec('BETWEEN YOU · ' + K.up(said(b.dip.window) || '14d').replace(/(\d)D$/, '$1 D'), g);
-    });
-    /* WAR (your own guild): each rival with raids won and ore, us and them. */
-    const war = ui.part('READING', ['base', 'wars'], (b, all) => {
-      if (!b.yours) return null;
-      const lists = all && all.lists, rivals = ((all && all.guilds) || []).filter(g => g && stanceOf(lists, g.guild_id) === 'rival' && g.totals);
-      const kids = [pair(K.L(''), 'US', 'THEM', 'hint', 'hint', { head: true })];
-      rivals.slice(0, 4).forEach((g, i) => {
-        const t = g.totals, by = t.raids_by || {}, on = t.raids_on || {}, name = to(g.guild_id, said(g.name) || said(g.label) || g.guild_id);
-        const block = K.col(K.tight(name), pair('WON', int(by.landed) + ' OF ' + int(by.total), int(on.landed) + ' OF ' + int(on.total)), pair('ORE', int(t.ore_taken_g), int(t.ore_lost_g), num(t.ore_taken_g) > num(t.ore_lost_g) ? 'primary' : null, num(t.ore_lost_g) > num(t.ore_taken_g) ? 'destructive' : null));
-        block.classList.add('sx-flush'); block.dataset.rival = g.guild_id; kids.push(i ? ruled(block) : block);
-      });
-      if (!rivals.length) kids.push(K.empty('NO RIVALS'));
-      kids.push(ruled(K.tight(K.link('AFTER ACTION', '#lab/history/guild'), K.sp(), K.link('DIPLOMACY', '#guild/diplomacy'))));
-      return sec('WAR · ' + K.up(said(all && all.window) || '14d').replace(/(\d)D$/, '$1 D') + ' · ' + rivals.length + (rivals.length === 1 ? ' RIVAL' : ' RIVALS'), ...kids);
-    });
-    /* LEADERSHIP: the owner by NAME with their portrait, then the officers. */
-    const leadership = ui.part('READING', ['base', 'members?'], (b, roster) => {
-      const book = new Map(((roster && roster.members) || []).map(m => [m.player_id, m])), nameOf = pid => { const m = book.get(pid); return named((m && m.name) || '', pid) || pid; };
-      /* A person's row keeps to one line: the name gives way (its whole text is the title), the role and the doors never wrap under it. */
-      const person = (pid, role, pfp, big) => { const who = to(pid, pid === b.owner && b.ownerName ? named(b.ownerName, pid) : nameOf(pid)); who.title = who.textContent; const r = K.tight(big ? face(hidden() ? null : pfp, 20) : null, who, K.L(role, b.me && b.me.player_id === pid ? 'primary' : 'hint'), K.sp(), ...K.personDoors(pid, (book.get(pid) || {}).planet_id, nameOf(pid))); r.classList.add('ds-person'); return r; };
-      /* The officers as Guild ▸ Members counts them: every member ranked above the entry rank, the owner among them
-         when their rank says so. The owner has the first row, so the rows under it are the others. */
-      const every = b.over && Array.isArray(b.over.officers) ? b.over.officers.filter(o => o && isId(o.player_id, '1')) : null, officers = every ? every.filter(o => o.player_id !== b.owner) : null;
-      return sec('LEADERSHIP', b.owner ? person(b.owner, 'OWNER', b.card && b.card.owner && b.card.owner.pfp_attrs, true) : K.kv('OWNER', '—'),
-        officers && officers.length ? ruled(K.col(...officers.slice(0, 3).map(o => person(o.player_id, num(o.rank) != null ? 'RANK ' + int(o.rank) : 'OFFICER')))) : null,
-        every ? ruled(K.tight(K.link(every.length ? 'ALL ' + int(every.length) + (every.length === 1 ? ' OFFICER' : ' OFFICERS') : 'NO OFFICERS', '#guild/members/' + id))) : null);
-    });
-    const joining = ui.part('READING', ['entry', 'base', 'grid?', 'energy?'], (entry, b, g, en) => {
-      const pol = (entry && entry.policy) || {}, min = said(String(pol.minimum == null ? '' : pol.minimum)), over = b.over || {};
-      const way = v => (v === 'permissioned' ? 'BY GRANT' : v === 'member' ? 'ANY MEMBER' : v === 'closed' || v === false ? 'CLOSED' : v == null ? '—' : K.up(String(v)));
-      const rank = num(pol.entry_rank) != null ? num(pol.entry_rank) : num(over.entry_rank), stake = !min || min === '0' || min.length > 15 ? 'NONE ASKED' : K.alpha(Number(min) / 1e6);
-      const ways = [K.tight(K.L('STATE', 'hint'), K.sp(), K.B(joinWord(pol))), K.kv('BY REQUEST', way(pol.request)), K.kv('BY INVITE', way(pol.invite)), K.kv('STAKE TO JOIN', stake)];
-      if (b.yours) return sec('JOINING', ...ways, rank != null ? K.kv('ENTRY RANK', int(rank)) : null);
-      /* Another guild: what joining does to you. A joiner lands on the entry station at the entry rank (guild_membership_cache.go),
-         and is one more on it, so the share there is worked with them counted. */
-      const at = (g && g.stations || []).find(x => x.id === over.entry_substation_id), now = en && num(en.shared_mw), my = b.me && isId(b.me.guild_id, '0') ? b.me.guild_id : '';
-      const there = at && num(at.capacity_mw) != null && window.EnergyMath ? window.EnergyMath.share(at.capacity_mw, at.load_mw, (num(at.connections) || 0) + 1, at.connection_max_mw) : null;
-      const gname = my && g ? (g.stations || []).flatMap(x => x.entry_of || []).find(x => x.id === my) : null;
-      return sec('IF YOU JOIN', ...ways, at ? K.tight(K.L('LANDS ON', 'hint'), K.sp(), G.station(at, 'accent', '#energy/stations/' + at.id)) : K.kv('LANDS ON', 'NO SUBSTATION', 'warning'),
-        there != null ? K.kv('YOUR SHARE', now == null ? K.watts(there) : K.tight(K.LN(K.watts(now)), K.L('→', 'hint'), K.LN(K.watts(there), there < now ? 'warning' : 'primary'))) : null, rank != null ? K.kv('YOUR RANK', '→ ' + int(rank)) : null,
-        my ? K.tight(K.L('YOU LEAVE', 'hint'), K.sp(), to(my, (gname && gname.name) || my, 'warning')) : null);
-    });
-    /* What else the chain holds on it; nothing it does not have takes a line. */
-    const about = ui.part('READING', ['base'], b => {
-      const o = b.over || {}, sale = o.rank_sale || {}, fee = v => (num(v) ? (num(v) * 100).toFixed(2).replace(/\.?0+$/, '') + '%' : null);
-      const rows = [isId(o.primary_reactor_id, '3') ? K.kv('REACTOR', to(o.primary_reactor_id, o.primary_reactor_id)) : null, fee(o.convert_in_fee) ? K.kv('FEE TO BUY ITS TOKEN', fee(o.convert_in_fee)) : null, fee(o.convert_out_fee) ? K.kv('FEE TO CASH OUT', fee(o.convert_out_fee)) : null,
-        sale.join_enabled ? K.kv('SELLS RANKS', num(sale.minimum_rank) ? 'TO RANK ' + int(sale.minimum_rank) : 'YES') : null].filter(Boolean);
-      return rows.length ? sec('ABOUT', ...rows) : null;
-    });
-    const token = ui.part('READING', ['banks', 'me?'], (banks, me) => {
-      const bank = ((banks && banks.banks) || []).find(x => x && x.guild_id === id);
-      /* A guild with no token, or one never minted, has no box for it. */
-      if (!bank || (!num(bank.supply) && !num(bank.supply_exact) && !said(bank.token_name))) return null;
-      const name = K.up(said(bank.token_name) || said(bank.tag) || 'TOKEN'), hold = K.el('div', 'col');
-      if (me && isId(me.player_id, '1') && S.transferInventory) Promise.resolve().then(() => S.transferInventory(me.player_id)).then(inv => {
-        const asset = ((inv && inv.assets) || []).find(x => x && x.denom === bank.denom), amount = asset && num(asset.amount);
-        /* Held, as the Token page says it: the exact base units over 1e6, no place dropped (0.53516, never 1). */
-        const exact = asset && tokenUnits(asset.amount_exact != null ? asset.amount_exact : asset.amount);
-        if (ui.alive() && amount && exact) hold.replaceChildren(K.kv('YOU HOLD', exact, 'primary'));
-      }).catch(() => { /* the holding is left out */ });
-      /* What one token is worth, as the Token page says it: Alpha each, or (under a hundredth of an Alpha each) how
-         many one Alpha buys. Never a rounded 0. */
-      const ratio = num(bank.ratio), supply = num(bank.supply_exact != null ? bank.supply_exact : bank.supply), coll = num(bank.collateral_exact != null ? bank.collateral_exact : bank.collateral);
-      const per = ratio == null || ratio <= 0 ? null : ratio >= 0.01 ? K.kv('EACH ' + name, K.alpha(ratio)) : K.kv('ONE ALPHA BUYS', K.num(Math.round(supply && coll ? supply / coll : 1 / ratio)) + ' ' + name);
-      if (per) per.dataset.rate = ratio >= 0.01 ? 'each' : 'buys';
-      return sec('TOKEN · ' + name, K.kv('SUPPLY', num(bank.supply) == null ? '—' : K.num(num(bank.supply) / 1e6)), per || K.kv('EACH ' + name, '—'), hold);
-    });
-    /* TOP MEMBERS: by guild rank from the roster; by Alpha and by ore where the galaxy's boards hold members of this guild. */
-    const order = { by: '' };
-    /* A member keeps to one line: the name gives way, its whole text is the title. */
-    const oneLine = (who, ...rest) => { who.title = who.textContent; const l = K.tight(who, ...rest); l.classList.add('ds-person'); return l; };
-    const topHost = K.col();
-    const topMembers = () => ui.part('READING', ['base', 'members?', 'tops?'], (b, roster, stats) => {
-      const board = key => (((stats && stats.players_top) || {})[key] || []).filter(r => r && isId(r.player_id, '1') && said(r.guild_name) && said(r.guild_name).toLowerCase() === b.name.toLowerCase());
-      const alpha = board('alpha'), ore = board('ore'), ranked = ((roster && roster.members) || []).filter(m => m && isId(m.player_id, '1') && num(m.rank) != null).sort((x, y) => num(x.rank) - num(y.rank));
-      /* (The galaxy's Alpha board counts what a player holds and what they have infused, a generator's burned fuel included.) */
-      const orders = [alpha.length ? ['alpha', 'HELD AND INFUSED'] : null, ore.length ? ['ore', 'ORE'] : null, ranked.length ? ['rank', 'RANK'] : null].filter(Boolean);
-      const count = b.over && num(b.over.member_count) != null ? int(b.over.member_count) : '', all = ruled(K.tight(K.link('ALL ' + (count ? count + ' ' : '') + 'MEMBERS', '#guild/members/' + id)));
-      if (!orders.length) return sec('TOP MEMBERS', K.empty(roster || stats ? 'NONE LISTED' : 'NOT READ'), all);
-      const by = orders.some(o => o[0] === order.by) ? order.by : orders[0][0];
-      const rows = by === 'rank' ? ranked.slice(0, 5).map(m => [m.player_id, m.name, K.L('RANK ' + int(m.rank)), m.planet_id]) : (by === 'alpha' ? alpha : ore).slice(0, 5).map(r => [r.player_id, r.username, by === 'alpha' ? K.alpha(num(r.value) / 1e6) : K.L(int(r.value)), r.planet_id]);
-      const s = sec('TOP MEMBERS', K.chips(...orders.map(o => K.chip(o[1], o[0] === by, () => { order.by = o[0]; topMembers(); }))),
-        ...rows.map(([pid, name, value, planet]) => oneLine(to(pid, named(name || '', pid) || pid, b.me && b.me.player_id === pid ? 'primary' : 'accent'), K.sp(), value, ...K.personDoors(pid, planet, name || ''))), all);
-      s.dataset.order = by;
-      return s;
-    }, topHost);
-    topMembers();
-
-    ui.body.append(strength);
-    const grid = K.col(); ui.body.append(grid);
-    ui.when(['base'], b => {
-      if (!b) return;
-      if (!b.yours) ui.body.insertBefore(between, grid);
-      ui.body.insertBefore(homes, grid);
-      if (b.yours) grid.replaceWith(cols('196px minmax(0, 1fr) 240px', [leadership, token], [war, about], [topHost, joining, sec('WHO MAY', window.ConsoleAccess.lines(id))]));
-      else grid.replaceWith(cols('minmax(0, 1fr) minmax(0, 1fr) 232px', [leadership, about], [topHost, token], [joining, sec('WHO MAY', window.ConsoleAccess.lines(id))]));
-    });
-  }
-  function joinWord(pol) {
-    const l = said(pol && pol.label).toLowerCase();
-    return l === 'application' ? 'BY REQUEST' : l === 'invite' || l === 'invitation' ? 'BY INVITE' : l === 'open' || (pol && pol.direct_open) ? 'OPEN' : l === 'closed' ? 'CLOSED' : l ? K.up(l) : '—';
-  }
-
   /* ── A planet ────────────────────────────────────────────────────────── */
   const planet = ui => (X() ? X().planet(ui) : object(ui));
   /* MOVE FLEET HERE: your fleet's place and the planet's own record are read; the ticket says from where to where,
@@ -1153,19 +967,16 @@
     }
     R.def('card', async () => { const c = await S.objectSummaries([id]); return ((c && c.refs) || []).find(x => x && x.id === id) || null; });
     R.def('me', () => S.accountContext());
-    R.def('guilds', guildNames);
-    /* A station is said with the guilds that live on it. */
-    R.def('grid', () => (kind === 'substation' ? S.gridStations().then(g => ((g && g.stations) || []).find(x => x.id === id) || null) : null));
     const mark = attrs => (attrs && !hidden() ? face(attrs, ART) : emblem(ICON[kind] || 'unknown'));
     const WORD = K.up(kind);
-    ui.part('READING ' + id, ['card?', 'chain', 'me?', 'guilds?', 'grid?'], (c, rec, me, guilds, st) => {
+    ui.part('READING ' + id, ['card?', 'chain', 'me?'], (c, rec, me) => {
       if (!c && rec.absent) { header(ui, { mark: mark(), name: WORD + ' ' + id, kind: hbadge(WORD), state: [K.L(id, 'hint'), K.B('NOT ON THE CHAIN', 'warning')] }); ui.body.replaceChildren(); return; }
       if (!c && (rec.error || !rec.record)) throw Error(rec.error || 'Object reading unavailable.');
-      const key = kind[0].toUpperCase() + kind.slice(1), e = (rec.record && (rec.record[key] || rec.record[kind])) || {}, grid = (rec.record && rec.record.gridAttributes) || {};
+      const key = kind[0].toUpperCase() + kind.slice(1), e = (rec.record && (rec.record[key] || rec.record[kind])) || {};
       const o = c && (c.owner_ref || (c.owner && typeof c.owner === 'object' ? c.owner : null)), ownerId = o && isId(o.id, '1') ? o.id : c && isId(c.owner, '1') ? c.owner : isId(e.owner, '1') ? e.owner : isId(e.controller, '1') ? e.controller : '';
       const ownerName = ownerId ? named(said(o && o.name), ownerId) || ownerId : '', yours = !!me && me.player_id === ownerId;
       const badges = [], a = [], b = [], d = [], acts = [];
-      const title = said(c && c.title) && !(c.title || '').includes(id) ? (kind === 'substation' && said(c.subtitle) && /^substation\b/i.test(c.title) ? c.subtitle : c.title) : said(c && c.subtitle) && !/^(struct|guild|planet|fleet|substation|provider)\b/i.test(c.subtitle) && kind === 'substation' ? c.subtitle : WORD + ' ' + id;
+      const title = said(c && c.title) && !(c.title || '').includes(id) ? c.title : said(c && c.subtitle) && !/^(struct|guild|planet|fleet|substation|provider)\b/i.test(c.subtitle) && kind === 'substation' ? c.subtitle : WORD + ' ' + id;
       const at = v => (isId(v, '2') ? K.place(v, null, { link: path(v), says: 'Open ', room: true }) : kindOf(v) ? to(v, v) : K.L(K.up(v || '—')));
       if (kind === 'struct' && c) {
         const planetId = isId(c.planet_id, '2') ? c.planet_id : '', fleetId = isId(c.planet_id, '9') ? c.planet_id : '';
@@ -1179,40 +990,6 @@
         const m = /^\s*(\d+)\s*\/\s*(\d+)\s*$/.exec(String(c.structs_text || ''));
         a.push(sec('FLEET', K.tight(K.D(c.away ? 'AWAY' : 'HOME', c.away ? 'warning' : null)), K.kv('AT', at(said(c.location))), K.kv('SLOTS', m ? m[1] + ' OF ' + m[2] : said(c.structs_text) ? K.up(c.structs_text) : '—'), m ? K.bar(Number(m[1]) / Math.max(1, Number(m[2])) * 100) : null));
         acts.push(['OPEN MAP', () => toMap(id)], ['MESSAGES', () => message(id)]);
-      } else if (kind === 'substation' && c) {
-        const cap = num(c.capacity_mw), load = num(c.load_mw);
-        a.push(sec('POWER', K.tight(K.add(K.D(''), [load == null ? '—' : K.watts(load)]), K.sp(), K.L('OF', 'hint'), cap == null ? K.L('—') : K.LN(K.watts(cap))), cap && load != null ? K.bar(load / cap * 100, load / cap >= 0.9 ? 'text-warning' : null) : null,
-          cap != null && load != null ? K.kv('SPARE', K.LN(K.watts(Math.max(0, cap - load)), cap - load > 0 ? 'primary' : 'warning')) : null));
-        b.push(sec('CONNECTIONS', K.tight(K.D(num(c.connections) == null ? '—' : int(c.connections)), K.sp(), K.L('CONNECTED', 'hint')), num(grid.connectionCapacity) != null ? K.kv('EACH GETS', K.LN(K.watts(grid.connectionCapacity))) : null));
-        if (st) {
-          const Gr = window.ConsoleGrid, entry = st.entry_of || [], on = st.guilds || [], few = on.slice(0, 5);
-          badges.push(entry.length ? K.B('ENTRY', 'solid') : null);
-          b.push(sec('GUILDS ON IT · ' + int(st.guild_count || 0), ...(entry.length ? entry.slice(0, 3).map(x => K.tight(K.L('ENTRY OF', 'hint'), K.sp(), Gr.guild(x))) : [K.kv('ENTRY OF', 'NO GUILD')]), ...few.map(x => { const l = K.tight(x.id ? Gr.guild(x) : K.L('NO GUILD', 'hint'), K.sp(), x.dark ? K.L(int(x.dark) + ' OFF', 'destructive') : null, K.L(int(x.members))); l.classList.add('ds-person'); return l; }),
-            on.length > few.length ? K.tight(K.link('ALL ' + on.length, '#energy/stations/' + encodeURIComponent(id))) : null));
-          d.push(sec('WHO MAY', window.ConsoleAccess.lines(id)));
-        }
-        acts.push(['OPEN IN ENERGY', '#energy/stations/' + encodeURIComponent(id)], ['ADD POWER', '#energy/allocations/new/' + encodeURIComponent(id)]);
-      } else if (kind === 'provider' && c) {
-        const p = c.provider || {};
-        badges.push(p.open ? K.B('OPEN') : K.B('CLOSED', 'warning'));
-        a.push(sec('OFFER', K.kv('RATE', num(p.rate_amount) == null ? '—' : p.rate_denom === 'ualpha' ? K.alphaWord(p.rate_amount / (p.rate_capacity || 1)) + ' / KW / BLOCK' : K.num(p.rate_amount / (p.rate_capacity || 1)) + ' ' + K.up(p.denom_label || p.rate_denom || '')), K.kv('POWER', K.up([p.capacity_min_text, p.capacity_max_text].filter(said).join(' – ') || '—')),
-          K.kv('FOR', K.up([p.duration_min_text, p.duration_max_text].filter(said).join(' – ') || '—')), said(c.policy) ? K.kv('ACCESS', K.up(c.policy)) : null));
-        acts.push(['OPEN IN THE MARKET', '#energy/market/' + encodeURIComponent(id)]);
-      } else if (kind === 'reactor') {
-        const pw = num(e.power) != null ? e.power : grid.power;
-        a.push(sec('POWER', K.tight(K.add(K.D(''), [num(pw) == null ? '—' : K.watts(pw)]))));
-        if (isId(e.guildId, '0')) b.push(sec('GUILD', K.tight(to(e.guildId, (guilds && guilds.get(e.guildId)) || e.guildId), K.sp(), K.L(e.guildId, 'hint'))));
-        acts.push(['POWER', '#energy/power']);
-      } else if (kind === 'agreement') {
-        const end = num(e.endBlock), left = end != null && rec.height ? end - rec.height : null;
-        a.push(sec('POWER', K.tight(K.add(K.D(''), [num(e.capacity) == null ? '—' : K.watts(e.capacity)])), isId(e.providerId, '10') ? K.kv('PROVIDER', to(e.providerId, e.providerId)) : null));
-        b.push(sec('ENDS', K.kv('AT BLOCK', end == null ? '—' : int(end)), left != null ? K.kv('BLOCKS LEFT', left > 0 ? K.num(left) : 'ENDED', left > 0 ? null : 'warning') : null));
-        acts.push(['OFFERS', '#energy/offers']);
-      } else if (kind === 'allocation') {
-        a.push(sec('POWER', K.tight(K.add(K.D(''), [num(grid.power) == null ? '—' : K.watts(grid.power)]))));
-        const ends = [['FROM', e.sourceObjectId], ['TO', e.destinationId]].filter(x => kindOf(x[1]));
-        if (ends.length) b.push(sec('CARRIES', ...ends.map(([label, v]) => K.kv(label, to(v, v)))));
-        acts.push(['ALLOCATIONS', '#energy/allocations']);
       } else if (c) {
         const rows = (Array.isArray(c.rows) ? c.rows.slice(0, 6) : []).filter(r => r && said(r.label));
         if (rows.length) a.push(sec(WORD, ...rows.map(r => K.kv(K.up(r.label), K.up(r.value)))));
@@ -1226,12 +1003,11 @@
     }, ui.hero);
   }
 
-  /* The pages this file supplies. An area that registered its own kind first (Guild's guild page, Energy's
-     substation) keeps it; '*' answers for any kind nobody registered. */
+  /* The pages this file supplies. Guild brings a guild's page and Energy a station's, an allocation's, an offer's, a
+     rental's and a reactor's; '*' answers for any kind nobody registered. */
   const Obj = window.Obj;
   if (Obj) {
     for (const prefix of ['1', '2', '5', '9']) Obj.register(prefix, { tabs: prefix === '1' ? PLAYER_TABS : prefix === '2' ? PLANET_TABS : null, bare: prefix === '1' || prefix === '2', render });
-    if (!Obj.has('0')) Obj.register('0', { render });
     if (!Obj.has('*')) Obj.register('*', { render });
   }
   window.Dossier = { render, kindOf, PLAYER_TABS, PLANET_TABS,

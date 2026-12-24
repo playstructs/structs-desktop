@@ -1,0 +1,31 @@
+// You: what you hold, sending it, and what came and went. Old Assets and Vault addresses land here.
+import { at, room, all, check, done, tap, press, type, sign, ticket, last, calls, float, spot, off, refuse, $, $$, wait } from './_guild.mjs';
+const btn = (w, re, root) => [...(root || $(w, '#workspace')).querySelectorAll('a,button')].find(x => re.test(x.textContent.trim()));
+const TERN = { mcp_send_lookup: a => ({ query: a.query, hits: [{ kind: 'player', id: '1-61', name: 'Tern', guild_id: '0-1', guild_name: 'Orbital Hydro', to: '1-61' }] }) };
+
+await all(
+  async () => {
+    const w = await at('#you'), t = room(w); check('it opens on Balances', /BALANCES/i.test(t) && w.location.hash.startsWith('#you'), t.slice(0, 200)); check('Alpha in hand, in reactors, and each guild token', !!spot(w, 'send') && !!spot(w, 'move3-1') && !!spot(w, 'redeem0-1'));
+    check('no figure is NaN, null or undefined', !/NaN|undefined|null/.test(t));
+  },
+  async () => {
+    const w = await at('#you/balances'); await tap(w, 'move3-1', 300); const t = ticket(w); check('move Alpha: from, to, and what power it changes', /MOVE FROM REACTOR/.test(t) && /MOVES1,159g/.test(t) && /USABLE/.test(t), t.slice(0, 200)); check('move Alpha: a reactor at its cap or jailed cannot be picked as if it could', /AT ITS CAP · REFUSED/.test(t) && /GIVES NOTHING/.test(t));
+    await sign(w, 'MOVE IT'); const c = w.__CALLS__.filter(x => /infusion/.test(x.command)).at(-1); check('move Alpha: signed as shown', c && !/preview/.test(c.command) && JSON.stringify(c.args).includes('1159000000'), JSON.stringify(c));
+  },
+  async () => { const w = await at('#you/balances'); await tap(w, 'back3-1', 300); check('take back: says how much before anything is read or signed', /TAKE BACK/.test(ticket(w)) && !w.__CALLS__.some(x => /infusion_(sign|execute)/.test(x.command)), ticket(w)); },
+  async () => { const w = await at('#you/balances'); await tap(w, 'keep3-3', 300); check('leave it in: stops what is coming back', /STOPS COMING BACK500g/.test(ticket(w)), ticket(w)); check('…and power says one sign', !/\+-/.test(ticket(w)), ticket(w)); },
+  async () => {
+    const w = await at('#you/send/to/1-61', TERN); check('an address that names somebody has them picked', /TERN/.test(room(w)) && $$(w, 'input[aria-label="Amount"]').length === 1, room(w).slice(-300)); check('nothing to send yet: SEND is shut', off(btn(w, /^SEND/)) || !btn(w, /^SEND /));
+    await type(w, 'Amount', 5); await wait(w, 300); const b = btn(w, /^SEND 5g TO TERN$/); check('the button says how much and to whom', !!b); b.click(); await wait(w, 300); check('send: a ticket first', !!float(w) && !calls(w, 'mcp_ticket_sign').length, ticket(w));
+    await sign(w, 'SEND 5g TO TERN'); const a = last(w, 'mcp_ticket_sign'); check('send: 5 g is 5,000,000 µg, to that player', a && a.act === 'send' && a.args.to[0].player === '1-61' && Number(a.args.to[0].amount) === 5000000 && a.args.denom === 'ualpha', JSON.stringify(a));
+  },
+  async () => { const w = await at('#you/send/to/1-61', TERN); await type(w, 'Amount', '999999999'); await wait(w, 300); const b = btn(w, /^SEND/); if (b && !off(b)) { b.click(); await wait(w, 300); } check('more than you hold is never signed', !calls(w, 'mcp_ticket_sign').length && !(float(w) && btn(w, /^SEND$/, float(w)) && !off(btn(w, /^SEND$/, float(w)))), room(w).slice(-200) + ticket(w)); },
+  async () => { const w = await at('#you/history'), t = room(w); check('history: every way to narrow it', ['kall', 'kin', 'kout', 'ksent', 'kraids', 'ktokens'].every(k => !!spot(w, k)), t.slice(0, 300)); const n = t.length; await tap(w, 'kin', 200); check('history: IN leaves only what came in', room(w).length < n || /Nothing/i.test(room(w))); },
+  async () => { const w = await at('#you/balances', { mcp_inventory: refuse('Chain unreachable') }), t = room(w); check('a failed reading says so and shows no zero balance', /unreachable/i.test(t) && /In hand—/.test(t), t.slice(0, 400)); },
+  async () => {
+    const olds = { '#assets': '#you/balances', '#assets/holdings': '#you/balances', '#assets/sweep': '#you/balances/sweep', '#assets/send/to/1-61': '#you/send/to/1-61', '#assets/history': '#you/history', '#energy/vault': '#you/balances', '#energy/vault/to/1-61': '#you/send/to/1-61' };
+    await all(...Object.entries(olds).map(([h, to]) => async () => { const w = await at(h); check('old address ' + h, w.location.hash === to && room(w).length > 100, w.location.hash); }));
+    const w = await at('#assets/ore'); check('old address #assets/ore goes to Armada’s ore', w.location.hash.startsWith('#armada'), w.location.hash);
+  },
+);
+done();

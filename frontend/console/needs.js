@@ -46,7 +46,7 @@
     if (kind === 'map') return null;
     if (kind === 'section') {
       const root = id.split('/')[0];
-      if (root === 'power') return '#energy/power';
+      if (root === 'power') return '#energy/network';
       if (root === 'system') return '#settings/status';
       if (root === 'armada') return '#' + id;
       if (root === 'orders') return '#armada/orders';
@@ -65,7 +65,7 @@
     if (row.kind === 'cmd_ship_down' && k) return [k[0], k[1], 'BUILD', open];
     /* FEED is said only where the row opens the station that is fed; a row that opens the player says OPEN. */
     if (row.kind === 'dark' && !route.startsWith('energy/')) return [k[0], k[1], 'OPEN', open];
-    if (row.kind === 'dark' && route.startsWith('energy/allocations/new')) return [k[0], k[1], 'ADD POWER', open];
+    if (row.kind === 'dark' && /^energy\/(allocations\/new|capacity\/give)/.test(route)) return [k[0], k[1], 'ADD POWER', open];
     /* REVIEW an invitation; one of yours that could not be carried out says RETRY (the backend's own word). */
     if (row.kind === 'invite') return [k[0], k[1], K.up(said(row.plan && row.plan.label) || k[2]), open];
     if (k) return [k[0], k[1], route.startsWith('map/') && !['structs_lost', 'cmd_ship_down'].includes(row.kind) ? 'MAP' : k[2], open];

@@ -26,7 +26,7 @@
   }
   /* What is known of them, in the display face: [value, what it is, tone]. One that is not read is a dash, never 0. */
   function figures(slot, list) {
-    slot.replaceChildren(...list.filter(Boolean).map(([v, word, tone]) => { const f = el('span', 'pg-fig'), n = figure(el('span', 'cm-big' + (/^[A-Z]{6,}$/.test(String(v)) ? ' pg-word' : '') + (tone ? ' sui-text-' + tone : '')), v); f.append(n, small(word, 'hint')); f.dataset.fig = word; return f; }));
+    slot.replaceChildren(...list.filter(Boolean).map(([v, word, tone]) => { const f = el('span', 'pg-fig'), n = figure(el('span', 'cm-big' + (/^[A-Z]{6,}$|^.{7,}$|^\d+ [a-z]{3,}$/i.test(String(v)) ? ' pg-word' : '') + (tone ? ' sui-text-' + tone : '')), v); f.append(n, small(word, 'hint')); f.dataset.fig = word; return f; }));
   }
 
   /* ── Lists under the ground ── */

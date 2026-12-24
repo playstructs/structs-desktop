@@ -47,8 +47,9 @@ impl Grind {
             crate::mcp::telemetry::tlog(
                 "hasher",
                 crate::mcp::telemetry::Sev::Notice,
-                format!("{} stopped: its day ended before a proof was found", self.handle.params.object_id),
+                format!("{} stopped: its time ran out before a proof was found", self.handle.params.object_id),
             );
+            crate::mcp::depots::sale_ran_out(&self.handle.params.object_id);
             return None;
         }
         let height = self.handle.observe_height();
@@ -125,6 +126,7 @@ impl Grind {
             crate::hasher::maybe_complete_virtual(&self.app, &snapshot);
             crate::hasher::maybe_report_borrowed(&self.app, &snapshot);
             crate::hasher::maybe_complete_for_crew(&self.app, &snapshot);
+            crate::mcp::depots::finish_sale(&self.app, &snapshot);
         }
     }
 }

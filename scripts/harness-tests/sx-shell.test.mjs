@@ -111,7 +111,7 @@ const m = await boot({ hash: '#armada/orders/defend', rooms: ['armada', 'energy'
 await settle(m, 120);
 const room = () => m.document.getElementById('workspace').textContent;
 check('merged: Armada reads its own orders', /DEFEND/.test(room()) && !/NO SUCH ORDER/.test(room()) && m.__WHO__('mcp_orders_status') === 'armada');
-for (const [hash, file, want] of [['#energy/power', 'energy', /HEADROOM/], ['#assets/sweep', 'assets', /SWEEP/], ['#settings/status/agents', 'system', /AGENT ACCESS/], ['#cluster/gpu', 'work', /At once/], ['#guild/members', 'guild', /MEMBER/], ['#lab/dossier', 'guild', /AWARDS\d+ OF 33/] /* an object's page opens over the room in front, and that room's data answers */, ['#sim', 'shared', /./]]) {
+for (const [hash, file, want] of [['#energy/power', 'energy', /MADE BY/], ['#assets/sweep', 'assets', /SWEEP/], ['#settings/status/agents', 'system', /AGENT ACCESS/], ['#cluster/gpu', 'work', /At once/], ['#guild/members', 'guild', /MEMBER/], ['#lab/dossier', 'guild', /AWARDS\d+ OF 33/] /* an object's page opens over the room in front, and that room's data answers */, ['#sim', 'shared', /./]]) {
   /* (R10G: a page opened from inside this window stays over the room in front: a press here comes first.) */
   if (hash === '#lab/dossier') m.document.body.click();
   await go(m, hash); await settle(m, 150);
@@ -187,7 +187,7 @@ check('merged: a command no room on screen answers still has an owner', (await g
 
 // ── Review fixes (2026-12-12): landmarks, headings, the live region, focus, floats, the dock, Assets ──
 {
-  const a = await boot({ hash: '#armada/field', rooms: ['stand', 'energy', 'assets', 'system'], fixtures: ['armada'], extra: ['frontend/console/dossier.js', 'frontend/console/needs.js'] }), da = a.document, K = a.Kit;
+  const a = await boot({ hash: '#armada/field', rooms: ['stand', 'energy', 'system'], fixtures: ['armada'], extra: ['frontend/console/dossier.js', 'frontend/console/needs.js'] }), da = a.document, K = a.Kit;
   await settle(a, 120);
   check('landmarks: the rail and the tabs are navigation, the screen is main', da.querySelector('nav.sx-rail-list').getAttribute('aria-label') === 'Console' && da.querySelector('#sx-main .sui-screen-nav-items').getAttribute('role') === 'navigation'
     && da.querySelector('#sx-main .sui-screen-nav-items').getAttribute('aria-label') === 'Armada' && da.getElementById('workspace').getAttribute('role') === 'main');
@@ -197,11 +197,11 @@ check('merged: a command no room on screen answers still has an owner', (await g
   check('one polite live region says where a route landed', live.getAttribute('aria-live') === 'polite' && live.getAttribute('role') === 'status' && da.querySelectorAll('[aria-live]').length === 1 && /Armada, Field|Reading/i.test(live.textContent), live.textContent);
   a.Shell.say('Rental landed'); await settle(a, 60);
   check('Shell.say puts words in it', live.textContent === 'Rental landed');
-  check('Assets is on the rail after Energy, with a name and an icon', [...da.querySelectorAll('.sx-rail-item')].map(x => x.dataset.room).join(' ') === 'armada energy assets guild cluster lab sim settings' && da.querySelector('.sx-rail-item[data-room="assets"]').getAttribute('aria-label') === 'Assets' && !!da.querySelector('.sx-rail-item[data-room="assets"] .icon-send-alpha'));
+  check('the rail, room by room; You opens from your portrait, so it is not on it', [...da.querySelectorAll('.sx-rail-item')].map(x => x.dataset.room).join(' ') === 'armada energy guild cluster lab sim settings' && da.querySelector('.sx-rail-item[data-room="energy"]').getAttribute('aria-label').startsWith('Energy') && !!da.querySelector('.sx-rail-item[data-room="energy"] .sui-icon, .sx-rail-item[data-room="energy"] [class*="icon-"]'));
   await go(a, '#energy/vault/to/1-61');
-  check('the old Vault address opens Send in Assets, carrying who to', a.location.hash === '#assets/send/to/1-61' && da.querySelector('.sx-rail-item[aria-current="page"]').dataset.room === 'assets', a.location.hash);
+  check('the old Vault address opens Send in You, carrying who to', a.location.hash === '#you/send/to/1-61', a.location.hash);
   await go(a, '#energy/vault');
-  check('…and the bare one opens Assets', a.location.hash === '#assets');
+  check('…and the bare one opens Balances', a.location.hash === '#you/balances');
 
   // the rail's who: two links side by side, never one inside the other
   const who = da.getElementById('sx-who');
@@ -584,16 +584,16 @@ check('merged: a command no room on screen answers still has an owner', (await g
   const arrive = async (hash, ms = 300) => { h.location.hash = hash; await settle(h, ms); return h.location.hash.split('?')[0]; };
   check('R10G from outside: a planet opens in ARMADA, not over the room last shown', (await arrive('#lab/dossier/2-8840')) === '#armada/@2-8840', h.location.hash);
   check('R10G from outside: a fleet and a struct open in ARMADA', (await arrive('#lab/dossier/9-88')) === '#armada/@9-88' && (await arrive('#@5-41')) === '#armada/@5-41', h.location.hash);
-  check('R10G from outside: a substation, an allocation, an offer, a rental and a reactor open in ENERGY', (await arrive('#lab/dossier/4-12')) === '#energy/stations/@4-12' && (await arrive('#lab/dossier/6-3')) === '#energy/allocations/@6-3'
-    && (await arrive('#lab/dossier/10-2')) === '#energy/market/@10-2' && (await arrive('#lab/dossier/11-7')) === '#energy/offers/@11-7' && (await arrive('#lab/dossier/3-1')) === '#energy/power/@3-1', h.location.hash);
+  check('R10G from outside: a substation, an allocation, an offer, a rental and a reactor open in ENERGY', (await arrive('#lab/dossier/4-12')) === '#energy/stations/@4-12' && (await arrive('#lab/dossier/6-3')) === '#energy/network/@6-3'
+    && (await arrive('#lab/dossier/10-2')) === '#energy/market/@10-2' && (await arrive('#lab/dossier/11-7')) === '#energy/market/@11-7' && (await arrive('#lab/dossier/3-1')) === '#energy/network/@3-1', h.location.hash);
   check('R10G from outside: a rival opens in WAR ▸ TARGETS, a view kept', (await arrive('#lab/dossier/1-88/awards', 500)) === '#war/targets/@1-88/awards', h.location.hash);
   check('R10G from outside: a guild-mate opens in GUILD ▸ MEMBERS', (await arrive('#lab/dossier/1-61', 500)) === '#guild/members/@1-61', h.location.hash);
   check('R10G from outside: you and your replicant open in ARMADA ▸ FIELD', (await arrive('#lab/dossier', 500)) === '#armada/field/@me' || /^#armada\/field\/@1-194/.test(h.location.hash), h.location.hash);
   check('R10G …and your replicant', (await arrive('#lab/dossier/1-271', 500)) === '#armada/field/@1-271', h.location.hash);
-  check('R10G from outside: another guild opens in GUILD ▸ DIPLOMACY, your own in the Guild room', (await arrive('#lab/dossier/0-7', 500)) === '#guild/diplomacy/@0-7' && (await arrive('#lab/dossier/0-1', 500)) === '#guild/@0-1', h.location.hash);
-  await arrive('#energy/power', 300);
+  check('R10G from outside: another guild opens in GUILD ▸ JOIN, your own in GUILD ▸ RIVALRY', (await arrive('#lab/dossier/0-7', 500)) === '#guild/join/@0-7' && (await arrive('#lab/dossier/0-1', 500)) === '#guild/rivalry/@0-1', h.location.hash);
+  await arrive('#energy/network', 300);
   h.document.body.click();
-  check('R10G inside: a press in this window opens the object in place, over the room in front', (await arrive('#lab/dossier/2-8840')) === '#energy/power/@2-8840', h.location.hash);
+  check('R10G inside: a press in this window opens the object in place, over the room in front', (await arrive('#lab/dossier/2-8840')) === '#energy/network/@2-8840', h.location.hash);
 }
 
 /* F11: no Dossier→page flip. While a handed-over object's home is read, the screen on show stays (a cold start draws

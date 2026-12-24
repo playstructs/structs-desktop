@@ -312,7 +312,7 @@ pub fn note_fallback() {
 
 // ── Chain reads ──────────────────────────────────────────────────────────────
 
-async fn chain_id(base: &str) -> Result<String, String> {
+pub(crate) async fn chain_id(base: &str) -> Result<String, String> {
     if let Some(id) = CHAIN_IDS.get(base) {
         return Ok(id.clone());
     }
