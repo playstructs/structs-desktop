@@ -48,8 +48,8 @@
       const needs = !todo ? 0 : kind === 'guess' ? null : Math.round(left * (kind === 'short' ? 1.3 : kind === 'limit' ? 1.8 : .45)), over = needs > left ? Math.round(todo * (1 - left / needs)) : 0, half = Math.min(mine[2], Math.ceil(over * .7));
       const past = (n, lost) => ({ day: day - n, mine_steps: mine[0] * 2, refine_steps: refine[0] * 2, ore: Math.round(rows.length / 4), alpha: Math.round(rows.length / 9), runs_lost: lost, steps_lost: lost * 2 });
       return { day, ends_ms: ends, today: { day, mine_steps: mine[0], refine_steps: refine[0], ore: Math.round(mine[0] / 3), alpha: Math.round(refine[0] / 6), runs_lost: 0, steps_lost: 0 },
-        count: { mine, refine, unread: rows.filter(r => say(r) && r.day.mine[2] === 'unread').length, ends: runs(false), held: runs(true), needs_secs: needs, by_limit: kind === 'limit', miss: needs === null ? null : { steps: [half, over - half], runs: Math.round(over * .3) }, secs_left: left },
-        rate_hps: kind === 'guess' ? null : 4e6, hashing: kind !== 'paused', before: [past(2, 0), past(1, 3)] };
+        count: { mine, refine, unread: rows.filter(r => say(r) && r.day.mine[2] === 'unread').length, ends: runs(false), held: runs(true), needs_secs: needs, hash_secs: needs && kind === 'limit' ? Math.round(needs * .3) : needs, sign_secs: needs === null ? null : kind === 'limit' ? needs : Math.round(needs * .2), by_limit: kind === 'limit', miss: needs === null ? null : { steps: [half, over - half], runs: Math.round(over * .3) }, secs_left: left },
+        rate_hps: kind === 'guess' ? null : 4e6, hashing: kind !== 'paused' && kind !== 'off', off: kind === 'off', before: [past(2, 0), past(1, 3)] };
     },
   };
   Object.assign(window.__FIX__, {

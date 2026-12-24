@@ -119,8 +119,13 @@ impl Kept {
             State::Signing => ("signing", None),
             State::Held(w) => ("held", Some(w.as_str())),
         };
+        let deadline = match self.pricing {
+            Pricing::Daily { deadline, .. } if deadline != u64::MAX => Some(deadline),
+            _ => None,
+        };
         json!({
             "object": self.object_id, "index": self.index, "kind": self.kind, "anchor": self.anchor,
+            "planet": self.planet, "first_legal": self.first_legal, "deadline": deadline,
             "difficulty": self.difficulty, "solved_ms": self.solved_ms, "state": state, "why": why,
         })
     }

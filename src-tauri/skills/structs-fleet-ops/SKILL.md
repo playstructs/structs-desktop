@@ -90,11 +90,11 @@ Native loops run in the app with their own settings; each is off until enabled.
 | replicate | creates new virtual players as room allows | standing orders `replicate` |
 | Rebuild losses | rebuilds a destroyed Command Ship, from autobuild's walk and from autoresponse | policy `auto_rebuild_losses` (its own switch; holding Build does not stop it) |
 
-Each loop is an **Order** with a room: Industry (Harvest, Build, Infuse,
-Sweep, Replicate, Cluster work, Cluster sign), Military (Defend, Response,
-Raid, Patrol, Rebuild losses), System (Delegation, Damage control).
+Each loop is an **Order**: Harvest, Build, Infuse, Sweep, Replicate, Cluster
+work, Cluster sign, Defend, Response, Raid, Patrol, Rebuild losses, Delegation
+and Damage control. The player sees them in the Console's Armada room.
 `structs_policy {command:"orders", config:{action:"status"}}` reads every
-Order's state by room, as the player's Orders band does.
+Order's state.
 
 Pairings that matter:
 

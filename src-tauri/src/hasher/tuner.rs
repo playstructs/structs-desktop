@@ -169,8 +169,63 @@ pub fn expected_solve_secs(digits: u64, rate_hps: f64) -> f64 {
     2f64.powi(bits as i32) / rate_hps
 }
 
-/// The per-task grind rate the tuner last measured (hashes/s), recent first
-/// then baseline. `None` before any solve has been timed.
+/// One finished solve, for [`throughput`]: when it ended, how long it ran (both
+/// ms), its hashes and its own rate.
+#[derive(Clone, Copy, Debug)]
+pub struct Solve {
+    pub end_ms: f64,
+    pub ran_ms: f64,
+    pub hashes: f64,
+    pub own_rate: f64,
+}
+
+/// Hashes a second the whole engine makes: every hash over the time at least one
+/// proof was running. Proofs share the engine, so with twelve at once each one's
+/// own rate is a fraction of this. Unfinished proofs are not in it, so it errs
+/// low. A solve that slept with the machine is left out. `None` on too little
+/// work to time. Pure.
+pub fn throughput(solves: &[Solve]) -> Option<f64> {
+    const ENOUGH_MS: f64 = 5_000.0;
+    let mut rates: Vec<f64> = solves.iter().map(|s| s.own_rate).filter(|r| *r > 0.0).collect();
+    rates.sort_by(f64::total_cmp);
+    let floor = rates.get(rates.len() / 2)? / 20.0;
+    let mut ran: Vec<&Solve> = solves.iter().filter(|s| s.own_rate >= floor && s.ran_ms > 0.0).collect();
+    ran.sort_by(|a, b| (a.end_ms - a.ran_ms).total_cmp(&(b.end_ms - b.ran_ms)));
+    let (mut busy, mut until, mut hashes) = (0.0, f64::MIN, 0.0);
+    for s in ran {
+        busy += (s.end_ms - until.max(s.end_ms - s.ran_ms)).max(0.0);
+        until = until.max(s.end_ms);
+        hashes += s.hashes;
+    }
+    (busy >= ENOUGH_MS).then(|| hashes * 1000.0 / busy)
+}
+
+/// [`throughput`] of the last hour, or of the last day where the hour has too
+/// little. Kept a minute; a stale one is renewed behind the caller.
+pub fn engine_rate() -> Option<f64> {
+    static LAST: std::sync::Mutex<Option<f64>> = std::sync::Mutex::new(None);
+    static READ_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let read = || {
+        let got = [RECENT_MS, BASELINE_MS].iter().find_map(|w| throughput(&telemetry::solves_since(now_millis() - w).ok()?));
+        if let Ok(mut last) = LAST.lock() {
+            *last = got.or(*last);
+        }
+    };
+    let (now, was) = (now_millis() as u64, READ_MS.load(Ordering::Relaxed));
+    if now.saturating_sub(was) > 60_000 && READ_MS.compare_exchange(was, now, Ordering::SeqCst, Ordering::Relaxed).is_ok() {
+        if was == 0 {
+            read();
+        } else {
+            std::thread::spawn(read);
+        }
+    }
+    LAST.lock().ok().and_then(|l| *l)
+}
+
+/// One proof's own grind rate as the tuner last measured it (hashes/s), recent
+/// first then baseline: how long ONE proof takes among the others. For work
+/// that is many proofs, use [`engine_rate`]. `None` before any solve has been
+/// timed.
 pub fn measured_rate() -> Option<f64> {
     let sig = LAST_SIGNAL.lock().ok()?;
     ["recent_grind_hps", "baseline_grind_hps"]
@@ -317,6 +372,24 @@ pub fn ideal_difficulty(rate_hps: f64) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Twelve proofs at once each run at a twelfth of the engine: the engine's rate is all their hashes over the
+    /// time they ran together, idle time is no time, and a solve that slept with the machine is no measure.
+    #[test]
+    fn the_engine_is_all_its_proofs_together() {
+        let s = |end: f64, ran: f64, rate: f64| Solve { end_ms: end, ran_ms: ran, hashes: rate * ran / 1000.0, own_rate: rate };
+        let near = |v: Option<f64>, want: f64| (v.unwrap() - want).abs() < 1.0;
+        let twelve: Vec<Solve> = (0..12).map(|_| s(20_000.0, 10_000.0, 25.0e6)).collect();
+        assert!(near(throughput(&twelve), 300.0e6));
+        let mut apart = twelve.clone();
+        apart.extend((0..12).map(|_| s(900_000.0, 10_000.0, 25.0e6)));
+        assert!(near(throughput(&apart), 300.0e6), "an idle quarter of an hour between them is not hashing time");
+        apart.push(s(1_000_000.0, 990_000.0, 1_000.0));
+        assert!(near(throughput(&apart), 300.0e6), "asleep for most of it");
+        assert!(near(throughput(&[s(30_000.0, 30_000.0, 20.0e6)]), 20.0e6), "one long solve is a measure");
+        assert!(throughput(&[s(100.0, 90.0, 20.0e6)]).is_none());
+        assert!(throughput(&[]).is_none());
+    }
 
     #[test]
     fn engine_stats_parses_pow_blob() {

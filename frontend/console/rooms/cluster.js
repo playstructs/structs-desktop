@@ -1,28 +1,16 @@
-/* Structs Desktop — Work: the proof queue, the Cluster, the hash engine.
+/* Structs Desktop — the Cluster's pages, kept in their first drawing until they are redesigned. Work ▸ GPU opens them.
  *
- * Routes (the root is `cluster`, the rail calls it WORK):
- *   #cluster                         the first tab, the proof queue (what the rail's WORK opens)
- *   #cluster/queue                   proof queue
- *   #cluster/cluster                 the Cluster
- *   #cluster/queue/proof/<id>        one proof, its whole life (HASHING ▸ SOLVED ▸ SUBMITTED ▸ ACCEPTED/REFUSED), SUBMIT NOW
- *                                    (#cluster/queue/task/<id> is the same page)
- *   #cluster/queue/finished          held proofs (why, SUBMIT NOW, SUBMIT ALL), refusals, the solve record
- *   #cluster/queue/solved/<n>        one solved proof from the record, on the same page
- *   #cluster/cluster/grants          who may send proofs for whom: the four hash rights by name or by rank (also #cluster/grants)
- *   #cluster/cluster/links[/<room>]  contributions, and what one would take now
- *   #cluster/cluster/bounty[/<room>] bounty terms, what is owed, settle
- *   #cluster/engine                  hash engine
- *
- * A difficulty has two units and the backend names both: the leading-zero bar
- * (`current_difficulty`, drawn as ZEROS) and the decay range in blocks
- * (`range`, drawn as RANGE; a build or a raid eases over it). A mine or a refine
- * step has no range: its bar is the same all day. They are never mixed here.
+ *   #cluster/cluster                         the Cluster: your share, who the work went between
+ *   #cluster/cluster/share                   your share in full
+ *   #cluster/cluster/grants                  who may send proofs for whom: the four hash rights by name or by rank
+ *   #cluster/cluster/links[/<room>]          contributions, and what one would take now
+ *   #cluster/cluster/bounty[/<room>]         bounty terms, what is owed, settle
  */
 (function () {
   'use strict';
   const K = window.Kit, Shell = window.Shell, S = window.ConsoleServices;
   const OBJ = /^\d{1,2}-\d{1,9}$/, PLAYER = /^1-\d{1,9}$/;
-  const ui = { scope: 'active', rows: 40, everyone: false, solved: 25 };
+  const ui = { everyone: false };
   /* Cluster members listed before ALL: five rows leave the room's actions in view at the smallest window. */
   const CREW_ROWS = 5;
 
@@ -31,22 +19,13 @@
   const why = r => String((r && r.reason && (r.reason.message || r.reason)) || 'Unavailable');
   const fin = v => v != null && v !== '' && Number.isFinite(Number(v));
   const count = v => (fin(v) ? Number(v).toLocaleString('en-US') : '—');
-  const mhs = v => (fin(v) ? Number(v).toFixed(1) + ' MH/S' : '—');
   /* A bar of leading zeros, with its noun in the right number: "1 ZERO", "7 ZEROS". */
   const zeros = v => (fin(v) ? count(v) + (Number(v) === 1 ? ' ZERO' : ' ZEROS') : '—');
   /* ONE rate for an engine's day of solves, on every screen (D3: the same GPU read 55.7 MH/S on Queue and Finished
      and 20.0 MH/S on Engine). The record carries two figures: the median of each solve's own rate
      (`median_grind_hps`) and all the hashes over all the time (`est_hashrate_hps`). A solve shorter than 100 ms
-     cannot measure its own rate (the timer quantises: hasher/tuner.rs MIN_MEASURABLE_MS, where the same figure is
      refused as a reading), so for an engine whose median solve is that short the rate is hashes over time; for
      longer solves it is the median of the solves' own. */
-  const MEASURABLE_MS = 100;
-  function solveRate(s) {
-    const own = s && fin(s.median_grind_hps) && Number(s.median_grind_hps) > 0 ? Number(s.median_grind_hps) : null, sum = s && fin(s.est_hashrate_hps) && Number(s.est_hashrate_hps) > 0 ? Number(s.est_hashrate_hps) : null;
-    const measured = s && fin(s.median_duration_ms) && Number(s.median_duration_ms) >= MEASURABLE_MS;
-    const v = measured ? (own != null ? own : sum) : sum;
-    return v == null ? '—' : (v / 1e6).toFixed(1) + ' MH/S';
-  }
   /* A reading whose label is never cut: the label on its own line, the value whole under it. */
   function over(k, v, t) {
     const val = v && v.nodeType ? v : K.whole(v == null ? '—' : v, t), c = K.col(K.L(k, 'hint'), val);
@@ -59,21 +38,6 @@
     if (!fin(v)) return K.L('—', t);
     const x = Number(v);
     return denom === 'ualpha' ? K.grams(v, t, exact ? { exact: true } : null) : K.L(x.toLocaleString('en-US', { maximumFractionDigits: 6 }) + ' ' + K.up(denom || ''), t);
-  }
-  /* How long a solve took: under a minute to the tenth of a second, then the one way time is written. */
-  function dur(ms) {
-    if (!fin(ms)) return '—';
-    const n = Number(ms);
-    if (n < 1000) return Math.round(n) + ' MS';
-    if (n < 60000) return (n / 1000).toFixed(1) + ' S';
-    return K.span(n / 1000);
-  }
-  /* The engine writes how long a proof has left as "12m" or "3h 10m": said the way the Console says time
-     (a bare M is millions). Anything else it writes is shown as it came. */
-  function eta(text) {
-    const m = /^\s*(?:(\d+)\s*d)?\s*(?:(\d+)\s*h)?\s*(?:(\d+)\s*m)?\s*(?:(\d+)\s*s)?\s*$/i.exec(String(text == null ? '' : text));
-    if (!m || !m[0].trim()) return K.up(text || '—');
-    return K.span((Number(m[1]) || 0) * 86400 + (Number(m[2]) || 0) * 3600 + (Number(m[3]) || 0) * 60 + (Number(m[4]) || 0));
   }
   function person(id, name) {
     if (!id) return K.L('—', 'hint');
@@ -137,8 +101,6 @@
   const hash = (...parts) => '#cluster/' + parts.map(encodeURIComponent).join('/');
   const messages = () => K.door('', null, () => Shell.talk(), 'Cluster messages');
   const base = id => String(id || '').split(':')[0];
-  const STAGE = { running: ['HASHING', 'default'], waiting: ['WAITING', 'warning'], starting: ['STARTING', 'warning'], completed: ['SOLVED', 'solid'], finished: ['SOLVED', 'solid'] };
-  const stage = s => { const m = STAGE[s]; return m ? K.B(m[0], m[1]) : K.B(K.up(s || 'UNKNOWN'), 'destructive'); };
   const active = t => ['running', 'waiting', 'starting'].includes(t.status);
   const ORDER = o => (!o ? ['—'] : o.state === 'blocked' ? ['BLOCKED' + (o.blocked_by ? ' BY ' + K.up(o.blocked_by) : ''), 'warning'] : [K.up(o.state || '—'), o.state === 'running' ? 'primary' : 'hint']);
   const AUTH = { owner: 'OWNER', granted: 'GRANTED', guild_rank: 'GUILD RANK', denied: 'NO' };
@@ -226,335 +188,6 @@
   const signed = (ctx, opts) => Shell.ticket(opts).then(ok => { if (ok && ctx.alive()) ctx.refresh(); return ok; });
 
   /* ── QUEUE ───────────────────────────────────────────────────────────── */
-  const readQueue = async () => {
-    const [work, links, worthR] = await Promise.allSettled([S.operations(), S.cluster(), Promise.resolve().then(() => S.proofWorth())]);
-    if (work.status === 'rejected') throw work.reason;
-    const data = work.value;
-    if (!data || !Array.isArray(data.tasks) || !data.counts) throw new Error('Proof queue unavailable.');
-    const shared = new Map();
-    const c = val(links);
-    for (const p of (c && c.cluster && c.cluster.proofs) || []) shared.set(p.object, p);
-    /* R2: what each proof pays and whether its owner is dark (mcp_proof_worth); a failed read leaves WORTH as —. */
-    const w = val(worthR), worth = w && w.proofs && typeof w.proofs === 'object' ? w.proofs : {};
-    /* D2: every struct this screen names, by its planet. */
-    for (const p of (c && c.cluster && c.cluster.proofs) || []) notePlanet(p.object, p.planet);
-    for (const r of solvedRows(data)) notePlanet(r.object_id, r.planet_id);
-    for (const [id, x] of Object.entries(worth)) notePlanet(id, x && x.planet);
-    await placeStructs([...data.tasks.map(t => base(t.task_id)), ...((c && c.feed) || []).map(f => (said(f) || {}).thing), ...solvedRows(data).map(r => r.object_id)]);
-    return { data, shared, cluster: c, worth };
-  };
-  /* R2: WORTH — a mine's ore, a refine's Alpha, a raid's prize (the victim's stored ore), a build's struct. */
-  function worthCell(w) {
-    const p = w && w.payoff;
-    if (!p) return K.L('—', 'hint');
-    if (p.no_ore) return K.L('NO ORE', 'warning');
-    /* A day's step: how far along the run is, and what the last one pays. */
-    if (fin(p.of)) return K.tight(K.L(fin(p.step) ? 'STEP ' + p.step + ' OF ' + p.of + ' TO ' : '1/' + p.of + ' OF ', 'primary'), p.gives === 'ore' ? K.L('1 ORE', 'primary') : K.alpha(1, 'primary'));
-    if ('prize_ore' in p) return fin(p.prize_ore) ? K.L(count(p.prize_ore) + ' ORE PRIZE', Number(p.prize_ore) > 0 ? 'primary' : 'hint') : K.L('—', 'hint');
-    if (p.struct_type) return K.L(K.up(K.structName(p.struct_type)), 'hint');
-    return K.L('—', 'hint');
-  }
-  /* A proof whose owner draws more than it has: the chain refuses its acts, so the finish waits on power. */
-  const dark = w => !!(w && w.owner_dark === true);
-  const taskName = t => K.up((t.task_type || 'PROOF') + ' ' + t.task_id);
-  const taskFor = (t, shared) => { const p = shared.get(t.task_id); return p && p.for ? person(p.for.player, p.for.name) : K.L('OWN', 'hint'); };
-  const solved24 = data => (Array.isArray(data.pow_stats) ? data.pow_stats.reduce((n, r) => n + (Number(r.solves) || 0), 0) : null);
-
-  function pauseTicket(ctx, counts) {
-    return signed(ctx, {
-      title: 'Pause hashing', verb: 'PAUSE', tone: 'destructive',
-      rows: [['running', count(counts.running), 'warning'], ['waiting', count(counts.waiting)], ['proofs', 'CANCELLED', 'destructive']],
-      sign: async () => { const before = await S.engineSettings(); await S.saveEngineSettings(before, { ...before, enabled: false }, () => true); return { message: 'Hashing paused' }; },
-    });
-  }
-
-  function queue(ctx) {
-    if ((ctx.rest[0] === 'proof' || ctx.rest[0] === 'task') && ctx.rest[1]) return proof(ctx, ctx.rest[1]);
-    if (ctx.rest[0] === 'finished') return finished(ctx);
-    if (ctx.rest[0] === 'solved') return proof(ctx, null, ctx.rest[1] == null ? '' : ctx.rest[1]);
-    live(ctx, readQueue, ({ data, shared, cluster, worth }) => {
-      const cfg = data.hash_config || {}, total = solved24(data);
-      const stats = K.grid(4, K.stat('RUNNING', count(data.counts.running), 'PROOFS'), K.stat('WAITING', count(data.counts.waiting)),
-        /* Two counts with different reaches, each named (D14): what THIS device's engine solved in a day (its solve
-           record), and what this session did for others in the Cluster. What the Cluster sent for you is on the
-           Cluster tab, under the same session. */
-        K.stat('SOLVED HERE', total == null ? '—' : count(total), '24 HOURS · THIS DEVICE', 'primary'), K.stat('SOLVED FOR OTHERS', cluster ? count(cluster.helped) : '—', 'THIS SESSION'));
-      const scopes = [['active', 'ACTIVE'], ['waiting', 'WAITING'], ['all', 'ALL']];
-      const list = data.tasks.filter(t => ui.scope === 'all' || (ui.scope === 'waiting' ? ['waiting', 'starting'].includes(t.status) : active(t)));
-      const shown = list.slice(0, ui.rows);
-      const out = [stats];
-      if (cfg.enabled === false) {
-        const status = K.col(), resume = K.btn('RESUME', 'primary', () => write(ctx, resume, status, async () => { const before = await S.engineSettings(); await S.saveEngineSettings(before, { ...before, enabled: true }, ctx.alive); }));
-        out.push(K.row(K.alert('HASHING PAUSED', 'warning'), K.sp(), resume), status);
-      }
-      out.push(K.chips(...scopes.map(([id, label]) => K.chip(label, id === ui.scope, () => { ui.scope = id; ui.rows = 40; ctx.refresh(); })), K.sp(), shown.length ? K.L('1–' + shown.length + ' OF ' + list.length, 'hint') : null));
-      if (!list.length) {
-        /* Nothing queued is not nothing to say: what the engine did in the last day, and the last things it did. */
-        out.push(K.empty(data.tasks.length ? 'NO PROOFS IN THIS VIEW' : 'NO PROOFS QUEUED'));
-        const stats = Array.isArray(data.pow_stats) ? [...data.pow_stats].sort((a, b) => b.solves - a.solves) : null, top = stats && stats[0];
-        out.push(K.sec('ENGINE · 24 HOURS', !stats ? K.failed((data.pow_stats && data.pow_stats.error) || 'Solve record unavailable') : !top ? K.empty('NO SOLVES RECORDED')
-          : [readings(4, over('SOLVED AN HOUR', count(Math.round(total / 24)), 'primary'), over('MEDIAN SOLVE', dur(top.median_duration_ms)), over('AT', zeros(top.median_difficulty)), over('RATE', solveRate(top))),
-            K.tight(...stats.flatMap(x => [K.L(K.up(x.engine || '—'), 'hint'), K.L(count(x.solves))]), K.sp(), K.link('ENGINE', hash('engine')))]));
-        const feed = (cluster && cluster.feed) || [], names = namesIn(cluster);
-        /* What was solved last, each a way to its own page (the queue is empty, the record is not). */
-        const recent = solvedRows(data);
-        if (recent.length) out.push(K.sec('LAST SOLVED', solvedTable(recent.slice(0, 6), names), K.tight(K.link('ALL ' + recent.length, hash('queue', 'finished')))));
-        out.push(K.sec('LAST DONE', feed.length ? feed.slice(0, 6).map(f => recordRow(f, names)) : K.empty(cluster ? 'NOTHING THIS SESSION' : 'CLUSTER NOT READ'), cluster && cluster.last_pass ? K.kv('LAST PASS', K.ago(cluster.last_pass.at_ms) + ' AGO') : null));
-      } else {
-        out.push(K.table([['PROOF', 26], ['FOR', 16], ['STAGE', 16], ['WORTH', 16], ['ZEROS', 10], ['NEXT', 16]],
-          shown.map(t => { const w = worth[t.task_id]; return [proofCell(t.task_type, base(t.task_id), t.target_id), taskFor(t, shared), dark(w) ? K.B('OWNER DARK', 'destructive') : stage(t.status), worthCell(w), count(t.current_difficulty), K.L(dark(w) ? '—' : t.status === 'completed' ? 'DONE' : eta(t.eta), 'hint')]; }),
-          { doors: (r, i) => (shared.has(shown[i].task_id) ? messages() : null), onRow: i => Shell.go(hash('queue', 'proof', shown[i].task_id)) }));
-        if (list.length > shown.length) out.push(K.row(K.link('MORE', () => { ui.rows += 40; ctx.refresh(); })));
-        /* Why the slowest waits: the bar it needs now, the bar this engine solves, and when the decay brings them together. */
-        const engine = engineSolves(data), slow = list.filter(t => t.status !== 'completed' && fin(t.current_difficulty) && fin(t.range) && Number(t.range) > 1).sort((x, y) => y.current_difficulty - x.current_difficulty)[0];
-        if (slow && engine && Number(slow.current_difficulty) > engine.zeros) {
-          const n = blocksTo(engine.zeros, Number(slow.block_age), Number(slow.range)), nm = proofName(slow.task_type, base(slow.task_id), slow.target_id);
-          out.push(K.sec('WHY ' + nm.replace(/^[A-Z]+ · /, '') + ' WAITS', K.tight(K.L(zeros(slow.current_difficulty) + ' NEEDED NOW', 'warning'), K.L('THIS ENGINE SOLVES ' + zeros(engine.zeros) + ' IN ' + dur(engine.took), 'hint'), K.L(n == null ? '' : n === 0 ? 'THERE NOW' : 'THERE IN ' + K.span(n * window.StructsUnits.blockSecs()), 'primary')),
-            decayChart(Number(slow.range), Number(slow.block_age), { now: slow.current_difficulty, engine })));
-        }
-      }
-      const foot = K.row(K.link('FINISHED', hash('queue', 'finished')), K.sp());
-      if (cfg.enabled !== false) foot.append(K.btn('PAUSE HASHING', 'secondary', () => pauseTicket(ctx, data.counts)));
-      out.push(foot);
-      return out;
-    }, 'READING PROOFS', 5000);
-  }
-
-  function finished(ctx) {
-    live(ctx, readProof, ({ data, shared, cluster, tx, worth }) => {
-      const done = data.tasks.filter(t => t.status === 'completed'), bus = (cluster && cluster.bus) || null, total = solved24(data), txOk = tx && !tx.unread;
-      /* Four figures, each under its own name (in a row the names were cut at 1280: "SOLVED HERE · 24 H"). */
-      const refusedN = bus ? (Number(bus.refused_ceiling) || 0) + (Number(bus.refused_other) || 0) : null;
-      const flow = K.grid(4, K.stat('SOLVED HERE', total == null ? '—' : count(total), '24 HOURS'), K.stat('HELD', count(data.counts.completed)),
-        K.stat('SENT FOR YOU', bus ? count(bus.accepted_total) : '—', 'THIS SESSION', 'primary'), K.stat('REFUSED', refusedN == null ? '—' : count(refusedN), null, refusedN ? 'destructive' : null));
-      const out = [K.trail([{ label: 'QUEUE', act: hash('queue') }, { label: 'FINISHED' }], () => Shell.go(hash('queue'))), flow];
-      /* Each held proof: why it is held, and SUBMIT NOW where its finish waits behind others in signing. */
-      const held = done.map(t => ({ t, name: proofName(t.task_type, base(t.task_id), t.target_id), at: txOk ? inSigning(tx, base(t.task_id)) : null }));
-      const forWho = t => { const p = shared.get(t.task_id); return p && p.for ? K.up(Shell.named(p.for.name || p.for.player, p.for.player)) : 'YOU'; };
-      const ownerWord = w => K.up(Shell.named(w.owner_name || w.owner, w.owner) || w.owner || 'THE OWNER');
-      const whyHeld = h => (h.at ? (h.at.sending ? K.L('SENDING NOW', 'primary') : h.at.ahead ? K.L('SIGNER BUSY · ' + h.at.ahead + ' AHEAD', 'warning') : K.L('NEXT IN LINE', 'primary'))
-        : dark(worth[h.t.task_id]) ? K.L(ownerWord(worth[h.t.task_id]) + ' OFFLINE', 'destructive') : K.L(txOk ? 'NOT IN THE SIGNING QUEUE' : 'SIGNING NOT READ', 'warning'));
-      const ready = held.filter(h => h.at && !h.at.sending && h.at.ahead);
-      out.push(K.sec('SOLVED · HELD HERE', held.length
-        ? K.table([['PROOF', 26], ['FOR', 16], ['SOLVED AT', 12], ['WHY HELD', 22], ['WORTH', 12], ['', 12]], held.map(h => [proofCell(h.t.task_type, base(h.t.task_id), h.t.target_id), taskFor(h.t, shared), zeros(h.t.result_difficulty), whyHeld(h), worthCell(worth[h.t.task_id]),
-          h.at && !h.at.sending && h.at.ahead ? K.name(K.link('SUBMIT NOW', () => submitTicket(ctx, h.name, forWho(h.t), h.at)), 'Submit ' + h.name + ' now') : K.L(h.at ? '—' : 'WAITS', 'hint')]),
-          { doors: (r, i) => (shared.has(held[i].t.task_id) ? messages() : null), onRow: i => Shell.go(hash('queue', 'proof', held[i].t.task_id)) })
-        : K.empty('NO SOLVED PROOFS HELD')));
-      /* The chain's refusals of finishes, from the signing record, with its reason. */
-      const refusals = txOk && Array.isArray(tx.history) ? tx.history.filter(x => x && x.outcome === 'failed' && /Complete$/.test(String(x.action || ''))) : [];
-      const workOf = a => { const m = /(OreMiner|OreRefinery|Build|Raid)Complete$/.exec(String(a || '')); return m ? { OreMiner: 'MINE', OreRefinery: 'REFINE', Build: 'BUILD', Raid: 'RAID' }[m[1]] : 'PROOF'; };
-      const objOf = x => (OBJ.test(x.player_id || '') && !PLAYER.test(x.player_id) ? x.player_id : String(x.context || '').split(':').pop());
-      if (refusals.length) out.push(K.sec('REFUSED · ' + refusals.length, K.table([['PROOF', 34], ['WHY', 46], ['WHEN', 20]], refusals.slice(0, 8).map(x => [proofCell(workOf(x.action), objOf(x)), K.whole(K.up(x.translated || 'BY THE CHAIN'), 'destructive'), K.L(x.ts_ms ? K.ago(x.ts_ms) + ' AGO' : '—', 'hint')]), { label: 'Finishes the chain refused' })));
-      const stats = data.pow_stats;
-      out.push(K.sec('SOLVES · 24 HOURS', !Array.isArray(stats) ? K.failed((stats && stats.error) || 'Solve record unavailable')
-        : !stats.length ? K.empty('NO SOLVES RECORDED')
-          : K.table([['ENGINE', 18], ['SOLVES', 16], ['MEDIAN', 18], ['9 IN 10', 18], ['ZEROS', 12], ['RATE', 18]],
-            [...stats].sort((a, b) => b.solves - a.solves).map(s => [K.up(s.engine || '—'), count(s.solves), dur(s.median_duration_ms), dur(s.p90_duration_ms), count(s.median_difficulty), solveRate(s)]), { label: 'Solves by engine, 24 hours' })));
-      /* The record itself (the backend's `pow_recent`): each solve a row, and a page of its own. */
-      const recent = solvedRows(data), names = namesIn(cluster);
-      if (recent.length) { const shown = recent.slice(0, ui.solved); out.push(K.sec('SOLVED · LATEST ' + count(recent.length), solvedTable(shown, names), recent.length > shown.length ? K.tight(K.link('MORE', () => { ui.solved += 25; ctx.refresh(); })) : null)); }
-      const feed = (cluster && cluster.feed) || [];
-      if (feed.length) out.push(K.sec('CLUSTER · LATELY', ...feed.slice(0, 8).map(f => recordRow(f, names))));
-      /* SUBMIT ALL: every held finish that waits behind others goes to the front, in its own order. */
-      const all = K.btn('SUBMIT ' + ready.length + ' HELD', 'primary', () => signed(ctx, {
-        title: 'Submit held proofs', verb: 'SUBMIT ' + ready.length,
-        rows: [...ready.slice(0, 6).map(h => [h.name, 'FOR ' + forWho(h.t), 'primary']), ready.length > 6 ? ['and', (ready.length - 6) + ' MORE'] : null,
-          held.length > ready.length ? ['left held', String(held.length - ready.length), 'warning'] : null, ['signs as', 'YOU'], ['costs', 'NO CHARGE · NO ALPHA']].filter(Boolean),
-        sign: async () => { for (const h of ready.slice().reverse()) await frontOf(h.at.item); return { message: ready.length + ' first in signing' }; },
-      }), !ready.length);
-      out.push(K.row(K.L('SOLVE RECORD · ' + count(recent.length), 'hint'), K.sp(), all));
-      return out;
-    }, 'READING PROOFS', 15000);
-  }
-
-  /* The solve record, newest first: [{id, ts_ms, object_id, task_type, engine, difficulty, difficulty_target,
-     duration_ms, iterations, struct_type, planet_id, owner_id}] (telemetry.rs pow_recent). An older backend sends none. */
-  const solvedRows = data => (Array.isArray(data && data.pow_recent) ? data.pow_recent.filter(r => r && r.id != null && OBJ.test(r.object_id || '')) : []);
-  /* What a solve was for: the work, then the planet by its name or the struct by its type; the id stays on the title. */
-  function solvedName(r) {
-    /* A build is said by what it builds; other work by its planet (the record's own, else the struct's). */
-    const planet = PLANET.test(r.object_id) ? r.object_id : /^build$/i.test(r.task_type || '') ? null : PLANET.test(r.planet_id || '') ? r.planet_id : planetOf(r.object_id);
-    const what = planet ? K.placeText(planet) : r.struct_type ? K.structName(r.struct_type) : r.object_id;
-    const l = K.L(K.up((r.task_type || 'PROOF') + ' · ' + what)); l.classList.add('sx-whole'); l.title = K.up(r.task_type || 'proof') + ' ' + r.object_id;
-    return l;
-  }
-  const solvedTable = (rows, names) => K.table([['WHEN', 16], ['SOLVED', 38], ['FOR', 22], ['ZEROS', 10], ['TOOK', 14]],
-    rows.map(r => [K.L(K.ago(r.ts_ms) + ' AGO', 'hint'), solvedName(r), PLAYER.test(r.owner_id || '') ? person(r.owner_id, names && names.get(r.owner_id)) : K.L('—', 'hint'), count(r.difficulty), dur(r.duration_ms)]),
-    { onRow: i => Shell.go(hash('queue', 'solved', String(rows[i].id))), label: 'Solved proofs, newest first' });
-  /* ── D: ONE PROOF (app round 5) ──────────────────────────────────────────
-     A proof's whole life on one page: HASHING ▸ SOLVED ▸ SUBMITTED ▸ ACCEPTED / REFUSED, why a solved one is held, the
-     difficulty it beat, and SUBMIT NOW. The signing queue (mcp_tx_snapshot) says where a solved proof's finish waits:
-     its item names the proof's object in its payload. SUBMIT NOW moves that item to the front (mcp_tx_mutate reorder):
-     it signs nothing new. */
-  const WORDS = { MINE: 'MINE', REFINE: 'REFINE', BUILD: 'BUILD', RAID: 'RAID' };
-  /* What a proof is, the work then the planet by its name (the struct id only when no planet is known for it). */
-  function proofName(type, id, target) {
-    const planet = /^2-\d{1,9}$/.test(target || '') ? target : /^2-\d{1,9}$/.test(id || '') ? id : planetOf(id);
-    return K.up((WORDS[K.up(type || '')] || type || 'PROOF') + ' · ' + (planet ? K.placeText(planet) : id || '—'));
-  }
-  /* The same name in a table cell, the object's id on its title. */
-  const proofCell = (type, id, target) => { const l = K.L(proofName(type, id, target)); l.classList.add('sx-whole'); if (id) l.title = id + (target && target !== id ? ' · ' + target : ''); return l; };
-  /* The finish of a proof in the signing queue: an item whose message is a *Complete naming that object exactly. */
-  const COMPLETE = /(OreMinerComplete|OreRefineryComplete|BuildComplete|RaidComplete)$/;
-  function inSigning(tx, id) {
-    const q = tx && tx.queue;
-    if (!q || !OBJ.test(id || '')) return null;
-    const quoted = '"' + id + '"', imm = Array.isArray(q.immediate_queue) ? q.immediate_queue : [], act = Array.isArray(q.action_queue) ? q.action_queue : [];
-    const busy = q.in_flight && q.in_flight.id ? 1 : 0;
-    if (q.in_flight && COMPLETE.test(q.in_flight.type_short || '') && String(q.in_flight.payload_preview || '').includes(quoted)) return { item: q.in_flight, sending: true, ahead: 0, index: -1 };
-    for (const [list, before] of [[imm, busy], [act, busy + imm.length]]) {
-      const i = list.findIndex(t => t && COMPLETE.test(t.type_short || '') && String(t.payload_preview || '').includes(quoted));
-      if (i >= 0) return { item: list[i], ahead: before + i, index: i, eta: q.etas && q.etas[list[i].id] };
-    }
-    return null;
-  }
-  /* The chain's answer to a finish, from the signing record: accepted, or refused and why. */
-  function verdict(tx, id) {
-    const hist = tx && Array.isArray(tx.history) ? tx.history : [];
-    return hist.find(x => x && /Complete$/.test(String(x.action || '')) && (x.player_id === id || String(x.context || '').split(':').pop() === id)) || null;
-  }
-  /* Leading zeros a build or a raid needs at an age, over its range (hasher/work.rs): 256 bits less 252 of them eased
-     away over the range, four bits to a zero, one zero at the least. */
-  function zerosAt(age, range) {
-    if (!(range > 1)) return 1;
-    if (!(age > 1)) return 64;
-    return Math.max(1, Math.floor((256 - Math.min(252, Math.floor((252 * Math.log(age)) / Math.log(range) + 1e-9))) / 4));
-  }
-  /* Blocks until the bar falls to `z` zeros, from `age`. */
-  function blocksTo(z, age, range) {
-    if (!(range > 1) || !fin(z)) return null;
-    const at = Math.ceil(Math.pow(range, Math.min(252, 253 - 4 * Math.max(1, Math.min(63, Number(z)))) / 252) - 1e-9);
-    return Math.max(0, at - (Number(age) || 0));
-  }
-  /* What this machine's engine solves, read from its day of solves: the median bar and how long it took. */
-  function engineSolves(data) {
-    const s = Array.isArray(data && data.pow_stats) ? [...data.pow_stats].sort((a, b) => b.solves - a.solves)[0] : null;
-    return s && fin(s.median_difficulty) ? { zeros: Number(s.median_difficulty), took: s.median_duration_ms, engine: K.up(s.engine || '') } : null;
-  }
-  /* The decay strip: zeros needed (falling) across the range, where the proof is now, the bar it was solved at and the
-     bar this engine solves. Drawn from the tokens. */
-  function decayChart(range, age, o) {
-    o = o || {};
-    const NS = 'http://www.w3.org/2000/svg', w = 300, h = 64, top = Math.max(12, (fin(o.now) ? Number(o.now) : 0) + 2);
-    const x = a => Math.round((Math.min(range, Math.max(0, a)) / range) * w), y = z => Math.round(4 + (1 - Math.min(top, z) / top) * (h - 8));
-    const svg = document.createElementNS(NS, 'svg'), line = (d, color, extra) => { const p = document.createElementNS(NS, 'path'); p.setAttribute('d', d); p.setAttribute('fill', 'none'); p.setAttribute('stroke', 'var(--' + color + ')'); p.setAttribute('stroke-width', '2'); if (extra) p.setAttribute('stroke-dasharray', extra); svg.append(p); };
-    svg.setAttribute('class', 'sx-chart'); svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h); svg.setAttribute('height', h); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('shape-rendering', 'crispEdges');
-    let d = '';
-    for (let i = 0; i <= 60; i++) { const a = Math.max(2, (range * i) / 60); d += (i ? 'L' : 'M') + x(a) + ' ' + y(zerosAt(a, range)); }
-    line(d, 'accent-secondary');
-    if (o.engine) line('M0 ' + y(o.engine.zeros) + 'H' + w, 'text-warning', '4 3');
-    if (fin(o.solved)) line('M0 ' + y(o.solved) + 'H' + w, 'accent-primary', '2 2');
-    if (fin(age)) line('M' + x(age) + ' 0V' + h, 'accent-primary');
-    const z = v => count(v) + (Number(v) === 1 ? ' zero' : ' zeros'), said = ['zeros needed over ' + count(range) + ' blocks', fin(age) ? 'now at block ' + count(age) + ', ' + z(o.now) : '', fin(o.solved) ? 'solved at ' + z(o.solved) : '', o.engine ? 'this engine solves ' + z(o.engine.zeros) : ''].filter(Boolean).join('; ');
-    svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', said);
-    const wrap = K.col(svg, K.tight(K.L('BLOCK 0', 'hint'), K.L('TOP ' + top + ' ZEROS', 'hint'), K.sp(), K.L(count(range), 'hint')));
-    wrap.style.alignSelf = 'stretch';
-    return wrap;
-  }
-  /* SUBMIT NOW: the held finish goes to the front of the signing queue. */
-  const txReorder = (id, index) => window.__TAURI__.core.invoke('mcp_tx_mutate', { op: 'reorder', id, newIndex: index });
-  async function frontOf(item) {
-    const r = await txReorder(item.id, 0);
-    if (!r || r.ok !== true) throw Error((r && (r.error || r.reason)) || 'The queue refused: it may already be sending');
-    return r;
-  }
-  /* `state`: the live readings the finish rests on (HELD · WHY's own rows: the owner ONLINE, blocks left), repeated as
-     state on the ticket; never hypotheticals of what might refuse it (#58). */
-  function submitTicket(ctx, name, forWho, at, state) {
-    return signed(ctx, {
-      title: 'Submit a proof', verb: 'SUBMIT NOW',
-      rows: [['proof', name], ['for', forWho], ['jumps', at.ahead + ' AHEAD IN SIGNING', 'primary'], ...(state || []).filter(Boolean), ['signs as', 'YOU'], ['costs', 'NO CHARGE · NO ALPHA']],
-      sign: async () => { await frontOf(at.item); return { message: 'First in signing' }; },
-    });
-  }
-  const readProof = async () => {
-    const [q, tx] = await Promise.all([readQueue(), Promise.resolve().then(() => S.transactionSnapshot()).catch(e => ({ unread: e }))]);
-    /* D2: the structs the chain refused finishes for, by their planets too. */
-    if (tx && !tx.unread && Array.isArray(tx.history)) await placeStructs(tx.history.filter(x => x && /Complete$/.test(String(x.action || ''))).map(x => (OBJ.test(x.player_id || '') && !PLAYER.test(x.player_id) ? x.player_id : String(x.context || '').split(':').pop())));
-    return { ...q, tx };
-  };
-  function proof(ctx, id, recId) {
-    const back = hash('queue');
-    live(ctx, readProof, ({ data, shared, cluster, tx, worth }) => {
-      const t = id ? data.tasks.find(x => x.task_id === id) : null, rec = recId != null ? solvedRows(data).find(x => String(x.id) === String(recId)) : null;
-      if (!t && !rec) return [K.trail([{ label: 'QUEUE', act: back }, recId != null ? { label: 'FINISHED', act: hash('queue', 'finished') } : null, { label: recId != null ? 'SOLVED PROOF' : id }], () => Shell.go(back)), K.empty(recId != null ? 'NOT IN THE RECORD NOW' : 'THIS PROOF IS NO LONGER QUEUED')];
-      const subj = t ? base(t.task_id) : rec.object_id, type = t ? t.task_type : rec.task_type, target = t ? t.target_id : rec.planet_id;
-      const name = rec && rec.struct_type && /^build$/i.test(rec.task_type || '') ? K.up('BUILD · ' + K.structName(rec.struct_type)) : proofName(type, subj, target), sharedRow = t ? shared.get(t.task_id) : null, names = namesIn(cluster);
-      const forId = sharedRow && sharedRow.for ? sharedRow.for.player : rec && PLAYER.test(rec.owner_id || '') ? rec.owner_id : null;
-      const forName = sharedRow && sharedRow.for ? sharedRow.for.name : forId ? names.get(forId) : null;
-      const forWho = forId ? K.up(Shell.named(forName || forId, forId)) : 'YOU';
-      const solvedNow = t ? t.status === 'completed' || t.result_exists : true, at = tx && !tx.unread ? inSigning(tx, subj) : null, said = tx && !tx.unread ? verdict(tx, subj) : null;
-      const accepted = said && said.outcome === 'success', refused = said && said.outcome === 'failed', heldHere = t ? solvedNow && !said : !!at;
-      const finished = solvedNow && (rec || t.status === 'completed');
-      const trail = K.trail([{ label: 'QUEUE', act: back }, finished ? { label: 'FINISHED', act: hash('queue', 'finished') } : null, { label: name }], () => Shell.go(finished ? hash('queue', 'finished') : back));
-      /* The lifecycle strip: the live step lit. */
-      const step = (label, value, lit, tone) => { const c = K.col(K.L(label, lit ? 'primary' : 'hint'), K.whole(value, tone || (lit ? '' : 'hint'))); c.classList.add('wk-over'); if (lit) c.classList.add('sx-on'); c.dataset.step = label; return c; };
-      const tried = t ? t.iterations : rec.iterations;
-      const sub = at ? (at.sending ? 'SENDING' : at.ahead ? 'IN SIGNING · ' + at.ahead + ' AHEAD' : 'IN SIGNING · NEXT') : said ? 'SENT' : heldHere ? 'HELD HERE' : '—';
-      const end = accepted ? 'ACCEPTED' + (said.ts_ms ? ' · ' + K.ago(said.ts_ms) + ' AGO' : '') : refused ? 'REFUSED · ' + K.up(said.translated || 'BY THE CHAIN') : '—';
-      const lit = accepted || refused ? 3 : solvedNow ? 2 : 0;
-      const strip = readings(4, step('HASHING', fin(tried) ? K.num(tried) + ' TRIED' : '—', lit === 0), step('SOLVED', solvedNow ? zeros(t ? t.result_difficulty : rec.difficulty) + (rec ? ' · ' + dur(rec.duration_ms) : '') : '—', solvedNow && !at && !said && lit !== 3),
-        step('SUBMITTED', sub, !!at && lit !== 3, at && at.ahead ? 'warning' : ''), step('ACCEPTED / REFUSED', end, lit === 3, refused ? 'destructive' : accepted ? 'primary' : ''));
-      const stateWord = refused ? ['REFUSED', 'destructive'] : accepted ? ['ACCEPTED', 'solid'] : at ? ['IN SIGNING', 'warning'] : heldHere ? ['SOLVED · HELD HERE', 'solid'] : solvedNow ? ['SOLVED', 'solid'] : null;
-      const title = K.row(K.L(name), stateWord ? K.B(stateWord[0], stateWord[1]) : stage(t.status), K.L(forId ? 'FOR ' + forWho : 'YOURS', 'hint'), K.sp(), sharedRow ? messages() : null);
-      const out = [trail, title, strip];
-      if (t) {
-        out.push(K.grid(4, K.stat('FOR', sharedRow && sharedRow.for ? K.up(sharedRow.for.name || sharedRow.for.player) : 'OWN'), K.stat('NEEDS', count(t.current_difficulty), Number(t.current_difficulty) === 1 ? 'LEADING ZERO' : 'LEADING ZEROS'),
-          K.stat('TRIED', K.num(t.iterations), 'HASHES'), K.stat('RATE', fin(t.hashrate_per_ms) && t.hashrate_per_ms > 0 ? (t.hashrate_per_ms / 1000).toFixed(1) : '—', 'MH/S', 'primary')));
-      } else {
-        const rate = fin(rec.iterations) && fin(rec.duration_ms) && Number(rec.duration_ms) >= MEASURABLE_MS ? (Number(rec.iterations) / Number(rec.duration_ms) / 1000).toFixed(1) + ' MH/S' : '—';
-        out.push(K.grid(4, K.stat('SOLVED', K.ago(rec.ts_ms), 'AGO'), K.stat('AT', count(rec.difficulty), Number(rec.difficulty) === 1 ? 'LEADING ZERO' : 'LEADING ZEROS'), K.stat('TOOK', dur(rec.duration_ms), null, 'primary'), K.stat('ON', K.up(rec.engine || '—'))));
-        out[out.length - 1].dataset.rate = rate;
-      }
-      /* Why a solved proof is held here, in the words of what holds it. */
-      const held = [];
-      if (heldHere) {
-        if (at && at.sending) held.push(['SIGNER', 'SENDING IT NOW', 'primary']);
-        else if (at) held.push(['SIGNER', at.ahead ? 'BUSY · ' + at.ahead + ' AHEAD' : 'NEXT IN LINE', at.ahead ? 'warning' : 'primary'], at.eta && Number.isFinite(at.eta.blocksRemaining) ? ['IN', at.eta.blocksRemaining + ' BLOCKS'] : null);
-        else if (tx && tx.unread) held.push(['SIGNING', 'NOT READ', 'warning']);
-        else held.push(['SIGNING', 'NOT IN THE QUEUE', 'warning']);
-        if (forId) held.push(['FOR', forWho]);
-      }
-      /* R2: the owner's power (dark: the chain refuses its acts) and what the proof pays, for a proof in the queue. */
-      const w = t ? worth[t.task_id] : null, ownerName = w && w.owner ? K.up(Shell.named(w.owner_name || w.owner, w.owner) || w.owner) : null;
-      if (heldHere && w && w.owner_dark != null) held.push([ownerName || 'OWNER', w.owner_dark ? 'OFFLINE' : 'ONLINE', w.owner_dark ? 'destructive' : 'primary']);
-      const pay = w && w.payoff && Object.keys(w.payoff).length ? K.sec('PAYOFF', K.kv('PAYS', worthCell(w)),
-        w.task_type === 'RAID' && w.victim ? K.kv('SEIZED FROM', person(w.victim, w.victim_name)) : null, w.task_type === 'RAID' && w.owner ? K.kv('TO', person(w.owner, w.owner_name)) : null,
-        w.payoff.no_ore ? K.kv('STORED ORE', 'NONE', 'warning') : null, w.owner_dark ? K.kv('OWNER', 'DARK', 'destructive') : null) : null;
-      const engine = engineSolves(data), range = t ? Number(t.range) : Number(rec.difficulty_target);
-      const diff = K.sec('DIFFICULTY' + (t && t.retunes != null ? ' · RANGE FROM THE LIVE SHIELD' : ''),
-        fin(range) && range > 1 ? decayChart(range, t ? Number(t.block_age) : null, { now: t ? t.current_difficulty : null, solved: solvedNow ? (t ? t.result_difficulty : rec.difficulty) : null, engine }) : null,
-        engine ? K.kv('THIS ENGINE', 'SOLVES ' + zeros(engine.zeros) + ' IN ' + dur(engine.took)) : null);
-      const facts = t ? K.sec('PROOF', K.kv('NOW', zeros(t.current_difficulty)), t.range > 1 ? K.kv('RANGE', count(t.range) + ' BLOCKS') : null, K.kv('AGE', count(t.block_age) + ' BLOCKS'), K.kv('STARTED AT BLOCK', count(t.block_start)),
-        K.kv('BLOCKS LEFT', count(t.blocks_remaining)), t.retunes != null ? K.kv('RANGE FROM', 'THE LIVE SHIELD', 'warning') : null, t.retunes != null ? K.kv('STARTED AGAIN', count(t.retunes)) : null,
-        t.result_exists ? K.kv('SOLVED AT', zeros(t.result_difficulty), 'primary') : null, K.kv('IN THIS STAGE', t.state_since_ms > 0 ? K.ago(t.state_since_ms) : '—'),
-        engine && !solvedNow && fin(t.block_age) && t.range > 1 ? K.kv('CHEAP IN', (n => (n == null ? '—' : n === 0 ? 'NOW' : K.span(n * window.StructsUnits.blockSecs())))(blocksTo(engine.zeros, Number(t.block_age), Number(t.range))), 'hint') : null)
-        : K.sec('PROOF', K.kv('WORK', K.up(rec.task_type || '—')), K.kv('OBJECT', object(rec.object_id)), rec.struct_type ? K.kv('STRUCT', K.structName(rec.struct_type)) : null,
-          /^2-\d{1,9}$/.test(rec.planet_id || '') ? K.kv('PLANET', K.place(rec.planet_id, null, { link: () => Shell.open(rec.planet_id), says: 'Open ', room: true })) : null,
-          K.kv('FOR', PLAYER.test(rec.owner_id || '') ? person(rec.owner_id, names.get(rec.owner_id)) : '—'), rec.difficulty_target > 1 ? K.kv('RANGE', count(rec.difficulty_target) + ' BLOCKS') : null,
-          K.kv('TRIED', fin(rec.iterations) ? K.num(rec.iterations) + ' HASHES' : '—'), K.kv('RATE', out[out.length - 1].dataset.rate));
-      const side = K.stack(held.length ? K.sec('HELD · WHY', ...held.filter(Boolean).map(x => K.kv(x[0], x[1], x[2]))) : null, refused ? K.sec('REFUSED', K.whole(K.up(said.translated || 'BY THE CHAIN'), 'destructive')) : null, pay, facts);
-      out.push(K.grid('minmax(0, 1fr) 230px', diff, side));
-      /* ACTIONS: what applies, a shut one with its true reason. */
-      const acts = [];
-      const live = held.filter(x => x && x[0] !== 'SIGNER' && x[0] !== 'FOR');
-      if (heldHere) acts.push(at && !at.sending && at.ahead ? { label: 'SUBMIT NOW', act: () => submitTicket(ctx, name, forWho, at, live) } : { label: 'SUBMIT NOW', shut: at && at.sending ? 'SENDING NOW' : at ? 'FIRST IN LINE' : 'NOT IN THE SIGNING QUEUE' });
-      if (at && !at.sending) acts.push({ label: 'DROP', tone: 'destructive', apart: true, act: () => signed(ctx, { title: 'Drop a finish', verb: 'DROP', tone: 'destructive', rows: [['proof', name], ['for', forWho], ['the proof', 'NOT SENT', 'destructive']], sign: async () => { const r = await S.mutateTransaction('cancel', at.item.id); if (!r || r.ok !== true) throw Error((r && (r.error || r.reason)) || 'The queue refused: it may already be sending'); return { message: 'Dropped' }; } }) });
-      if (t && active(t) && !t.result_exists && t.run_id) {
-        acts.push({ label: 'CANCEL', tone: 'destructive', apart: true, act: () => Shell.ticket({
-          title: 'Cancel proof', verb: 'CANCEL PROOF', tone: 'destructive',
-          rows: [['task', name], ['stage', K.up(t.status)], ['tried', K.num(t.iterations) + ' HASHES']],
-          sign: async () => { await S.stopProof(t.task_id, t.run_id); return { message: 'Proof cancelled' }; },
-        }).then(ok => { if (ok && ctx.alive()) Shell.go(back); }) });
-      }
-      const doors = K.row(OBJ.test(subj) ? K.link('OPEN ' + (/^2-/.test(subj) ? K.up(K.placeText(subj)) : subj), () => Shell.open(subj)) : null,
-        OBJ.test(t && t.target_id || '') && t.target_id !== subj ? K.link('OPEN ' + (/^2-/.test(t.target_id) ? K.up(K.placeText(t.target_id)) : t.target_id), () => Shell.open(t.target_id)) : null,
-        /^2-\d{1,9}$/.test(target || '') ? K.link('SHOW ON MAP', () => Shell.map(target)) : null, forId ? K.link('OWNER', () => Shell.open(forId)) : null, sharedRow ? K.link('CLUSTER MESSAGES', () => Shell.talk()) : null, K.sp());
-      out.push(doors, K.objActs(acts));
-      return out;
-    }, 'READING PROOF', 5000);
-  }
-
   /* ── CLUSTER ─────────────────────────────────────────────────────────── */
   const owedOf = c => (c.settled_at != null ? 0 : fin(c.amount_base) && fin(c.paid_base) ? Math.max(0, c.amount_base - c.paid_base) : null);
   function owedTotals(credits) {
@@ -969,72 +602,10 @@
     }, 'READING BOUNTY');
   }
 
-  /* ── ENGINE ──────────────────────────────────────────────────────────── */
-  const ENGINE_KEYS = ['enabled', 'engine_pref', 'difficulty_start', 'max_concurrent', 'auto_tune'];
-  function engine(ctx) {
-    let dirty = false;
-    live(ctx, async () => {
-      const [cfg, list, work] = await Promise.allSettled([S.engineSettings(), S.hashEngine(), S.operations()]);
-      if (cfg.status === 'rejected') throw cfg.reason;
-      return { cfg: cfg.value, list, work };
-    }, ({ cfg, list, work }) => {
-      dirty = false;
-      const before = cfg, draft = { ...cfg }, machine = val(list), ops = val(work), status = K.col();
-      const tasks = (machine && machine.tasks) || [], running = tasks.filter(t => t.status === 'running'), waiting = tasks.filter(t => t.status === 'waiting' || t.status === 'starting');
-      const changed = () => ENGINE_KEYS.filter(k => draft[k] !== before[k]);
-      const save = K.btn('SAVE', 'primary', () => {
-        const put = () => S.saveEngineSettings(before, { ...draft }, ctx.alive);
-        if (before.enabled && !draft.enabled) {
-          return signed(ctx, { title: 'Stop hashing', verb: 'STOP HASHING', tone: 'destructive',
-            rows: [['running', count(running.length), 'warning'], ['waiting', count(waiting.length)], ['proofs', 'CANCELLED', 'destructive']],
-            sign: async () => { await put(); return { message: 'Hashing stopped' }; } });
-        }
-        write(ctx, save, status, put);
-      });
-      const touch = () => { dirty = changed().length > 0; K.disable(save, !dirty); };
-      const stepRow = (label, key) => K.col(K.L(label, 'hint'), K.step(draft[key], label, v => { draft[key] = v; touch(); }, 1, 64));
-      const slots = K.sec('SLOTS', K.chk('HASHING', draft.enabled, v => { draft.enabled = v; touch(); }), stepRow('PROOFS AT ONCE', 'max_concurrent'), stepRow('START AT · ZEROS', 'difficulty_start'),
-        K.chk('AUTO TUNE', draft.auto_tune, v => { draft.auto_tune = v; touch(); }));
-      const pick = K.sec('ENGINE', ...K.radios('sx-engine', [['auto', 'AUTO'], ['gpu', 'GPU'], ['cpu', 'CPU']], draft.engine_pref, v => { draft.engine_pref = v; touch(); }));
-      pick.classList.add('sx-flush');
-      touch();
-
-      const out = [];
-      const gpu = machine ? machine.gpu_available === true : cfg.gpu_available === true, onCpu = cfg.effective_engine === 'cpu';
-      if (cfg.gpu_available === false && cfg.engine_pref !== 'cpu') out.push(K.alert('GPU NOT READY · HASHING ON CPU'));
-      if (cfg.enabled === false) out.push(K.alert('HASHING PAUSED', 'warning'));
-      const load = Math.min(100, (running.length / Math.max(1, cfg.max_concurrent)) * 100);
-      const dev = (name, what, pct, badge, mod) => { const n = K.L(name); n.classList.add('el'); return K.col(K.tight(n, K.L(what, 'hint'), K.sp(), K.B(badge, mod)), K.bar(pct)); };
-      const devices = K.sec('DEVICES');
-      if (!machine) devices.lastChild.append(K.failed(why(list)));
-      else {
-        const info = machine.gpu_info || {};
-        if (gpu) devices.lastChild.append(dev(K.up(info.name || 'GPU'), K.up(info.backend || ''), onCpu ? 0 : load, cfg.enabled === false ? 'OFF' : onCpu ? 'NOT USED' : running.length ? 'RUNNING' : 'IDLE', cfg.enabled === false || onCpu ? 'warning' : 'default'));
-        else devices.lastChild.append(dev('GPU', 'NOT READY', 0, 'OFF', 'destructive'));
-        if (!gpu || onCpu) devices.lastChild.append(dev(fin(machine.cpu_threads) ? 'CPU × ' + machine.cpu_threads : 'CPU', running.length + ' TASKS', load, cfg.enabled === false ? 'OFF' : running.length ? 'RUNNING' : 'IDLE', 'warning'));
-      }
-      const rate = running.reduce((n, t) => n + (Number(t.hashrate) > 0 ? Number(t.hashrate) : 0), 0);
-      /* #61: the rate on CPU is the fallback's (a fraction of the GPU's): warning while on CPU, as WAITING is. */
-      const now = K.sec('NOW', K.grid(2, K.kv('RATE', rate > 0 ? mhs(rate / 1000) : '—', onCpu ? 'warning' : 'primary'), K.kv('NEXT PROOF ON', K.up(cfg.effective_engine || '—')),
-        K.kv('RUNNING', machine ? count(running.length) + ' OF ' + count(cfg.max_concurrent) : '—'), K.kv('START AT', zeros(cfg.difficulty_start)),
-        K.kv('WAITING', machine ? count(waiting.length) : '—', waiting.length ? 'warning' : null)));
-      const stats = ops && ops.pow_stats;
-      const solves = K.sec('SOLVES · 24 HOURS', !ops ? K.failed(why(work)) : !Array.isArray(stats) ? K.failed((stats && stats.error) || 'Solve record unavailable')
-        : !stats.length ? K.empty('NO SOLVES RECORDED')
-          : K.table([['ENGINE', 22], ['SOLVES', 20], ['MEDIAN', 22], ['ZEROS', 14], ['RATE', 22]], [...stats].sort((a, b) => b.solves - a.solves).map(s => [K.up(s.engine || '—'), count(s.solves), dur(s.median_duration_ms), count(s.median_difficulty), solveRate(s)]), { label: 'Solves by engine, 24 hours' }));
-      out.push(K.grid('236px minmax(0, 1fr)', K.stack(slots, pick, K.tight(K.link('DISCARD', () => ctx.refresh(), 'hint'), K.sp(), save), status), K.stack(devices, now, solves)));
-      out.push(K.row(K.link('PROOF QUEUE', hash('queue')), K.sp()));
-      return out;
-    }, 'READING ENGINE', 5000, () => dirty);
-  }
-
-  const CLUSTER_SCREENS = ['grants', 'links', 'bounty', 'share'];
-  Shell.register('cluster', {
-    title: 'Work', about: 'Proofs, the Cluster, the hash engine',
-    subs: [['queue', 'QUEUE'], ['cluster', 'CLUSTER'], ['engine', 'ENGINE']],
-    /* #cluster alone opens the first tab, as every room does (the rail's WORK lands on the queue). An opened
-       Cluster screen named without its tab is still the Cluster; a link that means the Cluster says #cluster/cluster. */
-    owns: part => (CLUSTER_SCREENS.includes(part) ? 'cluster' : null),
-    render(ctx) { (ctx.sub === 'queue' ? queue : ctx.sub === 'engine' ? engine : cluster)(ctx); },
-  });
+  /* The Work room opens these under GPU; the words after #cluster/ are theirs. */
+  const PAGES = ['cluster', 'grants', 'links', 'bounty', 'share'];
+  window.ConsoleCluster = {
+    has: rest => PAGES.includes(rest[0]),
+    render(ctx) { cluster(Object.assign(Object.create(ctx), { rest: ctx.rest[0] === 'cluster' ? ctx.rest.slice(1) : ctx.rest })); },
+  };
 })();

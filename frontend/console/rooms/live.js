@@ -84,8 +84,8 @@
     const mine = list('mine'), refine = list('refine'), mines = of(mine), refines = of(refine), todo = mine && refine ? mine[1] + mine[2] + refine[1] + refine[2] : null;
     const needs = c ? num(c.needs_secs) : null, per = todo ? needs / todo : num(d.rate_hps) ? 6e8 / d.rate_hps : null, on = d.hashing !== false;
     const partial = !!c && (num(c.unread) || 0) > ((mines || 0) + (refines || 0)) * .05, pair = v => (Array.isArray(v) ? v.map(n => num(n) || 0) : [0, 0]), two = v => v[0] + v[1], miss = c && c.miss, ending = pair(c && c.ends), held = pair(c && c.held), missing = on && miss ? pair(miss.steps) : [0, 0], unread = c ? num(c.unread) || 0 : 0;
-    return { ends, left: Math.max(0, (ends - now) / 1000), mine, refine, mines, refines, todo, on, per, unread, partial, ending, held, risk: c ? two(ending) + two(held) : null, stuck: c ? two(held) : null,
-      finish: on && needs !== null && !partial ? at + needs * 1000 : null, missing, miss: two(missing), lose: on && miss ? num(miss.runs) || 0 : 0, limited: !!(c && c.by_limit), next: per !== null && mines !== null && !partial ? (mines + refines) * per : null, today: d.today || {}, before: Array.isArray(d.before) ? d.before : [] };
+    return { ends, off: d.off === true, left: Math.max(0, (ends - now) / 1000), mine, refine, mines, refines, todo, on, per, unread, partial, ending, held, risk: c ? two(ending) + two(held) : null, stuck: c ? two(held) : null,
+      finish: on && needs !== null && !partial ? at + needs * 1000 : null, missing, miss: two(missing), lose: on && miss ? num(miss.runs) || 0 : 0, limited: !!(c && c.by_limit), hashing: c ? num(c.hash_secs) : null, signing: c ? num(c.sign_secs) : null, next: per !== null && mines !== null && !partial ? (mines + refines) * per : null, today: d.today || {}, before: Array.isArray(d.before) ? d.before : [] };
   }
 
   /* The roster added up. A row the last sweep could not read counts as unread and adds nothing. */

@@ -41,5 +41,30 @@
     if (!m) { node.textContent = text; return node; }
     node.replaceChildren(document.createTextNode(m[1]), el('small', '', m[2]), document.createTextNode(m[3] || '')); return node;
   }
-  window.ConsoleParts = { figure, chunk, scr, panel, go, press, door, learn, nameOf, faceOf, tagOf, own };
+  /* A room's own readings: name → [read, how long an answer stands (ms)]. They are read while a screen follows them, never
+     by themselves; `told` hears every change. */
+  function reader(reads) {
+    const data = {}, flying = new Map(), told = new Set();
+    for (const k of Object.keys(reads)) data[k] = { v: null, at: 0, err: null };
+    function get(name, now) {
+      const d = data[name];
+      if (flying.has(name)) return now ? flying.get(name).then(() => get(name, true)) : flying.get(name);
+      if (!now && d.at && Date.now() - d.at < reads[name][1]) return Promise.resolve();
+      const p = Promise.resolve().then(reads[name][0]).then(v => { if (!v || typeof v !== 'object') throw Error('No answer.'); d.v = v; d.err = null; }, e => { d.err = String((e && e.message) || e || 'Unavailable'); })
+        .then(() => { d.at = Date.now(); flying.delete(name); for (const f of [...told]) f(name); });
+      flying.set(name, p);
+      return p;
+    }
+    /* These readings now and again while this screen is open, and the shared state. */
+    function follow(ctx, names, paint) {
+      const f = () => { if (ctx.alive()) paint(); }, size = () => setTimeout(f, 0), ask = () => { if (!document.hidden && ctx.alive()) for (const n of names) get(n); };
+      told.add(f);
+      const off = Live.watch(f), beat = setInterval(ask, 1000);
+      window.addEventListener('fr-size', size); document.addEventListener('visibilitychange', ask);
+      ctx.cleanup(() => { told.delete(f); off(); clearInterval(beat); window.removeEventListener('fr-size', size); document.removeEventListener('visibilitychange', ask); });
+      ask(); f();
+    }
+    return { data, get, follow };
+  }
+  window.ConsoleParts = { reader, figure, chunk, scr, panel, go, press, door, learn, nameOf, faceOf, tagOf, own };
 })();

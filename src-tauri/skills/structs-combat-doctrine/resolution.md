@@ -65,8 +65,9 @@ Per-shot damage is identical, so rank shooters by damage per charge:
 | Tank, 3 charge | 1/3 = 0.33 | 2/3 = 0.67 |
 | Battleship (armour-piercing), 5 charge | 2/5 = 0.40 | 2/5 = 0.40 |
 
-Over a four-minute raid a 3-charge hull fires about 12 times, a 5-charge hull
-about 7.
+Count in blocks. In the 62 blocks (about 1.5 min) before a raid proof can land on
+a 125 shield, a 3-charge hull fires about 20 times and a 5-charge hull about 12;
+at shield 225 (101 blocks), about 33 and 20.
 
 ## Stealth
 

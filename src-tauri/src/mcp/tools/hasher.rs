@@ -33,6 +33,9 @@ pub struct HashParams {
     pub first: Option<Vec<String>>,
 }
 
+/// The difficulty a build or raid opens at: no proof is accepted above it.
+pub(crate) const MAX_START: u64 = (hasher::work::OPENING_BITS / 4) as u64;
+
 pub async fn execute(
     registry: &Arc<TaskRegistry>,
     app_handle: &tauri::AppHandle,
@@ -68,6 +71,14 @@ pub async fn execute(
             };
             // What to hash, and what passes, is the chain's to say.
             let client = crate::mcp::cosmos_client::CosmosClient::new();
+            // A rig is on only while its daily step is open: say which it needs.
+            if matches!(kind, crate::mcp::types::TaskType::Mine | crate::mcp::types::TaskType::Refine) {
+                if let Ok((window, slot)) = hasher::job::read_struct_production(&client, task_id).await {
+                    if slot.job.is_none() {
+                        return vec![Content::text(format!("{} not started: {}", kind.as_str(), crate::mcp::tools::action::no_step_words(&window, &slot)))];
+                    }
+                }
+            }
             match hasher::start_job(app_handle, registry, &client, kind, task_id, None).await {
                 Ok(job) => {
                     let engine = if hasher::ensure_gpu_init() { "GPU" } else { "CPU" };
@@ -173,13 +184,14 @@ pub async fn execute(
                 }
             }
 
-            // DIFFICULTY_START — sane range 1..=64 (difficulty is a 0..64-ish scale).
+            // DIFFICULTY_START — a build or raid opens at 7, so nothing above it
+            // is ever waited for.
             if let Some(ds) = params.difficulty_start {
-                if (1..=64).contains(&ds) {
+                if (1..=MAX_START).contains(&ds) {
                     crate::mcp::capacity::set_gpu_difficulty(ds, "set by structs_hash config");
                     changes.push(format!("difficulty_start → {}", ds));
                 } else {
-                    errors.push(format!("difficulty_start {} out of range (1..=64)", ds));
+                    errors.push(format!("difficulty_start {ds} out of range (1..={MAX_START}: the chain opens a build or raid at {MAX_START})"));
                 }
             }
 
@@ -310,7 +322,13 @@ pub(crate) fn task_summary(snapshot: &crate::hasher::types::TaskStateSnapshot) -
     let blocks_remaining = blocks_left(snapshot);
     let time_remaining_ms = blocks_remaining as f64 * crate::chain_clock::block_ms();
     let total_blocks = current_age + blocks_remaining;
-    let percent = if total_blocks > 0 {
+    // A daily step is a fixed amount of work: how far it is, is what it has hashed.
+    let daily = snapshot.pricing.filter(|p| p.is_daily());
+    let percent = if snapshot.result_exists {
+        100.0
+    } else if daily.is_some() {
+        (snapshot.iterations as f64 / hasher::work::PRODUCTION_WORK as f64 * 100.0).min(99.0)
+    } else if total_blocks > 0 {
         (current_age as f64 / total_blocks as f64 * 100.0).min(100.0)
     } else {
         0.0
@@ -326,7 +344,12 @@ pub(crate) fn task_summary(snapshot: &crate::hasher::types::TaskStateSnapshot) -
         "task_id": snapshot.object_id,
         "task_type": snapshot.task_type,
         "status": snapshot.status,
+        // A daily step's is hashes done against the average it takes: luck decides the rest.
         "percent_complete": format!("{:.1}%", percent),
+        "step": daily.and(snapshot.step),
+        "closes_at": daily.and(snapshot.deadline.as_deref()).and_then(|d| d.parse::<i64>().ok())
+            .and_then(|t| chrono::DateTime::from_timestamp(t, 0)).map(|t| t.format("%Y-%m-%d %H:%M UTC").to_string()),
+        "held_by": snapshot.submission_blocker.as_deref().filter(|b| !b.is_empty()),
         "eta": eta,
         // Leading hex zeros the chain asks for now; a daily step's never moves.
         "current_difficulty": snapshot.difficulty_now(),

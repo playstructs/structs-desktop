@@ -1375,6 +1375,22 @@
     orderOutlook: order => read('mcp_order_outlook', { order }),
     orderPace: () => read('mcp_order_pace'),
     proofOutlook: () => read('mcp_proof_outlook'),
+    /* Solved proofs of ours not on the chain yet, and one of them sent now or thrown away (hasher/kept.rs). */
+    proofsKept: () => read('mcp_proofs_kept'),
+    sendProof: object => read('mcp_proof_send', { object }),
+    dropProof: object => read('mcp_proof_drop', { object }),
+    /* A pause that keeps every proof where it stands, and which kinds go first (hasher/pause.rs). */
+    async pauseHashing(on) {
+      const r = await read('mcp_config_set', { domain: 'hash', payload: { paused: on } });
+      if (!r || r.ok !== true || !r.hash || r.hash.paused !== on) throw Error('Hashing did not ' + (on ? 'pause' : 'start') + '. Try again.');
+      return r.hash;
+    },
+    async proofOrder(kinds) {
+      if (!Array.isArray(kinds) || kinds.some(k => !['RAID', 'BUILD', 'REFINE', 'MINE'].includes(k))) throw Error('Choose the kinds of proof.');
+      const r = await read('mcp_config_set', { domain: 'hash', payload: { first: kinds } });
+      if (!r || r.ok !== true || !r.hash || JSON.stringify(r.hash.first) !== JSON.stringify(kinds)) throw Error('The order was not saved. Try again.');
+      return r.hash;
+    },
     configBundle: () => read('mcp_config_bundle'),
     /* What each of these players has built, counted by type. */
     hulls: owners => read('mcp_armada_structs', { filter: { hull_group: { owners, condition: 'all', view: 'owners' } } }),

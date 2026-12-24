@@ -266,7 +266,7 @@
         return [blank ? '—' : n0(l[0]), blank ? '' : ' of ' + n0(n), ...(idle ? [hold + (runs ? ', ' + tell(runs, 'run') + ' end' + (runs === 1 ? 's' : '') : ''), 'warning'] : left && !y.on ? ['Hashing paused', 'warning'] : y.partial ? [n0(y.unread) + ' not read', 'hint'] : y.missing[i] ? ['About ' + n0(y.missing[i]) + ' will miss', 'warning'] : y.held[i] ? [tell(y.held[i], 'run') + ' held up', 'warning']
           : n && l[0] === n ? ['Done today', 'hint'] : left ? [!i && !hz.clientWidth && y.finish !== null ? 'All done by ' + hm(Math.max(Date.now(), y.finish)) : tell(left, 'step') + ' left', 'hint'] : ['', 'hint'])];
       };
-      const mine = steps(0), fine = steps(1), field = i => (y && !idle && y.held[i] && !y.missing[i] ? '#armada/field' : idle ? '#armada/orders/harvest' : '#cluster/queue');
+      const mine = steps(0), fine = steps(1), field = i => (y && !idle && y.held[i] && !y.missing[i] ? '#armada/field' : idle ? '#armada/orders/harvest' : '#cluster/proofs');
       const st = [
         ['Mining', mine[0], mine[1], mine[2], mine[3], field(0)],
         ['Ore waiting', sum ? ore(sum.ore) : '—', '', risk ? ore(risk) + ' being raided' : made(y && y.today.ore, ore), risk ? 'destructive' : 'hint', '#assets/ore'],
@@ -343,7 +343,7 @@
         const text = e.what === 'day' ? 'Day ends ' + hm(y.ends) : (WHAT[e.what] || 'Ends') + (e.name ? ', ' + (e.what === 'build' && e.count > 1 ? n0(e.count) + ' ' : '') + e.name : '') + (e.short ? ', short' : ''), wide = text.length * 5.4 + 12, x0 = Math.min(hx(e.at, w) + 5, w - wide), lane = spans.findIndex(L => L.every(q => x0 > q[1] || x0 + wide < q[0]));
         if (lane < 0) { left++; continue; }
         spans[lane].push([x0, x0 + wide]); e.lane = lane;
-        const n = door('cm-date', text + ' in ' + K.span(e.at), go(e.what === 'day' ? '#cluster/queue' : '#energy/outlook')); n.style.left = x0 + 'px'; n.style.top = lane * 13 + 'px'; n.append(face(text, e.what === 'day' ? '' : e.short ? 'destructive' : e.what === 'build' ? 'primary' : 'warning')); out.push(n);
+        const n = door('cm-date', text + ' in ' + K.span(e.at), go(e.what === 'day' ? '#cluster/proofs' : '#energy/outlook')); n.style.left = x0 + 'px'; n.style.top = lane * 13 + 'px'; n.append(face(text, e.what === 'day' ? '' : e.short ? 'destructive' : e.what === 'build' ? 'primary' : 'warning')); out.push(n);
       }
       marks.replaceChildren(...out);
       sayDay(left); hz.setAttribute('aria-label', said.textContent + ', ' + (d.dates.length - (y ? 1 : 0)) + ' power dates'); strip24.draw();

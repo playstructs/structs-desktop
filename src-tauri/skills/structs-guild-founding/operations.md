@@ -55,7 +55,11 @@ each existing member → name it.
 
 `{action:"provider", args:{op, provider_id?, as?, …}}`: `list` (read-only),
 `withdraw`, `capacity_min` / `capacity_max` / `duration_min` / `duration_max`
-`{value}`, `access {policy: open | guild | closed}`, `delete`.
+`{value}`, `access {policy: open | guild | closed}`, `delete` (32 agreements a call: repeat
+until the provider is gone; it is closing from the first call and that cannot be
+undone), `recover` (collects what a finished delete could not pay out). `list`
+shows the rate capacity, and whether it is closing or on hold (the chain has set
+its reserve aside: no new business).
 
 ## substation
 

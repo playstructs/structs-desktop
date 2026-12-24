@@ -88,7 +88,8 @@ not READY.
 ## A siege is a charge race
 
 Each player has ONE charge bar and one charged action per block. Shots per
-minute = 1 / weapon charge cost. Before committing, count both sides:
+block = 1 / weapon charge cost: at about 1.5 s a block, a 3-charge weapon fires
+about 13 times a minute and a 5-charge one about 8. Before committing, count both sides:
 our shots to peel blockers + kill the Command Ship × our charge cost, versus
 their shots to kill our blockers + our Command Ship × theirs. A counter-immune
 5-charge hull can lose to 3-charge hulls shooting back. Damage is permanent
@@ -131,7 +132,7 @@ unless the defender has a repair network, so re-check before a second attempt.
 
 The player's combat settings (Defend, Response, Raid, Patrol, Rebuild losses,
 the combat lists, the rules of engagement and Protect) are the **doctrine**,
-shown in Military › Doctrine. Each change to a combat Order's settings, each
+kept as versions. Each change to a combat Order's settings, each
 Protect flip and each War plan adopt saves a version, by YOU, AGENT or GUILD:
 
 - `structs_doctrine {command:"versions"}`: every version, newest first, with

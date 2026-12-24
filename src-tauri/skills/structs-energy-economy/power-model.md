@@ -88,10 +88,12 @@ Prefer the `infra` planner's output over hand-built sequences.
 
 ```
 ualpha per mW per block = rate × fx(denom) ÷ rate capacity
-Alpha per kW per day    = that × blocks per day     (86,400,000 / 5,280 ≈ 16,364)
+Alpha per kW per day    = that × blocks per day     (about 57,600 at 1.5 s a block; status shows the measured pace)
 ```
 
 ## Sizing guild power
 
 Measured human draw: median about 0.92 kW, upper quartile about 2.18 kW per
-member. Powering 10 members took about 25 g of Alpha staked.
+member. Powering 10 members took about 25 g of Alpha staked. Measured in
+November 2026, before v0.24 switched rigs off between daily steps: real draw is
+probably lower now, so this errs on the safe side.

@@ -113,7 +113,10 @@
     if (Live.state.war.v) { const ours = fights.filter(f => !f.us && f.state !== 'home').length; out.war = on ? [on + ' on us', 'destructive'] : ours ? [ours + (ours === 1 ? ' raid out' : ' raids out')] : ['No fight on']; }
     if (sum && sum.alpha !== null) out.assets = [brief(grams(sum.alpha))];
     const h = Live.state.repl.v && Live.state.repl.v.hashing;
-    if (h && Number.isFinite(h.running)) out.cluster = [h.running ? n0(h.running) + (h.running === 1 ? ' proof on' : ' proofs on') : 'Idle', h.saturated ? 'warning' : ''];
+    const today = Live.day();
+    if (today && !today.on) out.cluster = [today.off ? 'Off' : 'Paused', 'warning'];
+    else if (today && today.miss) out.cluster = ['Short by ' + n0(today.miss), 'warning'];
+    else if (h && Number.isFinite(h.running)) out.cluster = [h.running ? n0(h.running) + (h.running === 1 ? ' proof on' : ' proofs on') : 'Idle', h.saturated ? 'warning' : ''];
     const asks = Live.state.needs.v && Array.isArray(Live.state.needs.v.rows) ? Live.state.needs.v.rows.filter(r => r && r.room === 'galaxy').length : 0;
     if (asks) out.guild = [asks + (asks === 1 ? ' is waiting' : ' are waiting'), 'warning'];
     const o = Live.state.orders.v, blocked = o && o.counts ? o.counts.blocked : null;

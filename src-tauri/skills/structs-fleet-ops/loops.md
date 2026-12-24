@@ -30,7 +30,7 @@ immediately (when enabled).
 Builds out each player's free slots one charge-paced build per scan with the
 profile's loadout (by default shields, then fleet defenders, then Ore Bunkers,
 power-gated) and completes each build once its proof difficulty is at or below
-`complete_difficulty` (default 4). A lost Command Ship is rebuilt by the
+`complete_difficulty` (1 to 7, default 4). A lost Command Ship is rebuilt by the
 **Rebuild losses** Order on the same walk, under its own switch (policy
 `auto_rebuild_losses`): holding Build never stops a rebuild; holding Rebuild
 losses does. Idles when every slot is full.
@@ -64,10 +64,11 @@ switch) it infuses only what holds N builds of power room above the reserve.
 
 Set in the orders document's `sweep` block:
 `enabled, interval_secs, min_send_alpha, keep_reserve_alpha, min_charge, max_sends_per_scan, include_bait, dry_run`.
-Defaults: off, every 900 s, send once a player holds 5 Alpha, keep 0, only
-players with charge 8 or more, 25 players per scan (fullest first), Decoys
-excluded. It moves virtual players' Alpha to the primary a few at a time
-instead of all at once, which would reset every player's charge in one burst.
+Defaults: off, every 900 s, send once a player holds 5 Alpha (30 days of one
+player's refining; set `min_send_alpha` to 1 or 2 for a steady income), keep 0,
+only players with charge 8 or more, 25 players per scan (fullest first), Decoys
+excluded. A send costs no charge; the small batches keep the signing queue
+clear.
 
 ## replicate (standing orders)
 
@@ -92,9 +93,10 @@ cap is skipped before signing and recorded in `structs_system {command:"tx"}`.
 
 ## Pacing limits every loop shares
 
-- One charged action per player per block. Charged messages include build
-  initiate, defence set/clear, attack, fleet move and struct move; proof
-  completions and permission grants are not charged.
+- One charged action per player per block. Charged: activate (2, so each daily
+  mine or refine step costs 2), build initiate, defence set/clear, attack, struct
+  move, stealth on/off and trash. Not charged: fleet move, deactivate, sends,
+  proof completions and permission grants.
 - At most 5 free transactions per address per block.
 - The signer has a concurrency cap (`structs_system {command:"config"}`
   `tx_gate_cap`); widening reads is cheap, widening signs is not.

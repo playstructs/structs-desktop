@@ -19,6 +19,10 @@ op list is in [operations.md](operations.md).
   and no substation. Set policy, name and power straight away.
 - The guild records the player's first address as `creator`, not the signer;
   bind anything you track to the owner.
+- Since v0.24 every guild also has a **Fleet Depot** (`12-<guild number>`) that
+  buys and sells ships for the guild's token. This app has no depot commands
+  yet: say so rather than plan around it. A depot connected to a substation
+  counts as one connection there.
 - Changing the guild's entry substation moves no one: existing members must be
   connected to the new substation individually.
 
@@ -50,7 +54,8 @@ nothing else (costs 2 Alpha).
 
 Leaving `power` empty lets the planner pick. Sizing used by the planner:
 allocation ≈ members × 2.18 kW × 1.5 / 0.9 (upper-quartile member draw, 50%
-headroom, the substation's 10% operating loss). The treasury route has not yet
+headroom, the substation's 10% operating loss). The draw was measured before v0.24
+switched rigs off between daily steps, so it errs on the safe side. The treasury route has not yet
 been run on the live chain: preview carefully and verify each step.
 
 ## Founder contexts
@@ -85,8 +90,7 @@ the founder that owns the guild (`as:"<label>"`).
 - Your own membership: `request {substation?}`, `accept_invite {substation?}`,
   `request_revoke`, `decline_invite`.
 - Applications never expire and carry no note; answer them. Pending asks to
-  any guild the player holds show as one Needs-you row per guild (Guilds &
-  Galaxy), with Approve signed by whoever holds that right.
+  any guild the player holds show as one Needs-you row per guild, with Approve signed by whoever holds that right.
 
 ## Join proxy (signing players up into your guild)
 
@@ -112,7 +116,7 @@ permission allows kicking, so give a signup agent the worst rank.
 ## Guild command (the guild you serve in)
 
 A guild coordinates in its own private room, never in a planet's public one.
-The player sees it in Guilds & Galaxy › Your guilds: a guild they own opens on
+The player sees it in the Console's Guild room: a guild they own opens on
 its treasury, people and power; the guild they serve in opens on Guild
 command. `structs_comms {command:"guild"}` reads it all.
 
@@ -133,7 +137,7 @@ command. `structs_comms {command:"guild"}` reads it all.
   lines as ONE doctrine version by GUILD (local settings, nothing signed);
   `plan_action:"decline"` changes nothing. Both answers are posted to the
   plan. Adopt only when the player wants the guild's plan.
-- **Diplomacy.** Guilds & Galaxy › Diplomacy sets a guild's standing: Rival
+- **Diplomacy.** The Guild room's diplomacy sets a guild's standing: Rival
   (Raid picks them first, Patrol hunts them first), Ally or Partner (never picked; a Partner
   is the allied veto with its own label). The agent sets the same through
   `structs_doctrine {command:"lists", kind:"rival_guild"|"ally"|"partner", id}`.

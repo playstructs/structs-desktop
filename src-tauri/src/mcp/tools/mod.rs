@@ -1,7 +1,9 @@
 pub mod action;
+pub mod agreements;
 pub mod board;
 pub mod comms;
 pub mod board_pages;
+pub mod daily;
 pub mod dashboard;
 pub mod doctrine;
 pub mod events;

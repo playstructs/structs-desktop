@@ -950,7 +950,7 @@
   function history(ctx) {
     const r = ctx.rest;
     if (r[0] === 'operations') {
-      if (r[1] === 'proofs') return void setTimeout(() => { if (ctx.alive()) Shell.go('#cluster/queue'); }, 0);
+      if (r[1] === 'proofs') return void setTimeout(() => { if (ctx.alive()) Shell.go('#cluster/running'); }, 0);
       const at = k => { const i = r.indexOf(k, 1); return i > 0 ? r[i + 1] : null; };
       return feed(ctx, { order: at('order'), subject: at('player') || at('subject'), actor: r[1] === 'agents' ? 'AGENT' : null, fixed: r.length > 1 });
     }

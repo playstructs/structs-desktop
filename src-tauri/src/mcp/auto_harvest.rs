@@ -442,7 +442,7 @@ async fn scan(app_handle: &tauri::AppHandle, cfg: &AutoHarvestConfig, run: &Arc<
     // How many rigs to have on: what the engine gets through in a while, less
     // what is already on. Nothing is switched on while it could not be hashed.
     let hashing = crate::hasher::hash_enabled() && !crate::hasher::pause::paused();
-    let rate = crate::hasher::tuner::measured_rate().unwrap_or(FIRST_GUESS_HPS);
+    let rate = crate::hasher::tuner::engine_rate().unwrap_or(FIRST_GUESS_HPS);
     let left = production::secs_left();
     let room = if hashing { production::room(rate, left).saturating_sub(plan.prove.len()) } else { 0 };
     let mut starting = plan.switch_on.clone();
@@ -690,6 +690,9 @@ pub struct Today {
     /// Seconds the steps still to do need at the measured rate and inside
     /// Harvest's signature limit. `None` until a solve has been timed.
     pub needs_secs: Option<f64>,
+    /// The two parts of it: hashing alone, and signing alone.
+    pub hash_secs: Option<f64>,
+    pub sign_secs: Option<f64>,
     /// The signature limit, not the hashing, is what sets `needs_secs`.
     pub by_limit: bool,
     /// What will not fit in the day; `None` where `needs_secs` is.
@@ -788,8 +791,10 @@ pub fn today_now() -> Option<Today> {
     let steps = t.mine[1] + t.mine[2] + t.refine[1] + t.refine[2];
     if steps == 0 {
         t.needs_secs = Some(0.0);
+        t.hash_secs = Some(0.0);
+        t.sign_secs = Some(0.0);
         t.miss = Some(Missed::default());
-    } else if let Some(rate) = crate::hasher::tuner::measured_rate() {
+    } else if let Some(rate) = crate::hasher::tuner::engine_rate() {
         let limit = crate::mcp::orders::mandates().get("auto_harvest").and_then(|m| m.max_tx_per_hour);
         let used = crate::mcp::mandate::usage(now_millis()).get("auto_harvest").copied().unwrap_or(0);
         let (hash, sign) = (day_needs(steps, rate), signing_needs(t.mine[2] + t.refine[2], limit, used));
@@ -797,6 +802,8 @@ pub fn today_now() -> Option<Today> {
         t.by_limit = sign > hash;
         // Infinity is no number to a window: a limit of nothing never finishes.
         t.needs_secs = needs.is_finite().then_some(needs);
+        t.hash_secs = hash.is_finite().then_some(hash);
+        t.sign_secs = sign.is_finite().then_some(sign);
         let fits = if needs <= t.secs_left { steps } else { (steps as f64 * t.secs_left / needs) as usize };
         t.miss = Some(missed(&men, cfg.ore_buffer, fits));
     }
@@ -841,7 +848,8 @@ pub fn today_words() -> String {
 /// Hashes a second assumed until a solve has been timed.
 const FIRST_GUESS_HPS: f64 = 20_000_000.0;
 
-/// Seconds `steps` daily proofs take at `rate`. Pure.
+/// Seconds `steps` daily proofs take an engine making `rate` hashes a second in
+/// all. Pure.
 pub fn day_needs(steps: usize, rate: f64) -> f64 {
     steps as f64 * crate::hasher::work::PRODUCTION_WORK as f64 / rate.max(1.0)
 }

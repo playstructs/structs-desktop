@@ -759,16 +759,48 @@ pub async fn notify_hash_complete(
             }
         }
 
-        // A refinery's step is open only while it is switched on; the chain says
-        // which, and what to hash.
-        let client = crate::mcp::cosmos_client::CosmosClient::new();
-        match crate::hasher::start_job(&app_handle, registry.inner(), &client, crate::mcp::types::TaskType::Refine, &req.struct_id, None).await {
-            Ok(_) => eprintln!("[Structs Auto] auto_refine started REFINE on {}", req.struct_id),
-            Err(e) => eprintln!("[Structs Auto] auto_refine skipped {}: {}", req.struct_id, e),
+        match refine_today(&app_handle, registry.inner(), &req.struct_id).await {
+            Ok(()) => eprintln!("[Structs Auto] auto_refine started REFINE on {}", req.struct_id),
+            Err(e) => crate::mcp::telemetry::tlog_kv("policy", crate::mcp::telemetry::Sev::Info, "auto_refine: skipped", serde_json::json!({ "struct": req.struct_id, "why": e })),
         }
     }
 
     Ok(())
+}
+
+/// Today's refine step on the player's own refinery: switch it on if its step
+/// is still to do, then hash what the chain opened.
+async fn refine_today(
+    app: &tauri::AppHandle,
+    registry: &std::sync::Arc<crate::hasher::types::TaskRegistry>,
+    refinery: &str,
+) -> Result<(), String> {
+    use crate::hasher::job::read_struct_production;
+    let client = crate::mcp::cosmos_client::CosmosClient::new();
+    let (window, slot) = read_struct_production(&client, refinery).await.map_err(|e| e.to_string())?;
+    if slot.job.is_none() {
+        if slot.solved_today || !slot.activation_blocker.is_empty() {
+            return Err(crate::mcp::tools::action::no_step_words(&window, &slot));
+        }
+        let args = serde_json::json!({ "action_type": "struct_activate", "struct_id": refinery, "charge_cost": 2 });
+        let sent = crate::mcp::tx_retry::submit_once(app, "struct_activate", args, "auto_refine:struct_activate").await?;
+        if !sent.success {
+            return Err(sent.error.unwrap_or_else(|| "the refinery was not switched on".into()));
+        }
+        // The step opens in the block that switches it on.
+        let mut open = false;
+        for _ in 0..15 {
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            if read_struct_production(&client, refinery).await.is_ok_and(|(_, s)| s.job.is_some()) {
+                open = true;
+                break;
+            }
+        }
+        if !open {
+            return Err("the refinery was switched on, but its step has not opened yet".into());
+        }
+    }
+    crate::hasher::start_job(app, registry, &client, crate::mcp::types::TaskType::Refine, refinery, None).await.map(|_| ()).map_err(|e| e.to_string())
 }
 
 // ── Connection Health Logging ──

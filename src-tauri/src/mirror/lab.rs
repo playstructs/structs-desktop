@@ -15,7 +15,10 @@ use serde::{Deserialize, Serialize};
 use super::project::{project_all, Pace, Projection};
 use super::world::World;
 
+/// An unknown key is an error: a rule that is silently ignored would come back
+/// as "no effect".
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct Scenario {
     pub name: String,
     /// Daily steps an ore takes; the live rule when left out.
@@ -112,6 +115,13 @@ mod tests {
             }
         }
         w
+    }
+
+    #[test]
+    fn a_rule_the_lab_does_not_know_is_refused() {
+        let s = |t: &str| serde_json::from_str::<Vec<Scenario>>(t);
+        assert_eq!(s(r#"[{"name":"half","refine_steps":3}]"#).unwrap()[0].refine_steps, Some(3));
+        assert!(s(r#"[{"name":"old","refine_range":14000}]"#).unwrap_err().to_string().contains("refine_range"));
     }
 
     fn players() -> Vec<String> {

@@ -291,7 +291,7 @@ fn steps_next(at: &[crate::mcp::auto_harvest::Man], ore_buffer: u64) -> Value {
     let mine: Vec<_> = at.iter().filter(|m| !order_players::off("harvest", &m.player)).cloned().collect();
     let p = crate::mcp::auto_harvest::plan(&mine, ore_buffer, |_| true);
     let rows: Vec<Value> = p.prove.iter().chain(&p.switch_on).take(NEXT_ROWS).map(|x| json!({ "what": x.kind.as_str().to_ascii_lowercase(), "who": x.player, "struct": x.rig })).collect();
-    let an_hour = crate::hasher::tuner::measured_rate().map(|r| (r * 3600.0 / crate::hasher::work::PRODUCTION_WORK as f64) as usize);
+    let an_hour = crate::hasher::tuner::engine_rate().map(|r| (r * 3600.0 / crate::hasher::work::PRODUCTION_WORK as f64) as usize);
     // Every step past the ones already open needs a signature of Harvest's own.
     let limit = crate::mcp::orders::mandates().get("auto_harvest").and_then(|m| m.max_tx_per_hour);
     let most = limit.map_or(usize::MAX, |l| p.prove.len().saturating_add(l as usize)).min(p.steps_left);
@@ -521,15 +521,18 @@ pub fn builds_ahead(forecasts: &[Forecast], tip: u64, hour_blocks: f64) -> [u64;
     out
 }
 
-/// `{rate_hps, workers, aims: {build, start}, first, paused, block_secs, day:
-/// {mine, refine: [done, open, to do], unread, needs_secs, secs_left},
+/// `rate_hps` is the whole engine, `proof_hps` one proof's share of it.
+/// `{rate_hps, proof_hps, workers, aims: {build, start}, first, paused, block_secs, day:
+/// {mine, refine: [done, open, to do], unread, needs_secs, hash_secs,
+/// sign_secs, secs_left},
 /// step_hashes, builds: [24], last_hour: {kind: {n, secs}}}`.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn mcp_proof_outlook() -> Result<Value, String> {
     let (f, tip) = forecasts().await.ok_or("The galaxy is not read yet. Try again in a moment.")?;
     let last_hour = tokio::task::spawn_blocking(|| last_hour(&crate::mcp::telemetry::read_conn()?, now_millis() - HOUR_MS)).await.map_err(|e| e.to_string())?;
     Ok(json!({
-        "rate_hps": crate::hasher::tuner::measured_rate(),
+        "rate_hps": crate::hasher::tuner::engine_rate(),
+        "proof_hps": crate::hasher::tuner::measured_rate(),
         "workers": crate::hasher::max_concurrent(),
         "aims": { "build": crate::mcp::auto_build::get().complete_difficulty, "start": crate::hasher::difficulty_start() },
         "first": crate::hasher::pause::first(),

@@ -14,7 +14,7 @@ measured in combat.
 | Battleship | space | water, land | Unguided and armour-piercing primary, 5 charge. Signal jamming (evades guided 2 in 3). Strips land and water targets from space; full damage against Tanks and armoured planetary structs. Counters land attackers it reaches. |
 | Mobile Artillery | land | water, land | Counter-immune: the premier siege hull, grinding a defended Command Ship at zero attrition. Unguided, 5 charge, not armour-piercing (does 1 vs a Tank). Closes the water gap from land. |
 | Tank | land | land | Unguided, 3 charge, the only armoured fleet hull (-1). The standard blocker for a land Command Ship. Same-ambit only, so it eats full counters when attacking. |
-| Cruiser | water | water, land (primary, guided) | Secondary is unguided into air at 3 charge: the only efficient answer to Pursuit Fighters. Signal jamming. Hits land from water cross-ambit (a measured raid defence ended in 27 s this way). |
+| Cruiser | water | water, land (primary, guided) | Secondary is unguided into air at 3 charge: the only efficient answer to Pursuit Fighters. Signal jamming. Hits land from water cross-ambit (a measured raid defence ended in about 5 blocks this way). |
 | Starfighter | space | space | 3 charge primary. Secondary: 3 shots × 1 dmg at 1/3, plus 1 guaranteed, unguided: the only efficient answer to Battleships. Defending a land struct it does nothing (cannot block land, cannot reach land). |
 | Pursuit Fighter | air | air | 3 charge, guided. Signal jamming makes it hard to kill without a Cruiser secondary. |
 | Submersible | water | water, space | Stealth mode. Hits space from water with no counter from space-only hulls. |

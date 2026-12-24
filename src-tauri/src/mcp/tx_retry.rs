@@ -125,17 +125,13 @@ pub fn classify(raw: &str) -> ErrorClass {
     let l = raw.to_lowercase();
     if l.contains("account sequence mismatch") {
         ErrorClass::SequenceMismatch
-    } else if l.contains("insufficient charge") || l.contains("code 7") {
+    } else if l.contains("insufficient charge") || (l.contains("required charge of") && l.contains("only had")) {
         ErrorClass::InsufficientCharge
-    } else if l.contains("insufficient funds") || l.contains("code 2:") {
+    } else if l.contains("insufficient funds") || l.contains("cannot afford") {
         ErrorClass::InsufficientFunds
-    } else if l.contains("player halted") || l.contains("code 6") {
+    } else if l.contains("is halted") || l.contains("is offline due to power") || l.contains("cannot handle new load requirements") {
         ErrorClass::PlayerOffline
-    } else if l.contains("invalid target")
-        || l.contains("code 9")
-        || l.contains("invalid location")
-        || l.contains("code 8")
-    {
+    } else if l.contains("invalid target") || l.contains("invalid location") || l.contains("target struct (") {
         ErrorClass::InvalidTarget
     } else if l.contains("exceeded per-block message cap")
         || l.contains("exceeded checktx free-tx cap")
@@ -962,8 +958,11 @@ mod tests {
     fn classification_matches_chain_vocabulary() {
         assert_eq!(classify("account sequence mismatch, expected 5, got 4"), ErrorClass::SequenceMismatch);
         assert_eq!(classify("failed: insufficient charge"), ErrorClass::InsufficientCharge);
-        assert_eq!(classify("code 7"), ErrorClass::InsufficientCharge);
-        assert_eq!(classify("player halted"), ErrorClass::PlayerOffline);
+        assert_eq!(classify("struct type (14) required charge of 2 for activate, but player (1-9) only had 0"), ErrorClass::InsufficientCharge);
+        assert_eq!(classify("cannot perform actions while player (1-9) is halted"), ErrorClass::PlayerOffline);
+        assert_eq!(classify("player (1-9) is offline due to power"), ErrorClass::PlayerOffline);
+        // A number alone means one thing to the SDK and another to the game.
+        assert_eq!(classify("failed with code 70 (codespace: x)"), ErrorClass::Other);
         assert_eq!(classify("HTTP 429 Too Many Requests"), ErrorClass::RateLimited);
         // A bridge timeout is a BRIDGE failure, not endpoint slowness — even
         // though its text says "timed out". Regression guard for the outage

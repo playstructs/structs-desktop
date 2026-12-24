@@ -439,8 +439,10 @@ fn desktop_route(route: &str) -> bool {
             _ => false,
         },
         ["cluster", rest @ ..] => match rest {
-            ["queue" | "cluster" | "engine"] | ["queue", "finished"] | ["cluster", "grants" | "links" | "bounty" | "share"] => true,
-            ["queue", "task", task] => encoded_matrix_segment(task, 255),
+            ["proofs" | "gpu" | "running" | "cluster"] | ["cluster", "grants" | "links" | "bounty" | "share"] => true,
+            // The rooms before these: each still opens, on the screen that took its place.
+            ["queue" | "engine"] | ["queue", "finished"] => true,
+            ["running", "proof", task] | ["queue", "task", task] => encoded_matrix_segment(task, 255),
             ["cluster", "links" | "bounty", crew] => room(crew),
             _ => false,
         },
@@ -1296,7 +1298,7 @@ mod tests {
             "armada", "armada/field", "armada/orders", "armada/orders/guards", "armada/settings", "armada/roster", "armada/targets", "armada/replicate", "armada/behaviours", "armada/behaviours/more", "armada/raids",
             "energy", "energy/power", "energy/outlook", "energy/allocations", "energy/stations", "energy/grid", "energy/market", "energy/offers", "energy/vault",
             "guild", "guild/command", "guild/members", "guild/access", "guild/token", "guild/token/send", "guild/diplomacy", "guild/inbox",
-            "cluster", "cluster/queue", "cluster/cluster", "cluster/engine",
+            "cluster", "cluster/proofs", "cluster/gpu", "cluster/running", "cluster/running/proof/5-31", "cluster/cluster", "cluster/queue", "cluster/engine",
             "lab", "lab/stats", "lab/telemetry", "lab/grass", "lab/history", "lab/dossier", "lab/record", "lab/record/hulls", "lab/record/versus",
             "sim", "sim/challenges", "sim/record",
             "settings", "settings/status", "settings/settings", "settings/sound", "settings/accounts",

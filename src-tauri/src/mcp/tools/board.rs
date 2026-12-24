@@ -211,7 +211,8 @@ async fn render_board(registry: &Arc<TaskRegistry>) -> BoardRender {
             gs.player_name.clone().unwrap_or_default(),
         )
     };
-    let charge_ready = charge >= 8;
+    // Enough to build, switch a rig on or move the Command Ship.
+    let charge_ready = charge >= 3;
 
     // ── Team PoW queue ──
     let mut running = 0usize;
@@ -266,10 +267,10 @@ async fn render_board(registry: &Arc<TaskRegistry>) -> BoardRender {
         recs.push("Power margin low — avoid new online structs or free power.".into());
     }
     if waiting > running && waiting > 5 {
-        recs.push(format!("{} PoW tasks waiting on difficulty decay — they complete as they age (PDCs are the long tail).", waiting));
+        recs.push(format!("{} proofs waiting: builds and raids get easier with age, and daily steps go in turn.", waiting));
     }
     if charge_ready && threats.is_empty() {
-        recs.push("Charge ready & quiet — mine/build/refine, or advance a kill-chain (structs_strike).".into());
+        recs.push("Quiet, with charge to spend — switch a rig on for today's step, build, or advance a kill-chain (structs_strike).".into());
     }
     if recs.is_empty() {
         recs.push("Hold — nothing urgent; the Decoys are watching and grinding.".into());

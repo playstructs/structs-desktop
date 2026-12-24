@@ -1,6 +1,6 @@
 ---
 name: structs-raid-ops
-description: "The Structs raid playbook for attack and defence: what makes a planet raidable, the siege (kill the Command Ship to open the window), one raid per planet, the ~4-minute response window, the raid proof, voided raids, sending a raider with structs_players raid, the autoraid and autoresponse loops, postures and the Patrol Order, and rallying the guild (rally, answers, the raid claim). Load when planning or running a raid, when our planet or a guild-mate's is raided, or when checking threats."
+description: "The Structs raid playbook for attack and defence: what makes a planet raidable, the siege (kill the Command Ship to open the window), one raid per planet, the short response window (counted in blocks, set by the shield), the raid proof, voided raids, sending a raider with structs_players raid, the autoraid and autoresponse loops, postures and the Patrol Order, and rallying the guild (rally, answers, the raid claim). Load when planning or running a raid, when our planet or a guild-mate's is raided, or when checking threats."
 chain: v0.24.0
 ---
 
@@ -48,14 +48,15 @@ window by killing the defender's Command Ship. Sequence:
 
 The defender can still stop you: rebuilding their Command Ship (once its build
 proof lands) closes the window until you kill it again; recalling their fleet
-home clears the clock; exploring voids the raid (`demilitarized`: 0 ore, the
-defender keeps everything and loses the old planet's structs).
+home clears the clock; exploring, possible only from a mined-out planet with the
+fleet home, voids the raid (`demilitarized`: 0 ore, the defender keeps
+everything and loses the old planet's structs).
 
 ## One raid per planet
 
-Only one raid runs on a planet at a time. Since v0.21 a second fleet arriving
-at a planet with a raid is sent home by the chain. Never dispatch to an
-occupied planet: the round trip is a pure loss.
+Only one raid runs on a planet at a time. While a raider is there, the chain
+refuses another fleet's move to it (`queue_full`), so pick a planet with no
+visitor.
 
 ## Sending one raider now
 
@@ -72,7 +73,11 @@ Protected players.
 Score on stored ore × open window × weakness × Rival weight. Rules:
 
 - Stored ore is the prize. Check it: `structs_intel {query:"query", args:{type:"player", id}}`
-  (`gridAttributes.ore`). Measured median after v0.21: 401 ore per success.
+  (`gridAttributes.ore`). The measured median, 401 ore per success, is from
+  before v0.24's daily steps. A pile now regrows by at most 1 ore every 3 days,
+  and whoever holds seized ore refines only 1 every 6 days, so a big haul is a
+  pile to defend for months, not Alpha soon. What the defender loses for sure is
+  the ore and, if the rigs are shot, the runs on them.
 - Defended targets still pay: well-defended targets won 11 and lost 6.
   Pressure is scored, never a veto. Awake defenders paid more ore per attempt
   than idle ones.
@@ -86,8 +91,10 @@ Score on stored ore × open window × weakness × Rival weight. Rules:
 
 ## Defending a raid on us
 
-The whole window is about 4 minutes. React on `raid_status: initiated`, never
-on damage. Do not ask the player mid-fight.
+The window is counted in blocks and set by the shield. Once the clock arms, the
+first block a raid proof can land is 18 at shield 25, 62 at 125, 101 at 225 and
+151 at 325: about 30 s, 1.5 min, 2.5 min and 4 min at 1.5 s a block. React on
+`raid_status: initiated`, never on damage. Do not ask the player mid-fight.
 
 In order of value per transaction:
 
@@ -98,20 +105,27 @@ In order of value per transaction:
    (53 of 53 on record). Fire every co-located shooter at it, least counter
    risk first; a doomed shot beats no shot.
 4. **Command Ship destroyed? Rebuild at once.** Without it the planet is
-   instantly raidable and the fleet cannot move. The **Rebuild losses** Order
-   does this on its own when it is on (Military Orders); holding it stops the
-   rebuild.
-5. As a last resort, exploring voids the raid and keeps all stored ore, at the
-   cost of every planetary struct on the old planet.
+   instantly raidable and the fleet cannot move. The earliest a new one can
+   stand is 98 blocks after the loss (about 2.5 min). A raid proof cannot land
+   sooner on a shield of about 220 or more, so there a rebuild started at once
+   can close the window in time; on a lower shield you must also shoot or
+   recall. The **Rebuild losses** Order rebuilds on its own when it is on;
+   holding it stops the rebuild.
+5. Exploring voids the raid and keeps all stored ore, but the chain allows it
+   only when the planet has **no ore left to mine**, the fleet is home and the
+   player is online. It costs every planetary struct and any refine run in
+   progress.
 
-Since v0.21 mining and refining pause on a raided planet: refining the ore away
-mid-raid is no longer possible. Ore is defended by winning, recalling or
-exploring.
+No mine or refine step can be submitted while any raider is at the planet,
+shields up or not, so ore cannot be refined away mid-raid. A proof already found
+keeps until 00:00 UTC; a raider still there at midnight costs the day's step,
+and with it the whole run. Destroying the extractor or refinery also wipes its
+run, up to five days of refining. Ore is defended by winning, by recalling the
+fleet, or by exploring from a mined-out planet.
 
 The autoresponse loop does steps 1 to 3 natively:
 `structs_players {command:"autoresponse", args:{enabled:true, autonomy:"auto"}}`.
-In `advise` it plans and fires nothing: its shot plan waits as a Needs-you row
-(Military); `structs_system {command:"status"}` shows `WILL_NOT_FIRE` when
+In `advise` it plans and fires nothing: its shot plan waits as a Needs-you row; `structs_system {command:"status"}` shows `WILL_NOT_FIRE` when
 that is the case. For the primary's own planet, Defend and Response act only
 while **Protect my own planet and fleet** is on (the default; see
 `structs-combat-doctrine`).

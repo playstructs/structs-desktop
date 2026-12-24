@@ -397,6 +397,8 @@ impl CosmosClient {
             // endpoint is a full scan, but the whole galaxy holds a few dozen
             // infusions, so one page covers it.
             "infusion" => Ok("infusion"),
+            // One player's daily steps (v0.24), by player id.
+            "production" => Ok("production/player"),
             other => Err(format!("Unknown entity type: {}", other)),
         }
     }

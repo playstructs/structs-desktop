@@ -32,8 +32,8 @@ pub struct PolicyEvent {
 
 /// A refinery the auto_refine policy wants to start a REFINE task on.
 ///
-/// Names the rig and nothing else: what to hash is read from the chain when
-/// the task starts, and a rig that is not switched on has nothing to hash.
+/// Names the rig and nothing else: what to hash is read from the chain once the
+/// rig is switched on for today's step.
 #[derive(Debug, Clone)]
 pub struct AutoRefine {
     pub struct_id: String,
@@ -510,14 +510,21 @@ impl PolicyEngine {
         let mut auto_refine: Option<AutoRefine> = None;
         let now = crate::hasher::types::now_millis();
 
-        // Auto-refine: when MINE completes, auto-start REFINE
-        if crate::mcp::types::TaskType::parse(task_type) == Some(crate::mcp::types::TaskType::Mine) && self.is_enabled("auto_refine") {
+        // Auto-refine: when the player's own MINE completes, take today's refine
+        // step too. Harvest does both itself when it runs for this player.
+        let harvest = crate::mcp::auto_harvest::get();
+        if crate::mcp::types::TaskType::parse(task_type) == Some(crate::mcp::types::TaskType::Mine)
+            && self.is_enabled("auto_refine")
+            && !(harvest.enabled && harvest.include_primary)
+            && GAME_STATE.read().is_ok_and(|g| g.structs.contains_key(struct_id))
+        {
             let gs = GAME_STATE.read().unwrap();
 
-            // Find an online Ore Refinery owned by the player.
+            // A built refinery: it is switched off between daily steps, so
+            // "online" would find none.
             let refinery = gs.structs.iter().find_map(|(id, s)| {
                 let t = gs.struct_types.get(&s.struct_type_id.to_string())?;
-                if t.name.contains("Refinery") && s.status & 4 != 0 {
+                if t.ore_refining_difficulty > 0 && s.status & 2 != 0 && s.status & 32 == 0 {
                     Some(id.clone())
                 } else {
                     None
@@ -530,7 +537,7 @@ impl PolicyEngine {
                         policy: "auto_refine".to_string(),
                         action: "triggered".to_string(),
                         detail: format!(
-                            "Mining complete on {}. Auto-starting refine on {}.",
+                            "Mine step done on {}. Taking today's refine step on {}.",
                             struct_id, refinery_id
                         ),
                         timestamp: now,
@@ -544,7 +551,7 @@ impl PolicyEngine {
                         policy: "auto_refine".to_string(),
                         action: "skipped".to_string(),
                         detail: format!(
-                            "Refinery {} is online but there is no stored ore to refine yet.",
+                            "Refinery {} has no stored ore to refine yet.",
                             refinery_id
                         ),
                         timestamp: now,
@@ -555,7 +562,7 @@ impl PolicyEngine {
                         policy: "auto_refine".to_string(),
                         action: "skipped".to_string(),
                         detail: format!(
-                            "Mining complete on {} but no online Ore Refinery found.",
+                            "Mine step done on {}, but there is no built Ore Refinery.",
                             struct_id
                         ),
                         timestamp: now,

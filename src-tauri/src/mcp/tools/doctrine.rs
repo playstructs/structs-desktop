@@ -109,11 +109,7 @@ fn preset_bundle(name: &str) -> Option<(&'static str, &'static str, bool, Option
         }
         // Economy flywheel: mine → refine → infuse; combat stays notify-only.
         "economy" => {
-            let mut h = crate::mcp::auto_harvest::get();
-            h.enabled = true;
-            h.refine = true;
-            crate::mcp::auto_harvest::set(h);
-            applied.push("auto_harvest loop → ON (mine + refine when difficulty is ripe)".into());
+            applied.push(preset_harvest());
             // The flywheel's missing link: infusing only ever had the
             // primary's own Alpha to work with unless the workers' Alpha gets
             // to the primary first.
@@ -373,6 +369,26 @@ pub(crate) fn read_doctrine() -> (String, Option<String>, String) {
     let pinned = cfg.get("pinned_target").and_then(|v| v.as_str()).map(|s| s.to_string());
     let autonomy = cfg.get("autonomy").and_then(|v| v.as_str()).unwrap_or("advise").to_string();
     (posture, pinned, autonomy)
+}
+
+/// Harvest for a preset. With no replicants the signed-in player is the only
+/// one it could work for, so it is included; otherwise that stays as it was.
+fn harvest_on(alone: bool, mut h: crate::mcp::auto_harvest::AutoHarvestConfig) -> (crate::mcp::auto_harvest::AutoHarvestConfig, String) {
+    h.enabled = true;
+    h.refine = true;
+    h.include_primary |= alone;
+    let who = if h.include_primary {
+        "your own player included"
+    } else {
+        "your virtual players only; include your own with structs_players harvest {args:{include_primary:true}}"
+    };
+    (h, format!("auto_harvest loop → ON (each player's daily mine and refine step; {who})"))
+}
+
+fn preset_harvest() -> String {
+    let (h, said) = harvest_on(crate::mcp::virtual_players::collect_targets(false).is_empty(), crate::mcp::auto_harvest::get());
+    crate::mcp::auto_harvest::set(h);
+    said
 }
 
 fn set_doctrine(p: DoctrineParams) -> Vec<Content> {
@@ -745,6 +761,15 @@ mod tests {
         assert_eq!(b["versions"][1]["same_as"], json!(2));
         assert_eq!(b["lived"]["sends"], json!(8));
         assert!(b["replay"].as_str().is_some_and(|w| w.contains("Replay all")), "landed is the replay's, and it says where");
+    }
+
+    #[test]
+    fn a_preset_harvests_for_a_lone_player_and_says_who_is_left_out() {
+        let base = crate::mcp::auto_harvest::AutoHarvestConfig { include_primary: false, ..Default::default() };
+        let (h, said) = harvest_on(true, base.clone());
+        assert!(h.enabled && h.include_primary && said.contains("your own player included"), "{said}");
+        let (h, said) = harvest_on(false, base);
+        assert!(!h.include_primary && said.contains("include_primary:true"), "{said}");
     }
 
     #[test]

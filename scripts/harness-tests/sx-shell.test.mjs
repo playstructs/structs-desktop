@@ -106,12 +106,12 @@ check('the narrow failed state puts the retry under the words', K.failed(new Err
 check('a field that fills its row, and the compact number field', K.entry('Name', 'NAME', '').classList.contains('sx-fill') && K.field('Blocks', 100, () => {}, 1, 500).field.value === '100');
 
 // The merged browser page: every room's sample data at once, the room on screen answers.
-const ALL = ['armada', 'assets', 'energy', 'guild', 'intel', 'messages', 'shared', 'system', 'work'];
+const ALL = ['armada', 'assets', 'energy', 'guild', 'intel', 'messages', 'shared', 'system', 'work', 'proofs'];
 const m = await boot({ hash: '#armada/orders/defend', rooms: ['armada', 'energy', 'assets', 'guild', 'work', 'intel', 'sim', 'system', 'messages'], extra: ['frontend/console/dossier.js', 'frontend/console/needs.js'], fixtures: ALL, merged: true });
 await settle(m, 120);
 const room = () => m.document.getElementById('workspace').textContent;
 check('merged: Armada reads its own orders', /DEFEND/.test(room()) && !/NO SUCH ORDER/.test(room()) && m.__WHO__('mcp_orders_status') === 'armada');
-for (const [hash, file, want] of [['#energy/power', 'energy', /HEADROOM/], ['#assets/sweep', 'assets', /SWEEP/], ['#settings/status/agents', 'system', /AGENT ACCESS/], ['#cluster/engine', 'work', /PROOFS AT ONCE/], ['#guild/members', 'guild', /MEMBER/], ['#lab/dossier', 'guild', /AWARDS\d+ OF 33/] /* an object's page opens over the room in front, and that room's data answers */, ['#sim', 'shared', /./]]) {
+for (const [hash, file, want] of [['#energy/power', 'energy', /HEADROOM/], ['#assets/sweep', 'assets', /SWEEP/], ['#settings/status/agents', 'system', /AGENT ACCESS/], ['#cluster/gpu', 'work', /At once/], ['#guild/members', 'guild', /MEMBER/], ['#lab/dossier', 'guild', /AWARDS\d+ OF 33/] /* an object's page opens over the room in front, and that room's data answers */, ['#sim', 'shared', /./]]) {
   /* (R10G: a page opened from inside this window stays over the room in front: a press here comes first.) */
   if (hash === '#lab/dossier') m.document.body.click();
   await go(m, hash); await settle(m, 150);

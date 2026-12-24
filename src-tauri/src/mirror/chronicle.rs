@@ -62,16 +62,12 @@ pub fn changes(a: &Sample, b: &Sample) -> Vec<String> {
         out.push(format!("{when}: {n} ore mined out of the ground ({} → {} buried)", a.buried, b.buried));
     }
     if b.mine_clock != a.mine_clock && b.mine_clock > a.mine_clock && b.buried == a.buried && b.raid_start == 0 && a.raid_start == 0 {
-        out.push(format!("{when}: mine clock restarted at {} with no ore leaving — a rig came online", b.mine_clock));
+        out.push(format!("{when}: an extractor was switched on for a daily step (at {})", b.mine_clock));
     }
     if b.refine_clock > a.refine_clock {
-        // The first refinery coming online also restarts the clock
-        // (`OreRefiningActivate`): that is not a refine.
-        if a.refining_active == 0 && b.refining_active > 0 {
-            out.push(format!("{when}: a refinery came online (refine clock started at {})", b.refine_clock));
-        } else {
-            out.push(format!("{when}: ore refined (refine clock restarted at {})", b.refine_clock));
-        }
+        // A refinery is switched on for each day's step, and Alpha takes six of
+        // them: this says a step was opened, not that ore became Alpha.
+        out.push(format!("{when}: a refinery was switched on for a daily step (at {})", b.refine_clock));
     }
     if a.list_start.is_empty() && !b.list_start.is_empty() {
         out.push(format!("{when}: fleet {} arrived — a raid began (raider arrived at {})", b.list_start, b.raider_arrived));
@@ -143,8 +139,8 @@ mod tests {
         let b = Sample { buried: 2, mine_clock: 1_200, refine_clock: 1_300, ..s(2_000) };
         let lines = changes(&a, &b);
         assert!(lines.iter().any(|l| l.contains("1 ore mined")), "{lines:?}");
-        assert!(lines.iter().any(|l| l.contains("ore refined")), "{lines:?}");
-        assert!(!lines.iter().any(|l| l.contains("rig came online")), "a mine explains the clock");
+        assert!(lines.iter().any(|l| l.contains("a refinery was switched on")), "{lines:?}");
+        assert!(!lines.iter().any(|l| l.contains("an extractor was switched on")), "a mine explains the clock");
     }
 
     #[test]
@@ -184,11 +180,11 @@ mod tests {
     }
 
     #[test]
-    fn a_refinery_coming_online_is_not_a_refine() {
+    fn a_refinery_switched_on_is_not_a_refine() {
         let a = Sample { refining_active: 0, ..s(1) };
         let b = Sample { refining_active: 1, refine_clock: 500, ..s(2) };
         let lines = changes(&a, &b);
-        assert!(lines.iter().any(|l| l.contains("refinery came online")), "{lines:?}");
+        assert!(lines.iter().any(|l| l.contains("a refinery was switched on")), "{lines:?}");
         assert!(!lines.iter().any(|l| l.contains("ore refined")), "{lines:?}");
     }
 

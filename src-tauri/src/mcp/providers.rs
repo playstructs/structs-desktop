@@ -89,6 +89,19 @@ pub struct Limits {
     pub capacity_max: u64,
     pub duration_min: u64,
     pub duration_max: u64,
+    /// The mW one step of the price buys (0 and 1 = any amount).
+    pub rate_capacity: u64,
+}
+
+/// Why no rental could fit between two power limits: none of the offer's whole
+/// steps lies between them (`provider_pricing.go` validatePricingRange).
+fn no_whole_step(min: u64, max: u64, per: u64) -> Option<String> {
+    let per = per.max(1);
+    let largest = max - max % per;
+    (per > max || largest < min).then(|| {
+        let said = |mw: u64| format!("{mw} mW ({})", crate::mcp::tools::format::format_power(mw as f64));
+        format!("it sells in steps of {}, and no whole step fits between {} and {}", said(per), said(min), said(max))
+    })
 }
 
 impl Limits {
@@ -99,6 +112,7 @@ impl Limits {
             capacity_max: n("capacityMaximum"),
             duration_min: n("durationMinimum"),
             duration_max: n("durationMaximum"),
+            rate_capacity: rate_capacity(p),
         }
     }
 }
@@ -134,6 +148,14 @@ pub fn plan(provider_id: &str, action: &str, args: &Value, limits: Limits) -> Re
         };
         if let Some(why) = check {
             return Err(format!("{v} is {why}"));
+        }
+        let step = match field {
+            "capacity_min" => no_whole_step(v, limits.capacity_max, limits.rate_capacity),
+            "capacity_max" => no_whole_step(limits.capacity_min, v, limits.rate_capacity),
+            _ => None,
+        };
+        if let Some(why) = step {
+            return Err(format!("nobody could rent it: {why}"));
         }
         Ok(Plan {
             type_url,
@@ -445,6 +467,9 @@ pub async fn preview_as(signer: &Signer, provider_id: &str, action: &str, args: 
             }
         }
     }
+    if action == "withdraw" && p.get("reserveSetAside").and_then(|v| v.as_bool()) == Some(true) {
+        warnings.push(format!("{provider_id}'s reserve is on hold: what it earned is paid out only once its last contract has ended"));
+    }
     if let (Some(why), true) = (takes_no_business(&p), action == "access" || action.starts_with("capacity") || action.starts_with("duration")) {
         warnings.push(format!("{provider_id} takes no new contracts: {why}"));
     }
@@ -596,7 +621,17 @@ mod tests {
     use super::*;
 
     fn limits() -> Limits {
-        Limits { capacity_min: 1000, capacity_max: 1_000_000, duration_min: 100, duration_max: 10_000 }
+        Limits { capacity_min: 1000, capacity_max: 1_000_000, duration_min: 100, duration_max: 10_000, rate_capacity: 1 }
+    }
+
+    #[test]
+    fn a_limit_that_leaves_no_whole_step_is_refused() {
+        let l = Limits { capacity_min: 1_000_000, capacity_max: 3_000_000, rate_capacity: 1_000_000, ..limits() };
+        let set = |a: &str, v: u64| plan("10-5", a, &json!({ "value": v }), l);
+        assert!(set("capacity_max", 1_500_000).is_ok(), "1 kW still fits");
+        assert!(set("capacity_min", 2_500_000).is_ok(), "3 kW still fits");
+        let tight = Limits { capacity_max: 2_900_000, ..l };
+        assert!(plan("10-5", "capacity_min", &json!({ "value": 2_100_000 }), tight).unwrap_err().contains("no whole step"));
     }
 
     #[test]

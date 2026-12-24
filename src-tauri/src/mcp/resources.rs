@@ -29,8 +29,10 @@ impl CompendiumIndex {
         Self { files }
     }
 
+    /// Where `make sync` puts it (`~/.config`), or the app's own config folder.
     fn compendium_dir() -> Option<PathBuf> {
-        dirs::config_dir().map(|d| d.join("structs-app").join("compendium"))
+        let at = |d: PathBuf| d.join("structs-app").join("compendium");
+        dirs::home_dir().map(|h| at(h.join(".config"))).filter(|d| d.is_dir()).or_else(|| dirs::config_dir().map(at))
     }
 
     fn scan_dir(base: &Path, dir: &Path, files: &mut HashMap<String, PathBuf>) {

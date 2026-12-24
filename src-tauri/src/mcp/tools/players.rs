@@ -473,7 +473,7 @@ pub async fn execute(
         }
 
         // Flywheel planner: for each PRODUCTIVE virtual player, name the next
-        // step (mine → refine → send alpha to primary). Advises — execution stays
+        // step (today's mine and refine, then send alpha to primary). Advises — execution stays
         // on the audited `act` path so nothing signs implicitly. Drive it in a loop.
         "economy" => {
             let (primary_alpha, primary_pid, guild_id) = {
@@ -502,6 +502,9 @@ pub async fn execute(
                 return vec![Content::text(out)];
             }
             const MIN_SEND_UALPHA: f64 = 1_000_000.0; // ~1 alpha
+            let ore_buffer = crate::mcp::auto_harvest::get().ore_buffer;
+            let ids: Vec<String> = productive.iter().filter_map(|(_, _, p)| p.clone()).collect();
+            let days = crate::mcp::tools::daily::standing(client, &ids, 20).await;
             for (index, name, player_id) in productive {
                 let Some(pid) = player_id else {
                     out.push_str(&format!("  [idx {}] {} — signup pending\n", index, name));
@@ -520,16 +523,11 @@ pub async fn execute(
                         "send {} → primary: structs_players act {{player:{}, action:\"player_send\", args:{{to:\"{}\", amount:\"{:.0}\"}}}}",
                         crate::mcp::tools::format::format_alpha(alpha_raw), index, primary_pid, alpha_raw
                     )
-                } else if ore > 0.0 {
-                    format!(
-                        "refine ore→alpha: structs_players act {{player:{}, action:\"refine\", args:{{struct_id:<refinery>}}}} (build a refinery first if it has none)",
-                        index
-                    )
                 } else {
-                    format!(
-                        "mine: structs_players act {{player:{}, action:\"mine\", args:{{struct_id:<extractor>}}}}",
-                        index
-                    )
+                    match days.get(&pid) {
+                        Some(m) => crate::mcp::tools::daily::next_call(m, ore_buffer, Some(&pid)).unwrap_or_else(|| crate::mcp::tools::daily::resting(m, ore_buffer)),
+                        None => "its daily steps are not read yet".into(),
+                    }
                 };
                 out.push_str(&format!(
                     "  [idx {}] {} {} — ore {:.0} · alpha {} → {}\n",
@@ -656,7 +654,6 @@ pub async fn execute(
                 keep_arg,
             );
 
-            let is_vplayer_host = host.is_some();
             let m = |w: f64| crate::mcp::tools::format::format_power(w);
             // v0.22: the diversity bonus moves with every infuse — sometimes
             // against it. Say so, and name a better reactor when it does.
@@ -692,20 +689,15 @@ pub async fn execute(
             ));
             out.push_str(&bonus_line);
 
-            // Build the ordered tx sequence. For a vplayer host, emit ready-to-run
-            // `act {tx}` calls (raw signing handles every msg today). For the
-            // primary, emit the msgs + the honest execution route.
+            // The ordered tx sequence, as ready-to-run `act {tx}` calls: raw signing
+            // handles every message, for the primary and a vplayer alike.
             let donate_s = format!("{:.0}", plan.donate_mw);
             let infuse_s = format!("{:.0}", plan.infuse_ualpha);
-            let wrap = |type_url: &str, msg: String, route: &str| -> String {
-                if is_vplayer_host {
-                    format!(
-                        "   structs_players act {{player:\"{}\", action:\"tx\", args:{{type_url:\"{}\", msg:{}}}}}\n",
-                        host.as_deref().unwrap_or(""), type_url, msg
-                    )
-                } else {
-                    format!("   {} {}   [{}]\n", type_url, msg, route)
-                }
+            let wrap = |type_url: &str, msg: String| -> String {
+                format!(
+                    "   structs_players act {{player:\"{}\", action:\"tx\", args:{{type_url:\"{}\", msg:{}}}}}\n",
+                    host.as_deref().unwrap_or("primary"), type_url, msg
+                )
             };
             out.push_str("Sequence:\n");
             // 1) Infuse (delegate to the reactor's validator).
@@ -713,7 +705,6 @@ pub async fn execute(
             out.push_str(&wrap(
                 "/structs.structs.MsgReactorInfuse",
                 format!("{{\"ownerId\":\"{}\",\"validatorAddress\":\"{}\",\"amount\":{{\"denom\":\"ualpha\",\"amount\":\"{}\"}}}}", host_pid, gp.reactor_validator, infuse_s),
-                "primary: do in-app (reactor infuse/staking isn't on the primary tx bridge)",
             ));
             if mode == "direct" {
                 // SINGLE-ALLOCATION POLICY: if the host already feeds the guild
@@ -737,7 +728,6 @@ pub async fn execute(
                         out.push_str(&wrap(
                             "/structs.structs.MsgAllocationUpdate",
                             format!("{{\"allocationId\":\"{}\",\"power\":\"{}\"}}", aid, new_power),
-                            "primary: sign via act {player:0, tx} (bypasses the tx bridge)",
                         ));
                     }
                     None => {
@@ -745,13 +735,11 @@ pub async fn execute(
                         out.push_str(&wrap(
                             "/structs.structs.MsgAllocationCreate",
                             format!("{{\"controller\":\"{}\",\"sourceObjectId\":\"{}\",\"allocationType\":\"dynamic\",\"power\":\"{}\"}}", host_pid, host_pid, donate_s),
-                            "primary: sign via act {player:0, tx}",
                         ));
                         out.push_str("3. Connect that allocation to the guild substation (NO guild-owner permission needed):\n");
                         out.push_str(&wrap(
                             "/structs.structs.MsgSubstationAllocationConnect",
                             format!("{{\"allocationId\":\"<id from step 2>\",\"destinationId\":\"{}\"}}", gp.substation_id),
-                            "primary: sign via act {player:0, tx}",
                         ));
                     }
                 }
@@ -761,35 +749,26 @@ pub async fn execute(
                 out.push_str(&wrap(
                     "/structs.structs.MsgAllocationCreate",
                     format!("{{\"controller\":\"{}\",\"sourceObjectId\":\"{}\",\"allocationType\":\"dynamic\",\"power\":\"{}\",\"destinationId\":\"\"}}", host_pid, host_pid, donate_s),
-                    "primary: allocation_create on bridge (needs tool arm) / in-app",
                 ));
                 out.push_str("3. Create YOUR substation S from that allocation (this is the hub you own → can host a Provider to SELL later):\n");
                 out.push_str(&wrap(
                     "/structs.structs.MsgSubstationCreate",
                     "{\"allocationId\":\"<id from step 2>\"}".to_string(),
-                    "primary: NOT on the tx bridge — do in-app",
                 ));
                 out.push_str("4. Allocate from S toward the guild pool (dynamic, adjustable / re-pointable):\n");
                 out.push_str(&wrap(
                     "/structs.structs.MsgAllocationCreate",
                     format!("{{\"controller\":\"{}\",\"sourceObjectId\":\"<S id from step 3>\",\"allocationType\":\"dynamic\",\"power\":\"{}\",\"destinationId\":\"\"}}", host_pid, donate_s),
-                    "primary: bridge / in-app",
                 ));
                 out.push_str("5. Connect S's allocation to the guild substation (NO guild-owner permission needed):\n");
                 out.push_str(&wrap(
                     "/structs.structs.MsgSubstationAllocationConnect",
                     format!("{{\"allocationId\":\"<id from step 4>\",\"destinationId\":\"{}\"}}", gp.substation_id),
-                    "primary: NOT on the tx bridge — do in-app",
                 ));
                 out.push_str("(later) Sell surplus: MsgProviderCreate {substationId:S, rate, rateCapacity (the mW one rate buys for a block: 1000000 prices it per kW), accessPolicy, capacity/duration min/max} — a Provider attaches to a substation you own.\n");
             }
             out.push_str(&format!(
-                "\nExecutable now? {}\nNothing here auto-signs — run the steps yourself. Verify after each: structs_players capacity (watch substation {} connectionCapacity rise).\n",
-                if is_vplayer_host {
-                    "YES — host is a vplayer, so each step runs via the raw `act {tx}` calls above (fund it first via structs_action transfer if it has no alpha)."
-                } else {
-                    "PARTIALLY — the primary tx bridge wires allocation_create + substation_player_connect, but reactor infuse / substation_create / substation_allocation_connect are not, so do those in-app. To test fully via MCP, re-run with player:<vplayer idx> as the host."
-                },
+                "\nEach step runs as written (fund the host first with structs_action transfer if it holds no Alpha).\nNothing here auto-signs — run the steps yourself, in order. Verify after each: structs_players capacity (watch substation {} connectionCapacity rise).\n",
                 gp.substation_id,
             ));
             vec![Content::text(out)]
@@ -865,7 +844,7 @@ pub async fn execute(
                 changed = true;
             }
             if let Some(v) = a.get("complete_difficulty").and_then(|v| v.as_u64()) {
-                cfg.complete_difficulty = v.clamp(1, 64);
+                cfg.complete_difficulty = v.clamp(1, crate::mcp::tools::hasher::MAX_START);
                 changed = true;
             }
             if let Some(v) = a.get("interval_secs").and_then(|v| v.as_u64()) {
@@ -1547,6 +1526,7 @@ pub async fn execute(
                             _ => "0".to_string(),
                         }
                     };
+                    let num = |val: Option<&Value>| crate::mcp::types::numeric_f64(val).unwrap_or(0.0);
                     let id_str = |val: Option<&Value>| -> String {
                         val.and_then(|x| x.as_str())
                             .filter(|s| !s.is_empty())
@@ -1554,12 +1534,13 @@ pub async fn execute(
                             .to_string()
                     };
                     out.push_str(&format!(
-                        "  Guild: {} | Alpha: {} | Ore: {} | Load/Cap: {}/{}\n",
+                        "  Guild: {} | Alpha: {} | Ore: {} | Draws {} of {} (+ its station's share)\n",
                         id_str(player.and_then(|p| p.get("guildId"))),
-                        s(inv.and_then(|i| i.get("rocks")).and_then(|r| r.get("amount"))),
+                        crate::mcp::tools::format::format_alpha(num(inv.and_then(|i| i.get("rocks")).and_then(|r| r.get("amount")))),
                         s(grid.and_then(|g| g.get("ore"))),
-                        s(grid.and_then(|g| g.get("load"))),
-                        s(grid.and_then(|g| g.get("capacity"))),
+                        // What it gives away and what its structs draw are two readings.
+                        crate::mcp::tools::format::format_power(num(grid.and_then(|g| g.get("load"))) + num(grid.and_then(|g| g.get("structsLoad")))),
+                        crate::mcp::tools::format::format_power(num(grid.and_then(|g| g.get("capacity")))),
                     ));
                     out.push_str(&format!(
                         "  Planet: {} | Fleet: {}\n",
@@ -1577,6 +1558,10 @@ pub async fn execute(
                     }
                 }
                 Err(e) => out.push_str(&format!("  Player data unavailable (LCD): {}\n", e)),
+            }
+
+            for l in crate::mcp::tools::daily::read(client, &player_id, true).await.lines() {
+                out.push_str(&format!("  {l}\n"));
             }
 
             // Can the PRIMARY key operate this player directly, or only this app
@@ -1616,7 +1601,8 @@ pub async fn execute(
                             .unwrap_or("?");
                         let hp = s.get("health").and_then(|x| x.as_f64()).map(|h| format!(" HP {:.0}", h)).unwrap_or_default();
                         let ambit = s.get("operating_ambit").and_then(|x| x.as_str()).unwrap_or("?");
-                        out.push_str(&format!("    {} {} [{}]{}\n", id, type_name, ambit, hp));
+                        let status = crate::mcp::types::numeric_u64(s.get("status")).map(|b| format!(" {}", crate::mcp::tools::format::decode_status(b))).unwrap_or_default();
+                        out.push_str(&format!("    {} {} [{}]{}{}\n", id, type_name, ambit, hp, status));
                     }
                 }
                 Err(e) => out.push_str(&format!("  Structs unavailable: {}\n", e)),
@@ -1762,6 +1748,11 @@ pub async fn execute(
                         "tx: type_url required (e.g. \"/structs.structs.MsgFleetMove\"), plus msg{...}.".to_string(),
                     )];
                 };
+                // Live on chain since v0.24; nothing here checks, prices or
+                // shows a depot trade yet, so none is signed blind.
+                if is_depot_msg(tu) {
+                    return crate::mcp::handler::fail("tx: Fleet Depots are live on the chain, but this app does not trade there yet. Nothing was signed.".to_string());
+                }
                 (tu.to_string(), params.args.get("msg").cloned().unwrap_or_else(|| json!({})))
             } else {
                 // v0.22 sends are vault→vault by owner id: a recipient given as
@@ -1811,6 +1802,11 @@ pub async fn execute(
             other
         ))],
     }
+}
+
+/// A Fleet Depot message, by its type name.
+fn is_depot_msg(type_url: &str) -> bool {
+    type_url.rsplit(['.', '/']).next().is_some_and(|n| n.starts_with("Msg") && n.contains("FleetDepot"))
 }
 
 /// Map an ambit name to its chain `ambit` enum int (proto keys.ts):
@@ -1997,8 +1993,9 @@ const ROSTER_DEFAULT_LIMIT: usize = 50;
 const ROSTER_MAX_LIMIT: usize = 500;
 /// The roster cache (alpha) is re-swept in the background past this age.
 const ROSTER_CACHE_MAX_AGE_MS: f64 = 5.0 * 60_000.0;
-/// Charge a mine/refine needs — the "ready" bar the totals count against.
-const ROSTER_READY_CHARGE: u64 = 20;
+/// Charge that switches a rig on for its daily step, the dearest of the
+/// everyday actions — the "ready" bar the totals count against.
+const ROSTER_READY_CHARGE: u64 = 2;
 
 /// One virtual player's roster line, gathered from local caches only.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -2248,7 +2245,7 @@ fn render_roster(
     }
     if !charges.is_empty() {
         out.push_str(&format!(
-            "  charge: {} at ≥{} (mine/refine-ready) · median {}\n",
+            "  charge: {} at ≥{} (can switch a rig on or build) · median {}\n",
             charges.iter().filter(|c| **c >= ROSTER_READY_CHARGE).count(),
             ROSTER_READY_CHARGE,
             charges[charges.len() / 2]
@@ -2362,8 +2359,8 @@ mod roster_tests {
         let out = render_roster("", &lines, None, 10, 0, &RosterSources::default());
         assert!(out.contains("(1 not yet read)"), "{out}");
         assert!(out.contains("12 structs"), "{out}");
-        // charges 1..=4: none ready at 20, median of [1,2,3,4] is the upper middle.
-        assert!(out.contains("charge: 0 at ≥20 (mine/refine-ready) · median 3"), "{out}");
+        // charges 1..=4: three can act at 2, median of [1,2,3,4] is the upper middle.
+        assert!(out.contains("charge: 3 at ≥2 (can switch a rig on or build) · median 3"), "{out}");
     }
 
     #[test]

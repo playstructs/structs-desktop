@@ -23,8 +23,9 @@ const key = async init => { field().dispatchEvent(new w.KeyboardEvent('keydown',
   check('every rail link has a name', [...d.querySelectorAll('.sx-rail-item')].every(a => /^[A-Z][a-z]+(, .+)?$/.test(a.getAttribute('aria-label'))));
   await open();
   const fromShell = rows().filter(r => /^Open (Command|Armada|War|Energy|Assets|Guild|Work|Intel|Sim|System)$/.test(r.querySelector('.sx-name').textContent)).map(r => [r.dataset.route, r.children[2].textContent]);
-  const words = r => r.subs.map(x => x[1][0] + x[1].slice(1).toLowerCase()).join(', ');
-  check('…with the screens each area registers', JSON.stringify(fromShell) === JSON.stringify(TABLE.map(r => [r.id, words(r)])), JSON.stringify(fromShell));
+  const words = r => r.subs.map(x => (x[1] === 'GPU' ? 'GPU' : x[1][0] + x[1].slice(1).toLowerCase())).join(', '); /* the Cluster is opened from GPU, not from a tab */
+  const tabs = r => (r.id === 'cluster' ? Object.assign({}, r, { subs: r.subs.filter(x => x[0] !== 'cluster') }) : r);
+  check('…with the screens each area registers', JSON.stringify(fromShell) === JSON.stringify(TABLE.map(r => [r.id, words(tabs(r))])), JSON.stringify(fromShell));
   check('Decks is not a room the menu offers', !M.ROOMS.some(r => r.id === 'decks') && !rows().some(r => /^decks(\/|$)/.test(r.dataset.route || '')));
   for (const room of TABLE) {
     await type(room.subs[0][1].toLowerCase());

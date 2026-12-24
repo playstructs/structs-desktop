@@ -257,7 +257,7 @@ pub fn age_for_bits(range: u64, bits: u32) -> Option<u64> {
 
 /// The ages at which a job of `range` first asks for 31, 30, … 4 bits. Kept
 /// per range: there are only as many as there are shields and build types.
-fn bit_ages(range: u64) -> std::sync::Arc<Vec<(u32, u64)>> {
+pub fn bit_ages(range: u64) -> std::sync::Arc<Vec<(u32, u64)>> {
     static KEPT: std::sync::LazyLock<dashmap::DashMap<u64, std::sync::Arc<Vec<(u32, u64)>>>> = std::sync::LazyLock::new(dashmap::DashMap::new);
     if let Some(v) = KEPT.get(&range) {
         return v.clone();

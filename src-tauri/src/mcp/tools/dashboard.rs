@@ -29,12 +29,17 @@ pub async fn execute(
     // All synchronous dashboard rendering happens inside `build_sync`, which
     // owns the RwLockReadGuard and releases it on return. We then await the
     // Guild API enrichments outside any lock — required for Send.
+    let me_now = GAME_STATE.read().ok().and_then(|g| g.player_id.clone()).filter(|p| !p.is_empty());
+    let day = match &me_now {
+        Some(me) => crate::mcp::tools::daily::read(client, me, false).await,
+        None => String::new(),
+    };
     let SyncOutput {
         mut out,
         me,
         owned_planets,
         local_task_count,
-    } = match build_sync(registry, &params) {
+    } = match build_sync(registry, &params, &day) {
         Ok(s) => s,
         Err(content) => return content,
     };
@@ -139,6 +144,7 @@ fn parse_pg_timestamp(s: &str) -> Option<i64> {
 fn build_sync(
     registry: &Arc<TaskRegistry>,
     params: &DashboardParams,
+    day: &str,
 ) -> Result<SyncOutput, Vec<Content>> {
     // Who owns each queued task's object, read from the perception snapshot
     // BEFORE the GAME_STATE guard is taken so the two locks never nest.
@@ -251,6 +257,9 @@ fn build_sync(
                 format!("~{}s", (gs.blocks_until_charge(cost) as f64 * crate::chain_clock::block_secs()).ceil())
             }
         };
+        // The most any struct type asks for the action, or v0.24's own figure
+        // before the types are synced.
+        let cost = |of: fn(&crate::game_state::StructTypeInfo) -> Option<u64>, unread: u64| gs.struct_types.values().filter_map(of).max().unwrap_or(unread);
         // Cheapest attack = lowest primary-weapon charge among your online combat structs.
         let cheapest_attack = gs
             .structs
@@ -268,11 +277,11 @@ fn build_sync(
             "  Charge-gated actions auto-queue: just submit and they broadcast when charge is ready (no need to hand-time).\n",
         );
         out.push_str(&format!(
-            "  Ready → build {} · move {} · mine/refine {} · activate/defend {}",
-            ready(8),
-            ready(8),
-            ready(20),
-            ready(1)
+            "  Ready → build {} · activate {} · defend {} · move the Command Ship {}",
+            ready(cost(|t| t.build_charge, 1)),
+            ready(cost(|t| t.activate_charge, 2)),
+            ready(cost(|t| t.defend_change_charge, 1)),
+            ready(cost(|t| t.move_charge, 3))
         ));
         match cheapest_attack {
             Some(c) => out.push_str(&format!(" · attack(min {}) {}\n", c, ready(c))),
@@ -294,9 +303,10 @@ fn build_sync(
         out.push('\n');
         if stored_ore > 0.0 {
             out.push_str(
-                "  ⚠ Stored ore is vulnerable for the whole refining window (~34h at D=3). A successful raid takes ALL of it — refine promptly.\n",
+                "  ⚠ A raid takes ALL stored ore, and 1 ore needs 6 daily refine steps before it is Alpha. Keep the planet defended until then.\n",
             );
         }
+        out.push_str(day);
 
         // ── Planet & Fleet ──
         out.push('\n');
@@ -359,7 +369,11 @@ fn build_sync(
                         if snap.status == "completed" {
                             format!(" — {} complete!", task_type)
                         } else if snap.status == "waiting" {
-                            format!(" — {} waiting (difficulty too high)", task_type)
+                            if snap.pricing.is_some_and(|p| p.is_daily()) {
+                                format!(" — {} queued", task_type)
+                            } else {
+                                format!(" — {} waiting (its proof gets easier with age)", task_type)
+                            }
                         } else {
                             let hr = if snap.estimated_hashrate > 1000.0 {
                                 format!("{:.0}M h/s", snap.estimated_hashrate / 1000.0)
@@ -436,8 +450,8 @@ fn build_sync(
             for t in &types {
                 let draw = t.passive_draw.map(&fmt_draw).unwrap_or_default();
                 out.push_str(&format!(
-                    "  {:<24} build:{:<6} mine:{:<6} refine:{:<6} draw:{}\n",
-                    t.name, t.build_difficulty, t.ore_mining_difficulty, t.ore_refining_difficulty, draw
+                    "  {:<24} build proof eases over {:<6} blocks  draw:{}\n",
+                    t.name, t.build_difficulty, draw
                 ));
             }
         }

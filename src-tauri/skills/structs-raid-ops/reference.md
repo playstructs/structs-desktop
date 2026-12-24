@@ -22,11 +22,14 @@ it.
 
 - Never-vulnerable raids: 0 successes (0 of 50 before v0.21, 0 of 63 after).
 - Since v0.21: 20 of 24 successful raids were sieges; median 401 ore per
-  success.
+  success (before v0.24's daily steps; a pile now regrows by at most 1 ore every
+  3 days).
 - Raider's Command Ship destroyed → raid over: 53 of 53 on record.
-- `initiated` → `shieldsVulnerable` median 2.1 minutes; the vulnerable → seize
-  lock measured 22 blocks (about 2 minutes). All early defensive wins fired
-  back within about 1.8 minutes; most losses never fired back.
+- Measured when a block took about 5 s: `initiated` → `shieldsVulnerable` took a
+  median of about 24 blocks (about 36 s now), and every early defensive win fired
+  back within about 21 blocks (about 30 s now). Most losses never fired back.
+- From `shieldsVulnerable`, the first block a proof can land follows the shield:
+  18 at 25, 40 at 75, 62 at 125, 101 at 225, 151 at 325.
 - A lone defender needs about 3 blocks per shot; three players firing in
   parallel kill a 6 HP Command Ship in about 3 blocks.
 - Shield does not predict the outcome; it sets how long the proof takes.
@@ -54,7 +57,7 @@ gate, under `min_score`).
 | field | meaning |
 |---|---|
 | `enabled`, `autonomy` (`advise`/`auto`) | on/off; advise plans only |
-| `posture` | `cautious` (min_ore 30, min_score 60, give up after 30 min, raids only windows already open), `opportunist` (default: 5 / 40 / 60, sieges), `aggressive` (1 / 25 / 90, sieges). Posture rewrites `min_ore`/`min_score`/`give_up_after_mins` in one move |
+| `posture` | `cautious` (min_ore 30, min_score 60, give up after 30 min, raids only windows already open), `opportunist` (default: 5 / 40 / 60, sieges), `aggressive` (1 / 25 / 90, sieges). Posture rewrites `min_ore`/`min_score`/`give_up_after_mins` in one move. Since v0.24, 5 ore is at least 15 days of a target's mining and 30 is at least 90 |
 | `max_concurrent_raids` | default 2 |
 | `target_cooldown_mins` | default 120; a failed attempt doubles that planet's cooldown (capped), a seize resets it |
 | `w_ore`, `w_opening`, `w_weakness`, `w_grudge` | scoring weights, default 1 / 1 / 0.6 / 0.6 (`w_grudge` weights Rivals) |

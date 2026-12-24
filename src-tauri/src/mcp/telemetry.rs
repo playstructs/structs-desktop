@@ -1678,6 +1678,29 @@ fn pow_recent_from(conn: &Connection, limit: usize) -> Result<Value, String> {
     Ok(json!(out))
 }
 
+/// The solves that ended after `since` (ms) on the engine that made the newest
+/// one, for [`crate::hasher::tuner::throughput`].
+pub fn solves_since(since: f64) -> Result<Vec<crate::hasher::tuner::Solve>, String> {
+    let conn = open_read()?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT ts_ms, duration_ms, iterations, hashrate FROM pow_solves WHERE ts_ms >= ?1 AND iterations > 0 AND hashrate > 0
+             AND engine = (SELECT engine FROM pow_solves ORDER BY ts_ms DESC LIMIT 1)",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([since], |r| {
+            Ok(crate::hasher::tuner::Solve {
+                end_ms: r.get(0)?,
+                ran_ms: r.get(1)?,
+                hashes: r.get::<_, i64>(2)? as f64,
+                own_rate: r.get::<_, f64>(3)? * 1000.0,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
+}
+
 /// Per-engine PoW solve statistics over a window (count, median/p90 duration,
 /// median difficulty, estimated sustained hashrate).
 pub fn pow_stats(window_ms: f64) -> Result<Value, String> {

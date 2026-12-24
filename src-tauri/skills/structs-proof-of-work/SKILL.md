@@ -75,9 +75,13 @@ See `structs-raid-ops`.
   `structs_action mine/refine/build/raid`, which start the proof for you.
 - `{command:"stop", task_id}`: cancel one task.
 - `{command:"config"}` reads the engine; with values it changes it:
-  `engine:"auto"|"cpu"|"gpu"`, `difficulty_start` (1 to 64: the bar a build or
-  raid waits for before grinding; lower waits longer for an easier proof),
-  `max_concurrent` (1 to 64), `auto_tune` (adaptive tuner).
+  `engine:"auto"|"cpu"|"gpu"`, `difficulty_start` (1 to 7: the bar a build or
+  raid waits for before grinding; it opens at 7, and lower waits longer for an
+  easier proof),
+  `max_concurrent` (1 to 64), `auto_tune` (adaptive tuner), `first:["RAID", …]`
+  (which kinds a free worker takes first; the rest go cheapest first).
+  `paused:true` stops grinding and keeps every proof where it is; prefer it to
+  `enabled:false`, but a pause past 00:00 UTC still costs the day's steps.
   `enabled:false` cancels every running task and needs `confirm:true`; change
   engine settings only when the player asked.
 - `structs_system {command:"pow"}`: solve stats per engine.
@@ -90,7 +94,7 @@ those actions or `complete_build`, `structs_hash start`, `structs_players raid`,
 and `structs_sequence`) return a task instead of a blocking reply:
 
 - Its status message shows what is happening now, for example
-  "Building 5-1386: 41% · difficulty 7 · ETA 2h 10m on GPU".
+  "BUILD 5-1386: 41.0% · difficulty 7 · ETA 5m · 210M h/s".
 - Read the task's status rather than polling `structs_hash progress`.
 - **Cancelling the task stops the proof.** Cancelling is cooperative: a
   transaction already signed still lands, and the task ends with what really
@@ -107,7 +111,9 @@ Another player can submit your proofs, and you theirs:
 
 - The chain has four grantable bits: hash build, hash mine, hash refine, hash
   raid (together PermHashAll = 15,728,640). A grant lets a helper finish your
-  proofs and nothing else: no tokens, no structs, no account.
+  proofs and nothing else: no tokens, no structs, no account. For a mine or
+  refine step that is only the hashing and the submitting: you, or your harvest
+  loop, must switch the rig on first, every day.
 - Grant on your player object to one helper, or guild-wide by rank (rank is the
   worst rank allowed; 0 means unset).
 - Every completion emits a receipt naming who did the work and at what
@@ -118,11 +124,11 @@ Another player can submit your proofs, and you theirs:
   rejected.
 - The **Cluster** runs this: the `crew` block of the standing orders
   (`structs_policy {command:"orders", config:{action:"show"}}`) and two
-  Industry Orders, Cluster work (the hashing) and Cluster sign (submitting
+  Orders, Cluster work (the hashing) and Cluster sign (submitting
   the completions). Members are **in sync** (Synchronized) or
   not; a hash ask in a guild rally is answered by being in sync.
 - **Cluster priority.** A guild member whose on-chain rank meets the guild's
-  ladder can direct the Cluster (Guilds & Galaxy › Guild command › Direct ▸):
+  ladder can direct the Cluster (the Console's Guild room, Direct ▸):
   a member's own mine or refine goes first from the next rendezvous, ahead
   of pay. The app reads the priority on its own; `structs_comms {command:"guild"}`
   shows it.

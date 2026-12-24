@@ -281,8 +281,8 @@ check('a refused route edit is shown', /RULE CHANGED ELSEWHERE/.test(text(w)));
 // engine: set in Work, the old doors land there
 w = await boot({ ...opts, hash: '#settings/settings' });
 await settle(w, 120);
-check('the engine reading links to Work', find(w, 'CHANGE', [...ws(w).querySelectorAll('.sx-sec')].find(n => /^HASH ENGINE/.test(n.textContent))).getAttribute('href') === '#cluster/engine');
-for (const old of ['#settings/engine', '#settings/settings/engine']) { await go(w, '#settings'); await go(w, old); check('the old engine route ' + old + ' lands on Work\'s engine', w.location.hash === '#cluster/engine'); }
+check('the engine reading links to Work', find(w, 'CHANGE', [...ws(w).querySelectorAll('.sx-sec')].find(n => /^HASH ENGINE/.test(n.textContent))).getAttribute('href') === '#cluster/gpu');
+for (const old of ['#settings/engine', '#settings/settings/engine']) { await go(w, '#settings'); await go(w, old); check('the old engine route ' + old + ' lands on Work\'s engine', w.location.hash === '#cluster/gpu'); }
 
 // status: a log bundle
 w = await boot({ ...opts, hash: '#settings/status' });

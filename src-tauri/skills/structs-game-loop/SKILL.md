@@ -19,9 +19,9 @@ verified, then a short report.
    request, a rally, a War plan to adopt.
 2. **ASSESS** each dimension:
    - Power: load vs capacity, margin, risk of going offline.
-   - Economy: ore pipeline (mining, refining, Alpha), idle extractors or
-     refineries, planet ore remaining.
-   - Military: fleet on station or away, Command Ship online, struct health,
+   - Economy: today's mine and refine steps (done, or still to do before 00:00
+     UTC), the runs they belong to, stored ore, planet ore remaining.
+   - Fleet: it is on station or away, Command Ship online, struct health,
      threats (`structs_events {threats_only:true}`).
    - Operations: running proofs and ETAs, queued builds, charge.
    For a deep review with risk ratings, follow [assessment.md](assessment.md).
@@ -39,19 +39,23 @@ verified, then a short report.
 
 Priority order when several things need doing: a live raid on us (see
 `structs-raid-ops`) > Command Ship down or offline > power about to go
-offline > idle economy > expansion.
+offline > a mine or refine step that would miss the day > idle economy >
+expansion.
 
 ## Where the player sees it
 
-The Command window has five rooms. Name them when you tell the player where
-to look:
+The Console has these rooms. Name them when you tell the player where to look:
 
 | room | holds |
 |---|---|
-| **Now** | Needs you, the day so far, live raids, Since you left, the Log |
-| **Industry** | Flow · Harvest · Alpha · Power · Market · Workforce, the Industry Orders, Cluster, History |
-| **Military** | Readiness · Record · Targets · Raids · Force · Rivals & allies · Doctrine, the Military Orders |
-| **Guilds & Galaxy** | Your guilds (Guild command for the guild you serve in) · Diplomacy · Galaxy · Telemetry |
+| **Command** | Now (needs you, the map, live raids, the day) · Since you left |
+| **Armada** | Field (every virtual player) · Orders · Settings · Behaviours |
+| **War** | Targets · Fights |
+| **Energy** | the power grid, the market and what the player sells |
+| **Assets** | what the player holds, and its History |
+| **Guild** | the player's guilds, their people, power and diplomacy |
+| **Work** | Proofs (today's mine and refine steps) · GPU · Running, and the Cluster |
+| **Intel** | the galaxy, other players and telemetry |
 | **System** | Health (the verdict and its parts) · Signing · Settings |
 
 Words the player reads: ore is **seized** in a raid (the game's word for it); the
@@ -76,16 +80,16 @@ server does not stop to ask the player; act on the player's goals.
 
 Prefer a standing order over repeating the same action every tick:
 
-- The standing work is 14 **Orders** in three rooms: Industry (Harvest,
-  Build, Infuse, Sweep, Replicate, Cluster work, Cluster sign), Military
-  (Defend, Response, Raid, Patrol, Rebuild losses) and System (Delegation,
-  Damage control). `structs_policy {command:"orders", config:{action:"status"}}`
+- The standing work is 14 **Orders**: Harvest, Build, Infuse, Sweep,
+  Replicate, Cluster work, Cluster sign, Defend, Response, Raid, Patrol, Rebuild
+  losses, Delegation and Damage control. `structs_policy {command:"orders", config:{action:"status"}}`
   reads each one's state (running · holding · blocked by ‹what›).
 - Economy loops (harvest, build, infuse, sweep, replication) live in one
   versioned document: `structs_policy {command:"orders", config:{action:"show"}}`.
   Change it with `{action:"check", document}` then `{action:"apply", document}`.
-  `{action:"hold", scope:"stand_down"}` holds the six Orders that spend
-  charge; `{action:"halt"}` holds every Order, combat included;
+  `{action:"hold", scope:"stand_down"}` holds six Orders (Defend,
+  Response, Raid, Patrol, Build, Rebuild losses) so their charge is yours to
+  spend; Harvest keeps running, at 2 charge a step. `{action:"halt"}` holds every Order, combat included;
   `{action:"resume"}` releases them.
 - Combat rules of engagement live in `structs_doctrine`
   (`{command:"show"}`, `{command:"tick"}` for the next move within the
@@ -110,7 +114,8 @@ recent failures and `{command:"logs", component:"…"}` for detail. Use
 
 - One charged action per player per block, and at most 5 free transactions per
   address per block. Space actions about a block apart.
-- Charge regenerates about 1 per block. A weapon costs 3 or 5; a build costs 1.
+- Charge regenerates about 1 per block. A weapon costs 3 or 5, switching a
+  struct on 2, a build 1.
 - Completing a proof costs no charge.
 - A timed-out signing call may still have landed: re-read the balance or
   state before retrying.

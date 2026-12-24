@@ -30,8 +30,8 @@ export async function bootWindow({ hash = '#comms', search = '', fixtures = ['me
 // shell keeps its plain frame, as the Messages, map and menu windows do.
 const at = f => 'frontend/console/rooms/' + f + '.js', FRAME = ['frontend/sref.js', 'frontend/battle-art.js'].concat(['live', 'paint', 'frame'].map(at));
 // 'war' brings the frame, Command, Since You Left, War and the two-panel player and planet pages.
-const WAR = ['field', 'odds', 'command', 'away', 'war', 'page'].map(at), ARMADA = ['armada', 'orders', 'behaviours', 'kept'].map(at),
-  framed = rooms => ['command', 'war', 'armada'].some(r => rooms.includes(r));
+const WAR = ['field', 'odds', 'command', 'away', 'war', 'page'].map(at), ARMADA = ['armada', 'orders', 'behaviours', 'kept'].map(at), WORK = ['cluster', 'work'].map(at),
+  framed = rooms => ['command', 'war', 'armada', 'work'].some(r => rooms.includes(r));
 // merged: true loads every fixture file the way the merged browser page does (_merge.js: the room on screen answers).
 export async function boot({ hash = '#armada', rooms = [], fixtures = [], fix = {}, extra = [], merged = false, pre = '' } = {}) {
   const dom = new JSDOM('<!doctype html><body class="sui-theme-player"><div id="sx-root"></div></body>', { url: 'https://app.test/console/index.html' + hash, runScripts: 'outside-only', pretendToBeVisual: true });
@@ -42,7 +42,7 @@ export async function boot({ hash = '#armada', rooms = [], fixtures = [], fix = 
   for (const f of fixtures) { if (merged) w.__FIXTURE__(f); w.eval(read('scripts/console-fixtures/' + f + '.js')); }
   if (merged) w.__FIXTURE__('');
   Object.assign(w.__FIX__, fix);
-  for (const f of ['frontend/units.js', 'frontend/console/assignment-rules.js', 'frontend/console/services.js', 'frontend/console/kit.js', 'frontend/console/awards.js', 'frontend/console/menu.js', ...(framed(rooms) ? FRAME : []), 'frontend/console/shell.js', 'frontend/console/invites.js', 'frontend/console/energy-grid.js', 'frontend/console/energy-power.js', 'frontend/console/access.js', ...(framed(rooms) ? [at('parts')] : []), ...rooms.flatMap(r => (r === 'messages' ? CHAT : r === 'stand' ? ['scripts/harness-tests/_stand.js'] : r === 'armada' ? ARMADA : r === 'war' ? WAR : r === 'command' ? (rooms.includes('war') ? [] : [at('command')]) : ['frontend/console/room-' + r + '.js'])), ...extra]) w.eval(read(f));
+  for (const f of ['frontend/units.js', 'frontend/console/assignment-rules.js', 'frontend/console/services.js', 'frontend/console/kit.js', 'frontend/console/awards.js', 'frontend/console/menu.js', ...(framed(rooms) ? FRAME : []), 'frontend/console/shell.js', 'frontend/console/invites.js', 'frontend/console/energy-grid.js', 'frontend/console/energy-power.js', 'frontend/console/access.js', ...(framed(rooms) ? [at('parts')] : []), ...rooms.flatMap(r => (r === 'messages' ? CHAT : r === 'stand' ? ['scripts/harness-tests/_stand.js'] : r === 'armada' ? ARMADA : r === 'work' ? WORK : r === 'war' ? WAR : r === 'command' ? (rooms.includes('war') ? [] : [at('command')]) : ['frontend/console/room-' + r + '.js'])), ...extra]) w.eval(read(f));
   w.document.dispatchEvent(new w.Event('DOMContentLoaded'));
   await settle(w, 60);
   return w;

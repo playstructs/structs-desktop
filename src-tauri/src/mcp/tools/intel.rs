@@ -94,7 +94,14 @@ pub async fn execute(
         "ruleset" => query_ruleset(&params.args),
         "simulate" => query_simulate(client, &params.args).await,
         "what_can_i_build" => query_buildable(),
-        "economy_status" => query_economy(registry),
+        "economy_status" => {
+            let me = GAME_STATE.read().ok().and_then(|g| g.player_id.clone()).filter(|p| !p.is_empty());
+            let day = match me {
+                Some(me) => crate::mcp::tools::daily::read(client, &me, false).await,
+                None => String::new(),
+            };
+            query_economy(registry, &day)
+        }
         "plan_timeline" => query_timeline(registry, &params.args),
         "forecast" => vec![Content::text(crate::mirror::report::intel(client, &params.args).await)],
         "preview" => vec![Content::text(crate::mirror::report::preview_intel(&params.args))],
@@ -1293,10 +1300,11 @@ fn query_buildable() -> Vec<Content> {
         format_power(available_power)
     ));
 
-    if charge < 8 {
-        let blocks = gs.blocks_until_charge(8);
+    let need = gs.struct_types.values().filter_map(|t| t.build_charge).max().unwrap_or(1);
+    if charge < need {
+        let blocks = gs.blocks_until_charge(need);
         out.push_str(&format!(
-            "Need 8 charge to build — ready in ~{}s ({} blocks)\n\n",
+            "Need {need} charge to build — ready in ~{}s ({} blocks)\n\n",
             (blocks as f64 * crate::chain_clock::block_secs()).ceil(),
             blocks
         ));
@@ -1346,7 +1354,7 @@ fn query_buildable() -> Vec<Content> {
         } else {
             let warning = if utilization > 80.0 { " ⚠ high util" } else { "" };
             buildable.push(format!(
-                "  {:<24} draw: {:<8} difficulty: {:<6}{}{}\n",
+                "  {:<24} draw: {:<8} proof eases over {:<6} blocks{}{}\n",
                 t.name, power_str, t.build_difficulty, util_str, warning
             ));
         }
@@ -1513,7 +1521,7 @@ async fn query_power_forecast(client: &CosmosClient, args: &Value) -> Vec<Conten
     vec![Content::text(out)]
 }
 
-fn query_economy(registry: &Arc<TaskRegistry>) -> Vec<Content> {
+fn query_economy(registry: &Arc<TaskRegistry>, day: &str) -> Vec<Content> {
     let gs = GAME_STATE.read().unwrap();
 
     let mut out = String::new();
@@ -1526,7 +1534,7 @@ fn query_economy(registry: &Arc<TaskRegistry>) -> Vec<Content> {
     let stored_ore = gs.stored_ore.unwrap_or(0.0);
     if stored_ore > 0.0 {
         out.push_str(&format!(
-            "Stored Ore: {} (RAIDABLE — refine ASAP!)\n",
+            "Stored Ore: {} (raidable until refined: 1 ore takes 6 daily refine steps)\n",
             format_ore(stored_ore)
         ));
     }
@@ -1538,8 +1546,10 @@ fn query_economy(registry: &Arc<TaskRegistry>) -> Vec<Content> {
         }
     }
 
-    // Mining/refining structs
+    // Mining/refining structs. A rig is on only while its daily step is open,
+    // so "switched off" is its normal state.
     out.push('\n');
+    out.push_str(day);
     let extractors: Vec<_> = gs.structs.iter()
         .filter(|(_, s)| {
             gs.struct_types.get(&s.struct_type_id.to_string())
@@ -1559,14 +1569,14 @@ fn query_economy(registry: &Arc<TaskRegistry>) -> Vec<Content> {
     out.push_str(&format!("Ore Extractors: {}\n", extractors.len()));
     for (id, s) in &extractors {
         let has_task = registry.tasks.get(*id).is_some();
-        let status = if has_task { "mining" } else if s.status & 4 != 0 { "idle" } else { "offline" };
+        let status = if has_task { "proving today's step" } else if s.status & 4 != 0 { "on, no proof running" } else { "switched off" };
         out.push_str(&format!("  {} — {}\n", id, status));
     }
 
     out.push_str(&format!("Ore Refineries: {}\n", refineries.len()));
     for (id, s) in &refineries {
         let has_task = registry.tasks.get(*id).is_some();
-        let status = if has_task { "refining" } else if s.status & 4 != 0 { "idle" } else { "offline" };
+        let status = if has_task { "proving today's step" } else if s.status & 4 != 0 { "on, no proof running" } else { "switched off" };
         out.push_str(&format!("  {} — {}\n", id, status));
     }
 
@@ -2544,64 +2554,70 @@ async fn query_is_active(client: &CosmosClient, args: &Value) -> Vec<Content> {
     }
 }
 
+/// One offer as a renter reads it: what it costs, in what steps, who may rent.
+/// Pure. `blocks_per_day` prices a day at the chain's measured pace.
+fn market_line(p: &Value, blocks_per_day: f64) -> String {
+    use crate::mcp::tools::format::format_power;
+    let s = |k: &str| p.get(k).and_then(|v| v.as_str()).unwrap_or("");
+    let n = |v: Option<&Value>| v.map(|v| match v { Value::String(s) => s.parse().unwrap_or(0.0), v => v.as_f64().unwrap_or(0.0) }).unwrap_or(0.0);
+    let per = crate::mcp::providers::rate_capacity(p);
+    let denom = p.pointer("/rate/denom").and_then(|v| v.as_str()).unwrap_or("ualpha");
+    let day_kw = n(p.pointer("/rate/amount")) / per as f64 * 1e6 * blocks_per_day;
+    let price = if denom == "ualpha" { crate::mcp::tools::format::format_alpha(day_kw) } else { format!("{day_kw:.0} {denom}") };
+    let access = match s("accessPolicy") {
+        "openMarket" => "anyone may rent",
+        "guildMarket" => "only whom its owner let in",
+        "closedMarket" => "takes nobody new",
+        other => other,
+    };
+    let days = |k: &str| n(p.get(k)) / blocks_per_day.max(1.0);
+    format!(
+        "  {} by {} — {price} per kW a day · steps of {} · {} to {} · {:.2} to {:.1} days · {access}\n",
+        s("id"), s("owner"), format_power(per as f64), format_power(n(p.get("capacityMinimum"))), format_power(n(p.get("capacityMaximum"))), days("durationMinimum"), days("durationMaximum")
+    )
+}
+
+/// What one mW costs a block in the offer's own coin, for ranking. Pure.
+fn unit_price(p: &Value) -> f64 {
+    let rate = p.pointer("/rate/amount").and_then(|v| v.as_str().and_then(|s| s.parse().ok()).or_else(|| v.as_f64())).unwrap_or(f64::MAX);
+    rate / crate::mcp::providers::rate_capacity(p) as f64
+}
+
 /// 3d — `intel.market`
 ///
-/// Args: `{ denom?: string }`.
-/// Aggregates providers + recent agreements into a "power-rental market" view.
+/// Args: `{ denom?: string, limit?: number = 15 }`.
+/// Every offer on the chain that takes new renters, cheapest first in each coin.
 async fn query_market(client: &CosmosClient, args: &Value) -> Vec<Content> {
-    let denom = args.get("denom").and_then(|v| v.as_str());
-
-    // The guild keeps rows for providers and agreements the chain has closed.
-    let live_ids = |rows: Vec<Value>| -> std::collections::HashSet<String> {
-        rows.iter().filter_map(|r| r.get("id").and_then(|v| v.as_str()).map(String::from)).collect()
+    let denom = args.get("denom").and_then(|v| v.as_str()).filter(|d| !d.is_empty());
+    let limit = args.get("limit").and_then(|v| v.as_u64()).unwrap_or(15).clamp(1, 100) as usize;
+    // The chain's own rows: the guild keeps offers the chain has closed.
+    let rows = match client.infra_list("provider", "Provider").await {
+        Ok(rows) => rows,
+        Err(e) => return crate::mcp::handler::fail(format!("market: the offers could not be read: {e}")),
     };
-    let live_providers = client.infra_list("provider", "Provider").await.ok().map(live_ids);
-    let live_agreements = client.infra_list("agreement", "Agreement").await.ok().map(live_ids);
-    let is_live = |set: &Option<std::collections::HashSet<String>>, row: &Value| match (set, row.get("id").and_then(|v| v.as_str())) {
-        (Some(s), Some(id)) => s.contains(id),
-        _ => true, // could not check
-    };
+    let coin = |p: &Value| p.pointer("/rate/denom").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let (shut, mut open): (Vec<Value>, Vec<Value>) = rows
+        .into_iter()
+        .filter(|p| denom.is_none_or(|d| coin(p) == d))
+        .partition(|p| crate::mcp::providers::takes_no_business(p).is_some() || p.get("accessPolicy").and_then(|v| v.as_str()) == Some("closedMarket"));
+    // Alpha first, then each guild's token: prices in two coins do not compare.
+    open.sort_by(|a, b| (coin(a) != "ualpha", coin(a)).cmp(&(coin(b) != "ualpha", coin(b))).then(unit_price(a).total_cmp(&unit_price(b))));
 
-    let providers_res = match denom {
-        Some(d) => client.guild.provider_by_denom(d, 1).await,
-        None => client.guild.provider_all(1).await,
-    };
-
-    let agreements_res = client.guild.agreement_all(1).await;
-
-    let mut out = String::new();
-    let header = if let Some(d) = denom {
-        format!("Market view — denom {}\n", d)
-    } else {
-        "Market view — all denoms\n".to_string()
-    };
-    out.push_str(&header);
-
-    match providers_res {
-        Ok(page) => {
-            let open: Vec<&Value> = page.items.iter().filter(|p| is_live(&live_providers, p)).collect();
-            out.push_str(&format!("Providers offering capacity: {}\n", open.len()));
-            for p in open.into_iter().take(5) {
-                let owner = p.get("owner").and_then(|v| v.as_str()).unwrap_or("?");
-                let cap = p.get("capacity_maximum").and_then(|v| v.as_str()).unwrap_or("?");
-                out.push_str(&format!("  {} — cap_max {}\n", owner, cap));
-            }
-        }
-        Err(e) => out.push_str(&format!("Providers: unavailable ({})\n", e)),
+    let mut out = format!("Power for rent{} — {} offers taking renters", denom.map(|d| format!(" in {d}")).unwrap_or_default(), open.len());
+    if !shut.is_empty() {
+        out.push_str(&format!(" ({} more are closed, closing or on hold)", shut.len()));
     }
-
-    if let Ok(ag) = agreements_res {
-        let recent: Vec<_> = ag.items.iter().filter(|a| is_live(&live_agreements, a)).take(5).collect();
-        if !recent.is_empty() {
-            out.push_str(&format!("\nRecent agreements: {}\n", recent.len()));
-            for a in recent {
-                let id = a.get("id").and_then(|v| v.as_str()).unwrap_or("?");
-                let prov = a.get("provider_id").and_then(|v| v.as_str()).unwrap_or("?");
-                out.push_str(&format!("  {} (provider {})\n", id, prov));
-            }
-        }
+    out.push('\n');
+    let per_day = crate::chain_clock::blocks_per_day();
+    for p in open.iter().take(limit) {
+        out.push_str(&market_line(p, per_day));
     }
-
+    if open.len() > limit {
+        out.push_str(&format!("  … {} more: pass limit\n", open.len() - limit));
+    }
+    if !open.is_empty() {
+        out.push_str("Rent a whole number of an offer's steps: structs_action agreement {op:\"open\", provider_id, power_mw, blocks} (a preview until confirm:true).\n");
+    }
     vec![Content::text(out)]
 }
 
@@ -2934,7 +2950,7 @@ fn id_kind(id: &str) -> Option<crate::mcp::types::ObjectKind> {
 fn kind_for_type(entity_type: &str) -> Option<crate::mcp::types::ObjectKind> {
     use crate::mcp::types::ObjectKind as K;
     Some(match entity_type {
-        "player" => K::Player,
+        "player" | "production" => K::Player,
         "planet" => K::Planet,
         "struct" => K::Struct,
         "fleet" => K::Fleet,

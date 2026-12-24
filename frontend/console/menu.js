@@ -30,7 +30,7 @@
     { id: 'energy', label: 'ENERGY', subs: [['power', 'POWER'], ['outlook', 'OUTLOOK'], ['allocations', 'ALLOCATIONS'], ['stations', 'STATIONS'], ['market', 'MARKET'], ['offers', 'OFFERS']] },
     { id: 'assets', label: 'ASSETS', subs: [['holdings', 'HOLDINGS'], ['ore', 'ORE'], ['send', 'SEND'], ['sweep', 'SWEEP'], ['history', 'HISTORY']] },
     { id: 'guild', label: 'GUILD', subs: [['command', 'COMMAND'], ['members', 'MEMBERS'], ['access', 'ACCESS'], ['token', 'TOKEN'], ['diplomacy', 'DIPLOMACY'], ['inbox', 'INBOX']] },
-    { id: 'cluster', label: 'WORK', subs: [['queue', 'QUEUE'], ['cluster', 'CLUSTER'], ['engine', 'ENGINE']] },
+    { id: 'cluster', label: 'WORK', subs: [['proofs', 'PROOFS'], ['gpu', 'GPU'], ['running', 'RUNNING'], ['cluster', 'CLUSTER']] },
     { id: 'lab', label: 'INTEL', subs: [['stats', 'STATS'], ['telemetry', 'TELEMETRY'], ['grass', 'GRASS'], ['history', 'HISTORY']] },
     { id: 'sim', label: 'SIM', subs: [['challenges', 'CHALLENGES'], ['record', 'RECORD']] },
     { id: 'settings', label: 'SYSTEM', subs: [['status', 'STATUS'], ['settings', 'SETTINGS'], ['sound', 'SOUND'], ['accounts', 'ACCOUNTS']] },
@@ -38,7 +38,7 @@
   const MESSAGES = [['inbox', 'INBOX'], ['people', 'PEOPLE'], ['search', 'SEARCH'], ['identity', 'IDENTITY']];
 
   const said = v => (typeof v === 'string' && v.trim() ? v.trim() : '');
-  const title = label => label[0] + label.slice(1).toLowerCase();
+  const title = label => (label === 'GPU' ? label : label[0] + label.slice(1).toLowerCase());
   /* What an area holds is said from the screens it really has, never from a description that can go stale. */
   const holds = room => (room.subs || []).map(x => title(x[1])).join(', ');
   const enc = encodeURIComponent;
@@ -159,9 +159,9 @@
     { name: 'Fire', desc: 'Your planet\'s map ▸ a struct ▸ Fire', route: 'armada/field', planet: 'map', keys: 'shoot attack weapon', own: true },
     { name: 'Build', desc: 'Your planet\'s map ▸ an empty slot ▸ Build', route: 'armada/field', planet: 'map', keys: 'construct new struct', own: true },
     { name: 'Cancel a build', desc: 'Your planet ▸ a struct ▸ Cancel build', route: 'lab/dossier', planet: 'page', keys: 'cancel build stop building', own: true },
-    { name: 'Finish a build', desc: 'Work ▸ Queue ▸ its proof', route: 'cluster/queue', keys: 'finish build complete proof', own: true },
-    { name: 'Mine', desc: 'Work ▸ Queue ▸ its proof', route: 'cluster/queue', keys: 'mining ore harvest proof', own: true },
-    { name: 'Refine', desc: 'Work ▸ Queue ▸ its proof', route: 'cluster/queue', keys: 'refining harvest proof', own: true },
+    { name: 'Finish a build', desc: 'Work ▸ Running', route: 'cluster/running', keys: 'finish build complete proof', own: true },
+    { name: 'Mine', desc: 'Work ▸ Proofs', route: 'cluster/proofs', keys: 'mining ore harvest proof', own: true },
+    { name: 'Refine', desc: 'Work ▸ Proofs', route: 'cluster/proofs', keys: 'refining harvest proof', own: true },
     { name: 'Power on a struct', desc: 'Your planet ▸ a struct ▸ Power on', route: 'lab/dossier', planet: 'page', keys: 'activate online switch on', own: true },
     { name: 'Power off a struct', desc: 'Your planet ▸ a struct ▸ Power off', route: 'lab/dossier', planet: 'page', keys: 'deactivate offline switch off', own: true },
     { name: 'Power off several', desc: 'Your planet ▸ Power off several · up to 65', route: 'lab/dossier', planet: 'page', keys: 'deactivate shed batch many all down', own: true },

@@ -189,8 +189,9 @@ fn day_of_rows(out: &mut Value) {
         "ends_ms": crate::hasher::types::now_millis() + production::secs_left() * 1000.0,
         "today": today,
         "count": auto_harvest::today_now(),
-        "rate_hps": crate::hasher::tuner::measured_rate(),
+        "rate_hps": crate::hasher::tuner::engine_rate(),
         "hashing": crate::hasher::hash_enabled() && !crate::hasher::pause::paused(),
+        "off": !crate::hasher::hash_enabled(),
         "before": before,
     });
 }
@@ -704,6 +705,77 @@ pub async fn mcp_work(registry: tauri::State<'_, Arc<TaskRegistry>>, proof_tasks
     mcp_work_impl(registry.inner()).await
 }
 
+/// What a proof still asks for. `work`: hashes it costs on average now.
+/// `by_secs`: seconds from now by which it lands half the time and nine times
+/// in ten, for one being ground (`null` before its speed is known). `opens` and
+/// `eases` are heights: where the chain first takes it, and where a build's or
+/// raid's price next halves, as `[height, hashes]`, ahead of now only. A daily
+/// step has `step` and the second its day ends (`deadline`). Pure but for the
+/// kept curve.
+fn ahead_of(s: &crate::hasher::types::TaskStateSnapshot, block_ms: f64) -> Value {
+    use crate::hasher::{job::Pricing, work};
+    const QS: [f64; 2] = [0.5, 0.9];
+    let Some(pricing) = s.pricing else { return json!({}) };
+    let height = s.block_start + s.age();
+    let work = pricing.expected_hashes(s.block_start, height);
+    let per_ms = if s.status == "running" { s.estimated_hashrate } else { 0.0 };
+    let by = |secs: Vec<Option<f64>>| (per_ms > 0.0 && !s.result_exists).then_some(secs);
+    let (by_secs, eases) = match pricing {
+        Pricing::Daily { .. } => (by(QS.iter().map(|q| Some(-(1.0 - q).ln() * work / per_ms / 1000.0).filter(|v| v.is_finite())).collect()), None),
+        Pricing::Timed { range } => {
+            let at = work::landing_heights(range, s.block_start, height, per_ms * block_ms, &QS);
+            let secs = at.into_iter().map(|h| h.map(|h| h.saturating_sub(height) as f64 * block_ms / 1000.0)).collect();
+            let eases: Vec<(u64, u64)> = work::bit_ages(range).iter().map(|(b, a)| (s.block_start + a, 1u64 << b)).filter(|(h, _)| *h > height).collect();
+            (by(secs), Some(eases))
+        }
+    };
+    json!({
+        "work": Some(work).filter(|w| w.is_finite()), "by_secs": by_secs, "eases": eases, "height": height,
+        "opens": s.first_legal_height.as_deref().and_then(|h| h.parse::<u64>().ok()), "step": s.step,
+        "deadline": s.deadline.as_deref().and_then(|d| d.parse::<u64>().ok()), "blocker": s.submission_blocker,
+    })
+}
+
+#[cfg(test)]
+mod ahead_tests {
+    use super::*;
+    use crate::hasher::types::{fixtures, TaskHandle};
+    use crate::hasher::work;
+    use crate::mcp::types::TaskType;
+
+    /// A proof as it stands `age` blocks in, ground at `per_ms` hashes a ms.
+    fn at(params: crate::hasher::types::TaskParams, age: u64, per_ms: f64) -> Value {
+        let mut s = TaskHandle::new(params).unwrap().snapshot();
+        s.block_current_estimated = s.block_start + age;
+        s.estimated_hashrate = per_ms;
+        s.status = if per_ms > 0.0 { "running" } else { "waiting" }.into();
+        ahead_of(&s, 1_500.0)
+    }
+
+    #[test]
+    fn a_step_costs_the_same_all_day() {
+        let (a, b) = (at(fixtures::daily("5-1", 1_000), 3, 100_000.0), at(fixtures::daily("5-1", 1_000), 9_000, 100_000.0));
+        assert_eq!(a["work"], b["work"]);
+        assert!((a["work"].as_f64().unwrap() / work::PRODUCTION_WORK as f64 - 1.0).abs() < 1e-3);
+        // 600M at 100M a second: half land by 4.2 s, nine in ten by 13.8 s.
+        assert!((a["by_secs"][0].as_f64().unwrap() - 4.16).abs() < 0.05, "{a}");
+        assert!((a["by_secs"][1].as_f64().unwrap() - 13.8).abs() < 0.1, "{a}");
+        assert_eq!((a["step"].as_u64(), a["eases"].is_null()), (Some(1), true));
+    }
+
+    #[test]
+    fn a_build_says_when_it_opens_and_gets_cheaper() {
+        let v = at(fixtures::timed(TaskType::Build, "5-2", 1_000, 720), 10, 0.0);
+        assert!(v["by_secs"].is_null(), "no speed, no guess");
+        let e = v["eases"].as_array().unwrap();
+        assert_eq!(e[0][0], v["opens"], "the first price is the one it opens at");
+        assert!(e.windows(2).all(|w| w[0][0].as_u64() < w[1][0].as_u64() && w[0][1].as_u64() > w[1][1].as_u64()));
+        let late = at(fixtures::timed(TaskType::Build, "5-2", 1_000, 720), 900, 1.0);
+        assert!(late["eases"].as_array().unwrap().is_empty(), "as easy as it gets");
+        assert!(late["by_secs"][0].as_f64().is_some());
+    }
+}
+
 pub(crate) fn proof_queue(registry: &TaskRegistry) -> Value {
     let mut tasks: Vec<Value> = Vec::new();
     let mut running = 0usize;
@@ -721,6 +793,9 @@ pub(crate) fn proof_queue(registry: &TaskRegistry) -> Value {
         task["run_id"] = json!(entry.value().run_id.to_string());
         task["target_id"] = json!(snap.target_id);
         task["state_since_ms"] = json!(snap.last_status_change_time);
+        if let (Some(t), Some(ahead)) = (task.as_object_mut(), ahead_of(&snap, crate::chain_clock::block_ms()).as_object()) {
+            t.extend(ahead.clone());
+        }
         tasks.push(task);
     }
     // Running first, then waiting, then done; each group by ETA-ish order.

@@ -89,6 +89,10 @@ pub async fn execute(
         "found_guild" => action_found_guild(app_handle, &params.args).await,
         "guild" => action_guild(app_handle, &params.args).await,
         "provider" => action_provider(app_handle, &params.args).await,
+        "agreement" => match crate::mcp::tools::agreements::agreement(app_handle, &params.args).await {
+            Ok(v) => vec![Content::text(serde_json::to_string_pretty(&v).unwrap_or_default())],
+            Err(e) => crate::mcp::handler::fail(format!("agreement failed: {}", translate_error(&e))),
+        },
         "substation" => action_substation(app_handle, &params.args).await,
         "treasury" => action_treasury(app_handle, &params.args).await,
         "founder" => match crate::mcp::founders::op(&params.args).await {
@@ -96,7 +100,7 @@ pub async fn execute(
             Err(e) => crate::mcp::handler::fail(format!("founder failed: {e}")),
         },
         other => vec![Content::text(format!(
-            "Unknown action '{}'. Available: explore, mine, refine, build, activate, deactivate, attack, defend, move_fleet, transfer, deploy, raid, update_primary_reactor, rank_quote, rank_purchase, found_guild, founder, guild, treasury, provider, substation, resync",
+            "Unknown action '{}'. Available: explore, mine, refine, build, activate, deactivate, attack, defend, move_fleet, transfer, deploy, raid, update_primary_reactor, rank_quote, rank_purchase, found_guild, founder, guild, treasury, provider, agreement, substation, resync",
             other
         ))],
     }
@@ -177,6 +181,19 @@ async fn action_daily_step(
     }
 }
 
+/// What comes after switching a rig on; empty for any other struct.
+fn rig_next_words(struct_id: &str) -> String {
+    let type_id = GAME_STATE.read().ok().and_then(|g| g.structs.get(struct_id).map(|s| s.struct_type_id.to_string()));
+    let kind = type_id.and_then(|t| crate::mcp::auto_harvest::rig_kinds().get(&t).copied());
+    match kind {
+        Some(k) => format!(
+            "\nOnce it is on, today's step is open: send structs_action {} {{ struct_id: \"{struct_id}\" }}. The step closes at 00:00 UTC.",
+            if k == crate::mcp::types::TaskType::Refine { "refine" } else { "mine" }
+        ),
+        None => String::new(),
+    }
+}
+
 /// Why a rig has nothing to prove right now, and what would change that.
 pub(crate) fn no_step_words(window: &hasher::job::Window, slot: &hasher::job::Slot) -> String {
     let reset = chrono::DateTime::from_timestamp(window.deadline as i64, 0).map(|t| t.format("%Y-%m-%d %H:%M UTC").to_string()).unwrap_or_default();
@@ -190,6 +207,8 @@ pub(crate) fn no_step_words(window: &hasher::job::Window, slot: &hasher::job::Sl
         ),
         "no_ore" => format!("{rig} has no ore to work on."),
         "active" => format!("{rig} is on, but its step is not open yet. Try again in the next block."),
+        "bound_elsewhere" => format!("this player's run belongs to another rig. Finish it on that one, or let it lapse: the day ends at {reset}."),
+        "invalid_location" => format!("{rig} is not on its owner's own planet, so it cannot work."),
         other => format!("the chain would not switch {rig} on ({other}). The day ends at {reset}."),
     }
 }
@@ -284,7 +303,7 @@ async fn action_build(
 
     match crate::mcp::tx_retry::submit_once(app_handle, "struct_build_initiate", tx_args, "mcp:struct_build_initiate").await {
         Ok(resp) if resp.success => vec![Content::text(format!(
-            "{} build submitted in {} (slot {}). Build difficulty: {}.\nCharge: {}\nHash starts automatically once the initiate lands; the receipt appears in structs_events (tx_settled).{}",
+            "{} build submitted in {} (slot {}). Its proof eases over {} blocks.\nCharge: {}\nHash starts automatically once the initiate lands; the receipt appears in structs_events (tx_settled).{}",
             struct_type,
             ambit,
             slot,
@@ -788,6 +807,9 @@ async fn action_provider(app_handle: &tauri::AppHandle, args: &Value) -> Vec<Con
     };
     let res = if op == "list" {
         crate::mcp::providers::list_as(&signer).await
+    } else if op == "create" {
+        // The station's owner signs; `as` picks among this app's own players.
+        crate::mcp::tools::agreements::create_offer(app_handle, args).await
     } else {
         match args.get("provider_id").and_then(|v| v.as_str()) {
             None => Err("provider_id required (e.g. 10-5)".to_string()),
@@ -910,7 +932,7 @@ async fn action_simple(
         return vec![Content::text("Error: struct_id required.")];
     }
 
-    // activate/deactivate both cost activateCharge (genesis default 1). Not blocked —
+    // activate/deactivate both cost activateCharge (genesis default 2). Not blocked —
     // the signing queue schedules it; we just report charge status.
     let (charge_cost, charge_note) = struct_charge_info(struct_id, "activate", "");
 
@@ -922,10 +944,11 @@ async fn action_simple(
 
     match crate::mcp::tx_retry::submit_once(app_handle, action_type, tx_args, &format!("mcp:{}", action_type)).await {
         Ok(resp) if resp.success => vec![Content::text(format!(
-            "{} on {} submitted.\nCharge: {}",
+            "{} on {} submitted.\nCharge: {}{}",
             action_type,
             struct_id,
-            charge_note
+            charge_note,
+            if action_type == "struct_activate" { rig_next_words(struct_id) } else { String::new() }
         ))],
         Ok(resp) => vec![Content::text(format!(
             "{} failed: {}",
@@ -951,12 +974,11 @@ fn approval_surface(action: &str, tier: u8, target: &str, reversibility: &str, b
 /// field is absent (e.g. a sync that predates the widened struct-type fields).
 fn charge_cost_for_type(t: Option<&StructTypeInfo>, action: &str, weapon: &str) -> u64 {
     match action {
-        "build" => t.and_then(|t| t.build_charge).unwrap_or(8),
-        "deploy" => t.and_then(|t| t.move_charge).unwrap_or(8),
-        "activate" | "deactivate" => t.and_then(|t| t.activate_charge).unwrap_or(1),
+        "build" => t.and_then(|t| t.build_charge).unwrap_or(1),
+        "deploy" => t.and_then(|t| t.move_charge).unwrap_or(3),
+        "activate" | "deactivate" => t.and_then(|t| t.activate_charge).unwrap_or(2),
         "defend" => t.and_then(|t| t.defend_change_charge).unwrap_or(1),
-        "mine" => t.and_then(|t| t.ore_mining_charge).unwrap_or(20),
-        "refine" => t.and_then(|t| t.ore_refining_charge).unwrap_or(20),
+        // A finished proof costs no charge; switching its rig on does.
         "attack" => {
             if weapon.eq_ignore_ascii_case("secondary") {
                 t.and_then(|t| t.secondary_weapon_charge).unwrap_or(1)
@@ -1033,18 +1055,18 @@ mod tests {
     #[test]
     fn charge_falls_back_to_genesis_defaults_when_unknown() {
         // No struct-type data at all.
-        assert_eq!(charge_cost_for_type(None, "build", ""), 8);
-        assert_eq!(charge_cost_for_type(None, "deploy", ""), 8);
-        assert_eq!(charge_cost_for_type(None, "activate", ""), 1);
-        assert_eq!(charge_cost_for_type(None, "deactivate", ""), 1);
+        assert_eq!(charge_cost_for_type(None, "build", ""), 1);
+        assert_eq!(charge_cost_for_type(None, "deploy", ""), 3);
+        assert_eq!(charge_cost_for_type(None, "activate", ""), 2);
+        assert_eq!(charge_cost_for_type(None, "deactivate", ""), 2);
         assert_eq!(charge_cost_for_type(None, "defend", ""), 1);
-        assert_eq!(charge_cost_for_type(None, "mine", ""), 20);
-        assert_eq!(charge_cost_for_type(None, "refine", ""), 20);
+        assert_eq!(charge_cost_for_type(None, "mine", ""), 0);
+        assert_eq!(charge_cost_for_type(None, "refine", ""), 0);
         assert_eq!(charge_cost_for_type(None, "attack", "primary"), 1);
         assert_eq!(charge_cost_for_type(None, "attack", "secondary"), 1);
         // A type record present but missing the field also falls back.
         let t = empty_type();
-        assert_eq!(charge_cost_for_type(Some(&t), "build", ""), 8);
+        assert_eq!(charge_cost_for_type(Some(&t), "build", ""), 1);
     }
 
     #[test]
@@ -1053,10 +1075,8 @@ mod tests {
         t.build_charge = Some(12);
         t.primary_weapon_charge = Some(20);
         t.secondary_weapon_charge = Some(8);
-        t.ore_mining_charge = Some(20);
         assert_eq!(charge_cost_for_type(Some(&t), "build", ""), 12);
         assert_eq!(charge_cost_for_type(Some(&t), "attack", "primary"), 20);
         assert_eq!(charge_cost_for_type(Some(&t), "attack", "secondary"), 8);
-        assert_eq!(charge_cost_for_type(Some(&t), "mine", ""), 20);
     }
 }

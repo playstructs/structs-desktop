@@ -5,7 +5,7 @@
  *   #settings/status/agents          agent access and the web board
  *   #settings/settings               alerts, sound, engine, desktop
  *   #settings/settings/routes        where each event is told
- *   #settings/settings/engine        → #cluster/engine (the hash engine is set in Work)
+ *   #settings/settings/engine        → #cluster/gpu (the hash engine is set in Work)
  *   #settings/settings/prices        the price book
  *   #settings/settings/windows       window layouts
  *   #settings/settings/automation    the switches no Order owns (each through a ticket)
@@ -519,7 +519,7 @@
       return K.sec('SOUND', c.muted ? K.tight(K.B('MUTED', 'warning')) : null, meter('MUSIC', c.music_volume), meter('EFFECTS', c.sfx_volume), K.tight(K.link('SOUND STUDIO', '#settings/sound')));
     }, 'READING SOUND');
     const engine = part(ctx, () => ctx.S.engineSettings(), e => K.sec('HASH ENGINE', K.kv('HASHING', e.enabled ? 'ON' : 'OFF', e.enabled ? 'primary' : 'warning'), K.kv('RUNS ON', K.up(e.effective_engine || e.engine_pref || '—')),
-      K.kv('AT ONCE', String(e.max_concurrent)), K.tight(K.link('CHANGE', '#cluster/engine'))), 'READING ENGINE');
+      K.kv('AT ONCE', String(e.max_concurrent)), K.tight(K.link('CHANGE', '#cluster/gpu'))), 'READING ENGINE');
     const board = part(ctx, () => ctx.S.webAccess(), (b, again) => K.col(sw(ctx, 'WEB BOARD', b.enabled, v => ctx.S.saveWebAccess(b, v, ctx.alive), again), boardLinks(ctx, b)), 'READING WEB BOARD', () => inDesktopApp('WEB BOARD'));
     const agent = part(ctx, () => ctx.S.agentAccess(), (c, again) => {
       if (!c || typeof c.enabled !== 'boolean') throw Error('Agent access setting unavailable');
@@ -1127,7 +1127,7 @@
       const view = old && old[0] === ctx.sub ? old[1] : ctx.rest[0] || '';
       if (ctx.sub === 'status') return ({ signing, agents }[view] || status)(ctx);
       /* The hash engine is set in Work; the old door still lands there. */
-      if (ctx.sub === 'settings' && view === 'engine') { history.replaceState(history.state, '', '#cluster/engine'); return Shell.go('#cluster/engine'); }
+      if (ctx.sub === 'settings' && view === 'engine') { history.replaceState(history.state, '', '#cluster/gpu'); return Shell.go('#cluster/gpu'); }
       /* #settings/settings/text[/<size>]: where the menu and the portrait menu send "text size". A size named in
          the address is applied; the address then names Settings alone, so going back does not apply it twice. */
       if (ctx.sub === 'settings' && view === 'text') {

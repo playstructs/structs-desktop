@@ -1549,7 +1549,9 @@ pub fn drained_row(player: &str, planet: &str, left: Option<u64>, max_ore: Optio
         subject: Ref::new("planet", planet, None),
         title: format!("{planet} mined out"),
         reason: match stored {
-            Some(o) => format!("0 left to mine · {o} stored"),
+            // Exploring leaves the refinery behind, and its run with it.
+            Some(o) if o > 0 => format!("0 left to mine · {o} stored: refine it first"),
+            Some(_) => "0 left to mine · none stored".into(),
             None => "0 left to mine".into(),
         },
         plan: Plan { label: "Explore".into(), act: "explore".into(), args: json!({ "player": player, "planet_id": planet }), key: "open", charge: None },
@@ -1990,7 +1992,8 @@ mod e_tests {
 
     #[test]
     fn drained_needs_a_real_reading() {
-        assert!(drained_row("1-194", "2-223", Some(0), Some(5), Some(412)).is_some());
+        assert!(drained_row("1-194", "2-223", Some(0), Some(5), Some(412)).is_some_and(|r| r.reason.contains("refine it first")));
+        assert!(drained_row("1-194", "2-223", Some(0), Some(5), Some(0)).is_some_and(|r| r.reason.contains("none stored")));
         assert!(drained_row("1-194", "2-223", None, Some(5), None).is_none());
         assert!(drained_row("1-194", "2-223", Some(0), None, None).is_none());
         assert!(drained_row("1-194", "2-223", Some(3), Some(5), None).is_none());

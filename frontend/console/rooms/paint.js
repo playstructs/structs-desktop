@@ -30,6 +30,8 @@
   }
   /* `dense`: canvas pixels to a layout pixel. 1 for things drawn in pixels here; 2 for the game's sprites, whose art is
      twice the size it is shown at. */
+  /* A canvas drawn before the pixel face arrived holds the wrong letters: once more when it is here. */
+  if (document.fonts && document.fonts.load) document.fonts.load('8px DirectiveZero').then(() => { for (const s of [...stages]) s.draw(); }, () => {});
   function stage(canvas, paint, dense) {
     const k = dense || 1;
     let ctx = null;

@@ -27,14 +27,17 @@ after a loss. Reads only; nothing here changes state.
 - Red: a raid on any of our planets (`raid_status` initiated or
   shieldsVulnerable), a Command Ship destroyed or offline, the fleet away from
   home while ore is stored.
-- Yellow: stored ore sitting unrefined; `raid_readiness` shows PARTIAL or
+- Yellow: more than 2 ore stored (12 days of refining), or stored ore with no
+  refine run going; `raid_readiness` shows PARTIAL or
   BLIND ambits; hostile activity in `structs_intel {query:"planet_history", args:{planet_id, window_minutes:60}}`.
-- Green: Command Ship online and on station, ore refined, every ambit answerable.
+- Green: Command Ship online and on station, a refine run going and 2 ore or less
+  stored, every ambit answerable.
 
 **ECONOMY**
 - Red: extractor or refinery destroyed, or today's step still open late in the
   UTC day (a rig that is off after its step is normal); planet mined out with no
-  explore planned.
+  explore planned; a run with steps in it that a raider or low power is holding up
+  near 00:00 UTC (the run is lost at midnight).
 - Yellow: proofs ripe but not completing; Alpha piling up unspent with no
   plan (see `structs-energy-economy` for infusing).
 - Note the planet's remaining ore; a fresh planet typically holds 5.

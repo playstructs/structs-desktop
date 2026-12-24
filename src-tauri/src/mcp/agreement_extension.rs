@@ -256,6 +256,35 @@ pub async fn change(app: &tauri::AppHandle, reviewed: Terms, action: String, val
     })
 }
 
+/// What a longer rental costs, on terms read now. Pure.
+fn extend_preview(t: &Terms, more: u64) -> Result<(String, Value), String> {
+    let end = t.end_block.parse::<u64>().ok().and_then(|e| e.checked_add(more)).ok_or("Current end block unavailable")?.to_string();
+    extension(t, t, &end)?;
+    let n = |s: &str| s.parse::<u64>().ok();
+    let cost = n(&t.capacity).zip(n(&t.rate)).and_then(|(c, r)| super::providers::quote(c, more, r as u128, n(&t.rate_capacity).unwrap_or(1)));
+    Ok((end.clone(), json!({ "agreement_id": t.agreement, "renter": t.owner, "adds_blocks": more, "ends_at_block": end, "cost": cost.map(|c| c.to_string()), "denom": t.denom })))
+}
+
+/// Read a rental's terms and price making it `more` blocks longer.
+pub async fn preview_extend(id: &str, more: u64) -> Result<(Terms, String, Value), String> {
+    let t = terminal_agreement_terms(id.to_string()).await?;
+    let (end, seen) = extend_preview(&t, more)?;
+    Ok((t, end, seen))
+}
+
+/// Read a rental's terms and check closing it, or changing its power.
+pub async fn preview_change(id: &str, action: &str, value: Option<&str>) -> Result<(Terms, Value), String> {
+    let t = terminal_agreement_terms(id.to_string()).await?;
+    let (_, payload) = change_plan(&t, &t, action, value)?;
+    let effect = if action == "close" {
+        "Ends the rental now: the power stops, and what it has not used comes back less the offer's early-leaving fee."
+    } else {
+        "Already paid for: more power ends the rental sooner and less makes it last longer. What no longer fits a whole block is cancelled at the offer's early-leaving fee."
+    };
+    let seen = json!({ "agreement_id": t.agreement, "renter": t.owner, "power_mw_now": t.capacity, "ends_at_block": t.end_block, "signs": payload, "effect": effect });
+    Ok((t, seen))
+}
+
 #[tauri::command]
 pub async fn terminal_change_agreement(
     app: tauri::AppHandle,
@@ -336,6 +365,14 @@ mod tests {
         );
         p["id"] = json!("10-3");
         assert!(terms_from("11-8", &a, &p).is_err());
+    }
+
+    #[test]
+    fn a_longer_rental_is_priced_by_the_offers_step() {
+        let a = json!({"id":"11-1","owner":"1-1","providerId":"10-2","capacity":"2000000","endBlock":"500"});
+        let p = json!({"id":"10-2","rate":{"amount":"3","denom":"ualpha"},"rateCapacity":"1000000"});
+        let (end, seen) = extend_preview(&terms_from("11-1", &a, &p).unwrap(), 100).unwrap();
+        assert_eq!((end.as_str(), seen["cost"].as_str()), ("600", Some("600")), "2 steps x 100 blocks x 3");
     }
 
     #[test]
