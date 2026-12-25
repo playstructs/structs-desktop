@@ -1495,6 +1495,16 @@ fn should_restore_command_ship(cmd: &str, cmd_online: bool) -> bool {
     !cmd.is_empty() && !cmd_online
 }
 
+/// May this Command Ship be switched on, by the chain's own answer? Pure.
+fn can_switch_on(chain: &Result<serde_json::Value, String>) -> bool {
+    match chain {
+        Ok(e) => !crate::mcp::loop_util::parse_bool(e.pointer("/structAttributes/isDestroyed")),
+        // Gone from the chain: nothing to switch on. A read that failed for
+        // any other reason does not hold a defence back.
+        Err(e) => !crate::mcp::cosmos_client::is_absent_object(e),
+    }
+}
+
 /// The index that signs `player`'s own defence (recall, reactivate, the
 /// Command Ship rebuild): a roster player's own index; the primary's index 0
 /// only with Protect my own planet and fleet on (precedent `auto_infuse`).
@@ -1632,6 +1642,11 @@ async fn restore_command_ship(
         note_unsigned(crate::mcp::telemetry::rule::RESPONSE_REACTIVATE, cmd, player);
         return Ok(());
     };
+    // The snapshot can still hold a ship that was just shot down as built and
+    // off: only the chain knows it is gone, and it is asked before each try.
+    if !can_switch_on(&client.query_entity("struct", cmd).await) {
+        return Ok(());
+    }
     crate::mcp::tx_retry::sign_with_retry(
         app,
         index,
@@ -2058,6 +2073,17 @@ mod tests {
         assert!(!should_recall(Some("away"), "2-7354", HOME, false));
         // Unknown home: never guess a destination.
         assert!(!should_recall(Some("away"), "2-7354", "", true));
+    }
+
+    /// A Command Ship shot down in the raid was asked to switch on every few
+    /// seconds until the raid ended (372 refused signatures in one day).
+    #[test]
+    fn a_dead_command_ship_is_not_switched_on() {
+        let ship = |dead: bool| Ok(json!({ "Struct": { "id": "5-2391" }, "structAttributes": { "isBuilt": true, "isOnline": false, "isDestroyed": dead } }));
+        assert!(can_switch_on(&ship(false)));
+        assert!(!can_switch_on(&ship(true)));
+        assert!(!can_switch_on(&Err("LCD error 404: codespace structs code 1050: object not found".into())));
+        assert!(can_switch_on(&Err("LCD error 502 Bad Gateway".into())));
     }
 
     /// The gap this closes. A planet is raidable by EITHER route — fleet off

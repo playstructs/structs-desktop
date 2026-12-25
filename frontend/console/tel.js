@@ -10,7 +10,7 @@
 (function () {
   'use strict';
   const K = window.Kit, C = window.Comms;
-  const { hub, playerNames, sideOf, nameOf, masked, faces, refsFor } = C;
+  const { hub, playerNames, sideOf, nameOf, masked, faces } = C;
 
   function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
   const flat = list => list.flat(3).filter(x => x != null && x !== false && x !== '');

@@ -6,7 +6,7 @@
   'use strict';
   const K = window.Kit, S = window.ConsoleServices, Shell = window.Shell, C = window.Comms, T = window.Tel;
   const { STALE_MS, aboutOf, cue, density, entering, hub, listed, load, nameOf, opening, readRivals, refsFor, resolve, roomHash, say, setDensity, speakAs, tell, watch } = window.Comms;
-  const { el, put, fill, verb, icon, face, meta } = T;
+  const { el, put, fill, verb, meta } = T;
   const enc = encodeURIComponent, PLANET = /^2-\d{1,9}$/, KEY = /^0-\d{1,9}(#1-\d{1,9})?$/, card = id => (hub.refs.get(id) || {}).card || null;
   const tauri = () => window.__TAURI__ || {};
   const invoke = (command, args) => { const c = tauri().core; return c && c.invoke ? Promise.resolve().then(() => c.invoke(command, args || {})) : Promise.reject(new Error('Desktop connection unavailable.')); };

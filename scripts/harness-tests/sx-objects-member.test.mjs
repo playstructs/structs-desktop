@@ -63,7 +63,7 @@ check('A2 …your own ORDERS have no SET BEHAVIOUR (Behaviours are your replican
 // IDENTITY: the portrait by its five layers.
 await open(w, '#lab/history/@1-194/identity', 500);
 check('A2 IDENTITY (yours): the name\'s rule, who may reset it (the guild\'s rename right by rank), the devices that play as you with the way to them', /OFFICERS MAY RESETRANK 1/.test(txt(page(w))) && /DEVICES2 PLAY AS YOUOPEN/.test(txt(page(w)))
-  && [...w.document.querySelectorAll('#workspace a')].some(a => a.textContent === 'OPEN' && /#settings\/accounts\/devices$/.test(a.getAttribute('href') || '')), txt(page(w)).slice(0, 600));
+  && [...w.document.querySelectorAll('#workspace a')].some(a => a.textContent === 'OPEN' && /#settings\/devices$/.test(a.getAttribute('href') || '')), txt(page(w)).slice(0, 600));
 await open(w, '#lab/history/@1-2917/identity', 500);
 {
   const layer = n => $(w, '#workspace [data-layer="' + n + '"]');
@@ -146,12 +146,13 @@ check('A2 …your own GUILD tab: your rights, read only; your one act is BUY A R
   const rowOf = label => [...sec('RIGHTS').querySelectorAll('tr')].find(t => t.textContent.startsWith(label));
   const linkIn = (label, re) => [...rowOf(label).querySelectorAll('a')].find(a => re.test(a.textContent));
   await open(g, '#lab/history/@1-4410/guild', 600);
-  check('A3 GANNET: POWER from the roster (POWERED · SPARE), HOME planet and fleet, the raid on their planet (RAIDED BY · FLEET · SEEN)', /STATEPOWEREDSPARE4W/.test(txt(sec('POWER'))) && /PLANETVOSSA PRIMEFLEETGANNET-012 FLEET/.test(txt(sec('HOME')))
+  check('A3 GANNET: POWER from the roster (POWERED · SPARE), HOME planet and fleet, the raid on their planet (RAIDED BY · FLEET · SEEN)', /STATEPOWEREDSPARE4W/.test(txt(sec('POWER'))) && /PLANETVOSSA PRIMEFLEETTHEIR FLEET/.test(txt(sec('HOME')))
     && /RAIDED BYKESTRELFLEETKESTREL FLEETSEEN2 MIN AGO/.test(txt(sec('UNDER ATTACK'))), txt(page(g)).slice(0, 700));
   check('A3 …the LADDER they reach by rank: POST A RALLY yes (rank 100 and better), DIRECT THE CLUSTER and PUBLISH A PLAN no', /POST A RALLYYES · RANK 1 TO 100DIRECT THE CLUSTERNO · RANK 1 TO 3PUBLISH A PLANNO · RANK 1 TO 3/.test(txt(sec('LADDER'))), txt(sec('LADDER')));
   check('A3 …their rights on each of the guild\'s stations, by rank and by name; TAKE BACK where they hold one by name', /OH ENTRY—CONNECTTAKE BACK/.test(txt(sec('STATIONS'))) && /OH ELITES——/.test(txt(sec('STATIONS'))), txt(sec('STATIONS')));
   check('A3 …no OWNER or ADMIN badge on a plain member', !$(g, '#workspace [data-badge]'));
-  await pressIn(g, sec('HOME'), 'GANNET-012 FLEET', 400);
+  check('the heading says the power the tab says: one answer', !/POWER NOT READ/.test(txt(page(g))), txt(page(g)).slice(0, 200));
+  await pressIn(g, sec('HOME'), 'THEIR FLEET', 400);
   check('A3 HOME ▸ their fleet opens its page in place', /\/@1-4410\/guild\/@9-4410$|\/@9-4410$/.test(g.location.hash) && !floats(g).length, g.location.hash);
   g.history.back(); await settle(g, 600);
   let mapped = null; const map0 = g.Shell.map; g.Shell.map = id => { mapped = id; return null; };

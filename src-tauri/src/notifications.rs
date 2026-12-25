@@ -281,6 +281,11 @@ pub async fn send_notification(
     channel: Option<String>,
     target: Option<String>,
 ) -> Result<(), String> {
+    if let Some(ch) = channel.as_deref() {
+        let row = row_of_channel(ch).unwrap_or(ch);
+        let label = route_row(row).map(|r| r.label).or_else(|| CHANNELS.iter().find(|c| c.0 == ch).map(|c| c.1)).unwrap_or(&title);
+        crate::mcp::told::note(row, label, &told_words(&title, &body), target.as_deref(), if is_on(ch) && permission_granted() { &["os"] } else { &[] });
+    }
     match channel.as_deref() {
         Some(ch) if !is_on(ch) => return Ok(()),
         None if !get().enabled => return Ok(()),
@@ -304,6 +309,12 @@ pub fn notify_target(title: &str, body: &str, target: Option<&str>) {
     }
 }
 
+/// What the log keeps of a banner: its title and body on one line.
+fn told_words(title: &str, body: &str) -> String {
+    let all = if body.trim().is_empty() { title.to_string() } else { format!("{title} · {}", body.trim().replace('\n', " ")) };
+    if all.chars().count() > 160 { all.chars().take(159).collect::<String>() + "…" } else { all }
+}
+
 /// `notify`, gated on one channel. Every Rust-side alert goes through this so
 /// the section's switches are the whole truth about what can interrupt.
 pub fn notify_on(channel: &str, title: &str, body: &str) {
@@ -313,10 +324,13 @@ pub fn notify_on(channel: &str, title: &str, body: &str) {
 /// `notify_on` for an alert about a place: clicking it opens the Map Viewer
 /// there (the raided planet, the fleet under fire).
 pub fn notify_on_target(channel: &str, title: &str, body: &str, target: Option<&str>) {
-    if !is_on(channel) {
-        return;
+    let on = is_on(channel) && permission_granted();
+    let row = row_of_channel(channel).unwrap_or(channel);
+    let label = route_row(row).map(|r| r.label).or_else(|| CHANNELS.iter().find(|c| c.0 == channel).map(|c| c.1)).unwrap_or(title);
+    crate::mcp::told::note(row, label, &told_words(title, body), target, if on { &["os"] } else { &[] });
+    if on {
+        notify_target(title, body, target);
     }
-    notify_target(title, body, target);
 }
 
 pub fn request_permission() {
@@ -387,6 +401,13 @@ pub const ROUTES: &[RouteRow] = &[
         allowed: &["os", "alert", "feed", "hud"], defaults: &["feed", "hud"], locked: &[], cue: None },
     RouteRow { key: "signing_failed", label: "Signing failed", group: "Orders and signing", opens: "System · Signing",
         allowed: NO_NEEDS_HUD, defaults: &["feed"], locked: &[], cue: None },
+    // The production day (v0.24.0): raised by told.rs.
+    RouteRow { key: "run_at_risk", label: "Run about to break", group: "Orders and signing", opens: "Work · Proofs",
+        allowed: &["os", "alert"], defaults: &["os", "alert"], locked: &[], cue: Some("alert.low") },
+    RouteRow { key: "day_short", label: "Day too short for its steps", group: "Orders and signing", opens: "Work · Proofs",
+        allowed: &["os", "alert"], defaults: &["os", "alert"], locked: &[], cue: Some("alert.low") },
+    RouteRow { key: "depot_power", label: "Fleet Depot short of power", group: "Power and guild", opens: "Guild · Depot",
+        allowed: &["os", "alert"], defaults: &["os", "alert"], locked: &[], cue: Some("alert.low") },
     // Comms and system
     RouteRow { key: "mention_direct", label: "Mention or Direct", group: "Comms and system", opens: "Comms · the room",
         allowed: &["os", "alert"], defaults: &["os"], locked: &[], cue: Some("alert.chime") },
@@ -773,10 +794,17 @@ pub fn fire(row: &str, cause: &str, words: &str, target: Option<&str>, os_here: 
     }
     let cfg = route_cfg();
     let now = crate::hasher::types::now_millis();
+    let os = os_here && routed(row, "os") && get().enabled;
+    let mut reached: Vec<&str> = if os && permission_granted() { vec!["os"] } else { vec![] };
     if let (Some(p), Some(app)) = (fire_payload(&cfg, row, words, target, now), APP.get()) {
+        reached.extend(["alert", "hud"].into_iter().filter(|k| p[*k] == true));
+        if !p["cue"].is_null() {
+            reached.push("sound");
+        }
         let _ = crate::mcp::events::emit(app, crate::mcp::events::AppEvent::NotifyRoute(p));
     }
-    if os_here && routed(row, "os") {
+    crate::mcp::told::note(row, route_row(row).map_or(row, |r| r.label), words, target, &reached);
+    if os {
         let title = route_row(row).map(|r| r.label).unwrap_or("Structs");
         notify_target(title, words, target);
     }
@@ -798,7 +826,7 @@ mod route_tests {
                 assert!(CUES.iter().any(|(k, _)| *k == c), "{} cue {c} is not offered", r.key);
             }
         }
-        assert_eq!(ROUTES.len(), 16);
+        assert_eq!(ROUTES.len(), 19);
     }
 
     #[test]
@@ -878,7 +906,7 @@ mod route_tests {
     fn the_table_json_names_every_cell() {
         let j = routes_json(&RouteConfig::default(), 0.0);
         let rows = j["rows"].as_array().unwrap();
-        assert_eq!(rows.len(), 16);
+        assert_eq!(rows.len(), 19);
         assert_eq!(j["groups"].as_array().unwrap().len(), 4);
         let raid = &rows[0];
         assert_eq!(raid["label"], "Raid on us");

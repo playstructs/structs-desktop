@@ -14,7 +14,7 @@ use std::sync::{LazyLock, Mutex};
 use crate::mcp::onboarding_players::Snapshot;
 
 const CACHE_NAME: &str = "onboarding_history";
-const KEEP_DAYS: usize = 730;
+pub const KEEP_DAYS: usize = 730;
 const DAY_MS: i64 = 86_400_000;
 /// The definitions a row's figures were counted by. Bump it when one
 /// changes: Trends and the Chart card draw only the newest version's rows as
@@ -71,6 +71,11 @@ pub struct ServerDay {
     /// Each server's own `[signups started, signups finished]`, by its host guild.
     #[serde(default)]
     pub guilds: BTreeMap<String, [f64; 2]>,
+    /// Each server's running total per sign-up and training step, by its host
+    /// guild. The servers only answer all-time totals, so a step can be read
+    /// over a window only from the days kept here (since 2026-12-25).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub steps: BTreeMap<String, BTreeMap<String, f64>>,
     /// A guild that records telemetry failed to answer: `guilds` holds the
     /// rest, and the summed totals are not a reading (they would dip).
     #[serde(default)]

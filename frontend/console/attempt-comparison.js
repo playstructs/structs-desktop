@@ -82,5 +82,5 @@
    const rows=pair.map(r=>({...r,translated:r.reason,order:{id:r.order_id,name:r.order_name}}));
    render(details,node,rows);return details;
  }
- window.StructsAttemptComparison={capture,valid,disclosure,render,actionLabel,outcomeLabel,failures};
+ window.StructsAttemptComparison={capture,valid,disclosure,render,failures};
 })();

@@ -1,27 +1,12 @@
-/* Structs Desktop — System (route root `settings`).
+/* Structs Desktop — System's forms: the parts' own words, the strip over the game, the menu bar, window layouts, the
+ * price book, the switches no Order owns, the sound studio, and the devices that play as you.
  *
- *   #settings/status                 the machine's parts, update, signing, agents
- *   #settings/status/signing         the signing queue and its results
- *   #settings/status/agents          agent access and the web board
- *   #settings/settings               alerts, sound, engine, desktop
- *   #settings/settings/routes        where each event is told
- *   #settings/settings/engine        → #cluster/gpu (the hash engine is set in Work)
- *   #settings/settings/prices        the price book
- *   #settings/settings/windows       window layouts
- *   #settings/settings/automation    the switches no Order owns (each through a ticket)
- *   #settings/settings/text[/<size>] the text size (the menu and the portrait menu land here; a size named is applied)
- *   #settings/settings/strip         the strip over the game
- *   #settings/settings/menubar       the menu-bar menu
- *   #settings/sound[/cue/<id>]       the sound studio, one cue
- *   #settings/accounts               accounts and identity backup; NAME · PORTRAIT opens your own page in place
- *   #settings/accounts/devices[/add] every device that plays as you: rights, remove, make main, pair a new one
- *
- * Old routes still land: #settings/{interface,layouts,engine,prices,desktop-alerts,automation,access}.
+ * window.SystemActs. Each form draws into the box it is given (ctx.host); the rooms around them are rooms/system.js,
+ * signed.js, devices.js, settings.js and signals.js.
  */
 (function () {
   'use strict';
   const K = window.Kit, Shell = window.Shell;
-  const LEGACY = { interface: ['settings', ''], layouts: ['settings', 'windows'], engine: ['settings', 'engine'], prices: ['settings', 'prices'], 'desktop-alerts': ['settings', 'routes'], automation: ['settings', 'automation'], access: ['status', 'agents'] };
 
   /* ── The strip over the game: its settings live on this device ─────────── */
   const STRIP_KEY = 'structs.hud.strip';
@@ -101,13 +86,8 @@
   const fill = K.put;
   const words = e => K.up(String((e && e.message) || e || 'Unavailable')).slice(0, 80);
   const oops = (e, retry) => K.failed(e, retry, true);
-  const hhmm = ms => { if (!Number.isFinite(Number(ms)) || !Number(ms)) return '—'; const d = new Date(Number(ms)); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
-  /* A time with its date when it is not today: a list that crosses midnight says which day each row is. */
-  const stamp = ms => { if (!Number.isFinite(Number(ms)) || !Number(ms)) return '—'; const d = new Date(Number(ms)); return (d.toDateString() === new Date().toDateString() ? '' : K.up(d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })) + ' ') + hhmm(ms); };
   const head = (backText, backTo, title, ...rest) => K.row(K.back(backText, backTo), K.L(title), K.sp(), ...rest);
   const flush = s => { s.classList.add('sx-flush'); return s; };
-  /* A label that gives way with an ellipsis inside a table cell. */
-  const clip = (text, px, tone) => { const l = K.L(text, tone); l.classList.add('el'); l.style.display = 'block'; l.style.maxWidth = px + 'px'; l.title = String(text); return l; };
   /* One section's own read: reading, the result, or the failure with a retry for that section only. */
   /* The web board refuses the few reads that belong to the native window (web_board.rs WEB_REFUSED), each in a
      sentence ending "… in the Structs desktop app". Seen from a browser that is not a failure and has no retry:
@@ -136,18 +116,6 @@
   });
   /* A read a screen can draw without: its value, or `fallback` when it fails or does not answer. */
   const soft = (promise, fallback) => within(promise, '', 8000).catch(() => fallback);
-  function part(ctx, read, draw, what, away) {
-    const slot = K.col();
-    slot.classList.add('sx-gap');
-    const run = async () => {
-      fill(slot, K.loading(what || 'READING'));
-      try { const d = await within(Promise.resolve().then(read)); if (!ctx.alive()) return; fill(slot, draw(d, run)); }
-      catch (e) { if (ctx.alive()) fill(slot, away && elsewhere(e) ? away(e) : oops(e, run)); }
-    };
-    slot.reload = run;
-    run();
-    return slot;
-  }
   /* A whole screen's read: reading, then the screen, or the failure in the backend's words with a retry that
      reads this screen again; `away(e)` draws a refusal that belongs to the desktop window. */
   function load(ctx, read, draw, what, away) {
@@ -161,21 +129,6 @@
     };
     run();
     return slot;
-  }
-  /* A row that is the way in to a sub-screen: its name, its state now, the chevron. With no `hash` it is the
-     state alone (a thing that lives in the desktop window has nowhere to go from a browser). */
-  function door(label, hash, state, tone) {
-    /* The name and the state are both read whole: a state that does not fit beside the name takes the next line. */
-    const says = K.L(state == null ? '' : state, tone || 'hint'), name = K.L(label);
-    name.style.flex = 'none'; says.title = state == null ? '' : String(state);
-    const row = hash ? K.el('a', 'bx sx-row') : K.bxrow();
-    row.style.alignSelf = 'stretch'; row.classList.add('sx-door-row');
-    if (hash) row.href = hash;
-    K.add(row, [name, K.sp(), says, hash ? K.ic('chevron-right', 'sm', 'text-hint') : null]);
-    row.dataset.door = label;
-    row.says = (text, t) => { says.textContent = text; says.title = text; says.className = 'sui-text-label' + (t ? ' sui-text-' + t : ' sui-text-hint'); };
-    row.shut = () => { if (!row.hasAttribute('href')) return; row.removeAttribute('href'); row.classList.add('sx-quiet'); const c = row.querySelector('.icon-chevron-right'); if (c) c.remove(); };
-    return row;
   }
   /* A switch that saves on change: disabled while in flight, re-read after, the refusal shown beside it. */
   function sw(ctx, label, on, save, again) {
@@ -199,7 +152,6 @@
     more.replaceChildren(K.ic('add')); more.setAttribute('aria-label', label + ' up');
     return K.col(K.tight(K.L(label, 'hint'), K.sp(), less, K.L(String(v)), more), K.bar(Math.min(100, v), 'accent-secondary'));
   }
-  const mod = state => (state === 'stopped' ? 'destructive' : state === 'degraded' ? 'warning' : 'default');
 
   /* ── A list of readings the player builds (the strip, the menu-bar menu) ── */
   const tool = (ic, label, fn) => { const a = K.link('', fn); a.replaceChildren(K.ic(ic)); a.setAttribute('aria-label', label); return a; };
@@ -220,14 +172,11 @@
     return adds;
   }
 
-  /* ══ STATUS ═════════════════════════════════════════════════════════════ */
+  /* ── The parts, in words ── */
   /* A part is named by the backend (status.rs). A build that still says "Command build" is read as BUILD: this
      window is the Console. */
-  const partName = p => (p.key === 'build' ? 'BUILD' : K.up(p.name));
-  const ui = { part: null };
   /* A part that has not read anything yet ("no block yet", "no frame yet", "connecting") is WAITING, never OK. */
-  const waiting = p => p.state === 'ok' && (p.words || []).some(w => /^no \S+(?: \S+)? yet$|^connecting$/i.test(String(w).trim()));
-  const STATUS_EVERY_MS = 15000;
+  const waiting = p => p.state === 'ok' && p.key !== 'agent' /* no agent need ever call */ && (p.words || []).some(w => /^no \S+(?: \S+)? yet$|^connecting$/i.test(String(w).trim()));
   /* D2: the Cluster in the Work room's words (crew_links): IN SYNC with N in the Cluster, BEHIND when the node or the work
      order holds it back, or ALONE while this device does not contribute. */
   function clusterPart(cl) {
@@ -274,299 +223,29 @@
   let clusterSeen = null;
   const clusterRead = ctx => (clusterSeen && Date.now() - clusterSeen.at < 60000 ? Promise.resolve(clusterSeen.v)
     : soft(ctx.S.cluster(), null).then(v => { if (v) clusterSeen = { at: Date.now(), v }; return v; }));
-  function status(ctx) {
-    /* The page reads itself again while it is on show (the shell keeps the last drawing up meanwhile): a launch
-       reading never stands for the session. Not while a ticket or the menu is over it, nor while the window is hidden. */
-    const tick = setInterval(() => { if (ctx.alive() && !document.hidden && !(Shell.state && Shell.state.floats && Shell.state.floats.size)) ctx.refresh(); }, STATUS_EVERY_MS);
-    ctx.cleanup(() => clearInterval(tick));
-    load(ctx, () => Promise.all([ctx.S.networkHealth(), clusterRead(ctx), soft(ctx.S.commsStatus(), null)]), ([h, cl, cm], again) => {
-      const raw = h && h.verdict;
-      if (!raw || !Array.isArray(raw.parts)) throw Error('Status readings unavailable');
-      /* D2: CLUSTER and COMMS are always rows here. The backend lists them once the app has a Cluster or a Comms identity;
-         otherwise (and for Comms' own session state) the same reads the Work room and Comms make say it. */
-      const parts = withLinks(raw.parts, cl, cm), v = { ...raw, parts }, changed = parts !== raw.parts;
-      const sick = v.parts.filter(p => p.state !== 'ok'), build = v.parts.find(p => p.key === 'build');
-      const wait = v.parts.filter(waiting), okN = v.parts.length - sick.length - wait.length;
-      const word = p => (waiting(p) ? 'WAITING' : K.up(p.word || p.state));
-      /* "12 OF 12 OK" counts only parts that have a reading; the rest are said for what they are. */
-      const tally = wait.length || changed ? okN + ' OF ' + v.parts.length + ' OK' + (wait.length ? ' · ' + wait.length + ' WAITING' : '') + (sick.length ? ' · ' + sick.length + ' NOT OK' : '') : K.up(v.ok_of || '');
-      /* The line at the top is the backend's while its own parts are what is wrong; a row added here says itself. */
-      if (!raw.parts.some(p => p.state !== 'ok') && sick.length) v.line = 'System degraded · ' + sick.map(p => p.name).join(' · ');
-      /* SAYS is read whole in its column (it wraps); the row under the pointer, or the one picked, is said again under the table. */
-      const says = p => K.up(K.places.words((p.words || []).join(' · '))) || '—';
-      const detail = K.el('div', 'sx-says');
-      let picked = ui.part ? v.parts.findIndex(p => p.key === ui.part) : -1;
-      const show = i => {
-        const p = v.parts[i >= 0 ? i : picked >= 0 ? picked : v.parts.findIndex(x => x.state !== 'ok')];
-        fill(detail, p ? [K.L(partName(p), 'hint'), K.L(word(p), waiting(p) ? 'hint' : p.state === 'ok' ? null : p.state === 'stopped' ? 'destructive' : 'warning'), K.L(says(p))] : null);
-      };
-      const table = K.table([['PART', 24], ['STATE', 14], ['SAYS', 50], ['AT', 12]],
-        v.parts.map(p => [partName(p), (b => { if (waiting(p)) b.dataset.waiting = '1'; return b; })(K.B(word(p), waiting(p) ? 'warning' : mod(p.state))), K.whole(says(p)), K.L(hhmm(p.since_ms || p.at_ms), p.since_ms ? 'warning' : 'hint')]),
-        { on: picked, onRow: i => { picked = picked === i ? -1 : i; ui.part = picked < 0 ? null : v.parts[picked].key; trs.forEach((tr, j) => tr.classList.toggle('sx-on', j === picked)); show(i); } });
-      const trs = [...table.querySelectorAll('tbody tr')];
-      trs.forEach((tr, i) => { tr.addEventListener('mouseenter', () => show(i)); tr.addEventListener('focus', () => show(i)); });
-      table.addEventListener('mouseleave', () => show(-1));
-      show(-1);
-      const signing = part(ctx, () => ctx.S.transactionSnapshot(), d => {
-        const q = d.queue || {}, hist = Array.isArray(d.history) ? d.history : [];
-        return [d.queue == null ? K.kv('WAITING', '—') : K.kv('WAITING', String((q.action_queue || []).length + (q.immediate_queue || []).length)),
-          K.kv('REFUSED · LAST ' + hist.length, String(hist.filter(x => x.outcome === 'failed').length), hist.some(x => x.outcome === 'failed') ? 'warning' : '')];
-      });
-      const guild = part(ctx, () => ctx.S.accountContext(), a => K.kv('GUILD', guildLabel(ctx, a)));
-      const logs = K.col();
-      let saving = false;
-      async function saveLogs() {
-        if (saving) return;
-        saving = true; fill(logs, K.loading('SAVING'));
-        try { const r = await ctx.S.exportLogBundle(); if (ctx.alive()) fill(logs, K.alert('SAVED' + (r && Number.isFinite(Number(r.mb)) ? ' · ' + r.mb + ' MB' : ''), 'default', 'success'), r && r.path ? (a => { a.dataset.asWritten = '1'; return a; })(K.P(String(r.path), 'hint')) : null); }
-        catch (e) { if (ctx.alive()) fill(logs, oops(e)); }
-        saving = false;
-      }
-      const right = K.stack(
-        updateBox(ctx, build),
-        K.sec('SIGNING', signing, K.tight(K.link('QUEUE AND RESULTS', '#settings/status/signing'))),
-        K.sec('SERVICES', guild, K.kv('AGENT LAST CALL', hhmm(h.agent && h.agent.last_call_ms)), K.tight(K.link('AGENT ACCESS', '#settings/status/agents')), K.tight(K.link('CHANGE GUILD', '#settings/accounts'))),
-        K.sec('HELP', K.tight(K.link('TEST CONNECTIONS', again)), K.tight(K.link('SAVE A LOG BUNDLE', saveLogs)), K.tight(K.link('NETWORK · IN INTEL', '#lab/network')), logs));
-      return [sick.length ? K.alert(K.up(v.line || v.word), sick.some(p => p.state === 'stopped') ? 'destructive' : 'warning') : null,
-        K.grid('minmax(0, 1fr) 216px', K.col(K.tight(K.L(tally, sick.length || wait.length ? 'warning' : 'primary'), K.sp(), K.L('READ ' + hhmm(v.at_ms), 'hint')), table, detail), right)];
-    }, 'READING STATUS');
-  }
 
-  /* The signing queue: what waits, what was accepted, what was refused and why. */
-  function signing(ctx) {
-    ctx.host.append(head('STATUS', '#settings/status', 'SIGNING'));
-    load(ctx, () => ctx.S.transactionSnapshot(), d => {
-      if (!d) throw Error('Signing readings unavailable');
-      const q = d.queue || {}, waiting = [...(q.immediate_queue || []), ...(q.action_queue || [])], hist = Array.isArray(d.history) ? d.history : [];
-      const short = a => K.up(String(a || '—').replace(/^\/structs\.structs\.Msg/, '').replace(/([a-z])([A-Z])/g, '$1 $2'));
-      const rows = [], ids = [];
-      /* FOR is whose act it is, by name (the backend sends `names` with the rows): a Cluster act is filed under the
-         struct it signs for, so that row names the struct's owner first and the struct second. WHEN is an age and
-         WHY a refusal's reason: one column never holds both. */
-      const names = d.names || {};
-      const whoFor = id => {
-        if (!/^\d{1,2}-\d{1,9}$/.test(String(id || ''))) return K.whole(K.up(id || '—'));
-        const n = names[id] || {}, kind = String(id).split('-')[0];
-        const a = K.link(kind === '1' ? K.up(Shell.named(n.name || id, id)) : n.owner ? K.up(Shell.named(n.owner_name || n.owner, n.owner)) : String(id), () => Shell.dossier(kind === '1' ? id : n.owner || id));
-        a.title = String(id); a.classList.add('sx-whole');
-        return kind === '1' || !n.owner ? a : K.col(a, K.whole((n.type ? K.structName(n.type, true) + ' ' : '') + id, 'hint'));
-      };
-      const why = x => (x.translated ? K.whole(K.up(x.translated), 'hint') : '');
-      if (q.in_flight && q.in_flight.id) { rows.push([K.whole(short(q.in_flight.type_short)), 'YOU', K.B('SENDING'), K.L('NOW', 'hint'), '']); ids.push(null); }
-      for (const t of waiting) { const eta = q.etas && q.etas[t.id]; rows.push([K.whole(short(t.type_short)), 'YOU', K.B('WAITING', 'warning'), K.L(eta && Number.isFinite(eta.blocksRemaining) ? 'IN ' + eta.blocksRemaining + ' BLOCKS' : 'QUEUED', 'hint'), t.attempts ? K.L('TRY ' + (t.attempts + 1), 'hint') : '']); ids.push(t.id); }
-      for (const x of hist) { rows.push([K.whole(short(x.action)), whoFor(x.player_id || x.context), x.outcome === 'success' ? K.B('ACCEPTED', 'solid') : x.outcome === 'failed' ? K.B('REFUSED', 'destructive') : K.B(K.up(String(x.outcome || '—').replace(/_/g, ' ')), 'warning'), K.L(x.ts_ms ? K.ago(x.ts_ms) + ' AGO' : '—', 'hint'), why(x)]); ids.push(null); }
-      let on = -1;
-      const tools = K.row(), note = K.col(), body = K.col();
-      const mutate = async (op, id) => {
-        const r = await ctx.S.mutateTransaction(op, id);
-        if (!r || r.ok !== true) throw Error((r && (r.error || r.reason)) || 'The queue refused: it may already be sending');
-        return r;
-      };
-      function draw() {
-        const id = on >= 0 ? ids[on] : null, up = K.link('MOVE UP', async () => {
-          if (!id || up.hasAttribute('aria-disabled')) return;
-          up.setAttribute('aria-disabled', 'true'); fill(note, K.loading('MOVING'));
-          try { await mutate('move_up', id); if (ctx.alive()) ctx.refresh(); } catch (e) { if (ctx.alive()) { up.removeAttribute('aria-disabled'); fill(note, K.alert(words(e), 'destructive')); } }
-        }, id ? 'accent' : 'hint');
-        const cancel = K.link('CANCEL', () => { if (id) Shell.ticket({ title: 'Cancel a queued act', tone: 'destructive', verb: 'CANCEL IT', rows: [['act', rows[on][0]], ['id', id]], sign: () => mutate('cancel', id) }).then(done => { if (done && ctx.alive()) ctx.refresh(); }); }, id ? 'destructive' : 'hint');
-        fill(tools, K.L(rows.length ? '1–' + rows.length + ' · ' + waiting.length + ' WAITING' : '', 'hint'), K.sp(), up, cancel);
-        fill(body, rows.length ? K.table([['ACT', 28], ['FOR', 20], ['STATE', 18], ['WHEN', 14], ['WHY', 20]], rows, { on, onRow: i => { on = ids[i] ? i : -1; draw(); } }) : K.empty('NOTHING SIGNED YET'));
-      }
-      draw();
-      return [d.queue_error ? K.alert(words(d.queue_error), 'warning') : null, d.history_error ? K.alert(words(d.history_error), 'warning') : null,
-        K.grid(4, K.stat('WAITING', d.queue == null ? '—' : String(waiting.length)), K.stat('SENDING', q.in_flight && q.in_flight.id ? '1' : d.queue == null ? '—' : '0'),
-          K.stat('ACCEPTED', String(hist.filter(x => x.outcome === 'success').length), 'OF LAST ' + hist.length, 'primary'), K.stat('REFUSED', String(hist.filter(x => x.outcome === 'failed').length), '', 'warning')),
-        body, note, tools];
-    }, 'READING THE QUEUE');
-  }
 
-  /* Agent access: what is connected, what it did, and one switch. */
-  function agents(ctx) {
-    ctx.host.append(head('STATUS', '#settings/status', 'AGENT ACCESS'));
-    const tasks = part(ctx, () => ctx.S.agentTasks(), d => {
-      const list = d && Array.isArray(d.tasks) ? d.tasks : null;
-      if (!list) throw Error('Agent tasks unavailable');
-      if (!list.length) return K.empty('NO AGENT TASKS YET');
-      const tone = { failed: 'destructive', cancelled: 'warning', input_required: 'warning', working: 'solid' };
-      return K.table([['TASK', 40], ['TOOL', 22], ['STATE', 22], ['AT', 16]], list.slice(0, 8).map(t => [K.up(t.summary || t.id), K.up(String(t.tool || '—').replace(/^structs_/, '')),
-        K.B(K.up(t.tool_error ? 'TOOL ERROR' : String(t.status || '—').replace(/_/g, ' ')), t.tool_error ? 'destructive' : tone[t.status]), K.L(hhmm(Date.parse(t.updated_at)), 'hint')]));
-    }, 'READING TASKS', () => K.sec('TASKS', inDesktopApp()));
-    const did = part(ctx, () => ctx.S.agentActivity(), d => {
-      const lines = d && Array.isArray(d.lines) ? d.lines : null;
-      if (!lines) throw Error((d && d.error) || 'Agent activity unavailable');
-      /* Newest first. The same act back to back (the web board switched on, and on, and on) is one line with its
-         count; each line carries its date when it is not today, and is read whole in the label face. */
-      const say = w => String(w || '').replace(/\bweb dashboard\b/gi, 'web board').replace(/(\d[\d,]*) ((?:[A-Za-z]+ ){0,2}?)([A-Za-z]+)\((s|es)\)/g, (m, n, mid, word, tail) => n + ' ' + mid + word + (Number(n.replace(/,/g, '')) === 1 ? '' : tail)).replace(/\((s|es)\)/g, '$1');
-      const folded = [];
-      for (const l of lines) { const w = say(l.words), last = folded[folded.length - 1]; if (last && last.words === w) { last.n++; continue; } folded.push({ t_ms: l.t_ms, words: w, n: 1 }); }
-      return K.sec('WHAT THEY DID', ...(folded.length ? folded.slice(0, 8).map(l => { const row = K.tight(K.L(stamp(l.t_ms), 'hint'), K.whole(K.places.words(l.words)), l.n > 1 ? K.B('×' + l.n) : null); row.style.alignItems = 'flex-start'; row.firstChild.style.flex = 'none'; row.title = l.words; return row; }) : [K.empty('NOTHING YET')]));
-    }, 'READING ACTIVITY', () => K.sec('WHAT THEY DID', inDesktopApp()));
-    const access = part(ctx, () => Promise.all([ctx.S.agentAccess(), soft(ctx.S.networkHealth(), null)]), ([c, h], again) => {
-      if (!c || typeof c.enabled !== 'boolean') throw Error('Agent access setting unavailable');
-      return K.sec('AGENT ACCESS', sw(ctx, 'ON', c.enabled, async v => { const r = await ctx.S.saveAgentAccess(v); if (!r || r.enabled !== v) throw Error('The change was not confirmed'); }, again),
-        K.kv('ADDRESS', 'THIS DEVICE'), K.kv('PORT', c.port ? String(c.port) : '—'), K.kv('LAST CALL', hhmm(h && h.agent && h.agent.last_call_ms)));
-    }, 'READING ACCESS', () => K.sec('AGENT ACCESS', inDesktopApp()));
-    const board = part(ctx, () => ctx.S.webAccess(), (b, again) => {
-      return K.sec('WEB BOARD', sw(ctx, 'ON', b.enabled, v => ctx.S.saveWebAccess(b, v, ctx.alive), again),
-        boardLinks(ctx, b));
-    }, 'READING WEB BOARD', () => K.sec('WEB BOARD', inDesktopApp()));
-    ctx.host.append(K.grid('minmax(0, 1fr) 210px', K.stack(tasks, did), K.stack(access, board)));
-  }
 
-  /* The update box on Status: this device, the latest build, and the upgrade itself. It reads on its own so a
-     slow release server never holds the status table, and it keeps an answer for ten minutes so going back and
-     forth does not ask the release server each time; CHECK AGAIN always asks. */
-  const UPDATE_KEEP = 600000;
-  let updateSeen = null;
-  const readUpdate = async (ctx, fresh) => {
-    if (!fresh && updateSeen && Date.now() - updateSeen.at < UPDATE_KEEP) return updateSeen.d;
-    const u = await ctx.S.updateInfo();
-    if (!u || typeof u.current_version !== 'string') throw Error('Update readings unavailable');
-    const [supported, work] = await Promise.all([soft(Promise.resolve().then(() => ctx.S.updaterSupported()), false), soft(Promise.resolve().then(() => ctx.S.operations()), null)]);
-    const d = { u, supported, work };
-    updateSeen = { at: Date.now(), d };
-    return d;
-  };
-  function updateBox(ctx, build) {
-    let fresh = false;
-    const installed = () => K.kv('INSTALLED', build && build.words && build.words[0] ? K.up(build.words[0]) : '—');
-    /* A failed check keeps the installed build on show above the failure and its retry. */
-    const body = part(ctx, () => { const f = fresh; fresh = false; return within(readUpdate(ctx, f)).catch(e => { if (elsewhere(e)) throw e; return { failed: e }; }); }, ({ u, supported, work, failed }, again) => {
-      if (failed) return [installed(), oops(failed, again)];
-      const stage = K.col(), running = work && work.counts && Number(work.counts.running) > 0 ? Number(work.counts.running) : 0;
-      const restart = () => K.btn('RESTART TO UPDATE', 'primary', () => Shell.ticket({ title: 'Restart to update', verb: 'RESTART',
-        rows: [['installed', u.current_version], ['ready', u.latest_version, 'primary'], running ? ['proofs running', String(running), 'warning'] : null].filter(Boolean), sign: () => ctx.S.relaunch() }));
-      const get = K.btn('DOWNLOAD ' + u.latest_version, 'primary', async () => {
-        K.disable(get, true); fill(stage, K.loading('DOWNLOADING'));
-        let un = null;
-        try {
-          un = await window.__TAURI__.event.listen('structs://update-progress', e => { const p = Number(e && e.payload); if (ctx.alive() && Number.isFinite(p)) fill(stage, K.kv('DOWNLOADED', Math.round(p) + '%'), K.bar(p)); });
-          await ctx.S.downloadUpdate();
-          if (ctx.alive()) { get.remove(); fill(stage, K.alert('READY TO INSTALL', 'default', 'success'), restart()); }
-        } catch (e) { if (ctx.alive()) { K.disable(get, false); fill(stage, K.alert(words(e), 'destructive')); } }
-        finally { if (un) un(); }
-      });
-      get.style.alignSelf = 'stretch';
-      const page = K.tight(K.link('OPEN THE RELEASE PAGE', () => ctx.S.openUrl(u.url).catch(e => { if (ctx.alive()) fill(stage, K.alert(words(e), 'destructive')); })));
-      return [K.kv('INSTALLED', u.current_version), u.target ? K.tight(K.L(K.up(u.target), 'hint')) : null,
-        K.kv(u.available ? 'READY' : u.publishing ? 'PUBLISHING' : 'UP TO DATE', u.latest_version || '—', u.publishing ? 'warning' : 'primary'),
-        u.available && running ? K.kv('PROOFS RUNNING', String(running), 'warning') : null,
-        u.available ? (supported ? get : page) : null, stage,
-        K.tight(K.link('CHECK AGAIN', () => { fresh = true; again(); }))];
-    }, 'CHECKING', () => [installed(), inDesktopApp('UPDATES')]);
-    return K.sec('UPDATE', body);
-  }
 
-  /* ══ SETTINGS ═══════════════════════════════════════════════════════════ */
-  function alertsSection(ctx) {
-    return part(ctx, () => ctx.S.desktopAlerts(), (d, again) => {
-      const groups = [...new Set((d.channels || []).map(c => c.group))];
-      const rows = groups.map(g => {
-        const mine = d.channels.filter(c => c.group === g), all = mine.every(c => c.enabled), some = mine.some(c => c.enabled);
-        const s = sw(ctx, K.up(/^ledger$/i.test(g) ? 'Alpha' : g), all, v => ctx.S.saveDesktopAlerts(d, { group: g, on: v }, ctx.alive), again);
-        s.input.indeterminate = some && !all;
-        return s;
-      });
-      /* TELL ME ABOUT is on this screen once (L14): this section, whose last row is the way in to every event and
-         says how many there are. */
-      const every = door('EVERY EVENT', '#settings/settings/routes', 'READING');
-      Promise.resolve().then(() => within(Promise.resolve().then(() => ctx.S.notificationRoutes()))).then(r => { if (ctx.alive()) every.says(((r && r.rows) || []).length + ' ' + (((r && r.rows) || []).length === 1 ? 'EVENT' : 'EVENTS')); },
-        e => { if (!ctx.alive()) return; if (elsewhere(e)) { every.says('IN THE DESKTOP APP'); every.shut(); } else { every.says('NOT READ', 'warning'); every.title = String((e && e.message) || e); } });
-      return flush(K.sec('TELL ME ABOUT', sw(ctx, 'DESKTOP ALERTS', d.enabled, v => ctx.S.saveDesktopAlerts(d, { enabled: v }, ctx.alive), again),
-        d.permission === false ? K.tight(K.L('NOT ALLOWED BY THE SYSTEM', 'warning')) : null, ...rows, every));
-    }, 'READING ALERTS');
-  }
-  /* Protect my own is set with the doctrine (Armada ▸ Orders ▸ Doctrine, through its ticket): here it is a
-     reading and the way there, not a second switch. */
-  function protectState(ctx) {
-    return part(ctx, () => ctx.S.protection(), p => {
-      if (!p || typeof p.protect_own !== 'boolean') throw Error('Protection setting unavailable');
-      return door('PROTECT MY OWN', '#armada/orders/doctrine', p.protect_own ? 'ON' : 'OFF', p.protect_own ? 'primary' : 'warning');
-    }, 'READING PROTECTION');
-  }
-  /* The text size: a radio group. The sizes are the shell's (Shell.textSizes), so one it adds is offered here. */
-  const SIZE_NAME = { small: 'SMALL', medium: 'MEDIUM', large: 'LARGE', xlarge: 'PROJECTOR', projector: 'PROJECTOR' };
-  function textSize(ctx) {
-    const size = Shell.textSize(), group = K.col(...K.radios('sx-text-size', Shell.textSizes.map(v => [v, SIZE_NAME[v] || K.up(v)]), size, v => { Shell.textSize(v); ctx.refresh(); }));
-    group.classList.add('sx-flush');
-    group.setAttribute('role', 'radiogroup'); group.setAttribute('aria-label', 'Text size');
-    group.dataset.textSize = size;
-    return flush(K.sec('TEXT SIZE', group));
-  }
   /* The sub-screens of Settings, each a row with what it holds now. A state that cannot be read says NOT READ and
      the row still opens its screen (which says why); one that lives in the desktop window says so and is no link. */
   const OWNED = { auto_rebuild_losses: 'rebuild_losses', watchdog_remediate: 'damage_control' };
-  function more(ctx) {
-    const strip = HudStrip.read(), n = (v, one, many) => v + ' ' + (v === 1 ? one : many);
-    const rows = [
-      ['STRIP', '#settings/settings/strip', () => (strip.on ? 'ON · ' : 'OFF · ') + n(strip.items.length, 'READING', 'READINGS'), strip.on ? 'primary' : ''],
-      ['MENU BAR', '#settings/settings/menubar', () => ctx.S.traySettings().then(t => n(t.items.length, 'READING', 'READINGS'))],
-      ['WINDOWS', '#settings/settings/windows', () => ctx.S.desktopLayouts().then(d => n((d.layouts || []).length, 'LAYOUT', 'LAYOUTS'))],
-      ['PRICES', '#settings/settings/prices', () => ctx.S.priceBook().then(d => n((d.rows || []).filter(r => r.alpha != null).length, 'ITEM PRICED', 'ITEMS PRICED'))],
-      ['SWITCHES', '#settings/settings/automation', () => ctx.S.automationPolicies().then(p => { const names = Object.keys(p).filter(k => !OWNED[k]); return names.filter(k => p[k].enabled === true).length + ' OF ' + names.length + ' ON'; })],
-    ];
-    return flush(K.sec('MORE', ...rows.map(([label, hash, read, tone]) => {
-      const row = door(label, hash, 'READING');
-      Promise.resolve().then(() => within(Promise.resolve().then(read))).then(v => { if (ctx.alive()) row.says(v, tone); },
-        e => { if (!ctx.alive()) return; if (elsewhere(e)) { row.says('IN THE DESKTOP APP'); row.shut(); } else { row.says('NOT READ', 'warning'); row.title = String((e && e.message) || e); } });
-      return row;
-    })));
-  }
-  function settings(ctx) {
-    const sound = part(ctx, () => ctx.S.soundConfig(), c => {
-      if (!c || !Number.isFinite(c.music_volume)) throw Error('Sound settings unavailable');
-      const meter = (label, v) => K.col(K.tight(K.L(label, 'hint'), K.sp(), K.L(String(Math.round(v * 100)))), K.bar(Math.min(100, v * 100), 'accent-secondary'));
-      return K.sec('SOUND', c.muted ? K.tight(K.B('MUTED', 'warning')) : null, meter('MUSIC', c.music_volume), meter('EFFECTS', c.sfx_volume), K.tight(K.link('SOUND STUDIO', '#settings/sound')));
-    }, 'READING SOUND');
-    const engine = part(ctx, () => ctx.S.engineSettings(), e => K.sec('HASH ENGINE', K.kv('HASHING', e.enabled ? 'ON' : 'OFF', e.enabled ? 'primary' : 'warning'), K.kv('RUNS ON', K.up(e.effective_engine || e.engine_pref || '—')),
-      K.kv('AT ONCE', String(e.max_concurrent)), K.tight(K.link('CHANGE', '#cluster/gpu'))), 'READING ENGINE');
-    const board = part(ctx, () => ctx.S.webAccess(), (b, again) => K.col(sw(ctx, 'WEB BOARD', b.enabled, v => ctx.S.saveWebAccess(b, v, ctx.alive), again), boardLinks(ctx, b)), 'READING WEB BOARD', () => inDesktopApp('WEB BOARD'));
-    const agent = part(ctx, () => ctx.S.agentAccess(), (c, again) => {
-      if (!c || typeof c.enabled !== 'boolean') throw Error('Agent access setting unavailable');
-      return sw(ctx, 'AGENT ACCESS', c.enabled, async v => { const r = await ctx.S.saveAgentAccess(v); if (!r || r.enabled !== v) throw Error('The change was not confirmed'); }, again);
-    }, 'READING AGENT ACCESS', () => inDesktopApp('AGENT ACCESS'));
-    ctx.host.append(K.grid(3, K.stack(sound, engine, textSize(ctx)), alertsSection(ctx), K.stack(flush(K.sec('DESKTOP', protectState(ctx), board, agent, K.tight(K.link('AGENT ACCESS AND TASKS', '#settings/status/agents')))), more(ctx))),
-      /* ACCOUNTS is the tab beside this one: it is not said again here as a button (L14). */
-      K.row(K.sp(), K.btn('BACK UP IDENTITY', 'secondary', '#settings/accounts')));
-  }
 
-  /* Where each event is told. */
-  function routes(ctx) {
-    ctx.host.append(head('SETTINGS', '#settings/settings', 'TELL ME ABOUT'));
-    const note = K.col();
-    ctx.host.append(note);
-    load(ctx, () => ctx.S.notificationRoutes(), d => {
-      if (!d || !Array.isArray(d.rows)) throw Error('Event routes unavailable');
-      if (!d.rows.length) return K.empty('NO EVENTS YET');
-      const cues = new Map((d.cues || []).map(c => [c.id, c.label]));
-      const cols = [['alert', 'IN THE APP'], ['feed', 'FEED'], ['hud', 'STRIP'], ['os', 'SYSTEM']].filter(([k]) => d.rows.some(r => r.dests && r.dests[k]));
-      const cell = (r, k) => {
-        const c = r.dests && r.dests[k];
-        if (!c || c.allowed === false) return K.L('—', 'hint');
-        if (c.locked) return K.B(c.on ? 'ALWAYS' : 'NEVER', c.on ? 'solid' : 'warning');
-        const a = K.link('', async () => {
-          if (a.hasAttribute('aria-disabled')) return;
-          a.setAttribute('aria-disabled', 'true'); fill(note, K.loading('SAVING'));
-          try { await ctx.S.saveNotificationEdits(r.row, { [k]: { before: c.on, after: !c.on } }); if (ctx.alive()) ctx.refresh(); }
-          catch (e) { if (ctx.alive()) { a.removeAttribute('aria-disabled'); fill(note, K.alert(words(e), 'destructive')); } }
-        });
-        a.replaceChildren(c.on ? K.B('ON', 'solid') : K.B('OFF'));
-        a.setAttribute('role', 'switch'); a.setAttribute('aria-checked', String(!!c.on));
-        a.setAttribute('aria-label', r.label + ' · ' + k + ' · ' + (c.on ? 'on' : 'off'));
-        return a;
-      };
-      const through = d.rows.filter(r => ['alert', 'os'].some(k => r.dests && r.dests[k] && r.dests[k].locked && r.dests[k].on));
-      const table = K.table([['WHEN', 34], ...cols.map(c => [c[1], 13]), ['SOUND', 14]], d.rows.map(r => [clip(K.up(r.label), 200), ...cols.map(([k]) => cell(r, k)), r.cue ? K.link(K.up(cues.get(r.cue) || r.cue), '#settings/sound/cue/' + encodeURIComponent(r.cue)) : K.L('—', 'hint')]));
-      /* The table is the whole screen: what always gets through is one line over it, and the groups' own
-         switches stay on Settings, so nothing is drawn under the last row for a small window to cut. */
-      return [d.permission === false ? K.alert('SYSTEM ALERTS ARE NOT ALLOWED', 'warning') : null,
-        K.tight(K.L(d.rows.length + ' EVENTS', 'hint'), through.length ? K.L('ALWAYS GET THROUGH · ' + through.map(r => K.up(r.label)).join(' · '), 'hint') : null, K.sp(), K.link('GROUPS', '#settings/settings')), table];
-    }, 'READING EVENTS');
-  }
 
+  /* The kit as these forms use it: a heading in a band, and everything that is not a name, a figure or a control in the
+     small face, as the rest of System is set. */
+  const FORM = Object.assign({}, K, {
+    L: (t, tone) => { const X = window.ConsoleEnergy; return X.small(X.low(K.up(String(t == null ? '' : t))), tone === 'accent' ? 'accent' : tone); },
+    B: (t, tone) => { const X = window.ConsoleEnergy; return X.small(X.low(K.up(String(t))), tone === 'solid' || !tone ? 'primary' : tone); },
+    kv: (k, v) => { const X = window.ConsoleEnergy, r = K.el('div', 'ln'); r.append(X.small(X.low(k), 'hint'), K.sp(), v && v.nodeType ? v : X.small(X.low(K.up(String(v))))); return r; },
+    sec: (t, ...kids) => { const s = K.el('div', 'sy-sec'), b = K.col(...kids.flat().filter(Boolean)); b.classList.add('sy-secb'); s.append(window.ConsoleGuild.headline(K.up(t)), b); return s; },
+  });
+  /* Where an address leads, in words: its room, then its screen when that has a name of its own. */
+  const ROOM = { now: 'Command', command: 'Command', armada: 'Armada', war: 'War', energy: 'Energy', guild: 'Guild', cluster: 'Work', lab: 'Intel', settings: 'System', you: 'You', comms: 'Messages', messages: 'Messages', map: 'Map', simulator: 'Simulator', sim: 'Simulator' };
+  const shows = q => { const [a, b] = String(q || 'now').replace(/^#/, '').split('/'), low = t => window.ConsoleEnergy.low(K.up(t)); return (ROOM[a] || low(a)) + (b && b !== a && !/\d/.test(b) ? ', ' + b.replace(/[-_]/g, ' ') : ''); };
   /* The price book. An item with an Alpha price is a row; the ones with none are one row that opens. */
   function prices(ctx) {
-    ctx.host.append(head('SETTINGS', '#settings/settings', 'PRICES'));
+    const K = FORM;
     let on = null, open = false;
     load(ctx, () => ctx.S.priceBook(), d => {
       if (!d || !Array.isArray(d.rows)) throw Error('Price book unavailable');
@@ -611,73 +290,9 @@
     }, 'READING PRICES');
   }
 
-  function windowsView(ctx) {
-    ctx.host.append(head('SETTINGS', '#settings/settings', 'WINDOWS'));
-    const note = K.col();
-    ctx.host.append(note);
-    load(ctx, () => ctx.S.desktopLayouts(), d => {
-      if (!d || !Array.isArray(d.layouts) || !Array.isArray(d.windows)) throw Error('Window layouts unavailable');
-      let busy = false;
-      const run = async (what, fn) => {
-        if (busy) return;
-        busy = true; fill(note, K.loading(what));
-        try { await fn(); if (ctx.alive()) ctx.refresh(); } catch (e) { busy = false; if (ctx.alive()) fill(note, K.alert(words(e), 'destructive')); }
-      };
-      const name = K.input('Layout name', 'NAME THIS LAYOUT', '');
-      name.style.flex = '1';
-      const save = K.link('SAVE THESE WINDOWS', () => {
-        const n = name.field.value.trim();
-        if (!n) { fill(note, K.alert('NAME THE LAYOUT', 'warning')); return; }
-        const put = () => ctx.S.saveDesktopLayout({ name: n, windows: d.windows }, d.revision);
-        if (d.layouts.some(l => l.name === n)) Shell.ticket({ title: 'Replace a layout', tone: 'destructive', verb: 'REPLACE', rows: [['layout', n], ['windows', String(d.windows.length)]], sign: put }).then(done => { if (done && ctx.alive()) ctx.refresh(); });
-        else run('SAVING', put);
-      });
-      const saved = d.layouts.map(l => {
-        const start = d.startup_layout === l.name, t = K.L(K.up(l.name), start ? 'primary' : ''); t.classList.add('el');
-        return K.bx(K.tight(t, K.sp(), K.L(l.windows.length + ' WINDOWS', 'hint')), K.tight(start ? K.B('AT STARTUP', 'solid') : K.link('USE AT STARTUP', () => run('SAVING', () => ctx.S.setStartupLayout(l.name, d.revision))), K.sp(),
-          K.link('REMOVE', () => Shell.ticket({ title: 'Remove a layout', tone: 'destructive', verb: 'REMOVE', rows: [['layout', l.name], ['windows', String(l.windows.length)]], sign: () => ctx.S.saveDesktopLayout(l, d.revision, true) }).then(done => { if (done && ctx.alive()) ctx.refresh(); }), 'destructive')));
-      });
-      return K.grid(2,
-        K.sec('SAVED · ' + d.layouts.length, ...(saved.length ? saved : [K.empty('NO LAYOUTS YET')]),
-          d.startup_layout ? K.tight(K.link('OPEN AS I LEFT IT INSTEAD', () => run('SAVING', () => ctx.S.setStartupLayout(null, d.revision)))) : K.kv('AT STARTUP', 'AS I LEFT IT')),
-        K.sec('OPEN NOW · ' + d.windows.length, K.table([['WINDOW', 40], ['SHOWS', 60]], d.windows.map(w => [K.up(w.label) + (w.label === d.current_label ? ' · THIS' : ''), K.up(w.route)])), K.row(name, save)));
-    }, 'READING WINDOWS', () => K.sec('WINDOW LAYOUTS', inDesktopApp()));
-  }
-
-  /* The switches no Order owns. A switch an Order owns is that Order's (Armada ▸ Orders); protecting your own is
-     the doctrine's. #99: one checkbox per switch, as Settings draws WEB BOARD (a reversible toggle saves on a press,
-     no ticket, no ON/OFF badge, no red link); what it is set to stands in hint at the right. */
-  const SWITCH = { agent_ui: 'AGENT PANELS', auto_counterattack: 'COUNTERATTACK', auto_refine: 'REFINE WHAT IS MINED', auto_retreat_if_cmd_below: 'RETREAT A HURT CMD SHIP', board_auto_open: 'OPEN THE CONSOLE AT LAUNCH',
-    combat_alert: 'COMBAT ALERT', power_alert: 'POWER ALERT', primary_home_guard: 'HOME GUARD', rules_of_engagement: 'RULES OF ENGAGEMENT' };
-  const SETTING = { hp: 'UNDER HP', threshold_pct: 'AT %', max_stored_ore: 'ORE KEPT', min_headroom_pct: 'HEADROOM %', autonomy: 'AGENT', posture: '' };
-  const switchName = n => SWITCH[n] || K.up(String(n).replace(/^auto_/, '').replace(/_/g, ' '));
-  function automation(ctx) {
-    ctx.host.append(head('SETTINGS', '#settings/settings', 'SWITCHES'));
-    const list = part(ctx, () => ctx.S.automationPolicies(), (p, again) => {
-      const names = Object.keys(p).filter(n => !OWNED[n]).sort((a, b) => switchName(a).localeCompare(switchName(b)));
-      if (!names.length) return K.empty('NO SWITCHES');
-      const row = n => {
-        const on = p[n].enabled === true, cfg = Object.keys(p[n].config || {}).filter(k => typeof p[n].config[k] !== 'object').map(k => { const l = k in SETTING ? SETTING[k] : K.up(k.replace(/_/g, ' ')); return (l ? l + ' ' : '') + K.up(p[n].config[k]); }).join(' · ');
-        const box = sw(ctx, switchName(n), on, v => ctx.S.savePolicy(n, p[n], v, () => true), again);
-        box.classList.add('sy-switch');
-        const set = cfg ? K.L(cfg, 'hint') : null;
-        if (set) set.classList.add('sy-switch-set');
-        const r = K.row(box, K.sp(), set);
-        r.classList.add('sy-switch-row'); r.dataset.switch = n;
-        return r;
-      };
-      return K.sec('SWITCHES · ' + names.filter(n => p[n].enabled === true).length + ' OF ' + names.length + ' ON', ...names.map(row));
-    }, 'READING SWITCHES');
-    const orders = part(ctx, () => Promise.all([ctx.S.orders(), soft(ctx.S.protection(), null)]), ([o, pr]) => {
-      const all = (o && o.orders) || [];
-      const one = id => { const x = all.find(r => r.id === id); return x ? door(K.up(x.name || id), '#armada/orders/' + encodeURIComponent(id), K.up(x.state || (x.on ? 'ON' : 'OFF')), x.state === 'running' ? 'primary' : x.state === 'blocked' ? 'warning' : '') : null; };
-      return K.sec('SET IN ARMADA', ...Object.values(OWNED).map(one), pr && typeof pr.protect_own === 'boolean' ? door('PROTECT MY OWN', '#armada/orders/doctrine', pr.protect_own ? 'ON' : 'OFF', pr.protect_own ? 'primary' : 'warning') : null, door('ALL ORDERS', '#armada/orders', all.length ? all.length + ' ORDERS' : ''));
-    }, 'READING ORDERS');
-    ctx.host.append(K.grid('minmax(0, 1fr) 250px', list, orders));
-  }
-
   /* Building the strip over the game. Saved on this device, off until switched on. */
   function stripView(ctx) {
+    const K = FORM;
     let v = HudStrip.read(), sel = -1;
     const host = K.stack();
     ctx.host.append(host);
@@ -713,7 +328,7 @@
           r.count ? K.chk('ONLY WHEN NOT ZERO', it.onlyWhen === 'nonzero', on => change({ onlyWhen: on ? 'nonzero' : null })) : null);
       }
       const over = K.link('START OVER', () => Shell.ticket({ title: 'Start the strip over', tone: 'destructive', verb: 'START OVER', rows: [['readings removed', String(items.length)], ['strip', 'OFF']], sign: async () => { HudStrip.write(null); return { message: 'Cleared' }; } }).then(done => { if (done && ctx.alive()) { sel = -1; draw(); } }), 'destructive');
-      fill(host, K.row(K.back('SETTINGS', '#settings/settings'), K.L('STRIP OVER THE GAME'), K.sp(), K.B(v.on ? 'ON' : 'OFF', v.on ? 'solid' : 'warning')),
+      fill(host, K.row(K.L('SHOWN OVER THE GAME'), K.sp(), K.B(v.on ? 'ON' : 'OFF', v.on ? 'solid' : 'warning')),
         K.grid('minmax(0, 1fr) 210px', left, K.stack(general, one, items.length ? K.tight(over) : null)));
     }
     draw();
@@ -722,14 +337,14 @@
   /* Building the menu-bar menu. Saved by the app (it draws the menu with no window open): each change is
      written, then read back. */
   function menubarView(ctx) {
-    ctx.host.append(head('SETTINGS', '#settings/settings', 'MENU BAR'));
+    const K = FORM;
     load(ctx, () => Promise.all([ctx.S.trayCatalogue(), ctx.S.traySettings()]), ([list, v]) => {
       const READINGS = [], seen = new Set();
       for (const c of list) {
         if (!c || typeof c.id !== 'string' || !/^[a-z][a-z0-9_]{0,31}$/.test(c.id) || typeof c.label !== 'string' || !c.label.trim() || seen.has(c.id)) continue;
         seen.add(c.id);
         READINGS.push({ id: c.id, label: K.up(c.label).slice(0, 24), shows: typeof c.shows === 'string' ? c.shows : '', menu: c.menu !== false,
-          opens: K.up(typeof c.route === 'string' && c.route ? c.route.replace(/\//g, ' · ') : c.room || '—') });
+          opens: typeof c.route === 'string' && c.route ? shows(c.route) : c.room || '—' });
       }
       if (!READINGS.length) throw Error('Menu bar readings unavailable');
       const known = id => READINGS.find(r => r.id === id);
@@ -764,6 +379,7 @@
   /* ══ SOUND ══════════════════════════════════════════════════════════════ */
   const describe = id => { const c = window.StructsSoundCatalogue; return (c && c.describe && c.describe(id)) || { id, label: id, group: 'Custom', defaults: {} }; };
   function soundView(ctx) {
+    const K = FORM;
     if (ctx.rest[0] === 'cue' && ctx.rest[1]) return cueView(ctx, ctx.rest[1]);
     const cat = window.StructsSoundCatalogue;
     /* Every sound the game can make is listed; the filter that narrows it is on screen and says how many it keeps. */
@@ -793,9 +409,9 @@
         const find = K.input('Find a sound', 'FIND A SOUND', q, val => { q = val.trim().toLowerCase(); page = 0; draw(); find2(); });
         find.style.flex = '1';
         const find2 = () => { const f = left.querySelector('input[aria-label="Find a sound"]'); if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); } };
-        const table = rows.length ? K.table([['WHEN', 40], ['FILE', 32], ['VOL', 10], ['', 9], ['', 9]], rows, { onRow: i => ctx.go('#settings/sound/cue/' + encodeURIComponent(shown[i])) }) : null;
+        const table = rows.length ? K.table([['WHEN', 40], ['FILE', 32], ['VOL', 10], ['', 9], ['', 9]], rows, { onRow: i => ctx.go('#settings/settings/sound/cue/' + encodeURIComponent(shown[i])) }) : null;
         if (table) { table.firstChild.style.tableLayout = 'fixed'; for (const td of table.querySelectorAll('tbody th, tbody td:nth-child(2)')) { td.style.whiteSpace = 'normal'; td.style.height = 'auto'; } }
-        fill(left, K.chips(cat ? K.chip('ALL · ' + total, all, () => { all = true; page = 0; draw(); }) : null, K.chip('WITH A FILE OR A SETTING · ' + set.length, !all, () => { all = false; page = 0; draw(); }), K.sp(), K.L((q ? ids.length + ' FOUND · ' : '') + (ids.length ? (page * per + 1) + '–' + (page * per + shown.length) + ' OF ' + ids.length : '0'), 'hint')),
+        fill(left, K.row(window.ConsoleGuild.seg([cat ? ['all', 'ALL ' + total] : null, ['set', 'SET BY YOU ' + set.length]].filter(Boolean), all && cat ? 'all' : 'set', id => { all = id === 'all'; page = 0; draw(); }, 'cues '), K.sp(), K.L((q ? ids.length + ' FOUND · ' : '') + (ids.length ? (page * per + 1) + '–' + (page * per + shown.length) + ' OF ' + ids.length : '0'), 'hint')),
           K.row(find),
           table || K.empty(q ? 'NO SOUND BY THAT NAME' : all ? 'NO SOUNDS' : 'NO SOUND HAS A FILE YET'),
           K.row(pages > 1 ? K.L('PAGE ' + (page + 1) + ' OF ' + pages, 'hint') : null, pages > 1 && page > 0 ? K.link('BACK', () => { page--; draw(); }) : null, pages > 1 && page < pages - 1 ? K.link('MORE', () => { page++; draw(); }) : null, K.sp()));
@@ -806,12 +422,13 @@
         K.sec('ALL SOUND', sw(ctx, 'MUTE', c.muted === true, v => ctx.S.soundMix({ muted: v })), tens('MASTER', c.master_volume * 100, 200, n => mix({ master_volume: n / 100 })),
           tens('MUSIC', c.music_volume * 100, 200, n => mix({ music_volume: n / 100 })), tens('EFFECTS', c.sfx_volume * 100, 200, n => mix({ sfx_volume: n / 100 }))),
         K.sec('SOUND PACKS', K.tight(K.link('BRING IN A PACK', pack('import'))), K.tight(K.link('SAVE MY PACK', pack('export'))), K.tight(K.link('SHOW THE FILES', () => ctx.S.revealSoundConfig().catch(e => { if (ctx.alive()) fill(note, K.alert(words(e), 'destructive')); })))), note);
-      return K.grid('minmax(0, 1fr) 210px', left, right);
+      return K.grid('210px minmax(0, 1fr)', right, left);
     }, 'READING SOUND');
   }
   function cueView(ctx, id) {
+    const K = FORM;
     const d = describe(id);
-    ctx.host.append(head('SOUND', '#settings/sound', K.up(d.label)));
+    ctx.host.append(head('SOUND', '#settings/settings/sound', K.up(d.label)));
     if (!/^[a-z0-9._:-]{1,96}$/.test(id)) { ctx.host.append(K.empty('NO SOUND BY THAT NAME')); return; }
     load(ctx, () => ctx.S.soundConfig(), c => {
       if (!c || !c.mounts) throw Error('Sound settings unavailable');
@@ -848,7 +465,7 @@
      saved together are one set; the main device holds every right and is locked. */
   const BIT = { play: 1, admin: 2, update: 4, del: 8, transfer: 16, infuse: 32, migrate: 64, defuse: 128, hash: 15728640 };
   const ALL_RIGHTS = 33554431;
-  const GROUPS = [['plays', 'PLAYS · HASHES', BIT.play | BIT.hash], ['assets', 'TRANSFER ASSETS', BIT.transfer | BIT.infuse | BIT.migrate | BIT.defuse], ['manage', 'MANAGE DEVICES', BIT.admin | BIT.update | BIT.del]];
+  const GROUPS = [['plays', 'PLAYS AND HASHES', BIT.play | BIT.hash], ['assets', 'MOVES YOUR ASSETS', BIT.transfer | BIT.infuse | BIT.migrate | BIT.defuse], ['manage', 'MANAGES DEVICES', BIT.admin | BIT.update | BIT.del]];
   /* Permission values arrive as decimal strings (u64): every bit here is under 2^25, so a Number holds them exactly. */
   const permsOf = d => { const n = Number(d && d.permissions); return Number.isFinite(n) && n >= 0 ? n : 0; };
   const holds = (perms, g) => (perms & g[2]) === g[2];
@@ -933,73 +550,36 @@
     return done;
   }
 
-  function accounts(ctx) {
-    if (ctx.rest[0] === 'devices') return devices(ctx);
-    load(ctx, () => ctx.S.accountContext(), a => {
-      if (!a || !a.player_id) return [K.empty('NO PLAYER SIGNED IN'), K.tight(K.link('OPEN THE GAME ACCOUNT', () => ctx.S.openAccount('account')))];
-      const note = K.col();
-      const open = section => async () => { fill(note, K.loading('OPENING')); try { await ctx.S.openAccount(section); if (ctx.alive()) fill(note, K.L('OPENED IN THE GAME WINDOW', 'primary')); } catch (e) { if (ctx.alive()) fill(note, K.alert(words(e), 'destructive')); } };
-      /* You: the row opens your own page in place, on its IDENTITY tab (your name and portrait, and what plays as you). */
-      const me = K.bxrow(K.pp(null, 32), K.col(K.L(K.up(a.name || 'PLAYER') + ' ' + a.player_id), guildLabel(ctx, a, 'NO GUILD', 'hint')), K.sp(), K.B('PLAYING', 'solid'));
-      me.classList.add('sx-on'); me.style.minHeight = '40px'; me.tabIndex = 0; me.setAttribute('role', 'button'); me.setAttribute('aria-label', 'Open your identity');
-      me.addEventListener('click', () => Shell.open(a.player_id, 'identity')); me.addEventListener('keydown', e => { if (e.key === 'Enter') Shell.open(a.player_id, 'identity'); });
-      const reps = part(ctx, () => ctx.S.production(false), r => {
-        const rows = r && Array.isArray(r.rows) ? r.rows.filter(x => x.role !== 'primary') : null;
-        if (!rows) throw Error('Roster unavailable');
-        const b = K.bxrow(K.ibox('member', 'accent-secondary', 32), K.col(K.L(K.num(rows.length) + ' REPLICANTS'), K.L('MADE FROM YOUR IDENTITY', 'hint')), K.sp(), K.link('ROSTER', '#armada/roster'));
-        b.style.minHeight = '40px';
-        return b;
-      }, 'READING REPLICANTS');
-      const guilds = part(ctx, () => ctx.S.guildConnections(), list => {
-        if (!Array.isArray(list)) throw Error('Guild connections unavailable');
-        return K.sec('GUILD CONNECTIONS · ' + list.length, ...(list.length ? list.map(g => {
-          /* The row is the guild by name; its id is said once, on the right (IN USE for the one in use), and stays on the title. */
-          const row = K.kv(K.up(g.name || g.guild_tag || g.guild_id), g.is_active ? 'IN USE' : g.name || g.guild_tag ? g.guild_id : '—', g.is_active ? 'primary' : '');
-          if (g.name && g.guild_tag) row.firstChild.textContent += ' · ' + K.up(g.guild_tag);
-          row.title = g.guild_id || '';
-          return row;
-        }) : [K.empty('NONE SAVED')]));
-      }, 'READING GUILDS');
-      const backup = K.btn('BACK UP NOW', 'primary', () => Shell.ticket({ title: 'Back up identity', verb: 'SAVE KEY FILE', rows: [['player', (a.name || '') + ' ' + a.player_id], ['saved to', 'DOWNLOADS'], ['holds', 'YOUR RECOVERY KEY', 'warning']],
-        sign: async () => { await ctx.S.exportAccountKey(a.player_id); return { message: 'Saved to Downloads' }; } }));
-      backup.style.alignSelf = 'stretch';
-      /* THIS DEVICE: its name, whether it is the main one, what it may do. The address is copied, never shown.
-         D2: and every device that plays as you, listed here (the main one marked, when each was last used); a row, or
-         MANAGE DEVICES, opens the devices page where rights, REMOVE and MAKE MAIN are. */
-      const DEVICE_ROWS = 4;
-      const device = part(ctx, () => ctx.S.devices(), d => {
-        const list = d && Array.isArray(d.addresses) ? d.addresses : null;
-        if (!list) throw Error('Devices unavailable');
-        const mine = list.find(x => x.this_install), perms = mine ? permsOf(mine) : null, names = deviceNames(list);
-        const copy = async () => { try { await navigator.clipboard.writeText(mine.address); fill(note, K.L('COPIED', 'primary')); } catch (e) { fill(note, K.L('COULD NOT COPY', 'destructive')); } };
-        const order = list.slice().sort((x, y) => (!!y.primary - !!x.primary) || (!!y.this_install - !!x.this_install));
-        const row = x => {
-          const n = K.L(names.get(x.address), x.this_install ? 'primary' : ''); n.classList.add('el');
-          const r = K.el('a', 'bx sx-row'); r.href = '#settings/accounts/devices'; r.style.alignSelf = 'stretch'; r.dataset.device = names.get(x.address);
-          r.setAttribute('aria-label', names.get(x.address) + (x.primary ? ', main device' : '') + ' · devices');
-          K.add(r, [n, K.sp(), x.primary ? K.B('MAIN', 'solid') : lastUsed(x)]);
-          return r;
-        };
-        const more = list.length - DEVICE_ROWS;
-        return [K.sec('THIS DEVICE', K.kv('NAME', thisMachine()), K.kv('IS MAIN', mine ? (mine.primary ? 'YES' : 'NO') : '—', mine && mine.primary ? 'primary' : ''),
-          K.kv('MAY', mine ? groupWords(perms) : 'NOT A DEVICE OF YOURS', mine ? '' : 'warning'), mine ? K.tight(K.link('COPY ITS ADDRESS', copy)) : null, note),
-        K.sec('DEVICES · ' + list.length, ...order.slice(0, DEVICE_ROWS).map(row), more > 0 ? K.L('AND ' + more + ' MORE', 'hint') : null,
-          K.tight(K.link('MANAGE DEVICES', '#settings/accounts/devices')))];
-      }, 'READING DEVICES');
-      return K.grid('minmax(0, 1fr) 250px', K.col(K.L('PLAYERS ON THIS DEVICE', 'hint'), me, reps, K.row(K.link('ADD A PLAYER', open('account')), K.sp(), K.link('ADD A DEVICE', '#settings/accounts/devices/add')), guilds),
-        K.stack(K.sec('IDENTITY BACKUP', K.kv('COVERS', K.up(a.name || a.player_id)), backup), device));
-    }, 'READING ACCOUNT');
-  }
 
   /* Pairing a new device: the code is made here, the new device types it, and once it is waiting on the code this
      install approves it (AddressRegister, signed with the device's own consent). Kept across redraws of the screen. */
   const PAIR = { stage: 'idle' };
   const PAIR_EVERY_MS = 3000;
-  /* inPlace (Z): drawn inside another page (your own player page's IDENTITY tab): no trail, no address of its own. */
-  function devices(ctx, inPlace) {
-    const sub = inPlace ? null : ctx.rest[1];
-    if (sub === 'add') { try { history.replaceState(history.state, '', '#settings/accounts/devices'); } catch (e) { /* the screen still draws */ } if (PAIR.stage === 'idle' || PAIR.stage === 'failed') PAIR.stage = 'start'; }
-    if (!inPlace) ctx.host.append(K.trail([{ label: 'ACCOUNTS', act: '#settings/accounts' }, { label: 'DEVICES' }], () => Shell.go('#settings/accounts')));
+  /* What can be done to one device, each through its own ticket. */
+  function deviceActs(ctx, note, list, names, after) {
+    /* One right given or taken alone: its own ticket (PermissionGrantOnAddress / PermissionRevokeOnAddress). */
+    const one = (x, g, give) => chainAct(ctx, note, () => (give ? ctx.S.addressGrantPreview(x.address, g[2]) : ctx.S.addressRevokeRightsPreview(x.address, g[2])), {
+      names, title: give ? 'Give a device a right' : 'Take a right from a device', verb: give ? 'GIVE' : 'TAKE', tone: give ? 'primary' : 'destructive',
+      rows: [['DEVICE', names.get(x.address)], [give ? 'GIVES' : 'TAKES', g[1], give ? 'warning' : 'destructive'], ['KEEPS', groupWords(give ? permsOf(x) : permsOf(x) & ~g[2])], ['AFTER', groupWords(give ? permsOf(x) | g[2] : permsOf(x) & ~g[2])]] });
+    const remove = x => chainAct(ctx, note, () => ctx.S.addressRevokePreview(x.address), {
+      names, title: 'Remove a device', verb: 'REMOVE', tone: 'destructive', drop: ['THE ADDRESS'],
+      rows: [['REMOVE', names.get(x.address), 'destructive'], ['IT LOSES', 'EVERY RIGHT · NO LONGER PLAYS AS YOU', 'destructive'], ['ITS BALANCE', 'COMES TO YOUR VAULT']] });
+    const makeMain = x => chainAct(ctx, note, () => ctx.S.primaryAddressPreview(x.address), {
+      names, title: 'Make a device the main one', verb: 'MAKE MAIN', drop: ['FROM', 'TO'],
+      rows: [['MAKE MAIN', names.get(x.address), 'warning'], ['IT GETS', 'EVERY RIGHT', 'warning'], [list.find(y => y.primary) ? names.get(list.find(y => y.primary).address) : 'THE MAIN DEVICE', 'STAYS · KEEPS ITS RIGHTS'], ['BALANCE AND INFUSIONS', 'MOVE INTO YOUR VAULT']] });
+    /* Several rights changed at once are one signature (PermissionSetOnAddress); one alone is a grant or a revoke. */
+    const many = (x, want) => {
+      const changed = GROUPS.filter(g => want.get(g[0]) !== holds(permsOf(x), g));
+      if (changed.length === 1) return one(x, changed[0], want.get(changed[0][0]));
+      let next = permsOf(x);
+      for (const g of changed) next = want.get(g[0]) ? next | g[2] : next & ~g[2];
+      return chainAct(ctx, note, () => ctx.S.addressSetRightsPreview(x.address, next), { names, after, title: "A device's rights", verb: 'SAVE ' + changed.length + ' CHANGES',
+        rows: [['DEVICE', names.get(x.address)], ['CHANGES', changed.map(g => (want.get(g[0]) ? '+ ' : '− ') + g[1]).join(' · '), 'warning'], ['AFTER', groupWords(next)]] });
+    };
+    return { one, remove, makeMain, many };
+  }
+  /* The table drawn inside another page: your own player page's IDENTITY tab. */
+  function devices(ctx) {
     let editing = null;
     load(ctx, () => Promise.all([ctx.S.devices(), soft(ctx.S.accountContext(), null)]), ([d, acct]) => {
       const list = d && Array.isArray(d.addresses) ? d.addresses : null;
@@ -1013,16 +593,7 @@
         a.setAttribute('role', 'switch'); a.setAttribute('aria-checked', String(on)); a.setAttribute('aria-label', g[1] + ' · ' + names.get(x.address) + ' · ' + (on ? 'on' : 'off'));
         return a;
       };
-      /* One right given or taken alone: its own ticket (PermissionGrantOnAddress / PermissionRevokeOnAddress). */
-      const one = (x, g, give) => chainAct(ctx, note, () => (give ? ctx.S.addressGrantPreview(x.address, g[2]) : ctx.S.addressRevokeRightsPreview(x.address, g[2])), {
-        names, title: give ? 'Give a device a right' : 'Take a right from a device', verb: give ? 'GIVE' : 'TAKE', tone: give ? 'primary' : 'destructive',
-        rows: [['DEVICE', names.get(x.address)], [give ? 'GIVES' : 'TAKES', g[1], give ? 'warning' : 'destructive'], ['KEEPS', groupWords(give ? permsOf(x) : permsOf(x) & ~g[2])], ['AFTER', groupWords(give ? permsOf(x) | g[2] : permsOf(x) & ~g[2])]] });
-      const remove = x => chainAct(ctx, note, () => ctx.S.addressRevokePreview(x.address), {
-        names, title: 'Remove a device', verb: 'REMOVE', tone: 'destructive', drop: ['THE ADDRESS'],
-        rows: [['REMOVE', names.get(x.address), 'destructive'], ['IT LOSES', 'EVERY RIGHT · NO LONGER PLAYS AS YOU', 'destructive'], ['ITS BALANCE', 'COMES TO YOUR VAULT']] });
-      const makeMain = x => chainAct(ctx, note, () => ctx.S.primaryAddressPreview(x.address), {
-        names, title: 'Make a device the main one', verb: 'MAKE MAIN', drop: ['FROM', 'TO'],
-        rows: [['MAKE MAIN', names.get(x.address), 'warning'], ['IT GETS', 'EVERY RIGHT', 'warning'], [list.find(y => y.primary) ? names.get(list.find(y => y.primary).address) : 'THE MAIN DEVICE', 'STAYS · KEEPS ITS RIGHTS'], ['BALANCE AND INFUSIONS', 'MOVE INTO YOUR VAULT']] });
+      const { one, remove, makeMain, many } = deviceActs(ctx, note, list, names);
       const rows = list.map(x => {
         const n = K.L(names.get(x.address), x.this_install ? 'primary' : ''); n.classList.add('el');
         const doCell = x.primary ? K.tight(K.B('MAIN', 'solid'), K.L('EVERY RIGHT', 'hint'))
@@ -1034,16 +605,8 @@
         fill(body, K.table([['DEVICE', 22], ['LAST USED', 12], ['PLAYS · HASHES', 13], ['TRANSFER ASSETS', 13], ['MANAGE DEVICES', 13], ['', 27]], rows, { label: 'Devices that play as ' + who }));
         const x = list.find(y => y.address === editing);
         if (!x || x.primary) return void fill(editor);
-        /* Several changes saved at once are one signature (PermissionSetOnAddress); one alone is a grant or a revoke. */
         const want = new Map(GROUPS.map(g => [g[0], holds(permsOf(x), g)])), count = K.L('', 'hint');
-        const save = K.btn('SAVE', 'primary', () => {
-          const changed = GROUPS.filter(g => want.get(g[0]) !== holds(permsOf(x), g));
-          if (changed.length === 1) return one(x, changed[0], want.get(changed[0][0]));
-          let next = permsOf(x);
-          for (const g of changed) next = want.get(g[0]) ? next | g[2] : next & ~g[2];
-          chainAct(ctx, note, () => ctx.S.addressSetRightsPreview(x.address, next), { names, title: "A device's rights", verb: 'SAVE ' + changed.length + ' CHANGES',
-            rows: [['DEVICE', names.get(x.address)], ['CHANGES', changed.map(g => (want.get(g[0]) ? '+ ' : '− ') + g[1]).join(' · '), 'warning'], ['SIGNS', 'ITS RIGHTS SET IN ONE'], ['AFTER', groupWords(next)]] });
-        }, true);
+        const save = K.btn('SAVE', 'primary', () => many(x, want), true);
         const touch = () => { const n = GROUPS.filter(g => want.get(g[0]) !== holds(permsOf(x), g)).length; count.textContent = n ? n + (n === 1 ? ' CHANGE' : ' CHANGES') : ''; K.put(save, n > 1 ? 'SAVE ' + n + ' CHANGES' : 'SAVE'); K.disable(save, !n); };
         fill(editor, K.sec(names.get(x.address) + ' · RIGHTS', ...GROUPS.map(g => K.chk(g[1], want.get(g[0]), v => { want.set(g[0], v); touch(); })), K.row(K.link('CANCEL', () => { editing = null; draw(); }, 'hint'), count, K.sp(), save)));
         touch();
@@ -1061,6 +624,9 @@
   }
   /* The pairing box, by stage: start → a code is made → waiting (read every few seconds) → found → approved or cancelled. */
   function pairing(ctx, box, who) {
+    const K = FORM;
+    /* A code waits for minutes. It is a line of its own, not a loading line: the window covers a screen that is still loading. */
+    const wait = t => { const n = K.tight(K.ic('in-progress', 'sm', 'text-hint'), K.L(t, 'hint')); n.setAttribute('role', 'status'); return n; };
     let timer = null;
     ctx.cleanup(() => clearTimeout(timer));
     const cancel = (label = 'CANCEL') => K.link(label, async () => {
@@ -1075,7 +641,7 @@
       const s = PAIR.stage;
       if (s === 'idle') return void fill(box);
       if (s === 'start') {
-        PAIR.stage = 'making'; fill(box, K.sec('ADD A DEVICE', K.loading('MAKING A CODE')));
+        PAIR.stage = 'making'; fill(box, K.sec('ADD A DEVICE', wait('MAKING A CODE')));
         Promise.resolve().then(() => ctx.S.deviceCodeCreate()).then(r => {
           if (!r || !r.code || !r.activation_id) throw Error('The guild made no code');
           Object.assign(PAIR, { stage: 'waiting', code: String(r.code), activation_id: String(r.activation_id) });
@@ -1086,7 +652,7 @@
       if (s === 'making') return;
       if (s === 'failed') return void fill(box, K.sec('ADD A DEVICE', K.alert(PAIR.error || 'NO CODE', 'destructive'), K.row(cancel('CLOSE'), K.sp(), K.link('TRY AGAIN', () => { PAIR.stage = 'start'; paint(); }))));
       if (s === 'waiting') {
-        fill(box, K.sec('ADD A DEVICE', K.kv('CODE', K.D(PAIR.code)), K.loading('WAITING FOR THE DEVICE', { quiet: true }), K.row(cancel(), K.sp())));
+        fill(box, K.sec('ADD A DEVICE', K.kv('CODE', K.D(PAIR.code)), wait('WAITING FOR THE DEVICE'), K.row(cancel(), K.sp())));
         const code = PAIR.code;
         timer = setTimeout(async () => {
           try {
@@ -1104,40 +670,24 @@
         const nameField = K.input('Device name', 'NAME', PAIR.name, v => { PAIR.name = v.trim() || PAIR.name; });
         const approve = K.btn('APPROVE DEVICE', 'primary', () => chainAct(ctx, note, () => ctx.S.deviceApprovePreview(PAIR.code, PAIR.activation_id, PAIR.manage, PAIR.assets), {
           title: 'Add a device', verb: 'APPROVE DEVICE', names: new Map(r.address ? [[String(r.address), K.up(PAIR.name)]] : []), drop: ['PLAYER'],
-          rows: [['DEVICE', K.up(PAIR.name)], ['PLAYS AS', who], ['PLAYS · HASHES', 'YES']],
+          rows: [['DEVICE', K.up(PAIR.name)], ['PLAYS AS', who], ['PLAYS AND HASHES', 'YES']],
           signed: () => { if (r.address) saveName(String(r.address), PAIR.name); Object.assign(PAIR, { stage: 'idle', code: null, activation_id: null, device: null }); }, done: 'DEVICE ADDED' }));
-        const plays = K.chk('PLAYS · HASHES', true, () => {}); plays.querySelector('input').disabled = true;
+        const plays = K.chk('PLAYS AND HASHES', true, () => {}); plays.querySelector('input').disabled = true;
         fill(box, K.sec('ADD A DEVICE', K.kv('FOUND', K.up(PAIR.name)), nameField, plays,
-          K.chk('TRANSFER ASSETS', PAIR.assets, v => { PAIR.assets = v; }), K.chk('MANAGE DEVICES', PAIR.manage, v => { PAIR.manage = v; }),
+          K.chk('MOVES YOUR ASSETS', PAIR.assets, v => { PAIR.assets = v; }), K.chk('MANAGES DEVICES', PAIR.manage, v => { PAIR.manage = v; }),
           K.kv('ITS BALANCE', 'MOVES INTO YOUR VAULT'), K.kv('THE CODE', 'WORKS ONCE'), note, K.row(cancel(), K.sp(), approve)));
       }
     }
     paint();
   }
 
-  /* Z: the devices screen, for a page that draws it in place. ctx: {host, S, alive(), cleanup(fn), refresh()}. */
-  window.ConsoleSystem = Object.assign(window.ConsoleSystem || {}, { devices: ctx => devices(Object.assign({ rest: [] }, ctx), true) });
-
-  Shell.register('settings', {
-    title: 'System', about: 'Status, settings, sound, accounts',
-    subs: [['status', 'STATUS'], ['settings', 'SETTINGS'], ['sound', 'SOUND'], ['accounts', 'ACCOUNTS']],
-    owns: p => (LEGACY[p] ? LEGACY[p][0] : null),
-    render(ctx) {
-      const old = LEGACY[ctx.rest[0]];
-      const view = old && old[0] === ctx.sub ? old[1] : ctx.rest[0] || '';
-      if (ctx.sub === 'status') return ({ signing, agents }[view] || status)(ctx);
-      /* The hash engine is set in Work; the old door still lands there. */
-      if (ctx.sub === 'settings' && view === 'engine') { history.replaceState(history.state, '', '#cluster/gpu'); return Shell.go('#cluster/gpu'); }
-      /* #settings/settings/text[/<size>]: where the menu and the portrait menu send "text size". A size named in
-         the address is applied; the address then names Settings alone, so going back does not apply it twice. */
-      if (ctx.sub === 'settings' && view === 'text') {
-        const want = ctx.rest[1];
-        if (want && Shell.textSizes.includes(want) && Shell.textSize() !== want) Shell.textSize(want);
-        try { history.replaceState(history.state, '', '#settings/settings'); } catch (e) { /* the screen still draws */ }
-      }
-      if (ctx.sub === 'settings') return ({ routes, prices, windows: windowsView, automation, strip: stripView, menubar: menubarView }[view] || settings)(ctx);
-      if (ctx.sub === 'sound') return soundView(ctx);
-      return accounts(ctx);
-    },
-  });
+  const orderName = id => { const A = window.ConsoleArmadaRoom; return (A && A.NAME && A.NAME[id]) || low1(String(id).replace(/_/g, ' ')); };
+  const low1 = t => t ? t[0].toUpperCase() + t.slice(1) : t;
+  /* A refusal as the ledger has it, whole; and in the few words its row carries. */
+  const long = t => low1(String(t || '').replace(/^\/\S+ did NOT land: /, '').replace(/failed to execute message; message index: \d+: /, '').trim());
+  const why = x => long(x.translated || x.raw_error) || 'Failed';
+  window.SystemActs = { shows, clusterRead, soft, within, elsewhere, waiting, withLinks, orderName, long, why, boardLinks, sw, words, HudStrip, OWNED, prices, strip: stripView, menubar: menubarView, sound: soundView, cue: cueView, describe,
+    device: { GROUPS, BIT, ALL_RIGHTS, permsOf, holds, groupWords, names: deviceNames, lastUsed, daysOf, usedStrip, dayWords, chainAct, acts: deviceActs, pairing, PAIR, thisMachine, guildLabel } };
+  /* The devices table, for a page that draws it in place (your own page's IDENTITY). ctx: {host, S, alive(), cleanup(fn), refresh()}. */
+  window.ConsoleSystem = Object.assign(window.ConsoleSystem || {}, { devices: ctx => devices(Object.assign({ rest: [] }, ctx)) });
 })();

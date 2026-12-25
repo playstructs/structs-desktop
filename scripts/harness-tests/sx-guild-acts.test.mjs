@@ -9,7 +9,7 @@ await all(
   },
   async () => {
     const w = await at('#guild/bank'); await tap(w, 'mint'); await type(w, 'Alpha from the treasury', 'lots'); await press(w, 'MINT');
-    check('mint: an amount that is no number goes nowhere', !float(w) && /ENTER AN AMOUNT/i.test(room(w)));
+    check('mint: an amount that is no number goes nowhere: the verb is off', !float(w) && off(words($(w, '#workspace'), 'MINT')), room(w).slice(-200));
   },
   async () => {
     const w = await at('#guild/bank'); await tap(w, 'redeem'); await type(w, 'HYDRO to redeem', 100); await press(w, 'REDEEM', undefined, 300); const t = ticket(w);
@@ -32,7 +32,7 @@ await all(
     check('rights: sets exactly the change it previewed', a && same(a.changes, p.changes) && a.changes[0].right === 'mint' && a.changes[0].rank === 5 && a.changes[0].object === '0-1', JSON.stringify(a));
   },
   async () => {
-    const w = await at('#guild/run'); await tap(w, 'in1-5102', 300); const t = ticket(w); check('let in: where they land and what it does to each there', /PLAYER1-5102/.test(t) && /STATION4-9/.test(t) && /EACH MEMBER/.test(t), t);
+    const w = await at('#guild/run'); await tap(w, 'in1-5102', 300); const t = ticket(w); check('let in: where they land and what it does to each there', /PLAYEROSPREY 1-5102/.test(t) && /STATION4-9/.test(t) && /EACH MEMBER/.test(t), t);
     await sign(w, 'LET IN'); const a = last(w, 'terminal_guild_admin'); check('let in: signed for that player', a && a.guildId === '0-1' && a.action === 'approve' && a.args.player === '1-5102', JSON.stringify(a));
   },
   async () => { const w = await at('#guild/run'); await tap(w, 'no1-5102', 300); await sign(w, 'TURN DOWN'); const a = last(w, 'terminal_guild_admin'); check('turn down: signed for that player', a && a.action === 'deny' && a.args.player === '1-5102', JSON.stringify(a)); },
@@ -59,7 +59,7 @@ await all(
     const w = await at('#guild/rivalry/@0-12'); await press(w, 'WITHDRAW REQUEST', undefined, 300); await sign(w, 'WITHDRAW'); const a = last(w, 'terminal_guild_admin'); check('withdraw: from the guild’s own page', a && a.guildId === '0-12' && a.action === 'request_revoke', JSON.stringify(a) + ticket(w));
   },
   async () => {
-    const w = await at('#guild/members'); await tap(w, 'rank'); await type(w, 'Target rank', 2); await press(w, 'BUY', undefined, 300); check('buy a rank: one not for sale is refused, with nothing to press', /NOT FOR SALE/.test(ticket(w)) && !words(float(w), 'BUY'), ticket(w));
+    const w = await at('#guild/members'); await tap(w, 'rank'); await type(w, 'Target rank', 2); check('buy a rank: one not for sale is refused in place, with nothing to press and no price of 0', /NOT FOR SALE/i.test(room(w)) && off(words($(w, '#workspace'), 'BUY')) && !/PRICE0/.test(room(w)), room(w).slice(-250));
   },
   async () => {
     const w = await at('#guild/run/found', {}, 700); check('found: the ticket opens over Run with the chain’s fee', /FOUND A GUILD/.test(ticket(w)) && /CHAIN FEE/.test(ticket(w)), ticket(w).slice(0, 200)); check('found: nothing is started before the verb', !calls(w, 'terminal_found_plan_start').length);

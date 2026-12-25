@@ -31,9 +31,10 @@
     { id: 'you', label: 'YOU', subs: [['balances', 'BALANCES'], ['send', 'SEND'], ['history', 'HISTORY']] },
     { id: 'guild', label: 'GUILD', subs: [['rivalry', 'RIVALRY'], ['members', 'MEMBERS'], ['rights', 'RIGHTS'], ['bank', 'BANK'], ['depot', 'DEPOT'], ['run', 'RUN'], ['join', 'JOIN']] },
     { id: 'cluster', label: 'WORK', subs: [['proofs', 'PROOFS'], ['gpu', 'GPU'], ['running', 'RUNNING'], ['cluster', 'CLUSTER']] },
-    { id: 'lab', label: 'INTEL', subs: [['stats', 'STATS'], ['telemetry', 'TELEMETRY'], ['grass', 'GRASS'], ['history', 'HISTORY']] },
+    { id: 'lab', label: 'INTEL', subs: [['stats', 'STATS'], ['history', 'HISTORY']] },
     { id: 'sim', label: 'SIM', subs: [['challenges', 'CHALLENGES'], ['record', 'RECORD']] },
-    { id: 'settings', label: 'SYSTEM', subs: [['status', 'STATUS'], ['settings', 'SETTINGS'], ['sound', 'SOUND'], ['accounts', 'ACCOUNTS']] },
+    { id: 'metrics', label: 'METRICS', subs: [['funnel', 'FUNNEL'], ['fix', 'FIX NEXT'], ['first', 'FIRST HOUR'], ['playing', 'PLAYING'], ['staying', 'STAYING'], ['quiet', 'QUIET'], ['trends', 'TRENDS'], ['data', 'DATA']] },
+    { id: 'settings', label: 'SYSTEM', subs: [['health', 'HEALTH'], ['signed', 'SIGNED'], ['devices', 'DEVICES'], ['settings', 'SETTINGS'], ['signals', 'SIGNALS']] },
   ];
   const MESSAGES = [['inbox', 'INBOX'], ['people', 'PEOPLE'], ['search', 'SEARCH'], ['identity', 'IDENTITY']];
 
@@ -41,7 +42,6 @@
   const title = label => (label === 'GPU' ? label : label[0] + label.slice(1).toLowerCase());
   /* What an area holds is said from the screens it really has, never from a description that can go stale. */
   const holds = room => (room.subs || []).map(x => title(x[1])).join(', ');
-  const enc = encodeURIComponent;
   /* Messages ▸ Identity ▸ HIDE NAMES, read where both windows can. */
   const hideNames = () => { try { return localStorage.getItem('structs.console.hide-names') === '1'; } catch (e) { return false; } };
   const isId = (v, kind) => new RegExp('^' + (kind == null ? '\\d{1,2}' : kind) + '-\\d{1,9}$').test(String(v || ''));
@@ -49,7 +49,7 @@
   /* Where a needs-you row is fixed. One table for the panel (needs.js) and the menu. */
   const NEED = {
     raid_on_us: 'war/fights', response: 'war/fights', unguarded: 'armada/orders/defend', raid_advise: 'war/fights',
-    agent: 'settings/status/agents', join: 'guild/members', dark: 'energy/stations', rally: 'guild/rivalry', war_plan: 'guild/rivalry',
+    agent: 'settings/settings/agents', join: 'guild/members', dark: 'energy/stations', rally: 'guild/rivalry', war_plan: 'guild/rivalry',
     invite: 'guild/join',
   };
   const NEED_ROOM = { military: 'armada', industry: 'energy', galaxy: 'guild', system: 'settings', now: 'command' };
@@ -93,7 +93,10 @@
     }
     return NEED[row.kind] || NEED_ROOM[row.room] || 'armada';
   }
-  const needRows = d => (Array.isArray(d) ? d : (d && (d.rows || d.items || d.needs)) || []).filter(r => r && typeof r === 'object');
+  /* One order everywhere: the raid on you, then what is urgent, then the rest as the app sent them. */
+  const FIRST = { raid_on_us: 0, response: 1, cmd_ship_down: 2, rally: 2, reactor_jailed: 2 };
+  const needOrder = list => list.map((r, i) => [r, FIRST[r.kind] === undefined ? 3 : FIRST[r.kind], i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(x => x[0]);
+  const needRows = d => needOrder((Array.isArray(d) ? d : (d && (d.rows || d.items || d.needs)) || []).filter(r => r && typeof r === 'object'));
 
   /* What an id names, and what can be done with it. Each verb is a route. */
   const KIND = {
@@ -247,10 +250,14 @@
     { name: 'Join by code', desc: 'Guild ▸ Join ▸ Code', route: 'guild/join/code', keys: 'join by code sign up proxy' },
     /* You */
     { name: 'Rename yourself', desc: 'Your page ▸ Identity', route: 'lab/dossier', keys: 'rename name portrait picture avatar appearance layers identity', own: true },
-    { name: 'Devices', desc: 'System ▸ Accounts', route: 'settings/accounts', keys: 'device devices account accounts address wallet register link revoke remove primary main rights' },
+    { name: 'Devices', desc: 'System', route: 'settings/devices', keys: 'device devices account accounts address wallet register link revoke remove primary main rights' },
     /* Elsewhere */
     { name: 'What changed in the last hour', desc: 'Intel ▸ History', route: 'lab/history/hour', keys: 'changed recent hour news happened since' },
-    { name: 'Text size', desc: 'System ▸ Settings', route: 'settings/settings/text', keys: 'font larger smaller bigger projector zoom' },
+    { name: 'Update the app', desc: 'System ▸ Health', route: 'settings/health', keys: 'update version upgrade release new install restart' },
+    { name: 'Alerts', desc: 'System ▸ Settings', route: 'settings/settings/alerts', keys: 'alert alerts notification notifications notify tell desktop feed told' },
+    { name: 'Sound', desc: 'System ▸ Settings', route: 'settings/settings/sound', keys: 'sound volume mute cue audio quiet' },
+    { name: 'Charts', desc: 'System ▸ Signals', route: 'settings/signals/charts', keys: 'chart charts graph plot measure trend' },
+    { name: 'Text size', desc: 'System ▸ Settings', route: 'settings/settings/screen', keys: 'font larger smaller bigger projector zoom' },
     /* Your own dossier's views. (With no id the old addresses are the ones that name a view: each opens the page.) */
     { name: 'Awards', desc: 'Your page ▸ Awards', route: 'lab/record', keys: 'record awards medals ribbons service', own: true },
     { name: 'Hull tally', desc: 'Your page ▸ Hulls', route: 'lab/record/hulls', keys: 'tally hulls kills', own: true },
@@ -709,5 +716,5 @@
     return found;
   }
 
-  window.ConsoleMenu = { ROOMS, VERBS, rows, mount, needRoute, pins, pin, unpin, recents, forget() { raidCache = null; } };
+  window.ConsoleMenu = { ROOMS, VERBS, rows, mount, needRoute, needOrder, pins, pin, unpin, recents, forget() { raidCache = null; } };
 })();

@@ -12,17 +12,17 @@ const openIt = async w => { w.document.getElementById('sx-alerts').click(); awai
 let w = await start();
 check('the triangle counts the real rows', w.document.getElementById('sx-alerts').textContent.trim() === '3');
 let p = await openIt(w), t = txt(p);
-check('each need: a title, one line of detail, one act', /NEEDS YOU · 3/.test(t) && /RAID ON US · OYMOP MAJORKESTREL AT OYMOP MAJOR · SHIELD 40MAPURGENT2 MIN/.test(t) && /SUBSTATION · 4-7MIRA \+ 2 REPLICANTS HAVE NO POWER · STATION 4-7 · SHARE 1\.5KWFEED/.test(t) && /MIRA · 1-55ASKS TO JOIN ORBITAL HYDROAPPROVEDENY/.test(t), t);
+check('each need: a title, one line of detail, one act; the raid on us first, whatever order they came in', /NEEDS YOU3RAID ON US · OYMOP MAJORKestrel at Oymop Major · shield 402 minMAPSUBSTATION · 4-7Mira \+ 2 replicants have no power · station 4-7 · share 1\.5KWFEEDMIRA · 1-55asks to join Orbital HydroTURN DOWNLET IN/.test(t), t);
 {
-  const rows = [...p.querySelectorAll('a.sx-row')], raid = p.querySelector('.sx-row.sx-urgent'), dark = rows[0], go = raid && raid.querySelector('a.sui-screen-btn');
-  check('the row itself is the link: one control, named in full', rows.length === 3 && rows.every(r => r.getAttribute('role') === 'button' && !r.querySelector('a')), rows.length);
+  const rows = [...p.querySelectorAll('.nd-row:not([data-status])')], raid = rows[0], dark = rows[1], go = raid && raid.querySelector('a.sui-screen-btn');
+  check('a row is not a link: its button is, named in full; the same row Command ▸ Now draws', rows.length === 3 && rows.every(r => r.tagName === 'DIV' && r.classList.contains('fr-need') && !!r.querySelector('a.fr-btn[data-verb]')), rows.length);
   /* #86: the urgent act is a real button inside its row (the panel's one primary), the row a box, never a link around it; URGENT and the age under it. */
-  check('#86 the urgent need\'s act is the panel\'s primary button, named in full, in a row that is not a link', !!go && raid.tagName === 'DIV' && raid.querySelectorAll('a').length === 1 && go.classList.contains('sui-mod-primary') && go.textContent === 'MAP' && /^Urgent, Raid on us · Oymop Major, Kestrel at Oymop Major · shield 40, Oymop Major · 2-223, waiting 2 MIN, MAP$/.test(go.getAttribute('aria-label')) && raid.title === 'Oymop Major · 2-223' && /^URGENT2 MIN$/.test(go.parentElement.lastChild.textContent), go && go.getAttribute('aria-label'));
-  check('severity is marked: urgent rows are set off from the rest', raid.classList.contains('sx-bad') && /URGENT/.test(raid.textContent) && dark.classList.contains('sx-warn') && !/URGENT/.test(dark.textContent));
+  check('#86 the urgent need\'s act is the panel\'s one primary button, named in full', !!go && raid.querySelectorAll('a').length === 1 && go.classList.contains('sui-mod-primary') && p.querySelectorAll('.nd-row .sui-mod-primary').length === 1 && go.textContent === 'MAP' && /^Urgent, Raid on us · Oymop Major, Kestrel at Oymop Major · shield 40, Oymop Major · 2-223, waiting 2 min, MAP$/.test(go.getAttribute('aria-label')), go && go.getAttribute('aria-label'));
+  check('severity is marked: an urgent need is red, the rest amber', raid.dataset.urgent === '1' && !!raid.querySelector('.sui-text-destructive') && !dark.dataset.urgent && !!dark.querySelector('.sui-text-warning'));
   check('a row with no start time shows no age', !/MIN|\d S\b/.test(dark.textContent), dark.textContent);
   const one = { key: 'dark:4-1', kind: 'dark', room: 'industry', subject: { kind: 'substation', id: '4-1' }, title: 'Substation · 4-1', reason: 'share 7.38KW · 1-4384 dark', plan: { label: 'Feed 4-1', act: 'feed', args: { substation_id: '4-1' }, key: 'open' } };
   const w1 = await start({ mcp_needs_you: { count: 1, rows: [one], status: [] } }), p1 = await openIt(w1);
-  check('a dark station says who has no power, and where', /1-4384 HAS NO POWER · STATION 4-1 · SHARE 7\.38KW/.test(txt(p1)), txt(p1));
+  check('a dark station says who has no power, and where', /1-4384 has no power · station 4-1 · share 7\.38KW/.test(txt(p1)), txt(p1));
   const d = floats(w1)[0];
   check('the panel is a named dialog and takes the focus', d.getAttribute('role') === 'dialog' && d.getAttribute('aria-label') === 'Needs you' && d.contains(w1.document.activeElement), String(w1.document.activeElement && w1.document.activeElement.tagName));
   check('…and it is announced', w1.document.getElementById('sx-live').getAttribute('aria-live') === 'polite' && /\S/.test(w1.document.getElementById('sx-live').textContent), w1.document.getElementById('sx-live').textContent);
@@ -31,13 +31,13 @@ check('each need: a title, one line of detail, one act', /NEEDS YOU · 3/.test(t
 }
 {
   /* People rows + M-22: a need that names a person ends with that person's doors, and hides the name on request. */
-  const rows = [...p.querySelectorAll('a.sx-row')], join = rows.find(r => /MIRA/.test(r.textContent)), doors = join.parentElement.querySelector('.sx-doors');
-  check('people rows: a need naming a player ends with their message door, outside the row link', !!doors && !join.contains(doors) && doors.querySelector('a.door').getAttribute('aria-label') === 'Message Mira' && !doors.querySelector('.sx-planet-door'), doors && doors.textContent);
+  const rows = [...p.querySelectorAll('.nd-row')], join = rows.find(r => /MIRA/.test(r.textContent)), doors = join.querySelector('.sx-doors');
+  check('people rows: a need naming a player ends with their message door, beside its buttons', !!doors && doors.querySelector('a.door').getAttribute('aria-label') === 'Message Mira' && !doors.querySelector('.sx-planet-door'), doors && doors.textContent);
   const wh = await start(); wh.Shell.hideNames = () => true;
   const ph = await openIt(wh), th = txt(ph);
-  check('M-22: with names hidden the need shows the id, not the name', /1-55ASKS TO JOIN ORBITAL HYDROAPPROVEDENY/.test(th) && !/MIRA · 1-55/.test(th) && ph.querySelector('.sx-doors a.door').getAttribute('aria-label') === 'Message 1-55', th);
+  check('M-22: with names hidden the need shows the id, not the name', /1-55asks to join Orbital HydroTURN DOWNLET IN/.test(th) && !/MIRA · 1-55/.test(th) && ph.querySelector('.sx-doors a.door').getAttribute('aria-label') === 'Message 1-55', th);
 }
-check('a status line is listed under the needs, not counted', /POWER92% USED · 1\.5KW FREEPOWER/.test(t), t);
+check('a status line is listed under the needs, not counted', /POWER92% used · 1\.5KW freePOWER/.test(t), t);
 check('running: orders, proofs, raids', /ORDERS2 RUNNING · 1 HELD · 1 OFF · 1 BLOCKED/.test(t) && /PROOFS6 RUNNING · 545 WAITING/.test(t) && /RAIDS1 OUT · 1 ON US/.test(t), t);
 check('just now: the three newest lines, as sentences', /· Guild rally answered for Ashfall · 14 in/.test(p.textContent) && /· Raid raid proof at 64%/.test(p.textContent) && /· You raised the Harvest limit/.test(p.textContent) && !/mined 2-223/.test(p.textContent), p.textContent);
 check('it re-reads the needs on open', calls(w, 'mcp_needs_you').length >= 2);
@@ -48,17 +48,17 @@ check('a raid on us opens its planet on the map', calls(w, 'mcp_raid_view_open')
 await press(w, p, 'FEED');
 check('a dark substation goes to its place on the grid', w.location.hash === '#energy/stations/4-7' && !floats(w).length);
 p = await openIt(w);
-// E: a join request opens its APPROVE ticket in place (the guild that was asked, the station it lands on).
+// E: a join request opens its LET IN ticket in place (the guild that was asked, the station it lands on).
 w.__FIX__.terminal_guild_admin_preview = a => ({ ok: true, guild_id: a.guildId, action: a.action, target: a.args.player, signed_as: { player_id: '1-194' }, impact: { substation: '4-1', share_now_mw: 5000, share_after_mw: 4998 }, problems: [], warnings: [] });
-await press(w, p, 'APPROVE'); await settle(w, 120);
+await press(w, p, 'LET IN'); await settle(w, 120);
 {
   const tk = floats(w).at(-1), pv = calls(w, 'terminal_guild_admin_preview').at(-1);
-  check('E: APPROVE opens the approve ticket over the panel, prefilled from the row', !!pv && pv.args.guildId === '0-1' && pv.args.action === 'approve' && pv.args.args.player === '1-55' && pv.args.args.substation === '4-1' && /LET MIRA IN/.test(txt(tk)) && /LANDS ON4-1/.test(txt(tk)) && /COSTSNOTHING/.test(txt(tk)) && w.location.hash !== '#guild/members/0-1', txt(tk));
+  check('E: LET IN opens its ticket over the panel, prefilled from the row', !!pv && pv.args.guildId === '0-1' && pv.args.action === 'approve' && pv.args.args.player === '1-55' && pv.args.args.substation === '4-1' && /LET MIRA IN/.test(txt(tk)) && /LANDS ON4-1/.test(txt(tk)) && /COSTSNOTHING/.test(txt(tk)) && w.location.hash !== '#guild/members/0-1', txt(tk));
   await press(w, tk, 'CANCEL'); await settle(w, 60);
 }
 p = floats(w)[0] || await openIt(w);
-await press(w, p, 'DENY'); await settle(w, 120);
-check('E: DENY beside it opens the deny ticket', calls(w, 'terminal_guild_admin_preview').at(-1).args.action === 'deny' && /TURN AWAY/.test(txt(floats(w).at(-1))), txt(floats(w).at(-1)));
+await press(w, p, 'TURN DOWN'); await settle(w, 120);
+check('E: TURN DOWN beside it opens its ticket', calls(w, 'terminal_guild_admin_preview').at(-1).args.action === 'deny' && /TURN DOWN/.test(txt(floats(w).at(-1))), txt(floats(w).at(-1)));
 await press(w, floats(w).at(-1), 'CANCEL'); await settle(w, 60);
 for (const f of floats(w)) w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 await settle(w, 60);
@@ -93,12 +93,12 @@ check('a refusal is shown with what was already held', /1 HELD, THEN: SIGNER PAU
 // each running read is optional
 w = await start({ mcp_orders_status: () => { throw new Error('down'); }, mcp_raids: () => { throw new Error('raid activity unavailable'); }, mcp_feed_lines: () => { throw new Error('down'); } });
 p = await openIt(w); t = txt(p);
-check('a failed read hides its own line only', /PROOFS6 RUNNING · 545 WAITING/.test(t) && !/ORDERS/.test(t) && !/RAIDS/.test(t) && !/JUST NOW/.test(t) && !/HOLD ALL ·/.test(t) && /NEEDS YOU · 3/.test(t), t);
+check('a failed read hides its own line only', /PROOFS6 RUNNING · 545 WAITING/.test(t) && !/ORDERS/.test(t) && !/RAIDS/.test(t) && !/JUST NOW/.test(t) && !/HOLD ALL ·/.test(t) && /NEEDS YOU3/.test(t), t);
 
 // nothing, and a failure
 w = await start({ mcp_needs_you: { count: 0, rows: [], status: [], scope: 'armada', in_scope: [], scopes: {} } });
 p = await openIt(w);
-check('nothing needs you', /NEEDS YOU · 0/.test(txt(p)) && /NOTHING NEEDS YOU/.test(txt(p)), txt(p));
+check('nothing needs you', /NEEDS YOU/.test(txt(p)) && /NOTHING NEEDS YOU/.test(txt(p)), txt(p));
 let fail = true;
 w = await start({ mcp_needs_you: () => { if (fail) throw new Error('Needs unavailable'); return { count: 0, rows: [], status: [] }; } });
 p = await openIt(w);
@@ -113,15 +113,15 @@ const one = { key: 'raid:2-400', kind: 'raid_advise', room: 'military', subject:
 const rally = { key: 'rally:$e', kind: 'rally', room: 'military', subject: { kind: 'planet', id: '2-8812' }, title: "Rally · Mira's 2-8812", reason: 'Orrin raiding · from Vesk', plan: { label: 'Answer', act: 'rally_answer', args: { planet: '2-8812' }, key: 'open' } };
 w = await start({ mcp_needs_you: () => ({ count: rows, rows: rows === 1 ? [one] : [one, rally], status: [] }) });
 p = await openIt(w);
-check('an advised raid leads to raids', /RAID · 2-400ORRIN · 120 ORERAID/.test(txt(p)), txt(p));
+check('an advised raid leads to raids', /RAID · 2-400Orrin · 120 oreRAID/.test(txt(p)), txt(p));
 rows = 2; w.__EMIT__('needs-you-changed', { count: 2 }); await settle(w, 80);
 t = txt(floats(w)[0]);
-check('the panel follows the backend while open', /NEEDS YOU · 2/.test(t) && /RALLY · MIRA'S 2-8812/.test(t) && /ANSWER/.test(t), t);
+check('the panel follows the backend while open', /NEEDS YOU2/.test(t) && /RALLY · MIRA'S 2-8812/.test(t) && /ANSWER/.test(t), t);
 
 // the older sample shape (items + route) still draws and routes
 w = await start({ mcp_needs_you: { count: 1, items: [{ room: 'armada', title: 'Raid has no Command Ship', detail: '16 raiders', route: 'armada/orders/raid' }] } }, []);
 p = await openIt(w);
-check('a row that names its own route goes there', /RAID HAS NO COMMAND SHIP16 RAIDERSFIX/.test(txt(p)), txt(p));
+check('a row that names its own route goes there', /RAID HAS NO COMMAND SHIP16 raidersFIX/.test(txt(p)), txt(p));
 await press(w, p, 'FIX');
 check('route followed', w.location.hash === '#armada/orders/raid');
 // an agent's or a policy's question: the whole message and every choice, answered from the row
@@ -132,7 +132,7 @@ check('route followed', w.location.hash === '#armada/orders/raid');
   const answered = [];
   w = await start({ mcp_needs_you: () => ({ count: left.length, rows: left, status: [] }), mcp_ui_response: a => { answered.push(a.response); left = []; return null; } });
   p = await openIt(w);
-  check('a question is a row with ANSWER', /SPEND 40 ALPHA\?RENT 500 W FROM SABLEANSWER/.test(txt(p)), txt(p));
+  check('a question is a row with ANSWER', /SPEND 40 ALPHA\?Rent 500 W from SableANSWER/.test(txt(p)), txt(p));
   await press(w, p, 'ANSWER');
   let f = floats(w).pop();
   check('ANSWER shows the whole message and every choice', /Rent 500 W from Sable\nfor 1,000 blocks\./.test(f.textContent) && /APPROVE/.test(txt(f)) && /NOT NOW/.test(txt(f)) && /DISMISS/.test(txt(f)), txt(f));
@@ -173,10 +173,10 @@ check('route followed', w.location.hash === '#armada/orders/raid');
   const economy = { key: 'economy:harvest', room: 'industry', subject: { kind: 'player', id: '1-194' }, title: 'Harvest off', words: '66,152 ore unrefined · 2,472 players · Replicate off', door: { label: 'Harvest', kind: 'section', id: 'armada/orders/harvest' } };
   let w2 = await start({ mcp_needs_you: { count: 1, rows: [bolo], status: [economy] }, matrix_refs: cardOf });
   let p2 = await openIt(w2); await settle(w2, 80);
-  let t2 = txt(p2), row = p2.querySelector('a.sx-row');
-  check('W1: a player with no power is named (the id on the row\'s title and spoken name, not in its words)', /BOLONO POWER/.test(t2) && !/PLAYER 1-4384|BOLO 1-4384/.test(t2) && /1-4384/.test(row.title) && /1-4384/.test(row.getAttribute('aria-label')) && !/SUBSTATION · 4-1/.test(t2), t2);
-  check('W1: what is wrong is state, and SHARE says whose: the station\'s, with what is needed', /NO POWER · NEEDS 7\.9KW · SHARE 7\.4KW FROM STATION 4-1/.test(t2), t2);
-  check('W1: the row shows how long it has waited', /9 MIN/.test(row.textContent) && /waiting 9 MIN/.test(row.getAttribute('aria-label')), row.getAttribute('aria-label'));
+  let t2 = txt(p2), row = p2.querySelector('.nd-row');
+  check('W1: a player with no power is named (the id on the row\'s title and spoken name, not in its words)', /BOLOno power/.test(t2) && !/PLAYER 1-4384|BOLO 1-4384/.test(t2) && /1-4384/.test(row.title) && /1-4384/.test(row.querySelector('.fr-btn').getAttribute('aria-label')) && !/SUBSTATION · 4-1/.test(t2), t2);
+  check('W1: what is wrong is state, and SHARE says whose: the station\'s, with what is needed', /no power · needs 7\.9KW · share 7\.4KW from station 4-1/.test(t2), t2);
+  check('W1: the row shows how long it has waited', /9 min/.test(row.textContent) && /waiting 9 min/.test(row.querySelector('.fr-btn').getAttribute('aria-label')), row.querySelector('.fr-btn').getAttribute('aria-label'));
   check('W1: the row ends with that player\'s doors', p2.querySelector('.sx-doors a.door').getAttribute('aria-label') === 'Message BOLO');
   check('W1: someone else\'s player with no power leads to the fix: ADD POWER', row.dataset.verb === 'ADD POWER');
   await press(w2, p2, 'ADD POWER');
@@ -187,7 +187,7 @@ check('route followed', w.location.hash === '#armada/orders/raid');
     check('W1/E: the row opens the ADD POWER ticket in place: from you, to the player\'s station, prefilled on what brings them back', w2.location.hash === '#sim' && /ADD POWER FOR BOLO/.test(txt(tk)) && /TOSTATION 4-1/.test(txt(tk)) && !!pv && pv.args.act === 'allocate' && pv.args.args.to === '4-1' && pv.args.args.power_mw === 2640040000 && pv.args.args.source === '1-194' && !!tk.querySelector('input').value, txt(tk) + ' ' + JSON.stringify(pv && pv.args));
     await press(w2, tk, 'CANCEL'); await settle(w2, 60);
   }
-  check('D12: a status line is not a need: tagged STATUS · 1 and drawn quiet, so the count (1) is what the needs are', /NEEDS YOU · 1/.test(t2) && /STATUS · 1/.test(t2) && p2.querySelectorAll('a.sx-row.sx-warn, a.sx-row.sx-bad').length === 1 && p2.querySelector('a.sx-row[data-status]').classList.contains('sx-quiet'), t2);
+  check('D12: a status line is not a need: under its own STATUS and drawn quiet, so the count (1) is what the needs are', /NEEDS YOU1/.test(t2) && /STATUS1/.test(t2) && p2.querySelectorAll('.nd-row:not([data-status])').length === 1 && !!p2.querySelector('.nd-row[data-status] .sui-text-hint') && !p2.querySelector('.nd-row[data-status] .sui-text-warning'), t2);
   const N = w2.ConsoleMenu.needRoute;
   const withDark = dark => ({ kind: 'dark', room: 'industry', plan: { act: 'feed', args: { substation_id: '4-1', dark } } });
   check('W1: your own replicant opens on the roster; several players on the station\'s members; a sized Feed on the station', N(withDark([{ id: '1-271', ours: true }])) === 'armada/roster/1-271'
@@ -195,8 +195,8 @@ check('route followed', w.location.hash === '#armada/orders/raid');
     && N({ kind: 'dark', plan: { args: { substation_id: '4-1', dark: [{ id: '1-271', ours: true }], sources: [{ from: '1-194', kw: 2 }] } } }) === 'energy/stations/4-1' && N({ kind: 'dark', plan: { args: { substation_id: '4-7' } } }) === 'energy/stations/4-7');
   w2 = await start({ mcp_needs_you: { count: 1, rows: [bolo], status: [economy] }, matrix_refs: () => { throw new Error('down'); } });
   p2 = await openIt(w2); await settle(w2, 80);
-  check('W1: with no name to be had the id is said to be a player', /PLAYER 1-4384NO POWER/.test(txt(p2)), txt(p2));
-  check('M2: ore held while Harvest is off is raised under the needs, with its stake', /HARVEST OFF66,152 ORE UNREFINED · 2,472 PLAYERS · REPLICATE OFFHARVEST/.test(txt(p2)), txt(p2));
+  check('W1: with no name to be had the id is said to be a player', /PLAYER 1-4384no power/.test(txt(p2)), txt(p2));
+  check('M2: ore held while Harvest is off is raised under the needs, with its stake', /HARVEST OFF66,152 ore unrefined · 2,472 players · Replicate offHARVEST/.test(txt(p2)), txt(p2));
   await press(w2, p2, 'HARVEST');
   check('M2: …and leads to the Harvest order', w2.location.hash === '#armada/orders/harvest', w2.location.hash);
   /* W2: the word for an Order's state is Armada's when Armada has exported one. */
@@ -254,9 +254,9 @@ check('route followed', w.location.hash === '#armada/orders/raid');
   };
   const we = await start(fix);
   let pe = await openIt(we); await settle(we, 80);
-  const te = txt(pe), verbs = [...pe.querySelectorAll('.sx-row[data-verb]')].map(r => r.dataset.verb);
-  check('E: the new kinds are rows with their one verb', JSON.stringify(verbs) === JSON.stringify(['FIRE', 'GUARD', 'RENEW', 'POWER ON', 'ACTIVATE', 'EXPLORE', 'ACCEPT', 'REBUILD', 'MOVE', 'INFUSE']) && /TIDEWRIGHT INVITES YOU/.test(te) && /DECLINE/.test(te), JSON.stringify(verbs));
-  const open = async verb => { const f = floats(we); if (!f.length || !f[0].querySelector('.sx-row[data-verb]')) pe = await openIt(we); else pe = f[0]; await press(we, pe, verb); await settle(we, 120); return floats(we).at(-1); };
+  const te = txt(pe), verbs = [...pe.querySelectorAll('.nd-row[data-verb]')].map(r => r.dataset.verb);
+  check('E: the new kinds are rows with their one verb, the urgent ones first', JSON.stringify(verbs) === JSON.stringify(['FIRE', 'ACTIVATE', 'MOVE', 'GUARD', 'RENEW', 'POWER ON', 'EXPLORE', 'ACCEPT', 'REBUILD', 'INFUSE']) && /TIDEWRIGHT INVITES YOU/.test(te) && /DECLINE/.test(te), JSON.stringify(verbs));
+  const open = async verb => { const f = floats(we); if (!f.length || !f[0].querySelector('.nd-row[data-verb]')) pe = await openIt(we); else pe = f[0]; await press(we, pe, verb); await settle(we, 120); return floats(we).at(-1); };
   const sign = async (tk, verb) => { await press(we, tk, verb); await settle(we, 120); const done = floats(we).at(-1); const out = txt(done); if ([...done.querySelectorAll('a')].some(a => a.textContent.trim() === 'DONE')) await press(we, done, 'DONE'); else if ([...done.querySelectorAll('a')].some(a => a.textContent.trim() === 'CANCEL')) await press(we, done, 'CANCEL'); await settle(we, 60); return out; };
   let tk = await open('FIRE');
   check('E: FIRE opens the counter shot, prefilled from the plan: shooter, target, weapon, health, the charge it empties', /FIRE ON FRIGATE 5-901/.test(txt(tk)) && /SHOOTER5-44/.test(txt(tk)) && /ITS HEALTH3 → 1/.test(txt(tk)) && /CHARGE3 · HAVE 4 · EMPTIES/.test(txt(tk)) && we.location.hash === '#sim', txt(tk));
@@ -290,18 +290,18 @@ check('route followed', w.location.hash === '#armada/orders/raid');
   check('E: an invitation made anywhere: ACCEPT opens the one accept ticket: station, share swap, no fee, only you', /JOIN TIDEWRIGHT/.test(txt(tk)) && /STATION4-9/.test(txt(tk)) && /FEENONE/.test(txt(tk)) && /WHO MOVESONLY YOU/.test(txt(tk)) && calls(we, 'terminal_guild_admin_preview').at(-1).args.action === 'accept_invite', txt(tk));
   await sign(tk, 'JOIN');
   check('E: …signing it accepts as you', calls(we, 'terminal_guild_admin').at(-1).args.action === 'accept_invite' && calls(we, 'terminal_guild_admin').at(-1).args.guildId === '0-2');
-  pe = floats(we)[0] && floats(we)[0].querySelector('.sx-row[data-verb]') ? floats(we)[0] : await openIt(we);
+  pe = floats(we)[0] && floats(we)[0].querySelector('.nd-row[data-verb]') ? floats(we)[0] : await openIt(we);
   await press(we, pe, 'DECLINE'); await settle(we, 120);
   check('E: DECLINE beside it opens the decline ticket', calls(we, 'terminal_guild_admin_preview').at(-1).args.action === 'decline_invite' && /DECLINE INVITATION/.test(txt(floats(we).at(-1))));
   await press(we, floats(we).at(-1), 'CANCEL'); await settle(we, 60);
-  pe = floats(we)[0] && floats(we)[0].querySelector('.sx-row[data-verb]') ? floats(we)[0] : await openIt(we);
+  pe = floats(we)[0] && floats(we)[0].querySelector('.nd-row[data-verb]') ? floats(we)[0] : await openIt(we);
   await press(we, pe, 'MOVE'); await settle(we, 60);
   check('E: a jailed reactor opens that reactor\'s page for its move ticket', we.location.hash === '#energy/network/@3-12/move', we.location.hash);
   pe = await openIt(we); await press(we, pe, 'REBUILD'); await settle(we, 60);
   check('E: structs lost (Rebuild off) opens the map of the planet, where the slots are built', calls(we, 'mcp_raid_view_open').at(-1)?.args.planetId === '2-223');
   /* A refusal from the mirror is shown in the ticket, with nothing to press. */
   we.__FIX__.mcp_ticket_preview = () => ({ refusal: { words: 'Charge 1 of 3: not ripe' } });
-  pe = floats(we)[0] && floats(we)[0].querySelector('.sx-row[data-verb]') ? floats(we)[0] : await openIt(we);
+  pe = floats(we)[0] && floats(we)[0].querySelector('.nd-row[data-verb]') ? floats(we)[0] : await openIt(we);
   await press(we, pe, 'FIRE'); await settle(we, 120);
   tk = floats(we).at(-1);
   check('E: a refusal is shown in the backend\'s words, nothing to sign', /CHARGE 1 OF 3: NOT RIPE/.test(txt(tk)) && ![...tk.querySelectorAll('a')].some(a => a.textContent.trim() === 'FIRE'), txt(tk));
@@ -316,8 +316,8 @@ check('route followed', w.location.hash === '#armada/orders/raid');
   const ask = { key: 'power-ask:1-5102', kind: 'power_ask', room: 'industry', subject: { kind: 'player', id: '1-5102', label: 'Larch' }, title: 'Larch asks for power', reason: 'needs 10KW · station 4-3', since_ms: NOW - 41 * 60000,
     plan: { label: 'Add power', act: 'feed_player', args: { player_id: '1-5102', substation_id: '4-3', need_mw: 10000000, ask_event: '$ask1', add_mw: 53911111112, short_mw: 20000 }, key: 'open' } };
   const fix = { mcp_needs_you: { count: 1, rows: [ask], status: [] }, mcp_grid_preview: () => ({ ok: true, review_key: KEY, problems: [], effect: { station: { share_mw: 5000, share_after_mw: 15000 } } }), mcp_grid_act: () => ({ ok: true }), mcp_power_ask_done: () => ({ ok: true, event_id: '$done1' }) };
-  let wg = await start(fix), pg = await openIt(wg), tg = txt(pg), rowg = pg.querySelector('a.sx-row');
-  check('G1 needs: the ask is a need: who asks for power, what they need, how long it has waited, ADD POWER', /LARCH ASKS FOR POWER/.test(tg) && /NEEDS 10KW · STATION 4-3/.test(tg) && /41 MIN/.test(rowg.textContent) && rowg.dataset.verb === 'ADD POWER', tg);
+  let wg = await start(fix), pg = await openIt(wg), tg = txt(pg), rowg = pg.querySelector('.nd-row');
+  check('G1 needs: the ask is a need: who asks for power, what they need, how long it has waited, ADD POWER', /LARCH ASKS FOR POWER/.test(tg) && /needs 10KW · station 4-3/.test(tg) && /41 min/.test(rowg.textContent) && rowg.dataset.verb === 'ADD POWER', tg);
   await press(wg, pg, 'ADD POWER'); await settle(wg, 120);
   let tk = floats(wg).at(-1), pv = calls(wg, 'mcp_grid_preview').at(-1);
   check('G1 needs: ADD POWER opens in place: when it was asked, what for, to their station, sized on what lifts everyone there', wg.location.hash === '#sim' && /ADD POWER FOR LARCH/.test(txt(tk)) && /ASKEDASK THE GUILD · 41 MIN AGO/.test(txt(tk)) && /NEEDS10\.0KW · SHORT 20W/.test(txt(tk)) && /TOSTATION 4-3/.test(txt(tk)) && !!pv && pv.args.args.to === '4-3' && pv.args.args.power_mw === 53911111112, txt(tk));

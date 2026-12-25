@@ -206,7 +206,7 @@
       };
     }
     function playerSpec(id, c) {
-      const sd = () => side(id), named = () => person(id, c().title), who = () => T.knownName(id, c().title), self = () => isMe(id), short = () => (c().rows || []).some(r => r && /short of power/i.test(String(r.state || ''))), g = () => grudge(id);
+      const sd = () => side(id), who = () => T.knownName(id, c().title), self = () => isMe(id), short = () => (c().rows || []).some(r => r && /short of power/i.test(String(r.state || ''))), g = () => grudge(id);
       const home = () => (PLANET.test(c().planet_id || '') ? c().planet_id : '');
       return {
         id, kind: 'player', tone: () => toneOf(sd()), art: () => face(id, c().pfp_attrs, 28), name: () => up(nameOf(c().title || id, id)),

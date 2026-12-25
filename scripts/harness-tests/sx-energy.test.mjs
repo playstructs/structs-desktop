@@ -132,4 +132,8 @@ for (const [f, src] of FILES) check(f + ': draws text only, calls no command its
 const icons = readFileSync(new URL('../../frontend/css/structicons.css', import.meta.url), 'utf8'), named = [...new Set(FILES.flatMap(([, s]) => [...s.matchAll(/K\.ic\('([a-z-]+)'/g)].map(m => m[1])))];
 check('every icon named is one the game has', named.length > 0 && named.every(i => icons.includes('.icon-' + i + ':') || icons.includes('.icon-' + i + '\n') || new RegExp('\\.icon-' + i + '\\b').test(icons)), named.filter(i => !new RegExp('\\.icon-' + i + '\\b').test(icons)).join());
 const used = [...new Set(FILES.flatMap(([, s]) => [...s.matchAll(/\beg-[a-z0-9]+/g)].map(m => m[0])))], bare = used.filter(c => !css.includes('.' + c)); check('every class it uses has a rule', bare.length === 0, bare.join());
+{
+  const w = await at('#energy/stations/4-4099');
+  check('a station the address names and nobody read is said to be unread: no other stands in for it', /STATION 4-4099/.test(text(w)) && /NOT READ/.test(text(w)) && w.location.hash === '#energy/stations/4-4099', text(w).slice(0, 300));
+}
 done();

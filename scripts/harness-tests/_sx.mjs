@@ -34,9 +34,13 @@ const WAR = ['field', 'odds', 'command', 'away', 'war', 'page'].map(at), ARMADA 
   ENERGY = ['energy', 'capacity', 'stations', 'market', 'energy-pages'].map(at),
   // Guild and You stand on Energy's parts (its figures, its page frame), so 'guild' and 'assets' bring those when 'energy' is not asked for.
   GUILD = ['guild-acts', 'guild-kept', 'guild', 'guild-page', 'members', 'rights', 'bank', 'run', 'depot'].map(at), YOU = ['you-acts', 'you'].map(at),
-  framed = rooms => !rooms.includes('stand') && ['command', 'war', 'armada', 'work', 'energy', 'guild', 'assets'].some(r => rooms.includes(r));
+  // System stands on Energy's and Guild's parts too.
+  SYSTEM = ['system-acts', 'system', 'signed', 'devices', 'settings', 'signals'].map(at),
+  // Metrics too, and it is the only room that brings its own three files.
+  METRICS = ['metrics', 'metrics-fix', 'metrics-play'].map(at),
+  framed = rooms => !rooms.includes('stand') && ['command', 'war', 'armada', 'work', 'energy', 'guild', 'assets', 'system', 'metrics'].some(r => rooms.includes(r));
 // merged: true loads every fixture file the way the merged browser page does (_merge.js: the room on screen answers).
-const need = rooms => { if (rooms.includes('stand') || !(rooms.includes('guild') || rooms.includes('assets'))) return rooms; const first = rooms.filter(r => !['guild', 'assets'].includes(r)); return [...first, ...(first.includes('energy') ? [] : ['energy']), ...rooms.filter(r => r === 'guild'), ...rooms.filter(r => r === 'assets')]; };
+const need = rooms => { if (rooms.includes('stand') || !['guild', 'assets', 'system', 'metrics'].some(r => rooms.includes(r))) return rooms; const first = rooms.filter(r => !['guild', 'assets', 'system', 'metrics'].includes(r)); return [...first, ...(first.includes('energy') ? [] : ['energy']), ...rooms.filter(r => r === 'guild'), ...rooms.filter(r => r === 'assets'), ...rooms.filter(r => r === 'system'), ...rooms.filter(r => r === 'metrics')]; };
 export async function boot({ hash = '#armada', rooms = [], fixtures = [], fix = {}, extra = [], merged = false, pre = '' } = {}) {
   const dom = new JSDOM('<!doctype html><body class="sui-theme-player"><div id="sx-root"></div></body>', { url: 'https://app.test/console/index.html' + hash, runScripts: 'outside-only', pretendToBeVisual: true });
   const w = dom.window;
@@ -46,7 +50,7 @@ export async function boot({ hash = '#armada', rooms = [], fixtures = [], fix = 
   for (const f of fixtures) { if (merged) w.__FIXTURE__(f); w.eval(read('scripts/console-fixtures/' + f + '.js')); }
   if (merged) w.__FIXTURE__('');
   Object.assign(w.__FIX__, fix);
-  for (const f of ['frontend/units.js', 'frontend/console/assignment-rules.js', 'frontend/console/services.js', 'frontend/console/kit.js', 'frontend/console/awards.js', 'frontend/console/menu.js', ...(framed(rooms) ? FRAME : []), 'frontend/console/shell.js', 'frontend/console/invites.js', at('energy-acts'), ...(framed(rooms) ? [at('parts')] : []), ...need(rooms).flatMap(r => (r === 'guild' ? (rooms.includes('stand') ? [] : GUILD) : r === 'assets' ? (rooms.includes('stand') ? [] : [...(rooms.includes('guild') ? [] : [at('guild-acts'), at('guild')]), ...YOU]) : r === 'messages' ? CHAT : r === 'stand' ? ['scripts/harness-tests/_stand.js'] : r === 'armada' ? ARMADA : r === 'work' ? WORK : r === 'energy' ? (rooms.includes('stand') ? [] : rooms.includes('war') ? ENERGY : [at('page'), ...ENERGY]) : r === 'war' ? WAR : r === 'command' ? (rooms.includes('war') ? [] : [at('command')]) : ['frontend/console/room-' + r + '.js'])), ...extra]) w.eval(read(f));
+  for (const f of ['frontend/units.js', 'frontend/console/assignment-rules.js', 'frontend/console/services.js', 'frontend/console/kit.js', 'frontend/console/awards.js', 'frontend/console/menu.js', ...(framed(rooms) ? FRAME : []), 'frontend/console/shell.js', 'frontend/console/invites.js', at('energy-acts'), ...(framed(rooms) ? [at('parts')] : []), ...need(rooms).flatMap(r => (r === 'guild' ? (rooms.includes('stand') ? [] : GUILD) : r === 'assets' ? (rooms.includes('stand') ? [] : [...(rooms.includes('guild') ? [] : [at('guild-acts'), at('guild')]), ...YOU]) : r === 'system' ? (rooms.includes('stand') ? [] : [...(rooms.includes('guild') || rooms.includes('assets') ? [] : [at('guild-acts'), at('guild')]), ...SYSTEM]) : r === 'metrics' ? [...(['guild', 'assets', 'system'].some(x => rooms.includes(x)) ? [] : [at('guild-acts'), at('guild')]), ...METRICS] : r === 'messages' ? CHAT : r === 'stand' ? ['scripts/harness-tests/_stand.js'] : r === 'armada' ? ARMADA : r === 'work' ? WORK : r === 'energy' ? (rooms.includes('stand') ? [] : rooms.includes('war') ? ENERGY : [at('page'), ...ENERGY]) : r === 'war' ? WAR : r === 'command' ? (rooms.includes('war') ? [] : [at('command')]) : ['frontend/console/room-' + r + '.js'])), ...extra]) w.eval(read(f));
   w.document.dispatchEvent(new w.Event('DOMContentLoaded'));
   await settle(w, 60);
   return w;

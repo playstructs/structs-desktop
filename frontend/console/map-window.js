@@ -2011,7 +2011,7 @@
     const pending = Number(window.pendingRaidReplay) || RAID_AT;
     if (pending > 0 && kind === 'planet') replayRaid(pending);
   }
-  window.MapWindow = { start, replayRaid, endReplay, state: () => st, messages: () => msg, setDrawer, setZoom, setPaused, select, clearSelection, escape, tick, moveTicket, shedTicket, exploreTicket, fleetHomeTicket, actTicket, closeTicket, textSize, lit, relation };
+  window.MapWindow = { start, replayRaid, state: () => st, messages: () => msg, setPaused, select, clearSelection, escape, tick, moveTicket, exploreTicket, closeTicket, textSize, lit, relation };
   if (document.readyState === 'complete') setTimeout(start, 0);
   else window.addEventListener('load', start);
   document.addEventListener('DOMContentLoaded', () => setTimeout(start, 0));

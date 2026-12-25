@@ -15,10 +15,28 @@
     /* mcp_config_bundle.policies as a live account has them (2026-12-11): two are an Order's own switch. */
     policies: { agent_ui: { config: {}, enabled: true }, auto_counterattack: { config: {}, enabled: false }, auto_rebuild_losses: { enabled: true, config: {} }, auto_refine: { config: {}, enabled: false },
       auto_retreat_if_cmd_below: { config: { hp: 4 }, enabled: true }, power_alert: { config: { threshold_pct: 80 }, enabled: true }, watchdog_remediate: { enabled: false, config: { max: 3 } } },
+    /* Every row notifications.rs has, at its defaults: [row, label, group, opens, allowed, on, locked, cue]; o a n f h are the places. */
     routes: { rows: [
-      { row: 'raid_on_us', label: 'Raid on us', group: 'Raids', opens: 'Raid view', dests: { os: { on: true, allowed: true, locked: false }, alert: { on: true, allowed: true, locked: true }, feed: { on: true, allowed: true, locked: true }, hud: { on: true, allowed: true, locked: false } }, cue: 'alert.alarm', mute_until_ms: null },
-      { row: 'power_used', label: 'Power used ≥ 90%', group: 'Power and guild', opens: 'Energy · Power', dests: { os: { on: false, allowed: true, locked: false }, alert: { on: true, allowed: true, locked: false }, feed: { on: true, allowed: true, locked: true }, hud: { on: false, allowed: false, locked: false } }, cue: null, mute_until_ms: null },
-    ], cues: [{ id: 'alert.alarm', label: 'Alarm' }, { id: 'alert.low', label: 'Low' }], permission: true },
+      ["raid_on_us", "Raid on us", "Raids", "Map · Planet", "oanf", "oanf", "", "alert.alarm"],
+      ["raid_outcome", "Raid on us · outcome", "Raids", "Map · Planet", "oaf", "oaf", "", "alert.chime"],
+      ["raid_at_risk", "Our raid at risk", "Raids", "Map · Planet", "oanf", "anf", "", "alert.alarm"],
+      ["struct_unguarded", "Struct unguarded", "Raids", "Dossier · struct", "oanf", "onf", "", "alert.hit"],
+      ["raid_end_ours", "Raid end · ours", "Raids", "Map · Planet", "oaf", "f", "", null],
+      ["power_used", "Power used ≥ 90%", "Power and guild", "Energy · Power", "oanfh", "oanfh", "", "alert.low"],
+      ["member_offline", "Member offline", "Power and guild", "Dossier · substation", "oanf", "nf", "", null],
+      ["join_request", "Join request", "Power and guild", "Guild · Members", "oanf", "oanf", "", "alert.chime"],
+      ["order_blocked", "Order blocked", "Orders and signing", "Armada · the Order", "oafh", "fh", "", null],
+      ["agent_acted", "Agent acted", "Orders and signing", "Intel · History", "oaf", "f", "", null],
+      ["order_acted", "Order acted", "Orders and signing", "Armada · the Order", "oaf", "f", "", null],
+      ["seat_hold", "Orders held by guild", "Orders and signing", "Armada · Orders", "oaf", "af", "", null],
+      ["cluster_bounty", "Cluster bounty owed", "Orders and signing", "Work · Cluster", "oafh", "fh", "", null],
+      ["signing_failed", "Signing failed", "Orders and signing", "System · Signing", "oaf", "f", "", null],
+      ["run_at_risk", "Run about to break", "Orders and signing", "Work · Proofs", "oa", "oa", "", "alert.low"],
+      ["day_short", "Day too short for its steps", "Orders and signing", "Work · Proofs", "oa", "oa", "", "alert.low"],
+      ["depot_power", "Fleet Depot short of power", "Power and guild", "Guild · Depot", "oa", "oa", "", "alert.low"],
+      ["mention_direct", "Mention or Direct", "Comms and system", "Comms · the room", "oa", "o", "", "alert.chime"],
+      ["system_degraded", "System degraded", "Comms and system", "System · Status", "oaf", "oaf", "", null],
+    ].map(([row, label, group, opens, may, on, locked, cue]) => ({ row, label, group, opens, cue, mute_until_ms: null, dests: Object.fromEntries([['os', 'o'], ['alert', 'a'], ['needs', 'n'], ['feed', 'f'], ['hud', 'h']].map(([d, c]) => [d, { on: on.includes(c), allowed: may.includes(c), locked: locked.includes(c) }])) })), cues: [{ id: 'alert.alarm', label: 'Alarm' }, { id: 'alert.chime', label: 'Chime' }, { id: 'alert.hit', label: 'Hit' }, { id: 'alert.low', label: 'Low' }], permission: true },
     /* mcp_board_prices as it answers: the chain prices ore; every struct and charge carries the same `gap` sentence until a price is set. */
     prices: [{ alpha: 1.0, at_ms: 1, item: 'ore', name: 'Ore', source: 'chain · one refine turns 1 ore into 1g of Alpha' },
       { alpha: null, at_ms: null, gap: 'no chain price: a build costs charge, power and a proof, no Alpha', item: 'struct:3', name: 'Starfighter', source: null, type_id: 3 },
@@ -67,9 +85,26 @@
     return { ok: true, tray: clone(Y.tray) };
   };
   const bundle = () => ({ policies: clone(Y.policies), hash: clone(Y.hash), notifications: clone(Y.notify), web_board: clone(Y.web), tray: clone(Y.tray), loops: {}, raid_postures: [], order_limits: [] });
+  /* The day's signatures: 24 hours, a lane for each thing that signs. The rows are made from the lanes, so they agree. */
+  const HR = 3600e3, shape = (n, k) => Array.from({ length: 24 }, (_, i) => Math.max(0, Math.round(n * (.55 + ((i * k + 5) % 9) / 9))));
+  const LANES = [['you', 'By hand', false, Array.from({ length: 24 }, (_, i) => (i === 9 ? 2 : i === 21 || i === 23 ? 1 : 0)), Array.from({ length: 24 }, (_, i) => (i === 21 ? 1 : 0))], ['agent', 'Agent', false, Array.from({ length: 24 }, (_, i) => (i === 14 ? 3 : i === 23 ? 1 : 0)), Array(24).fill(0)],
+    ['harvest', 'Harvest', true, shape(118, 7), shape(3, 5)], ['build', 'Build', true, shape(41, 4), shape(1, 2)], ['response', 'Response', true, shape(9, 5), shape(4, 7)], ['sweep', 'Sweep', true, shape(22, 2), Array(24).fill(0)], ['raid', 'Raid', true, shape(6, 3), Array(24).fill(0)]];
+  const WHAT = { harvest: ['Mine a step', 'MsgStructOreMinerComplete'], build: ['Start a build', 'MsgStructBuildInitiate'], response: ['Switch on', 'MsgStructActivate'], sweep: ['Move Alpha to the vault', 'MsgVaultSend'], raid: ['Finish a raid', 'MsgPlanetRaidComplete'], you: ['Send Alpha', 'MsgPlayerSend'], agent: ['Rent power', 'MsgAgreementOpen'] };
+  const WHYS = { response: 'The struct is no longer there', build: 'Not enough charge', harvest: 'It never reached a block', you: 'Not enough Alpha' }, WHO = ['1-287', '1-271', '1-4410', '1-194'];
+  const rowOf = (l, h, i, ok) => { const n = LANES.indexOf(l), ts = NOW - 24 * HR + h * HR + (i + 1) * HR / (Math.max(l[3][h] + l[4][h], 1) + 1), id = String(n * 1e6 + h * 1e4 + (ok ? 0 : 5000) + i + 1); return { record_id: id, ts_ms: ts, player_id: l[0] === 'you' || l[0] === 'agent' ? '1-194' : WHO[i % 3], action: '/structs.structs.' + WHAT[l[0]][1], context: (l[2] ? 'auto_' + l[0] : l[0]) + ':' + WHO[i % 3], attempt: 1, outcome: ok ? 'success' : 'chain_error', tx_hash: (id + 'ABCDEF0123456789').repeat(6).replace(/[^0-9A-F]/g, '').slice(0, 64), code: ok ? 0 : 4, raw_error: ok ? null : 'failed to execute message; message index: 0: object not found', translated: ok ? null : WHYS[l[0]] || 'Refused', duration_ms: 2100 + i * 37, lane: l[0], lane_name: l[1], what: WHAT[l[0]][0], why: ok ? null : WHYS[l[0]] || 'Refused' }; };
+  const every = l => l[3].flatMap((n, h) => [...Array.from({ length: n }, (_, i) => rowOf(l, h, i, true)), ...Array.from({ length: l[4][h] }, (_, i) => rowOf(l, h, l[3][h] + i, false))]);
+  const DAY = () => ({ from_ms: NOW - 24 * HR, to_ms: NOW, hours: 24, lanes: LANES.map(l => { const n = l[3].concat(l[4]).reduce((a, b) => a + b, 0); return { id: l[0], name: l[1], order: l[2], ok: l[3], failed: l[4], marks: n <= 60 ? every(l).map(r => [r.record_id, r.ts_ms, r.outcome === 'success']) : null }; }),
+    faults: LANES.filter(l => l[4].some(Boolean)).map(l => { const bad = every(l).filter(r => r.outcome !== 'success'), z = bad[bad.length - 1]; return { lane: l[0], name: l[1], action: z.action, what: z.what, why: z.why, n: bad.length, last_ms: z.ts_ms, record_id: z.record_id }; }).sort((a, b) => b.n - a.n),
+    limits: { harvest: { limit: 400, used: LANES[2][3][23] }, build: { limit: 60, used: LANES[3][3][23] }, sweep: { limit: 40, used: 40 }, raid: { limit: 40, used: 3 } } });
+  const signedRows = a => {
+    const pool = (a.lane === 'failed' ? LANES : LANES.filter(l => l[0] === a.lane)).flatMap(every).filter(r => (a.lane !== 'failed' || r.outcome !== 'success') && (a.from_ms == null || r.ts_ms >= a.from_ms) && (a.to_ms == null || r.ts_ms < a.to_ms)).sort((x, y) => y.ts_ms - x.ts_ms).filter((r, i, all) => { const q = a.like_id && all.find(z => z.record_id === a.like_id); return !q || (r.lane === q.lane && r.action === q.action && r.why === q.why); });
+    if (!LANES.some(l => l[0] === a.lane) && a.lane !== 'failed') throw new Error("unknown lane '" + a.lane + "'");
+    const i = a.at_id ? pool.findIndex(r => r.record_id === a.at_id) : a.before_id ? pool.findIndex(r => r.record_id === a.before_id) + 1 : 0, rows = pool.slice(Math.max(0, i), Math.max(0, i) + 50);
+    return { lane: a.lane, rows, next: Math.max(0, i) + 50 < pool.length && rows.length ? rows[rows.length - 1].record_id : null, names: { '1-287': { name: 'Vanta-031' }, '1-271': { name: 'Vanta-015' }, '1-4410': { name: 'Vanta-112' }, '1-194': { name: 'You' } } };
+  };
   Object.assign(window.__FIX__, {
     desktop_account_context: { player_id: '1-194', name: 'You', guild_id: '0-1', guild_name: 'Orbital Hydro', planet_id: '2-223', wallet_address: 'structs1q8sample0000000000000000000wallet' },
-    mcp_health: { status: 'degraded', block_height: 2612440, sync_age_ms: 4000, agent: { last_call_ms: NOW - 120e3 }, loops_blocked: [],
+    mcp_health: { status: 'degraded', app_version: '0.1.524', block_height: 2612440, sync_age_ms: 4000, agent: { last_call_ms: NOW - 120e3 }, loops_blocked: [],
       verdict: { verdict: 'degraded', word: 'Degraded', words: 'relay 2', line: 'System degraded · relay 2', ok: 10, of: 11, ok_of: '10 of 11 OK', at_ms: NOW, parts: [
         { key: 'clock', name: 'Clock', group: 'relays', state: 'ok', word: 'OK', words: ['block 2,612,440'], at_ms: NOW },
         { key: 'relay1', name: 'Relay 1', group: 'relays', state: 'ok', word: 'OK', words: ['0 blocks behind'] },
@@ -81,7 +116,7 @@
         { key: 'link', name: 'Signer link', group: 'work', state: 'ok', word: 'OK', words: ['answered 2 s ago'] },
         { key: 'work', name: 'Work', group: 'work', state: 'ok', word: 'OK', words: ['gpu', '412 MH/s'] },
         { key: 'agent', name: 'Agent', group: 'uplink', state: 'ok', word: 'OK', words: ['last call'], at_ms: NOW - 120e3 },
-        { key: 'build', name: 'Build', group: 'uplink', state: 'ok', word: 'OK', words: ['0.1.524', 'update ready'] } ] } },
+        { key: 'build', name: 'Build', group: 'uplink', state: 'ok', word: 'OK', words: ['update 0.1.525'] } ] } },
     /* `names` (feed.rs names_for): who is behind each row's id. A Cluster act is filed under the struct it signs for. */
     mcp_tx_snapshot: () => ({ queue: clone(Y.queue), queue_error: null, names: { '1-287': { name: 'Vanta-031', guild: '0-1', guild_name: 'Orbital Hydro' }, '5-932934': { owner: '1-287', owner_name: 'Vanta-031', type: 'Ore Refinery' } }, history: [
       { outcome: 'success', action: '/structs.structs.MsgStructOreRefineryComplete', player_id: '5-932934', context: 'crew:5-932934', ts_ms: NOW - 30000 },
@@ -89,6 +124,12 @@
       { outcome: 'failed', action: '/structs.structs.MsgStructBuildInitiate', player_id: '1-271', translated: 'insufficient charge', ts_ms: NOW - 120000 },
       { outcome: 'skipped', action: '/structs.structs.MsgPlayerSend', context: 'sweep', translated: 'below threshold', ts_ms: NOW - 180000 } ], history_error: null, order_scope: null }),
     mcp_tx_mutate: a => { if (a.id === 't1') return { ok: false, error: 'already sending' }; if (a.op === 'cancel') Y.queue.action_queue = Y.queue.action_queue.filter(t => t.id !== a.id); else if (a.op === 'move_up') { const q = Y.queue.action_queue, i = q.findIndex(t => t.id === a.id); if (i > 0) q.splice(i - 1, 0, q.splice(i, 1)[0]); } return { ok: true }; },
+    /* signed.rs and told.rs: each transaction of the day once, under whoever made it; and what the player was told. */
+    system_signed_day: () => clone(DAY()), system_signed_rows: a => signedRows(a),
+    system_told: () => ({ from_ms: NOW - 864e5, kept_since_ms: NOW - 5 * 864e5, rows: [
+      { t_ms: NOW - 1200e3, row: 'raid_on_us', label: 'Raid on us', words: 'Kestrel raids Oymop Major', target: '2-223', reached: ['os', 'alert', 'sound'] },
+      { t_ms: NOW - 5400e3, row: 'power_used', label: 'Power used ≥ 90%', words: 'Your station is at 93%', target: '4-12', reached: ['alert'] },
+      { t_ms: NOW - 9000e3, row: 'run_at_risk', label: 'Run about to break', words: 'Vanta-031 needs one step before the day ends', target: '1-287', reached: [] } ] }),
     mcp_agent_tasks: { total: 2, tasks: [
       { id: 'task-1', summary: 'Raid 2-8840', tool: 'structs_strike', status: 'working', tool_error: false, reason: null, progress: 'hashing', created_at: new Date(NOW - 600e3).toISOString(), updated_at: new Date(NOW - 30e3).toISOString(), objects: ['2-8840'], has_sequence_report: false },
       { id: 'task-2', summary: 'Rent 0.5 kW', tool: 'structs_action', status: 'failed', tool_error: false, reason: 'insufficient alpha', created_at: new Date(NOW - 3600e3).toISOString(), updated_at: new Date(NOW - 3500e3).toISOString(), objects: [], has_sequence_report: false } ] },

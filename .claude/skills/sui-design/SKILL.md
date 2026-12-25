@@ -15,7 +15,7 @@ how a window ends up in the wrong font with the wrong buttons.
 | Window | Files | Design system |
 | --- | --- | --- |
 | **Messages** | `frontend/console/messages.html`, `tel*.js`, `tel.css` | **Structs.Tel, not SUI.** See the next section |
-| **Console** (every room, ⌘K menu, tickets) | `frontend/console/`: `index.html`, `kit.js`, `kit.css`, `shell.js`, `room-*.js`, `objects.js` | SUI, through the kit |
+| **Console** (every room, ⌘K menu, tickets) | `frontend/console/`: `index.html`, `kit.js`, `kit.css`, `shell.js`, `objects.js`, and every room in `rooms/*.js` with `rooms/frame.css` | SUI, through the kit and `rooms/parts.js`. See “The Console's frame” |
 | **Map Viewer** | `frontend/raidview*.js`, `raidview.html`; its window is `console/map-window.*` | SUI and the game's HUD |
 | **Simulator**, companion | `frontend/simulator*`, `pet.*` | SUI (the Simulator uses the kit) |
 
@@ -71,7 +71,7 @@ everything about how the pixels look.
    up: tokens, typography, the two icon systems, component inventory.
 3. **`frontend/console/kit.js`** — the Console's builders over SUI, and
    `kit.css`, which adds arrangement only (tokens, no colours of its own).
-4. The existing windows — the Console's `room-*.js` and `frontend/raidview.html`.
+4. The existing windows — the Console's `rooms/*.js` and `frontend/raidview.html`.
 
 ## In the Console, use the kit
 
@@ -91,6 +91,35 @@ sed -n '/window.Kit = {/,/};/p' frontend/console/kit.js
 - An act that signs goes through `Shell.ticket`; don't build another
   confirm dialog.
 - Planets go by name (`K.place`), never by a bare id.
+
+## The Console's frame
+
+Every room sits in one frame: the side rail, the strip with the room's tabs and
+FIND, and the bar at the foot. A room registers with
+`Shell.register(id, { bare: true, … })` and draws its own panels from
+`rooms/parts.js` (`window.ConsoleParts`): `panel(cls, …chunks)` bolts chunks
+together with the game's own connectors, `scr` is the screen inside a chunk,
+`door` and `press` make a control.
+
+- **Bolt panels, don't box them.** A page is two or three panels with one
+  question each. Inside a panel use rules and rows; no box within a box, and no
+  dark navy card backing. The surface is the game's teal.
+- **A colour has one job.** Teal is you and the state you are in, purple is a
+  link or an action, red is the enemy or a loss, amber needs attention.
+- **Draw once, then change in place.** A room keeps its nodes and its scroll
+  when a reading arrives; it never rebuilds the page under the pointer.
+- **Three widths, set by `rooms/frame.js` on the page:** `data-frame` is `lap`,
+  `full` or `wide`; `data-tall` is `short`, `mid` or `full`. The smallest
+  window is 1280×720. Put a small-window rule in `frame.css` under those.
+- **Shared state:** `rooms/live.js` (`ConsoleLive`) reads the roster, raids and
+  day once for every room. Don't read them again in a room.
+- **Keys:** letters `Q`–`O` change room, `1`–`6` pick a group, `K` is Find, and
+  `A S D F` press the acts on show. No key signs by itself.
+- **Speed:** a room draws its data within a second on 3,000 replicants, with no
+  task over 100 ms and under 3% of a processor when idle.
+- **Still in the older look on purpose:** the war plan, comparing guilds, Order
+  versions, who may hash for you, and Sector Blitz (`rooms/kept.js`,
+  `rooms/guild-kept.js`, `rooms/cluster.js`, `room-intel.js`). Don't copy them.
 
 **Never edit `frontend/css/`, `fonts/`, `img/`, `structicons/` or `js/`.**
 `scripts/sync.sh` does `rm -rf` on those and re-copies them from the
@@ -359,16 +388,16 @@ Building and signing are the owner's call. Don't run either unless asked.
 
 ## Tests
 
-Suites are `scripts/harness-tests/*.test.mjs`, run one at a time with `node`
-from the repo root. Judge them by **exit code**: a suite that crashes prints no
+Suites are `scripts/harness-tests/*.test.mjs`. Run one with `node` from the repo
+root, or all of them with `node scripts/harness-tests/all.mjs` (about two minutes). Judge them by **exit code**: a suite that crashes prints no
 FAIL line. `sui.test.mjs` audits only the files at the top level of `frontend/`,
 so for `frontend/console/` the matching `sx-*` suite is what guards you.
 
 ## Verify by looking
 
 jsdom asserts structure; it does not do layout. For anything visual, look at the
-harness page in the Browser pane, at more than one window size (1920×994,
-1280×800 and 1024×768 are the usual three) — layout defects here are found by
+harness page in the Browser pane, at more than one window size (1920×1080,
+1440×900 and 1280×720 are the usual three) — layout defects here are found by
 screenshots, not by tests. Animations pause while the pane is hidden, so finish
 them before judging a still:
 `document.getAnimations().forEach(a => a.finish())`.

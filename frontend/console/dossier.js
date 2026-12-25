@@ -416,7 +416,9 @@
 
     const HEAD = ['profile', 'me?', 'war?', 'detail?', 'guilds?'];
     const guildOf = (profile, guilds) => { const p = entityOf(profile), gid = isId(p.guildId, '0') ? p.guildId : ''; return { id: gid, name: said(profile.guild && profile.guild.name) || (gid && guilds && guilds.get(gid)) || gid }; };
-    const shown = p => (said(p.name) ? named(p.name, id) : id);
+    /* The chain names few players: a name another reading carried stands in (nameOf keeps the id while names are hidden). */
+    const called = p => { if (said(p.name)) return named(p.name, id); const n = window.ConsoleParts ? window.ConsoleParts.nameOf(id) : id; return n || id; };
+    const shown = called;
 
     /* The player's tabs: ONE set for every player. A tab that cannot be used on this player is drawn shut with its
        true reason, never left out. */
@@ -452,7 +454,7 @@
         isProtected && !rel.allied ? K.B('NEVER RAIDED') : null,
         power, last];
       const head = header(ui, {
-        mark: hidden() && !rel.self ? face(null, ART) : face(p.pfpClientRenderAttributes, ART), name: said(p.name) ? shown(p) : 'PLAYER ' + id, short: shown(p), right: count, state,
+        mark: hidden() && !rel.self ? face(null, ART) : face(p.pfpClientRenderAttributes, ART), name: said(p.name) || shown(p) !== id ? shown(p) : 'PLAYER ' + id, short: shown(p), right: count, state,
         doors: rel.self ? [planetId ? door('planet', 'Map of ' + K.placeText(planetId), () => toMap(planetId)) : null]
           : [door('phone', 'Message ' + shown(p), () => message(id)), door('send-alpha', 'Send to ' + shown(p), () => sendHere(ui, id, said(p.name))), planetId ? door('planet', 'Map of ' + K.placeText(planetId), () => toMap(planetId)) : null],
       });
@@ -469,9 +471,13 @@
       });
       /* The chain's online rule: own capacity + the connected substation's share − load − structs' load ≥ 0.
          With a substation that could not be read the answer is not known: it is said so, never guessed. */
+      /* Their guild's roster may know what this reading does not: the heading and the Guild tab then say the same. */
+      let unread = false, online = null;
+      const sayPower = () => { if (unread) power.replaceChildren(online == null ? K.B('POWER NOT READ') : online ? K.B('POWERED') : K.B('NO POWER', 'warning')); };
+      ui.powerSaid = v => { online = v; sayPower(); };
       ui.when(['station'], station => {
         const pw = powerOf(grid, p, station);
-        if (pw.state === 'on') power.replaceChildren(K.B('POWERED')); else if (pw.state === 'short') power.replaceChildren(K.B('NO POWER', 'warning')); else if (pw.state === 'unread') power.replaceChildren(K.B('POWER NOT READ'));
+        if (pw.state === 'on') power.replaceChildren(K.B('POWERED')); else if (pw.state === 'short') power.replaceChildren(K.B('NO POWER', 'warning')); else if (pw.state === 'unread') { unread = true; sayPower(); }
       });
       /* CHARGE SPENT: the chain's lastAction is the block of the player's last act that SPENT charge (an attack, a
          build, a move, a guard: mining, refining, sending and infusing do not move it), against the block the chain
@@ -622,7 +628,7 @@
      send are doors of the heading; the views are in the control line: neither is said again here. */
   function playerActs(ui, HEAD, guildOf, shown) {
     const id = ui.id;
-    ui.when(HEAD.concat(['planet?']), (profile, me, war, detail, guilds, snap) => {
+    ui.when(HEAD.concat(['planet?', 'raids?']), (profile, me, war, detail, guilds, snap, raids) => {
       if (!profile) return;
       const p = entityOf(profile), g = guildOf(profile, guilds), rel = relation(id, p, me, war, detail), planetId = isId(p.planetId, '2') ? p.planetId : '', pname = planetId ? ownPlace(planetId, rel.self) : '';
       /* Your own page: your name and portrait, power to your station, your planet on the map. Each opens its ticket here.
@@ -639,12 +645,14 @@
       }
       const lists = rel.lists, grudge = lists && Array.isArray(lists.grudges) ? lists.grudges.find(x => x && x.player_id === id) || null : null;
       const isProtected = lists && Array.isArray(lists.protected_players) ? lists.protected_players.includes(id) : null;
-      const ps = planetState(snap), ore = snap && num(snap.stored_ore);
+      const ore = snap && num(snap.stored_ore);
       const raidable = !!planetId && !rel.allied && !isProtected && !(snap && LIVE.includes(said(snap.raid_status)));
       const who = (said(p.name) ? shown(p) + ' ' : '') + id, current = () => ui.alive(), signed = ok => { if (ok && ui.alive()) { ['war', 'detail'].forEach(k => ui.R.drop(k)); ui.reload(); } };
+      /* They are on one of your planets now: the answer to that leads. */
+      const hitting = !rel.self && !rel.yours && !rel.allied && !!planetId && !isProtected && pairRaids(raids, id).some(r => r.live && r.attacker === id);
       ui.acts([
-        raidable ? [ui.view === 'overview' ? 'TARGETS' : ore != null ? 'RAID · ' + int(ore) + ' ORE' : 'RAID ' + pname, '#war/targets/' + planetId, ui.view === 'overview' ? 'secondary' : null, 'Raid ' + pname + (ore != null ? ', ' + int(ore) + ' ore' : '')] : null,
-        ['CHALLENGE', () => S.challengePlayer(id), raidable ? 'secondary' : null],
+        hitting ? ['HIT BACK', '#war/targets/' + planetId, 'primary', 'Hit back at ' + pname] : raidable ? [ui.view === 'overview' ? 'TARGETS' : ore != null ? 'RAID · ' + int(ore) + ' ORE' : 'RAID ' + pname, '#war/targets/' + planetId, ui.view === 'overview' ? 'secondary' : null, 'Raid ' + pname + (ore != null ? ', ' + int(ore) + ' ore' : '')] : null,
+        ['CHALLENGE', () => S.challengePlayer(id), raidable || hitting ? 'secondary' : null],
         /* Your own rivals (not the guild's War plan). Your guild and your replicants are never offered as one, nor
            as a raid to allow or forbid; a rival mark the app made of a guild-mate (they hit you) can be taken off. */
         !lists || rel.yours ? null : grudge
@@ -1010,7 +1018,7 @@
     for (const prefix of ['1', '2', '5', '9']) Obj.register(prefix, { tabs: prefix === '1' ? PLAYER_TABS : prefix === '2' ? PLANET_TABS : null, bare: prefix === '1' || prefix === '2', render });
     if (!Obj.has('*')) Obj.register('*', { render });
   }
-  window.Dossier = { render, kindOf, PLAYER_TABS, PLANET_TABS,
+  window.Dossier = { render, kindOf, PLANET_TABS,
     /* The page's own pieces, for objects.js. */
     kit: { sec, cols, ruled, reading, big, emblem, hbadge, header, door, face, to, path, hrefOf, int, num, said, isId, kindOf, why, named, hidden, el, entityOf, relation, planetState, commandShip,
       powerOf, guildNames, ownPlace, toMap, message, sendTo, STANCE, AMBITS, LIVE, ART, MARK, dayWord, histWords, blockSeconds, times, pair, moveFleet: (ui, s, f, me) => moveFleet(ui, s, f, me) } };

@@ -2875,6 +2875,9 @@ fn maybe_notify(
     if !crate::notifications::is_on(channel) || !claim_notify_slot(guild_id, room_id) {
         return;
     }
+    if crate::notifications::permission_granted() {
+        crate::mcp::told::note("mention_direct", "Mention or Direct", &words, target.as_deref(), &["os"]);
+    }
     // A DM is already titled by the person, so repeating their name in the
     // body would say it twice.
     let title = if is_dm {

@@ -644,7 +644,6 @@
   }
 
   /* A message arrives while you are elsewhere: a preview you can answer from. */
-  let preview = null;
   function maybePreview(p) {
     /* (The window's own list says what arrived; the preview is for the Console.) */
     if (WINDOW) return;
@@ -653,7 +652,7 @@
     const m = (p.messages || []).filter(x => !x.self && Date.now() - x.ts < 60000 && (room.section === 'direct' || x.mentions_me)).pop();
     if (!m || Shell.state.floats.size) return;
     const net = hub.net, guild = hub.key;
-    preview = Shell.float({ x: -4, y: 44, w: 268, h: 150, onClose: () => { preview = null; }, render(fit, close) {
+    Shell.float({ x: -4, y: 44, w: 268, h: 150, render(fit, close) {
       fit.dataset.preview = room.room_id;
       const status = K.col();
       const comp = window.CommsComposer({ small: true, ph: 'REPLY', onSend: async text => {
@@ -686,7 +685,7 @@
   }
 
   /* What the window's files (composer.js, comms-acts.js, tel*.js) read from here. */
-  window.Comms = { ANY_ID, CARRY_MS, COMMANDS, DENSITY_KEY, EMOTE_KIND, EVENTS, GROUPS, HIDE_KEY, ICONS, KIND_OF, LIVE, MONTHS, OBJ_NAME, PHASE, PINGS, PING_KINDS, PING_WORD, PLAYER_ID, QUICK, QUIET_KEY, RECENT_KEY, REF_RETRY, SIM_FRESH_MS, SIM_STALE_MS, STALE_MS, WINDOW, about, aboutOf, bounce, carried, carry, clean, commandOf, countSoon, css, cue, dayOf, density, destinations, dispatch, el1, emoteKind, enc, entering, faces, fill, fleetSaid, gUnit, guildIds, guildOf, heardAt, hhmm, hide, homeRoom, hub, iconBtn, idText, identities, idsIn, imageKind, inp, isLine, learn, learnAll, line, listed, listen, liveOf, load, machine, masked, maybePreview, memberTicket, memo, menuMemo, mineId, nameOf, nameRooms, named, objectName, objectOf, objectSaid, openWindow, opening, pad, personActs, personSaid, phaseOf, pidOf, planetSaid, playerNames, playerTags, pp, presenceOf, put, quietLine, quietOf, rawFile, readRivals, recent, refDue, refMiss, refTitle, refsFor, removed, resolve, rival, rivals, roomHash, roomName, routeOf, runWhen, say, setDensity, setHide, sideOf, sideTone, speakAs, speaker, talkAt, tell, twins, unnamed, unreadTotal, watch, when, whoOf,
+  window.Comms = { ANY_ID, COMMANDS, EVENTS, GROUPS, ICONS, KIND_OF, LIVE, MONTHS, PHASE, PINGS, PING_KINDS, PING_WORD, PLAYER_ID, QUICK, QUIET_KEY, RECENT_KEY, SIM_FRESH_MS, SIM_STALE_MS, STALE_MS, WINDOW, about, aboutOf, carried, carry, clean, commandOf, countSoon, css, cue, dayOf, density, destinations, dispatch, el1, emoteKind, enc, entering, faces, fill, fleetSaid, gUnit, guildOf, hhmm, hide, homeRoom, hub, iconBtn, idText, identities, idsIn, imageKind, inp, isLine, learn, learnAll, line, listed, listen, liveOf, load, machine, masked, memberTicket, memo, menuMemo, mineId, nameOf, nameRooms, named, objectOf, objectSaid, openWindow, opening, pad, personActs, personSaid, phaseOf, pidOf, planetSaid, playerNames, pp, presenceOf, put, quietLine, quietOf, rawFile, readRivals, recent, refTitle, refsFor, removed, resolve, rival, rivals, roomHash, roomName, runWhen, say, setDensity, setHide, sideOf, sideTone, speakAs, speaker, talkAt, tell, twins, unnamed, watch, when, whoOf,
     hidden: () => hide.on,
     /* A face for a display name (a rally's answers are names): the player the window has seen under it. */
     faceOfName: name => { const pid = hide.byName.get(String(name || '').toLowerCase()); return pid ? { pid, attrs: faces.get(pid) || null } : null; },

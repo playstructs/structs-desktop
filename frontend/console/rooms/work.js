@@ -485,6 +485,6 @@
     if (ctx.sub === 'running') { const i = ctx.rest.findIndex(x => x === 'proof' || x === 'task'); return runningTab(ctx, i >= 0 ? ctx.rest[i + 1] || null : null); }
     return proofs(ctx);
   }
-  window.ConsoleWork = { steps, verdict, whyHeld, wait };
+  window.ConsoleWork = { steps, verdict, wait };
   window.Shell.register('cluster', { title: 'Work', about: 'The day of proofs, the engine and what is on it', bare: (sub, rest) => !Cluster.has(rest), subs: [['proofs', 'PROOFS'], ['gpu', 'GPU'], ['running', 'RUNNING']], owns: part => OWNS[part] || null, render });
 })();

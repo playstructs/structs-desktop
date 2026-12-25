@@ -9,7 +9,7 @@
   const K = window.Kit, S = window.ConsoleServices, Live = window.ConsoleLive, Paint = window.ConsolePaint, F = window.ConsoleFrame, Field = window.ConsoleField;
   const { chunk, scr, panel, go, door, learn, nameOf, faceOf, figure } = window.ConsoleParts;
   const el = K.el, C = Paint.colour, num = Live.pure.num, { s: small, face, n0, grams, brief } = F;
-  const HOUR = 36e5, SLOT = 6 * HOUR, KEY = 'sx-away', WINDOWS = [86400, 604800, 2592000];
+  const HOUR = 36e5, KEY = 'sx-away', WINDOWS = [86400, 604800, 2592000];
   const ore = v => (v === null ? '—' : window.StructsUnits ? window.StructsUnits.fmtScale(v, 'ore') : n0(v)), label = id => K.places.label(id);
   /* Three figures are enough to read across a tile: 74.5 kg. */
   const three = t => String(t).replace(/^(\d+)\.(\d+)/, (m, a, b) => (a.length > 2 ? a : a + '.' + b.slice(0, 3 - a.length))), share = (n, of) => n0(n) + ' of ' + n0(of);

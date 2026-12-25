@@ -156,7 +156,7 @@
       ?{label:'Trace Order '+name+(issues?' failures and skips':'')+(subject?' for '+subject:''),description:issues?'Lab · Failed and skipped attempts in the last hour':'Lab · Transaction attempts in the last hour',hash:'#lab/operations/order/'+id+(subject?'/subject/'+subject:'')+(issues?'/issues':'')}
       :{label:'Inspect Order '+name,description:'Settings, limits and activity',hash:'#armada/orders/'+id};
   }
-  const chart=/^open\s+chart\s+(.+)$/i.exec(value);if(chart){const query=chart[1].trim(),saved=charts.find(c=>String(c.name||'').toLowerCase()===query.toLowerCase())||charts.find(c=>c.word&&String(c.word).toLowerCase()===query.toLowerCase()),name=saved?String(saved.name):query;if(name.length>40||! /^[\p{L}\p{N} _-]+$/u.test(name))return null;return {label:'Open chart '+name,description:'Saved chart',hash:'#lab/charts/saved/'+encodeURIComponent(name)};}
+  const chart=/^open\s+chart\s+(.+)$/i.exec(value);if(chart){const query=chart[1].trim(),saved=charts.find(c=>String(c.name||'').toLowerCase()===query.toLowerCase())||charts.find(c=>c.word&&String(c.word).toLowerCase()===query.toLowerCase()),name=saved?String(saved.name):query;if(name.length>40||! /^[\p{L}\p{N} _-]+$/u.test(name))return null;return {label:'Open chart '+name,description:'Saved chart',hash:'#settings/signals/charts/saved/'+encodeURIComponent(name)};}
   const destination=(window.ConsoleDestinations||[]).find(d=>d.label.toLowerCase()===(aliases[key]||key));
   if(destination)return destinationCommand(destination);
   const find=/^find\s+player\s+(.+)$/i.exec(value);
@@ -194,108 +194,5 @@
   if(/^open(?:\s|$)/i.test(value))return 'Open followed by a workspace name';
   return '';
  }
- function suggestions(text,charts=[]){
-  const query=String(text||'').trim(),direct=parse(query,charts);
-  const chartSearch=query.replace(/^open\s+chart(?:\s+|$)/i,'').toLowerCase();
-  const saved=charts.filter(c=>!chartSearch||(String(c.name)+' '+String(c.word||'')).toLowerCase().includes(chartSearch)).map(c=>{const d=parse('Open chart '+c.name);return d?{...d,description:'Saved chart'+(c.word?' · '+c.word:'')}:null;}).filter(Boolean);
-  const guild=/^(?:(?:open\s+)?guild\s+)?(0-\d{1,9})$/i.exec(query);
-  if(guild&&direct){
-    const views=guildViews(guild[1]);
-    const first=[direct,...['members','defence','treasury'].map(view=>views.find(d=>d.label==='Open Guild '+view+' '+guild[1])).filter(Boolean)];
-    return [...new Map([...first,...views].map(d=>[d.hash,d])).values(),...saved];
-  }
-  const player=/^(?:(?:inspect\s+)?(?:player|replicant)\s+)?(1-\d{1,9})$/i.exec(query);
-  if(player&&direct)return [direct,parse('Trace player '+player[1]),parse('Message player '+player[1]),...saved];
-  const agreement=/^(?:(?:inspect\s+)?agreement\s+)?(11-\d{1,9})$/i.exec(query);
-  if(agreement&&direct)return [direct,parse('Extend agreement '+agreement[1]),...saved];
-  const showUnit=/^show\s+struct\s+(5-\d{1,9})(?:\s+on(?:\s+m(?:a)?)?)?$/i.exec(query);
-  if(showUnit)return [parse('Show Struct '+showUnit[1]+' on map'),...saved];
-  const unit=/^(?:inspect\s+)?(?:struct\s+)?(5-\d{1,9})$/i.exec(query);
-  if(unit&&direct)return [direct,parse('Show Struct '+unit[1]+' on map'),...saved];
-  const station=/^(?:(?:inspect\s+)?(?:substation|station)\s+)?(4-\d{1,9})$/i.exec(query);
-  if(station&&direct)return [direct,...stationCommands(station[1]),...saved];
-  if(direct&&/^(?:inspect\s+)?(?:planet\s+|fleet\s+)?(?:2|9)-\d{1,9}$/i.test(query)){
-    const id=query.split(/\s+/).pop(),kind=id.startsWith('2-')?'planet':'fleet';
-    const spectator=parse((kind==='planet'?'Watch planet ':'Follow fleet ')+id);
-    const discuss=parse('Discuss '+kind+' '+id);
-    const commands=[direct];
-    if(!window.__BOARD_WEB__)commands.push(parse('Open '+kind+' map '+id));
-    commands.push(spectator,discuss);
-    if(kind==='planet')commands.push(parse('Inspect planet defences '+id));
-    return [...commands,...saved];
-  }
-  if(direct){const exact=saved.find(d=>d.hash===direct.hash);return exact?[exact,...saved.filter(d=>d.hash!==direct.hash)]:[...saved,direct];}
-  if(/^open\s+chart(?:\s|$)/i.test(query))return saved;
-  const order=/^(inspect|trace)\s+order(?:\s+(.*)|$)/i.exec(query);
-  if(order){
-    const search=(order[2]||'').trim().toLowerCase();
-    const matches=[];
-    for(const [id,name] of Object.entries(orders)){
-      const term=(id+' '+name).toLowerCase();
-      if(term.includes(search))matches.push(parse(order[1]+' Order '+id));
-      else if(order[1].toLowerCase()==='trace'&&(term+' failures and skips').includes(search))matches.push(parse('Trace Order '+id+' failures and skips'));
-    }
-    return matches;
-  }
-  if(/^(?:inspect|find\s+player)(?:\s|$)/i.test(query))return [];
-  const search=query.replace(/^open(?:\s+|$)/i,'').toLowerCase();
-  const words=search.split(/\s+/);
-  const destinations=(window.ConsoleDestinations||[]).filter(d=>{
-    const text=(d.label+' '+d.description).toLowerCase();
-    return words.every(word=>text.includes(word));
-  });
-  if(search){
-    const rank=d=>d.label.toLowerCase().startsWith(search)?0:words.every(word=>d.label.toLowerCase().includes(word))?1:2;
-    destinations.sort((a,b)=>rank(a)-rank(b));
-  }
-  return destinations.map(destinationCommand).concat(saved);
- }
- function contextForRoute(hash){
-  const station=/^#(?:energy\/(?:station|distribution|providers|substations)\/(4-\d{1,9})|armada\/station\/(4-\d{1,9})\/affected)$/.exec(hash);
-  const object=/^#(?:lab\/lookup\/object\/((?:[0-6]|9|10|11)-\d{1,9})|spectator\/planet\/(2-\d{1,9})(?:\/guards)?|spectator\/fleet\/(9-\d{1,9})|armada\/trace\/(1-\d{1,9}))$/.exec(hash);
-  const guild=/^#guild\/(0-\d{1,9})(?:\/(members|treasury|defence|services|diplomacy|targets|conversations|permissions|administrators|settings))?$/.exec(hash);
-  const distribution=/^#energy\/guild\/(0-\d{1,9})$/.exec(hash);
-  const unreadRaids=/^#guild\/(0-\d{1,9})\/members\/raid-unread$/.exec(hash);
-  if(unreadRaids)return {title:'Guild '+unreadRaids[1]+' · Members without a raid reading',items:guildViews(unreadRaids[1])};
-  const membersAt=/^#guild\/(0-\d{1,9})\/members\/station\/(4-\d{1,9})$/.exec(hash);
-  const reviewAt=/^#energy\/(?:distribution|station)\/(4-\d{1,9})\/guild\/(0-\d{1,9})$/.exec(hash);
-  if(membersAt||reviewAt){
-    const guildId=membersAt?.[1]||reviewAt[2],stationId=membersAt?.[2]||reviewAt[1];
-    const views=guildViews(guildId);
-    const power=views.find(c=>c.hash==='#energy/guild/'+guildId);
-    const [readings,affected,contribute]=stationCommands(stationId,guildId);
-    return {title:'Guild '+guildId+' · Station '+stationId,items:[
-      readings,power,affected,contribute,parse('Open Guild members '+guildId+' at '+stationId),...views.filter(c=>c!==power)
-    ].filter(command=>command&&command.hash!==hash)};
-  }
-  if(distribution||['permissions','administrators','settings'].includes(guild?.[2])){
-    const id=(distribution||guild)[1];
-    const views=distribution?['members','defence','treasury']:['administrators','rank permissions','settings','members','distribution'];
-    const preferred=views.map(view=>parse('Open Guild '+view+' '+id)).filter(Boolean);
-    const items=new Map([...preferred,...suggestions(id)].map(c=>[c.hash,c]));
-    items.delete(hash);
-    return {title:'Guild '+id,items:[...items.values()]};
-  }
-  const order=/^#(?:armada\/orders\/([a-z_]+)|lab\/operations\/order\/([a-z_]+)(?:\/subject\/((?:[0-6]|9|10|11)-\d{1,9}))?(?:\/issues)?)$/.exec(hash);
-  if(order){
-    const name=orders[order[1]||order[2]];
-    if(!name||typeof name!=='string')return null;
-    const suffix=order[3]?' for '+order[3]:'';
-    return {title:name+' Order'+suffix,items:['Trace Order '+name+suffix,'Trace Order '+name+' failures and skips'+suffix,'Inspect Order '+name].map(text=>parse(text)).filter(c=>c&&c.hash!==hash)};
-  }
-  const id=station?.slice(1).find(Boolean)||guild?.[1]||object?.slice(1).find(Boolean);
-  if(!id){
-    const workspace={
-      '#armada':['Armada','Orders','Replication controls','Replication queue'],
-      '#energy':['Energy','Your agreements','Compare a rental','Energy production'],
-      '#guild':['Guild','Guild defence','Guild treasury','Guild inbox'],
-      '#lab':['Lab','Retention','Operations','Data lookup']
-    }[hash||'#armada'];
-    return Array.isArray(workspace)?{title:workspace[0],items:workspace.slice(1).map(text=>parse(text)).filter(Boolean)}:null;
-  }
-  const kind=names[id.split('-')[0]];
-  const items=suggestions(id).filter(c=>c.mapId||c.hash!==hash);
-  return {title:kind[0].toUpperCase()+kind.slice(1)+' '+id,items};
- }
- window.ConsoleCommandSyntax={parse,suggestions,claims,hint,locateStruct,growthRoute,trainingLabel,contextForRoute};
+ window.ConsoleCommandSyntax={parse,claims,hint,locateStruct};
 })();

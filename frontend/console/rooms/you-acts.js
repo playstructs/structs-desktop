@@ -22,13 +22,6 @@
     const n = K.T(text, tone); n.classList.add('as-name'); n.title = text;
     return n;
   }
-  /* A time of day on a date, one way: "DEC 12 04:41" (this year), "2025 DEC 12 04:41" (another). */
-  const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
-  function clockAt(ms) {
-    const d = new Date(ms), two = n => String(n).padStart(2, '0');
-    if (!Number.isFinite(d.getTime())) return '—';
-    return (d.getFullYear() === new Date().getFullYear() ? '' : d.getFullYear() + ' ') + MONTHS[d.getMonth()] + ' ' + d.getDate() + ' ' + two(d.getHours()) + ':' + two(d.getMinutes());
-  }
   /* A line the backend wrote as a sentence, in the label face (capitals come from the face), whole: an optional
      plural it left open ("7 player(s)") is closed by its number, the rule History uses (written here: that helper
      is History's own). */
@@ -40,7 +33,6 @@
   }
   /* A row of tiles inside a box takes the box's whole width. */
   const under = r => { r.classList.add('gd-kvw'); return r; };
-  const wide = g => { g.style.alignSelf = 'stretch'; return g; };
   /* ── Amounts ──────────────────────────────────────────────────────────── */
   /* Base units as a figure, every digit kept: units('535160', 6) → '0.53516'. */
   function units(base, exp) {
@@ -69,27 +61,11 @@
      truncated, the exact figure on its title); a ticket's amounts and its LEAVES line are exact (exactA). */
   const alpha = (v, tone) => K.alpha(v, tone);
   const exactA = (v, tone) => K.alpha(v, tone, { exact: true });
-  /* The same figure for a stat's display face: no label face of its own. */
-  const face = node => { node.className = node.classList.contains('sx-alpha') ? 'sx-alpha' : ''; return node; };
-  /* Alpha on a tile's display face: always the reading, like its siblings ("92.92kg", never "92,923g"); the exact
-     figure is on its title. */
-  const tile = v => face(alpha(v));
   /* An amount with its unit beside it, exact (a ticket's rows): Alpha through K.grams, a token with its name. */
   function amount(base, a, tone) {
     if (a.denom === 'ualpha') return known(base) ? K.grams(base, tone, { exact: true }) : K.L('—');
     const u = units(base, expOf(a));
     return K.L(u === '—' ? u : u + ' ' + nameOf(a), tone);
-  }
-  /* The same in a table cell: Alpha is a reading (the exact figure on its title); a token keeps its figure. */
-  function readingOf(base, a, tone) {
-    return a.denom === 'ualpha' ? (known(base) ? K.grams(base, tone) : K.L('—')) : amount(base, a, tone);
-  }
-  /* A token amount at its guild bank's ratio (Alpha held per token minted). */
-  function inAlpha(base, denom, banks) {
-    if (denom === 'ualpha' || !known(base) || !banks || banks.unread) return '—';
-    const bank = (banks.banks || []).find(b => b.denom === denom);
-    if (!bank || !known(bank.ratio)) return '—';
-    return alpha(Math.round(Number(base) * Number(bank.ratio)) / 1e6, 'hint');
   }
 
   /* ── Pieces ───────────────────────────────────────────────────────────── */
@@ -107,7 +83,6 @@
   /* A table whose rows are PEOPLE: the row opens that person; it ends with the map of their planet (when the row names
      one) and the message door. */
   const peopleRows = list => ({ onRow: i => Shell.dossier(list[i].player_id), doors: (r, i) => K.personDoors(list[i].player_id, list[i].planet_id, list[i].name) });
-  const stamp = ms => (ms ? K.L('READ ' + K.ago(ms) + ' AGO', 'hint') : null);
   function pick(options, value, change) {
     const row = K.chips();
     const paint = () => row.replaceChildren(...options.map(([id, label]) => K.chip(K.up(label), id === value, () => { value = id; paint(); change(id); })));
@@ -135,18 +110,18 @@
     /* With nothing over the line the act is shut, and its face says so: a shut button that still read SWEEP NOW looked live. */
     const go = K.btn(!dry.unread && !entries.length ? 'NOTHING TO SWEEP' : 'SWEEP NOW', 'primary', () => sign(ctx, {
       title: 'Sweep', verb: 'SWEEP',
-      rows: [['READY', exactA(dry.total_alpha, 'primary')], ['FROM', K.num(entries.length) + (entries.length === 1 ? ' REPLICANT' : ' REPLICANTS')], ['KEEPS BACK', K.tight(exactA(args.keep_reserve), K.L('EACH', 'hint'))], ['TO', 'YOU ' + me]],
+      rows: [['READY', exactA(dry.total_alpha, 'primary')], ['FROM', K.num(entries.length) + (entries.length === 1 ? ' REPLICANT' : ' REPLICANTS')], ['KEEPS BACK', K.tight(exactA(args.keep_reserve), K.L('EACH', 'hint'))], ['TO', 'YOU ' + me], ['SIGNS', entries.length === 1 ? 'THE REPLICANT' : 'EACH REPLICANT']],
       sign: async () => { const r = await S.sweepNow(null, args, entries); return { message: 'SWEEPING ' + (r.accepted == null ? entries.length : r.accepted) + (r.skipped_stale ? ' · ' + r.skipped_stale + ' STALE' : '') }; },
     }), !entries.length);
     const ready = K.sec('READY', dry.unread ? K.failed(say(dry.unread)) : [K.kv('ALPHA', alpha(dry.total_alpha, entries.length ? 'primary' : null)), K.kv('FROM', K.num(entries.length) + ' OF ' + K.num(entries.length + skipped.length)),
       K.kv('KEEPS BACK', K.tight(K.alpha(args.keep_reserve), K.L('EACH', 'hint'))), K.kv('SMALLEST SEND', K.alpha(args.min_send)), known(dry.roster_age_ms) ? K.kv('BALANCES READ', K.span(dry.roster_age_ms / 1000) + ' AGO') : null],
     auto, status, K.row(K.link('SWEEP ORDER', '#armada/orders/sweep'), K.sp(), go));
     const biggest = entries.slice().sort((a, b) => Number(b.amount_ualpha) - Number(a.amount_ualpha)).slice(0, 8);
-    const from = flush(K.sec('FROM · ' + entries.length, biggest.length ? K.table([['REPLICANT', 50], ['SENDS', 50]], biggest.map(e => [who(e.player_id, e.name), alpha(Number(e.amount_ualpha) / 1e6)]), peopleRows(biggest)) : K.empty('NOTHING OVER THE LINE'),
+    const from = dry.unread ? null : flush(K.sec('FROM · ' + entries.length, biggest.length ? document.documentElement.dataset.frame === 'lap' ? K.col(...biggest.map(e => K.col(who(e.player_id, e.name), alpha(Number(e.amount_ualpha) / 1e6)))) : K.table([['REPLICANT', 64], ['SENDS', 36]], biggest.map(e => [who(e.player_id, e.name), alpha(Number(e.amount_ualpha) / 1e6)]), peopleRows(biggest)) : K.empty('NOTHING OVER THE LINE'),
       entries.length > 8 ? K.L('8 OF ' + K.num(entries.length), 'hint') : null));
     const past = lines.unread ? null : (lines.lines || []).filter(l => /swept/i.test(l.words || '')).slice(0, 6);
-    return [K.grid(2, ready, from), lastSweep(latest),
-      flush(K.sec('SWEPT BY THE ORDER', past && past.length ? past.map(l => K.tight(K.L(K.ago(l.t_ms) + ' AGO', 'hint'), logLine(l.words))) : lines.unread ? K.failed(say(lines.unread)) : K.empty('NO SWEEPS RECORDED')))];
+    return [from ? K.grid(2, ready, from) : ready, lastSweep(latest),
+      flush(K.sec('SWEPT BY THE ORDER', past && past.length ? past.map(l => K.col(K.L(K.ago(l.t_ms) + ' AGO', 'hint'), logLine(l.words))) : lines.unread ? K.failed(say(lines.unread)) : K.empty('NO SWEEPS RECORDED')))];
   }
   function lastSweep(latest) {
     if (!latest || latest.unread) return latest && latest.unread ? K.sec('LAST SWEEP BY HAND', K.failed(say(latest.unread))) : null;
@@ -174,7 +149,7 @@
     const list = [];
     /* Each part of the form takes the width of its box. */
     const part = () => { const c = K.col(); c.style.alignSelf = 'stretch'; c.style.minWidth = '0'; return c; };
-    const heldSec = part(), fromBody = part(), toEcho = part(), toBody = part(), facts = part(), status = part(), assetRow = part(), listBox = part();
+    const heldSec = part(), fromBody = part(), toEcho = part(), facts = part(), status = part(), assetRow = part(), listBox = part();
     const go = K.btn('SEND', 'primary', submit, true);
     go.style.alignSelf = 'stretch';
     const amt = K.entry('Amount', 'AMOUNT', '', v => { text = v; changed(); });
@@ -243,7 +218,7 @@
         rows: [...(one ? [['TO', whoOf(one), 'primary'], one.guild_name ? ['GUILD', anyName(one.guild_name)] : null, st ? ['STANCE', st[0], st[0] === 'RIVAL' ? 'destructive' : ''] : null]
           : mk.rows.map(r => { const s = stanceOf(r.hit); return [whoOf(r.hit) + (s && s[0] === 'RIVAL' ? ' · RIVAL' : ''), amount(r.base.toString(), a, s && s[0] === 'RIVAL' ? 'destructive' : 'primary')]; })),
           ['FROM', from.label], [one ? 'AMOUNT' : 'TOTAL', amount(mk.total.toString(), a, 'primary')], ['LEAVES', amount(left.toString(), a)], away ? ['BACK', 'ONLY IF THEY SEND IT', 'warning'] : null,
-          ['SIGNS', p.signs_words || '—'], ['SIGNS AS', (p.signs_as && p.signs_as.words) || from.label]].filter(Boolean),
+          ['SIGNS', p.signs_words || '—'], ['SIGNS AS', (p.signs_as && p.signs_as.words) || from.label], ['CANNOT BE UNDONE', '', 'warning']].filter(Boolean),
         sign: async () => { const r = await S.sendTransfer({ act: mk.act, args: mk.args, preview: p, operator: me }, ctx.alive); if (!r || r.ok !== true) throw Error((r && r.refusal && r.refusal.words) || 'Not confirmed.'); return { message: (r.result && r.result.words) || 'SENT' }; },
       });
     }
@@ -311,7 +286,7 @@
       const st = stanceOf(hit), a = asset(), base = () => (a ? baseOf(text, expOf(a), a) : null);
       const add = K.link('ADD ANOTHER RECIPIENT', () => {
         const b = base();
-        if (!to || b == null) return void status.replaceChildren(K.alert('AN AMOUNT FOR ' + whoOf(to) + ' FIRST', 'warning'));
+        if (!to || b == null) { status.replaceChildren(K.alert('AN AMOUNT FOR ' + whoOf(to) + ' FIRST', 'warning')); if (status.scrollIntoView) status.scrollIntoView({ block: 'nearest' }); return; }
         if (list.some(r => r.hit.to === to.to)) return void status.replaceChildren(K.alert(whoOf(to) + ' IS ON THE LIST', 'warning'));
         list.push({ hit: to, base: b, text });
         to = null; text = ''; amt.field.value = '';
@@ -359,7 +334,7 @@
   /* D (app round 5): every counterparty by name (an address is looked up: a registered key or a vault names its owner;
      else it is OUTSIDE THE GAME, never the address), raids both ways (ORE SEIZED / ORE TAKEN, chip RAIDS), the in/out
      chart of Alpha a day (a bar pressed keeps that day), and SEND AGAIN / SEND BACK as tickets in place. */
-  const POWER = ['infused', 'migrated', 'defusion_started', 'defusion_cancelled', 'defusion_completed', 'diversion_started', 'diversion_completed'], ORE = ['mined', 'refined'], RAIDS = { seized: 'ORE SEIZED', forfeited: 'ORE TAKEN' };
+  const POWER = ['infused', 'migrated', 'defusion_started', 'defusion_cancelled', 'defusion_completed', 'diversion_started', 'diversion_completed'], RAIDS = { seized: 'ORE SEIZED', forfeited: 'ORE TAKEN' };
   const when = t => { const ms = Date.parse(String(t || '').replace(' ', 'T').replace(/([+-]\d\d)$/, '$1:00')); return Number.isFinite(ms) ? ms : null; };
   /* Who an address belongs to, asked once a session (mcp_send_lookup: a registered key or a vault names its owner). */
   const OWNERS = new Map();
@@ -377,5 +352,5 @@
   const quick = (p, ms) => Promise.race([Promise.resolve(p).then(v => (v && v.unread ? null : v), () => null), new Promise(ok => setTimeout(() => ok(null), ms || 4000))]);
   const DAY_MS = 86400000;
 
-  window.YouActs = { isId, known, soft, say, units, baseOf, big, expOf, nameOf, alpha, exactA, amount, readingOf, named, mine, sum, sign, drawSweep, drawSend, POWER, RAIDS, when, ownerOf, homeOf, quick, DAY_MS, anyName, OUTSIDE };
+  window.YouActs = { isId, known, soft, say, units, baseOf, big, expOf, nameOf, alpha, amount, named, mine, sum, sign, drawSweep, drawSend, POWER, RAIDS, when, ownerOf, homeOf, quick, DAY_MS, OUTSIDE };
 })();

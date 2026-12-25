@@ -134,36 +134,16 @@
     return !f.to || !f.to.length || f.to.includes(view.me) ? ['guest'] : [];
   };
   window.ConsoleServices = {
-    commandShips:(owners,condition,page)=>read('mcp_armada_structs',{filter:{hull_group:{owners,condition,view:'command_ships'}},page,page_size:25}),
     hullReadiness:(owners,condition,page,columns={},sort='hp_share')=>read('mcp_armada_structs',{
       filter:{hull_group:{owners,condition,...(Object.keys(columns).length?{columns}:{})}},sort,page,page_size:25
     }),
     setStartupLayout:(name,expectedRevision)=>read('console_layout_startup',{name,expectedRevision}),
     desktopLayouts:()=>read('console_layouts_read'),
     saveDesktopLayout:(layout,expectedRevision,remove=false)=>read('console_layout_save',{layout,expectedRevision,remove}),
-    previewDesktopWindow:(name,expectedRevision,label,display)=>read('console_layout_preview',{name,expectedRevision,label,display}),
-    restoreDesktopWindow:(name,expectedRevision,label,preview)=>read('console_layout_restore',{name,expectedRevision,label,preview}),
     guildMark:guildId=>read('desktop_guild_mark',{guildId}),
     remoteImage:url=>read('remote_image',{url}),
     guildConnections:()=>read('get_guild_configs'),
-    async changeGuildConnection(before,after,current){
-      if(!current())throw Error('Connection editor closed.');
-      await read('console_guild_connection',{before,after});
-      const id=(before||after).guild_id;
-      try{const observed=(await this.guildConnections()).find(c=>c.guild_id===id);
-        if(!after){if(observed)throw Error('Connection is still present.');return null;}
-        if(!observed||['guild_id','name','guild_tag','guild_api','reactor_api','client_ws','grass_nats_ws','matrix_url'].some(k=>(observed[k]||null)!==(after[k]||null)))throw Error('Saved connection differs.');
-        return observed;
-      }catch(error){throw Error('Change acknowledged; reload to verify connections. '+String(error.message||error));}
-    },
-    discoverGuildConnections:()=>read('refresh_guild_directory'),
     checkGuildEndpoint:(guild,endpoint)=>read('terminal_found_check_endpoint',{guildId:guild,endpoint}),
-    async saveGuildConnection(before,draft,current){
-      const keys=['guild_api','reactor_api','client_ws','grass_nats_ws','matrix_url'];for(const key of keys){const value=draft[key];if(key==='matrix_url'&&!value)continue;let url;try{url=new URL(value);}catch{throw Error('Enter a valid URL for '+key); }if(url.username||url.password||!(['client_ws','grass_nats_ws'].includes(key)?['ws:','wss:']:['http:','https:']).includes(url.protocol))throw Error('Unsupported URL for '+key);}
-      const all=await this.guildConnections(),fresh=all.find(c=>c.guild_id===before.guild_id);if(!fresh||JSON.stringify(fresh)!==JSON.stringify(before))throw Error('Connection changed. Reload before saving.');if(!current())throw Error('Connection editor closed.');const config={...fresh};for(const key of keys)config[key]=draft[key]||null;config.guild_api=config.guild_api.replace(/\/+$/,'');await read('console_guild_connection',{before:fresh,after:config});
-      try{const observed=(await this.guildConnections()).find(c=>c.guild_id===before.guild_id);if(!observed||keys.some(k=>(observed[k]||null)!==(config[k]||null)))throw Error('Saved endpoints differ.');return observed;}catch(error){throw Error('Save acknowledged; reload to verify connections. '+String(error.message||error));}
-    },
-    useGuildConnection:guild=>read('apply_guild_switch',{guildId:guild}),
     redemptionSigner:player=>read('mcp_signer_for',{verb:'redeem',object:player}),
     async redeemTokens(plan,current){
       try{if(!/^uguild\.0-\d{1,9}$/.test(plan.denom)||![plan.amount,plan.minimum].every(n=>Number.isSafeInteger(n)&&n>0))throw Error('Enter valid token and minimum Alpha amounts.');
@@ -218,8 +198,6 @@
       const result=await read('mcp_config_set',{domain:'loop',payload:{loop:'raid',config}});if(result?.ok!==true)throw Error('Save not confirmed. Refresh Orders before retrying.');
       try{const observed=(await this.raidSettings()).config;if(keys.some(k=>JSON.stringify(observed[k])!==JSON.stringify(config[k])))throw Error('Settings changed after saving.');return observed;}catch(error){throw Error('Save acknowledged; refresh Orders to verify current combat settings. '+String(error.message||error));}
     },
-    harvestSettings(){return this.orderSettings('harvest');},
-    saveHarvestSettings(operator,before,draft,current){return this.saveOrderSettings('harvest',operator,before,draft,current);},
     async orderSettings(id){
       const spec={delegation:{bool:['enabled','dry_run'],numbers:['interval_secs','max_grants_per_scan']},harvest:{bool:['enabled','refine','include_primary','auto_explore'],numbers:['ore_buffer','interval_secs']},build:{bool:['enabled','include_primary'],numbers:['complete_difficulty','interval_secs']},defend:{bool:['enabled','include_bait','include_raiders'],numbers:['interval_secs']},response:{bool:['enabled','include_primary_shooters'],numbers:['interval_secs','max_shots_per_hour']},sweep:{bool:['enabled','include_bait','dry_run'],numbers:['interval_secs','min_charge','max_sends_per_scan'],amounts:['min_send_alpha','keep_reserve_alpha']}}[id];
       if(!spec)throw Error('Unsupported Order settings.');
@@ -340,17 +318,6 @@
       return read('sim_address_open',{playerId:player});
     },
     appearance:()=>read('mcp_role_pfp_get'),
-    async saveAppearance(plan,current){
-      const parts=['background','arms','body','neck','head'];
-      if(!['productive','bait','raider'].includes(plan.role)||!plan.config||parts.some(p=>plan.config[p]!==null&&(!Number.isInteger(plan.config[p])||plan.config[p]<1||plan.config[p]>window.StructsPfp.PFP_PART_COUNTS[p])))throw Error('Invalid appearance.');
-      const account=await this.accountContext();if(!plan.operator||account?.player_id!==plan.operator)throw Error('Account changed.');
-      const fresh=await this.appearance();if(parts.some(p=>fresh?.config?.[plan.role]?.[p]!==plan.before[p]))throw Error('Appearance changed in another window. Reopen this editor.');
-      if(!current())throw Error('Appearance review closed.');
-      const config=Object.fromEntries(parts.map(p=>[p,plan.config[p]]));
-      const result=await read('mcp_role_pfp_set',{role:plan.role,config});
-      if(result?.ok!==true||!Number.isInteger(result.restyling)||result.restyling<0||parts.some(p=>result.config?.[p]!==config[p]))throw Error('Native appearance response was not confirmed. Check activity before retrying.');
-      return result;
-    },
     simulation:(guildId,roomId,eventId)=>read('matrix_sim_thread',{guildId,roomId,eventId}),
     async openSimulation(review,role,current){
       const fresh=await this.simulation(review.guild_id,review.room_id,review.event_id);
@@ -424,22 +391,9 @@
       return stop;
     },
     watchFleet(fleetId,handler){return this.watchRaid(null,handler,fleetId);},
-    async ownedPlayer(player){
-      if(!/^1-\d{1,9}$/.test(player))throw Error('An exact player ID is required.');
-      const roster=await read('mcp_roster',{refreshIfOlderMs:120000});
-      if(!Array.isArray(roster?.rows))throw Error('Owned roster unavailable.');
-      return roster.rows.some(row=>row.player_id===player);
-    },
     latestSweep:operator=>read('mcp_latest_sweep',{operator}),
     sweepPreview:(players,args)=>read('mcp_mass_action',{request:{action:'sweep_alpha',mode:'dry_run',players,args}}),
     sweepNow:(players,args,plan)=>read('mcp_mass_action',{request:{action:'sweep_alpha',mode:'execute',players,args,plan}}),
-    async sweepEvents(handler){
-      const event=window.__TAURI__?.event;
-      if(!event?.listen)return ()=>{};
-      const subscriptions=await Promise.allSettled(['board-mass-progress','board-mass-done'].map(
-        name=>event.listen(name,e=>handler(name,e.payload))));
-      return ()=>subscriptions.forEach(r=>{if(r.status==='fulfilled')r.value();});
-    },
     async canExplore(player){
       const roster=await read('mcp_roster',{refreshIfOlderMs:120000});
       if(!Array.isArray(roster?.rows))throw Error('Owned roster unavailable.');
@@ -488,7 +442,6 @@
       const result=await read('crew_work_set',{config:proposed});if(result?.ok!==true || !result.config)throw Error('Save acknowledgement unavailable.');
       if(Object.keys(proposed).some(key=>JSON.stringify(result.config[key])!==JSON.stringify(proposed[key])))throw Error('Saved allocation differs from the reviewed values.');return result;
     },
-    clusterPaymentRecord:(roomId,paymentId)=>read('crew_ledger',{roomId,paymentId}),
     clusterLedger:room=>read('crew_ledger',room?{roomId:room}:{}),
     async clusterContribute(plan){
       const fresh=await this.cluster();if(fresh.player_id!==plan.operator)throw Error('Account changed. Reopen the review.');
@@ -548,37 +501,6 @@
       try{return await assignBatch(this,plan,changed);}
       finally{localAssignments.delete(plan.operator);}
     },
-    async recoverAssignment(operator,id){
-      if(!navigator.locks?.request)throw Error('This window cannot verify whether the batch is still running.');
-      const key='structs.console.assignment.'+operator;
-      return navigator.locks.request(key,{ifAvailable:true},lock=>{
-        if(!lock)throw Error('The assignment batch is still running in another window.');
-        const saved=JSON.parse(localStorage.getItem(key)||'null');
-        if(!id||saved?.id!==id||saved.operator!==operator||!Array.isArray(saved.rows))
-          throw Error('The latest assignment report changed. Refresh Armada.');
-        if(!saved.finished){
-          if(!saved.windowLocked)throw Error('This report has no cross-window batch record.');
-          saved.finished=true;
-          localStorage.setItem(key,JSON.stringify(saved));
-        }
-        return saved;
-      });
-    },
-    async assignmentForRequest(player, requestId, expectedOperator){
-      if(!/^1-\d{1,9}$/.test(player)||!requestId)return null;
-      const operator=(await this.accountContext())?.player_id;
-      if(!operator||(expectedOperator&&expectedOperator!==operator))return null;
-      const match=batch=>batch?.operator===operator&&batch.id&&Array.isArray(batch.rows)&&batch.rows.some(row=>
-        row.id===player&&row.requestId===requestId&&['Confirmed','Unconfirmed'].includes(row.state));
-      const latest=localStorage.getItem('structs.console.assignment.'+operator);
-      if(latest){
-        try{
-          const batch=JSON.parse(latest);
-          if(match(batch))return batch;
-        }catch{/* Older reports can still be read if the latest snapshot is damaged. */}
-      }
-      return this.assignmentHistory(operator).find(match)||null;
-    },
     assignmentHistory(operator){
       try{
         const reports=JSON.parse(localStorage.getItem('structs.console.assignment.'+operator+'.history')||'[]');
@@ -586,17 +508,6 @@
       }catch{return [];}
     },
     profiles: () => read('mcp_profiles_get'),
-    async currentAssignments(operator){
-      const checkAccount=async()=>{
-        const account=await this.accountContext();
-        if(!operator||account?.player_id!==operator)throw Error('The active account differs from this batch.');
-      };
-      await checkAccount();
-      const registry=await this.profiles();
-      await checkAccount();
-      if(!Array.isArray(registry?.assignments))throw Error('The assignment registry was unavailable.');
-      return registry.assignments;
-    },
     async saveProfile(original, proposed, operator) {
       const current=await this.armada(true);
       if(!operator || current.primary?.player_id!==operator)throw new Error('Account changed. Reopen the editor.');
@@ -646,10 +557,6 @@
       return report;
     },
     capacity: requestId => read('terminal_replication',requestId?{requestId}:{}),
-    watchReplication(handler){
-      return window.__TAURI__?.event?.listen?.('replication',event=>handler(event.payload));
-    },
-    replicantSignup:request=>read('console_replicant_signup',{request}),
     queueBirths: request => read('mcp_queue_replication',{request}),
     async saveReplicationLimits(operator,expected,limits,current){
       if(!operator||!current())throw Error('Reopen replication controls for the acting player.');
@@ -777,18 +684,8 @@
     },
     objectRecords:ids=>read('mcp_object_records',{ids}),
     objectSummaries: ids => read('matrix_refs',{ids}),
-    assignmentTrace: (player,requestId) => read('mcp_assignment_trace',{player,request_id:requestId}),
-    objectActivity: subject => read('mcp_feed_lines',{subject,limit:100}),
-    async watchComms(handler){
-      const event=window.__TAURI__?.event;if(!event?.listen)throw Error('Desktop event connection unavailable.');
-      const names=['matrix::timeline','matrix::edited','matrix::redacted','matrix::rooms','matrix::sync_health','matrix::reactions','matrix::state'];
-      const subscriptions=await Promise.allSettled(names.map(name=>event.listen(name,e=>handler(name,e.payload))));
-      const stop=()=>subscriptions.forEach(r=>{if(r.status==='fulfilled')r.value();});
-      if(subscriptions.some(r=>r.status==='rejected')){stop();throw Error('Comms update connection unavailable.');}return stop;
-    },
     commsSearch: (guildId,roomId,query,nextBatch,expectedActor) => read('matrix_search',{guildId,roomId,query,nextBatch:nextBatch || null,expectedActor}),
     commsContext: (guildId,roomId,eventId,expectedActor) => read('matrix_message_context',{guildId,roomId,eventId,expectedActor}),
-    commsContextPage: (guildId,roomId,eventId,direction,cursor,expectedActor) => read('matrix_message_context',{guildId,roomId,eventId,direction,cursor,expectedActor}),
     commsRoles: (guildId,roomId) => read('matrix_room_roles',{guildId,roomId}),
     async commsRoleSet(plan){
       const result=await read('matrix_room_role_set',{guildId:plan.guildId,roomId:plan.roomId,userId:plan.userId,level:plan.level,expectedLevels:plan.snapshot.levels,expectedActor:plan.snapshot.actor});
@@ -804,13 +701,6 @@
       if(result?.ok!==true || result.room_id!==plan.roomId || result.user_id!==plan.userId || result.action!==plan.action)throw Error('Guild action acknowledgement unavailable.');return result;
     },
     commsPinned: (guildId,roomId) => read('matrix_pinned',{guildId,roomId}),
-    async commsRoomThreads(network,roomId,participated,from){
-      if(!network.user_id)throw Error('Select a connected Comms account to read threads.');
-      const page=await read('matrix_room_threads',{guildId:network.guild_id,roomId,participated,from,expectedActor:network.user_id});
-      if(page?.actor!==network.user_id||page.room_id!==roomId||page.participated!==participated||!Array.isArray(page.threads))
-        throw Error('The thread list did not match this account and conversation.');
-      return page;
-    },
     async commsThread(guildId,roomId,eventId,from,expectedActor) {
       if(!expectedActor)throw Error('Select a connected Comms account to read this thread.');
       const page=await read('matrix_thread_page',{guildId,roomId,eventId,from:from||null,expectedActor});
@@ -888,7 +778,6 @@
       const state=await this.commsStatus(network.guild_id),net=state?.networks?.find(n=>n.guild_id===network.guild_id);if(!network.user_id||!net?.logged_in||net.user_id!==network.user_id)throw Error('Comms account changed.');
       const result=await read('matrix_mark_read',{guildId:network.guild_id,roomId,eventId,expectedActor:network.user_id});if(result?.ok!==true)throw Error('Read marker request was not accepted.');return result;
     },
-    commsOpenUrl:url=>read('matrix_open_url',{url}),
     commsMedia:(guildId,mxc,size=320)=>read('matrix_media',{guildId,mxc,size:size===800?800:320}),
     commsHistory:(guildId,roomId,expectedActor,beforeEvent,cursor)=>read('matrix_backfill',{guildId,roomId,expectedActor,beforeEvent,cursor,limit:40}),
     commsTimeline: (guildId,roomId) => read('matrix_timeline',{guildId,roomId,limit:60}),
@@ -946,25 +835,12 @@
       if(result?.state==='refused')throw Object.assign(Error(result.reason),{refused:true});
       return result;
     },
-    /* How many structs the held players own (the armada's struct list, one row asked for). */
-    armadaStructCount:()=>read('mcp_armada_structs',{page:1,page_size:1}),
     /* Every allocation the player controls, and every substation on the chain (capacity, load, connections, cap). */
     allocations:()=>read('mcp_allocations'),
     /* One page (100 rows, newest first) of a held player's durable record of coins in and out. */
     inventoryHistory:(player,page)=>read('mcp_inventory_history',{...(player?{player}:{}),page:page||1}),
     rentalHistory:player=>read('terminal_rental_history',{player}),
     energyAgreements: (player,refresh=false) => read('terminal_agreements',{player,refresh}),
-    async connectEnergyAllocation(plan,current){
-      const [energy,data]=await Promise.all([this.energy(),this.objectRecords([plan.allocation])]);
-      const entry=data?.records?.find(row=>row.id===plan.allocation);
-      const allocation=entry?.record?.Allocation||entry?.record?.allocation;
-      if(!/^1-\d{1,9}$/.test(plan.player)||energy?.player_id!==plan.player||
-         !/^4-\d{1,9}$/.test(plan.station)||energy.substation?.id!==plan.station)throw Error('Account or substation changed. Refresh the allocation.');
-      if(entry?.error||allocation?.id!==plan.allocation||allocation.controller!==plan.player||allocation.destinationId)throw Error('Allocation changed. Refresh its record.');
-      if(!current())throw Error('Allocation review closed.');
-      const result=await read('mcp_allocation_connect',{allocationId:plan.allocation,destinationId:plan.station});
-      if(result?.ok!==true)throw Error('Connection acknowledgement unavailable.');
-    },
     async rentEnergy(plan,current=()=>true){
       try{
         const energy=await this.energy();
@@ -1061,17 +937,11 @@
       const result=await read('mcp_config_set',{domain:'combat_lists',payload:{action:'set',kind:'guild',id:plan.guild,standing:plan.next,label:plan.name||plan.guild}});
       if(result?.ok!==true||this.guildStanding({lists:{...result.lists,yours:fresh.lists.yours}},plan.guild)!==plan.next)throw Error('Standing could not be confirmed. Refresh diplomacy.');return result;
     },
-    playerHistory: id => read('terminal_tearsheet',{id}),
     playerAchievements: player => read('terminal_achievements',{player}),
     playerProfile: player => read('mcp_player_profile',{player}),
     playerDetail: player => read('mcp_player_detail',{player}),
     soundConfig: () => read('sound_config_get'),
     revealSoundConfig: () => read('sound_reveal_config'),
-    soundTraceSet: enabled => read('sound_trace_set',{enabled}),
-    async watchSoundTrace(handler){
-      if(!window.__TAURI__?.event?.listen)throw Error('Desktop event connection unavailable.');
-      return window.__TAURI__.event.listen('sound-trace',event=>handler(event.payload));
-    },
     soundMix: patch => read('sound_config_set',{patch}),
     soundCue: (id,patch) => read('sound_mount_set',{id,patch}),
     async soundPick(id,replace){
@@ -1090,13 +960,15 @@
       if(result?.ok!==true||!Array.isArray(result.charts)||action==='save'&&result.name!==name)throw Error('Chart acknowledgement unavailable.');return result;
     },
     chartCatalog:()=>read('terminal_chart_catalog'),
-    async chartContext(){const roster=await read('mcp_roster',{refreshIfOlderMs:0});if(!Array.isArray(roster?.rows))throw Error('Player context unavailable.');return roster.rows.find(r=>r.role==='primary')||null;},
     chartSeries:(series,windowS,points)=>read('terminal_chart_series',{series,windowS,points:points||160}),
     networkHealthHistory: (period='24h') => read('viz_health',{window:period}),
-    intervalAttempts: (start,end,includeEnd,issues,before) => read('terminal_interval_attempts',{start_ms:start,end_ms:end,include_end:includeEnd,issues_only:issues,before_id:before}),
     attemptFollowups: (id,at,after) => read('terminal_attempt_followups',{record_id:id,recorded_ms:at,after_id:after}),
     transactionReceipt: hash => read('terminal_tx_receipt',{tx_hash:hash}),
     networkHealth: () => read('mcp_health'),
+    /* System: each transaction of the last day once, under whoever made it (signed.rs), and what the player was told (told.rs). */
+    signedDay: async () => { const v = await read('system_signed_day'); if (!v || !Array.isArray(v.lanes) || !Array.isArray(v.faults)) throw Error('Signatures unavailable.'); return v; },
+    signedRows: (lane, from, to, before, at, like) => read('system_signed_rows', { lane, from_ms: from == null ? null : from, to_ms: to == null ? null : to, before_id: before || null, at_id: at || null, like_id: like || null }),
+    told: async hours => { const v = await read('system_told', { hours: hours || 24 }); if (!v || !Array.isArray(v.rows)) throw Error('Alerts told unavailable.'); return v; },
     operations: () => read('mcp_work'),
     proofTasks: () => read('mcp_work',{proofTasksOnly:true}),
     stopProof: (pid,run) => {
@@ -1107,7 +979,9 @@
     transactionHistory: (limit,playerId,orderId,issuesOnly=false) => read('mcp_tx_snapshot',{
       historyOnly:true,limit,...(playerId?{playerId}:{}),...(orderId?{orderId,issuesOnly}:{})
     }),
-    growthTelemetry: (filters,fresh=false) => read('terminal_onboarding',{filters:{...filters,retention_players:true,activation_players:true,step_players:true},fresh}),
+    /* Metrics: a row a person, from every guild's server (onboarding/metrics.rs), and one person's last events. */
+    metricsPeople: (tests=false,fresh=false) => read('metrics_people',{tests,fresh}),
+    metricsPerson: id => read('metrics_person',{id}),
     guildCommand: (guild,rallyEvent) => read('mcp_guild_command',rallyEvent?{guild,rallyEvent}:{guild}),
     async guildPermissionsUpdate(plan){
       const keys=['rally','direct','publish'];
@@ -1229,7 +1103,6 @@
       }catch(error){const refusal=new Error(String(error.message||error));refusal.beforeSubmission=true;throw refusal;}
       return read('matrix_rally_post',{guild_id:plan.guildId,planet:plan.planet,member:plan.member,attacker:plan.attacker||null,fleet:plan.fleet||null,home:plan.home||null,asks:plan.asks,direct:plan.direct,words:plan.note});
     },
-    rallyTally: (eventId, scope) => read('mcp_rally_tally',{eventId,...scope}),
     guildOverview: (guildId=null,signer=null) => {if(guildId!==null&&!/^0-\d{1,9}$/.test(guildId))return Promise.reject(Error('An exact guild ID is required.'));return read('terminal_guild_admin_overview',{...(guildId?{guildId}:{}),...(signer?{signer}:{})});},
     guildMembers: guildId => read('terminal_guild_members',{guildId}),
     guildRankQuote: (guildId,targetRank) => read('terminal_rank_quote',{guildId,targetRank}),
@@ -1301,55 +1174,7 @@
       if(result?.ok!==true)throw Error('Guild action acknowledgement unavailable.');return result;
     },
     production: (fresh=true) => read('mcp_roster',{refreshIfOlderMs:fresh?0:120000}),
-    async powerMargins(group){
-      const snapshot=await read('viz_wall',{scope:'armada',group_by:'substation',power_only:true});
-      if(snapshot?.scope!=='armada'||!Number.isSafeInteger(snapshot.height)||snapshot.height<1||!Array.isArray(snapshot.cells))
-        throw Error('Armada power snapshot unavailable.');
-      const known=n=>Number.isSafeInteger(n)&&n>=0;
-      const seen=new Set(),players=[];
-      const missing=new Set((snapshot.unread_players||[]).map(row=>row.id));
-      if(group&&snapshot.operator!==group.operator)throw Error('Account changed or unavailable. Reopen the roster in Armada.');
-      const roster=[...snapshot.cells,...(snapshot.unread_players||[])];
-      const members=group?new Set(group.ids):null;
-      if(members){
-        const recorded=new Set(roster.map(row=>row.id));
-        for(const id of members)if(!recorded.has(id)){roster.push({id});missing.add(id);}
-      }
-      for(const row of roster){
-        if(members&&!members.has(row.id))continue;
-
-        if(!/^1-\d{1,9}$/.test(row?.id)||seen.has(row.id))throw Error('Armada power roster is inconsistent.');
-        seen.add(row.id);
-        const station=row.substation;
-        const share=station===null?0:row.share_mw;
-        const supply=known(row.capacity_mw)&&known(share)?row.capacity_mw+share:null;
-        const draw=known(row.draw_mw)?row.draw_mw:null;
-        const balance=known(supply)&&draw!==null?supply-draw:null;
-        const margin=balance!==null&&supply>0?balance/supply*100:null;
-        const state=balance===null?'unread':balance<0?'short':!supply?'idle':balance===0?'limit':margin<20?'thin':'clear';
-        let reason=null;
-        if(state==='unread'){
-          if(missing.has(row.id))reason='No current power reading for this player.';
-          else if(station&&!known(share))reason='The station share is missing from this snapshot.';
-          else reason='Personal capacity or demand could not be measured.';
-        }
-        players.push({player_id:row.id,name:row.name||row.id,reason,station,share_mw:known(share)?share:null,
-          own_mw:known(row.capacity_mw)?row.capacity_mw:null,supply_mw:known(supply)?supply:null,load_mw:draw,
-          balance_mw:balance,margin_pct:margin,state,pfp_attrs:row.pfp_attrs});
-      }
-      return {players,height:snapshot.height,age_ms:snapshot.age_ms,coverage:Array.isArray(snapshot.unread_players)};
-    },
     energy: () => read('terminal_energy',{fresh:true}),
-    contributionSources:operator=>read('terminal_contribution_sources',{operator}),
-    contributionSource:(operator,player,destination)=>read('terminal_contribution_source',{operator,player,destination}),
-    distributeEnergy(plan){
-      return read('terminal_contribute_power',{plan});
-    },
-    guildDistribution: (guild,station) => {
-      if (!/^0-\d{1,9}$/.test(guild)) return Promise.reject(Error('An exact guild ID is required.'));
-      if (station!==undefined&&!/^4-\d{1,9}$/.test(station)) return Promise.reject(Error('An exact substation ID is required.'));
-      return read('viz_wall',{scope:'guild:'+guild,group_by:'substation',power_only:true,...(station?{station}:{})});
-    },
     stations: station => read('viz_wall',{scope:'armada',group_by:'substation',...(station?{station}:{})}),
     orders: () => read('mcp_orders_status'),
     orderHistory: order => read('mcp_orders_history',{order,limit:100}),
@@ -1392,7 +1217,6 @@
     agentTasks: () => read('mcp_agent_tasks'),
     /* An agent's or a policy's question, answered or dismissed. */
     answerAgent: (id, value, cancelled) => read('mcp_ui_response', { response: { directive_id: id, value: value == null ? null : value, cancelled: !!cancelled } }),
-    sequenceReport: taskId => read('mcp_sequence_report',{taskId}),
     agentActivity: () => read('mcp_feed_lines',{actor:'AGENT',limit:100}),
     orderActivity: name => read('mcp_feed_lines',{actor:'ORDER '+name,limit:100}),
     activity: id => read('mcp_feed_lines', {subject:{kind:'player',id},limit:100}),
@@ -1404,7 +1228,6 @@
     /* Armada */
     holdAll: () => read('mcp_orders_hold', { scope: 'all' }),
     standDown: () => read('mcp_orders_hold', { scope: 'stand_down' }),
-    resumeAll: () => read('mcp_orders_resume', {}),
     warTargets: (filter = 'all', page = 0, pageSize = 10, sort = 'ore') => read('mcp_war_targets', { filter, page, page_size: pageSize, sort }),
     doctrine: (window = '14d') => read('mcp_doctrine', { window }),
     doctrineVersions: () => read('mcp_doctrine_versions'),
@@ -1431,7 +1254,6 @@
     /* Who may do what on a guild and its stations (access.rs). A change is previewed, then signed against that preview. */
     access: guild => read('mcp_access',guild?{guild}:{}),
     accessStation: (station,guild) => read('mcp_access_station',{station,...(guild?{guild}:{})}),
-    accessPlayer: (guild,player) => read('mcp_access_player',{guild,player}),
     accessPreview: changes => read('mcp_access_preview',{changes}),
     accessSet: (changes,reviewed) => read('mcp_access_set',{changes,reviewed}),
     /* What your power will do (power_outlook.rs): the four answers over the grid, the day ahead, each loss played out
@@ -1457,7 +1279,6 @@
     group: (guildId, playerIds, name) => read('matrix_group', { guildId, playerIds, name: name || null }),
     leaveRoom: (guildId, roomId, expectedActor) => read('matrix_leave', { guildId, roomId, expectedActor }),
     statusSharing: (guildId, enabled) => read('matrix_status_sharing', { guildId, enabled }),
-    openAgreement: (providerId, capacity, duration) => read('matrix_agreement_open', { providerId, capacity, duration }),
     /* System */
     mutateTransaction: (op, id) => read('mcp_tx_mutate', { op, id }),
     agentAccess: () => read('get_mcp_config'),
@@ -1497,7 +1318,6 @@
     },
     timeline: args => read('viz_timeline', args || {}),
     harm: (window = '30d') => read('mcp_harm', { window }),
-    notifyRouteSet: (row, dest, on) => read('mcp_notify_route_set', { row, dest, on }),
     /* Planet names for the ids a screen shows: {names: {'2-223': 'Oymop Major'}} (an unnamed planet is left out). */
     planetNames: ids => read('mcp_planet_names', { ids }),
     /* Planets whose name contains the words typed: {found: [{planet_id, planet_name, owner, owner_name}]}. */
@@ -1528,9 +1348,6 @@
        ward_owner, ward_type, ward_ambit, role: block|counter}], edges_total, unguarded: [{struct, owner, type, ambit}],
        totals: {guards, block, counter, unguarded, unguarded_by_ambit}, height, age_ms}. */
     guardWeb: () => read('mcp_guard_web', {}),
-    /* What each target's online weapons reach of our lead's fleet: {lead, lead_fleet, lead_ambits, rows: [{planet, owner, read,
-       fleet_home, hits|null, by_ambit, by_type: [{type, n}], cannons}]}. */
-    hitsUs: (lead, planets) => read('mcp_hits_us', { lead, planets }),
     /* The targets one weapon reaches on a planet, with the rules' odds: {struct_type, weapon, damage, shots, charge, reaches, cannons,
        cannon_fires_back, out_of_reach, targets: [{struct_id, owner, type_name, ambit, health, max_health, evade, expected_damage,
        shots_to_kill, kills_now, blocked_by, guards, fires_back, effect: cmd|cannon|shield|null, shield_drop}]}. */

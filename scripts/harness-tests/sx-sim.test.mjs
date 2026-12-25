@@ -237,7 +237,7 @@ check('a refused play is shown', /SIMULATOR BUSY/.test(text(w)), text(w));
   /* W12: "TEST IN SIM" on a raid's after-action page landed on the challenge list with nothing carried over. */
   /* Round 3 (W2): the simulator opened by itself on arrival, before the button was pressed. Arriving shows the raid; the press opens it. */
   v = await start('#sim/raid/2-8812/1-4219'); await settle(v, 120);
-  check('a raid link shows the raid and opens nothing by itself (W2)', calls(v, 'simulator_open').length === 0 && !v.localStorage.getItem('structs.sim.raid') && /TEST A RAID/.test(text(v)) && /PLANET2-8812/.test(text(v)) && /RAIDER1-4219/.test(text(v)) && !/OPENING THE SIMULATOR|SIMULATOR OPENED/.test(text(v)), text(v));
+  check('a raid link shows the raid and opens nothing by itself (W2)', calls(v, 'simulator_open').length === 0 && !v.localStorage.getItem('structs.sim.raid') && /TEST A RAID/.test(text(v)) && /TARGETS/.test(text(v)) && /PLANET2-8812/.test(text(v)) && /RAIDER1-4219/.test(text(v)) && !/OPENING THE SIMULATOR|SIMULATOR OPENED/.test(text(v)), text(v));
   await press(v, ws(v), 'OPEN IN THE SIMULATOR');
   let note = JSON.parse(v.localStorage.getItem('structs.sim.raid') || 'null');
   check('OPEN IN THE SIMULATOR hands the raid over: planet and raider (W12)', calls(v, 'simulator_open').length === 1 && note && note.planet === '2-8812' && note.raider === '1-4219' && Math.abs(note.at_ms - Date.now()) < 5000 && /SIMULATOR OPENED ON 2-8812/.test(text(v)), text(v));

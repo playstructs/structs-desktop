@@ -4,7 +4,7 @@
 import { boot, go, settle, check, done, calls } from './_sx.mjs';
 import { SAMPLE, read } from './_menu.mjs';
 
-const ROOMS = ['command', 'armada', 'war', 'energy', 'assets', 'guild', 'work', 'intel', 'sim', 'system', 'messages'];
+const ROOMS = ['command', 'armada', 'war', 'energy', 'assets', 'guild', 'work', 'intel', 'metrics', 'sim', 'system', 'messages'];
 const w = await boot({ hash: '#armada', rooms: ROOMS, fixtures: ['shared'], fix: SAMPLE, extra: ['frontend/console/dossier.js', 'frontend/console/needs.js'] });
 const d = w.document, M = w.ConsoleMenu;
 const open = async () => { w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true })); await settle(w, 60); };
@@ -21,7 +21,7 @@ const key = async init => { field().dispatchEvent(new w.KeyboardEvent('keydown',
   check('the menu\'s area table is the rail, in order, with the two the rail leaves out: the Simulator (War) and You (your portrait)', JSON.stringify(TABLE.map(r => r.id).filter(x => !['sim', 'you'].includes(x))) === JSON.stringify(live) && ['sim', 'you'].every(k => TABLE.some(r => r.id === k)), JSON.stringify(live));
   check('every rail link has a name', [...d.querySelectorAll('.sx-rail-item')].every(a => /^[A-Z][a-z]+(, .+)?$/.test(a.getAttribute('aria-label'))));
   await open();
-  const fromShell = rows().filter(r => /^Open (Command|Armada|War|Energy|You|Guild|Work|Intel|Sim|System)$/.test(r.querySelector('.sx-name').textContent)).map(r => [r.dataset.route, r.children[2].textContent]);
+  const fromShell = rows().filter(r => /^Open (Command|Armada|War|Energy|You|Guild|Work|Intel|Metrics|Sim|System)$/.test(r.querySelector('.sx-name').textContent)).map(r => [r.dataset.route, r.children[2].textContent]);
   const words = r => r.subs.map(x => (x[1] === 'GPU' ? 'GPU' : x[1][0] + x[1].slice(1).toLowerCase())).join(', '); /* the Cluster is opened from GPU, not from a tab */
   const tabs = r => (r.id === 'cluster' ? Object.assign({}, r, { subs: r.subs.filter(x => x[0] !== 'cluster') }) : r);
   check('…with the screens each area registers', JSON.stringify(fromShell) === JSON.stringify(TABLE.map(r => [r.id, words(tabs(r))])), JSON.stringify(fromShell));
@@ -231,7 +231,7 @@ check('the shell keeps no list of its own', !/menuRows|ConsoleDestinations/.test
   check('R3 W1: a guild-mate with no power routes to the station\'s allocate form with the watts and the player', M.needRoute({ kind: 'dark', plan: { args: { substation_id: '4-1', need_share_mw: 10270000, share_mw: 7361119, dark: [{ id: '1-4384', ours: false }] } } }) === 'energy/capacity/give/4-1?need=10270&for=1-4384' && M.needRoute({ kind: 'dark', plan: { args: { substation_id: '4-1', dark: [{ id: '1-271', ours: true }] } } }) === 'armada/roster/1-271');
   /* C3: one page per player: a guild-mate with no power and no station is opened on their page, GUILD tab, over Guild ▸ Members. */
   check('C3: a guild-mate with no power and no station opens their page at its GUILD tab, over the members', M.needRoute({ kind: 'dark', plan: { args: { dark: [{ id: '1-4384', ours: false }] } } }) === 'guild/members/@1-4384/guild', M.needRoute({ kind: 'dark', plan: { args: { dark: [{ id: '1-4384', ours: false }] } } }));
-  /* C3: ⌘K ▸ a player ▸ Send opens the ONE send ticket over the room shown (room-guild.js ConsoleSendTicket), never Assets. */
+  /* C3: ⌘K ▸ a player ▸ Send opens the ONE send ticket over the room shown (ConsoleSendTicket), never You. */
   await go(w, '#armada'); await open();
   await type('1-3021'); await settle(w, 300);
   const sentTo = [], realSend = w.ConsoleSendTicket; w.ConsoleSendTicket = (id, name) => { sentTo.push(id + '|' + name); return Promise.resolve(false); };
@@ -254,7 +254,8 @@ check('the shell keeps no list of its own', !/menuRows|ConsoleDestinations/.test
   check('E: "war plan" is the War plan in Guild ▸ Command, not Raid targets', top('war plan')[0] === 'War plan→guild/command/plan' && !top('war plan').some(r => /^Raid targets/.test(r)), top('war plan').join(' | '));
   check('E: "power" never lists a struct\'s name; it lists the power acts', top('power').slice(0, 3).every(r => /^Power (on|off)/.test(r)) && ['Add power', 'Rent power', 'Sell power'].every(n => top('power').some(r => r.startsWith(n + '→'))), top('power').join(' | '));
   /* Every v0.23 player act has words that reach the page that signs it. */
-  const WORDS = ['invite', 'approve', 'deny', 'kick', 'rank', 'access', 'build', 'mine', 'refine', 'scrap', 'stealth', 'fire', 'unguard', 'sell', 'renew', 'add power', 'connect', 'disconnect', 'new station', 'close station', 'cap', 'collect', 'defuse', 'found', 'owner', 'entry station', 'entry rank', 'accept', 'decline', 'buy in', 'buy rank', 'join by code', 'convert', 'seize', 'pay', 'devices', 'rename planet', 'fuel generator', 'hand over', 'who may rent', 'offer terms', 'move players', 'primary reactor', 'token fee', 'price rank'];
+  const WORDS = ['invite', 'approve', 'deny', 'kick', 'rank', 'access', 'build', 'mine', 'refine', 'scrap', 'stealth', 'fire', 'unguard', 'sell', 'renew', 'add power', 'connect', 'disconnect', 'new station', 'close station', 'cap', 'collect', 'defuse', 'found', 'owner', 'entry station', 'entry rank', 'accept', 'decline', 'buy in', 'buy rank', 'join by code', 'convert', 'seize', 'pay', 'rename planet', 'fuel generator', 'hand over', 'who may rent', 'offer terms', 'move players', 'primary reactor', 'token fee', 'price rank'];
+  check('E: "devices" is a page of System, not an act of its own', M.rows('devices', env, {}).some(r => r.route === 'settings/devices'));
   const none = WORDS.filter(q => !top(q).length);
   check('E: every act a player signs is found by its plain words (' + WORDS.length + ' tried)', !none.length, none.join(', '));
   /* What a verb acts on: under END A RENTAL each rental, under ACCEPT each invitation, under ADD POWER who is dark. */

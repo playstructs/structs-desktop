@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   const K = window.Kit, S = window.ConsoleServices, Paint = window.ConsolePaint, P = window.ConsoleParts, E = window.EnergyActs, M = window.ReactorMath, EM = window.EnergyMath, G = window.ConsoleGrid, X = window.ConsoleEnergy;
-  const { figure, chunk, scr, panel, door } = P, { R, data, by, all, title, swap, head, missing, pic, n0, clamp, face, small, many, err, low, lap, go, at, button, words, cut, mw, watts, grams, wait, clock, secs, num, facts, foot, after } = X, el = K.el, up = K.up, isId = E.isId;
+  const { figure, chunk, scr, panel, door } = P, { R, data, by, title, swap, head, missing, pic, n0, clamp, small, many, err, low, lap, go, at, button, words, cut, mw, watts, grams, wait, clock, secs, num, facts, foot, after } = X, el = K.el, up = K.up, isId = E.isId;
   const mem = { opt: null, offer: null, alpha: null, into: null, to: null, give: null, from: null, kind: 'dynamic', sell: null, day: null };
   const DAY = 86400;
 
@@ -26,7 +26,7 @@
     const side = chunk('wr-listc eg-chc'), main = chunk('eg-mainc', true), list = scr('eg-chs'), top = scr('eg-try'), day = scr('eg-day'), root = el('div', 'cm ar eg');
     side.append(list); main.append(top, day); root.append(panel('ar-main', side, main)); ctx.host.append(root);
     const dh = el('div', 'sui-screen-info fr-hd'), cv = el('canvas', 'eg-hours'), dn = el('div', 'cm-note'), db = el('div', 'eg-dayb'); cv.setAttribute('role', 'img'); dn.hidden = true; db.append(cv, dn); day.append(dh, db);
-    let sig = {}, stage = null, form = null, turn = 0, day_ = null;
+    let sig = {}, stage = null, turn = 0, day_ = null;
     const g = () => by(X.grid()), me = () => (g() ? g().player_id : null), src = id => (g() ? (g().sources || []).find(s => s.id === (id || me())) : null), safe = s => G.safe(g(), s),
       /* What you truly have over (below nothing: short), and what of it can be given. */
       over = () => { const s = src(), h = num(e().headroom_mw); return h === null ? (s ? num(s.spare_mw) || 0 : 0) : h; }, spare = () => { const s = src(); return s ? safe(s) : 0; };
@@ -105,7 +105,7 @@
         const back = num(d.unbonding_secs), sa = f.spread_after, sb = f.spread_before;
         K.put(fs, facts([[gained === null || (busy && !gen) ? '—' : '+' + mw(gained), 'Power to you', 'primary'], gen ? ['NEVER', 'Comes back', 'warning'] : [back === null ? '—' : wait(back), 'To take it back'], gen ? ['GONE', 'If it is shot', 'warning'] : sa ? ['+' + (sa.pct * 100).toFixed(1) + '%', 'Spread bonus', sb && sa.pct < sb.pct ? 'warning' : ''] : ['0%', 'Spread bonus'], [grams((hv - alpha()) * 1e6), 'Alpha left']]));
         const say = bad || (q && (q.refusal && (q.refusal.words || q.refusal))) || (q && (q.warnings || []).join('. ')) || (!(alpha() > 0) ? 'Say how much Alpha' : alpha() > hv ? 'You have ' + grams(hv * 1e6) : ''); K.put(note, say ? small(String(say), p ? 'warning' : 'destructive') : null);
-        go_.textContent = !(alpha() > 0) ? (gen ? 'BURN' : 'INFUSE') : (gen ? 'BURN ' : 'INFUSE ') + grams(alpha() * 1e6).toUpperCase().replace(/G$/, 'g').replace(/KG$/i, 'kg'); K.disable(go_, !p);
+        go_.textContent = !(alpha() > 0) ? (gen ? 'BURN' : 'INFUSE') : (gen ? 'BURN ' : 'INFUSE ') + grams(alpha() * 1e6); K.disable(go_, !p);
       };
       const run = follow(() => (alpha() > 0 ? (gen ? S.generatorInfusePreview(id, alpha()) : S.previewInfusion(plan())) : null), draw);
       const sign = () => {
@@ -164,7 +164,7 @@
     const FORMS = { rent, infuse, ask, give, sell };
     function paintTop() {
       if (!data.over.v || !data.energy.v) return swap(top, head('CAPACITY'), missing(['over', 'energy'], paint));
-      const c = choice(); form = c; let kids; try { kids = FORMS[c](); } catch (er) { kids = [head('CAPACITY'), K.failed(er)]; } swap(top, ...kids);
+      const c = choice(); let kids; try { kids = FORMS[c](); } catch (er) { kids = [head('CAPACITY'), K.failed(er)]; } swap(top, ...kids);
     }
 
     /* ── The next day ── */

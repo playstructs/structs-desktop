@@ -122,9 +122,11 @@ pub mod ui_bridge;
 pub mod virtual_players;
 pub mod vplayer_bridge;
 pub mod status; // r24 1A: the one verdict
+pub mod signed; // what was signed, each transaction once
 pub mod signer;
 pub mod ui_prefs;
 pub mod rollup;
+pub mod told; // what the player was told, and the day's own alarms
 pub mod viz;
 // r24 2B: Protect my own planet and fleet (Defend and Response).
 pub mod protect;

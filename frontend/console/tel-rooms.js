@@ -3,7 +3,7 @@
  * hover. → Tel.rooms(win) = { rail(host), list(host), switcher(), step(dir, unread) } */
 (function () {
   'use strict';
-  const K = window.Kit, S = window.ConsoleServices, Shell = window.Shell, C = window.Comms, T = window.Tel;
+  const K = window.Kit, S = window.ConsoleServices, C = window.Comms, T = window.Tel;
   const { PLAYER_ID, QUIET_KEY, aboutOf, hub, identities, learnAll, listed, liveOf, mineId, nameOf, nameRooms, quietOf, roomHash, roomName, sideOf, speaker, talkAt, twins } = window.Comms;
   const { el, put, fill, verb, icon, face, planet, meta, badge } = T;
   const FOLD_KEY = 'structs.console.mw-fold', enc = encodeURIComponent, card = id => (hub.refs.get(id) || {}).card || null;

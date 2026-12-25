@@ -65,6 +65,8 @@ substation_preview substations tearsheet tx_receipt
 desktop_account_context events_listening get_guild_configs list_hash_tasks remote_image sound_bytes sound_config_get
 updater_supported viz_day viz_flow viz_health viz_pulse viz_record viz_timeline viz_wall crew_list crew_links crew_ledger
 matrix_status matrix_state matrix_unread matrix_refs desktop_guild_mark
+system_signed_day system_signed_rows system_told metrics_people metrics_person
+    mcp_order_pace mcp_order_players mcp_order_hours mcp_order_outlook mcp_proof_outlook mcp_proofs_kept mcp_depot
     """.split(),
 }
 

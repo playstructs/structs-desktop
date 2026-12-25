@@ -9,7 +9,7 @@
 (function () {
   'use strict';
   const K = window.Kit, S = window.ConsoleServices, Paint = window.ConsolePaint, P = window.ConsoleParts, E = window.EnergyActs, EM = window.EnergyMath, G = window.ConsoleGrid, X = window.ConsoleEnergy;
-  const { figure, chunk, scr, panel, door } = P, { R, data, by, title, swap, head, missing, n0, clamp, face, small, many, err, low, lap, go, at, button, words, cut, mw, grams, wait, secs, num, facts, foot, after, isId } = X, { list: open_, most, price, seller, priceWord } = X.offers, el = K.el, up = K.up;
+  const { figure, chunk, scr, panel, door } = P, { R, data, by, title, swap, head, missing, n0, clamp, small, many, err, low, lap, go, at, button, words, cut, mw, grams, wait, secs, num, foot, after, isId } = X, { list: open_, most, price, seller, priceWord } = X.offers, el = K.el, up = K.up;
   const mem = { id: null, sort: 'cheap', mw: null, days: null, form: null };
   const me = () => (data.energy.v ? data.energy.v.player_id : null);
   const Q = P.reader({

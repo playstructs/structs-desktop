@@ -65,7 +65,7 @@
 
   function board(canvas, o) {
     o = o || {};
-    let left = [], right = [], at = new Map(), lw = 0, lh = 0, layer = null, queue = [], now = null, words = [], fade = null, onDone = null, gapMs = 500, eachMs = 900, after = null, waited = null;
+    let left = [], right = [], at = new Map(), lw = 0, lh = 0, layer = null, queue = [], now = null, words = [], onDone = null, gapMs = 500, eachMs = 900, after = null, waited = null;
     const again = () => { layer = null; st.draw(); }, hp = new Map(), dead = new Set(), redraw = () => { if (!now) st.draw(); };
     const relay = (w, h) => { at = new Map([...lay(left, w, h, false), ...lay(right, w, h, true)]); lw = w; lh = h; };
     function ship(x, p, t) {

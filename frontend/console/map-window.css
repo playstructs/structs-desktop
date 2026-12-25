@@ -38,7 +38,6 @@
 #mw .sui-status-bar-panel { border-image-source: url("../img/sui/status-bar/status-bar-border.png"); }
 .mw-top .sui-resource { cursor: default; }
 .mw-top .sui-resource[role="button"], .mw-rail .sui-resource { cursor: pointer; }
-.mw-top .sx-pp { flex: none; }
 
 /* A glyph's ink: the game's accents. */
 .mw-ink-secondary { color: var(--accent-secondary); }
@@ -116,7 +115,6 @@
 /* The ticket: docked bottom left, where the Action Bar stands. */
 .mw-ticket { left: 0; bottom: 0; width: min(100%, 448px); }
 .mw-trow { flex: none; gap: var(--spacing-sm); min-height: 16px; }
-.mw-trow.mw-wrap, .mw-trow.mw-wrap > * { white-space: normal; }
 /* (F) The ticket's pickers (whose fleet, which guard) and the power-off list: the kit's label face, a line each. */
 .mw-pick { min-width: 0; max-width: 60%; background: var(--surface-default); color: var(--text-body); border: 1px solid var(--border); }
 .mw-shed { gap: var(--spacing-xs); max-height: 160px; overflow: hidden auto; }

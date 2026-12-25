@@ -227,7 +227,7 @@
     cv.setAttribute('role', 'img'); tip.hidden = true; box.append(cv, heads, tip, note); top.append(nav, box, leg);
     body.setAttribute('role', 'listbox'); body.setAttribute('aria-label', 'Replicants'); body.tabIndex = 0; table.append(th, body);
     a.append(top, table); b.append(side); root.append(panel('ar-main', a, b)); ctx.host.append(root);
-    let at = new Map(), P = 8, over = null, drag = null, keys = {}, one = null;
+    let at = new Map(), over = null, drag = null, keys = {}, one = null;
     const set = () => (pick ? new Set(picked().map(r => r.player_id)) : null);
 
     /* ── The squares ── */
@@ -320,7 +320,7 @@
       /* The figure over the dark ones is everybody in the dark, one drawn among the raided too: the legend's figure. */
       const whole = x => (mem.by === 'doing' && x.label === 'DARK' ? list.filter(r => r.dark === true && !r.err) : x.B.concat(x.Z));
       const L = lay(g.map(x => ({ label: x.label, n: x.n, big: x.B.length, rest: x.Z.length })), w, h), key = JSON.stringify([w, h, g.map(x => [x.label, x.n]), L && L.P]);
-      at = new Map(); if (L) { P = L.P; g.forEach((x, i) => x.B.concat(x.Z).forEach((r, j) => at.set(r.player_id, L.at[i][j]))); }
+      at = new Map(); if (L) { g.forEach((x, i) => x.B.concat(x.Z).forEach((r, j) => at.set(r.player_id, L.at[i][j]))); }
       if (key !== keys.lay) {
         keys.lay = key;
         heads.replaceChildren(...(L ? g.map((x, i) => { const y = door('ar-head', x.label + ', ' + many(whole(x).length, 'replicant'), () => { one = null; mem.off = 0; choose({ ids: new Set(whole(x).map(r => r.player_id)), label: low(x.label) }); }); y.append(K.L(x.label), K.L(n0(whole(x).length), 'hint')); y.style.left = L.heads[i].x + 'px'; y.style.top = L.heads[i].y + 'px'; return y; }) : []));
@@ -495,7 +495,7 @@
     field(ctx);
   }
   const A = window.ConsoleArmadaRoom = {
-    data, read, failed, follow, memo, rows, picked, choose, unsure, pick: () => pick, under, listed, can, refines, running, order, effect, gpd, runOf, stuck, beh, behName, docs, digs, heldOne, stateOf, open, hullsOf, landing,
+    data, read, failed, follow, memo, rows, picked, choose, unsure, pick: () => pick, under, listed, can, refines, running, order, effect, gpd, stuck, beh, behName, docs, digs, heldOne, stateOf, open, landing,
     PER, ICON, NAME, ship, wait, many, ore, low, err, orders: null, settings: null, behaviours: null, pure: { lay, split },
   };
   window.Shell.register('armada', { title: 'Armada', about: 'Every replicant, the Orders they are under and what they build', bare: (sub, rest) => !keptAt(sub, rest), subs: SUBS, owns: part => OWNS[part] || null, render });

@@ -660,7 +660,7 @@ fn humanize(action: &str) -> String {
     out.trim().to_string()
 }
 
-fn capital(s: &str) -> String {
+pub(crate) fn capital(s: &str) -> String {
     let mut c = s.chars();
     c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
 }
@@ -668,6 +668,71 @@ fn capital(s: &str) -> String {
 /// `/structs.structs.MsgStructBuildInitiate` → `Struct build initiate`.
 pub fn humanize_action(action: &str) -> String {
     capital(&humanize(action))
+}
+
+/// A transaction said as what it does, for the record of what was signed: the
+/// chain's own message name for the ones nobody meets often.
+pub fn act_words(action: &str) -> String {
+    let name = action.rsplit('.').next().unwrap_or(action);
+    match name.strip_prefix("Msg").unwrap_or(name) {
+        "StructOreMinerComplete" => "Mine a step",
+        "StructOreRefineryComplete" => "Refine a step",
+        "StructBuildInitiate" => "Start a build",
+        "StructBuildComplete" => "Finish a build",
+        "StructBuildCancel" => "Cancel a build",
+        "StructActivate" => "Switch on",
+        "StructDeactivate" => "Switch off",
+        "StructDeactivateBatch" => "Switch several off",
+        "StructDefenseSet" => "Set a defender",
+        "StructDefenseClear" => "Stand a defender down",
+        "StructMove" => "Move a struct",
+        "StructAttack" => "Attack",
+        "StructStealthActivate" => "Go stealth",
+        "StructStealthDeactivate" => "Leave stealth",
+        "StructTrash" => "Trash a struct",
+        "StructGeneratorInfuse" => "Infuse a generator",
+        "PlanetExplore" => "Explore a planet",
+        "PlanetRaidComplete" => "Finish a raid",
+        "PlanetUpdateName" => "Rename a planet",
+        "FleetMove" => "Move a fleet",
+        "PlayerSend" => "Send Alpha",
+        "VaultSend" => "Send from a vault",
+        "ReactorInfuse" => "Infuse a reactor",
+        "ReactorDefuse" => "Take Alpha back",
+        "ReactorCancelDefusion" => "Keep Alpha infused",
+        "AllocationCreate" => "Allocate power",
+        "AllocationDelete" => "End an allocation",
+        "AllocationUpdate" => "Resize an allocation",
+        "AllocationTransfer" => "Hand over an allocation",
+        "SubstationCreate" => "Build a station",
+        "SubstationDelete" => "Close a station",
+        "SubstationAllocationConnect" => "Connect power",
+        "SubstationAllocationDisconnect" => "Disconnect power",
+        "SubstationPlayerConnect" => "Connect a player",
+        "SubstationPlayerDisconnect" => "Disconnect a player",
+        "SubstationPlayerMigrate" => "Move players between stations",
+        "AgreementOpen" => "Rent power",
+        "AgreementClose" => "End a rental",
+        "AgreementCapacityIncrease" => "Rent more power",
+        "AgreementCapacityDecrease" => "Rent less power",
+        "AgreementDurationIncrease" => "Extend a rental",
+        "ProviderCreate" => "Put up a power offer",
+        "ProviderDelete" => "Close a power offer",
+        "ProviderWithdrawBalance" => "Collect power earnings",
+        "GuildCreate" => "Found a guild",
+        "GuildBankMint" => "Mint guild tokens",
+        "GuildBankRedeem" => "Redeem guild tokens",
+        "GuildMembershipJoin" => "Join a guild",
+        "GuildMembershipJoinProxy" => "Sign up a player",
+        "GuildMembershipKick" => "Remove a member",
+        "FleetDepotBuy" => "Buy from a depot",
+        "FleetDepotSell" => "Sell to a depot",
+        "AddressRegister" => "Add a device",
+        "AddressRevoke" => "Remove a device",
+        "PlayerUpdatePrimaryAddress" => "Change the main device",
+        _ => return humanize_action(action),
+    }
+    .to_string()
 }
 
 /// A chain refusal's first clause, lower-cased, for a line's words.
@@ -1358,6 +1423,7 @@ pub fn start(app: tauri::AppHandle) {
     let _ = APP.set(app.clone());
     // Load off the setup thread.
     std::thread::spawn(ensure_loaded);
+    crate::mcp::told::start();
     crate::mcp::needs_you::start(app);
 }
 

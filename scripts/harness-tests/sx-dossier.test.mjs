@@ -111,7 +111,7 @@ check('…the planet by NAME with its state, and the fleet where it is: one pres
 check('a rival\'s overview: their ground, then what stands there, who you could send, what has passed between you', !!p.querySelector('.pg-stage canvas') && lists(w) === 'STRUCTS | WHO TO SEND | BETWEEN YOU+RECENT', lists(w));
 check('BETWEEN YOU: each raid from your side, and what they did to you before the ones held', /HIT YOU 5 TIMES4 structs lost/.test(txt(list(w, 'BETWEEN YOU'))) && /YOU TOOK 912/.test(txt(list(w, 'BETWEEN YOU'))) && /THEY TOOK 212/.test(txt(list(w, 'BETWEEN YOU'))), txt(list(w, 'BETWEEN YOU')));
 check('RECENT: the last acts the app holds of them, newest first; what they did to you in the alarm tone', /^RECENTALLKestrel raided 2-8812/i.test(txt(list(w, 'RECENT'))) && !!list(w, 'RECENT').querySelector('.pg-row .sui-text-destructive') && list(w, 'RECENT').querySelector('.fr-hd a').getAttribute('href') === '#lab/operations/player/1-88', txt(list(w, 'RECENT')));
-check('the acts on a raidable rival: Targets on their planet, a challenge; message and send are the heading\'s doors, not said twice', acts(w).slice(0, 2).join() === 'TARGETS,CHALLENGE' && !acts(w).includes('MESSAGE') && !acts(w).includes('SEND')
+check('the acts on a rival who is raiding you now: hit back at their planet, a challenge; message and send are the heading\'s doors, not said twice', acts(w).slice(0, 2).join() === 'HIT BACK,CHALLENGE' && !acts(w).includes('MESSAGE') && !acts(w).includes('SEND')
   && !!door(w, 'Message Kestrel') && !!door(w, 'Send to Kestrel'), acts(w).join());
 check('nothing is written before an act is pressed', calls(w, 'mcp_config_set').length === 0 && calls(w, 'sim_address_open').length === 0);
 
@@ -130,7 +130,7 @@ check('nothing is written before an act is pressed', calls(w, 'mcp_config_set').
 }
 
 // the acts
-await press(w, p.querySelector('.sx-dossier-acts'), 'TARGETS');
+await press(w, p.querySelector('.sx-dossier-acts'), 'HIT BACK');
 check('TARGETS opens War on their planet', w.location.hash.startsWith('#war/targets/2-8840'), w.location.hash);
 await go(w, '#sim');
 p = await open(w, '#lab/dossier/1-88');
@@ -170,9 +170,9 @@ check('the muted rivalry is shown and can be unmuted', /RIVAL ?MUTED/.test(state
   const stance = async (lists, id = '1-88') => { const s = await start({ mcp_war_bundle: () => ({ lists: Object.assign({ grudges: [], priority_guilds: [], allies: [], allied: [], partners: [], rival_guilds: [], yours: ['0-1'], counts: {}, protected_players: [] }, lists) }) }); await open(s, '#lab/dossier/' + id); return s; };
   const words = s => [...page(s).querySelectorAll('.sx-dossier-state .sui-badge')].map(b => b.textContent).join();
   let s = await stance({});
-  check('a player wears their guild\'s stance word as Diplomacy has it: NEUTRAL', words(s) === 'NEUTRAL,POWERED' && acts(s)[0] === 'TARGETS', words(s));
+  check('a player wears their guild\'s stance word as Diplomacy has it: NEUTRAL', words(s) === 'NEUTRAL,POWERED' && acts(s)[0] === 'HIT BACK', words(s));
   s = await stance({ allied: [{ guild_id: '0-2', kind: 'ally' }] });
-  check('…ALLY, and an ally\'s open planet is never offered as a raid', words(s) === 'ALLY,POWERED' && acts(s)[0] === 'CHALLENGE' && !acts(s).some(a => /^RAID |TARGETS/.test(a)) && !list(s, 'WHO TO SEND'), words(s) + ' / ' + acts(s).join());
+  check('…ALLY, and an ally\'s open planet is never offered as a raid', words(s) === 'ALLY,POWERED' && acts(s)[0] === 'CHALLENGE' && !acts(s).some(a => /^RAID |TARGETS|HIT BACK/.test(a)) && !list(s, 'WHO TO SEND'), words(s) + ' / ' + acts(s).join());
   s = await stance({ allied: [{ guild_id: '0-2', kind: 'partner' }] });
   check('…PARTNER', words(s) === 'PARTNER,POWERED');
   s = await stance({ rival_guilds: [{ guild_id: '0-2' }] });

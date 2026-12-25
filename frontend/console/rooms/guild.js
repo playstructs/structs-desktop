@@ -14,8 +14,8 @@
  */
 (function () {
   'use strict';
-  const K = window.Kit, S = window.ConsoleServices, Shell = window.Shell, Live = window.ConsoleLive, Paint = window.ConsolePaint, P = window.ConsoleParts, X = window.ConsoleEnergy, A = window.GuildActs;
-  const { chunk, scr, panel, door, figure } = P, { n0, clamp, small, face, many, err, low, lap, go, at, button, cut, num, facts, foot, grams, mw } = X, el = K.el, up = K.up;
+  const K = window.Kit, S = window.ConsoleServices, Shell = window.Shell, Paint = window.ConsolePaint, P = window.ConsoleParts, X = window.ConsoleEnergy, A = window.GuildActs;
+  const { chunk, scr, panel, door, figure } = P, { n0, clamp, small, face, many, low, lap, go, at, button, cut, num, facts } = X, el = K.el, up = K.up;
   const ore = v => (num(v) === null ? '—' : window.StructsUnits.fmtScale(v, 'ore'));
   const GID = /^0-\d{1,9}$/, PID = /^1-\d{1,9}$/, DAY = 86400000;
 

@@ -67,6 +67,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
+pub mod metrics;
+
 use crate::guild_directory::GuildApiEntry;
 use crate::mcp::guild_api::GuildApiClient;
 
@@ -1244,6 +1246,16 @@ fn signup_totals(a: &GuildAggregate) -> Option<[f64; 2]> {
     Some([funnel_started(raw).unwrap_or(0.0), signed])
 }
 
+/// How many sessions ever reached each step on one server.
+fn step_totals(a: &GuildAggregate) -> BTreeMap<String, f64> {
+    a.funnels
+        .values()
+        .flatten()
+        .filter_map(|r| Some((text(r.get("step_key")), num(r.get("reached"))?)))
+        .filter(|(k, _)| !k.is_empty())
+        .collect()
+}
+
 /// The day's running totals. A guild with no onboarding routes records
 /// nothing and is left out. A guild that failed to answer is left out too,
 /// and the day is marked `partial`: every other guild's own totals still
@@ -1262,6 +1274,7 @@ fn server_day(version: &str, read: &[(String, &GuildAggregate)]) -> Option<crate
         signed_up: guilds.values().map(|t| t[1]).sum(),
         tutorial_players: Some(unique("players")),
         tutorial_completed: Some(unique("completed")),
+        steps: read.iter().map(|(g, a)| (g.clone(), step_totals(a))).filter(|(_, s)| !s.is_empty()).collect(),
         guilds,
         partial,
         per_server: true,

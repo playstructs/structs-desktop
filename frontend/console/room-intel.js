@@ -1,19 +1,14 @@
-/* Structs Desktop — Intel: game stats, telemetry, the GRASS stream, history.
+/* Structs Desktop — Intel: game stats and history.
  *
  * Routes (the root is `lab`, the rail calls it INTEL):
  *   #lab/stats[/galaxy|economy|engine|best]     game stats (mcp_game_stats_snapshot)
- *   #lab/stats/charts[/saved/<name>]            chart builder, one saved chart   (also #lab/charts…)
- *   #lab/stats/charts/providers/<10-a,10-b>     provider rates side by side
  *   #lab/stats/contest                          Sector Blitz, only while a contest runs
- *   #lab/telemetry[/join|learn|stay|leaving]    cohorts, real players only       (also #lab/growth/…)
- *   #lab/telemetry/data[/history]               data health                      (also #lab/network[/history])
- *   #lab/grass[/watches]                        live frames; what tells you
  *   #lab/history[/me|armada|guild]              what happened                    (also #lab/operations/…)
  *   #lab/history/hour                           what changed in the last hour
  *   #lab/history/acts                           every signed act and its result
  *   #lab/history/raid[/<planet>]                after action: one raid
  *   (an object's page opens over any of these: #lab/history/@1-88 — shell.js; the old #lab/dossier… is rewritten there)
- *   #lab/sound, #lab/trace                      → #settings/sound
+ *   #lab/grass, #lab/charts, #lab/sound, …      → System (rooms/signals.js, rooms/settings.js)
  *
  * Absent is not zero: a reading the backend did not send is drawn as —.
  */
@@ -22,8 +17,7 @@
   const K = window.Kit, Shell = window.Shell, S = window.ConsoleServices;
   const OBJ = /^\d{1,2}-\d{1,9}$/, PLAYER = /^1-\d{1,9}$/, PLANET = /^2-\d{1,9}$/;
   const KIND = { 0: 'GUILD', 1: 'PLAYER', 2: 'PLANET', 3: 'REACTOR', 4: 'SUBSTATION', 5: 'STRUCT', 6: 'ALLOCATION', 7: 'INFUSION', 9: 'FLEET', 10: 'PROVIDER', 11: 'AGREEMENT' };
-  const ui = { best: 'alpha', tw: '30', bucket: '', week: '', grass: 'all', hist: 'all', quiet: 40, issues: false, hulls: 'combat', hullPage: 0, award: '', hull: '', health: '24h', here: 20,
-    chart: { from: 'armada', metric: 'ore_mined', window: 604800, mode: 'line', player: '' } };
+  const ui = { best: 'alpha', hist: 'all', issues: false, hulls: 'combat', hullPage: 0, award: '', hull: '' };
 
   /* ── Small pieces ────────────────────────────────────────────────────── */
   const fin = v => v != null && v !== '' && typeof v !== 'boolean' && Number.isFinite(Number(v));
@@ -51,14 +45,12 @@
   }
   const share = (a, b) => (fin(a) && fin(b) && Number(b) > 0 ? Math.round(Number(a) / Number(b) * 100) : null);
   const pctOf = (a, b) => { const p = share(a, b); return p == null ? '—' : p + '%'; };
-  const rate = r => (fin(r) ? Math.round(Number(r) * 100) + '%' : '—');
   const val = r => (r && r.status === 'fulfilled' ? r.value : null);
   const why = e => String((e && e.message) || e || 'Unavailable').replace(/^Guild API \d+ \S+: /, '');
   const words = s => K.up(String(s == null ? '' : s).replace(/[_.]+/g, ' ').trim());
   const state = s => words(String(s == null ? '' : s).replace(/([a-z])([A-Z])/g, '$1 $2'));
   const el = (text, t) => { const l = K.L(text, t); l.classList.add('el'); if (text) l.title = String(text); return l; };
   /* A cell that gives way with an ellipsis at a width, so its table never scrolls sideways. */
-  const clipped = (text, px, t) => { const l = el(text, t); l.style.display = 'block'; l.style.maxWidth = px + 'px'; return l; };
   function when(ms) {
     if (!fin(ms)) return '—';
     const d = new Date(Number(ms)), now = new Date();
@@ -67,32 +59,13 @@
     return K.up(d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })) + ' ' + hm;
   }
   const day = ms => (fin(ms) ? K.up(new Date(Number(ms)).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })) : '—');
-  /* A length of time the one way the kit writes it (45 S · 9 MIN · 3 H · 64 D). */
-  const span = sec => (fin(sec) ? K.span(sec) : '—');
-  /* A label that wraps between words instead of being cut. */
-  const wrap = (text, t) => { const l = K.L(text, t); l.style.whiteSpace = 'normal'; l.style.overflowWrap = 'anywhere'; l.style.minWidth = '0'; return l; };
   /* A read that has not answered in `ms` settles as a failure with a retry: no part of a screen reads forever. */
   const within = (promise, ms, what) => new Promise((ok, no) => { const t = setTimeout(() => no(new Error(what + ' did not answer in ' + K.span(ms / 1000).toLowerCase())), ms); Promise.resolve(promise).then(v => { clearTimeout(t); ok(v); }, e => { clearTimeout(t); no(e); }); });
   const chip = K.chip, chips = K.chips;
   /* A count with its noun in the right number: 1 GUILD, 3 GUILDS. */
   const count = (n, one, many) => int(n) + ' ' + (Number(n) === 1 ? one : many);
-  /* A server address, a URL or a file path, in its own case (a path is case-sensitive) and whole: it wraps, never cut. */
-  const address = (text, t) => { const a = K.P(String(text == null || text === '' ? '—' : text), t); a.dataset.asWritten = '1'; return a; };
-  /* A server's name, in its own case: it goes onto a second line only after a dot or a slash, never inside a word. */
-  function hostWord(text, t) {
-    const src = String(text == null || text === '' ? '—' : text), a = K.P('', t); a.dataset.asWritten = '1'; a.classList.add('in-host'); a.title = src; a.textContent = '';
-    src.split(/(?<=[./])(?=[^./])/).forEach((part, i) => { if (i) a.append(document.createElement('wbr')); a.append(part); });
-    return a;
-  }
   const head = (backText, backHash, ...kids) => K.row(K.back(backText, backHash), ...kids);
-  /* A bar with its name and figure over it. The name is read whole: a long one (a guild's) wraps under itself and the
-     figure keeps to the line's end. A name the pixel face cannot draw (Hangul, kana) is set in the reading face. */
   const PIXEL = /^[\u0020-\u024f\u2010-\u2027\u03bc]*$/;
-  const meter = (name, value, pct, color) => {
-    const n = PIXEL.test(String(name)) ? K.whole(name) : (t => { t.classList.add('gd-name'); t.title = String(name); return t; })(K.T(String(name)));
-    const top = K.tight(n, K.sp(), K.L(value, 'hint')); top.classList.add('in-meter');
-    return K.col(top, K.bar(pct == null ? 0 : pct, color));
-  };
   /* A name in a cell: one the pixel face can draw ends in an ellipsis with its whole text on the title; one it cannot
      (a guild named in Hangul) is set in the reading face at a size it can be read at (kit.css gd-name). */
   const nameCell = (text, t) => { if (PIXEL.test(String(text))) return el(text, t); const n = K.T(String(text), t); n.classList.add('gd-name', 'el'); n.title = String(text); return n; };
@@ -130,21 +103,8 @@
   const person = (name, id) => { const n = Shell.named(name || nameOf(id) || '', id); return n && n !== id ? n + ' ' + id : String(id || ''); };
   const peopleRows = list => ({ onRow: i => Shell.dossier(list[i].player_id), doors: (r, i) => K.personDoors(list[i].player_id, list[i].planet_id, list[i].name || list[i].username) });
   /* A found player's guild: its name (or its tag) where one is known, the id on the title; the id alone when not. */
-  function guildCell(pl) {
-    const id = pl.guild_id || '', nm = pl.guild_name || known.guilds[id] || pl.guild_tag || pl.tag || '';
-    if (!id) return '—';
-    const l = K.L(K.up(nm || id)); l.classList.add('el'); if (nm) l.title = nm + ' · ' + id;
-    return l;
-  }
   const obj = (id, label) => (OBJ.test(id || '') ? K.link(label || id, () => Shell.dossier(id)) : K.L(label || id || '—'));
   const stage = (name, n, sub, t) => K.stat(name, n, sub, t);
-  /* A table whose columns keep their share of the width: long cells end in an ellipsis instead of pushing sideways. */
-  function fit(wrap) {
-    const t = wrap.firstChild;
-    t.style.tableLayout = 'fixed';
-    for (const c of t.querySelectorAll('th, td')) { c.style.overflow = 'hidden'; c.style.textOverflow = 'ellipsis'; }
-    return wrap;
-  }
   /* A table whose columns keep their share of the width and whose cells wrap between words: nothing is cut. */
   function wraps(table) {
     table.firstChild.style.tableLayout = 'fixed';
@@ -237,7 +197,7 @@
   function stats(ctx) {
     const view = STAT_VIEWS.some(v => v[0] === ctx.rest[0]) ? ctx.rest[0] : 'overview';
     const age = K.L('', 'hint'), blitz = K.el('span');
-    ctx.host.append(chips(...STAT_VIEWS.map(([id, label]) => chip(label, id === view, '#lab/stats' + (id === 'overview' ? '' : '/' + id))), blitz, K.sp(), K.link('CHARTS', '#lab/stats/charts')));
+    ctx.host.append(chips(...STAT_VIEWS.map(([id, label]) => chip(label, id === view, '#lab/stats' + (id === 'overview' ? '' : '/' + id))), blitz, K.sp(), K.link('CHARTS', '#settings/signals/charts')));
     contestFlag().then(c => { if (ctx.alive() && c) blitz.replaceWith(chip('BLITZ', false, '#lab/stats/contest')); });
     const p = pane(ctx, () => S.gameStats(), s => {
       const read = Math.max(Number(s.fast_updated_ms) || 0, Number(s.heavy_updated_ms) || 0, Number(s.slow_updated_ms) || 0);
@@ -293,7 +253,7 @@
           card('ALPHA SENDS / BLOCK', int(last(ring(s, 'transfers'))), 'NOW', scaled(ring(s, 'transfers'), 'line', 36, null, 'Alpha sends per block', blocks)),
           card('COMBAT / BLOCK', int(last(ring(s, 'combat'))), 'NOW', scaled(ring(s, 'combat'), 'bars', 36, 'accent-destructive', 'Combat per block', blocks)),
           card('GAME EVENTS / BLOCK', int(last(ring(s, 'events'))), 'NOW', scaled(ring(s, 'events'), 'line', 36, null, 'Game events per block', blocks))),
-        K.flow(K.L('ACTIVE THIS HOUR', 'hint'), K.L(int(t.live_1h), 'primary'), K.L('TODAY', 'hint'), K.L(int(t.live_24h)), K.L('NEW · 7 DAYS', 'hint'), K.L(int(t.new_players_7d)), K.sp(), K.link('CHART ANY OF THESE', '#lab/stats/charts'))];
+        K.flow(K.L('ACTIVE THIS HOUR', 'hint'), K.L(int(t.live_1h), 'primary'), K.L('TODAY', 'hint'), K.L(int(t.live_24h)), K.L('NEW · 7 DAYS', 'hint'), K.L(int(t.new_players_7d)), K.sp(), K.link('CHART ANY OF THESE', '#settings/signals/charts'))];
     },
     economy(s) {
       const blocks = 'LAST ' + int((s.series || []).length) + ' BLOCKS', wattText = v => K.watts(v).textContent, t = s.totals || {}, withOre = t.planets_with_ore, dry = t.planets_exhausted, grid = power(t.player_capacity), drawn = power(t.structs_draw);
@@ -406,468 +366,10 @@
       targets];
   }
 
-  /* ── Chart builder ───────────────────────────────────────────────────── */
-  const WINDOWS = [[86400, '24 H'], [604800, '7 D'], [2592000, '30 D']];
-  const FROMS = [['galaxy', 'THE GALAXY'], ['guild', 'MY GUILD'], ['armada', 'MY ARMADA'], ['me', 'ME'], ['player', 'ONE PLAYER']];
-  /* The words after a chart's figure. An Alpha figure carries its own mark (K.alpha), so its unit is only what it is per. */
-  const unitWord = u => ({ power: 'W', mw: 'W', alpha: '', ore: 'ORE', rate: '/ KW / DAY', ratio: '/ TOKEN', pct: '%' }[u] || '');
-  const plain = v => (Number(v) % 1 && Math.abs(Number(v)) < 100 ? Number(v).toFixed(2) : K.num(v));
-  /* A chart reading: text, or for an Alpha unit the K.alpha node. */
-  function reading(v, unit, t) {
-    if (!fin(v)) return '—';
-    if (unit === 'power' || unit === 'mw') return K.watts(v).textContent;
-    if (unit === 'alpha') return alpha(v, t);
-    if (unit === 'rate' || unit === 'ratio') return K.alpha(Number(v), t, { exact: Math.abs(Number(v)) < 1 });
-    return plain(v);
-  }
-  const shown = (v, t) => (v && v.nodeType ? v : K.L(v, t));
-  function seriesCard(s, res, mode, windowS) {
-    if (!s || s.error) return K.sec(K.up((s && (s.label || s.metric)) || 'SERIES'), K.failed((s && s.error) || 'Series unavailable'));
-    const vals = clean(s.values), unit = unitWord(s.unit), label = WINDOWS.find(w => w[0] === Number(windowS));
-    if (!vals.length) return K.sec(K.up(s.label || s.metric), K.empty('NO SAMPLES IN THIS WINDOW'));
-    return K.sec(K.up(s.label || s.metric) + (label ? ' · ' + label[1] : ''),
-      K.row((r => (r.nodeType ? K.add(K.D(''), [r]) : K.D(r)))(reading(s.last != null ? s.last : vals[vals.length - 1], s.unit)), K.L(unit ? unit + ' · LAST' : 'LAST', 'hint'), K.sp(), K.L(int(s.samples_in_window) + ' SAMPLES', 'hint')),
-      vals.length > 1 ? (mode === 'bars' ? K.bars(bin(vals, 40, 'last'), 120, null, s.label) : K.stepline(vals, 120, null, s.label)) : K.empty('ONE SAMPLE'),
-      K.tight(K.L(day(res.start_ms), 'hint'), K.sp(), K.L('LOW', 'hint'), shown(reading(Math.min(...vals), s.unit, 'hint'), 'hint'), K.L('HIGH', 'hint'), shown(reading(Math.max(...vals), s.unit, 'hint'), 'hint'), K.sp(), K.L(day(res.end_ms), 'hint')));
-  }
-  async function readSeries(requests, windowS) {
-    const res = await S.chartSeries(requests, windowS);
-    if (!res || !Array.isArray(res.series) || res.series.length !== requests.length) throw new Error('Chart response does not match the selected series.');
-    return res;
-  }
-  function charts(ctx, rest) {
-    if (rest[0] === 'saved') return savedChart(ctx, rest.slice(1).join('/'));
-    if (rest[0] === 'providers') {
-      const ids = String(rest[1] || '').split(',').filter(id => /^10-\d{1,9}$/.test(id)).slice(0, 8);
-      ctx.host.append(head('CHARTS', '#lab/stats/charts', K.L('PROVIDER RATES · 7 D')));
-      if (!ids.length) return void ctx.host.append(K.empty('NO PROVIDERS NAMED'));
-      return void pane(ctx, () => readSeries(ids.map(id => ({ source: 'provider', metric: 'rate', subject: id })), 604800), res => res.series.map(s => seriesCard(s, res, 'line', 604800)), 'READING RATES');
-    }
-    const c = ui.chart;
-    ctx.host.append(head('STATS', '#lab/stats', K.L('CHART BUILDER')));
-    pane(ctx, async () => { const [catalog, saved, me] = await Promise.all([S.chartCatalog(), S.savedCharts().catch(() => null), acct()]); return { catalog, saved, me }; }, (d, p) => {
-      const source = c.from === 'player' ? 'activity' : 'ledger';
-      const metrics = (((d.catalog && d.catalog.sources) || []).find(x => x.source === source) || {}).metrics || [];
-      if (!metrics.some(m => m.metric === c.metric)) c.metric = metrics.length ? metrics[0].metric : '';
-      const subject = c.from === 'player' ? c.player : c.from === 'guild' ? (d.me && d.me.guild_id ? 'guild:' + d.me.guild_id : null) : c.from;
-      const who = K.input('Player ID', '1-194', c.player, v => { c.player = v.trim(); });
-      who.field.addEventListener('change', () => p.paint());
-      const out = K.col(); out.classList.add('sx-gap');
-      const request = [{ source, metric: c.metric, subject }];
-      const ready = c.metric && (c.from !== 'player' || PLAYER.test(c.player)) && (c.from !== 'guild' || subject);
-      if (!ready) out.append(K.empty(c.from === 'player' ? 'NAME A PLAYER ID' : c.from === 'guild' ? 'YOU ARE IN NO GUILD' : 'NOTHING TO MEASURE'));
-      else {
-        out.append(K.loading('READING THE SERIES'));
-        readSeries(request, c.window).then(res => { if (ctx.alive() && out.isConnected) out.replaceChildren(seriesCard(res.series[0], res, c.mode, c.window)); },
-          e => { if (ctx.alive() && out.isConnected) out.replaceChildren(K.failed(why(e), () => p.paint())); });
-      }
-      const set = (k, v) => { c[k] = v; p.paint(); };
-      const name = K.input('Chart name', 'NAME THIS CHART', '');
-      const status = K.col();
-      const save = K.btn('SAVE', 'secondary', async () => {
-        const title = name.field.value.trim();
-        if (!title) return void status.replaceChildren(K.alert('NAME THE CHART FIRST', 'warning'));
-        K.disable(save, true);
-        try {
-          const before = (Array.isArray(d.saved) ? d.saved : []).find(r => r.name === title) || null;
-          await S.changeSavedChart({ action: 'save', name: title, before, params: { series: JSON.stringify(request), window: String(c.window), mode: c.mode, scale: 'linear', index: '0', name: title } }, () => ctx.alive());
-          if (ctx.alive()) p.read();
-        } catch (e) { if (ctx.alive()) { status.replaceChildren(K.failed(why(e))); K.disable(save, false); } }
-      });
-      if (!ready) K.disable(save, true);
-      const list = Array.isArray(d.saved) ? d.saved : null;
-      const drop = r => Shell.ticket({ title: 'Delete chart', rows: [['chart', r.name]], verb: 'DELETE', tone: 'destructive', sign: () => S.changeSavedChart({ action: 'delete', name: r.name, before: r }, () => true).then(() => ({ message: 'Deleted' })) }).then(ok => { if (ok && ctx.alive()) p.read(); });
-      return K.grid('200px minmax(0, 1fr)',
-        K.stack(K.sec('FROM', K.radios('ix-from', FROMS, c.from, v => set('from', v)), c.from === 'player' ? who : null),
-          K.sec('MEASURE', metrics.length ? K.radios('ix-metric', metrics.map(m => [m.metric, words(m.label || m.metric)]), c.metric, v => set('metric', v)) : K.empty('NOTHING TO MEASURE'))),
-        K.stack(chips(...WINDOWS.map(([w, label]) => chip(label, c.window === w, () => set('window', w))), K.sp(), chip('LINE', c.mode !== 'bars', () => set('mode', 'line')), chip('BARS', c.mode === 'bars', () => set('mode', 'bars'))),
-          out, K.row(name, save), status,
-          K.sec('SAVED' + (list ? ' · ' + list.length : ''), list == null ? K.failed('Saved charts unavailable') : list.length ? list.map(r => K.tight(K.link(K.up(r.name), '#lab/stats/charts/saved/' + encodeURIComponent(r.name)), r.word ? K.L(r.word, 'hint') : null, K.sp(), K.link('DELETE', () => drop(r), 'destructive'))) : K.empty('NO SAVED CHARTS'))));
-    }, 'READING THE CATALOGUE');
-  }
-  function savedChart(ctx, raw) {
-    const name = String(raw || '');
-    ctx.host.append(head('CHARTS', '#lab/stats/charts', el(K.up(name))));
-    if (!/^[\p{L}\p{N} _-]{1,40}$/u.test(name)) return void ctx.host.append(K.failed('Invalid saved chart name.'));
-    pane(ctx, async () => {
-      const list = await S.savedCharts(), rec = (Array.isArray(list) ? list : []).find(r => r.name === name);
-      if (!rec) throw new Error('Saved chart "' + name + '" was not found.');
-      const params = rec.params || {};
-      let series = []; try { series = JSON.parse(params.series || '[]'); } catch (e) { series = []; }
-      if (!Array.isArray(series) || !series.length) return { rec, template: params.template || true };
-      const windowS = Math.max(60, Math.min(2592000, Number(params.window) || 86400));
-      return { rec, windowS, mode: params.mode === 'bars' ? 'bars' : 'line', res: await readSeries(series.slice(0, 8).map(s => ({ source: s.source, metric: s.metric, subject: s.subject == null ? null : s.subject })), windowS) };
-    }, d => (d.template ? K.empty(typeof d.template === 'string' ? 'BUILT-IN CHART ' + K.up(d.template) : 'THIS CHART HAS NO SERIES') : d.res.series.map(s => seriesCard(s, d.res, d.mode, d.windowS))), 'READING THE CHART');
-  }
-
-  /* ── TELEMETRY: real players only; signup and training are read per server ── */
-  /* The fifth view's route is still `leaving`; on screen it is QUIET: a state a player is in, not a judgement of them. */
-  const TEL = [['pirate', 'FUNNEL'], ['join', 'JOIN'], ['learn', 'LEARN'], ['stay', 'STAY'], ['leaving', 'QUIET'], ['data', 'DATA']];
-  const OLD_TEL = { acquisition: 'join', activation: 'learn', retention: 'stay' };
-  const stepName = key => words(String(key || '').replace(/^(signup|tutorial)\./, '').replace(/cmd_ship/g, 'command ship').replace(/\./g, ' · ').replace(/_/g, ' ')).replace(/ · /g, ' · ');
-  /* How far a player who has gone quiet had got: each name is the last first they reached. */
-  const LEFT = [['never_acted', 'NOT STARTED'], ['acted_only', 'FIRST ACTION'], ['mined_only', 'FIRST ORE'], ['refined_no_raid', 'FIRST ALPHA'], ['raided_no_refine', 'FIRST RAID'], ['activated', 'REFINED AND RAIDED'], ['not_read', 'NOT READ']];
-  function telemetry(ctx) {
-    let view = ctx.rest[0] === 'growth' ? (OLD_TEL[ctx.rest[1]] || 'pirate') : ctx.rest[0] === 'network' ? 'data' : ctx.rest[0];
-    if (!TEL.some(t => t[0] === view)) view = 'pirate';
-    const history = (ctx.rest[0] === 'network' && ctx.rest[1] === 'history') || (ctx.rest[0] === 'data' && ctx.rest[1] === 'history');
-    ctx.host.append(chips(...TEL.map(([id, label]) => chip(label, id === view, '#lab/telemetry' + (id === 'pirate' ? '' : '/' + id))), K.sp(), view === 'data' ? null : K.link('BY SERVER', '#lab/telemetry/join')));
-    if (view === 'data') return history ? healthHistory(ctx) : dataHealth(ctx);
-    let fresh = false;
-    const p = pane(ctx, () => { const f = fresh; fresh = false; return S.growthTelemetry({}, f); }, d => {
-      const seg = (d.segments || [])[0];
-      if (!seg) return K.empty('NO TELEMETRY YET');
-      const out = TEL_DRAW[view](seg, d, p);
-      learnNames(ctx, () => p.paint());
-      return out;
-    }, 'READING TELEMETRY');
-  }
-  /* A guild by its card's name (the one the dossier heads its page with, so one guild has one name: T4); until the
-     card is read, by the name the telemetry answer has for it; its id only when neither names it. A row with no
-     guild at all is NO GUILD. */
-  const guildWord = (d, id) => {
-    if (!id) return 'NO GUILD';
-    const card = nameOf(id);
-    if (card) return K.up(card);
-    const g = ((d && d.guilds) || []).find(x => x.id === id);
-    return g && (g.name || g.tag) ? K.up(g.name || g.tag) : String(id);
-  };
-  const cohort = (seg, days) => ((seg.pirate_cohorts && seg.pirate_cohorts.windows) || []).find(w => String(w.days) === String(days));
-  function leftOut(d) {
-    const crawl = d.crawl || {}, servers = d.servers || [], heard = servers.filter(s => !s.error).length;
-    return K.sec('DATA', K.kv('SERVERS HEARD', servers.length ? heard + ' OF ' + servers.length : '—', servers.length && heard === servers.length ? 'primary' : 'warning'),
-      K.L('LEFT OUT', 'hint'), K.kv('REPLICANTS', int(crawl.replicants && crawl.replicants.known)), crawl.tests && crawl.tests.left_out === false ? null : K.kv('TEST ACCOUNTS', crawl.tests && Array.isArray(crawl.tests.players) ? int(crawl.tests.players.length) : '—'),
-      crawl.tests && crawl.tests.left_out === false ? [K.L('COUNTED', 'hint'), K.kv('TEST ACCOUNTS', Array.isArray(crawl.tests.players) ? int(crawl.tests.players.length) : '—')] : null, K.link('DATA HEALTH', '#lab/telemetry/data'));
-  }
-  const TEL_DRAW = {
-    pirate(seg, d, p) {
-      const w = cohort(seg, ui.tw) || cohort(seg, 'all') || {}, weeks = ((seg.pirate_cohorts && seg.pirate_cohorts.weeks) || []).slice(-5).reverse(), left = seg.left || {}, f = left.furthest || {};
-      const step = (name, v) => meter(name, fin(v) ? int(v) + ' · ' + pctOf(v, w.joined) : '—', share(v, w.joined));
-      const kept = (wk, k) => (wk['retained_w' + k] == null ? '—' : pctOf(wk['retained_w' + k], wk.joined));
-      return K.grid(2,
-        K.sec('NEW PLAYERS · ' + (ui.tw === 'all' ? 'ALL' : ui.tw + ' DAYS'),
-          chips(...[['1', '1 D'], ['7', '7 D'], ['30', '30 D'], ['all', 'ALL']].map(([id, label]) => chip(label, ui.tw === id, () => { ui.tw = id; p.paint(); }))),
-          meter('JOINED', int(w.joined), fin(w.joined) && Number(w.joined) > 0 ? 100 : 0), step('TOOK AN ACTION', w.acted), step('MINED ORE', w.mined), step('REFINED ALPHA', w.refined), step('STARTED A RAID', w.raided), step('REFINED AND RAIDED', w.activated), step('PLAYED · LAST 7 DAYS', w.playing)),
-        K.stack(
-          K.sec('STILL PLAYING', weeks.length ? K.table([['JOINED', 26], ['PLAYERS', 20], ['WEEK 1', 18], ['WEEK 2', 18], ['WEEK 4', 18]], weeks.map(wk => [K.up(String(wk.week || '').slice(5)), int(wk.joined), kept(wk, 1), kept(wk, 2), kept(wk, 4)])) : K.empty('NO JOIN WEEKS YET'), K.link('ALL WEEKS', '#lab/telemetry/stay')),
-          K.sec('QUIET · ' + int(left.days) + ' DAYS', K.kv('PLAYERS', int(left.left)), K.kv('NOT STARTED', int(f.never_acted)), K.kv('REFINED AND RAIDED', int(f.activated)), K.link('WHO', '#lab/telemetry/leaving')),
-          leftOut(d)));
-    },
-    join(seg, d) {
-      const ps = seg.pirate_server, steps = ((seg.signup && seg.signup.steps) || []).slice().sort((a, b) => (a.order || 0) - (b.order || 0)), cov = seg.coverage, servers = d.servers || [];
-      const state = s => (s.error ? K.B('SILENT', 'destructive') : s.no_telemetry ? K.B('EMPTY', 'warning') : K.B('HEARD'));
-      const host = hostWord;
-      return K.grid('minmax(0, 1fr) 220px',
-        K.stack(
-          K.sec('SIGNUP STEPS' + (seg.shared_server ? ' · SERVER SHARED BY ' + int(seg.shared_server.guilds) : ''), steps.length ? [
-            steps.filter(st => fin(st.reached)).length > 1 ? [K.bars(steps.filter(st => fin(st.reached)).map(st => Number(st.reached)), 40, null, 'Players who reached each signup step, first to last'), K.tight(K.L('FIRST STEP', 'hint'), K.sp(), K.L('LAST STEP', 'hint'))] : null,
-            fit(K.table([['STEP', 40], ['REACHED', 22], ['STOPPED', 16], ['WENT ON', 22]],
-              steps.map(st => [el(stepName(st.key)), int(st.reached), st.dropped == null ? '—' : int(st.dropped), st.previous == null && st.next == null ? 'OPTIONAL' : rate(st.retained)])))] : K.empty('NO SIGNUP STEPS RECORDED')),
-          K.sec('BY SERVER · ' + servers.length, servers.length ? wraps(K.table([['SERVER', 40], ['BEGAN', 18], ['SIGNED', 20], ['STATE', 22]],
-            servers.map(s => [host(s.api || s.host), int(s.started), int(s.signed_up), state(s)]))) : K.empty('NO SERVER ANSWERED'))),
-        K.stack(
-          K.sec('SIGNUPS', ps ? [K.table([['LAST', 24], ['STARTED', 38], ['SIGNED', 38]], (ps.windows || []).map(w => [fin(w.days) ? K.span(Number(w.days) * 86400) : '—', int(w.started), int(w.signed_up)]).concat([['ALL', int(ps.all && ps.all.started), int(ps.all && ps.all.signed_up)]])), K.kv('SINCE', K.up(ps.since || '—'))] : K.empty('NO SIGNUP COUNTS')),
-          K.sec('SIGNUP RECORDS', cov ? [K.kv('SINCE', K.up(cov.since || '—')), K.kv('JOINED', int(cov.joined)), K.kv('WITH A RECORD', int(cov.tracked) + ' · ' + rate(cov.rate)), ...((cov.guilds || []).length > 1 ? cov.guilds.slice(0, 6).map(g => meter(guildWord(d, g.guild), int(g.tracked) + ' OF ' + int(g.joined), share(g.tracked, g.joined))) : [])] : K.empty('NO RECORDS YET')),
-          K.sec('TIME TO SIGN UP', K.kv('HALF UNDER', span(seg.durations && seg.durations.signup && seg.durations.signup.p50)), K.kv('NINE IN TEN UNDER', span(seg.durations && seg.durations.signup && seg.durations.signup.p90)))));
-    },
-    learn(seg, d) {
-      const t = seg.tutorial || {}, steps = (seg.player_steps || []).slice().sort((a, b) => (a.order || 0) - (b.order || 0)), w = cohort(seg, 'all') || {}, impact = d.tutorial_impact || [];
-      const mile = (name, count, days) => [name, int(w[count]), pctOf(w[count], w.joined), days && fin(w[days]) ? Number(w[days]).toFixed(1) + ' D' : '—'];
-      const group = { finished: 'COMPLETED', quit: 'STARTED', skipped: 'SKIPPED', none: 'NO RECORD', all: 'ALL' };
-      const reach = steps.filter(st => fin(st.reached));
-      /* Two counts of training, each with what it counts (D17): the offers this server recorded, and the players who
-         joined since signups were first recorded. They are not the same people, so they need not agree. */
-      const cov = seg.coverage;
-      return [K.L('TRAINING OFFERED AT SIGNUP · SIGNUPS ON RECORD', 'hint'), tightGrid(4, K.stat('OFFERED', int(t.offered)), K.stat('COMPLETED', int(t.completed), rate(t.completion_rate), 'primary'), K.stat('SKIPPED', int(t.declined), rate(t.decline_rate)), K.stat('PART WAY', int(t.left), rate(t.quit_rate))),
-        K.grid(2,
-          K.sec('COMBAT TRAINING · EVERY SERVER · REPLAYS COUNTED', steps.length ? [reach.length > 1 ? K.bars(reach.map(st => Number(st.reached)), 36, null, 'Players who reached each training step, first to last') : null, wraps(K.table([['STEP', 43], ['REACHED', 19], ['STOPPED', 19], ['WENT ON', 19]], steps.map((st, i) => [K.whole(stepName(st.key)), int(st.reached), i === steps.length - 1 ? '—' : int(st.furthest), i === steps.length - 1 ? 'END' : rate(st.retained)])))] : K.empty('NO TRAINING STEPS RECORDED')),
-          K.stack(
-            K.sec('FIRSTS · EVERY PLAYER WHO JOINED', K.table([['FIRST', 42], ['PLAYERS', 18], ['SHARE', 18], ['MEDIAN', 22]], [mile('ACTION', 'acted'), mile('MINED ORE', 'mined', 'days_to_mine'), mile('REFINED ALPHA', 'refined', 'days_to_refine'), mile('RAID', 'raided', 'days_to_raid'), mile('REFINED AND RAIDED', 'activated', 'days_to_activate')])),
-            K.sec('AFTER TRAINING · PLAYERS JOINED' + (cov && cov.since ? ' SINCE ' + K.up(cov.since) : ''), impact.length ? K.table([['TRAINING', 34], ['PLAYERS', 18], ['REFINED AND RAIDED', 28], ['HERE 7 D', 20]], impact.map(g => [group[g.key] || K.up(g.label || g.key), int(g.players), pctOf(g.activated, g.players), pctOf(g.active_7d, g.players)])) : K.empty('NO TRAINING RECORDS'))))];
-    },
-    stay(seg, d, p) {
-      const pc = seg.pirate_cohorts || {}, weeks = (pc.weeks || []).slice().reverse(), au = seg.active_users || {}, played = (seg.played && seg.played.days) || [], sticky = (seg.pirate && seg.pirate.stickiness) || {};
-      const kept = (wk, k) => (wk['retained_w' + k] == null ? '—' : pctOf(wk['retained_w' + k], wk.joined));
-      const open = weeks.find(wk => wk.week === ui.week && Array.isArray(wk.players)), everyone = au.players || [], people = everyone.slice(0, ui.here);
-      /* Two counts of who is here, each with whom it counts (D7): everyone by their last action (the Quiet tab's own
-         reading, summed up to each window), and the players who have refined and raided. */
-      const life = seg.lifecycle || {}, sum = (...v) => (v.every(fin) ? v.reduce((a, b) => a + Number(b), 0) : null);
-      /* The cohort chart: of each join week (oldest first), the share still playing a week later. */
-      const cohorts = (pc.weeks || []).filter(wk => wk.retained_w1 != null && fin(wk.joined) && Number(wk.joined) > 0);
-      return K.grid('minmax(0, 1fr) 220px',
-        K.stack(
-          cohorts.length > 1 ? K.sec('STILL PLAYING AFTER A WEEK · BY JOIN WEEK', K.bars(cohorts.map(wk => Number(wk.retained_w1) / Number(wk.joined) * 100), 40, null, 'Share of each join week still playing a week later'),
-            K.tight(K.L(K.up(cohorts[0].week || ''), 'hint'), K.sp(), K.L('HIGH ' + Math.round(Math.max(...cohorts.map(wk => Number(wk.retained_w1) / Number(wk.joined) * 100))) + '%', 'hint'), K.sp(), K.L(K.up(cohorts[cohorts.length - 1].week || ''), 'hint'))) : null,
-          K.sec('JOIN WEEKS', weeks.length ? K.table([['JOINED', 20], ['PLAYERS', 16], ['W1', 12], ['W2', 12], ['W4', 12], ['W8', 12], ['NOW', 16]], weeks.map(wk => [K.up(wk.week || '—'), int(wk.joined), kept(wk, 1), kept(wk, 2), kept(wk, 4), kept(wk, 8), int(wk.playing)]),
-            { on: weeks.indexOf(open), onRow: i => { ui.week = weeks[i].week === ui.week ? '' : weeks[i].week; p.paint(); } }) : K.empty('NO JOIN WEEKS YET')),
-          open ? K.sec('JOINED ' + K.up(open.week) + ' · ' + open.players.length, open.players.length ? K.table([['PLAYER', 40], ['JOINED', 24], ['WEEK 1', 36]], open.players.slice(0, 20).map(pl => [obj(pl.player_id, K.up(person(pl.name, pl.player_id))), K.up(pl.joined || '—'), words({ recorded: 'REFINED AND RAIDED', no_record: 'NOT YET', unknown: 'NOT READ' }[pl.week_one_activation] || '—')]), peopleRows(open.players.slice(0, 20))) : K.empty('NO PLAYERS LISTED')) : null,
-          K.sec('REFINED AND RAIDED · HERE IN 30 DAYS · ' + int(au.total), people.length ? K.table([['PLAYER', 40], ['DAYS OF 30', 20], ['RAIDS', 16], ['LAST SEEN', 24]], people.map(pl => [obj(pl.player_id, K.up(person(pl.name, pl.player_id))), int(pl.played_30), int(pl.raids), K.ago(pl.last_ms)]), peopleRows(people)) : K.empty('NO ACTIVE PLAYERS READ'),
-            everyone.length ? K.tight(K.L('1–' + people.length + ' OF ' + int(everyone.length) + (fin(au.total) && Number(au.total) > everyone.length ? ' LISTED · ' + int(au.total) + ' IN ALL' : ''), 'hint'), K.sp(), everyone.length > people.length ? K.link('MORE', () => { ui.here += 20; p.paint(); }) : null) : null)),
-        K.stack(
-          K.sec('HERE · EVERYONE', K.kv('TODAY', int(life.today), 'primary'), K.kv('7 DAYS', int(sum(life.today, life.week))), K.kv('30 DAYS', int(sum(life.today, life.week, life.month)))),
-          K.sec('HERE · REFINED AND RAIDED', K.kv('TODAY', int(au.within && au.within['1']), 'primary'), K.kv('7 DAYS', int(au.within && au.within['7'])), K.kv('30 DAYS', int(au.within && au.within['30'])), K.kv('DAILY OF MONTHLY', pctOf(sticky.dau, sticky.mau))),
-          K.sec('DAYS PLAYED OF 30', played.some(v => Number(v) > 0) ? [K.bars(played.map(v => Number(v) || 0), 40, null, 'Players by days played in the last 30'), K.tight(K.L('1', 'hint'), K.sp(), K.L('30', 'hint'))] : K.empty('NOT READ YET')),
-          leftOut(d)));
-    },
-    leaving(seg, d, p) {
-      const left = seg.left || {}, f = left.furthest || {}, who = left.who || {}, life = seg.lifecycle || {}, sum = (...v) => (v.every(fin) ? v.reduce((a, b) => a + Number(b), 0) : null);
-      const pick = LEFT.some(b => b[0] === ui.bucket && (who[b[0]] || []).length) ? ui.bucket : (LEFT.find(b => (who[b[0]] || []).length) || [''])[0];
-      const all = who[pick] || [], list = all.slice(0, ui.quiet);
-      /* The backend lists at most 200 players of a group (pirate.rs LEFT_LISTED); the group's size is `furthest`.
-         The header is the real size; the foot says how many of them are listed (D17). */
-      const size = fin(f[pick]) && Number(f[pick]) >= all.length ? Number(f[pick]) : all.length, seenAny = list.some(pl => pl.last_ms);
-      const gname = id => (id ? guildWord(d, id) : '—');
-      return K.grid('220px minmax(0, 1fr)',
-        K.stack(
-          K.sec('QUIET ' + int(left.days) + ' DAYS · ' + int(left.left), fin(left.left) && Number(left.left) > 0 ? K.bars(LEFT.map(([key]) => Number(f[key]) || 0), 32, 'accent-secondary', 'Quiet players by the last first they reached') : null,
-            LEFT.map(([key, label]) => { const m = meter(label, int(f[key]), share(f[key], left.left), 'accent-secondary'); if ((who[key] || []).length) { m.tabIndex = 0; m.setAttribute('role', 'button'); m.style.cursor = 'pointer'; m.addEventListener('click', () => { ui.bucket = key; p.paint(); }); } return m; })),
-          K.sec('HERE · EVERYONE', K.kv('TODAY', int(life.today), 'primary'), K.kv('7 DAYS', int(sum(life.today, life.week))), K.kv('30 DAYS', int(sum(life.today, life.week, life.month))), K.kv('QUIET LONGER', int(life.gone)), K.kv('NOT STARTED', int(life.never)))),
-        K.sec(pick ? (LEFT.find(b => b[0] === pick) || ['', ''])[1] + ' · ' + int(size) : 'WHO', list.length ? K.table([['PLAYER', seenAny ? 40 : 46], ['GUILD', seenAny ? 22 : 30], ['JOINED', seenAny ? 18 : 24], seenAny ? ['LAST SEEN', 20] : null].filter(Boolean), list.map(pl => [obj(pl.player_id, K.up(person(pl.name, pl.player_id))), (g => { g.title = pl.guild_id || ''; return g; })(nameCell(gname(pl.guild_id))), day(pl.joined_ms), seenAny ? (pl.last_ms ? K.ago(pl.last_ms) : '—') : null].filter(c => c !== null)), peopleRows(list)) : K.empty('NO PLAYERS LISTED'),
-          all.length ? K.tight(K.L('1–' + list.length + ' OF ' + int(all.length) + (size > all.length ? ' LISTED · ' + int(size) + ' IN ALL' : ''), 'hint'), K.sp(), all.length > list.length ? K.link('MORE', () => { ui.quiet += 40; p.paint(); }) : null) : null));
-    },
-  };
-
-  /* ── Data health ─────────────────────────────────────────────────────── */
-  const STATE_MOD = { ok: 'default', degraded: 'warning', stopped: 'destructive' };
-  function dataHealth(ctx) {
-    ctx.host.append(K.row(K.L('DATA'), K.sp(), K.link('HISTORY', '#lab/telemetry/data/history')));
-    const grid = K.grid('minmax(0, 1fr) 210px'), main = K.stack(), side = K.stack();
-    grid.append(main, side); ctx.host.append(grid);
-    const health = pane(ctx, () => S.networkHealth(), h => {
-      const v = h.verdict || {}, parts = Array.isArray(v.parts) ? v.parts : [], g = h.grass || {}, chain = h.chain || {};
-      return [K.row(K.B(K.up(v.word || h.status || '—'), v.verdict === 'ok' || h.status === 'ok' ? 'solid' : STATE_MOD[v.verdict || h.status] || 'warning'), K.L(K.up(v.ok_of || ''), 'hint'), K.sp(), K.L('BLOCK ' + int(chain.live_head), 'hint')),
-        parts.length ? fit(K.table([['SOURCE', 26], ['READING', 40], ['FOR', 12], ['STATE', 22]], parts.map(pt => [K.up(pt.name || pt.key), (() => { const n = el(K.up((pt.words || []).join(' · '))); n.title = (pt.words || []).join(' · '); return n; })(), pt.since_ms || pt.at_ms ? K.ago(pt.since_ms || pt.at_ms) : '—', K.B(K.up(pt.word || pt.state || '—'), STATE_MOD[pt.state] || 'default')]))) : K.empty('NO SOURCES REPORTED'),
-        K.sec('STREAM', K.kv('LAST FRAME', fin(g.last_msg_age_s) ? span(g.last_msg_age_s) : '—'), K.kv('DROPPED', int(g.slow_consumer_drops), Number(g.slow_consumer_drops) > 0 ? 'warning' : 'primary'), K.kv('RECONNECTS', int(g.reconnects)), K.kv('NODE BEHIND', fin(chain.lag) ? int(chain.lag) + ' BLOCKS' : '—', chain.stalled || chain.state === 'stalled' ? 'destructive' : chain.state === 'behind' ? 'warning' : ''), K.kv('RECORDS DROPPED', int(h.telemetry_dropped)))];
-    }, 'READING SOURCES', main);
-    every(ctx, 15000, () => health.read(true));
-    let fresh = false;
-    const tel = pane(ctx, () => { const f = fresh; fresh = false; return S.growthTelemetry({}, f); }, d => {
-      const servers = d.servers || [], crawl = d.crawl || {}, noApi = (d.guilds || []).filter(g => g.status === 'no_api');
-      const cov = ((d.segments || [])[0] || {}).coverage;
-      const host = s => hostWord(s.api || s.host);
-      return [K.sec('HEARD FROM', servers.length ? servers.map(s => { const c = K.col(host(s), K.tight(s.error ? K.B('NO ANSWER', 'destructive') : s.no_telemetry ? K.B('NO RECORD', 'warning') : K.B(count((s.guilds || []).length, 'GUILD', 'GUILDS')))); c.classList.add('sx-flush', 'in-server'); return c; }) : K.empty('NO SERVER ANSWERED'),
-        cov && (cov.guilds || []).length ? [K.L('SIGNUPS WITH A RECORD · BY GUILD', 'hint'), ...cov.guilds.slice(0, 5).map(g => meter(guildWord(d, g.guild), pctOf(g.tracked, g.joined), share(g.tracked, g.joined), share(g.tracked, g.joined) < 90 ? 'text-warning' : ''))] : null),
-      K.sec('LEFT OUT OF THE COUNTS', K.kv('REPLICANTS', int(crawl.replicants && crawl.replicants.known)), K.kv('TEST ACCOUNTS', crawl.tests && Array.isArray(crawl.tests.players) ? String(crawl.tests.players.length) : '—'), K.kv('NO GUILD SERVER', int(noApi.reduce((a, g) => a + (Number(g.players) || 0), 0))), K.kv('READ', d.generated_ms ? K.ago(d.generated_ms) + ' AGO' : '—'))];
-    }, 'READING SERVERS', side);
-    const status = K.col();
-    const bundle = K.link('SAVE LOG BUNDLE', async () => {
-      if (bundle.hasAttribute('aria-disabled')) return;
-      bundle.setAttribute('aria-disabled', 'true'); status.replaceChildren(K.loading('SAVING'));
-      try { const r = await S.exportLogBundle(); if (ctx.alive()) status.replaceChildren(K.alert('SAVED · ' + (fin(r && r.mb) ? r.mb + ' MB' : 'DONE'), 'default', 'success'), address((r && r.path) || '', 'hint')); }
-      catch (e) { if (ctx.alive()) status.replaceChildren(K.failed(why(e))); }
-      bundle.removeAttribute('aria-disabled');
-    });
-    side.append(K.sec('DO', K.link('READ AGAIN', () => { fresh = true; health.read(); tel.read(); }), bundle, status));
-  }
-  function healthHistory(ctx) {
-    const periods = ['1h', '8h', '24h', '7d'];
-    ctx.host.append(head('DATA', '#lab/telemetry/data', K.L('HISTORY'), K.sp(), ...periods.map(pd => chip(K.up(pd).replace(/^(\d+)/, '$1 '), ui.health === pd, () => { ui.health = pd; Shell.go(location.hash); }))));
-    pane(ctx, () => S.networkHealthHistory(ui.health), h => {
-      const v = Array.isArray(h.verdict) ? h.verdict : [], count = k => v.filter(x => x === k).length, changes = (h.verdict_changes || []).slice(-10).reverse(), faults = (h.faults || []).slice(-10).reverse();
-      const refused = (h.signatures || []).reduce((a, s) => a + ((s.outcomes && s.outcomes.refused) || []).reduce((x, y) => x + (Number(y) || 0), 0), 0);
-      return [tightGrid(4, K.stat('OK', pctOf(count('ok'), v.length), int(count('ok')) + ' OF ' + v.length, 'primary'), K.stat('DEGRADED', int(count('degraded')), 'INTERVALS', count('degraded') ? 'warning' : ''), K.stat('STOPPED', int(count('stopped')), 'INTERVALS', count('stopped') ? 'destructive' : ''), K.stat('NO READING', int(count(null)), 'INTERVALS')),
-        v.length > 1 ? K.sec('HEALTH · ' + K.up(h.window || ui.health).replace(/^(\d+)(?=[A-Z])/, '$1 '), K.bars(bin(v.map(x => ({ ok: 1, degraded: 2, stopped: 3 }[x] || 0)), 48, 'last'), 30, null, 'Health by interval: taller is worse'), K.tight(K.L(when(h.from_ms), 'hint'), K.sp(), K.L('REFUSED ' + int(refused), 'hint'), K.sp(), K.L(when(h.now_ms), 'hint'))) : null,
-        K.grid(2, K.sec('CHANGES', changes.length ? K.table([['WHEN', 45], ['STATE', 55]], changes.map(c => [when(c.t_ms), K.B(K.up(c.verdict), STATE_MOD[c.verdict] || 'default')])) : K.empty('NO CHANGE')),
-          K.sec('FAULTS', faults.length ? K.table([['WHEN', 35], ['WHAT', 65]], faults.map(f => [when(f.t_ms), el(K.up(f.words), f.severity === 'error' ? 'destructive' : 'warning')])) : K.empty('NO FAULTS')))];
-    }, 'READING HEALTH HISTORY');
-  }
 
   /* ── GRASS: the live frames ──────────────────────────────────────────── */
-  const HOT = new Set(['struct_attack', 'raid_status', 'block_raid_start', 'seized', 'forfeited']), WARM = new Set(['struct_defense_add', 'struct_defense_remove', 'shield_change']);
-  const SKIP = /(_p|_exact|_old)$|^(seq|time|updated_at|chain_id|event_index|msg_index|tx_index|id|native|async|object_type|owner_type|attribute_type|counterparty_owner_type|counterparty_owner_id|counterparty_guild_id|block|is_vault|direction|rawLog)$/;
-  /* The stream's own event names and field names, in plain words. A name not listed is split into its words. */
-  const EVENT = { lastAction: 'LAST ACTION', structsLoad: 'LOAD', load: 'LOAD', capacity: 'CAPACITY', connectionCapacity: 'CONNECTION CAPACITY', connectionCount: 'CONNECTIONS', power: 'POWER', fuel: 'FUEL', ore: 'ORE HELD',
-    struct_status: 'STRUCT STATE', struct_health: 'STRUCT HEALTH', struct_block_build_start: 'BUILD STARTED', struct_block_ore_mine_start: 'MINING STARTED', struct_block_ore_refine_start: 'REFINING STARTED',
-    struct_attack: 'ATTACK', struct_defense_add: 'GUARD SET', struct_defense_remove: 'GUARD CLEARED', shield_change: 'SHIELD', raid_status: 'RAID', block_raid_start: 'RAID STARTED', fleet_arrive: 'FLEET ARRIVED', fleet_depart: 'FLEET LEFT',
-    tx_settled: 'ACT SETTLED', sent: 'SENT', received: 'RECEIVED', mined: 'MINED', refined: 'REFINED', minted: 'MINTED', infused: 'INFUSED', seized: 'ORE TAKEN', forfeited: 'ORE LOST', player_consensus: 'PLAYER', block: 'BLOCK' };
-  const FIELD = { block_height: 'BLOCK', height: 'BLOCK', planet_id: 'PLANET', player_id: 'PLAYER', struct_id: 'STRUCT', fleet_id: 'FLEET', guild_id: 'GUILD', owner_id: 'OWNER', object_id: 'OBJECT', health: 'HEALTH', status: 'STATE',
-    value: 'NOW', amount: 'AMOUNT', denom: 'ASSET', counterparty: 'WITH ADDRESS', counterparty_player_id: 'WITH', address: 'ADDRESS', action: 'ACT', signer: 'SIGNED BY', transactionHash: 'ACT ID', code: 'CODE', error: 'REFUSAL', planetary_shield: 'SHIELD' };
-  const POWER_ATTR = new Set(['structsLoad', 'load', 'capacity', 'connectionCapacity', 'power']);
-  const split = k => words(String(k == null ? '' : k).replace(/([a-z])([A-Z])/g, '$1 $2'));
-  const eventName = c => EVENT[c] || split(c);
-  const fieldName = k => FIELD[k] || split(k);
   /* Names the stream's lookups know (mcp_grass_recent → lookups; grass-lookups adds to them live). */
   const known = { players: {}, structs: {}, guilds: {}, addresses: {}, denoms: {} };
-  function learn(l) { if (!l || typeof l !== 'object') return; for (const k of Object.keys(known)) if (l[k] && typeof l[k] === 'object') Object.assign(known[k], l[k]); }
-  const none = v => v == null || v === '' || v === 'noPlayer' || v === 'noGuild';
-  /* An id as a player reads it: the name where one is known, else its kind and id. Never cut: the caller wraps it. */
-  function named(id) {
-    id = String(id == null ? '' : id);
-    /* An address the app knows is its player; the primary's own was labelled "primary" by older builds: it is YOU. */
-    if (!OBJ.test(id)) return known.addresses[id] ? (/^primary$/i.test(known.addresses[id]) || (account && account.player_id && String(known.addresses[id]).endsWith('(' + account.player_id + ')')) ? 'YOU' : K.up(known.addresses[id])) : ADDRESS.test(id) ? K.up(id.slice(0, 11) + '…' + id.slice(-4)) : K.up(id);
-    const kind = id.split('-')[0];
-    if (kind === '1' && (known.players[id] || nameOf(id))) return K.up(Shell.named(known.players[id] || nameOf(id), id));
-    if (kind === '0' && (nameOf(id) || known.guilds[id])) return K.up(nameOf(id) || known.guilds[id]);
-    /* A planet by its name (kit.js K.places). One a pushed frame names for the first time is asked about; the next paint has it. */
-    if (kind === '2') { const said = K.places.label(id); if (said !== id) return K.up(said); if (!K.places.known(id)) K.places.need([id]); }
-    if (kind === '5' && known.structs[id]) return K.up(known.structs[id]) + ' ' + id;
-    return (KIND[kind] || 'OBJECT') + ' ' + id;
-  }
-  const ADDRESS = /^structs1[0-9a-z]{20,}$/;
-  /* A denom as the app names it: ualpha is ALPHA, a guild token by its registered name. Never the chain's code. */
-  const denomWord = dn => { const reg = known.denoms[dn]; return K.up((reg && (reg.display_name || reg.base_name)) || (dn === 'ualpha' ? 'Alpha' : String(dn || '').replace(/^uguild\./, 'guild token '))); };
-  function frameId(f) {
-    const d = f.detail || {}, ids = String(f.subject || '').split('.').filter(t => OBJ.test(t));
-    return d.struct_id || (/^fleet/.test(f.category || '') && d.fleet_id) || (/^raid|raid_start$/.test(f.category || '') && d.planet_id) || d.object_id || d.owner_id || d.player_id || d.planet_id || ids[0] || null;
-  }
-  function frameSubject(f) {
-    if (f.subject === 'consensus') return 'CONSENSUS';
-    const d = f.detail || {}, id = frameId(f);
-    if (OBJ.test(id || '')) return named(id);
-    if (d.signer) return named(d.signer);
-    /* An inventory frame that names no player (T-05): the subject is whose inventory it is, by its address; the
-       denom is in the amount, never here. */
-    const toks = String(f.subject || '').split('.'), addr = [d.address, ...toks].find(x => ADDRESS.test(x || ''));
-    if (addr) return named(addr);
-    const guild = toks.find(x => /^0-\d{1,9}$/.test(x));
-    if (toks[1] === 'inventory') return guild ? named(guild) : toks[2] ? denomWord(toks[2]) + ' INVENTORY' : 'INVENTORY';
-    return words(String(f.subject || '').replace(/^\/?structs\.(structs\.)?/, '').split(/[. ]/).slice(0, 2).join(' '));
-  }
-  function statusWord(v) { const n = Number(v); return !Number.isFinite(n) ? words(v) : n & 32 ? 'DESTROYED' : n & 4 ? 'ONLINE' : n & 2 ? 'OFFLINE' : n & 1 ? 'BUILDING' : '—'; }
-  const actWord = a => words(String(a || '—').replace(/^\/structs\.structs\.Msg/, '').replace(/^\/.*\.Msg/, '').replace(/([a-z])([A-Z])/g, '$1 $2'));
-  /* An amount of an asset: Alpha through K.alpha, any other by the name the app knows it by. */
-  function amount(d, t) {
-    const sign = d.direction === 'debit' ? '-' : '+', v = fin(d.amount_p) && d.denom === 'ualpha' ? Number(d.amount_p) / 1e6 : Number(d.amount);
-    if (d.denom === 'ualpha') { const a = K.alpha(v, t, { exact: Math.abs(v) < 1000 }); a.prepend(sign); return a; }
-    const reg = known.denoms[d.denom];
-    return K.L(sign + K.num(v) + ' ' + denomWord(d.denom), t);
-  }
-  /* What a frame says, in a line: a node, or text. */
-  function frameDetail(f) {
-    const d = f.detail || {}, c = f.category, arrow = (a, b) => a + ' → ' + b;
-    if (c === 'block') return 'BLOCK ' + int(d.height);
-    if (d.denom && fin(d.amount)) { const who = [d.counterparty_player_id, d.counterparty].find(x => !none(x)); return who ? K.tight(amount(d), wrap((d.direction === 'debit' ? 'TO ' : 'FROM ') + named(who), 'hint')) : amount(d); }
-    if (d.attribute_type || fin(d.value)) {
-      if (c === 'lastAction') return 'BLOCK ' + int(d.value);
-      if (POWER_ATTR.has(c) || POWER_ATTR.has(d.attribute_type)) return arrow(K.watts(fin(d.value_old_p) ? d.value_old_p : d.value_old).textContent, K.watts(fin(d.value_p) ? d.value_p : d.value).textContent);
-      return fin(d.value_old) ? arrow(int(d.value_old), int(d.value)) : int(d.value);
-    }
-    if (c === 'raid_status') return state(d.status) + (PLAYER.test(d.player_id || '') ? ' · ' + named(d.player_id) : '');
-    if (PLANET.test(d.destination || '')) return 'TO ' + planetWord(d.destination);
-    if (c === 'struct_status') return fin(d.status_old) ? arrow(statusWord(d.status_old), statusWord(d.status)) : statusWord(d.status);
-    if (c === 'struct_health') return fin(d.health_old) ? arrow(int(d.health_old), int(d.health)) : int(d.health);
-    if (c === 'shield_change') return fin(d.planetary_shield_old) ? arrow(int(d.planetary_shield_old), int(d.planetary_shield)) : int(d.planetary_shield);
-    if (c === 'struct_attack') return Array.isArray(d.eventAttackShotDetail) ? d.eventAttackShotDetail.length + ' SHOTS' + (d.eventAttackShotDetail.some(x => x && x.targetDestroyed) ? ' · KILL' : '') : 'ATTACK';
-    if (c === 'tx_settled') return actWord(d.action) + ' · ' + (d.error ? K.up(d.error) : Number(d.code) ? 'REFUSED' : K.up(d.status || 'SETTLED'));
-    if (PLANET.test(d.planet_id || '')) return planetWord(d.planet_id);
-    for (const k of Object.keys(d)) if (!SKIP.test(k) && !/_id$|Id$/.test(k) && k !== 'block_height' && (typeof d[k] === 'string' || typeof d[k] === 'number')) return fieldName(k) + ' ' + (k === 'denom' ? denomWord(d[k]) : ADDRESS.test(String(d[k])) ? named(d[k]) : K.up(d[k]));
-    return '—';
-  }
-  /* One field of a frame, in full: an id by its name, power in watts, a block with its commas. */
-  /* A planet in the raw stream: its name and its id ("OYMOP MAJOR · 2-223"), or PLANET and the id when it has no name. */
-  const planetWord = id => { const nm = named(id); return /^PLANET /.test(nm) ? nm : nm + ' · ' + id; };
-  function fieldValue(f, k, v) {
-    if (k === 'status' && f.category === 'struct_status') return statusWord(v);
-    if (k === 'block_height' || k === 'height' || (k === 'value' && f.category === 'lastAction')) return int(v);
-    if (k === 'action') return actWord(v);
-    if (k === 'denom') return denomWord(v);
-    if (k === 'value' && (POWER_ATTR.has(f.category) || POWER_ATTR.has((f.detail || {}).attribute_type))) return K.watts(fin(f.detail.value_p) ? f.detail.value_p : v).textContent;
-    if (typeof v === 'number') return Number.isInteger(v) ? int(v) : String(v);
-    if (typeof v === 'boolean') return v ? 'YES' : 'NO';
-    if (OBJ.test(String(v))) { const nm = named(v), kind = KIND[String(v).split('-')[0]] || 'OBJECT'; return nm === kind + ' ' + v ? String(v) : nm.indexOf(v) < 0 ? nm + ' · ' + v : nm; }
-    return known.addresses[v] || ADDRESS.test(String(v)) ? named(v) : K.up(v);
-  }
-  function frameTokens(f) {
-    const out = new Set(String(f.subject || '').split('.'));
-    const walk = v => { if (typeof v === 'string') out.add(v); else if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === 'object') Object.values(v).forEach(walk); };
-    walk(f.detail);
-    return out;
-  }
-  const frameKey = f => f.timestamp + '|' + f.category + '|' + f.subject;
-  const frameBlock = f => { const d = f.detail || {}; return d.block_height || d.height || d.block || (f.category === 'lastAction' ? d.value : null); };
-  function grass(ctx) {
-    if (ctx.rest[0] === 'watches') return watches(ctx);
-    const st = { rows: [], held: [], paused: false, pick: null, stamps: [], me: account || {} };
-    const table = K.col(), frame = K.col(), stream = K.col(), flow = K.col(), bar = K.col();
-    ctx.host.append(K.grid('minmax(0, 1fr) 200px', K.stack(bar, table), K.stack(frame, stream, flow)));
-    const shown = () => { const id = ui.grass === 'mine' ? st.me.player_id : ui.grass === 'guild' ? st.me.guild_id : null; return ui.grass === 'all' ? st.rows : id ? st.rows.filter(f => frameTokens(f).has(id)) : []; };
-    function paintBar() {
-      const now = Date.now(); st.stamps = st.stamps.filter(t => now - t < 10000);
-      bar.replaceChildren(chips(K.B(st.paused ? 'PAUSED' : 'LIVE', st.paused ? 'warning' : 'solid'), K.L((st.stamps.length / 10).toFixed(1) + ' / S', 'hint'), st.paused && st.held.length ? K.L('+' + st.held.length, 'warning') : null, K.sp(),
-        ...[['mine', 'MINE'], ['guild', 'GUILD'], ['all', 'ALL']].map(([id, label]) => chip(label, ui.grass === id, () => { ui.grass = id; paint(); })),
-        K.link(st.paused ? 'RESUME' : 'PAUSE', () => { st.paused = !st.paused; if (!st.paused) { st.rows = st.held.concat(st.rows).slice(0, 400); st.held = []; } paint(); })));
-    }
-    /* The picked frame, whole: short readings on one line, long ones under their name, nothing cut. */
-    function paintFrame() {
-      const f = st.pick;
-      if (!f) return void frame.replaceChildren(K.sec('FRAME', K.empty('PICK A FRAME')));
-      const d = f.detail || {}, keys = Object.keys(d).filter(k => !SKIP.test(k) && d[k] != null && d[k] !== '' && typeof d[k] !== 'object' && !none(d[k])), planet = [d.planet_id, ...frameTokens(f)].find(t => PLANET.test(t || '')), id = frameId(f);
-      const line = (name, value, t) => (String(value).length <= 12 ? K.kv(name, value, t) : (() => { const c = K.col(K.L(name, 'hint'), wrap(value, t)); c.classList.add('sx-flush'); return c; })());
-      const acts = chips(planet ? K.link('MAP', () => Shell.map(planet)) : null, OBJ.test(id || '') ? K.link('OPEN', () => Shell.open(id)) : null,
-        K.link('COPY', () => { try { navigator.clipboard.writeText(JSON.stringify(f, null, 1)); } catch (e) { /* no clipboard here */ } }));
-      frame.replaceChildren(K.sec('FRAME', line('EVENT', eventName(f.category), HOT.has(f.category) ? 'destructive' : WARM.has(f.category) ? 'warning' : ''), line('AT', when(f.timestamp)),
-        ...keys.map(k => line(fieldName(k), fieldValue(f, k, d[k]))), acts));
-    }
-    function paintFlow() {
-      const a = st.rows.filter(f => f.detail && f.detail.denom === 'ualpha' && fin(f.detail.amount)).slice(0, 12).reverse();
-      const sum = dir => a.filter(f => (f.detail.direction === 'debit') === (dir === 'out')).reduce((x, f) => x + Number(f.detail.amount), 0);
-      flow.replaceChildren(K.sec('ALPHA BY FRAME', a.length ? [K.bars(a.map(f => Number(f.detail.amount)), 32, null, 'Alpha by frame'), K.kv('IN', K.alpha(sum('in'), 'primary')), K.kv('OUT', K.alpha(sum('out')))] : K.empty('NO ALPHA FRAMES SEEN')));
-    }
-    function paint() {
-      if (!ctx.alive()) return;
-      paintBar();
-      const rows = shown().slice(0, 40);
-      const cell = v => (v && v.nodeType ? v : wrap(v));
-      const t = rows.length ? K.table([['BLOCK', 17], ['SUBJECT', 30], ['EVENT', 23], ['DETAIL', 30]], rows.map(f => {
-        const tone = HOT.has(f.category) ? 'destructive' : WARM.has(f.category) ? 'warning' : '';
-        return [int(frameBlock(f)), wrap(frameSubject(f)), wrap(eventName(f.category), tone), cell(frameDetail(f))];
-      }), { on: rows.indexOf(st.pick), onRow: i => { st.pick = rows[i]; paintFrame(); paint(); } }) : null;
-      /* The columns keep their share of the width and a long cell wraps between words: no cell is cut. */
-      if (t) wraps(t);
-      table.replaceChildren(t || K.empty(st.loaded ? (ui.grass === 'all' ? 'NO FRAMES YET' : 'NO FRAMES FOR THIS FILTER') : 'READING FRAMES'));
-      paintFlow();
-      /* A player or a guild the stream's own lookups did not name is asked about once; the next paint has the name. */
-      learnNames(ctx, () => soon());
-    }
-    var soon = throttle(ctx, 500, paint);
-    paint(); paintFrame();
-    S.grassRecent(300).then(r => {
-      if (!ctx.alive()) return;
-      learn(r && r.lookups);
-      const seen = new Set(st.rows.map(frameKey));
-      st.rows = st.rows.concat(((r && r.events) || []).slice().reverse().filter(f => !seen.has(frameKey(f)))).sort((a, b) => b.timestamp - a.timestamp).slice(0, 400);
-      st.loaded = true; paint();
-    }, e => { if (ctx.alive()) { st.loaded = true; paint(); table.prepend(K.failed(why(e), () => Shell.go(location.hash))); } });
-    acct().then(a => { st.me = a || {}; soon(); });
-    listen(ctx, 'grass-event', f => { if (!f || typeof f !== 'object') return; st.stamps.push(Date.now()); if (st.paused) { st.held.unshift(f); if (st.held.length > 400) st.held.pop(); } else { st.rows.unshift(f); if (st.rows.length > 400) st.rows.pop(); } soon(); });
-    listen(ctx, 'grass-lookups', l => { learn(l); soon(); });
-    every(ctx, 2000, paintBar);
-    const health = pane(ctx, () => S.networkHealth(), h => {
-      const g = h.grass || {};
-      return K.sec('STREAM', K.kv('STATE', g.connected == null ? '—' : g.connected ? 'CONNECTED' : 'NOT CONNECTED', g.connected ? 'primary' : g.connected == null ? '' : 'destructive'), K.kv('LAST FRAME', fin(g.last_msg_age_s) ? span(g.last_msg_age_s) : '—'), K.kv('THIS MINUTE', int(g.msgs_last_minute)), K.kv('DROPPED', int(g.slow_consumer_drops), Number(g.slow_consumer_drops) > 0 ? 'warning' : 'primary'), K.kv('RECONNECTS', int(g.reconnects)), g.last_error ? wrap(K.up(g.last_error), 'destructive') : null, K.link('WATCHES', '#lab/grass/watches'));
-    }, 'READING THE STREAM', stream);
-    every(ctx, 10000, () => health.read(true));
-  }
-  function watches(ctx) {
-    ctx.host.append(head('GRASS', '#lab/grass', K.L('WATCHES')));
-    const p = pane(ctx, () => S.notificationRoutes(), d => {
-      const rows = (d && d.rows) || [], cues = new Map(((d && d.cues) || []).map(c => [c.id, c.label]));
-      if (!rows.length) return K.empty('NO WATCHES');
-      const status = K.col();
-      const rule = r => {
-        const a = (r.dests && r.dests.alert) || {}, on = !!a.on, muted = Number(r.mute_until_ms) > Date.now();
-        const then = Object.keys(r.dests || {}).filter(k => r.dests[k] && r.dests[k].on).map(K.up).concat(r.cue ? ['SOUND ' + K.up(cues.get(r.cue) || r.cue)] : []).join(' + ') || '—';
-        const flip = K.el('a'); flip.href = '#'; flip.setAttribute('role', 'switch'); flip.setAttribute('aria-checked', String(on)); flip.setAttribute('aria-label', 'Alert for ' + r.label);
-        flip.append(muted ? K.B('MUTED', 'warning') : on ? K.B('ON') : K.B('OFF', 'warning'));
-        const locked = a.allowed === false || a.locked;
-        if (locked) flip.setAttribute('aria-disabled', 'true');
-        flip.addEventListener('click', async e => {
-          e.preventDefault();
-          if (flip.hasAttribute('aria-disabled')) return;
-          flip.setAttribute('aria-disabled', 'true');
-          try { await S.notifyRouteSet(r.row, 'alert', !on); if (ctx.alive()) p.read(); }
-          catch (err) { if (ctx.alive()) { status.replaceChildren(K.failed(why(err))); flip.removeAttribute('aria-disabled'); } }
-        });
-        const b = K.bxrow(K.col(el(K.up(r.label)), el(then, 'hint')), flip);
-        b.firstChild.classList.add('sx-flush'); b.firstChild.style.flex = '1'; b.style.padding = 'var(--spacing-xs) var(--spacing-md)';
-        return b;
-      };
-      const groups = (d.groups && d.groups.length ? d.groups : [...new Set(rows.map(r => r.group))]);
-      return [status, K.grid(2, ...groups.map(g => { const list = rows.filter(r => r.group === g); return list.length ? K.sec(K.up(g || 'WATCHES') + ' · ' + list.length, list.map(rule)) : null; }))];
-    }, 'READING WATCHES');
-    listen(ctx, 'notify-routes', () => p.read(true));
-  }
-
   /* ── HISTORY ─────────────────────────────────────────────────────────── */
   /* Two groups, each named once: what kind of line, and whose. No word is in both (T12). */
   const HIST = [['all', 'ALL'], ['raids', 'RAIDS'], ['orders', 'ORDERS'], ['guild', 'GUILD ACTS'], ['agent', 'AGENT'], ['you', 'BY HAND'], ['access', 'ACCESS']];
@@ -1043,7 +545,7 @@
         const more = g ? (g.rows.length > 1 ? g.rows.length : (l.lines || []).length) : 0;
         if (more) return K.L(st.open.has(g.key) ? 'HIDE' : 'SHOW ' + more, 'accent');
         /* The web board's switch leads to where it is set. */
-        return isAccess(l) ? K.link('ACCESS', '#settings/status/agents') : '';
+        return isAccess(l) ? K.link('ACCESS', '#settings/settings/agents') : '';
       };
       const what = (l, n) => (n > 1 ? K.tight(sentence(l.words, lineTone(l), names), K.B('×' + n)) : sentence(l.words, lineTone(l), names));
       const sumOf = g => g.rows.reduce((a, x) => (moved(x) == null ? a : (a || 0) + moved(x)), null);
@@ -1188,20 +690,21 @@
 
   /* ── The room ────────────────────────────────────────────────────────── */
   /* An object's page is no tab of Intel: it opens over whatever room is in front (shell.js, dossier.js). */
-  const OWNS = { growth: 'telemetry', network: 'telemetry', charts: 'stats', operations: 'history', sound: 'stats', trace: 'stats' };
+  const OWNS = { charts: 'stats', grass: 'stats', operations: 'history', sound: 'stats', trace: 'stats' };
   /* The words History writes a line in, for the other pages that show the same lines (the dossier's RECENT). */
-  window.IntelWords = { said, sentence, fold: foldLines, isAccess };
+  window.IntelWords = { said, sentence, fold: foldLines};
   Shell.register('lab', {
     title: 'Intel',
-    about: 'stats, telemetry, grass, history',
-    subs: [['stats', 'STATS'], ['telemetry', 'TELEMETRY'], ['grass', 'GRASS'], ['history', 'HISTORY']],
+    about: 'stats, history',
+    subs: [['stats', 'STATS'], ['history', 'HISTORY']],
     owns: part => OWNS[part] || null,
     render(ctx) {
       const r = ctx.rest;
-      if (r[0] === 'sound' || r[0] === 'trace') return void setTimeout(() => { if (ctx.alive()) Shell.go('#settings/sound'); }, 0);
-      if (ctx.sub === 'stats') return r[0] === 'charts' ? charts(ctx, r.slice(1)) : r[0] === 'contest' ? contest(ctx) : stats(ctx);
-      if (ctx.sub === 'telemetry') return telemetry(ctx);
-      if (ctx.sub === 'grass') return grass(ctx);
+      /* The sounds, the live stream and the charts are System's: their old addresses go there. */
+      const p = location.hash.replace(/^#/, '').split('/').slice(1), to = p[0] === 'sound' || p[0] === 'trace' ? 'settings/settings/sound' : p[0] === 'grass' ? 'settings/' + (p[1] === 'watches' ? 'settings/alerts' : 'signals')
+        : p[0] === 'charts' || (p[0] === 'stats' && p[1] === 'charts') ? ['settings/signals', ...p.slice(p[0] === 'stats' ? 1 : 0)].join('/') : null;
+      if (to) return void setTimeout(() => { if (ctx.alive()) { try { history.replaceState(history.state, '', '#' + to); } catch (e) { return Shell.go('#' + to); } ctx.refresh(); } }, 0);
+      if (ctx.sub === 'stats') return r[0] === 'contest' ? contest(ctx) : stats(ctx);
       return history(ctx);
     },
   });

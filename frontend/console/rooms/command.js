@@ -6,7 +6,7 @@
  */
 (function () {
   'use strict';
-  const K = window.Kit, S = window.ConsoleServices, Live = window.ConsoleLive, Paint = window.ConsolePaint, F = window.ConsoleFrame;
+  const K = window.Kit, Live = window.ConsoleLive, Paint = window.ConsolePaint, F = window.ConsoleFrame;
   const el = K.el, C = Paint.colour, num = Live.pure.num, clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const { s: small, face, n0, kw } = F;
   const HOURS = 24, KEYS = 'ASDF';

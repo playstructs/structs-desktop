@@ -767,7 +767,7 @@
   }
   /* What is known of it at a glance, beside every tab: the figures, its owner, and a raid that is on. */
   function planetKnown(ui, HEAD, facts) {
-    const k = D(), P = window.ConsolePage, id = ui.id;
+    const k = D(), P = window.ConsolePage;
     const best = { odds: null, secs: null }; let last = null;
     const figs = () => {
       if (!last || !ui.alive()) return;
@@ -1319,12 +1319,12 @@
       /* POWER and HOME, from the guild's roster (the chain's online rule as the roster read it). */
       const hm = row ? num(row.headroom_mw) : null;
       const state = !row ? null : row.online === true ? ['POWERED', 'primary'] : row.online === false ? ['SHORT OF POWER', 'destructive'] : ['NOT READ', 'hint'];
+      if (row && typeof row.online === 'boolean' && ui.powerSaid) ui.powerSaid(row.online);
       const powerSec = row ? k.sec('POWER', K.kv('STATE', state[0], state[1]), hm != null && hm < 0 ? K.kv('SHORT BY', K.watts(-hm), 'destructive') : K.kv('SPARE', hm == null ? '—' : K.watts(hm), hm == null ? null : 'primary')) : null;
       const planetId = row && isId(row.planet_id, '2') ? row.planet_id : isId(p.planetId, '2') ? p.planetId : '';
       const fleetId = row && isId(row.fleet_id, '9') ? row.fleet_id : isId(p.fleetId, '9') ? p.fleetId : '';
       if (planetId && K.places && K.places.setOwner && said(p.name)) K.places.setOwner(planetId, id, said(p.name));
-      const whose = said(p.name) || id;
-      const homeSec = k.sec('HOME', K.kv('PLANET', planetId ? k.to(planetId, K.placeText(planetId)) : '—'), K.kv('FLEET', fleetId ? k.to(fleetId, whose + ' FLEET') : '—'));
+      const homeSec = k.sec('HOME', K.kv('PLANET', planetId ? k.to(planetId, K.places.name(planetId) || 'THEIR PLANET') : '—'), K.kv('FLEET', fleetId ? k.to(fleetId, 'THEIR FLEET') : '—'));
       /* A raid on their planet, as the roster read it live: who, their fleet, how long ago; WATCH · RALLY. */
       const ua = row && row.under_attack && typeof row.under_attack === 'object' ? row.under_attack : null;
       const mayRally = !!(cmd && cmd.me && cmd.me.rights && cmd.me.rights.rally === true && cmd.rally_room_id && isId(cmd.me.player, '1'));
@@ -1877,7 +1877,7 @@
   /* Z: OPEN draws System's devices screen into the slot (CLOSE puts it away); without System loaded, its page. */
   const DEV_OPEN = new Set();
   function devicesDoor(ui, slot) {
-    if (!(window.ConsoleSystem && window.ConsoleSystem.devices)) return K.link('OPEN', '#settings/accounts/devices');
+    if (!(window.ConsoleSystem && window.ConsoleSystem.devices)) return K.link('OPEN', '#settings/devices');
     const open = DEV_OPEN.has(ui.id), a = K.link(open ? 'CLOSE' : 'OPEN', () => {
       if (DEV_OPEN.has(ui.id)) { DEV_OPEN.delete(ui.id); slot.replaceChildren(); K.put(a, 'OPEN'); }
       else { DEV_OPEN.add(ui.id); drawDevices(ui, slot); K.put(a, 'CLOSE'); }
@@ -1888,7 +1888,7 @@
   function drawDevices(ui, slot) {
     const host = K.col(), live = { on: true };
     slot.replaceChildren(D().sec('DEVICES', host));
-    const ctx = { host, S, K, sub: 'accounts', rest: [], go: h => Shell.go(h),
+    const ctx = { host, S, K, sub: 'devices', rest: [], go: h => Shell.go(h),
       alive: () => live.on && ui.alive() && host.isConnected,
       cleanup: fn => { if (ui.ctx && ui.ctx.cleanup) ui.ctx.cleanup(fn); },
       refresh: () => { live.on = false; if (ui.alive() && slot.isConnected) drawDevices(ui, slot); } };
@@ -1911,9 +1911,9 @@
   }
 
   /* (rallyTicket: the chat cards' RALLY on a raided guild-mate's planet calls this one ticket.) */
-  window.ObjPages = { struct, fleet, planet, playerTab, raidTicket, rallyTicket, renameTicket, addPowerTicket, structAct, inReach, inLine, onlineNow, ambitsOf, hullTicket,
+  window.ObjPages = { struct, fleet, planet, playerTab, raidTicket, rallyTicket, renameTicket, addPowerTicket, structAct, inReach, inLine, onlineNow, ambitsOf,
     /* The commands that sign the acts R's round adds (filled from R_api.md as they land; absent = NOT YET SIGNABLE). */
-    signers: { trash: 'struct_trash', powerOff: 'struct_power_off', planetName: 'planet_rename', playerName: 'player_rename', pfp: 'player_pfp', layers: 'player_pfp_layers', rights: 'object_rights_change' }, chainTicket, recorded, spanWords,
+    signers: { trash: 'struct_trash', powerOff: 'struct_power_off', planetName: 'planet_rename', playerName: 'player_rename', pfp: 'player_pfp', layers: 'player_pfp_layers', rights: 'object_rights_change' }, recorded, spanWords,
     /* A3: your founder accounts' guilds, by guild id ({id, label, serves}): a player in one has an open GUILD tab. */
     heldGuilds };
 })();

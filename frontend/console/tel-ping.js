@@ -3,7 +3,7 @@
  * Arrows or 1–5 pick a call-out, Enter sends it, Escape closes the picker and then the panel. → Tel.ping(h) */
 (function () {
   'use strict';
-  const K = window.Kit, S = window.ConsoleServices, C = window.Comms, T = window.Tel;
+  const K = window.Kit, S = window.ConsoleServices, T = window.Tel;
   const { ANY_ID, KIND_OF, PINGS, PING_KINDS, PLAYER_ID, hub, mineId, objectSaid, readRivals, recent, refTitle, refsFor, rival, rivals, roomName, say, sideOf, speaker } = window.Comms;
   const { el, put, fill, box, verb, key, icon, meta, name, words } = T;
 

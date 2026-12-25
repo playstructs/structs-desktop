@@ -50,7 +50,7 @@
       const d = data[name];
       if (flying.has(name)) return now ? flying.get(name).then(() => get(name, true)) : flying.get(name);
       if (!now && d.at && Date.now() - d.at < reads[name][1]) return Promise.resolve();
-      const p = Promise.resolve().then(reads[name][0]).then(v => { if (!v || typeof v !== 'object') throw Error('No answer.'); d.v = v; d.err = null; }, e => { d.err = String((e && e.message) || e || 'Unavailable'); })
+      const p = Promise.resolve().then(reads[name][0]).then(v => { if (v === null || v === undefined || v === '') throw Error('No answer.'); d.v = v; d.err = null; }).catch(e => { d.err = String((e && e.message) || e || 'Unavailable'); })
         .then(() => { d.at = Date.now(); flying.delete(name); for (const f of [...told]) f(name); });
       flying.set(name, p);
       return p;

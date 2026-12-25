@@ -5,8 +5,8 @@
   'use strict';
   const K = window.Kit, S = window.ConsoleServices, Shell = window.Shell, C = window.Comms, T = window.Tel;
   const { PLAYER_ID, clean, hub, identities, learnAll, listed, nameOf, phaseOf, presenceOf, roomHash, roomName, say, setHide, sideOf, watch, when, whoOf } = window.Comms;
-  const { el, put, fill, box, verb, key, icon, face, meta, fig, name, words } = T;
-  const enc = encodeURIComponent, card = id => (hub.refs.get(id) || {}).card || null;
+  const { el, put, fill, box, verb, key, face, meta, fig, name, words } = T;
+  const enc = encodeURIComponent;
   const roomUp = r => roomName(r).replace(/^#\s*/, '');
   const fact = (label, v, tone) => put(el('div', 'trow'), meta(label), v && v.nodeType ? v : fig(String(v), tone));
   const back = (text, go) => verb(text, go, { act: 'back' });

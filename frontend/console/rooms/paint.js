@@ -50,6 +50,7 @@
       stop() { stages.delete(s); run(); },
     };
     stages.add(s);
+    if (typeof ResizeObserver === 'function') new ResizeObserver(() => { if (canvas.isConnected) stages.add(s); s.draw(); }).observe(canvas);
     return s;
   }
   /* The clock runs only while something moves and the window is seen. */

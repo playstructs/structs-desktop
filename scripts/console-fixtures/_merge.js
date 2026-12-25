@@ -13,10 +13,10 @@
 (function () {
   'use strict';
   const ROOM_FILE = { command: 'command', war: ['war', 'command'], armada: ['orders', 'command', 'armada'], spectator: ['orders', 'command', 'armada'], energy: ['energy', 'assets'], assets: ['assets', 'energy'], you: ['assets', 'energy', 'guild'], guild: 'guild', cluster: ['proofs', 'command', 'work'], work: ['proofs', 'command', 'work'], lab: 'intel', intel: 'intel',
-    settings: 'system', system: 'system', comms: 'messages', messages: 'messages', map: 'map', sim: ['sim', 'shared'] };
+    settings: 'system', system: 'system', metrics: 'metrics', comms: 'messages', messages: 'messages', map: 'map', sim: ['sim', 'shared'] };
   /* A2: the object pages' sample (objects.js) answers on an object page (an address with @<id>) before the room's, and
      otherwise after every room's: it wraps the answers before it for every id it does not name. */
-  const ORDER = ['armada', 'energy', 'assets', 'guild', 'depots', 'messages', 'work', 'intel', 'system', 'map', 'sim', 'objects', 'shared', 'war', 'command', 'orders', 'proofs', 'base'];
+  const ORDER = ['armada', 'energy', 'assets', 'guild', 'depots', 'messages', 'work', 'intel', 'system', 'metrics', 'map', 'sim', 'objects', 'shared', 'war', 'command', 'orders', 'proofs', 'base'];
   const ALWAYS = { mcp_needs_you: () => (['command', 'war', 'armada', 'cluster', 'work'].includes(root()) ? 'command' : 'shared'), matrix_unread: 'messages' };
   const defs = {}, target = window.__FIX__;
   let file = 'base', loading = false, all = false;

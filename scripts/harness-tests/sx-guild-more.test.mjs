@@ -76,5 +76,48 @@ await all(
     const w = await at('#guild/bank', { terminal_guild_banks: () => none }), t = room(w);
     check('no tokens made yet: never a worth of 0 or NaN', !/NaN|Infinity|undefined/.test(t) && !/0mgeach/.test(t), t.slice(0, 500));
   },
+  /* ── What the first review of these rooms found ── */
+  async () => {
+    const w = await at('#guild/bank/buy'), buy = () => btn(w, /^BUY$/, w.document.querySelector('.gl-acts'));
+    check('buy: nothing typed, the verb is off and says why', off(buy()) && /how much/i.test(buy().title));
+    await type(w, 'Amount to pay', 99999); await wait(w, 200); check('buy: more than you hold cannot be pressed', off(buy()) && /more than you hold/i.test(buy().title), buy().title);
+    await type(w, 'Amount to pay', 50); await wait(w, 200); check('buy: what you hold covers it, and it can be', !off(buy()));
+    const x = await at('#guild/bank/redeem'), red = () => btn(x, /^REDEEM$/, x.document.querySelector('.gl-acts .gl-form, .gl-acts')); await type(x, 'Hydro to redeem', 99999999).catch(() => {}); await wait(x, 200); check('redeem: more than you hold cannot be pressed', off([...x.document.querySelectorAll('.gl-acts a')].filter(a => a.textContent.trim() === 'REDEEM').pop()), room(x).slice(-300));
+  },
+  async () => {
+    const w = await at('#guild/run/0-16/joining'); await press(w, 'NEVER', undefined, 400); check('joining: NEVER opens its ticket', /NEVER/.test(ticket(w)), ticket(w)); await press(w, 'CANCEL', float(w), 300);
+    $$(w, '#workspace input[type=radio]').find(r => r.name === 'gs-inv' && !r.checked).click(); await wait(w, 100); await press(w, 'SET', [...w.document.querySelectorAll('#workspace .sui-data-card, #workspace *')].find(n => /WHO MAY INVITE/.test(n.textContent) && n.querySelectorAll('a').length === 1), 400);
+    check('joining: a change you cancelled does not come back with the next one', /WHO MAY INVITE/.test(ticket(w)) && !/STAKE TO JOIN/.test(ticket(w)) && !/2 CHANGES/.test(ticket(w)), ticket(w));
+    check('run: looking at another of your guilds keeps the one you serve in on the list', !!spot(w, 'g0-1') && !!spot(w, 'g0-16'));
+    check('run: the guild on show says who is at its door on its card too', /4MEMBERS/i.test(spot(w, 'g0-16').textContent) && /asking to join/.test(spot(w, 'g0-16').textContent), spot(w, 'g0-16').textContent);
+  },
+  async () => {
+    const w = await at('#guild/run/found', {}, 1500); const r = $$(w, 'input[type=radio]').find(x => x.checked && /founder|^gf/i.test(x.name || '')); const t = (ticket(w) || room(w)); check('found: already in a guild, a new account is the way chosen, so you do not leave yours', /NEW FOUNDER/.test(t) && /NONE · A NEW ACCOUNT/.test(t) && /CANNOT BE UNDONE/.test(t), t.slice(0, 500) + (r ? r.value : ''));
+  },
+  async () => {
+    const w = await at('#guild/run/0-16/owner'); $(w, '#workspace a[aria-label^="Pick "]').click(); await wait(w, 700); const said = (/YOUR RIGHTS(KEPT BY [A-Z0-9 -]+?|LOST)CHANGE THE OWNER/.exec(room(w)) || [])[1];
+    await press(w, 'CHANGE THE OWNER', undefined, 700); check('hand over, staying on: the form and the ticket say the same about your rights', /^KEPT BY MARROW/.test(said || '') && /YOUR RIGHTS ?KEPT BY MARROW/.test(ticket(w)), (said || room(w).slice(-300)) + ' / ' + ticket(w));
+  },
+  async () => {
+    const w = await at('#guild/depot/0-16'), t = room(w); check('a guild whose depot was not read: the others are still there to pick', $$(w, '[data-at^="d12-"]').length > 2, t.slice(0, 200)); check('and the page says that one was not read', /NOT READ/.test(t) && /came with the reading/i.test(t), t.slice(0, 300));
+    const x = await at('#guild/depot'); await tap(x, 'money', 200); await type(x, 'How many Hydro', 5); await press(x, 'PUT IN', undefined, 400); check('put in: names the treasury and what it keeps', /FROMTHE TREASURY/.test(ticket(x)) && /IT KEEPS/.test(ticket(x)), ticket(x));
+  },
+  async () => {
+    const w = await at('#you/history'); const b = $$(w, '#workspace a, #workspace button').find(n => n.textContent.trim() === 'SENT'); b.click(); await wait(w, 300); check('history SENT: only what you sent', !/Swept from|Received/.test(room(w)) && /Sent\b/.test(room(w)), room(w).slice(-300));
+    const z = await at('#you/balances/sweep', { mcp_mass_action: refuse('HTTP 500') }); check('sweep: a reading that failed never says there is nothing to sweep', !/NOTHING OVER THE LINE|FROM · 0/.test(room(z)) && off(btn(z, /^SWEEP NOW$/)), room(z).slice(-300));
+    const x = await at('#guild/members'); check('members INVITED counts the ones on chain too', !/INVITEDNone open/.test(room(x)), room(x).slice(-400));
+  },
+  async () => {
+    const w = await at('#guild/run/0-16/settings/owner'); let b = btn(w, /^OWNER$/); if (b) { b.click(); await wait(w, 500); }
+    check('a founder account: its label, and a new one refused until it can be a label', /SIGNS AS/.test(room(w)) && !!btn(w, /^RENAME$/), room(w).slice(-300));
+    await type(w, 'New label', 'No Good!'); btn(w, /^RENAME$/).click(); await wait(w, 200); check('a label with a space is not sent', /2 TO 32 LETTERS/.test(room(w)) && !calls(w, 'mcp_founder_label').length);
+    await type(w, 'New label', 'north-ring'); btn(w, /^RENAME$/).click(); await wait(w, 300); await sign(w, 'RENAME'); await wait(w, 300);
+    const a = calls(w, 'mcp_founder_label').map(c => c.args)[0]; check('the label goes to that founder', a && a.founder === '1-5124' && a.label === 'north-ring', JSON.stringify(a));
+  },
+  async () => {
+    const w = await at('#guild/members'), real = w.__FIX__.mcp_guild_command; w.__FIX__.mcp_guild_command = a => { const v = JSON.parse(JSON.stringify(typeof real === 'function' ? real(a) : real)); v.plans = []; return v; };
+    w.location.hash = '#guild/command/plan'; await wait(w, 900);
+    check('no war plan published: the page holds the war as it stands', /WAR · /.test(room(w)) && !/could not|is not defined/i.test(room(w)), room(w).slice(0, 300));
+  },
 );
 done();

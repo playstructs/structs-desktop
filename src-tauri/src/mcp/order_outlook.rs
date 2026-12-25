@@ -19,34 +19,16 @@ const NEXT_ROWS: usize = 12;
 
 // ── The last day, by the hour ────────────────────────────────────────────────
 
-const HOURS_SQL: &str = "SELECT CAST((ts_ms - ?1) / 3600000.0 AS INTEGER) AS h,
-       CASE
-         WHEN substr(context, 1, 13) = 'pow_complete:' AND instr(substr(context, 14), ':') > 0
-           THEN 'pow_complete::' || substr(substr(context, 14), instr(substr(context, 14), ':') + 1)
-         WHEN instr(context, ':') > 0 THEN substr(context, 1, instr(context, ':') - 1)
-         ELSE context END AS ctx,
-       SUM(CASE WHEN outcome = 'success' THEN 1 ELSE 0 END),
-       SUM(CASE WHEN outcome = 'skipped' THEN 0 ELSE 1 END)
-     FROM tx_attempts WHERE ts_ms >= ?1 GROUP BY h, ctx";
-
 /// `{from_ms, hours, orders: {id: {signed: [24], tried: [24]}}}`, oldest hour
 /// first; the last is the hour running now, measured back from `to_ms`.
 pub fn hours_on(conn: &rusqlite::Connection, to_ms: f64) -> Result<Value, String> {
     let from = to_ms - HOURS as f64 * HOUR_MS;
     let mut per: BTreeMap<&'static str, ([u64; HOURS], [u64; HOURS])> = BTreeMap::new();
-    let mut stmt = conn.prepare(HOURS_SQL).map_err(|e| e.to_string())?;
-    let rows = stmt
-        .query_map([from], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?)))
-        .map_err(|e| e.to_string())?;
-    for row in rows {
-        let (h, ctx, signed, tried) = row.map_err(|e| e.to_string())?;
-        // A raid called off still counts as Raid's.
-        let o = order_book::order_of_context(&ctx).or_else(|| (ctx == "auto_raid_abort").then(|| order_book::def("raid")).flatten());
-        let Some(o) = o else { continue };
-        let h = (h.max(0) as usize).min(HOURS - 1);
-        let e = per.entry(o.id).or_default();
-        e.0[h] += signed.max(0) as u64;
-        e.1[h] += tried.max(0) as u64;
+    for a in crate::mcp::signed::walk(conn, from, to_ms)?.iter().filter(|a| order_book::def(a.lane).is_some()) {
+        let h = (((a.ts_ms - from) / HOUR_MS).max(0.0) as usize).min(HOURS - 1);
+        let e = per.entry(a.lane).or_default();
+        e.0[h] += u64::from(a.ok);
+        e.1[h] += 1;
     }
     let orders: BTreeMap<&str, Value> = per.into_iter().map(|(id, (s, t))| (id, json!({ "signed": s, "tried": t }))).collect();
     Ok(json!({ "from_ms": from, "hours": HOURS, "orders": orders }))
@@ -662,7 +644,7 @@ mod tests {
     #[test]
     fn the_day_goes_by_hour_and_order() {
         let c = rusqlite::Connection::open_in_memory().unwrap();
-        c.execute("CREATE TABLE tx_attempts (ts_ms REAL, context TEXT, action TEXT, outcome TEXT)", []).unwrap();
+        c.execute("CREATE TABLE tx_attempts (id INTEGER PRIMARY KEY, ts_ms REAL, context TEXT, action TEXT, outcome TEXT, tx_hash TEXT, raw_error TEXT, translated TEXT)", []).unwrap();
         let to = 1_000.0 * HOUR_MS;
         for (ago_h, ctx, act, out) in [
             (0.5, "auto_build:1-2", "/structs.structs.MsgStructBuildInitiate", "success"),
@@ -674,7 +656,7 @@ mod tests {
             (30.0, "auto_build:1-2", "/structs.structs.MsgStructBuildInitiate", "success"),
             (0.5, "board:1-2", "/structs.structs.MsgStructActivate", "success"),
         ] {
-            c.execute("INSERT INTO tx_attempts VALUES (?1, ?2, ?3, ?4)", rusqlite::params![to - ago_h * HOUR_MS, ctx, act, out]).unwrap();
+            c.execute("INSERT INTO tx_attempts (ts_ms, context, action, outcome) VALUES (?1, ?2, ?3, ?4)", rusqlite::params![to - ago_h * HOUR_MS, ctx, act, out]).unwrap();
         }
         let v = hours_on(&c, to).unwrap();
         let o = &v["orders"];

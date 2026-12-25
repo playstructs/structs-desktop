@@ -13,7 +13,6 @@
   'use strict';
   const K = window.Kit, S = window.ConsoleServices, Shell = window.Shell;
   const said = v => (typeof v === 'string' && v.trim() ? v.trim() : '');
-  const el = (text, t) => { const l = K.L(K.up(text), t); l.classList.add('el'); return l; };
 
   const toMap = async id => Shell.map(id);
   /* What a row is → its mark and its verb. The screen that fixes it is the menu's table (ConsoleMenu.needRoute). */
@@ -47,10 +46,10 @@
     if (kind === 'section') {
       const root = id.split('/')[0];
       if (root === 'power') return '#energy/network';
-      if (root === 'system') return '#settings/status';
+      if (root === 'system') return '#settings/health';
       if (root === 'armada') return '#' + id;
       if (root === 'orders') return '#armada/orders';
-      return '#settings/status';
+      return '#settings/health';
     }
     return null;
   }
@@ -94,43 +93,21 @@
   /* One need: the whole row is the way in. Its mark and edge say how bad, the line under the title says why
      in plain words, and at the right how long it has waited and what pressing it does. */
   const URGENT = new Set(['accent-destructive']);
-  /* An urgent need (#86): its act is a real button inside the row (the row is a box then, not a link, so no button
-     sits inside a link), URGENT and the age under it; `btn` is that button's mod (the panel's first urgent act is its
-     one primary button). */
+  /* Drawn as Command ▸ Now and the wide column draw it: its mark, what it is, why, and one button. */
   function item(icon, color, title, sub, verb, act, onFail, since, ids, btn) {
     /* A planet the backend's words name by id is said by its name; the id stays on the row's title and in its accessible name. */
-    const tip = [ids, K.places.tip([title, sub].filter(Boolean).join(' '))].filter(Boolean).join(', ');
-    title = K.places.words(title); sub = sub ? K.places.words(sub) : sub;
-    const why = sub ? K.L(K.up(sub), 'hint') : null;
-    if (why) { why.style.whiteSpace = 'normal'; why.style.overflowWrap = 'anywhere'; }
-    const head = K.L(K.up(title)); head.style.whiteSpace = 'normal'; head.style.overflowWrap = 'anywhere';
-    const text = K.col(head, why);
-    text.style.flex = '1'; text.style.minWidth = '0'; text.style.gap = '0';
-    const age = Number(since) > 0 ? K.L(K.ago(Number(since)), 'hint') : null;
-    const spoken = [URGENT.has(color) ? 'Urgent' : '', title, sub, tip, age ? 'waiting ' + age.textContent : '', verb].filter(Boolean).join(', ');
-    const run = () => Promise.resolve().then(act).catch(err => { if (onFail) onFail(err); });
-    if (btn && URGENT.has(color)) {
-      const b = K.btn(verb, btn, run);
-      b.setAttribute('aria-label', spoken); b.dataset.verb = verb;
-      const under = K.tight(K.B('URGENT', 'destructive'), age); under.style.gap = 'var(--spacing-sm)';
-      const side = K.col(b, under); side.style.flex = 'none'; side.style.gap = '2px'; side.style.alignItems = 'flex-end';
-      const r = K.el('div', 'bx sx-row sx-bad sx-urgent');
-      r.dataset.verb = verb;
-      if (tip) r.title = tip;
-      K.add(r, [K.ibox(icon, color), text, side]);
-      r.style.minHeight = '30px'; r.style.height = 'auto'; r.style.padding = '2px var(--spacing-sm)';
-      return r;
-    }
-    const side = K.col(K.L(verb, 'accent'), age); side.style.flex = 'none'; side.style.gap = '0'; side.style.alignItems = 'flex-end';
-    const r = K.el('a', 'bx sx-row ' + (URGENT.has(color) ? 'sx-bad' : 'sx-warn'));
-    r.href = '#'; r.setAttribute('role', 'button'); r.dataset.verb = verb;
-    r.setAttribute('aria-label', spoken);
-    if (tip) r.title = tip;
-    K.add(r, [K.ibox(icon, color), text, URGENT.has(color) ? K.B('URGENT', 'destructive') : null, side]);
-    r.addEventListener('click', e => { e.preventDefault(); run(); });
-    r.style.minHeight = '30px'; r.style.height = 'auto'; r.style.padding = '2px var(--spacing-sm)';
-    return r;
+    const tip = [ids, K.places.tip([title, sub].filter(Boolean).join(' '))].filter(Boolean).join(', '), urgent = URGENT.has(color);
+    title = K.places.words(title); sub = sub ? plain(K.places.words(sub)) : sub;
+    const text = K.el('span', 'fr-words'), head = K.L(K.up(title), urgent ? 'destructive' : color === 'text-hint' ? 'hint' : 'warning'); text.append(head);
+    if (sub) text.append(K.el('span', 'fr-s sui-text-hint', K.glyphs ? K.glyphs(sub) : sub));
+    const age = Number(since) > 0 ? K.el('span', 'fr-s sui-text-hint nd-age', K.ago(Number(since)).toLowerCase()) : null;
+    const b = K.btn(verb, btn || 'secondary', () => Promise.resolve().then(act).catch(err => { if (onFail) onFail(err); }));
+    b.classList.add('fr-btn'); b.dataset.verb = verb;
+    b.setAttribute('aria-label', [urgent ? 'Urgent' : '', title, sub, tip, age ? 'waiting ' + age.textContent : '', verb].filter(Boolean).join(', '));
+    const r = K.el('div', 'fr-need nd-row'); r.dataset.verb = verb; if (urgent) r.dataset.urgent = '1'; if (tip) r.title = tip;
+    return K.add(r, [K.ic(icon, 'md', color), text, age, b]);
   }
+  const plain = t => t.replace(/\b(HAVE NO POWER|HAS NO POWER|NO POWER|NEEDS|SHARE|FROM STATION|STATION)\b/g, w => w.toLowerCase());
   /* Why, in the player's words. The backend now says it plainly ("1-4384 has no power · station 4-1 · share 7.38KW");
      an older answer ("share 7.38KW · 1-4384 dark") is put the same way here. */
   function reasonOf(row) {
@@ -298,23 +275,23 @@
     const me = await meId(), signer = isId(a.held_by, '1') && a.held_by !== me ? a.held_by : null;
     const args = id => Object.assign({ player: id }, action === 'approve' && isId(a.substation_id, '4') ? { substation: a.substation_id } : {});
     let pv;
-    try { pv = await S.guildPreview(guild, action, args(ids[0]), signer); } catch (e) { return Shell.ticket({ title: action === 'approve' ? 'LET IN' : 'TURN AWAY', rows: [], refused: errText(e) }); }
+    try { pv = await S.guildPreview(guild, action, args(ids[0]), signer); } catch (e) { return Shell.ticket({ title: action === 'approve' ? 'LET IN' : 'TURN DOWN', rows: [], refused: errText(e) }); }
     const who = personOf(row), im = (pv && pv.impact) || {}, as = (pv && pv.signed_as) || {};
     const w = v => K.watts(v).textContent;
     const rows = [['WHO', ids.length === 1 ? (who && said(who.label) ? who.label + ' · ' : '') + ids[0] : ids.length + ' PLAYERS'], ['JOINS', K.up(said(row.reason).replace(/^asks? to join\s*/i, '') || guild)],
       action === 'approve' && (im.substation || a.substation_id) ? ['LANDS ON', im.substation || a.substation_id] : null,
       action === 'approve' && Number.isFinite(im.share_now_mw) && Number.isFinite(im.share_after_mw) ? ['EACH THERE', w(im.share_now_mw) + ' → ' + w(im.share_after_mw)] : null,
       ['COSTS', 'NOTHING'], ['AS', as.founder ? K.up(as.as || 'FOUNDER') + ' ' + (as.player_id || '') : as.player_id || me]];
-    const title = action === 'approve' ? (ids.length === 1 && who && said(who.label) ? 'LET ' + who.label + ' IN' : 'LET ' + ids.length + ' IN') : 'TURN AWAY';
+    const title = action === 'approve' ? (ids.length === 1 && who && said(who.label) ? 'LET ' + who.label + ' IN' : 'LET ' + ids.length + ' IN') : 'TURN DOWN';
     if (!pv || pv.ok !== true) return Shell.ticket({ title, rows, refused: ((pv && pv.problems) || []).join('; ') || 'Refused.' });
-    return Shell.ticket({ title, rows, verb: action === 'approve' ? 'APPROVE' : 'DENY', tone: action === 'approve' ? null : 'destructive', note: (pv.warnings || []).join(' · ') || null,
+    return Shell.ticket({ title, rows, verb: action === 'approve' ? 'LET IN' : 'TURN DOWN', tone: action === 'approve' ? null : 'destructive', note: (pv.warnings || []).join(' · ') || null,
       sign: async () => {
         let done = 0;
         for (const id of ids) {
           const p = id === ids[0] ? pv : await S.guildPreview(guild, action, args(id), signer);
           try { await S.guildApply({ guildId: guild, operator: me, action, args: args(id), preview: p, signer }); done++; } catch (e) { throw Error((done ? done + ' done, then: ' : '') + errText(e)); }
         }
-        return { message: (action === 'approve' ? 'LET IN · ' : 'TURNED AWAY · ') + done };
+        return { message: (action === 'approve' ? 'LET IN · ' : 'TURNED DOWN · ') + done };
       } });
   }
   /* ACCEPT (or DECLINE) an invitation: the one accept ticket — what you leave, where you land, the share swap; no fee. */
@@ -435,7 +412,7 @@
     const a = argsOf(row), act = row.plan && row.plan.act;
     if ((row.kind === 'response' || row.kind === 'raid_on_us') && act === 'attack' && isId(a.attacker_id, '5') && isId(a.target_id, '5')) return ['FIRE', () => fireTicket(row)];
     if (row.kind === 'unguarded' && act === 'defend' && isId(a.defender_id, '5') && isId(a.protected_id, '5')) return ['GUARD', () => guardTicket(row)];
-    if (row.kind === 'join' && act === 'approve') return ['APPROVE', () => admitTicket(row, 'approve')];
+    if (row.kind === 'join' && act === 'approve') return ['LET IN', () => admitTicket(row, 'approve')];
     if (row.kind === 'dark' && row.plan.key === 'cmd-enter' && Array.isArray(a.sources) && a.sources.length) return ['FEED', () => feedTicket(row)];
     if (row.kind === 'dark' && darkOf(row).length === 1 && !darkOf(row)[0].ours && isId(a.substation_id, '4')) return ['ADD POWER', () => addPowerTicket(row)];
     if (row.kind === 'power_ask' && isId(a.substation_id, '4')) return ['ADD POWER', () => addPowerTicket(row)];
@@ -446,17 +423,18 @@
     if (row.kind === 'chain_invite' && isId(a.guild_id, '0')) return ['ACCEPT', () => acceptTicket(row, 'accept_invite')];
     return null;
   }
-  /* A second answer beside the row: DENY beside APPROVE, DECLINE beside ACCEPT. */
+  /* A second answer beside the row: TURN DOWN beside LET IN, DECLINE beside ACCEPT. */
   function besideOf(row) {
-    if (row.kind === 'join' && row.plan && row.plan.act === 'approve') return ['DENY', () => admitTicket(row, 'deny')];
+    if (row.kind === 'join' && row.plan && row.plan.act === 'approve') return ['TURN DOWN', () => admitTicket(row, 'deny')];
     if (row.kind === 'chain_invite' && isId(argsOf(row).guild_id, '0')) return ['DECLINE', () => acceptTicket(row, 'decline_invite')];
     return null;
   }
   /* ── end E ── */
+  const bar = (t, n) => { const h = K.el('div', 'sui-screen-info fr-hd'); h.append(K.el('span', '', t), K.sp(), K.el('span', '', n ? K.num(n) : '')); return h; };
   function view(fit, given, want) {
     let focusHold = !!(want && want.focus === 'hold');
-    const head = K.heading(K.L('NEEDS YOU', 'warning'), 2), list = K.stack(), running = K.col(), recent = K.col(), status = K.col(), hold = K.row();
-    list.style.gap = 'var(--spacing-xs)';
+    const count = K.el('span'), top = K.el('div', 'sui-screen-info fr-hd'), head = K.heading(top, 2), list = K.el('div', 'nd-list'), running = K.col(), recent = K.col(), status = K.col(), hold = K.row();
+    top.append(K.el('span', '', 'NEEDS YOU'), K.sp(), count); fit.classList.add('nd');
     /* ALL EVENTS reads on with what just happened; HOLD ALL ORDERS is the one act here that stops things, and
        stands alone under a rule at the foot. */
     const events = () => K.link('ALL EVENTS', () => Shell.go('#lab/history'));
@@ -468,24 +446,25 @@
     const fail = e => { if (alive()) status.replaceChildren(K.failed(e)); };
 
     function drawNeeds(data, again) {
-      const rows = rowsOf(data), lines = Array.isArray(data && data.status) ? data.status : [];
+      const rows = window.ConsoleMenu.needOrder(rowsOf(data)), lines = Array.isArray(data && data.status) ? data.status : [];
       if (!again) learnNames(rows, () => { if (alive()) drawNeeds(data, true); });
       const n = typeof (data && data.count) === 'number' ? data.count : rows.length;
-      head.textContent = 'NEEDS YOU · ' + n;
+      count.textContent = n ? K.num(n) : '';
       guildRaids = rows.filter(r => r.kind === 'rally').length;
       let urgent = 0;
       const out = rows.map(r => {
         const [icon, color, verb, act] = rowAct(r), who = personOf(r);
         const dark = darkTitle(r), btn = URGENT.has(color) ? (urgent++ ? 'secondary' : 'primary') : null;
         const row = dark ? item(icon, color, dark, darkState(r), verb, act, fail, r.since_ms, darkOf(r).map(d => (darkName(d) ? darkName(d) + ' · ' : '') + d.id).join(', '), btn) : item(icon, color, shown(r.title || r.kind || 'NEEDS YOU', r), shown(reasonOf(r), r), verb, act, fail, r.since_ms, null, btn);
-        /* E: a second answer beside the row (DENY beside APPROVE, DECLINE beside ACCEPT). */
+        /* E: a second answer beside the row (TURN DOWN beside LET IN, DECLINE beside ACCEPT). */
         const two = besideOf(r), other = two ? K.btn(two[0], 'destructive', () => Promise.resolve().then(two[1]).then(after).catch(fail)) : null;
         if (other) other.dataset.beside = two[0];
         if (!who && !other) return row;
         /* A need that names a person: the row is still the way in, and it ends with that person's doors. */
         const doors = who ? K.add(K.el('span', 'sx-doors'), [K.personDoors(who.id, r.planet_id || (r.plan && r.plan.args && r.plan.args.planet_id), who.label)]) : null;
-        row.style.flex = '1'; row.style.minWidth = '0';
-        return K.tight(row, other, doors);
+        if (other) { const age = row.querySelector('.nd-age'); if (age) age.remove(); other.classList.add('fr-btn'); row.insertBefore(other, row.lastChild); }
+        if (doors) row.insertBefore(doors, other || row.lastChild);
+        return row;
       });
       /* A status line is not a need: it is counted and tagged on its own (the badge counts needs alone), and it is
          drawn quiet, so two kinds of card are never taken for two needs. */
@@ -493,11 +472,10 @@
         const hash = doorHash(s && s.door);
         const act = s && s.door && s.door.kind === 'map' ? () => toMap(s.door.id) : () => Shell.go(hash || ROOM[s.room] || '#armada');
         const r = item(s.room === 'industry' ? 'unpowered' : 'info', 'text-hint', s.title || 'STATUS', s.words || '', K.up(said(s.door && s.door.label) || 'OPEN'), act, fail);
-        r.classList.remove('sx-warn'); r.classList.add('sx-quiet'); r.dataset.status = '1';
-        r.setAttribute('aria-label', 'Status, ' + r.getAttribute('aria-label'));
+        r.dataset.status = '1'; r.lastChild.setAttribute('aria-label', 'Status, ' + r.lastChild.getAttribute('aria-label'));
         return r;
       });
-      const tag = notes.length ? K.heading(K.L('STATUS · ' + notes.length, 'hint'), 3) : null;
+      const tag = notes.length ? K.heading(bar('STATUS', notes.length), 3) : null;
       if (tag) tag.dataset.statusTag = '1';
       list.replaceChildren(...(out.length ? out : [K.empty('NOTHING NEEDS YOU')]), ...(tag ? [tag, ...notes] : []));
       if (Shell.state && Shell.state.counts && Shell.state.counts.needs !== n && Shell.refreshCounts) Shell.refreshCounts();
@@ -519,7 +497,7 @@
     const line = { orders: null, proofs: null, raids: null };
     function drawRunning() {
       const kids = [line.orders, line.proofs, line.raids].filter(Boolean);
-      running.replaceChildren(...(kids.length ? [K.L('RUNNING', 'hint'), ...kids] : []));
+      running.replaceChildren(...(kids.length ? [bar('RUNNING'), ...kids] : []));
     }
     let live = [], idle = [];
     async function readOrders() {
@@ -659,7 +637,7 @@
   Shell.needRead = r => {
     const [icon, tone, verb, does] = rowAct(r), dark = darkTitle(r), act = once(r.key, does);
     return { key: r.key, kind: r.kind, icon, tone, verb, act, urgent: URGENT.has(tone), since: Number(r.since_ms) || null,
-      title: K.places.words(dark || shown(r.title || r.kind || '', r)), reason: K.places.words(dark ? darkState(r) : shown(reasonOf(r), r)).replace(/\b(HAVE NO POWER|HAS NO POWER|NO POWER|NEEDS|SHARE|FROM STATION|STATION)\b/g, w => w.toLowerCase()) };
+      title: K.places.words(dark || shown(r.title || r.kind || '', r)), reason: plain(K.places.words(dark ? darkState(r) : shown(reasonOf(r), r))) };
   };
   window.NeedsView = view;
   /* G1: the same ADD POWER ticket, opened from an ask's card in Messages (a row shaped as Needs you carries it). */

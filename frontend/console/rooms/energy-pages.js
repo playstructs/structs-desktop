@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   const K = window.Kit, S = window.ConsoleServices, Paint = window.ConsolePaint, E = window.EnergyActs, EM = window.EnergyMath, RM = window.ReactorMath, G = window.ConsoleGrid, X = window.ConsoleEnergy, Pg = window.ConsolePage, T = E.grid;
-  const { by, title, whose, n0, clamp, small, many, low, at, button, words, cut, mw, grams, wait, num, isId } = X, { soft, known } = E, el = K.el, up = K.up;
+  const { by, title, whose, n0, clamp, small, many, low, at, button, words, mw, grams, wait, num, isId } = X, { soft, known } = E, el = K.el, up = K.up;
   const pct = f => (f === null || f === undefined ? '—' : (f * 100).toFixed(1).replace(/\.0$/, '') + '%');
   const open = (id, act) => () => window.Shell.open(id, act);
   /* Alpha in grams, any other coin in its own name. */

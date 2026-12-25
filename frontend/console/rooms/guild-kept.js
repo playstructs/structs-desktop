@@ -5,13 +5,14 @@
  */
 (function () {
   'use strict';
-  const K = window.Kit, Shell = window.Shell, S = window.ConsoleServices, I = window.GuildInvites;
+  const K = window.Kit, Shell = window.Shell, S = window.ConsoleServices;
   const {
-    answerRally, ANSWERS, asked, ASKS, attacked, byId, chip, chosenAsks, confirm, coveredBy, door, EV, fill, fleetOf, FLT, found, founderCmd, GID,
-    gname, guildLine, guildLink, guildRoom, guildWords, head, heldFounders, icon, input, kvw, label, learn, mark, meOf, mine, mismatched,
-    nameFor, nameNode, names, over, owners, picked, PID, place, PLN, pool, put, raiderName, rallyCalls, readGuild, scope, settings, settle,
-    span, stanceBadge, state, stretch, tagged, TASK, WAR_SCOPE, warScope, who, words,
+    answerRally, ANSWERS, ASKS, attacked, chip, chosenAsks, confirm, coveredBy, door, EV, fill, fleetOf, FLT, found, founderCmd, GID,
+    gname, guildLine, guildLink, guildRoom, guildWords, head, heldFounders, icon, input, kvw, label, learn, meOf, mine, mismatched,
+    nameFor, nameNode, names, over, owners, PID, place, PLN, put, raiderName, rallyCalls, readGuild, scope, settings, settle,
+    span, stanceBadge, state, stretch, tagged, TASK, WAR_SCOPE, warRows, warScope, who, words,
   } = window.GuildActs;
+  const grams_ = v => (v == null || !Number.isFinite(Number(v)) ? '—' : window.StructsUnits.fmtScale(Number(v), 'ore'));
 
   /* ═══ COMMAND ══════════════════════════════════════════════════════════ */
   function command(ctx, R) {
@@ -85,7 +86,7 @@
     const order = w.fought.slice().sort((a, b) => (b.st === 'rival' ? 1 : 0) - (a.st === 'rival' ? 1 : 0) || (Number(b.t.ore_lost_g) || 0) + (Number(b.t.ore_taken_g) || 0) - (Number(a.t.ore_lost_g) || 0) - (Number(a.t.ore_taken_g) || 0)).slice(0, WAR_ROWS);
     /* A row's name opens that guild; its name is read whole (it wraps), so the four columns stay in the box. */
     const against = x => { const a = guildLink(x.id, '#guild/' + x.id, x.st === 'rival' ? 'destructive' : null), c = K.el('span', 'gd-against'); a.setAttribute('aria-label', 'Guild ' + guildWords(x.id)); c.append(a); if (gname(x.id)) c.append(K.L(x.id, 'hint')); return c; };
-    const table = K.table([['AGAINST', 40], ['STANCE', 24], ['ORE LOST', 18], ['ORE TAKEN', 18]], order.map(x => [against(x), stanceBadge(x.st, x.t), K.num(x.t.ore_lost_g), K.num(x.t.ore_taken_g)]), { label: 'Guilds fought, ' + scopeWords });
+    const table = K.table([['AGAINST', 40], ['STANCE', 24], ['ORE LOST', 18], ['ORE TAKEN', 18]], order.map(x => [against(x), stanceBadge(x.st, x.t), grams_(x.t.ore_lost_g), grams_(x.t.ore_taken_g)]), { label: 'Guilds fought, ' + scopeWords });
     table.classList.add('gd-wartable');
     return box(stances, tiles,
       blow ? K.flow(K.L('LAST RAID', 'hint'), K.L(K.ago(blow.t_ms) + ' AGO'), K.L(blow.side === 'on' ? 'ON US BY' : 'BY US ON', 'hint'), guildLink(blow.guild, '#guild/' + blow.guild, blow.side === 'on' ? 'destructive' : null), K.sp(),
@@ -363,7 +364,7 @@
         put(chips, ...F.map(([id, text, test]) => chip(text + ' ' + pool.filter(test).length, dipState.f === id, () => { dipState.f = id; draw(); })));
         const rows = pool.filter(F.find(f => f[0] === dipState.f)[2]);
         const table = rows.length ? K.table([['GUILD', 38], ['STANCE', 18], ['ORE LOST', 14], ['ORE TAKEN', 14], ['LAST RAID', 16]], rows.map(x => [
-          guildLine(x.id, x.st === 'rival' ? 'destructive' : null), stanceBadge(x.st, x.t), x.t ? K.num(x.t.ore_lost_g) : '—', x.t ? K.num(x.t.ore_taken_g) : '—', K.L(x.last ? K.ago(x.last) + ' AGO' : '—', 'hint')]),
+          guildLine(x.id, x.st === 'rival' ? 'destructive' : null), stanceBadge(x.st, x.t), x.t ? grams_(x.t.ore_lost_g) : '—', x.t ? grams_(x.t.ore_taken_g) : '—', K.L(x.last ? K.ago(x.last) + ' AGO' : '—', 'hint')]),
           { on: rows.findIndex(x => x.id === sel), onRow: i => Shell.open(rows[i].id), doors: (r, i) => door('Message ' + (rows[i].name || rows[i].id), '', rows[i].id, rows[i].owner), label: 'Guilds, ' + scopeWords })
           : null;
         /* The same measure as Command's war table: a guild's name is read whole (it wraps), the other columns keep their width. */
@@ -380,7 +381,7 @@
       const right = K.stack(
         K.sec('YOUR STANCES', K.kv('RIVALS', String(count('rival')), count('rival') ? 'destructive' : null), K.kv('ALLIES', String(count('ally'))), K.kv('PARTNERS', String(count('partner'))), K.kv('NEUTRAL', String(count('none')))),
         K.sec(scopeWords, over('OUR SIDE', ours()), K.kv('AGAINST', fought.length + (fought.length === 1 ? ' GUILD' : ' GUILDS')), K.kv('OUR RAIDS', fought.length ? K.num(sum(t => t.raids_by && t.raids_by.total)) : '—'), K.kv('THEIR RAIDS', fought.length ? K.num(sum(t => t.raids_on && t.raids_on.total)) : '—'),
-          K.kv('ORE TAKEN', fought.length ? K.num(sum(t => t.ore_taken_g)) : '—', 'primary'), K.kv('ORE LOST', fought.length ? K.num(sum(t => t.ore_lost_g)) : '—', 'destructive'),
+          K.kv('ORE TAKEN', fought.length ? grams_(sum(t => t.ore_taken_g)) : '—', 'primary'), K.kv('ORE LOST', fought.length ? grams_(sum(t => t.ore_lost_g)) : '—', 'destructive'),
           K.tight(K.link('WAR PLAN', '#guild/command/plan'))));
       const out = K.grid('minmax(0, 1fr) 210px', body, right);
       out.classList.add('gd-two');
@@ -415,5 +416,5 @@
     }, 'READING TARGETS');
   }
 
-  window.GuildKept = { desk: command, diplomacy, targets, warStory };
+  window.GuildKept = { desk: command, diplomacy, targets};
 })();

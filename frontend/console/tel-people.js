@@ -3,7 +3,7 @@
   'use strict';
   const K = window.Kit, S = window.ConsoleServices, Shell = window.Shell, C = window.Comms, T = window.Tel;
   const { PLAYER_ID, hub, nameOf, presenceOf, refsFor, say, sideOf } = window.Comms;
-  const { el, put, fill, verb, key, face, irow, sec, meta } = T;
+  const { el, put, fill, verb, key, face, irow, meta } = T;
 
   const tone = pid => ({ you: 'you', rival: 'rival' }[sideOf(pid)] || '');
   const knownName = (pid, given) => { const n = [given, C.nameFor(pid)].find(v => v && v !== pid); return nameOf(n || pid, pid); };

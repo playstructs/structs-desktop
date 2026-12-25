@@ -1651,20 +1651,14 @@ pub fn health(conn: &Connection, ctx: &Ctx, w: Window) -> Result<Value, String> 
     }
     // Signatures by Order and outcome.
     let mut sigs: BTreeMap<String, BTreeMap<String, Vec<u32>>> = BTreeMap::new();
-    {
-        let mut st = conn
-            .prepare("SELECT ts_ms, context, outcome FROM tx_attempts WHERE ts_ms >= ?1 AND ts_ms < ?2 AND outcome != 'skipped'")
-            .map_err(|e| e.to_string())?;
-        let rows = st
-            .query_map(rusqlite::params![from, to], |r| Ok((r.get::<_, f64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))
-            .map_err(|e| e.to_string())?;
-        for r in rows {
-            let (ts, ctxs, outcome) = r.map_err(|e| e.to_string())?;
-            let Some(i) = grid.bin_of(ts) else { continue };
-            let who = crate::mcp::feed::order_of(&ctxs).unwrap_or_else(|| crate::mcp::feed::actor_of(&ctxs, None).0.as_str().to_string());
-            let out = if outcome == "success" { "signed".to_string() } else { "refused".to_string() };
-            sigs.entry(who).or_default().entry(out).or_insert_with(|| vec![0; grid.n])[i] += 1;
-        }
+    for a in crate::mcp::signed::walk(conn, from, to)? {
+        let Some(i) = grid.bin_of(a.ts_ms) else { continue };
+        let who = match crate::mcp::order_book::def(a.lane) {
+            Some(o) => o.name.to_string(),
+            None => a.lane.to_ascii_uppercase(),
+        };
+        let out = if a.ok { "signed" } else { "refused" }.to_string();
+        sigs.entry(who).or_default().entry(out).or_insert_with(|| vec![0; grid.n])[i] += 1;
     }
     // Proofs by task.
     let mut proofs: BTreeMap<String, Vec<u32>> = BTreeMap::new();

@@ -18,7 +18,7 @@ use serde_json::{json, Value};
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 pub const CONSOLE_LABEL: &str = "console";
-pub const CONSOLE_WORKSPACES: &[&str] = &["command","armada","war","energy","assets","you","guild","comms","lab","cluster","spectator","settings"];
+pub const CONSOLE_WORKSPACES: &[&str] = &["command","armada","war","energy","assets","you","guild","comms","lab","cluster","spectator","metrics","settings"];
 /// Rooms the Console no longer has. A route into one, a window of one
 /// remembered from an older version, or a saved layout that placed one opens
 /// the Console at its default room instead.
@@ -290,6 +290,15 @@ pub fn console_root(route: &str) -> &str {
     CONSOLE_ALIASES.iter().find(|(alias, _)| *alias == root).map_or(root, |(_, room)| room)
 }
 
+/// Whose signatures System ▸ Signed can show: an Order's, or one of its own rows.
+fn signed_lane(lane: &str) -> bool {
+    matches!(lane, "waiting" | "you" | "failed" | "agent" | "other") || super::order_book::def(lane).is_some()
+}
+
+fn sound_cue(cue: &str) -> bool {
+    decoded_console_segment(cue, 96).is_some_and(|bytes| bytes.iter().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._:-".contains(b)))
+}
+
 /// The routes of the rebuilt Console (console/shell.js and room-*.js). Fixed
 /// words, object ids by kind, and encodeURIComponent segments only.
 fn desktop_route(route: &str) -> bool {
@@ -311,6 +320,10 @@ fn desktop_route(route: &str) -> bool {
     };
     let room = |s: &str| encoded_matrix_segment(s, 1024);
     // Typed text (a player name, a saved chart): printable once decoded.
+    let providers = |list: &str| {
+        let ids: Vec<&str> = list.split("%2C").collect();
+        ids.len() <= 8 && ids.iter().all(|provider| id(provider, "10"))
+    };
     let text = |s: &str, max: usize| s.len() <= max * 3 && decoded_console_segment(s, max).and_then(|bytes| String::from_utf8(bytes).ok())
         .is_some_and(|t| !t.trim().is_empty() && !t.chars().any(char::is_control));
     match parts.as_slice() {
@@ -422,7 +435,7 @@ fn desktop_route(route: &str) -> bool {
                 ("members", ["raid-unread" | "admit" | "invite" | "ranks" | "rank"]) => true,
                 ("members", ["station", station]) => id(station, "4"),
                 ("members", ["player" | "admit" | "invite", player]) => id(player, "1"),
-                // Who may do what (console/access.js): the guild's bars, its stations, who holds one by name.
+                // Who may do what (console/rooms/rights.js): the guild's bars, its stations, who holds one by name.
                 ("access", ["stations" | "names" | "give"]) => true,
                 ("access", ["right", right]) => super::access::GUILD.iter().any(|x| x.key == *right),
                 ("access", ["player", player]) | ("access", ["give", player]) => id(player, "1"),
@@ -446,16 +459,18 @@ fn desktop_route(route: &str) -> bool {
                 _ => false,
             }
         }
+        // Metrics (console/rooms/metrics*.js). Telemetry under `lab` is what it was called before; the Console forwards those.
+        ["metrics"] | ["metrics", "funnel" | "fix" | "first" | "playing" | "staying" | "quiet" | "trends" | "data"] => true,
+        ["metrics", "first", part] => matches!(*part, "signup" | "training" | "after"),
+        ["metrics", "quiet", player] => id(player, "1"),
+        ["metrics", "fix" | "trends", what] => !what.is_empty() && what.len() <= 24 && what.bytes().all(|b| b.is_ascii_lowercase() || b == b'-'),
         ["lab", rest @ ..] => match rest {
             ["stats" | "telemetry" | "grass" | "history" | "record" | "dossier"]
             | ["stats", "galaxy" | "economy" | "engine" | "best" | "charts" | "contest"]
             | ["telemetry", "join" | "learn" | "stay" | "leaving" | "data"] | ["telemetry", "data", "history"]
             | ["grass", "watches"] | ["history", "me" | "armada" | "guild" | "acts" | "raid" | "hour"] | ["record", "hulls" | "versus"] => true,
             ["stats", "charts", "saved", chart] => text(chart, 480),
-            ["stats", "charts", "providers", list] => {
-                let ids: Vec<&str> = list.split("%2C").collect();
-                ids.len() <= 8 && ids.iter().all(|provider| id(provider, "10"))
-            }
+            ["stats", "charts", "providers", list] => providers(list),
             ["history", "raid", planet] => id(planet, "2"),
             // The dossier: one page per object (console/dossier.js); a player's has three more views.
             ["dossier", subject] => object(subject),
@@ -479,11 +494,18 @@ fn desktop_route(route: &str) -> bool {
             _ => false,
         },
         ["settings", rest @ ..] => match rest {
-            ["status" | "settings" | "sound" | "accounts"] | ["status", "signing" | "agents"]
+            ["health" | "signed" | "devices" | "settings" | "signals"] | ["devices", "add"]
+            | ["settings", "alerts" | "sound" | "screen" | "game" | "menubar" | "windows" | "prices" | "switches" | "agents" | "app"]
+            | ["signals", "raid" | "ore" | "build" | "fleet" | "power" | "moved" | "charts"] => true,
+            ["signed", lane] => signed_lane(lane),
+            ["signed", lane, record] => signed_lane(lane) && record.len() <= 20 && !record.is_empty() && record.bytes().all(|b| b.is_ascii_digit()),
+            ["signals", "charts", rest @ ..] => match rest { ["saved", chart] => text(chart, 480), ["providers", list] => providers(list), _ => false },
+            ["settings", "sound", "cue", cue] => sound_cue(cue),
+            // The rooms before these: each still opens, on the screen that took its place.
+            ["status" | "sound" | "accounts"] | ["status", "signing" | "agents"]
             | ["settings", "routes" | "engine" | "prices" | "windows" | "automation" | "strip" | "menubar" | "text"]
             | ["settings", "text", "small" | "medium" | "large" | "xlarge"] => true,
-            ["sound", "cue", cue] => decoded_console_segment(cue, 96).is_some_and(|bytes| bytes.iter().all(|b|
-                b.is_ascii_lowercase() || b.is_ascii_digit() || b"._:-".contains(b))),
+            ["sound", "cue", cue] => sound_cue(cue),
             _ => false,
         },
         ["sim"] | ["sim", "challenges" | "record"] | ["sim", "challenges", "finished" | "stale" | "new"] => true,
@@ -1155,6 +1177,13 @@ mod tests {
     }
 
     #[test]
+    fn metrics_routes_are_fixed_views_and_one_player() {
+        accepts(&["metrics", "metrics/funnel", "metrics/fix", "metrics/fix/ev-raided", "metrics/first", "metrics/first/training", "metrics/playing", "metrics/staying",
+            "metrics/quiet", "metrics/quiet/1-61", "metrics/trends/week", "metrics/data"]);
+        refuses(&["metrics/other", "metrics/first/other", "metrics/quiet/2-61", "metrics/funnel/x", "metrics/fix/A%20b", "metrics/trends/week/x"]);
+    }
+
+    #[test]
     fn intel_room_routes_are_fixed_views_and_exact_subjects() {
         accepts(&["lab/stats", "lab/stats/galaxy", "lab/stats/economy", "lab/stats/engine", "lab/stats/best", "lab/stats/charts",
             "lab/stats/charts/saved/Ore%20by%20day", "lab/stats/charts/providers/10-4", "lab/stats/charts/providers/10-4%2C10-9",
@@ -1185,7 +1214,13 @@ mod tests {
             "cluster/engine", "settings/status", "settings/status/signing", "settings/status/agents",
             "settings/settings", "settings/settings/routes", "settings/settings/engine", "settings/settings/prices",
             "settings/settings/windows", "settings/settings/automation", "settings/settings/strip", "settings/sound",
-            "settings/sound/cue/raid.incoming", "settings/sound/cue/ui%3Aclick-2", "settings/accounts"]);
+            "settings/sound/cue/raid.incoming", "settings/sound/cue/ui%3Aclick-2", "settings/accounts",
+            "settings/health", "settings/signed", "settings/signed/failed", "settings/signed/harvest/4120", "settings/devices", "settings/devices/add",
+            "settings/settings/alerts", "settings/settings/sound/cue/raid.incoming", "settings/settings/screen", "settings/settings/app",
+            "settings/signals", "settings/signals/raid", "settings/signals/charts", "settings/signals/charts/saved/Ore%20by%20day",
+            "settings/signals/charts/providers/10-4%2C10-9"]);
+        refuses(&["settings/signed/nobody", "settings/signed/harvest/a1", "settings/signed/harvest/4120/x", "settings/devices/other",
+            "settings/settings/sound/cue/Raid", "settings/signals/other", "settings/signals/charts/providers/11-4", "settings/signals/charts/saved"]);
         refuses(&["cluster/queue/task",
             "cluster/queue/task/%0A", "cluster/queue/task/a/b", "cluster/queue/other", "cluster/cluster/grants/extra",
             "cluster/cluster/links/%00", "cluster/engine/extra", "settings/status/other", "settings/status/updates", "settings/settings/other",
@@ -1367,9 +1402,11 @@ mod tests {
             "energy/power", "energy/outlook", "energy/allocations", "energy/grid", "energy/offers", "energy/vault",
             "guild", "guild/command", "guild/members", "guild/access", "guild/token", "guild/token/send", "guild/diplomacy", "guild/inbox",
             "cluster", "cluster/proofs", "cluster/gpu", "cluster/running", "cluster/running/proof/5-31", "cluster/cluster", "cluster/queue", "cluster/engine",
+            "metrics", "metrics/funnel", "metrics/fix", "metrics/first", "metrics/playing", "metrics/staying", "metrics/quiet", "metrics/trends", "metrics/data",
             "lab", "lab/stats", "lab/telemetry", "lab/grass", "lab/history", "lab/dossier", "lab/record", "lab/record/hulls", "lab/record/versus",
             "sim", "sim/challenges", "sim/record",
-            "settings", "settings/status", "settings/settings", "settings/sound", "settings/accounts",
+            "settings", "settings/health", "settings/signed", "settings/devices", "settings/settings", "settings/signals",
+            "settings/signals/charts", "settings/settings/sound", "settings/settings/alerts", "settings/settings/screen", "settings/settings/agents",
             "comms", "comms/inbox", "comms/people", "comms/search", "comms/identity", "comms/inbox/new",
             "map/2-223", "map/9-88",
             "lab/dossier/0-12", "lab/dossier/1-61", "lab/dossier/2-223", "lab/dossier/3-2", "lab/dossier/4-17",

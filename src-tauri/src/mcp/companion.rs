@@ -453,7 +453,7 @@ pub fn companion_open(app: tauri::AppHandle, what: String) -> Result<Value, Stri
             crate::mcp::command_windows::open_console_window(app.clone(), None)?;
         }
         "health" => {
-            crate::mcp::command_windows::open_console_workspace(app.clone(), "settings/status".into())?;
+            crate::mcp::command_windows::open_console_workspace(app.clone(), "settings/health".into())?;
         }
         // The Crew and Bounty cards became the Cluster appliance.
         "crew" | "crewpay" | "cluster" => {
@@ -655,7 +655,7 @@ fn tray_pick(app: &tauri::AppHandle, id: &str) {
             let _ = crate::mcp::command_windows::open_console_window(app.clone(), None);
         }
         Pick::Health => {
-            let _ = crate::mcp::command_windows::open_console_window(app.clone(), Some("settings/status".into()));
+            let _ = crate::mcp::command_windows::open_console_window(app.clone(), Some("settings/health".into()));
         }
         Pick::Route(route) => {
             let _ = crate::mcp::command_windows::open_console_window(app.clone(), Some(route));

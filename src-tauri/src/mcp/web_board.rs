@@ -587,6 +587,12 @@ async fn board_invoke(
             (Some(start),Some(end),Some(inclusive),Some(issues)) => from_result(crate::mcp::telemetry::terminal_interval_attempts(start,end,inclusive,issues,s("before_id")).await),
             _ => err_json("Health interval required.".into()),
         },
+        "system_signed_day" => from_result(crate::mcp::signed::system_signed_day().await),
+        "system_signed_rows" => match s("lane") {
+            Some(lane) => from_result(crate::mcp::signed::system_signed_rows(lane, body["from_ms"].as_f64(), body["to_ms"].as_f64(), s("before_id"), s("at_id"), s("like_id")).await),
+            None => err_json("Name whose signatures to read.".into()),
+        },
+        "system_told" => from_result(crate::mcp::told::system_told(body["hours"].as_f64()).await),
         "terminal_attempt_followups" => from_result(crate::mcp::telemetry::terminal_attempt_followups(
             s("record_id").unwrap_or_default(), body["recorded_ms"].as_f64().unwrap_or_default(), s("after_id"),
         ).await),
@@ -1271,6 +1277,11 @@ async fn board_invoke(
             )
             .await,
         ),
+        // The Metrics room: everyone, and one person's last events.
+        "metrics_people" => from_result(
+            crate::mcp::onboarding::metrics::metrics_people(body.get("tests").and_then(|v| v.as_bool()), body.get("fresh").and_then(|v| v.as_bool())).await,
+        ),
+        "metrics_person" => from_result(crate::mcp::onboarding::metrics::metrics_person(s("id").unwrap_or_default()).await),
         // The Energy card: a read, the share write, the keep-powered switch.
         "terminal_energy" => from_result(
             crate::mcp::energy_card::terminal_energy(body.get("fresh").and_then(|v| v.as_bool())).await,
@@ -2125,6 +2136,7 @@ mod route_tests {
     /// and writes the Command panels lean on.
     const COMMAND_ROUTED: &[&str] = &[
         "terminal_achievements", "terminal_tx_receipt", "terminal_attempt_followups", "terminal_interval_attempts",
+        "system_signed_day", "system_signed_rows", "system_told", "metrics_people", "metrics_person",
         "terminal_fleet_move", "terminal_fleet_where", "terminal_player_explore", "console_replicant_signup",
         "matrix_connect", "matrix_disconnect",
         "crew_list", "crew_stop", "crew_settle", "crew_reward_edit",

@@ -441,7 +441,11 @@
         if (cmd && !cmd.destroyed && cmd.online === false && plan && plan.pick.length && plan.need > 0) {
           const names = new Map(); for (const u of plan.pick) { const k = u.type_name || 'Struct'; names.set(k, (names.get(k) || 0) + 1); }
           const what = [...names].map(([k, c]) => (c > 1 ? c + ' ' + k + 's' : k)).join(', '), short = plan.freed < plan.need, ids = plan.pick.map(u => u.id), sent = cutting.get(planet), same = sent && ids.some(id => sent.ids.has(id));
-          out.push(same ? [sent.done ? 'SENT' : 'SIGNING', what + ' off', '', null, ids.join()] : ['POWER OFF ' + ids.length, what + (short ? '. Not yet enough for your Command Ship' : ' off, then your Command Ship can come back'), short ? '' : 'primary', () => powerOff(planet, ids), ids.join()]);
+          const stops = [/extractor/i.test(what) ? 'mining' : '', /refinery/i.test(what) ? 'refining' : ''].filter(Boolean).join(' and '), sure = cut && cut.key === planet + ids.join();
+          out.push(same ? [sent.done ? 'SENT' : 'SIGNING', what + ' off', '', null, ids.join()] : [(sure ? 'YES, TURN OFF ' : 'POWER OFF ') + ids.length, sure ? (stops ? 'Stops ' + stops + ' there until they are back on' : 'They stay off until you turn them on') : what + (short ? '. Not yet enough for your Command Ship' : ' off, then your Command Ship can come back'), sure ? 'destructive' : short ? '' : 'primary', () => {
+            if (cut && cut.key === planet + ids.join()) { if (Date.now() - cut.at < 400) return; cut = null; return powerOff(planet, ids); }
+            const c = cut = { key: planet + ids.join(), at: Date.now() }; keys.acts = ''; paintActs(); setTimeout(() => { if (cut === c) { cut = null; if (ctx.alive()) { keys.acts = ''; paintActs(); } } }, 6000);
+          }, ids.join() + (sure ? '!' : '')]);
         }
         else if (cmd && !cmd.destroyed && cmd.online === false) out.push(['COMMAND SHIP ON', 'Shuts the planet again', 'primary', () => A.powerOn(fake, snap, cmd)]);
         else if (cmd && !cmd.destroyed && !guard && A.guard) out.push(['GUARD IT', 'A ship takes the next hits', 'primary', () => A.guard(fake, snap, cmd)]);
@@ -458,6 +462,7 @@
     }
     /* Several structs off in one act: once pressed it goes, once, whichever fight is on show when it lands. What was
        switched off is held until the planet's reading has had time to say so. */
+    let cut = null;
     async function powerOff(planet, ids) {
       if (cutting.has(planet)) return;
       const mine = turn, c = { ids: new Set(ids), done: false }, tell = node => { if (ctx.alive() && mine === turn) stat.replaceChildren(node); };

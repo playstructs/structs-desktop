@@ -107,13 +107,6 @@
     return a;
   }
   const guildsOn = s => (s.guilds || []).filter(g => g && g.id);
-  function guildCell(s) {
-    const box = K.el('span', 'en-st'), entry = s.entry_of || [], on = guildsOn(s);
-    if (entry.length) box.append(K.L('ENTRY', 'primary'), guild(entry[0]), ...(entry.length > 1 ? [K.L('+' + (entry.length - 1), 'hint')] : []));
-    else if (on.length) box.append(guild(on[0]), ...((s.guild_count || on.length) > 1 ? [K.L('+' + ((s.guild_count || on.length) - 1), 'hint')] : []));
-    else return '—';
-    return box;
-  }
   function ownerNode(s, me) {
     if (!s.owner) return K.L('—', 'hint');
     if (s.owner === me) return K.L('YOU');
@@ -124,14 +117,6 @@
     if (!known(s.usable_total_mw) || !Number(s.usable_total_mw)) return null;
     if (!known(s.drawn_mw) || (known(s.players_read) && s.players_read < s.connections)) return null;
     return Math.min(100, ((Number(s.drawn_mw) + (Number(s.load_mw) || 0)) / Number(s.usable_total_mw)) * 100);
-  }
-  const pctNode = p => (p == null ? '—' : K.L(Math.round(p) + '%', p > 90 ? 'warning' : null));
-  function stationState(s) {
-    if (s.closing) return K.B('CLOSING', 'destructive');
-    if (!known(s.capacity_mw)) return K.B('UNREAD');
-    if (s.dark > 0) return K.B(s.dark >= s.connections ? 'OFF' : K.num(s.dark) + ' OFF', 'destructive');
-    const p = loadPct(s);
-    return p != null && p > 90 ? K.B('FULL', 'warning') : K.B('OK');
   }
   /* Where a guild lives: its entry, the stations it owns, and any other its members are on (the most of them first). */
   function ofGuild(rows, gid) {
@@ -230,12 +215,12 @@
       } });
   }
 
-  window.ConsoleGrid = { safe, sellable, said, nameOf, named, nameWords, stationTitle, stationWords, station: stationNode, guild, guildCell, ownerNode, stationState, loadPct, pctNode, ofGuild, amount, parsePower, pickField, panel, make };
+  window.ConsoleGrid = { safe, sellable, said, nameOf, named, nameWords, stationTitle, stationWords, station: stationNode, guild, loadPct, ofGuild, amount, parsePower, pickField, panel, make };
 
   /* ── The Energy area's screens ──────────────────────────────────────────── */
   function make(h) {
     const S = window.ConsoleServices, Shell = window.Shell;
-    const { head, two, flush, bad, kvw, follower, sign, who, door, holder, pages, soft, say, hasOffer } = h;
+    const { sign, say } = h;
     const KIND = { dynamic: 'DYNAMIC', static: 'STATIC', automated: 'AUTOMATED', providerAgreement: 'AGREEMENT' };
     const kindWord = k => KIND[k] || K.up(k || '—');
     const to2 = (a, b, t) => K.tight(W(a), K.L('→', 'hint'), W(b, t));
@@ -869,14 +854,6 @@
     if (st && known(st.usable_mw)) return st.closing ? 0 : Number(st.usable_mw);
     return st && known(st.capacity_mw) && known(st.load_mw) ? (st.closing ? 0 : EnergyMath.usable(st.capacity_mw, st.load_mw)) : null;
   }
-  function pick(options, value, change) {
-    const row = K.tight();
-    const paint = () => {
-      row.replaceChildren(...options.map(([id, label]) => K.chip(K.up(label), id === value, () => { value = id; paint(); change(id); })));
-    };
-    paint();
-    return row;
-  }
   /* A preview that follows a form: the last answer wins, a stale one is dropped. */
   function follower(ctx, slot, read, draw) {
     let seq = 0, timer = null;
@@ -995,17 +972,9 @@
     ['capacity_min', 'capacity_max', 'duration_min', 'duration_max'].every(k => Number.isSafeInteger(p.provider[k])) && p.provider.capacity_min <= p.provider.capacity_max && p.provider.duration_min <= p.provider.duration_max;
   /* Who sells: the name, or for a player with no name the guild tag and the id. */
   const ownerName = p => { const o = p.owner || {}; if (!o.id) return K.up(o.name || p.id); const n = nameWords(o.id, o.name); return n !== K.up(o.id) ? n : (o.tag ? '[' + o.tag + '] ' : '') + o.id; };
-  /* Alpha per KW per day runs from thousandths to tens of thousands: three figures, each with its mark. */
-  const perDay = (v, t) => (!known(v) ? K.L('—') : G(Number(v) < 100 ? Number(Number(v).toPrecision(3)) : Math.round(Number(v)), t, false));
   /* R10E: a rental never lands on the station that sells it (the chain refuses, source_destination_match, after
      the rent is paid). With nowhere else to land, RENT is shut and the fix is to connect elsewhere. */
   const NOT_SELLERS = ' · NOT THE SELLER\'S';
-  function agreementState(a, height, blockSecs) {
-    if (a.active) return a.blocks_remaining * (blockSecs || 0) < 3600 ? K.B('ENDING', 'warning') : K.B('ACTIVE');
-    if (known(height) && height > 0 && a.start_block > height) return K.B('SCHEDULED');
-    if (known(height) && height > 0 && a.end_block < height) return K.B('ENDED', 'destructive');
-    return K.B('UNREAD');
-  }
 
   /* ── Offers ───────────────────────────────────────────────────────────── */
   const ACCESS = { openMarket: ['OPEN', 'default'], guildMarket: ['GUILD ONLY', 'default'], closedMarket: ['CLOSED', 'warning'] };
@@ -1390,17 +1359,17 @@
     const c = M.commission(d);
     const toRow = movePicks ? K.col(...movePicks) : null;
     run(true);
-    const title = { infuse: 'INFUSE ', defuse: 'DEFUSE FROM ', migrate: 'MOVE FROM ' }[op] + 'REACTOR ' + rshort(r);
+    const title = { infuse: 'INFUSE ', defuse: 'TAKE BACK FROM ', migrate: 'MOVE FROM ' }[op] + 'REACTOR ' + rshort(r);
     const chips = op === 'infuse' ? K.chips(K.chip('MAX ' + K.num(most), false, () => setA(most)), K.chip('HALF', false, () => setA(Math.floor(most / 2))))
       : op === 'migrate' ? K.chips(K.chip('HALF · ' + K.num(Math.floor(all / 2)), false, () => setA(Math.floor(all / 2))), K.chip('ALL · ' + K.num(all), false, () => setA(all)))
         : K.chips(K.chip('ALL OF IT', false, () => setA(all)), K.chip('HALF', false, () => setA(Math.floor(all / 2))));
-    return settled(ctx, { title, verb: { infuse: 'INFUSE', defuse: 'DEFUSE', migrate: 'MOVE IT' }[op], tone: op === 'defuse' ? 'destructive' : null, w: op === 'migrate' ? 440 : 400, why: () => (p ? null : amount > 0 ? true : 'Say how much'),
+    return settled(ctx, { title, verb: { infuse: 'INFUSE', defuse: 'TAKE BACK', migrate: 'MOVE IT' }[op], tone: op === 'defuse' ? 'destructive' : null, w: op === 'migrate' ? 440 : 400, why: () => (p ? null : amount > 0 ? true : 'Say how much'),
       rows: [[op === 'migrate' ? 'HOW MUCH' : op === 'defuse' ? 'TAKE BACK' : 'ALPHA', K.col(f, chips)],
         op === 'migrate' ? ['WHICH REACTOR' + (c != null ? ' · ALL ' + pct(c) : ''), toRow] : null, ['', live], ['', status]].filter(Boolean),
       sign: async () => {
         if (!p) throw Error('Nothing to sign yet.');
         const res = await S.changeInfusion({ ...plan(), preview: p });
-        return { message: { infuse: 'INFUSED', defuse: 'DEFUSE SENT', migrate: 'MOVE SENT' }[op] + (res && res.tx && res.tx !== '(pending)' ? '' : ' · PENDING') };
+        return { message: { infuse: 'INFUSED', defuse: 'ON ITS WAY BACK', migrate: 'MOVE SENT' }[op] + (res && res.tx && res.tx !== '(pending)' ? '' : ' · PENDING') };
       } });
   }
   /* KEEP IT IN: a defusion under way goes back in at once (ReactorCancelDefusion). The chain refuses it while the reactor
@@ -1526,30 +1495,6 @@
     if (!a) return null;
     return a.done_by != null ? 'ANSWERED' + (a.done_by_name ? ' BY ' + K.up(a.done_by_name) : '') + ' · ' + K.ago(a.done_at_ms) + ' AGO' : 'ASKED · ' + K.ago(a.at_ms) + ' AGO';
   }
-  /* B2: SWEEP ALPHA in place, over the market: the Sweep Order's own settings and its dry run (what Assets ▸ Sweep reads),
-     the Alpha that comes and from how many replicants, signed here (mcp_mass_action sweep_alpha). */
-  function sweepTicket(ctx) {
-    const ready = K.col(K.loading('READING THE SWEEP')), from = K.col(), keep = K.col();
-    let plan = null;
-    (async () => {
-      try {
-        const acct = await S.accountContext(), set = await S.orderSettings('sweep');
-        const args = { to_owner_id: acct.player_id, keep_reserve: set.keep_reserve_alpha, min_send: set.min_send_alpha, min_charge: set.min_charge, include_bait: set.include_bait === true };
-        const dry = await S.sweepPreview(null, args), entries = (dry && dry.entries) || [], skipped = (dry && dry.skipped) || [];
-        plan = entries.length ? { args, entries } : null;
-        K.put(ready, entries.length ? G(dry.total_alpha, 'primary', false) : K.L('NOTHING TO SWEEP', 'warning'));
-        K.put(from, K.L(K.num(entries.length) + ' OF ' + K.num(entries.length + skipped.length) + ' REPLICANTS'));
-        K.put(keep, K.tight(G(args.keep_reserve, null, false), K.L('EACH', 'hint')));
-      } catch (err) { K.put(ready, K.failed(err)); }
-    })();
-    return settled(ctx, { title: 'SWEEP ALPHA', verb: 'SWEEP', w: 340,
-      rows: [['READY', ready], ['FROM', from], ['KEEPS BACK', keep], ['TO', 'YOU']],
-      sign: async () => {
-        if (!plan) throw Error('Nothing to sweep.');
-        const r = await S.sweepNow(null, plan.args, plan.entries);
-        return { message: 'SWEEPING ' + (r && r.accepted != null ? r.accepted : plan.entries.length) + (r && r.skipped_stale ? ' · ' + r.skipped_stale + ' STALE' : '') };
-      } });
-  }
   async function askGuild(ctx, need) {
     let pv;
     try { pv = await S.powerAskPreview(); } catch (err) { return Shell.ticket({ title: 'ASK THE GUILD FOR POWER', rows: [], refused: say(err) }); }
@@ -1588,8 +1533,8 @@
     /* The offer you sell this station's power under, if you do. */
     hasOffer: (e, id) => (e && e.selling && e.selling.substation_id === id ? e.selling.provider_id : null) }));
 
-  window.EnergyActs = { get grid() { return Grid(); }, ws, W, A, G, coin, coins, rateOf, stepWords, evenRate, denomName, isAlpha, lasts, blocks, say, soft, known, few, isId, dec, plain,
-    who, nameWords, follower, field, settled, stationLeft, stationRows, role, askOf, rentable, ownerName, perDay, shut, agreementState, ACCESS, POLICY, POLICY_WORDS, endedAgo, offerLeft, offerState,
-    providerAct, limitsTicket, accessTicket, rentTicket, withTerms, extendTicket, rentalPowerTicket, rentalCloseTicket, reactorTicket, keepInTicket, offerForm, askGuild, askWords, askOf_, sweepTicket,
-    reactorsNow, choiceWords, spreadOf, topGen, rshort, primaryOf, providerRecord, frac };
+  window.EnergyActs = { get grid() { return Grid(); }, ws, W, A, G, coin, coins, rateOf, stepWords, denomName, isAlpha, lasts, blocks, say, soft, known, few, isId, plain,
+    who, nameWords, field, settled, role, askOf, rentable, ownerName, shut, ACCESS, POLICY, endedAgo, offerLeft, offerState,
+    providerAct, limitsTicket, accessTicket, rentTicket, extendTicket, rentalPowerTicket, rentalCloseTicket, reactorTicket, keepInTicket, offerForm, askGuild, askWords,
+ spreadOf, rshort, primaryOf, providerRecord, frac };
 })();

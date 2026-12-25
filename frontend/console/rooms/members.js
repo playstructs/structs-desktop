@@ -65,7 +65,7 @@
       const by = new Map(); for (const m of out) { const id = STN.test(m.substation_id || '') ? m.substation_id : ''; by.set(id, (by.get(id) || []).concat(m)); }
       const all = (r.data.stations.v && r.data.stations.v.stations) || [], G = window.ConsoleGrid, rows = [...by].sort((a, b) => b[1].length - a[1].length).slice(0, lap() ? 2 : 3), box = el('div', 'gl-darks');
       for (const [id, list_] of rows) {
-        const s = all.find(z => z.id === id), a = at(door('gl-dark', id || 'No station', id ? go(base + '/station/' + id) : () => { st.f = 'dark'; list(); }), 'dark' + id), w = el('span', 'fr-words'), faces = el('span', 'gl-faces'); for (const m of list_.slice(0, 4)) faces.append(C.pface(m.player_id, 24));
+        const s = all.find(z => z.id === id), a = at(door('gl-dark', id || 'No station', id ? go(base + '/station/' + id) : () => { st.f = 'dark'; list(); }), 'dark' + id), w = el('span', 'fr-words'), faces = K.ic(id ? 'cmd-post' : 'member', 'md', 'text-hint');
         w.append(cut(K.L(id ? up((s && G.stationTitle(s)) || id) : 'ON NO STATION')), small(n0(list_.length) + ' dark', 'destructive')); a.append(faces, w); const row = el('div', 'gl-call'); row.append(a, id ? at(button('SEND POWER', 'secondary', go('#energy/capacity/give/' + id)), 'send' + id) : button('PICK THEM', 'secondary', () => { st.f = 'dark'; st.page = 0; list(); })); box.append(row);
       }
       need.replaceChildren(C.headline('WITHOUT POWER', many(out.length, 'member')), box); P.learn(out.slice(0, 12).map(m => m.player_id), () => { sig.need = ''; if (ctx.alive()) dark(); });
@@ -77,7 +77,7 @@
       if (st.picked.size) return picks(o);
       if (mode) return form(o);
       const w = r.data.waiting, k = ['ways', r.data.over.at, w.at, r.data.invites.at].join('|'); if (k === sig.side) return; sig.side = k;
-      const inv = A.can(o, 'invite'), px = A.can(o, 'join_proxy'), asks = w.v && w.v.requests ? w.v.requests.length : null, sent = r.data.invites.v && r.data.invites.v.invites ? r.data.invites.v.invites.length : null, may = o.me && (o.me.member || o.founder);
+      const inv = A.can(o, 'invite'), px = A.can(o, 'join_proxy'), asks = w.v && w.v.requests ? w.v.requests.length : null, told = r.data.invites.v && r.data.invites.v.invites, sent = told ? told.length + ((w.v && w.v.invites) || []).filter(q => !told.some(t => t.to === q.player_id)).length : null, may = o.me && (o.me.member || o.founder);
       side.replaceChildren(C.headline('MEMBERS'),
         C.way('invite', 'member', 'INVITE', inv.ok || px.ok ? 'By name, id or code' : low(inv.why), go(base + '/invite'), !(inv.ok || px.ok)),
         C.way('admit', 'incoming', 'AT THE DOOR', asks === null ? (w.err ? 'Not read' : null) : asks ? many(asks, 'person', 'people') + ' asking to join' : 'Nobody waiting', go(base + '/admit'), !may, asks ? 'warning' : null),
@@ -105,7 +105,7 @@
         if ((v.rights || []).length) w.append(small(low(I.mayWords(v.rights)), 'primary')); if (v.state === 'stuck') { w.append(small(v.error || 'Not let in', 'destructive')); b.append(button('RETRY', 'primary', () => { S.inviteAdmit(o.guild_id, { id: v.id }).then(reload, e => { if (ctx.alive()) w.append(small(X.err(e), 'destructive')); }); })); }
         b.append(button('WITHDRAW', 'secondary', () => A.confirm(ctx, { title: 'Withdraw invitation', verb: 'WITHDRAW', tone: 'destructive', rows: [['GUILD', A.guildLine(o.guild_id)], ['PLAYER', I.withId(v.to, v.to_name)], ['RANK', String(v.rank)]], sign: async () => { await S.inviteWithdraw(v.id); return { message: 'WITHDRAWN' }; } }))); w.append(b); box.append(w);
       }
-      for (const v of bare) { const w = el('div', 'gl-inv'), slot = K.col(), b = button('WITHDRAW', 'secondary', () => A.guildAct(ctx, slot, { g: o, action: 'invite_revoke', args: { player: v.player_id }, title: 'Withdraw invitation', verb: 'WITHDRAW', tone: 'destructive' })); if (!pull.ok) { K.disable(b, true); b.title = low(pull.why); } w.append(cut(K.L(up(Shell.named(v.name, v.player_id)))), small('Invited on chain', 'hint'), b, slot); box.append(w); }
+      for (const v of bare) { const w = el('div', 'gl-inv'), slot = K.col(), b = button('WITHDRAW', 'secondary', () => A.guildAct(ctx, slot, { g: o, action: 'invite_revoke', args: { player: v.player_id }, who: v.name, title: 'Withdraw invitation', verb: 'WITHDRAW', tone: 'destructive' })); if (!pull.ok) { K.disable(b, true); b.title = low(pull.why); } w.append(cut(K.L(up(Shell.named(v.name, v.player_id)))), small('Invited on chain', 'hint'), b, slot); box.append(w); }
       if (!list_.length && !bare.length && !d.invites.e) box.append(K.empty('NONE OPEN'), button('INVITE', 'primary', go(base + '/invite')));
     }
     /* The picked: what one rank would give or take, then one ticket for all of them. */

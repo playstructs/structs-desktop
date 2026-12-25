@@ -100,8 +100,6 @@
   const head = (label, hash, title, ...more) => K.row(K.back(label, hash), K.L(K.up(title)), ...more);
   const hash = (...parts) => '#cluster/' + parts.map(encodeURIComponent).join('/');
   const messages = () => K.door('', null, () => Shell.talk(), 'Cluster messages');
-  const base = id => String(id || '').split(':')[0];
-  const active = t => ['running', 'waiting', 'starting'].includes(t.status);
   const ORDER = o => (!o ? ['—'] : o.state === 'blocked' ? ['BLOCKED' + (o.blocked_by ? ' BY ' + K.up(o.blocked_by) : ''), 'warning'] : [K.up(o.state || '—'), o.state === 'running' ? 'primary' : 'hint']);
   const AUTH = { owner: 'OWNER', granted: 'GRANTED', guild_rank: 'GUILD RANK', denied: 'NO' };
 

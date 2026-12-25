@@ -31,10 +31,19 @@ const last = (w, c) => calls(w, c).at(-1);
 {
   const w = await at('#war/fights', 24, 'onus'), S = w.ConsoleServices, asked = []; let signed = 0;
   S.structsPowerOffPreview = async ids => { asked.push(ids); await settle(w, 200); return { ok: true, sign: async () => { signed++; await settle(w, 300); } }; };
-  const b = btn(w, 'POWER OFF 3'); b.click(); b.click(); await settle(w, 60);
-  check('two quick presses are one: it says SIGNING until it is done', asked.length === 1 && asked[0].length === 3 && off(btn(w, 'SIGNING')) && !btn(w, /^POWER OFF/), say($(w, '.wr-acts')));
+  btn(w, 'POWER OFF 3').click(); { const b = btn(w, 'YES, TURN OFF 3'); check('it asks once more, saying what stops', !!b && /Stops mining/.test(say($(w, '.wr-acts'))), say($(w, '.wr-acts'))); b.click(); await settle(w, 40); check('…and a double press is not a yes', !asked.length); }
+  await settle(w, 420); { const b = btn(w, 'YES, TURN OFF 3'); b.click(); b.click(); await settle(w, 60); }
+  check('two quick presses are one: it says SIGNING until it is done', asked.length === 1 && asked[0].length === 3 && off(btn(w, 'SIGNING')) && !btn(w, /^(POWER OFF|YES)/), say($(w, '.wr-acts')));
   $$(w, '.wr-others .wr-row')[0].click(); await settle(w, 900);
   check('…another fight opened meanwhile does not stop it, and says nothing of it', signed === 1 && !/POWERED OFF/.test(text(w)), text(w));
+  w.close();
+}
+
+/* ── Their page, opened over the fight ── */
+{
+  const w = await at('#war/fights', 24, 'onus'), bar = () => say($(w, '#fr-now')), before = bar();
+  w.location.hash = w.location.hash + '/@1-88'; await settle(w, 900);
+  check('on the fight the bar leaves the raid to the page; on a player\'s page over it the raid is back in the bar', !/RAID ON US/.test(before) && /RAID ON US/.test(bar()), before + ' then ' + bar());
   w.close();
 }
 

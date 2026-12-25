@@ -8,7 +8,7 @@
 (function () {
   'use strict';
   const K = window.Kit, Shell = window.Shell, Paint = window.ConsolePaint, P = window.ConsoleParts, X = window.ConsoleEnergy, A = window.GuildActs, C = window.ConsoleGuild;
-  const { chunk, scr, panel, door } = P, { n0, small, many, low, lap, at, button, cut, num, grams, clamp } = X, el = K.el, DAY = 86400000;
+  const { chunk, scr, panel } = P, { small, many, low, lap, cut, num, grams, clamp } = X, el = K.el, DAY = 86400000;
   const TITLE = { mint: 'MINT', send: 'SEND', fund: 'PUT ALPHA IN', seize: 'SEIZE AND BURN', fees: 'FEES AND RANK SALES', buy: 'BUY', redeem: 'REDEEM', convert: 'CONVERT' }, ACTS = Object.keys(TITLE);
   const day = t => new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }), settled = (r, k) => ({ v: r.data[k].v, e: r.data[k].err ? Error(r.data[k].err) : null });
 

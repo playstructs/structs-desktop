@@ -9,7 +9,7 @@
 (function () {
   'use strict';
   const K = window.Kit, S = window.ConsoleServices, Shell = window.Shell;
-  const PLAYER = /^1-\d{1,9}$/, PLANET = /^2-\d{1,9}$/, FLEET = /^9-\d{1,9}$/;
+  const PLAYER = /^1-\d{1,9}$/;
   const AMBITS = ['space', 'air', 'land', 'water'];
   const DONE = ['attackerDefeated', 'attackerRetreated', 'raidSuccessful', 'demilitarized'];
   const mem = { revs: 'all' };
@@ -32,12 +32,9 @@
     if (typeof v === 'object') return JSON.stringify(v);
     return String(v);
   }
-  const chip = (text, on, act, mod) => K.name(K.chip(text, on, act, mod), String(text).trim()), put = K.put, LN = K.LN;
-  const power = mw => LN(K.watts(mw));
+  const chip = (text, on, act, mod) => K.name(K.chip(text, on, act, mod), String(text).trim()), put = K.put;
   const head = (label, hash, title, ...rest) => K.row(K.back(label, hash), title && title.nodeType ? title : K.L(title), ...rest);
   const cut = (s, n) => { s = String(s == null ? '' : s); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
-  /* A name may be cut, and then carries all of itself as its title. */
-  function named(text, n, t) { const full = K.up(text), l = K.L(cut(full, n), t); if (full.length > n) l.title = full; return l; }
   /* The backend's sentences in this window's voice: capitals, an identifier in plain words, DECOY for the role
      the registry still files under its first name, no quotes, no arrows. */
   const voice = s => K.up(plain(s));
@@ -61,30 +58,13 @@
     r.append(val);
     return r;
   }
-  /* A planet by its name, whole: the name wraps instead of ending in an ellipsis; its id beside it where `room`.
-     `own` is a planet of one of ours shown beside that replicant: an unnamed one is its id there (the row already
-     says whose it is; "<CALLSIGN>'S PLANET" is on the title). */
-  function planet(ctx, id, room, own) {
-    if (!id) return '—';
-    if (!PLANET.test(id)) return mapLink(ctx, id);
-    if (own && !K.places.name(id)) {
-      const by = K.places.by(id), a = K.link(id, () => Shell.open(id));
-      a.classList.add('sx-place', 'ar-place'); a.dataset.planet = id; a.dataset.named = '';
-      a.title = by ? K.up(by) + ' · ' + id : id; a.setAttribute('aria-label', 'Open ' + (by ? by + ', planet ' : '') + id);
-      return a;
-    }
-    const n = K.place(id, null, { link: () => Shell.open(id), says: 'Open ', room: !!room });
-    n.classList.add('ar-place');
-    return n;
-  }
-  /* Names. One of ours from the roster (every read of it is kept), anyone else from their card (learn), a planet's
+  /* Names. One of ours from the roster (every read of it is kept), a planet's
      owner from the planet names the kit holds; '' when nothing knows. */
   const MINE = new Map();
   const fleet = fresh => S.armada(fresh).then(a => { for (const r of [a.primary, ...a.rows]) if (r && r.player_id) MINE.set(r.player_id, r.role === 'primary' ? 'YOU' : r.name || ''); return a; });
   function nameFor(id, hint, planetId) {
     if (hint && hint !== id) return hint;
     if (MINE.get(id)) return MINE.get(id);
-    const n = known(id); if (n) return n.name;
     const o = planetId && K.places.owner ? K.places.owner(planetId) : null;
     return o && o.id === id && o.name ? o.name : '';
   }
@@ -102,7 +82,7 @@
     const own = n.owner ? K.up(Shell.named(n.owner_name || nameFor(n.owner) || n.owner, n.owner)) : '';
     /* (A player the lines name only as the owner of something else is named from there.) */
     if (kind === '1') { const via = n.name ? null : Object.values(names || {}).find(x => x && x.owner === id && x.owner_name), nm = n.name || nameFor(id) || (via ? via.owner_name : ''); return nm ? K.up(Shell.named(nm, id)) : id; }
-    if (kind === '0') { const g = n.name || (known(id) || {}).name; return g ? K.up(g) : id; }
+    if (kind === '0') { const g = n.name; return g ? K.up(g) : id; }
     if (kind === '2') { const pn = K.placeText(id, n.name); return pn !== id ? K.up(pn) : own ? own + "'S PLANET" : id; }
     if (kind === '9') return own ? own + ' · FLEET ' + id : id;
     if (kind === '5') return (n.type ? K.structName(n.type) + ' ' : '') + id;
@@ -132,37 +112,12 @@
     out.title = K.places.tip(text) || String(text == null ? '' : text).replace(/^·\s*/, '');
     return out;
   }
-  /* The first failure of an action lands at the top of the room, in the backend's words. */
-  function flash(ctx, e) {
-    if (!ctx.alive()) return;
-    const old = ctx.host.querySelector('[data-flash]'); if (old) old.remove();
-    const a = K.failed(e); a.dataset.flash = '1';
-    ctx.host.insertBefore(a, ctx.host.children[1] || null);
-  }
-  /* A planet or a fleet by name opens its ONE page here (Shell.open); the map is the door beside it. */
-  function mapLink(ctx, id, room) {
-    if (!id) return '—';
-    /* A planet by its name (K.place; the id on its title, beside it where `room`); a fleet by its id. */
-    if (PLANET.test(id)) return K.place(id, null, { link: () => Shell.open(id), says: 'Open ', room: !!room, cut: 22 });
-    const a = K.link(id, () => Shell.open(id));
-    a.setAttribute('aria-label', 'Open ' + id);
-    return a;
-  }
   /* One of ours by callsign: its page, here. */
   function ownLink(id, name, n, t) {
     const a = K.link(n ? cut(K.up(name || id), n) : K.up(name || id), () => Shell.open(id), t);
     a.firstChild.classList.add('ar-val');
     a.setAttribute('aria-label', 'Open ' + (name || id));
     if (name && name !== id) a.title = K.up(name) + ' · ' + id;
-    return a;
-  }
-  function who(id, name, full) {
-    /* Another player's name gives way to their id while names are hidden (M-22). */
-    const shown = Shell.named(name || id, id);
-    const a = K.link(full ? K.up(shown) : cut(K.up(shown), 22), () => Shell.dossier(id));
-    if (full) a.firstChild.classList.add('ar-val');
-    a.setAttribute('aria-label', 'Open ' + shown);
-    if (shown !== id) a.title = K.up(shown) + ' · ' + id;
     return a;
   }
   /* A ticket for this area: the shell wraps every value; the screen is read again once it is signed. */
@@ -178,27 +133,6 @@
     return r;
   }
 
-
-  /* Names for the ids a list shows (M1): the same cards the map and Messages read, eight to a call, each id asked once.
-     A player's card carries its guild's tag; a guild's card its name. An id the cards do not know stays an id. */
-  const NAMES = new Map(), GUILD = /^0-\d{1,9}$/;
-  const known = id => { const n = NAMES.get(id); return n && n.name ? n : null; };
-  function learn(ctx, ids, then) {
-    const want = [...new Set(ids)].filter(id => (PLAYER.test(id || '') || GUILD.test(id || '')) && !NAMES.has(id));
-    if (!want.length || !S.objectSummaries) return;
-    for (const id of want) NAMES.set(id, { name: '', tag: '' });
-    for (let i = 0; i < want.length; i += 8) {
-      Promise.resolve(S.objectSummaries(want.slice(i, i + 8))).then(v => {
-        let got = 0;
-        for (const c of (v && v.refs) || []) {
-          if (!c || !NAMES.has(c.id) || typeof c.title !== 'string' || !c.title.trim() || c.title.trim() === c.id) continue;
-          const tag = /^\[([^\]]+)\]/.exec(String(c.subtitle || ''));
-          NAMES.set(c.id, { name: c.title.trim(), tag: tag ? tag[1] : '' }); got++;
-        }
-        if (got && ctx.alive()) then();
-      }, () => {});
-    }
-  }
 
   /* A block that clears by itself (the loop says it is waiting for something that is on its way) is a wait. */
   const selfClears = o => o.state === 'blocked' && /\bwaiting for\b/i.test(o.blocked_detail || '');
@@ -593,12 +527,6 @@
     }, 'READING VERSIONS');
   }
 
-  const beh = r => r.behaviour || r.profile || r.role || '';
-  /* A behaviour is called by its profile's own display name; the built-in the registry files as "bait" is the Decoy. */
-  function labelOf(profiles, id) {
-    const p = profiles.find(x => x.id === id);
-    return K.up(p ? String(p.label || p.id).split(' — ')[0] : id === 'bait' ? 'decoy' : id || '—');
-  }
   /* A replicant with no planet explores one (PlanetExplore, signed by its held key): through the ticket. */
   async function exploreTicket(ctx, r) {
     let can = false;
@@ -634,6 +562,6 @@
   }
   const PAGES = { revisions: (ctx, rest) => revisions(ctx, rest[0]), standdown: standDown, doctrine: (ctx, rest) => doctrine(ctx, rest[0] === 'versions'), guards };
   Shell.orderState = orderState; Shell.orderWords = orderWords;
-  window.ConsoleArmada = { orderState, orderTally, orderWords, behaviourOf: r => beh(r), behaviourLabel: (profiles, id) => labelOf(profiles || [], id),
-    PAGES, sweepNow, reviseTicket, plain, say: read, when, blockedWords, FIELD, operator };
+  window.ConsoleArmada = { orderState, orderWords,
+    PAGES, sweepNow, plain, say: read, when, blockedWords, FIELD, operator };
 })();

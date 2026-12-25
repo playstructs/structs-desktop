@@ -405,6 +405,23 @@ fn ours_in(guild: &str) -> bool {
     signer::held().iter().any(|h| owner.as_deref() == Some(h.player_id.as_str()) || (h.kind != signer::Kind::Replicant && of(&h.player_id).as_deref() == Some(guild)))
 }
 
+/// Our guilds' depots that draw more than they are fed: `(id, short by in mW,
+/// ships anybody may destroy)`.
+pub async fn ours_short() -> Result<Vec<(String, u64, u64)>, String> {
+    let client = CosmosClient::new();
+    let read = all(&client).await?;
+    let ships = ships();
+    Ok(read
+        .depots
+        .iter()
+        .filter(|d| d.short() > 0 && ours_in(&d.guild))
+        .map(|d| {
+            let lose = d.listings.iter().filter_map(|l| Some(exposed(l.stock, d.draw, d.supply, ships.get(&l.type_id)?.unit()?))).sum();
+            (d.id.clone(), d.short(), lose)
+        })
+        .collect())
+}
+
 // ── The reads the screens make ───────────────────────────────────────────────
 
 /// Pure: a depot as the contract has it.

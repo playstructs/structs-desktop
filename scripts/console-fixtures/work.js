@@ -137,9 +137,9 @@
         signs_as: { held: true, label: 'You', id: '1-194', index: 0, kind: 'primary', right: 'Admin', via: 'owner', words: 'You · 1-194 · Admin' }, messages: [], review_key: 'f'.repeat(64) };
     },
     /* A helper's devices: Ilex's only device carries no hash right. */
-    mcp_devices: a => ({ ok: true, player: a.player || '1-194', primary: 'structs1p', addresses: a.player === '1-322'
+    mcp_devices: (prev => a => (prev && (!a || !a.player) ? prev(a) : { ok: true, player: a.player || '1-194', primary: 'structs1p', addresses: a.player === '1-322'
       ? [{ address: 'structs1ilex', permissions: '1', rights: 'play', primary: true, this_install: false }]
-      : [{ address: 'structs1p', permissions: '33554431', rights: 'all', primary: true, this_install: !a.player }] }),
+      : [{ address: 'structs1p', permissions: '33554431', rights: 'all', primary: true, this_install: !a.player }] }))(window.__FIX__.mcp_devices),
   });
 })();
 

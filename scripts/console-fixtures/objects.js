@@ -141,7 +141,7 @@
   const SERIES = { 'ore|2-223': line(160, 1400, 1240), 'ore|1-194': line(160, 200, 412, 20), 'load|1-194': line(160, 15000, 21000, 10), 'structs_load|1-194': line(160, 4000, 4000, 10), 'ore|1-2917': line(160, 0, 312), 'ore|1-5127': line(160, 500, 312) };
   window.__SERIES__ = SERIES;
   const prevSeries = F.terminal_chart_series;
-  F.terminal_chart_series = a => ({ step_ms: (a.windowS * 1000) / (a.points || 160), series: (a.series || []).map(q => {
+  F.terminal_chart_series = a => ({ start_ms: Date.now() - a.windowS * 1000, end_ms: Date.now(), step_ms: (a.windowS * 1000) / (a.points || 160), series: (a.series || []).map(q => {
     const v = q.source === 'stat' ? SERIES[q.metric + '|' + q.subject] : null;
     if (v) return { source: q.source, metric: q.metric, subject: q.subject, unit: q.metric === 'ore' ? 'ore' : 'power', values: v.slice(0, a.points || 160) };
     if (typeof prevSeries === 'function') return ((prevSeries(Object.assign({}, a, { series: [q] })) || {}).series || [])[0] || { values: [] };

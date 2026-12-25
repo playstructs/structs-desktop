@@ -1164,6 +1164,12 @@ fn limit_of(d: &OrderDef, mandates: &BTreeMap<String, crate::mcp::mandate::Manda
     own.or_else(|| d.mandate_key.and_then(|k| mandates.get(k)).and_then(|m| m.max_tx_per_hour).map(|n| n as u64))
 }
 
+/// Each Order that has an hourly limit: `(id, limit, used this hour)`.
+pub fn limits() -> Vec<(&'static str, u64, u64)> {
+    let (mandates, used) = (crate::mcp::orders::mandates(), used_per_order());
+    ORDERS.iter().filter_map(|d| Some((d.id, limit_of(d, &mandates)?, used.get(d.id).copied().unwrap_or(0) as u64))).collect()
+}
+
 /// Every row's inputs, read from the live modules.
 pub fn gather() -> Vec<(&'static OrderDef, RowInputs)> {
     let now = now_millis();

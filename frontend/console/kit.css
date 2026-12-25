@@ -33,7 +33,6 @@ html.sx-menu-only { --sx-size: 1; }
 /* Plain links take their text from what they wrap. SUI's own anchors (nav items, buttons, nav buttons) keep
    the face and colour SUI gives them, so they are left out of this reset. */
 #sx-root a:not([class*="sui-"]), #sx-root a:not([class*="sui-"]):link, #sx-root a:not([class*="sui-"]):visited { color: inherit; font: inherit; text-decoration: none; }
-#sx-root button.sx-plain { all: unset; cursor: pointer; display: inline-flex; align-items: center; }
 /* Focus: two pixels in the lightest accent, off the control so it reads on every surface. Inside a strip that
    clips (a table row, a rail item, a menu row, a tab) it is drawn inward instead. */
 #sx-root :focus-visible { outline: 2px solid var(--accent-primary-active); outline-offset: 2px; }
@@ -295,12 +294,6 @@ a.bx.sx-row:hover { background: var(--surface-default); }
 
 /* Armada (2026-12-11): a roster row is one table line (the SUI checkbox at half size, an 18px portrait, the callsign);
    an Order's blocked reason is read whole. */
-.ar-roster .ar-who { gap: var(--spacing-sm); min-height: 20px; }
-.ar-pick.sui-checkbox-container { flex: none; display: block; width: 20px; height: 20px; }
-.ar-pick > .sui-checkbox, .ar-pick > .sui-checkbox-display { width: 20px; height: 20px; }
-.ar-pick > .sui-checkbox { margin: 0; cursor: pointer; }
-.ar-pick > .sui-checkbox-display { background-size: 100% 100%; image-rendering: pixelated; }
-.ar-pick > label { display: none; }
 .ar-wrap.sui-message-inline-alert { display: flex; align-self: stretch; min-width: 0; }
 .ar-wrap > .sui-message-inline-alert-text { display: block; flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 
@@ -313,8 +306,6 @@ a.bx.sx-row:hover { background: var(--surface-default); }
 /* Readings side by side in a box: the grid takes the box's width (a SUI card body starts its children at the left) and its rows sit close. */
 .sx-grid.sx-kvs { align-self: stretch; row-gap: var(--spacing-xs); }
 /* A table row's words in full, under the table: they wrap, and the line keeps its height when empty. */
-.sx-says { display: flex; flex-wrap: wrap; align-self: stretch; align-items: center; column-gap: var(--spacing-md); min-height: 16px; padding: 0 var(--spacing-sm); }
-.sx-says > .sui-text-label { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
 
 /* Alpha in grams (K.alpha / K.grams): the figure, then its unit in the game's small unit type, which keeps its case inside
    capitalised labels ("1.25kg", never "1.25KG": Mg and mg are a billion apart). μ elsewhere keeps its case too. */
@@ -331,12 +322,6 @@ a.bx.sx-row:hover { background: var(--surface-default); }
 .ln:has(> .ar-val) { align-items: flex-start; }
 .ln:has(> .ar-val) > .el { flex: none; max-width: 55%; }
 .t td:has(> .ar-val), .t th:has(> .ar-val) { white-space: normal; height: auto; padding-top: 2px; padding-bottom: 2px; }
-.ar-roster .t th, .ar-roster .t td { padding: 0 3px; }
-.ar-roster th.ar-sort { cursor: pointer; }
-.ar-roster th.ar-sort > .sui-icon { vertical-align: middle; }
-.ar-roster tfoot > tr > * { border-top: 1px solid var(--border); border-bottom: 0; }
-.ar-foot { position: sticky; bottom: 0; z-index: 1; }
-.ar-foot > .ln { flex-wrap: wrap; row-gap: var(--spacing-xs); }
 
 /* Guild (2026-12-12). A guild's name the pixel face cannot draw (Hangul, kana, Cyrillic) is set in the reading face,
    in its own letters, on one line beside the pixel labels. */
@@ -346,19 +331,12 @@ a.bx.sx-row:hover { background: var(--surface-default); }
 .gd-name.sui-text-primary { color: var(--accent-primary); }
 /* Guild's two- and three-column screens give up their fixed side columns before the room is too narrow for them. */
 @container sx-room (max-width: 580px) {
-  .sx-grid.gd-command { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important; }
-  .sx-grid.gd-command > :nth-child(3) { grid-column: 1 / -1; }
   .sx-grid.gd-two { grid-template-columns: minmax(0, 1fr) 176px !important; }
-  .sx-grid.gd-one { grid-template-columns: 156px minmax(0, 1fr) !important; }
-  .sx-grid.gd-grants { grid-template-columns: minmax(0, 1fr) !important; }
 }
 @container sx-room (max-width: 440px) {
-  .sx-grid.gd-command, .sx-grid.gd-two, .sx-grid.gd-one { grid-template-columns: minmax(0, 1fr) !important; }
-  .sx-grid.gd-command > :nth-child(3) { grid-column: auto; }
+  .sx-grid.gd-two { grid-template-columns: minmax(0, 1fr) !important; }
 }
 /* The member's name gives way; rank, spare power and the block count never do. */
-.gd-members .t th[scope="row"] { max-width: 0; width: 54%; }
-.gd-members .t th[scope="row"] > .ln { min-width: 0; max-width: 100%; }
 
 /* Integration pass (2026-12-12): nothing runs off the edge of a narrow room.
    A reading read whole (K.whole): it wraps, in a row or in a table cell; a number is never cut. */
@@ -376,23 +354,11 @@ a.bx.sx-row:hover { background: var(--surface-default); }
 /* A link alone on its line wraps inside its box. */
 .ln > a:only-child { min-width: 0; }
 .ln > a:only-child > .sui-text-label { white-space: normal; overflow-wrap: anywhere; }
-/* System: a way-in row whose state does not fit beside its name puts the state on a line of its own, whole. */
-.bx.sx-row.sx-door-row { flex-wrap: wrap; height: auto; row-gap: 0; padding-top: 2px; padding-bottom: 2px; }
-.bx.sx-row.sx-door-row > .sui-text-label:not(:first-child) { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
-/* System ▸ Switches (#99): one checkbox per switch; its name wraps (never cut), what it is set to keeps its words at the right. */
-.ln.sy-switch-row { min-height: 32px; gap: var(--spacing-sm); }
-.ln.sy-switch-row > .sy-switch { flex: 0 1 auto; min-width: 0; }
-.sy-switch label { white-space: normal; overflow-wrap: normal; }
-.ln.sy-switch-row > .sy-switch-set { flex: none; }
 /* A table wider than its room gives up the map doors first (K.table marks it). */
 .sx-no-planet .sx-planet-door { display: none; }
 /* The doors keep to the row's end: a row with one door lines up with the rows that have two. */
 .t td.sx-door { text-align: end; }
 /* …and its chevron keeps to the row's end, whatever wraps beside it. */
-.bx.sx-row.sx-door-row { position: relative; }
-a.bx.sx-row.sx-door-row { padding-inline-end: 18px; }
-.bx.sx-row.sx-door-row > .sui-icon.icon-chevron-right { position: absolute; inset-inline-end: 2px; top: 50%; transform: translateY(-50%); }
-[dir="rtl"] .bx.sx-row.sx-door-row > .sui-icon.icon-chevron-right { transform: translateY(-50%) scaleX(-1); }
 
 /* ── Review round 2 (2026-12-12), shell and kit ───────────────────────────────────────────────────────── */
 /* A screen being read: the page is empty but for one centred line that changes (shell.js keepPrevious). Nothing
@@ -434,6 +400,9 @@ a.bx.sx-row.sx-door-row { padding-inline-end: 18px; }
 /* No label: the words have the whole width. */
 .sx-ticket-row > .sx-ticket-label:empty { display: none; }
 .sx-ticket-row > .sx-ticket-label:empty ~ .sx-ticket-value { grid-column: 1 / -1; }
+/* No value: the label is the whole line (CANNOT BE UNDONE), and it does not widen the label column for the others. */
+.sx-ticket-row:has(> .sx-ticket-value:empty) > .sx-ticket-label { grid-column: 1 / -1; }
+.sx-ticket-row > .sx-ticket-value:empty { display: none; }
 .sx-ticket > .sx-fit > .sx-ticket-rows > .sui-data-card-body { flex: 0 1 auto; min-height: 0; overflow: hidden auto; scrollbar-gutter: stable; }
 .sx-ticket > .sx-fit > .sx-ticket-lead { flex: none; }
 /* Grouped ticket rows (Shell.ticket groups): the tagged cards in one lane that scrolls as a whole; each card as tall as its rows. */
@@ -489,10 +458,6 @@ a.bx.sx-row.sx-door-row { padding-inline-end: 18px; }
 .sx-menu-keys { display: flex; gap: var(--spacing-md); padding: 2px var(--spacing-sm) 0; border-top: 1px solid var(--border-subtle); white-space: nowrap; }
 /* The map (2026-12-12). Its side columns never clip a state: a row's ambit mark and state keep their size, the
    name between them gives way. The LAST RAID card keeps its place while it is read. */
-.mp-unit > .sui-icon, .mp-unit > .sui-badge, .mp-unit > .sui-text-label:last-child { flex: none; }
-.mp-unit > .el { min-width: 24px; }
-.mp-last > .sui-data-card-body { min-height: 86px; box-sizing: border-box; }
-.mp-back { align-self: flex-start; min-height: 16px; }
 /* The room's width is the measure. Three columns need two 272 px sides and a map worth looking at: under 760
    layout px (a 1280-wide window, a tablet, 200% text) the map takes the full width on top at a useful height and
    the two columns sit side by side under it, each half the room wide, so no state is clipped. */
@@ -506,17 +471,13 @@ a.bx.sx-row.sx-door-row { padding-inline-end: 18px; }
   .sx-cols3 { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(240px, auto) auto auto; overflow: hidden auto; }
   .sx-cols3 > .sx-side { grid-row: auto; overflow: visible; }
 }
-
-/* Armada, round 2 (2026-12-12): the roster with every column (SHOW ALL COLUMNS) keeps a width it can be read at and
-   scrolls sideways in its own box. */
-.ar-roster.ar-all .t { min-width: 880px; }
 /* A float with more below its foot: the lower edge is marked, as a table's side is (K.more). */
 .sx-float.sx-more-down::after { content: ""; position: absolute; inset-inline: 2px; bottom: 0; height: 2px; background: var(--accent-secondary); z-index: 2; pointer-events: none; }
 .sx-float.sx-more-down::before { content: ""; position: absolute; inset-inline-end: 8px; bottom: 4px; z-index: 2; border-inline: 4px solid transparent; border-top: 5px solid var(--accent-secondary); pointer-events: none; }
 /* In a side column a reading that does not fit beside its label goes under it, whole (a label is not cut to make
    room for its value); a struct's row stays one line. */
 .sx-cols3 > .sx-side .ln:has(> .sp) { flex-wrap: wrap; row-gap: 0; }
-.sx-cols3 > .sx-side .ln.mp-unit, .sx-cols3 > .sx-side .ln:has(> .pp) { flex-wrap: nowrap; }
+.sx-cols3 > .sx-side .ln:has(> .pp) { flex-wrap: nowrap; }
 /* Beside a reading that wraps (K.whole) the label keeps its words: it is the value that goes onto more lines. */
 .ln:has(> .sx-whole) { align-items: flex-start; }
 .ln:has(> .sx-whole) > .el:first-child { flex: none; max-width: 50%; overflow: visible; text-overflow: clip; white-space: normal; }
@@ -530,16 +491,7 @@ a.bx.sx-row.sx-door-row { padding-inline-end: 18px; }
 /* ── The dossier (dossier.js): one page per object ───────────────────────────────────────────────────── */
 /* The page is as tall as the room: what stands at the foot (ACTIONS, CHAIN RECORD) stays at the foot. */
 .sx-dossier { display: flex; flex-direction: column; gap: var(--spacing-md); min-width: 0; flex: 1 1 auto; align-self: stretch; text-align: left; }
-.sx-dossier-ctl { min-height: 20px; gap: var(--spacing-md); flex-wrap: wrap; }
-/* The views of a player: the screen nav's own items, on the control line. */
-.sx-dossier-views { display: flex; flex: 0 1 auto; align-self: center; gap: var(--spacing-sm); min-width: 0; }
-.sx-dossier-views[hidden] { display: none; }
-.sx-dossier-views > a { padding: var(--spacing-xs) var(--spacing-md); }
-.sx-dossier-ctl > .sx-dossier-find { flex: 0 1 180px; min-width: 0; }
-.sx-dossier-ctl > .sx-dossier-find > input { min-width: 0; width: 100%; }
-.sx-dossier-finddoor { display: inline-flex; align-items: center; gap: var(--spacing-sm); flex: none; min-height: 18px; }
-.sx-dossier-found { gap: 0; }
-.sx-dossier-found:empty, .sx-dossier-part:empty, .sx-dossier-slot:empty, .sx-dossier-kind:empty { display: none; }
+.sx-dossier-part:empty, .sx-dossier-slot:empty, .sx-dossier-kind:empty { display: none; }
 /* The heading, unboxed: the art, the NAME, its KIND under it, one line of state; what leads elsewhere at the right. */
 .sx-dossier-hero { display: flex; flex-direction: column; min-width: 0; }
 .sx-dossier-head { display: flex; align-items: stretch; gap: var(--spacing-lg); min-width: 0; }
@@ -652,24 +604,13 @@ a.sx-dossier-award:hover, a.sx-dossier-award:focus-visible, a.sx-dossier-ambit:h
 
 /* Behaviours: the heading reads like a struct screen's, a reading keeps its control at the end of its line, and
    a struct is added by the ambit it goes in. */
-.ar-beh-head { align-items: flex-end; gap: var(--spacing-md); flex-wrap: wrap; }
-.ar-beh-field { gap: var(--spacing-xs); }
-.ar-beh-slot { flex: none; }
-.ar-beh-slot > .sui-icon { width: 12px; height: 12px; background-size: 100% 100%; }
-.ar-beh-add { display: inline-flex; padding: var(--spacing-xs); border: 1px solid var(--border-subtle); cursor: pointer; }
-.ar-beh-add:hover, .ar-beh-add:focus-visible { border-color: var(--border-strong); }
-.ar-beh-add.sui-mod-disabled { opacity: 0.35; cursor: default; }
 
 /* ── GUILD, round 3 (2026-12-14) · gd- ─────────────────────────────────────────────────────────────────
    Command is a side column and the room's main column. The war record runs the main column's width, so its
    tiles and its four columns hold at 1280×800 and beside the Messages dock (they stood in a 230 px middle
    column before, where a figure broke one character to a line). */
-.sx-grid.gd-cmd { align-items: start; }
-@container sx-room (max-width: 580px) { .sx-grid.gd-cmd { grid-template-columns: 176px minmax(0, 1fr) !important; } }
-@container sx-room (max-width: 440px) { .sx-grid.gd-cmd { grid-template-columns: minmax(0, 1fr) !important; } }
 /* UNDER ATTACK beside WAR PLAN while each has 200 px; one over the other below that. The WAR box is the measure. */
-.gd-cmd > .col, .gd-main { container: gd-main / inline-size; }
-@container gd-main (max-width: 430px) { .sx-grid.gd-now { grid-template-columns: minmax(0, 1fr) !important; } }
+.gd-main { container: gd-main / inline-size; }
 /* The four war tiles: four across while each holds a five-figure tally whole, two by two below that, one to a
    line in the narrowest column. A tally is never broken inside itself. */
 .sx-grid.gd-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; gap: var(--spacing-md); align-self: stretch; }
@@ -694,9 +635,6 @@ a.sx-dossier-award:hover, a.sx-dossier-award:focus-visible, a.sx-dossier-ambit:h
 .gd-scroll > .col { gap: 0; }
 .gd-scroll > .col > .col { padding-block: 1px; }
 /* A member's ways out, two to a line. */
-.sx-grid.gd-do { column-gap: var(--spacing-md); row-gap: var(--spacing-xs); align-self: stretch; }
-.sx-grid.gd-do > a { min-width: 0; }
-.sx-grid.gd-do > a > .sui-text-label { white-space: normal; overflow-wrap: break-word; }
 
 /* ── What the power tickets use (rooms/energy-acts.js) ── */
 /* A label and its value on one line while both fit; else the value goes under it, at the end. The label is never cut. */
@@ -756,89 +694,24 @@ a.sx-dossier-award:hover, a.sx-dossier-award:focus-visible, a.sx-dossier-ambit:h
 /* fact(): label and reading in a narrow box. */
 .ln.ar-kv { flex-wrap: wrap; align-items: flex-start; column-gap: var(--spacing-sm); row-gap: 0; white-space: normal; min-height: 16px; }
 .ar-kv > .ar-k { flex: 0 1 auto; white-space: normal; }
-.ar-fill { align-self: stretch; }
 .ar-kv > .ar-v { flex: 0 1 auto; min-width: 0; max-width: 100%; margin-inline-start: auto; text-align: end; white-space: normal; overflow-wrap: break-word; }
 .ar-kv > .ar-v .sui-text-label { white-space: normal; overflow-wrap: break-word; }
 .ar-kv > .ar-v > .sui-text-label, .ar-kv > .ar-v > a > .sui-text-label { display: inline; }
 .ar-kv > .ar-v .sui-unit, .ar-kv > .ar-v .sx-alpha, .ar-kv > .ar-v .sx-place-id { white-space: nowrap; }
 .ar-kv > .ar-v > .sui-battery, .ar-kv > .ar-v > .sx-loading { display: inline-flex; }
 /* A planet by its name, whole: the name wraps; its id keeps to one piece, after it or under it. */
-.sx-place.ar-place { flex-wrap: wrap; column-gap: 6px; row-gap: 0; }
-.sx-place.ar-place > .sui-text-label:first-child { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: break-word; }
-.ar-v > .sx-place.ar-place { justify-content: flex-end; }
-.t td:has(.ar-place), .t th:has(.ar-place), .t td:has(> a > .ar-val), .t th:has(> a > .ar-val), .t td:has(> .ln > a > .ar-val) { white-space: normal; height: auto; padding-top: 2px; padding-bottom: 2px; }
+.t td:has(> a > .ar-val), .t th:has(> a > .ar-val), .t td:has(> .ln > a > .ar-val) { white-space: normal; height: auto; padding-top: 2px; padding-bottom: 2px; }
 .t td > .ln:has(> a > .ar-val) { align-items: flex-start; }
 .t td > .ln > a:has(> .ar-val) { min-width: 0; }
 /* Rows picked with the pointer stay table rows; the row's own control is in its first cell. On the picked row a
    link is drawn in the body colour: the accent on the highlight is 3.0:1, the body colour 4.8:1. */
 /* Raids and Targets keep a width their columns can be read at and scroll sideways in their own box below it. */
-/* An Order's row, a behaviour's row: the name whole (a long one takes a second line), its state on the first. */
-.bx.sx-row.ar-order-row { height: auto; white-space: normal; padding-top: 2px; padding-bottom: 2px; align-items: flex-start; }
-.bx.sx-row.ar-order-row > .sui-text-label:first-child { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: break-word; line-height: 16px; }
-.bx.sx-row.ar-order-row > .sui-badge, .bx.sx-row.ar-order-row > .sui-text-label:last-child { flex: none; white-space: nowrap; }
-/* An opened Order: its log, its facts, its settings. A replicant: who, its structs, its acts. In a room too narrow
-   for three columns the third goes under (the settings keep their column: SAVE stays on the first screen). */
-@container sx-room (max-width: 780px) {
-  .sx-grid.ar-order { grid-template-columns: minmax(0, 1fr) 216px !important; }
-  .sx-grid.ar-order > .ar-order-set { grid-column: 2; grid-row: 1 / span 2; }
-  .sx-grid.ar-order > .ar-order-facts { grid-column: 1; grid-row: 2; }
-}
-@container sx-room (max-width: 440px) {
-  .sx-grid.ar-order { grid-template-columns: minmax(0, 1fr) !important; }
-  .sx-grid.ar-order > .ar-order-set, .sx-grid.ar-order > .ar-order-facts { grid-column: auto; grid-row: auto; }
-}
-/* The roster's selection: what is ticked and the act on it, one line, first in the foot. */
-.ar-foot > .ln[data-selection] { align-items: center; }
-/* Behaviours. The heading and its acts stay at the top of the room while the page scrolls under them. */
-.ar-beh-head > .col:first-child { flex: 1 1 230px; min-width: 0; }
-.ar-beh-head > .col:first-child > .sui-text-display { white-space: normal; overflow-wrap: break-word; }
-.ar-beh-head > .sp { display: none; }
-.ar-beh-head { position: sticky; top: 0; z-index: 2; background: var(--surface-player-body); padding-block: var(--spacing-xs); row-gap: var(--spacing-xs); }
-.ln.ar-beh-doors { gap: var(--spacing-lg); min-height: 16px; flex-wrap: wrap; row-gap: 0; }
-/* A row of a build list: the name (it wraps, whole) and, at the end of its first line, what is done to it. */
-.ar-beh-build { display: flex; flex-wrap: wrap; align-items: flex-start; column-gap: var(--spacing-md); row-gap: 0; align-self: stretch; min-height: 16px; margin-bottom: 2px; }
-.ar-beh-build > :first-child { flex: 1 1 auto; min-width: 0; max-width: 100%; }
-.ar-beh-build > .ln { flex-wrap: nowrap; min-height: 16px; align-items: flex-start; gap: var(--spacing-sm); align-self: auto; }
-.ar-beh-build > .ln > .sui-icon { flex: none; }
-.ar-beh-build > .ln > .ar-val, .ar-beh-build > .ar-val { min-width: 0; }
-.ar-beh-build > .sui-text-label { white-space: normal; }
-.ar-beh-build > .ar-beh-ctl { flex: none; margin-inline-start: auto; }
-.ar-beh-ctl { display: inline-flex; align-items: center; gap: var(--spacing-sm); white-space: nowrap; min-height: 16px; }
-.ar-beh-ctl > a { line-height: 16px; }
-.ar-beh-ctl > .ar-beh-add { margin-block: 1px; }
-/* Every struct type there is, in a box of its own height that scrolls inside itself. */
-.ar-beh-types { max-height: 150px; overflow: hidden auto; align-self: stretch; border: 1px solid var(--border-subtle); padding: var(--spacing-xs) var(--spacing-sm); gap: 2px; }
-/* In a room too narrow for the list beside the page, the list is a line of its own over it; narrower still, the
-   page is two columns, then one. */
-@container sx-room (max-width: 820px) {
-  .sx-grid.ar-beh { grid-template-columns: minmax(0, 1fr) !important; }
-  .ar-beh > .ar-beh-list { flex-direction: row; flex-wrap: wrap; align-items: center; column-gap: var(--spacing-sm); row-gap: var(--spacing-xs); }
-  .ar-beh > .ar-beh-list > .ln { align-self: auto; min-height: 16px; }
-  .ar-beh > .ar-beh-list > .sui-screen-btn { align-self: auto !important; }
-  .ar-beh-head { position: static; }
-}
-@container sx-room (max-width: 600px) {
-  .sx-grid.ar-beh-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) !important; }
-  .sx-grid.ar-beh-body > :nth-child(3) { grid-column: 1 / -1; }
-}
-@container sx-room (max-width: 400px) {
-  .sx-grid.ar-beh-body { grid-template-columns: minmax(0, 1fr) !important; }
-}
-
 /* ── Intel, round 3 (2026-12-14): room-intel.js, prefix in- ──────────────────────────────────────────── */
 /* An object id is one piece: it never breaks at its hyphen ("TANK 5-/50834"). */
 .in-id { white-space: nowrap; }
 /* A chart's foot (its span, its scale): the scale goes under the span before either is cut or leaves the card. */
 .ln.in-scale { flex-wrap: wrap; row-gap: 0; min-height: 16px; }
 .ln.in-scale > .sui-text-label { flex: none; }
-/* A bar's name over it is read whole: a long one (a guild's) wraps between its words; the figure keeps its line's end. */
-.ln.in-meter { align-items: flex-start; white-space: normal; }
-.in-meter > .sx-whole { flex: 1 1 auto; overflow-wrap: break-word; }
-.in-meter > .gd-name { flex: 1 1 auto; min-width: 0; white-space: normal; }
-.in-meter > .sui-text-label:last-child { flex: none; white-space: nowrap; }
-/* A server's name goes onto a second line only where it may (after a dot or a slash: hostWord), never inside a word. */
-.sx-read.in-host { overflow-wrap: normal; word-break: normal; white-space: normal; }
-.in-server { padding-block: var(--spacing-xs); }
 /* History: WHERE is a name over its id; a folded row's Alpha is the sum over its count. */
 .col.in-where, .col.in-sum { gap: 0; align-items: flex-start; }
 .in-where > a { min-width: 0; }
@@ -848,33 +721,21 @@ a.sx-dossier-award:hover, a.sx-dossier-award:focus-visible, a.sx-dossier-ambit:h
 .sx-dossier-reading { white-space: normal; }
 .sx-dossier-reading > .ds-what { flex: 1 1 0; }
 .sx-dossier-reading > .ds-what > .sx-whole { overflow-wrap: break-word; }
-/* A planet's row in OWNS: the name is read whole; its state goes under it before the name is cut; the door stays. */
-.sx-dossier-sec .ln.ds-place { flex-wrap: wrap; white-space: normal; row-gap: 0; }
-.ds-place > .sx-place { flex: 0 1 auto; }
-.ds-place > .sx-place > .sui-text-label:first-child { white-space: normal; overflow: visible; overflow-wrap: break-word; }
-.ds-place > .door, .ds-place > .sui-badge { flex: none; }
 /* A person's row (a guild's LEADERSHIP) is one line: the name gives way, the role and the doors keep their place. */
-.sx-dossier-sec .ln.ds-person { flex-wrap: nowrap; }
-.ds-person > a:not(.door) { flex: 0 1 auto; min-width: 24px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ds-person > .pp, .ds-person > .sui-text-label, .ds-person > .door, .ds-person > .sx-doors { flex: none; }
 /* A line of readings that goes onto a second line whole rather than be cut (a planet's OWNER POWER). */
 .sx-dossier-sec .ln.ds-wrap { flex-wrap: wrap; row-gap: 0; }
 
-/* ── Assets (room-assets.js), round 3 ─────────────────────────────────────────────────────────────── */
+/* ── You (rooms/you-acts.js) ─────────────────────────────────────────────────────────────── */
 /* A name the pixel face cannot draw (Hangul, an accent): the reading face, whole, in its own case. */
 .as-name { white-space: nowrap; text-transform: none; color: inherit; font-size: 12px; line-height: 16px; }
 .as-name.sui-text-accent { color: var(--accent-secondary); }
 .as-name.sui-text-primary { color: var(--accent-primary); }
-.as-guild { display: inline-flex; max-width: 100%; }
-/* The row of section chips under the tiles: it wraps, and the page's acts stay at its end. */
-.ln.as-jumps { align-items: center; row-gap: var(--spacing-xs); }
-.ln.as-jumps > .sui-screen-btn { margin: 0; }
 /* Everyone who holds Alpha, in a box that scrolls inside the form. */
 .col.as-list { max-height: 132px; overflow: hidden auto; align-self: stretch; gap: 0; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
 /* Diplomacy's list keeps the same measure: the name (K.ln in the row header) wraps, the id after it. */
 .gd-wartable .t th[scope="row"] > .ln.ln.ln { flex-wrap: wrap; white-space: normal; row-gap: 0; }
 .gd-wartable .t th[scope="row"] > .ln > .el { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: break-word; }
-/* A planet by name with its map door (room-guild.js place()): "LORRAINE-HAMILTON'S PLANET 2-80042" is read
+/* A planet by name with its map door (guild-acts.js place()): "LORRAINE-HAMILTON'S PLANET 2-80042" is read
    whole. It wraps inside its box; in a label-and-value row the value goes under its label, which is not cut. */
 .gd-place { flex-wrap: wrap; row-gap: 0; min-width: 0; max-width: 100%; white-space: normal; align-self: auto; }
 .gd-place > .sx-place { flex-wrap: wrap; row-gap: 0; column-gap: var(--spacing-sm); }
@@ -882,19 +743,13 @@ a.sx-dossier-award:hover, a.sx-dossier-award:focus-visible, a.sx-dossier-ambit:h
 .ln:has(.gd-place) { flex-wrap: wrap; row-gap: 0; align-items: flex-start; }
 .ln:has(.gd-place) > .el:first-child { flex: none; overflow: visible; }
 .t .ln.gd-place.gd-place.gd-place { flex-wrap: wrap; }
-/* A raid in UNDER ATTACK: who and the rally, where, by whom, each line wrapping. */
-.gd-raid { gap: 0; padding-block: 1px; }
-.gd-raid + .gd-raid { border-top: 1px solid var(--border-subtle); margin-top: var(--spacing-xs); padding-top: var(--spacing-xs); }
-.gd-raid > .ln { min-height: 16px; }
-.gd-raid > .ln > a { min-width: 0; }
-.gd-raid > .ln > a > .sui-text-label, .gd-raid > .ln > .sui-text-label { white-space: normal; overflow-wrap: anywhere; }
 /* A measured table's headings break between their words before the table outgrows its room ("ORE / TAKEN"). */
 .gd-wartable .t thead th { white-space: nowrap; vertical-align: bottom; }
 @container sx-room (max-width: 760px) { .gd-wartable .t thead th { white-space: normal; height: auto; padding-block: 2px; } }
 .gd-wartable .t th[scope="row"] > a > .sui-text-label { white-space: normal; overflow-wrap: break-word; }
 /* A box titled with a guild's name: the tag wraps inside the box instead of running past it. */
 .sui-section-tag.gd-tag { max-width: 100%; box-sizing: border-box; white-space: normal; height: auto; }
-/* A label and its value in a box that may be narrow (room-guild.js kvw): the label keeps its words; a value that
+/* A label and its value in a box that may be narrow (guild-acts.js kvw): the label keeps its words; a value that
    does not fit beside it goes onto the next line, whole, set to the box's end. */
 .ln.gd-kvw { flex-wrap: wrap; row-gap: 0; align-items: flex-start; }
 .ln.gd-kvw > .el:first-child { flex: none; overflow: visible; text-overflow: clip; }
@@ -961,7 +816,7 @@ select.en-pick { align-self: stretch; width: calc(100% - 4px); min-width: 0; cur
 /* A tile that is a door to the page that explains it. */
 /* What one loss takes, step by step. */
 
-/* ── Access (access.js): a right to a line, its bar cut where the ranks are. ── */
+/* ── Access (rooms/guild-acts.js): a right to a line, its bar cut where the ranks are. ── */
 .col.ac-grid { gap: 0; align-self: stretch; }
 .ac-line { display: grid; grid-template-columns: 176px minmax(0, 1fr) 72px 50px; column-gap: var(--spacing-md); align-items: center; min-height: 18px; border-bottom: 1px solid var(--border-subtle); }
 .ac-line > :last-child { justify-self: end; }
@@ -976,12 +831,7 @@ a.ac-band { cursor: pointer; position: relative; }
 /* The target is the whole line's height, not the bar's. */
 a.ac-band::after { content: ''; position: absolute; inset: -4px 0; }
 a.ac-band:hover { border-color: var(--text-body); }
-.ac-rule { height: 1px; margin-top: 3px; align-self: stretch; background: var(--border); }
-.ln.ac-set { min-height: 22px; gap: var(--spacing-sm); flex-wrap: wrap; }
 select.ac-guild { width: 220px; min-width: 0; text-overflow: ellipsis; }
-#sx-root table.t.ac-names td, #sx-root .ac-names table.t td, #sx-root .ac-names table.t th { white-space: normal; height: auto; }
-.ac-names table.t { table-layout: fixed; }
-.ac-names td .sui-text-label, .ac-names th .sui-text-label { white-space: normal; }
 .ac-line a { line-height: 14px; }
 /* Six tabs and the window's own doors share one line. */
 .sui-screen-nav-items:has(> .sui-screen-nav-item:nth-child(6)) { gap: var(--spacing-xs); }
@@ -1043,25 +893,13 @@ select.ob-lead { width: 100%; min-width: 0; }
 .ds-wrap { white-space: normal; overflow-wrap: break-word; min-width: 0; text-align: start; }
 .sx-ticket-value .ds-kvw, .sx-ticket-value .ds-wrap { text-align: end; }
 
-/* ── Guild, port round 4 (2026-12-17): room-guild.js · invites.js, prefix gd- ─────────────────────────────── */
+/* ── Guild, port round 4 (2026-12-17): rooms/guild-acts.js · invites.js, prefix gd- ─────────────────────────────── */
 /* LIVE NOW: a raid is two lines, who · where · by whom · the race over its answers, which are screen buttons at the
    line's end (they wrap under each other before anything is cut). */
-.gd-live { gap: 0; padding-block: 1px; min-width: 0; }
-.gd-live + .gd-live { border-top: 1px solid var(--border-subtle); margin-top: var(--spacing-xs); padding-top: var(--spacing-xs); }
-.ln.gd-liveacts { justify-content: flex-end; column-gap: var(--spacing-sm); min-height: 20px; }
-.gd-liveacts > .sui-screen-btn { margin: 0; flex: none; }
-/* A member row that can never be picked: its box shut. */
-.gd-pick:disabled { cursor: not-allowed; }
-/* Their side of a page: the card's tag in the enemy's inverted pair (sui.css draws no enemy section tag). */
-.sx-sec.gd-them > .sui-section-tag { background-color: var(--surface-enemy-inverted); color: var(--text-enemy-inverted); }
 /* JOIN NOW and ASK, side by side: each card's button at its own foot. */
 .sx-grid.gd-ways { align-items: stretch; }
 .gd-way > .sui-data-card-body { flex: 1 1 auto; }
 .gd-way > .sui-data-card-body > .sui-screen-btn { margin: var(--spacing-xs) 0 0; white-space: normal; }
-/* A send's amount and the picked coin's unit after it, on their own row. */
-.ln.gd-amount { gap: var(--spacing-sm); min-width: 0; }
-.ln.gd-amount > .sui-input-text { flex: 1 1 auto; min-width: 0; }
-.ln.gd-amount > .sui-text-label { flex: none; }
 /* Inviting: the act at the foot of the right column, after RANK and MAY DO. */
 .gd-inviteact > .sui-screen-btn { margin: 0; white-space: normal; }
 
@@ -1076,17 +914,8 @@ select.ob-lead { width: 100%; min-width: 0; }
 /* A shut radio: SUI greys its label; it is not pressed. */
 .en-moreless .sui-radio:disabled ~ label, .sui-radio[name="en-move-to"]:disabled ~ label { cursor: not-allowed; }
 
-/* ── Armada, round 4 (2026-12-17): room-armada.js, prefix ar- ── */
+/* ── Armada, round 4 (2026-12-17): rooms/kept.js, prefix ar- ── */
 /* #14 #21: a finished raid's outcome: the badge in a slot of its own width so the role words (RAIDING, DEFENDING) line up. */
-.ln.ar-outcome { gap: var(--spacing-sm); flex-wrap: wrap; row-gap: 0; min-width: 0; }
-.ar-outcome > .ar-outcome-slot { display: inline-flex; flex: none; min-width: 58px; }
-.ar-outcome > .sui-text-label { flex: none; white-space: nowrap; }
-.t td:has(> .ar-outcome), .ar-kv > .ar-v:has(> .ar-outcome) { white-space: normal; height: auto; }
-.ar-kv > .ar-v > .ar-outcome { display: inline-flex; justify-content: flex-end; }
-/* #17: the block said once, in its alert, and the way out (DOCTRINE) beside it. */
-.ln.ar-block { align-items: center; gap: var(--spacing-md); align-self: stretch; }
-.ln.ar-block > .sui-message-inline-alert { flex: 1 1 0; min-width: 0; }
-.ln.ar-block > .sui-screen-btn { flex: none; margin: 0; }
 /* #15: the RESPOND card's step is its button, the width of the card; what it does under it. */
 .sx-sec[data-respond] [data-step].ln { min-height: 16px; gap: var(--spacing-sm); }
 .ar-kv > .ar-v > .ln.sx-tight { display: inline-flex; gap: var(--spacing-xs); vertical-align: middle; }
@@ -1095,13 +924,6 @@ select.ob-lead { width: 100%; min-width: 0; }
 .t td:has(> .ar-guard) { white-space: normal; height: auto; padding-top: 2px; padding-bottom: 2px; }
 .ar-guard > .ar-health { flex: none; margin-inline-start: auto; gap: var(--spacing-xs); align-items: center; }
 .ar-hbat.sui-battery { flex: none; }
-@container sx-room (max-width: 780px) {
-  .sx-grid.ar-order.ar-order-defend { grid-template-columns: minmax(0, 1fr) 204px !important; }
-  .sx-grid.ar-order.ar-order-defend > .ar-order-set { grid-row: auto; }
-}
-@container sx-room (max-width: 440px) {
-  .sx-grid.ar-order.ar-order-defend { grid-template-columns: minmax(0, 1fr) !important; }
-}
 /* #20: the siege ticket's PLAN · RACE · COST, each its own tagged card across the ticket under the target's rows. */
 select.ar-lead { max-width: 100%; min-width: 0; }
 

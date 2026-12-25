@@ -127,7 +127,7 @@ console.log('\n— one ladder, not two');
 // They agreed on the numbers when checked, which is exactly what was true of
 // the ore divisor before it drifted — so the guard is that no window carries
 // its own tables at all, not that the tables currently match.
-for (const f of ['structs-config.js', 'console/kit.js', 'console/rooms/energy.js', 'console/rooms/energy-acts.js', 'console/rooms/capacity.js', 'console/rooms/stations.js', 'console/rooms/market.js', 'console/room-intel.js']) {
+for (const f of ['structs-config.js', 'console/kit.js', 'console/rooms/energy.js', 'console/rooms/energy-acts.js', 'console/rooms/capacity.js', 'console/rooms/stations.js', 'console/rooms/market.js', 'console/room-intel.js', 'console/rooms/system.js', 'console/rooms/signals.js', 'console/rooms/signed.js']) {
   const src = readFileSync(root + '/frontend/' + f, 'utf8');
   // The tell is a unit postfix sitting next to a power-of-ten divisor.
   const ladderish = /(1e18|1e12|1e9|Math\.pow\(10,\s*(?:18|12|9|6|3))[\s\S]{0,120}?['"](?:Tg|Kg|TW|MW|KW|μg|mg)['"]/.test(src);

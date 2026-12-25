@@ -18,9 +18,9 @@
   const K = window.Kit, S = window.ConsoleServices;
   const rooms = new Map();
   /* The rail, in order. `id` is the route root; the rest is the name drawn. */
-  const RAIL = [['command', 'COMMAND'], ['armada', 'ARMADA'], ['war', 'WAR'], ['energy', 'ENERGY'], ['guild', 'GUILD'], ['cluster', 'WORK'], ['lab', 'INTEL'], ['sim', 'SIM'], ['settings', 'SYSTEM']];
+  const RAIL = [['command', 'COMMAND'], ['armada', 'ARMADA'], ['war', 'WAR'], ['energy', 'ENERGY'], ['guild', 'GUILD'], ['cluster', 'WORK'], ['lab', 'INTEL'], ['sim', 'SIM'], ['metrics', 'METRICS'], ['settings', 'SYSTEM']];
   /* An area drawn on the rail only once its file has registered it. */
-  const OPTIONAL = new Set(['command', 'war']);
+  const OPTIONAL = new Set(['command', 'war', 'metrics']);
   /* The room a window opens on when nothing says which: Command where it is loaded. */
   const firstRoom = () => (rooms.has('command') ? 'command' : rooms.has('armada') ? 'armada' : rooms.keys().next().value);
   const railNow = () => RAIL.filter(r => !OPTIONAL.has(r[0]) || rooms.has(r[0]));
@@ -60,7 +60,7 @@
     return a;
   }
 
-  let frame, rail, main, dockPanel, over;
+  let frame, rail, main, over;
   function build() {
     const root = $('sx-root');
     frame = K.el('div'); frame.id = 'sx-frame';
@@ -80,7 +80,7 @@
       list.append(a);
     }
     /* Bottom of the rail: the Structs mark. It turns red when the app reports a problem, and leads to Status. */
-    const mark = K.el('a', 'sx-mark'); mark.id = 'sx-mark'; mark.href = '#settings/status';
+    const mark = K.el('a', 'sx-mark'); mark.id = 'sx-mark'; mark.href = '#settings/health';
     mark.setAttribute('aria-label', 'Structs: all running');
     list.append(K.sp(), mark);
     rb.append(list); rs.append(rb); rail.chunk.append(rs);
@@ -207,7 +207,7 @@
   }
   /* Every stored choice is on <html> before the first paint. */
   try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(PREF)) pref(k.slice(PREF.length), JSON.parse(localStorage.getItem(k))); } } catch (e) { /* none stored */ }
-  const RAIL_ICON = { command: 'cmd-post', armada: 'fleet-tile', war: 'raid', energy: 'transfers', guild: 'guild', cluster: 'refine', lab: 'detected', settings: 'computer' };
+  const RAIL_ICON = { command: 'cmd-post', armada: 'fleet-tile', war: 'raid', energy: 'transfers', guild: 'guild', cluster: 'refine', lab: 'detected', metrics: 'stats', settings: 'computer' };
   /* A player's own picture, when they set one: fetched by the app (never by the page) and only ever drawn
      from the data URL it hands back. Anything else leaves the generated portrait in place. */
   async function ownPicture(url, face, portrait) {
@@ -312,6 +312,12 @@
     if (parts[0] === 'assets' && rooms.has('you')) {
       const p = parts.slice(1); parts = p[0] === 'ore' ? ['armada', 'field', 'by', 'ore'] : p[0] === 'send' || p[0] === 'history' ? ['you'].concat(p) : p[0] === 'sweep' ? ['you', 'balances', 'sweep'] : ['you', 'balances'];
       try { history.replaceState(history.state, '', '#' + parts.map(encodeURIComponent).join('/') + objTail); } catch (e) { /* the route still draws */ }
+    }
+    /* Telemetry was a tab of Intel before Metrics was a room; its views are named for what they ask now. */
+    if (parts[0] === 'lab' && ['telemetry', 'growth', 'network'].includes(parts[1]) && rooms.has('metrics')) {
+      const v = parts[1] === 'network' ? 'data' : parts[2];
+      parts = ['metrics'].concat({ join: ['first', 'signup'], acquisition: ['first', 'signup'], learn: ['first', 'training'], activation: ['first', 'training'], stay: ['staying'], retention: ['staying'], leaving: ['quiet'], data: ['data'] }[v] || ['funnel']);
+      try { history.replaceState(history.state, '', '#' + parts.join('/')); } catch (e) { /* the route still draws */ }
     }
     if (!rooms.has(parts[0])) {
       /* A root that is no room (a route kept from a room that has since left) opens the default room, and the
@@ -1039,7 +1045,7 @@
     if (a.classList.contains('sx-on')) { if (!(want && want.focus)) return closeFloats(); closeFloats(); }
     a.classList.add('sx-on'); a.setAttribute('aria-expanded', 'true');
     float({
-      x: -4, y: 40, w: 316, h: 380, outside: true, anchor: a, label: 'Needs you', onClose: () => { a.classList.remove('sx-on'); a.setAttribute('aria-expanded', 'false'); },
+      x: -4, y: 40, w: 380, h: 400, outside: true, anchor: a, label: 'Needs you', onClose: () => { a.classList.remove('sx-on'); a.setAttribute('aria-expanded', 'false'); },
       render(fit) {
         const draw = Shell.needsView || (f => f.append(K.L('NEEDS YOU · ' + state.counts.needs, 'warning'), K.empty(state.counts.needs ? 'OPEN A ROOM TO SEE IT' : 'NOTHING NEEDS YOU')));
         draw(fit, state.needsData, want && want.focus ? { focus: want.focus } : undefined);

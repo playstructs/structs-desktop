@@ -495,7 +495,7 @@
   }
   function raidTest(ctx) {
     const { host, S } = ctx, planet = ctx.rest[1], raider = PLAYER.test(ctx.rest[2] || '') ? ctx.rest[2] : null;
-    const top = K.row(K.back('CHALLENGES', '#sim/challenges'), K.L('TEST A RAID'), K.sp(), K.B('SIMULATION', 'warning'));
+    const top = K.row(K.back('TARGETS', '#war/targets' + (PLANET.test(planet || '') ? '/' + planet : '')), K.L('TEST A RAID'), K.sp(), K.B('SIMULATION', 'warning'));
     if (!PLANET.test(planet || '')) { host.append(top, K.empty('NO SUCH PLANET')); return; }
     const status = K.col();
     const open = async () => {
@@ -534,7 +534,7 @@
      one is —. */
   function siegeTest(ctx) {
     const { host, S } = ctx, planet = ctx.rest[1], raider = PLAYER.test(ctx.rest[2] || '') ? ctx.rest[2] : null;
-    const top = K.row(K.back('CHALLENGES', '#sim/challenges'), K.L('TEST A SIEGE'), K.sp(), K.B('SIMULATION', 'warning'));
+    const top = K.row(K.back('TARGETS', '#war/targets' + (PLANET.test(planet || '') ? '/' + planet : '')), K.L('TEST A SIEGE'), K.sp(), K.B('SIMULATION', 'warning'));
     if (!PLANET.test(planet || '')) { host.append(top, K.empty('NO SUCH PLANET')); return; }
     const status = K.col(), raiderLink = raider ? K.link(raider, () => Shell.open(raider)) : null, from = K.L('', 'hint');
     if (raider) { raiderLink.title = raider; quiet(() => S.playerSearch(raider)).then(a => { const hit = ((a && a.results) || []).find(p => p && p.player_id === raider), name = hit && said(hit.username); if (name && name !== raider && ctx.alive()) raiderLink.firstChild.textContent = K.up(Shell.named(name, raider)); }); }

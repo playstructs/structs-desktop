@@ -33,7 +33,7 @@ await all(
   },
   async () => {
     const w = await at('#guild/depot'); await tap(w, 'money', 200); await type(w, 'How many Hydro', 25); await press(w, 'PUT IN', undefined, 300); await sign(w, 'PUT IN'); check('money: put in', same_(w) && act(w).op === 'fund' && String(act(w).args.amount) === '25000000', JSON.stringify(act(w)) + ticket(w));
-    const x = await at('#guild/depot'); await tap(x, 'money', 200); await type(x, 'How many Hydro', 9000); await press(x, 'TAKE OUT', undefined, 300); check('money: more than it holds is refused, with nothing to sign', !act(x) && !words(float(x) || $(x, '#workspace'), 'YES') && /HOLDS 420\.5/i.test(ticket(x) + room(x)), ticket(x));
+    const x = await at('#guild/depot'); await tap(x, 'money', 200); await type(x, 'How many Hydro', 9000); await press(x, 'TAKE OUT', undefined, 300); check('money: more than it holds is refused, with nothing to sign', !act(x) && !words(float(x) || $(x, '#workspace'), 'YES') && /HOLDS ?420\.5/i.test(ticket(x) + room(x)), ticket(x));
   },
   async () => {
     const w = await at('#guild/depot'); await tap(w, 'station', 200); await press(w, 'DISCONNECT', undefined, 300); check('station: with no power anybody may destroy its ships, said before', /ANYBODY CAN DESTROY/i.test(ticket(w)), ticket(w)); await sign(w, 'DISCONNECT'); check('station: disconnected', same_(w) && act(w).op === 'disconnect', JSON.stringify(act(w)));

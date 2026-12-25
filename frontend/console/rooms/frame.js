@@ -231,14 +231,15 @@
   function onBar() {
     const needs = needList();
     if (sel !== null) {
-      const g = groups()[sel];
-      if (g) return { head: n0(g.rows.length), sub: g.label, big: true, verbs: [
+      const g = groups()[sel], top = needs[0], raid = top && top.fight && top.fight.us ? top : null;
+      /* A raid on us keeps its clock and its key beside whatever is picked. */
+      if (g) return { head: n0(g.rows.length), sub: g.label, big: true, raid, tick: raid ? () => clockWords(raid.fight) : null, verbs: (raid ? [{ t: raid.verb, tone: 'primary', go: raid.act }] : []).concat([
         { t: 'FIELD', go: () => { const id = g.id; window.Shell.go('#armada/field/by/' + encodeURIComponent(id.replace(/^:/, ''))); } },
-        { t: 'CHANGE', go: () => choose(sel) }] };
+        { t: 'CHANGE', go: () => choose(sel) }]) };
     }
     /* Command says it large already: there the bar tells what happened last. */
     /* The fight in front has its own clock and its own ways out: the bar tells the next thing instead. */
-    const shown = /^#war\/fights\/(2-\d+)/.exec(location.hash), rest = needs.filter(x => !(shown && x.fight && x.fight.planet === shown[1]));
+    const shown = /^#war\/fights\/(2-\d+)(?!.*\/@)/.exec(location.hash), rest = needs.filter(x => !(shown && x.fight && x.fight.planet === shown[1]));
     if (rest.length && room !== 'command') {
       const q = rest[0];
       return { head: q.title, sub: q.reason, tone: q.urgent ? 'destructive' : 'warning', tick: q.fight ? () => clockWords(q.fight) : null,
@@ -249,13 +250,12 @@
     if (Live.state.needs.err && !Live.state.needs.v && room !== 'command') return { head: 'Not answering', sub: Live.state.needs.err, tone: 'warning', verbs: [{ t: 'TRY AGAIN', go: () => Object.keys(Live.state).forEach(k => Live.poke(k)) }] };
     return { head: '', sub: '', verbs: [] };
   }
-  /* The needs, read the way the needs panel reads them, the raids first. */
+  /* The needs, read and ordered the way the needs panel has them. */
   function needList() {
     const d = Live.state.needs.v, rows = d && Array.isArray(d.rows) ? d.rows.filter(r => r && typeof r === 'object') : [], read = window.Shell && window.Shell.needRead;
     if (!read) return [];
     const fights = Live.fights();
-    return rows.map(r => { let q; try { q = read(r); } catch (e) { return null; } q.fight = fights.find(f => f.need === r) || null; return q; }).filter(Boolean)
-      .sort((a, b) => (b.fight ? 1 : 0) - (a.fight ? 1 : 0) || (b.urgent ? 1 : 0) - (a.urgent ? 1 : 0));
+    return window.ConsoleMenu.needOrder(rows).map(r => { let q; try { q = read(r); } catch (e) { return null; } q.fight = fights.find(f => f.need === r) || null; return q; }).filter(Boolean);
   }
   const clockWords = f => { const c = Live.clock(f); return c ? (c.over ? 'Any moment' : K.clock(c.left)) : null; };
   /* The latest lines of the record, newest first, planets by name. */
@@ -274,8 +274,8 @@
     const host = P.frame.querySelector('.fr-groups'), fights = Live.fights(), gs = groups(), known = !!Live.rows();
     const read = gs.map(g => (g ? [g.label].concat((known ? stateOf(g, fights) : ['—', 'hint']).concat(false).slice(0, 3), !known || (g.id === ':dark' && Live.sum().dark === null) || (g.id === ':ready' && !Live.rows().some(r => !!r.day)) ? '—' : n0(g.rows.length)) : null));
     const b = onBar();
-    document.documentElement.dataset.picked = sel === null ? '' : '1';
-    const key = JSON.stringify([read, sel, b.head, b.sub, b.tone, b.verbs.map(v => v.t), room]);
+    document.documentElement.dataset.picked = sel === null ? '' : b.raid ? '2' : '1';
+    const key = JSON.stringify([read, sel, b.head, b.sub, b.tone, b.verbs.map(v => v.t), b.raid && b.raid.key, room]);
     if (key === barKey) return;
     now = b;
     const had = document.activeElement && P.frame.contains(document.activeElement) ? document.activeElement.dataset.fr : null;
@@ -294,19 +294,21 @@
     const scr = $('fr-now');
     const head = el('span', (b.big ? 'fr-n' : 'sui-text-label') + ' el' + (b.tone ? ' sui-text-' + b.tone : ''), b.big ? b.head : K.up(b.head)), sub = face(b.sub, 'hint'); sub.classList.add('el');
     const words = el('span', 'fr-words'); words.append(head, sub);
-    const time = el('span', 'fr-n fr-left' + (b.tone ? ' sui-text-' + b.tone : ''));
+    const time = el('span', 'fr-n fr-left' + (b.raid ? ' sui-text-destructive' : b.tone ? ' sui-text-' + b.tone : ''));
     if (b.tick) { b.tick_ = b.tick; b.tick = () => { const t = b.tick_(); time.textContent = t || ''; time.hidden = !t; }; b.tick(); }
     verbs = b.verbs.slice(0, 4);
-    scr.replaceChildren(...(b.tick ? [time] : []), words, ...verbs.map((v, i) => {
+    const acts = verbs.map((v, i) => {
       const x = K.btn(K.up(v.t), v.tone || 'secondary', v.go); x.classList.add('fr-btn'); x.append(el('kbd', 'fr-key', VERBS[i])); x.dataset.fr = 'v' + i; x.setAttribute('aria-keyshortcuts', VERBS[i]); return x;
-    }));
+    });
+    if (b.raid) { const w = el('span', 'fr-words fr-raid'), t = l(b.raid.title.split(' · ')[0], 'destructive'); t.classList.add('el'); w.append(t); w.title = [b.raid.title, b.raid.reason].filter(Boolean).join(' · '); scr.replaceChildren(time, w, acts[0], words, ...acts.slice(1)); }
+    else scr.replaceChildren(...(b.tick ? [time] : []), words, ...acts);
     if (had) { const x = P.frame.querySelector('[data-fr="' + had + '"]'); if (x) x.focus({ preventScroll: true }); }
   }
   function pick(i) {
     const g = groups()[i];
     if (!g) return choose(i);
     /* The same group again opens it. */
-    if (sel === i) return void onBar().verbs[0].go();
+    if (sel === i) return void onBar().verbs.find(v => v.t === 'FIELD').go();
     sel = i; paintBar();
     window.dispatchEvent(new CustomEvent('fr-pick', { detail: { ids: new Set(g.rows.map(r => r.player_id)), label: g.label } }));
     if (window.Shell.say) window.Shell.say(g.label + ', ' + n0(g.rows.length));
@@ -376,7 +378,7 @@
     if (i < 0 || k.length !== 1) return;
     /* The room's own acts first (Command puts its keys on what needs you), then the bar's. */
     const own = P.main.fit.querySelector('[data-verb-key="' + k + '"]');
-    const b = own && sel === null ? own : P.frame.querySelector('#fr-now [data-fr="v' + i + '"]');
+    const b = own && (sel === null || (i === 0 && onBar().raid)) ? own : P.frame.querySelector('#fr-now [data-fr="v' + i + '"]');
     if (b) { e.preventDefault(); b.click(); }
   }
 
@@ -389,7 +391,7 @@
       barKey = ''; paint();
     },
     /* For the rooms. */
-    needList, clockWords, lately, face, s, n0, kw, grams, saveGroup, groups, drop, picked: () => (sel === null ? null : groups()[sel]),
+    needList, clockWords, lately, face, s, n0, kw, grams, groups, drop, picked: () => (sel === null ? null : groups()[sel]),
     /* A state a group can hold, as the roster filters by it: {label, test}. */
     state: id => (STATES[id] ? { label: STATES[id][0], test: STATES[id][2], known: rows => (id === ':dark' ? rows.some(r => typeof r.dark === 'boolean') : id !== ':ready' || rows.some(r => !!r.day)) } : null),
     pure: { scaleOf, stateOf },

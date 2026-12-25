@@ -111,7 +111,7 @@ const m = await boot({ hash: '#armada/orders/defend', rooms: ['armada', 'energy'
 await settle(m, 120);
 const room = () => m.document.getElementById('workspace').textContent;
 check('merged: Armada reads its own orders', /DEFEND/.test(room()) && !/NO SUCH ORDER/.test(room()) && m.__WHO__('mcp_orders_status') === 'armada');
-for (const [hash, file, want] of [['#energy/power', 'energy', /MADE BY/], ['#assets/sweep', 'assets', /SWEEP/], ['#settings/status/agents', 'system', /AGENT ACCESS/], ['#cluster/gpu', 'work', /At once/], ['#guild/members', 'guild', /MEMBER/], ['#lab/dossier', 'guild', /AWARDS\d+ OF 33/] /* an object's page opens over the room in front, and that room's data answers */, ['#sim', 'shared', /./]]) {
+for (const [hash, file, want] of [['#energy/power', 'energy', /MADE BY/], ['#assets/sweep', 'assets', /SWEEP/], ['#settings/status/agents', 'system', /LET AGENTS PLAY/], ['#cluster/gpu', 'work', /At once/], ['#guild/members', 'guild', /MEMBER/], ['#lab/dossier', 'guild', /AWARDS\d+ OF 33/] /* an object's page opens over the room in front, and that room's data answers */, ['#sim', 'shared', /./]]) {
   /* (R10G: a page opened from inside this window stays over the room in front: a press here comes first.) */
   if (hash === '#lab/dossier') m.document.body.click();
   await go(m, hash); await settle(m, 150);
@@ -133,7 +133,7 @@ check('merged: a command no room on screen answers still has an owner', (await g
   } });
   const m = w2.document.getElementById('sx-mark');
   check('a problem turns the mark red and names it', m.classList.contains('sx-bad') && /System degraded · relay 2/.test(m.getAttribute('aria-label')), m.getAttribute('aria-label'));
-  check('the mark leads to Status', m.getAttribute('href') === '#settings/status');
+  check('the mark leads to Health', m.getAttribute('href') === '#settings/health');
   const g = w2.document.querySelector('#sx-who .sx-who-guild img');
   check('the guild logo sits on the portrait, from the app\'s own data', !!g && g.getAttribute('src').startsWith('data:image/') && /ORBITAL HYDRO/.test(w2.document.getElementById('sx-who').textContent));
   const w3 = await boot({ hash: '#armada', rooms: ['armada'], fix: { desktop_guild_mark: { guild_id: '0-1', name: 'x', image: 'https://evil.test/a.png' } } });

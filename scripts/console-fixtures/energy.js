@@ -227,7 +227,7 @@
   const overview = { ok: true, player_id: ME, grid, share_mw: 1500000, structs_mw: 7200000, home: '4-12', soonest: subjects[0], worst: { ...myLosses[0], subject: { id: ME, name: 'You' } },
     fix: { subject: { id: ME, name: 'You' }, loss: myLosses[1], remedy: { act: 'set_power', allocation: '6-3', destination: '4-12', power_mw: 1100000, less_mw: 400000, each_before_mw: 1500000, each_after_mw: 1410000, dark_now: 0, dark_after: 0 } }, gone: [] };
   const rentedDays = Array.from({ length: 30 }, (_, i) => (i < 4 ? 0 : 1000000 * (2 + ((i * 7) % 9))));
-  const prices = ({ series }) => ({ series: series.map(q => ({ ...q, values: Array.from({ length: 160 }, (_, i) => (i < 20 ? null : 0.3 + ((i * 13) % 40) / 100)) })) });
+  const prices = ({ series, windowS }) => ({ start_ms: Date.now() - windowS * 1000, end_ms: Date.now(), step_ms: windowS * 6.25, series: series.map(q => ({ ...q, values: Array.from({ length: 160 }, (_, i) => (i < 20 ? null : 0.3 + ((i * 13) % 40) / 100)) })) });
 
   Object.assign(window.__FIX__, {
     mcp_power_overview: overview,

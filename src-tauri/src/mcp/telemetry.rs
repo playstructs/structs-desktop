@@ -1328,6 +1328,20 @@ enum AttemptWindow<'a> {
     Interval { start: f64, end: f64, include_end: bool, before: Option<(f64, i64)> },
     Exact { id: i64, at: f64 },
     After { id: i64, at: f64, action: &'a str },
+    /// One lane's transactions, each as it ended (`signed::lane_of`; `failed` is every lane's failures).
+    Lane { start: f64, end: f64, before: Option<(f64, i64)>, lane: &'a str },
+}
+
+/// A page of one lane (`signed.rs`), newest first; `before` is a row's id.
+pub(crate) fn lane_rows(conn: &Connection, limit: usize, lane: &str, start: f64, end: f64, before: Option<&str>) -> Result<Vec<Value>, String> {
+    let before = before
+        .map(|raw| {
+            let id = raw.parse::<i64>().ok().filter(|id| *id > 0).ok_or("Invalid attempt cursor.")?;
+            let at: f64 = conn.query_row("SELECT ts_ms FROM tx_attempts WHERE id=?1", [id], |r| r.get(0)).map_err(|_| "This list has moved on. Read it again.")?;
+            Ok::<_, String>((at, id))
+        })
+        .transpose()?;
+    attempt_rows(conn, limit, None, None, lane == "failed", end, AttemptWindow::Lane { start, end, before, lane })
 }
 
 fn attempt_rows(
@@ -1402,6 +1416,14 @@ fn attempt_rows(
             );
             args.extend([at.into(), id.into(), action.to_string().into()]);
         }
+        AttemptWindow::Lane { start, end, before, .. } => {
+            conditions.push("a.outcome != 'skipped' AND a.ts_ms >= ? AND a.ts_ms < ?");
+            args.extend([start.into(), end.into()]);
+            if let Some((at, id)) = before {
+                conditions.push("(a.ts_ms, a.id) < (?, ?)");
+                args.extend([at.into(), id.into()]);
+            }
+        }
         AttemptWindow::Recent => {}
     }
     if issues_only {
@@ -1417,6 +1439,9 @@ fn attempt_rows(
     } else if matches!(window, AttemptWindow::Interval { .. }) {
         sql.push_str(" ORDER BY a.ts_ms DESC, a.id DESC LIMIT ?");
         args.push((limit as i64).into());
+    } else if matches!(window, AttemptWindow::Lane { .. }) {
+        // Newest first; a row of another lane is passed over before it is counted.
+        sql.push_str(" ORDER BY a.ts_ms DESC, a.id DESC");
     } else if definition.is_some() {
         // Walk the indexed hour newest first. Apply the feed's attribution BEFORE
         // counting a result, including the proof kind in pow_complete contexts.
@@ -1431,6 +1456,9 @@ fn attempt_rows(
         let attributed = crate::mcp::feed::order_of(&context)
             .and_then(|name| crate::mcp::order_book::by_name(&name));
         if definition.is_some_and(|def| attributed.map(|o| o.id) != Some(def.id)) {
+            return Ok(None);
+        }
+        if matches!(window, AttemptWindow::Lane { lane, .. } if lane != "failed" && crate::mcp::signed::lane_of(&context) != lane) {
             return Ok(None);
         }
         let mut row = json!({

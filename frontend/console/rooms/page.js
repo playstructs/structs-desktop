@@ -6,8 +6,8 @@
  */
 (function () {
   'use strict';
-  const K = window.Kit, S = window.ConsoleServices, Live = window.ConsoleLive, F = window.ConsoleFrame, Field = window.ConsoleField, Odds = window.ConsoleOdds;
-  const { chunk, scr, panel, door, learn, nameOf, faceOf, tagOf, own, figure } = window.ConsoleParts;
+  const K = window.Kit, Live = window.ConsoleLive, F = window.ConsoleFrame, Field = window.ConsoleField, Odds = window.ConsoleOdds;
+  const { chunk, scr, panel, door, learn, nameOf, faceOf, figure } = window.ConsoleParts;
   const el = K.el, num = Live.pure.num, { s: small, face, n0 } = F, War = () => window.ConsoleWar;
   const low = t => { t = String(t || ''); return t ? t[0].toUpperCase() + t.slice(1).toLowerCase() : ''; };
   const row = (cls, ...kids) => { const r = el('div', cls); K.add(r, kids); return r; };

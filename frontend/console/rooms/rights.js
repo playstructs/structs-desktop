@@ -9,7 +9,7 @@
 (function () {
   'use strict';
   const K = window.Kit, S = window.ConsoleServices, Shell = window.Shell;
-  const PID = /^1-\d{1,9}$/, GID = /^0-\d{1,9}$/, ALL = 'all';
+  const GID = /^0-\d{1,9}$/, ALL = 'all';
   const settle = p => Promise.resolve(p).then(v => ({ v }), e => ({ e }));
   const words = e => String((e && e.message) || e || 'Unavailable');
   const G2 = 'minmax(0, 1fr) minmax(0, 1fr)';
@@ -102,6 +102,7 @@
   function held(v, key) {
     const me = v.me || {}, r = (v.rights || {})[key] || {}, mine = (v.names || []).find(n => n.player === me.player);
     if (me.owner) return 'OWNER';
+    /* An admin may hand rights out; the chain gives them none of the others for it. */
     if (mine && mine.rights.includes(key)) return 'BY NAME';
     if (me.member && me.rank > 0 && r.reach >= me.rank) return 'RANK';
     return null;
@@ -124,7 +125,7 @@
     for (const e of all.slice(0, 9)) {
       const at = placeWord(v, e.object || e.guild), right = WORD.get(e.right) || K.up(e.right || '');
       if (e.kind === 'rule') rows.push([right + (at ? ' · ' + at : ''), reachWord(e.from, s) + ' → ' + reachWord(e.to, s), e.to > e.from ? 'primary' : 'warning']);
-      else if (e.kind === 'name') rows.push([person(e.player, e.name) + (at ? ' · ' + at : ''), (e.on ? 'GETS ' : 'LOSES ') + right, e.on ? 'primary' : 'warning']);
+      else if (e.kind === 'name') rows.push([person(e.player, e.name && e.name !== e.player ? e.name : o.who) + (at ? ' · ' + at : ''), (e.on ? 'GETS ' : 'LOSES ') + right, e.on ? 'primary' : 'warning']);
       else rows.push([person(e.player, e.name), 'RANK ' + (e.from || '—') + ' → ' + e.to, 'primary']);
     }
     if (all.length > 9) rows.push(['AND', (all.length - 9) + ' MORE CHANGES']);
@@ -214,7 +215,7 @@
   }
 
   /* ── Guild ▸ Rights ──────────────────────────────────────────────────────────────────────────────────────── */
-  const P = window.ConsoleParts, X = window.ConsoleEnergy, A = window.GuildActs, C = window.ConsoleGuild, { chunk, scr, panel, door } = P, { n0, small, many, low, lap, go, at, button, cut } = X, el = K.el;
+  const P = window.ConsoleParts, X = window.ConsoleEnergy, C = window.ConsoleGuild, { chunk, scr, panel, door } = P, { n0, small, many, low, lap, go, at, button, cut } = X, el = K.el;
   const GROUPS = [['Members', ['members', 'names']], ['Treasury', ['spend', 'stake', 'unstake', 'mint', 'seize']], ['Power', ['power', 'build']], ['The guild', ['join_rules', 'entry', 'profile', 'file']]];
   const DOES = new Map([...G_RIGHTS.map(r => [r[0], r[2]]), ['spend', [...G_RIGHTS.find(r => r[0] === 'spend')[2], "MOVE THE DEPOT'S MONEY"]], ['trade', ['SET WHAT SHIPS SELL AND BUY FOR', "IMPORT SHIPS WITH THE DEPOT'S MONEY"]], ['feed', ['MOVE THE DEPOT TO A STATION', 'NEEDS CONNECT ON THAT STATION TOO']]]), RISKY = new Set(['spend', 'unstake', 'mint', 'seize', 'admin', 'close', 'cut', 'members', 'trade']);
   const pick = { right: 'members' }, stations = new Map();
@@ -243,7 +244,7 @@
     }
     function matrix(x) {
       const rows = sid ? [['', STATION.map(q => q[0])]] : did ? [['', DEPOT.map(q => q[0])]] : GROUPS, seen = Object.values(x.rights).flatMap(q => [q.set, q.reach]).concat([...drafts().values()].filter(q => q !== ALL)), s = scale(x, seen), set = maySet(x), body = el('div', 'jb-body gl-body gl-mx'), cols = (lap() ? '112px ' : '168px ') + s.bands.map(() => 'minmax(0,1fr)').join(' ') + (lap() ? ' 38px 48px' : ' 52px 76px');
-      const hd = el('div', 'gl-tr gl-th'); hd.style.gridTemplateColumns = cols; hd.append(small('Rank', 'hint'), ...s.bands.map(b => { const c = el('span', 'gl-band'); c.append(small(b.last ? 'All' : b.from === b.to ? String(b.to) : b.from + '-' + b.to), small(b.count === null ? '—' : n0(b.count), 'hint')); return c; }), small(lap() ? 'Who' : 'By rank', 'hint'), small(lap() ? 'Named' : 'By name', 'hint')); body.append(hd);
+      const hd = el('div', 'gl-tr gl-th'); hd.style.gridTemplateColumns = cols; hd.append(small('Rank', 'hint'), ...s.bands.map(b => { const c = el('span', 'gl-band'); c.append(small(b.last ? 'All' : b.from === b.to ? String(b.to) : b.from + '-' + b.to), small(b.count === null ? '—' : n0(b.count), 'hint')); return c; }), small(lap() ? 'Who' : 'People', 'hint'), small(lap() ? 'Named' : 'By name', 'hint')); body.append(hd);
       for (const [title, keys] of rows) {
         if (title) body.append((() => { const q = small(title, 'hint'); q.classList.add('gl-grp'); return q; })());
         for (const key of keys) {
@@ -279,7 +280,7 @@
       if (!nm.length) list.append(small('Nobody', 'hint'));
       for (const z of admins(x).slice(0, 3)) list.append(small((z.player === (x.me || {}).player ? 'You are' : low(person(z.player, z.name)) + ' is') + ' an admin and may do all of it', 'hint'));
       if (set) {
-        const out = el('div', 'gl-form'), hits = () => { out.replaceChildren(...(find.hits === null ? [] : find.hits === 'wait' ? [small('Looking', 'hint')] : find.hits.length ? find.hits.slice(0, 4).map(z => { const row = el('div', 'gl-row'), w = el('span', 'gl-who'), has = nm.some(y => y.player === z.id); w.append(C.pface(z.id, 24), cut(K.L(person(z.id, z.name)))); row.append(w, K.sp(), has ? small('Has it', 'hint') : at(button('GIVE', 'primary', guarded(ctx, slot, () => review(ctx, x, s, [{ kind: 'name', object: object(), player: z.id, right: key, on: true }], { title: 'Give a right', verb: 'GIVE', done: 'GIVEN' }))), 'give' + z.id)); return row; }) : [small('Nobody found', 'warning')])); };
+        const out = el('div', 'gl-form'), hits = () => { out.replaceChildren(...(find.hits === null ? [] : find.hits === 'wait' ? [small('Looking', 'hint')] : find.hits.length ? find.hits.slice(0, 4).map(z => { const row = el('div', 'gl-row'), w = el('span', 'gl-who'), has = nm.some(y => y.player === z.id); w.append(C.pface(z.id, 24), cut(K.L(person(z.id, z.name)))); row.append(w, K.sp(), has ? small('Has it', 'hint') : at(button('GIVE', 'primary', guarded(ctx, slot, () => review(ctx, x, s, [{ kind: 'name', object: object(), player: z.id, right: key, on: true }], { who: z.name, title: 'Give a right', verb: 'GIVE', done: 'GIVEN' }))), 'give' + z.id)); return row; }) : [small('Nobody found', 'warning')])); };
         const f = K.entry('Give it to a player by name or id', 'NAME OR ID', find.q, q => { find.q = q.trim(); const n = ++find.seq; clearTimeout(slot.f); if (find.q.length < 2) { find.hits = null; return hits(); } find.hits = 'wait'; hits(); slot.f = setTimeout(() => S.sendLookup(find.q).then(z => (z && z.hits) || [], () => []).then(z => { if (n !== find.seq || !ctx.alive()) return; find.hits = z.filter(y => y.kind === 'player'); P.learn(find.hits.map(y => y.id), hits); hits(); }), 250); }); hits(); list.append(small('Give it by name', 'hint'), f, out);
       }
       kids.push(list); X.swap(T, ...kids); P.learn(nm.map(z => z.player), () => { if (ctx.alive()) { sig = ''; paint(); } });

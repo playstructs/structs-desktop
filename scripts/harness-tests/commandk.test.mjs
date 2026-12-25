@@ -166,7 +166,7 @@ check('PLANETS: no planet by that name, no PLANETS group', !m.groups().includes(
 // ── Verbs, guilds by name, recents, the listbox ──────────────────────────────
 {
   const want = { 'stand': ['Stand down', 'armada/orders/standdown'], 'hold all': ['Hold all Orders', 'armada/orders'], 'guard': ['Guard', 'armada/orders/guards'], 'protect': ['Protect a player', 'war/targets'],
-    'contribute': ['Contribute', 'cluster/cluster'], 'replic': ['Replicate', 'armada/behaviours/more'], 'sweep': ['Sweep', 'you/balances/sweep'], 'send': ['Open You ▸ Send', 'you/send'], 'balances': ['Open You ▸ Balances', 'you/balances'], 'raid': ['Raid', 'war/targets'], 'fights': ['Open War ▸ Fights', 'war/fights'], 'targets': ['Open War ▸ Targets', 'war/targets'], 'since': ['Open Command ▸ Since you left', 'command/away'], 'rent': ['Rent power', 'energy/market'], 'changed': ['What changed in the last hour', 'lab/history/hour'], 'projector': ['Text size', 'settings/settings/text'] };
+    'contribute': ['Contribute', 'cluster/cluster'], 'replic': ['Replicate', 'armada/behaviours/more'], 'sweep': ['Sweep', 'you/balances/sweep'], 'send': ['Open You ▸ Send', 'you/send'], 'balances': ['Open You ▸ Balances', 'you/balances'], 'raid': ['Raid', 'war/targets'], 'fights': ['Open War ▸ Fights', 'war/fights'], 'targets': ['Open War ▸ Targets', 'war/targets'], 'since': ['Open Command ▸ Since you left', 'command/away'], 'rent': ['Rent power', 'energy/market'], 'changed': ['What changed in the last hour', 'lab/history/hour'], 'projector': ['Text size', 'settings/settings/screen'] };
   for (const [q, [name, route]] of Object.entries(want)) {
     await m.type(q);
     check('typing "' + q + '" finds ' + name, row(name)?.dataset.route === route, m.names().join(' | '));
@@ -232,13 +232,13 @@ check('no one by that name: no PEOPLE rows', !m.groups().includes('PEOPLE'));
 // ── Where a need is fixed ────────────────────────────────────────────────────
 const need = (kind, extra) => M.needRoute(Object.assign({ kind, room: 'military' }, extra));
 check('each kind of need has its screen', need('raid_on_us') === 'war/fights' && need('response') === 'war/fights' && need('unguarded') === 'armada/orders/defend' && need('raid_advise') === 'war/fights'
-  && need('agent') === 'settings/status/agents' && need('join') === 'guild/members' && need('dark') === 'energy/stations' && need('rally') === 'guild/rivalry' && need('war_plan') === 'guild/rivalry');
+  && need('agent') === 'settings/settings/agents' && need('join') === 'guild/members' && need('dark') === 'energy/stations' && need('rally') === 'guild/rivalry' && need('war_plan') === 'guild/rivalry');
 check('…a rally on a planet is the map; a row with its own route keeps it; an unknown kind opens its room', need('rally', { plan: { act: 'map', args: { planet: '2-9' } } }) === 'map/2-9'
   && need('x', { route: '#cluster/engine' }) === 'cluster/engine' && need('new_kind', { room: 'industry' }) === 'energy' && need('new_kind', { room: '?' }) === 'armada');
 const args = (kind, a) => need(kind, { plan: { args: a } });
 [args('rent_ending', { agreement_id: '11-9' }), args('rent_ending', {}), args('over_power', {}), args('reactor_jailed', { reactor_id: '3-2' }), args('power_ask', { substation_id: '4-1', player_id: '1-61' }),
   args('dark', { substation_id: '4-1', need_share_mw: 10300000, dark: [{ id: '1-61', ours: false }] }), args('dark', { dark: [{ id: '1-61', ours: false }] })].forEach(r => all.add(r));
-['war/fights', 'armada/orders/defend', 'settings/status/agents', 'guild/members', 'energy/stations', 'guild/command', 'map/2-9'].forEach(r => all.add(r));
+['war/fights', 'armada/orders/defend', 'settings/settings/agents', 'guild/members', 'energy/stations', 'guild/command', 'map/2-9'].forEach(r => all.add(r));
 
 // ── Every row leads somewhere the app accepts ────────────────────────────────
 {

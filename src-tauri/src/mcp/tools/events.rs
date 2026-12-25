@@ -548,9 +548,10 @@ mod tests {
     #[test]
     fn the_frontend_never_substring_matches_an_id_against_a_subject() {
         // The game window, and the Console screen that draws the GRASS stream.
-        const FILES: [(&str, &str); 2] = [
+        const FILES: [(&str, &str); 3] = [
             ("structs-config.js", include_str!("../../../../frontend/structs-config.js")),
             ("console/room-intel.js", include_str!("../../../../frontend/console/room-intel.js")),
+            ("console/rooms/signals.js", include_str!("../../../../frontend/console/rooms/signals.js")),
         ];
         for (name, src) in FILES {
             for (n, line) in src.lines().enumerate() {

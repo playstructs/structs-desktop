@@ -88,7 +88,7 @@ pub fn restore_startup(app:&tauri::AppHandle)->bool{
   Err(error)=>{failed=true;rows.push(serde_json::json!({"window":p,"state":"Failed","error":error}));}
  }}
  if let Ok(mut report)=STARTUP_REPORT.lock(){*report=Some(serde_json::json!({"name":name,"revision":library.revision,"rows":rows,"source":"startup"}));}
- if failed{if let Err(error)=super::command_windows::open_console_window(app.clone(),Some("settings/layouts".into())){eprintln!("[Console layouts] Could not open startup report: {error}");}}
+ if failed{if let Err(error)=super::command_windows::open_console_window(app.clone(),Some("settings/settings/windows".into())){eprintln!("[Console layouts] Could not open startup report: {error}");}}
  true
 }
 #[tauri::command(async)]

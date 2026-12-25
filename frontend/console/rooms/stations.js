@@ -8,7 +8,7 @@
 (function () {
   'use strict';
   const K = window.Kit, S = window.ConsoleServices, Paint = window.ConsolePaint, P = window.ConsoleParts, E = window.EnergyActs, G = window.ConsoleGrid, X = window.ConsoleEnergy;
-  const { chunk, scr, panel, door } = P, { R, data, by, all, title, whose, swap, head, missing, n0, clamp, face, small, many, err, low, lap, go, at, button, words, cut, mw, watts, num, facts, foot, after, isId } = X, el = K.el, up = K.up;
+  const { chunk, scr, panel, door } = P, { R, data, by, all, title, whose, swap, head, missing, n0, clamp, small, many, err, low, lap, go, at, button, words, cut, mw, num, facts, foot, after, isId } = X, el = K.el, up = K.up;
   const mem = { id: null, set: null, find: '', draft: new Map(), build: null };
   /* One step of a stepper: a tenth of the figure's own size, so 40 GW moves by one and 900 MW by ten. */
   const stepOf = v => Math.max(1000, Math.pow(10, Math.floor(Math.log10(Math.max(v, 10000)))) / (v / Math.pow(10, Math.floor(Math.log10(Math.max(v, 10000)))) < 5 ? 10 : 5));
@@ -36,7 +36,9 @@
     const mine = s => s.ours || s.yours > 0 || (data.over.v && s.id === data.over.v.home) || (g().allocations || []).some(z => z.yours && z.destination === s.id);
     const inSet = s => (mem.set === 'dark' ? s.dark > 0 : mem.set === 'all' ? true : isId(mem.set, 0) ? (s.guilds || []).concat(s.entry_of || []).some(z => z.id === mem.set) : mine(s));
     const order = list => list.slice().sort((x, y) => (y.dark || 0) - (x.dark || 0) || !!y.ours - !!x.ours || (y.yours || 0) - (x.yours || 0) || (y.connections || 0) - (x.connections || 0) || Number(x.id.slice(2)) - Number(y.id.slice(2)));
-    const chosen = () => { const o = g(); if (!o) return null; return o.by.get(mem.id) || order(o.stations.filter(mine))[0] || order(o.stations)[0] || null; };
+    /* The station the address names, when no reading has it: said so, never another in its place. */
+    const lost = () => { const o = g(); return !!o && !build && isId(a, 4) && mem.id === a && !o.by.has(a); };
+    const chosen = () => { const o = g(); if (!o || lost()) return null; return o.by.get(mem.id) || order(o.stations.filter(mine))[0] || order(o.stations)[0] || null; };
     function paintList() {
       const o = g(); if (!o) { lh.replaceChildren(el('span', '', 'STATIONS')); return K.put(body, missing(['over'], paint)); }
       const s = chosen(), k = [data.over.at, mem.set, mem.find, s && s.id, lap()].join('|'); if (k === sig.list) return; sig.list = k;
@@ -60,7 +62,7 @@
     const shift = id => (plan && plan.effect && (plan.effect.stations || []).find(z => z.id === id)) || null;
     const stage = build ? null : Paint.stage(cv, (x, w, h) => { const s = g() && chosen(); if (s) X.crowd(x, w, h, s, shift(s.id)); });
     function paintOne() {
-      const o = g(), s = o && chosen(); if (!o) return swap(one, head('STATION'), missing(['over'], paint)); if (!s) return swap(one, head('STATION'), K.empty('NO STATIONS YET'));
+      const o = g(), s = o && chosen(); if (!o) return swap(one, head('STATION'), missing(['over'], paint)); if (!s) return swap(one, head(lost() ? 'STATION ' + mem.id : 'STATION'), K.empty(lost() ? 'NOT READ' : 'NO STATIONS YET'), ...(lost() ? [at(button('ITS PAGE', 'secondary', () => window.Shell.open(mem.id)), 'page')] : []));
       const d = shift(s.id), k = [data.over.at, s.id, one_ && one_.at, plan && plan.review_key, one.clientWidth, one.clientHeight].join('|'); if (k !== sig.one) {
         sig.one = k; const page = at(door('wr-door', 'Its page', () => window.Shell.open(s.id)), 'page'); page.append(K.L(s.id, 'accent')); const load = num(s.usable_mw) && num(s.drawn_mw) !== null ? Math.round(s.drawn_mw / s.usable_mw * 100) : null, dl = d ? (d.share_after_mw !== d.share_mw ? d.share_after_mw : null) : null;
         swap(one, head(title(s) + (s.closing ? ', CLOSING' : ''), page), facts([[mw(dl !== null ? dl : s.share_mw), dl !== null ? 'Was ' + mw(s.share_mw) : 'Each gets', dl !== null ? (dl < s.share_mw ? 'warning' : 'primary') : ''], s.dark && num(s.dark_need_mw) ? [mw(s.dark_need_mw), 'To light all', 'warning'] : [num(s.hungriest_mw) ? mw(s.hungriest_mw) : '—', lap() ? 'Needed' : 'Most needed'], [load === null ? '—' : load + '%', 'Used', load > 97 ? 'destructive' : ''], [mw(s.capacity_mw), 'Comes in'], num(s.connection_max_mw) && !lap() ? [mw(s.connection_max_mw), 'Most each'] : null]), crowd);

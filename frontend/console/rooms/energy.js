@@ -11,7 +11,7 @@
  */
 (function () {
   'use strict';
-  const K = window.Kit, S = window.ConsoleServices, Live = window.ConsoleLive, Paint = window.ConsolePaint, P = window.ConsoleParts, E = window.EnergyActs, M = window.ReactorMath, EM = window.EnergyMath, G = window.ConsoleGrid;
+  const K = window.Kit, S = window.ConsoleServices, Live = window.ConsoleLive, Paint = window.ConsolePaint, P = window.ConsoleParts, E = window.EnergyActs, G = window.ConsoleGrid;
   const { figure, chunk, scr, panel, door } = P, el = K.el, num = Live.pure.num, isId = E.isId, up = K.up;
   const n0 = v => Number(v).toLocaleString('en-US', { maximumFractionDigits: 0 }), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const face = (text, t, cls) => el('span', (cls || 'fr-s') + (t ? ' sui-text-' + t : ''), text), small = (text, t) => face(text, t);
@@ -191,7 +191,7 @@
       if (q_) {
         /* Power that never passes through you: each source, what it brings, and its own page. */
         const body = el('div', 'jb-body eg-stl'); for (const s of q_.folded.slice().sort((a, b) => b.mw - a.mw)) { const to = (s.routes || (s.to ? [{ destination: s.to }] : [])).map(z => z.destination).filter((z, i, L_) => z && L_.indexOf(z) === i), x = at(door('eg-tr eg-src', s.name + ', ' + mw(s.mw), s.act), 'src' + s.id); x.append(words(cut(K.L(s.name)), cut(small(s.kind === 'rental' && s.ends !== null ? 'Ends in ' + wait(s.ends) : to.length === 1 ? 'To ' + low(title(g.by.get(to[0]) || { id: to[0] })) : to.length ? 'To ' + many(to.length, 'station') : 'Feeds nobody', 'hint'))), K.sp(), small(mw(s.mw))); body.append(x); }
-        return swap(tell, head(q_.name, mw(q_.mw).toUpperCase()), body);
+        return swap(tell, head(q_.name, mw(q_.mw)), body);
       }
       if (r) {
         const s = r.destination ? g.by.get(r.destination) || { id: r.destination } : null, src = (g.sources || []).find(q => q.id === r.source) || {}, top_ = (num(src.spare_mw) || 0) + (r.power_mw || 0), acts = el('div', 'eg-acts'), done = () => { again(); };
@@ -216,7 +216,7 @@
       const fixes = net.fix && net.fix.id === w.id ? net.fix.list : null, acts = el('div', 'eg-acts');
       for (const f of (fixes || []).slice(0, 2)) { const st = title(g.by.get(f.destination) || { id: f.destination }), after = f.dark_after ? n0(f.dark_after) + ' dark after' : 'Nobody dark after';
         const b = f.act === 'split' ? button('SPLIT ' + f.allocation + ' IN ' + f.parts, 'secondary', () => act('split', { allocation: f.allocation, parts: f.parts }, q => ({ title: 'Split ' + f.allocation, verb: 'SPLIT IN ' + f.parts, done: 'SPLIT', rows: [['FEEDS', st], q && q.effect && q.effect.parts ? ['EACH PART', E.W(q.effect.parts.each_mw, 'primary')] : null, ['IF YOU LOSE IT', n0(w.dark) + ' → ' + n0(f.dark_after) + ' DARK', 'primary']].filter(Boolean), after: again })))
-          : button('GIVE IT ' + mw(f.less_mw).toUpperCase() + ' LESS', 'secondary', () => act('set_power', { allocation: f.allocation, power_mw: f.power_mw }, q => ({ title: 'Lower ' + f.allocation, verb: 'SET ' + E.ws(f.power_mw), done: 'POWER SET', rows: [['FEEDS', st], ...E.grid.effectRows(g, q), ['IF YOU LOSE IT', n0(w.dark) + ' → ' + n0(f.dark_after) + ' DARK', 'primary']], after: again })));
+          : button('GIVE IT ' + mw(f.less_mw) + ' LESS', 'secondary', () => act('set_power', { allocation: f.allocation, power_mw: f.power_mw }, q => ({ title: 'Lower ' + f.allocation, verb: 'SET ' + E.ws(f.power_mw), done: 'POWER SET', rows: [['FEEDS', st], ...E.grid.effectRows(g, q), ['IF YOU LOSE IT', n0(w.dark) + ' → ' + n0(f.dark_after) + ' DARK', 'primary']], after: again })));
         b.title = st + ', ' + after; const row = el('div', 'eg-fix'); row.append(at(b, 'fix' + f.act), small(after, f.dark_after ? 'warning' : 'primary')); acts.append(row); }
       if (w.kind === 'generator' && w.dark) acts.append(at(button('DEFEND IT', fixes && fixes.length ? 'secondary' : 'primary', go('#armada/settings/defend')), 'defend'));
       if (w.dark && fixes && !fixes.length) kids.push(small(w.kind === 'generator' ? 'Too big a share to split away' : 'Nothing free would help', 'hint'));
@@ -237,7 +237,7 @@
     const esc = ev => { if (ev.key === 'Escape' && net.sel) { ev.stopPropagation(); ev.preventDefault(); pick(net.sel); } }; root.addEventListener('keydown', esc);
   }
 
-  window.ConsoleEnergy = { R, data, by, safe, grid, all, title, whose, swap, head, missing, pic, lossName, n0, clamp, face, small, many, err, low, lap, go, at, button, words, cut, mw, watts, grams, wait, clock, secs, num, facts, foot, after, isId, views: { network } };
+  window.ConsoleEnergy = { R, data, by, safe, grid, all, title, whose, swap, head, missing, pic, n0, clamp, face, small, many, err, low, lap, go, at, button, words, cut, mw, watts, grams, wait, clock, secs, num, facts, foot, after, isId, views: { network } };
 
   /* ── The room ─────────────────────────────────────────────────────────────────────────────────────────────── */
   const SUBS = [['network', 'NETWORK'], ['capacity', 'CAPACITY'], ['stations', 'STATIONS'], ['market', 'MARKET']];

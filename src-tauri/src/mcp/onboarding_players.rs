@@ -371,6 +371,32 @@ pub fn snapshot() -> Arc<Snapshot> {
     snapshot_for(true)
 }
 
+/// One raid event as one of its two sides saw it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RaidSeen {
+    pub ms: Option<i64>,
+    /// Their own raid, not one on their planet.
+    pub mine: bool,
+    pub status: String,
+}
+
+/// Every raid event these players were on either side of, oldest first. By
+/// today's owners, as the server's own raid counts join them.
+pub fn raids_of(ids: &HashSet<String>) -> HashMap<String, Vec<RaidSeen>> {
+    let u = UNIVERSE.lock().unwrap_or_else(|p| p.into_inner());
+    let mut out: HashMap<String, Vec<RaidSeen>> = HashMap::new();
+    for e in u.raid_events() {
+        let sides = [(u.fleets.get(&e.fleet), true), (u.planets.get(&e.planet).map(|p| &p.owner), false)];
+        for (who, mine) in sides {
+            if let Some(id) = who.filter(|id| ids.contains(*id)) {
+                out.entry(id.clone()).or_default().push(RaidSeen { ms: e.ms, mine, status: e.status.clone() });
+            }
+        }
+    }
+    out.values_mut().for_each(|v| v.sort_by_key(|r| r.ms));
+    out
+}
+
 /// The shared view; `include_tests: false` leaves test accounts out of
 /// `players` and `stats`, which is what every default figure reads.
 pub fn snapshot_for(include_tests: bool) -> Arc<Snapshot> {
@@ -410,10 +436,22 @@ pub fn snapshot_for(include_tests: bool) -> Arc<Snapshot> {
     if include_tests { all } else { trimmed }
 }
 
+/// A run of digits that reads as `yymmddHHMM` or `yyyymmddHHMM`. A person's
+/// own long number (a phone, all nines) is not a date.
+fn has_timestamp(name: &str) -> bool {
+    name.split(|c: char| !c.is_ascii_digit()).filter(|r| (10..=14).contains(&r.len())).any(|run| {
+        let d = if run.len() >= 12 && run.starts_with("20") { &run[2..] } else { run };
+        let n = |i: usize| d[i..i + 2].parse::<u32>().unwrap_or(99);
+        d.len() >= 10 && (25..=35).contains(&n(0)) && (1..=12).contains(&n(2)) && (1..=31).contains(&n(4)) && n(6) < 24 && n(8) < 60
+    })
+}
+
 /// A test account, by the names testers and QA scripts give them:
 /// - a timestamp after a T (`T2610231510`, `T261020-1555`, `T202711211234`);
 /// - ending, digits aside, in "test" or "tester" (`claudetest2`, `deploytest01`,
 ///   `QATester`, `RegTester260926`), or starting with "test";
+/// - carrying a whole date and time, year to minute (`DocSbjct2612231251re`):
+///   109 of the 117 accounts made in the week to 2026-12-25, none of which acted;
 /// - QA in capitals at either end (`LogoutQA972`, `QAbot`);
 /// - starting with "tutorial" (`TutorialGuy2`): the tutorial's own testers.
 /// A name of a human's own that happens to match is the cost; Data lists
@@ -425,6 +463,9 @@ pub fn is_test_name(name: &str) -> bool {
         if digits >= 8 && rest.chars().all(|c| c.is_ascii_digit() || c == '-') {
             return true;
         }
+    }
+    if has_timestamp(name) {
+        return true;
     }
     let core = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '_' || c == '-');
     let lower = core.to_lowercase();
@@ -536,7 +577,7 @@ impl Universe {
     }
 
     /// The raid log, or an old cache's untimed one until the next read replaces it.
-    fn raid_events(&self) -> Vec<RaidEvent> {
+    pub(super) fn raid_events(&self) -> Vec<RaidEvent> {
         if !self.raid_log.is_empty() || self.raids.is_empty() {
             return self.raid_log.clone();
         }
@@ -1158,10 +1199,10 @@ mod tests {
     #[test]
     fn test_accounts_are_known_by_their_names() {
         for n in ["T2610231510", "T261020-1555", "T202711211234", "T2026112101221", "claudetest2", "deploytest01", "blitztest1",
-                  "QATester", "RegTester260926", "TutorialTest", "TutorialGuy2", "LogoutQA972", "tester", "Test_7"] {
+                  "QATester", "RegTester260926", "TutorialTest", "TutorialGuy2", "LogoutQA972", "tester", "Test_7", "DocSbjct2612231251re", "probe202612250912"] {
             assert!(is_test_name(n), "{n}");
         }
-        for n in ["Tutorian", "Tutorianly", "Thav", "T2", "Trollymog", "Contestant", "mr_robot", "Aqua", "raider", "Qlyve", "", "Jeffomy"] {
+        for n in ["Tutorian", "Tutorianly", "Thav", "T2", "Trollymog", "Contestant", "mr_robot", "Aqua", "raider", "Qlyve", "", "Jeffomy", "call5551234567", "x9999999999", "Nova2612", "seed2699231251"] {
             assert!(!is_test_name(n), "{n}");
         }
     }

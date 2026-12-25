@@ -62,7 +62,7 @@ pub const CATALOGUE: &[Reading] = &[
     reading("hash_rate", "Hash rate", "What the hash engine is doing", Some("cluster/gpu"), "Work", true),
     reading("raids_on_us", "Raids on us", "Live raids on your planets", Some("war/fights"), "War", true),
     reading("ore", "Ore held", "Ore waiting to be refined", Some("energy"), "Energy", true),
-    reading("block", "Block", "The chain's height", Some("settings/status"), "System", true),
+    reading("block", "Block", "The chain's height", Some("settings/health"), "System", true),
 ];
 
 pub fn known(id: &str) -> Option<&'static Reading> {
@@ -187,7 +187,7 @@ pub fn mcp_tray_catalogue() -> Result<Value, String> {
 
 const NEED: &[(&str, &str)] = &[
     ("raid_on_us", "war/fights"), ("response", "war/fights"), ("unguarded", "armada/orders/defend"), ("raid_advise", "war/fights"),
-    ("agent", "settings/status/agents"), ("join", "guild/members"), ("dark", "energy/stations"), ("rally", "guild/rivalry"), ("war_plan", "guild/rivalry"),
+    ("agent", "settings/settings/agents"), ("join", "guild/members"), ("dark", "energy/stations"), ("rally", "guild/rivalry"), ("war_plan", "guild/rivalry"),
     ("invite", "guild/join"),
 ];
 const NEED_ROOM: &[(&str, &str)] = &[("military", "armada"), ("industry", "energy"), ("galaxy", "guild"), ("system", "settings"), ("now", "command")];

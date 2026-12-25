@@ -2191,6 +2191,8 @@ pub async fn mcp_health() -> Result<Value, String> {
             .map(|(name, (reason, at))| json!({ "loop": name, "reason": reason, "at_ms": at }))
             .collect();
         obj.insert("loops_blocked".into(), json!(blocked));
+        // The installed version, known whether or not the release check answers.
+        obj.insert("app_version".into(), json!(env!("CARGO_PKG_VERSION")));
         // P6-S: System / Uplink · Agent (the last MCP tool call, this run).
         let last = AGENT_LAST_CALL_MS.load(std::sync::atomic::Ordering::Relaxed);
         obj.insert("agent".into(), json!({ "last_call_ms": if last == 0 { Value::Null } else { json!(last) } }));
@@ -3149,6 +3151,27 @@ pub async fn mcp_role_pfp_set_impl(
 
 // ── TX (signing-queue lifecycle + team tx history) ──────────────────────────
 
+/// Says each waiting act in the words a signed one is listed under (`what`),
+/// so an act keeps its name when it moves from the queue to the record. Pure.
+fn queue_words(queue: &mut Value) {
+    for list in queue.as_object_mut().into_iter().flat_map(|o| o.values_mut()).filter_map(Value::as_array_mut) {
+        for act in list.iter_mut().filter_map(Value::as_object_mut) {
+            if let Some(kind) = act.get("type_short").and_then(Value::as_str).map(str::to_string) {
+                act.insert("what".into(), json!(crate::mcp::feed::act_words(&kind)));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_waiting_act_is_named_as_a_signed_one() {
+    let mut q = json!({"action_queue": [{"id": "t1", "type_short": "StructOreMinerComplete"}, {"id": "t2"}], "size": 2});
+    queue_words(&mut q);
+    assert_eq!(q["action_queue"][0]["what"], json!("Mine a step"));
+    assert!(q["action_queue"][1].get("what").is_none());
+}
+
 /// Read the primary's live signing queue (via the txq bridge to the main
 /// webview) plus the whole team's recent tx attempts (telemetry). Read-only —
 /// unguarded, like the other board reads. Each half degrades independently:
@@ -3159,7 +3182,10 @@ pub async fn mcp_tx_snapshot(app: tauri::AppHandle, history_only: Option<bool>, 
         (Value::Null, Value::Null)
     } else {
         match crate::mcp::txq_bridge::call(&app, "snapshot", json!({}), 10).await {
-            Ok(v) => (v, Value::Null),
+            Ok(mut v) => {
+                queue_words(&mut v);
+                (v, Value::Null)
+            }
             Err(e) => (Value::Null, json!(e)),
         }
     };

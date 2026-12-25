@@ -1,4 +1,4 @@
-// Intel: game stats, charts, the contest, telemetry, data health, GRASS, history, and the dossier tab.
+// Intel: game stats, the contest, telemetry, data health, history, and the dossier tab. (Signals and charts: sx-signals, sx-system.)
 import { boot, text, calls, go, settle, check, done } from './_sx.mjs';
 
 const open = (hash, fix) => boot({ hash, rooms: ['intel'], fixtures: ['intel'], fix: fix || {} });
@@ -14,7 +14,7 @@ const float = w => (w.document.querySelector('.sx-float') || { textContent: '' }
 /* ── Stats ── */
 let w = await open('#lab');
 let d = w.document;
-check('the room is Intel with its four tabs (an object\'s page is no tab: it opens over the room in front)', d.querySelector('#workspace h1').textContent === 'Intel' && labels(w, '.sui-screen-nav-item').join(' ') === 'STATS TELEMETRY GRASS HISTORY');
+check('the room is Intel with its two tabs (an object\'s page is no tab: it opens over the room in front)', d.querySelector('#workspace h1').textContent === 'Intel' && labels(w, '.sui-screen-nav-item').join(' ') === 'STATS HISTORY');
 check('overview reads the snapshot once', calls(w, 'mcp_game_stats_snapshot').length === 1);
 check('overview shows the galaxy readings', /ACTS PER BLOCK12NOW/.test(text(w)) && /ACTIVE TODAY456PLAYERS/.test(text(w)) && /ACTIVE THIS HOUR61PLAYERS/.test(text(w)) && /RAIDS7LIVE/.test(text(w)) && /STRUCTS DESTROYED TODAY1,912/.test(text(w)), text(w));
 check('power is drawn in watts from milliwatts', /POWER DRAWN33\.0KW/.test(text(w)), text(w));
@@ -106,222 +106,11 @@ check('with no contest the screen is absent', /NO CONTEST RUNNING/.test(text(w))
 w = await open('#lab/stats/contest', { terminal_influence: refuse('Guild API requires login — sign in via the Structs app first') });
 check('a contest refusal is shown', /GUILD API REQUIRES LOGIN/.test(text(w)));
 
-/* ── Chart builder ── */
-w = await open('#lab/charts');
-check('the old chart route opens the builder under Stats', /CHART BUILDER/.test(text(w)) && w.document.querySelector('.sui-screen-nav-item.sui-mod-active').textContent === 'STATS');
-let req = calls(w, 'terminal_chart_series').pop().args;
-check('my armada · ore mined · 7 days is the first series', JSON.stringify(req.series) === JSON.stringify([{ source: 'ledger', metric: 'ore_mined', subject: 'armada' }]) && req.windowS === 604800, JSON.stringify(req));
-check('the chart shows the last reading and its range', /ORE MINED · ARMADA · 7 D/.test(text(w)) && /4,212ORE · LAST/.test(text(w)) && /28 SAMPLES/.test(text(w)) && /HIGH4,212/.test(text(w)), text(w));
-check('the series is a stepped line', !!w.document.querySelector('svg.sx-chart path'));
-await click(w, 'BARS');
-check('bars on request', !!w.document.querySelector('.sx-bars'));
-const pick = async (label) => { const l = [...w.document.querySelectorAll('label')].find(x => x.textContent === label); l.previousElementSibling.previousElementSibling.checked = true; l.previousElementSibling.previousElementSibling.dispatchEvent(new w.Event('change')); await settle(w, 60); };
-await pick('MY GUILD');
-check('my guild is the guild scope of the account', calls(w, 'terminal_chart_series').pop().args.series[0].subject === 'guild:0-1');
-await pick('RAIDS BY LANDED');
-check('a series with no samples says so', /NO SAMPLES IN THIS WINDOW/.test(text(w)), text(w));
-await pick('HULLS LOST');
-check('a series the backend refuses is shown in its words', /UNKNOWN LEDGER METRIC HULLS_LOST/.test(text(w)), text(w));
-await pick('ONE PLAYER');
-check('one player waits for an id', /NAME A PLAYER ID/.test(text(w)));
-await pick('MY ARMADA'); await pick('ALPHA REFINED');
-check('saved charts are listed', /SAVED · 2/.test(text(w)) && /POWERPOWERDELETE/.test(text(w)), text(w));
-await click(w, 'SAVE');
-check('a chart needs a name before it is saved', /NAME THE CHART FIRST/.test(text(w)) && calls(w, 'terminal_chart_save').length === 0);
-w.document.querySelector('input[aria-label="Chart name"]').value = 'Refined';
-await click(w, 'SAVE');
-const savedCall = calls(w, 'terminal_chart_save')[0].args;
-check('saving sends the series as the chart', savedCall.name === 'Refined' && JSON.parse(savedCall.params.series)[0].metric === 'alpha_refined' && savedCall.params.window === '604800' && savedCall.params.mode === 'bars', JSON.stringify(savedCall));
-check('the list is re-read after a save', /SAVED · 3/.test(text(w)) && /REFINED/.test(text(w)));
-await click(w, 'DELETE', [...w.document.querySelectorAll('.ln')].find(r => /^POWER/.test(r.textContent)));
-check('deleting asks first', /DELETE CHART/.test(float(w)) && /POWER/.test(float(w)) && calls(w, 'terminal_chart_delete').length === 0);
-await click(w, 'DELETE', w.document.querySelector('.sx-float'));
-check('deleting sends the name once confirmed', calls(w, 'terminal_chart_delete')[0].args.name === 'Power');
-await click(w, 'DONE', w.document.querySelector('.sx-float'));
-check('the list is re-read after a delete', /SAVED · 2/.test(text(w)) && !/POWERPOWER/.test(text(w)), text(w));
-
-w = await open('#lab/charts/saved/Power');
-check('a saved chart opens by name with its own window and mode', /POWER · 6-8 · 24 H/.test(text(w)) && calls(w, 'terminal_chart_series')[0].args.windowS === 86400 && !!w.document.querySelector('.sx-bars'), text(w));
-await go(w, '#lab/charts/saved/Missing');
-check('a missing saved chart is said', /SAVED CHART "MISSING" WAS NOT FOUND/.test(text(w)));
-await go(w, '#lab/charts/providers/10-4,10-40');
-check('provider rates open side by side', calls(w, 'terminal_chart_series').pop().args.series.map(s => s.subject).join() === '10-4,10-40' && /RATE · 10-40/.test(text(w)));
-w = await open('#lab/stats/charts', { terminal_chart_catalog: refuse('catalogue offline') });
-check('a catalogue failure is shown', /CATALOGUE OFFLINE/.test(text(w)));
-
-/* ── Telemetry ── */
-w = await open('#lab/telemetry');
-const tel = calls(w, 'terminal_onboarding')[0].args;
-check('telemetry asks for real players only', tel.filters.replicants === undefined && tel.fresh === false);
-check('the new-player path over 30 days', /NEW PLAYERS · 30 DAYS/.test(text(w)) && /JOINED160/.test(text(w)) && /MINED ORE102 · 64%/.test(text(w)) && /REFINED AND RAIDED30 · 19%/.test(text(w)), text(w));
-check('join weeks, newest first, unmeasured weeks as dashes', /12-0712———/.test(text(w)) && /11-165062%34%—/.test(text(w)), text(w));
-check('who is left out is counted', /SERVERS HEARD1 OF 2/.test(text(w)) && /LEFT OUTREPLICANTS3,372TEST ACCOUNTS2/.test(text(w)), text(w));
-check('T11: no private shorthand: the first tab says what it is, and nothing reads PIRATE, BOTH FIRSTS or a bare OUT', w.document.querySelector('a[aria-current="true"]').textContent === 'FUNNEL' && !/PIRATE|BOTH FIRSTS|\d OUT\b|REPLICANTS OUT/.test(text(w)), text(w));
-await click(w, '7 D');
-check('the window switches without a re-read', /NEW PLAYERS · 7 DAYS/.test(text(w)) && /JOINED40/.test(text(w)) && calls(w, 'terminal_onboarding').length === 1);
-await go(w, '#lab/growth/acquisition');
-check('the old acquisition route opens Join', w.document.querySelector('a[aria-current="true"]').textContent === 'JOIN' && /SIGNUP STEPS/.test(text(w)));
-check('signup steps in order, optional steps marked', /RECOVERY KEY FAQ61—OPTIONAL.*CONNECTING2,14021100%.*RECOVERY KEY CREATE1,45023268%/.test(text(w)), text(w));
-check('signups are read per server, with the server that did not answer', /BY SERVER · 2/.test(text(w)) && /beta\.structs\.test2,1361,101HEARD/.test(text(w)) && /tide\.structs\.test——SILENT/.test(text(w)), text(w));
-check('T13: a server address is written in its own case, whole', [...w.document.querySelectorAll('#workspace [data-as-written]')].map(x => x.textContent).join('|') === 'beta.structs.test|tide.structs.test' && [...w.document.querySelectorAll('#workspace [data-as-written]')].every(x => x.classList.contains('sx-read') && !x.classList.contains('el')));
-check('a guild in the signup records is named where the answer names it', /SN CORP14 OF 20/.test(text(w)), text(w));
-check('an unread window is a dash', /30 D——/.test(text(w)) && /ALL2,1401,091/.test(text(w)));
-await go(w, '#lab/growth/activation');
-check('the old activation route opens Learn', /OFFERED1,102/.test(text(w)) && /COMPLETED40237%/.test(text(w)) && /REBUILD · DEPLOY COMMAND SHIP7008876%/.test(text(w)) && /MINED ORE30066%0\.2 D/.test(text(w)), text(w));
-await go(w, '#lab/growth/retention');
-check('the old retention route opens Stay', /JOIN WEEKS/.test(text(w)) && /2026-11-23250%———1/.test(text(w)) && /HERE.*TODAY1/.test(text(w)), text(w));
-await click(w, '2026-11-23250%———1');
-check('a join week opens its players, each a door to the dossier', /JOINED 2026-11-23 · 2/.test(text(w)) && /WREN 1-97002026-11-24NOT YET/.test(text(w)) && /ILEX 1-97012026-11-25REFINED AND RAIDED/.test(text(w)), text(w));
-await go(w, '#lab/telemetry/leaving');
-check('quiet shows how far they got', /QUIET 7 DAYS · 264/.test(text(w)) && /NOT STARTED46/.test(text(w)) && /MARLOW 1-9601/.test(text(w)), text(w));
-check('L-09: the page speaks of a state, in no alarm colour', w.document.querySelector('a[aria-current="true"]').textContent === 'QUIET' && !/LEAVING|NO ACTION|NEVER|GONE|\bLEFT\b|ACTIVATED/.test(text(w)) && !w.document.querySelector('#workspace .sui-text-destructive, #workspace .sui-text-warning'), text(w));
-check('L-09: quiet players are charted by how far they got, and the list says how many it shows', !!w.document.querySelector('#workspace .sx-bars[aria-label="Quiet players by the last first they reached"]') && /1 TO \d+ OF \d+/.test(text(w)), text(w));
-[...w.document.querySelectorAll('[role="button"]')].find(x => /^REFINED AND RAIDED/.test(x.textContent)).click(); await settle(w, 60);
-check('a bucket lists its players', /REFINED AND RAIDED · 12/.test(text(w)) && /1 TO 1 OF 1 LISTED · 12 IN ALL/.test(text(w)) && /CORSAIR 1-7001SN CORP/.test(text(w)) && /CORSAIR 1-7001/.test(text(w)), text(w));
-{
-  /* REVIEW_2 D17: the list of a group is capped at 200; the group is 307. */
-  const base = JSON.parse(JSON.stringify(w.__FIX__.terminal_onboarding)), left = base.segments[0].left;
-  left.furthest.never_acted = 307;
-  left.who.never_acted = Array.from({ length: 200 }, (_, i) => ({ player_id: '1-' + (9000 + i), name: 'Quiet-' + i, guild_id: i % 2 ? '0-5' : '0-77', joined_ms: Date.now() - 20 * 86400000, last_ms: null }));
-  const cap = await open('#lab/telemetry/leaving', { terminal_onboarding: base }), t = text(cap);
-  check('D17: the header is the real total, not the 200 the list is capped at', /NOT STARTED · 307/.test(t) && !/NOT STARTED · 200/.test(t), t);
-  check('D17: the foot says how many are listed of how many', /1 TO 40 OF 200 LISTED · 307 IN ALL/.test(t), t);
-  check('D17: a column with no reading in any row is left out', !/LAST SEEN/.test(t) && /PLAYERGUILDJOINED/.test(t), t);
-  check('a guild is named where the answer names it, else its id', /QUIET-1 1-9001SN CORP/.test(t) && /QUIET-0 1-90000-77/.test(t), t);
-  {
-    /* T3: a guild the telemetry answer does not name is named from its card; the id stays on the cell's title. */
-    const named = await open('#lab/telemetry/leaving', { terminal_onboarding: base, matrix_refs: q => ({ refs: q.ids.filter(id => id === '0-77').map(id => ({ id, kind: 'guild', title: 'Tide Runners', subtitle: '[TR]' })) }) });
-    await settle(named, 80);
-    const cell = [...named.document.querySelectorAll('#workspace td .sui-text-label, #workspace td span')].find(n => n.title === '0-77');
-    check('T3 telemetry: a guild the answer does not name is named from its card, the id on the title', /QUIET-0 1-9000TIDE RUNNERS/.test(text(named)) && !/QUIET-0 1-90000-77/.test(text(named)) && !!cell && calls(named, 'matrix_refs').length === 1 && calls(named, 'matrix_refs')[0].args.ids.includes('0-77') && new Set(calls(named, 'matrix_refs')[0].args.ids).size === calls(named, 'matrix_refs')[0].args.ids.length, text(named).slice(0, 400));
-  }
-  const learn = await open('#lab/telemetry/learn');
-  check('D17: each of the two training totals on Learn says what it counts', /TRAINING OFFERED AT SIGNUP · SIGNUPS ON RECORDOFFERED1,102/.test(text(learn)) && /COMBAT TRAINING · EVERY SERVER · REPLAYS COUNTED/.test(text(learn)) && /AFTER TRAINING · PLAYERS JOINED SINCE 2026-10-24/.test(text(learn)) && /FIRSTS · EVERY PLAYER WHO JOINED/.test(text(learn)), text(learn));
-  check('the training table headers are whole and its steps wrap', /STEPREACHEDSTOPPEDWENT ON/.test(text(learn)) && !learn.document.querySelector('#workspace .sx-sec .el[title]'), text(learn));
-  check('T11: the measure is named, not BOTH', /REFINED AND RAIDED96/.test(text(learn)) && !/\bBOTH\b/.test(text(learn)), text(learn));
+/* ── Telemetry is Metrics now ── */
+for (const [was, is] of [['lab/telemetry', 'metrics/funnel'], ['lab/telemetry/join', 'metrics/first/signup'], ['lab/growth/activation', 'metrics/first/training'], ['lab/telemetry/stay', 'metrics/staying'], ['lab/telemetry/leaving', 'metrics/quiet'], ['lab/network/history', 'metrics/data']]) {
+  const m = await boot({ hash: '#' + was, rooms: ['intel', 'metrics'], fixtures: ['intel', 'metrics'] });
+  check('#' + was + ' opens #' + is, m.location.hash === '#' + is && !!m.document.querySelector('.mt'), m.location.hash);
 }
-await go(w, '#lab/telemetry');
-check('L-09: the first page says quiet, not leaving', /QUIET · 7 DAYS/.test(text(w)) && /NOT STARTED46/.test(text(w)) && !/LEAVING|NO ACTION EVER|LEFT AFTER/.test(text(w)), text(w));
-await go(w, '#lab/telemetry/join');
-check('L-09: Join charts the signup funnel over its table', !!w.document.querySelector('#workspace .sx-bars[aria-label^="Players who reached each signup step"]') && /STEPREACHEDSTOPPEDWENT ON/.test(text(w)), text(w));
-await go(w, '#lab/telemetry/stay');
-check('L-09: Stay charts each join week still playing a week later', !!w.document.querySelector('#workspace .sx-bars[aria-label="Share of each join week still playing a week later"]') && /STILL PLAYING AFTER A WEEK · BY JOIN WEEK/.test(text(w)), text(w));
-w = await open('#lab/telemetry', { terminal_onboarding: refuse('guild list: HTTP 502') });
-check('a telemetry failure is shown with a retry', /GUILD LIST: HTTP 502/.test(text(w)) && /TRY AGAIN/.test(text(w)));
-w = await open('#lab/telemetry', { terminal_onboarding: { segments: [], servers: [], guilds: [], crawl: {} } });
-check('no telemetry is an empty state', /NO TELEMETRY YET/.test(text(w)));
-
-/* ── Data health ── */
-w = await open('#lab/network');
-check('the old network route opens Data under Telemetry', w.document.querySelector('.sui-screen-nav-item.sui-mod-active').textContent === 'TELEMETRY' && w.document.querySelector('a[aria-current="true"]').textContent === 'DATA');
-check('each source with its reading and state', /DEGRADED6 OF 7 OK/.test(text(w)) && /RELAY 2STALLED · READS ON RELAY 16 MINDEGRADED/.test(text(w)) && /SENSOR FEEDLAST FRAME 0S AGO—OK/.test(text(w)) && /BLOCK 2,612,440/.test(text(w)), text(w));
-{
-  const fig = t => (/RELAY 1(?:[A-Z]+ · )?([\d,]+) BLOCKS? BEHIND/.exec(t) || [])[1], node = t => (/NODE BEHIND([\d,]+) BLOCKS/.exec(t) || [])[1];
-  check('X-03: the node\'s lag is one figure: the source row and the stream card agree', fig(text(w)) === '2' && node(text(w)) === '2', text(w));
-  const base = w.__FIX__.mcp_health, behind = JSON.parse(JSON.stringify(base));
-  behind.chain = Object.assign(behind.chain, { lag: 45, state: 'behind' });
-  behind.verdict.parts = behind.verdict.parts.map(p => (p.key === 'relay1' ? Object.assign(p, { state: 'degraded', word: 'Degraded', words: ['behind', '45 blocks behind'] }) : p));
-  const lag = await open('#lab/telemetry/data', { mcp_health: behind });
-  check('X-03: a node behind is drawn degraded with the same figure in both places', /RELAY 1BEHIND · 45 BLOCKS BEHIND.*?DEGRADED/.test(text(lag)) && node(text(lag)) === '45' && [...lag.document.querySelectorAll('.sui-text-warning')].some(x => x.textContent === '45 BLOCKS'), text(lag));
-}
-check('servers heard and who is left out', /beta\.structs\.test3 GUILDS/.test(text(w)) && /tide\.structs\.testNO ANSWER/.test(text(w)) && /REPLICANTS3,372/.test(text(w)) && /TEST ACCOUNTS2/.test(text(w)) && /NO GUILD SERVER41/.test(text(w)), text(w));
-{
-  const one = JSON.parse(JSON.stringify(w.__FIX__.terminal_onboarding)); one.servers[0].guilds = ['0-5'];
-  const single = await open('#lab/telemetry/data', { terminal_onboarding: one });
-  check('T2: a count takes its noun in the right number: 1 GUILD', /beta\.structs\.test1 GUILD(?!S)/.test(text(single)), text(single));
-}
-await click(w, 'READ AGAIN');
-check('read again asks the servers afresh', calls(w, 'terminal_onboarding').pop().args.fresh === true && calls(w, 'mcp_health').length >= 3);
-await click(w, 'SAVE LOG BUNDLE');
-check('the log bundle is saved and its place shown', calls(w, 'export_log_bundle').length === 1 && /SAVED · 23\.4 MB/.test(text(w)) && /structs-2026-12-11-log\.zip/i.test(text(w)), text(w));
-await go(w, '#lab/network/history');
-check('health history counts its intervals', calls(w, 'viz_health')[0].args.window === '24h' && /OK67%8 OF 12/.test(text(w)) && /DEGRADED2INTERVALS/.test(text(w)) && /STOPPED1INTERVALS/.test(text(w)) && /NO READING1INTERVALS/.test(text(w)) && /SIGNER LINK SILENT 3M/.test(text(w)) && /REFUSED 3/.test(text(w)), text(w));
-await click(w, '7 D');
-check('the history window is sent', calls(w, 'viz_health').pop().args.window === '7d');
-w = await open('#lab/telemetry/data', { mcp_health: refuse('watchdog not started'), terminal_onboarding: refuse('guild list: HTTP 502') });
-check('each health read fails on its own', /WATCHDOG NOT STARTED/.test(text(w)) && /GUILD LIST: HTTP 502/.test(text(w)));
-
-/* ── GRASS ── */
-w = await open('#lab/grass');
-check('the stream reads its backlog newest first', calls(w, 'mcp_grass_recent')[0].args.limit === 300 && /2,612,440PLANET 2-8812RAIDINITIATED · KESTREL.*2,612,440KESTRELSENT-100g.*2,612,440PLAYER 1-194REFINED\+4g/.test(text(w)), text(w));
-check('frames are worded from their detail', /FLEET 9-61FLEET LEFTTO PLANET 2-8812/.test(text(w)) && /STRUCT 5-240228STRUCT STATEONLINE → DESTROYED/.test(text(w)) && /STRUCT 5-44STRUCT HEALTH6 → 4/.test(text(w)), text(w));
-check('stream health', /STATECONNECTED/.test(text(w)) && /THIS MINUTE412/.test(text(w)) && /DROPPED0/.test(text(w)) && /RECONNECTS1/.test(text(w)));
-check('alpha seen by frame, each amount with its mark', /ALPHA BY FRAME/.test(text(w)) && /IN4g/.test(text(w)) && /OUT100g/.test(text(w)) && w.document.querySelectorAll('#workspace .sx-alpha').length >= 4, text(w));
-w.__EMIT__('grass-event', { category: 'block', subject: 'consensus', detail: { height: 2612441 }, timestamp: Date.now() });
-await settle(w, 700);
-check('a live frame arrives at the top', /LIVE0\.1 \/ S/.test(text(w)) && text(w).indexOf('CONSENSUSBLOCKBLOCK 2,612,441') < text(w).indexOf('PLANET 2-8812') && text(w).indexOf('CONSENSUSBLOCKBLOCK 2,612,441') > 0, text(w));
-// Planets by name in the raw stream: the inspector keeps the id and adds the name; an unnamed planet stays PLANET and its id.
-w.__EMIT__('grass-event', { category: 'shield_change', subject: 'structs.planet.2-223', detail: { planet_id: '2-223', planetary_shield_old: 80, planetary_shield: 60, block_height: 2612441 }, timestamp: Date.now() });
-w.__EMIT__('grass-event', { category: 'fleet_move', subject: 'structs.fleet.9-61', detail: { fleet_id: '9-61', destination: '2-223', block_height: 2612441 }, timestamp: Date.now() });
-await settle(w, 700);
-check('PLANETS: a frame about a named planet says its name and keeps its id; an unnamed one is PLANET and its id', /OYMOP MAJOR · 2-223/.test(text(w)) && /TO OYMOP MAJOR · 2-223/.test(text(w)) && /PLANET 2-8812/.test(text(w)), text(w));
-await click(w, 'PAUSE');
-w.__EMIT__('grass-event', { category: 'seized', subject: 'structs.inventory.ore.0-3.1-88.x', detail: { denom: 'ore', owner_id: '1-88', direction: 'credit', amount: 912, block_height: 2612442 }, timestamp: Date.now() });
-await settle(w, 700);
-check('paused holds new frames back and counts them', /PAUSED/.test(text(w)) && /\+1/.test(text(w)) && !/\+912 ORE/.test(text(w)), text(w));
-await click(w, 'RESUME');
-check('resume lets them in', /ORE TAKEN\+912 ORE/.test(text(w)), text(w));
-await click(w, 'MINE');
-check('mine keeps frames that name my exact id', /PLAYER 1-194REFINED/.test(text(w)) && /STRUCT 5-44/.test(text(w)) && !/KESTREL/.test(text(w)) && !/5-240228/.test(text(w)), text(w));
-await click(w, 'ALL');
-await click(w, '2,612,440PLANET 2-8812RAIDINITIATED · KESTREL');
-check('a picked frame is read out in plain words', /FRAMEEVENTRAID/.test(text(w)) && /FLEET9-880/.test(text(w)) && /PLANET2-8812/.test(text(w)) && /BLOCK2,612,440/.test(text(w)) && /PLAYERKESTREL · 1-88/.test(text(w)) && /MAPOPENCOPY/.test(text(w)), text(w));
-await click(w, 'MAP');
-check('the frame opens its planet', calls(w, 'mcp_raid_view_open').some(c => c.args.planetId === '2-8812'));
-{
-  /* L-02 + X-18: the frames a live account sends, in the words a player reads. */
-  const I = w.__INTEL__, live = await open('#lab/grass', { mcp_grass_recent: { events: I.liveFrames, categories: [], lookups: I.lookups } });
-  const t = text(live), cells = [...live.document.querySelectorAll('#workspace tbody th, #workspace tbody td')];
-  check('L-02: a subject is named where the stream knows the name', /HUGH-FENWICKLAST ACTION/.test(t) && /HUGH-FENWICKLOAD/.test(t) && /MARKLIFERRECEIVED/.test(t) && /GREG-EASTWOOD \(1-1535\)ACT SETTLED/.test(t) && /HIGH ALTITUDE INTERCEPTOR 5-941348BUILD STARTED/.test(t), t);
-  check('L-02: backend field names are plain words, with the reading not the field name', /LAST ACTIONBLOCK 4,124,901/.test(t) && /LOAD3\.9KW → 4\.6KW/.test(t) && /RECEIVED\+1gFROM SALLY-PATEL/.test(t) && /ACT SETTLEDVAULT SEND · SUCCEEDED/.test(t) && !/ATTRIBUTE|STRUCTSLOAD|LASTACTION|UALPHA|\/STRUCTS|TX SETTLED|VALUE/.test(t), t);
-  check('X-18: block numbers are one format, and a settled act has its block', (t.match(/4,124,901/g) || []).length >= 4 && !/4124901|4124899/.test(t) && !/—HIGH ALTITUDE|—GREG/.test(t), t);
-  check('X-18: no cell is cut: each wraps between words', cells.length > 0 && cells.every(c => c.style.whiteSpace === 'normal') && !cells.some(c => c.querySelector('.el')) && live.document.querySelector('#workspace table').style.tableLayout === 'fixed');
-  await click(live, [...live.document.querySelectorAll('tr[tabindex]')].find(r => /ACT SETTLED/.test(r.textContent)).textContent.trim());
-  const card = [...live.document.querySelectorAll('#workspace .sx-sec')].find(x => /^FRAME/.test(x.textContent)), ct = card.textContent;
-  check('X-18: the FRAME card says every field whole', /ACTVAULT SEND/.test(ct) && /SIGNED BYGREG-EASTWOOD \(1-1535\)/.test(ct) && /ACT ID988497D64C2AD7833F95D54454C416543B47E97D4B32D71013A0D0ECFAE834CF/.test(ct) && /BLOCK4,124,901/.test(ct) && [...card.querySelectorAll('.sui-text-label')].find(x => /^988497/.test(x.textContent)).style.whiteSpace === 'normal' && !/…/.test(ct), ct);
-  check('X-18: the card\'s actions are a row that wraps, each whole', /COPY$/.test(card.querySelector('.sx-chips').textContent) && card.querySelector('.sx-chips').classList.contains('sx-chips'));
-  live.__EMIT__('grass-lookups', { players: { '1-3419': 'Derek-Silva' } });
-  live.__EMIT__('grass-event', { category: 'ore', subject: 'structs.grid.player.1-3419.1-3419', detail: { attribute_type: 'ore', object_id: '1-3419', object_type: 'player', player_id: '1-3419', value: 165, value_old: 164, value_old_p: 164, value_p: 165 }, timestamp: Date.now() });
-  await settle(live, 700);
-  check('L-02: a name learned while the stream runs is used', /DEREK-SILVAORE HELD164 → 165/.test(text(live)), text(live));
-}
-{
-  /* REVIEW_2 §9 T-05. Why the round-1 fix did not hold: its sample frame named a player (owner_id), and real
-     transfer frames from a Replicant's sweep or a mint name none: subject `structs.inventory.ualpha.noGuild.noPlayer.<address>`,
-     so the subject fell through to the subject's own words, "INVENTORY UALPHA". And the primary's address was
-     labelled "primary" by the backend (enrich.rs), printed as a name. */
-  const now = Date.now(), mine = 'structs1xyf5r4evxttxftjdse68kx0uqd44lmntyerrss', rep = 'structs164q7xxmqanludl2mvjjuknq9z266xfcw7a927c', stranger = 'structs1zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzq9k2';
-  const inv = (i, action, address, extra) => ({ timestamp: now - i * 1000, category: action, subject: 'structs.inventory.ualpha.noGuild.noPlayer.' + address, detail: Object.assign({ action, address, amount: 4, amount_p: 4000000, denom: 'ualpha', direction: action === 'sent' ? 'debit' : 'credit', block_height: 4124901, owner_id: '', owner_type: '', player_id: 'noPlayer', guild_id: 'noGuild' }, extra) });
-  const frames = [inv(1, 'sent', rep, { counterparty: mine }), inv(2, 'minted', rep), inv(3, 'received', mine, { counterparty: rep }), inv(4, 'sent', stranger),
-    { timestamp: now - 5000, category: 'received', subject: 'structs.inventory.uguild.0-1.0-1.noPlayer.x', detail: { action: 'received', amount: 2, denom: 'uguild.0-1', direction: 'credit', block_height: 4124901 } }];
-  const g = await open('#lab/grass', { mcp_grass_recent: { events: frames, categories: [], lookups: { players: {}, structs: {}, guilds: { '0-1': 'Orbital Hydro' }, addresses: { [mine]: 'primary', [rep]: 'Beverly-Mwangi (1-2155)' }, denoms: { ualpha: { display_name: 'Alpha', base_name: 'μg Alpha' }, 'uguild.0-1': { display_name: 'bleep', base_name: 'eep' } } } } });
-  const t = text(g), rows = [...g.document.querySelectorAll('#workspace tbody tr')].map(r => [...r.children].map(c => c.textContent));
-  check('T-05: no code string is on screen: not the denom, not the stream\'s own subject words', !/UALPHA|UGUILD|INVENTORY UALPHA|NOPLAYER|NOGUILD/i.test(t), t);
-  check('T-05: the subject of a transfer is whose inventory it is', rows[0][1] === 'BEVERLY-MWANGI (1-2155)' && rows[1][1] === 'BEVERLY-MWANGI (1-2155)' && rows[4][1] === 'ORBITAL HYDRO', JSON.stringify(rows.map(r => r[1])));
-  check('T-05: you are YOU, never PRIMARY', rows[2][1] === 'YOU' && !/PRIMARY/.test(t) && /TO YOU/.test(rows[0][3]), JSON.stringify(rows[2]) + rows[0][3]);
-  check('T-05: an address nobody is known behind is shown short, as an address', /^STRUCTS1ZZZ…Q9K2$/.test(rows[3][1]), rows[3][1]);
-  check('T-05: the amount carries the asset by its name: Alpha in grams, a guild token by its own', /^-4g/.test(rows[0][3]) && /\+2 BLEEP/.test(rows[4][3]), rows[0][3] + '|' + rows[4][3]);
-  const named = await open('#lab/grass', { mcp_grass_recent: { events: frames, categories: [], lookups: { players: {}, structs: {}, guilds: {}, addresses: { [mine]: 'Marklifer (1-194)', [rep]: 'Beverly-Mwangi (1-2155)' }, denoms: {} } } });
-  await settle(named, 700);
-  check('T-05: the backend now labels your address by your name and id (enrich.rs): it still reads YOU', [...named.document.querySelectorAll('#workspace tbody tr')][2].children[1].textContent === 'YOU' && /-4gTO YOU/.test(text(named)) && !/UALPHA/i.test(text(named)), text(named));
-  await click(g, [...g.document.querySelectorAll('tr[tabindex]')][1].textContent.trim());
-  const card = [...g.document.querySelectorAll('#workspace .sx-sec')].find(x => /^FRAME/.test(x.textContent)).textContent;
-  check('T-05: the FRAME card names the asset and the address too', /ASSETALPHA/.test(card) && /ADDRESSBEVERLY-MWANGI \(1-2155\)/.test(card) && !/UALPHA|PRIMARY/i.test(card), card);
-}
-w = await open('#lab/grass', { mcp_grass_recent: { events: [], categories: [], lookups: {} } });
-check('an empty stream says so', /NO FRAMES YET/.test(text(w)));
-w = await open('#lab/grass', { mcp_grass_recent: refuse('event buffer unavailable') });
-check('a backlog failure is shown', /EVENT BUFFER UNAVAILABLE/.test(text(w)));
-
-w = await open('#lab/grass/watches');
-check('watches list what tells you, by group', /RAIDS · 2/.test(text(w)) && /RAID ON USOS \+ ALERT \+ NEEDS \+ FEED \+ SOUND RAID ALARMON/.test(text(w)) && /POWER NEARLY USEDNEEDS \+ FEEDOFF/.test(text(w)), text(w));
-const sw = label => w.document.querySelector('[role="switch"][aria-label="Alert for ' + label + '"]');
-sw('Power nearly used').click(); await settle(w, 60);
-check('a watch is switched on and re-read', calls(w, 'mcp_notify_route_set')[0].args.row === 'power_used' && calls(w, 'mcp_notify_route_set')[0].args.dest === 'alert' && calls(w, 'mcp_notify_route_set')[0].args.on === true && /POWER NEARLY USEDALERT \+ NEEDS \+ FEEDON/.test(text(w)), text(w));
-check('a watch that is always on cannot be switched', sw('System degraded').getAttribute('aria-disabled') === 'true');
-w = await open('#lab/grass/watches', { mcp_notify_route_set: refuse("'console-lab' shows other players' content and may not sign or change settings") });
-w.document.querySelector('[role="switch"][aria-label="Alert for Raid on us"]').click(); await settle(w, 60);
-check('a refused switch is shown and nothing changes', /MAY NOT SIGN OR CHANGE SETTINGS/.test(text(w)) && /RAID ON US.*ON/.test(text(w)));
 
 /* ── History ── */
 w = await open('#lab/history');
@@ -552,10 +341,6 @@ check('an after-action refusal is shown', /UNKNOWN WINDOW/.test(text(w)));
   const bare = await open('#lab/dossier/1-88');
   check('without dossier.js an object\'s page says so instead of drawing nothing', /NO PAGE FOR PLAYER/.test(text(bare)), text(bare).slice(0, 200));
 }
-await go(w, '#lab/sound');
-check('the old sound route lands in settings', w.location.hash === '#settings/sound');
-await go(w, '#lab/trace');
-check('the old trace route lands in settings', w.location.hash === '#settings/sound');
 {
   /* Round 3 (REVIEW_3 D1, D2, D6, D7, D15, T1, T4 and the Stats/Telemetry layout notes), on the live account's shapes. */
   const css = (await import('node:fs')).readFileSync(new URL('../../frontend/console/kit.css', import.meta.url), 'utf8');
@@ -578,38 +363,6 @@ check('the old trace route lands in settings', w.location.hash === '#settings/so
   const eco = await open('#lab/stats/economy');
   check('R3 D2: the galaxy\'s Alpha tile says it counts reactors', /ALPHA IN REACTORS4\.10MgGALAXY/.test(text(eco)) && !/ALPHA INFUSED/.test(text(eco)));
 
-  /* D7 + D15: who is here, each count with whom it counts; the list is not cut at eight. */
-  const tel = JSON.parse(JSON.stringify(w.__FIX__.terminal_onboarding)), seg = tel.segments[0];
-  seg.lifecycle = { today: 2, week: 12, month: 42, gone: 400, never: 46 };
-  seg.active_users = { days: 30, total: 18, within: { 1: 1, 7: 9, 30: 18 }, players: Array.from({ length: 18 }, (_, i) => ({ player_id: '1-' + (700 + i), name: i ? 'Lorraine-Hamilton-' + i : 'Jpeg', guild_id: '0-1', last_ms: now - (i + 1) * 5 * H, played_30: 30 - i, raids: i })) };
-  seg.coverage.guilds = [{ guild: '0-3', joined: 20, tracked: 14 }, { guild: '0-2', joined: 4, tracked: 4 }, { guild: '', joined: 1, tracked: 0 }];
-  tel.servers[0].api = 'beta.playstructs.com';
-  const refs = q => ({ refs: q.ids.map(id => ({ '0-3': { id, kind: 'guild', title: 'Celestine Sloth Society' }, '0-2': { id, kind: 'guild', title: '별빛 길드' } }[id])).filter(Boolean) });
-  const stay = await open('#lab/telemetry/stay', { terminal_onboarding: tel, matrix_refs: refs });
-  let t = text(stay);
-  check('R3 D7: Stay shows both counts of who is here, each named: everyone (summed to each window) and those who refined and raided', /HERE · EVERYONETODAY27 DAYS1430 DAYS56/.test(t) && /HERE · REFINED AND RAIDEDTODAY17 DAYS930 DAYS18/.test(t), t);
-  check('R3 D15: the list under a count of 18 holds all 18 (20 a page, MORE beyond), and says so', stay.document.querySelectorAll('#workspace a[title], #workspace tbody tr').length > 0 && (t.match(/LORRAINE-HAMILTON-\d+ 1-7/g) || []).length === 17 && /REFINED AND RAIDED · HERE IN 30 DAYS · 18/.test(t) && /1 TO 18 OF 18/.test(t), t);
-  check('R3 §6: no table has a column with no heading', ['#lab/telemetry', '#lab/telemetry/stay'].length === 2 && [...stay.document.querySelectorAll('#workspace thead tr')].every(r => [...r.children].slice(0, -1).every(x => x.textContent.trim() !== '')), [...stay.document.querySelectorAll('#workspace thead th')].map(x => x.textContent).join('/'));
-  check('R3: the DATA box has short labels under LEFT OUT (nothing to cut)', /DATASERVERS HEARD\d OF \dLEFT OUTREPLICANTS[\d,]+TEST ACCOUNTS\d+DATA HEALTH/.test(t) && !/LEFT OUT\d/.test(t), t);
-  const quiet = await open('#lab/telemetry/leaving', { terminal_onboarding: tel, matrix_refs: refs });
-  check('R3 D7: Quiet reads the same three windows the same way', /HERE · EVERYONETODAY27 DAYS1430 DAYS56QUIET LONGER400NOT STARTED46/.test(text(quiet)), text(quiet));
-  const funnel = await open('#lab/telemetry', { terminal_onboarding: tel, matrix_refs: refs });
-  check('R3 D7: the funnel\'s last step says what it counts (played in the last 7 days), not PLAYING NOW', /PLAYED · LAST 7 DAYS/.test(text(funnel)) && !/PLAYING NOW/.test(text(funnel)) && [...funnel.document.querySelectorAll('#workspace thead th')].every(x => x.textContent.trim() !== ''));
-  const join = await open('#lab/telemetry/join', { terminal_onboarding: tel, matrix_refs: refs });
-  await settle(join, 120);
-  t = text(join);
-  const meters = [...join.document.querySelectorAll('#workspace .in-meter')];
-  check('R3 T4 + layout: a guild\'s bar is named by its card and read whole (it wraps; the bar keeps to its box); a row with no guild is NO GUILD', meters.some(m => /^CELESTINE SLOTH SOCIETY14 OF 20$/.test(m.textContent) && m.firstChild.classList.contains('sx-whole')) && meters.some(m => /^NO GUILD0 OF 1$/.test(m.textContent)) && meters.some(m => m.querySelector('.gd-name') && /별빛 길드/.test(m.textContent)) && /\.in-meter > \.sx-whole \{[^}]*overflow-wrap: break-word/.test(css), meters.map(m => m.textContent).join(' | '));
-  const hostCell = join.document.querySelector('#workspace .in-host');
-  check('R3: a server\'s name breaks only after a dot, never inside a word', !!hostCell && hostCell.textContent === 'beta.playstructs.com' && hostCell.querySelectorAll('wbr').length === 2 && /\.sx-read\.in-host \{ overflow-wrap: normal/.test(css) && [...join.document.querySelectorAll('#workspace thead th')].every(x => x.textContent.trim() !== ''), hostCell && hostCell.innerHTML);
-  const learn = await open('#lab/telemetry/learn', { terminal_onboarding: tel, matrix_refs: refs });
-  check('R3 D7: the training steps say whose they are, and the last step does not count everyone who finished as stopped', /COMBAT TRAINING · EVERY SERVER · REPLAYS COUNTED/.test(text(learn)) && /END · FTL JUMP\d+—END/.test(text(learn)), text(learn));
-
-  /* T1: Grass names a player its own lookups did not carry. */
-  const frame = { timestamp: now, category: 'struct_health', subject: 'structs.player.1-3115', detail: { player_id: '1-3115', health: 2, health_old: 3 } };
-  const gr = await open('#lab/grass', { mcp_grass_recent: { events: [frame], lookups: {} }, matrix_refs: q => ({ refs: q.ids.filter(id => id === '1-3115').map(id => ({ id, kind: 'player', title: 'Lichenbuttress' })) }) });
-  await settle(gr, 900);
-  check('R3 T1: a Grass subject the stream did not name is asked about once and then shown by name', /LICHENBUTTRESS/.test(text(gr)) && !/PLAYER 1-3115/.test(text(gr)) && calls(gr, 'matrix_refs').filter(c => c.args.ids.includes('1-3115')).length === 1, text(gr).slice(0, 300));
   /* T1: a raid report names a raider the timeline did not. */
   const tl = JSON.parse(JSON.stringify(w.__FIX__.viz_timeline({ planet: '2-111085' }))); tl.names.players = {};
   const aa = await open('#lab/history/raid/2-111085', { viz_timeline: tl, matrix_refs: q => ({ refs: q.ids.map(id => ({ '1-303': { id, kind: 'player', title: 'Trendy' }, '1-2155': { id, kind: 'player', title: 'Graham-Edwards' } }[id])).filter(Boolean) }) });

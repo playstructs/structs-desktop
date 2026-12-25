@@ -170,6 +170,7 @@
   }
   function kv(k, v, t) {
     const r = tight(L(k, 'hint'), sp());
+    r.classList.add('sx-kv');
     r.firstChild.classList.add('el');
     /* The label gives way when the row is narrow; its words stay on its title. */
     r.firstChild.title = String(k == null ? '' : k);
@@ -1170,7 +1171,7 @@
     return c;
   }
 
-  window.Kit = { el, rowDoor, opt, tick, trail, objTabs, objHead, objActs, lv, lvs, agoWords, wide, nm, idWord, sentence, lineWords, add, name, heading, more, health, wattsPair, keepMarks, structName, STRUCT_SHORT, raidEnd, raidTone, alphaText, grams, alphaWord, gramsWord, gramsIn, fold, P, L, T, D, U, LN, sp, B, ic, sic, btn, disable, chip, chips, link, back, row, tight, flow, whole, col, stack, bx, bxrow, grid, cols3, sec, kv, stat, bar, bat, charge, pp, ibox, door, planetDoor, personDoors, place, placeText, places, dot,
+  window.Kit = { el, rowDoor, opt, tick, trail, objTabs, objHead, objActs, lv, lvs, agoWords, wide, nm, idWord, sentence, lineWords, add, name, heading, more, health, wattsPair, keepMarks, structName, raidEnd, raidTone, alphaText, grams, alphaWord, gramsWord, gramsIn, fold, P, L, T, D, U, LN, sp, B, ic, sic, btn, disable, chip, chips, link, back, row, tight, flow, whole, col, stack, bx, bxrow, grid, cols3, sec, kv, stat, bar, bat, charge, pp, ibox, door, planetDoor, personDoors, place, placeText, places, dot,
     table, chk, radios, input, entry, field, step, card, alert, stepline, bars, loading, empty, failed, num, watts, ago, span, alpha, clock, up, range, put };
 
   /* ── A2: a recorded series as a line ──────────────────────────────────────────────────────────────────────────

@@ -241,5 +241,5 @@
   }
   const answered = f => (f.kind === 'accept' ? ['success', 'INVITATION ACCEPTED', 'primary'] : f.kind === 'decline' ? ['close', 'INVITATION DECLINED', 'hint'] : ['close', 'INVITATION WITHDRAWN', 'hint']);
 
-  window.GuildInvites = { pickRow, rows, rankBox, rightsBox, mayWords, known, offer, box, join, setMember, changeOwner, answered, person, withId, tick, span, warn, foot, isPlayer: id => PID.test(String(id || '')) };
+  window.GuildInvites = { pickRow, rows, rankBox, rightsBox, mayWords, known, offer, box, join, setMember, changeOwner, answered, person, withId, tick, span, warn, foot};
 })();
