@@ -19,6 +19,7 @@ use std::collections::HashMap;
 use std::sync::RwLock;
 
 use crate::mcp::tools::format::{format_alpha, format_ore, format_power};
+use crate::mcp::types::TaskType;
 
 /// Resolved summaries, for the kinds that cost a network read each time: a
 /// player's balance, a guild's figures, a substation, a provider.
@@ -348,6 +349,9 @@ fn struct_card(id: &str, v: &Value) -> Value {
     let build_at = num(a.get("blockStartBuild"));
     let mine_at = num(a.get("blockStartOreMine"));
     let refine_at = num(a.get("blockStartOreRefine"));
+    // Since v0.24 a rig is on only while its daily step is open.
+    let rig = rig_kind(&type_id);
+    let on = built && online && !destroyed;
     let work = if destroyed {
         "Destroyed".to_string()
     } else if !built && build_at > 0.0 {
@@ -356,6 +360,10 @@ fn struct_card(id: &str, v: &Value) -> Value {
         format!("Mining{}", opt_since(mine_at, now))
     } else if refine_at > 0.0 {
         format!("Refining{}", opt_since(refine_at, now))
+    } else if let Some(kind) = rig.filter(|_| built) {
+        let owner = text(st.get("owner"));
+        let page = crate::mcp::production::page(&owner);
+        rig_work(kind, id, online, page.as_ref(), crate::mcp::production::today()).to_string()
     } else if !built {
         "Not built".to_string()
     } else if online {
@@ -377,9 +385,9 @@ fn struct_card(id: &str, v: &Value) -> Value {
         // running — an offer against no cycle is a puzzle with no answer.
         "work_task": if !built && build_at > 0.0 {
             Some("BUILD")
-        } else if mine_at > 0.0 {
+        } else if mine_at > 0.0 || (on && rig == Some(TaskType::Mine)) {
             Some("MINE")
-        } else if refine_at > 0.0 {
+        } else if refine_at > 0.0 || (on && rig == Some(TaskType::Refine)) {
             Some("REFINE")
         } else {
             None
@@ -403,6 +411,28 @@ fn struct_card(id: &str, v: &Value) -> Value {
         "built": built, "online": online, "destroyed": destroyed,
         "work_text": work,
     })
+}
+
+/// The daily work a struct type does: the Ore Extractor's or the Ore Refinery's.
+fn rig_kind(type_id: &str) -> Option<TaskType> {
+    match type_id {
+        "14" => Some(TaskType::Mine),
+        "15" => Some(TaskType::Refine),
+        _ => None,
+    }
+}
+
+/// What a built rig is doing. The chain takes one step a day and the rig is
+/// switched off once it is in, so off is a rest and not a fault. Whether today's
+/// is in is known only for players this app keeps a page of. Pure.
+fn rig_work(kind: TaskType, id: &str, online: bool, page: Option<&crate::mcp::production::Page>, today: u64) -> &'static str {
+    if online {
+        return if kind == TaskType::Refine { "Refining" } else { "Mining" };
+    }
+    match page.map(|p| p.of(kind)) {
+        Some(s) if s.rig == id && s.done_on(today) => "Done today",
+        _ => "Rig off",
+    }
 }
 
 fn opt_since(start: f64, now: f64) -> String {
@@ -597,6 +627,10 @@ pub(crate) fn provider_card(id: &str, v: &Value) -> Value {
             "shut": shut,
             "rate_denom": rate_denom,
             "denom_label": denom_label(&text(rate.get("denom"))),
+            // The whole coin's own name (a million base units of a `u` denom).
+            "denom_display": crate::guild_config::coin_name(&text(rate.get("denom"))),
+            // The station it sells from: a rental can land anywhere else.
+            "substation_id": text(p.get("substationId")),
             "capacity_min": num(p.get("capacityMinimum")),
             "capacity_max": num(p.get("capacityMaximum")),
             "capacity_min_text": format_power(num(p.get("capacityMinimum"))),
@@ -790,6 +824,40 @@ mod tests {
         let d = struct_card("5-3", &dead);
         assert_eq!(d["rows"][0]["value"], "Destroyed");
         assert_eq!(d["icon"], "icon-wreckage");
+    }
+
+    /// v0.24: a rig is switched off once its daily step is in.
+    #[test]
+    fn a_rig_between_its_daily_steps_is_not_offline() {
+        use crate::mcp::production::{Page, Standing};
+        let done = Standing { rig: "5-14".into(), solved_day: Some(100), required: 3, ..Default::default() };
+        let page = Page { day: 100, mine: done, refine: Standing::default() };
+        let work = |kind, id, online, page, day| rig_work(kind, id, online, page, day);
+        assert_eq!(work(TaskType::Mine, "5-14", true, None, 100), "Mining");
+        assert_eq!(work(TaskType::Refine, "5-15", true, None, 100), "Refining");
+        assert_eq!(work(TaskType::Mine, "5-14", false, Some(&page), 100), "Done today");
+        assert_eq!(work(TaskType::Mine, "5-14", false, Some(&page), 101), "Rig off", "yesterday's step");
+        assert_eq!(work(TaskType::Mine, "5-99", false, Some(&page), 100), "Rig off", "another rig's step");
+        assert_eq!(work(TaskType::Mine, "5-14", false, None, 100), "Rig off", "nobody's page");
+
+        let rig = |online: bool| struct_card("5-14", &json!({
+            "Struct": { "type": "14", "owner": "1-90014" },
+            "structAttributes": { "isBuilt": true, "isOnline": online, "isDestroyed": false, "blockStartBuild": "9" }
+        }));
+        assert_eq!((rig(false)["work_text"].as_str(), rig(false)["work_task"].as_str()), (Some("Rig off"), None));
+        assert_eq!((rig(true)["work_text"].as_str(), rig(true)["work_task"].as_str()), (Some("Mining"), Some("MINE")));
+    }
+
+    /// v0.24: one rate buys `rateCapacity` mW, and the card says which station sells it.
+    #[test]
+    fn an_offer_carries_its_step_and_its_station() {
+        let c = provider_card("10-2", &json!({"Provider": {
+            "owner": "1-170", "substationId": "4-4", "accessPolicy": "openMarket", "rateCapacity": "1000000",
+            "rate": { "denom": "ualpha", "amount": "1" }, "capacityMinimum": "1000000", "capacityMaximum": "3000000000",
+            "durationMinimum": "100", "durationMaximum": "1000000" }}));
+        assert_eq!((c["provider"]["rate_capacity"].as_u64(), c["provider"]["substation_id"].as_str()), (Some(1_000_000), Some("4-4")));
+        assert_eq!(c["provider"]["denom_display"], "Alpha");
+        assert!(c["rows"][0]["value"].as_str().unwrap().contains("1KW"), "{}", c["rows"][0]);
     }
 
     #[test]

@@ -24,6 +24,9 @@ pub struct Terms {
     /// Why the provider takes no longer or larger rental now.
     #[serde(default)]
     shut: Option<String>,
+    /// The whole coin's name, for a price in a guild's token.
+    #[serde(default)]
+    denom_display: Option<String>,
 }
 
 fn one() -> String {
@@ -66,6 +69,7 @@ fn terms_from(agreement_id: &str, a: &Value, p: &Value) -> Result<Terms, String>
         denom: denom.into(),
         rate_capacity: super::providers::rate_capacity(p).to_string(),
         shut: super::providers::takes_no_business(p).map(str::to_string),
+        denom_display: crate::guild_config::coin_name(denom),
     })
 }
 

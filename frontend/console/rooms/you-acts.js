@@ -187,7 +187,7 @@
         left != null ? K.kv('AFTER', amount(left.toString(), a, left < 0n ? 'destructive' : 'primary')) : null,
         from.kind === 'you' && deviceSends != null ? under(K.kv('THIS DEVICE', deviceSends ? 'MAY SEND' : "CAN'T SEND · USE ANOTHER", deviceSends ? '' : 'warning')) : null);
       K.put(go, 'SEND');
-      if (a && rows.length) K.put(go, 'SEND ', bare(amount(total.toString(), a)), rows.length > 1 ? ' TO ' + rows.length : outside(rows[0].hit) ? ' OUT OF THE GAME' : ' TO ' + shortOf(rows[0].hit));
+      if (a && rows.length) { const one = K.el('span'); one.append('SEND ', bare(amount(total.toString(), a)), rows.length > 1 ? ' TO ' + rows.length : outside(rows[0].hit) ? ' OUT OF THE GAME' : ' TO ' + shortOf(rows[0].hit)); K.put(go, one); }
       const pending = to && base == null;
       if (!a || !rows.length || pending || left < 0n) { if (left != null && left < 0n) status.replaceChildren(K.alert('MORE THAN IS HELD')); return; }
       if (from.kind === 'you' && deviceSends === false) return void status.replaceChildren(K.alert("THIS DEVICE CAN'T SEND · USE ANOTHER", 'warning'));
@@ -218,7 +218,7 @@
         rows: [...(one ? [['TO', whoOf(one), 'primary'], one.guild_name ? ['GUILD', anyName(one.guild_name)] : null, st ? ['STANCE', st[0], st[0] === 'RIVAL' ? 'destructive' : ''] : null]
           : mk.rows.map(r => { const s = stanceOf(r.hit); return [whoOf(r.hit) + (s && s[0] === 'RIVAL' ? ' · RIVAL' : ''), amount(r.base.toString(), a, s && s[0] === 'RIVAL' ? 'destructive' : 'primary')]; })),
           ['FROM', from.label], [one ? 'AMOUNT' : 'TOTAL', amount(mk.total.toString(), a, 'primary')], ['LEAVES', amount(left.toString(), a)], away ? ['BACK', 'ONLY IF THEY SEND IT', 'warning'] : null,
-          ['SIGNS', p.signs_words || '—'], ['SIGNS AS', (p.signs_as && p.signs_as.words) || from.label], ['CANNOT BE UNDONE', '', 'warning']].filter(Boolean),
+          ['SIGNS', String(p.signs_words || '—').replace(/^send 1 · /i, '')], from.kind === 'you' ? null : ['SIGNS AS', (p.signs_as && p.signs_as.words) || from.label], ['CANNOT BE UNDONE', '', 'warning']].filter(Boolean),
         sign: async () => { const r = await S.sendTransfer({ act: mk.act, args: mk.args, preview: p, operator: me }, ctx.alive); if (!r || r.ok !== true) throw Error((r && r.refusal && r.refusal.words) || 'Not confirmed.'); return { message: (r.result && r.result.words) || 'SENT' }; },
       });
     }

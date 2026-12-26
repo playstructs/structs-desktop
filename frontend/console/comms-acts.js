@@ -27,47 +27,98 @@
   ES.blockSecs = blockSecs;
   /* An agreement's cost: capacity (mW) ÷ the mW one rate buys × blocks × rate, exact. */
   ES.cost = (terms, blocks) => { try { return window.EnergyMath ? BigInt(window.EnergyMath.cost(terms.capacity, blocks, terms.rate, terms.rate_capacity)) : BigInt(String(terms.capacity)) * BigInt(blocks) * BigInt(String(terms.rate)) / BigInt(terms.rate_capacity || 1); } catch (e) { return null; } };
-  ES.coin = (base, denom) => (base == null ? '—' : /^ualpha$/.test(String(denom || 'ualpha')) ? K.gramsWord(base) : String(base) + ' ' + K.up(String(denom || '')));
+  /* An amount as it is said: Alpha in grams; a guild's token in its own whole coins, by the coin's name. */
+  const tokenName = (denom, display) => { const g = /^uguild\.(0-\d{1,9})$/.exec(String(denom || '')); return K.up(display || (g ? 'TOKEN ' + g[1] : denom || '')); };
+  ES.coin = (base, denom, display) => {
+    if (base == null) return '—';
+    if (/^ualpha$/.test(String(denom || 'ualpha'))) return K.gramsWord(base, { exact: true });
+    const n = Number(base) / (/^u/.test(denom) ? 1e6 : 1);
+    return n.toLocaleString('en-US', { maximumFractionDigits: 6 }) + ' ' + tokenName(denom, display);
+  };
+  /* The price of an offer, comparable between offers: a kilowatt for a day (one rate buys rate_capacity mW for a block). */
+  ES.dayPrice = (rate, per, denom, display, secs) => {
+    const n = Number(rate) / Math.max(1, Number(per) || 1) * 86400 / (secs || blockSecs());
+    if (rate == null || !Number.isFinite(n)) return '—';
+    if (denom === 'ualpha') return K.alphaWord(n);
+    const v = /^u/.test(String(denom || '')) ? n : n * 1e6;
+    return v.toLocaleString('en-US', v < 1000 ? { maximumSignificantDigits: 3 } : { maximumFractionDigits: 0 }) + ' ' + tokenName(denom, display);
+  };
+  /* A day of blocks at the chain's measured pace, and a rental's length in words. */
+  ES.day = secs => Math.round(86400 / (secs || blockSecs()));
+  ES.term = (blocks, secs) => (Math.abs(Number(blocks) - ES.day(secs)) < ES.day(secs) / 50 ? 'A DAY' : ES.lasts(blocks, secs));
+  /* What a player's vault holds of a coin, in base units (BigInt); null when it could not be read. */
+  ES.purse = async (player, denom) => {
+    try {
+      const r = await S.transferInventory(player); if (!r || r.unread || r.bank_error || !Array.isArray(r.assets)) return null;
+      const x = r.assets.find(c => c && c.denom === denom && !c.retained); return x ? BigInt(x.amount_exact != null ? x.amount_exact : x.amount) : 0n;
+    } catch (e) { return null; }
+  };
+  /* How much longer a rental may run, and what EXTEND opens on: a day, or all that is left. `max` = the offer's longest. */
+  ES.room = (a, max) => (max && a ? Math.max(0, Number(max) - (Number(a.end_block) - Number(a.start_block))) : null);
+  ES.more = (a, max) => { const r = ES.room(a, max); return r == null ? ES.day() : Math.min(ES.day(), r); };
   ES.watts = text => { const m = /^\s*([\d.,]+)\s*(gw|mw|kw|w)?\s*$/i.exec(String(text || '')), n = m ? Number(m[1].replace(/,/g, '')) : NaN; return n > 0 ? Math.round(n * ({ gw: 1e12, mw: 1e9, kw: 1e6, w: 1e3 }[(m[2] || 'w').toLowerCase()])) : 0; };
   const unconfirmed = (r, done) => ({ message: r && r.state === 'unconfirmed' ? 'UNCONFIRMED · ' + (r.reason || '') : done });
   async function termsOr(title, id) { try { return await S.agreementTerms(id); } catch (e) { Shell.ticket({ title, rows: [], refused: say(e) }); return null; } }
   /* EXTEND: blocks added at the offer's rate, the new end — AgreementDurationIncrease. */
   ES.renew = async (id, a, max) => {
     const terms = await termsOr('EXTEND RENTAL ' + id, id); if (!terms) return false;
-    let add = 1000;
-    const ends = K.L(''), cost = K.L(''), limit = K.L('');
+    const room = ES.room(a, max), have = await ES.purse(terms.owner, terms.denom), coin = v => ES.coin(v, terms.denom, terms.denom_display);
+    let add = ES.more(a, max);
+    const ends = K.L(''), cost = K.L(''), whole = () => Number.isSafeInteger(add) && add > 0;
+    const why = () => {
+      if (terms.shut) return 'It cannot run longer: ' + terms.shut;
+      if (room === 0) return 'It already runs as long as the offer allows';
+      if (!whole()) return 'Say how many blocks';
+      if (room != null && add > room) return 'It can run ' + room.toLocaleString('en-US') + ' blocks longer at most';
+      const c = ES.cost(terms, add);
+      return c != null && have != null && c > have ? 'It costs ' + coin(c) + ', you have ' + coin(have) : null;
+    };
     const paint = () => {
-      const ok = Number.isSafeInteger(add) && add > 0, len = ok && a ? Number(a.end_block) - Number(a.start_block) + add : null;
-      ends.textContent = ok ? 'IN ' + ES.lasts((Number(a && a.blocks_remaining) || 0) + add) : '—';
-      cost.textContent = ok ? ES.coin(ES.cost(terms, add), terms.denom) : '—';
-      limit.textContent = max && len != null ? (len <= max ? max.toLocaleString('en-US') + ' BLOCKS · FITS' : max.toLocaleString('en-US') + ' BLOCKS · TOO LONG') : '—';
+      ends.textContent = whole() ? 'IN ' + ES.lasts((Number(a && a.blocks_remaining) || 0) + add) : '—';
+      cost.textContent = whole() ? coin(ES.cost(terms, add)) : '—';
     };
     const field = K.input('Blocks to add', 'BLOCKS', String(add), v => { add = Math.round(Number(String(v).replace(/,/g, ''))); paint(); });
     paint();
-    return Shell.ticket({ title: 'EXTEND RENTAL ' + id, verb: 'EXTEND', w: 320,
-      rows: [['RENTAL', id + ' · ' + K.watts(Number(terms.capacity)).textContent], ['ENDS NOW', 'IN ' + ES.lasts(a && a.blocks_remaining), 'warning'], ['ADD BLOCKS', field], ['ENDS AFTER', ends, 'primary'], ['COSTS', cost], max ? ['TERM LIMIT', limit] : null],
+    return Shell.ticket({ title: 'EXTEND RENTAL ' + id, verb: 'EXTEND', w: 340, why,
+      rows: [['RENTAL', id + ' · ' + K.watts(Number(terms.capacity)).textContent], ['ENDS NOW', 'IN ' + ES.lasts(a && a.blocks_remaining), 'warning'], ['ADD BLOCKS', K.col(field, ES.lengths(field, 1, room))], ['ENDS AFTER', ends, 'primary'], ['COSTS', cost], have == null ? null : ['YOU HAVE', coin(have)]],
       sign: async () => {
-        if (!(add > 0)) throw Error('Name the blocks to add.');
+        const no = why(); if (no) throw Error(no);
         return unconfirmed(await S.extendAgreement(terms, (BigInt(String(terms.end_block)) + BigInt(add)).toString(), () => true), 'EXTENDED');
       } });
   };
-  /* SET POWER: less runs longer at no cost, more runs shorter; more is shut when the term would fall under the
-     offer's minimum — AgreementCapacityDecrease / Increase. */
-  ES.setPower = async (id, a, min) => {
+  /* Lengths of time to press instead of counting blocks: the ones the term allows. */
+  ES.lengths = (field, min, max, secs) => {
+    const set = n => { field.field.value = String(n); field.field.dispatchEvent(new Event('input', { bubbles: true })); }, day = ES.day(secs), fits = n => n >= (min || 1) && (max == null || n <= max);
+    return K.chips(min > 1 ? K.chip('SHORTEST', false, () => set(min)) : null, ...[1, 7, 30].filter(d => fits(d * day)).map(d => K.chip(d + (d === 1 ? ' DAY' : ' DAYS'), false, () => set(d * day))), max ? K.chip('LONGEST', false, () => set(max)) : null);
+  };
+  /* SET POWER: less runs longer at no cost, more runs shorter; both the new power and the new term must stay inside
+     what the offer sells, in whole steps — AgreementCapacityDecrease / Increase. `o` = the offer's terms. */
+  ES.setPower = async (id, a, o) => {
     const terms = await termsOr('SET POWER · RENTAL ' + id, id); if (!terms) return false;
-    const now = Number(terms.capacity), left = Number(a && a.blocks_remaining) || 0;
-    let mw = Math.max(1000, Math.round(now / 2000) * 1000);
-    const ends = K.L(''), why = K.L('');
+    const now = Number(terms.capacity), left = Number(a && a.blocks_remaining) || 0, step = Math.max(1, Number(terms.rate_capacity) || 1), t = o || {}, w = v => K.watts(v).textContent, n0 = v => Number(v).toLocaleString('en-US');
+    /* Half of it to begin with, in whole steps; one step more when there is no less. */
+    const unit = Math.max(step, 1000), least = Math.max(unit, Math.ceil((Number(t.capacity_min) || 0) / unit) * unit), half = Math.max(least, Math.floor(now / 2 / unit) * unit);
+    let mw = half < now ? half : now + unit;
+    const ends = K.L(''), so = K.L('');
     const leftAfter = () => (mw > 0 ? Math.floor((left * now) / mw) : 0);
-    const shut = () => (mw > now && min && leftAfter() < min ? 'THE TERM WOULD FALL UNDER THE OFFER\'S ' + min.toLocaleString('en-US') + ' BLOCKS' : '');
-    const paint = () => { ends.textContent = mw > 0 ? 'IN ' + ES.lasts(leftAfter()) : '—'; why.textContent = shut() || (mw > now ? 'RUNS SHORTER' : 'RUNS LONGER'); };
-    const field = K.input('Power', 'POWER · 250 W', K.watts(mw).textContent, v => { mw = ES.watts(v); paint(); });
+    const why = () => {
+      if (terms.shut) return 'Its power cannot change: ' + terms.shut;
+      if (!(mw > 0)) return 'Say how much power';
+      if (mw === now) return 'That is the power it has';
+      if (mw % step) return 'It is sold in steps of ' + w(step);
+      if (t.capacity_min && mw < t.capacity_min) return 'Its least is ' + w(t.capacity_min);
+      if (t.capacity_max && mw > t.capacity_max) return 'Its most is ' + w(t.capacity_max);
+      if (t.duration_min && leftAfter() < t.duration_min) return 'It would run ' + n0(leftAfter()) + ' blocks, under the offer\'s ' + n0(t.duration_min);
+      if (t.duration_max && leftAfter() > t.duration_max) return 'It would run ' + n0(leftAfter()) + ' blocks, over the offer\'s ' + n0(t.duration_max);
+      return null;
+    };
+    const paint = () => { ends.textContent = mw > 0 ? 'IN ' + ES.lasts(leftAfter()) : '—'; so.textContent = mw > now ? 'RUNS SHORTER' : mw > 0 && mw < now ? 'RUNS LONGER' : '—'; };
+    const field = K.input('Power', 'POWER · 250 W', w(mw), v => { mw = ES.watts(v); paint(); });
     paint();
-    return Shell.ticket({ title: 'SET POWER · RENTAL ' + id, verb: 'SET POWER', w: 320,
-      rows: [['NOW', K.watts(now).textContent + ' · ENDS IN ' + ES.lasts(left)], ['SET TO', field], ['ENDS AFTER', ends, 'primary'], ['COSTS', 'NOTHING MORE'], ['SO', why]],
+    return Shell.ticket({ title: 'SET POWER · RENTAL ' + id, verb: 'SET POWER', w: 340, why,
+      rows: [['NOW', w(now) + ' · ENDS IN ' + ES.lasts(left)], ['SET TO', field], step > 1000 ? ['SOLD IN STEPS OF', w(step)] : null, ['ENDS AFTER', ends, 'primary'], ['COSTS', 'NOTHING MORE'], ['SO', so]],
       sign: async () => {
-        if (!(mw > 0) || mw === now) throw Error('Name a different power.');
-        if (shut()) throw Error(shut());
+        const no = why(); if (no) throw Error(no);
         return unconfirmed(await S.changeAgreement(terms, 'capacity', String(mw), () => true), mw > now ? 'MORE POWER' : 'LESS POWER');
       } });
   };

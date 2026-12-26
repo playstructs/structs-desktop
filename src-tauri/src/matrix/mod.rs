@@ -2263,6 +2263,13 @@ pub async fn agreement_open_for(
     if let Some(why) = crate::mcp::providers::uneven(capacity, crate::mcp::providers::rate_capacity(&p)) {
         return Err(format!("not that much power from {provider_id}: {why}"));
     }
+    let owner = owner.map(|o| o.trim().to_string()).filter(|o| !o.is_empty());
+    let payer = owner.clone().or_else(|| crate::game_state::GAME_STATE.read().ok().and_then(|g| g.player_id.clone()));
+    let rate = p.pointer("/rate/amount").and_then(|a| a.as_str()?.parse::<u128>().ok());
+    let price = rate.and_then(|r| crate::mcp::providers::quote(capacity, duration, r, crate::mcp::providers::rate_capacity(&p)));
+    if let (Some(payer), Some(price), Some(denom)) = (payer, price, p.pointer("/rate/denom").and_then(|d| d.as_str())) {
+        crate::mcp::providers::can_pay(&client, &payer, denom, price).await.map_err(|why| format!("rent not sent · {why}"))?;
+    }
 
     let creator = crate::game_state::GAME_STATE
         .read()
@@ -2277,7 +2284,7 @@ pub async fn agreement_open_for(
         "duration": duration.to_string(),
     });
     let mut payload = payload;
-    if let Some(o) = owner.as_deref().map(str::trim).filter(|o| !o.is_empty()) {
+    if let Some(o) = owner {
         payload["ownerId"] = json!(o);
     }
     // Index 0 is the primary — the player themselves, not a virtual worker.

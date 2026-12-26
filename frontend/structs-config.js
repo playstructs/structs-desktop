@@ -2895,7 +2895,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       var n = messagesUnread, badge = a.querySelector('.sui-badge');
       a.setAttribute('aria-label', n > 0 ? 'Messages, ' + n + ' unread' : 'Messages');
       if (n > 0) {
-        if (!badge) { badge = document.createElement('span'); badge.className = 'sui-badge sui-mod-solid'; a.appendChild(badge); }
+        if (!badge) { badge = document.createElement('span'); badge.className = 'sui-badge sui-mod-solid'; badge.style.lineHeight = '14px'; badge.style.padding = '0 var(--spacing-sm)'; /* 16px with its border, as tall as the icon */ a.appendChild(badge); }
         badge.textContent = n > 99 ? '99+' : String(n);
       } else if (badge) badge.remove();
     }
@@ -2925,7 +2925,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       a.href = 'javascript:void(0)';
       a.title = 'Messages';
       var i = document.createElement('i');
-      i.className = 'sui-icon-md icon-phone';
+      i.className = 'sui-icon-sm icon-phone';   // the cog and the close button are 16px; anything taller stretches the bar
       i.setAttribute('aria-hidden', 'true');
       a.appendChild(i);
       a.addEventListener('click', function (e) {

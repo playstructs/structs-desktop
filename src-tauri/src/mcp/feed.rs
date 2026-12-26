@@ -857,9 +857,21 @@ pub fn tx_words(
     }
 }
 
+/// `player (1-2) cannot afford agreement_open: requires 1000000uguild.0-999`, said
+/// as the price in whole coins by name; `None` for any other refusal.
+pub(crate) fn short_of(raw: &str) -> Option<String> {
+    let (_, bill) = raw.split_once("cannot afford ")?.1.split_once("requires ")?;
+    let bill = bill.split_whitespace().next()?.trim_end_matches(['.', ',', ';']);
+    let (n, denom) = bill.split_at(bill.find(|c: char| !c.is_ascii_digit())?);
+    Some(format!("it costs {}, more than the account holds", crate::mcp::providers::coins_text(n.parse().ok()?, denom)))
+}
+
 /// The refusal's words for the line: the translated error's first clause.
 fn short_reason(translated: &str) -> String {
     let t = translated.trim();
+    if let Some(said) = short_of(t) {
+        return said;
+    }
     // The chain's own wrapping says nothing to a player.
     let t = match t.to_ascii_lowercase().find("message index: ") {
         Some(at) => t[at + 15..].split_once(": ").map(|(_, rest)| rest.trim()).filter(|r| !r.is_empty()).unwrap_or(t),
@@ -2550,6 +2562,9 @@ mod tests {
         assert_eq!(w.words, "Guard 5-9021 not sent · charge 0 of 5");
         assert!(w.inverse.is_none());
         assert_eq!(short_reason("Insufficient charge. Wait for charge to accumulate"), "insufficient charge");
+        // A price nobody can read (base units, a denom) is said in whole coins.
+        assert_eq!(short_reason("failed to execute message; message index: 0: player (1-2) cannot afford agreement_open: requires 1500000ualpha"), "it costs 1.50g, more than the account holds");
+        assert!(short_reason("player (1-2) cannot afford x: requires 1000000uguild.0-999").starts_with("it costs 1 uguild.0-999"));
     }
 
     #[test]
@@ -2803,7 +2818,7 @@ mod tests {
         // A game-window transaction that never landed: YOU's, its words under ⋯.
         let settle = crate::mcp::event_buffer::settle_line("/structs.structs.MsgStructBuildInitiate", "out of gas. gasWanted 1", Some(11));
         assert_eq!(settle.actor, Actor::You);
-        assert_eq!(settle.words, "Struct build initiate did not land · out of gas");
+        assert_eq!(settle.words, "Start a build did not land · out of gas");
         assert_eq!(door_of(&settle), ("Signing".into(), "section".into(), "system/signing".into()));
         assert_eq!(route_of(&settle), Some("signing_failed"));
         // The policy engine: power on the primary's face, a struct by its id.

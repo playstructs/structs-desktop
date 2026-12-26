@@ -533,6 +533,19 @@ pub async fn tx_outcome(hash: &str) -> Result<Option<i64>, String> {
     Ok(lookup_tx(&base, hash).await?.map(|(code, _, _)| code))
 }
 
+/// What the chain answered an accepted transaction with once a block holds it:
+/// `Some(Ok)` landed, `Some(Err(why))` refused, `None` not seen within `secs`.
+pub async fn tx_verdict(hash: &str, secs: u64) -> Option<Result<(), String>> {
+    let base = super::cosmos_client::reactor_api_base();
+    for _ in 0..secs.div_ceil(2).max(1) {
+        if let Ok(Some((code, _, log))) = lookup_tx(&base, hash).await {
+            return Some(if code == 0 { Ok(()) } else { Err(crate::mcp::error_translator::translate_error(&log)) });
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    }
+    None
+}
+
 /// Included tx: (code, height, raw_log). `Ok(None)` = not in a block yet.
 async fn lookup_tx(base: &str, hash: &str) -> Result<Option<(i64, u64, String)>, String> {
     let resp = super::cosmos_client::client()

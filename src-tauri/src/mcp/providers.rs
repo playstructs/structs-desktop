@@ -64,6 +64,34 @@ pub fn quote(capacity: u64, blocks: u64, rate: u128, per: u64) -> Option<u128> {
     ((capacity / per) as u128).checked_mul(blocks as u128)?.checked_mul(rate)
 }
 
+/// Whether `payer`'s vault covers `cost` of `denom`, before anything is signed:
+/// the chain takes a rental's whole price when it opens. A vault that could not
+/// be read refuses nothing; the chain decides.
+pub async fn can_pay(client: &CosmosClient, payer: &str, denom: &str, cost: u128) -> Result<(), String> {
+    let coins = async { client.bank_balances(&client.vault(payer).await?.0).await }.await;
+    coins.map_or(Ok(()), |c| covers(&c, denom, cost))
+}
+
+/// Pure: [`can_pay`] on the balances as the bank module lists them (a coin it
+/// does not list is none of it).
+fn covers(coins: &[Value], denom: &str, cost: u128) -> Result<(), String> {
+    let held = coins.iter().find(|c| c["denom"] == denom).map_or(Some(0), |c| c["amount"].as_str()?.parse::<u128>().ok());
+    match held {
+        Some(h) if h < cost => Err(format!("it costs {} and you hold {} · nothing was paid", coins_text(cost, denom), coins_text(h, denom))),
+        _ => Ok(()),
+    }
+}
+
+/// An amount of base units in words: Alpha in grams, a guild's token in whole coins.
+pub(crate) fn coins_text(base: u128, denom: &str) -> String {
+    if denom == "ualpha" {
+        return crate::mcp::tools::format::format_alpha(base as f64);
+    }
+    let whole = if denom.starts_with('u') { base as f64 / 1e6 } else { base as f64 };
+    let n = format!("{whole:.6}");
+    format!("{} {}", n.trim_end_matches('0').trim_end_matches('.'), crate::guild_config::coin_name(denom).unwrap_or_else(|| denom.to_string()))
+}
+
 /// Why a rental of `capacity` is not a whole number of a provider's increments.
 pub fn uneven(capacity: u64, per: u64) -> Option<String> {
     (per > 1 && capacity % per != 0).then(|| format!("it sells in steps of {}", crate::mcp::tools::format::format_power(per as f64)))
@@ -622,6 +650,20 @@ mod tests {
 
     fn limits() -> Limits {
         Limits { capacity_min: 1000, capacity_max: 1_000_000, duration_min: 100, duration_max: 10_000, rate_capacity: 1 }
+    }
+
+    #[test]
+    fn a_rental_you_cannot_pay_is_refused_before_it_is_signed() {
+        let coins = vec![json!({"denom":"ualpha","amount":"5000000"}), json!({"denom":"uguild.0-900","amount":"400000"})];
+        assert!(covers(&coins, "ualpha", 5_000_000).is_ok());
+        let why = covers(&coins, "ualpha", 5_000_001).unwrap_err();
+        assert!(why.contains("you hold 5g") && why.contains("nothing was paid"), "{why}");
+        // A guild's token counts too, in whole coins; one not listed is none held.
+        let why = covers(&coins, "uguild.0-900", 1_000_000).unwrap_err();
+        assert!(why.starts_with("it costs 1 uguild.0-900 and you hold 0.4 uguild.0-900"), "{why}");
+        assert!(covers(&[], "uguild.0-900", 1).unwrap_err().contains("you hold 0 "));
+        // An amount that will not read refuses nothing.
+        assert!(covers(&[json!({"denom":"ualpha"})], "ualpha", 9).is_ok());
     }
 
     #[test]

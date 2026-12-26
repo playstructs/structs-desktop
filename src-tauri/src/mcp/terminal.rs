@@ -67,12 +67,6 @@ async fn market_records(kind: &str, field: &str) -> Result<Vec<Value>, String> {
     client.infra_list(kind, field).await
 }
 
-/// A coin's display name from the denom registry (`Alpha`, `bleep`); `None`
-/// for a denom the registry does not know.
-fn coin_name(denom: &str) -> Option<String> {
-    crate::guild_config::denom_registry().get(denom).map(|i| i.display_name.clone()).filter(|n| !n.trim().is_empty())
-}
-
 /// Every provider on the chain as the provider card draws it, cached for a
 /// minute. Read from the LCD's provider store in pages, through the same
 /// `provider_card` Comms uses for a provider it names, so the market board
@@ -138,11 +132,6 @@ pub async fn terminal_market() -> Result<Value, String> {
             pr.insert("rate_ualpha_per_mw_block".into(), json!(q.map(|x| x.0)));
             pr.insert("alpha_per_kw_day".into(), json!(q.map(|x| x.1)));
             pr.insert("fx_source".into(), json!(if denom == "ualpha" { "alpha" } else if q.is_some() { "guild bank" } else { "unpriced" }));
-            // Base units per mW per block are WHOLE coins per KW per block:
-            // name that coin (`bleep`, not its micro-unit `eep`).
-            if let Some(name) = coin_name(&denom) {
-                pr.insert("denom_display".into(), json!(name));
-            }
         }
     }
     let priced = |v: &Value| v.get("provider").and_then(|p| p.get("alpha_per_kw_day")).and_then(|x| x.as_f64());
@@ -557,7 +546,7 @@ pub async fn terminal_guild_banks() -> Result<Value, String> {
                 "logo": row.and_then(|g| g.get("logo")).cloned().unwrap_or(Value::Null),
                 "denom": r.get("denom").cloned().unwrap_or(Value::Null),
                 // The token's own name from the denom registry (`bleep`): the guild's tag is not it.
-                "token_name": r.get("denom").and_then(|d| d.as_str()).and_then(coin_name),
+                "token_name": r.get("denom").and_then(|d| d.as_str()).and_then(crate::guild_config::coin_name),
                 "collateral": parse_num(r.get("collateral")),
                 "collateral_exact": exact_bank_amount(r.get("collateral")),
                 "supply": parse_num(r.get("supply")),

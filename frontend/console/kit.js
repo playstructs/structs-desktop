@@ -163,9 +163,11 @@
   /* A section's tag is a heading under the area (H1) and its sub-screen (H2). heading(node, 2) sets another level. */
   function heading(node, level) { node.setAttribute('role', 'heading'); node.setAttribute('aria-level', String(level || 3)); return node; }
   /* A titled card: the SUI section tag over a data card body. */
+  /* A tag lays its children out with a gap between them: its words stand together in one (see alert below). */
+  function tagged(title) { const t = el('span', 'sui-section-tag'); t.append(el('span', null, title)); return t; }
   function sec(title, ...kids) {
     const s = el('div', 'sx-sec');
-    s.append(heading(el('span', 'sui-section-tag', title)), add(el('div', 'sui-data-card-body'), kids));
+    s.append(heading(tagged(title)), add(el('div', 'sui-data-card-body'), kids));
     return s;
   }
   function kv(k, v, t) {
@@ -452,7 +454,10 @@
   function alert(text, mod, icon) {
     const a = el('div', 'sui-message-inline-alert sui-mod-' + (mod || 'destructive'));
     a.setAttribute('role', mod === 'default' ? 'status' : 'alert');
-    a.append(ic(icon || 'alert', 'md'), el('div', 'sui-message-inline-alert-text sui-text-label', text));
+    /* The kit lays this box's children out as a column, and a figure's unit or an id's link is a node of its own: the words
+       stand in one line of their own, or "SENT 1,000g TO 1-25" comes apart into four rows. */
+    const words = el('div', 'sui-message-inline-alert-text sui-text-label'); words.append(el('span', null, text));
+    a.append(ic(icon || 'alert', 'md'), words);
     return a;
   }
 
@@ -518,7 +523,7 @@
   /* A card: the section tag, tools and a state word over a body of a fixed height.
      Returns the node with its parts (.tag .tools .state .body); node.tone('warning' | 'destructive' | '') frames it. */
   function card(title, height) {
-    const tag = heading(el('span', 'sui-section-tag', title)), tools = tight(), state = L('', 'hint'), head = tight(tag, sp(), tools, state);
+    const tag = heading(tagged(title)), tools = tight(), state = L('', 'hint'), head = tight(tag, sp(), tools, state);
     const body = el('div', 'sui-data-card-body sx-card-body'), node = col(head, body);
     node.classList.add('sx-flush', 'sx-card');
     if (height) body.style.height = height + 'px';
@@ -792,7 +797,9 @@
       if (!cut && at === 0) { plain(src); }
       else if (at < src.length) plain(src.slice(at));
       if (!cut) { if (src !== t.nodeValue) t.nodeValue = src; continue; }
-      p.replaceChild(frag, t);
+      /* A button or a tag spaces its children apart: its words and their unit go in as one. */
+      if (p.matches('.sui-screen-btn, .sui-section-tag, .sui-panel-btn')) { const one = el('span'); one.append(frag); p.replaceChild(one, t); }
+      else p.replaceChild(frag, t);
     }
   }
   /* Text in the pixel face (labels, headers, badges, buttons, section tags) only uses characters that face draws, however

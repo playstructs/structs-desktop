@@ -1176,24 +1176,25 @@
   const told_ = (r, done) => ({ message: r && r.state === 'unconfirmed' ? 'UNCONFIRMED · ' + (r.reason || '') : done });
   /* EXTEND: power × blocks × rate, as far as the offer's longest term counts the whole rental (AgreementDurationIncrease). */
   function extendTicket(ctx, a, e, t) {
-    return withTerms(ctx, a.id, terms => {
+    return withTerms(ctx, a.id, async terms => {
       const secs = e.block_secs || 0, len = a.end_block - a.start_block, most = t && known(t.duration_max) ? Math.max(0, Number(t.duration_max) - len) : null;
-      const have = isAlpha(terms.denom) && known(e.wallet_g) ? BigInt(Math.floor(e.wallet_g * 1e6)) : null, one = BigInt(EnergyMath.cost(terms.capacity, 1000, terms.rate, terms.rate_capacity)), can = have != null && one > 0n ? Number(have * 1000n / one) : Infinity;
+      const have = isAlpha(terms.denom) && known(e.wallet_g) ? BigInt(Math.floor(e.wallet_g * 1e6)) : isAlpha(terms.denom) ? null : await window.CommsActs.purse(terms.owner, terms.denom), price = (v, tone) => coin(v.toString(), terms.denom, null, tone, terms.denom_display), one = BigInt(EnergyMath.cost(terms.capacity, 1000, terms.rate, terms.rate_capacity)), can = have != null && one > 0n ? Number(have * 1000n / one) : Infinity;
+      if (!ctx.alive()) return false;
       /* It already runs as long as its offer lets a rental run: the way on is another one. */
       if (most === 0 && !terms.shut) return Shell.ticket({ title: 'EXTEND RENTAL ' + a.id, w: 360, refused: 'It already runs as long as its offer allows', rows: [['LONGEST', lasts(Number(t.duration_max), secs)], ['LEFT', lasts(a.blocks_remaining, secs)], ['INSTEAD', K.link('RENT FROM IT AGAIN', '#energy/market/' + a.provider_id)]] });
       let add = Math.max(1, Math.min(most != null ? most : Infinity, len > 0 ? len : 1000, can >= 1 ? can : Infinity));
       const live = lines();
-      const why = () => { if (!(add > 0)) return 'Say how many blocks'; if (most != null && add > most) return 'Its offer allows ' + K.num(most) + ' more blocks'; const c = EnergyMath.cost(terms.capacity, add, terms.rate, terms.rate_capacity); return have != null && BigInt(c) > have ? 'It costs ' + A(c).textContent + ', you have ' + A(have.toString()).textContent : null; };
+      const why = () => { if (!(add > 0)) return 'Say how many blocks'; if (most != null && add > most) return 'Its offer allows ' + K.num(most) + ' more blocks'; const c = EnergyMath.cost(terms.capacity, add, terms.rate, terms.rate_capacity); return have != null && BigInt(c) > have ? 'It costs ' + price(c).textContent + ', you have ' + price(have).textContent : null; };
       const show = () => {
         const cost = add > 0 ? EnergyMath.cost(terms.capacity, add, terms.rate, terms.rate_capacity) : null, over = most != null && add > most, short_ = cost != null && have != null && BigInt(cost) > have;
-        K.put(live, K.kv('COSTS', cost != null ? coin(cost, terms.denom, null, short_ ? 'destructive' : 'primary') : '—'), have != null ? K.kv('YOU HAVE', A(have.toString(), short_ ? 'destructive' : null)) : null,
+        K.put(live, K.kv('COSTS', cost != null ? price(cost, short_ ? 'destructive' : 'primary') : '—'), have != null ? K.kv('YOU HAVE', price(have, short_ ? 'destructive' : null)) : null,
           most != null ? K.kv('UP TO', K.num(most) + ' MORE BLOCKS', over ? 'destructive' : null) : null, K.kv('ENDS', K.tight(K.L(lasts(a.blocks_remaining, secs)), K.L('→', 'hint'), K.L(lasts(a.blocks_remaining + Math.max(0, add), secs), 'primary'))));
       };
       const f = field('Blocks to add', add, v => { add = Math.round(v); show(); }, 1), setA = n => { f.field.value = n; f.field.dispatchEvent(new Event('input')); };
       const hour = secs > 0 ? Math.round(3600 / secs) : null;
       show();
       return settled(ctx, { title: 'EXTEND RENTAL ' + a.id, verb: 'EXTEND', w: 360, why, ...(terms.shut ? { refused: 'It cannot be extended: ' + terms.shut } : {}),
-        rows: [['POWER', W(Number(terms.capacity))], ['PER KW · BLOCK', rateOf(terms.rate, terms.denom, terms.rate_capacity)], ['ADD · BLOCKS', K.col(f, K.chips(hour && !(most != null && hour > most) ? K.chip('+1 H', false, () => setA(hour)) : null, most != null && most < 1000 ? null : K.chip('+1,000', false, () => setA(1000)), most ? K.chip('MAX', false, () => setA(most)) : null))], ['', live], ['PAID FROM', 'YOUR ACCOUNT']],
+        rows: [['POWER', W(Number(terms.capacity))], ['PER KW · BLOCK', rateOf(terms.rate, terms.denom, terms.rate_capacity, null, terms.denom_display)], ['ADD · BLOCKS', K.col(f, K.chips(hour && !(most != null && hour > most) ? K.chip('+1 H', false, () => setA(hour)) : null, most != null && most < 1000 ? null : K.chip('+1,000', false, () => setA(1000)), most ? K.chip('MAX', false, () => setA(most)) : null))], ['', live], ['PAID FROM', 'YOUR ACCOUNT']],
         sign: async () => {
           if (!(add > 0)) throw Error('Add at least one block.');
           if (most != null && add > most) throw Error('The offer\'s longest term allows ' + most + ' more blocks.');

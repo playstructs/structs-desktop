@@ -200,6 +200,7 @@ async function boot(opts = {}) {
     await until(() => door());
     check('the Messages icon stands beside the Settings cog, before it, as a nav item of the game\'s own', door().parentElement === right && door().nextElementSibling === right.querySelector('#nav-item-account')
       && door().classList.contains('sui-screen-nav-item') && !!door().querySelector('i.icon-phone') && door().getAttribute('aria-label') === 'Messages' && right.querySelectorAll('#structs-nav-messages').length === 1);
+    check('…its icon is the cog\'s size (16px), so it cannot stretch the menu bar', door().querySelector('i').classList.contains('sui-icon-sm') && !door().querySelector('.sui-icon-md, .sui-icon-lg'), door().innerHTML);
     door().click(); await tick(20);
     check('pressing it opens the Messages window on its own, and nothing else', t.asked('open_chat_window').length === 1 && t.asked('open_console_window').length === 0);
     right.querySelector('#nav-item-account').id = 'nav-item-Account'; door().remove(); t.nav(['fleet', 'guild', 'journal']);

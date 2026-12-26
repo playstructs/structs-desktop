@@ -862,6 +862,15 @@ pub async fn mcp_energy_rent_for(app: tauri::AppHandle, provider_id: String, cap
     let before = newest(&client, "agreement", "Agreement", agreement_of).await?.as_ref().and_then(id_of);
 
     let opened = crate::matrix::agreement_open_for(app.clone(), provider_id.clone(), capacity, duration, (pid != me).then(|| pid.clone())).await?;
+    // Accepted is not landed: a block may still refuse it, and then nothing was rented.
+    let landed = match opened["tx"].as_str().filter(|h| h.len() == 64) {
+        Some(hash) => crate::mcp::native_signer::tx_verdict(hash, 24).await,
+        None => None,
+    };
+    if let Some(Err(why)) = &landed {
+        invalidate();
+        return Err(format!("the chain refused the rental, nothing was paid: {why}"));
+    }
 
     let found = wait_for(|| {
         let client = &client;
@@ -877,8 +886,8 @@ pub async fn mcp_energy_rent_for(app: tauri::AppHandle, provider_id: String, cap
     .await;
     invalidate();
     let Some(agreement) = found else {
-        return Ok(json!({ "ok": true, "opened": opened, "connected": false,
-            "note": "Agreement opened. Its allocation has not appeared yet." }));
+        let note = if landed.is_some() { "Agreement opened. Its allocation has not appeared yet." } else { "Sent. The chain has not confirmed it yet: look in Energy before you rent again." };
+        return Ok(json!({ "ok": true, "opened": opened, "connected": false, "note": note }));
     };
     let allocation = agreement.get("allocationId").and_then(|v| v.as_str()).unwrap_or("").to_string();
     let connection = crate::mcp::tools::board_pages::mcp_allocation_connect_impl(app, allocation.clone(), my_sub.clone()).await;

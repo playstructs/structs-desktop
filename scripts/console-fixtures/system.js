@@ -151,6 +151,7 @@
       throw new Error('unknown domain ' + a.domain);
     },
     mcp_orders_status: { orders: [{ id: 'rebuild_losses', name: 'Rebuild losses', state: 'running', on: true }, { id: 'damage_control', name: 'Damage control', state: 'running', on: true }], counts: { running: 2, holding: 0, blocked: 0 } },
+    terminal_attempt_followups: { history: [], more: false, next: null },
     mcp_protect: () => ({ protect_own: Y.protect, words: 'Protect ' + (Y.protect ? 'on' : 'off') }),
     mcp_protect_set: a => { Y.protect = a.protect_own; return { protect_own: Y.protect }; },
     mcp_notify_routes: () => clone(Y.routes),

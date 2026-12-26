@@ -192,6 +192,11 @@ pub struct DenomInfo {
     pub guild_tag: String,
 }
 
+/// A coin's display name (`Alpha`, `bleep`); `None` for a denom no guild names.
+pub fn coin_name(denom: &str) -> Option<String> {
+    denom_registry().get(denom).map(|i| i.display_name.clone()).filter(|n| !n.trim().is_empty())
+}
+
 /// Every denom we can name, keyed by its on-chain denom string.
 ///
 /// `ualpha` is chain-wide rather than guild-published, so it is seeded here

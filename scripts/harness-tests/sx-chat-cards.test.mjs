@@ -172,9 +172,10 @@ const again = async w => { w.Tel.facts._memo.clear(); w.Tel.facts.bump(); await 
   check('a substation with no name of its own is SUBSTATION 4-1, never a bare 4-1, the kind said once', name(st) === 'SUBSTATION 4-1' && !/SUBSTATION/.test(read(st)), words(st));
   check('…OPEN opens it', (await click(w, vb(st)), routes(w).at(-1) === 'lab/dossier/4-1'), routes(w).join());
   check('an offer whose seller has no name is OFFER 10-1 (never 1-170\'S OFFER 10-1)', name(of) === 'OFFER 10-1' && !/'S OFFER/.test(words(of)), words(of));
-  check('…priced in its own coin: 1W for 100 blocks at 1 EEP per kW per block is 0.1 EEP', /0\.1 EEP/.test(read(of)), read(of));
+  check('…priced in its own whole coin, for a day: one 1 KW step at 1 base unit a block is 0.016364 BLEEP, never 0', read(of) === '1.0KW FOR A DAY · 0.016364 BLEEP · YOU HAVE 0 BLEEP' && toned(chip(of), 'YOU HAVE 0 BLEEP', 'trouble'), read(of));
+  check('…a guild\'s token you do not hold shuts RENT before anything is signed, and says why', vb(of).getAttribute('aria-disabled') === 'true' && /You have 0 BLEEP, it costs 0\.016364 BLEEP/.test(vb(of).title), vb(of).outerHTML);
   const oc = await unfold(w, 'k14', '10-1');
-  check('…opened: whose it is, its rate as it is quoted', fact(oc, 'seller') === '1-170' && fact(oc, '/ kW / block') === '1 EEP' && /0\.1 EEP/.test(words(plan(oc))), words(body(oc)));
+  check('…opened: whose it is, the steps it sells in, its price for a kilowatt a day, what you hold', fact(oc, 'seller') === '1-170' && fact(oc, 'on offer') === '1.0KW TO 3.0MW' && fact(oc, 'steps') === '1.0KW' && fact(oc, 'a kW a day') === '0.0163 BLEEP' && fact(oc, 'you have') === '0 BLEEP' && words(plan(oc)) === 'RENT 1.0KW FOR A DAY · 0.016364 BLEEP', words(body(oc)));
 }
 
 /* ── A rally: the sign-up sheet ── */
@@ -272,13 +273,13 @@ const RUNS = { matrix_work_status: { known: true, live: true, current: 2612000 }
 }
 
 /* ── An offer of power: what a rent costs, its ticket, then the rental ── */
-const RICH = { terminal_energy: { player_id: '1-194', substation: { id: '4-1', connections: 5078 }, wallet_g: 2418, block_secs: 5.3, headroom_mw: 25940811565, rentals: [], rented_mw: 0 } };
+const RICH = { terminal_energy: { player_id: '1-194', substation: { id: '4-1', connections: 5078 }, wallet_g: 24180, block_secs: 5.3, headroom_mw: 25940811565, rentals: [], rented_mw: 0 } };
 {
   const w = await open(RICH), offer = () => unit(w, 'k6', '10-31');
-  check('an offer is its seller\'s by name; its reading is what the least rent costs, in grams (lower-case g)', name(offer()) === "SABLE'S OFFER" && read(offer()) === '250W FOR 250g', words(offer()));
-  check('…its one verb RENT, the plan its accessible name', words(vb(offer())) === 'RENT' && vb(offer()).getAttribute('aria-label') === 'RENT 250W FOR 250g' && !vb(offer()).hasAttribute('aria-disabled'), vb(offer()).outerHTML);
+  check('an offer is its seller\'s by name; its reading is what the least rent costs, for a day or the offer\'s longest, in grams (lower-case g)', name(offer()) === "SABLE'S OFFER" && read(offer()) === '250W FOR 14 H 43 MIN · 2,500g', words(offer()));
+  check('…its one verb RENT, the plan its accessible name', words(vb(offer())) === 'RENT' && vb(offer()).getAttribute('aria-label') === 'RENT 250W FOR 14 H 43 MIN · 2,500g' && !vb(offer()).hasAttribute('aria-disabled'), vb(offer()).outerHTML);
   await unfold(w, 'k6', '10-31', 200);
-  check('its card: seller, what is on offer as a range in words, the rate, where it lands; no form', fact(offer(), 'seller') === 'SABLE' && fact(offer(), 'on offer') === '250W TO 3.2KW' && fact(offer(), '/ kW / block') === '1g' && fact(offer(), 'lands on') === 'YOUR STATION' && !body(offer()).querySelector('input') && words(plan(offer())) === 'RENT 250W FOR 250g', words(body(offer())));
+  check('its card: seller, what is on offer as a range in words, the rate, where it lands; no form', fact(offer(), 'seller') === 'SABLE' && fact(offer(), 'on offer') === '250W TO 3.2KW' && fact(offer(), 'a kW a day') === '16.30kg' && !fact(offer(), 'steps') && fact(offer(), 'lands on') === 'YOUR STATION' && !body(offer()).querySelector('input') && words(plan(offer())) === 'RENT 250W FOR 14 H 43 MIN · 2,500g', words(body(offer())));
   check('…the term is counted at the chain\'s measured block time (5.3 s: 1 H 28 MIN TO 14 H 43 MIN)', fact(offer(), 'term') === '1 H 28 MIN TO 14 H 43 MIN', fact(offer(), 'term'));
   check('…its other acts: MARKET, MESSAGE; AGREEMENTS in its menu', acts(offer()) === 'MARKET MESSAGE' && act(offer(), 'message').getAttribute('aria-label') === 'Message SABLE' && /^AGREEMENTS \| MARKET/.test((await menu(w, offer())).says)); w.Tel.closeMenu();
   await click(w, act(offer(), 'market'));
@@ -286,18 +287,20 @@ const RICH = { terminal_energy: { player_id: '1-194', substation: { id: '4-1', c
   const n = routes(w).length;
   await click(w, plan(offer()), 200);
   const tk = ticket(w), cap = tk.querySelector('input[aria-label="Capacity in watts"]'), blk = tk.querySelector('input[aria-label="Blocks"]'), type = async (i, v) => { i.value = v; i.dispatchEvent(new w.Event('input', { bubbles: true })); await settle(w, 60); };
-  check('RENT opens its ticket right here, with the figures to set: watts, blocks, how long, where it lands, the total', /RENT POWER/i.test(words(tk)) && cap.value === '250' && blk.value === '1000' && /LASTS1 H 28 MIN/.test(words(tk)) && /LANDS ONYOUR STATION/.test(words(tk)) && /TOTAL250\s*g/.test(words(tk)) && routes(w).length === n, words(tk));
+  check('RENT opens its ticket right here, with the figures to set: watts, blocks, how long, where it lands, the total', /RENT POWER/i.test(words(tk)) && cap.value === '250' && blk.value === '10000' && /LASTS14 H 43 MIN/.test(words(tk)) && /LANDS ONYOUR STATION(STATION 4-\d+)*/.test(words(tk)) && !/YOUR STATIONYOUR STATION/.test(words(tk)) && /TOTAL2,500\s*g/.test(words(tk)) && /YOU HAVE24,180\s*g/.test(words(tk)) && routes(w).length === n, words(tk));
+  await click(w, press1(tk, 'SHORTEST'), 60);
+  check('…SHORTEST sets the offer\'s least term', blk.value === '1000' && /LASTS1 H 28 MIN/.test(words(tk)) && /TOTAL250\s*g/.test(words(tk)), words(tk));
   await type(cap, '400');
   check('…typing a figure re-prices it', /TOTAL400\s*g/.test(words(tk)), words(tk));
   await type(cap, '100');
-  check('…a figure outside the offer names its limits and rents nothing', /250W TO 3\.2KW · 1,000 TO 10,000 BLOCKS|250W TO 3\.2KW · 1,000 TO 10K BLOCKS/.test(words(tk)) && (await click(w, press1(tk, 'RENT'), 150), !calls(w, 'mcp_energy_rent').length), words(tk));
+  check('…a figure outside the offer says which limit and rents nothing', /250W TO 3\.2KW/.test(words(tk)) && /ITS LEAST IS 250W/.test(words(tk)) && (await click(w, press1(tk, 'RENT'), 150), !calls(w, 'mcp_energy_rent').length), words(tk));
   await type(cap, '400'); await click(w, press1(ticket(w), 'RENT'), 250);
   const r = last(w, 'mcp_energy_rent');
   check('…and rents on exactly those terms', !!r && r.args.capacity === 400000 && r.args.duration === 1000 && r.args.providerId === '10-31', JSON.stringify(r));
 
   /* More than you hold. */
   const wp = await open(), poor = () => unit(wp, 'k6', '10-31');
-  check('a rent you cannot pay: the chip says why in words (YOU HAVE 5g, yellow), RENT is shut and opens no ticket', read(poor()) === '250W FOR 250g · YOU HAVE 5g' && toned(chip(poor()), 'YOU HAVE 5g', 'trouble') && vb(poor()).getAttribute('aria-disabled') === 'true' && /You have 5g/.test(vb(poor()).title) && (await click(wp, vb(poor()), 120), !ticket(wp)), words(poor()));
+  check('a rent you cannot pay: the chip says why in words (YOU HAVE 5g, yellow), RENT is shut and opens no ticket', read(poor()) === '250W FOR 14 H 43 MIN · 2,500g · YOU HAVE 5g' && toned(chip(poor()), 'YOU HAVE 5g', 'trouble') && vb(poor()).getAttribute('aria-disabled') === 'true' && /You have 5g/.test(vb(poor()).title) && (await click(wp, vb(poor()), 120), !ticket(wp)), words(poor()));
   await unfold(wp, 'k6', '10-31', 200);
   check('…and so does the card, its keycap shut (our trouble: yellow, never red)', fact(poor(), 'you have') === '5g' && factTone(poor(), 'you have') === 'trouble' && plan(poor()).getAttribute('aria-disabled') === 'true' && /You have 5g/.test(plan(poor()).title), words(body(poor())));
 
@@ -308,7 +311,7 @@ const RICH = { terminal_energy: { player_id: '1-194', substation: { id: '4-1', c
   check('a rented offer is the rental: its power, what is left in hours and minutes, EXTEND (never RENEW); yours, teal', name(rent()) === 'RENTAL 11-412' && read(rent()) === '500W · ENDS IN 1 H 18 MIN' && words(vb(rent())) === 'EXTEND' && chip(rent()).classList.contains('you'), words(rent()));
   await unfold(w2, 'k6', '10-31', 250);
   check('…its card: from whom, how much, what is left with its bar, where it lands', fact(rent(), 'from') === 'SABLE' && fact(rent(), 'arriving') === '500W' && fact(rent(), 'left') === '1 H 18 MIN' && fact(rent(), 'lands on') === 'YOUR STATION' && !!body(rent()).querySelector('.tel-meter') && acts(rent()) === 'SET POWER END', words(body(rent())));
-  check('…its plan says how much longer and what that costs (1 H 28 MIN, 500g)', /^EXTEND .*1 H 28 MIN/.test(words(plan(rent()))) && /500g/.test(words(plan(rent()))), words(plan(rent())));
+  check('…its plan says how much longer and what that costs: all the offer has left, 9,112 blocks', /^EXTEND BY 13 H 2\d MIN · 4,556g/.test(words(plan(rent()))), words(plan(rent())));
   await click(w2, act(rent(), 'end'), 200);
   check('…END opens its ticket on the agreement: the power you lose', /END RENTAL 11-412/.test(words(ticket(w2))) && /YOU LOSE500W/.test(words(ticket(w2))), words(ticket(w2)));
   await click(w2, press1(ticket(w2), 'CANCEL'), 100);
@@ -317,13 +320,40 @@ const RICH = { terminal_energy: { player_id: '1-194', substation: { id: '4-1', c
   await click(w2, press1(ticket(w2), 'CANCEL'), 100);
   await click(w2, plan(rent()), 200);
   const et = words(ticket(w2));
-  check('…EXTEND\'s ticket adds up with the card: IN 1 H 18 MIN now, IN 2 H 46 MIN after, 500g', /EXTEND RENTAL 11-412/.test(et) && /ENDS NOWIN 1 H 18 MIN/.test(et) && /ENDS AFTERIN 2 H 46 MIN/.test(et) && /COSTS500\s*g/.test(et), et);
+  check('…EXTEND\'s ticket adds up with the card: IN 1 H 18 MIN now, IN 14 H 43 MIN after, 4,556g, and what you hold; more than you hold is refused', /EXTEND RENTAL 11-412/.test(et) && /ENDS NOWIN 1 H 18 MIN/.test(et) && /ENDS AFTERIN 14 H 4\d MIN/.test(et) && /COSTS4,556\s*g/.test(et) && /YOU HAVE2,418\.5g/.test(et) && /IT COSTS 4,556g, YOU HAVE 2,418\.5g/.test(et), et);
 
   /* Under an hour left is our trouble: the words and the colour are the same count of time. */
   const w3 = await open(RICH, { before: w => { w.__CARDS__.rented = true; const door = w.__TAURI__.core.invoke; w.__TAURI__.core.invoke = (c, a) => (c === 'terminal_agreements' ? door(c, a).then(r => { for (const x of r.bought) x.blocks_remaining = 650; return r; }) : door(c, a)); } }), soon = unit(w3, 'k6', '10-31');
   /* The rental is its own read: on a busy machine it can answer after the card is drawn. */
   for (let i = 0; i < 40 && !/ENDS IN/.test(read(soon)); i++) await settle(w3, 100);
   check('a rental with under an hour left says so in yellow (650 blocks: ENDS IN 57 MIN)', toned(chip(soon), 'ENDS IN 57 MIN', 'trouble'), read(soon) + ' ' + ((piece(chip(soon), 'ENDS IN 57 MIN') || {}).className || 'plain'));
+}
+
+/* ── v0.24: an offer sold in steps, for a guild's token ── */
+{
+  const inv = n => a => ({ player: { player_id: a.player }, bank_error: null, assets: [{ denom: 'uguild.0-1', amount: n, amount_exact: String(n) }] });
+  const w = await open(Object.assign({ mcp_inventory: inv(100000) }, RICH)), offer = () => unit(w, 'k14', '10-1'), type = async (i, v) => { i.value = v; i.dispatchEvent(new w.Event('input', { bubbles: true })); await settle(w, 60); };
+  for (let i = 0; i < 40 && vb(offer()).hasAttribute('aria-disabled'); i++) await settle(w, 50);
+  await click(w, vb(offer()), 200);
+  const tk = ticket(w), cap = tk.querySelector('input[aria-label="Capacity in watts"]'), blk = tk.querySelector('input[aria-label="Blocks"]');
+  check('RENT opens on a step for a day, with the steps, lengths to press and what you hold in whole coins', cap.value === '1000' && blk.value === String(w.CommsActs.day()) && /1\.0KW TO 3\.0MW · STEPS OF 1\.0KW/.test(words(tk)) && /SHORTEST1 DAY7 DAYS30 DAYSLONGEST/.test(words(tk)) && /YOU HAVE0\.1 BLEEP/.test(words(tk)), words(tk));
+  await type(cap, '1500');
+  check('…half a step is refused with the reason', /IT IS SOLD IN STEPS OF 1\.0KW/.test(words(tk)) && (await click(w, press1(tk, 'RENT'), 150), !calls(w, 'mcp_energy_rent').length), words(tk));
+  await type(cap, '10000');
+  check('…more than your tokens cover is refused before it is signed', /IT COSTS 0\.\d+ BLEEP, YOU HAVE 0\.1 BLEEP/.test(words(tk)) && (await click(w, press1(tk, 'RENT'), 150), !calls(w, 'mcp_energy_rent').length), words(tk));
+  await click(w, press1(tk, 'CANCEL'), 100);
+  /* SET POWER on a rental sold in steps: whole steps, inside the offer's range and term. */
+  const terms = { agreement: '11-9', owner: '1-194', provider: '10-1', capacity: '5000000', rate: '1', denom: 'uguild.0-1', denom_display: 'Bleep', rate_capacity: '1000000', end_block: '2700000' };
+  const w2 = await open({ terminal_agreement_terms: () => terms, mcp_inventory: inv(100000) });
+  w2.__TAURI__.core.invoke = (d => (c, a) => (c === 'terminal_agreement_terms' ? Promise.resolve(terms) : d(c, a)))(w2.__TAURI__.core.invoke);
+  w2.CommsActs.setPower('11-9', { blocks_remaining: 90000, start_block: 2600000, end_block: 2700000 }, { capacity_min: 1000000, capacity_max: 3000000000, duration_min: 100, duration_max: 1000000 }); await settle(w2, 200);
+  const sp = ticket(w2), pw = sp.querySelector('input'), set = async v => { pw.value = v; pw.dispatchEvent(new w2.Event('input', { bubbles: true })); await settle(w2, 60); };
+  check('SET POWER opens on half of it in whole steps, and says the step', pw.value === '2.0KW' && /SOLD IN STEPS OF1\.0KW/.test(words(sp)), pw.value + ' ' + words(sp));
+  await set('2500'); check('…half a step is refused', /IT IS SOLD IN STEPS OF 1\.0KW/.test(words(sp)), words(sp));
+  await set('5KW'); check('…the power it has is no change', /THAT IS THE POWER IT HAS/.test(words(sp)), words(sp));
+  await set('0.4KW'); await click(w2, press1(sp, 'SET POWER'), 120); check('…and none of it was signed', !calls(w2, 'terminal_change_agreement').length);
+  w2.CommsActs.renew('11-9', { blocks_remaining: 90000, start_block: 2600000, end_block: 2700000 }, 1000000); await settle(w2, 200);
+  check('EXTEND in a guild\'s token: a day, in whole coins by name, with what you hold', ticket(w2).querySelector('input').value === String(w2.CommsActs.day()) && /COSTS0\.0\d+ BLEEP/.test(words(ticket(w2))) && /YOU HAVE0\.1 BLEEP/.test(words(ticket(w2))), words(ticket(w2)));
 }
 
 /* ── A battle ── */

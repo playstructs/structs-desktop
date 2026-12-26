@@ -988,7 +988,7 @@
       const at = v => (isId(v, '2') ? K.place(v, null, { link: path(v), says: 'Open ', room: true }) : kindOf(v) ? to(v, v) : K.L(K.up(v || '—')));
       if (kind === 'struct' && c) {
         const planetId = isId(c.planet_id, '2') ? c.planet_id : '', fleetId = isId(c.planet_id, '9') ? c.planet_id : '';
-        badges.push(c.destroyed ? K.B('DESTROYED', 'destructive') : c.online ? K.B('ONLINE') : c.built ? K.B('OFFLINE', 'warning') : K.B('BUILDING', 'warning'), said(c.work_task) ? K.B(K.up(c.work_task), 'solid') : null);
+        badges.push(c.destroyed ? K.B('DESTROYED', 'destructive') : c.online ? K.B('ONLINE') : c.built ? (/^(done today|rig off)$/i.test(c.work_text || '') ? K.B(K.up(c.work_text)) : K.B('OFFLINE', 'warning')) : K.B('BUILDING', 'warning'), said(c.work_task) ? K.B(K.up(c.work_task), 'solid') : null);
         a.push(sec('STRUCT', K.tight(A.art(A.artSlug(c.type_name), 24), K.whole(K.structName(c.type_name))), K.kv('AMBIT', K.up(c.ambit || '—')), K.kv('HEALTH', num(c.health) == null ? '—' : int(c.health)), said(c.work_text) ? K.kv('WORK', K.up(c.work_text)) : null));
         if (planetId || fleetId) { b.push(sec('STANDS', K.kv('AT', at(planetId || fleetId)))); acts.push(['OPEN MAP', () => toMap(planetId || fleetId)]); }
         /* M1 (shell builder): ONE struct switched off or on, through the ticket; yours only, built and standing. */

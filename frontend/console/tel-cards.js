@@ -55,8 +55,6 @@
 
   const dismissed = () => { try { const v = JSON.parse(localStorage.getItem(DISMISSED) || '[]'); return new Set(Array.isArray(v) ? v : []); } catch (e) { return new Set(); } };
   const dismiss = r => { if (r && r.key) try { localStorage.setItem(DISMISSED, JSON.stringify([...dismissed()].filter(k => k !== r.key).concat(r.key).slice(-60))); } catch (e) { /* private mode */ } };
-  /* A guild's token is counted in its own whole coins: a micro denomination holds a million a coin. */
-  const whole = (v, denom) => { const n = Number(v) / (/^u/.test(String(denom || '')) ? 1e6 : 1); return n.toLocaleString('en-US', { maximumFractionDigits: n < 1 ? 6 : 2 }); };
   const lasts = (blocks, secs) => A.lasts(blocks, secs || A.blockSecs());
   const clockIn = s => (Number(s) < 3600 ? mmss(s) : A.span(s));
 
@@ -236,56 +234,69 @@
       const p = () => c().provider || {}, o = () => c().owner || {}, int = v => (Number.isSafeInteger(v) && v >= 0 ? v : null), TERMS = ['rate_amount', 'capacity_min', 'capacity_max', 'duration_min', 'duration_max'];
       const sound = () => TERMS.every(t => int(p()[t]) != null) && !!p().rate_denom && p().capacity_min <= p().capacity_max && p().duration_min <= p().duration_max, open = () => (c().policy ? c().policy === 'openMarket' && p().open !== false : !!p().open), alpha = () => p().rate_denom === 'ualpha';
       const leastW = () => { const n = Math.max(1, int(p().rate_capacity) || 1), M = window.EnergyMath; return (M && M.least ? M.least(p().capacity_min, n) : Math.ceil((p().capacity_min || 0) / 1000) * 1000) / 1000; };
-      const f = form(k, { watts: leastW(), dur: p().duration_min, land: null }), sd = () => side(o().id), mineOffer = () => isMe(o().id), who = () => person(o().id, o().name) || 'OFFER';
+      const f = form(k, { watts: leastW(), dur: Math.min(Math.max(A.day(), p().duration_min || 1), p().duration_max || Infinity), land: null }), sd = () => side(o().id), mineOffer = () => isMe(o().id), who = () => person(o().id, o().name) || 'OFFER';
       /* The mW one rate buys; a rental is a whole number of them. */
       const per = () => Math.max(1, int(p().rate_capacity) || 1);
-      const mw = () => (Number.isSafeInteger(f.watts) && f.watts > 0 ? f.watts * 1000 : null), fits = () => mw() != null && mw() >= p().capacity_min && mw() <= p().capacity_max && mw() % per() === 0 && Number.isSafeInteger(f.dur) && f.dur >= p().duration_min && f.dur <= p().duration_max;
-      const cost = () => { if (!fits()) return null; try { const M = window.EnergyMath; return M && M.cost ? BigInt(M.cost(mw(), f.dur, p().rate_amount, per())) : BigInt(p().rate_amount) * BigInt(mw()) * BigInt(f.dur) / BigInt(per()); } catch (e) { return null; } };
-      const coin = v => (v == null ? '\u2014' : alpha() ? K.gramsWord(v, { exact: true }) : whole(v, p().rate_denom) + ' ' + up(p().denom_label || p().rate_denom)), rate = () => (int(p().rate_amount) == null ? '\u2014' : (alpha() ? K.alphaWord(p().rate_amount / per()) : K.num(p().rate_amount / per()) + ' ' + up(p().denom_label || p().rate_denom)));
+      const left = () => { const g = ground(); return g && g.left != null ? g.left : null; }, most = () => { const m = left() == null ? p().capacity_max : Math.min(p().capacity_max, left()); return Math.floor(m / per()) * per(); };
+      const mw = () => (Number.isSafeInteger(f.watts) && f.watts > 0 ? f.watts * 1000 : null), fits = () => mw() != null && mw() >= p().capacity_min && mw() <= most() && mw() % per() === 0 && Number.isSafeInteger(f.dur) && f.dur >= p().duration_min && f.dur <= p().duration_max;
+      const priced = (m, d) => A.cost({ capacity: m, rate: p().rate_amount, rate_capacity: per() }, d), cost = () => (fits() ? priced(mw(), f.dur) : null);
+      const coin = v => A.coin(v, p().rate_denom, p().denom_display), rate = () => (int(p().rate_amount) == null ? '\u2014' : A.dayPrice(p().rate_amount, per(), p().rate_denom, p().denom_display, secs()));
       /* Where it lands: your station first, then ones you own; never the seller's own. */
       const groundE = () => want('ground:' + id, 30000, async () => {
-        const M = window.EnergyMath, seller = STATION.test(p().substation_id || '') ? p().substation_id : await Promise.resolve().then(() => (S.energyMarket ? S.energyMarket() : null)).catch(() => null).then(m => { const x = ((m && m.providers) || []).find(x => x && x.id === id), s = x && x.provider && x.provider.substation_id; return STATION.test(s || '') ? s : null; });
+        const M = window.EnergyMath, listed = await Promise.resolve().then(() => (S.energyMarket ? S.energyMarket() : null)).catch(() => null).then(m => (((m && m.providers) || []).find(x => x && x.id === id) || {}).provider || {}), seller = [p().substation_id, listed.substation_id].find(s => STATION.test(s || '')) || null;
         const [e, more] = await Promise.all([S.energy(), M && M.landing ? M.landing(seller).then(r => r.map(s => ({ id: s.id, mine: true }))) : S.energySubstations().catch(() => null).then(r => ((r && r.substations) || []).filter(s => !s.closing).map(s => ({ id: s.id, owner: s.owner })))]);
-        const joined = (e.substation && e.substation.id) || null;
-        return { e, joined, seller, all: [...new Set([joined].concat(more.filter(s => s.mine || s.owner === e.player_id).map(s => s.id)))].filter(x => STATION.test(x || '') && x !== seller) };
+        const joined = (e.substation && e.substation.id) || null, have = alpha() ? (Number.isFinite(Number(e.wallet_g)) && e.wallet_g != null ? BigInt(Math.round(Number(e.wallet_g) * 1e6)) : null) : await A.purse(e.player_id, p().rate_denom);
+        return { e, joined, seller, have, left: listed.station_available_mw != null ? Number(listed.station_available_mw) : null, all: [...new Set([joined].concat(more.filter(s => s.mine || s.owner === e.player_id).map(s => s.id)))].filter(x => STATION.test(x || '') && x !== seller) };
       });
       const ground = () => groundE().v || null, land = () => { const g = ground(); if (!g || !g.all.length) return null; if (!g.all.includes(f.land)) f.land = g.all[0]; return f.land; }, secs = () => Number((ground() || { e: {} }).e.block_secs) || A.blockSecs();
       const rental = () => { const pid = ground() && ground().e.player_id; if (!pid || !S.energyAgreements) return null; const r = want('rental:' + id + ':' + pid, 30000, () => S.energyAgreements(pid, true)).v; return ((r && r.bought) || []).find(x => x && x.provider_id === id && x.active && (!x.owner || x.owner === pid) && /^11-\d{1,9}$/.test(x.id || '')) || null; };
-      const wallet = () => { const g = ground(), w = g && Number(g.e.wallet_g); return g && Number.isFinite(w) ? w : null; }, poor = () => cost() != null && alpha() && wallet() != null && Number(cost()) > wallet() * 1e6;
-      const why = () => (!ground() ? 'Reading where it lands' : !land() ? 'No station to land it on' : poor() ? 'You have ' + K.alphaWord(wallet()) : cost() == null ? 'Set the figures' : '');
+      /* What you hold of the coin it is sold for; `broke`: not even its least power for its shortest term. */
+      const wallet = () => { const g = ground(); return g ? g.have : null; }, over = c => c != null && wallet() != null && c > wallet(), poor = () => over(cost()), broke = () => over(priced(leastW() * 1000, p().duration_min));
+      const dry = () => (left() != null && most() < p().capacity_min ? 'Its station has ' + watts(Math.max(0, left())) + ' left to give' : '');
+      const why = () => (!ground() ? 'Reading where it lands' : !land() ? 'No station to land it on' : dry() || (broke() ? 'You have ' + coin(wallet()) + ', it costs ' + coin(cost() == null ? priced(leastW() * 1000, p().duration_min) : cost()) : ''));
+      /* Why the figures in the ticket cannot be rented, in the offer's own; null when they can. */
+      const whyNot = () => {
+        if (!land() || dry()) return why();
+        if (mw() == null) return 'Say how much power';
+        if (mw() < p().capacity_min) return 'Its least is ' + watts(p().capacity_min);
+        if (mw() > most()) return 'It has ' + watts(most()) + ' at most';
+        if (mw() % per()) return 'It is sold in steps of ' + watts(per());
+        if (!(f.dur >= p().duration_min)) return 'Its shortest is ' + K.num(p().duration_min) + ' blocks';
+        if (f.dur > p().duration_max) return 'Its longest is ' + K.num(p().duration_max) + ' blocks';
+        return poor() ? 'It costs ' + coin(cost()) + ', you have ' + coin(wallet()) : null;
+      };
       const again = t => Promise.resolve(t).then(ok => { if (ok && ctx.alive()) { drop('rental', 'terms'); bump(); } }), extend = a => again(A.renew(a.id, a, p().duration_max));
       const letTo = () => { const x = ctx.directTo(); return mineOffer() && c().policy === 'guildMarket' && x && x !== o().id ? x : ''; };
-      /* What 1,000 more blocks of a rental cost, at the rate it was signed for. */
-      const longer = a => { const r = a.rate_amount != null ? a.rate_amount : a.rate != null ? a.rate : p().rate_amount; return a.capacity != null && r != null ? A.cost({ capacity: a.capacity, rate: r, rate_capacity: a.rate_capacity || p().rate_capacity }, 1000) : null; };
+      /* What EXTEND opens on, a day or all that is left, costs at the rate it was signed for. */
+      const longer = a => { const r = a.rate_amount != null ? a.rate_amount : a.rate != null ? a.rate : p().rate_amount; return a.capacity != null && r != null ? A.cost({ capacity: a.capacity, rate: r, rate_capacity: a.rate_capacity || p().rate_capacity }, A.more(a, p().duration_max)) : null; }, spent = a => A.more(a, p().duration_max) > 0 ? '' : 'It already runs as long as the offer allows';
       const range = (a, b) => (a === b ? a : a + ' TO ' + b);
       /* RENT: its figures are set in the ticket, priced as they are typed; the rent and the connect sign there. */
       function rent() {
         const g = ground(), mine = g && g.e.player_id; if (!g || !mine) return null;
-        const last = el('span'), total = el('span'), where = el('span'), wrong = el('span'), num = v => Math.round(Number(String(v).replace(/,/g, '')));
+        const last = el('span'), total = el('span'), where = el('span'), num = v => Math.round(Number(String(v).replace(/,/g, '')));
         const cap = K.input('Capacity in watts', '', String(f.watts), v => { f.watts = num(v); paint(); }), blk = K.input('Blocks', '', String(f.dur), v => { f.dur = num(v); paint(); });
         function paint() {
-          last.textContent = f.dur > 0 ? lasts(f.dur, secs()) : '\u2014'; fill(total, cost() == null ? K.L('\u2014') : alpha() ? K.grams(cost(), poor() ? 'warning' : 'primary', { exact: true }) : K.L(coin(cost()), 'primary'));
-          fill(wrong, poor() ? K.L('YOU HAVE ' + K.alphaWord(wallet()), 'warning') : fits() ? null : K.L(range(watts(p().capacity_min), watts(p().capacity_max)) + ' \u00b7 ' + range(K.num(p().duration_min), K.num(p().duration_max)) + ' BLOCKS', 'warning'));
-          fill(where, !g.all.length ? K.L('NOT CONNECTED', 'destructive') : g.all.length === 1 ? K.L(place(land()), 'primary') : K.chips(...g.all.slice(0, 6).map(x => K.chip(place(x), x === land(), () => { f.land = x; paint(); }))));
+          last.textContent = f.dur > 0 ? lasts(f.dur, secs()) : '\u2014'; fill(total, cost() == null ? K.L('\u2014') : alpha() ? K.grams(cost(), poor() ? 'warning' : 'primary', { exact: true }) : K.L(coin(cost()), poor() ? 'warning' : 'primary'));
+          fill(where, !g.all.length ? K.L('NOT CONNECTED', 'destructive') : g.all.length === 1 ? K.L(place(land()), 'primary') : K.chips(...g.all.slice(0, 6).map(x => K.chip(x !== g.joined && place(x) === 'YOUR STATION' ? 'STATION\u00a0' + x : place(x), x === land(), () => { f.land = x; paint(); }))));
         }
         paint();
-        return Shell.ticket({ title: 'Rent power', verb: 'RENT', w: 340, rows: [['PROVIDER', id], o().id ? ['FROM', who()] : null, ['WATTS', cap], ['BLOCKS', blk], ['LASTS', last], ['LANDS ON', where], ['TOTAL', total], ['', wrong], ['SIGNS', 'TWICE: RENT, THEN CONNECT']],
+        return Shell.ticket({ title: 'Rent power', verb: 'RENT', w: 380, why: whyNot, rows: [['OFFER', id + (o().id ? ' \u00b7 ' + who() : '')], ['WATTS', K.col(cap, K.L(range(watts(p().capacity_min), watts(most())) + (per() > 1000 ? ' \u00b7 STEPS OF ' + watts(per()) : ''), 'hint'))], ['BLOCKS', K.col(blk, A.lengths(blk, p().duration_min, p().duration_max, secs()))], ['LASTS', last], ['LANDS ON', where], ['TOTAL', total], wallet() == null ? null : ['YOU HAVE', coin(wallet())], ['SIGNS', 'TWICE: RENT, THEN CONNECT']],
           sign: async () => {
-            const onto = land(); if (!fits()) throw Error('Those figures are outside what the offer allows.'); if (!onto) throw Error('No station to land it on.'); if (onto === g.seller) throw Error('It cannot land on the seller\u2019s own station.');
+            const onto = land(), no = whyNot(); if (no) throw Error(no); if (onto === g.seller) throw Error('It cannot land on the seller\u2019s own station.');
             const r = await S.rentEnergy(Object.assign({ player: mine, substation: onto, provider: id, capacity: mw(), duration: f.dur, terms: Object.fromEntries(TERMS.concat('rate_denom', 'rate_capacity').map(t => [t, p()[t]])) }, onto === g.joined ? {} : { landing: onto }), ctx.alive);
             return { message: r.note || 'RENTED' + (r.agreement_id ? ' \u00b7 ' + r.agreement_id : '') };
           } }).then(ok => { if (ok && ctx.alive()) { drop('rental'); bump(); } });
       }
       if (open() && sound()) groundE();
-      const planned = () => 'RENT ' + (mw() ? watts(mw()) : '\u2014') + ' FOR ' + coin(cost());
+      const planned = () => 'RENT ' + (mw() ? watts(mw()) : '\u2014') + ' FOR ' + A.term(f.dur, secs()) + ' \u00b7 ' + coin(cost());
       return {
         id, kind: 'offer', tone: () => (rental() ? 'you' : toneOf(sd())), art: () => icon('energy', 'tel-art'), name: () => (rental() ? 'RENTAL ' + rental().id : !o().id || person(o().id, o().name) === o().id ? 'OFFER ' + id : mineOffer() ? 'YOUR OFFER' : who() + "'S OFFER"),
-        read: () => { const a = rental(); return a ? [[watts(a.capacity)], ['ENDS IN ' + lasts(a.blocks_remaining), Number(a.blocks_remaining) * A.blockSecs() < 3600 ? 'trouble' : '']] : [open() && sound() && !mineOffer() ? [watts(mw() || p().capacity_min) + ' FOR ' + coin(cost())] : [rate() + ' / KW / BLOCK'], open() ? (poor() ? ['YOU HAVE ' + K.alphaWord(wallet()), 'trouble'] : null) : [c().policy === 'guildMarket' ? 'GUILD ONLY' : 'CLOSED']]; },
-        verb: () => { const a = rental(); if (a) return ['EXTEND', () => extend(a), 'Extend rental ' + a.id]; if (letTo()) return ['ALLOW', () => A.letRent(id, letTo(), person(letTo())), 'Allow ' + person(letTo()) + ' to rent']; if (mineOffer()) return null; if (open() && sound()) return ['RENT', rent, planned(), why()]; return o().id ? ['MESSAGE', () => dm(o().id), 'Message ' + who()] : null; },
+        read: () => { const a = rental(); return a ? [[watts(a.capacity)], ['ENDS IN ' + lasts(a.blocks_remaining), Number(a.blocks_remaining) * A.blockSecs() < 3600 ? 'trouble' : '']] : [open() && sound() && !mineOffer() ? [watts(mw() || p().capacity_min) + ' FOR ' + A.term(f.dur, secs()) + ' \u00b7 ' + coin(cost())] : [rate() + ' A KW A DAY'], open() ? (dry() && !mineOffer() ? ['NO POWER LEFT', 'trouble'] : poor() ? ['YOU HAVE ' + coin(wallet()), 'trouble'] : null) : [c().policy === 'guildMarket' ? 'GUILD ONLY' : 'CLOSED']]; },
+        verb: () => { const a = rental(); if (a) return ['EXTEND', () => extend(a), 'Extend rental ' + a.id, spent(a)]; if (letTo()) return ['ALLOW', () => A.letRent(id, letTo(), person(letTo())), 'Allow ' + person(letTo()) + ' to rent']; if (mineOffer()) return null; if (open() && sound()) return ['RENT', rent, planned(), why()]; return o().id ? ['MESSAGE', () => dm(o().id), 'Message ' + who()] : null; },
         rows: () => { const a = rental(); if (a) { const all = Number(a.end_block) - Number(a.start_block), left = Number(a.blocks_remaining) || 0; return [rows(irow('energy', watts(a.capacity), 'arriving'), irow('codex', lasts(left), 'left', left * A.blockSecs() < 3600 ? 'trouble' : ''), irow('players', who(), 'from', toneOf(sd())), ground() && ground().joined ? irow('local', place(ground().joined), 'lands on') : null), all > 0 ? T.meter(left / all * 100, left * A.blockSecs() < 3600 ? 'trouble' : '') : null]; }
-          return [rows(o().id ? irow('players', who(), 'seller', toneOf(sd())) : null, p().capacity_min != null ? irow('energy', range(watts(p().capacity_min), watts(p().capacity_max)), 'on offer') : null, irow('alpha-matter', rate(), '/ kW / block'), p().duration_min != null ? irow('codex', range(lasts(p().duration_min, secs()), lasts(p().duration_max, secs())), 'term') : null, land() && !mineOffer() ? irow('local', place(land()), 'lands on') : null, poor() ? irow('alpha-matter', K.alphaWord(wallet()), 'you have', 'trouble') : null)]; },
-        plan: () => { const a = rental(); return a ? ['EXTEND ' + lasts(1000) + (longer(a) == null ? '' : ' FOR ' + coin(longer(a))), 'you', () => extend(a)] : letTo() ? ['ALLOW ' + person(letTo()) + ' TO RENT', 'you', () => A.letRent(id, letTo(), person(letTo()))] : open() && sound() && !mineOffer() ? [planned(), 'you', rent, why()] : null; },
-        acts: () => { const a = rental(); return a ? [['SET POWER', () => again(A.setPower(a.id, a, p().duration_min))], ['END', () => again(A.end(a.id, a)), 'End rental ' + a.id]] : [['MARKET', () => nav('#energy/market/' + enc1(id))], o().id && !mineOffer() ? ['MESSAGE', () => dm(o().id), 'Message ' + who()] : null]; },
+          return [rows(o().id ? irow('players', who(), 'seller', toneOf(sd())) : null, p().capacity_min != null ? irow('energy', dry() ? '0W' : range(watts(p().capacity_min), watts(most())), 'on offer', dry() ? 'trouble' : '') : null, per() > 1000 ? irow('energy', watts(per()), 'steps') : null, irow('alpha-matter', rate(), 'a kW a day'), p().duration_min != null ? irow('codex', range(lasts(p().duration_min, secs()), lasts(p().duration_max, secs())), 'term') : null, land() && !mineOffer() ? irow('local', place(land()), 'lands on') : null, poor() ? irow('alpha-matter', coin(wallet()), 'you have', 'trouble') : null)]; },
+        plan: () => { const a = rental(); return a ? ['EXTEND BY ' + A.term(A.more(a, p().duration_max)) + (longer(a) == null ? '' : ' \u00b7 ' + coin(longer(a))), 'you', () => extend(a), spent(a)] : letTo() ? ['ALLOW ' + person(letTo()) + ' TO RENT', 'you', () => A.letRent(id, letTo(), person(letTo()))] : open() && sound() && !mineOffer() ? [planned(), 'you', rent, why()] : null; },
+        acts: () => { const a = rental(); return a ? [['SET POWER', () => again(A.setPower(a.id, a, p()))], ['END', () => again(A.end(a.id, a)), 'End rental ' + a.id]] : [['MARKET', () => nav('#energy/market/' + enc1(id))], o().id && !mineOffer() ? ['MESSAGE', () => dm(o().id), 'Message ' + who()] : null]; },
         menu: () => [['AGREEMENTS', () => nav('#energy/market' + (rental() ? '/@' + enc1(rental().id) : '/rented'))], ['MARKET', () => nav('#energy/market/' + enc1(id))]].concat(thing(id).slice(1)),
       };
     }

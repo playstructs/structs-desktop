@@ -379,14 +379,13 @@
     const a = argsOf(row), id = said(a.agreement_id);
     let terms;
     try { terms = await S.agreementTerms(id); } catch (e) { return Shell.ticket({ title: 'RENEW ' + id, rows: [], refused: errText(e) }); }
-    let add = 1000;
+    const A = window.CommsActs;
+    let add = A.day();
     const cost = K.L(''), ends = K.L('');
     const secs = window.StructsUnits.blockSecs();
     const paint = () => {
       const ok = Number.isSafeInteger(add) && add > 0;
-      let c = null;
-      try { c = ok ? (window.EnergyMath ? BigInt(window.EnergyMath.cost(terms.capacity, add, terms.rate, terms.rate_capacity)) : BigInt(String(terms.capacity)) * BigInt(add) * BigInt(String(terms.rate)) / BigInt(terms.rate_capacity || 1)) : null; } catch (e) { c = null; }
-      cost.textContent = c == null ? '—' : /ualpha/.test(String(terms.denom || 'ualpha')) ? K.gramsWord(c) : c.toString() + ' ' + K.up(String(terms.denom || ''));
+      cost.textContent = A.coin(ok ? A.cost(terms, add) : null, terms.denom, terms.denom_display);
       ends.textContent = ok ? 'BLOCK ' + (Number(terms.end_block) + add).toLocaleString('en-US') + ' · ABOUT ' + K.span(add * secs) : '—';
     };
     const field = K.input('Blocks to add', 'BLOCKS', String(add), v => { add = Math.round(Number(String(v).replace(/,/g, ''))); paint(); });

@@ -534,9 +534,9 @@
       outcome: { winner: 'player', verdict: 'Victory', forfeit: false, stalemate: false, revision: 1, current: true, blocks: 30, seconds: 151, time: '02:31', lost: 1, fielded: 9, lost_them: 9, line: 'Victory vs Hard in 02:31 · lost 1 of 9' } } }),
     M.msg('k17', TERN, 'Status · 2-7311 · 9-88', 1.4, status([{ kind: 'raid', id: '2-7311' }, { kind: 'fleet', id: '9-88' }])));
   Object.assign(C.REFS, {
-    '10-1': { id: '10-1', kind: 'provider', icon: 'icon-transfers', title: 'Provider 10-1', subtitle: 'From 1-170', rows: [{ label: 'Rate', value: '1 EEP / mW / block' }, { label: 'Market', value: 'openMarket' }],
+    '10-1': { id: '10-1', kind: 'provider', icon: 'icon-transfers', title: 'Provider 10-1', subtitle: 'From 1-170', rows: [{ label: 'Rate', value: '1 EEP / 1KW / block' }, { label: 'Market', value: 'openMarket' }],
       owner: { id: '1-170', name: null, tag: null, pfp_attrs: JSON.stringify({ head: 74, neck: 1, body: 52, arms: 32, background: 5 }) }, policy: 'openMarket',
-      provider: { rate_amount: 1, rate_denom: 'uguild.0-1', denom_label: 'EEP', capacity_min: 1000, capacity_max: 1000000000, duration_min: 100, duration_max: 1000000, substation_id: '4-4', open: true }, actions: [] },
+      provider: { rate_amount: 1, rate_capacity: 1000000, rate_denom: 'uguild.0-1', denom_label: 'EEP', denom_display: 'Bleep', capacity_min: 1000000, capacity_max: 3000000000, duration_min: 100, duration_max: 1000000, substation_id: '4-4', open: true }, actions: [] },
     '1-170': { id: '1-170', kind: 'player', icon: 'icon-member', title: '1-170', subtitle: 'PID #1-170', pfp_attrs: null, rows: [], planet_id: null, guild_id: '0-1', actions: [] },
   });
   const RAIDS = [

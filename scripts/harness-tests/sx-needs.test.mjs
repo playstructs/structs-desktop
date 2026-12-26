@@ -1,7 +1,7 @@
 // Needs you: the panel under the triangle.
 import { boot, calls, settle, check, done } from './_sx.mjs';
 
-const extra = ['frontend/console/dossier.js', 'frontend/console/needs.js'];
+const extra = ['frontend/console/comms.js', 'frontend/console/composer.js', 'frontend/console/comms-acts.js', 'frontend/console/dossier.js', 'frontend/console/needs.js'];
 const start = (fix, fixtures = ['shared']) => boot({ hash: '#sim', rooms: ['sim'], fixtures, extra, fix });
 const floats = w => [...w.document.querySelectorAll('.sx-float')];
 const txt = n => (n ? n.textContent.replace(/\s+/g, ' ').trim() : '');
@@ -269,9 +269,9 @@ check('route followed', w.location.hash === '#armada/orders/raid');
   const g = calls(we, 'mcp_struct_act').slice(-2).map(c => c.args.action + ':' + (c.args.args.struct_id || c.args.args.defender_id));
   check('E: …powering the guard on first, then setting it to guard', g.join() === 'activate:5-812,defend:5-812', g.join());
   tk = await open('RENEW');
-  check('E: RENEW opens the renewal with blocks to add, the new end and the cost', /RENEW SABLE'S RENTAL/.test(txt(tk)) && /RENTAL11-412/.test(txt(tk)) && /ENDS AFTERBLOCK 2,591,000/.test(txt(tk)) && /COSTS500/.test(txt(tk)) && tk.querySelector('input').value === '1000', txt(tk));
+  check('E: RENEW opens the renewal with blocks to add, the new end and the cost', /RENEW SABLE'S RENTAL/.test(txt(tk)) && /RENTAL11-412/.test(txt(tk)) && tk.querySelector('input').value === String(we.CommsActs.day()) && /COSTS[\d.,]+k?g/.test(txt(tk)) && txt(tk).includes('ENDS AFTERBLOCK ' + (2590000 + we.CommsActs.day()).toLocaleString('en-US')), txt(tk));
   await sign(tk, 'RENEW');
-  check('E: …and signs AgreementDurationIncrease on the terms read', calls(we, 'terminal_extend_agreement').at(-1).args.endBlock === '2591000', JSON.stringify(calls(we, 'terminal_extend_agreement').at(-1)));
+  check('E: …and signs AgreementDurationIncrease on the terms read', calls(we, 'terminal_extend_agreement').at(-1).args.endBlock === String(2590000 + we.CommsActs.day()), JSON.stringify(calls(we, 'terminal_extend_agreement').at(-1)));
   tk = await open('POWER ON');
   check('E: the after-loss picker lists what went off, all ticked', tk.querySelectorAll('input[type=checkbox]').length === 3 && [...tk.querySelectorAll('input[type=checkbox]')].every(i => i.checked) && /PICKED3 OF 3/.test(txt(tk)), txt(tk));
   const box = tk.querySelectorAll('input[type=checkbox]')[1]; box.checked = false; box.dispatchEvent(new we.Event('change'));

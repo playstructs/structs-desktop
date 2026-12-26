@@ -113,6 +113,9 @@ pub fn walk(conn: &Connection, from: f64, to: f64) -> Result<Vec<Act>, String> {
 /// A refusal's reason without the ids, hashes and figures that make each one
 /// different, so the same trouble is one line. Pure.
 pub fn same_reason(why: &str) -> String {
+    if let Some(said) = feed::short_of(why) {
+        return feed::capital(&said);
+    }
     // "<action> did NOT land: <reason>" · "…; message index: 0: <reason>"
     let tail = why.rsplit_once("message index: ").map(|(_, t)| t.split_once(": ").map_or(t, |x| x.1)).unwrap_or(why);
     let tail = tail.split_once("did NOT land: ").map_or(tail, |x| x.1);

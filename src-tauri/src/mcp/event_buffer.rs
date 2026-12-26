@@ -295,11 +295,11 @@ fn note_failed_settlement(app: &tauri::AppHandle, event: &GameEvent) {
 }
 
 /// A transaction the game window sent that did not land, as YOU's line:
-/// `Struct build initiate did not land · out of gas`, the chain's words
+/// `Start a build did not land · out of gas`, the chain's words
 /// under ⋯ (routed as a signing failure), its door System's signing view.
 pub fn settle_line(action: &str, reason: &str, code: Option<i64>) -> crate::mcp::feed::FeedLine {
     use crate::mcp::feed::{Actor, FeedLine, Ref, Severity};
-    let what = crate::mcp::feed::humanize_action(action);
+    let what = crate::mcp::feed::act_words(action);
     let mut l = FeedLine::new(Actor::You, format!("{what} did not land · {}", crate::mcp::feed::short_words(reason)))
         .about(Ref::system("signing", "Signing"))
         .sev(Severity::Notice);

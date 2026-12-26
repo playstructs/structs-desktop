@@ -1406,7 +1406,7 @@ fn attempt_rows(
             }
         }
         AttemptWindow::Exact { id, at } => {
-            conditions.push("a.id=? AND CAST(a.ts_ms AS INTEGER)=?");
+            conditions.push("a.id=? AND CAST(a.ts_ms AS INTEGER)=CAST(? AS INTEGER)");
             args.extend([id.into(), at.into()]);
         }
         AttemptWindow::After { id, at, action } => {
@@ -2195,6 +2195,8 @@ mod tests {
         assert!(tx_attempts_on(&conn,10,Some("1-9"),Some("raid"),true,now).unwrap().is_empty());
         let id=rows[0]["record_id"].as_str().unwrap().parse().unwrap();
         assert!(followups_on(&conn,id,3600020.0,None).is_err());
+        // The record keeps fractions of a millisecond, and the page asks with them.
+        assert!(followups_on(&conn,id,3600021.771,None).is_ok());
         // Later attempts can be beyond the latest-200 window, even on another day.
         for i in 0..250 {
             add(86400000+i,"auto_raid:1-17",Some("1-17"),"success","");
