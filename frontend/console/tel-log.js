@@ -204,7 +204,7 @@
       if (m.invite && m.invite.kind !== 'offer') { const a = window.GuildInvites.answered(m.invite); return T.play('join', [[a[1], 'v'], clock]); }
       if (m.kind === 'guild_plan') return T.play('join', [[m.body, 'v'], clock]);
       if (machine(m)) return T.play('proof', [[m.work.kind === 'done' && PLAYER_ID.test(m.work.helper || '') ? personSaid(m.work.helper) : whoOf(m), 'n'], [(m.work.kind === 'done' ? 'sent the proof for the ' : 'found the proof for the ') + String(m.work.task || 'work').toLowerCase() + ' on', 'v'], [objectSaid(m.work.object), 'o'], clock]);
-      if (m.kind === 'event') return T.play('join', [[whoOf(m), 'n'], [setup(m.body), 'v'], clock]);
+      if (m.kind === 'event') return T.play('join', [[whoOf(m), 'n'], [setup(String(m.body || '').replace(/(^|\s)(1-\d{1,9})(?=$|[\s,.])/g, (all, gap, id) => gap + (id === mineId() ? 'you' : personSaid(id)))), 'v'], clock]);
       return null;
     }
     function one(m, prev) {

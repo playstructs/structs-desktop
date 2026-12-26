@@ -183,6 +183,8 @@
     foot.dataset.chartScale = '1'; foot.classList.add('in-scale');
     return [plot(vals, kind, h, color, label), foot];
   }
+  /* Ore is weighed in grams, as everywhere else. */
+  const oreText = v => window.StructsUnits.fmtOre(v);
   const card = (title, value, sub, graph) => K.sec(title, K.row(value && value.nodeType ? K.add(K.D(''), [value]) : K.D(value), K.L(sub || '', 'hint')), graph);
 
   /* ── STATS ───────────────────────────────────────────────────────────── */
@@ -237,9 +239,9 @@
         card('RAIDS', int(t.raids_active), 'LIVE NOW', scaled(ring(s, 'raids'), 'line', h, 'accent-destructive', 'Raids live at each block', blocks)),
         card('ALPHA SENDS / BLOCK', int(last(ring(s, 'transfers'))), 'NOW', scaled(ring(s, 'transfers'), 'line', h, 'accent-secondary', 'Alpha sends per block', blocks)),
         card('STRUCTS', short(t.structs_total), 'NOW', scaled(ring(s, 'structs'), 'line', h, null, 'Structs in the galaxy', blocks, short)),
-        card('POWER DRAWN', K.watts(t.structs_draw), 'GALAXY', scaled(week(s, 'structs_load').length > 1 ? week(s, 'structs_load') : ring(s, 'draw'), 'line', h, null, 'Power drawn by structs', week(s, 'structs_load').length > 1 ? '7 DAYS' : blocks, wattText)),
+        card('POWER DRAWN', K.watts(t.structs_draw), 'GALAXY', scaled((week(s, 'structs_load').length > 1 ? week(s, 'structs_load') : ring(s, 'draw')).concat(fin(t.structs_draw) ? [t.structs_draw] : []), 'line', h, null, 'Power drawn by structs', week(s, 'structs_load').length > 1 ? '7 DAYS' : blocks, wattText)),
         card('ACTIVE TODAY', int(t.live_24h), 'PLAYERS', scaled(days.concat(fin(t.live_24h) ? [t.live_24h] : []), 'line', h, null, 'Players active in the day, sampled hourly', ringSpan(live))),
-        card('STORED ORE · 7 DAYS', short(last(week(s, 'ore'))), 'AT RISK', scaled(week(s, 'ore'), 'line', h, 'text-warning', 'Stored ore over 7 days', '7 DAYS', short)),
+        card('STORED ORE · 7 DAYS', oreText(last(week(s, 'ore'))), 'AT RISK', scaled(week(s, 'ore'), 'line', h, 'text-warning', 'Stored ore over 7 days', '7 DAYS', oreText)),
         card('COMBAT / BLOCK', int(last(ring(s, 'combat'))), 'NOW', scaled(ring(s, 'combat'), 'bars', h, 'accent-destructive', 'Combat per block', blocks))),
       K.flow(K.L('PLAYERS KNOWN', 'hint'), K.L(int(t.players_known)), K.L('STRUCTS DESTROYED TODAY', 'hint'), K.L(int(t.destroyed_24h)), K.sp(), K.L('BLOCK ' + int(s.block_height), 'hint'))];
     },
@@ -258,9 +260,9 @@
     economy(s) {
       const blocks = 'LAST ' + int((s.series || []).length) + ' BLOCKS', wattText = v => K.watts(v).textContent, t = s.totals || {}, withOre = t.planets_with_ore, dry = t.planets_exhausted, grid = power(t.player_capacity), drawn = power(t.structs_draw);
       /* Four tiles across the whole room, each a short number with its unit on the line under it. */
-      const tiles = tightGrid(4, K.stat('ORE IN GROUND', short(t.ground_ore), 'ORE'), K.stat('STORED ORE', short(t.stored_ore), 'ORE · AT RISK', 'warning'), alphaStat('ALPHA IN REACTORS', fin(t.total_alpha) ? Number(t.total_alpha) / 1e6 : null, 'GALAXY'),
+      const tiles = tightGrid(4, K.stat('ORE IN GROUND', oreText(t.ground_ore), 'TO MINE'), K.stat('STORED ORE', oreText(t.stored_ore), 'AT RISK', 'warning'), alphaStat('ALPHA IN REACTORS', fin(t.total_alpha) ? Number(t.total_alpha) / 1e6 : null, 'GALAXY'),
         K.stat('GRID', grid[0], [grid[1], drawn[1] ? 'DRAWN ' + drawn[0] + drawn[1] : ''].filter(Boolean).join(' · ')));
-      const eco = K.grid(2, card('STORED ORE · 7 DAYS', short(last(week(s, 'ore'))), '', scaled(week(s, 'ore'), 'line', 44, 'text-warning', 'Stored ore over 7 days', '7 DAYS', short)),
+      const eco = K.grid(2, card('STORED ORE · 7 DAYS', oreText(last(week(s, 'ore'))), '', scaled(week(s, 'ore'), 'line', 44, 'text-warning', 'Stored ore over 7 days', '7 DAYS', oreText)),
         card('STRUCTS DRAW · 7 DAYS', K.watts(last(week(s, 'structs_load'))), '', scaled(week(s, 'structs_load'), 'line', 44, null, 'Power drawn by structs over 7 days', '7 DAYS', wattText)));
       const side = K.stack(
         K.sec('RAID PRESSURE', K.kv('LIVE NOW', int(t.raids_active), Number(t.raids_active) > 0 ? 'destructive' : ''), K.kv('FLEETS AWAY', int(t.fleets_away_now)), K.kv('ON STATION', int(t.fleets_on_station)),
@@ -293,7 +295,7 @@
       /* A guild's finished planets are counted by the slow tier. Until one guild has a count, every row carries the
          engine's placeholder: the column is left out rather than drawn as a row of zeros. */
       const counted = guilds.some(g => fin(g.planets_complete) && Number(g.planets_complete) > 0);
-      const cols = [['GUILD', counted ? 30 : 38], ['MEMBERS', counted ? 16 : 20], counted ? ['PLANETS DONE', 18] : null, ['CAPACITY', counted ? 16 : 20], ['ALPHA IN REACTORS', counted ? 20 : 22]].filter(Boolean);
+      const cols = [['GUILD', counted ? 30 : 38], ['MEMBERS', counted ? 16 : 20], counted ? ['PLANETS DONE', 18] : null, ["MEMBERS' CAPACITY", counted ? 16 : 20], ['ALPHA IN REACTORS', counted ? 20 : 22]].filter(Boolean);
       return [
         K.sec('BEST GUILDS', guilds.length ? K.table(cols,
           guilds.map(g => [mine(g.guild_id, gname(g)), int(g.members), counted ? int(g.planets_complete) : null, energy.has(g.guild_id) ? K.watts(energy.get(g.guild_id).capacity) : '—', alpha(g.alpha)].filter(c => c !== null)),
@@ -385,7 +387,7 @@
   /* The backend writes each line as a sentence. Its internal words are put the way the Console says them. */
   /* An optional plural the backend left open, "4 player(s)", is closed by its number: 1 PLAYER, 4 PLAYERS. */
   const plural = text => text.replace(/(\d[\d,.]*)(\s*(?:\u00b5g|mg|kg|Mg|g)?\s+)((?:[A-Za-z/:'-]+ ){0,2}?)([A-Za-z]+)\((s|es)\)/g, (m, n, gap, mid, word, tail) => n + gap + mid + word + (Number(n.replace(/,/g, '')) === 1 ? '' : tail)).replace(/\((s|es)\)/g, '$1');
-  const SAY = [[/ → cleared[;,]? \(?falls back to its role(?:'s built-in)?\)?/gi, ' → its role'], [/\bvirtual player(s?)\b/gi, 'Replicant$1'], [/\bprofile\b/gi, 'behaviour'], [/\btx\b/gi, 'signing'], [/\bcrew\b/gi, 'Cluster'], [/\bpherals?\b/gi, 'Cluster member'], [/\bweb dashboard\b/gi, 'web board']];
+  const SAY = [[/failed to execute message; message index: \d+: /gi, ''], [/ → cleared[;,]? \(?falls back to its role(?:'s built-in)?\)?/gi, ' → its role'], [/\bvirtual player(s?)\b/gi, 'Replicant$1'], [/\bprofile\b/gi, 'behaviour'], [/\btx\b/gi, 'signing'], [/\bcrew\b/gi, 'Cluster'], [/\bpherals?\b/gi, 'Cluster member'], [/\bweb dashboard\b/gi, 'web board']];
   const said = text => SAY.reduce((t, [re, to]) => t.replace(re, to), plural(String(text == null ? '' : text)));
   /* An Alpha amount in a line's words is grams ("25g", "1.20kg"; an older line's "25α" is read as grams first). */
   const GRAMS = '(\\d[\\d,]*(?:\\.\\d+)?)\\s?(\\u00b5g|\\u03bcg|mg|kg|Mg|Gg|Tg|Pg|g)(?![A-Za-z\\u00b5\\u03bc])';
@@ -552,14 +554,14 @@
       /* ALPHA is a column only where a line on the page moved some (today: sweeps and sends). No other act has a
          cost on its line, so no other kind gets an empty column (M5). */
       const hasAlpha = groups.some(g => sumOf(g) != null) || top.some(l => moved(l) != null);
-      const line = (l, g) => [g && g.rows.length > 1 ? K.whole('LAST ' + when(l.t_ms)) : K.whole(when(l.t_ms)), el(K.up(l.order || (l.actor === 'REGISTRY' ? 'SYSTEM' : l.actor) || '—'), 'hint'), what(l, g ? g.rows.length : 1), hasAlpha ? alphaCell(g ? sumOf(g) : moved(l), g ? g.rows.length : 1) : null, where(l, g), then(l, g)].filter(c => c !== null);
+      const line = (l, g) => [K.name(K.whole(when(l.t_ms)), g && g.rows.length > 1 ? 'The last at ' + when(l.t_ms) : when(l.t_ms)), el(K.up(l.order || (l.actor === 'REGISTRY' ? 'SYSTEM' : l.actor) || '—'), 'hint'), what(l, g ? g.rows.length : 1), hasAlpha ? alphaCell(g ? sumOf(g) : moved(l), g ? g.rows.length : 1) : null, where(l, g), then(l, g)].filter(c => c !== null);
       const under = l => [K.L(when(l.t_ms), 'hint'), '', sentence(l.words, 'hint', names), hasAlpha ? alphaCell(moved(l)) : null, where(l, null), ''].filter(c => c !== null);
       const rows = [], of = [];
       for (const g of groups) {
         rows.push(line(g.head, g)); of.push(g);
         if (st.open.has(g.key)) for (const l of (g.rows.length > 1 ? g.rows : g.head.lines || [])) { rows.push(under(l)); of.push(null); }
       }
-      const cols = hasAlpha ? [['WHEN', 12], ['BY', 10], ['WHAT', 38], ['ALPHA', 13], ['WHERE', 15], ['', 12]] : [['WHEN', 12], ['BY', 10], ['WHAT', 48], ['WHERE', 18], ['', 12]];
+      const cols = hasAlpha ? [['WHEN', 12], ['BY', 10], ['WHAT', 38], ['ALPHA', 13], ['WHERE', 15], ['', 12]] : [['WHEN', 15], ['BY', 11], ['WHAT', 48], ['WHERE', 14], ['', 12]];
       const toggle = i => { const g = of[i]; if (!g || !(g.rows.length > 1 || (g.head.lines || []).length)) return; if (st.open.has(g.key)) st.open.delete(g.key); else st.open.add(g.key); p.paint(); };
       const shownLines = groups.reduce((n, g) => n + g.rows.length, 0) + top.length, shownRows = groups.length + top.length;
       /* The raids the app holds, for RAIDS: yours (MINE), or your armada's. Newest first. */

@@ -229,7 +229,7 @@
     const base = '#guild/rights' + (gid ? '/' + gid : ''), R = { sub: 'access', gid, rest, page: 'rights' };
     const left = chunk('wr-listc eg-sts gl-objs'), mid = chunk('eg-mainc', true), right = chunk('eg-actc gl-acts'), L = scr(''), M = scr('gl-list gl-grow'), F = scr('gl-foot'), T = scr(''), root = el('div', 'cm ar eg gl');
     left.append(L); mid.append(M, F); right.append(T); root.append(panel('ar-main', left, mid, right)); ctx.host.append(root);
-    const src = sid ? oneStation(sid) : null, slot = K.col(); let sig = '', find = { q: '', hits: null, seq: 0 }, sure = false, only = false;
+    const src = sid ? oneStation(sid) : null, slot = K.col(); let sig = '', find = { q: '', hits: null, seq: 0 }, sure = false, only = false, wide = null;
     ctx.refresh = X.after(ctx, [], () => { r.get('access', true); r.get('over', true); if (src) src.get('v', true); sig = ''; });
     // The depot's rights come with the guild's; its ranks and who you are are the guild's own.
     const depot = () => { const a = r.data.access.v, d = a && a.depot; return d && d.id === did && d.rights ? Object.assign({}, a, d, { name: 'Fleet Depot' }) : null; };
@@ -248,11 +248,11 @@
     function objects() {
       const o = r.data.over.v, a = r.data.access.v, body = el('div', 'eg-stl jb-body'); if (!o) return L.replaceChildren(C.guildless(r) ? C.homeless() : C.missing(r, ['over'], paint));
       const row = (id, icon, title, sub, on, h) => { const n = draftsOf(id).size, x = C.way('o' + id, icon, title, n ? many(n, 'change') + ' not saved' : sub, go(h), false, n ? 'warning' : null); if (on) { x.classList.add('wr-on'); x.setAttribute('aria-current', 'true'); } return x; };
-      body.append(row(o.guild_id, 'guild', 'THE GUILD', 'Members, treasury, power', !sid && !did && !mode, base));
+      body.append(row(o.guild_id, 'guild', 'THE GUILD', 'Members and bank', !sid && !did && !mode, base));
       if (a) { const l = byName(), left_ = new Set(l.filter(gone).map(n => n.player)).size, x = C.way('onames', 'member', 'EVERYONE BY NAME', left_ ? n0(left_) + ' left the guild' : l.length ? many(new Set(l.map(n => n.player)).size, 'person', 'people') : 'Nobody', go(base + '/names'), false, left_ ? 'warning' : null); if (mode === 'names') { x.classList.add('wr-on'); x.setAttribute('aria-current', 'true'); } body.append(x); }
       if (a && a.depot) body.append(row(a.depot.id, 'fleet-tile', 'FLEET DEPOT', a.depot.error ? 'Not read' : 'Prices and power', did === a.depot.id, base + '/' + a.depot.id));
       if (owned().length > 1) { const x = C.way('oall', 'cmd-post', 'ALL ITS STATIONS', 'Set ' + n0(owned().length) + ' at once', go(base + '/stations')); if (mode === 'stations') { x.classList.add('wr-on'); x.setAttribute('aria-current', 'true'); } body.append(x); }
-      for (const s of (a && a.stations) || []) body.append(row(s.id, 'cmd-post', K.up(s.name || s.id), s.error ? 'Not read' : s.entry ? 'Where new members land' : s.guild_owned ? 'The guild’s station' : 'Owned by ' + (s.owner_name || 'a member'), sid === s.id, base + '/' + s.id));
+      for (const s of (a && a.stations) || []) body.append(row(s.id, 'cmd-post', K.up(s.name || s.id), s.error ? 'Not read' : s.entry ? 'Entry station' : s.guild_owned ? 'The guild’s station' : 'Owned by ' + (s.owner_name || 'a member'), sid === s.id, base + '/' + s.id));
       if (r.data.access.err) body.append(small(r.data.access.err, 'warning'));
       const sw = el('div', 'gl-swbox'); sw.append(C.switcher(R, o)); L.replaceChildren(sw, C.headline('RIGHTS ON'), body);
     }
@@ -308,16 +308,21 @@
     const takes = n => [...(n.admin ? ['admin'] : []), ...n.rights].map(right => ({ kind: 'name', object: n.at.id, player: n.player, right, on: false }));
     function people(a) {
       const all_ = byName(), left_ = all_.filter(gone), l = (only && left_.length ? left_ : all_).slice().sort((p, q) => gone(q) - gone(p) || q.admin - p.admin || (p.rank || 1e9) - (q.rank || 1e9) || Number(p.player.slice(2)) - Number(q.player.slice(2))), s = scale(a, []), body = el('div', 'jb-body gl-body');
-      const back = (list, title) => guarded(ctx, slot, () => review(ctx, a, s, list.slice(0, MOST), { title, verb: 'TAKE BACK', tone: 'destructive', done: 'TAKEN BACK', landed: () => { r.get('access', true); } }));
+      const back = (list, title) => guarded(ctx, slot, () => review(ctx, a, s, list.slice(0, MOST), { title: list.length > MOST ? 'Take back the first ' + MOST + ' of ' + n0(list.length) : title, verb: 'TAKE BACK', tone: 'destructive', done: 'TAKEN BACK', landed: () => { r.get('access', true); } }));
       const on = n => (n.at.guild ? 'The guild' : n.at.depot ? 'Fleet Depot' : n.at.name || n.at.id), may = n => [...(n.admin ? ['Admin'] : []), ...n.rights.map(z => low(WORD.get(z)))].join(', '), brief = n => [...(n.admin ? ['Admin'] : []), ...(n.rights.length > 1 && n.rights.length === Object.keys(n.at.rights || {}).length ? ['every right'] : n.rights.length > (lap() ? 1 : 3) ? [many(n.rights.length, 'right')] : n.rights.map(z => low(WORD.get(z))))].join(', ');
+      /* One line for a person, whatever they hold rights on. */
+      const byWho = new Map(); for (const n of l) { if (!byWho.has(n.player)) byWho.set(n.player, []); byWho.get(n.player).push(n); } const folk = [...byWho.values()];
       const cols = lap() ? [['Who', 'minmax(0,1.2fr)'], ['May', 'minmax(0,1fr)'], ['', '88px', true]] : [['Who', 'minmax(0,1.2fr)'], ['Rank', '64px'], ['On', 'minmax(0,.9fr)'], ['May', 'minmax(0,1.7fr)'], ['', '84px', true]];
-      body.append(...(l.length ? C.table(cols, l.slice(0, 200).map(n => {
-        const w = el('span', 'gl-who'); w.append(C.pface(n.player, 20)); if (lap()) { const y = el('span', 'fr-words'); y.append(cut(K.L(called(n))), cut(small((gone(n) ? 'Left, ' : '') + on(n), gone(n) ? 'destructive' : 'hint'))); w.append(y); } else w.append(cut(K.L(called(n))));
-        const t = maySet(n.at) ? K.name(K.link('TAKE BACK', e => { if (e) { e.preventDefault(); e.stopPropagation(); } back(takes(n), 'Take back rights')(); }, 'destructive'), 'Take back from ' + called(n) + ' on ' + on(n)) : small('');
+      body.append(...(l.length ? C.table(cols, folk.slice(0, 200).flatMap(all1 => {
+        const n = all1[0], where = all1.map(on).join(', '), mine1 = all1.filter(z => maySet(z.at)), each = all1.map(z => (all1.length > 1 ? on(z) + ': ' : '') + may(z)).join('. '), short_ = all1.length > 1 ? many(all1.reduce((k, z) => k + takes(z).length, 0), 'right') : brief(n);
+        const w = el('span', 'gl-who'); w.append(C.pface(n.player, 20)); if (lap()) { const y = el('span', 'fr-words'); y.append(cut(K.L(called(n))), cut(small((gone(n) ? 'Left, ' : '') + where, gone(n) ? 'destructive' : 'hint'))); w.append(y); } else w.append(cut(K.L(called(n))));
+        const open = all1.length > 1 && wide === n.player, takeOne = z => (maySet(z.at) ? K.name(K.link('TAKE BACK', e => { if (e) { e.preventDefault(); e.stopPropagation(); } back(takes(z), 'Take back rights')(); }, 'destructive'), 'Take back from ' + called(n) + ' on ' + on(z)) : small(''));
+        /* On several places: pick which, or all of them. */
+        const t = mine1.length && all1.length > 1 && !open ? K.name(K.link('CHOOSE', e => { if (e) { e.preventDefault(); e.stopPropagation(); } wide = n.player; sig = ''; paint(); }), 'Choose which rights of ' + called(n) + ' to take back') : mine1.length ? K.name(K.link(all1.length > 1 ? 'TAKE ALL' : 'TAKE BACK', e => { if (e) { e.preventDefault(); e.stopPropagation(); } back(mine1.flatMap(takes), 'Take back rights')(); }, 'destructive'), 'Take back from ' + called(n) + ' on ' + mine1.map(on).join(', ')) : small('');
         const rank = gone(n) ? small('Left', 'destructive') : small(n.rank ? String(n.rank) : '—', 'hint');
-        return { key: 'n' + n.player + n.at.id, label: called(n) + ', ' + (gone(n) ? 'left the guild, ' : '') + on(n) + ', ' + may(n), act: () => Shell.open(n.player, 'guild'), cells: [w, ...(lap() ? [] : [rank, cut(small(on(n)))]), (() => { const y = cut(small(low(brief(n)))); y.title = may(n); return y; })(), t] };
+        return [{ key: 'n' + n.player, label: called(n) + ', ' + (gone(n) ? 'left the guild, ' : '') + where + ', ' + each, act: () => Shell.open(n.player, 'guild'), cells: [w, ...(lap() ? [] : [rank, (y => { y.title = where; return y; })(cut(small(where)))]), (() => { const y = cut(small(low(short_))); y.title = each; return y; })(), t] }].concat(open ? all1.map(z => ({ key: 'n' + n.player + z.at.id, label: called(n) + ', ' + on(z) + ', ' + may(z), cells: [lap() ? cut(small(on(z))) : small(''), ...(lap() ? [] : [small(''), cut(small(on(z)))]), (() => { const y = cut(small(may(z))); y.title = may(z); return y; })(), takeOne(z)] })) : []);
       })) : [K.empty('NOBODY HOLDS ONE BY NAME')]));
-      if (l.length > 200) body.append(small('and ' + n0(l.length - 200) + ' more', 'hint'));
+      if (folk.length > 200) body.append(small('and ' + n0(folk.length - 200) + ' more', 'hint'));
       X.swap(M, C.headline('BY NAME', left_.length ? C.seg([['all', 'All ' + n0(once(all_).length)], ['left', 'Left ' + n0(once(left_).length)]], only ? 'left' : 'all', z => { only = z === 'left'; sig = ''; paint(); }) : all_.length ? many(once(all_).length, 'person', 'people') : null), body);
       F.replaceChildren(slot);
       /* What is worth tidying: rights that outlived a membership, and rights a rank already gives. */

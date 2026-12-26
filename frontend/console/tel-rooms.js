@@ -16,6 +16,8 @@
   const loud = r => !!r && r.joined && !r.muted && (Number(r.unread) > 0 || !!r.mention);
   const countOf = r => (r.mention ? '@' + (Number(r.unread) > 1 ? r.unread : '') : r.unread > 99 ? '99+' : String(r.unread));
   const rank = r => (r.home_rank == null ? 99 : r.home_rank), byName = (a, b) => plain(a).localeCompare(plain(b));
+  /* Whether a list holds a channel: your guild's has its own, the people, and the galaxy's you keep at the top. */
+  const holds = (scope, r) => (scope === 'dm' ? r.section === 'direct' : scope === 'guild' ? r.section === 'local' || r.section === 'direct' || r.home_rank != null : r.section !== 'local');
   /* The room to open of several: one that named you, then unread, then where a person last spoke. */
   const best = list => list.slice().sort((a, b) => (!!b.mention - !!a.mention) || ((b.unread > 0) - (a.unread > 0)) || (talkAt(b) - talkAt(a)) || (rank(a) - rank(b)))[0] || null;
   const lead = r => (r.section === 'direct' ? face(r.player_id, r.pfp_attrs, 24) : aboutOf(r) ? (aboutOf(r)[0] === '2' ? planet(aboutOf(r), 24) : icon('fleet', 'tel-art')) : T.mark());
@@ -45,7 +47,7 @@
     function apart(r, note) {
       if (!note || C.hidden()) return null;
       const about = aboutOf(r), own = about && about[0] === '2' ? ((card(about) || {}).owner || {}).id : '', now = own ? (card(own) || {}).planet_id : '';
-      const said = r.section === 'direct' ? (note === r.player_id ? note : '') : own && now && now !== about ? 'old' : '';
+      const said = r.section === 'direct' ? (note === r.player_id ? note : hub.rooms.some(q => q !== r && q.section === 'direct' && q.player_id !== r.player_id && roomName(q) === roomName(r)) ? T.cased(note) : '') : own && now && now !== about ? 'old' : '';
       if (!said) return null;
       const n = meta(said); n.classList.add('apart'); return n;
     }
@@ -79,11 +81,14 @@
       if (net.logged_in) {
         nameRooms();
         const scope = st.scope || 'guild', all = hub.rooms.filter(r => listed(r) && (r.joined || r.invited)), twin = twins(all), live = all.filter(r => r.joined && !quietOf(r));
-        const inside = live.filter(r => (scope === 'dm' ? r.section === 'direct' : scope === 'guild' ? r.section !== 'galaxy' && (r.section === 'local' || r.section === 'direct') || r.home_rank != null : r.section !== 'local'));
+        const inside = live.filter(r => holds(scope, r));
         const chan = inside.filter(r => r.section !== 'direct'), make = l => l.map(r => () => row(r, twin.get(r.room_id))), home = scope === 'guild' ? homeRow() : null;
         const part = (key, label, rows) => { const k = scope + ':' + key; group(out, k, label, rows, folds.has(k), () => { if (folds.has(k)) folds.delete(k); else folds.add(k); keep(FOLD_KEY, JSON.stringify([...folds])); }); };
         part('invited', 'Invited', make(all.filter(r => r.invited && !r.joined)));
-        if (scope !== 'dm') { part('rooms', scope === 'guild' ? 'Channels' : 'Galaxy', make(chan.filter(r => !aboutOf(r)).sort((a, b) => rank(a) - rank(b) || byName(a, b)))); part('objects', 'Places', (home ? [() => home] : []).concat(make(chan.filter(r => aboutOf(r)).sort(byName)))); }
+        if (scope !== 'dm') { const talk = chan.filter(r => !aboutOf(r)).sort((a, b) => rank(a) - rank(b) || byName(a, b)), ours = r => r.section === 'local';
+          /* (Your guild's own channels first; the galaxy's you keep at the top have a part of their own.) */
+          if (scope === 'guild') { part('rooms', 'Channels', make(talk.filter(ours))); part('kept', 'Galaxy', make(talk.filter(r => !ours(r)))); } else part('rooms', 'Galaxy', make(talk));
+          part('objects', 'Places', (home ? [() => home] : []).concat(make(chan.filter(r => aboutOf(r)).sort(byName)))); }
         part('direct', 'Direct', make(inside.filter(r => r.section === 'direct').sort((a, b) => talkAt(b) - talkAt(a) || byName(a, b))));
         const quiet = all.filter(r => r.joined && quietOf(r)).sort((a, b) => (Number(b.created_ts) || 0) - (Number(a.created_ts) || 0)), here = win.room() && quiet.some(r => r.room_id === win.room().room_id);
         group(out, 'quiet', 'Quiet', make(quiet), !quietOpen && !here, () => { quietOpen = !quietOpen; keep(QUIET_KEY, quietOpen ? '1' : '0'); });
@@ -128,19 +133,25 @@
     function switcher() {
       if (shut || !hub.net || !hub.net.logged_in) return;
       T.closeMenu();
-      const back = document.activeElement, out = el('div', 'tel-list'), veil = el('div', 'tel-veil'); let rows = [], at = 0, extra = [], timer = 0, asked = '';
-      const f = T.field('Find a channel or a person', '', v => { at = 0; extra = []; paint(); clearTimeout(timer); timer = setTimeout(() => look(v.trim()), 250); }, 'Channel, player or id');
+      const back = document.activeElement, out = el('div', 'tel-list'), veil = el('div', 'tel-veil'); let rows = [], at = 0, extra = [], timer = 0, asked = '', looked = '';
+      const f = T.field('Find a channel or a person', '', v => { at = 0; extra = []; paint(); clearTimeout(timer); timer = setTimeout(() => look(v.trim()), 250); }, 'Channel, player or any id');
       shut = take => { shut = null; clearTimeout(timer); veil.remove(); if (take) return take(); if (back && back.isConnected && back.focus) back.focus(); };
       const pick = r => shut(r.go);
       const mark = () => { [...out.children].forEach((n, i) => { const on = i === at; n.classList.toggle('on', on); n.setAttribute('aria-selected', String(on)); if (on) { f.field.setAttribute('aria-activedescendant', n.id); if (n.scrollIntoView) n.scrollIntoView({ block: 'nearest' }); } }); };
       function paint() {
         rows = rowsFor(f.field.value); rows = rows.concat(extra.filter(e => !rows.some(r => r.id === e.id))); at = Math.min(at, Math.max(0, rows.length - 1));
         fill(out, ...rows.map((r, i) => { const n = T.press(put(el('a', 'item'), put(el('span', 'art'), r.art), T.cutName(r.name, r.tone), r.count, meta(r.note)), r.name + ', ' + r.note, () => pick(r)); n.id = 'tel-tune-' + i; n.tabIndex = -1; n.setAttribute('role', 'option'); n.dataset.tune = r.id; n.addEventListener('mousemove', () => { if (at !== i) { at = i; mark(); } }); return n; }));
-        if (!rows.length) put(out, T.empty('', 'No channel or person by that name.'));
+        if (!rows.length) put(out, T.empty('', C.ANY_ID.test(f.field.value.trim()) && !PLAYER_ID.test(f.field.value.trim()) ? (looked === f.field.value.trim() ? 'Nothing by that id.' : looked === '!' + f.field.value.trim() ? 'Not read. Type it again.' : 'Looking') : 'No channel or person by that name.'));
         mark();
       }
       function look(q) {
         if (q.length < 2 || q === asked) return; asked = q;
+        /* A thing by its id: a place opens its channel, anything else (an offer, a station, a guild) its page. */
+        if (C.ANY_ID.test(q) && !PLAYER_ID.test(q)) {
+          C.refsFor([q]).then(() => { const c = card(q); if (!shut || f.field.value.trim() !== q) return; looked = q; if (!c) return paint(); const spot = /^[29]-/.test(q), kind = { substation: 'station', provider: 'offer', agreement: 'rental' }[C.KIND_OF[q.split('-')[0]]] || C.KIND_OF[q.split('-')[0]], t = spot && q[0] === '2' ? win.live.placeUp(q) : K.up(C.refTitle(c, q));
+            extra = [{ id: q, art: q[0] === '2' ? planet(q, 24) : icon(spot ? 'fleet' : /^(3|4|6|10|11)-/.test(q) ? 'energy' : q[0] === '0' ? 'guild' : 'codex', 'tel-art'), name: !t || t === q ? K.up(kind) + ' ' + q : t, tone: '', note: t.includes(q) ? kind : kind + ' ' + q, go: () => (spot ? win.go('#comms/object/' + enc(q)) : window.Shell.open(q)) }]; paint(); }).catch(() => { if (!shut || f.field.value.trim() !== q) return; looked = '!' + q; asked = ''; paint(); });
+          return;
+        }
         S.people(hub.key, q).then(r => { if (!shut || f.field.value.trim() !== q) return; const l = ((r && r.people) || []).filter(p => PLAYER_ID.test(p.player_id || '') && p.player_id !== mineId()).slice(0, 8); learnAll(l); const had = new Set(hub.rooms.filter(z => z.section === 'direct').map(z => z.player_id)); extra = l.filter(p => !had.has(p.player_id)).map(p => personRow(p.player_id, K.up(nameOf(p.username || p.name || p.player_id, p.player_id)), p.pfp_attrs)); paint(); }).catch(() => {});
       }
       out.id = 'tel-tune'; out.setAttribute('role', 'listbox'); out.setAttribute('aria-label', 'Channels and people');
@@ -162,6 +173,6 @@
       const ring = shown.concat(joined().filter(r => !shown.includes(r))), at = Math.max(-1, ring.findIndex(r => r.room_id === cur));
       for (let k = 1; k <= ring.length; k++) { const r = ring[((at + dir * k) % ring.length + ring.length) % ring.length]; if (loud(r) && r.room_id !== cur) return void open(r); }
     }
-    return { rail, list, switcher, step, best, scopeOf, plain, joined, tuning: () => !!shut, close: () => { if (shut) shut(() => {}); }, get scope() { return st.scope; }, set scope(v) { st.scope = v; } };
+    return { rail, list, switcher, step, best, scopeOf, holds, plain, joined, tuning: () => !!shut, close: () => { if (shut) shut(() => {}); }, get scope() { return st.scope; }, set scope(v) { st.scope = v; } };
   };
 })();

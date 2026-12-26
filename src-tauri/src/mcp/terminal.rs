@@ -272,7 +272,7 @@ fn receipt_detail(
                     Some(json!({"label":label,"address":address,"player_id":player.map(|h|&h.player_id),
                         "name":player.map(|h|&h.name)}))
                 });
-            json!({"type":message["@type"].as_str(),"identity":identity})
+            json!({"type":message["@type"].as_str(),"identity":identity,"sent":crate::mcp::signed::sent_of(message)})
         }).collect::<Vec<_>>()
     });
     Ok(
@@ -1840,6 +1840,7 @@ pub async fn terminal_guild_members(guild_id: String) -> Result<Value, String> {
         .or_else(|| roster.get("players").and_then(Value::as_array))
         .ok_or("Guild roster did not contain a member list")?;
     let height = crate::mcp::perception::with_snapshot(|s| s.height).unwrap_or(0);
+    let (facts, now) = (crate::mcp::onboarding_players::snapshot(), crate::hasher::types::now_millis());
     let members: Vec<Value> = rows
         .iter()
         .filter_map(|r| {
@@ -1849,6 +1850,11 @@ pub async fn terminal_guild_members(guild_id: String) -> Result<Value, String> {
             let last = crate::mcp::perception::with_snapshot(|s| s.grid_attr(&id, "lastAction"))
                 .flatten()
                 .filter(|b| *b > 0);
+            // `lastAction` is charge spent, no more: whoever mined, refined, raided or
+            // played since was here since (the onboarding card's one clock).
+            let charge_secs = last.map(|b| crate::chain_clock::ms_since(b, height) / 1000.0);
+            let acted_secs = facts.players.get(&id).and_then(|p| p.last_active_ms).map(|t| ((now - t as f64) / 1000.0).max(0.0));
+            let quiet_secs = [charge_secs, acted_secs].into_iter().flatten().reduce(f64::min).map(f64::round);
             let mut row = json!({
                 "player_id": id,
                 "name": r.get("username").cloned().unwrap_or(Value::Null),
@@ -1857,7 +1863,7 @@ pub async fn terminal_guild_members(guild_id: String) -> Result<Value, String> {
                 "last_action_block": last,
                 "quiet_blocks": last.map(|b| height.saturating_sub(b)),
                 // Dated, not blocks × today's pace: the chain has not always run at one.
-                "quiet_secs": last.map(|b| (crate::chain_clock::ms_since(b, height) / 1000.0).round()),
+                "quiet_secs": quiet_secs,
             });
             // Follow-up: power (§8a rule) and where, from the snapshot, when it has the player.
             if let Some(member) = member_snapshot(&id) {
@@ -1889,8 +1895,8 @@ pub async fn terminal_guild_members(guild_id: String) -> Result<Value, String> {
     // Quietest last: the people still playing lead, which is the order you
     // read a roster in.
     let mut members = members;
-    members.sort_by_key(|m| m.get("quiet_blocks").and_then(|v| v.as_u64()).unwrap_or(u64::MAX));
-    let seen = members.iter().filter(|m| m["quiet_blocks"].is_u64()).count();
+    members.sort_by(|a, b| a["quiet_secs"].as_f64().unwrap_or(f64::MAX).total_cmp(&b["quiet_secs"].as_f64().unwrap_or(f64::MAX)));
+    let seen = members.iter().filter(|m| m["quiet_secs"].is_number()).count();
     Ok(json!({
         "guild_id": guild_id,
         "height": height,

@@ -62,6 +62,14 @@
   const alpha = (v, tone) => K.alpha(v, tone);
   const exactA = (v, tone) => K.alpha(v, tone, { exact: true });
   /* An amount with its unit beside it, exact (a ticket's rows): Alpha through K.grams, a token with its name. */
+  /* The same for a reading beside a form: a large holding to the hundredth, every digit on its title. */
+  function short(base, a, tone) {
+    const whole = amount(base, a, tone), b = big(base), one = 10n ** BigInt(expOf(a) || 0);
+    if (b == null || b < 1000n * one || b % one === 0n) return whole;
+    const near = amount((b / (one / 100n) * (one / 100n)).toString(), a, tone);
+    near.title = whole.textContent;
+    return near;
+  }
   function amount(base, a, tone) {
     if (a.denom === 'ualpha') return known(base) ? K.grams(base, tone, { exact: true }) : K.L('—');
     const u = units(base, expOf(a));
@@ -183,9 +191,9 @@
       paintList();
       const rows = [...list, ...(to && base != null ? [{ hit: to, base }] : [])], total = rows.reduce((n, r) => n + r.base, 0n);
       const left = a && rows.length ? (big(a.amount) || 0n) - total : a && base != null ? (big(a.amount) || 0n) - base : null;
-      K.put(facts, a ? under(K.kv('HELD', amount(a.amount, a))) : null, list.length && rows.length ? K.kv('SEND TO ' + rows.length, amount(total.toString(), a, 'primary')) : null,
-        left != null ? K.kv('AFTER', amount(left.toString(), a, left < 0n ? 'destructive' : 'primary')) : null,
-        from.kind === 'you' && deviceSends != null ? under(K.kv('THIS DEVICE', deviceSends ? 'MAY SEND' : "CAN'T SEND · USE ANOTHER", deviceSends ? '' : 'warning')) : null);
+      K.put(facts, a ? K.kv('HELD', short(a.amount, a)) : null, list.length && rows.length ? K.kv('SEND TO ' + rows.length, amount(total.toString(), a, 'primary')) : null,
+        left != null ? K.kv('AFTER', short(left.toString(), a, left < 0n ? 'destructive' : 'primary')) : null,
+        from.kind === 'you' && deviceSends === false ? under(K.kv('THIS DEVICE', "CAN'T SEND · USE ANOTHER", 'warning')) : null);
       K.put(go, 'SEND');
       if (a && rows.length) { const one = K.el('span'); one.append('SEND ', bare(amount(total.toString(), a)), rows.length > 1 ? ' TO ' + rows.length : outside(rows[0].hit) ? ' OUT OF THE GAME' : ' TO ' + shortOf(rows[0].hit)); K.put(go, one); }
       const pending = to && base == null;
@@ -250,7 +258,7 @@
     function paintFrom() {
       /* A treasury by its guild's name, in whatever letters it is written. */
       const tname = (h, tone) => K.tight(anyName(h.name, tone), K.L('TREASURY', tone));
-      const head = K.kv('FROM', from.kind === 'treasury' ? tname(from, 'primary') : from.label, 'primary');
+      const head = from.kind === 'you' ? null : K.kv('PICKED', from.kind === 'treasury' ? tname(from, 'primary') : from.label, 'primary');
       if (fromTab === 'treasury') return void K.put(fromBody, head, vaults.length ? vaults.map(h => { const a = act('', () => setFrom(h)); a.replaceChildren(tname(h, from === h ? 'primary' : 'accent')); a.title = h.name + ' treasury · ' + h.id; return K.tight(a, K.sp(), K.L(K.up(h.signs.label || h.signs.id), 'hint')); }) : K.empty('NO TREASURY KEY HELD'));
       if (fromTab === 'replicant') {
         /* Everyone who holds Alpha is on the list (it scrolls inside its box), richest first; the field finds any
@@ -336,10 +344,11 @@
      chart of Alpha a day (a bar pressed keeps that day), and SEND AGAIN / SEND BACK as tickets in place. */
   const POWER = ['infused', 'migrated', 'defusion_started', 'defusion_cancelled', 'defusion_completed', 'diversion_started', 'diversion_completed'], RAIDS = { seized: 'ORE SEIZED', forfeited: 'ORE TAKEN' };
   const when = t => { const ms = Date.parse(String(t || '').replace(' ', 'T').replace(/([+-]\d\d)$/, '$1:00')); return Number.isFinite(ms) ? ms : null; };
-  /* Who an address belongs to, asked once a session (mcp_send_lookup: a registered key or a vault names its owner). */
+  /* Who an address belongs to, asked once a session (mcp_send_lookup: a registered key or a vault names its owner).
+     Not found is asked again after a minute: the players may not all have been read yet. */
   const OWNERS = new Map();
   const ownerOf = address => {
-    if (!OWNERS.has(address)) OWNERS.set(address, Promise.resolve().then(() => S.sendLookup(address)).then(r => { const h = ((r && r.hits) || [])[0]; return h && (h.kind === 'player' || h.kind === 'guild') && h.id ? { id: h.id, name: h.name || null, kind: h.kind } : { outside: true }; }, () => { OWNERS.delete(address); return null; }));
+    if (!OWNERS.has(address)) OWNERS.set(address, Promise.resolve().then(() => S.sendLookup(address)).then(r => { const h = ((r && r.hits) || [])[0]; return h && (h.kind === 'player' || h.kind === 'guild') && h.id ? { id: h.id, name: h.name || null, kind: h.kind } : (setTimeout(() => OWNERS.delete(address), 60000), { outside: true }); }, () => { OWNERS.delete(address); return null; }));
     return OWNERS.get(address);
   };
   /* D2: whose planet a player holds (a raid's other side), asked once a session (the chain's record, S.planetsOf). */

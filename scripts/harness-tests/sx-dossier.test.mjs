@@ -104,7 +104,7 @@ check('two panels: who, the figures and the acts at the left; the tabs and what 
     && [...p.querySelector('.sx-dossier-side').children].map(n => (n.querySelector('.sx-dossier-count') ? 'count' : n.classList.contains('sx-dossier-doors') ? 'doors' : '?')).join() === 'count,doors');
 }
 check('…its doors: message, send, the map of the planet by name', [...p.querySelectorAll('.sx-dossier-doors a')].map(a => a.getAttribute('aria-label')).join(' | ') === 'Message Kestrel | Send to Kestrel | Map of Korrin II');
-check('the second line: id, guild, rank, the guild\'s stance word, power, last act', /^1-88 ?· ?TIDEWRIGHT ?· RANK 3 ?RIVAL ?POWERED ?· CHARGE SPENT 2 H AGO$/.test(state(w)), state(w));
+check('the second line: id, guild, rank, the guild\'s stance word, power, last act', /^1-88 ?· ?TIDEWRIGHT ?· RANK 3 ?RIVAL ?POWERED ?CHARGE SPENT 2 H AGO$/.test(state(w)), state(w));
 check('…the guild is a door to the guild\'s page; never "ENEMY"', [...p.querySelectorAll('.sx-dossier-state a')].some(a => a.textContent === 'TIDEWRIGHT' && a.getAttribute('href') === '#sim/@0-2') && !/ENEMY/.test(t));
 check('the figures: what a raid takes, your best odds, the shield, their ships, their Command Ship, raids each way', figs(w).replace(/\d+%|—(?=Your)/, 'N') === '124gOre to take | NYour best odds | 80Shield | 8Ships, away | AWAYCommand Ship | 1to 1Raids, you to them', figs(w));
 check('…the planet by NAME with its state, and the fleet where it is: one press each', /^KORRIN IIOpen \| FLEET AT 2-8812/.test(links(w)) && p.querySelector('.pg-links .pg-row').getAttribute('aria-label') === 'Open Korrin II', links(w));
@@ -184,7 +184,7 @@ check('the muted rivalry is shown and can be unmuted', /RIVAL ?MUTED/.test(state
 // ── Your own ─────────────────────────────────────────────────────────────────
 p = await open(w, '#lab/dossier'); t = txt(p);
 check('with no id the old address opens your own player\'s page', calls(w, 'mcp_player_profile').at(-1).args.player === '1-194' && at(w, '1-194') && !p.querySelector('.sx-dossier-ctl'));
-check('your own heading: name, title, YOU, power, last act; one door (your planet)', name(w).textContent === 'MERIDIAN' && txt(kind(w)) === 'INDUSTRIALIST IV' && /1-194.*OUTER HARBOUR.*RANK 4.*YOU.*POWERED.*· CHARGE SPENT 8 MIN AGO/.test(state(w))
+check('your own heading: name, title, YOU, power, last act; one door (your planet)', name(w).textContent === 'MERIDIAN' && txt(kind(w)) === 'INDUSTRIALIST IV' && /1-194.*OUTER HARBOUR.*RANK 4.*YOU.*POWERED ?CHARGE SPENT 8 MIN AGO/.test(state(w))
   && [...p.querySelectorAll('.sx-dossier-doors a')].map(a => a.getAttribute('aria-label')).join() === 'Map of Oymop Major' && txt(p.querySelector('.sx-dossier-count')) === 'AWARDS25 OF 33', state(w));
 check('your own figures: Alpha, ore, shield, ships at home, Command Ship, power', /^2\.41kgAlpha \| 412gOre \| 71Shield \| \d+Ships? at home \| UPCommand Ship \| .*power/.test(figs(w)), figs(w));
 check('your own lists: what stands there, your last 14 days, what happened lately; nothing BETWEEN YOU', lists(w) === 'STRUCTS | LAST 14 DAYS | RECENT' && /^OYMOP MAJORSecure \| FLEETHome/.test(links(w)), lists(w) + ' ' + links(w));
@@ -206,10 +206,9 @@ const arows = b => [...b.querySelectorAll('a.sx-dossier-award')], arow = k => P(
 const chosen = () => P().querySelector('.sx-dossier-chosen');
 {
   const css = readFileSync(new URL('../../frontend/console/kit.css', import.meta.url), 'utf8'), own = css.slice(css.indexOf('The dossier (dossier.js)'), css.indexOf('/* Behaviours:')) + (m => (m ? m[0] : ''))(/\/\* ── Dossier, round 3[\s\S]*?(?=\n\/\* ──|$)/.exec(css));
-  check('AWARDS: three columns. The first: the chosen award, FEATS, LOSSES. No STANDING box: the family boxes carry the standing', P().querySelectorAll('.sx-dossier-awards .sx-dossier-cols > .sx-dossier-col').length === 3 && !sec(w, 'STANDING') && !P().querySelector('.sx-dossier-fam')
+  check('AWARDS: the first column holds the chosen award, FEATS, LOSSES; the family boxes stand beside it. No STANDING box: they carry the standing', !!P().querySelector('.sx-dossier-awards .sx-dossier-fams') && !sec(w, 'STANDING') && !P().querySelector('.sx-dossier-fam')
     && [...acol(0).querySelectorAll('.sx-sec[data-sec]')].map(x => x.dataset.sec).join() === 'CHOSEN,FEATS,LOSSES' && [...acol(0).querySelectorAll('.sx-sec[data-sec]')].every(isBox), [...acol(0).querySelectorAll('.sx-sec[data-sec]')].map(x => x.dataset.sec).join());
-  check('…then the six FAMILY boxes over the other two columns, split where the columns stand most level; the family the player stands highest in leads the left', famsIn(acol(1)) === 'raid,war,econ' && famsIn(acol(2)) === 'gun,build,def'
-    && Math.abs(acol(1).querySelectorAll('.sx-dossier-family .ln').length - acol(2).querySelectorAll('.sx-dossier-family .ln').length) <= 1, famsIn(acol(1)) + ' | ' + famsIn(acol(2)));
+  check('…then the six FAMILY boxes, in as many columns as fit; the family the player stands highest in comes first', famsIn(P().querySelector('.sx-dossier-fams')).split(',').sort().join() === 'build,def,econ,gun,raid,war' && famsIn(P().querySelector('.sx-dossier-fams')).startsWith('raid,'), famsIn(P().querySelector('.sx-dossier-fams')));
   check('…a family\'s tag: its name, its tier (of its defining counter), n OF m', ['raid', 'war', 'gun', 'build', 'econ', 'def'].map(k => tag(fam(k))).join(' | ') === 'RAIDING IV · 3 OF 3 | DESTRUCTION III · 6 OF 6 | GUNNERY III · 8 OF 8 | CONSTRUCTION III · 1 OF 1 | INDUSTRY II · 3 OF 4 | DEFENSE I · 4 OF 6'
     && ['raid', 'war', 'gun', 'build', 'econ', 'def'].every(k => isBox(fam(k))) && fam('raid').getAttribute('aria-label') === 'Raiding, tier 4 of 6, 3 of 3' && fam('raid').dataset.tier === '4', ['raid', 'war', 'gun', 'build', 'econ', 'def'].map(k => tag(fam(k))).join(' | '));
   const all = [...P().querySelectorAll('.sx-dossier-family:not([data-family="feat"]) a.sx-dossier-award')];
@@ -262,7 +261,7 @@ p = await open(w, '#lab/dossier/1-4410/awards');
   check('each player\'s page opens on that player\'s top award', chosen().dataset.key === 'ore_seized');
   check('COMBAT NOT RECORDED: absence is not zero. A counter never read is a row that says —; one read at zero says 0', arow('kills').dataset.state === 'unknown' && txt(arow('kills')) === 'KILLS—' && arow('kills').getAttribute('aria-label') === 'Structs destroyed: not recorded'
     && arow('alpha_infused').dataset.state === 'none' && txt(arow('alpha_infused')) === 'INFUSED0g' && txt(arow('ore_seized')) === 'SEIZED5,200III', txt(arow('kills')));
-  check('…a family never read says so in its tag; one with nothing held says 0 OF m', ['raid', 'econ', 'war', 'gun', 'def', 'build'].map(k => k + ':' + fam(k).dataset.state).join() === 'raid:held,econ:held,war:unknown,gun:unknown,def:unknown,build:unknown' && acol(1).querySelector('.sx-dossier-family').dataset.family === 'raid'
+  check('…a family never read says so in its tag; one with nothing held says 0 OF m', ['raid', 'econ', 'war', 'gun', 'def', 'build'].map(k => k + ':' + fam(k).dataset.state).join() === 'raid:held,econ:held,war:unknown,gun:unknown,def:unknown,build:unknown' && P().querySelector('.sx-dossier-fams .sx-dossier-family').dataset.family === 'raid'
     && tag(fam('war')) === 'DESTRUCTION · NOT RECORDED' && tag(fam('raid')) === 'RAIDING II · 3 OF 3' && tag(fam('econ')) === 'INDUSTRY I · 2 OF 4'
     && arows(fam('gun')).map(x => txt(x)).join() === 'DEALT—,SHOTS—,SMART—,BALLISTIC—' && [...fam('gun').querySelectorAll('.sx-dossier-ambit')].map(x => txt(x) + ':' + x.dataset.state).join() === '—:unknown,—:unknown,—:unknown,—:unknown', ['raid', 'econ', 'war', 'gun', 'def', 'build'].map(k => tag(fam(k))).join(' | '));
   check('…FEATS never read say so; LOSSES: nothing lost that was recorded, so no box', tag(sec(w, 'FEATS')) === 'FEATS · NOT RECORDED' && arows(sec(w, 'FEATS')).every(x => /—$/.test(txt(x)) && x.dataset.state === 'unknown') && !sec(w, 'LOSSES'), tag(sec(w, 'FEATS')));
@@ -270,7 +269,7 @@ p = await open(w, '#lab/dossier/1-4410/awards');
 p = await open(w, '#lab/dossier/1-707/awards');
 {
   const order = [...P().querySelectorAll('.sx-dossier-family:not([data-family="feat"])')].map(b => b.dataset.family);
-  check('an industrial player (10 of 33): Industry leads the left column; the families with nothing held are boxes of quiet rows', acol(1).querySelector('.sx-dossier-family').dataset.family === 'econ' && order.slice().sort().join() === 'build,def,econ,gun,raid,war'
+  check('an industrial player (10 of 33): Industry comes first; the families with nothing held are boxes of quiet rows', P().querySelector('.sx-dossier-fams').querySelector('.sx-dossier-family').dataset.family === 'econ' && order.slice().sort().join() === 'build,def,econ,gun,raid,war'
     && arows(fam('econ')).map(x => txt(x)).join() === 'REFINED135gIII,DRAINED27IV,EXTRACTED136I,INFUSED0g' && tag(fam('raid')) === 'RAIDING · 0 OF 3' && fam('raid').dataset.state === 'none' && arows(fam('raid')).map(x => txt(x)).join() === 'WON0,LAUNCHED0,SEIZED0'
     && P().querySelectorAll('a.sx-dossier-award[data-state="earned"], a.sx-dossier-award[data-state="max"]').length === 9 && chosen().dataset.key === 'planets_drained', arows(fam('econ')).map(x => txt(x)).join() + ' / ' + tag(fam('raid')));
   check('…a zero is never large: no display face in any family box', !P().querySelector('.sx-dossier-family .sui-text-display'));

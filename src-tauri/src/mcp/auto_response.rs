@@ -710,7 +710,10 @@ async fn handle_alarm(
         });
 
     let from_shots = attack.as_ref().and_then(|a| a.attacker_player_id.clone());
-    let raider_fleet = raiding_fleet(client, &alarm.planet_id, from_shots.as_deref(), alarm.is_raid).await.unwrap_or(None);
+    let visitors = raiding_fleet(client, &alarm.planet_id, from_shots.as_deref(), alarm.is_raid).await;
+    // Looked, and nobody hostile is here: the raid ended between the alarm and now.
+    let gone = alarm.is_raid && matches!(visitors, Ok(None));
+    let raider_fleet = visitors.unwrap_or(None);
     let attacker_player = from_shots.or_else(|| raider_fleet.as_ref().and_then(|f| f.owner.clone()));
 
     // ── 2. Record the grudge, whatever we decide to do about it. ──
@@ -870,6 +873,11 @@ async fn handle_alarm(
         ),
     };
     let Some(fire_target) = fire_target else {
+        // Nothing left to answer is not a shot missed: say nothing. The watch
+        // stands down on its own next look.
+        if gone {
+            return Ok(false);
+        }
         run.blocked("attacker not identifiable yet (no attack record, no visiting fleet)");
         alert(app, alarm, "attacker not yet identifiable — no shot taken");
         return Ok(false);

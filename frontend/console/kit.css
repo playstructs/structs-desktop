@@ -516,6 +516,9 @@ a.bx.sx-row:hover { background: var(--surface-default); }
 /* A planet's row keeps its door on the line: the name gives way. */
 .sx-dossier-sec .ln:has(> .sx-place) { flex-wrap: nowrap; }
 .sx-dossier-tag { max-width: 100%; box-sizing: border-box; white-space: normal; }
+/* The families: as many columns as a row can be read in, the boxes shared between them. */
+.sx-dossier-fams { columns: 210px auto; column-gap: var(--spacing-md); min-width: 0; }
+.sx-dossier-fams > * { break-inside: avoid; margin-bottom: var(--spacing-md); }
 /* A row that holds a figure in the display face: what it is at the left, the figure at the right. */
 .sx-dossier-reading { gap: var(--spacing-sm); }
 .sx-dossier-reading > .col { min-width: 0; }
@@ -972,3 +975,38 @@ select.ar-lead { max-width: 100%; min-width: 0; }
 /* A gram unit in the ticket is the size of its figure (8 px everywhere read Mg and mg one pixel apart). */
 .sx-ticket .sui-unit.sx-g, .ms-send-unit .sui-unit.sx-g { font-size: 1em; }
 /* (The Messages window has a design system of its own: tel.css, Structs.Tel.) */
+
+/* ── The kit's own rows in a room, in the voice of the newer rooms ──────────────────────────────────────────────
+   What a figure is called (a row's label, a tile's, a column's heading) is small print in sentence case; the figure
+   keeps the label face. A sentence in a table reads as one. The words themselves are untouched: only how they are set. */
+#sx-main .sx-kv > .sui-text-hint:first-child, #sx-main .bx.sx-stat > .sui-text-hint:first-child, #sx-main .t thead th {
+  font-family: 'DirectiveZero', sans-serif; font-weight: 500; line-height: 12px; text-transform: lowercase; color: var(--text-hint);
+}
+#sx-main .sx-kv > .sui-text-hint:first-child::first-letter, #sx-main .bx.sx-stat > .sui-text-hint:first-child::first-letter, #sx-main .t thead th::first-letter { text-transform: uppercase; }
+#sx-main .bx.sx-stat > .sui-text-hint:first-child { display: block; }
+#sx-main .sx-kv { min-height: 20px; border-bottom: 1px solid var(--border-subtle); }
+#sx-main .sx-kv:last-child { border-bottom: 0; }
+#sx-main .t td .sx-whole { font-family: 'DirectiveZero', sans-serif; font-weight: 500; line-height: 12px; text-transform: none; }
+#sx-main .t tbody td, #sx-main .t tbody th { height: 24px; }
+/* A choice among a few: the same box as the newer rooms' switches. */
+#sx-main .sx-chip > * { padding: var(--spacing-xs) var(--spacing-md); border: 1px solid var(--border-subtle); box-shadow: none; background: transparent; color: var(--text-hint); font-family: 'DirectiveZero', sans-serif; font-weight: 500; line-height: 12px; height: auto; }
+#sx-main .sx-chip:hover > * { border-color: var(--border-strong); }
+#sx-main .sx-chip[aria-current="true"] > * { border-color: var(--accent-primary); background: var(--surface-player-highlight); color: var(--text-body); }
+/* A list of names with a word at the end: ruled lines, not a box each. */
+#sx-main .sx-sec > .sui-data-card-body > .bx.sx-row { border: 0; border-bottom: 1px solid var(--border-subtle); min-height: 28px; padding: 0 var(--spacing-xs); }
+#sx-main .sx-sec > .sui-data-card-body > .bx.sx-row:last-child { border-bottom: 0; }
+/* Readings side by side: the figure is what is read, so it is the large one. */
+#sx-main .sx-kvs > .col > .sui-text-hint:first-child { font-family: 'DirectiveZero', sans-serif; font-weight: 500; line-height: 12px; text-transform: lowercase; order: 2; }
+#sx-main .sx-kvs > .col > .sui-text-hint:first-child::first-letter { text-transform: uppercase; }
+#sx-main .sx-kvs { row-gap: var(--spacing-lg); }
+/* A portrait layer in a small window: the stepper's keys are as tall as its line, so all five stand in the box. */
+html[data-frame="lap"] .ln[data-layer] > :first-child { width: 96px; }
+html[data-frame="lap"] #sx-root .ln[data-layer] .sui-input-stepper > .sui-screen-btn { width: 28px; height: 28px; min-width: 0; padding: 0; justify-content: center; }
+html[data-frame="lap"] #sx-root .ln[data-layer] .sui-input-stepper > input { width: 40px; height: 28px; min-width: 0; box-sizing: border-box; padding: 0; }
+/* A hull's row in a small window: what it did in all is in the box beside it. */
+html[data-frame="lap"] .sx-dossier-hulls .t :is(th, td):nth-child(n + 5) { display: none; }
+html[data-frame="lap"] .sx-dossier-hulls .t .sx-award-bar { display: none; }
+html[data-frame="lap"] .sx-dossier-hulls .t :is(th, td) { width: auto !important; }
+html[data-frame="lap"] .sx-dossier-hulls .t .sx-award-hull { max-width: 128px; }
+html[data-frame="lap"] .sx-dossier-hulls .t .sx-award-hull > :last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+html[data-frame="lap"] .sx-dossier-hulls .t :is(th, td) { padding-inline: var(--spacing-xs); }

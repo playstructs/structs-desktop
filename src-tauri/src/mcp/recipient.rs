@@ -115,10 +115,12 @@ async fn guild_by_id(id: &str, via: &str, address: Option<&str>) -> Option<Value
     Some(guild_hit(id, name, tag, via, address))
 }
 
-/// Every owner id this app knows: the galaxy directory, the roster, the guilds.
+/// Every owner id this app knows: the galaxy directory, the roster, every
+/// player the chain listed at the last full read, the guilds.
 async fn known_owners() -> Vec<String> {
     let mut out: Vec<String> = crate::matrix::directory::all().into_iter().map(|(id, _)| id).collect();
     out.extend(crate::mcp::roster_cache::all_rows().into_iter().map(|r| r.player_id));
+    out.extend(crate::mcp::perception::with_snapshot(|s| s.players.keys().cloned().collect::<Vec<_>>()).unwrap_or_default());
     if let Ok(gs) = crate::guild_directory::guild_listings().await {
         out.extend(gs.into_iter().map(|g| g.id));
     }

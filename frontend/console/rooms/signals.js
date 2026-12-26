@@ -13,9 +13,11 @@
   const OBJ = /^\d{1,2}-\d{1,9}$/, PLAYER = /^1-\d{1,9}$/, PLANET = /^2-\d{1,9}$/, ADDRESS = /^structs1[0-9a-z]{20,}$/;
 
   /* ── Signals in words ── */
-  const KINDS = [['raid', 'RAIDS', 'raid'], ['ore', 'ORE', 'mine'], ['build', 'BUILDS', 'deploy'], ['fleet', 'FLEETS', 'fleet-tile'], ['power', 'POWER', 'transfers'], ['moved', 'SENT', 'outgoing']];
-  const KIND = c => (/^(raid_status|block_raid_start|struct_attack|seized|forfeited|shield_change|struct_defense_add|struct_defense_remove|struct_health)$/.test(c) ? 'raid' : /ore_mine|ore_refine|^mined$|^refined$|^ore$/.test(c) ? 'ore' : /build_start|^struct_status$/.test(c) ? 'build' : /^fleet/.test(c) ? 'fleet'
+  const KINDS = [['raid', 'COMBAT', 'raid'], ['ore', 'ORE', 'mine'], ['build', 'STRUCTS', 'deploy'], ['fleet', 'FLEETS', 'fleet-tile'], ['power', 'POWER', 'transfers'], ['moved', 'SENT', 'outgoing']];
+  const KIND = c => (/^(raid_status|block_raid_start|struct_attack|seized|forfeited|struct_health)$/.test(c) ? 'raid' : /ore_mine|ore_refine|^mined$|^refined$|^ore$/.test(c) ? 'ore' : /build_start|^(struct_status|struct_defense_add|struct_defense_remove|shield_change)$/.test(c) ? 'build' : /^fleet/.test(c) ? 'fleet'
     : /^(structsLoad|load|capacity|connectionCapacity|connectionCount|power|fuel|infused|defused)$/.test(c) ? 'power' : /^(sent|received|minted|burned|migrated)$/.test(c) ? 'moved' : 'other');
+  /* Health that went up is a struct finished or mended; only health lost is combat. */
+  const grew = f => f.category === 'struct_health' && num((f.detail || {}).health) !== null && !none((f.detail || {}).health_old) && Number(f.detail.health) > Number(f.detail.health_old);
   /* Which of the signals of one act says what it was: the lower, the more it says. */
   const RANK = ['raid_status', 'block_raid_start', 'seized', 'forfeited', 'struct_attack', 'struct_health', 'mined', 'refined', 'fleet_arrive', 'fleet_depart', 'sent', 'received', 'minted', 'burned', 'infused', 'defused', 'struct_block_ore_mine_start', 'struct_block_ore_refine_start', 'struct_block_build_start', 'shield_change', 'struct_defense_add', 'struct_defense_remove', 'struct_status', 'ore', 'fuel', 'capacity', 'connectionCapacity', 'connectionCount', 'load', 'structsLoad', 'power', 'player_consensus', 'lastAction'];
   const rank = f => { const i = RANK.indexOf(f.category); return i < 0 ? 29.5 : i; };
@@ -50,7 +52,7 @@
     if (c === 'struct_attack') { const s = Array.isArray(d.eventAttackShotDetail) ? d.eventAttackShotDetail : [], k = s.filter(z => z && z.targetDestroyed).length; return (s.length ? many(s.length, 'shot') : 'Shots') + ' fired' + (k ? ', ' + many(k, 'struct') + ' destroyed' : '') + at_; }
     if (/ore_mine_start$/.test(c)) return (Number(d.block) ? 'Mining started' : 'Mining ended') + at_; if (/ore_refine_start$/.test(c)) return (Number(d.block) ? 'Refining started' : 'Refining ended') + at_;
     if (/build_start$/.test(c)) return (Number(d.block) ? 'Build started' : 'Build over') + at_;
-    if (c === 'struct_status') return hull(f) + ' ' + STATE(d.status) + at_; if (c === 'struct_health') return hull(f) + ' health ' + n0(d.health) + (none(d.health_old) ? '' : ', was ' + n0(d.health_old)) + at_;
+    if (c === 'struct_status') return hull(f) + ' ' + STATE(d.status) + at_; if (c === 'struct_health') return grew(f) && Number(d.health_old) === 0 ? hull(f) + ' finished' + at_ : hull(f) + ' health ' + n0(d.health) + (none(d.health_old) ? '' : ', was ' + n0(d.health_old)) + at_;
     if (c === 'fleet_depart') return PLANET.test(d.destination || '') ? 'Fleet left for ' + place(d.destination) : 'Fleet left' + at_; if (c === 'fleet_arrive') return 'Fleet arrived' + at_;
     if (c === 'shield_change') return 'Shield ' + n0(d.planetary_shield) + (none(d.planetary_shield_old) ? '' : ', was ' + n0(d.planetary_shield_old)) + at_;
     if (c === 'struct_defense_add') return hull(f) + ' guards another' + at_; if (c === 'struct_defense_remove') return hull(f) + ' stops guarding' + at_;
@@ -72,7 +74,7 @@
       if (a && Math.abs(a.t - t) < 1200 && !(rank(f) < 6 && rank(a.lead) < 6 && f.category === a.lead.category)) { a.all.push(f); if (rank(f) < rank(a.lead)) a.lead = f; continue; }
       const n = { id: key + '@' + t, t, who: p, lead: f, all: [f] }; open.set(key, n); out.push(n);
     }
-    for (const a of out) { a.kind = KIND(a.lead.category); a.planet = planet(a.lead) || a.all.map(planet).find(Boolean) || null; a.block = a.all.map(f => num((f.detail || {}).block_height)).find(v => v) || null; a.mine = !!(a.who && P.own(a.who)) || touches(a); }
+    for (const a of out) { a.kind = grew(a.lead) ? 'build' : KIND(a.lead.category); a.planet = planet(a.lead) || a.all.map(planet).find(Boolean) || null; a.block = a.all.map(f => num((f.detail || {}).block_height)).find(v => v) || null; a.mine = !!(a.who && P.own(a.who)) || touches(a); }
     return out.filter(a => a.lead.category !== 'block');
   }
   window.StreamWords = { says, fold, learn };

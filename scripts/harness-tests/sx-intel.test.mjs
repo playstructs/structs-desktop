@@ -19,7 +19,7 @@ check('overview reads the snapshot once', calls(w, 'mcp_game_stats_snapshot').le
 check('overview shows the galaxy readings', /ACTS PER BLOCK12NOW/.test(text(w)) && /ACTIVE TODAY456PLAYERS/.test(text(w)) && /ACTIVE THIS HOUR61PLAYERS/.test(text(w)) && /RAIDS7LIVE/.test(text(w)) && /STRUCTS DESTROYED TODAY1,912/.test(text(w)), text(w));
 check('power is drawn in watts from milliwatts', /POWER DRAWN33\.0KW/.test(text(w)), text(w));
 check('a contest chip shows while a contest runs', /BESTBLITZ/.test(text(w)));
-check('the overview fills the room: nine charts, the week ones from the snapshot', d.querySelectorAll('#workspace .sx-sec').length === 9 && /ACTIVE TODAY456PLAYERS/.test(text(w)) && /STORED ORE · 7 DAYS87\.9KAT RISK/.test(text(w)) && /COMBAT \/ BLOCK3NOW/.test(text(w)), text(w));
+check('the overview fills the room: nine charts, the week ones from the snapshot', d.querySelectorAll('#workspace .sx-sec').length === 9 && /ACTIVE TODAY456PLAYERS/.test(text(w)) && /STORED ORE · 7 DAYS87\.94kgAT RISK/.test(text(w)) && /COMBAT \/ BLOCK3NOW/.test(text(w)), text(w));
 check('a fresh reading says when, quietly, the one way time is written', /READ \d+ S AGO/.test(text(w)), text(w));
 w.__EMIT__('game-stats-update', { tier: 'block', height: 2612441, point: Object.assign({}, w.__FIX__.mcp_game_stats_snapshot.series[0], { height: 2612441, chain_tx: 31 }) });
 await settle(w, 1200);
@@ -48,13 +48,13 @@ await go(w, '#lab/stats/galaxy');
 check('galaxy counts', /PLAYERS5,078/.test(text(w)) && /GUILDS41/.test(text(w)) && /FLEETS3,790212 AWAY/.test(text(w)) && /DESTROYED1,912STRUCTS · TODAY/.test(text(w)), text(w));
 check('ours against the chain', /OURS \/ BLOCK325%/.test(text(w)), text(w));
 await go(w, '#lab/stats/economy');
-check('economy readings: a short number with its unit on the line under it', /ORE IN GROUND1\.2MORE/.test(text(w)) && /STORED ORE88\.0KORE · AT RISK/.test(text(w)) && /ALPHA IN REACTORS4\.10MgGALAXY/.test(text(w)) && /GRID41\.0KW · DRAWN 33\.0KW/.test(text(w)), text(w));
+check('economy readings: a short number with its unit on the line under it', /ORE IN GROUND1\.20MgTO MINE/.test(text(w)) && /STORED ORE88kgAT RISK/.test(text(w)) && /ALPHA IN REACTORS4\.10MgGALAXY/.test(text(w)) && /GRID41\.0KW · DRAWN 33\.0KW/.test(text(w)), text(w));
 {
   const tiles = [...d.querySelectorAll('.sx-stat')].map(b => b.querySelector('.sui-text-display').textContent);
   check('the economy tiles sit four across the whole room, outside the side column', tiles.length === 4 && d.querySelector('.sx-stat').parentElement.parentElement.querySelectorAll('.sx-sec').length > 2 && !d.querySelector('.sx-stat').closest('.sx-grid').parentElement.closest('.sx-grid'));
   const real = await open('#lab/stats/economy', { mcp_game_stats_snapshot: Object.assign({}, w.__FIX__.mcp_game_stats_snapshot, { totals: Object.assign({}, w.__FIX__.mcp_game_stats_snapshot.totals, { ground_ore: 17219, stored_ore: 90554, total_alpha: 22664000000, player_capacity: 187465397017, structs_draw: 40150375000 }) }) });
   const shown = [...real.document.querySelectorAll('.sx-stat')].map(b => b.querySelector('.sui-text-display').textContent);
-  check('live-sized figures stay short so no tile clips (Alpha in grams: two decimals, its unit in small type)', shown.join('|') === '17.2K|90.6K|22.66kg|187' && /GRID187MW · DRAWN 40\.2MW/.test(text(real)) && !real.document.querySelector('.sx-stat-long'), shown.join('|'));
+  check('live-sized figures stay short so no tile clips (Alpha in grams: two decimals, its unit in small type)', shown.join('|') === '17.21kg|90.55kg|22.66kg|187' && /GRID187MW · DRAWN 40\.2MW/.test(text(real)) && !real.document.querySelector('.sx-stat-long'), shown.join('|'));
 }
 check('ore and raid pressure', /WITH ORE4,100PLANETS6,120/.test(text(w)) && /FLEETS AWAY212/.test(text(w)));
 check('live raids are listed, finished ones are not', /RAIDS NOW · 1/.test(text(w)) && /2-88121-881-194INITIATED/.test(text(w)) && !/2-4410/.test(text(w)), text(w));
@@ -168,7 +168,7 @@ check('older pages by time', calls(w, 'mcp_feed_lines').pop().args.until_ms === 
   const h = await open('#lab/history', { mcp_feed_lines: serve });
   const rowsOf = () => [...h.document.querySelectorAll('#workspace tbody tr')].map(r => r.textContent);
   let t = text(h);
-  check('W-04: forty-five sweeps are one row with their count and when the last was', rowsOf().filter(r => /SWEPT/i.test(r)).length === 1 && /LAST (?:[A-Z]{3} \d+ )?\d\d:\d\dSWEEPSWEPT 25g FROM 25 PLAYERS TO YOU · 587 STILL OVER THRESHOLD×45/i.test(t), t);
+  check('W-04: forty-five sweeps are one row with their count and when the last was', rowsOf().filter(r => /SWEPT/i.test(r)).length === 1 && /WHERE(?:[A-Z]{3} \d+ )?\d\d:\d\dSWEEPSWEPT 25g FROM 25 PLAYERS TO YOU · 587 STILL OVER THRESHOLD×45/i.test(t), t);
   check('W-04: the fold shows the Alpha its lines moved, summed, by K.alpha, and over how many lines', /×451\.14kgIN 45SWEEPSHOW 45/.test(t) && !/PLAYER\(S\)/i.test(t), t);
   check('M1: a raid of ours names whose planet it was', /RAID ON TRENDY · KORRIN II LANDED · 273 ORE TAKEN/i.test(t) && /TRENDY · KORRIN II2-8840AFTER ACTION/i.test(t) && [...h.document.querySelectorAll('#workspace [title]')].some(n => /2-8840/.test(n.title)), t);
   check('W-04: an alert printed twice in a second is one line, and the same alert hours apart folds', rowsOf().filter(r => /POWER UTILIZATION/i.test(r)).length === 1 && /SYSTEMALERT · POWER UTILIZATION CROSSED 80% — NOW AT 84% \(141\.01MW\/166\.95MW\)×2/i.test(t) && !/REGISTRY/i.test(t), t);

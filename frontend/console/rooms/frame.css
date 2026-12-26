@@ -206,7 +206,7 @@ html[data-tall="short"] .cm-belt { display: none; }
 
 html[data-frame="lap"] .cm-first { padding: var(--spacing-sm) var(--spacing-md); }
 html[data-frame="full"] .wr-say .cm-why { -webkit-line-clamp: 3; }
-html[data-frame="lap"] .cm-why { font-size: 8px; line-height: 14px; display: block; white-space: nowrap; text-overflow: ellipsis; }
+html[data-frame="lap"] .cm-why { font-size: 8px; line-height: 12px; }
 html[data-frame="lap"] .cm-first > .fr-btn { height: 26px; }
 html[data-frame="lap"] .cm-row { padding: 0 var(--spacing-sm); }
 html[data-frame="lap"] .cm-calm > .cm-big { font-size: 16px; line-height: 24px; }
@@ -221,6 +221,7 @@ html[data-slim="1"] .cm-art { display: none; }
 .cm .wr-list { display: flex; flex-direction: column; }
 .wr-nav { flex: none; display: flex; height: 28px; border-bottom: 1px solid var(--border-strong); }
 .wr-f { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; gap: var(--spacing-sm); padding: 0 var(--spacing-sm); color: var(--text-body); text-decoration: none; white-space: nowrap; }
+#sx-root select.wr-least { flex: none; align-self: center; width: auto; max-width: 150px; height: 24px; min-height: 0; padding-block: 0; }
 .wr-f:hover { background: var(--surface-player-highlight); }
 .wr-f.wr-on { background: var(--surface-player-highlight); box-shadow: inset 0 -2px 0 var(--accent-primary); }
 .wr-heads { flex: none; display: flex; align-items: center; height: 22px; padding: 0 var(--spacing-md) 0 48px; border-bottom: 1px solid var(--border-subtle); }
@@ -1318,11 +1319,15 @@ html[data-frame="lap"] .gl-acts .sui-result-row-left-section > .sui-text-label {
 .sy-sig5 .sy-axis { padding: 2px calc(var(--spacing-md) * 2 + 48px) 2px calc(var(--spacing-md) * 3 + 88px); }
 .sy-two { flex: 1 1 0; }
 .sy-two > .sy-one { flex: 0 0 38%; }
-#sx-root .sy-sig { flex: none; display: grid; grid-template-columns: 56px minmax(0, 1.1fr) minmax(0, 1fr) auto; align-items: center; gap: var(--spacing-md); min-height: 28px; padding: 0 var(--spacing-md); border-bottom: 1px solid var(--border-subtle); color: var(--text-body); text-decoration: none; text-align: start; }
+#sx-root .sy-sig { flex: none; display: flex; align-items: center; gap: var(--spacing-md); min-height: 28px; padding: 0 var(--spacing-md); border-bottom: 1px solid var(--border-subtle); color: var(--text-body); text-decoration: none; text-align: start; }
 #sx-root .sy-act { flex: none; display: grid; grid-template-columns: 40px 16px 24px minmax(0, 140px) minmax(0, 1fr); align-items: center; gap: var(--spacing-md); min-height: 32px; padding: 0 var(--spacing-md); border-bottom: 1px solid var(--border-subtle); color: var(--text-body); text-decoration: none; text-align: start; }
 #sx-root .sy .jb-body > .sy-ohd, .sy-ohd { flex: none; display: flex; align-items: center; gap: var(--spacing-md); padding: var(--spacing-md); border-bottom: 1px solid var(--border-subtle); }
 .sy-what { overflow-wrap: break-word; }
-#sx-root .sy-sig > :nth-child(3), #sx-root .sy-fault > .fr-words { text-align: start; }
+#sx-root .sy-fault > .fr-words { text-align: start; }
+/* What was signed is read whole; what it was for takes the rest of the line. */
+.sy-sig > :nth-child(1) { flex: 0 0 44px; }
+.sy-sig > :nth-child(2) { flex: 0 1 auto; max-width: 60%; }
+#sx-root .sy-sig > :nth-child(3) { flex: 1 1 0; min-width: 0; text-align: end; }
 .sy-ohd > .fr-words { flex: 1 1 auto; }
 .sy .eg-mainc > .sui-screen:only-child { flex: 1; }
 .sy .sy-devs ~ .eg-mainc > .sui-screen { flex: 1; }
@@ -1385,7 +1390,7 @@ html[data-frame="lap"] #sx-root .sy-er { grid-template-columns: minmax(0, 1fr) 3
 /* A short window: the lanes keep under half of it and scroll; the parts of the engine keep to one line each. */
 html[data-tall="short"] #sx-root .sy-lane, html[data-tall="mid"] #sx-root .sy-lane { height: 18px; }
 html[data-tall="short"] .sy-lanes:not(.sy-sig5) > .sy-lbox { display: grid; grid-template-columns: 1fr 1fr; }
-html[data-tall="short"] #sx-root .sy-lanes:not(.sy-sig5) .sy-lane { grid-template-columns: 16px 84px minmax(0, 1fr) 40px; }
+html[data-tall="short"] #sx-root .sy-lanes:not(.sy-sig5) .sy-lane { grid-template-columns: 16px 116px minmax(0, 1fr) 40px; }
 html[data-tall="short"] .sy-lanes:not(.sy-sig5) .sy-lane > :nth-child(5), html[data-tall="short"] .sy-lanes:not(.sy-sig5) .sy-line, html[data-tall="short"] .sy-lanes:not(.sy-sig5) > .sy-axis { display: none; }
 html[data-tall="short"] #sx-root .sy-menu .sy-dev { flex: 1 1 0; min-height: 0; padding-top: 0; padding-bottom: 0; }
 html[data-tall="short"] .sy-track { height: 12px; }
@@ -1533,6 +1538,7 @@ html[data-tall="short"] .sy .sy-what { font-size: 16px; line-height: 20px; }
 /* Trends */
 .mt-t { display: grid; grid-template-columns: minmax(120px, 1.2fr) minmax(60px, 1fr) 48px 64px; gap: var(--spacing-md); align-items: center; min-height: 40px; flex: 0 1 56px; box-sizing: border-box; padding: 2px var(--spacing-md); border: 1px solid transparent; border-bottom-color: var(--border-subtle); color: var(--text-body); text-align: start; }
 .mt-t > * { min-width: 0; }
+html[data-frame="lap"] .mt-t { grid-template-columns: minmax(150px, 2fr) minmax(40px, 1fr) 40px 56px; }
 .mt-t > :nth-child(n+3) { text-align: end; }
 .mt-spark { width: 100%; height: 20px; }
 .mt-spark polyline, .mt-line polyline { fill: none; stroke: var(--accent-primary); stroke-width: 2px; vector-effect: non-scaling-stroke; }
@@ -1578,7 +1584,9 @@ html[data-frame="lap"] .mt-here .fr-n { font-size: 8px; line-height: 14px; }
 html[data-tall="short"] .mt-grow > .mt-plot { min-height: 64px; }
 html[data-frame="lap"] .mt-grow > .mt-plot { flex-basis: 56px; min-height: 56px; }
 /* Metrics on a small window: the figures stay, the bars beside them go; at Projector size the changes go too. */
-html[data-frame="lap"] #fr-top .sui-screen-nav-items:has(> :nth-child(8)) { gap: 0; }
+html[data-frame="lap"] #fr-top .sui-screen-nav-items:has(> :nth-child(8)) { gap: 6px; }
+html[data-tall="short"] #fr-top .sui-screen-nav-items:has(> :nth-child(8)) { gap: 10px; }
+html[data-text="large"][data-frame="lap"] #fr-top .sui-screen-nav-items:has(> :nth-child(8)), html[data-text="xlarge"][data-frame="lap"] #fr-top .sui-screen-nav-items:has(> :nth-child(8)) { gap: 0; }
 html[data-tall="short"] #fr-top .sui-screen-nav-items:has(> :nth-child(8)) > .sui-screen-nav-item { font-family: 'DirectiveZero', sans-serif; padding-inline: 4px; }
 html[data-frame="lap"] .mt .mt-strip select.en-pick { padding-inline-end: 4px; }
 html[data-frame="lap"] .mt-r { grid-template-columns: minmax(104px, 1fr) 44px 40px 48px 92px 48px; flex-shrink: 0; }
@@ -1648,3 +1656,17 @@ html[data-frame="lap"] #sx-root .gl-two .gl-who > .sui-text-label { font-family:
 #sx-root #fr-now > .fr-words > .fr-s.el { white-space: normal; line-height: 10px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 html[data-tall="short"] .eg-tell { gap: 2px; }
 html[data-tall="short"] #sx-root .eg-step > * { line-height: 10px; }
+
+/* A price in a guild's token is long: in a narrow window it breaks onto a second line, and the list gives it room. */
+.eg-ask { white-space: normal; }
+html[data-frame="lap"] #sx-root .eg-who .eg-ask { font-size: 8px; line-height: 12px; }
+html[data-frame="lap"] .eg-tr { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1.35fr) minmax(0, .8fr) minmax(0, 1.35fr) minmax(0, .8fr); }
+html[data-frame="lap"] .eg-tr.eg-src { display: flex; }
+#sx-root .wr-say .wr-two, html[data-frame="lap"] .wr-say .cm-why { -webkit-line-clamp: 3; }
+html[data-frame="lap"] .mt .mt-strip select.en-pick { flex: 0 1 auto; }
+html[data-frame="lap"] .mt .mt-strip select.en-pick:last-of-type { flex: none; }
+/* What to act on is read whole: a need's reason, a station's name, and on Command the last thing that happened. */
+#sx-root .cm-row .fr-words > .fr-s.el, #sx-root .eg-st .eg-ol > .sui-text-label { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+#sx-root #fr-now > .fr-words:only-child > .sui-text-label { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+/* The wide frame's bar is narrower beside the named groups: its reason has a third line. */
+html[data-frame="full"] #sx-root #fr-now > .fr-words > .fr-s.el { -webkit-line-clamp: 3; }

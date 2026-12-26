@@ -159,7 +159,7 @@
       const grid = el('div', 'bh-set'), set = (words, ctl) => { const r = el('div', 'od-set'); r.append(face(words), K.sp(), ctl); grid.append(r); };
       for (const [c1, words] of CAPS) { if (ed) { const x = K.chk('', draft.capabilities[c1] === true, v => { draft.capabilities[c1] = v; redraw(); }); x.querySelector('input').setAttribute('aria-label', words); set(words, x); } else set(words, K.L(draft.capabilities[c1] ? 'YES' : 'NO', draft.capabilities[c1] ? 'accent' : 'hint')); }
       const step = (words, o, f, max, scale, unit) => { const v = Math.round((num(o[f]) || 0) * (scale || 1) * 100) / 100; set(words, ed ? K.step(v, words, x => { o[f] = x / (scale || 1); refresh(); }, 0, max) : K.L(n0(v) + (unit || ''))); };
-      if (!copy) { const W = weights() - (num(base.replication_weight) || 0) + weight, x = K.step(weight, 'Weight among new ones', v => { weight = v; refresh(); }, 0, 100); set('Weight among new ones' + (W ? ', ' + Math.round(weight / W * 100) + '%' : ''), x); }
+      if (!copy) { const W = weights() - (num(base.replication_weight) || 0) + weight, x = K.step(weight, 'Weight among new ones', v => { weight = v; refresh(); }, 0, 100); set('Weight, new ones' + (W ? ', ' + Math.round(weight / W * 100) + '%' : ''), x); }
       /* How it guards, and how like a person it plays: under one door where the window is short. */
       const all4 = document.documentElement.dataset.tall === 'full', shown = all4 || mem.fine, lm = draft.limits || {};
       if (!all4) { const y = door('wr-door bh-more-set', 'Guards and pauses', () => { mem.fine = !mem.fine; redraw(); }); y.setAttribute('aria-expanded', String(mem.fine)); y.append(K.L(mem.fine ? 'FEWER SETTINGS' : 'GUARDS AND PAUSES', 'accent')); grid.append(y); }

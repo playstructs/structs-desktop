@@ -1173,6 +1173,33 @@ pub fn read_conn() -> Result<Connection, String> {
     open_read()
 }
 
+/// The context a transaction was signed under, by its hash. `None` = this app
+/// did not sign it, or the ledger cannot be read. Blocking (one indexed row).
+pub fn context_of_tx(hash: &str) -> Option<String> {
+    context_of_tx_on(&read_conn().ok()?, hash)
+}
+
+fn context_of_tx_on(conn: &Connection, hash: &str) -> Option<String> {
+    conn.query_row(
+        "SELECT context FROM tx_attempts WHERE outcome='success' AND tx_hash=?1 COLLATE NOCASE ORDER BY id DESC LIMIT 1",
+        [hash],
+        |r| r.get(0),
+    )
+    .ok()
+}
+
+/// `(context, when)` of every transaction the chain took since `from`, oldest
+/// first. Blocking.
+pub fn landed_since(from: f64) -> Result<Vec<(String, f64)>, String> {
+    landed_since_on(&read_conn()?, from).map_err(|e| e.to_string())
+}
+
+fn landed_since_on(conn: &Connection, from: f64) -> Result<Vec<(String, f64)>, rusqlite::Error> {
+    conn.prepare("SELECT context, ts_ms FROM tx_attempts WHERE outcome='success' AND ts_ms>=?1 ORDER BY ts_ms")?
+        .query_map([from], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect()
+}
+
 /// A read-write connection to `state.db` beside the writer thread's (WAL
 /// lets both write; the busy timeout waits out the writer's batches). For
 /// the rollup, which writes rarely and in one transaction. Blocking.

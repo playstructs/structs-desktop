@@ -48,13 +48,17 @@
     const stations = () => { const o = g(); if (!o) return []; const fed = new Set((o.allocations || []).filter(a => a.source === me()).map(a => a.destination)); return (o.stations || []).filter(s => !s.closing && (s.ours || s.yours || fed.has(s.id) || s.id === data.over.v.home || s.id === mem.to)).sort((a, b) => (b.id === mem.to && !!mem.who) - (a.id === mem.to && !!mem.who) || (b.dark || 0) - (a.dark || 0) || (b.yours || 0) - (a.yours || 0) || (b.connections || 0) - (a.connections || 0)); };
     const target = () => { const o = g(); return o && ((mem.to && o.by.get(mem.to)) || stations()[0]) || null; };
     const givers = () => ((g() && g().sources) || []).filter(s => (safe(s) > 0 || (s.id === mem.from && s.spare_mw > 0)) && s.id !== (target() || {}).id), giver = () => givers().find(s => s.id === mem.from) || givers().find(s => s.id === me()) || givers()[0] || null;
-    const amount = () => { const s = giver(), t = target(), cap = s ? safe(s) : 0; if (mem.kind === 'automated') return s ? num(s.capacity_mw) || 0 : 0; if (mem.give !== null) return mem.give; const need = t && t.dark_need_mw && t.connections ? Math.ceil((t.dark_need_mw - (t.share_mw || 0)) * t.connections / 0.9 / 1000) * 1000 : 0; return Math.floor((need > 0 && need <= cap ? need : cap / 4) / 1000) * 1000; };
+    /* Its cap holds each player's share under what the dark ones need: no gift lights them. */
+    const held = t => !!t && (t.dark || 0) > 0 && 'dark_give_mw' in t && num(t.dark_give_mw) === null;
+    const amount = () => { const s = giver(), t = target(), cap = s ? safe(s) : 0; if (mem.kind === 'automated') return s ? num(s.capacity_mw) || 0 : 0; if (mem.give !== null) return mem.give; const need = t && 'dark_give_mw' in t ? Math.ceil((num(t.dark_give_mw) || 0) / 1000) * 1000 : t && t.dark_need_mw && t.connections ? Math.ceil((t.dark_need_mw - (t.share_mw || 0)) * t.connections / 0.9 / 1000) * 1000 : 0; return held(t) ? 0 : Math.floor((need > 0 && need <= cap ? need : cap / 4) / 1000) * 1000; };
     const sellers = () => ((g() && g().sources) || []).filter(s => s.kind === 'substation' && s.spare_mw > 0).sort((a, b) => b.spare_mw - a.spare_mw);
     const inGuild = () => !!(data.infusions.v && isId(data.infusions.v.guild_id, 0));
     const choice = () => { const ok = ['rent', 'infuse', 'ask', 'give', 'sell']; if (ok.includes(mem.opt)) return mem.opt; const short = (num(e().headroom_mw) || 0) < 0; return short ? ((have() || 0) >= 1 ? 'infuse' : inGuild() ? 'ask' : 'rent') : spare() > 0 ? 'give' : 'infuse'; };
     const set = q => { Object.assign(mem, q); sig.top = ''; paint(); };
     after(ctx, ['over', 'mine', 'energy', 'infusions', 'market', 'outlook'], () => { sig.top = ''; paint(); });
 
+    /* Your own offers: how many, and how many anybody can rent from. */
+    const offered = () => { const L = ((data.market.v && data.market.v.providers) || []).filter(p => (p.owner || {}).id === me()), n = L.filter(E.rentable).length; return !L.length ? '' : many(L.length, 'offer') + (n === L.length ? ' open' : n ? ', ' + n0(n) + ' open' : ', none open'); };
     function paintList() {
       const c = choice(), o = offers(), d = data.infusions.v, t = target(), rows = [];
       const row = (id, icon, name, big, sub, res, tone) => { const x = at(door('eg-ch' + (c === id ? ' wr-on' : ''), low(name) + ', ' + big + ', ' + sub, () => { set({ opt: id }); try { history.replaceState(history.state, '', '#energy/capacity/' + id); } catch (er) { /* the address stays */ } }), id), w = words(cut(K.L(name)), figure(el('span', 'cm-big'), big), cut(small(sub, 'hint'))); if (res) w.append(cut(small(res, tone))); x.setAttribute('aria-pressed', String(c === id)); x.append(pic(icon, lap() ? 32 : 48), w); rows.push(x); };
@@ -63,7 +67,7 @@
       row('infuse', 'reactor', 'INFUSE', d && a > 0 && num(adds) !== null ? '+' + mw(adds) : '—', d ? (a > 0 ? 'For ' + grams(a * 1e6) : 'No Alpha to spare') : data.infusions.err ? 'Not read' : 'Reading', d && have() !== null ? 'You have ' + grams(have() * 1e6) : '', 'hint');
       if (inGuild()) row('ask', 'guild', 'ASK YOUR GUILD', 'Free', (num(e().headroom_mw) || 0) < 0 ? 'You are ' + mw(-e().headroom_mw) + ' short' : 'An officer decides', '', 'hint');
       row('give', 'share', 'GIVE TO A STATION', mw(spare()), 'Yours to give', t && t.dark ? n0(t.dark) + ' dark on ' + low(title(t)) : '', 'warning');
-      const s = sellers(), sum = s.reduce((n, q) => n + q.spare_mw, 0); row('sell', 'more', 'SELL POWER', s.length ? mw(sum) : '—', s.length ? 'Left on ' + many(s.length, 'station') : 'No station of yours to sell from', data.energy.v && e().selling && e().selling.provider_id ? 'You have an offer open' : '', 'hint');
+      const s = sellers(), sum = s.reduce((n, q) => n + q.spare_mw, 0); row('sell', 'more', 'SELL POWER', s.length ? mw(sum) : '—', s.length ? 'Left on ' + many(s.length, 'station') : 'No station of yours to sell from', offered(), 'hint');
       swap(list, ...rows);
     }
 
@@ -138,7 +142,7 @@
       const draw = (q, busy, bad) => {
         p = q && q.ok === true ? q : null; const x = q && q.effect && q.effect.station, sp = safe(s), v = amount(), capped = x && x.capped && x.share_after_mw <= x.share_mw && !t.dark, lit = x && x.regaining ? num(x.regaining.count) || 0 : 0, room = x && num(t.hungriest_mw) ? Math.max(0, Math.floor(x.share_after_mw * Math.max(1, x.connections) / t.hungriest_mw) - (x.connections || 0)) : null;
         K.put(pics, flowPic({ art: pic('share', lap() ? 48 : 64), flow: v, now: sp, after: Math.max(0, sp - v), out: true, word: s.id === me() ? 'Your spare' : low(E.grid.sourceName(g(), s)) + ' can spare' }));
-        K.put(fs, facts([[x ? mw(x.share_after_mw) : '—', capped ? 'Each gets, its cap' : 'Each player gets', x && x.share_after_mw > x.share_mw ? 'primary' : capped ? 'warning' : ''], [x ? mw(x.share_mw) : mw(t.share_mw), 'Now'], lit ? [n0(lit), 'Back on: ' + names(x.regaining), 'primary'] : t.dark ? [n0(t.dark), 'Still dark', 'warning'] : room !== null ? ['+' + n0(room), 'More would fit'] : null, [n0(t.connections || 0), 'On it']]));
+        K.put(fs, facts([[x ? mw(x.share_after_mw) : '—', capped ? 'Each gets, its cap' : 'Each player gets', x && x.share_after_mw > x.share_mw ? 'primary' : capped ? 'warning' : ''], [x ? mw(x.share_mw) : mw(t.share_mw), 'Now'], lit ? [n0(lit), 'Back on: ' + names(x.regaining), 'primary'] : t.dark ? [n0(t.dark), held(t) ? 'Dark: its cap is too low' : 'Still dark', 'warning'] : room !== null ? ['+' + n0(room), 'More would fit'] : null, [n0(t.connections || 0), 'On it']]));
         const say = bad || (!(v > 0) ? 'Say how much power' : '') || (q && (q.problems || []).join('. ')) || (q && (q.warnings || []).map(z => G.said(g(), z)).join('. ')) || (capped ? 'It is at its cap: nobody there gets more' : '') || (q && q.effect && q.effect.grows ? 'Adds to ' + q.effect.grows.id : ''); K.put(note, say ? small(low(say), p && !(q.warnings || []).length && !capped ? 'hint' : p ? 'warning' : 'destructive') : null);
         go_.textContent = v > 0 ? 'GIVE ' + mw(v) : 'GIVE'; K.disable(go_, !p); void busy;
       };

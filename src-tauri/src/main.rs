@@ -626,6 +626,8 @@ fn main() {
             // so a clicked alert can open the Map Viewer on its target.
             notifications::bind_app(app.handle());
             notifications::request_permission();
+            // The hourly signature limits carry over a restart: read before any loop signs.
+            mcp::mandate::begin();
 
             // Hold an NSProcessInfo activity for the lifetime of the app to
             // prevent macOS App Nap from suspending the process when the

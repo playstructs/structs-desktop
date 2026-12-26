@@ -69,7 +69,7 @@ await open(w, '#lab/history/@1-2917/identity', 500);
   const layer = n => $(w, '#workspace [data-layer="' + n + '"]');
   check('A2 IDENTITY: the portrait by its five layers, each n OF the pieces there are, NOW beside NEW, SHUFFLE', ['head', 'neck', 'body', 'arms', 'background'].every(n => !!layer(n)) && /HEAD.*OF 87/.test(txt(layer('head'))) && layer('head').querySelector('input').value === '4'
     && /OF 6/.test(txt(layer('background'))) && /NOW/.test(txt($(w, '#workspace [data-sec="PORTRAIT"]'))) && /NEW/.test(txt($(w, '#workspace [data-sec="PORTRAIT"]'))) && /SHUFFLE/.test(txt($(w, '#workspace [data-sec="PORTRAIT"]'))));
-  check('A2 …nothing changed yet: SAVE and UNDO shut with the reason', act(w, 'SAVE').getAttribute('aria-disabled') === 'true' && /SAVE · NO CHANGES/.test(txt($(w, '#workspace .sx-dossier-acts'))));
+  check('A2 …nothing changed yet: SAVE and UNDO shut with the reason', act(w, 'SAVE').getAttribute('aria-disabled') === 'true' && /SAVE, UNDO · NO CHANGES/.test(txt($(w, '#workspace .sx-dossier-acts'))));
   [...layer('head').querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'More').click(); await settle(w, 100);
   check('A2 …a layer stepped says CHANGED, and SAVE counts it', /CHANGED/.test(txt(layer('head'))) && !!act(w, 'SAVE · 1 CHANGE') && !act(w, 'SAVE · 1 CHANGE').hasAttribute('aria-disabled'));
   await press(w, act(w, 'SAVE · 1 CHANGE'), 400);

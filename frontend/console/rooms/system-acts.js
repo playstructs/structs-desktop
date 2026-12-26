@@ -421,7 +421,7 @@
       const right = K.stack(
         K.sec('ALL SOUND', sw(ctx, 'MUTE', c.muted === true, v => ctx.S.soundMix({ muted: v })), tens('MASTER', c.master_volume * 100, 200, n => mix({ master_volume: n / 100 })),
           tens('MUSIC', c.music_volume * 100, 200, n => mix({ music_volume: n / 100 })), tens('EFFECTS', c.sfx_volume * 100, 200, n => mix({ sfx_volume: n / 100 }))),
-        K.sec('SOUND PACKS', K.tight(K.link('BRING IN A PACK', pack('import'))), K.tight(K.link('SAVE MY PACK', pack('export'))), K.tight(K.link('SHOW THE FILES', () => ctx.S.revealSoundConfig().catch(e => { if (ctx.alive()) fill(note, K.alert(words(e), 'destructive')); })))), note);
+        K.sec('SOUND PACKS', K.tight(K.link('BRING IN A PACK', pack('import')), K.link('SAVE MY PACK', pack('export')), K.link('SHOW THE FILES', () => ctx.S.revealSoundConfig().catch(e => { if (ctx.alive()) fill(note, K.alert(words(e), 'destructive')); })))), note);
       return K.grid('210px minmax(0, 1fr)', right, left);
     }, 'READING SOUND');
   }

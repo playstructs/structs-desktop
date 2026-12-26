@@ -39,6 +39,10 @@
   const HITS = new Map();
   const T = { rows: null, by: new Map(), counts: {}, at: 0, err: null, order: [], ranked: false, filter: 'all', sort: 'best', off: 0, sel: null, own: false, pick: null, best: 3, going: new Map(), sent: new Map(), looking: false, turn: 0 };
   const FILTERS = [['all', 'ALL', () => true], ['open', 'OPEN', r => r.window && r.window.open], ['rivals', 'RIVALS', r => r.standing === 'rival'], ['picked', 'ORDER', r => r.gate && r.gate.picked]];
+  /* The least ore worth looking at: kept on this machine, 0 for any. */
+  const LEAST = [0, 5, 10, 25, 50, 100], leastKey = 'structs.war.least_ore';
+  let least = 0; try { least = LEAST.includes(Number(localStorage.getItem(leastKey))) ? Number(localStorage.getItem(leastKey)) : 0; } catch (e) { /* any */ }
+  const enoughOre = r => !least || (oreOf(r) || 0) >= least;
   /* What is being signed (`going`) and what has left (`sent`), by planet and for the whole room: whatever the list or the
      pick does meanwhile, no planet and no raider goes out twice. A raid that left is let go once it was seen and is over,
      or after ten minutes unseen. */
@@ -63,7 +67,7 @@
   const top = planet => { const o = Odds.of(planet); return o && o.all && o.all.length ? o.all[0] : null; };
   const oreOf = r => { const o = Odds.of(r.planet), v = o && o.side ? num(o.side.stored_ore) : null; return v === null ? num(r.stored_ore) : v; };
   function ranking() {
-    const f = FILTERS.find(x => x[0] === T.filter)[2], rows = (T.rows || []).filter(f), best = r => top(r.planet), k = {
+    const f = FILTERS.find(x => x[0] === T.filter)[2], rows = (T.rows || []).filter(r => f(r) && enoughOre(r)), best = r => top(r.planet), k = {
       best: r => { if (T.going.has(r.planet) || T.sent.has(r.planet) || there(r.planet)) return -2; if (taken(r.planet)) return -1.5; const b = best(r); if (b && b.odds < Odds.FLOOR) return -1.2 + .1 * b.odds; const w = Odds.worth(oreOf(r), b); return w === null ? -1 / (1 + (oreOf(r) || 0)) : w; },
       ore: r => oreOf(r) || 0, odds: r => (best(r) ? best(r).odds : -1), time: r => (best(r) && best(r).secs !== null ? -best(r).secs : -1e9) }[T.sort];
     return rows.map(r => [k(r), r]).sort((a, b) => b[0] - a[0] || (oreOf(b[1]) || 0) - (oreOf(a[1]) || 0) || (a[1].planet < b[1].planet ? -1 : 1)).map(x => x[1].planet);
@@ -154,8 +158,14 @@
       const d = window.ConsoleDepot.openTo(), n = d.reduce((k, x) => k + x.exposed_, 0); loose.hidden = !d.length; if (!d.length) return;
       const w = face(d[0].name_, null, 'fr-n'); w.classList.add('el'); const b = el('span', 'fr-words'); b.append(w, face(n0(n) + (n === 1 ? ' ship' : ' ships') + ' in its depot could be destroyed' + (d.length > 1 ? ', and ' + (d.length - 1) + ' more depots' : ''), 'destructive')); loose.replaceChildren(K.ic('wreckage', 'md', 'accent-destructive'), b, K.ic('chevron-right'));
     });
+    /* The least ore worth looking at, beside the pages. */
+    function leastOre() {
+      const pick = el('select', 'sui-text-label en-pick wr-least'); pick.setAttribute('aria-label', 'Least ore'); for (const n of LEAST) { const o = el('option', null, n ? K.up(ore(n)) + ' ORE UP' : 'ANY ORE'); o.value = String(n); pick.append(o); } pick.value = String(least);
+      pick.addEventListener('change', () => { least = Number(pick.value) || 0; try { localStorage.setItem(leastKey, String(least)); } catch (e) { /* for now only */ } T.off = 0; settle(true); if (!T.order.includes(T.sel)) choose(T.order[0]); all(); }); return pick;
+    }
+    const leastPick = leastOre();
     function paintNav() {
-      const c = T.counts, count = { all: num(c.raidable), open: num(c.window_open), rivals: num(c.rivals), picked: num(c.picked) }, key = JSON.stringify([count, T.filter, T.sort, !!T.rows]);
+      const c = T.counts, count = { all: num(c.raidable), open: num(c.window_open), rivals: num(c.rivals), picked: num(c.picked) }; if (least && T.rows) for (const [id, , f] of FILTERS) count[id] = T.rows.filter(r => f(r) && enoughOre(r)).length; const key = JSON.stringify([count, T.filter, T.sort, !!T.rows, least]);
       if (key === keys.nav) return; keys.nav = key;
       nav.replaceChildren(...FILTERS.map(([id, word]) => { const x = door('wr-f' + (T.filter === id ? ' wr-on' : ''), low(id === 'picked' ? 'the Raid Order would send' : id) + ', ' + n0(count[id]), () => { T.filter = id; T.off = 0; settle(true); if (!T.order.includes(T.sel)) choose(T.order[0]); all(); }); x.setAttribute('aria-pressed', String(T.filter === id)); x.append(K.L(word), K.L(n0(count[id]), 'hint')); return x; }));
       const h = (id, word, wide) => { const x = door('wr-h ' + wide + (T.sort === id ? ' wr-on' : ''), 'Sort by ' + { best: 'likely ore a minute', ore: 'ore', odds: 'odds', time: 'time' }[id], () => { T.sort = id; T.off = 0; settle(true); all(); }); x.setAttribute('aria-pressed', String(T.sort === id)); x.append(small(word)); return x; };
@@ -171,7 +181,7 @@
       return [(r.standing === 'rival' ? 'Rival, shield ' : 'Shield ') + n0(num(r.shield)), 'hint'];
     }
     /* What stands in its way, and how many of theirs can shoot at the one who would go. */
-    function hitBack(r, x) { const [t, tone] = why(r), h = tone === 'hint' || tone === 'body' ? hitOf(r.planet, x && x.who && x.who.id) : null; return [h ? t + ', ' + (num(h.hits) ? n0(num(h.hits)) + ' hit back' : 'none hit back') : t, tone]; }
+    function hitBack(r, x) { const [t, tone] = why(r), h = tone === 'hint' || tone === 'body' ? hitOf(r.planet, x && x.who && x.who.id) : null; if (!h) return [t, tone]; const rival = /^Rival, s/.test(t), w = rival ? t.slice(7) : t; /* (the word the head says again goes last, where a narrow list cuts) */ return [(rival ? w[0].toUpperCase() + w.slice(1) : w) + ', ' + (num(h.hits) ? n0(num(h.hits)) + ' hit back' : 'none hit back') + (rival ? ', rival' : ''), tone]; }
     /* The several raids asked about stand in the list by themselves, each with who goes, until they are sent or let go. */
     const reviewing = () => !!(bulk && bulk.list && bulk.state !== 'read'), paged = () => (reviewing() ? bulk : T), listed = () => (reviewing() ? bulk.list.map(x => x.planet) : T.order);
     function paintRows() {
@@ -186,17 +196,19 @@
       body.replaceChildren(...cells.map(c => {
         const [r, p, name, who, reason, tone, o, od, tm, weak, on, pfp] = c, x = door('wr-row' + (on ? ' wr-on' : '') + (weak ? ' wr-weak' : ''), name + ', ' + o + ' ore, odds ' + (od || 'being worked out') + ', ' + (tm || '') + ', ' + reason, () => choose(p));
         x.setAttribute('role', 'option'); x.setAttribute('aria-selected', String(on)); x.dataset.planet = p; x.tabIndex = on ? 0 : -1;
-        const words = el('span', 'fr-words'), t = K.L(K.up(K.places.name(p) || who || name)), s1 = face((plan ? '' : K.places.name(p) ? who + ', ' : '') + (plan ? reason : lower(reason)), tone === 'body' ? null : tone); if (!K.places.name(p)) s1.textContent = low(reason); t.classList.add('el'); s1.classList.add('el'); words.append(t, s1);
+        const words = el('span', 'fr-words'), t = K.L(K.up(K.places.name(p) || who || name)), s1 = face((plan ? '' : K.places.name(p) ? who + ', ' : '') + (plan ? reason : lower(reason)), tone === 'body' ? null : tone); if (!K.places.name(p)) s1.textContent = low(reason); s1.title = s1.textContent; /* (a rival is the last word: the tab, the head and the title keep it) */ s1.textContent = s1.textContent.replace(/( hit back), rival$/, '$1'); t.classList.add('el'); s1.classList.add('el'); words.append(t, s1);
         const big = figure(el('span', 'fr-n wr-c1'), o), od1 = K.L(od, weak ? 'hint' : ''), tm1 = small(tm, 'hint'); od1.classList.add('wr-c2'); tm1.classList.add('wr-c3'); if (!od) od1.classList.add('wr-wait');
         x.append(K.pp(pfp, 32), words, big, od1, tm1); return x;
       }));
-      if (!cells.length) body.replaceChildren(T.rows ? row('wr-none', K.L(T.filter === 'picked' ? 'THE RAID ORDER PICKS NONE' : 'NO TARGET', 'hint')) : T.err ? row('wr-none', K.L('TARGETS NOT READ', 'warning'), face(T.err, 'hint'), btn('TRY AGAIN', '', refresh)) : row('wr-none', K.L('READING TARGETS', 'hint')));
+      if (!cells.length) body.replaceChildren(T.rows ? row('wr-none', K.L(T.filter === 'picked' ? 'THE RAID ORDER PICKS NONE' : least ? 'NONE HOLDS ' + K.up(ore(least)) : 'NO TARGET', 'hint')) : T.err ? row('wr-none', K.L('TARGETS NOT READ', 'warning'), face(T.err, 'hint'), btn('TRY AGAIN', '', refresh)) : row('wr-none', K.L('READING TARGETS', 'hint')));
       if (had) { const x = body.querySelector('.wr-on'); if (x) x.focus({ preventScroll: true }); }
       foot.classList.toggle('wr-review', !!plan);
-      const m = all1.length, more = !plan && num(T.counts[{ all: 'raidable', open: 'window_open', rivals: 'rivals', picked: 'picked' }[T.filter]]) > m, old = T.at ? Date.now() - T.at : null, from = face(m ? n0(g.off + 1) + ' to ' + n0(Math.min(m, g.off + n)) + ' of ' + (more ? 'the ' + n0(m) + ' richest' : n0(m)) : '', 'hint');
+      const m = all1.length, more = !plan && num(T.counts[{ all: 'raidable', open: 'window_open', rivals: 'rivals', picked: 'picked' }[T.filter]]) > m || (!!least && (T.rows || []).length >= 500), old = T.at ? Date.now() - T.at : null, from = face(m ? n0(g.off + 1) + ' to ' + n0(Math.min(m, g.off + n)) + ' of ' + (more ? 'the ' + n0(m) + ' richest' : n0(m)) : '', 'hint');
       const page = (word, d, off) => { const x = door('wr-pg', word, () => { g.off = clamp(g.off + d * n, 0, Math.max(0, m - n)); all(); }); x.append(K.ic(d < 0 ? 'chevron-left' : 'chevron-right')); if (off) x.classList.add('wr-off'); return x; };
       if (plan) { const no = door('wr-look', 'Send none of these', () => { bulk = null; all(); }), w = face(bulk.home || '\u00a0', bulk.home ? 'warning' : 'hint'); no.append(K.L('CANCEL', 'accent')); w.classList.add('wr-two'); w.title = w.textContent; foot.replaceChildren(...(m > n ? [page('Earlier', -1, g.off <= 0), page('More', 1, g.off + n >= m)] : []), w, K.sp(), ...(bulk.state === 'sure' ? [no] : [])); return; }
-      foot.replaceChildren(page('Earlier targets', -1, T.off <= 0), from, page('More targets', 1, T.off + n >= m), K.sp(), ...(T.looking ? [small('Looking', 'hint')] : old !== null && old > LOOK_MS ? [face('Seen ' + K.ago(T.at).toLowerCase() + ' ago', 'warning'), (() => { const x = door('wr-look', 'Look for targets again', look); x.append(K.L('LOOK AGAIN', 'accent')); return x; })()] : []));
+      /* (the picker stays where it is: taken out and put back, its open list would shut) */
+      const kept = foot.contains(leastPick) && (m || least), parts = [page('Earlier targets', -1, T.off <= 0), from, page('More targets', 1, T.off + n >= m), K.sp()], tail = [...(T.looking ? [small('Looking', 'hint')] : old !== null && old > LOOK_MS ? [face('Seen ' + K.ago(T.at).toLowerCase() + ' ago', 'warning'), (() => { const x = door('wr-look', 'Look for targets again', look); x.append(K.L('LOOK AGAIN', 'accent')); return x; })()] : [])];
+      if (kept) { for (const n of [...foot.childNodes]) if (n !== leastPick) n.remove(); leastPick.before(...parts); leastPick.after(...tail); } else foot.replaceChildren(...parts, ...(m || least ? [leastPick] : []), ...tail);
     }
     body.addEventListener('wheel', e => { e.preventDefault(); const d = Math.sign(e.deltaY); if (!d || Math.abs(e.deltaY) < 3) return; const t = Date.now(); if (t - (body._w || 0) < 45) return; body._w = t; const g = paged(); g.off = clamp((g.off || 0) + d, 0, Math.max(0, listed().length - fits())); paintRows(); ask(); }, { passive: false });
     body.addEventListener('keydown', e => { const d = { ArrowDown: 1, ArrowUp: -1, PageDown: fits(), PageUp: -fits() }[e.key]; if (!d) return; e.preventDefault(); e.stopPropagation(); choose(T.order[clamp(T.order.indexOf(T.sel) + d, 0, T.order.length - 1)]); const x = body.querySelector('.wr-on'); if (x) x.focus({ preventScroll: true }); });
@@ -259,7 +271,7 @@
       if (key === keys.head) return; keys.head = key;
       if (!r) { head.replaceChildren(row('wr-vs')); return; }
       if (goes) learn([goes], () => { keys.head = ''; if (ctx.alive()) paintHead(); });
-      const mineW = el('span', 'fr-words'), m1 = bigName(goes ? K.up(nameOf(goes)) : !o || o.busy || o.err ? '' : 'NOBODY'), m2 = face(at ? 'Is there now' : out ? (T.going.has(T.sel) ? 'Signing' : 'On the way') : c ? ships + (ships === 1 ? ' ship, ' : ' ships, ') + ore(num(c.who.ore)) + ' ore home'   : !o || o.busy ? 'Weighing your raiders' : o.err ? 'Your raiders were not weighed' : 'No raider can go', at || out ? 'primary' : 'hint'); m1.classList.add('el'); m2.classList.add('el'); mineW.append(m1, m2);
+      const mineW = el('span', 'fr-words'), m1 = bigName(goes ? K.up(nameOf(goes)) : !o || o.busy || o.err ? '' : 'NOBODY'), m2 = face(at ? 'Is there now' : out ? (T.going.has(T.sel) ? 'Signing' : 'On the way') : c ? ships + (ships === 1 ? ' ship, ' : ' ships, ') + ore(num(c.who.ore)) + ' home'   : !o || o.busy ? 'Weighing your raiders' : o.err ? 'Your raiders were not weighed' : 'No raider can go', at || out ? 'primary' : 'hint'); m1.classList.add('el'); m2.classList.add('el'); mineW.append(m1, m2);
       const mid = el('span', 'wr-prize'); mid.append(figure(el('span', 'cm-big'), ore(oreOf(r))), small('Ore to take' + (melt(oreOf(r)) ? ', ' + melt(oreOf(r)) : ''), 'hint'));
       const themW = el('span', 'fr-words wr-end'), t1 = bigName(K.up(K.places.name(r.planet) || nameOf(r.player))), t2 = el('span', 'wr-line'); t1.classList.add('el'); if (K.places.name(r.planet)) { const q = face(nameOf(r.player), 'destructive'); q.classList.add('el'); q.title = q.textContent; t2.append(q); } const tag = tagOf(r.player); if (tag) t2.append(face(tag, 'hint')); if (r.standing === 'rival') t2.append(face('Rival', 'destructive')); themW.append(t1, t2);
       const them = door('wr-who', 'Open ' + nameOf(r.player), () => window.Shell.open(r.player)); them.append(themW, K.pp(faceOf(r.player), 48));

@@ -77,11 +77,11 @@
     }
     topic.title = topic.textContent;
     const joined = room && room.joined, shown = panelOn(), n = !pid && joined ? st.urgent : 0;
-    const planet = obj && PLANET.test(obj) ? obj : pid && (card(pid) || {}).planet_id;
+    const planet = obj && PLANET.test(obj) ? obj : obj && PLANET.test((card(obj) || {}).location || '') ? card(obj).location : pid && (card(pid) || {}).planet_id;
     const tog = verb(pid ? 'PROFILE' : 'PEOPLE' + (n && !shown ? ' \u00b7 ' + n + ' LIVE' : ''), () => { const k = pid ? 'person' : 'room'; st.panel[k] = !shown; try { localStorage.setItem('structs.console.tel-' + k, shown ? '0' : '1'); } catch (e) { /* private mode */ } panel(); head(); }, { act: 'people', on: shown });
     const more = T.menuMark('Options for ' + text, () => T.menu(more, [[pid && T.personTone(pid) !== 'you' ? ['objectives', 'CHALLENGE', () => S.challengePlayer(pid).catch(e => Shell.say && Shell.say(say(e)))] : null, joined ? ['codex', room.muted ? 'UNMUTE' : 'MUTE', async () => { try { const r = await S.commsMute({ network: hub.net, roomId: room.room_id, before: !!room.muted, muted: !room.muted }); room.muted = r.muted; win.changed(); } catch (e) { if (Shell.say) Shell.say(say(e)); } }] : null, joined ? ['players', pid ? 'CONVERSATION SETTINGS' : 'CHANNEL SETTINGS', () => win.go(roomHash(room, 'manage'))] : null, ['codex', 'SEARCH MESSAGES', () => win.go('#comms/search')], ['local', density() === 'compact' ? 'COZY LINES' : 'COMPACT LINES', () => setDensity(density() === 'compact' ? 'cozy' : 'compact')]].filter(Boolean)], { end: true }));
     const title = T.title(text, pid ? T.personTone(pid) : ''); title.title = text + (obj ? ' \u00b7 ' + obj : '') + (room && room.muted ? ' \u00b7 muted' : '');
-    fill(dev.head, title, topic, put(el('span', 'acts'), room && room.muted ? T.tag('muted') : null, joined && !pid ? verb('PING', () => st.view.ping(), { act: 'ping' }) : null, planet ? verb('MAP', () => Shell.map(planet), { act: 'map', label: 'Watch their planet on the map' }) : null, tog, more));
+    fill(dev.head, title, topic, put(el('span', 'acts'), room && room.muted ? T.tag('muted') : null, joined && !pid ? verb('PING', () => st.view.ping(), { act: 'ping' }) : null, planet ? verb('MAP', () => Shell.map(planet), { act: 'map', label: obj && !PLANET.test(obj) ? 'Watch the planet it is at on the map' : 'Watch their planet on the map' }) : null, tog, more));
     more.dataset.act = 'more'; if (held) { const b = dev.head.querySelector('[data-act="' + held + '"]'); if (b) b.focus({ preventScroll: true }); }
   }
 
@@ -155,7 +155,9 @@
     if (window.ResizeObserver) { watching = new ResizeObserver(set); watching.observe(pin); }
   }
   /* A page takes the conversation's screen; the side screen leaves with it. */
-  function page(key, draw) { st.page = key; st.room = null; st.target = null; side(false); rooms.rail(dev.rail); rooms.list(dev.side); document.title = 'Structs \u00b7 Messages'; draw(dev.main); }
+  function page(key, draw) { st.page = key; st.room = null; st.target = null; side(false); rooms.rail(dev.rail); rooms.list(dev.side); document.title = 'Structs \u00b7 Messages';
+    /* (A raid on you stands over a page as it does over a conversation.) */
+    const pin = el('div', 'tel-pins'), sheet = el('div', 'tel-pagebox'); fill(dev.main, pin, sheet); draw(sheet); if (key !== 'gate') win.live.bulletin(pin); }
   /* What a cold open shows: your guild's own channel, and always it while you are being raided; a group picked on the
      rail opens on its most pressing conversation. */
   function first() {
@@ -181,7 +183,8 @@
       const room = target.room || null, sc = room ? rooms.scopeOf(room) : target.playerId ? 'dm' : null;
       st.room = room; st.target = target; st.urgent = 0; drawn = '';
       /* (A person stays in your guild's list too: their conversation does not change which list is up.) */
-      if (sc && !(sc === 'dm' && rooms.scope && rooms.scope !== 'galaxy')) rooms.scope = sc === 'dm' && !rooms.scope ? 'guild' : sc;
+      /* (Nor does any channel the list on show already holds: the list never changes under a press in it.) */
+      if (sc && !(sc === 'dm' && rooms.scope && rooms.scope !== 'galaxy') && !(room && rooms.scope && rooms.holds(rooms.scope, room))) rooms.scope = !rooms.scope && (!room || rooms.holds('guild', room)) ? 'guild' : sc;
       document.title = 'Structs \u00b7 Messages \u00b7 ' + (room ? rooms.plain(room) : K.up(target.playerId ? T.knownName(target.playerId, target.name) : target.name || ''));
       const at = tail && tail[0] === 'event' && tail[2] !== 'thread' ? tail[1] : null, pin = el('div', 'tel-pins');
       const view = T.log({ target, at, alive: ctx.alive, nav: win.go, noAs: true, draft: found.draft || null, onThread: thread, onSpeakAs: win.speakAs,
@@ -218,7 +221,7 @@
       if (n === 'matrix::sync_health') banner();
       if (n === 'hub::density' && st.view) head();
     }, ctx.alive));
-    const minute = setInterval(() => { if (!ctx.alive()) return clearInterval(minute); if (document.hidden || !st.view) return; win.live.bulletin(); win.live.plays(); if (!personOf()) panel(); }, 60000);
+    const minute = setInterval(() => { if (!ctx.alive()) return clearInterval(minute); if (document.hidden) return; if (!st.view) { if (st.page) win.live.bulletin(); return; } win.live.bulletin(); win.live.plays(); if (!personOf()) panel(); }, 60000);
     ctx.cleanup(() => clearInterval(minute));
     const draw = () => {
       if (!ctx.alive()) return;

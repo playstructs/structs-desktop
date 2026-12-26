@@ -89,7 +89,11 @@
   /* Lengths of time to press instead of counting blocks: the ones the term allows. */
   ES.lengths = (field, min, max, secs) => {
     const set = n => { field.field.value = String(n); field.field.dispatchEvent(new Event('input', { bubbles: true })); }, day = ES.day(secs), fits = n => n >= (min || 1) && (max == null || n <= max);
-    return K.chips(min > 1 ? K.chip('SHORTEST', false, () => set(min)) : null, ...[1, 7, 30].filter(d => fits(d * day)).map(d => K.chip(d + (d === 1 ? ' DAY' : ' DAYS'), false, () => set(d * day))), max ? K.chip('LONGEST', false, () => set(max)) : null);
+    const host = K.col(), all = [min > 1 ? ['SHORTEST', min] : null, ...[1, 7, 30].filter(d => fits(d * day)).map(d => [d + (d === 1 ? ' DAY' : ' DAYS'), d * day]), max ? ['LONGEST', max] : null].filter(Boolean);
+    /* (The one the figure stands at is lit, however it got there.) */
+    const paint = () => { const now = Math.round(Number(String(field.field.value).replace(/,/g, ''))), on = all.findIndex(x => Math.abs(x[1] - now) < 1), at = [...host.querySelectorAll('.sx-chip')].indexOf(document.activeElement); host.replaceChildren(K.chips(...all.map(([t, n], i) => K.chip(t, i === on, () => set(n))))); const y = at >= 0 && host.querySelectorAll('.sx-chip')[at]; if (y) y.focus(); };
+    field.field.addEventListener('input', paint); paint();
+    return host;
   };
   /* SET POWER: less runs longer at no cost, more runs shorter; both the new power and the new term must stay inside
      what the offer sells, in whole steps — AgreementCapacityDecrease / Increase. `o` = the offer's terms. */

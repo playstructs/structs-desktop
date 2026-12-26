@@ -264,11 +264,13 @@
     const d = Live.state.needs.v, rows = d && Array.isArray(d.rows) ? d.rows.filter(r => r && typeof r === 'object') : [], read = window.Shell && window.Shell.needRead;
     if (!read) return [];
     const fights = Live.fights();
-    return window.ConsoleMenu.needOrder(rows).map(r => { let q; try { q = read(r); } catch (e) { return null; } q.fight = fights.find(f => f.need === r) || null; return q; }).filter(Boolean);
+    return window.ConsoleMenu.needOrder(rows).map(r => { let q; try { q = read(r); } catch (e) { return null; } if (/^drained:/.test(r.key || '')) q.title = 'Your planet is mined out'; q.fight = fights.find(f => f.need === r) || null; return q; }).filter(Boolean);
   }
   const clockWords = f => { const c = Live.clock(f); return c ? (c.over ? 'Any moment' : K.clock(c.left)) : null; };
   /* An Order that reports a count every scan is one line for the half hour, added up; a count of nothing is not news. */
   const FOLD_MS = 1800000, COUNT = /^((?:[a-z]+ )?)(\d[\d,]*)( [^\d]+)$/i;
+  /* "3 shot" once two lines of one are added up is "3 shots". */
+  const ONE = /^ (shot|raid|proof|struct|ship|planet|player|replicant|step|target|try)s?\b/i, many1 = (t, v) => t.replace(ONE, (m, w) => ' ' + (v === 1 ? w : /y$/.test(w) ? w.slice(0, -1) + 'ies' : w + 's'));
   function fold(list) {
     const out = [], open = new Map();
     for (const x of list) {
@@ -276,21 +278,25 @@
       if (x.actor !== 'ORDER' || !x.order || !parts.every(Boolean)) { out.push(x); continue; }
       let to = open.get(x.order);
       if (!to || to.from - Number(x.t_ms) > FOLD_MS) open.set(x.order, to = { from: Number(x.t_ms), sums: new Map(), line: null });
-      for (const [, a, n, b] of parts) { const k = a.toLowerCase() + '#' + b, v = Number(n.replace(/,/g, '')); if (v) to.sums.set(k, (to.sums.get(k) || 0) + v); }
+      for (const [, a, n, b] of parts) { const k = a.toLowerCase() + '#' + many1(b, 1), v = Number(n.replace(/,/g, '')); if (v) to.sums.set(k, (to.sums.get(k) || 0) + v); }
       if (!to.sums.size) continue;
       if (!to.line) out.push(to.line = Object.assign({}, x));
-      to.line.words = [...to.sums].map(([k, v]) => k.replace('#', n0(v))).join(' · ');
+      to.line.words = [...to.sums].map(([k, v]) => { const [a, b] = k.split('#'); return a + n0(v) + many1(b, v); }).join(' · ');
     }
     return out;
   }
   /* The latest lines of the record, newest first, planets by name. */
+  /* A line that grew (a raid that started, then ended) is as new as the last thing it says. */
+  const lastOf = x => Math.max(Number(x.t_ms) || 0, Number(x.span && x.span.to_ms) || 0);
   function lately(n) {
     const d = Live.state.feed.v, list = d && Array.isArray(d.lines) ? d.lines : [];
-    return fold(list.filter(x => x && String(x.words || '').trim()).sort((a, b) => (Number(b.t_ms) || 0) - (Number(a.t_ms) || 0))).slice(0, n).map(x => {
-      const t = new Date(Number(x.t_ms) || 0), who = x.actor === 'ORDER' ? x.order || 'Order' : x.actor === 'YOU' ? 'You' : low(x.actor);
-      return { id: x.id, who, words: cap(sayIds(K.places.words(plural(x.words).replace(/^[·\s]+/, '')), d.names)), when: Number(x.t_ms) ? String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0') : '', bad: x.actor === 'THEM' || x.severity === 'important' };
+    return fold(list.filter(x => x && String(x.words || '').trim()).sort((a, b) => lastOf(b) - lastOf(a))).slice(0, n).map(x => {
+      const t = new Date(lastOf(x)), who = x.actor === 'ORDER' ? x.order || 'Order' : x.actor === 'YOU' ? 'You' : low(x.actor);
+      return { id: x.id, who, words: cap(once(sayIds(K.places.words(plural(x.words).replace(/^[·\s]+/, '')), d.names))), when: lastOf(x) ? String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0') : '', bad: x.actor === 'THEM' || x.severity === 'important' };
     });
   }
+  /* "Sable (Sable's planet) under attack" says one name once. */
+  const once = t => t.replace(/([\w-]+) \(\1's planet\)/gi, '$1');
   const sayIds = (text, known) => text.replace(/\b1-\d{1,9}\b/g, id => { const v = known && known[id], n = v && (typeof v === 'string' ? v : v.name); const own = (Live.rows() || []).find(r => r.player_id === id); return n ? window.Shell.named(n, id) : own ? own.name : id; });
 
   function paintBar() {

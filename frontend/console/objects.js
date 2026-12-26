@@ -1293,7 +1293,7 @@
       const pg = profile.guild || {}, gname = ((pg.guild_id === gid || pg.id === gid) && said(pg.name)) || (guilds && gid && guilds.get(gid)) || (acc && said(acc.name)) || gid || '';
       const bank = ((banks && banks.banks) || []).find(x => x && x.guild_id === gid), coin = K.up(said(bank && bank.token_name) || 'TOKEN');
       const holding = holders && Array.isArray(holders.holders) ? holders.holders.find(h => h && h.kind === 'player' && h.id === id) : null;
-      const quiet = row && num(row.quiet_blocks) != null && mem.roster && num(mem.roster.block_secs) ? (num(row.quiet_secs) != null ? num(row.quiet_secs) : num(row.quiet_blocks) * num(mem.roster.block_secs)) : null;
+      const quiet = !row ? null : num(row.quiet_secs) != null ? num(row.quiet_secs) : num(row.quiet_blocks) != null && num(mem.roster.block_secs) ? num(row.quiet_blocks) * num(mem.roster.block_secs) : null;
       const owner = !!acc && acc.owner === id;
       /* The account that acts owns the guild (you, or your founder): it may set any rank. */
       const actorOwns = acc ? !!actor && acc.owner === actor : !!founder && !founder.serves;
@@ -1866,7 +1866,7 @@
         ui.acts([['SAVE' + (n ? ' · ' + n + (n === 1 ? ' CHANGE' : ' CHANGES') : ''), () => layersTicket(ui, p, json()), null, 'Save the portrait layers', n ? '' : 'NO CHANGES'],
           ['UNDO', () => { DRAFT.delete(id); Object.assign(draft, start()); paintPic(); }, null, 'Undo the portrait changes', n ? '' : 'NO CHANGES'],
           ['RENAME', () => renameTicket(ui, p), null, 'Rename ' + (name || id)],
-          ['PORTRAIT IMAGE', () => pfpTicket(ui, p), null, 'Set the portrait image']]);
+          ['IMAGE', () => pfpTicket(ui, p), null, 'Set the portrait image']]);
       };
       paintPic();
       const picBox = k.sec('PORTRAIT', pic); picBox.dataset.sec = 'PORTRAIT';

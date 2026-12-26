@@ -169,7 +169,7 @@ const again = async w => { w.Tel.facts._memo.clear(); w.Tel.facts.bump(); await 
   check('…and becomes that object\'s chip in its place once it is read', unit(w, 'n1').dataset.kind === 'struct' && name(unit(w, 'n1')) === 'TANK' && read(unit(w, 'n1')) === 'ONLINE · AT KORRIN II' && words(vb(unit(w, 'n1'))) === 'VIEW', words(row(w, 'n1')));
   check('a finished proof is a line the game says, not a card', row(w, 'n4').dataset.play === 'proof' && !unit(w, 'n4') && /^\/\/ .*mine/i.test(words(row(w, 'n4').querySelector('.said'))), words(row(w, 'n4')));
   const st = unit(w, 'k13', '4-1'), of = unit(w, 'k14', '10-1');
-  check('a substation with no name of its own is SUBSTATION 4-1, never a bare 4-1, the kind said once', name(st) === 'SUBSTATION 4-1' && !/SUBSTATION/.test(read(st)), words(st));
+  check('a substation with no name of its own is STATION 4-1 as in the Console, never a bare 4-1, the kind said once', name(st) === 'STATION 4-1' && !/STATION/.test(read(st)), words(st));
   check('…OPEN opens it', (await click(w, vb(st)), routes(w).at(-1) === 'lab/dossier/4-1'), routes(w).join());
   check('an offer whose seller has no name is OFFER 10-1 (never 1-170\'S OFFER 10-1)', name(of) === 'OFFER 10-1' && !/'S OFFER/.test(words(of)), words(of));
   check('…priced in its own whole coin, for a day: one 1 KW step at 1 base unit a block is 0.016364 BLEEP, never 0', read(of) === '1.0KW FOR A DAY · 0.016364 BLEEP · YOU HAVE 0 BLEEP' && toned(chip(of), 'YOU HAVE 0 BLEEP', 'trouble'), read(of));

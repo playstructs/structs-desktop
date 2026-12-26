@@ -208,6 +208,36 @@ pub async fn system_signed_day() -> Result<Value, String> {
     tokio::task::spawn_blocking(day).await.map_err(|e| e.to_string())?
 }
 
+/// What a send's message moves: `[{to, amount, denom}]`, `to` an owner's id or an
+/// address. `null` for a message that sends nothing. Pure; reads the chain's
+/// spelling and this app's own.
+pub fn sent_of(message: &Value) -> Value {
+    let text = |ks: &[&str]| ks.iter().find_map(|k| message[*k].as_str().filter(|s| !s.is_empty()).map(String::from));
+    let (Some(to), Some(coins)) = (text(&["recipientOwnerId", "recipient_owner_id", "toAddress", "to_address"]), message["amount"].as_array()) else { return Value::Null };
+    json!(coins.iter().map(|c| json!({ "to": to, "amount": c["amount"], "denom": c["denom"] })).collect::<Vec<_>>())
+}
+
+/// What a row of sends moved, from the message this app built for it: the one
+/// built while it was being signed. Two sends under way at once cannot be told
+/// apart, so unless they moved the same thing neither is named.
+fn sent_by(conn: &Connection, r: &Value) -> Option<Value> {
+    let action = r["action"].as_str().filter(|a| a.contains("VaultSend") || a.contains("PlayerSend"))?;
+    let at = r["accepted_at_ms"].as_f64().or_else(|| r["ts_ms"].as_f64())?;
+    let began = at - r["duration_ms"].as_f64()?;
+    let built: Vec<String> = conn
+        .prepare("SELECT DISTINCT payload FROM tx_builds WHERE ts_ms >= ?1 AND ts_ms <= ?2 AND context = ?3 AND action = ?4 AND payload IS NOT NULL LIMIT 2")
+        .ok()?
+        .query_map(rusqlite::params![began - 5.0, at, r["context"].as_str()?, action], |x| x.get(0))
+        .ok()?
+        .collect::<Result<_, _>>()
+        .ok()?;
+    let [raw] = built.as_slice() else { return None };
+    let built: Value = serde_json::from_str(raw).ok()?;
+    let each = built.as_array().cloned().unwrap_or_else(|| vec![built]);
+    let sent: Vec<Value> = each.iter().filter_map(|m| sent_of(m).as_array().cloned()).flatten().collect();
+    (!sent.is_empty()).then(|| json!(sent))
+}
+
 /// One lane's transactions, newest first; `failed` is every lane's failures.
 pub fn rows_on(conn: &Connection, lane: &str, from: f64, to: f64, before: Option<&str>) -> Result<Value, String> {
     if !matches!(lane, "you" | "agent" | "failed" | "other") && order_book::def(lane).is_none() {
@@ -226,6 +256,9 @@ pub fn rows_on(conn: &Connection, lane: &str, from: f64, to: f64, before: Option
         r["lane_name"] = json!(lane_name(lane));
         r["what"] = json!(what);
         r["why"] = why;
+        if let Some(sent) = sent_by(conn, r) {
+            r["sent"] = sent;
+        }
     }
     let next = if more { rows.last().map(|r| r["record_id"].clone()) } else { None };
     Ok(json!({ "lane": lane, "rows": rows, "next": next }))
@@ -289,6 +322,11 @@ pub async fn system_signed_rows(lane: String, from_ms: Option<f64>, to_ms: Optio
             ids.push(id.to_string());
         }
     }
+    for to in v["rows"].as_array().into_iter().flatten().filter_map(|r| r["sent"].as_array()).flatten().filter_map(|s| s["to"].as_str()) {
+        if crate::mcp::types::ObjectId::parse(to).is_ok() && !ids.iter().any(|x| x == to) {
+            ids.push(to.to_string());
+        }
+    }
     v["names"] = feed::names_for(&ids);
     Ok(v)
 }
@@ -298,6 +336,28 @@ mod tests {
     use super::*;
 
     const DAY_MS: f64 = 86_400_000.0;
+
+    #[test]
+    fn a_send_says_what_went_and_to_whom() {
+        let coin = json!([{ "amount": "5", "denom": "ualpha" }]);
+        assert_eq!(sent_of(&json!({ "ownerId": "1-7", "recipientOwnerId": "1-9", "amount": coin })), json!([{ "to": "1-9", "amount": "5", "denom": "ualpha" }]));
+        assert_eq!(sent_of(&json!({ "@type": "x", "to_address": "structs1abc", "amount": coin }))[0]["to"], "structs1abc");
+        assert_eq!(sent_of(&json!({ "structId": "5-1" })), Value::Null);
+        // The one built for it while it was being signed, never a guess between two.
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch("CREATE TABLE tx_builds (ts_ms REAL, context TEXT, action TEXT, payload TEXT)").unwrap();
+        let act = "/structs.structs.MsgVaultSend";
+        for (t, to) in [(100.0, "1-8"), (200.0, "1-9"), (400.0, "1-10")] {
+            let p = json!({ "recipientOwnerId": to, "amount": coin }).to_string();
+            c.execute("INSERT INTO tx_builds VALUES (?1,'board:transfer',?2,?3)", rusqlite::params![t, act, p]).unwrap();
+        }
+        let row = |at: f64, took: f64| json!({ "ts_ms": at, "accepted_at_ms": null, "duration_ms": took, "context": "board:transfer", "action": act });
+        assert_eq!(sent_by(&c, &row(300.0, 100.0)).unwrap()[0]["to"], "1-9");
+        assert!(sent_by(&c, &row(50.0, 10.0)).is_none());
+        assert!(sent_by(&c, &row(300.0, 200.0)).is_none(), "another was built while it was signed: neither is named");
+        let undated = json!({ "ts_ms": 300.0, "accepted_at_ms": null, "context": "board:transfer", "action": act });
+        assert!(sent_by(&c, &undated).is_none());
+    }
 
     fn ledger(rows: &[(f64, &str, &str, &str, Option<&str>, Option<&str>)]) -> Connection {
         let c = Connection::open_in_memory().unwrap();

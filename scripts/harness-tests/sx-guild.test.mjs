@@ -14,8 +14,8 @@ await all(
   },
   async () => {
     const w = await at('#guild/members'); const t = room(w);
-    check('members: how many, how many have power, raided', /12members/.test(t) && /11have power/.test(t) && /2raided now/.test(t));
-    check('members: who is without power, by station, with the way to help', /OH ENTRY1 dark/.test(t) && !!spot(w, 'send4-9'));
+    check('members: how many, how many have power, raided', /12members/.test(t) && /10have power/.test(t) && /2raided now/.test(t));
+    check('members: who is without power, by station, with the way to help', /ENTRY STATION1 dark/.test(t) && !!spot(w, 'send4-9'));
     check('members: one with no reading shows dashes, never zero', /PELL————/.test(t));
     check('members: short of power says by how much', /BRINE101Short 3W/.test(t));
     await tap(w, 'fdark'); check('members: DARK leaves the one in the dark', !!spot(w, 'm1-3310') && !spot(w, 'm1-12'), room(w).slice(-500));

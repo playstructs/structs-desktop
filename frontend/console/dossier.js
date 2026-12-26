@@ -259,7 +259,7 @@
         const shut = [];
         list.forEach((it, i) => {
           /* [label, act, tone, name, shut]: a shut act is drawn disabled, its true reason beside the line. */
-          if (it[4]) { const b = K.btn(it[0], it[2] || 'secondary', null, true); b.title = K.up(it[4]); b.setAttribute('aria-label', (it[3] || it[0]) + ': ' + it[4]); b.dataset.shut = '1'; shut.push(K.up(it[0]) + ' \u00b7 ' + K.up(it[4])); line.append(b); return; }
+          if (it[4]) { const b = K.btn(it[0], it[2] || 'secondary', null, true); b.title = K.up(it[4]); b.setAttribute('aria-label', (it[3] || it[0]) + ': ' + it[4]); b.dataset.shut = '1'; { const same = shut.find(x => x[1] === K.up(it[4])); if (same) same[0] += ', ' + K.up(it[0]); else shut.push([K.up(it[0]), K.up(it[4])]); } line.append(b); return; }
           const tone = it[2] || (lead ? 'primary' : 'secondary'); lead = false;
           const b = K.btn(it[0], tone, async () => {
             status.replaceChildren();
@@ -271,7 +271,7 @@
           if (it[3]) b.setAttribute('aria-label', it[3]);
           btns.push(b); line.append(b);
         });
-        if (shut.length) { const w = K.L(shut.join(' \u00b7 '), 'hint'); w.classList.add('el', 'sx-dossier-why'); w.title = shut.join(' \u00b7 '); line.append(K.sp(), w); }
+        if (shut.length) { const said = shut.map(x => x.join(' \u00b7 ')).join(' \u00b7 '), w = K.L(said, 'hint'); w.classList.add('el', 'sx-dossier-why'); w.title = said; line.append(K.sp(), w); }
         if (door && ui.chainDoor) line.append(K.sp(), ui.chainDoor());
         actBox.replaceChildren(...(list.length ? [ui.figs ? line : sec('ACTIONS', line)] : []));
         if (ui.chainInline) ui.chainInline(door);
@@ -484,7 +484,7 @@
          record was read at. An age only at the chain's measured pace; else the blocks, in full. */
       ui.when(['chain', 'pace?'], (rec, stats) => {
         const at = num(grid.lastAction), h = rec && num(rec.height), sec = blockSeconds(stats);
-        if (at && h && h >= at) { const l = K.L('· CHARGE SPENT ' + (sec ? K.span((h - at) * sec) + ' AGO' : int(h - at) + ' BLOCKS AGO'), 'hint'); l.dataset.last = sec ? 'age' : 'blocks'; last.replaceChildren(l); }
+        if (at && h && h >= at) { const l = K.L('CHARGE SPENT ' + (sec ? K.span((h - at) * sec) + ' AGO' : int(h - at) + ' BLOCKS AGO'), 'hint'); l.dataset.last = sec ? 'age' : 'blocks'; last.replaceChildren(l); }
       });
     }, ui.hero);
 
@@ -678,19 +678,11 @@
     const paint = () => ui.part('READING THE TALLIES', ['ach', 'beside?'], (a, beside) => {
       const sel = A.BY_KEY[picked.award] ? picked.award : (A.top(a, 1)[0] || A.all(a)[0]).row.key;
       const press = key => { picked.award = key; paint(); };
-      const fams = families(a, sel, press), left = level(fams.map(f => f.lines));
-      return cols(PC, [chosen(A.entry(a, A.BY_KEY[sel]), beside && beside.you ? beside.ach : null), feats(a, sel, press), losses(a)],
-        fams.filter((f, i) => left[i]).map(f => f.box), fams.filter((f, i) => !left[i]).map(f => f.box));
+      const g = cols('204px minmax(0, 1fr)', [chosen(A.entry(a, A.BY_KEY[sel]), beside && beside.you ? beside.ach : null), feats(a, sel, press), losses(a)], families(a, sel, press));
+      g.lastChild.className = 'sx-dossier-fams';
+      return g;
     }, host);
     paint();
-  }
-  /* Which boxes stand in the left of two columns so the columns are most level; the first always leads the left.
-     `lines` = the rows each box holds. */
-  function level(lines) {
-    const h = lines.map(n => n * 16 + 34), tall = m => Math.max(h.reduce((n, x, i) => n + (m >> i & 1 ? x : 0), 0), h.reduce((n, x, i) => n + (m >> i & 1 ? 0 : x), 0));
-    let best = 1;
-    for (let m = 1; m < 2 ** h.length; m += 2) if (tall(m) < tall(best)) best = m;
-    return h.map((x, i) => !!(best >> i & 1));
   }
   /* A count of five digits and more is shortened to what a row holds: 28,410 is 28.4K. */
   const fitNum = v => (Math.abs(v) >= 1e5 ? K.num(v) : Math.abs(v) >= 1e4 ? (v / 1e3).toFixed(1).replace(/\.0$/, '') + 'K' : int(v));
@@ -768,7 +760,7 @@
       const box = sec(K.up(f.label) + (s.tier ? ' ' + s.roman : '') + ' · ' + (unread ? 'NOT RECORDED' : held + ' OF ' + all.length), ...rows);
       box.classList.add('sx-dossier-family'); box.dataset.sec = K.up(f.label); box.dataset.family = f.key; box.dataset.tier = s.unknown ? '' : String(s.tier); box.dataset.state = unread ? 'unknown' : held ? 'held' : 'none';
       box.setAttribute('role', 'group'); box.setAttribute('aria-label', f.label + (s.unknown ? ', not recorded' : s.tier ? ', tier ' + s.tier + ' of 6' : ', no tier') + ', ' + held + ' of ' + all.length);
-      return { box, lines: rows.length };
+      return box;
     });
   }
   /* FEATS: those done first; each row its mark, its name and ONCE, n TIMES, DONE, NO or — (never recorded). */
@@ -794,7 +786,7 @@
   /* ── HULLS: the tally ── */
   function hullsView(ui, a) {
     const all = Array.isArray(a.hulls) ? a.hulls : [];
-    const host = K.col(); host.classList.add('sx-gap');
+    const host = K.col(); host.classList.add('sx-gap', 'sx-dossier-hulls');
     const paint = () => {
       let rows = picked.hulls === 'combat' ? all.filter(h => num(h.kills) != null || num(h.damage) != null) : all.slice();
       if (picked.hulls === 'lost') rows = all.slice().sort((p, q) => (num(q.lost) || 0) - (num(p.lost) || 0));

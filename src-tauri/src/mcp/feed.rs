@@ -2816,11 +2816,17 @@ mod tests {
         assert_eq!(stall.severity.as_deref(), Some("important"));
         assert_eq!(crate::mcp::chain_health::chain_line("caught up", false).severity.as_deref(), Some("notice"));
         // A game-window transaction that never landed: YOU's, its words under ⋯.
-        let settle = crate::mcp::event_buffer::settle_line("/structs.structs.MsgStructBuildInitiate", "out of gas. gasWanted 1", Some(11));
+        let settle = crate::mcp::event_buffer::settle_line("/structs.structs.MsgStructBuildInitiate", "out of gas. gasWanted 1", Some(11), None);
         assert_eq!(settle.actor, Actor::You);
         assert_eq!(settle.words, "Start a build did not land · out of gas");
         assert_eq!(door_of(&settle), ("Signing".into(), "section".into(), "system/signing".into()));
         assert_eq!(route_of(&settle), Some("signing_failed"));
+        // Signed by an Order: the Order's, and the chain's preamble is left off.
+        let raw = "failed to execute message; message index: 0: Struct (5-9021) not found";
+        let shot = crate::mcp::event_buffer::settle_line("/structs.structs.MsgStructAttack", raw, Some(1), Some("auto_response:1-195"));
+        assert_eq!((shot.actor, shot.order.as_deref()), (Actor::Order, Some("Response")));
+        assert!(shot.words.ends_with("did not land · struct not found"), "{}", shot.words);
+        assert_eq!(route_of(&shot), Some("signing_failed"));
         // The policy engine: power on the primary's face, a struct by its id.
         let power = crate::game_state::policy_line("power_alert", "power_critical", "load 98%", Severity::Important, "1-195");
         assert_eq!((power.actor, subject_of(&power)), (Actor::Registry, ("player".into(), "1-195".into())));

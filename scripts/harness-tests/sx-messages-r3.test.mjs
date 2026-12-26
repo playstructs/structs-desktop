@@ -261,6 +261,23 @@ const MEMBER = (id, name, state) => ({ user_id: '@' + id + ':' + HS, name, playe
   check('…and from the Direct list Alt+Shift+↓ reaches the guild\'s channels that are not on it', from.slice().sort().join() === ['cluster', 'guild'].map(rid).join(), from.join(' '));
 }
 {
+  const w = await win({ hash: room('guild'), ms: 400 }), rows = () => $$(w, '#tel [data-switcher] [data-tune]');
+  await key(w, field(w), 'k', { metaKey: true }, 80);
+  const f = $(w, '#tel [data-switcher] input'), type = async v => { f.value = v; f.dispatchEvent(new w.Event('input', { bubbles: true })); await new Promise(r => setTimeout(r, 420)); };
+  await type('10-88');
+  check('"Tune to…" finds an offer by its id', rows().length === 1 && rows()[0].dataset.tune === '10-88' && /offer/.test(words(rows()[0])), rows().map(words).join('|'));
+  await type('10-8');
+  check('…only the whole id: 10-8 is not 10-88', !rows().some(r => r.dataset.tune === '10-88') && /Nothing by that id/.test(words($(w, '#tel [data-switcher]'))), words($(w, '#tel [data-switcher]')));
+}
+{
+  const w = await win({ hash: room('guild'), ms: 400 }), marked = () => $(w, '.tel-railbar [aria-pressed="true"], .tel-railbar .tel-cap.on'), groups = () => $$(w, '.tel-side [data-group]').map(g => g.dataset.group).join(' ');
+  const was = groups();
+  await click(w, $(w, '.tel-side [data-room="' + rid('proofs') + '"]'), 400);
+  check('a galaxy channel opened from the guild\'s list leaves that list up', at(w) === rid('proofs') && groups() === was && marked().dataset.scope === 'guild', groups());
+  w.location.hash = '#comms/people'; await new Promise(r => setTimeout(r, 400));
+  check('a raid on you stands over the pages too', !!$(w, '.tel-main .tel-pins .tel-pin[data-side="you"]') && !!$(w, '.tel-main .tel-page'));
+}
+{
   const w = await win({ hash: room('tern'), ms: 400 }), f = field(w); f.focus();
   await key(w, f, 'k', { metaKey: true }, 80);
   check('"Tune to…" does not offer the line on screen', !$$(w, '#tel [data-switcher] [data-tune]').some(r => r.dataset.tune === rid('tern') || r.dataset.tune === '1-61'), $$(w, '#tel [data-switcher] [data-tune]').map(words).join('|'));

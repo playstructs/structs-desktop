@@ -736,7 +736,7 @@
      at the label's 8px that cannot be read. Each WORD that holds one is put in a span drawn at a size that can
      (kit.css .sx-wide). Automatic, in the same pass; K.wide(node) does it for a node made out of sight. */
   let WIDE = null, WIDE_WORD = null;
-  try { WIDE = new RegExp('[^\\P{L}A-Za-z\\u03b1\\u03bc\\u0391\\u039c]|\\p{M}', 'u'); WIDE_WORD = new RegExp('[^\\s\\u00b7,;:()\\[\\]/]*(?:[^\\P{L}A-Za-z\\u03b1\\u03bc\\u0391\\u039c]|\\p{M})[^\\s\\u00b7,;:()\\[\\]/]*', 'gu'); } catch (e) { WIDE = null; }
+  try { WIDE = new RegExp('[^\\P{L}A-Za-z\\u03b1\\u03bc\\u00b5\\u0391\\u039c]|\\p{M}', 'u'); WIDE_WORD = new RegExp('[^\\s\\u00b7,;:()\\[\\]/]*(?:[^\\P{L}A-Za-z\\u03b1\\u03bc\\u00b5\\u0391\\u039c]|\\p{M})[^\\s\\u00b7,;:()\\[\\]/]*', 'gu'); } catch (e) { WIDE = null; }
   const SKIP_WIDE = /^(SCRIPT|STYLE|TEXTAREA|INPUT|TITLE|OPTION|SELECT)$/;
   function wide(root) {
     if (!WIDE || !root || (root.nodeType !== 1 && root.nodeType !== 3)) return root;

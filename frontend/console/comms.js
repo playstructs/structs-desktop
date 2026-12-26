@@ -689,6 +689,8 @@
     hidden: () => hide.on,
     /* A face for a display name (a rally's answers are names): the player the window has seen under it. */
     faceOfName: name => { const pid = hide.byName.get(String(name || '').toLowerCase()); return pid ? { pid, attrs: faces.get(pid) || null } : null; },
+    /* Whether another player the window has seen goes by the same name. */
+    namesake: pid => { const n = K.up(playerNames.get(pid) || ''); return !!n && [...playerNames].some(([id, m]) => id !== pid && K.up(m || '') === n); },
     nameFor: pid => playerNames.get(pid) || (((hub.refs.get(pid) || {}).card || {}).title) || '',
     /* How often a rival attacked one of yours (the war lists' grudges). */
     hitsBy: pid => (rivals.attacks && rivals.attacks.get(pid)) || 0,

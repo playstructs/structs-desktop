@@ -33,14 +33,14 @@
     if (q.denom === 'ore') return sign + C.ore(Math.abs(Number(q.amount_base) || 0)) + ' ore';
     const a = { denom: q.denom, exponent: info.exponent, display_name: info.display_name }; return sign + Y.units(base(q).replace(/^-/, ''), Y.expOf(a)) + ' ' + low(Y.nameOf(a));
   }
-  /* What happened and with whom. The other side is an address in the record: its owner is looked up, and an address that
-     belongs to nobody in the game is said to be outside it, never written out. */
+  /* What happened and with whom. The other side is an address in the record: its owner is looked up, and one whose
+     owner is not found says so, never written out. */
   function wordsOf(q, names, alive, then) {
     const n = el('span', 'yo-what'), say = (text, who) => { n.replaceChildren(small(text)); if (who) n.append(at(K.link(K.up(who.name || who.id), () => Shell.open(who.id)), 'who')); if (then) then(who || null); };
     const verb = o => (q.action === 'sent' ? 'Sent to' : q.action === 'received' ? (o && o.ours ? 'Swept from' : 'Sent by') : q.action === 'seized' ? 'Ore taken from' : q.action === 'forfeited' ? 'Ore lost to' : WORD[q.action] || low(String(q.action || '—').replace(/_/g, ' ')));
     const mate = ours(names, q.counterparty); if (mate) { say(verb(mate), mate); return n; }
     say(WORD[q.action] || (q.action === 'sent' ? 'Sent' : q.action === 'received' ? 'Received' : verb()));
-    if (q.counterparty && ['sent', 'received', 'seized', 'forfeited'].includes(q.action)) Y.ownerOf(String(q.counterparty)).then(o => { if (!alive()) return; if (o && o.outside) say((q.action === 'sent' ? 'Sent' : 'Received') + ', outside the game'); else if (o && o.id) say(verb(o), o); });
+    if (q.counterparty && ['sent', 'received', 'seized', 'forfeited'].includes(q.action)) Y.ownerOf(String(q.counterparty)).then(o => { if (!alive()) return; if (o && o.outside) say(q.action === 'sent' ? 'Sent, owner not found' : q.action === 'received' ? 'Received, sender not found' : WORD[q.action] || (q.action === 'seized' ? 'Ore taken' : 'Ore lost')); else if (o && o.id) say(verb(o), o); });
     return n;
   }
   function again(ctx, to, q, denoms, label) {

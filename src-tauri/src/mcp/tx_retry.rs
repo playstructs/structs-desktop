@@ -703,6 +703,7 @@ pub async fn sign_once_coded(
     }
     let payload_seen = payload.clone();
     let prediction = crate::mirror::preview::predict(type_url, &payload);
+    log_build(context, type_url, 1, Some(&payload));
     let res = vplayer_bridge::sign_action(app, index, type_url, payload, 60).await;
     let outcome = match res {
         Ok(v) => {
@@ -797,6 +798,7 @@ pub async fn sign_once_coded_many(
         return Err((mandate_refusal(context, &label, &why), None));
     }
     let predictions: Vec<_> = msgs.iter().filter_map(|(t, p)| crate::mirror::preview::predict(t, p)).collect();
+    log_build(context, &label, 1, Some(&Value::Array(msgs.iter().map(|(_, p)| p.clone()).collect())));
     let res = vplayer_bridge::sign_actions(app, index, msgs.clone(), 60).await;
     let outcome = match res {
         Ok(v) => {

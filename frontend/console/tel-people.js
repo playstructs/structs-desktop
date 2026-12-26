@@ -17,7 +17,7 @@
   /* What can be done about a person, at their name. room: the conversation it stands in. */
   function personMenu(anchor, pid, text, room) {
     let m = null;
-    const head = put(el('div', 'head who'), face(pid, null, 40), put(el('div'), T.name(K.up(knownName(pid, text)), tone(pid)), meta(standing(pid))));
+    const head = put(el('div', 'head who'), face(pid, null, 40), put(el('div'), T.name(K.up(knownName(pid, text)), tone(pid)), meta(standingId(pid))));
     const said = { dm: 'MESSAGE', send: 'SEND ALPHA' };
     const shape = gs => [gs.usual, gs.room, gs.guild].map((g, i) => g.map(([k, label, act, t, full]) => [ROW_ICON[k], i === 1 ? label + ' FROM CHANNEL' : i === 2 ? (k === 'kick' ? 'REMOVE FROM GUILD' : 'INVITE TO GUILD') : said[k] || label, act, t ? 'trouble' : '', '', full]));
     let first = null;
@@ -58,6 +58,9 @@
     return out;
   }
 
+  /* The same with the id, when another player goes by the same name: Alpha is sent from here. */
+  const standingId = pid => { const s = standing(pid); return C.hidden() || !C.namesake(pid) || s.endsWith(pid) ? s : s === 'Player' ? 'Player ' + pid : s + ' \u00b7 ' + pid; };
+
   /* A person's profile, in the side screen. more: what the window adds under the readings (what is between you). */
   function profile(host, pid, given, room, more, alive) {
     let invite = null;
@@ -74,7 +77,7 @@
       }
       if (invite && !them && !self) put(acts, verb('INVITE', run(invite), { act: 'invite', label: 'Invite ' + shown + ' to your guild' }));
       put(acts, verb('GAME PROFILE', () => Shell.dossier(pid), { act: 'profile' }));
-      fill(host, put(el('div', 'tel-prof'), put(el('div', 'top'), face(pid, (room && room.section === 'direct' && room.pfp_attrs) || null, 128, true), put(el('div'), T.name(K.up(shown), tone(pid)), meta(standing(pid)))),
+      fill(host, put(el('div', 'tel-prof'), put(el('div', 'top'), face(pid, (room && room.section === 'direct' && room.pfp_attrs) || null, 128, true), put(el('div'), T.name(K.up(shown), tone(pid)), meta(standingId(pid)))),
         put(el('div', 'facts'), ...readings(card, pid)), more ? more() : null, acts, status));
     };
     draw();

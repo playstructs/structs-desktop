@@ -272,6 +272,9 @@ fn note_failed_settlement(app: &tauri::AppHandle, event: &GameEvent) {
         .or_else(|| d.get("rawLog").and_then(|v| v.as_str()))
         .unwrap_or(status);
     let msg = format!("{action} did NOT land: {reason}");
+    // The settlement names nobody: its broadcast's own ledger row says who signed.
+    let hash = d.get("transactionHash").and_then(|v| v.as_str());
+    let origin = hash.and_then(crate::mcp::telemetry::context_of_tx);
 
     crate::mcp::telemetry::record_tx_attempt(crate::mcp::telemetry::TxAttemptRow {
         ts_ms: crate::hasher::types::now_millis(),
@@ -280,10 +283,7 @@ fn note_failed_settlement(app: &tauri::AppHandle, event: &GameEvent) {
         player_id: None,
         attempt: 1,
         outcome: "settle_failed",
-        tx_hash: d
-            .get("transactionHash")
-            .and_then(|v| v.as_str())
-            .map(String::from),
+        tx_hash: hash.map(String::from),
         code,
         raw_error: Some(reason.to_string()),
         translated: Some(msg.clone()),
@@ -291,19 +291,30 @@ fn note_failed_settlement(app: &tauri::AppHandle, event: &GameEvent) {
     });
     crate::mcp::telemetry::tlog("tx", crate::mcp::telemetry::Sev::Warn, &msg);
     let _ = app;
-    crate::mcp::feed::report(settle_line(action, reason, code));
+    crate::mcp::feed::report(settle_line(action, reason, code, origin.as_deref()));
 }
 
-/// A transaction the game window sent that did not land, as YOU's line:
-/// `Start a build did not land · out of gas`, the chain's words
-/// under ⋯ (routed as a signing failure), its door System's signing view.
-pub fn settle_line(action: &str, reason: &str, code: Option<i64>) -> crate::mcp::feed::FeedLine {
+/// A transaction that was sent and did not land, as its signer's line:
+/// `Start a build did not land · out of gas`, the chain's words under ⋯
+/// (routed as a signing failure), its door System's signing view. `origin` is
+/// the context it was signed under; without one it came from the game window,
+/// and is YOU's.
+pub fn settle_line(action: &str, reason: &str, code: Option<i64>, origin: Option<&str>) -> crate::mcp::feed::FeedLine {
     use crate::mcp::feed::{Actor, FeedLine, Ref, Severity};
     let what = crate::mcp::feed::act_words(action);
-    let mut l = FeedLine::new(Actor::You, format!("{what} did not land · {}", crate::mcp::feed::short_words(reason)))
+    let (actor, order) = origin.map_or((Actor::You, None), |c| crate::mcp::feed::actor_of(c, None));
+    let why = crate::mcp::feed::short_words(&crate::mcp::signed::same_reason(reason));
+    let why = why.strip_prefix(char::is_uppercase).map_or(why.clone(), |rest| format!("{}{rest}", why[..1].to_lowercase()));
+    let words = format!("{what} did not land · {why}");
+    let mut l = match order {
+        Some(name) => FeedLine::order(&name, words),
+        None => FeedLine::new(actor, words),
+    }
         .about(Ref::system("signing", "Signing"))
         .sev(Severity::Notice);
     l.more = Some(serde_json::json!({ "code": code, "words": reason }));
+    // Whoever signed it: an Order's line would file itself under routine work.
+    l.route = Some(crate::mcp::feed::Route::SigningFailed);
     l
 }
 

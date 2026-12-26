@@ -64,10 +64,10 @@
   /* A raid on somebody either took their ore or did not: one that did is only ever counted as that. */
   const robbed = p => logDays(p, x => !x[1] && x[2] === 'raidSuccessful'), raidedOnly = p => { const R = robbed(p); return logDays(p, x => !x[1] && x[2] === 'initiated').filter(d => !R.includes(d) && !R.includes(d + 1)); };
   const events = [
-    { id: 'robbed', t: 'Raided, lost their ore', leak: 'QUIT AFTER LOSING ORE', icon: 'undiscovered-ore', days: robbed },
-    { id: 'raided', t: 'Raided, kept their ore', leak: 'QUIT AFTER A RAID, ORE KEPT', icon: 'raid', days: raidedOnly },
-    { id: 'beaten', t: 'Lost a raid of their own', leak: 'QUIT AFTER A LOST RAID', icon: 'wreckage', days: p => logDays(p, x => x[1] && x[2] === 'attackerDefeated') },
-    { id: 'missed', t: 'Missed a day, lost the run', leak: 'QUIT AFTER A MISSED DAY', icon: 'in-progress', days: missed },
+    { id: 'robbed', t: 'Raided, lost their ore', leak: 'LOST ORE, QUIT', icon: 'undiscovered-ore', days: robbed },
+    { id: 'raided', t: 'Raided, kept their ore', leak: 'RAIDED, QUIT', icon: 'raid', days: raidedOnly },
+    { id: 'beaten', t: 'Lost a raid of their own', leak: 'LOST A RAID, QUIT', icon: 'wreckage', days: p => logDays(p, x => x[1] && x[2] === 'attackerDefeated') },
+    { id: 'missed', t: 'Missed a day, lost the run', leak: 'MISSED A DAY, QUIT', icon: 'in-progress', days: missed },
   ];
   /* Of the times it happened to somebody who was playing, how often they did not play in the week after; and the same for
      every other day anybody played. */

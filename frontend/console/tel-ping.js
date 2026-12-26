@@ -143,7 +143,7 @@
       const tiles = el('div', 'tel-tiles'); tiles.setAttribute('role', 'radiogroup'); tiles.setAttribute('aria-label', 'What you call out');
       for (const [n, k] of PING_KINDS.entries()) {
         const [ids, why] = subject(k), on = st.kind === k, shut = !ids.length && !PICKS.includes(k);
-        const t = T.press(put(el('div', 'tel-tile' + (on ? ' on' : '') + (TONE[k] ? ' ' + TONE[k] : '')), icon(ART[k], ''), name(PINGS[k][1], on ? TONE[k] : '')), PINGS[k][1] + (shut ? ': ' + why : ''), () => choose(k));
+        const t = T.press(put(el('div', 'tel-tile' + (on ? ' on' : '') + (TONE[k] ? ' ' + TONE[k] : '')), icon(ART[k], ''), name(PINGS[k][1], on ? TONE[k] : ''), shut ? meta(why) : null), PINGS[k][1] + (shut ? ': ' + why : ''), () => choose(k));
         t.setAttribute('role', 'radio'); t.setAttribute('aria-checked', String(on)); t.dataset.pingKind = k; t.title = shut ? why : ''; t.tabIndex = on || (!st.kind && !n) ? 0 : -1; if (shut) T.off(t);
         put(tiles, t);
       }

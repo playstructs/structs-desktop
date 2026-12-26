@@ -3,10 +3,10 @@ import { at, text, calls, settle, check, done, say, $, $$, ftext, float, last, o
 
 let w = await at('#energy/market'), t = text(w); const F = w.__FIX__;
 const order = x => $$(x, '.eg-mk [data-at], [data-at]').map(n => n.dataset.at).filter((id, i, a) => /^10-/.test(id) && a.indexOf(id) === i);
-check('market: what can be rented first, the cheapest first, then what cannot', order(w).join() === '10-14,10-7,10-9,10-31,10-11', order(w).join());
+check('market: what can be rented first, the cheapest first, then what cannot', order(w).join() === '10-14,10-7,10-9,10-11', order(w).join());
 check('market: one price for every coin, in Alpha a kW a day', /309mg/.test(t) && /16\.40kg/.test(t) && /39\.10kg/.test(t), t.slice(0, 400));
 check('market: what is left is what the station can give, not what the offer says', /309mg0\.86KW/.test(t) && !/1MW/.test(t), t.slice(0, 300));
-check('market: your own and the guild-only one say so', /Yours/.test(t) && /Guild only/.test(t));
+check('market: the guild-only one says so, and your own are counted, not listed', /1 OFFER OF YOURS/i.test(t) && /Guild only/.test(t), t.slice(0, 600));
 await tap(w, 'sortbig'); check('market: by size', order(w)[0] === '10-9', order(w).join()); await tap(w, 'sortlong'); check('market: by how long it runs', order(w)[0] === '10-14', order(w).join());
 await tap(w, '10-7', 300); check('market: one picked is quoted beside the list', w.location.hash === '#energy/market/10-7' && /RENT FROM TIDEWRIGHT/.test(text(w)), text(w).slice(0, 500));
 await type(w, 'Power to rent', '2 kw'); await tap(w, 'dLONGEST', 200); check('rent: more than you can pay for is said, and shuts the button', off(spot(w, 'rent')) && /You do not have that much/i.test(text(w)), text(w).slice(-300)); await tap(w, 'dSHORTEST', 200); await tap(w, 'rent', 300);

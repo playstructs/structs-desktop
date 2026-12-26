@@ -180,7 +180,7 @@
   /* How long a member has been quiet: dated by the app (the chain has not always run at one pace), else blocks at today's. */
   const quietSecs = (m, secs) => (m.quiet_secs != null ? Number(m.quiet_secs) : Number(m.quiet_blocks) * (Number(secs) || 0));
 
-  const quietOf = (m, secs) => (m.quiet_secs != null && m.quiet_blocks > 10 ? K.span(quietSecs(m)) : quiet(m.quiet_blocks, secs));
+  const quietOf = (m, secs) => (m.quiet_secs != null ? (Number(m.quiet_secs) < 15 ? 'NOW' : K.span(quietSecs(m))) : quiet(m.quiet_blocks, secs));
   const quiet = (n, secs) => (n == null ? '—' : n <= 10 ? 'NOW' : Number(secs) > 0 ? K.span(n * Number(secs)) : Number(n).toLocaleString('en-US') + (n === 1 ? ' BLOCK' : ' BLOCKS'));
   /* A reading in a narrow box: its label on a line of its own, never cut, and the value whole under it. */
   function over(k, v, t) {
@@ -689,7 +689,7 @@
     ctx.cleanup(() => clearTimeout(timer));
     const signed = await Shell.ticket({
       title: 'Found a guild', verb: 'FOUND · ' + gw((pv.cost && pv.cost.founding_ualpha) || '2000000'), w: 440,
-      rows: [['SIGNS AS', who], owners.length ? ['AN OWNER · REFUSED', owners.slice(0, 3).join(' · '), 'warning'] : null, ['IT LEAVES', leaves], ['IT BECOMES', 'OWNER · RANK 1 · EVERY RIGHT', 'primary'],
+      rows: [['SIGNS AS', who], owners.length ? ['OWN A GUILD ALREADY', (n => { n.title = owners.join('\n'); return n; })(K.L(K.num(owners.length) + ' OF YOURS', 'hint'))] : null, ['IT LEAVES', leaves], ['IT BECOMES', 'OWNER · RANK 1 · EVERY RIGHT', 'primary'],
         ['REACTOR', rpick], jailed.length ? ['JAILED · REFUSED', jailed.slice(0, 3).map(rName).join(' · '), 'warning'] : null, ['ENTRY STATION', stationBox], ['GUILD SERVER', server],
         ['CHAIN FEE', fee], ['YOU KEEP', keep], ['WHO MOVES', moves], ['THEN · NO FEE', then], ['CHECKS', checks], ['CANNOT BE UNDONE', '', 'warning']],
       sign: async () => {
@@ -1314,7 +1314,7 @@
     }
     const look = wait => { clearTimeout(timer); const at = ++seq; code = null; sel = null; draw(); if (!text) return put(out); put(out, K.loading('LOOKING'));
       timer = setTimeout(async () => { const x = await settle(S.inviteLookup(gid, text)); if (at !== seq || !ctx.alive()) return; if (x.e) return put(out, K.failed(x.e)); found(x.v || {}); }, wait); };
-    const asked = PID.test(R.rest[1] || '') ? R.rest[1] : '', field = input('Who to invite', 'NAME, ID, ADDRESS OR CODE', asked, v => { text = v.trim(); look(300); });
+    const asked = PID.test(R.rest[1] || '') ? R.rest[1] : '', field = input('Who to invite', 'NAME, ID OR CODE', asked, v => { text = v.trim(); look(300); });
     paintTerms(); draw();
     if (asked) { text = asked; look(0); }
     const page = K.grid('minmax(0, 1fr) 312px', K.stack(K.sec('WHO', field, out), does), terms);

@@ -88,6 +88,12 @@
   /* Why an Order is stuck, without its own name in front. */
   /* Raid with nothing worth raiding is waiting for work; it is not stuck. */
   const idle = o => o.state === 'blocked' && o.blocked_by === 'targets';
+  /* What it is holding out for: the least score it goes for, where that is what stopped it. */
+  const waits = o => {
+    /* The largest of its reasons: "341 too little ore". */
+    const most = String(o.blocked_detail || '').split(' · ').map(p => /^([\d,]+) (too little ore|under score \d+)$/.exec(p.trim())).filter(Boolean).sort((a, b) => Number(b[1].replace(/,/g, '')) - Number(a[1].replace(/,/g, '')))[0];
+    return most ? most[1] + ' ' + most[2] : 'Nothing worth raiding';
+  };
   const stuck = o => low(String(window.ConsoleArmada.blockedWords(o)).replace(/^[^·]*· /, ''));
   const setWord = m => { const k = [...m.keys()]; return !k.length ? 'Nobody' : k.length > 1 ? 'Mixed' : WORD[k[0]]; };
 
@@ -204,7 +210,7 @@
     function paintKeys() {
       const rows = A.picked(), st = Live.state.orders.v, hour = new Map(((A.data.config.v && A.data.config.v.order_limits) || []).map(o => [o.id, o])), kids = [];
       for (const id of ['harvest', 'defend', 'build', 'response', 'infuse', 'raid', 'sweep', 'patrol', 'replicate', 'rebuild_losses']) {
-        const per = PER.includes(id), o = A.order(id), able = per ? rows.filter(r => A.can(id, r) !== false) : rows, on = per ? able.filter(r => A.under(id, r)).length : A.running(id) ? 1 : 0, share = per ? (rows.length ? on / rows.length : all() && A.running(id) ? 1 : 0) : on;
+        const per = PER.includes(id), o = A.order(id), able = per ? rows.filter(r => A.can(id, r) !== false) : rows, on = !st ? 0 : per ? able.filter(r => A.under(id, r)).length : A.running(id) ? 1 : 0, share = !st ? 0 : per ? (rows.length ? on / rows.length : all() && A.running(id) ? 1 : 0) : on;
         let words, tone = 'hint';
         if (!st) words = Live.state.orders.err ? 'Not read' : 'Reading';
         else if (!per) [words, tone] = wide(id);
@@ -212,13 +218,13 @@
         else if (o && o.hold) { words = 'Held'; tone = 'warning'; }
         else if (o && o.state === 'holding') words = 'Off';
         else if (!rows.length) { words = !Live.rows() ? 'Not read' : all() ? 'On' : 'Nobody'; tone = all() ? 'accent' : 'hint'; }
-        else if (on && o && o.state === 'blocked') { words = idle(o) ? 'Nothing worth raiding' : stuck(o); tone = idle(o) ? 'hint' : 'warning'; }
+        else if (on && o && o.state === 'blocked') { words = idle(o) ? waits(o) : stuck(o); tone = idle(o) ? 'hint' : 'warning'; }
         else if (on === rows.length && on) { words = 'On'; tone = 'accent'; } else words = on ? n0(on) + ' of ' + n0(rows.length) : 'Off';
         const ask = T.asked && T.asked.key === 'key-' + id, busy = T.busy === 'key-' + id, shut = !st || (per && (!able.length || !A.data.players.v)) || (!per && !all()) || (T.busy && !busy);
         const row = el('div', 'od-row'), k = door('od-kb', NAME[id] + ', ' + words + (shut ? '' : ', press to turn ' + (per ? (on && on === able.length ? 'off' : 'on') : on ? 'off' : 'on')), () => press(id, rows));
         k.append(keyImage(id, share, on)); k.setAttribute('aria-pressed', per && on && on < able.length ? 'mixed' : String(!!on)); if (shut) K.disable(k, true);
         const box = scr('od-kw'), w = door('fr-words od-name', NAME[id] + ' settings', () => window.Shell.go('#armada/settings/' + id)), nm = K.L(K.up(NAME[id]), on ? '' : 'hint'), sub = small(!per && !all() ? 'For the whole account' : words, !per && !all() ? 'hint' : tone);
-        nm.classList.add('el'); sub.classList.add('el'); sub.title = words; w.append(nm, sub); box.append(w, K.sp());
+        nm.classList.add('el'); sub.classList.add('el'); sub.title = o && idle(o) && o.blocked_detail ? low(o.blocked_detail) : words; w.append(nm, sub); box.append(w, K.sp());
         if (ask) { const y = button(T.asked.cost, 'destructive', () => press(id, rows), 'od-yes'); y.setAttribute('aria-label', NAME[id] + ', ' + T.asked.cost); box.replaceChildren(y); }
         else if (busy) box.append(small('Changing', 'hint'));
         else { const u = all() ? hour.get(id) : null; if (u) { const v = el('span', 'od-h'); v.append(figure(el('span', 'fr-n' + (num(u.used) ? '' : ' sui-text-hint')), n0(num(u.used) || 0)), small('/h', 'hint')); v.title = 'Signed in the last hour' + (u.limit === null ? '' : ', ' + n0(u.limit) + ' at most'); box.append(v); } }
@@ -312,7 +318,7 @@
       const hd = el('div', 'od-sum'), w = el('span', 'od-mix'), bar = el('span', 'fr-bar'), i = el('b'); w.append(figure(el('span', 'fr-n'), lim.size ? n0(used) : '—'), small(cap ? 'of ' + n0(cap) + ' signed an hour' : 'signed in 1 h', 'hint')); hd.append(w); if (cap) { i.style.width = Math.min(100, used / cap * 100) + '%'; bar.append(i); hd.append(bar); }
       list.replaceChildren(hd, ...ALL.map(o => {
         const x = A.order(o), run = A.running(o), l = lim.get(o), r = door('od-o' + (o === id ? ' wr-on' : ''), NAME[o] + ' settings', () => window.Shell.go('#armada/settings/' + o)); if (o === id) r.setAttribute('aria-current', 'page');
-        const [t, tone] = !x ? ['—', 'hint'] : x.hold ? ['Held', 'warning'] : !run ? ['Off', 'hint'] : idle(x) ? ['No target', 'hint'] : x.state === 'blocked' ? ['Blocked', 'warning'] : [l ? n0(num(l.used) || 0) + (l.limit === null ? '' : ' of ' + n0(l.limit)) : 'On', 'hint'], left = kept.has(o) && o !== id;
+        const [t, tone] = !x ? [Live.state.orders.err ? '—' : 'Reading', 'hint'] : x.hold ? ['Held', 'warning'] : !run ? ['Off', 'hint'] : idle(x) ? ['No target', 'hint'] : x.state === 'blocked' ? ['Blocked', 'warning'] : [l ? n0(num(l.used) || 0) + (l.limit === null ? '' : ' of ' + n0(l.limit)) : 'On', 'hint'], left = kept.has(o) && o !== id;
         r.append(K.ic(ICON[o], 'md', run ? (WAR.includes(o) ? 'destructive' : 'accent') : 'hint'), K.L(K.up(NAME[o]), run ? '' : 'hint'), K.sp(), left ? small('Unsaved', 'accent') : small(t, tone)); r.children[1].classList.add('el'); return r;
       }));
     }

@@ -44,13 +44,13 @@ const closeTicket = async w => { const b = ticket(w) && [...ticket(w).querySelec
   const count = n => words(row(n).querySelector('.tel-count')), side = () => d.querySelector('.tel-panel');
   check('the guild\'s key on the rail carries its channels\' unread, without machine traffic', words(d.querySelector('.tel-railbar [data-scope="guild"] .tel-count')) === '8', words(d.querySelector('.tel-railbar')));
   check('the window draws no Console tabs (the directory, search and identity are its pages)', !d.querySelector('#tel .sui-screen-nav-item'));
-  check('the conversation that named you opens, the guild\'s channels in the list beside it', row('tern').getAttribute('aria-current') === 'true' && /Can you cover Dockside\?/.test(text(w)) && groups() === 'guild:invited guild:rooms guild:objects guild:direct', groups());
+  check('the conversation that named you opens, the guild\'s channels in the list beside it', row('tern').getAttribute('aria-current') === 'true' && /Can you cover Dockside\?/.test(text(w)) && groups() === 'guild:invited guild:rooms guild:kept guild:objects guild:direct', groups());
   check('reading a conversation clears its mark in the list', await has(w, () => words(row('tern')) === 'TERN') && !/unread|named you/.test(row('tern').getAttribute('aria-label')), row('tern').getAttribute('aria-label'));
   check('opening a conversation marks it read', last(w, 'matrix_mark_read') && last(w, 'matrix_mark_read').args.eventId === '$d2' && last(w, 'matrix_mark_read').args.expectedActor === ME);
 
   await go(w, room('guild')); await settle(w, 100);
   const g = text(w), lt = words(d.querySelector('.tel-side .tel-list'));
-  check('the list groups conversations, an invitation first, in one fixed order', groups() === 'guild:invited guild:rooms guild:objects guild:direct', groups());
+  check('the list groups conversations, an invitation first, in one fixed order', groups() === 'guild:invited guild:rooms guild:kept guild:objects guild:direct', groups());
   check('the list names channels, places and people', /ORBITAL HYDRO/.test(lt) && /ASHFALL/.test(lt) && /TERN/.test(lt) && /WAR ROOM/.test(lt), lt);
   check('machine channels are not listed', !/WORK BUS/.test(lt));
   check('an unread channel carries its count', words(row('cluster').querySelector('.tel-name')) === 'CLUSTER' && count('cluster') === '6' && row('cluster').getAttribute('aria-label') === 'CLUSTER, 6 unread', words(row('cluster')));
@@ -201,7 +201,7 @@ const closeTicket = async w => { const b = ticket(w) && [...ticket(w).querySelec
   await click(w, d.querySelector('.tel-main > .tel-tab [data-act="ping"]'), 150);
   const pf = () => d.querySelector('[data-ping-form]'), tile = k => pf().querySelector('[data-ping-kind="' + k + '"]'), send = () => pf().querySelector('[data-act="ping-send"]'), plan = () => words(send()), lands = () => pf().querySelector('.lands');
   const tiles = () => [...pf().querySelectorAll('[data-ping-kind]')];
-  check('Ping: five call-outs, each its icon and its word; opening it posts nothing', tiles().map(x => words(x)).join('|') === 'RAID WARNING|NEED POWER|CLUSTER CALL|TARGET|STATUS' && tiles().every(x => art(x) && x.getAttribute('role') === 'radio') && !calls(w, 'matrix_ping_post').length, pf() && words(pf()));
+  check('Ping: five call-outs, each its icon and its word, a shut one its reason; opening it posts nothing', tiles().map(x => words(x)).join('|') === 'RAID WARNING|NEED POWER|CLUSTER CALLno proof of yours open|TARGET|STATUS' && tiles().every(x => art(x) && x.getAttribute('role') === 'radio') && !calls(w, 'matrix_ping_post').length, pf() && words(pf()));
   check('Ping: a raid on yours (Oymop Major, in the raids the app knows) is the call-out already pressed, and its subject', tile('raid_warning').getAttribute('aria-checked') === 'true' && /OYMOP MAJOR/.test(plan()), plan());
   check('Ping: a call-out nothing can be about (no proof open) says so on its key, as its accessible name; the others stay open', tile('cluster_call').getAttribute('aria-disabled') === 'true' && /no proof/.test(tile('cluster_call').getAttribute('aria-label')) && !['target', 'status', 'need_power'].some(k => tile(k).hasAttribute('aria-disabled')), tiles().map(x => x.getAttribute('aria-label')).join(' | '));
   const pv = lands().querySelector('[data-kind="ping"]');

@@ -223,8 +223,8 @@
     }
     function plainSpec(id, c) {
       const station = c().kind === 'substation', full = () => (/^(\d+)/.test(c().load_pct || '') ? Number(c().load_pct) : null);
-      return { id, kind: c().kind || 'object', tone: () => '', art: () => icon(String(c().icon || 'codex').replace(/^icon-/, ''), 'tel-art'), name: () => (station && place(id) !== 'YOUR STATION' ? place(id) : up(refTitle(c(), id))),
-        read: () => (station ? [c().load_text ? [up(c().load_text) + ' OF ' + up(c().capacity_text || '\u2014')] : c().capacity_text ? [up(c().capacity_text)] : null] : c().subtitle && !C.hidden() ? [[K.places && K.places.words ? K.places.words(up(c().subtitle)) : up(c().subtitle)]] : []), verb: () => ['OPEN', () => openIt(id), 'Open ' + (station ? place(id) : up(refTitle(c(), id)))],
+      return { id, kind: c().kind || 'object', tone: () => '', art: () => icon(String(c().icon || 'codex').replace(/^icon-/, ''), 'tel-art'), name: () => (station && place(id) !== 'YOUR STATION' ? place(id) : up(refTitle(c(), id)).replace(/^SUBSTATION\b/, 'STATION')),
+        read: () => (station ? [c().load_text ? [up(c().load_text) + ' OF ' + up(c().capacity_text || '\u2014') + ' USED'] : c().capacity_text ? [up(c().capacity_text)] : null] : c().subtitle && !C.hidden() ? [[K.places && K.places.words ? K.places.words(up(c().subtitle)) : up(c().subtitle)]] : []), verb: () => ['OPEN', () => openIt(id), 'Open ' + (station ? place(id) : up(refTitle(c(), id)))],
         rows: station ? () => [rows(c().load_text ? irow('energy', c().load_text, 'load') : null, c().capacity_text ? irow('energy', c().capacity_text, 'capacity') : null, ...(c().rows || []).filter(r => r && r.value && !/load|capacity/i.test(r.label || '')).slice(0, 4).map(r => irow(/gets/i.test(r.label || '') ? 'energy' : /connections/i.test(r.label || '') ? 'players' : 'codex', K.gramsIn(String(r.value)), String(r.label || '').toLowerCase()))), full() != null ? T.meter(full(), full() > 90 ? 'trouble' : '') : null] : null,
         plan: () => ['OPEN ' + up(refTitle(c(), id)), '', () => openIt(id)], menu: () => thing(id) };
     }

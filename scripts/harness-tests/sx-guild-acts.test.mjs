@@ -84,6 +84,15 @@ await all(
     await sign(w, 'TAKE BACK'); check('by name: signed', calls(w, 'mcp_access_set').length === 1 && same(last(w, 'mcp_access_set').changes, ch));
   },
   async () => {
+    /* One person, several places: the place is chosen first, and only that place's rights are taken. */
+    const w = await at('#guild/rights/names'), link = re => $$(w, '#workspace a').find(n => re.test(n.getAttribute('aria-label') || n.title || ''));
+    const pick = link(/^Choose which rights of /); check('by name: someone with rights on several places is asked which', !!pick && !calls(w, 'mcp_access_preview').length); if (!pick) return;
+    pick.dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true })); await wait(w, 200);
+    const one = link(/^Take back from .* on (?!.*,)/); check('by name: each place has its own', !!one && !float(w), room(w).slice(0, 400)); if (!one) return;
+    one.dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true })); await wait(w, 300);
+    const ch = (last(w, 'mcp_access_preview') || {}).changes || []; check('by name: only the place chosen', ch.length > 0 && new Set(ch.map(c => c.object)).size === 1 && ch.every(c => c.on === false), JSON.stringify(ch));
+  },
+  async () => {
     const w = await at('#guild/rights/names'); await tap(w, 'twice', 300); const ch = last(w, 'mcp_access_preview').changes; check('by name: what a rank gives too can be left to it, and nothing else', ch.length > 0 && ch.every(c => c.player === '1-902' || c.player === '1-61'), JSON.stringify(ch));
     const x = await at('#guild/access/0-1/names', {}, 700); check('the old address of the list opens it', x.location.hash === '#guild/rights/0-1/names', x.location.hash);
   },

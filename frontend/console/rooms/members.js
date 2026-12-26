@@ -14,7 +14,7 @@
   const settled = (r, n) => ({ v: r.data[n].v, e: r.data[n].err ? Error(r.data[n].err) : null });
   const SORT = {
     name: m => String(m.name || m.player_id).toLowerCase(), rank: m => (m.rank === null || m.rank === undefined ? 1e9 : Number(m.rank)), spare: m => (num(m.headroom_mw) === null ? 1e18 : -m.headroom_mw),
-    ore: m => { const o = A.oreHeld(m.player_id); return o && o.v !== null && o.v !== undefined ? -o.v : 1e18; }, quiet: m => (num(m.quiet_blocks) === null ? 1e18 : -m.quiet_blocks),
+    ore: m => { const o = A.oreHeld(m.player_id); return o && o.v !== null && o.v !== undefined ? -o.v : 1e18; }, quiet: m => (num(m.quiet_secs) !== null ? -m.quiet_secs : num(m.quiet_blocks) === null ? 1e18 : -m.quiet_blocks),
   };
 
   C.views.members = function members(ctx, rest0) {
@@ -29,8 +29,8 @@
     const g = () => r.data.over.v, roster = () => r.data.members.v, everybody = () => (roster() ? roster().members.filter(m => (station ? m.substation_id === station : unread ? !Object.prototype.hasOwnProperty.call(m, 'under_attack') : true)) : []);
     /* Nobody may touch their own rank, the owner's, or that of somebody not below them: the chain's own rule. */
     const shut = m => { const o = g(), mine = o.me && num(o.me.rank); return m.player_id === o.owner ? 'The owner' : m.player_id === A.meOf(o) ? 'You' : A.ownsIt(o) ? null : mine === null || mine === undefined ? 'You are not a member' : num(m.rank) !== null && Number(m.rank) <= mine ? 'Not below your rank' : null; };
-    const secs = () => (roster() && num(roster().block_secs)) || null, idle = m => A.quietSecs(m, secs()), week = m => num(m.quiet_blocks) !== null && !!secs() && idle(m) >= 7 * 86400;
-    const quiet = m => (num(m.quiet_blocks) === null || !secs() ? '—' : idle(m) < 900 ? 'Now' : X.wait(idle(m)));
+    const secs = () => (roster() && num(roster().block_secs)) || null, dated = m => num(m.quiet_secs) !== null || (num(m.quiet_blocks) !== null && !!secs()), idle = m => (m.player_id === A.meOf(g()) ? 0 : A.quietSecs(m, secs())), week = m => dated(m) && idle(m) >= 7 * 86400;
+    const quiet = m => (m.player_id === A.meOf(g()) ? 'Now' : !dated(m) ? '—' : idle(m) < 900 ? 'Now' : X.wait(idle(m)));
     const KINDS = () => { const e = num(g().entry_rank); return [['all', 'All', () => true], ['officers', 'Officers', m => e !== null && num(m.rank) !== null && m.rank < e], ['dark', 'Dark', m => m.online === false], ['raided', 'Raided', m => !!m.under_attack], ...(secs() ? [['quiet', 'Quiet a week', week]] : [])]; };
     const who = m => { const w = el('span', 'gl-who'); w.append(C.pface(m.player_id, 24), cut(K.L(up(Shell.named(m.name, m.player_id)), m.player_id === A.meOf(g()) ? 'primary' : null))); if (m.under_attack) w.append(K.B('RAIDED', 'destructive')); return w; };
     const open = m => Shell.open(m.player_id, 'guild');
@@ -66,7 +66,7 @@
       const all = (r.data.stations.v && r.data.stations.v.stations) || [], G = window.ConsoleGrid, rows = [...by].sort((a, b) => b[1].length - a[1].length).slice(0, lap() ? 2 : 3), box = el('div', 'gl-darks');
       for (const [id, list_] of rows) {
         const s = all.find(z => z.id === id), a = at(door('gl-dark', id || 'No station', id ? go(base + '/station/' + id) : () => { st.f = 'dark'; list(); }), 'dark' + id), w = el('span', 'fr-words'), faces = K.ic(id ? 'cmd-post' : 'member', 'md', 'text-hint');
-        w.append(cut(K.L(id ? up((s && G.stationTitle(s)) || id) : 'ON NO STATION')), small(n0(list_.length) + ' dark', 'destructive')); a.append(faces, w); const row = el('div', 'gl-call'); row.append(a, id ? at(button('SEND POWER', 'secondary', go('#energy/capacity/give/' + id)), 'send' + id) : button('PICK THEM', 'secondary', () => { st.f = 'dark'; st.page = 0; list(); })); box.append(row);
+        w.append(cut(K.L(id ? up((s && G.stationTitle(s)) || id).replace(/^.+ ENTRY$/, 'ENTRY STATION') : 'ON NO STATION')), small(n0(list_.length) + ' dark', 'destructive')); a.append(faces, w); const row = el('div', 'gl-call'); row.append(a, id ? at(button('SEND POWER', 'secondary', go('#energy/capacity/give/' + id)), 'send' + id) : button('PICK THEM', 'secondary', () => { st.f = 'dark'; st.page = 0; list(); })); box.append(row);
       }
       need.replaceChildren(C.headline('WITHOUT POWER', many(out.length, 'member')), box); P.learn(out.slice(0, 12).map(m => m.player_id), () => { sig.need = ''; if (ctx.alive()) dark(); });
     }
@@ -122,7 +122,7 @@
     function paint() {
       if (!ctx.alive()) return;
       const o = g(), m = roster(), k = [r.data.over.at, r.data.members.at, lap()].join('|');
-      if (k !== sig.top) { sig.top = k; if (o) { const all = m ? m.members : null, c = f => n0(all.filter(f).length); top.replaceChildren(...[(() => { const l = el('div', 'gl-line'); l.append(C.switcher(R, o), ...(all ? [facts([[n0(all.length), 'members'], [c(z => z.online !== false), 'have power'], all.some(z => z.under_attack) ? [c(z => z.under_attack), 'raided now', 'destructive'] : null, secs() ? [c(z => idle(z) < 86400), 'here today'] : null])] : [])); return l; })()]); } else top.replaceChildren(small(C.guildless(r) ? 'No guild' : r.data.over.err || 'Reading', 'hint')); }
+      if (k !== sig.top) { sig.top = k; if (o) { const all = m ? m.members : null, c = f => n0(all.filter(f).length); top.replaceChildren(...[(() => { const l = el('div', 'gl-line'); l.append(C.switcher(R, o), ...(all ? [facts([[n0(all.length), 'members'], [all.some(z => z.online === true || z.online === false) ? c(z => z.online === true) : '—', 'have power'], all.some(z => z.under_attack) ? [c(z => z.under_attack), 'raided now', 'destructive'] : null, all.some(dated) ? [c(z => dated(z) && idle(z) < 86400), 'here today'] : null])] : [])); return l; })()]); } else top.replaceChildren(small(C.guildless(r) ? 'No guild' : r.data.over.err || 'Reading', 'hint')); }
       right.hidden = C.guildless(r); dark(); list(); if (!right.hidden) aside();
     }
     r.follow(ctx, ['over', 'members', 'waiting', 'invites', 'stations', ...(mode === 'ranks' ? ['cmd'] : [])], paint);

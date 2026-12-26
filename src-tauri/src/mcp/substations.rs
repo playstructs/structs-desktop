@@ -480,7 +480,12 @@ pub async fn table(client: &CosmosClient) -> Result<Vec<Value>, String> {
             let connected: Vec<Connected> = here.iter().map(|p| (p.player.clone(), p.own, p.draw)).collect();
             row["players_read"] = json!(here.len());
             row["dark"] = json!(here.iter().filter(|p| p.short(st.share).is_some()).count());
-            row["dark_need_mw"] = json!(here.iter().filter_map(|p| p.short(st.share)).max());
+            let need = here.iter().filter_map(|p| p.short(st.share)).max();
+            row["dark_need_mw"] = json!(need);
+            // What the station itself has to be given before the last of them is lit.
+            if let Some(n) = need {
+                row["dark_give_mw"] = json!(give_for(&st, n));
+            }
             row["drawn_mw"] = json!(drawn_through(&connected, st.share));
             row["hungriest_mw"] = json!(crate::mcp::power_outlook::hungriest(here, st.share));
             row["yours"] = json!(here.iter().filter(|p| held.contains(&p.player)).count());
@@ -682,6 +687,18 @@ pub fn dark_on(sub: &str, share_mw: f64) -> Option<(usize, f64)> {
         Some((n, need))
     })
     .flatten()
+}
+
+/// The most power the station would have to be given for each of its players to
+/// get `need`: `None` where its cap would hold the share below that.
+fn give_for(st: &Station, need: u64) -> Option<u64> {
+    if st.maximum > 0 && need > st.maximum {
+        return None;
+    }
+    let usable = need as u128 * st.count.max(1) as u128 + st.load.max(0.0) as u128;
+    // The keeper keeps a tenth: the first capacity whose nine tenths cover it.
+    let capacity = (usable * 10).div_ceil(9);
+    Some(capacity.saturating_sub(st.capacity.max(0.0) as u128) as u64)
 }
 
 fn contribution_estimate(record: &Value, id: &str, change_mw: i64, target: Option<u64>) -> Result<Value, String> {
@@ -1014,6 +1031,12 @@ mod tests {
     #[test]
     fn dark_is_load_above_own_capacity_plus_share() {
         // Follow-up (§8a): online while load ≤ own capacity + share.
+        // Ten on it, 900 to share: 90 each. One needs 100, so all ten must get it.
+        let st = |maximum| Station { owner: String::new(), closing: false, capacity: 1000.0, load: 0.0, count: 10, share: 90, maximum };
+        assert_eq!(give_for(&st(0), 100), Some(112));
+        assert_eq!(share_of(crate::mcp::guild_power::substation_usable(1112.0, 0.0), 10, 0), 100);
+        assert_eq!(share_of(crate::mcp::guild_power::substation_usable(1111.0, 0.0), 10, 0), 99);
+        assert_eq!(give_for(&st(95), 100), None, "its cap holds them below it");
         assert_eq!(dark_need(3_300_000.0, 1_500_000.0, 1_500_000.0), Some(1_800_000.0));
         assert_eq!(dark_need(3_000_000.0, 1_500_000.0, 1_500_000.0), None, "at the line is online");
         assert_eq!(dark_need(0.0, 0.0, 0.0), None, "nothing drawn is not dark");
