@@ -126,10 +126,12 @@
       const px = Math.round(i * step + (step - bw) / 2), a = z(d.up), b = z(d.dn);
       x.fillStyle = Paint.colour('accent-primary'); x.fillRect(px, mid - a, bw, a); x.fillStyle = Paint.colour('accent-destructive'); x.fillRect(px, mid + 1, bw, b);
       const lab = (v, y) => { const t = ore(v), m = x.measureText(t).width; if (m <= step + 6) x.fillText(t, Math.round(px + bw / 2 - m / 2), y); };
-      if (d.none) { x.fillStyle = Paint.colour('text-hint'); const m = x.measureText('Not kept').width; if (m < step) x.fillText('Not kept', Math.round(px + bw / 2 - m / 2), mid - 12); }
       x.fillStyle = Paint.colour('text-body'); if (d.up) lab(d.up, mid - a - 11); if (d.dn) lab(d.dn, mid + b + 4);
       if (i % 2 === 1 || step > 60) { const t = new Date(d.t).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); x.fillStyle = Paint.colour('text-hint'); const m = x.measureText(t).width; x.fillText(t, clamp(Math.round(px + bw / 2 - m / 2), 0, w - m), h - 9); }
     });
+    /* The days before the record began say so once. */
+    const none = days.filter(d => d.none).length;
+    if (none) { x.fillStyle = Paint.colour('text-hint'); const m = x.measureText('Not kept').width; x.fillText('Not kept', Math.max(0, Math.round(none * step / 2 - m / 2)), mid - 12); }
     if (!days.some(d => d.up || d.dn)) { x.fillStyle = Paint.colour('text-hint'); const t = 'No ore has moved between us in 14 days'; x.fillText(t, Math.round((w - x.measureText(t).width) / 2), mid - 14); }
   }
   function rivalry(ctx, rest) {
@@ -151,7 +153,7 @@
       const k = [all.data.war.at, r.data.over.at, id, v && one.data.days.at, one && one.data.days.err, lap()].join('|');
       if (k !== sig.top) {
         sig.top = k; const took = t ? num(t.ore_taken_g) || 0 : 0, lost = t ? num(t.ore_lost_g) || 0 : 0, net = took - lost, hrs = b => A.hoursOf(b, all.data.war.v.block_ms), e = (t && t.erased_blocks) || {};
-        const mine = el('div', 'gl-us'), his = foe ? at(door('gl-them', gname(id) + ', its page', () => ctx.obj ? ctx.obj.open(id) : Shell.open(id)), 'foe') : el('div', 'gl-them'), side = (gid, sub, tone) => { const x = el('span', 'fr-words'); const n = face(gname(gid), tone, !lap() && gname(gid).length > 12 ? 'fr-n' : 'cm-mid'); n.title = gname(gid); x.append(lap() ? n : cut(n), lap() ? '' : small(sub, 'hint')); return x; };
+        const mine = el('div', 'gl-us'), his = foe ? at(door('gl-them', gname(id) + ', its page', () => ctx.obj ? ctx.obj.open(id) : Shell.open(id)), 'foe') : el('div', 'gl-them'), side = (gid, sub, tone) => { const x = el('span', 'fr-words'); const n = face(gname(gid), tone, !lap() && gname(gid).length > 12 ? 'fr-n' : 'cm-mid'); n.title = gname(gid); x.append(lap() || gname(gid).length > 12 ? n : cut(n), lap() ? '' : small(sub, 'hint')); return x; };
         mine.append(badge(g.guild_id, 48), side(g.guild_id, g.member_count === null || g.member_count === undefined ? 'Your guild' : many(g.member_count, 'member'), 'primary'));
         if (foe) his.append(side(id, { rival: 'Rival', ally: 'Ally', partner: 'Partner', none: 'Neutral' }[foe.st] || 'Neutral', 'destructive'), badge(id, 48)); else his.append(small('Nobody has fought us in 14 days', 'hint'));
         const m = el('div', 'gl-net'), bar = el('span', 'gl-split'), b = el('b'); if (took + lost) b.style.width = Math.round(100 * took / (took + lost)) + '%'; else bar.classList.add('gl-even'); bar.append(b);
@@ -190,7 +192,7 @@
     for (const m of hit.slice(0, 6)) {
       const u = m.under_attack || {}, a = at(door('gl-rally', m.name + ' is raided', () => (ctx.obj ? ctx.obj.open(m.player_id) : Shell.open(m.player_id))), 'h' + m.player_id), w = el('span', 'fr-words'), may = c.me && c.me.rights && c.me.rights.rally === true && c.rally_room_id;
       w.append(cut(K.L(up(Shell.named(m.name, m.player_id)))), cut(small('Raided by ' + (u.by_name || u.by || 'someone'), 'destructive'))); a.append(pface(m.player_id, 32), w);
-      const row = el('div', 'gl-call'), b = at(button('CALL RALLY', 'primary', () => A.rallyTicket(ctx, null, d, m)), 'call' + m.player_id); if (!may) { K.disable(b, true); b.title = c.rally_room_id ? low((c.ladder_words && c.ladder_words.rally) || 'Your rank may not rally') : 'Open Messages first'; } row.append(a, b); body.append(row);
+      const row = el('div', 'gl-call gl-hit'), b = at(button('CALL RALLY', 'primary', () => A.rallyTicket(ctx, null, d, m)), 'call' + m.player_id); if (!may) { K.disable(b, true); b.title = c.rally_room_id ? low((c.ladder_words && c.ladder_words.rally) || 'Your rank may not rally') : 'Open Messages first'; } row.append(a, b); body.append(row);
     }
     if (c && !open.length && !hit.length) body.append(K.empty('NO MEMBER IS RAIDED'));
     out.push(body);
@@ -239,7 +241,7 @@
     }
     const sub = IDS.includes(p[0]) ? p[0] : null;
     if (!sub && p[0]) {
-      const box = el('div', 'gl-kept'); ctx.host.append(box); const R = A.resolve(p), c = Object.assign({}, ctx, { host: box, load: ctx.loadInto(box) });
+      const root = el('div', 'cm ar eg gl'), mid = chunk('eg-mainc', true), M = scr('gl-list gl-grow'), box = el('div', 'gl-kept'); M.append(box); mid.append(M); root.append(panel('ar-main', mid)); ctx.host.append(root); const R = A.resolve(p), c = Object.assign({}, ctx, { host: box, load: ctx.loadInto(box) });
       return R.sub === 'diplomacy' ? window.GuildKept.diplomacy(c, R) : window.GuildKept.desk(c, R);
     }
     window.ConsoleGuild.views[sub || 'rivalry'](ctx, p.slice(1));

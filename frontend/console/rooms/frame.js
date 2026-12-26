@@ -230,7 +230,7 @@
 
   /* What stands at the right of the bar: the group picked, else what needs you first, else the last thing that happened. */
   function onBar() {
-    const needs = needList();
+    const needs = raided().concat(needList());
     if (sel !== null) {
       const g = groups()[sel], top = needs[0], raid = top && top.fight && top.fight.us ? top : null;
       /* A raid on us keeps its clock and its key beside whatever is picked. */
@@ -250,6 +250,14 @@
     if (last) return { head: last.words, sub: last.when, verbs: [] };
     if (Live.state.needs.err && !Live.state.needs.v && room !== 'command') return { head: 'Not answering', sub: Live.state.needs.err, tone: 'warning', verbs: [{ t: 'TRY AGAIN', go: () => Object.keys(Live.state).forEach(k => Live.poke(k)) }] };
     return { head: '', sub: '', verbs: [] };
+  }
+  /* A raid on a replicant is its Orders' to fight, so it is no need of yours; it still comes first on the bar. */
+  function raided() {
+    return Live.fights().filter(f => f.us && !f.need).map(f => {
+      const d = (Live.state.raids.v && Array.isArray(Live.state.raids.v.raids) ? Live.state.raids.v.raids : []).find(r => r && r.planet_id === f.planet) || {}, who = (id, name) => (id || name ? window.Shell.named(name, id) : '');
+      const foe = who(f.theirs, d.attacker_name), ours = f.row ? f.row.name : who(f.mine, d.defender_name) || K.places.name(f.planet) || f.planet;
+      return { key: 'raid-' + f.planet, title: ours, reason: [foe ? 'Raided by ' + foe : 'Raided, raider not known', f.ore ? window.StructsUnits.fmtScale(f.ore, 'ore') + ' ore' : ''].filter(Boolean).join(', '), verb: 'SEE IT', urgent: true, fight: f, act: () => window.Shell.go('#war/fights/' + f.planet) };
+    });
   }
   /* The needs, read and ordered the way the needs panel has them. */
   function needList() {

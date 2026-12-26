@@ -323,7 +323,7 @@
       at = new Map(); if (L) { g.forEach((x, i) => x.B.concat(x.Z).forEach((r, j) => at.set(r.player_id, L.at[i][j]))); }
       if (key !== keys.lay) {
         keys.lay = key;
-        heads.replaceChildren(...(L ? g.map((x, i) => { const y = door('ar-head', x.label + ', ' + many(whole(x).length, 'replicant'), () => { one = null; mem.off = 0; choose({ ids: new Set(whole(x).map(r => r.player_id)), label: low(x.label) }); }); y.append(K.L(x.label), K.L(n0(whole(x).length), 'hint')); y.style.left = L.heads[i].x + 'px'; y.style.top = L.heads[i].y + 'px'; return y; }) : []));
+        heads.replaceChildren(...(L ? g.map((x, i) => { const y = door('ar-head', x.label + ', ' + many(whole(x).length, 'replicant'), () => { one = null; mem.off = 0; choose({ ids: new Set(whole(x).map(r => r.player_id)), label: low(x.label) }); }); y.append(K.L(x.label), small(n0(whole(x).length), 'hint')); y.style.left = L.heads[i].x + 'px'; y.style.top = L.heads[i].y + 'px'; return y; }) : []));
       }
       const st = Live.state.roster, words = !Live.rows() ? (st.err ? 'THE ROSTER DID NOT ANSWER' : 'READING THE ROSTER') : !list.length ? 'NO REPLICANTS YET' : '';
       const nk = words + (st.err || '') + Live.stale('roster');

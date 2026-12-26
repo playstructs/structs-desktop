@@ -122,7 +122,9 @@
     const all = (raids && Array.isArray(raids.raids) ? raids.raids : []).filter(r => r && PLANET.test(String(r.planet_id || '')));
     /* `raids` is the slow read. One it still holds is over when a newer read of the needs no longer has the raid on us, or
        when the chain, asked since, finds no raider there. */
-    const w = when || {}, over = r => (r.our_side !== 'attacker' && w.needs > w.raids) || (w.empty && w.empty.has(r.planet_id));
+    /* The needs name every planet of ours with a raider at it, though only yours are rows; an older app names none. */
+    const raided = needs && Array.isArray(needs.raided) ? new Set(needs.raided.map(String).filter(p => PLANET.test(p))) : new Set();
+    const w = when || {}, over = r => (r.our_side !== 'attacker' && w.needs > w.raids && !raided.has(r.planet_id)) || (w.empty && w.empty.has(r.planet_id));
     const seen = new Map(all.filter(r => r.live && !r.stale).map(r => [r.planet_id, r]));
     for (const n of (needs && Array.isArray(needs.rows) ? needs.rows : [])) {
       if (!n || n.kind !== 'raid_on_us') continue;
@@ -130,6 +132,11 @@
       if (!id) continue;
       const r = seen.get(id), own = at(id);
       out.set(id, { planet: id, us: true, mine: (own && own.player_id) || (r && r.defender) || null, theirs: (r && r.attacker) || null, ore: own ? num(own.ore) : null, since: num(n.since_ms), need: n, state: 'raid' });
+    }
+    for (const id of raided) {
+      if (out.has(id) || (w.empty && w.empty.has(id))) continue;
+      const r = seen.get(id), own = at(id);
+      out.set(id, { planet: id, us: true, mine: (own && own.player_id) || (r && r.defender) || null, theirs: (r && r.attacker) || null, ore: own ? num(own.ore) : null, since: r ? num(r.updated_ms) : null, state: 'raid' });
     }
     for (const x of (war && Array.isArray(war.expeditions) ? war.expeditions : [])) {
       if (!x || !PLANET.test(String(x.target_planet || '')) || out.has(x.target_planet)) continue;
@@ -232,7 +239,7 @@
   let known = null, asking = null;
   function raidsSoon() {
     if (!state.needs.v || !state.war.v) return;
-    const is = [...(state.needs.v.rows || []).filter(r => r && r.kind === 'raid_on_us').map(r => r.key), ...(state.war.v.expeditions || []).map(x => x && x.target_planet)].sort().join();
+    const is = [...(state.needs.v.rows || []).filter(r => r && r.kind === 'raid_on_us').map(r => r.key), ...(state.needs.v.raided || []), ...(state.war.v.expeditions || []).map(x => x && x.target_planet)].sort().join();
     if (known === null || is === known) { known = is; return; }
     known = is;
     if (!asking) asking = setTimeout(() => { asking = null; poke('raids'); }, Math.max(0, 30000 - (Date.now() - state.raids.at)));

@@ -130,7 +130,7 @@
       if (end) { x.fillStyle = Paint.colour(y.miss ? 'text-warning' : 'accent-primary'); for (let i = X(now); i < X(end); i += 4) x.fillRect(i, top, Math.min(3, X(end) - i), tall); }
       x.font = "8px DirectiveZero"; x.textBaseline = 'top'; x.fillStyle = Paint.colour('text-hint');
       const d = new Date(from); d.setMinutes(0, 0, 0); if (+d < from) d.setHours(d.getHours() + 1);
-      for (let t = +d; t < y.ends - HOUR; t += HOUR) { const hr = new Date(t).getHours(); if (hr % 3) continue; x.fillRect(X(t), top, 1, tall); if (Math.abs(X(t) - X(now)) > 34) x.fillText(hm(t), X(t) + 2, 1); }
+      for (let t = +d; t < y.ends - HOUR; t += HOUR) { const hr = new Date(t).getHours(); if (hr % 3) continue; x.fillRect(X(t), top, 1, tall); if (Math.abs(X(t) - X(now)) > 34 && X(t) < w - 28) x.fillText(hm(t), X(t) + 2, 1); }
       x.fillStyle = Paint.colour('text-body'); x.fillRect(X(now), 0, 2, h); const right = X(now) > w - 34; x.textAlign = right ? 'right' : 'left'; x.fillText(hm(now), X(now) + (right ? -3 : 5), 1); x.textAlign = 'left';
     });
   }
@@ -286,7 +286,7 @@
         g.fillStyle = Paint.colour(y && y.miss ? 'text-warning' : i === over ? 'accent-primary-active' : 'accent-primary'); g.fillRect(X, base - a, W, a);
         g.fillStyle = Paint.colour(i === over ? 'accent-primary' : 'accent-disabled'); g.fillRect(X, base - a - b, W, b);
         g.fillStyle = Paint.colour('text-body'); for (let k = 0; k < Math.min(o.builds, 8); k++) g.fillRect(X + (k % 4) * 4, base - 5 - Math.floor(k / 4) * 4, 3, 3);
-        const hr = new Date(t0 + i * HOUR).getHours(); if (hr % 3 === 0 && X < w - 26) { g.fillStyle = Paint.colour('text-hint'); g.fillText(String(hr).padStart(2, '0') + ':00', X, base + 3); }
+        const hr = new Date(t0 + i * HOUR).getHours(); if (hr % 3 === 0 && X < w - 34) { g.fillStyle = Paint.colour('text-hint'); g.fillText(String(hr).padStart(2, '0') + ':00', X, base + 3); }
       });
       if (y && y.left < 86400) { const X = Math.round(y.left / 86400 * w), right = X > w - 90; g.fillStyle = Paint.colour('text-body'); g.fillRect(X, 0, 1, base); g.textAlign = right ? 'right' : 'left'; g.fillText('Day ends ' + hm(y.ends), X + (right ? -4 : 4), 1); g.textAlign = 'left'; }
     });

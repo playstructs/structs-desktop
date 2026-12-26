@@ -1405,9 +1405,9 @@
         const some = (word, side, tone) => { const rows = weighRows(w, side, word, tone); return rows.length ? rows.map(([l, v, t2]) => kvw(l, v, t2)) : [K.kv(word, 'NOTHING', 'hint')]; };
         const officer = rank < entry || (!!rightsNow && rightsNow.length > 0);
         const down = officer && rightsNow ? K.tight(K.sp(), K.name(K.link('STAND DOWN', run(ui, () => standDown(ui, gid, id, name, entry)), 'destructive'), 'Stand ' + name + ' down to rank ' + entry + ' with no rights')) : null;
-        K.put(rankSlot, (sx => { sx.dataset.sec = 'SET RANK'; return sx; })(k.sec('SET RANK' + (founder ? ' · AS ' + K.up(founder.label) : ''), K.tight(K.L('RANK ' + int(rank) + ' →', 'hint'), K.sp(), step),
+        K.put(rankSlot, (sx => { sx.dataset.sec = 'SET RANK'; return sx; })(k.sec('SET RANK' + (founder ? ' · AS ' + K.up(founder.label) : ''), K.flow(K.L('RANK ' + int(rank) + ' →', 'hint'), (n => { n.classList.add('gl-step'); return n; })(step)),
           ...(next === rank ? [K.L('PICK ANOTHER RANK', 'hint')] : [...some('LOSES', 'loses', 'warning'), ...some('GAINS', 'gains', 'primary')]),
-          K.kv('MAY REMOVE', next < entry ? 'RANK ' + int(next + 1) + ' AND WORSE' : 'NOBODY'), down)));
+          kvw('MAY REMOVE', next < entry ? 'RANK ' + int(next + 1) + ' AND WORSE' : 'NOBODY'), down)));
       };
       const paintActs = () => {
         if (r.self) {

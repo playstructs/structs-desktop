@@ -645,16 +645,12 @@ pub async fn sync_game_state(
             // than on whichever of several was listed first. Everything
             // still lands in the feed, each row with its own door.
             for (planet, lines) in groups.into_iter().take(3) {
-                let n = lines.len();
-                let body = lines.into_iter().take(6).collect::<Vec<_>>().join("; ");
-                let title = match &planet {
-                    Some(p) => format!("⚠ Structs: {} team threat(s) at planet {}", n, p),
-                    None => format!("⚠ Structs: {} team threat(s) detected", n),
-                };
+                let body = lines.iter().take(6).cloned().collect::<Vec<_>>().join(". ");
+                let title = format!("Structs: {}", lines.first().map(String::as_str).unwrap_or("A replicant is attacked"));
                 crate::notifications::notify_on_target("team_threat", &title, &body, planet.as_deref());
                 // Vplayer info stays OUT of the main game window: pipe it into
                 // the Team Ops feed instead (Important ⇒ the window auto-opens).
-                crate::mcp::feed::report(threat_line(&format!("{} team threat(s): {}", n, body), planet.as_deref()));
+                crate::mcp::feed::report(threat_line(&body, planet.as_deref()));
             }
         }
     }

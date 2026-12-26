@@ -14,7 +14,7 @@ await all(
   },
   async () => {
     const w = await at('#guild/depot'); await tap(w, 'b2', 200); await press(w, 'BUY', undefined, 300); const t = ticket(w);
-    check('buy: the ship, the price, the place and the depot’s power after', /BATTLESHIP/.test(t) && /150 HYDRO/.test(t) && /SPACE 2/.test(t) && /DEPOT AFTER/.test(t), t); check('buy: nothing signed yet', !calls(w, 'mcp_depot_act').length);
+    check('buy: the ship, the price, the place and the depot’s power after', /BATTLESHIP/.test(t) && /150 HYDRO/.test(t) && /SPACE 2/.test(t) && /DEPOT POWER/.test(t), t); check('buy: nothing signed yet', !calls(w, 'mcp_depot_act').length);
     await sign(w, 'BUY'); check('buy: signs what it showed, and never pays more', same_(w) && act(w).args.max_total === '150000000' && act(w).args.player === '1-194', JSON.stringify(act(w)));
   },
   async () => {

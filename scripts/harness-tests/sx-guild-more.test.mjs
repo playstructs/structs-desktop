@@ -100,7 +100,7 @@ await all(
   },
   async () => {
     const w = await at('#guild/depot/0-16'), t = room(w); check('a guild whose depot was not read: the others are still there to pick', $$(w, '[data-at^="d12-"]').length > 2, t.slice(0, 200)); check('and the page says that one was not read', /NOT READ/.test(t) && /came with the reading/i.test(t), t.slice(0, 300));
-    const x = await at('#guild/depot'); await tap(x, 'money', 200); await type(x, 'How many Hydro', 5); await press(x, 'PUT IN', undefined, 400); check('put in: names the treasury and what it keeps', /FROMTHE TREASURY/.test(ticket(x)) && /IT KEEPS/.test(ticket(x)), ticket(x));
+    const x = await at('#guild/depot'); await tap(x, 'money', 200); await type(x, 'How many Hydro', 5); await press(x, 'PUT IN', undefined, 400); check('put in: names the treasury and what it keeps', /FROMTHE TREASURY/.test(ticket(x)) && /TREASURY AFTER|IT KEEPS/.test(ticket(x)), ticket(x));
   },
   async () => {
     const w = await at('#you/history'); const b = $$(w, '#workspace a, #workspace button').find(n => n.textContent.trim() === 'SENT'); b.click(); await wait(w, 300); check('history SENT: only what you sent', !/Swept from|Received/.test(room(w)) && /Sent\b/.test(room(w)), room(w).slice(-300));

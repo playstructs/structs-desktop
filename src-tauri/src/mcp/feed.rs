@@ -860,6 +860,11 @@ pub fn tx_words(
 /// The refusal's words for the line: the translated error's first clause.
 fn short_reason(translated: &str) -> String {
     let t = translated.trim();
+    // The chain's own wrapping says nothing to a player.
+    let t = match t.to_ascii_lowercase().find("message index: ") {
+        Some(at) => t[at + 15..].split_once(": ").map(|(_, rest)| rest.trim()).filter(|r| !r.is_empty()).unwrap_or(t),
+        None => t,
+    };
     let cut = t.find(|c| c == '.' || c == '\n').unwrap_or(t.len());
     let s = t[..cut].trim();
     let s = if s.is_empty() { t } else { s };
@@ -2055,13 +2060,22 @@ pub fn membership_line(a: &crate::mcp::guild_membership::App, who: &str, propose
 /// Planets of ours with a raid line still live (the stream saw it start and
 /// not end) — the Response loop's watch covers only while Response is on.
 pub fn live_raid_planets() -> Vec<String> {
+    // The primary's own planets (a replicant's raid is the Orders' to fight).
+    live_raids(|l| l.severity.as_deref() == Some("important"))
+}
+
+/// The same for everyone of ours, replicants with us.
+pub fn live_raid_planets_all() -> Vec<String> {
+    live_raids(|l| l.actor == Actor::Them)
+}
+
+fn live_raids(ours: impl Fn(&FeedLine) -> bool) -> Vec<String> {
     let s = store();
     let mut v: Vec<String> = s
         .all()
         .iter()
         .filter(|l| l.live)
-        // The primary's own planets (a replicant's raid is the Orders' to fight).
-        .filter(|l| l.severity.as_deref() == Some("important"))
+        .filter(|l| ours(l))
         .filter_map(|l| l.fold_key.as_deref().and_then(|k| k.strip_prefix("raid:")).map(String::from))
         .collect();
     v.sort();
@@ -2846,9 +2860,9 @@ mod tests {
         assert!(armed.refs.iter().any(|r| r.kind == "player" && r.id == "1-4251") && armed.refs.iter().any(|r| r.id == "1-2207"));
         assert_eq!(route_of(&armed), Some("order_acted"));
         // A threat assessment: THEM on the place, important.
-        let threat = crate::game_state::threat_line("⚠ 2 team threat(s): Kestrin at 2-4410\nmore", Some("2-4410"));
+        let threat = crate::game_state::threat_line("⚠ Kestrin is under fire\nmore", Some("2-4410"));
         assert_eq!(threat.actor, Actor::Them);
-        assert_eq!(threat.words, "2 team threat(s): Kestrin at 2-4410");
+        assert_eq!(threat.words, "Kestrin is under fire");
         assert_eq!(door_of(&threat), ("Map".into(), "map".into(), "2-4410".into()));
         assert_eq!(threat.severity.as_deref(), Some("important"));
         // The home guard holds our own move: the act's line, on its place.

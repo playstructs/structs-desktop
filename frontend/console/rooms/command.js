@@ -170,7 +170,7 @@
         const at = rows.find(r => r.planet_id === f.planet), t = Live.state.war.v && (Live.state.war.v.targets || []).find(x => x && x.planet_id === f.planet);
         const home = !f.us && f.row && f.row.planet_id ? dots.find(d => d.r === f.row) : null;
         const [x, y] = spotOf(f.planet, num(at ? at.sector : t && t.sector) || 0, w, h, alone);
-        const name = K.places.name(f.planet) || (at && at.planet_name) || f.planet, clock = F.clockWords(f);
+        const name = K.places.name(f.planet) || (at && at.planet_name) || K.places.by(f.planet, true) || (f.us && at && at.name) || f.planet, clock = F.clockWords(f);
         const word = { raid: f.us ? 'Raid' : 'Raiding', proof: 'Proof', siege: 'Siege', going: 'On the way', home: 'Coming home' }[f.state], st = clock || word;
         return { f, word, us: f.us, small: many && !f.us, x: Math.round(x), y: Math.round(y), from: home ? [home.x, home.y] : null, name, st, text: name + ' ' + st };
       });

@@ -257,7 +257,7 @@
       const sw = el('div', 'gl-swbox'); sw.append(C.switcher(R, o)); L.replaceChildren(sw, C.headline('RIGHTS ON'), body);
     }
     function matrix(x) {
-      const every = things(), rows = sid || mode ? [['', STATION.map(q => q[0])]] : did ? [['', DEPOT.map(q => q[0])]] : GROUPS, seen = every.flatMap(t => Object.values(t.rights).flatMap(q => [q.set, q.reach]).concat([...draftsOf(t.id).values()].filter(q => q !== ALL))), s = scale(x, seen), set = maySet(x), body = el('div', 'jb-body gl-body gl-mx'), cols = (lap() ? '112px ' : '168px ') + s.bands.map(() => 'minmax(0,1fr)').join(' ') + (lap() ? ' 38px 48px' : ' 52px 76px');
+      const every = things(), rows = sid || mode ? [['', STATION.map(q => q[0])]] : did ? [['', DEPOT.map(q => q[0])]] : GROUPS, seen = every.flatMap(t => Object.values(t.rights).flatMap(q => [q.set, q.reach]).concat([...draftsOf(t.id).values()].filter(q => q !== ALL))), s = scale(x, seen), set = maySet(x), body = el('div', 'jb-body gl-body gl-mx'), cols = (lap() ? '112px ' : '168px ') + s.bands.map(() => 'minmax(0,1fr)').join(' ') + (lap() ? ' 38px 64px' : ' 52px 76px');
       const hd = el('div', 'gl-tr gl-th'); hd.style.gridTemplateColumns = cols; hd.append(small('Rank', 'hint'), ...s.bands.map(b => { const c = el('span', 'gl-band'); c.append(small(b.last ? 'All' : b.from === b.to ? String(b.to) : b.from + '-' + b.to), small(b.count === null ? '—' : n0(b.count), 'hint')); return c; }), small(lap() ? 'Who' : 'People', 'hint'), small(lap() ? 'Named' : 'By name', 'hint')); body.append(hd);
       for (const [title, keys] of rows) {
         if (title) body.append((() => { const q = small(title, 'hint'); q.classList.add('gl-grp'); return q; })());

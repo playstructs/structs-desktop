@@ -38,6 +38,8 @@
   const words = e => String((e && e.message) || e || 'Unavailable');
   const enc = encodeURIComponent;
   const caps = K.up;
+  /* `Before → after`: it breaks at the arrow, never inside a number. */
+  const change = (text, tone) => { const i = String(text).indexOf(' → '); if (i < 0) return raw(text, tone); const two = [String(text).slice(0, i + 2), String(text).slice(i + 3)].map(t => { const n = raw(t, tone); n.classList.add('gl-uncut'); return n; }); return K.tight(...two); };
   const raw = (text, tone) => K.L(text == null ? '—' : String(text), tone);
   /* An Alpha amount, given in μAlpha: in grams, written one way (K.grams; exact for digit strings and BigInt). */
   function alpha(u, tone, opts) {
@@ -452,7 +454,7 @@
     if (!ctx.alive()) return false;
     put(slot);
     const refusal = (pv.refusal && pv.refusal.words) || (pv.none_held || !(pv.signs_as && pv.signs_as.id) ? (pv.none_held && pv.none_held.words) || 'No held identity can sign this action.' : null);
-    const rows = (pv.effect || []).map(e => [String(e.label), raw(caps(e.value), e.warn ? 'warning' : null)]);
+    const rows = (pv.effect || []).map(e => [String(e.label), change(caps(e.value), e.warn ? 'warning' : null)]);
     if (pv.signs_words) rows.push(['SIGNS', pv.signs_words]);
     if (pv.signs_as) rows.push(['AS', pv.signs_as.label || pv.signs_as.id]);
     if (!refusal) rows.push(['CANNOT BE UNDONE', '', 'warning']);
@@ -631,7 +633,7 @@
     const owners = [];
     if (GID.test(f0.owns || '')) { learn(f0.owns); owners.push(label(pid, me.name) + ' · OWNS ' + K.up(guildWords(f0.owns))); }
     for (const h of (held.v && held.v.guilds) || []) { const sa = h.signs_as; if (sa && sa.kind === 'founder' && PID.test(sa.id || '') && GID.test(h.guild_id || '')) { learn(h.guild_id, h.name); owners.push(label(sa.id, sa.label) + ' · OWNS ' + K.up(guildWords(h.guild_id))); } }
-    const accounts = (GID.test(f0.owns || '') ? [] : [['you', label(pid, me.name) + ' · ' + gw(f0.vault_ualpha)]]).concat([['new', 'A NEW FOUNDER · FUNDED BY YOU']]);
+    const accounts = (GID.test(f0.owns || '') ? [] : [['you', label(pid, me.name) + ' · ' + K.gramsWord(f0.vault_ualpha)]]).concat([['new', 'A NEW FOUNDER · FUNDED BY YOU']]);
     /* Readings the picks change, painted from each preview. */
     const leaves = fill(), fee = fill(), keep = fill(), moves = fill(), acts = fill(), checks = fill(), stationBox = fill(), stakeBox = fill();
     const stations = () => {
@@ -1580,7 +1582,7 @@
     let from = (options.find(o => o.can_pay) || {}).id || '', fa = '';
     const purses = options.length ? K.radios('gb-from', options.slice(0, 4).map(o => [o.id, K.up(o.name || o.id)]), from, id => { from = id; }).map((n, i) => {
       if (!options[i].can_pay) n.querySelector('input').disabled = true;
-      return K.tight(n, K.sp(), alpha(options[i].balance_ualpha));
+      const a = alpha(options[i].balance_ualpha); a.classList.add('gl-end'); return K.flow(n, a);
     }) : null;
     const fundSec = K.sec('FUND THE TREASURY', input('Alpha to add', 'ALPHA', '', v => { fa = v; }), K.kv('YOU HAVE', d.inventory.e ? 'NOT READ' : mineAlpha ? alpha(mineAlpha.amount) : '—'),
       d.fund.e ? K.failed(d.fund.e) : purses || K.empty('NO PURSE CAN FUND'),
@@ -1635,7 +1637,7 @@
       K.disable(buyIt, n == null || over); buyIt.title = over ? 'More than you hold' : n == null ? 'Say how much' : '';
       if (!floorSet) { floor = m && m.tokens > 0n ? typed(m.tokens) : ''; least.field.value = floor; }
       put(facts,
-        K.kv('YOU HOLD', d.inventory.e ? 'NOT READ' : p.held == null ? '0' : p.gid ? units(p.held) + ' ' + p.word : alpha(p.held, over ? 'destructive' : null, { exact: true }), over ? 'destructive' : null),
+        K.kv('YOU HOLD', d.inventory.e ? 'NOT READ' : p.held == null ? '0' : p.gid ? units(p.held) + ' ' + p.word : alpha(p.held, over ? 'destructive' : null, { exact: over }), over ? 'destructive' : null),
         p.gid ? [K.kv('ITS BANK PAYS', m ? alpha(big(m.out.gross), null, { exact: true }) : '—'), K.kv('ITS FEE OUT · ' + pct(otherFees.get(p.gid)), m ? alpha(big(m.out.fee), null, { exact: true }) : '—')] : null,
         K.kv('FEE IN · ' + pct(g.convert_in_fee), m ? alpha(big(m.fee), m.fee > 0n ? 'warning' : null, { exact: true }) : '—'),
         K.kv('BUYS WITH', m ? alpha(big(m.net), null, { exact: true }) : '—'),
@@ -1671,7 +1673,8 @@
     est();
     const bankSec = K.sec('BANK', K.kv('FEE IN', pct(g.convert_in_fee)), K.kv('FEE OUT', pct(g.convert_out_fee)), K.kv('YOU HOLD', d.inventory.e ? 'NOT READ' : (own => (own ? unitsExact(exact(own, 'amount')) : '0'))(inv.find(a => a.denom === denom)) + ' ' + tokenWord(d)),
       K.tight(K.link('REDEEM', scope('token', R, 'bank')), K.sp(), K.link('ALL YOUR HOLDINGS', '#you/balances')));
-    if (compact) return K.stack(compact === 'convert' && purses.length < 2 ? K.empty('NO OTHER TOKEN HELD') : pick, !pool(d.bank) ? K.alert('THIS BANK HAS NO RATE YET', 'warning') : null, form);
+    if (compact === 'convert' && purses.length < 2) return K.empty('NO OTHER TOKEN HELD');
+    if (compact) return K.stack(pick, !pool(d.bank) ? K.alert('THIS BANK HAS NO RATE YET', 'warning') : null, form);
     return K.stack(top, [d.banks.e].filter(Boolean).map(e => K.failed(e, ctx.refresh)), tokenStats(d), !pool(d.bank) ? K.alert('THIS BANK HAS NO RATE YET', 'warning') : null, K.grid(3, pick, form, bankSec));
   }
 

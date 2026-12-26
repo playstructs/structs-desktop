@@ -3523,6 +3523,9 @@ mod tests {
         let e = s.struct_entity("5-2184").unwrap();
         assert_eq!(e["structAttributes"]["isDestroyed"], true);
         assert_eq!(e["structAttributes"]["isOnline"], false);
+        // It still reads as built: off and built alone looks like a ship to
+        // switch back on (372 refused signatures on 2026-12-24).
+        assert_eq!(e["structAttributes"]["isBuilt"], true);
         let mine: Vec<Value> = s.player_structs("1-194").into_iter().filter(|r| r["id"] == "5-2184").collect();
         assert_eq!(mine[0]["is_destroyed"], true, "loops filter on is_destroyed, as they do today");
         assert!(s.struct_exists("5-2184"), "row lingers until the next refresh prunes it, flagged destroyed");

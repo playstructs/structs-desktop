@@ -212,7 +212,7 @@
         else if (o && o.hold) { words = 'Held'; tone = 'warning'; }
         else if (o && o.state === 'holding') words = 'Off';
         else if (!rows.length) { words = !Live.rows() ? 'Not read' : all() ? 'On' : 'Nobody'; tone = all() ? 'accent' : 'hint'; }
-        else if (on && o && o.state === 'blocked') { words = stuck(o); tone = idle(o) ? 'hint' : 'warning'; }
+        else if (on && o && o.state === 'blocked') { words = idle(o) ? 'Nothing worth raiding' : stuck(o); tone = idle(o) ? 'hint' : 'warning'; }
         else if (on === rows.length && on) { words = 'On'; tone = 'accent'; } else words = on ? n0(on) + ' of ' + n0(rows.length) : 'Off';
         const ask = T.asked && T.asked.key === 'key-' + id, busy = T.busy === 'key-' + id, shut = !st || (per && (!able.length || !A.data.players.v)) || (!per && !all()) || (T.busy && !busy);
         const row = el('div', 'od-row'), k = door('od-kb', NAME[id] + ', ' + words + (shut ? '' : ', press to turn ' + (per ? (on && on === able.length ? 'off' : 'on') : on ? 'off' : 'on')), () => press(id, rows));
@@ -322,7 +322,7 @@
       const k = JSON.stringify([o && [o.state, !!o.hold, o.blocked_by, o.blocked_detail, o.waits], on.length, rows.length, h, x, T.busy, T.asked, T.told, T.last && T.last.at, A.data.hours.err, !!A.data.hours.v, Live.state.orders.err]); if (k === sig.top) return; sig.top = k;
       const hd = el('div', 'od-hd'), w = el('span', 'fr-words'), nm = el('span', 'cm-mid el', K.up(NAME[id]));
       const words = !o ? (Live.state.orders.err ? 'Not read' : 'Reading') : o.hold ? 'Held by ' + low(o.hold.by || 'you') + (o.hold.at_ms ? ' ' + K.ago(o.hold.at_ms).toLowerCase() + ' ago' : '') : !run ? 'Off' : o.state === 'blocked' ? stuck(o) : per ? 'On for ' + n0(on.length) + ' of ' + n0(rows.length) : 'On for the whole account';
-      const sub = face(words, o && (o.hold || (o.state === 'blocked' && !idle(o))) ? 'warning' : 'hint'); sub.classList.add('el'); sub.title = words; w.append(nm, sub); hd.append(keyImage(id, run ? (per && rows.length ? on.length / rows.length : 1) : 0, run), w, K.sp());
+      const sub = face(words, o && (o.hold || (o.state === 'blocked' && !idle(o))) ? 'warning' : 'hint'); sub.classList.add('wr-two'); sub.title = words; w.append(nm, sub); hd.append(keyImage(id, run ? (per && rows.length ? on.length / rows.length : 1) : 0, run), w, K.sp());
       if (T.told) { const y = face(T.told, 'destructive'); y.classList.add('el'); y.title = T.told; hd.append(y); }
       if (WHERE[id]) hd.append(button('OPEN CLUSTER', 'secondary', () => window.Shell.go(WHERE[id])));
       const ask = T.asked && T.asked.key === 'switch', turn = () => change('switch', run ? cost(rows, (q, r) => q !== id && A.under(q, r)) : '', async () => { if (run) { await S.holdOrders([id]); return held({ words: 'Held', ids: [id] }); } await turnOn(id); return { words: 'On' }; }, () => { sig.top = ''; paint(); });

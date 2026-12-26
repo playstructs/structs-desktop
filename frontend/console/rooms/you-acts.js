@@ -284,7 +284,7 @@
     function choose(hit) {
       to = hit;
       const st = stanceOf(hit), a = asset(), base = () => (a ? baseOf(text, expOf(a), a) : null);
-      const add = K.link('ADD ANOTHER RECIPIENT', () => {
+      const add = K.link('ADD ANOTHER', () => {
         const b = base();
         if (!to || b == null) { status.replaceChildren(K.alert('AN AMOUNT FOR ' + whoOf(to) + ' FIRST', 'warning')); if (status.scrollIntoView) status.scrollIntoView({ block: 'nearest' }); return; }
         if (list.some(r => r.hit.to === to.to)) return void status.replaceChildren(K.alert(whoOf(to) + ' IS ON THE LIST', 'warning'));

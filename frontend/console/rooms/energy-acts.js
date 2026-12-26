@@ -1423,7 +1423,14 @@
     const priceSaid = () => K.tight(coin(st.rate, st.coin.denom, null, null, st.coin.denom === 'ualpha' ? null : st.coin.name), K.L('FOR EACH ' + stepW_() + ' A BLOCK', 'hint'));
     const dayCoins = () => st.rate / st.step * (perDay_ || 0);
     const F = {
-      st, price: () => dayCoins() * st.coin.worth, over: () => over(st.src),
+      st,
+      /* Opened at `day` a KW a day, in the smallest steps the chain can say it in; lower than any can, at the lowest there is. */
+      open(day) {
+        const least = step => (perDay_ || 0) / step;
+        if (st.src) for (const x of [st.step, 1e6, 1e7].filter(y => y >= st.step && y <= st.max)) { st.step = x; if (day >= least(x)) break; }
+        st.day = Math.max(day, Number(least(st.step).toPrecision(3))); st.min = st.step; if (st.src) st.max = allOf(st.src, st.step); setRate();
+      },
+      price: () => dayCoins() * st.coin.worth, over: () => over(st.src),
       why: () => (!(st.day > 0) ? 'Say what a kW costs a day' : !(st.rate > 0) ? 'Too low a price for steps of ' + ws(st.step) + ': sell in bigger steps' : !(st.min > 0) || !(st.max > 0) ? 'Say how much one rental may be'
         : st.max < st.min ? 'The smallest rental is over the largest' : EnergyMath.most(st.max, st.step) < EnergyMath.least(st.min, st.step) ? 'No rental that size is a whole number of ' + ws(st.step) + ' steps' : !(st.short > 0) || !(st.long > 0) ? 'Say how long it can be rented for' : st.long < st.short ? 'The shortest term is over the longest' : null),
       args: () => (st.src && st.rate > 0 && st.min > 0 && st.max >= st.min && st.short > 0 && st.long >= st.short ? {

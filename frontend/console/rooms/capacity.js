@@ -190,14 +190,14 @@
       dh.replaceChildren(el('span', '', s && s.kind === 'substation' ? 'EACH PLAYER, NEXT 24 HOURS' : 'NEXT 24 HOURS'), K.sp(), q, ...(L.length > 1 ? [sel] : [])); cv.setAttribute('aria-label', s ? nm(s) + ', ' + low(state) : 'Nothing to look ahead for'); line_.draw();
     }
     /* Nothing runs short: the day shown is yours. */
-    let mineAsked = false; const own = v => { const s = v && v.subject; if (mem.day || mineAsked || !s || s.id === me() || num(s.short_in_secs) !== null || !(v.subjects || []).some(q => q.id === me())) return; mineAsked = true; S.powerOutlook(me()).then(q => { if (ctx.alive() && !mem.day) { day_ = q; paintDay(); } }, () => { /* the first one stays */ }); };
+    let mineAsked = false; const own = v => { const s = v && v.subject; if (mem.day || mineAsked || !s || s.id === me() || num(s.short_in_secs) !== null || !(v.subjects || []).some(q => q.id === me())) return false; mineAsked = true; const other = () => { if (ctx.alive() && !mem.day && !day_) { day_ = v; paintDay(); } }; S.powerOutlook(me()).then(q => { if (!q) return other(); if (ctx.alive() && !mem.day) { day_ = q; paintDay(); } }, other); return true; };
     function paint() {
       if (!ctx.alive()) return;
       const k = [data.over.at, data.energy.at, data.infusions.at, data.market.at, lap(), choice(), JSON.stringify(mem)].join('|'), typing = top.contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName);
       if (k !== sig.list) { sig.list = k; paintList(); }
       /* A new reading never takes the form from under the hand that is typing in it. */
       const f = [data.over.at > 0, data.energy.at > 0, !!data.over.v && data.over.at, data.infusions.at, data.market.at, lap(), choice()].join('|'); if (sig.top === '' || (f !== sig.top && !typing)) { sig.top = f; paintTop(); }
-      const y = [data.outlook.at, data.over.at, root.clientWidth, root.clientHeight].join('|'); if (y !== sig.day) { if (sig.outAt !== data.outlook.at && !mem.day) { day_ = data.outlook.v; mineAsked = false; own(day_); } sig.outAt = data.outlook.at; sig.day = y; paintDay(); }
+      const y = [data.outlook.at, data.over.at, root.clientWidth, root.clientHeight].join('|'); if (y !== sig.day) { if (sig.outAt !== data.outlook.at && !mem.day) { mineAsked = false; if (!own(data.outlook.v)) day_ = data.outlook.v; } sig.outAt = data.outlook.at; sig.day = y; if (day_ || !mineAsked) paintDay(); }
     }
     if (mem.day) S.powerOutlook(mem.day).then(v => { if (ctx.alive()) { day_ = v; paintDay(); } }, () => { mem.day = null; });
     R.follow(ctx, ['over', 'energy', 'infusions', 'market', 'outlook'], paint);

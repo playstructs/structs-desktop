@@ -23,6 +23,9 @@ const say = n => (n ? n.textContent.replace(/\s+/g, ' ').trim() : '');
   check('only the lit are at work', s.work === 1 && P.sum([R('1-2')]).work === null, String(s.work));
   const slow = { raids: [{ planet_id: '2-7', live: true, our_side: 'defender', attacker: '1-88' }, { planet_id: '2-11', live: true, our_side: 'attacker' }] };
   check('a raid on us that a newer read of the needs no longer has is over', P.fights({ rows: [] }, null, slow, [], { needs: 2, raids: 1 }).map(f => f.planet).join() === '2-11' && P.fights({ rows: [] }, null, slow, [], { needs: 1, raids: 2 }).length === 2);
+  const team = P.fights({ rows: [], raided: ['2-7', '2-30', 'x'] }, null, slow, [R('1-30', { planet_id: '2-30', ore: 9 })], { needs: 2, raids: 1 });
+  check('a raid on a replicant stands while the app names its planet, though it is no need', team.filter(f => f.us && !f.need).map(f => f.planet).sort().join() === '2-30,2-7' && team.find(f => f.planet === '2-30').mine === '1-30' && team.find(f => f.planet === '2-7').theirs === '1-88', JSON.stringify(team));
+  check('…until the chain finds no raider there', !P.fights({ rows: [], raided: ['2-7'] }, null, slow, [], { needs: 2, raids: 1, empty: new Set(['2-7']) }).some(f => f.us));
   check('…and so is one where the chain finds no raider', P.fights({ rows: [] }, null, slow, [], { needs: 1, raids: 2, empty: new Set(['2-11']) }).map(f => f.planet).join() === '2-7');
   check('ore nobody has read is not zero', P.sum([R('1-2', { ore: null })]).ore === null);
   const f = P.fights({ rows: [{ kind: 'raid_on_us', plan: { args: { planet_id: '2-7' } } }] }, { expeditions: [{ target_planet: '2-9', raider_player: '1-2', left_home: true, hashing: true }, { target_planet: '2-7', raider_player: '1-2' }], targets: [{ planet_id: '2-9', stored_ore: 40 }] },

@@ -751,6 +751,16 @@ fn charge_of(pid: &str) -> u64 {
     crate::mirror::rules::charge(t, last)
 }
 
+/// Every planet of ours a raider stands at now, replicants' with the primary's.
+/// Not all of them need you, so they are no rows; the windows still show them.
+pub fn raided_planets() -> Vec<String> {
+    let mut v = crate::mcp::auto_response::watched_raids();
+    v.extend(crate::mcp::feed::live_raid_planets_all());
+    v.sort();
+    v.dedup();
+    v
+}
+
 fn raids_on_us() -> Vec<RaidOnUs> {
     // The primary's planets only: a replicant's raid is the Orders' to fight,
     // and while Response advises, its plan for one is a row of its own.
@@ -1289,6 +1299,7 @@ pub fn refresh() -> Vec<NeedRow> {
         .iter()
         .map(|r| format!("{}|{}|{}", r.key, r.reason, r.plan.label))
         .chain(lines.iter().map(|l| format!("{}|{}", l.key, l.words)))
+        .chain(raided_planets().into_iter().map(|p| format!("raided|{p}")))
         .collect();
     let changed = LAST.lock().map(|mut l| {
         let c = *l != keys;
@@ -2191,6 +2202,7 @@ pub fn mcp_needs_you(scope: Option<String>) -> Value {
     let subs = sub_guilds_live(&ctx.team);
     let tags: Vec<RowScope> = rows.iter().map(|r| row_scope(r, ctx.primary.as_deref(), &ctx.team, &subs)).collect();
     let mut out = scoped_reply(&rows, &tags, &sc, &status());
+    out["raided"] = json!(raided_planets());
     crate::mcp::planet_names::annotate(&mut out); // `planet_name` beside each `planet_id` a plan carries
     out
 }

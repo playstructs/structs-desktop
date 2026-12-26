@@ -471,6 +471,68 @@ pub fn force_reset_running() {
     RUNNING.store(false, Ordering::SeqCst);
 }
 
+/// What the chain holds in a fleet's Command Ship place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CommandPlace {
+    /// Empty: a rebuild is taken.
+    Free,
+    /// A destroyed ship is still registered. The chain sweeps it 5 blocks
+    /// after its death (`StructSweepDelay`) and refuses a rebuild until then.
+    Sweeping,
+    /// A living ship, or one being built.
+    Taken,
+}
+
+/// How many blocks a rebuild waits for the sweep before it leaves the player
+/// to the next incident or the roster walk.
+const SWEEP_WAIT_BLOCKS: u32 = 10;
+
+/// Pure: the place, from the chain's fleet and the ship it names. A fleet that
+/// could not be read is `Free`: the chain judges the act itself.
+fn command_place(fleet: &Result<Value, String>, ship: Option<&Result<Value, String>>) -> CommandPlace {
+    if named_command_ship(fleet).is_none() {
+        return CommandPlace::Free;
+    }
+    match ship {
+        Some(Ok(e)) if parse_bool(e.pointer("/structAttributes/isDestroyed")) => CommandPlace::Sweeping,
+        Some(Err(e)) if crate::mcp::cosmos_client::is_absent_object(e) => CommandPlace::Sweeping,
+        _ => CommandPlace::Taken,
+    }
+}
+
+/// The Command Ship the chain's fleet names, if any.
+fn named_command_ship(fleet: &Result<Value, String>) -> Option<crate::mcp::types::StructId> {
+    let id = fleet.as_ref().ok()?.pointer("/Fleet/commandStruct")?.as_str()?;
+    crate::mcp::types::StructId::parse(id).ok()
+}
+
+async fn command_place_live(client: &CosmosClient, fleet: &str) -> CommandPlace {
+    let f = client.query_entity("fleet", fleet).await;
+    let ship = match named_command_ship(&f) {
+        Some(id) => Some(client.query_entity("struct", id.as_str()).await),
+        None => None,
+    };
+    command_place(&f, ship.as_ref())
+}
+
+/// Players whose rebuild is under way here, so a raid worked every few seconds
+/// starts one and not one per scan.
+static REBUILDING: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
+
+struct Rebuilding(String);
+impl Rebuilding {
+    fn start(pid: &str) -> Option<Self> {
+        REBUILDING.lock().ok()?.insert(pid.to_string()).then(|| Self(pid.to_string()))
+    }
+}
+impl Drop for Rebuilding {
+    fn drop(&mut self) {
+        if let Ok(mut s) = REBUILDING.lock() {
+            s.remove(&self.0);
+        }
+    }
+}
+
 /// Rebuild a player's Command Ship the moment it is known dead — callable from
 /// ANY loop, not just this one's roster walk.
 ///
@@ -506,7 +568,8 @@ pub(crate) async fn ensure_command_ship(
         let alive = crate::mcp::verify::struct_state(client, &cmd)
             .await
             .map(|s| !s.destroyed)
-            .unwrap_or(true); // unreadable = assume alive; the walk re-checks
+            // Gone from the chain is dead. Unreadable = assume alive; the walk re-checks.
+            .unwrap_or_else(|e| !crate::mcp::cosmos_client::is_absent_object(&e));
         if alive {
             return None;
         }
@@ -518,6 +581,22 @@ pub(crate) async fn ensure_command_ship(
             .find(|t| t.name.eq_ignore_ascii_case("Command Ship"))?
             .id
     };
+    let _one = Rebuilding::start(pid.as_str())?;
+    // The dead ship keeps its place for a few blocks. An initiate sent inside
+    // them was refused, and the next try came 5 minutes later (seen
+    // 2026-12-25): wait them out, then sign.
+    let mut waited = 0;
+    loop {
+        match command_place_live(client, &fleet_id).await {
+            CommandPlace::Free => break,
+            CommandPlace::Taken => return None,
+            CommandPlace::Sweeping if waited >= SWEEP_WAIT_BLOCKS => return None,
+            CommandPlace::Sweeping => {
+                waited += 1;
+                tokio::time::sleep(std::time::Duration::from_millis(crate::chain_clock::block_ms() as u64)).await;
+            }
+        }
+    }
     // Prefer a genuinely free fleet slot; the initiate names one but does not
     // consume it (verified live on 1-280), so a full fleet still rebuilds.
     // Source-switched (mcp/verify.rs); a failed read just names slot 0.
@@ -1305,6 +1384,20 @@ async fn scan(
                     {
                         return;
                     }
+                    // The dead ship still holds its place: the rebuild waits
+                    // those blocks out on its own, not the whole walk.
+                    let fleet = crate::mcp::types::FleetId::from_index(pid.index()).to_string();
+                    match command_place_live(&client, &fleet).await {
+                        CommandPlace::Free => {}
+                        CommandPlace::Taken => return,
+                        CommandPlace::Sweeping => {
+                            let (app, pid) = (app.clone(), pid.clone());
+                            tauri::async_runtime::spawn(async move {
+                                ensure_command_ship(&app, &CosmosClient::new(), &pid, idx).await;
+                            });
+                            return;
+                        }
+                    }
                     let payload = json!({
                         "playerId": pid,
                         "structTypeId": type_id,
@@ -1555,6 +1648,36 @@ async fn scan(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Seen live 2026-12-25: a Command Ship died, and the rebuild 3 s
+    /// later was refused ("already has a command struct"), and the next came
+    /// five minutes on. The answers are the chain's own shapes.
+    #[test]
+    fn a_rebuild_waits_for_the_dead_ship_to_leave_its_place() {
+        let fleet = |cmd: &str| Ok(json!({ "Fleet": { "id": "9-90316", "owner": "1-90316", "status": "onStation", "commandStruct": cmd } }));
+        let ship = |dead: bool, online: bool| Ok(json!({ "Struct": { "id": "5-1099135" }, "structAttributes": { "isBuilt": true, "isOnline": online, "isDestroyed": dead } }));
+        let gone = Err("API returned 500 Internal Server Error: {\"code\":2,\"message\":\"codespace structs code 1050: object not found\"}".to_string());
+        assert_eq!(command_place(&fleet("5-1099135"), Some(&ship(false, true))), CommandPlace::Taken);
+        assert_eq!(command_place(&fleet("5-1099135"), Some(&ship(true, false))), CommandPlace::Sweeping);
+        assert_eq!(command_place(&fleet("5-1099135"), Some(&gone)), CommandPlace::Sweeping);
+        assert_eq!(command_place(&fleet(""), None), CommandPlace::Free);
+        // The replacement, still being built, is not rebuilt again.
+        assert_eq!(command_place(&fleet("5-1135332"), Some(&Ok(json!({ "structAttributes": { "isBuilt": false, "isDestroyed": false } })))), CommandPlace::Taken);
+        // A ship that could not be read is not called dead; a fleet that could not be read leaves it to the chain.
+        assert_eq!(command_place(&fleet("5-1099135"), Some(&Err("HTTP error: timed out".into()))), CommandPlace::Taken);
+        assert_eq!(command_place(&Err("HTTP error: timed out".into()), None), CommandPlace::Free);
+        assert!(SWEEP_WAIT_BLOCKS > 5, "longer than the chain's own sweep");
+    }
+
+    #[test]
+    fn one_rebuild_at_a_time_for_a_player() {
+        let first = Rebuilding::start("1-990001");
+        assert!(first.is_some());
+        assert!(Rebuilding::start("1-990001").is_none());
+        assert!(Rebuilding::start("1-990002").is_some());
+        drop(first);
+        assert!(Rebuilding::start("1-990001").is_some());
+    }
 
     #[test]
     fn claims_hold_a_slot_until_the_snapshot_shows_it() {

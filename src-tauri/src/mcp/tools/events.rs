@@ -81,6 +81,18 @@ impl Threat {
             Threat::ShieldDrop => "🛡 PLANETARY SHIELD DROPPING",
         }
     }
+    /// The same, as a sentence a player reads: `Kestrin is under fire`.
+    pub fn said(self, who: &str) -> String {
+        let you = who == "you";
+        let (is, whose) = if you { ("You are".into(), "Your".into()) } else { (format!("{who} is"), format!("{who}'s")) };
+        match self {
+            Threat::RaidArmed => format!("{whose} shield is down, and stored ore can be taken"),
+            Threat::StructLost => format!("{} lost a struct", if you { "You" } else { who }),
+            Threat::TakingDamage => format!("{is} under fire"),
+            Threat::HostileInbound => format!("A hostile fleet is heading for {who}"),
+            Threat::ShieldDrop => format!("{whose} shield is dropping"),
+        }
+    }
 }
 
 /// The set of on-chain entities the caller "owns" — the primary player and,
@@ -371,8 +383,15 @@ pub fn group_threats(hits: Vec<(Option<String>, u8, String)>) -> Vec<(Option<Str
     let mut groups: Vec<(Option<String>, u8, Vec<String>)> = vec![];
     for (planet, prio, line) in hits {
         if let Some(g) = groups.iter_mut().find(|g| g.0 == planet) {
-            g.1 = g.1.max(prio);
-            g.2.push(line);
+            // Ten hits on one planet are one thing to read, the worst first.
+            if g.2.contains(&line) {
+                g.1 = g.1.max(prio);
+            } else if prio > g.1 {
+                g.1 = prio;
+                g.2.insert(0, line);
+            } else {
+                g.2.push(line);
+            }
         } else {
             groups.push((planet, prio, vec![line]));
         }
@@ -407,7 +426,7 @@ pub async fn poll_team_threats_by_planet(since: f64) -> (f64, Vec<(Option<String
             continue;
         }
         if let Some(t) = classify(e, &o) {
-            hits.push((o.planet_for(e), t.priority(), format!("{} — {}", t.label(), o.label_for(e))));
+            hits.push((o.planet_for(e), t.priority(), t.said(&o.label_for(e))));
         }
     }
     (hw, group_threats(hits))
@@ -770,5 +789,16 @@ mod tests {
             json!({"fleet_id": "9-61", "fleet_status": "away"}),
         ));
         assert_eq!(classify(&killed, &o), Some(Threat::StructLost));
+    }
+
+    /// The feed's words are a sentence, and one planet's ten hits are one line.
+    #[test]
+    fn a_threat_is_a_sentence_said_once() {
+        assert_eq!(Threat::TakingDamage.said("Kestrin"), "Kestrin is under fire");
+        assert_eq!(Threat::RaidArmed.said("you"), "Your shield is down, and stored ore can be taken");
+        let p = Some("2-1".to_string());
+        let hit = |t: Threat| (p.clone(), t.priority(), t.said("Kestrin"));
+        let g = group_threats(vec![hit(Threat::TakingDamage), hit(Threat::TakingDamage), hit(Threat::StructLost)]);
+        assert_eq!(g, vec![(p.clone(), vec!["Kestrin lost a struct".to_string(), "Kestrin is under fire".to_string()])]);
     }
 }

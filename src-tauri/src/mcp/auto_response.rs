@@ -576,6 +576,10 @@ async fn scan(
                 crate::mcp::telemetry::Sev::Notice,
                 format!("{planet_id}: raider gone and clock clear — standing down"),
             );
+            // Whatever failed in this raid is over with it.
+            if RAID_WATCH.lock().map(|w| w.is_empty()).unwrap_or(false) {
+                run.acted();
+            }
             continue;
         }
         alarms.entry(planet_id.clone()).or_insert_with(|| Alarm {
@@ -1164,6 +1168,7 @@ async fn handle_alarm(
             doomed.push(crate::mcp::tools::intel::shot_is_suicidal(client, s).await);
         }
         let mut tried = 0usize;
+        let mut refused = 0usize;
         for &i in fire_order(&doomed).iter() {
             if tried >= granted {
                 break;
@@ -1193,34 +1198,32 @@ async fn handle_alarm(
             if !pause.is_zero() {
                 tokio::time::sleep(pause).await;
             }
-            let ok = fire(app, s, &fire_target).await;
-            if ok {
-                fired += 1;
+            match fire(app, s, &fire_target).await {
+                Shot::Landed => fired += 1,
+                Shot::Waits => {}
+                Shot::Refused => refused += 1,
             }
         }
         // A volley the chain never took must not spend the hour's budget:
         // another planet may need it.
         refund_shots(granted.saturating_sub(fired));
+        if fired == 0 && refused == 0 {
+            // Held back before signing: the shooter is still charging, or the
+            // target is already gone. The next look fires; nothing is stuck.
+            return Ok(false);
+        }
         if fired == 0 {
-            run.blocked(format!("{granted} shot(s) at {fire_target} all failed — see the tx ledger"));
+            run.blocked(format!("The chain refused {}", if granted == 1 { "the shot".to_string() } else { format!("all {granted} shots") }));
             return Err(format!("{granted} shot(s) at {fire_target} ({target_kind}) all failed"));
         }
         crate::mcp::feed::report(
             response_line(
                 format!(
-                "{} under attack — fired {}/{} shot(s) at {} ({}), ~{:.1} projected dmg vs {:.0} HP{}",
-                alarm.label,
-                fired,
-                planned,
-                fire_target,
-                target_kind,
-                projected,
-                plan.tgt_hp,
-                if target_kind == "raider_command_ship" && projected >= plan.tgt_hp {
-                    " — projected KILL, which ends the raid (attackerDefeated)"
-                } else {
-                    ""
-                }
+                    "Fired {} for {} at {}{}",
+                    if fired == 1 { "1 shot".to_string() } else { format!("{fired} shots") },
+                    alarm.label,
+                    if target_kind.contains("command") { "the raider's Command Ship".to_string() } else { format!("raider struct {fire_target}") },
+                    if target_kind == "raider_command_ship" && projected >= plan.tgt_hp { ", enough to end the raid" } else { "" }
             ),
                 alarm,
             )
@@ -1253,11 +1256,29 @@ async fn handle_alarm(
     Ok(advise || fired > 0)
 }
 
+/// What became of one shot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shot {
+    Landed,
+    /// Never signed: our own gate held it (no charge yet, or nothing left to hit).
+    Waits,
+    Refused,
+}
+
+/// Pure: a shot from what signing it said. `None`: it landed.
+fn shot_of(err: Option<&str>) -> Shot {
+    match err {
+        None => Shot::Landed,
+        Some(e) if crate::mcp::tx_retry::was_skipped(e) => Shot::Waits,
+        Some(_) => Shot::Refused,
+    }
+}
+
 async fn fire(
     app: &tauri::AppHandle,
     s: &crate::mcp::tools::intel::StrikeRow,
     target: &str,
-) -> bool {
+) -> Shot {
     match s.hd_index {
         Some(index) => {
             let wsys = if s.weapon.eq_ignore_ascii_case("secondary") {
@@ -1270,15 +1291,15 @@ async fn fire(
                 "targetStructId": [target],
                 "weaponSystem": wsys,
             });
-            crate::mcp::tx_retry::sign_with_retry(
+            let sent = crate::mcp::tx_retry::sign_with_retry(
                 app,
                 index,
                 "/structs.structs.MsgStructAttack",
                 payload,
                 &format!("auto_response:{}", s.player_id.clone().unwrap_or_default()),
             )
-            .await
-            .is_ok()
+            .await;
+            shot_of(sent.err().as_deref())
         }
         // The primary signs through the webview queue, not the façade.
         None => {
@@ -1289,10 +1310,11 @@ async fn fire(
                 "weapon_system": s.weapon,
                 "charge_cost": weapon_cost(&s.struct_id, &s.weapon),
             });
-            matches!(
-                crate::mcp::tx_retry::submit_with_retry(app, "struct_attack", args, "auto_response:primary").await,
-                Ok(r) if r.success
-            )
+            match crate::mcp::tx_retry::submit_with_retry(app, "struct_attack", args, "auto_response:primary").await {
+                Ok(r) if r.success => Shot::Landed,
+                Ok(_) => Shot::Refused,
+                Err(e) => shot_of(Some(&e)),
+            }
         }
     }
 }
@@ -1630,6 +1652,10 @@ async fn restore_command_ship(
     let attrs = e.get("structAttributes");
     let cmd_online = crate::mcp::loop_util::parse_bool(attrs.and_then(|x| x.get("isOnline")));
     if !should_restore_command_ship(cmd, cmd_online) {
+        return Ok(());
+    }
+    // Shot down: the snapshot already says so. The rebuild is not our job.
+    if crate::mcp::loop_util::parse_bool(attrs.and_then(|x| x.get("isDestroyed"))) {
         return Ok(());
     }
     // A half-built Command Ship cannot be switched on; leave it to auto_build.
@@ -2073,6 +2099,16 @@ mod tests {
         assert!(!should_recall(Some("away"), "2-7354", HOME, false));
         // Unknown home: never guess a destination.
         assert!(!should_recall(Some("away"), "2-7354", "", true));
+    }
+
+    /// 2-16595, 2026-12-26: Response beat the raider in 27 s and then read
+    /// "stuck", because its last shot had only been waiting for charge.
+    #[test]
+    fn a_shot_that_waits_for_charge_is_not_a_failed_one() {
+        let waits = "skipped by the mirror (insufficient_charge): MsgStructAttack: 1-90621 has 1 charge at 4910148, needs 5 (ready at 4910152)";
+        assert_eq!(shot_of(Some(waits)), Shot::Waits);
+        assert_eq!(shot_of(Some("failed to execute message; message index: 0: struct (5-1) not found")), Shot::Refused);
+        assert_eq!(shot_of(None), Shot::Landed);
     }
 
     /// A Command Ship shot down in the raid was asked to switch on every few
