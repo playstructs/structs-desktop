@@ -37,7 +37,7 @@
   /* ── Targets ───────────────────────────────────────────────────────────────────────────────────────────────── */
   const LOOK_MS = 300000, FIRST = 60;
   const HITS = new Map();
-  const T = { rows: null, by: new Map(), counts: {}, at: 0, err: null, order: [], ranked: false, filter: 'all', sort: 'best', off: 0, sel: null, pick: null, best: 3, going: new Map(), sent: new Map(), looking: false, turn: 0 };
+  const T = { rows: null, by: new Map(), counts: {}, at: 0, err: null, order: [], ranked: false, filter: 'all', sort: 'best', off: 0, sel: null, own: false, pick: null, best: 3, going: new Map(), sent: new Map(), looking: false, turn: 0 };
   const FILTERS = [['all', 'ALL', () => true], ['open', 'OPEN', r => r.window && r.window.open], ['rivals', 'RIVALS', r => r.standing === 'rival'], ['picked', 'ORDER', r => r.gate && r.gate.picked]];
   /* What is being signed (`going`) and what has left (`sent`), by planet and for the whole room: whatever the list or the
      pick does meanwhile, no planet and no raider goes out twice. A raid that left is let go once it was seen and is over,
@@ -142,7 +142,7 @@
 
     function choose(p, keep) {
       if (!p) return;
-      if (p !== T.sel) { T.sel = p; if (!keep) T.pick = null; D.clear(); }
+      T.own = true; if (p !== T.sel) { T.sel = p; if (!keep) T.pick = null; D.clear(); }
       const i = T.order.indexOf(p), n = fits(); if (i >= 0) { if (i < T.off) T.off = i; if (i >= T.off + n) T.off = i - n + 1; }
       say('#war/targets/' + p); all();
     }
@@ -320,8 +320,15 @@
     }
     function odds() {
       if (!ctx.alive()) return;
-      /* The first page weighed: now the order can say what is best, once. */
-      if (!T.ranked && T.rows) { const f = T.rows.slice(0, 30); if (f.length && f.every(r => { const o = Odds.of(r.planet); return o && !o.busy; })) { T.ranked = true; const first = T.sel === T.order[0] && !PLANET.test(ctx.rest[0] || ''); settle(true); T.off = 0; if (first) T.sel = T.order[0]; } }
+      /* Until the first page is weighed the likely raids rise and the unlikely sink as each answer comes, unless the
+         pointer or the keys are on the list. After that the order stands. */
+      if (!T.ranked && T.rows) {
+        const f = T.rows.slice(0, 30), done = f.length > 0 && f.every(r => { const o = Odds.of(r.planet); return o && !o.busy; }), weak = p => { const b = top(p); return !!b && b.odds < Odds.FLOOR; };
+        if (done || !(body.matches(':hover') || body.contains(document.activeElement))) {
+          const own_ = !T.own && !PLANET.test(ctx.rest[0] || ''); settle(true); if (done) { T.ranked = true; T.off = 0; }
+          if (own_ && T.order.length && (done || !T.sel || weak(T.sel))) T.sel = T.order[0];
+        }
+      }
       soon();
     }
     let timer = null; const soon = () => { if (!timer) timer = setTimeout(() => { timer = null; all(); }, 40); };

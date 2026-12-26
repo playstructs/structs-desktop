@@ -496,8 +496,8 @@ html[data-frame="lap"] #sx-root .pg-nav .sx-objtabs:has(> :nth-child(7)) > .sui-
 .ar-th > a { color: inherit; text-align: start; }
 .ar-th > .wr-on { box-shadow: 0 1px 0 currentColor; }
 .ar-c-ore, .ar-th > .ar-c-ore { text-align: end; }
-.ar-th > a:last-child { white-space: nowrap; }
-.ar-pos { float: right; }
+.ar-th > :last-child { display: flex; align-items: center; align-self: stretch; white-space: nowrap; }
+.ar-pos { margin-inline-start: auto; padding-inline-start: var(--spacing-sm); }
 .ar-rows { height: 144px; overflow: hidden; outline: 0; }
 .ar-rows .ar-tr:hover, .ar-tr.wr-on { background: var(--surface-player-highlight); }
 .ar-tr.wr-on { box-shadow: inset 0 0 0 1px var(--accent-primary); }

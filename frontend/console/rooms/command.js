@@ -265,7 +265,7 @@
       const steps = i => {
         const l = y && (i ? y.refine : y.mine); if (!l) return ['—', '', wait, 'hint'];
         const n = i ? y.refines : y.mines, left = l[1] + l[2], runs = y.ending[i] + y.held[i], blank = !n && y.unread;
-        return [blank ? '—' : n0(l[0]), blank ? '' : ' of ' + n0(n), ...(idle ? [hold + (runs ? ', ' + tell(runs, 'run') + ' end' + (runs === 1 ? 's' : '') : ''), 'warning'] : left && !y.on ? ['Hashing paused', 'warning'] : y.partial ? [n0(y.unread) + ' not read', 'hint'] : y.missing[i] ? ['About ' + n0(y.missing[i]) + ' will miss', 'warning'] : y.held[i] ? [tell(y.held[i], 'run') + ' held up', 'warning']
+        return [blank ? '—' : n0(l[0]), blank || (n >= 1000 && (l[0] === n || document.documentElement.dataset.frame === 'lap')) ? '' : ' of ' + n0(n), ...(idle ? [hold + (runs ? ', ' + tell(runs, 'run') + ' end' + (runs === 1 ? 's' : '') : ''), 'warning'] : left && !y.on ? ['Hashing paused', 'warning'] : y.partial ? [n0(y.unread) + ' not read', 'hint'] : y.missing[i] ? ['About ' + n0(y.missing[i]) + ' will miss', 'warning'] : y.held[i] ? [tell(y.held[i], 'run') + ' held up', 'warning']
           : n && l[0] === n ? ['Done today', 'hint'] : left ? [!i && !hz.clientWidth && y.finish !== null ? 'All done by ' + hm(Math.max(Date.now(), y.finish)) : tell(left, 'step') + ' left', 'hint'] : ['', 'hint'])];
       };
       const mine = steps(0), fine = steps(1), field = i => (y && !idle && y.held[i] && !y.missing[i] ? '#armada/field' : idle ? '#armada/orders/harvest' : '#cluster/proofs');

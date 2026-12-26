@@ -82,6 +82,8 @@ const last = (w, c) => calls(w, c).at(-1), rows = w => $$(w, '.wr-rows .wr-row')
   const O = w.ConsoleOdds, W = w.ConsoleWar, was = O.of, all = W.ranking().filter(p => { const o = was(p); return o && o.all && o.all.length && !W.taken(p) && !W.there(p); }), rich = all[0];
   O.of = p => { const o = was(p); return p !== rich ? o : Object.assign({}, o, { side: Object.assign({}, o.side, { stored_ore: 1e9 }), all: [Object.assign({}, o.all[0], { odds: O.FLOOR / 2 })] }); };
   const now = W.ranking().filter(p => all.includes(p));
+  const weak_ = p => { const o = O.of(p); return !!(o && o.all && o.all[0] && o.all[0].odds < O.FLOOR); };
+  check('the raid picked for you is never an unlikely one while a likely one is listed', !now.some(p => !weak_(p)) || !weak_(now[0]), now[0]);
   check('a raid nobody would send never outranks one worth sending, however much ore is there', all.length > 3 && now[now.length - 1] === rich, now.indexOf(rich) + ' of ' + now.length);
   w.close();
 }
