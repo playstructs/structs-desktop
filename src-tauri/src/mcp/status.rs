@@ -202,6 +202,8 @@ pub struct Inputs {
     // Snapshot
     pub snapshot_age_ms: Option<f64>,
     pub snapshot_trusted: bool,
+    /// How long the read that replaces it has been running.
+    pub snapshot_reading_ms: Option<f64>,
     // Signer
     pub queued: usize,
     pub signer_paused: bool,
@@ -227,6 +229,9 @@ pub struct Inputs {
 
 /// Sensor feed silent this long is down (the webview tap carries it).
 const FEED_SILENT_S: u64 = 90;
+
+/// A whole-galaxy read past this is no longer "starting".
+const SNAPSHOT_READ_MS: f64 = 12.0 * 60_000.0;
 
 /// `3 s`, `14 min`, `1.5 h` (Health's durations). Pure.
 pub fn dur(ms: f64) -> String {
@@ -350,8 +355,14 @@ pub fn parts_of(i: &Inputs) -> Vec<Part> {
 
     // Snapshot: too old to trust, per-object reads carry the load.
     if let Some(age) = i.snapshot_age_ms {
-        let state = if !i.snapshot_trusted && i.past_grace { Degraded } else { Ok };
-        out.push(Part::new("snapshot", "Snapshot", "relays", state, vec![format!("{} old", dur(age))]));
+        // The first whole-galaxy read after a launch takes about five minutes: that is starting, not failing.
+        let reading = !i.snapshot_trusted && i.snapshot_reading_ms.is_some_and(|ms| ms < SNAPSHOT_READ_MS);
+        let state = if !i.snapshot_trusted && i.past_grace && !reading { Degraded } else { Ok };
+        let mut words = vec![format!("{} old", dur(age))];
+        if reading {
+            words.push("reading again".into());
+        }
+        out.push(Part::new("snapshot", "Snapshot", "relays", state, words));
     }
 
     // Signer: the queue. Native signing without its key falls back to the
@@ -561,6 +572,7 @@ fn read_inputs() -> Inputs {
         feed_last_age_s: grass["last_msg_age_s"].as_u64(),
         snapshot_age_ms: crate::mcp::perception::with_snapshot(|s| s.age_ms()),
         snapshot_trusted: verify["snapshot_trusted"].as_bool().unwrap_or(false),
+        snapshot_reading_ms: crate::mcp::perception::refreshing_for_ms(),
         queued: crate::mcp::tx_gate::queued_total() + webview_queued,
         signer_paused: crate::mcp::order_book::signer_paused(),
         native_fallback_recent,
@@ -888,6 +900,12 @@ mod tests {
         // An untrusted snapshot: per-object reads carry the load.
         let mut i = base();
         i.snapshot_trusted = false;
+        assert_eq!(judge(&i, "snapshot").state, Verdict::Degraded);
+        // The read that replaces it is under way: starting, until it takes far too long.
+        i.snapshot_reading_ms = Some(4.0 * 60_000.0);
+        assert_eq!(judge(&i, "snapshot").state, Verdict::Ok);
+        assert_eq!(judge(&i, "snapshot").words, vec!["14 min old", "reading again"]);
+        i.snapshot_reading_ms = Some(SNAPSHOT_READ_MS);
         assert_eq!(judge(&i, "snapshot").state, Verdict::Degraded);
         assert_eq!(judge(&base(), "snapshot").words, vec!["14 min old"]);
         // Native signing fell back to the game window.

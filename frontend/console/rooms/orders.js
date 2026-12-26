@@ -178,7 +178,7 @@
         for (const t of d.art) art.append(A.ship(t, 48));
         const figs = el('div', 'od-cf'), cell = (v, k, t) => { const c = el('span'); c.append(K.L(v, t), small(k, 'hint')); figs.append(c); };
         const worse = (v, w, n) => (w !== null && v !== null && v < w - Math.max(.01, w * .1) ? 'warning' : n ? '' : '');
-        if (will) { cell(will.alpha === null ? '—' : gpd(will.alpha).replace(' g/day', ''), 'g a day', worse(will.alpha, now.alpha)); cell(Live.rows() ? ore(will.open) : '—', 'Ore open', will.open > now.open + 99 ? 'warning' : ''); cell(Live.rows() ? n0(will.raiders) : '—', will.raiders === 1 ? 'Raider' : 'Raiders', worse(will.raiders, now.raiders)); }
+        if (will) { cell(will.alpha === null ? '—' : gpd(will.alpha).replace(' g/day', ''), 'g/day', worse(will.alpha, now.alpha)); cell(Live.rows() ? ore(will.open) : '—', 'Ore open', will.open > now.open + 99 ? 'warning' : ''); cell(Live.rows() ? n0(will.raiders) : '—', will.raiders === 1 ? 'Raider' : 'Raiders', worse(will.raiders, now.raiders)); }
         else if (all() && together().length) cell(n0(together().length), together().length === 1 ? 'Order starts again' : 'Orders start again'); else cell(n0(rows.length), rows.length === 1 ? 'Starts again' : 'Start again');
         const ics = el('div', 'od-ci'); for (const o of release ? (all() ? together() : HOLDS) : d.on) { const i = K.ic(ICON[o], 'sm', 'hint'); i.title = NAME[o]; ics.append(i); }
         if (ask) { const y = K.L(T.asked.cost, 'destructive'); y.classList.add('od-sure'); x.append(h, y); } else x.append(h, art, figs, ics);

@@ -1410,6 +1410,8 @@ static CURRENT: LazyLock<RwLock<Option<Snapshot>>> = LazyLock::new(|| RwLock::ne
 /// onto the NEW snapshot (guarded by height), so a refresh never loses the
 /// changes that landed during its own ~8 s fetch.
 static REFRESHING: AtomicBool = AtomicBool::new(false);
+/// When the refresh that is running began.
+static REFRESH_BEGAN_MS: AtomicU64 = AtomicU64::new(0);
 /// Woken when a full refresh finishes (either way), so a request that
 /// arrives mid-refresh can join it instead of being refused.
 static REFRESH_DONE: tokio::sync::Notify = tokio::sync::Notify::const_new();
@@ -2008,6 +2010,12 @@ pub fn request_refresh(client: &CosmosClient) {
 
 pub fn is_refreshing() -> bool {
     REFRESHING.load(Ordering::Relaxed)
+}
+
+/// How long the running refresh has taken so far; `None` when none runs.
+pub fn refreshing_for_ms() -> Option<f64> {
+    let began = REFRESH_BEGAN_MS.load(Ordering::Relaxed);
+    (is_refreshing() && began != 0).then(|| (crate::hasher::types::now_millis() as f64 - began as f64).max(0.0))
 }
 
 pub fn maybe_refresh(client: &CosmosClient) {
@@ -3185,6 +3193,7 @@ pub async fn refresh(client: &CosmosClient) -> Result<Value, String> {
     if REFRESHING.swap(true, Ordering::SeqCst) {
         return join_running_refresh().await;
     }
+    REFRESH_BEGAN_MS.store(crate::hasher::types::now_millis() as u64, Ordering::Relaxed);
     let incremental = with_snapshot(|s| delta_eligible(s, crate::hasher::types::now_millis())).unwrap_or(false);
     if !incremental {
         wait_for_feed().await;
