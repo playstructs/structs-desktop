@@ -65,6 +65,7 @@ const FEDERATED = [
   'frontend/console/rooms/energy.js',
   'frontend/console/rooms/capacity.js',
   'frontend/console/rooms/stations.js',
+  'frontend/console/rooms/spare.js',
   'frontend/console/rooms/market.js',
   'frontend/console/rooms/energy-pages.js',
   'frontend/console/rooms/guild-acts.js',

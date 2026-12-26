@@ -274,6 +274,97 @@ pub fn page_walk_continues(first_len: usize, this_len: usize) -> bool {
     first_len > 0 && this_len == first_len
 }
 
+/// A catalog walk that continues from the last row it holds (`after_id`)
+/// instead of counting pages. The server builds every skipped row of an OFFSET
+/// page before throwing it away, so page 90 costs ninety pages of work: since
+/// v0.24.0 that took a whole-galaxy read from 3 minutes to 25.
+///
+/// The cursor is a row that can move or vanish while we walk, and the server
+/// says neither out loud:
+///   * the row was DELETED: its place is unknown and the answer is empty,
+///     which looks exactly like the end of the list;
+///   * the row was UPDATED: it now sits at the top, so the answer starts over
+///     with rows already held (a server that ignores `after_id` does the same).
+/// Either way the row before it is tried instead. A walk that runs out of rows
+/// to try is an error, never a short list.
+pub(crate) struct KeysetWalk {
+    rows: Vec<Value>,
+    seen: std::collections::HashSet<String>,
+    first_len: Option<usize>,
+    /// Rows to continue from, best first.
+    tail: Vec<String>,
+    tried: usize,
+}
+
+/// How far from the end of a page the stand-in cursors sit.
+const KEYSET_BACK: [usize; 6] = [1, 2, 4, 8, 16, 32];
+
+impl KeysetWalk {
+    pub(crate) fn new() -> Self {
+        Self { rows: Vec::new(), seen: Default::default(), first_len: None, tail: Vec::new(), tried: 0 }
+    }
+
+    /// The row to continue after; `None` for the first page.
+    pub(crate) fn cursor(&self) -> Option<&str> {
+        self.tail.get(self.tried).map(String::as_str)
+    }
+
+    pub(crate) fn into_rows(self) -> Vec<Value> {
+        self.rows
+    }
+
+    fn another(&mut self, why: &str) -> Result<bool, String> {
+        self.tried += 1;
+        if self.tried < self.tail.len() {
+            Ok(false)
+        } else {
+            Err(format!("cannot continue after {} rows: {why}", self.rows.len()))
+        }
+    }
+
+    /// Fold one answer in. `Ok(true)` = the list has ended.
+    pub(crate) fn take(&mut self, items: Vec<Value>) -> Result<bool, String> {
+        let n = items.len();
+        let mut ids = Vec::with_capacity(n);
+        for r in &items {
+            let id = r.get("id").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).ok_or("a row without an id")?;
+            ids.push(id.to_string());
+        }
+        let mut fresh = 0;
+        for (id, row) in ids.iter().zip(items) {
+            if self.seen.insert(id.clone()) {
+                self.rows.push(row);
+                fresh += 1;
+            }
+        }
+        let Some(first) = self.first_len else {
+            self.first_len = Some(n);
+            self.tail = tail_of(&ids);
+            return Ok(n == 0);
+        };
+        if n == 0 {
+            // A list too short to fill the stand-ins has nothing else to ask.
+            if self.tried + 1 >= self.tail.len() && self.tail.len() < KEYSET_BACK.len() {
+                return Ok(true);
+            }
+            return self.another("every row tried is gone");
+        }
+        if n < first {
+            return Ok(true);
+        }
+        if fresh * 2 < n {
+            return self.another("the answer starts over");
+        }
+        self.tail = tail_of(&ids);
+        self.tried = 0;
+        Ok(false)
+    }
+}
+
+fn tail_of(ids: &[String]) -> Vec<String> {
+    KEYSET_BACK.iter().filter_map(|back| ids.len().checked_sub(*back).map(|i| ids[i].clone())).collect()
+}
+
 fn errors_empty(v: &Value) -> bool {
     match v {
         Value::Null => true,
@@ -897,6 +988,37 @@ impl GuildApiClient {
             }
             page += 1;
         }
+    }
+
+    /// `walk_list` by row instead of by page number (see [`KeysetWalk`]).
+    /// Only for lists ordered by `(updated_at, id)`; an error means "walk it
+    /// by page", never "the list is short".
+    pub async fn walk_list_keyset(&self, path_base: &str, limit: usize, max_pages: u32) -> Result<(Vec<Value>, Option<u64>), String> {
+        let mut walk = KeysetWalk::new();
+        let mut height: Option<u64> = None;
+        for _ in 0..max_pages {
+            let path = match walk.cursor() {
+                Some(id) => format!("{path_base}/page/1?after_id={id}"),
+                None => format!("{path_base}/page/1"),
+            };
+            // One lost answer must not cost the whole walk.
+            let mut tries = 0;
+            let (items, h, _) = loop {
+                match self.list_page_with_meta(&path, limit).await {
+                    Ok(page) => break page,
+                    Err(e) if tries >= 2 || e.contains("_unsupported") || Self::is_auth_error(&e) => return Err(format!("{path}: {e}")),
+                    Err(_) => {
+                        tries += 1;
+                        tokio::time::sleep(std::time::Duration::from_secs(2 * tries)).await;
+                    }
+                }
+            };
+            height = height.max(h);
+            if walk.take(items).map_err(|e| format!("{path_base}: {e}"))? {
+                return Ok((walk.into_rows(), height));
+            }
+        }
+        Err(format!("{path_base}: not finished after {max_pages} pages"))
     }
 
     /// Low-level GET returning the whole validated envelope (for callers
@@ -1930,6 +2052,71 @@ where
 
 #[cfg(test)]
 mod tests {
+    /// The server's side of a keyset walk: rows in page order, `size` a page.
+    fn after(list: &[String], cursor: Option<&str>, size: usize) -> Vec<Value> {
+        let from = match cursor {
+            None => 0,
+            Some(id) => match list.iter().position(|x| x == id) {
+                Some(i) => i + 1,
+                None => return vec![],
+            },
+        };
+        list[from..].iter().take(size).map(|id| serde_json::json!({ "id": id })).collect()
+    }
+
+    fn walk(mut list: Vec<String>, size: usize, mut meanwhile: impl FnMut(usize, &mut Vec<String>, Option<&str>)) -> Result<Vec<String>, String> {
+        let mut w = KeysetWalk::new();
+        for step in 0..60 {
+            let at = w.cursor().map(String::from);
+            meanwhile(step, &mut list, at.as_deref());
+            if w.take(after(&list, at.as_deref(), size))? {
+                return Ok(w.into_rows().iter().map(|r| r["id"].as_str().unwrap().to_string()).collect());
+            }
+        }
+        panic!("the walk does not end")
+    }
+    fn ids(n: usize) -> Vec<String> {
+        (0..n).map(|i| format!("2-5-{i}")).collect()
+    }
+
+    #[test]
+    fn a_keyset_walk_reads_every_row_once_whatever_the_length() {
+        for n in [0, 1, 3, 99, 100, 101, 1_000, 1_037] {
+            assert_eq!(walk(ids(n), 100, |_, _, _| ()).unwrap(), ids(n), "{n} rows");
+        }
+    }
+
+    #[test]
+    fn a_keyset_walk_survives_its_cursor_being_deleted_or_moved() {
+        // Deleted: the empty answer must not read as the end of the list.
+        let got = walk(ids(1_037), 100, |step, list, at| {
+            if step == 4 { list.retain(|x| Some(x.as_str()) != at) }
+        }).unwrap();
+        assert_eq!(got.len(), 1_037);
+        // Updated: it jumps to the top and the answer starts over.
+        let got = walk(ids(1_037), 100, |step, list, at| {
+            if step == 4 {
+                let id = at.unwrap().to_string();
+                list.retain(|x| *x != id);
+                list.insert(0, id);
+            }
+        }).unwrap();
+        assert_eq!(got.len(), 1_037);
+    }
+
+    #[test]
+    fn a_keyset_walk_that_cannot_go_on_is_an_error_and_never_a_short_list() {
+        // A server that ignores `after_id` answers page 1 for ever.
+        let mut w = KeysetWalk::new();
+        let page = || after(&ids(1_000), None, 100);
+        assert!(!w.take(page()).unwrap());
+        assert!((0..10).any(|_| w.take(page()).is_err()));
+        // Every stand-in gone too.
+        assert!(walk(ids(1_000), 100, |step, list, _| if step == 4 { list.drain(300..400); }).is_err());
+        // A row we could not continue from.
+        assert!(KeysetWalk::new().take(vec![serde_json::json!({ "val": "1" })]).is_err());
+    }
+
     #[test]
     fn include_excluded_sends_the_literal_the_server_accepts() {
         assert_eq!(super::include_excluded(false), "include_excluded=0");

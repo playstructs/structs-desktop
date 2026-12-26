@@ -250,8 +250,11 @@ pub fn next_proofs(forecasts: &[Forecast], keep: impl Fn(&Forecast) -> bool, tip
     json!({ "rows": rows, "now": now, "in_hour": in_hour, "n": live.len() })
 }
 
+/// What the Order would take now: past every gate AND worth its own least
+/// score. A target that only passed the gates is one it leaves alone.
 fn raid_next(hunted: bool) -> Value {
-    let mut board: Vec<_> = crate::mcp::auto_raid::target_board().into_iter().filter(|c| c.hunted == hunted && c.blocked_by.is_none()).collect();
+    let least = crate::mcp::auto_raid::get().min_score;
+    let mut board: Vec<_> = crate::mcp::auto_raid::target_board().into_iter().filter(|c| c.hunted == hunted && c.blocked_by.is_none() && c.score >= least).collect();
     board.sort_by(|a, b| b.score.total_cmp(&a.score));
     let rows: Vec<Value> = board
         .iter()

@@ -18,8 +18,19 @@ const TERMINAL: [&str; 4] = ["raidSuccessful", "attackerDefeated", "attackerRetr
 /// Older pages read past the one holding the end before the window is called partial.
 const MAX_PAGES: u32 = 12;
 
+/// Where a row sits in its planet's index: its block, or, on a server whose
+/// planet index names no block (every one so far: only the per-player index
+/// does), when it happened in ms. One planet's rows are all the one or all the
+/// other, both only ever grow, and rows of one block share one time.
 fn block_of(item: &Value) -> Option<u64> {
-    item.get("block_height").and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())))
+    item.get("block_height")
+        .and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())))
+        .or_else(|| item.get("time").and_then(|t| t.as_str()).and_then(super::parse_guild_time).map(|t| t as u64))
+}
+
+/// A place in the index that is a time and not a block: no chain is 100 billion blocks long.
+fn is_time(place: u64) -> bool {
+    place >= 100_000_000_000
 }
 
 /// `detail` is a JSON string on this endpoint, an object in older rows.
@@ -68,7 +79,7 @@ pub fn window_of(items: &[Value], end_block: u64) -> Result<Window, String> {
     let end = items
         .iter()
         .find(|i| block_of(i) == Some(end_block) && ended(i).is_some())
-        .ok_or_else(|| format!("No raid ended at block {end_block} on this planet."))?;
+        .ok_or_else(|| if is_time(end_block) { "No raid ended here at that time.".to_string() } else { format!("No raid ended at block {end_block} on this planet.") })?;
     let d = detail_of(end);
     let fleet = field(&d, "fleet_id");
     let prev_end = items
@@ -199,8 +210,10 @@ fn answer(planet: &str, w: &Window, raw: &[Value], partial: bool, players: Value
     let (attacks, _) = crate::mcp::spectator::collect_shots(raw, 0.0);
     json!({
         "planet_id": planet,
-        "from_block": w.from,
-        "to_block": w.to,
+        // What ends the raid's own row: a block, or its `at_ms`.
+        "from_block": (!is_time(w.from)).then_some(w.from),
+        "to_block": (!is_time(w.to)).then_some(w.to),
+        "to_ms": raw.iter().find(|i| block_of(i) == Some(w.to)).and_then(|i| i.get("time")).and_then(|t| t.as_str()).and_then(super::parse_guild_time),
         "fleet_id": w.fleet,
         "status": w.status,
         "seized_ore": w.seized,
@@ -212,7 +225,8 @@ fn answer(planet: &str, w: &Window, raw: &[Value], partial: bool, players: Value
 }
 
 /// One raid on a planet, by the block its end was recorded at (the `block` of its `raid_status` row in
-/// `mcp_raid_log`), or by when it ended (`end_ms`): the map window and the War room play it back.
+/// `mcp_raid_log`, or that row's `at_ms` where it names no block), or by when it ended (`end_ms`): the map window and
+/// the War room play it back.
 #[tauri::command]
 pub async fn mcp_raid_replay(planet_id: String, end_block: Option<u64>, end_ms: Option<f64>) -> Result<Value, String> {
     let planet = crate::mcp::types::PlanetId::parse(&planet_id)
@@ -306,6 +320,30 @@ mod tests {
         assert!(read_raid("2-19", 250, read).await.is_err(), "another planet's rows are refused");
         assert!(read_raid("2-18", 251, read).await.is_err(), "no raid ended there");
         assert!(read_raid("2-18", 0, read).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_server_that_names_no_block_replays_by_time() {
+        // What the planet index really answers: `time`, `seq` and no `block_height`.
+        let all: Vec<Value> = [shot(90), end(80, "9-2", "attackerDefeated"), shot(80), shot(70), arrive(60, "9-2"), end(30, "9-1", "raidSuccessful"), shot(5)]
+            .into_iter()
+            .map(|mut r| { r.as_object_mut().unwrap().remove("block_height"); r })
+            .collect();
+        let read = |page: u32| {
+            let items: Vec<Value> = all.iter().skip((page as usize - 1) * 3).take(3).cloned().collect();
+            std::future::ready(Ok(GuildPage { has_more: items.len() == 3, items, page }))
+        };
+        let ms = |b: u64| (1_800_000_000 + b * 6) * 1000;
+        let at = end_near(ms(80) as f64 + 900.0, read).await.unwrap();
+        assert_eq!(at, ms(80));
+        let (w, rows, partial) = read_raid("2-18", at, read).await.unwrap();
+        assert_eq!((w.from, w.to, w.fleet.as_str(), partial, rows.len()), (ms(60), ms(80), "9-2", false, 4));
+        let a = answer("2-18", &w, &rows, partial, json!({}));
+        assert!(a["to_block"].is_null() && a["from_block"].is_null(), "a time is never passed off as a block");
+        assert_eq!(a["to_ms"].as_f64(), Some(ms(80) as f64));
+        assert_eq!(a["rows"][0]["at_ms"].as_f64(), Some(ms(80) as f64));
+        assert_eq!(a["attacks"].as_array().unwrap().len(), 2);
+        assert!(read_raid("2-18", ms(75), read).await.unwrap_err().contains("at that time"));
     }
 
     #[tokio::test]

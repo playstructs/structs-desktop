@@ -1175,6 +1175,10 @@
     },
     production: (fresh=true) => read('mcp_roster',{refreshIfOlderMs:fresh?0:120000}),
     energy: () => read('terminal_energy',{fresh:true}),
+    /* Each player you hold and the power they have: what is theirs, what their station gives, what they draw. */
+    playerPower: () => read('viz_wall',{scope:'armada',group_by:'substation',power_only:true}),
+    /* What of a target's online weapons reach the ambits this raider's fleet stands in (mcp/r4_reads.rs). */
+    hitsUs: (lead,planets) => read('mcp_hits_us',{lead,planets}),
     stations: station => read('viz_wall',{scope:'armada',group_by:'substation',...(station?{station}:{})}),
     orders: () => read('mcp_orders_status'),
     orderHistory: order => read('mcp_orders_history',{order,limit:100}),

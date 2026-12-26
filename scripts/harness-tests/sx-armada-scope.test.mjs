@@ -105,7 +105,7 @@ for (const [n, kind, hash] of [[240, 'quiet', '#armada/orders'], [24, 'old', '#a
   const dark = Number(/Dark\s*(\d+)/.exec($$(w, '.ar-lg').map(say).join(' '))[1]), head = $$(w, '.ar-head').map(say).find(t => /^DARK/.test(t));
   check('the dark are counted one way', !head || Number(/(\d+)$/.exec(head)[1]) === dark, head + ' / ' + dark);
   const doing = $$(w, '.ar-rows .ar-c-doing').map(say);
-  check('the list opens on what wants a hand, and says where it is', /Under raid/.test(doing[0]) && /Dark/.test(doing[1]) && /1 to \d+ of 240/.test(say($(w, '.ar-th'))), doing.join() + say($(w, '.ar-th')));
+  check('the list opens on what wants a hand, and says where it is', /Under raid/.test(doing[0]) && /Dark/.test(doing[1]) && /1 to \d+/.test(say($(w, '.ar-th'))), doing.join() + say($(w, '.ar-th')));
   w.close();
 }
 done();

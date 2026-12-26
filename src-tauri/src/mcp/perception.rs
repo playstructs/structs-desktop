@@ -1414,7 +1414,7 @@ static REFRESHING: AtomicBool = AtomicBool::new(false);
 /// arrives mid-refresh can join it instead of being refused.
 static REFRESH_DONE: tokio::sync::Notify = tokio::sync::Notify::const_new();
 static PENDING: LazyLock<Mutex<Vec<(String, String, Value)>>> = LazyLock::new(|| Mutex::new(Vec::new()));
-const PENDING_CAP: usize = 20_000;
+const PENDING_CAP: usize = 60_000;
 /// Frames dropped because PENDING was full, since the current refresh began.
 static PENDING_DROPPED: AtomicU64 = AtomicU64::new(0);
 
@@ -1536,7 +1536,13 @@ fn restore_in_background() {
         .ok();
 }
 
+/// Between full walks the live copy is saved this often, so a restart starts
+/// from the last hour and not from this morning.
+const PERSIST_EVERY_MS: f64 = 60.0 * 60_000.0;
+static LAST_PERSIST_MS: AtomicU64 = AtomicU64::new(0);
+
 fn persist_snapshot(snap: &Snapshot) {
+    LAST_PERSIST_MS.store(crate::hasher::types::now_millis() as u64, Ordering::Relaxed);
     crate::mcp::cache_store::save_in_background(SNAPSHOT_CACHE, snap.clone());
 }
 
@@ -2300,6 +2306,14 @@ pub(crate) fn adapt_attribute_rows(rows: &[Value], names: &[&str]) -> Vec<Value>
 /// Walk one guild catalog list at GUILD_PAGE_LIMIT rows a page. Returns the
 /// rows and the highest indexer height stamped on the pages.
 async fn walk_guild_list(client: &CosmosClient, path: &str) -> Result<(Vec<Value>, u64), String> {
+    match client.guild.walk_list_keyset(path, GUILD_PAGE_LIMIT, GUILD_MAX_PAGES).await {
+        Ok((rows, height)) => return Ok((rows, height.unwrap_or(0))),
+        Err(e) => crate::mcp::telemetry::tlog(
+            "perception",
+            crate::mcp::telemetry::Sev::Notice,
+            format!("reading by page number instead: {e}"),
+        ),
+    }
     let (rows, height, complete) = client.guild.walk_list(path, GUILD_PAGE_LIMIT, GUILD_MAX_PAGES).await?;
     if !complete {
         return Err(format!("{path}: walk capped at {GUILD_MAX_PAGES} pages ({} rows) — refusing a truncated store", rows.len()));
@@ -2361,6 +2375,7 @@ async fn guild_pages(client: &CosmosClient, t0: f64) -> Result<Snapshot, String>
     if snap.rejection_rate_too_high() {
         return Err(format!("guild feed: {} rows refused at the ingest edge — not trusting this snapshot", snap.rejected_rows));
     }
+    with_snapshot(|old| carry_sectors(&mut snap, old));
     let heights = [st.1, sa.1, pa.1, gr.1, pl.1, pn.1, fl.1];
     snap.height = heights.iter().copied().max().unwrap_or(0);
     if snap.height == 0 {
@@ -2379,6 +2394,110 @@ async fn guild_pages(client: &CosmosClient, t0: f64) -> Result<Snapshot, String>
     // machine keep wall clocks, so "served now" is the right freshness anchor.
     snap.taken_unix_s = t0 / 1000.0;
     Ok(snap)
+}
+
+// ── Sectors ──────────────────────────────────────────────────────────────────
+//
+// The guild's planet list leaves a planet's `sector` out, so a guild-fed
+// snapshot has none: the map drew one field and Sector Blitz had no planets.
+// The chain sets a sector once and never changes it, so it is read from there
+// once per planet and carried from snapshot to snapshot after that.
+
+/// More planets than this without a sector: walk the chain's planet store
+/// instead of reading them one at a time.
+const SECTOR_SINGLES: usize = 400;
+/// A failed or partial store walk is not tried again sooner than this.
+const SECTOR_WALK_EVERY_MS: u64 = 60 * 60_000;
+static SECTOR_WALK_MS: AtomicU64 = AtomicU64::new(0);
+static SECTORS_RUNNING: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn carry_sectors(new: &mut Snapshot, old: &Snapshot) {
+    for (id, row) in new.planets.iter_mut() {
+        let Some(o) = row.as_object_mut().filter(|o| !o.contains_key("sector")) else { continue };
+        if let Some(x) = old.planets.get(id).and_then(|p| p.get("sector")) {
+            o.insert("sector".into(), x.clone());
+        }
+    }
+}
+
+pub(crate) fn without_sector(s: &Snapshot) -> Vec<String> {
+    s.planets.iter().filter(|(_, p)| p.get("sector").is_none()).map(|(id, _)| id.clone()).collect()
+}
+
+/// Write sectors into the planets that have none. Returns how many it filled.
+pub(crate) fn put_sectors(s: &mut Snapshot, found: &HashMap<String, Value>) -> usize {
+    let mut n = 0;
+    for (id, x) in found {
+        if let Some(o) = s.planets.get_mut(id).and_then(|p| p.as_object_mut()).filter(|o| !o.contains_key("sector")) {
+            o.insert("sector".into(), x.clone());
+            n += 1;
+        }
+    }
+    n
+}
+
+async fn read_sectors(client: &CosmosClient, ids: Vec<String>) -> Result<HashMap<String, Value>, String> {
+    use futures_util::StreamExt as _;
+    // The chain leaves a zero out of an entity; "0" is a sector read as none.
+    let of = |p: &Value| p.get("sector").cloned().unwrap_or_else(|| json!("0"));
+    if ids.len() <= SECTOR_SINGLES {
+        let rows: Vec<(String, Option<Value>)> = futures_util::stream::iter(ids)
+            .map(|id| async move {
+                let got = client.query_entity("planet", &id).await.ok().and_then(|v| v.get("Planet").map(of));
+                (id, got)
+            })
+            .buffer_unordered(6)
+            .collect()
+            .await;
+        return Ok(rows.into_iter().filter_map(|(id, x)| Some((id, x?))).collect());
+    }
+    let now = crate::hasher::types::now_millis() as u64;
+    if now.saturating_sub(SECTOR_WALK_MS.swap(now, Ordering::Relaxed)) < SECTOR_WALK_EVERY_MS {
+        return Ok(HashMap::new());
+    }
+    let (rows, ..) = walk_store(client, "/structs/planet", "Planet", None, None, None).await?;
+    Ok(rows.iter().filter_map(|p| Some((p.get("id")?.as_str()?.to_string(), of(p)))).collect())
+}
+
+fn fill_sectors(client: &CosmosClient) {
+    let missing = with_snapshot(without_sector).unwrap_or_default();
+    if missing.is_empty() || SECTORS_RUNNING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let client = client.clone();
+    tokio::spawn(async move {
+        let asked = missing.len();
+        match read_sectors(&client, missing).await {
+            Ok(found) => {
+                let n = CURRENT.write().ok().and_then(|mut g| g.as_mut().map(|s| put_sectors(s, &found))).unwrap_or(0);
+                if asked > SECTOR_SINGLES && n > 0 {
+                    crate::mcp::telemetry::tlog(
+                        "perception",
+                        crate::mcp::telemetry::Sev::Info,
+                        format!("sectors read for {n} of {asked} planets"),
+                    );
+                    with_snapshot(persist_snapshot);
+                }
+            }
+            Err(e) => crate::mcp::telemetry::tlog("perception", crate::mcp::telemetry::Sev::Warn, format!("sectors not read: {e}")),
+        }
+        SECTORS_RUNNING.store(false, Ordering::SeqCst);
+    });
+}
+
+/// A full walk that begins before the feed's first message is behind a break
+/// the moment it lands, and is walked again at once. At launch the feed is a
+/// second or two away: wait for it.
+async fn wait_for_feed() {
+    if crate::mcp::grass_native::source() != crate::mcp::grass_native::GrassSource::Native {
+        return;
+    }
+    for _ in 0..60 {
+        if crate::mcp::grass_native::authoritative() {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
 }
 
 // ── Hot refresh: the ore and build clocks, from the work view ────────────────
@@ -3066,11 +3185,14 @@ pub async fn refresh(client: &CosmosClient) -> Result<Value, String> {
     if REFRESHING.swap(true, Ordering::SeqCst) {
         return join_running_refresh().await;
     }
+    let incremental = with_snapshot(|s| delta_eligible(s, crate::hasher::types::now_millis())).unwrap_or(false);
+    if !incremental {
+        wait_for_feed().await;
+    }
     let t0 = crate::hasher::types::now_millis();
     let start_seq = FRAME_SEQ.load(Ordering::Relaxed);
     PENDING_DROPPED.store(0, Ordering::Relaxed);
     let mut fed = "lcd";
-    let incremental = with_snapshot(|s| delta_eligible(s, t0)).unwrap_or(false);
     let delta = if incremental {
         match delta_refresh(client, t0).await {
             Ok(s) => {
@@ -3138,14 +3260,16 @@ pub async fn refresh(client: &CosmosClient) -> Result<Value, String> {
                 );
             }
             let s = snap.summary();
-            // A full refresh is the one moment the snapshot is known-good
-            // end to end; that is what the next launch should start from.
+            // The next launch starts from what is saved here: every full walk,
+            // and the live copy once an hour between them.
             if was_delta {
                 DELTAS_OK.fetch_add(1, Ordering::Relaxed);
-            } else {
+            }
+            if !was_delta || t0 - LAST_PERSIST_MS.load(Ordering::Relaxed) as f64 >= PERSIST_EVERY_MS {
                 persist_snapshot(&snap);
             }
             install_snapshot(snap, fed);
+            fill_sectors(client);
             crate::mcp::telemetry::tlog_kv(
                 "perception",
                 crate::mcp::telemetry::Sev::Info,
@@ -3205,6 +3329,27 @@ async fn join_running_refresh() -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sector_is_read_once_and_carried_from_then_on() {
+        let planet = |id: &str, sector: Option<&str>| {
+            let mut p = json!({ "id": id, "owner": "1-5" });
+            if let Some(x) = sector { p["sector"] = json!(x); }
+            (id.to_string(), p)
+        };
+        let old = Snapshot { planets: [planet("2-1", Some("44")), planet("2-2", Some("0"))].into(), ..Default::default() };
+        // The guild's own rows name no sector.
+        let mut new = Snapshot { planets: [planet("2-1", None), planet("2-2", None), planet("2-3", None)].into(), ..Default::default() };
+        carry_sectors(&mut new, &old);
+        assert_eq!(new.planets["2-1"]["sector"], "44");
+        assert_eq!(without_sector(&new), ["2-3"], "a sector read as none is still read");
+        let found: HashMap<String, Value> = [("2-3".to_string(), json!("127")), ("2-1".into(), json!("999")), ("2-9".into(), json!("44"))].into();
+        assert_eq!(put_sectors(&mut new, &found), 1, "never over one held, never a planet we do not hold");
+        assert_eq!(new.planets["2-3"]["sector"], "127");
+        // An incremental refresh merges rows that name none: the sector stays.
+        merge_row(new.planets.get_mut("2-3").unwrap(), &json!({ "id": "2-3", "owner": "1-6" }));
+        assert_eq!((new.planets["2-3"]["sector"].as_str(), new.planets["2-3"]["owner"].as_str()), (Some("127"), Some("1-6")));
+    }
 
     #[test]
     fn a_snapshot_saved_before_v0_23_still_loads_its_grid() {

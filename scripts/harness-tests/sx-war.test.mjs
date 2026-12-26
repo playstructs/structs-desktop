@@ -76,6 +76,16 @@ const last = (w, c) => calls(w, c).at(-1), rows = w => $$(w, '.wr-rows .wr-row')
   bad.close();
 }
 
+/* ── Best puts what can be won first ── */
+{
+  const w = await at('#war/targets', 24, 'quiet'); await settle(w, 900);
+  const O = w.ConsoleOdds, W = w.ConsoleWar, was = O.of, all = W.ranking().filter(p => { const o = was(p); return o && o.all && o.all.length && !W.taken(p) && !W.there(p); }), rich = all[0];
+  O.of = p => { const o = was(p); return p !== rich ? o : Object.assign({}, o, { side: Object.assign({}, o.side, { stored_ore: 1e9 }), all: [Object.assign({}, o.all[0], { odds: O.FLOOR / 2 })] }); };
+  const now = W.ranking().filter(p => all.includes(p));
+  check('a raid nobody would send never outranks one worth sending, however much ore is there', all.length > 3 && now[now.length - 1] === rich, now.indexOf(rich) + ' of ' + now.length);
+  w.close();
+}
+
 /* ── Every state ── */
 {
   let w = await at('#war/targets', 24, 'failed');
@@ -92,6 +102,17 @@ const last = (w, c) => calls(w, c).at(-1), rows = w => $$(w, '.wr-rows .wr-row')
   check('one replicant: the list stands whoever can fly', rows(w).length > 0, text(w)); w.close();
   w = await at('#war/targets', 24, 'long');
   check('a planet and owner with very long names keep the whole of it on the row', rows(w).some(r => /CONSTANTINOPOLITAN|SAINT BARTHOLOMEW/i.test(say(r)))); w.close();
+}
+
+/* ── What can hit the raider who would go ── */
+{
+  let w = await at('#war/targets', 24, 'quiet', {}, 1600);
+  const asked = calls(w, 'mcp_hits_us'), said = rows(w).filter(r => /hit back/.test(say(r)));
+  check('each target on the page says how many of theirs hit back, each pair asked once', asked.length > 0 && said.length > 0 && (l => new Set(l).size === l.length)(asked.flatMap(c => c.args.planets.map(p => c.args.lead + p))), asked.length + ' ' + rows(w).slice(0, 3).map(say).join(' / '));
+  check('the picked one says it whole, for the raider who would go', /can hit your ships/.test(say($(w, '.wr-say'))) || !/hit back/.test(say($(w, '.wr-row.wr-on'))), say($(w, '.wr-say')));
+  w.close();
+  w = await at('#war/targets', 24, 'quiet', { mcp_hits_us: () => { throw new Error('no'); } }, 1600);
+  check('a reading that failed says nothing, never that nobody can', rows(w).length > 0 && !/hit back|can hit/.test(text(w)), text(w).slice(0, 300)); w.close();
 }
 
 /* ── Old addresses ── */

@@ -121,7 +121,7 @@ for (const [from, to] of [
   ['energy/outlook', 'energy/capacity'], ['energy/outlook/4-12', 'energy/capacity/day/4-12'], ['energy/outlook/lose', 'energy/network'], ['energy/outlook/lose/1-194/5-2300', 'energy/network/if/5-2300'],
   ['energy/allocations', 'energy/network'], ['energy/allocations/new', 'energy/capacity/give'], ['energy/allocations/new/4-3?need=9&for=1-1560', 'energy/capacity/give/4-3?need=9&for=1-1560'], ['energy/allocations/6-3', 'energy/network/@6-3'],
   ['energy/grid', 'energy/stations'], ['energy/grid/4-12', 'energy/stations/4-12'], ['energy/grid/allocate/4-3', 'energy/capacity/give/4-3'], ['energy/grid/guild', 'energy/stations'], ['energy/stations/new', 'energy/stations/build'], ['energy/stations/new/on/6-322', 'energy/stations/build/6-322'], ['energy/stations/new/from/0-9', 'energy/stations/build/0-9'], ['energy/stations/4-3/players', 'energy/stations/@4-3/players'],
-  ['energy/market/sell', 'energy/market/new'], ['energy/market/agreements', 'energy/market/rented'], ['energy/offers', 'energy/market/yours'], ['energy/offers/new', 'energy/market/new'], ['energy/offers/10-31', 'energy/market/@10-31'], ['energy/offers/11-40', 'energy/market/@11-40'], ['energy/infusions', 'energy/capacity/infuse'], ['energy/margins', 'energy/network'], ['energy/vault/to/1-61', 'you/send/to/1-61'], ['energy/transfers', 'you/balances'],
+  ['energy/market/sell', 'energy/market/new'], ['energy/market/agreements', 'energy/market/rented'], ['energy/offers', 'energy/market/yours'], ['energy/offers/new', 'energy/market/new'], ['energy/offers/10-31', 'energy/market/@10-31'], ['energy/offers/11-40', 'energy/market/@11-40'], ['energy/infusions', 'energy/capacity/infuse'], ['energy/margins', 'energy/network/players'], ['energy/vault/to/1-61', 'you/send/to/1-61'], ['energy/transfers', 'you/balances'],
 ]) { await go(w, '#' + from); await settle(w, 60); const h = w.location.hash.slice(1); check('old address ' + from, h === to && text(w).length > 40, h); if (float(w)) { const c = words(float(w), 'CANCEL'); if (c) c.click(); await settle(w, 30); } }
 await go(w, '#energy/network/lose/4-1/x/y'); check('an address nobody knows still draws the room', nav(w) === 'NETWORK', w.location.hash);
 check('leaving Energy leaves no clock or canvas running', await (async () => { for (const h of ['energy/network', 'energy/capacity/infuse', 'energy/capacity/give', 'energy/stations/4-12', 'energy/stations/build', 'energy/market', 'energy/market/new', 'energy/stations/@4-3', 'energy/market/@11-40']) { await go(w, '#' + h); await settle(w, 80); } await go(w, '#settings/status'); await settle(w, 80); return w.ConsolePaint.count() === 0; })(), String(w.ConsolePaint.count())); w.close();
@@ -135,5 +135,15 @@ const used = [...new Set(FILES.flatMap(([, s]) => [...s.matchAll(/\beg-[a-z0-9]+
 {
   const w = await at('#energy/stations/4-4099');
   check('a station the address names and nobody read is said to be unread: no other stands in for it', /STATION 4-4099/.test(text(w)) && /NOT READ/.test(text(w)) && w.location.hash === '#energy/stations/4-4099', text(w).slice(0, 300));
+}
+{
+  const w = await at('#energy/network/players'), t = text(w), first = $$(w, '#workspace a.gl-tr')[0];
+  check('each player: what they have, draw and have left, the shortest first', /4 PLAYERS/.test(t) && /1 dark/.test(t) && /VANTA-021/.test(say(first)) && /Short 0\.29KW/.test(say(first)), t.slice(0, 400));
+  check('each player: supply is their own and their station’s share together', /YOU\w+ ring9\.5KW9\.2KW0\.3KW/i.test(t), t);
+  await tap(w, 'setthin'); check('each player: under a fifth left', $$(w, '#workspace a.gl-tr').length === 2 && /LORRAINE/.test(text(w)), text(w).slice(0, 300)); w.close();
+  const x = await at('#energy/network/players', { viz_wall: { cells: [{ id: '1-9', name: 'Pell', substation: '4-1', share_mw: null, capacity_mw: 5000, draw_mw: 1000 }], unread_players: [{ id: '1-10' }] } });
+  check('each player: one not read says so, never nothing left', /NOT READ 2/.test(text(x)) && !/0W left|Short/.test(text(x)), text(x)); x.close();
+  const y = await at('#energy/network/players', { viz_wall: refuse('no snapshot yet') }); check('each player: a failed reading can be asked for again', /NOT READ/.test(text(y)) && !!words($(y, '#workspace'), 'TRY AGAIN')); y.close();
+  const z = await at('#energy/margins'); check('the old MARGINS address opens it', z.location.hash === '#energy/network/players', z.location.hash); z.close();
 }
 done();

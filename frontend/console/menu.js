@@ -187,6 +187,7 @@
     { name: 'Cancel a defusion', desc: 'Energy ▸ Network ▸ a reactor', route: 'energy/network', keys: 'cancel defusion defuse end reactor', own: true },
     { name: 'Move an infusion', desc: 'Energy ▸ Network ▸ a reactor ▸ Move', route: 'energy/network', keys: 'move infusion migrate reactor', own: true },
     { name: 'Restart a reactor', desc: 'Energy ▸ Network ▸ a reactor', route: 'energy/network', keys: 'restart reactor jailed', own: true },
+    { name: 'Power of each player', desc: 'Energy ▸ Network ▸ Each player', route: 'energy/network/players', keys: 'margins spare power player supply load draw thin dark' },
     { name: 'Add power', desc: 'Energy ▸ Capacity ▸ Give to a station', route: 'energy/capacity/give', keys: 'add power allocate give feed', sub: 'dark' },
     { name: 'End a rental', desc: 'Energy ▸ Market ▸ You rent', route: 'energy/market/rented', keys: 'end rental cancel rent close agreement', own: true, sub: 'rentals' },
     { name: 'Renew a rental', desc: 'Energy ▸ Market ▸ You rent', route: 'energy/market/rented', keys: 'renew extend rental agreement', own: true, sub: 'rentals' },

@@ -568,8 +568,46 @@ fn ledger_samples(scope: &crate::mcp::viz::Scope, metrics: &[String], from_ms: i
     let owners = crate::mcp::viz::rollup_owners_of(scope, &ctx);
     let first = crate::mcp::rollup::slot_start(from_ms as f64);
     let written = crate::mcp::rollup::written_slots(&conn, first, to_ms)?;
-    let rows = crate::mcp::rollup::read_owner_slots(&conn, &owners, first, to_ms)?;
+    let mut written = written;
+    let mut rows = crate::mcp::rollup::read_owner_slots(&conn, &owners, first, to_ms)?;
+    open_slots(&conn, scope, &ctx, &owners, first, to_ms, &mut written, &mut rows)?;
     Ok(metrics.iter().map(|m| ledger_series(scope, m, first, to_ms, &written, &rows)).collect())
+}
+
+/// The slots the roll has not reached: the one under way, and the one before it
+/// until the next pass. They are read from the record itself. Without them the
+/// last six hours read as nothing mined, which is most of a day's mining: every
+/// step of the day lands in one of these slots.
+fn open_slots(
+    conn: &rusqlite::Connection,
+    scope: &crate::mcp::viz::Scope,
+    ctx: &crate::mcp::viz::Ctx,
+    owners: &[String],
+    first: i64,
+    to_ms: i64,
+    written: &mut BTreeMap<i64, u32>,
+    rows: &mut BTreeMap<i64, BTreeMap<String, f64>>,
+) -> Result<(), String> {
+    use crate::mcp::rollup;
+    let ours = rollup::Ours { team: ctx.team.clone() };
+    let filter = scope.owner_filter(ctx);
+    let mut s = first.max(rollup::slot_start(ctx.now_ms) - rollup::SLOT_MS);
+    while s < to_ms && s as f64 <= ctx.now_ms {
+        let to = ((s + rollup::SLOT_MS) as f64).min(ctx.now_ms + 1.0);
+        let covered = if written.contains_key(&s) { 0 } else { rollup::covered_minutes(conn, s as f64, to)?.len() as u32 };
+        if covered > 0 {
+            let facts: Vec<rollup::Fact> = rollup::read_frames(conn, s as f64, to, filter.as_deref())?.iter().flat_map(|f| rollup::facts_of(f, &ctx.lk)).collect();
+            let slot = rollup::rows_of(&facts, &rollup::read_proofs(conn, s as f64, to)?, &ours, &ctx.lk);
+            // On top of what the hooks already wrote for it.
+            let m = rows.entry(s).or_default();
+            for (k, v) in owners.iter().filter_map(|o| slot.owners.get(o)).flatten() {
+                *m.entry(k.to_string()).or_insert(0.0) += v;
+            }
+            written.insert(s, covered);
+        }
+        s += rollup::SLOT_MS;
+    }
+    Ok(())
 }
 
 /// Pure: the samples of [`ledger_samples`].
@@ -950,6 +988,37 @@ mod tests {
         assert_eq!(r.providers["10-4"][0]["free_w"], 3500.0);
         assert_eq!(r.providers["10-4"][0]["rate"], 2.0, "the rate lives under `provider` in a market reading");
         assert!(r.providers["10-5"][0]["rate"].is_null());
+    }
+
+    #[test]
+    fn the_slot_under_way_is_read_from_the_record() {
+        use crate::mcp::rollup::{self, SLOT_MS};
+        let c = rollup::tests::db();
+        let s0 = 1_796_256_000_000i64;
+        let put = |ts: i64, cat: &str, d: Value| {
+            let owner = crate::mcp::telemetry::grass_owner(&d).unwrap_or_default();
+            c.execute("INSERT INTO grass_events (ts_ms, category, subject, detail, owner_id) VALUES (?1,?2,'s',?3,?4)", rusqlite::params![ts as f64, cat, d.to_string(), owner]).unwrap();
+        };
+        let mined = |who: &str, n: f64| json!({ "action": "mined", "denom": "ore", "direction": "credit", "owner_id": who, "owner_type": "player", "player_id": who, "guild_id": "0-1", "amount_p": n, "counterparty_guild_id": "noGuild" });
+        for m in 0..100 {
+            put(s0 + SLOT_MS + m * 60_000, "block", json!({ "height": m }));
+        }
+        put(s0 + SLOT_MS + 300_000, "mined", mined("1-1", 3.0));
+        put(s0 + SLOT_MS + 360_000, "mined", mined("1-2", 4.0));
+        put(s0 + SLOT_MS + 360_000, "mined", mined("1-9", 50.0));
+        let mut ctx = crate::mcp::viz::Ctx::live((s0 + SLOT_MS + 6_000_000) as f64);
+        ctx.team = ["1-1".to_string(), "1-2".to_string()].into();
+        let scope = crate::mcp::viz::Scope::Armada;
+        let owners = crate::mcp::viz::rollup_owners_of(&scope, &ctx);
+        let mut written: BTreeMap<i64, u32> = [(s0, 360)].into();
+        let mut rows: BTreeMap<i64, BTreeMap<String, f64>> = [(s0, [("ore_mined".to_string(), 5.0)].into())].into();
+        // Three hours in, the open slot holds today's mining: 3 + 4, not the stranger's 50, and the written slot stands.
+        for _ in 0..2 {
+            open_slots(&c, &scope, &ctx, &owners, s0, s0 + 3 * SLOT_MS, &mut written, &mut rows).unwrap();
+            assert_eq!((rows[&s0]["ore_mined"], rows[&(s0 + SLOT_MS)]["ore_mined"]), (5.0, 7.0), "read once, never added twice");
+        }
+        assert!(!written.contains_key(&(s0 + 2 * SLOT_MS)), "a slot still to come is not a zero");
+        assert_eq!(ledger_series(&scope, "ore_mined", s0, s0 + 2 * SLOT_MS, &written, &rows).iter().map(|x| x.1).sum::<f64>(), 12.0);
     }
 
     #[test]

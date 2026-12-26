@@ -184,4 +184,26 @@ const say = n => (n ? n.textContent.replace(/\s+/g, ' ').trim() : '');
   const names = [...new Set([...css.matchAll(/var\((--[\w-]+)\)/g)].map(m => m[1]))], sui = readFileSync(new URL('../../frontend/css/sui/sui.css', import.meta.url), 'utf8');
   const missing = names.filter(n => !sui.includes(n + ':')); check('every token it uses is SUI\'s', !missing.length, missing.join());
 }
+{
+  const w = await at(24), f = w.ConsoleFrame.pure.fold, now = Date.now(), line = (min, words, order = 'defend', actor = 'ORDER') => ({ t_ms: now - min * 60000, words, order, actor });
+  const out = f([line(1, '3 posts set · 0 moved'), line(2, 'Bolo joined', null, 'YOU'), line(5, '2 posts set · 1 moved'), line(9, '0 raids sent', 'raid'), line(80, '4 posts set · 0 moved')]);
+  check('an Order that counts every scan is one line for the half hour, added up', out.length === 3 && out[0].words === '5 posts set · 1 moved', JSON.stringify(out.map(x => x.words)));
+  check('…a count of nothing is not news, and an older half hour keeps its own line', !out.some(x => /raids/.test(x.words)) && out[2].words === '4 posts set', JSON.stringify(out.map(x => x.words)));
+  check('…and the line it was given is not changed', out[1].words === 'Bolo joined');
+  w.close();
+}
+{
+  const orders = by => ({ mcp_orders_status: () => ({ orders: [{ id: 'raid', kind: 'raid', state: 'blocked', blocked_by: by, enabled: true }] }) });
+  for (const [by, stuck] of [['targets', false], ['power', true]]) {
+    const w = await boot({ hash: '#command', rooms: ALL, fixtures: ['shared', 'command'], extra: NEEDS, fix: orders(by), pre: 'window.__CMD_N__ = 24;' }); await settle(w, 300);
+    check('an Order waiting on ' + by + (stuck ? ' is stuck' : ' has nothing to do, and is not called stuck'), /1 Order stuck/i.test(w.document.body.textContent) === stuck);
+    w.close();
+  }
+}
+for (const running of [null, { id: 'x' }]) {
+  const w = await boot({ hash: '#command', rooms: ALL, fixtures: ['shared', 'command'], extra: NEEDS, fix: { mcp_contest: () => ({ running }) }, pre: 'window.__CMD_N__ = 24;' }); await settle(w, 300);
+  const x = $(w, '.cm-blitz'); check(running ? 'while a Sector Blitz runs, the map opens it' : 'with none running, the map says nothing of it', !!x === !!running);
+  if (x) { x.click(); await settle(w, 200); check('…and it lands on the standings', w.location.hash === '#lab/stats/contest', w.location.hash); }
+  w.close();
+}
 done();

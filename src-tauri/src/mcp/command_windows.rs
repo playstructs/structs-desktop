@@ -365,6 +365,7 @@ fn desktop_route(route: &str) -> bool {
             }
             ["grid", "guild", guild] => id(guild, "0"),
             // Today's screens (console/rooms/energy.js, capacity.js, stations.js, market.js).
+            ["network", "players"] | ["network", "players", "dark" | "thin" | "unread"] => true,
             ["network"] | ["capacity"] | ["capacity", "rent" | "infuse" | "ask" | "give" | "sell"] | ["stations", "build"] | ["market", "rented" | "yours" | "new"] => true,
             ["network", "if", loss] => ["0", "3", "4", "5", "6"].iter().any(|k| id(loss, k)),
             ["capacity", "infuse", alpha] => !alpha.is_empty() && alpha.len() <= 15 && alpha.bytes().all(|b| b.is_ascii_digit()),
@@ -410,6 +411,7 @@ fn desktop_route(route: &str) -> bool {
             let rest = match rest { [guild, rest @ ..] if id(guild, "0") => rest, rest => rest };
             match (*sub, rest) {
                 (_, []) => true,
+                ("rights", ["stations" | "names"]) => true,
                 ("rights", [on]) => id(on, "4") || id(on, "12"),
                 ("bank", ["mint" | "send" | "fund" | "seize" | "fees" | "buy" | "redeem" | "convert"]) => true,
                 ("bank", ["seize", player]) => id(player, "1"),

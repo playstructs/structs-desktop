@@ -382,7 +382,7 @@
       const ask = view.map(r => r.planet_id).filter(id => id && !K.places.known(id)); if (ask.length) K.places.need(ask).then(() => { if (ctx.alive() && ask.some(id => K.places.name(id))) paint(); });
       const key = JSON.stringify([view.map(r => { const h = hullsOf(r.player_id); return [r.player_id, r.name, stateOf(r)[1], stuck(r), stepWords(runOf(r, 'mine')), stepWords(runOf(r, 'refine')), r.ore, planetOf(r), h && h.structs]; }), one, mem.off, L.length]);
       if (key === keys.rows) return; keys.rows = key;
-      let pos = th.querySelector('.ar-pos'); if (!pos) { pos = small('', 'hint'); pos.classList.add('ar-pos'); th.firstChild.append(pos); } pos.textContent = L.length > n ? n0(mem.off + 1) + ' to ' + n0(mem.off + view.length) + ' of ' + n0(L.length) : '';
+      let pos = th.querySelector('.ar-pos'); if (!pos) { pos = small('', 'hint'); pos.classList.add('ar-pos'); th.lastChild.append(pos); } pos.textContent = L.length > n ? n0(mem.off + 1) + ' to ' + n0(mem.off + view.length) + (document.documentElement.dataset.frame === 'lap' ? '' : ' of ' + n0(L.length)) : '';
       const had = body.contains(document.activeElement);
       body.replaceChildren(...view.map(r => {
         const [, words, tone] = stateOf(r), on = r.player_id === one, x = door('ar-tr' + (on ? ' wr-on' : ''), r.name + ', ' + words + ', ' + ore(num(r.ore)) + ' ore', () => single(r.player_id));

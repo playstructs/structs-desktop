@@ -36,6 +36,7 @@
 
   /* ── Targets ───────────────────────────────────────────────────────────────────────────────────────────────── */
   const LOOK_MS = 300000, FIRST = 60;
+  const HITS = new Map();
   const T = { rows: null, by: new Map(), counts: {}, at: 0, err: null, order: [], ranked: false, filter: 'all', sort: 'best', off: 0, sel: null, pick: null, best: 3, going: new Map(), sent: new Map(), looking: false, turn: 0 };
   const FILTERS = [['all', 'ALL', () => true], ['open', 'OPEN', r => r.window && r.window.open], ['rivals', 'RIVALS', r => r.standing === 'rival'], ['picked', 'ORDER', r => r.gate && r.gate.picked]];
   /* What is being signed (`going`) and what has left (`sent`), by planet and for the whole room: whatever the list or the
@@ -63,7 +64,7 @@
   const oreOf = r => { const o = Odds.of(r.planet), v = o && o.side ? num(o.side.stored_ore) : null; return v === null ? num(r.stored_ore) : v; };
   function ranking() {
     const f = FILTERS.find(x => x[0] === T.filter)[2], rows = (T.rows || []).filter(f), best = r => top(r.planet), k = {
-      best: r => { if (T.going.has(r.planet) || T.sent.has(r.planet) || there(r.planet)) return -2; if (taken(r.planet)) return -1.5; const w = Odds.worth(oreOf(r), best(r)); return w === null ? -1 / (1 + (oreOf(r) || 0)) : w; },
+      best: r => { if (T.going.has(r.planet) || T.sent.has(r.planet) || there(r.planet)) return -2; if (taken(r.planet)) return -1.5; const b = best(r); if (b && b.odds < Odds.FLOOR) return -1.2 + .1 * b.odds; const w = Odds.worth(oreOf(r), b); return w === null ? -1 / (1 + (oreOf(r) || 0)) : w; },
       ore: r => oreOf(r) || 0, odds: r => (best(r) ? best(r).odds : -1), time: r => (best(r) && best(r).secs !== null ? -best(r).secs : -1e9) }[T.sort];
     return rows.map(r => [k(r), r]).sort((a, b) => b[0] - a[0] || (oreOf(b[1]) || 0) - (oreOf(a[1]) || 0) || (a[1].planet < b[1].planet ? -1 : 1)).map(x => x[1].planet);
   }
@@ -169,13 +170,16 @@
       if (w.open) return [OPEN[w.kind] || 'Open', 'body'];
       return [(r.standing === 'rival' ? 'Rival, shield ' : 'Shield ') + n0(num(r.shield)), 'hint'];
     }
+    /* What stands in its way, and how many of theirs can shoot at the one who would go. */
+    function hitBack(r, x) { const [t, tone] = why(r), h = tone === 'hint' || tone === 'body' ? hitOf(r.planet, x && x.who && x.who.id) : null; return [h ? t + ', ' + (num(h.hits) ? n0(num(h.hits)) + ' hit back' : 'none hit back') : t, tone]; }
     /* The several raids asked about stand in the list by themselves, each with who goes, until they are sent or let go. */
     const reviewing = () => !!(bulk && bulk.list && bulk.state !== 'read'), paged = () => (reviewing() ? bulk : T), listed = () => (reviewing() ? bulk.list.map(x => x.planet) : T.order);
     function paintRows() {
       const n = fits(), g = paged(), all1 = listed(), plan = reviewing() ? new Map(bulk.list.map(x => [x.planet, x])) : null; g.off = clamp(g.off || 0, 0, Math.max(0, all1.length - n));
       const view = all1.slice(g.off, g.off + n).map(p => T.by.get(p)).filter(Boolean);
+      learnHits(view.map(r => [r.planet, ((plan && plan.get(r.planet) || {}).raider) || ((chosen(r.planet) || top(r.planet) || {}).who || {}).id]));
       learn(view.map(r => r.player), () => { if (ctx.alive()) { keys.rows = ''; paintRows(); keys.head = ''; paintHead(); } });
-      const cells = view.map(r => { const o = Odds.of(r.planet), q = plan && plan.get(r.planet), x = q ? q.c : chosen(r.planet) || top(r.planet), wait = !q && o && o.busy; return [r, r.planet, label(r.planet, r.planet_name), nameOf(r.player), ...(q ? [nameOf(q.raider) + ' goes', 'primary'] : why(r)), ore(oreOf(r)), wait ? '' : x ? pct(x.odds) : '—', wait ? '' : x ? mins(x.secs) : '—', x && x.odds < Odds.FLOOR, r.planet === T.sel, faceOf(r.player)]; });
+      const cells = view.map(r => { const o = Odds.of(r.planet), q = plan && plan.get(r.planet), x = q ? q.c : chosen(r.planet) || top(r.planet), wait = !q && o && o.busy; return [r, r.planet, label(r.planet, r.planet_name), nameOf(r.player), ...(q ? [nameOf(q.raider) + ' goes', 'primary'] : hitBack(r, x)), ore(oreOf(r)), wait ? '' : x ? pct(x.odds) : '—', wait ? '' : x ? mins(x.secs) : '—', x && x.odds < Odds.FLOOR, r.planet === T.sel, faceOf(r.player)]; });
       const key = JSON.stringify([cells.map(c => c.slice(1)), n, g.off, T.err, all1.length, !!T.rows, T.filter, plan && [bulk.state, bulk.home]]);
       if (key === keys.rows) return; keys.rows = key;
       const had = body.contains(document.activeElement) && document.activeElement !== body;
@@ -274,9 +278,9 @@
 
     function paintDeal() {
       const p = T.sel, r = p && rowOf(p), o = r && Odds.of(p), on = r && there(p), busy = T.going.get(p), sent = busy || T.sent.get(p), other = r && taken(p), told = D.told(p), asking = !!(bulk && bulk.list), list = r && !on && !sent ? picksOf(p) : [], c = list.length ? chosen(p) : null;
-      if (!on && c && !sent) D.want(p, c.who.id); else D.want('', '');
+      if (!on && c && !sent) { D.want(p, c.who.id); learnHits([[p, c.who.id]]); } else D.want('', '');
       const v = D.plan && D.plan.v, refused = D.refused(), w = r && r.window, bg = Live.state.war.v && (Live.state.war.v.targets || []).find(x => x && x.planet_id === p), quiet = bg ? quietFor(num(bg.blocks_since_action)) : null;
-      const key = JSON.stringify([p, list.map(x => [x.tag, x.who.id, nameOf(x.who.id), !!faceOf(x.who.id), pct(x.odds), span(x.lost), mins(x.secs)]), c && c.who.id, !!on, sent, !!busy, other, asking, D.armed, told, refused, v && v.effect, o && [o.busy, o.err], w && w.words, quiet && Math.round(quiet / 600), list.length]); if (key === keys.deal) return; keys.deal = key;
+      const key = JSON.stringify([p, list.map(x => [x.tag, x.who.id, nameOf(x.who.id), !!faceOf(x.who.id), pct(x.odds), span(x.lost), mins(x.secs)]), c && c.who.id, !!on, sent, !!busy, other, asking, D.armed, told, refused, v && v.effect, o && [o.busy, o.err], w && w.words, quiet && Math.round(quiet / 600), list.length, hitWords(c && hitOf(p, c.who.id))]); if (key === keys.deal) return; keys.deal = key;
       pickRow.replaceChildren(...list.map(x => {
         const is = c && x.who.id === c.who.id, n = door('wr-pick' + (is ? ' wr-on' : ''), low(x.tag.toLowerCase()) + ', ' + nameOf(x.who.id) + ', odds ' + pct(x.odds) + ', ships lost ' + span(x.lost) + ', ' + mins(x.secs), () => { T.pick = x.who.id; D.clear(p); say('#war/targets/' + p + '/' + x.who.id); all(); }); n.setAttribute('aria-pressed', String(!!is));
         const words = el('span', 'fr-words'), nm = face(nameOf(x.who.id), 'hint'); nm.classList.add('el'); words.append(K.L(x.tag), nm);
@@ -286,13 +290,27 @@
       if (on || sent) pickRow.replaceChildren(row('wr-none', K.L(K.up(nameOf(on ? on.mine : sent)) + (on ? ' IS THERE NOW' : busy ? ', SIGNING' : ' IS ON THE WAY'), 'primary')));
       else if (r && !list.length) pickRow.replaceChildren(row('wr-none', o && o.busy ? K.L('WEIGHING YOUR RAIDERS', 'hint') : o && o.all ? K.L(Odds.field() && Odds.field().n ? 'EVERY RAIDER IS OUT' : 'NO RAIDER CAN GO', 'warning') : K.L(o && o.err ? 'NO ODDS' : 'READING', 'hint'), ...(o && o.all && !Odds.field().n ? [face(Object.entries(Odds.field().held).map(([k, n]) => n0(n) + ' ' + k).join(', '), 'hint')] : [])));
       if (!r) { say1.replaceChildren(); return; }
-      const open = w && w.open, l1 = el('span', 'cm-why', open ? 'Open: ' + lower(OPEN[w.kind] || 'Shield down') + '.' : 'Shield ' + n0(num(r.shield)) + '. Their Command Ship falls first.');
+      const open = w && w.open, l1 = el('span', 'cm-why', open ? 'Open: ' + lower(OPEN[w.kind] || 'Shield down') + '.' : 'Shield ' + n0(num(r.shield)) + '.' + (document.documentElement.dataset.frame === 'lap' && c && hitOf(p, c.who.id) ? '' : ' Their Command Ship falls first.')); const hw = c ? hitWords(hitOf(p, c.who.id)) : '', l3 = hw ? face(hw) : null; if (l3) { l3.classList.add('wr-two'); l3.title = hw; }
       const cost = D.costs(), l2 = told ? face(told.words, told.tone) : on || sent ? face('\u00a0') : refused ? face(K.places.words(refused), 'warning') : other || cost.length ? face([other ? WAIT : null, ...cost.map(low)].filter(Boolean).join('. '), 'warning') : face([quiet !== null && quiet > 3600 ? 'Quiet ' + K.span(quiet).toLowerCase() : null, v ? low(String(v.signs_words || '').split('·').pop().trim()) : null].filter(Boolean).join('. ') || '\u00a0', 'hint'); l2.classList.add('wr-two'); l2.title = l2.textContent;
       const weak = c && c.odds < Odds.FLOOR, ask2 = weak || cost.length > 0 || !!other;
       const doors = row('wr-doors', ...[['planet', 'Map', () => window.Shell.map(p)], ['raid', 'Test it', go('#sim/' + (open ? 'raid/' : 'siege/') + p + (c ? '/' + c.who.id : ''))], ['phone', 'Message', () => window.Shell.talk(r.player)]].map(([i, t, f1]) => { const x = door('wr-door', t, f1); x.append(K.ic(i), small(t)); return x; }));
       const b1 = busy ? btn('SIGNING', '', () => {}, 'wr-go') : on || sent ? btn('WATCH', 'primary', go('#war/fights/' + p), 'wr-go') : btn(D.armed ? 'YES, SEND ANYWAY' : c ? 'SEND ' + K.up(nameOf(c.who.id)) : 'SEND', D.armed ? 'destructive' : weak || other ? 'secondary' : 'primary', () => D.send(ask2), 'wr-go');
       K.disable(b1, !!busy || (!(on || sent) && (!c || !v || !!refused || asking))); b1.title = b1.textContent;
-      say1.replaceChildren(row('fr-words', l1, l2), doors, b1);
+      say1.replaceChildren(row('fr-words', l1, ...(l3 ? [l3] : []), l2), doors, b1);
+    }
+    /* ── What can hit the raider who would go: by raider and planet, kept two minutes ── */
+    const hitKey = (p, who) => p + '|' + who, hitOf = (p, who) => { const h = who && HITS.get(hitKey(p, who)); return h && h.v; };
+    function learnHits(pairs) {
+      const now = Date.now(), by = new Map();
+      for (const [p, who] of pairs) { if (!who) continue; const h = HITS.get(hitKey(p, who)); if (h && now - h.at < 120000) continue; HITS.set(hitKey(p, who), { v: h ? h.v : null, at: now }); if (!by.has(who)) by.set(who, []); by.get(who).push(p); }
+      for (const [who, list] of by) Promise.resolve(S.hitsUs(who, list)).then(d => { for (const h of (d && d.rows) || []) if (h && h.planet && num(h.hits) !== null) HITS.set(hitKey(h.planet, who), { v: h, at: Date.now() }); soon(); }, () => { for (const p of list) if (!hitOf(p, who)) HITS.delete(hitKey(p, who)); });
+    }
+    /* "3 can hit your ships, 2 in the air, and 1 cannon." */
+    function hitWords(h) {
+      if (!h) return ''; const n = num(h.hits), g = num(h.cannons) || 0, top_ = Object.entries(h.by_ambit || {}).sort((a, b) => b[1] - a[1])[0], place = { space: 'in space', air: 'in the air', land: 'on land', water: 'on water' };
+      const guns = g ? n0(g) + (g === 1 ? ' cannon' : ' cannons') : '';
+      if (!n) return guns ? 'Only ' + guns + ' can hit your ships.' : 'None of theirs can hit your ships.';
+      return n0(n) + ' can hit your ships' + (top_ && place[top_[0]] ? ', ' + (top_[1] < n ? n0(top_[1]) + ' ' : n > 1 ? 'all ' : '') + place[top_[0]] : '') + (guns ? ', and ' + guns : '') + '.';
     }
     /* ── Reading ── */
     function ask() {

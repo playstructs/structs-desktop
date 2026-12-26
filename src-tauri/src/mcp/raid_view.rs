@@ -718,6 +718,8 @@ fn activity_row(item: &Value, resolve_current_owners: bool) -> Value {
         "kind": activity_kind(&category),
         "detail": describe_activity(&category, &detail),
         "block": item.get("block_height").cloned().unwrap_or(Value::Null),
+        // The planet index names no block: this is what places the row there.
+        "at_ms": parse_guild_time(ts),
     })
 }
 

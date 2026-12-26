@@ -1884,10 +1884,10 @@
 
   /* ── X3: one raid played back ────────────────────────────────────────────
      `?raid=<block>` (or the app's window.replayRaid(block) on a window already open): the raid on this planet that
-     ended at that block (raid_view/replay.rs mcp_raid_replay). Its shots are handed to the framed Map Viewer to play
+     ended at that block, or at that moment in ms where the log names no block (raid_view/replay.rs mcp_raid_replay). Its shots are handed to the framed Map Viewer to play
      in order, the LOG drawer shows that raid's rows alone, and the raid cell says how it ended from your side. Once the
      shots have played, the board goes back to what stands now; END REPLAY does that at once. */
-  const RAID_AT = /^\d{1,12}$/.test(q.get('raid') || '') ? Number(q.get('raid')) : 0;
+  const RAID_AT = /^\d{1,13}$/.test(q.get('raid') || '') ? Number(q.get('raid')) : 0;
   const replayRows = () => (st.replay && st.replay.planet === (st.snap ? st.snap.planet_id : id) ? (st.replay.data ? (Array.isArray(st.replay.data.rows) ? st.replay.data.rows : []) : []) : null);
   async function replayRaid(block) {
     block = Number(block);
@@ -1956,7 +1956,7 @@
     else if (!d) kids.push(badge('REPLAY', 'default'), st.narrow ? null : K.L('READING THE RAID', 'hint'));
     else {
       const rows = Array.isArray(d.rows) ? d.rows : [];
-      const end = rows.find(r => r && r.category === 'raid_status' && Number(r.block) === Number(d.to_block) && /^raid (raidSuccessful|attackerDefeated|attackerRetreated|demilitarized)\b/.test(String(r.detail || ''))) || {};
+      const end = rows.find(r => r && r.category === 'raid_status' && (d.to_block != null ? Number(r.block) === Number(d.to_block) : r.at_ms != null && Number(r.at_ms) === Number(d.to_ms)) && /^raid (raidSuccessful|attackerDefeated|attackerRetreated|demilitarized)\b/.test(String(r.detail || ''))) || {};
       const w = replayWord(String(d.status || ''), end.actor, s.owner, d.players), ore = Number(d.seized_ore) || 0;
       bad = w[1] === 'bad';
       kids.push(badge(w[0], bad ? 'destructive' : 'default'));

@@ -1,5 +1,5 @@
 // Every act Guild signs, pressed from its room: what the ticket says, and that what is signed is what was previewed.
-import { at, room, all, check, done, tap, press, type, sign, ticket, last, calls, same, float, refuse, spot, off, words, $, wait } from './_guild.mjs';
+import { at, room, all, check, done, tap, press, type, sign, ticket, last, calls, same, float, refuse, spot, off, words, $, wait, $$ } from './_guild.mjs';
 
 await all(
   async () => {
@@ -67,6 +67,25 @@ await all(
   async () => {
     const w = await at('#guild/command/plan'); await press(w, 'ADOPT 2', undefined, 300); const f = float(w); if (f && /ADOPT/.test(ticket(w))) { const b = [...f.querySelectorAll('a,button')].find(x => /^ADOPT/.test(x.textContent.trim())); if (b) { b.click(); await wait(w, 250); } }
     check('war plan: adopting signs its version', JSON.stringify(last(w, 'mcp_war_plan_adopt') || {}).includes('3'), JSON.stringify(last(w, 'mcp_war_plan_adopt')) + ticket(w));
+  },
+  async () => {
+    const w = await at('#guild/rights/stations'); let t = room(w);
+    check('all stations: the four stations’ rights as one, with what each says now', /ALL 3 STATIONS/.test(t) && /Mixed/.test(t) && /OH ELITES/.test(t), t.slice(0, 500));
+    await tap(w, 'connect2'); t = room(w); check('all stations: one press moves the right on every one it changes', /SAVE [23]/.test(t) && /Connect players on [23] stations/.test(t), t.slice(-500));
+    await press(w, words($(w, '#workspace'), 'SAVE 3') ? 'SAVE 3' : 'SAVE 2', undefined, 300); if (/YES, REVIEW IT/.test(room(w))) await press(w, 'YES, REVIEW IT', undefined, 300);
+    const ch = (last(w, 'mcp_access_preview') || {}).changes || []; check('all stations: one change a station, one right, one rank', ch.length >= 2 && new Set(ch.map(c => c.object)).size === ch.length && ch.every(c => c.kind === 'rule' && c.right === 'connect' && c.rank === ch[0].rank), JSON.stringify(ch));
+    await sign(w, 'SET'); check('all stations: signed as one', calls(w, 'mcp_access_set').length === 1 && same(last(w, 'mcp_access_set').changes, ch)); await press(w, 'DONE', float(w), 300); check('all stations: nothing is left unsaved', !/not saved/.test(room(w)), room(w).slice(0, 300));
+  },
+  async () => {
+    const w = await at('#guild/rights/names'); let t = room(w);
+    check('by name: everyone, on the guild, its stations and its depot; the owner is not listed', /OH ENTRY|Oh Entry/i.test(t) && /Fleet Depot/.test(t) && !/SABLE/.test(t), t.slice(0, 600));
+    check('by name: who left the guild is said, and comes first', /Left 1/.test(t) && /WREN/.test($$(w, '#workspace a.gl-tr')[0].textContent), $$(w, '#workspace a.gl-tr')[0].textContent);
+    await tap(w, 't1-1560', 300); let ch = last(w, 'mcp_access_preview').changes; check('by name: all of what one who left holds, everywhere, in one ticket', ch.length === 2 && ch.every(c => c.kind === 'name' && c.player === '1-1560' && c.on === false) && new Set(ch.map(c => c.object)).size === 2, JSON.stringify(ch));
+    await sign(w, 'TAKE BACK'); check('by name: signed', calls(w, 'mcp_access_set').length === 1 && same(last(w, 'mcp_access_set').changes, ch));
+  },
+  async () => {
+    const w = await at('#guild/rights/names'); await tap(w, 'twice', 300); const ch = last(w, 'mcp_access_preview').changes; check('by name: what a rank gives too can be left to it, and nothing else', ch.length > 0 && ch.every(c => c.player === '1-902' || c.player === '1-61'), JSON.stringify(ch));
+    const x = await at('#guild/access/0-1/names', {}, 700); check('the old address of the list opens it', x.location.hash === '#guild/rights/0-1/names', x.location.hash);
   },
 );
 done();

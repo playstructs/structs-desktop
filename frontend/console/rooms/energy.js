@@ -1,6 +1,7 @@
 /* Structs Desktop — Energy: where your power is made and where it goes, and four ways to change that.
  *
  *   #energy/network[/if/<id>]              the flow: what makes it, what it feeds, and who goes dark if one of them goes
+ *   #energy/network/players[/dark|thin]    the power each of your players has, draws and has left (rooms/spare.js)
  *   #energy/capacity[/rent|infuse[/<alpha>]|give[/<4-N>]|sell]   rent, infuse, give or sell, each tried on before it is signed
  *   #energy/stations[/<4-N>[/give|build]]  rooms/stations.js
  *   #energy/market[/yours|rented|new|<10-N>]  rooms/market.js
@@ -100,8 +101,11 @@
   }
   const fold = (list, kind, word) => ({ id: 'rest-' + kind, kind, name: n0(list.length) + ' ' + word, mw: list.reduce((a, x) => a + x.mw, 0), sub: null, folded: list, act: () => pick(list.find(x => x.loss) ? list.find(x => x.loss).id : null) });
   let pick = () => {};
+  const each = () => { const x = at(door('wr-door', 'The power of each player', go('#energy/network/players')), 'each'); x.append(K.L('EACH PLAYER', 'accent')); return x; };
 
+  const X_ = () => window.ConsoleEnergy;
   function network(ctx) {
+    if (ctx.rest[0] === 'players') return X_().players(ctx);
     if (ctx.rest[0] === 'if') net.sel = ctx.rest[1] || null; else if (net.sel && !net.kept) net.sel = null;
     const main = chunk('eg-mainc', true), top = scr('eg-flow'), low_ = el('div', 'eg-low'), root = el('div', 'cm ar eg');
     const box = el('div', 'eg-net'), cv = el('canvas', 'eg-cv'), L = el('div', 'eg-ins'), Rr = el('div', 'eg-outs'), note = el('div', 'cm-note'), hd = el('div', 'sui-screen-info fr-hd');
@@ -170,7 +174,7 @@
       }));
       const dark = (f.g.stations || []).filter(s => s.dark && (s.ours || s.yours || f.outs.some(o => o.st && o.st.id === s.id))), n = dark.reduce((a, s) => a + s.dark, 0), worst = dark.sort((a, b) => b.dark - a.dark)[0], r = route();
       const right = l ? at(door('wr-door', 'Show it as it is', () => pick(net.sel)), 'back') : n ? at(door('wr-door', n0(n) + ' in the dark now', go('#energy/stations/' + worst.id)), 'dark') : null; if (right) right.append(K.L(l ? 'BACK' : n0(n) + ' DARK NOW', l ? 'accent' : 'warning'));
-      hd.replaceChildren(el('span', '', l ? 'IF ' + lossName(l) + ' GOES, ' + (l.dark ? many(l.dark, 'PLAYER').toUpperCase() + (l.dark === 1 ? ' GOES' : ' GO') + ' DARK' : 'NOBODY GOES DARK') : 'MADE BY'), (() => { const x = el('span', 'eg-goto', l ? '' : 'GOES TO'); x.style.left = Rr.offsetLeft + 'px'; return x; })(), K.sp(), ...(right ? [right] : [])); hd.classList.toggle('eg-if', !!(l && l.dark));
+      hd.replaceChildren(el('span', '', l ? 'IF ' + lossName(l) + ' GOES, ' + (l.dark ? many(l.dark, 'PLAYER').toUpperCase() + (l.dark === 1 ? ' GOES' : ' GO') + ' DARK' : 'NOBODY GOES DARK') : 'MADE BY'), (() => { const x = el('span', 'eg-goto', l ? '' : 'GOES TO'); x.style.left = Rr.offsetLeft + 'px'; return x; })(), K.sp(), ...(right ? [right] : []), each()); hd.classList.toggle('eg-if', !!(l && l.dark));
       cv.setAttribute('aria-label', mw(f.total) + ' made, ' + mw(f.spare) + ' spare, ' + many(f.outs.length, 'route'));
     }
     const loadOf = s => (num(s.usable_mw) && num(s.drawn_mw) !== null ? s.drawn_mw / s.usable_mw * 100 : null);
@@ -254,7 +258,7 @@
       case 'allocations': return b === 'new' ? 'capacity/give' + (isId(c, 4) ? '/' + c : '') + (c === 'from' && any(d) ? '?from=' + d : q ? '?' + q : '') : isId(b, 6) ? page('network', b) : 'network';
       case 'distribution': return 'capacity/give' + (isId(b, 4) ? '/' + b : '');
       case 'outlook': return b === 'lose' ? 'network' + (/^\d{1,2}-\d+/.test(d || '') ? '/if/' + d : '') : 'capacity' + (any(b) ? '/day/' + b : '');
-      case 'margins': case 'production': return 'network';
+      case 'margins': return 'network/players'; case 'production': return 'network';
       case 'grid': return b === 'allocate' ? 'capacity/give' + (isId(c, 4) ? '/' + c + (q ? '?' + q : '') : '') : b === 'guild' ? 'stations' + (isId(c, 0) ? '/guild/' + c : '') : 'stations' + (isId(b, 4) ? '/' + b + (c === 'cap' ? '/cap' : '') : '');
       case 'substations': case 'station': return 'stations' + (isId(b, 4) ? '/' + b : '');
       case 'guild': return 'stations' + (isId(b, 0) ? '/guild/' + b : '');

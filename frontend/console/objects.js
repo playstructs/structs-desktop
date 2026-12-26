@@ -814,7 +814,7 @@
     const raids = ui.part('READING', HEAD.concat(['log?']), (s, me, war, ownerProfile, guilds, rows, log) => {
       const ends = raidEnds(log), sideOf = raidSide(log, facts(s, me, war, ownerProfile, guilds, rows), me, rows);
       return P.list('RAIDS HERE', ends.length ? ends.slice(0, 40).map(r => {
-        const e = endOf(r), word = endWord(e.status, sideOf(r)), block = num(r.block), who = isId(r.actor, '1') ? (!k.hidden() && said(((log.players || {})[r.actor] || {}).name)) || r.actor : '—';
+        const e = endOf(r), word = endWord(e.status, sideOf(r)), block = num(r.block) || num(r.at_ms), who = isId(r.actor, '1') ? (!k.hidden() && said(((log.players || {})[r.actor] || {}).name)) || r.actor : '—';
         const l = P.line({ icon: K.ic('raid'), name: word[0] + (e.ore ? ' ' + e.ore + ' ORE' : ''), tone: word[1], sub: who, end: k.dayWord(r.date), act: block > 0 ? () => replayRaid(id, Math.round(block)).catch(x => { if (ui.alive() && ui.status.isConnected) ui.status.replaceChildren(K.failed(x)); }) : null, says: 'Replay the raid of ' + k.dayWord(r.date) + ' on the map of ' + K.placeText(id), data: { raid: e.status } });
         if (block > 0) l.dataset.block = String(Math.round(block)); return l;
       }) : [P.none(log ? 'NO RAIDS HELD' : 'NOT READ', log ? 'hint' : 'warning')], { end: ends.length ? K.link('ALL', '#lab/history/raid/' + encodeURIComponent(id)) : null });

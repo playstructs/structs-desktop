@@ -777,6 +777,11 @@ pub fn funnel_words(scanned: usize, top: Option<(&str, usize)>, low_score: usize
     if low_score > 0 {
         parts.push(format!("{low_score} under score {min_score}"));
     }
+    // The figures add up: what the lesser gates stopped is said too.
+    let rest = scanned.saturating_sub(low_score + top.map_or(0, |(_, n)| n));
+    if rest > 0 {
+        parts.push(format!("{rest} ruled out otherwise"));
+    }
     parts.join(" \u{b7} ")
 }
 
@@ -3651,6 +3656,7 @@ mod tests {
         for engine in ["dispatchable", "gates", "scored", "stopped at", "min_score", "'"] {
             assert!(!w.contains(engine), "{engine} in {w}");
         }
+        assert_eq!(funnel_words(400, Some(("ore", 347)), 26, 35.0), "400 targets \u{b7} 347 too little ore \u{b7} 26 under score 35 \u{b7} 27 ruled out otherwise");
         assert_eq!(funnel_words(12, None, 12, 40.0), "12 targets \u{b7} 12 under score 40");
         assert_eq!(funnel_words(1, Some(("shields", 1)), 0, 40.0), "1 target \u{b7} 1 shields up");
         assert_eq!(funnel_words(9, Some(("hunting:", 9)), 0, 40.0), "9 targets \u{b7} 9 nothing standing to kill");

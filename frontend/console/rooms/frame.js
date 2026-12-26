@@ -119,7 +119,8 @@
     else if (h && Number.isFinite(h.running)) out.cluster = [h.running ? n0(h.running) + (h.running === 1 ? ' proof on' : ' proofs on') : 'Idle', h.saturated ? 'warning' : ''];
     const asks = Live.state.needs.v && Array.isArray(Live.state.needs.v.rows) ? Live.state.needs.v.rows.filter(r => r && r.room === 'galaxy').length : 0;
     if (asks) out.guild = [asks + (asks === 1 ? ' is waiting' : ' are waiting'), 'warning'];
-    const o = Live.state.orders.v, blocked = o && o.counts ? o.counts.blocked : null;
+    /* Raid with no planet worth a raid is waiting, not stuck. */
+    const o = Live.state.orders.v, blocked = o && Array.isArray(o.orders) ? o.orders.filter(x => x && x.state === 'blocked' && x.blocked_by !== 'targets').length : null;
     if (bad) out.settings = [bad, 'warning'];
     else if (o && o.signing && o.signing.paused) out.settings = [lap() ? 'Paused' : 'Signing paused', 'warning'];
     else if (blocked) out.settings = [blocked + (blocked === 1 ? ' Order stuck' : ' Orders stuck'), 'warning'];
@@ -164,7 +165,7 @@
     col.append(head, main.panel, foot());
     frame.append(col, side());
 
-    window.addEventListener('resize', fitScale);
+    window.addEventListener('resize', fitScale); window.addEventListener('resize', () => { if (P && $('fr-now')) roomFor(); });
     window.addEventListener('sx-pref', () => paintBar());
     new MutationObserver(fitScale).observe(document.documentElement, { attributes: true, attributeFilter: ['data-text'] });
     fitScale();
@@ -258,10 +259,26 @@
     return window.ConsoleMenu.needOrder(rows).map(r => { let q; try { q = read(r); } catch (e) { return null; } q.fight = fights.find(f => f.need === r) || null; return q; }).filter(Boolean);
   }
   const clockWords = f => { const c = Live.clock(f); return c ? (c.over ? 'Any moment' : K.clock(c.left)) : null; };
+  /* An Order that reports a count every scan is one line for the half hour, added up; a count of nothing is not news. */
+  const FOLD_MS = 1800000, COUNT = /^((?:[a-z]+ )?)(\d[\d,]*)( [^\d]+)$/i;
+  function fold(list) {
+    const out = [], open = new Map();
+    for (const x of list) {
+      const parts = String(x.words).replace(/^[·\s]+/, '').split(' · ').map(p => p.match(COUNT));
+      if (x.actor !== 'ORDER' || !x.order || !parts.every(Boolean)) { out.push(x); continue; }
+      let to = open.get(x.order);
+      if (!to || to.from - Number(x.t_ms) > FOLD_MS) open.set(x.order, to = { from: Number(x.t_ms), sums: new Map(), line: null });
+      for (const [, a, n, b] of parts) { const k = a.toLowerCase() + '#' + b, v = Number(n.replace(/,/g, '')); if (v) to.sums.set(k, (to.sums.get(k) || 0) + v); }
+      if (!to.sums.size) continue;
+      if (!to.line) out.push(to.line = Object.assign({}, x));
+      to.line.words = [...to.sums].map(([k, v]) => k.replace('#', n0(v))).join(' · ');
+    }
+    return out;
+  }
   /* The latest lines of the record, newest first, planets by name. */
   function lately(n) {
     const d = Live.state.feed.v, list = d && Array.isArray(d.lines) ? d.lines : [];
-    return list.filter(x => x && String(x.words || '').trim()).sort((a, b) => (Number(b.t_ms) || 0) - (Number(a.t_ms) || 0)).slice(0, n).map(x => {
+    return fold(list.filter(x => x && String(x.words || '').trim()).sort((a, b) => (Number(b.t_ms) || 0) - (Number(a.t_ms) || 0))).slice(0, n).map(x => {
       const t = new Date(Number(x.t_ms) || 0), who = x.actor === 'ORDER' ? x.order || 'Order' : x.actor === 'YOU' ? 'You' : low(x.actor);
       return { id: x.id, who, words: cap(sayIds(K.places.words(plural(x.words).replace(/^[·\s]+/, '')), d.names)), when: Number(x.t_ms) ? String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0') : '', bad: x.actor === 'THEM' || x.severity === 'important' };
     });
@@ -302,7 +319,14 @@
     });
     if (b.raid) { const w = el('span', 'fr-words fr-raid'), t = l(b.raid.title.split(' · ')[0], 'destructive'); t.classList.add('el'); w.append(t); w.title = [b.raid.title, b.raid.reason].filter(Boolean).join(' · '); scr.replaceChildren(time, w, acts[0], words, ...acts.slice(1)); }
     else scr.replaceChildren(...(b.tick ? [time] : []), words, ...acts);
+    roomFor();
     if (had) { const x = P.frame.querySelector('[data-fr="' + had + '"]'); if (x) x.focus({ preventScroll: true }); }
+  }
+  /* A button the bar has no room for goes, last first, rather than be cut in half. Its key still works. */
+  function roomFor() {
+    const scr = $('fr-now'), acts = [...scr.querySelectorAll('.fr-btn')];
+    for (const x of acts) x.hidden = false;
+    for (let i = acts.length - 1; i > 0 && scr.scrollWidth > scr.clientWidth; i--) acts[i].hidden = true;
   }
   function pick(i) {
     const g = groups()[i];
@@ -336,7 +360,7 @@
     /* Command has its own list of needs: beside it the column starts with the fights. */
     $('fr-side-needs').hidden = room === 'command';
     const needs = needList().slice(0, 5), fights = Live.fights().slice(0, 6), late = lately(12);
-    const key = JSON.stringify([needs.map(q => [q.key, q.title, q.reason, q.verb]), fights.map(f => [f.planet, f.state, f.us, f.ore]), late.map(x => x.id), missing('needs'), missing('war', 'needs'), missing('feed')]);
+    const key = JSON.stringify([needs.map(q => [q.key, q.title, q.reason, q.verb]), fights.map(f => [f.planet, f.state, f.us, f.ore]), late.map(x => x.id + x.words), missing('needs'), missing('war', 'needs'), missing('feed')]);
     if (key === sideKey) return;
     sideKey = key;
     const head = (t, n) => { const h = el('div', 'sui-screen-info fr-hd'); h.append(el('span', '', t), K.sp(), el('span', '', n ? n0(n) : '')); return h; };
@@ -394,6 +418,6 @@
     needList, clockWords, lately, face, s, n0, kw, grams, groups, drop, picked: () => (sel === null ? null : groups()[sel]),
     /* A state a group can hold, as the roster filters by it: {label, test}. */
     state: id => (STATES[id] ? { label: STATES[id][0], test: STATES[id][2], known: rows => (id === ':dark' ? rows.some(r => typeof r.dark === 'boolean') : id !== ':ready' || rows.some(r => !!r.day)) } : null),
-    pure: { scaleOf, stateOf },
+    pure: { scaleOf, stateOf, fold, readings },
   };
 })();

@@ -22,7 +22,7 @@
     orders: [() => S.orders(), 60000],
     repl: [() => S.capacity(), 60000],
     power: [() => S.powerOutlook(), 120000],
-    feed: [() => S.recentActivity(16), 60000],
+    feed: [() => S.recentActivity(60), 60000],
     raids: [() => S.raids(), 300000],
   };
   /* The app's event → what it changes. */
@@ -254,7 +254,7 @@
     /* Events come in bursts: one read a quarter of a second after the first. */
     const due = new Map();
     for (const [name, what] of Object.entries(EVENTS)) Promise.resolve(ev.listen(name, () => {
-      for (const w of what) if (!due.has(w)) due.set(w, setTimeout(() => { due.delete(w); if (!document.hidden) poke(w); }, w === 'feed' ? 1500 : 250));
+      for (const w of what) if (!due.has(w)) due.set(w, setTimeout(() => { due.delete(w); if (!document.hidden || w === 'needs') poke(w); }, w === 'feed' ? 1500 : 250));
     })).catch(() => { /* the timers still read */ });
     Promise.resolve(ev.listen('replication', e => {
       if (!e || !e.payload || typeof e.payload !== 'object') return;

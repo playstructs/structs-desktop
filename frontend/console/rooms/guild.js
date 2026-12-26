@@ -218,7 +218,7 @@
       if (v === 'settings') return R.rest[1] === 'grants' ? j('rights', g) : j('run', g || 'mine', R.rest[1] || 'identity');
       return g ? { guild: g } : 'rivalry';
     }
-    if (R.sub === 'access') return v === 'player' ? { player: R.rest[1], gid: g } : j('rights', g);
+    if (R.sub === 'access') return v === 'player' ? { player: R.rest[1], gid: g } : j('rights', g, ['stations', 'names'].includes(v) ? v : '');
     if (R.sub === 'token') return j('bank', g, { send: 'send', bank: 'redeem', buy: 'buy' }[v]);
     if (R.sub === 'inbox') return v === 'code' ? 'join/code' : j('join', g);
     if (R.sub === 'members') return j('members', g, ...R.rest);

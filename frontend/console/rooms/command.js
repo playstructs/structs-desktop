@@ -66,6 +66,8 @@
     const c = chunk('', true); c.append(line, day);
     const root = el('div', 'cm'); root.append(panel('cm-top', a, b), panel('cm-low', c));
     ctx.host.append(root);
+    /* Sector Blitz is on the map only while one runs. */
+    window.ConsoleServices.contest().then(r => { if (!ctx.alive() || !r || !r.running) return; const x = K.btn('SECTOR BLITZ', 'secondary', () => window.Shell.go('#lab/stats/contest')); x.classList.add('fr-btn', 'cm-blitz'); field.append(x); }, () => null);
 
     /* ── The map ── */
     let dots = [], layer = null, picked = F.picked() ? new Set(F.picked().rows.map(r => r.player_id)) : null, over = null, placed = [], alone = false, mapKey = '', cardKey = '';

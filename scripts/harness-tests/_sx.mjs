@@ -31,7 +31,7 @@ export async function bootWindow({ hash = '#comms', search = '', fixtures = ['me
 const at = f => 'frontend/console/rooms/' + f + '.js', FRAME = ['frontend/sref.js', 'frontend/battle-art.js'].concat(['live', 'paint', 'frame'].map(at));
 // 'war' brings the frame, Command, Since You Left, War and the two-panel player and planet pages.
 const WAR = ['field', 'odds', 'command', 'away', 'war', 'page'].map(at), ARMADA = ['armada', 'orders', 'behaviours', 'kept'].map(at), WORK = ['cluster', 'work'].map(at),
-  ENERGY = ['energy', 'capacity', 'stations', 'market', 'energy-pages'].map(at),
+  ENERGY = ['energy', 'capacity', 'stations', 'spare', 'market', 'energy-pages'].map(at),
   // Guild and You stand on Energy's parts (its figures, its page frame), so 'guild' and 'assets' bring those when 'energy' is not asked for.
   GUILD = ['guild-acts', 'guild-kept', 'guild', 'guild-page', 'members', 'rights', 'bank', 'run', 'depot'].map(at), YOU = ['you-acts', 'you'].map(at),
   // System stands on Energy's and Guild's parts too.

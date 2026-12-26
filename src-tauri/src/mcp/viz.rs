@@ -246,7 +246,7 @@ impl Scope {
     }
     /// The owners the record may be narrowed to (the owner index), or
     /// `None` to read every owner.
-    fn owner_filter(&self, ctx: &Ctx) -> Option<Vec<String>> {
+    pub fn owner_filter(&self, ctx: &Ctx) -> Option<Vec<String>> {
         match self {
             Scope::Me => Some(ctx.primary.iter().cloned().collect()),
             Scope::Armada => Some(ctx.team.iter().cloned().collect()),

@@ -86,6 +86,8 @@
   /* Everything a behaviour can do is all its Orders; only one that raids is a warfighter for it. */
   const WORD = { own: 'Your own mix', warfighter: 'All Orders', economy: 'Economy', turtle: 'Turtle', hold: 'Held' };
   /* Why an Order is stuck, without its own name in front. */
+  /* Raid with nothing worth raiding is waiting for work; it is not stuck. */
+  const idle = o => o.state === 'blocked' && o.blocked_by === 'targets';
   const stuck = o => low(String(window.ConsoleArmada.blockedWords(o)).replace(/^[^·]*· /, ''));
   const setWord = m => { const k = [...m.keys()]; return !k.length ? 'Nobody' : k.length > 1 ? 'Mixed' : WORD[k[0]]; };
 
@@ -210,7 +212,7 @@
         else if (o && o.hold) { words = 'Held'; tone = 'warning'; }
         else if (o && o.state === 'holding') words = 'Off';
         else if (!rows.length) { words = !Live.rows() ? 'Not read' : all() ? 'On' : 'Nobody'; tone = all() ? 'accent' : 'hint'; }
-        else if (on && o && o.state === 'blocked') { words = stuck(o); tone = 'warning'; }
+        else if (on && o && o.state === 'blocked') { words = stuck(o); tone = idle(o) ? 'hint' : 'warning'; }
         else if (on === rows.length && on) { words = 'On'; tone = 'accent'; } else words = on ? n0(on) + ' of ' + n0(rows.length) : 'Off';
         const ask = T.asked && T.asked.key === 'key-' + id, busy = T.busy === 'key-' + id, shut = !st || (per && (!able.length || !A.data.players.v)) || (!per && !all()) || (T.busy && !busy);
         const row = el('div', 'od-row'), k = door('od-kb', NAME[id] + ', ' + words + (shut ? '' : ', press to turn ' + (per ? (on && on === able.length ? 'off' : 'on') : on ? 'off' : 'on')), () => press(id, rows));
@@ -310,7 +312,7 @@
       const hd = el('div', 'od-sum'), w = el('span', 'od-mix'), bar = el('span', 'fr-bar'), i = el('b'); w.append(figure(el('span', 'fr-n'), lim.size ? n0(used) : '—'), small(cap ? 'of ' + n0(cap) + ' signed an hour' : 'signed in 1 h', 'hint')); hd.append(w); if (cap) { i.style.width = Math.min(100, used / cap * 100) + '%'; bar.append(i); hd.append(bar); }
       list.replaceChildren(hd, ...ALL.map(o => {
         const x = A.order(o), run = A.running(o), l = lim.get(o), r = door('od-o' + (o === id ? ' wr-on' : ''), NAME[o] + ' settings', () => window.Shell.go('#armada/settings/' + o)); if (o === id) r.setAttribute('aria-current', 'page');
-        const [t, tone] = !x ? ['—', 'hint'] : x.hold ? ['Held', 'warning'] : !run ? ['Off', 'hint'] : x.state === 'blocked' ? ['Blocked', 'warning'] : [l ? n0(num(l.used) || 0) + (l.limit === null ? '' : ' of ' + n0(l.limit)) : 'On', 'hint'], left = kept.has(o) && o !== id;
+        const [t, tone] = !x ? ['—', 'hint'] : x.hold ? ['Held', 'warning'] : !run ? ['Off', 'hint'] : idle(x) ? ['No target', 'hint'] : x.state === 'blocked' ? ['Blocked', 'warning'] : [l ? n0(num(l.used) || 0) + (l.limit === null ? '' : ' of ' + n0(l.limit)) : 'On', 'hint'], left = kept.has(o) && o !== id;
         r.append(K.ic(ICON[o], 'md', run ? (WAR.includes(o) ? 'destructive' : 'accent') : 'hint'), K.L(K.up(NAME[o]), run ? '' : 'hint'), K.sp(), left ? small('Unsaved', 'accent') : small(t, tone)); r.children[1].classList.add('el'); return r;
       }));
     }
@@ -320,7 +322,7 @@
       const k = JSON.stringify([o && [o.state, !!o.hold, o.blocked_by, o.blocked_detail, o.waits], on.length, rows.length, h, x, T.busy, T.asked, T.told, T.last && T.last.at, A.data.hours.err, !!A.data.hours.v, Live.state.orders.err]); if (k === sig.top) return; sig.top = k;
       const hd = el('div', 'od-hd'), w = el('span', 'fr-words'), nm = el('span', 'cm-mid el', K.up(NAME[id]));
       const words = !o ? (Live.state.orders.err ? 'Not read' : 'Reading') : o.hold ? 'Held by ' + low(o.hold.by || 'you') + (o.hold.at_ms ? ' ' + K.ago(o.hold.at_ms).toLowerCase() + ' ago' : '') : !run ? 'Off' : o.state === 'blocked' ? stuck(o) : per ? 'On for ' + n0(on.length) + ' of ' + n0(rows.length) : 'On for the whole account';
-      const sub = face(words, o && (o.hold || o.state === 'blocked') ? 'warning' : 'hint'); sub.classList.add('el'); sub.title = words; w.append(nm, sub); hd.append(keyImage(id, run ? (per && rows.length ? on.length / rows.length : 1) : 0, run), w, K.sp());
+      const sub = face(words, o && (o.hold || (o.state === 'blocked' && !idle(o))) ? 'warning' : 'hint'); sub.classList.add('el'); sub.title = words; w.append(nm, sub); hd.append(keyImage(id, run ? (per && rows.length ? on.length / rows.length : 1) : 0, run), w, K.sp());
       if (T.told) { const y = face(T.told, 'destructive'); y.classList.add('el'); y.title = T.told; hd.append(y); }
       if (WHERE[id]) hd.append(button('OPEN CLUSTER', 'secondary', () => window.Shell.go(WHERE[id])));
       const ask = T.asked && T.asked.key === 'switch', turn = () => change('switch', run ? cost(rows, (q, r) => q !== id && A.under(q, r)) : '', async () => { if (run) { await S.holdOrders([id]); return held({ words: 'Held', ids: [id] }); } await turnOn(id); return { words: 'On' }; }, () => { sig.top = ''; paint(); });
