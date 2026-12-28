@@ -65,6 +65,26 @@ mod imp {
     use objc2::runtime::AnyObject;
     use objc2_foundation::NSNumber;
 
+    /// The process a WKWebView's page runs in: 0 when it has none, which after a
+    /// page has loaded means it died. `None` if this macOS cannot say.
+    ///
+    /// `_webProcessIdentifier` is private, so it is asked for only where the
+    /// view answers to it.
+    ///
+    /// SAFETY: `webview_ptr` must be null or a live WKWebView, on the main thread.
+    pub unsafe fn web_process_id(webview_ptr: *mut std::ffi::c_void) -> Option<i32> {
+        if webview_ptr.is_null() {
+            return None;
+        }
+        let webview: *mut AnyObject = webview_ptr.cast();
+        let known: bool = msg_send![webview, respondsToSelector: objc2::sel!(_webProcessIdentifier)];
+        if !known {
+            return None;
+        }
+        let pid: i32 = msg_send![webview, _webProcessIdentifier];
+        Some(pid)
+    }
+
     /// Disable WKWebView's hidden-page DOM-timer throttling.
     ///
     /// When the window is occluded/minimized, `document.visibilityState`
@@ -125,5 +145,7 @@ mod imp {
     pub unsafe fn disable_hidden_page_throttling(_webview_ptr: *mut std::ffi::c_void) {}
 }
 
+#[cfg(target_os = "macos")]
+pub use imp::web_process_id;
 #[allow(unused_imports)]
 pub use imp::{begin_keepalive, disable_hidden_page_throttling, ActivityToken};

@@ -971,6 +971,9 @@ try {{
             // interrupts a live session).
             updater::check_and_stage_on_startup(app.handle().clone());
 
+            // A window whose page process died comes back by itself.
+            mcp::window_rescue::start(app.handle().clone());
+
             // Rust-driven sync tick. The JS-side setTimeout loop can stall
             // under WKWebView occlusion even with App Nap suppressed, so we
             // also emit a tick from Rust at the same cadence. The frontend's

@@ -35,7 +35,7 @@
   const say = hash => { try { history.replaceState(history.state, '', hash); } catch (e) { /* the pick still stands */ } };
 
   /* ── Targets ───────────────────────────────────────────────────────────────────────────────────────────────── */
-  const LOOK_MS = 300000, FIRST = 60;
+  const LOOK_MS = 300000, FIRST = 60, WEIGH = 150;
   const HITS = new Map();
   const T = { rows: null, by: new Map(), counts: {}, at: 0, err: null, order: [], ranked: false, filter: 'all', sort: 'best', off: 0, sel: null, own: false, pick: null, best: 3, going: new Map(), sent: new Map(), looking: false, turn: 0 };
   const FILTERS = [['all', 'ALL', () => true], ['open', 'OPEN', r => r.window && r.window.open], ['rivals', 'RIVALS', r => r.standing === 'rival'], ['picked', 'ORDER', r => r.gate && r.gate.picked]];
@@ -68,7 +68,7 @@
   const oreOf = r => { const o = Odds.of(r.planet), v = o && o.side ? num(o.side.stored_ore) : null; return v === null ? num(r.stored_ore) : v; };
   function ranking() {
     const f = FILTERS.find(x => x[0] === T.filter)[2], rows = (T.rows || []).filter(r => f(r) && enoughOre(r)), best = r => top(r.planet), k = {
-      best: r => { if (T.going.has(r.planet) || T.sent.has(r.planet) || there(r.planet)) return -2; if (taken(r.planet)) return -1.5; const b = best(r); if (b && b.odds < Odds.FLOOR) return -1.2 + .1 * b.odds; const w = Odds.worth(oreOf(r), b); return w === null ? -1 / (1 + (oreOf(r) || 0)) : w; },
+      best: r => { if (T.going.has(r.planet) || T.sent.has(r.planet) || there(r.planet)) return -2; if (taken(r.planet)) return -1.5; const b = best(r), o = Odds.of(r.planet); if (b && b.odds < Odds.FLOOR) return -1.2 + .1 * b.odds; if (!b && o && !o.busy) return -1.1; const w = Odds.worth(oreOf(r), b); return w === null ? -1 / (1 + (oreOf(r) || 0)) : w; },
       ore: r => oreOf(r) || 0, odds: r => (best(r) ? best(r).odds : -1), time: r => (best(r) && best(r).secs !== null ? -best(r).secs : -1e9) }[T.sort];
     return rows.map(r => [k(r), r]).sort((a, b) => b[0] - a[0] || (oreOf(b[1]) || 0) - (oreOf(a[1]) || 0) || (a[1].planet < b[1].planet ? -1 : 1)).map(x => x[1].planet);
   }
@@ -332,14 +332,17 @@
     }
     function odds() {
       if (!ctx.alive()) return;
-      /* Until the first page is weighed the likely raids rise and the unlikely sink as each answer comes, unless the
-         pointer or the keys are on the list. After that the order stands. */
-      if (!T.ranked && T.rows) {
-        const f = T.rows.slice(0, 30), done = f.length > 0 && f.every(r => { const o = Odds.of(r.planet); return o && !o.busy; }), weak = p => { const b = top(p); return !!b && b.odds < Odds.FLOOR; };
+      /* Until the page on show is weighed the likely raids rise and the unlikely sink as each answer comes, unless the
+         pointer or the keys are on the list. After that the order stands. Where the richest are all unlikely, what rises
+         in their place is not weighed yet: it is asked for too, up to WEIGH planets. */
+      if (!T.ranked && T.rows && T.rows.length) {
+        const known = p => { const o = Odds.of(p); return !!o && !o.busy; }, next = ranking().slice(0, fits()), n = T.rows.reduce((k, r) => k + (known(r.planet) ? 1 : 0), 0);
+        const done = T.rows.slice(0, 30).every(r => known(r.planet)) && (next.every(known) || n >= WEIGH), weak = p => { const b = top(p); return !!b && b.odds < Odds.FLOOR; };
         if (done || !(body.matches(':hover') || body.contains(document.activeElement))) {
           const own_ = !T.own && !PLANET.test(ctx.rest[0] || ''); settle(true); if (done) { T.ranked = true; T.off = 0; }
           if (own_ && T.order.length && (done || !T.sel || weak(T.sel))) T.sel = T.order[0];
         }
+        if (!done && next.some(p => !Odds.of(p))) Odds.want(next);
       }
       soon();
     }

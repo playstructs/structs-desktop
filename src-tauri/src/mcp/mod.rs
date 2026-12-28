@@ -116,6 +116,7 @@ pub mod tx_queue;
 pub mod tx_retry;
 pub mod txq_bridge;
 pub mod watchdog;
+pub mod window_rescue;
 pub mod web_board;
 pub mod web_spectator;
 pub mod ui_bridge;

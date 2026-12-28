@@ -291,6 +291,13 @@ pub fn loop_name_of(component_or_context: &str) -> Option<&'static str> {
     LOOP_NAMES.iter().find(|n| **n == head).copied()
 }
 
+/// The main window was reloaded because its page had died (`window_rescue`): the
+/// signer link starts over with it, and its own reload waits out its cooldown.
+pub fn note_page_reloaded() {
+    LAST_BRIDGE_RELOAD_MS.store(now_millis() as u64, Ordering::Relaxed);
+    crate::mcp::vplayer_bridge::note_remediated();
+}
+
 pub fn note_sync_ran() {
     LazyLock::force(&APP_START_MS);
     SYNC_LAST_RUN_MS.store(now_millis() as u64, Ordering::Relaxed);
@@ -358,7 +365,7 @@ pub fn fix_words(key: &str) -> Option<String> {
 
 /// Damage control's line on the attributed feed (the Faults lane) — the
 /// watchdog's only voice there.
-fn feed_line(sev: Sev, words: &str) {
+pub(crate) fn feed_line(sev: Sev, words: &str) {
     if cfg!(test) || words.is_empty() {
         return;
     }

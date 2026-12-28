@@ -88,6 +88,22 @@ const last = (w, c) => calls(w, c).at(-1), rows = w => $$(w, '.wr-rows .wr-row')
   w.close();
 }
 
+/* ── The richest are all unlikely: what rises in their place is weighed before the order stands ── */
+{
+  const many = Array.from({ length: 60 }, (_, i) => ({ planet: '2-' + (90001 + i), player: '1-' + (90001 + i), name: 'Tern ' + i, stored_ore: 100 - i, shield: 275 }));
+  const w = await at('#war/targets', 24, 'quiet', { mcp_war_targets: () => ({ rows: many, total: 60, counts: { raidable: 60, window_open: 0, rivals: 0, picked: 0 }, scanned_at_ms: Date.now() - 9e5 }), mcp_war_look: () => ({}) });
+  await settle(w, 300);
+  const O = w.ConsoleOdds, tell = new Set(), asked = new Set(many.slice(0, 30).map(r => r.planet)), odds = p => (Number(p.slice(2)) === 90046 ? .92 : .05);
+  O.of = p => (asked.has(p) ? { at: Date.now(), side: { planet_id: p, stored_ore: 100 - (Number(p.slice(2)) - 90001), structs: [] }, all: [{ i: 0, p: odds(p), odds: odds(p), lost: [0, 2], secs: 120 }] } : null);
+  O.want = l => { const news = l.filter(p => /^2-9\d{4}$/.test(p) && !asked.has(p)).slice(0, 8); news.forEach(p => asked.add(p)); if (news.length) setTimeout(() => tell.forEach(f => f()), 5); return Promise.resolve(); };
+  O.watch = f => { tell.add(f); return () => tell.delete(f); };
+  w.location.hash = '#command'; await settle(w, 300); w.location.hash = '#war/targets'; await settle(w, 300);
+  btn(w, 'LOOK AGAIN').click(); await settle(w, 900);
+  check('a likely raid below the thirty richest comes first once they prove unlikely', rows(w)[0].dataset.planet === '2-90046', rows(w).map(x => x.dataset.planet).join(' '));
+  check('no raid nobody has weighed is left on the page', rows(w).every(x => asked.has(x.dataset.planet)), rows(w).filter(x => !asked.has(x.dataset.planet)).length);
+  w.close();
+}
+
 /* ── Every state ── */
 {
   let w = await at('#war/targets', 24, 'failed');
