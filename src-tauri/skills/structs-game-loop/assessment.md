@@ -19,7 +19,7 @@ after a loss. Reads only; nothing here changes state.
 **POWER**
 - Online rule: load + structs draw must fit within capacity + substation share.
 - Red: offline, or the next planned build would push the player offline.
-- Yellow: margin under about 20% (the old market rule of thumb for renting).
+- Yellow: margin under about 20% (a planning threshold).
 - Check `structs_intel {query:"power_forecast", args:{struct_type:"<name>", count:1}}`
   before any build.
 
@@ -53,4 +53,4 @@ after a loss. Reads only; nothing here changes state.
 ## Conclude
 
 One line overall, then the top 3 actions in priority order, each with the
-exact tool call. Act on the first one.
+proposed next check. Leave the choice to the player.

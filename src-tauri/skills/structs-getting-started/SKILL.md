@@ -1,38 +1,44 @@
 ---
 name: structs-getting-started
-description: "First session for a brand-new Structs player: explore, build an extractor and refinery, mine, refine, and stay safe, with the agent acting as the tutorial. Load when the player is new, owns no planet yet, or asks how to start."
+description: "Teach a first turn or resume a returning player safely. Check identity, authority and pending work before exploring, building, mining or refining."
 chain: v0.24.0
 ---
 
-# First session: the agent is the tutorial
+# Start together
 
-The player is new. Teach by playing the session with them. Before each step,
-explain the concept in one or two plain sentences, then act. Keep every step
-short. Tell the player what a transaction does before sending it, and never
-send more than one transaction without saying what it does.
+Ask which decisions the player wants to make and who signs. Default to
+read-only coaching. Follow `structs-game-loop` for the mandate. `ask_first`
+requires approval for each write and signature, even the first explore or build.
+A preview is never permission. Explain one step at a time, then pause for
+a human move or verify the approved action before continuing.
 
-The upkeep steps (explore, build, mine, refine) are the agent's to take:
-explain, then act.
+## 1. Resume first
 
-## 1. Who am I
+Read `structs_intel {query:"whoami"}`, `structs_dashboard`, active Orders
+(`structs_policy {command:"orders", config:{action:"status"}}`), running proofs
+(`structs_hash {command:"list"}`) and recent `structs_events {category:"tx_settled"}`.
+Match the chain, player ID, address and signer to the human's intent. Check
+their latest moves, planet, rigs, daily slots, attempts and pending receipts.
 
-Call `structs_intel {query:"whoami"}`.
+- Missing or conflicting identity? Stop. Have the player check the active
+  account, sign-in and guild. A failed read cannot establish a new account.
+  Only create a player with consent for that account and its public record.
+- Existing planet? Continue at step 3. Resume work on the same attempt,
+  including a Refinery near payout. An empty deposit still belongs to a
+  planet. Replacement destroys its structures and progress.
+- Confirmed new player with no planet and no explore pending? Continue below.
 
-- No player yet: tell the player to sign in to the Structs window and pick a
-  guild. Nothing can be played until the app is signed in. The guild fronts the
-  join fee, so the player needs no funds.
-- A player exists: go on. If `structs_dashboard` already shows a planet and
-  structs, skip to step 3 and orient instead of starting over.
+Before mining, inspect `structs_policy {command:"list"}` as well as
+Harvest. The separate `auto_refine` policy defaults on and can activate
+a Refinery and submit a step after the primary mines, even with Harvest off.
+If the human keeps signatures, pause here until they approve disabling it.
+Verify both settings and any pending tasks.
 
 ## 2. First explore
 
-A fresh player owns nothing: no planet, no fleet, no Command Ship. The first
-explore creates all three.
-
-`structs_action {action:"explore"}`
-
-Explain: this spawns the home planet, the fleet and the Command Ship. Exploring
-later moves the player to a fresh planet (see step 7).
+`structs_action {action:"explore"}` creates the home planet, fleet and
+Command Ship. Confirm all three on chain. If the result is uncertain, reconcile
+the receipt and current player before trying again.
 
 ## 3. Look around
 
@@ -42,7 +48,7 @@ Call `structs_dashboard` and walk the player through what they own. Explain:
   a bank asset and can never be sent to anyone.
 - **Alpha**: refined from ore (one ore refines into 1 g of Alpha =
   1,000,000 ualpha). Alpha is safe from raids and powers everything.
-- **Charge**: builds up about 1 per block (a block is about 1.5 seconds).
+- **Charge** is `max(0, height − lastAction)`. A charged action resets it.
   Actions spend it, and a player can take one charged action per block. The HUD
   battery shows 5 chunks: charge 1, 2, 3, then 4 to 5, then 6 or more.
 - **Power**: the player is online while their structs' draw fits within their
@@ -51,37 +57,47 @@ Call `structs_dashboard` and walk the player through what they own. Explain:
 
 ## 4. Build the economy
 
-Call `structs_intel {query:"what_can_i_build"}` for free slots, then build an
-Ore Extractor and an Ore Refinery:
+Read `structs_intel {query:"what_can_i_build"}` and
+`structs_intel {query:"power_forecast", args:{struct_type:"Ore Extractor", count:1}}`.
+Check occupied slots and builds in progress. A built, idle rig may have no
+active job. Skip what exists. Protect the home Command Ship. With 75 W
+already drawn and 500 W per active rig, **575 W** supports one rig at a time
+and **1,075 W** supports both. Include other loads before promising either.
+
+Build the missing Ore Extractor first when starting without stored ore.
+For stored ore, prioritize a missing Ore Refinery. Confirm power, free slot
+and the player's choice before committing it.
 
 `structs_action {action:"build", args:{struct_type:"Ore Extractor", ambit:"<ambit>", slot:<n>}}`
-then the same with `struct_type:"Ore Refinery"`.
-
-Explain: a build starts with a transaction and finishes with a proof of work.
-The app grinds the proof automatically. With a client that supports MCP Tasks
-the build returns a task whose status shows progress, difficulty and ETA;
-otherwise `structs_hash {command:"list"}` shows progress and ETAs.
-
-Before building, check power: `structs_intel {query:"power_forecast", args:{struct_type:"Ore Extractor", count:1}}`.
+starts a build and proof. Use `"Ore Refinery"` for the other building.
+Get authority for the eventual signed completion before starting. Track
+the MCP task or `structs_hash {command:"list"}`, then verify the built rig.
 
 ## 5. Mine, then refine
 
-Mining and refining go one step a day (the day turns at 00:00 UTC). Three mine
-steps on consecutive days bring up 1 ore; six refine steps on consecutive days
-turn 1 ore into 1 g of Alpha. **Missing a day starts the run over**, so set the
-expectation now: the first Alpha is more than a week away.
+Earn one step of each kind per player per UTC day. Three consecutive mining
+days produce 1 ore. Six consecutive refining days produce 1 g of Alpha in
+the vault. A missed day breaks that run. Starting empty, the third mining
+day can also be the first refining day. The earliest first payout is day 8.
 
-A step is two acts: switch the rig on (2 charge), then prove it from the next
-block on. The rig switches itself off until tomorrow. If `mine` says the step is
-not open yet, send it again a block later:
+1. Recheck today's slot and input. If credited, stop. Resume a live attempt
+   without activating again. Each new activation costs 2 charge and holds
+   500 W. Use `structs_action {action:"activate", args:{struct_id:"<rig id>"}}`
+   only after checking power and the signing mandate.
+2. Verify activation on chain. From the next block, check the same attempt,
+   challenge, eligibility and time left before 00:00 UTC.
+   `structs_action {action:"mine", args:{struct_id:"<extractor id>"}}`
+   or `refine` starts work that can sign. Approval must cover the completion.
+   The player can keep signatures by having you coach instead.
+3. Confirm the committed result, credited step, any payout and released
+   power before switching on the other rig. With 575 W, mine first on day 3,
+   verify the stored ore and switch to refining. Prefer a run near payout
+   when time is short. While a visitor blocks submission, protect the active
+   attempt and check again when clear. See `structs-proof-of-work`.
 
-`structs_action {action:"activate", args:{struct_id:"<extractor id>"}}`
-`structs_action {action:"mine", args:{struct_id:"<extractor id>"}}`
-
-A newly built extractor or refinery is off until its first step. For hands-off
-mining and refining, the harvest loop (`structs-fleet-ops`) takes both steps
-every day while the app is open. It works for virtual players only unless told:
-`structs_players {command:"harvest", args:{enabled:true, include_primary:true}}`.
+Recurring Harvest is a separate decision. Check which Replicants it covers,
+whether it includes the primary and whether it can replace planets before
+proposing it. A single day's approval covers no recurring Orders.
 
 ## 6. Stay safe
 
@@ -90,28 +106,27 @@ Explain in one paragraph:
 - A raid seizes **all** stored ore. Refined Alpha cannot be seized, but each ore
   takes six daily steps to refine, so some ore is always exposed. Never miss a
   refine day, and do not mine far ahead of the refinery.
-- A planet can be raided only when its owner's Command Ship is not online and
-  on station: destroyed, switched off, browned out by low power, or away with
-  the fleet. Keep the fleet home and the power margin healthy.
+- A visiting fleet can start a raid. A successful proof needs exposure.
+  Keep the Command Ship online and at home. Watch for a siege, low power
+  and sorties that leave home unprotected.
 - Defence assignments (`defend`) put fleet structs in front of the Command Ship
-  and other structs. Since v0.21 only fleet structs can defend; planetary
+  and other structs. Only fleet structs can defend; planetary
   structs never do.
 - **Protect my own planet and fleet** is on by default: when the home planet
   is raided, the defence loops guard the Command Ship and bring the fleet
   home. The player can turn it off in System › Settings.
 
-Check `structs_policy {command:"list"}` and confirm `power_alert` and
-`combat_alert` are on. If not, set them:
-`structs_policy {command:"set", policy:"power_alert", enabled:true}`.
+Read `structs_policy {command:"list"}`. Explain any gaps in power and combat
+alerts. Ask before changing settings.
 
 ## 7. When the planet runs dry
 
-A planet's ore is finite (a fresh one typically holds 5, at least 15 days of
-mining), and it can only be left once it is mined out. Then explore: stored ore,
-Alpha and the fleet come along, but every planetary struct on the old planet
-(extractor, refinery, shields) is destroyed, and with the refinery any refine run
-in progress. So explore right after a refine run pays out, and rebuild at once:
-the refinery's proof takes about 9 minutes to open, so no day need be missed.
+Replacement exploration requires an online player, a depleted planet and
+the fleet home. Stored ore, Alpha and fleet travel with you. Every planetary
+struct, generator fuel investment and unfinished refine run is lost. Show
+that inventory, the next payout and the rebuild plan. Wait for explicit
+approval. Consider finishing the run and checking the remaining UTC window
+before moving.
 
 ## 8. What's next
 
@@ -122,20 +137,17 @@ the refinery's proof takes about 9 minutes to open, so no day need be missed.
   proof) and **System** (Health, Signing, Settings). `structs_board` reads the status
   verdict and Needs you (grouped as Now, Industry, Military, Guilds & Galaxy and System); `structs_system {command:"status"}` is the full
   health view.
-- Suggest ONE doctrine preset as training wheels:
-  `structs_doctrine {command:"set", preset:"economy"}` (mine, refine, infuse
-  flywheel; combat notify-only; with no virtual players it harvests for the
-  player's own). The others are `turtle` (maximum defence),
-  `balanced`, and `warfighter` (turtle plus both combat loops, armed but
-  advising).
+- Let the player choose a next goal. A doctrine preset can enable several
+  Orders together. For example, `economy` can harvest, sweep Alpha to the
+  primary and stake it. Discuss each effect separately.
 - Point to the next skills: `structs-game-loop` for regular play,
   `structs-energy-economy` for growing power, `structs-combat-doctrine` before
   any fight.
 
 ## If something fails
 
-- "player is offline due to power": deactivate a struct or infuse Alpha; an
-  offline player can still do both. See `structs-energy-economy`.
+- Offline? Protect active runs and defence. Compare safe load reductions
+  before proposing any spend. See `structs-energy-economy`.
 - A raid refused with "isn't raidable": that is about a target, not the new
   player. New players should not raid in the first session.
 - Anything stuck: `structs_system {command:"status"}` first, then

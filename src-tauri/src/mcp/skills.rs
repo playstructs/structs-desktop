@@ -242,6 +242,98 @@ mod tests {
     }
 
     #[test]
+    fn each_standalone_skill_preserves_signing_and_human_control() {
+        for (rel, _) in skill_mds() {
+            let name = rel.trim_end_matches("/SKILL.md");
+            let words = body(name).unwrap().split_whitespace().collect::<Vec<_>>().join(" ");
+            for required in ["ask_first", "write", "signature", "preview is never permission"] {
+                assert!(words.contains(required), "{name} leaves out {required}");
+            }
+            for forbidden in ["Never stall mid-fight", "Do not ask the player", "explain, then act", "never stand down"] {
+                assert!(!words.contains(forbidden), "{name} overrides the player with {forbidden}");
+            }
+        }
+        for name in ["structs-game-loop", "structs-getting-started", "structs-proof-of-work", "structs-fleet-ops"] {
+            let words = body(name).unwrap().split_whitespace().collect::<Vec<_>>().join(" ");
+            for check in ["structs_policy {command:\"list\"}", "auto_refine", "defaults on", "Harvest", "primary"] {
+                assert!(words.contains(check), "{name}: human-only signing must check {check}");
+            }
+        }
+        let handoff = body("structs-game-loop").unwrap();
+        for word in ["Teacher", "Co-pilot", "Quartermaster", "Commander", "no signing authority", "pending", "stop"] {
+            assert!(handoff.contains(word), "missing collaboration guidance: {word}");
+        }
+        let first = body("structs-getting-started").unwrap();
+        let explore = first.find("action:\"explore\"").unwrap();
+        for check in ["whoami", "tx_settled", "structs_hash", "Existing planet?", "pending"] {
+            assert!(first[..explore].contains(check), "check {check} before exploring");
+        }
+    }
+
+    #[test]
+    fn replicant_guidance_matches_player_and_account_wide_order_scopes() {
+        use crate::mcp::{order_book, order_players};
+        let fleet = body("structs-fleet-ops").unwrap();
+        let controls = fleet.split_once("support per-player exclusions").unwrap().1.split_once(". A per-player").unwrap().0;
+        let names: Vec<_> = controls.split('`').skip(1).step_by(2).collect();
+        assert_eq!(names, order_players::PER_PLAYER);
+        // A player's Hold and global Stand down leave different Orders running.
+        let uncovered: Vec<_> = names.into_iter().filter(|id| !order_players::HOLD_SET.contains(id)).collect();
+        assert_eq!(uncovered, ["defend", "response", "rebuild_losses"]);
+        assert!(order_book::stand_down_ids().contains(&"defend"));
+        assert!(!order_book::stand_down_ids().contains(&"harvest"));
+        let plain = fleet.split_whitespace().collect::<Vec<_>>().join(" ");
+        for word in [
+            "Watcher",
+            "Producer",
+            "leaves Defend, Response and Rebuild losses",
+            "writes immediately",
+            "auto_explore:false",
+            "account-wide scope",
+            "PermAll",
+            "raid abort",
+            "Pause signer",
+            "MCP tasks",
+        ] {
+            assert!(plain.contains(word), "missing Replicant scope: {word}");
+        }
+    }
+
+    #[test]
+    fn proof_guidance_tracks_the_live_algorithms_and_default_windows() {
+        use crate::hasher::work;
+        let first = body("structs-getting-started").unwrap();
+        let payout_day = work::DEFAULT_MINE_STEPS + work::DEFAULT_REFINE_STEPS - 1;
+        assert!(first.contains(&format!("day {payout_day}.")));
+        let raid = body("structs-raid-ops").unwrap();
+        let ship_age = work::age_for_bits(160, work::OPENING_BITS).unwrap();
+        assert!(raid.contains(&format!("{ship_age} blocks")));
+        for shield in [25, 125, 225, 325] {
+            let age = work::age_for_bits(work::raid_range(shield), work::OPENING_BITS).unwrap();
+            assert!(raid.contains(&format!("{age} at {shield}")) || raid.contains(&format!("{age} at shield {shield}")));
+        }
+        let proof = body("structs-proof-of-work").unwrap();
+        for word in ["--proof-only", "6291456", "PermPlay", "PermTokenInfuse", "Recurring work", "same attempt", "deadline"] {
+            assert!(proof.contains(word), "missing production safeguard: {word}");
+        }
+    }
+
+    #[test]
+    fn guild_rental_example_counts_the_depot_and_buys_whole_bundles() {
+        use crate::mcp::guild_power::usable_station_mw;
+        let path = "structs-energy-economy/power-model.md";
+        let example = SKILL_FILES.iter().find(|(rel, _)| *rel == path).unwrap().1.replace(',', "");
+        let per_connection = |bundles: u128| usable_station_mw(24_000_000 + bundles * 1_000_000, 0) / 21;
+        let bundles = (0u128..=2).find(|n| per_connection(*n) >= 1_075_000).unwrap();
+        assert_eq!(bundles, 2);
+        for n in 0..=bundles {
+            assert!(example.contains(&format!("{} mW", per_connection(n))));
+        }
+        assert!(example.contains(&format!("{} ualpha upfront", bundles * 50_000)));
+        assert!(example.contains("11 ualpha"));
+    }
+
+    #[test]
     fn frontmatter_is_stripped_for_prompt_bodies() {
         let t = "---\nname: x\ndescription: y\n---\n\n# Body\ntext";
         assert_eq!(strip_frontmatter(t), "# Body\ntext");

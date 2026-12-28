@@ -1,6 +1,6 @@
 # How a shot resolves
 
-Measured on the live chain. Read alongside [SKILL.md](SKILL.md).
+Read alongside [SKILL.md](SKILL.md).
 
 ## Order of events in one attack
 
@@ -13,7 +13,7 @@ Measured on the live chain. Read alongside [SKILL.md](SKILL.md).
    ignores it).
 4. The target counters **last**, and not at all if it was killed.
 5. If the target is a **planetary** struct, the planet's defensive cannons hit
-   the attacker (1 damage per shot measured, scaling with the planet's cannon
+   the attacker (damage scales with the planet's cannon
    count). Shots at fleet structs, including the Command Ship, draw no cannon
    fire.
 
@@ -79,7 +79,7 @@ counter-live, block-dead.
 
 ## Planetary structs
 
-No planetary struct is armed, and since v0.21 none can defend. They still
+Planetary structs cannot act as defenders. They still
 absorb shots aimed at them and each adds to the planet's shield (the raid
 proof's decay range): Ore Bunker 50, Orbital Shield Generator 25, Planetary
 Defense Cannon 13, Jamming Satellite 12. Shooting one costs the attacker cannon

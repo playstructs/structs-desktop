@@ -109,7 +109,7 @@ impl StructsMcpHandler {
             ).annotate(ToolAnnotations::new().read_only(true)),
             Tool::new(
                 "structs_policy",
-                "Manage standing orders (automation policies). Commands: 'list' (show all policies + recent events), 'set' (enable/configure a policy), 'remove' (delete a policy), 'log' (view event history). Built-in policies: auto_refine, power_alert, combat_alert, agent_ui (master toggle for agent-driven UI), auto_counterattack, auto_retreat_if_cmd_below, auto_rebuild_losses, rules_of_engagement, primary_home_guard, board_auto_open, watchdog_remediate (self-healing for stuck loops/hashers/sync). 'orders' (the economy and upkeep automation — harvest, build, infuse, sweep, replication and crew loop settings, user-authored behaviour profiles, and which player runs which profile — as ONE versioned document with an author and a revision history; config {action:'show'} returns it, {action:'status'} lists every Order by room (Industry · Military · System) with its state (running · holding · blocked by ‹what›), {action:'check'|'diff', document} validates a proposal as a whole and lists field-level changes against what is live, {action:'apply', document, author?} writes it through every module at once (nothing is written if any check fails), {action:'history'} lists past revisions; {action:'halt'} is the kill switch, the same as hold with scope 'all'; {action:'hold', scope:'stand_down'|'all'|{ids:[…]}} holds Orders of every kind, combat included (stand_down = the six that spend charge: Defend, Response, Raid, Patrol, Build, Rebuild losses), drops their queued writes and refuses their new ones until resumed; {action:'resume', ids?} releases held Orders (all when ids is absent), and with none held re-applies the orders from before a halt recorded by an older version; {action:'save', name, document?} keeps the live orders (or a given document) in a named library, {action:'library'} lists it, {action:'load', name} returns a saved document with its problems and the changes applying it would make (apply it with action 'apply'); the document's `mandates` {loop: {max_tx_per_hour}} cap how many transactions a loop (the context prefix, e.g. auto_sweep) may land per rolling hour — a send past the cap is skipped before signing and recorded; rules of engagement stay with structs_doctrine). 'set', 'remove' and orders 'apply', 'halt' and 'resume' change the account's standing orders; 'list', 'log' and the other orders actions only read. Change them only when the user asked.",
+                "Manage standing orders. 'list' reads policies and recent events, 'log' reads history. 'set' enables/configures and 'remove' deletes. Check the separate auto_refine policy (default on) before mining. It can activate and submit for the primary even when Harvest is off. Policies include power_alert, combat_alert, agent_ui, auto_counterattack, auto_retreat_if_cmd_below, auto_rebuild_losses, rules_of_engagement, primary_home_guard, board_auto_open and watchdog_remediate. With 'orders', config {action:'status'} lists every Order by room (Industry · Military · System) with its state, {action:'show'} reads the versioned economy and upkeep document with loop settings, mandates, profiles and assignments. {action:'check'|'diff', document} previews, {action:'apply', document, author?} writes the whole document and can arm loops. {action:'history'} reads revisions. {action:'players'} reads per-player exclusions. Adding players:['1-N'] and change:{orders:['harvest'],on:false} writes them immediately. Switching on for a group can start the global Order. {action:'hold', scope:'stand_down'|'all'|{ids:[…]}} holds Orders and drops their queued writes. Stand down holds Defend, Response, Raid, Patrol, Build and Rebuild losses. Harvest can still sign. {action:'halt'} holds all Orders. Inspect separate tasks and broadcasts. {action:'resume', ids} releases held Orders, omitting ids releases all and with none held it can restore a saved pre-halt document. {action:'save', name, document?} writes the library, 'library' and 'load' with name only read. mandates {loop: {max_tx_per_hour}} cap landed transactions per loop context (e.g. auto_sweep) per rolling hour. 'set', 'remove', 'apply', 'players' with change, 'save', 'hold', 'halt' and 'resume' change the account's standing orders or saved settings. Change them only when the user asked.",
                 schema(serde_json::json!({
                     "type": "object",
                     "properties": {
@@ -478,7 +478,10 @@ const INSTRUCTIONS: &str = "Structs Desktop MCP Server. Start with structs_dashb
      seems stuck or stale. structs_board (no arguments) reads what the player's \
      Console shows: the status verdict, Needs you by room (Now · Industry · \
      Military · Guilds & Galaxy · System) and the Orders by room. New to the game? \
-     Ask for the getting_started prompt.";
+     Ask for the getting_started prompt. For human-agent play use structs_game_loop, \
+     and for virtual players use structs_replicants. Start read-only. Verify the player, \
+     signer, scope and limits before acting. A preview is never permission. With ask_first, \
+     get approval for each write and signature. Respect human stops and reconcile pending work.";
 
 impl ServerHandler for StructsMcpHandler {
     fn get_info(&self) -> ServerConfig {
@@ -775,6 +778,18 @@ mod surface_tests {
         assert!(desc("structs_system").contains("grass_source"));
         let hash_schema = tool("structs_hash").input_schema;
         assert!(hash_schema["properties"].get("confirm").is_some(), "structs_hash schema must expose confirm");
+    }
+
+    #[test]
+    fn connect_and_policy_help_flag_actions_that_change_orders() {
+        for phrase in ["ask_first", "structs_game_loop", "structs_replicants", "preview is never permission"] {
+            assert!(INSTRUCTIONS.contains(phrase), "missing initial guidance: {phrase}");
+        }
+        let policy = desc("structs_policy");
+        assert!(policy.contains("'players' with change, 'save', 'hold', 'halt' and 'resume' change"));
+        assert!(policy.contains("Harvest can still sign"));
+        assert!(policy.contains("auto_refine policy (default on)"));
+        assert!(!policy.contains("the other orders actions only read"));
     }
 
     #[test]

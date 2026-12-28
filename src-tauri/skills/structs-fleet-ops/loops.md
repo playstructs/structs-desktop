@@ -1,6 +1,6 @@
 # Loop settings
 
-Every loop is off until enabled. A loop command with no arguments only reads
+Inspect live Orders before changing them. A loop command with no arguments only reads
 its current settings; with arguments it changes them. `now:true` runs a scan
 immediately (when enabled).
 
@@ -9,7 +9,7 @@ immediately (when enabled).
 `structs_players {command:"harvest", args:{enabled, ore_buffer, interval_secs, refine, include_primary, auto_explore, now}}`
 
 - Takes each player's mine and refine step once a UTC day: switches the rig on,
-  proves it, and the chain switches it off (chain v0.24; `structs-proof-of-work`).
+  proves it, and the chain switches it off (see `structs-proof-of-work`).
   A run in progress goes first, since a missed day loses it.
 - `ore_buffer`: a refining player that already holds this much ore starts no
   new mine run. One ore is six days of refining, and stored ore can be raided.
@@ -20,7 +20,8 @@ immediately (when enabled).
 - `auto_explore` (default on): re-explore a mined-out planet. A productive
   player explores only once drained (planet ore 0 and stored ore 0), so no ore
   is stranded; a Decoy (role `bait`) explores as soon as the planet is dry.
-  Exploring destroys the old planet's structs, so keep autobuild on.
+  This destroys all planetary structs. Disable auto-explore in any proposed
+  production-only configuration, even with Build on.
 - Skips planets under raid (the chain takes no step there).
 
 ## autobuild
@@ -41,7 +42,7 @@ losses does. Idles when every slot is full.
 
 Assigns each player's idle combat structs to defend, following the profile's
 defence stance (by default the Command Ship first, then the refinery). One
-assignment per player per scan (1 charge). Since v0.21 only fleet structs can
+assignment per player per scan (1 charge). Only fleet structs can
 defend. `include_bait` extends it to Decoys (role `bait`).
 
 ## autoresponse and autoraid
@@ -54,8 +55,7 @@ See `structs-raid-ops` (reference.md).
 
 One Order, one reserve. Keeps `keep_grams` of the primary's Alpha in reserve
 and, with `target_builds` 0, infuses the rest, signed as the primary. With
-`target_builds` N (the room rule, which was once its own "Keep me powered"
-switch) it infuses only what holds N builds of power room above the reserve.
+`target_builds` N it infuses only what holds N builds of power room above the reserve.
 `now:true` runs once (under the room rule, one scan of the enabled Order);
 `enabled:true` repeats on the interval. Verify with
 `structs_players {command:"capacity"}`.
@@ -93,7 +93,8 @@ cap is skipped before signing and recorded in `structs_system {command:"tx"}`.
 
 ## Pacing limits every loop shares
 
-- One charged action per player per block. Charged: activate (2, so each daily
+- At most one charged action per player per block. Charge is the nonnegative
+  difference between height and last action. Charged actions include activate (2, so each daily
   mine or refine step costs 2), build initiate, defence set/clear, attack, struct
   move, stealth on/off and trash. Not charged: fleet move, deactivate, sends,
   proof completions and permission grants.

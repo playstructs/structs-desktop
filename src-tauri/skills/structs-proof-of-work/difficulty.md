@@ -1,4 +1,4 @@
-# Difficulty maths (chain v0.24)
+# Difficulty maths
 
 ## What is hashed
 
@@ -7,14 +7,16 @@ nonce as 8 bytes, big-endian. The challenge comes from the chain (the job's
 work query) and changes with the player, the object, the kind and the day or
 start block. There is no way to build one by hand.
 
-A hash passes when its first 8 bytes, read as a number, are at most
-`2^64 ÷ expected hashes`.
+A live job must have positive work. Compare the first eight digest bytes
+as an unsigned big-endian integer to the inclusive chain limit,
+`floor((2^64 − 1) / work)`. The display bar alone cannot establish a pass.
 
-## Mine and refine: flat
+## Mine and refine
 
-600,000,000 expected hashes a step, the same at midnight and at noon. That is a
-bar of 7 leading zeros, about 3 seconds at 200M hashes/s. Hashing is luck: a
-step often takes twice that, and rarely five times.
+Read live work. At 600,000,000 expected hashes a step and 200M hashes/s
+the mean search is 3 seconds. At 1M hashes/s it is 10 minutes. This excludes
+queueing, activation, signing and inclusion. Elapsed search gives no credit
+toward a solution. Daily work stays fixed throughout the window.
 
 ## Build and raid: easing with age
 
@@ -24,9 +26,10 @@ bits = 256 − max{ k ≤ 252 : range^k ≤ age^252 }     (4 once age ≥ range)
 bar  = bits ÷ 4, rounded down
 ```
 
-A proof with more than 31 bits is refused, so nothing lands before the bar is
-7. The bar only falls with age, so a proof that met it when ground still meets
-it when it lands. Blocks until the bar reaches `d`:
+For ranges and ages of at least 2, work is `2^bits` once eligible at 31
+bits or less. Bar 7 covers 28 through 31 bits. At a fixed range, the
+earliest eligible ages for each displayed bar are below. Recheck the
+challenge and limit after a raid shield or queue change.
 
 | range | bar 7 (first legal) | bar 5 | bar 3 | bar 1 |
 |---|---|---|---|---|
@@ -49,5 +52,4 @@ Under 25 there is no raid job at all.
 
 A BUILD counts from the struct's build start; a RAID from the planet's raid
 clock (`blockStartRaid`). When only the shield moves the challenge is
-unchanged, which is why a running raid proof can be re-tuned without losing
-work.
+unchanged. Check the live limit again when the range changes.

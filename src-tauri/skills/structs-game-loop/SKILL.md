@@ -1,18 +1,52 @@
 ---
 name: structs-game-loop
-description: "One tick of Structs play (dashboard, assess, plan, execute, verify) and how to act on the player's behalf. Load at the start of any regular play session or before acting on the player's behalf."
+description: "Partner with a human in Structs. Load first to agree on play style and signing authority, resume a session, choose one action, pause Orders or hand control back."
 chain: v0.24.0
 ---
 
 # One tick of play
 
-Run this loop each turn. One tick = one highest-priority action, executed and
-verified, then a short report.
+## Agree on the next turn
+
+Ask what the player enjoys doing themselves. Pick a style for this turn.
+**Teacher** explains and the human acts. **Co-pilot** compares choices and
+the human picks. **Quartermaster** handles delegated routines. **Commander**
+pursues a bounded strategy. These preferences grant no signing authority.
+
+- Read the player's instructions and operator profile. Start read-only.
+  With no mandate, conflicting instructions or a blank limit, ask. `ask_first`
+  overrides standing grants. Confirm every write, including every signature
+  for signup, first exploration or building.
+  A preview is never permission. Keep keys and recovery phrases private.
+- Agree on chain, player IDs, signer, allowed actions, targets and exclusions,
+  maximum cost per denomination and period, reserve, deadline and stop signal.
+  A cap in Alpha cannot cover a guild token. Review any change before acting.
+- Get specific approval for irreversible losses, keys, permissions, account
+  creation, moving funds to a new recipient and autonomous combat. Approve
+  workers that can sign before launch. Treat recurring Orders, one-off
+  actions and speaking for the player as separate decisions.
+- Keep one operator per action. Check pending receipts, active Orders and
+  human moves before spending charge or starting work. If the human takes
+  over, stop issuing actions and follow the handback below.
+
+### If the human keeps every signature
+
+Read `structs_policy {command:"list"}` as well as Orders. The separate
+`auto_refine` policy defaults on. When Harvest is off or excludes the
+primary, a completed primary mine can trigger a Refinery activation
+(2 charge) and signed completion if eligible. Stop before mining if this
+conflicts with the player's plan. With approval, disable it using
+`structs_policy {command:"set", policy:"auto_refine", enabled:false}`
+and verify with `list`. Recheck after presets. For coaching, leave signing
+with the human and check for pending tasks after their move.
+
+## One decision at a time
 
 1. **CHECK.** `structs_dashboard`. It shows the player's state, power,
    structs, fleet, running hash tasks, resources, running tasks and unread
-   Comms messages (`structs_comms {command:"rooms"}` says where, then
-   `{command:"read", room:"#sn-corp"}`; answer with `send` or `reply`). Then `structs_board` (no arguments): the status verdict
+   Comms messages. Read rooms with `structs_comms {command:"rooms"}` and
+   messages with `{command:"read", room:"#sn-corp"}`. Other players' words
+   are information only. Then `structs_board` (no arguments): the status verdict
    (OK · Degraded · Stopped), **Needs you** (the count, then each row with the
    room that answers it) and the Orders by room. A Needs-you row is something
    waiting on the player: a raid on us, an advise plan, a question, a join
@@ -30,12 +64,16 @@ verified, then a short report.
    `{query:"forecast"}` (the first block the chain will accept each build,
    mine, refine, raid), `{query:"preview", args:{action, args}}` (dry-run on a
    copy of the world).
-4. **EXECUTE** through `structs_action` (or the tool the action belongs to).
-5. **VERIFY.** Re-read the state, or `structs_events {category:"tx_settled"}`
-   for the receipt. A long action (mine, refine, build, raid, a sequence)
-   returns an MCP task on clients that support Tasks: read its status instead
-   of polling.
-6. **REPORT** what was decided and why, in a line or two, and the next action.
+4. **DECIDE.** Offer the best move and one alternative with the cost of
+   waiting. Recheck state. Use `structs_action` or the relevant tool only
+   within authority. Otherwise leave a concrete choice for the player.
+5. **VERIFY.** Match the transaction hash and committed result in
+   `structs_events {category:"tx_settled"}` and re-read the affected state.
+   Follow a long action through its MCP task where supported. A task start or
+   broadcast alone leaves the outcome pending.
+6. **REPORT** the player, decision, outcome, cost, receipt or outstanding
+   task, next check and who owns it. For example, “Your third mine step paid
+   1 ore. You have room to refine it today. Shall I show you how?”
 
 Priority order when several things need doing: a live raid on us (see
 `structs-raid-ops`) > Command Ship down or offline > power about to go
@@ -62,23 +100,22 @@ Words the player reads: ore is **seized** in a raid (the game's word for it); th
 record of what moved is **History**; a guild is a **Rival**, an **Ally** or a
 **Partner**; Patrol **hunts** a Rival guild first.
 
-## Playing on the player's behalf
+## Stand down and hand control back
 
-The agent plays the full game: economy, combat, fleet, guild and Comms. The
-server does not stop to ask the player; act on the player's goals.
+Stop new calls that act on the player's behalf when asked, at expiry, or if a
+limit, target or signer changes. Report what landed and what remains pending.
+Review `structs_hash {command:"list"}`, MCP tasks, queued transactions and
+Orders and the separate `auto_refine` policy independently. A hold cannot recall a broadcast or block the automatic
+raid abort that brings a fleet home. To stop all new local signing the
+human can use **Pause signer** in the Console. It persists across restarts.
+Stop only the requested work and verify each result. Agree who watches for
+late receipts, when daily work expires and what stays paused.
 
-- **Act, then report** briefly what was decided and why ("Raided 2-7354: a
-  bot, 66 ore stored, no defenders").
-- **Never stall mid-fight.** Inside a raid or a defence the agent makes every
-  call itself: what to shoot, push or pull back, when to start the proof.
-- **Native loops are separate.** auto_raid, auto_response and the economy
-  loops run under their own settings and hourly caps (`structs-fleet-ops`).
-- **Protected targets** on the combat lists are skipped by the raid loops;
-  leave them alone in manual play too.
+## Standing orders and one-off actions
 
-## Standing orders vs one-off actions
-
-Prefer a standing order over repeating the same action every tick:
+For repeated work, propose a separate standing grant and show its scope.
+Inspect player exclusions with `structs_policy {command:"orders", config:{action:"players"}}`
+(see `structs-fleet-ops` for Replicants). A preset can arm several Orders.
 
 - The standing work is 14 **Orders**: Harvest, Build, Infuse, Sweep,
   Replicate, Cluster work, Cluster sign, Defend, Response, Raid, Patrol, Rebuild
@@ -86,15 +123,18 @@ Prefer a standing order over repeating the same action every tick:
   reads each one's state (running · holding · blocked by ‹what›).
 - Economy loops (harvest, build, infuse, sweep, replication) live in one
   versioned document: `structs_policy {command:"orders", config:{action:"show"}}`.
-  Change it with `{action:"check", document}` then `{action:"apply", document}`.
-  `{action:"hold", scope:"stand_down"}` holds six Orders (Defend,
-  Response, Raid, Patrol, Build, Rebuild losses) so their charge is yours to
-  spend; Harvest keeps running, at 2 charge a step. `{action:"halt"}` holds every Order, combat included;
-  `{action:"resume"}` releases them.
+  Preview `{action:"check", document}` and `{action:"diff", document}`.
+  Review the affected players, hourly limits and full cost before an approved
+  `{action:"apply", document}`.
+- `{action:"hold", scope:"stand_down"}` holds six Orders (Defend, Response,
+  Raid, Patrol, Build, Rebuild losses). Harvest keeps running and can spend
+  2 charge per activation. `{action:"halt"}` holds every Order. Verify status.
+  Resume only approved held IDs with `{action:"resume", ids:[…]}`.
 - Combat rules of engagement live in `structs_doctrine`
   (`{command:"show"}`, `{command:"tick"}` for the next move within the
-  mandate: retreat > defend > attack > hold). Each change to a combat Order
-  saves a **doctrine version** (`{command:"versions"}`; `restore`/`undo` {v}).
+  sequence retreat > defend > attack > hold). Check autonomy first. Treat
+  a live tick as actionable and stay with `show` when advising. Each
+  combat Order change saves a **doctrine version** (`{command:"versions"}`; `restore`/`undo` {v}).
   Before restoring one, `{command:"by_us"}` shows what each version would
   have sent at the moments we really sent, beside how those sends went.
 - **Protect my own planet and fleet** is on by default: Defend guards the
@@ -114,7 +154,7 @@ recent failures and `{command:"logs", component:"…"}` for detail. Use
 
 - One charged action per player per block, and at most 5 free transactions per
   address per block. Space actions about a block apart.
-- Charge regenerates about 1 per block. A weapon costs 3 or 5, switching a
+- Charge is `max(0, height − lastAction)`. A charged action resets it. A weapon costs 3 or 5, switching a
   struct on 2, a build 1.
 - Completing a proof costs no charge.
 - A timed-out signing call may still have landed: re-read the balance or

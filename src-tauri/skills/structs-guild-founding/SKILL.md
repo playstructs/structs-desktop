@@ -6,11 +6,15 @@ chain: v0.24.0
 
 # Guild founding and management
 
-Most guild calls preview
-until sent again with `confirm:true`. Show the preview, then confirm. The full
-op list is in [operations.md](operations.md).
+Start read-only. Identify the owning guild, player, founder context, signer
+and rank. Follow the `structs-game-loop` mandate. A preview is never permission.
+With `ask_first`, confirm each write and signature. Obtain specific approval for
+founding, new accounts, migrations, permission changes and irreversible
+actions. Authorize posts, policy changes and treasury spending separately.
+Use `confirm:true` only for the approved, unchanged plan. Check each receipt
+and actual state before continuing. See [operations.md](operations.md).
 
-## Chain facts that shape a founding (v0.22+)
+## Chain facts for founding
 
 - Founding needs no reactor of your own: any unjailed reactor will do.
 - It costs **2 g of Alpha** from the founder's vault, and the guild-create
@@ -19,7 +23,7 @@ op list is in [operations.md](operations.md).
   and no substation. Set policy, name and power straight away.
 - The guild records the player's first address as `creator`, not the signer;
   bind anything you track to the owner.
-- Since v0.24 every guild also has a **Fleet Depot** (`12-<guild number>`) that
+- Every guild has a **Fleet Depot** (`12-<guild number>`) that
   buys and sells ships for the guild's token: `structs_action depot` (ops in
   operations.md). A depot connected to a substation counts as one connection
   there, and stock it lacks the power for can be destroyed by any player.
@@ -36,9 +40,10 @@ reactor, vault balance, the founder's power before and after, members-sized
 power, and blocking issues with the stage that fixes each. Re-preview right
 before confirming; a stale preview signs old answers.
 
-Follow a plan with `{op:"status"|"resume"|"abandon", label?}`; `{op:"list"}`
-shows every plan. Resumed steps adopt whatever the chain already holds, so a
-failed run is resumed, not restarted. Foundings queue one at a time.
+Inspect the plan with `{op:"status", label?}` or `{op:"list"}`. Reconcile
+receipts before any retry. `resume` can sign immediately. Review each
+remaining effect and obtain authority before resuming or abandoning.
+Foundings queue one at a time.
 
 Bare founding: `{reactor_id, endpoint, entry_substation_id}` founds with
 nothing else (costs 2 Alpha).
@@ -54,9 +59,10 @@ nothing else (costs 2 Alpha).
 
 Leaving `power` empty lets the planner pick. Sizing used by the planner:
 allocation ≈ members × 2.18 kW × 1.5 / 0.9 (upper-quartile member draw, 50%
-headroom, the substation's 10% operating loss). The draw was measured before v0.24
-switched rigs off between daily steps, so it errs on the safe side. The treasury route has not yet
-been run on the live chain: preview carefully and verify each step.
+headroom, the substation's 10% operating loss). Validate the actual
+post-join share against agreed peak service. Include connected depots even
+when empty, existing load, upstream commitments and any per-connection cap.
+See `structs-energy-economy` for a worked example.
 
 ## Founder contexts
 
@@ -82,6 +88,16 @@ the founder that owns the guild (`as:"<label>"`).
 
 ## Membership
 
+A join minimum establishes eligibility. A join by infusion can migrate the
+**full eligible outside stake** to a different reactor. A 1 Alpha minimum
+can therefore move 100 Alpha. Read the actual position, any pending move,
+destination validator status, stake cap, diversity, commission and power
+dependencies first. Show the full amount and ask before a migration.
+
+Check the chosen substation or default guild entry station across membership
+paths. Compare the player's new supply and the share left for everyone.
+After approval verify the committed membership, rank, stake and power.
+
 - Read: `structs_action {action:"guild", args:{op:"overview", guild_id?}}`.
 - Join policy and gates: `bypass_request` / `bypass_invite {level:"closed"|"permissioned"|"member"}`,
   `join_minimum {amount}`, `entry_rank {rank}`, `entry_substation {substation}`.
@@ -89,7 +105,7 @@ the founder that owns the guild (`as:"<label>"`).
   `{player, substation?}`; `set_rank {player, rank}`.
 - Your own membership: `request {substation?}`, `accept_invite {substation?}`,
   `request_revoke`, `decline_invite`.
-- Applications never expire and carry no note; answer them. Pending asks to
+- Applications never expire and carry no note. Review them with the player. Pending asks to
   any guild the player holds show as one Needs-you row per guild, with Approve signed by whoever holds that right.
 
 ## Join proxy (signing players up into your guild)
@@ -111,7 +127,7 @@ permission allows kicking, so give a signup agent the worst rank.
 - `{action:"rank_purchase", args:{target_rank, guild_id?, max_price?}}`.
 - As owner: `guild {op:"rank_sale", base, step, minimum_rank, join_enabled}`,
   `rank_permission {object?, permissions, rank}` (never Admin; rank grants
-  carrying Admin confer nothing on v0.22+).
+  carrying Admin confer nothing).
 
 ## Guild command (the guild you serve in)
 

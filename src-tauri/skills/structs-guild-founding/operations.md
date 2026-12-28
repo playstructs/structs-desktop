@@ -1,8 +1,9 @@
 # Guild, treasury, provider and substation operations
 
-All are `structs_action` actions. Reads run at once; every change previews
-until sent again with `confirm:true`. Add `as:"<label>"` to sign as a labelled
-founder instead of the primary.
+These are `structs_action` operations. Check the operation and signer
+before acting. Use a supported preview to review scope, then obtain approval
+before `confirm:true`. `as:"<label>"` selects a labelled founder. Verify the
+owner, key and effective permissions for that context separately.
 
 ## guild
 

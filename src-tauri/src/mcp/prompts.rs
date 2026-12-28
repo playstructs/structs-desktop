@@ -5,7 +5,7 @@ pub fn list() -> Vec<Prompt> {
     vec![
         Prompt::new(
             "getting_started",
-            Some("Guided first session for a BRAND-NEW player: explore, build, mine, refine — the agent is the tutorial."),
+            Some("Start or resume play. Verify identity, existing work and approval before any action."),
             None,
         ),
         Prompt::new(
@@ -15,7 +15,12 @@ pub fn list() -> Vec<Prompt> {
         ),
         Prompt::new(
             "structs_game_loop",
-            Some("One tick of the game loop: dashboard, assess, plan, execute, verify."),
+            Some("Agree on human and agent roles, check authority, plan a turn and hand back control."),
+            None,
+        ),
+        Prompt::new(
+            "structs_replicants",
+            Some("Review a Replicant team, per-player Order exclusions, approvals and stop controls."),
             None,
         ),
         Prompt::new(
@@ -48,6 +53,7 @@ fn skill_for(prompt: &str) -> Option<&'static str> {
         "getting_started" | "structs_first_session" => "structs-getting-started",
         "structs_game_loop" | "structs_state_assessment" => "structs-game-loop",
         "structs_combat_planning" | "structs_threat_check" => "structs-raid-ops",
+        "structs_replicants" => "structs-fleet-ops",
         "structs_market_check" => "structs-energy-economy",
         _ => return None,
     })
@@ -56,4 +62,23 @@ fn skill_for(prompt: &str) -> Option<&'static str> {
 pub fn get(name: &str, _arguments: Option<HashMap<String, String>>) -> Result<GetPromptResult, String> {
     let body = skill_for(name).and_then(crate::mcp::skills::body).ok_or_else(|| format!("Unknown prompt: {name}"))?;
     Ok(GetPromptResult::new(vec![PromptMessage::new_text(Role::User, body.to_string())]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prompt_only_clients_receive_the_same_controls_as_skills_clients() {
+        let prompts = list();
+        for (name, skill) in [("structs_game_loop", "structs-game-loop"), ("structs_replicants", "structs-fleet-ops")] {
+            assert!(prompts.iter().any(|p| p.name == name));
+            let reply = serde_json::to_value(get(name, None).unwrap()).unwrap();
+            assert_eq!(reply["messages"][0]["content"]["text"], crate::mcp::skills::body(skill).unwrap());
+        }
+        for p in prompts {
+            let reply = serde_json::to_value(get(&p.name, None).unwrap()).unwrap();
+            assert!(reply["messages"][0]["content"]["text"].as_str().unwrap().contains("ask_first"), "{}", p.name);
+        }
+    }
 }
